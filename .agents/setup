@@ -83,7 +83,7 @@ ensure_submodules() {
     return 0
   fi
   # Inauguration is required to compile the kernel. ci-recipes is only
-  # consumed by GitHub Actions (`uses: tschk/ci-recipes/...@master`); the
+  # consumed by GitHub Actions (`uses: softwarecorporation/ci-recipes/...@master`); the
   # recorded gitlink may not exist on the remote, so skip initializing it.
   git submodule update --init vendor/inauguration
 }

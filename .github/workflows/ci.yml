@@ -8,7 +8,7 @@ on:
 
 jobs:
   ci:
-    uses: tschk/ci-recipes/.github/workflows/inauguration-ci.yml@master
+    uses: softwarecorporation/ci-recipes/.github/workflows/inauguration-ci.yml@master
     with:
       inauguration-path: inauguration
       # Inauguration d4a70d2 (0.9.322+): x86_64 CPU control, MSR and rep-string intrinsics
@@ -79,7 +79,7 @@ jobs:
       - name: Check out compiler with i386 writable boot data
         uses: actions/checkout@v4
         with:
-          repository: tschk/inauguration
+          repository: softwarecorporation/inauguration
           ref: b853baa56c49c98316c760694bbc327e28d1b871
           path: inauguration
           persist-credentials: false

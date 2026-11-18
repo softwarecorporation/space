@@ -188,7 +188,7 @@ flowchart LR
 ## Status
 
 The nanokernel root, written in `.in` and compiled by
-[Inauguration](https://github.com/tschk/inauguration), enters x86_64 long mode
+[Inauguration](https://github.com/softwarecorporation/inauguration), enters x86_64 long mode
 under QEMU. Desktop works via shell `desktop` (kernel-linked `components/display.in`,
 `display-output.in`, `display-text.in`, `display-layout.in`, `display-commandbar.in`,
 `font.in`, and PS/2 `components/mouse.in`). `fb mode <w> <h>` and `fb scale <2|3>`

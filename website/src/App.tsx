@@ -8,11 +8,11 @@ export default function App() {
     <div data-moonshine-root="true">
       <header className="boot-top-bar" aria-label="Space links">
         <a
-          href="https://github.com/tschk/space/releases"
+          href="https://github.com/softwarecorporation/space/releases"
           target="_blank"
           rel="noopener noreferrer"
         >
-          tschk/space
+          softwarecorporation/space
         </a>
         <span className="boot-top-sep" aria-hidden="true">
           ·

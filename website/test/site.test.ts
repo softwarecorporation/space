@@ -40,7 +40,7 @@ describe("space site", () => {
       );
       expect(html).toContain("v0.1.0");
       expect(html).toContain("loading Space shell");
-      expect(html).toContain("https://github.com/tschk/space");
+      expect(html).toContain("https://github.com/softwarecorporation/space");
       expect(html).toContain("https://tsc.hk");
       expect(html).toContain("<meter");
       expect(html).toContain("/shell.js");

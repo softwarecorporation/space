@@ -1,6 +1,6 @@
 # Space browser demo (v86)
 
-`website/` is an Alpenglow-style [moonshine](https://github.com/tschk/moonshine) site: ghostty-web serial console + [v86](https://github.com/copy/v86) with a 32-bit multiboot image built from this repo. Bun serves React 19 rendered through `@tschk/moonshine-react`; `bun run build` emits a static `dist/`.
+`website/` is an Alpenglow-style [moonshine](https://github.com/softwarecorporation/moonshine) site: ghostty-web serial console + [v86](https://github.com/copy/v86) with a 32-bit multiboot image built from this repo. Bun serves React 19 rendered through `@tschk/moonshine-react`; `bun run build` emits a static `dist/`.
 
 ## Build
 
@@ -19,7 +19,7 @@ bun run dev
 
 ### Writable globals and compiler ownership
 
-Issue [#109](https://github.com/tschk/space/issues/109) records the compiler's
+Issue [#109](https://github.com/softwarecorporation/space/issues/109) records the compiler's
 explicit refusal to emit 32-bit boot images containing writable globals. This
 kernel uses writable globals for shell, history and editor state; substituting
 an older image or the 64-bit desktop kernel does not verify this demo.
@@ -27,7 +27,7 @@ an older image or the 64-bit desktop kernel does not verify this demo.
 Inauguration already relocates bounded 32-bit addresses and loads initialized
 data at `0x200000`. Its boot entry point retained an obsolete refusal above that
 working path. Merged compiler commit
-[`b853baa5`](https://github.com/tschk/inauguration/commit/b853baa56c49c98316c760694bbc327e28d1b871)
+[`b853baa5`](https://github.com/softwarecorporation/inauguration/commit/b853baa56c49c98316c760694bbc327e28d1b871)
 removes the refusal and tests scalar mutation and relocated pointers in real
 i386/i686 QEMU boots. Its test oracle distinguishes guest success from QEMU
 loader errors and includes corrupt-image, missing-image and wrong-return controls.

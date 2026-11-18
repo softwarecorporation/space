@@ -108,9 +108,9 @@ have explicit owners and revocation semantics. Each slice needs success, denial,
 failure cleanup, restart and cross-client tests on the actual path; source-level
 module splits or historical screenshots alone do not meet the gate.
 
-PR [#101](https://github.com/tschk/space/pull/101) contains substantial finite
+PR [#101](https://github.com/softwarecorporation/space/pull/101) contains substantial finite
 compatibility and desktop work but is a conflicting draft, and its compiler
-dependency [Inauguration #446](https://github.com/tschk/inauguration/pull/446)
+dependency [Inauguration #446](https://github.com/softwarecorporation/inauguration/pull/446)
 is being handled separately. Integrate independently verifiable slices without
 assuming that dependency has landed; retain the remainder until its compiler,
 ownership and integration gates are satisfied.
