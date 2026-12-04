@@ -25,7 +25,7 @@ rebuilding the bundle verifies the artifacts, not the Space loader.
 
 Use Debian clang-19 and ld64.lld-19 (19.1.7) and the [SDK checkout](../darwin-cli/README.md#rebuild-and-check)
 at `041600eda65c6a668f66cb7d56b7d1da3e8bcc93`, including `MacOSX10.12.sdk/System/Library/Frameworks`.
-From the repo root, rebuild the client and all three dylib layouts and compare them byte-for-byte:
+From the repo root, rebuild the client and all four dylib layouts and compare them byte-for-byte:
 
 ```bash
 dir=fixtures/darwin-bundle-import
@@ -45,6 +45,7 @@ sha256sum "$app/MacOS/RectProbe" "$lib"
 | `RectCheck` | 16696 | `1745d6e6f5c74a289bcb7f2ead4de6905b7f25bd46d9c9be50313fccdf6f89eb` |
 | `RectCheck.__got` | 12600 | `b0fb706c3fbacc92857ebe69c88bda4011acc546cd7102d1a12357f5ddffc912` |
 | `RectCheck.__nl_symbol_ptr` | 12600 | `cff211aa056fb08dd2eba3348cce7deed60098974d33df5bb493e7ad4abc6308` |
+| `RectCheck.__const` | 12656 | `07620d7e19e370427efa880fbb0762f5b1fb5462c1cc93803e1b756988237baa` |
 
 `scripts/check-foreign-syscalls.sh` swaps only the dylib. With `-no_data_const`,
 LLD puts `_CGRectNull` and `dyld_stub_binder` in `__DATA,__got`; adding
@@ -53,6 +54,24 @@ instead. Both have a real `_CGRectIsNull` stub and lazy bind. A third, test-only
 variant appends a zero slot to `__nl_symbol_ptr` with indirect index `0x40000000`
 (ABSOLUTE, no bind), as seen in legacy Sparkle. `add-absolute-slot.py` constructs
 that slot, not LLD. Every layout runs the same no-argument and `Guest` launches.
+
+### Classic rebase table
+
+`RectCheck.__const` has the same imports and install name as `RectCheck.__got`.
+Its `RECT_REBASE_TABLE` build reads both FNV parameters through a 16-byte
+`__DATA,__const` table. The two unslid pointer values (`0x1610`, `0x1614`)
+address the offset basis and prime in `__TEXT,__literals`. After the CoreGraphics
+checks, `_rect_checksum` loads the pointers at `0x1598` and `0x15a1` and
+dereferences them at `0x159f` and `0x15a8`. Both values feed the checksum loop.
+
+LLD emits the classic rebase stream `11 21 10 70 08 52 00 00` at `0x3000`:
+one lazy-pointer rebase at `0x2010`, then two contiguous table rebases at
+`0x2020` and `0x2028`. The lazy pointer later binds to `_CGRectIsNull`; neither
+table pointer has a bind. Inspect with:
+
+```bash
+llvm-objdump-19 --macho --rebase --bind --lazy-bind --disassemble "$dir/RectCheck.__const"
+```
 
 ## Loader contract
 

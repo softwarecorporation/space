@@ -12,7 +12,8 @@ cp "$here/$app/Info.plist" "$out/$app/Info.plist"
 
 cc=(clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -O2 -Wall -Wextra -Werror)
 ld=(ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$sdk")
-"${cc[@]}" -fno-asynchronous-unwind-tables -fno-slp-vectorize -c "$here/rect.c" -o "$out/rect.o"
+rect_flags=(-fno-asynchronous-unwind-tables -fno-slp-vectorize)
+"${cc[@]}" "${rect_flags[@]}" -c "$here/rect.c" -o "$out/rect.o"
 "${ld[@]}" -dylib -install_name "@rpath/$framework" -headerpad 1000 -data_const -no_fixup_chains \
     "$out/rect.o" -framework CoreGraphics -lSystem -o "$out/$lib"
 "${cc[@]}" -c "$here/main.c" -o "$out/main.o"
@@ -28,3 +29,9 @@ for section in __got __nl_symbol_ptr; do
         "${rename[@]}" "$out/rect.o" -framework CoreGraphics -lSystem -o "$out/$section/RectCheck"
     cmp "$out/$section/RectCheck" "$here/RectCheck.$section"
 done
+
+mkdir -p "$out/__const"
+"${cc[@]}" "${rect_flags[@]}" -DRECT_REBASE_TABLE -c "$here/rect.c" -o "$out/rect-const.o"
+"${ld[@]}" -dylib -install_name "@rpath/$framework" -headerpad 1000 -no_data_const -no_fixup_chains \
+    "$out/rect-const.o" -framework CoreGraphics -lSystem -o "$out/__const/RectCheck"
+cmp "$out/__const/RectCheck" "$here/RectCheck.__const"

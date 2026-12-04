@@ -151,7 +151,7 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
           if kind == 6 {
             if darwin-li-name(s, 16, "__nl_symbol_ptr") == 0 && darwin-li-name(s, 16, "__got") == 0 { return 0 }
           } else if kind == 7 && lazy == 0 { lazy = s }
-          else if kind != 0 || darwin-li-name(s, 16, "__data") == 0 { return 0 }
+          else if kind != 0 || (darwin-li-name(s, 16, "__data") == 0 && darwin-li-name(s, 16, "__const") == 0) { return 0 }
         }
       } else {
         if va != load64(p + 40) || load64(p + 48) != size - va { return 0 }

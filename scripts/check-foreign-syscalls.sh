@@ -203,6 +203,9 @@ done
 python3 "${rect%/*}/add-absolute-slot.py" "${rect%/*}/RectCheck.__nl_symbol_ptr" "$rect_lib"
 check_rect writable-absolute-null "$rect_prot"
 echo 'PASS: writable __got and __nl_symbol_ptr; ABSOLUTE null slot needs no import'
+cp "${rect%/*}/RectCheck.__const" "$rect_lib"
+check_rect bundled-const-rebase "$rect_prot"
+echo 'PASS: both FNV parameters read through rebased __DATA,__const pointers on two launches'
 jsclient="$SPACE_DIR/fixtures/darwin-javascriptcore/javascriptcore.macho"
 run_linked absent-jsc "$jsclient" 'darwinrun js\n' "$libsystem"
 grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore' "$SERIAL_LOG"

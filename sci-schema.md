@@ -193,12 +193,14 @@ in the stub helper and is bound to a guest provider before entry.
 Like the main executable, the dylib uses the classic rebase, regular bind and
 lazy bind streams. Its segment ordinals start at `__TEXT`, its library ordinals
 are local, and rebased pointers target guest addresses, never loader memory.
-An optional `__DATA_CONST,__got` maps RO/NX; optional `__DATA` containing
-nonlazy pointers (`__got` or `__nl_symbol_ptr`), lazy pointers or regular
-`__data` maps RW/NX. Nonlazy pointers must be zero in the file and resolve
-to their declared provider; an absolute null marker has no import and must
-remain zero. Both segments use private frames copied
-and bound on each launch and freed on refusal or exit. The final `__LINKEDIT`
+An optional `__DATA_CONST,__got` maps RO/NX. The optional `__DATA` segment
+maps RW/NX and can contain nonlazy pointers (`__got` or `__nl_symbol_ptr`),
+lazy pointers, and regular `__data` and `__const` sections. A classic rebase
+in `__const` adjusts the pointer to the guest address; the section name does
+not change its segment's permissions. Nonlazy pointers must be zero in the
+file and resolve to their declared provider; an absolute null marker has no
+import and must remain zero. Both segments use private frames copied and
+bound on each launch and freed on refusal or exit. The final `__LINKEDIT`
 segment is loader-only. Neither the original file nor the provider is patched,
 and loading the library adds no grants or global exports.
 
