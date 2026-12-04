@@ -12,20 +12,23 @@ const DARWIN-LI-PLAN-SIZE = 336
 const DARWIN-LI-BASE = 0x100000000
 const DARWIN-LI-LIMIT = 0x2000000
 
-// Fixed, NUL-terminated and zero-padded Mach names (including lc_str paths).
-fn darwin-li-name(p: Int, n: Int, expected: Int) -> Int {
-  let i = 0
-  while i < n {
-    let ch = load8(expected + i)
-    if ch != load8(p + i) { return 0 }
-    if ch == 0 {
-      while i < n {
-        if load8(p + i) != 0 { return 0 }
-        i = i + 1
-      }
-      return 1
+// Return the matching bit in a space-separated list of trusted names. Mach
+// fields are zero-padded; a name filling all 16 bytes has no terminator.
+fn darwin-li-name(p: Int, n: Int, names: Int) -> Int {
+  let bit = 1
+  while load8(names) != 0 {
+    let i = 0
+    let matches = 1
+    let ch = load8(names)
+    while ch > 32 {
+      if i >= n || load8(p + i) != ch { matches = 0 }
+      i = i + 1; names = names + 1; ch = load8(names)
     }
-    i = i + 1
+    while matches != 0 && i < n {
+      if load8(p + i) != 0 { matches = 0 }; i = i + 1
+    }
+    if matches != 0 { return bit }
+    if ch == 0 { break }; names = names + 1; bit = bit << 1
   }
   return 0
 }
@@ -39,15 +42,8 @@ fn darwin-li-segment(p: Int, len: Int, size: Int, headers: Int, seen: Int, plan:
   let maxp = load32(p + 56)
   let prot = load32(p + 60)
   if maxp > 7 || (maxp & prot) != prot { return 0 }
-  let kind = 0
-  let name = p + 8
-  if darwin-li-name(name, 16, "__PAGEZERO") != 0 { kind = 1 }
-  else if darwin-li-name(name, 16, "__TEXT") != 0 { kind = 2 }
-  else if darwin-li-name(name, 16, "__DATA_CONST") != 0 { kind = 4 }
-  else if darwin-li-name(name, 16, "__DATA") != 0 { kind = 8 }
-  else if darwin-li-name(name, 16, "__LINKEDIT") != 0 { kind = 16 }
-  else { return 0 }
-  if (seen & kind) != 0 || (seen & 16) != 0 { return 0 }
+  let kind = darwin-li-name(p + 8, 16, "__PAGEZERO __TEXT __DATA_CONST __DATA __LINKEDIT")
+  if kind == 0 || (seen & kind) != 0 || (seen & 16) != 0 { return 0 }
   let va = load64(p + 24)
   let vm = load64(p + 32)
   let off = load64(p + 40)
@@ -263,6 +259,21 @@ fn darwin-li-sections(image: Int, p: Int, headers: Int, entry: Int, indirect: In
   return found
 }
 
+fn darwin-li-entry-sections(image: Int, end: Int, entry: Int, dysym: Int, dylib: Int) -> Int {
+  let p = image + 32
+  let indirect = 0
+  if dysym != 0 { indirect = load32(dysym + 60) }
+  let found = 0
+  while p < end {
+    if load32(p) == 0x19 {
+      let rc = darwin-li-sections(image, p, end - image, entry, indirect, dylib)
+      if rc < 0 { return 0 }; found = found + rc
+    }
+    p = p + load32(p + 4)
+  }
+  return found
+}
+
 fn darwin-li-symbols(image: Int, sym: Int, dysym: Int, sections: Int, imports: Int) -> Int {
   if sym == 0 {
     if dysym != 0 { return 0 }
@@ -367,21 +378,9 @@ fn darwin-li-read(image: Int, size: Int, plan: Int) -> Int {
       imports = dependencies
     }
   }
-  let indirect = 0
-  if dysym != 0 { indirect = load32(dysym + 60) }
-  if indirect > 0 && imports == 0 { return -8 }
+  if dysym != 0 && load32(dysym + 60) > 0 && imports == 0 { return -8 }
   if darwin-li-symbols(image, load64(plan + 24), dysym, sections, imports) == 0 { return -8 }
-  p = image + 32
-  let found = 0
-  while p < end {
-    if load32(p) == 0x19 {
-      let rc = darwin-li-sections(image, p, headers, entry, indirect, 0)
-      if rc < 0 { return -8 }
-      found = found + rc
-    }
-    p = p + load32(p + 4)
-  }
-  if found != 1 { return -8 }
+  if darwin-li-entry-sections(image, end, entry, dysym, 0) != 1 { return -8 }
   store64(plan + 8, DARWIN-LI-BASE + entry)
   store64(plan + 320, dependencies)
   store64(plan + 328, dysym)

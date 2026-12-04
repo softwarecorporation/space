@@ -207,6 +207,15 @@ bound on each launch and freed on refusal or exit. The final `__LINKEDIT`
 segment is loader-only. Neither the original file nor the provider is patched,
 and loading the library adds no grants or global exports.
 
+For static x86_64 Objective-C classes the dylib's `__DATA` may also hold
+regular `__objc_data` and `__objc_const`, `__objc_selrefs` (literal pointers
+with `NO_DEAD_STRIP`) and `__objc_classlist` (regular with `NO_DEAD_STRIP`).
+Both pointer lists are eight-byte aligned and contain whole pointers; the
+class list is limited to 256 entries. Regular `__objc_imageinfo` must be
+eight bytes, version zero, with no flags except optionally `0x40`.
+Guest libobjc reads the rebased class list on lookup. This neither schedules
+initializers nor admits non-lazy class lists or categories.
+
 The packager generates kind 25 from kind 20; it is not a user library.
 Its aligned 4096-byte page contains `executable_path=` followed by an absolute
 UTF-8 guest path (up to 1024 bytes including NUL) and zero padding. For a

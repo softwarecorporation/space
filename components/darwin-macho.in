@@ -114,6 +114,14 @@ fn darwin-macho-reject(image: Int, off: Int, value: Int, wide: Int) -> Int {
   return 0
 }
 
+// (file offset, replacement, wide) for the trusted single-segment fixture.
+var darwin-macho-rejections: [Int] = [
+  0,0,0, 4,0x100000C,0, 12,1,0, 16,0xFFFFFFFF,0, 20,0xFFFFFFFF,0, 24,0x200001,0,
+  36,7,0, 36,0xFFFFFFF8,0, 32,0x80000022,0,
+  56,-1,1, 64,-1,1, 72,-1,1, 80,4097,1, 92,7,0, 96,1,0,
+  112,4096,1, 112,127,1, 104,0x19,0
+]
+
 fn darwin-macho-demo(port: Int) -> void {
   let image = DARWIN-MACHO-LOAD-ADDR
   let ok = 0
@@ -132,24 +140,10 @@ fn darwin-macho-demo(port: Int) -> void {
   if darwin-macho-entry(0xFFFFF001, 4096) == DARWIN-ENOEXEC {
     ok = ok + 1
   }
-  ok = ok + darwin-macho-reject(image, 0, 0, 0)
-  ok = ok + darwin-macho-reject(image, 4, 0x100000C, 0)
-  ok = ok + darwin-macho-reject(image, 12, 1, 0)
-  ok = ok + darwin-macho-reject(image, 16, 0xFFFFFFFF, 0)
-  ok = ok + darwin-macho-reject(image, 20, 0xFFFFFFFF, 0)
-  ok = ok + darwin-macho-reject(image, 24, 0x200001, 0)
-  ok = ok + darwin-macho-reject(image, 36, 7, 0)
-  ok = ok + darwin-macho-reject(image, 36, 0xFFFFFFF8, 0)
-  ok = ok + darwin-macho-reject(image, 32, 0x80000022, 0)
-  ok = ok + darwin-macho-reject(image, 56, -1, 1)
-  ok = ok + darwin-macho-reject(image, 64, -1, 1)
-  ok = ok + darwin-macho-reject(image, 72, -1, 1)
-  ok = ok + darwin-macho-reject(image, 80, 4097, 1)
-  ok = ok + darwin-macho-reject(image, 92, 7, 0)
-  ok = ok + darwin-macho-reject(image, 96, 1, 0)
-  ok = ok + darwin-macho-reject(image, 112, 4096, 1)
-  ok = ok + darwin-macho-reject(image, 112, 127, 1)
-  ok = ok + darwin-macho-reject(image, 104, 0x19, 0)
+  for i in 0..18 {
+    let j = 3 * i
+    ok = ok + darwin-macho-reject(image, darwin-macho-rejections[j], darwin-macho-rejections[j + 1], darwin-macho-rejections[j + 2])
+  }
   serial-write-cstr(port, "darwin: Mach-O validation scenarios ")
   serial-write-dec-wide(port, ok)
   serial-write-cstr(port, "/22")

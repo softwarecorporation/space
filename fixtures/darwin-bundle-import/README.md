@@ -25,7 +25,7 @@ rebuilding the bundle verifies the artifacts, not the Space loader.
 
 Use Debian clang-19 and ld64.lld-19 (19.1.7) and the [SDK checkout](../darwin-cli/README.md#rebuild-and-check)
 at `041600eda65c6a668f66cb7d56b7d1da3e8bcc93`, including `MacOSX10.12.sdk/System/Library/Frameworks`.
-From the repo root, rebuild the client and all five linked dylib layouts and compare them byte-for-byte:
+From the repo root, rebuild the client and all six linked dylib layouts and compare them byte-for-byte:
 
 ```bash
 dir=fixtures/darwin-bundle-import
@@ -47,6 +47,7 @@ sha256sum "$app/MacOS/RectProbe" "$lib"
 | `RectCheck.__nl_symbol_ptr` | 12600 | `cff211aa056fb08dd2eba3348cce7deed60098974d33df5bb493e7ad4abc6308` |
 | `RectCheck.__const` | 12656 | `07620d7e19e370427efa880fbb0762f5b1fb5462c1cc93803e1b756988237baa` |
 | `RectCheck.__cfstring` | 12904 | `f5c0122f9cb156c13ad4b10243532667af2da88db753c18e6d09479b3545dacc` |
+| `RectCheck.static-class` | 13000 | `1757adf00ba4c8368096b135e5b392e20fdca26c4b57cee841b0a0333c1c090e` |
 
 `scripts/check-foreign-syscalls.sh` swaps only the dylib. With `-no_data_const`,
 LLD puts `_CGRectNull` and `dyld_stub_binder` in `__DATA,__got`; adding
@@ -108,6 +109,32 @@ to `objc_lookUpClass`. That segment is not mapped into the guest. The provider
 must exit 127 without output or a CPU fault; a returned lookup gives exit 2
 instead. A separate boot omits only CoreFoundation: it must name the missing
 provider before app entry.
+
+### Framework-owned Objective-C class
+
+`RectCheck.static-class` defines `RectFingerprint`, a hidden Objective-C root
+class. The only exported symbol is `_rect_checksum`. It looks up the class by
+name, checks that `MissingRectFingerprint` is absent, and sends `checksum:` to
+the returned class. The guest class method computes a 32-bit DJB2 hash; the
+unchanged client should print `0e1c0631` for `Space` and `0d45b12d` for `Guest`,
+both with exit 0. A failed lookup check gives exit 2 instead.
+
+Clang and LLD emit the metadata directly, without section renaming, categories,
+`+load`, ARC, or chained fixups. In `__TEXT`, `__objc_methname` has flags `0x2`.
+In `__DATA`, `__objc_data`, `__objc_const`, and `__objc_imageinfo` have flags 0;
+`__objc_selrefs` has `0x10000005` and `__objc_classlist` has `0x10000000`.
+Class names and the method type encoding are in `__TEXT,__cstring`.
+
+Ordinal 1 is `/usr/lib/libobjc.A.dylib`: `_objc_lookUpClass` binds lazily,
+`_objc_msgSend` binds through `__got`, and `__objc_empty_cache` binds into both
+class and metaclass records in `__objc_data`. Ordinal 2 is
+`/usr/lib/libSystem.B.dylib` for `dyld_stub_binder`. No Foundation provider is
+needed. Inspect sections, method metadata, and fixups with:
+
+```bash
+llvm-otool-19 -l -ov "$dir/RectCheck.static-class"
+llvm-objdump-19 --macho --rebase --bind --lazy-bind --disassemble "$dir/RectCheck.static-class"
+```
 
 ## Loader contract
 

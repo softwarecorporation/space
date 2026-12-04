@@ -42,3 +42,10 @@ mkdir -p "$out/__cfstring"
 "${ld[@]}" -dylib -install_name "@rpath/$framework" -headerpad 1000 -no_data_const -no_fixup_chains \
     "$out/cfstring.o" -framework CoreFoundation -lobjc -lSystem -o "$out/__cfstring/RectCheck"
 cmp "$out/__cfstring/RectCheck" "$here/RectCheck.__cfstring"
+
+mkdir -p "$out/static-class"
+"${cc[@]}" -fno-exceptions -fno-objc-exceptions -fno-asynchronous-unwind-tables \
+    -c "$here/static-class.m" -o "$out/static-class.o"
+"${ld[@]}" -dylib -install_name "@rpath/$framework" -headerpad 1000 -no_data_const -no_fixup_chains \
+    "$out/static-class.o" -lobjc -lSystem -o "$out/static-class/RectCheck"
+cmp "$out/static-class/RectCheck" "$here/RectCheck.static-class"

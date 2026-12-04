@@ -276,7 +276,9 @@ Domains are separate page-table trees. Two regimes exist today:
   in writable `__DATA`. Both are freshly bound on each launch.
   Guest libobjc reads the selected dylib's immutable Mach header to check
   its receiver and selector addresses, using the same segment walk as for
-  the executable. The kernel does not register classes or dispatch messages.
+  the executable. Class lookup searches the static class lists of both
+  images without a kernel registry. The kernel does not dispatch messages
+  or invoke Objective-C startup methods.
   Dylib code runs in the importing guest's domain; loading it does not activate
   an SCI service or register a kernel export.
   IOKit's queue consumer reads and advances a ring in the guest's own memory.

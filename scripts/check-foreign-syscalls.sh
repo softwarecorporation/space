@@ -217,6 +217,13 @@ run_linked bundled-cfstring-no-class "$rect_prot" 'darwinrun probe\n' "$libsyste
 grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation' "$SERIAL_LOG"
 if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
 echo 'PASS: bundled CFSTR class identity and length dispatch; NSObject name lookup accepts framework text, refuses LINKEDIT; absent CoreFoundation refused'
+cp "${rect%/*}/RectCheck.static-class" "$rect_lib"
+run_linked bundled-static-class "$rect_prot" 'darwinrun probe\ndarwinrun probe Guest\n' \
+  "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+sed -n '/^space> darwinrun probe$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun probe' 0e1c0631 'darwin: process exit 0' \
+  'space> darwinrun probe Guest' 0d45b12d 'darwin: process exit 0' 'space> halt')
+echo 'PASS: bundled static class found by name and missing class returned nil; guest class method hashed both inputs'
 jsclient="$SPACE_DIR/fixtures/darwin-javascriptcore/javascriptcore.macho"
 run_linked absent-jsc "$jsclient" 'darwinrun js\n' "$libsystem"
 grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore' "$SERIAL_LOG"

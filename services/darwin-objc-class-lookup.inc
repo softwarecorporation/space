@@ -1,9 +1,11 @@
-; Shared by objc_getClass and objc_lookUpClass. Search the executable class
-; list and the selected library exports. No registration or callbacks.
+; Search the inspected Mach images' static class lists, then provider exports.
+; Keep one result across all sources; ambiguous names are not registered.
 lookup_class:
     test rdi,rdi
     jz .nil
     push rbx
+    push rbp
+    push r12
     mov rax,rdi
     cmp rax,STACK_BASE
     jb .image_name
@@ -25,9 +27,20 @@ lookup_class:
     lea r8d,[r8+1]
     jne .byte
 
+    xor ebx,ebx                 ; result
+    xor r12d,r12d               ; executable slide
+    mov r9,IMAGE_BASE
+    call .image
+    mov r12d,[abs DYLIB_HEADER]
+    test r12d,r12d
+    jz .libraries
+    mov r9,r12
+    call .image
+    jmp .libraries
+
+.image:
     xor esi,esi                 ; class list address, zero if absent
     xor edx,edx                 ; class list byte size
-    mov r9,IMAGE_BASE
     mov r11d,[r9+16]
     add r9,32
 .command:
@@ -36,24 +49,24 @@ lookup_class:
     cmp dword [r9],0x19         ; LC_SEGMENT_64; inspected command extents
     jne .next_command
     mov ecx,[r9+64]             ; inspector checked cmdsize == 72 + 80*nsects
-    lea rbx,[r9+72]
+    lea rbp,[r9+72]
 .section:
     test ecx,ecx
     jz .next_command
     mov rax,'__objc_c'
-    cmp [rbx],rax
+    cmp [rbp],rax
     jne .next_section
     mov rax,'lasslist'          ; exact 16-byte section_64.sectname
-    cmp [rbx+8],rax
+    cmp [rbp+8],rax
     jne .next_section
     test rsi,rsi                ; multiple lists are outside this subset
     jnz unsupported
     cmp dword [r9+60],3         ; inspected __DATA / __DATA_CONST initprot
     jne unsupported
-    cmp byte [rbx+64],0         ; S_REGULAR, not a zero-fill section
+    cmp byte [rbp+64],0         ; S_REGULAR, not a zero-fill section
     jne unsupported
-    mov rsi,[rbx+32]
-    mov rdx,[rbx+40]
+    mov rsi,[rbp+32]
+    mov rdx,[rbp+40]
     test sil,7
     jnz unsupported
     test dl,7
@@ -70,8 +83,9 @@ lookup_class:
     jb unsupported
     cmp rdx,r10
     ja unsupported
+    add rsi,r12                 ; entries themselves were rebased before launch
 .next_section:
-    add rbx,80
+    add rbp,80
     dec ecx
     jmp .section
 .next_command:
@@ -81,10 +95,9 @@ lookup_class:
     jmp .command
 
 .classes:
-    xor ebx,ebx                 ; result; validate remaining entries on a hit
 .entry:
     test edx,edx
-    jz .libraries
+    jz .image_done
     mov r9,[rsi]
     mov rax,r9
     call class_ro_data
@@ -109,6 +122,8 @@ lookup_class:
     add rsi,8
     sub edx,8
     jmp .entry
+.image_done:
+    ret
 .libraries:
     mov edx,[abs LIB_MASK]
 .library:
@@ -155,6 +170,8 @@ lookup_class:
     jmp .library
 .done:
     mov rax,rbx
+    pop r12
+    pop rbp
     pop rbx
     ret
 .nil:

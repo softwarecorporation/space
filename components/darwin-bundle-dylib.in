@@ -149,11 +149,23 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
           let s = p + 72 + i * 80
           let kind = load32(s + 64)
           if kind == 6 {
-            if darwin-li-name(s, 16, "__nl_symbol_ptr") == 0 && darwin-li-name(s, 16, "__got") == 0 { return 0 }
+            if darwin-li-name(s, 16, "__nl_symbol_ptr __got") == 0 { return 0 }
           } else if kind == 7 && lazy == 0 { lazy = s }
-          else if kind != 0 { return 0 }
-          else if darwin-li-name(s, 16, "__data") == 0 && darwin-li-name(s, 16, "__const") == 0 {
-            if darwin-li-name(s, 16, "__cfstring") == 0 || (load64(s + 32) & 7) != 0 || (load64(s + 40) & 31) != 0 { return 0 }
+          else if kind == 0 {
+            // The first four are passive data. CFSTR records have a fixed
+            // stride; imageinfo supports version zero and the category-property bit.
+            let name = darwin-li-name(s, 16, "__data __const __objc_data __objc_const __cfstring __objc_imageinfo")
+            if name == 0 { return 0 }
+            if name == 16 && ((load64(s + 32) & 7) != 0 || (load64(s + 40) & 31) != 0) { return 0 }
+            if name == 32 {
+              let off = load32(s + 48)
+              if load64(s + 40) != 8 || off > size - 8 || (load64(image + off) & ~(64 << 32)) != 0 { return 0 }
+            }
+          } else {
+            if kind == 0x10000000 && darwin-li-name(s, 16, "__objc_classlist") != 0 {
+              if load64(s + 40) > 256 * 8 { return 0 }
+            } else if kind != 0x10000005 || darwin-li-name(s, 16, "__objc_selrefs") == 0 { return 0 }
+            if ((load64(s + 32) | load64(s + 40)) & 7) != 0 { return 0 }
           }
         }
       } else {
@@ -175,16 +187,7 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
   }
   if text == 0 || link == 0 || (seen & 64) == 0 || info == 0 || load32(info + 44) == 0 || darwin-li-tables(image + 32, end, load64(link + 40), size) == 0 { return 0 }
   if darwin-li-symbols(image, sym, dysym, sections, deps) == 0 { return 0 }
-  let indirect = 0
-  if dysym != 0 { indirect = load32(dysym + 60) }
-  p = image + 32
-  while p < end {
-    if load32(p) == 0x19 {
-      let result = darwin-li-sections(image, p, bytes + 32, load64(text + 32), indirect, 1)
-      if result < 0 || (p + 72 == text && result != 1) { return 0 }
-    }
-    p = p + load32(p + 4)
-  }
+  if darwin-li-entry-sections(image, end, load64(text + 32), dysym, 1) != 1 { return 0 }
   if stubs != 0 || lazy != 0 {
     if stubs == 0 || lazy == 0 || helper == 0 || dysym == 0 || load64(info + 32) == 0 { return 0 }
     // Every lazy slot starts inside the dylib's helper, not prefilled with a

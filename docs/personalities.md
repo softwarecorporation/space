@@ -71,7 +71,11 @@ its literal, looks up `NSObject` using a name in framework text and sends
 `length` to that literal. The previous runtime exited 127 on both ordinary
 launches. A lookup using a name address in the framework's unmapped
 `__LINKEDIT` still exits 127; the next ordinary launch succeeds. Omitting
-CoreFoundation refuses launch. This does not register framework classes.
+CoreFoundation refuses launch. The `RectCheck.static-class` variant defines
+a hidden class, `RectFingerprint`, with no class export. Guest libobjc finds
+it in the framework's class list, returns nil for a missing class, and calls
+its compiled `+checksum:` method. The unchanged client prints `0e1c0631` for
+`Space` and `0d45b12d` for `Guest`; both launches exit 0.
 The loader does not handle framework initializers, signatures,
 reexports, chained fixups or a second bundled image.
 
@@ -161,8 +165,8 @@ inherited method that sends a second message to the original receiver. A nil
 scalar send returns zero; an unknown selector terminates this activation with
 status 127 rather than invoking Cocoa exception handling. The dispatcher does
 not realize classes, run `+initialize`, load categories, or manage lifetimes.
-`objc_getClass` and `objc_lookUpClass` search the executable's static class
-list and selected library class exports by name; a miss returns nil. There
+`objc_getClass` and `objc_lookUpClass` search the executable and bundled
+dylib's static class lists and selected provider exports by name; a miss returns nil. There
 are no class-handler callbacks. `objc_msgSendSuper2` starts at the superclass of the
 method's defining class, even when a further subclass inherited that method.
 Both scalar sends and the x86_64 `objc_msgSend_stret` / `objc_msgSendSuper2_stret`
@@ -264,19 +268,18 @@ span 4,112 bytes inside a 64-page text segment. The segment's RWX maximum
 and RX initial protection are accepted. Its text uses the six-byte call stub
 format exercised by RectProbe. Its `__DATA` starts with nonlazy pointers in
 `__nl_symbol_ptr` and `__got`, then lazy pointers. The first table contains
-the `dyld_stub_binder` import and an absolute null entry. In QEMU the loader
-now passes Sparkle's 411 constant-string records. A QEMU read watchpoint on
-the section headers showed the old loader read the `__cfstring` flags but
-did not reach `__objc_classlist`. The new loader reads that next section's
-flags (`0x10000000`) and refuses it. No slots in
-the framework are resolved until the whole image passes inspection.
+the `dyld_stub_binder` import and an absolute null entry. QEMU watchpoints
+on the same release showed the old loader stopped at `__objc_classlist`.
+The new loader passes that 30-entry list and stops at `__objc_nlclslist`,
+the four-entry non-lazy class list. Space does not run framework `+load`
+methods. No slots are resolved until the whole image passes inspection.
 No Sparkle symbol has been bound and neither binary has entered application code.
 
-The kernel-linked loader is at a boot-layout limit. In the framework receiver
-build with Inauguration `d4a70d23`, the export names end at file
-offset `0xfffff` (exclusive); only one byte precedes writable data at offset
-`0x100000`. Further framework support needs space outside this kernel prefix
-or a reduction in kernel code, not relaxed image bounds or permissions.
+With Inauguration `d4a70d23`, the static-class build's export names end at
+file offset `0xff918` (exclusive), leaving 1,768 bytes before writable data.
+The executable and dylib share the section-validation walk; the fixed-image
+Mach-O self-test runs the same 22 scenarios with a table instead of unrolled
+calls. Neither change moves the boot boundary at `0x100000`.
 
 The [SDK WebView client](../fixtures/darwin-webview/README.md) constructs two
 legacy WebViews with nil frame and group names. Each inherits NSView geometry
