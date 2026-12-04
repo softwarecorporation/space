@@ -43,6 +43,7 @@ sha256sum "$app/MacOS/RectProbe" "$lib"
 | --- | ---: | --- |
 | `RectProbe` | 12624 | `ba6743f2be40eef73ab4ef0273eb875413a7d9787d974d1c296e08c35a9ecb89` |
 | `RectCheck` | 16696 | `1745d6e6f5c74a289bcb7f2ead4de6905b7f25bd46d9c9be50313fccdf6f89eb` |
+| `RectCheck.stabs` | 16840 | `c2f0c90f2dc3187086524a05470113ac198b98629c1261b625138f6d95db1814` |
 | `RectCheck.__got` | 12600 | `b0fb706c3fbacc92857ebe69c88bda4011acc546cd7102d1a12357f5ddffc912` |
 | `RectCheck.__nl_symbol_ptr` | 12600 | `cff211aa056fb08dd2eba3348cce7deed60098974d33df5bb493e7ad4abc6308` |
 | `RectCheck.__const` | 12656 | `07620d7e19e370427efa880fbb0762f5b1fb5462c1cc93803e1b756988237baa` |
@@ -60,6 +61,24 @@ instead. Both have a real `_CGRectIsNull` stub and lazy bind. A third, test-only
 variant appends a zero slot to `__nl_symbol_ptr` with indirect index `0x40000000`
 (ABSOLUTE, no bind), as seen in legacy Sparkle. `add-absolute-slot.py` constructs
 that slot, not LLD. Every layout runs the same no-argument and `Guest` launches.
+
+### Local STABS debug map
+
+`RectCheck.stabs` is an unmodified LLD link of the same `rect.c` compiled with
+`-g`. `llvm-nm-19 -apx "$dir/RectCheck.stabs"` shows six local debug records:
+`N_SO`, `N_OSO`, `N_STSYM`, two `N_FUN` entries, and the closing `N_SO`.
+The compiler's debug path flags reduce the source name to `./rect.c`. LLD's
+`-oso_prefix` leaves just `rect.o`, and `ZERO_AR_DATE=1` zeros its `N_OSO`
+timestamp. No debug object or dSYM is needed to launch the bundle.
+
+`LC_DYSYMTAB` assigns indices 0–7 to locals, 8 to the `_rect_checksum` export,
+and 9–11 to imports. The unchanged client must print `c1c43225` then `64184d93`
+on two launches in one boot. In a separate boot the gate moves only `N_OSO`
+across the local/external boundary, leaving the real export, imports and
+indirect-symbol indices in place. The loader must refuse the framework before
+entry: the shell reports `cannot bind library`, without a checksum or process
+exit. This checks that the loader ignores local metadata, not that it can use
+the debug map for source-level debugging.
 
 ### Classic rebase table
 

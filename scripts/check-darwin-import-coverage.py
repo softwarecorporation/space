@@ -42,7 +42,7 @@ def uleb(value):
 
 
 def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
-          weak=False, dylib=False, bad_addend=False, missing_done=False):
+          weak=False, dylib=False, bad_addend=False, missing_done=False, locals=0):
     base = 0 if dylib else VA
     data_segment = bytes([0x71 if dylib else 0x72])
     commands = bytearray(32)
@@ -85,7 +85,7 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
         return off
 
     strings = bytearray()
-    entries = bytearray()
+    entries = bytearray(struct.pack('<IBBHQ', 0, 0x64, 0, 0, 0) * locals)
     regular = bytearray(b'\x51')
     lazy = bytearray()
     for i in range(n):
@@ -111,8 +111,9 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
         lazy.pop()
     pack('<II', image, info + 16, append(regular + b'\0'), len(regular) + 1)
     pack('<II', image, info + 32, append(lazy), len(lazy))
-    pack('<4I', image, sym + 8, append(entries), n, append(strings), len(strings))
-    indices = list(range(n))
+    pack('<4I', image, sym + 8, append(entries), locals + n, append(strings), len(strings))
+    pack('<6I', image, dysym + 8, 0, locals, locals, 0, locals, n)
+    indices = list(range(locals, locals + n))
     if swap:
         indices[63], indices[64] = indices[64], indices[63]
     pack('<II', image, dysym + 56, append(struct.pack(f'<{n}I', *indices)), n)
@@ -129,7 +130,7 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
     rc = bind(C.addressof(data), len(image), C.addressof(plan), C.addressof(pages),
               C.addressof(seen) + 1)
     assert (seen[0], seen[-1]) == (0xda, 0xda), 'coverage scratch overrun'
-    early = weak or n > 256
+    early = weak or n > 512
     last_unbound = wrong_ordinal or bad_addend
     expected = [EMPTY if early or (last_unbound and i == n-1) else stub(i, dylib) for i in range(n)]
     actual = struct.unpack_from(f'<{n}Q', frames, PAGE)
@@ -137,7 +138,7 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
     assert frames[:PAGE] == b'\xa5' * PAGE and frames[PAGE+n*8:] == b'\xa5' * (2*PAGE-n*8)
     refused = early or last_unbound or hole is not None or swap or missing_done
     assert rc == (-8 if refused else 0), (n, hole, rc)
-    reason = ('capacity' if n > 256 else 'weak nlist' if weak else 'wrong ordinal' if wrong_ordinal
+    reason = ('capacity' if n > 512 else 'weak nlist' if weak else 'wrong ordinal' if wrong_ordinal
               else 'nonzero addend' if bad_addend else 'missing DONE' if missing_done
               else 'swapped indirect entries' if swap else f'missing import {hole}')
     print(f'{"dylib" if dylib else "executable"}, {n} imports: {"refused: " + reason if refused else "accepted"}; '
@@ -207,12 +208,13 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
     subprocess.run(['cc', '-nostdlib', '-shared', '-Wl,-z,defs,-z,noexecstack', obj, '-o', lib], check=True)
     bind = getattr(C.CDLL(str(lib)), 'darwin-linked-bind')
     bind.argtypes, bind.restype = [C.c_int64] * 5, C.c_int64
-    seen = (C.c_ubyte * 258)(*([0xda] * 258))  # reused, not cleared by the caller
+    seen = (C.c_ubyte * 514)(*([0xda] * 514))  # reused, not cleared by the caller
     for dylib in (False, True):
-        for n in (32, 33, 64, 204, 256, 257):
+        for n in (32, 33, 64, 204, 256, 257, 512, 513):
             check(bind, frames, seen, n, dylib=dylib)
-        for hole in (63, 64, 65):
-            check(bind, frames, seen, 204, hole=hole, dylib=dylib)
+        check(bind, frames, seen, 266, locals=4100, dylib=dylib)
+        for hole in (63, 64, 65, 265):
+            check(bind, frames, seen, 266, hole=hole, dylib=dylib)
         check(bind, frames, seen, 204, wrong_ordinal=True, dylib=dylib)
         check(bind, frames, seen, 204, swap=True, dylib=dylib)
         check(bind, frames, seen, 204, weak=True, dylib=dylib)

@@ -210,6 +210,11 @@ in the stub helper and is bound to a guest provider before entry.
 Like the main executable, the dylib uses the classic rebase, regular bind and
 lazy bind streams. Its segment ordinals start at `__TEXT`, its library ordinals
 are local, and rebased pointers target guest addresses, never loader memory.
+The inspector checks each symbol's string index and the `LC_DYSYMTAB` ranges.
+STABS debugging records belong only in the local range. Their values are
+metadata, not addresses to resolve. The binder uses the inspected undefined
+range for up to 512 imports per image. A missing provider symbol, weak
+reference or incomplete bind still refuses the launch before entry.
 An optional `__DATA_CONST,__got` maps RO/NX. The optional `__DATA` segment
 maps RW/NX and can contain nonlazy pointers (`__got` or `__nl_symbol_ptr`),
 lazy pointers, and regular `__data`, `__const` and `__cfstring` sections.

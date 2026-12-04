@@ -203,6 +203,28 @@ done
 python3 "${rect%/*}/add-absolute-slot.py" "${rect%/*}/RectCheck.__nl_symbol_ptr" "$rect_lib"
 check_rect writable-absolute-null "$rect_prot"
 echo 'PASS: writable __got and __nl_symbol_ptr; ABSOLUTE null slot needs no import'
+python3 - "${rect%/*}/RectCheck.stabs" "$rect_lib" <<'PY'
+from pathlib import Path
+import struct
+import sys
+
+image = bytearray(Path(sys.argv[1]).read_bytes())
+assert struct.unpack_from('<4I', image, 0x3a0) == (2, 24, 0x4068, 12)  # LC_SYMTAB
+assert struct.unpack_from('<8I', image, 0x3b8) == (11, 80, 0, 8, 8, 1, 9, 3)  # LC_DYSYMTAB
+# Move N_OSO from local index 1 to 7 and classify it as an external
+# definition. All real exports, imports and indirect indices stay put.
+oso, export = 0x4068 + 16, 0x4068 + 8 * 16
+assert image[oso + 4] == 0x66
+image[oso:export] = image[oso + 16:export] + image[oso:oso + 16]
+struct.pack_into('<3I', image, 0x3b8 + 12, 7, 7, 2)
+Path(sys.argv[2]).write_bytes(image)
+PY
+run_linked external-stabs "$rect_prot" 'darwinrun probe\n' "$libsystem" "22:$BUILD_DIR/coregraphics.bin"
+sed -n '/^space> darwinrun probe$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun probe' 'darwin: cannot bind library @rpath/RectCheck.framework/Versions/A/RectCheck' 'space> halt')
+cp "${rect%/*}/RectCheck.stabs" "$rect_lib"
+check_rect local-stabs "$rect_prot"
+echo 'PASS: local STABS leave both checksums unchanged; external-definition STABS refused before entry'
 cp "${rect%/*}/RectCheck.__const" "$rect_lib"
 check_rect bundled-const-rebase "$rect_prot"
 echo 'PASS: both FNV parameters read through rebased __DATA,__const pointers on two launches'

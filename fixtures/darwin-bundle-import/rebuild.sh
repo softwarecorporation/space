@@ -21,6 +21,14 @@ rect_flags=(-fno-asynchronous-unwind-tables -fno-slp-vectorize)
 cmp "$out/$lib" "$here/$lib"
 cmp "$out/$exe" "$here/$exe"
 
+mkdir -p "$out/stabs"
+stabs=$(realpath "$out/stabs")
+"${cc[@]}" "${rect_flags[@]}" -g -fdebug-compilation-dir=. -fdebug-prefix-map="$here/=" \
+    -c "$here/rect.c" -o "$stabs/rect.o"
+ZERO_AR_DATE=1 "${ld[@]}" -dylib -install_name "@rpath/$framework" -headerpad 1000 -data_const -no_fixup_chains \
+    -oso_prefix "$stabs/" "$stabs/rect.o" -framework CoreGraphics -lSystem -o "$stabs/RectCheck"
+cmp "$stabs/RectCheck" "$here/RectCheck.stabs"
+
 for section in __got __nl_symbol_ptr; do
     rename=()
     if [[ $section != __got ]]; then rename=(-rename_section __DATA __got __DATA "$section"); fi

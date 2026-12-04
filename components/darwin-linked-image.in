@@ -282,15 +282,16 @@ fn darwin-li-symbols(image: Int, sym: Int, dysym: Int, sections: Int, imports: I
   let n = load32(sym + 12)
   let strings = image + load32(sym + 16)
   let length = load32(sym + 20)
-  if n > 0 && length == 0 { return 0 }
   if length > 0 {
     if load8(strings + length - 1) != 0 { return 0 }
   }
   let undef = n
+  let locals = 0
   if dysym != 0 {
-    if load32(dysym + 8) != 0 || load32(dysym + 12) != load32(dysym + 16) { return 0 }
+    locals = load32(dysym + 12)
+    if load32(dysym + 8) != 0 || locals != load32(dysym + 16) { return 0 }
     undef = load32(dysym + 24)
-    if load32(dysym + 16) + load32(dysym + 20) != undef || undef + load32(dysym + 28) != n { return 0 }
+    if locals + load32(dysym + 20) != undef || undef + load32(dysym + 28) != n { return 0 }
     let j = 0
     let indirect = image + load32(dysym + 56)
     while j < load32(dysym + 60) {
@@ -316,9 +317,10 @@ fn darwin-li-symbols(image: Int, sym: Int, dysym: Int, sections: Int, imports: I
     } else {
       if (tag & 0xEE) == 14 {
         if section == 0 || section > sections { return 0 }
-      } else if tag == 0x3c && dysym != 0 && i < load32(dysym + 12) {
-        // N_OPT: a local STABS record, never a bindable symbol.
-        if section != 0 { return 0 }
+      } else if (tag & 0xe0) != 0 {
+        // STABS describe the build, not imports or exports. Some fields
+        // (e.g. an N_OSO timestamp) are not addresses. Never interpret them.
+        if i >= locals { return 0 }
       } else if (tag & 0xEE) != 2 || section != 0 { return 0 }
     }
     i = i + 1

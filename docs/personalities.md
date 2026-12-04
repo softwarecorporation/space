@@ -25,7 +25,7 @@ or search host libraries. These boot records are neither SCI modules nor kernel 
 
 The personality maps a thin x86_64 macOS PIE at its preferred address, resolves
 classic dyld bindings in private frames, then installs the final text/data page
-permissions. It tracks up to 256 undefined imports by symbol and library ordinal,
+permissions. It tracks up to 512 undefined imports by symbol and library ordinal,
 and checks each has a completed bind before entry. Weak binds are not supported.
 Its user-mode startup calls `LC_MAIN` with space-separated arguments,
 an empty environment and a terminated Apple parameter vector. For current
@@ -309,14 +309,17 @@ specific Sparkle it seals. Changing one framework code byte or ad-hoc
 signing the outer app prevents packaging. The two successful builds (default
 and verified) differ only in the kind 34 record's provenance word.
 
-In QEMU the verified framework passes the `__LINKEDIT` table checks and
-reaches `darwin-li-symbols`. Its first symbol at file offset `0x4f640` is
-`N_SO` (a local STABS source-file record), which the loader does not accept.
-No Sparkle import has been bound, no class hook has run, and neither binary
-has entered application code.
+In QEMU the verified framework passes image inspection, including its local
+STABS debugging records. Of 4,170 symbols, 3,889 are local, 15 are external
+definitions and 266 are imports. The binder reads only the import partition.
+Its first lookup, `_AuthorizationCopyRights` in library ordinal 7 (Security),
+returns no address. Space reports `unsupported framework fixup or import`
+and returns to the shell before applying fixups or running any app code.
+This is a missing Authorization Services API, not a request for rights from
+the running app. An unverified package still fails framework inspection.
 
 With Inauguration `d4a70d23`, this build's export names end at file offset
-`0x100000` (exclusive), exactly at the fixed writable boundary.
+`0xffbd0` (exclusive), 1,072 bytes before the fixed writable boundary.
 The executable and dylib share the section-validation walk; the fixed-image
 Mach-O self-test runs the same 22 scenarios with a table instead of unrolled
 calls.

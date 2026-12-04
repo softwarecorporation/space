@@ -7,7 +7,7 @@ import "darwin-linked-image.in"
 // error it must discard those frames, not publish a partially bound image.
 const DARWIN-FIXUP-BASE = 0x100000000
 const DARWIN-FIXUP-SPAN = 0x2000000
-const DARWIN-FIXUP-IMPORT-LIMIT = 256
+const DARWIN-FIXUP-IMPORT-LIMIT = 512
 
 // Packed (unsigned operand << 3 | encoded length). No supported offset,
 // count or stride exceeds the image window; reject nonminimal encodings too.
@@ -61,34 +61,23 @@ fn darwin-fixup-equal(a: Int, b: Int, n: Int) -> Int {
   return 1
 }
 
-// Return the size of the undefined nlist tail. When a symbol table is
-// present every declared import must occur in a completed bind, not just
-// appear in a SET_SYMBOL opcode.
-fn darwin-fixup-imports(image: Int, size: Int, sym: Int, deps: Int, importer: Int) -> Int {
-  if sym == 0 { return 0 }
-  let off = load32(sym + 8)
-  let count = load32(sym + 12)
-  let strings = load32(sym + 16)
-  let bytes = load32(sym + 20)
-  if count > 4096 || off > size - count * 16 || bytes > size || strings > size - bytes { return -1 }
-  let i = 0
-  let imports = 0
-  while i < count {
-    let p = image + off + i * 16
-    let kind = load8(p + 4)
-    if (kind & 0xe0) == 0 && (kind & 14) == 0 {
-      let ordinal = load8(p + 7)
-      if kind != 1 || load8(p + 5) != 0 || ordinal < 1 || ordinal > deps || (load8(p + 6) & 0xfe) != 0 || load64(p + 8) != 0 { return -1 }
-      let name = load32(p)
-      if name >= bytes { return -1 }
-      let len = darwin-fixup-name(image + strings + name, image + strings + bytes)
-      if len <= 0 || darwin-ordinal-symbol(ordinal, image + strings + name, len, importer) <= 0 { return -1 }
-      imports = imports + 1
-      if imports > DARWIN-FIXUP-IMPORT-LIMIT { return -1 }
-    } else if imports != 0 || ((kind & 0xe0) == 0 && (kind & 14) != 14 && (kind & 14) != 2) {
-      return -1
-    }
-    i = i + 1
+// Inspection checked the nlist partitions, types, ordinals and string offsets.
+// Preflight the undefined tail only; local debug entries have no provider.
+fn darwin-fixup-imports(image: Int, plan: Int, importer: Int) -> Int {
+  let dysym = load64(plan + 328)
+  if dysym == 0 { return 0 }
+  let imports = load32(dysym + 28)
+  if imports > DARWIN-FIXUP-IMPORT-LIMIT { return -1 }
+  let sym = load64(plan + 24)
+  let strings = image + load32(sym + 16)
+  let end = strings + load32(sym + 20)
+  let tail = image + load32(sym + 8) + load32(dysym + 24) * 16
+  for i in 0..imports {
+    let entry = tail + i * 16
+    if (load8(entry + 6) & 0x40) != 0 { return -1 } // weak reference
+    let name = strings + load32(entry)
+    let len = darwin-fixup-name(name, end)
+    if len <= 0 || darwin-ordinal-symbol(load8(entry + 7), name, len, importer) <= 0 { return -1 }
   }
   return imports
 }
@@ -349,7 +338,7 @@ fn darwin-linked-bind(image: Int, size: Int, plan: Int, pages: Int, seen: Int) -
   }
   let deps = load64(plan + 320)
   if deps != 0 && load64(plan + 16) == 0 { return -8 }
-  let imports = darwin-fixup-imports(image, size, load64(plan + 24), deps, importer)
+  let imports = darwin-fixup-imports(image, plan, importer)
   if imports < 0 { return -8 }
   let info = load64(plan + 16)
   if info == 0 { return darwin-fixup-indirect(image, size, plan, pages, imports, importer) }
