@@ -43,6 +43,7 @@ empty_vtable: dq 0
 IMAGE_BASE equ 0x100000000
 STACK_BASE equ 0x60000000
 LIB_BASE equ 0x50000000
+DYLIB_HEADER equ LIB_BASE-20    ; loader-written u32 guest VA, zero if absent
 LIB_HEADERS equ LIB_BASE-256   ; loader-written u32 header VAs, indexed by bitmap bit
 LIB_MASK equ LIB_BASE-8       ; loader's read-only bitmap of present RX pages
 OBJECTS_BASE equ LIB_BASE+4096*5 ; slot five is private RW/NX, never in LIB_MASK
@@ -219,13 +220,22 @@ class_ro_data:
 ; remaining, R11D: permissions. Never follow a pointer into a library hole.
 image_span:
     cmp rax,LIB_BASE
-    jb .main
+    jb unsupported
+    mov r11,IMAGE_BASE
+    cmp rax,r11
+    jae .main
+    mov r11d,[abs DYLIB_HEADER]
+    test r11d,r11d
+    jz .provider
+    cmp rax,r11
+    jae .bundled
+.provider:
     mov rcx,rax
     and rcx,-4096
     mov r11d,[abs LIB_MASK]
 .header:
     bsf r10d,r11d
-    jz .main
+    jz unsupported
     btr r11d,r10d
     mov r10d,[abs LIB_HEADERS+r10*4]
     cmp rcx,r10
@@ -236,9 +246,15 @@ image_span:
     add ecx,4096
     mov r11d,5
     ret
+.bundled:
+    push rbx
+    mov ebx,r11d                ; inspected dylib has preferred address zero
+    jmp .commands
 .main:
-    mov r11,IMAGE_BASE
-    mov r10d,[r11+16]           ; ncmds <= 48 by loader policy
+    push rbx
+    xor ebx,ebx                 ; slide for the main executable is zero
+.commands:
+    mov r10d,[r11+16]           ; immutable, loader-inspected load commands
     add r11,32
 .command:
     test r10d,r10d
@@ -247,7 +263,13 @@ image_span:
     jne .advance
     test byte [r11+60],1        ; initprot; excludes __PAGEZERO
     jz .advance
+    test ebx,ebx
+    jz .range
+    cmp dword [r11+60],1        ; dylib LINKEDIT is not mapped (DATA_CONST starts at 3)
+    je .advance
+.range:
     mov rcx,[r11+24]            ; vmaddr
+    add rcx,rbx
     cmp rax,rcx
     jb .advance
     add rcx,[r11+32]            ; vmaddr + vmsize
@@ -259,7 +281,13 @@ image_span:
     dec r10d
     jmp .command
 .found:
+    pop rbx
+    mov r10d,[r11+68]
     mov r11d,[r11+60]
+    test r10b,16                ; SG_READ_ONLY: staging write permission is gone
+    jz .done
+    and r11d,~2
+.done:
     ret
 
 ; Input RAX: selector name in the compiler-emitted image. Output R10D:

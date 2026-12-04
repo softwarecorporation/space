@@ -66,8 +66,12 @@ through two rebased pointers in `__DATA,__const`; the client and its output
 are unchanged. Another framework build binds the class of two Clang `CFSTR`
 literals to CoreFoundation. The same client prints `4f50454e` (`OPEN`) and
 `444f4e45` (`DONE`) from their rebased backing bytes on separate launches.
-Omitting CoreFoundation refuses launch. This exercises class identity and
-literal data, not Objective-C dispatch on a framework-owned receiver.
+Before returning either value, the framework checks `object_getClass` on
+its literal, looks up `NSObject` using a name in framework text and sends
+`length` to that literal. The previous runtime exited 127 on both ordinary
+launches. A lookup using a name address in the framework's unmapped
+`__LINKEDIT` still exits 127; the next ordinary launch succeeds. Omitting
+CoreFoundation refuses launch. This does not register framework classes.
 The loader does not handle framework initializers, signatures,
 reexports, chained fixups or a second bundled image.
 
@@ -268,9 +272,9 @@ flags (`0x10000000`) and refuses it. No slots in
 the framework are resolved until the whole image passes inspection.
 No Sparkle symbol has been bound and neither binary has entered application code.
 
-The kernel-linked loader is close to a boot-layout limit. In the framework
-CFString build with Inauguration `d4a70d23`, the export names end at file
-offset `0xfffcf` (exclusive); only 49 bytes precede writable data at offset
+The kernel-linked loader is at a boot-layout limit. In the framework receiver
+build with Inauguration `d4a70d23`, the export names end at file
+offset `0xfffff` (exclusive); only one byte precedes writable data at offset
 `0x100000`. Further framework support needs space outside this kernel prefix
 or a reduction in kernel code, not relaxed image bounds or permissions.
 

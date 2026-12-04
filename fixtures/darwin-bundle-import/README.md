@@ -46,7 +46,7 @@ sha256sum "$app/MacOS/RectProbe" "$lib"
 | `RectCheck.__got` | 12600 | `b0fb706c3fbacc92857ebe69c88bda4011acc546cd7102d1a12357f5ddffc912` |
 | `RectCheck.__nl_symbol_ptr` | 12600 | `cff211aa056fb08dd2eba3348cce7deed60098974d33df5bb493e7ad4abc6308` |
 | `RectCheck.__const` | 12656 | `07620d7e19e370427efa880fbb0762f5b1fb5462c1cc93803e1b756988237baa` |
-| `RectCheck.__cfstring` | 12680 | `f5cc217024d735167ad3c3d7ece710dc48c095d99cdccbed8b84016f77e78abd` |
+| `RectCheck.__cfstring` | 12904 | `f5c0122f9cb156c13ad4b10243532667af2da88db753c18e6d09479b3545dacc` |
 
 `scripts/check-foreign-syscalls.sh` swaps only the dylib. With `-no_data_const`,
 LLD puts `_CGRectNull` and `dyld_stub_binder` in `__DATA,__got`; adding
@@ -87,21 +87,27 @@ llvm-otool-19 -s __DATA __cfstring "$dir/RectCheck.__cfstring"
 llvm-objdump-19 --macho --rebase --bind --lazy-bind --disassemble "$dir/RectCheck.__cfstring"
 ```
 
-The two 32-byte `__DATA,__cfstring` records at `0x2018` and `0x2038` bind
+The two 32-byte `__DATA,__cfstring` records at `0x2030` and `0x2050` bind
 their first word to ordinal 1, CoreFoundation's `___CFConstantStringClassReference`.
 Each has ASCII flags `0x7c8` and length four. The pointer at offset 16 is
-rebased from `0x1688` (`DONE`) or `0x168d` (`OPEN`) in `__TEXT,__cstring`.
-No `__objc_*` section or Foundation dependency is needed. The framework asks
-guest libobjc's `class_getName` for the bound class's name and compares it to
-`__NSCFConstantString`. Only if the name, flags and length match does it read
-the four backing bytes and pack them into the return value. Thus the client's
-hex output exposes the selected text, not a hardcoded success marker.
+rebased from `0x17fe` (`DONE`) or `0x1803` (`OPEN`) in `__TEXT,__cstring`.
+The framework passes the selected record itself to `object_getClass`, checks
+that the result equals the bound `isa` and that its name is `__NSCFConstantString`.
+It calls `objc_lookUpClass("NSObject")` and checks the returned class's name,
+then sends `length` to the selected literal and checks the result against the
+record's length. Both the lookup name and the selector are C strings in the
+framework's `__TEXT,__cstring`; this x86_64 Space dispatch check requires no
+`__objc_*` section or Foundation dependency. On success, the client prints
+the four rebased backing bytes as hex, not a hardcoded success marker.
 
 Run `KERNEL_BIN=/path/to/kernel.bin bash scripts/check-foreign-syscalls.sh`.
-The two launches must print `4f50454e` and `444f4e45`, respectively, both with
-exit 0. A separate boot omits only CoreFoundation: it must name the missing
-provider before app entry. These checks cover the classic x86_64 ASCII record
-layout, not Objective-C message dispatch on bundled framework objects.
+The default and `Guest` launches must print `4f50454e` and `444f4e45`, both
+with exit 0. Between them, `darwinrun probe linkedit` walks the framework's
+own Mach header and passes the slid `__LINKEDIT` start (`header + 0x3000`)
+to `objc_lookUpClass`. That segment is not mapped into the guest. The provider
+must exit 127 without output or a CPU fault; a returned lookup gives exit 2
+instead. A separate boot omits only CoreFoundation: it must name the missing
+provider before app entry.
 
 ## Loader contract
 

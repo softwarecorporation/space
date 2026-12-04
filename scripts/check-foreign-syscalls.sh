@@ -207,15 +207,16 @@ cp "${rect%/*}/RectCheck.__const" "$rect_lib"
 check_rect bundled-const-rebase "$rect_prot"
 echo 'PASS: both FNV parameters read through rebased __DATA,__const pointers on two launches'
 cp "${rect%/*}/RectCheck.__cfstring" "$rect_lib"
-run_linked bundled-cfstring "$rect_prot" 'darwinrun probe\ndarwinrun probe Guest\n' \
+run_linked bundled-cfstring "$rect_prot" 'darwinrun probe\ndarwinrun probe linkedit\ndarwinrun probe Guest\n' \
   "$libsystem" "24:$BUILD_DIR/libobjc.bin" "29:$BUILD_DIR/corefoundation.bin"
 sed -n '/^space> darwinrun probe$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'space> darwinrun probe' 4f50454e 'darwin: process exit 0' \
+  'space> darwinrun probe linkedit' 'darwin: process exit 127' \
   'space> darwinrun probe Guest' 444f4e45 'darwin: process exit 0' 'space> halt')
 run_linked bundled-cfstring-no-class "$rect_prot" 'darwinrun probe\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
 grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation' "$SERIAL_LOG"
 if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
-echo 'PASS: both framework CFSTR classes identify themselves; output reads OPEN and DONE from rebased backing; absent CoreFoundation refused'
+echo 'PASS: bundled CFSTR class identity and length dispatch; NSObject name lookup accepts framework text, refuses LINKEDIT; absent CoreFoundation refused'
 jsclient="$SPACE_DIR/fixtures/darwin-javascriptcore/javascriptcore.macho"
 run_linked absent-jsc "$jsclient" 'darwinrun js\n' "$libsystem"
 grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore' "$SERIAL_LOG"

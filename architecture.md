@@ -274,7 +274,10 @@ Domains are separate page-table trees. Two regimes exist today:
   immutable. Private non-executable data holds its bound pointers. A GOT in
   `__DATA_CONST` maps read-only; older linkers place their import pointers
   in writable `__DATA`. Both are freshly bound on each launch.
-  Its code runs in the importing guest's domain; loading it does not activate
+  Guest libobjc reads the selected dylib's immutable Mach header to check
+  its receiver and selector addresses, using the same segment walk as for
+  the executable. The kernel does not register classes or dispatch messages.
+  Dylib code runs in the importing guest's domain; loading it does not activate
   an SCI service or register a kernel export.
   IOKit's queue consumer reads and advances a ring in the guest's own memory.
   It does not enumerate hardware, subscribe to global input, or add kernel IPC.

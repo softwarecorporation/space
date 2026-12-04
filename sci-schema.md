@@ -217,6 +217,12 @@ page at `0x4ffff000`. Its last u64 is the loader's bitmap of mapped RX
 library headers. For each set bit, the u32 at `3840 + 4 * index` in that page
 is the mapped guest header address. libobjc uses this directory for class
 discovery and metadata reads; provider body pages are not class headers.
+The u32 at offset 4076 is independent of the provider bitmap: zero when no
+bundled dylib is selected, or its guest Mach header address. Guest libobjc
+uses the immutable segment commands and the dylib slide to bound receiver
+and name reads. The dylib's `__LINKEDIT` is not readable and `__DATA_CONST`
+with `SG_READ_ONLY` has no final write permission. No loader pointer, new
+mapping or authority is conveyed by this field.
 Indices 0–12 use `0x50000000 + index * 4096`: bits 0–4 correspond to kinds 21,
 22, 23, 24, 27; bits 6–7 correspond to kinds 28–29; bits 9 and 11 select
 kinds 30 and 31 respectively. Bit 12 selects the JavaScriptCore header,

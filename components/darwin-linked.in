@@ -372,14 +372,14 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
     cpu-mem-fill64(darwin-app-pages, 0, 8192)
     darwin-app-stack = (alloc(darwin-private-bytes + 4095) + 4095) & -4096
     domain-map-user-support(domain)
+    // Copy only the path; the loader owns the guest image directory at the end.
+    darwin-app-path = frame-alloc()
+    if path-source != 0 { memcpy(darwin-app-path, path-source, 1040) }
     if darwin-dylib-ordinal != 0 {
       darwin-dylib-pages = alloc(DARWIN-DYLIB-LIMIT / 512)
       cpu-mem-fill64(darwin-dylib-pages, 0, DARWIN-DYLIB-LIMIT / 4096)
+      store32(darwin-app-path + 4076, DARWIN-DYLIB-VA)
     }
-    // Keep the boot record immutable. Old images have an empty path;
-    // the private copy's last word describes the actual RX mappings.
-    darwin-app-path = frame-alloc()
-    if path-source != 0 { memcpy(darwin-app-path, path-source, 1040) }
     domain-map-user-readonly(domain, DARWIN-PATH-VA, darwin-app-path)
     for i in 0..(darwin-private-bytes / 4096) { domain-map-user-data(domain, DARWIN-STACK-VA + i * 4096, darwin-app-stack + i * 4096) }
     for idx in 0..DARWIN-PROVIDER-COUNT {
