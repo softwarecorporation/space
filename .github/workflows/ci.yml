@@ -16,7 +16,7 @@ jobs:
       # used by components/cpu.in, verified for SCI emit (inauguration#714).
       # Pinned to a commit; main moves quickly.
       inauguration-ref: d4a70d23f5cccecd8f596ae6fa28450f3f93d76a
-      install-deps: "nasm qemu-system-x86"
+      install-deps: "nasm qemu-system-x86 llvm"
       build-command: |
         mkdir -p /tmp/space-boot
         command nasm -f bin boot/multiboot.asm -o /tmp/space-boot/trampoline.bin
