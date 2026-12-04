@@ -131,6 +131,7 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
   cpu-mem-fill64(darwin-provider-rows, 0, DARWIN-PROVIDER-COUNT * 2)
   darwin-dylib-ordinal = 0
   darwin-dylib-load-section = 0
+  darwin-dylib-category-slot = 0
   darwin-private-bytes = DARWIN-PRIVATE-SIZE
   if darwin-load-provider(0) == 0 { serial-write-cstr(port, "darwin: invalid user library\n"); return 0 }
   let ordinal = 0
@@ -380,6 +381,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
       darwin-dylib-pages = alloc(DARWIN-DYLIB-LIMIT / 512)
       cpu-mem-fill64(darwin-dylib-pages, 0, DARWIN-DYLIB-LIMIT / 4096)
       store32(darwin-app-path + 4076, DARWIN-DYLIB-VA)
+      store32(darwin-app-path + 4072, darwin-dylib-category-slot)
     }
     domain-map-user-readonly(domain, DARWIN-PATH-VA, darwin-app-path)
     for i in 0..(darwin-private-bytes / 4096) { domain-map-user-data(domain, DARWIN-STACK-VA + i * 4096, darwin-app-stack + i * 4096) }
@@ -418,7 +420,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   if (realm-grants & cap-serial()) != 0 && darwin-app-serial < 0 { darwin-app-serial = cap-mint(root-realm, cap-serial()) }
   if (realm-grants & cap-serial()) != 0 { domain-set-cap(darwin-app-domain, darwin-app-serial) }
   let idx = 0
-  if darwin-dylib-load-section != 0 { idx = 3 }
+  if (darwin-dylib-load-section | darwin-dylib-category-slot) != 0 { idx = 3 }
   let start = darwin-library-va[idx] + load32(load64(darwin-provider-rows + idx * 16) + 8)
   let status = domain-enter-syscall-user(darwin-app-domain, start, darwin-dylib-load-section, sp, darwin-app-trap)
   domain-set-cap(darwin-app-domain, -1)

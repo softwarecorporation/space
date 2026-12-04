@@ -1,6 +1,12 @@
 ; CPL3 start for one inspected framework. RDI points into its read-only
 ; Mach header. The loader has checked the list's file extent and count.
 framework_start:
+    cmp dword [abs CATEGORY_SLOT],0
+    je .classes
+    call category_record        ; check the bound target before any guest hook
+.classes:
+    test rdi,rdi                ; a category need not declare a class +load
+    jz .resume
     mov r9d,[abs DYLIB_HEADER]
     add r9,[rdi+32]              ; slid __objc_nlclslist
     mov rdx,[rdi+40]
@@ -33,6 +39,7 @@ framework_start:
     jmp .invoke
 .main:
     add rsp,256*24
+.resume:
     mov eax,[abs LIB_BASE+8]     ; resume ordinary libSystem start, original stack
     add eax,LIB_BASE
     jmp rax

@@ -231,6 +231,14 @@ sed -n '/^space> darwinrun probe$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pri
   'space> darwinrun probe' acea350f 'darwin: process exit 0' \
   'space> darwinrun probe Guest' ac13e00b 'darwin: process exit 0' 'space> halt')
 echo 'PASS: framework +load ran once per defining class, parent before child, with fresh state on relaunch'
+cp "${rect%/*}/RectCheck.category" "$rect_lib"
+run_linked bundled-category "$rect_prot" 'darwinrun probe\ndarwinrun probe missing\ndarwinrun probe Guest\n' \
+  "$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc.bin"
+sed -n '/^space> darwinrun probe$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun probe' 0e1c0631 'darwin: process exit 0' \
+  'space> darwinrun probe missing' 'darwin: process exit 127' \
+  'space> darwinrun probe Guest' 0d45b12d 'darwin: process exit 0' 'space> halt')
+echo 'PASS: inherited NSObject category overrides init, distinguishes class and instance sends, and leaves NSBundle executablePath intact; missing selector exits 127 before relaunch'
 jsclient="$SPACE_DIR/fixtures/darwin-javascriptcore/javascriptcore.macho"
 run_linked absent-jsc "$jsclient" 'darwinrun js\n' "$libsystem"
 grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore' "$SERIAL_LOG"

@@ -25,7 +25,7 @@ rebuilding the bundle verifies the artifacts, not the Space loader.
 
 Use Debian clang-19 and ld64.lld-19 (19.1.7) and the [SDK checkout](../darwin-cli/README.md#rebuild-and-check)
 at `041600eda65c6a668f66cb7d56b7d1da3e8bcc93`, including `MacOSX10.12.sdk/System/Library/Frameworks`.
-From the repo root, rebuild the client and all seven linked dylib layouts and compare them byte-for-byte:
+From the repo root, rebuild the client and all eight linked dylib layouts and compare them byte-for-byte:
 
 ```bash
 dir=fixtures/darwin-bundle-import
@@ -49,6 +49,7 @@ sha256sum "$app/MacOS/RectProbe" "$lib"
 | `RectCheck.__cfstring` | 12904 | `f5c0122f9cb156c13ad4b10243532667af2da88db753c18e6d09479b3545dacc` |
 | `RectCheck.static-class` | 13000 | `1757adf00ba4c8368096b135e5b392e20fdca26c4b57cee841b0a0333c1c090e` |
 | `RectCheck.class-load` | 13472 | `9ab4f88106a3d0bb340aaea63ea511d93948fb599089ea614e2c17e3b2e96ec5` |
+| `RectCheck.category` | 13384 | `10eaa4448784e48208636e74889e71421c0a71e8b812afba8c4ed2b86867b3ea` |
 
 `scripts/check-foreign-syscalls.sh` swaps only the dylib. With `-no_data_const`,
 LLD puts `_CGRectNull` and `dyld_stub_binder` in `__DATA,__got`; adding
@@ -161,6 +162,29 @@ it consumes the trace by setting it to zero and hashes the input with seed
 `0x123`. Two launches in the same boot must print `acea350f` (`Space`) and
 `ac13e00b` (`Guest`), each with exit 0. Reusing the first launch's data or
 skipping the second launch's hooks cannot satisfy both checks.
+
+### Category on a provider-owned class
+
+`RectCheck.category` adds `NSObject(RectCheck)` without defining a class. The
+category's `-init` returns nil, unlike the provider's implementation, which
+returns the receiver. The probe requires the override on both an allocated
+`NSObject` and Foundation's `NSBundle` singleton. It also checks the untouched
+`-executablePath` and `-UTF8String` methods still yield an absolute path.
+
+The class and instance methods use the same selector, `rectChecksum:receiver:`.
+Both compare `self` with the receiver passed as an argument. The instance IMP
+hashes the input on both objects; the class IMP on the `NSBundle` class must
+instead return the first input byte plus 17. The gate expects the `Space` hash
+(`0e1c0631`), then exit 127 with no output for an unimplemented `-rectMissing`,
+then the `Guest` hash (`0d45b12d`) after relaunch in the same boot.
+
+Inspect with `llvm-otool-19 -ov "$dir/RectCheck.category"` and
+`llvm-objdump-19 --macho --rebase --bind "$dir/RectCheck.category"`. The sole
+`__DATA,__objc_catlist` slot at `0x20f0` (flags `0x10000000`) rebases to the
+64-byte category record at `0x2080` in `__objc_const`. Its class slot at `0x2088`
+binds to libobjc's `_OBJC_CLASS_$_NSObject`. The instance and class method lists
+at `0x2028` and `0x2060` use 24-byte entries. There are no protocols,
+properties, `__objc_classrefs`, or category `+load` hooks.
 
 ## Loader contract
 

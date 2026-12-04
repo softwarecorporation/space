@@ -80,8 +80,14 @@ The `RectCheck.class-load` framework lists its child before its parent, but
 their compiled `+load` methods must run in the opposite order before the
 client can compute either checksum. Both methods check `self` and `_cmd`.
 The two launches print `acea350f` and `ac13e00b`, both exit 0. With the prior
-loader both were refused before entry. The loader still refuses categories,
-dyld constructors, signatures, reexports, chained fixups and a second bundled image.
+loader both were refused before entry. A separate `RectCheck.category` build
+overrides `-[NSObject init]` and adds instance and class methods with the same
+selector. The unchanged client calls them through both `NSObject` and
+`NSBundle`, and uses the existing `NSBundle` path method. The launches print
+`0e1c0631` and `0d45b12d`, both exit 0, separated by an unknown selector that
+exits 127. The earlier libobjc cannot handle the category and is refused
+before entry. The loader still refuses non-lazy categories, dyld constructors,
+signatures, reexports, chained fixups and a second bundled image.
 
 The [dyld path client](../fixtures/darwin-execpath/README.md) runs with the
 same `argv[0]` before and after packaging it in `Renamed.app`. The reported
@@ -168,7 +174,8 @@ executable. The client calls its own method implementations, including an
 inherited method that sends a second message to the original receiver. A nil
 scalar send returns zero; an unknown selector terminates this activation with
 status 127 rather than invoking Cocoa exception handling. The dispatcher does
-not realize classes, run `+initialize`, load categories, or manage lifetimes.
+not realize classes, run `+initialize`, or manage lifetimes. It can look up
+methods from one bundled framework category without mutating the target class.
 `objc_getClass` and `objc_lookUpClass` search the executable and bundled
 dylib's static class lists and selected provider exports by name; a miss returns nil. There
 are no class-handler callbacks. `objc_msgSendSuper2` starts at the superclass of the
@@ -274,14 +281,16 @@ format exercised by RectProbe. Its `__DATA` starts with nonlazy pointers in
 `__nl_symbol_ptr` and `__got`, then lazy pointers. The first table contains
 the `dyld_stub_binder` import and an absolute null entry. QEMU watchpoints
 on the same release show inspection passing the 30-entry `__objc_classlist`
-and the four-entry `__objc_nlclslist`. The next refusal is `__objc_catlist`:
-its one entry adds `-attributesAsDictionary` to `NSXMLElement` in the
-`SUAppcastExtensions` category. Sparkle's four `+load` methods have not run.
+and the four-entry `__objc_nlclslist`. The loader also passes `__objc_catlist`:
+its one entry declares `-attributesAsDictionary` on `NSXMLElement` in the
+`SUAppcastExtensions` category. Inspection stops at `__objc_protolist`,
+which contains nine protocol pointers. The category's Foundation class import
+has not been bound and Sparkle's four `+load` methods have not run.
 No slots are resolved until the whole image passes inspection.
 No Sparkle symbol has been bound and neither binary has entered application code.
 
-With Inauguration `d4a70d23`, the class-load build's export names end at
-file offset `0xffb18` (exclusive), leaving 1,256 bytes before writable data.
+With Inauguration `d4a70d23`, the category build's export names end at
+file offset `0xffca0` (exclusive), leaving 864 bytes before writable data.
 The executable and dylib share the section-validation walk; the fixed-image
 Mach-O self-test runs the same 22 scenarios with a table instead of unrolled
 calls. Neither change moves the boot boundary at `0x100000`.

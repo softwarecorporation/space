@@ -221,7 +221,18 @@ inspected `section_64` in RDI and the normal launch stack. At CPL3, libobjc
 collects up to 256 distinct classes including ancestors (depth ≤64), then
 calls each defining class's own `+load` once, superclass first. It hands the
 original stack to kind 21's normal startup. No initializer runs in the kernel.
-This path does not implement categories, `+initialize`, or dyld constructors.
+
+One `__DATA,__objc_catlist` with flags `0x10000000` and exactly one aligned
+pointer is supported. It requires kind 24's startup and feature bit 0 in its
+u32 at provider offset 4092 (zero in older builds). The u32 at launch-page
+offset 4072 is the guest VA of the category pointer slot, zero if absent.
+For a category without a non-lazy class list, libobjc enters with RDI zero.
+It checks the rebased category record and bound target before class hooks or
+main. On a message send it checks the live record and searches the category
+before base methods at the target class or metaclass. Nothing writes the
+target's method table. Class `+load` lookup still reads only base methods.
+Category protocol adoption, non-lazy categories, property reflection,
+`+initialize` and dyld constructors are outside this contract.
 
 The packager generates kind 25 from kind 20; it is not a user library.
 Its aligned 4096-byte page contains `executable_path=` followed by an absolute

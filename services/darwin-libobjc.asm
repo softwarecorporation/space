@@ -1,5 +1,5 @@
 ; Space CPL3 dispatch for compiler-emitted static x86_64 ObjC2 metadata. No cache
-; mutation, class realization/initialization, categories, forwarding or unwind.
+; mutation, class realization/initialization, forwarding or unwind.
 bits 64
 org 0x50003000
 default rel
@@ -44,6 +44,7 @@ IMAGE_BASE equ 0x100000000
 STACK_BASE equ 0x60000000
 LIB_BASE equ 0x50000000
 DYLIB_HEADER equ LIB_BASE-20    ; loader-written u32 guest VA, zero if absent
+CATEGORY_SLOT equ LIB_BASE-24   ; inspected __objc_catlist slot, zero if absent
 LIB_HEADERS equ LIB_BASE-256   ; loader-written u32 header VAs, indexed by bitmap bit
 LIB_MASK equ LIB_BASE-8       ; loader's read-only bitmap of present RX pages
 OBJECTS_BASE equ LIB_BASE+4096*5 ; slot five is private RW/NX, never in LIB_MASK
@@ -112,6 +113,12 @@ lookup_imp:
 .begin_lookup:
     mov r15d,64                 ; includes the first lookup, bounds cycles
 .class:
+    cmp dword [abs CATEGORY_SLOT],0
+    je .base
+    call category_method
+    test r11,r11
+    jnz .found
+.base:
     call own_method
     test r11,r11
     jnz .found
@@ -137,6 +144,7 @@ own_method:
     mov rax,r12
     call class_ro_data
     mov rax,[rax+32]            ; class_ro_t.baseMethods
+method_list_lookup:
     test rax,rax
     jz .absent
     test al,7
@@ -329,8 +337,10 @@ unsupported:
 %include "darwin-objc-root.inc"
 %include "darwin-objc-class-lookup.inc"
 %include "darwin-objc-load.inc"
+%include "darwin-objc-category.inc"
 
 ; Fixed intra-provider ABI for guest frameworks sending Objective-C messages.
 times 0xff0-($-$$) db 0
     jmp msg_send
-times 4096-($-$$) db 0
+times 4092-($-$$) db 0
+dd 1                            ; feature bit 0: framework category dispatch
