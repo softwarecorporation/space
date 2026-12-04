@@ -150,41 +150,42 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
         for i in 0..load32(p + 64) {
           let s = p + 72 + i * 80
           let kind = load32(s + 64)
-          // Apple's classic linker emits regular protocol pointer arrays;
-          // LLD preserves the coalesced/no-dead-strip input section type.
-          // Weak binding remains unsupported in both cases.
-          if (kind == 0 || kind == 0x1000000b) && darwin-li-name(s, 16, "__objc_protolist __objc_protorefs") != 0 {
-            if load64(s + 40) > 256 * 8 || ((load64(s + 32) | load64(s + 40)) & 7) != 0 { return 0 }
-          } else if kind == 6 {
+          let extent = load64(s + 40)
+          let unaligned = (load64(s + 32) | extent) & 7
+          if kind == 6 {
             if darwin-li-name(s, 16, "__nl_symbol_ptr __got") == 0 { return 0 }
           } else if kind == 7 && lazy == 0 { lazy = s }
-          else if kind == 0 {
-            // The first four are passive data. CFSTR records have a fixed
-            // stride; imageinfo supports version zero and the category-property bit.
-            let name = darwin-li-name(s, 16, "__data __const __objc_data __objc_const __cfstring __objc_imageinfo")
+          else if kind == 1 {
+            // The shared section walk checks zero file offset and zero padding.
+            if darwin-li-name(s, 16, "__bss") == 0 { return 0 }
+          } else if (kind == 0 || kind == 0x1000000b) && darwin-li-name(s, 16, "__objc_protolist __objc_protorefs") != 0 {
+            if extent > 256 * 8 || unaligned != 0 { return 0 }
+          } else if kind == 0 {
+            let name = darwin-li-name(s, 16, "__data __const __objc_data __objc_const __cfstring __objc_imageinfo __objc_ivar")
             if name == 0 { return 0 }
-            if name == 16 && ((load64(s + 32) & 7) != 0 || (load64(s + 40) & 31) != 0) { return 0 }
+            if name == 64 && unaligned != 0 { return 0 }
+            if name == 16 && (unaligned != 0 || (extent & 31) != 0) { return 0 }
             if name == 32 {
               let off = load32(s + 48)
-              if load64(s + 40) != 8 || off > size - 8 || (load64(image + off) & ~(64 << 32)) != 0 { return 0 }
+              if extent != 8 || off > size - 8 || (load64(image + off) & ~(64 << 32)) != 0 { return 0 }
             }
           } else {
             if kind == 0x10000000 {
-              let list = darwin-li-name(s, 16, "__objc_classlist __objc_nlclslist __objc_catlist")
-              if list == 0 || load64(s + 40) > 256 * 8 { return 0 }
-              if list != 1 {
+              let list = darwin-li-name(s, 16, "__objc_classlist __objc_nlclslist __objc_catlist __objc_classrefs __objc_superrefs")
+              if list == 0 || extent > 256 * 8 { return 0 }
+              if (list & 6) != 0 {
                 let objc = load64(darwin-provider-rows + 3 * 16)
                 if objc == 0 || load32(objc + 8) == 0 { return 0 }
                 if list == 2 {
                   if darwin-dylib-load-section != 0 { return 0 }
                   darwin-dylib-load-section = DARWIN-DYLIB-VA + (s - image)
                 } else {
-                  if darwin-dylib-category-slot != 0 || load64(s + 40) != 8 || (load32(objc + 4092) & 1) == 0 { return 0 }
+                  if darwin-dylib-category-slot != 0 || extent != 8 || (load32(objc + 4092) & 1) == 0 { return 0 }
                   darwin-dylib-category-slot = DARWIN-DYLIB-VA + load64(s + 32)
                 }
               }
             } else if kind != 0x10000005 || darwin-li-name(s, 16, "__objc_selrefs") == 0 { return 0 }
-            if ((load64(s + 32) | load64(s + 40)) & 7) != 0 { return 0 }
+            if unaligned != 0 { return 0 }
           }
         }
       } else {

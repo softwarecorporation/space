@@ -25,7 +25,7 @@ rebuilding the bundle verifies the artifacts, not the Space loader.
 
 Use Debian clang-19 and ld64.lld-19 (19.1.7) and the [SDK checkout](../darwin-cli/README.md#rebuild-and-check)
 at `041600eda65c6a668f66cb7d56b7d1da3e8bcc93`, including `MacOSX10.12.sdk/System/Library/Frameworks`.
-From the repo root, rebuild the client and all nine linked dylib layouts and compare them byte-for-byte:
+From the repo root, rebuild the client and all linked dylib layouts and compare them byte-for-byte:
 
 ```bash
 dir=fixtures/darwin-bundle-import
@@ -51,6 +51,7 @@ sha256sum "$app/MacOS/RectProbe" "$lib"
 | `RectCheck.class-load` | 13472 | `9ab4f88106a3d0bb340aaea63ea511d93948fb599089ea614e2c17e3b2e96ec5` |
 | `RectCheck.category` | 13384 | `10eaa4448784e48208636e74889e71421c0a71e8b812afba8c4ed2b86867b3ea` |
 | `RectCheck.protocol` | 12960 | `f860cd6d1678e008ba262a832fed0877b33f9ea254dde0494f44b9d6aff195e7` |
+| `RectCheck.class-refs` | 14504 | `215078a5d9f5996c7ad642d33b3c60be458efeb583e5a4e801c3835d7663c111` |
 
 `scripts/check-foreign-syscalls.sh` swaps only the dylib. With `-no_data_const`,
 LLD puts `_CGRectNull` and `dyld_stub_binder` in `__DATA,__got`; adding
@@ -200,6 +201,39 @@ but resolves the weak private definitions locally. The linked dylib has no weak
 bind stream. `llvm-objdump-19 --macho --rebase --weak-bind "$dir/RectCheck.protocol"`
 shows the list at `0x20e8` and references at `0x20f8`. Both pairs of slots
 rebase to the same two 96-byte protocol records in `__data`.
+
+### Direct class references, lexical `super`, and instance storage
+
+`RectCheck.class-refs` sends `mainBundle` to the imported `NSBundle` class
+and allocates two instances of the framework's `RectLeaf` class. The probe
+checks the singleton and leaf identities against independent class lookups.
+`RectLeaf` inherits `-superWordFor:` from `RectMiddle`. Its compiled `[super
+wordFor:receiver]` must start at `RectBase`, the superclass of **RectMiddle**.
+Starting at the dynamic receiver's superclass instead finds the middle
+override, which returns zero. The base IMP also checks that `self` is the
+expected object; dispatch with the other instance as the argument must give zero.
+
+| `__DATA` section | Unslid address + size | Flags | What the linked code uses |
+| --- | --- | --- | --- |
+| `__objc_classrefs` | `0x2478 + 16` | `0x10000000` | First slot binds to Foundation (ordinal 2), `_OBJC_CLASS_$_NSBundle`; second rebases to the local `RectLeaf` at `0x2150`. |
+| `__objc_superrefs` | `0x2450 + 8` | `0x10000000` | Rebases to `RectMiddle` at `0x20d8`. The super call uses libobjc's `_objc_msgSendSuper2` (lazy bind at `0x2010`). |
+| `__objc_ivar` | `0x2030 + 8` | `0` | Holds the **offset** 8, not a pointer. Both accessor IMPs load it before reading or writing the four-byte `word` on `self`. |
+| `__bss` | `0x24b8 + 4` | `1` | The volatile `launched` word must be zero on entry and is set to one. The zerofill section has file offset zero; its VM extent falls inside the padded `__DATA` segment (`vmaddr = fileoff = 0x2000`, `vmsize = filesize = 0x1000`). This is not a test of segments with an unbacked tail. |
+
+```bash
+f=$dir/RectCheck.class-refs
+llvm-otool-19 -l "$f"
+llvm-nm-19 -n "$f"
+llvm-objdump-19 --macho --rebase --bind --lazy-bind --disassemble "$f"
+```
+
+The new instances must have distinct addresses and zero initial words. After
+they receive a DJB2 hash and its complement, the probe reads *both* back through
+the super send and combines the high half of the first with the low half of
+the second. The unchanged client prints `0e1cf9ce` for `Space` and `0d454ed2`
+for `Guest`, each with exit 0, in one boot. A stale BSS word on the second launch
+instead gives no output and exit 2. A separate boot omits only Foundation and
+must name the missing provider without reporting a guest exit.
 
 ## Loader contract
 

@@ -43,10 +43,10 @@ mkdir -p "$out/__cfstring"
     "$out/cfstring.o" -framework CoreFoundation -lobjc -lSystem -o "$out/__cfstring/RectCheck"
 cmp "$out/__cfstring/RectCheck" "$here/RectCheck.__cfstring"
 
-for variant in static-class class-load category protocol; do
+for variant in static-class class-load category protocol class-refs; do
     mkdir -p "$out/$variant"
     frameworks=()
-    if [[ $variant == category ]]; then frameworks=(-framework Foundation); fi
+    if [[ $variant == category || $variant == class-refs ]]; then frameworks=(-framework Foundation); fi
     "${cc[@]}" -fno-exceptions -fno-objc-exceptions -fno-asynchronous-unwind-tables \
         -c "$here/$variant.m" -o "$out/$variant.o"
     "${ld[@]}" -dylib -install_name "@rpath/$framework" -headerpad 1000 -no_data_const -no_fixup_chains \

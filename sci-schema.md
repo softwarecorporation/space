@@ -214,6 +214,16 @@ regular with `NO_DEAD_STRIP`). Pointer lists are eight-byte aligned and
 contain whole pointers; each class list is limited to 256 entries. Regular
 `__objc_imageinfo` must be eight bytes, version zero, with no flags except
 optionally `0x40`.
+
+`__objc_classrefs` and `__objc_superrefs` each accept up to 256 aligned
+x86_64 pointers with `NO_DEAD_STRIP` (`0x10000000`). The existing binder
+resolves imported classes using the framework's provider ordinals and
+slides local references to guest addresses. Neither list requests startup.
+Regular `__objc_ivar` holds eight-byte-aligned offset words read by guest
+code; the loader does not lay out instances. `__DATA,__bss` (`S_ZEROFILL`)
+must have file offset zero and zero bytes throughout its padded extent in
+the segment. It uses the same per-launch RW/NX frames as the other data.
+
 Guest libobjc reads the rebased class list on lookup. A framework non-lazy
 list requires a selected kind 24 with a nonzero startup offset at header +8.
 After binding, the domain enters that guest startup with the guest VA of the

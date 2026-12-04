@@ -89,6 +89,14 @@ exits 127. The earlier libobjc cannot handle the category and is refused
 before entry. The loader still refuses non-lazy categories, dyld constructors,
 signatures, reexports, chained fixups and a second bundled image.
 
+`RectCheck.class-refs` sends messages through an imported `NSBundle` class
+reference and a rebased local class reference. Two instances store different
+words at a compiled ivar offset. An inherited method sends to its defining
+class's superclass and reads the word from the original receiver. On two
+launches the unchanged client prints `0e1cf9ce` and `0d454ed2`; both check
+that the framework's writable `__bss` starts at zero. Without Foundation
+the loader refuses the framework before entry.
+
 The [dyld path client](../fixtures/darwin-execpath/README.md) runs with the
 same `argv[0]` before and after packaging it in `Renamed.app`. The reported
 path changes from `/execpath.macho` to `/Applications/Renamed.app/Contents/MacOS/Probe`.
@@ -289,15 +297,18 @@ on the same release show inspection passing the 30-entry `__objc_classlist`
 and the four-entry `__objc_nlclslist`. The loader also passes `__objc_catlist`:
 its one entry declares `-attributesAsDictionary` on `NSXMLElement` in the
 `SUAppcastExtensions` category. Inspection passes `__objc_protolist` (nine
-protocol pointers) and `__objc_protorefs` (two references). It now stops at
-`__objc_classrefs`, a 66-pointer section with imports including AppKit's
-`NSApplication` and `NSAlert`. The category's Foundation class import
-has not been bound and Sparkle's four `+load` methods have not run.
-No slots are resolved until the whole image passes inspection.
-No Sparkle symbol has been bound and neither binary has entered application code.
+protocol pointers) and `__objc_protorefs` (two references). The section
+profile now admits its 66 class references (43 imported and 23 local), 17
+local superclass references, 760 bytes of ivar offsets and 688 bytes of BSS.
+QEMU reaches the final `LC_CODE_SIGNATURE` command at framework offset
+`0x1000`, which references 16,064 bytes at file offset 482,384. The bundled
+loader rejects this command; it does not strip or ignore the signature.
+The remaining whole-image checks and binding have not run. No Sparkle
+symbol has been bound, no class hook has run, and neither binary has
+entered application code.
 
-With Inauguration `d4a70d23`, the protocol build's export names end at
-file offset `0xffe68` (exclusive), leaving 408 bytes before writable data.
+With Inauguration `d4a70d23`, this build's export names end at file offset
+`0xffef0` (exclusive), leaving 272 bytes before writable data.
 The executable and dylib share the section-validation walk; the fixed-image
 Mach-O self-test runs the same 22 scenarios with a table instead of unrolled
 calls. Neither change moves the boot boundary at `0x100000`.
@@ -316,8 +327,8 @@ x86_64 bind tables name no zlib symbols. A [separate SDK client](../fixtures/dar
 calls the real `zlibVersion`, `crc32` and `adler32` exports, checking both
 one-shot and incremental results. No Sparkle code has run. The guest library
 exports its four XAR subdocument readers, but not `xar_extract_tofile`.
-Sparkle's Objective-C data sections, additional imported symbols and code signature
-remain outside the bundled-dylib loader's supported profile.
+Supporting the framework's Objective-C section shapes does not verify its
+code signature or supply its remaining imported symbols.
 In a separate SDK client on Space, all 20 explicitly packaged scripts under
 `Window Position Calculations` opened by their original names (including the
 space); their hashes matched the release files. That test supplies the names:

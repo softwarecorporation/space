@@ -247,6 +247,16 @@ sed -n '/^space> darwinrun probe RectReadable$/,/^space> halt$/p' "$SERIAL_LOG" 
   'space> darwinrun probe RectMissing' 00000000 'darwin: process exit 0' \
   'space> darwinrun probe RectWritable' 00000002 'darwin: process exit 0' 'space> halt')
 echo 'PASS: bundled protocol lookups match both @protocol references and names; unknown name returns nil across relaunch'
+cp "${rect%/*}/RectCheck.class-refs" "$rect_lib"
+run_linked bundled-class-refs-no-foundation "$rect_prot" 'darwinrun probe\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+sed -n '/^space> darwinrun probe$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun probe' 'darwin: missing or invalid provider: /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation' 'space> halt')
+run_linked bundled-class-refs "$rect_prot" 'darwinrun probe\ndarwinrun probe Guest\n' \
+  "$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc.bin"
+sed -n '/^space> darwinrun probe$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun probe' 0e1cf9ce 'darwin: process exit 0' \
+  'space> darwinrun probe Guest' 0d454ed2 'darwin: process exit 0' 'space> halt')
+echo 'PASS: direct imported and local classes, lexical super sends, independent ivars and fresh framework BSS; absent Foundation refused'
 jsclient="$SPACE_DIR/fixtures/darwin-javascriptcore/javascriptcore.macho"
 run_linked absent-jsc "$jsclient" 'darwinrun js\n' "$libsystem"
 grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore' "$SERIAL_LOG"
