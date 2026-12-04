@@ -67,7 +67,7 @@ jobs:
         git clone --quiet --depth 1 --branch v2.28.10 https://github.com/Mbed-TLS/mbedtls.git /tmp/space-mbedtls
         export EXPAT_DIR=/tmp/space-expat ZLIB_DIR=/tmp/space-zlib MBEDTLS_DIR=/tmp/space-mbedtls
         BZIP2_DIR=/tmp/space-bzip2 MQUICKJS_DIR=/tmp/space-mquickjs KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-foreign-syscalls.sh
-        IN="$IN_BIN" bash scripts/check-runtime-components.sh
+        IN="$IN_BIN" KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-runtime-components.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin python3 scripts/check-desktop-launcher.py --in "$IN_BIN" --build-dir /tmp/space-desktop-ci
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-qemu-smoke.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-qemu-shell.sh
