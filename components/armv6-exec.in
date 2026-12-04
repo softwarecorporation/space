@@ -47,17 +47,23 @@ fn armv6-run(text: Int, base: Int, size: Int, regs: Int, stack: Int, stack-base:
       let list = insn & 0xFFFF
       let bytes = 0
       if single {
-        // Immediate offset (I=W=0); post-index uses the original address.
-        if (hi & 0x220) != 0 || rd == 15 { return -1 }
-        writeback = (hi & 0x100) == 0
+        // P:W selects post-index (0:0), offset (1:0) or pre-index (1:1).
+        // The 0:1 encodings are distinct unprivileged transfers.
+        let mode = hi & 0x120
+        if (hi & 0x200) != 0 || mode == 0x20 { return -1 }
+        writeback = mode != 0x100
         if writeback && (rn == 15 || rn == rd) { return -1 }
         let delta = insn & 0xFFF
         if (hi & 0x80) == 0 { delta = 0 - delta }
         adjusted = address + delta
-        if !writeback { address = adjusted }
+        if mode != 0 { address = adjusted }
         bytes = 4
         if hi & 0x40 { bytes = 1 }
         list = 1
+        if rd == 15 {
+          if !reading || bytes != 4 { return -1 }
+          list = 0x8000
+        }
       } else {
         // STMDB sp! / LDMIA sp!. Exclude the base from writeback lists,
         // PUSH of PC and the deprecated POP of both LR and PC.
@@ -79,8 +85,8 @@ fn armv6-run(text: Int, base: Int, size: Int, regs: Int, stack: Int, stack-base:
         host = text + offset
       }
       if list >= 0x8000 {
-        // PC is always the last stacked word. Reject interworking and bad
-        // fetches before restoring even the first register.
+        // PC is the last word of POP or the only word of LDR pc. Reject
+        // interworking and bad fetches before any register or base update.
         next = load32(host + bytes - 4)
         if !armv6-valid-pc(next, base, last) { return -2 }
         list = list & 0x7FFF

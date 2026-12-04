@@ -330,6 +330,12 @@ The next branch reaches `__start`, which saves `r7` and `lr` on the stack.
 A separate nested-call fixture exercises that prologue and returns through
 `pop {r7, pc}` twice. Register-list transfers validate the entire guest stack
 range and the saved A32 return address before touching registers or memory.
+Another static fixture executes the five A32 instructions of Sudoku's
+`dyld_stub_binding_helper`: it pushes two words with pre-index writeback,
+reads two PC-relative literals, then loads PC through a guest pointer.
+The target reads both words and exits 104. The target cell belongs to the
+fixture, not dyld. An invalid target stops before writing back the base;
+ARM dynamic binding and Thumb interworking are still unsupported.
 There is no JIT, dynamic linking, Thumb, or general iOS process environment.
 The interpreter is kernel-linked software, **not** an isolated SCI service.
 

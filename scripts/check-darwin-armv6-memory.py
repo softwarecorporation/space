@@ -149,6 +149,40 @@ fixture('post-index-transfer', asm('''
 # On a second invocation this returns 99 unless the backing was cleared.
 fixture('clean-stack', asm('ldrb r0, [sp, #-1]\nmov r1, #99\nstrb r1, [sp, #-1]'),
         'interpreted ARM exit 0')
+fixture('pre-index-transfer', asm('''
+    mov r1, sp
+    mov r12, #43
+    str r12, [sp, #-4]!
+    mov r12, #79
+    str r12, [sp, #-4]!
+    ldr r0, [r1, #-8]
+    ldr r2, [sp, #4]!
+    add r0, r0, r2
+    mov r2, #5
+    strb r2, [sp, #-1]!
+    ldrb r2, [r1, #-5]
+    add r0, r0, r2
+    ldrb r2, [sp, #1]!
+    add r0, r0, r2'''), 'interpreted ARM exit 170')
+
+# The five instructions at Sudoku's dyld_stub_binding_helper, with a local
+# target cell instead of a dyld resolver. Observe both arguments at the target.
+fixture('indirect-thunk', asm('''
+    adr r0, Ltarget
+    sub sp, sp, #4
+    str r0, [sp]
+    mov r12, #73
+    str r12, [sp, #-4]!
+    ldr r12, [pc, #8]
+    str r12, [sp, #-4]!
+    ldr r12, [pc, #4]
+    ldr pc, [r12], #0
+    .long 31
+    .long 0x70000ffc
+Ltarget:
+    ldr r0, [sp]
+    ldr r1, [sp, #4]
+    add r0, r0, r1'''), 'interpreted ARM exit 104')
 fixture('bottom-word', asm('sub r1, sp, #4096\nmov r0, #83\nstr r0, [r1]\nldr r0, [r1]'),
         'interpreted ARM exit 83')
 # A byte store must leave the neighboring 0x43 intact. A byte load of 0xfe
@@ -173,7 +207,7 @@ for label, instr in [('above-stack', 'ldrb r0, [sp]'),
                      ('post-index', 'ldr r0, [sp], #-4'),
                      ('header-read', 'ldr r0, [pc, #-12]')]:
     fixture(label, asm(instr), 'ARM data access denied')
-for label, instr in [('writeback', 'str r0, [sp, #-4]!'),
+for label, instr in [('pre-alias', '.long 0xe5a11004'),  # str r1,[r1,#4]!
                      ('unprivileged', 'ldrt r0, [sp], #4'),
                      ('aliased-writeback', '.long 0xe4900004'),  # ldr r0,[r0],#4
                      ('pc-writeback', '.long 0xe49f0004'),  # ldr r0,[pc],#4
@@ -182,8 +216,9 @@ for label, instr in [('writeback', 'str r0, [sp, #-4]!'),
                      ('flag-setting', 'bics r0, r0, #7'),
                      ('bic-register', 'bic r0, r0, r1'),
                      ('register-offset', 'ldr r0, [sp, r1]'),
-                     ('load-pc', 'ldr pc, [sp, #-4]')]:
+                     ('byte-load-pc', '.long 0xe5ddf000'), ('store-pc', 'str pc, [sp, #-4]')]:
     fixture(label, asm(instr), 'unsupported ARM instruction')
+fixture('load-pc', asm('ldr pc, [sp, #-4]'), 'ARM instruction fetch outside executable text')
 fixture('stack-fetch', asm('mov r0, #1'), 'ARM instruction fetch outside executable text',
         [(228, 0x70000000)])
 fixture('overlapping-segment', asm('mov r0, #1'), 'invalid ARM launch commands',
@@ -300,6 +335,10 @@ fn atomic-entry(mb: Int) -> Int {
   else if denied-list(0xe92d2080, 0x2008, 0x1000, -1) == 0 { code = 13 } // PUSH includes sp
   else if denied-list(0xe8bd2080, 0x2000, 0x1000, -1) == 0 { code = 14 } // POP includes sp
   else if nested-frames() == 0 { code = 15 }
+  else if atomic(0xe5210004, 0x2000, -4) == 0 { code = 16 } // pre-index below stack
+  else if atomic(0xe5b10004, 0x2000, -4) == 0 { code = 17 } // adjusted load above stack
+  else if atomic(0xe5a10003, 0x1ffe, -4) == 0 { code = 18 } // adjusted store unaligned
+  else if atomic(0xe491f004, 0x2000, -2) == 0 { code = 19 } // invalid indirect target; no writeback
   outb(0xf4, code)
   return code
 }
@@ -313,5 +352,5 @@ vm = run(['qemu-system-x86_64', '-kernel', build / 'atomic.bin', '-display', 'no
          timeout=30)
 if vm.returncode != 85:  # isa-debug-exit: (42 << 1) | 1
     raise AssertionError(f'atomic failure probe QEMU exit: {vm.returncode}')
-print('PASS denied post-index transfers leave base, destination, PC, text and stack unchanged')
+print('PASS denied pre/post-index transfers leave base, destination, PC, text and stack unchanged')
 print('PASS nested A32 frame order, stack restoration and atomic list-transfer denials')
