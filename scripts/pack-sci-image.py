@@ -1,7 +1,11 @@
 import argparse
 from pathlib import Path, PureWindowsPath
 import plistlib
+import shutil
 import struct
+import subprocess
+import sys
+import tempfile
 from xml.parsers.expat import ExpatError
 
 SCI_MAGIC = 0x5343490000000001
@@ -19,6 +23,9 @@ LC_LOAD_DYLIB = 0xc
 LC_ID_DYLIB = 0xd
 LC_RPATH = 0x8000001c
 FRAMEWORKS_RPATH = b'@executable_path/../Frameworks'
+DEVELOPER_ID = ('=anchor apple generic and anchor trusted and '
+                'certificate 1[field.1.2.840.113635.100.6.2.6] exists and '
+                'certificate leaf[field.1.2.840.113635.100.6.1.13] exists')
 
 
 def check_component(name, field):
@@ -89,7 +96,7 @@ def bundle_file_record(bundle, guest_bundle, info, selection):
     return record
 
 
-def macho_paths(blob, filetype):
+def macho_paths(blob, filetype, require_signature=False):
     """Return only path commands from a completely framed thin x86_64 command table."""
     if len(blob) < 32:
         return None
@@ -100,6 +107,7 @@ def macho_paths(blob, filetype):
     if end > len(blob) or count > size // 8 or end > IMAGE_LIMIT - IMAGE_BASE:
         return None
     paths = {LC_LOAD_DYLIB: [], LC_ID_DYLIB: [], LC_RPATH: []}
+    signed = False
     pos = 32
     for _ in range(count):
         if pos + 8 > end:
@@ -118,12 +126,62 @@ def macho_paths(blob, filetype):
             if nul <= pos + offset or any(blob[nul + 1:pos + length]):
                 return None
             paths[cmd].append(blob[pos + offset:nul])
+        elif require_signature and cmd == 0x1d:  # LC_CODE_SIGNATURE, never a detached signature
+            if signed or length != 16:
+                return None
+            start, size = struct.unpack_from('<II', blob, pos + 8)
+            if start < end or not size or start + size != len(blob):
+                return None
+            signed = True
         pos += length
-    return paths if pos == end else None
+    return paths if pos == end and (signed or not require_signature) else None
 
 
-def bundle_dylib(bundle, executable, blob):
-    paths = macho_paths(blob, 2)  # MH_EXECUTE
+def codesign(path, *options, requirement=DEVELOPER_ID):
+    try:
+        subprocess.run(['/usr/bin/codesign', '--verify', '--strict', '--all-architectures',
+                        '-R', requirement, *options, path], check=True)
+    except (OSError, subprocess.CalledProcessError) as e:
+        raise SystemExit(f'Developer ID verification failed for {path}: {e}') from e
+
+
+def verify_framework(bundle, parts, candidate):
+    framework = bundle / 'Contents/Frameworks' / parts[0]
+    if (framework.suffix != '.framework' or framework.resolve() != framework or
+            not candidate.is_relative_to(framework) or parts[-1] != framework.stem):
+        raise SystemExit('selected dylib is not its named framework executable')
+    physical = candidate.relative_to(framework).parts
+    version = []
+    if len(physical) == 3 and physical[0] == 'Versions' and physical[2] == framework.stem:
+        version = [f'--bundle-version={physical[1]}']
+        permitted = [physical]
+        current = framework / 'Versions/Current'
+        if current.is_symlink() and current.readlink() == Path(physical[1]):
+            permitted.append(('Versions', 'Current', framework.stem))
+        alias = framework / framework.stem
+        if alias.is_symlink() and alias.readlink().parts in permitted:
+            permitted.append((framework.stem,))
+        if tuple(parts[1:]) not in permitted:
+            raise SystemExit('redirected framework version')
+    elif physical != (framework.stem,) or len(parts) != 2 or (framework / 'Versions').exists():
+        raise SystemExit('selected dylib is not its named framework executable')
+
+    # Deep verification covers the outer app's nested-code seal. Bind the selected
+    # version to that seal too: it need not be the version named by Current.
+    envelope = bundle / 'Contents/_CodeSignature/CodeResources'
+    try:
+        seal = plistlib.loads(envelope.read_bytes())['files2']['Frameworks/' + parts[0]]['cdhash']
+    except (OSError, KeyError, TypeError, plistlib.InvalidFileException, ExpatError, ValueError) as e:
+        raise SystemExit('missing nested framework code seal') from e
+    if not isinstance(seal, bytes) or len(seal) != 20:
+        raise SystemExit('invalid nested framework code seal')
+    requirement = DEVELOPER_ID + f' and cdhash H"{seal.hex()}"'
+    codesign(framework, *version, requirement=requirement)
+    codesign(candidate, requirement=requirement)
+
+
+def bundle_dylib(bundle, executable, blob, verified):
+    paths = macho_paths(blob, 2, require_signature=verified)  # MH_EXECUTE
     if paths is None:
         # Leave malformed executables to the guest; never use a partial table to select files.
         return None
@@ -159,17 +217,19 @@ def bundle_dylib(bundle, executable, blob):
         raise SystemExit(f'invalid bundle dylib path: {e}') from e
     if not candidate.is_file():
         raise SystemExit('bundle dylib must be a regular file')
+    if verified:
+        verify_framework(bundle, parts, candidate)
     with candidate.open('rb') as f:
         payload = f.read(BUNDLE_DYLIB_LIMIT + 1)
     if len(payload) > BUNDLE_DYLIB_LIMIT:
         raise SystemExit('bundle dylib exceeds 512 KiB')
-    library = macho_paths(payload, 6)  # MH_DYLIB
+    library = macho_paths(payload, 6, require_signature=verified)  # MH_DYLIB
     if library is None or library[LC_ID_DYLIB] != [dependency]:
         raise SystemExit('expected a thin x86_64 MH_DYLIB with matching LC_ID_DYLIB')
     return payload
 
 
-def darwin_executable(source, selection):
+def darwin_executable(source, selection, verified=False):
     path = Path(source)
     basename = source.rstrip('/').rsplit('/', 1)[-1]
     check_component(basename, 'executable or bundle basename')
@@ -198,16 +258,39 @@ def darwin_executable(source, selection):
         raise SystemExit(f'missing or external bundle executable: {name}')
     files = bundle_file_record(bundle, guest_bundle, info, selection) if directory else None
     blob = path.read_bytes()
-    dylib = bundle_dylib(bundle, bundle / directory / name, blob) if directory else None
+    dylib = bundle_dylib(bundle, bundle / directory / name, blob, verified) if directory else None
     return blob, record, files, dylib
 
 
-def append_record(out, entries, kind, blob):
+def verified_app(source, selection):
+    app = Path(source)
+    if app.suffix != '.app' or not app.is_dir() or app.is_symlink():
+        raise SystemExit('--verify-developer-id requires a macOS .app directory')
+    if sys.platform != 'darwin':
+        raise SystemExit('--verify-developer-id requires macOS /usr/bin/codesign')
+    with tempfile.TemporaryDirectory() as tmp:
+        snapshot = Path(tmp).resolve() / app.name
+        shutil.copytree(app, snapshot, symlinks=True)
+        for link in snapshot.rglob('*'):
+            if link.is_symlink():
+                target = link.readlink()
+                if target.is_absolute():
+                    raise SystemExit(f'absolute symlink in snapshot: {link}')
+                directory = link.parent
+                for part in target.parts:
+                    directory = (directory / part).resolve(strict=True)
+                    if not directory.is_relative_to(snapshot):
+                        raise SystemExit(f'symlink leaves snapshot: {link}')
+        codesign(snapshot, '--deep')
+        return darwin_executable(str(snapshot), selection, verified=True)
+
+
+def append_record(out, entries, kind, blob, flags=0):
     if not 32 <= len(blob) <= 0x200000 or len(entries) >= 64:
         raise SystemExit('boot record size or count outside loader bounds')
     off = (len(out) + 4095) & -4096
     out.extend(b"\x00" * (off - len(out)))
-    entries.append((kind, IMAGE_BASE + off, len(blob), 0))
+    entries.append((kind, IMAGE_BASE + off, len(blob), flags))
     out.extend(blob)
 
 
@@ -217,6 +300,8 @@ parser.add_argument('out_path', type=Path)
 parser.add_argument('specs', nargs='*', metavar='KIND:SOURCE')
 parser.add_argument('--bundle-resource', action='append', default=[], metavar='PATH',
                     help='include one regular file relative to the Mac bundle\'s Contents/Resources')
+parser.add_argument('--verify-developer-id', action='store_true',
+                    help='on macOS, require Developer ID signatures on the selected app and bundled framework')
 args = parser.parse_intermixed_args()
 out = bytearray(args.kernel_path.read_bytes())
 if len(out) < 4096:
@@ -245,7 +330,8 @@ for spec in args.specs:
     if kind == 20:
         if path_record is not None:
             raise SystemExit('duplicate Mach-O executable (boot kind 20)')
-        blob, path_record, file_record, dylib_record = darwin_executable(source, args.bundle_resource)
+        select = verified_app if args.verify_developer_id else darwin_executable
+        blob, path_record, file_record, dylib_record = select(source, args.bundle_resource)
     else:
         blob = Path(source).read_bytes()
     if kind == 20:
@@ -258,6 +344,8 @@ for spec in args.specs:
     elif len(blob) < 32 or struct.unpack_from("<Q", blob)[0] not in (SCI_MAGIC, SCI_MAGIC_V2):
         raise SystemExit(f"invalid SCI: {source}")
     append_record(out, entries, kind, blob)
+if args.verify_developer_id and dylib_record is None:
+    raise SystemExit('--verify-developer-id requires a selected bundled framework')
 if args.bundle_resource and file_record is None:
     raise SystemExit('--bundle-resource requires a Mac bundle')
 if path_record is not None:
@@ -265,7 +353,7 @@ if path_record is not None:
 if file_record is not None:
     append_record(out, entries, 26, file_record)
 if dylib_record is not None:
-    append_record(out, entries, 34, dylib_record)
+    append_record(out, entries, 34, dylib_record, int(args.verify_developer_id))
 table_off = (len(out) + 4095) & -4096
 out += b"\x00" * (table_off - len(out))
 table_phys = IMAGE_BASE + table_off

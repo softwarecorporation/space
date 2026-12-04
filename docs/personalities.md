@@ -34,7 +34,9 @@ read-only, non-executable page supplies `_NSGetExecutablePath`: too little
 space reports the required byte count including NUL, and success copies the
 path without changing the caller's capacity. This synchronous console path
 supports byte input (Ctrl-D for EOF), serial stdout/stderr and process exit.
-It does not run Apple's dyld, resolve general framework dependency graphs or verify Apple signatures.
+It does not run Apple's dyld or resolve general framework dependency graphs.
+Developer ID verification, when requested, runs in the macOS packager, not
+in the guest. See the [kind 34 boot contract](../sci-schema.md).
 Use only trusted test programs: there is no preemption or general fault recovery.
 
 `bash scripts/check-foreign-syscalls.sh` launches the [SDK-linked BSD `ppt`
@@ -87,7 +89,7 @@ selector. The unchanged client calls them through both `NSObject` and
 `0e1c0631` and `0d45b12d`, both exit 0, separated by an unknown selector that
 exits 127. The earlier libobjc cannot handle the category and is refused
 before entry. The loader still refuses non-lazy categories, dyld constructors,
-signatures, reexports, chained fixups and a second bundled image.
+unverified signed frameworks, reexports, chained fixups and a second bundled image.
 
 `RectCheck.class-refs` sends messages through an imported `NSBundle` class
 reference and a rebased local class reference. Two instances store different
@@ -300,18 +302,24 @@ its one entry declares `-attributesAsDictionary` on `NSXMLElement` in the
 protocol pointers) and `__objc_protorefs` (two references). The section
 profile now admits its 66 class references (43 imported and 23 local), 17
 local superclass references, 760 bytes of ivar offsets and 688 bytes of BSS.
-QEMU reaches the final `LC_CODE_SIGNATURE` command at framework offset
-`0x1000`, which references 16,064 bytes at file offset 482,384. The bundled
-loader rejects this command; it does not strip or ignore the signature.
-The remaining whole-image checks and binding have not run. No Sparkle
-symbol has been bound, no class hook has run, and neither binary has
-entered application code.
+Its final `LC_CODE_SIGNATURE` references 16,064 bytes at framework offset
+482,384. Default packaging leaves its signed framework ineligible. With
+`--verify-developer-id`, macOS verifies the unmodified release and the
+specific Sparkle it seals. Changing one framework code byte or ad-hoc
+signing the outer app prevents packaging. The two successful builds (default
+and verified) differ only in the kind 34 record's provenance word.
+
+In QEMU the verified framework passes the `__LINKEDIT` table checks and
+reaches `darwin-li-symbols`. Its first symbol at file offset `0x4f640` is
+`N_SO` (a local STABS source-file record), which the loader does not accept.
+No Sparkle import has been bound, no class hook has run, and neither binary
+has entered application code.
 
 With Inauguration `d4a70d23`, this build's export names end at file offset
-`0xffef0` (exclusive), leaving 272 bytes before writable data.
+`0x100000` (exclusive), exactly at the fixed writable boundary.
 The executable and dylib share the section-validation walk; the fixed-image
 Mach-O self-test runs the same 22 scenarios with a table instead of unrolled
-calls. Neither change moves the boot boundary at `0x100000`.
+calls.
 
 The [SDK WebView client](../fixtures/darwin-webview/README.md) constructs two
 legacy WebViews with nil frame and group names. Each inherits NSView geometry

@@ -1,11 +1,18 @@
 """Exercise bundle-local dylib selection through the boot image packer's CLI."""
+from contextlib import redirect_stdout
+import io
 from pathlib import Path
 import plistlib
+import runpy
+import shutil
 import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+PACKER = Path(__file__).with_name('pack-sci-image.py')
 
 
 def path_command(cmd, value):
@@ -14,9 +21,12 @@ def path_command(cmd, value):
     return struct.pack('<3I', cmd, size, header).ljust(header, b'\0') + value.ljust(size - header, b'\0')
 
 
-def image(kind, *commands):
+def image(kind, *commands, embedded=False):
+    if embedded:  # Framing only; the simulated verifier does not authenticate these bytes.
+        commands += (struct.pack('<4I', 0x1d, 16, 48 + sum(map(len, commands)), 16),)
     table = b''.join(commands)
-    return struct.pack('<8I', 0xfeedfacf, 0x01000007, 3, kind, len(commands), len(table), 0, 0) + table
+    header = struct.pack('<8I', 0xfeedfacf, 0x01000007, 3, kind, len(commands), len(table), 0, 0)
+    return header + table + (bytes(16) if embedded else b'')
 
 
 class BundleDylib(unittest.TestCase):
@@ -41,27 +51,131 @@ class BundleDylib(unittest.TestCase):
         self.kernel = self.root / 'kernel'
         self.kernel.write_bytes(bytes(4096))
 
-    def pack(self, *extra, reject=None):
+    def pack(self, *extra, reject=None, source=True):
         output = self.root / 'boot'
         output.unlink(missing_ok=True)
-        result = subprocess.run([sys.executable, Path(__file__).with_name('pack-sci-image.py'),
-                                 self.kernel, output, f'20:{self.app}', *extra], capture_output=True, text=True)
+        specs = [f'20:{self.app}'] if source else []
+        result = subprocess.run([sys.executable, PACKER, self.kernel, output, *specs, *extra],
+                                capture_output=True, text=True)
         if reject:
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(reject, result.stderr)
             self.assertFalse(output.exists())
             return
         self.assertEqual(result.returncode, 0, result.stderr)
-        boot = output.read_bytes()
+        return self.records()
+
+    def records(self, verified=False):
+        boot = (self.root / 'boot').read_bytes()
         table = struct.unpack_from('<Q', boot, 0xf00)[0] - 0x100000
         _, count = struct.unpack_from('<QQ', boot, table)
         records = {}
         for i in range(count):
-            kind, addr, size, _ = struct.unpack_from('<4Q', boot, table + 16 + 32 * i)
+            kind, addr, size, flags = struct.unpack_from('<4Q', boot, table + 16 + 32 * i)
+            self.assertEqual(flags, int(verified and kind == 34))
             self.assertNotIn(kind, records)
             offset = addr - 0x100000
             records[kind] = boot[offset:offset + size]
         return records
+
+    def test_verification_requires_mac_app(self):
+        self.pack('--verify-developer-id', source=False, reject='requires a selected bundled framework')
+        self.pack('--verify-developer-id', f'20:{self.exe}', source=False, reject='requires a macOS .app')
+        self.pack('--verify-developer-id', reject=('Developer ID verification failed' if sys.platform == 'darwin'
+                                                  else 'requires macOS /usr/bin/codesign'))
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'requires Apple codesign')
+    def test_valid_ad_hoc_signature_is_not_developer_id(self):
+        shutil.rmtree(self.app / 'Contents/Frameworks')
+        shutil.copy('/bin/echo', self.exe)
+        subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', self.app], check=True)
+        subprocess.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', self.app], check=True)
+        self.pack('--verify-developer-id', reject='Developer ID verification failed')
+
+    def simulated_verification(self, verifier, *extra):
+        # Exercise the CLI's snapshot and refusal paths without a substitute verifier in production.
+        output = self.root / 'boot'
+        output.unlink(missing_ok=True)
+        argv = [str(PACKER), str(self.kernel), str(output), f'20:{self.app}', '--verify-developer-id', *extra]
+        with patch.object(sys, 'argv', argv), patch.object(sys, 'platform', 'darwin'), \
+                patch.object(subprocess, 'run', side_effect=verifier), redirect_stdout(io.StringIO()):
+            runpy.run_path(str(PACKER))
+
+    def verification_fixture(self):
+        self.exe.write_bytes(image(2, self.load, self.rpath, embedded=True))
+        self.dylib.write_bytes(image(6, path_command(13, self.name), embedded=True))
+        envelope = self.app / 'Contents/_CodeSignature/CodeResources'
+        envelope.parent.mkdir()
+        envelope.write_bytes(plistlib.dumps({'files2': {'Frameworks/Local.framework': {'cdhash': bytes(20)}}}))
+        return envelope
+
+    def test_snapshot_and_selected_version(self):
+        self.verification_fixture()
+        library = self.dylib.read_bytes()
+        target = self.dylib.parent / 'Versions/A/Local'
+        target.parent.mkdir(parents=True)
+        (target.parent.parent / 'Current').symlink_to('A')
+        self.dylib.rename(target)
+        self.dylib.symlink_to('Versions/Current/Local')
+        resource = self.app / 'Contents/Resources/message'
+        resource.parent.mkdir()
+        resource.write_bytes(b'original resource')
+        main = self.exe.read_bytes()
+
+        def verify(cmd, *, check):
+            for path in (self.exe, target, resource):
+                path.write_bytes(b'changed at source')
+
+        self.simulated_verification(verify, '--bundle-resource', 'message')
+        records = self.records(verified=True)
+        self.assertEqual(self.exe.read_bytes(), b'changed at source')
+        self.assertEqual(records[20], main)
+        self.assertTrue(records[26].endswith(b'original resource'))
+        self.assertEqual(records[34], library)
+
+    def test_failed_verifier_never_emits(self):
+        self.verification_fixture()
+        for failure in (FileNotFoundError(), [None, subprocess.CalledProcessError(3, 'codesign')],
+                        [None, None, subprocess.CalledProcessError(1, 'codesign')]):
+            with self.assertRaisesRegex(SystemExit, 'Developer ID verification failed'):
+                self.simulated_verification(failure)
+            self.assertFalse((self.root / 'boot').exists())
+
+    def test_seal_and_bundle_identity_required(self):
+        self.verification_fixture().unlink()
+        with self.assertRaisesRegex(SystemExit, 'missing nested framework code seal'):
+            self.simulated_verification([None])
+        other = self.dylib.parent.with_name('Other.framework') / 'Local'
+        other.parent.mkdir()
+        self.dylib.rename(other)
+        self.dylib.symlink_to('../Other.framework/Local')
+        with self.assertRaisesRegex(SystemExit, 'not its named framework executable'):
+            self.simulated_verification([None])
+        self.dylib.unlink()
+        self.dylib.symlink_to(other)
+        with self.assertRaisesRegex(SystemExit, 'absolute symlink'):
+            self.simulated_verification([])
+        self.assertFalse((self.root / 'boot').exists())
+
+    def test_embedded_signature_required(self):
+        self.verification_fixture()
+        for blob in (self.library, self.dylib.read_bytes() + b'uncovered trailer'):
+            self.dylib.write_bytes(blob)
+            with self.assertRaisesRegex(SystemExit, 'MH_DYLIB'):
+                self.simulated_verification([None, None, None])
+            self.assertFalse((self.root / 'boot').exists())
+
+    def test_named_version_cannot_redirect(self):
+        self.verification_fixture()
+        name = b'@rpath/Local.framework/Versions/A/Local'
+        target = self.dylib.parent / 'Versions/B/Local'
+        target.parent.mkdir(parents=True)
+        (target.parent.parent / 'A').symlink_to('B')
+        target.write_bytes(image(6, path_command(13, name), embedded=True))
+        self.exe.write_bytes(image(2, self.rpath, path_command(12, name), embedded=True))
+        with self.assertRaisesRegex(SystemExit, 'redirected framework version'):
+            self.simulated_verification([None])
+        self.assertFalse((self.root / 'boot').exists())
 
     def test_exact_payload_through_internal_framework_link(self):
         target = self.dylib.parent / 'Versions/A/Local'

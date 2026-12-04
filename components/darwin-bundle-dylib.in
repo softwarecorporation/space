@@ -69,7 +69,9 @@ fn darwin-dylib-export(name: Int, n: Int) -> Int {
 }
 
 // Return -1 if the missing dependency has already been reported.
-fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
+fn darwin-dylib-inspect(port: Int, record: Int, request: Int) -> Int {
+  let image = load64(record + 8)
+  let size = load64(record + 16)
   if size <= 4096 || size > DARWIN-DYLIB-LIMIT || load32(image) != 0xfeedfacf || load32(image + 4) != 0x1000007 || load32(image + 8) != 3 || load32(image + 12) != 6 { return 0 }
   let commands = load32(image + 16)
   let bytes = load32(image + 20)
@@ -194,17 +196,18 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
       }
     } else if cmd != 13 && cmd != 12 {
       let kind = darwin-li-command(p, len)
-      // Reject entry points, initializers, encryption, signatures, new fixup
-      // formats and anything else outside this PIC code profile.
-      if kind == 0 || (kind & (64 | 512 | 1024 | 2048 | 4096 | 16384 | 32768)) == 0 || (seen & kind) != 0 { return 0 }
+      if (kind & (64 | 512 | 1024 | 2048 | 4096 | 16384 | 32768 | 65536)) == 0 || (seen & kind) != 0 { return 0 }
       seen = seen | kind
       if cmd == 2 { sym = p }
       if cmd == 0xb { dysym = p }
       if cmd == 0x29 && load32(p + 12) != 0 { return 0 }
+      if cmd == 0x1d && (load32(p + 12) == 0 || load32(p + 8) + load32(p + 12) != size) { return 0 }
       if cmd == 0x80000022 { info = p }
     }
     p = p + len
   }
+  // This is provenance from the boot-image builder, never a Mach-O flag.
+  if load64(record + 24) != ((seen >> 16) & 1) { return 0 }
   if text == 0 || link == 0 || (seen & 64) == 0 || info == 0 || load32(info + 44) == 0 || darwin-li-tables(image + 32, end, load64(link + 40), size) == 0 { return 0 }
   if darwin-li-symbols(image, sym, dysym, sections, deps) == 0 { return 0 }
   if darwin-li-entry-sections(image, end, load64(text + 32), dysym, 1) != 1 { return 0 }

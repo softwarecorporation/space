@@ -147,7 +147,7 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
         if load32(p + 4) >= 32 && memcmp(name, "@rpath/", 7) == 0 {
           let rec = boot-image-record(BOOT-IMAGE-DARWIN-BUNDLE-DYLIB)
           if rec != 0 && darwin-dylib-ordinal == 0 && darwin-frameworks-runpath(image) != 0 {
-            let rc = darwin-dylib-inspect(port, load64(rec + 8), load64(rec + 16), p)
+            let rc = darwin-dylib-inspect(port, rec, p)
             if rc == 1 { darwin-dylib-ordinal = ordinal; p = p + load32(p + 4); continue }
             if rc == -1 { return 0 }
           }

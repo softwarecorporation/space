@@ -182,7 +182,24 @@ in SCI symbol resolution or confer capabilities.
 Kind 34 is an optional **raw Mach-O dylib**, not an `SPDYLIB1` provider. It is
 generated from one macOS bundle dependency, at most 512 KiB; callers cannot
 supply it by kind number. The guest validates its record extent and install
-name. The supported unsigned x86_64 image has a page-aligned, fully file-backed
+name. Its fourth u64 describes the packaged bytes:
+
+- `0` (default): the loader requires an unsigned framework, with no `LC_CODE_SIGNATURE`.
+- `1`: on macOS, `pack-sci-image.py --verify-developer-id` snapshots the app and
+  uses `/usr/bin/codesign` to verify its Developer ID Application signature and
+  nested code. The selected framework version and executable must also satisfy
+  that requirement and match the code-directory hash sealed by the outer app.
+  The loader requires exactly one `LC_CODE_SIGNATURE`, with a nonempty range
+  ending at EOF. The shared `__LINKEDIT` checks enforce bounds and disjointness.
+
+Other values and mismatches refuse launch. This is provenance from a **trusted
+boot image**, not a signature on the boot image or a guest trust service. If a
+party can replace that image, they can replace the kernel too. The check does
+not attest notarization, convey entitlements or add any Space capability.
+The executable, resources and dylib come from the same snapshot. No signature
+bytes are changed, mapped as code or used as data pointers.
+
+The supported x86_64 image has a page-aligned, fully file-backed
 `__TEXT` extent containing all load commands, `__text`, and optionally call
 stubs, their helper, regular data, C strings or numeric literals. Text maps
 RX at `0x51000000` even when the linker specifies RWX as its maximum;
