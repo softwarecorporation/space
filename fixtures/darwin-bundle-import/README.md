@@ -1,4 +1,4 @@
-# A bundled framework with a CoreGraphics data import
+# A bundled framework with two text pages and a CoreGraphics data import
 
 `RectProbe.app/Contents/MacOS/RectProbe` calls `_rect_checksum` in the bundled
 `Frameworks/RectCheck.framework/Versions/A/RectCheck`. That function reads all
@@ -15,10 +15,10 @@ excluding the trailing NUL. Even an empty argument checks the rectangle.
 | Two or more arguments | Empty | 1 |
 
 A readable but incorrect rectangle produces no output and exit status 2. A
-host check ran the linked x86_64 dylib instructions with a supplied GOT slot
-and a Linux build of `main.c`: all three checksum cases matched, and changing
-each rectangle field independently produced status 2. This checks computation,
-not Mach-O loading, dyld binding or Space execution.
+Linux x86_64 host check called the linked `_rect_checksum` on page two with
+the GOT on page three bound to a test rectangle and marked read-only. All
+three checksums matched; changing each rectangle field independently returned
+−1. This checks computation, not Space's Mach-O loader or guest permissions.
 
 ## Rebuild
 
@@ -34,13 +34,13 @@ lib=$app/Frameworks/RectCheck.framework/Versions/A/RectCheck
 llvm-otool-19 -l "$lib"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind --exports-trie --disassemble "$lib"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$app/MacOS/RectProbe"
-xxd -g1 -s 8192 -l 24 "$lib"
+xxd -g1 -s 0x3000 -l 24 "$lib"
 ```
 
 | Linked file | Bytes | SHA-256 |
 | --- | ---: | --- |
 | `RectProbe` | 12624 | `ba6743f2be40eef73ab4ef0273eb875413a7d9787d974d1c296e08c35a9ecb89` |
-| `RectCheck` | 8320 | `adb97591d26a2be58fd92b9ab0edbe7e8fe16c4ef628d36b940245a1471b899f` |
+| `RectCheck` | 12416 | `1b93778ddd2ea10022161db269b3c67dbbe5f5e187bea683c4e3e69f5a90d7dd` |
 
 ## Loader contract
 
@@ -51,15 +51,19 @@ lazy `_putchar` and nonlazy `dyld_stub_binder`). Its runpath is
 
 The dylib has just one dependency: `/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics`,
 ordinal **1 in the dylib**, compatibility 64.0.0 and current 1070.13.0.
-Its segment file offsets equal the following unslid VM addresses:
+`ld64.lld -headerpad 1000` reserves 0x1000 bytes after the load commands:
+the first 4 KiB page contains no function body. The loader must execute from
+the second page and bind the GOT on the third page without exposing it as
+writable or executable to the guest. Segment file offsets equal the unslid
+VM addresses below:
 
 | Segment | Start | VM/file size | Init/max protection | Sections |
 | --- | ---: | ---: | --- | --- |
-| `__TEXT` | `0x0000` | `0x1000` | RX/RX | `__text` at `0x350`, `0x6f` bytes |
-| `__DATA_CONST` | `0x1000` | `0x1000` | RW/RW, `SG_READ_ONLY` | `__got` at `0x1000`, one 8-byte nonlazy pointer (`flags=6`) |
-| `__LINKEDIT` | `0x2000` | `0x80` | R/R | None |
+| `__TEXT` | `0x0000` | `0x2000` | RX/RX | `__text` at `0x1330`, `0x6f` bytes |
+| `__DATA_CONST` | `0x2000` | `0x1000` | RW/RW, `SG_READ_ONLY` | `__got` at `0x2000`, one 8-byte nonlazy pointer (`flags=6`) |
+| `__LINKEDIT` | `0x3000` | `0x80` | R/R | None |
 
-`LC_DYLD_INFO_ONLY` gives the regular bind stream at file offset `0x2000`,
+`LC_DYLD_INFO_ONLY` gives the regular bind stream at file offset `0x3000`,
 24 bytes including padding:
 
 ```text
@@ -72,6 +76,6 @@ type; `11` selects library ordinal 1; `71 00` selects segment index 1,
 ULEB offset 0. `90` binds once, with default addend 0; `00` ends the stream
 and five zero bytes pad it. Rebase, weak and lazy bind sizes are zero. There
 are no chained fixups, stubs, text constants or unwind sections in the dylib.
-The export trie at `0x2018` names only `_rect_checksum` at `0x350`. Its first
-instruction loads the pointer at `0x1000` relative to RIP; the subsequent
+The export trie at `0x3018` names only `_rect_checksum` at `0x1330`. Its first
+instruction loads the pointer at `0x2000` (`0x1337 + 0xcc9`); the subsequent
 64-bit compares address offsets 0, 8, 16 and 24 through that pointer.

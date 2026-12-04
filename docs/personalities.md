@@ -54,8 +54,9 @@ framework that itself imports CoreGraphics. Its app ordinal 1 selects
 RectCheck; RectCheck's ordinal 1 selects CoreGraphics. The framework reads
 all four fields of `CGRectNull` through its nonlazy pointer before computing
 `c1c43225` for `Space` or `64184d93` for `Guest`. Both launches exit 0;
-omitting the CoreGraphics record refuses launch. The loader supports one
-bundled code page with an optional read-only pointer page. It does not handle
+omitting the CoreGraphics record refuses launch. `_rect_checksum` executes
+on the framework's second RX page and reads the bound pointer on its third,
+read-only page. Only complete file-backed text pages are mapped. The loader does not handle
 general dylib rebasing, lazy imports, writable data, initializers, signatures,
 reexports or a second bundled image.
 
@@ -244,8 +245,10 @@ resolves `@rpath/Sparkle.framework/Versions/A/Sparkle` to the bundle's own
 498,448-byte x86_64 library. With WebKit present, Space selects all of
 Sparkle's declared libraries but still reports `cannot bind library
 @rpath/Sparkle.framework/Versions/A/Sparkle`. Its header plus load commands
-span 4,112 bytes; the bundled-library loader requires them within the first
-4,096. Its text segment alone occupies 64 pages. No Sparkle symbol has been
+span 4,112 bytes inside a 64-page text segment; the page count is no longer
+the reason for refusal. The first segment has maximum RWX and initial RX
+protection; the supported profile requires both to be RX. It also has 11
+sections rather than a single `__text`. No Sparkle symbol has been
 bound and neither Sparkle nor Spectacle has entered application code.
 
 The [SDK WebView client](../fixtures/darwin-webview/README.md) constructs two

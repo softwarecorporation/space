@@ -188,8 +188,11 @@ var darwin-runtime-deps: [Int] = [0,0,0,0,8,0,0,0,0,0,0,0,0,12,0,0,0,0,140,12,24
 // Translate only bytes in mappings owned by this activation, not arbitrary
 // kernel virtual addresses. The caller must split spans at page boundaries.
 fn darwin-app-byte(va: Int) -> Int {
-  if darwin-dylib-page != 0 && va >= DARWIN-DYLIB-VA + 4096 && va < DARWIN-DYLIB-VA + 8192 { return darwin-dylib-page + va - DARWIN-DYLIB-VA - 4096 }
-  if darwin-dylib-ordinal != 0 && va >= DARWIN-DYLIB-VA && va < DARWIN-DYLIB-VA + 4096 { return darwin-dylib-image + va - DARWIN-DYLIB-VA }
+  if darwin-dylib-ordinal != 0 && va >= DARWIN-DYLIB-VA {
+    let offset = va - DARWIN-DYLIB-VA
+    if offset < darwin-dylib-text-size { return darwin-dylib-image + offset }
+    if darwin-dylib-page != 0 && offset < darwin-dylib-text-size + 4096 { return darwin-dylib-page + offset - darwin-dylib-text-size }
+  }
   if va >= DARWIN-STACK-VA && va < DARWIN-STACK-VA + darwin-private-bytes { return darwin-app-stack + (va - DARWIN-STACK-VA) }
   if va >= DARWIN-PATH-VA && va < DARWIN-LIB-VA { return darwin-app-path + (va - DARWIN-PATH-VA) }
   if va >= DARWIN-LIB-VA && va < DARWIN-STACK-VA {
@@ -369,8 +372,8 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
     cpu-mem-fill64(darwin-app-pages, 0, 8192)
     darwin-app-stack = (alloc(darwin-private-bytes + 4095) + 4095) & -4096
     domain-map-user-support(domain)
-    if darwin-dylib-ordinal != 0 { domain-map-user-code(domain, DARWIN-DYLIB-VA, darwin-dylib-image) }
-    if darwin-dylib-page != 0 { domain-map-user-readonly(domain, DARWIN-DYLIB-VA + 4096, darwin-dylib-page) }
+    for i in 0..(darwin-dylib-text-size / 4096) { domain-map-user-code(domain, DARWIN-DYLIB-VA + i * 4096, darwin-dylib-image + i * 4096) }
+    if darwin-dylib-page != 0 { domain-map-user-readonly(domain, DARWIN-DYLIB-VA + darwin-dylib-text-size, darwin-dylib-page) }
     // Keep the boot record immutable. Old images have an empty path;
     // the private copy's last word describes the actual RX mappings.
     darwin-app-path = frame-alloc()

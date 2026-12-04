@@ -182,12 +182,13 @@ in SCI symbol resolution or confer capabilities.
 Kind 34 is an optional **raw Mach-O dylib**, not an `SPDYLIB1` provider. It is
 generated from one macOS bundle dependency, at most 512 KiB; callers cannot
 supply it by kind number. The guest validates its record extent and install
-name. The supported unsigned x86_64 image has one 4096-byte `__TEXT` page,
+name. The supported unsigned x86_64 image has a page-aligned, fully file-backed
+`__TEXT` extent containing all load commands and a single `__text` section,
 optionally one `__DATA_CONST` page containing only a nonlazy `__got`, then
 `__LINKEDIT`. The original text is mapped RX at `0x51000000`; ordinary
 exports must point inside `__text`. The loader binds pointer slots by the
 dylib's own ordinals to selected guest providers. It fills a private frame
-and maps it read-only and NX at `0x51001000`; a failed bind discards the
+and maps it read-only and NX immediately after `__TEXT`; a failed bind discards the
 frame. The same immutable package and domain reuse the bound page across
 launches. Neither the original file nor the provider is patched. Link-edit
 bytes stay loader-only; no global exports, writable guest mappings or new

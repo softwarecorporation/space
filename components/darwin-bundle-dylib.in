@@ -7,6 +7,7 @@ const DARWIN-DYLIB-VA = 0x51000000
 var darwin-dylib-ordinal: Int = 0
 var darwin-dylib-image: Int = 0
 var darwin-dylib-text: Int = 0
+var darwin-dylib-text-size: Int = 0
 var darwin-dylib-info: Int = 0
 var darwin-dylib-page: Int = 0
 
@@ -101,8 +102,9 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
   }
   let flags = load32(image + 24)
   // NOUNDEFS | DYLDLINK | TWOLEVEL, optionally NO_REEXPORTED_DYLIBS.
-  if bytes > 4096 - 32 || load32(image + 28) != 0 || (flags != 0x85 && flags != 0x100085) { return 0 }
+  if load32(image + 28) != 0 || (flags != 0x85 && flags != 0x100085) { return 0 }
   let text = 0
+  let text-size = 0
   let got = 0
   let sym = 0
   let dysym = 0
@@ -117,17 +119,19 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
       if len < 72 || load32(p + 56) != load32(p + 60) { return 0 }
       let segment = darwin-li-segment-kind(p + 8)
       if segment == 2 {
-        if text != 0 || load32(p + 68) != 0 || len != 152 || load32(p + 64) != 1 || load64(p + 24) != 0 || load64(p + 32) != 4096 || load64(p + 40) != 0 || load64(p + 48) != 4096 || load32(p + 60) != 5 { return 0 }
+        text-size = load64(p + 48)
+        if text-size < bytes + 32 || text-size >= size || (text-size & 4095) != 0 { return 0 }
+        if text != 0 || load32(p + 68) != 0 || len != 152 || load32(p + 64) != 1 || load64(p + 24) != 0 || load64(p + 32) != text-size || load64(p + 40) != 0 || load32(p + 60) != 5 { return 0 }
         text = p + 72
         if darwin-li-name(text, 16, "__text") == 0 || load32(text + 64) != 0x80000400 || darwin-li-sections(image, p, bytes + 32, load64(text + 32), 0) != 1 { return 0 }
       } else if segment == 4 {
         if text == 0 || got != 0 || link != 0 || len != 152 || load32(p + 64) != 1 || load32(p + 68) != 16 || load32(p + 60) != 3 { return 0 }
-        if size <= 8192 || load64(p + 24) != 4096 || load64(p + 32) != 4096 || load64(p + 40) != 4096 || load64(p + 48) != 4096 { return 0 }
+        if size <= text-size + 4096 || load64(p + 24) != text-size || load64(p + 32) != 4096 || load64(p + 40) != text-size || load64(p + 48) != 4096 { return 0 }
         got = p + 72
-        if darwin-li-name(got, 16, "__got") == 0 || load32(got + 64) != 6 || load64(got + 32) != 4096 || load32(got + 68) != 0 || darwin-li-sections(image, p, bytes + 32, 0, 512) != 0 { return 0 }
+        if darwin-li-name(got, 16, "__got") == 0 || load32(got + 64) != 6 || load64(got + 32) != text-size || load32(got + 68) != 0 || darwin-li-sections(image, p, bytes + 32, 0, 512) != 0 { return 0 }
       } else {
-        let off = 4096
-        if got != 0 { off = 8192 }
+        let off = text-size
+        if got != 0 { off = off + 4096 }
         if text == 0 || link != 0 || segment != 16 || len != 72 || load64(p + 64) != 0 || load64(p + 24) != off || load64(p + 40) != off || load64(p + 48) != size - off || load64(p + 32) < size - off || load32(p + 60) != 1 { return 0 }
         link = p
       }
@@ -153,8 +157,9 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
       if heap-end - heap-next < 8192 { return 0 }
       darwin-dylib-page = frame-alloc()
     }
-    if darwin-dylib-bind-got(image, size, info, sym, dysym, got, darwin-dylib-page, deps) == 0 { frame-free(darwin-dylib-page); darwin-dylib-page = 0; return 0 }
+    if darwin-dylib-bind-got(image, info, sym, dysym, got, darwin-dylib-page, deps) == 0 { frame-free(darwin-dylib-page); darwin-dylib-page = 0; return 0 }
   } else if load64(info + 16) != 0 || (dysym != 0 && (load32(dysym + 28) != 0 || load32(dysym + 60) != 0)) { return 0 }
+  darwin-dylib-text-size = text-size
   darwin-dylib-text = text; darwin-dylib-info = info; darwin-dylib-image = image
   return 1
 }

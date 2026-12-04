@@ -3,18 +3,14 @@ package space.kernel
 // Caller validates command sizes, segment order (__TEXT, GOT, __LINKEDIT),
 // and nonoverlapping LINKEDIT table extents. All inputs borrow the immutable
 // image except page, an exclusive, unmapped frame. Discard it on refusal.
-fn darwin-dylib-bind-got(image: Int, size: Int, info: Int, sym: Int, dysym: Int, got: Int, page: Int, deps: Int) -> Int {
-  if info == 0 || sym == 0 || dysym == 0 || got == 0 || page <= 0 || (page & 4095) != 0 || deps < 1 || deps > 253 { return 0 }
-  if load64(info + 8) != 0 || load64(info + 24) != 0 || load64(info + 32) != 0 { return 0 }
-  let off = load32(info + 16)
+fn darwin-dylib-bind-got(image: Int, info: Int, sym: Int, dysym: Int, got: Int, page: Int, deps: Int) -> Int {
+  if sym == 0 || dysym == 0 || deps == 0 || load64(info + 24) != 0 { return 0 }
   let bytes = load32(info + 20)
-  if off < 8192 || bytes < 1 || bytes > 65536 || off > size - bytes { return 0 }
-  let p = image + off
+  let fileoff = load32(got + 48)
+  if bytes < 1 || bytes > 65536 { return 0 }
+  let p = image + load32(info + 16)
   let end = p + bytes
-  let extent = load64(got + 40)
-  if load64(got + 32) != 4096 || load32(got + 48) != 4096 || extent < 8 || extent > 4096 || (extent & 7) != 0 { return 0 }
-  if load32(got + 64) != 6 || load32(got + 68) != 0 { return 0 }
-  let slots = extent / 8
+  let slots = load64(got + 40) / 8
   let imports = load32(dysym + 28)
   if load32(dysym + 60) != slots || imports < 1 || imports > slots || darwin-li-symbols(image, sym, dysym, 2, deps) == 0 { return 0 }
   let first = load32(dysym + 24)
@@ -25,10 +21,10 @@ fn darwin-dylib-bind-got(image: Int, size: Int, info: Int, sym: Int, dysym: Int,
 
   // Preserve the file-backed page. The on-disk slots must all be zero, so
   // their private copy doubles as coverage storage until binding succeeds.
-  memcpy(page, image + 4096, 4096)
+  memcpy(page, image + fileoff, 4096)
   for i in 0..slots {
     let idx = load32(indirect + 4 * i)
-    if idx < first || idx >= first + imports || load64(image + 4096 + i * 8) != 0 { return 0 }
+    if idx < first || idx >= first + imports || load64(image + fileoff + i * 8) != 0 { return 0 }
     store8(page + idx - first, 1)
   }
   for i in 0..imports { if load8(page + i) == 0 { return 0 } }
