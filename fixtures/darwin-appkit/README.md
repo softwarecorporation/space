@@ -28,20 +28,20 @@ returns the indicated status:
 ## Provider boundary
 
 [darwin-appkit.asm](../../services/darwin-appkit.asm) has a 4096-byte RX page
-at `0x50004000`. Its `SPDYLIB1` header has no startup entry (offset 0) and two
-page-relative data exports: `_OBJC_CLASS_$_NSApplication` at `0xa8` and
-`_OBJC_METACLASS_$_NSApplication` at `0xd0`. Both have static x86_64 ObjC2
-method lists. The class has exactly `-delegate` and `-setDelegate:`; the
-metaclass has exactly `+sharedApplication`. Neither follows a superclass:
-the NSResponder superclass chain is not implemented. In particular, a class send of
-`setDelegate:` must not resolve to the instance method.
+at `0x50004000`. Its `SPDYLIB1` header has no startup entry. It exports the
+`NSApplication` class and metaclass as well as `NSResponder` and `NSView`.
+`NSApplication` inherits from `NSResponder`, which inherits from libobjc's
+`NSObject`. The instance methods `-delegate` and `-setDelegate:` and the
+class method `+sharedApplication` are distinct: a class send of `setDelegate:`
+must not resolve to the instance method.
 
 The loader must provide a private, initially zeroed RW/NX page at `0x50005000`
 throughout the launch. `+sharedApplication` installs the class pointer in the
 first word and returns the object's address; it does not clear the second
 word. The instance methods read and write the second word of their receiver.
-There is no generic allocation, `NSApplicationMain`, event loop, delegate
-notification, or asynchronous ownership guarantee.
+This singleton does not use the generic allocator. There is no
+`NSApplicationMain`, event loop, delegate notification, or asynchronous
+ownership guarantee.
 
 ## Rebuild and inspect
 

@@ -431,6 +431,12 @@ run_linked appkit "$SPACE_DIR/fixtures/darwin-appkit/appkit.macho" 'darwinrun ap
 [ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
 echo 'PASS: SDK AppKit client binds NSApplication, sets and clears its delegate, and relaunches with no delegate'
 
+run_linked view "$SPACE_DIR/fixtures/darwin-view/view.macho" 'darwinrun view\ndarwinrun view\n' \
+  "$libsystem" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit.bin"
+grep -E '^AppKit NSView frame:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'AppKit NSView frame: PASS' 'darwin: process exit 0' 'AppKit NSView frame: PASS' 'darwin: process exit 0')
+echo 'PASS: SDK NSView subclass initializes via super and retains its own frame across geometry changes'
+
 run_linked objc-root "$SPACE_DIR/fixtures/darwin-objc-root/root.macho" \
   'darwinrun root\ndarwinrun root arena\ndarwinrun root arena\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
 grep -qxF 'NSObject alloc/init: PASS' "$SERIAL_LOG"

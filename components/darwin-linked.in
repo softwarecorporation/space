@@ -166,11 +166,11 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
     }
     p = p + load32(p + 4)
   }
-  // QuartzCore and SystemConfiguration export NSString objects. Security also returns CFData.
-  // Transitive mappings get no import ordinal in either image.
+  // Guest dependencies by provider index. These mappings get no import ordinal.
   let deps = 0
-  if (load64(darwin-provider-rows + 13 * 16) | load64(darwin-provider-rows + 19 * 16)) != 0 { deps = 12 }
-  if load64(darwin-provider-rows + 18 * 16) != 0 { deps = 140 }
+  for idx in 0..DARWIN-PROVIDER-COUNT {
+    if load64(darwin-provider-rows + idx * 16) != 0 { deps = deps | darwin-runtime-deps[idx] }
+  }
   for idx in 2..8 {
     if (deps & (1 << idx)) != 0 && darwin-load-provider(idx) == 0 {
       serial-write-cstr(port, "darwin: missing runtime dependency: "); serial-write-cstr(port, darwin-library-names[idx]); serial-nl(port); return 0
@@ -178,6 +178,10 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
   }
   return 1
 }
+
+// AppKit inherits from libobjc's NSObject (bit 3). QuartzCore and
+// SystemConfiguration also use NSString (bit 2); Security adds CFData (bit 7).
+var darwin-runtime-deps: [Int] = [0,0,0,0,8,0,0,0,0,0,0,0,0,12,0,0,0,0,140,12]
 
 // Translate only bytes in mappings owned by this activation, not arbitrary
 // kernel virtual addresses. The caller must split spans at page boundaries.

@@ -178,6 +178,14 @@ exits, and launches again to check that the new process starts with nil.
 All three methods execute in guest user mode. There is no `NSApplicationMain`,
 event loop, window server or implied authority over other applications.
 
+The [NSView client](../fixtures/darwin-view/README.md) constructs two views,
+one an SDK-compiled subclass that calls `[super initWithFrame:]` as Spectacle's
+shortcut recorder does. It reads their frames by value and moves or resizes
+each without changing the other. This is logical geometry in guest memory;
+it does not create a window, draw pixels or receive events. The subset accepts
+finite coordinates and nonnegative finite sizes. An invalid initializer returns
+nil; an invalid setter leaves the previous frame untouched.
+
 The [AXValue client](../fixtures/darwin-axvalue/README.md) uses ApplicationServices
 to copy a point, size, rectangle, range or AX error into an opaque guest value.
 CoreFoundation supplies type identity, retain and release. One activation can

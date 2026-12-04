@@ -223,7 +223,10 @@ and metaclass at libobjc offsets `0x6e0` and `0x708` are stable references
 between guest libraries, not kernel exports or SCI capabilities. The libobjc
 entry at offset `0xff0` sends messages for other guest framework methods;
 it uses the same dispatch as the public `objc_msgSend` export.
-Selecting libobjc or AppKit also maps a private RW/NX object page at
+AppKit's NSView and NSApplication inherit through NSResponder from libobjc's
+NSObject; selecting AppKit requires libobjc even without an explicit libobjc
+load command. This implicit dependency has no import ordinal. Selecting
+libobjc also maps a private RW/NX object page at
 `0x50005000`. The personality clears it on return; no object pointer or
 delegate slot persists into the next activation.
 Selecting either ApplicationServices or CoreFoundation maps a separate private
