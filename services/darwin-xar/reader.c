@@ -14,7 +14,8 @@ extern int xar_sha1_equal(const void *, size_t, const unsigned char [20]);
 
 enum node { ROOT, XAR, TOC, CREATED, CHECK, CHECK_OFF, CHECK_SIZE, FILE_NODE,
     NAME, TYPE, INODE, DEVICE, MODE, UID, USER, GID, GROUP, CTIME, MTIME, ATIME,
-    DATA, LENGTH, OFFSET, SIZE, ENCODING, ARCHIVED, EXTRACTED, NODE_COUNT };
+    DATA, LENGTH, OFFSET, SIZE, ENCODING, ARCHIVED, EXTRACTED, NODE_COUNT,
+    SUBDOC, SUBPROP };
 
 /* The same vocabulary validates the XML and serves SDK property lookups.
  * Unrecognized elements (including signatures and nested files) are errors. */
@@ -38,10 +39,16 @@ struct entry {
     uint16_t prop[NODE_COUNT];
 };
 
+struct subdoc {
+    uint16_t name, count;
+    struct { uint16_t key, value; } props[16];
+};
+
 static struct archive {
     int open;
-    unsigned count, used;
+    unsigned count, used, doc_count;
     struct entry toc, files[32];
+    struct subdoc docs[8];
     char text[32768];
 } a;
 static struct iterator { int live; unsigned left; } iters[8];
@@ -67,8 +74,8 @@ static const char *value(const struct entry *e, enum node n)
 
 static int scalar(enum node n)
 {
-    return n == CREATED || n == CHECK_OFF || n == CHECK_SIZE ||
-        (n >= NAME && n != DATA && n != ENCODING);
+    return n == SUBPROP || n == CREATED || n == CHECK_OFF || n == CHECK_SIZE ||
+        (n >= NAME && n < NODE_COUNT && n != DATA && n != ENCODING);
 }
 
 struct parse { XML_Parser xml; enum node node; unsigned start; int failed; };
@@ -91,10 +98,44 @@ static int attr(const char **attrs, const char *key)
     return attrs[0] && !strcmp(attrs[0], key) && !attrs[2];
 }
 
+static uint16_t store_name(const char *s)
+{
+    size_t len = strlen(s);
+    if (!len || len >= sizeof a.text - a.used) return 0;
+    uint16_t offset = (uint16_t)a.used;
+    memcpy(a.text + a.used, s, len + 1);
+    a.used += (unsigned)len + 1;
+    return offset;
+}
+
 static void XMLCALL start(void *ctx, const char *name, const char **attrs)
 {
     struct parse *p = ctx;
     if (p->failed) return;
+    if (p->node == XAR && !strcmp(name, "subdoc")) {
+        if (a.toc.prop[TOC] || a.doc_count == sizeof a.docs / sizeof *a.docs ||
+            !attr(attrs, "subdoc_name")) { reject(p); return; }
+        for (unsigned i = 0; i < a.doc_count; ++i)
+            if (!strcmp(attrs[1], a.text + a.docs[i].name)) { reject(p); return; }
+        uint16_t offset = store_name(attrs[1]);
+        if (!offset) { reject(p); return; }
+        a.docs[a.doc_count++] = (struct subdoc){ .name = offset };
+        p->node = SUBDOC;
+        return;
+    }
+    if (p->node == SUBDOC) {
+        struct subdoc *d = &a.docs[a.doc_count - 1];
+        if (attrs[0] || d->count == sizeof d->props / sizeof *d->props) { reject(p); return; }
+        for (const char *s = name; *s; ++s) if (*s == ':') { reject(p); return; }
+        for (unsigned i = 0; i < d->count; ++i)
+            if (!strcmp(name, a.text + d->props[i].key)) { reject(p); return; }
+        uint16_t offset = store_name(name);
+        if (!offset) { reject(p); return; }
+        d->props[d->count++].key = offset;
+        p->node = SUBPROP;
+        p->start = a.used;
+        return;
+    }
     enum node n = XAR;
     while (n < NODE_COUNT && (schema[n].parent != p->node || strcmp(schema[n].tag, name))) ++n;
     if (n == NODE_COUNT) { reject(p); return; }
@@ -120,13 +161,19 @@ static void XMLCALL start(void *ctx, const char *name, const char **attrs)
     p->start = a.used;
 }
 
+static int whitespace(const char *s, unsigned len)
+{
+    for (unsigned i = 0; i < len; ++i)
+        if (s[i] != ' ' && s[i] != '\n' && s[i] != '\r' && s[i] != '\t') return 0;
+    return 1;
+}
+
 static void XMLCALL characters(void *ctx, const char *s, int len)
 {
     struct parse *p = ctx;
     if (p->failed) return;
     if (!scalar(p->node)) {
-        for (int i = 0; i < len; ++i)
-            if (s[i] != ' ' && s[i] != '\n' && s[i] != '\r' && s[i] != '\t') { reject(p); return; }
+        if (!whitespace(s, (unsigned)len)) reject(p);
         return;
     }
     if ((unsigned)len >= sizeof a.text - a.used) { reject(p); return; }
@@ -140,6 +187,18 @@ static void XMLCALL end(void *ctx, const char *name)
     struct parse *p = ctx;
     if (p->failed) return;
     enum node n = p->node;
+    if (n == SUBPROP) {
+        struct subdoc *d = &a.docs[a.doc_count - 1];
+        /* libxml's reader has no TEXT node for empty or whitespace-only content. */
+        if (whitespace(a.text + p->start, a.used - p->start)) a.used = p->start;
+        else {
+            d->props[d->count - 1].value = (uint16_t)p->start;
+            a.text[a.used++] = 0;
+        }
+        p->node = SUBDOC;
+        return;
+    }
+    if (n == SUBDOC) { p->node = XAR; return; }
     if (scalar(n)) {
         if (a.used == p->start) { reject(p); return; }
         struct entry *e = n < FILE_NODE ? &a.toc : &a.files[a.count - 1];
@@ -269,6 +328,7 @@ struct archive *xar_open(const char *path, int32_t flags)
     int fd = file_open(path, 0);
     if (fd < 0) return NULL;
     a.count = 0;
+    a.doc_count = 0;
     a.used = 2;
     a.toc = (struct entry){0};
     int ok = load(fd);
@@ -311,6 +371,44 @@ struct entry *xar_file_first(struct archive *x, struct iterator *it)
     /* Upstream prepends each deserialized top-level file. */
     it->left = a.count;
     return xar_file_next(it);
+}
+
+const struct subdoc *xar_subdoc_first(const struct archive *x)
+{
+    /* libxar prepends each subdocument as it reads the TOC XML. */
+    return x == &a && a.open && a.doc_count ? &a.docs[a.doc_count - 1] : NULL;
+}
+
+static int doc_index(const struct subdoc *d)
+{
+    if (!a.open) return -1;
+    for (unsigned i = 0; i < a.doc_count; ++i)
+        if (d == &a.docs[i]) return (int)i;
+    return -1;
+}
+
+const struct subdoc *xar_subdoc_next(const struct subdoc *d)
+{
+    int i = doc_index(d);
+    return i > 0 ? &a.docs[i - 1] : NULL;
+}
+
+const char *xar_subdoc_name(const struct subdoc *d)
+{
+    return doc_index(d) >= 0 ? a.text + d->name : NULL;
+}
+
+int32_t xar_subdoc_prop_get(const struct subdoc *d, const char *key, const char **out)
+{
+    if (out) *out = NULL;
+    if (doc_index(d) < 0 || !key) return -1;
+    for (unsigned i = 0; i < d->count; ++i) {
+        if (!strcmp(key, a.text + d->props[i].key)) {
+            if (out && d->props[i].value) *out = a.text + d->props[i].value;
+            return 0;
+        }
+    }
+    return -1;
 }
 
 int32_t xar_prop_get(const struct entry *e, const char *key, const char **out)

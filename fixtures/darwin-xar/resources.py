@@ -1,4 +1,4 @@
-"""Create two unsigned XARs and a one-bit negative control; no SDK needed."""
+"""Create unsigned XAR v1 reader inputs; no SDK needed."""
 import hashlib
 import struct
 import sys
@@ -6,7 +6,7 @@ import zlib
 from pathlib import Path
 
 
-def archive(entries):
+def archive(entries, subdocs=''):
     # XAR v1 stores the SHA-1 of the compressed XML at heap offset 0.
     heap = bytearray()
     files = []
@@ -26,7 +26,7 @@ def archive(entries):
    </data>
   </file>''')
         heap.extend(compressed)
-    toc = ('<?xml version="1.0" encoding="UTF-8"?>\n<xar>\n <toc>\n'
+    toc = ('<?xml version="1.0" encoding="UTF-8"?>\n<xar>\n' + subdocs + ' <toc>\n'
            '  <checksum style="sha1"><offset>0</offset><size>20</size></checksum>\n'
            + '\n'.join(files) + '\n </toc>\n</xar>\n').encode('ascii')
     compressed = zlib.compress(toc)
@@ -43,5 +43,18 @@ good, offset = archive(entries)
 bad = bytearray(good)
 bad[offset] ^= 1
 (out / 'BadTOC.xar').write_bytes(bad)
-pair, _ = archive(entries + [('Reply', b'Ack\n')])
+entries = entries + [('Reply', b'Ack\n')]
+pair, _ = archive(entries)
 (out / 'Pair.xar').write_bytes(pair)
+metadata = ''' <subdoc subdoc_name="catalog">
+  <title>Correspondence</title>
+  <language>English</language>
+ </subdoc>
+ <subdoc subdoc_name="edition">
+  <title>Spring</title>
+  <year>2026</year>
+ </subdoc>
+'''
+(out / 'Metadata.xar').write_bytes(archive(entries, metadata)[0])
+nested = metadata.replace('<year>2026</year>', '<year><number>2026</number></year>')
+(out / 'Nested.xar').write_bytes(archive(entries, nested)[0])

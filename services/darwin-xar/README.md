@@ -31,8 +31,40 @@ uses the mapped libSystem `_malloc`, for release with the caller's `_free`.
 `_lseek` and `_close` on that same loader-supplied read-only export page.
 
 The public page exposes `_xar_open`, `_xar_close`, `_xar_iter_new`,
-`_xar_iter_free`, `_xar_file_first`, `_xar_file_next`, `_xar_get_path` and
-`_xar_prop_get`. There is no writer or extractor. SHA-1 checks archive
-integrity, not authenticity. Expat has no parameter-entity or external DTD
-support. There is no entropy service: its hash salt fallback uses the CPU
-cycle counter, not a cryptographically strong seed.
+`_xar_iter_free`, `_xar_file_first`, `_xar_file_next`, `_xar_get_path`,
+`_xar_prop_get`, `_xar_subdoc_first`, `_xar_subdoc_next`, `_xar_subdoc_name`
+and `_xar_subdoc_prop_get`. There is no writer, extractor or signature API.
+SHA-1 checks archive integrity, not authenticity. Expat refuses DTDs. There
+is no entropy service: its hash salt fallback uses the CPU cycle counter,
+not a cryptographically strong seed.
+
+## Subdocument read contract
+
+[Apple's writer](https://github.com/apple-oss-distributions/xar/blob/3efbc308e3699a4ab8258fd769f5853bae91a2dc/xar/lib/archive.c#L1686-L1695)
+places named subdocuments directly under `<xar>`, before `<toc>`. The
+[wrapper](https://github.com/apple-oss-distributions/xar/blob/3efbc308e3699a4ab8258fd769f5853bae91a2dc/xar/lib/subdoc.c#L160-L171)
+is `<subdoc subdoc_name="…">`. This provider accepts flat, unqualified XML
+property elements, for example `<major-version>2</major-version>` directly
+inside that wrapper. It refuses duplicate subdocument names, empty names,
+duplicate property keys within one subdocument, additional attributes,
+nested properties, and non-whitespace text outside property elements. Scalar
+values may contain escaped text, not embedded markup. These are metadata
+lookups used by [Sparkle 1.15.1](https://github.com/sparkle-project/Sparkle/blob/945968a0ef19fb9ea87a0864468a67890ee233d7/Sparkle/SUBinaryDeltaApply.m#L47-L82);
+reading them does not apply an update or verify a tree hash.
+
+- **Limits per activation:** one open archive, 32 flat files, eight file
+  iterators, eight subdocuments and 16 keys per subdocument. Names, keys,
+  property text and existing TOC/file strings share a 32,768-byte pool;
+  32,766 bytes are usable, including string terminators. Exceeding any
+  archive limit refuses the open rather than truncating a result. Compressed
+  and inflated TOCs and individual payloads remain limited to 65,536 bytes
+  each.
+- **Order and lifetime:** `first` and `next` return borrowed handles in
+  reverse XML order, matching [libxar's head insertion](https://github.com/apple-oss-distributions/xar/blob/3efbc308e3699a4ab8258fd769f5853bae91a2dc/xar/lib/subdoc.c#L46-L92).
+  No iterator is allocated. An empty list or the end of a list returns NULL.
+  Names and property values are archive-owned UTF-8 strings: do not free
+  them or use them (or the handles) after `xar_close`.
+- **Lookup:** as in [libxar](https://github.com/apple-oss-distributions/xar/blob/3efbc308e3699a4ab8258fd769f5853bae91a2dc/xar/lib/filetree.c#L649-L670),
+  a present key returns `0`; a missing key returns `-1` and clears `*out`.
+  An empty or whitespace-only property is present but has a NULL value.
+  Passing NULL for `out` tests existence alone.

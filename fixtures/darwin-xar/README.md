@@ -1,17 +1,20 @@
 # Read-only Darwin XAR probe
 
-`read.macho` imports eight functions from the macOS 10.12 SDK's
+`read.macho` imports twelve functions from the macOS 10.12 SDK's
 `/usr/lib/libxar.1.dylib`: open/close, iterator new/free, file first/next,
-`xar_get_path` and `xar_prop_get`. Its only other dependency is libSystem.
+`xar_get_path`, `xar_prop_get`, `xar_subdoc_first`, `xar_subdoc_next`,
+`xar_subdoc_name` and `xar_subdoc_prop_get`. Its only other dependency is libSystem.
 It reads the table of contents (TOC); it does not extract payloads, check
-signatures or run archived code.
+signatures or run archived code. The four subdoc calls follow the read loop in
+[Sparkle](https://github.com/sparkle-project/Sparkle/blob/945968a0ef19fb9ea87a0864468a67890ee233d7/Sparkle/SUBinaryDeltaApply.m#L48-L82),
+but the probe reads ordinary catalog metadata, not a software update.
 
 ## Build and package
 
 From the repository root, use Debian Clang/LLD 19.1.7 and the
 [pinned SDK](../darwin-cli/README.md#rebuild-and-check). The SDK is a build
 input only. The rebuild compares the executable byte-for-byte with the fixture
-(SHA-256 `120de06bf37a98f44e80d46294216f1ffb89297dd073f5fce7f62fb05097f69e`).
+(13,576 bytes; SHA-256 `f034fa42f9e312e58525efe8c97918706667f5d14255efe751d3bbe9c5ddcd6e`).
 
 ```bash
 fixture=fixtures/darwin-xar
@@ -28,7 +31,8 @@ python3 "$fixture/resources.py" "$bundle/Contents/Resources"
 
 Package `Reader.app` as `xar`, with the guest providers for libSystem and
 libxar and `--bundle-resource Good.xar --bundle-resource Pair.xar
---bundle-resource BadTOC.xar`. Do not package `Absent.xar`.
+--bundle-resource BadTOC.xar --bundle-resource Metadata.xar
+--bundle-resource Nested.xar`. Do not package `Absent.xar`.
 
 `Good.xar` contains `Greeting` (21 bytes). `Pair.xar` also contains `Reply`
 (4 bytes). Both are ordinary unsigned v1 archives with fixed names, contents
@@ -37,6 +41,20 @@ TOC. `BadTOC.xar` is a copy of `Good.xar` with only the low bit of the first
 stored TOC digest byte flipped. With zlib 1.3.1, `cmp -l Good.xar BadTOC.xar`
 reports a single difference at byte 337 (1-based). `bsdtar -tvf` lists both
 valid fixtures and reports `Sumcheck error` for the damaged one.
+
+`Metadata.xar` adds two named subdocs to `Pair.xar`. Following Apple's
+[archive writer](https://github.com/apple-oss-distributions/xar/blob/3efbc308e3699a4ab8258fd769f5853bae91a2dc/xar/lib/archive.c#L1682-L1695)
+and [subdoc writer](https://github.com/apple-oss-distributions/xar/blob/3efbc308e3699a4ab8258fd769f5853bae91a2dc/xar/lib/subdoc.c#L160-L173),
+each `<subdoc subdoc_name="…">` is a direct child of `<xar>`, before `<toc>`.
+`Nested.xar` changes only the shape of one property, from `<year>2026</year>`
+to `<year><number>2026</number></year>`, then regenerates the compressed TOC,
+lengths and digest. Both archives list the same two files with `bsdtar -tvf`.
+Refusing nested properties is a limit of the Space provider, not a XAR format rule.
+
+| zlib 1.3.1 resource | SHA-256 |
+| --- | --- |
+| `Metadata.xar` | `f6b2a89998e6da73a5699903f9d1de6247fe50370e80d047ed7aa6be1ff9ab8c` |
+| `Nested.xar` | `5bf1df4f2630210efcf7b45c880a6ef11daa3b9a30acc3450654bd6f08252af4` |
 
 ## Expected guest commands
 
@@ -75,5 +93,38 @@ darwin: process exit 6
 space> darwinrun xar bad /Applications/Reader.app/Contents/Resources/Absent.xar
 darwin: process exit 8
 space> darwinrun xar bad /Applications/Reader.app/Contents/Resources/Good.xar
+darwin: process exit 9
+```
+
+## Subdoc run and relaunch
+
+Use the `run_linked` helper and provider variables from `scripts/check-foreign-syscalls.sh`:
+
+```bash
+resources=/Applications/Reader.app/Contents/Resources
+run_linked xar-subdocs "$bundle" "darwinrun xar subdocs $resources/Metadata.xar\ndarwinrun xar nested $resources/Nested.xar\ndarwinrun xar subdocs $resources/Metadata.xar\ndarwinrun xar subdocs $resources/Pair.xar\ndarwinrun xar nested $resources/Metadata.xar\n" \
+  "$libsystem" "37:$BUILD_DIR/xar.bin" --bundle-resource Metadata.xar --bundle-resource Nested.xar --bundle-resource Pair.xar
+```
+
+Each `subdocs` launch opens twice. Both times it requires exactly `catalog` and
+`edition` (either order), checks both values of `title`, and confirms `year`
+and `language` are visible only on their own subdoc. A missing property must
+return −1 **and** clear the previous value, as in upstream
+[`xar_prop_get`](https://github.com/apple-oss-distributions/xar/blob/3efbc308e3699a4ab8258fd769f5853bae91a2dc/xar/lib/filetree.c#L660-L670).
+Names and property values are borrowed. The same open handle must still support
+ordinary file iteration. `nested` requires a readable XAR header before checking
+refusal. The two crossed commands must not print a success line: `Pair.xar` has
+the right files but no subdocs, and the provider must accept `Metadata.xar`.
+
+Expected `grep -E '^xar |^darwin: process exit' "$SERIAL_LOG"` output:
+
+```text
+xar catalog and edition, Greeting and Reply twice
+darwin: process exit 0
+xar nested subdoc refused
+darwin: process exit 0
+xar catalog and edition, Greeting and Reply twice
+darwin: process exit 0
+darwin: process exit 11
 darwin: process exit 9
 ```

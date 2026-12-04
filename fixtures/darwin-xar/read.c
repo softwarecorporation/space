@@ -11,11 +11,31 @@ static int property_is(xar_file_t file, const char *key, const char *expected) {
     return xar_prop_get(file, key, &value) == 0 && value && !strcmp(value, expected);
 }
 
-static int enumerate(const char *path, int pair) {
+static int check_subdocs(xar_t archive, int expected) {
+    int seen = 0;
+    for (xar_subdoc_t s = xar_subdoc_first(archive); s; s = xar_subdoc_next(s)) {
+        const char *name = xar_subdoc_name(s);
+        int catalog = name && !strcmp(name, "catalog");
+        int entry = catalog ? 1 : name && !strcmp(name, "edition") ? 2 : 0;
+        if (!expected || !entry || (seen & entry)) return 11;
+        const char *value = NULL;
+        if (xar_subdoc_prop_get(s, "title", &value) || !value ||
+            strcmp(value, catalog ? "Correspondence" : "Spring")) return 12;
+        if (xar_subdoc_prop_get(s, catalog ? "language" : "year", &value) || !value ||
+            strcmp(value, catalog ? "English" : "2026")) return 12;
+        /* The previous lookup left a non-null value. A miss must clear it. */
+        if (xar_subdoc_prop_get(s, catalog ? "year" : "language", &value) != -1 || value) return 13;
+        seen |= entry;
+    }
+    return seen == (expected ? 3 : 0) ? 0 : 11;
+}
+
+static int enumerate(const char *path, int pair, int subdocs) {
     xar_t archive = xar_open(path, READ);
     if (!archive) return 2;
+    int result = check_subdocs(archive, subdocs);
     xar_iter_t it = xar_iter_new();
-    int result = 0, seen = 0;
+    int seen = 0;
     if (!it) result = 3;
     else {
         for (xar_file_t f = xar_file_first(archive, it); f; f = xar_file_next(it)) {
@@ -38,7 +58,7 @@ static int enumerate(const char *path, int pair) {
 }
 
 static int refused(const char *path, int missing) {
-    /* A missing bundle resource must not make the damaged-digest test pass. */
+    /* A missing bundle resource must not satisfy an archive refusal. */
     int fd = open(path, O_RDONLY);
     if (fd < 0) {
         if (!missing || errno != ENOENT) return 8;
@@ -57,15 +77,18 @@ int main(int argc, char **argv) {
     if (argc != 3 || argv[2][0] != '/') return 1;
     const char *mode = argv[1], *path = argv[2];
     int pair = !strcmp(mode, "pair"), missing = !strcmp(mode, "missing");
+    int subdocs = !strcmp(mode, "subdocs"), nested = !strcmp(mode, "nested");
     int result;
     const char *message;
-    if (pair || !strcmp(mode, "one")) {
-        result = enumerate(path, pair);
-        if (!result) result = enumerate(path, pair);
-        message = pair ? "xar Greeting and Reply twice" : "xar Greeting twice";
-    } else if (missing || !strcmp(mode, "bad")) {
+    if (subdocs || pair || !strcmp(mode, "one")) {
+        result = enumerate(path, subdocs || pair, subdocs);
+        if (!result) result = enumerate(path, subdocs || pair, subdocs);
+        message = subdocs ? "xar catalog and edition, Greeting and Reply twice" :
+                  pair ? "xar Greeting and Reply twice" : "xar Greeting twice";
+    } else if (nested || missing || !strcmp(mode, "bad")) {
         result = refused(path, missing);
-        message = missing ? "xar missing refused" : "xar bad digest refused";
+        message = nested ? "xar nested subdoc refused" :
+                  missing ? "xar missing refused" : "xar bad digest refused";
     } else return 1;
     if (result) return result;
     return puts(message) < 0 ? 10 : 0;

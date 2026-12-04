@@ -84,8 +84,11 @@ archives, enumerates filenames and properties, closes them and reopens them
 in the same process. Boot record 37 supplies the [read-only guest library](../services/darwin-xar/README.md).
 It rejects a readable archive with a damaged TOC digest and refuses missing
 bundle files. It supports 32 ordinary files per archive and 64 KiB per TOC or
-file stream. SHA-1 detects corruption; it does not authenticate a publisher.
-Extraction to disk, subdocuments and signed archives are unsupported.
+file stream. A client can also enumerate up to eight named subdocuments and
+read up to 16 flat scalar properties per subdocument. It reads two independent
+metadata records, checks a missing key, and enumerates the files on the same
+handle. Nested properties are refused. SHA-1 detects corruption; it does not
+authenticate a publisher. Extraction to disk and signed archives are unsupported.
 
 The [SDK stdio client](../fixtures/darwin-stdio/README.md) reads the same
 bundle-file interface using `fopen`, `fread`, `feof`, `ferror` and `fclose`.
@@ -238,9 +241,9 @@ skipping libraries with no bound symbols would ignore possible initializers.
 Sparkle loads `/usr/lib/libz.1.dylib` but its
 x86_64 bind tables name no zlib symbols. A [separate SDK client](../fixtures/darwin-zlib/README.md)
 calls the real `zlibVersion`, `crc32` and `adler32` exports, checking both
-one-shot and incremental results. No Sparkle code has run. Its imports also
-include XAR extraction and subdocument calls that the guest library does
-not export. Its writable `__DATA`, other dependencies and code signature
+one-shot and incremental results. No Sparkle code has run. The guest library
+exports its four XAR subdocument readers, but not `xar_extract_tofile`.
+Its writable `__DATA`, other dependencies and code signature
 remain outside the bundled-dylib loader's supported profile.
 In a separate SDK client on Space, all 20 explicitly packaged scripts under
 `Window Position Calculations` opened by their original names (including the
