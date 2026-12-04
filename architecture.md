@@ -265,6 +265,9 @@ Domains are separate page-table trees. Two regimes exist today:
   QuartzCore's transition descriptors live in that activation's Objective-C
   object arena. Setting a descriptor's properties does not present pixels or
   acquire compositor authority.
+  AppKit view frames and WebKit's legacy WebView delegate slots also live
+  in guest objects. They do not allocate compositor surfaces, render web
+  content or subscribe the delegate to Space input.
   The Darwin binder resolves a bundled Mach-O dylib by its import ordinal
   and export trie. The dylib uses its own ordinals to import from guest
   providers; its resolved pointer table is read-only and non-executable.

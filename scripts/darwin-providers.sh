@@ -5,7 +5,7 @@ build_darwin_providers() {
   services="$(dirname "${BASH_SOURCE[0]}")/../services"
   darwin_providers=()
   for spec in 21:libsystem 22:coregraphics 23:foundation 24:libobjc 27:appkit \
-              28:applicationservices 29:corefoundation 30:carbon 31:coreservices 33:quartzcore 35:iokit 40:systemconfiguration; do
+              28:applicationservices 29:corefoundation 30:carbon 31:coreservices 33:quartzcore 35:iokit 40:systemconfiguration 41:webkit; do
     name=${spec#*:}
     src="$services/darwin-$name"
     base=

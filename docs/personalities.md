@@ -241,10 +241,18 @@ Two unmodified releases were also tried, **without a successful GUI launch**:
 [Spectacle 1.2](https://github.com/eczarny/spectacle/releases/tag/1.2) passes
 Mach-O inspection. With the guest providers supplied, the packager
 resolves `@rpath/Sparkle.framework/Versions/A/Sparkle` to the bundle's own
-498,448-byte x86_64 library. Space selects AppKit, Foundation, IOKit, libbz2,
-libxar, libz, Security and SystemConfiguration for Sparkle, then refuses
-`WebKit.framework` before binding symbols or entering Spectacle. Sparkle
-binds WebKit's `WebView` class for its release-notes view. Its x86_64 bind
+498,448-byte x86_64 library. With WebKit present, Space selects all of
+Sparkle's declared libraries but still reports `cannot bind library
+@rpath/Sparkle.framework/Versions/A/Sparkle`. Its header plus load commands
+span 4,112 bytes; the bundled-library loader requires them within the first
+4,096. Its text segment alone occupies 64 pages. No Sparkle symbol has been
+bound and neither Sparkle nor Spectacle has entered application code.
+
+The [SDK WebView client](../fixtures/darwin-webview/README.md) constructs two
+legacy WebViews with nil frame and group names. Each inherits NSView geometry
+and holds its own non-retaining frame-load and policy delegates, as used by
+Sparkle's release notes. `mainFrame` is refused; there is no document loader,
+renderer, callback dispatch or browser session. Sparkle's x86_64 bind
 tables name no SystemConfiguration symbols. A [separate SDK client](../fixtures/darwin-systemconfiguration/README.md)
 creates four dynamic-store key names, retains and reads them and the two
 domain prefixes as NSStrings, and exits successfully on two launches. These
@@ -254,7 +262,7 @@ x86_64 bind tables name no zlib symbols. A [separate SDK client](../fixtures/dar
 calls the real `zlibVersion`, `crc32` and `adler32` exports, checking both
 one-shot and incremental results. No Sparkle code has run. The guest library
 exports its four XAR subdocument readers, but not `xar_extract_tofile`.
-Its writable `__DATA`, other dependencies and code signature
+Its writable `__DATA`, additional imported symbols and code signature
 remain outside the bundled-dylib loader's supported profile.
 In a separate SDK client on Space, all 20 explicitly packaged scripts under
 `Window Position Calculations` opened by their original names (including the

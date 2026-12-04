@@ -55,6 +55,7 @@ align 8, db 0
 %endmacro
 appkit_class responder, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 0, 0
 appkit_class app, responder_class, responder_meta, 16, instance_methods, class_methods
+times (DARWIN_VIEW_CLASS-0x50004000)-($-$$) db 0
 appkit_class view, responder_class, responder_meta, VIEW_SIZE, view_methods, 0
 
 instance_methods:
@@ -100,6 +101,7 @@ set_delegate:
 %%valid:
 %endmacro
 
+times (DARWIN_VIEW_INIT_FRAME-0x50004000)-($-$$) db 0
 store_frame:                    ; NSRect by value: on stack above return PC
     mov r8, [rsp+8]
     mov r9, [rsp+16]

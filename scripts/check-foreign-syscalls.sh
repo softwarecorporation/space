@@ -437,6 +437,17 @@ grep -E '^AppKit NSView frame:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(pr
   'AppKit NSView frame: PASS' 'darwin: process exit 0' 'AppKit NSView frame: PASS' 'darwin: process exit 0')
 echo 'PASS: SDK NSView subclass initializes via super and retains its own frame across geometry changes'
 
+webview="$SPACE_DIR/fixtures/darwin-webview/webview.macho"
+run_linked webview-no-appkit "$webview" 'darwinrun web\n' \
+  "$libsystem" "24:$BUILD_DIR/libobjc.bin" "41:$BUILD_DIR/webkit.bin"
+grep -qxF 'darwin: missing runtime dependency: /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit' "$SERIAL_LOG"
+if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
+run_linked webview "$webview" 'darwinrun web\ndarwinrun web mainFrame\ndarwinrun web\n' \
+  "$libsystem" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit.bin" "41:$BUILD_DIR/webkit.bin"
+grep -E '^WebKit WebView:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'WebKit WebView: PASS' 'darwin: process exit 0' 'darwin: process exit 127' 'WebKit WebView: PASS' 'darwin: process exit 0')
+echo 'PASS: WebView frame and delegate slots, missing AppKit and unsupported mainFrame, clean relaunch'
+
 run_linked objc-root "$SPACE_DIR/fixtures/darwin-objc-root/root.macho" \
   'darwinrun root\ndarwinrun root arena\ndarwinrun root arena\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
 grep -qxF 'NSObject alloc/init: PASS' "$SERIAL_LOG"
