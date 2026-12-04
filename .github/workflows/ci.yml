@@ -42,6 +42,7 @@ jobs:
         python3 scripts/check-darwin-pipe-lifetime.py --in "$IN_BIN"
         python3 scripts/check-darwin-attributes.py --in "$IN_BIN"
         python3 scripts/check-darwin-import-coverage.py --in "$IN_BIN"
+        IN="$IN_BIN" KERNEL_BIN=/tmp/space-boot/kernel.bin BUILD_DIR=/tmp/space-armv6 python3 scripts/check-darwin-armv6-memory.py
         python3 scripts/check-vfs-shared-offset.py --in "$IN_BIN"
         python3 scripts/check-local-stream.py --in "$IN_BIN" --build-dir /tmp/space-local-stream-ci
         python3 scripts/check-spdp-page-frames.py --in "$IN_BIN"

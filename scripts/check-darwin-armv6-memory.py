@@ -13,7 +13,7 @@ import time
 root = Path(__file__).resolve().parents[1]
 build = Path(os.environ['BUILD_DIR']).resolve()
 build.mkdir(parents=True, exist_ok=True)
-kernel = build / 'kernel.bin'
+kernel = Path(os.environ.get('KERNEL_BIN', build / 'kernel.bin')).resolve()
 run = subprocess.run
 
 
@@ -64,7 +64,8 @@ def compile_kernel(source, entry, output):
          '--target-triple', 'x86_64-unknown-none', '--linkage', 'static-lib', '--out', output], check=True)
 
 
-compile_kernel(root / 'kernel/kernel-root.in', 'kernel-entry', kernel)
+if 'KERNEL_BIN' not in os.environ:
+    compile_kernel(root / 'kernel/kernel-root.in', 'kernel-entry', kernel)
 
 original = root / 'fixtures/darwin-armv6-exit.macho'
 header = original.read_bytes()[:236]  # canonical fixture: two commands, then __text
@@ -190,6 +191,33 @@ fixture('overlapping-segment', asm('mov r0, #1'), 'invalid ARM launch commands',
 fixture('foreign-sp', asm('mov r0, #1'), 'invalid ARM initial stack', [(220, 0x1000)])
 fixture('dynamic', asm('mov r0, #1'), 'ARM dynamic linking not implemented', [(24, 5)])
 
+# Sudoku's ARM __start at 0x2354 begins with the first three instructions
+# of Louter. Use local calls instead of its unavailable dyld dependencies.
+nested = asm('''
+    mov r7, #73
+    bl Louter
+    add r0, r0, r7
+    b Ldone
+Louter:
+    push {r7, lr}
+    mov r7, sp
+    sub sp, sp, #28
+    mov r9, lr
+    bl Linner
+    mov r4, sp
+    mov r5, r7
+    mov sp, r7
+    add r0, r0, #5
+    pop {r7, pc}
+Linner:
+    push {r7, lr}
+    mov r10, lr
+    mov r7, #99
+    mov r0, #11
+    pop {r7, pc}
+Ldone:''')
+fixture('nested-stack-return', nested, 'interpreted ARM exit 89')
+
 # The shell reports denial but does not expose the stopped register bank.
 # Probe the interpreter directly in a separate QEMU kernel: RX word at guest
 # 0x1000, one RW word at 0x2000, Rn=r1, Rd=r0. Check both sides of transfer.
@@ -212,16 +240,73 @@ fn atomic(insn: Int, base: Int, error: Int) -> Int {
   return 1
 }
 
+fn nested-frames() -> Int {
+  let text = 0x300000
+  let regs = 0x300100
+  let stack = 0x300200
+  NESTED_WORDS
+  for i in 0..16 { store32(regs + i * 4, 0); store32(stack + i * 4, 0) }
+  store32(regs + 52, 0x2040)
+  store32(regs + 60, 0x1000)
+  let rc = armv6-run(text, 0x1000, NESTED_SIZE, regs, stack, 0x2000, 64, 64)
+  if rc != 1 || load32(regs) != 89 || load32(regs + 60) != 0x1000 + NESTED_SIZE { return 0 }
+  // Check both frames in memory, separately from the inverse POP. The two
+  // BL return addresses were also captured by the guest in r9 and r10.
+  if load32(stack + 56) != 73 || load32(stack + 60) != load32(regs + 36) { return 0 }
+  if load32(stack + 20) != 0x2038 || load32(stack + 24) != load32(regs + 40) { return 0 }
+  if load32(regs + 16) != 0x201c || load32(regs + 20) != 0x2038 { return 0 }
+  if load32(regs + 52) != 0x2040 || load32(regs + 28) != 73 { return 0 }
+  return 1
+}
+
+fn denied-list(insn: Int, sp: Int, target: Int, error: Int) -> Int {
+  let text = 0x300000
+  let regs = 0x300100
+  let stack = 0x300200
+  store32(text, insn)
+  for i in 0..16 { store32(regs + i * 4, 0xabc000 + i) }
+  store32(regs + 52, sp)
+  store32(regs + 60, 0x1000)
+  store32(stack - 4, 0xa5a5a5a5)
+  store32(stack, 0x12345678)
+  store32(stack + 4, target)
+  store32(stack + 8, 0x5a5a5a5a)
+  let rc = armv6-run(text, 0x1000, 4, regs, stack, 0x2000, 8, 1)
+  if rc != error || load32(text) != insn { return 0 }
+  if load32(stack - 4) != 0xa5a5a5a5 || load32(stack + 8) != 0x5a5a5a5a { return 0 }
+  if load32(stack) != 0x12345678 || load32(stack + 4) != target { return 0 }
+  for i in 0..16 {
+    let expected = 0xabc000 + i
+    if i == 13 { expected = sp } else if i == 15 { expected = 0x1000 }
+    if load32(regs + i * 4) != expected { return 0 }
+  }
+  return 1
+}
+
 fn atomic-entry(mb: Int) -> Int {
   let code = 42
   if atomic(0xe4110004, 0x2004, -4) == 0 { code = 1 }       // ldr r0,[r1],#-4: old base out of range
   else if atomic(0xe4810001, 0x2001, -4) == 0 { code = 2 }  // str r0,[r1],#1: unaligned
   else if atomic(0xe4c10001, 0x1000, -4) == 0 { code = 3 }  // strb r0,[r1],#1: RX
   else if atomic(0xe4911004, 0x2000, -1) == 0 { code = 4 }  // ldr r1,[r1],#4: aliased writeback
+  else if denied-list(0xe92d4080, 0x2004, 0x1000, -4) == 0 { code = 5 } // PUSH crosses bottom
+  else if denied-list(0xe8bd8080, 0x2004, 0x1000, -4) == 0 { code = 6 } // POP crosses top
+  else if denied-list(0xe92d4080, 0x200c, 0x1000, -4) == 0 { code = 7 } // only first store fits
+  else if denied-list(0xe8bd8080, 0x2000, 0x1001, -2) == 0 { code = 8 } // Thumb return
+  else if denied-list(0xe8bd8080, 0x2000, 0x1004, -2) == 0 { code = 9 } // return past RX
+  else if denied-list(0xe8bd8080, 0x2000, 0x1002, -2) == 0 { code = 10 } // unaligned A32 return
+  else if denied-list(0xe92d0000, 0x2008, 0x1000, -1) == 0 { code = 11 } // empty PUSH
+  else if denied-list(0xe8bd0000, 0x2000, 0x1000, -1) == 0 { code = 12 } // empty POP
+  else if denied-list(0xe92d2080, 0x2008, 0x1000, -1) == 0 { code = 13 } // PUSH includes sp
+  else if denied-list(0xe8bd2080, 0x2000, 0x1000, -1) == 0 { code = 14 } // POP includes sp
+  else if nested-frames() == 0 { code = 15 }
   outb(0xf4, code)
   return code
 }
-'''.replace('ARM_EXEC', os.path.relpath(root / 'components/armv6-exec.in', build)))
+'''.replace('ARM_EXEC', os.path.relpath(root / 'components/armv6-exec.in', build))
+    .replace('NESTED_SIZE', str(len(nested)))
+    .replace('NESTED_WORDS', '\n  '.join(f'store32(text + {4*i}, {word:#x})'
+                                        for i, (word,) in enumerate(struct.iter_unpack('<I', nested)))))
 compile_kernel(probe, 'atomic-entry', build / 'atomic.bin')
 vm = run(['qemu-system-x86_64', '-kernel', build / 'atomic.bin', '-display', 'none',
           '-monitor', 'none', '-serial', 'none', '-no-reboot', '-device', 'isa-debug-exit,iobase=0xf4'],
@@ -229,3 +314,4 @@ vm = run(['qemu-system-x86_64', '-kernel', build / 'atomic.bin', '-display', 'no
 if vm.returncode != 85:  # isa-debug-exit: (42 << 1) | 1
     raise AssertionError(f'atomic failure probe QEMU exit: {vm.returncode}')
 print('PASS denied post-index transfers leave base, destination, PC, text and stack unchanged')
+print('PASS nested A32 frame order, stack restoration and atomic list-transfer denials')

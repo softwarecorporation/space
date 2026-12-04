@@ -6,70 +6,104 @@ fn armv6-operand(regs: Int, index: Int, pc: Int) -> Int {
   return load32(regs + index * 4)
 }
 
+fn armv6-valid-pc(pc: Int, base: Int, last: Int) -> Bool {
+  return (pc & 3) == 0 && pc >= base && pc <= last
+}
+
 // Caller supplies disjoint host backing for RX text, RW stack and 16 register
 // words, and disjoint 32-bit guest ranges for the two mapped regions. Guest
 // addresses never address host memory directly. Only text can be fetched.
 // Return 1 after advancing past SVC, or stop before the next instruction:
 // -1 unsupported encoding, -2 invalid fetch, -3 no budget, -4 invalid data access.
 fn armv6-run(text: Int, base: Int, size: Int, regs: Int, stack: Int, stack-base: Int, stack-size: Int, budget: Int) -> Int {
-  if base < 0 || base > 0xFFFFFFFF || size < 4 || size > 0x100000000 - base { return -2 }
-  let remaining = budget
-  while remaining > 0 {
-    let pc = load32(regs + 60)
-    let off = pc - base
-    if (pc & 3) != 0 || off < 0 || off > size - 4 { return -2 }
-    let insn = load32(text + off)
+  if (base >> 32) != 0 || size < 4 || size > 0x100000000 - base { return -2 }
+  let last = base + size - 4
+  let pc-slot = regs + 60
+  while budget > 0 {
+    let pc = load32(pc-slot)
+    if !armv6-valid-pc(pc, base, last) { return -2 }
+    let insn = load32(text + (pc - base))
     if (insn >> 28) != 14 { return -1 }
 
-    let rn = (insn >> 16) & 15
+    let hi = insn >> 16
+    let rn = hi & 15
     let rd = (insn >> 12) & 15
     let dest = regs + rd * 4
     let next = pc + 4
-    if ((insn >> 24) & 15) == 15 {
-      store32(regs + 60, next)
+    if hi >= 0xEF00 {
+      store32(pc-slot, next)
       return 1
-    } else if ((insn >> 25) & 7) == 5 {
+    } else if (hi & 0xFE00) == 0xEA00 {
       // B / BL: sign-extend imm24 before scaling, relative to guest pc+8.
-      let disp = insn & 0xFFFFFF
-      if disp >= 0x800000 { disp = disp - 0x1000000 }
-      if (insn & 0x1000000) != 0 { store32(regs + 56, next) }
+      let disp = ((insn & 0xFFFFFF) ^ 0x800000) - 0x800000
+      if hi & 0x100 { store32(regs + 56, next) }
       next = pc + 8 + disp * 4
-    } else if ((insn >> 26) & 3) == 1 {
-      // Immediate offset (I=W=0). Post-index accesses the old base and
-      // writes back only after a valid transfer. No PC or aliased writeback.
-      if (insn & 0x02200000) != 0 || rd == 15 { return -1 }
-      let post = (insn & 0x01000000) == 0
-      if post && (rn == 15 || rn == rd) { return -1 }
-      let delta = insn & 0xFFF
-      if (insn & 0x800000) == 0 { delta = 0 - delta }
+    } else if hi >= 0xE400 {
+      let single = hi < 0xE800
+      let reading = (hi & 16) != 0
       let address = armv6-operand(regs, rn, pc)
-      let adjusted = address + delta
-      if !post { address = adjusted }
-      let width = 4
-      if (insn & 0x400000) != 0 { width = 1 }
-      if width == 4 && (address & 3) != 0 { return -4 }
-      let reading = (insn >> 20) & 1
-      let host = 0
-      if address >= stack-base && address - stack-base <= stack-size - width {
-        host = stack + (address - stack-base)
-      } else if reading != 0 && address >= base && address - base <= size - width {
-        host = text + (address - base)
-      } else { return -4 }
-      if reading != 0 {
-        let value = 0
-        if width == 4 { value = load32(host) } else { value = load8(host) }
-        store32(dest, value)
+      let adjusted = address
+      let writeback = true
+      let list = insn & 0xFFFF
+      let bytes = 0
+      if single {
+        // Immediate offset (I=W=0); post-index uses the original address.
+        if (hi & 0x220) != 0 || rd == 15 { return -1 }
+        writeback = (hi & 0x100) == 0
+        if writeback && (rn == 15 || rn == rd) { return -1 }
+        let delta = insn & 0xFFF
+        if (hi & 0x80) == 0 { delta = 0 - delta }
+        adjusted = address + delta
+        if !writeback { address = adjusted }
+        bytes = 4
+        if hi & 0x40 { bytes = 1 }
+        list = 1
       } else {
-        let value = load32(dest)
-        if width == 4 { store32(host, value) }
-        else { store8(host, value) }
+        // STMDB sp! / LDMIA sp!. Exclude the base from writeback lists,
+        // PUSH of PC and the deprecated POP of both LR and PC.
+        if hi != 0xE92D && hi != 0xE8BD { return -1 }
+        if list == 0 || (list & 0x2000) != 0 { return -1 }
+        if list >= 0x8000 && (!reading || list >= 0xC000) { return -1 }
+        let bits = list
+        while bits { bytes = bytes + 4; bits = bits & (bits - 1) }
+        adjusted = address + bytes
+        if !reading { address = address - bytes; adjusted = address }
+        dest = regs
       }
-      if post { store32(regs + rn * 4, adjusted) }
-    } else if ((insn >> 26) & 3) == 0 {
+      if bytes != 1 && (address & 3) != 0 { return -4 }
+      let offset = address - stack-base
+      let host = stack + offset
+      if offset < 0 || offset > stack-size - bytes {
+        offset = address - base
+        if !single || !reading || offset < 0 || offset > size - bytes { return -4 }
+        host = text + offset
+      }
+      if list >= 0x8000 {
+        // PC is always the last stacked word. Reject interworking and bad
+        // fetches before restoring even the first register.
+        next = load32(host + bytes - 4)
+        if !armv6-valid-pc(next, base, last) { return -2 }
+        list = list & 0x7FFF
+      }
+      while list {
+        // Ascending register numbers occupy consecutive ascending words.
+        if list & 1 {
+          if bytes == 1 {
+            if reading { store32(dest, load8(host)) } else { store8(host, load32(dest)) }
+          } else {
+            if reading { store32(dest, load32(host)) } else { store32(host, load32(dest)) }
+          }
+          host = host + 4
+        }
+        dest = dest + 4
+        list = list >> 1
+      }
+      if writeback { store32(regs + rn * 4, adjusted) }
+    } else {
       let opcode = (insn >> 21) & 15
       if (insn & 0x100000) != 0 || rd == 15 { return -1 }
       let value = 0
-      if (insn & 0x2000000) != 0 {
+      if hi & 0x200 {
         // ARM modified immediate: rotate imm8 right by an even bit count.
         let imm = insn & 255
         let rot = ((insn >> 8) & 15) * 2
@@ -85,11 +119,9 @@ fn armv6-run(text: Int, base: Int, size: Int, regs: Int, stack: Int, stack-base:
       else if opcode == 14 { value = lhs & (value ^ 0xFFFFFFFF) }
       else if opcode != 13 || rn != 0 { return -1 }
       store32(dest, value)
-    } else {
-      return -1
     }
-    store32(regs + 60, next)
-    remaining = remaining - 1
+    store32(pc-slot, next)
+    budget = budget - 1
   }
   return -3
 }

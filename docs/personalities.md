@@ -314,6 +314,10 @@ also executes Sudoku's first five A32 instructions in a static fixture. It
 supplies its own argument count and checks that the post-index load, shifted
 index and aligned stack select the expected words. This exercises the CPU
 instructions, not the dynamic loader or the release's startup stack.
+The next branch reaches `__start`, which saves `r7` and `lr` on the stack.
+A separate nested-call fixture exercises that prologue and returns through
+`pop {r7, pc}` twice. Register-list transfers validate the entire guest stack
+range and the saved A32 return address before touching registers or memory.
 There is no JIT, dynamic linking, Thumb, or general iOS process environment.
 The interpreter is kernel-linked software, **not** an isolated SCI service.
 
