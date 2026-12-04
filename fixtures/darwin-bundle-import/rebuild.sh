@@ -35,3 +35,10 @@ mkdir -p "$out/__const"
 "${ld[@]}" -dylib -install_name "@rpath/$framework" -headerpad 1000 -no_data_const -no_fixup_chains \
     "$out/rect-const.o" -framework CoreGraphics -lSystem -o "$out/__const/RectCheck"
 cmp "$out/__const/RectCheck" "$here/RectCheck.__const"
+
+# At -O2 Clang folds the known CFSTR bytes into immediates, erasing the records.
+mkdir -p "$out/__cfstring"
+"${cc[@]}" -O0 -fno-asynchronous-unwind-tables -c "$here/cfstring.c" -o "$out/cfstring.o"
+"${ld[@]}" -dylib -install_name "@rpath/$framework" -headerpad 1000 -no_data_const -no_fixup_chains \
+    "$out/cfstring.o" -framework CoreFoundation -lobjc -lSystem -o "$out/__cfstring/RectCheck"
+cmp "$out/__cfstring/RectCheck" "$here/RectCheck.__cfstring"

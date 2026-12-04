@@ -30,39 +30,28 @@ fn darwin-li-name(p: Int, n: Int, expected: Int) -> Int {
   return 0
 }
 
-// The five low seen bits identify the only segment kinds. Dyld segment
-// ordinal zero is PAGEZERO; ordinal n>0 corresponds to plan record n-1.
-fn darwin-li-segment-kind(name: Int) -> Int {
-  if darwin-li-name(name, 16, "__PAGEZERO") != 0 { return 1 }
-  if darwin-li-name(name, 16, "__TEXT") != 0 { return 2 }
-  if darwin-li-name(name, 16, "__DATA_CONST") != 0 { return 4 }
-  if darwin-li-name(name, 16, "__DATA") != 0 { return 8 }
-  if darwin-li-name(name, 16, "__LINKEDIT") != 0 { return 16 }
-  return 0
-}
-
 // Shared by executable and dylib inspection. Maximum permissions bound the
 // initial permissions, but do not grant the guest a right to change them.
-fn darwin-li-segment-header(p: Int, len: Int) -> Int {
+fn darwin-li-segment(p: Int, len: Int, size: Int, headers: Int, seen: Int, plan: Int, base: Int) -> Int {
   if len < 72 { return 0 }
   let ns = load32(p + 64)
   if ns > 255 || len != 72 + ns * 80 { return 0 }
   let maxp = load32(p + 56)
   let prot = load32(p + 60)
   if maxp > 7 || (maxp & prot) != prot { return 0 }
-  return darwin-li-segment-kind(p + 8)
-}
-
-fn darwin-li-segment(p: Int, len: Int, size: Int, headers: Int, seen: Int, plan: Int, base: Int) -> Int {
-  let kind = darwin-li-segment-header(p, len)
-  if kind == 0 || (seen & kind) != 0 || (seen & 16) != 0 { return 0 }
-  let ns = load32(p + 64)
+  let kind = 0
+  let name = p + 8
+  if darwin-li-name(name, 16, "__PAGEZERO") != 0 { kind = 1 }
+  else if darwin-li-name(name, 16, "__TEXT") != 0 { kind = 2 }
+  else if darwin-li-name(name, 16, "__DATA_CONST") != 0 { kind = 4 }
+  else if darwin-li-name(name, 16, "__DATA") != 0 { kind = 8 }
+  else if darwin-li-name(name, 16, "__LINKEDIT") != 0 { kind = 16 }
+  else { return 0 }
+  if (seen & kind) != 0 || (seen & 16) != 0 { return 0 }
   let va = load64(p + 24)
   let vm = load64(p + 32)
   let off = load64(p + 40)
   let fs = load64(p + 48)
-  let maxp = load32(p + 56)
-  let prot = load32(p + 60)
   let flags = load32(p + 68)
   if kind == 1 {
     if base == 0 || (seen & 31) != 0 || va != 0 || vm != base || off != 0 || fs != 0 { return 0 }

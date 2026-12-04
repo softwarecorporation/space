@@ -63,7 +63,12 @@ the initial protection to RWX refuses entry. The classic binder resolves
 the lazy call pointer in private writable, non-executable memory before
 entry. An alternate link of RectCheck reads its checksum seed and multiplier
 through two rebased pointers in `__DATA,__const`; the client and its output
-are unchanged. The loader does not handle framework initializers, signatures,
+are unchanged. Another framework build binds the class of two Clang `CFSTR`
+literals to CoreFoundation. The same client prints `4f50454e` (`OPEN`) and
+`444f4e45` (`DONE`) from their rebased backing bytes on separate launches.
+Omitting CoreFoundation refuses launch. This exercises class identity and
+literal data, not Objective-C dispatch on a framework-owned receiver.
+The loader does not handle framework initializers, signatures,
 reexports, chained fixups or a second bundled image.
 
 The [dyld path client](../fixtures/darwin-execpath/README.md) runs with the
@@ -256,15 +261,16 @@ and RX initial protection are accepted. Its text uses the six-byte call stub
 format exercised by RectProbe. Its `__DATA` starts with nonlazy pointers in
 `__nl_symbol_ptr` and `__got`, then lazy pointers. The first table contains
 the `dyld_stub_binder` import and an absolute null entry. In QEMU the loader
-now passes Sparkle's `__DATA,__const` section and refuses the following
-`__DATA,__cfstring` section. A debugger trace of section-name comparisons on
-the same release confirmed the old loader stopped at `__const`. No slots in
+now passes Sparkle's 411 constant-string records. A QEMU read watchpoint on
+the section headers showed the old loader read the `__cfstring` flags but
+did not reach `__objc_classlist`. The new loader reads that next section's
+flags (`0x10000000`) and refuses it. No slots in
 the framework are resolved until the whole image passes inspection.
 No Sparkle symbol has been bound and neither binary has entered application code.
 
-The kernel-linked loader has reached a boot-layout limit. In the constant
-table build with Inauguration `d4a70d23`, the export names end at file
-offset `0xfff8f` (exclusive); only 113 bytes precede writable data at offset
+The kernel-linked loader is close to a boot-layout limit. In the framework
+CFString build with Inauguration `d4a70d23`, the export names end at file
+offset `0xfffcf` (exclusive); only 49 bytes precede writable data at offset
 `0x100000`. Further framework support needs space outside this kernel prefix
 or a reduction in kernel code, not relaxed image bounds or permissions.
 

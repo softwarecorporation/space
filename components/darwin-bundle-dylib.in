@@ -7,7 +7,6 @@ var darwin-dylib-ordinal: Int = 0
 var darwin-dylib-image: Int = 0
 var darwin-dylib-size: Int = 0
 var darwin-dylib-text: Int = 0
-var darwin-dylib-info: Int = 0
 var darwin-dylib-plan: Int = 0
 var darwin-dylib-pages: Int = 0
 
@@ -25,8 +24,9 @@ fn darwin-frameworks-runpath(image: Int) -> Int {
 // Resolve a regular, non-reexported instruction symbol via the classic dyld
 // export trie. Every descent consumes at least one byte of the requested name.
 fn darwin-dylib-export(name: Int, n: Int) -> Int {
-  let begin = darwin-dylib-image + load32(darwin-dylib-info + 40)
-  let end = begin + load32(darwin-dylib-info + 44)
+  let info = load64(darwin-dylib-plan + 16)
+  let begin = darwin-dylib-image + load32(info + 40)
+  let end = begin + load32(info + 44)
   let node = begin
   let used = 0
   while node < end {
@@ -151,7 +151,10 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
           if kind == 6 {
             if darwin-li-name(s, 16, "__nl_symbol_ptr") == 0 && darwin-li-name(s, 16, "__got") == 0 { return 0 }
           } else if kind == 7 && lazy == 0 { lazy = s }
-          else if kind != 0 || (darwin-li-name(s, 16, "__data") == 0 && darwin-li-name(s, 16, "__const") == 0) { return 0 }
+          else if kind != 0 { return 0 }
+          else if darwin-li-name(s, 16, "__data") == 0 && darwin-li-name(s, 16, "__const") == 0 {
+            if darwin-li-name(s, 16, "__cfstring") == 0 || (load64(s + 32) & 7) != 0 || (load64(s + 40) & 31) != 0 { return 0 }
+          }
         }
       } else {
         if va != load64(p + 40) || load64(p + 48) != size - va { return 0 }
@@ -202,6 +205,6 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
   }
   store64(plan + 16, info); store64(plan + 24, sym); store64(plan + 320, deps); store64(plan + 328, dysym)
   darwin-dylib-size = size
-  darwin-dylib-text = text; darwin-dylib-info = info; darwin-dylib-image = image
+  darwin-dylib-text = text; darwin-dylib-image = image
   return 1
 }

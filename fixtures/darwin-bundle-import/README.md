@@ -25,7 +25,7 @@ rebuilding the bundle verifies the artifacts, not the Space loader.
 
 Use Debian clang-19 and ld64.lld-19 (19.1.7) and the [SDK checkout](../darwin-cli/README.md#rebuild-and-check)
 at `041600eda65c6a668f66cb7d56b7d1da3e8bcc93`, including `MacOSX10.12.sdk/System/Library/Frameworks`.
-From the repo root, rebuild the client and all four dylib layouts and compare them byte-for-byte:
+From the repo root, rebuild the client and all five linked dylib layouts and compare them byte-for-byte:
 
 ```bash
 dir=fixtures/darwin-bundle-import
@@ -46,6 +46,7 @@ sha256sum "$app/MacOS/RectProbe" "$lib"
 | `RectCheck.__got` | 12600 | `b0fb706c3fbacc92857ebe69c88bda4011acc546cd7102d1a12357f5ddffc912` |
 | `RectCheck.__nl_symbol_ptr` | 12600 | `cff211aa056fb08dd2eba3348cce7deed60098974d33df5bb493e7ad4abc6308` |
 | `RectCheck.__const` | 12656 | `07620d7e19e370427efa880fbb0762f5b1fb5462c1cc93803e1b756988237baa` |
+| `RectCheck.__cfstring` | 12680 | `f5cc217024d735167ad3c3d7ece710dc48c095d99cdccbed8b84016f77e78abd` |
 
 `scripts/check-foreign-syscalls.sh` swaps only the dylib. With `-no_data_const`,
 LLD puts `_CGRectNull` and `dyld_stub_binder` in `__DATA,__got`; adding
@@ -72,6 +73,35 @@ table pointer has a bind. Inspect with:
 ```bash
 llvm-objdump-19 --macho --rebase --bind --lazy-bind --disassemble "$dir/RectCheck.__const"
 ```
+
+### CoreFoundation constant strings
+
+`RectCheck.__cfstring` replaces only the bundled framework. It exports the same
+`_rect_checksum` entry but uses `CFSTR("OPEN")` for the default argument and
+`CFSTR("DONE")` for arguments starting with `G`. Compile `cfstring.c` at `-O0`:
+at `-O2`, clang can replace both strings with immediate integers and eliminate
+the records. Inspect the actual linked bytes and uses:
+
+```bash
+llvm-otool-19 -s __DATA __cfstring "$dir/RectCheck.__cfstring"
+llvm-objdump-19 --macho --rebase --bind --lazy-bind --disassemble "$dir/RectCheck.__cfstring"
+```
+
+The two 32-byte `__DATA,__cfstring` records at `0x2018` and `0x2038` bind
+their first word to ordinal 1, CoreFoundation's `___CFConstantStringClassReference`.
+Each has ASCII flags `0x7c8` and length four. The pointer at offset 16 is
+rebased from `0x1688` (`DONE`) or `0x168d` (`OPEN`) in `__TEXT,__cstring`.
+No `__objc_*` section or Foundation dependency is needed. The framework asks
+guest libobjc's `class_getName` for the bound class's name and compares it to
+`__NSCFConstantString`. Only if the name, flags and length match does it read
+the four backing bytes and pack them into the return value. Thus the client's
+hex output exposes the selected text, not a hardcoded success marker.
+
+Run `KERNEL_BIN=/path/to/kernel.bin bash scripts/check-foreign-syscalls.sh`.
+The two launches must print `4f50454e` and `444f4e45`, respectively, both with
+exit 0. A separate boot omits only CoreFoundation: it must name the missing
+provider before app entry. These checks cover the classic x86_64 ASCII record
+layout, not Objective-C message dispatch on bundled framework objects.
 
 ## Loader contract
 

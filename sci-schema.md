@@ -195,7 +195,10 @@ lazy bind streams. Its segment ordinals start at `__TEXT`, its library ordinals
 are local, and rebased pointers target guest addresses, never loader memory.
 An optional `__DATA_CONST,__got` maps RO/NX. The optional `__DATA` segment
 maps RW/NX and can contain nonlazy pointers (`__got` or `__nl_symbol_ptr`),
-lazy pointers, and regular `__data` and `__const` sections. A classic rebase
+lazy pointers, and regular `__data`, `__const` and `__cfstring` sections.
+The last holds 32-byte x86_64 records on an eight-byte boundary. The classic
+binder resolves their class imports and slides their backing pointers in guest
+memory; the kernel does not interpret the records as native objects. A classic rebase
 in `__const` adjusts the pointer to the guest address; the section name does
 not change its segment's permissions. Nonlazy pointers must be zero in the
 file and resolve to their declared provider; an absolute null marker has no
