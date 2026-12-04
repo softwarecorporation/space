@@ -9,6 +9,44 @@ extern const char global_block_class[] __attribute__((visibility("hidden"))),
                   stack_block_class[] __attribute__((visibility("hidden"))),
                   heap_block_class[] __attribute__((visibility("hidden")));
 
+static unsigned digit(unsigned char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    c |= 32;
+    return c >= 'a' && c <= 'z' ? (unsigned)(c - 'a' + 10) : 36;
+}
+
+/* The guest starts in the C locale. No-conversion sets EINVAL on Darwin. */
+uint64_t guest_strtoull(const char *s, char **end, int base)
+{
+    const char *p = s;
+    if (end) *end = (char *)s;
+    if (base && (base < 2 || base > 36)) goto invalid;
+    while (*p == ' ' || (*p >= '\t' && *p <= '\r')) ++p;
+    int negative = *p == '-';
+    if (negative || *p == '+') ++p;
+    if ((base == 16 || !base) && p[0] == '0' && (p[1] == 'x' || p[1] == 'X') && digit(p[2]) < 16) {
+        base = 16;
+        p += 2;
+    }
+    if (!base) base = *p == '0' ? 8 : 10;
+    unsigned d = digit(*p);
+    if (d >= (unsigned)base) goto invalid;
+    uint64_t value = 0;
+    int overflow = 0;
+    do {
+        overflow |= __builtin_mul_overflow(value, (unsigned)base, &value);
+        overflow |= __builtin_add_overflow(value, d, &value);
+        d = digit(*++p);
+    } while (d < (unsigned)base);
+    if (end) *end = (char *)p;
+    if (overflow) { *errno_slot() = 34; return UINT64_MAX; } /* ERANGE */
+    return negative ? -value : value;
+invalid:
+    *errno_slot() = 22;
+    return 0;
+}
+
 /* The cleared private page above the stack has a 256-byte allocation map,
  * then 240 aligned units. A run's first byte holds its length. A scan skips
  * live runs, so adjacent free ranges coalesce without a second list. */

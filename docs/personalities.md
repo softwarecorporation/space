@@ -76,8 +76,9 @@ write opens are refused, and no VFS storage grant is added. This does not implem
 The [seek client](../fixtures/darwin-seek/README.md) uses `lseek` on those
 same descriptors. A position past EOF is valid and does not extend the file.
 A negative result or signed 64-bit overflow leaves the position unchanged.
-This supports the kind of random reads [XAR uses to locate a TOC checksum](https://github.com/apple-oss-distributions/xar/blob/3efbc308e3699a4ab8258fd769f5853bae91a2dc/xar/lib/archive.c#L397-L405);
-it does not implement XAR parsing, checksum verification or extraction.
+Guest libSystem provides C-locale `strtoull`, so a client can convert a decimal
+offset to 64 bits before seeking, as [XAR does for its TOC checksum](https://github.com/apple-oss-distributions/xar/blob/3efbc308e3699a4ab8258fd769f5853bae91a2dc/xar/lib/archive.c#L379-L405).
+Neither operation implements XAR parsing, checksum verification or extraction.
 
 The [SDK stdio client](../fixtures/darwin-stdio/README.md) reads the same
 bundle-file interface using `fopen`, `fread`, `feof`, `ferror` and `fclose`.

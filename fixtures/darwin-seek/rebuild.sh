@@ -6,7 +6,7 @@ here=$(dirname "$(realpath "$0")")
 mkdir -p "$out"
 
 clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -O2 -Wall -Wextra -Werror -fno-stack-protector \
-    -c "$here/seek.c" -o "$out/seek.o"
+    -fno-builtin-strtoull -c "$here/seek.c" -o "$out/seek.o"
 ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
     "$out/seek.o" -lSystem -o "$out/seek.macho"
 cmp "$out/seek.macho" "$here/seek.macho"

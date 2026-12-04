@@ -4,6 +4,7 @@ default rel
 section .provider progbits alloc exec nowrite align=16
 extern guest_malloc,guest_calloc,guest_free,block_copy,block_release,block_assign,block_dispose
 extern guest_fopen,guest_fread,guest_ferror,guest_feof,guest_fclose
+extern guest_strtoull
 global global_block_class,stack_block_class,heap_block_class,copy,fill,fatal,errno_slot
 global file_open,file_read,file_close
 db 'SPDYLIB1'
@@ -20,6 +21,7 @@ dd error_name, errno_slot
 dd memcpy_name, copy, memmove_name, move, memset_name, fill
 dd memcmp_name, compare, strlen_name, length
 dd strcmp_name, string_compare, strncmp_name, bounded_string_compare
+dd strtoull_name, guest_strtoull
 dd floor_name, floor_double
 dd bzero_name, zero, compiler_bzero_name, zero
 dd pattern16_name, pattern16, checked_fill_name, checked_fill
@@ -53,6 +55,7 @@ memcmp_name: db '_memcmp',0
 strlen_name: db '_strlen',0
 strcmp_name: db '_strcmp',0
 strncmp_name: db '_strncmp',0
+strtoull_name: db '_strtoull',0
 floor_name: db '_floor',0
 bzero_name: db '_bzero',0
 compiler_bzero_name: db '___bzero',0
