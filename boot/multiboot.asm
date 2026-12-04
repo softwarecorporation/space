@@ -892,4 +892,5 @@ gdt_desc:
 
 times 0xF00 - ($ - $$) db 0
 boot_image_table: dq 0
+    db 'SPBOOTX1'                    ; packer may set Multiboot load_end_addr
 times 0x1000 - ($ - $$) db 0        ; pad to TRAMPOLINE_RESERVE

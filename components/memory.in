@@ -16,6 +16,10 @@ fn alloc(n: Int) -> Int {
 }
 
 // --- physical memory discovery (Multiboot1 memory map) ----------------------
+// No packed lookup until we know the end of the kernel's initialized data.
+var boot-record-base: Int = 0x200000
+var boot-record-end: Int = 0
+
 fn discover-memory(mb: Int) -> void {
   let flags = load32(mb)
   if (flags & 0x40) == 0 {
@@ -57,12 +61,17 @@ fn discover-memory(mb: Int) -> void {
     if data-base != 0x200000 || data-size <= 0 || data-size > 0xFFE00000 {
       panic("invalid boot data range")
     }
-    let data-end = data-base + data-size
-    let aligned-end = (data-end + 4095) & -4096
-    if aligned-end > reserved-end {
-      reserved-end = aligned-end
-    }
+    boot-record-base = data-base + data-size
   }
+  // The packer sets this Multiboot field only on extent-aware images. Zero
+  // means load to EOF: fine for bare kernels, but not a record-table bound.
+  let loaded = load32(0x100014)
+  if loaded != 0 || load64(0x40D0) != 0 {
+    if loaded < boot-record-base || data-base == 0 { panic("invalid boot extent") }
+  }
+  if loaded > reserved-end { reserved-end = loaded }
+  if boot-record-base > reserved-end { reserved-end = boot-record-base }
+  reserved-end = (reserved-end + 4095) & -4096
   let hstart = best-base
   if hstart < reserved-end {
     hstart = reserved-end
@@ -77,6 +86,7 @@ fn discover-memory(mb: Int) -> void {
   if hstart >= hend {
     panic("boot data leaves no heap memory")
   }
+  boot-record-end = loaded
   heap-next = hstart
   heap-end = hend
   return

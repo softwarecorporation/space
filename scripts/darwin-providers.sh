@@ -39,4 +39,8 @@ build_darwin_providers() {
     bash "$(dirname "${BASH_SOURCE[0]}")/build-darwin-bzip2.sh" "$BZIP2_DIR" "$out/bzip2.bin"
     darwin_providers+=("36:$out/bzip2.bin")
   fi
+  if [[ -n ${EXPAT_DIR:-}${ZLIB_DIR:-}${MBEDTLS_DIR:-} ]]; then
+    bash "$(dirname "${BASH_SOURCE[0]}")/build-darwin-xar.sh" "$out/xar.bin"
+    darwin_providers+=("37:$out/xar.bin")
+  fi
 }

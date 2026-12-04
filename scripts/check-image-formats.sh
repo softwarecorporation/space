@@ -69,12 +69,12 @@ def main() -> int:
     check("loader reads magic at +0, required at +8, entry at +16, size at +24",
           "load64(load-addr + 0)" in loader and "load64(load-addr + 8)" in loader
           and "load64(load-addr + 16)" in loader and "load64(load-addr + 24)" in loader)
-    check("boot-image-find rejects phys outside 0x100000..0x300000",
-          "phys >= 0x100000 && phys < 0x300000" in loader)
+    check("boot table header is bounded before dereference",
+          "table < boot-record-base || table > boot-record-end - 16" in loader)
     check("boot-image-find rejects size < 32 or > 2 MiB",
-          "size >= 32 && size <= 0x200000" in loader)
-    check("boot-image-find rejects wrapping phys+size",
-          "phys + size >= phys && phys + size <= 0x300000" in loader)
+          "size < 32 || size > 0x200000" in loader)
+    check("boot records lie between initialized data and the table without wrapping",
+          "floor = boot-record-base" in loader and "phys < floor" in loader and "phys > table - size" in loader)
     check("boot-image-find caps table count at 64",
           "count < 0 || count > 64" in loader)
 
@@ -141,13 +141,19 @@ def main() -> int:
         struct.pack_into("<Q", huge, 0, SCI_MAGIC)
         huge_path = tmp_path / "huge.sci"
         huge_path.write_bytes(huge)
-        # Two copies would overflow IMAGE_LIMIT from a 4096-byte kernel.
+        # The single-record limit is unchanged even for extent-aware packers.
         r_huge = subprocess.run(
             [sys.executable, str(pack_py), str(kernel_path), str(bad_out),
-             f"1:{huge_path}", f"2:{huge_path}"],
+             f"1:{huge_path}"],
             capture_output=True, text=True,
         )
-        check("packer rejects boot image that overlaps the heap window", r_huge.returncode != 0)
+        check("packer rejects an oversized record", r_huge.returncode != 0 and "record size" in r_huge.stderr)
+        huge_path.write_bytes(huge[:0x100000])
+        args = [sys.executable, str(pack_py), str(kernel_path), str(bad_out)]
+        r = subprocess.run([*args, f"1:{huge_path}", f"2:{huge_path}"], capture_output=True, text=True)
+        check("legacy packer refuses a package over 3 MiB physical", r.returncode != 0 and "heap window" in r.stderr)
+        r = subprocess.run([*args, *(f"{i+100}:{sci_path}" for i in range(65))], capture_output=True, text=True)
+        check("packer refuses a 65th record", r.returncode != 0 and "count" in r.stderr)
 
     print(f"\n=== Results: {passed} passed, {failed} failed ===")
     if failed:

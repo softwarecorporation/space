@@ -113,6 +113,23 @@ class BundleDylib(unittest.TestCase):
         self.pack(f'34:{self.dylib}', reject='boot kind 34 is generated')
         self.kernel.write_bytes(bytes(1536 * 1024))
         self.pack(reject='heap window')
+        subprocess.run(['nasm', '-f', 'bin', Path(__file__).resolve().parents[1] / 'boot/multiboot.asm',
+                        '-o', self.kernel], check=True)
+        kernel = bytearray(self.kernel.read_bytes().ljust(1536 * 1024, b'\0'))
+        self.kernel.write_bytes(kernel)
+        self.pack(reject='invalid kernel data boundary')
+        struct.pack_into('<QQ', kernel, 0x1040, 0x200000, len(kernel) - 0x100000)
+        self.kernel.write_bytes(kernel)
+        self.assertEqual(self.pack()[34], self.dylib.read_bytes())
+        boot = (self.root / 'boot').read_bytes()
+        self.assertGreater(0x100000 + len(boot), 0x300000)
+        self.assertEqual(struct.unpack_from('<I', boot, 20)[0], 0x100000 + len(boot))
+        for offset in (0, 4, 8, 12, 16, 20, 24, 28):
+            altered = bytearray(kernel)
+            altered[offset] ^= 1
+            self.kernel.write_bytes(altered)
+            self.pack(reject='invalid extent-aware Multiboot mapping')
+        self.kernel.write_bytes(kernel)
         with self.dylib.open('ab') as f:
             f.write(b'x')
         self.pack(reject='exceeds 512 KiB')

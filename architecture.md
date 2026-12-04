@@ -275,6 +275,9 @@ Domains are separate page-table trees. Two regimes exist today:
   The optional libbz2 reader decompresses in the guest and reads through its
   libSystem stream. The kernel maps bounded library code and private memory;
   it does not parse compressed data or grant access to host files.
+  The read-only XAR library follows the same boundary. Decompression, XML
+  parsing and table-of-contents checksum verification run in guest user mode;
+  the Darwin personality supplies only the selected immutable bundle files.
   libSystem, not the kernel, allocates small buffers and manages copied C Blocks;
   linking does not supply an AppKit or UIKit window lifecycle or display authority.
 - **Cross-ISA execution** is optional, not a new native kernel interface. The

@@ -10,6 +10,7 @@ BOOT_MAGIC = 0x5350414345424F4F
 IMAGE_BASE = 0x100000
 HANDOFF_OFFSET = 0xF00
 IMAGE_LIMIT = 0x300000
+EXTENT_MARKER = b'SPBOOTX1'
 BUNDLE_FILE_LIMIT = 256 * 1024
 BUNDLE_RECORD_LIMIT = 512 * 1024
 BUNDLE_FILE_COUNT = 64
@@ -202,6 +203,8 @@ def darwin_executable(source, selection):
 
 
 def append_record(out, entries, kind, blob):
+    if not 32 <= len(blob) <= 0x200000 or len(entries) >= 64:
+        raise SystemExit('boot record size or count outside loader bounds')
     off = (len(out) + 4095) & -4096
     out.extend(b"\x00" * (off - len(out)))
     entries.append((kind, IMAGE_BASE + off, len(blob), 0))
@@ -216,6 +219,20 @@ parser.add_argument('--bundle-resource', action='append', default=[], metavar='P
                     help='include one regular file relative to the Mac bundle\'s Contents/Resources')
 args = parser.parse_intermixed_args()
 out = bytearray(args.kernel_path.read_bytes())
+if len(out) < 4096:
+    raise SystemExit('kernel has no complete trampoline')
+extended = out[HANDOFF_OFFSET + 8:HANDOFF_OFFSET + 16] == EXTENT_MARKER
+if extended:
+    magic, flags, checksum, header, load, end, bss, entry = struct.unpack_from('<8I', out)
+    if (magic != 0x1badb002 or flags != 0x10800 or (magic + flags + checksum) & 0xffffffff
+            or header != IMAGE_BASE or load != IMAGE_BASE or bss != 0 or entry != IMAGE_BASE + 32
+            or end not in (0, IMAGE_BASE + len(out))):
+        raise SystemExit('invalid extent-aware Multiboot mapping')
+    if len(out) < 0x1050:
+        raise SystemExit('missing kernel data boundary')
+    data, size = struct.unpack_from('<2Q', out, 0x1040)
+    if data != 0x200000 or not 0 < size <= IMAGE_BASE + len(out) - data:
+        raise SystemExit('invalid kernel data boundary')
 entries = []
 path_record = None
 file_record = None
@@ -234,8 +251,8 @@ for spec in args.specs:
     if kind == 20:
         if len(blob) < 32 or blob[:4] not in (b'\xce\xfa\xed\xfe', b'\xcf\xfa\xed\xfe'):
             raise SystemExit(f"expected a thin Mach-O executable: {source}")
-    elif kind in (21, 22, 23, 24, 27, 28, 29, 30, 31, 32, 33, 35, 36):
-        limit = {32: 256 * 1024, 36: 64 * 1024}.get(kind, 4096)
+    elif kind in (21, 22, 23, 24, 27, 28, 29, 30, 31, 32, 33, 35, 36, 37):
+        limit = {32: 256 * 1024, 36: 64 * 1024, 37: 256 * 1024}.get(kind, 4096)
         if not 4096 <= len(blob) <= limit or len(blob) % 4096 or blob[:8] != b'SPDYLIB1':
             raise SystemExit(f"invalid Darwin user library: {source}")
     elif len(blob) < 32 or struct.unpack_from("<Q", blob)[0] not in (SCI_MAGIC, SCI_MAGIC_V2):
@@ -255,7 +272,12 @@ table_phys = IMAGE_BASE + table_off
 out += struct.pack("<QQ", BOOT_MAGIC, len(entries))
 for entry in entries:
     out += struct.pack("<QQQQ", *entry)
-if IMAGE_BASE + len(out) > IMAGE_LIMIT:
+end = IMAGE_BASE + len(out)
+if extended:
+    if end > 0xffffffff:
+        raise SystemExit('boot image exceeds Multiboot address space')
+    struct.pack_into('<I', out, 20, end)
+elif end > IMAGE_LIMIT:
     raise SystemExit("boot image overlaps the kernel heap window")
 struct.pack_into("<Q", out, HANDOFF_OFFSET, table_phys)
 args.out_path.write_bytes(out)

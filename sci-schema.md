@@ -148,7 +148,7 @@ loaded at boot by boot-image kind (e.g. `BOOT-IMAGE-DYN-MOD`, kind 8;
 denied (`SCI: DENIED unresolved import ...`) and boot continues — see
 `scripts/check-dynamic-modules.sh`.
 
-Boot records 20–36 are **not SCI**. They carry a selected Mach-O executable
+Boot records 20–37 are **not SCI**. They carry a selected Mach-O executable
 (20), the Darwin libSystem startup page (21), and optional CoreGraphics (22),
 Foundation (23), libobjc (24), AppKit (27), ApplicationServices (28),
 CoreFoundation (29), Carbon (30), CoreServices (31), QuartzCore (33) and
@@ -156,6 +156,7 @@ IOKit (35) pages. Those libraries are each one 4096-byte
 `SPDYLIB1` page. JavaScriptCore (32) uses the same header and may contain up to
 256 KiB of page-aligned RX code and constants starting at `0x5000c000`.
 The libbz2 read provider (36) uses at most 64 KiB at `0x5004e000` (bit 15).
+The read-only libxar provider (37) uses at most 256 KiB at `0x5005e000` (bit 16).
 The loader checks each provider's extent against the end of kernel data, other boot records
 and the boot record table. Its export names and targets must still fit the
 first page. All these exports are page-relative addresses of guest code or
@@ -239,6 +240,8 @@ interpreter gives its scripts no Space object, syscall or additional grant.
 Selecting libbz2 extends the activation's contiguous private allocation past
 that block, with a 4 MiB RW/NX workspace beginning at `0x60052000`. This
 workspace is cleared on entry and exit; it does not grow the libSystem heap.
+Selecting libxar extends that allocation through a 2 MiB RW/NX parser workspace
+at `0x60452000`. Selecting either library does not grant writable file access.
 
 For a Mac bundle, kind 26 carries the immutable files selected at packaging.
 If `NSMainNibFile` is declared, its nonempty `.nib` is first (look in
@@ -307,6 +310,15 @@ The loader rejects an SCI when its self-declared required bitmask is not a
 subset of the load-path grant mask (`SCI-GUEST-GRANTS` for packed/file guest
 SCI; display/input/volume use their own constants). Packed `boot-image-find`
 also bounds physical address and size.
+
+On x86_64, `SPBOOTX1` at trampoline offset `0xF08` tells the packager that
+the kernel can reserve the whole package. It writes the exclusive physical
+end of the record table to Multiboot `load_end_addr`; the heap starts no
+earlier than the next page boundary. The pointer at `0xF00` must identify a
+page-aligned table ending exactly there. Up to 64 records may occupy disjoint,
+page-aligned starts between initialized kernel data and the table, in physical
+address order. Each record is 32 bytes to 2 MiB. A bare kernel has no packed
+table. Kernels without the marker retain the packager's 3 MiB physical ceiling.
 
 That deny path is metadata. Kernel-linked components (personalities, runtime
 components) run at CPL0 on a cloned 4 GiB identity map, so they can still

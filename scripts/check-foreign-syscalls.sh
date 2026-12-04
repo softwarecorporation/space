@@ -393,6 +393,22 @@ else
   echo 'SKIP: bzip2 execution (set BZIP2_DIR to its source checkout); missing-provider refusal tested'
 fi
 
+cp "$SPACE_DIR/fixtures/darwin-xar/read.macho" "$bundle/Contents/MacOS/Reader"
+run_linked missing-xar "$bundle" 'darwinrun xar\n' "$libsystem"
+grep -qxF 'darwin: missing or invalid provider: /usr/lib/libxar.1.dylib' "$SERIAL_LOG"
+if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
+if [[ -n ${EXPAT_DIR:-} ]]; then
+  python3 "$SPACE_DIR/fixtures/darwin-xar/resources.py" "$bundle/Contents/Resources"
+  run_linked xar "$bundle" "darwinrun xar one $resources/Good.xar\ndarwinrun xar pair $resources/Pair.xar\ndarwinrun xar bad $resources/BadTOC.xar\ndarwinrun xar missing $resources/Absent.xar\ndarwinrun xar one $resources/BadTOC.xar\n" \
+    "$libsystem" "37:$BUILD_DIR/xar.bin" --bundle-resource Good.xar --bundle-resource Pair.xar --bundle-resource BadTOC.xar
+  grep -E '^xar |^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'xar Greeting twice' 'darwin: process exit 0' 'xar Greeting and Reply twice' 'darwin: process exit 0' \
+    'xar bad digest refused' 'darwin: process exit 0' 'xar missing refused' 'darwin: process exit 0' 'darwin: process exit 2')
+  echo 'PASS: SDK client enumerates XAR files and properties, reopens archives, rejects a changed TOC digest'
+else
+  echo 'SKIP: XAR execution (set EXPAT_DIR, ZLIB_DIR and MBEDTLS_DIR); missing-provider refusal tested'
+fi
+
 run_linked appkit "$SPACE_DIR/fixtures/darwin-appkit/appkit.macho" 'darwinrun appkit\ndarwinrun again\n' \
   "$libsystem" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit.bin"
 [ "$(grep -cxF 'AppKit delegate: PASS' "$SERIAL_LOG")" = 2 ]

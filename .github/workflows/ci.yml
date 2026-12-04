@@ -61,6 +61,10 @@ jobs:
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-windows-personality.sh
         git clone --quiet https://github.com/bellard/mquickjs.git /tmp/space-mquickjs
         git clone --quiet --depth 1 --branch bzip2-1.0.8 https://github.com/libarchive/bzip2.git /tmp/space-bzip2
+        git clone --quiet --depth 1 --branch R_2_9_0 https://github.com/libexpat/libexpat.git /tmp/space-expat
+        git clone --quiet --depth 1 --branch v1.3.2 https://github.com/madler/zlib.git /tmp/space-zlib
+        git clone --quiet --depth 1 --branch v2.28.10 https://github.com/Mbed-TLS/mbedtls.git /tmp/space-mbedtls
+        export EXPAT_DIR=/tmp/space-expat ZLIB_DIR=/tmp/space-zlib MBEDTLS_DIR=/tmp/space-mbedtls
         BZIP2_DIR=/tmp/space-bzip2 MQUICKJS_DIR=/tmp/space-mquickjs KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-foreign-syscalls.sh
         IN="$IN_BIN" bash scripts/check-runtime-components.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin python3 scripts/check-desktop-launcher.py --in "$IN_BIN" --build-dir /tmp/space-desktop-ci

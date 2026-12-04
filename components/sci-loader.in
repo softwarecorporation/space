@@ -398,32 +398,43 @@ fn sci-image-acceptable(header: Int, entry: Int, image-size: Int) -> Int {
 fn boot-image-find(kind: Int) -> Int {
   let record = boot-image-record(kind)
   if record == 0 { return 0 }
-  return load64(record + 8)
+  let phys = load64(record + 8)
+  let size = load64(record + 16)
+  // SCI consumers use the manifest length after discarding the boot record.
+  let header = 32
+  let magic = load64(phys)
+  if magic == SCI-MAGIC-V2 { header = SCI-V2-HEADER } else if magic != SCI-MAGIC { return 0 }
+  let length = load64(phys + 24)
+  if length < header || length > size { return 0 }
+  return phys
 }
 
 fn boot-image-record(kind: Int) -> Int {
   let table = load64(0x40D0)
-  if table == 0 || load64(table) != BOOT-IMAGE-TABLE-MAGIC {
+  if table < boot-record-base || table > boot-record-end - 16 || (table & 4095) != 0 { return 0 }
+  if load64(table) != BOOT-IMAGE-TABLE-MAGIC {
     return 0
   }
   let count = load64(table + 8)
-  if count < 0 || count > 64 {
+  if count < 0 || count > 64 || table + 16 + count * 32 != boot-record-end {
     return 0
   }
+  let floor = boot-record-base
+  let found = 0
   let i = 0
   while i < count {
     let entry = table + 16 + i * 32
+    let phys = load64(entry + 8)
+    let size = load64(entry + 16)
+    if phys < floor || (phys & 4095) != 0 || size < 32 || size > 0x200000 || phys > table - size { return 0 }
+    floor = phys + size
     if load64(entry) == kind {
-      let phys = load64(entry + 8)
-      let size = load64(entry + 16)
-      if phys >= 0x100000 && phys < 0x300000 && size >= 32 && size <= 0x200000 && phys + size >= phys && phys + size <= 0x300000 {
-        return entry
-      }
-      return 0
+      if found != 0 { return 0 }
+      found = entry
     }
     i = i + 1
   }
-  return 0
+  return found
 }
 
 fn comp-thread-wrapper() -> Int {

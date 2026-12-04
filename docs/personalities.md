@@ -78,7 +78,14 @@ same descriptors. A position past EOF is valid and does not extend the file.
 A negative result or signed 64-bit overflow leaves the position unchanged.
 Guest libSystem provides C-locale `strtoull`, so a client can convert a decimal
 offset to 64 bits before seeking, as [XAR does for its TOC checksum](https://github.com/apple-oss-distributions/xar/blob/3efbc308e3699a4ab8258fd769f5853bae91a2dc/xar/lib/archive.c#L379-L405).
-Neither operation implements XAR parsing, checksum verification or extraction.
+
+The [XAR SDK client](../fixtures/darwin-xar/README.md) opens unsigned flat
+archives, enumerates filenames and properties, closes them and reopens them
+in the same process. Boot record 37 supplies the [read-only guest library](../services/darwin-xar/README.md).
+It rejects a readable archive with a damaged TOC digest and refuses missing
+bundle files. It supports 32 ordinary files per archive and 64 KiB per TOC or
+file stream. SHA-1 detects corruption; it does not authenticate a publisher.
+Extraction to disk, subdocuments and signed archives are unsupported.
 
 The [SDK stdio client](../fixtures/darwin-stdio/README.md) reads the same
 bundle-file interface using `fopen`, `fread`, `feof`, `ferror` and `fclose`.
@@ -214,11 +221,12 @@ Two unmodified releases were also tried, **without a successful GUI launch**:
 [Spectacle 1.2](https://github.com/eczarny/spectacle/releases/tag/1.2) passes
 Mach-O inspection. With the guest providers supplied, the packager
 resolves `@rpath/Sparkle.framework/Versions/A/Sparkle` to the bundle's own
-498,448-byte x86_64 library. Space selects AppKit, Foundation, IOKit and
-libbz2 for Sparkle, then refuses `/usr/lib/libxar.1.dylib` before binding
-symbols or entering Spectacle. Sparkle has not called the decoder. It also
-has writable `__DATA`, other library dependencies and a code signature.
-Selecting IOKit does not mean Spectacle or Sparkle used the queue functions.
+498,448-byte x86_64 library. Space selects AppKit, Foundation, IOKit, libbz2
+and libxar for Sparkle, then refuses `/usr/lib/libz.1.dylib` before binding
+symbols or entering Spectacle. No Sparkle code has run. Its imports also
+include XAR extraction and subdocument calls that the guest library does
+not export. Its writable `__DATA`, other dependencies and code signature
+remain outside the bundled-dylib loader's supported profile.
 In a separate SDK client on Space, all 20 explicitly packaged scripts under
 `Window Position Calculations` opened by their original names (including the
 space); their hashes matched the release files. That test supplies the names:
