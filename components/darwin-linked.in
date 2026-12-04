@@ -11,22 +11,21 @@ const DARWIN-APP-BASE = 0x100000000
 const DARWIN-APP-SPAN = 0x2000000
 const DARWIN-LIB-VA = 0x50000000
 const DARWIN-PATH-VA = 0x4ffff000 // read-only page immediately before libSystem
-const DARWIN-PROVIDER-COUNT = 15
-const DARWIN-JS-VA = 0x5000c000
+const DARWIN-PROVIDER-COUNT = 16
 const DARWIN-JS-LIMIT = 262144
+const DARWIN-BZIP2-LIMIT = 65536
 const DARWIN-STACK-VA = 0x60000000
 const DARWIN-STACK-SIZE = 65536
 // Private runtime data follows: one libSystem heap page and one page for
 // converted literal strings. Neither belongs to the launch stack ABI.
 const DARWIN-PRIVATE-SIZE = 73728
 var darwin-private-bytes: Int = DARWIN-PRIVATE-SIZE
-var darwin-js-bytes: Int = 0
 var darwin-app-domain: Int = 0
 var darwin-app-pages: Int = 0
 var darwin-app-plan: Int = 0
 var darwin-app-stack: Int = 0
 var darwin-app-path: Int = 0
-// Each row holds its physical page and separate app/dylib ordinal bytes.
+// Each row holds physical base, app/dylib ordinal bytes and RX size at +12.
 // Private RW/NX pages have no ordinal and no RX bit.
 var darwin-provider-rows: Int = 0
 var darwin-app-serial: Int = -1
@@ -97,9 +96,10 @@ fn darwin-provider-page(record: Int) -> Int {
   if record == 0 { return 0 }
   let page = load64(record + 8)
   let size = load64(record + 16)
-  if load64(record) == BOOT-IMAGE-DARWIN-JAVASCRIPTCORE {
-    if size < 4096 || size > DARWIN-JS-LIMIT || (size & 4095) != 0 || darwin-record-storage(record) == 0 { return 0 }
-  } else if size != 4096 { return 0 }
+  let limit = 4096
+  if load64(record) == BOOT-IMAGE-DARWIN-JAVASCRIPTCORE { limit = DARWIN-JS-LIMIT }
+  if load64(record) == BOOT-IMAGE-DARWIN-BZIP2 { limit = DARWIN-BZIP2-LIMIT }
+  if size < 4096 || size > limit || (size & 4095) != 0 || darwin-record-storage(record) == 0 { return 0 }
   if (page & 4095) != 0 || memcmp(page, "SPDYLIB1", 8) != 0 || load32(page + 8) >= 4096 || load32(page + 12) > 128 { return 0 }
   return page
 }
@@ -120,6 +120,7 @@ fn darwin-select-system(port: Int, name: Int, ordinal: Int, importer: Int) -> In
   else if str-eq(name, "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore") != 0 { kind = BOOT-IMAGE-DARWIN-JAVASCRIPTCORE; idx = 12 }
   else if str-eq(name, "/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore") != 0 { kind = BOOT-IMAGE-DARWIN-QUARTZCORE; idx = 13 }
   else if str-eq(name, "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit") != 0 { kind = BOOT-IMAGE-DARWIN-IOKIT; idx = 14 }
+  else if str-eq(name, "/usr/lib/libbz2.1.0.dylib") != 0 { kind = BOOT-IMAGE-DARWIN-BZIP2; idx = 15 }
   else { return -1 }
   let row = darwin-provider-rows + idx * 16
   if load8(row + 8 + importer) != 0 { serial-write-cstr(port, "darwin: duplicate library\n"); return 0 }
@@ -130,17 +131,17 @@ fn darwin-select-system(port: Int, name: Int, ordinal: Int, importer: Int) -> In
     serial-write-cstr(port, name); serial-nl(port); return 0
   }
   store64(row, page); store8(row + 8 + importer, ordinal)
+  store32(row + 12, load64(rec + 16))
   if kind == BOOT-IMAGE-DARWIN-JAVASCRIPTCORE {
-    darwin-js-bytes = load64(rec + 16)
-    darwin-private-bytes = DARWIN-PRIVATE-SIZE + DARWIN-JS-LIMIT
+    darwin-private-bytes = max(darwin-private-bytes, DARWIN-PRIVATE-SIZE + DARWIN-JS-LIMIT)
   }
+  if kind == BOOT-IMAGE-DARWIN-BZIP2 { darwin-private-bytes = DARWIN-PRIVATE-SIZE + DARWIN-JS-LIMIT + 4194304 }
   return 1
 }
 
 fn darwin-select-providers(port: Int, image: Int) -> Int {
   if darwin-provider-rows == 0 { darwin-provider-rows = alloc(DARWIN-PROVIDER-COUNT * 16) }
   cpu-mem-fill64(darwin-provider-rows, 0, DARWIN-PROVIDER-COUNT * 2)
-  darwin-js-bytes = 0
   darwin-dylib-ordinal = 0
   darwin-private-bytes = DARWIN-PRIVATE-SIZE
   let startup = darwin-provider-page(boot-image-record(BOOT-IMAGE-DARWIN-LIBSYSTEM))
@@ -197,16 +198,14 @@ fn darwin-app-byte(va: Int) -> Int {
   if darwin-dylib-page != 0 && va >= DARWIN-DYLIB-VA + 4096 && va < DARWIN-DYLIB-VA + 8192 { return darwin-dylib-page + va - DARWIN-DYLIB-VA - 4096 }
   if darwin-dylib-ordinal != 0 && va >= DARWIN-DYLIB-VA && va < DARWIN-DYLIB-VA + 4096 { return darwin-dylib-image + va - DARWIN-DYLIB-VA }
   if va >= DARWIN-STACK-VA && va < DARWIN-STACK-VA + darwin-private-bytes { return darwin-app-stack + (va - DARWIN-STACK-VA) }
-  if va >= DARWIN-JS-VA && va < DARWIN-JS-VA + darwin-js-bytes { return load64(darwin-provider-rows + 12 * 16) + (va - DARWIN-JS-VA) }
   if va >= DARWIN-PATH-VA && va < DARWIN-LIB-VA { return darwin-app-path + (va - DARWIN-PATH-VA) }
-  if va >= DARWIN-LIB-VA && va < darwin-library-va(DARWIN-PROVIDER-COUNT) {
-    let idx = (va - DARWIN-LIB-VA) >> 12
-    if va >= DARWIN-JS-VA {
-      if va < DARWIN-JS-VA + DARWIN-JS-LIMIT { return 0 }
-      idx = idx - (DARWIN-JS-LIMIT / 4096 - 1)
+  if va >= DARWIN-LIB-VA && va < DARWIN-STACK-VA {
+    for idx in 0..DARWIN-PROVIDER-COUNT {
+      let row = darwin-provider-rows + idx * 16
+      let offset = va - darwin-library-va(idx)
+      if load64(row) != 0 && offset >= 0 && offset < max(4096, load32(row + 12)) { return load64(row) + offset }
     }
-    let page = load64(darwin-provider-rows + idx * 16)
-    if page == 0 { return 0 }; return page + (va & 4095)
+    return 0
   }
   if va < DARWIN-APP-BASE || va >= DARWIN-APP-BASE + DARWIN-APP-SPAN { return 0 }
   let phys = load64(darwin-app-pages + ((va - DARWIN-APP-BASE) >> 12) * 8)
@@ -385,18 +384,18 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
     domain-map-user-readonly(domain, DARWIN-PATH-VA, darwin-app-path)
     for i in 0..(darwin-private-bytes / 4096) { domain-map-user-data(domain, DARWIN-STACK-VA + i * 4096, darwin-app-stack + i * 4096) }
     for idx in 0..DARWIN-PROVIDER-COUNT {
-      let page = load64(darwin-provider-rows + idx * 16)
+      let row = darwin-provider-rows + idx * 16
+      let page = load64(row)
       if page != 0 {
-        domain-map-user-code(domain, darwin-library-va(idx), page)
+        for i in 0..max(1, load32(row + 12) / 4096) {
+          domain-map-user-code(domain, darwin-library-va(idx) + i * 4096, page + i * 4096)
+        }
         store64(darwin-app-path + 4088, load64(darwin-app-path + 4088) | (1 << idx))
       }
     }
     darwin-map-library-data(domain, 5, 24)   // libobjc or AppKit
     darwin-map-library-data(domain, 8, 192)  // ApplicationServices or CoreFoundation
     darwin-map-library-data(domain, 10, 512) // Carbon
-    for i in 1..(darwin-js-bytes / 4096) {
-      domain-map-user-code(domain, DARWIN-JS-VA + i * 4096, load64(darwin-provider-rows + 12 * 16) + i * 4096)
-    }
   }
   cpu-mem-fill64(darwin-app-stack, 0, darwin-private-bytes / 8)
   let sp = darwin-app-arguments(args, load64(darwin-app-plan + 8))

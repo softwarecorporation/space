@@ -145,14 +145,15 @@ loaded at boot by boot-image kind (e.g. `BOOT-IMAGE-DYN-MOD`, kind 8;
 denied (`SCI: DENIED unresolved import ...`) and boot continues — see
 `scripts/check-dynamic-modules.sh`.
 
-Boot records 20–35 are **not SCI**. They carry a selected Mach-O executable
+Boot records 20–36 are **not SCI**. They carry a selected Mach-O executable
 (20), the Darwin libSystem startup page (21), and optional CoreGraphics (22),
 Foundation (23), libobjc (24), AppKit (27), ApplicationServices (28),
 CoreFoundation (29), Carbon (30), CoreServices (31), QuartzCore (33) and
 IOKit (35) pages. Those libraries are each one 4096-byte
 `SPDYLIB1` page. JavaScriptCore (32) uses the same header and may contain up to
-256 KiB of page-aligned RX code and constants starting at `0x5000c000`. The
-loader checks its extent against the end of kernel data, other boot records
+256 KiB of page-aligned RX code and constants starting at `0x5000c000`.
+The libbz2 read provider (36) uses at most 64 KiB at `0x5004e000` (bit 15).
+The loader checks each provider's extent against the end of kernel data, other boot records
 and the boot record table. Its export names and targets must still fit the
 first page. All these exports are page-relative addresses of guest code or
 immutable data. Only the Darwin personality consumes these records. It
@@ -231,6 +232,10 @@ Selecting JavaScriptCore also maps a private 256 KiB RW/NX block at
 `0x60012000` for interpreter state, GC roots and source strings. The loader
 clears this state between activations. It is not executable, and mapping the
 interpreter gives its scripts no Space object, syscall or additional grant.
+
+Selecting libbz2 extends the activation's contiguous private allocation past
+that block, with a 4 MiB RW/NX workspace beginning at `0x60052000`. This
+workspace is cleared on entry and exit; it does not grow the libSystem heap.
 
 For a Mac bundle, kind 26 carries the immutable files selected at packaging.
 If `NSMainNibFile` is declared, its nonempty `.nib` is first (look in

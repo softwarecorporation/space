@@ -195,14 +195,21 @@ and leaves the entry available for retry. Entries can wrap or start at odd
 byte offsets. The provider supplies no devices, notification ports or input
 events. The client runs twice with record 35 and is refused without it.
 
+The [bzip2 client](../fixtures/darwin-bzip2/README.md) calls the same three
+stream-reading functions Sparkle imports. With `BZIP2_DIR` set to a checkout
+containing [bzip2 1.0.8](https://github.com/libarchive/bzip2/tree/6a8690fc8d26c815e798c588f796eabe9d684cf0),
+record 36 runs the upstream decoder in guest memory. The SDK client verifies
+each output byte across short reads, closes and reopens with a pre-read
+prefix, and distinguishes truncation from a block CRC error. The provider
+supports one open decoder; neither compression nor file writes are available.
+
 Two unmodified releases were also tried, **without a successful GUI launch**:
 [Spectacle 1.2](https://github.com/eczarny/spectacle/releases/tag/1.2) passes
-Mach-O inspection. With all twelve system providers supplied, the packager
+Mach-O inspection. With the guest providers supplied, the packager
 resolves `@rpath/Sparkle.framework/Versions/A/Sparkle` to the bundle's own
-498,448-byte x86_64 library. Space selects AppKit, Foundation and IOKit for
-Sparkle, then refuses `/usr/lib/libbz2.1.0.dylib` before binding symbols or
-entering Spectacle. Sparkle's lazy bind table names `BZ2_bzReadOpen`,
-`BZ2_bzRead` and `BZ2_bzReadClose`; these operations have not run. It also
+498,448-byte x86_64 library. Space selects AppKit, Foundation, IOKit and
+libbz2 for Sparkle, then refuses `/usr/lib/libxar.1.dylib` before binding
+symbols or entering Spectacle. Sparkle has not called the decoder. It also
 has writable `__DATA`, other library dependencies and a code signature.
 Selecting IOKit does not mean Spectacle or Sparkle used the queue functions.
 In a separate SDK client on Space, all 20 explicitly packaged scripts under

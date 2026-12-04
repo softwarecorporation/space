@@ -35,4 +35,8 @@ build_darwin_providers() {
     bash "$(dirname "${BASH_SOURCE[0]}")/build-darwin-javascriptcore.sh" "$MQUICKJS_DIR" "$out/javascriptcore.bin"
     darwin_providers+=("32:$out/javascriptcore.bin")
   fi
+  if [[ -n ${BZIP2_DIR:-} ]]; then
+    bash "$(dirname "${BASH_SOURCE[0]}")/build-darwin-bzip2.sh" "$BZIP2_DIR" "$out/bzip2.bin"
+    darwin_providers+=("36:$out/bzip2.bin")
+  fi
 }

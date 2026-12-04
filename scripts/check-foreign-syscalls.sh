@@ -371,6 +371,22 @@ grep -A4 -xF "space> darwinrun stdio $resources/Data" "$SERIAL_LOG" | cmp - <(pr
   "space> darwinrun stdio $resources/Omitted" 'darwin: process exit 2')
 echo 'PASS: SDK stdio client reads complete items, distinguishes EOF and reopens only a declared file'
 
+cp "$SPACE_DIR/fixtures/darwin-bzip2/bzip2.macho" "$bundle/Contents/MacOS/Reader"
+run_linked missing-bzip2 "$bundle" 'darwinrun bz\n' "$libsystem"
+grep -qxF 'darwin: missing or invalid provider: /usr/lib/libbz2.1.0.dylib' "$SERIAL_LOG"
+if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
+if [[ -n ${BZIP2_DIR:-} ]]; then
+  python3 "$SPACE_DIR/fixtures/darwin-bzip2/resources.py" "$bundle/Contents/Resources"
+  run_linked bzip2 "$bundle" "darwinrun bz v $resources/Valid.bz2\ndarwinrun bz t $resources/Short.bz2\ndarwinrun bz c $resources/BadCRC.bz2\n" \
+    "$libsystem" "36:$BUILD_DIR/bzip2.bin" --bundle-resource Valid.bz2 --bundle-resource Short.bz2 --bundle-resource BadCRC.bz2
+  grep -E '^bzip2 |^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'bzip2 bytes and reopen ok' 'darwin: process exit 0' 'bzip2 truncated rejected' 'darwin: process exit 0' \
+    'bzip2 corrupt rejected' 'darwin: process exit 0')
+  echo 'PASS: macOS client decodes compressed bundle bytes, rejects truncation and CRC mismatch'
+else
+  echo 'SKIP: bzip2 execution (set BZIP2_DIR to its source checkout); missing-provider refusal tested'
+fi
+
 run_linked appkit "$SPACE_DIR/fixtures/darwin-appkit/appkit.macho" 'darwinrun appkit\ndarwinrun again\n' \
   "$libsystem" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit.bin"
 [ "$(grep -cxF 'AppKit delegate: PASS' "$SERIAL_LOG")" = 2 ]

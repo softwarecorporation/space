@@ -272,6 +272,9 @@ Domains are separate page-table trees. Two regimes exist today:
   an SCI service or register a kernel export.
   IOKit's queue consumer reads and advances a ring in the guest's own memory.
   It does not enumerate hardware, subscribe to global input, or add kernel IPC.
+  The optional libbz2 reader decompresses in the guest and reads through its
+  libSystem stream. The kernel maps bounded library code and private memory;
+  it does not parse compressed data or grant access to host files.
   libSystem, not the kernel, allocates small buffers and manages copied C Blocks;
   linking does not supply an AppKit or UIKit window lifecycle or display authority.
 - **Cross-ISA execution** is optional, not a new native kernel interface. The
