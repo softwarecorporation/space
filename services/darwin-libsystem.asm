@@ -13,6 +13,7 @@ dd exit_name, exit, getchar_name, getchar, putchar_name, putchar
 dd puts_name, puts, binder_name, unbound
 dd path_name, executable_path
 dd open_name, file_open, read_name, file_read, close_name, file_close
+dd seek_name, file_seek
 dd fopen_name, guest_fopen, fread_name, guest_fread, ferror_name, guest_ferror
 dd feof_name, guest_feof, fclose_name, guest_fclose
 dd error_name, errno_slot
@@ -38,6 +39,7 @@ path_name: db '__NSGetExecutablePath',0
 open_name: db '_open',0
 read_name: db '_read',0
 close_name: db '_close',0
+seek_name: db '_lseek',0
 fopen_name: db '_fopen',0
 fread_name: db '_fread',0
 ferror_name: db '_ferror',0
@@ -126,6 +128,9 @@ file_open:
     jmp file_call
 file_close:
     mov eax,0x2000006
+    jmp file_call
+file_seek:
+    mov eax,0x20000c7
     jmp file_call
 file_read:
     mov eax,0x2000003

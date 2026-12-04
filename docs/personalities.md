@@ -73,6 +73,12 @@ same file or different files in the selected set. No other file is visible,
 write opens are refused, and no VFS storage grant is added. This does not implement
 `NSBundle` resource search, nib decoding, or a writable data container.
 
+The [seek client](../fixtures/darwin-seek/README.md) uses `lseek` on those
+same descriptors. A position past EOF is valid and does not extend the file.
+A negative result or signed 64-bit overflow leaves the position unchanged.
+This supports the kind of random reads [XAR uses to locate a TOC checksum](https://github.com/apple-oss-distributions/xar/blob/3efbc308e3699a4ab8258fd769f5853bae91a2dc/xar/lib/archive.c#L397-L405);
+it does not implement XAR parsing, checksum verification or extraction.
+
 The [SDK stdio client](../fixtures/darwin-stdio/README.md) reads the same
 bundle-file interface using `fopen`, `fread`, `feof`, `ferror` and `fclose`.
 Each read-only stream owns one descriptor. Its position stays with the

@@ -362,6 +362,12 @@ run_linked bundle-files "$bundle" "darwinrun read $resource $resources/Data $res
 grep -A2 -xF d57318df "$SERIAL_LOG" | cmp - <(printf 'd57318df\n4f9f2cab\ndarwin: process exit 0\n')
 echo 'PASS: distinct bundle files have independent bytes; unselected sibling and writes denied'
 
+cp "$SPACE_DIR/fixtures/darwin-seek/seek.macho" "$bundle/Contents/MacOS/Reader"
+cp "$SPACE_DIR/fixtures/darwin-seek/Data" "$bundle/Contents/Resources/Data"
+run_linked bundle-seek "$bundle" "darwinrun seek $resources/Data\n" "$libsystem" --bundle-resource Data
+grep -A1 -xF 'seek ok' "$SERIAL_LOG" | cmp - <(printf 'seek ok\ndarwin: process exit 0\n')
+echo 'PASS: 64-bit macOS bundle seeks, past-EOF reads and unchanged positions after refused seeks'
+
 cp "$SPACE_DIR/fixtures/darwin-stdio/stdio.macho" "$bundle/Contents/MacOS/Reader"
 printf '\000\245\101\377\012\176\200' > "$bundle/Contents/Resources/Data"
 run_linked bundle-stdio "$bundle" "darwinrun stdio $resources/Data\ndarwinrun stdio $resources/Omitted\n" \

@@ -222,6 +222,7 @@ fn darwin-app-trap(frame: Int) -> Int {
   let rc = -78
   if number == 0x2000005 { rc = darwin-bundle-open(load64(frame + 8), load64(frame + 16)) }
   if number == 0x2000006 { rc = darwin-bundle-close(load64(frame + 8)) }
+  if number == 0x2000000 + DARWIN-SYS-LSEEK { rc = darwin-bundle-seek(load32(frame + 8), load64(frame + 16), load32(frame + 24)) }
   if number == 0x2000003 {
     let addr = load64(frame + 16)
     let n = load64(frame + 24)
