@@ -91,7 +91,7 @@ case('unsupported options', options=8, error=22)
 
 fixture = '''
 package space.kernel
-import "KERNEL_ROOT"
+FIXTURE_IMPORTS
 
 fn dump-result(port: Int, rc: Int, guard: Int) -> void {
   serial-write-cstr(port, "attr: ")
@@ -149,7 +149,13 @@ fn attr-test-entry(mb: Int) -> Int {
 with tempfile.TemporaryDirectory(prefix='darwin-attr-') as tmp:
     build = Path(tmp)
     src = build / 'attr.in'
-    src.write_text(fixture.replace('KERNEL_ROOT', os.path.relpath(root / 'kernel/kernel-root.in', build))
+    # The minimal kernel provides the same RAM SparkFS without the desktop.
+    # Link the real dispatcher and its POSIX, socket and exec dependencies.
+    modules = ('kernel/kernel-root-minimal.in', 'components/darwin.in', 'components/linux.in',
+               'components/netstack.in', 'components/network.in', 'components/pci.in',
+               'components/foreign-exec.in', 'components/darwin-macho.in', 'components/windows-pe.in')
+    imports = '\n'.join(f'import "{os.path.relpath(root / name, build)}"' for name in modules)
+    src.write_text(fixture.replace('FIXTURE_IMPORTS', imports)
                    .replace('TEST_CALLS', '\n  '.join(calls)))
     subprocess.run(['nasm', '-f', 'bin', root / 'boot/multiboot.asm', '-o', build / 'trampoline'], check=True)
     subprocess.run([args.compiler.resolve(), 'compile', '--path', src, '--entry', 'attr-test-entry',
