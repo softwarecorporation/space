@@ -5,3 +5,5 @@ DARWIN_ROOT_META  equ DARWIN_ROOT_CLASS + 40
 ; Superclass of CoreFoundation's compiler-emitted constant strings.
 DARWIN_STRING_CLASS equ 0x50002000 + 0x1b8
 DARWIN_STRING_META  equ DARWIN_STRING_CLASS + 40
+; Six immutable 16-byte Foundation objects shared with CoreFoundation retain.
+DARWIN_SC_STRINGS equ 0x500bef80

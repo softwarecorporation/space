@@ -22,10 +22,31 @@ data_type_id_name: db '_CFDataGetTypeID',0
 
 %include "darwin-axvalue.inc"
 
+; Recognize only the six object starts, and only while the loader maps the
+; provider. Do not follow an unknown guest pointer or write to its RX page.
+sc_string_type:
+    xor eax,eax
+    lea rcx,[rdi-DARWIN_SC_STRINGS]
+    cmp rcx,6*16
+    jae .done
+    test cl,15
+    jnz .done
+    bt qword [abs 0x4ffffff8],19
+    jnc .done
+    mov eax,0x53545231              ; opaque guest string type ID
+.done:
+    ret
+
 retain:
     call cf_slot_tag
     test eax,eax
+    jnz .slot
+    call sc_string_type
+    test eax,eax
     jz .done
+    mov rax,rdi                     ; immortal string, no count to update
+    ret
+.slot:
     cmp qword [rdi+AX_REFS],-1
     je .overflow
     inc qword [rdi+AX_REFS]
@@ -47,7 +68,7 @@ release:
 type_id:
     call cf_slot_tag
     test eax,eax
-    jz .done
+    jz sc_string_type
     cmp eax,AX_LAST_TYPE
     ja .done                        ; non-AX tags are already CFTypeIDs
     mov eax,AX_TYPE_ID

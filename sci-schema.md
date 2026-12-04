@@ -148,7 +148,7 @@ loaded at boot by boot-image kind (e.g. `BOOT-IMAGE-DYN-MOD`, kind 8;
 denied (`SCI: DENIED unresolved import ...`) and boot continues — see
 `scripts/check-dynamic-modules.sh`.
 
-Boot records 20–39 are **not SCI**. They carry a selected Mach-O executable
+Boot records 20–40 are **not SCI**. They carry a selected Mach-O executable
 (20), the Darwin libSystem startup page (21), and optional CoreGraphics (22),
 Foundation (23), libobjc (24), AppKit (27), ApplicationServices (28),
 CoreFoundation (29), Carbon (30), CoreServices (31), QuartzCore (33) and
@@ -163,6 +163,11 @@ The Security digest provider (39) uses at most 64 KiB at `0x500ae000` (bit 18).
 It uses the existing CoreFoundation pool for transforms and data, and requires
 Foundation and libobjc for its string constants. None of these mappings grants
 access to keys, caller identity or privileged operations.
+The SystemConfiguration key provider (40) has one RX page at `0x500be000`
+(bit 19). It requires Foundation and libobjc. Its six immutable NSStrings
+occupy 16 bytes each starting at `0x500bef80`; CoreFoundation recognizes
+those object starts only when bit 19 is set. Its four key constructors support
+the default allocator only and open no configuration store.
 The loader checks each provider's extent against the end of kernel data, other boot records
 and the boot record table. Its export names and targets must still fit the
 first page. All these exports are page-relative addresses of guest code or

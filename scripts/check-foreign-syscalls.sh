@@ -478,6 +478,17 @@ else
   echo 'SKIP: Security digest execution (set MBEDTLS_DIR); missing-provider refusal tested'
 fi
 
+keys="$SPACE_DIR/fixtures/darwin-systemconfiguration/keys.macho"
+run_linked keys-missing-foundation "$keys" 'darwinrun keys\n' "$libsystem" \
+  "24:$BUILD_DIR/libobjc.bin" "29:$BUILD_DIR/corefoundation.bin" "40:$BUILD_DIR/systemconfiguration.bin"
+grep -qxF 'darwin: missing runtime dependency: /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation' "$SERIAL_LOG"
+if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
+run_linked systemconfiguration "$keys" 'darwinrun keys\ndarwinrun keys\n' \
+  "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "40:$BUILD_DIR/systemconfiguration.bin"
+grep -E '^SystemConfiguration keys:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'SystemConfiguration keys: PASS' 'darwin: process exit 0' 'SystemConfiguration keys: PASS' 'darwin: process exit 0')
+echo 'PASS: SDK client retains and reads the four configuration keys and two domain constants on relaunch'
+
 run_linked carbon "$SPACE_DIR/fixtures/darwin-carbon-event/event.macho" 'darwinrun event\ndarwinrun event\n' \
   "$libsystem" "30:$BUILD_DIR/carbon.bin"
 [ "$(grep -cxF 'Carbon event: PASS' "$SERIAL_LOG")" = 2 ]

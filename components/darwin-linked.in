@@ -11,7 +11,7 @@ const DARWIN-APP-BASE = 0x100000000
 const DARWIN-APP-SPAN = 0x2000000
 const DARWIN-LIB-VA = 0x50000000
 const DARWIN-PATH-VA = 0x4ffff000 // read-only page immediately before libSystem
-const DARWIN-PROVIDER-COUNT = 19
+const DARWIN-PROVIDER-COUNT = 20
 const DARWIN-STACK-VA = 0x60000000
 const DARWIN-STACK-SIZE = 65536
 // Private runtime data follows: one libSystem heap page and one page for
@@ -32,7 +32,7 @@ var darwin-app-serial: Int = -1
 var darwin-library-va: [Int] = [
   0x50000000, 0x50001000, 0x50002000, 0x50003000, 0x50004000, 0x50005000,
   0x50006000, 0x50007000, 0x50008000, 0x50009000, 0x5000a000, 0x5000b000,
-  0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000, 0x500be000]
+  0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000, 0x500be000, 0x500bf000]
 
 fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int) -> Int {
   if ordinal <= 0 || len < 1 || len > 255 { return 0 }
@@ -103,13 +103,15 @@ var darwin-library-names: [String] = [
   "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore",
   "/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore",
   "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit", "/usr/lib/libbz2.1.0.dylib", "/usr/lib/libxar.1.dylib", "/usr/lib/libz.1.dylib",
-  "/System/Library/Frameworks/Security.framework/Versions/A/Security"
+  "/System/Library/Frameworks/Security.framework/Versions/A/Security",
+  "/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration"
 ]
 var darwin-library-kinds: [Int] = [BOOT-IMAGE-DARWIN-LIBSYSTEM, BOOT-IMAGE-DARWIN-COREGRAPHICS,
   BOOT-IMAGE-DARWIN-FOUNDATION, BOOT-IMAGE-DARWIN-LIBOBJC, BOOT-IMAGE-DARWIN-APPKIT, 0,
   BOOT-IMAGE-DARWIN-APPLICATIONSERVICES, BOOT-IMAGE-DARWIN-COREFOUNDATION, 0, BOOT-IMAGE-DARWIN-CARBON, 0,
   BOOT-IMAGE-DARWIN-CORESERVICES, BOOT-IMAGE-DARWIN-JAVASCRIPTCORE, BOOT-IMAGE-DARWIN-QUARTZCORE,
-  BOOT-IMAGE-DARWIN-IOKIT, BOOT-IMAGE-DARWIN-BZIP2, BOOT-IMAGE-DARWIN-XAR, BOOT-IMAGE-DARWIN-ZLIB, BOOT-IMAGE-DARWIN-SECURITY]
+  BOOT-IMAGE-DARWIN-IOKIT, BOOT-IMAGE-DARWIN-BZIP2, BOOT-IMAGE-DARWIN-XAR, BOOT-IMAGE-DARWIN-ZLIB, BOOT-IMAGE-DARWIN-SECURITY,
+  BOOT-IMAGE-DARWIN-SYSTEMCONFIGURATION]
 
 // Import ordinals are local to the image; both binders share provider identity.
 fn darwin-select-system(port: Int, name: Int, ordinal: Int, importer: Int) -> Int {
@@ -164,10 +166,10 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
     }
     p = p + load32(p + 4)
   }
-  // Both providers export NSString constants. Security also returns CFData.
+  // QuartzCore and SystemConfiguration export NSString objects. Security also returns CFData.
   // Transitive mappings get no import ordinal in either image.
   let deps = 0
-  if load64(darwin-provider-rows + 13 * 16) != 0 { deps = 12 }
+  if (load64(darwin-provider-rows + 13 * 16) | load64(darwin-provider-rows + 19 * 16)) != 0 { deps = 12 }
   if load64(darwin-provider-rows + 18 * 16) != 0 { deps = 140 }
   for idx in 2..8 {
     if (deps & (1 << idx)) != 0 && darwin-load-provider(idx) == 0 {

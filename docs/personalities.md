@@ -234,10 +234,13 @@ Two unmodified releases were also tried, **without a successful GUI launch**:
 Mach-O inspection. With the guest providers supplied, the packager
 resolves `@rpath/Sparkle.framework/Versions/A/Sparkle` to the bundle's own
 498,448-byte x86_64 library. Space selects AppKit, Foundation, IOKit, libbz2,
-libxar, libz and Security for Sparkle, then refuses `SystemConfiguration.framework`
-before binding symbols or entering Spectacle. The x86_64 bind tables name no
-SystemConfiguration symbols; WebKit is another declared dependency. Merely
-skipping libraries with no bound symbols would ignore possible initializers.
+libxar, libz, Security and SystemConfiguration for Sparkle, then refuses
+`WebKit.framework` before binding symbols or entering Spectacle. Sparkle
+binds WebKit's `WebView` class for its release-notes view. Its x86_64 bind
+tables name no SystemConfiguration symbols. A [separate SDK client](../fixtures/darwin-systemconfiguration/README.md)
+creates four dynamic-store key names, retains and reads them and the two
+domain prefixes as NSStrings, and exits successfully on two launches. These
+are names only; they do not query the computer, console user or network.
 Sparkle loads `/usr/lib/libz.1.dylib` but its
 x86_64 bind tables name no zlib symbols. A [separate SDK client](../fixtures/darwin-zlib/README.md)
 calls the real `zlibVersion`, `crc32` and `adler32` exports, checking both
