@@ -239,6 +239,14 @@ sed -n '/^space> darwinrun probe$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pri
   'space> darwinrun probe missing' 'darwin: process exit 127' \
   'space> darwinrun probe Guest' 0d45b12d 'darwin: process exit 0' 'space> halt')
 echo 'PASS: inherited NSObject category overrides init, distinguishes class and instance sends, and leaves NSBundle executablePath intact; missing selector exits 127 before relaunch'
+cp "${rect%/*}/RectCheck.protocol" "$rect_lib"
+run_linked bundled-protocol "$rect_prot" 'darwinrun probe RectReadable\ndarwinrun probe RectMissing\ndarwinrun probe RectWritable\n' \
+  "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+sed -n '/^space> darwinrun probe RectReadable$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun probe RectReadable' 00000001 'darwin: process exit 0' \
+  'space> darwinrun probe RectMissing' 00000000 'darwin: process exit 0' \
+  'space> darwinrun probe RectWritable' 00000002 'darwin: process exit 0' 'space> halt')
+echo 'PASS: bundled protocol lookups match both @protocol references and names; unknown name returns nil across relaunch'
 jsclient="$SPACE_DIR/fixtures/darwin-javascriptcore/javascriptcore.macho"
 run_linked absent-jsc "$jsclient" 'darwinrun js\n' "$libsystem"
 grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore' "$SERIAL_LOG"

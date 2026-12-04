@@ -234,6 +234,15 @@ target's method table. Class `+load` lookup still reads only base methods.
 Category protocol adoption, non-lazy categories, property reflection,
 `+initialize` and dyld constructors are outside this contract.
 
+The framework's `__DATA,__objc_protolist` and `__objc_protorefs` may each
+contain at most 256 aligned x86_64 pointers, as regular sections (flags 0)
+or final coalesced sections with `NO_DEAD_STRIP` (`0x1000000b`). This does
+not permit weak binding. Classic rebases give literal references their guest
+identity. Guest libobjc searches static lists in the executable and framework
+for `objc_getProtocol`, and checks registered identity for `protocol_getName`.
+There is no new kernel registry, protocol realization, method reflection or
+coalescing of duplicate definitions across images.
+
 The packager generates kind 25 from kind 20; it is not a user library.
 Its aligned 4096-byte page contains `executable_path=` followed by an absolute
 UTF-8 guest path (up to 1024 bytes including NUL) and zero padding. For a

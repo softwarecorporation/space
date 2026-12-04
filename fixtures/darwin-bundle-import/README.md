@@ -25,7 +25,7 @@ rebuilding the bundle verifies the artifacts, not the Space loader.
 
 Use Debian clang-19 and ld64.lld-19 (19.1.7) and the [SDK checkout](../darwin-cli/README.md#rebuild-and-check)
 at `041600eda65c6a668f66cb7d56b7d1da3e8bcc93`, including `MacOSX10.12.sdk/System/Library/Frameworks`.
-From the repo root, rebuild the client and all eight linked dylib layouts and compare them byte-for-byte:
+From the repo root, rebuild the client and all nine linked dylib layouts and compare them byte-for-byte:
 
 ```bash
 dir=fixtures/darwin-bundle-import
@@ -50,6 +50,7 @@ sha256sum "$app/MacOS/RectProbe" "$lib"
 | `RectCheck.static-class` | 13000 | `1757adf00ba4c8368096b135e5b392e20fdca26c4b57cee841b0a0333c1c090e` |
 | `RectCheck.class-load` | 13472 | `9ab4f88106a3d0bb340aaea63ea511d93948fb599089ea614e2c17e3b2e96ec5` |
 | `RectCheck.category` | 13384 | `10eaa4448784e48208636e74889e71421c0a71e8b812afba8c4ed2b86867b3ea` |
+| `RectCheck.protocol` | 12960 | `f860cd6d1678e008ba262a832fed0877b33f9ea254dde0494f44b9d6aff195e7` |
 
 `scripts/check-foreign-syscalls.sh` swaps only the dylib. With `-no_data_const`,
 LLD puts `_CGRectNull` and `dyld_stub_binder` in `__DATA,__got`; adding
@@ -185,6 +186,20 @@ Inspect with `llvm-otool-19 -ov "$dir/RectCheck.category"` and
 binds to libobjc's `_OBJC_CLASS_$_NSObject`. The instance and class method lists
 at `0x2028` and `0x2060` use 24-byte entries. There are no protocols,
 properties, `__objc_classrefs`, or category `+load` hooks.
+
+### Named protocols
+
+`RectCheck.protocol` declares two protocols. Each launch compares the result
+of `objc_getProtocol` with both compiled `@protocol` identities, checks their
+names via `protocol_getName`, and checks a missing lookup. The unchanged client
+prints `00000001`, `00000000` and `00000002` for `RectReadable`, `RectMissing`
+and `RectWritable` respectively, each with exit 0.
+
+LLD preserves coalesced section flags (`0x1000000b`) on the list and references,
+but resolves the weak private definitions locally. The linked dylib has no weak
+bind stream. `llvm-objdump-19 --macho --rebase --weak-bind "$dir/RectCheck.protocol"`
+shows the list at `0x20e8` and references at `0x20f8`. Both pairs of slots
+rebase to the same two 96-byte protocol records in `__data`.
 
 ## Loader contract
 

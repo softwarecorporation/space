@@ -178,7 +178,12 @@ not realize classes, run `+initialize`, or manage lifetimes. It can look up
 methods from one bundled framework category without mutating the target class.
 `objc_getClass` and `objc_lookUpClass` search the executable and bundled
 dylib's static class lists and selected provider exports by name; a miss returns nil. There
-are no class-handler callbacks. `objc_msgSendSuper2` starts at the superclass of the
+are no class-handler callbacks. The same Mach section walk serves
+`objc_getProtocol`. In the SDK framework, lookups of two different names return
+their respective `@protocol` pointers and a third name returns nil.
+`protocol_getName` returns the name from each registered guest record. No
+protocol conformance or method-description API is implied.
+`objc_msgSendSuper2` starts at the superclass of the
 method's defining class, even when a further subclass inherited that method.
 Both scalar sends and the x86_64 `objc_msgSend_stret` / `objc_msgSendSuper2_stret`
 variants use the same method lookup. For a large structure such as `CGRect`,
@@ -283,14 +288,16 @@ the `dyld_stub_binder` import and an absolute null entry. QEMU watchpoints
 on the same release show inspection passing the 30-entry `__objc_classlist`
 and the four-entry `__objc_nlclslist`. The loader also passes `__objc_catlist`:
 its one entry declares `-attributesAsDictionary` on `NSXMLElement` in the
-`SUAppcastExtensions` category. Inspection stops at `__objc_protolist`,
-which contains nine protocol pointers. The category's Foundation class import
+`SUAppcastExtensions` category. Inspection passes `__objc_protolist` (nine
+protocol pointers) and `__objc_protorefs` (two references). It now stops at
+`__objc_classrefs`, a 66-pointer section with imports including AppKit's
+`NSApplication` and `NSAlert`. The category's Foundation class import
 has not been bound and Sparkle's four `+load` methods have not run.
 No slots are resolved until the whole image passes inspection.
 No Sparkle symbol has been bound and neither binary has entered application code.
 
-With Inauguration `d4a70d23`, the category build's export names end at
-file offset `0xffca0` (exclusive), leaving 864 bytes before writable data.
+With Inauguration `d4a70d23`, the protocol build's export names end at
+file offset `0xffe68` (exclusive), leaving 408 bytes before writable data.
 The executable and dylib share the section-validation walk; the fixed-image
 Mach-O self-test runs the same 22 scenarios with a table instead of unrolled
 calls. Neither change moves the boot boundary at `0x100000`.

@@ -43,7 +43,7 @@ mkdir -p "$out/__cfstring"
     "$out/cfstring.o" -framework CoreFoundation -lobjc -lSystem -o "$out/__cfstring/RectCheck"
 cmp "$out/__cfstring/RectCheck" "$here/RectCheck.__cfstring"
 
-for variant in static-class class-load category; do
+for variant in static-class class-load category protocol; do
     mkdir -p "$out/$variant"
     frameworks=()
     if [[ $variant == category ]]; then frameworks=(-framework Foundation); fi

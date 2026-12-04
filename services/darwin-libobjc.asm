@@ -15,7 +15,10 @@ dd alloc_export-$$, objc_alloc-$$
 dd object_class_name-$$, object_class-$$, superclass_name-$$, superclass-$$
 dd class_name_export-$$, class_name-$$, meta_name-$$, lookup_meta-$$
 dd stret_name-$$, msg_send_stret-$$, super_stret_name-$$, msg_send_super2_stret-$$
+dd get_protocol_export-$$, lookup_protocol-$$, protocol_name_export-$$, protocol_name-$$
 exports_end:
+get_protocol_export: db '_objc_getProtocol',0
+protocol_name_export: db '_protocol_getName',0
 send_name:   db '_objc_msgSend',0
 stret_name:  db '_objc_msgSend_stret',0
 super_stret_name: db '_objc_msgSendSuper2_stret',0

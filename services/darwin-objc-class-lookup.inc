@@ -1,11 +1,18 @@
-; Search the inspected Mach images' static class lists, then provider exports.
-; Keep one result across all sources; ambiguous names are not registered.
+; Both class and protocol lookup search the inspected Mach images. Only
+; classes can also come from provider exports. Keep one unambiguous result.
 lookup_class:
+    lea rax,[rel class_list_name]
+    jmp lookup_named
+lookup_protocol:
+    lea rax,[rel protocol_list_name]
+lookup_named:
     test rdi,rdi
     jz .nil
     push rbx
     push rbp
     push r12
+    push r14
+    mov r14,rax
     mov rax,rdi
     cmp rax,STACK_BASE
     jb .image_name
@@ -53,10 +60,10 @@ lookup_class:
 .section:
     test ecx,ecx
     jz .next_command
-    mov rax,'__objc_c'
+    mov rax,[r14]
     cmp [rbp],rax
     jne .next_section
-    mov rax,'lasslist'          ; exact 16-byte section_64.sectname
+    mov rax,[r14+8]             ; exact 16-byte section_64.sectname
     cmp [rbp+8],rax
     jne .next_section
     test rsi,rsi                ; multiple lists are outside this subset
@@ -64,7 +71,12 @@ lookup_class:
     cmp dword [r9+60],3         ; inspected __DATA / __DATA_CONST initprot
     jne unsupported
     cmp byte [rbp+64],0         ; S_REGULAR, not a zero-fill section
+    je .extent
+    cmp r14d,protocol_list_name
     jne unsupported
+    cmp dword [rbp+64],0x1000000b ; LLD's final coalesced protocol pointers
+    jne unsupported
+.extent:
     mov rsi,[rbp+32]
     mov rdx,[rbp+40]
     test sil,7
@@ -100,10 +112,16 @@ lookup_class:
     jz .image_done
     mov r9,[rsi]
     mov rax,r9
+    cmp r14d,protocol_list_name
+    jne .class
+    call protocol_record_name
+    jmp .name
+.class:
     call class_ro_data
     test byte [rax],1           ; classlist entries must not be metaclasses
     jnz unsupported
     mov rax,[rax+24]            ; class_ro_t.name
+.name:
     call name_length            ; image string, nonempty, <= 256 including NUL
     cmp r10d,r8d
     jne .next_entry
@@ -125,6 +143,8 @@ lookup_class:
 .image_done:
     ret
 .libraries:
+    cmp r14d,protocol_list_name
+    je .done
     mov edx,[abs LIB_MASK]
 .library:
     bsf esi,edx
@@ -170,6 +190,7 @@ lookup_class:
     jmp .library
 .done:
     mov rax,rbx
+    pop r14
     pop r12
     pop rbp
     pop rbx
@@ -177,6 +198,48 @@ lookup_class:
 .nil:
     xor eax,eax
     ret
+
+class_list_name: db '__objc_classlist'
+protocol_list_name: db '__objc_protolist'
+
+; The 64-bit static ObjC2 protocol prefix ends with its size and flags.
+; Use only the un-mangled name; do not realize a Protocol class, follow
+; inherited protocols or interpret method/property descriptions.
+protocol_record_name:
+    test al,7
+    jnz unsupported
+    call image_span
+    test r11b,4
+    jnz unsupported
+    cmp rcx,72
+    jb unsupported
+    mov r10d,[rax+64]
+    cmp r10d,72
+    jb unsupported
+    cmp rcx,r10
+    jb unsupported
+    cmp dword [rax+68],0
+    jne unsupported
+    mov rax,[rax+8]
+    ret
+
+protocol_name:
+    test rdi,rdi
+    jz .nil
+    push rdi
+    mov rax,rdi
+    call protocol_record_name
+    mov rdi,rax
+    call lookup_protocol
+    pop rdi
+    cmp rax,rdi                 ; a lookalike record isn't a registered protocol
+    jne unsupported
+    mov rax,[rdi+8]
+    ret
+.nil:
+    lea rax,[rel nil_protocol_name]
+    ret
+nil_protocol_name: db 'nil',0
 
 lookup_meta:
     call lookup_class

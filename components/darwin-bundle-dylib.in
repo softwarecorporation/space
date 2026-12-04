@@ -150,7 +150,12 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
         for i in 0..load32(p + 64) {
           let s = p + 72 + i * 80
           let kind = load32(s + 64)
-          if kind == 6 {
+          // Apple's classic linker emits regular protocol pointer arrays;
+          // LLD preserves the coalesced/no-dead-strip input section type.
+          // Weak binding remains unsupported in both cases.
+          if (kind == 0 || kind == 0x1000000b) && darwin-li-name(s, 16, "__objc_protolist __objc_protorefs") != 0 {
+            if load64(s + 40) > 256 * 8 || ((load64(s + 32) | load64(s + 40)) & 7) != 0 { return 0 }
+          } else if kind == 6 {
             if darwin-li-name(s, 16, "__nl_symbol_ptr __got") == 0 { return 0 }
           } else if kind == 7 && lazy == 0 { lazy = s }
           else if kind == 0 {

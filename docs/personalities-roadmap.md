@@ -161,8 +161,8 @@ Seek, rename, mkdir/chdir/getcwd, GetFileSize/fstat, pids/tids.
 - Darwin: trusted single-segment fixture plus a [CPL3 linked console path](personalities.md#running-a-linked-macos-console-executable)
   for a thin Intel `LC_MAIN` binary using classic bindings. One bundled
   framework can run static Objective-C class `+load` hooks and supply one
-  ordinary category's methods. General dylib loading, protocol registration
-  and GUI events remain missing. A bounded
+  ordinary category's methods. Guest libobjc supports named static protocol
+  lookup; general dylib loading, protocol conformance and GUI events remain missing. A bounded
   [A32 interpreter](personalities.md#crossing-a-cpu-boundary-without-a-guest-os)
   runs a static ARMv6 exit fixture; device apps still need memory, a larger
   instruction set, and ARM-specific process startup and linking.
