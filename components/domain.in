@@ -76,9 +76,7 @@ fn domain-enter-user(entry: Int, arg: Int, domain: Int) -> Int {
   if enter == 0 {
     return -1
   }
-  domain-map-idt(domain)
-  domain-map-kernel-stack(domain)
-  domain-map-trampoline(domain)
+  domain-map-user-support(domain)
   // Exit stub sits at 0x40006000 so the user stack can grow down through
   // 0x40002000 and 0x40001000 (compiled frames are ~0x840 bytes each).
   let stub = frame-alloc()
@@ -216,6 +214,34 @@ fn domain-map-kernel-stack(domain: Int) -> void {
 fn domain-map-trampoline(domain: Int) -> void {
   domain-map-supervisor-page(domain, 0x100000)
   return
+}
+
+fn domain-map-user-support(domain: Int) -> void {
+  domain-map-idt(domain)
+  domain-map-kernel-stack(domain)
+  domain-map-trampoline(domain)
+}
+
+// Non-preemptive personality activation; the caller owns the mapped text,
+// stack and handler. No native SCI exit stub or I/O privilege is installed.
+var domain-syscall-args: Int = 0
+fn domain-enter-syscall-user(domain: Int, entry: Int, arg: Int, sp: Int, handler: Int) -> Int {
+  let enter = load64(0x4150)
+  if domain <= 0 || domain >= domain-count || domain-current != 0 || enter == 0 { return -1 }
+  if domain-syscall-args == 0 { domain-syscall-args = alloc(40) }
+  let args = domain-syscall-args
+  store64(args, entry)
+  store64(args + 8, arg)
+  store64(args + 16, sp)
+  store64(args + 24, load64(domain-table + domain * 24))
+  store64(args + 32, handler)
+  let saved-cap = current-cap
+  domain-current = domain
+  current-cap = load64(domain-table + domain * 24 + 16)
+  let result = invoke1(enter, args)
+  domain-current = 0
+  current-cap = saved-cap
+  return result
 }
 
 fn domain-create() -> Int {

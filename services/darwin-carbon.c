@@ -1,0 +1,136 @@
+/* Process-local Carbon events for the synchronous x86_64 Darwin guest.
+ * Only the default allocator is supported. The loader supplies a fresh RW/NX
+ * page per launch; an EventRef is an opaque identity, not a storage pointer. */
+typedef unsigned OSType;
+typedef unsigned long ByteCount;
+typedef int OSStatus;
+typedef struct OpaqueEventRef *EventRef;
+_Static_assert(sizeof(OSType) == 4 && sizeof(OSStatus) == 4 &&
+               sizeof(ByteCount) == 8 && sizeof(EventRef) == 8, "Darwin LP64 ABI");
+
+enum { EVENT_COUNT = 8, PARAM_COUNT = 4, PAYLOAD_BYTES = 96 };
+enum { paramErr = -50, memFullErr = -108, errAECoercionFail = -1700,
+       eventParameterNotFoundErr = -9870, typeWildCard = 0x2a2a2a2a };
+
+struct parameter {
+    OSType name, type;
+    unsigned size;
+    unsigned char data[PAYLOAD_BYTES];
+};
+
+struct event {
+    unsigned generation, references;
+    OSType event_class;
+    unsigned kind, attributes, count;
+    double when;                 /* zero is the unresolved current-time request */
+    struct parameter parameters[PARAM_COUNT];
+};
+
+typedef struct event event_page[EVENT_COUNT];
+_Static_assert(sizeof(event_page) <= 4096, "event slots exceed the loader page");
+#define events (*(event_page *)0x5000a000UL)
+
+/* The generation survives final release. Never wrap it and never dereference
+ * the caller's reference. Values from other providers do not name events. */
+static EventRef identity(unsigned slot)
+{
+    return (EventRef)(0x400000000000UL | ((unsigned long)events[slot].generation << 8) | slot);
+}
+
+static struct event *lookup(EventRef ref)
+{
+    unsigned slot = (unsigned long)ref & 255;
+    if (slot >= EVENT_COUNT || !events[slot].references || ref != identity(slot)) return 0;
+    return &events[slot];
+}
+
+OSStatus CreateEvent(const void *allocator, OSType event_class, unsigned kind,
+                     double when, unsigned attributes, EventRef *out)
+{
+    if (!out) return paramErr;
+    *out = 0;
+    if (allocator || attributes > 1) return paramErr; /* None or UserEvent, not Monitored */
+    for (unsigned i = 0; i < EVENT_COUNT; i++) {
+        struct event *e = &events[i];
+        if (e->references || e->generation == ~0u) continue;
+        e->generation++;
+        e->references = 1;
+        e->event_class = event_class;
+        e->kind = kind;
+        e->when = when;
+        e->attributes = attributes;
+        e->count = 0;
+        *out = identity(i);
+        return 0;
+    }
+    return memFullErr;
+}
+
+EventRef RetainEvent(EventRef ref)
+{
+    struct event *e = lookup(ref);
+    if (!e || e->references == ~0u) return 0;
+    e->references++;
+    return ref;
+}
+
+void ReleaseEvent(EventRef ref)
+{
+    struct event *e = lookup(ref);
+    if (e) e->references--;
+}
+
+OSType GetEventClass(EventRef ref)
+{
+    struct event *e = lookup(ref);
+    return e ? e->event_class : 0;
+}
+
+unsigned GetEventKind(EventRef ref)
+{
+    struct event *e = lookup(ref);
+    return e ? e->kind : 0;
+}
+
+static unsigned parameter_index(const struct event *e, OSType name)
+{
+    unsigned i = 0;
+    while (i < e->count && e->parameters[i].name != name) i++;
+    return i;
+}
+
+OSStatus SetEventParameter(EventRef ref, OSType name, OSType type,
+                           ByteCount size, const unsigned char *data)
+{
+    struct event *e = lookup(ref);
+    if (!e || e->count > PARAM_COUNT || (!data && size)) return paramErr;
+    if (size > PAYLOAD_BYTES) return memFullErr;
+    unsigned i = parameter_index(e, name);
+    if (i == PARAM_COUNT) return memFullErr;
+    struct parameter *p = &e->parameters[i];
+    for (unsigned j = 0; j < size; j++) p->data[j] = data[j];
+    p->name = name;
+    p->type = type;
+    p->size = size;
+    if (i == e->count) e->count++;
+    return 0;
+}
+
+OSStatus GetEventParameter(EventRef ref, OSType name, OSType desired, OSType *actual_type,
+                           ByteCount capacity, ByteCount *actual_size, unsigned char *out)
+{
+    struct event *e = lookup(ref);
+    if (!e || e->count > PARAM_COUNT || (!out && capacity)) return paramErr;
+    unsigned i = parameter_index(e, name);
+    if (i == e->count) return eventParameterNotFoundErr;
+    const struct parameter *p = &e->parameters[i];
+    if (desired != typeWildCard && desired != p->type) return errAECoercionFail;
+    unsigned size = p->size;
+    if (size > PAYLOAD_BYTES) return paramErr;
+    if (actual_type) *actual_type = p->type;
+    if (actual_size) *actual_size = size;
+    if (!out) return 0;
+    if (capacity < size) return paramErr; /* report required size; no partial value */
+    for (unsigned j = 0; j < size; j++) out[j] = p->data[j];
+    return 0;
+}

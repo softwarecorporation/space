@@ -395,6 +395,12 @@ fn sci-image-acceptable(header: Int, entry: Int, image-size: Int) -> Int {
 }
 
 fn boot-image-find(kind: Int) -> Int {
+  let record = boot-image-record(kind)
+  if record == 0 { return 0 }
+  return load64(record + 8)
+}
+
+fn boot-image-record(kind: Int) -> Int {
   let table = load64(0x40D0)
   if table == 0 || load64(table) != BOOT-IMAGE-TABLE-MAGIC {
     return 0
@@ -410,7 +416,7 @@ fn boot-image-find(kind: Int) -> Int {
       let phys = load64(entry + 8)
       let size = load64(entry + 16)
       if phys >= 0x100000 && phys < 0x300000 && size >= 32 && size <= 0x200000 && phys + size >= phys && phys + size <= 0x300000 {
-        return phys
+        return entry
       }
       return 0
     }

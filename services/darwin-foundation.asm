@@ -1,0 +1,115 @@
+; x86_64 Foundation functions, called entirely in guest userspace.
+bits 64
+org 0x50002000
+default rel
+%include "darwin-objc-root-layout.inc"
+db 'SPDYLIB1'
+dd 0, (exports_end-exports)/8
+exports:
+dd inset_name-$$, inset-$$
+dd bundle_export-$$, bundle_class-$$, bundle_meta_export-$$, bundle_meta-$$
+dd string_export-$$, string_class-$$, string_meta_export-$$, string_meta-$$
+exports_end:
+inset_name: db '_NSInsetRect',0
+bundle_export: db '_OBJC_CLASS_$_NSBundle',0
+bundle_meta_export: db '_OBJC_METACLASS_$_NSBundle',0
+string_export: db '_OBJC_CLASS_$_NSString',0
+string_meta_export: db '_OBJC_METACLASS_$_NSString',0
+
+; NSRect is a 32-byte aggregate: input on stack, result via hidden pointer.
+; Unlike CGRectInset, NSInsetRect preserves negative result extents.
+inset:
+    unpcklpd xmm0,xmm1
+    movupd xmm2,[rsp+8]
+    movupd xmm3,[rsp+24]
+    addpd xmm2,xmm0
+    addpd xmm0,xmm0
+    subpd xmm3,xmm0
+    movupd [rdi],xmm2
+    movupd [rdi+16],xmm3
+    mov rax,rdi
+    ret
+
+; Immutable objects: the bundle belongs to this executable, not to argv[0].
+; The path bytes live in its read-only launch mapping, not in a host file.
+%macro foundation_class 4 ; prefix, instance size, instance methods, class methods
+align 8, db 0
+%1_class: dq %1_meta, DARWIN_ROOT_CLASS, 0, 0, %1_ro
+%1_meta:  dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, %1_meta_ro
+%1_ro: dd 0, 8, %2, 0
+    dq 0, %1_name, %3, 0, 0, 0, 0
+%1_meta_ro: dd 1, 40, 40, 0
+    dq 0, %1_name, %4, 0, 0, 0, 0
+%endmacro
+foundation_class bundle, 8, bundle_methods, bundle_class_methods
+times (DARWIN_STRING_CLASS-0x50002000)-($-$$) db 0
+foundation_class string, 16, string_methods, 0
+bundle_object: dq bundle_class
+path_string:   dq string_class, 0x4ffff010 ; skip "executable_path="
+bundle_methods:
+    dd 24, 1
+    dq path_sel, object_type, executable_path
+bundle_class_methods:
+    dd 24, 1
+    dq main_sel, object_type, main_bundle
+string_methods:
+    dd 24, 2
+    dq utf8_sel, bytes_type, string_bytes
+    dq length_sel, length_type, string_length
+bundle_name: db 'NSBundle',0
+string_name: db 'NSString',0
+path_sel: db 'executablePath',0
+main_sel: db 'mainBundle',0
+utf8_sel: db 'UTF8String',0
+length_sel: db 'length',0
+object_type: db '@16@0:8',0
+bytes_type: db 'r*16@0:8',0
+length_type: db 'Q16@0:8',0
+empty_string: db 0
+
+main_bundle:
+    lea rax,[bundle_object]
+    ret
+executable_path:
+    lea rax,[bundle_object]
+    cmp rdi,rax
+    jne .absent
+    mov rax,[path_string+8]
+    cmp byte [rax],'/'
+    jne .absent
+    lea rax,[path_string]
+    ret
+.absent:
+    xor eax,eax
+    ret
+string_bytes:
+    mov rax,[rdi+8]
+    test rax,rax
+    jnz .done
+    lea rax,[empty_string]
+.done:
+    ret
+string_length:
+    mov rdx,[rdi+8]
+    xor eax,eax
+    test rdx,rdx
+    jz .done
+.byte:
+    movzx ecx,byte [rdx]
+    inc rdx
+    test ecx,ecx
+    jz .done
+    cmp ecx,0x80
+    jb .unit
+    cmp ecx,0xc0
+    jb .byte                     ; continuation of a UTF-8 scalar
+    cmp ecx,0xf0
+    jb .unit
+    inc eax                      ; supplementary scalar: UTF-16 surrogate pair
+.unit:
+    inc eax
+    jmp .byte
+.done:
+    ret
+
+times 4096-($-$$) db 0

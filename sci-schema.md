@@ -145,6 +145,108 @@ loaded at boot by boot-image kind (e.g. `BOOT-IMAGE-DYN-MOD`, kind 8;
 denied (`SCI: DENIED unresolved import ...`) and boot continues — see
 `scripts/check-dynamic-modules.sh`.
 
+Boot records 20–35 are **not SCI**. They carry a selected Mach-O executable
+(20), the Darwin libSystem startup page (21), and optional CoreGraphics (22),
+Foundation (23), libobjc (24), AppKit (27), ApplicationServices (28),
+CoreFoundation (29), Carbon (30), CoreServices (31), QuartzCore (33) and
+IOKit (35) pages. Those libraries are each one 4096-byte
+`SPDYLIB1` page. JavaScriptCore (32) uses the same header and may contain up to
+256 KiB of page-aligned RX code and constants starting at `0x5000c000`. The
+loader checks its extent against the end of kernel data, other boot records
+and the boot record table. Its export names and targets must still fit the
+first page. All these exports are page-relative addresses of guest code or
+immutable data. Only the Darwin personality consumes these records. It
+binds imports by install name and library ordinal; they do not participate
+in SCI symbol resolution or confer capabilities.
+
+Kind 34 is an optional **raw Mach-O dylib**, not an `SPDYLIB1` provider. It is
+generated from one macOS bundle dependency, at most 512 KiB; callers cannot
+supply it by kind number. The guest validates its record extent and install
+name. The supported unsigned x86_64 image has one 4096-byte `__TEXT` page,
+optionally one `__DATA_CONST` page containing only a nonlazy `__got`, then
+`__LINKEDIT`. The original text is mapped RX at `0x51000000`; ordinary
+exports must point inside `__text`. The loader binds pointer slots by the
+dylib's own ordinals to selected guest providers. It fills a private frame
+and maps it read-only and NX at `0x51001000`; a failed bind discards the
+frame. The same immutable package and domain reuse the bound page across
+launches. Neither the original file nor the provider is patched. Link-edit
+bytes stay loader-only; no global exports, writable guest mappings or new
+grants result from loading the bundled library.
+
+The packager generates kind 25 from kind 20; it is not a user library.
+Its aligned 4096-byte page contains `executable_path=` followed by an absolute
+UTF-8 guest path (up to 1024 bytes including NUL) and zero padding. For a
+standalone Mach-O the path is `/<filename>`; for bundles it is under
+`/Applications/<bundle-name>/`, with `Contents/MacOS/` only for the macOS
+layout. The x86_64 personality copies the path into a read-only/NX launch
+page at `0x4ffff000`. Its last u64 is the loader's bitmap of mapped RX
+library headers. Indices 0–12 use `0x50000000 + index * 4096`: bits 0–4 correspond to kinds 21,
+22, 23, 24, 27; bits 6–7 correspond to kinds 28–29; bits 9 and 11 select
+kinds 30 and 31 respectively. Bit 12 selects the JavaScriptCore header,
+not its additional interpreter pages. Bits 5, 8 and 10 are always clear.
+Bit 13 selects QuartzCore at `0x5004c000`, beyond the entire JavaScriptCore
+reservation even if that provider is absent. QuartzCore requires Foundation
+for NSString and libobjc for allocation/dispatch. The loader maps these two
+guest providers before entry; a dependency gets an ordinal only in the image
+that declares it. Bit 14 selects IOKit at `0x5004d000`. Its queue functions
+use the caller's memory. Loading it does not map a device or create a port.
+The preceding u64 at offset 4080 holds the activation's stack guard when
+imported. Only kind 21's `___stack_chk_guard` may use the reserved export
+target `0xfffffff0` (16 bytes before the provider). No other out-of-page
+target resolves. The loader fills the word from RDRAND before binding and
+clears it on activation teardown, including failed binding. Neither the
+guard nor the RX bitmap is supplied by the boot record.
+A package without kind 25 has an empty Apple vector and no reported path.
+Foundation's main bundle reads the same launch page for `executablePath`;
+the bundle and its path string are immutable user objects on the Foundation
+page. Their superclass is libobjc's existing `NSObject`. The 40-byte class
+and metaclass at libobjc offsets `0x6e0` and `0x708` are stable references
+between guest libraries, not kernel exports or SCI capabilities. The libobjc
+entry at offset `0xff0` sends messages for other guest framework methods;
+it uses the same dispatch as the public `objc_msgSend` export.
+Selecting libobjc or AppKit also maps a private RW/NX object page at
+`0x50005000`. The personality clears it on return; no object pointer or
+delegate slot persists into the next activation.
+Selecting either ApplicationServices or CoreFoundation maps a separate private
+RW/NX page at `0x50008000` for reference-counted AXValue objects. These are
+guest values, not accessibility grants. This page too is cleared on return.
+Carbon owns a separate RW/NX page at `0x5000a000` for guest-created event
+values. It is cleared on return and grants no access to Space input events.
+The 64 KiB launch stack still ends at `0x60010000` (exclusive). The following
+4096-byte RW/NX page is libSystem's private heap, not additional stack space
+or a boot record. A 256-byte allocation map leaves 3840 bytes for 16-byte
+aligned allocations, including copied C Blocks. The personality clears the
+heap with the stack on teardown and before entry. Allocation does not extend
+the address space or grant access to any host object.
+
+The next private RW/NX page (`0x60011000`) holds CoreFoundation's converted
+UTF-8 representations of immutable `__cfstring` literals. It is allocated
+and cleared with the heap. CoreFoundation returns pointers into this page;
+guest code may use them until this activation ends. The literal objects and
+their original code units remain in the Mach-O's own segments. Kind 29's
+literal class inherits from kind 23's `NSString` class and metaclass at
+page offsets `0x1b8` and `0x1e0`. No new boot record or grant is involved.
+
+Selecting JavaScriptCore also maps a private 256 KiB RW/NX block at
+`0x60012000` for interpreter state, GC roots and source strings. The loader
+clears this state between activations. It is not executable, and mapping the
+interpreter gives its scripts no Space object, syscall or additional grant.
+
+For a Mac bundle, kind 26 carries the immutable files selected at packaging.
+If `NSMainNibFile` is declared, its nonempty `.nib` is first (look in
+`Contents/Resources`, then `Contents/Resources/Base.lproj`). Each repeatable
+`--bundle-resource PATH` selects one more regular file relative to Resources.
+No directory scan or ambient host filesystem access is implied. Omit kind
+26 if no files are selected. A nib-only record keeps its original encoding.
+
+The record contains 1–64 consecutive entries, at most 524288 bytes total,
+with no inter-entry or trailing padding. Each starts with `SPBFILE1` (8
+bytes), two little-endian u32 lengths, the absolute UTF-8 guest path (first
+length, including NUL, at most 1024 bytes), then file contents (second
+length, 0–262144 bytes). Paths are unique. The Darwin personality validates
+the entire sequence before entry, then borrows its bytes for read-only opens
+of exact names. The record is neither a guest mapping nor a VFS mount.
+
 ## Example
 
 ```json

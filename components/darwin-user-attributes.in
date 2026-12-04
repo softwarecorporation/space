@@ -1,0 +1,29 @@
+package space.kernel
+
+fn darwin-user-getattrlist(frame: Int) -> Int {
+  if darwin-user-storage-allowed() != 1 { return DARWIN-EACCES }
+  // Do not enter volume RPC from the synchronous foreign trap.
+  if volume-ready != 0 || sf-mem-disk == 0 { return DARWIN-ENOSYS }
+
+  let path-va = load64(frame + 8)
+  let list = mach-stack-range(load64(frame + 16), 24)
+  let capacity = load64(frame + 32)
+  let out = mach-stack-range(load64(frame + 24), capacity)
+  if list == 0 || out == 0 { return DARWIN-EFAULT }
+  if capacity < 4 { return DARWIN-ERANGE }
+
+  // This task cannot run during the call. Resolve the terminated string
+  // inside its single stack page; the translator stages the complete reply
+  // before its only copyout, so output may overlap either input.
+  let path = mach-stack-range(path-va, 1)
+  if path == 0 { return DARWIN-EFAULT }
+  let i = 0
+  while i < DARWIN-ATTR-PATH-CAP {
+    if path-va + i >= MACH-STACK + 4096 { return DARWIN-EFAULT }
+    if load8(path + i) == 0 {
+      return darwin-sys-getattrlist(path, list, out, capacity, load64(frame + 40))
+    }
+    i = i + 1
+  }
+  return DARWIN-ENAMETOOLONG
+}

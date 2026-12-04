@@ -1,0 +1,108 @@
+/* x86_64 Clang __cfstring objects. All pointers and storage belong to the guest. */
+#include <stddef.h>
+#include <stdint.h>
+
+struct literal {
+    const void *isa;
+    uint32_t flags, padding;
+    const void *data;
+    size_t units;
+};
+
+extern void literal_unsupported(void) __attribute__((noreturn));
+
+static int wide(const struct literal *s)
+{
+    if (s->flags == 0x7c8) return 0; /* ASCII */
+    if (s->flags == 0x7d0) return 1; /* UTF-16LE */
+    literal_unsupported();
+}
+
+size_t literal_length(const struct literal *s, const void *sel)
+{
+    (void)sel;
+    wide(s);
+    return s->units;
+}
+
+uint16_t literal_unit(const struct literal *s, const void *sel, size_t i)
+{
+    (void)sel;
+    if (i >= s->units) literal_unsupported();
+    return wide(s) ? ((const uint16_t *)s->data)[i] : ((const uint8_t *)s->data)[i];
+}
+
+/* Return byte count including the terminator, or zero if unrepresentable.
+ * Embedded NULs are units of the input, not terminators. */
+static size_t encode(const struct literal *s, uint8_t *buf, size_t cap)
+{
+    if (!cap || s->units >= cap) return 0;
+    size_t n = 0;
+    if (wide(s)) {
+        const uint16_t *u = s->data;
+        for (size_t i = 0; i < s->units; i++) {
+            unsigned c = u[i];
+            if (c >= 0xd800 && c <= 0xdfff) {
+                if (c > 0xdbff || ++i == s->units || u[i] < 0xdc00 || u[i] > 0xdfff) return 0;
+                c = 0x10000 + ((c - 0xd800) << 10) + (u[i] - 0xdc00);
+            }
+            unsigned bytes = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+            if (bytes >= cap - n) return 0;
+            if (buf && bytes == 1) buf[n] = c;
+            else if (buf) {
+                for (unsigned j = bytes - 1; j; j--) {
+                    buf[n+j] = 0x80 | (c & 63);
+                    c >>= 6;
+                }
+                buf[n] = (bytes == 2 ? 0xc0 : bytes == 3 ? 0xe0 : 0xf0) | c;
+            }
+            n += bytes;
+        }
+    } else {
+        const uint8_t *ascii = s->data;
+        if (buf) while (n < s->units) { buf[n] = ascii[n]; n++; }
+        n = s->units;
+    }
+    if (buf) buf[n] = 0;
+    return n + 1;
+}
+
+size_t literal_byte_length(const struct literal *s, const void *sel, unsigned long encoding)
+{
+    (void)sel;
+    size_t n = encoding == 4 ? encode(s, NULL, SIZE_MAX) : 0;
+    return n ? n - 1 : 0;
+}
+
+int literal_get_cstring(const struct literal *s, const void *sel, uint8_t *buf,
+                        size_t cap, unsigned long encoding)
+{
+    (void)sel;
+    return buf && encoding == 4 && encode(s, buf, cap) != 0; /* NSUTF8StringEncoding */
+}
+
+/* An immutable literal owns its UTF-8 representation for the activation.
+ * Publish only complete entries; an oversized conversion consumes no space. */
+const void *literal_utf8(const struct literal *s, const void *sel)
+{
+    (void)sel;
+    if (!wide(s)) return s->data;
+    struct entry { const struct literal *key; size_t span; uint8_t bytes[]; };
+    for (size_t pos = 0; 4096 - pos > sizeof(struct entry);) {
+        struct entry *e = (struct entry *)(0x60011000ul + pos);
+        if (!e->key) {
+            size_t n = encode(s, e->bytes, 4096 - pos - sizeof(*e));
+            if (!n) return NULL;
+            e->span = (n + sizeof(*e) + 7) & ~(size_t)7;
+            /* A preceding failed conversion may have written partial bytes. */
+            if (4096 - pos - e->span > sizeof(*e))
+                ((struct entry *)((uint8_t *)e + e->span))->key = NULL;
+            e->key = s;
+            return e->bytes;
+        }
+        if (e->span <= sizeof(*e) || e->span > 4096 - pos || (e->span & 7)) literal_unsupported();
+        if (e->key == s) return e->bytes;
+        pos += e->span;
+    }
+    return NULL;
+}

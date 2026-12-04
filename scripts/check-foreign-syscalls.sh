@@ -3,10 +3,7 @@
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SPACE_DIR="$(dirname "$SCRIPT_DIR")"
-source "$SCRIPT_DIR/inauguration-dir.sh"
-INAUG_DIR="$(inauguration_dir "$SPACE_DIR")"
 BUILD_DIR="${BUILD_DIR:-/tmp/space-foreign-syscalls}"
-IN="${IN:-$INAUG_DIR/in-cli/target/release/in}"
 NASM="${NASM:-nasm}"
 SERIAL_BASE="$BUILD_DIR/serial"
 SERIAL_LOG="$BUILD_DIR/serial.log"
@@ -25,11 +22,7 @@ cleanup() {
   rm -f "$SERIAL_BASE.in" "$SERIAL_BASE.out" "$PIDFILE"
 }
 trap cleanup EXIT
-[ -x "$IN" ] || cargo build --release -q --manifest-path "$INAUG_DIR/in-cli/Cargo.toml"
-"$NASM" -f bin "$SPACE_DIR/boot/multiboot.asm" -o "$BUILD_DIR/trampoline.bin"
-"$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
-  --trampoline "$BUILD_DIR/trampoline.bin" --target native \
-  --target-triple x86_64-unknown-none --linkage static-lib --out "$BUILD_DIR/kernel.bin"
+KERNEL_BIN="$(bash "$SCRIPT_DIR/select-kernel.sh" "$BUILD_DIR")"
 run_fixture() {
 ABI="$1"
 FIXTURE="$2"
@@ -38,7 +31,7 @@ EXPECTED="$4"
 KIND="${5:-serial}"
 SERIAL_LOG="$BUILD_DIR/$FIXTURE-serial.log"
 "$NASM" -I "$SPACE_DIR/fixtures/" -f bin "$SPACE_DIR/fixtures/$FIXTURE.asm" -o "$BUILD_DIR/fixture.bin"
-python3 - "$BUILD_DIR" "$ABI" "$KIND" <<'PY'
+python3 - "$BUILD_DIR" "$ABI" "$KIND" "$KERNEL_BIN" <<'PY'
 from pathlib import Path
 import struct
 import sys
@@ -52,7 +45,8 @@ if sys.argv[2] == 'linux':
     assert struct.unpack_from('<II6Q', image, 64) == (1, 5, 0, 0x280000, 0x280000, 4096, 4096, 4096)
 elif sys.argv[2] == 'darwin':
     assert struct.unpack_from('<8I', image) == (0xfeedfacf, 0x1000007, 3, 2, 2, 96, 1, 0)
-    assert struct.unpack_from('<II16s4Q4I', image, 32) == (0x19, 72, b'__TEXT'+bytes(10), 0x280000, 4096, 0, 4096, 5, 5, 0, 0)
+    base = 0x40000000 if sys.argv[3] == 'mach' else 0x280000
+    assert struct.unpack_from('<II16s4Q4I', image, 32) == (0x19, 72, b'__TEXT'+bytes(10), base, 4096, 0, 4096, 5, 5, 0, 0)
     assert struct.unpack_from('<IIQQ', image, 104) == (0x80000028, 24, 128, 0)
 else:
     assert image[:2] == b'MZ'
@@ -70,7 +64,7 @@ else:
         assert struct.unpack_from('<3Q', image, 0x880) == (0x920, 0x940, 0)
 if sys.argv[2] != 'windows':
     assert b'\x0f\x05' in image[128:]
-kernel = (build / 'kernel.bin').read_bytes()
+kernel = Path(sys.argv[4]).read_bytes()
 assert len(kernel) <= 0x180000, 'kernel overlaps foreign fixture'
 (build / 'combined.bin').write_bytes(kernel + bytes(0x180000-len(kernel)) + image)
 PY
@@ -112,10 +106,11 @@ elif [ "$KIND" = serial ]; then
   [ "$(grep -cxF "$ABI: hardware syscall hello" "$SERIAL_LOG")" = 2 ]
 fi
 grep -qF 'halting on request' "$SERIAL_LOG"
-echo "PASS: $ABI foreign $KIND I/O (error ABI, output, exit 42, shell resumes)"
+echo "PASS: $FIXTURE: $EXPECTED (twice, shell resumes)"
 cleanup
 CATPID=""
 }
+run_fixture darwin darwin-mach-client darwinmach 'darwin: Mach client exit (granted, ungranted): 42, 43' mach
 run_fixture linux linux-syscall-elf linuxsyscall 'linux: syscall ELF exit status 42'
 run_fixture darwin darwin-syscall-macho darwinsyscall 'darwin: syscall Mach-O exit status 42'
 run_fixture windows windows-import-pe windowspe 'windows: PE import exit status 42'
@@ -126,3 +121,303 @@ run_fixture linux linux-fileio-return-elf linuxfileio 'foreign: file I/O exit st
 run_fixture darwin darwin-fileio-return-macho darwinfileio 'foreign: file I/O exit status 42' file
 
 run_fixture linux linux-unix-stream-elf localstream 'local-stream: exit 42' stream
+
+source "$SCRIPT_DIR/darwin-providers.sh"
+build_darwin_providers "$BUILD_DIR"
+
+# This is an SDK-linked BSD utility, not an assembly syscall fixture. Its
+# optimized paper-tape loop uses SSE4.1, hence the explicit guest CPU.
+run_linked() {
+local label=$1 image=$2 input=$3
+shift 3
+python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/linked.bin" \
+  "20:$image" "$@"
+SERIAL_LOG="$BUILD_DIR/$label-serial.log"
+: > "$SERIAL_LOG"
+mkfifo "$SERIAL_BASE.in" "$SERIAL_BASE.out"
+qemu-system-x86_64 -cpu "${linked_cpu:-Nehalem}" -kernel "$BUILD_DIR/linked.bin" -m 512M -no-reboot \
+  -display none -serial "pipe:$SERIAL_BASE" -pidfile "$PIDFILE" -daemonize
+timeout 40 cat "$SERIAL_BASE.out" > "$SERIAL_LOG" &
+CATPID=$!
+for _ in $(seq 1 300); do
+  grep -qF 'space> ' "$SERIAL_LOG" && break
+  sleep 0.1
+done
+grep -qF 'space> ' "$SERIAL_LOG"
+printf '%bhalt\n' "$input" > "$SERIAL_BASE.in"
+for _ in $(seq 1 100); do
+  grep -qF 'halting on request' "$SERIAL_LOG" && break
+  sleep 0.1
+done
+grep -qF 'halting on request' "$SERIAL_LOG"
+cleanup
+CATPID=""
+}
+libsystem="21:$BUILD_DIR/libsystem.bin"
+leaf="$SPACE_DIR/fixtures/darwin-bundle-dylib/ArithmeticProbe.app"
+run_linked no-bundled-dylib "$leaf/Contents/MacOS/ArithmeticProbe" 'darwinrun probe\n' "$libsystem"
+grep -qxF 'darwin: cannot bind library @rpath/Arithmetic.framework/Versions/A/Arithmetic' "$SERIAL_LOG"
+if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
+run_linked bundled-dylib "$leaf" 'darwinrun probe\ndarwinrun probe Guest\n' "$libsystem"
+grep -qxF 'bac858f5' "$SERIAL_LOG" && grep -qxF '509cc37a' "$SERIAL_LOG" || exit 1
+[[ $(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG") = 2 ]]
+echo 'PASS: SDK client calls its bundled Mach-O dylib on both launches; standalone executable refused'
+rect="$SPACE_DIR/fixtures/darwin-bundle-import/RectProbe.app"
+run_linked missing-nested-provider "$rect" 'darwinrun probe\n' "$libsystem"
+grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics' "$SERIAL_LOG"
+if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
+run_linked bundled-got "$rect" 'darwinrun probe\ndarwinrun probe Guest\n' "$libsystem" "22:$BUILD_DIR/coregraphics.bin"
+grep -qxF 'c1c43225' "$SERIAL_LOG" && grep -qxF '64184d93' "$SERIAL_LOG" || exit 1
+[[ $(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG") = 2 ]]
+echo 'PASS: bundled framework reads CGRectNull through its own nonlazy import; missing provider refused'
+jsclient="$SPACE_DIR/fixtures/darwin-javascriptcore/javascriptcore.macho"
+run_linked absent-jsc "$jsclient" 'darwinrun js\n' "$libsystem"
+grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore' "$SERIAL_LOG"
+if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
+if [[ -n ${MQUICKJS_DIR:-} ]]; then
+  run_linked javascriptcore "$jsclient" 'darwinrun js\ndarwinrun js\n' "$libsystem" "32:$BUILD_DIR/javascriptcore.bin"
+  [[ $(grep -cxF 'JavaScriptCore: PASS' "$SERIAL_LOG") = 2 && $(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG") = 2 ]]
+  echo 'PASS: JavaScriptCore C client evaluates with persistent state, handles a thrown value, releases and relaunches'
+  run_linked javascriptcore-objc "$SPACE_DIR/fixtures/darwin-javascriptcore/javascriptcore-objc.macho" 'darwinrun js\ndarwinrun js\n' \
+    "$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc.bin" "29:$BUILD_DIR/corefoundation.bin" "32:$BUILD_DIR/javascriptcore.bin"
+  [[ $(grep -cxF 'JavaScriptCore ObjC: PASS' "$SERIAL_LOG") = 2 && $(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG") = 2 ]]
+  echo 'PASS: macOS JSContext dispatch evaluates NSString scripts and exposes the thrown JSValue'
+  # The engine body is executable, but import targets must still be in its header page.
+  cp "$BUILD_DIR/javascriptcore.bin" "$BUILD_DIR/bad-jsc.bin"
+  printf '\000\020\000\000' | dd of="$BUILD_DIR/bad-jsc.bin" bs=1 seek=20 conv=notrunc status=none
+  run_linked bad-jsc "$jsclient" 'darwinrun js\n' "$libsystem" "32:$BUILD_DIR/bad-jsc.bin"
+  grep -qxF 'darwin: unresolved symbol or unsupported fixup' "$SERIAL_LOG"
+  if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
+else
+  echo 'SKIP: JavaScriptCore execution (set MQUICKJS_DIR to its source checkout); missing-provider refusal tested'
+fi
+run_linked ppt "$SPACE_DIR/fixtures/darwin-cli/ppt.macho" 'darwinrun ppt A B\ndarwinrun ppt\n\000\377\004' "$libsystem"
+python3 - "$SERIAL_LOG" <<'PY'
+from pathlib import Path
+import sys
+
+expected = b'''space> darwinrun ppt A B
+___________
+| o   .  o|
+| o   . o |
+___________
+darwin: process exit 0
+space> darwinrun ppt
+___________
+|     .   |
+|ooooo.ooo|
+___________
+darwin: process exit 0
+space> halt
+  halting on request
+'''
+log = Path(sys.argv[1]).read_bytes()
+if not log.endswith(expected):
+    sys.exit(f'FAIL: macOS ppt serial transcript: {log[-1024:]!r}')
+print('PASS: macOS ppt: argv, binary stdin, EOF, exit 0 twice, shell resumes')
+PY
+
+run_linked memory "$SPACE_DIR/fixtures/darwin-memory/memory.macho" \
+  'darwinrun memory\ndarwinrun memory overflow\ndarwinrun memory\n' "$libsystem"
+[ "$(grep -cxF 'Darwin memory: PASS' "$SERIAL_LOG")" = 2 ]
+[ "$(grep -F 'darwin: process exit' "$SERIAL_LOG")" = "$(printf 'darwin: process exit %s\n' 0 127 0)" ]
+echo 'PASS: macOS memory operations; oversized fortified fill terminates the guest, relaunch succeeds'
+
+linked_cpu=Nehalem,+rdrand run_linked blocks "$SPACE_DIR/fixtures/darwin-blocks/blocks.macho" \
+  'darwinrun blocks\ndarwinrun blocks oversized\ndarwinrun blocks leave\ndarwinrun blocks leave\ndarwinrun blocks byref\ndarwinrun blocks\n' "$libsystem"
+[ "$(grep -cxF 'Darwin blocks: PASS' "$SERIAL_LOG")" = 2 ]
+grep -qxF 'Darwin blocks: oversized refused' "$SERIAL_LOG"
+[ "$(grep -cxF 'Darwin blocks: heap left dirty' "$SERIAL_LOG")" = 2 ]
+[ "$(grep -F 'darwin: process exit' "$SERIAL_LOG")" = "$(printf 'darwin: process exit %s\n' 0 0 0 0 127 0)" ]
+echo 'PASS: escaping nested Blocks, heap reuse, exhaustion, byref refusal and relaunch'
+
+context="$SPACE_DIR/fixtures/darwin-context/context.macho"
+linked_cpu=Nehalem,-rdrand run_linked no-rng "$context" 'darwinrun context\n' "$libsystem"
+grep -qxF 'darwin: unresolved symbol or unsupported fixup' "$SERIAL_LOG"
+if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
+linked_cpu=Nehalem,+rdrand run_linked context "$context" \
+  'darwinrun context\ndarwinrun context abort\ndarwinrun context stack\ndarwinrun context test\ndarwinrun context\n' "$libsystem"
+[ "$(grep -cxF 'Darwin nonlocal jumps and readonly guard: PASS' "$SERIAL_LOG")" = 2 ]
+[ "$(grep -F 'darwin: process exit' "$SERIAL_LOG")" = "$(printf 'darwin: process exit %s\n' 0 127 127 127 0)" ]
+echo 'PASS: protected macOS client refuses missing RNG; nested jumps, read-only guard, three fatal exits and relaunch'
+
+geometry="$SPACE_DIR/fixtures/darwin-geometry/geometry.macho"
+run_linked geometry "$geometry" 'darwinrun geometry\ndarwinrun geometry\n' "$libsystem" "22:$BUILD_DIR/coregraphics.bin"
+[ "$(grep -cxF 'CGRect geometry: PASS' "$SERIAL_LOG")" = 2 ]
+[ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
+run_linked missing-provider "$geometry" 'darwinrun geometry\n' "$libsystem"
+grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics' "$SERIAL_LOG"
+if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
+
+# The same names still exist, but their library ordinals now name the wrong
+# providers. A flat lookup would silently run this image.
+python3 - "$geometry" "$BUILD_DIR/wrong-library.macho" <<'PY'
+from pathlib import Path
+import struct
+import sys
+
+blob = bytearray(Path(sys.argv[1]).read_bytes())
+ncmds, cmdbytes = struct.unpack_from('<II', blob, 16)
+commands, deps, pos = [], [], 32
+for i in range(ncmds):
+    cmd, length = struct.unpack_from('<II', blob, pos)
+    if cmd == 12:
+        deps.append(i)
+    commands.append(blob[pos:pos + length])
+    pos += length
+a, b = deps
+commands[a], commands[b] = commands[b], commands[a]
+assert pos == 32 + cmdbytes
+blob[32:pos] = b''.join(commands)
+Path(sys.argv[2]).write_bytes(blob)
+PY
+run_linked wrong-library "$BUILD_DIR/wrong-library.macho" 'darwinrun geometry\n' "$libsystem" "22:$BUILD_DIR/coregraphics.bin"
+grep -qxF 'darwin: unresolved symbol or unsupported fixup' "$SERIAL_LOG"
+if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
+echo 'PASS: two-library macOS client; absent provider and incorrect ordinals denied before entry'
+
+arm="$SPACE_DIR/fixtures/darwin-armv6-exit.macho"
+run_linked arm "$arm" 'darwinrun arm\ndarwinrun arm\n'
+[ "$(grep -cxF 'darwin: interpreted ARM exit 42' "$SERIAL_LOG")" = 2 ]
+echo 'PASS: interpreted ARMv6 Mach-O twice, no x86 user library'
+
+run_linked objc "$SPACE_DIR/fixtures/darwin-objc/objc.macho" \
+  'darwinrun objc DerivedInsetProbe\ndarwinrun objc missing\ndarwinrun objc missingrect\ndarwinrun objc\n' \
+  "$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc.bin"
+python3 - "$SERIAL_LOG" <<'PY'
+from pathlib import Path
+import sys
+
+expected = '''space> darwinrun objc DerivedInsetProbe
+Foundation and ObjC: PASS
+darwin: process exit 0
+space> darwinrun objc missing
+darwin: process exit 127
+space> darwinrun objc missingrect
+darwin: process exit 127
+space> darwinrun objc
+Foundation and ObjC: PASS
+darwin: process exit 0
+space> halt
+  halting on request
+'''
+if not Path(sys.argv[1]).read_text().endswith(expected):
+    sys.exit('FAIL: unexpected Foundation/Objective-C guest transcript')
+print('PASS: Foundation inset, named class lookup, scalar and structure-return super sends; missing selectors exit 127; relaunch succeeds')
+PY
+
+execpath="$SPACE_DIR/fixtures/darwin-execpath/execpath.macho"
+run_linked standalone-path "$execpath" 'darwinrun alias /execpath.macho\n' "$libsystem"
+grep -qxF 'Executable path: PASS' "$SERIAL_LOG"
+grep -qxF 'darwin: process exit 0' "$SERIAL_LOG"
+bundle="$BUILD_DIR/Renamed.app"
+mkdir -p "$bundle/Contents/MacOS"
+cp "$execpath" "$bundle/Contents/MacOS/Probe"
+printf '%s\n' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Probe</string></dict></plist>' > "$bundle/Contents/Info.plist"
+run_linked bundle-path "$bundle" 'darwinrun alias /Applications/Renamed.app/Contents/MacOS/Probe\n' "$libsystem"
+grep -qxF 'Executable path: PASS' "$SERIAL_LOG"
+grep -qxF 'darwin: process exit 0' "$SERIAL_LOG"
+echo 'PASS: one Mach-O, standalone and renamed bundle paths; dyld API and apple vector agree independently of argv[0]'
+
+client="$SPACE_DIR/fixtures/darwin-main-bundle/main-bundle.macho"
+foundation=("$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc.bin")
+run_linked foundation-path "$client" 'darwinrun alias\n' "${foundation[@]}"
+grep -A1 -xF '/main-bundle.macho' "$SERIAL_LOG" | cmp - <(printf '/main-bundle.macho\ndarwin: process exit 0\n')
+bundle="$BUILD_DIR/Renamed 🚀.app"
+mkdir -p "$bundle/Contents/MacOS"
+cp "$client" "$bundle/Contents/MacOS/Probe"
+cp "$BUILD_DIR/Renamed.app/Contents/Info.plist" "$bundle/Contents/Info.plist"
+run_linked foundation-bundle "$bundle" 'darwinrun alias\ndarwinrun another\n' "${foundation[@]}"
+[ "$(grep -cxF '/Applications/Renamed 🚀.app/Contents/MacOS/Probe' "$SERIAL_LOG")" = 2 ]
+[ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
+echo 'PASS: stock NSBundle client resolves its executable and UTF-16 length independently of argv[0]'
+
+run_linked literal-strings "$SPACE_DIR/fixtures/darwin-constant-strings/constant-strings.macho" \
+  'darwinrun literals\ndarwinrun literals cache-limit\ndarwinrun literals cache-limit reverse\ndarwinrun literals out-of-range\ndarwinrun literals\n' \
+  "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun literals$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun literals' 'constant strings ok' 'darwin: process exit 0' \
+  'space> darwinrun literals cache-limit' 'constant strings cache-limit ok' 'darwin: process exit 0' \
+  'space> darwinrun literals cache-limit reverse' 'constant strings cache-limit ok' 'darwin: process exit 0' \
+  'space> darwinrun literals out-of-range' 'darwin: process exit 127' \
+  'space> darwinrun literals' 'constant strings ok' 'darwin: process exit 0' 'space> halt')
+echo 'PASS: Objective-C literal strings preserve UTF-16 units and UTF-8 bytes; out-of-range access stops the guest'
+
+bundle="$BUILD_DIR/Reader.app"
+resource="/Applications/Reader.app/Contents/Resources/Base.lproj/Menu.nib"
+mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources/Base.lproj"
+cp "$SPACE_DIR/fixtures/darwin-bundle-read/bundle-read.macho" "$bundle/Contents/MacOS/Reader"
+printf '%s\n' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Reader</string><key>NSMainNibFile</key><string>Menu</string></dict></plist>' > "$bundle/Contents/Info.plist"
+python3 -c 'import sys; sys.stdout.buffer.write(bytes(range(256))*19 + b"\x07\0end")' > "$bundle/Contents/Resources/Base.lproj/Menu.nib"
+run_linked bundle-read "$bundle" "darwinrun alias $resource /absent\ndarwinrun again $resource /absent\n" "$libsystem"
+[ "$(grep -cxF d57318df "$SERIAL_LOG")" = 2 ]
+[ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
+echo 'PASS: macOS client reads exact declared bundle bytes twice and rejects an absent resource'
+
+resources=/Applications/Reader.app/Contents/Resources
+printf hello > "$bundle/Contents/Resources/Data"
+printf private > "$bundle/Contents/Resources/Omitted"
+run_linked bundle-files "$bundle" "darwinrun read $resource $resources/Data $resources/Omitted\n" \
+  "$libsystem" --bundle-resource Data
+grep -A2 -xF d57318df "$SERIAL_LOG" | cmp - <(printf 'd57318df\n4f9f2cab\ndarwin: process exit 0\n')
+echo 'PASS: distinct bundle files have independent bytes; unselected sibling and writes denied'
+
+run_linked appkit "$SPACE_DIR/fixtures/darwin-appkit/appkit.macho" 'darwinrun appkit\ndarwinrun again\n' \
+  "$libsystem" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit.bin"
+[ "$(grep -cxF 'AppKit delegate: PASS' "$SERIAL_LOG")" = 2 ]
+[ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
+echo 'PASS: SDK AppKit client binds NSApplication, sets and clears its delegate, and relaunches with no delegate'
+
+run_linked objc-root "$SPACE_DIR/fixtures/darwin-objc-root/root.macho" \
+  'darwinrun root\ndarwinrun root arena\ndarwinrun root arena\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+grep -qxF 'NSObject alloc/init: PASS' "$SERIAL_LOG"
+grep -qxF 'NSObject construction and identity: PASS' "$SERIAL_LOG"
+[ "$(grep -cxF 'NSObject arena: PASS' "$SERIAL_LOG")" = 2 ]
+[ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 3 ]
+echo 'PASS: NSObject construction, class identity, separate ivars, allocation exhaustion and relaunch'
+
+cp "$SPACE_DIR/fixtures/darwin-nib-delegate/nib.macho" "$bundle/Contents/MacOS/Reader"
+python3 "$SPACE_DIR/fixtures/darwin-nib-delegate/make-nib.py" > "$bundle/Contents/Resources/Base.lproj/Menu.nib"
+run_linked nib-delegate "$bundle" "darwinrun nib $resource\n" \
+  "$libsystem" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit.bin"
+grep -qxF 'OutletProbe' "$SERIAL_LOG"
+grep -qxF 'Nib delegate: PASS' "$SERIAL_LOG"
+grep -qxF 'darwin: process exit 0' "$SERIAL_LOG"
+echo 'PASS: root delegate resolved from keyed nib graph, instantiated and messaged in guest'
+
+run_linked axvalue "$SPACE_DIR/fixtures/darwin-axvalue/axvalue.macho" 'darwinrun axvalue\ndarwinrun axvalue\n' \
+  "$libsystem" "28:$BUILD_DIR/applicationservices.bin" "29:$BUILD_DIR/corefoundation.bin"
+[ "$(grep -cxF 'AXValue: PASS' "$SERIAL_LOG")" = 2 ]
+[ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
+echo 'PASS: macOS AXValue payloads, type mismatch, retain and release under repeated allocation'
+
+run_linked carbon "$SPACE_DIR/fixtures/darwin-carbon-event/event.macho" 'darwinrun event\ndarwinrun event\n' \
+  "$libsystem" "30:$BUILD_DIR/carbon.bin"
+[ "$(grep -cxF 'Carbon event: PASS' "$SERIAL_LOG")" = 2 ]
+[ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
+echo 'PASS: macOS client creates, reads, replaces and releases process-local Carbon event values'
+
+run_linked key-layout "$SPACE_DIR/fixtures/darwin-key-layout/key-layout.macho" 'darwinrun keys\ndarwinrun keys\n' \
+  "$libsystem" "31:$BUILD_DIR/coreservices.bin"
+[ "$(grep -cxF 'Key layout: PASS' "$SERIAL_LOG")" = 2 ]
+[ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
+echo 'PASS: macOS client translates display keys using its own keyboard layout tables'
+
+quartz="$SPACE_DIR/fixtures/darwin-quartzcore/quartzcore.macho"
+run_linked quartz-missing-foundation "$quartz" 'darwinrun transitions\n' \
+  "$libsystem" "24:$BUILD_DIR/libobjc.bin" "33:$BUILD_DIR/quartzcore.bin"
+grep -qxF 'darwin: missing QuartzCore runtime dependency' "$SERIAL_LOG"
+if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
+run_linked quartzcore "$quartz" 'darwinrun transitions\ndarwinrun transitions custom\ndarwinrun transitions\n' \
+  "$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc.bin" "33:$BUILD_DIR/quartzcore.bin"
+[[ $(grep -cxF 'QuartzCore CATransition: PASS' "$SERIAL_LOG") = 2 && $(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG") = 2 ]]
+grep -qxF 'darwin: process exit 127' "$SERIAL_LOG"
+echo 'PASS: macOS CATransition factories, independent properties, NSString constants and relaunch'
+
+queue="$SPACE_DIR/fixtures/darwin-iokit/data-queue.macho"
+run_linked missing-iokit "$queue" 'darwinrun queue\n' "$libsystem"
+grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/IOKit.framework/Versions/A/IOKit' "$SERIAL_LOG"
+if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
+run_linked iokit "$queue" 'darwinrun queue\ndarwinrun queue\n' "$libsystem" "35:$BUILD_DIR/iokit.bin"
+[[ $(grep -cxF 'IODataQueue: PASS' "$SERIAL_LOG") = 2 && $(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG") = 2 ]]
+echo 'PASS: macOS IOKit queue peek, dequeue, short buffer, discard, wrap and relaunch'

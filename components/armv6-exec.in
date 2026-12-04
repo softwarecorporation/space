@@ -1,0 +1,95 @@
+package space.kernel
+
+// A32 reads r15 as the current guest instruction address plus two words.
+fn armv6-operand(regs: Int, index: Int, pc: Int) -> Int {
+  if index == 15 { return (pc + 8) & 0xFFFFFFFF }
+  return load32(regs + index * 4)
+}
+
+// Caller supplies disjoint host backing for RX text, RW stack and 16 register
+// words, and disjoint 32-bit guest ranges for the two mapped regions. Guest
+// addresses never address host memory directly. Only text can be fetched.
+// Return 1 after advancing past SVC, or stop before the next instruction:
+// -1 unsupported encoding, -2 invalid fetch, -3 no budget, -4 invalid data access.
+fn armv6-run(text: Int, base: Int, size: Int, regs: Int, stack: Int, stack-base: Int, stack-size: Int, budget: Int) -> Int {
+  if base < 0 || base > 0xFFFFFFFF || size < 4 || size > 0x100000000 - base { return -2 }
+  let remaining = budget
+  while remaining > 0 {
+    let pc = load32(regs + 60)
+    let off = pc - base
+    if (pc & 3) != 0 || off < 0 || off > size - 4 { return -2 }
+    let insn = load32(text + off)
+    if (insn >> 28) != 14 { return -1 }
+
+    let rn = (insn >> 16) & 15
+    let rd = (insn >> 12) & 15
+    let dest = regs + rd * 4
+    let next = pc + 4
+    if ((insn >> 24) & 15) == 15 {
+      store32(regs + 60, next)
+      return 1
+    } else if ((insn >> 25) & 7) == 5 {
+      // B / BL: sign-extend imm24 before scaling, relative to guest pc+8.
+      let disp = insn & 0xFFFFFF
+      if disp >= 0x800000 { disp = disp - 0x1000000 }
+      if (insn & 0x1000000) != 0 { store32(regs + 56, next) }
+      next = pc + 8 + disp * 4
+    } else if ((insn >> 26) & 3) == 1 {
+      // Immediate offset (I=W=0). Post-index accesses the old base and
+      // writes back only after a valid transfer. No PC or aliased writeback.
+      if (insn & 0x02200000) != 0 || rd == 15 { return -1 }
+      let post = (insn & 0x01000000) == 0
+      if post && (rn == 15 || rn == rd) { return -1 }
+      let delta = insn & 0xFFF
+      if (insn & 0x800000) == 0 { delta = 0 - delta }
+      let address = armv6-operand(regs, rn, pc)
+      let adjusted = address + delta
+      if !post { address = adjusted }
+      let width = 4
+      if (insn & 0x400000) != 0 { width = 1 }
+      if width == 4 && (address & 3) != 0 { return -4 }
+      let reading = (insn >> 20) & 1
+      let host = 0
+      if address >= stack-base && address - stack-base <= stack-size - width {
+        host = stack + (address - stack-base)
+      } else if reading != 0 && address >= base && address - base <= size - width {
+        host = text + (address - base)
+      } else { return -4 }
+      if reading != 0 {
+        let value = 0
+        if width == 4 { value = load32(host) } else { value = load8(host) }
+        store32(dest, value)
+      } else {
+        let value = load32(dest)
+        if width == 4 { store32(host, value) }
+        else { store8(host, value) }
+      }
+      if post { store32(regs + rn * 4, adjusted) }
+    } else if ((insn >> 26) & 3) == 0 {
+      let opcode = (insn >> 21) & 15
+      if (insn & 0x100000) != 0 || rd == 15 { return -1 }
+      let value = 0
+      if (insn & 0x2000000) != 0 {
+        // ARM modified immediate: rotate imm8 right by an even bit count.
+        let imm = insn & 255
+        let rot = ((insn >> 8) & 15) * 2
+        value = ((imm >> rot) | (imm << (32 - rot))) & 0xFFFFFFFF
+      } else {
+        // Register operand with immediate LSL (including an unshifted Rm).
+        if (insn & 0x70) != 0 || opcode == 14 { return -1 }
+        value = armv6-operand(regs, insn & 15, pc) << ((insn >> 7) & 31)
+      }
+      let lhs = armv6-operand(regs, rn, pc)
+      if opcode == 2 { value = lhs - value }
+      else if opcode == 4 { value = lhs + value }
+      else if opcode == 14 { value = lhs & (value ^ 0xFFFFFFFF) }
+      else if opcode != 13 || rn != 0 { return -1 }
+      store32(dest, value)
+    } else {
+      return -1
+    }
+    store32(regs + 60, next)
+    remaining = remaining - 1
+  }
+  return -3
+}

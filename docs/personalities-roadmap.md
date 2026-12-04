@@ -13,6 +13,10 @@ output, read-only file I/O, and exit back to the shell. See the current
 [trusted fixture limits and checks](personalities.md#trusted-mach-o-fixture-path).
 These paths do not provide general application compatibility or process isolation.
 
+Separately, `darwinmach` runs a static x86_64 Mach-O at CPL3, with a bounded
+channel echo and BSD filesystem attributes. See the [tested fixture boundary](personalities.md#darwin-user-mode-message-and-filesystem-fixture)
+and the [iOS/macOS contract map and app-level acceptance tests](hakios-personality-contracts.md).
+
 ## Historical translator snapshot (2026-07-15)
 
 | Personality | Files | Approx LOC | Call surface | QEMU check |
@@ -154,8 +158,12 @@ Seek, rename, mkdir/chdir/getcwd, GetFileSize/fstat, pids/tids.
 
 ### M5 — Binary loaders (far)
 - Windows: PE/COFF load into domain + ntdll-shaped entry (not full kernel32)
-- Darwin: trusted single-segment Mach-O fixture path implemented; general mapping,
-  process entry and dyld remain missing
+- Darwin: trusted single-segment fixture plus a [CPL3 linked console path](personalities.md#running-a-linked-macos-console-executable)
+  for a thin Intel `LC_MAIN` binary using classic bindings. General dylib
+  loading, framework initialization and GUI events remain missing. A bounded
+  [A32 interpreter](personalities.md#crossing-a-cpu-boundary-without-a-guest-os)
+  runs a static ARMv6 exit fixture; device apps still need memory, a larger
+  instruction set, and ARM-specific process startup and linking.
 - ReactOS-inspired: separate “Native” vs “subsystem” layers in docs + code layout
 
 ### M6 — Subsystem fidelity (multi-year)

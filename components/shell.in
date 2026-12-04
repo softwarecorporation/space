@@ -24,7 +24,7 @@ fn shell(port: Int) -> void {
     if shell-try-pipe(port) != 0 {
     } else if shell-try-redir(port) != 0 {
     } else if line-eq("help") != 0 {
-      serial-write-cstr(port, "help verbose quiet selftest status mem ticks ps kill test det domain chan cap pci net netstat nvme udpsend tcp dhcp dns snapshot spawn restore map sci hello uecho apps runapp exec load_sci run fault divzero echo echo>file echo|cat peek poke proc format ls cd pwd mkdir rmdir rm cat write read mv stat edit libc vfs usb linux linuxelf linuxsyscall linuxfileio darwin darwinmacho darwinsyscall darwinfileio windows windowspe windowsfileio fetch syscall uptime time fb fb test font desktop bench display dsp test comp halt up/down=hist")
+      serial-write-cstr(port, "help verbose quiet selftest status mem ticks ps kill test det domain chan cap pci net netstat nvme udpsend tcp dhcp dns snapshot spawn restore map sci hello uecho apps runapp exec load_sci run fault divzero echo echo>file echo|cat peek poke proc format ls cd pwd mkdir rmdir rm cat write read mv stat edit libc vfs usb linux linuxelf linuxsyscall linuxfileio darwin darwinmacho darwinmach darwinsyscall darwinfileio windows windowspe windowsfileio fetch syscall uptime time fb fb test font desktop bench display dsp test comp halt up/down=hist")
       serial-nl(port)
     } else if line-eq("verbose") != 0 {
       boot-quiet = 0
@@ -486,6 +486,10 @@ fn shell(port: Int) -> void {
       darwin-syscall-demo(port)
     } else if line-eq("darwinmacho") != 0 {
       darwin-macho-demo(port)
+    } else if line-eq("darwinmach") != 0 {
+      darwin-mach-demo(port)
+    } else if line-prefix("darwinrun ") >= 0 {
+      darwin-linked-command(port, line + line-prefix("darwinrun "))
     } else if line-eq("darwin") != 0 {
       darwin-demo(port)
     } else if line-eq("windows") != 0 {

@@ -1,5 +1,7 @@
 package space.kernel
 
+import "darwin-attributes.in"
+
 // Darwin personality (Mach + BSD subset demo only).
 // Honest: not full XNU. Maps classic BSD/xnu syscall numbers onto Space VFS/process.
 // Userland OS personality on Darwin is mostly BSD syscalls (syscalls.master), not raw Mach
@@ -51,6 +53,7 @@ const DARWIN-SYS-FSTAT = 189
 const DARWIN-SYS-GETCWD = 192
 const DARWIN-SYS-MMAP = 197
 const DARWIN-SYS-LSEEK = 199
+const DARWIN-SYS-GETATTRLIST = 220
 const DARWIN-SEEK-SET = 0
 const DARWIN-STAT-SIZE = 144
 const DARWIN-STAT-OFF-SIZE = 48
@@ -90,6 +93,10 @@ const DARWIN-EIO = -5
 const DARWIN-ECHILD = -10
 const DARWIN-EAGAIN = -35
 const DARWIN-ESPIPE = -29
+const DARWIN-EFAULT = -14
+const DARWIN-ENOTDIR = -20
+const DARWIN-ERANGE = -34
+const DARWIN-ENAMETOOLONG = -63
 
 // fcntl commands (minimal).
 const DARWIN-F-GETFD = 1
@@ -187,6 +194,9 @@ fn darwin-errno(vfs-rc: Int) -> Int {
   }
   if vfs-rc == -29 {
     return DARWIN-ESPIPE
+  }
+  if vfs-rc == DARWIN-EFAULT || vfs-rc == DARWIN-ENOTDIR || vfs-rc == DARWIN-ERANGE || vfs-rc == DARWIN-ENAMETOOLONG {
+    return vfs-rc
   }
   if vfs-rc == -38 || vfs-rc == DARWIN-ENOSYS {
     return DARWIN-ENOSYS
@@ -750,8 +760,8 @@ fn darwin-sys-recvfrom(fd: Int, buf: Int, len: Int) -> Int {
   return sock-recvfrom(fd, buf, len)
 }
 
-// BSD/Mach-ish dispatch. a0..a3 carry classic arg slots (open mode in a2, kill sig in a1).
-fn darwin-dispatch-call(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int) -> Int {
+// Trusted, kernel-linked translator, not the Mach-O hardware syscall allowlist.
+fn darwin-dispatch-call(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int, a4: Int) -> Int {
   if num >= DARWIN-SYSCALL-CLASS-UNIX && num < 0x3000000 {
     num = num - DARWIN-SYSCALL-CLASS-UNIX
     // Space-local Mach and errno shims are never class-tagged BSD calls.
@@ -849,6 +859,9 @@ fn darwin-dispatch-call(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int)
   if num == DARWIN-SYS-LSEEK {
     return darwin-sys-lseek(a0, a1, a2)
   }
+  if num == DARWIN-SYS-GETATTRLIST {
+    return darwin-sys-getattrlist(a0, a1, a2, a3, a4)
+  }
   if num == DARWIN-SYS-EXIT {
     return darwin-sys-exit(a0)
   }
@@ -872,7 +885,7 @@ fn darwin-dispatch-call(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int)
 
 // BSD errno discipline: every negative dispatch result lands in the per-personality
 // errno slot, readable through the __error() shim. Success never clears it.
-fn darwin-dispatch(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int) -> Int {
+fn darwin-dispatch5(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int, a4: Int) -> Int {
   if darwin-ready == 0 {
     darwin-init()
   }
@@ -883,12 +896,16 @@ fn darwin-dispatch(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int) -> I
     darwin-errno-last = a0
     return 0
   }
-  let rc = darwin-dispatch-call(port, num, a0, a1, a2, a3)
+  let rc = darwin-dispatch-call(port, num, a0, a1, a2, a3, a4)
   if rc < 0 {
     rc = darwin-errno(rc)
     darwin-errno-last = 0 - rc
   }
   return rc
+}
+
+fn darwin-dispatch(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int) -> Int {
+  return darwin-dispatch5(port, num, a0, a1, a2, a3, 0)
 }
 
 // errno number → short name, so serial logs are readable without a lookup table.
@@ -938,62 +955,159 @@ fn darwin-errno-name(err: Int) -> Int {
   return "EUNKNOWN"
 }
 
+fn darwin-demo-number(port: Int, label: Int, value: Int) -> void {
+  serial-write-cstr(port, label)
+  serial-write-dec-wide(port, value)
+  return
+}
+
+fn darwin-demo-number-line(port: Int, label: Int, value: Int) -> void {
+  darwin-demo-number(port, label, value)
+  serial-nl(port)
+  return
+}
+
+fn darwin-demo-call(port: Int, label: Int, call: Int, a0: Int, a1: Int) -> Int {
+  let rc = darwin-dispatch(port, call, a0, a1, 0, 0)
+  darwin-demo-number-line(port, label, rc)
+  return rc
+}
+
+fn darwin-demo-call1(port: Int, call: Int, arg: Int) -> Int {
+  return darwin-dispatch(port, call, arg, 0, 0, 0)
+}
+
+fn darwin-demo-close(port: Int, fd: Int) -> void {
+  darwin-demo-call1(port, DARWIN-SYS-CLOSE, fd)
+  return
+}
+
+fn darwin-demo-open(port: Int, path: Int, flags: Int) -> Int {
+  return darwin-dispatch(port, DARWIN-SYS-OPEN, path, flags, 0, 0)
+}
+
+fn darwin-demo-seed-file(port: Int, path: Int, text: Int) -> Int {
+  let fd = darwin-demo-open(port, path, DARWIN-O-CREAT | DARWIN-O-RDWR)
+  if fd >= 0 {
+    darwin-dispatch(port, DARWIN-SYS-WRITE, fd, text, strlen(text), 0)
+  }
+  return fd
+}
+
+fn darwin-demo-write(port: Int, label: Int, fd: Int, text: Int) -> void {
+  let count = strlen(text)
+  let rc = darwin-dispatch(port, DARWIN-SYS-WRITE, fd, text, count, 0)
+  darwin-demo-number(port, label, count)
+  darwin-demo-number-line(port, ") = ", rc)
+  return
+}
+
+fn darwin-demo-read(port: Int, label: Int, fd: Int, capacity: Int) -> Int {
+  let buf = alloc(capacity)
+  let count = darwin-dispatch(port, DARWIN-SYS-READ, fd, buf, capacity - 1, 0)
+  darwin-demo-number(port, label, count)
+  serial-write-cstr(port, " -> '")
+  let i = 0
+  while i < count {
+    serial-put(port, load8(buf + i))
+    i = i + 1
+  }
+  serial-write-cstr(port, "'\n")
+  return count
+}
+
+fn darwin-demo-stat(port: Int, label: Int, call: Int, target: Int) -> void {
+  let buf = alloc(DARWIN-STAT-SIZE)
+  let rc = darwin-dispatch(port, call, target, buf, 0, 0)
+  darwin-demo-number(port, label, rc)
+  if rc == 0 {
+    darwin-demo-number(port, ", st_size = ", load64(buf + DARWIN-STAT-OFF-SIZE))
+  }
+  serial-nl(port)
+  return
+}
+
+fn darwin-demo-getfd(port: Int, fd: Int) -> Int {
+  return darwin-dispatch(port, DARWIN-SYS-FCNTL, fd, DARWIN-F-GETFD, 0, 0)
+}
+
+fn darwin-demo-setfd(port: Int, fd: Int, flags: Int) -> Int {
+  return darwin-dispatch(port, DARWIN-SYS-FCNTL, fd, DARWIN-F-SETFD, flags, 0)
+}
+
+fn darwin-demo-set-getfd(port: Int, fd: Int, flags: Int) -> Int {
+  darwin-demo-setfd(port, fd, flags)
+  return darwin-demo-getfd(port, fd)
+}
+
+fn darwin-demo-call0(port: Int, call: Int) -> Int {
+  return darwin-demo-call1(port, call, 0)
+}
+
+fn darwin-demo-errno-line(port: Int, label: Int, err: Int) -> void {
+  darwin-demo-number(port, label, err)
+  serial-write-cstr(port, " (")
+  serial-write-cstr(port, darwin-errno-name(err))
+  serial-write-cstr(port, ")\n")
+  return
+}
+
+fn darwin-demo-report-errno(port: Int, label: Int) -> Int {
+  let err = darwin-demo-call0(port, DARWIN-SYS-ERRNO)
+  darwin-demo-errno-line(port, label, err)
+  return err
+}
+
+fn darwin-demo-kill-invalid(port: Int) -> Int {
+  return darwin-dispatch(port, DARWIN-SYS-KILL, 99999, SIGKILL, 0, 0)
+}
+
+fn darwin-demo-named-error(port: Int, label: Int, rc: Int, expected: Int, suffix: Int) -> void {
+  darwin-demo-number(port, label, rc)
+  if rc == expected { serial-write-cstr(port, suffix) }
+  serial-nl(port)
+  return
+}
+
+fn darwin-demo-verdict(port: Int, label: Int, passed: Bool) -> void {
+  serial-write-cstr(port, label)
+  if passed {
+    serial-write-cstr(port, " OK\n")
+  } else {
+    serial-write-cstr(port, " FAILED\n")
+  }
+  return
+}
+
 fn darwin-errno-demo(port: Int) -> void {
   let checks = 0
   let ok = 0
 
   // open(missing, O_RDONLY) → ENOENT.
-  darwin-dispatch(port, DARWIN-SYS-OPEN, "darwin-err-nosuch.txt", DARWIN-O-RDONLY, 0, 0)
-  let e1 = darwin-dispatch(port, DARWIN-SYS-ERRNO, 0, 0, 0, 0)
-  serial-write-cstr(port, "darwin: errno after open(missing) = ")
-  serial-write-dec-wide(port, e1)
-  serial-write-cstr(port, " (")
-  serial-write-cstr(port, darwin-errno-name(e1))
-  serial-write-cstr(port, ")")
-  serial-nl(port)
+  darwin-demo-open(port, "darwin-err-nosuch.txt", DARWIN-O-RDONLY)
   checks = checks + 1
-  if e1 == 0 - DARWIN-ENOENT {
+  if darwin-demo-report-errno(port, "darwin: errno after open(missing) = ") == 0 - DARWIN-ENOENT {
     ok = ok + 1
   }
 
   // read on an unopened fd → EBADF.
   let rbuf = alloc(16)
   darwin-dispatch(port, DARWIN-SYS-READ, 15, rbuf, 8, 0)
-  let e2 = darwin-dispatch(port, DARWIN-SYS-ERRNO, 0, 0, 0, 0)
-  serial-write-cstr(port, "darwin: errno after read(bad fd) = ")
-  serial-write-dec-wide(port, e2)
-  serial-write-cstr(port, " (")
-  serial-write-cstr(port, darwin-errno-name(e2))
-  serial-write-cstr(port, ")")
-  serial-nl(port)
   checks = checks + 1
-  if e2 == 0 - DARWIN-EBADF {
+  if darwin-demo-report-errno(port, "darwin: errno after read(bad fd) = ") == 0 - DARWIN-EBADF {
     ok = ok + 1
   }
 
   // kill on a pid that does not exist → ESRCH.
-  darwin-dispatch(port, DARWIN-SYS-KILL, 99999, SIGKILL, 0, 0)
-  let e3 = darwin-dispatch(port, DARWIN-SYS-ERRNO, 0, 0, 0, 0)
-  serial-write-cstr(port, "darwin: errno after kill(invalid) = ")
-  serial-write-dec-wide(port, e3)
-  serial-write-cstr(port, " (")
-  serial-write-cstr(port, darwin-errno-name(e3))
-  serial-write-cstr(port, ")")
-  serial-nl(port)
+  darwin-demo-kill-invalid(port)
   checks = checks + 1
-  if e3 == 0 - DARWIN-ESRCH {
+  if darwin-demo-report-errno(port, "darwin: errno after kill(invalid) = ") == 0 - DARWIN-ESRCH {
     ok = ok + 1
   }
 
   // Unknown syscall number → ENOSYS.
-  let unknown-rc = darwin-dispatch(port, 60000, 0, 0, 0, 0)
-  let e4 = darwin-dispatch(port, DARWIN-SYS-ERRNO, 0, 0, 0, 0)
-  serial-write-cstr(port, "darwin: errno after unknown syscall = ")
-  serial-write-dec-wide(port, e4)
-  serial-write-cstr(port, " (")
-  serial-write-cstr(port, darwin-errno-name(e4))
-  serial-write-cstr(port, ")")
-  serial-nl(port)
+  let unknown-rc = darwin-demo-call0(port, 60000)
+  let e4 = darwin-demo-report-errno(port, "darwin: errno after unknown syscall = ")
   checks = checks + 1
   if e4 == 78 && unknown-rc == -78 {
     ok = ok + 1
@@ -1006,19 +1120,16 @@ fn darwin-errno-demo(port: Int) -> void {
   }
 
   // A successful call must leave errno untouched (BSD semantics).
-  darwin-dispatch(port, DARWIN-SYS-GETPID, 0, 0, 0, 0)
-  let e5 = darwin-dispatch(port, DARWIN-SYS-ERRNO, 0, 0, 0, 0)
-  serial-write-cstr(port, "darwin: errno after getpid() = ")
-  serial-write-dec-wide(port, e5)
-  serial-nl(port)
+  darwin-demo-call0(port, DARWIN-SYS-GETPID)
+  let e5 = darwin-demo-call(port, "darwin: errno after getpid() = ", DARWIN-SYS-ERRNO, 0, 0)
   checks = checks + 1
   if e5 == e4 {
     ok = ok + 1
   }
 
   // Explicit reset through the shim.
-  darwin-dispatch(port, DARWIN-SYS-SETERRNO, 0, 0, 0, 0)
-  let e6 = darwin-dispatch(port, DARWIN-SYS-ERRNO, 0, 0, 0, 0)
+  darwin-demo-call0(port, DARWIN-SYS-SETERRNO)
+  let e6 = darwin-demo-call0(port, DARWIN-SYS-ERRNO)
   checks = checks + 1
   if e6 == 0 {
     ok = ok + 1
@@ -1026,22 +1137,22 @@ fn darwin-errno-demo(port: Int) -> void {
 
   // In-range but unopened descriptors must fail both fcntl flag commands.
   checks = checks + 1
-  if darwin-dispatch(port, DARWIN-SYS-FCNTL, 15, DARWIN-F-GETFD, 0, 0) == DARWIN-EBADF {
+  if darwin-demo-getfd(port, 15) == DARWIN-EBADF {
     if darwin-errno-last == 9 {
       ok = ok + 1
     }
   }
   checks = checks + 1
-  if darwin-dispatch(port, DARWIN-SYS-FCNTL, 15, DARWIN-F-SETFD, 1, 0) == DARWIN-EBADF {
+  if darwin-demo-setfd(port, 15, 1) == DARWIN-EBADF {
     if darwin-errno-last == 9 {
       ok = ok + 1
     }
   }
-  darwin-dispatch(port, DARWIN-SYS-SETERRNO, 0, 0, 0, 0)
+  darwin-demo-call0(port, DARWIN-SYS-SETERRNO)
 
   // Class-tagged BSD calls use the same handler and error translation.
   checks = checks + 1
-  if darwin-dispatch(port, 0x2000014, 0, 0, 0, 0) == current-task {
+  if darwin-demo-call0(port, 0x2000014) == current-task {
     ok = ok + 1
   }
   checks = checks + 1
@@ -1052,26 +1163,18 @@ fn darwin-errno-demo(port: Int) -> void {
   }
   // Other syscall classes and class-tagged local shims must not alias BSD calls.
   checks = checks + 1
-  if darwin-dispatch(port, 0x1000014, 0, 0, 0, 0) == -78 {
+  if darwin-demo-call0(port, 0x1000014) == -78 {
     ok = ok + 1
   }
   checks = checks + 1
-  if darwin-dispatch(port, 0x2001000, 0, 0, 0, 0) == -78 {
+  if darwin-demo-call0(port, 0x2001000) == -78 {
     ok = ok + 1
   }
-  darwin-dispatch(port, DARWIN-SYS-SETERRNO, 0, 0, 0, 0)
+  darwin-demo-call0(port, DARWIN-SYS-SETERRNO)
 
-  serial-write-cstr(port, "darwin: errno scenarios ")
-  serial-write-dec-wide(port, ok)
-  serial-write-cstr(port, "/")
-  serial-write-dec-wide(port, checks)
-  serial-nl(port)
-  if ok == checks {
-    serial-write-cstr(port, "darwin: errno consistency OK")
-  } else {
-    serial-write-cstr(port, "darwin: errno consistency FAILED")
-  }
-  serial-nl(port)
+  darwin-demo-number(port, "darwin: errno scenarios ", ok)
+  darwin-demo-number-line(port, "/", checks)
+  darwin-demo-verdict(port, "darwin: errno consistency", ok == checks)
   return
 }
 
@@ -1079,82 +1182,29 @@ fn darwin-demo(port: Int) -> void {
   if darwin-ready == 0 {
     darwin-init()
   }
-  serial-write-cstr(port, "darwin: Mach/BSD subset personality registered (not full XNU)")
-  serial-nl(port)
+  serial-write-cstr(port, "darwin: Mach/BSD subset personality registered (not full XNU)\n")
 
-  let msg = "  hello from darwin personality (write)\n"
-  let mlen = 0
-  while load8(msg + mlen) != 0 {
-    mlen = mlen + 1
-  }
-  let wrc = darwin-dispatch(port, DARWIN-SYS-WRITE, 1, msg, mlen, 0)
-  serial-write-cstr(port, "darwin: write(1, msg, ")
-  serial-write-dec-wide(port, mlen)
-  serial-write-cstr(port, ") = ")
-  serial-write-dec-wide(port, wrc)
-  serial-nl(port)
-
-  let pid = darwin-dispatch(port, DARWIN-SYS-GETPID, 0, 0, 0, 0)
-  serial-write-cstr(port, "darwin: getpid() = ")
-  serial-write-dec-wide(port, pid)
-  serial-nl(port)
+  darwin-demo-write(port, "darwin: write(1, msg, ", 1, "  hello from darwin personality (write)\n")
+  darwin-demo-call(port, "darwin: getpid() = ", DARWIN-SYS-GETPID, 0, 0)
 
   let fname = "darwin-hello.txt"
-  let fd = darwin-dispatch(port, DARWIN-SYS-OPEN, fname, DARWIN-O-CREAT | DARWIN-O-RDWR, 0, 0)
-  serial-write-cstr(port, "darwin: open(darwin-hello.txt, O_CREAT|O_RDWR) = ")
-  serial-write-dec-wide(port, fd)
-  serial-nl(port)
-
+  let fd = darwin-demo-call(port, "darwin: open(darwin-hello.txt, O_CREAT|O_RDWR) = ", DARWIN-SYS-OPEN, fname, DARWIN-O-CREAT | DARWIN-O-RDWR)
   if fd >= 0 {
-    let content = "darwin file content"
-    let clen = 0
-    while load8(content + clen) != 0 {
-      clen = clen + 1
-    }
-    let fwrc = darwin-dispatch(port, DARWIN-SYS-WRITE, fd, content, clen, 0)
-    serial-write-cstr(port, "darwin: write(fd, content, ")
-    serial-write-dec-wide(port, clen)
-    serial-write-cstr(port, ") = ")
-    serial-write-dec-wide(port, fwrc)
-    serial-nl(port)
-
-    darwin-dispatch(port, DARWIN-SYS-CLOSE, fd, 0, 0, 0)
-    serial-write-cstr(port, "darwin: close(fd) = 0")
-    serial-nl(port)
+    darwin-demo-write(port, "darwin: write(fd, content, ", fd, "darwin file content")
+    darwin-demo-close(port, fd)
+    serial-write-cstr(port, "darwin: close(fd) = 0\n")
   }
 
-  let rfd = darwin-dispatch(port, DARWIN-SYS-OPEN, fname, DARWIN-O-RDONLY, 0, 0)
-  serial-write-cstr(port, "darwin: open(darwin-hello.txt, O_RDONLY) = ")
-  serial-write-dec-wide(port, rfd)
-  serial-nl(port)
-
+  let rfd = darwin-demo-call(port, "darwin: open(darwin-hello.txt, O_RDONLY) = ", DARWIN-SYS-OPEN, fname, DARWIN-O-RDONLY)
   if rfd >= 0 {
-    let rbuf = alloc(256)
-    let rlen = darwin-dispatch(port, DARWIN-SYS-READ, rfd, rbuf, 255, 0)
-    serial-write-cstr(port, "darwin: read(fd, buf, 255) = ")
-    serial-write-dec-wide(port, rlen)
-    serial-write-cstr(port, " -> '")
-    let ri = 0
-    while ri < rlen {
-      serial-put(port, load8(rbuf + ri))
-      ri = ri + 1
-    }
-    serial-write-cstr(port, "'")
-    serial-nl(port)
-    darwin-dispatch(port, DARWIN-SYS-CLOSE, rfd, 0, 0, 0)
+    darwin-demo-read(port, "darwin: read(fd, buf, 255) = ", rfd, 256)
+    darwin-demo-close(port, rfd)
   }
 
   let dname = "darwin-dir"
-  let mrc = darwin-dispatch(port, DARWIN-SYS-MKDIR, dname, 0o755, 0, 0)
-  serial-write-cstr(port, "darwin: mkdir(darwin-dir) = ")
-  serial-write-dec-wide(port, mrc)
-  serial-nl(port)
-
+  let mrc = darwin-demo-call(port, "darwin: mkdir(darwin-dir) = ", DARWIN-SYS-MKDIR, dname, 0o755)
   if mrc == 0 {
-    let crc = darwin-dispatch(port, DARWIN-SYS-CHDIR, dname, 0, 0, 0)
-    serial-write-cstr(port, "darwin: chdir(darwin-dir) = ")
-    serial-write-dec-wide(port, crc)
-    serial-nl(port)
+    darwin-demo-call(port, "darwin: chdir(darwin-dir) = ", DARWIN-SYS-CHDIR, dname, 0)
   }
 
   let cwdbuf = alloc(64)
@@ -1163,291 +1213,149 @@ fn darwin-demo(port: Int) -> void {
   if cwdrc != 0 {
     serial-write-cstr(port, cwdbuf)
   }
-  serial-write-cstr(port, "'")
-  serial-nl(port)
+  serial-write-cstr(port, "'\n")
 
   // chdir back to root so later absolute-ish paths stay simple
-  darwin-dispatch(port, DARWIN-SYS-CHDIR, "/", 0, 0, 0)
+  darwin-demo-call1(port, DARWIN-SYS-CHDIR, "/")
 
-  let uid = darwin-dispatch(port, DARWIN-SYS-GETUID, 0, 0, 0, 0)
-  serial-write-cstr(port, "darwin: getuid() = ")
-  serial-write-dec-wide(port, uid)
-  serial-nl(port)
+  darwin-demo-call(port, "darwin: getuid() = ", DARWIN-SYS-GETUID, 0, 0)
+  darwin-demo-call(port, "darwin: geteuid() = ", DARWIN-SYS-GETEUID, 0, 0)
+  darwin-demo-call(port, "darwin: access(darwin-hello.txt, F_OK) = ", DARWIN-SYS-ACCESS, fname, 0)
 
-  let euid = darwin-dispatch(port, DARWIN-SYS-GETEUID, 0, 0, 0, 0)
-  serial-write-cstr(port, "darwin: geteuid() = ")
-  serial-write-dec-wide(port, euid)
-  serial-nl(port)
-
-  let arc = darwin-dispatch(port, DARWIN-SYS-ACCESS, fname, 0, 0, 0)
-  serial-write-cstr(port, "darwin: access(darwin-hello.txt, F_OK) = ")
-  serial-write-dec-wide(port, arc)
-  serial-nl(port)
-
-  let sfd = darwin-dispatch(port, DARWIN-SYS-OPEN, fname, DARWIN-O-RDONLY, 0, 0)
-  serial-write-cstr(port, "darwin: open(darwin-hello.txt, O_RDONLY) for lseek/fstat/dup = ")
-  serial-write-dec-wide(port, sfd)
-  serial-nl(port)
+  let sfd = darwin-demo-call(port, "darwin: open(darwin-hello.txt, O_RDONLY) for lseek/fstat/dup = ", DARWIN-SYS-OPEN, fname, DARWIN-O-RDONLY)
   if sfd >= 0 {
     let pos = darwin-dispatch(port, DARWIN-SYS-LSEEK, sfd, 7, DARWIN-SEEK-SET, 0)
-    serial-write-cstr(port, "darwin: lseek(fd, 7, SEEK_SET) = ")
-    serial-write-dec-wide(port, pos)
-    serial-nl(port)
+    darwin-demo-number-line(port, "darwin: lseek(fd, 7, SEEK_SET) = ", pos)
 
-    let stbuf = alloc(DARWIN-STAT-SIZE)
-    let frc = darwin-dispatch(port, DARWIN-SYS-FSTAT, sfd, stbuf, 0, 0)
-    serial-write-cstr(port, "darwin: fstat(fd) = ")
-    serial-write-dec-wide(port, frc)
-    if frc == 0 {
-      serial-write-cstr(port, ", st_size = ")
-      serial-write-dec-wide(port, load64(stbuf + DARWIN-STAT-OFF-SIZE))
-    }
-    serial-nl(port)
+    darwin-demo-stat(port, "darwin: fstat(fd) = ", DARWIN-SYS-FSTAT, sfd)
 
-    let dfd = darwin-dispatch(port, DARWIN-SYS-DUP, sfd, 0, 0, 0)
-    serial-write-cstr(port, "darwin: dup(fd) = ")
-    serial-write-dec-wide(port, dfd)
-    serial-nl(port)
+    let dfd = darwin-demo-call(port, "darwin: dup(fd) = ", DARWIN-SYS-DUP, sfd, 0)
     if dfd >= 0 {
-      darwin-dispatch(port, DARWIN-SYS-CLOSE, dfd, 0, 0, 0)
+      darwin-demo-close(port, dfd)
     }
-    darwin-dispatch(port, DARWIN-SYS-CLOSE, sfd, 0, 0, 0)
+    darwin-demo-close(port, sfd)
   }
 
   let fname2 = "darwin-hello2.txt"
-  let rnrc = darwin-dispatch(port, DARWIN-SYS-RENAME, fname, fname2, 0, 0)
-  serial-write-cstr(port, "darwin: rename(darwin-hello.txt, darwin-hello2.txt) = ")
-  serial-write-dec-wide(port, rnrc)
-  serial-nl(port)
-
-  let urc = darwin-dispatch(port, DARWIN-SYS-UNLINK, fname2, 0, 0, 0)
-  serial-write-cstr(port, "darwin: unlink(darwin-hello2.txt) = ")
-  serial-write-dec-wide(port, urc)
-  serial-nl(port)
-
-  let rrc = darwin-dispatch(port, DARWIN-SYS-RMDIR, dname, 0, 0, 0)
-  serial-write-cstr(port, "darwin: rmdir(darwin-dir) = ")
-  serial-write-dec-wide(port, rrc)
-  serial-nl(port)
+  darwin-demo-call(port, "darwin: rename(darwin-hello.txt, darwin-hello2.txt) = ", DARWIN-SYS-RENAME, fname, fname2)
+  darwin-demo-call(port, "darwin: unlink(darwin-hello2.txt) = ", DARWIN-SYS-UNLINK, fname2, 0)
+  darwin-demo-call(port, "darwin: rmdir(darwin-dir) = ", DARWIN-SYS-RMDIR, dname, 0)
 
   // Recreate a small file for path stat after earlier rename/unlink.
   let sname = "darwin-stat.txt"
-  let stfd = darwin-dispatch(port, DARWIN-SYS-OPEN, sname, DARWIN-O-CREAT | DARWIN-O-RDWR, 0, 0)
+  let stfd = darwin-demo-seed-file(port, sname, "stat-me")
   if stfd >= 0 {
-    let scontent = "stat-me"
-    let slen = 0
-    while load8(scontent + slen) != 0 {
-      slen = slen + 1
-    }
-    darwin-dispatch(port, DARWIN-SYS-WRITE, stfd, scontent, slen, 0)
-    darwin-dispatch(port, DARWIN-SYS-CLOSE, stfd, 0, 0, 0)
+    darwin-demo-close(port, stfd)
   }
-  let stpath = alloc(DARWIN-STAT-SIZE)
-  let strc = darwin-dispatch(port, DARWIN-SYS-STAT, sname, stpath, 0, 0)
-  serial-write-cstr(port, "darwin: stat(darwin-stat.txt) = ")
-  serial-write-dec-wide(port, strc)
-  if strc == 0 {
-    serial-write-cstr(port, ", st_size = ")
-    serial-write-dec-wide(port, load64(stpath + DARWIN-STAT-OFF-SIZE))
-  }
-  serial-nl(port)
-  darwin-dispatch(port, DARWIN-SYS-UNLINK, sname, 0, 0, 0)
+  darwin-demo-stat(port, "darwin: stat(darwin-stat.txt) = ", DARWIN-SYS-STAT, sname)
+  darwin-demo-call1(port, DARWIN-SYS-UNLINK, sname)
 
-  let map = darwin-dispatch(port, DARWIN-SYS-MMAP, 0, 64, 0, 0)
-  serial-write-cstr(port, "darwin: mmap(0, 64) = ")
-  serial-write-dec-wide(port, map)
-  serial-nl(port)
+  let map = darwin-demo-call(port, "darwin: mmap(0, 64) = ", DARWIN-SYS-MMAP, 0, 64)
   if map > 0 {
     store8(map + 0, 65)
-    let urc = darwin-dispatch(port, DARWIN-SYS-MUNMAP, map, 64, 0, 0)
-    serial-write-cstr(port, "darwin: munmap(map, 64) = ")
-    serial-write-dec-wide(port, urc)
-    serial-nl(port)
+    darwin-demo-call(port, "darwin: munmap(map, 64) = ", DARWIN-SYS-MUNMAP, map, 64)
   }
 
-  let sock = darwin-dispatch(port, DARWIN-SYS-SOCKET, DARWIN-AF-INET, DARWIN-SOCK-DGRAM, 0, 0)
-  serial-write-cstr(port, "darwin: socket(AF_INET, SOCK_DGRAM, 0) = ")
-  serial-write-dec-wide(port, sock)
-  serial-nl(port)
+  darwin-demo-call(port, "darwin: socket(AF_INET, SOCK_DGRAM, 0) = ", DARWIN-SYS-SOCKET, DARWIN-AF-INET, DARWIN-SOCK-DGRAM)
 
   let pfds = alloc(8)
-  let prc = darwin-dispatch(port, DARWIN-SYS-PIPE, pfds, 0, 0, 0)
-  serial-write-cstr(port, "darwin: pipe() = ")
-  serial-write-dec-wide(port, prc)
-  serial-nl(port)
+  let prc = darwin-demo-call(port, "darwin: pipe() = ", DARWIN-SYS-PIPE, pfds, 0)
   if prc == 0 {
     let rfd = load32(pfds + 0)
     let wfd = load32(pfds + 4)
-    serial-write-cstr(port, "darwin: pipe fds r=")
-    serial-write-dec-wide(port, rfd)
-    serial-write-cstr(port, " w=")
-    serial-write-dec-wide(port, wfd)
-    serial-nl(port)
+    darwin-demo-number(port, "darwin: pipe fds r=", rfd)
+    darwin-demo-number-line(port, " w=", wfd)
     let pipeidx = darwin-pipe-slot(rfd)
-    let reader-copy = darwin-dispatch(port, DARWIN-SYS-DUP, rfd, 0, 0, 0)
-    let writer-copy = darwin-dispatch(port, DARWIN-SYS-DUP, wfd, 0, 0, 0)
+    let reader-copy = darwin-demo-call1(port, DARWIN-SYS-DUP, rfd)
+    let writer-copy = darwin-demo-call1(port, DARWIN-SYS-DUP, wfd)
     let duplicated = 0
     if reader-copy >= 0 && writer-copy >= 0 {
-      darwin-dispatch(port, DARWIN-SYS-CLOSE, rfd, 0, 0, 0)
-      darwin-dispatch(port, DARWIN-SYS-CLOSE, wfd, 0, 0, 0)
+      darwin-demo-close(port, rfd)
+      darwin-demo-close(port, wfd)
       rfd = reader-copy
       wfd = writer-copy
       duplicated = 1
     } else {
-      if reader-copy >= 0 { darwin-dispatch(port, DARWIN-SYS-CLOSE, reader-copy, 0, 0, 0) }
-      if writer-copy >= 0 { darwin-dispatch(port, DARWIN-SYS-CLOSE, writer-copy, 0, 0, 0) }
+      if reader-copy >= 0 { darwin-demo-close(port, reader-copy) }
+      if writer-copy >= 0 { darwin-demo-close(port, writer-copy) }
     }
     let pmsg = "pipe-lite"
-    let plen = 0
-    while load8(pmsg + plen) != 0 {
-      plen = plen + 1
-    }
+    let plen = strlen(pmsg)
     let pw = darwin-dispatch(port, DARWIN-SYS-WRITE, wfd, pmsg, plen, 0)
-    serial-write-cstr(port, "darwin: write(pipe_w, pipe-lite) = ")
-    serial-write-dec-wide(port, pw)
-    serial-nl(port)
-    let pbuf = alloc(32)
-    let pr = darwin-dispatch(port, DARWIN-SYS-READ, rfd, pbuf, 31, 0)
-    serial-write-cstr(port, "darwin: read(pipe_r) = ")
-    serial-write-dec-wide(port, pr)
-    serial-write-cstr(port, " -> '")
-    let pi = 0
-    while pi < pr {
-      serial-put(port, load8(pbuf + pi))
-      pi = pi + 1
-    }
-    serial-write-cstr(port, "'")
-    serial-nl(port)
-    darwin-dispatch(port, DARWIN-SYS-CLOSE, rfd, 0, 0, 0)
-    darwin-dispatch(port, DARWIN-SYS-CLOSE, wfd, 0, 0, 0)
-    if duplicated == 1 && pw == plen && pr == plen && load64(darwin-pipe-table + pipeidx * DARWIN-PIPE-SLOT + DARWIN-PIPE-OFF-USED) == 0 {
-      serial-write-cstr(port, "darwin: pipe duplicate lifetime OK")
-    } else {
-      serial-write-cstr(port, "darwin: pipe duplicate lifetime FAILED")
-    }
-    serial-nl(port)
+    darwin-demo-number-line(port, "darwin: write(pipe_w, pipe-lite) = ", pw)
+    let pr = darwin-demo-read(port, "darwin: read(pipe_r) = ", rfd, 32)
+    darwin-demo-close(port, rfd)
+    darwin-demo-close(port, wfd)
+    darwin-demo-verdict(port, "darwin: pipe duplicate lifetime", duplicated == 1 && pw == plen && pr == plen && load64(darwin-pipe-table + pipeidx * DARWIN-PIPE-SLOT + DARWIN-PIPE-OFF-USED) == 0)
   }
 
   // dup2: clone fd onto a specific slot.
-  let dup2src = darwin-dispatch(port, DARWIN-SYS-OPEN, fname2, DARWIN-O-CREAT | DARWIN-O-RDWR, 0, 0)
+  let dup2src = darwin-demo-seed-file(port, fname2, "dup2 content")
   if dup2src >= 0 {
-    let dup2msg = "dup2 content"
-    let dup2len = 0
-    while load8(dup2msg + dup2len) != 0 {
-      dup2len = dup2len + 1
-    }
-    darwin-dispatch(port, DARWIN-SYS-WRITE, dup2src, dup2msg, dup2len, 0)
     // dup2 onto fd 14 (high slot, should be free).
-    let d2rc = darwin-dispatch(port, DARWIN-SYS-DUP2, dup2src, 14, 0, 0)
-    serial-write-cstr(port, "darwin: dup2(src, 14) = ")
-    serial-write-dec-wide(port, d2rc)
-    serial-nl(port)
+    let d2rc = darwin-demo-call(port, "darwin: dup2(src, 14) = ", DARWIN-SYS-DUP2, dup2src, 14)
     if d2rc == 14 {
       let d2buf = alloc(32)
       darwin-dispatch(port, DARWIN-SYS-LSEEK, 14, 0, DARWIN-SEEK-SET, 0)
       let d2rd = darwin-dispatch(port, DARWIN-SYS-READ, 14, d2buf, 31, 0)
-      serial-write-cstr(port, "darwin: read(dup2fd) = ")
-      serial-write-dec-wide(port, d2rd)
-      serial-nl(port)
-      darwin-dispatch(port, DARWIN-SYS-CLOSE, 14, 0, 0, 0)
+      darwin-demo-number-line(port, "darwin: read(dup2fd) = ", d2rd)
+      darwin-demo-close(port, 14)
     }
-    darwin-dispatch(port, DARWIN-SYS-CLOSE, dup2src, 0, 0, 0)
-    darwin-dispatch(port, DARWIN-SYS-UNLINK, fname2, 0, 0, 0)
+    darwin-demo-close(port, dup2src)
+    darwin-demo-call1(port, DARWIN-SYS-UNLINK, fname2)
   }
 
   // fcntl: get/set close-on-exec.
   let fcntlname = "darwin-fcntl.txt"
-  let fctmpfd = darwin-dispatch(port, DARWIN-SYS-OPEN, fcntlname, DARWIN-O-CREAT | DARWIN-O-RDWR, 0, 0)
+  let fctmpfd = darwin-demo-open(port, fcntlname, DARWIN-O-CREAT | DARWIN-O-RDWR)
   if fctmpfd >= 0 {
-    darwin-dispatch(port, DARWIN-SYS-CLOSE, fctmpfd, 0, 0, 0)
+    darwin-demo-close(port, fctmpfd)
   }
-  let fcntlfd = darwin-dispatch(port, DARWIN-SYS-OPEN, fcntlname, DARWIN-O-RDONLY, 0, 0)
+  let fcntlfd = darwin-demo-open(port, fcntlname, DARWIN-O-RDONLY)
   if fcntlfd >= 0 {
-    let getfd = darwin-dispatch(port, DARWIN-SYS-FCNTL, fcntlfd, DARWIN-F-GETFD, 0, 0)
-    serial-write-cstr(port, "darwin: fcntl(fd, F_GETFD) = ")
-    serial-write-dec-wide(port, getfd)
-    serial-nl(port)
-    darwin-dispatch(port, DARWIN-SYS-FCNTL, fcntlfd, DARWIN-F-SETFD, 1, 0)
-    let getfd2 = darwin-dispatch(port, DARWIN-SYS-FCNTL, fcntlfd, DARWIN-F-GETFD, 0, 0)
-    serial-write-cstr(port, "darwin: fcntl(fd, F_GETFD) after F_SETFD(1) = ")
-    serial-write-dec-wide(port, getfd2)
-    serial-nl(port)
+    darwin-demo-number-line(port, "darwin: fcntl(fd, F_GETFD) = ", darwin-demo-getfd(port, fcntlfd))
+    darwin-demo-number-line(port, "darwin: fcntl(fd, F_GETFD) after F_SETFD(1) = ", darwin-demo-set-getfd(port, fcntlfd, 1))
     // Clearing one descriptor must not clear another descriptor's flags.
-    let otherfd = darwin-dispatch(port, DARWIN-SYS-OPEN, fcntlname, DARWIN-O-RDONLY, 0, 0)
+    let otherfd = darwin-demo-open(port, fcntlname, DARWIN-O-RDONLY)
     if otherfd >= 0 {
-      darwin-dispatch(port, DARWIN-SYS-FCNTL, otherfd, DARWIN-F-SETFD, 1, 0)
-      darwin-dispatch(port, DARWIN-SYS-FCNTL, fcntlfd, DARWIN-F-SETFD, 0, 0)
-      let cleared = darwin-dispatch(port, DARWIN-SYS-FCNTL, fcntlfd, DARWIN-F-GETFD, 0, 0)
-      let retained = darwin-dispatch(port, DARWIN-SYS-FCNTL, otherfd, DARWIN-F-GETFD, 0, 0)
+      darwin-demo-setfd(port, otherfd, 1)
+      let cleared = darwin-demo-set-getfd(port, fcntlfd, 0)
+      let retained = darwin-demo-getfd(port, otherfd)
       // Repeat the clear, and reject an invalid fd without changing any flags.
-      darwin-dispatch(port, DARWIN-SYS-FCNTL, fcntlfd, DARWIN-F-SETFD, 0, 0)
-      let invalid = darwin-dispatch(port, DARWIN-SYS-FCNTL, -1, DARWIN-F-SETFD, 0, 0)
-      let retained-after = darwin-dispatch(port, DARWIN-SYS-FCNTL, otherfd, DARWIN-F-GETFD, 0, 0)
-      if cleared == 0 && retained == 1 && invalid == DARWIN-EBADF && retained-after == 1 {
-        serial-write-cstr(port, "darwin: fcntl descriptor flags independent OK")
-      } else {
-        serial-write-cstr(port, "darwin: fcntl descriptor flags independent FAILED")
-      }
-      serial-nl(port)
+      darwin-demo-setfd(port, fcntlfd, 0)
+      let invalid = darwin-demo-setfd(port, -1, 0)
+      let retained-after = darwin-demo-getfd(port, otherfd)
+      darwin-demo-verdict(port, "darwin: fcntl descriptor flags independent", cleared == 0 && retained == 1 && invalid == DARWIN-EBADF && retained-after == 1)
       // Other argument bits must not masquerade as FD_CLOEXEC.
-      darwin-dispatch(port, DARWIN-SYS-FCNTL, fcntlfd, DARWIN-F-SETFD, 2, 0)
-      let masked-clear = darwin-dispatch(port, DARWIN-SYS-FCNTL, fcntlfd, DARWIN-F-GETFD, 0, 0)
-      darwin-dispatch(port, DARWIN-SYS-FCNTL, fcntlfd, DARWIN-F-SETFD, 3, 0)
-      let masked-set = darwin-dispatch(port, DARWIN-SYS-FCNTL, fcntlfd, DARWIN-F-GETFD, 0, 0)
-      let other-retained = darwin-dispatch(port, DARWIN-SYS-FCNTL, otherfd, DARWIN-F-GETFD, 0, 0)
-      if masked-clear == 0 && masked-set == 1 && other-retained == 1 {
-        serial-write-cstr(port, "darwin: fcntl descriptor flag mask OK")
-      } else {
-        serial-write-cstr(port, "darwin: fcntl descriptor flag mask FAILED")
-      }
-      serial-nl(port)
-      darwin-dispatch(port, DARWIN-SYS-FCNTL, otherfd, DARWIN-F-SETFD, 0, 0)
-      darwin-dispatch(port, DARWIN-SYS-CLOSE, otherfd, 0, 0, 0)
+      let masked-clear = darwin-demo-set-getfd(port, fcntlfd, 2)
+      let masked-set = darwin-demo-set-getfd(port, fcntlfd, 3)
+      let other-retained = darwin-demo-getfd(port, otherfd)
+      darwin-demo-verdict(port, "darwin: fcntl descriptor flag mask", masked-clear == 0 && masked-set == 1 && other-retained == 1)
+      darwin-demo-setfd(port, otherfd, 0)
+      darwin-demo-close(port, otherfd)
     }
-    darwin-dispatch(port, DARWIN-SYS-CLOSE, fcntlfd, 0, 0, 0)
+    darwin-demo-close(port, fcntlfd)
   }
-  darwin-dispatch(port, DARWIN-SYS-UNLINK, fcntlname, 0, 0, 0)
+  darwin-demo-call1(port, DARWIN-SYS-UNLINK, fcntlname)
 
   // getpagesize.
-  let pgsz = darwin-dispatch(port, DARWIN-SYS-GETPAGESIZE, 0, 0, 0, 0)
-  serial-write-cstr(port, "darwin: getpagesize() = ")
-  serial-write-dec-wide(port, pgsz)
-  serial-nl(port)
+  darwin-demo-call(port, "darwin: getpagesize() = ", DARWIN-SYS-GETPAGESIZE, 0, 0)
 
   // errno mapping demo: access a missing file.
-  let epath = "darwin-nosuch-file"
-  let erc = darwin-dispatch(port, DARWIN-SYS-ACCESS, epath, 0, 0, 0)
-  serial-write-cstr(port, "darwin: access(missing) errno = ")
-  serial-write-dec-wide(port, erc)
-  if erc == DARWIN-ENOENT {
-    serial-write-cstr(port, " (ENOENT)")
-  }
-  serial-nl(port)
+  let erc = darwin-demo-call1(port, DARWIN-SYS-ACCESS, "darwin-nosuch-file")
+  darwin-demo-named-error(port, "darwin: access(missing) errno = ", erc, DARWIN-ENOENT, " (ENOENT)")
 
   // fork/execve wired in dispatch; shell demo skips (proc-wait yields; execve replaces image).
 
-  let krc = darwin-dispatch(port, DARWIN-SYS-KILL, 99999, SIGKILL, 0, 0)
-  serial-write-cstr(port, "darwin: kill(invalid) = ")
-  serial-write-dec-wide(port, krc)
-  if krc == DARWIN-ESRCH {
-    serial-write-cstr(port, " (ESRCH expected)")
-  }
-  serial-nl(port)
+  let krc = darwin-demo-kill-invalid(port)
+  darwin-demo-named-error(port, "darwin: kill(invalid) = ", krc, DARWIN-ESRCH, " (ESRCH expected)")
 
   darwin-errno-demo(port)
 
-  let task = darwin-dispatch(port, DARWIN-MACH-TASK-SELF, 0, 0, 0, 0)
-  serial-write-cstr(port, "darwin: mach_task_self stub = ")
-  serial-write-dec-wide(port, task)
-  serial-nl(port)
+  darwin-demo-call(port, "darwin: mach_task_self stub = ", DARWIN-MACH-TASK-SELF, 0, 0)
 
-  let erc = darwin-dispatch(port, DARWIN-SYS-EXIT, 0, 0, 0, 0)
-  serial-write-cstr(port, "darwin: exit(0) mapped (demo status ")
-  serial-write-dec-wide(port, erc)
-  serial-write-cstr(port, ", no halt)")
-  serial-nl(port)
-
-  serial-write-cstr(port, "darwin: personality demo complete")
-  serial-nl(port)
+  let erc = darwin-demo-call0(port, DARWIN-SYS-EXIT)
+  darwin-demo-number(port, "darwin: exit(0) mapped (demo status ", erc)
+  serial-write-cstr(port, ", no halt)\ndarwin: personality demo complete\n")
   return
 }

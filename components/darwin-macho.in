@@ -7,6 +7,11 @@ const DARWIN-MACHO-LOAD-ADDR = 0x280000
 const DARWIN-ENOEXEC = -8
 
 fn darwin-macho-entry(image: Int, size: Int) -> Int {
+  return darwin-macho-offset(image, size, image)
+}
+
+// File location and requested segment VA differ for a CPL3 mapping.
+fn darwin-macho-offset(image: Int, size: Int, segment-va: Int) -> Int {
   if image <= 0 || size < 128 || size > 0x200000 {
     return DARWIN-ENOEXEC
   }
@@ -45,7 +50,7 @@ fn darwin-macho-entry(image: Int, size: Int) -> Int {
         return DARWIN-ENOEXEC
       }
       // Fixed-address file-backed RX segment: no BSS, sections, or relocations.
-      if load64(p + 24) != image || load64(p + 32) != size {
+      if load64(p + 24) != segment-va || load64(p + 32) != size {
         return DARWIN-ENOEXEC
       }
       if load64(p + 40) != 0 || load64(p + 48) != size {

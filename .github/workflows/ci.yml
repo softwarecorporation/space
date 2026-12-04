@@ -31,6 +31,7 @@ jobs:
         bash scripts/check-architecture-boundaries.sh
         bash scripts/check-kernel-contracts.sh
         bash scripts/check-image-formats.sh
+        python3 scripts/check-pack-bundle-dylib.py
         bash scripts/check-runtime-honesty.sh
         bash scripts/check-sparkfs-init.sh
         bash scripts/check-volume-preservation.sh
@@ -39,6 +40,8 @@ jobs:
         python3 scripts/check-foreign-object-authority.py --in "$IN_BIN"
         python3 scripts/check-boot-data-reservation.py --in "$IN_BIN"
         python3 scripts/check-darwin-pipe-lifetime.py --in "$IN_BIN"
+        python3 scripts/check-darwin-attributes.py --in "$IN_BIN"
+        python3 scripts/check-darwin-import-coverage.py --in "$IN_BIN"
         python3 scripts/check-vfs-shared-offset.py --in "$IN_BIN"
         python3 scripts/check-local-stream.py --in "$IN_BIN" --build-dir /tmp/space-local-stream-ci
         python3 scripts/check-spdp-page-frames.py --in "$IN_BIN"
@@ -54,11 +57,12 @@ jobs:
         python3 scripts/check-mmap-lifetime.py --in "$IN_BIN"
         python3 scripts/check-windows-wait-result.py --in "$IN_BIN"
         python3 scripts/check-ps2-mouse-init.py --in "$IN_BIN"
-        IN="$IN_BIN" bash scripts/check-darwin-personality.sh
-        IN="$IN_BIN" bash scripts/check-windows-personality.sh
-        IN="$IN_BIN" bash scripts/check-foreign-syscalls.sh
+        KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-darwin-personality.sh
+        KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-windows-personality.sh
+        git clone --quiet https://github.com/bellard/mquickjs.git /tmp/space-mquickjs
+        MQUICKJS_DIR=/tmp/space-mquickjs KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-foreign-syscalls.sh
         IN="$IN_BIN" bash scripts/check-runtime-components.sh
-        python3 scripts/check-desktop-launcher.py --in "$IN_BIN" --build-dir /tmp/space-desktop-ci
+        KERNEL_BIN=/tmp/space-boot/kernel.bin python3 scripts/check-desktop-launcher.py --in "$IN_BIN" --build-dir /tmp/space-desktop-ci
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-qemu-smoke.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-qemu-shell.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-spdp-composite.sh

@@ -1,0 +1,159 @@
+package space.kernel
+
+import "darwin-dylib-got.in"
+
+// The bundled image owns its ordinal namespace. __LINKEDIT stays loader-only.
+const DARWIN-DYLIB-VA = 0x51000000
+var darwin-dylib-ordinal: Int = 0
+var darwin-dylib-image: Int = 0
+var darwin-dylib-text: Int = 0
+var darwin-dylib-info: Int = 0
+var darwin-dylib-page: Int = 0
+
+// The executable inspector checked command sizes, uniqueness and termination.
+fn darwin-frameworks-runpath(image: Int) -> Int {
+  let p = image + 32
+  let end = p + load32(image + 20)
+  while p < end {
+    if load32(p) == 0x8000001c { return str-eq(p + 12, "@executable_path/../Frameworks") }
+    p = p + load32(p + 4)
+  }
+  return 0
+}
+
+// Resolve a regular, non-reexported instruction symbol via the classic dyld
+// export trie. Every descent consumes at least one byte of the requested name.
+fn darwin-dylib-export(name: Int, n: Int) -> Int {
+  let begin = darwin-dylib-image + load32(darwin-dylib-info + 40)
+  let end = begin + load32(darwin-dylib-info + 44)
+  let node = begin
+  let used = 0
+  while node < end {
+    let term = darwin-fixup-uleb(node, end)
+    if term < 0 { return 0 }
+    let p = node + (term & 7)
+    let children = p + (term >> 3)
+    if children >= end { return 0 }
+    if used == n {
+      if p >= children || load8(p) != 0 { return 0 }
+      let addr = darwin-fixup-uleb(p + 1, children)
+      if addr < 0 || p + 1 + (addr & 7) != children { return 0 }
+      let offset = addr >> 3
+      let lo = load64(darwin-dylib-text + 32)
+      if offset < lo || offset >= lo + load64(darwin-dylib-text + 40) { return 0 }
+      return DARWIN-DYLIB-VA + offset
+    }
+    p = children + 1
+    let next = 0
+    let take = 0
+    for i in 0..load8(children) {
+      let len = darwin-fixup-name(p, end)
+      if len <= 0 { return 0 }
+      let label = p
+      p = p + len + 1
+      let child = darwin-fixup-uleb(p, end)
+      if child < 0 || begin + (child >> 3) >= end { return 0 }
+      p = p + (child & 7)
+      if len <= n - used && memcmp(name + used, label, len) == 0 {
+        if next != 0 { return 0 }
+        next = begin + (child >> 3); take = len
+      }
+    }
+    if next == 0 { return 0 }
+    node = next; used = used + take
+  }
+  return 0
+}
+
+// Return -1 if the missing dependency has already been reported.
+fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
+  if size <= 4096 || size > 524288 || load32(image) != 0xfeedfacf || load32(image + 4) != 0x1000007 || load32(image + 8) != 3 || load32(image + 12) != 6 { return 0 }
+  let commands = load32(image + 16)
+  let bytes = load32(image + 20)
+  if commands < 3 || commands > 64 || bytes > size - 32 { return 0 }
+  let end = image + 32 + bytes
+  let p = image + 32
+  let id = 0
+  let deps = 0
+  // Confirm the identity before reporting why a real framework is refused.
+  for i in 0..commands {
+    if end - p < 8 { return 0 }
+    let len = load32(p + 4)
+    if len < 8 || (len & 7) != 0 || len > end - p { return 0 }
+    let cmd = load32(p)
+    if cmd == 13 {
+      if id != 0 || darwin-li-path(p, len, 24) == 0 || str-eq(p + 24, request + 24) == 0 || load32(p + 20) != load32(request + 20) { return 0 }
+      id = p
+    }
+    if cmd == 12 && darwin-li-path(p, len, 24) == 0 { return 0 }
+    p = p + len
+  }
+  if id == 0 || p != end { return 0 }
+  p = image + 32
+  while p < end {
+    if load32(p) == 12 {
+      deps = deps + 1
+      let selected = darwin-select-system(port, p + 24, deps, 1)
+      if selected < 0 { serial-write-cstr(port, "darwin: unavailable dylib dependency: "); serial-write-cstr(port, p + 24); serial-nl(port) }
+      if selected != 1 { return -1 }
+    }
+    p = p + load32(p + 4)
+  }
+  let flags = load32(image + 24)
+  // NOUNDEFS | DYLDLINK | TWOLEVEL, optionally NO_REEXPORTED_DYLIBS.
+  if bytes > 4096 - 32 || load32(image + 28) != 0 || (flags != 0x85 && flags != 0x100085) { return 0 }
+  let text = 0
+  let got = 0
+  let sym = 0
+  let dysym = 0
+  let link = 0
+  let info = 0
+  let seen = 0
+  p = image + 32
+  while p < end {
+    let cmd = load32(p)
+    let len = load32(p + 4)
+    if cmd == 0x19 {
+      if len < 72 || load32(p + 56) != load32(p + 60) { return 0 }
+      if darwin-li-name(p + 8, 16, "__TEXT") != 0 {
+        if text != 0 || load32(p + 68) != 0 || len != 152 || load32(p + 64) != 1 || load64(p + 24) != 0 || load64(p + 32) != 4096 || load64(p + 40) != 0 || load64(p + 48) != 4096 || load32(p + 60) != 5 { return 0 }
+        text = p + 72
+        if darwin-li-name(text, 16, "__text") == 0 || load32(text + 64) != 0x80000400 || darwin-li-sections(image, p, bytes + 32, load64(text + 32), 0) != 1 { return 0 }
+      } else if darwin-li-name(p + 8, 16, "__DATA_CONST") != 0 {
+        if text == 0 || got != 0 || link != 0 || len != 152 || load32(p + 64) != 1 || load32(p + 68) != 16 || load32(p + 60) != 3 { return 0 }
+        if size <= 8192 || load64(p + 24) != 4096 || load64(p + 32) != 4096 || load64(p + 40) != 4096 || load64(p + 48) != 4096 { return 0 }
+        got = p + 72
+        if darwin-li-name(got, 16, "__got") == 0 || load32(got + 64) != 6 || load64(got + 32) != 4096 || load32(got + 68) != 0 || darwin-li-sections(image, p, bytes + 32, 0, 512) != 0 { return 0 }
+      } else {
+        let off = 4096
+        if got != 0 { off = 8192 }
+        if text == 0 || link != 0 || darwin-li-name(p + 8, 16, "__LINKEDIT") == 0 || len != 72 || load64(p + 64) != 0 || load64(p + 24) != off || load64(p + 40) != off || load64(p + 48) != size - off || load64(p + 32) < size - off || load32(p + 60) != 1 { return 0 }
+        link = p
+      }
+    } else if cmd != 13 && cmd != 12 {
+      let kind = darwin-li-command(p, len)
+      // Reject entry points, initializers, encryption, signatures, new fixup
+      // formats and anything else outside this PIC code profile.
+      if kind == 0 || (kind & (64 | 512 | 1024 | 2048 | 4096 | 16384 | 32768)) == 0 || (seen & kind) != 0 { return 0 }
+      seen = seen | kind
+      if cmd == 2 { sym = p }
+      if cmd == 0xb { dysym = p }
+      if cmd == 0x29 && load32(p + 12) != 0 { return 0 }
+      if cmd == 0x80000022 {
+        if load64(p + 8) != 0 || load64(p + 32) != 0 { return 0 }
+        info = p
+      }
+    }
+    p = p + len
+  }
+  if text == 0 || link == 0 || (seen & 64) == 0 || info == 0 || load32(info + 44) == 0 || darwin-li-tables(image + 32, end, load64(link + 40), size) == 0 { return 0 }
+  if got != 0 {
+    if darwin-dylib-page == 0 {
+      if heap-end - heap-next < 8192 { return 0 }
+      darwin-dylib-page = frame-alloc()
+    }
+    if darwin-dylib-bind-got(image, size, info, sym, dysym, got, darwin-dylib-page, deps) == 0 { frame-free(darwin-dylib-page); darwin-dylib-page = 0; return 0 }
+  } else if load64(info + 16) != 0 || (dysym != 0 && (load32(dysym + 28) != 0 || load32(dysym + 60) != 0)) { return 0 }
+  darwin-dylib-text = text; darwin-dylib-info = info; darwin-dylib-image = image
+  return 1
+}

@@ -1,0 +1,81 @@
+/* Stateless, guest-mode subset of the Darwin LP64 UCKeyTranslate ABI. */
+#include <stdint.h>
+
+typedef const uint8_t *bytes;
+_Static_assert(sizeof(uintptr_t) == 8 && sizeof(unsigned long) == 8, "Darwin LP64");
+
+enum {
+    layout_header = 0x1002, modifiers_header = 0x3001,
+    tables_header = 0x4001, sequences_header = 0x7001,
+    display_action = 3, param_err = -50, short_buffer = -25340,
+    type_header_size = 28, max_type_headers = 256
+};
+
+/* Offsets are layout-relative, native little-endian. Do not assume alignment. */
+static uint16_t u16(bytes p) { return p[0] | (uint16_t)p[1] << 8; }
+static uint32_t u32(bytes p) { return u16(p) | (uint32_t)u16(p + 2) << 16; }
+
+/* A resource has 32-bit offsets, but no byte length in this ABI. Check the
+ * computable extent before indexing; the caller must supply readable bytes.
+ * All lengths below are nonzero and calculated in 64 bits. */
+static bytes span(bytes base, uint64_t offset, uint64_t size)
+{
+    uint64_t last = offset + size - 1;
+    if (last > UINT32_MAX || (uintptr_t)base > UINTPTR_MAX - last) return 0;
+    return (bytes)((uintptr_t)base + offset);
+}
+
+int32_t UCKeyTranslate(bytes base, uint16_t key, uint16_t action,
+                       uint32_t modifiers, uint32_t keyboard, uint32_t options,
+                       uint32_t *state, unsigned long capacity,
+                       unsigned long *actual, uint16_t *out)
+{
+    if (!actual) return param_err;
+    *actual = 0;
+    if (!base || !state || *state || action != display_action || options > 1 ||
+        !span(base, 0, 12) || u16(base) != layout_header) return param_err;
+
+    uint32_t count = u32(base + 8);
+    if (!count || count > max_type_headers) return param_err;
+    uint32_t header_end = 12 + count * type_header_size;
+    if (!span(base, 0, header_end)) return param_err;
+    bytes type = base + 12; /* entry zero is the fallback, not a wildcard */
+    for (uint32_t i = 1; i < count; ++i) {
+        bytes t = base + 12 + i * type_header_size;
+        if (u32(t) <= keyboard && keyboard <= u32(t + 4)) { type = t; break; }
+    }
+    uint32_t mo = u32(type + 8), ti = u32(type + 12);
+    bytes m = span(base, mo, 8), index = span(base, ti, 8);
+    if (mo < header_end || ti < header_end || !m || !index ||
+        u16(m) != modifiers_header || u16(index) != tables_header) return param_err;
+
+    uint32_t combinations = u32(m + 4), tables = u32(index + 4);
+    if (!span(base, mo, 8ull + combinations) ||
+        !span(base, ti, 8ull + 4ull * tables)) return param_err;
+    uint32_t table = modifiers < combinations ? m[8ull + modifiers] : u16(m + 2);
+    uint16_t keys = u16(index + 2);
+    if (table >= tables || key >= keys) return param_err;
+    uint32_t off = u32(index + 8 + 4ull * table);
+    bytes data = span(base, off, 2ull * keys);
+    if (off < header_end || !data) return param_err;
+    uint16_t value = u16(data + 2u * key);
+
+    switch (value >> 14) {
+    case 1: return param_err; /* state record */
+    case 2: {
+        uint32_t seq_off = u32(type + 24);
+        if (seq_off) {
+            bytes seq = span(base, seq_off, 4);
+            if (seq_off < header_end || !seq || u16(seq) != sequences_header ||
+                (value & 0x3fff) < u16(seq + 2)) return param_err;
+        }
+        break; /* no such sequence: all 16 bits encode a literal */
+    }
+    }
+    if (value >= 0xfffe) return 0; /* no character */
+    if (!capacity) return short_buffer;
+    if (!out) return param_err;
+    *out = value;
+    *actual = 1;
+    return 0;
+}

@@ -7,6 +7,294 @@ it does not provide a general Linux, macOS, or Windows process environment.
 **Progress + milestones:** [`personalities-roadmap.md`](personalities-roadmap.md)
 Verify: `bash scripts/check-personalities.sh`.
 
+## Running a linked macOS console executable
+
+Boot with `bash scripts/boot.sh --no-gui --no-disk --darwin fixtures/darwin-cli/ppt.macho`.
+At the Space prompt, `darwinrun ppt A B` prints the paper tape and returns to
+the shell. `--darwin` also accepts a `.app` directory. The boot command and
+foreign-syscall tests build the same user libraries. Only the libraries the
+loader selects are mapped. `darwinrun` runs the **one executable selected
+at packaging**; `ppt` is `argv[0]`, not an application lookup.
+For a bundle the packager reads `CFBundleExecutable` from the Mac or iPhone
+`Info.plist`; it packages the executable, its guest path, and, for a Mac
+bundle declaring `NSMainNibFile`, that one compiled nib file. To include
+another file, pass `--bundle-resource` with its path relative to the Mac
+bundle's `Contents/Resources`. The packager also follows one direct `@rpath/`
+dependency under `@executable_path/../Frameworks`; it does not scan siblings
+or search host libraries. These boot records are neither SCI modules nor kernel exports.
+
+The personality maps a thin x86_64 macOS PIE at its preferred address, resolves
+classic dyld bindings in private frames, then installs the final text/data page
+permissions. It tracks up to 256 undefined imports by symbol and library ordinal,
+and checks each has a completed bind before entry. Weak binds are not supported.
+Its user-mode startup calls `LC_MAIN` with space-separated arguments,
+an empty environment and a terminated Apple parameter vector. For current
+packages, `apple[0]` is `executable_path=` plus the guest path. The same
+read-only, non-executable page supplies `_NSGetExecutablePath`: too little
+space reports the required byte count including NUL, and success copies the
+path without changing the caller's capacity. This synchronous console path
+supports byte input (Ctrl-D for EOF), serial stdout/stderr and process exit.
+It does not run Apple's dyld, resolve general framework dependency graphs or verify Apple signatures.
+Use only trusted test programs: there is no preemption or general fault recovery.
+
+`bash scripts/check-foreign-syscalls.sh` launches the [SDK-linked BSD `ppt`
+utility](../fixtures/darwin-cli/README.md) twice in Space. It compares the actual
+paper tape for `A B` and stdin bytes `00 ff`, exit status and the resumed shell.
+QEMU needs an SSE4.1-capable guest CPU for this binary (the check uses Nehalem).
+
+The [ArithmeticProbe bundle](../fixtures/darwin-bundle-dylib/README.md) calls
+a position-independent function in a separately linked Mach-O dylib. Space
+looks up that import by its executable library ordinal and the dylib's export
+trie, then maps the library text RX at a different address from the app.
+`Space` and `Guest` produce `bac858f5` and `509cc37a`; supplying the
+executable without its bundled library refuses launch before `main`.
+
+The [RectProbe bundle](../fixtures/darwin-bundle-import/README.md) imports a
+framework that itself imports CoreGraphics. Its app ordinal 1 selects
+RectCheck; RectCheck's ordinal 1 selects CoreGraphics. The framework reads
+all four fields of `CGRectNull` through its nonlazy pointer before computing
+`c1c43225` for `Space` or `64184d93` for `Guest`. Both launches exit 0;
+omitting the CoreGraphics record refuses launch. The loader supports one
+bundled code page with an optional read-only pointer page. It does not handle
+general dylib rebasing, lazy imports, writable data, initializers, signatures,
+reexports or a second bundled image.
+
+The [dyld path client](../fixtures/darwin-execpath/README.md) runs with the
+same `argv[0]` before and after packaging it in `Renamed.app`. The reported
+path changes from `/execpath.macho` to `/Applications/Renamed.app/Contents/MacOS/Probe`.
+These are guest launch names, not host paths, VFS mounts or storage grants.
+
+The [bundle reader](../fixtures/darwin-bundle-read/README.md) opens the
+packaged nib by its absolute guest path using macOS `open`, `read` and
+`close`. Two opens have independent offsets. Reads copy bytes from the
+immutable image into writable guest pages, at most 64 KiB per call. The
+personality drops its file state on exit. Both descriptors may refer to the
+same file or different files in the selected set. No other file is visible,
+write opens are refused, and no VFS storage grant is added. This does not implement
+`NSBundle` resource search, nib decoding, or a writable data container.
+
+The same gate runs an [SDK-linked geometry client](../fixtures/darwin-geometry/README.md).
+Boot record `22` supplies an optional read/execute page implementing all eleven
+CoreGraphics imports in Spectacle 1.2: the six `CGRectGet…` accessors,
+containment, equality, intersection, the null test and `CGRectNull`. A separate
+test binary compared the predicates and intersection for 576 rectangle pairs
+on Space and macOS 27.2; the results matched. Each import resolves only in its
+declared library. A missing page or mismatched library ordinal refuses launch,
+even if the requested symbol exists in another library. Run paths are parsed
+as metadata only. No framework search or drawing API is implemented.
+
+The [main bundle client](../fixtures/darwin-main-bundle/main-bundle.m) uses
+the SDK's `+[NSBundle mainBundle]`, `executablePath`, `UTF8String` and `length`.
+Foundation returns immutable guest objects backed by the launch path. The
+same Mach-O reports its standalone name or its renamed bundle executable;
+`NSString.length` counts UTF-16 units, not UTF-8 bytes. Bundle resource
+enumeration, `Info.plist` dictionaries and general NSString operations are
+not implemented. Returning a path does not grant filesystem access.
+
+Spectacle's `__cfstring` section has 269 pointers bound to CoreFoundation's
+`___CFConstantStringClassReference`, including the literal keys passed to its
+JavaScript context. Record 29 exports that class. The [literal string
+client](../fixtures/darwin-constant-strings/README.md) sends `length`,
+`characterAtIndex:`, `UTF8String` and `getCString:maxLength:encoding:` to
+Clang's ASCII and UTF-16 literals. The last method supports UTF-8 only.
+Lengths and indices count UTF-16 units; conversions preserve embedded NULs.
+ASCII literals return their own bytes. Converted UTF-16 literals share a
+bounded per-launch cache; exhausting it returns NULL, not a truncated string.
+An out-of-range index exits 127 (no Objective-C exception runtime). This
+does not implement dynamically created strings.
+
+The optional JavaScriptCore provider runs MicroQuickJS in the x86_64 guest.
+Two [SDK-linked clients](../fixtures/darwin-javascriptcore/README.md) call
+the C API and the Objective-C `JSContext` and `JSValue` methods independently.
+The latter evaluates successive literal strings against the same globals,
+reads numerical results, inspects a thrown value through `context.exception`,
+clears it and resumes. The bridge counts UTF-8 bytes before copying a literal;
+it does not use its UTF-16 length as a byte count. One live context is supported;
+JS values are rooted for that context's lifetime. There is no general ARC,
+keyed subscripting, custom exception handler or JS-to-Objective-C callback.
+
+The [SDK-linked Objective-C client](../fixtures/darwin-objc/README.md) uses
+two more optional guest RX pages. Record `23` implements Foundation's
+`NSInsetRect`, including negative result dimensions. Record `24` implements
+`objc_msgSend` over static x86_64 ObjC2 class and metaclass records in the
+executable. The client calls its own method implementations, including an
+inherited method that sends a second message to the original receiver. A nil
+scalar send returns zero; an unknown selector terminates this activation with
+status 127 rather than invoking Cocoa exception handling. The dispatcher does
+not realize classes, run `+initialize`, load categories, or manage lifetimes.
+`objc_getClass` and `objc_lookUpClass` search the executable's static class
+list and selected library class exports by name; a miss returns nil. There
+are no class-handler callbacks. `objc_msgSendSuper2` starts at the superclass of the
+method's defining class, even when a further subclass inherited that method.
+Both scalar sends and the x86_64 `objc_msgSend_stret` / `objc_msgSendSuper2_stret`
+variants use the same method lookup. For a large structure such as `CGRect`,
+the method writes its result to the caller's buffer and still receives the
+original `self`. This supports the calling convention used by Spectacle's
+`[result toRect]`, not the JavaScriptCore implementation of `toRect`. These
+lookups run in the guest; they neither register an SCI service nor grant access
+to one.
+
+The [NSObject client](../fixtures/darwin-objc-root/README.md) uses libobjc's
+class and metaclass exports. Inherited `+alloc` uses the receiver's static
+instance size, and the root `-init` returns that same instance. Inherited
+`+new` sends `alloc` to the class and `init` to the result; overrides can
+return a different object or nil. `object_getClass`, `objc_getMetaClass`,
+`class_getName` and `class_getSuperclass` read the static class and metaclass
+records in guest memory. They do not synthesize missing framework classes.
+The client's subclass methods
+read and write separate ivars. Exhausting the private one-page arena returns
+nil without consuming the remaining space; a smaller allocation can still fit.
+The arena resets between activations. It does not implement individual object
+deallocation, ARC, autorelease pools or the rest of NSObject.
+
+The [AppKit client](../fixtures/darwin-appkit/README.md) imports the
+`NSApplication` class from AppKit (record 27). Direct and named class sends
+return the same singleton. Its `delegate` and `setDelegate:` methods read and
+write the receiver's non-retaining slot. The test leaves the slot occupied,
+exits, and launches again to check that the new process starts with nil.
+All three methods execute in guest user mode. There is no `NSApplicationMain`,
+event loop, window server or implied authority over other applications.
+
+The [AXValue client](../fixtures/darwin-axvalue/README.md) uses ApplicationServices
+to copy a point, size, rectangle, range or AX error into an opaque guest value.
+CoreFoundation supplies type identity, retain and release for those values only.
+One activation can hold 64 live values; the last release makes a slot reusable.
+The guest keeps one rectangle alive across 1,024 temporary allocations and
+checks that a wrong-type read leaves its output untouched. This implements no
+`AXUIElement` operations and cannot read or move another app's windows.
+
+The [Carbon client](../fixtures/darwin-carbon-event/README.md) creates a
+keyboard event, attaches a typed `EventHotKeyID`, and reads the direct object
+with `GetEventParameter` as Spectacle's shortcut handler does. Eight events can
+be live, each with up to four parameters of 96 bytes each. This is guest-owned
+data: it neither registers a shortcut nor receives a keypress from the seat.
+
+The [CoreServices client](../fixtures/darwin-key-layout/README.md) calls
+`UCKeyTranslate` to get a key's display label from caller-supplied keyboard
+layout tables, selecting by keyboard type, key code and modifier state. This
+does not discover the host keyboard layout, handle dead keys, or implement
+the LaunchServices APIs that Spectacle also imports from CoreServices.
+
+The [QuartzCore client](../fixtures/darwin-quartzcore/README.md) creates two
+`CATransition` objects using the inherited `CAAnimation` factory. Their default
+type is fade and subtype nil. Each stores its own type and subtype; the eight
+standard string constants are immutable Foundation objects. The provider
+refuses unsupported string values rather than borrowing a mutable string for
+a copy property. These descriptors do not schedule or render an animation.
+
+The [IOKit client](../fixtures/darwin-iokit/README.md) uses three public
+`IODataQueue` functions to inspect, copy and discard records from its own
+ring. A short buffer reports the required size per the 10.12 SDK contract
+and leaves the entry available for retry. Entries can wrap or start at odd
+byte offsets. The provider supplies no devices, notification ports or input
+events. The client runs twice with record 35 and is refused without it.
+
+Two unmodified releases were also tried, **without a successful GUI launch**:
+[Spectacle 1.2](https://github.com/eczarny/spectacle/releases/tag/1.2) passes
+Mach-O inspection. With all twelve system providers supplied, the packager
+resolves `@rpath/Sparkle.framework/Versions/A/Sparkle` to the bundle's own
+498,448-byte x86_64 library. Space selects AppKit, Foundation and IOKit for
+Sparkle, then refuses `/usr/lib/libbz2.1.0.dylib` before binding symbols or
+entering Spectacle. Sparkle's lazy bind table names `BZ2_bzReadOpen`,
+`BZ2_bzRead` and `BZ2_bzReadClose`; these operations have not run. It also
+has writable `__DATA`, other library dependencies and a code signature.
+Selecting IOKit does not mean Spectacle or Sparkle used the queue functions.
+In a separate SDK client on Space, all 20 explicitly packaged scripts under
+`Window Position Calculations` opened by their original names (including the
+space); their hashes matched the release files. That test supplies the names:
+it does not discover them through `NSBundle` or execute their JavaScript.
+A separate macOS 10.12 SDK client linked with [MicroQuickJS at 7dbcb77](https://github.com/bellard/mquickjs/tree/7dbcb772e3370951dda120de9ce38a749b5ca6eb)
+ran **inside Space** with `-fstack-protector-strong`. It opened all 20 unchanged
+scripts by supplied names, evaluated them in one context, and registered 16
+callable actions with a JavaScript callback. Two launches called the center
+action on two different rectangles; each returned `(180,120,101,83)` and
+`(-640,87,319,221)`, matching the host reference, then exited 0. The client
+did not use `NSBundle` discovery, `JSContext` or `JSValue` Objective-C methods.
+It was not Spectacle's executable, and it did not move a Space window.
+
+With record 32 selected, a client importing the public JavaScriptCore C API
+repeated that experiment **without linking the engine into the executable**.
+On each of two launches it read all 20 unchanged files, verified 16 callable
+actions and obtained the same two rectangles through the separately mapped
+interpreter. The script paths and JavaScript registration callback were still
+supplied by the client, not discovered or installed by Spectacle.
+
+A second guest passed rectangle fields from JavaScript into compiler-emitted
+global C Blocks which call the real guest CoreGraphics imports. On two runs,
+Spectacle's unchanged left-half action cycled a 901-point screen through
+widths 450 → 600 → 300 → 450. Malformed callback arguments raised JavaScript
+exceptions and a throwing property getter retained its exception identity.
+The probe supplied the callbacks directly, not through `JSContext` keyed
+subscripting. Spectacle's exception handler captures another Block, so simply
+returning a stack Block's address from `_Block_copy` would leave a dangling
+callback. A separate [SDK client](../fixtures/darwin-blocks/README.md) copies
+scalar and nested Block captures, overwrites the creating stack frames and
+calls the surviving copies. libSystem runs the compiler's copy/dispose helpers
+for Block fields and reclaims the copies after the last release. Global Blocks
+still need no allocation. `__block` byref and Objective-C object ownership are
+not implemented: unsupported field helpers terminate the activation with 127.
+This does not implement `JSContext` Block bridging, ARC or general Objective-C Block messaging.
+
+The [memory client](../fixtures/darwin-memory/README.md) exercises overlapping
+moves, 16-byte pattern fills and fortified fills. It also calls `strcmp`,
+`strncmp` and `floor`, three libSystem imports in the Spectacle release.
+These run directly in the x86_64 guest without another syscall or service.
+The [context client](../fixtures/darwin-context/context.c)
+checks nested `setjmp`/`longjmp` in the single-thread, no-signals ABI, including
+the zero-to-one return rule. `abort`, assertion failure and stack-check failure
+end that activation with status 127 rather than delivering a Darwin signal.
+The loader resolves `___stack_chk_guard` only with a nonzero per-activation
+CPU random word in a private read-only/NX mapping. Without RDRAND a program
+importing the guard is refused **before entry**; `ppt` does not require it.
+
+Recognizing AppKit does not satisfy the rest of its imports. Its
+entry calls `NSApplicationMain`; its Info.plist requests principal class
+`NSApplication` and main nib `Spectacle`. The shipped `Base.lproj/Spectacle.nib`
+is a binary keyed archive connecting the application's `delegate` outlet to
+`SpectacleAppDelegate`. A [separate guest client](../fixtures/darwin-nib-delegate/client.m)
+reads the archive bytes and follows the root outlet, not a string search. With
+the release nib it reports `SpectacleAppDelegate`, then exits 6: the test
+executable does not define Spectacle's class. With its own nib it allocates
+the class named by the outlet, sets the application's delegate, and calls
+that object's compiled method. The reader is linked into the test client;
+it is not yet called by AppKit startup and does not load the other nib objects.
+[iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
+is ARMv6 but dynamically linked; the static ARM loader refuses it before
+executing an instruction. It also needs historical UIKit. Neither
+test opens a window, produces app pixels or delivers input to a view.
+
+## Crossing a CPU boundary without a guest OS
+
+On x86_64 Space, a matching Intel Mach-O uses the native CPL3 path. For ARMv6,
+the Darwin loader checks the 32-bit Mach-O layout and initial thread state,
+then gives an A32 interpreter the instruction range and 16 guest registers.
+The interpreter knows no Mach, BSD, Linux or Windows call numbers. It stops on
+`SVC`; the Darwin adapter recognizes only the exit convention (`svc #0x80`,
+`r12 = 1`, status in `r0`). This static path needs no x86 libSystem page.
+
+The [ARM fixture](../fixtures/darwin-armv6-exit.S) uses register arithmetic
+and a branch to compute its exit status. The interpreter checks instruction
+fetches and limits each run to 16,384 instructions. A [freestanding C entry](../fixtures/darwin-armv6-stack.c)
+compiled for ARMv6 iPhone OS reads a literal from its text, writes a stack
+word, replaces one byte and exits 69. The adapter supplies a cleared 4 KiB
+stack. Immediate-offset `LDR`, `STR`, `LDRB` and `STRB` check the full span;
+only the stack is writable and only text is executable. The [QEMU check](../scripts/check-darwin-armv6-memory.py)
+also executes Sudoku's first five A32 instructions in a static fixture. It
+supplies its own argument count and checks that the post-index load, shifted
+index and aligned stack select the expected words. This exercises the CPU
+instructions, not the dynamic loader or the release's startup stack.
+There is no JIT, dynamic linking, Thumb, or general iOS process environment.
+The interpreter is kernel-linked software, **not** an isolated SCI service.
+
+[Linux binfmt_misc](https://docs.kernel.org/admin-guide/binfmt-misc.html)
+selects an executable handler; [QEMU user mode](https://www.qemu.org/docs/master/user/main.html)
+separates instruction execution from syscall conversion. On Windows on Arm,
+[Prism](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation)
+translates CPU instructions; [WOW64](https://learn.microsoft.com/en-us/windows/win32/winprog64/wow64-implementation-details)
+also converts 32-bit call arguments where needed. Space doesn't need either
+a whole guest OS or a shared foreign syscall table: its existing personalities
+own argument layout, error conventions and capability-checked service calls.
+
 ## ReactOS / NT layering (research takeaway)
 
 On real Windows / ReactOS:
@@ -23,7 +311,7 @@ kernel.” It is a thin translator, same idea as `linux.in` → `posix.in`.
 | Personality | Entry | Maps onto |
 |-------------|-------|-----------|
 | Linux / POSIX | `linux.in` / `posix.in` | VFS, process, serial |
-| Darwin (BSD subset) | `darwin.in` | BSD nums → VFS/process; Mach stubs only |
+| Darwin | `darwin.in`, `darwin-mach.in` | BSD subset → VFS/process; separate CPL3 Mach message fixture |
 | Windows (NT-shaped subset) | `windows.in` | handle table → VFS/serial/process; bounded PE imports, no CSRSS |
 
 Linux syscall79 `getcwd` returns bytes including NUL, with `-34` for insufficient capacity and `-14` for a null destination. The Darwin Space-local adapter retains its pointer/zero return convention.
@@ -124,12 +412,24 @@ BSD numbers used (Darwin where implemented; Space-local shims noted):
 | 192 | getcwd | `posix-sys-getcwd` (Space-doc'd; FreeBSD 326) |
 | 197 | mmap | `posix-sys-mmap` (a0 addr a1 len a2 prot; anon) |
 | 199 | lseek | `vfs-lseek` |
+| 220 | getattrlist | Canonical `ATTR_CMN_FULLPATH`, returned attribute sets and volume attribute discovery |
 | 0x1000 | mach task_self | constant 1 |
 | 0x1001 | mach_msg | raw stub -1; dispatch -22 / EINVAL |
 
 Checks: `scripts/check-darwin-personality.sh`, `scripts/check-windows-personality.sh`.
 
 Source review and acceptance checks: [ravynOS Darwin reference](ravynos-darwin-review.md).
+
+## Darwin user-mode message and filesystem fixture
+
+`darwinmach` executes the [x86_64 client](../fixtures/darwin-mach-client.asm) from a boot-supplied 4 KiB Mach-O. The loader validates the single RX segment against guest VA `0x40000000`, not its physical location. The guest has a private RW/NX stack, runs at CPL3 with IOPL 0, and uses `SYSCALL`. Its entry argument is a task-local send name or zero, **not** Apple's process entry stack. The kernel-linked adapter handles four calls:
+
+- `mach_reply_port` allocates one receive name per activation. Legacy `mach_msg_trap` accepts one combined send/receive with a 28-byte inline echo request and a send-once reply disposition. The adapter checks a capability targeting the Space channel, echoes the payload synchronously, and packs the reply and format-0 trailer. This is not separate sender/receiver scheduling, general right transfer, or MIG.
+- Unix `getattrlist` (220) checks a separate storage-realm grant before lookup. Only the private stack supplies user buffers; the adapter uses the synchronous RAM filesystem. The volume advertises `FULLPATH`; the translator walks existing components, returns a relative `attrreference_t`, and does not claim SparkFS implements Darwin attributes natively. Unix `exit` resumes the caller. BSD errors use carry and positive errno; Mach returns its own errors.
+
+`scripts/check-foreign-syscalls.sh` runs the same binary in two domains twice. The client checks the granted reply and resolves `/.` to `/`; the other domain tries the same numeric port and filesystem request and checks `MACH_SEND_INVALID_DEST` and `EACCES`. Private stacks are cleared and grants detached after exit. The fixture reuses the two domains, mappings and supervisor-owned service grants; it does not implement general task teardown or preemption. `scripts/check-darwin-attributes.py --in <compiler>` also checks packed results, truncation and a bundle resource against the real translator under QEMU.
+
+The [HakiOS contract review](hakios-personality-contracts.md) identifies the next boundaries: general Mach-O process loading and linking, platform-specific runtimes, then a real UIKit or AppKit window and input event. Neither this fixture nor the trusted path below launches an Apple app.
 
 ## Trusted Mach-O fixture path
 

@@ -34,57 +34,58 @@
 #   ./scripts/boot.sh              # boot with NVMe disk, VGA display, serial on stdio
 #   ./scripts/boot.sh --net        # boot with e1000 NIC (for `net` command)
 #   ./scripts/boot.sh --sci        # boot with SCI guest component loaded
+#   ./scripts/boot.sh --darwin APP # package a Mach-O or .app for `darwinrun`
+#   --bundle-resource PATH         # include one relative Mac bundle resource
 #   ./scripts/boot.sh --usb        # boot with USB xHCI + HID keyboard
 #   ./scripts/boot.sh --disk       # boot with NVMe disk (default, can be omitted)
 #   ./scripts/boot.sh --no-gui     # boot without VGA display (serial only, no desktop)
 #   ./scripts/boot.sh --net --usb  # both USB and network
 #
-# Requirements: nasm, qemu-system-x86_64, Inauguration (submodule or ../inauguration)
+# Requirements: nasm, qemu-system-x86_64, Inauguration; Clang + GNU ld for Darwin providers
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SPACE_DIR="$(dirname "$SCRIPT_DIR")"
-# shellcheck source=inauguration-dir.sh
-source "$SCRIPT_DIR/inauguration-dir.sh"
-INAUG_DIR="$(inauguration_dir "$SPACE_DIR")"
 BUILD_DIR="${BUILD_DIR:-/tmp/space-boot}"
-IN="${IN:-$INAUG_DIR/in-cli/target/release/in}"
 
 USE_NET=0
 USE_SCI=0
 USE_USB=0
 USE_DISK="${USE_DISK:-1}"
 USE_GUI=1
-for arg in "$@"; do
-  case "$arg" in
+darwin_app=
+resources=()
+while (($#)); do
+  case "$1" in
     --net) USE_NET=1 ;;
     --sci) USE_SCI=1 ;;
+    --darwin)
+      [[ -z $darwin_app ]] || { echo 'select one Darwin executable' >&2; exit 1; }
+      darwin_app=${2:?--darwin requires a Mach-O or bundle path}; shift ;;
+    --bundle-resource) resources+=(--bundle-resource "${2:?missing resource path}"); shift ;;
     --usb) USE_USB=1 ;;
     --disk) USE_DISK=1 ;;
     --no-disk) USE_DISK=0 ;;
     --no-gui) USE_GUI=0 ;;
     --help|-h)
-      head -40 "$0" | tail -36
+      sed -n '/^# Drops you into/,/^# Requirements:/p' "$0"
       exit 0 ;;
-    *) echo "unknown option: $arg" >&2; exit 1 ;;
+    *) echo "unknown option: $1" >&2; exit 1 ;;
   esac
+  shift
 done
+[[ -n $darwin_app || ${#resources[@]} = 0 ]] || { echo '--bundle-resource requires --darwin' >&2; exit 1; }
 
 mkdir -p "$BUILD_DIR"
 
-echo "[1/2] Assembling trampoline and compiling kernel..."
-NASM="${NASM:-nasm}"
-"$NASM" -f bin "$SPACE_DIR/boot/multiboot.asm" -o "$BUILD_DIR/trampoline.bin"
-
-"$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
-  --trampoline "$BUILD_DIR/trampoline.bin" \
-  --target native --target-triple x86_64-unknown-none --linkage static-lib \
-  --out "$BUILD_DIR/kernel.bin"
-
-KERNEL_IMAGE="$BUILD_DIR/kernel.bin"
+echo "[1/2] Preparing boot image..."
+KERNEL_IMAGE=$(bash "$SCRIPT_DIR/select-kernel.sh" "$BUILD_DIR")
+records=()
 
 if [ "$USE_SCI" = "1" ]; then
   echo "  compiling SCI guest component..."
+  source "$SCRIPT_DIR/inauguration-dir.sh"
+  IN="${IN:-$(inauguration_dir "$SPACE_DIR")/in-cli/target/release/in}"
   GUEST_LOAD=$((0x180000))
 
   GUEST_VIRT_LOAD=$((0x40000000))
@@ -108,7 +109,15 @@ guest  = open(os.path.join(build, "guest.bin"), "rb").read()
 out = struct.pack("<QQQQ", magic, caps, gbase, 32 + len(guest)) + guest
 open(os.path.join(build, "guest.sci"), "wb").write(out)
 PY
-  python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel.bin" "$BUILD_DIR/combined.bin" "1:$BUILD_DIR/guest.sci"
+  records+=("1:$BUILD_DIR/guest.sci")
+fi
+if [[ -n $darwin_app ]]; then
+  source "$SCRIPT_DIR/darwin-providers.sh"
+  build_darwin_providers "$BUILD_DIR"
+  records+=("20:$darwin_app" "${darwin_providers[@]}")
+fi
+if ((${#records[@]})); then
+  python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_IMAGE" "$BUILD_DIR/combined.bin" "${records[@]}" "${resources[@]}"
   KERNEL_IMAGE="$BUILD_DIR/combined.bin"
 fi
 
@@ -135,6 +144,10 @@ QEMU_ARGS=(
   -serial stdio
 )
 
+if [[ -n $darwin_app ]]; then
+  QEMU_ARGS+=(-cpu Nehalem,+rdrand)
+  echo '  Darwin executable selected; at the Space prompt type: darwinrun prog [args]'
+fi
 if [ "$USE_GUI" = "1" ]; then
   QEMU_ARGS+=(-vga std)
   echo "  VGA: standard display enabled (try 'desktop' command for graphical environment)"

@@ -1086,15 +1086,78 @@ fn win-dispatch(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int) -> Int 
   return 0
 }
 
-// Print "<label> = <err> / <status>" for the current last-error pair.
-fn win-report-error(port: Int, label: Int) -> void {
+fn win-demo-number(port: Int, label: Int, value: Int) -> void {
   serial-write-cstr(port, label)
-  serial-write-cstr(port, " GetLastError = ")
-  serial-write-dec-wide(port, win-last-error)
-  serial-write-cstr(port, " NTSTATUS = ")
-  serial-write-dec-wide(port, win-last-status)
+  serial-write-dec-wide(port, value)
+  return
+}
+
+fn win-demo-number-line(port: Int, label: Int, value: Int) -> void {
+  win-demo-number(port, label, value)
   serial-nl(port)
   return
+}
+
+fn win-demo-write(port: Int, label: Int, call: Int, handle: Int, msg: Int) -> void {
+  let count = strlen(msg)
+  let result = win-dispatch(port, call, handle, msg, count, 0)
+  win-demo-number(port, label, count)
+  win-demo-number-line(port, ") = ", result)
+  return
+}
+
+fn win-demo-text-result(port: Int, label: Int, length: Int, buf: Int) -> void {
+  win-demo-number(port, label, length)
+  serial-write-cstr(port, " '")
+  if length > 0 { serial-write-cstr(port, buf) }
+  serial-write-cstr(port, "'\n")
+  return
+}
+
+fn win-demo-named-result(port: Int, label: Int, value: Int, expected: Int, name: Int) -> void {
+  win-demo-number(port, label, value)
+  if value == expected { serial-write-cstr(port, name) }
+  serial-nl(port)
+  return
+}
+
+// Demo calls with up to two arguments that report their numeric return value.
+fn win-demo-call(port: Int, label: Int, call: Int, a0: Int, a1: Int) -> Int {
+  let result = win-dispatch(port, call, a0, a1, 0, 0)
+  win-demo-number-line(port, label, result)
+  return result
+}
+
+fn win-demo-close(port: Int, handle: Int) -> void {
+  win-dispatch(port, WIN-CALL-CLOSEHANDLE, handle, 0, 0, 0)
+  return
+}
+
+fn win-demo-seed-file(port: Int, path: Int, text: Int) -> void {
+  let handle = win-dispatch(port, WIN-CALL-CREATEFILEA, path, WIN-ACCESS-WRITE, 0, 0)
+  if handle != WIN-INVALID-HANDLE {
+    win-dispatch(port, WIN-CALL-WRITEFILE, handle, text, strlen(text), 0)
+    win-demo-close(port, handle)
+  }
+  return
+}
+
+fn win-demo-delete(port: Int, path: Int) -> void {
+  win-dispatch(port, WIN-CALL-DELETEFILEA, path, 0, 0, 0)
+  return
+}
+
+fn win-report-error(port: Int, label: Int) -> void {
+  serial-write-cstr(port, label)
+  win-demo-number(port, " GetLastError = ", win-last-error)
+  win-demo-number-line(port, " NTSTATUS = ", win-last-status)
+  return
+}
+
+fn win-demo-check-error(port: Int, label: Int, err: Int, status: Int) -> Int {
+  win-report-error(port, label)
+  if win-last-error == err && win-last-status == status { return 1 }
+  return 0
 }
 
 // Invariant: GetLastError() == RtlNtStatusToDosError(RtlGetLastNtStatus()).
@@ -1113,34 +1176,22 @@ fn win-status-demo(port: Int) -> void {
   let ok = 0
 
   // Missing file: STATUS_OBJECT_NAME_NOT_FOUND / ERROR_FILE_NOT_FOUND.
-  win-dispatch(port, WIN-CALL-DELETEFILEA, "win-err-nosuch.txt", 0, 0, 0)
-  win-report-error(port, "windows: DeleteFileA(missing)")
+  win-demo-delete(port, "win-err-nosuch.txt")
+  ok = ok + win-demo-check-error(port, "windows: DeleteFileA(missing)", WIN-ERROR-FILE-NOT-FOUND, WIN-STATUS-OBJECT-NAME-NOT-FOUND)
   checks = checks + 1
-  if win-last-error == WIN-ERROR-FILE-NOT-FOUND && win-last-status == WIN-STATUS-OBJECT-NAME-NOT-FOUND {
-    ok = ok + 1
-  }
 
   // Bad handle: STATUS_INVALID_HANDLE / ERROR_INVALID_HANDLE.
   let rbuf = alloc(16)
   win-dispatch(port, WIN-CALL-READFILE, WIN-MAX-HANDLES - 1, rbuf, 8, 0)
-  win-report-error(port, "windows: ReadFile(unopened handle)")
+  ok = ok + win-demo-check-error(port, "windows: ReadFile(unopened handle)", WIN-ERROR-INVALID-HANDLE, WIN-STATUS-INVALID-HANDLE)
   checks = checks + 1
-  if win-last-error == WIN-ERROR-INVALID-HANDLE && win-last-status == WIN-STATUS-INVALID-HANDLE {
-    ok = ok + 1
-  }
 
   // Existing name: STATUS_OBJECT_NAME_COLLISION / ERROR_ALREADY_EXISTS.
   let edir = "win-err-dir"
   win-dispatch(port, WIN-CALL-CREATEDIRECTORYA, edir, 0, 0, 0)
-  let again = win-dispatch(port, WIN-CALL-CREATEDIRECTORYA, edir, 0, 0, 0)
-  serial-write-cstr(port, "windows: CreateDirectoryA(existing) = ")
-  serial-write-dec-wide(port, again)
-  serial-nl(port)
-  win-report-error(port, "windows: CreateDirectoryA(existing)")
+  win-demo-call(port, "windows: CreateDirectoryA(existing) = ", WIN-CALL-CREATEDIRECTORYA, edir, 0)
+  ok = ok + win-demo-check-error(port, "windows: CreateDirectoryA(existing)", WIN-ERROR-ALREADY-EXISTS, WIN-STATUS-OBJECT-NAME-COLLISION)
   checks = checks + 1
-  if win-last-error == WIN-ERROR-ALREADY-EXISTS && win-last-status == WIN-STATUS-OBJECT-NAME-COLLISION {
-    ok = ok + 1
-  }
   win-dispatch(port, WIN-CALL-REMOVEDIRECTORYA, edir, 0, 0, 0)
 
   // SetLastError feeds the NTSTATUS slot too.
@@ -1153,17 +1204,11 @@ fn win-status-demo(port: Int) -> void {
 
   // Success path clears both slots.
   win-dispatch(port, WIN-CALL-GETSTDHANDLE, -11, 0, 0, 0)
-  win-report-error(port, "windows: GetStdHandle(stdout)")
+  ok = ok + win-demo-check-error(port, "windows: GetStdHandle(stdout)", WIN-ERROR-SUCCESS, WIN-STATUS-SUCCESS)
   checks = checks + 1
-  if win-last-error == WIN-ERROR-SUCCESS && win-last-status == WIN-STATUS-SUCCESS {
-    ok = ok + 1
-  }
 
-  serial-write-cstr(port, "windows: LastError/NTSTATUS scenarios ")
-  serial-write-dec-wide(port, ok)
-  serial-write-cstr(port, "/")
-  serial-write-dec-wide(port, checks)
-  serial-nl(port)
+  win-demo-number(port, "windows: LastError/NTSTATUS scenarios ", ok)
+  win-demo-number-line(port, "/", checks)
 
   // Every VFS/errno-shaped code must round-trip status → dos error.
   let rcs = alloc(8 * 10)
@@ -1182,22 +1227,16 @@ fn win-status-demo(port: Int) -> void {
   while i < 10 {
     let rc = load64(rcs + i * 8)
     win-set-error-rc(rc)
-    serial-write-cstr(port, "windows: rc ")
-    serial-write-dec-wide(port, rc)
-    serial-write-cstr(port, " -> NTSTATUS ")
-    serial-write-dec-wide(port, win-last-status)
-    serial-write-cstr(port, " -> Win32 ")
-    serial-write-dec-wide(port, win-last-error)
-    serial-nl(port)
+    win-demo-number(port, "windows: rc ", rc)
+    win-demo-number(port, " -> NTSTATUS ", win-last-status)
+    win-demo-number-line(port, " -> Win32 ", win-last-error)
     if win-error-pair-consistent(port) != 0 {
       pairs = pairs + 1
     }
     i = i + 1
   }
-  serial-write-cstr(port, "windows: errno/NTSTATUS pairs consistent ")
-  serial-write-dec-wide(port, pairs)
-  serial-write-cstr(port, "/10")
-  serial-nl(port)
+  win-demo-number(port, "windows: errno/NTSTATUS pairs consistent ", pairs)
+  serial-write-cstr(port, "/10\n")
   if pairs == 10 && ok == checks {
     serial-write-cstr(port, "windows: LastError/NTSTATUS consistency OK")
   } else {
@@ -1212,176 +1251,86 @@ fn win-demo(port: Int) -> void {
   if win-ready == 0 {
     win-init()
   }
-  serial-write-cstr(port, "windows: Win32 subset personality registered (translator)")
-  serial-nl(port)
-  serial-write-cstr(port, "windows: typed handles active")
-  serial-nl(port)
+  serial-write-cstr(port, "windows: Win32 subset personality registered (translator)\n")
+  serial-write-cstr(port, "windows: typed handles active\n")
 
-  let msg = "  hello from windows personality (WriteFile stdout)\n"
-  let mlen = 0
-  while load8(msg + mlen) != 0 {
-    mlen = mlen + 1
-  }
-  let wrc = win-dispatch(port, WIN-CALL-WRITEFILE, 1, msg, mlen, 0)
-  serial-write-cstr(port, "windows: WriteFile(stdout, msg, ")
-  serial-write-dec-wide(port, mlen)
-  serial-write-cstr(port, ") = ")
-  serial-write-dec-wide(port, wrc)
-  serial-nl(port)
+  win-demo-write(port, "windows: WriteFile(stdout, msg, ", WIN-CALL-WRITEFILE, 1, "  hello from windows personality (WriteFile stdout)\n")
 
   let fname = "win-hello.txt"
-  let wh = win-dispatch(port, WIN-CALL-CREATEFILEA, fname, WIN-ACCESS-WRITE, 0, 0)
-  serial-write-cstr(port, "windows: CreateFileA(win-hello.txt, write) = ")
-  serial-write-dec-wide(port, wh)
-  serial-nl(port)
+  let wh = win-demo-call(port, "windows: CreateFileA(win-hello.txt, write) = ", WIN-CALL-CREATEFILEA, fname, WIN-ACCESS-WRITE)
 
   if wh != WIN-INVALID-HANDLE {
-    let content = "windows file content"
-    let clen = 0
-    while load8(content + clen) != 0 {
-      clen = clen + 1
-    }
-    let fwrc = win-dispatch(port, WIN-CALL-WRITEFILE, wh, content, clen, 0)
-    serial-write-cstr(port, "windows: WriteFile(handle, content, ")
-    serial-write-dec-wide(port, clen)
-    serial-write-cstr(port, ") = ")
-    serial-write-dec-wide(port, fwrc)
-    serial-nl(port)
+    win-demo-write(port, "windows: WriteFile(handle, content, ", WIN-CALL-WRITEFILE, wh, "windows file content")
 
-    let fsz = win-dispatch(port, WIN-CALL-GETFILESIZE, wh, 0, 0, 0)
-    serial-write-cstr(port, "windows: GetFileSize(handle) = ")
-    serial-write-dec-wide(port, fsz)
-    serial-nl(port)
+    win-demo-call(port, "windows: GetFileSize(handle) = ", WIN-CALL-GETFILESIZE, wh, 0)
 
-    let crc = win-dispatch(port, WIN-CALL-CLOSEHANDLE, wh, 0, 0, 0)
-    serial-write-cstr(port, "windows: CloseHandle(write) = ")
-    serial-write-dec-wide(port, crc)
-    serial-nl(port)
+    win-demo-call(port, "windows: CloseHandle(write) = ", WIN-CALL-CLOSEHANDLE, wh, 0)
   }
 
-  let rh = win-dispatch(port, WIN-CALL-CREATEFILEA, fname, WIN-ACCESS-READ, 0, 0)
-  serial-write-cstr(port, "windows: CreateFileA(win-hello.txt, read) = ")
-  serial-write-dec-wide(port, rh)
-  serial-nl(port)
+  let rh = win-demo-call(port, "windows: CreateFileA(win-hello.txt, read) = ", WIN-CALL-CREATEFILEA, fname, WIN-ACCESS-READ)
 
   if rh != WIN-INVALID-HANDLE {
     let rtype = win-handle-type(rh)
-    serial-write-cstr(port, "windows: handle type(file) = ")
-    serial-write-dec-wide(port, rtype)
-    serial-nl(port)
+    win-demo-number-line(port, "windows: handle type(file) = ", rtype)
     let rbuf = alloc(256)
     let rlen = win-dispatch(port, WIN-CALL-READFILE, rh, rbuf, 255, 0)
-    serial-write-cstr(port, "windows: ReadFile(handle, buf, 255) = ")
-    serial-write-dec-wide(port, rlen)
+    win-demo-number(port, "windows: ReadFile(handle, buf, 255) = ", rlen)
     serial-write-cstr(port, " -> '")
     let ri = 0
     while ri < rlen {
       serial-put(port, load8(rbuf + ri))
       ri = ri + 1
     }
-    serial-write-cstr(port, "'")
-    serial-nl(port)
-    win-dispatch(port, WIN-CALL-CLOSEHANDLE, rh, 0, 0, 0)
+    serial-write-cstr(port, "'\n")
+    win-demo-close(port, rh)
   }
 
   // Patch mid-file, rename, std handle write, flush (subset only).
-  let ph = win-dispatch(port, WIN-CALL-CREATEFILEA, fname, WIN-ACCESS-WRITE, 0, 0)
-  serial-write-cstr(port, "windows: CreateFileA(win-hello.txt, write reopen) = ")
-  serial-write-dec-wide(port, ph)
-  serial-nl(port)
+  let ph = win-demo-call(port, "windows: CreateFileA(win-hello.txt, write reopen) = ", WIN-CALL-CREATEFILEA, fname, WIN-ACCESS-WRITE)
   if ph != WIN-INVALID-HANDLE {
-    let spos = win-dispatch(port, WIN-CALL-SETFILEPOINTER, ph, 8, 0, 0)
-    serial-write-cstr(port, "windows: SetFilePointer(handle, 8, SET) = ")
-    serial-write-dec-wide(port, spos)
-    serial-nl(port)
+    win-demo-call(port, "windows: SetFilePointer(handle, 8, SET) = ", WIN-CALL-SETFILEPOINTER, ph, 8)
     let patch = "PATCH"
     let plen = 5
     let pwrc = win-dispatch(port, WIN-CALL-WRITEFILE, ph, patch, plen, 0)
-    serial-write-cstr(port, "windows: WriteFile(handle, PATCH, 5) = ")
-    serial-write-dec-wide(port, pwrc)
-    serial-nl(port)
-    let frc = win-dispatch(port, WIN-CALL-FLUSHFILEBUFFERS, ph, 0, 0, 0)
-    serial-write-cstr(port, "windows: FlushFileBuffers(handle) = ")
-    serial-write-dec-wide(port, frc)
-    serial-nl(port)
-    win-dispatch(port, WIN-CALL-CLOSEHANDLE, ph, 0, 0, 0)
+    win-demo-number-line(port, "windows: WriteFile(handle, PATCH, 5) = ", pwrc)
+    win-demo-call(port, "windows: FlushFileBuffers(handle) = ", WIN-CALL-FLUSHFILEBUFFERS, ph, 0)
+    win-demo-close(port, ph)
   }
 
   let fname2 = "win-hello2.txt"
-  let mrc = win-dispatch(port, WIN-CALL-MOVEFILEA, fname, fname2, 0, 0)
-  serial-write-cstr(port, "windows: MoveFileA(win-hello.txt, win-hello2.txt) = ")
-  serial-write-dec-wide(port, mrc)
-  serial-nl(port)
+  win-demo-call(port, "windows: MoveFileA(win-hello.txt, win-hello2.txt) = ", WIN-CALL-MOVEFILEA, fname, fname2)
 
-  let stdout-h = win-dispatch(port, WIN-CALL-GETSTDHANDLE, -11, 0, 0, 0)
-  serial-write-cstr(port, "windows: GetStdHandle(STD_OUTPUT_HANDLE) = ")
-  serial-write-dec-wide(port, stdout-h)
-  serial-nl(port)
-  let smsg = "  hello via GetStdHandle+WriteFile\n"
-  let slen = 0
-  while load8(smsg + slen) != 0 {
-    slen = slen + 1
-  }
-  let swrc = win-dispatch(port, WIN-CALL-WRITEFILE, stdout-h, smsg, slen, 0)
-  serial-write-cstr(port, "windows: WriteFile(GetStdHandle, msg, ")
-  serial-write-dec-wide(port, slen)
-  serial-write-cstr(port, ") = ")
-  serial-write-dec-wide(port, swrc)
-  serial-nl(port)
+  let stdout-h = win-demo-call(port, "windows: GetStdHandle(STD_OUTPUT_HANDLE) = ", WIN-CALL-GETSTDHANDLE, -11, 0)
+  win-demo-write(port, "windows: WriteFile(GetStdHandle, msg, ", WIN-CALL-WRITEFILE, stdout-h, "  hello via GetStdHandle+WriteFile\n")
 
-  let pid = win-dispatch(port, WIN-CALL-GETCURRENTPROCESSID, 0, 0, 0, 0)
-  serial-write-cstr(port, "windows: GetCurrentProcessId() = ")
-  serial-write-dec-wide(port, pid)
-  serial-nl(port)
+  win-demo-call(port, "windows: GetCurrentProcessId() = ", WIN-CALL-GETCURRENTPROCESSID, 0, 0)
 
-  let tid = win-dispatch(port, WIN-CALL-GETCURRENTTHREADID, 0, 0, 0, 0)
-  serial-write-cstr(port, "windows: GetCurrentThreadId() = ")
-  serial-write-dec-wide(port, tid)
-  serial-nl(port)
+  win-demo-call(port, "windows: GetCurrentThreadId() = ", WIN-CALL-GETCURRENTTHREADID, 0, 0)
 
   win-dispatch(port, WIN-CALL-SLEEP, 1, 0, 0, 0)
-  serial-write-cstr(port, "windows: Sleep(1) mapped (pause loop)")
-  serial-nl(port)
+  serial-write-cstr(port, "windows: Sleep(1) mapped (pause loop)\n")
 
-  let drc = win-dispatch(port, WIN-CALL-DELETEFILEA, fname2, 0, 0, 0)
-  serial-write-cstr(port, "windows: DeleteFileA(win-hello2.txt) = ")
-  serial-write-dec-wide(port, drc)
-  serial-nl(port)
+  win-demo-call(port, "windows: DeleteFileA(win-hello2.txt) = ", WIN-CALL-DELETEFILEA, fname2, 0)
   // Cleanup either name if rename failed mid-demo.
-  win-dispatch(port, WIN-CALL-DELETEFILEA, fname, 0, 0, 0)
+  win-demo-delete(port, fname)
 
   // Directory + nested file (subset only).
   let dname = "win-dir"
-  let mdrc = win-dispatch(port, WIN-CALL-CREATEDIRECTORYA, dname, 0, 0, 0)
-  serial-write-cstr(port, "windows: CreateDirectoryA(win-dir) = ")
-  serial-write-dec-wide(port, mdrc)
-  serial-nl(port)
+  win-demo-call(port, "windows: CreateDirectoryA(win-dir) = ", WIN-CALL-CREATEDIRECTORYA, dname, 0)
   let nested = "win-dir/nested.txt"
-  let nh = win-dispatch(port, WIN-CALL-CREATEFILEA, nested, WIN-ACCESS-WRITE, 0, 0)
-  serial-write-cstr(port, "windows: CreateFileA(win-dir/nested.txt, write) = ")
-  serial-write-dec-wide(port, nh)
-  serial-nl(port)
+  let nh = win-demo-call(port, "windows: CreateFileA(win-dir/nested.txt, write) = ", WIN-CALL-CREATEFILEA, nested, WIN-ACCESS-WRITE)
   if nh != WIN-INVALID-HANDLE {
     let nmsg = "nested"
     win-dispatch(port, WIN-CALL-WRITEFILE, nh, nmsg, 6, 0)
-    win-dispatch(port, WIN-CALL-CLOSEHANDLE, nh, 0, 0, 0)
+    win-demo-close(port, nh)
   }
-  win-dispatch(port, WIN-CALL-DELETEFILEA, nested, 0, 0, 0)
-  let rdrc = win-dispatch(port, WIN-CALL-REMOVEDIRECTORYA, dname, 0, 0, 0)
-  serial-write-cstr(port, "windows: RemoveDirectoryA(win-dir) = ")
-  serial-write-dec-wide(port, rdrc)
-  serial-nl(port)
+  win-demo-delete(port, nested)
+  win-demo-call(port, "windows: RemoveDirectoryA(win-dir) = ", WIN-CALL-REMOVEDIRECTORYA, dname, 0)
 
   // GetLastError after missing CreateFileA.
   let bad = "win-missing-no-such.txt"
-  let bh = win-dispatch(port, WIN-CALL-CREATEFILEA, bad, WIN-ACCESS-READ, 0, 0)
-  serial-write-cstr(port, "windows: CreateFileA(missing) = ")
-  serial-write-dec-wide(port, bh)
-  serial-nl(port)
-  let glerr = win-dispatch(port, WIN-CALL-GETLASTERROR, 0, 0, 0, 0)
-  serial-write-cstr(port, "windows: GetLastError() after missing CreateFileA = ")
-  serial-write-dec-wide(port, glerr)
-  serial-nl(port)
+  win-demo-call(port, "windows: CreateFileA(missing) = ", WIN-CALL-CREATEFILEA, bad, WIN-ACCESS-READ)
+  win-demo-call(port, "windows: GetLastError() after missing CreateFileA = ", WIN-CALL-GETLASTERROR, 0, 0)
 
   // GetCommandLineA → static "space-windows".
   let cl = win-dispatch(port, WIN-CALL-GETCOMMANDLINEA, 0, 0, 0, 0)
@@ -1389,8 +1338,7 @@ fn win-demo(port: Int) -> void {
   if cl != 0 {
     serial-write-cstr(port, cl)
   }
-  serial-write-cstr(port, "'")
-  serial-nl(port)
+  serial-write-cstr(port, "'\n")
 
   // VirtualAlloc / VirtualFree stand-ins.
   let va = win-dispatch(port, WIN-CALL-VIRTUALALLOC, 0, 64, 0, 0)
@@ -1399,35 +1347,16 @@ fn win-demo(port: Int) -> void {
   serial-nl(port)
   if va != 0 {
     store8(va + 0, 65)
-    let vfrc = win-dispatch(port, WIN-CALL-VIRTUALFREE, va, 64, 0, 0)
-    serial-write-cstr(port, "windows: VirtualFree(ptr, 64) = ")
-    serial-write-dec-wide(port, vfrc)
-    serial-nl(port)
+    win-demo-call(port, "windows: VirtualFree(ptr, 64) = ", WIN-CALL-VIRTUALFREE, va, 64)
   }
 
   // WriteConsoleA → WriteFile on stdout.
-  let cmsg = "  hello via WriteConsoleA\n"
-  let clen = 0
-  while load8(cmsg + clen) != 0 {
-    clen = clen + 1
-  }
-  let cwrc = win-dispatch(port, WIN-CALL-WRITECONSOLEA, 1, cmsg, clen, 0)
-  serial-write-cstr(port, "windows: WriteConsoleA(stdout, msg, ")
-  serial-write-dec-wide(port, clen)
-  serial-write-cstr(port, ") = ")
-  serial-write-dec-wide(port, cwrc)
-  serial-nl(port)
+  win-demo-write(port, "windows: WriteConsoleA(stdout, msg, ", WIN-CALL-WRITECONSOLEA, 1, "  hello via WriteConsoleA\n")
 
   // CreateProcessA on missing path → fail + GetLastError.
   let missapp = "no-such-space-app.sci"
-  let cprc = win-dispatch(port, WIN-CALL-CREATEPROCESSA, missapp, 0, 0, 0)
-  serial-write-cstr(port, "windows: CreateProcessA(missing) = ")
-  serial-write-dec-wide(port, cprc)
-  serial-nl(port)
-  let perr = win-dispatch(port, WIN-CALL-GETLASTERROR, 0, 0, 0, 0)
-  serial-write-cstr(port, "windows: GetLastError() after CreateProcessA = ")
-  serial-write-dec-wide(port, perr)
-  serial-nl(port)
+  win-demo-call(port, "windows: CreateProcessA(missing) = ", WIN-CALL-CREATEPROCESSA, missapp, 0)
+  win-demo-call(port, "windows: GetLastError() after CreateProcessA = ", WIN-CALL-GETLASTERROR, 0, 0)
   let invalid-wait = win-dispatch(port, WIN-CALL-WAITFORSINGLEOBJECT, -1, 0, 0, 0)
   if invalid-wait == WIN-WAIT-FAILED && win-last-error == WIN-ERROR-INVALID-HANDLE && win-last-status == WIN-STATUS-INVALID-HANDLE {
     serial-write-cstr(port, "windows: WaitForSingleObject invalid handle WAIT_FAILED OK")
@@ -1439,14 +1368,10 @@ fn win-demo(port: Int) -> void {
   let testapp = "test.sci"
   let okh = win-dispatch(port, WIN-CALL-CREATEPROCESSA, testapp, 0, 0, 0)
   if okh != WIN-INVALID-HANDLE {
-    serial-write-cstr(port, "windows: CreateProcessA(test.sci) handle = ")
-    serial-write-dec-wide(port, okh)
-    serial-nl(port)
-    serial-write-cstr(port, "windows: handle type(process) = ")
-    serial-write-dec-wide(port, win-handle-type(okh))
-    serial-nl(port)
+    win-demo-number-line(port, "windows: CreateProcessA(test.sci) handle = ", okh)
+    win-demo-number-line(port, "windows: handle type(process) = ", win-handle-type(okh))
     win-dispatch(port, WIN-CALL-WAITFORSINGLEOBJECT, okh, 0, 0, 0)
-    win-dispatch(port, WIN-CALL-CLOSEHANDLE, okh, 0, 0, 0)
+    win-demo-close(port, okh)
   }
 
   // HeapAlloc / HeapFree.
@@ -1457,38 +1382,21 @@ fn win-demo(port: Int) -> void {
   if hp != 0 {
     store8(hp + 0, 90)
     let hfrc = win-dispatch(port, WIN-CALL-HEAPFREE, 0, 0, hp, 0)
-    serial-write-cstr(port, "windows: HeapFree(ptr) = ")
-    serial-write-dec-wide(port, hfrc)
-    serial-nl(port)
+    win-demo-number-line(port, "windows: HeapFree(ptr) = ", hfrc)
   }
 
   // GetModuleFileNameA → "space.exe".
   let mbuf = alloc(64)
   let mlen = win-dispatch(port, WIN-CALL-GETMODULEFILENAMEA, 0, mbuf, 64, 0)
-  serial-write-cstr(port, "windows: GetModuleFileNameA() = ")
-  serial-write-dec-wide(port, mlen)
-  serial-write-cstr(port, " '" )
-  if mlen > 0 {
-    serial-write-cstr(port, mbuf)
-  }
-  serial-write-cstr(port, "'")
-  serial-nl(port)
+  win-demo-text-result(port, "windows: GetModuleFileNameA() = ", mlen, mbuf)
 
   // Rebuild win-hello2 for CopyFileA, then copy + delete both.
   let src2 = "win-hello2.txt"
   let dst2 = "win-copy.txt"
-  let sh = win-dispatch(port, WIN-CALL-CREATEFILEA, src2, WIN-ACCESS-WRITE, 0, 0)
-  if sh != WIN-INVALID-HANDLE {
-    let sc = "copy-src"
-    win-dispatch(port, WIN-CALL-WRITEFILE, sh, sc, 8, 0)
-    win-dispatch(port, WIN-CALL-CLOSEHANDLE, sh, 0, 0, 0)
-  }
-  let cprc2 = win-dispatch(port, WIN-CALL-COPYFILEA, src2, dst2, 0, 0)
-  serial-write-cstr(port, "windows: CopyFileA(win-hello2.txt, win-copy.txt) = ")
-  serial-write-dec-wide(port, cprc2)
-  serial-nl(port)
-  win-dispatch(port, WIN-CALL-DELETEFILEA, src2, 0, 0, 0)
-  win-dispatch(port, WIN-CALL-DELETEFILEA, dst2, 0, 0, 0)
+  win-demo-seed-file(port, src2, "copy-src")
+  win-demo-call(port, "windows: CopyFileA(win-hello2.txt, win-copy.txt) = ", WIN-CALL-COPYFILEA, src2, dst2)
+  win-demo-delete(port, src2)
+  win-demo-delete(port, dst2)
 
   // OutputDebugStringA.
   let dmsg = "windows: OutputDebugStringA ok\n"
@@ -1497,65 +1405,34 @@ fn win-demo(port: Int) -> void {
   // GetEnvironmentVariableA PATH → "/".
   let ebuf = alloc(16)
   let elen = win-dispatch(port, WIN-CALL-GETENVIRONMENTVARIABLEA, "PATH", ebuf, 16, 0)
-  serial-write-cstr(port, "windows: GetEnvironmentVariableA(PATH) = ")
-  serial-write-dec-wide(port, elen)
-  serial-write-cstr(port, " '" )
-  if elen > 0 {
-    serial-write-cstr(port, ebuf)
-  }
-  serial-write-cstr(port, "'")
-  serial-nl(port)
+  win-demo-text-result(port, "windows: GetEnvironmentVariableA(PATH) = ", elen, ebuf)
 
   // DuplicateHandle: clone a file handle.
   let dups = "win-dup.txt"
-  let dh = win-dispatch(port, WIN-CALL-CREATEFILEA, dups, WIN-ACCESS-WRITE, 0, 0)
-  if dh != WIN-INVALID-HANDLE {
-    let dmsg = "dup-handle-test"
-    let dlen = 0
-    while load8(dmsg + dlen) != 0 {
-      dlen = dlen + 1
-    }
-    win-dispatch(port, WIN-CALL-WRITEFILE, dh, dmsg, dlen, 0)
-    win-dispatch(port, WIN-CALL-CLOSEHANDLE, dh, 0, 0, 0)
-  }
+  win-demo-seed-file(port, dups, "dup-handle-test")
   // Reopen read-only and duplicate.
   let dh2 = win-dispatch(port, WIN-CALL-CREATEFILEA, dups, WIN-ACCESS-READ, 0, 0)
   if dh2 != WIN-INVALID-HANDLE {
-    let ddh = win-dispatch(port, WIN-CALL-DUPLICATEHANDLE, dh2, 0, 0, 0)
-    serial-write-cstr(port, "windows: DuplicateHandle(file) = ")
-    serial-write-dec-wide(port, ddh)
-    serial-nl(port)
+    let ddh = win-demo-call(port, "windows: DuplicateHandle(file) = ", WIN-CALL-DUPLICATEHANDLE, dh2, 0)
     if ddh != WIN-INVALID-HANDLE {
       let dtyp = win-handle-type(ddh)
-      serial-write-cstr(port, "windows: dup handle type = ")
-      serial-write-dec-wide(port, dtyp)
-      serial-nl(port)
-      win-dispatch(port, WIN-CALL-CLOSEHANDLE, ddh, 0, 0, 0)
+      win-demo-number-line(port, "windows: dup handle type = ", dtyp)
+      win-demo-close(port, ddh)
     }
-    win-dispatch(port, WIN-CALL-CLOSEHANDLE, dh2, 0, 0, 0)
+    win-demo-close(port, dh2)
   }
-  win-dispatch(port, WIN-CALL-DELETEFILEA, dups, 0, 0, 0)
+  win-demo-delete(port, dups)
 
   // GetFileType: console = CHAR, file = DISK.
   let gt1 = win-dispatch(port, WIN-CALL-GETFILETYPE, 1, 0, 0, 0)
-  serial-write-cstr(port, "windows: GetFileType(stdout) = ")
-  serial-write-dec-wide(port, gt1)
-  if gt1 == WIN-FILE-TYPE-CHAR {
-    serial-write-cstr(port, " (FILE_TYPE_CHAR)")
-  }
-  serial-nl(port)
+  win-demo-named-result(port, "windows: GetFileType(stdout) = ", gt1, WIN-FILE-TYPE-CHAR, " (FILE_TYPE_CHAR)")
   let gtfd = win-dispatch(port, WIN-CALL-CREATEFILEA, "win-gt.txt", WIN-ACCESS-WRITE, 0, 0)
   if gtfd != WIN-INVALID-HANDLE {
     let gt2 = win-dispatch(port, WIN-CALL-GETFILETYPE, gtfd, 0, 0, 0)
-    serial-write-cstr(port, "windows: GetFileType(file) = ")
-    serial-write-dec-wide(port, gt2)
-    if gt2 == WIN-FILE-TYPE-DISK {
-      serial-write-cstr(port, " (FILE_TYPE_DISK)")
-    }
-    serial-nl(port)
-    win-dispatch(port, WIN-CALL-CLOSEHANDLE, gtfd, 0, 0, 0)
+    win-demo-named-result(port, "windows: GetFileType(file) = ", gt2, WIN-FILE-TYPE-DISK, " (FILE_TYPE_DISK)")
+    win-demo-close(port, gtfd)
   }
-  win-dispatch(port, WIN-CALL-DELETEFILEA, "win-gt.txt", 0, 0, 0)
+  win-demo-delete(port, "win-gt.txt")
 
   // SetEndOfFile: write 20 bytes, seek to 10, truncate, verify size.
   let truncf = "win-trunc.txt"
@@ -1563,51 +1440,31 @@ fn win-demo(port: Int) -> void {
   if trh != WIN-INVALID-HANDLE {
     let tdata = "0123456789ABCDEFGHIJ"
     win-dispatch(port, WIN-CALL-WRITEFILE, trh, tdata, 20, 0)
-    let tsz1 = win-dispatch(port, WIN-CALL-GETFILESIZE, trh, 0, 0, 0)
-    serial-write-cstr(port, "windows: GetFileSize(before truncate) = ")
-    serial-write-dec-wide(port, tsz1)
-    serial-nl(port)
+    win-demo-call(port, "windows: GetFileSize(before truncate) = ", WIN-CALL-GETFILESIZE, trh, 0)
     win-dispatch(port, WIN-CALL-SETFILEPOINTER, trh, 10, 0, 0)
-    let serrc = win-dispatch(port, WIN-CALL-SETENDOFFILE, trh, 0, 0, 0)
-    serial-write-cstr(port, "windows: SetEndOfFile(at pos 10) = ")
-    serial-write-dec-wide(port, serrc)
-    serial-nl(port)
-    win-dispatch(port, WIN-CALL-CLOSEHANDLE, trh, 0, 0, 0)
+    win-demo-call(port, "windows: SetEndOfFile(at pos 10) = ", WIN-CALL-SETENDOFFILE, trh, 0)
+    win-demo-close(port, trh)
     // Reopen to check size.
     let trh2 = win-dispatch(port, WIN-CALL-CREATEFILEA, truncf, WIN-ACCESS-READ, 0, 0)
     if trh2 != WIN-INVALID-HANDLE {
-      let tsz2 = win-dispatch(port, WIN-CALL-GETFILESIZE, trh2, 0, 0, 0)
-      serial-write-cstr(port, "windows: GetFileSize(after truncate) = ")
-      serial-write-dec-wide(port, tsz2)
-      serial-nl(port)
-      win-dispatch(port, WIN-CALL-CLOSEHANDLE, trh2, 0, 0, 0)
+      win-demo-call(port, "windows: GetFileSize(after truncate) = ", WIN-CALL-GETFILESIZE, trh2, 0)
+      win-demo-close(port, trh2)
     }
   }
-  win-dispatch(port, WIN-CALL-DELETEFILEA, truncf, 0, 0, 0)
+  win-demo-delete(port, truncf)
 
   // NTSTATUS mapping demo: missing file → error code.
   let ntpath = "win-ntstatus-nosuch.txt"
-  let nth = win-dispatch(port, WIN-CALL-CREATEFILEA, ntpath, WIN-ACCESS-READ, 0, 0)
-  serial-write-cstr(port, "windows: CreateFileA(missing) for NTSTATUS = ")
-  serial-write-dec-wide(port, nth)
-  serial-nl(port)
+  win-demo-call(port, "windows: CreateFileA(missing) for NTSTATUS = ", WIN-CALL-CREATEFILEA, ntpath, WIN-ACCESS-READ)
   let nst = win-dispatch(port, WIN-CALL-RTLGETLASTNTSTATUS, 0, 0, 0, 0)
-  serial-write-cstr(port, "windows: RtlGetLastNtStatus() = ")
-  serial-write-dec-wide(port, nst)
-  if nst == WIN-STATUS-OBJECT-NAME-NOT-FOUND {
-    serial-write-cstr(port, " (STATUS_OBJECT_NAME_NOT_FOUND)")
-  }
-  serial-nl(port)
+  win-demo-named-result(port, "windows: RtlGetLastNtStatus() = ", nst, WIN-STATUS-OBJECT-NAME-NOT-FOUND, " (STATUS_OBJECT_NAME_NOT_FOUND)")
 
   win-status-demo(port)
 
   let erc = win-dispatch(port, WIN-CALL-EXITPROCESS, 0, 0, 0, 0)
-  serial-write-cstr(port, "windows: ExitProcess(0) mapped (demo status ")
-  serial-write-dec-wide(port, erc)
-  serial-write-cstr(port, ", no halt)")
-  serial-nl(port)
+  win-demo-number(port, "windows: ExitProcess(0) mapped (demo status ", erc)
+  serial-write-cstr(port, ", no halt)\n")
 
-  serial-write-cstr(port, "windows: personality demo complete")
-  serial-nl(port)
+  serial-write-cstr(port, "windows: personality demo complete\n")
   return
 }

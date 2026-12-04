@@ -1,0 +1,300 @@
+; Space CPL3 dispatch for compiler-emitted static x86_64 ObjC2 metadata. No cache
+; mutation, class realization/initialization, categories, forwarding or unwind.
+bits 64
+org 0x50003000
+default rel
+db 'SPDYLIB1'
+dd 0, (exports_end-exports)/8
+exports:
+dd send_name-$$, msg_send-$$, cache_name-$$, empty_cache-$$
+dd vtable_name-$$, empty_vtable-$$
+dd super_name-$$, msg_send_super2-$$, get_name-$$, lookup_class-$$
+dd lookup_name-$$, lookup_class-$$
+dd root_export-$$, root_class-$$, root_meta_export-$$, root_meta-$$
+dd alloc_export-$$, objc_alloc-$$
+dd object_class_name-$$, object_class-$$, superclass_name-$$, superclass-$$
+dd class_name_export-$$, class_name-$$, meta_name-$$, lookup_meta-$$
+dd stret_name-$$, msg_send_stret-$$, super_stret_name-$$, msg_send_super2_stret-$$
+exports_end:
+send_name:   db '_objc_msgSend',0
+stret_name:  db '_objc_msgSend_stret',0
+super_stret_name: db '_objc_msgSendSuper2_stret',0
+cache_name:  db '__objc_empty_cache',0
+vtable_name: db '__objc_empty_vtable',0
+super_name:  db '_objc_msgSendSuper2',0
+get_name:    db '_objc_getClass',0
+lookup_name: db '_objc_lookUpClass',0
+root_export: db '_OBJC_CLASS_$_NSObject',0
+root_meta_export: db '_OBJC_METACLASS_$_NSObject',0
+alloc_export: db '_objc_alloc',0
+object_class_name: db '_object_getClass',0
+superclass_name: db '_class_getSuperclass',0
+class_name_export: db '_class_getName',0
+meta_name: db '_objc_getMetaClass',0
+empty_name: db 0
+
+align 16, db 0
+empty_cache:  dq 0,0
+empty_vtable: dq 0
+
+; Darwin-linked loader contract: immutable inspected Mach header in __TEXT,
+; segments at preferred addresses, and a private 64 KiB stack. Restrict
+; metadata to image mappings rather than following pointers across holes.
+IMAGE_BASE equ 0x100000000
+STACK_BASE equ 0x60000000
+LIB_BASE equ 0x50000000
+JSC_HEADER equ LIB_BASE+12*4096
+AFTER_JSC equ JSC_HEADER+256*1024
+LIB_COUNT equ 14               ; export/header pages only
+LIB_MASK equ LIB_BASE-8       ; loader's read-only bitmap of present RX pages
+OBJECTS_BASE equ LIB_BASE+4096*5 ; slot five is private RW/NX, never in LIB_MASK
+
+objc_alloc:
+    lea rsi,[rel root_alloc_name] ; respect the receiver's +alloc override
+msg_send:
+    test rdi,rdi
+    jz nil_result
+    mov r11d,8                  ; instance's isa
+    jmp dispatch
+msg_send_super2:
+    mov r11d,16                 ; objc_super: receiver and lexical class
+dispatch:
+    call lookup_imp
+    jmp r11
+
+msg_send_stret:
+    test rsi,rsi
+    jnz .receiver
+    mov rax,rdi                 ; nil: return destination without writing it
+    ret
+.receiver:
+    mov r11d,8
+    jmp dispatch_stret
+msg_send_super2_stret:
+    mov r11d,16
+dispatch_stret:
+    ; The hidden result address precedes self and _cmd. Normalize just the
+    ; lookup arguments, then tail-call the IMP with its original sret ABI.
+    push rdi
+    mov rdi,rsi
+    mov rsi,rdx
+    call lookup_imp
+    mov rsi,rdi                 ; actual self, including for a super send
+    pop rdi
+    jmp r11
+
+lookup_imp:
+    ; Preserve integer arguments (including variadic AL), XMM arguments,
+    ; callee-saved state, and the original return address and stack arguments.
+    push rax
+    push rcx
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    mov r14d,r11d
+    mov rax,rsi
+    call name_length
+    mov ebx,r10d                ; bytes including NUL
+    mov rax,rdi
+    call receiver_span
+    cmp rcx,r14
+    jb unsupported
+    mov r12,[rdi]               ; isa (class for an instance, metaclass for a class)
+    cmp r14d,16
+    jne .begin_lookup
+    ; Super2 starts one level above the *lexical* class (metaclass for
+    ; a class method). The IMP still receives the original self in RDI.
+    mov rax,[rdi+8]
+    mov rdi,r12
+    call check_class
+    mov r12,[rax+8]
+.begin_lookup:
+    mov r15d,64                 ; includes the first lookup, bounds cycles
+.class:
+    mov rax,r12
+    call class_ro_data
+    mov rax,[rax+32]            ; class_ro_t.baseMethods
+    test rax,rax
+    jz .super
+    test al,7
+    jnz unsupported
+    call image_span
+    cmp rcx,8
+    jb unsupported
+    cmp dword [rax],24          ; exactly three absolute pointers, no flags
+    jne unsupported
+    mov r14d,[rax+4]
+    cmp r14d,256
+    ja unsupported
+    imul r10,r14,24
+    add r10,8
+    cmp rcx,r10                 ; entire list must fit before traversal
+    jb unsupported
+    lea r13,[rax+8]
+.method:
+    test r14d,r14d
+    jz .super
+    mov rax,[r13]               ; method_t.name, .types (unused), .imp
+    call name_length
+    cmp r10d,ebx
+    jne .next
+    xor ecx,ecx
+.compare:
+    mov r11b,[rsi+rcx]
+    cmp r11b,[rax+rcx]
+    jne .next
+    inc ecx
+    cmp ecx,ebx
+    jb .compare
+    mov rax,[r13+16]
+    call image_span
+    test r11b,4                 ; only jump into executable guest memory
+    jz unsupported
+    mov r11,rax
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rcx
+    pop rax
+    ret
+.next:
+    add r13,24
+    dec r14d
+    jmp .method
+.super:
+    mov r12,[r12+8]
+    test r12,r12
+    jz unsupported
+    dec r15d
+    jnz .class
+    jmp unsupported
+nil_result:
+    xor eax,eax
+    xor edx,edx
+    pxor xmm0,xmm0              ; integer/pointer and float/double scalar returns
+    ret
+
+; Instances may also be in the guest stack or the private RW object page.
+receiver_span:
+    test al,7
+    jnz unsupported
+    cmp rax,STACK_BASE
+    jb .objects
+    mov ecx,STACK_BASE+65536
+    sub rcx,rax
+    jae .done
+.objects:
+    cmp rax,OBJECTS_BASE
+    jb image_span
+    cmp rax,OBJECTS_BASE+4096
+    jae image_span
+    mov ecx,OBJECTS_BASE+4096
+    sub rcx,rax
+.done:
+    ret
+
+check_class:
+    test al,7
+    jnz unsupported
+    call image_span
+    cmp rcx,40                  ; class_t: isa, superclass, cache[16], data
+    jb unsupported
+    ret
+
+class_ro_data:
+    call check_class
+    mov rax,[rax+32]
+    test al,7                   ; only untagged class_ro_t*, not Swift data
+    jnz unsupported
+    call image_span
+    cmp rcx,72
+    jb unsupported
+    test dword [rax],0xc0000000 ; future or realized data is not a static RO
+    jnz unsupported
+    ret
+
+; Input RAX: guest metadata or code VA. Output RCX: readable bytes
+; remaining, R11D: permissions. Never follow a pointer into a library hole.
+image_span:
+    cmp rax,LIB_BASE
+    jb .main
+    lea r10,[rax-LIB_BASE]
+    shr r10,12
+    cmp r10,12
+    jbe .header
+    sub r10,(AFTER_JSC-JSC_HEADER)/4096-1
+    cmp r10,13                 ; exclude interpreter body and unmapped gap
+    jb .main
+    cmp r10,LIB_COUNT
+    jae .main
+.header:
+    bt qword [abs LIB_MASK],r10
+    jnc unsupported
+    mov ecx,eax
+    and ecx,4095
+    neg ecx
+    add ecx,4096
+    mov r11d,5
+    ret
+.main:
+    mov r11,IMAGE_BASE
+    mov r10d,[r11+16]           ; ncmds <= 48 by loader policy
+    add r11,32
+.command:
+    test r10d,r10d
+    jz unsupported
+    cmp dword [r11],0x19        ; LC_SEGMENT_64
+    jne .advance
+    test byte [r11+60],1        ; initprot; excludes __PAGEZERO
+    jz .advance
+    mov rcx,[r11+24]            ; vmaddr
+    cmp rax,rcx
+    jb .advance
+    add rcx,[r11+32]            ; vmaddr + vmsize
+    sub rcx,rax
+    ja .found
+.advance:
+    mov ecx,[r11+4]
+    add r11,rcx
+    dec r10d
+    jmp .command
+.found:
+    mov r11d,[r11+60]
+    ret
+
+; Input RAX: selector name in the compiler-emitted image. Output R10D:
+; length including NUL; refuse empty, overlong and unterminated names.
+name_length:
+    call image_span
+    xor r10d,r10d
+.byte:
+    cmp byte [rax+r10],0
+    lea r10d,[r10+1]
+    je .end
+    cmp r10d,256
+    jae unsupported
+    cmp r10,rcx
+    jb .byte
+    jmp unsupported
+.end:
+    cmp r10d,1
+    je unsupported
+    ret
+
+unsupported:
+    mov edi,127
+    mov eax,0x2000001           ; Darwin Unix exit; no forwarding or fake result
+    syscall
+    ud2
+
+%include "darwin-objc-root.inc"
+%include "darwin-objc-class-lookup.inc"
+
+; Fixed intra-provider ABI for guest frameworks sending Objective-C messages.
+times 0xff0-($-$$) db 0
+    jmp msg_send
+times 4096-($-$$) db 0

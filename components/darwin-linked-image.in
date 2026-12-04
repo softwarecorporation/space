@@ -1,0 +1,403 @@
+package space.kernel
+
+// Read-only inspection of a thin macOS executable at its preferred address.
+// The caller owns disjoint, stable buffers: size readable bytes and a writable
+// DARWIN-LI-PLAN-SIZE bytes. Command pointers borrow the immutable image until binding is complete.
+// qwords 0/8/16/24: count, entry VA, dyld info command, symtab command.
+// Offset 32: eight 32-byte (VA, VM size, file offset, file size) records.
+// Offset 288: eight u32 final guest protections. Text is always first and
+// linkedit last; only intervening records may receive staging-time fixups.
+// Offsets 320/328: dependency count and optional dysymtab command pointer.
+const DARWIN-LI-PLAN-SIZE = 336
+const DARWIN-LI-BASE = 0x100000000
+const DARWIN-LI-LIMIT = 0x2000000
+
+// Fixed, NUL-terminated and zero-padded Mach names (including lc_str paths).
+fn darwin-li-name(p: Int, n: Int, expected: Int) -> Int {
+  let i = 0
+  while i < n {
+    let ch = load8(expected + i)
+    if ch != load8(p + i) { return 0 }
+    if ch == 0 {
+      while i < n {
+        if load8(p + i) != 0 { return 0 }
+        i = i + 1
+      }
+      return 1
+    }
+    i = i + 1
+  }
+  return 0
+}
+
+// The five low seen bits identify the only segment kinds. Dyld segment
+// ordinal zero is PAGEZERO; ordinal n>0 corresponds to plan record n-1.
+fn darwin-li-segment(p: Int, len: Int, size: Int, headers: Int, seen: Int, plan: Int) -> Int {
+  if len < 72 { return 0 }
+  let ns = load32(p + 64)
+  if ns > 255 || len != 72 + ns * 80 { return 0 }
+  let kind = 0
+  if darwin-li-name(p + 8, 16, "__PAGEZERO") != 0 { kind = 1 }
+  if darwin-li-name(p + 8, 16, "__TEXT") != 0 { kind = 2 }
+  if darwin-li-name(p + 8, 16, "__DATA_CONST") != 0 { kind = 4 }
+  if darwin-li-name(p + 8, 16, "__DATA") != 0 { kind = 8 }
+  if darwin-li-name(p + 8, 16, "__LINKEDIT") != 0 { kind = 16 }
+  if kind == 0 || (seen & kind) != 0 || (seen & 16) != 0 { return 0 }
+  let va = load64(p + 24)
+  let vm = load64(p + 32)
+  let off = load64(p + 40)
+  let fs = load64(p + 48)
+  let maxp = load32(p + 56)
+  let prot = load32(p + 60)
+  let flags = load32(p + 68)
+  if kind == 1 {
+    if (seen & 31) != 0 || va != 0 || vm != DARWIN-LI-BASE || off != 0 || fs != 0 { return 0 }
+    if maxp != 0 || prot != 0 || ns != 0 || flags != 0 { return 0 }
+    return kind
+  }
+  if (seen & 1) == 0 || va < DARWIN-LI-BASE || vm <= 0 || vm > DARWIN-LI-LIMIT { return 0 }
+  if va > DARWIN-LI-BASE + DARWIN-LI-LIMIT - vm || (va & 4095) != 0 { return 0 }
+  if fs < 0 || fs > vm || fs > size || off < 0 || off > size - fs || (off & 4095) != 0 { return 0 }
+  if maxp > 7 || (maxp & prot) != prot { return 0 }
+  if flags != 0 && (kind != 4 || flags != 16) { return 0 }
+  if kind == 2 {
+    if va != DARWIN-LI-BASE || off != 0 || fs < headers || prot != 5 || ns == 0 { return 0 }
+  } else {
+    if (seen & 2) == 0 { return 0 }
+    if kind == 16 {
+      if prot != 1 || ns != 0 || fs == 0 { return 0 }
+    } else if prot != 3 { return 0 }
+  }
+  let count = load64(plan)
+  if count >= 8 { return 0 }
+  let row = plan + 32 + count * 32
+  if count != 0 {
+    let prev = row - 32
+    if va < load64(prev) + load64(prev + 8) || off < load64(prev + 16) + load64(prev + 24) { return 0 }
+  }
+  store64(row, va)
+  store64(row + 8, vm)
+  store64(row + 16, off)
+  store64(row + 24, fs)
+  // Final guest permissions, never maxprot. The binder may patch its private
+  // staging copy of DATA_CONST; SG_READ_ONLY forbids a writable guest mapping.
+  if flags == 16 { prot = 1 }
+  store32(plan + 288 + count * 4, prot)
+  store64(plan, count + 1)
+  return kind
+}
+
+// Validate an lc_str before using its bytes as an install name. Run paths
+// are metadata; no guest-supplied path triggers filesystem lookup.
+fn darwin-li-path(p: Int, len: Int, off: Int) -> Int {
+  if len <= off || len > off + 1024 || load32(p + 8) != off { return 0 }
+  let i = off
+  while i < len && load8(p + i) != 0 {
+    if load8(p + i) < 32 || load8(p + i) > 126 { return 0 }
+    i = i + 1
+  }
+  if i == off || i == len { return 0 }
+  while i < len { if load8(p + i) != 0 { return 0 }; i = i + 1 }
+  return 1
+}
+
+// Load dependencies are ordered; other accepted commands are singletons. Unknown commands,
+// including chained fixups, weak dylibs and UNIXTHREAD, are not ignorable.
+// The binder separately decodes the classic dyld streams.
+fn darwin-li-command(p: Int, len: Int) -> Int {
+  let c = load32(p)
+  if c == 0x80000028 {
+    if len != 24 { return 0 }
+    if load64(p + 16) != 0 { return 0 }
+    return 32
+  }
+  if c == 0x24 && len == 16 { return 64 }
+  if c == 0x32 {
+    if len < 24 { return 0 }
+    if load32(p + 8) != 1 || len != 24 + 8 * load32(p + 20) { return 0 }
+    return 64
+  }
+  if c == 0xE {
+    if len != 32 { return 0 }
+    if load32(p + 8) != 12 || darwin-li-name(p + 12, 20, "/usr/lib/dyld") == 0 { return 0 }
+    return 128
+  }
+  if c == 0xC {
+    if darwin-li-path(p, len, 24) == 0 { return 0 }
+    return 256
+  }
+  if c == 0x8000001C && darwin-li-path(p, len, 12) != 0 { return 131072 }
+  if c == 0x80000022 {
+    if len != 48 { return 0 }
+    if load64(p + 24) != 0 { return 0 }
+    return 512
+  }
+  if c == 2 && len == 24 { return 1024 }
+  if c == 0xB {
+    if len != 80 { return 0 }
+    // No module/TOC/reference or external/local relocation tables.
+    if load64(p + 32) != 0 || load64(p + 40) != 0 || load64(p + 48) != 0 { return 0 }
+    if load64(p + 64) != 0 || load64(p + 72) != 0 { return 0 }
+    return 2048
+  }
+  if c == 0x1B && len == 24 { return 4096 }
+  if c == 0x2A && len == 16 { return 8192 }
+  if c == 0x26 && len == 16 { return 16384 }
+  if c == 0x29 && len == 16 { return 32768 }
+  if c == 0x1D && len == 16 { return 65536 }
+  return 0
+}
+
+// Enumerate (fileoff, count) pairs after command sizes are known good. Only
+// the symbol and indirect-symbol counts are not already measured in bytes.
+fn darwin-li-pair(p: Int, i: Int) -> Int {
+  let c = load32(p)
+  if c == 0x80000022 && i < 5 { return p + 8 + 8 * i }
+  if c == 2 && i < 2 { return p + 8 + 8 * i }
+  if i == 0 {
+    if c == 0xB { return p + 56 }
+    if c == 0x26 || c == 0x29 || c == 0x1D { return p + 8 }
+  }
+  return 0
+}
+
+fn darwin-li-bytes(p: Int, pair: Int) -> Int {
+  let n = load32(pair + 4)
+  if load32(p) == 0xB { return 4 * n }
+  if load32(p) == 2 && pair == p + 8 { return 16 * n }
+  return n
+}
+
+fn darwin-li-tables(first: Int, end: Int, lo: Int, hi: Int) -> Int {
+  let p = first
+  while p < end {
+    let i = 0
+    let pair = darwin-li-pair(p, i)
+    while pair != 0 {
+      let off = load32(pair)
+      let n = darwin-li-bytes(p, pair)
+      if n != 0 || off != 0 {
+        if off < lo || off > hi || n > hi - off { return 0 }
+      }
+      if n != 0 {
+        let q = first
+        while q <= p {
+          let j = 0
+          let other = darwin-li-pair(q, j)
+          while other != 0 && other < pair {
+            let at = load32(other)
+            let bytes = darwin-li-bytes(q, other)
+            if bytes != 0 && at < off + n && off < at + bytes { return 0 }
+            j = j + 1
+            other = darwin-li-pair(q, j)
+          }
+          q = q + load32(q + 4)
+        }
+      }
+      i = i + 1
+      pair = darwin-li-pair(p, i)
+    }
+    p = p + load32(p + 4)
+  }
+  return 1
+}
+
+// Return 1 only if LC_MAIN lands in file-backed instruction bytes, 0 for a
+// different segment, -1 for an unsupported/invalid section.
+fn darwin-li-sections(image: Int, p: Int, headers: Int, entry: Int, indirect: Int) -> Int {
+  let va = load64(p + 24)
+  let limit = va + load64(p + 32)
+  let off = load64(p + 40)
+  let fs = load64(p + 48)
+  let prev = va
+  let found = 0
+  let i = 0
+  while i < load32(p + 64) {
+    let s = p + 72 + 80 * i
+    if load64(s + 16) != load64(p + 8) || load64(s + 24) != load64(p + 16) { return -1 }
+    let addr = load64(s + 32)
+    let n = load64(s + 40)
+    if addr < prev || addr > limit || n < 0 || n > limit - addr { return -1 }
+    prev = addr + n
+    let align = load32(s + 52)
+    if align > 25 { return -1 }
+    if (addr & ((1 << align) - 1)) != 0 { return -1 }
+    let flags = load32(s + 64)
+    let kind = flags & 255
+    if kind > 8 && kind != 11 && kind != 14 { return -1 }
+    if load64(s + 56) != 0 || (flags & 0x04000300) != 0 || load32(s + 76) != 0 { return -1 }
+    let fileoff = load32(s + 48)
+    let rel = addr - va
+    if kind == 1 {
+      if fileoff != 0 || load32(p + 60) != 3 { return -1 }
+      // A linker may pad the file through BSS. Segment copy followed by
+      // zero-fill must still deliver zero bytes for that whole section.
+      let j = rel
+      while j < fs && j < rel + n {
+        if load8(image + off + j) != 0 { return -1 }
+        j = j + 1
+      }
+    } else {
+      if rel > fs || n > fs - rel || fileoff != off + rel || fileoff < headers { return -1 }
+      if load32(p + 60) == 5 && (flags & 0x80000400) != 0 && entry >= fileoff && entry < fileoff + n { found = 1 }
+    }
+    if kind == 6 || kind == 7 || kind == 8 {
+      let stride = 8
+      if kind == 8 {
+        stride = load32(s + 72)
+        if stride == 0 || load32(p + 60) != 5 { return -1 }
+      } else {
+        if load32(s + 72) != 0 || load32(p + 60) != 3 || (addr & 7) != 0 { return -1 }
+      }
+      if n % stride != 0 || load32(s + 68) + n / stride > indirect { return -1 }
+    } else if load64(s + 68) != 0 { return -1 }
+    i = i + 1
+  }
+  return found
+}
+
+fn darwin-li-symbols(image: Int, sym: Int, dysym: Int, sections: Int, imports: Int) -> Int {
+  if sym == 0 {
+    if dysym != 0 { return 0 }
+    return 1
+  }
+  let n = load32(sym + 12)
+  let strings = image + load32(sym + 16)
+  let length = load32(sym + 20)
+  if n > 0 && length == 0 { return 0 }
+  if length > 0 {
+    if load8(strings + length - 1) != 0 { return 0 }
+  }
+  let undef = n
+  if dysym != 0 {
+    if load32(dysym + 8) != 0 || load32(dysym + 12) != load32(dysym + 16) { return 0 }
+    undef = load32(dysym + 24)
+    if load32(dysym + 16) + load32(dysym + 20) != undef || undef + load32(dysym + 28) != n { return 0 }
+    let j = 0
+    let indirect = image + load32(dysym + 56)
+    while j < load32(dysym + 60) {
+      let idx = load32(indirect + 4 * j)
+      // ABS and LOCAL are markers, not nlist indices. Handling a slot
+      // containing either marker remains a separate binding decision.
+      if idx >= n && idx != 0x40000000 && idx != 0x80000000 && idx != 0xC0000000 { return 0 }
+      j = j + 1
+    }
+  }
+  let i = 0
+  while i < n {
+    let s = image + load32(sym + 8) + 16 * i
+    let strx = load32(s)
+    if strx >= length { return 0 }
+    let tag = load8(s + 4)
+    let section = load8(s + 5)
+    if i >= undef {
+      let ordinal = load8(s + 7)
+      if ordinal == 0 || ordinal > imports || tag != 1 || section != 0 { return 0 }
+      // Weak references can be inspected; the binder does not implement them.
+      if (load8(s + 6) & 0xBE) != 0 || load64(s + 8) != 0 || load8(strings + strx) == 0 { return 0 }
+    } else {
+      if (tag & 0xEE) == 14 {
+        if section == 0 || section > sections { return 0 }
+      } else if tag == 0x3c && dysym != 0 && i < load32(dysym + 12) {
+        // N_OPT: a local STABS record, never a bindable symbol.
+        if section != 0 { return 0 }
+      } else if (tag & 0xEE) != 2 || section != 0 { return 0 }
+    }
+    i = i + 1
+  }
+  return 1
+}
+
+fn darwin-li-read(image: Int, size: Int, plan: Int) -> Int {
+  if load32(image) != 0xFEEDFACF || load32(image + 4) != 0x01000007 { return -8 }
+  if (load32(image + 8) & 0x7FFFFFFF) != 3 || load32(image + 12) != 2 || load32(image + 28) != 0 { return -8 }
+  let flags = load32(image + 24)
+  if (flags & 0x200084) != 0x200084 || (flags & 0x03202085) != flags { return -8 }
+  let cmds = load32(image + 16)
+  let headers = 32 + load32(image + 20)
+  if cmds > 48 || headers > size { return -8 }
+  let p = image + 32
+  let end = image + headers
+  let seen = 0
+  let entry = 0
+  let dysym = 0
+  let sections = 0
+  let dependencies = 0
+  let i = 0
+  while i < cmds {
+    if end - p < 8 { return -8 }
+    let len = load32(p + 4)
+    if len < 8 || (len & 7) != 0 || len > end - p { return -8 }
+    let bit = 0
+    if load32(p) == 0x19 {
+      bit = darwin-li-segment(p, len, size, headers, seen, plan)
+      if bit == 0 { return -8 }
+      sections = sections + load32(p + 64)
+    } else {
+      bit = darwin-li-command(p, len)
+      if bit == 0 || (bit != 256 && (seen & bit) != 0) { return -8 }
+      if bit == 256 { dependencies = dependencies + 1; if dependencies > 16 { return -8 } }
+      if bit == 32 { entry = load64(p + 8) }
+      if bit == 512 { store64(plan + 16, p) }
+      if bit == 1024 { store64(plan + 24, p) }
+      if bit == 2048 { dysym = p }
+    }
+    seen = seen | bit
+    p = p + len
+    i = i + 1
+  }
+  // PAGEZERO, TEXT, LINKEDIT, MAIN, macOS version, dyld path.
+  if p != end || (seen & 243) != 243 || sections > 255 { return -8 }
+  if entry < headers || entry >= load64(plan + 56) { return -8 }
+  let link = plan + 32 + 32 * (load64(plan) - 1)
+  let lo = load64(link + 16)
+  if darwin-li-tables(image + 32, end, lo, lo + load64(link + 24)) == 0 { return -8 }
+  let imports = 0
+  let dyld = load64(plan + 16)
+  if dyld != 0 {
+    if load32(dyld + 20) != 0 || load32(dyld + 36) != 0 {
+      if (seen & 256) == 0 { return -8 }
+      imports = dependencies
+    }
+  }
+  let indirect = 0
+  if dysym != 0 { indirect = load32(dysym + 60) }
+  if indirect > 0 && imports == 0 { return -8 }
+  if darwin-li-symbols(image, load64(plan + 24), dysym, sections, imports) == 0 { return -8 }
+  p = image + 32
+  let found = 0
+  while p < end {
+    if load32(p) == 0x19 {
+      let rc = darwin-li-sections(image, p, headers, entry, indirect)
+      if rc < 0 { return -8 }
+      found = found + rc
+    }
+    p = p + load32(p + 4)
+  }
+  if found != 1 { return -8 }
+  store64(plan + 8, DARWIN-LI-BASE + entry)
+  store64(plan + 320, dependencies)
+  store64(plan + 328, dysym)
+  return 0
+}
+
+fn darwin-li-clear(plan: Int) -> void {
+  mem-fill64(plan, 0, DARWIN-LI-PLAN-SIZE / 8)
+}
+
+// Zero means structurally supported, NOT bound or runnable. The binder must
+// reject unsupported opcodes, symbols, ordinals, types, addends and targets
+// before publishing any mappings. No allocation, execution or image writes.
+fn darwin-linked-inspect(image: Int, size: Int, plan: Int) -> Int {
+  if plan <= 0 || plan > 0x7FFFFFFFFFFFFFFF - DARWIN-LI-PLAN-SIZE { return -8 }
+  if image > 0 && size > 0 {
+    // Subtract instead of forming image+size until the image extent is safe.
+    if image < plan + DARWIN-LI-PLAN-SIZE && (image >= plan || plan - image < size) { return -8 }
+  }
+  darwin-li-clear(plan)
+  if image <= 0 || size < 32 || size > DARWIN-LI-LIMIT { return -8 }
+  if image > 0x7FFFFFFFFFFFFFFF - size { return -8 }
+  let rc = darwin-li-read(image, size, plan)
+  if rc != 0 { darwin-li-clear(plan) }
+  return rc
+}

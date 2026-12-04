@@ -1,0 +1,356 @@
+; Space's x86_64 user ABI veneers. No kernel addresses or Apple code.
+bits 64
+default rel
+section .provider progbits alloc exec nowrite align=16
+extern guest_malloc,guest_calloc,guest_free,block_copy,block_release,block_assign,block_dispose
+global global_block_class,stack_block_class,heap_block_class,copy,fill,fatal,errno_slot
+db 'SPDYLIB1'
+dd start, (exports_end-exports)/8
+exports:
+dd exit_name, exit, getchar_name, getchar, putchar_name, putchar
+dd puts_name, puts, binder_name, unbound
+dd path_name, executable_path
+dd open_name, file_open, read_name, file_read, close_name, file_close
+dd error_name, errno_slot
+dd memcpy_name, copy, memmove_name, move, memset_name, fill
+dd memcmp_name, compare, strlen_name, length
+dd strcmp_name, string_compare, strncmp_name, bounded_string_compare
+dd floor_name, floor_double
+dd bzero_name, zero, compiler_bzero_name, zero
+dd pattern16_name, pattern16, checked_fill_name, checked_fill
+dd assert_name, fatal, abort_name, fatal, stack_fail_name, fatal
+dd stack_guard_name, -16, setjmp_name, save_context, longjmp_name, resume_context
+dd global_block_name, global_block_class, stack_block_name, stack_block_class
+dd heap_block_name, heap_block_class, block_copy_name, block_copy
+dd block_release_name, block_release, assign_name, block_assign, dispose_name, block_dispose
+dd malloc_name, guest_malloc, calloc_name, guest_calloc, free_name, guest_free
+exports_end:
+exit_name: db '_exit',0
+getchar_name: db '_getchar',0
+putchar_name: db '_putchar',0
+puts_name: db '_puts',0
+binder_name: db 'dyld_stub_binder',0
+path_name: db '__NSGetExecutablePath',0
+open_name: db '_open',0
+read_name: db '_read',0
+close_name: db '_close',0
+error_name: db '___error',0
+memcpy_name: db '_memcpy',0
+memmove_name: db '_memmove',0
+memset_name: db '_memset',0
+memcmp_name: db '_memcmp',0
+strlen_name: db '_strlen',0
+strcmp_name: db '_strcmp',0
+strncmp_name: db '_strncmp',0
+floor_name: db '_floor',0
+bzero_name: db '_bzero',0
+compiler_bzero_name: db '___bzero',0
+pattern16_name: db '_memset_pattern16',0
+checked_fill_name: db '___memset_chk',0
+assert_name: db '___assert_rtn',0
+abort_name: db '_abort',0
+stack_fail_name: db '___stack_chk_fail',0
+stack_guard_name: db '___stack_chk_guard',0
+setjmp_name: db '_setjmp',0
+longjmp_name: db '_longjmp',0
+global_block_name: db '__NSConcreteGlobalBlock',0
+stack_block_name: db '__NSConcreteStackBlock',0
+heap_block_name: db '__NSConcreteMallocBlock',0
+block_copy_name: db '__Block_copy',0
+block_release_name: db '__Block_release',0
+assign_name: db '__Block_object_assign',0
+dispose_name: db '__Block_object_dispose',0
+malloc_name: db '_malloc',0
+calloc_name: db '_calloc',0
+free_name: db '_free',0
+
+; Opaque ABI identities, not Objective-C classes with message dispatch.
+align 8, db 0
+global_block_class: times 32 dq 0
+stack_block_class: times 32 dq 0
+heap_block_class: times 32 dq 0
+
+start:
+    mov rax,[rsp]
+    mov edi,[rsp+8]
+    lea rsi,[rsp+16]
+    lea rdx,[rsi+rdi*8+8]
+    lea rcx,[rdx+8]
+    call rax
+    mov edi,eax
+exit:
+    mov eax,0x2000001
+    syscall
+unbound:
+    ud2                         ; eager binding must have replaced every slot
+
+; A read-only launch parameter page precedes this library. The loader has
+; checked the path terminator. bufsize is an in/out uint32_t, not a size_t.
+executable_path:
+    lea r8,[rel $$-4096+16]     ; skip "executable_path="
+    cmp byte [r8],'/'
+    jne failed                  ; older package without path metadata
+    xor ecx,ecx
+.length:
+    inc ecx
+    cmp byte [r8+rcx-1],0
+    jne .length
+    cmp [rsi],ecx
+    jb .too_small
+    mov rsi,r8
+    cld
+    rep movsb
+    xor eax,eax
+    ret
+.too_small:
+    mov [rsi],ecx
+    mov eax,-1
+    ret
+
+; One synchronous thread. The final word of its private launch stack is
+; reserved above the argument strings and is cleared on each launch.
+errno_slot:
+    mov eax,0x6000fffc
+    ret
+file_open:
+    mov eax,0x2000005
+    jmp file_call
+file_close:
+    mov eax,0x2000006
+    jmp file_call
+file_read:
+    mov eax,0x2000003
+file_call:
+    syscall
+    jnc .return
+    mov [abs 0x6000fffc],eax
+    mov rax,-1
+.return:
+    ret
+
+getchar:
+    push rax
+    mov eax,0x2000003
+    xor edi,edi
+    mov rsi,rsp
+    mov edx,1
+    syscall
+    jc .failed
+    cmp eax,1
+    jne .failed
+    movzx eax,byte [rsp]
+    add rsp,8
+    ret
+.failed:
+    add rsp,8
+    mov eax,-1
+    ret
+
+putchar:
+    push rdi
+    mov rsi,rsp
+    mov edx,1
+    mov edi,1
+    mov eax,0x2000004
+    syscall
+    pop rdi
+    jc failed
+    cmp eax,1
+    jne failed
+    movzx eax,dil
+    ret
+
+puts:
+    mov rsi,rdi
+    call length
+    mov rdx,rax
+    mov edi,1
+    mov eax,0x2000004
+    syscall
+    jc failed
+    cmp rax,rdx
+    jne failed
+    mov edi,10
+    jmp putchar
+failed:
+    mov eax,-1
+    ret
+
+; Ordinary Darwin AMD64 calls: all addresses are interpreted by the guest
+; CPU under the caller's own page tables. No syscall or host pointer mapping.
+length:
+    xor eax,eax
+.scan:
+    cmp byte [rdi+rax],0
+    je .done
+    inc rax
+    jmp .scan
+.done:
+    ret
+
+move:
+    mov rcx,rdi
+    sub rcx,rsi
+    cmp rcx,rdx
+    jae copy                    ; destination not inside source, or length zero
+    mov rax,rdi
+.back:
+    dec rdx
+    mov cl,[rsi+rdx]
+    mov [rdi+rdx],cl
+    test rdx,rdx
+    jnz .back
+    ret
+copy:
+    mov rax,rdi
+    mov rcx,rdx
+    rep movsb
+    ret
+
+zero:
+    mov rdx,rsi
+    xor esi,esi
+    jmp fill
+checked_fill:
+    cmp rdx,rcx                 ; requested byte count vs compiler's object size
+    jbe fill
+fatal:
+    mov edi,127
+    jmp exit                    ; terminate this activation before any write
+fill:
+    mov r8,rdi
+    mov eax,esi
+    mov rcx,rdx
+    rep stosb
+    mov rax,r8
+    ret
+
+compare:
+    xor eax,eax
+    mov rcx,rdx
+    repe cmpsb                  ; zero count leaves ZF set from xor
+    je .equal
+    movzx eax,byte [rdi-1]
+    movzx ecx,byte [rsi-1]
+    sub eax,ecx
+.equal:
+    ret
+
+string_compare:
+    mov rdx,-1
+bounded_string_compare:
+    xor eax,eax
+    test rdx,rdx
+    jz .done
+.byte:
+    movzx eax,byte [rdi]
+    movzx ecx,byte [rsi]
+    sub eax,ecx
+    jne .done
+    test ecx,ecx
+    jz .done
+    inc rdi
+    inc rsi
+    dec rdx
+    jnz .byte
+.done:
+    ret
+
+; Clear fractional significand bits without assuming SSE4.1 or changing the
+; caller's rounding mode. Increment a negative magnitude before truncation.
+floor_double:
+    movq rax,xmm0
+    mov rcx,rax
+    shr rcx,52
+    and ecx,0x7ff
+    cmp ecx,0x7ff
+    je .nonfinite
+    sub ecx,1023
+    js .fraction
+    cmp ecx,52
+    jge .done
+    neg ecx
+    add ecx,52
+    mov edx,1
+    shl rdx,cl
+    dec rdx
+    test rax,rdx
+    jz .done
+    test rax,rax
+    jns .truncate
+    add rax,rdx
+.truncate:
+    not rdx
+    and rax,rdx
+    movq xmm0,rax
+.done:
+    ret
+.fraction:
+    add rax,rax
+    jz .done                    ; preserve +0 and -0
+    mov eax,0
+    jnc .store
+    mov rax,0xbff0000000000000  ; -1 even for a negative subnormal
+.store:
+    movq xmm0,rax
+    ret
+.nonfinite:
+    addsd xmm0,xmm0             ; preserve infinities, quiet a signaling NaN
+    ret
+
+pattern16:
+    test rdx,rdx
+    jz .done
+    movdqu xmm0,[rsi]
+.blocks:
+    cmp rdx,16
+    jb .tail
+    movdqu [rdi],xmm0
+    add rdi,16
+    sub rdx,16
+    jmp .blocks
+.tail:
+    test edx,edx
+    jz .done
+    movd eax,xmm0
+    mov [rdi],al
+    psrldq xmm0,1
+    inc rdi
+    dec edx
+    jmp .tail
+.done:
+    ret
+
+; The guest has one thread and no signals. The opaque SDK jmp_buf stays
+; entirely in user space, as do the restored stack and continuation.
+save_context:
+    mov [rdi],rbx
+    mov [rdi+8],rbp
+    lea rax,[rsp+8]
+    mov [rdi+16],rax
+    mov [rdi+24],r12
+    mov [rdi+32],r13
+    mov [rdi+40],r14
+    mov [rdi+48],r15
+    mov rax,[rsp]
+    mov [rdi+56],rax
+    stmxcsr [rdi+72]
+    fnstcw [rdi+76]
+    xor eax,eax
+    ret
+resume_context:
+    mov eax,1
+    test esi,esi
+    cmovnz eax,esi
+    fninit
+    fldcw [rdi+76]
+    ldmxcsr [rdi+72]
+    mov rbx,[rdi]
+    mov rbp,[rdi+8]
+    mov rsp,[rdi+16]
+    mov r12,[rdi+24]
+    mov r13,[rdi+32]
+    mov r14,[rdi+40]
+    mov r15,[rdi+48]
+    cld
+    jmp [rdi+56]

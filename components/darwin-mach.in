@@ -1,0 +1,136 @@
+package space.kernel
+
+import "darwin-user-attributes.in"
+
+// A fixed, synchronous Mach service binding. Only the private stack page is
+// eligible for copyin/copyout; no user-provided port name is a Space pointer.
+const MACH-STACK = 0x4F003000
+const MACH-TEXT = 0x40000000
+const MACH-SERVICE = 0x103
+const MACH-REPLY = 0x203
+var mach-domains: [Int] = [0, 0]
+var mach-stacks: [Int] = [0, 0]
+var mach-service-channel: Int = 0
+var mach-demo-send: Int = -1
+var mach-demo-storage: Int = -1
+var mach-active-storage: Int = -1
+var mach-active-stack: Int = 0
+var mach-reply-name: Int = 0
+
+fn darwin-user-storage-allowed() -> Int {
+  return cap-check(mach-active-storage, root-realm, cap-storage())
+}
+
+fn mach-stack-range(address: Int, length: Int) -> Int {
+  if mach-active-stack == 0 || length < 0 || length > 4096 { return 0 }
+  if address < MACH-STACK || address > MACH-STACK + 4096 - length { return 0 }
+  return mach-active-stack + (address - MACH-STACK)
+}
+
+fn darwin-mach-rpc(frame: Int) -> Int {
+  // Legacy mach_msg_trap: one inline integer, atomic send/receive, no
+  // descriptors, timeout, voucher or notify right. Default format-0 trailer.
+  if load64(frame + 16) != 3 || load64(frame + 24) != 28 || load64(frame + 48) != 0 { return 0x10000002 }
+  let stack = mach-stack-range(load64(frame + 56), 16)
+  if stack == 0 { return 0x10000002 }
+  if load64(stack + 8) != 0 { return 0x10000002 }
+  let msg = mach-stack-range(load64(frame + 8), 28)
+  if msg == 0 { return 0x10000002 }
+  if load32(msg + 8) != MACH-SERVICE || cap-check(current-cap, mach-service-channel, cap-graph()) == 0 { return 0x10000003 }
+  if load32(msg) != 0x1513 || load32(msg + 16) != 0 { return 0x1000000F }
+  if mach-reply-name == 0 || load32(msg + 12) != mach-reply-name { return 0x10000009 }
+  if load64(frame + 40) != mach-reply-name { return 0x10004002 }
+  if load32(msg + 20) != 100 { return 0x10000002 }
+  if load64(frame + 32) < 36 { return 0x10004004 }
+  if mach-stack-range(load64(frame + 8), 36) == 0 { return 0x10004008 }
+  chan-send(mach-service-channel, load32(msg + 24))
+  let payload = chan-recv(mach-service-channel)
+  store32(msg, 0x1200)
+  store32(msg + 4, 28)
+  store32(msg + 8, 0)
+  store32(msg + 12, mach-reply-name)
+  store32(msg + 20, 200)
+  store32(msg + 24, payload)
+  store32(msg + 28, 0)
+  store32(msg + 32, 8)
+  return 0
+}
+
+fn darwin-user-trap(frame: Int) -> Int {
+  let number = load64(frame)
+  if number == 0x2000001 {
+    store64(frame, load64(frame + 8) & 255)
+    return 1
+  }
+  if mach-stack-range(load64(frame + 56), 0) == 0 {
+    store64(frame, -1)
+    return 1
+  }
+  let result = 0
+  let flags = load64(frame + 64) & -2
+  if number == 0x100001A {
+    if mach-reply-name == 0 { mach-reply-name = MACH-REPLY; result = MACH-REPLY }
+  } else if number == 0x100001F {
+    result = darwin-mach-rpc(frame)
+  } else if number == 0x20000dc {
+    result = darwin-user-getattrlist(frame)
+    if result < 0 { result = 0 - result; flags = flags | 1 }
+  } else if (number >> 24) == 1 {
+    result = 46 // KERN_NOT_SUPPORTED; Mach errors are not BSD errno.
+  } else {
+    result = 78
+    flags = flags | 1
+  }
+  store64(frame, result)
+  store64(frame + 64, flags)
+  return 0
+}
+
+fn darwin-mach-run(entry: Int, slot: Int, send-cap: Int, storage-cap: Int) -> Int {
+  if domain-current != 0 || mach-active-stack != 0 { return -1 }
+  let domain = mach-domains[slot]
+  if domain == 0 {
+    domain = domain-create-user()
+    if domain <= 0 { return -1 }
+    mach-domains[slot] = domain
+    mach-stacks[slot] = frame-alloc()
+    domain-map-user-code(domain, MACH-TEXT, DARWIN-MACHO-LOAD-ADDR)
+    domain-map-user-data(domain, MACH-STACK, mach-stacks[slot])
+    domain-map-user-support(domain)
+  }
+  let name = 0
+  if cap-check(send-cap, mach-service-channel, cap-graph()) != 0 { name = MACH-SERVICE }
+  domain-set-cap(domain, send-cap)
+  mach-active-storage = storage-cap
+  mach-active-stack = mach-stacks[slot]
+  cpu-mem-fill64(mach-active-stack, 0, 512)
+  mach-reply-name = 0
+  let result = domain-enter-syscall-user(domain, entry, name, MACH-STACK + 4088, darwin-user-trap)
+  domain-set-cap(domain, -1)
+  mach-active-storage = -1
+  mach-reply-name = 0
+  cpu-mem-fill64(mach-active-stack, 0, 512)
+  mach-active-stack = 0
+  return result
+}
+
+fn darwin-mach-demo(port: Int) -> void {
+  let offset = darwin-macho-offset(DARWIN-MACHO-LOAD-ADDR, 4096, MACH-TEXT)
+  if offset < 0 {
+    serial-write-cstr(port, "darwin: user Mach-O rejected")
+    serial-nl(port)
+    return
+  }
+  if (realm-grants & (cap-storage() | cap-graph())) != (cap-storage() | cap-graph()) { return }
+  if mach-service-channel == 0 { mach-service-channel = chan-new(1) }
+  if mach-service-channel == 0 { return }
+  if mach-demo-send < 0 { mach-demo-send = cap-mint(mach-service-channel, cap-graph()) }
+  if mach-demo-storage < 0 { mach-demo-storage = cap-mint(root-realm, cap-storage()) }
+  let granted = darwin-mach-run(MACH-TEXT + offset, 0, mach-demo-send, mach-demo-storage)
+  let denied = darwin-mach-run(MACH-TEXT + offset, 1, -1, -1)
+  serial-write-cstr(port, "darwin: Mach client exit (granted, ungranted): ")
+  serial-write-dec-wide(port, granted)
+  serial-write-cstr(port, ", ")
+  serial-write-dec-wide(port, denied)
+  serial-nl(port)
+}

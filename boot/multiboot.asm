@@ -143,6 +143,8 @@ long_mode:
     mov qword [0x4138], foreign_createfilea
     mov qword [0x4140], foreign_readfile
     mov qword [0x4148], foreign_closehandle
+    mov qword [0x4150], enter_syscall_user
+    mov qword [0x4158], cpu_random_word
 
     ; Publish the ISR stub addresses so the `.in` kernel can install them in
     ; its IDT. The kernel publishes its dispatcher at [0x4000]; the stubs read
@@ -276,6 +278,11 @@ exc_14:
     push 14         ; #PF: CPU already pushed an error code
     jmp exc_common
 exc_common:
+    cmp qword [user_syscall_handler], 0
+    je .kernel
+    test byte [rsp + 24], 3        ; contain only faults originating at CPL3
+    jnz abort_syscall_user
+.kernel:
     mov rax, [kernel_cr3]
     test rax, rax
     jz .handler
@@ -340,6 +347,8 @@ isr_timer_preempt:
 ; RDI (72), RSI (80), RDX (88), then writes the return value back into the RAX
 ; slot so iretq delivers it to the caller.
 isr_syscall:
+    cmp qword [user_syscall_handler], 0
+    jne abort_syscall_user         ; no native int 80 services in a foreign task
     push rax
     push rbx
     push rcx
@@ -466,6 +475,8 @@ foreign_run_busy:
     ret
 
 foreign_syscall_entry:
+    cmp qword [guest_active], 0
+    jne user_syscall_entry
     cmp qword [foreign_saved_rsp], 0
     je .inactive
     lea rsp, [rsp - 128]             ; skip the SysV red zone: leaf payloads may
@@ -522,6 +533,83 @@ foreign_syscall_entry:
 
 align 8
 foreign_saved_rsp: dq 0
+
+; Single synchronous user context. SYSCALL does not switch stacks. Save only
+; into supervisor memory until the kernel CR3 and saved kernel stack are live.
+; The callback sees the nine words {nr, args 1..6, user rsp, return flags};
+; it replaces nr with the result and returns nonzero to finish the activation.
+user_syscall_entry:
+    cmp qword [user_syscall_handler], 0
+    je abort_syscall_user
+    mov [user_iret + 24], rsp
+    mov [user_iret], rcx
+    mov rcx, cr3
+    mov [user_cr3], rcx
+    mov rcx, [kernel_cr3]
+    mov cr3, rcx
+    fxsave64 [guest_fx]
+    fxrstor64 [kernel_fx]
+    mov rsp, [enter_saved_rsp]
+    and rsp, -16
+    push rbp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    push r11
+    push qword [user_iret + 24]
+    push r9
+    push r8
+    push r10
+    push rdx
+    push rsi
+    push rdi
+    push rax
+    mov rdi, rsp
+    sub rsp, 72                    ; .in parameter spill area and call alignment
+    cld
+    call [user_syscall_handler]
+    add rsp, 72
+    test rax, rax
+    pop rax
+    jnz .finish
+    pop rdi
+    pop rsi
+    pop rdx
+    pop r10
+    pop r8
+    pop r9
+    add rsp, 8
+    pop r11
+    and r11d, 0x8d5                ; only user arithmetic flags survive
+    or r11d, 2
+    mov [user_iret + 16], r11
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+    mov rsp, user_iret
+    fxrstor64 [guest_fx]
+    mov rcx, [user_cr3]
+    mov cr3, rcx
+    mov rcx, [rsp]
+    iretq
+.finish:
+    mov rdi, rax
+    jmp leave_user
+
+abort_syscall_user:
+    cld
+    mov rdi, -1
+    jmp leave_user
+
+align 8
+user_cr3: dq 0
+user_syscall_handler: dq 0
+user_iret: dq 0, 0x1b, 2, 0, 0x23
 
 ; Microsoft x64 imports reuse the trusted dispatcher frame. Preserve RDI/RSI;
 ; the dispatcher uses integer operations only and leaves XMM6-XMM15 untouched.
@@ -616,6 +704,29 @@ cr3_write:
     ret
 
 ; enter_user(args): rdi -> {rip, arg, user_rsp, user_cr3}. IRETQ to CPL3.
+enter_syscall_user:
+    cli
+    mov rax, cr4
+    mov [prior_cr4], rax
+    or eax, 1 << 9                 ; OSFXSR for this synchronous activation
+    mov cr4, rax
+    mov rax, cr0
+    mov [prior_cr0], rax
+    and rax, ~12                   ; clear TS and EM
+    mov cr0, rax
+    fxsave64 [kernel_fx]
+    push rdi
+    cld
+    mov rdi, guest_fx
+    xor eax, eax
+    mov ecx, 64
+    rep stosq
+    mov word [guest_fx], 0x37f
+    mov dword [guest_fx + 24], 0x1f80
+    fxrstor64 [guest_fx]
+    pop rdi
+    mov rax, [rdi + 32]
+    mov [user_syscall_handler], rax
 enter_user:
     pop qword [enter_saved_rip]
     mov [enter_saved_rbx], rbx
@@ -641,7 +752,13 @@ enter_user:
     mov es, ax
     push qword 0x23
     push rdx
+    cmp qword [user_syscall_handler], 0
+    jne .unprivileged_flags
     push qword 0x3002
+    jmp .cs
+.unprivileged_flags:
+    push qword 2                   ; IF=0, IOPL=0 for synchronous syscall guests
+.cs:
     push qword 0x1B
     push r8
     mov rdi, r9
@@ -649,12 +766,38 @@ enter_user:
     jz .iret
     mov cr3, rcx
 .iret:
+    cmp qword [user_syscall_handler], 0
+    je .enter
+    xor eax, eax
+    xor ebx, ebx
+    xor ecx, ecx
+    xor edx, edx
+    xor esi, esi
+    xor ebp, ebp
+    xor r8d, r8d
+    xor r9d, r9d
+    xor r10d, r10d
+    xor r11d, r11d
+    xor r12d, r12d
+    xor r13d, r13d
+    xor r14d, r14d
+    xor r15d, r15d
+.enter:
     iretq
 
 leave_user:
     cli
     mov rax, rdi
     mov qword [guest_active], 0
+    cmp qword [user_syscall_handler], 0
+    je .no_fx
+    fxrstor64 [kernel_fx]
+    mov rcx, [prior_cr0]
+    mov cr0, rcx
+    mov rcx, [prior_cr4]
+    mov cr4, rcx
+.no_fx:
+    mov qword [user_syscall_handler], 0
     mov rcx, [kernel_cr3]
     test rcx, rcx
     jz .stack
@@ -674,6 +817,30 @@ leave_user:
     sti
     jmp qword [enter_saved_rip]
 
+; Native ABI: fill one word on success. Do not substitute a timer or counter
+; when the CPU cannot supply randomness.
+cpu_random_word:
+    push rbx
+    mov eax,1
+    cpuid
+    pop rbx
+    bt ecx,30
+    jnc .unavailable
+    mov ecx,10
+.try:
+    rdrand rax
+    jnc .retry
+    test rax,rax
+    jz .retry
+    mov [rdi],rax
+    mov eax,1
+    ret
+.retry:
+    loop .try
+.unavailable:
+    xor eax,eax
+    ret
+
 align 4
 mb_info: dd 0
 
@@ -689,12 +856,18 @@ enter_saved_r14: dq 0
 enter_saved_r15: dq 0
 enter_saved_rip: dq 0
 guest_active: dq 0
+prior_cr0: dq 0
+prior_cr4: dq 0
+align 16
+kernel_fx: times 512 db 0
+guest_fx:  times 512 db 0
 
 align 16
 tss:
     dd 0
     dq 0
-    times 104 - 12 db 0
+    times 102 - 12 db 0
+    dw 104                        ; no user I/O permission bitmap in this TSS
 
 align 8
 gdt:

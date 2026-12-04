@@ -1,0 +1,441 @@
+package space.kernel
+
+import "darwin-linked-bind.in"
+import "darwin-bundle-dylib.in"
+import "darwin-bundle-file.in"
+import "darwin-arm.in"
+
+// One synchronous activation. The domain and its page tables are reused;
+// application frames are private to a launch and are retired on every exit.
+const DARWIN-APP-BASE = 0x100000000
+const DARWIN-APP-SPAN = 0x2000000
+const DARWIN-LIB-VA = 0x50000000
+const DARWIN-PATH-VA = 0x4ffff000 // read-only page immediately before libSystem
+const DARWIN-PROVIDER-COUNT = 15
+const DARWIN-JS-VA = 0x5000c000
+const DARWIN-JS-LIMIT = 262144
+const DARWIN-STACK-VA = 0x60000000
+const DARWIN-STACK-SIZE = 65536
+// Private runtime data follows: one libSystem heap page and one page for
+// converted literal strings. Neither belongs to the launch stack ABI.
+const DARWIN-PRIVATE-SIZE = 73728
+var darwin-private-bytes: Int = DARWIN-PRIVATE-SIZE
+var darwin-js-bytes: Int = 0
+var darwin-app-domain: Int = 0
+var darwin-app-pages: Int = 0
+var darwin-app-plan: Int = 0
+var darwin-app-stack: Int = 0
+var darwin-app-path: Int = 0
+// Each row holds its physical page and separate app/dylib ordinal bytes.
+// Private RW/NX pages have no ordinal and no RX bit.
+var darwin-provider-rows: Int = 0
+var darwin-app-serial: Int = -1
+
+// Bitmap indices count headers, not JavaScriptCore's continuation pages.
+fn darwin-library-va(idx: Int) -> Int {
+  if idx > 12 { return DARWIN-LIB-VA + (idx - 1) * 4096 + DARWIN-JS-LIMIT }
+  return DARWIN-LIB-VA + idx * 4096
+}
+
+fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int) -> Int {
+  if ordinal <= 0 || len < 1 || len > 255 { return 0 }
+  if ordinal == darwin-dylib-ordinal { return darwin-dylib-export(name, len) }
+  return darwin-provider-symbol(ordinal, name, len, 0)
+}
+
+fn darwin-dylib-symbol(ordinal: Int, name: Int, len: Int) -> Int {
+  return darwin-provider-symbol(ordinal, name, len, 1)
+}
+
+fn darwin-provider-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> Int {
+  if ordinal <= 0 || len < 1 || len > 255 { return 0 }
+  let lib = 0
+  let va = 0
+  for idx in 0..DARWIN-PROVIDER-COUNT {
+    let row = darwin-provider-rows + idx * 16
+    if ordinal == load8(row + 8 + importer) { lib = load64(row); va = darwin-library-va(idx); break }
+  }
+  if lib == 0 { return 0 }
+  let count = load32(lib + 12)
+  let i = 0
+  while i < count {
+    let p = lib + 16 + i * 8
+    let off = load32(p)
+    let target = load32(p + 4)
+    if off < 4096 - len && load8(lib + off + len) == 0 && memcmp(name, lib + off, len) == 0 {
+      if target < 4096 { return va + target }
+      if importer == 0 && va == DARWIN-LIB-VA && target == 0xfffffff0 && str-eq(name, "___stack_chk_guard") != 0 {
+        let guard = darwin-app-path + 4080
+        if load64(guard) == 0 {
+          let random = load64(0x4158)
+          if random == 0 || invoke-native1(random, guard) == 0 { return 0 }
+        }
+        return DARWIN-PATH-VA + 4080
+      }
+    }
+    i = i + 1
+  }
+  return 0
+}
+
+// A bundled Mach-O and a multi-page guest provider both borrow boot storage.
+fn darwin-record-storage(record: Int) -> Int {
+  if record == 0 { return 0 }
+  let size = load64(record + 16)
+  let page = load64(record + 8)
+  let table = load64(0x40d0)
+  if (page & 4095) != 0 || page < 0x200000 + load64(0x101048) || page + size > table { return 0 }
+  for i in 0..load64(table + 8) {
+    let other = table + 16 + i * 32
+    let start = load64(other + 8)
+    if other != record && start < page + size && (start >= page || load64(other + 16) > page - start) { return 0 }
+  }
+  return page
+}
+
+fn darwin-provider-page(record: Int) -> Int {
+  if record == 0 { return 0 }
+  let page = load64(record + 8)
+  let size = load64(record + 16)
+  if load64(record) == BOOT-IMAGE-DARWIN-JAVASCRIPTCORE {
+    if size < 4096 || size > DARWIN-JS-LIMIT || (size & 4095) != 0 || darwin-record-storage(record) == 0 { return 0 }
+  } else if size != 4096 { return 0 }
+  if (page & 4095) != 0 || memcmp(page, "SPDYLIB1", 8) != 0 || load32(page + 8) >= 4096 || load32(page + 12) > 128 { return 0 }
+  return page
+}
+
+// Import ordinals are local to the image; both binders share provider identity.
+fn darwin-select-system(port: Int, name: Int, ordinal: Int, importer: Int) -> Int {
+  let kind = 0
+  let idx = 0
+  if str-eq(name, "/usr/lib/libSystem.B.dylib") != 0 { kind = BOOT-IMAGE-DARWIN-LIBSYSTEM }
+  else if str-eq(name, "/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics") != 0 { kind = BOOT-IMAGE-DARWIN-COREGRAPHICS; idx = 1 }
+  else if str-eq(name, "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation") != 0 { kind = BOOT-IMAGE-DARWIN-FOUNDATION; idx = 2 }
+  else if str-eq(name, "/usr/lib/libobjc.A.dylib") != 0 { kind = BOOT-IMAGE-DARWIN-LIBOBJC; idx = 3 }
+  else if str-eq(name, "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit") != 0 { kind = BOOT-IMAGE-DARWIN-APPKIT; idx = 4 }
+  else if str-eq(name, "/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices") != 0 { kind = BOOT-IMAGE-DARWIN-APPLICATIONSERVICES; idx = 6 }
+  else if str-eq(name, "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation") != 0 { kind = BOOT-IMAGE-DARWIN-COREFOUNDATION; idx = 7 }
+  else if str-eq(name, "/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon") != 0 { kind = BOOT-IMAGE-DARWIN-CARBON; idx = 9 }
+  else if str-eq(name, "/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices") != 0 { kind = BOOT-IMAGE-DARWIN-CORESERVICES; idx = 11 }
+  else if str-eq(name, "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore") != 0 { kind = BOOT-IMAGE-DARWIN-JAVASCRIPTCORE; idx = 12 }
+  else if str-eq(name, "/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore") != 0 { kind = BOOT-IMAGE-DARWIN-QUARTZCORE; idx = 13 }
+  else if str-eq(name, "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit") != 0 { kind = BOOT-IMAGE-DARWIN-IOKIT; idx = 14 }
+  else { return -1 }
+  let row = darwin-provider-rows + idx * 16
+  if load8(row + 8 + importer) != 0 { serial-write-cstr(port, "darwin: duplicate library\n"); return 0 }
+  let rec = boot-image-record(kind)
+  let page = darwin-provider-page(rec)
+  if page == 0 {
+    serial-write-cstr(port, "darwin: missing or invalid provider: ")
+    serial-write-cstr(port, name); serial-nl(port); return 0
+  }
+  store64(row, page); store8(row + 8 + importer, ordinal)
+  if kind == BOOT-IMAGE-DARWIN-JAVASCRIPTCORE {
+    darwin-js-bytes = load64(rec + 16)
+    darwin-private-bytes = DARWIN-PRIVATE-SIZE + DARWIN-JS-LIMIT
+  }
+  return 1
+}
+
+fn darwin-select-providers(port: Int, image: Int) -> Int {
+  if darwin-provider-rows == 0 { darwin-provider-rows = alloc(DARWIN-PROVIDER-COUNT * 16) }
+  cpu-mem-fill64(darwin-provider-rows, 0, DARWIN-PROVIDER-COUNT * 2)
+  darwin-js-bytes = 0
+  darwin-dylib-ordinal = 0
+  darwin-private-bytes = DARWIN-PRIVATE-SIZE
+  let startup = darwin-provider-page(boot-image-record(BOOT-IMAGE-DARWIN-LIBSYSTEM))
+  if startup == 0 { serial-write-cstr(port, "darwin: invalid user library\n"); return 0 }
+  store64(darwin-provider-rows, startup)
+  let ordinal = 0
+  let p = image + 32
+  let end = p + load32(image + 20)
+  while p < end {
+    if load32(p) == 12 {
+      ordinal = ordinal + 1
+      let name = p + 24
+      let selected = darwin-select-system(port, name, ordinal, 0)
+      if selected == 0 { return 0 }
+      if selected < 0 {
+        if load32(p + 4) >= 32 && memcmp(name, "@rpath/", 7) == 0 {
+          let rec = boot-image-record(BOOT-IMAGE-DARWIN-BUNDLE-DYLIB)
+          let file = darwin-record-storage(rec)
+          if file != 0 && darwin-dylib-ordinal == 0 && darwin-frameworks-runpath(image) != 0 {
+            let rc = darwin-dylib-inspect(port, file, load64(rec + 16), p)
+            if rc == 1 { darwin-dylib-ordinal = ordinal; p = p + load32(p + 4); continue }
+            if rc == -1 { return 0 }
+          }
+        }
+        serial-write-cstr(port, "darwin: cannot bind library ")
+        serial-write-cstr(port, name)
+        serial-nl(port)
+        return 0
+      }
+    }
+    p = p + load32(p + 4)
+  }
+  // QuartzCore's constants are Foundation NSStrings and its classes inherit
+  // from libobjc's NSObject. Map those implementations even when the client
+  // only names QuartzCore. Transitive pages get no executable import ordinal.
+  if load64(darwin-provider-rows + 13 * 16) != 0 {
+    for idx in 2..4 {
+      let row = darwin-provider-rows + idx * 16
+      if load64(row) == 0 {
+        let kind = BOOT-IMAGE-DARWIN-FOUNDATION
+        if idx == 3 { kind = BOOT-IMAGE-DARWIN-LIBOBJC }
+        let page = darwin-provider-page(boot-image-record(kind))
+        if page == 0 { serial-write-cstr(port, "darwin: missing QuartzCore runtime dependency\n"); return 0 }
+        store64(row, page)
+      }
+    }
+  }
+  return 1
+}
+
+// Translate only bytes in mappings owned by this activation, not arbitrary
+// kernel virtual addresses. The caller must split spans at page boundaries.
+fn darwin-app-byte(va: Int) -> Int {
+  if darwin-dylib-page != 0 && va >= DARWIN-DYLIB-VA + 4096 && va < DARWIN-DYLIB-VA + 8192 { return darwin-dylib-page + va - DARWIN-DYLIB-VA - 4096 }
+  if darwin-dylib-ordinal != 0 && va >= DARWIN-DYLIB-VA && va < DARWIN-DYLIB-VA + 4096 { return darwin-dylib-image + va - DARWIN-DYLIB-VA }
+  if va >= DARWIN-STACK-VA && va < DARWIN-STACK-VA + darwin-private-bytes { return darwin-app-stack + (va - DARWIN-STACK-VA) }
+  if va >= DARWIN-JS-VA && va < DARWIN-JS-VA + darwin-js-bytes { return load64(darwin-provider-rows + 12 * 16) + (va - DARWIN-JS-VA) }
+  if va >= DARWIN-PATH-VA && va < DARWIN-LIB-VA { return darwin-app-path + (va - DARWIN-PATH-VA) }
+  if va >= DARWIN-LIB-VA && va < darwin-library-va(DARWIN-PROVIDER-COUNT) {
+    let idx = (va - DARWIN-LIB-VA) >> 12
+    if va >= DARWIN-JS-VA {
+      if va < DARWIN-JS-VA + DARWIN-JS-LIMIT { return 0 }
+      idx = idx - (DARWIN-JS-LIMIT / 4096 - 1)
+    }
+    let page = load64(darwin-provider-rows + idx * 16)
+    if page == 0 { return 0 }; return page + (va & 4095)
+  }
+  if va < DARWIN-APP-BASE || va >= DARWIN-APP-BASE + DARWIN-APP-SPAN { return 0 }
+  let phys = load64(darwin-app-pages + ((va - DARWIN-APP-BASE) >> 12) * 8)
+  if phys == 0 { return 0 }
+  return phys + (va & 4095)
+}
+
+fn darwin-app-trap(frame: Int) -> Int {
+  let number = load64(frame)
+  if number == 0x2000001 {
+    store64(frame, load64(frame + 8) & 255)
+    return 1
+  }
+  let rc = -78
+  if number == 0x2000005 { rc = darwin-bundle-open(load64(frame + 8), load64(frame + 16)) }
+  if number == 0x2000006 { rc = darwin-bundle-close(load64(frame + 8)) }
+  if number == 0x2000003 {
+    let addr = load64(frame + 16)
+    let n = load64(frame + 24)
+    if load64(frame + 8) != 0 { rc = darwin-bundle-read(load64(frame + 8), addr, n) }
+    else if cap-check(current-cap, root-realm, cap-serial()) == 0 { rc = -13 }
+    else if n < 0 || n > 65536 { rc = -22 }
+    else if n == 0 { rc = 0 }
+    else if (domain-page-flags(darwin-app-domain, addr) & 7) != 7 || darwin-app-byte(addr) == 0 { rc = -14 }
+    else {
+      let c = shell-read-byte(com1())
+      rc = 0
+      if c != 4 { store8(darwin-app-byte(addr), c); rc = 1 }
+    }
+  }
+  if number == 0x2000004 {
+    let fd = load64(frame + 8)
+    let addr = load64(frame + 16)
+    let length = load64(frame + 24)
+    if fd != 1 && fd != 2 { rc = -9 }
+    else if cap-check(current-cap, root-realm, cap-serial()) == 0 { rc = -13 }
+    else if length < 0 || length > 65536 { rc = -22 }
+    else {
+      rc = 0
+      while rc < length {
+        let ptr = darwin-app-byte(addr + rc)
+        if ptr == 0 { if rc == 0 { rc = -14 }; break }
+        let chunk = min(4096 - ((addr + rc) & 4095), length - rc)
+        let i = 0
+        while i < chunk { serial-put(com1(), load8(ptr + i)); i = i + 1 }
+        rc = rc + chunk
+      }
+    }
+  }
+  let flags = load64(frame + 64) & -2
+  if rc < 0 { flags = flags | 1; rc = 0 - rc }
+  store64(frame, rc)
+  store64(frame + 64, flags)
+  return 0
+}
+
+// A boot path is a launch label, not filesystem authority. Only map a
+// full, aligned page containing the one bounded parameter and zero padding.
+fn darwin-path-page(rec: Int) -> Int {
+  if load64(rec + 16) != 4096 { return 0 }
+  let page = load64(rec + 8)
+  if (page & 4095) != 0 || memcmp(page, "executable_path=/", 17) != 0 { return 0 }
+  let i = 17
+  while i < 1040 && load8(page + i) != 0 {
+    let c = load8(page + i)
+    if c < 32 || c == 127 { return 0 }
+    i = i + 1
+  }
+  if i == 17 || i == 1040 { return 0 }
+  while i < 4096 { if load8(page + i) != 0 { return 0 }; i = i + 1 }
+  return page
+}
+
+// LC_MAIN receives argv, an empty envp, then the terminated apple vector.
+fn darwin-app-arguments(args: Int, entry: Int) -> Int {
+  let p = darwin-app-stack + DARWIN-STACK-SIZE - 1024
+  let s = p + 512
+  let argc = 0
+  let i = 0
+  let start = 1
+  while i < 255 && load8(args + i) != 0 {
+    let c = load8(args + i)
+    if c == 32 { start = 1 } else {
+      if start != 0 {
+        if argc >= 32 { return 0 }
+        store64(p + 16 + argc * 8, DARWIN-STACK-VA + DARWIN-STACK-SIZE - 512 + i)
+        argc = argc + 1
+        start = 0
+      }
+      store8(s + i, c)
+    }
+    i = i + 1
+  }
+  if argc == 0 || load8(args + i) != 0 { return 0 }
+  store64(p, entry)
+  store64(p + 8, argc)
+  if load8(darwin-app-path) != 0 { store64(p + 16 + (argc + 2) * 8, DARWIN-PATH-VA) }
+  return DARWIN-STACK-VA + DARWIN-STACK-SIZE - 1024
+}
+
+fn darwin-app-finish(mapped: Int) -> void {
+  for i in 0..8192 {
+    let slot = darwin-app-pages + i * 8
+    let phys = load64(slot)
+    if phys != 0 {
+      if mapped != 0 {
+        let va = DARWIN-APP-BASE + i * 4096
+        let pml4 = load64(domain-table + darwin-app-domain * 24)
+        store64(pt-ensure-pte(pml4, va), 0)
+        invlpg(va)
+      }
+      store64(slot, 0)
+      frame-free(phys)
+    }
+  }
+  cpu-mem-fill64(darwin-app-stack, 0, darwin-private-bytes / 8)
+  store64(darwin-app-path + 4080, 0)
+  let rx = load64(darwin-app-path + 4088)
+  for idx in 0..DARWIN-PROVIDER-COUNT {
+    let page = load64(darwin-provider-rows + idx * 16)
+    if page != 0 && (rx & (1 << idx)) == 0 { cpu-mem-fill64(page, 0, 512) }
+  }
+}
+
+fn darwin-map-library-data(domain: Int, idx: Int, owners: Int) -> void {
+  if (load64(darwin-app-path + 4088) & owners) == 0 { return }
+  let page = frame-alloc()
+  store64(darwin-provider-rows + idx * 16, page)
+  domain-map-user-data(domain, DARWIN-LIB-VA + idx * 4096, page)
+}
+
+fn darwin-linked-command(port: Int, args: Int) -> void {
+  let rec = boot-image-record(BOOT-IMAGE-DARWIN-EXEC)
+  if rec == 0 { serial-write-cstr(port, "darwin: no packaged executable\n"); return }
+  let image = load64(rec + 8)
+  let size = load64(rec + 16)
+  if load32(image + 4) == 12 { darwin-arm-command(port, image, size); return }
+  if load32(image + 4) != 0x1000007 { serial-write-cstr(port, "darwin: no execution engine for this CPU\n"); return }
+  // The inspector owns the plan. The binder borrows the following bytes
+  // until this synchronous launch finishes; none is mapped into the guest.
+  if darwin-app-plan == 0 { darwin-app-plan = alloc(DARWIN-LI-PLAN-SIZE + DARWIN-FIXUP-IMPORT-LIMIT) }
+  let inspect = darwin-linked-inspect(image, size, darwin-app-plan)
+  if inspect != 0 { serial-write-cstr(port, "darwin: unsupported Mach-O layout or dependency\n"); return }
+  if darwin-bundle-prepare(boot-image-record(BOOT-IMAGE-DARWIN-BUNDLE-FILES)) == 0 { serial-write-cstr(port, "darwin: invalid bundle resource\n"); return }
+  // A boot image selects one immutable executable. Reuse its checked rows
+  // together with the domain; private pages are cleared on every return.
+  if darwin-app-domain == 0 && darwin-select-providers(port, image) == 0 { return }
+  let count = load64(darwin-app-plan)
+  // frame-alloc panics on exhaustion. Budget rounded payloads plus an upper
+  // bound for the domain, stack, indices and page tables before allocating.
+  let needed = 0x42000 + darwin-private-bytes - DARWIN-PRIVATE-SIZE
+  for i in 0..count {
+    needed = needed + ((load64(darwin-app-plan + 40 + i * 32) + 4095) & -4096)
+  }
+  if needed > heap-end - heap-next { serial-write-cstr(port, "darwin: insufficient guest memory\n"); return }
+  if darwin-app-domain == 0 {
+    let path-record = boot-image-record(BOOT-IMAGE-DARWIN-EXEC-PATH)
+    let path-source = 0
+    if path-record != 0 {
+      path-source = darwin-path-page(path-record)
+      if path-source == 0 { serial-write-cstr(port, "darwin: invalid executable path metadata\n"); return }
+    }
+    let domain = domain-create-user()
+    if domain <= 0 { serial-write-cstr(port, "darwin: no free domain\n"); return }
+    darwin-app-domain = domain
+    darwin-app-pages = alloc(8192 * 8)
+    cpu-mem-fill64(darwin-app-pages, 0, 8192)
+    darwin-app-stack = (alloc(darwin-private-bytes + 4095) + 4095) & -4096
+    domain-map-user-support(domain)
+    if darwin-dylib-ordinal != 0 { domain-map-user-code(domain, DARWIN-DYLIB-VA, darwin-dylib-image) }
+    if darwin-dylib-page != 0 { domain-map-user-readonly(domain, DARWIN-DYLIB-VA + 4096, darwin-dylib-page) }
+    // Keep the boot record immutable. Old images have an empty path;
+    // the private copy's last word describes the actual RX mappings.
+    darwin-app-path = frame-alloc()
+    if path-source != 0 { memcpy(darwin-app-path, path-source, 1040) }
+    domain-map-user-readonly(domain, DARWIN-PATH-VA, darwin-app-path)
+    for i in 0..(darwin-private-bytes / 4096) { domain-map-user-data(domain, DARWIN-STACK-VA + i * 4096, darwin-app-stack + i * 4096) }
+    for idx in 0..DARWIN-PROVIDER-COUNT {
+      let page = load64(darwin-provider-rows + idx * 16)
+      if page != 0 {
+        domain-map-user-code(domain, darwin-library-va(idx), page)
+        store64(darwin-app-path + 4088, load64(darwin-app-path + 4088) | (1 << idx))
+      }
+    }
+    darwin-map-library-data(domain, 5, 24)   // libobjc or AppKit
+    darwin-map-library-data(domain, 8, 192)  // ApplicationServices or CoreFoundation
+    darwin-map-library-data(domain, 10, 512) // Carbon
+    for i in 1..(darwin-js-bytes / 4096) {
+      domain-map-user-code(domain, DARWIN-JS-VA + i * 4096, load64(darwin-provider-rows + 12 * 16) + i * 4096)
+    }
+  }
+  cpu-mem-fill64(darwin-app-stack, 0, darwin-private-bytes / 8)
+  let sp = darwin-app-arguments(args, load64(darwin-app-plan + 8))
+  if sp == 0 { serial-write-cstr(port, "darwin: expected 1 to 32 arguments\n"); return }
+  for i in 0..count {
+    let seg = darwin-app-plan + 32 + i * 32
+    let va = load64(seg)
+    let off = 0
+    while off < load64(seg + 8) {
+      let phys = frame-alloc()
+      let n = min(4096, load64(seg + 24) - off)
+      if n > 0 { memcpy(phys, image + load64(seg + 16) + off, n) }
+      store64(darwin-app-pages + ((va + off - DARWIN-APP-BASE) >> 12) * 8, phys)
+      off = off + 4096
+    }
+  }
+  if darwin-linked-bind(image, size, darwin-app-plan, darwin-app-pages, darwin-app-plan + DARWIN-LI-PLAN-SIZE) != 0 {
+    darwin-app-finish(0); serial-write-cstr(port, "darwin: unresolved symbol or unsupported fixup\n"); return
+  }
+  for i in 0..count {
+    let seg = darwin-app-plan + 32 + i * 32
+    let off = 0
+    let prot = load32(darwin-app-plan + 288 + i * 4)
+    while off < load64(seg + 8) {
+      let va = load64(seg) + off
+      let phys = load64(darwin-app-pages + ((va - DARWIN-APP-BASE) >> 12) * 8)
+      if prot == 5 { domain-map-user-code(darwin-app-domain, va, phys) }
+      else if prot == 3 { domain-map-user-data(darwin-app-domain, va, phys) }
+      else { domain-map-user-readonly(darwin-app-domain, va, phys) }
+      off = off + 4096
+    }
+  }
+  if (realm-grants & cap-serial()) != 0 && darwin-app-serial < 0 { darwin-app-serial = cap-mint(root-realm, cap-serial()) }
+  if (realm-grants & cap-serial()) != 0 { domain-set-cap(darwin-app-domain, darwin-app-serial) }
+  let status = domain-enter-syscall-user(darwin-app-domain, DARWIN-LIB-VA + load32(load64(darwin-provider-rows) + 8), 0, sp, darwin-app-trap)
+  domain-set-cap(darwin-app-domain, -1)
+  darwin-bundle-prepare(0)
+  darwin-app-finish(1)
+  serial-write-cstr(port, "darwin: process exit ")
+  serial-write-dec-wide(port, status)
+  serial-nl(port)
+}

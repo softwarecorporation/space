@@ -77,9 +77,8 @@ for _ in $(seq 1 400); do
 done
 grep -qF "bench elapsed" "$SERIAL_LOG" || { echo "bench did not finish" >&2; exit 1; }
 
-# Visual sanity: capture the desktop after the animation.
-printf 'screendump %s\n' "$BUILD_DIR/damage.ppm" | nc -U "$MONITOR" >/dev/null 2>&1 || true
-sleep 0.3
+# Finish the screenshot before quitting QEMU on the same monitor connection.
+printf 'screendump "%s"\nquit\n' "$BUILD_DIR/damage.ppm" | timeout 5 nc -U "$MONITOR" >/dev/null 2>&1 || true
 
 echo "[4/4] Checking frame rate..."
 python3 - "$SERIAL_LOG" "$MIN_FPS" <<'PY'

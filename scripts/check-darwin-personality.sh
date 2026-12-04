@@ -3,12 +3,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-SPACE_DIR="$(dirname "$SCRIPT_DIR")"
-# shellcheck source=inauguration-dir.sh
-source "$SCRIPT_DIR/inauguration-dir.sh"
-INAUG_DIR="$(inauguration_dir "$SPACE_DIR")"
 BUILD_DIR="${BUILD_DIR:-/tmp/space-darwin-personality}"
-IN="${IN:-$INAUG_DIR/in-cli/target/release/in}"
 SERIAL_BASE="$BUILD_DIR/serial"
 SERIAL_IN="$SERIAL_BASE.in"
 SERIAL_OUT="$SERIAL_BASE.out"
@@ -29,16 +24,10 @@ trap cleanup EXIT
 mkdir -p "$BUILD_DIR"
 rm -f "$SERIAL_IN" "$SERIAL_OUT" "$SERIAL_LOG"
 
-[ -x "$IN" ] || cargo build --release -q --manifest-path "$INAUG_DIR/in-cli/Cargo.toml"
-NASM="${NASM:-nasm}"
-"$NASM" -f bin "$SPACE_DIR/boot/multiboot.asm" -o "$BUILD_DIR/trampoline.bin"
-"$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
-  --trampoline "$BUILD_DIR/trampoline.bin" \
-  --target native --target-triple x86_64-unknown-none --linkage static-lib \
-  --out "$BUILD_DIR/kernel.bin"
+KERNEL_BIN="$(bash "$SCRIPT_DIR/select-kernel.sh" "$BUILD_DIR")"
 
 mkfifo "$SERIAL_IN" "$SERIAL_OUT"
-qemu-system-x86_64 -kernel "$BUILD_DIR/kernel.bin" -m 512M -no-reboot \
+qemu-system-x86_64 -kernel "$KERNEL_BIN" -m 512M -no-reboot \
   -display none -serial "pipe:$SERIAL_BASE" &
 QPID=$!
 timeout 40 cat "$SERIAL_OUT" > "$SERIAL_LOG" &

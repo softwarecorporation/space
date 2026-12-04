@@ -239,6 +239,46 @@ Domains are separate page-table trees. Two regimes exist today:
   clone, kernel globals unmapped. The GDT carries DPL3 segments and a TSS;
   `domain_enter_user()` enters at CPL3 via `iretq` on TSS RSP0, and
   timer/syscall/exception stubs switch back to `kernel_cr3`.
+- **Darwin `darwinmach` fixture** reuses the exclusive page tables with one
+  RX Mach-O page and one private RW/NX stack. Its `SYSCALL` gate switches to
+  the kernel stack and CR3 before invoking the activation's callback and uses
+  `iretq` to resume at CPL3. Mach names, BSD errno and filesystem policy live
+  in the personality, not the gate. [Scope and checks](docs/personalities.md#darwin-user-mode-message-and-filesystem-fixture).
+- **Linked Darwin console programs** use the same synchronous CPL3 entry,
+  with private Mach-O segment pages and separate read/execute user-library
+  pages for startup/stdio, CoreGraphics and Foundation rectangle functions,
+  and static Objective-C message dispatch. App methods execute as guest
+  code; their addresses and receivers are not kernel capabilities. The
+  kernel-linked personality validates and binds the executable before entry;
+  the CPU gate saves/restores x87/SSE state. The shell can run one packaged
+  [macOS console utility](docs/personalities.md#running-a-linked-macos-console-executable)
+  and clients of individual Apple framework APIs, including `NSApplication`'s
+  singleton and delegate, and the AXValue wrappers for points, sizes and rectangles.
+  Retaining a guest value is local memory management, not an accessibility grant.
+  The loader supplies activation-private object memory and a bounded RW/NX heap.
+  CoreFoundation reads compiler-emitted string literals in guest memory and owns
+  their UTF-8 conversion cache; neither string conversion nor message dispatch
+  crosses into Space through a syscall on the successful path.
+  The optional JavaScriptCore adapter evaluates scripts in the guest using
+  a pinned MicroQuickJS interpreter. Its C API and `JSContext` methods share
+  the same interpreter and per-activation memory; there is no host JS service.
+  QuartzCore's transition descriptors live in that activation's Objective-C
+  object arena. Setting a descriptor's properties does not present pixels or
+  acquire compositor authority.
+  The Darwin binder resolves a bundled Mach-O dylib by its import ordinal
+  and export trie. The dylib uses its own ordinals to import from guest
+  providers; its resolved pointer table is read-only and non-executable.
+  Its code runs in the importing guest's domain; loading it does not activate
+  an SCI service or register a kernel export.
+  IOKit's queue consumer reads and advances a ring in the guest's own memory.
+  It does not enumerate hardware, subscribe to global input, or add kernel IPC.
+  libSystem, not the kernel, allocates small buffers and manages copied C Blocks;
+  linking does not supply an AppKit or UIKit window lifecycle or display authority.
+- **Cross-ISA execution** is optional, not a new native kernel interface. The
+  [static ARMv6 path](docs/personalities.md#crossing-a-cpu-boundary-without-a-guest-os)
+  interprets checked A32 instruction bytes and returns a trap or fault to the
+  personality. Only the personality translates a guest OS call. This prototype
+  is kernel-linked and does not grant guest instructions host memory access.
 - `domain_switch()` changes CR3. `domain_map()` installs a mapping.
   Shared pages are for IPC, not isolation.
 

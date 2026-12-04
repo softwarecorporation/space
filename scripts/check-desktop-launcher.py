@@ -3,6 +3,7 @@
 import argparse
 import json
 from collections import Counter
+import os
 import pathlib
 import socket
 import subprocess
@@ -81,10 +82,10 @@ return 42;}
 serial_path, monitor_path = out/'serial.sock', out/'monitor.sock'
 for path in [serial_path, monitor_path]:
     if path.exists(): path.unlink()
-subprocess.run(['nasm', '-f', 'bin', str(root/'boot/multiboot.asm'), '-o', str(out/'trampoline.bin')], check=True)
-assert (out/'trampoline.bin').stat().st_size == 4096
 with (out/'compile.log').open('w') as log:
-    subprocess.run([str(pathlib.Path(a.compiler).resolve()), 'compile', '--path', str(root/'kernel/kernel-root.in'), '--entry', 'kernel-entry', '--emit', 'boot', '--trampoline', str(out/'trampoline.bin'), '--target', 'native', '--target-triple', 'x86_64-unknown-none', '--linkage', 'static-lib', '--out', str(out/'kernel.bin')], stdout=log, stderr=subprocess.STDOUT, check=True, timeout=180)
+    kernel = subprocess.check_output(['bash', root/'scripts/select-kernel.sh', out],
+                                     env={**os.environ, 'IN': a.compiler},
+                                     stderr=log, text=True, timeout=180).strip()
 
 def connect(path):
     deadline = time.monotonic()+30
@@ -98,7 +99,7 @@ def connect(path):
 
 log = bytearray()
 with (out/'qemu.log').open('w') as qlog:
-    qemu = subprocess.Popen(['qemu-system-x86_64', '-kernel', str(out/'kernel.bin'), '-m', '256M', '-no-reboot', '-vga', 'std', '-display', 'none', '-serial', f'unix:{serial_path},server=on,wait=on', '-monitor', f'unix:{monitor_path},server=on,wait=off'], stdout=qlog, stderr=subprocess.STDOUT)
+    qemu = subprocess.Popen(['qemu-system-x86_64', '-kernel', kernel, '-m', '256M', '-no-reboot', '-vga', 'std', '-display', 'none', '-serial', f'unix:{serial_path},server=on,wait=on', '-monitor', f'unix:{monitor_path},server=on,wait=off'], stdout=qlog, stderr=subprocess.STDOUT)
     serial = monitor = None
     try:
         serial = connect(serial_path); monitor = connect(monitor_path)

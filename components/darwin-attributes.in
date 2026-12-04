@@ -1,0 +1,115 @@
+package space.kernel
+
+// XNU bsd/sys/attr.h and bsd/vfs/vfs_attrlist.c (f6217f891ac0).
+const DARWIN-ATTR-FULLPATH = 0x08000000
+const DARWIN-ATTR-RETURNED = 0x80000000
+const DARWIN-VOL-ATTRIBUTES = 0x40000000
+const DARWIN-VOL-INFO = 0x80000000
+const DARWIN-FSOPT-REPORT-FULLSIZE = 4
+
+// The Volume stat RPC has a 256-byte path slot. Never let it truncate lookup.
+const DARWIN-ATTR-PATH-CAP = 256
+// Owned by the synchronous trusted translator, like its errno slot. Not copyin/out.
+var darwin-attr-scratch: Int = 0
+
+// Extend an already resolved path; stat every named component. A lexical
+// rewrite alone would accept /missing/../existing or traverse a regular file.
+fn darwin-attr-walk(path: Int, resolved: Int, n: Int, stat: Int) -> Int {
+  let length = 0
+  while length < DARWIN-ATTR-PATH-CAP && load8(path + length) != 0 { length = length + 1 }
+  if length == DARWIN-ATTR-PATH-CAP { return DARWIN-ENAMETOOLONG }
+  let i = 0
+  while i < length {
+    if load32(stat + SF-ST-TYPE) != SF-TYPE-DIR { return DARWIN-ENOTDIR }
+    if load8(path + i) == 47 {
+      i = i + 1
+    } else {
+      let start = i
+      while i < length && load8(path + i) != 47 { i = i + 1 }
+      let count = i - start
+      if count == 1 && load8(path + start) == 46 { continue }
+      if count == 2 && load8(path + start) == 46 && load8(path + start + 1) == 46 {
+        while n > 1 && load8(resolved + n - 1) != 47 { n = n - 1 }
+        if n > 1 { n = n - 1 }
+        store8(resolved + n, 0)
+      } else {
+        if n > 1 {
+          if n + 1 + count >= DARWIN-ATTR-PATH-CAP { return DARWIN-ENAMETOOLONG }
+          store8(resolved + n, 47)
+          n = n + 1
+        }
+        if n + count >= DARWIN-ATTR-PATH-CAP { return DARWIN-ENAMETOOLONG }
+        memcpy(resolved + n, path + start, count)
+        n = n + count
+        store8(resolved + n, 0)
+        if fs-stat(resolved, stat) != 0 { return DARWIN-ENOENT }
+      }
+    }
+  }
+  return n
+}
+
+fn darwin-sys-getattrlist(path: Int, list: Int, out: Int, capacity: Int, options: Int) -> Int {
+  if path == 0 || list == 0 || out == 0 { return DARWIN-EFAULT }
+  if capacity < 4 { return DARWIN-ERANGE }
+  if options != 0 && options != DARWIN-FSOPT-REPORT-FULLSIZE { return DARWIN-EINVAL }
+  // u16 bitmapcount=5 and u16 reserved=0 on x86_64.
+  if load32(list) != 5 { return DARWIN-EINVAL }
+  let common = load32(list + 4)
+  let vol = load32(list + 8)
+  if (common & (DARWIN-ATTR-FULLPATH | DARWIN-ATTR-RETURNED)) != common { return DARWIN-EINVAL }
+  if load32(list + 12) != 0 || load32(list + 16) != 0 || load32(list + 20) != 0 { return DARWIN-EINVAL }
+  if vol != 0 {
+    if vol != DARWIN-VOL-INFO && vol != (DARWIN-VOL-INFO | DARWIN-VOL-ATTRIBUTES) { return DARWIN-EINVAL }
+    if (common & DARWIN-ATTR-FULLPATH) != 0 { return DARWIN-EINVAL }
+  }
+  if load8(path) == 0 { return DARWIN-ENOENT }
+
+  // Canonical path, Space stat record, then the largest possible packed reply.
+  if darwin-attr-scratch == 0 { darwin-attr-scratch = alloc(DARWIN-ATTR-PATH-CAP * 2 + 64 + 32) }
+  let resolved = darwin-attr-scratch
+  let stat = resolved + DARWIN-ATTR-PATH-CAP
+  let reply = stat + 64
+  store8(resolved, 47)
+  store8(resolved + 1, 0)
+  if fs-stat(resolved, stat) != 0 { return DARWIN-ENOENT }
+  let n = 1
+  if load8(path) != 47 && posix-cwd != 0 {
+    n = darwin-attr-walk(posix-cwd, resolved, n, stat)
+    if n < 0 { return n }
+  }
+  n = darwin-attr-walk(path, resolved, n, stat)
+  if n < 0 { return n }
+
+  let size = 4
+  if (common & DARWIN-ATTR-RETURNED) != 0 {
+    memset(reply + size, 0, 20)
+    store32(reply + size, common)
+    // INFO is a selector, not a packed volume attribute.
+    store32(reply + size + 4, vol & DARWIN-VOL-ATTRIBUTES)
+    size = size + 20
+  }
+  if (common & DARWIN-ATTR-FULLPATH) != 0 {
+    store32(reply + size, 8) // byte offset relative to this attrreference_t
+    store32(reply + size + 4, n + 1)
+    size = size + 8
+    let padded = (n + 4) & -4
+    memcpy(reply + size, resolved, n)
+    memset(reply + size + n, 0, padded - n)
+    size = size + padded
+  }
+  if (vol & DARWIN-VOL-ATTRIBUTES) != 0 {
+    // Two attribute_set_t records: valid then native. These are translator
+    // features; SparkFS supplies none of the Darwin attributes natively.
+    memset(reply + size, 0, 40)
+    store32(reply + size, DARWIN-ATTR-FULLPATH | DARWIN-ATTR-RETURNED)
+    store32(reply + size + 4, DARWIN-VOL-ATTRIBUTES)
+    size = size + 40
+  }
+  let copied = size
+  if copied > capacity { copied = capacity }
+  store32(reply, copied)
+  if options == DARWIN-FSOPT-REPORT-FULLSIZE { store32(reply, size) }
+  memcpy(out, reply, copied)
+  return 0
+}

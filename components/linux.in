@@ -71,12 +71,46 @@ fn linux-dispatch(num: Int, a0: Int, a1: Int, a2: Int, a3: Int, a4: Int, a5: Int
   return load64(posix-shared-page + POSIX-RPC-OFF-RES)
 }
 
+fn linux-demo-number(port: Int, label: Int, value: Int) -> void {
+  serial-write-cstr(port, label)
+  serial-write-dec-wide(port, value)
+  return
+}
+
+fn linux-demo-number-line(port: Int, label: Int, value: Int) -> void {
+  linux-demo-number(port, label, value)
+  serial-nl(port)
+  return
+}
+
+fn linux-demo-call(port: Int, label: Int, call: Int, a0: Int, a1: Int) -> Int {
+  let result = linux-dispatch(call, a0, a1, 0, 0, 0, 0)
+  linux-demo-number-line(port, label, result)
+  return result
+}
+
+fn linux-demo-write(port: Int, label: Int, fd: Int, msg: Int) -> void {
+  let count = strlen(msg)
+  let result = linux-dispatch(LINUX-SYS-WRITE, fd, msg, count, 0, 0, 0)
+  linux-demo-number(port, label, count)
+  linux-demo-number-line(port, ") = ", result)
+  return
+}
+
+fn linux-demo-read-text(port: Int, buf: Int, length: Int) -> void {
+  let i = 0
+  while i < length {
+    serial-put(port, load8(buf + i))
+    i = i + 1
+  }
+  serial-write-cstr(port, "'\n")
+  return
+}
+
 fn linux-elf-probe(port: Int) -> void {
   if load64(LINUX-ELF-LOAD-ADDR) == LINUX-ELF-MAGIC {
     let rc2 = posix-exec-image(port, LINUX-ELF-LOAD-ADDR, 4096, "space-minimal-elf")
-    serial-write-cstr(port, "linux: ELF exec returned ")
-    serial-write-dec-wide(port, rc2)
-    serial-nl(port)
+    linux-demo-number-line(port, "linux: ELF exec returned ", rc2)
     return
   }
   let elf = alloc(64)
@@ -93,8 +127,7 @@ fn linux-elf-probe(port: Int) -> void {
   store8(elf + 5, 1)
   store8(elf + 6, 1)
   let rc = posix-exec-image(port, elf, 64, "helium-probe")
-  serial-write-cstr(port, "linux: ELF execve probe = ")
-  serial-write-dec-wide(port, rc)
+  linux-demo-number(port, "linux: ELF execve probe = ", rc)
   if rc == LINUX-ENOEXEC {
     serial-write-cstr(port, " (expected before Linux ELF loader)")
   }
@@ -103,88 +136,45 @@ fn linux-elf-probe(port: Int) -> void {
 }
 
 fn linux-demo(port: Int) -> void {
-  serial-write-cstr(port, "linux: personality demo starting")
-  serial-nl(port)
+  serial-write-cstr(port, "linux: personality demo starting\n")
 
-  let msg = "  hello from linux personality (POSIX write syscall)\n"
-  let mlen = 0
-  while load8(msg + mlen) != 0 {
-    mlen = mlen + 1
-  }
-  let wrc = linux-dispatch(LINUX-SYS-WRITE, 1, msg, mlen, 0, 0, 0)
-  serial-write-cstr(port, "linux: write(1, msg, ")
-  serial-write-dec-wide(port, mlen)
-  serial-write-cstr(port, ") = ")
-  serial-write-dec-wide(port, wrc)
-  serial-nl(port)
-
-  let pid = linux-dispatch(LINUX-SYS-GETPID, 0, 0, 0, 0, 0, 0)
-  serial-write-cstr(port, "linux: getpid() = ")
-  serial-write-dec-wide(port, pid)
-  serial-nl(port)
+  linux-demo-write(port, "linux: write(1, msg, ", 1, "  hello from linux personality (POSIX write syscall)\n")
+  linux-demo-call(port, "linux: getpid() = ", LINUX-SYS-GETPID, 0, 0)
 
   let fname = "hello.txt"
-  let fd = linux-dispatch(LINUX-SYS-OPEN, fname, LINUX-O-CREAT | LINUX-O-RDWR, 0, 0, 0, 0)
-  serial-write-cstr(port, "linux: open(hello.txt, O_CREAT|O_RDWR) = ")
-  serial-write-dec-wide(port, fd)
-  serial-nl(port)
+  let fd = linux-demo-call(port, "linux: open(hello.txt, O_CREAT|O_RDWR) = ", LINUX-SYS-OPEN, fname, LINUX-O-CREAT | LINUX-O-RDWR)
 
   if fd >= 0 {
-    let content = "linux file content"
-    let clen = 0
-    while load8(content + clen) != 0 {
-      clen = clen + 1
-    }
-    let fwrc = linux-dispatch(LINUX-SYS-WRITE, fd, content, clen, 0, 0, 0)
-    serial-write-cstr(port, "linux: write(fd, content, ")
-    serial-write-dec-wide(port, clen)
-    serial-write-cstr(port, ") = ")
-    serial-write-dec-wide(port, fwrc)
-    serial-nl(port)
+    linux-demo-write(port, "linux: write(fd, content, ", fd, "linux file content")
 
     linux-dispatch(LINUX-SYS-CLOSE, fd, 0, 0, 0, 0, 0)
-    serial-write-cstr(port, "linux: close(fd) = 0")
-    serial-nl(port)
+    serial-write-cstr(port, "linux: close(fd) = 0\n")
   }
 
-  let rfd = linux-dispatch(LINUX-SYS-OPEN, fname, LINUX-O-RDONLY, 0, 0, 0, 0)
-  serial-write-cstr(port, "linux: open(hello.txt, O_RDONLY) = ")
-  serial-write-dec-wide(port, rfd)
-  serial-nl(port)
+  let rfd = linux-demo-call(port, "linux: open(hello.txt, O_RDONLY) = ", LINUX-SYS-OPEN, fname, LINUX-O-RDONLY)
 
   if rfd >= 0 {
     let rbuf = alloc(256)
     let rlen = linux-dispatch(LINUX-SYS-READ, rfd, rbuf, 255, 0, 0, 0)
-    serial-write-cstr(port, "linux: read(fd, buf, 255) = ")
-    serial-write-dec-wide(port, rlen)
+    linux-demo-number(port, "linux: read(fd, buf, 255) = ", rlen)
     serial-write-cstr(port, " -> '")
-    let ri = 0
-    while ri < rlen {
-      serial-put(port, load8(rbuf + ri))
-      ri = ri + 1
-    }
-    serial-write-cstr(port, "'")
-    serial-nl(port)
+    linux-demo-read-text(port, rbuf, rlen)
 
     linux-dispatch(LINUX-SYS-WRITE, 1, rbuf, rlen, 0, 0, 0)
     serial-nl(port)
 
     linux-dispatch(LINUX-SYS-CLOSE, rfd, 0, 0, 0, 0, 0)
-    serial-write-cstr(port, "linux: close(fd) = 0")
-    serial-nl(port)
+    serial-write-cstr(port, "linux: close(fd) = 0\n")
   }
 
   let statbuf = alloc(LINUX-STAT-SIZE)
   let src = linux-dispatch(LINUX-SYS-STAT, fname, statbuf, 0, 0, 0, 0)
-  serial-write-cstr(port, "linux: stat(hello.txt) = ")
-  serial-write-dec-wide(port, src)
+  linux-demo-number(port, "linux: stat(hello.txt) = ", src)
   if src == 0 {
     let fsize = load64(statbuf + LINUX-STAT-OFF-SIZE)
-    serial-write-cstr(port, ", st_size = ")
-    serial-write-dec-wide(port, fsize)
+    linux-demo-number(port, ", st_size = ", fsize)
     let fblocks = load64(statbuf + LINUX-STAT-OFF-BLOCKS)
-    serial-write-cstr(port, ", st_blocks = ")
-    serial-write-dec-wide(port, fblocks)
+    linux-demo-number(port, ", st_blocks = ", fblocks)
   }
   serial-nl(port)
 
@@ -199,30 +189,19 @@ fn linux-demo(port: Int) -> void {
   serial-nl(port)
   serial-write-cstr(port, "linux: getcwd() = '")
   serial-write-cstr(port, cwdbuf)
-  serial-write-cstr(port, "'")
-  serial-nl(port)
+  serial-write-cstr(port, "'\n")
 
   let sfd = linux-dispatch(LINUX-SYS-OPEN, fname, LINUX-O-RDONLY, 0, 0, 0, 0)
   if sfd >= 0 {
-    let pos = linux-dispatch(LINUX-SYS-LSEEK, sfd, 6, 0, 0, 0, 0)
-    serial-write-cstr(port, "linux: lseek(fd, 6, SEEK_SET) = ")
-    serial-write-dec-wide(port, pos)
-    serial-nl(port)
+    linux-demo-call(port, "linux: lseek(fd, 6, SEEK_SET) = ", LINUX-SYS-LSEEK, sfd, 6)
     let sbuf2 = alloc(64)
     let slen = linux-dispatch(LINUX-SYS-READ, sfd, sbuf2, 63, 0, 0, 0)
     serial-write-cstr(port, "linux: read at offset 6 -> '")
-    let si = 0
-    while si < slen {
-      serial-put(port, load8(sbuf2 + si))
-      si = si + 1
-    }
-    serial-write-cstr(port, "'")
-    serial-nl(port)
+    linux-demo-read-text(port, sbuf2, slen)
     linux-dispatch(LINUX-SYS-CLOSE, sfd, 0, 0, 0, 0, 0)
   }
 
-  serial-write-cstr(port, "linux: personality demo complete")
-  serial-nl(port)
+  serial-write-cstr(port, "linux: personality demo complete\n")
   return
 }
 
@@ -241,8 +220,7 @@ fn linux-syscall-demo(port: Int) -> void {
   let image = LINUX-ELF-LOAD-ADDR
   let entry = posix-elf-entry(image, 4096)
   if entry != 128 {
-    serial-write-cstr(port, "linux: syscall ELF fixture missing or invalid")
-    serial-nl(port)
+    serial-write-cstr(port, "linux: syscall ELF fixture missing or invalid\n")
     return
   }
   let ok = 1
@@ -258,18 +236,13 @@ fn linux-syscall-demo(port: Int) -> void {
   ok = ok + linux-elf-reject(image, 104, 4097)
   ok = ok + linux-elf-reject(image, 24, image + 4096)
   ok = ok + linux-elf-reject(image, 64, 0x700000001)
-  serial-write-cstr(port, "linux: ELF validation scenarios ")
-  serial-write-dec-wide(port, ok)
-  serial-write-cstr(port, "/13")
-  serial-nl(port)
+  linux-demo-number(port, "linux: ELF validation scenarios ", ok)
+  serial-write-cstr(port, "/13\n")
   if ok != 13 {
-    serial-write-cstr(port, "linux: ELF validation FAILED")
-    serial-nl(port)
+    serial-write-cstr(port, "linux: ELF validation FAILED\n")
     return
   }
   let rc = foreign-exec(image + entry, image, 4096, 1, -1)
-  serial-write-cstr(port, "linux: syscall ELF exit status ")
-  serial-write-dec-wide(port, rc)
-  serial-nl(port)
+  linux-demo-number-line(port, "linux: syscall ELF exit status ", rc)
   return
 }

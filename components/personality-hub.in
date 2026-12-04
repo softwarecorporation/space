@@ -5,6 +5,8 @@ package space.kernel
 import "linux.in"
 import "darwin.in"
 import "darwin-macho.in"
+import "darwin-mach.in"
+import "darwin-linked.in"
 import "foreign-exec.in"
 import "windows.in"
 import "windows-pe.in"
