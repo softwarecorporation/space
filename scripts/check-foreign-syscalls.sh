@@ -362,6 +362,15 @@ run_linked bundle-files "$bundle" "darwinrun read $resource $resources/Data $res
 grep -A2 -xF d57318df "$SERIAL_LOG" | cmp - <(printf 'd57318df\n4f9f2cab\ndarwin: process exit 0\n')
 echo 'PASS: distinct bundle files have independent bytes; unselected sibling and writes denied'
 
+cp "$SPACE_DIR/fixtures/darwin-stdio/stdio.macho" "$bundle/Contents/MacOS/Reader"
+printf '\000\245\101\377\012\176\200' > "$bundle/Contents/Resources/Data"
+run_linked bundle-stdio "$bundle" "darwinrun stdio $resources/Data\ndarwinrun stdio $resources/Omitted\n" \
+  "$libsystem" --bundle-resource Data
+grep -A4 -xF "space> darwinrun stdio $resources/Data" "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "space> darwinrun stdio $resources/Data" 'stdio ok' 'darwin: process exit 0' \
+  "space> darwinrun stdio $resources/Omitted" 'darwin: process exit 2')
+echo 'PASS: SDK stdio client reads complete items, distinguishes EOF and reopens only a declared file'
+
 run_linked appkit "$SPACE_DIR/fixtures/darwin-appkit/appkit.macho" 'darwinrun appkit\ndarwinrun again\n' \
   "$libsystem" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit.bin"
 [ "$(grep -cxF 'AppKit delegate: PASS' "$SERIAL_LOG")" = 2 ]

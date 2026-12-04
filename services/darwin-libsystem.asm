@@ -3,7 +3,9 @@ bits 64
 default rel
 section .provider progbits alloc exec nowrite align=16
 extern guest_malloc,guest_calloc,guest_free,block_copy,block_release,block_assign,block_dispose
+extern guest_fopen,guest_fread,guest_ferror,guest_feof,guest_fclose
 global global_block_class,stack_block_class,heap_block_class,copy,fill,fatal,errno_slot
+global file_open,file_read,file_close
 db 'SPDYLIB1'
 dd start, (exports_end-exports)/8
 exports:
@@ -11,6 +13,8 @@ dd exit_name, exit, getchar_name, getchar, putchar_name, putchar
 dd puts_name, puts, binder_name, unbound
 dd path_name, executable_path
 dd open_name, file_open, read_name, file_read, close_name, file_close
+dd fopen_name, guest_fopen, fread_name, guest_fread, ferror_name, guest_ferror
+dd feof_name, guest_feof, fclose_name, guest_fclose
 dd error_name, errno_slot
 dd memcpy_name, copy, memmove_name, move, memset_name, fill
 dd memcmp_name, compare, strlen_name, length
@@ -34,6 +38,11 @@ path_name: db '__NSGetExecutablePath',0
 open_name: db '_open',0
 read_name: db '_read',0
 close_name: db '_close',0
+fopen_name: db '_fopen',0
+fread_name: db '_fread',0
+ferror_name: db '_ferror',0
+feof_name: db '_feof',0
+fclose_name: db '_fclose',0
 error_name: db '___error',0
 memcpy_name: db '_memcpy',0
 memmove_name: db '_memmove',0

@@ -73,6 +73,12 @@ same file or different files in the selected set. No other file is visible,
 write opens are refused, and no VFS storage grant is added. This does not implement
 `NSBundle` resource search, nib decoding, or a writable data container.
 
+The [SDK stdio client](../fixtures/darwin-stdio/README.md) reads the same
+bundle-file interface using `fopen`, `fread`, `feof`, `ferror` and `fclose`.
+Each read-only stream owns one descriptor. Its position stays with the
+descriptor; its EOF and error indicators live in guest memory. This subset
+does not supply the full Darwin `FILE` layout, buffering, seeking or writing.
+
 The same gate runs an [SDK-linked geometry client](../fixtures/darwin-geometry/README.md).
 Boot record `22` supplies an optional read/execute page implementing all eleven
 CoreGraphics imports in Spectacle 1.2: the six `CGRectGet…` accessors,

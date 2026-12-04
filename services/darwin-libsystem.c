@@ -52,6 +52,68 @@ void *guest_calloc(size_t count, size_t size)
     return p ? fill(p, 0, n) : NULL;
 }
 
+/* FILE is opaque across these five function calls. Each stream owns one
+ * bundle descriptor; the personality, not this page, owns its file offset. */
+extern int file_open(const char *, int), file_close(int);
+extern intptr_t file_read(int, void *, size_t);
+struct stream { int fd, eof, error; };
+
+struct stream *guest_fopen(const char *path, const char *mode)
+{
+    char access = *mode++;
+    if (access != 'r' && access != 'w' && access != 'a') goto invalid;
+    int binary = *mode == 'b';
+    mode += binary;
+    int update = *mode == '+';
+    mode += update;
+    if (!binary && *mode == 'b') ++mode;
+    if (*mode) goto invalid;
+    if (access != 'r' || update) {
+        *errno_slot() = 30; /* EROFS */
+        return NULL;
+    }
+    struct stream *s = guest_malloc(sizeof *s);
+    if (!s) return NULL;
+    int fd = file_open(path, 0);
+    if (fd < 0) { guest_free(s); return NULL; }
+    *s = (struct stream){ .fd = fd };
+    return s;
+invalid:
+    *errno_slot() = 22; /* EINVAL */
+    return NULL;
+}
+
+size_t guest_fread(void *dst, size_t size, size_t count, struct stream *s)
+{
+    if (!size || !count || s->eof) return 0;
+    size_t total;
+    if (__builtin_mul_overflow(size, count, &total)) {
+        *errno_slot() = 84; /* Darwin EOVERFLOW */
+        s->error = 1;
+        return 0;
+    }
+    size_t done = 0;
+    while (done < total) {
+        size_t left = total - done;
+        intptr_t n = file_read(s->fd, (unsigned char *)dst + done,
+                               left > 65536 ? 65536 : left);
+        if (n < 0) { s->error = 1; break; }
+        if (!n) { s->eof = 1; break; }
+        done += (size_t)n;
+    }
+    return done / size;
+}
+
+int guest_feof(struct stream *s) { return s->eof; }
+int guest_ferror(struct stream *s) { return s->error; }
+
+int guest_fclose(struct stream *s)
+{
+    int rc = file_close(s->fd);
+    guest_free(s);
+    return rc;
+}
+
 struct descriptor {
     uintptr_t reserved, size;
     void (*copy)(void *, const void *);
