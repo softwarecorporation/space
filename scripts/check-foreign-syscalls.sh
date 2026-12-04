@@ -451,6 +451,30 @@ run_linked axvalue "$SPACE_DIR/fixtures/darwin-axvalue/axvalue.macho" 'darwinrun
 [ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
 echo 'PASS: macOS AXValue payloads, type mismatch, retain and release under repeated allocation'
 
+run_linked cfdata "$SPACE_DIR/fixtures/darwin-cfdata/cfdata.macho" 'darwinrun data\ndarwinrun data\n' \
+  "$libsystem" "28:$BUILD_DIR/applicationservices.bin" "29:$BUILD_DIR/corefoundation.bin"
+grep -E '^CFData:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'CFData: PASS' 'darwin: process exit 0' 'CFData: PASS' 'darwin: process exit 0')
+echo 'PASS: SDK client retains immutable CFData across AXValue allocation and data-slot reuse'
+
+digest="$SPACE_DIR/fixtures/darwin-security/digest.macho"
+run_linked missing-security "$digest" 'darwinrun digest\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/Security.framework/Versions/A/Security' "$SERIAL_LOG"
+if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
+if [[ -n ${MBEDTLS_DIR:-} ]]; then
+  run_linked digest-missing-foundation "$digest" 'darwinrun digest\n' "$libsystem" \
+    "24:$BUILD_DIR/libobjc.bin" "29:$BUILD_DIR/corefoundation.bin" "39:$BUILD_DIR/security.bin"
+  grep -qxF 'darwin: missing runtime dependency: /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation' "$SERIAL_LOG"
+  if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
+  run_linked digest "$digest" 'darwinrun digest\ndarwinrun digest\n' \
+    "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "39:$BUILD_DIR/security.bin"
+  grep -E '^Security SHA-1:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'Security SHA-1: PASS' 'darwin: process exit 0' 'Security SHA-1: PASS' 'darwin: process exit 0')
+  echo 'PASS: SHA-1 of empty and nonempty data under the macOS Security transform ABI'
+else
+  echo 'SKIP: Security digest execution (set MBEDTLS_DIR); missing-provider refusal tested'
+fi
+
 run_linked carbon "$SPACE_DIR/fixtures/darwin-carbon-event/event.macho" 'darwinrun event\ndarwinrun event\n' \
   "$libsystem" "30:$BUILD_DIR/carbon.bin"
 [ "$(grep -cxF 'Carbon event: PASS' "$SERIAL_LOG")" = 2 ]
@@ -466,7 +490,7 @@ echo 'PASS: macOS client translates display keys using its own keyboard layout t
 quartz="$SPACE_DIR/fixtures/darwin-quartzcore/quartzcore.macho"
 run_linked quartz-missing-foundation "$quartz" 'darwinrun transitions\n' \
   "$libsystem" "24:$BUILD_DIR/libobjc.bin" "33:$BUILD_DIR/quartzcore.bin"
-grep -qxF 'darwin: missing QuartzCore runtime dependency' "$SERIAL_LOG"
+grep -qxF 'darwin: missing runtime dependency: /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation' "$SERIAL_LOG"
 if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
 run_linked quartzcore "$quartz" 'darwinrun transitions\ndarwinrun transitions custom\ndarwinrun transitions\n' \
   "$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc.bin" "33:$BUILD_DIR/quartzcore.bin"

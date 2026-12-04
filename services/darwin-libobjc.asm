@@ -43,9 +43,7 @@ empty_vtable: dq 0
 IMAGE_BASE equ 0x100000000
 STACK_BASE equ 0x60000000
 LIB_BASE equ 0x50000000
-JSC_HEADER equ LIB_BASE+12*4096
-AFTER_JSC equ JSC_HEADER+256*1024
-LIB_COUNT equ 14               ; export/header pages only
+LIB_HEADERS equ LIB_BASE-256   ; loader-written u32 header VAs, indexed by bitmap bit
 LIB_MASK equ LIB_BASE-8       ; loader's read-only bitmap of present RX pages
 OBJECTS_BASE equ LIB_BASE+4096*5 ; slot five is private RW/NX, never in LIB_MASK
 
@@ -222,18 +220,16 @@ class_ro_data:
 image_span:
     cmp rax,LIB_BASE
     jb .main
-    lea r10,[rax-LIB_BASE]
-    shr r10,12
-    cmp r10,12
-    jbe .header
-    sub r10,(AFTER_JSC-JSC_HEADER)/4096-1
-    cmp r10,13                 ; exclude interpreter body and unmapped gap
-    jb .main
-    cmp r10,LIB_COUNT
-    jae .main
+    mov rcx,rax
+    and rcx,-4096
+    mov r11d,[abs LIB_MASK]
 .header:
-    bt qword [abs LIB_MASK],r10
-    jnc unsupported
+    bsf r10d,r11d
+    jz .main
+    btr r11d,r10d
+    mov r10d,[abs LIB_HEADERS+r10*4]
+    cmp rcx,r10
+    jne .header
     mov ecx,eax
     and ecx,4095
     neg ecx

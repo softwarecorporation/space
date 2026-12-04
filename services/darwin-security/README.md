@@ -1,0 +1,33 @@
+# Security.framework: synchronous SHA-1 on CFData
+
+Build with `MBEDTLS_DIR=/src/mbedtls bash scripts/build-darwin-security.sh out/security.bin`.
+The script archives `library/sha1.c` and headers from Mbed TLS 2.28.10,
+commit `2fc8413bfcb51354c8e679141b17b3f1a5942561`, not the working tree.
+It embeds the upstream license and requires Clang, Linux x86-64 headers,
+NASM and GNU binutils. On x86-64 Linux, check the built Security and
+CoreFoundation images with `python3 services/darwin-security/check-image.py out/security.bin out/corefoundation.bin`.
+
+Security reserves 64 KiB RX at `0x500ae000`. Load CoreFoundation's RX page at
+`0x50007000`, its single-threaded shared slot pool at `0x50008000` (RW/NX),
+and Foundation's string class. No additional writable mapping is required.
+Each exported constant is a pointer variable referring to an immutable
+Foundation string (`DARWIN_STRING_CLASS`, byte pointer), as defined in
+`services/darwin-objc-root-layout.inc` and `services/darwin-foundation.asm`.
+The constants contain Apple's `SHA1 Digest` and `INPUT` strings; this subset
+accepts only those constant object identities, not arbitrary equal strings.
+
+Create accepts `kSecDigestSHA1` and length 0 or 20. The transform occupies
+one CF slot with type ID `0x53445431`, initially owned by its caller.
+SetAttribute accepts `kSecTransformInputAttributeName` and a live CFData of
+0–32 bytes. It copies the bytes and owns no reference to the source. Input
+can be replaced before execution. Execute with missing input fails without
+starting. Once started, Execute cannot be repeated, even if the result pool
+is full. On success it returns an independently owned 20-byte CFData. Use
+CFRelease on the transform and the result. All three APIs require a NULL
+error parameter; a non-NULL error parameter is rejected without writing it.
+Unsupported operations return NULL or false. There is no signature checking,
+trust decision, key management, grouping, streaming, or asynchronous API.
+
+Upstream: [digest selection](https://github.com/apple-oss-distributions/Security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/OSX/libsecurity_transform/lib/Digest.cpp#L290-L319),
+[digest constants](https://github.com/apple-oss-distributions/Security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/OSX/libsecurity_transform/lib/SecDigestTransform.cpp#L7-L17),
+[input key](https://github.com/apple-oss-distributions/Security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/OSX/libsecurity_transform/lib/SecTransform.cpp#L16).

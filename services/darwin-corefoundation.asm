@@ -1,23 +1,29 @@
-; CoreFoundation's guest AXValue functions and constant string class.
+; CoreFoundation's guest AXValue/CFData storage and constant string class.
 bits 64
 section .provider progbits alloc exec nowrite align=16
 %include "darwin-objc-root-layout.inc"
 extern literal_length, literal_unit, literal_utf8, literal_get_cstring, literal_byte_length
 global literal_unsupported
 db 'SPDYLIB1'
-dd 0, 4
+dd 0, 8
 dd retain_name-$$, retain-$$, release_name-$$, release-$$
 dd type_id_name-$$, type_id-$$
 dd literal_export-$$, literal_class-$$
+dd data_create_name-$$, data_create-$$, data_ptr_name-$$, data_ptr-$$
+dd data_len_name-$$, data_len-$$, data_type_id_name-$$, data_type_id-$$
 retain_name:  db '_CFRetain',0
 release_name: db '_CFRelease',0
 type_id_name: db '_CFGetTypeID',0
 literal_export: db '___CFConstantStringClassReference',0
+data_create_name: db '_CFDataCreate',0
+data_ptr_name: db '_CFDataGetBytePtr',0
+data_len_name: db '_CFDataGetLength',0
+data_type_id_name: db '_CFDataGetTypeID',0
 
 %include "darwin-axvalue.inc"
 
 retain:
-    call ax_slot_type
+    call cf_slot_tag
     test eax,eax
     jz .done
     cmp qword [rdi+AX_REFS],-1
@@ -31,7 +37,7 @@ retain:
     ret
 
 release:
-    call ax_slot_type
+    call cf_slot_tag
     test eax,eax
     jz .done
     dec qword [rdi+AX_REFS]         ; zero also returns the slot to the pool
@@ -39,11 +45,66 @@ release:
     ret
 
 type_id:
-    call ax_slot_type
+    call cf_slot_tag
     test eax,eax
     jz .done
+    cmp eax,AX_LAST_TYPE
+    ja .done                        ; non-AX tags are already CFTypeIDs
     mov eax,AX_TYPE_ID
 .done:
+    ret
+
+; CFDataCreate(default allocator, bytes, signed CFIndex length).
+; Valid guest bytes are required only when length is positive.
+data_create:
+    test rdi,rdi
+    jnz .fail
+    cmp rdx,CF_DATA_CAP
+    ja .fail                        ; includes negative CFIndex
+    test rdx,rdx
+    jz .alloc
+    test rsi,rsi
+    jz .fail
+.alloc:
+    mov eax,AX_PAGE
+.scan:
+    cmp qword [rax+AX_REFS],0
+    je .found
+    add rax,AX_SLOT_SIZE
+    cmp rax,AX_PAGE+4096
+    jb .scan
+.fail:
+    xor eax,eax
+    ret
+.found:
+    lea rdi,[rax+AX_DATA]
+    mov ecx,edx
+    rep movsb
+    mov [rax+CF_DATA_LEN],edx
+    mov dword [rax+AX_TYPE],CF_DATA_TYPE_ID
+    mov qword [rax+AX_REFS],1
+    ret
+
+data_ptr:
+    call cf_slot_tag
+    cmp eax,CF_DATA_TYPE_ID
+    jne data_invalid
+    lea rax,[rdi+AX_DATA]
+    ret
+
+data_len:
+    call cf_slot_tag
+    cmp eax,CF_DATA_TYPE_ID
+    jne data_invalid
+    mov eax,[rdi+CF_DATA_LEN]
+    ret
+
+data_invalid:
+    xor eax,eax
+    ret
+
+data_type_id:
+    mov eax,CF_DATA_TYPE_ID
     ret
 
 ; Clang's __cfstring objects bind their isa directly to this class.

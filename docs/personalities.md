@@ -177,11 +177,20 @@ event loop, window server or implied authority over other applications.
 
 The [AXValue client](../fixtures/darwin-axvalue/README.md) uses ApplicationServices
 to copy a point, size, rectangle, range or AX error into an opaque guest value.
-CoreFoundation supplies type identity, retain and release for those values only.
-One activation can hold 64 live values; the last release makes a slot reusable.
+CoreFoundation supplies type identity, retain and release. One activation can
+hold 64 live values across AXValue, CFData and digest transforms; the last
+release makes a slot reusable.
 The guest keeps one rectangle alive across 1,024 temporary allocations and
 checks that a wrong-type read leaves its output untouched. This implements no
 `AXUIElement` operations and cannot read or move another app's windows.
+
+The [CFData client](../fixtures/darwin-cfdata/README.md) retains copied bytes
+while reusing other slots. This subset supports 0–32 bytes and the default
+allocator; it cannot hold Spectacle's keyboard layout. The [Security client](../fixtures/darwin-security/README.md)
+digests empty data and `abc` through the SDK's synchronous transform API,
+after releasing the original inputs. The [guest provider](../services/darwin-security/README.md)
+implements SHA-1 with Mbed TLS. It does not verify signatures, decide trust,
+or implement Sparkle's stream and transform-group pipeline.
 
 The [Carbon client](../fixtures/darwin-carbon-event/README.md) creates a
 keyboard event, attaches a typed `EventHotKeyID`, and reads the direct object
@@ -222,8 +231,11 @@ Two unmodified releases were also tried, **without a successful GUI launch**:
 Mach-O inspection. With the guest providers supplied, the packager
 resolves `@rpath/Sparkle.framework/Versions/A/Sparkle` to the bundle's own
 498,448-byte x86_64 library. Space selects AppKit, Foundation, IOKit, libbz2,
-libxar and libz for Sparkle, then refuses `Security.framework` before binding
-symbols or entering Spectacle. Sparkle loads `/usr/lib/libz.1.dylib` but its
+libxar, libz and Security for Sparkle, then refuses `SystemConfiguration.framework`
+before binding symbols or entering Spectacle. The x86_64 bind tables name no
+SystemConfiguration symbols; WebKit is another declared dependency. Merely
+skipping libraries with no bound symbols would ignore possible initializers.
+Sparkle loads `/usr/lib/libz.1.dylib` but its
 x86_64 bind tables name no zlib symbols. A [separate SDK client](../fixtures/darwin-zlib/README.md)
 calls the real `zlibVersion`, `crc32` and `adler32` exports, checking both
 one-shot and incremental results. No Sparkle code has run. Its imports also

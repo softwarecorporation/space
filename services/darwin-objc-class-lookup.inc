@@ -111,12 +111,11 @@ lookup_class:
     jmp .entry
 .libraries:
     mov edx,[abs LIB_MASK]
-    mov esi,LIB_BASE
 .library:
-    test edx,edx
+    bsf esi,edx
     jz .done
-    shr edx,1
-    jnc .next_library
+    btr edx,esi
+    mov esi,[abs LIB_HEADERS+rsi*4]
     mov r9d,[rsi+12]            ; loader checked count <= 128
     lea r10,[rsi+16]
 .export:
@@ -153,12 +152,6 @@ lookup_class:
     dec r9d
     jmp .export
 .next_library:
-    cmp rsi,JSC_HEADER         ; the bitmap enumerates headers, not body pages
-    jne .single_page
-    mov esi,AFTER_JSC
-    jmp .library
-.single_page:
-    add rsi,4096
     jmp .library
 .done:
     mov rax,rbx

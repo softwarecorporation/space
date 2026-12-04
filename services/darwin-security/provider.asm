@@ -1,0 +1,46 @@
+bits 64
+%include "darwin-objc-root-layout.inc"
+section .provider progbits alloc exec nowrite align=16
+global provider_header
+provider_header: db 'SPDYLIB1'
+dd 0, (exports_end-exports)/8
+exports:
+%macro entry 1
+    dd %1_name-$$, %1_entry-$$
+%endmacro
+    entry SecDigestTransformCreate
+    entry SecDigestTransformGetTypeID
+    entry SecTransformSetAttribute
+    entry SecTransformExecute
+    entry kSecDigestSHA1
+    entry kSecTransformInputAttributeName
+exports_end:
+
+%macro function 1
+    extern %1
+    %1_name: db '_', %str(%1), 0
+    %1_entry: jmp %1
+%endmacro
+function SecDigestTransformCreate
+function SecDigestTransformGetTypeID
+function SecTransformSetAttribute
+function SecTransformExecute
+
+; Darwin imports the address of a CFStringRef variable, not its value.
+%macro string_constant 2
+    %1_name: db '_', %str(%1), 0
+    align 8, db 0
+    global %1
+    %1_entry:
+    %1: dq %1_object
+    %1_object: dq DARWIN_STRING_CLASS, %1_bytes
+    %1_bytes: db %2, 0
+%endmacro
+string_constant kSecDigestSHA1, 'SHA1 Digest'
+string_constant kSecTransformInputAttributeName, 'INPUT'
+
+section .license progbits alloc noexec nowrite
+db 'SHA-1 implementation: Copyright The Mbed TLS Contributors; used under Apache-2.0.', 0
+incbin 'mbedtls/LICENSE'
+db 0
+section .note.GNU-stack noalloc noexec nowrite progbits

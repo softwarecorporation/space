@@ -39,12 +39,16 @@ build_darwin_providers() {
     bash "$(dirname "${BASH_SOURCE[0]}")/build-darwin-bzip2.sh" "$BZIP2_DIR" "$out/bzip2.bin"
     darwin_providers+=("36:$out/bzip2.bin")
   fi
-  if [[ -n ${EXPAT_DIR:-}${MBEDTLS_DIR:-} ]]; then
+  if [[ -n ${EXPAT_DIR:-} ]]; then
     bash "$(dirname "${BASH_SOURCE[0]}")/build-darwin-xar.sh" "$out/xar.bin"
     darwin_providers+=("37:$out/xar.bin")
   fi
   if [[ -n ${ZLIB_DIR:-} ]]; then
     bash "$(dirname "${BASH_SOURCE[0]}")/build-darwin-zlib.sh" "$out/zlib.bin"
     darwin_providers+=("38:$out/zlib.bin")
+  fi
+  if [[ -n ${MBEDTLS_DIR:-} ]]; then
+    bash "$(dirname "${BASH_SOURCE[0]}")/build-darwin-security.sh" "$out/security.bin"
+    darwin_providers+=("39:$out/security.bin")
   fi
 }

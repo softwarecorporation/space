@@ -11,7 +11,7 @@ const DARWIN-APP-BASE = 0x100000000
 const DARWIN-APP-SPAN = 0x2000000
 const DARWIN-LIB-VA = 0x50000000
 const DARWIN-PATH-VA = 0x4ffff000 // read-only page immediately before libSystem
-const DARWIN-PROVIDER-COUNT = 18
+const DARWIN-PROVIDER-COUNT = 19
 const DARWIN-STACK-VA = 0x60000000
 const DARWIN-STACK-SIZE = 65536
 // Private runtime data follows: one libSystem heap page and one page for
@@ -32,7 +32,7 @@ var darwin-app-serial: Int = -1
 var darwin-library-va: [Int] = [
   0x50000000, 0x50001000, 0x50002000, 0x50003000, 0x50004000, 0x50005000,
   0x50006000, 0x50007000, 0x50008000, 0x50009000, 0x5000a000, 0x5000b000,
-  0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000]
+  0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000, 0x500be000]
 
 fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int) -> Int {
   if ordinal <= 0 || len < 1 || len > 255 { return 0 }
@@ -76,6 +76,8 @@ fn darwin-provider-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> I
 }
 
 fn darwin-load-provider(idx: Int) -> Int {
+  let row = darwin-provider-rows + idx * 16
+  if load64(row) != 0 { return 1 }
   let record = boot-image-record(darwin-library-kinds[idx])
   if record == 0 { return 0 }
   let page = load64(record + 8)
@@ -83,7 +85,6 @@ fn darwin-load-provider(idx: Int) -> Int {
   let limit = darwin-library-va[idx + 1] - darwin-library-va[idx]
   if size < 4096 || size > limit || (size & 4095) != 0 { return 0 }
   if memcmp(page, "SPDYLIB1", 8) != 0 || load32(page + 8) >= 4096 || load32(page + 12) > 128 { return 0 }
-  let row = darwin-provider-rows + idx * 16
   store64(row, page)
   store32(row + 12, size)
   return 1
@@ -101,23 +102,23 @@ var darwin-library-names: [String] = [
   "/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices",
   "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore",
   "/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore",
-  "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit", "/usr/lib/libbz2.1.0.dylib", "/usr/lib/libxar.1.dylib", "/usr/lib/libz.1.dylib"
+  "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit", "/usr/lib/libbz2.1.0.dylib", "/usr/lib/libxar.1.dylib", "/usr/lib/libz.1.dylib",
+  "/System/Library/Frameworks/Security.framework/Versions/A/Security"
 ]
 var darwin-library-kinds: [Int] = [BOOT-IMAGE-DARWIN-LIBSYSTEM, BOOT-IMAGE-DARWIN-COREGRAPHICS,
   BOOT-IMAGE-DARWIN-FOUNDATION, BOOT-IMAGE-DARWIN-LIBOBJC, BOOT-IMAGE-DARWIN-APPKIT, 0,
   BOOT-IMAGE-DARWIN-APPLICATIONSERVICES, BOOT-IMAGE-DARWIN-COREFOUNDATION, 0, BOOT-IMAGE-DARWIN-CARBON, 0,
   BOOT-IMAGE-DARWIN-CORESERVICES, BOOT-IMAGE-DARWIN-JAVASCRIPTCORE, BOOT-IMAGE-DARWIN-QUARTZCORE,
-  BOOT-IMAGE-DARWIN-IOKIT, BOOT-IMAGE-DARWIN-BZIP2, BOOT-IMAGE-DARWIN-XAR, BOOT-IMAGE-DARWIN-ZLIB]
+  BOOT-IMAGE-DARWIN-IOKIT, BOOT-IMAGE-DARWIN-BZIP2, BOOT-IMAGE-DARWIN-XAR, BOOT-IMAGE-DARWIN-ZLIB, BOOT-IMAGE-DARWIN-SECURITY]
 
 // Import ordinals are local to the image; both binders share provider identity.
 fn darwin-select-system(port: Int, name: Int, ordinal: Int, importer: Int) -> Int {
-  let kind = 0
   let idx = 0
   while idx < DARWIN-PROVIDER-COUNT {
-    if darwin-library-kinds[idx] != 0 && str-eq(name, darwin-library-names[idx]) != 0 { kind = darwin-library-kinds[idx]; break }
+    if str-eq(name, darwin-library-names[idx]) != 0 { break }
     idx = idx + 1
   }
-  if kind == 0 { return -1 }
+  if idx == DARWIN-PROVIDER-COUNT || darwin-library-kinds[idx] == 0 { return -1 }
   let row = darwin-provider-rows + idx * 16
   if load8(row + 8 + importer) != 0 { serial-write-cstr(port, "darwin: duplicate library\n"); return 0 }
   if darwin-load-provider(idx) == 0 {
@@ -125,11 +126,9 @@ fn darwin-select-system(port: Int, name: Int, ordinal: Int, importer: Int) -> In
     serial-write-cstr(port, name); serial-nl(port); return 0
   }
   store8(row + 8 + importer, ordinal)
-  if kind == BOOT-IMAGE-DARWIN-JAVASCRIPTCORE {
-    darwin-private-bytes = max(darwin-private-bytes, DARWIN-PRIVATE-SIZE + 262144)
-  }
-  if kind == BOOT-IMAGE-DARWIN-BZIP2 { darwin-private-bytes = max(darwin-private-bytes, 0x452000) }
-  if kind == BOOT-IMAGE-DARWIN-XAR { darwin-private-bytes = 0x652000 }
+  if idx == 12 { darwin-private-bytes = max(darwin-private-bytes, DARWIN-PRIVATE-SIZE + 262144) }
+  if idx == 15 { darwin-private-bytes = max(darwin-private-bytes, 0x452000) }
+  if idx == 16 { darwin-private-bytes = 0x652000 }
   return 1
 }
 
@@ -165,12 +164,14 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
     }
     p = p + load32(p + 4)
   }
-  // QuartzCore's constants are Foundation NSStrings and its classes inherit
-  // from libobjc's NSObject. Map those implementations even when the client
-  // only names QuartzCore. Transitive pages get no executable import ordinal.
-  if load64(darwin-provider-rows + 13 * 16) != 0 {
-    for idx in 2..4 {
-      if load64(darwin-provider-rows + idx * 16) == 0 && darwin-load-provider(idx) == 0 { serial-write-cstr(port, "darwin: missing QuartzCore runtime dependency\n"); return 0 }
+  // Both providers export NSString constants. Security also returns CFData.
+  // Transitive mappings get no import ordinal in either image.
+  let deps = 0
+  if load64(darwin-provider-rows + 13 * 16) != 0 { deps = 12 }
+  if load64(darwin-provider-rows + 18 * 16) != 0 { deps = 140 }
+  for idx in 2..8 {
+    if (deps & (1 << idx)) != 0 && darwin-load-provider(idx) == 0 {
+      serial-write-cstr(port, "darwin: missing runtime dependency: "); serial-write-cstr(port, darwin-library-names[idx]); serial-nl(port); return 0
     }
   }
   return 1
@@ -372,9 +373,11 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
       let row = darwin-provider-rows + idx * 16
       let page = load64(row)
       if page != 0 {
-        for i in 0..max(1, load32(row + 12) / 4096) {
-          domain-map-user-code(domain, darwin-library-va[idx] + i * 4096, page + i * 4096)
+        let va = darwin-library-va[idx]
+        for i in 0..(load32(row + 12) / 4096) {
+          domain-map-user-code(domain, va + i * 4096, page + i * 4096)
         }
+        store32(darwin-app-path + 3840 + idx * 4, va)
         store64(darwin-app-path + 4088, load64(darwin-app-path + 4088) | (1 << idx))
       }
     }

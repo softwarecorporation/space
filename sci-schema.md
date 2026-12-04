@@ -148,7 +148,7 @@ loaded at boot by boot-image kind (e.g. `BOOT-IMAGE-DYN-MOD`, kind 8;
 denied (`SCI: DENIED unresolved import ...`) and boot continues — see
 `scripts/check-dynamic-modules.sh`.
 
-Boot records 20–38 are **not SCI**. They carry a selected Mach-O executable
+Boot records 20–39 are **not SCI**. They carry a selected Mach-O executable
 (20), the Darwin libSystem startup page (21), and optional CoreGraphics (22),
 Foundation (23), libobjc (24), AppKit (27), ApplicationServices (28),
 CoreFoundation (29), Carbon (30), CoreServices (31), QuartzCore (33) and
@@ -159,6 +159,10 @@ The libbz2 read provider (36) uses at most 64 KiB at `0x5004e000` (bit 15).
 The read-only libxar provider (37) uses at most 256 KiB at `0x5005e000` (bit 16).
 The libz checksum provider (38) uses at most 64 KiB at `0x5009e000` (bit 17)
 and has no writable state.
+The Security digest provider (39) uses at most 64 KiB at `0x500ae000` (bit 18).
+It uses the existing CoreFoundation pool for transforms and data, and requires
+Foundation and libobjc for its string constants. None of these mappings grants
+access to keys, caller identity or privileged operations.
 The loader checks each provider's extent against the end of kernel data, other boot records
 and the boot record table. Its export names and targets must still fit the
 first page. All these exports are page-relative addresses of guest code or
@@ -187,7 +191,10 @@ standalone Mach-O the path is `/<filename>`; for bundles it is under
 `/Applications/<bundle-name>/`, with `Contents/MacOS/` only for the macOS
 layout. The x86_64 personality copies the path into a read-only/NX launch
 page at `0x4ffff000`. Its last u64 is the loader's bitmap of mapped RX
-library headers. Indices 0–12 use `0x50000000 + index * 4096`: bits 0–4 correspond to kinds 21,
+library headers. For each set bit, the u32 at `3840 + 4 * index` in that page
+is the mapped guest header address. libobjc uses this directory for class
+discovery and metadata reads; provider body pages are not class headers.
+Indices 0–12 use `0x50000000 + index * 4096`: bits 0–4 correspond to kinds 21,
 22, 23, 24, 27; bits 6–7 correspond to kinds 28–29; bits 9 and 11 select
 kinds 30 and 31 respectively. Bit 12 selects the JavaScriptCore header,
 not its additional interpreter pages. Bits 5, 8 and 10 are always clear.
@@ -215,8 +222,9 @@ Selecting libobjc or AppKit also maps a private RW/NX object page at
 `0x50005000`. The personality clears it on return; no object pointer or
 delegate slot persists into the next activation.
 Selecting either ApplicationServices or CoreFoundation maps a separate private
-RW/NX page at `0x50008000` for reference-counted AXValue objects. These are
-guest values, not accessibility grants. This page too is cleared on return.
+RW/NX page at `0x50008000`. Its 64 reference-counted slots are shared by
+AXValue, immutable CFData and Security digest transforms. These are guest
+values, not accessibility grants. This page too is cleared on return.
 Carbon owns a separate RW/NX page at `0x5000a000` for guest-created event
 values. It is cleared on return and grants no access to Space input events.
 The 64 KiB launch stack still ends at `0x60010000` (exclusive). The following

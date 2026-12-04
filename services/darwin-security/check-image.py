@@ -1,0 +1,109 @@
+"""Exercise trusted Security and CF provider binaries together on x86-64 Linux."""
+import ctypes as c
+import hashlib
+import mmap
+import struct
+import sys
+
+
+P, L, U, B = c.c_void_p, c.c_long, c.c_ulong, c.c_uint8
+map_at = c.CDLL(None).mmap
+map_at.argtypes = P, c.c_size_t, c.c_int, c.c_int, c.c_int, L
+map_at.restype = P
+
+
+def load(path, base, limit):
+    with open(path, "rb") as f:
+        image = f.read()
+        assert 0 < len(image) <= limit and len(image) % 4096 == 0
+        assert map_at(base, len(image), mmap.PROT_READ | mmap.PROT_EXEC,
+                      mmap.MAP_PRIVATE, f.fileno(), 0) == base
+    magic, version, count = struct.unpack_from("<8sII", image)
+    end = 16 + 8 * count
+    assert magic == b"SPDYLIB1" and version == 0 and end <= 4096
+    exports = {}
+    for name, target in struct.iter_unpack("<II", image[16:end]):
+        assert end <= name < 4096 and end <= target < 4096
+        exports[image[name:image.index(b"\0", name, 4096)].decode()] = base + target
+    assert len(exports) == count
+    return exports
+
+
+security = load(sys.argv[1], 0x500ae000, 65536)
+cf = load(sys.argv[2], 0x50007000, 4096)
+assert map_at(0x50008000, 4096, mmap.PROT_READ | mmap.PROT_WRITE,
+              mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS, -1, 0) == 0x50008000
+assert security.keys() == {"_SecDigestTransformCreate", "_SecDigestTransformGetTypeID",
+                           "_SecTransformSetAttribute", "_SecTransformExecute",
+                           "_kSecDigestSHA1", "_kSecTransformInputAttributeName"}
+
+
+def constant(name, literal):
+    obj = P.from_address(security[name]).value
+    assert 0x500ae000 <= obj <= 0x500af000 - 16
+    isa, data = (P * 2).from_address(obj)
+    assert isa == 0x500021b8 and 0x500ae000 <= data <= 0x500af000 - len(literal) - 1
+    assert c.string_at(data, len(literal) + 1) == literal + b"\0"
+    return obj
+
+
+sha1 = constant("_kSecDigestSHA1", b"SHA1 Digest")
+key = constant("_kSecTransformInputAttributeName", b"INPUT")
+create = c.CFUNCTYPE(P, P, L, P)(security["_SecDigestTransformCreate"])
+tag = c.CFUNCTYPE(U)(security["_SecDigestTransformGetTypeID"])()
+assign = c.CFUNCTYPE(B, P, P, P, P)(security["_SecTransformSetAttribute"])
+execute = c.CFUNCTYPE(P, P, P)(security["_SecTransformExecute"])
+data = c.CFUNCTYPE(P, P, P, L)(cf["_CFDataCreate"])
+length = c.CFUNCTYPE(L, P)(cf["_CFDataGetLength"])
+bytes_ptr = c.CFUNCTYPE(P, P)(cf["_CFDataGetBytePtr"])
+type_id = c.CFUNCTYPE(U, P)(cf["_CFGetTypeID"])
+data_tag = c.CFUNCTYPE(U)(cf["_CFDataGetTypeID"])()
+retain = c.CFUNCTYPE(P, P)(cf["_CFRetain"])
+release = c.CFUNCTYPE(None, P)(cf["_CFRelease"])
+
+assert tag == 0x53445431 and tag != data_tag
+error = P(0x1234)
+for alg, n, err in [(None, 0, None), (key, 20, None), (sha1, -1, None), (sha1, 19, None),
+                    (sha1, 1 << 32, None), (sha1, 160, None), (sha1, 20, c.byref(error))]:
+    assert not create(alg, n, err)
+
+for n in range(33):
+    payload = bytes((i * 127) % 256 for i in range(n))
+    t = create(sha1, (0, 20)[n % 2], None)
+    assert t and type_id(t) == tag and retain(t) == t
+    release(t)
+    assert not execute(t, None)  # missing input has not started the transform
+    value = data(None, payload or None, n)
+    assert value and assign(t, key, value, None)
+    release(value)
+    replacement = data(None, b"different", 9)
+    assert replacement == value  # CF actually reused and overwrote the source
+    for args in [(t, sha1, replacement, None), (t, key, t, None), (t, key, None, None),
+                 (t, key, replacement, c.byref(error)), (replacement, key, t, None),
+                 (t + 1, key, replacement, None), (t, key, value + 1, None)]:
+        assert not assign(*args)
+    assert not execute(t, c.byref(error))
+    result = execute(t, None)
+    assert result and not execute(t, None) and not assign(t, key, replacement, None)
+    release(t)
+    assert not execute(t, None)
+    assert type_id(result) == data_tag and length(result) == 20
+    assert c.string_at(bytes_ptr(result), 20) == hashlib.sha1(payload).digest()
+    release(result)
+    release(replacement)
+assert error.value == 0x1234
+
+# Prove the exact pool bound and no owned child reference, even on execute failure.
+t = create(sha1, 20, None)
+v = data(None, b"abc", 3)
+assert assign(t, key, v, None)
+rest = [create(sha1, 0, None) for _ in range(62)]
+assert None not in rest and len(set([t, v, *rest])) == 64
+assert not create(sha1, 0, None) and not execute(t, None)
+release(v)
+assert not execute(t, None)  # result allocation failure still consumed the attempt
+release(t)
+for t in rest:
+    release(t)
+assert sum(c.c_uint64.from_address(0x50008000 + i * 64).value for i in range(64)) == 0
+print("Security RX + CoreFoundation RX: six exports, SHA-1 lengths 0..32, ownership, denials and pool exhaustion passed")
