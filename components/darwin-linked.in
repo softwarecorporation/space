@@ -11,7 +11,7 @@ const DARWIN-APP-BASE = 0x100000000
 const DARWIN-APP-SPAN = 0x2000000
 const DARWIN-LIB-VA = 0x50000000
 const DARWIN-PATH-VA = 0x4ffff000 // read-only page immediately before libSystem
-const DARWIN-PROVIDER-COUNT = 17
+const DARWIN-PROVIDER-COUNT = 18
 const DARWIN-JS-LIMIT = 262144
 const DARWIN-BZIP2-LIMIT = 65536
 const DARWIN-XAR-LIMIT = 262144
@@ -33,6 +33,7 @@ var darwin-app-serial: Int = -1
 
 // Bitmap indices count headers, not JavaScriptCore's continuation pages.
 fn darwin-library-va(idx: Int) -> Int {
+  if idx == 17 { return 0x5009e000 }
   if idx == 16 { return 0x5005e000 }
   if idx > 12 { return DARWIN-LIB-VA + (idx - 1) * 4096 + DARWIN-JS-LIMIT }
   return DARWIN-LIB-VA + idx * 4096
@@ -87,6 +88,7 @@ fn darwin-provider-page(record: Int) -> Int {
   if load64(record) == BOOT-IMAGE-DARWIN-JAVASCRIPTCORE { limit = DARWIN-JS-LIMIT }
   if load64(record) == BOOT-IMAGE-DARWIN-BZIP2 { limit = DARWIN-BZIP2-LIMIT }
   if load64(record) == BOOT-IMAGE-DARWIN-XAR { limit = DARWIN-XAR-LIMIT }
+  if load64(record) == BOOT-IMAGE-DARWIN-ZLIB { limit = 65536 }
   if size < 4096 || size > limit || (size & 4095) != 0 { return 0 }
   if memcmp(page, "SPDYLIB1", 8) != 0 || load32(page + 8) >= 4096 || load32(page + 12) > 128 { return 0 }
   return page
@@ -104,13 +106,13 @@ var darwin-library-names: [String] = [
   "/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices",
   "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore",
   "/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore",
-  "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit", "/usr/lib/libbz2.1.0.dylib", "/usr/lib/libxar.1.dylib"
+  "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit", "/usr/lib/libbz2.1.0.dylib", "/usr/lib/libxar.1.dylib", "/usr/lib/libz.1.dylib"
 ]
 var darwin-library-kinds: [Int] = [BOOT-IMAGE-DARWIN-LIBSYSTEM, BOOT-IMAGE-DARWIN-COREGRAPHICS,
   BOOT-IMAGE-DARWIN-FOUNDATION, BOOT-IMAGE-DARWIN-LIBOBJC, BOOT-IMAGE-DARWIN-APPKIT, 0,
   BOOT-IMAGE-DARWIN-APPLICATIONSERVICES, BOOT-IMAGE-DARWIN-COREFOUNDATION, 0, BOOT-IMAGE-DARWIN-CARBON, 0,
   BOOT-IMAGE-DARWIN-CORESERVICES, BOOT-IMAGE-DARWIN-JAVASCRIPTCORE, BOOT-IMAGE-DARWIN-QUARTZCORE,
-  BOOT-IMAGE-DARWIN-IOKIT, BOOT-IMAGE-DARWIN-BZIP2, BOOT-IMAGE-DARWIN-XAR]
+  BOOT-IMAGE-DARWIN-IOKIT, BOOT-IMAGE-DARWIN-BZIP2, BOOT-IMAGE-DARWIN-XAR, BOOT-IMAGE-DARWIN-ZLIB]
 
 // Import ordinals are local to the image; both binders share provider identity.
 fn darwin-select-system(port: Int, name: Int, ordinal: Int, importer: Int) -> Int {

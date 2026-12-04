@@ -409,6 +409,19 @@ else
   echo 'SKIP: XAR execution (set EXPAT_DIR, ZLIB_DIR and MBEDTLS_DIR); missing-provider refusal tested'
 fi
 
+zclient="$SPACE_DIR/fixtures/darwin-zlib/checksums.macho"
+run_linked missing-zlib "$zclient" 'darwinrun checksums\n' "$libsystem"
+grep -qxF 'darwin: missing or invalid provider: /usr/lib/libz.1.dylib' "$SERIAL_LOG"
+if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
+if [[ -n ${ZLIB_DIR:-} ]]; then
+  run_linked zlib "$zclient" 'darwinrun checksums\ndarwinrun checksums\n' "$libsystem" "38:$BUILD_DIR/zlib.bin"
+  grep -E '^zlib |^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'zlib checksums ok' 'darwin: process exit 0' 'zlib checksums ok' 'darwin: process exit 0')
+  echo 'PASS: SDK client calls libz version and incremental CRC-32 and Adler-32 checksums'
+else
+  echo 'SKIP: zlib execution (set ZLIB_DIR); missing-provider refusal tested'
+fi
+
 run_linked appkit "$SPACE_DIR/fixtures/darwin-appkit/appkit.macho" 'darwinrun appkit\ndarwinrun again\n' \
   "$libsystem" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit.bin"
 [ "$(grep -cxF 'AppKit delegate: PASS' "$SERIAL_LOG")" = 2 ]

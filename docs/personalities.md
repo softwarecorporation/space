@@ -221,9 +221,12 @@ Two unmodified releases were also tried, **without a successful GUI launch**:
 [Spectacle 1.2](https://github.com/eczarny/spectacle/releases/tag/1.2) passes
 Mach-O inspection. With the guest providers supplied, the packager
 resolves `@rpath/Sparkle.framework/Versions/A/Sparkle` to the bundle's own
-498,448-byte x86_64 library. Space selects AppKit, Foundation, IOKit, libbz2
-and libxar for Sparkle, then refuses `/usr/lib/libz.1.dylib` before binding
-symbols or entering Spectacle. No Sparkle code has run. Its imports also
+498,448-byte x86_64 library. Space selects AppKit, Foundation, IOKit, libbz2,
+libxar and libz for Sparkle, then refuses `Security.framework` before binding
+symbols or entering Spectacle. Sparkle loads `/usr/lib/libz.1.dylib` but its
+x86_64 bind tables name no zlib symbols. A [separate SDK client](../fixtures/darwin-zlib/README.md)
+calls the real `zlibVersion`, `crc32` and `adler32` exports, checking both
+one-shot and incremental results. No Sparkle code has run. Its imports also
 include XAR extraction and subdocument calls that the guest library does
 not export. Its writable `__DATA`, other dependencies and code signature
 remain outside the bundled-dylib loader's supported profile.
