@@ -32,16 +32,20 @@ fn darwin-li-name(p: Int, n: Int, expected: Int) -> Int {
 
 // The five low seen bits identify the only segment kinds. Dyld segment
 // ordinal zero is PAGEZERO; ordinal n>0 corresponds to plan record n-1.
-var darwin-li-segment-names: [String] = ["__PAGEZERO", "__TEXT", "__DATA_CONST", "__DATA", "__LINKEDIT"]
+fn darwin-li-segment-kind(name: Int) -> Int {
+  if darwin-li-name(name, 16, "__PAGEZERO") != 0 { return 1 }
+  if darwin-li-name(name, 16, "__TEXT") != 0 { return 2 }
+  if darwin-li-name(name, 16, "__DATA_CONST") != 0 { return 4 }
+  if darwin-li-name(name, 16, "__DATA") != 0 { return 8 }
+  if darwin-li-name(name, 16, "__LINKEDIT") != 0 { return 16 }
+  return 0
+}
 
 fn darwin-li-segment(p: Int, len: Int, size: Int, headers: Int, seen: Int, plan: Int) -> Int {
   if len < 72 { return 0 }
   let ns = load32(p + 64)
   if ns > 255 || len != 72 + ns * 80 { return 0 }
-  let kind = 0
-  for i in 0..5 {
-    if darwin-li-name(p + 8, 16, darwin-li-segment-names[i]) != 0 { kind = 1 << i; break }
-  }
+  let kind = darwin-li-segment-kind(p + 8)
   if kind == 0 || (seen & kind) != 0 || (seen & 16) != 0 { return 0 }
   let va = load64(p + 24)
   let vm = load64(p + 32)

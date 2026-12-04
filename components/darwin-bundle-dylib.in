@@ -115,11 +115,12 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
     let len = load32(p + 4)
     if cmd == 0x19 {
       if len < 72 || load32(p + 56) != load32(p + 60) { return 0 }
-      if darwin-li-name(p + 8, 16, "__TEXT") != 0 {
+      let segment = darwin-li-segment-kind(p + 8)
+      if segment == 2 {
         if text != 0 || load32(p + 68) != 0 || len != 152 || load32(p + 64) != 1 || load64(p + 24) != 0 || load64(p + 32) != 4096 || load64(p + 40) != 0 || load64(p + 48) != 4096 || load32(p + 60) != 5 { return 0 }
         text = p + 72
         if darwin-li-name(text, 16, "__text") == 0 || load32(text + 64) != 0x80000400 || darwin-li-sections(image, p, bytes + 32, load64(text + 32), 0) != 1 { return 0 }
-      } else if darwin-li-name(p + 8, 16, "__DATA_CONST") != 0 {
+      } else if segment == 4 {
         if text == 0 || got != 0 || link != 0 || len != 152 || load32(p + 64) != 1 || load32(p + 68) != 16 || load32(p + 60) != 3 { return 0 }
         if size <= 8192 || load64(p + 24) != 4096 || load64(p + 32) != 4096 || load64(p + 40) != 4096 || load64(p + 48) != 4096 { return 0 }
         got = p + 72
@@ -127,7 +128,7 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
       } else {
         let off = 4096
         if got != 0 { off = 8192 }
-        if text == 0 || link != 0 || darwin-li-name(p + 8, 16, "__LINKEDIT") == 0 || len != 72 || load64(p + 64) != 0 || load64(p + 24) != off || load64(p + 40) != off || load64(p + 48) != size - off || load64(p + 32) < size - off || load32(p + 60) != 1 { return 0 }
+        if text == 0 || link != 0 || segment != 16 || len != 72 || load64(p + 64) != 0 || load64(p + 24) != off || load64(p + 40) != off || load64(p + 48) != size - off || load64(p + 32) < size - off || load32(p + 60) != 1 { return 0 }
         link = p
       }
     } else if cmd != 13 && cmd != 12 {
