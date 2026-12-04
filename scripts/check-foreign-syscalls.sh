@@ -224,6 +224,13 @@ sed -n '/^space> darwinrun probe$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pri
   'space> darwinrun probe' 0e1c0631 'darwin: process exit 0' \
   'space> darwinrun probe Guest' 0d45b12d 'darwin: process exit 0' 'space> halt')
 echo 'PASS: bundled static class found by name and missing class returned nil; guest class method hashed both inputs'
+cp "${rect%/*}/RectCheck.class-load" "$rect_lib"
+run_linked bundled-class-load "$rect_prot" 'darwinrun probe\ndarwinrun probe Guest\n' \
+  "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+sed -n '/^space> darwinrun probe$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun probe' acea350f 'darwin: process exit 0' \
+  'space> darwinrun probe Guest' ac13e00b 'darwin: process exit 0' 'space> halt')
+echo 'PASS: framework +load ran once per defining class, parent before child, with fresh state on relaunch'
 jsclient="$SPACE_DIR/fixtures/darwin-javascriptcore/javascriptcore.macho"
 run_linked absent-jsc "$jsclient" 'darwinrun js\n' "$libsystem"
 grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore' "$SERIAL_LOG"

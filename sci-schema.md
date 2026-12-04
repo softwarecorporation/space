@@ -209,12 +209,19 @@ and loading the library adds no grants or global exports.
 
 For static x86_64 Objective-C classes the dylib's `__DATA` may also hold
 regular `__objc_data` and `__objc_const`, `__objc_selrefs` (literal pointers
-with `NO_DEAD_STRIP`) and `__objc_classlist` (regular with `NO_DEAD_STRIP`).
-Both pointer lists are eight-byte aligned and contain whole pointers; the
-class list is limited to 256 entries. Regular `__objc_imageinfo` must be
-eight bytes, version zero, with no flags except optionally `0x40`.
-Guest libobjc reads the rebased class list on lookup. This neither schedules
-initializers nor admits non-lazy class lists or categories.
+with `NO_DEAD_STRIP`), `__objc_classlist` and one `__objc_nlclslist` (both
+regular with `NO_DEAD_STRIP`). Pointer lists are eight-byte aligned and
+contain whole pointers; each class list is limited to 256 entries. Regular
+`__objc_imageinfo` must be eight bytes, version zero, with no flags except
+optionally `0x40`.
+Guest libobjc reads the rebased class list on lookup. A framework non-lazy
+list requires a selected kind 24 with a nonzero startup offset at header +8.
+After binding, the domain enters that guest startup with the guest VA of the
+inspected `section_64` in RDI and the normal launch stack. At CPL3, libobjc
+collects up to 256 distinct classes including ancestors (depth ≤64), then
+calls each defining class's own `+load` once, superclass first. It hands the
+original stack to kind 21's normal startup. No initializer runs in the kernel.
+This path does not implement categories, `+initialize`, or dyld constructors.
 
 The packager generates kind 25 from kind 20; it is not a user library.
 Its aligned 4096-byte page contains `executable_path=` followed by an absolute

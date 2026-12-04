@@ -4,7 +4,7 @@ bits 64
 org 0x50003000
 default rel
 db 'SPDYLIB1'
-dd 0, (exports_end-exports)/8
+dd framework_start-$$, (exports_end-exports)/8
 exports:
 dd send_name-$$, msg_send-$$, cache_name-$$, empty_cache-$$
 dd vtable_name-$$, empty_vtable-$$
@@ -112,11 +112,33 @@ lookup_imp:
 .begin_lookup:
     mov r15d,64                 ; includes the first lookup, bounds cycles
 .class:
+    call own_method
+    test r11,r11
+    jnz .found
+    mov r12,[r12+8]
+    test r12,r12
+    jz unsupported
+    dec r15d
+    jnz .class
+    jmp unsupported
+.found:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rcx
+    pop rax
+    ret
+
+; R12 class or metaclass, RSI selector, EBX length including NUL. Return
+; its own executable IMP in R11 (zero if absent), not an inherited method.
+own_method:
     mov rax,r12
     call class_ro_data
     mov rax,[rax+32]            ; class_ro_t.baseMethods
     test rax,rax
-    jz .super
+    jz .absent
     test al,7
     jnz unsupported
     call image_span
@@ -134,7 +156,7 @@ lookup_imp:
     lea r13,[rax+8]
 .method:
     test r14d,r14d
-    jz .super
+    jz .absent
     mov rax,[r13]               ; method_t.name, .types (unused), .imp
     call name_length
     cmp r10d,ebx
@@ -152,25 +174,14 @@ lookup_imp:
     test r11b,4                 ; only jump into executable guest memory
     jz unsupported
     mov r11,rax
-    pop r15
-    pop r14
-    pop r13
-    pop r12
-    pop rbx
-    pop rcx
-    pop rax
     ret
 .next:
     add r13,24
     dec r14d
     jmp .method
-.super:
-    mov r12,[r12+8]
-    test r12,r12
-    jz unsupported
-    dec r15d
-    jnz .class
-    jmp unsupported
+.absent:
+    xor r11d,r11d
+    ret
 nil_result:
     xor eax,eax
     xor edx,edx
@@ -317,6 +328,7 @@ unsupported:
 
 %include "darwin-objc-root.inc"
 %include "darwin-objc-class-lookup.inc"
+%include "darwin-objc-load.inc"
 
 ; Fixed intra-provider ABI for guest frameworks sending Objective-C messages.
 times 0xff0-($-$$) db 0

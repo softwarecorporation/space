@@ -9,6 +9,7 @@ var darwin-dylib-size: Int = 0
 var darwin-dylib-text: Int = 0
 var darwin-dylib-plan: Int = 0
 var darwin-dylib-pages: Int = 0
+var darwin-dylib-load-section: Int = 0 // guest VA of the inspected section header
 
 // The executable inspector checked command sizes, uniqueness and termination.
 fn darwin-frameworks-runpath(image: Int) -> Int {
@@ -162,8 +163,15 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
               if load64(s + 40) != 8 || off > size - 8 || (load64(image + off) & ~(64 << 32)) != 0 { return 0 }
             }
           } else {
-            if kind == 0x10000000 && darwin-li-name(s, 16, "__objc_classlist") != 0 {
+            if kind == 0x10000000 {
+              let list = darwin-li-name(s, 16, "__objc_classlist __objc_nlclslist")
+              if list == 0 { return 0 }
               if load64(s + 40) > 256 * 8 { return 0 }
+              if list == 2 {
+                let objc = load64(darwin-provider-rows + 3 * 16)
+                if darwin-dylib-load-section != 0 || objc == 0 || load32(objc + 8) == 0 { return 0 }
+                darwin-dylib-load-section = DARWIN-DYLIB-VA + (s - image)
+              }
             } else if kind != 0x10000005 || darwin-li-name(s, 16, "__objc_selrefs") == 0 { return 0 }
             if ((load64(s + 32) | load64(s + 40)) & 7) != 0 { return 0 }
           }

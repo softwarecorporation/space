@@ -76,8 +76,12 @@ a hidden class, `RectFingerprint`, with no class export. Guest libobjc finds
 it in the framework's class list, returns nil for a missing class, and calls
 its compiled `+checksum:` method. The unchanged client prints `0e1c0631` for
 `Space` and `0d45b12d` for `Guest`; both launches exit 0.
-The loader does not handle framework initializers, signatures,
-reexports, chained fixups or a second bundled image.
+The `RectCheck.class-load` framework lists its child before its parent, but
+their compiled `+load` methods must run in the opposite order before the
+client can compute either checksum. Both methods check `self` and `_cmd`.
+The two launches print `acea350f` and `ac13e00b`, both exit 0. With the prior
+loader both were refused before entry. The loader still refuses categories,
+dyld constructors, signatures, reexports, chained fixups and a second bundled image.
 
 The [dyld path client](../fixtures/darwin-execpath/README.md) runs with the
 same `argv[0]` before and after packaging it in `Renamed.app`. The reported
@@ -269,14 +273,15 @@ and RX initial protection are accepted. Its text uses the six-byte call stub
 format exercised by RectProbe. Its `__DATA` starts with nonlazy pointers in
 `__nl_symbol_ptr` and `__got`, then lazy pointers. The first table contains
 the `dyld_stub_binder` import and an absolute null entry. QEMU watchpoints
-on the same release showed the old loader stopped at `__objc_classlist`.
-The new loader passes that 30-entry list and stops at `__objc_nlclslist`,
-the four-entry non-lazy class list. Space does not run framework `+load`
-methods. No slots are resolved until the whole image passes inspection.
+on the same release show inspection passing the 30-entry `__objc_classlist`
+and the four-entry `__objc_nlclslist`. The next refusal is `__objc_catlist`:
+its one entry adds `-attributesAsDictionary` to `NSXMLElement` in the
+`SUAppcastExtensions` category. Sparkle's four `+load` methods have not run.
+No slots are resolved until the whole image passes inspection.
 No Sparkle symbol has been bound and neither binary has entered application code.
 
-With Inauguration `d4a70d23`, the static-class build's export names end at
-file offset `0xff918` (exclusive), leaving 1,768 bytes before writable data.
+With Inauguration `d4a70d23`, the class-load build's export names end at
+file offset `0xffb18` (exclusive), leaving 1,256 bytes before writable data.
 The executable and dylib share the section-validation walk; the fixed-image
 Mach-O self-test runs the same 22 scenarios with a table instead of unrolled
 calls. Neither change moves the boot boundary at `0x100000`.

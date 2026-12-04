@@ -25,7 +25,7 @@ rebuilding the bundle verifies the artifacts, not the Space loader.
 
 Use Debian clang-19 and ld64.lld-19 (19.1.7) and the [SDK checkout](../darwin-cli/README.md#rebuild-and-check)
 at `041600eda65c6a668f66cb7d56b7d1da3e8bcc93`, including `MacOSX10.12.sdk/System/Library/Frameworks`.
-From the repo root, rebuild the client and all six linked dylib layouts and compare them byte-for-byte:
+From the repo root, rebuild the client and all seven linked dylib layouts and compare them byte-for-byte:
 
 ```bash
 dir=fixtures/darwin-bundle-import
@@ -48,6 +48,7 @@ sha256sum "$app/MacOS/RectProbe" "$lib"
 | `RectCheck.__const` | 12656 | `07620d7e19e370427efa880fbb0762f5b1fb5462c1cc93803e1b756988237baa` |
 | `RectCheck.__cfstring` | 12904 | `f5c0122f9cb156c13ad4b10243532667af2da88db753c18e6d09479b3545dacc` |
 | `RectCheck.static-class` | 13000 | `1757adf00ba4c8368096b135e5b392e20fdca26c4b57cee841b0a0333c1c090e` |
+| `RectCheck.class-load` | 13472 | `9ab4f88106a3d0bb340aaea63ea511d93948fb599089ea614e2c17e3b2e96ec5` |
 
 `scripts/check-foreign-syscalls.sh` swaps only the dylib. With `-no_data_const`,
 LLD puts `_CGRectNull` and `dyld_stub_binder` in `__DATA,__got`; adding
@@ -135,6 +136,31 @@ needed. Inspect sections, method metadata, and fixups with:
 llvm-otool-19 -l -ov "$dir/RectCheck.static-class"
 llvm-objdump-19 --macho --rebase --bind --lazy-bind --disassemble "$dir/RectCheck.static-class"
 ```
+
+### Framework-owned `+load`
+
+`RectCheck.class-load` uses the same executable and provider pair (libSystem
+and libobjc). `RectLoadChild` inherits from `RectLoadMiddle`, which inherits
+from `RectLoadParent`. Only the child and parent define `+load`. Clang emits
+the child's hook before the parent's: the two rebased pointers in
+`__DATA,__objc_nlclslist` are child (`0x20e0`) then parent (`0x2068`), the
+reverse of the required call order. Inspect the order without patching the image:
+
+```bash
+llvm-otool-19 -s __DATA __objc_nlclslist "$dir/RectCheck.class-load"
+llvm-nm-19 -n "$dir/RectCheck.class-load" | grep 's _OBJC_CLASS_'
+```
+
+The parent must advance the framework's trace from `1` to `0x12`; the child
+must then advance it to `0x123`. Each IMP checks that `self` is its own non-nil
+class and `_cmd` spells `load`. Wrong arguments, duplicate calls (including
+an inherited call on the intermediate class), or wrong order set the trace to zero. The
+first call from `main` reads this state without sending an Objective-C message.
+It returns −1 unless the trace is complete (no stdout, exit 2); on success
+it consumes the trace by setting it to zero and hashes the input with seed
+`0x123`. Two launches in the same boot must print `acea350f` (`Space`) and
+`ac13e00b` (`Guest`), each with exit 0. Reusing the first launch's data or
+skipping the second launch's hooks cannot satisfy both checks.
 
 ## Loader contract
 
