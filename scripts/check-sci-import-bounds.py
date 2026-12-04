@@ -19,14 +19,16 @@ parser.add_argument('--in', dest='compiler', required=True)
 args = parser.parse_args()
 root = Path(__file__).resolve().parent.parent
 loader = (root / 'components/sci-loader.in').read_text()
-names = ['dyn-str-eq', 'dyn-resolve-idx', 'dyn-ensure-tables', 'dyn-add', 'dyn-map-provider',
+libc = (root / 'components/libc.in').read_text()
+names = ['strcmp', 'dyn-resolve-idx', 'dyn-ensure-tables', 'dyn-add', 'dyn-map-provider',
          'dyn-register-image-exports', 'sci-bind-imports']
 names += [n for n in ('sci-v2-table-valid', 'sci-v2-name-valid', 'sci-v2-exports-valid')
           if 'fn ' + n + '(' in loader]
 functions = []
 for name in names:
-    start = loader.index('fn ' + name + '(')
-    body = loader[start:loader.index('\n}', start) + 2]
+    module = libc if name == 'strcmp' else loader
+    start = module.index('fn ' + name + '(')
+    body = module[start:module.index('\n}', start) + 2]
     # Diagnostics only; the harness observes return values and memory.
     functions.append(re.sub(r'^\s*serial-[\w-]+\(.*\)\s*$\n', '', body, flags=re.MULTILINE))
 
@@ -50,6 +52,7 @@ var dyn-prov-phys:Int=0;
 var dyn-prov-base:Int=0;
 var dyn-prov-size:Int=0;
 var dyn-count:Int=0;
+var dyn-capacity:Int=0;
 var heap:Int=8192;
 var stray:Int=0;
 var mapped:Int=0;
@@ -73,7 +76,7 @@ fn put-str(p:Int,s:Int)->Void{
 fn setup(count:Int,table:Int)->Void{
  let i=0;while i<8192{memory[i]=0;i+=1;}
  heap=8192;dyn-name-tab=0;dyn-count=0;stray=0;mapped=0;
- dyn-ensure-tables();
+ dyn-ensure-tables(1);
  put-str(6000,0);
  dyn-add(6000,KFN,0,0,0);
  store64(IMG,SCI-MAGIC-V2);store64(IMG+16,ENTRY);store64(IMG+24,SIZE);
@@ -135,6 +138,13 @@ fn main()->Int{
  if dyn-register-image-exports(1,IMG,ENTRY,SIZE)!=-1 || dyn-count!=1{return 52;}
  setup(0,512);store64(IMG+SCI-V2-EXPORT-COUNT,9);store64(IMG+SCI-V2-EXPORT-TABLE,SIZE - 16);rec(0,208,0);
  if dyn-register-image-exports(1,IMG,ENTRY,SIZE)!=-1 || dyn-count!=1{return 53;}
+ // A valid but oversized table publishes nothing. An exact fit can still register.
+ setup(0,512);store64(IMG+SCI-V2-EXPORT-TABLE,512);
+ i=0;while i<9{rec(i,208,0);i+=1;}
+ store64(IMG+SCI-V2-EXPORT-COUNT,9);
+ if dyn-register-image-exports(1,IMG,ENTRY,SIZE)!=-1 || dyn-resolve-idx(IMG+208)!=-1{return 54;}
+ store64(IMG+SCI-V2-EXPORT-COUNT,8);
+ if dyn-register-image-exports(1,IMG,ENTRY,SIZE)!=0 || dyn-count!=9{return 55;}
  return 42;
 }
 '''

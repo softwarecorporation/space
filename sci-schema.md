@@ -125,7 +125,10 @@ NUL-terminated name string block. A symbol's absolute address is
 
 At boot `dyn-register-kernel-exports` reads header field `[40..48]` and
 registers every kernel symbol into the same registry the library loader
-uses. Registry entries are **provider records**:
+uses. The loader reserves the boot kernel's export count plus 1024 entries
+for shared libraries and later modules. A provider whose exports do not all
+fit is refused without publishing a partial table. Registry entries are
+**provider records**:
 
 ```
 [name][fn virtual address][provider phys][provider virt base][provider size]

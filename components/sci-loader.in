@@ -52,6 +52,7 @@ var dyn-prov-phys: Int = 0
 var dyn-prov-base: Int = 0
 var dyn-prov-size: Int = 0
 var dyn-count: Int = 0
+var dyn-capacity: Int = 0
 
 const COMP-GNOME-DESKTOP = 0x001E1E2E
 const COMP-GNOME-PANEL = 0x00181825
@@ -432,31 +433,12 @@ fn comp-thread-wrapper() -> Int {
 
 // --- dynamic linking ---------------------------------------------------------
 
-// Byte-compare two NUL-terminated strings. Returns 1 when equal.
-fn dyn-str-eq(a: Int, b: Int) -> Int {
-  let i = 0
-  let ca = load8(a + i)
-  let cb = load8(b + i)
-  while ca != 0 && cb != 0 {
-    if ca != cb {
-      return 0
-    }
-    i = i + 1
-    ca = load8(a + i)
-    cb = load8(b + i)
-  }
-  if ca == cb {
-    return 1
-  }
-  return 0
-}
-
 // Resolve a symbol name against the dynamic-link registry.
 // Returns the registry index, or -1 when unresolved.
 fn dyn-resolve-idx(name: Int) -> Int {
   let i = 0
   while i < dyn-count {
-    if dyn-str-eq(load64(dyn-name-tab + i * 8), name) != 0 {
+    if strcmp(load64(dyn-name-tab + i * 8), name) == 0 {
       return i
     }
     i = i + 1
@@ -464,22 +446,21 @@ fn dyn-resolve-idx(name: Int) -> Int {
   return -1
 }
 
-fn dyn-ensure-tables() -> void {
+fn dyn-ensure-tables(kernel-exports: Int) -> void {
   if dyn-name-tab == 0 {
-    dyn-name-tab = alloc(DYN-MAX-EXPORTS * 8)
-    dyn-fn-tab = alloc(DYN-MAX-EXPORTS * 8)
-    dyn-prov-phys = alloc(DYN-MAX-EXPORTS * 8)
-    dyn-prov-base = alloc(DYN-MAX-EXPORTS * 8)
-    dyn-prov-size = alloc(DYN-MAX-EXPORTS * 8)
+    dyn-capacity = kernel-exports + DYN-MAX-EXPORTS
+    dyn-name-tab = alloc(dyn-capacity * 8)
+    dyn-fn-tab = alloc(dyn-capacity * 8)
+    dyn-prov-phys = alloc(dyn-capacity * 8)
+    dyn-prov-base = alloc(dyn-capacity * 8)
+    dyn-prov-size = alloc(dyn-capacity * 8)
   }
   return
 }
 
 // Add one registry entry. Kernel-provider entries pass provider 0/0/0.
 fn dyn-add(name: Int, fn-addr: Int, prov-phys: Int, prov-base: Int, prov-size: Int) -> void {
-  if dyn-count >= DYN-MAX-EXPORTS {
-    return
-  }
+  if dyn-count >= dyn-capacity { return }
   store64(dyn-name-tab + dyn-count * 8, name)
   store64(dyn-fn-tab + dyn-count * 8, fn-addr)
   store64(dyn-prov-phys + dyn-count * 8, prov-phys)
@@ -499,10 +480,13 @@ fn dyn-register-kernel-exports(port: Int) -> Int {
     serial-nl(port)
     return -1
   }
-  dyn-ensure-tables()
+  if table < KERNEL-CODE-BASE || table > 0x200000 - 8 { return -1 }
   let count = load64(table + 0)
+  if count < 0 || count > (0x200000 - table - 8) / 16 { return -1 }
+  dyn-ensure-tables(count)
+  if count > dyn-capacity - dyn-count { return -1 }
   let i = 0
-  while i < count && dyn-count < DYN-MAX-EXPORTS {
+  while i < count {
     let rec = table + 8 + i * 16
     dyn-add(table + load64(rec + 0), KERNEL-CODE-BASE + load64(rec + 8), 0, 0, 0)
     i = i + 1
@@ -581,10 +565,15 @@ fn dyn-register-image-exports(port: Int, load-addr: Int, entry: Int, image-size:
     serial-nl(port)
     return -1
   }
-  dyn-ensure-tables()
+  dyn-ensure-tables(0)
+  if export-count > dyn-capacity - dyn-count {
+    serial-write-cstr(port, "  SCI: DENIED export registry full")
+    serial-nl(port)
+    return -1
+  }
   let export-table = load-addr + export-off
   let i = 0
-  while i < export-count && dyn-count < DYN-MAX-EXPORTS {
+  while i < export-count {
     let rec = export-table + i * 16
     dyn-add(load-addr + load64(rec + 0), entry + load64(rec + 8), load-addr, entry - SCI-V2-HEADER, image-size)
     i = i + 1
@@ -620,19 +609,12 @@ fn sci-register-library(port: Int, load-addr: Int) -> Int {
   let img-size = load64(load-addr + 24)
   let export-count = load64(load-addr + SCI-V2-EXPORT-COUNT)
   let export-off = load64(load-addr + SCI-V2-EXPORT-TABLE)
-  if sci-image-acceptable(SCI-V2-HEADER, img-entry, img-size) == 0 || sci-v2-exports-valid(load-addr, img-size, export-count, export-off) == 0 {
+  if sci-image-acceptable(SCI-V2-HEADER, img-entry, img-size) == 0 || (export-count == 0 && sci-v2-table-valid(img-size, 0, export-off) == 0) {
     serial-write-cstr(port, "  SCI: DENIED malformed library image")
     serial-nl(port)
     return -1
   }
-  dyn-ensure-tables()
-  let export-table = load-addr + export-off
-  let i = 0
-  while i < export-count && dyn-count < DYN-MAX-EXPORTS {
-    let rec = export-table + i * 16
-    dyn-add(load-addr + load64(rec + 0), img-entry + load64(rec + 8), load-addr, img-entry - SCI-V2-HEADER, img-size)
-    i = i + 1
-  }
+  if dyn-register-image-exports(port, load-addr, img-entry, img-size) != 0 { return -1 }
   lib-phys = load-addr
   lib-entry = img-entry
   lib-size = img-size
