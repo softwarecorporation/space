@@ -251,11 +251,20 @@ Sparkle's declared libraries but still reports `cannot bind library
 @rpath/Sparkle.framework/Versions/A/Sparkle`. Its header plus load commands
 span 4,112 bytes inside a 64-page text segment. The segment's RWX maximum
 and RX initial protection are accepted. Its text uses the six-byte call stub
-format exercised by RectProbe. The next unsupported layout is in `__DATA`:
-Sparkle starts that segment with `__nl_symbol_ptr`, followed by `__got`.
-The bundled loader currently accepts nonlazy import pointers in
-`__DATA_CONST,__got`, not these writable sections.
+format exercised by RectProbe. Its `__DATA` starts with nonlazy pointers in
+`__nl_symbol_ptr` and `__got`, then lazy pointers. The first table contains
+the `dyld_stub_binder` import and an absolute null entry. These are supported
+layouts. Comparing the release section headers to the loader, the first
+unsupported section is now `__DATA,__const`, followed by `__cfstring` and
+Objective-C metadata. Recognition of the pointer sections is not a successful
+bind: the loader inspects the whole image before resolving any slots.
 No Sparkle symbol has been bound and neither binary has entered application code.
+
+The kernel-linked loader has reached a boot-layout limit. In the writable
+import-table build with Inauguration `d4a70d23`, the export names end at file
+offset `0xfff97` (exclusive); only 105 bytes precede writable data at offset
+`0x100000`. Further framework support needs space outside this kernel prefix
+or a reduction in kernel code, not relaxed image bounds or permissions.
 
 The [SDK WebView client](../fixtures/darwin-webview/README.md) constructs two
 legacy WebViews with nil frame and group names. Each inherits NSView geometry

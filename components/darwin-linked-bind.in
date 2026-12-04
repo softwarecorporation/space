@@ -299,6 +299,10 @@ fn darwin-fixup-indirect(image: Int, size: Int, plan: Int, pages: Int, imports: 
             let j = 0
             while j < bytes / 8 {
               let idx = load32(table + (first + j) * 4)
+              let slot = darwin-fixup-slot(r, va - load64(r) + j * 8, pages, base)
+              if slot == 0 { return -8 }
+              // An absolute null in a nonlazy framework table has no import.
+              if importer == 1 && kind == 6 && idx == 0x40000000 && load64(slot) == 0 { j = j + 1; continue }
               let n = load32(sym + 12)
               if idx < n - imports || idx >= n { return -8 }
               let strings = image + load32(sym + 16)
@@ -306,8 +310,7 @@ fn darwin-fixup-indirect(image: Int, size: Int, plan: Int, pages: Int, imports: 
               let name = strings + load32(entry)
               let length = darwin-fixup-name(name, strings + load32(sym + 20))
               let stub = darwin-ordinal-symbol(load8(entry + 7), name, length, importer)
-              let slot = darwin-fixup-slot(r, va - load64(r) + j * 8, pages, base)
-              if slot == 0 || stub <= 0 || load64(slot) != stub { return -8 }
+              if stub <= 0 || load64(slot) != stub { return -8 }
               j = j + 1
             }
           }

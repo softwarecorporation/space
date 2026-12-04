@@ -25,7 +25,7 @@ rebuilding the bundle verifies the artifacts, not the Space loader.
 
 Use Debian clang-19 and ld64.lld-19 (19.1.7) and the [SDK checkout](../darwin-cli/README.md#rebuild-and-check)
 at `041600eda65c6a668f66cb7d56b7d1da3e8bcc93`, including `MacOSX10.12.sdk/System/Library/Frameworks`.
-From the repo root, rebuild both files and compare them byte-for-byte:
+From the repo root, rebuild the client and all three dylib layouts and compare them byte-for-byte:
 
 ```bash
 dir=fixtures/darwin-bundle-import
@@ -43,6 +43,16 @@ sha256sum "$app/MacOS/RectProbe" "$lib"
 | --- | ---: | --- |
 | `RectProbe` | 12624 | `ba6743f2be40eef73ab4ef0273eb875413a7d9787d974d1c296e08c35a9ecb89` |
 | `RectCheck` | 16696 | `1745d6e6f5c74a289bcb7f2ead4de6905b7f25bd46d9c9be50313fccdf6f89eb` |
+| `RectCheck.__got` | 12600 | `b0fb706c3fbacc92857ebe69c88bda4011acc546cd7102d1a12357f5ddffc912` |
+| `RectCheck.__nl_symbol_ptr` | 12600 | `cff211aa056fb08dd2eba3348cce7deed60098974d33df5bb493e7ad4abc6308` |
+
+`scripts/check-foreign-syscalls.sh` swaps only the dylib. With `-no_data_const`,
+LLD puts `_CGRectNull` and `dyld_stub_binder` in `__DATA,__got`; adding
+`-rename_section __DATA __got __DATA __nl_symbol_ptr` puts them in that section
+instead. Both have a real `_CGRectIsNull` stub and lazy bind. A third, test-only
+variant appends a zero slot to `__nl_symbol_ptr` with indirect index `0x40000000`
+(ABSOLUTE, no bind), as seen in legacy Sparkle. `add-absolute-slot.py` constructs
+that slot, not LLD. Every layout runs the same no-argument and `Guest` launches.
 
 ## Loader contract
 

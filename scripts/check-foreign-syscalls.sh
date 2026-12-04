@@ -166,9 +166,13 @@ rect="$SPACE_DIR/fixtures/darwin-bundle-import/RectProbe.app"
 run_linked missing-nested-provider "$rect" 'darwinrun probe\n' "$libsystem"
 grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics' "$SERIAL_LOG"
 if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
-run_linked bundled-got "$rect" 'darwinrun probe\ndarwinrun probe Guest\n' "$libsystem" "22:$BUILD_DIR/coregraphics.bin"
-grep -qxF 'c1c43225' "$SERIAL_LOG" && grep -qxF '64184d93' "$SERIAL_LOG" || exit 1
-[[ $(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG") = 2 ]]
+check_rect() {
+  run_linked "$1" "$2" 'darwinrun probe\ndarwinrun probe Guest\n' "$libsystem" "22:$BUILD_DIR/coregraphics.bin"
+  sed -n '/^space> darwinrun probe$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun probe' c1c43225 'darwin: process exit 0' \
+    'space> darwinrun probe Guest' 64184d93 'darwin: process exit 0' 'space> halt')
+}
+check_rect bundled-got "$rect"
 echo 'PASS: bundled framework reads CGRectNull and calls CGRectIsNull through its own bound stub twice; missing provider refused'
 # Older linkers advertised RWX as a maximum. RX initial text is supported;
 # asking for the same write bit in the initial mapping must refuse entry.
@@ -192,6 +196,13 @@ printf '\056' | dd of="$rect_lib" bs=1 seek=$((0x15d4 + 2)) conv=notrunc status=
 run_linked wrong-stub-slot "$rect_prot" 'darwinrun probe Guest\n' "$libsystem" "22:$BUILD_DIR/coregraphics.bin"
 grep -qxF 'darwin: cannot bind library @rpath/RectCheck.framework/Versions/A/RectCheck' "$SERIAL_LOG"
 if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
+for section in __got __nl_symbol_ptr; do
+  cp "${rect%/*}/RectCheck.$section" "$rect_lib"
+  check_rect "writable-$section" "$rect_prot"
+done
+python3 "${rect%/*}/add-absolute-slot.py" "${rect%/*}/RectCheck.__nl_symbol_ptr" "$rect_lib"
+check_rect writable-absolute-null "$rect_prot"
+echo 'PASS: writable __got and __nl_symbol_ptr; ABSOLUTE null slot needs no import'
 jsclient="$SPACE_DIR/fixtures/darwin-javascriptcore/javascriptcore.macho"
 run_linked absent-jsc "$jsclient" 'darwinrun js\n' "$libsystem"
 grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore' "$SERIAL_LOG"

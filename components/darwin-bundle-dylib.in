@@ -147,8 +147,11 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
       } else if segment == 8 {
         for i in 0..load32(p + 64) {
           let s = p + 72 + i * 80
-          if load32(s + 64) == 7 && lazy == 0 { lazy = s }
-          else if load32(s + 64) != 0 || darwin-li-name(s, 16, "__data") == 0 { return 0 }
+          let kind = load32(s + 64)
+          if kind == 6 {
+            if darwin-li-name(s, 16, "__nl_symbol_ptr") == 0 && darwin-li-name(s, 16, "__got") == 0 { return 0 }
+          } else if kind == 7 && lazy == 0 { lazy = s }
+          else if kind != 0 || darwin-li-name(s, 16, "__data") == 0 { return 0 }
         }
       } else {
         if va != load64(p + 40) || load64(p + 48) != size - va { return 0 }
@@ -176,9 +179,11 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
     if load32(p) == 0x19 {
       let result = darwin-li-sections(image, p, bytes + 32, load64(text + 32), indirect)
       if result < 0 || (p + 72 == text && result != 1) { return 0 }
-      if darwin-li-segment-kind(p + 8) == 4 {
-        let s = p + 72
-        for i in 0..(load64(s + 40) / 8) { if load64(image + load32(s + 48) + i * 8) != 0 { return 0 } }
+      for j in 0..load32(p + 64) {
+        let s = p + 72 + j * 80
+        if load32(s + 64) == 6 {
+          for i in 0..(load64(s + 40) / 8) { if load64(image + load32(s + 48) + i * 8) != 0 { return 0 } }
+        }
       }
     }
     p = p + load32(p + 4)

@@ -19,3 +19,12 @@ ld=(ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$s
 "${ld[@]}" -rpath '@executable_path/../Frameworks' "$out/main.o" "$out/$lib" -lSystem -o "$out/$exe"
 cmp "$out/$lib" "$here/$lib"
 cmp "$out/$exe" "$here/$exe"
+
+for section in __got __nl_symbol_ptr; do
+    rename=()
+    if [[ $section != __got ]]; then rename=(-rename_section __DATA __got __DATA "$section"); fi
+    mkdir -p "$out/$section"
+    "${ld[@]}" -dylib -install_name "@rpath/$framework" -headerpad 1000 -no_data_const -no_fixup_chains \
+        "${rename[@]}" "$out/rect.o" -framework CoreGraphics -lSystem -o "$out/$section/RectCheck"
+    cmp "$out/$section/RectCheck" "$here/RectCheck.$section"
+done
