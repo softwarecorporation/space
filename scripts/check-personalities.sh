@@ -5,7 +5,12 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 echo "==> SCI contract"
-bash "$SCRIPT_DIR/check-sci-contract.sh"
+contract_dir="${BUILD_DIR:-/tmp/space-personalities}/sci-contract"
+BUILD_DIR="$contract_dir" bash "$SCRIPT_DIR/check-sci-contract.sh"
+# A custom SCI contract input need not be a runnable personality kernel.
+if [[ -z ${KERNEL_BIN:-} && -z ${KERNEL_IN:-} && -z ${TRAMPOLINE:-} ]]; then
+  export KERNEL_BIN="$contract_dir/kernel.bin"
+fi
 
 echo "==> Windows personality (QEMU)"
 bash "$SCRIPT_DIR/check-windows-personality.sh"

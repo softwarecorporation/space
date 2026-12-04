@@ -3,10 +3,7 @@
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SPACE_DIR="$(dirname "$SCRIPT_DIR")"
-source "$SCRIPT_DIR/inauguration-dir.sh"
-INAUG_DIR="$(inauguration_dir "$SPACE_DIR")"
 BUILD_DIR="${BUILD_DIR:-/tmp/space-darwin-macho}"
-IN="$INAUG_DIR/in-cli/target/release/in"
 NASM="${NASM:-nasm}"
 SERIAL_BASE="$BUILD_DIR/serial"
 SERIAL_LOG="$BUILD_DIR/serial.log"
@@ -25,13 +22,9 @@ cleanup() {
   rm -f "$SERIAL_BASE.in" "$SERIAL_BASE.out" "$PIDFILE"
 }
 trap cleanup EXIT
-[ -x "$IN" ] || cargo build --release -q --manifest-path "$INAUG_DIR/in-cli/Cargo.toml"
-"$NASM" -f bin "$SPACE_DIR/boot/multiboot.asm" -o "$BUILD_DIR/trampoline.bin"
-"$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
-  --trampoline "$BUILD_DIR/trampoline.bin" --target native \
-  --target-triple x86_64-unknown-none --linkage static-lib --out "$BUILD_DIR/kernel.bin"
+KERNEL_BIN="$(bash "$SCRIPT_DIR/select-kernel.sh" "$BUILD_DIR")"
 "$NASM" -f bin "$SPACE_DIR/fixtures/darwin-minimal-macho.asm" -o "$BUILD_DIR/fixture.macho"
-python3 - "$BUILD_DIR" <<'PY'
+python3 - "$BUILD_DIR" "$KERNEL_BIN" <<'PY'
 from pathlib import Path
 import struct
 import sys
@@ -43,7 +36,7 @@ assert struct.unpack_from('<II16s4Q4I', image, 32) == (
     0x19, 72, b'__TEXT' + bytes(10), 0x280000, 4096, 0, 4096, 5, 5, 0, 0)
 assert struct.unpack_from('<IIQQ', image, 104) == (0x80000028, 24, 128, 0)
 assert image[128:134] == bytes.fromhex('b82a000000c3')
-kernel = (build / 'kernel.bin').read_bytes()
+kernel = Path(sys.argv[2]).read_bytes()
 assert len(kernel) <= 0x180000, 'kernel overlaps Mach-O fixture'
 (build / 'combined.bin').write_bytes(kernel + bytes(0x180000-len(kernel)) + image)
 PY
