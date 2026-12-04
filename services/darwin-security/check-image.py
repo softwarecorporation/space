@@ -35,7 +35,9 @@ assert map_at(0x50008000, 4096, mmap.PROT_READ | mmap.PROT_WRITE,
               mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS, -1, 0) == 0x50008000
 assert security.keys() == {"_SecDigestTransformCreate", "_SecDigestTransformGetTypeID",
                            "_SecTransformSetAttribute", "_SecTransformExecute",
-                           "_kSecDigestSHA1", "_kSecTransformInputAttributeName"}
+                           "_kSecDigestSHA1", "_kSecTransformInputAttributeName",
+                           "_AuthorizationCreate", "_AuthorizationCopyRights", "_AuthorizationFree",
+                           "_AuthorizationFreeItemSet", "_AuthorizationExecuteWithPrivileges"}
 
 
 def constant(name, literal):
@@ -105,5 +107,28 @@ assert not execute(t, None)  # result allocation failure still consumed the atte
 release(t)
 for t in rest:
     release(t)
+auth = c.CFUNCTYPE(c.c_int, P, P, c.c_uint, P)(security["_AuthorizationCreate"])
+copy = c.CFUNCTYPE(c.c_int, P, P, P, c.c_uint, P)(security["_AuthorizationCopyRights"])
+free = c.CFUNCTYPE(c.c_int, P, c.c_uint)(security["_AuthorizationFree"])
+free_set = c.CFUNCTYPE(c.c_int, P)(security["_AuthorizationFreeItemSet"])
+
+
+class ItemSet(c.Structure):
+    _fields_ = [("count", c.c_uint32), ("items", P)]
+
+
+empty = ItemSet()
+ref = P()
+items = P()
+assert auth(None, None, 0, c.byref(ref)) == 0 and ref.value
+assert not retain(ref) and not type_id(ref)  # AuthorizationRefs are not CF objects
+release(ref)
+assert free(ref, 1) == -60011  # invalid flags must not consume the ref
+assert copy(ref, c.byref(empty), None, 0, c.byref(items)) == 0 and items.value
+assert free_set(ref) == -60001 and free(items, 0) == -60002
+assert free(ref, 8) == 0  # independently owned empty set survives
+result = ItemSet.from_address(items.value)
+assert result.count == 0 and result.items is None
+assert free_set(items) == 0 and free_set(items) == -60001
 assert sum(c.c_uint64.from_address(0x50008000 + i * 64).value for i in range(64)) == 0
-print("Security RX + CoreFoundation RX: six exports, SHA-1 lengths 0..32, ownership, denials and pool exhaustion passed")
+print("Security RX + CoreFoundation RX: SHA-1 lengths 0..32, authorization lifetimes, denials and pool exhaustion passed")

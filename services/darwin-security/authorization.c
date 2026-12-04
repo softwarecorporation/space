@@ -1,0 +1,66 @@
+#include "slot.h"
+
+/* Authorization.h (macOS). These user-mode references never carry Space rights. */
+enum { invalid_set = -60001, invalid_ref = -60002, denied = -60005,
+       internal = -60008, invalid_flags = -60011, destroy_rights = 8 };
+
+static int check_request(const struct item_set *rights, const struct item_set *env, uint32_t flags)
+{
+    if (flags & ~31u) return invalid_flags;
+    if ((rights && rights->count && !rights->items) || (env && env->count && !env->items))
+        return invalid_set;
+    /* No authority service or credential interaction is exposed. Do not inspect
+       item names, values or environment credentials to decide what to grant. */
+    return ((rights && rights->count) || (env && env->count)) ? denied : 0;
+}
+
+int AuthorizationCreate(const struct item_set *rights, const struct item_set *env,
+                        uint32_t flags, struct slot **out)
+{
+    if (out) *out = NULL;
+    int status = check_request(rights, env, flags);
+    if (status || !out) return status;
+    *out = take_slot(auth_tag);
+    return *out ? 0 : internal;
+}
+
+int AuthorizationCopyRights(const struct slot *ref, const struct item_set *rights,
+                            const struct item_set *env, uint32_t flags, struct item_set **out)
+{
+    if (out) *out = NULL;
+    if (!live_slot(ref, auth_tag)) return invalid_ref;
+    if (!rights) return invalid_set;
+    int status = check_request(rights, env, flags);
+    if (status || !out) return status;
+    struct slot *s = take_slot(rights_tag);
+    if (!s) return internal;
+    s->rights = (struct item_set){0};
+    *out = &s->rights;
+    return 0;
+}
+
+int AuthorizationFreeItemSet(struct item_set *items)
+{
+    struct slot *s = (struct slot *)((uintptr_t)items - offsetof(struct slot, rights));
+    if (!live_slot(s, rights_tag)) return invalid_set;
+    s->refs = 0;
+    return 0;
+}
+
+int AuthorizationFree(struct slot *ref, uint32_t flags)
+{
+    if (!live_slot(ref, auth_tag)) return invalid_ref;
+    if (flags & ~(uint32_t)destroy_rights) return invalid_flags;
+    ref->refs = 0;
+    return 0;
+}
+
+int AuthorizationExecuteWithPrivileges(const struct slot *ref, const char *path,
+                                       uint32_t flags, char *const *argv, void **pipe)
+{
+    (void)path;
+    (void)argv;
+    if (pipe) *pipe = NULL;
+    if (!live_slot(ref, auth_tag)) return invalid_ref;
+    return flags ? invalid_flags : denied;
+}

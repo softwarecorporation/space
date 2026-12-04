@@ -20,6 +20,7 @@ flags=(-target x86_64-linux-gnu -std=c11 -Os -ffreestanding -fno-pic
        '-DMBEDTLS_CONFIG_FILE="mbedtls_config.h"' -I"$src" -Imbedtls/include)
 "$cc" "${flags[@]}" -c mbedtls/library/sha1.c -o sha1.o
 "$cc" "${flags[@]}" -Wall -Wextra -Werror -c "$src/transform.c" -o transform.o
+"$cc" "${flags[@]}" -Wall -Wextra -Werror -c "$src/authorization.c" -o authorization.o
 "${NASM:-nasm}" -I "$src/../" -f elf64 "$src/provider.asm" -o entries.o
 ld.bfd --gc-sections --orphan-handling=error --build-id=none -T "$src/provider.ld" *.o -o image.elf
 objcopy -O binary -j .header -j .text -j .rodata image.elf image.bin

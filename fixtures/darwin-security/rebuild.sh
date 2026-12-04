@@ -10,3 +10,10 @@ clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -O2 -Wall -Wextra -Wer
 ld64.lld-19 -arch x86_64 -pie -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
     "$out/digest.o" -framework Security -framework CoreFoundation -lSystem -lobjc -o "$out/digest.macho"
 cmp "$out/digest.macho" "$here/digest.macho"
+
+# ExecuteWithPrivileges is deliberately exercised to check its denial status.
+clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -O2 -Wall -Wextra -Werror \
+    -Wno-deprecated-declarations -fno-stack-protector -c "$here/authorization.c" -o "$out/authorization.o"
+ld64.lld-19 -arch x86_64 -pie -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
+    "$out/authorization.o" -framework Security -lSystem -o "$out/authorization.macho"
+cmp "$out/authorization.macho" "$here/authorization.macho"

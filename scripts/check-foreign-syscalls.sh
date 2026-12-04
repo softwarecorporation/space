@@ -600,8 +600,15 @@ if [[ -n ${MBEDTLS_DIR:-} ]]; then
   grep -E '^Security SHA-1:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
     'Security SHA-1: PASS' 'darwin: process exit 0' 'Security SHA-1: PASS' 'darwin: process exit 0')
   echo 'PASS: SHA-1 of empty and nonempty data under the macOS Security transform ABI'
+  run_linked authorization "$SPACE_DIR/fixtures/darwin-security/authorization.macho" \
+    'darwinrun authorization\ndarwinrun authorization\n' \
+    "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "39:$BUILD_DIR/security.bin"
+  sed -n '/^space> darwinrun authorization$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun authorization' 'Security Authorization: PASS' 'darwin: process exit 0' \
+    'space> darwinrun authorization' 'Security Authorization: PASS' 'darwin: process exit 0' 'space> halt')
+  echo 'PASS: independent no-rights authorization references, admin and execution denied, stale references refused twice'
 else
-  echo 'SKIP: Security digest execution (set MBEDTLS_DIR); missing-provider refusal tested'
+  echo 'SKIP: Security digest and authorization execution (set MBEDTLS_DIR); missing-provider refusal tested'
 fi
 
 keys="$SPACE_DIR/fixtures/darwin-systemconfiguration/keys.macho"

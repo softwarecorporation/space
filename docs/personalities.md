@@ -234,9 +234,9 @@ nil; an invalid setter leaves the previous frame untouched.
 
 The [AXValue client](../fixtures/darwin-axvalue/README.md) uses ApplicationServices
 to copy a point, size, rectangle, range or AX error into an opaque guest value.
-CoreFoundation supplies type identity, retain and release. One activation can
-hold 64 live values across AXValue, CFData and digest transforms; the last
-release makes a slot reusable.
+CoreFoundation supplies type identity, retain and release. One activation has
+64 slots shared by AXValue, CFData, digest transforms and Authorization
+Services objects. Releasing an object makes its slot reusable.
 The guest keeps one rectangle alive across 1,024 temporary allocations and
 checks that a wrong-type read leaves its output untouched. This implements no
 `AXUIElement` operations and cannot read or move another app's windows.
@@ -312,11 +312,17 @@ and verified) differ only in the kind 34 record's provenance word.
 In QEMU the verified framework passes image inspection, including its local
 STABS debugging records. Of 4,170 symbols, 3,889 are local, 15 are external
 definitions and 266 are imports. The binder reads only the import partition.
-Its first lookup, `_AuthorizationCopyRights` in library ordinal 7 (Security),
-returns no address. Space reports `unsupported framework fixup or import`
-and returns to the shell before applying fixups or running any app code.
-This is a missing Authorization Services API, not a request for rights from
-the running app. An unverified package still fails framework inspection.
+It resolves four Authorization Services imports in Security (ordinal 7) and
+three `BZ2_bzRead*` imports in libbz2. The next lookup, `_CC_SHA1_Final` in
+libSystem (ordinal 11), returns no address. Space reports `unsupported framework
+fixup or import` and returns to the shell before applying fixups or running
+any app code. An unverified package still fails framework inspection.
+
+A separate SDK client exercises the four authorization calls in guest user
+mode. It can create independent references, query an empty rights set and free
+each reference. Requests for admin rights and privileged execution are denied
+without returning rights or a pipe. Resolving Sparkle's updater imports does
+not grant update privileges.
 
 With Inauguration `d4a70d23`, this build's export names end at file offset
 `0xffbd0` (exclusive), 1,072 bytes before the fixed writable boundary.

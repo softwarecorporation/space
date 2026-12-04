@@ -14,6 +14,11 @@ exports:
     entry SecTransformExecute
     entry kSecDigestSHA1
     entry kSecTransformInputAttributeName
+    entry AuthorizationCreate
+    entry AuthorizationCopyRights
+    entry AuthorizationFreeItemSet
+    entry AuthorizationFree
+    entry AuthorizationExecuteWithPrivileges
 exports_end:
 
 %macro function 1
@@ -25,6 +30,11 @@ function SecDigestTransformCreate
 function SecDigestTransformGetTypeID
 function SecTransformSetAttribute
 function SecTransformExecute
+function AuthorizationCreate
+function AuthorizationCopyRights
+function AuthorizationFreeItemSet
+function AuthorizationFree
+function AuthorizationExecuteWithPrivileges
 
 ; Darwin imports the address of a CFStringRef variable, not its value.
 %macro string_constant 2

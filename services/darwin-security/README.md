@@ -1,4 +1,4 @@
-# Security.framework: synchronous SHA-1 on CFData
+# Security.framework: SHA-1 and empty authorization references
 
 Build with `MBEDTLS_DIR=/src/mbedtls bash scripts/build-darwin-security.sh out/security.bin`.
 The script archives `library/sha1.c` and headers from Mbed TLS 2.28.10,
@@ -27,6 +27,19 @@ CFRelease on the transform and the result. All three APIs require a NULL
 error parameter; a non-NULL error parameter is rejected without writing it.
 Unsupported operations return NULL or false. There is no signature checking,
 trust decision, key management, grouping, streaming, or asynchronous API.
+
+`AuthorizationCreate` can allocate a process-local reference for an empty
+request. `AuthorizationCopyRights` accepts an explicit empty set and can
+return a separately owned empty item set. Release each with `AuthorizationFree`
+or `AuthorizationFreeItemSet`, respectively. They share the process's 64 slots
+with digest transforms and CFData but are not CF objects. After free, a slot
+can be reused. Neither the reference nor its contents are a Space capability.
+
+The provider denies every nonempty request or environment, including requests
+to extend or preauthorize rights. `AuthorizationExecuteWithPrivileges` never
+executes a tool or opens a pipe. There is no authentication dialog, external
+authorization form, identity lookup or privileged broker. All five functions
+execute as ordinary guest code; no kernel call or grant was added.
 
 Upstream: [digest selection](https://github.com/apple-oss-distributions/Security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/OSX/libsecurity_transform/lib/Digest.cpp#L290-L319),
 [digest constants](https://github.com/apple-oss-distributions/Security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/OSX/libsecurity_transform/lib/SecDigestTransform.cpp#L7-L17),

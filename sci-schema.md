@@ -159,10 +159,11 @@ The libbz2 read provider (36) uses at most 64 KiB at `0x5004e000` (bit 15).
 The read-only libxar provider (37) uses at most 256 KiB at `0x5005e000` (bit 16).
 The libz checksum provider (38) uses at most 64 KiB at `0x5009e000` (bit 17)
 and has no writable state.
-The Security digest provider (39) uses at most 64 KiB at `0x500ae000` (bit 18).
-It uses the existing CoreFoundation pool for transforms and data, and requires
-Foundation and libobjc for its string constants. None of these mappings grants
-access to keys, caller identity or privileged operations.
+The Security provider (39) uses at most 64 KiB at `0x500ae000` (bit 18).
+It uses the existing CoreFoundation pool for transforms, data and empty
+authorization references and item sets. The latter two are not CF objects.
+Foundation and libobjc support its string constants. None of these mappings
+grants access to keys, caller identity or privileged operations.
 The SystemConfiguration key provider (40) has one RX page at `0x500be000`
 (bit 19). It requires Foundation and libobjc. Its six immutable NSStrings
 occupy 16 bytes each starting at `0x500bef80`; CoreFoundation recognizes
@@ -322,9 +323,9 @@ libobjc also maps a private RW/NX object page at
 `0x50005000`. The personality clears it on return; no object pointer or
 delegate slot persists into the next activation.
 Selecting either ApplicationServices or CoreFoundation maps a separate private
-RW/NX page at `0x50008000`. Its 64 reference-counted slots are shared by
-AXValue, immutable CFData and Security digest transforms. These are guest
-values, not accessibility grants. This page too is cleared on return.
+RW/NX page at `0x50008000`. Its 64 slots hold AXValue, immutable CFData,
+Security digest transforms and empty Authorization Services objects. These
+guest values confer no rights. This page too is cleared on return.
 Carbon owns a separate RW/NX page at `0x5000a000` for guest-created event
 values. It is cleared on return and grants no access to Space input events.
 The 64 KiB launch stack still ends at `0x60010000` (exclusive). The following
