@@ -41,12 +41,22 @@ fn darwin-li-segment-kind(name: Int) -> Int {
   return 0
 }
 
-fn darwin-li-segment(p: Int, len: Int, size: Int, headers: Int, seen: Int, plan: Int) -> Int {
+// Shared by executable and dylib inspection. Maximum permissions bound the
+// initial permissions, but do not grant the guest a right to change them.
+fn darwin-li-segment-header(p: Int, len: Int) -> Int {
   if len < 72 { return 0 }
   let ns = load32(p + 64)
   if ns > 255 || len != 72 + ns * 80 { return 0 }
-  let kind = darwin-li-segment-kind(p + 8)
+  let maxp = load32(p + 56)
+  let prot = load32(p + 60)
+  if maxp > 7 || (maxp & prot) != prot { return 0 }
+  return darwin-li-segment-kind(p + 8)
+}
+
+fn darwin-li-segment(p: Int, len: Int, size: Int, headers: Int, seen: Int, plan: Int) -> Int {
+  let kind = darwin-li-segment-header(p, len)
   if kind == 0 || (seen & kind) != 0 || (seen & 16) != 0 { return 0 }
+  let ns = load32(p + 64)
   let va = load64(p + 24)
   let vm = load64(p + 32)
   let off = load64(p + 40)
@@ -62,7 +72,6 @@ fn darwin-li-segment(p: Int, len: Int, size: Int, headers: Int, seen: Int, plan:
   if (seen & 1) == 0 || va < DARWIN-LI-BASE || vm <= 0 || vm > DARWIN-LI-LIMIT { return 0 }
   if va > DARWIN-LI-BASE + DARWIN-LI-LIMIT - vm || (va & 4095) != 0 { return 0 }
   if fs < 0 || fs > vm || fs > size || off < 0 || off > size - fs || (off & 4095) != 0 { return 0 }
-  if maxp > 7 || (maxp & prot) != prot { return 0 }
   if flags != 0 && (kind != 4 || flags != 16) { return 0 }
   if kind == 2 {
     if va != DARWIN-LI-BASE || off != 0 || fs < headers || prot != 5 || ns == 0 { return 0 }

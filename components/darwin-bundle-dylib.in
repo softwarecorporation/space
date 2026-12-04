@@ -105,6 +105,7 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
   if load32(image + 28) != 0 || (flags != 0x85 && flags != 0x100085) { return 0 }
   let text = 0
   let text-size = 0
+  let sections = 0
   let got = 0
   let sym = 0
   let dysym = 0
@@ -116,23 +117,31 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
     let cmd = load32(p)
     let len = load32(p + 4)
     if cmd == 0x19 {
-      if len < 72 || load32(p + 56) != load32(p + 60) { return 0 }
-      let segment = darwin-li-segment-kind(p + 8)
+      let segment = darwin-li-segment-header(p, len)
+      if segment == 0 { return 0 }
       if segment == 2 {
+        sections = load32(p + 64)
         text-size = load64(p + 48)
         if text-size < bytes + 32 || text-size >= size || (text-size & 4095) != 0 { return 0 }
-        if text != 0 || load32(p + 68) != 0 || len != 152 || load32(p + 64) != 1 || load64(p + 24) != 0 || load64(p + 32) != text-size || load64(p + 40) != 0 || load32(p + 60) != 5 { return 0 }
+        if text != 0 || load32(p + 68) != 0 || sections == 0 || load64(p + 24) != 0 || load64(p + 32) != text-size || load64(p + 40) != 0 || load32(p + 60) != 5 { return 0 }
         text = p + 72
         if darwin-li-name(text, 16, "__text") == 0 || load32(text + 64) != 0x80000400 || darwin-li-sections(image, p, bytes + 32, load64(text + 32), 0) != 1 { return 0 }
+        // Passive regular data and literals only. No extra instruction
+        // ranges, pointer fixups, stubs or loader actions are implied.
+        for i in 1..sections {
+          let kind = load32(text + i * 80 + 64)
+          if kind != 0 && kind != 2 && kind != 3 && kind != 4 && kind != 14 { return 0 }
+        }
       } else if segment == 4 {
-        if text == 0 || got != 0 || link != 0 || len != 152 || load32(p + 64) != 1 || load32(p + 68) != 16 || load32(p + 60) != 3 { return 0 }
+        if text == 0 || got != 0 || link != 0 || sections == 255 || len != 152 || load32(p + 68) != 16 || load32(p + 60) != 3 { return 0 }
+        sections = sections + 1
         if size <= text-size + 4096 || load64(p + 24) != text-size || load64(p + 32) != 4096 || load64(p + 40) != text-size || load64(p + 48) != 4096 { return 0 }
         got = p + 72
         if darwin-li-name(got, 16, "__got") == 0 || load32(got + 64) != 6 || load64(got + 32) != text-size || load32(got + 68) != 0 || darwin-li-sections(image, p, bytes + 32, 0, 512) != 0 { return 0 }
       } else {
         let off = text-size
         if got != 0 { off = off + 4096 }
-        if text == 0 || link != 0 || segment != 16 || len != 72 || load64(p + 64) != 0 || load64(p + 24) != off || load64(p + 40) != off || load64(p + 48) != size - off || load64(p + 32) < size - off || load32(p + 60) != 1 { return 0 }
+        if text == 0 || link != 0 || segment != 16 || len != 72 || load32(p + 68) != 0 || load64(p + 24) != off || load64(p + 40) != off || load64(p + 48) != size - off || load64(p + 32) < size - off || load32(p + 60) != 1 { return 0 }
         link = p
       }
     } else if cmd != 13 && cmd != 12 {
@@ -152,12 +161,13 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
     p = p + len
   }
   if text == 0 || link == 0 || (seen & 64) == 0 || info == 0 || load32(info + 44) == 0 || darwin-li-tables(image + 32, end, load64(link + 40), size) == 0 { return 0 }
+  if darwin-li-symbols(image, sym, dysym, sections, deps) == 0 { return 0 }
   if got != 0 {
     if darwin-dylib-page == 0 {
       if heap-end - heap-next < 8192 { return 0 }
       darwin-dylib-page = frame-alloc()
     }
-    if darwin-dylib-bind-got(image, info, sym, dysym, got, darwin-dylib-page, deps) == 0 { frame-free(darwin-dylib-page); darwin-dylib-page = 0; return 0 }
+    if darwin-dylib-bind-got(image, info, sym, dysym, got, darwin-dylib-page) == 0 { frame-free(darwin-dylib-page); darwin-dylib-page = 0; return 0 }
   } else if load64(info + 16) != 0 || (dysym != 0 && (load32(dysym + 28) != 0 || load32(dysym + 60) != 0)) { return 0 }
   darwin-dylib-text-size = text-size
   darwin-dylib-text = text; darwin-dylib-info = info; darwin-dylib-image = image

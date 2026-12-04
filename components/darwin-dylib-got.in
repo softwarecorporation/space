@@ -3,8 +3,8 @@ package space.kernel
 // Caller validates command sizes, segment order (__TEXT, GOT, __LINKEDIT),
 // and nonoverlapping LINKEDIT table extents. All inputs borrow the immutable
 // image except page, an exclusive, unmapped frame. Discard it on refusal.
-fn darwin-dylib-bind-got(image: Int, info: Int, sym: Int, dysym: Int, got: Int, page: Int, deps: Int) -> Int {
-  if sym == 0 || dysym == 0 || deps == 0 || load64(info + 24) != 0 { return 0 }
+fn darwin-dylib-bind-got(image: Int, info: Int, sym: Int, dysym: Int, got: Int, page: Int) -> Int {
+  if dysym == 0 { return 0 }
   let bytes = load32(info + 20)
   let fileoff = load32(got + 48)
   if bytes < 1 || bytes > 65536 { return 0 }
@@ -12,7 +12,7 @@ fn darwin-dylib-bind-got(image: Int, info: Int, sym: Int, dysym: Int, got: Int, 
   let end = p + bytes
   let slots = load64(got + 40) / 8
   let imports = load32(dysym + 28)
-  if load32(dysym + 60) != slots || imports < 1 || imports > slots || darwin-li-symbols(image, sym, dysym, 2, deps) == 0 { return 0 }
+  if load32(dysym + 60) != slots || imports < 1 || imports > slots { return 0 }
   let first = load32(dysym + 24)
   let indirect = image + load32(dysym + 56)
   let symbols = image + load32(sym + 8)

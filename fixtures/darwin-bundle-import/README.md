@@ -5,7 +5,9 @@
 four `CGFloat` fields of the SDK-declared `CGRectNull` through the dylib's GOT.
 It returns −1 unless the binary64 representations are exactly `(+∞, +∞, +0, +0)`.
 Otherwise it returns the unsigned 32-bit FNV-1a checksum of the argument bytes,
-excluding the trailing NUL. Even an empty argument checks the rectangle.
+excluding the trailing NUL. It reads the FNV offset basis from a four-byte
+literal after `__text`; the volatile read prevents clang from substituting an
+immediate. Even an empty argument checks the rectangle and reads the literal.
 
 | Arguments | Exact stdout (LF shown as `\n`) | Exit status |
 | --- | --- | ---: |
@@ -40,7 +42,7 @@ xxd -g1 -s 0x3000 -l 24 "$lib"
 | Linked file | Bytes | SHA-256 |
 | --- | ---: | --- |
 | `RectProbe` | 12624 | `ba6743f2be40eef73ab4ef0273eb875413a7d9787d974d1c296e08c35a9ecb89` |
-| `RectCheck` | 12416 | `1b93778ddd2ea10022161db269b3c67dbbe5f5e187bea683c4e3e69f5a90d7dd` |
+| `RectCheck` | 12448 | `e17fc77cf9df2720aa22c94feb0baa80f81bd5692e5368757f69cadb14e8fa3f` |
 
 ## Loader contract
 
@@ -59,9 +61,15 @@ VM addresses below:
 
 | Segment | Start | VM/file size | Init/max protection | Sections |
 | --- | ---: | ---: | --- | --- |
-| `__TEXT` | `0x0000` | `0x2000` | RX/RX | `__text` at `0x1330`, `0x6f` bytes |
+| `__TEXT` | `0x0000` | `0x2000` | RX/RX | `__text` at `0x1380`, `0x69` bytes (`flags=0x80000400`); `__literals` at `0x13f0`, 4 bytes (`flags=0`) |
 | `__DATA_CONST` | `0x2000` | `0x1000` | RW/RW, `SG_READ_ONLY` | `__got` at `0x2000`, one 8-byte nonlazy pointer (`flags=6`) |
-| `__LINKEDIT` | `0x3000` | `0x80` | R/R | None |
+| `__LINKEDIT` | `0x3000` | `0xa0` | R/R | None |
+
+Clang emits the offset basis in `rect.o` as `__TEXT,__literal4`
+(`S_4BYTE_LITERALS`, `flags=3`). LLD places it in `__TEXT,__literals`
+(`S_REGULAR`, no instruction attributes). The `movl` at `0x13b5` reads
+`c5 9d 1c 81` from `0x13f0` (`0x13bb + 0x35`). Code and literal share
+the second RX page; the literal is data, not a function entry.
 
 `LC_DYLD_INFO_ONLY` gives the regular bind stream at file offset `0x3000`,
 24 bytes including padding:
@@ -75,7 +83,7 @@ VM addresses below:
 type; `11` selects library ordinal 1; `71 00` selects segment index 1,
 ULEB offset 0. `90` binds once, with default addend 0; `00` ends the stream
 and five zero bytes pad it. Rebase, weak and lazy bind sizes are zero. There
-are no chained fixups, stubs, text constants or unwind sections in the dylib.
-The export trie at `0x3018` names only `_rect_checksum` at `0x1330`. Its first
-instruction loads the pointer at `0x2000` (`0x1337 + 0xcc9`); the subsequent
+are no chained fixups, stubs or unwind sections in the dylib.
+The export trie at `0x3018` names only `_rect_checksum` at `0x1380`. Its first
+instruction loads the pointer at `0x2000` (`0x1387 + 0xc79`); the subsequent
 64-bit compares address offsets 0, 8, 16 and 24 through that pointer.

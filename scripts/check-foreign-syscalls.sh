@@ -170,6 +170,21 @@ run_linked bundled-got "$rect" 'darwinrun probe\ndarwinrun probe Guest\n' "$libs
 grep -qxF 'c1c43225' "$SERIAL_LOG" && grep -qxF '64184d93' "$SERIAL_LOG" || exit 1
 [[ $(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG") = 2 ]]
 echo 'PASS: bundled framework reads CGRectNull through its own nonlazy import; missing provider refused'
+# Older linkers advertised RWX as a maximum. RX initial text is supported;
+# asking for the same write bit in the initial mapping must refuse entry.
+rect_prot="$BUILD_DIR/RectProtections.app"
+mkdir -p "$rect_prot"
+cp -R "$rect/." "$rect_prot/"
+rect_lib="$rect_prot/Contents/Frameworks/RectCheck.framework/Versions/A/RectCheck"
+printf '\007' | dd of="$rect_lib" bs=1 seek=$((32 + 56)) conv=notrunc status=none
+run_linked legacy-max "$rect_prot" 'darwinrun probe Guest\n' "$libsystem" "22:$BUILD_DIR/coregraphics.bin"
+grep -qxF '64184d93' "$SERIAL_LOG"
+grep -qxF 'darwin: process exit 0' "$SERIAL_LOG"
+printf '\007' | dd of="$rect_lib" bs=1 seek=$((32 + 60)) conv=notrunc status=none
+run_linked writable-text "$rect_prot" 'darwinrun probe Guest\n' "$libsystem" "22:$BUILD_DIR/coregraphics.bin"
+grep -qxF 'darwin: cannot bind library @rpath/RectCheck.framework/Versions/A/RectCheck' "$SERIAL_LOG"
+if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
+echo 'PASS: framework literal read under legacy maximum protection; writable initial text refused'
 jsclient="$SPACE_DIR/fixtures/darwin-javascriptcore/javascriptcore.macho"
 run_linked absent-jsc "$jsclient" 'darwinrun js\n' "$libsystem"
 grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore' "$SERIAL_LOG"
