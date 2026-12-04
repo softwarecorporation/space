@@ -177,14 +177,8 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
   p = image + 32
   while p < end {
     if load32(p) == 0x19 {
-      let result = darwin-li-sections(image, p, bytes + 32, load64(text + 32), indirect)
+      let result = darwin-li-sections(image, p, bytes + 32, load64(text + 32), indirect, 1)
       if result < 0 || (p + 72 == text && result != 1) { return 0 }
-      for j in 0..load32(p + 64) {
-        let s = p + 72 + j * 80
-        if load32(s + 64) == 6 {
-          for i in 0..(load64(s + 40) / 8) { if load64(image + load32(s + 48) + i * 8) != 0 { return 0 } }
-        }
-      }
     }
     p = p + load32(p + 4)
   }
