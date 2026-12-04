@@ -269,8 +269,10 @@ Domains are separate page-table trees. Two regimes exist today:
   in guest objects. They do not allocate compositor surfaces, render web
   content or subscribe the delegate to Space input.
   The Darwin binder resolves a bundled Mach-O dylib by its import ordinal
-  and export trie. The dylib uses its own ordinals to import from guest
-  providers; its resolved pointer table is read-only and non-executable.
+  and export trie. One binder processes classic fixups for both executables
+  and dylibs, using the importing image's own ordinals. Dylib code stays
+  immutable. Private non-executable data holds its bound pointers; the GOT
+  is read-only and lazy slots in writable data are rebound on each launch.
   Its code runs in the importing guest's domain; loading it does not activate
   an SCI service or register a kernel export.
   IOKit's queue consumer reads and advances a ring in the guest's own memory.

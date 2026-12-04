@@ -14,7 +14,7 @@ cc=(clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -O2 -Wall -Wextra 
 ld=(ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$sdk")
 "${cc[@]}" -fno-asynchronous-unwind-tables -fno-slp-vectorize -c "$here/rect.c" -o "$out/rect.o"
 "${ld[@]}" -dylib -install_name "@rpath/$framework" -headerpad 1000 -data_const -no_fixup_chains \
-    "$out/rect.o" -framework CoreGraphics -o "$out/$lib"
+    "$out/rect.o" -framework CoreGraphics -lSystem -o "$out/$lib"
 "${cc[@]}" -c "$here/main.c" -o "$out/main.o"
 "${ld[@]}" -rpath '@executable_path/../Frameworks' "$out/main.o" "$out/$lib" -lSystem -o "$out/$exe"
 cmp "$out/$lib" "$here/$lib"

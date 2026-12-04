@@ -183,18 +183,21 @@ Kind 34 is an optional **raw Mach-O dylib**, not an `SPDYLIB1` provider. It is
 generated from one macOS bundle dependency, at most 512 KiB; callers cannot
 supply it by kind number. The guest validates its record extent and install
 name. The supported unsigned x86_64 image has a page-aligned, fully file-backed
-`__TEXT` extent containing all load commands, `__text`, and optionally passive
-regular data, C strings or numeric literals after the instructions. One optional
-`__DATA_CONST` page containing only a nonlazy `__got` may precede the final
-`__LINKEDIT` segment. Text must request RX initially and maps RX at `0x51000000`
-even if the linker specifies RWX as its maximum. Ordinary
-exports must point inside `__text`. The loader binds pointer slots by the
-dylib's own ordinals to selected guest providers. It fills a private frame
-and maps it read-only and NX immediately after `__TEXT`; a failed bind discards the
-frame. The same immutable package and domain reuse the bound page across
-launches. Neither the original file nor the provider is patched. Link-edit
-bytes stay loader-only; no global exports, writable guest mappings or new
-grants result from loading the bundled library.
+`__TEXT` extent containing all load commands, `__text`, and optionally call
+stubs, their helper, regular data, C strings or numeric literals. Text maps
+RX at `0x51000000` even when the linker specifies RWX as its maximum;
+callable exports must be inside `__text`. Each six-byte x86_64 indirect jump
+must address a lazy pointer with the same indirect symbol. The pointer starts
+in the stub helper and is bound to a guest provider before entry.
+
+Like the main executable, the dylib uses the classic rebase, regular bind and
+lazy bind streams. Its segment ordinals start at `__TEXT`, its library ordinals
+are local, and rebased pointers target guest addresses, never loader memory.
+An optional `__DATA_CONST,__got` maps RO/NX; optional `__DATA` containing
+lazy pointers or regular `__data` maps RW/NX. Both use private frames copied
+and bound on each launch and freed on refusal or exit. The final `__LINKEDIT`
+segment is loader-only. Neither the original file nor the provider is patched,
+and loading the library adds no grants or global exports.
 
 The packager generates kind 25 from kind 20; it is not a user library.
 Its aligned 4096-byte page contains `executable_path=` followed by an absolute

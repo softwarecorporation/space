@@ -52,15 +52,17 @@ executable without its bundled library refuses launch before `main`.
 The [RectProbe bundle](../fixtures/darwin-bundle-import/README.md) imports a
 framework that itself imports CoreGraphics. Its app ordinal 1 selects
 RectCheck; RectCheck's ordinal 1 selects CoreGraphics. The framework reads
-all four fields of `CGRectNull` through its nonlazy pointer before computing
+all four fields of `CGRectNull` through its nonlazy pointer and calls
+`CGRectIsNull` through its own x86_64 jump stub before computing
 `c1c43225` for `Space` or `64184d93` for `Guest`. Both launches exit 0;
 omitting the CoreGraphics record refuses launch. `_rect_checksum` executes
 on the framework's second RX page, reads its seed from a separate literal
 section on that page, and reads the bound pointer on its third, read-only page.
 A copy with the older linker's RWX maximum still runs with RX text; changing
-the initial protection to RWX refuses entry. The loader does not handle
-general dylib rebasing, lazy imports, writable data, initializers, signatures,
-reexports or a second bundled image.
+the initial protection to RWX refuses entry. The classic binder resolves
+the lazy call pointer in private writable, non-executable memory before
+entry. The loader does not handle framework initializers, signatures,
+reexports, chained fixups or a second bundled image.
 
 The [dyld path client](../fixtures/darwin-execpath/README.md) runs with the
 same `argv[0]` before and after packaging it in `Renamed.app`. The reported
@@ -248,9 +250,11 @@ resolves `@rpath/Sparkle.framework/Versions/A/Sparkle` to the bundle's own
 Sparkle's declared libraries but still reports `cannot bind library
 @rpath/Sparkle.framework/Versions/A/Sparkle`. Its header plus load commands
 span 4,112 bytes inside a 64-page text segment. The segment's RWX maximum
-and RX initial protection are accepted. Its second section, `__stubs`,
-requires indirect symbol entries for external calls; the bundled loader
-supports data imports through a GOT but not those call stubs or lazy binds.
+and RX initial protection are accepted. Its text uses the six-byte call stub
+format exercised by RectProbe. The next unsupported layout is in `__DATA`:
+Sparkle starts that segment with `__nl_symbol_ptr`, followed by `__got`.
+The bundled loader currently accepts nonlazy import pointers in
+`__DATA_CONST,__got`, not these writable sections.
 No Sparkle symbol has been bound and neither binary has entered application code.
 
 The [SDK WebView client](../fixtures/darwin-webview/README.md) constructs two
@@ -267,7 +271,7 @@ x86_64 bind tables name no zlib symbols. A [separate SDK client](../fixtures/dar
 calls the real `zlibVersion`, `crc32` and `adler32` exports, checking both
 one-shot and incremental results. No Sparkle code has run. The guest library
 exports its four XAR subdocument readers, but not `xar_extract_tofile`.
-Its writable `__DATA`, additional imported symbols and code signature
+Sparkle's Objective-C data sections, additional imported symbols and code signature
 remain outside the bundled-dylib loader's supported profile.
 In a separate SDK client on Space, all 20 explicitly packaged scripts under
 `Window Position Calculations` opened by their original names (including the

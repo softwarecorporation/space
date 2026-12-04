@@ -12,7 +12,8 @@ static uint64_t bits(CGFloat value) {
 int64_t rect_checksum(const char *input) {
     const uint64_t positive_inf = UINT64_C(0x7ff0000000000000);
     if (bits(CGRectNull.origin.x) != positive_inf || bits(CGRectNull.origin.y) != positive_inf ||
-        bits(CGRectNull.size.width) != 0 || bits(CGRectNull.size.height) != 0)
+        bits(CGRectNull.size.width) != 0 || bits(CGRectNull.size.height) != 0 ||
+        !CGRectIsNull(CGRectNull))
         return -1;
 
     uint32_t state = fnv_offset_basis;

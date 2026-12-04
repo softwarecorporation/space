@@ -1,10 +1,11 @@
-# A bundled framework with two text pages and a CoreGraphics data import
+# A bundled framework with CoreGraphics data and function imports
 
 `RectProbe.app/Contents/MacOS/RectProbe` calls `_rect_checksum` in the bundled
 `Frameworks/RectCheck.framework/Versions/A/RectCheck`. That function reads all
 four `CGFloat` fields of the SDK-declared `CGRectNull` through the dylib's GOT.
-It returns −1 unless the binary64 representations are exactly `(+∞, +∞, +0, +0)`.
-Otherwise it returns the unsigned 32-bit FNV-1a checksum of the argument bytes,
+It returns −1 unless the binary64 representations are exactly `(+∞, +∞, +0, +0)`
+and the SDK function `CGRectIsNull(CGRectNull)` returns true. On success it
+returns the unsigned 32-bit FNV-1a checksum of the argument bytes,
 excluding the trailing NUL. It reads the FNV offset basis from a four-byte
 literal after `__text`; the volatile read prevents clang from substituting an
 immediate. Even an empty argument checks the rectangle and reads the literal.
@@ -16,11 +17,9 @@ immediate. Even an empty argument checks the rectangle and reads the literal.
 | One empty string | `811c9dc5\n` | 0 |
 | Two or more arguments | Empty | 1 |
 
-A readable but incorrect rectangle produces no output and exit status 2. A
-Linux x86_64 host check called the linked `_rect_checksum` on page two with
-the GOT on page three bound to a test rectangle and marked read-only. All
-three checksums matched; changing each rectangle field independently returned
-−1. This checks computation, not Space's Mach-O loader or guest permissions.
+A failed field check or a false result from the imported function produces no
+output and exit status 2. The table specifies expected guest behavior;
+rebuilding the bundle verifies the artifacts, not the Space loader.
 
 ## Rebuild
 
@@ -34,15 +33,16 @@ bash "$dir/rebuild.sh" .amp/in/orb-backup/apple-cli/apple-sdks/MacOSX10.12.sdk .
 app=$dir/RectProbe.app/Contents
 lib=$app/Frameworks/RectCheck.framework/Versions/A/RectCheck
 llvm-otool-19 -l "$lib"
-llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind --exports-trie --disassemble "$lib"
+llvm-objdump-19 --macho --dylibs-used --rebase --bind --weak-bind --lazy-bind --indirect-symbols --exports-trie --disassemble "$lib"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$app/MacOS/RectProbe"
-xxd -g1 -s 0x3000 -l 24 "$lib"
+xxd -g1 -s 0x4000 -l 96 "$lib"
+sha256sum "$app/MacOS/RectProbe" "$lib"
 ```
 
 | Linked file | Bytes | SHA-256 |
 | --- | ---: | --- |
 | `RectProbe` | 12624 | `ba6743f2be40eef73ab4ef0273eb875413a7d9787d974d1c296e08c35a9ecb89` |
-| `RectCheck` | 12448 | `e17fc77cf9df2720aa22c94feb0baa80f81bd5692e5368757f69cadb14e8fa3f` |
+| `RectCheck` | 16696 | `1745d6e6f5c74a289bcb7f2ead4de6905b7f25bd46d9c9be50313fccdf6f89eb` |
 
 ## Loader contract
 
@@ -51,39 +51,52 @@ The executable has two `LC_LOAD_DYLIB` commands: `@rpath/RectCheck.framework/Ver
 lazy `_putchar` and nonlazy `dyld_stub_binder`). Its runpath is
 `@executable_path/../Frameworks`. It does not import CoreGraphics.
 
-The dylib has just one dependency: `/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics`,
-ordinal **1 in the dylib**, compatibility 64.0.0 and current 1070.13.0.
-`ld64.lld -headerpad 1000` reserves 0x1000 bytes after the load commands:
-the first 4 KiB page contains no function body. The loader must execute from
-the second page and bind the GOT on the third page without exposing it as
-writable or executable to the guest. Segment file offsets equal the unslid
-VM addresses below:
+`RectCheck` has 14 load commands (1304 bytes), in order: four `LC_SEGMENT_64`,
+`LC_DYLD_INFO_ONLY`, `LC_SYMTAB`, `LC_DYSYMTAB`, `LC_ID_DYLIB`, `LC_UUID`,
+`LC_VERSION_MIN_MACOSX` (10.12), two `LC_LOAD_DYLIB`, `LC_FUNCTION_STARTS`,
+and `LC_DATA_IN_CODE`. Its install name matches the client's ordinal 1. Its
+own dependency ordinals are:
+
+1. `/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics` (compatibility 64.0.0, current 1070.13.0).
+2. `/usr/lib/libSystem.B.dylib` (compatibility 1.0.0, current 1238.0.0), for `dyld_stub_binder`.
+
+`-headerpad 1000` keeps the function on the second 4 KiB page. Segment and
+section file offsets equal their unslid VM addresses. Sizes below are hex;
+protections are the unmodified linker output, not a claim about guest mappings.
 
 | Segment | Start | VM/file size | Init/max protection | Sections |
 | --- | ---: | ---: | --- | --- |
-| `__TEXT` | `0x0000` | `0x2000` | RX/RX | `__text` at `0x1380`, `0x69` bytes (`flags=0x80000400`); `__literals` at `0x13f0`, 4 bytes (`flags=0`) |
-| `__DATA_CONST` | `0x2000` | `0x1000` | RW/RW, `SG_READ_ONLY` | `__got` at `0x2000`, one 8-byte nonlazy pointer (`flags=6`) |
-| `__LINKEDIT` | `0x3000` | `0xa0` | R/R | None |
+| `__TEXT` | `0x0000` | `0x2000` | RX/RX | `__text` `0x1540+0x93`; `__stubs` `0x15d4+0x6`; `__stub_helper` `0x15dc+0x1a`; `__literals` `0x1600+0x4` |
+| `__DATA_CONST` | `0x2000` | `0x1000` | RW/RW, `SG_READ_ONLY` | `__got` `0x2000+0x10` |
+| `__DATA` | `0x3000` | `0x1000` | RW/RW | `__la_symbol_ptr` `0x3000+0x8`; `__data` `0x3008+0x8` |
+| `__LINKEDIT` | `0x4000` | `0x138` | R/R | None |
 
-Clang emits the offset basis in `rect.o` as `__TEXT,__literal4`
-(`S_4BYTE_LITERALS`, `flags=3`). LLD places it in `__TEXT,__literals`
-(`S_REGULAR`, no instruction attributes). The `movl` at `0x13b5` reads
-`c5 9d 1c 81` from `0x13f0` (`0x13bb + 0x35`). Code and literal share
-the second RX page; the literal is data, not a function entry.
+After checking the fields, `_rect_checksum` passes the 32-byte rectangle by
+value on the stack. Its `callq` at `0x158f` targets LLD's six-byte `_CGRectIsNull`
+stub at `0x15d4` (`ff 25 26 1a 00 00`), which jumps indirectly through `0x3000`.
+That slot initially contains `0x15ec`, the per-symbol entry in `__stub_helper`.
+If the function returns true in `%al`, `movl` at `0x1598` reads `c5 9d 1c 81`
+from `0x1600`: clang emits `__literal4` and LLD places it in `__literals`.
 
-`LC_DYLD_INFO_ONLY` gives the regular bind stream at file offset `0x3000`,
-24 bytes including padding:
+### `LC_DYLD_INFO_ONLY` streams
+
+| Stream | File offset | Bytes | Decoded operation |
+| --- | ---: | ---: | --- |
+| Rebase | `0x4000` | 8 | Rebase the pointer at `__DATA+0` (`0x3000`). |
+| Bind | `0x4008` | 40 | Bind `__DATA_CONST+0` to ordinal 1 `_CGRectNull`; bind the next pointer (`+8`) to ordinal 2 `dyld_stub_binder`. Both addends are zero. |
+| Weak bind | 0 | 0 | None. |
+| Lazy bind | `0x4030` | 24 | Bind `__DATA+0` to ordinal 1 `_CGRectIsNull`. |
+| Export trie | `0x4048` | 24 | Only `_rect_checksum` at `0x1540`. |
+
+Raw streams in file order, including padding (no chained fixups):
 
 ```text
-40 5f 43 47 52 65 63 74 4e 75 6c 6c 00 51 11 71
-00 90 00 00 00 00 00 00
+rebase: 11 22 00 51 00 00 00 00
+bind:   40 5f 43 47 52 65 63 74 4e 75 6c 6c 00 51 11 71
+        00 90 40 64 79 6c 64 5f 73 74 75 62 5f 62 69 6e
+        64 65 72 00 51 12 90 00
+lazy:   72 00 11 40 5f 43 47 52 65 63 74 49 73 4e 75 6c
+        6c 00 90 00 00 00 00 00
+export: 00 01 5f 72 65 63 74 5f 63 68 65 63 6b 73 75 6d
+        00 12 03 00 c0 2a 00 00
 ```
-
-`40` names `_CGRectNull` (NUL-terminated, no flags); `51` selects pointer
-type; `11` selects library ordinal 1; `71 00` selects segment index 1,
-ULEB offset 0. `90` binds once, with default addend 0; `00` ends the stream
-and five zero bytes pad it. Rebase, weak and lazy bind sizes are zero. There
-are no chained fixups, stubs or unwind sections in the dylib.
-The export trie at `0x3018` names only `_rect_checksum` at `0x1380`. Its first
-instruction loads the pointer at `0x2000` (`0x1387 + 0xc79`); the subsequent
-64-bit compares address offsets 0, 8, 16 and 24 through that pointer.

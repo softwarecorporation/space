@@ -53,7 +53,7 @@ fn darwin-li-segment-header(p: Int, len: Int) -> Int {
   return darwin-li-segment-kind(p + 8)
 }
 
-fn darwin-li-segment(p: Int, len: Int, size: Int, headers: Int, seen: Int, plan: Int) -> Int {
+fn darwin-li-segment(p: Int, len: Int, size: Int, headers: Int, seen: Int, plan: Int, base: Int) -> Int {
   let kind = darwin-li-segment-header(p, len)
   if kind == 0 || (seen & kind) != 0 || (seen & 16) != 0 { return 0 }
   let ns = load32(p + 64)
@@ -65,16 +65,16 @@ fn darwin-li-segment(p: Int, len: Int, size: Int, headers: Int, seen: Int, plan:
   let prot = load32(p + 60)
   let flags = load32(p + 68)
   if kind == 1 {
-    if (seen & 31) != 0 || va != 0 || vm != DARWIN-LI-BASE || off != 0 || fs != 0 { return 0 }
+    if base == 0 || (seen & 31) != 0 || va != 0 || vm != base || off != 0 || fs != 0 { return 0 }
     if maxp != 0 || prot != 0 || ns != 0 || flags != 0 { return 0 }
     return kind
   }
-  if (seen & 1) == 0 || va < DARWIN-LI-BASE || vm <= 0 || vm > DARWIN-LI-LIMIT { return 0 }
-  if va > DARWIN-LI-BASE + DARWIN-LI-LIMIT - vm || (va & 4095) != 0 { return 0 }
+  if base != 0 && (seen & 1) == 0 { return 0 }
+  if va < base || vm <= 0 || vm > DARWIN-LI-LIMIT || va > base + DARWIN-LI-LIMIT - vm || (va & 4095) != 0 { return 0 }
   if fs < 0 || fs > vm || fs > size || off < 0 || off > size - fs || (off & 4095) != 0 { return 0 }
   if flags != 0 && (kind != 4 || flags != 16) { return 0 }
   if kind == 2 {
-    if va != DARWIN-LI-BASE || off != 0 || fs < headers || prot != 5 || ns == 0 { return 0 }
+    if va != base || off != 0 || fs < headers || prot != 5 || ns == 0 { return 0 }
   } else {
     if (seen & 2) == 0 { return 0 }
     if kind == 16 {
@@ -345,7 +345,7 @@ fn darwin-li-read(image: Int, size: Int, plan: Int) -> Int {
     if len < 8 || (len & 7) != 0 || len > end - p { return -8 }
     let bit = 0
     if load32(p) == 0x19 {
-      bit = darwin-li-segment(p, len, size, headers, seen, plan)
+      bit = darwin-li-segment(p, len, size, headers, seen, plan, DARWIN-LI-BASE)
       if bit == 0 { return -8 }
       sections = sections + load32(p + 64)
     } else {

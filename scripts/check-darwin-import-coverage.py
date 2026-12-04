@@ -12,6 +12,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = 4096
 VA = 0x100000000
+DYLIB_VA = 0x51000000
 EMPTY = 0xa5a5a5a5a5a5a5a5
 pack = struct.pack_into
 
@@ -24,8 +25,8 @@ def number(i):
     return 0 if i == 1 else i  # two providers export the same spelling
 
 
-def stub(i):
-    return 0x40000000 + PAGE * ordinal(i) + 8 * number(i)
+def stub(i, dylib):
+    return 0x40000000 + dylib * 0x100000 + PAGE * ordinal(i) + 8 * number(i)
 
 
 def name(i):
@@ -41,7 +42,9 @@ def uleb(value):
 
 
 def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
-          weak=False):
+          weak=False, dylib=False, bad_addend=False, missing_done=False):
+    base = 0 if dylib else VA
+    data_segment = bytes([0x71 if dylib else 0x72])
     commands = bytearray(32)
     count = 0
 
@@ -55,14 +58,16 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
 
     plan = C.create_string_buffer(336)
     pack('<Q', plan, 0, 3)
+    if not dylib:
+        cmd(0x19, 72)  # PAGEZERO is in the executable commands, not the plan.
     for i in range(3):
         at = cmd(0x19, 152 if i == 1 else 72)
-        pack('<Q', commands, at + 24, VA + i * PAGE)
-        pack('<4Q', plan, 32 + 32*i, VA + i*PAGE, PAGE, i*PAGE, PAGE)
+        pack('<Q', commands, at + 24, base + i * PAGE)
+        pack('<4Q', plan, 32 + 32*i, base + i*PAGE, PAGE, i*PAGE, PAGE)
         pack('<I', plan, 288 + 4*i, 3 if i == 1 else 1)
         if i == 1:
             pack('<I', commands, at + 64, 1)
-            pack('<QQ', commands, at + 72 + 32, VA + PAGE, n * 8)
+            pack('<QQ', commands, at + 72 + 32, base + PAGE, n * 8)
             pack('<I', commands, at + 72 + 64, 6)  # nonlazy indirect pointers
     for i in range(min(n, 204)):
         at = cmd(12, 32)
@@ -91,15 +96,19 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
         # and indirect pointer values are correct: only symbol coverage fails.
         j = 0 if i == hole else i
         lib = 1 if wrong_ordinal and i == n - 1 else ordinal(j)
-        record = b'\x72' + uleb(8*j)
+        record = data_segment + uleb(8*j)
         if i == 0:
             # A canonical backwards regular delta from byte 8 back to slot 0.
-            record = b'\x72\x08\x80' + uleb(2**64 - 8)
+            record = data_segment + b'\x08\x80' + uleb(2**64 - 8)
+        if i == n - 1:
+            record += b'\x60' + bytes([1 if bad_addend else 0])
         record += b'\x40' + name(j) + b'\x20' + uleb(lib) + b'\x90'
         if i % 2:
             lazy.extend(record + b'\0')
         else:
             regular.extend(record)
+    if missing_done:
+        lazy.pop()
     pack('<II', image, info + 16, append(regular + b'\0'), len(regular) + 1)
     pack('<II', image, info + 32, append(lazy), len(lazy))
     pack('<4I', image, sym + 8, append(entries), n, append(strings), len(strings))
@@ -116,21 +125,57 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
     pages = (C.c_uint64 * 3)(phys, phys + PAGE, phys + 2*PAGE)
     frames[:] = b'\xa5' * len(frames)
     if hole is not None:
-        pack('<Q', frames, PAGE + hole*8, stub(hole))
+        pack('<Q', frames, PAGE + hole*8, stub(hole, dylib))
     rc = bind(C.addressof(data), len(image), C.addressof(plan), C.addressof(pages),
               C.addressof(seen) + 1)
     assert (seen[0], seen[-1]) == (0xda, 0xda), 'coverage scratch overrun'
     early = weak or n > 256
-    expected = [EMPTY if early or (wrong_ordinal and i == n-1) else stub(i) for i in range(n)]
+    last_unbound = wrong_ordinal or bad_addend
+    expected = [EMPTY if early or (last_unbound and i == n-1) else stub(i, dylib) for i in range(n)]
     actual = struct.unpack_from(f'<{n}Q', frames, PAGE)
     assert tuple(expected) == actual, (n, next(i for i in range(n) if actual[i] != expected[i]))
     assert frames[:PAGE] == b'\xa5' * PAGE and frames[PAGE+n*8:] == b'\xa5' * (2*PAGE-n*8)
-    refused = early or wrong_ordinal or hole is not None or swap
+    refused = early or last_unbound or hole is not None or swap or missing_done
     assert rc == (-8 if refused else 0), (n, hole, rc)
     reason = ('capacity' if n > 256 else 'weak nlist' if weak else 'wrong ordinal' if wrong_ordinal
+              else 'nonzero addend' if bad_addend else 'missing DONE' if missing_done
               else 'swapped indirect entries' if swap else f'missing import {hole}')
-    print(f'{n} imports: {"refused: " + reason if refused else "accepted"}; '
+    print(f'{"dylib" if dylib else "executable"}, {n} imports: {"refused: " + reason if refused else "accepted"}; '
           f'{sum(x != EMPTY for x in actual)}/{n} slots match guest stubs; guards intact')
+
+
+def check_rebase(bind, frames, seen, dylib, segment, offset, target, accepted):
+    base = 0 if dylib else VA
+    first = 0 if dylib else 1  # index of TEXT in the segment commands
+    info = 32 + (first + 3) * 72
+    ops = bytes([0x11, 0x20 + first + segment]) + uleb(offset) + b'\x51\0'
+    image = C.create_string_buffer(3 * PAGE)
+    plan = C.create_string_buffer(336)
+    pack('<II', image, 16, first + 4, info + 48 - 32)
+    pack('<Q', plan, 0, 3)
+    pack('<Q', plan, 16, C.addressof(image) + info)
+    if not dylib:
+        pack('<II', image, 32, 0x19, 72)
+    for i, relative in enumerate((0, 2*PAGE, 3*PAGE)):
+        at = 32 + (first + i)*72
+        pack('<II', image, at, 0x19, 72)
+        pack('<Q', image, at + 24, base + relative)
+        pack('<4Q', plan, 32 + 32*i, base + relative, PAGE, i*PAGE, PAGE if i != 1 else 16)
+        pack('<I', plan, 288 + 4*i, 1 if i else 5)
+    pack('<4I', image, info, 0x80000022, 48, 2*PAGE, len(ops))
+    image[2*PAGE:2*PAGE+len(ops)] = ops
+    phys = C.addressof(C.c_char.from_buffer(frames))
+    pages = (C.c_uint64 * 4)(phys, 0, phys + PAGE, phys + 2*PAGE)
+    frames[:] = b'\xa5' * len(frames)
+    slot = segment * PAGE + offset
+    pack('<Q', frames, slot, base + target)
+    expected = bytearray(frames)
+    if accepted and dylib:
+        pack('<Q', expected, slot, DYLIB_VA + target)
+    rc = bind(C.addressof(image), len(image), C.addressof(plan), C.addressof(pages),
+              C.addressof(seen) + 1)
+    assert rc == (0 if accepted else -8), (dylib, segment, offset, target, rc)
+    assert frames[:] == expected, (dylib, segment, offset, target, 'wrong staging bytes')
 
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -142,7 +187,8 @@ with tempfile.TemporaryDirectory() as tmp, mmap.mmap(-1, 3*PAGE, flags=(
     harness = build / 'binder.in'
     harness.write_text(f'''package space.kernel
 import "{ROOT}/components/darwin-linked-bind.in"
-fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int) -> Int {{
+const DARWIN-DYLIB-VA = {DYLIB_VA}
+fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> Int {{
   if len != 5 || load8(name) != 95 || load8(name + 1) != 115 {{ return 0 }}
   let n = 0
   for i in 2..5 {{
@@ -150,7 +196,7 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int) -> Int {{
     if digit < 0 || digit > 9 {{ return 0 }}
     n = n * 10 + digit
   }}
-  return 0x40000000 + ordinal * 4096 + n * 8
+  return 0x40000000 + importer * 0x100000 + ordinal * 4096 + n * 8
 }}
 ''')
     obj, lib = build / 'bind.o', build / 'bind.so'
@@ -162,11 +208,20 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int) -> Int {{
     bind = getattr(C.CDLL(str(lib)), 'darwin-linked-bind')
     bind.argtypes, bind.restype = [C.c_int64] * 5, C.c_int64
     seen = (C.c_ubyte * 258)(*([0xda] * 258))  # reused, not cleared by the caller
-    for n in (32, 33, 64, 204, 256, 257):
-        check(bind, frames, seen, n)
-    for hole in (63, 64, 65):
-        check(bind, frames, seen, 204, hole=hole)
-    check(bind, frames, seen, 204, wrong_ordinal=True)
-    check(bind, frames, seen, 204, swap=True)
-    check(bind, frames, seen, 204, weak=True)
-    check(bind, frames, seen, 204)
+    for dylib in (False, True):
+        for n in (32, 33, 64, 204, 256, 257):
+            check(bind, frames, seen, n, dylib=dylib)
+        for hole in (63, 64, 65):
+            check(bind, frames, seen, 204, hole=hole, dylib=dylib)
+        check(bind, frames, seen, 204, wrong_ordinal=True, dylib=dylib)
+        check(bind, frames, seen, 204, swap=True, dylib=dylib)
+        check(bind, frames, seen, 204, weak=True, dylib=dylib)
+        check(bind, frames, seen, 32, bad_addend=True, dylib=dylib)
+        check(bind, frames, seen, 32, missing_done=True, dylib=dylib)
+        check(bind, frames, seen, 204, dylib=dylib)
+        for target, accepted in ((0, True), (PAGE, False), (3*PAGE - 1, True),
+                                 (3*PAGE, not dylib), (4*PAGE, False)):
+            check_rebase(bind, frames, seen, dylib, 1, 8, target, accepted)
+        for segment, offset in ((0, 0), (2, 0), (1, 1), (1, 16)):
+            check_rebase(bind, frames, seen, dylib, segment, offset, 8, False)
+        print(f'{"dylib" if dylib else "executable"} rebases: targets, staging slots and guards OK')

@@ -1,15 +1,15 @@
 package space.kernel
 
-import "darwin-dylib-got.in"
-
 // The bundled image owns its ordinal namespace. __LINKEDIT stays loader-only.
 const DARWIN-DYLIB-VA = 0x51000000
+const DARWIN-DYLIB-LIMIT = 524288
 var darwin-dylib-ordinal: Int = 0
 var darwin-dylib-image: Int = 0
+var darwin-dylib-size: Int = 0
 var darwin-dylib-text: Int = 0
-var darwin-dylib-text-size: Int = 0
 var darwin-dylib-info: Int = 0
-var darwin-dylib-page: Int = 0
+var darwin-dylib-plan: Int = 0
+var darwin-dylib-pages: Int = 0
 
 // The executable inspector checked command sizes, uniqueness and termination.
 fn darwin-frameworks-runpath(image: Int) -> Int {
@@ -68,7 +68,7 @@ fn darwin-dylib-export(name: Int, n: Int) -> Int {
 
 // Return -1 if the missing dependency has already been reported.
 fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
-  if size <= 4096 || size > 524288 || load32(image) != 0xfeedfacf || load32(image + 4) != 0x1000007 || load32(image + 8) != 3 || load32(image + 12) != 6 { return 0 }
+  if size <= 4096 || size > DARWIN-DYLIB-LIMIT || load32(image) != 0xfeedfacf || load32(image + 4) != 0x1000007 || load32(image + 8) != 3 || load32(image + 12) != 6 { return 0 }
   let commands = load32(image + 16)
   let bytes = load32(image + 20)
   if commands < 3 || commands > 64 || bytes > size - 32 { return 0 }
@@ -104,44 +104,54 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
   // NOUNDEFS | DYLDLINK | TWOLEVEL, optionally NO_REEXPORTED_DYLIBS.
   if load32(image + 28) != 0 || (flags != 0x85 && flags != 0x100085) { return 0 }
   let text = 0
-  let text-size = 0
   let sections = 0
-  let got = 0
+  let stubs = 0
+  let helper = 0
+  let lazy = 0
   let sym = 0
   let dysym = 0
   let link = 0
   let info = 0
   let seen = 0
+  if darwin-dylib-plan == 0 { darwin-dylib-plan = alloc(DARWIN-LI-PLAN-SIZE) }
+  let plan = darwin-dylib-plan
+  darwin-li-clear(plan)
   p = image + 32
   while p < end {
     let cmd = load32(p)
     let len = load32(p + 4)
     if cmd == 0x19 {
-      let segment = darwin-li-segment-header(p, len)
+      let segment = darwin-li-segment(p, len, size, bytes + 32, seen, plan, 0)
       if segment == 0 { return 0 }
+      seen = seen | segment
+      sections = sections + load32(p + 64)
+      if sections > 255 { return 0 }
+      let va = load64(p + 24)
+      let vm = load64(p + 32)
+      if segment != 16 && (va > DARWIN-DYLIB-LIMIT - vm || vm != load64(p + 48) || va != load64(p + 40) || (vm & 4095) != 0) { return 0 }
       if segment == 2 {
-        sections = load32(p + 64)
-        text-size = load64(p + 48)
-        if text-size < bytes + 32 || text-size >= size || (text-size & 4095) != 0 { return 0 }
-        if text != 0 || load32(p + 68) != 0 || sections == 0 || load64(p + 24) != 0 || load64(p + 32) != text-size || load64(p + 40) != 0 || load32(p + 60) != 5 { return 0 }
         text = p + 72
-        if darwin-li-name(text, 16, "__text") == 0 || load32(text + 64) != 0x80000400 || darwin-li-sections(image, p, bytes + 32, load64(text + 32), 0) != 1 { return 0 }
-        // Passive regular data and literals only. No extra instruction
-        // ranges, pointer fixups, stubs or loader actions are implied.
+        if darwin-li-name(text, 16, "__text") == 0 || load32(text + 64) != 0x80000400 { return 0 }
         for i in 1..sections {
-          let kind = load32(text + i * 80 + 64)
-          if kind != 0 && kind != 2 && kind != 3 && kind != 4 && kind != 14 { return 0 }
+          let s = text + i * 80
+          let kind = load32(s + 64)
+          if kind == 0x80000408 {
+            if stubs != 0 || load32(s + 72) != 6 { return 0 }
+            stubs = s
+          } else if kind == 0x80000400 && helper == 0 && darwin-li-name(s, 16, "__stub_helper") != 0 { helper = s }
+          else if kind != 0 && kind != 2 && kind != 3 && kind != 4 && kind != 14 { return 0 }
         }
       } else if segment == 4 {
-        if text == 0 || got != 0 || link != 0 || sections == 255 || len != 152 || load32(p + 68) != 16 || load32(p + 60) != 3 { return 0 }
-        sections = sections + 1
-        if size <= text-size + 4096 || load64(p + 24) != text-size || load64(p + 32) != 4096 || load64(p + 40) != text-size || load64(p + 48) != 4096 { return 0 }
-        got = p + 72
-        if darwin-li-name(got, 16, "__got") == 0 || load32(got + 64) != 6 || load64(got + 32) != text-size || load32(got + 68) != 0 || darwin-li-sections(image, p, bytes + 32, 0, 512) != 0 { return 0 }
+        let got = p + 72
+        if len != 152 || load32(p + 68) != 16 || load32(got + 64) != 6 || darwin-li-name(got, 16, "__got") == 0 { return 0 }
+      } else if segment == 8 {
+        for i in 0..load32(p + 64) {
+          let s = p + 72 + i * 80
+          if load32(s + 64) == 7 && lazy == 0 { lazy = s }
+          else if load32(s + 64) != 0 || darwin-li-name(s, 16, "__data") == 0 { return 0 }
+        }
       } else {
-        let off = text-size
-        if got != 0 { off = off + 4096 }
-        if text == 0 || link != 0 || segment != 16 || len != 72 || load32(p + 68) != 0 || load64(p + 24) != off || load64(p + 40) != off || load64(p + 48) != size - off || load64(p + 32) < size - off || load32(p + 60) != 1 { return 0 }
+        if va != load64(p + 40) || load64(p + 48) != size - va { return 0 }
         link = p
       }
     } else if cmd != 13 && cmd != 12 {
@@ -153,23 +163,46 @@ fn darwin-dylib-inspect(port: Int, image: Int, size: Int, request: Int) -> Int {
       if cmd == 2 { sym = p }
       if cmd == 0xb { dysym = p }
       if cmd == 0x29 && load32(p + 12) != 0 { return 0 }
-      if cmd == 0x80000022 {
-        if load64(p + 8) != 0 || load64(p + 32) != 0 { return 0 }
-        info = p
-      }
+      if cmd == 0x80000022 { info = p }
     }
     p = p + len
   }
   if text == 0 || link == 0 || (seen & 64) == 0 || info == 0 || load32(info + 44) == 0 || darwin-li-tables(image + 32, end, load64(link + 40), size) == 0 { return 0 }
   if darwin-li-symbols(image, sym, dysym, sections, deps) == 0 { return 0 }
-  if got != 0 {
-    if darwin-dylib-page == 0 {
-      if heap-end - heap-next < 8192 { return 0 }
-      darwin-dylib-page = frame-alloc()
+  let indirect = 0
+  if dysym != 0 { indirect = load32(dysym + 60) }
+  p = image + 32
+  while p < end {
+    if load32(p) == 0x19 {
+      let result = darwin-li-sections(image, p, bytes + 32, load64(text + 32), indirect)
+      if result < 0 || (p + 72 == text && result != 1) { return 0 }
+      if darwin-li-segment-kind(p + 8) == 4 {
+        let s = p + 72
+        for i in 0..(load64(s + 40) / 8) { if load64(image + load32(s + 48) + i * 8) != 0 { return 0 } }
+      }
     }
-    if darwin-dylib-bind-got(image, info, sym, dysym, got, darwin-dylib-page) == 0 { frame-free(darwin-dylib-page); darwin-dylib-page = 0; return 0 }
-  } else if load64(info + 16) != 0 || (dysym != 0 && (load32(dysym + 28) != 0 || load32(dysym + 60) != 0)) { return 0 }
-  darwin-dylib-text-size = text-size
+    p = p + load32(p + 4)
+  }
+  if stubs != 0 || lazy != 0 {
+    if stubs == 0 || lazy == 0 || helper == 0 || dysym == 0 || load64(info + 32) == 0 { return 0 }
+    // Every lazy slot starts inside the dylib's helper, not prefilled with a
+    // provider VA. The binder must replace it before any call can run.
+    for i in 0..(load64(lazy + 40) / 8) {
+      let target = load64(image + load32(lazy + 48) + i * 8)
+      let first = load64(helper + 32)
+      if target < first || target >= first + load64(helper + 40) { return 0 }
+    }
+    let table = image + load32(dysym + 56)
+    for i in 0..(load64(stubs + 40) / 6) {
+      let at = load32(stubs + 48) + i * 6
+      if load8(image + at) != 255 || load8(image + at + 1) != 37 { return 0 }
+      let delta = at + 6 + ((load32(image + at + 2) << 32) >> 32) - load64(lazy + 32)
+      if delta < 0 || delta >= load64(lazy + 40) || (delta & 7) != 0 { return 0 }
+      if load32(table + (load32(stubs + 68) + i) * 4) != load32(table + (load32(lazy + 68) + delta / 8) * 4) { return 0 }
+    }
+  }
+  store64(plan + 16, info); store64(plan + 24, sym); store64(plan + 320, deps); store64(plan + 328, dysym)
+  darwin-dylib-size = size
   darwin-dylib-text = text; darwin-dylib-info = info; darwin-dylib-image = image
   return 1
 }
