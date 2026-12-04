@@ -148,7 +148,7 @@ loaded at boot by boot-image kind (e.g. `BOOT-IMAGE-DYN-MOD`, kind 8;
 denied (`SCI: DENIED unresolved import ...`) and boot continues — see
 `scripts/check-dynamic-modules.sh`.
 
-Boot records 20–41 are **not SCI**. They carry a selected Mach-O executable
+Boot records 20–42 are **not SCI**. They carry a selected Mach-O executable
 (20), the Darwin libSystem startup page (21), and optional CoreGraphics (22),
 Foundation (23), libobjc (24), AppKit (27), ApplicationServices (28),
 CoreFoundation (29), Carbon (30), CoreServices (31), QuartzCore (33) and
@@ -173,6 +173,13 @@ WebKit (41) maps one RX page at `0x500bf000` (bit 20). Its WebView class
 inherits from AppKit's NSView (`0x50004400`, metaclass at `+40`) and calls
 AppKit's `initWithFrame:` implementation (`0x50004800`). Both providers use
 libobjc's existing guest allocator. This maps no display or network resource.
+CommonCrypto (42, bit 21) maps up to 64 KiB RX at `0x500c0000` when packaged.
+The SDK re-exports `/usr/lib/system/libcommonCrypto.dylib` from libSystem.
+After a miss in libSystem, the loader checks this provider's export table using
+the same exact-name rules. Other library ordinals do not get this fallback.
+Absent or invalid CommonCrypto records cannot supply an address. The three
+incremental SHA-1 calls use only the caller's context, input, output and stack;
+they require neither Security.framework nor an additional writable mapping.
 The loader checks each provider's extent against the end of kernel data, other boot records
 and the boot record table. Its export names and targets must still fit the
 first page. All these exports are page-relative addresses of guest code or

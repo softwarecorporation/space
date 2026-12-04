@@ -7,6 +7,12 @@ It embeds the upstream license and requires Clang, Linux x86-64 headers,
 NASM and GNU binutils. On x86-64 Linux, check the built Security and
 CoreFoundation images with `python3 services/darwin-security/check-image.py out/security.bin out/corefoundation.bin`.
 
+An optional second output, `out/commoncrypto.bin`, builds the independent
+CommonCrypto provider from the same pinned SHA-1 source. The two binaries
+share no writable state and neither needs the other mapped. CommonCrypto
+exports the incremental C API through libSystem; its [SDK client](../../fixtures/darwin-commoncrypto/README.md)
+checks caller-owned contexts without linking Security.framework.
+
 Security reserves 64 KiB RX at `0x500ae000`. Load CoreFoundation's RX page at
 `0x50007000`, its single-threaded shared slot pool at `0x50008000` (RW/NX),
 and Foundation's string class. No additional writable mapping is required.

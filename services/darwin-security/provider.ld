@@ -1,5 +1,5 @@
 ENTRY(provider_header)
-MEMORY { code (rx) : ORIGIN = 0x500ae000, LENGTH = 64K }
+MEMORY { code (rx) : ORIGIN = provider_base, LENGTH = 64K }
 SECTIONS {
     .header : { KEEP(*(.provider)) } >code
     ASSERT(SIZEOF(.header) <= 4096, "exports outside first page")

@@ -586,6 +586,27 @@ grep -E '^CFData:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'CFData: PASS' 'darwin: process exit 0' 'CFData: PASS' 'darwin: process exit 0')
 echo 'PASS: SDK client retains immutable CFData across AXValue allocation and data-slot reuse'
 
+crypto="$SPACE_DIR/fixtures/darwin-commoncrypto"
+check_sha1_refused() {
+  sed -n '/^space> darwinrun sha1$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun sha1' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+}
+run_linked missing-commoncrypto "$crypto/sha1.macho" 'darwinrun sha1\n' "$libsystem"
+check_sha1_refused
+if [[ -n ${MBEDTLS_DIR:-} ]]; then
+  run_linked commoncrypto "$crypto/sha1.macho" 'darwinrun sha1\ndarwinrun sha1\n' \
+    "$libsystem" "42:$BUILD_DIR/commoncrypto.bin"
+  sed -n '/^space> darwinrun sha1$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun sha1' 'CommonCrypto SHA-1: PASS' 'darwin: process exit 0' \
+    'space> darwinrun sha1' 'CommonCrypto SHA-1: PASS' 'darwin: process exit 0' 'space> halt')
+  run_linked wrong-commoncrypto-ordinal "$crypto/wrong-ordinal.macho" 'darwinrun sha1\n' \
+    "$libsystem" "24:$BUILD_DIR/libobjc.bin" "42:$BUILD_DIR/commoncrypto.bin"
+  check_sha1_refused
+  echo 'PASS: libSystem re-exports incremental SHA-1 across two launches; missing CommonCrypto and wrong library ordinal refused'
+else
+  echo 'SKIP: CommonCrypto execution and wrong ordinal (set MBEDTLS_DIR); missing-provider refusal tested'
+fi
+
 digest="$SPACE_DIR/fixtures/darwin-security/digest.macho"
 run_linked missing-security "$digest" 'darwinrun digest\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/Security.framework/Versions/A/Security' "$SERIAL_LOG"
