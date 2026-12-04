@@ -12,9 +12,6 @@ const DARWIN-APP-SPAN = 0x2000000
 const DARWIN-LIB-VA = 0x50000000
 const DARWIN-PATH-VA = 0x4ffff000 // read-only page immediately before libSystem
 const DARWIN-PROVIDER-COUNT = 18
-const DARWIN-JS-LIMIT = 262144
-const DARWIN-BZIP2-LIMIT = 65536
-const DARWIN-XAR-LIMIT = 262144
 const DARWIN-STACK-VA = 0x60000000
 const DARWIN-STACK-SIZE = 65536
 // Private runtime data follows: one libSystem heap page and one page for
@@ -31,13 +28,11 @@ var darwin-app-path: Int = 0
 var darwin-provider-rows: Int = 0
 var darwin-app-serial: Int = -1
 
-// Bitmap indices count headers, not JavaScriptCore's continuation pages.
-fn darwin-library-va(idx: Int) -> Int {
-  if idx == 17 { return 0x5009e000 }
-  if idx == 16 { return 0x5005e000 }
-  if idx > 12 { return DARWIN-LIB-VA + (idx - 1) * 4096 + DARWIN-JS-LIMIT }
-  return DARWIN-LIB-VA + idx * 4096
-}
+// Each slot ends where the next one begins. The last address is exclusive.
+var darwin-library-va: [Int] = [
+  0x50000000, 0x50001000, 0x50002000, 0x50003000, 0x50004000, 0x50005000,
+  0x50006000, 0x50007000, 0x50008000, 0x50009000, 0x5000a000, 0x5000b000,
+  0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000]
 
 fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int) -> Int {
   if ordinal <= 0 || len < 1 || len > 255 { return 0 }
@@ -55,7 +50,7 @@ fn darwin-provider-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> I
   let va = 0
   for idx in 0..DARWIN-PROVIDER-COUNT {
     let row = darwin-provider-rows + idx * 16
-    if ordinal == load8(row + 8 + importer) { lib = load64(row); va = darwin-library-va(idx); break }
+    if ordinal == load8(row + 8 + importer) { lib = load64(row); va = darwin-library-va[idx]; break }
   }
   if lib == 0 { return 0 }
   let count = load32(lib + 12)
@@ -80,18 +75,18 @@ fn darwin-provider-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> I
   return 0
 }
 
-fn darwin-provider-page(record: Int) -> Int {
+fn darwin-load-provider(idx: Int) -> Int {
+  let record = boot-image-record(darwin-library-kinds[idx])
   if record == 0 { return 0 }
   let page = load64(record + 8)
   let size = load64(record + 16)
-  let limit = 4096
-  if load64(record) == BOOT-IMAGE-DARWIN-JAVASCRIPTCORE { limit = DARWIN-JS-LIMIT }
-  if load64(record) == BOOT-IMAGE-DARWIN-BZIP2 { limit = DARWIN-BZIP2-LIMIT }
-  if load64(record) == BOOT-IMAGE-DARWIN-XAR { limit = DARWIN-XAR-LIMIT }
-  if load64(record) == BOOT-IMAGE-DARWIN-ZLIB { limit = 65536 }
+  let limit = darwin-library-va[idx + 1] - darwin-library-va[idx]
   if size < 4096 || size > limit || (size & 4095) != 0 { return 0 }
   if memcmp(page, "SPDYLIB1", 8) != 0 || load32(page + 8) >= 4096 || load32(page + 12) > 128 { return 0 }
-  return page
+  let row = darwin-provider-rows + idx * 16
+  store64(row, page)
+  store32(row + 12, size)
+  return 1
 }
 
 // Rows have stable virtual addresses. The three empty names are RW data
@@ -125,16 +120,13 @@ fn darwin-select-system(port: Int, name: Int, ordinal: Int, importer: Int) -> In
   if kind == 0 { return -1 }
   let row = darwin-provider-rows + idx * 16
   if load8(row + 8 + importer) != 0 { serial-write-cstr(port, "darwin: duplicate library\n"); return 0 }
-  let rec = boot-image-record(kind)
-  let page = darwin-provider-page(rec)
-  if page == 0 {
+  if darwin-load-provider(idx) == 0 {
     serial-write-cstr(port, "darwin: missing or invalid provider: ")
     serial-write-cstr(port, name); serial-nl(port); return 0
   }
-  store64(row, page); store8(row + 8 + importer, ordinal)
-  store32(row + 12, load64(rec + 16))
+  store8(row + 8 + importer, ordinal)
   if kind == BOOT-IMAGE-DARWIN-JAVASCRIPTCORE {
-    darwin-private-bytes = max(darwin-private-bytes, DARWIN-PRIVATE-SIZE + DARWIN-JS-LIMIT)
+    darwin-private-bytes = max(darwin-private-bytes, DARWIN-PRIVATE-SIZE + 262144)
   }
   if kind == BOOT-IMAGE-DARWIN-BZIP2 { darwin-private-bytes = max(darwin-private-bytes, 0x452000) }
   if kind == BOOT-IMAGE-DARWIN-XAR { darwin-private-bytes = 0x652000 }
@@ -146,9 +138,7 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
   cpu-mem-fill64(darwin-provider-rows, 0, DARWIN-PROVIDER-COUNT * 2)
   darwin-dylib-ordinal = 0
   darwin-private-bytes = DARWIN-PRIVATE-SIZE
-  let startup = darwin-provider-page(boot-image-record(BOOT-IMAGE-DARWIN-LIBSYSTEM))
-  if startup == 0 { serial-write-cstr(port, "darwin: invalid user library\n"); return 0 }
-  store64(darwin-provider-rows, startup)
+  if darwin-load-provider(0) == 0 { serial-write-cstr(port, "darwin: invalid user library\n"); return 0 }
   let ordinal = 0
   let p = image + 32
   let end = p + load32(image + 20)
@@ -180,14 +170,7 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
   // only names QuartzCore. Transitive pages get no executable import ordinal.
   if load64(darwin-provider-rows + 13 * 16) != 0 {
     for idx in 2..4 {
-      let row = darwin-provider-rows + idx * 16
-      if load64(row) == 0 {
-        let kind = BOOT-IMAGE-DARWIN-FOUNDATION
-        if idx == 3 { kind = BOOT-IMAGE-DARWIN-LIBOBJC }
-        let page = darwin-provider-page(boot-image-record(kind))
-        if page == 0 { serial-write-cstr(port, "darwin: missing QuartzCore runtime dependency\n"); return 0 }
-        store64(row, page)
-      }
+      if load64(darwin-provider-rows + idx * 16) == 0 && darwin-load-provider(idx) == 0 { serial-write-cstr(port, "darwin: missing QuartzCore runtime dependency\n"); return 0 }
     }
   }
   return 1
@@ -203,7 +186,7 @@ fn darwin-app-byte(va: Int) -> Int {
   if va >= DARWIN-LIB-VA && va < DARWIN-STACK-VA {
     for idx in 0..DARWIN-PROVIDER-COUNT {
       let row = darwin-provider-rows + idx * 16
-      let offset = va - darwin-library-va(idx)
+      let offset = va - darwin-library-va[idx]
       if load64(row) != 0 && offset >= 0 && offset < max(4096, load32(row + 12)) { return load64(row) + offset }
     }
     return 0
@@ -390,7 +373,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
       let page = load64(row)
       if page != 0 {
         for i in 0..max(1, load32(row + 12) / 4096) {
-          domain-map-user-code(domain, darwin-library-va(idx) + i * 4096, page + i * 4096)
+          domain-map-user-code(domain, darwin-library-va[idx] + i * 4096, page + i * 4096)
         }
         store64(darwin-app-path + 4088, load64(darwin-app-path + 4088) | (1 << idx))
       }
