@@ -13,8 +13,10 @@ const DARWIN-LIB-VA = 0x50000000
 const DARWIN-PATH-VA = 0x4ffff000 // read-only page immediately before libSystem
 const DARWIN-COREGRAPHICS = 1
 const DARWIN-FOUNDATION = 2
+const DARWIN-LIBOBJC = 3
 const DARWIN-APPKIT = 4
 const DARWIN-APPLICATIONSERVICES = 6
+const DARWIN-COREFOUNDATION = 7
 const DARWIN-COMMONCRYPTO = 21
 const DARWIN-PROVIDER-COUNT = 22
 const DARWIN-STACK-VA = 0x60000000
@@ -47,10 +49,17 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
     let row = darwin-provider-rows + idx * 16
     if ordinal == load8(row + 8 + importer) {
       let address = darwin-provider-symbol(idx, name, len, importer)
+      if address != 0 { return address }
       // Search only the named umbrella's SDK re-export, not all loaded libraries.
-      if address == 0 && idx == 0 { return darwin-provider-symbol(DARWIN-COMMONCRYPTO, name, len, importer) }
-      if address == 0 && idx == DARWIN-APPLICATIONSERVICES { return darwin-provider-symbol(DARWIN-COREGRAPHICS, name, len, importer) }
-      return address
+      if idx == 0 { return darwin-provider-symbol(DARWIN-COMMONCRYPTO, name, len, importer) }
+      if idx == DARWIN-APPLICATIONSERVICES { return darwin-provider-symbol(DARWIN-COREGRAPHICS, name, len, importer) }
+      // The SDK exports NSArray from CoreFoundation. Use the same class as Foundation's search results.
+      if idx == DARWIN-COREFOUNDATION && load64(darwin-provider-rows + DARWIN-LIBOBJC * 16) != 0 {
+        if darwin-li-name(name, len, "_OBJC_CLASS_$_NSArray _OBJC_METACLASS_$_NSArray") != 0 {
+          return darwin-provider-symbol(DARWIN-FOUNDATION, name, len, importer)
+        }
+      }
+      return 0
     }
   }
   return 0
@@ -70,7 +79,7 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
       // AppKit's trailing in-page pointer slots require the Foundation NSString class.
       if idx == DARWIN-APPKIT && target >= 0xfe0 && target < 4096 && load64(darwin-provider-rows + DARWIN-FOUNDATION * 16) == 0 { return 0 }
       if idx == DARWIN-FOUNDATION {
-        let objc = load64(darwin-provider-rows + 3 * 16)
+        let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
         let needs = darwin-li-name(name, len, "_NSLog _NSSelectorFromString _NSStringFromClass _NSStringFromSelector")
         if needs != 0 && (objc == 0 || (needs >= 4 && (load32(objc + 4092) & 2) == 0)) { return 0 }
       }
@@ -200,10 +209,15 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
       serial-write-cstr(port, "darwin: missing runtime dependency: "); serial-write-cstr(port, darwin-library-names[idx]); serial-nl(port); return 0
     }
   }
-  // AppKit's class-only clients do not require its optional string provider.
-  if load64(darwin-provider-rows + DARWIN-APPKIT * 16) != 0 { darwin-load-provider(DARWIN-FOUNDATION) }
+  // AppKit strings and CoreFoundation's NSArray share the Foundation page.
+  // Do not pull an Objective-C runtime into C-only CoreFoundation packages.
+  let cf = load64(darwin-provider-rows + DARWIN-COREFOUNDATION * 16)
+  let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
+  if load64(darwin-provider-rows + DARWIN-APPKIT * 16) != 0 || (cf != 0 && objc != 0) {
+    darwin-load-provider(DARWIN-FOUNDATION)
+  }
   // Foundation functions that send messages need libobjc; NSInsetRect does not.
-  if load64(darwin-provider-rows + DARWIN-FOUNDATION * 16) != 0 { darwin-load-provider(3) }
+  if load64(darwin-provider-rows + DARWIN-FOUNDATION * 16) != 0 { darwin-load-provider(DARWIN-LIBOBJC) }
   return 1
 }
 

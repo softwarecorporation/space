@@ -489,8 +489,12 @@ its address. This does not select a font or render text. Foundation resolves
 from Foundation. At AppKit ordinal 1, lookups 53 and 54 resolve
 `_NSWorkspaceRecycleOperation` and `_NSWorkspaceWillPowerOffNotification`.
 Lookups 55 and 56 resolve the AppKit classes `NSAlert` and `NSApplication`.
-Lookup 57 asks CoreFoundation (ordinal 13) for `_OBJC_CLASS_$_NSArray` and
-gets no address; the existing Foundation export has a different owner. Space reports
+Lookup 57 resolves CoreFoundation's `_OBJC_CLASS_$_NSArray` (ordinal 13) to
+the same class used by Foundation's search-directory arrays. The [SDK array
+client](../fixtures/darwin-array-class/) binds both the class and metaclass
+without linking Foundation, checks their identities against runtime lookup,
+and initializes an empty array. Lookup 58, Foundation ordinal 2's
+`_OBJC_CLASS_$_NSAssertionHandler`, returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

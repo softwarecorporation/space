@@ -180,6 +180,13 @@ and 22 is packaged, the loader looks up unresolved ApplicationServices imports
 in 22's header. Missing 22 still permits AXValue-only clients; it cannot
 supply a CoreGraphics import. Neither this re-export nor reading a window
 level grants access to a window or the compositor.
+The macOS 10.12 SDK exports the NSArray class and metaclass at the
+CoreFoundation ordinal. Space implements both in its Foundation page (23).
+When CoreFoundation and libobjc are selected, the loader maps a valid packaged
+23 without assigning it an import ordinal. Only the two NSArray symbols use
+this fallback: runtime lookup and Foundation's own arrays see one class.
+Without 23 the imports fail. C-only CoreFoundation does not require either
+Objective-C provider.
 CommonCrypto (42, bit 21) maps up to 64 KiB RX at `0x500c0000` when packaged.
 The SDK re-exports `/usr/lib/system/libcommonCrypto.dylib` from libSystem.
 After a miss in libSystem, the loader checks this provider's export table using

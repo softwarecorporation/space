@@ -434,6 +434,14 @@ echo 'PASS: one Mach-O, standalone and renamed bundle paths; dyld API and apple 
 
 client="$SPACE_DIR/fixtures/darwin-main-bundle/main-bundle.macho"
 foundation=("$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc.bin")
+array_client="$SPACE_DIR/fixtures/darwin-array-class/array-class.macho"
+run_linked array-class "$array_client" 'darwinrun array\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+grep -A1 -xF 'CoreFoundation NSArray: PASS' "$SERIAL_LOG" | cmp - <(printf 'CoreFoundation NSArray: PASS\ndarwin: process exit 0\n')
+run_linked array-class-no-foundation "$array_client" 'darwinrun array\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun array$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun array' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+echo 'PASS: CoreFoundation NSArray class and metaclass match runtime lookup; missing implementation refuses binding'
+
 run_linked foundation-path "$client" 'darwinrun alias\n' "${foundation[@]}"
 grep -A1 -xF '/main-bundle.macho' "$SERIAL_LOG" | cmp - <(printf '/main-bundle.macho\ndarwin: process exit 0\n')
 bundle="$BUILD_DIR/Renamed 🚀.app"
