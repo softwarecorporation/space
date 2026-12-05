@@ -4,7 +4,9 @@ section .provider progbits alloc exec nowrite align=16
 default rel
 %include "darwin-objc-root-layout.inc"
 extern foundation_log
+extern foundation_search_paths
 global foundation_send, foundation_write_log, foundation_unsupported
+global empty_paths, local_paths, applications_path
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
 %macro foundation_keys 1
@@ -31,6 +33,8 @@ dd inset_name-$$, inset-$$
 dd log_name-$$, log_stub-$$
 dd bundle_export-$$, bundle_class-$$, bundle_meta_export-$$, bundle_meta-$$
 dd string_export-$$, string_class-$$, string_meta_export-$$, string_meta-$$
+dd paths_export-$$, paths_stub-$$
+dd array_export-$$, array_class-$$, array_meta_export-$$, array_meta-$$
 foundation_keys key_export
 exports_end:
 inset_name: db '_NSInsetRect',0
@@ -173,6 +177,33 @@ string_length:
 %endmacro
 foundation_keys key_object
 
+paths_export: db '_NSSearchPathForDirectoriesInDomains',0
+array_export: db '_OBJC_CLASS_$_NSArray',0
+array_meta_export: db '_OBJC_METACLASS_$_NSArray',0
+array_name: db 'NSArray',0
+foundation_class array, 24, array_methods, 0
+array_methods:
+    dd 24, 2
+    dq count_sel, length_type, array_count
+    dq at_sel, at_type, array_at
+count_sel: db 'count',0
+at_sel: db 'objectAtIndex:',0
+at_type: db '@24@0:8Q16',0
+applications_path: db '/Applications',0
+align 8, db 0
+applications_string: dq string_class, applications_path
+empty_paths: dq array_class, 0, 0
+local_paths: dq array_class, 1, applications_string
+array_count:
+    mov rax,[rdi+8]
+    ret
+array_at:
+    cmp rdx,[rdi+8]
+    jae foundation_unsupported
+    mov rax,[rdi+16+rdx*8]
+    ret
+
+paths_stub: jmp foundation_search_paths
 log_stub: jmp foundation_log
 foundation_send:
     mov r11d,0x50003ff0         ; libobjc's fixed guest dispatch trampoline

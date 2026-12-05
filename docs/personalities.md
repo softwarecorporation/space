@@ -248,6 +248,15 @@ guest stderr. Foundation accepts literal text, `%%` and `%@`. It sends
 conversions and bodies larger than 4095 UTF-8 bytes stop the guest with status
 127 before writing the line. No timestamp, host logging or log file is implied.
 
+[`NSSearchPathForDirectoriesInDomains`](../fixtures/darwin-search-dirs/) searches the activation's read-only
+namespace. A local `NSApplicationDirectory` or `NSAllApplicationsDirectory`
+search returns `/Applications` only when Darwin `access` finds that directory.
+No home or cache directory is provided; the result for a user cache search
+is an empty NSArray, not nil or a writable host path. Both results are
+immutable guest objects supporting `count` and `objectAtIndex:`. An invalid
+index stops the guest with status 127; Objective-C range exceptions and
+general-purpose Foundation collections are not implemented by this subset.
+
 The [NSView client](../fixtures/darwin-view/README.md) constructs two views,
 one an SDK-compiled subclass that calls `[super initWithFrame:]` as Spectacle's
 shortcut recorder does. It reads their frames by value and moves or resizes
@@ -423,8 +432,9 @@ import to a read-only `CGFloat` containing positive zero, as on macOS 27.2.
 The [SDK client](../fixtures/darwin-font-weight/) reads the value, not just
 its address. This does not select a font or render text. Foundation resolves
 `_NSLocalizedDescriptionKey`, `_NSLocalizedFailureReasonErrorKey`, `_NSLog`,
-`_NSOSStatusErrorDomain` and `_NSPOSIXErrorDomain`. The next Foundation import,
-`_NSSearchPathForDirectoriesInDomains`, returns no address. Space reports
+`_NSOSStatusErrorDomain`, `_NSPOSIXErrorDomain` and
+`_NSSearchPathForDirectoriesInDomains`. The next Foundation import,
+`_NSSelectorFromString`, returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

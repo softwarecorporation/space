@@ -1,10 +1,26 @@
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "darwin-fsref.h"
 
 extern uintptr_t foundation_send(const void *, const char *, ...);
 extern void foundation_unsupported(void) __attribute__((noreturn));
 extern void foundation_write_log(const char *, size_t);
+
+/* Direct PC-relative references: the flat guest image has no dynamic GOT. */
+extern __attribute__((visibility("hidden"))) const uintptr_t empty_paths[], local_paths[];
+extern __attribute__((visibility("hidden"))) const uint8_t applications_path[];
+
+const void *foundation_search_paths(unsigned long directory, unsigned long domains, char expand_tilde)
+{
+    enum { applications = 1, all_applications = 100, local_domain = 2 };
+    (void)expand_tilde; /* This namespace exposes no home-relative paths. */
+    if ((domains & local_domain) && (directory == applications || directory == all_applications)) {
+        uint8_t is_directory;
+        if (!bundle_kind(applications_path, &is_directory) && is_directory) return local_paths;
+    }
+    return empty_paths;
+}
 
 /* The byte count matters: an NSString, unlike a C string, can contain NUL. */
 static const char *utf8(const void *string, size_t *length)

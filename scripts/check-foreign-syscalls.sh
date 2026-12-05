@@ -450,6 +450,27 @@ run_linked foundation-keys "$SPACE_DIR/fixtures/darwin-foundation-keys/foundatio
 grep -A1 -xF 'Foundation keys: PASS' "$SERIAL_LOG" | cmp - <(printf 'Foundation keys: PASS\ndarwin: process exit 0\n')
 echo 'PASS: Foundation error domains, userInfo keys and file attributes have distinct, stable NSString values'
 
+search_client="$SPACE_DIR/fixtures/darwin-search-dirs/search-dirs.macho"
+search_bundle="$BUILD_DIR/Search.app"
+mkdir -p "$search_bundle/Contents/MacOS" "$search_bundle/Contents/Resources"
+cp "$search_client" "$search_bundle/Contents/MacOS/Probe"
+cp "$BUILD_DIR/Renamed.app/Contents/Info.plist" "$search_bundle/Contents/Info.plist"
+printf S > "$search_bundle/Contents/Resources/Marker"
+check_search_dirs() {
+  local label=$1 image=$2 mode=$3
+  shift 3
+  local -a path_line=()
+  if [[ $mode = selected ]]; then path_line=(/Applications); fi
+  run_linked "$label" "$image" "darwinrun dirs $mode bounds\ndarwinrun dirs $mode\n" "${foundation[@]}" "$@"
+  sed -n '/^space> darwinrun dirs /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    "space> darwinrun dirs $mode bounds" "${path_line[@]}" 'index at count' 'darwin: process exit 127' \
+    "space> darwinrun dirs $mode" "${path_line[@]}" 'search directories ok' 'darwin: process exit 0' 'space> halt')
+}
+check_search_dirs search-standalone "$search_client" empty
+check_search_dirs search-unselected "$search_bundle" empty
+check_search_dirs search-selected "$search_bundle" selected --bundle-resource Marker
+echo 'PASS: empty user caches; local /Applications leads to a readable selected resource only; indexing at count stops the guest'
+
 run_linked nslog "$SPACE_DIR/fixtures/darwin-nslog/nslog.macho" 'darwinrun log\ndarwinrun log unsupported\ndarwinrun log\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 log_lines=('nslog literal' 'nslog 100%: first | café | from-description | (null) | fifth | stack-six' 'darwin: process exit 0')
