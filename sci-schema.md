@@ -333,6 +333,9 @@ Selecting either ApplicationServices or CoreFoundation maps a separate private
 RW/NX page at `0x50008000`. Its 64 slots hold AXValue, immutable CFData and
 CFArray, Security digest transforms and empty Authorization Services objects. These
 guest values confer no rights. This page too is cleared on return.
+Kind 29's `kCFBooleanTrue` and `kCFBooleanFalse` exports are pointer variables
+in its RX page. Each points to a distinct immortal object on the same page;
+neither allocation nor a writable mapping is required for the constants.
 Carbon owns a separate RW/NX page at `0x5000a000` for guest-created event
 values. It is cleared on return and grants no access to Space input events.
 The 64 KiB launch stack still ends at `0x60010000` (exclusive). The following

@@ -6,7 +6,8 @@ extern literal_length, literal_unit, literal_utf8, literal_get_cstring, literal_
 extern data_create, array_create
 global literal_unsupported
 db 'SPDYLIB1'
-dd 0, 12
+dd 0, (exports_end-exports)/8
+exports:
 dd retain_name-$$, retain-$$, release_name-$$, release-$$
 dd type_id_name-$$, type_id-$$
 dd literal_export-$$, literal_class-$$
@@ -14,6 +15,9 @@ dd data_create_name-$$, data_create-$$, data_ptr_name-$$, data_ptr-$$
 dd data_len_name-$$, data_len-$$, data_type_id_name-$$, data_type_id-$$
 dd array_create_name-$$, array_create-$$, array_count_name-$$, array_count-$$
 dd array_at_name-$$, array_at-$$, array_type_name-$$, array_type-$$
+dd bool_type_name-$$, bool_type-$$, bool_get_name-$$, bool_get-$$
+dd true_name-$$, true_ref-$$, false_name-$$, false_ref-$$
+exports_end:
 retain_name:  db '_CFRetain',0
 release_name: db '_CFRelease',0
 type_id_name: db '_CFGetTypeID',0
@@ -26,12 +30,47 @@ array_create_name: db '_CFArrayCreate',0
 array_count_name: db '_CFArrayGetCount',0
 array_at_name: db '_CFArrayGetValueAtIndex',0
 array_type_name: db '_CFArrayGetTypeID',0
+bool_type_name: db '_CFBooleanGetTypeID',0
+bool_get_name: db '_CFBooleanGetValue',0
+true_name: db '_kCFBooleanTrue',0
+false_name: db '_kCFBooleanFalse',0
+
+; The SDK constants are pointer variables, not object addresses. These opaque
+; CF objects need neither writable slots nor an Objective-C class for C calls.
+align 8, db 0
+true_ref: dq bool_true
+false_ref: dq bool_false
+bool_true: dq 0
+bool_false: dq 0
+
+bool_type:
+    mov eax,0x43464231              ; process-local CFBoolean type ID
+    ret
+
+bool_get:
+    lea rcx,[rel bool_true]
+    cmp rdi,rcx
+    je .true
+    lea rcx,[rel bool_false]
+    cmp rdi,rcx
+    jne literal_unsupported          ; no Boolean value for an unknown object
+    xor eax,eax
+    ret
+.true:
+    mov eax,1
+    ret
 
 %include "darwin-axvalue.inc"
 
-; Recognize only the six object starts, and only while the loader maps the
-; provider. Do not follow an unknown guest pointer or write to its RX page.
-sc_string_type:
+; Compare identities without following caller pointers. SC's six strings
+; exist only when its provider is mapped; the Booleans belong to this page.
+immortal_type:
+    lea rcx,[rel bool_true]
+    cmp rdi,rcx
+    je bool_type
+    lea rcx,[rel bool_false]
+    cmp rdi,rcx
+    je bool_type
     xor eax,eax
     lea rcx,[rdi-DARWIN_SC_STRINGS]
     cmp rcx,6*16
@@ -48,10 +87,10 @@ retain:
     call cf_slot_tag
     test eax,eax
     jnz .slot
-    call sc_string_type
+    call immortal_type
     test eax,eax
     jz .done
-    mov rax,rdi                     ; immortal string, no count to update
+    mov rax,rdi                     ; immortal object, no count to update
     ret
 .slot:
     cmp qword [rdi+AX_REFS],-1
@@ -75,7 +114,7 @@ release:
 type_id:
     call cf_slot_tag
     test eax,eax
-    jz sc_string_type
+    jz immortal_type
     cmp eax,AX_LAST_TYPE
     ja .done                        ; non-AX tags are already CFTypeIDs
     mov eax,AX_TYPE_ID

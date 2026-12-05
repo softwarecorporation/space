@@ -255,6 +255,12 @@ Only the default allocator and null callbacks (or a version-zero table of
 null callbacks) are supported. Other requests return NULL. This supplies no
 `SecItemImport` implementation or key objects for Sparkle's verifier.
 
+CoreFoundation also exports the SDK's two Boolean constants. Their values
+are distinct, immutable references; neither uses a slot. `CFBooleanGetValue`
+accepts just those references. `CFRetain` and `CFRelease` do not change their
+lifetime. This is the C API, not Objective-C `NSNumber` bridging or a store
+of user preferences.
+
 The [Carbon client](../fixtures/darwin-carbon-event/README.md) creates a
 keyboard event, attaches a typed `EventHotKeyID`, and reads the direct object
 with `GetEventParameter` as Spectacle's shortcut handler does. Eight events can
@@ -320,11 +326,12 @@ STABS debugging records. Of 4,170 symbols, 3,889 are local, 15 are external
 definitions and 266 are imports. The binder reads only the import partition.
 It resolves four Authorization Services imports in Security, three `BZ2_bzRead*`
 imports in libbz2 and the three incremental SHA-1 functions re-exported by
-libSystem (ordinal 11). CoreFoundation (ordinal 13) supplies `_CFArrayGetCount`
-and `_CFArrayGetValueAtIndex`. Its next lookup, `_CFBooleanGetValue`, returns
-no address. Space reports `unsupported framework fixup or
-import` and returns to the shell before applying fixups or running any app
-code. An unverified package still fails framework inspection.
+libSystem (ordinal 11). CoreFoundation (ordinal 13) supplies `_CFArrayGetCount`,
+`_CFArrayGetValueAtIndex` and `_CFBooleanGetValue`. Its next lookup,
+`_CFPreferencesCopyAppValue`, returns no address. Space reports
+`unsupported framework fixup or import` and returns to the shell before
+applying fixups or running any app code. An unverified package still fails
+framework inspection.
 
 The [CommonCrypto SDK client](../fixtures/darwin-commoncrypto/README.md)
 interleaves two caller-owned digest contexts and checks the digest bytes,

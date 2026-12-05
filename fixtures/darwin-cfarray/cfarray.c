@@ -1,5 +1,6 @@
 #include <CoreFoundation/CFArray.h>
 #include <CoreFoundation/CFData.h>
+#include <CoreFoundation/CFNumber.h>
 #include <stdio.h>
 
 static int callback_calls;
@@ -36,9 +37,15 @@ static int matches(CFArrayRef array, const void **expected, CFIndex count) {
     return 1;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    (void)argv;
     CFArrayRef empty = CFArrayCreate(NULL, NULL, 0, NULL);
     if (!CFArrayGetTypeID() || !matches(empty, NULL, 0)) return 1;
+    if (argc > 1) {
+        /* Space terminates this guest; the SDK does not define this call. */
+        CFBooleanGetValue((CFBooleanRef)empty);
+        return 15;
+    }
     CFRelease(empty);
 
     char tokens[7];
@@ -47,6 +54,13 @@ int main(void) {
     const UInt8 byte = 0xa5;
     CFDataRef data = CFDataCreate(NULL, &byte, 1);
     if (!data || CFGetTypeID(data) == CFArrayGetTypeID()) return 2;
+    CFBooleanRef yes = kCFBooleanTrue, no = kCFBooleanFalse;
+    if (!yes || !no || yes == no) return 11;
+    CFTypeID boolean_type = CFBooleanGetTypeID();
+    if (!boolean_type || boolean_type == CFArrayGetTypeID() ||
+        boolean_type == CFGetTypeID(data)) return 12;
+    source[0] = yes;
+    source[1] = no;
     source[2] = source[5] = data;
     for (int i = 0; i < 6; ++i) expected[i] = source[i];
     static const CFArrayCallBacks invalid[] = {
@@ -84,11 +98,17 @@ int main(void) {
         if (!rest[i]) return 8;
     }
     if (CFArrayCreate(NULL, NULL, 0, NULL)) return 8;
+    if (CFRetain(yes) != yes || CFRetain(no) != no) return 13;
+    CFRelease(yes);
+    CFRelease(no);
+    if (CFGetTypeID(yes) != boolean_type || CFGetTypeID(no) != boolean_type ||
+        !CFBooleanGetValue(yes) || CFBooleanGetValue(no)) return 14;
+    if (CFArrayCreate(NULL, NULL, 0, NULL)) return 8;
     CFRelease(data);
     CFArrayRef last = CFArrayCreate(NULL, NULL, 0, NULL);
     if (!matches(last, NULL, 0)) return 9;
     CFRelease(holder);
     CFRelease(last);
     for (int i = 0; i < 62; ++i) CFRelease(rest[i]);
-    return puts("CFArray: PASS") < 0 ? 10 : 0;
+    return puts("CFArray + CFBoolean: PASS") < 0 ? 10 : 0;
 }
