@@ -3,6 +3,7 @@ package space.kernel
 // Borrow immutable SPBFILE1 entries. Each open owns an entry and a cursor.
 var darwin-bundle-first: Int = 0
 var darwin-bundle-end: Int = 0
+var darwin-bundle-query: Int = 0 // one bounded copy for this synchronous activation
 var darwin-bundle-files: [Int] = [0, 0]
 var darwin-bundle-offsets: [Int] = [0, 0]
 
@@ -28,18 +29,27 @@ fn darwin-bundle-prepare(rec: Int) -> Int {
     if memcmp(entry, "SPBFILE1", 8) != 0 { return 0 }
     let path-size = load32(entry + 8)
     let data-size = load32(entry + 12)
-    if path-size < 2 || path-size > 1024 || data-size < 0 || data-size > 262144 { return 0 }
+    if path-size < 3 || path-size > 1024 || data-size < 0 || data-size > 262144 { return 0 }
     if 16 + path-size + data-size > end - entry { return 0 }
     let path = entry + 16
     if load8(path) != 47 || load8(path + path-size - 1) != 0 { return 0 }
-    let i = 1
-    while i < path-size - 1 {
-      if load8(path + i) == 0 { return 0 }
-      i = i + 1
+    let start = 1
+    for i in 1..path-size {
+      let c = load8(path + i)
+      if c == 0 && i != path-size - 1 { return 0 }
+      if c == 47 || c == 0 {
+        if i == start || (i - start == 1 && load8(path + start) == 46) || (i - start == 2 && load16(path + start) == 0x2e2e) { return 0 }
+        start = i + 1
+      }
     }
     let prior = image
     while prior < entry {
-      if load32(prior + 8) == path-size && memcmp(prior + 16, path, path-size) == 0 { return 0 }
+      let n = min(load32(prior + 8), path-size) - 1
+      if memcmp(prior + 16, path, n) == 0 {
+        let a = load8(prior + 16 + n)
+        let b = load8(path + n)
+        if a == b || a == 47 || b == 47 { return 0 } // duplicate or file used as a directory
+      }
       prior = darwin-bundle-next(prior)
     }
     entry = darwin-bundle-next(entry)
@@ -50,40 +60,59 @@ fn darwin-bundle-prepare(rec: Int) -> Int {
   return 1
 }
 
-fn darwin-bundle-path-matches(pathva: Int, entry: Int) -> Int {
-  let size = load32(entry + 8)
+// Return an existing file entry, 1 for a selected file's ancestor directory,
+// or a negative Darwin errno. No directory listing or host lookup is involved.
+fn darwin-bundle-lookup(pathva: Int) -> Int {
+  if darwin-bundle-query == 0 { darwin-bundle-query = alloc(1024) }
   let pos = 0
-  while pos < size {
+  while pos < 1024 {
     let addr = pathva + pos
     if (domain-page-flags(darwin-app-domain, addr) & 5) != 5 { return DARWIN-EFAULT }
     let src = darwin-app-byte(addr)
     if src == 0 { return DARWIN-EFAULT }
-    let chunk = min(4096 - (addr & 4095), size - pos)
-    if memcmp(src, entry + 16 + pos, chunk) != 0 { return 0 }
-    pos = pos + chunk
+    let chunk = min(4096 - (addr & 4095), 1024 - pos)
+    let i = 0
+    while i < chunk && load8(src + i) != 0 { i = i + 1 }
+    memcpy(darwin-bundle-query + pos, src, i)
+    pos = pos + i
+    if i != chunk { break }
   }
-  return 1
+  if pos == 1024 { return DARWIN-ENAMETOOLONG }
+  if pos == 0 { return DARWIN-ENOENT }
+  let entry = darwin-bundle-first
+  while entry < darwin-bundle-end {
+    if pos < load32(entry + 8) && memcmp(darwin-bundle-query, entry + 16, pos) == 0 {
+      let next = load8(entry + 16 + pos)
+      if next == 0 { return entry }
+      if next == 47 || pos == 1 { return 1 }
+    }
+    entry = darwin-bundle-next(entry)
+  }
+  return DARWIN-ENOENT
+}
+
+fn darwin-bundle-access(pathva: Int, mode: Int) -> Int {
+  if (mode & 7) != mode { return DARWIN-EINVAL }
+  let entry = darwin-bundle-lookup(pathva)
+  if entry < 0 { return entry }
+  if (mode & 2) != 0 { return -30 } // EROFS
+  if (mode & 1) != 0 && entry != 1 { return DARWIN-EACCES } // only directories are searchable
+  return 0
 }
 
 fn darwin-bundle-open(pathva: Int, flags: Int) -> Int {
   // WRONLY/RDWR, APPEND, CREAT and TRUNC are never available here.
   if (flags & 0x60b) != 0 { return -30 } // EROFS
   if flags != 0 { return DARWIN-EINVAL }
-  let entry = darwin-bundle-first
-  while entry < darwin-bundle-end {
-    let match = darwin-bundle-path-matches(pathva, entry)
-    if match < 0 { return match }
-    if match == 1 {
-      for slot in 0..2 {
-        if darwin-bundle-files[slot] == 0 {
-          darwin-bundle-files[slot] = entry; darwin-bundle-offsets[slot] = 0; return 3 + slot
-        }
-      }
-      return -24 // EMFILE
+  let entry = darwin-bundle-lookup(pathva)
+  if entry < 0 { return entry }
+  if entry == 1 { return -21 } // EISDIR: no directory descriptors
+  for slot in 0..2 {
+    if darwin-bundle-files[slot] == 0 {
+      darwin-bundle-files[slot] = entry; darwin-bundle-offsets[slot] = 0; return 3 + slot
     }
-    entry = darwin-bundle-next(entry)
   }
-  return DARWIN-ENOENT
+  return -24 // EMFILE
 }
 
 fn darwin-bundle-read(fd: Int, va: Int, n: Int) -> Int {

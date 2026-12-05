@@ -482,6 +482,8 @@ grep -A1 -xF 'seek ok' "$SERIAL_LOG" | cmp - <(printf 'seek ok\ndarwin: process 
 echo 'PASS: 64-bit macOS bundle seeks, past-EOF reads and unchanged positions after refused seeks'
 
 cp "$SPACE_DIR/fixtures/darwin-fsref/fsref.macho" "$bundle/Contents/MacOS/Reader"
+printf 'ABCDEF\n' > "$bundle/Contents/Resources/Data"
+test -f "$bundle/Contents/Resources/Omitted"
 fsref_providers=("$libsystem" "29:$BUILD_DIR/corefoundation.bin" "31:$BUILD_DIR/coreservices.bin")
 run_linked bundle-fsref "$bundle" 'darwinrun fsref\ndarwinrun fsref\n' "${fsref_providers[@]}" --bundle-resource Data
 sed -n '/^space> darwinrun fsref$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
@@ -490,7 +492,7 @@ sed -n '/^space> darwinrun fsref$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pri
 run_linked bundle-fsref-unselected "$bundle" 'darwinrun fsref u\n' "${fsref_providers[@]}"
 sed -n '/^space> darwinrun fsref u$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'space> darwinrun fsref u' 'fsref unselected' 'darwin: process exit 0' 'space> halt')
-echo 'PASS: SDK FSRef and retained CFURL round-trip a declared bundle file; the same unselected path is refused'
+echo 'PASS: SDK FSRef and retained CFURL round-trip Data; Carbon distinguishes its parent, refuses copies without changes, and hides unselected files'
 
 cp "$SPACE_DIR/fixtures/darwin-stdio/stdio.macho" "$bundle/Contents/MacOS/Reader"
 printf '\000\245\101\377\012\176\200' > "$bundle/Contents/Resources/Data"

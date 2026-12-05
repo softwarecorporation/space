@@ -28,10 +28,7 @@ struct slot *uuid_create(const void *allocator)
 struct slot *url_from_ref(const void *allocator, const struct file_ref *ref)
 {
     struct slot *s;
-    if (allocator || !ref || !ref->length || ref->length > sizeof s->path ||
-        ref->path[0] != '/' || ref->path[ref->length]) return NULL;
-    for (unsigned i = 1; i < ref->length; ++i) if (!ref->path[i]) return NULL;
-    if (bundle_probe(ref->path)) return NULL;
+    if (allocator || !ref || ref->length > sizeof s->path || ref_kind(ref, NULL)) return NULL;
     s = take_slot(url_tag);
     if (s) {
         s->length = ref->length;

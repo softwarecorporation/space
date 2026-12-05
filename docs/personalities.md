@@ -289,14 +289,16 @@ into the caller's buffer using the same UTF-8 conversion as the Objective-C
 literal methods. ASCII output must be representable; both encodings need
 room for the terminator.
 
-The [FSRef client](../fixtures/darwin-fsref/) looks up an absolute packaged
-file with `FSPathMakeRef` (up to 78 path bytes). `CFURLCreateFromFSRef`
-checks the name against the same read-only namespace before copying it into
-a retained file URL (up to 48 path bytes, default allocator). A copied FSRef
-grants no access. Both lookups need one free bundle descriptor while probing;
-neither holds it open. `CFURLGetFileSystemRepresentation` copies the absolute
-path only when the output can also hold its NUL. Directories, including the
-user's Trash, are not provided. This Carbon API is a macOS contract, not UIKit.
+The [FSRef client](../fixtures/darwin-fsref/) looks up a selected file or
+its ancestor directory by exact absolute name (up to 78 path bytes). Neither
+`FSPathMakeRef` nor `FSPathMakeRefWithOptions` consumes a descriptor. The
+no-follow-leaf option sees the same entry: the package contains no symlink
+objects. `CFURLCreateFromFSRef` rechecks the name and copies up to 48 path
+bytes into a retained file URL. `CFURLGetFileSystemRepresentation` also needs
+space for the NUL. A copied FSRef grants no access. `FSCopyObjectSync` checks
+both references and refuses a regular file as a destination directory. A
+valid directory returns `wPrErr`: no name, contents or output FSRef is written.
+Only default copy options are supported. No user home or Trash is provided.
 
 The [Carbon client](../fixtures/darwin-carbon-event/README.md) creates a
 keyboard event, attaches a typed `EventHotKeyID`, and reads the direct object
@@ -374,8 +376,8 @@ CoreGraphics import. Both Sparkle call sites pass key 5 (floating) and use the
 signed result as the argument to `setLevel:`. The query returns 3; it does not
 order any Space windows. The provider supports the 21 public macOS 10.12 keys,
 using values measured on macOS 27.2. Keys outside that public range stop the
-guest rather than inventing a level. The next import, `_FSCopyObjectSync`
-from CoreServices (ordinal 14), returns no address. Space reports
+guest rather than inventing a level. CoreServices (ordinal 14) resolves
+`_FSCopyObjectSync`. Its next lookup, `_FSFindFolder`, returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

@@ -390,9 +390,13 @@ The record contains 1–64 consecutive entries, at most 524288 bytes total,
 with no inter-entry or trailing padding. Each starts with `SPBFILE1` (8
 bytes), two little-endian u32 lengths, the absolute UTF-8 guest path (first
 length, including NUL, at most 1024 bytes), then file contents (second
-length, 0–262144 bytes). Paths are unique. The Darwin personality validates
-the entire sequence before entry, then borrows its bytes for read-only opens
-of exact names. The record is neither a guest mapping nor a VFS mount.
+length, 0–262144 bytes). Paths are unique absolute file names with no empty,
+`.` or `..` components. A file cannot also be another entry's directory. The
+Darwin personality validates the entire sequence before entry. Read-only opens
+match files by exact name. `access` can query those files and their ancestor
+directories without allocating a descriptor; it cannot list directories,
+execute file contents or authorize a write. The record is neither a guest
+mapping nor a VFS mount.
 
 ## Example
 

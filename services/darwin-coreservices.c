@@ -4,18 +4,36 @@
 typedef const uint8_t *bytes;
 _Static_assert(sizeof(uintptr_t) == 8 && sizeof(unsigned long) == 8, "Darwin LP64");
 
-int32_t FSPathMakeRef(bytes path, struct file_ref *ref, uint8_t *directory)
+int32_t FSPathMakeRefWithOptions(bytes path, uint32_t options, struct file_ref *ref, uint8_t *directory)
 {
-    if (!ref || !path || *path != '/') return -50;
+    if (options > 1 || !ref || !path || *path != '/') return -50;
     unsigned n = 0;
     while (n < sizeof ref->path && path[n]) ++n;
     if (n == sizeof ref->path) return -37;
-    int status = bundle_probe(path);
+    int status = bundle_kind(path, directory);
     if (status) return status;
     ref->length = n;
     for (unsigned i = 0; i < sizeof ref->path; i++) ref->path[i] = i < n ? path[i] : 0;
-    if (directory) *directory = 0;
     return 0;
+}
+
+int32_t FSPathMakeRef(bytes path, struct file_ref *ref, uint8_t *directory)
+{
+    return FSPathMakeRefWithOptions(path, 0, ref, directory);
+}
+
+int32_t FSCopyObjectSync(const struct file_ref *source, const struct file_ref *dest,
+                         const void *name, struct file_ref *target, uint32_t options)
+{
+    (void)name; (void)target; /* No output reference until a file is created. */
+    if (!source || !dest || options) return -50;
+    int status = ref_kind(source, 0);
+    if (status) return status;
+    uint8_t directory;
+    status = ref_kind(dest, &directory);
+    if (status) return status;
+    if (!directory) return -120; /* dirNFErr */
+    return -44; /* wPrErr: the entire selected bundle namespace is read-only */
 }
 
 enum {

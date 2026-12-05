@@ -1,11 +1,17 @@
 .section .provider,"a",@progbits
 header:
     .ascii "SPDYLIB1"
-    .long 0, 2
+    .long 0, 4
     .long name - header, UCKeyTranslate - header
     .long path_ref - header, FSPathMakeRef - header
+    .long path_options - header, FSPathMakeRefWithOptions - header
+    .long copy_object - header, FSCopyObjectSync - header
 name:
     .asciz "_UCKeyTranslate"
 path_ref:
     .asciz "_FSPathMakeRef"
+path_options:
+    .asciz "_FSPathMakeRefWithOptions"
+copy_object:
+    .asciz "_FSCopyObjectSync"
 .section .note.GNU-stack,"",@progbits

@@ -1,15 +1,64 @@
 #include <CoreServices/CoreServices.h>
 #include <CoreFoundation/CFURL.h>
+#include <fcntl.h>
 #include <stdio.h>
+#include <string.h>
+#include <unistd.h>
 
-#define RESOURCES "/Applications/Reader.app/Contents/Resources/"
+#define CONTENTS "/Applications/Reader.app/Contents/"
+#define PARENT CONTENTS "Resources"
+#define RESOURCES PARENT "/"
 static const UInt8 expected[] = RESOURCES "Data";
+
+static int copy_refused(const FSRef *source, const FSRef *destination, OSStatus error) {
+    FSRef target, original;
+    memset(&original, 0xa5, sizeof(original));
+    target = original;
+    return FSCopyObjectSync(source, destination, CFSTR("Copy"), &target,
+                            kFSFileOperationDefaultOptions) == error &&
+           !memcmp(&target, &original, sizeof(target));
+}
+
+static int check_copy(void) {
+    int first = open((const char *)expected, O_RDONLY);
+    int second = open((const char *)expected, O_RDONLY);
+    if (first < 0 || second < 0 || first == second) return 12;
+
+    FSRef data, leaf, parent;
+    Boolean directory = true;
+    if (FSPathMakeRefWithOptions(expected, kFSPathMakeRefDefaultOptions, &data, &directory) ||
+        directory) return 13;
+    directory = true;
+    if (FSPathMakeRefWithOptions(expected, kFSPathMakeRefDoNotFollowLeafSymlink, &leaf, &directory) ||
+        directory || memcmp(&data, &leaf, sizeof(data))) return 14;
+    if (FSPathMakeRefWithOptions((const UInt8 *)PARENT, kFSPathMakeRefDefaultOptions,
+                                 &parent, &directory) || !directory) return 15;
+    if (FSPathMakeRefWithOptions((const UInt8 *)RESOURCES "Omitted", kFSPathMakeRefDefaultOptions,
+                                 &leaf, NULL) != fnfErr ||
+        FSPathMakeRefWithOptions((const UInt8 *)CONTENTS "Resource", kFSPathMakeRefDefaultOptions,
+                                 &leaf, NULL) != fnfErr) return 16;
+
+    if (!copy_refused(&data, &parent, wPrErr)) return 17;
+    if (!copy_refused(&data, &data, dirNFErr)) return 18;
+    if (!copy_refused(NULL, &parent, paramErr) || !copy_refused(&data, NULL, paramErr)) return 19;
+
+    if (close(first) || close(second)) return 20;
+    if (FSPathMakeRef((const UInt8 *)RESOURCES "Copy", &leaf, NULL) != fnfErr ||
+        open(RESOURCES "Copy", O_RDONLY) >= 0) return 21;
+    int fd = open((const char *)expected, O_RDONLY);
+    char contents[8];
+    if (fd < 0 || read(fd, contents, sizeof(contents)) != 7 ||
+        memcmp(contents, "ABCDEF\n", 7) || close(fd)) return 22;
+    return 0;
+}
 
 int main(int argc, char **argv) {
     FSRef ref;
     if (FSPathMakeRef((const UInt8 *)RESOURCES "No", &ref, NULL) != fnfErr) return 1;
     if (argc == 2 && argv[1][0] == 'u' && argv[1][1] == 0) {
         if (FSPathMakeRef(expected, &ref, NULL) != fnfErr) return 2;
+        if (FSPathMakeRefWithOptions(expected, kFSPathMakeRefDoNotFollowLeafSymlink,
+                                     &ref, NULL) != fnfErr) return 11;
         return puts("fsref unselected") < 0;
     }
     if (argc != 1) return 3;
@@ -37,5 +86,7 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i < sizeof(expected); ++i)
         if (output[i + 1] != expected[i]) return 10;
     CFRelease(retained);
+    int status = check_copy();
+    if (status) return status;
     return puts("fsref ok") < 0;
 }
