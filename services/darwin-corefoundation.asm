@@ -7,6 +7,7 @@ extern data_create, array_create
 extern prefs_copy, prefs_set
 extern cf_cstring_ptr, cf_copy_cstring
 extern url_from_ref, url_get_path
+extern uuid_create
 global literal_unsupported, literal_class, retain, release, bool_true, bool_false
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
@@ -25,7 +26,11 @@ dd prefs_sync_name-$$, prefs_sync-$$
 dd cstring_ptr_name-$$, cf_cstring_ptr-$$, copy_cstring_name-$$, cf_copy_cstring-$$
 dd user_name-$$, user_ref-$$, host_name-$$, host_ref-$$
 dd url_create_name-$$, url_from_ref-$$, url_path_name-$$, url_get_path-$$, url_type_name-$$, url_type-$$
+dd uuid_create_name-$$, uuid_create-$$, uuid_bytes_name-$$, uuid_bytes-$$, uuid_type_name-$$, uuid_type-$$
 exports_end:
+uuid_create_name: db '_CFUUIDCreate',0
+uuid_bytes_name: db '_CFUUIDGetUUIDBytes',0
+uuid_type_name: db '_CFUUIDGetTypeID',0
 url_create_name: db '_CFURLCreateFromFSRef',0
 url_path_name: db '_CFURLGetFileSystemRepresentation',0
 url_type_name: db '_CFURLGetTypeID',0
@@ -176,6 +181,19 @@ array_type:
 
 url_type:
     mov eax,CF_URL_TYPE_ID
+    ret
+
+uuid_type:
+    mov eax,CF_UUID_TYPE_ID
+    ret
+
+; Darwin x86_64 returns the two eightbytes of CFUUIDBytes in rax and rdx.
+uuid_bytes:
+    call cf_slot_tag
+    cmp eax,CF_UUID_TYPE_ID
+    jne literal_unsupported
+    mov rax,[rdi+AX_DATA]
+    mov rdx,[rdi+AX_DATA+8]
     ret
 
 array_at:

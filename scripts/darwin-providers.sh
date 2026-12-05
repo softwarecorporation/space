@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Build Space's guest libraries and return their boot records in darwin_providers.
 build_darwin_providers() {
-  local out=$1 services spec name src base abi pic
+  local out=$1 services spec name src base abi pic opt
   services="$(dirname "${BASH_SOURCE[0]}")/../services"
   darwin_providers=()
   for spec in 21:libsystem 22:coregraphics 23:foundation 24:libobjc 27:appkit \
               28:applicationservices 29:corefoundation 30:carbon 31:coreservices 33:quartzcore 35:iokit 40:systemconfiguration 41:webkit; do
     name=${spec#*:}
     src="$services/darwin-$name"
-    base=
+    base=; opt=-Os
     case "$name" in
       libsystem) base=0 ;; # position-independent entry and export offsets
-      corefoundation) base=0x50007000 ;;
+      corefoundation) base=0x50007000; opt=-Oz ;; # one RX page before the private CF slots
       carbon) base=0x50009000 ;;
       coreservices) base=0x5000b000 ;;
       iokit) base=0x5004d000 ;;
@@ -22,7 +22,7 @@ build_darwin_providers() {
         "${NASM:-nasm}" -I "$services/" -f elf64 "$src.asm" -o "$out/$name-abi.o"
         abi="$out/$name-abi.o"; pic=-fpie
       fi
-      "${CLANG:-clang}" -target x86_64-linux-gnu -fuse-ld=bfd -std=c11 -Os -Wall -Wextra -Werror \
+      "${CLANG:-clang}" -target x86_64-linux-gnu -fuse-ld=bfd -std=c11 "$opt" -Wall -Wextra -Werror \
         -ffreestanding "$pic" -fno-stack-protector -mno-red-zone -nostdlib -static \
         -Wl,"--build-id=none,--defsym,provider_base=$base,-T,$services/darwin-provider.ld" \
         "$abi" "$src.c" -o "$out/$name.bin"

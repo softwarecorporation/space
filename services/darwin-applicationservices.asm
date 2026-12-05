@@ -19,6 +19,15 @@ get_name:     db '_AXValueGetValue',0
 ; AXError. CGFloat and CFIndex are 8 bytes in this ABI; AXError is SInt32.
 sizes: db 0,16,16,32,16,4
 
+; Never use a non-AX tag as an index into the AX payload size table.
+ax_slot_type:
+    call cf_slot_tag
+    cmp eax,AX_LAST_TYPE
+    jbe .done
+    xor eax,eax
+.done:
+    ret
+
 type_id:
     mov eax,AX_TYPE_ID
     ret

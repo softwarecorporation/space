@@ -260,6 +260,13 @@ are distinct, immutable references; neither uses a slot. `CFBooleanGetValue`
 accepts just those references. `CFRetain` and `CFRelease` do not change their
 lifetime. This does not implement Objective-C `NSNumber` bridging.
 
+`CFUUIDCreate(NULL)` creates a version 4 UUID from two CPU random words in
+guest user mode. The [SDK client](../fixtures/darwin-uuid/README.md) reads
+its 16 bytes with `CFUUIDGetUUIDBytes` and retains the value across slot
+reuse. No kernel call or new grant is needed. If RDRAND is unavailable,
+bounded retries fail, the pool is full, or the allocator is not the default,
+creation returns NULL. UUID-to-string conversion is not implemented.
+
 The [preferences client](../fixtures/darwin-preferences/README.md) sets,
 copies and removes pending Boolean or immutable CFData values. Each key is
 scoped to an explicit application ID within one activation. Keys and IDs
@@ -354,8 +361,9 @@ imports in libbz2 and the three incremental SHA-1 functions re-exported by
 libSystem (ordinal 11). CoreFoundation (ordinal 13) supplies `_CFArrayGetCount`,
 `_CFArrayGetValueAtIndex`, `_CFBooleanGetValue`, `_CFPreferencesCopyAppValue`,
 `_CFPreferencesSetValue` and `_CFPreferencesSynchronize`. The binder then
-resolves `_CFRelease`, `_CFRetain`, `_CFStringGetCStringPtr` and
-`_CFURLCreateFromFSRef`. Its next lookup, `_CFUUIDCreate`, returns no address. Space reports
+resolves `_CFRelease`, `_CFRetain`, `_CFStringGetCStringPtr`,
+`_CFURLCreateFromFSRef` and `_CFUUIDCreate`. Its next lookup,
+`_CFUUIDCreateString`, returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

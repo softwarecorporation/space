@@ -16,6 +16,7 @@ CF_DATA_CAP   equ 32
 CF_ARRAY_TYPE_ID equ 0x43464131
 CF_ARRAY_CAP  equ (AX_SLOT_SIZE-AX_DATA)/8
 CF_URL_TYPE_ID equ 0x55524c31
+CF_UUID_TYPE_ID equ 0x55554931
 SEC_DIGEST_TYPE_ID equ 0x53445431   ; Security digest transform owns inline state, no child refs
 
 ; Check the entire pointer and exact slot boundary *before* reading its header.
@@ -34,6 +35,8 @@ cf_slot_tag:
     jbe .done
     cmp eax,SEC_DIGEST_TYPE_ID
     je .done
+    cmp eax,CF_UUID_TYPE_ID
+    je .done
     cmp eax,CF_URL_TYPE_ID
     jne .array
     cmp dword [rdi+CF_DATA_LEN],AX_SLOT_SIZE-AX_DATA
@@ -51,16 +54,6 @@ cf_slot_tag:
     cmp dword [rdi+CF_DATA_LEN],CF_DATA_CAP
     jbe .done
 .invalid:
-    xor eax,eax
-.done:
-    ret
-
-; ApplicationServices exports this as AXValueGetType. Never use a non-AX tag
-; as an AXValueType or as an index into the AX payload size table.
-ax_slot_type:
-    call cf_slot_tag
-    cmp eax,AX_LAST_TYPE
-    jbe .done
     xor eax,eax
 .done:
     ret

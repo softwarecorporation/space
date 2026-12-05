@@ -331,7 +331,7 @@ libobjc also maps a private RW/NX object page at
 delegate slot persists into the next activation.
 Selecting either ApplicationServices or CoreFoundation maps a separate private
 RW/NX page at `0x50008000`. Its 64 slots hold AXValue, immutable CFData,
-CFArray, file URLs, Security digest transforms and empty Authorization Services objects. These
+CFArray, file URLs, UUIDs, Security digest transforms and empty Authorization Services objects. These
 guest values confer no rights. This page too is cleared on return.
 Kind 29's `kCFBooleanTrue` and `kCFBooleanFalse` exports are pointer variables
 in its RX page. Each points to a distinct immortal object on the same page;

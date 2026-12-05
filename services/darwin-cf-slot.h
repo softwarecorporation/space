@@ -4,7 +4,7 @@
 /* Process-local pool shared with darwin-axvalue.inc. Authorization refs are not CF types. */
 enum { slot_base = 0x50008000, data_tag = 0x43464431, array_tag = 0x43464131,
        digest_tag = 0x53445431, auth_tag = 0x41555231, rights_tag = 0x41555331,
-       url_tag = 0x55524c31, max_input = 32, max_values = 6 };
+       url_tag = 0x55524c31, uuid_tag = 0x55554931, max_input = 32, max_values = 6 };
 struct item_set { uint32_t count; void *items; };
 struct preference { const struct literal *key, *app; const void *value; };
 struct slot {

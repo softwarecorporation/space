@@ -597,6 +597,18 @@ grep -E '^CFData:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'CFData: PASS' 'darwin: process exit 0' 'CFData: PASS' 'darwin: process exit 0')
 echo 'PASS: SDK client retains immutable CFData across AXValue allocation and data-slot reuse'
 
+uuid="$SPACE_DIR/fixtures/darwin-uuid/uuid.macho"
+linked_cpu=Nehalem,+rdrand run_linked uuid "$uuid" 'darwinrun uuid\ndarwinrun uuid\n' \
+  "$libsystem" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun uuid$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun uuid' 'CFUUID: PASS' 'darwin: process exit 0' \
+  'space> darwinrun uuid' 'CFUUID: PASS' 'darwin: process exit 0' 'space> halt')
+linked_cpu=Nehalem,-rdrand run_linked uuid-no-rng "$uuid" 'darwinrun uuid n\n' \
+  "$libsystem" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun uuid n$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun uuid n' 'CFUUID: no RNG; CFData ok' 'darwin: process exit 0' 'space> halt')
+echo 'PASS: distinct v4 UUIDs retain their bytes across slot reuse; without RDRAND creation returns NULL and CFData still works'
+
 run_linked cfarray "$SPACE_DIR/fixtures/darwin-cfarray/cfarray.macho" 'darwinrun array\ndarwinrun array wrong-type\ndarwinrun array\n' \
   "$libsystem" "29:$BUILD_DIR/corefoundation.bin"
 sed -n '/^space> darwinrun array$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
