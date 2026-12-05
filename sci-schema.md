@@ -336,6 +336,10 @@ guest values confer no rights. This page too is cleared on return.
 Kind 29's `kCFBooleanTrue` and `kCFBooleanFalse` exports are pointer variables
 in its RX page. Each points to a distinct immortal object on the same page;
 neither allocation nor a writable mapping is required for the constants.
+Pending preferences share the existing 64-slot pool. Each internal entry
+references two immutable image literals (key and application ID) and owns
+one retain on its value. An entry is not a CF object. Removal frees the slot;
+activation teardown clears all entries without writing to a host store.
 Carbon owns a separate RW/NX page at `0x5000a000` for guest-created event
 values. It is cleared on return and grants no access to Space input events.
 The 64 KiB launch stack still ends at `0x60010000` (exclusive). The following

@@ -59,6 +59,68 @@ uint16_t literal_unit(const struct literal *s, const void *sel, size_t i)
     return wide(s) ? ((const uint16_t *)s->data)[i] : ((const uint8_t *)s->data)[i];
 }
 
+/* These are addresses in the same provider page, not imported GOT slots. */
+extern const char literal_class[] __attribute__((visibility("hidden"))),
+                  bool_true[] __attribute__((visibility("hidden"))),
+                  bool_false[] __attribute__((visibility("hidden")));
+extern const void *retain(const void *value);
+extern void release(const void *value);
+
+static int same_string(const struct literal *a, const struct literal *b)
+{
+    if (a == b) return 1;
+    if (a->units != b->units) return 0;
+    for (size_t i = 0; i < a->units; ++i)
+        if (literal_unit(a, NULL, i) != literal_unit(b, NULL, i)) return 0;
+    return 1;
+}
+
+/* A pending preference lives only in this activation. Its key and app are
+ * compiler literals (image lifetime); its value has a separate owned retain. */
+enum { pref_tag = 0x50524631 }; /* internal slot, not a CFTypeID */
+
+static struct slot *preference(const struct literal *key, const struct literal *app)
+{
+    if (!key || key->isa != literal_class || !app || app->isa != literal_class) literal_unsupported();
+    wide(key);
+    wide(app);
+    for (unsigned i = 0; i < 64; ++i) {
+        struct slot *s = (struct slot *)(uintptr_t)slot_base + i;
+        if (s->refs && s->tag == pref_tag && same_string(s->pref.key, key) && same_string(s->pref.app, app))
+            return s;
+    }
+    return NULL;
+}
+
+const void *prefs_copy(const struct literal *key, const struct literal *app)
+{
+    struct slot *s = preference(key, app);
+    if (!s) return NULL;
+    const void *copy = retain(s->pref.value);
+    if (!copy) literal_unsupported();
+    return copy;
+}
+
+void prefs_set(const struct literal *key, const void *value, const struct literal *app)
+{
+    struct slot *s = preference(key, app);
+    if (value) {
+        if ((value != bool_true && value != bool_false && !live_slot(value, data_tag)) || !retain(value))
+            literal_unsupported();
+        if (!s) {
+            s = take_slot(pref_tag);
+            if (!s) literal_unsupported();
+            s->pref = (struct preference){key, app, value};
+            return;
+        }
+    }
+    if (s) {
+        release(s->pref.value);
+        s->pref.value = value;
+        if (!value) s->refs = 0;
+    }
+}
+
 /* Return byte count including the terminator, or zero if unrepresentable.
  * Embedded NULs are units of the input, not terminators. */
 static size_t encode(const struct literal *s, uint8_t *buf, size_t cap)

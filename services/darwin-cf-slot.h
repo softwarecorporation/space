@@ -6,11 +6,12 @@ enum { slot_base = 0x50008000, data_tag = 0x43464431, array_tag = 0x43464131,
        digest_tag = 0x53445431, auth_tag = 0x41555231, rights_tag = 0x41555331,
        max_input = 32, max_values = 6 };
 struct item_set { uint32_t count; void *items; };
+struct preference { const struct literal *key, *app; const void *value; };
 struct slot {
     uint64_t refs;
     uint32_t tag;
     int32_t length; /* digest: -1 unset, 0..32 ready, -2 executed */
-    union { uint8_t input[max_input]; struct item_set rights; const void *values[max_values]; };
+    union { uint8_t input[max_input]; struct item_set rights; const void *values[max_values]; struct preference pref; };
 };
 _Static_assert(sizeof(struct slot) == 64 && offsetof(struct slot, input) == 16, "guest slot ABI");
 

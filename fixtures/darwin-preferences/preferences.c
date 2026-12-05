@@ -1,0 +1,75 @@
+#include <CoreFoundation/CFData.h>
+#include <CoreFoundation/CFNumber.h>
+#include <CoreFoundation/CFPreferences.h>
+#include <stdio.h>
+#include <string.h>
+
+static void set(CFStringRef key, CFPropertyListRef value, CFStringRef app) {
+    CFPreferencesSetValue(key, value, app, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+}
+
+static int boolean_is(CFStringRef key, CFStringRef app, CFBooleanRef expected) {
+    CFPropertyListRef copy = CFPreferencesCopyAppValue(key, app);
+    if (!copy) return 0;
+    int matches = copy == expected;
+    CFRelease(copy);
+    return matches;
+}
+
+static int data_is(CFDataRef data, UInt8 byte) {
+    if (!data || CFGetTypeID(data) != CFDataGetTypeID() || CFDataGetLength(data) != 1) return 0;
+    const UInt8 *p = CFDataGetBytePtr(data);
+    return p && p[0] == byte;
+}
+
+int main(int argc, char **argv) {
+    CFStringRef app = CFSTR("org.space.preferences.a"), other = CFSTR("org.space.preferences.b");
+    CFStringRef key = CFSTR("enabled"), detail = CFSTR("details");
+    if (argc == 2 && strcmp(argv[1], "wrong-user") == 0) {
+        puts("CFPreferences: trying named user");
+        CFPreferencesSetValue(key, kCFBooleanTrue, app, CFSTR("guest"), kCFPreferencesAnyHost);
+        return 11;
+    }
+    if (argc == 2 && strcmp(argv[1], "wrong-host") == 0) {
+        puts("CFPreferences: trying named host");
+        CFPreferencesSetValue(key, kCFBooleanTrue, app, kCFPreferencesCurrentUser, CFSTR("localhost"));
+        return 12;
+    }
+    if (argc != 1) return 64;
+    if (CFPreferencesCopyAppValue(key, app) || CFPreferencesCopyAppValue(key, other) ||
+        CFPreferencesCopyAppValue(detail, app)) return 1;
+
+    set(key, kCFBooleanTrue, app);
+    if (!boolean_is(key, app, kCFBooleanTrue) || CFPreferencesCopyAppValue(key, other) ||
+        CFPreferencesCopyAppValue(detail, app)) return 2;
+    set(key, kCFBooleanFalse, app);
+    set(key, kCFBooleanTrue, other);
+    if (!boolean_is(key, app, kCFBooleanFalse) || !boolean_is(key, other, kCFBooleanTrue)) return 3;
+
+    UInt8 byte = 0xa5;
+    CFDataRef source = CFDataCreate(NULL, &byte, 1);
+    if (!source) return 4;
+    set(detail, source, app);
+    CFRelease(source);
+    CFDataRef original = CFPreferencesCopyAppValue(detail, app);
+    if (!data_is(original, 0xa5)) return 5;
+
+    /* More iterations than CF slots: replacing and deleting must release the
+       table's old value, but neither may consume the caller's Copy reference. */
+    for (int i = 0; i < 128; ++i) {
+        byte = (UInt8)i;
+        source = CFDataCreate(NULL, &byte, 1);
+        if (!source) return 6;
+        set(detail, source, app);
+        CFRelease(source);
+        CFDataRef current = CFPreferencesCopyAppValue(detail, app);
+        set(detail, NULL, app);
+        if (CFPreferencesCopyAppValue(detail, app) || !data_is(current, byte) ||
+            !data_is(original, 0xa5)) return 7;
+        CFRelease(current);
+    }
+    CFRelease(original);
+    if (!boolean_is(key, app, kCFBooleanFalse) || !boolean_is(key, other, kCFBooleanTrue)) return 8;
+    /* Leave both domains populated. The next normal launch must find neither. */
+    return puts("CFPreferences: PASS") < 0 ? 9 : 0;
+}

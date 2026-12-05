@@ -594,6 +594,17 @@ sed -n '/^space> darwinrun array$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pri
   'space> darwinrun array' 'CFArray + CFBoolean: PASS' 'darwin: process exit 0' 'space> halt')
 echo 'PASS: borrowed CFArray elements and Boolean singletons survive slot exhaustion; wrong-type Boolean read exits 127, then relaunch succeeds'
 
+run_linked preferences "$SPACE_DIR/fixtures/darwin-preferences/preferences.macho" \
+  'darwinrun prefs\ndarwinrun prefs\ndarwinrun prefs wrong-user\ndarwinrun prefs wrong-host\ndarwinrun prefs\n' \
+  "$libsystem" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun prefs$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun prefs' 'CFPreferences: PASS' 'darwin: process exit 0' \
+  'space> darwinrun prefs' 'CFPreferences: PASS' 'darwin: process exit 0' \
+  'space> darwinrun prefs wrong-user' 'CFPreferences: trying named user' 'darwin: process exit 127' \
+  'space> darwinrun prefs wrong-host' 'CFPreferences: trying named host' 'darwin: process exit 127' \
+  'space> darwinrun prefs' 'CFPreferences: PASS' 'darwin: process exit 0' 'space> halt')
+echo 'PASS: per-launch CFPreferences preserves Boolean and CFData ownership by key/domain; unsupported user and host each exit 127'
+
 crypto="$SPACE_DIR/fixtures/darwin-commoncrypto"
 check_sha1_refused() {
   sed -n '/^space> darwinrun sha1$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \

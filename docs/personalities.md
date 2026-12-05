@@ -258,8 +258,16 @@ null callbacks) are supported. Other requests return NULL. This supplies no
 CoreFoundation also exports the SDK's two Boolean constants. Their values
 are distinct, immutable references; neither uses a slot. `CFBooleanGetValue`
 accepts just those references. `CFRetain` and `CFRelease` do not change their
-lifetime. This is the C API, not Objective-C `NSNumber` bridging or a store
-of user preferences.
+lifetime. This does not implement Objective-C `NSNumber` bridging.
+
+The [preferences client](../fixtures/darwin-preferences/README.md) sets,
+copies and removes pending Boolean or immutable CFData values. Each key is
+scoped to an explicit application ID within one activation. Keys and IDs
+must be compiler constant strings; lookup compares UTF-16 code units, not
+addresses. Only `kCFPreferencesCurrentUser` and `kCFPreferencesAnyHost` are
+supported. A copy retains the value independently of the entry. The guest
+cannot read another process's preferences, and changes do not survive
+relaunch. There is no persistent preference store or synchronization yet.
 
 The [Carbon client](../fixtures/darwin-carbon-event/README.md) creates a
 keyboard event, attaches a typed `EventHotKeyID`, and reads the direct object
@@ -327,8 +335,9 @@ definitions and 266 are imports. The binder reads only the import partition.
 It resolves four Authorization Services imports in Security, three `BZ2_bzRead*`
 imports in libbz2 and the three incremental SHA-1 functions re-exported by
 libSystem (ordinal 11). CoreFoundation (ordinal 13) supplies `_CFArrayGetCount`,
-`_CFArrayGetValueAtIndex` and `_CFBooleanGetValue`. Its next lookup,
-`_CFPreferencesCopyAppValue`, returns no address. Space reports
+`_CFArrayGetValueAtIndex`, `_CFBooleanGetValue`, `_CFPreferencesCopyAppValue`
+and `_CFPreferencesSetValue`. Its next lookup, `_CFPreferencesSynchronize`,
+returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

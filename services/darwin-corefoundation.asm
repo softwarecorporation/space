@@ -4,7 +4,8 @@ section .provider progbits alloc exec nowrite align=16
 %include "darwin-objc-root-layout.inc"
 extern literal_length, literal_unit, literal_utf8, literal_get_cstring, literal_byte_length
 extern data_create, array_create
-global literal_unsupported
+extern prefs_copy, prefs_set
+global literal_unsupported, literal_class, retain, release, bool_true, bool_false
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
 exports:
@@ -17,6 +18,8 @@ dd array_create_name-$$, array_create-$$, array_count_name-$$, array_count-$$
 dd array_at_name-$$, array_at-$$, array_type_name-$$, array_type-$$
 dd bool_type_name-$$, bool_type-$$, bool_get_name-$$, bool_get-$$
 dd true_name-$$, true_ref-$$, false_name-$$, false_ref-$$
+dd prefs_copy_name-$$, prefs_copy-$$, prefs_set_name-$$, prefs_set_scoped-$$
+dd user_name-$$, user_ref-$$, host_name-$$, host_ref-$$
 exports_end:
 retain_name:  db '_CFRetain',0
 release_name: db '_CFRelease',0
@@ -34,6 +37,28 @@ bool_type_name: db '_CFBooleanGetTypeID',0
 bool_get_name: db '_CFBooleanGetValue',0
 true_name: db '_kCFBooleanTrue',0
 false_name: db '_kCFBooleanFalse',0
+prefs_copy_name: db '_CFPreferencesCopyAppValue',0
+prefs_set_name: db '_CFPreferencesSetValue',0
+; The ASCII payload is the export name without Darwin's leading underscore.
+user_name: db '_kCFPreferencesCurrentUser',0
+user_end:
+host_name: db '_kCFPreferencesAnyHost',0
+host_end:
+
+align 8, db 0
+user_ref: dq user_string
+host_ref: dq host_string
+user_string: dq literal_class, 0x7c8, user_name+1, user_end-user_name-2
+host_string: dq literal_class, 0x7c8, host_name+1, host_end-host_name-2
+
+prefs_set_scoped:
+    lea rax,[rel user_string]
+    cmp rcx,rax
+    jne literal_unsupported
+    lea rax,[rel host_string]
+    cmp r8,rax
+    jne literal_unsupported
+    jmp prefs_set
 
 ; The SDK constants are pointer variables, not object addresses. These opaque
 ; CF objects need neither writable slots nor an Objective-C class for C calls.
@@ -71,6 +96,12 @@ immortal_type:
     lea rcx,[rel bool_false]
     cmp rdi,rcx
     je bool_type
+    lea rcx,[rel user_string]
+    cmp rdi,rcx
+    je .string
+    lea rcx,[rel host_string]
+    cmp rdi,rcx
+    je .string
     xor eax,eax
     lea rcx,[rdi-DARWIN_SC_STRINGS]
     cmp rcx,6*16
@@ -79,6 +110,7 @@ immortal_type:
     jnz .done
     bt qword [abs 0x4ffffff8],19
     jnc .done
+.string:
     mov eax,0x53545231              ; opaque guest string type ID
 .done:
     ret
