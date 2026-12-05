@@ -74,15 +74,16 @@ fn darwin-fixup-imports(image: Int, plan: Int, importer: Int) -> Int {
   let tail = image + load32(sym + 8) + load32(dysym + 24) * 16
   for i in 0..imports {
     let entry = tail + i * 16
-    if (load8(entry + 6) & 0x40) != 0 { return -1 } // weak reference
     let name = strings + load32(entry)
     let len = darwin-fixup-name(name, end)
+    // A present weak import uses its ordinary provider address. Missing
+    // imports (including weak ones) remain outside this loader's contract.
     if len <= 0 || darwin-ordinal-symbol(load8(entry + 7), name, len, importer) <= 0 { return -1 }
   }
   return imports
 }
 
-fn darwin-fixup-import-index(image: Int, sym: Int, imports: Int, ordinal: Int, name: Int, len: Int) -> Int {
+fn darwin-fixup-import-index(image: Int, sym: Int, imports: Int, ordinal: Int, name: Int, len: Int, weak: Int) -> Int {
   if sym == 0 { return -1 }
   let tail = image + load32(sym + 8) + (load32(sym + 12) - imports) * 16
   let base = image + load32(sym + 16)
@@ -91,7 +92,7 @@ fn darwin-fixup-import-index(image: Int, sym: Int, imports: Int, ordinal: Int, n
   while i < imports {
     let entry = tail + 16 * i
     let p = base + load32(entry)
-    if load8(entry + 7) == ordinal && p <= end - len - 1 && darwin-fixup-equal(p, name, len + 1) != 0 { return i }
+    if load8(entry + 7) == ordinal && ((load8(entry + 6) >> 6) & 1) == weak && p <= end - len - 1 && darwin-fixup-equal(p, name, len + 1) != 0 { return i }
     i = i + 1
   }
   return -1
@@ -132,6 +133,7 @@ fn darwin-fixup-stream(image: Int, p: Int, end: Int, mode: Int, plan: Int, pages
   let ordinal = 0
   let name = 0
   let length = 0
+  let weak = 0
   let actions = 0
   let complete = 0
   while p < end {
@@ -153,6 +155,7 @@ fn darwin-fixup-stream(image: Int, p: Int, end: Int, mode: Int, plan: Int, pages
       ordinal = 0
       name = 0
       length = 0
+      weak = 0
       complete = 0
     } else {
       if mode == 2 && complete != 0 { return -8 }
@@ -192,8 +195,9 @@ fn darwin-fixup-stream(image: Int, p: Int, end: Int, mode: Int, plan: Int, pages
         ordinal = imm
         if byte == 0x20 { ordinal = operand }
         if ordinal < 1 || ordinal > deps { return -8 }
-      } else if mode != 0 && byte == 0x40 {
+      } else if mode != 0 && op == 0x40 && imm <= 1 {
         name = p
+        weak = imm
         length = darwin-fixup-name(name, end)
         if length <= 0 { return -8 }
         p = p + length + 1
@@ -220,7 +224,7 @@ fn darwin-fixup-stream(image: Int, p: Int, end: Int, mode: Int, plan: Int, pages
           // SET_SYMBOL and SET_ORDINAL are independent cursor updates. Only
           // the completed pair identifies an import when the action runs.
           if ordinal == 0 || name == 0 { return -8 }
-          let idx = darwin-fixup-import-index(image, load64(plan + 24), imports, ordinal, name, length)
+          let idx = darwin-fixup-import-index(image, load64(plan + 24), imports, ordinal, name, length, weak)
           if idx < 0 { return -8 }
           stub = darwin-ordinal-symbol(ordinal, name, length, importer)
           if stub <= 0 { return -8 }

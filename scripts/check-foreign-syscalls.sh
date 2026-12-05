@@ -556,14 +556,19 @@ else
   echo 'SKIP: zlib execution (set ZLIB_DIR); missing-provider refusal tested'
 fi
 
+appkit_providers=("$libsystem" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit.bin")
 run_linked appkit "$SPACE_DIR/fixtures/darwin-appkit/appkit.macho" 'darwinrun appkit\ndarwinrun again\n' \
-  "$libsystem" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit.bin"
+  "${appkit_providers[@]}"
 [ "$(grep -cxF 'AppKit delegate: PASS' "$SERIAL_LOG")" = 2 ]
 [ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
 echo 'PASS: writable NSApp tracks the shared application; NSApp and delegate reset on relaunch'
 
+run_linked font-weight "$SPACE_DIR/fixtures/darwin-font-weight/font-weight.macho" 'darwinrun weight\n' \
+  "${appkit_providers[@]}"
+grep -A1 -xF 'AppKit regular weight: PASS' "$SERIAL_LOG" | cmp - <(printf 'AppKit regular weight: PASS\ndarwin: process exit 0\n')
+echo 'PASS: a present AppKit weak import binds the address of a positive-zero CGFloat'
+
 notifications="$SPACE_DIR/fixtures/darwin-app-notifications/app-notifications.macho"
-appkit_providers=("$libsystem" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit.bin")
 run_linked app-notifications "$notifications" 'darwinrun names\ndarwinrun names\n' \
   "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin"
 grep -E '^AppKit notification names:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \

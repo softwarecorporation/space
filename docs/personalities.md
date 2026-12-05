@@ -26,7 +26,9 @@ or search host libraries. These boot records are neither SCI modules nor kernel 
 The personality maps a thin x86_64 macOS PIE at its preferred address, resolves
 classic dyld bindings in private frames, then installs the final text/data page
 permissions. It tracks up to 512 undefined imports by symbol and library ordinal,
-and checks each has a completed bind before entry. Weak binds are not supported.
+and checks each has a completed bind before entry. A weak import can bind a
+present symbol in a required library. A missing symbol still refuses launch;
+optional libraries and coalescing weak definitions are not supported.
 Its user-mode startup calls `LC_MAIN` with space-separated arguments,
 an empty environment and a terminated Apple parameter vector. For current
 packages, `apple[0]` is `executable_path=` plus the guest path. The same
@@ -408,9 +410,11 @@ guest address of the writable application pointer, not the class or the
 singleton itself. It also resolves `_NSApplicationDidBecomeActiveNotification`
 and `_NSApplicationWillTerminateNotification` to read-only pointer slots.
 Foundation (ordinal 2) resolves the next eight imports, `_NSCocoaErrorDomain`
-through `_NSFileTypeSymbolicLink`. The next undefined symbol is a weak AppKit
-reference, `_NSFontWeightRegular`; preflight rejects weak references before
-looking up their names. Space reports
+through `_NSFileTypeSymbolicLink`. AppKit resolves the weak `_NSFontWeightRegular`
+import to a read-only `CGFloat` containing positive zero, as on macOS 27.2.
+The [SDK client](../fixtures/darwin-font-weight/) reads the value, not just
+its address. This does not select a font or render text. The next Foundation
+import, `_NSLocalizedDescriptionKey`, returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

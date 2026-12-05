@@ -228,8 +228,11 @@ are local, and rebased pointers target guest addresses, never loader memory.
 The inspector checks each symbol's string index and the `LC_DYSYMTAB` ranges.
 STABS debugging records belong only in the local range. Their values are
 metadata, not addresses to resolve. The binder uses the inspected undefined
-range for up to 512 imports per image. A missing provider symbol, weak
-reference or incomplete bind still refuses the launch before entry.
+range for up to 512 imports per image. A weak reference to a present symbol
+binds its normal address in the named provider: `N_WEAK_REF` and the classic
+bind stream's `WEAK_IMPORT` flag must agree. A missing symbol (weak or strong),
+mismatched flags or an incomplete bind refuses the launch before entry. There
+is no absent-symbol fallback, weak dylib loading or weak-definition coalescing.
 An optional `__DATA_CONST,__got` maps RO/NX. The optional `__DATA` segment
 maps RW/NX and can contain nonlazy pointers (`__got` or `__nl_symbol_ptr`),
 lazy pointers, and regular `__data`, `__const` and `__cfstring` sections.

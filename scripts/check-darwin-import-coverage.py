@@ -42,7 +42,8 @@ def uleb(value):
 
 
 def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
-          weak=False, dylib=False, bad_addend=False, missing_done=False, locals=0):
+          weak_nlist=False, symbol_flags=0, unresolved=False, weak_then_strong=False,
+          dylib=False, bad_addend=False, missing_done=False, locals=0):
     base = 0 if dylib else VA
     data_segment = bytes([0x71 if dylib else 0x72])
     commands = bytearray(32)
@@ -89,20 +90,26 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
     regular = bytearray(b'\x51')
     lazy = bytearray()
     for i in range(n):
+        # The regular stream visits 0 then 2 without DONE between them.
+        first_weak = weak_then_strong and i == 0
+        last = i == n - 1
+        symbol = name(0) if unresolved and last else name(i)
         entries.extend(struct.pack('<IBBBBQ', len(strings), 1, 0,
-                                   0x40 if weak and i == n - 1 else 0, ordinal(i), 0))
-        strings.extend(name(i))
+                                   0x40 if first_weak or (weak_nlist and last) else 0, ordinal(i), 0))
+        strings.extend(symbol)
         # A hole repeats a *valid* bind to slot zero. Even the action count
         # and indirect pointer values are correct: only symbol coverage fails.
         j = 0 if i == hole else i
-        lib = 1 if wrong_ordinal and i == n - 1 else ordinal(j)
+        lib = 1 if wrong_ordinal and last else ordinal(j)
         record = data_segment + uleb(8*j)
         if i == 0:
             # A canonical backwards regular delta from byte 8 back to slot 0.
             record = data_segment + b'\x08\x80' + uleb(2**64 - 8)
-        if i == n - 1:
+        if last:
             record += b'\x60' + bytes([1 if bad_addend else 0])
-        record += b'\x40' + name(j) + b'\x20' + uleb(lib) + b'\x90'
+        flags = symbol_flags if last else int(first_weak)
+        bind_symbol = name(0) if i == hole else symbol
+        record += bytes([0x40 | flags]) + bind_symbol + b'\x20' + uleb(lib) + b'\x90'
         if i % 2:
             lazy.extend(record + b'\0')
         else:
@@ -130,18 +137,26 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
     rc = bind(C.addressof(data), len(image), C.addressof(plan), C.addressof(pages),
               C.addressof(seen) + 1)
     assert (seen[0], seen[-1]) == (0xda, 0xda), 'coverage scratch overrun'
-    early = weak or n > 512
-    last_unbound = wrong_ordinal or bad_addend
-    expected = [EMPTY if early or (last_unbound and i == n-1) else stub(i, dylib) for i in range(n)]
+    preflight = unresolved or n > 512
+    last_unbound = wrong_ordinal or bad_addend or symbol_flags != int(weak_nlist)
+    if preflight:
+        kind = 'weak' if weak_nlist else 'strong'
+        reason = f'preflight: {kind} import absent from named ordinal' if unresolved else 'preflight: capacity'
+    elif last_unbound:
+        detail = 'wrong ordinal' if wrong_ordinal else 'nonzero addend' if bad_addend else (
+            f'N_WEAK_REF={int(weak_nlist)}, SET_SYMBOL=0x{0x40 | symbol_flags:x}')
+        reason = f'bind: {detail}'
+    else:
+        reason = ('missing DONE' if missing_done else 'swapped indirect entries' if swap
+                  else f'missing import {hole}' if hole is not None else 'weak to strong' if weak_then_strong
+                  else 'resolved weak import' if weak_nlist else 'strong imports')
+    expected = [EMPTY if preflight or (last_unbound and i == n-1) else stub(i, dylib) for i in range(n)]
     actual = struct.unpack_from(f'<{n}Q', frames, PAGE)
-    assert tuple(expected) == actual, (n, next(i for i in range(n) if actual[i] != expected[i]))
+    assert tuple(expected) == actual, (reason, n, next(i for i in range(n) if actual[i] != expected[i]))
     assert frames[:PAGE] == b'\xa5' * PAGE and frames[PAGE+n*8:] == b'\xa5' * (2*PAGE-n*8)
-    refused = early or last_unbound or hole is not None or swap or missing_done
-    assert rc == (-8 if refused else 0), (n, hole, rc)
-    reason = ('capacity' if n > 512 else 'weak nlist' if weak else 'wrong ordinal' if wrong_ordinal
-              else 'nonzero addend' if bad_addend else 'missing DONE' if missing_done
-              else 'swapped indirect entries' if swap else f'missing import {hole}')
-    print(f'{"dylib" if dylib else "executable"}, {n} imports: {"refused: " + reason if refused else "accepted"}; '
+    refused = preflight or last_unbound or hole is not None or swap or missing_done
+    assert rc == (-8 if refused else 0), (reason, n, rc)
+    print(f'{"dylib" if dylib else "executable"}, {n} imports: {"refused" if refused else "accepted"}: {reason}; '
           f'{sum(x != EMPTY for x in actual)}/{n} slots match guest stubs; guards intact')
 
 
@@ -197,6 +212,8 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
     if digit < 0 || digit > 9 {{ return 0 }}
     n = n * 10 + digit
   }}
+  // _s000 is a real export in providers 1 and 2, but absent elsewhere.
+  if n == 0 && ordinal > 2 {{ return 0 }}
   return 0x40000000 + importer * 0x100000 + ordinal * 4096 + n * 8
 }}
 ''')
@@ -217,7 +234,14 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
             check(bind, frames, seen, 266, hole=hole, dylib=dylib)
         check(bind, frames, seen, 204, wrong_ordinal=True, dylib=dylib)
         check(bind, frames, seen, 204, swap=True, dylib=dylib)
-        check(bind, frames, seen, 204, weak=True, dylib=dylib)
+        check(bind, frames, seen, 204, weak_nlist=True, symbol_flags=1, dylib=dylib)
+        check(bind, frames, seen, 204, weak_then_strong=True, dylib=dylib)
+        check(bind, frames, seen, 204, weak_nlist=True, dylib=dylib)
+        check(bind, frames, seen, 204, symbol_flags=1, dylib=dylib)
+        check(bind, frames, seen, 204, weak_nlist=True, symbol_flags=3, dylib=dylib)
+        for weak in (False, True):
+            check(bind, frames, seen, 204, unresolved=True, weak_nlist=weak,
+                  symbol_flags=int(weak), dylib=dylib)
         check(bind, frames, seen, 32, bad_addend=True, dylib=dylib)
         check(bind, frames, seen, 32, missing_done=True, dylib=dylib)
         check(bind, frames, seen, 204, dylib=dylib)

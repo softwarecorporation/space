@@ -17,14 +17,9 @@ dd responder_export-$$, responder_class-$$, responder_meta_export-$$, responder_
 dd view_export-$$, view_class-$$, view_meta_export-$$, view_meta-$$
 dd global_export-$$, APP_GLOBAL-0x50004000
 dd active_name-$$, active_slot-$$, terminate_name-$$, terminate_slot-$$
+dd regular_weight_name-$$, regular_weight-$$
 exports_end:
 global_export: db '_NSApp',0
-class_export: db '_OBJC_CLASS_$_NSApplication',0
-meta_export:  db '_OBJC_METACLASS_$_NSApplication',0
-responder_export:      db '_OBJC_CLASS_$_NSResponder',0
-responder_meta_export: db '_OBJC_METACLASS_$_NSResponder',0
-view_export:           db '_OBJC_CLASS_$_NSView',0
-view_meta_export:      db '_OBJC_METACLASS_$_NSView',0
 app_name:     db 'NSApplication',0
 responder_name: db 'NSResponder',0
 view_name:      db 'NSView',0
@@ -151,6 +146,16 @@ set_size:
 invalid_geometry:
     xor eax,eax                 ; initializer returns nil; setters leave frame intact
     ret
+
+class_export: db '_OBJC_CLASS_$_NSApplication',0
+meta_export:  db '_OBJC_METACLASS_$_NSApplication',0
+responder_export:      db '_OBJC_CLASS_$_NSResponder',0
+responder_meta_export: db '_OBJC_METACLASS_$_NSResponder',0
+view_export:           db '_OBJC_CLASS_$_NSView',0
+view_meta_export:      db '_OBJC_METACLASS_$_NSView',0
+regular_weight_name: db '_NSFontWeightRegular',0
+align 8, db 0
+regular_weight: dq 0.0          ; const CGFloat, not an Objective-C object
 
 ; Each exported variable points to an immutable Foundation NSString.
 ; Its payload is the symbol spelling without the Mach-O leading underscore.

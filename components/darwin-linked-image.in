@@ -312,7 +312,7 @@ fn darwin-li-symbols(image: Int, sym: Int, dysym: Int, sections: Int, imports: I
     if i >= undef {
       let ordinal = load8(s + 7)
       if ordinal == 0 || ordinal > imports || tag != 1 || section != 0 { return 0 }
-      // Weak references can be inspected; the binder does not implement them.
+      // The binder matches N_WEAK_REF against the bind stream's symbol flags.
       if (load8(s + 6) & 0xBE) != 0 || load64(s + 8) != 0 || load8(strings + strx) == 0 { return 0 }
     } else {
       if (tag & 0xEE) == 14 {
