@@ -1,6 +1,7 @@
 #import <Foundation/NSError.h>
 #import <Foundation/NSFileManager.h>
 #import <Foundation/NSString.h>
+#import <Foundation/NSURLError.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -10,7 +11,8 @@ int main(void) {
         const char *name;
         NSUInteger length;
     } keys[] = {
-#define KEY(symbol) { &symbol, #symbol, sizeof(#symbol) - 1 }
+#define KEY_TEXT(symbol, text) { &symbol, text, sizeof(text) - 1 }
+#define KEY(symbol) KEY_TEXT(symbol, #symbol)
         KEY(NSCocoaErrorDomain),
         KEY(NSFileGroupOwnerAccountID),
         KEY(NSFileOwnerAccountID),
@@ -19,7 +21,14 @@ int main(void) {
         KEY(NSFileType),
         KEY(NSFileTypeDirectory),
         KEY(NSFileTypeSymbolicLink),
+        KEY_TEXT(NSLocalizedDescriptionKey, "NSLocalizedDescription"),
+        KEY_TEXT(NSLocalizedFailureReasonErrorKey, "NSLocalizedFailureReason"),
+        KEY(NSOSStatusErrorDomain),
+        KEY(NSPOSIXErrorDomain),
+        KEY_TEXT(NSURLErrorFailingURLErrorKey, "NSErrorFailingURLKey"),
+        KEY_TEXT(NSUnderlyingErrorKey, "NSUnderlyingError"),
 #undef KEY
+#undef KEY_TEXT
     };
     enum { count = sizeof keys / sizeof keys[0] };
     NSString *seen[count];

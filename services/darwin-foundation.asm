@@ -5,18 +5,30 @@ default rel
 %include "darwin-objc-root-layout.inc"
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
-%define FOUNDATION_KEYS NSCocoaErrorDomain, NSFileGroupOwnerAccountID, NSFileOwnerAccountID, NSFilePosixPermissions, NSFileSize, NSFileType, NSFileTypeDirectory, NSFileTypeSymbolicLink
-%macro key_exports 1-*
-%rep %0
+%macro foundation_keys 1
+    %1 NSCocoaErrorDomain
+    %1 NSFileGroupOwnerAccountID
+    %1 NSFileOwnerAccountID
+    %1 NSFilePosixPermissions
+    %1 NSFileSize
+    %1 NSFileType
+    %1 NSFileTypeDirectory
+    %1 NSFileTypeSymbolicLink
+    %1 NSLocalizedDescriptionKey, 'NSLocalizedDescription'
+    %1 NSLocalizedFailureReasonErrorKey, 'NSLocalizedFailureReason'
+    %1 NSOSStatusErrorDomain
+    %1 NSPOSIXErrorDomain
+    %1 NSURLErrorFailingURLErrorKey, 'NSErrorFailingURLKey'
+    %1 NSUnderlyingErrorKey, 'NSUnderlyingError'
+%endmacro
+%macro key_export 1-2
     dd %1 %+ _symbol-$$, %1 %+ _slot-$$
-    %rotate 1
-%endrep
 %endmacro
 exports:
 dd inset_name-$$, inset-$$
 dd bundle_export-$$, bundle_class-$$, bundle_meta_export-$$, bundle_meta-$$
 dd string_export-$$, string_class-$$, string_meta_export-$$, string_meta-$$
-key_exports FOUNDATION_KEYS
+foundation_keys key_export
 exports_end:
 inset_name: db '_NSInsetRect',0
 bundle_export: db '_OBJC_CLASS_$_NSBundle',0
@@ -120,17 +132,19 @@ string_length:
 .done:
     ret
 
-; Each SDK variable holds an NSString pointer. Its public value is also
-; the export's spelling without the Mach-O underscore.
-%macro key_objects 1-*
-%rep %0
+; Reuse the symbol's bytes only when the public NSString has that spelling.
+%macro key_object 1-2
     %defstr %%text %1
     align 8, db 0
     %1 %+ _slot: dq %1 %+ _object
-    %1 %+ _object: dq string_class, %1 %+ _symbol + 1
-    %1 %+ _symbol: db '_', %%text, 0
-    %rotate 1
-%endrep
+    %1 %+ _object: dq string_class, %%value
+    %1 %+ _symbol: db '_'
+%if %0 == 2
+    db %%text, 0
+    %%value: db %2, 0
+%else
+    %%value: db %%text, 0
+%endif
 %endmacro
-key_objects FOUNDATION_KEYS
+foundation_keys key_object
 times 4096-($-$$) db 0

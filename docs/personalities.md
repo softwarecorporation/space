@@ -236,9 +236,11 @@ and delegate still work without it. Neither importing a name nor reading it
 registers an observer or delivers a lifecycle event.
 
 The [Foundation keys client](../fixtures/darwin-foundation-keys/) reads
-`NSCocoaErrorDomain` and seven file attribute keys and values as distinct,
-immutable NSStrings. Their text matches macOS 27.2. Reading these constants
-does not inspect a file, change its permissions or construct an NSError.
+three error domains, four NSError userInfo keys and seven file attribute keys
+and values as distinct, immutable NSStrings. Their text matches macOS 27.2:
+for example, `NSURLErrorFailingURLErrorKey` contains `NSErrorFailingURLKey`.
+Reading these constants does not inspect a file, change its permissions or
+construct an NSError.
 
 The [NSView client](../fixtures/darwin-view/README.md) constructs two views,
 one an SDK-compiled subclass that calls `[super initWithFrame:]` as Spectacle's
@@ -413,8 +415,9 @@ Foundation (ordinal 2) resolves the next eight imports, `_NSCocoaErrorDomain`
 through `_NSFileTypeSymbolicLink`. AppKit resolves the weak `_NSFontWeightRegular`
 import to a read-only `CGFloat` containing positive zero, as on macOS 27.2.
 The [SDK client](../fixtures/darwin-font-weight/) reads the value, not just
-its address. This does not select a font or render text. The next Foundation
-import, `_NSLocalizedDescriptionKey`, returns no address. Space reports
+its address. This does not select a font or render text. Foundation resolves
+`_NSLocalizedDescriptionKey` and `_NSLocalizedFailureReasonErrorKey`. The next
+import, the Foundation function `_NSLog`, returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

@@ -448,7 +448,7 @@ echo 'PASS: stock NSBundle client resolves its executable and UTF-16 length inde
 run_linked foundation-keys "$SPACE_DIR/fixtures/darwin-foundation-keys/foundation-keys.macho" \
   'darwinrun keys\n' "${foundation[@]}"
 grep -A1 -xF 'Foundation keys: PASS' "$SERIAL_LOG" | cmp - <(printf 'Foundation keys: PASS\ndarwin: process exit 0\n')
-echo 'PASS: Foundation error domain and file attributes are eight distinct, stable NSString constants'
+echo 'PASS: Foundation error domains, userInfo keys and file attributes have distinct, stable NSString values'
 
 run_linked literal-strings "$SPACE_DIR/fixtures/darwin-constant-strings/constant-strings.macho" \
   'darwinrun literals\ndarwinrun literals cache-limit\ndarwinrun literals cache-limit reverse\ndarwinrun literals out-of-range\ndarwinrun literals\n' \
