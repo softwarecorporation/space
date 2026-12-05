@@ -31,6 +31,66 @@ static const char *utf8(const void *string, size_t *length)
     return bytes;
 }
 
+/* The loader has inspected both immutable Mach headers, command sizes and
+ * file-backed section extents. In __TEXT, header + file offset is the guest VA
+ * for the fixed executable and for its slid framework. */
+struct segment_command64 {
+    uint32_t cmd, size;
+    char name[16];
+    uint64_t va, vm_size, fileoff, file_size;
+    uint32_t maxprot, initprot, sections, flags;
+};
+struct section64 {
+    char name[16], segment[16];
+    uint64_t va, size;
+    uint32_t offset, align, reloc, relocs, flags, reserved[3];
+};
+_Static_assert(sizeof(struct segment_command64) == 72 && sizeof(struct section64) == 80, "Mach-O LP64");
+
+static int equal_bytes(const char *a, const char *b, size_t n)
+{
+    for (size_t i = 0; i < n; ++i) if (a[i] != b[i]) return 0;
+    return 1;
+}
+
+static const char *image_selector(const char *header, const char *query, size_t n, const char *found)
+{
+    const char *cmd = header + 32;
+    for (uint32_t k = *(const uint32_t *)(header + 16); k; --k) {
+        const struct segment_command64 *seg = (const void *)cmd;
+        cmd += seg->size;
+        if (seg->cmd != 0x19 || seg->initprot != 5) continue;
+        const struct section64 *s = (const void *)(seg + 1);
+        for (uint32_t i = 0; i < seg->sections; ++i, ++s) {
+            if (s->flags != 2 || !equal_bytes(s->name, "__objc_methname", 16)) continue;
+            const char *p = header + s->offset, *end = p + s->size;
+            while (p < end) {
+                const char *name = p;
+                while (p < end && *p) ++p;
+                if (p == end) foundation_unsupported();
+                if ((size_t)(p - name) == n && equal_bytes(name, query, n)) {
+                    if (found) foundation_unsupported(); /* no cross-image selector uniquing yet */
+                    found = name;
+                }
+                ++p;
+            }
+        }
+    }
+    return found;
+}
+
+const char *foundation_selector(const void *string)
+{
+    size_t n;
+    const char *query = utf8(string, &n);
+    if (!n || n > 255) foundation_unsupported(); /* libobjc name_length limit */
+    const char *sel = image_selector((const char *)0x100000000UL, query, n, NULL);
+    uintptr_t dylib = *(const uint32_t *)0x4fffffec; /* libobjc DYLIB_HEADER */
+    if (dylib) sel = image_selector((const char *)dylib, query, n, sel);
+    if (!sel) foundation_unsupported();
+    return sel;
+}
+
 /* Format in guest memory before writing; an unsupported conversion never
  * leaves a partial line on the serial console. No host logging service. */
 void foundation_log(const void *format, ...)

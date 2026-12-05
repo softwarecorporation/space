@@ -5,6 +5,7 @@ default rel
 %include "darwin-objc-root-layout.inc"
 extern foundation_log
 extern foundation_search_paths
+extern foundation_selector
 global foundation_send, foundation_write_log, foundation_unsupported
 global empty_paths, local_paths, applications_path
 db 'SPDYLIB1'
@@ -35,6 +36,7 @@ dd bundle_export-$$, bundle_class-$$, bundle_meta_export-$$, bundle_meta-$$
 dd string_export-$$, string_class-$$, string_meta_export-$$, string_meta-$$
 dd paths_export-$$, paths_stub-$$
 dd array_export-$$, array_class-$$, array_meta_export-$$, array_meta-$$
+dd selector_export-$$, selector_stub-$$
 foundation_keys key_export
 exports_end:
 inset_name: db '_NSInsetRect',0
@@ -203,6 +205,8 @@ array_at:
     mov rax,[rdi+16+rdx*8]
     ret
 
+selector_export: db '_NSSelectorFromString',0
+selector_stub: jmp foundation_selector
 paths_stub: jmp foundation_search_paths
 log_stub: jmp foundation_log
 foundation_send:

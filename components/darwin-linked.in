@@ -69,7 +69,7 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
     if off < 4096 - len && load8(lib + off + len) == 0 && memcmp(name, lib + off, len) == 0 {
       // The final two AppKit words point to NSString objects, not plain bytes.
       if idx == DARWIN-APPKIT && (target == 0xff0 || target == 0xff8) && load64(darwin-provider-rows + DARWIN-FOUNDATION * 16) == 0 { return 0 }
-      if idx == DARWIN-FOUNDATION && str-eq(name, "_NSLog") != 0 && load64(darwin-provider-rows + 3 * 16) == 0 { return 0 }
+      if idx == DARWIN-FOUNDATION && load64(darwin-provider-rows + 3 * 16) == 0 && darwin-li-name(name, len, "_NSLog _NSSelectorFromString") != 0 { return 0 }
       if target < 4096 { return va + target }
       // AppKit exports one guest pointer slot in the private object page.
       if idx == DARWIN-APPKIT && target == 4096 + 24 && str-eq(name, "_NSApp") != 0 { return va + target }
@@ -198,7 +198,7 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
   }
   // AppKit's class-only clients do not require its optional string provider.
   if load64(darwin-provider-rows + DARWIN-APPKIT * 16) != 0 { darwin-load-provider(DARWIN-FOUNDATION) }
-  // NSLog sends messages; NSInsetRect still works without libobjc.
+  // Foundation functions that send messages need libobjc; NSInsetRect does not.
   if load64(darwin-provider-rows + DARWIN-FOUNDATION * 16) != 0 { darwin-load-provider(3) }
   return 1
 }

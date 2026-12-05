@@ -450,6 +450,16 @@ run_linked foundation-keys "$SPACE_DIR/fixtures/darwin-foundation-keys/foundatio
 grep -A1 -xF 'Foundation keys: PASS' "$SERIAL_LOG" | cmp - <(printf 'Foundation keys: PASS\ndarwin: process exit 0\n')
 echo 'PASS: Foundation error domains, userInfo keys and file attributes have distinct, stable NSString values'
 
+run_linked selector "$SPACE_DIR/fixtures/darwin-selector/SelectorProbe.app" \
+  'darwinrun selector\ndarwinrun selector unregistered\ndarwinrun selector\ndarwinrun selector ambiguous\ndarwinrun selector\n' \
+  "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+selector_success=('space> darwinrun selector' 'executable method' 'bundled method' 'darwin: process exit 0')
+sed -n '/^space> darwinrun selector$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${selector_success[@]}" 'space> darwinrun selector unregistered' 'darwin: process exit 127' \
+  "${selector_success[@]}" 'space> darwinrun selector ambiguous' 'darwin: process exit 127' \
+  "${selector_success[@]}" 'space> halt')
+echo 'PASS: NSSelectorFromString matches and dispatches selectors from both images; unregistered and ambiguous lookups exit 127 before relaunch'
+
 search_client="$SPACE_DIR/fixtures/darwin-search-dirs/search-dirs.macho"
 search_bundle="$BUILD_DIR/Search.app"
 mkdir -p "$search_bundle/Contents/MacOS" "$search_bundle/Contents/Resources"
