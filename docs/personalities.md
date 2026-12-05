@@ -304,6 +304,13 @@ namespace. There is no user home or Trash. Looking up the user Trash returns
 `fnfErr`; requesting its creation returns `wPrErr` and leaves the reference
 unchanged. Other domain/type combinations return `paramErr`.
 
+`FSGetCatalogInfo` rechecks the reference against the same namespace. It
+returns the directory flag and a volume reference shared by the package's
+files and directories. It supports either field, both or neither; the catalog
+output is optional. The volume reference is not a Space handle. Other field
+bits, Unicode name output and parent reference output return `paramErr` before
+writing anything. The LP64 call ignores the legacy `FSSpec` argument.
+
 The [Carbon client](../fixtures/darwin-carbon-event/README.md) creates a
 keyboard event, attaches a typed `EventHotKeyID`, and reads the direct object
 with `GetEventParameter` as Spectacle's shortcut handler does. Eight events can
@@ -381,8 +388,10 @@ signed result as the argument to `setLevel:`. The query returns 3; it does not
 order any Space windows. The provider supports the 21 public macOS 10.12 keys,
 using values measured on macOS 27.2. Keys outside that public range stop the
 guest rather than inventing a level. CoreServices (ordinal 14) resolves
-`_FSCopyObjectSync` and `_FSFindFolder`. Its next lookup, `_FSGetCatalogInfo`,
-returns no address. Space reports
+`_FSCopyObjectSync`, `_FSFindFolder`, `_FSGetCatalogInfo` and
+`_FSPathMakeRefWithOptions`. The next lookup is `_NSApp` (AppKit, ordinal 1):
+the framework needs the address of the application pointer in its `__got`.
+The `NSApplication` class export is not that variable. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

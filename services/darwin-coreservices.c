@@ -43,6 +43,24 @@ int16_t FSFindFolder(int16_t domain, uint32_t type, uint8_t create, struct file_
     return 0;
 }
 
+/* First two fields of the macOS LP64 FSCatalogInfo. */
+struct catalog_prefix { uint16_t node_flags; int16_t volume; };
+
+int16_t FSGetCatalogInfo(const struct file_ref *ref, uint32_t fields,
+                         struct catalog_prefix *info, void *name, void *spec, struct file_ref *parent)
+{
+    enum { node_flags = 2, volume = 4, is_directory = 0x10, package_volume = -1 };
+    (void)spec; /* The LP64 API ignores the legacy FSSpec output. */
+    if (name || parent || (fields & ~(node_flags | volume))) return -50;
+    uint8_t directory;
+    int status = ref_kind(ref, &directory);
+    if (status) return status;
+    if (info && (fields & node_flags)) info->node_flags = directory ? is_directory : 0;
+    /* One read-only package volume per activation; this ID conveys no authority. */
+    if (info && (fields & volume)) info->volume = package_volume;
+    return 0;
+}
+
 int32_t FSCopyObjectSync(const struct file_ref *source, const struct file_ref *dest,
                          const void *name, struct file_ref *target, uint32_t options)
 {

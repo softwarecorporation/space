@@ -1,4 +1,4 @@
-# FSRef lookup, folder discovery, file URLs and read-only copies
+# FSRef lookup, catalog info, folder discovery, file URLs and read-only copies
 
 The `bundle-fsref` gate in `scripts/check-foreign-syscalls.sh` installs this
 SDK-linked client as `Reader.app/Contents/MacOS/Reader`. It looks up the
@@ -29,6 +29,19 @@ The default and no-follow-leaf options must produce identical refs for `Data`.
 The host sibling `Omitted` and the partial component `Contents/Resource` must
 both return `fnfErr`.
 
+Before closing either descriptor, the client calls `FSGetCatalogInfo` on
+`Data` and `Resources`. It requests `volume` and `nodeFlags` separately and
+together. Both refs must report the same nonzero `FSVolumeRefNum`; its value
+is otherwise opaque. Only `Resources` may have `kFSNodeIsDirectoryMask` set.
+The client checks only requested fields. The call also succeeds without a
+catalog output buffer, leaves the LP64 `FSSpec` buffer untouched, and accepts
+`kFSCatInfoNone` with no outputs.
+
+A zeroed or null FSRef, a request for `kFSCatInfoNodeID` (alone or mixed
+with supported fields), or a request for the name or parent FSRef must each
+return `paramErr`. The client compares every supplied output buffer with its
+original bytes on each refusal.
+
 The client asks `FSCopyObjectSync` to copy `Data` under the name `Copy`.
 Copying into `Resources` must return `wPrErr` (-44); copying into `Data`
 must return `dirNFErr` (-120). A null source or destination must return
@@ -44,13 +57,14 @@ at `041600eda65c6a668f66cb7d56b7d1da3e8bcc93`. From the repository root:
 
 ```sh
 work=.amp/in/orb-backup
-bash fixtures/darwin-fsref/rebuild.sh "$work/apple-cli/apple-sdks/MacOSX10.12.sdk" "$work/find-fixture"
-llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/find-fixture/fsref.macho"
+bash fixtures/darwin-fsref/rebuild.sh "$work/apple-cli/apple-sdks/MacOSX10.12.sdk" "$work/catalog-fixture"
+llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/catalog-fixture/fsref.macho"
 ```
 
-The rebuild compares the 17,680-byte x86_64 PIE byte-for-byte with `fsref.macho`
-(SHA-256 `8d14025c5a625863bfd4498969dd02f747263549c97a8596f1b543e9df2dcfd8`).
-`_FSFindFolder`, `_FSPathMakeRef`, `_FSPathMakeRefWithOptions` and
-`_FSCopyObjectSync` bind to CoreServices. The URL, retain/release and constant-string imports bind to
-CoreFoundation; file access, memory comparison and output bind to libSystem.
+The rebuild compares the 17,872-byte x86_64 PIE byte-for-byte with `fsref.macho`
+(SHA-256 `ebf19ebd24bc1071107fd19204008874ff8861b3fb6df848facfd5b937c24da1`).
+`_FSGetCatalogInfo`, `_FSFindFolder`, `_FSPathMakeRef`, `_FSPathMakeRefWithOptions`
+and `_FSCopyObjectSync` bind to CoreServices. The URL, retain/release and
+constant-string imports bind to CoreFoundation; file access, memory operations
+and output bind to libSystem.
 No SDK files are distributed here.
