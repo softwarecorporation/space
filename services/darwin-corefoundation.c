@@ -1,4 +1,30 @@
 #include "darwin-cf-slot.h"
+#include "darwin-fsref.h"
+
+struct slot *url_from_ref(const void *allocator, const struct file_ref *ref)
+{
+    struct slot *s;
+    if (allocator || !ref || !ref->length || ref->length > sizeof s->path ||
+        ref->path[0] != '/' || ref->path[ref->length]) return NULL;
+    for (unsigned i = 1; i < ref->length; ++i) if (!ref->path[i]) return NULL;
+    if (bundle_probe(ref->path)) return NULL;
+    s = take_slot(url_tag);
+    if (s) {
+        s->length = ref->length;
+        for (int i = 0; i < s->length; ++i) s->path[i] = ref->path[i];
+    }
+    return s;
+}
+
+uint8_t url_get_path(const struct slot *s, uint8_t resolve, uint8_t *buffer, long capacity)
+{
+    (void)resolve; /* Every file URL in this subset is already absolute. */
+    if (!live_slot(s, url_tag) || (unsigned)s->length > sizeof s->path ||
+        !buffer || capacity <= s->length) return 0;
+    for (int i = 0; i < s->length; ++i) buffer[i] = s->path[i];
+    buffer[s->length] = 0;
+    return 1;
+}
 
 struct slot *data_create(const void *allocator, const uint8_t *bytes, long length)
 {

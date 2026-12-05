@@ -1,8 +1,22 @@
-/* Stateless, guest-mode subset of the Darwin LP64 UCKeyTranslate ABI. */
-#include <stdint.h>
+/* Stateless guest-mode CoreServices functions. */
+#include "darwin-fsref.h"
 
 typedef const uint8_t *bytes;
 _Static_assert(sizeof(uintptr_t) == 8 && sizeof(unsigned long) == 8, "Darwin LP64");
+
+int32_t FSPathMakeRef(bytes path, struct file_ref *ref, uint8_t *directory)
+{
+    if (!ref || !path || *path != '/') return -50;
+    unsigned n = 0;
+    while (n < sizeof ref->path && path[n]) ++n;
+    if (n == sizeof ref->path) return -37;
+    int status = bundle_probe(path);
+    if (status) return status;
+    ref->length = n;
+    for (unsigned i = 0; i < sizeof ref->path; i++) ref->path[i] = i < n ? path[i] : 0;
+    if (directory) *directory = 0;
+    return 0;
+}
 
 enum {
     layout_header = 0x1002, modifiers_header = 0x3001,

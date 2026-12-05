@@ -477,6 +477,17 @@ run_linked bundle-seek "$bundle" "darwinrun seek $resources/Data\n" "$libsystem"
 grep -A1 -xF 'seek ok' "$SERIAL_LOG" | cmp - <(printf 'seek ok\ndarwin: process exit 0\n')
 echo 'PASS: 64-bit macOS bundle seeks, past-EOF reads and unchanged positions after refused seeks'
 
+cp "$SPACE_DIR/fixtures/darwin-fsref/fsref.macho" "$bundle/Contents/MacOS/Reader"
+fsref_providers=("$libsystem" "29:$BUILD_DIR/corefoundation.bin" "31:$BUILD_DIR/coreservices.bin")
+run_linked bundle-fsref "$bundle" 'darwinrun fsref\ndarwinrun fsref\n' "${fsref_providers[@]}" --bundle-resource Data
+sed -n '/^space> darwinrun fsref$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun fsref' 'fsref ok' 'darwin: process exit 0' \
+  'space> darwinrun fsref' 'fsref ok' 'darwin: process exit 0' 'space> halt')
+run_linked bundle-fsref-unselected "$bundle" 'darwinrun fsref u\n' "${fsref_providers[@]}"
+sed -n '/^space> darwinrun fsref u$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun fsref u' 'fsref unselected' 'darwin: process exit 0' 'space> halt')
+echo 'PASS: SDK FSRef and retained CFURL round-trip a declared bundle file; the same unselected path is refused'
+
 cp "$SPACE_DIR/fixtures/darwin-stdio/stdio.macho" "$bundle/Contents/MacOS/Reader"
 printf '\000\245\101\377\012\176\200' > "$bundle/Contents/Resources/Data"
 run_linked bundle-stdio "$bundle" "darwinrun stdio $resources/Data\ndarwinrun stdio $resources/Omitted\n" \

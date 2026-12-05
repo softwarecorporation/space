@@ -277,6 +277,15 @@ into the caller's buffer using the same UTF-8 conversion as the Objective-C
 literal methods. ASCII output must be representable; both encodings need
 room for the terminator.
 
+The [FSRef client](../fixtures/darwin-fsref/) looks up an absolute packaged
+file with `FSPathMakeRef` (up to 78 path bytes). `CFURLCreateFromFSRef`
+checks the name against the same read-only namespace before copying it into
+a retained file URL (up to 48 path bytes, default allocator). A copied FSRef
+grants no access. Both lookups need one free bundle descriptor while probing;
+neither holds it open. `CFURLGetFileSystemRepresentation` copies the absolute
+path only when the output can also hold its NUL. Directories, including the
+user's Trash, are not provided. This Carbon API is a macOS contract, not UIKit.
+
 The [Carbon client](../fixtures/darwin-carbon-event/README.md) creates a
 keyboard event, attaches a typed `EventHotKeyID`, and reads the direct object
 with `GetEventParameter` as Spectacle's shortcut handler does. Eight events can
@@ -345,8 +354,8 @@ imports in libbz2 and the three incremental SHA-1 functions re-exported by
 libSystem (ordinal 11). CoreFoundation (ordinal 13) supplies `_CFArrayGetCount`,
 `_CFArrayGetValueAtIndex`, `_CFBooleanGetValue`, `_CFPreferencesCopyAppValue`,
 `_CFPreferencesSetValue` and `_CFPreferencesSynchronize`. The binder then
-resolves `_CFRelease`, `_CFRetain` and `_CFStringGetCStringPtr`. Its next
-lookup, `_CFURLCreateFromFSRef`, returns no address. Space reports
+resolves `_CFRelease`, `_CFRetain`, `_CFStringGetCStringPtr` and
+`_CFURLCreateFromFSRef`. Its next lookup, `_CFUUIDCreate`, returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

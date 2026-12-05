@@ -6,6 +6,7 @@ extern literal_length, literal_unit, literal_utf8, literal_get_cstring, literal_
 extern data_create, array_create
 extern prefs_copy, prefs_set
 extern cf_cstring_ptr, cf_copy_cstring
+extern url_from_ref, url_get_path
 global literal_unsupported, literal_class, retain, release, bool_true, bool_false
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
@@ -23,7 +24,11 @@ dd prefs_copy_name-$$, prefs_copy-$$, prefs_set_name-$$, prefs_set_scoped-$$
 dd prefs_sync_name-$$, prefs_sync-$$
 dd cstring_ptr_name-$$, cf_cstring_ptr-$$, copy_cstring_name-$$, cf_copy_cstring-$$
 dd user_name-$$, user_ref-$$, host_name-$$, host_ref-$$
+dd url_create_name-$$, url_from_ref-$$, url_path_name-$$, url_get_path-$$, url_type_name-$$, url_type-$$
 exports_end:
+url_create_name: db '_CFURLCreateFromFSRef',0
+url_path_name: db '_CFURLGetFileSystemRepresentation',0
+url_type_name: db '_CFURLGetTypeID',0
 retain_name:  db '_CFRetain',0
 release_name: db '_CFRelease',0
 type_id_name: db '_CFGetTypeID',0
@@ -167,6 +172,10 @@ type_id:
 
 array_type:
     mov eax,CF_ARRAY_TYPE_ID
+    ret
+
+url_type:
+    mov eax,CF_URL_TYPE_ID
     ret
 
 array_at:
