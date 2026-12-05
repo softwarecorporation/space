@@ -64,6 +64,12 @@ root_alloc:
     and rdx,-16
     cmp rdx,4096
     ja .full
+    mov r9d,[r8+20]              ; immutable name objects grow down from the end
+    test r9d,r9d
+    jz .reserve
+    cmp rdx,r9
+    ja .full
+.reserve:
     mov [r8+16],edx
     lea rdx,[r8+rax]
     mov r9,rdi

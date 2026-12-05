@@ -333,14 +333,21 @@ and metaclass at libobjc offsets `0x6e0` and `0x708` are stable references
 between guest libraries, not kernel exports or SCI capabilities. The libobjc
 entry at offset `0xff0` sends messages for other guest framework methods;
 it uses the same dispatch as the public `objc_msgSend` export.
+Kind 24 feature bit 1 at offset 4092 advertises both the checked class-name
+entry at `0xfe8` and the shared object-page layout for name strings. The entry
+returns image-lifetime bytes only for a registered class with a read-only name.
+Without this bit, neither `_NSStringFromClass` nor `_NSStringFromSelector`
+binds. Older libobjc pages can still satisfy existing imports.
 AppKit's NSView and NSApplication inherit through NSResponder from libobjc's
 NSObject; selecting AppKit requires libobjc even without an explicit libobjc
 load command. This implicit dependency has no import ordinal. Selecting
 libobjc also maps a private RW/NX object page at
 `0x50005000`. Only kind 27's `_NSApp` may use export target `0x1018`,
 which denotes the pointer slot at offset 24 in that page. It does not alias
-the singleton at offset 0, its delegate at 8, the allocator cursor at 16 or
-the arena at 32. The personality clears the page on return. Apart from this
+the singleton at offset 0, its delegate at 8, or the two u32 cursors at 16
+and 20. Ordinary objects grow up from 32; Foundation's 16-byte name strings
+grow down from 4096. Zero means the initial cursor on either side; neither
+allocator may cross the other. The personality clears the page on return. Apart from this
 slot and libSystem's stack guard, out-of-header-page export targets do not resolve.
 AppKit's in-page slots at offsets `0xff0` and `0xff8` point to immutable
 NSString objects for the did-become-active and will-terminate notification

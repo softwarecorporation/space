@@ -273,3 +273,22 @@ class_name:
     call class_ro_data
     mov rax,[rax+24]
     jmp name_length
+
+; A name borrowed for the whole activation needs immutable backing and a
+; registered class, not just memory shaped like class_t.
+registered_class_name:
+    test rdi,rdi
+    jz unsupported
+    push rdi
+    call class_name
+    test r11b,2                 ; image_span permissions from name_length
+    jnz unsupported
+    mov rdi,rax
+    push rax
+    call lookup_class
+    pop rcx
+    pop rdi
+    cmp rax,rdi
+    jne unsupported
+    mov rax,rcx
+    ret

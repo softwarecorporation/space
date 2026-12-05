@@ -265,6 +265,15 @@ of 1–255 UTF-8 bytes is supported. Unknown names and duplicate spellings stop
 the guest with status 127; dynamic registration and cross-image selector
 uniquing are not implemented. Resolving a selector does not call the method.
 
+The same client reads `NSStringFromClass` for classes in its executable,
+framework and libobjc. `NSStringFromSelector` accepts a selector entry from
+either Mach image, not a C string with the same spelling. Both return NSString
+objects that borrow read-only name bytes. Repeating a query consumes no more
+object space, and the strings remain usable when ordinary `+alloc` returns nil.
+This subset does not support metaclasses, Swift name demangling or selectors
+created dynamically. Invalid inputs stop this activation rather than returning
+invented text.
+
 The [NSView client](../fixtures/darwin-view/README.md) constructs two views,
 one an SDK-compiled subclass that calls `[super initWithFrame:]` as Spectacle's
 shortcut recorder does. It reads their frames by value and moves or resizes
@@ -441,8 +450,9 @@ The [SDK client](../fixtures/darwin-font-weight/) reads the value, not just
 its address. This does not select a font or render text. Foundation resolves
 `_NSLocalizedDescriptionKey`, `_NSLocalizedFailureReasonErrorKey`, `_NSLog`,
 `_NSOSStatusErrorDomain`, `_NSPOSIXErrorDomain`,
-`_NSSearchPathForDirectoriesInDomains` and `_NSSelectorFromString`. The next
-Foundation import, `_NSStringFromClass`, returns no address. Space reports
+`_NSSearchPathForDirectoriesInDomains`, `_NSSelectorFromString`,
+`_NSStringFromClass` and `_NSStringFromSelector`. The next Foundation import,
+`_NSTemporaryDirectory`, returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.
@@ -460,7 +470,7 @@ without returning rights or a pipe. Resolving Sparkle's updater imports does
 not grant update privileges.
 
 With Inauguration `d4a70d23`, this build's export names end at file offset
-`0xf4d96` (exclusive), 45,674 bytes before the fixed writable boundary.
+`0xf4e46` (exclusive), 45,498 bytes before the fixed writable boundary.
 The executable and dylib share the section-validation walk; the fixed-image
 Mach-O self-test runs the same 22 scenarios with a table instead of unrolled
 calls.

@@ -357,8 +357,10 @@ unsupported:
 %include "darwin-objc-load.inc"
 %include "darwin-objc-category.inc"
 
-; Fixed intra-provider ABI for guest frameworks sending Objective-C messages.
+; Fixed intra-provider ABI. Feature bit 1 also reserves object-page word +20.
+times 0xfe8-($-$$) db 0
+    jmp registered_class_name
 times 0xff0-($-$$) db 0
     jmp msg_send
 times 4092-($-$$) db 0
-dd 1                            ; feature bit 0: framework category dispatch
+dd 3                            ; bit 0: categories; bit 1: class name strings

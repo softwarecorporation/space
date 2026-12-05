@@ -1,4 +1,5 @@
 #import <Foundation/NSObjCRuntime.h>
+#import <Foundation/NSString.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 #include <stdio.h>
@@ -20,12 +21,50 @@ __attribute__((objc_root_class))
 + (void)sharedProbe { puts("executable shared method"); }
 @end
 
+static int matchesName(NSString *name, const char *expected) {
+    if (!name || [name length] != strlen(expected)) return 0;
+    const char *bytes = [name UTF8String];
+    return bytes && !strcmp(bytes, expected);
+}
+
+static int checkNames(Class probe, SEL mix) {
+    Class mixer = objc_lookUpClass("SelectorMixer");
+    Class root = objc_lookUpClass("NSObject");
+    if (!probe || !mixer || !root) return 5;
+    NSString *firstProbe = NSStringFromClass(probe);
+    NSString *firstMixer = NSStringFromClass(mixer);
+    NSString *firstRoot = NSStringFromClass(root);
+    NSString *firstSeed = NSStringFromSelector(@selector(probeSeed));
+    NSString *firstMix = NSStringFromSelector(mix);
+    for (int i = 0; i < 256; ++i) {
+        if (!matchesName(NSStringFromClass(probe), "SelectorProbe") ||
+            !matchesName(NSStringFromClass(mixer), "SelectorMixer") ||
+            !matchesName(NSStringFromClass(root), "NSObject") ||
+            !matchesName(NSStringFromSelector(@selector(probeSeed)), "probeSeed") ||
+            !matchesName(NSStringFromSelector(mix), "probeMix:")) return 6;
+    }
+    unsigned allocated = 0;
+    while ([root alloc]) {
+        if (++allocated > 4096 / sizeof(void *)) return 7;
+    }
+    if (!allocated) return 7;
+    if (!matchesName(firstProbe, "SelectorProbe") || !matchesName(firstMixer, "SelectorMixer") ||
+        !matchesName(firstRoot, "NSObject") || !matchesName(firstSeed, "probeSeed") ||
+        !matchesName(firstMix, "probeMix:")) return 8;
+    puts("class and selector names: PASS");
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc > 1) {
         // A suffix of the bundled method name, not a registered name itself.
         if (!strcmp(argv[1], "unregistered")) (void)NSSelectorFromString(@"Mix:");
         else if (!strcmp(argv[1], "ambiguous")) (void)NSSelectorFromString(@"sharedProbe");
-        else return 4;
+        else if (!strcmp(argv[1], "nonclass")) (void)NSStringFromClass((Class)@"SelectorProbe");
+        else if (!strcmp(argv[1], "nonselector")) {
+            static char text[] = "probeSeed";
+            (void)NSStringFromSelector((SEL)(void *)text);
+        } else return 4;
         puts("unsupported lookup returned");
         return 1;
     }
@@ -36,5 +75,6 @@ int main(int argc, char **argv) {
         return 2;
     Class receiver = objc_lookUpClass("SelectorProbe");
     int value = ((int (*)(id, SEL))objc_msgSend)(receiver, seed);
-    return value == 19 && bundledSelectorValue(mix, value) == 64 ? 0 : 3;
+    if (value != 19 || bundledSelectorValue(mix, value) != 64) return 3;
+    return checkNames(receiver, mix);
 }

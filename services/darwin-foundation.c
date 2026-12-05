@@ -10,6 +10,37 @@ extern void foundation_write_log(const char *, size_t);
 /* Direct PC-relative references: the flat guest image has no dynamic GOT. */
 extern __attribute__((visibility("hidden"))) const uintptr_t empty_paths[], local_paths[];
 extern __attribute__((visibility("hidden"))) const uint8_t applications_path[];
+extern __attribute__((visibility("hidden"))) const char string_class[];
+extern __attribute__((visibility("hidden"))) const char utf8_sel[], byte_length_sel[], description_sel[];
+
+struct name_string { const void *isa; const char *bytes; };
+
+static const void *name_string(const char *name)
+{
+    /* These wrappers borrow read-only name bytes until activation teardown.
+     * Keep one per name; ordinary +alloc grows from the other end. */
+    uintptr_t base = 0x50005000;
+    uint32_t used = *(uint32_t *)(base + 16), start = *(uint32_t *)(base + 20);
+    if (!used) used = 32;
+    if (!start) start = 4096;
+    if (used < 32 || used > start || start > 4096 || ((used | start) & 15)) foundation_unsupported();
+    for (uint32_t i = start; i < 4096; i += sizeof(struct name_string)) {
+        const struct name_string *s = (const void *)(base + i);
+        if (s->bytes == name && s->isa == string_class) return s;
+    }
+    if (start - used < sizeof(struct name_string)) foundation_unsupported();
+    start -= sizeof(struct name_string);
+    struct name_string *s = (void *)(base + start);
+    *s = (struct name_string){string_class, name};
+    *(uint32_t *)(base + 20) = start;
+    return s;
+}
+
+const void *foundation_string_from_class(const void *cls)
+{
+    const char *(*registered_name)(const void *) = (void *)0x50003fe8;
+    return name_string(registered_name(cls));
+}
 
 const void *foundation_search_paths(unsigned long directory, unsigned long domains, char expand_tilde)
 {
@@ -25,8 +56,8 @@ const void *foundation_search_paths(unsigned long directory, unsigned long domai
 /* The byte count matters: an NSString, unlike a C string, can contain NUL. */
 static const char *utf8(const void *string, size_t *length)
 {
-    *length = foundation_send(string, "lengthOfBytesUsingEncoding:", 4UL);
-    const char *bytes = (const char *)foundation_send(string, "UTF8String");
+    *length = foundation_send(string, byte_length_sel, 4UL);
+    const char *bytes = (const char *)foundation_send(string, utf8_sel);
     if (!bytes) foundation_unsupported();
     return bytes;
 }
@@ -68,7 +99,10 @@ static const char *image_selector(const char *header, const char *query, size_t 
                 const char *name = p;
                 while (p < end && *p) ++p;
                 if (p == end) foundation_unsupported();
-                if ((size_t)(p - name) == n && equal_bytes(name, query, n)) {
+                /* n == 0: reverse lookup by SEL identity, never dereference
+                 * an unverified caller-supplied selector as a C string. */
+                if (!n && name == query && p > name && p - name <= 255) return name;
+                if (n && (size_t)(p - name) == n && equal_bytes(name, query, n)) {
                     if (found) foundation_unsupported(); /* no cross-image selector uniquing yet */
                     found = name;
                 }
@@ -79,16 +113,26 @@ static const char *image_selector(const char *header, const char *query, size_t 
     return found;
 }
 
-const char *foundation_selector(const void *string)
+static const char *selector_name(const char *query, size_t n)
 {
-    size_t n;
-    const char *query = utf8(string, &n);
-    if (!n || n > 255) foundation_unsupported(); /* libobjc name_length limit */
     const char *sel = image_selector((const char *)0x100000000UL, query, n, NULL);
     uintptr_t dylib = *(const uint32_t *)0x4fffffec; /* libobjc DYLIB_HEADER */
     if (dylib) sel = image_selector((const char *)dylib, query, n, sel);
     if (!sel) foundation_unsupported();
     return sel;
+}
+
+const char *foundation_selector(const void *string)
+{
+    size_t n;
+    const char *query = utf8(string, &n);
+    if (!n || n > 255) foundation_unsupported(); /* libobjc name_length limit */
+    return selector_name(query, n);
+}
+
+const void *foundation_string_from_selector(const char *sel)
+{
+    return name_string(selector_name(sel, 0));
 }
 
 /* Format in guest memory before writing; an unsupported conversion never
@@ -108,7 +152,7 @@ void foundation_log(const void *format, ...)
             if (text[i] == '@') {
                 const void *object = va_arg(args, const void *);
                 if (object) {
-                    const void *description = (const void *)foundation_send(object, "description");
+                    const void *description = (const void *)foundation_send(object, description_sel);
                     bytes = utf8(description, &count);
                 } else { bytes = "(null)"; count = 6; }
             } else if (text[i] != '%') foundation_unsupported();

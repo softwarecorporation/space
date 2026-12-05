@@ -69,7 +69,11 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
     if off < 4096 - len && load8(lib + off + len) == 0 && memcmp(name, lib + off, len) == 0 {
       // The final two AppKit words point to NSString objects, not plain bytes.
       if idx == DARWIN-APPKIT && (target == 0xff0 || target == 0xff8) && load64(darwin-provider-rows + DARWIN-FOUNDATION * 16) == 0 { return 0 }
-      if idx == DARWIN-FOUNDATION && load64(darwin-provider-rows + 3 * 16) == 0 && darwin-li-name(name, len, "_NSLog _NSSelectorFromString") != 0 { return 0 }
+      if idx == DARWIN-FOUNDATION {
+        let objc = load64(darwin-provider-rows + 3 * 16)
+        let needs = darwin-li-name(name, len, "_NSLog _NSSelectorFromString _NSStringFromClass _NSStringFromSelector")
+        if needs != 0 && (objc == 0 || (needs >= 4 && (load32(objc + 4092) & 2) == 0)) { return 0 }
+      }
       if target < 4096 { return va + target }
       // AppKit exports one guest pointer slot in the private object page.
       if idx == DARWIN-APPKIT && target == 4096 + 24 && str-eq(name, "_NSApp") != 0 { return va + target }

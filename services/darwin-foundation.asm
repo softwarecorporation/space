@@ -6,8 +6,12 @@ default rel
 extern foundation_log
 extern foundation_search_paths
 extern foundation_selector
+extern foundation_string_from_class
+extern foundation_string_from_selector
 global foundation_send, foundation_write_log, foundation_unsupported
 global empty_paths, local_paths, applications_path
+global string_class
+global utf8_sel, byte_length_sel, description_sel
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
 %macro foundation_keys 1
@@ -37,6 +41,8 @@ dd string_export-$$, string_class-$$, string_meta_export-$$, string_meta-$$
 dd paths_export-$$, paths_stub-$$
 dd array_export-$$, array_class-$$, array_meta_export-$$, array_meta-$$
 dd selector_export-$$, selector_stub-$$
+dd class_string_export-$$, class_string_stub-$$
+dd selector_string_export-$$, selector_string_stub-$$
 foundation_keys key_export
 exports_end:
 inset_name: db '_NSInsetRect',0
@@ -62,6 +68,8 @@ inset:
 
 ; Immutable objects: the bundle belongs to this executable, not to argv[0].
 ; The path bytes live in its read-only launch mapping, not in a host file.
+class_string_export: db '_NSStringFromClass',0
+selector_string_export: db '_NSStringFromSelector',0
 %macro foundation_class 4 ; prefix, instance size, instance methods, class methods
 align 8, db 0
 %1_class: dq %1_meta, DARWIN_ROOT_CLASS, 0, 0, %1_ro
@@ -88,8 +96,8 @@ string_methods:
     dq length_sel, length_type, string_length
     dq description_sel, object_type, string_self
     dq byte_length_sel, byte_length_type, string_byte_length
-bundle_name: db 'NSBundle',0
-string_name: db 'NSString',0
+bundle_name equ bundle_export + 14 ; public name after _OBJC_CLASS_$_
+string_name equ string_export + 14
 path_sel: db 'executablePath',0
 main_sel: db 'mainBundle',0
 utf8_sel: db 'UTF8String',0
@@ -182,7 +190,7 @@ foundation_keys key_object
 paths_export: db '_NSSearchPathForDirectoriesInDomains',0
 array_export: db '_OBJC_CLASS_$_NSArray',0
 array_meta_export: db '_OBJC_METACLASS_$_NSArray',0
-array_name: db 'NSArray',0
+array_name equ array_export + 14
 foundation_class array, 24, array_methods, 0
 array_methods:
     dd 24, 2
@@ -207,6 +215,8 @@ array_at:
 
 selector_export: db '_NSSelectorFromString',0
 selector_stub: jmp foundation_selector
+class_string_stub: jmp foundation_string_from_class
+selector_string_stub: jmp foundation_string_from_selector
 paths_stub: jmp foundation_search_paths
 log_stub: jmp foundation_log
 foundation_send:
