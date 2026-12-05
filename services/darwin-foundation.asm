@@ -9,6 +9,7 @@ extern foundation_temporary_directory
 extern foundation_selector
 extern foundation_string_from_class
 extern foundation_string_from_selector
+extern foundation_assert_function, foundation_assert_method
 global foundation_send, foundation_write_log, foundation_unsupported
 global empty_paths, local_paths, applications_path
 global temp_path, temp_string
@@ -37,15 +38,16 @@ dd 0, (exports_end-exports)/8
 %endmacro
 exports:
 dd inset_name-$$, inset-$$
-dd log_name-$$, foundation_log-$$
+dd log_name-$$, foundation_log_stub-$$
 dd bundle_export-$$, bundle_class-$$, bundle_meta_export-$$, bundle_meta-$$
 dd string_export-$$, string_class-$$, string_meta_export-$$, string_meta-$$
-dd paths_export-$$, foundation_search_paths-$$
+dd paths_export-$$, foundation_search_paths_stub-$$
 dd array_export-$$, array_class-$$, array_meta_export-$$, array_meta-$$
-dd selector_export-$$, foundation_selector-$$
-dd class_string_export-$$, foundation_string_from_class-$$
-dd selector_string_export-$$, foundation_string_from_selector-$$
-dd temp_export-$$, foundation_temporary_directory-$$
+dd selector_export-$$, foundation_selector_stub-$$
+dd class_string_export-$$, foundation_string_from_class_stub-$$
+dd selector_string_export-$$, foundation_string_from_selector_stub-$$
+dd temp_export-$$, foundation_temporary_directory_stub-$$
+dd assertion_export-$$, assertion_class-$$, assertion_meta_export-$$, assertion_meta-$$
 foundation_keys key_export
 exports_end:
 inset_name: db '_NSInsetRect',0
@@ -71,8 +73,6 @@ inset:
 
 ; Immutable objects: the bundle belongs to this executable, not to argv[0].
 ; The path bytes live in its read-only launch mapping, not in a host file.
-class_string_export: db '_NSStringFromClass',0
-selector_string_export: db '_NSStringFromSelector',0
 %macro foundation_class 4 ; prefix, instance size, instance methods, class methods
 align 8, db 0
 %1_class: dq %1_meta, DARWIN_ROOT_CLASS, 0, 0, %1_ro
@@ -233,6 +233,41 @@ array_at:
     ret
 
 selector_export: db '_NSSelectorFromString',0
+class_string_export: db '_NSStringFromClass',0
+selector_string_export: db '_NSStringFromSelector',0
+assertion_export: db '_OBJC_CLASS_$_NSAssertionHandler',0
+assertion_meta_export: db '_OBJC_METACLASS_$_NSAssertionHandler',0
+assertion_name equ assertion_export + 14
+foundation_class assertion, 16, assertion_methods, assertion_class_methods
+assertion_object: dq assertion_class, 0  ; one synchronous guest thread, no thread dictionary
+assertion_methods:
+    dd 24, 2
+    dq method_sel, method_type, foundation_assert_method_stub
+    dq function_sel, function_type, foundation_assert_function_stub
+assertion_class_methods:
+    dd 24, 1
+    dq current_sel, object_type, current_handler
+current_sel: db 'currentHandler',0
+method_sel: db 'handleFailureInMethod:object:file:lineNumber:description:',0
+function_sel: db 'handleFailureInFunction:file:lineNumber:description:',0
+method_type: db 'v56@0:8:16@24@32q40@48',0
+function_type: db 'v48@0:8@16@24q32@40',0
+current_handler:
+    lea rax,[assertion_object]
+    ret
+
+; Export targets and Objective-C IMPs must remain in the stable header page.
+%macro body_entry 1
+%1_stub: jmp %1
+%endmacro
+body_entry foundation_log
+body_entry foundation_search_paths
+body_entry foundation_selector
+body_entry foundation_string_from_class
+body_entry foundation_string_from_selector
+body_entry foundation_temporary_directory
+body_entry foundation_assert_function
+body_entry foundation_assert_method
 foundation_send:
     mov r11d,0x50003ff0         ; libobjc's fixed guest dispatch trampoline
     jmp r11
@@ -251,3 +286,7 @@ foundation_unsupported:
     mov eax,0x2000001
     syscall
     ud2
+
+; Distinguish split images from the original self-contained Foundation page.
+times 4092-($-$$) db 0
+db 'FND2'

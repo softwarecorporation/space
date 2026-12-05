@@ -493,8 +493,12 @@ Lookup 57 resolves CoreFoundation's `_OBJC_CLASS_$_NSArray` (ordinal 13) to
 the same class used by Foundation's search-directory arrays. The [SDK array
 client](../fixtures/darwin-array-class/) binds both the class and metaclass
 without linking Foundation, checks their identities against runtime lookup,
-and initializes an empty array. Lookup 58, Foundation ordinal 2's
-`_OBJC_CLASS_$_NSAssertionHandler`, returns no address. Space reports
+and initializes an empty array. Lookups 58 and 59 resolve Foundation's
+`NSAssertionHandler` and `NSBundle` classes. The [assertion handler client](../fixtures/darwin-assertion-handler/)
+gets the same default handler on the single guest thread. Both failure methods
+write a bounded formatted description through guest stderr and exit 127;
+there is no Objective-C exception unwinding or per-thread handler override.
+Lookup 60, Foundation ordinal 2's `_OBJC_CLASS_$_NSByteCountFormatter`, returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

@@ -141,13 +141,11 @@ const void *foundation_string_from_selector(const char *sel)
 
 /* Format in guest memory before writing; an unsupported conversion never
  * leaves a partial line on the serial console. No host logging service. */
-void foundation_log(const void *format, ...)
+static void write_description(const void *format, va_list args)
 {
     char line[4096];
     size_t length, used = 0;
     const char *text = utf8(format, &length);
-    va_list args;
-    va_start(args, format);
     for (size_t i = 0; i < length; ++i) {
         const char *bytes = &text[i];
         size_t count = 1;
@@ -164,7 +162,36 @@ void foundation_log(const void *format, ...)
         if (count > sizeof(line) - 1 - used) foundation_unsupported();
         for (size_t j = 0; j < count; ++j) line[used++] = bytes[j];
     }
-    va_end(args);
     if (!used || line[used - 1] != '\n') line[used++] = '\n';
     foundation_write_log(line, used);
+}
+
+void foundation_log(const void *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    write_description(format, args);
+    va_end(args);
+}
+
+void foundation_assert_function(void *self, void *cmd, void *function, void *file,
+                                long line, const void *format, ...)
+{
+    (void)self; (void)cmd; (void)function; (void)file; (void)line;
+    va_list args;
+    va_start(args, format);
+    write_description(format, args);
+    va_end(args);
+    foundation_unsupported(); /* no guest Objective-C exception unwinder yet */
+}
+
+void foundation_assert_method(void *self, void *cmd, void *method, void *object,
+                              void *file, long line, const void *format, ...)
+{
+    (void)self; (void)cmd; (void)method; (void)object; (void)file; (void)line;
+    va_list args;
+    va_start(args, format);
+    write_description(format, args);
+    va_end(args);
+    foundation_unsupported();
 }

@@ -502,6 +502,17 @@ sed -n '/^space> darwinrun log$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(print
   'space> darwinrun log' "${log_lines[@]}" 'space> halt')
 echo 'PASS: NSLog formats UTF-8 and object descriptions; unsupported conversion writes no partial line'
 
+run_linked assertion-handler "$SPACE_DIR/fixtures/darwin-assertion-handler/assertion-handler.macho" \
+  'darwinrun assert function-pass\ndarwinrun assert function-fail\ndarwinrun assert method-pass\ndarwinrun assert method-fail\ndarwinrun assert function-pass\n' \
+  "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun assert function-pass$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun assert function-pass' 'NSCAssert pass' 'darwin: process exit 0' \
+  'space> darwinrun assert function-fail' 'NSCAssert failure: function 100% stopped' 'darwin: process exit 127' \
+  'space> darwinrun assert method-pass' 'NSAssert pass' 'darwin: process exit 0' \
+  'space> darwinrun assert method-fail' 'NSAssert failure: method 100% stopped' 'darwin: process exit 127' \
+  'space> darwinrun assert function-pass' 'NSCAssert pass' 'darwin: process exit 0' 'space> halt')
+echo 'PASS: default assertion handler has stable identity; both failure selectors format and stop only their activation'
+
 run_linked literal-strings "$SPACE_DIR/fixtures/darwin-constant-strings/constant-strings.macho" \
   'darwinrun literals\ndarwinrun literals cache-limit\ndarwinrun literals cache-limit reverse\ndarwinrun literals out-of-range\ndarwinrun literals\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"

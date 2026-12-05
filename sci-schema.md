@@ -150,9 +150,13 @@ denied (`SCI: DENIED unresolved import ...`) and boot continues — see
 
 Boot records 20–42 are **not SCI**. They carry a selected Mach-O executable
 (20), the Darwin libSystem startup page (21), and optional CoreGraphics (22),
-Foundation (23), libobjc (24), AppKit (27), ApplicationServices (28),
-Carbon (30), CoreServices (31), QuartzCore (33) and IOKit (35) pages. Those
-libraries are each one 4096-byte `SPDYLIB1` page. CoreFoundation (29) uses
+libobjc (24), AppKit (27), ApplicationServices (28), Carbon (30), CoreServices
+(31), QuartzCore (33) and IOKit (35) pages. Those libraries are each one
+4096-byte `SPDYLIB1` page. Foundation (23) keeps its header, export targets
+and Objective-C metadata at `0x50002000`. If bytes 4092–4095 are `FND2`,
+the record must contain a second RX page, mapped at `0x500e0000` after the
+CoreFoundation reservation. Otherwise it must contain only the original page.
+The body has no separate import ordinal, selection bit or grant. CoreFoundation (29) uses
 1–16 RX pages at `0x500d0000` (bit 7). Its Objective-C metadata and method
 entry points remain in the header page; an entry point can jump to body code
 on a later page. JavaScriptCore (32) uses the same header and may contain up to

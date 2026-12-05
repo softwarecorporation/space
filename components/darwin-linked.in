@@ -40,7 +40,13 @@ var darwin-library-va: [Int] = [
   0x50000000, 0x50001000, 0x50002000, 0x50003000, 0x50004000, 0x50005000,
   0x50006000, 0x500d0000, 0x50008000, 0x50009000, 0x5000a000, 0x5000b000,
   0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000, 0x500be000, 0x500bf000, 0x500c0000]
-var darwin-library-rx-pages: [Int] = [1,1,1,1,1,0,1,16,0,1,0,1,64,1,1,16,64,16,16,1,1,16]
+var darwin-library-rx-pages: [Int] = [1,1,2,1,1,0,1,16,0,1,0,1,64,1,1,16,64,16,16,1,1,16]
+
+fn darwin-provider-body-va(idx: Int) -> Int {
+  // Foundation's historical header is followed by libobjc, not free address space.
+  if idx == DARWIN-FOUNDATION { return 0x500e0000 }
+  return darwin-library-va[idx] + 4096
+}
 
 fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> Int {
   if ordinal <= 0 || len < 1 || len > 255 { return 0 }
@@ -82,6 +88,7 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
         let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
         let needs = darwin-li-name(name, len, "_NSLog _NSSelectorFromString _NSStringFromClass _NSStringFromSelector")
         if needs != 0 && (objc == 0 || (needs >= 4 && (load32(objc + 4092) & 2) == 0)) { return 0 }
+        if objc == 0 && darwin-li-name(name, len, "_OBJC_CLASS_$_NSAssertionHandler _OBJC_METACLASS_$_NSAssertionHandler") != 0 { return 0 }
       }
       if target < 4096 { return va + target }
       // AppKit exports one guest pointer slot in the private object page.
@@ -110,6 +117,11 @@ fn darwin-load-provider(idx: Int) -> Int {
   let limit = darwin-library-rx-pages[idx] * 4096
   if size < 4096 || size > limit || (size & 4095) != 0 { return 0 }
   if memcmp(page, "SPDYLIB1", 8) != 0 || load32(page + 8) >= 4096 || load32(page + 12) > 128 { return 0 }
+  if idx == DARWIN-FOUNDATION {
+    let required = 4096
+    if memcmp(page + 4092, "FND2", 4) == 0 { required = 8192 }
+    if size != required { return 0 }
+  }
   store64(row, page)
   store32(row + 12, size)
   return 1
@@ -246,7 +258,11 @@ fn darwin-app-byte(va: Int) -> Int {
     for idx in 0..DARWIN-PROVIDER-COUNT {
       let row = darwin-provider-rows + idx * 16
       let offset = va - darwin-library-va[idx]
-      if load64(row) != 0 && offset >= 0 && offset < max(4096, load32(row + 12)) { return load64(row) + offset }
+      if load64(row) != 0 {
+        if offset >= 0 && offset < 4096 { return load64(row) + offset }
+        let body = va - darwin-provider-body-va(idx)
+        if body >= 0 && body + 4096 < load32(row + 12) { return load64(row) + 4096 + body }
+      }
     }
     return 0
   }
@@ -440,8 +456,9 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
       let page = load64(row)
       if page != 0 {
         let va = darwin-library-va[idx]
-        for i in 0..(load32(row + 12) / 4096) {
-          domain-map-user-code(domain, va + i * 4096, page + i * 4096)
+        domain-map-user-code(domain, va, page)
+        for i in 1..(load32(row + 12) / 4096) {
+          domain-map-user-code(domain, darwin-provider-body-va(idx) + (i - 1) * 4096, page + i * 4096)
         }
         store32(darwin-app-path + 3840 + idx * 4, va)
         store64(darwin-app-path + 4088, load64(darwin-app-path + 4088) | (1 << idx))
