@@ -351,9 +351,13 @@ linked_cpu=Nehalem,+rdrand run_linked context "$context" \
 echo 'PASS: protected macOS client refuses missing RNG; nested jumps, read-only guard, three fatal exits and relaunch'
 
 geometry="$SPACE_DIR/fixtures/darwin-geometry/geometry.macho"
-run_linked geometry "$geometry" 'darwinrun geometry\ndarwinrun geometry\n' "$libsystem" "22:$BUILD_DIR/coregraphics.bin"
-[ "$(grep -cxF 'CGRect geometry: PASS' "$SERIAL_LOG")" = 2 ]
-[ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
+run_linked geometry "$geometry" 'darwinrun geometry\ndarwinrun geometry -1\ndarwinrun geometry 21\ndarwinrun geometry\n' \
+  "$libsystem" "22:$BUILD_DIR/coregraphics.bin"
+sed -n '/^space> darwinrun geometry$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun geometry' 'CGRect geometry: PASS' 'darwin: process exit 0' \
+  'space> darwinrun geometry -1' 'CGWindowLevel: trying unpublished key' 'darwin: process exit 127' \
+  'space> darwinrun geometry 21' 'CGWindowLevel: trying unpublished key' 'darwin: process exit 127' \
+  'space> darwinrun geometry' 'CGRect geometry: PASS' 'darwin: process exit 0' 'space> halt')
 run_linked missing-provider "$geometry" 'darwinrun geometry\n' "$libsystem"
 grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics' "$SERIAL_LOG"
 if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
@@ -585,11 +589,16 @@ grep -qxF 'Nib delegate: PASS' "$SERIAL_LOG"
 grep -qxF 'darwin: process exit 0' "$SERIAL_LOG"
 echo 'PASS: root delegate resolved from keyed nib graph, instantiated and messaged in guest'
 
-run_linked axvalue "$SPACE_DIR/fixtures/darwin-axvalue/axvalue.macho" 'darwinrun axvalue\ndarwinrun axvalue\n' \
-  "$libsystem" "28:$BUILD_DIR/applicationservices.bin" "29:$BUILD_DIR/corefoundation.bin"
-[ "$(grep -cxF 'AXValue: PASS' "$SERIAL_LOG")" = 2 ]
-[ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
-echo 'PASS: macOS AXValue payloads, type mismatch, retain and release under repeated allocation'
+axvalue="$SPACE_DIR/fixtures/darwin-axvalue/axvalue.macho"
+axproviders=("$libsystem" "28:$BUILD_DIR/applicationservices.bin" "29:$BUILD_DIR/corefoundation.bin")
+run_linked axvalue-missing-coregraphics "$axvalue" 'darwinrun axvalue\n' "${axproviders[@]}"
+sed -n '/^space> darwinrun axvalue$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun axvalue' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+run_linked axvalue "$axvalue" 'darwinrun axvalue\ndarwinrun axvalue\n' "${axproviders[@]}" "22:$BUILD_DIR/coregraphics.bin"
+sed -n '/^space> darwinrun axvalue$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun axvalue' 'AXValue: PASS' 'darwin: process exit 0' \
+  'space> darwinrun axvalue' 'AXValue: PASS' 'darwin: process exit 0' 'space> halt')
+echo 'PASS: AXValue payloads and lifetime; ApplicationServices window-level lookup requires CoreGraphics'
 
 run_linked cfdata "$SPACE_DIR/fixtures/darwin-cfdata/cfdata.macho" 'darwinrun data\ndarwinrun data\n' \
   "$libsystem" "28:$BUILD_DIR/applicationservices.bin" "29:$BUILD_DIR/corefoundation.bin"

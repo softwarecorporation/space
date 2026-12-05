@@ -66,6 +66,8 @@ int main(void) {
     }
     if (!matches(held, kAXValueTypeCGRect, &expected, sizeof(expected))) return 9;
     CFRelease(held);
+    if (CGWindowLevelForKey(kCGDesktopIconWindowLevelKey) != -2147483603 ||
+        CGWindowLevelForKey(kCGCursorWindowLevelKey) != 2147483630) return 10;
     puts("AXValue: PASS");
     return 0;
 }

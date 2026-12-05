@@ -367,9 +367,15 @@ libSystem (ordinal 11). CoreFoundation (ordinal 13) supplies `_CFArrayGetCount`,
 `_CFArrayGetValueAtIndex`, `_CFBooleanGetValue`, `_CFPreferencesCopyAppValue`,
 `_CFPreferencesSetValue` and `_CFPreferencesSynchronize`. The binder then
 resolves `_CFRelease`, `_CFRetain`, `_CFStringGetCStringPtr`,
-`_CFURLCreateFromFSRef`, `_CFUUIDCreate` and `_CFUUIDCreateString`. Its next
-lookup, `_CGWindowLevelForKey` through ApplicationServices (ordinal 12), returns
-no address. Space reports
+`_CFURLCreateFromFSRef`, `_CFUUIDCreate` and `_CFUUIDCreateString`.
+ApplicationServices (ordinal 12) re-exports CoreGraphics. Its
+`_CGWindowLevelForKey` lookup now resolves to the same guest entry as a direct
+CoreGraphics import. Both Sparkle call sites pass key 5 (floating) and use the
+signed result as the argument to `setLevel:`. The query returns 3; it does not
+order any Space windows. The provider supports the 21 public macOS 10.12 keys,
+using values measured on macOS 27.2. Keys outside that public range stop the
+guest rather than inventing a level. The next import, `_FSCopyObjectSync`
+from CoreServices (ordinal 14), returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

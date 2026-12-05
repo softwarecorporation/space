@@ -1,4 +1,4 @@
-; Space's x86_64 user-mode CoreGraphics rectangle operations.
+; Space's x86_64 user-mode CoreGraphics value queries.
 bits 64
 default rel
 db 'SPDYLIB1'
@@ -8,7 +8,9 @@ dd min_x_name, min_x, mid_x_name, mid_x, max_x_name, max_x
 dd min_y_name, min_y, mid_y_name, mid_y, max_y_name, max_y
 dd contains_name, contains, equal_name, equal, intersection_name, intersection
 dd null_name, null_rect, is_null_name, is_null
+dd level_name, window_level
 exports_end:
+level_name: db '_CGWindowLevelForKey',0
 min_x_name: db '_CGRectGetMinX',0
 mid_x_name: db '_CGRectGetMidX',0
 max_x_name: db '_CGRectGetMaxX',0
@@ -20,6 +22,25 @@ equal_name: db '_CGRectEqualToRect',0
 intersection_name: db '_CGRectIntersection',0
 null_name: db '_CGRectNull',0
 is_null_name: db '_CGRectIsNull',0
+
+; int32_t key -> int32_t level. The public keys follow CGWindowLevel.h;
+; signed levels were measured through the macOS CoreGraphics API. Reading
+; a level does not select a window or change compositor ordering.
+align 4
+levels: dd 0x80000000, -2147483643, -2147483623, -20, 0, 3, 3, 20, 24, 25, 8
+        dd 101, 500, 1000, 2147483631, 102, 200, 19, -2147483603, 2147483630, 1500
+window_level:
+    cmp edi,(window_level-levels)/4
+    jae .unsupported
+    mov eax,edi
+    lea rcx,[levels]
+    mov eax,[rcx+rax*4]
+    ret
+.unsupported:
+    mov edi,127
+    mov eax,0x2000001
+    syscall
+    ud2
 
 align 16
 null_rect: dq 0x7ff0000000000000,0x7ff0000000000000,0,0

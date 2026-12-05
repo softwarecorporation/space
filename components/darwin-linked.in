@@ -11,6 +11,8 @@ const DARWIN-APP-BASE = 0x100000000
 const DARWIN-APP-SPAN = 0x2000000
 const DARWIN-LIB-VA = 0x50000000
 const DARWIN-PATH-VA = 0x4ffff000 // read-only page immediately before libSystem
+const DARWIN-COREGRAPHICS = 1
+const DARWIN-APPLICATIONSERVICES = 6
 const DARWIN-COMMONCRYPTO = 21
 const DARWIN-PROVIDER-COUNT = 22
 const DARWIN-STACK-VA = 0x60000000
@@ -43,8 +45,9 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
     let row = darwin-provider-rows + idx * 16
     if ordinal == load8(row + 8 + importer) {
       let address = darwin-provider-symbol(idx, name, len, importer)
-      // The SDK's libSystem re-exports libcommonCrypto, not all loaded libraries.
+      // Search only the named umbrella's SDK re-export, not all loaded libraries.
       if address == 0 && idx == 0 { return darwin-provider-symbol(DARWIN-COMMONCRYPTO, name, len, importer) }
+      if address == 0 && idx == DARWIN-APPLICATIONSERVICES { return darwin-provider-symbol(DARWIN-COREGRAPHICS, name, len, importer) }
       return address
     }
   }
@@ -173,6 +176,9 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
     }
     p = p + load32(p + 4)
   }
+  // AXValue-only packages need no CoreGraphics page. If packaged, its
+  // header also serves imports through the ApplicationServices umbrella.
+  if load64(darwin-provider-rows + DARWIN-APPLICATIONSERVICES * 16) != 0 { darwin-load-provider(DARWIN-COREGRAPHICS) }
   // Guest dependencies by provider index. These mappings get no import ordinal.
   let deps = 0
   for idx in 0..DARWIN-PROVIDER-COUNT {

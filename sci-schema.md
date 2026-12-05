@@ -175,6 +175,11 @@ WebKit (41) maps one RX page at `0x500bf000` (bit 20). Its WebView class
 inherits from AppKit's NSView (`0x50004400`, metaclass at `+40`) and calls
 AppKit's `initWithFrame:` implementation (`0x50004800`). Both providers use
 libobjc's existing guest allocator. This maps no display or network resource.
+ApplicationServices (28) re-exports CoreGraphics (22). When 28 is selected
+and 22 is packaged, the loader looks up unresolved ApplicationServices imports
+in 22's header. Missing 22 still permits AXValue-only clients; it cannot
+supply a CoreGraphics import. Neither this re-export nor reading a window
+level grants access to a window or the compositor.
 CommonCrypto (42, bit 21) maps up to 64 KiB RX at `0x500c0000` when packaged.
 The SDK re-exports `/usr/lib/system/libcommonCrypto.dylib` from libSystem.
 After a miss in libSystem, the loader checks this provider's export table using

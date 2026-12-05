@@ -1,4 +1,5 @@
 #include <CoreGraphics/CGGeometry.h>
+#include <CoreGraphics/CGWindowLevel.h>
 #include <Block.h>
 #include <math.h>
 #include <stdio.h>
@@ -7,7 +8,21 @@ static int components(CGRect r, double x, double y, double w, double h) {
     return r.origin.x == x && r.origin.y == y && r.size.width == w && r.size.height == h;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (argc == 2) {
+        CGWindowLevelKey key = argv[1][0] == '-' ? -1 : kCGNumberOfWindowLevelKeys;
+        puts("CGWindowLevel: trying unpublished key");
+        (void)CGWindowLevelForKey(key);
+        return 14;  /* Space should have terminated this guest. */
+    }
+    static const CGWindowLevel levels[] = {
+        INT32_MIN, -2147483643, -2147483623, -20, 0, 3, 3, 20, 24, 25, 8,
+        101, 500, 1000, 2147483631, 102, 200, 19, -2147483603, 2147483630, 1500
+    };
+    _Static_assert(sizeof levels / sizeof levels[0] == kCGNumberOfWindowLevelKeys,
+                   "check every published key");
+    for (CGWindowLevelKey key = kCGBaseWindowLevelKey; key < kCGNumberOfWindowLevelKeys; ++key)
+        if (CGWindowLevelForKey(key) != levels[key]) return 15 + key;
     static const struct {
         CGRect rect;
         CGFloat minX, midX, maxX, minY, midY, maxY;

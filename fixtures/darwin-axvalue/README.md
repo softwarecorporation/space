@@ -13,6 +13,7 @@ to stdout, leaves stderr empty and exits 0. Failures return silently:
 | 7 | Requesting CGSize from a CGRect must return false and leave the destination unchanged. |
 | 8 | A temporary CGRect failed to round-trip during churn. |
 | 9 | The retained CGRect did not preserve its original type and payload. |
+| 10 | The desktop-icon or cursor window level did not match the signed result observed on macOS 27.2. |
 
 Each round trip compares both type queries, the returned bytes and the bytes
 beyond the payload. After releasing the original Create reference, the client
@@ -32,16 +33,24 @@ bash fixtures/darwin-axvalue/rebuild.sh "$work/apple-sdks/MacOSX10.12.sdk" "$wor
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/axvalue/axvalue.macho"
 ```
 
-The script compares the linker output directly to the included image (13,024
-bytes, SHA-256 `6605d4acab40bbe4991c820890e4b6fff4f8c09496049d247f4fa8bc03a9fecc`).
+The script compares the linker output directly to the included image (13,088
+bytes, SHA-256 `0141fc59e9537e8c504a5aa25360bcce82269f0e70d87fa9a8cdf5ff1dae1cd0`).
 The image names `/usr/lib/dyld` and has these three load commands in order:
 
 | Ordinal | Install name | Bound symbols |
 | --- | --- | --- |
-| 1 | `/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices` | `_AXValueCreate`, `_AXValueGetTypeID`, `_AXValueGetType`, `_AXValueGetValue` |
-| 2 | `/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation` | `_CFGetTypeID`, `_CFRetain`, `_CFRelease` |
+| 1 | `/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation` | `_CFGetTypeID`, `_CFRetain`, `_CFRelease` |
+| 2 | `/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices` | `_AXValueCreate`, `_AXValueGetTypeID`, `_AXValueGetType`, `_AXValueGetValue`, `_CGWindowLevelForKey` |
 | 3 | `/usr/lib/libSystem.B.dylib` | `_puts`, `dyld_stub_binder` |
 
-Only `dyld_stub_binder` is an ordinary (non-lazy) bind. No Apple framework
-implementation is bundled. This fixture tests value boxing, not AXUIElement,
-accessibility permissions or window management.
+Only `dyld_stub_binder` is an ordinary (non-lazy) bind. By default LLD turns
+the SDK's window-level re-export into a direct CoreGraphics dependency.
+`-no_implicit_dylibs` retains the ApplicationServices ordinal used for this
+symbol by Sparkle (2 here, 12 in Sparkle). Linking CoreFoundation first keeps
+its own three imports direct. The build checks the actual lazy bind table.
+
+The guest gate supplies libSystem (21), ApplicationServices (28) and
+CoreFoundation (29). Without CoreGraphics (22), binding must fail before
+entry; adding only kind 22 must make both launches pass. No Apple framework
+implementation is bundled. This fixture tests value boxing and a level query,
+not AXUIElement, accessibility permissions or window management.
