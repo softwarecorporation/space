@@ -252,6 +252,11 @@ for example, `NSURLErrorFailingURLErrorKey` contains `NSErrorFailingURLKey`.
 Reading these constants does not inspect a file, change its permissions or
 construct an NSError.
 
+The same client reads `NSURLIsAliasFileKey` and `NSURLIsDirectoryKey` from
+CoreFoundation (their provider in the macOS 10.12 SDK). Each is an immutable
+NSString that both Objective-C and the CFString API can read. The corresponding
+`kCFURL` exports refer to the same guest objects.
+
 The [NSLog SDK client](../fixtures/darwin-nslog/) writes message bodies to
 guest stderr. Foundation accepts literal text, `%%` and `%@`. It sends
 `description` to non-nil objects and formats nil as `(null)`. Unsupported
@@ -365,6 +370,14 @@ namespace. There is no user home or Trash. Looking up the user Trash returns
 `fnfErr`; requesting its creation returns `wPrErr` and leaves the reference
 unchanged. Other domain/type combinations return `paramErr`.
 
+`CFURLCopyResourcePropertyForKey` rechecks a live file URL against the selected
+bundle namespace. For the directory key it returns `kCFBooleanTrue` for a
+directory and `kCFBooleanFalse` for a file. The alias key returns false for
+both: this namespace represents neither Finder aliases nor symbolic links.
+The caller can release either result. A compiler literal with the same text as
+the exported key also works. Other keys and requests for a CFError on failure
+are not implemented. This C API does not implement `NSURL` message dispatch.
+
 `FSGetCatalogInfo` rechecks the reference against the same namespace. It
 returns the directory flag and a volume reference shared by the package's
 files and directories. It supports either field, both or neither; the catalog
@@ -463,8 +476,10 @@ its address. This does not select a font or render text. Foundation resolves
 `_NSOSStatusErrorDomain`, `_NSPOSIXErrorDomain`,
 `_NSSearchPathForDirectoriesInDomains`, `_NSSelectorFromString`,
 `_NSStringFromClass`, `_NSStringFromSelector`, `_NSTemporaryDirectory` and
-`_NSURLErrorFailingURLErrorKey`. Sparkle's next lookup (50, CoreFoundation
-ordinal 13) for `_NSURLIsAliasFileKey` returns no address. Space reports
+`_NSURLErrorFailingURLErrorKey`. Sparkle resolves `_NSURLIsAliasFileKey` and
+`_NSURLIsDirectoryKey` at CoreFoundation ordinal 13, then `_NSUnderlyingErrorKey`
+from Foundation. Lookup 53, AppKit's `_NSWorkspaceRecycleOperation`, returns
+no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

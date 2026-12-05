@@ -1,7 +1,7 @@
-# Foundation error domains, user-info keys and file attributes
+# Foundation error domains, user-info keys, file attributes and URL resource keys
 
-[foundation-keys.m](foundation-keys.m) reads fourteen `NSString` pointer slots
-declared in the macOS 10.12 SDK's `NSError.h`, `NSFileManager.h` and `NSURLError.h`.
+[foundation-keys.m](foundation-keys.m) reads sixteen `NSString` pointer slots
+declared in the macOS 10.12 SDK's `NSError.h`, `NSFileManager.h`, `NSURLError.h` and `NSURL.h`.
 It requires non-nil, pairwise-distinct objects, then checks each object's
 `-length` and complete NUL-terminated `-UTF8String`. All expected values are
 ASCII, so their UTF-8 byte counts equal their UTF-16 lengths.
@@ -22,13 +22,24 @@ ASCII, so their UTF-8 byte counts equal their UTF-16 lengths.
 | `NSPOSIXErrorDomain` | `NSPOSIXErrorDomain` | 18 |
 | `NSURLErrorFailingURLErrorKey` | `NSErrorFailingURLKey` | 20 |
 | `NSUnderlyingErrorKey` | `NSUnderlyingError` | 17 |
+| `NSURLIsAliasFileKey` | `NSURLIsAliasFileKey` | 19 |
+| `NSURLIsDirectoryKey` | `NSURLIsDirectoryKey` | 19 |
 
-After the messages, the client rereads every slot through a volatile-qualified
-pointer and compares it to the saved identity. Success prints `Foundation keys: PASS`
-followed by LF and returns 0. Failures return 1 for nil, 2 for an alias, 3 for
-an incorrect length, 4 for NULL or incorrect UTF-8 text, 5 for a changed slot,
-or 6 if `puts` failed. The client does not create errors, inspect files, or
-call CoreFoundation.
+For each URL key the client checks `-lengthOfBytesUsingEncoding:NSUTF8StringEncoding`
+and reads its counterpart declared in `CFURL.h`: `kCFURLIsAliasFileKey` or
+`kCFURLIsDirectoryKey`. It calls `CFRetain` and `CFRelease` on both the bridged
+NSString and the CFString, then uses `CFStringGetCString` to copy each value
+and compare its bytes, including the terminator, with the expected text. Alias
+and directory must be distinct in both APIs; matching NS and CF names need
+equal contents, not identical object addresses. After those calls, the client
+rereads all eighteen slots through volatile-qualified pointers and checks
+that none changed. It does not create errors or query file properties.
+
+Success prints `Foundation keys: PASS` followed by LF and returns 0. Failures
+return 1 for nil, 2 for a duplicate key, 3 for incorrect NSString length, 4
+for incorrect NSString UTF-8 text, 5 for a changed slot, 6 for failed `puts`,
+7 for incorrect UTF-8 byte length, 8 for changed identity on retain, or 9
+for a failed or incorrect CF string copy.
 
 ## Rebuild and inspect
 
@@ -43,16 +54,19 @@ llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$out/foundation-keys.m
 sha256sum "$out/foundation-keys.macho"
 ```
 
-The script compares the rebuilt x86-64 executable byte-for-byte with
-[foundation-keys.macho](foundation-keys.macho) (13,680 bytes; SHA-256
-`c08dc70d73975705396e702b5d0d0fa88588923955533274d9ced3a304a171cd`).
+The script checks that all four URL-key imports bind to CoreFoundation at
+ordinal 2, then compares the rebuilt x86-64 executable
+byte-for-byte with [foundation-keys.macho](foundation-keys.macho) (14,152
+bytes; SHA-256 `6445314d4abed96e9b52f86dc6a31ec6f9a49ade86c30a5f6db8573df0c6ac25`).
 
 | Ordinal | Library | Non-lazy binds | Lazy binds |
 | --- | --- | --- | --- |
-| 1 | Foundation | All fourteen symbols above, in `__DATA,__const` | — |
-| 2 | libobjc | `_objc_msgSend` | — |
-| 3 | libSystem | `dyld_stub_binder` | `_puts`, `_strcmp` |
+| 1 | Foundation | First fourteen symbols above | — |
+| 2 | CoreFoundation | `_NSURLIsAliasFileKey`, `_kCFURLIsAliasFileKey`, `_NSURLIsDirectoryKey`, `_kCFURLIsDirectoryKey` | `_CFStringGetCString`, `_CFRelease`, `_CFRetain` |
+| 3 | libobjc | `_objc_msgSend` | — |
+| 4 | libSystem | `dyld_stub_binder` | `_puts`, `_strcmp` |
 
-The Foundation binds are pointers with zero addend. Each resolves to the
-address of the exported slot, not the object itself; the client loads the
-object from that address on each pass.
+All eighteen string imports bind in `__DATA,__const` as pointers with zero
+addend. Each resolves to the address of the exported slot, not the object
+itself. Although `NSURL.h` belongs to Foundation, the 10.12 SDK exports the
+two `NSURL` symbols from CoreFoundation, which the fixture links explicitly.

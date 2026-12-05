@@ -368,6 +368,10 @@ the loader clears the page on return.
 Kind 29's `kCFBooleanTrue` and `kCFBooleanFalse` exports are pointer variables
 in its RX page. Each points to a distinct immortal object on the same page;
 neither allocation nor a writable mapping is required for the constants.
+The `NSURLIsAliasFileKey` and `NSURLIsDirectoryKey` variables and their
+`kCFURL` counterparts also bind in kind 29. Each NS/CF pair shares one slot
+pointing to an immutable 32-byte CF constant string, not to a Boolean. Looking
+up either resource property on a selected file URL returns the Boolean object.
 Pending preferences share the existing 64-slot pool. Each internal entry
 references two immutable image literals (key and application ID) and owns
 one retain on its value. An entry is not a CF object. Removal frees the slot;

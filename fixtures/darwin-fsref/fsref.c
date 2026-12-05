@@ -68,6 +68,28 @@ static int check_catalog(const FSRef *ref, int directory, FSVolumeRefNum *volume
     return 0;
 }
 
+static int boolean_property(CFURLRef url, CFStringRef key, Boolean expected_value, CFErrorRef *error) {
+    CFBooleanRef value = NULL;
+    if (!CFURLCopyResourcePropertyForKey(url, key, &value, error) || !value) return 0;
+    int matches = CFGetTypeID(value) == CFBooleanGetTypeID() &&
+                  CFBooleanGetValue(value) == expected_value;
+    CFRelease(value);
+    return matches;
+}
+
+static int check_properties(const FSRef *ref, Boolean directory) {
+    CFURLRef url = CFURLCreateFromFSRef(NULL, ref);
+    if (!url) return 36;
+    CFErrorRef error = NULL;
+    int status = 0;
+    if (!boolean_property(url, kCFURLIsDirectoryKey, directory, &error)) status = 37;
+    else if (!boolean_property(url, kCFURLIsAliasFileKey, false, NULL)) status = 38;
+    else if (!boolean_property(url, CFSTR("NSURLIsDirectoryKey"), directory, NULL)) status = 39;
+    if (error) CFRelease(error);
+    CFRelease(url);
+    return status;
+}
+
 static int catalog_refused(const FSRef *ref, FSCatalogInfoBitmap fields, int name, int parent) {
     struct {
         FSCatalogInfo info;
@@ -103,6 +125,9 @@ static int check_package(void) {
                                  &leaf, NULL) != fnfErr ||
         FSPathMakeRefWithOptions((const UInt8 *)CONTENTS "Resource", kFSPathMakeRefDefaultOptions,
                                  &leaf, NULL) != fnfErr) return 16;
+
+    if ((status = check_properties(&data, false))) return status;
+    if ((status = check_properties(&parent, true))) return status;
 
     FSVolumeRefNum volume = 0;
     if ((status = check_catalog(&data, 0, &volume))) return status;

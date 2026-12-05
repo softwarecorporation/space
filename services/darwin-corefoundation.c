@@ -157,6 +157,24 @@ static int same_string(const struct literal *a, const struct literal *b)
     return 1;
 }
 
+extern const struct literal alias_string __attribute__((visibility("hidden"))),
+                            directory_string __attribute__((visibility("hidden")));
+
+uint8_t url_copy_property(const struct slot *url, const struct literal *key,
+                          const void **value, void **error)
+{
+    uint8_t path[sizeof url->path + 1], directory;
+    if (!value || !url_get_path(url, 0, path, sizeof path) || bundle_kind(path, &directory)) {
+        if (error) literal_unsupported(); /* No CFError objects yet. */
+        return 0;
+    }
+    if (!key || key->isa != literal_class) literal_unsupported();
+    if (same_string(key, &directory_string)) *value = directory ? bool_true : bool_false;
+    else if (same_string(key, &alias_string)) *value = bool_false; /* SPBFILE1 has no alias or link nodes. */
+    else literal_unsupported();
+    return 1; /* Immortal CFBooleans already satisfy the Copy ownership rule. */
+}
+
 /* A pending preference lives only in this activation. Its key and app are
  * compiler literals (image lifetime); its value has a separate owned retain. */
 enum { pref_tag = 0x50524631 }; /* internal slot, not a CFTypeID */

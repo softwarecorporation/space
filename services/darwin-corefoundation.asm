@@ -6,9 +6,10 @@ extern literal_length, literal_unit, literal_utf8, literal_get_cstring, literal_
 extern data_create, array_create
 extern prefs_copy, prefs_set
 extern cf_cstring_ptr, cf_copy_cstring
-extern url_from_ref, url_get_path
+extern url_from_ref, url_get_path, url_copy_property
 extern uuid_create, uuid_string
 global literal_unsupported, literal_class, owned_class, retain, release, bool_true, bool_false
+global alias_string, directory_string
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
 exports:
@@ -26,6 +27,9 @@ dd prefs_sync_name-$$, prefs_sync-$$
 dd cstring_ptr_name-$$, cf_cstring_ptr_stub-$$, copy_cstring_name-$$, cf_copy_cstring_stub-$$
 dd user_name-$$, user_ref-$$, host_name-$$, host_ref-$$
 dd url_create_name-$$, url_from_ref_stub-$$, url_path_name-$$, url_get_path_stub-$$, url_type_name-$$, url_type-$$
+dd property_name-$$, url_copy_property_stub-$$
+dd alias_name-$$, alias_ref-$$, cf_alias_name-$$, alias_ref-$$
+dd directory_name-$$, directory_ref-$$, cf_directory_name-$$, directory_ref-$$
 dd uuid_create_name-$$, uuid_create_stub-$$, uuid_bytes_name-$$, uuid_bytes-$$, uuid_type_name-$$, uuid_type-$$
 dd uuid_string_name-$$, uuid_string_stub-$$
 exports_end:
@@ -36,6 +40,13 @@ uuid_type_name: db '_CFUUIDGetTypeID',0
 url_create_name: db '_CFURLCreateFromFSRef',0
 url_path_name: db '_CFURLGetFileSystemRepresentation',0
 url_type_name: db '_CFURLGetTypeID',0
+property_name: db '_CFURLCopyResourcePropertyForKey',0
+cf_alias_name: db '_kCFURLIsAliasFileKey',0
+cf_directory_name: db '_kCFURLIsDirectoryKey',0
+alias_name: db '_NSURLIsAliasFileKey',0
+alias_end:
+directory_name: db '_NSURLIsDirectoryKey',0
+directory_end:
 retain_name:  db '_CFRetain',0
 release_name: db '_CFRelease',0
 type_id_name: db '_CFGetTypeID',0
@@ -66,8 +77,13 @@ host_end:
 align 8, db 0
 user_ref: dq user_string
 host_ref: dq host_string
+alias_ref: dq alias_string
+directory_ref: dq directory_string
 user_string: dq literal_class, 0x7c8, user_name+1, user_end-user_name-2
 host_string: dq literal_class, 0x7c8, host_name+1, host_end-host_name-2
+alias_string: dq literal_class, 0x7c8, alias_name+1, alias_end-alias_name-2
+directory_string: dq literal_class, 0x7c8, directory_name+1, directory_end-directory_name-2
+immortal_strings_end:
 
 prefs_set_scoped:
     lea rax,[rel user_string]
@@ -121,11 +137,13 @@ immortal_type:
     cmp rdi,rcx
     je bool_type
     lea rcx,[rel user_string]
-    cmp rdi,rcx
-    je .string
-    lea rcx,[rel host_string]
-    cmp rdi,rcx
-    je .string
+    mov rax,rdi
+    sub rax,rcx
+    cmp rax,immortal_strings_end-user_string
+    jae .sc
+    test al,31                  ; exact start of a 32-byte constant string
+    jz .string
+.sc:
     xor eax,eax
     lea rcx,[rdi-DARWIN_SC_STRINGS]
     cmp rcx,6*16
@@ -316,6 +334,7 @@ header_entry cf_cstring_ptr
 header_entry cf_copy_cstring
 header_entry url_from_ref
 header_entry url_get_path
+header_entry url_copy_property
 header_entry uuid_create
 header_entry uuid_string
 header_entry literal_length

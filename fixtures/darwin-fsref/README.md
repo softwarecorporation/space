@@ -29,6 +29,15 @@ The default and no-follow-leaf options must produce identical refs for `Data`.
 The host sibling `Omitted` and the partial component `Contents/Resource` must
 both return `fnfErr`.
 
+The client creates a URL from each of those two selected FSRefs with
+`CFURLCreateFromFSRef` and calls `CFURLCopyResourcePropertyForKey` on each URL.
+`kCFURLIsDirectoryKey` must return false for `Data` and true for `Resources`;
+`kCFURLIsAliasFileKey` must return false for both. The client repeats the
+directory lookup with the compiler literal `CFSTR("NSURLIsDirectoryKey")`
+instead of the imported key. It supplies an error pointer for the imported
+directory key and passes `NULL` for the other two calls. Each call must succeed
+with a non-null CFBoolean; the client checks its type and value, then releases it.
+
 Before closing either descriptor, the client calls `FSGetCatalogInfo` on
 `Data` and `Resources`. It requests `volume` and `nodeFlags` separately and
 together. Both refs must report the same nonzero `FSVolumeRefNum`; its value
@@ -61,10 +70,13 @@ bash fixtures/darwin-fsref/rebuild.sh "$work/apple-cli/apple-sdks/MacOSX10.12.sd
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/catalog-fixture/fsref.macho"
 ```
 
-The rebuild compares the 17,872-byte x86_64 PIE byte-for-byte with `fsref.macho`
-(SHA-256 `ebf19ebd24bc1071107fd19204008874ff8861b3fb6df848facfd5b937c24da1`).
+The rebuild compares the 18,320-byte x86_64 PIE byte-for-byte with `fsref.macho`
+(SHA-256 `dd82039a62c6b51d0045e12e987e7dcc8fc97ec1d3fcc50ff86582b2b51470c6`).
 `_FSGetCatalogInfo`, `_FSFindFolder`, `_FSPathMakeRef`, `_FSPathMakeRefWithOptions`
-and `_FSCopyObjectSync` bind to CoreServices. The URL, retain/release and
-constant-string imports bind to CoreFoundation; file access, memory operations
-and output bind to libSystem.
+and `_FSCopyObjectSync` bind to CoreServices. `_kCFURLIsDirectoryKey` and
+`_kCFURLIsAliasFileKey` are CoreFoundation data imports in `__got`; the
+compiler literals bind `___CFConstantStringClassReference` in `__cfstring`.
+`_CFURLCopyResourcePropertyForKey`, `_CFBooleanGetTypeID` and `_CFBooleanGetValue`
+are lazy CoreFoundation function imports, as are the other URL and CF lifetime
+functions. File access, memory operations and output bind to libSystem.
 No SDK files are distributed here.

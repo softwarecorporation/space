@@ -446,9 +446,9 @@ run_linked foundation-bundle "$bundle" 'darwinrun alias\ndarwinrun another\n' "$
 echo 'PASS: stock NSBundle client resolves its executable and UTF-16 length independently of argv[0]'
 
 run_linked foundation-keys "$SPACE_DIR/fixtures/darwin-foundation-keys/foundation-keys.macho" \
-  'darwinrun keys\n' "${foundation[@]}"
+  'darwinrun keys\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 grep -A1 -xF 'Foundation keys: PASS' "$SERIAL_LOG" | cmp - <(printf 'Foundation keys: PASS\ndarwin: process exit 0\n')
-echo 'PASS: Foundation error domains, userInfo keys and file attributes have distinct, stable NSString values'
+echo 'PASS: Foundation keys and CoreFoundation URL resource keys have stable string values across Objective-C and CF calls'
 
 selector_input='darwinrun selector\n'
 selector_success=('space> darwinrun selector' 'executable method' 'bundled method' 'class and selector names: PASS' 'darwin: process exit 0')
@@ -541,7 +541,7 @@ sed -n '/^space> darwinrun fsref$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pri
 run_linked bundle-fsref-unselected "$bundle" 'darwinrun fsref u\n' "${fsref_providers[@]}"
 sed -n '/^space> darwinrun fsref u$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'space> darwinrun fsref u' 'fsref unselected' 'darwin: process exit 0' 'space> halt')
-echo 'PASS: SDK FSRef and retained CFURL round-trip Data; Carbon distinguishes its parent, refuses copies without changes, and hides unselected files'
+echo 'PASS: selected file URLs distinguish Data from its parent; neither is an alias; package copies and unselected reads stay denied'
 
 cp "$SPACE_DIR/fixtures/darwin-stdio/stdio.macho" "$bundle/Contents/MacOS/Reader"
 printf '\000\245\101\377\012\176\200' > "$bundle/Contents/Resources/Data"
