@@ -1,16 +1,19 @@
-; CoreFoundation's guest AXValue/CFData storage and constant string class.
+; CoreFoundation's guest object ABI and constant string class.
 bits 64
 section .provider progbits alloc exec nowrite align=16
 %include "darwin-objc-root-layout.inc"
 extern literal_length, literal_unit, literal_utf8, literal_get_cstring, literal_byte_length
+extern data_create, array_create
 global literal_unsupported
 db 'SPDYLIB1'
-dd 0, 8
+dd 0, 12
 dd retain_name-$$, retain-$$, release_name-$$, release-$$
 dd type_id_name-$$, type_id-$$
 dd literal_export-$$, literal_class-$$
 dd data_create_name-$$, data_create-$$, data_ptr_name-$$, data_ptr-$$
 dd data_len_name-$$, data_len-$$, data_type_id_name-$$, data_type_id-$$
+dd array_create_name-$$, array_create-$$, array_count_name-$$, array_count-$$
+dd array_at_name-$$, array_at-$$, array_type_name-$$, array_type-$$
 retain_name:  db '_CFRetain',0
 release_name: db '_CFRelease',0
 type_id_name: db '_CFGetTypeID',0
@@ -19,6 +22,10 @@ data_create_name: db '_CFDataCreate',0
 data_ptr_name: db '_CFDataGetBytePtr',0
 data_len_name: db '_CFDataGetLength',0
 data_type_id_name: db '_CFDataGetTypeID',0
+array_create_name: db '_CFArrayCreate',0
+array_count_name: db '_CFArrayGetCount',0
+array_at_name: db '_CFArrayGetValueAtIndex',0
+array_type_name: db '_CFArrayGetTypeID',0
 
 %include "darwin-axvalue.inc"
 
@@ -75,35 +82,18 @@ type_id:
 .done:
     ret
 
-; CFDataCreate(default allocator, bytes, signed CFIndex length).
-; Valid guest bytes are required only when length is positive.
-data_create:
-    test rdi,rdi
-    jnz .fail
-    cmp rdx,CF_DATA_CAP
-    ja .fail                        ; includes negative CFIndex
-    test rdx,rdx
-    jz .alloc
-    test rsi,rsi
-    jz .fail
-.alloc:
-    mov eax,AX_PAGE
-.scan:
-    cmp qword [rax+AX_REFS],0
-    je .found
-    add rax,AX_SLOT_SIZE
-    cmp rax,AX_PAGE+4096
-    jb .scan
-.fail:
-    xor eax,eax
+array_type:
+    mov eax,CF_ARRAY_TYPE_ID
     ret
-.found:
-    lea rdi,[rax+AX_DATA]
-    mov ecx,edx
-    rep movsb
-    mov [rax+CF_DATA_LEN],edx
-    mov dword [rax+AX_TYPE],CF_DATA_TYPE_ID
-    mov qword [rax+AX_REFS],1
+
+array_at:
+    call cf_slot_tag
+    cmp eax,CF_ARRAY_TYPE_ID
+    jne data_invalid
+    mov eax,[rdi+CF_DATA_LEN]
+    cmp rsi,rax
+    jae data_invalid
+    mov rax,[rdi+AX_DATA+rsi*8]
     ret
 
 data_ptr:
@@ -117,6 +107,12 @@ data_len:
     call cf_slot_tag
     cmp eax,CF_DATA_TYPE_ID
     jne data_invalid
+    jmp slot_length
+array_count:
+    call cf_slot_tag
+    cmp eax,CF_ARRAY_TYPE_ID
+    jne data_invalid
+slot_length:
     mov eax,[rdi+CF_DATA_LEN]
     ret
 

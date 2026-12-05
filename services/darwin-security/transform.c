@@ -1,4 +1,4 @@
-#include "slot.h"
+#include "../darwin-cf-slot.h"
 #include "mbedtls/sha1.h"
 
 extern const void *const kSecDigestSHA1, *const kSecTransformInputAttributeName;

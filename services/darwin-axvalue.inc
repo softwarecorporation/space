@@ -13,6 +13,8 @@ AX_TYPE_ID    equ 0x41585631        ; opaque process-local CFTypeID for AXValue
 AX_LAST_TYPE  equ 5
 CF_DATA_TYPE_ID equ 0x43464431      ; also the slot tag, disjoint from AXValueType 1..5
 CF_DATA_CAP   equ 32
+CF_ARRAY_TYPE_ID equ 0x43464131
+CF_ARRAY_CAP  equ (AX_SLOT_SIZE-AX_DATA)/8
 SEC_DIGEST_TYPE_ID equ 0x53445431   ; Security digest transform owns inline state, no child refs
 
 ; Check the entire pointer and exact slot boundary *before* reading its header.
@@ -31,6 +33,12 @@ cf_slot_tag:
     jbe .done
     cmp eax,SEC_DIGEST_TYPE_ID
     je .done
+    cmp eax,CF_ARRAY_TYPE_ID
+    jne .data
+    cmp dword [rdi+CF_DATA_LEN],CF_ARRAY_CAP
+    jbe .done
+    jmp .invalid
+.data:
     cmp eax,CF_DATA_TYPE_ID
     jne .invalid
     cmp dword [rdi+CF_DATA_LEN],CF_DATA_CAP

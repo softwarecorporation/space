@@ -1,6 +1,33 @@
+#include "darwin-cf-slot.h"
+
+struct slot *data_create(const void *allocator, const uint8_t *bytes, long length)
+{
+    if (allocator || (unsigned long)length > max_input || (length && !bytes)) return NULL;
+    struct slot *s = take_slot(data_tag);
+    if (s) {
+        s->length = (int32_t)length;
+        for (long i = 0; i < length; i++) s->input[i] = bytes[i];
+    }
+    return s;
+}
+
+struct array_callbacks { long version; void (*retain)(void), (*release)(void), (*describe)(void), (*equal)(void); };
+
+struct slot *array_create(const void *allocator, const void *const *values, long count,
+                          const struct array_callbacks *callbacks)
+{
+    if (allocator || (unsigned long)count > max_values || (count && !values)) return NULL;
+    if (callbacks && (callbacks->version || callbacks->retain || callbacks->release ||
+                      callbacks->describe || callbacks->equal)) return NULL;
+    struct slot *s = take_slot(array_tag);
+    if (s) {
+        s->length = (int32_t)count;
+        for (long i = 0; i < count; i++) s->values[i] = values[i];
+    }
+    return s;
+}
+
 /* x86_64 Clang __cfstring objects. All pointers and storage belong to the guest. */
-#include <stddef.h>
-#include <stdint.h>
 
 struct literal {
     const void *isa;

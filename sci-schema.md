@@ -330,8 +330,8 @@ libobjc also maps a private RW/NX object page at
 `0x50005000`. The personality clears it on return; no object pointer or
 delegate slot persists into the next activation.
 Selecting either ApplicationServices or CoreFoundation maps a separate private
-RW/NX page at `0x50008000`. Its 64 slots hold AXValue, immutable CFData,
-Security digest transforms and empty Authorization Services objects. These
+RW/NX page at `0x50008000`. Its 64 slots hold AXValue, immutable CFData and
+CFArray, Security digest transforms and empty Authorization Services objects. These
 guest values confer no rights. This page too is cleared on return.
 Carbon owns a separate RW/NX page at `0x5000a000` for guest-created event
 values. It is cleared on return and grants no access to Space input events.

@@ -586,6 +586,13 @@ grep -E '^CFData:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'CFData: PASS' 'darwin: process exit 0' 'CFData: PASS' 'darwin: process exit 0')
 echo 'PASS: SDK client retains immutable CFData across AXValue allocation and data-slot reuse'
 
+run_linked cfarray "$SPACE_DIR/fixtures/darwin-cfarray/cfarray.macho" 'darwinrun array\ndarwinrun array\n' \
+  "$libsystem" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun array$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun array' 'CFArray: PASS' 'darwin: process exit 0' \
+  'space> darwinrun array' 'CFArray: PASS' 'darwin: process exit 0' 'space> halt')
+echo 'PASS: immutable CFArray copies borrowed pointers, refuses custom callbacks and reclaims slots on both launches'
+
 crypto="$SPACE_DIR/fixtures/darwin-commoncrypto"
 check_sha1_refused() {
   sed -n '/^space> darwinrun sha1$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \

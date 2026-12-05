@@ -1,4 +1,4 @@
-#include "slot.h"
+#include "../darwin-cf-slot.h"
 
 /* Authorization.h (macOS). These user-mode references never carry Space rights. */
 enum { invalid_set = -60001, invalid_ref = -60002, denied = -60005,

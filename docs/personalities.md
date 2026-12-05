@@ -235,7 +235,7 @@ nil; an invalid setter leaves the previous frame untouched.
 The [AXValue client](../fixtures/darwin-axvalue/README.md) uses ApplicationServices
 to copy a point, size, rectangle, range or AX error into an opaque guest value.
 CoreFoundation supplies type identity, retain and release. One activation has
-64 slots shared by AXValue, CFData, digest transforms and Authorization
+64 slots shared by AXValue, CFData, CFArray, digest transforms and Authorization
 Services objects. Releasing an object makes its slot reusable.
 The guest keeps one rectangle alive across 1,024 temporary allocations and
 checks that a wrong-type read leaves its output untouched. This implements no
@@ -248,6 +248,12 @@ digests empty data and `abc` through the SDK's synchronous transform API,
 after releasing the original inputs. The [guest provider](../services/darwin-security/README.md)
 implements SHA-1 with Mbed TLS. It does not verify signatures, decide trust,
 or implement Sparkle's stream and transform-group pipeline.
+
+An immutable [CFArray](../fixtures/darwin-cfarray/README.md) copies zero to
+six pointers into one slot. The array owns that storage, not the elements.
+Only the default allocator and null callbacks (or a version-zero table of
+null callbacks) are supported. Other requests return NULL. This supplies no
+`SecItemImport` implementation or key objects for Sparkle's verifier.
 
 The [Carbon client](../fixtures/darwin-carbon-event/README.md) creates a
 keyboard event, attaches a typed `EventHotKeyID`, and reads the direct object
@@ -314,8 +320,9 @@ STABS debugging records. Of 4,170 symbols, 3,889 are local, 15 are external
 definitions and 266 are imports. The binder reads only the import partition.
 It resolves four Authorization Services imports in Security, three `BZ2_bzRead*`
 imports in libbz2 and the three incremental SHA-1 functions re-exported by
-libSystem (ordinal 11). The next lookup, `_CFArrayGetCount` in CoreFoundation
-(ordinal 13), returns no address. Space reports `unsupported framework fixup or
+libSystem (ordinal 11). CoreFoundation (ordinal 13) supplies `_CFArrayGetCount`
+and `_CFArrayGetValueAtIndex`. Its next lookup, `_CFBooleanGetValue`, returns
+no address. Space reports `unsupported framework fixup or
 import` and returns to the shell before applying fixups or running any app
 code. An unverified package still fails framework inspection.
 
