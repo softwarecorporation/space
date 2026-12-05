@@ -799,6 +799,8 @@ def cmd_export_in(args: argparse.Namespace) -> int:
     out_in = Path(args.output)
     data = in_font.read_bytes()
     var_name = args.var_name
+    words = [int.from_bytes(data[i:i + 4], 'little') for i in range(0, len(data), 4)]
+    rows = [", ".join(f"0x{v:08X}" for v in words[i:i + 8]) for i in range(0, len(words), 8)]
 
     out_in.parent.mkdir(parents=True, exist_ok=True)
     lines = [
@@ -806,26 +808,21 @@ def cmd_export_in(args: argparse.Namespace) -> int:
         "",
         f"// Auto-generated Space TTF font asset: {in_font.name} ({len(data)} bytes)",
         f"const {var_name.upper()}-SIZE = {len(data)}",
+        f"var {var_name}-words: [Int] = [",
+        "  " + ",\n  ".join(rows) + "]",
         f"var {var_name}: Int = 0",
         "",
         f"fn {var_name}-init() -> Int {{",
         f"  if {var_name} != 0 {{ return {var_name} }}",
-        f"  {var_name} = alloc({len(data)})",
+        f"  {var_name} = alloc({4 * len(words)})",
+        f"  for i in 0..{len(words)} {{ store32({var_name} + 4 * i, {var_name}-words[i]) }}",
+        f"  return {var_name}",
+        "}",
+        "",
     ]
 
-    # Pack in chunks of 4 bytes for store32 (fits cleanly in positive signed i64)
-    chunk_size = 4
-    for i in range(0, len(data), chunk_size):
-        chunk = data[i:i + chunk_size]
-        val = int.from_bytes(chunk, 'little')
-        lines.append(f"  store32({var_name} + {i}, 0x{val:08X})")
-
-    lines.append(f"  return {var_name}")
-    lines.append("}")
-    lines.append("")
-
     out_in.write_text("\n".join(lines))
-    print(f"Exported .in font table: {out_in} ({len(lines)} lines)")
+    print(f"Exported .in font table: {out_in} ({len(data)} bytes)")
     return 0
 
 
