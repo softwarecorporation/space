@@ -16,7 +16,8 @@ for symbol in kCFPreferencesCurrentUser kCFPreferencesAnyHost kCFBooleanTrue kCF
     grep -Eq "__got .* CoreFoundation +_$symbol$" "$out/bindings.txt"
 done
 grep -Eq '__cfstring .* CoreFoundation +___CFConstantStringClassReference$' "$out/bindings.txt"
-for symbol in CFPreferencesSetValue CFPreferencesCopyAppValue; do
+for symbol in CFPreferencesSetValue CFPreferencesCopyAppValue CFPreferencesSynchronize \
+              CFStringGetCStringPtr CFStringGetCString; do
     grep -Eq "__la_symbol_ptr .* CoreFoundation +_$symbol$" "$out/bindings.txt"
 done
 cmp "$image" "$here/preferences.macho"

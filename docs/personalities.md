@@ -267,7 +267,15 @@ must be compiler constant strings; lookup compares UTF-16 code units, not
 addresses. Only `kCFPreferencesCurrentUser` and `kCFPreferencesAnyHost` are
 supported. A copy retains the value independently of the entry. The guest
 cannot read another process's preferences, and changes do not survive
-relaunch. There is no persistent preference store or synchronization yet.
+relaunch. `CFPreferencesSynchronize` returns false without dropping pending
+changes: the guest has no writable preference store.
+
+For compiler constant strings, `CFStringGetCStringPtr` borrows the existing
+ASCII bytes for ASCII or UTF-8 requests. It returns NULL for UTF-16 storage
+instead of allocating or converting. The `CFStringGetCString` fallback copies
+into the caller's buffer using the same UTF-8 conversion as the Objective-C
+literal methods. ASCII output must be representable; both encodings need
+room for the terminator.
 
 The [Carbon client](../fixtures/darwin-carbon-event/README.md) creates a
 keyboard event, attaches a typed `EventHotKeyID`, and reads the direct object
@@ -335,9 +343,10 @@ definitions and 266 are imports. The binder reads only the import partition.
 It resolves four Authorization Services imports in Security, three `BZ2_bzRead*`
 imports in libbz2 and the three incremental SHA-1 functions re-exported by
 libSystem (ordinal 11). CoreFoundation (ordinal 13) supplies `_CFArrayGetCount`,
-`_CFArrayGetValueAtIndex`, `_CFBooleanGetValue`, `_CFPreferencesCopyAppValue`
-and `_CFPreferencesSetValue`. Its next lookup, `_CFPreferencesSynchronize`,
-returns no address. Space reports
+`_CFArrayGetValueAtIndex`, `_CFBooleanGetValue`, `_CFPreferencesCopyAppValue`,
+`_CFPreferencesSetValue` and `_CFPreferencesSynchronize`. The binder then
+resolves `_CFRelease`, `_CFRetain` and `_CFStringGetCStringPtr`. Its next
+lookup, `_CFURLCreateFromFSRef`, returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

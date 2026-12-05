@@ -5,6 +5,7 @@ section .provider progbits alloc exec nowrite align=16
 extern literal_length, literal_unit, literal_utf8, literal_get_cstring, literal_byte_length
 extern data_create, array_create
 extern prefs_copy, prefs_set
+extern cf_cstring_ptr, cf_copy_cstring
 global literal_unsupported, literal_class, retain, release, bool_true, bool_false
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
@@ -19,6 +20,8 @@ dd array_at_name-$$, array_at-$$, array_type_name-$$, array_type-$$
 dd bool_type_name-$$, bool_type-$$, bool_get_name-$$, bool_get-$$
 dd true_name-$$, true_ref-$$, false_name-$$, false_ref-$$
 dd prefs_copy_name-$$, prefs_copy-$$, prefs_set_name-$$, prefs_set_scoped-$$
+dd prefs_sync_name-$$, prefs_sync-$$
+dd cstring_ptr_name-$$, cf_cstring_ptr-$$, copy_cstring_name-$$, cf_copy_cstring-$$
 dd user_name-$$, user_ref-$$, host_name-$$, host_ref-$$
 exports_end:
 retain_name:  db '_CFRetain',0
@@ -39,6 +42,9 @@ true_name: db '_kCFBooleanTrue',0
 false_name: db '_kCFBooleanFalse',0
 prefs_copy_name: db '_CFPreferencesCopyAppValue',0
 prefs_set_name: db '_CFPreferencesSetValue',0
+prefs_sync_name: db '_CFPreferencesSynchronize',0
+cstring_ptr_name: db '_CFStringGetCStringPtr',0
+copy_cstring_name: db '_CFStringGetCString',0
 ; The ASCII payload is the export name without Darwin's leading underscore.
 user_name: db '_kCFPreferencesCurrentUser',0
 user_end:
@@ -59,6 +65,12 @@ prefs_set_scoped:
     cmp r8,rax
     jne literal_unsupported
     jmp prefs_set
+
+; No writable preferences store is bound to this activation. Fail the flush
+; without dropping pending values or letting a caller believe they are durable.
+prefs_sync:
+    xor eax,eax
+    ret
 
 ; The SDK constants are pointer variables, not object addresses. These opaque
 ; CF objects need neither writable slots nor an Objective-C class for C calls.

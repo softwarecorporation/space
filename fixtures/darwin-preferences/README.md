@@ -1,19 +1,28 @@
 # Per-launch CFPreferences
 
-`preferences.macho` is an x86_64 C client of two macOS 10.12 SDK APIs:
-`CFPreferencesSetValue` and `CFPreferencesCopyAppValue`. It uses explicit app
-IDs and keys emitted by Clang as `CFSTR` literals. Normal writes specify
-`kCFPreferencesCurrentUser` and `kCFPreferencesAnyHost`.
+`preferences.macho` is an x86_64 C client built against the macOS 10.12 SDK.
+It calls `CFPreferencesSetValue`, `CFPreferencesCopyAppValue` and
+`CFPreferencesSynchronize` with explicit app IDs emitted by Clang as `CFSTR`
+literals. Writes and synchronization use `kCFPreferencesCurrentUser` and
+`kCFPreferencesAnyHost` in the normal launch.
 
 The normal launch starts with two empty domains. It writes a Boolean, reads it,
 overwrites it, and stores the opposite Boolean under the same key in the second
 domain. Under a second key it stores immutable CFData and releases the Create
-reference before reading the data back. The first Copy reference must keep the
-original byte intact through overwrite and 128 write/remove cycles. Each new
-Copy reference must also survive removal, while the removed key reads as absent.
-The client prints `CFPreferences: PASS` only after both Boolean values still
-match. It leaves them set so the next launch tests reset rather than cleanup by
-the client. There is no synchronize call or disk persistence test.
+reference. Synchronization must return false: linked guests have no writable
+preferences backing. The pending data must still be readable, and its first Copy
+reference must keep the original byte intact through 128 write/remove cycles.
+Each new Copy reference must also survive removal, while the removed key reads
+as absent. The client checks both Booleans and leaves them set. The next normal
+launch must find neither, including the value in the domain it tried to sync.
+
+The same client calls `CFStringGetCStringPtr` on `CFSTR("enabled")` for ASCII
+and UTF-8. Each repeated call must return the same borrowed pointer for its
+encoding; both must still read `enabled` after calls on other literals. UTF-16
+and ISO Latin-1 requests must return NULL. For Clang's UTF-16 literal `é🚀`,
+neither ASCII nor UTF-8 can borrow bytes. The `CFStringGetCString` UTF-8
+fallback must write `c3 a9 f0 9f 9a 80 00` into seven bytes and return false
+with only six. Only then does the client print `CFPreferences: PASS`.
 
 `scripts/check-foreign-syscalls.sh` checks five launches in one QEMU boot:
 two successes, `wrong-user`, `wrong-host`, then success. Each negative mode
@@ -34,7 +43,7 @@ bash fixtures/darwin-preferences/rebuild.sh "$work/apple-sdks/MacOSX10.12.sdk" "
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/preferences/preferences.macho"
 ```
 
-Only CoreFoundation and libSystem are linked. The rebuild checks the two
-preference function binds, the four singleton/scope GOT imports and the
+Only CoreFoundation and libSystem are linked. The rebuild checks the three
+preference and two string function binds, the four singleton/scope GOT imports and the
 `__cfstring` class bind, then compares the image byte-for-byte with the fixture
-(13,544 bytes; SHA-256 `f17988aa209e4860a7f0be84234fa18f2d0c6f508888623af5124fa32675bf43`).
+(13,856 bytes; SHA-256 `6f9a8b0869d61e86b662831e5501ac52794a31923a2db53bbaa126a47b5c6e66`).

@@ -1,6 +1,7 @@
 #include <CoreFoundation/CFData.h>
 #include <CoreFoundation/CFNumber.h>
 #include <CoreFoundation/CFPreferences.h>
+#include <CoreFoundation/CFString.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -20,6 +21,29 @@ static int data_is(CFDataRef data, UInt8 byte) {
     if (!data || CFGetTypeID(data) != CFDataGetTypeID() || CFDataGetLength(data) != 1) return 0;
     const UInt8 *p = CFDataGetBytePtr(data);
     return p && p[0] == byte;
+}
+
+static int check_strings(void) {
+    CFStringRef key = CFSTR("enabled"), unicode = CFSTR("\u00e9\U0001f680");
+    const char *ascii = CFStringGetCStringPtr(key, kCFStringEncodingASCII);
+    const char *utf8 = CFStringGetCStringPtr(key, kCFStringEncodingUTF8);
+    if (!ascii || !utf8 || ascii != CFStringGetCStringPtr(key, kCFStringEncodingASCII) ||
+        utf8 != CFStringGetCStringPtr(key, kCFStringEncodingUTF8)) return 14;
+    const char *detail = CFStringGetCStringPtr(CFSTR("details"), kCFStringEncodingUTF8);
+    if (!detail || strcmp(detail, "details")) return 15;
+    if (CFStringGetCStringPtr(unicode, kCFStringEncodingUTF8) ||
+        CFStringGetCStringPtr(unicode, kCFStringEncodingASCII) ||
+        CFStringGetCStringPtr(key, kCFStringEncodingUTF16) ||
+        CFStringGetCStringPtr(key, kCFStringEncodingISOLatin1)) return 16;
+
+    static const char expected[] = "\xc3\xa9\xf0\x9f\x9a\x80";
+    char copy[sizeof expected];
+    memset(copy, '?', sizeof copy);
+    if (!CFStringGetCString(unicode, copy, sizeof copy, kCFStringEncodingUTF8) ||
+        memcmp(copy, expected, sizeof copy)) return 17;
+    if (CFStringGetCString(unicode, copy, sizeof copy - 1, kCFStringEncodingUTF8)) return 18;
+    if (strcmp(ascii, "enabled") || strcmp(utf8, "enabled")) return 19;
+    return 0;
 }
 
 int main(int argc, char **argv) {
@@ -51,6 +75,7 @@ int main(int argc, char **argv) {
     if (!source) return 4;
     set(detail, source, app);
     CFRelease(source);
+    if (CFPreferencesSynchronize(app, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)) return 13;
     CFDataRef original = CFPreferencesCopyAppValue(detail, app);
     if (!data_is(original, 0xa5)) return 5;
 
@@ -70,6 +95,8 @@ int main(int argc, char **argv) {
     }
     CFRelease(original);
     if (!boolean_is(key, app, kCFBooleanFalse) || !boolean_is(key, other, kCFBooleanTrue)) return 8;
+    int string_status = check_strings();
+    if (string_status) return string_status;
     /* Leave both domains populated. The next normal launch must find neither. */
     return puts("CFPreferences: PASS") < 0 ? 9 : 0;
 }

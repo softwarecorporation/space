@@ -156,6 +156,24 @@ static size_t encode(const struct literal *s, uint8_t *buf, size_t cap)
     return n + 1;
 }
 
+enum { cf_ascii = 0x0600, cf_utf8 = 0x08000100 };
+
+const char *cf_cstring_ptr(const struct literal *s, uint32_t encoding)
+{
+    if (!s || s->isa != literal_class || s->flags != 0x7c8) return NULL;
+    return encoding == cf_ascii || encoding == cf_utf8 ? s->data : NULL;
+}
+
+uint8_t cf_copy_cstring(const struct literal *s, uint8_t *buf, long cap, uint32_t encoding)
+{
+    if (!s || s->isa != literal_class || !buf || cap <= 0 || s->units >= (size_t)cap) return 0;
+    if (encoding == cf_ascii && wide(s)) {
+        const uint16_t *units = s->data;
+        for (size_t i = 0; i < s->units; ++i) if (units[i] > 127) return 0;
+    } else if (encoding != cf_ascii && encoding != cf_utf8) return 0;
+    return encode(s, buf, (size_t)cap) != 0;
+}
+
 size_t literal_byte_length(const struct literal *s, const void *sel, unsigned long encoding)
 {
     (void)sel;
