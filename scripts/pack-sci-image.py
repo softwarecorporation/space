@@ -338,11 +338,16 @@ for spec in args.specs:
         if len(blob) < 32 or blob[:4] not in (b'\xce\xfa\xed\xfe', b'\xcf\xfa\xed\xfe'):
             raise SystemExit(f"expected a thin Mach-O executable: {source}")
     elif kind in (21, 22, 23, 24, 27, 28, 29, 30, 31, 32, 33, 35, 36, 37, 38, 39, 40, 41, 42):
-        limit = {23: 8192, 29: 64 * 1024, 32: 256 * 1024, 36: 64 * 1024, 37: 256 * 1024, 38: 64 * 1024, 39: 64 * 1024, 42: 64 * 1024}.get(kind, 4096)
+        limit = {23: 64 * 1024, 29: 64 * 1024, 32: 256 * 1024, 36: 64 * 1024, 37: 256 * 1024, 38: 64 * 1024, 39: 64 * 1024, 42: 64 * 1024}.get(kind, 4096)
         if not 4096 <= len(blob) <= limit or len(blob) % 4096 or blob[:8] != b'SPDYLIB1':
             raise SystemExit(f"invalid Darwin user library: {source}")
-        if kind == 23 and len(blob) != (8192 if blob[4092:4096] == b'FND2' else 4096):
-            raise SystemExit(f"wrong Foundation image size: {source}")
+        if kind == 23:
+            marker = blob[4092:4096]
+            required = 8192 if marker == b'FND2' else 4096
+            if marker == b'FND3':
+                required, = struct.unpack_from('<I', blob, 4088)
+            if len(blob) != required or (marker == b'FND3' and required < 8192):
+                raise SystemExit(f"wrong Foundation image size: {source}")
     elif len(blob) < 32 or struct.unpack_from("<Q", blob)[0] not in (SCI_MAGIC, SCI_MAGIC_V2):
         raise SystemExit(f"invalid SCI: {source}")
     append_record(out, entries, kind, blob)

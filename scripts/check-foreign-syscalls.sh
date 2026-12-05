@@ -521,6 +521,14 @@ sed -n '/^space> darwinrun bytes check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp -
   echo 'space> darwinrun bytes check'; cat "$formatter/en_US.txt"; printf '%s\n' 'darwin: process exit 0' 'space> halt')
 echo 'PASS: independent byte-count formatters match Apple Foundation en_US output before and after a refused selector'
 
+charset="$SPACE_DIR/fixtures/darwin-character-set"
+run_linked character-set "$charset/character-set.macho" 'darwinrun sets check\ndarwinrun sets unsupported\ndarwinrun sets check\n' "${foundation[@]}"
+sed -n '/^space> darwinrun sets check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+  echo 'space> darwinrun sets check'; cat "$charset/character-ranges.txt"; echo 'darwin: process exit 0'
+  printf '%s\n' 'space> darwinrun sets unsupported' 'darwin: process exit 127'
+  echo 'space> darwinrun sets check'; cat "$charset/character-ranges.txt"; printf '%s\n' 'darwin: process exit 0' 'space> halt')
+echo 'PASS: whitespace and newline membership matches macOS before and after a refused selector'
+
 run_linked literal-strings "$SPACE_DIR/fixtures/darwin-constant-strings/constant-strings.macho" \
   'darwinrun literals\ndarwinrun literals cache-limit\ndarwinrun literals cache-limit reverse\ndarwinrun literals out-of-range\ndarwinrun literals\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"

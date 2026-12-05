@@ -16,6 +16,15 @@ extern __attribute__((visibility("hidden"))) const char utf8_sel[], byte_length_
 
 struct name_string { const void *isa; const char *bytes; };
 
+/* Foundation includes U+200B in whitespace, unlike Unicode White_Space. */
+signed char charset_member(const uintptr_t *set, const void *sel, uint32_t c)
+{
+    (void)sel;
+    if ((set[1] & 1) && (c == 9 || c == 0x20 || c == 0xa0 || c == 0x1680 ||
+            (c >= 0x2000 && c <= 0x200b) || c == 0x202f || c == 0x205f || c == 0x3000)) return 1;
+    return (set[1] & 2) && ((c >= 10 && c <= 13) || c == 0x85 || c == 0x2028 || c == 0x2029);
+}
+
 /* Default file style, en_US: bytes and KB use integers, MB one decimal,
  * larger units two. Round before choosing the final display unit. */
 const void *byte_count_string(int pad, int64_t count)

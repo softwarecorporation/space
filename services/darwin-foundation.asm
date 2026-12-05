@@ -11,6 +11,7 @@ extern foundation_string_from_class
 extern foundation_string_from_selector
 extern foundation_assert_function, foundation_assert_method
 extern byte_count_string
+extern provider_image_size, charset_member
 global foundation_send, foundation_write_log, foundation_unsupported
 global empty_paths, local_paths, applications_path
 global temp_path, temp_string
@@ -51,6 +52,7 @@ dd temp_export-$$, foundation_temporary_directory_stub-$$
 dd assertion_export-$$, assertion_class-$$, assertion_meta_export-$$, assertion_meta-$$
 dd formatter_export-$$, formatter_class-$$, formatter_meta_export-$$, formatter_meta-$$
 dd count_export-$$, count_class-$$, count_meta_export-$$, count_meta-$$
+dd charset_export-$$, charset_class-$$, charset_meta_export-$$, charset_meta-$$
 foundation_keys key_export
 exports_end:
 inset_name: db '_NSInsetRect',0
@@ -78,10 +80,13 @@ inset:
 align 8, db 0
 %1_class: dq %1_meta, %5, 0, 0, %1_ro
 %1_meta:  dq DARWIN_ROOT_META, %6, 0, 0, %1_meta_ro
+section .rodata
+align 8, db 0
 %1_ro: dd 0, 8, %2, 0
     dq 0, %1_name, %3, 0, 0, 0, 0
 %1_meta_ro: dd 1, 40, 40, 0
     dq 0, %1_name, %4, 0, 0, 0, 0
+section .provider
 %endmacro
 times (DARWIN_STRING_CLASS-0x50002000)-($-$$) db 0
 foundation_class string, 16, string_methods, 0
@@ -253,7 +258,7 @@ current_handler:
     lea rax,[assertion_object]
     ret
 
-; Export targets and Objective-C IMPs must remain in the stable header page.
+; Export targets remain in the stable header page.
 %macro body_entry 1
 %1_stub: jmp %1
 %endmacro
@@ -293,11 +298,47 @@ byte_count_string_stub:
     movzx edi,byte [rdi+count_pad_offset]
     mov rsi,rdx
     jmp byte_count_string
-; Distinguish split images from the original self-contained Foundation page.
-times 4092-($-$$) db 0
-db 'FND2'
+charset_export: db '_OBJC_CLASS_$_NSCharacterSet',0
+charset_meta_export: db '_OBJC_METACLASS_$_NSCharacterSet',0
+charset_name equ charset_export + 14
+foundation_class charset, 16, charset_methods, charset_class_methods
+times 4088-($-$$) db 0
+dd provider_image_size
+db 'FND3'
+
+section .rodata
+align 8, db 0
+charset_methods: dd 24, 2
+    dq short_member_sel, short_member_type, charset_short_member
+    dq long_member_sel, long_member_type, charset_member
+charset_class_methods: dd 24, 3
+    dq whitespace_sel, object_type, get_spaces
+    dq newline_sel, object_type, get_newlines
+    dq whitespace_newline_sel, object_type, get_spaces_newlines
+spaces: dq charset_class, 1
+newlines: dq charset_class, 2
+spaces_newlines: dq charset_class, 3
+short_member_sel: db 'characterIsMember:',0
+long_member_sel: db 'longCharacterIsMember:',0
+short_member_type: db 'c20@0:8S16',0
+long_member_type: db 'c20@0:8I16',0
+whitespace_sel: db 'whitespaceCharacterSet',0
+newline_sel: db 'newlineCharacterSet',0
+whitespace_newline_sel: db 'whitespaceAndNewlineCharacterSet',0
 
 section .text
+charset_short_member:
+    movzx edx,dx
+    jmp charset_member
+get_spaces:
+    lea rax,[spaces]
+    ret
+get_newlines:
+    lea rax,[newlines]
+    ret
+get_spaces_newlines:
+    lea rax,[spaces_newlines]
+    ret
 foundation_send:
     mov r11d,0x50003ff0         ; libobjc's fixed guest dispatch trampoline
     jmp r11

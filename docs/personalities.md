@@ -503,8 +503,11 @@ this class, sets `zeroPadsFractionDigits` and sends `stringFromByteCount:`.
 The [SDK client](../fixtures/darwin-byte-count/) runs those sends in guest
 code. Its default file-style strings match the checked macOS `en_US` output;
 other count styles, locale selection and general `NSFormatter` methods are
-not implemented. Lookup 61, Foundation ordinal 2's `_OBJC_CLASS_$_NSCharacterSet`,
-returns no address. Space reports
+not implemented. Lookup 61 resolves Foundation's `NSCharacterSet` (ordinal 2).
+The [SDK client](../fixtures/darwin-character-set/) queries immutable whitespace,
+newline and combined sets using 16- and 32-bit membership selectors. This
+does not implement arbitrary sets or NSString trimming. Lookup 62, CoreFoundation
+ordinal 13's `_OBJC_CLASS_$_NSData`, returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

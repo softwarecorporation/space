@@ -50,6 +50,8 @@ DYLIB_HEADER equ LIB_BASE-20    ; loader-written u32 guest VA, zero if absent
 CATEGORY_SLOT equ LIB_BASE-24   ; inspected __objc_catlist slot, zero if absent
 LIB_HEADERS equ LIB_BASE-256   ; loader-written u32 header VAs, indexed by bitmap bit
 LIB_MASK equ LIB_BASE-8       ; loader's read-only bitmap of present RX pages
+BODY_BEGIN equ LIB_BASE-32    ; loader-published RX metadata range, empty on older images
+BODY_END equ LIB_BASE-28
 OBJECTS_BASE equ LIB_BASE+4096*5 ; slot five is private RW/NX, never in LIB_MASK
 
 objc_alloc:
@@ -267,6 +269,12 @@ image_span:
     cmp rax,r11
     jae .bundled
 .provider:
+    cmp eax,[abs BODY_BEGIN]
+    jb .headers
+    mov ecx,[abs BODY_END]
+    sub rcx,rax
+    ja .rx
+.headers:
     mov rcx,rax
     and rcx,-4096
     mov r11d,[abs LIB_MASK]
@@ -281,6 +289,7 @@ image_span:
     and ecx,4095
     neg ecx
     add ecx,4096
+.rx:
     mov r11d,5
     ret
 .bundled:
@@ -363,4 +372,4 @@ times 0xfe8-($-$$) db 0
 times 0xff0-($-$$) db 0
     jmp msg_send
 times 4092-($-$$) db 0
-dd 3                            ; bit 0: categories; bit 1: class name strings
+dd 7                            ; categories, class name strings, RX body metadata

@@ -40,7 +40,7 @@ var darwin-library-va: [Int] = [
   0x50000000, 0x50001000, 0x50002000, 0x50003000, 0x50004000, 0x50005000,
   0x50006000, 0x500d0000, 0x50008000, 0x50009000, 0x5000a000, 0x5000b000,
   0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000, 0x500be000, 0x500bf000, 0x500c0000]
-var darwin-library-rx-pages: [Int] = [1,1,2,1,1,0,1,16,0,1,0,1,64,1,1,16,64,16,16,1,1,16]
+var darwin-library-rx-pages: [Int] = [1,1,16,1,1,0,1,16,0,1,0,1,64,1,1,16,64,16,16,1,1,16]
 
 fn darwin-provider-body-va(idx: Int) -> Int {
   // Foundation's historical header is followed by libobjc, not free address space.
@@ -120,6 +120,10 @@ fn darwin-load-provider(idx: Int) -> Int {
   if idx == DARWIN-FOUNDATION {
     let required = 4096
     if memcmp(page + 4092, "FND2", 4) == 0 { required = 8192 }
+    if memcmp(page + 4092, "FND3", 4) == 0 {
+      required = load32(page + 4088)
+      if required < 8192 { return 0 }
+    }
     if size != required { return 0 }
   }
   store64(row, page)
@@ -229,7 +233,12 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
     darwin-load-provider(DARWIN-FOUNDATION)
   }
   // Foundation functions that send messages need libobjc; NSInsetRect does not.
-  if load64(darwin-provider-rows + DARWIN-FOUNDATION * 16) != 0 { darwin-load-provider(DARWIN-LIBOBJC) }
+  let foundation = load64(darwin-provider-rows + DARWIN-FOUNDATION * 16)
+  if foundation != 0 && darwin-load-provider(DARWIN-LIBOBJC) != 0 {
+    if memcmp(foundation + 4092, "FND3", 4) == 0 && (load32(load64(darwin-provider-rows + DARWIN-LIBOBJC * 16) + 4092) & 4) == 0 {
+      serial-write-cstr(port, "darwin: libobjc cannot read Foundation body metadata\n"); return 0
+    }
+  }
   return 1
 }
 
@@ -459,6 +468,11 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
         domain-map-user-code(domain, va, page)
         for i in 1..(load32(row + 12) / 4096) {
           domain-map-user-code(domain, darwin-provider-body-va(idx) + (i - 1) * 4096, page + i * 4096)
+        }
+        if idx == DARWIN-FOUNDATION && memcmp(page + 4092, "FND3", 4) == 0 {
+          let body = darwin-provider-body-va(idx)
+          store32(darwin-app-path + 4064, body)
+          store32(darwin-app-path + 4068, body + load32(row + 12) - 4096)
         }
         store32(darwin-app-path + 3840 + idx * 4, va)
         store64(darwin-app-path + 4088, load64(darwin-app-path + 4088) | (1 << idx))
