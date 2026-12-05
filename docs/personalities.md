@@ -247,6 +247,12 @@ the packaged Foundation NSString provider; the singleton and delegate still
 work without it. Reading the constants does not recycle files, register an
 observer or deliver a power event.
 
+The [alert client](../fixtures/darwin-alert/) allocates two `NSAlert` objects.
+Both text properties start as empty NSStrings. Each setter copies the new
+string before releasing the old one: changing the source after assignment
+does not change either alert. `runModal` remains an unsupported selector
+(guest exit 127), not a simulated button press. No window is created.
+
 The [Foundation keys client](../fixtures/darwin-foundation-keys/) reads
 three error domains, four NSError userInfo keys and seven file attribute keys
 and values as distinct, immutable NSStrings. Their text matches macOS 27.2:
@@ -482,7 +488,9 @@ its address. This does not select a font or render text. Foundation resolves
 `_NSURLIsDirectoryKey` at CoreFoundation ordinal 13, then `_NSUnderlyingErrorKey`
 from Foundation. At AppKit ordinal 1, lookups 53 and 54 resolve
 `_NSWorkspaceRecycleOperation` and `_NSWorkspaceWillPowerOffNotification`.
-Lookup 55, the `_OBJC_CLASS_$_NSAlert` class reference, returns no address. Space reports
+Lookups 55 and 56 resolve the AppKit classes `NSAlert` and `NSApplication`.
+Lookup 57 asks CoreFoundation (ordinal 13) for `_OBJC_CLASS_$_NSArray` and
+gets no address; the existing Foundation export has a different owner. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

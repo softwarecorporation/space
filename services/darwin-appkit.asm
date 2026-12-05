@@ -15,6 +15,7 @@ exports:
 dd class_export-$$, app_class-$$, meta_export-$$, app_meta-$$
 dd responder_export-$$, responder_class-$$, responder_meta_export-$$, responder_meta-$$
 dd view_export-$$, view_class-$$, view_meta_export-$$, view_meta-$$
+dd alert_export-$$, alert_class-$$, alert_meta_export-$$, alert_meta-$$
 dd global_export-$$, APP_GLOBAL-0x50004000
 dd active_name-$$, active_slot-$$, terminate_name-$$, terminate_slot-$$
 dd recycle_name-$$, recycle_slot-$$
@@ -148,6 +149,67 @@ set_size:
 invalid_geometry:
     xor eax,eax                 ; initializer returns nil; setters leave frame intact
     ret
+
+alert_export: db '_OBJC_CLASS_$_NSAlert',0
+alert_meta_export: db '_OBJC_METACLASS_$_NSAlert',0
+alert_name equ alert_export + 14
+appkit_class alert, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 24, alert_methods, 0
+alert_methods:
+    dd 24, 5
+    dq init_sel, object_types, init_alert
+    dq message_sel, object_types, alert_message
+    dq info_sel, object_types, alert_info
+    dq set_message_sel, setter_types, set_alert_message
+    dq set_info_sel, setter_types, set_alert_info
+init_sel: db 'init',0
+message_sel: db 'messageText',0
+info_sel: db 'informativeText',0
+set_message_sel: db 'setMessageText:',0
+set_info_sel: db 'setInformativeText:',0
+copy_sel: db 'copy',0
+release_sel: db 'release',0
+align 8, db 0
+empty_text: dq DARWIN_STRING_CLASS, empty_bytes
+empty_bytes: db 0
+
+init_alert:
+    bt dword [abs 0x4ffffff8],2 ; other AppKit classes work without Foundation
+    jnc alert_unsupported
+    lea rax,[empty_text]
+    mov [rdi+8],rax
+    mov [rdi+16],rax
+    mov rax,rdi
+    ret
+alert_message:
+    mov rax,[rdi+8]
+    ret
+alert_info:
+    mov rax,[rdi+16]
+    ret
+set_alert_message:
+    add rdi,8
+    jmp replace_alert_text
+set_alert_info:
+    add rdi,16
+replace_alert_text:
+    push rdi                    ; preserve the property slot across guest dispatch
+    mov rdi,rdx
+    lea rsi,[copy_sel]
+    mov eax,0x50003ff0
+    call rax
+    pop rcx
+    test rax,rax
+    jz alert_unsupported
+    mov rdi,[rcx]               ; acquire first, even when setting the same value
+    mov [rcx],rax
+    lea rsi,[release_sel]
+    mov eax,0x50003ff0
+    jmp rax
+alert_unsupported:
+    mov edi,127
+    mov eax,0x2000001
+    syscall
+    ud2
 
 class_export: db '_OBJC_CLASS_$_NSApplication',0
 meta_export:  db '_OBJC_METACLASS_$_NSApplication',0

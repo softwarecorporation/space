@@ -94,11 +94,13 @@ bundle_class_methods:
     dd 24, 1
     dq main_sel, object_type, main_bundle
 string_methods:
-    dd 24, 4
+    dd 24, 6
     dq utf8_sel, bytes_type, string_bytes
     dq length_sel, length_type, string_length
     dq description_sel, object_type, string_self
     dq byte_length_sel, byte_length_type, string_byte_length
+    dq zone_copy_sel, zone_type, immutable_self
+    dq release_sel, void_type, immutable_self
 bundle_name equ bundle_export + 14 ; public name after _OBJC_CLASS_$_
 string_name equ string_export + 14
 path_sel: db 'executablePath',0
@@ -111,6 +113,10 @@ length_type: db 'Q16@0:8',0
 description_sel: db 'description',0
 byte_length_sel: db 'lengthOfBytesUsingEncoding:',0
 byte_length_type: db 'Q24@0:8Q16',0
+zone_copy_sel: db 'copyWithZone:',0
+release_sel: db 'release',0
+void_type: db 'v16@0:8',0
+zone_type: db '@24@0:8^{_NSZone=}16',0
 empty_string: db 0
 
 main_bundle:
@@ -135,6 +141,10 @@ string_bytes:
     lea rax,[empty_string]
 .done:
     ret
+immutable_self:
+    lea rax,[string_class]      ; only the concrete launch-lifetime representation
+    cmp [rdi],rax
+    jne foundation_unsupported
 string_self:
     mov rax,rdi
     ret

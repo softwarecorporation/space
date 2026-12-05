@@ -294,13 +294,18 @@ owned_meta_ro: dd 1, 40, 40, 0
     dq cstring_sel, cstring_type, literal_get_cstring_stub
     dq byte_length_sel, byte_length_type, literal_byte_length_stub
 %endmacro
-methods: dd 24, 5
+methods: dd 24, 7
     string_methods
-owned_methods: dd 24, 7
+    dq zone_copy_sel, zone_type, literal_self
+    dq release_sel, release_type, literal_self
+owned_methods: dd 24, 8
     string_methods
+    dq zone_copy_sel, zone_type, retain
     dq retain_sel, retain_type, retain
     dq release_sel, release_type, release
 owned_name: db '__NSCFString',0
+zone_copy_sel: db 'copyWithZone:',0
+zone_type: db '@24@0:8^{_NSZone=}16',0
 retain_sel: db 'retain',0
 retain_type: db '@16@0:8',0
 release_sel: db 'release',0
@@ -317,6 +322,9 @@ cstring_type: db 'c40@0:8*16Q24Q32',0
 byte_length_sel: db 'lengthOfBytesUsingEncoding:',0
 byte_length_type: db 'Q24@0:8Q16',0
 
+literal_self:
+    mov rax,rdi                 ; a compiler literal lives for the whole launch
+    ret
 literal_unsupported:
     mov edi,127
     mov eax,0x2000001

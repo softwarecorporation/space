@@ -8,11 +8,11 @@ build_darwin_providers() {
               28:applicationservices 29:corefoundation 30:carbon 31:coreservices 33:quartzcore 35:iokit 40:systemconfiguration 41:webkit; do
     name=${spec#*:}
     src="$services/darwin-$name"
-    base=; opt=-Os; limit=4096
+    base=; opt=(-Os); limit=4096
     case "$name" in
       libsystem) base=0 ;; # position-independent entry and export offsets
       foundation) base=0x50002000 ;;
-      corefoundation) base=0x500d0000; opt=-Oz; limit=65536 ;;
+      corefoundation) base=0x500d0000; opt=(-Oz); limit=65536 ;;
       carbon) base=0x50009000 ;;
       coreservices) base=0x5000b000 ;;
       iokit) base=0x5004d000 ;;
@@ -21,9 +21,16 @@ build_darwin_providers() {
       abi="$src.S"; pic=-fno-pic
       if [[ -f $src.asm ]]; then
         "${NASM:-nasm}" -I "$services/" -f elf64 "$src.asm" -o "$out/$name-abi.o"
-        abi="$out/$name-abi.o"; pic=-fpie
+        abi="$out/$name-abi.o"
+        if [[ $name == foundation ]]; then
+          # Fixed VA. Its C entries take only integers/pointers (including NSLog's %@);
+          # NSInsetRect handles its floating-point ABI separately in assembly.
+          opt+=(-mgeneral-regs-only)
+        else
+          pic=-fpie
+        fi
       fi
-      "${CLANG:-clang}" -target x86_64-linux-gnu -fuse-ld=bfd -std=c11 "$opt" -Wall -Wextra -Werror \
+      "${CLANG:-clang}" -target x86_64-linux-gnu -fuse-ld=bfd -std=c11 "${opt[@]}" -Wall -Wextra -Werror \
         -ffreestanding "$pic" -fno-stack-protector -mno-red-zone -nostdlib -static \
         -Wl,"--build-id=none,--defsym,provider_base=$base,--defsym,provider_limit=$limit,-T,$services/darwin-provider.ld" \
         "$abi" "$src.c" -o "$out/$name.bin"

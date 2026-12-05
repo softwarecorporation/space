@@ -622,6 +622,12 @@ sed -n '/^space> darwinrun names$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pri
   'space> darwinrun names' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
 echo 'PASS: AppKit notification names and recycle operation match their NSString values; missing Foundation denies binding'
 
+run_linked alert "$SPACE_DIR/fixtures/darwin-alert/alert.macho" 'darwinrun alert\ndarwinrun alert\n' \
+  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin"
+grep -E '^AppKit alert text:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'AppKit alert text: PASS' 'darwin: process exit 0' 'AppKit alert text: PASS' 'darwin: process exit 0')
+echo 'PASS: NSAlert copies per-instance message and informative text through guest NSCopying'
+
 python3 - "$BUILD_DIR" <<'PY'
 from pathlib import Path
 import struct, sys

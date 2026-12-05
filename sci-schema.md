@@ -354,8 +354,15 @@ to immutable NSStrings for the workspace will-power-off notification, recycle
 operation, did-become-active notification and will-terminate notification.
 If AppKit is selected, the loader maps a valid packaged Foundation
 provider (kind 23) for their class. Without it these slots do not resolve;
-existing AppKit classes and `NSApp` do not require Foundation. This implicit
-mapping does not give Foundation an import ordinal.
+binding AppKit classes and `NSApp` does not itself require Foundation. This
+implicit mapping does not give Foundation an import ordinal. `NSAlert` inherits
+from NSObject and uses two pointer fields in the existing object arena. Its
+initializer requires Foundation for the default empty NSString and refuses
+without it. Its text setters send `copy` to the input and `release` to the
+previous value. NSObject dispatches `copyWithZone:` with a null zone; immutable
+Foundation strings and compiler literals have launch lifetime, while copies
+of owned CF strings acquire a counted pool reference. This needs no new
+page, IPC or presentation authority.
 Foundation likewise maps a valid packaged libobjc for its `_NSLog` export.
 Without libobjc, binding `_NSLog` fails before entry; the Foundation geometry
 functions still work. Logging uses the existing capability-checked stderr write.

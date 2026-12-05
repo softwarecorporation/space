@@ -11,8 +11,9 @@ root_meta_ro:
     dd 3, 40, 40, 0              ; RO_ROOT | RO_META
     dq 0, root_name, root_class_methods, 0, 0, 0, 0
 root_instance_methods:
-    dd 24, 1
+    dd 24, 2
     dq root_init_name, root_method_type, root_init
+    dq root_copy_name, root_method_type, root_copy
 root_class_methods:
     dd 24, 2
     dq root_alloc_name, root_method_type, root_alloc
@@ -22,6 +23,13 @@ root_init_name:   db 'init', 0
 root_alloc_name:  db 'alloc', 0
 root_new_name:    db 'new', 0
 root_method_type: db '@16@0:8', 0
+
+root_copy_name: db 'copy',0
+zone_copy_name: db 'copyWithZone:',0
+root_copy:
+    lea rsi,[zone_copy_name]     ; the receiver must implement NSCopying
+    xor edx,edx
+    jmp msg_send
 
 root_new:
     sub rsp,8                   ; align stack for the subclass's +alloc IMP
