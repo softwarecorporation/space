@@ -498,7 +498,13 @@ and initializes an empty array. Lookups 58 and 59 resolve Foundation's
 gets the same default handler on the single guest thread. Both failure methods
 write a bounded formatted description through guest stderr and exit 127;
 there is no Objective-C exception unwinding or per-thread handler override.
-Lookup 60, Foundation ordinal 2's `_OBJC_CLASS_$_NSByteCountFormatter`, returns no address. Space reports
+Lookup 60 resolves Foundation's `NSByteCountFormatter`. Sparkle allocates
+this class, sets `zeroPadsFractionDigits` and sends `stringFromByteCount:`.
+The [SDK client](../fixtures/darwin-byte-count/) runs those sends in guest
+code. Its default file-style strings match the checked macOS `en_US` output;
+other count styles, locale selection and general `NSFormatter` methods are
+not implemented. Lookup 61, Foundation ordinal 2's `_OBJC_CLASS_$_NSCharacterSet`,
+returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

@@ -152,8 +152,11 @@ Boot records 20–42 are **not SCI**. They carry a selected Mach-O executable
 (20), the Darwin libSystem startup page (21), and optional CoreGraphics (22),
 libobjc (24), AppKit (27), ApplicationServices (28), Carbon (30), CoreServices
 (31), QuartzCore (33) and IOKit (35) pages. Those libraries are each one
-4096-byte `SPDYLIB1` page. Foundation (23) keeps its header, export targets
-and Objective-C metadata at `0x50002000`. If bytes 4092–4095 are `FND2`,
+4096-byte `SPDYLIB1` page. Foundation (23) keeps its header, export targets,
+class records, method lists, selector names and IMP entries in the page at
+`0x50002000`. Its C functions and method type strings can live in the body.
+Foundation class and metaclass imports require libobjc; C-only rectangle
+clients do not. If bytes 4092–4095 are `FND2`,
 the record must contain a second RX page, mapped at `0x500e0000` after the
 CoreFoundation reservation. Otherwise it must contain only the original page.
 The body has no separate import ordinal, selection bit or grant. CoreFoundation (29) uses

@@ -88,7 +88,7 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
         let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
         let needs = darwin-li-name(name, len, "_NSLog _NSSelectorFromString _NSStringFromClass _NSStringFromSelector")
         if needs != 0 && (objc == 0 || (needs >= 4 && (load32(objc + 4092) & 2) == 0)) { return 0 }
-        if objc == 0 && darwin-li-name(name, len, "_OBJC_CLASS_$_NSAssertionHandler _OBJC_METACLASS_$_NSAssertionHandler") != 0 { return 0 }
+        if objc == 0 && ((len > 14 && memcmp(name, "_OBJC_CLASS_$_", 14) == 0) || (len > 18 && memcmp(name, "_OBJC_METACLASS_$_", 18) == 0)) { return 0 }
       }
       if target < 4096 { return va + target }
       // AppKit exports one guest pointer slot in the private object page.

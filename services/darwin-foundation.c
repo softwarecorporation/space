@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "darwin-fsref.h"
+#include "darwin-libsystem-lookup.h"
 
 extern uintptr_t foundation_send(const void *, const char *, ...);
 extern void foundation_unsupported(void) __attribute__((noreturn));
@@ -10,10 +11,55 @@ extern void foundation_write_log(const char *, size_t);
 /* Direct PC-relative references: the flat guest image has no dynamic GOT. */
 extern __attribute__((visibility("hidden"))) const uintptr_t empty_paths[], local_paths[], temp_string[];
 extern __attribute__((visibility("hidden"))) const uint8_t applications_path[], temp_path[];
-extern __attribute__((visibility("hidden"))) const char string_class[];
+extern __attribute__((visibility("hidden"))) const char string_class[], alloc_sel[];
 extern __attribute__((visibility("hidden"))) const char utf8_sel[], byte_length_sel[], description_sel[];
 
 struct name_string { const void *isa; const char *bytes; };
+
+/* Default file style, en_US: bytes and KB use integers, MB one decimal,
+ * larger units two. Round before choosing the final display unit. */
+const void *byte_count_string(int pad, int64_t count)
+{
+    uint64_t magnitude = count < 0 ? 0 - (uint64_t)count : (uint64_t)count;
+    static const char units[][3] = {"", "KB", "MB", "GB", "TB", "PB", "EB"};
+    char text[24], *p = text;
+    const char *suffix = "Zero KB";
+    if (magnitude) {
+        unsigned unit = 0, digits, scale;
+        uint64_t divisor = 1, rounded;
+        for (;;) {
+            digits = unit < 2 ? 0 : unit == 2 ? 1 : 2;
+            scale = digits == 0 ? 1 : digits == 1 ? 10 : 100;
+            uint64_t step = divisor / scale;
+            rounded = magnitude / step + (magnitude % step >= (step + 1) / 2);
+            if (rounded < 1000 * scale) break;
+            ++unit;
+            divisor *= 1000;
+        }
+        if (count < 0) *p++ = '-';
+        unsigned whole = rounded / scale, fraction = rounded % scale;
+        if (whole >= 100) *p++ = '0' + whole / 100;
+        if (whole >= 10) *p++ = '0' + whole / 10 % 10;
+        *p++ = '0' + whole % 10;
+        if (digits && (fraction || pad)) {
+            *p++ = '.';
+            if (digits == 2) *p++ = '0' + fraction / 10;
+            if (digits == 1 || fraction % 10 || pad) *p++ = '0' + fraction % 10;
+        }
+        *p++ = ' ';
+        suffix = unit ? units[unit] : whole == 1 ? "byte" : "bytes";
+    }
+    while ((*p++ = *suffix++)) {}
+
+    struct name_string *result = (void *)foundation_send(string_class, alloc_sel);
+    void *(*allocate)(size_t) = libsystem_lookup("_malloc", sizeof "_malloc");
+    if (!result || !allocate) return NULL;
+    char *bytes = allocate(p - text);
+    if (!bytes) return NULL;
+    for (size_t i = 0; i < (size_t)(p - text); i++) bytes[i] = text[i];
+    result->bytes = bytes; /* immutable until the launch's object arena and heap reset */
+    return result;
+}
 
 static const void *name_string(const char *name)
 {

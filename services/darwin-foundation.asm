@@ -10,10 +10,11 @@ extern foundation_selector
 extern foundation_string_from_class
 extern foundation_string_from_selector
 extern foundation_assert_function, foundation_assert_method
+extern byte_count_string
 global foundation_send, foundation_write_log, foundation_unsupported
 global empty_paths, local_paths, applications_path
 global temp_path, temp_string
-global string_class
+global string_class, alloc_sel
 global utf8_sel, byte_length_sel, description_sel
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
@@ -48,12 +49,12 @@ dd class_string_export-$$, foundation_string_from_class_stub-$$
 dd selector_string_export-$$, foundation_string_from_selector_stub-$$
 dd temp_export-$$, foundation_temporary_directory_stub-$$
 dd assertion_export-$$, assertion_class-$$, assertion_meta_export-$$, assertion_meta-$$
+dd formatter_export-$$, formatter_class-$$, formatter_meta_export-$$, formatter_meta-$$
+dd count_export-$$, count_class-$$, count_meta_export-$$, count_meta-$$
 foundation_keys key_export
 exports_end:
 inset_name: db '_NSInsetRect',0
 log_name: db '_NSLog',0
-bundle_export: db '_OBJC_CLASS_$_NSBundle',0
-bundle_meta_export: db '_OBJC_METACLASS_$_NSBundle',0
 string_export: db '_OBJC_CLASS_$_NSString',0
 string_meta_export: db '_OBJC_METACLASS_$_NSString',0
 
@@ -73,10 +74,10 @@ inset:
 
 ; Immutable objects: the bundle belongs to this executable, not to argv[0].
 ; The path bytes live in its read-only launch mapping, not in a host file.
-%macro foundation_class 4 ; prefix, instance size, instance methods, class methods
+%macro foundation_class 4-6 DARWIN_ROOT_CLASS, DARWIN_ROOT_META
 align 8, db 0
-%1_class: dq %1_meta, DARWIN_ROOT_CLASS, 0, 0, %1_ro
-%1_meta:  dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, %1_meta_ro
+%1_class: dq %1_meta, %5, 0, 0, %1_ro
+%1_meta:  dq DARWIN_ROOT_META, %6, 0, 0, %1_meta_ro
 %1_ro: dd 0, 8, %2, 0
     dq 0, %1_name, %3, 0, 0, 0, 0
 %1_meta_ro: dd 1, 40, 40, 0
@@ -84,6 +85,8 @@ align 8, db 0
 %endmacro
 times (DARWIN_STRING_CLASS-0x50002000)-($-$$) db 0
 foundation_class string, 16, string_methods, 0
+bundle_export: db '_OBJC_CLASS_$_NSBundle',0
+bundle_meta_export: db '_OBJC_METACLASS_$_NSBundle',0
 foundation_class bundle, 8, bundle_methods, bundle_class_methods
 bundle_object: dq bundle_class
 path_string:   dq string_class, 0x4ffff010 ; skip "executable_path="
@@ -107,17 +110,10 @@ path_sel: db 'executablePath',0
 main_sel: db 'mainBundle',0
 utf8_sel: db 'UTF8String',0
 length_sel: db 'length',0
-object_type: db '@16@0:8',0
-bytes_type: db 'r*16@0:8',0
-length_type: db 'Q16@0:8',0
 description_sel: db 'description',0
 byte_length_sel: db 'lengthOfBytesUsingEncoding:',0
-byte_length_type: db 'Q24@0:8Q16',0
 zone_copy_sel: db 'copyWithZone:',0
 release_sel: db 'release',0
-void_type: db 'v16@0:8',0
-zone_type: db '@24@0:8^{_NSZone=}16',0
-empty_string: db 0
 
 main_bundle:
     lea rax,[bundle_object]
@@ -148,7 +144,10 @@ immutable_self:
 string_self:
     mov rax,rdi
     ret
-string_byte_length:
+string_byte_length: jmp byte_length_impl
+string_length: jmp length_impl
+section .text
+byte_length_impl:
     cmp rdx,4                   ; NSUTF8StringEncoding
     jne foundation_unsupported
     call string_bytes
@@ -161,7 +160,7 @@ string_byte_length:
 .done:
     sub rax,rdx
     ret
-string_length:
+length_impl:
     mov rdx,[rdi+8]
     xor eax,eax
     test rdx,rdx
@@ -185,6 +184,7 @@ string_length:
     ret
 
 ; Keep pointer slots and objects naturally aligned without padding each name.
+section .provider
 align 8, db 0
 %macro key_object 1-2
     %1 %+ _slot: dq %1 %+ _object
@@ -214,7 +214,6 @@ array_methods:
     dq at_sel, at_type, array_at
 count_sel: db 'count',0
 at_sel: db 'objectAtIndex:',0
-at_type: db '@24@0:8Q16',0
 applications_path: db '/Applications',0
 temp_export: db '_NSTemporaryDirectory',0
 temp_path: db '/tmp/',0
@@ -250,8 +249,6 @@ assertion_class_methods:
 current_sel: db 'currentHandler',0
 method_sel: db 'handleFailureInMethod:object:file:lineNumber:description:',0
 function_sel: db 'handleFailureInFunction:file:lineNumber:description:',0
-method_type: db 'v56@0:8:16@24@32q40@48',0
-function_type: db 'v48@0:8@16@24q32@40',0
 current_handler:
     lea rax,[assertion_object]
     ret
@@ -268,6 +265,39 @@ body_entry foundation_string_from_selector
 body_entry foundation_temporary_directory
 body_entry foundation_assert_function
 body_entry foundation_assert_method
+formatter_export: db '_OBJC_CLASS_$_NSFormatter',0
+formatter_meta_export: db '_OBJC_METACLASS_$_NSFormatter',0
+formatter_name equ formatter_export + 14
+foundation_class formatter, 8, 0, 0
+count_export: db '_OBJC_CLASS_$_NSByteCountFormatter',0
+count_meta_export: db '_OBJC_METACLASS_$_NSByteCountFormatter',0
+count_name equ count_export + 14
+foundation_class count, 48, count_methods, 0, formatter_class, formatter_meta
+count_methods: dd 24, 3
+    dq count_sel_bytes, count_type, byte_count_string_stub
+    dq pad_sel, pad_type, read_padding
+    dq set_pad_sel, set_pad_type, set_padding
+count_sel_bytes: db 'stringFromByteCount:',0
+alloc_sel: db 'alloc',0
+pad_sel: db 'zeroPadsFractionDigits',0
+set_pad_sel: db 'setZeroPadsFractionDigits:',0
+count_pad_offset equ 18   ; LP64 NSByteCountFormatter::_zeroPadsFractionDigits
+read_padding:
+    movzx eax,byte [rdi+count_pad_offset]
+    ret
+set_padding:
+    test dl,dl
+    setnz byte [rdi+count_pad_offset]
+    ret
+byte_count_string_stub:
+    movzx edi,byte [rdi+count_pad_offset]
+    mov rsi,rdx
+    jmp byte_count_string
+; Distinguish split images from the original self-contained Foundation page.
+times 4092-($-$$) db 0
+db 'FND2'
+
+section .text
 foundation_send:
     mov r11d,0x50003ff0         ; libobjc's fixed guest dispatch trampoline
     jmp r11
@@ -287,6 +317,17 @@ foundation_unsupported:
     syscall
     ud2
 
-; Distinguish split images from the original self-contained Foundation page.
-times 4092-($-$$) db 0
-db 'FND2'
+section .rodata
+empty_string: db 0
+object_type: db '@16@0:8',0
+bytes_type: db 'r*16@0:8',0
+length_type: db 'Q16@0:8',0
+byte_length_type: db 'Q24@0:8Q16',0
+void_type: db 'v16@0:8',0
+zone_type: db '@24@0:8^{_NSZone=}16',0
+at_type: db '@24@0:8Q16',0
+method_type: db 'v56@0:8:16@24@32q40@48',0
+function_type: db 'v48@0:8@16@24q32@40',0
+count_type: db '@24@0:8q16',0
+pad_type: db 'c16@0:8',0
+set_pad_type: db 'v20@0:8c16',0

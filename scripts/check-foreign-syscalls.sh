@@ -513,6 +513,14 @@ sed -n '/^space> darwinrun assert function-pass$/,/^space> halt$/p' "$SERIAL_LOG
   'space> darwinrun assert function-pass' 'NSCAssert pass' 'darwin: process exit 0' 'space> halt')
 echo 'PASS: default assertion handler has stable identity; both failure selectors format and stop only their activation'
 
+formatter="$SPACE_DIR/fixtures/darwin-byte-count"
+run_linked byte-count "$formatter/byte-count.macho" 'darwinrun bytes check\ndarwinrun bytes unsupported\ndarwinrun bytes check\n' "${foundation[@]}"
+sed -n '/^space> darwinrun bytes check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+  echo 'space> darwinrun bytes check'; cat "$formatter/en_US.txt"; echo 'darwin: process exit 0'
+  printf '%s\n' 'space> darwinrun bytes unsupported' 'darwin: process exit 127'
+  echo 'space> darwinrun bytes check'; cat "$formatter/en_US.txt"; printf '%s\n' 'darwin: process exit 0' 'space> halt')
+echo 'PASS: independent byte-count formatters match Apple Foundation en_US output before and after a refused selector'
+
 run_linked literal-strings "$SPACE_DIR/fixtures/darwin-constant-strings/constant-strings.macho" \
   'darwinrun literals\ndarwinrun literals cache-limit\ndarwinrun literals cache-limit reverse\ndarwinrun literals out-of-range\ndarwinrun literals\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"

@@ -27,24 +27,7 @@ void *malloc(size_t size)
 void free(void *p) { (void)p; }
 void bz_internal_error(int code) { (void)code; __builtin_trap(); }
 
-/* Space's libSystem has page-relative offsets and one immutable page. */
-static void *lookup(const char *name, size_t length)
-{
-    const char *base = (const char *)0x50000000;
-    const uint32_t *table = (const uint32_t *)base;
-    for (size_t j = 0; j < 8; ++j)
-        if (base[j] != "SPDYLIB1"[j]) return NULL;
-    uint32_t count = table[3];
-    if (count > (4096 - 16) / 8) return NULL;
-    for (uint32_t i = 0; i < count; ++i) {
-        uint32_t key = table[4 + i * 2], entry = table[5 + i * 2];
-        if (key > 4096 - length || entry >= 4096) continue;
-        size_t j = 0;
-        while (j < length && base[key + j] == name[j]) ++j;
-        if (j == length) return (void *)(base + entry);
-    }
-    return NULL;
-}
+#include "../darwin-libsystem-lookup.h"
 
 static void status(int *err, int value) { if (err) *err = value; }
 
@@ -57,8 +40,8 @@ void *BZ2_bzReadOpen(int *err, void *file, int verbosity, int small,
         return NULL;
     }
     if (reader.file) { status(err, BZ_MEM_ERROR); return NULL; }
-    reader.read = lookup("_fread", sizeof "_fread");
-    reader.error = lookup("_ferror", sizeof "_ferror");
+    reader.read = libsystem_lookup("_fread", sizeof "_fread");
+    reader.error = libsystem_lookup("_ferror", sizeof "_ferror");
     if (!reader.read || !reader.error) { status(err, BZ_CONFIG_ERROR); return NULL; }
     if (reader.error(file)) { status(err, BZ_IO_ERROR); return NULL; }
     int rc = BZ2_bzDecompressInit(&reader.z, verbosity, small);
