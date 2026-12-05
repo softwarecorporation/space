@@ -226,6 +226,13 @@ launches again to check that the new process starts with neither value.
 All three methods execute in guest user mode. There is no `NSApplicationMain`,
 event loop, window server or implied authority over other applications.
 
+The [notification-name client](../fixtures/darwin-app-notifications/) reads
+AppKit's did-become-active and will-terminate names and sends `length` and
+`UTF8String` to both. The strings match the values observed on macOS 27.2.
+These imports need the packaged Foundation NSString provider; the singleton
+and delegate still work without it. Neither importing a name nor reading it
+registers an observer or delivers a lifecycle event.
+
 The [NSView client](../fixtures/darwin-view/README.md) constructs two views,
 one an SDK-compiled subclass that calls `[super initWithFrame:]` as Spectacle's
 shortcut recorder does. It reads their frames by value and moves or resizes
@@ -393,8 +400,10 @@ guest rather than inventing a level. CoreServices (ordinal 14) resolves
 `_FSCopyObjectSync`, `_FSFindFolder`, `_FSGetCatalogInfo` and
 `_FSPathMakeRefWithOptions`. AppKit (ordinal 1) resolves `_NSApp` to the
 guest address of the writable application pointer, not the class or the
-singleton itself. The next lookup, `_NSApplicationDidBecomeActiveNotification`,
-returns no address. Space reports
+singleton itself. It also resolves `_NSApplicationDidBecomeActiveNotification`
+and `_NSApplicationWillTerminateNotification` to read-only pointer slots.
+The next lookup, `_NSCocoaErrorDomain` in Foundation (ordinal 2), returns no
+address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

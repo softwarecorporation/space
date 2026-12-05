@@ -339,6 +339,12 @@ which denotes the pointer slot at offset 24 in that page. It does not alias
 the singleton at offset 0, its delegate at 8, the allocator cursor at 16 or
 the arena at 32. The personality clears the page on return. Apart from this
 slot and libSystem's stack guard, out-of-header-page export targets do not resolve.
+AppKit's in-page slots at offsets `0xff0` and `0xff8` point to immutable
+NSString objects for the did-become-active and will-terminate notification
+names. If AppKit is selected, the loader maps a valid packaged Foundation
+provider (kind 23) for their class. Without it these two slots do not resolve;
+existing AppKit classes and `NSApp` do not require Foundation. This implicit
+mapping does not give Foundation an import ordinal.
 Selecting either ApplicationServices or CoreFoundation maps a separate private
 RW/NX page at `0x50008000`. Its 64 slots hold AXValue, immutable CFData,
 CFArray, file URLs, UUIDs, owned ASCII strings, Security digest transforms and

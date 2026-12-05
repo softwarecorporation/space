@@ -12,6 +12,7 @@ const DARWIN-APP-SPAN = 0x2000000
 const DARWIN-LIB-VA = 0x50000000
 const DARWIN-PATH-VA = 0x4ffff000 // read-only page immediately before libSystem
 const DARWIN-COREGRAPHICS = 1
+const DARWIN-FOUNDATION = 2
 const DARWIN-APPKIT = 4
 const DARWIN-APPLICATIONSERVICES = 6
 const DARWIN-COMMONCRYPTO = 21
@@ -66,6 +67,8 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
     let off = load32(p)
     let target = load32(p + 4)
     if off < 4096 - len && load8(lib + off + len) == 0 && memcmp(name, lib + off, len) == 0 {
+      // The final two AppKit words point to NSString objects, not plain bytes.
+      if idx == DARWIN-APPKIT && (target == 0xff0 || target == 0xff8) && load64(darwin-provider-rows + DARWIN-FOUNDATION * 16) == 0 { return 0 }
       if target < 4096 { return va + target }
       // AppKit exports one guest pointer slot in the private object page.
       if idx == DARWIN-APPKIT && target == 4096 + 24 && str-eq(name, "_NSApp") != 0 { return va + target }
@@ -192,6 +195,8 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
       serial-write-cstr(port, "darwin: missing runtime dependency: "); serial-write-cstr(port, darwin-library-names[idx]); serial-nl(port); return 0
     }
   }
+  // AppKit's class-only clients do not require its optional string provider.
+  if load64(darwin-provider-rows + DARWIN-APPKIT * 16) != 0 { darwin-load-provider(DARWIN-FOUNDATION) }
   return 1
 }
 

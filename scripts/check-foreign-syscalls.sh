@@ -557,6 +557,17 @@ run_linked appkit "$SPACE_DIR/fixtures/darwin-appkit/appkit.macho" 'darwinrun ap
 [ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
 echo 'PASS: writable NSApp tracks the shared application; NSApp and delegate reset on relaunch'
 
+notifications="$SPACE_DIR/fixtures/darwin-app-notifications/app-notifications.macho"
+appkit_providers=("$libsystem" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit.bin")
+run_linked app-notifications "$notifications" 'darwinrun names\ndarwinrun names\n' \
+  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin"
+grep -E '^AppKit notification names:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'AppKit notification names: PASS' 'darwin: process exit 0' 'AppKit notification names: PASS' 'darwin: process exit 0')
+run_linked app-notifications-no-foundation "$notifications" 'darwinrun names\n' "${appkit_providers[@]}"
+sed -n '/^space> darwinrun names$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun names' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+echo 'PASS: two AppKit notification names have distinct NSString values; missing Foundation denies binding'
+
 python3 - "$BUILD_DIR" <<'PY'
 from pathlib import Path
 import struct, sys

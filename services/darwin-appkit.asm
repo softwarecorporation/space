@@ -16,6 +16,7 @@ dd class_export-$$, app_class-$$, meta_export-$$, app_meta-$$
 dd responder_export-$$, responder_class-$$, responder_meta_export-$$, responder_meta-$$
 dd view_export-$$, view_class-$$, view_meta_export-$$, view_meta-$$
 dd global_export-$$, APP_GLOBAL-0x50004000
+dd active_name-$$, active_slot-$$, terminate_name-$$, terminate_slot-$$
 exports_end:
 global_export: db '_NSApp',0
 class_export: db '_OBJC_CLASS_$_NSApplication',0
@@ -150,5 +151,17 @@ set_size:
 invalid_geometry:
     xor eax,eax                 ; initializer returns nil; setters leave frame intact
     ret
+
+; Each exported variable points to an immutable Foundation NSString.
+; Its payload is the symbol spelling without the Mach-O leading underscore.
+active_name: db '_NSApplicationDidBecomeActiveNotification',0
+terminate_name: db '_NSApplicationWillTerminateNotification',0
+align 8, db 0
+active_string: dq DARWIN_STRING_CLASS, active_name+1
+terminate_string: dq DARWIN_STRING_CLASS, terminate_name+1
+; The binder requires Foundation for these two slots only.
+times 0xff0-($-$$) db 0
+active_slot: dq active_string
+terminate_slot: dq terminate_string
 
 times 4096-($-$$) db 0
