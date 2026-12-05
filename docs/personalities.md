@@ -298,7 +298,11 @@ bytes into a retained file URL. `CFURLGetFileSystemRepresentation` also needs
 space for the NUL. A copied FSRef grants no access. `FSCopyObjectSync` checks
 both references and refuses a regular file as a destination directory. A
 valid directory returns `wPrErr`: no name, contents or output FSRef is written.
-Only default copy options are supported. No user home or Trash is provided.
+Only default copy options are supported. `FSFindFolder` returns a local
+Applications reference only if `/Applications` is a directory in the selected
+namespace. There is no user home or Trash. Looking up the user Trash returns
+`fnfErr`; requesting its creation returns `wPrErr` and leaves the reference
+unchanged. Other domain/type combinations return `paramErr`.
 
 The [Carbon client](../fixtures/darwin-carbon-event/README.md) creates a
 keyboard event, attaches a typed `EventHotKeyID`, and reads the direct object
@@ -377,7 +381,8 @@ signed result as the argument to `setLevel:`. The query returns 3; it does not
 order any Space windows. The provider supports the 21 public macOS 10.12 keys,
 using values measured on macOS 27.2. Keys outside that public range stop the
 guest rather than inventing a level. CoreServices (ordinal 14) resolves
-`_FSCopyObjectSync`. Its next lookup, `_FSFindFolder`, returns no address. Space reports
+`_FSCopyObjectSync` and `_FSFindFolder`. Its next lookup, `_FSGetCatalogInfo`,
+returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

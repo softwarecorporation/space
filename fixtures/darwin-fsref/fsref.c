@@ -19,10 +19,38 @@ static int copy_refused(const FSRef *source, const FSRef *destination, OSStatus 
            !memcmp(&target, &original, sizeof(target));
 }
 
-static int check_copy(void) {
+static int check_folders(void) {
+    static const UInt8 applications[] = "/Applications";
+    FSRef ref, sentinel;
+    memset(&sentinel, 0xa5, sizeof(sentinel));
+    for (int create = 0; create <= 1; ++create) {
+        ref = sentinel;
+        if (FSFindFolder(kLocalDomain, kApplicationsFolderType, create, &ref) != noErr) return 23;
+        CFURLRef url = CFURLCreateFromFSRef(NULL, &ref);
+        if (!url) return 24;
+        UInt8 path[sizeof(applications)];
+        memset(path, 0xa5, sizeof(path));
+        int matches = CFGetTypeID(url) == CFURLGetTypeID() &&
+                      CFURLGetFileSystemRepresentation(url, true, path, sizeof(path)) &&
+                      !memcmp(path, applications, sizeof(path));
+        CFRelease(url);
+        if (!matches) return 25;
+
+        ref = sentinel;
+        if (FSFindFolder(kUserDomain, kTrashFolderType, create, &ref) != (create ? wPrErr : fnfErr) ||
+            memcmp(&ref, &sentinel, sizeof(ref))) return 26;
+    }
+    if (FSFindFolder(kLocalDomain, kApplicationsFolderType, kDontCreateFolder, NULL) != paramErr) return 27;
+    return 0;
+}
+
+static int check_package(void) {
     int first = open((const char *)expected, O_RDONLY);
     int second = open((const char *)expected, O_RDONLY);
     if (first < 0 || second < 0 || first == second) return 12;
+
+    int status = check_folders();
+    if (status) return status;
 
     FSRef data, leaf, parent;
     Boolean directory = true;
@@ -86,7 +114,7 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i < sizeof(expected); ++i)
         if (output[i + 1] != expected[i]) return 10;
     CFRelease(retained);
-    int status = check_copy();
+    int status = check_package();
     if (status) return status;
     return puts("fsref ok") < 0;
 }

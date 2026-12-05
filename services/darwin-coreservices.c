@@ -4,6 +4,12 @@
 typedef const uint8_t *bytes;
 _Static_assert(sizeof(uintptr_t) == 8 && sizeof(unsigned long) == 8, "Darwin LP64");
 
+static void store_ref(struct file_ref *ref, bytes path, unsigned n)
+{
+    ref->length = n;
+    for (unsigned i = 0; i < sizeof ref->path; i++) ref->path[i] = i < n ? path[i] : 0;
+}
+
 int32_t FSPathMakeRefWithOptions(bytes path, uint32_t options, struct file_ref *ref, uint8_t *directory)
 {
     if (options > 1 || !ref || !path || *path != '/') return -50;
@@ -12,14 +18,29 @@ int32_t FSPathMakeRefWithOptions(bytes path, uint32_t options, struct file_ref *
     if (n == sizeof ref->path) return -37;
     int status = bundle_kind(path, directory);
     if (status) return status;
-    ref->length = n;
-    for (unsigned i = 0; i < sizeof ref->path; i++) ref->path[i] = i < n ? path[i] : 0;
+    store_ref(ref, path, n);
     return 0;
 }
 
 int32_t FSPathMakeRef(bytes path, struct file_ref *ref, uint8_t *directory)
 {
     return FSPathMakeRefWithOptions(path, 0, ref, directory);
+}
+
+int16_t FSFindFolder(int16_t domain, uint32_t type, uint8_t create, struct file_ref *ref)
+{
+    enum { local_domain = -32765, user_domain = -32763, apps = 0x61707073, trash = 0x74727368 };
+    if (!ref) return -50;
+    if (domain == user_domain && type == trash) return create ? -44 : -43;
+    if (domain != local_domain || type != apps) return -50;
+
+    static const uint8_t path[] = "/Applications";
+    uint8_t directory;
+    int status = bundle_kind(path, &directory);
+    if (status) return status == -43 && create ? -44 : status;
+    if (!directory) return -120;
+    store_ref(ref, path, sizeof path - 1);
+    return 0;
 }
 
 int32_t FSCopyObjectSync(const struct file_ref *source, const struct file_ref *dest,
