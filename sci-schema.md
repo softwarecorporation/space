@@ -151,9 +151,11 @@ denied (`SCI: DENIED unresolved import ...`) and boot continues — see
 Boot records 20–42 are **not SCI**. They carry a selected Mach-O executable
 (20), the Darwin libSystem startup page (21), and optional CoreGraphics (22),
 Foundation (23), libobjc (24), AppKit (27), ApplicationServices (28),
-CoreFoundation (29), Carbon (30), CoreServices (31), QuartzCore (33) and
-IOKit (35) pages. Those libraries are each one 4096-byte
-`SPDYLIB1` page. JavaScriptCore (32) uses the same header and may contain up to
+Carbon (30), CoreServices (31), QuartzCore (33) and IOKit (35) pages. Those
+libraries are each one 4096-byte `SPDYLIB1` page. CoreFoundation (29) uses
+1–16 RX pages at `0x500d0000` (bit 7). Its Objective-C metadata and method
+entry points remain in the header page; an entry point can jump to body code
+on a later page. JavaScriptCore (32) uses the same header and may contain up to
 256 KiB of page-aligned RX code and constants starting at `0x5000c000`.
 The libbz2 read provider (36) uses at most 64 KiB at `0x5004e000` (bit 15).
 The read-only libxar provider (37) uses at most 256 KiB at `0x5005e000` (bit 16).
@@ -299,9 +301,10 @@ uses the immutable segment commands and the dylib slide to bound receiver
 and name reads. The dylib's `__LINKEDIT` is not readable and `__DATA_CONST`
 with `SG_READ_ONLY` has no final write permission. No loader pointer, new
 mapping or authority is conveyed by this field.
-Indices 0–12 use `0x50000000 + index * 4096`: bits 0–4 correspond to kinds 21,
-22, 23, 24, 27; bits 6–7 correspond to kinds 28–29; bits 9 and 11 select
-kinds 30 and 31 respectively. Bit 12 selects the JavaScriptCore header,
+Indices 0–12, except index 7, use `0x50000000 + index * 4096`: bits 0–4
+correspond to kinds 21, 22, 23, 24, 27; bit 6 selects kind 28. Bit 7 selects
+the CoreFoundation header at `0x500d0000`; `0x50007000` is unmapped. Bits 9
+and 11 select kinds 30 and 31 respectively. Bit 12 selects the JavaScriptCore header,
 not its additional interpreter pages. Bits 5, 8 and 10 are always clear.
 Bit 13 selects QuartzCore at `0x5004c000`, beyond the entire JavaScriptCore
 reservation even if that provider is absent. QuartzCore requires Foundation
@@ -331,8 +334,11 @@ libobjc also maps a private RW/NX object page at
 delegate slot persists into the next activation.
 Selecting either ApplicationServices or CoreFoundation maps a separate private
 RW/NX page at `0x50008000`. Its 64 slots hold AXValue, immutable CFData,
-CFArray, file URLs, UUIDs, Security digest transforms and empty Authorization Services objects. These
-guest values confer no rights. This page too is cleared on return.
+CFArray, file URLs, UUIDs, owned ASCII strings, Security digest transforms and
+empty Authorization Services objects. An owned string reference points to its
+isa at slot offset 16. Libobjc accepts that receiver only with bit 7 set and
+a live string tag at the slot boundary. The guest values confer no rights;
+the loader clears the page on return.
 Kind 29's `kCFBooleanTrue` and `kCFBooleanFalse` exports are pointer variables
 in its RX page. Each points to a distinct immortal object on the same page;
 neither allocation nor a writable mapping is required for the constants.

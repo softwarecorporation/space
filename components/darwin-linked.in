@@ -29,11 +29,12 @@ var darwin-app-path: Int = 0
 var darwin-provider-rows: Int = 0
 var darwin-app-serial: Int = -1
 
-// Each slot ends where the next one begins. The last address is exclusive.
+// Indexed by stable header bit, not by address. A zero RX limit marks private data.
 var darwin-library-va: [Int] = [
   0x50000000, 0x50001000, 0x50002000, 0x50003000, 0x50004000, 0x50005000,
-  0x50006000, 0x50007000, 0x50008000, 0x50009000, 0x5000a000, 0x5000b000,
-  0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000, 0x500be000, 0x500bf000, 0x500c0000, 0x500d0000]
+  0x50006000, 0x500d0000, 0x50008000, 0x50009000, 0x5000a000, 0x5000b000,
+  0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000, 0x500be000, 0x500bf000, 0x500c0000]
+var darwin-library-rx-pages: [Int] = [1,1,1,1,1,0,1,16,0,1,0,1,64,1,1,16,64,16,16,1,1,16]
 
 fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> Int {
   if ordinal <= 0 || len < 1 || len > 255 { return 0 }
@@ -83,7 +84,7 @@ fn darwin-load-provider(idx: Int) -> Int {
   if record == 0 { return 0 }
   let page = load64(record + 8)
   let size = load64(record + 16)
-  let limit = darwin-library-va[idx + 1] - darwin-library-va[idx]
+  let limit = darwin-library-rx-pages[idx] * 4096
   if size < 4096 || size > limit || (size & 4095) != 0 { return 0 }
   if memcmp(page, "SPDYLIB1", 8) != 0 || load32(page + 8) >= 4096 || load32(page + 12) > 128 { return 0 }
   store64(row, page)

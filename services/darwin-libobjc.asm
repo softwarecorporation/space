@@ -212,10 +212,25 @@ receiver_span:
     cmp rax,OBJECTS_BASE
     jb image_span
     cmp rax,OBJECTS_BASE+4096
-    jae image_span
+    jae .cf_string
     mov ecx,OBJECTS_BASE+4096
     sub rcx,rax
 .done:
+    ret
+.cf_string:
+    ; Only a live owned NSString's isa, never an arbitrary CF pool address.
+    lea rcx,[rax-0x50008010]
+    cmp rcx,4096
+    jae image_span
+    test cl,63
+    jnz image_span
+    bt dword [abs LIB_MASK],7
+    jnc unsupported
+    cmp qword [rax-16],0
+    je unsupported
+    cmp dword [rax-8],0x53545231
+    jne unsupported
+    mov ecx,48
     ret
 
 check_class:

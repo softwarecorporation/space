@@ -7,27 +7,29 @@ extern data_create, array_create
 extern prefs_copy, prefs_set
 extern cf_cstring_ptr, cf_copy_cstring
 extern url_from_ref, url_get_path
-extern uuid_create
-global literal_unsupported, literal_class, retain, release, bool_true, bool_false
+extern uuid_create, uuid_string
+global literal_unsupported, literal_class, owned_class, retain, release, bool_true, bool_false
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
 exports:
 dd retain_name-$$, retain-$$, release_name-$$, release-$$
 dd type_id_name-$$, type_id-$$
 dd literal_export-$$, literal_class-$$
-dd data_create_name-$$, data_create-$$, data_ptr_name-$$, data_ptr-$$
+dd data_create_name-$$, data_create_stub-$$, data_ptr_name-$$, data_ptr-$$
 dd data_len_name-$$, data_len-$$, data_type_id_name-$$, data_type_id-$$
-dd array_create_name-$$, array_create-$$, array_count_name-$$, array_count-$$
+dd array_create_name-$$, array_create_stub-$$, array_count_name-$$, array_count-$$
 dd array_at_name-$$, array_at-$$, array_type_name-$$, array_type-$$
 dd bool_type_name-$$, bool_type-$$, bool_get_name-$$, bool_get-$$
 dd true_name-$$, true_ref-$$, false_name-$$, false_ref-$$
-dd prefs_copy_name-$$, prefs_copy-$$, prefs_set_name-$$, prefs_set_scoped-$$
+dd prefs_copy_name-$$, prefs_copy_stub-$$, prefs_set_name-$$, prefs_set_scoped-$$
 dd prefs_sync_name-$$, prefs_sync-$$
-dd cstring_ptr_name-$$, cf_cstring_ptr-$$, copy_cstring_name-$$, cf_copy_cstring-$$
+dd cstring_ptr_name-$$, cf_cstring_ptr_stub-$$, copy_cstring_name-$$, cf_copy_cstring_stub-$$
 dd user_name-$$, user_ref-$$, host_name-$$, host_ref-$$
-dd url_create_name-$$, url_from_ref-$$, url_path_name-$$, url_get_path-$$, url_type_name-$$, url_type-$$
-dd uuid_create_name-$$, uuid_create-$$, uuid_bytes_name-$$, uuid_bytes-$$, uuid_type_name-$$, uuid_type-$$
+dd url_create_name-$$, url_from_ref_stub-$$, url_path_name-$$, url_get_path_stub-$$, url_type_name-$$, url_type-$$
+dd uuid_create_name-$$, uuid_create_stub-$$, uuid_bytes_name-$$, uuid_bytes-$$, uuid_type_name-$$, uuid_type-$$
+dd uuid_string_name-$$, uuid_string_stub-$$
 exports_end:
+uuid_string_name: db '_CFUUIDCreateString',0
 uuid_create_name: db '_CFUUIDCreate',0
 uuid_bytes_name: db '_CFUUIDGetUUIDBytes',0
 uuid_type_name: db '_CFUUIDGetTypeID',0
@@ -137,8 +139,27 @@ immortal_type:
 .done:
     ret
 
+; An owned NSString's public address points at its isa inside a CF slot.
+; Return its count address in RDX; ordinary CF references start at the count.
+ref_tag:
+    mov rdx,rdi
+    lea rax,[rdi-AX_PAGE-AX_DATA]
+    cmp rax,4096
+    jae cf_slot_tag
+    test al,AX_SLOT_SIZE-1
+    jnz cf_slot_tag
+    sub rdx,AX_DATA
+    xor eax,eax
+    cmp qword [rdx+AX_REFS],0
+    je .done
+    cmp dword [rdx+AX_TYPE],0x53545231
+    jne .done
+    mov eax,0x53545231
+.done:
+    ret
+
 retain:
-    call cf_slot_tag
+    call ref_tag
     test eax,eax
     jnz .slot
     call immortal_type
@@ -147,9 +168,9 @@ retain:
     mov rax,rdi                     ; immortal object, no count to update
     ret
 .slot:
-    cmp qword [rdi+AX_REFS],-1
+    cmp qword [rdx+AX_REFS],-1
     je .overflow
-    inc qword [rdi+AX_REFS]
+    inc qword [rdx+AX_REFS]
     mov rax,rdi
 .done:
     ret
@@ -158,15 +179,15 @@ retain:
     ret
 
 release:
-    call cf_slot_tag
+    call ref_tag
     test eax,eax
     jz .done
-    dec qword [rdi+AX_REFS]         ; zero also returns the slot to the pool
+    dec qword [rdx+AX_REFS]         ; zero also returns the slot to the pool
 .done:
     ret
 
 type_id:
-    call cf_slot_tag
+    call ref_tag
     test eax,eax
     jz immortal_type
     cmp eax,AX_LAST_TYPE
@@ -242,12 +263,30 @@ literal_ro: dd 0, 8, 32, 0
     dq 0, literal_name, methods, 0, 0, 0, 0
 literal_meta_ro: dd 1, 40, 40, 0
     dq 0, literal_name, 0, 0, 0, 0, 0
+owned_class: dq owned_meta, DARWIN_STRING_CLASS, 0, 0, owned_ro
+owned_meta: dq DARWIN_ROOT_META, DARWIN_STRING_META, 0, 0, owned_meta_ro
+owned_ro: dd 0, 8, 48, 0
+    dq 0, owned_name, owned_methods, 0, 0, 0, 0
+owned_meta_ro: dd 1, 40, 40, 0
+    dq 0, owned_name, 0, 0, 0, 0, 0
+%macro string_methods 0
+    dq length_sel, length_type, literal_length_stub
+    dq unit_sel, unit_type, literal_unit_stub
+    dq utf8_sel, utf8_type, literal_utf8_stub
+    dq cstring_sel, cstring_type, literal_get_cstring_stub
+    dq byte_length_sel, byte_length_type, literal_byte_length_stub
+%endmacro
 methods: dd 24, 5
-    dq length_sel, length_type, literal_length
-    dq unit_sel, unit_type, literal_unit
-    dq utf8_sel, utf8_type, literal_utf8
-    dq cstring_sel, cstring_type, literal_get_cstring
-    dq byte_length_sel, byte_length_type, literal_byte_length
+    string_methods
+owned_methods: dd 24, 7
+    string_methods
+    dq retain_sel, retain_type, retain
+    dq release_sel, release_type, release
+owned_name: db '__NSCFString',0
+retain_sel: db 'retain',0
+retain_type: db '@16@0:8',0
+release_sel: db 'release',0
+release_type: db 'v16@0:8',0
 literal_name: db '__NSCFConstantString',0
 length_sel: db 'length',0
 length_type: db 'Q16@0:8',0
@@ -265,3 +304,22 @@ literal_unsupported:
     mov eax,0x2000001
     syscall
     ud2
+
+; The binder and libobjc accept entries only in the provider header page.
+%macro header_entry 1
+%1_stub: jmp %1
+%endmacro
+header_entry data_create
+header_entry array_create
+header_entry prefs_copy
+header_entry cf_cstring_ptr
+header_entry cf_copy_cstring
+header_entry url_from_ref
+header_entry url_get_path
+header_entry uuid_create
+header_entry uuid_string
+header_entry literal_length
+header_entry literal_unit
+header_entry literal_utf8
+header_entry literal_get_cstring
+header_entry literal_byte_length

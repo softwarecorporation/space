@@ -30,7 +30,7 @@ def load(path, base, limit):
 
 
 security = load(sys.argv[1], 0x500ae000, 65536)
-cf = load(sys.argv[2], 0x50007000, 4096)
+cf = load(sys.argv[2], 0x500d0000, 65536)
 assert map_at(0x50008000, 4096, mmap.PROT_READ | mmap.PROT_WRITE,
               mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS, -1, 0) == 0x50008000
 assert security.keys() == {"_SecDigestTransformCreate", "_SecDigestTransformGetTypeID",

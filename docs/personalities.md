@@ -265,7 +265,12 @@ guest user mode. The [SDK client](../fixtures/darwin-uuid/README.md) reads
 its 16 bytes with `CFUUIDGetUUIDBytes` and retains the value across slot
 reuse. No kernel call or new grant is needed. If RDRAND is unavailable,
 bounded retries fail, the pool is full, or the allocator is not the default,
-creation returns NULL. UUID-to-string conversion is not implemented.
+creation returns NULL. `CFUUIDCreateString(NULL, uuid)` copies the UUID into
+an independently owned, uppercase `8-4-4-4-12` string. Its 36 ASCII bytes
+and terminator fit in one guest slot. The C client borrows and copies those
+bytes after releasing the UUID. Objective-C message sends for `length`,
+`characterAtIndex:`, UTF-8 access, `retain` and `release` use the same object.
+This does not implement the libobjc ARC entry points or an autorelease pool.
 
 The [preferences client](../fixtures/darwin-preferences/README.md) sets,
 copies and removes pending Boolean or immutable CFData values. Each key is
@@ -362,8 +367,9 @@ libSystem (ordinal 11). CoreFoundation (ordinal 13) supplies `_CFArrayGetCount`,
 `_CFArrayGetValueAtIndex`, `_CFBooleanGetValue`, `_CFPreferencesCopyAppValue`,
 `_CFPreferencesSetValue` and `_CFPreferencesSynchronize`. The binder then
 resolves `_CFRelease`, `_CFRetain`, `_CFStringGetCStringPtr`,
-`_CFURLCreateFromFSRef` and `_CFUUIDCreate`. Its next lookup,
-`_CFUUIDCreateString`, returns no address. Space reports
+`_CFURLCreateFromFSRef`, `_CFUUIDCreate` and `_CFUUIDCreateString`. Its next
+lookup, `_CGWindowLevelForKey` through ApplicationServices (ordinal 12), returns
+no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

@@ -13,9 +13,10 @@ share no writable state and neither needs the other mapped. CommonCrypto
 exports the incremental C API through libSystem; its [SDK client](../../fixtures/darwin-commoncrypto/README.md)
 checks caller-owned contexts without linking Security.framework.
 
-Security reserves 64 KiB RX at `0x500ae000`. Load CoreFoundation's RX page at
-`0x50007000`, its single-threaded shared slot pool at `0x50008000` (RW/NX),
-and Foundation's string class. No additional writable mapping is required.
+Security reserves 64 KiB RX at `0x500ae000`. Load CoreFoundation's RX image
+at `0x500d0000` (up to 64 KiB), its single-threaded shared slot pool at
+`0x50008000` (RW/NX), and Foundation's string class. Only the first CF page
+supplies export names and targets. No additional writable mapping is required.
 Each exported constant is a pointer variable referring to an immutable
 Foundation string (`DARWIN_STRING_CLASS`, byte pointer), as defined in
 `services/darwin-objc-root-layout.inc` and `services/darwin-foundation.asm`.

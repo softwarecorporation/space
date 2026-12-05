@@ -3,10 +3,10 @@
 
 extern const void *const kSecDigestSHA1, *const kSecTransformInputAttributeName;
 
-/* Bind by exact name (including NUL), only within the immutable CF provider page. */
+/* Bind by exact name (including NUL), only within CF's first RX page. */
 static void *cf_export(const char *name, size_t size)
 {
-    const char *page = (const char *)0x50007000;
+    const char *page = (const char *)0x500d0000;
     const uint32_t *words = (const uint32_t *)page;
     for (size_t i = 0; i < 8; i++) if (page[i] != "SPDYLIB1"[i]) return NULL;
     uint32_t count = words[3];

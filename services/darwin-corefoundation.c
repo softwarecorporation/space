@@ -87,6 +87,37 @@ struct literal {
 };
 
 extern void literal_unsupported(void) __attribute__((noreturn));
+extern const char owned_class[] __attribute__((visibility("hidden")));
+
+const struct inline_string *uuid_string(const void *allocator, const struct slot *uuid)
+{
+    if (allocator || !live_slot(uuid, uuid_tag)) return NULL;
+    struct slot *s = take_slot(string_tag);
+    if (!s) return NULL;
+    s->string.isa = owned_class;
+    char *p = s->string.bytes;
+    static const char hex[] = "0123456789ABCDEF";
+    for (unsigned i = 0; i < 16; ++i) {
+        if (i == 4 || i == 6 || i == 8 || i == 10) *p++ = '-';
+        *p++ = hex[uuid->input[i] >> 4];
+        *p++ = hex[uuid->input[i] & 15];
+    }
+    *p = 0;
+    s->length = p - s->string.bytes;
+    return &s->string;
+}
+
+/* Read owned inline ASCII and compiler literals through the same conversion
+ * code. Pointers returned to callers refer to object bytes, never this view. */
+static const struct literal *string_view(const struct literal *s, struct literal *view)
+{
+    if (!s || s->isa != owned_class) return s;
+    struct slot *owner = (void *)((uintptr_t)s - offsetof(struct slot, string));
+    if (!live_slot(owner, string_tag) || (unsigned)owner->length >= sizeof owner->string.bytes)
+        literal_unsupported();
+    *view = (struct literal){owned_class, 0x7c8, 0, owner->string.bytes, (unsigned)owner->length};
+    return view;
+}
 
 static int wide(const struct literal *s)
 {
@@ -98,6 +129,8 @@ static int wide(const struct literal *s)
 size_t literal_length(const struct literal *s, const void *sel)
 {
     (void)sel;
+    struct literal view;
+    s = string_view(s, &view);
     wide(s);
     return s->units;
 }
@@ -105,6 +138,8 @@ size_t literal_length(const struct literal *s, const void *sel)
 uint16_t literal_unit(const struct literal *s, const void *sel, size_t i)
 {
     (void)sel;
+    struct literal view;
+    s = string_view(s, &view);
     if (i >= s->units) literal_unsupported();
     return wide(s) ? ((const uint16_t *)s->data)[i] : ((const uint8_t *)s->data)[i];
 }
@@ -210,13 +245,17 @@ enum { cf_ascii = 0x0600, cf_utf8 = 0x08000100 };
 
 const char *cf_cstring_ptr(const struct literal *s, uint32_t encoding)
 {
-    if (!s || s->isa != literal_class || s->flags != 0x7c8) return NULL;
+    struct literal view;
+    s = string_view(s, &view);
+    if (!s || (s != &view && s->isa != literal_class) || s->flags != 0x7c8) return NULL;
     return encoding == cf_ascii || encoding == cf_utf8 ? s->data : NULL;
 }
 
 uint8_t cf_copy_cstring(const struct literal *s, uint8_t *buf, long cap, uint32_t encoding)
 {
-    if (!s || s->isa != literal_class || !buf || cap <= 0 || s->units >= (size_t)cap) return 0;
+    struct literal view;
+    s = string_view(s, &view);
+    if (!s || (s != &view && s->isa != literal_class) || !buf || cap <= 0 || s->units >= (size_t)cap) return 0;
     if (encoding == cf_ascii && wide(s)) {
         const uint16_t *units = s->data;
         for (size_t i = 0; i < s->units; ++i) if (units[i] > 127) return 0;
@@ -227,6 +266,8 @@ uint8_t cf_copy_cstring(const struct literal *s, uint8_t *buf, long cap, uint32_
 size_t literal_byte_length(const struct literal *s, const void *sel, unsigned long encoding)
 {
     (void)sel;
+    struct literal view;
+    s = string_view(s, &view);
     size_t n = encoding == 4 ? encode(s, NULL, SIZE_MAX) : 0;
     return n ? n - 1 : 0;
 }
@@ -235,6 +276,8 @@ int literal_get_cstring(const struct literal *s, const void *sel, uint8_t *buf,
                         size_t cap, unsigned long encoding)
 {
     (void)sel;
+    struct literal view;
+    s = string_view(s, &view);
     return buf && encoding == 4 && encode(s, buf, cap) != 0; /* NSUTF8StringEncoding */
 }
 
@@ -243,6 +286,8 @@ int literal_get_cstring(const struct literal *s, const void *sel, uint8_t *buf,
 const void *literal_utf8(const struct literal *s, const void *sel)
 {
     (void)sel;
+    struct literal view;
+    s = string_view(s, &view);
     if (!wide(s)) return s->data;
     struct entry { const struct literal *key; size_t span; uint8_t bytes[]; };
     for (size_t pos = 0; 4096 - pos > sizeof(struct entry);) {
