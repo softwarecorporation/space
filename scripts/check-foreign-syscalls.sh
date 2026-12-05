@@ -450,6 +450,14 @@ run_linked foundation-keys "$SPACE_DIR/fixtures/darwin-foundation-keys/foundatio
 grep -A1 -xF 'Foundation keys: PASS' "$SERIAL_LOG" | cmp - <(printf 'Foundation keys: PASS\ndarwin: process exit 0\n')
 echo 'PASS: Foundation error domains, userInfo keys and file attributes have distinct, stable NSString values'
 
+run_linked nslog "$SPACE_DIR/fixtures/darwin-nslog/nslog.macho" 'darwinrun log\ndarwinrun log unsupported\ndarwinrun log\n' \
+  "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+log_lines=('nslog literal' 'nslog 100%: first | café | from-description | (null) | fifth | stack-six' 'darwin: process exit 0')
+sed -n '/^space> darwinrun log$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun log' "${log_lines[@]}" 'space> darwinrun log unsupported' 'darwin: process exit 127' \
+  'space> darwinrun log' "${log_lines[@]}" 'space> halt')
+echo 'PASS: NSLog formats UTF-8 and object descriptions; unsupported conversion writes no partial line'
+
 run_linked literal-strings "$SPACE_DIR/fixtures/darwin-constant-strings/constant-strings.macho" \
   'darwinrun literals\ndarwinrun literals cache-limit\ndarwinrun literals cache-limit reverse\ndarwinrun literals out-of-range\ndarwinrun literals\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"

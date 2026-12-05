@@ -242,6 +242,12 @@ for example, `NSURLErrorFailingURLErrorKey` contains `NSErrorFailingURLKey`.
 Reading these constants does not inspect a file, change its permissions or
 construct an NSError.
 
+The [NSLog SDK client](../fixtures/darwin-nslog/) writes message bodies to
+guest stderr. Foundation accepts literal text, `%%` and `%@`. It sends
+`description` to non-nil objects and formats nil as `(null)`. Unsupported
+conversions and bodies larger than 4095 UTF-8 bytes stop the guest with status
+127 before writing the line. No timestamp, host logging or log file is implied.
+
 The [NSView client](../fixtures/darwin-view/README.md) constructs two views,
 one an SDK-compiled subclass that calls `[super initWithFrame:]` as Spectacle's
 shortcut recorder does. It reads their frames by value and moves or resizes
@@ -416,8 +422,9 @@ through `_NSFileTypeSymbolicLink`. AppKit resolves the weak `_NSFontWeightRegula
 import to a read-only `CGFloat` containing positive zero, as on macOS 27.2.
 The [SDK client](../fixtures/darwin-font-weight/) reads the value, not just
 its address. This does not select a font or render text. Foundation resolves
-`_NSLocalizedDescriptionKey` and `_NSLocalizedFailureReasonErrorKey`. The next
-import, the Foundation function `_NSLog`, returns no address. Space reports
+`_NSLocalizedDescriptionKey`, `_NSLocalizedFailureReasonErrorKey`, `_NSLog`,
+`_NSOSStatusErrorDomain` and `_NSPOSIXErrorDomain`. The next Foundation import,
+`_NSSearchPathForDirectoriesInDomains`, returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

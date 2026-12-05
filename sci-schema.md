@@ -348,6 +348,9 @@ names. If AppKit is selected, the loader maps a valid packaged Foundation
 provider (kind 23) for their class. Without it these two slots do not resolve;
 existing AppKit classes and `NSApp` do not require Foundation. This implicit
 mapping does not give Foundation an import ordinal.
+Foundation likewise maps a valid packaged libobjc for its `_NSLog` export.
+Without libobjc, binding `_NSLog` fails before entry; the Foundation geometry
+functions still work. Logging uses the existing capability-checked stderr write.
 Selecting either ApplicationServices or CoreFoundation maps a separate private
 RW/NX page at `0x50008000`. Its 64 slots hold AXValue, immutable CFData,
 CFArray, file URLs, UUIDs, owned ASCII strings, Security digest transforms and

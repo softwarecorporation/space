@@ -11,6 +11,7 @@ build_darwin_providers() {
     base=; opt=-Os; limit=4096
     case "$name" in
       libsystem) base=0 ;; # position-independent entry and export offsets
+      foundation) base=0x50002000 ;;
       corefoundation) base=0x500d0000; opt=-Oz; limit=65536 ;;
       carbon) base=0x50009000 ;;
       coreservices) base=0x5000b000 ;;

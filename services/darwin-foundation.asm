@@ -1,8 +1,10 @@
 ; x86_64 Foundation functions, called entirely in guest userspace.
 bits 64
-org 0x50002000
+section .provider progbits alloc exec nowrite align=16
 default rel
 %include "darwin-objc-root-layout.inc"
+extern foundation_log
+global foundation_send, foundation_write_log, foundation_unsupported
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
 %macro foundation_keys 1
@@ -26,11 +28,13 @@ dd 0, (exports_end-exports)/8
 %endmacro
 exports:
 dd inset_name-$$, inset-$$
+dd log_name-$$, log_stub-$$
 dd bundle_export-$$, bundle_class-$$, bundle_meta_export-$$, bundle_meta-$$
 dd string_export-$$, string_class-$$, string_meta_export-$$, string_meta-$$
 foundation_keys key_export
 exports_end:
 inset_name: db '_NSInsetRect',0
+log_name: db '_NSLog',0
 bundle_export: db '_OBJC_CLASS_$_NSBundle',0
 bundle_meta_export: db '_OBJC_METACLASS_$_NSBundle',0
 string_export: db '_OBJC_CLASS_$_NSString',0
@@ -73,9 +77,11 @@ bundle_class_methods:
     dd 24, 1
     dq main_sel, object_type, main_bundle
 string_methods:
-    dd 24, 2
+    dd 24, 4
     dq utf8_sel, bytes_type, string_bytes
     dq length_sel, length_type, string_length
+    dq description_sel, object_type, string_self
+    dq byte_length_sel, byte_length_type, string_byte_length
 bundle_name: db 'NSBundle',0
 string_name: db 'NSString',0
 path_sel: db 'executablePath',0
@@ -85,6 +91,9 @@ length_sel: db 'length',0
 object_type: db '@16@0:8',0
 bytes_type: db 'r*16@0:8',0
 length_type: db 'Q16@0:8',0
+description_sel: db 'description',0
+byte_length_sel: db 'lengthOfBytesUsingEncoding:',0
+byte_length_type: db 'Q24@0:8Q16',0
 empty_string: db 0
 
 main_bundle:
@@ -108,6 +117,22 @@ string_bytes:
     jnz .done
     lea rax,[empty_string]
 .done:
+    ret
+string_self:
+    mov rax,rdi
+    ret
+string_byte_length:
+    cmp rdx,4                   ; NSUTF8StringEncoding
+    jne foundation_unsupported
+    call string_bytes
+    mov rdx,rax
+.byte:
+    cmp byte [rax],0
+    je .done
+    inc rax
+    jmp .byte
+.done:
+    sub rax,rdx
     ret
 string_length:
     mov rdx,[rdi+8]
@@ -147,4 +172,23 @@ string_length:
 %endif
 %endmacro
 foundation_keys key_object
-times 4096-($-$$) db 0
+
+log_stub: jmp foundation_log
+foundation_send:
+    mov r11d,0x50003ff0         ; libobjc's fixed guest dispatch trampoline
+    jmp r11
+foundation_write_log:           ; one Darwin write(2, buffer, count)
+    mov rdx,rsi
+    mov rsi,rdi
+    mov edi,2
+    mov eax,0x2000004
+    syscall
+    jc foundation_unsupported
+    cmp rax,rdx
+    jne foundation_unsupported
+    ret
+foundation_unsupported:
+    mov edi,127
+    mov eax,0x2000001
+    syscall
+    ud2
