@@ -17,6 +17,8 @@ dd responder_export-$$, responder_class-$$, responder_meta_export-$$, responder_
 dd view_export-$$, view_class-$$, view_meta_export-$$, view_meta-$$
 dd global_export-$$, APP_GLOBAL-0x50004000
 dd active_name-$$, active_slot-$$, terminate_name-$$, terminate_slot-$$
+dd recycle_name-$$, recycle_slot-$$
+dd power_off_name-$$, power_off_slot-$$
 dd regular_weight_name-$$, regular_weight-$$
 exports_end:
 global_export: db '_NSApp',0
@@ -158,14 +160,20 @@ align 8, db 0
 regular_weight: dq 0.0          ; const CGFloat, not an Objective-C object
 
 ; Each exported variable points to an immutable Foundation NSString.
-; Its payload is the symbol spelling without the Mach-O leading underscore.
 active_name: db '_NSApplicationDidBecomeActiveNotification',0
 terminate_name: db '_NSApplicationWillTerminateNotification',0
+recycle_name: db '_NSWorkspaceRecycleOperation',0
+recycle_value: db 'recycle',0
+power_off_name: db '_NSWorkspaceWillPowerOffNotification',0
 align 8, db 0
 active_string: dq DARWIN_STRING_CLASS, active_name+1
 terminate_string: dq DARWIN_STRING_CLASS, terminate_name+1
-; The binder requires Foundation for these two slots only.
-times 0xff0-($-$$) db 0
+recycle_string: dq DARWIN_STRING_CLASS, recycle_value
+power_off_string: dq DARWIN_STRING_CLASS, power_off_name+1
+; The binder requires Foundation for this trailing table, not for all of AppKit.
+times 0xfe0-($-$$) db 0
+power_off_slot: dq power_off_string
+recycle_slot: dq recycle_string
 active_slot: dq active_string
 terminate_slot: dq terminate_string
 

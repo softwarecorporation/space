@@ -349,10 +349,11 @@ and 20. Ordinary objects grow up from 32; Foundation's 16-byte name strings
 grow down from 4096. Zero means the initial cursor on either side; neither
 allocator may cross the other. The personality clears the page on return. Apart from this
 slot and libSystem's stack guard, out-of-header-page export targets do not resolve.
-AppKit's in-page slots at offsets `0xff0` and `0xff8` point to immutable
-NSString objects for the did-become-active and will-terminate notification
-names. If AppKit is selected, the loader maps a valid packaged Foundation
-provider (kind 23) for their class. Without it these two slots do not resolve;
+AppKit's four trailing pointer slots start at `0xfe0`. In order, they point
+to immutable NSStrings for the workspace will-power-off notification, recycle
+operation, did-become-active notification and will-terminate notification.
+If AppKit is selected, the loader maps a valid packaged Foundation
+provider (kind 23) for their class. Without it these slots do not resolve;
 existing AppKit classes and `NSApp` do not require Foundation. This implicit
 mapping does not give Foundation an import ordinal.
 Foundation likewise maps a valid packaged libobjc for its `_NSLog` export.

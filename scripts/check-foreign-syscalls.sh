@@ -620,7 +620,7 @@ grep -E '^AppKit notification names:|^darwin: process exit' "$SERIAL_LOG" | cmp 
 run_linked app-notifications-no-foundation "$notifications" 'darwinrun names\n' "${appkit_providers[@]}"
 sed -n '/^space> darwinrun names$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'space> darwinrun names' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
-echo 'PASS: two AppKit notification names have distinct NSString values; missing Foundation denies binding'
+echo 'PASS: AppKit notification names and recycle operation match their NSString values; missing Foundation denies binding'
 
 python3 - "$BUILD_DIR" <<'PY'
 from pathlib import Path

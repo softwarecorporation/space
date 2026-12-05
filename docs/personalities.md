@@ -238,12 +238,14 @@ launches again to check that the new process starts with neither value.
 All three methods execute in guest user mode. There is no `NSApplicationMain`,
 event loop, window server or implied authority over other applications.
 
-The [notification-name client](../fixtures/darwin-app-notifications/) reads
-AppKit's did-become-active and will-terminate names and sends `length` and
-`UTF8String` to both. The strings match the values observed on macOS 27.2.
-These imports need the packaged Foundation NSString provider; the singleton
-and delegate still work without it. Neither importing a name nor reading it
-registers an observer or delivers a lifecycle event.
+The [AppKit SDK client](../fixtures/darwin-app-notifications/) reads the
+did-become-active, will-terminate and workspace will-power-off notification
+names, plus `NSWorkspaceRecycleOperation`. The three names match their SDK
+symbols; the recycle operation contains `recycle`, as measured on macOS 27.2.
+The client sends `length` and `UTF8String` to each object. These imports need
+the packaged Foundation NSString provider; the singleton and delegate still
+work without it. Reading the constants does not recycle files, register an
+observer or deliver a power event.
 
 The [Foundation keys client](../fixtures/darwin-foundation-keys/) reads
 three error domains, four NSError userInfo keys and seven file attribute keys
@@ -478,8 +480,9 @@ its address. This does not select a font or render text. Foundation resolves
 `_NSStringFromClass`, `_NSStringFromSelector`, `_NSTemporaryDirectory` and
 `_NSURLErrorFailingURLErrorKey`. Sparkle resolves `_NSURLIsAliasFileKey` and
 `_NSURLIsDirectoryKey` at CoreFoundation ordinal 13, then `_NSUnderlyingErrorKey`
-from Foundation. Lookup 53, AppKit's `_NSWorkspaceRecycleOperation`, returns
-no address. Space reports
+from Foundation. At AppKit ordinal 1, lookups 53 and 54 resolve
+`_NSWorkspaceRecycleOperation` and `_NSWorkspaceWillPowerOffNotification`.
+Lookup 55, the `_OBJC_CLASS_$_NSAlert` class reference, returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

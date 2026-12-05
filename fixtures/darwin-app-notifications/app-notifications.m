@@ -1,24 +1,39 @@
 #import <AppKit/NSApplication.h>
+#import <AppKit/NSWorkspace.h>
 #include <stdio.h>
 #include <string.h>
 
 int main(void) {
-    // Read the exported pointer slots again after the messages, even at -O2.
-    NSString *const volatile *activeSlot = &NSApplicationDidBecomeActiveNotification;
-    NSString *const volatile *terminateSlot = &NSApplicationWillTerminateNotification;
-    NSString *active = *activeSlot;
-    NSString *terminate = *terminateSlot;
-    if (!active || !terminate || active == terminate) return 1;
+    const struct {
+        NSString *const volatile *slot;
+        const char *utf8;
+        NSUInteger length;
+        int lengthError;
+    } cases[] = {
+        { &NSApplicationDidBecomeActiveNotification, "NSApplicationDidBecomeActiveNotification", 40, 2 },
+        { &NSApplicationWillTerminateNotification, "NSApplicationWillTerminateNotification", 38, 4 },
+        // Test the legacy data export, not the replacement file operation.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        { &NSWorkspaceRecycleOperation, "recycle", 7, 8 },
+#pragma clang diagnostic pop
+        { &NSWorkspaceWillPowerOffNotification, "NSWorkspaceWillPowerOffNotification", 35, 10 },
+    };
+    enum { count = sizeof cases / sizeof cases[0] };
+    NSString *initial[count];
+    for (size_t i = 0; i < count; ++i) {
+        initial[i] = *cases[i].slot;
+        if (!initial[i]) return 1;
+        for (size_t j = 0; j < i; ++j)
+            if (initial[i] == initial[j]) return 1;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        if ([initial[i] length] != cases[i].length) return cases[i].lengthError;
+        const char *bytes = [initial[i] UTF8String];
+        if (!bytes || strcmp(bytes, cases[i].utf8) != 0) return cases[i].lengthError + 1;
+    }
+    for (size_t i = 0; i < count; ++i)
+        if (*cases[i].slot != initial[i]) return 6;
 
-    static const char activeName[] = "NSApplicationDidBecomeActiveNotification";
-    static const char terminateName[] = "NSApplicationWillTerminateNotification";
-    if ([active length] != sizeof activeName - 1) return 2;
-    const char *bytes = [active UTF8String];
-    if (!bytes || strcmp(bytes, activeName) != 0) return 3;
-    if ([terminate length] != sizeof terminateName - 1) return 4;
-    bytes = [terminate UTF8String];
-    if (!bytes || strcmp(bytes, terminateName) != 0) return 5;
-
-    if (*activeSlot != active || *terminateSlot != terminate) return 6;
     return puts("AppKit notification names: PASS") < 0 ? 7 : 0;
 }
