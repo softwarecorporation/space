@@ -217,10 +217,12 @@ The arena resets between activations. It does not implement individual object
 deallocation, ARC, autorelease pools or the rest of NSObject.
 
 The [AppKit client](../fixtures/darwin-appkit/README.md) imports the
-`NSApplication` class from AppKit (record 27). Direct and named class sends
-return the same singleton. Its `delegate` and `setDelegate:` methods read and
-write the receiver's non-retaining slot. The test leaves the slot occupied,
-exits, and launches again to check that the new process starts with nil.
+`NSApplication` class and `NSApp` variable from AppKit (record 27). The
+variable starts nil; `+sharedApplication` stores the singleton there.
+Direct and named class sends return the same object. Its `delegate` and
+`setDelegate:` methods read and write the receiver's non-retaining slot.
+The test writes and restores `NSApp`, leaves both pointers occupied, and
+launches again to check that the new process starts with neither value.
 All three methods execute in guest user mode. There is no `NSApplicationMain`,
 event loop, window server or implied authority over other applications.
 
@@ -389,9 +391,10 @@ order any Space windows. The provider supports the 21 public macOS 10.12 keys,
 using values measured on macOS 27.2. Keys outside that public range stop the
 guest rather than inventing a level. CoreServices (ordinal 14) resolves
 `_FSCopyObjectSync`, `_FSFindFolder`, `_FSGetCatalogInfo` and
-`_FSPathMakeRefWithOptions`. The next lookup is `_NSApp` (AppKit, ordinal 1):
-the framework needs the address of the application pointer in its `__got`.
-The `NSApplication` class export is not that variable. Space reports
+`_FSPathMakeRefWithOptions`. AppKit (ordinal 1) resolves `_NSApp` to the
+guest address of the writable application pointer, not the class or the
+singleton itself. The next lookup, `_NSApplicationDidBecomeActiveNotification`,
+returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

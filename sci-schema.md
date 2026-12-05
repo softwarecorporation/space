@@ -188,9 +188,9 @@ Absent or invalid CommonCrypto records cannot supply an address. The three
 incremental SHA-1 calls use only the caller's context, input, output and stack;
 they require neither Security.framework nor an additional writable mapping.
 The loader checks each provider's extent against the end of kernel data, other boot records
-and the boot record table. Its export names and targets must still fit the
-first page. All these exports are page-relative addresses of guest code or
-immutable data. Only the Darwin personality consumes these records. It
+and the boot record table. Export names fit in the first page. Export targets
+are offsets into that page for guest code or immutable data, except for the
+two private data slots described below. Only the Darwin personality consumes these records. It
 binds imports by install name and library ordinal; they do not participate
 in SCI symbol resolution or confer capabilities.
 
@@ -319,9 +319,8 @@ that declares it. Bit 14 selects IOKit at `0x5004d000`. Its queue functions
 use the caller's memory. Loading it does not map a device or create a port.
 The preceding u64 at offset 4080 holds the activation's stack guard when
 imported. Only kind 21's `___stack_chk_guard` may use the reserved export
-target `0xfffffff0` (16 bytes before the provider). No other out-of-page
-target resolves. The loader fills the word from RDRAND before binding and
-clears it on activation teardown, including failed binding. Neither the
+target `0xfffffff0` (16 bytes before the provider). The loader fills the word
+from RDRAND before binding and clears it on teardown, including failed binding. Neither the
 guard nor the RX bitmap is supplied by the boot record.
 A package without kind 25 has an empty Apple vector and no reported path.
 Foundation's main bundle reads the same launch page for `executablePath`;
@@ -335,8 +334,11 @@ AppKit's NSView and NSApplication inherit through NSResponder from libobjc's
 NSObject; selecting AppKit requires libobjc even without an explicit libobjc
 load command. This implicit dependency has no import ordinal. Selecting
 libobjc also maps a private RW/NX object page at
-`0x50005000`. The personality clears it on return; no object pointer or
-delegate slot persists into the next activation.
+`0x50005000`. Only kind 27's `_NSApp` may use export target `0x1018`,
+which denotes the pointer slot at offset 24 in that page. It does not alias
+the singleton at offset 0, its delegate at 8, the allocator cursor at 16 or
+the arena at 32. The personality clears the page on return. Apart from this
+slot and libSystem's stack guard, out-of-header-page export targets do not resolve.
 Selecting either ApplicationServices or CoreFoundation maps a separate private
 RW/NX page at `0x50008000`. Its 64 slots hold AXValue, immutable CFData,
 CFArray, file URLs, UUIDs, owned ASCII strings, Security digest transforms and

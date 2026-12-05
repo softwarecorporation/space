@@ -12,6 +12,7 @@ const DARWIN-APP-SPAN = 0x2000000
 const DARWIN-LIB-VA = 0x50000000
 const DARWIN-PATH-VA = 0x4ffff000 // read-only page immediately before libSystem
 const DARWIN-COREGRAPHICS = 1
+const DARWIN-APPKIT = 4
 const DARWIN-APPLICATIONSERVICES = 6
 const DARWIN-COMMONCRYPTO = 21
 const DARWIN-PROVIDER-COUNT = 22
@@ -66,6 +67,8 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
     let target = load32(p + 4)
     if off < 4096 - len && load8(lib + off + len) == 0 && memcmp(name, lib + off, len) == 0 {
       if target < 4096 { return va + target }
+      // AppKit exports one guest pointer slot in the private object page.
+      if idx == DARWIN-APPKIT && target == 4096 + 24 && str-eq(name, "_NSApp") != 0 { return va + target }
       if importer == 0 && va == DARWIN-LIB-VA && target == 0xfffffff0 && str-eq(name, "___stack_chk_guard") != 0 {
         let guard = darwin-app-path + 4080
         if load64(guard) == 0 {

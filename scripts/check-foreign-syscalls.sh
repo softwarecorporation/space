@@ -555,7 +555,30 @@ run_linked appkit "$SPACE_DIR/fixtures/darwin-appkit/appkit.macho" 'darwinrun ap
   "$libsystem" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit.bin"
 [ "$(grep -cxF 'AppKit delegate: PASS' "$SERIAL_LOG")" = 2 ]
 [ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
-echo 'PASS: SDK AppKit client binds NSApplication, sets and clears its delegate, and relaunches with no delegate'
+echo 'PASS: writable NSApp tracks the shared application; NSApp and delegate reset on relaunch'
+
+python3 - "$BUILD_DIR" <<'PY'
+from pathlib import Path
+import struct, sys
+out = Path(sys.argv[1])
+original = (out / 'appkit.bin').read_bytes()
+count, = struct.unpack_from('<I', original, 12)
+targets = {original[name:original.index(0, name)]: 20 + 8*i for i, (name, _) in
+           enumerate(struct.iter_unpack('<II', original[16:16 + 8*count]))}
+slot, = struct.unpack_from('<I', original, targets[b'_NSApp'])
+for case, symbol, offset in (('neighbor', b'_NSApp', slot + 8),
+                             ('wrong-name', b'_OBJC_CLASS_$_NSApplication', slot)):
+    page = bytearray(original)
+    struct.pack_into('<I', page, targets[symbol], offset)
+    (out / f'appkit-{case}.bin').write_bytes(page)
+PY
+for case in neighbor wrong-name; do
+  run_linked "appkit-$case" "$SPACE_DIR/fixtures/darwin-appkit/appkit.macho" 'darwinrun appkit\n' \
+    "$libsystem" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit-$case.bin"
+  sed -n '/^space> darwinrun appkit$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun appkit' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+done
+echo 'PASS: binder refuses an adjacent NSApp slot and another export claiming its address before entry'
 
 run_linked view "$SPACE_DIR/fixtures/darwin-view/view.macho" 'darwinrun view\ndarwinrun view\n' \
   "$libsystem" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit.bin"

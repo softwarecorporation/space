@@ -5,6 +5,7 @@ org 0x50004000
 default rel
 %include "darwin-objc-root-layout.inc"
 APP_INSTANCE equ 0x50005000     ; isa, then a non-retaining delegate pointer
+APP_GLOBAL equ APP_INSTANCE+24  ; after libobjc's cursor, before its arena at +32
 VIEW_FRAME equ 8                ; isa only in the bounded NSResponder base
 VIEW_SIZE equ VIEW_FRAME + 32   ; +alloc rounds to 48 bytes, after arena offset 32
 
@@ -14,7 +15,9 @@ exports:
 dd class_export-$$, app_class-$$, meta_export-$$, app_meta-$$
 dd responder_export-$$, responder_class-$$, responder_meta_export-$$, responder_meta-$$
 dd view_export-$$, view_class-$$, view_meta_export-$$, view_meta-$$
+dd global_export-$$, APP_GLOBAL-0x50004000
 exports_end:
+global_export: db '_NSApp',0
 class_export: db '_OBJC_CLASS_$_NSApplication',0
 meta_export:  db '_OBJC_METACLASS_$_NSApplication',0
 responder_export:      db '_OBJC_CLASS_$_NSResponder',0
@@ -77,6 +80,7 @@ shared_application:
     mov eax, APP_INSTANCE
     lea rcx, [app_class]
     mov [rax], rcx              ; leave the delegate unchanged on repeated sends
+    mov [abs APP_GLOBAL], rax
     ret
 delegate:
     mov rax, [rdi+8]
