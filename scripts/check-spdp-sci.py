@@ -5,6 +5,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import os
 import struct
 import sys
 from pathlib import Path
@@ -23,13 +24,14 @@ inputs = [root/'fixtures/spdp-sci/client.in', root/'protocol/display.in']
 def source_hashes():
     return {str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest() for path in inputs}
 source_snapshot = source_hashes()
-subprocess.run(['nasm', '-f', 'bin', str(root/'boot/multiboot.asm'), '-o', str(out/'trampoline.bin')], check=True)
-for source, entry, extra, output in [
-    ('kernel/kernel-root.in', 'kernel-entry', ['--emit', 'boot', '--trampoline', str(out/'trampoline.bin'), '--linkage', 'static-lib'], 'kernel.bin'),
-    ('fixtures/spdp-sci/client.in', 'client-entry', ['--emit', 'sci', '--base', '0x48000000'], 'client.sci'),
-]:
-    with (out/(output+'.log')).open('w') as log:
-        subprocess.run([args.compiler, 'compile', '--path', str(root/source), '--entry', entry, '--target', 'native', '--target-triple', 'x86_64-unknown-none', *extra, '--out', str(out/output)], stdout=log, stderr=subprocess.STDOUT, check=True, timeout=180)
+with (out/'kernel.bin.log').open('w') as log:
+    kernel = Path(subprocess.check_output(['bash', root/'scripts/select-kernel.sh', out],
+                  env={**os.environ, 'IN': args.compiler}, stderr=log, text=True, timeout=180).strip())
+with (out/'client.sci.log').open('w') as log:
+    subprocess.run([args.compiler, 'compile', '--path', str(inputs[0]), '--entry', 'client-entry',
+                    '--target', 'native', '--target-triple', 'x86_64-unknown-none', '--emit', 'sci',
+                    '--base', '0x48000000', '--out', str(out/'client.sci')],
+                   stdout=log, stderr=subprocess.STDOUT, check=True, timeout=180)
 assert source_hashes() == source_snapshot, 'source/protocol changed during SCI compilation'
 (out/'source-hashes.json').write_text(json.dumps(source_snapshot, indent=2)+'\n')
 metadata_path = out/'client.component-metadata.json'
@@ -66,7 +68,7 @@ for name, bad_image, bad_metadata in invalid:
     assert rejected.returncode != 0 and 'packaging refused' in rejected.stderr
     assert sentinel.read_bytes() == b'preserve-existing-artifact', name
 subprocess.run(['python3', str(packager), str(out/'client.sci'), str(metadata_path), str(out/'client-space.sci')], check=True)
-image = bytearray((out/'kernel.bin').read_bytes())
+image = bytearray(kernel.read_bytes())
 client = (out/'client-space.sci').read_bytes()
 offset = 0x280000 - 0x100000
 # This fixture exclusively uses the existing Linux-proof slot, below the 3MiB heap.

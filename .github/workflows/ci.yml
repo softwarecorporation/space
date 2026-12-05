@@ -50,8 +50,8 @@ jobs:
         python3 scripts/check-sci-resume.py --in "$IN_BIN"
         python3 scripts/check-sci-import-bounds.py --in "$IN_BIN"
         python3 scripts/check-sci-seat.py --in "$IN_BIN"
-        python3 scripts/check-spdp-input.py --in "$IN_BIN" --build-dir /tmp/space-spdp-input-ci
-        python3 scripts/check-input-sci.py --in "$IN_BIN" --build-dir /tmp/space-input-sci-ci
+        KERNEL_BIN=/tmp/space-boot/kernel.bin python3 scripts/check-spdp-input.py --in "$IN_BIN" --build-dir /tmp/space-spdp-input-ci
+        KERNEL_BIN=/tmp/space-boot/kernel.bin python3 scripts/check-input-sci.py --in "$IN_BIN" --build-dir /tmp/space-input-sci-ci
         python3 scripts/check-display-allocation.py --in "$IN_BIN"
         python3 scripts/check-channel-capacity.py --in "$IN_BIN"
         python3 scripts/check-posix-wait-status.py --in "$IN_BIN"
@@ -72,7 +72,7 @@ jobs:
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-qemu-smoke.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-qemu-shell.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-spdp-composite.sh
-        python3 scripts/check-spdp-sci.py --in "$IN_BIN" --build-dir /tmp/space-spdp-sci-ci
+        KERNEL_BIN=/tmp/space-boot/kernel.bin python3 scripts/check-spdp-sci.py --in "$IN_BIN" --build-dir /tmp/space-spdp-sci-ci
 
   website:
     name: Website gates

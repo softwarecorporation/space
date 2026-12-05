@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import socket
 import struct
@@ -43,31 +44,13 @@ snapshot = {
     str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
     for p in sources
 }
-subprocess.run(
-    [
-        "nasm",
-        "-f",
-        "bin",
-        str(root / "boot/multiboot.asm"),
-        "-o",
-        str(out / "trampoline.bin"),
-    ],
-    check=True,
-)
+with (out / "kernel.bin.log").open("w") as log:
+    kernel = Path(subprocess.check_output(
+        ["bash", root / "scripts/select-kernel.sh", out],
+        env={**os.environ, "IN": str(compiler)}, stderr=log, text=True, timeout=180,
+    ).strip())
+assert kernel.is_file(), (out / "kernel.bin.log").read_text()
 for source, entry, extra, output in [
-    (
-        "kernel/kernel-root.in",
-        "kernel-entry",
-        [
-            "--emit",
-            "boot",
-            "--trampoline",
-            str(out / "trampoline.bin"),
-            "--linkage",
-            "static-lib",
-        ],
-        "kernel.bin",
-    ),
     (
         "components/input.in",
         "input-poll-entry",
@@ -126,7 +109,7 @@ client_image = module.translate(
     (out / "client.sci").read_bytes(),
     json.loads((out / "client.component-metadata.json").read_text()),
 )
-image = bytearray((out / "kernel.bin").read_bytes())
+image = bytearray(kernel.read_bytes())
 for physical, blob in [(0x280000, input_image), (0x290000, client_image)]:
     offset = physical - 0x100000
     assert (
