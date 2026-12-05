@@ -10,13 +10,24 @@ fn armv6-valid-pc(pc: Int, base: Int, last: Int) -> Bool {
   return (pc & 3) == 0 && pc >= base && pc <= last
 }
 
-// Caller supplies disjoint host backing for RX text, RW stack and 16 register
-// words, and disjoint 32-bit guest ranges for the two mapped regions. Guest
-// addresses never address host memory directly. Only text can be fetched.
+fn armv6-valid-range(base: Int, size: Int) -> Bool {
+  return (base >> 32) == 0 && size >= 0 && size <= 0x100000000 - base
+}
+
+fn armv6-overlaps(a: Int, a-size: Int, b: Int, b-size: Int) -> Bool {
+  return a-size > 0 && b-size > 0 && a < b + b-size && b < a + a-size
+}
+
+// Caller supplies disjoint host backing for RX text, RW stack, optional RW
+// data (size zero means absent), and 16 register words. Guest ranges must
+// not overlap. Guest addresses never address host memory directly.
 // Return 1 after advancing past SVC, or stop before the next instruction:
 // -1 unsupported encoding, -2 invalid fetch, -3 no budget, -4 invalid data access.
-fn armv6-run(text: Int, base: Int, size: Int, regs: Int, stack: Int, stack-base: Int, stack-size: Int, budget: Int) -> Int {
-  if (base >> 32) != 0 || size < 4 || size > 0x100000000 - base { return -2 }
+fn armv6-run(text: Int, base: Int, size: Int, regs: Int, stack: Int, stack-base: Int, stack-size: Int, budget: Int, data: Int, data-base: Int, data-size: Int) -> Int {
+  if size < 4 || !armv6-valid-range(base, size) { return -2 }
+  if !armv6-valid-range(stack-base, stack-size) || !armv6-valid-range(data-base, data-size) { return -4 }
+  if data-size > 0 && data == 0 { return -4 }
+  if armv6-overlaps(base, size, stack-base, stack-size) || armv6-overlaps(base, size, data-base, data-size) || armv6-overlaps(stack-base, stack-size, data-base, data-size) { return -4 }
   let last = base + size - 4
   let pc-slot = regs + 60
   while budget > 0 {
@@ -80,9 +91,15 @@ fn armv6-run(text: Int, base: Int, size: Int, regs: Int, stack: Int, stack-base:
       let offset = address - stack-base
       let host = stack + offset
       if offset < 0 || offset > stack-size - bytes {
-        offset = address - base
-        if !single || !reading || offset < 0 || offset > size - bytes { return -4 }
-        host = text + offset
+        if !single { return -4 }
+        offset = address - data-base
+        if offset >= 0 && offset <= data-size - bytes {
+          host = data + offset
+        } else {
+          offset = address - base
+          if !reading || offset < 0 || offset > size - bytes { return -4 }
+          host = text + offset
+        }
       }
       if list >= 0x8000 {
         // PC is the last word of POP or the only word of LDR pc. Reject

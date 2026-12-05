@@ -473,7 +473,10 @@ fetches and limits each run to 16,384 instructions. A [freestanding C entry](../
 compiled for ARMv6 iPhone OS reads a literal from its text, writes a stack
 word, replaces one byte and exits 69. The adapter supplies a cleared 4 KiB
 stack. Immediate-offset `LDR`, `STR`, `LDRB` and `STRB` check the full span;
-only the stack is writable and only text is executable. The [QEMU check](../scripts/check-darwin-armv6-memory.py)
+on a text-only launch, only the stack is writable. A static Mach-O can also
+supply one separate 4 KiB RW/NX `__DATA` segment: its `__data` bytes are
+copied from the file and the remaining bytes (including optional `__bss`)
+are cleared on each launch. Only `__text` can be fetched. The [QEMU check](../scripts/check-darwin-armv6-memory.py)
 also executes Sudoku's first five A32 instructions in a static fixture. It
 supplies its own argument count and checks that the post-index load, shifted
 index and aligned stack select the expected words. This exercises the CPU

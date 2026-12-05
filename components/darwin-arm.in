@@ -2,12 +2,35 @@ package space.kernel
 
 import "armv6-exec.in"
 
-// Static ARM Mach-O, one file-backed RX __TEXT/__text and LC_UNIXTHREAD.
-// The synchronous adapter reuses one private register bank and stack. Stack
-// storage is cleared at launch; only __text and that stack have guest VAs.
+// Static ARM Mach-O: RX __text, optional RW __DATA, and LC_UNIXTHREAD.
+// Immutable boot bytes initialize private guest storage on every launch.
 const DARWIN-ARM-STACK-BASE = 0x70000000
 const DARWIN-ARM-STACK-SIZE = 4096
 var darwin-arm-regs: Int = 0
+var darwin-arm-data: Int = 0
+
+fn darwin-arm-data-layout(p: Int, size: Int) -> Bool {
+  let sections = load32(p + 48)
+  if sections < 1 || sections > 2 || load32(p + 4) != 56 + sections * 68 { return false }
+  let va = load32(p + 24)
+  let vm = load32(p + 28)
+  let off = load32(p + 32)
+  let bytes = load32(p + 36)
+  if va == 0 || ((va | off) & 4095) != 0 || vm != 4096 || bytes == 0 || bytes > vm || off + bytes != size { return false }
+  if va < DARWIN-ARM-STACK-BASE + DARWIN-ARM-STACK-SIZE && va + vm > DARWIN-ARM-STACK-BASE { return false }
+  if load32(p + 40) != 3 || load32(p + 44) != 3 || load32(p + 52) != 0 { return false }
+  for i in 0..sections {
+    let s = p + 56 + 68 * i
+    if darwin-li-name(s + 16, 16, "__DATA") == 0 || load32(s + 44) > 12 || (load32(s + 32) & ((1 << load32(s + 44)) - 1)) != 0 { return false }
+    if load64(s + 48) != 0 || load64(s + 60) != 0 { return false }
+    if i == 0 {
+      if darwin-li-name(s, 16, "__data") == 0 || load32(s + 32) != va || load32(s + 36) != bytes || load32(s + 40) != off || load32(s + 56) != 0 { return false }
+    } else {
+      if darwin-li-name(s, 16, "__bss") == 0 || load32(s + 32) != va + bytes || load32(s + 36) == 0 || load32(s + 36) > vm - bytes || load32(s + 40) != 0 || load32(s + 56) != 1 { return false }
+    }
+  }
+  return true
+}
 
 fn darwin-arm-command(port: Int, image: Int, size: Int) -> void {
   if size < 28 || load32(image) != 0xfeedface || load32(image + 4) != 12 || load32(image + 8) != 6 || load32(image + 12) != 2 {
@@ -17,20 +40,26 @@ fn darwin-arm-command(port: Int, image: Int, size: Int) -> void {
     serial-write-cstr(port, "darwin: ARM dynamic linking not implemented\n"); return
   }
   let bytes = load32(image + 20)
-  if load32(image + 16) != 2 || bytes != 208 || bytes > size - 28 || load32(image + 24) != 1 {
+  let count = load32(image + 16)
+  if (count != 2 && count != 3) || bytes > size - 28 || load32(image + 24) != 1 {
     serial-write-cstr(port, "darwin: unsupported static ARM Mach-O\n"); return
   }
   let text = 0
   let addr = 0
   let length = 0
   let state = 0
+  let data = 0
+  let text-seg = 0
   let p = image + 28
   let end = p + bytes
-  for i in 0..2 {
+  for i in 0..count {
     if end - p < 8 { break }
     let n = load32(p + 4)
     if n > end - p { break }
-    if load32(p) == 1 && n == 124 && text == 0 {
+    if load32(p) == 1 && n >= 124 && data == 0 && darwin-li-name(p + 8, 16, "__DATA") != 0 {
+      if !darwin-arm-data-layout(p, size) { break }
+      data = p
+    } else if load32(p) == 1 && n == 124 && text == 0 {
       let s = p + 56
       let va = load32(p + 24)
       let vm = load32(p + 28)
@@ -38,26 +67,45 @@ fn darwin-arm-command(port: Int, image: Int, size: Int) -> void {
       length = load32(s + 36)
       addr = load32(s + 32)
       if darwin-li-name(p + 8, 16, "__TEXT") == 0 || darwin-li-name(s, 16, "__text") == 0 || darwin-li-name(s + 16, 16, "__TEXT") == 0 { break }
-      if load32(p + 32) != 0 || load32(p + 36) != size || size > vm || va + vm > 0x100000000 { break }
+      let filesz = load32(p + 36)
+      if load32(p + 32) != 0 || filesz > size || filesz > vm || va + vm > 0x100000000 { break }
       if va < DARWIN-ARM-STACK-BASE + DARWIN-ARM-STACK-SIZE && va + vm > DARWIN-ARM-STACK-BASE { break }
       if load32(p + 40) != 5 || load32(p + 44) != 5 || load32(p + 48) != 1 || load32(p + 52) != 0 { break }
-      if off < 28 + bytes || off > size || length < 4 || length > size - off || addr != va + off || ((addr | length) & 3) != 0 { break }
+      if off < 28 + bytes || off > filesz || length < 4 || length > filesz - off || addr != va + off || ((addr | length) & 3) != 0 { break }
       if load32(s + 44) != 2 || load64(s + 48) != 0 || load32(s + 56) != 0x80000400 || load64(s + 60) != 0 { break }
       text = image + off
+      text-seg = p
     } else if load32(p) == 5 && n == 84 && state == 0 {
       if load32(p + 8) != 1 || load32(p + 12) != 17 || load32(p + 80) != 0 { break }
       state = p + 16
     } else { break }
     p = p + n
   }
-  if p != end || text == 0 || state == 0 { serial-write-cstr(port, "darwin: invalid ARM launch commands\n"); return }
+  if p != end || text == 0 || state == 0 || (count == 3 && data == 0) { serial-write-cstr(port, "darwin: invalid ARM launch commands\n"); return }
+  let data-va = 0
+  let data-size = 0
+  let text-end = size
+  if data != 0 {
+    data-va = load32(data + 24)
+    data-size = load32(data + 28)
+    text-end = load32(data + 32)
+    let text-va = load32(text-seg + 24)
+    if data-va < text-va + load32(text-seg + 28) && text-va < data-va + data-size { serial-write-cstr(port, "darwin: invalid ARM launch commands\n"); return }
+  }
+  if load32(text-seg + 36) != text-end { serial-write-cstr(port, "darwin: invalid ARM launch commands\n"); return }
   if load32(state + 52) != 0 { serial-write-cstr(port, "darwin: invalid ARM initial stack\n"); return }
   if darwin-arm-regs == 0 { darwin-arm-regs = alloc(64 + DARWIN-ARM-STACK-SIZE) }
   let stack = darwin-arm-regs + 64
   memcpy(darwin-arm-regs, state, 64)
   memset(stack, 0, DARWIN-ARM-STACK-SIZE)
+  if data != 0 {
+    if darwin-arm-data == 0 { darwin-arm-data = alloc(data-size) }
+    let initialized = load32(data + 36)
+    memcpy(darwin-arm-data, image + text-end, initialized)
+    memset(darwin-arm-data + initialized, 0, data-size - initialized)
+  }
   store32(darwin-arm-regs + 52, DARWIN-ARM-STACK-BASE + DARWIN-ARM-STACK-SIZE)
-  let rc = armv6-run(text, addr, length, darwin-arm-regs, stack, DARWIN-ARM-STACK-BASE, DARWIN-ARM-STACK-SIZE, 16384)
+  let rc = armv6-run(text, addr, length, darwin-arm-regs, stack, DARWIN-ARM-STACK-BASE, DARWIN-ARM-STACK-SIZE, 16384, darwin-arm-data, data-va, data-size)
   if rc == 1 {
     let svc = load32(darwin-arm-regs + 60) - 4 - addr
     if svc >= 0 && svc <= length - 4 && load32(text + svc) == 0xef000080 && load32(darwin-arm-regs + 48) == 1 {

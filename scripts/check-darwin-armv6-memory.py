@@ -226,6 +226,55 @@ fixture('overlapping-segment', asm('mov r0, #1'), 'invalid ARM launch commands',
 fixture('foreign-sp', asm('mov r0, #1'), 'invalid ARM initial stack', [(220, 0x1000)])
 fixture('dynamic', asm('mov r0, #1'), 'ARM dynamic linking not implemented', [(24, 5)])
 
+def data_fixture(label, code, initial, expected, *, data_va=0x3000, fileoff=4096):
+    def section(name, va, size, off, flags):
+        return struct.pack('<16s16s9I', name, b'__DATA', va, size, off, 2, 0, 0, flags, 0, 0)
+
+    sections = section(b'__data', data_va, len(initial), fileoff, 0)
+    if len(initial) < 4096:
+        sections += section(b'__bss', data_va + len(initial), 4096 - len(initial), 0, 1)
+    data = struct.pack('<II16s8I', 1, 56 + len(sections), b'__DATA', data_va, 4096,
+                       fileoff, len(initial), 3, 3, len(sections) // 68, 0) + sections
+    image = bytearray(header[:152] + data + header[152:])
+    entry = 0x1000 + len(image)
+    for pos, value in [(16, 3), (20, len(image)-28), (52, 0x1000), (56, 4096), (64, 4096),
+                       (116, entry), (120, len(code)), (124, len(image)), (len(image)-8, entry)]:
+        struct.pack_into('<I', image, pos, value)
+    path = build / (label + '.macho')
+    path.write_bytes((image + code).ljust(4096, b'\0') + initial)
+    boot(label, path, expected)
+
+
+# Reload all three writes. The initialized word and both ends of BSS must
+# reset between launches, giving (37 + 7) + 2 * 19 + 5 both times.
+initial = struct.pack('<I', 37)
+data_fixture('data-and-bss', asm('''
+    mov r1, #0x3000
+    ldr r2, [r1]
+    add r2, r2, #7
+    str r2, [r1]
+    ldr r3, [r1, #4]
+    add r3, r3, #19
+    str r3, [r1, #4]
+    ldrb r4, [r1, #4095]
+    add r4, r4, #5
+    strb r4, [r1, #4095]
+    ldr r0, [r1]
+    ldr r2, [r1, #4]
+    add r0, r0, r2, lsl #1
+    ldrb r2, [r1, #4095]
+    add r0, r0, r2'''), initial, 'interpreted ARM exit 87')
+data_fixture('full-data', asm('mov r1, #0x3000\nldrb r0, [r1]\nldrb r2, [r1, #4095]\nadd r0, r0, r2'),
+             b'\x03' + bytes(4094) + b'\xc7', 'interpreted ARM exit 202')
+data_fixture('data-fetch', asm('ldr pc, Ltarget\nLtarget: .long 0x3000'), asm('mov r0, #71'),
+             'ARM instruction fetch outside executable text')
+for label, instr in [('word-spans-end', 'mov r1, #0x3000\nldr r0, [r1, #4094]'),
+                     ('byte-past-end', 'mov r1, #0x4000\nldrb r0, [r1]')]:
+    data_fixture(label, asm(instr), initial, 'ARM data access denied')
+for label, fields in [('overlap-text', {'data_va': 0x1000}), ('bad-fileoff', {'fileoff': 4092})]:
+    data_fixture(label, asm('mov r0, #71'), initial, 'invalid ARM launch commands', **fields)
+fixture('missing-arm-command', asm('mov r0, #71'), 'invalid ARM launch commands', [(16, 3)])
+
 # Sudoku's ARM __start at 0x2354 begins with the first three instructions
 # of Louter. Use local calls instead of its unavailable dyld dependencies.
 nested = asm('''
@@ -269,7 +318,7 @@ fn atomic(insn: Int, base: Int, error: Int) -> Int {
   store32(regs, 0x12345678)
   store32(regs + 4, base)
   store32(regs + 60, 0x1000)
-  let rc = armv6-run(text, 0x1000, 4, regs, stack, 0x2000, 4, 1)
+  let rc = armv6-run(text, 0x1000, 4, regs, stack, 0x2000, 4, 1, 0, 0, 0)
   if rc != error || load32(text) != insn || load32(stack) != 0x98765432 { return 0 }
   if load32(regs) != 0x12345678 || load32(regs + 4) != base || load32(regs + 60) != 0x1000 { return 0 }
   return 1
@@ -283,7 +332,7 @@ fn nested-frames() -> Int {
   for i in 0..16 { store32(regs + i * 4, 0); store32(stack + i * 4, 0) }
   store32(regs + 52, 0x2040)
   store32(regs + 60, 0x1000)
-  let rc = armv6-run(text, 0x1000, NESTED_SIZE, regs, stack, 0x2000, 64, 64)
+  let rc = armv6-run(text, 0x1000, NESTED_SIZE, regs, stack, 0x2000, 64, 64, 0, 0, 0)
   if rc != 1 || load32(regs) != 89 || load32(regs + 60) != 0x1000 + NESTED_SIZE { return 0 }
   // Check both frames in memory, separately from the inverse POP. The two
   // BL return addresses were also captured by the guest in r9 and r10.
@@ -306,7 +355,7 @@ fn denied-list(insn: Int, sp: Int, target: Int, error: Int) -> Int {
   store32(stack, 0x12345678)
   store32(stack + 4, target)
   store32(stack + 8, 0x5a5a5a5a)
-  let rc = armv6-run(text, 0x1000, 4, regs, stack, 0x2000, 8, 1)
+  let rc = armv6-run(text, 0x1000, 4, regs, stack, 0x2000, 8, 1, 0, 0, 0)
   if rc != error || load32(text) != insn { return 0 }
   if load32(stack - 4) != 0xa5a5a5a5 || load32(stack + 8) != 0x5a5a5a5a { return 0 }
   if load32(stack) != 0x12345678 || load32(stack + 4) != target { return 0 }
