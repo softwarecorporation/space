@@ -5,10 +5,18 @@ default rel
 %include "darwin-objc-root-layout.inc"
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
+%define FOUNDATION_KEYS NSCocoaErrorDomain, NSFileGroupOwnerAccountID, NSFileOwnerAccountID, NSFilePosixPermissions, NSFileSize, NSFileType, NSFileTypeDirectory, NSFileTypeSymbolicLink
+%macro key_exports 1-*
+%rep %0
+    dd %1 %+ _symbol-$$, %1 %+ _slot-$$
+    %rotate 1
+%endrep
+%endmacro
 exports:
 dd inset_name-$$, inset-$$
 dd bundle_export-$$, bundle_class-$$, bundle_meta_export-$$, bundle_meta-$$
 dd string_export-$$, string_class-$$, string_meta_export-$$, string_meta-$$
+key_exports FOUNDATION_KEYS
 exports_end:
 inset_name: db '_NSInsetRect',0
 bundle_export: db '_OBJC_CLASS_$_NSBundle',0
@@ -41,9 +49,9 @@ align 8, db 0
 %1_meta_ro: dd 1, 40, 40, 0
     dq 0, %1_name, %4, 0, 0, 0, 0
 %endmacro
-foundation_class bundle, 8, bundle_methods, bundle_class_methods
 times (DARWIN_STRING_CLASS-0x50002000)-($-$$) db 0
 foundation_class string, 16, string_methods, 0
+foundation_class bundle, 8, bundle_methods, bundle_class_methods
 bundle_object: dq bundle_class
 path_string:   dq string_class, 0x4ffff010 ; skip "executable_path="
 bundle_methods:
@@ -112,4 +120,17 @@ string_length:
 .done:
     ret
 
+; Each SDK variable holds an NSString pointer. Its public value is also
+; the export's spelling without the Mach-O underscore.
+%macro key_objects 1-*
+%rep %0
+    %defstr %%text %1
+    align 8, db 0
+    %1 %+ _slot: dq %1 %+ _object
+    %1 %+ _object: dq string_class, %1 %+ _symbol + 1
+    %1 %+ _symbol: db '_', %%text, 0
+    %rotate 1
+%endrep
+%endmacro
+key_objects FOUNDATION_KEYS
 times 4096-($-$$) db 0

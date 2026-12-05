@@ -233,6 +233,11 @@ These imports need the packaged Foundation NSString provider; the singleton
 and delegate still work without it. Neither importing a name nor reading it
 registers an observer or delivers a lifecycle event.
 
+The [Foundation keys client](../fixtures/darwin-foundation-keys/) reads
+`NSCocoaErrorDomain` and seven file attribute keys and values as distinct,
+immutable NSStrings. Their text matches macOS 27.2. Reading these constants
+does not inspect a file, change its permissions or construct an NSError.
+
 The [NSView client](../fixtures/darwin-view/README.md) constructs two views,
 one an SDK-compiled subclass that calls `[super initWithFrame:]` as Spectacle's
 shortcut recorder does. It reads their frames by value and moves or resizes
@@ -402,8 +407,10 @@ guest rather than inventing a level. CoreServices (ordinal 14) resolves
 guest address of the writable application pointer, not the class or the
 singleton itself. It also resolves `_NSApplicationDidBecomeActiveNotification`
 and `_NSApplicationWillTerminateNotification` to read-only pointer slots.
-The next lookup, `_NSCocoaErrorDomain` in Foundation (ordinal 2), returns no
-address. Space reports
+Foundation (ordinal 2) resolves the next eight imports, `_NSCocoaErrorDomain`
+through `_NSFileTypeSymbolicLink`. The next undefined symbol is a weak AppKit
+reference, `_NSFontWeightRegular`; preflight rejects weak references before
+looking up their names. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

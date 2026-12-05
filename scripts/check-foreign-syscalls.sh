@@ -445,6 +445,11 @@ run_linked foundation-bundle "$bundle" 'darwinrun alias\ndarwinrun another\n' "$
 [ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
 echo 'PASS: stock NSBundle client resolves its executable and UTF-16 length independently of argv[0]'
 
+run_linked foundation-keys "$SPACE_DIR/fixtures/darwin-foundation-keys/foundation-keys.macho" \
+  'darwinrun keys\n' "${foundation[@]}"
+grep -A1 -xF 'Foundation keys: PASS' "$SERIAL_LOG" | cmp - <(printf 'Foundation keys: PASS\ndarwin: process exit 0\n')
+echo 'PASS: Foundation error domain and file attributes are eight distinct, stable NSString constants'
+
 run_linked literal-strings "$SPACE_DIR/fixtures/darwin-constant-strings/constant-strings.macho" \
   'darwinrun literals\ndarwinrun literals cache-limit\ndarwinrun literals cache-limit reverse\ndarwinrun literals out-of-range\ndarwinrun literals\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
