@@ -111,9 +111,19 @@ packaged nib by its absolute guest path using macOS `open`, `read` and
 `close`. Two opens have independent offsets. Reads copy bytes from the
 immutable image into writable guest pages, at most 64 KiB per call. The
 personality drops its file state on exit. Both descriptors may refer to the
-same file or different files in the selected set. No other file is visible,
-write opens are refused, and no VFS storage grant is added. This does not implement
+same file or different files. Packaged files refuse write opens; no VFS
+storage grant is added. This does not implement
 `NSBundle` resource search, nib decoding, or a writable data container.
+
+`NSTemporaryDirectory` checks for write and search access to `/tmp/` and
+returns its guest NSString. This directory is private to one linked Darwin
+activation. Its four RAM-backed files hold up to 4 KiB each and share the two
+open descriptors with packaged files. Only direct children (1–255 name bytes)
+are supported. Opens enforce owner read/write bits. An unlinked file remains
+usable through its original descriptor; recreating its name creates a distinct
+file. There are no executable files, subdirectories, host paths or disk writes
+in `/tmp`. The [SDK client](../fixtures/darwin-search-dirs/) leaves a named
+file on exit, then checks exclusive creation after normal and terminated runs.
 
 The [seek client](../fixtures/darwin-seek/README.md) uses `lseek` on those
 same descriptors. A position past EOF is valid and does not extend the file.
@@ -348,6 +358,7 @@ bytes into a retained file URL. `CFURLGetFileSystemRepresentation` also needs
 space for the NUL. A copied FSRef grants no access. `FSCopyObjectSync` checks
 both references and refuses a regular file as a destination directory. A
 valid directory returns `wPrErr`: no name, contents or output FSRef is written.
+These name-based FSRefs do not identify mutable scratch files in `/tmp`.
 Only default copy options are supported. `FSFindFolder` returns a local
 Applications reference only if `/Applications` is a directory in the selected
 namespace. There is no user home or Trash. Looking up the user Trash returns
@@ -451,8 +462,9 @@ its address. This does not select a font or render text. Foundation resolves
 `_NSLocalizedDescriptionKey`, `_NSLocalizedFailureReasonErrorKey`, `_NSLog`,
 `_NSOSStatusErrorDomain`, `_NSPOSIXErrorDomain`,
 `_NSSearchPathForDirectoriesInDomains`, `_NSSelectorFromString`,
-`_NSStringFromClass` and `_NSStringFromSelector`. The next Foundation import,
-`_NSTemporaryDirectory`, returns no address. Space reports
+`_NSStringFromClass`, `_NSStringFromSelector`, `_NSTemporaryDirectory` and
+`_NSURLErrorFailingURLErrorKey`. Sparkle's next lookup (50, CoreFoundation
+ordinal 13) for `_NSURLIsAliasFileKey` returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

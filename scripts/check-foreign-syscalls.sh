@@ -474,15 +474,17 @@ check_search_dirs() {
   shift 3
   local -a path_line=()
   if [[ $mode = selected ]]; then path_line=(/Applications); fi
-  run_linked "$label" "$image" "darwinrun dirs $mode bounds\ndarwinrun dirs $mode\n" "${foundation[@]}" "$@"
+  local -a success=("space> darwinrun dirs $mode" "${path_line[@]}" /tmp/ 'search directories ok' 'darwin: process exit 0')
+  run_linked "$label" "$image" "darwinrun dirs $mode\ndarwinrun dirs $mode bounds\ndarwinrun dirs $mode\n" "${foundation[@]}" "$@"
   sed -n '/^space> darwinrun dirs /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
-    "space> darwinrun dirs $mode bounds" "${path_line[@]}" 'index at count' 'darwin: process exit 127' \
-    "space> darwinrun dirs $mode" "${path_line[@]}" 'search directories ok' 'darwin: process exit 0' 'space> halt')
+    "${success[@]}" "space> darwinrun dirs $mode bounds" "${path_line[@]}" /tmp/ 'index at count' 'darwin: process exit 127' \
+    "${success[@]}" 'space> halt')
 }
 check_search_dirs search-standalone "$search_client" empty
 check_search_dirs search-unselected "$search_bundle" empty
 check_search_dirs search-selected "$search_bundle" selected --bundle-resource Marker
 echo 'PASS: empty user caches; local /Applications leads to a readable selected resource only; indexing at count stops the guest'
+echo 'PASS: /tmp/ supports independent file offsets and unlink, denies traversal, and starts empty after normal and bounds exits'
 
 run_linked nslog "$SPACE_DIR/fixtures/darwin-nslog/nslog.macho" 'darwinrun log\ndarwinrun log unsupported\ndarwinrun log\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"

@@ -412,7 +412,8 @@ with no inter-entry or trailing padding. Each starts with `SPBFILE1` (8
 bytes), two little-endian u32 lengths, the absolute UTF-8 guest path (first
 length, including NUL, at most 1024 bytes), then file contents (second
 length, 0–262144 bytes). Paths are unique absolute file names with no empty,
-`.` or `..` components. A file cannot also be another entry's directory. The
+`.` or `..` components. `/tmp` and its descendants are reserved for private
+scratch storage and rejected in this record. A file cannot also be another entry's directory. The
 Darwin personality validates the entire sequence before entry. Read-only opens
 match files by exact name. `access` can query those files and their ancestor
 directories without allocating a descriptor; it cannot list directories,

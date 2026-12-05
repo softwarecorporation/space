@@ -1,11 +1,14 @@
 package space.kernel
 
-// Borrow immutable SPBFILE1 entries. Each open owns an entry and a cursor.
+import "darwin-tmp.in"
+
+// Two descriptors shared between immutable SPBFILE1 and private /tmp rows.
 var darwin-bundle-first: Int = 0
 var darwin-bundle-end: Int = 0
 var darwin-bundle-query: Int = 0 // one bounded copy for this synchronous activation
 var darwin-bundle-files: [Int] = [0, 0]
 var darwin-bundle-offsets: [Int] = [0, 0]
+var darwin-bundle-modes: [Int] = [0, 0]
 
 fn darwin-bundle-next(entry: Int) -> Int {
   return entry + 16 + load32(entry + 8) + load32(entry + 12)
@@ -14,6 +17,7 @@ fn darwin-bundle-next(entry: Int) -> Int {
 fn darwin-bundle-prepare(rec: Int) -> Int {
   darwin-bundle-files[0] = 0
   darwin-bundle-files[1] = 0
+  darwin-tmp-reset()
   darwin-bundle-first = 0
   darwin-bundle-end = 0
   if rec == 0 { return 1 }
@@ -33,6 +37,7 @@ fn darwin-bundle-prepare(rec: Int) -> Int {
     if 16 + path-size + data-size > end - entry { return 0 }
     let path = entry + 16
     if load8(path) != 47 || load8(path + path-size - 1) != 0 { return 0 }
+    if darwin-tmp-reserved(path, path-size - 1) != 0 { return 0 }
     let start = 1
     for i in 1..path-size {
       let c = load8(path + i)
@@ -60,10 +65,11 @@ fn darwin-bundle-prepare(rec: Int) -> Int {
   return 1
 }
 
-// Return an existing file entry, 1 for a selected file's ancestor directory,
-// or a negative Darwin errno. No directory listing or host lookup is involved.
-fn darwin-bundle-lookup(pathva: Int) -> Int {
-  if darwin-bundle-query == 0 { darwin-bundle-query = alloc(1024) }
+fn darwin-bundle-copy-path(pathva: Int) -> Int {
+  if darwin-bundle-query == 0 {
+    if heap-end - heap-next < 1024 { return DARWIN-ENOMEM }
+    darwin-bundle-query = alloc(1024)
+  }
   let pos = 0
   while pos < 1024 {
     let addr = pathva + pos
@@ -79,6 +85,15 @@ fn darwin-bundle-lookup(pathva: Int) -> Int {
   }
   if pos == 1024 { return DARWIN-ENAMETOOLONG }
   if pos == 0 { return DARWIN-ENOENT }
+  store8(darwin-bundle-query + pos, 0)
+  return pos
+}
+
+// A file row, 1 for a directory, 0 for a creatable missing child of /tmp,
+// or a negative errno. The path is the checked, activation-owned copy.
+fn darwin-bundle-lookup(pos: Int, tmp: Int) -> Int {
+  if tmp != 0 { return darwin-tmp-lookup(darwin-bundle-query, pos) }
+  if pos == 1 && load8(darwin-bundle-query) == 47 { return 1 }
   let entry = darwin-bundle-first
   while entry < darwin-bundle-end {
     if pos < load32(entry + 8) && memcmp(darwin-bundle-query, entry + 16, pos) == 0 {
@@ -93,48 +108,113 @@ fn darwin-bundle-lookup(pathva: Int) -> Int {
 
 fn darwin-bundle-access(pathva: Int, mode: Int) -> Int {
   if (mode & 7) != mode { return DARWIN-EINVAL }
-  let entry = darwin-bundle-lookup(pathva)
+  let pos = darwin-bundle-copy-path(pathva)
+  if pos < 0 { return pos }
+  let tmp = darwin-tmp-reserved(darwin-bundle-query, pos)
+  let entry = darwin-bundle-lookup(pos, tmp)
   if entry < 0 { return entry }
-  if (mode & 2) != 0 { return -30 } // EROFS
+  if entry == 0 { return DARWIN-ENOENT }
+  if (mode & 2) != 0 && tmp == 0 { return -30 } // EROFS
   if (mode & 1) != 0 && entry != 1 { return DARWIN-EACCES } // only directories are searchable
+  if tmp != 0 && entry != 1 && ((load64(entry) >> 6) & mode) != mode { return DARWIN-EACCES }
   return 0
 }
 
-fn darwin-bundle-open(pathva: Int, flags: Int) -> Int {
-  // WRONLY/RDWR, APPEND, CREAT and TRUNC are never available here.
-  if (flags & 0x60b) != 0 { return -30 } // EROFS
-  if flags != 0 { return DARWIN-EINVAL }
-  let entry = darwin-bundle-lookup(pathva)
+fn darwin-bundle-open(pathva: Int, flags: Int, permissions: Int) -> Int {
+  let pos = darwin-bundle-copy-path(pathva)
+  if pos < 0 { return pos }
+  let tmp = darwin-tmp-reserved(darwin-bundle-query, pos)
+  let mode = flags & 3
+  let create = flags & 0x200
+  let truncate = flags & 0x400
+  let exclusive = flags & 0x800
+  if tmp == 0 && (flags & 0x60b) != 0 { return -30 } // EROFS
+  if (flags & 0xe03) != flags || mode == 3 || (exclusive != 0 && create == 0) || (truncate != 0 && mode == 0) { return DARWIN-EINVAL }
+  let entry = darwin-bundle-lookup(pos, tmp)
   if entry < 0 { return entry }
   if entry == 1 { return -21 } // EISDIR: no directory descriptors
+  if entry == 0 && create == 0 { return DARWIN-ENOENT }
+  if entry != 0 && exclusive != 0 { return DARWIN-EEXIST }
+  if tmp != 0 && entry != 0 {
+    let owner = load64(entry)
+    if mode != 1 && (owner & 0x100) == 0 { return DARWIN-EACCES }
+    if mode != 0 && (owner & 0x80) == 0 { return DARWIN-EACCES }
+  }
   for slot in 0..2 {
     if darwin-bundle-files[slot] == 0 {
-      darwin-bundle-files[slot] = entry; darwin-bundle-offsets[slot] = 0; return 3 + slot
+      if entry == 0 {
+        entry = darwin-tmp-create(darwin-bundle-query, pos, permissions)
+        if entry < 0 { return entry }
+      }
+      if truncate != 0 { store32(entry + 12, 0) }
+      darwin-bundle-files[slot] = entry
+      darwin-bundle-modes[slot] = mode
+      darwin-bundle-offsets[slot] = 0
+      return 3 + slot
     }
   }
   return -24 // EMFILE
 }
 
-fn darwin-bundle-read(fd: Int, va: Int, n: Int) -> Int {
-  if fd < 3 || fd > 4 { return DARWIN-EBADF }
-  let entry = darwin-bundle-files[fd - 3]
-  if entry == 0 { return DARWIN-EBADF }
-  let offset = darwin-bundle-offsets[fd - 3]
-  if n < 0 || n > 65536 { return DARWIN-EINVAL }
-  if offset >= load32(entry + 12) { return 0 }
-  let length = min(n, load32(entry + 12) - offset)
-  let data = entry + 16 + load32(entry + 8)
+fn darwin-bundle-unlink(pathva: Int) -> Int {
+  let pos = darwin-bundle-copy-path(pathva)
+  if pos < 0 { return pos }
+  let tmp = darwin-tmp-reserved(darwin-bundle-query, pos)
+  let entry = darwin-bundle-lookup(pos, tmp)
+  if entry < 0 { return entry }
+  if tmp == 0 { return -30 }
+  if entry == 1 { return -21 }
+  if entry == 0 { return DARWIN-ENOENT }
+  store64(entry, 0)
+  return 0
+}
+
+fn darwin-bundle-copy(va: Int, data: Int, length: Int, from-guest: Int) -> Int {
+  let mask = 7
+  if from-guest != 0 { mask = 5 }
   let copied = 0
   while copied < length {
     let addr = va + copied
-    if (domain-page-flags(darwin-app-domain, addr) & 7) != 7 { break }
-    let dst = darwin-app-byte(addr)
-    if dst == 0 { break }
+    if (domain-page-flags(darwin-app-domain, addr) & mask) != mask { break }
+    let ptr = darwin-app-byte(addr)
+    if ptr == 0 { break }
     let chunk = min(4096 - (addr & 4095), length - copied)
-    memcpy(dst, data + offset + copied, chunk)
+    if from-guest != 0 { memcpy(data + copied, ptr, chunk) }
+    else { memcpy(ptr, data + copied, chunk) }
     copied = copied + chunk
   }
   if copied == 0 && length != 0 { return DARWIN-EFAULT }
+  return copied
+}
+
+fn darwin-bundle-read(fd: Int, va: Int, n: Int) -> Int {
+  if fd < 3 || fd > 4 { return DARWIN-EBADF }
+  let entry = darwin-bundle-files[fd - 3]
+  if entry == 0 || darwin-bundle-modes[fd - 3] == 1 { return DARWIN-EBADF }
+  if n < 0 || n > 65536 { return DARWIN-EINVAL }
+  let offset = darwin-bundle-offsets[fd - 3]
+  let size = load32(entry + 12)
+  if offset >= size { return 0 }
+  let copied = darwin-bundle-copy(va, entry + 16 + load32(entry + 8) + offset, min(n, size - offset), 0)
+  if copied < 0 { return copied }
+  darwin-bundle-offsets[fd - 3] = offset + copied
+  return copied
+}
+
+fn darwin-bundle-write(fd: Int, va: Int, n: Int) -> Int {
+  if fd < 3 || fd > 4 { return DARWIN-EBADF }
+  let entry = darwin-bundle-files[fd - 3]
+  if entry == 0 || darwin-bundle-modes[fd - 3] == 0 { return DARWIN-EBADF }
+  if n < 0 || n > 65536 { return DARWIN-EINVAL }
+  if n == 0 { return 0 }
+  let offset = darwin-bundle-offsets[fd - 3]
+  if offset >= DARWIN-TMP-CAPACITY { return DARWIN-ENOSPC }
+  let data = entry + 16 + load32(entry + 8)
+  let copied = darwin-bundle-copy(va, data + offset, min(n, DARWIN-TMP-CAPACITY - offset), 1)
+  if copied < 0 { return copied }
+  let size = load32(entry + 12)
+  if offset > size { memset(data + size, 0, offset - size) }
+  store32(entry + 12, max(size, offset + copied))
   darwin-bundle-offsets[fd - 3] = offset + copied
   return copied
 }

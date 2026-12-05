@@ -14,6 +14,7 @@ dd exit_name, exit, getchar_name, getchar, putchar_name, putchar
 dd puts_name, puts, binder_name, unbound
 dd path_name, executable_path
 dd open_name, file_open, read_name, file_read, close_name, file_close
+dd write_name, file_write, unlink_name, file_unlink
 dd seek_name, file_seek
 dd fopen_name, guest_fopen, fread_name, guest_fread, ferror_name, guest_ferror
 dd feof_name, guest_feof, fclose_name, guest_fclose
@@ -40,6 +41,8 @@ binder_name: db 'dyld_stub_binder',0
 path_name: db '__NSGetExecutablePath',0
 open_name: db '_open',0
 read_name: db '_read',0
+write_name: db '_write',0
+unlink_name: db '_unlink',0
 close_name: db '_close',0
 seek_name: db '_lseek',0
 fopen_name: db '_fopen',0
@@ -134,6 +137,12 @@ file_close:
     jmp file_call
 file_seek:
     mov eax,0x20000c7
+    jmp file_call
+file_write:
+    mov eax,0x2000004
+    jmp file_call
+file_unlink:
+    mov eax,0x200000a
     jmp file_call
 file_read:
     mov eax,0x2000003

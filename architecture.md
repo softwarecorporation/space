@@ -288,7 +288,9 @@ Domains are separate page-table trees. Two regimes exist today:
   it does not parse compressed data or grant access to host files.
   The read-only XAR library follows the same boundary. Decompression, XML
   parsing and table-of-contents checksum verification run in guest user mode;
-  the Darwin personality supplies only the selected immutable bundle files.
+  the Darwin personality supplies the selected immutable bundle files. Its
+  linked BSD file interface also owns a bounded, RAM-only `/tmp`, cleared on
+  exit. Neither namespace routes to the persistent Space VFS.
   libSystem, not the kernel, allocates small buffers and manages copied C Blocks;
   linking does not supply an AppKit or UIKit window lifecycle or display authority.
 - **Cross-ISA execution** is optional, not a new native kernel interface. The

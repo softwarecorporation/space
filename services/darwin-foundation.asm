@@ -5,11 +5,13 @@ default rel
 %include "darwin-objc-root-layout.inc"
 extern foundation_log
 extern foundation_search_paths
+extern foundation_temporary_directory
 extern foundation_selector
 extern foundation_string_from_class
 extern foundation_string_from_selector
 global foundation_send, foundation_write_log, foundation_unsupported
 global empty_paths, local_paths, applications_path
+global temp_path, temp_string
 global string_class
 global utf8_sel, byte_length_sel, description_sel
 db 'SPDYLIB1'
@@ -35,14 +37,15 @@ dd 0, (exports_end-exports)/8
 %endmacro
 exports:
 dd inset_name-$$, inset-$$
-dd log_name-$$, log_stub-$$
+dd log_name-$$, foundation_log-$$
 dd bundle_export-$$, bundle_class-$$, bundle_meta_export-$$, bundle_meta-$$
 dd string_export-$$, string_class-$$, string_meta_export-$$, string_meta-$$
-dd paths_export-$$, paths_stub-$$
+dd paths_export-$$, foundation_search_paths-$$
 dd array_export-$$, array_class-$$, array_meta_export-$$, array_meta-$$
-dd selector_export-$$, selector_stub-$$
-dd class_string_export-$$, class_string_stub-$$
-dd selector_string_export-$$, selector_string_stub-$$
+dd selector_export-$$, foundation_selector-$$
+dd class_string_export-$$, foundation_string_from_class-$$
+dd selector_string_export-$$, foundation_string_from_selector-$$
+dd temp_export-$$, foundation_temporary_directory-$$
 foundation_keys key_export
 exports_end:
 inset_name: db '_NSInsetRect',0
@@ -171,21 +174,24 @@ string_length:
 .done:
     ret
 
-; Reuse the symbol's bytes only when the public NSString has that spelling.
+; Keep pointer slots and objects naturally aligned without padding each name.
+align 8, db 0
 %macro key_object 1-2
-    %defstr %%text %1
-    align 8, db 0
     %1 %+ _slot: dq %1 %+ _object
-    %1 %+ _object: dq string_class, %%value
+    %1 %+ _object: dq string_class, %1 %+ _value
+%endmacro
+foundation_keys key_object
+%macro key_spelling 1-2
+    %defstr %%text %1
     %1 %+ _symbol: db '_'
 %if %0 == 2
     db %%text, 0
-    %%value: db %2, 0
+    %1 %+ _value: db %2, 0
 %else
-    %%value: db %%text, 0
+    %1 %+ _value: db %%text, 0
 %endif
 %endmacro
-foundation_keys key_object
+foundation_keys key_spelling
 
 paths_export: db '_NSSearchPathForDirectoriesInDomains',0
 array_export: db '_OBJC_CLASS_$_NSArray',0
@@ -200,7 +206,10 @@ count_sel: db 'count',0
 at_sel: db 'objectAtIndex:',0
 at_type: db '@24@0:8Q16',0
 applications_path: db '/Applications',0
+temp_export: db '_NSTemporaryDirectory',0
+temp_path: db '/tmp/',0
 align 8, db 0
+temp_string: dq string_class, temp_path
 applications_string: dq string_class, applications_path
 empty_paths: dq array_class, 0, 0
 local_paths: dq array_class, 1, applications_string
@@ -214,11 +223,6 @@ array_at:
     ret
 
 selector_export: db '_NSSelectorFromString',0
-selector_stub: jmp foundation_selector
-class_string_stub: jmp foundation_string_from_class
-selector_string_stub: jmp foundation_string_from_selector
-paths_stub: jmp foundation_search_paths
-log_stub: jmp foundation_log
 foundation_send:
     mov r11d,0x50003ff0         ; libobjc's fixed guest dispatch trampoline
     jmp r11

@@ -8,18 +8,18 @@ _Static_assert(sizeof(struct file_ref) == 80, "Carbon FSRef ABI");
 static inline int bundle_access(const uint8_t *path, int mode)
 {
     long r = 0x2000021; /* Darwin access(2) */
-    unsigned char failed;
-    __asm__ volatile("syscall" : "+a"(r), "=@ccc"(failed) : "D"(path), "S"((long)mode)
-                     : "rcx", "r11", "memory");
-    return failed ? (int)r : 0;
+    __asm__ volatile("syscall" : "+a"(r) : "D"(path), "S"((long)mode)
+                     : "rcx", "r11", "cc", "memory");
+    return (int)r; /* access returns zero or a positive BSD errno in rax. */
 }
 
-/* In SPBFILE1 all files are non-executable, all ancestor directories
- * searchable. No symlinks, per-user ACLs or writable directories exist. */
+/* An FSRef identifies an immutable package entry by name. Do not issue or
+ * accept one for scratch files: unlink and recreate can replace that name. */
 static inline int bundle_kind(const uint8_t *path, uint8_t *directory)
 {
     int err = bundle_access(path, 1);
     if (err != 0 && err != 13) return err == 2 ? -43 : -50;
+    if (bundle_access(path, 2) != 30) return -50; /* not the read-only namespace */
     if (directory) *directory = err == 0;
     return 0;
 }
