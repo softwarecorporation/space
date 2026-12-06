@@ -471,11 +471,12 @@ If `NSMainNibFile` is declared, its nonempty `.nib` is first (look in
 No directory scan or ambient host filesystem access is implied. Omit kind
 26 if no files are selected. A nib-only record keeps its original encoding.
 
-The record contains 1–64 consecutive entries, at most 524288 bytes total,
-with no inter-entry or trailing padding. Each starts with `SPBFILE1` (8
+The record contains 1–64 consecutive entries. The ordinary boot-record limit
+of 2 MiB covers all headers, paths and payloads together, with no inter-entry
+or trailing padding. Each entry starts with `SPBFILE1` (8
 bytes), two little-endian u32 lengths, the absolute UTF-8 guest path (first
 length, including NUL, at most 1024 bytes), then file contents (second
-length, 0–262144 bytes). Paths are unique absolute file names with no empty,
+length, zero or more bytes fitting in the remaining record). Paths are unique absolute file names with no empty,
 `.` or `..` components. `/tmp` and its descendants are reserved for private
 scratch storage and rejected in this record. A file cannot also be another entry's directory. The
 Darwin personality validates the entire sequence before entry. Read-only opens
@@ -483,6 +484,13 @@ match files by exact name. `access` can query those files and their ancestor
 directories without allocating a descriptor; it cannot list directories,
 execute file contents or authorize a write. The record is neither a guest
 mapping nor a VFS mount.
+
+`-[NSBundle pathForResource:ofType:]` looks up exact, top-level names under
+the main macOS bundle's `Contents/Resources`. It derives the directory from
+the loader's executable path, not `argv[0]`, and checks existence through
+the same guest `access` call. Nil or empty type uses the name as supplied.
+Returned strings have launch lifetime. The method does not enumerate files,
+search localizations, resolve framework bundles or add packaged resources.
 
 ## Example
 

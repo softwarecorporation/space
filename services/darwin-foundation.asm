@@ -17,6 +17,8 @@ extern error_init, error_create, error_description
 extern exception_init, exception_create, exception_raise, exception_raise_format
 extern handle_open, handle_close
 extern manager_access
+extern bundle_resource_path
+global executable_path
 global NSLocalizedDescriptionKey_object
 global dict_class
 global foundation_send, foundation_write_log, foundation_unsupported
@@ -108,8 +110,9 @@ foundation_class bundle, 8, bundle_methods, bundle_class_methods
 bundle_object: dq bundle_class
 path_string:   dq string_class, 0x4ffff010 ; skip "executable_path="
 bundle_methods:
-    dd 24, 1
+    dd 24, 2
     dq path_sel, object_type, executable_path
+    dq resource_sel, resource_type, bundle_resource_path
 bundle_class_methods:
     dd 24, 1
     dq main_sel, object_type, main_bundle
@@ -125,6 +128,8 @@ string_methods:
 bundle_name equ bundle_export + 14 ; public name after _OBJC_CLASS_$_
 string_name equ string_export + 14
 path_sel: db 'executablePath',0
+resource_sel: db 'pathForResource:ofType:',0
+resource_type: db '@32@0:8@16@24',0
 main_sel: db 'mainBundle',0
 utf8_sel: db 'UTF8String',0
 length_sel: db 'length',0

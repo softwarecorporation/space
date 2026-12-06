@@ -24,7 +24,8 @@ fn darwin-bundle-prepare(rec: Int) -> Int {
 
   let image = load64(rec + 8)
   let size = load64(rec + 16)
-  if image == 0 || size < 16 || size > 524288 { return 0 }
+  // boot-image-record already bounded the entire record; entries borrow its bytes.
+  if image == 0 || size < 16 { return 0 }
   let end = image + size
   let entry = image
   let count = 0
@@ -33,7 +34,7 @@ fn darwin-bundle-prepare(rec: Int) -> Int {
     if memcmp(entry, "SPBFILE1", 8) != 0 { return 0 }
     let path-size = load32(entry + 8)
     let data-size = load32(entry + 12)
-    if path-size < 3 || path-size > 1024 || data-size < 0 || data-size > 262144 { return 0 }
+    if path-size < 3 || path-size > 1024 || data-size < 0 { return 0 }
     if 16 + path-size + data-size > end - entry { return 0 }
     let path = entry + 16
     if load8(path) != 47 || load8(path + path-size - 1) != 0 { return 0 }

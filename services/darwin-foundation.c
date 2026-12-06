@@ -15,6 +15,19 @@ extern __attribute__((visibility("hidden"))) const char string_class[], alloc_se
 extern __attribute__((visibility("hidden"))) const char utf8_sel[], byte_length_sel[], description_sel[];
 
 struct name_string { const void *isa; const char *bytes; };
+extern const struct name_string *executable_path(const void *bundle);
+
+static const void *copy_string(const char *text, size_t size) /* size includes NUL */
+{
+    struct name_string *result = (void *)foundation_send(string_class, alloc_sel);
+    void *(*allocate)(size_t) = libsystem_lookup("_malloc", sizeof "_malloc");
+    if (!result || !allocate) return NULL;
+    char *bytes = allocate(size);
+    if (!bytes) return NULL;
+    for (size_t i = 0; i < size; i++) bytes[i] = text[i];
+    result->bytes = bytes; /* immutable until the launch's object arena and heap reset */
+    return result;
+}
 
 /* Foundation includes U+200B in whitespace, unlike Unicode White_Space. */
 signed char charset_member(const uintptr_t *set, const void *sel, uint32_t c)
@@ -60,14 +73,7 @@ const void *byte_count_string(int pad, int64_t count)
     }
     while ((*p++ = *suffix++)) {}
 
-    struct name_string *result = (void *)foundation_send(string_class, alloc_sel);
-    void *(*allocate)(size_t) = libsystem_lookup("_malloc", sizeof "_malloc");
-    if (!result || !allocate) return NULL;
-    char *bytes = allocate(p - text);
-    if (!bytes) return NULL;
-    for (size_t i = 0; i < (size_t)(p - text); i++) bytes[i] = text[i];
-    result->bytes = bytes; /* immutable until the launch's object arena and heap reset */
-    return result;
+    return copy_string(text, p - text);
 }
 
 static const void *name_string(const char *name)
@@ -190,6 +196,41 @@ static int equal_bytes(const char *a, const char *b, size_t n)
 {
     for (size_t i = 0; i < n; ++i) if (a[i] != b[i]) return 0;
     return 1;
+}
+
+/* Only exact, top-level resource names, not subpaths or localization searches. */
+const void *bundle_resource_path(const void *bundle, const void *sel, const void *name, const void *type)
+{
+    (void)sel;
+    const struct name_string *exe = executable_path(bundle);
+    if (!exe || !name) return NULL;
+    const char *path = exe->bytes;
+    size_t slash = 0;
+    for (size_t i = 0; path[i]; ++i) if (path[i] == '/') slash = i;
+    static const char layout[] = "/Contents/MacOS";
+    if (slash < sizeof layout) return NULL;
+    size_t used = slash - (sizeof layout - 1);
+    if (!equal_bytes(path + used, layout, sizeof layout - 1)) return NULL;
+    char query[1024];
+    static const char resources[] = "/Contents/Resources/";
+    if (used + sizeof resources >= sizeof query) return NULL;
+    for (size_t i = 0; i < used; ++i) query[i] = path[i];
+    for (size_t i = 0; i < sizeof resources - 1; ++i) query[used++] = resources[i];
+
+    for (unsigned part = 0; part < (type ? 2u : 1u); ++part) {
+        size_t n;
+        const char *bytes = utf8(part ? type : name, &n);
+        if (part && !n) break;
+        if (!n || (n <= 2 && equal_bytes(bytes, "..", n))) return NULL;
+        if (part && bytes[0] != '.') query[used++] = '.';
+        if (n >= sizeof query - used) return NULL;
+        for (size_t i = 0; i < n; ++i) {
+            if (!bytes[i] || bytes[i] == '/' || bytes[i] == '\\') return NULL;
+            query[used++] = bytes[i];
+        }
+    }
+    query[used] = 0;
+    return bundle_access((const uint8_t *)query, 0) ? NULL : copy_string(query, used + 1);
 }
 
 extern __attribute__((visibility("hidden"))) const char dict_class[];

@@ -552,13 +552,14 @@ run_linked bundle-read "$bundle" "darwinrun alias $resource /absent\ndarwinrun a
 echo 'PASS: macOS client reads exact declared bundle bytes twice and rejects an absent resource'
 
 resources=/Applications/Reader.app/Contents/Resources
-printf hello > "$bundle/Contents/Resources/Data"
+python3 -c 'import sys; sys.stdout.buffer.write(bytes(range(256))*2049 + b"end")' > "$bundle/Contents/Resources/Data"
 printf private > "$bundle/Contents/Resources/Omitted"
 run_linked bundle-files "$bundle" "darwinrun read $resource $resources/Data $resources/Omitted\n" \
   "$libsystem" --bundle-resource Data
-grep -A2 -xF d57318df "$SERIAL_LOG" | cmp - <(printf 'd57318df\n4f9f2cab\ndarwin: process exit 0\n')
-echo 'PASS: distinct bundle files have independent bytes; unselected sibling and writes denied'
+grep -A2 -xF d57318df "$SERIAL_LOG" | cmp - <(printf 'd57318df\n175b3eaa\ndarwin: process exit 0\n')
+echo 'PASS: a selected file over 512 KiB reads to EOF; sibling and writes denied'
 
+printf hello > "$bundle/Contents/Resources/Data"
 cp "$SPACE_DIR/fixtures/darwin-file-handle/file-handle.macho" "$bundle/Contents/MacOS/Reader"
 run_linked file-handle "$bundle" 'darwinrun handle\ndarwinrun handle\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" --bundle-resource Data
@@ -579,6 +580,22 @@ for selected in Data Omitted; do
     "${manager_lines[@]}" "space> darwinrun manager $other" 'darwin: process exit 2' "${manager_lines[@]}" 'space> halt')
 done
 echo 'PASS: NSFileManager follows the selected resource, directory permissions and POSIX create/unlink/recreate modes'
+
+resource_fixture="$SPACE_DIR/fixtures/darwin-resource-path"
+cp "$resource_fixture/resource-path.macho" "$bundle/Contents/MacOS/Reader"
+bash "$resource_fixture/resources.sh" "$bundle/Contents/Resources" both
+for mode in atlas cover; do
+  selected=Atlas.bin; other=cover
+  if [[ $mode = cover ]]; then selected=Cover.map; other=atlas; fi
+  run_linked "resource-path-$mode" "$bundle" \
+    "darwinrun alias $mode\ndarwinrun alias $other\ndarwinrun again $mode\n" \
+    "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" --bundle-resource "$selected" --bundle-resource Credits.txt
+  sed -n '/^space> darwinrun alias /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    "space> darwinrun alias $mode" 'NSBundle resource paths: PASS' 'darwin: process exit 0' \
+    "space> darwinrun alias $other" 'darwin: process exit 2' \
+    "space> darwinrun again $mode" 'NSBundle resource paths: PASS' 'darwin: process exit 0' 'space> halt')
+done
+echo 'PASS: main-bundle lookups preserve distinct selected resource paths and bytes; omitted names and wrong extensions return nil'
 
 cp "$SPACE_DIR/fixtures/darwin-seek/seek.macho" "$bundle/Contents/MacOS/Reader"
 cp "$SPACE_DIR/fixtures/darwin-seek/Data" "$bundle/Contents/Resources/Data"

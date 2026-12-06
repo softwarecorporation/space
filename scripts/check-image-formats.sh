@@ -4,6 +4,7 @@
 # No QEMU / compiler.
 """Validate pack-sci-image.py and on-disk header constants."""
 from pathlib import Path
+import plistlib
 import re
 import struct
 import subprocess
@@ -38,6 +39,62 @@ def const_int(text: str, name: str) -> int | None:
     if not m:
         return None
     return int(m.group(1), 0)
+
+
+def check_bundle_record_limit(pack_py: Path, root: Path) -> None:
+    # The legacy image limit would reject the exact-fit case independently.
+    kernel = bytearray(0x101000)
+    magic, flags = 0x1BADB002, 0x10800
+    struct.pack_into("<8I", kernel, 0, magic, flags, -(magic + flags) & 0xffffffff,
+                     IMAGE_BASE, IMAGE_BASE, 0, 0, IMAGE_BASE + 32)
+    kernel[HANDOFF_OFFSET + 8:HANDOFF_OFFSET + 16] = b"SPBOOTX1"
+    struct.pack_into("<2Q", kernel, 0x1040, 0x200000, 4096)
+    kernel_path = root / "extent.bin"
+    kernel_path.write_bytes(kernel)
+
+    app = root / "Fixture.app"
+    contents = app / "Contents"
+    (contents / "MacOS").mkdir(parents=True)
+    resources = contents / "Resources"
+    resources.mkdir()
+    (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": "Test"}))
+    (contents / "MacOS/Test").write_bytes(struct.pack("<8I", 0xfeedfacf, 0x01000007, 3, 2, 0, 0, 0, 0))
+
+    # Eight 256 KiB wire entries; each file alone is below the old per-file cap.
+    expected = bytearray()
+    args = [f"20:{app}"]
+    header = struct.Struct("<8sII")
+    for i in range(8):
+        name = f"part-{i}"
+        guest_path = f"/Applications/{app.name}/Contents/Resources/{name}\0".encode()
+        payload = bytes([65 + i]) * (256 * 1024 - header.size - len(guest_path))
+        (resources / name).write_bytes(payload)
+        args.extend(["--bundle-resource", name])
+        expected.extend(header.pack(b"SPBFILE1", len(guest_path), len(payload)) + guest_path + payload)
+
+    output = root / "bundle.bin"
+    cmd = [sys.executable, pack_py, kernel_path, output, *args]
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    check("packer accepts an exact 2 MiB bundle record", result.returncode == 0)
+    if result.returncode == 0:
+        boot = output.read_bytes()
+        table, = struct.unpack_from("<Q", boot, HANDOFF_OFFSET)
+        table -= IMAGE_BASE
+        _, count = struct.unpack_from("<QQ", boot, table)
+        records = struct.iter_unpack("<4Q", boot[table + 16:table + 16 + 32 * count])
+        bundles = [(size, boot[phys - IMAGE_BASE:phys - IMAGE_BASE + size])
+                   for kind, phys, size, _ in records if kind == 26]
+        check("kind 26 contains exactly 2 MiB of framed paths and payloads",
+              bundles == [(0x200000, expected)])
+    else:
+        print(result.stderr.strip())
+
+    output.unlink(missing_ok=True)
+    with (resources / "part-7").open("ab") as f:
+        f.write(b"!")
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    check("packer refuses a bundle record one byte over 2 MiB without emitting an image",
+          result.returncode != 0 and "bundle record exceeds" in result.stderr and not output.exists())
 
 
 def main() -> int:
@@ -120,7 +177,7 @@ def main() -> int:
             check("SCI payload 4 KiB aligned", False)
         check("packed image stays below kernel heap window", IMAGE_BASE + len(blob) <= IMAGE_LIMIT)
 
-        print("[4/4] pack-sci-image.py rejects bad input...")
+        print("[4/4] pack-sci-image.py input bounds...")
         bad = tmp_path / "bad.sci"
         bad.write_bytes(b"\x00" * 64)
         bad_out = tmp_path / "bad.bin"
@@ -154,6 +211,8 @@ def main() -> int:
         check("legacy packer refuses a package over 3 MiB physical", r.returncode != 0 and "heap window" in r.stderr)
         r = subprocess.run([*args, *(f"{i+100}:{sci_path}" for i in range(65))], capture_output=True, text=True)
         check("packer refuses a 65th record", r.returncode != 0 and "count" in r.stderr)
+
+        check_bundle_record_limit(pack_py, tmp_path)
 
     print(f"\n=== Results: {passed} passed, {failed} failed ===")
     if failed:

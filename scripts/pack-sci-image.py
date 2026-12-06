@@ -15,8 +15,7 @@ IMAGE_BASE = 0x100000
 HANDOFF_OFFSET = 0xF00
 IMAGE_LIMIT = 0x300000
 EXTENT_MARKER = b'SPBOOTX1'
-BUNDLE_FILE_LIMIT = 256 * 1024
-BUNDLE_RECORD_LIMIT = 512 * 1024
+BOOT_RECORD_LIMIT = 2 * 1024 * 1024
 BUNDLE_FILE_COUNT = 64
 BUNDLE_DYLIB_LIMIT = 512 * 1024
 LC_LOAD_DYLIB = 0xc
@@ -85,13 +84,16 @@ def bundle_file_record(bundle, guest_bundle, info, selection):
         candidate = (resources / relative).resolve()
         if not candidate.is_relative_to(resources) or not candidate.is_file():
             raise SystemExit(f'missing, external or nonregular bundle file: {relative!r}')
+        remaining = BOOT_RECORD_LIMIT - len(record) - 16 - len(path)
+        if remaining < 0:
+            raise SystemExit(f'bundle record exceeds {BOOT_RECORD_LIMIT} bytes')
         with candidate.open('rb') as f:
-            payload = f.read(BUNDLE_FILE_LIMIT + 1)
-        if len(payload) > BUNDLE_FILE_LIMIT or (relative == nib and not payload):
+            payload = f.read(remaining + 1)
+        if len(payload) > remaining:
+            raise SystemExit(f'bundle record exceeds {BOOT_RECORD_LIMIT} bytes')
+        if relative == nib and not payload:
             raise SystemExit(f'invalid bundle file size: {relative!r}')
         header = struct.pack('<8sII', b'SPBFILE1', len(path), len(payload))
-        if len(record) + len(header) + len(path) + len(payload) > BUNDLE_RECORD_LIMIT:
-            raise SystemExit(f'bundle record exceeds {BUNDLE_RECORD_LIMIT} bytes')
         record.extend(header + path + payload)
     return record
 
@@ -286,7 +288,7 @@ def verified_app(source, selection):
 
 
 def append_record(out, entries, kind, blob, flags=0):
-    if not 32 <= len(blob) <= 0x200000 or len(entries) >= 64:
+    if not 32 <= len(blob) <= BOOT_RECORD_LIMIT or len(entries) >= 64:
         raise SystemExit('boot record size or count outside loader bounds')
     off = (len(out) + 4095) & -4096
     out.extend(b"\x00" * (off - len(out)))

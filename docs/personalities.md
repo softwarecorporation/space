@@ -551,8 +551,14 @@ client](../fixtures/darwin-font/) gets the same point sizes on macOS and Space.
 On Space it measures the bundled SpaceSans face: at 25 points each digit
 advances 17 points, `I` advances 9 and `H` advances 16.5. No text is drawn.
 Lookup 70, `_OBJC_CLASS_$_NSImage` in AppKit (ordinal 1), returns no address.
-Sparkle sends `alloc` and `initWithContentsOfFile:` at a call site that tests
-the resulting image for nil. Space reports
+The icon-loading code looks up `CFBundleIconFile`, sends `pathForResource:ofType:`
+with `icns` or nil, then tries `-[NSImage initWithContentsOfFile:]`. Of those
+three operations, only the main bundle's exact resource-path lookup is implemented.
+The [SDK client](../fixtures/darwin-resource-path/) resolves and opens selected
+resources on Space and macOS. A separate guest probe resolved and read the
+original `Spectacle.icns` (1,310,404 bytes, FNV-1a `73496a99`); omitting it
+from the package made the lookup return nil. This reads bytes, not image pixels.
+Even with the icon selected, Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.
