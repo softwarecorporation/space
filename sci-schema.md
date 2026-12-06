@@ -191,10 +191,10 @@ and 22 is packaged, the loader looks up unresolved ApplicationServices imports
 in 22's header. Missing 22 still permits AXValue-only clients; it cannot
 supply a CoreGraphics import. Neither this re-export nor reading a window
 level grants access to a window or the compositor.
-The macOS 10.12 SDK exports the NSArray and NSDictionary classes and metaclasses
-at the CoreFoundation ordinal. Space implements them in Foundation (23).
+The macOS 10.12 SDK exports the NSArray, NSDictionary and NSException classes
+and metaclasses at the CoreFoundation ordinal. Space implements them in Foundation (23).
 When CoreFoundation and libobjc are selected, the loader maps a valid packaged
-23 without assigning it an import ordinal. Only those four symbols use this
+23 without assigning it an import ordinal. Only those six symbols use this
 fallback, so runtime lookup and both ordinals agree on each class's identity.
 Without 23 the imports fail. C-only CoreFoundation does not require either
 Objective-C provider.
@@ -389,6 +389,9 @@ NSError uses the same object arena. Each instance holds a signed LP64 code,
 a copied domain and copied user info (an empty dictionary for nil). These
 guest objects live until teardown; an NSError is not a kernel error or a new
 exception mechanism.
+NSException also lives in the guest arena. It copies the name and reason and
+retains user info; nil reason or user info remains nil. Raising one ends the
+activation after a bounded diagnostic, without creating a kernel trap or handler.
 Foundation likewise maps a valid packaged libobjc for its `_NSLog` export.
 Without libobjc, binding `_NSLog` fails before entry; the Foundation geometry
 functions still work. Logging uses the existing capability-checked stderr write.

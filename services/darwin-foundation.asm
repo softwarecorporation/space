@@ -14,6 +14,7 @@ extern byte_count_string
 extern provider_image_size, charset_member
 extern dictionary_create, dictionary_lookup
 extern error_init, error_create, error_description
+extern exception_init, exception_create, exception_raise, exception_raise_format
 global NSLocalizedDescriptionKey_object
 global dict_class
 global foundation_send, foundation_write_log, foundation_unsupported
@@ -59,12 +60,11 @@ dd count_export-$$, count_class-$$, count_meta_export-$$, count_meta-$$
 dd charset_export-$$, charset_class-$$, charset_meta_export-$$, charset_meta-$$
 dd dict_export-$$, dict_class-$$, dict_meta_export-$$, dict_meta-$$
 dd error_export-$$, error_class-$$, error_meta_export-$$, error_meta-$$
+dd exception_export-$$, exception_class-$$, exception_meta_export-$$, exception_meta-$$
 foundation_keys key_export
 exports_end:
 inset_name: db '_NSInsetRect',0
 log_name: db '_NSLog',0
-string_export: db '_OBJC_CLASS_$_NSString',0
-string_meta_export: db '_OBJC_METACLASS_$_NSString',0
 
 ; NSRect is a 32-byte aggregate: input on stack, result via hidden pointer.
 ; Unlike CGRectInset, NSInsetRect preserves negative result extents.
@@ -96,6 +96,8 @@ section .provider
 %endmacro
 times (DARWIN_STRING_CLASS-0x50002000)-($-$$) db 0
 foundation_class string, 16, string_methods, 0
+string_export: db '_OBJC_CLASS_$_NSString',0
+string_meta_export: db '_OBJC_METACLASS_$_NSString',0
 bundle_export: db '_OBJC_CLASS_$_NSBundle',0
 bundle_meta_export: db '_OBJC_METACLASS_$_NSBundle',0
 foundation_class bundle, 8, bundle_methods, bundle_class_methods
@@ -317,11 +319,36 @@ error_export: db '_OBJC_CLASS_$_NSError',0
 error_meta_export: db '_OBJC_METACLASS_$_NSError',0
 error_name equ error_export + 14
 foundation_class error, 40, error_methods, error_class_methods
+exception_export: db '_OBJC_CLASS_$_NSException',0
+exception_meta_export: db '_OBJC_METACLASS_$_NSException',0
+exception_name equ exception_export + 14
+foundation_class exception, 40, exception_methods, exception_class_methods
 times 4088-($-$$) db 0
 dd provider_image_size
 db 'FND3'
 
 section .rodata
+align 8, db 0
+exception_methods: dd 24, 8
+    dq exception_init_sel, exception_init_type, exception_init
+    dq name_sel, object_type, exception_get_name
+    dq reason_sel, object_type, exception_reason
+    dq info_sel, object_type, exception_info
+    dq raise_sel, void_type, exception_raise
+    dq zone_copy_sel, zone_type, string_self
+    dq retain_sel, object_type, string_self
+    dq release_sel, void_type, string_self
+exception_class_methods: dd 24, 2
+    dq exception_make_sel, exception_init_type, exception_create
+    dq raise_format_sel, raise_format_type, exception_raise_format
+exception_init_sel: db 'initWithName:reason:userInfo:',0
+exception_make_sel: db 'exceptionWithName:reason:userInfo:',0
+exception_init_type: db '@40@0:8@16@24@32',0
+name_sel: db 'name',0
+reason_sel: db 'reason',0
+raise_sel: db 'raise',0
+raise_format_sel: db 'raise:format:',0
+raise_format_type: db 'v32@0:8@16@24',0
 align 8, db 0
 error_methods: dd 24, 8
     dq init_error_sel, make_error_type, error_init
@@ -378,9 +405,14 @@ newline_sel: db 'newlineCharacterSet',0
 whitespace_newline_sel: db 'whitespaceAndNewlineCharacterSet',0
 
 section .text
+exception_get_name:
+    mov rax,[rdi+8]
+    ret
+exception_reason:
 error_code:
     mov rax,[rdi+16]
     ret
+exception_info:
 error_domain:
     mov rax,[rdi+24]
     ret

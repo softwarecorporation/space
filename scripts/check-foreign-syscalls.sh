@@ -764,6 +764,14 @@ for fixture in dictionary nserror; do
   echo "PASS: $fixture SDK client, unsupported selector and clean relaunch"
 done
 
+run_linked exception "$SPACE_DIR/fixtures/darwin-exception/exception.macho" \
+  'darwinrun exception check\ndarwinrun exception raise\ndarwinrun exception check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun exception check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun exception check' 'NSException: PASS' 'darwin: process exit 0' \
+  'space> darwinrun exception raise' 'Update for Atlas stopped at 75%.' 'darwin: process exit 127' \
+  'space> darwinrun exception check' 'NSException: PASS' 'darwin: process exit 0' 'space> halt')
+echo 'PASS: exception objects preserve name, reason and user info; formatted raise terminates only the guest'
+
 uuid="$SPACE_DIR/fixtures/darwin-uuid/uuid.macho"
 linked_cpu=Nehalem,+rdrand run_linked uuid "$uuid" 'darwinrun uuid\ndarwinrun uuid\n' \
   "$libsystem" "29:$BUILD_DIR/corefoundation.bin"

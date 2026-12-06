@@ -212,6 +212,38 @@ const void *error_description(const struct error *error, const void *sel)
     return text;
 }
 
+struct exception { const void *isa, *name, *reason, *info, *reserved; };
+
+struct exception *exception_init(struct exception *e, const void *sel, const void *name,
+                                 const void *reason, const void *info)
+{
+    (void)sel;
+    if (!name) foundation_unsupported();
+    e->name = (void *)foundation_send(name, "copyWithZone:", NULL);
+    e->reason = (void *)foundation_send(reason, "copyWithZone:", NULL);
+    e->info = (void *)foundation_send(info, "retain");
+    return e->name && (!reason || e->reason) && (!info || e->info) ? e : NULL;
+}
+
+const void *exception_create(const void *cls, const void *sel, const void *name,
+                             const void *reason, const void *info)
+{
+    (void)sel;
+    void *object = (void *)foundation_send(cls, alloc_sel);
+    return (void *)foundation_send(object, "initWithName:reason:userInfo:", name, reason, info);
+}
+
+void exception_raise(const struct exception *e, const void *sel)
+{
+    (void)sel;
+    size_t length;
+    const char *text = utf8(e->reason ? e->reason : e->name, &length);
+    if (length > 4095) foundation_unsupported();
+    if (length) foundation_write_log(text, length);
+    if (!length || text[length - 1] != '\n') foundation_write_log("\n", 1);
+    foundation_unsupported();
+}
+
 static const char *image_selector(const char *header, const char *query, size_t n, const char *found)
 {
     const char *cmd = header + 32;
@@ -296,6 +328,17 @@ void foundation_log(const void *format, ...)
     va_start(args, format);
     write_description(format, args);
     va_end(args);
+}
+
+void exception_raise_format(const void *cls, const void *sel, const void *name, const void *format, ...)
+{
+    (void)cls; (void)sel;
+    if (!name) foundation_unsupported();
+    va_list args;
+    va_start(args, format);
+    write_description(format, args);
+    va_end(args);
+    foundation_unsupported(); /* diagnostics only, never resume at a catch site */
 }
 
 void foundation_assert_function(void *self, void *cmd, void *function, void *file,

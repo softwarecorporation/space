@@ -528,8 +528,13 @@ Lookup 65 resolves `NSError` in Foundation (ordinal 2). Sparkle sends
 uses the factory and initializer, reads each error's signed code, domain and
 user info, and retrieves a caller-supplied localized description. Space does
 not generate missing descriptions, run localization providers or attempt
-recovery. Lookup 66, `_OBJC_CLASS_$_NSException` in CoreFoundation (ordinal
-13), returns no address. Space reports
+recovery. Lookup 66 resolves `NSException` in CoreFoundation (ordinal 13).
+Sparkle uses `+[NSException raise:format:]`. The [SDK exception client](../fixtures/darwin-exception/)
+reads distinct exceptions' names, reasons and user info, then tests the
+formatted raise in a separate activation. Space writes the reason through
+guest stderr and exits 127; there is no Objective-C catch, unwinding or
+stack trace. Lookup 67, `_OBJC_CLASS_$_NSFileHandle` in Foundation (ordinal
+2), returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.
