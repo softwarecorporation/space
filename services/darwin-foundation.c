@@ -455,6 +455,7 @@ extern __attribute__((visibility("hidden"))) const char handle_class[], pipe_cla
 
 /* Zero denotes unopened/closed; libSystem reserves descriptors 0..2. */
 struct file_handle { const void *isa; int fd; unsigned extra_refs; };
+extern __attribute__((visibility("hidden"))) struct file_handle const stdin_object, stdout_object, stderr_object;
 struct foundation_pipe {
     const void *isa;
     size_t refs;
@@ -493,6 +494,7 @@ struct file_handle *handle_open(const void *cls, const void *sel, const void *pa
 void handle_close(struct file_handle *h, const void *sel)
 {
     (void)sel;
+    if (h == &stdin_object) foundation_unsupported();
     if (!h->fd) return;
     if (h->fd < 3) foundation_unsupported(); /* borrowed standard stream */
     close_fd(h->fd);
@@ -502,7 +504,7 @@ void handle_close(struct file_handle *h, const void *sel)
 struct file_handle *handle_retain(struct file_handle *h, const void *sel)
 {
     (void)sel;
-    if (h->fd == 1 || h->fd == 2) return h; /* immutable borrowed standard streams */
+    if (h == &stdin_object || h->fd == 1 || h->fd == 2) return h;
     if (h->extra_refs == UINT32_MAX) foundation_unsupported();
     ++h->extra_refs;
     return h;
@@ -510,7 +512,7 @@ struct file_handle *handle_retain(struct file_handle *h, const void *sel)
 
 void handle_release(struct file_handle *h, const void *sel)
 {
-    if (h->fd == 1 || h->fd == 2) return;
+    if (h == &stdin_object || h->fd == 1 || h->fd == 2) return;
     if (h->extra_refs) { --h->extra_refs; return; }
     handle_close(h, sel);
     h->isa = NULL;
@@ -697,18 +699,24 @@ struct owned_array *array_from_objects(const void *cls, const void *sel, const v
     return result;
 }
 
-struct owned_array *array_appending(const void *source, const void *sel, const void *object)
+static struct owned_array *array_snapshot(const void *source, const void *append)
 {
-    (void)sel;
     size_t count = foundation_send(source, "count");
-    if (!object || count >= array_capacity) foundation_unsupported();
+    if (count > array_capacity - (append != NULL)) foundation_unsupported();
     struct owned_array *result = (void *)foundation_send(owned_array_class, alloc_sel);
     if (result) {
         for (size_t i = 0; i < count; ++i)
             array_store(result, (const void *)foundation_send(source, "objectAtIndex:", i));
-        array_store(result, object);
+        if (append) array_store(result, append);
     }
     return result;
+}
+
+struct owned_array *array_appending(const void *source, const void *sel, const void *object)
+{
+    (void)sel;
+    if (!object) foundation_unsupported();
+    return array_snapshot(source, object);
 }
 
 void mutable_array_add(struct owned_array *a, const void *sel, const void *object)
@@ -748,6 +756,83 @@ void owned_array_release(struct owned_array *a, const void *sel)
     /* Final release relinquishes elements, not bump-allocated arena storage. */
     a->isa = NULL;
     while (a->count) foundation_send(a->objects[--a->count], "release");
+}
+
+struct owned_array *array_copy(struct owned_array *a, const void *sel, const void *zone)
+{
+    if (zone) foundation_unsupported();
+    return a->isa == owned_array_class ? owned_array_retain(a, sel) : array_snapshot(a, NULL);
+}
+
+/* Prelaunch configuration is local to the guest. A path is not execute authority. */
+struct task {
+    const void *isa, *path, *args, *in, *out, *err;
+    unsigned extra_refs, busy;
+};
+_Static_assert(sizeof(struct task) == 56, "NSTask allocation");
+
+struct task *task_init(struct task *t, const void *sel)
+{
+    (void)sel;
+    if (t->busy || t->path || t->args || t->in || t->out || t->err) foundation_unsupported();
+    t->in = &stdin_object;
+    t->out = &stdout_object;
+    t->err = &stderr_object;
+    return t;
+}
+
+static void task_replace(struct task *t, const void **slot, const void *value, int stream)
+{
+    if (t->busy) foundation_unsupported();
+    t->busy = 1;
+    if (value) {
+        if (stream) {
+            const void *isa = *(const void *const *)value;
+            if (isa != pipe_class && isa != handle_class) foundation_unsupported();
+            if (foundation_send(value, "retain") != (uintptr_t)value) foundation_unsupported();
+        } else {
+            value = (const void *)foundation_send(value, "copyWithZone:", NULL);
+            if (!value) foundation_unsupported();
+        }
+    }
+    const void *old = *slot;
+    *slot = value;
+    foundation_send(old, "release");
+    t->busy = 0;
+}
+
+#define TASK_PROPERTY(field, stream) \
+    const void *task_##field(struct task *t, const void *sel) \
+    { (void)sel; return t->field; } \
+    void task_set_##field(struct task *t, const void *sel, const void *value) \
+    { (void)sel; task_replace(t, &t->field, value, stream); }
+TASK_PROPERTY(path, 0)
+TASK_PROPERTY(args, 0)
+TASK_PROPERTY(in, 1)
+TASK_PROPERTY(out, 1)
+TASK_PROPERTY(err, 1)
+#undef TASK_PROPERTY
+
+struct task *task_retain(struct task *t, const void *sel)
+{
+    (void)sel;
+    if (t->busy || t->extra_refs == UINT32_MAX) foundation_unsupported();
+    ++t->extra_refs;
+    return t;
+}
+
+void task_release(struct task *t, const void *sel)
+{
+    (void)sel;
+    if (t->busy) foundation_unsupported();
+    if (t->extra_refs) { --t->extra_refs; return; }
+    t->busy = 1;
+    t->isa = NULL;
+    foundation_send(t->path, "release");
+    foundation_send(t->args, "release");
+    foundation_send(t->in, "release");
+    foundation_send(t->out, "release");
+    foundation_send(t->err, "release");
 }
 
 extern __attribute__((visibility("hidden"))) const char dict_class[], mutable_dict_class[];

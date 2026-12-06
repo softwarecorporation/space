@@ -448,11 +448,14 @@ exception mechanism.
 NSException also lives in the guest arena. It copies the name and reason and
 retains user info; nil reason or user info remains nil. Raising one ends the
 activation after a bounded diagnostic, without creating a kernel trap or handler.
-NSFileHandle borrows standard descriptors 1 and 2 and opens read handles
+NSFileHandle borrows standard descriptors 0, 1 and 2 and opens read handles
 through the existing Darwin `open` gate. The object owns that descriptor until
 `closeFile`, final release or activation teardown; a repeated close does nothing.
 Closing a borrowed stream or asking a closed handle for its descriptor stops
-the guest. Borrowed standard streams are not closed on release.
+the guest. Only the stdin singleton reports descriptor zero. Borrowed standard
+streams are not closed on release. Unlaunched `NSTask` instances default to
+these three handles. Assigning a pipe or handle retains the object in guest
+memory; it does not remap a descriptor or grant authority to another process.
 `NSPipe` exposes two such handles, one per endpoint. Its class import requires
 a libSystem provider exporting `_pipe`; packaging Foundation alone does not
 supply a pipe. `writeData:` uses the same descriptor that a C client sees via

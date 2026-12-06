@@ -674,14 +674,20 @@ and Space: two detached indicators retain independent frames and styles when
 one switches from bar to spinning and back. Space refuses `startAnimation:`;
 style selection does not attach a view, draw a spinner or schedule animation.
 
-Signed Sparkle resolves `NSString` at lookup 86, then fails at lookup 87,
-`_OBJC_CLASS_$_NSTask` at Foundation ordinal 2. Its binary references
-`setLaunchPath:`, `setStandardInput:`, `setStandardOutput:` and `launch`;
-the existing per-activation pipes do not provide child creation or descriptor
-inheritance. These messages have not executed. Space reports
-`unsupported framework fixup or import` and returns to the shell before
-applying fixups or running any app code. An unverified package still fails
-framework inspection.
+Signed Sparkle resolves `NSString` at lookup 86 and Foundation's `NSTask` at
+lookup 87 (ordinal 2). The [unlaunched task client](../fixtures/darwin-task/)
+passed on macOS and Space. Two tasks copy their launch paths and argument
+arrays and retain their assigned streams independently. Replacing a stream
+releases its prior handle or pipe; the other task can still transfer bytes
+through a shared pipe. A fresh task borrows descriptors 0, 1 and 2. No handle
+is inherited by a child: Space refuses `launch`, and does not implement
+`waitUntilExit`, an exit status, or a working-directory override.
+
+Lookup 88, `_OBJC_CLASS_$_NSThread` at Foundation ordinal 2, is the next
+unresolved import. Sparkle references `isMainThread` and
+`detachNewThreadSelector:toTarget:withObject:`, but neither has executed.
+Space reports `unsupported framework fixup or import` before app entry. An
+unverified package still fails framework inspection.
 
 Sparkle's task setup constructs six arguments with `+[NSArray arrayWithObjects:count:]`.
 Space now implements that constructor and `-arrayByAddingObject:` without a

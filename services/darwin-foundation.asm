@@ -18,8 +18,11 @@ extern dictionary_create, dictionary_empty, dictionary_lookup, dictionary_init_f
 extern dictionary_copy, dictionary_retain, dictionary_release
 extern mutable_dict_set, mutable_dict_remove, mutable_dict_subscript
 extern mutable_array_create, mutable_array_add, mutable_array_remove, owned_array_retain, owned_array_release
-extern array_from_objects, array_appending
+extern array_from_objects, array_appending, array_copy
 global array_class, owned_array_class
+extern task_init, task_path, task_set_path, task_args, task_set_args, task_in, task_set_in
+extern task_out, task_set_out, task_err, task_set_err, task_retain, task_release
+global task_class
 extern request_create, request_default, request_init, request_init_default
 extern request_get_url, request_policy, request_timeout, request_http_method, request_field, request_set_field
 extern request_copy, request_mutable_copy, request_mutable_copy_zone, request_retain, request_release
@@ -32,6 +35,7 @@ extern exception_init, exception_create, exception_raise, exception_raise_format
 extern handle_open, handle_close, handle_write, handle_retain, handle_release
 extern pipe_create, pipe_init, pipe_reader, pipe_writer, pipe_retain, pipe_release
 global pipe_class, handle_class
+global stdin_object:data hidden, stdout_object:data hidden, stderr_object:data hidden
 extern manager_access
 extern process_identifier
 extern bundle_resource_path
@@ -78,7 +82,7 @@ dd selector_export-$$, foundation_selector_stub-$$
 dd class_string_export-$$, foundation_string_from_class_stub-$$
 dd selector_string_export-$$, foundation_string_from_selector_stub-$$
 dd temp_export-$$, foundation_temporary_directory_stub-$$
-dd assertion_export-$$, assertion_class-$$, assertion_meta_export-$$, assertion_meta-$$
+dd assertion_export-$$, assertion_class-$$, task_export-$$, task_class-$$
 dd formatter_export-$$, formatter_class-$$, formatter_meta_export-$$, formatter_meta-$$
 dd count_export-$$, count_class-$$, count_meta_export-$$, count_meta-$$
 dd charset_export-$$, charset_class-$$, charset_meta_export-$$, charset_meta-$$
@@ -156,13 +160,13 @@ times 0x3e0-($-$$) db 0         ; retain the following Foundation header layout
 ; Primary names, all targets and the name-bound NSInsetRect thunk stay in page one.
 ; Move private selectors and IMPs to the body rather than moving old classes.
 inset: jmp inset_impl
-mutable_charset_export: db '_OBJC_CLASS_$_NSMutableCharacterSet',0
-mutable_charset_meta_export: db '_OBJC_METACLASS_$_NSMutableCharacterSet',0
-mutable_charset_name equ mutable_charset_export + 14
+; Reuse the former character-set export spellings for two class headers.
+foundation_class task, 56, task_methods, 0
 foundation_class mutable_charset, 16, mutable_charset_methods, 0, charset_class, charset_meta, 16
 mutable_dict_export: db '_OBJC_CLASS_$_NSMutableDictionary',0
-mutable_dict_meta_export: db '_OBJC_METACLASS_$_NSMutableDictionary',0
 mutable_dict_name equ mutable_dict_export + 14
+mutable_charset_export: db '_OBJC_CLASS_$_NSMutableCharacterSet',0
+mutable_charset_name equ mutable_charset_export + 14
 section .rodata
 align 8, db 0
 bundle_methods:
@@ -320,16 +324,17 @@ foundation_class mutable_request, 56, mutable_request_methods, 0, request_class,
 ; into the file, not the discontiguous mapping. Targets stay in the header.
 %define body_name(sym) (sym - 0x500e0000 + 4096)
 extra_exports:
-dd mutable_charset_meta_export-$$, mutable_charset_meta-$$, mutable_dict_meta_export-$$, mutable_dict_meta-$$
+dd body_name(mutable_charset_meta_export), mutable_charset_meta-$$, body_name(mutable_dict_meta_export), mutable_dict_meta-$$
 dd body_name(signature_meta_export), signature_meta-$$, body_name(invocation_meta_export), invocation_meta-$$
 dd body_name(request_meta_export), request_meta-$$, body_name(mutable_request_meta_export), mutable_request_meta-$$
 dd body_name(mutable_array_meta_export), mutable_array_meta-$$
 dd bundle_meta_export-$$, bundle_meta-$$, pipe_meta_export-$$, pipe_meta-$$
 dd array_meta_export-$$, array_meta-$$, body_name(process_meta_export), process_meta-$$
+dd body_name(assertion_meta_export), assertion_meta-$$, body_name(task_meta_export), task_meta-$$
 extra_exports_end:
 request_name equ request_export + 14
-mutable_request_export: db '_OBJC_CLASS_$_NSMutableURLRequest',0
-mutable_request_name equ mutable_request_export + 14
+task_export: db '_OBJC_CLASS_$_NSTask',0
+task_name equ task_export + 14
 align 8, db 0
 process_class: dq process_meta, DARWIN_ROOT_CLASS, 0, 0, process_ro
 section .rodata
@@ -347,10 +352,11 @@ owned_array_methods: dd 24, 2
     dq retain_sel, object_type, owned_array_retain
     dq release_sel, void_type, owned_array_release
 array_methods:
-    dd 24, 3
+    dd 24, 4
     dq count_sel, length_type, array_count
     dq at_sel, at_type, array_at
     dq appending_sel, lookup_type, array_appending
+    dq zone_copy_sel, zone_type, array_copy
 count_sel: db 'count',0
 at_sel: db 'objectAtIndex:',0
 applications_path: db '/Applications',0
@@ -373,8 +379,9 @@ array_at:
 section .provider
 selector_string_export: db '_NSStringFromSelector',0
 assertion_export: db '_OBJC_CLASS_$_NSAssertionHandler',0
-assertion_meta_export: db '_OBJC_METACLASS_$_NSAssertionHandler',0
 assertion_name equ assertion_export + 14
+mutable_request_export: db '_OBJC_CLASS_$_NSMutableURLRequest',0
+mutable_request_name equ mutable_request_export + 14
 times 0x9c8-($-$$) db 0
 foundation_class assertion, 16, assertion_methods, assertion_class_methods
 selector_export: db '_NSSelectorFromString',0
@@ -655,10 +662,12 @@ handle_methods: dd 24, 5
     dq write_data_sel, set_object_type, handle_write
     dq retain_sel, object_type, handle_retain
     dq release_sel, void_type, handle_release
-handle_class_methods: dd 24, 3
+handle_class_methods: dd 24, 4
     dq reading_sel, lookup_type, handle_open
     dq stdout_sel, object_type, handle_stdout
     dq stderr_sel, object_type, handle_stderr
+    dq stdin_sel, object_type, handle_stdin
+stdin_object: dq handle_class, 0
 stdout_object: dq handle_class, 1
 stderr_object: dq handle_class, 2
 fd_sel: db 'fileDescriptor',0
@@ -666,6 +675,7 @@ fd_type: db 'i16@0:8',0
 close_sel: db 'closeFile',0
 write_data_sel: db 'writeData:',0
 reading_sel: db 'fileHandleForReadingAtPath:',0
+stdin_sel: db 'fileHandleWithStandardInput',0
 stdout_sel: db 'fileHandleWithStandardOutput',0
 stderr_sel: db 'fileHandleWithStandardError',0
 align 8, db 0
@@ -794,7 +804,14 @@ manager_writable:
 handle_fd:
     mov eax,[rdi+8]
     test eax,eax
-    jz foundation_unsupported
+    jnz .done
+    lea rcx,[stdin_object]       ; zero means closed on every other handle
+    cmp rdi,rcx
+    jne foundation_unsupported
+.done:
+    ret
+handle_stdin:
+    lea rax,[stdin_object]
     ret
 handle_stdout:
     lea rax,[stdout_object]
@@ -852,3 +869,33 @@ function_type: db 'v48@0:8@16@24q32@40',0
 count_type: db '@24@0:8q16',0
 pad_type: db 'c16@0:8',0
 set_pad_type: db 'v20@0:8c16',0
+
+mutable_charset_meta_export: db '_OBJC_METACLASS_$_NSMutableCharacterSet',0
+mutable_dict_meta_export: db '_OBJC_METACLASS_$_NSMutableDictionary',0
+assertion_meta_export: db '_OBJC_METACLASS_$_NSAssertionHandler',0
+task_meta_export: db '_OBJC_METACLASS_$_NSTask',0
+align 8, db 0
+task_methods: dd 24, 13
+    dq init_sel, object_type, task_init
+    dq launch_path_sel, object_type, task_path
+    dq set_launch_path_sel, set_object_type, task_set_path
+    dq arguments_sel, object_type, task_args
+    dq set_arguments_sel, set_object_type, task_set_args
+    dq standard_input_sel, object_type, task_in
+    dq set_standard_input_sel, set_object_type, task_set_in
+    dq standard_output_sel, object_type, task_out
+    dq set_standard_output_sel, set_object_type, task_set_out
+    dq standard_error_sel, object_type, task_err
+    dq set_standard_error_sel, set_object_type, task_set_err
+    dq retain_sel, object_type, task_retain
+    dq release_sel, void_type, task_release
+launch_path_sel: db 'launchPath',0
+set_launch_path_sel: db 'setLaunchPath:',0
+arguments_sel: db 'arguments',0
+set_arguments_sel: db 'setArguments:',0
+standard_input_sel: db 'standardInput',0
+set_standard_input_sel: db 'setStandardInput:',0
+standard_output_sel: db 'standardOutput',0
+set_standard_output_sel: db 'setStandardOutput:',0
+standard_error_sel: db 'standardError',0
+set_standard_error_sel: db 'setStandardError:',0

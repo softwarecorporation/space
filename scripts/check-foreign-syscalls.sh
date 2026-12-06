@@ -642,6 +642,14 @@ sed -n '/^space> darwinrun pipe check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - 
   "${pipe_lines[@]}" "${pipe_lines[@]}" 'space> halt')
 echo 'PASS: two Foundation pipes transfer independent bytes, drain to EOF and safely reuse closed descriptors'
 
+run_linked task "$SPACE_DIR/fixtures/darwin-task/task.macho" \
+  'darwinrun task check\ndarwinrun task launch\ndarwinrun task check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+task_ok=('space> darwinrun task check' 'NSTask: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun task check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${task_ok[@]}" 'space> darwinrun task launch' 'NSTask: sending launch' 'darwin: process exit 127' \
+  "${task_ok[@]}" 'space> halt' '  halting on request')
+echo 'PASS: unlaunched tasks copy arguments and retain working pipe endpoints; launch exits 127 and the next check succeeds'
+
 info_client="$SPACE_DIR/fixtures/darwin-process-info/process-info.macho"
 run_linked process-info "$info_client" 'darwinrun info check\ndarwinrun info check\n' "${foundation[@]}"
 awk '/^NSProcessInfo: PASS pid=[1-9][0-9]*$/ { ids[$3]++; n++ } END { exit !(n == 2 && length(ids) == 2) }' "$SERIAL_LOG"
