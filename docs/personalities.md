@@ -589,8 +589,18 @@ Space supports detached equalities between top/bottom or width/height attributes
 with multiplier 1, including a width or height with no second item. It does
 not install or solve constraints. The client installs and removes a width
 constraint on macOS; on Space the same `addConstraint:` send exits 127.
-Signed Sparkle's next unresolved import is lookup 74, `_OBJC_CLASS_$_NSMutableArray`
-at CoreFoundation ordinal 13. Space reports
+Lookup 74 resolves `NSMutableArray` at CoreFoundation ordinal 13. Sparkle's
+unarchiver classes pass themselves to `registerImplementation:` during `+load`;
+the method appends each class to a mutable array. The [SDK client](../fixtures/darwin-mutable-array/)
+checks independent arrays, duplicate elements in order, one retain per insertion,
+and the matching releases on removal and final array release. Static class
+objects can be elements; their class-side `retain` and `release` do not extend
+the lifetime of ordinary instances. Guest arrays inherit `count` and indexed
+reads from `NSArray`, hold up to 16 elements, and have no autorelease pool.
+Removing at `count` terminates the client with status 127 rather than raising
+the catchable `NSRangeException` provided by macOS.
+Signed Sparkle's next unresolved import is lookup 75, `_OBJC_CLASS_$_NSMutableCharacterSet`
+at Foundation ordinal 2. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.
@@ -608,7 +618,7 @@ without returning rights or a pipe. Resolving Sparkle's updater imports does
 not grant update privileges.
 
 With Inauguration `d4a70d23`, this build's export names end at file offset
-`0xf8556` (exclusive), 31,402 bytes before the fixed writable boundary.
+`0xf8566` (exclusive), 31,386 bytes before the fixed writable boundary.
 The executable and dylib share the section-validation walk; the fixed-image
 Mach-O self-test runs the same 22 scenarios with a table instead of unrolled
 calls.

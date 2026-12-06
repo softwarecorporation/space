@@ -52,15 +52,16 @@ method_types:
 
 root_class_sel: db 'class',0
 root_signature_sel: db 'instanceMethodSignatureForSelector:',0
-root_signature_type: db '@24@0:8:16',0
-signature_class_name: db 'NSMethodSignature',0
 align 8, db 0
 root_class_methods:
-    dd 24, 4
+    dd 24, 6
     dq root_alloc_name, root_method_type, root_alloc
     dq root_new_name, root_method_type, root_new
     dq root_class_sel, root_class_type, root_init  ; +class returns self
     dq root_signature_sel, root_signature_type, root_signature
+    ; Static class objects live for the activation. Instances do not inherit these.
+    dq class_retain_sel, root_method_type, root_init
+    dq class_release_sel, class_release_type, root_init
 
 times (DARWIN_ROOT_CLASS-0x50003000)-($-$$) db 0
 root_class: dq root_meta, 0, empty_cache, 0, root_ro
@@ -76,6 +77,11 @@ root_instance_methods:
     dq root_init_name, root_method_type, root_init
     dq root_copy_name, root_method_type, root_copy
     dq root_class_sel, root_class_type, object_class
+class_retain_sel: db 'retain',0
+class_release_sel: db 'release',0
+class_release_type: db 'v16@0:8',0
+root_signature_type: db '@24@0:8:16',0
+signature_class_name: db 'NSMethodSignature',0
 signature_factory_name: db 'signatureWithObjCTypes:',0
 root_class_type:  db '#16@0:8',0
 root_name:        db 'NSObject', 0

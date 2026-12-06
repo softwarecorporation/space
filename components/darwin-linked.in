@@ -78,7 +78,7 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
       // Only these SDK CoreFoundation exports share Foundation's class objects.
       if idx == DARWIN-COREFOUNDATION && load64(darwin-provider-rows + DARWIN-LIBOBJC * 16) != 0 {
         let prefix = darwin-objc-prefix(name, len)
-        if prefix != 0 && darwin-li-name(name + prefix, len - prefix, "NSArray NSDictionary NSException NSInvocation NSMethodSignature") != 0 {
+        if prefix != 0 && darwin-li-name(name + prefix, len - prefix, "NSArray NSMutableArray NSDictionary NSException NSInvocation NSMethodSignature") != 0 {
           return darwin-provider-symbol(DARWIN-FOUNDATION, name, len, importer)
         }
       }

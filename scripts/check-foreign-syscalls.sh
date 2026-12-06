@@ -442,6 +442,14 @@ sed -n '/^space> darwinrun array$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pri
   'space> darwinrun array' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
 echo 'PASS: CoreFoundation NSArray class and metaclass match runtime lookup; missing implementation refuses binding'
 
+run_linked mutable-array "$SPACE_DIR/fixtures/darwin-mutable-array/mutable-array.macho" \
+  'darwinrun mutable check\ndarwinrun mutable bounds\ndarwinrun mutable check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+mutable_ok=('space> darwinrun mutable check' 'NSMutableArray: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun mutable check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${mutable_ok[@]}" 'space> darwinrun mutable bounds' 'NSMutableArray: testing removal at count' \
+  'darwin: process exit 127' "${mutable_ok[@]}" 'space> halt')
+echo 'PASS: mutable arrays preserve insertion order and duplicates, remove by index, and refuse out-of-range removal'
+
 python3 - "$BUILD_DIR" <<'PY'
 from pathlib import Path
 import struct, sys

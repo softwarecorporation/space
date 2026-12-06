@@ -202,8 +202,8 @@ and 22 is packaged, the loader looks up unresolved ApplicationServices imports
 in 22's header. Missing 22 still permits AXValue-only clients; it cannot
 supply a CoreGraphics import. Neither this re-export nor reading a window
 level grants access to a window or the compositor.
-The macOS 10.12 SDK exports the NSArray, NSDictionary, NSException, NSInvocation
-and NSMethodSignature classes and metaclasses at the CoreFoundation ordinal.
+The macOS 10.12 SDK exports the NSArray, NSMutableArray, NSDictionary, NSException,
+NSInvocation and NSMethodSignature classes and metaclasses at the CoreFoundation ordinal.
 Space implements them in Foundation (23). The invocation and signature imports
 require libobjc feature bit 7 (`128`) for instance-method signature lookup.
 At `0x50003fe0` that runtime exposes a guest-only lookup taking a class and

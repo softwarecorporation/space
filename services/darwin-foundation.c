@@ -333,6 +333,69 @@ const void *bundle_resource_path(const void *bundle, const void *sel, const void
     return bundle_access((const uint8_t *)query, 0) ? NULL : copy_string(query, used + 1);
 }
 
+extern __attribute__((visibility("hidden"))) const char mutable_array_class[];
+enum { mutable_array_capacity = 16 };
+struct mutable_array {
+    const void *isa;
+    size_t count;
+    const void *objects[mutable_array_capacity];
+    size_t extra_refs;
+};
+_Static_assert(sizeof(struct mutable_array) == 152 && offsetof(struct mutable_array, objects) == 16,
+               "NSMutableArray allocation and inherited NSArray accessors");
+
+struct mutable_array *mutable_array_create(const void *cls, const void *sel)
+{
+    (void)sel;
+    if (cls != mutable_array_class) foundation_unsupported();
+    /* +array's initial reference lasts until activation teardown: no autorelease pool. */
+    struct mutable_array *a = (void *)foundation_send(cls, alloc_sel);
+    if (!a) foundation_unsupported();
+    return a;
+}
+
+void mutable_array_add(struct mutable_array *a, const void *sel, const void *object)
+{
+    (void)sel;
+    if (a->isa != mutable_array_class || !object || a->count >= mutable_array_capacity) foundation_unsupported();
+    if (foundation_send(object, "retain") != (uintptr_t)object) foundation_unsupported();
+    /* The element's guest IMP can send messages to this same array. */
+    if (a->isa != mutable_array_class || a->count >= mutable_array_capacity) foundation_unsupported();
+    a->objects[a->count++] = object;
+}
+
+void mutable_array_remove(struct mutable_array *a, const void *sel, size_t index)
+{
+    (void)sel;
+    if (a->isa != mutable_array_class || a->count > mutable_array_capacity || index >= a->count) foundation_unsupported();
+    const void *object = a->objects[index];
+    --a->count;
+    for (; index < a->count; ++index) a->objects[index] = a->objects[index + 1];
+    a->objects[index] = NULL;
+    foundation_send(object, "release");
+}
+
+struct mutable_array *mutable_array_retain(struct mutable_array *a, const void *sel)
+{
+    (void)sel;
+    if (a->isa != mutable_array_class || a->extra_refs == SIZE_MAX) foundation_unsupported();
+    ++a->extra_refs;
+    return a;
+}
+
+void mutable_array_release(struct mutable_array *a, const void *sel)
+{
+    (void)sel;
+    if (a->isa != mutable_array_class || a->count > mutable_array_capacity) foundation_unsupported();
+    if (a->extra_refs) {
+        --a->extra_refs;
+        return;
+    }
+    /* Final release relinquishes elements, not bump-allocated arena storage. */
+    a->isa = NULL;
+    while (a->count) foundation_send(a->objects[--a->count], "release");
+}
+
 extern __attribute__((visibility("hidden"))) const char dict_class[];
 struct pair { const void *key, *value; };
 struct dictionary { const void *isa; size_t count; struct pair *pairs; };

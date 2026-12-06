@@ -13,6 +13,7 @@ extern foundation_assert_function, foundation_assert_method
 extern byte_count_string
 extern provider_image_size, charset_member
 extern dictionary_create, dictionary_lookup
+extern mutable_array_create, mutable_array_add, mutable_array_remove, mutable_array_retain, mutable_array_release
 extern error_init, error_create, error_description
 extern exception_init, exception_create, exception_raise, exception_raise_format
 extern handle_open, handle_close
@@ -23,7 +24,7 @@ extern invocation_set_argument, invocation_invoke
 global signatures, signature_class, invocation_class
 global executable_path
 global NSLocalizedDescriptionKey_object
-global dict_class
+global dict_class, mutable_array_class
 global foundation_send, foundation_write_log, foundation_unsupported
 global empty_paths, local_paths, applications_path
 global temp_path, temp_string
@@ -73,9 +74,9 @@ dd manager_export-$$, manager_class-$$, manager_meta_export-$$, manager_meta-$$
 foundation_keys key_export
 dd signature_export-$$, signature_class-$$, signature_meta_export-$$, signature_meta-$$
 dd invocation_export-$$, invocation_class-$$, invocation_meta_export-$$, invocation_meta-$$
+dd mutable_array_export-$$, mutable_array_class-$$, mutable_array_meta_export-$$, mutable_array_meta-$$
 exports_end:
-inset_name: db '_NSInsetRect',0
-log_name: db '_NSLog',0
+times 0x1ac-($-$$) db 0
 inset: jmp inset_impl
 
 ; NSRect is a 32-byte aggregate: input on stack, result via hidden pointer.
@@ -96,13 +97,13 @@ inset_impl:
 section .provider
 ; Immutable objects: the bundle belongs to this executable, not to argv[0].
 ; The path bytes live in its read-only launch mapping, not in a host file.
-%macro foundation_class 4-6 DARWIN_ROOT_CLASS, DARWIN_ROOT_META
+%macro foundation_class 4-7 DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8
 align 8, db 0
 %1_class: dq %1_meta, %5, 0, 0, %1_ro
 %1_meta:  dq DARWIN_ROOT_META, %6, 0, 0, %1_meta_ro
 section .rodata
 align 8, db 0
-%1_ro: dd 0, 8, %2, 0
+%1_ro: dd 0, %7, %2, 0
     dq 0, %1_name, %3, 0, 0, 0, 0
 %1_meta_ro: dd 1, 40, 40, 0
     dq 0, %1_name, %4, 0, 0, 0, 0
@@ -124,6 +125,8 @@ foundation_class invocation, 40, invocation_methods, invocation_class_methods
 signature_export: db '_OBJC_CLASS_$_NSMethodSignature',0
 signature_meta_export: db '_OBJC_METACLASS_$_NSMethodSignature',0
 signature_name equ signature_export + 14
+inset_name: db '_NSInsetRect',0
+log_name: db '_NSLog',0
 times 0x3e0-($-$$) db 0         ; retain the following Foundation header layout
 section .rodata
 align 8, db 0
@@ -318,10 +321,15 @@ count_export: db '_OBJC_CLASS_$_NSByteCountFormatter',0
 count_meta_export: db '_OBJC_METACLASS_$_NSByteCountFormatter',0
 count_name equ count_export + 14
 foundation_class count, 48, count_methods, 0, formatter_class, formatter_meta
+; These two 40-byte headers replace the formatter's 80-byte method list.
+foundation_class mutable_array, 152, mutable_array_methods, mutable_array_class_methods, array_class, array_meta, 24
+section .rodata
+align 8, db 0
 count_methods: dd 24, 3
     dq count_sel_bytes, count_type, byte_count_string_stub
     dq pad_sel, pad_type, read_padding
     dq set_pad_sel, set_pad_type, set_padding
+section .provider
 count_sel_bytes: db 'stringFromByteCount:',0
 alloc_sel: db 'alloc',0
 pad_sel: db 'zeroPadsFractionDigits',0
@@ -365,11 +373,26 @@ foundation_class manager, 8, manager_methods, manager_class_methods
 invocation_export: db '_OBJC_CLASS_$_NSInvocation',0
 invocation_meta_export: db '_OBJC_METACLASS_$_NSInvocation',0
 invocation_name equ invocation_export + 14
+mutable_array_export: db '_OBJC_CLASS_$_NSMutableArray',0
+mutable_array_meta_export: db '_OBJC_METACLASS_$_NSMutableArray',0
+mutable_array_name equ mutable_array_export + 14
 times 4088-($-$$) db 0
 dd provider_image_size
 db 'FND3'
 
 section .rodata
+align 8, db 0
+mutable_array_methods: dd 24, 4
+    dq add_sel, set_object_type, mutable_array_add
+    dq remove_sel, remove_type, mutable_array_remove
+    dq retain_sel, object_type, mutable_array_retain
+    dq release_sel, void_type, mutable_array_release
+mutable_array_class_methods: dd 24, 1
+    dq array_sel, object_type, mutable_array_create
+array_sel: db 'array',0
+add_sel: db 'addObject:',0
+remove_sel: db 'removeObjectAtIndex:',0
+remove_type: db 'v24@0:8Q16',0
 align 8, db 0
 signatures: dq signature_class, 2, signature_class, 3, signature_class, 4
 signature_methods: dd 24, 3
