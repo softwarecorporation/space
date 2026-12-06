@@ -683,6 +683,15 @@ inheritance. These messages have not executed. Space reports
 applying fixups or running any app code. An unverified package still fails
 framework inspection.
 
+Sparkle's task setup constructs six arguments with `+[NSArray arrayWithObjects:count:]`.
+Space now implements that constructor and `-arrayByAddingObject:` without a
+process-specific argument container. The [SDK client](../fixtures/darwin-array-arguments/)
+passed on macOS and Space: clearing the input buffer does not clear the array,
+duplicate objects keep their positions, and appending to a mutable source yields
+an independent result. Space permits up to 16 elements and refuses a 17th at
+construction or append. Building arguments does not start a helper or grant
+access to its path.
+
 The [CommonCrypto SDK client](../fixtures/darwin-commoncrypto/README.md)
 interleaves two caller-owned digest contexts and checks the digest bytes,
 including empty input and multi-block padding. It needs only libSystem and

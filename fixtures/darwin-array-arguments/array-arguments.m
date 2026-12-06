@@ -1,0 +1,79 @@
+#import <Foundation/NSArray.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+// The caller keeps both probes alive. Observe additional holds without
+// relying on the retain count of a Foundation class-cluster object.
+@interface ArgumentProbe : NSObject {
+    NSInteger holds;
+}
+- (NSInteger)holds;
+@end
+@implementation ArgumentProbe
+- (id)retain { ++holds; return self; }
+- (oneway void)release { --holds; }
+- (NSInteger)holds { return holds; }
+@end
+
+static int matches(NSArray *array, id const *expected, NSUInteger count) {
+    if (!array || [array count] != count) return 0;
+    for (NSUInteger i = 0; i < count; ++i)
+        if ([array objectAtIndex:i] != expected[i]) return 0;
+    return 1;
+}
+
+static int check(void) {
+    ArgumentProbe *repeated = [ArgumentProbe new], *extra = [ArgumentProbe new];
+    if (!repeated || !extra || repeated == extra || [repeated holds] || [extra holds]) return 1;
+    id expected[] = {@"--install", repeated, @"--target", @"/Applications", repeated, @"--wait", extra};
+    id input[6];
+    for (NSUInteger i = 0; i < 6; ++i) input[i] = expected[i];
+    NSArray *args = [NSArray arrayWithObjects:input count:6];
+    for (NSUInteger i = 0; i < 6; ++i) input[i] = nil;
+    if (!matches(args, expected, 6) || [repeated holds] != 2) return 2;
+
+    NSArray *extended = [args arrayByAddingObject:extra];
+    if (!matches(extended, expected, 7) || !matches(args, expected, 6) || [extra holds] < 1) return 3;
+
+    NSArray *empty = [NSArray arrayWithObjects:NULL count:0];
+    if (!matches(empty, NULL, 0) || !matches([empty arrayByAddingObject:expected[0]], expected, 1) ||
+        !matches(empty, NULL, 0)) return 4;
+
+    id full[16];
+    for (NSUInteger i = 0; i < 16; ++i) full[i] = expected[i % 7];
+    NSArray *sixteen = [NSArray arrayWithObjects:full count:16];
+    NSArray *fifteen = [NSArray arrayWithObjects:full count:15];
+    if (!matches(sixteen, full, 16) || !matches([fifteen arrayByAddingObject:full[15]], full, 16) ||
+        !matches(fifteen, full, 15)) return 5;
+
+    NSMutableArray *mutable = [NSMutableArray array];
+    [mutable addObject:expected[0]];
+    [mutable addObject:expected[1]];
+    NSArray *snapshot = [mutable arrayByAddingObject:expected[2]];
+    if (!matches(mutable, expected, 2)) return 6;
+    [mutable removeObjectAtIndex:0];
+    [mutable addObject:expected[3]];
+    id changed[] = {expected[1], expected[3]};
+    if (!matches(mutable, changed, 2) || !matches(snapshot, expected, 3)) return 7;
+    return puts("NSArray arguments: PASS") < 0 ? 8 : 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc != 2) return 64;
+    if (!strcmp(argv[1], "check")) return check();
+    id objects[17];
+    for (NSUInteger i = 0; i < 17; ++i) objects[i] = @"argument";
+    if (!strcmp(argv[1], "overflow")) {
+        static const char before[] = "NSArray arguments: constructing 17\n";
+        if (write(STDOUT_FILENO, before, sizeof before - 1) != sizeof before - 1) return 8;
+        [NSArray arrayWithObjects:objects count:17];
+    } else if (!strcmp(argv[1], "append-overflow")) {
+        NSArray *full = [NSArray arrayWithObjects:objects count:16];
+        if (!matches(full, objects, 16)) return 5;
+        static const char before[] = "NSArray arguments: appending to 16\n";
+        if (write(STDOUT_FILENO, before, sizeof before - 1) != sizeof before - 1) return 8;
+        [full arrayByAddingObject:objects[16]];
+    } else return 64;
+    return 90; // Even returning nil or a truncated array is not a Space refusal.
+}

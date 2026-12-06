@@ -1,0 +1,36 @@
+# NSArray argument construction
+
+[array-arguments.m](array-arguments.m) uses `NSArray.h` from the macOS 10.12
+SDK to exercise the two messages Sparkle uses to assemble its argument list:
+`+arrayWithObjects:count:` and `-arrayByAddingObject:`. Both array class
+references bind to CoreFoundation, as in the [mutable-array fixture](../darwin-mutable-array/README.md).
+
+On macOS run only `./array-arguments.macho check`. Success prints
+`NSArray arguments: PASS` followed by LF and exits 0. It checks six ordered
+slots after overwriting the caller's buffer, including two occurrences of
+one `NSObject` subclass instance. Its `retain`/`release` callbacks record
+two holds; a second probe observes a hold for the appended argument. The
+original array stays unchanged. Further checks cover appending to an empty
+array, constructing 16 elements directly and by appending to 15, and editing
+a mutable source without changing the snapshot returned by the append.
+
+On Space, `bash scripts/check-foreign-syscalls.sh` also runs `overflow`
+(construct 17) and `append-overflow` (append to 16). Each mode writes a
+marker immediately before the message and must stop with guest status 127.
+Any return, including nil or a truncated result, exits 90 and fails the gate.
+The 16-element limit is Space policy, not a macOS limit.
+
+## Rebuild from the repository root
+
+Use Clang/LLD 19.1.7 and the [macOS 10.12 SDK checkout](../darwin-appkit/README.md#rebuild-and-inspect)
+at revision `041600eda65c6a668f66cb7d56b7d1da3e8bcc93`:
+
+```sh
+sdk=.amp/in/orb-backup/apple-cli/apple-sdks/MacOSX10.12.sdk
+out=.amp/in/orb-backup/array-arguments/rebuilt
+bash fixtures/darwin-array-arguments/rebuild.sh "$sdk" "$out"
+llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$out/array-arguments.macho"
+```
+
+The rebuild compares the x86_64 PIE byte-for-byte against the fixture
+(18,560 bytes; SHA-256 `42dee6f52ab79793e0842db4b552abdd43801519293f4ba3dc8adaa73a404194`).

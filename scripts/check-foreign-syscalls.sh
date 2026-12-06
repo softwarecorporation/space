@@ -450,6 +450,16 @@ sed -n '/^space> darwinrun mutable check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp
   'darwin: process exit 127' "${mutable_ok[@]}" 'space> halt')
 echo 'PASS: mutable arrays preserve insertion order and duplicates, remove by index, and refuse out-of-range removal'
 
+run_linked array-arguments "$SPACE_DIR/fixtures/darwin-array-arguments/array-arguments.macho" \
+  'darwinrun args check\ndarwinrun args overflow\ndarwinrun args append-overflow\ndarwinrun args check\n' \
+  "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+args_ok=('space> darwinrun args check' 'NSArray arguments: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun args check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${args_ok[@]}" 'space> darwinrun args overflow' 'NSArray arguments: constructing 17' 'darwin: process exit 127' \
+  'space> darwinrun args append-overflow' 'NSArray arguments: appending to 16' 'darwin: process exit 127' \
+  "${args_ok[@]}" 'space> halt' '  halting on request')
+echo 'PASS: NSArray copies ordered argument slots and appends independently; constructing or appending a 17th element is refused'
+
 python3 - "$BUILD_DIR" <<'PY'
 from pathlib import Path
 import struct, sys

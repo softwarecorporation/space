@@ -17,7 +17,9 @@ global charset_class, mutable_charset_class
 extern dictionary_create, dictionary_empty, dictionary_lookup, dictionary_init_from
 extern dictionary_copy, dictionary_retain, dictionary_release
 extern mutable_dict_set, mutable_dict_remove, mutable_dict_subscript
-extern mutable_array_create, mutable_array_add, mutable_array_remove, mutable_array_retain, mutable_array_release
+extern mutable_array_create, mutable_array_add, mutable_array_remove, owned_array_retain, owned_array_release
+extern array_from_objects, array_appending
+global array_class, owned_array_class
 extern request_create, request_default, request_init, request_init_default
 extern request_get_url, request_policy, request_timeout, request_http_method, request_field, request_set_field
 extern request_copy, request_mutable_copy, request_mutable_copy_zone, request_retain, request_release
@@ -312,7 +314,7 @@ array_name equ array_export + 14
 foundation_class request, 56, request_methods, request_class_methods
 log_name: db '_NSLog',0
 times 0x810-($-$$) db 0
-foundation_class array, 24, array_methods, 0
+foundation_class array, 24, array_methods, array_class_methods
 foundation_class mutable_request, 56, mutable_request_methods, 0, request_class, request_meta, 56
 ; FEX2 names need not consume scarce class-header space. These offsets are
 ; into the file, not the discontiguous mapping. Targets stay in the header.
@@ -332,10 +334,23 @@ align 8, db 0
 process_class: dq process_meta, DARWIN_ROOT_CLASS, 0, 0, process_ro
 section .rodata
 align 8, db 0
+foundation_class owned_array, 152, owned_array_methods, 0, array_class, array_meta, 24
+section .rodata
+owned_array_name: db 'SpaceImmutableArray',0
+from_objects_sel: db 'arrayWithObjects:count:',0
+from_objects_type: db '@32@0:8r^@16Q24',0
+appending_sel: db 'arrayByAddingObject:',0
+align 8, db 0
+array_class_methods: dd 24, 1
+    dq from_objects_sel, from_objects_type, array_from_objects
+owned_array_methods: dd 24, 2
+    dq retain_sel, object_type, owned_array_retain
+    dq release_sel, void_type, owned_array_release
 array_methods:
-    dd 24, 2
+    dd 24, 3
     dq count_sel, length_type, array_count
     dq at_sel, at_type, array_at
+    dq appending_sel, lookup_type, array_appending
 count_sel: db 'count',0
 at_sel: db 'objectAtIndex:',0
 applications_path: db '/Applications',0
@@ -572,8 +587,8 @@ align 8, db 0
 mutable_array_methods: dd 24, 4
     dq add_sel, set_object_type, mutable_array_add
     dq remove_sel, remove_type, mutable_array_remove
-    dq retain_sel, object_type, mutable_array_retain
-    dq release_sel, void_type, mutable_array_release
+    dq retain_sel, object_type, owned_array_retain
+    dq release_sel, void_type, owned_array_release
 mutable_array_class_methods: dd 24, 1
     dq array_sel, object_type, mutable_array_create
 array_sel: db 'array',0
