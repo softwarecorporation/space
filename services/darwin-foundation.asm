@@ -16,6 +16,7 @@ extern dictionary_create, dictionary_lookup
 extern error_init, error_create, error_description
 extern exception_init, exception_create, exception_raise, exception_raise_format
 extern handle_open, handle_close
+extern manager_access
 global NSLocalizedDescriptionKey_object
 global dict_class
 global foundation_send, foundation_write_log, foundation_unsupported
@@ -63,6 +64,7 @@ dd dict_export-$$, dict_class-$$, dict_meta_export-$$, dict_meta-$$
 dd error_export-$$, error_class-$$, error_meta_export-$$, error_meta-$$
 dd exception_export-$$, exception_class-$$, exception_meta_export-$$, exception_meta-$$
 dd handle_export-$$, handle_class-$$, handle_meta_export-$$, handle_meta-$$
+dd manager_export-$$, manager_class-$$, manager_meta_export-$$, manager_meta-$$
 foundation_keys key_export
 exports_end:
 inset_name: db '_NSInsetRect',0
@@ -255,6 +257,8 @@ assertion_meta_export: db '_OBJC_METACLASS_$_NSAssertionHandler',0
 assertion_name equ assertion_export + 14
 foundation_class assertion, 16, assertion_methods, assertion_class_methods
 assertion_object: dq assertion_class, 0  ; one synchronous guest thread, no thread dictionary
+section .rodata
+align 8, db 0
 assertion_methods:
     dd 24, 2
     dq method_sel, method_type, foundation_assert_method_stub
@@ -265,6 +269,7 @@ assertion_class_methods:
 current_sel: db 'currentHandler',0
 method_sel: db 'handleFailureInMethod:object:file:lineNumber:description:',0
 function_sel: db 'handleFailureInFunction:file:lineNumber:description:',0
+section .provider
 current_handler:
     lea rax,[assertion_object]
     ret
@@ -329,11 +334,28 @@ handle_export: db '_OBJC_CLASS_$_NSFileHandle',0
 handle_meta_export: db '_OBJC_METACLASS_$_NSFileHandle',0
 handle_name equ handle_export + 14
 foundation_class handle, 16, handle_methods, handle_class_methods
+manager_export: db '_OBJC_CLASS_$_NSFileManager',0
+manager_meta_export: db '_OBJC_METACLASS_$_NSFileManager',0
+manager_name equ manager_export + 14
+foundation_class manager, 8, manager_methods, manager_class_methods
 times 4088-($-$$) db 0
 dd provider_image_size
 db 'FND3'
 
 section .rodata
+align 8, db 0
+manager_object: dq manager_class
+manager_class_methods: dd 24, 1
+    dq default_manager_sel, object_type, default_manager
+manager_methods: dd 24, 4
+    dq exists_sel, path_bool_type, manager_exists
+    dq writable_sel, path_bool_type, manager_writable
+    dq retain_sel, object_type, string_self
+    dq release_sel, void_type, string_self
+default_manager_sel: db 'defaultManager',0
+exists_sel: db 'fileExistsAtPath:',0
+writable_sel: db 'isWritableFileAtPath:',0
+path_bool_type: db 'c24@0:8@16',0
 align 8, db 0
 handle_methods: dd 24, 4
     dq fd_sel, fd_type, handle_fd
@@ -429,6 +451,17 @@ newline_sel: db 'newlineCharacterSet',0
 whitespace_newline_sel: db 'whitespaceAndNewlineCharacterSet',0
 
 section .text
+default_manager:
+    lea rax,[manager_object]
+    ret
+manager_exists:
+    mov rdi,rdx
+    xor esi,esi                 ; F_OK
+    jmp manager_access
+manager_writable:
+    mov rdi,rdx
+    mov esi,2                   ; W_OK
+    jmp manager_access
 handle_fd:
     mov eax,[rdi+8]
     test eax,eax

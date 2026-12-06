@@ -567,6 +567,19 @@ sed -n '/^space> darwinrun handle$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pr
   "${handle_lines[@]}" "${handle_lines[@]}" 'space> halt')
 echo 'PASS: Foundation file handles share guest descriptors; close and reuse preserve independent reads'
 
+cp "$SPACE_DIR/fixtures/darwin-file-manager/file-manager.macho" "$bundle/Contents/MacOS/Reader"
+for selected in Data Omitted; do
+  expected=data; other=omitted
+  if [[ $selected = Omitted ]]; then expected=omitted; other=data; fi
+  run_linked "file-manager-$expected" "$bundle" \
+    "darwinrun manager $expected\ndarwinrun manager $other\ndarwinrun manager $expected\n" \
+    "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" --bundle-resource "$selected"
+  manager_lines=("space> darwinrun manager $expected" 'NSFileManager: PASS' 'darwin: process exit 0')
+  sed -n '/^space> darwinrun manager /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    "${manager_lines[@]}" "space> darwinrun manager $other" 'darwin: process exit 2' "${manager_lines[@]}" 'space> halt')
+done
+echo 'PASS: NSFileManager follows the selected resource, directory permissions and POSIX create/unlink/recreate modes'
+
 cp "$SPACE_DIR/fixtures/darwin-seek/seek.macho" "$bundle/Contents/MacOS/Reader"
 cp "$SPACE_DIR/fixtures/darwin-seek/Data" "$bundle/Contents/Resources/Data"
 run_linked bundle-seek "$bundle" "darwinrun seek $resources/Data\n" "$libsystem" --bundle-resource Data

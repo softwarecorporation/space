@@ -397,6 +397,10 @@ through the existing Darwin `open` gate. The object owns that descriptor until
 explicit `closeFile` or activation teardown; a repeated close does nothing.
 Closing a borrowed stream or asking a closed handle for its descriptor stops
 the guest. There is no general close-on-deallocation or separate handle table.
+NSFileManager's default instance holds no file state. Its existence and
+writability queries use the guest's existing `access` call with `F_OK` and
+`W_OK`, respectively. A query neither opens a descriptor nor grants access;
+subsequent file operations still check the current name and permissions.
 Foundation likewise maps a valid packaged libobjc for its `_NSLog` export.
 Without libobjc, binding `_NSLog` fails before entry; the Foundation geometry
 functions still work. Logging uses the existing capability-checked stderr write.

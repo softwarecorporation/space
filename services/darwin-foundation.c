@@ -121,6 +121,21 @@ static const char *utf8(const void *string, size_t *length)
     return bytes;
 }
 
+static const char *path_bytes(const void *path)
+{
+    if (!path) return NULL;
+    size_t length;
+    const char *bytes = utf8(path, &length);
+    for (size_t i = 0; i < length; ++i) if (!bytes[i]) return NULL;
+    return bytes;
+}
+
+signed char manager_access(const void *path, int mode)
+{
+    const char *bytes = path_bytes(path);
+    return bytes && !bundle_access((const uint8_t *)bytes, mode);
+}
+
 /* Zero is an unopened or closed handle. Only stdout, stderr and files
  * opened by the guest's read-only factory are represented here. */
 struct file_handle { const void *isa; int fd; };
@@ -134,10 +149,8 @@ static void close_fd(int fd)
 struct file_handle *handle_open(const void *cls, const void *sel, const void *path)
 {
     (void)sel;
-    if (!path) return NULL;
-    size_t length;
-    const char *bytes = utf8(path, &length);
-    for (size_t i = 0; i < length; ++i) if (!bytes[i]) return NULL;
+    const char *bytes = path_bytes(path);
+    if (!bytes) return NULL;
     int (*open_file)(const char *, int) = libsystem_lookup("_open", sizeof "_open");
     if (!open_file) foundation_unsupported();
     int fd = open_file(bytes, 0);

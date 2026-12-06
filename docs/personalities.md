@@ -539,7 +539,15 @@ The [SDK client](../fixtures/darwin-file-handle/) uses the returned descriptors
 to write to both streams and independently read two opens of a selected file.
 An unselected sibling returns nil. Closing an old handle twice does not close
 its replacement. This does not launch tasks or redirect another process's I/O.
-Lookup 68, `_OBJC_CLASS_$_NSFileManager` in Foundation (ordinal 2), returns no address. Space reports
+Lookup 68 resolves `NSFileManager` in Foundation (ordinal 2). Sparkle sends
+`defaultManager`, `fileExistsAtPath:` and `isWritableFileAtPath:`. The
+[file manager client](../fixtures/darwin-file-manager/) distinguishes a
+selected read-only resource from its omitted sibling and observes `/tmp`
+creation, mode and unlink through the same singleton. This does not implement
+Sparkle's separate requests for file attributes or removal through Foundation.
+Lookup 69, `_OBJC_CLASS_$_NSFont` in AppKit (ordinal 1), returns no address.
+Sparkle references `systemFontSize` and `monospacedDigitSystemFontOfSize:weight:`.
+Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.
