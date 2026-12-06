@@ -599,8 +599,20 @@ the lifetime of ordinary instances. Guest arrays inherit `count` and indexed
 reads from `NSArray`, hold up to 16 elements, and have no autorelease pool.
 Removing at `count` terminates the client with status 127 rather than raising
 the catchable `NSRangeException` provided by macOS.
-Signed Sparkle's next unresolved import is lookup 75, `_OBJC_CLASS_$_NSMutableCharacterSet`
-at Foundation ordinal 2. Space reports
+Lookup 75 resolves `NSMutableCharacterSet` at Foundation ordinal 2. To filter
+a version for use in a filename, Sparkle adds `.-()` to the alphanumerics,
+inverts the set and trims the ends of the version string. The [SDK client](../fixtures/darwin-mutable-character-set/)
+checks this sequence, including independent sets and snapshots. On both macOS
+and Space, `! (1.2/#beta-7) ?` becomes `(1.2/#beta-7)`; interior characters survive.
+Scalar membership and UTF-16 trimming differ: a set containing 🚀 does not
+contain its individual surrogate units, so trimming `🚀A🚀` with it leaves it unchanged.
+The [alphanumeric table](../fixtures/darwin-character-set/README.md#alphanumeric-membership-data)
+matches macOS 27.2 membership through U+10FFFF. Guest sets support up to 64
+individual exceptions to the built-in groups. Factory and trim inputs are
+bounded to 4,095 UTF-8 bytes; a trimmed copy cannot contain an interior NUL.
+`bitmapRepresentation` remains unsupported. No kernel or loader change was needed.
+Signed Sparkle's next unresolved import is lookup 76, `_OBJC_CLASS_$_NSMutableData`
+at CoreFoundation ordinal 13. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

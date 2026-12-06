@@ -12,6 +12,8 @@ extern foundation_string_from_selector
 extern foundation_assert_function, foundation_assert_method
 extern byte_count_string
 extern provider_image_size, charset_member
+extern charset_from_string, charset_builtin, charset_union, charset_invert, string_trim, string_unit
+global charset_class, mutable_charset_class
 extern dictionary_create, dictionary_lookup
 extern mutable_array_create, mutable_array_add, mutable_array_remove, mutable_array_retain, mutable_array_release
 extern error_init, error_create, error_description
@@ -75,9 +77,8 @@ foundation_keys key_export
 dd signature_export-$$, signature_class-$$, signature_meta_export-$$, signature_meta-$$
 dd invocation_export-$$, invocation_class-$$, invocation_meta_export-$$, invocation_meta-$$
 dd mutable_array_export-$$, mutable_array_class-$$, mutable_array_meta_export-$$, mutable_array_meta-$$
+dd mutable_charset_export-$$, mutable_charset_class-$$, mutable_charset_meta_export-$$, mutable_charset_meta-$$
 exports_end:
-times 0x1ac-($-$$) db 0
-inset: jmp inset_impl
 
 ; NSRect is a 32-byte aggregate: input on stack, result via hidden pointer.
 ; Unlike CGRectInset, NSInsetRect preserves negative result extents.
@@ -128,6 +129,13 @@ signature_name equ signature_export + 14
 inset_name: db '_NSInsetRect',0
 log_name: db '_NSLog',0
 times 0x3e0-($-$$) db 0         ; retain the following Foundation header layout
+; Export names, targets and the name-bound NSInsetRect thunk stay in page one.
+; Move private selectors and IMPs to the body rather than moving old classes.
+inset: jmp inset_impl
+mutable_charset_export: db '_OBJC_CLASS_$_NSMutableCharacterSet',0
+mutable_charset_meta_export: db '_OBJC_METACLASS_$_NSMutableCharacterSet',0
+mutable_charset_name equ mutable_charset_export + 14
+foundation_class mutable_charset, 16, mutable_charset_methods, 0, charset_class, charset_meta, 16
 section .rodata
 align 8, db 0
 bundle_methods:
@@ -138,7 +146,7 @@ bundle_class_methods:
     dd 24, 1
     dq main_sel, object_type, main_bundle
 string_methods:
-    dd 24, 7
+    dd 24, 9
     dq utf8_sel, bytes_type, string_bytes
     dq length_sel, length_type, string_length
     dq description_sel, object_type, string_self
@@ -146,7 +154,8 @@ string_methods:
     dq zone_copy_sel, zone_type, immutable_self
     dq retain_sel, object_type, immutable_self
     dq release_sel, void_type, immutable_self
-section .provider
+    dq unit_sel, unit_type, string_unit
+    dq trim_sel, lookup_type, string_trim
 bundle_name equ bundle_export + 14 ; public name after _OBJC_CLASS_$_
 string_name equ string_export + 14
 path_sel: db 'executablePath',0
@@ -159,7 +168,11 @@ description_sel: db 'description',0
 byte_length_sel: db 'lengthOfBytesUsingEncoding:',0
 zone_copy_sel: db 'copyWithZone:',0
 release_sel: db 'release',0
+unit_sel: db 'characterAtIndex:',0
+unit_type: db 'S24@0:8Q16',0
+trim_sel: db 'stringByTrimmingCharactersInSet:',0
 
+section .text
 main_bundle:
     lea rax,[bundle_object]
     ret
@@ -189,10 +202,7 @@ immutable_self:
 string_self:
     mov rax,rdi
     ret
-string_byte_length: jmp byte_length_impl
-string_length: jmp length_impl
-section .text
-byte_length_impl:
+string_byte_length:
     cmp rdx,4                   ; NSUTF8StringEncoding
     jne foundation_unsupported
     call string_bytes
@@ -205,7 +215,7 @@ byte_length_impl:
 .done:
     sub rax,rdx
     ret
-length_impl:
+string_length:
     mov rdx,[rdi+8]
     xor eax,eax
     test rdx,rdx
@@ -230,7 +240,7 @@ length_impl:
 
 ; Keep pointer slots and objects naturally aligned without padding each name.
 section .provider
-align 8, db 0
+times 0x4d0-($-$$) db 0         ; keep all exported key slots and following objects fixed
 %macro key_object 1-2
     %1 %+ _slot: dq %1 %+ _object
     %1 %+ _object: dq string_class, %1 %+ _value
@@ -510,16 +520,39 @@ subscript_sel: db 'objectForKeyedSubscript:',0
 lookup_type: db '@24@0:8@16',0
 retain_sel: db 'retain',0
 align 8, db 0
-charset_methods: dd 24, 2
+mutable_charset_methods: dd 24, 1
+    dq union_sel, set_object_type, charset_union
+charset_methods: dd 24, 5
     dq short_member_sel, short_member_type, charset_short_member
     dq long_member_sel, long_member_type, charset_member
-charset_class_methods: dd 24, 3
+    dq invert_sel, object_type, charset_invert
+    dq retain_sel, object_type, string_self
+    dq release_sel, void_type, string_self
+charset_class_methods: dd 24, 5
     dq whitespace_sel, object_type, get_spaces
     dq newline_sel, object_type, get_newlines
     dq whitespace_newline_sel, object_type, get_spaces_newlines
-spaces: dq charset_class, 1
-newlines: dq charset_class, 2
-spaces_newlines: dq charset_class, 3
+    dq alphanumeric_sel, object_type, get_alphanumeric
+    dq chars_sel, lookup_type, charset_from_string
+; Immutable singletons need only the set_data prefix (no exceptions).
+%macro builtin_set 2
+align 8, db 0
+%1: dq charset_class, %%data
+%%data: dd %2, 0
+section .text
+get_ %+ %1:
+    lea rdx,[%1]
+    jmp charset_builtin
+section .rodata
+%endmacro
+builtin_set spaces, 1
+builtin_set newlines, 2
+builtin_set spaces_newlines, 3
+builtin_set alphanumeric, 4
+alphanumeric_sel: db 'alphanumericCharacterSet',0
+chars_sel: db 'characterSetWithCharactersInString:',0
+union_sel: db 'formUnionWithCharacterSet:',0
+invert_sel: db 'invertedSet',0
 short_member_sel: db 'characterIsMember:',0
 long_member_sel: db 'longCharacterIsMember:',0
 short_member_type: db 'c20@0:8S16',0
@@ -568,15 +601,6 @@ error_info:
 charset_short_member:
     movzx edx,dx
     jmp charset_member
-get_spaces:
-    lea rax,[spaces]
-    ret
-get_newlines:
-    lea rax,[newlines]
-    ret
-get_spaces_newlines:
-    lea rax,[spaces_newlines]
-    ret
 foundation_send:
     mov r11d,0x50003ff0         ; libobjc's fixed guest dispatch trampoline
     jmp r11

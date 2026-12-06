@@ -117,25 +117,22 @@ void invocation_invoke(const struct invocation *call, const void *sel)
 struct name_string { const void *isa; const char *bytes; };
 extern const struct name_string *executable_path(const void *bundle);
 
-static const void *copy_string(const char *text, size_t size) /* size includes NUL */
+static void *guest_malloc(size_t n)
 {
-    struct name_string *result = (void *)foundation_send(string_class, alloc_sel);
     void *(*allocate)(size_t) = libsystem_lookup("_malloc", sizeof "_malloc");
-    if (!result || !allocate) return NULL;
-    char *bytes = allocate(size);
-    if (!bytes) return NULL;
-    for (size_t i = 0; i < size; i++) bytes[i] = text[i];
-    result->bytes = bytes; /* immutable until the launch's object arena and heap reset */
-    return result;
+    return allocate ? allocate(n) : NULL;
 }
 
-/* Foundation includes U+200B in whitespace, unlike Unicode White_Space. */
-signed char charset_member(const uintptr_t *set, const void *sel, uint32_t c)
+static const void *copy_string(const char *text, size_t length)
 {
-    (void)sel;
-    if ((set[1] & 1) && (c == 9 || c == 0x20 || c == 0xa0 || c == 0x1680 ||
-            (c >= 0x2000 && c <= 0x200b) || c == 0x202f || c == 0x205f || c == 0x3000)) return 1;
-    return (set[1] & 2) && ((c >= 10 && c <= 13) || c == 0x85 || c == 0x2028 || c == 0x2029);
+    struct name_string *result = (void *)foundation_send(string_class, alloc_sel);
+    if (!result) return NULL;
+    char *bytes = guest_malloc(length + 1);
+    if (!bytes) return NULL;
+    for (size_t i = 0; i < length; i++) bytes[i] = text[i];
+    bytes[length] = 0;
+    result->bytes = bytes; /* immutable until the launch's object arena and heap reset */
+    return result;
 }
 
 /* Default file style, en_US: bytes and KB use integers, MB one decimal,
@@ -173,7 +170,7 @@ const void *byte_count_string(int pad, int64_t count)
     }
     while ((*p++ = *suffix++)) {}
 
-    return copy_string(text, p - text);
+    return copy_string(text, p - text - 1);
 }
 
 static const void *name_string(const char *name)
@@ -225,6 +222,200 @@ static const char *utf8(const void *string, size_t *length)
     const char *bytes = (const char *)foundation_send(string, utf8_sel);
     if (!bytes) foundation_unsupported();
     return bytes;
+}
+
+/* Length-delimited: U+0000 is a scalar, not an end marker. Never replace bad
+ * bytes, accept overlong encodings, or split a surrogate pair during trim. */
+static uint32_t next_scalar(const char *bytes, size_t n, size_t *i)
+{
+    uint32_t c = (uint8_t)bytes[(*i)++];
+    if (c < 0x80) return c;
+    if (c < 0xc2 || c > 0xf4) foundation_unsupported();
+    unsigned tails = c < 0xe0 ? 1 : c < 0xf0 ? 2 : 3;
+    if (tails > n - *i) foundation_unsupported();
+    c &= 0x3f >> tails;
+    for (unsigned j = 0; j < tails; ++j) {
+        uint8_t b = bytes[(*i)++];
+        if ((b & 0xc0) != 0x80) foundation_unsupported();
+        c = (c << 6) | (b & 0x3f);
+    }
+    if ((tails == 2 && c < 0x800) || (tails == 3 && c < 0x10000) ||
+        (c >= 0xd800 && c <= 0xdfff) || c > 0x10ffff) foundation_unsupported();
+    return c;
+}
+
+static uint16_t high_surrogate(uint32_t c) { return 0xd800 + ((c - 0x10000) >> 10); }
+static uint16_t low_surrogate(uint32_t c) { return 0xdc00 + (c & 0x3ff); }
+
+uint16_t string_unit(const struct name_string *s, const void *sel, size_t index)
+{
+    (void)sel;
+    if (s->isa != string_class) foundation_unsupported(); /* CF overrides this method */
+    size_t n;
+    const char *bytes = utf8(s, &n);
+    for (size_t i = 0; i < n;) {
+        uint32_t c = next_scalar(bytes, n, &i);
+        if (c > 0xffff) {
+            if (!index--) return high_surrogate(c);
+            c = low_surrogate(c);
+        }
+        if (!index--) return c;
+    }
+    foundation_unsupported();
+}
+
+extern __attribute__((visibility("hidden"))) const char charset_class[], mutable_charset_class[];
+enum { spaces = 1, newlines = 2, alnum = 4, other = 8, all = 15, max_exceptions = 64 };
+/* Four disjoint base groups plus scalars whose membership differs from their
+ * group. Complement flips the mask; union only needs to revisit exceptions. */
+struct set_data { uint32_t groups, count, exceptions[max_exceptions]; };
+struct charset { const void *isa; struct set_data *data; };
+_Static_assert(sizeof(struct charset) == 16 && offsetof(struct set_data, exceptions) == 8,
+               "NSCharacterSet ABI and immutable singleton prefixes");
+
+static const uint32_t alphanumeric_ranges[][2] = {
+#include "darwin-alphanumeric.inc"
+};
+
+static int alphanumeric(uint32_t c)
+{
+    size_t lo = 0, hi = sizeof alphanumeric_ranges / sizeof *alphanumeric_ranges;
+    while (lo < hi) {
+        size_t m = (lo + hi) / 2;
+        if (c < alphanumeric_ranges[m][0]) hi = m;
+        else if (c > alphanumeric_ranges[m][1]) lo = m + 1;
+        else return 1;
+    }
+    return 0;
+}
+
+static int base_member(unsigned groups, uint32_t c)
+{
+    /* Foundation includes U+200B in whitespace, unlike Unicode White_Space. */
+    if (c == 9 || c == 0x20 || c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200b) ||
+        c == 0x202f || c == 0x205f || c == 0x3000) return !!(groups & spaces);
+    if ((c >= 10 && c <= 13) || c == 0x85 || c == 0x2028 || c == 0x2029) return !!(groups & newlines);
+    if (!(groups & (alnum | other))) return 0;
+    return !!(groups & (alphanumeric(c) ? alnum : other));
+}
+
+static const struct set_data *set_data(const struct charset *s)
+{
+    if (!s || (s->isa != charset_class && s->isa != mutable_charset_class) || !s->data ||
+        s->data->groups > all || s->data->count > max_exceptions) foundation_unsupported();
+    return s->data;
+}
+
+static int has_exception(const struct set_data *s, uint32_t c)
+{
+    for (unsigned i = 0; i < s->count; ++i) if (s->exceptions[i] == c) return 1;
+    return 0;
+}
+
+static int member(const struct set_data *s, uint32_t c)
+{
+    return base_member(s->groups, c) ^ has_exception(s, c);
+}
+
+signed char charset_member(const struct charset *s, const void *sel, uint32_t c)
+{
+    (void)sel;
+    const struct set_data *d = set_data(s);
+    return c <= 0x10ffff && member(d, c);
+}
+
+static void add_exception(struct set_data *s, uint32_t c)
+{
+    if (has_exception(s, c)) return;
+    if (s->count == max_exceptions) foundation_unsupported();
+    s->exceptions[s->count++] = c;
+}
+
+static void assign_set(struct set_data *dest, const struct set_data *src)
+{
+    dest->groups = src->groups;
+    dest->count = src->count;
+    for (unsigned i = 0; i < src->count; ++i) dest->exceptions[i] = src->exceptions[i];
+}
+
+static struct charset *new_set(const void *cls, const struct set_data *src)
+{
+    if (cls != charset_class && cls != mutable_charset_class) foundation_unsupported();
+    struct charset *s = (void *)foundation_send(cls, alloc_sel);
+    if (!s || !(s->data = guest_malloc(sizeof *s->data))) foundation_unsupported();
+    assign_set(s->data, src);
+    return s;
+}
+
+const struct charset *charset_builtin(const void *cls, const void *sel, const struct charset *s)
+{
+    (void)sel;
+    return cls == charset_class ? s : new_set(cls, s->data);
+}
+
+struct charset *charset_from_string(const void *cls, const void *sel, const void *string)
+{
+    (void)sel;
+    size_t n;
+    const char *bytes = utf8(string, &n);
+    if (n > 4095) foundation_unsupported();
+    struct set_data d;
+    d.groups = d.count = 0;
+    for (size_t i = 0; i < n;) add_exception(&d, next_scalar(bytes, n, &i));
+    return new_set(cls, &d);
+}
+
+struct charset *charset_invert(const struct charset *s, const void *sel)
+{
+    (void)sel;
+    struct charset *inverse = new_set(charset_class, set_data(s));
+    inverse->data->groups ^= all;
+    return inverse;
+}
+
+void charset_union(struct charset *s, const void *sel, const struct charset *arg)
+{
+    (void)sel;
+    const struct set_data *a = set_data(s), *b = set_data(arg);
+    if (s->isa != mutable_charset_class) foundation_unsupported();
+    struct set_data result;
+    result.groups = a->groups | b->groups;
+    result.count = 0;
+    for (unsigned i = 0; i < a->count + b->count; ++i) {
+        uint32_t c = i < a->count ? a->exceptions[i] : b->exceptions[i - a->count];
+        if (base_member(result.groups, c) != (member(a, c) || member(b, c))) add_exception(&result, c);
+    }
+    assign_set(s->data, &result);
+}
+
+const void *string_trim(const void *string, const void *sel, const struct charset *s)
+{
+    (void)sel;
+    size_t n;
+    const char *bytes = utf8(string, &n);
+    if (n > 4095) foundation_unsupported();
+    const struct set_data *d = set_data(s);
+    size_t first = n, end = n;
+    for (size_t i = 0; i < n;) {
+        size_t start = i;
+        uint32_t c = next_scalar(bytes, n, &i);
+        /* NSString tests UTF-16 units here, not longCharacterIsMember:.
+         * These sets cannot specify isolated surrogates. Refuse a split pair
+         * if that representation ever changes: it has no valid UTF-8 slice. */
+        int trim = member(d, c > 0xffff ? high_surrogate(c) : c);
+        if (c > 0xffff && trim != member(d, low_surrogate(c))) foundation_unsupported();
+        if (!trim) {
+            if (first == n) first = start;
+            end = i;
+        }
+    }
+    if (!first && end == n) return string;
+    /* The provider's copied NSString stores NUL-terminated UTF-8, not an
+     * explicit length. Refuse a retained interior NUL instead of truncating. */
+    for (size_t i = first; i < end; ++i) if (!bytes[i]) foundation_unsupported();
+    const void *result = copy_string(bytes + first, end - first);
+    if (!result) foundation_unsupported();
+    return result;
 }
 
 static const char *path_bytes(const void *path)
@@ -330,7 +521,7 @@ const void *bundle_resource_path(const void *bundle, const void *sel, const void
         }
     }
     query[used] = 0;
-    return bundle_access((const uint8_t *)query, 0) ? NULL : copy_string(query, used + 1);
+    return bundle_access((const uint8_t *)query, 0) ? NULL : copy_string(query, used);
 }
 
 extern __attribute__((visibility("hidden"))) const char mutable_array_class[];

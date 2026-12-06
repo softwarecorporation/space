@@ -5,3 +5,14 @@
 `check` queries every UTF-16 code unit, compares the two membership selectors at boundaries and samples all supplementary planes. `exhaustive` also queries every supplementary code point with `longCharacterIsMember:`. `unsupported` sends `hasMemberInPlane:`; on Space the guest must exit 127 before printing its return marker. The foreign-syscall gate compares `check` output with the macOS transcript both before and after that refusal.
 
 To reproduce the Mach-O, run `bash fixtures/darwin-character-set/rebuild.sh /path/to/MacOSX10.12.sdk output-directory` with Clang and LLD 19 and the [pinned SDK](../darwin-appkit/README.md#rebuild-and-inspect). The script compares the rebuilt bytes with the checked-in executable.
+
+## Alphanumeric membership data
+
+The guest's [alphanumeric ranges](../../services/darwin-alphanumeric.inc) are the membership reported by Foundation on macOS 27.2 (26B123), not a locale-sensitive C library predicate. The [dumper](dump-alphanumeric.m) queries every code point through U+10FFFF and emits 824 disjoint inclusive ranges. Reproduce the comparison on that macOS version from the repository root:
+
+```sh
+xcrun clang -framework Foundation fixtures/darwin-character-set/dump-alphanumeric.m -o "$TMPDIR/dump-alphanumeric"
+"$TMPDIR/dump-alphanumeric" | cmp - services/darwin-alphanumeric.inc
+```
+
+Building and running Space uses the checked-in table; it does not require macOS.

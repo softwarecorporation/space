@@ -576,6 +576,14 @@ sed -n '/^space> darwinrun sets check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - 
   echo 'space> darwinrun sets check'; cat "$charset/character-ranges.txt"; printf '%s\n' 'darwin: process exit 0' 'space> halt')
 echo 'PASS: whitespace and newline membership matches macOS before and after a refused selector'
 
+run_linked mutable-charset "$SPACE_DIR/fixtures/darwin-mutable-character-set/mutable-character-set.macho" \
+  'darwinrun sets check\ndarwinrun sets unsupported\ndarwinrun sets check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+set_ok=('space> darwinrun sets check' 'NSMutableCharacterSet: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun sets check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${set_ok[@]}" 'space> darwinrun sets unsupported' 'NSMutableCharacterSet: sending bitmapRepresentation' \
+  'darwin: process exit 127' "${set_ok[@]}" 'space> halt')
+echo 'PASS: independent mutable character sets, inverted snapshots and Unicode string trimming'
+
 run_linked literal-strings "$SPACE_DIR/fixtures/darwin-constant-strings/constant-strings.macho" \
   'darwinrun literals\ndarwinrun literals cache-limit\ndarwinrun literals cache-limit reverse\ndarwinrun literals out-of-range\ndarwinrun literals\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
