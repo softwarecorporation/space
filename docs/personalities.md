@@ -523,7 +523,13 @@ selectors, and a retained NSData after the input arrays are overwritten. This
 subset compares string keys by counted UTF-8, copies keys, retains values and
 keeps the dictionary alive until activation teardown. It does not implement
 arbitrary key equality, enumeration, mutation or CFDictionary bridging.
-Lookup 65, Foundation ordinal 2's `_OBJC_CLASS_$_NSError`, returns no address. Space reports
+Lookup 65 resolves `NSError` in Foundation (ordinal 2). Sparkle sends
+`errorWithDomain:code:userInfo:`. The [SDK error client](../fixtures/darwin-nserror/)
+uses the factory and initializer, reads each error's signed code, domain and
+user info, and retrieves a caller-supplied localized description. Space does
+not generate missing descriptions, run localization providers or attempt
+recovery. Lookup 66, `_OBJC_CLASS_$_NSException` in CoreFoundation (ordinal
+13), returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

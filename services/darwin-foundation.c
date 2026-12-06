@@ -182,6 +182,36 @@ struct dictionary *dictionary_create(const void *cls, const void *sel, const voi
     return dict;
 }
 
+/* LP64 NSError.h: the reserved pointer precedes the signed code. */
+struct error { const void *isa, *reserved; int64_t code; const void *domain, *info; };
+extern __attribute__((visibility("hidden"))) const char NSLocalizedDescriptionKey_object[];
+
+struct error *error_init(struct error *error, const void *sel, const void *domain, int64_t code, const void *info)
+{
+    (void)sel;
+    if (!domain) foundation_unsupported();
+    error->domain = (void *)foundation_send(domain, "copyWithZone:", NULL);
+    error->code = code;
+    error->info = info ? (void *)foundation_send(info, "copyWithZone:", NULL)
+                       : dictionary_create(dict_class, NULL, NULL, NULL, 0);
+    return error->domain && error->info ? error : NULL;
+}
+
+const void *error_create(const void *cls, const void *sel, const void *domain, int64_t code, const void *info)
+{
+    (void)sel;
+    void *object = (void *)foundation_send(cls, alloc_sel);
+    return (void *)foundation_send(object, "initWithDomain:code:userInfo:", domain, code, info);
+}
+
+const void *error_description(const struct error *error, const void *sel)
+{
+    (void)sel;
+    const void *text = (void *)foundation_send(error->info, "objectForKey:", NSLocalizedDescriptionKey_object);
+    if (!text) foundation_unsupported(); /* no localized domain/code fallback */
+    return text;
+}
+
 static const char *image_selector(const char *header, const char *query, size_t n, const char *found)
 {
     const char *cmd = header + 32;

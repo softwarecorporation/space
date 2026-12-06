@@ -13,6 +13,8 @@ extern foundation_assert_function, foundation_assert_method
 extern byte_count_string
 extern provider_image_size, charset_member
 extern dictionary_create, dictionary_lookup
+extern error_init, error_create, error_description
+global NSLocalizedDescriptionKey_object
 global dict_class
 global foundation_send, foundation_write_log, foundation_unsupported
 global empty_paths, local_paths, applications_path
@@ -56,6 +58,7 @@ dd formatter_export-$$, formatter_class-$$, formatter_meta_export-$$, formatter_
 dd count_export-$$, count_class-$$, count_meta_export-$$, count_meta-$$
 dd charset_export-$$, charset_class-$$, charset_meta_export-$$, charset_meta-$$
 dd dict_export-$$, dict_class-$$, dict_meta_export-$$, dict_meta-$$
+dd error_export-$$, error_class-$$, error_meta_export-$$, error_meta-$$
 foundation_keys key_export
 exports_end:
 inset_name: db '_NSInsetRect',0
@@ -310,11 +313,35 @@ dict_export: db '_OBJC_CLASS_$_NSDictionary',0
 dict_meta_export: db '_OBJC_METACLASS_$_NSDictionary',0
 dict_name equ dict_export + 14
 foundation_class dict, 24, dict_methods, dict_class_methods
+error_export: db '_OBJC_CLASS_$_NSError',0
+error_meta_export: db '_OBJC_METACLASS_$_NSError',0
+error_name equ error_export + 14
+foundation_class error, 40, error_methods, error_class_methods
 times 4088-($-$$) db 0
 dd provider_image_size
 db 'FND3'
 
 section .rodata
+align 8, db 0
+error_methods: dd 24, 8
+    dq init_error_sel, make_error_type, error_init
+    dq domain_sel, object_type, error_domain
+    dq code_sel, code_type, error_code
+    dq info_sel, object_type, error_info
+    dq message_sel, object_type, error_description
+    dq zone_copy_sel, zone_type, string_self
+    dq retain_sel, object_type, string_self
+    dq release_sel, void_type, string_self
+error_class_methods: dd 24, 1
+    dq make_error_sel, make_error_type, error_create
+init_error_sel: db 'initWithDomain:code:userInfo:',0
+make_error_sel: db 'errorWithDomain:code:userInfo:',0
+make_error_type: db '@40@0:8@16q24@32',0
+domain_sel: db 'domain',0
+code_sel: db 'code',0
+code_type: db 'q16@0:8',0
+info_sel: db 'userInfo',0
+message_sel: db 'localizedDescription',0
 align 8, db 0
 dict_methods: dd 24, 6
     dq count_sel, length_type, array_count
@@ -351,6 +378,15 @@ newline_sel: db 'newlineCharacterSet',0
 whitespace_newline_sel: db 'whitespaceAndNewlineCharacterSet',0
 
 section .text
+error_code:
+    mov rax,[rdi+16]
+    ret
+error_domain:
+    mov rax,[rdi+24]
+    ret
+error_info:
+    mov rax,[rdi+32]
+    ret
 charset_short_member:
     movzx edx,dx
     jmp charset_member

@@ -385,6 +385,10 @@ Immutable NSDictionary instances use the guest object allocator and keep a
 table of copied string keys and retained values in the existing libSystem
 heap. Both live until activation teardown; releasing a dictionary does not
 reclaim individual pairs. There is no CFDictionary bridge.
+NSError uses the same object arena. Each instance holds a signed LP64 code,
+a copied domain and copied user info (an empty dictionary for nil). These
+guest objects live until teardown; an NSError is not a kernel error or a new
+exception mechanism.
 Foundation likewise maps a valid packaged libobjc for its `_NSLog` export.
 Without libobjc, binding `_NSLog` fails before entry; the Foundation geometry
 functions still work. Logging uses the existing capability-checked stderr write.
