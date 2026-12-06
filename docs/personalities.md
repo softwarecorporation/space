@@ -533,8 +533,13 @@ Sparkle uses `+[NSException raise:format:]`. The [SDK exception client](../fixtu
 reads distinct exceptions' names, reasons and user info, then tests the
 formatted raise in a separate activation. Space writes the reason through
 guest stderr and exits 127; there is no Objective-C catch, unwinding or
-stack trace. Lookup 67, `_OBJC_CLASS_$_NSFileHandle` in Foundation (ordinal
-2), returns no address. Space reports
+stack trace. Lookup 67 resolves `NSFileHandle` in Foundation (ordinal 2).
+Sparkle requests standard output, standard error and a read handle for a path.
+The [SDK client](../fixtures/darwin-file-handle/) uses the returned descriptors
+to write to both streams and independently read two opens of a selected file.
+An unselected sibling returns nil. Closing an old handle twice does not close
+its replacement. This does not launch tasks or redirect another process's I/O.
+Lookup 68, `_OBJC_CLASS_$_NSFileManager` in Foundation (ordinal 2), returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

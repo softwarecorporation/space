@@ -392,6 +392,11 @@ exception mechanism.
 NSException also lives in the guest arena. It copies the name and reason and
 retains user info; nil reason or user info remains nil. Raising one ends the
 activation after a bounded diagnostic, without creating a kernel trap or handler.
+NSFileHandle borrows standard descriptors 1 and 2 and opens read handles
+through the existing Darwin `open` gate. The object owns that descriptor until
+explicit `closeFile` or activation teardown; a repeated close does nothing.
+Closing a borrowed stream or asking a closed handle for its descriptor stops
+the guest. There is no general close-on-deallocation or separate handle table.
 Foundation likewise maps a valid packaged libobjc for its `_NSLog` export.
 Without libobjc, binding `_NSLog` fails before entry; the Foundation geometry
 functions still work. Logging uses the existing capability-checked stderr write.

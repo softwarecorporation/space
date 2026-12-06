@@ -15,6 +15,7 @@ extern provider_image_size, charset_member
 extern dictionary_create, dictionary_lookup
 extern error_init, error_create, error_description
 extern exception_init, exception_create, exception_raise, exception_raise_format
+extern handle_open, handle_close
 global NSLocalizedDescriptionKey_object
 global dict_class
 global foundation_send, foundation_write_log, foundation_unsupported
@@ -61,6 +62,7 @@ dd charset_export-$$, charset_class-$$, charset_meta_export-$$, charset_meta-$$
 dd dict_export-$$, dict_class-$$, dict_meta_export-$$, dict_meta-$$
 dd error_export-$$, error_class-$$, error_meta_export-$$, error_meta-$$
 dd exception_export-$$, exception_class-$$, exception_meta_export-$$, exception_meta-$$
+dd handle_export-$$, handle_class-$$, handle_meta_export-$$, handle_meta-$$
 foundation_keys key_export
 exports_end:
 inset_name: db '_NSInsetRect',0
@@ -323,11 +325,33 @@ exception_export: db '_OBJC_CLASS_$_NSException',0
 exception_meta_export: db '_OBJC_METACLASS_$_NSException',0
 exception_name equ exception_export + 14
 foundation_class exception, 40, exception_methods, exception_class_methods
+handle_export: db '_OBJC_CLASS_$_NSFileHandle',0
+handle_meta_export: db '_OBJC_METACLASS_$_NSFileHandle',0
+handle_name equ handle_export + 14
+foundation_class handle, 16, handle_methods, handle_class_methods
 times 4088-($-$$) db 0
 dd provider_image_size
 db 'FND3'
 
 section .rodata
+align 8, db 0
+handle_methods: dd 24, 4
+    dq fd_sel, fd_type, handle_fd
+    dq close_sel, void_type, handle_close
+    dq retain_sel, object_type, string_self
+    dq release_sel, void_type, string_self
+handle_class_methods: dd 24, 3
+    dq reading_sel, lookup_type, handle_open
+    dq stdout_sel, object_type, handle_stdout
+    dq stderr_sel, object_type, handle_stderr
+stdout_object: dq handle_class, 1
+stderr_object: dq handle_class, 2
+fd_sel: db 'fileDescriptor',0
+fd_type: db 'i16@0:8',0
+close_sel: db 'closeFile',0
+reading_sel: db 'fileHandleForReadingAtPath:',0
+stdout_sel: db 'fileHandleWithStandardOutput',0
+stderr_sel: db 'fileHandleWithStandardError',0
 align 8, db 0
 exception_methods: dd 24, 8
     dq exception_init_sel, exception_init_type, exception_init
@@ -405,6 +429,17 @@ newline_sel: db 'newlineCharacterSet',0
 whitespace_newline_sel: db 'whitespaceAndNewlineCharacterSet',0
 
 section .text
+handle_fd:
+    mov eax,[rdi+8]
+    test eax,eax
+    jz foundation_unsupported
+    ret
+handle_stdout:
+    lea rax,[stdout_object]
+    ret
+handle_stderr:
+    lea rax,[stderr_object]
+    ret
 exception_get_name:
     mov rax,[rdi+8]
     ret

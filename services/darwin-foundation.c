@@ -121,6 +121,42 @@ static const char *utf8(const void *string, size_t *length)
     return bytes;
 }
 
+/* Zero is an unopened or closed handle. Only stdout, stderr and files
+ * opened by the guest's read-only factory are represented here. */
+struct file_handle { const void *isa; int fd; };
+
+static void close_fd(int fd)
+{
+    int (*close_file)(int) = libsystem_lookup("_close", sizeof "_close");
+    if (!close_file || close_file(fd) < 0) foundation_unsupported();
+}
+
+struct file_handle *handle_open(const void *cls, const void *sel, const void *path)
+{
+    (void)sel;
+    if (!path) return NULL;
+    size_t length;
+    const char *bytes = utf8(path, &length);
+    for (size_t i = 0; i < length; ++i) if (!bytes[i]) return NULL;
+    int (*open_file)(const char *, int) = libsystem_lookup("_open", sizeof "_open");
+    if (!open_file) foundation_unsupported();
+    int fd = open_file(bytes, 0);
+    if (fd < 0) return NULL;
+    struct file_handle *h = (void *)foundation_send(cls, alloc_sel);
+    if (h) h->fd = fd;
+    else close_fd(fd);
+    return h;
+}
+
+void handle_close(struct file_handle *h, const void *sel)
+{
+    (void)sel;
+    if (!h->fd) return;
+    if (h->fd < 3) foundation_unsupported(); /* borrowed standard stream */
+    close_fd(h->fd);
+    h->fd = 0;
+}
+
 /* The loader has inspected both immutable Mach headers, command sizes and
  * file-backed section extents. In __TEXT, header + file offset is the guest VA
  * for the fixed executable and for its slid framework. */

@@ -559,6 +559,14 @@ run_linked bundle-files "$bundle" "darwinrun read $resource $resources/Data $res
 grep -A2 -xF d57318df "$SERIAL_LOG" | cmp - <(printf 'd57318df\n4f9f2cab\ndarwin: process exit 0\n')
 echo 'PASS: distinct bundle files have independent bytes; unselected sibling and writes denied'
 
+cp "$SPACE_DIR/fixtures/darwin-file-handle/file-handle.macho" "$bundle/Contents/MacOS/Reader"
+run_linked file-handle "$bundle" 'darwinrun handle\ndarwinrun handle\n' \
+  "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" --bundle-resource Data
+handle_lines=('space> darwinrun handle' 'NSFileHandle: stdout' 'NSFileHandle: stderr' 'darwin: process exit 0')
+sed -n '/^space> darwinrun handle$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${handle_lines[@]}" "${handle_lines[@]}" 'space> halt')
+echo 'PASS: Foundation file handles share guest descriptors; close and reuse preserve independent reads'
+
 cp "$SPACE_DIR/fixtures/darwin-seek/seek.macho" "$bundle/Contents/MacOS/Reader"
 cp "$SPACE_DIR/fixtures/darwin-seek/Data" "$bundle/Contents/Resources/Data"
 run_linked bundle-seek "$bundle" "darwinrun seek $resources/Data\n" "$libsystem" --bundle-resource Data
