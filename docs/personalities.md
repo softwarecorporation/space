@@ -315,8 +315,9 @@ checks that a wrong-type read leaves its output untouched. This implements no
 `AXUIElement` operations and cannot read or move another app's windows.
 
 The [CFData client](../fixtures/darwin-cfdata/README.md) retains copied bytes
-while reusing other slots. This subset supports 0–32 bytes and the default
-allocator; it cannot hold Spectacle's keyboard layout. The [Security client](../fixtures/darwin-security/README.md)
+while reusing other slots. Up to 32 bytes fit inline. Larger copies use the
+existing guest heap and can fail for lack of space. Only the default allocator
+is supported. The [Security client](../fixtures/darwin-security/README.md)
 digests empty data and `abc` through the SDK's synchronous transform API,
 after releasing the original inputs. The [guest provider](../services/darwin-security/README.md)
 implements SHA-1 with Mbed TLS. It does not verify signatures, decide trust,
@@ -550,15 +551,22 @@ font size and a regular-weight font with equal-width digits. The [SDK font
 client](../fixtures/darwin-font/) gets the same point sizes on macOS and Space.
 On Space it measures the bundled SpaceSans face: at 25 points each digit
 advances 17 points, `I` advances 9 and `H` advances 16.5. No text is drawn.
-Lookup 70, `_OBJC_CLASS_$_NSImage` in AppKit (ordinal 1), returns no address.
+Lookup 70 resolves `_OBJC_CLASS_$_NSImage` in AppKit (ordinal 1).
 The icon-loading code looks up `CFBundleIconFile`, sends `pathForResource:ofType:`
-with `icns` or nil, then tries `-[NSImage initWithContentsOfFile:]`. Of those
-three operations, only the main bundle's exact resource-path lookup is implemented.
+with `icns` or nil, then tries `-[NSImage initWithContentsOfFile:]`. The main
+bundle's resource-path lookup works; `objectForInfoDictionaryKey:` does not.
 The [SDK client](../fixtures/darwin-resource-path/) resolves and opens selected
 resources on Space and macOS. A separate guest probe resolved and read the
 original `Spectacle.icns` (1,310,404 bytes, FNV-1a `73496a99`); omitting it
-from the package made the lookup return nil. This reads bytes, not image pixels.
-Even with the icon selected, Space reports
+from the package made the lookup return nil. An [NSImage SDK client](../fixtures/darwin-image/)
+checks the decoded 16×16 RGBA pixels of two classic `is32`/`s8mk` icon pairs
+through `TIFFRepresentation`. With Spectacle's original icon, all 1,024 guest
+RGBA bytes matched macOS `iconutil`'s 16×16 output (SHA-256
+`4268642b14550b5964b0db3bf4bdb449d0f4024b8bf38700dd69e71cab113537`).
+Space exposes only that representation and reports 16×16 points; native AppKit
+reports 512×512 points for the full ten-representation icon. This does not draw it.
+Signed Sparkle's next unresolved import is lookup 71, `_OBJC_CLASS_$_NSInputStream`
+at CoreFoundation ordinal 13. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

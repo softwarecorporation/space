@@ -40,11 +40,12 @@ var darwin-library-va: [Int] = [
   0x50000000, 0x50001000, 0x50002000, 0x50003000, 0x50004000, 0x50005000,
   0x50006000, 0x500d0000, 0x50008000, 0x50009000, 0x5000a000, 0x5000b000,
   0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000, 0x500be000, 0x500bf000, 0x500c0000]
-var darwin-library-rx-pages: [Int] = [1,1,16,1,1,0,1,16,0,1,0,1,64,1,1,16,64,16,16,1,1,16]
+var darwin-library-rx-pages: [Int] = [1,1,16,1,16,0,1,16,0,1,0,1,64,1,1,16,64,16,16,1,1,16]
 
 fn darwin-provider-body-va(idx: Int) -> Int {
-  // Foundation's historical header is followed by libobjc, not free address space.
+  // The historical header pages are adjacent to libobjc and private instance data.
   if idx == DARWIN-FOUNDATION { return 0x500e0000 }
+  if idx == DARWIN-APPKIT { return 0x500f0000 }
   return darwin-library-va[idx] + 4096
 }
 
@@ -133,6 +134,10 @@ fn darwin-load-provider(idx: Int) -> Int {
       if required < 8192 { return 0 }
     }
     if size != required { return 0 }
+  }
+  if idx == DARWIN-APPKIT {
+    if memcmp(page + 4060, "AKT2", 4) != 0 { if size != 4096 { return 0 } }
+    else if size < 8192 || load32(page + 4056) != size { return 0 }
   }
   store64(row, page)
   store32(row + 12, size)
@@ -237,6 +242,10 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
   // Do not pull an Objective-C runtime into C-only CoreFoundation packages.
   let cf = load64(darwin-provider-rows + DARWIN-COREFOUNDATION * 16)
   let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
+  let appkit = darwin-provider-rows + DARWIN-APPKIT * 16
+  if load32(appkit + 12) > 4096 && (load32(objc + 4092) & 32) == 0 {
+    serial-write-cstr(port, "darwin: libobjc cannot read AppKit body metadata\n"); return 0
+  }
   if load64(darwin-provider-rows + DARWIN-APPKIT * 16) != 0 || (cf != 0 && objc != 0) {
     darwin-load-provider(DARWIN-FOUNDATION)
   }
@@ -477,10 +486,12 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
         for i in 1..(load32(row + 12) / 4096) {
           domain-map-user-code(domain, darwin-provider-body-va(idx) + (i - 1) * 4096, page + i * 4096)
         }
-        if idx == DARWIN-FOUNDATION && memcmp(page + 4092, "FND3", 4) == 0 {
+        if (idx == DARWIN-FOUNDATION && memcmp(page + 4092, "FND3", 4) == 0) || (idx == DARWIN-APPKIT && load32(row + 12) > 4096) {
+          let slot = darwin-app-path + 4064
+          if idx == DARWIN-APPKIT { slot = slot - 8 }
           let body = darwin-provider-body-va(idx)
-          store32(darwin-app-path + 4064, body)
-          store32(darwin-app-path + 4068, body + load32(row + 12) - 4096)
+          store32(slot, body)
+          store32(slot + 4, body + load32(row + 12) - 4096)
         }
         store32(darwin-app-path + 3840 + idx * 4, va)
         store64(darwin-app-path + 4088, load64(darwin-app-path + 4088) | (1 << idx))

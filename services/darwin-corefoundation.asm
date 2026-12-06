@@ -3,7 +3,7 @@ bits 64
 section .provider progbits alloc exec nowrite align=16
 %include "darwin-objc-root-layout.inc"
 extern literal_length, literal_unit, literal_utf8, literal_get_cstring, literal_byte_length
-extern data_create, array_create
+extern data_create, data_free, array_create
 extern date_create, date_seconds, date_interval
 extern prefs_copy, prefs_set
 extern cf_cstring_ptr, cf_copy_cstring
@@ -193,7 +193,7 @@ ref_tag:
     je .done
     cmp eax,CF_DATA_TYPE_ID
     jne .invalid
-    cmp dword [rdx+CF_DATA_LEN],CF_DATA_CAP
+    cmp dword [rdx+CF_DATA_LEN],3840 ; largest possible run in the libSystem heap
     jbe .done
 .invalid:
     xor eax,eax
@@ -222,13 +222,24 @@ retain:
     ret
 
 release:
+    jmp release_slot
+section .text
+release_slot:
     call ref_tag
     test eax,eax
     jz .done
     dec qword [rdx+AX_REFS]         ; zero also returns the slot to the pool
+    jnz .done
+    cmp eax,CF_DATA_TYPE_ID
+    jne .done
+    cmp dword [rdx+CF_DATA_LEN],CF_DATA_CAP
+    jbe .done
+    mov rdi,[rdi+8]
+    jmp data_free
 .done:
     ret
 
+section .provider
 type_id:
     call ref_tag
     test eax,eax
@@ -275,6 +286,10 @@ data_ptr:
     cmp eax,CF_DATA_TYPE_ID
     jne data_invalid
     lea rax,[rdi+8]
+    cmp dword [rdx+CF_DATA_LEN],CF_DATA_CAP
+    jbe .done
+    mov rax,[rax]                 ; the same field holds the large copy's pointer
+.done:
     ret
 
 data_len:

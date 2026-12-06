@@ -1,26 +1,8 @@
 #include "../darwin-cf-slot.h"
+#include "../darwin-libsystem-lookup.h"
 #include "mbedtls/sha1.h"
 
 extern const void *const kSecDigestSHA1, *const kSecTransformInputAttributeName;
-
-/* Bind by exact name (including NUL), only within CF's first RX page. */
-static void *cf_export(const char *name, size_t size)
-{
-    const char *page = (const char *)0x500d0000;
-    const uint32_t *words = (const uint32_t *)page;
-    for (size_t i = 0; i < 8; i++) if (page[i] != "SPDYLIB1"[i]) return NULL;
-    uint32_t count = words[3];
-    if (words[2] || count > (4096 - 16) / 8) return NULL;
-    for (uint32_t i = 0; i < count; i++) {
-        uint32_t key = words[4 + 2*i], entry = words[5 + 2*i];
-        if (key > 4096 - size || entry >= 4096) continue;
-        size_t j = 0;
-        while (j < size && page[key + j] == name[j]) ++j;
-        if (j == size) return (void *)(page + entry);
-    }
-    return NULL;
-}
-#define CF(name) cf_export("_" #name, sizeof("_" #name))
 
 unsigned long SecDigestTransformGetTypeID(void) { return digest_tag; }
 

@@ -268,6 +268,9 @@ Domains are separate page-table trees. Two regimes exist today:
   AppKit view frames and WebKit's legacy WebView delegate slots also live
   in guest objects. They do not allocate compositor surfaces, render web
   content or subscribe the delegate to Space input.
+  AppKit's classic ICNS reader opens files through guest descriptors, decodes
+  one 16×16 representation at CPL3 and returns its TIFF bytes through NSData.
+  Reading client pixels does not give that process a display surface.
   The Darwin binder resolves a bundled Mach-O dylib by its import ordinal
   and export trie. One binder processes classic fixups for both executables
   and dylibs, using the importing image's own ordinals. Dylib code stays

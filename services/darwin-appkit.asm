@@ -1,9 +1,11 @@
-; Static x86_64 ObjC2 provider. The loader maps this page RX and supplies a
-; separate, initially zeroed RW/NX state page for each synchronous launch.
+; Static x86_64 ObjC2 provider. Header and body are RX; the historical page
+; after the header remains private RW/NX instance storage, not body code.
 bits 64
-org 0x50004000
+section .provider progbits alloc exec nowrite align=16
 default rel
 %include "darwin-objc-root-layout.inc"
+extern image_init_file, image_tiff, image_size, image_retain, image_release
+extern provider_image_size
 APP_INSTANCE equ 0x50005000     ; isa, then a non-retaining delegate pointer
 APP_GLOBAL equ APP_INSTANCE+24  ; after libobjc's cursor, before its arena at +32
 VIEW_FRAME equ 8                ; isa only in the bounded NSResponder base
@@ -22,6 +24,7 @@ dd recycle_name-$$, recycle_slot-$$
 dd power_off_name-$$, power_off_slot-$$
 dd regular_weight_name-$$, regular_weight-$$
 dd font_export-$$, font_class-$$, font_meta_export-$$, font_meta-$$
+dd image_export-$$, image_class-$$, image_meta_export-$$, image_meta-$$
 exports_end:
 global_export: db '_NSApp',0
 app_name:     db 'NSApplication',0
@@ -49,12 +52,15 @@ size_types:       db 'v32@0:8{CGSize=dd}16',0
 align 8, db 0
 %1_class: dq %1_meta, %2, 0, 0, %1_ro
 %1_meta:  dq DARWIN_ROOT_META, %3, 0, 0, %1_meta_ro
+section .rodata
+align 8, db 0
 %1_ro:
     dd 0, 8, %4, 0              ; flags, instanceStart, instanceSize, reserved
     dq 0, %1_name, %5, 0, 0, 0, 0
 %1_meta_ro:
     dd 1, 40, 40, 0             ; RO_META
     dq 0, %1_name, %6, 0, 0, 0, 0
+section .provider
 %endmacro
 appkit_class responder, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 0, 0
 appkit_class app, responder_class, responder_meta, 16, instance_methods, class_methods
@@ -106,6 +112,10 @@ set_delegate:
 %endmacro
 
 appkit_class font, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 16, font_methods, font_class_methods
+image_export: db '_OBJC_CLASS_$_NSImage',0
+image_meta_export: db '_OBJC_METACLASS_$_NSImage',0
+image_name equ image_export+14
+appkit_class image, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 24, image_methods, 0
 font_metrics: incbin 'tabular-advances.bin' ; u16 units/em, then widths indexed by glyph ID
 font_glyph_count equ ($-font_metrics)/2-1
 
@@ -318,11 +328,27 @@ active_string: dq DARWIN_STRING_CLASS, active_name+1
 terminate_string: dq DARWIN_STRING_CLASS, terminate_name+1
 recycle_string: dq DARWIN_STRING_CLASS, recycle_value
 power_off_string: dq DARWIN_STRING_CLASS, power_off_name+1
+times 0xfd8-($-$$) db 0
+dd provider_image_size
+db 'AKT2'
 ; The binder requires Foundation for this trailing table, not for all of AppKit.
-times 0xfe0-($-$$) db 0
 power_off_slot: dq power_off_string
 recycle_slot: dq recycle_string
 active_slot: dq active_string
 terminate_slot: dq terminate_string
 
 times 4096-($-$$) db 0
+
+section .rodata
+align 8, db 0
+image_methods: dd 24,5
+    dq image_file_sel, image_file_type, image_init_file
+    dq tiff_sel, object_types, image_tiff
+    dq image_size_sel, image_size_type, image_size
+    dq retain_sel, object_types, image_retain
+    dq release_sel, void_type, image_release
+image_file_sel: db 'initWithContentsOfFile:',0
+image_file_type: db '@24@0:8@16',0
+tiff_sel: db 'TIFFRepresentation',0
+image_size_sel: db 'size',0
+image_size_type: db '{CGSize=dd}16@0:8',0

@@ -8,7 +8,10 @@ enum { slot_base = 0x50008000, data_tag = 0x43464431, array_tag = 0x43464131,
        date_tag = 0x44415431, max_input = 32, max_values = 6 };
 struct item_set { uint32_t count; void *items; };
 struct inline_string { const void *isa; char bytes[40]; };
-struct inline_data { const void *isa; uint8_t bytes[max_input]; };
+struct inline_data {
+    const void *isa;
+    union { uint8_t bytes[max_input]; uint8_t *heap; }; /* heap only when length > max_input */
+};
 struct inline_date { const void *isa; double seconds; };
 struct preference { const struct literal *key, *app; const void *value; };
 struct slot {

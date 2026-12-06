@@ -9,6 +9,4 @@ clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -fno-objc-arc \
     -O2 -Wall -Wextra -Werror -c "$here/appkit.m" -o "$out/appkit.o"
 ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
     "$out/appkit.o" -framework AppKit -lobjc -lSystem -o "$out/appkit.macho"
-source "$here/../../scripts/darwin-providers.sh"
-build_darwin_appkit "$out"
 cmp "$out/appkit.macho" "$here/appkit.macho"

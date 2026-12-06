@@ -15,6 +15,8 @@ LF and exits 0. On a failed check it returns the following status instead:
 | 6 | Each of 256 three-byte temporary data objects preserves its payload and is distinct from the retained object. Each is released before creating the next. |
 | 7 | The retained data still contains its original bytes after releasing the AXValue and all temporary data objects. |
 | 8 | Writing the success line failed. |
+| 9–10, 15 | Two 1,920-byte copies failed to preserve independent contents across source mutation, retention, release and reuse. |
+| 11–14 | Space's `bounded` invocation checks that a full libSystem heap refuses another large copy without consuming a slot, inline data still fits, and the heap becomes reusable on final release. |
 
 ## Rebuild and inspect
 
@@ -27,9 +29,9 @@ bash fixtures/darwin-cfdata/rebuild.sh "$work/apple-sdks/MacOSX10.12.sdk" "$work
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/cfdata/cfdata.macho"
 ```
 
-The script compares the result byte-for-byte with `cfdata.macho` (13,184 bytes;
-SHA-256 `df606bd2d833ef8b69e92b81618e29e3aed45492e8fd25a13500ea7c5d7d4632`).
+The script compares the result byte-for-byte with `cfdata.macho` (17,456 bytes;
+SHA-256 `1d7d49dc737b816f8c5e58bd64db3db306780b3ede0f3f6170111b6b532a9eaf`).
 The binary imports `AXValueCreate`, `AXValueGetTypeID`, and `AXValueGetValue`
 from ApplicationServices; `CFDataCreate`, `CFDataGetBytePtr`, `CFDataGetLength`,
 `CFDataGetTypeID`, `CFGetTypeID`, `CFRetain`, and `CFRelease` from
-CoreFoundation; and `puts` and `dyld_stub_binder` from libSystem.
+CoreFoundation; and `malloc`, `free`, `memcpy`, `strcmp`, `puts` and `dyld_stub_binder` from libSystem.

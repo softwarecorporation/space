@@ -150,7 +150,7 @@ denied (`SCI: DENIED unresolved import ...`) and boot continues — see
 
 Boot records 20–42 are **not SCI**. They carry a selected Mach-O executable
 (20), the Darwin libSystem startup page (21), and optional CoreGraphics (22),
-libobjc (24), AppKit (27), ApplicationServices (28), Carbon (30), CoreServices
+libobjc (24), ApplicationServices (28), Carbon (30), CoreServices
 (31), QuartzCore (33) and IOKit (35) pages. Those libraries are each one
 4096-byte `SPDYLIB1` page. Foundation (23) keeps its header, export names and
 export targets in the page at `0x50002000`. Class and metaclass imports require
@@ -163,6 +163,13 @@ Objective-C metadata and method implementations there. The loader writes the
 mapped body start and exclusive end as two u32s at launch-page offsets 4064
 and 4068. If libobjc is selected, its feature mask must include bit 2 (`4`)
 to read this range. The body has no separate import ordinal, selection bit or grant.
+AppKit (27) keeps its export table and exported classes at `0x50004000`.
+`AKT2` at header offset 4060 selects a split image: the u32 at 4056 must equal
+the complete 2–16 page record length. Without the marker, only the historical
+single page is valid. The body maps RX at `0x500f0000`, leaving the adjoining
+instance page RW/NX. Libobjc feature bit 5 (`32`) permits reads of method
+metadata and IMPs inside the mapped AppKit body. The two u32s at launch-page
+offsets 4056 and 4060 give its start and exclusive end, zero if absent.
 CoreFoundation (29) uses
 1–16 RX pages at `0x500d0000` (bit 7). Its Objective-C metadata and method
 entry points remain in the header page; an entry point can jump to body code
@@ -416,7 +423,10 @@ CFArray, dates, file URLs, UUIDs, owned ASCII strings, Security digest transform
 and empty Authorization Services objects. Owned strings, data and dates expose
 their isa at slot offset 16. Libobjc accepts such receivers only with bit 7
 set and the corresponding live tag at the slot boundary. CFData and NSData
-share one reference, count and byte copy (up to 32 bytes at offset 24).
+share one reference, count and byte copy. At offset 24 the slot holds up to
+32 bytes inline, or a pointer to a longer copy in libSystem's existing private
+heap. The final release frees that allocation. The digest input limit remains
+32 bytes independently of the data object's length.
 The NSData class and metaclass bind in CoreFoundation; these imports require
 libobjc feature bit 3 (`8`). C-only CFData still needs no Objective-C provider.
 The NSDate class and metaclass likewise bind in CoreFoundation with libobjc

@@ -1,5 +1,6 @@
 #include "darwin-cf-slot.h"
 #include "darwin-fsref.h"
+#include "darwin-libsystem-lookup.h"
 #include <cpuid.h>
 
 /* Both CPUID and RDRAND execute at CPL3. Unavailable entropy is a creation
@@ -47,16 +48,40 @@ uint8_t url_get_path(const struct slot *s, uint8_t resolve, uint8_t *buffer, lon
     return 1;
 }
 
+static uint8_t *data_alloc(size_t length)
+{
+    /* A CF-only activation need not have mapped libSystem. */
+    if (!(*(const uint64_t *)0x4ffffff8 & 1)) return NULL;
+    void *(*allocate)(size_t) = libsystem_lookup("_malloc", sizeof "_malloc");
+    return allocate && libsystem_lookup("_free", sizeof "_free") ? allocate(length) : NULL;
+}
+
 extern const char data_class[] __attribute__((visibility("hidden")));
 struct inline_data *data_create(const void *allocator, const uint8_t *bytes, long length)
 {
-    if (allocator || (unsigned long)length > max_input || (length && !bytes)) return NULL;
+    if (allocator || (unsigned long)length > INT32_MAX || (length && !bytes)) return NULL;
     struct slot *s = take_slot(data_tag);
     if (!s) return NULL;
+    uint8_t *dest = s->data.bytes;
+    if ((size_t)length > sizeof s->data.bytes) {
+        dest = data_alloc(length);
+        if (!dest) {
+            s->refs = 0;
+            return NULL;
+        }
+        s->data.heap = dest;
+    }
     s->data.isa = data_class;
     s->length = (int32_t)length;
-    for (long i = 0; i < length; i++) s->data.bytes[i] = bytes[i];
+    for (long i = 0; i < length; i++) dest[i] = bytes[i];
     return &s->data;
+}
+
+/* Creation checked _free in the immutable provider before allocating. */
+void data_free(void *bytes)
+{
+    void (*deallocate)(void *) = libsystem_lookup("_free", sizeof "_free");
+    deallocate(bytes);
 }
 
 struct array_callbacks { long version; void (*retain)(void), (*release)(void), (*describe)(void), (*equal)(void); };

@@ -33,8 +33,8 @@ returns the indicated status:
 
 ## Provider boundary
 
-[darwin-appkit.asm](../../services/darwin-appkit.asm) has a 4096-byte RX page
-at `0x50004000`. Its `SPDYLIB1` header has no startup entry. It exports the
+[darwin-appkit.asm](../../services/darwin-appkit.asm) keeps its RX header
+at `0x50004000` and its RX body at `0x500f0000`. Its `SPDYLIB1` header has no startup entry. It exports the
 `NSApplication` class and metaclass as well as `NSResponder` and `NSView`.
 `NSApplication` inherits from `NSResponder`, which inherits from libobjc's
 `NSObject`. The instance methods `-delegate` and `-setDelegate:` and the
@@ -53,7 +53,7 @@ ownership guarantee.
 
 ## Rebuild and inspect
 
-Use Clang and LLD 19.1.7, NASM, and the macOS 10.12 SDK at revision
+Use Clang and LLD 19.1.7 and the macOS 10.12 SDK at revision
 `041600eda65c6a668f66cb7d56b7d1da3e8bcc93`. Starting with the [sparse SDK
 checkout for ppt](../darwin-cli/README.md#rebuild-and-check), run:
 

@@ -597,6 +597,17 @@ for mode in atlas cover; do
 done
 echo 'PASS: main-bundle lookups preserve distinct selected resource paths and bytes; omitted names and wrong extensions return nil'
 
+image_fixture="$SPACE_DIR/fixtures/darwin-image"
+cp "$image_fixture/image.macho" "$bundle/Contents/MacOS/Reader"
+python3 "$image_fixture/resources.py" "$bundle/Contents/Resources"
+run_linked image "$bundle" 'darwinrun image\ndarwinrun image\n' \
+  "${foundation[@]}" "27:$BUILD_DIR/appkit.bin" "29:$BUILD_DIR/corefoundation.bin" \
+  --bundle-resource First.icns --bundle-resource Second.icns --bundle-resource Broken.icns
+image_lines=('space> darwinrun image' 'NSImage: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun image$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${image_lines[@]}" "${image_lines[@]}" 'space> halt')
+echo 'PASS: classic NSImage icon pixels, independent TIFF data, missing and malformed files'
+
 cp "$SPACE_DIR/fixtures/darwin-seek/seek.macho" "$bundle/Contents/MacOS/Reader"
 cp "$SPACE_DIR/fixtures/darwin-seek/Data" "$bundle/Contents/Resources/Data"
 run_linked bundle-seek "$bundle" "darwinrun seek $resources/Data\n" "$libsystem" --bundle-resource Data
@@ -777,7 +788,7 @@ sed -n '/^space> darwinrun axvalue$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(p
   'space> darwinrun axvalue' 'AXValue: PASS' 'darwin: process exit 0' 'space> halt')
 echo 'PASS: AXValue payloads and lifetime; ApplicationServices window-level lookup requires CoreGraphics'
 
-run_linked cfdata "$SPACE_DIR/fixtures/darwin-cfdata/cfdata.macho" 'darwinrun data\ndarwinrun data\n' \
+run_linked cfdata "$SPACE_DIR/fixtures/darwin-cfdata/cfdata.macho" 'darwinrun data bounded\ndarwinrun data\n' \
   "$libsystem" "28:$BUILD_DIR/applicationservices.bin" "29:$BUILD_DIR/corefoundation.bin"
 grep -E '^CFData:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'CFData: PASS' 'darwin: process exit 0' 'CFData: PASS' 'darwin: process exit 0')

@@ -274,6 +274,13 @@ image_span:
     cmp rax,r11
     jae .bundled
 .provider:
+    ; Loader-provided, disjoint ranges. Neither spans the private state pages.
+    cmp eax,[abs BODY_BEGIN-8]
+    jb .foundation
+    mov ecx,[abs BODY_END-8]
+    sub rcx,rax
+    ja .rx
+.foundation:
     cmp eax,[abs BODY_BEGIN]
     jb .headers
     mov ecx,[abs BODY_END]
@@ -377,4 +384,4 @@ times 0xfe8-($-$$) db 0
 times 0xff0-($-$$) db 0
     jmp msg_send
 times 4092-($-$$) db 0
-dd 31                           ; categories, class names, RX body metadata, bridged data and dates
+dd 63                           ; bit 5: accept the split AppKit body range

@@ -12,12 +12,17 @@ map_at.argtypes = P, c.c_size_t, c.c_int, c.c_int, c.c_int, L
 map_at.restype = P
 
 
-def load(path, base, limit):
+def map_image(path, base, limit):
     with open(path, "rb") as f:
         image = f.read()
         assert 0 < len(image) <= limit and len(image) % 4096 == 0
         assert map_at(base, len(image), mmap.PROT_READ | mmap.PROT_EXEC,
                       mmap.MAP_PRIVATE, f.fileno(), 0) == base
+    return image
+
+
+def load(path, base, limit):
+    image = map_image(path, base, limit)
     magic, version, count = struct.unpack_from("<8sII", image)
     end = 16 + 8 * count
     assert magic == b"SPDYLIB1" and version == 0 and end <= 4096
@@ -64,6 +69,24 @@ retain = c.CFUNCTYPE(P, P)(cf["_CFRetain"])
 release = c.CFUNCTYPE(None, P)(cf["_CFRelease"])
 
 assert tag == 0x53445431 and tag != data_tag
+# CF alone has no heap provider. With libSystem, the same 33-byte value
+# is valid immutable data but is not an accepted digest input.
+rw = mmap.PROT_READ | mmap.PROT_WRITE
+anon = mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS
+assert map_at(0x4ffff000, 4096, rw, anon, -1, 0) == 0x4ffff000
+payload = bytes(range(33))
+assert not data(None, payload, len(payload))
+if len(sys.argv) == 4:
+    map_image(sys.argv[3], 0x50000000, 4096)
+    assert map_at(0x60010000, 4096, rw, anon, -1, 0) == 0x60010000
+    U.from_address(0x4ffffff8).value = 1
+    oversized = data(None, payload, len(payload))
+    t = create(sha1, 20, None)
+    assert oversized and t and length(oversized) == len(payload)
+    assert not assign(t, key, oversized, None) and not execute(t, None)
+    release(oversized)
+    release(t)
+
 error = P(0x1234)
 for alg, n, err in [(None, 0, None), (key, 20, None), (sha1, -1, None), (sha1, 19, None),
                     (sha1, 1 << 32, None), (sha1, 160, None), (sha1, 20, c.byref(error))]:
