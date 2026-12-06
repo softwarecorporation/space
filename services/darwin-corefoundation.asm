@@ -9,6 +9,10 @@ extern prefs_copy, prefs_set
 extern cf_cstring_ptr, cf_copy_cstring
 extern url_from_ref, url_get_path, url_copy_property
 extern uuid_create, uuid_string
+extern stream_create, stream_open, stream_read, stream_close, stream_status, stream_available, stream_destroy
+extern stream_get_error
+extern provider_image_size
+global input_stream_class
 global literal_unsupported, literal_class, owned_class, retain, release, bool_true, bool_false
 global data_class, date_class, type_id
 global alias_string, directory_string
@@ -38,6 +42,12 @@ dd data_export-$$, data_class-$$, data_meta_export-$$, data_meta-$$
 dd date_export-$$, date_class-$$, date_meta_export-$$, date_meta-$$
 dd date_create_name-$$, date_create_stub-$$, date_seconds_name-$$, date_seconds_stub-$$
 dd date_type_name-$$, date_type-$$
+dd stream_export-$$, stream_class-$$, stream_meta_export-$$, stream_meta-$$
+dd input_stream_export-$$, input_stream_class-$$, input_stream_meta_export-$$, input_stream_meta-$$
+dd stream_open_name-$$, stream_open_stub-$$, stream_read_name-$$, stream_read_stub-$$
+dd stream_close_name-$$, stream_close_stub-$$, stream_status_name-$$, stream_status_stub-$$
+dd stream_available_name-$$, stream_available_stub-$$, stream_type_name-$$, stream_type-$$
+dd stream_error_name-$$, stream_get_error_stub-$$
 exports_end:
 uuid_string_name: db '_CFUUIDCreateString',0
 uuid_create_name: db '_CFUUIDCreate',0
@@ -136,6 +146,7 @@ bool_value:
 
 %include "darwin-axvalue.inc"
 CF_DATE_TYPE_ID equ 0x44415431
+CF_READ_STREAM_TYPE_ID equ 0x52445331
 
 ; Compare identities without following caller pointers. SC's six strings
 ; exist only when its provider is mapped; the Booleans belong to this page.
@@ -191,6 +202,8 @@ ref_tag:
     je .done
     cmp eax,CF_DATE_TYPE_ID
     je .done
+    cmp eax,CF_READ_STREAM_TYPE_ID
+    je .done
     cmp eax,CF_DATA_TYPE_ID
     jne .invalid
     cmp dword [rdx+CF_DATA_LEN],3840 ; largest possible run in the libSystem heap
@@ -230,6 +243,8 @@ release_slot:
     jz .done
     dec qword [rdx+AX_REFS]         ; zero also returns the slot to the pool
     jnz .done
+    cmp eax,CF_READ_STREAM_TYPE_ID
+    je stream_destroy
     cmp eax,CF_DATA_TYPE_ID
     jne .done
     cmp dword [rdx+CF_DATA_LEN],CF_DATA_CAP
@@ -317,12 +332,14 @@ data_type_id:
 align 8, db 0
 literal_class: dq literal_meta, DARWIN_STRING_CLASS, 0, 0, literal_ro
 literal_meta: dq DARWIN_ROOT_META, DARWIN_STRING_META, 0, 0, literal_meta_ro
+owned_class: dq owned_meta, DARWIN_STRING_CLASS, 0, 0, owned_ro
+owned_meta: dq DARWIN_ROOT_META, DARWIN_STRING_META, 0, 0, owned_meta_ro
+section .rodata
+align 8, db 0
 literal_ro: dd 0, 8, 32, 0
     dq 0, literal_name, methods, 0, 0, 0, 0
 literal_meta_ro: dd 1, 40, 40, 0
     dq 0, literal_name, 0, 0, 0, 0, 0
-owned_class: dq owned_meta, DARWIN_STRING_CLASS, 0, 0, owned_ro
-owned_meta: dq DARWIN_ROOT_META, DARWIN_STRING_META, 0, 0, owned_meta_ro
 owned_ro: dd 0, 8, 48, 0
     dq 0, owned_name, owned_methods, 0, 0, 0, 0
 owned_meta_ro: dd 1, 40, 40, 0
@@ -363,6 +380,7 @@ cstring_type: db 'c40@0:8*16Q24Q32',0
 byte_length_sel: db 'lengthOfBytesUsingEncoding:',0
 byte_length_type: db 'Q24@0:8Q16',0
 
+section .provider
 literal_self:
     mov rax,rdi                 ; a compiler literal lives for the whole launch
     ret
@@ -372,7 +390,7 @@ literal_unsupported:
     syscall
     ud2
 
-; The binder and libobjc accept entries only in the provider header page.
+; Imported C symbols resolve within the provider header page.
 %macro header_entry 1
 %1_stub: jmp %1
 %endmacro
@@ -482,3 +500,71 @@ date_at_ref:
 header_entry date_create
 header_entry date_seconds
 header_entry date_interval
+
+stream_export: db '_OBJC_CLASS_$_'
+stream_name: db 'NSStream',0
+stream_meta_export: db '_OBJC_METACLASS_$_NSStream',0
+input_stream_export: db '_OBJC_CLASS_$_'
+input_stream_name: db 'NSInputStream',0
+input_stream_meta_export: db '_OBJC_METACLASS_$_NSInputStream',0
+stream_open_name: db '_CFReadStreamOpen',0
+stream_close_name: db '_CFReadStreamClose',0
+stream_read_name: db '_CFReadStreamRead',0
+stream_status_name: db '_CFReadStreamGetStatus',0
+stream_available_name: db '_CFReadStreamHasBytesAvailable',0
+stream_error_name: db '_CFReadStreamGetError',0
+stream_type_name: db '_CFReadStreamGetTypeID',0
+stream_type:
+    mov eax,CF_READ_STREAM_TYPE_ID
+    ret
+header_entry stream_open
+header_entry stream_read
+header_entry stream_close
+header_entry stream_status
+header_entry stream_available
+header_entry stream_get_error
+align 8, db 0
+stream_class: dq stream_meta, DARWIN_ROOT_CLASS, 0, 0, stream_ro
+stream_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, stream_meta_ro
+input_stream_class: dq input_stream_meta, stream_class, 0, 0, input_stream_ro
+input_stream_meta: dq DARWIN_ROOT_META, stream_meta, 0, 0, input_stream_meta_ro
+times 4088-($-$$) db 0
+dd provider_image_size
+db 'CFR2'
+
+section .rodata
+align 8, db 0
+stream_ro: dd 0, 8, 8, 0
+    dq 0, stream_name, 0, 0, 0, 0, 0
+stream_meta_ro: dd 1, 40, 40, 0
+    dq 0, stream_name, stream_class_methods, 0, 0, 0, 0
+input_stream_ro: dd 0, 8, 48, 0
+    dq 0, input_stream_name, input_methods, 0, 0, 0, 0
+input_stream_meta_ro: dd 1, 40, 40, 0
+    dq 0, input_stream_name, input_class_methods, 0, 0, 0, 0
+stream_class_methods: dd 24, 1
+    dq alloc_sel, retain_type, literal_unsupported ; no generic allocation of CF slot objects
+input_class_methods: dd 24, 1
+    dq stream_factory_sel, stream_factory_type, stream_create
+input_methods: dd 24, 7
+    dq stream_open_sel, release_type, stream_open
+    dq stream_close_sel, release_type, stream_close
+    dq stream_status_sel, length_type, stream_status
+    dq stream_read_sel, stream_read_type, objc_stream_read
+    dq stream_available_sel, stream_available_type, stream_available
+    dq retain_sel, retain_type, retain
+    dq release_sel, release_type, release
+stream_factory_sel: db 'inputStreamWithFileAtPath:',0
+stream_factory_type: db '@24@0:8@16',0
+stream_open_sel: db 'open',0
+stream_close_sel: db 'close',0
+stream_status_sel: db 'streamStatus',0
+stream_available_sel: db 'hasBytesAvailable',0
+stream_available_type: db 'c16@0:8',0
+stream_read_sel: db 'read:maxLength:',0
+stream_read_type: db 'q32@0:8^C16Q24',0
+section .text
+objc_stream_read:
+    mov rsi,rdx
+    mov rdx,rcx
+    jmp stream_read

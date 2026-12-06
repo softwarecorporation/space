@@ -235,6 +235,8 @@ receiver_span:
     cmp dword [rax-8],0x43464431
     je .bridged
     cmp dword [rax-8],0x44415431
+    je .bridged
+    cmp dword [rax-8],0x52445331 ; file-backed CFReadStream / NSInputStream
     jne unsupported
 .bridged:
     mov ecx,48
@@ -274,18 +276,18 @@ image_span:
     cmp rax,r11
     jae .bundled
 .provider:
-    ; Loader-provided, disjoint ranges. Neither spans the private state pages.
-    cmp eax,[abs BODY_BEGIN-8]
-    jb .foundation
-    mov ecx,[abs BODY_END-8]
+    ; Three loader-published [begin,end) pairs. Unused pairs are zero.
+    mov r11d,BODY_BEGIN-16
+.body:
+    cmp eax,[r11]
+    jb .next_body
+    mov ecx,[r11+4]
     sub rcx,rax
     ja .rx
-.foundation:
-    cmp eax,[abs BODY_BEGIN]
-    jb .headers
-    mov ecx,[abs BODY_END]
-    sub rcx,rax
-    ja .rx
+.next_body:
+    add r11,8
+    cmp r11d,BODY_END
+    jb .body
 .headers:
     mov rcx,rax
     and rcx,-4096
@@ -384,4 +386,4 @@ times 0xfe8-($-$$) db 0
 times 0xff0-($-$$) db 0
     jmp msg_send
 times 4092-($-$$) db 0
-dd 63                           ; bit 5: accept the split AppKit body range
+dd 127                          ; bit 6: CF body metadata and bridged read streams

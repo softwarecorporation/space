@@ -175,6 +175,116 @@ extern const void *retain(const void *value);
 extern unsigned long type_id(const void *value);
 extern void release(const void *value);
 
+extern const char input_stream_class[] __attribute__((visibility("hidden")));
+enum { not_open = 0, opened = 2, at_end = 5, closed = 6, stream_error = 7 };
+
+#define SYSTEM(name) libsystem_lookup("_" #name, sizeof("_" #name))
+
+struct file_stream *stream_create(const void *cls, const void *cmd, const void *path)
+{
+    (void)cmd;
+    if (cls != input_stream_class) literal_unsupported();
+    const unsigned needed = (1 << 0) | (1 << 3) | (1 << 7); /* libSystem, libobjc, CF */
+    if (!path || (*(const uint32_t *)0x4ffffff8 & needed) != needed) return NULL;
+    uintptr_t (*send)(const void *, const char *, ...) =
+        provider_lookup((const char *)0x50003000, "_objc_msgSend", sizeof "_objc_msgSend");
+    if (!send || !SYSTEM(open) || !SYSTEM(read) || !SYSTEM(close) || !SYSTEM(__error)) return NULL;
+    size_t n = send(path, "lengthOfBytesUsingEncoding:", 4UL); /* NSUTF8StringEncoding */
+    if (!n || n >= 1024) return NULL;
+    const char *bytes = (const char *)send(path, "UTF8String");
+    if (!bytes) return NULL;
+    for (size_t i = 0; i < n; ++i) if (!bytes[i]) return NULL;
+    if (bytes[n]) return NULL;
+
+    struct slot *s = take_slot(stream_tag);
+    if (!s) return NULL;
+    char *copy = (char *)data_alloc(n + 1);
+    if (!copy) { s->refs = 0; return NULL; }
+    for (size_t i = 0; i <= n; ++i) copy[i] = bytes[i];
+    s->stream = (struct file_stream){input_stream_class, copy, -1, not_open, 0};
+    return &s->stream;
+}
+
+static void check_stream(const struct file_stream *s)
+{
+    const struct slot *slot = (const void *)((uintptr_t)s - offsetof(struct slot, stream));
+    if (!live_slot(slot, stream_tag) || s->isa != input_stream_class) literal_unsupported();
+}
+
+static void stream_failed(struct file_stream *s)
+{
+    int *(*error_number)(void) = SYSTEM(__error);
+    if (s->status != stream_error) s->posix_error = *error_number();
+    s->status = stream_error;
+}
+
+uint8_t stream_open(struct file_stream *s)
+{
+    check_stream(s);
+    if (s->status != not_open) return 0;
+    int (*open_file)(const char *, int, ...) = SYSTEM(open);
+    s->fd = open_file(s->path, 0); /* O_RDONLY, position owned by this descriptor */
+    if (s->fd < 0) { stream_failed(s); return 0; }
+    s->status = opened;
+    return 1;
+}
+
+long stream_read(struct file_stream *s, uint8_t *buf, long length)
+{
+    check_stream(s);
+    if (s->status == at_end) return 0;
+    if (s->status != opened) return -1;
+    long (*read_file)(int, void *, size_t) = SYSTEM(read);
+    /* A short read is valid. Never exceed the guest syscall's 64 KiB limit. */
+    long got = read_file(s->fd, buf, length > 65536 ? 65536 : (size_t)length);
+    if (got < 0) stream_failed(s);
+    else if (!got) s->status = at_end;
+    return got;
+}
+
+static void stream_close_fd(struct file_stream *s)
+{
+    if (s->fd < 0) return;
+    int (*close_file)(int) = SYSTEM(close);
+    if (close_file(s->fd) < 0) stream_failed(s);
+    else if (s->status != stream_error) s->status = closed;
+    s->fd = -1;
+}
+
+void stream_close(struct file_stream *s)
+{
+    check_stream(s);
+    stream_close_fd(s);
+}
+
+unsigned long stream_status(const struct file_stream *s)
+{
+    check_stream(s);
+    return s->status;
+}
+
+struct cf_stream_error { long domain; int32_t error; };
+struct cf_stream_error stream_get_error(const struct file_stream *s)
+{
+    check_stream(s);
+    return (struct cf_stream_error){s->posix_error ? 1 : 0, s->posix_error}; /* kCFStreamErrorDomainPOSIX */
+}
+
+uint8_t stream_available(const struct file_stream *s)
+{
+    /* A synchronous regular file is read-ready (even at its final offset)
+     * until read reports EOF. Do not seek, peek, or consume a byte here. */
+    return stream_status(s) == opened;
+}
+
+/* Called only by CFRelease with the validated public pointer, immediately
+ * after decrementing its last reference. No guest callback or slot allocation. */
+void stream_destroy(struct file_stream *s)
+{
+    stream_close_fd(s);
+    data_free(s->path);
+}
+
 extern const char date_class[] __attribute__((visibility("hidden")));
 
 struct inline_date *date_create(const void *allocator, double seconds)

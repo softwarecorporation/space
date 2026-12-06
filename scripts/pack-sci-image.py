@@ -355,6 +355,9 @@ for spec in args.specs:
             required = struct.unpack_from('<I', blob, 4056)[0] if split else 4096
             if len(blob) != required or (split and required < 8192):
                 raise SystemExit(f"wrong AppKit image size: {source}")
+        if kind == 29 and blob[4092:4096] == b'CFR2':
+            if len(blob) < 8192 or len(blob) != struct.unpack_from('<I', blob, 4088)[0]:
+                raise SystemExit(f"wrong CoreFoundation image size: {source}")
     elif len(blob) < 32 or struct.unpack_from("<Q", blob)[0] not in (SCI_MAGIC, SCI_MAGIC_V2):
         raise SystemExit(f"invalid SCI: {source}")
     append_record(out, entries, kind, blob)

@@ -93,6 +93,9 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
         let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
         if objc == 0 || (load32(objc + 4092) & 16) == 0 { return 0 }
       }
+      if idx == DARWIN-COREFOUNDATION && darwin-li-name(name, len, "_OBJC_CLASS_$_NSStream _OBJC_METACLASS_$_NSStream _OBJC_CLASS_$_NSInputStream _OBJC_METACLASS_$_NSInputStream") != 0 {
+        if load64(darwin-provider-rows + DARWIN-LIBOBJC * 16) == 0 { return 0 }
+      }
       if idx == DARWIN-FOUNDATION {
         let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
         let needs = darwin-li-name(name, len, "_NSLog _NSSelectorFromString _NSStringFromClass _NSStringFromSelector")
@@ -138,6 +141,9 @@ fn darwin-load-provider(idx: Int) -> Int {
   if idx == DARWIN-APPKIT {
     if memcmp(page + 4060, "AKT2", 4) != 0 { if size != 4096 { return 0 } }
     else if size < 8192 || load32(page + 4056) != size { return 0 }
+  }
+  if idx == DARWIN-COREFOUNDATION && memcmp(page + 4092, "CFR2", 4) == 0 {
+    if size < 8192 || load32(page + 4088) != size { return 0 }
   }
   store64(row, page)
   store32(row + 12, size)
@@ -254,6 +260,12 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
   if foundation != 0 && darwin-load-provider(DARWIN-LIBOBJC) != 0 {
     if memcmp(foundation + 4092, "FND3", 4) == 0 && (load32(load64(darwin-provider-rows + DARWIN-LIBOBJC * 16) + 4092) & 4) == 0 {
       serial-write-cstr(port, "darwin: libobjc cannot read Foundation body metadata\n"); return 0
+    }
+  }
+  if cf != 0 && memcmp(cf + 4092, "CFR2", 4) == 0 {
+    let selected = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
+    if selected != 0 && (load32(selected + 4092) & 64) == 0 {
+      serial-write-cstr(port, "darwin: libobjc cannot read CoreFoundation body metadata\n"); return 0
     }
   }
   return 1
@@ -486,9 +498,11 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
         for i in 1..(load32(row + 12) / 4096) {
           domain-map-user-code(domain, darwin-provider-body-va(idx) + (i - 1) * 4096, page + i * 4096)
         }
-        if (idx == DARWIN-FOUNDATION && memcmp(page + 4092, "FND3", 4) == 0) || (idx == DARWIN-APPKIT && load32(row + 12) > 4096) {
-          let slot = darwin-app-path + 4064
-          if idx == DARWIN-APPKIT { slot = slot - 8 }
+        let slot = 0
+        if idx == DARWIN-FOUNDATION && memcmp(page + 4092, "FND3", 4) == 0 { slot = darwin-app-path + 4064 }
+        if idx == DARWIN-APPKIT && load32(row + 12) > 4096 { slot = darwin-app-path + 4056 }
+        if idx == DARWIN-COREFOUNDATION && memcmp(page + 4092, "CFR2", 4) == 0 { slot = darwin-app-path + 4048 }
+        if slot != 0 {
           let body = darwin-provider-body-va(idx)
           store32(slot, body)
           store32(slot + 4, body + load32(row + 12) - 4096)

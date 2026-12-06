@@ -565,7 +565,14 @@ RGBA bytes matched macOS `iconutil`'s 16×16 output (SHA-256
 `4268642b14550b5964b0db3bf4bdb449d0f4024b8bf38700dd69e71cab113537`).
 Space exposes only that representation and reports 16×16 points; native AppKit
 reports 512×512 points for the full ten-representation icon. This does not draw it.
-Signed Sparkle's next unresolved import is lookup 71, `_OBJC_CLASS_$_NSInputStream`
+Lookup 71 resolves CoreFoundation's `NSInputStream` (ordinal 13). Sparkle
+sends `inputStreamWithFileAtPath:` and passes the stream to its signature
+verifier. The [SDK stream client](../fixtures/darwin-input-stream/) reads
+selected binary files through NSInputStream and CFReadStream on the same
+cursor, opens a second independent cursor, and checks EOF and missing-file
+errors. This is synchronous regular-file input; it does not implement
+run-loop scheduling or Security's read-transform verification pipeline.
+Signed Sparkle's next unresolved import is lookup 72, `_OBJC_CLASS_$_NSInvocation`
 at CoreFoundation ordinal 13. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
@@ -584,7 +591,7 @@ without returning rights or a pipe. Resolving Sparkle's updater imports does
 not grant update privileges.
 
 With Inauguration `d4a70d23`, this build's export names end at file offset
-`0xf4e46` (exclusive), 45,498 bytes before the fixed writable boundary.
+`0xf81d3` (exclusive), 32,301 bytes before the fixed writable boundary.
 The executable and dylib share the section-validation walk; the fixed-image
 Mach-O self-test runs the same 22 scenarios with a table instead of unrolled
 calls.

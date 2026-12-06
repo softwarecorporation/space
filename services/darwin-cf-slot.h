@@ -5,7 +5,7 @@
 enum { slot_base = 0x50008000, data_tag = 0x43464431, array_tag = 0x43464131,
        digest_tag = 0x53445431, auth_tag = 0x41555231, rights_tag = 0x41555331,
        url_tag = 0x55524c31, uuid_tag = 0x55554931, string_tag = 0x53545231,
-       date_tag = 0x44415431, max_input = 32, max_values = 6 };
+       date_tag = 0x44415431, stream_tag = 0x52445331, max_input = 32, max_values = 6 };
 struct item_set { uint32_t count; void *items; };
 struct inline_string { const void *isa; char bytes[40]; };
 struct inline_data {
@@ -13,12 +13,13 @@ struct inline_data {
     union { uint8_t bytes[max_input]; uint8_t *heap; }; /* heap only when length > max_input */
 };
 struct inline_date { const void *isa; double seconds; };
+struct file_stream { const void *isa; char *path; int fd, status, posix_error; };
 struct preference { const struct literal *key, *app; const void *value; };
 struct slot {
     uint64_t refs;
     uint32_t tag;
     int32_t length; /* digest: -1 unset, 0..32 ready, -2 executed */
-    union { uint8_t input[max_input], path[48]; struct inline_string string; struct inline_data data; struct inline_date date; struct item_set rights; const void *values[max_values]; struct preference pref; };
+    union { uint8_t input[max_input], path[48]; struct inline_string string; struct inline_data data; struct inline_date date; struct file_stream stream; struct item_set rights; const void *values[max_values]; struct preference pref; };
 };
 _Static_assert(sizeof(struct slot) == 64 && offsetof(struct slot, input) == 16, "guest slot ABI");
 

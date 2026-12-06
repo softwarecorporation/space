@@ -442,6 +442,30 @@ sed -n '/^space> darwinrun array$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pri
   'space> darwinrun array' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
 echo 'PASS: CoreFoundation NSArray class and metaclass match runtime lookup; missing implementation refuses binding'
 
+python3 - "$BUILD_DIR" <<'PY'
+from pathlib import Path
+import struct, sys
+out = Path(sys.argv[1])
+cf = bytearray((out / 'corefoundation.bin').read_bytes())
+assert cf[4092:4096] == b'CFR2'
+struct.pack_into('<I', cf, 4088, 4096)
+(out / 'cf-header-only.bin').write_bytes(cf[:4096])
+struct.pack_into('<I', cf, 4088, len(cf) + 4096)
+(out / 'cf-wrong-size.bin').write_bytes(cf)
+objc = bytearray((out / 'libobjc.bin').read_bytes())
+objc[4092] &= ~64  # Preserve all features except CFR2 body metadata.
+(out / 'objc-no-cfr2.bin').write_bytes(objc)
+PY
+for cf in "$BUILD_DIR"/cf-{header-only,wrong-size}.bin; do
+  if python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/linked.bin" "29:$cf" 2>"$BUILD_DIR/cf-error.log"; then exit 1; fi
+  grep -qxF "wrong CoreFoundation image size: $cf" "$BUILD_DIR/cf-error.log"
+done
+run_linked array-class-old-objc "$array_client" 'darwinrun array\n' "$libsystem" \
+  "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/objc-no-cfr2.bin" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun array$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun array' 'darwin: libobjc cannot read CoreFoundation body metadata' 'space> halt')
+echo 'PASS: packager refuses header-only and misreported CFR2; loader refuses libobjc without CFR2 support before entry'
+
 run_linked foundation-path "$client" 'darwinrun alias\n' "${foundation[@]}"
 grep -A1 -xF '/main-bundle.macho' "$SERIAL_LOG" | cmp - <(printf '/main-bundle.macho\ndarwin: process exit 0\n')
 bundle="$BUILD_DIR/Renamed 🚀.app"
@@ -596,6 +620,18 @@ for mode in atlas cover; do
     "space> darwinrun again $mode" 'NSBundle resource paths: PASS' 'darwin: process exit 0' 'space> halt')
 done
 echo 'PASS: main-bundle lookups preserve distinct selected resource paths and bytes; omitted names and wrong extensions return nil'
+
+cp "$SPACE_DIR/fixtures/darwin-input-stream/input-stream.macho" "$bundle/Contents/MacOS/Reader"
+for mode in atlas cover; do
+  selected=Atlas.bin; other=cover
+  if [[ $mode = cover ]]; then selected=Cover.map; other=atlas; fi
+  run_linked "input-stream-$mode" "$bundle" "darwinrun stream $mode\ndarwinrun stream $other\ndarwinrun stream $mode\n" \
+    "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" --bundle-resource "$selected"
+  stream_lines=("space> darwinrun stream $mode" 'NSInputStream: PASS' 'darwin: process exit 0')
+  sed -n '/^space> darwinrun stream /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    "${stream_lines[@]}" "space> darwinrun stream $other" 'darwin: process exit 2' "${stream_lines[@]}" 'space> halt')
+done
+echo 'PASS: CFReadStream and NSInputStream share file offsets and lifetime; unselected files cannot open'
 
 image_fixture="$SPACE_DIR/fixtures/darwin-image"
 cp "$image_fixture/image.macho" "$bundle/Contents/MacOS/Reader"

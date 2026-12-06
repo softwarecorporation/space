@@ -170,10 +170,14 @@ single page is valid. The body maps RX at `0x500f0000`, leaving the adjoining
 instance page RW/NX. Libobjc feature bit 5 (`32`) permits reads of method
 metadata and IMPs inside the mapped AppKit body. The two u32s at launch-page
 offsets 4056 and 4060 give its start and exclusive end, zero if absent.
-CoreFoundation (29) uses
-1–16 RX pages at `0x500d0000` (bit 7). Its Objective-C metadata and method
-entry points remain in the header page; an entry point can jump to body code
-on a later page. JavaScriptCore (32) uses the same header and may contain up to
+CoreFoundation (29) uses 1–16 contiguous RX pages at `0x500d0000` (bit 7).
+Legacy records keep Objective-C metadata and method entry points in the header.
+`CFR2` at offset 4092 permits metadata and methods in the body. The u32 at
+4088 must equal the complete 2–16 page record length. The loader publishes
+the mapped body start and exclusive end at launch-page offsets 4048 and 4052;
+if libobjc is selected, it must advertise bit 6 (`64`). Export targets still
+bind in the header. No additional page or grant is implied by the marker.
+JavaScriptCore (32) uses the same `SPDYLIB1` header and may contain up to
 256 KiB of page-aligned RX code and constants starting at `0x5000c000`.
 The libbz2 read provider (36) uses at most 64 KiB at `0x5004e000` (bit 15).
 The read-only libxar provider (37) uses at most 256 KiB at `0x5005e000` (bit 16).
@@ -419,8 +423,8 @@ Without libobjc, binding `_NSLog` fails before entry; the Foundation geometry
 functions still work. Logging uses the existing capability-checked stderr write.
 Selecting either ApplicationServices or CoreFoundation maps a separate private
 RW/NX page at `0x50008000`. Its 64 slots hold AXValue, immutable CFData,
-CFArray, dates, file URLs, UUIDs, owned ASCII strings, Security digest transforms
-and empty Authorization Services objects. Owned strings, data and dates expose
+CFArray, dates, file URLs, file read streams, UUIDs, owned ASCII strings, Security digest transforms
+and empty Authorization Services objects. Owned strings, data, streams and dates expose
 their isa at slot offset 16. Libobjc accepts such receivers only with bit 7
 set and the corresponding live tag at the slot boundary. CFData and NSData
 share one reference, count and byte copy. At offset 24 the slot holds up to
@@ -433,6 +437,10 @@ The NSDate class and metaclass likewise bind in CoreFoundation with libobjc
 feature bit 4 (`16`). CFDateCreate and NSDate's explicit-date factory share
 a double at slot offset 24 (seconds since 2001-01-01 UTC); distant dates are
 immortal objects in the RX header. Creating these values grants no clock access.
+NSInputStream and CFReadStream use the same live slot (`0x52445331`), owned
+path, descriptor, stream status and saved POSIX error. Creating a file stream
+does not open the path. Opening and reading use the ordinary guest file checks;
+final release closes any remaining descriptor and frees the path.
 The guest values confer no rights;
 the loader clears the page on return.
 Kind 29's `kCFBooleanTrue` and `kCFBooleanFalse` exports are pointer variables
