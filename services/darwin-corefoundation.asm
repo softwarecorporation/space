@@ -52,9 +52,10 @@ dd stream_available_name-$$, stream_available_stub-$$, stream_type_name-$$, stre
 dd stream_error_name-$$, stream_get_error_stub-$$
 dd mutable_data_export-$$, mutable_data_class-$$, mutable_data_meta_export-$$, mutable_data_meta-$$
 dd url_export-$$, url_class-$$, url_meta_export-$$, url_meta-$$
+dd null_export-$$, null_class-$$, null_meta_export-$$, null_meta-$$
+dd null_type_name-$$, null_type-$$, null_constant_name-$$, null_ref-$$
 exports_end:
-uuid_string_name: db '_CFUUIDCreateString',0
-uuid_create_name: db '_CFUUIDCreate',0
+times 0x1fa-($-$$) db 0            ; keep the preexisting exported targets fixed
 uuid_bytes_name: db '_CFUUIDGetUUIDBytes',0
 uuid_type_name: db '_CFUUIDGetTypeID',0
 url_create_name: db '_CFURLCreateFromFSRef',0
@@ -156,6 +157,9 @@ HTTP_URL_TAG equ 0x48555231         ; unlike an FSRef URL, public reference poin
 ; Compare identities without following caller pointers. SC's six strings
 ; exist only when its provider is mapped; the Booleans belong to this page.
 immortal_type:
+    lea rcx,[rel null_object]
+    cmp rdi,rcx
+    je null_type
     lea rcx,[rel past]
     cmp rdi,rcx
     je date_type
@@ -435,10 +439,25 @@ header_entry literal_byte_length
 align 8, db 0
 data_class: dq data_meta, DARWIN_ROOT_CLASS, 0, 0, data_ro
 data_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, data_meta_ro
+; SDK CFBase.h bridges CFNullRef to NSNull and defines kCFNull as its sole
+; instance. The exported constant is a pointer slot, not the object itself.
+null_class: dq null_meta, DARWIN_ROOT_CLASS, 0, 0, null_ro
+null_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, null_meta_ro
+null_ref: dq null_object
+null_object: dq null_class
+null_type:
+    mov eax,0x43464e31              ; process-local CFNull type ID, not CFBoolean
+    ret
+uuid_string_name: db '_CFUUIDCreateString',0
+uuid_create_name: db '_CFUUIDCreate',0
+section .rodata
+align 8, db 0
 data_ro: dd 0, 8, 40, 0
     dq 0, data_name, data_methods, 0, 0, 0, 0
 data_meta_ro: dd 1, 40, 40, 0
     dq 0, data_name, data_class_methods, 0, 0, 0, 0
+section .provider
+times 0x848-($-$$) db 0            ; original NSData method lists and following ABI
 data_methods: dd 24, 5
     dq length_sel, length_type, data_len
     dq bytes_sel, bytes_type, data_ptr
@@ -556,11 +575,33 @@ url_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, url_meta_ro
 url_export: db '_OBJC_CLASS_$_'
 url_name: db 'NSURL',0
 url_meta_export: db '_OBJC_METACLASS_$_NSURL',0
+null_export: db '_OBJC_CLASS_$_'
+null_name: db 'NSNull',0
+null_meta_export: db '_OBJC_METACLASS_$_NSNull',0
+null_type_name: db '_CFNullGetTypeID',0
+null_constant_name: db '_kCFNull',0
 times 4088-($-$$) db 0
 dd provider_image_size
 db 'CFR2'
 
 section .rodata
+align 8, db 0
+null_ro: dd 0, 8, 8, 0
+    dq 0, null_name, null_methods, 0, 0, 0, 0
+null_meta_ro: dd 1, 40, 40, 0
+    dq 0, null_name, null_class_methods, 0, 0, 0, 0
+null_class_methods: dd 24, 3
+    dq null_sel, retain_type, get_null
+    dq alloc_sel, retain_type, get_null
+    dq alloc_zone_sel, zone_type, get_null
+null_methods: dd 24, 4
+    dq zone_copy_sel, zone_type, retain
+    dq retain_sel, retain_type, retain
+    dq release_sel, release_type, release
+    dq autorelease_sel, retain_type, literal_self  ; immortal: no pool entry needed
+null_sel: db 'null',0
+alloc_zone_sel: db 'allocWithZone:',0
+autorelease_sel: db 'autorelease',0
 align 8, db 0
 url_ro: dd 0, 8, 16, 0
     dq 0, url_name, url_methods, 0, 0, 0, 0
@@ -620,6 +661,12 @@ stream_available_type: db 'c16@0:8',0
 stream_read_sel: db 'read:maxLength:',0
 stream_read_type: db 'q32@0:8^C16Q24',0
 section .text
+get_null:
+    lea rax,[rel null_class]
+    cmp rdi,rax
+    jne literal_unsupported       ; subclass allocation isn't modeled
+    lea rax,[rel null_object]
+    ret
 objc_stream_read:
     mov rsi,rdx
     mov rdx,rcx

@@ -638,8 +638,13 @@ user info, and removes registrations independently on two centers. This guest
 provider does not originate application or system events. Each center supports
 16 registrations and eight simultaneously live payloads; unregister observers
 before invalidating them. Block registration is unsupported.
-Signed Sparkle's next unresolved import is lookup 80, `_OBJC_CLASS_$_NSNull`
-at CoreFoundation ordinal 13. Space reports
+Lookup 80 resolves `NSNull` at CoreFoundation ordinal 13. The [SDK null
+client](../fixtures/darwin-null/) on both macOS 27.2 and Space reads back a
+stored null from a dictionary and distinguishes it from a missing key. Both
+`+[NSNull null]` and `kCFNull` refer to the same object, distinct from either
+Boolean. The guest does not implement secure coding.
+Signed Sparkle's next unresolved import is lookup 81, `_OBJC_CLASS_$_NSNumber`
+at Foundation ordinal 2. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.
