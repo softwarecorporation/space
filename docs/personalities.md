@@ -611,7 +611,14 @@ matches macOS 27.2 membership through U+10FFFF. Guest sets support up to 64
 individual exceptions to the built-in groups. Factory and trim inputs are
 bounded to 4,095 UTF-8 bytes; a trimmed copy cannot contain an interior NUL.
 `bitmapRepresentation` remains unsupported. No kernel or loader change was needed.
-Signed Sparkle's next unresolved import is lookup 76, `_OBJC_CLASS_$_NSMutableData`
+Lookup 76 resolves `NSMutableData` at CoreFoundation ordinal 13. Sparkle's
+`_temporaryFilename` appends a NUL-terminated path and requests writable bytes
+for `mkstemp`. Only the buffer operations are implemented here; they do not
+create a file. The same [SDK client](../fixtures/darwin-mutable-data/) on macOS
+27.2 and in Space grows a buffer to 548 bytes, reads its mutations through
+CFData and verifies that an immutable copy remains unchanged. `resetBytesInRange:`
+works on macOS but stops the guest with exit 127 in Space.
+Signed Sparkle's next unresolved import is lookup 77, `_OBJC_CLASS_$_NSMutableDictionary`
 at CoreFoundation ordinal 13. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
@@ -630,7 +637,7 @@ without returning rights or a pipe. Resolving Sparkle's updater imports does
 not grant update privileges.
 
 With Inauguration `d4a70d23`, this build's export names end at file offset
-`0xf8566` (exclusive), 31,386 bytes before the fixed writable boundary.
+`0xf85a6` (exclusive), 31,322 bytes before the fixed writable boundary.
 The executable and dylib share the section-validation walk; the fixed-image
 Mach-O self-test runs the same 22 scenarios with a table instead of unrolled
 calls.

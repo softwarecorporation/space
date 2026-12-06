@@ -57,13 +57,18 @@ static uint8_t *data_alloc(size_t length)
 }
 
 extern const char data_class[] __attribute__((visibility("hidden")));
-struct inline_data *data_create(const void *allocator, const uint8_t *bytes, long length)
+extern const char mutable_data_class[] __attribute__((visibility("hidden")));
+extern void literal_unsupported(void) __attribute__((noreturn));
+extern uint8_t *data_ptr(const struct inline_data *);
+
+struct inline_data *new_data(const void *cls, const uint8_t *bytes, size_t length)
 {
-    if (allocator || (unsigned long)length > INT32_MAX || (length && !bytes)) return NULL;
+    if (cls != data_class && cls != mutable_data_class) literal_unsupported();
+    if (length > INT32_MAX || (length && !bytes)) return NULL;
     struct slot *s = take_slot(data_tag);
     if (!s) return NULL;
     uint8_t *dest = s->data.bytes;
-    if ((size_t)length > sizeof s->data.bytes) {
+    if (length > sizeof s->data.bytes) {
         dest = data_alloc(length);
         if (!dest) {
             s->refs = 0;
@@ -71,10 +76,15 @@ struct inline_data *data_create(const void *allocator, const uint8_t *bytes, lon
         }
         s->data.heap = dest;
     }
-    s->data.isa = data_class;
+    s->data.isa = cls;
     s->length = (int32_t)length;
-    for (long i = 0; i < length; i++) dest[i] = bytes[i];
+    for (size_t i = 0; i < length; i++) dest[i] = bytes[i];
     return &s->data;
+}
+
+struct inline_data *data_create(const void *allocator, const uint8_t *bytes, long length)
+{
+    return allocator ? NULL : new_data(data_class, bytes, (size_t)length);
 }
 
 /* Creation checked _free in the immutable provider before allocating. */
@@ -82,6 +92,49 @@ void data_free(void *bytes)
 {
     void (*deallocate)(void *) = libsystem_lookup("_free", sizeof "_free");
     deallocate(bytes);
+}
+
+uint8_t *mutable_bytes(const struct inline_data *data)
+{
+    uint8_t *bytes = data_ptr(data); /* validates the live slot, tag and length */
+    if (!bytes || data->isa != mutable_data_class) literal_unsupported();
+    return bytes;
+}
+
+static struct slot *data_owner(struct inline_data *data)
+{
+    return (struct slot *)((uintptr_t)data - offsetof(struct slot, data));
+}
+
+struct inline_data *mutable_copy(struct inline_data *data)
+{
+    const uint8_t *bytes = mutable_bytes(data);
+    return new_data(data_class, bytes, data_owner(data)->length);
+}
+
+void mutable_append(struct inline_data *data, const void *sel, const uint8_t *src, size_t n)
+{
+    (void)sel;
+    uint8_t *old = mutable_bytes(data);
+    struct slot *s = data_owner(data);
+    size_t length = s->length;
+    if (!n) return;
+    if (!src || n > INT32_MAX - length) literal_unsupported();
+    size_t total = length + n;
+    uint8_t *dest = old;
+    if (total > sizeof data->bytes) {
+        dest = data_alloc(total);
+        if (!dest) literal_unsupported(); /* void method: cannot return a partial append */
+        for (size_t i = 0; i < length; ++i) dest[i] = old[i];
+    }
+    /* src may be a slice of this object: finish copying before replacing
+     * the inline union or freeing the old heap allocation. */
+    for (size_t i = 0; i < n; ++i) dest[length + i] = src[i];
+    if (dest != old) {
+        if (length > sizeof data->bytes) data_free(old);
+        data->heap = dest;
+    }
+    s->length = (int32_t)total;
 }
 
 struct array_callbacks { long version; void (*retain)(void), (*release)(void), (*describe)(void), (*equal)(void); };
@@ -109,7 +162,6 @@ struct literal {
     size_t units;
 };
 
-extern void literal_unsupported(void) __attribute__((noreturn));
 extern const char owned_class[] __attribute__((visibility("hidden")));
 
 const struct inline_string *uuid_string(const void *allocator, const struct slot *uuid)

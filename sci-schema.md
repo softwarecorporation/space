@@ -432,7 +432,7 @@ Foundation likewise maps a valid packaged libobjc for its `_NSLog` export.
 Without libobjc, binding `_NSLog` fails before entry; the Foundation geometry
 functions still work. Logging uses the existing capability-checked stderr write.
 Selecting either ApplicationServices or CoreFoundation maps a separate private
-RW/NX page at `0x50008000`. Its 64 slots hold AXValue, immutable CFData,
+RW/NX page at `0x50008000`. Its 64 slots hold AXValue, bridged data objects,
 CFArray, dates, file URLs, file read streams, UUIDs, owned ASCII strings, Security digest transforms
 and empty Authorization Services objects. Owned strings, data, streams and dates expose
 their isa at slot offset 16. Libobjc accepts such receivers only with bit 7
@@ -441,8 +441,13 @@ share one reference, count and byte copy. At offset 24 the slot holds up to
 32 bytes inline, or a pointer to a longer copy in libSystem's existing private
 heap. The final release frees that allocation. The digest input limit remains
 32 bytes independently of the data object's length.
-The NSData class and metaclass bind in CoreFoundation; these imports require
-libobjc feature bit 3 (`8`). C-only CFData still needs no Objective-C provider.
+NSData and NSMutableData class and metaclass imports bind in CoreFoundation
+and require libobjc feature bit 3 (`8`). C-only CFData still needs no Objective-C
+provider. NSMutableData uses the same slot and heap. `mutableBytes` borrows
+the object's storage; reacquire it after appending bytes. Heap growth needs
+space for both buffers until the copy finishes. If allocation fails, the
+append stops the guest rather than truncating its data. `copyWithZone:` on a
+mutable object returns an independent immutable NSData.
 The NSDate class and metaclass likewise bind in CoreFoundation with libobjc
 feature bit 4 (`16`). CFDateCreate and NSDate's explicit-date factory share
 a double at slot offset 24 (seconds since 2001-01-01 UTC); distant dates are

@@ -101,7 +101,7 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
     if off < 4096 - len && load8(lib + off + len) == 0 && memcmp(name, lib + off, len) == 0 {
       // AppKit's trailing in-page pointer slots require the Foundation NSString class.
       if idx == DARWIN-APPKIT && target >= 0xfe0 && target < 4096 && load64(darwin-provider-rows + DARWIN-FOUNDATION * 16) == 0 { return 0 }
-      if idx == DARWIN-COREFOUNDATION && darwin-li-name(name, len, "_OBJC_CLASS_$_NSData _OBJC_METACLASS_$_NSData") != 0 {
+      if idx == DARWIN-COREFOUNDATION && darwin-li-name(name, len, "_OBJC_CLASS_$_NSData _OBJC_METACLASS_$_NSData _OBJC_CLASS_$_NSMutableData _OBJC_METACLASS_$_NSMutableData") != 0 {
         let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
         if objc == 0 || (load32(objc + 4092) & 8) == 0 { return 0 }
       }

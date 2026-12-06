@@ -4,6 +4,7 @@ section .provider progbits alloc exec nowrite align=16
 %include "darwin-objc-root-layout.inc"
 extern literal_length, literal_unit, literal_utf8, literal_get_cstring, literal_byte_length
 extern data_create, data_free, array_create
+extern new_data, mutable_bytes, mutable_copy, mutable_append
 extern date_create, date_seconds, date_interval
 extern prefs_copy, prefs_set
 extern cf_cstring_ptr, cf_copy_cstring
@@ -14,7 +15,7 @@ extern stream_get_error
 extern provider_image_size
 global input_stream_class
 global literal_unsupported, literal_class, owned_class, retain, release, bool_true, bool_false
-global data_class, date_class, type_id
+global data_class, mutable_data_class, data_ptr, date_class, type_id
 global alias_string, directory_string
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
@@ -48,6 +49,7 @@ dd stream_open_name-$$, stream_open_stub-$$, stream_read_name-$$, stream_read_st
 dd stream_close_name-$$, stream_close_stub-$$, stream_status_name-$$, stream_status_stub-$$
 dd stream_available_name-$$, stream_available_stub-$$, stream_type_name-$$, stream_type-$$
 dd stream_error_name-$$, stream_get_error_stub-$$
+dd mutable_data_export-$$, mutable_data_class-$$, mutable_data_meta_export-$$, mutable_data_meta-$$
 exports_end:
 uuid_string_name: db '_CFUUIDCreateString',0
 uuid_create_name: db '_CFUUIDCreate',0
@@ -441,13 +443,9 @@ empty_data:
     xor edx,edx
     xor ecx,ecx
 copied_data:
-    lea rax,[rel data_class]
-    cmp rdi,rax                 ; no concrete subclass layout is implemented
-    jne literal_unsupported
-    xor edi,edi                 ; CFDataCreate(NULL, bytes, length)
     mov rsi,rdx
     mov rdx,rcx
-    jmp data_create
+    jmp new_data                ; inherited factories preserve the receiver class
 
 align 8, db 0
 date_class: dq date_meta, DARWIN_ROOT_CLASS, 0, 0, date_ro
@@ -528,11 +526,29 @@ stream_class: dq stream_meta, DARWIN_ROOT_CLASS, 0, 0, stream_ro
 stream_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, stream_meta_ro
 input_stream_class: dq input_stream_meta, stream_class, 0, 0, input_stream_ro
 input_stream_meta: dq DARWIN_ROOT_META, stream_meta, 0, 0, input_stream_meta_ro
+mutable_data_class: dq mutable_data_meta, data_class, 0, 0, mutable_data_ro
+mutable_data_meta: dq DARWIN_ROOT_META, data_meta, 0, 0, mutable_data_meta_ro
+mutable_data_export: db '_OBJC_CLASS_$_'
+mutable_data_name: db 'NSMutableData',0
+mutable_data_meta_export: db '_OBJC_METACLASS_$_NSMutableData',0
 times 4088-($-$$) db 0
 dd provider_image_size
 db 'CFR2'
 
 section .rodata
+align 8, db 0
+mutable_data_ro: dd 0, 40, 40, 0
+    dq 0, mutable_data_name, mutable_data_methods, 0, 0, 0, 0
+mutable_data_meta_ro: dd 1, 40, 40, 0
+    dq 0, mutable_data_name, 0, 0, 0, 0, 0
+mutable_data_methods: dd 24, 3
+    dq mutable_bytes_sel, mutable_bytes_type, mutable_bytes
+    dq append_sel, append_type, mutable_append
+    dq zone_copy_sel, zone_type, mutable_copy
+mutable_bytes_sel: db 'mutableBytes',0
+mutable_bytes_type: db '^v16@0:8',0
+append_sel: db 'appendBytes:length:',0
+append_type: db 'v32@0:8r^v16Q24',0
 align 8, db 0
 stream_ro: dd 0, 8, 8, 0
     dq 0, stream_name, 0, 0, 0, 0, 0

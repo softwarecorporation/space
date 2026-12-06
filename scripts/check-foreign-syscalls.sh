@@ -869,13 +869,19 @@ grep -E '^CFData:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'CFData: PASS' 'darwin: process exit 0' 'CFData: PASS' 'darwin: process exit 0')
 echo 'PASS: SDK client retains immutable CFData across AXValue allocation and data-slot reuse'
 
-run_linked nsdata "$SPACE_DIR/fixtures/darwin-nsdata/nsdata.macho" \
-  'darwinrun data check\ndarwinrun data unsupported\ndarwinrun data check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
-sed -n '/^space> darwinrun data check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
-  'space> darwinrun data check' 'NSData: PASS' 'darwin: process exit 0' \
-  'space> darwinrun data unsupported' 'darwin: process exit 127' \
-  'space> darwinrun data check' 'NSData: PASS' 'darwin: process exit 0' 'space> halt')
-echo 'PASS: NSData and CFData share copied bytes and ownership across both APIs'
+for fixture in nsdata mutable-data; do
+  case $fixture in
+    nsdata) class=NSData; before_refusal=() ;;
+    mutable-data) class=NSMutableData; before_refusal=('NSMutableData: sending resetBytesInRange:') ;;
+  esac
+  run_linked "$fixture" "$SPACE_DIR/fixtures/darwin-$fixture/$fixture.macho" \
+    'darwinrun data check\ndarwinrun data unsupported\ndarwinrun data check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+  sed -n '/^space> darwinrun data check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun data check' "$class: PASS" 'darwin: process exit 0' \
+    'space> darwinrun data unsupported' "${before_refusal[@]}" 'darwin: process exit 127' \
+    'space> darwinrun data check' "$class: PASS" 'darwin: process exit 0' 'space> halt')
+  echo "PASS: $class SDK client, unsupported selector and clean relaunch"
+done
 
 run_linked nsdate "$SPACE_DIR/fixtures/darwin-nsdate/nsdate.macho" \
   'darwinrun date check\ndarwinrun date unsupported\ndarwinrun date check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
