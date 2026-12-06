@@ -402,4 +402,4 @@ times 0xfe8-($-$$) db 0
 times 0xff0-($-$$) db 0
     jmp msg_send
 times 4092-($-$$) db 0
-dd 1023                         ; bit 9: boxed CFNumber / NSNumber receivers
+dd 1023 | (1 << 10)             ; bit 10: +[NSObject instancesRespondToSelector:]

@@ -350,12 +350,20 @@ for spec in args.specs:
                 required, = struct.unpack_from('<I', blob, 4088)
             if len(blob) != required or (marker == b'FND3' and required < 8192):
                 raise SystemExit(f"wrong Foundation image size: {source}")
-            if blob[0x3d0:0x3d4] == b'FEX1':
+            tag = blob[0x3d0:0x3d4]
+            if tag.startswith(b'FEX'):
                 primary, = struct.unpack_from('<I', blob, 12)
                 offset, extra = struct.unpack_from('<II', blob, 0x3d4)
-                if (marker != b'FND3' or offset % 8 or offset < 16 + 8 * primary or
+                if (tag not in (b'FEX1', b'FEX2') or marker != b'FND3' or offset % 8 or offset < 16 + 8 * primary or
                         not 0 < extra <= 128 - primary or offset + 8 * extra > 4088):
                     raise SystemExit(f"invalid Foundation metaclass directory: {source}")
+                if tag == b'FEX2':
+                    for row in range(offset, offset + 8 * extra, 8):
+                        name, target = struct.unpack_from('<II', blob, row)
+                        if (not blob.startswith(b'_OBJC_METACLASS_$_', name) or
+                                blob.find(b'\0', name + 18, name + 256) <= name + 18 or
+                                target % 8 or target > 4096 - 40):
+                            raise SystemExit(f"invalid Foundation metaclass row: {source}")
         if kind == 27:
             split = blob[4060:4064] == b'AKT2'
             required = struct.unpack_from('<I', blob, 4056)[0] if split else 4096

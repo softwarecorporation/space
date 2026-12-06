@@ -31,6 +31,7 @@ extern handle_open, handle_close, handle_write, handle_retain, handle_release
 extern pipe_create, pipe_init, pipe_reader, pipe_writer, pipe_retain, pipe_release
 global pipe_class, handle_class
 extern manager_access
+extern process_identifier
 extern bundle_resource_path
 extern signature_create, invocation_create, invocation_set_target, invocation_set_selector
 extern invocation_set_argument, invocation_invoke
@@ -70,7 +71,7 @@ dd log_name-$$, foundation_log_stub-$$
 dd bundle_export-$$, bundle_class-$$, pipe_export-$$, pipe_class-$$
 dd string_export-$$, string_class-$$, string_meta_export-$$, string_meta-$$
 dd paths_export-$$, foundation_search_paths_stub-$$
-dd array_export-$$, array_class-$$, array_meta_export-$$, array_meta-$$
+dd array_export-$$, array_class-$$, process_export-$$, process_class-$$
 dd selector_export-$$, foundation_selector_stub-$$
 dd class_string_export-$$, foundation_string_from_class_stub-$$
 dd selector_string_export-$$, foundation_string_from_selector_stub-$$
@@ -136,20 +137,21 @@ bundle_object: dq bundle_class
 path_string:   dq string_class, 0x4ffff010 ; skip "executable_path="
 section .provider
 ; Reuse the former method-list space for exported classes. The lists may
-; live in the body; class headers and export names must be in the first page.
+; live in the body; class headers and primary names stay in the first page.
 foundation_class signature, 16, signature_methods, signature_class_methods
 foundation_class invocation, 40, invocation_methods, invocation_class_methods
 signature_export: db '_OBJC_CLASS_$_NSMethodSignature',0
-signature_meta_export: db '_OBJC_METACLASS_$_NSMethodSignature',0
+process_export: db '_OBJC_CLASS_$_NSProcessInfo',0
+process_name equ process_export + 14
 signature_name equ signature_export + 14
 class_string_export: db '_NSStringFromClass',0
 ; The main directory ends at the shared NSString ABI. All class exports stay
 ; there for objc_getClass. Only static metaclass imports need this continuation.
 times 0x3d0-($-$$) db 0
-db 'FEX1'
+db 'FEX2'
 dd extra_exports-$$, (extra_exports_end-extra_exports)/8
 times 0x3e0-($-$$) db 0         ; retain the following Foundation header layout
-; Export names, targets and the name-bound NSInsetRect thunk stay in page one.
+; Primary names, all targets and the name-bound NSInsetRect thunk stay in page one.
 ; Move private selectors and IMPs to the body rather than moving old classes.
 inset: jmp inset_impl
 mutable_charset_export: db '_OBJC_CLASS_$_NSMutableCharacterSet',0
@@ -312,18 +314,22 @@ log_name: db '_NSLog',0
 times 0x810-($-$$) db 0
 foundation_class array, 24, array_methods, 0
 foundation_class mutable_request, 56, mutable_request_methods, 0, request_class, request_meta, 56
+; FEX2 names need not consume scarce class-header space. These offsets are
+; into the file, not the discontiguous mapping. Targets stay in the header.
+%define body_name(sym) (sym - 0x500e0000 + 4096)
 extra_exports:
 dd mutable_charset_meta_export-$$, mutable_charset_meta-$$, mutable_dict_meta_export-$$, mutable_dict_meta-$$
-dd signature_meta_export-$$, signature_meta-$$, invocation_meta_export-$$, invocation_meta-$$
-dd request_meta_export-$$, request_meta-$$, mutable_request_meta_export-$$, mutable_request_meta-$$
-dd mutable_array_meta_export-$$, mutable_array_meta-$$
+dd body_name(signature_meta_export), signature_meta-$$, body_name(invocation_meta_export), invocation_meta-$$
+dd body_name(request_meta_export), request_meta-$$, body_name(mutable_request_meta_export), mutable_request_meta-$$
+dd body_name(mutable_array_meta_export), mutable_array_meta-$$
 dd bundle_meta_export-$$, bundle_meta-$$, pipe_meta_export-$$, pipe_meta-$$
+dd array_meta_export-$$, array_meta-$$, body_name(process_meta_export), process_meta-$$
 extra_exports_end:
-request_meta_export: db '_OBJC_METACLASS_$_NSURLRequest',0
 request_name equ request_export + 14
 mutable_request_export: db '_OBJC_CLASS_$_NSMutableURLRequest',0
-mutable_request_meta_export: db '_OBJC_METACLASS_$_NSMutableURLRequest',0
 mutable_request_name equ mutable_request_export + 14
+align 8, db 0
+process_class: dq process_meta, DARWIN_ROOT_CLASS, 0, 0, process_ro
 section .rodata
 align 8, db 0
 array_methods:
@@ -451,15 +457,40 @@ manager_meta_export: db '_OBJC_METACLASS_$_NSFileManager',0
 manager_name equ manager_export + 14
 foundation_class manager, 8, manager_methods, manager_class_methods
 invocation_export: db '_OBJC_CLASS_$_NSInvocation',0
-invocation_meta_export: db '_OBJC_METACLASS_$_NSInvocation',0
 invocation_name equ invocation_export + 14
 mutable_array_export: db '_OBJC_CLASS_$_NSMutableArray',0
-mutable_array_meta_export: db '_OBJC_METACLASS_$_NSMutableArray',0
 mutable_array_name equ mutable_array_export + 14
+align 8, db 0
+process_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, process_meta_ro
 times 4088-($-$$) db 0
 dd provider_image_size
 db 'FND3'
 
+section .rodata
+signature_meta_export: db '_OBJC_METACLASS_$_NSMethodSignature',0
+invocation_meta_export: db '_OBJC_METACLASS_$_NSInvocation',0
+request_meta_export: db '_OBJC_METACLASS_$_NSURLRequest',0
+mutable_request_meta_export: db '_OBJC_METACLASS_$_NSMutableURLRequest',0
+mutable_array_meta_export: db '_OBJC_METACLASS_$_NSMutableArray',0
+process_meta_export: db '_OBJC_METACLASS_$_NSProcessInfo',0
+align 8, db 0
+process_ro: dd 0, 8, 8, 0
+    dq 0, process_name, process_methods, 0, 0, 0, 0
+process_meta_ro: dd 1, 40, 40, 0
+    dq 0, process_name, process_class_methods, 0, 0, 0, 0
+process_object: dq process_class
+process_class_methods: dd 24, 1
+    dq process_sel, object_type, get_process_info
+process_methods: dd 24, 3
+    dq identifier_sel, fd_type, process_identifier
+    dq retain_sel, object_type, string_self
+    dq release_sel, void_type, string_self
+process_sel: db 'processInfo',0
+identifier_sel: db 'processIdentifier',0
+section .text
+get_process_info:
+    lea rax,[process_object]
+    ret
 section .rodata
 align 8, db 0
 ; Only the center class is statically exported. Both metaclasses and the

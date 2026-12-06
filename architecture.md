@@ -297,6 +297,9 @@ Domains are separate page-table trees. Two regimes exist today:
   A linked guest can create a Darwin pipe. Its descriptor numbers select only
   its own endpoints; Foundation and libSystem use the same Darwin ring buffer.
   Teardown closes the endpoints even when the guest leaves them open.
+  Darwin `getpid` identifies a linked guest launch, not its reused memory
+  domain or the shell task. It does not create a scheduler task or grant
+  access to other launches.
   libSystem, not the kernel, allocates small buffers and manages copied C Blocks;
   linking does not supply an AppKit or UIKit window lifecycle or display authority.
 - **Cross-ISA execution** is optional, not a new native kernel interface. The

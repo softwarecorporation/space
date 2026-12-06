@@ -23,6 +23,24 @@ root_signature:
 ; Guest C ABI: const char *method_types(Class first, SEL selector). Borrow the
 ; winning method's validated type string without sending any messages.
 method_types:
+    call instance_method
+    test rax,rax
+    jz .done
+    mov rax,[rax+8]              ; type string of the winning method_t
+    jmp name_length             ; nonempty, NUL within image span and 256 bytes
+.done:
+    ret
+
+root_instances_respond:
+    mov rsi,rdx                 ; the selector argument, not _cmd
+    call instance_method
+    test rax,rax
+    setnz al
+    movzx eax,al
+    ret
+
+; RDI is the class itself, not its isa. Return the winning method_t or NULL.
+instance_method:
     test rdi,rdi
     jz nil_result
     test rsi,rsi
@@ -39,10 +57,7 @@ method_types:
     call lookup_method
     xor eax,eax
     test r11,r11
-    jz .done
-    mov rax,[r13+8]              ; type string of the winning method_t
-    call name_length             ; nonempty, NUL within image span and 256 bytes
-.done:
+    cmovnz rax,r13
     pop r15
     pop r14
     pop r13
@@ -52,13 +67,16 @@ method_types:
 
 root_class_sel: db 'class',0
 root_signature_sel: db 'instanceMethodSignatureForSelector:',0
+root_instances_sel: db 'instancesRespondToSelector:',0
+root_instances_type: db 'c24@0:8:16',0  ; Darwin x86_64 BOOL is signed char
 align 8, db 0
 root_class_methods:
-    dd 24, 6
+    dd 24, 7
     dq root_alloc_name, root_method_type, root_alloc
     dq root_new_name, root_method_type, root_new
     dq root_class_sel, root_class_type, root_init  ; +class returns self
     dq root_signature_sel, root_signature_type, root_signature
+    dq root_instances_sel, root_instances_type, root_instances_respond
     ; Static class objects live for the activation. Instances do not inherit these.
     dq class_retain_sel, root_method_type, root_init
     dq class_release_sel, class_release_type, root_init

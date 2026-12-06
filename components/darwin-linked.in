@@ -30,6 +30,8 @@ var darwin-app-pages: Int = 0
 var darwin-app-plan: Int = 0
 var darwin-app-stack: Int = 0
 var darwin-app-path: Int = 0
+// Guest pid_t for the synchronous activation, not the shell task running it.
+var darwin-launch-pid: Int = 0
 // Each row holds physical base, app/dylib ordinal bytes and RX size at +12.
 // Private RW/NX pages have no ordinal and no RX bit.
 var darwin-provider-rows: Int = 0
@@ -97,6 +99,15 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
   return 0
 }
 
+// FEX1 keeps names in the header. FEX2 stores overflow names anywhere
+// in the file-backed image; targets and directory rows remain in page one.
+fn darwin-extra-version(lib: Int) -> Int {
+  if memcmp(lib + 976, "FEX", 3) != 0 { return 0 }
+  let tag = load8(lib + 979)
+  if tag == 49 || tag == 50 { return tag - 48 }
+  return -1
+}
+
 fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
   let lib = load64(darwin-provider-rows + idx * 16)
   if lib == 0 { return 0 }
@@ -104,17 +115,23 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
   let primary = load32(lib + 12)
   let count = primary
   let p = lib + 16
+  let name-limit = 4096
+  let version = 0
   // Class rows stay in the primary directory for libobjc. The loader checked
   // the bounds of the overflow directory when selecting this Foundation image.
-  if idx == DARWIN-FOUNDATION && memcmp(lib + 976, "FEX1", 4) == 0 && len > 18 && memcmp(name, "_OBJC_METACLASS_$_", 18) == 0 {
-    count = count + load32(lib + 984)
+  if idx == DARWIN-FOUNDATION && len > 18 && memcmp(name, "_OBJC_METACLASS_$_", 18) == 0 {
+    version = darwin-extra-version(lib)
+    if version > 0 { count = count + load32(lib + 984) }
   }
   let i = 0
   while i < count {
-    if i == primary { p = lib + load32(lib + 980) }
+    if i == primary {
+      p = lib + load32(lib + 980)
+      if version == 2 { name-limit = load32(darwin-provider-rows + idx * 16 + 12) }
+    }
     let off = load32(p)
     let target = load32(p + 4)
-    if off < 4096 - len && load8(lib + off + len) == 0 && memcmp(name, lib + off, len) == 0 {
+    if off < name-limit - len && load8(lib + off + len) == 0 && memcmp(name, lib + off, len) == 0 {
       // AppKit's trailing in-page pointer slots require the Foundation NSString class.
       if idx == DARWIN-APPKIT && target >= 0xfe0 && target < 4096 && load64(darwin-provider-rows + DARWIN-FOUNDATION * 16) == 0 { return 0 }
       if idx == DARWIN-COREFOUNDATION {
@@ -137,6 +154,9 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
           if objc == 0 { return 0 }
           // Older libSystem images have file I/O but cannot create pipe endpoints.
           if darwin-li-name(name + prefix, len - prefix, "NSPipe") != 0 && darwin-provider-symbol(0, "_pipe", 5, importer) == 0 { return 0 }
+          if darwin-li-name(name + prefix, len - prefix, "NSProcessInfo") != 0 {
+            if (load32(objc + 4092) & 1024) == 0 || darwin-provider-symbol(0, "_getpid", 7, importer) == 0 { return 0 }
+          }
           if darwin-li-name(name + prefix, len - prefix, "NSInvocation NSMethodSignature NSNotificationCenter") != 0 && (load32(objc + 4092) & 128) == 0 { return 0 }
         }
       }
@@ -176,11 +196,26 @@ fn darwin-load-provider(idx: Int) -> Int {
       if required < 8192 { return 0 }
     }
     if size != required { return 0 }
-    if memcmp(page + 976, "FEX1", 4) == 0 {
+    let version = darwin-extra-version(page)
+    if version < 0 { return 0 }
+    if version != 0 {
       let pos = load32(page + 980)
       let extra = load32(page + 984)
       let primary = load32(page + 12)
       if memcmp(page + 4092, "FND3", 4) != 0 || (pos & 7) != 0 || pos < 16 + primary * 8 || extra == 0 || extra > 128 - primary || pos + extra * 8 > 4088 { return 0 }
+      if version == 2 {
+        for i in 0..extra {
+          let row = page + pos + 8 * i
+          let off = load32(row)
+          let target = load32(row + 4)
+          if off >= size - 19 || (target & 7) != 0 || target > 4096 - 40 { return 0 }
+          if memcmp(page + off, "_OBJC_METACLASS_$_", 18) != 0 { return 0 }
+          let n = 18
+          let limit = min(256, size - off)
+          while n < limit && load8(page + off + n) != 0 { n = n + 1 }
+          if n == 18 || n == limit { return 0 }
+        }
+      }
     }
   }
   if idx == DARWIN-APPKIT {
@@ -364,6 +399,7 @@ fn darwin-app-trap(frame: Int) -> Int {
     return 1
   }
   let rc = -78
+  if number == 0x2000000 + DARWIN-SYS-GETPID { rc = darwin-launch-pid }
   if number == 0x2000005 { rc = darwin-bundle-open(load64(frame + 8), load64(frame + 16), load64(frame + 24)) }
   if number == 0x2000006 { rc = darwin-bundle-close(load64(frame + 8)) }
   if number == 0x2000000 + DARWIN-SYS-PIPE { rc = darwin-bundle-pipe(frame) }
@@ -586,6 +622,8 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   let idx = 0
   if (darwin-dylib-load-section | darwin-dylib-category-slot) != 0 { idx = 3 }
   let start = darwin-library-va[idx] + load32(load64(darwin-provider-rows + idx * 16) + 8)
+  if darwin-launch-pid == 0x7fffffff { darwin-launch-pid = 0 }
+  darwin-launch-pid = darwin-launch-pid + 1
   let status = domain-enter-syscall-user(darwin-app-domain, start, darwin-dylib-load-section, sp, darwin-app-trap)
   domain-set-cap(darwin-app-domain, -1)
   darwin-bundle-prepare(0)

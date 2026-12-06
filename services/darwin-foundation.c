@@ -441,6 +441,16 @@ signed char manager_access(const void *path, int mode)
     return bytes && !bundle_access((const uint8_t *)bytes, mode);
 }
 
+int process_identifier(const void *self, const void *sel)
+{
+    (void)self; (void)sel;
+    int (*get_pid)(void) = libsystem_lookup("_getpid", sizeof "_getpid");
+    if (!get_pid) foundation_unsupported();
+    int pid = get_pid();
+    if (pid <= 0) foundation_unsupported();
+    return pid;
+}
+
 extern __attribute__((visibility("hidden"))) const char handle_class[], pipe_class[];
 
 /* Zero denotes unopened/closed; libSystem reserves descriptors 0..2. */

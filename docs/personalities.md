@@ -660,8 +660,16 @@ There is no blocking scheduler or `SIGPIPE` delivery here: an empty live pipe
 or full ring returns `EAGAIN`; writing after the last reader closes returns
 `EPIPE`. No descriptors pass to a child process.
 
-Signed Sparkle's next unresolved import is lookup 84, `_OBJC_CLASS_$_NSProcessInfo`
-at Foundation ordinal 2. Space reports
+Lookup 84 resolves Foundation's `NSProcessInfo` at ordinal 2. The [SDK client](../fixtures/darwin-process-info/)
+reads the same positive PID through `processIdentifier` and `getpid()` within
+each launch, and a different PID on the next launch. The same binary passed
+on macOS 27.2. Space's PID identifies only the linked activation, not a kernel
+task. Sparkle also probes `operatingSystemVersion` with `instancesRespondToSelector:`;
+the guest searches the class hierarchy and returns `NO` for that selector.
+Sudden termination remains unsupported rather than acknowledged without effect.
+
+Signed Sparkle's next unresolved import is lookup 85, `_OBJC_CLASS_$_NSProgressIndicator`
+at AppKit ordinal 1. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

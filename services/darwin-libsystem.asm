@@ -16,6 +16,7 @@ dd path_name, executable_path
 dd open_name, file_open, read_name, file_read, close_name, file_close
 dd write_name, file_write, unlink_name, file_unlink
 dd seek_name, file_seek, pipe_name, file_pipe
+dd pid_name, process_id
 dd fopen_name, guest_fopen, fread_name, guest_fread, ferror_name, guest_ferror
 dd feof_name, guest_feof, fclose_name, guest_fclose
 dd error_name, errno_slot
@@ -46,6 +47,7 @@ unlink_name: db '_unlink',0
 close_name: db '_close',0
 seek_name: db '_lseek',0
 pipe_name: db '_pipe',0
+pid_name: db '_getpid',0
 fopen_name: db '_fopen',0
 fread_name: db '_fread',0
 ferror_name: db '_ferror',0
@@ -130,6 +132,9 @@ executable_path:
 errno_slot:
     mov eax,0x6000fffc
     ret
+process_id:
+    mov eax,0x2000014
+    jmp file_call
 file_pipe:
     mov eax,0x200002a
     syscall

@@ -152,7 +152,7 @@ Boot records 20–42 are **not SCI**. They carry a selected Mach-O executable
 (20), the Darwin libSystem startup page (21), and optional CoreGraphics (22),
 libobjc (24), ApplicationServices (28), Carbon (30), CoreServices
 (31), QuartzCore (33) and IOKit (35) pages. Those libraries are each one
-4096-byte `SPDYLIB1` page. Foundation (23) keeps its header, export names and
+4096-byte `SPDYLIB1` page. Foundation (23) keeps its primary directory and
 export targets in the page at `0x50002000`. Class and metaclass imports require
 libobjc; C-only rectangle clients do not. Bytes 4092–4095 distinguish layouts:
 `FND2` requires exactly two pages; `FND3` requires 2–16 pages and the u32 at
@@ -164,12 +164,17 @@ mapped body start and exclusive end as two u32s at launch-page offsets 4064
 and 4068. If libobjc is selected, its feature mask must include bit 2 (`4`)
 to read this range. The body has no separate import ordinal, selection bit or grant.
 The primary export table in the current Foundation image ends at the pinned
-NSString class, offset `0x1b8`. An optional `FEX1` tag at `0x3d0` in an `FND3`
+NSString class, offset `0x1b8`. An optional `FEX1` or `FEX2` tag at `0x3d0` in an `FND3`
 header adds a directory for metaclass imports only. The next two little-endian
 u32s give its header offset and number of ordinary eight-byte export rows.
 It starts on an eight-byte boundary after the primary rows, contains at least
 one entry and ends no later than offset 4088 (exclusive). Both tables together
 hold at most 128 entries. Class rows stay primary for libobjc's runtime lookup.
+`FEX1` name offsets address the header only. `FEX2` allows metaclass names in
+the extra directory to address the entire contiguous **file**, not guest virtual
+memory. The loader and packager check the `_OBJC_METACLASS_$_` prefix, a
+nonempty class name terminated within 256 bytes, and room for an aligned
+40-byte target in the header. Primary names still address the header only.
 AppKit (27) keeps its export table and exported classes at `0x50004000`.
 `AKT2` at header offset 4060 selects a split image: the u32 at 4056 must equal
 the complete 2–16 page record length. Without the marker, only the historical
@@ -232,6 +237,11 @@ With libobjc feature bit 9 (`512`), Foundation can use a packaged CoreFoundation
 implementation even if the client does not directly link CoreFoundation. The
 implicit provider gets no ordinal. A missing implementation, missing feature
 bit, or `NSNumber` class import at the CoreFoundation ordinal refuses binding.
+Foundation's `NSProcessInfo` requires the `_getpid` export in libSystem and
+libobjc feature bit 10 (`1024`). That bit adds `+instancesRespondToSelector:`
+to the root class. It searches the receiving class's instance methods and its
+superclasses without invoking the method. An absent method returns `NO`;
+querying support for `operatingSystemVersion` does not invent a macOS version.
 Sparkle binds `NSLayoutConstraint` in AppKit; a macOS 10.12 SDK client binds
 it in Foundation. A missing Foundation export for that class or metaclass may
 resolve to the already selected AppKit provider (27). No extra provider is

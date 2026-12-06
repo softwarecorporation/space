@@ -632,6 +632,12 @@ sed -n '/^space> darwinrun pipe check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - 
   "${pipe_lines[@]}" "${pipe_lines[@]}" 'space> halt')
 echo 'PASS: two Foundation pipes transfer independent bytes, drain to EOF and safely reuse closed descriptors'
 
+info_client="$SPACE_DIR/fixtures/darwin-process-info/process-info.macho"
+run_linked process-info "$info_client" 'darwinrun info check\ndarwinrun info check\n' "${foundation[@]}"
+awk '/^NSProcessInfo: PASS pid=[1-9][0-9]*$/ { ids[$3]++; n++ } END { exit !(n == 2 && length(ids) == 2) }' "$SERIAL_LOG"
+[ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
+echo 'PASS: Foundation and getpid agree on distinct launch IDs; selector lookup distinguishes class and instance methods'
+
 cp "$SPACE_DIR/fixtures/darwin-file-manager/file-manager.macho" "$bundle/Contents/MacOS/Reader"
 for selected in Data Omitted; do
   expected=data; other=omitted
