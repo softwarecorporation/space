@@ -831,6 +831,14 @@ grep -E '^AppKit NSView frame:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(pr
   'AppKit NSView frame: PASS' 'darwin: process exit 0' 'AppKit NSView frame: PASS' 'darwin: process exit 0')
 echo 'PASS: SDK NSView subclass initializes via super and retains its own frame across geometry changes'
 
+run_linked progress-indicator "$SPACE_DIR/fixtures/darwin-progress-indicator/progress-indicator.macho" \
+  'darwinrun progress check\ndarwinrun progress animate\ndarwinrun progress check\n' "${appkit_providers[@]}"
+progress_ok=('space> darwinrun progress check' 'NSProgressIndicator: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun progress check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${progress_ok[@]}" 'space> darwinrun progress animate' 'NSProgressIndicator: testing startAnimation:' \
+  'darwin: process exit 127' "${progress_ok[@]}" 'space> halt')
+echo 'PASS: progress indicators retain independent frames and styles; animation refused, then check succeeds again'
+
 run_linked layout-constraint "$SPACE_DIR/fixtures/darwin-layout-constraint/layout-constraint.macho" \
   'darwinrun layout check\ndarwinrun layout install\ndarwinrun layout check\n' "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin"
 layout_ok=('space> darwinrun layout check' 'NSLayoutConstraint: PASS' 'darwin: process exit 0')

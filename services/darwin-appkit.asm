@@ -30,6 +30,7 @@ dd regular_weight_name-$$, regular_weight-$$
 dd font_export-$$, font_class-$$, font_meta_export-$$, font_meta-$$
 dd image_export-$$, image_class-$$, image_meta_export-$$, image_meta-$$
 dd constraint_export-$$, constraint_class-$$, constraint_meta_export-$$, constraint_meta-$$
+dd progress_export-$$, progress_class-$$, progress_meta_export-$$, progress_meta-$$
 exports_end:
 global_export: db '_NSApp',0
 app_name:     db 'NSApplication',0
@@ -53,14 +54,14 @@ size_types:       db 'v32@0:8{CGSize=dd}16',0
 
 ; ObjC2 class and metaclass follow parallel superclass chains. All metaclasses
 ; are instances of the root metaclass; NSObject's +alloc uses the receiver's RO.
-%macro appkit_class 6 ; prefix, superclass, supermeta, size, instance methods, class methods
+%macro appkit_class 6-7 8 ; prefix, superclass, supermeta, size, instance methods, class methods, instanceStart
 align 8, db 0
 %1_class: dq %1_meta, %2, 0, 0, %1_ro
 %1_meta:  dq DARWIN_ROOT_META, %3, 0, 0, %1_meta_ro
 section .rodata
 align 8, db 0
 %1_ro:
-    dd 0, 8, %4, 0              ; flags, instanceStart, instanceSize, reserved
+    dd 0, %7, %4, 0             ; flags, instanceStart, instanceSize, reserved
     dq 0, %1_name, %5, 0, 0, 0, 0
 %1_meta_ro:
     dd 1, 40, 40, 0             ; RO_META
@@ -69,6 +70,12 @@ section .provider
 %endmacro
 appkit_class responder, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 0, 0
 appkit_class app, responder_class, responder_meta, 16, instance_methods, class_methods
+progress_export: db '_OBJC_CLASS_$_NSProgressIndicator',0
+progress_meta_export: db '_OBJC_METACLASS_$_NSProgressIndicator',0
+progress_name equ progress_export+14
+appkit_class progress, view_class, view_meta, VIEW_SIZE+8, progress_methods, 0, VIEW_SIZE
+section .rodata
+align 8, db 0
 constraint_methods:
     dd 24, 11
     dq first_item_sel, object_types, constraint_first
@@ -85,6 +92,23 @@ constraint_methods:
 constraint_class_methods:
     dd 24, 1
     dq constraint_factory_sel, constraint_factory_type, constraint_create
+progress_methods:
+    dd 24, 2
+    dq style_sel, count_type, progress_style
+    dq set_style_sel, set_style_type, progress_set_style
+style_sel: db 'style',0
+set_style_sel: db 'setStyle:',0
+set_style_type: db 'v24@0:8Q16',0
+section .text
+progress_style:
+    mov rax,[rdi+VIEW_SIZE]
+    ret
+progress_set_style:
+    cmp rdx,1                   ; NSProgressIndicatorStyle: bar or spinning
+    ja appkit_unsupported
+    mov [rdi+VIEW_SIZE],rdx
+    ret
+section .provider
 times (DARWIN_VIEW_CLASS-0x50004000)-($-$$) db 0
 appkit_class view, responder_class, responder_meta, VIEW_SIZE, view_methods, 0
 

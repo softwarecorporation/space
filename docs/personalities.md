@@ -668,8 +668,17 @@ task. Sparkle also probes `operatingSystemVersion` with `instancesRespondToSelec
 the guest searches the class hierarchy and returns `NO` for that selector.
 Sudden termination remains unsupported rather than acknowledged without effect.
 
-Signed Sparkle's next unresolved import is lookup 85, `_OBJC_CLASS_$_NSProgressIndicator`
-at AppKit ordinal 1. Space reports
+Lookup 85 resolves AppKit's `NSProgressIndicator` at ordinal 1. The
+[SDK client](../fixtures/darwin-progress-indicator/) passed unchanged on macOS
+and Space: two detached indicators retain independent frames and styles when
+one switches from bar to spinning and back. Space refuses `startAnimation:`;
+style selection does not attach a view, draw a spinner or schedule animation.
+
+Signed Sparkle resolves `NSString` at lookup 86, then fails at lookup 87,
+`_OBJC_CLASS_$_NSTask` at Foundation ordinal 2. Its binary references
+`setLaunchPath:`, `setStandardInput:`, `setStandardOutput:` and `launch`;
+the existing per-activation pipes do not provide child creation or descriptor
+inheritance. These messages have not executed. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.
