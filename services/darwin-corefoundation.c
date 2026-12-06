@@ -228,6 +228,93 @@ extern const void *retain(const void *value);
 extern unsigned long type_id(const void *value);
 extern void release(const void *value);
 
+extern const char number_class[] __attribute__((visibility("hidden")));
+
+const void *number_with_bool(const void *cls, const void *cmd, signed char b)
+{
+    (void)cmd;
+    if (cls != number_class) literal_unsupported();
+    return b ? bool_true : bool_false;
+}
+
+static struct boxed_number *box_number(const void *cls, struct scalar value)
+{
+    if (cls != number_class) literal_unsupported();
+    if (!(*(const uint32_t *)0x4ffffff8 & (1 << 3)) || !(*(const uint32_t *)0x50003ffc & 512)) return NULL;
+    struct slot *s = take_slot(number_tag);
+    if (!s) return NULL;
+    s->number = (struct boxed_number){number_class, value};
+    return &s->number;
+}
+
+struct boxed_number *number_with_int(const void *cls, const void *cmd, int i)
+{
+    (void)cmd;
+    return box_number(cls, (struct scalar){signed_int, .i=i});
+}
+
+struct boxed_number *number_with_ulong(const void *cls, const void *cmd, unsigned long u)
+{
+    (void)cmd;
+    return box_number(cls, (struct scalar){unsigned_long, .u=u});
+}
+
+struct boxed_number *number_with_double(const void *cls, const void *cmd, double d)
+{
+    (void)cmd;
+    return box_number(cls, (struct scalar){binary64, .d=d});
+}
+
+static const struct scalar *number_value(const struct boxed_number *n)
+{
+    static const struct scalar zero = {signed_int, .i=0}, one = {signed_int, .i=1};
+    if ((const void *)n == bool_true) return &one;
+    if ((const void *)n == bool_false) return &zero;
+    const struct slot *s = (const void *)((uintptr_t)n - offsetof(struct slot, number));
+    if (!live_slot(s, number_tag) || n->isa != number_class) literal_unsupported();
+    return &n->value;
+}
+
+double number_double(const struct boxed_number *n)
+{
+    const struct scalar *v = number_value(n);
+    switch (v->kind) {
+    case signed_int: return v->i;
+    case unsigned_long: return (double)v->u;
+    case binary64: return v->d;
+    }
+    literal_unsupported();
+}
+
+signed char number_bool(const struct boxed_number *n)
+{
+    return number_double(n) != 0.0; /* conversion cannot round a nonzero integer to zero */
+}
+
+int number_int(const struct boxed_number *n)
+{
+    const struct scalar *v = number_value(n);
+    switch (v->kind) {
+    case signed_int: return v->i;
+    case unsigned_long: if (v->u <= INT32_MAX) return (int)v->u; break;
+    case binary64:
+        if (v->d > (double)INT32_MIN - 1.0 && v->d < 0x1p31) return (int)v->d;
+        break;
+    }
+    literal_unsupported(); /* no silent wrap, saturation, or out-of-range FP conversion */
+}
+
+unsigned long number_ulong(const struct boxed_number *n)
+{
+    const struct scalar *v = number_value(n);
+    switch (v->kind) {
+    case signed_int: if (v->i >= 0) return (unsigned long)v->i; break;
+    case unsigned_long: return v->u;
+    case binary64: if (v->d >= 0.0 && v->d < 0x1p64) return (unsigned long)v->d; break;
+    }
+    literal_unsupported();
+}
+
 extern const char input_stream_class[] __attribute__((visibility("hidden")));
 enum { not_open = 0, opened = 2, at_end = 5, closed = 6, stream_error = 7 };
 

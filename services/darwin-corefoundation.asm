@@ -6,6 +6,8 @@ extern literal_length, literal_unit, literal_utf8, literal_get_cstring, literal_
 extern data_create, data_free, array_create
 extern new_data, mutable_bytes, mutable_copy, mutable_append
 extern date_create, date_seconds, date_interval
+extern number_with_bool, number_with_int, number_with_ulong, number_with_double
+extern number_bool, number_int, number_ulong, number_double
 extern prefs_copy, prefs_set
 extern cf_cstring_ptr, cf_copy_cstring
 extern url_from_ref, url_get_path, url_copy_property
@@ -14,7 +16,7 @@ extern uuid_create, uuid_string
 extern stream_create, stream_open, stream_read, stream_close, stream_status, stream_available, stream_destroy
 extern stream_get_error
 extern provider_image_size
-global input_stream_class, url_class
+global input_stream_class, url_class, number_class
 global literal_unsupported, literal_class, owned_class, retain, release, bool_true, bool_false
 global data_class, mutable_data_class, data_ptr, date_class, type_id
 global alias_string, directory_string
@@ -54,10 +56,10 @@ dd mutable_data_export-$$, mutable_data_class-$$, mutable_data_meta_export-$$, m
 dd url_export-$$, url_class-$$, url_meta_export-$$, url_meta-$$
 dd null_export-$$, null_class-$$, null_meta_export-$$, null_meta-$$
 dd null_type_name-$$, null_type-$$, null_constant_name-$$, null_ref-$$
+dd number_export-$$, number_class-$$, number_meta_export-$$, number_meta-$$
+dd number_type_name-$$, number_type-$$
 exports_end:
-times 0x1fa-($-$$) db 0            ; keep the preexisting exported targets fixed
-uuid_bytes_name: db '_CFUUIDGetUUIDBytes',0
-uuid_type_name: db '_CFUUIDGetTypeID',0
+times 0x21f-($-$$) db 0            ; keep the preexisting exported targets fixed
 url_create_name: db '_CFURLCreateFromFSRef',0
 url_path_name: db '_CFURLGetFileSystemRepresentation',0
 url_type_name: db '_CFURLGetTypeID',0
@@ -121,13 +123,12 @@ prefs_sync:
     xor eax,eax
     ret
 
-; The SDK constants are pointer variables, not object addresses. These opaque
-; CF objects need neither writable slots nor an Objective-C class for C calls.
+; CF-only callers never dereference the isa or need a mapped libobjc.
 align 8, db 0
 true_ref: dq bool_true
 false_ref: dq bool_false
-bool_true: dq 0
-bool_false: dq 0
+bool_true: dq number_class
+bool_false: dq number_class
 
 bool_type:
     mov eax,0x43464231              ; process-local CFBoolean type ID
@@ -153,6 +154,7 @@ bool_value:
 CF_DATE_TYPE_ID equ 0x44415431
 CF_READ_STREAM_TYPE_ID equ 0x52445331
 HTTP_URL_TAG equ 0x48555231         ; unlike an FSRef URL, public reference points to isa
+CF_NUMBER_TYPE_ID equ 0x4e554d31
 
 ; Compare identities without following caller pointers. SC's six strings
 ; exist only when its provider is mapped; the Booleans belong to this page.
@@ -214,6 +216,8 @@ ref_tag:
     cmp eax,CF_READ_STREAM_TYPE_ID
     je .done
     cmp eax,HTTP_URL_TAG
+    je .done
+    cmp eax,CF_NUMBER_TYPE_ID
     je .done
     cmp eax,CF_DATA_TYPE_ID
     jne .invalid
@@ -456,8 +460,6 @@ data_ro: dd 0, 8, 40, 0
     dq 0, data_name, data_methods, 0, 0, 0, 0
 data_meta_ro: dd 1, 40, 40, 0
     dq 0, data_name, data_class_methods, 0, 0, 0, 0
-section .provider
-times 0x848-($-$$) db 0            ; original NSData method lists and following ABI
 data_methods: dd 24, 5
     dq length_sel, length_type, data_len
     dq bytes_sel, bytes_type, data_ptr
@@ -468,6 +470,20 @@ data_class_methods: dd 24, 3
     dq data_sel, retain_type, empty_data
     dq alloc_sel, retain_type, empty_data
     dq with_bytes_sel, with_bytes_type, copied_data
+section .provider
+align 8, db 0
+number_class: dq number_meta, value_class, 0, 0, number_ro
+number_meta: dq DARWIN_ROOT_META, value_meta, 0, 0, number_meta_ro
+number_type:
+    mov eax,CF_NUMBER_TYPE_ID
+    ret
+number_export: db '_OBJC_CLASS_$_'
+number_name: db 'NSNumber',0
+number_meta_export: db '_OBJC_METACLASS_$_NSNumber',0
+number_type_name: db '_CFNumberGetTypeID',0
+uuid_bytes_name: db '_CFUUIDGetUUIDBytes',0
+uuid_type_name: db '_CFUUIDGetTypeID',0
+times 0x918-($-$$) db 0            ; original NSData export names and following ABI
 data_export: db '_OBJC_CLASS_$_'
 data_name: db 'NSData',0
 data_meta_export: db '_OBJC_METACLASS_$_NSData',0
@@ -585,6 +601,46 @@ dd provider_image_size
 db 'CFR2'
 
 section .rodata
+align 8, db 0
+; NSNumber inherits from NSValue in the SDK. Only NSNumber is exported;
+; no NSValue storage, factories, or conversion selectors are implemented.
+value_class: dq value_meta, DARWIN_ROOT_CLASS, 0, 0, value_ro
+value_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, value_meta_ro
+value_ro: dd 0, 8, 8, 0
+    dq 0, value_name, 0, 0, 0, 0, 0
+value_meta_ro: dd 1, 40, 40, 0
+    dq 0, value_name, 0, 0, 0, 0, 0
+number_ro: dd 0, 8, 8, 0
+    dq 0, number_name, number_methods, 0, 0, 0, 0
+number_meta_ro: dd 1, 40, 40, 0
+    dq 0, number_name, number_class_methods, 0, 0, 0, 0
+number_class_methods: dd 24, 5
+    dq boxed_bool_sel, boxed_bool_type, number_with_bool
+    dq boxed_int_sel, boxed_int_type, number_with_int
+    dq boxed_ulong_sel, boxed_ulong_type, number_with_ulong
+    dq boxed_double_sel, at_ref_type, number_with_double
+    dq alloc_sel, retain_type, literal_unsupported
+number_methods: dd 24, 7
+    dq bool_sel, stream_available_type, number_bool
+    dq int_sel, int_type, number_int
+    dq ulong_sel, length_type, number_ulong
+    dq double_sel, since_ref_type, number_double
+    dq zone_copy_sel, zone_type, retain
+    dq retain_sel, retain_type, retain
+    dq release_sel, release_type, release
+value_name: db 'NSValue',0
+boxed_bool_sel: db 'numberWithBool:',0
+boxed_int_sel: db 'numberWithInt:',0
+boxed_ulong_sel: db 'numberWithUnsignedLong:',0
+boxed_double_sel: db 'numberWithDouble:',0
+boxed_bool_type: db '@20@0:8c16',0
+boxed_int_type: db '@20@0:8i16',0
+boxed_ulong_type: db '@24@0:8Q16',0
+bool_sel: db 'boolValue',0
+int_sel: db 'intValue',0
+ulong_sel: db 'unsignedLongValue',0
+double_sel: db 'doubleValue',0
+int_type: db 'i16@0:8',0
 align 8, db 0
 null_ro: dd 0, 8, 8, 0
     dq 0, null_name, null_methods, 0, 0, 0, 0

@@ -225,6 +225,13 @@ When CoreFoundation and libobjc are selected, the loader maps a valid packaged
 use this fallback, so runtime lookup and both ordinals agree on each class's identity.
 Without 23 the imports fail. C-only CoreFoundation does not require either
 Objective-C provider.
+CoreFoundation also exports `NSObject` in the SDK. Its class and metaclass
+resolve to the selected libobjc root; CoreFoundation does not create another.
+Conversely, the SDK exports `NSNumber` in Foundation, not CoreFoundation.
+With libobjc feature bit 9 (`512`), Foundation can use a packaged CoreFoundation
+implementation even if the client does not directly link CoreFoundation. The
+implicit provider gets no ordinal. A missing implementation, missing feature
+bit, or `NSNumber` class import at the CoreFoundation ordinal refuses binding.
 Sparkle binds `NSLayoutConstraint` in AppKit; a macOS 10.12 SDK client binds
 it in Foundation. A missing Foundation export for that class or metaclass may
 resolve to the already selected AppKit provider (27). No extra provider is
@@ -479,6 +486,11 @@ the loader clears the page on return.
 Kind 29's `kCFBooleanTrue` and `kCFBooleanFalse` exports are pointer variables
 in its RX page. Each points to a distinct immortal object on the same page;
 neither allocation nor a writable mapping is required for the constants.
+`numberWithBool:` returns these objects. Each non-Boolean `NSNumber` uses one
+live CF slot (`0x4e554d31`) for an immutable signed int, unsigned long, or
+binary64 value. Objective-C and CF share its reference count. Pool exhaustion
+returns nil; unsupported numeric conversions stop the guest. Neither the
+singleton identities nor the boxed values grant access outside the guest.
 The `NSURLIsAliasFileKey` and `NSURLIsDirectoryKey` variables and their
 `kCFURL` counterparts also bind in kind 29. Each NS/CF pair shares one slot
 pointing to an immutable 32-byte CF constant string, not to a Boolean. Looking

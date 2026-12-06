@@ -222,35 +222,10 @@ receiver_span:
     cmp rax,OBJECTS_BASE
     jb image_span
     cmp rax,OBJECTS_BASE+4096
-    jae .cf_object
+    jae cf_receiver_span
     mov ecx,OBJECTS_BASE+4096
     sub rcx,rax
 .done:
-    ret
-.cf_object:
-    ; Only the public isa of a live bridged object, never its reference count.
-    lea rcx,[rax-0x50008010]
-    cmp rcx,4096
-    jae image_span
-    test cl,63
-    jnz image_span
-    bt dword [abs LIB_MASK],7
-    jnc unsupported
-    cmp qword [rax-16],0
-    je unsupported
-    mov ecx,[rax-8]
-    cmp ecx,0x53545231
-    je .bridged
-    cmp ecx,0x43464431
-    je .bridged
-    cmp ecx,0x44415431
-    je .bridged
-    cmp ecx,0x52445331           ; file-backed CFReadStream / NSInputStream
-    je .bridged
-    cmp ecx,0x48555231           ; HTTP(S) NSURL, not the opaque FSRef URL tag
-    jne unsupported
-.bridged:
-    mov ecx,48
     ret
 
 check_class:
@@ -391,6 +366,34 @@ unsupported:
 %include "darwin-objc-load.inc"
 %include "darwin-objc-category.inc"
 
+cf_receiver_span:
+    ; Only the public isa of a live bridged object, never its reference count.
+    lea rcx,[rax-0x50008010]
+    cmp rcx,4096
+    jae image_span
+    test cl,63
+    jnz image_span
+    bt dword [abs LIB_MASK],7
+    jnc unsupported
+    cmp qword [rax-16],0
+    je unsupported
+    mov ecx,[rax-8]
+    cmp ecx,0x53545231
+    je .bridged
+    cmp ecx,0x43464431
+    je .bridged
+    cmp ecx,0x44415431
+    je .bridged
+    cmp ecx,0x52445331           ; file-backed CFReadStream / NSInputStream
+    je .bridged
+    cmp ecx,0x48555231           ; HTTP(S) NSURL, not the opaque FSRef URL tag
+    je .bridged
+    cmp ecx,0x4e554d31           ; boxed CFNumber / NSNumber
+    jne unsupported
+.bridged:
+    mov ecx,48
+    ret
+
 ; Fixed intra-provider ABI. Feature bit 1 also reserves object-page word +20.
 times 0xfe0-($-$$) db 0
     jmp method_types            ; bit 7: checked guest C lookup, no message send
@@ -399,4 +402,4 @@ times 0xfe8-($-$$) db 0
 times 0xff0-($-$$) db 0
     jmp msg_send
 times 4092-($-$$) db 0
-dd 511                          ; bit 8: bridged HTTP(S) NSURL receivers
+dd 1023                         ; bit 9: boxed CFNumber / NSNumber receivers

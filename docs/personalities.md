@@ -332,7 +332,8 @@ null callbacks) are supported. Other requests return NULL. This supplies no
 CoreFoundation also exports the SDK's two Boolean constants. Their values
 are distinct, immutable references; neither uses a slot. `CFBooleanGetValue`
 accepts just those references. `CFRetain` and `CFRelease` do not change their
-lifetime. This does not implement Objective-C `NSNumber` bridging.
+lifetime. `+[NSNumber numberWithBool:]` returns these same objects; C-only
+Boolean clients do not need an Objective-C runtime.
 
 `CFUUIDCreate(NULL)` creates a version 4 UUID from two CPU random words in
 guest user mode. The [SDK client](../fixtures/darwin-uuid/README.md) reads
@@ -643,7 +644,12 @@ client](../fixtures/darwin-null/) on both macOS 27.2 and Space reads back a
 stored null from a dictionary and distinguishes it from a missing key. Both
 `+[NSNull null]` and `kCFNull` refer to the same object, distinct from either
 Boolean. The guest does not implement secure coding.
-Signed Sparkle's next unresolved import is lookup 81, `_OBJC_CLASS_$_NSNumber`
+Lookup 81 resolves `NSNumber` at Foundation ordinal 2. The [SDK number client](../fixtures/darwin-number/)
+on macOS 27.2 and Space reads back a negative `int`, a 64-bit unsigned value
+above `INT64_MAX`, and a fractional `double` after copying it. The guest does
+not implement number formatting. Lookup 82 resolves CoreFoundation's `NSObject`
+to the same class and metaclass used by libobjc, without a second root object.
+Signed Sparkle's next unresolved import is lookup 83, `_OBJC_CLASS_$_NSPipe`
 at Foundation ordinal 2. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
@@ -662,7 +668,7 @@ without returning rights or a pipe. Resolving Sparkle's updater imports does
 not grant update privileges.
 
 With Inauguration `d4a70d23`, this build's export names end at file offset
-`0xf8956` (exclusive), 30,378 bytes before the fixed writable boundary.
+`0xf8cee` (exclusive), 29,458 bytes before the fixed writable boundary.
 The executable and dylib share the section-validation walk; the fixed-image
 Mach-O self-test runs the same 22 scenarios with a table instead of unrolled
 calls.
