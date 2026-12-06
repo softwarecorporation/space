@@ -76,9 +76,9 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
         }
       }
       // Only these SDK CoreFoundation exports share Foundation's class objects.
-      if idx == DARWIN-COREFOUNDATION && load64(darwin-provider-rows + DARWIN-LIBOBJC * 16) != 0 {
+      if idx == DARWIN-COREFOUNDATION {
         let prefix = darwin-objc-prefix(name, len)
-        if prefix != 0 && darwin-li-name(name + prefix, len - prefix, "NSArray NSMutableArray NSDictionary NSException NSInvocation NSMethodSignature") != 0 {
+        if prefix != 0 && darwin-li-name(name + prefix, len - prefix, "NSArray NSMutableArray NSDictionary NSMutableDictionary NSException NSInvocation NSMethodSignature") != 0 {
           return darwin-provider-symbol(DARWIN-FOUNDATION, name, len, importer)
         }
       }
@@ -92,10 +92,17 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
   let lib = load64(darwin-provider-rows + idx * 16)
   if lib == 0 { return 0 }
   let va = darwin-library-va[idx]
-  let count = load32(lib + 12)
+  let primary = load32(lib + 12)
+  let count = primary
+  let p = lib + 16
+  // Class rows stay in the primary directory for libobjc. The loader checked
+  // the bounds of the overflow directory when selecting this Foundation image.
+  if idx == DARWIN-FOUNDATION && memcmp(lib + 976, "FEX1", 4) == 0 && len > 18 && memcmp(name, "_OBJC_METACLASS_$_", 18) == 0 {
+    count = count + load32(lib + 984)
+  }
   let i = 0
   while i < count {
-    let p = lib + 16 + i * 8
+    if i == primary { p = lib + load32(lib + 980) }
     let off = load32(p)
     let target = load32(p + 4)
     if off < 4096 - len && load8(lib + off + len) == 0 && memcmp(name, lib + off, len) == 0 {
@@ -134,6 +141,7 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
         return DARWIN-PATH-VA + 4080
       }
     }
+    p = p + 8
     i = i + 1
   }
   return 0
@@ -157,6 +165,12 @@ fn darwin-load-provider(idx: Int) -> Int {
       if required < 8192 { return 0 }
     }
     if size != required { return 0 }
+    if memcmp(page + 976, "FEX1", 4) == 0 {
+      let pos = load32(page + 980)
+      let extra = load32(page + 984)
+      let primary = load32(page + 12)
+      if memcmp(page + 4092, "FND3", 4) != 0 || (pos & 7) != 0 || pos < 16 + primary * 8 || extra == 0 || extra > 128 - primary || pos + extra * 8 > 4088 { return 0 }
+    }
   }
   if idx == DARWIN-APPKIT {
     if memcmp(page + 4060, "AKT2", 4) != 0 { if size != 4096 { return 0 } }

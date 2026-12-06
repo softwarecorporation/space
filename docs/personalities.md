@@ -521,9 +521,8 @@ bound to the guest. Lookup 64 resolves `NSDictionary` at the same ordinal.
 Sparkle calls `dictionaryWithObjects:forKeys:count:`. The [SDK dictionary
 client](../fixtures/darwin-dictionary/) checks an empty dictionary, both lookup
 selectors, and a retained NSData after the input arrays are overwritten. This
-subset compares string keys by counted UTF-8, copies keys, retains values and
-keeps the dictionary alive until activation teardown. It does not implement
-arbitrary key equality, enumeration, mutation or CFDictionary bridging.
+subset compares string keys by counted UTF-8, copies keys and retains values.
+It does not implement arbitrary key equality, enumeration or CFDictionary bridging.
 Lookup 65 resolves `NSError` in Foundation (ordinal 2). Sparkle sends
 `errorWithDomain:code:userInfo:`. The [SDK error client](../fixtures/darwin-nserror/)
 uses the factory and initializer, reads each error's signed code, domain and
@@ -618,8 +617,15 @@ create a file. The same [SDK client](../fixtures/darwin-mutable-data/) on macOS
 27.2 and in Space grows a buffer to 548 bytes, reads its mutations through
 CFData and verifies that an immutable copy remains unchanged. `resetBytesInRange:`
 works on macOS but stops the guest with exit 127 in Space.
-Signed Sparkle's next unresolved import is lookup 77, `_OBJC_CLASS_$_NSMutableDictionary`
-at CoreFoundation ordinal 13. Space reports
+Lookup 77 resolves `NSMutableDictionary` at CoreFoundation ordinal 13. Sparkle's
+`attributesAsDictionary` creates a dictionary and sets each attribute's value
+by name. Foundation owns the dictionary; CoreFoundation re-exports its class.
+The same [SDK client](../fixtures/darwin-mutable-dictionary/) on macOS 27.2 and
+Space replaces a value via an equal but distinct string key, keeps separate
+dictionaries independent and retains a copied entry after removal from its
+source. The guest supports 16 distinct keys, not `allKeys` or enumeration.
+Signed Sparkle's next unresolved import is lookup 78, `_OBJC_CLASS_$_NSMutableURLRequest`
+at Foundation ordinal 2. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.
@@ -637,7 +643,7 @@ without returning rights or a pipe. Resolving Sparkle's updater imports does
 not grant update privileges.
 
 With Inauguration `d4a70d23`, this build's export names end at file offset
-`0xf85a6` (exclusive), 31,322 bytes before the fixed writable boundary.
+`0xf8a16` (exclusive), 30,186 bytes before the fixed writable boundary.
 The executable and dylib share the section-validation walk; the fixed-image
 Mach-O self-test runs the same 22 scenarios with a table instead of unrolled
 calls.

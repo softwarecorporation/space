@@ -891,13 +891,18 @@ sed -n '/^space> darwinrun date check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - 
   'space> darwinrun date check' "${date_lines[@]}" 'space> halt')
 echo 'PASS: NSDate/CFDate preserve fractional intervals and distant dates; wall-clock reads are unsupported'
 
-for fixture in dictionary nserror; do
-  case $fixture in dictionary) marker='NSDictionary: PASS' ;; nserror) marker='NSError: PASS' ;; esac
+for fixture in dictionary mutable-dictionary nserror; do
+  before_refusal=()
+  case $fixture in
+    dictionary) marker='NSDictionary: PASS' ;;
+    mutable-dictionary) marker='NSMutableDictionary: PASS'; before_refusal=('NSMutableDictionary: sending allKeys') ;;
+    nserror) marker='NSError: PASS' ;;
+  esac
   run_linked "$fixture" "$SPACE_DIR/fixtures/darwin-$fixture/$fixture.macho" \
     "darwinrun $fixture check\ndarwinrun $fixture unsupported\ndarwinrun $fixture check\n" "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
   sed -n "/^space> darwinrun $fixture check$/,/^space> halt$/p" "$SERIAL_LOG" | cmp - <(printf '%s\n' \
     "space> darwinrun $fixture check" "$marker" 'darwin: process exit 0' \
-    "space> darwinrun $fixture unsupported" 'darwin: process exit 127' \
+    "space> darwinrun $fixture unsupported" "${before_refusal[@]}" 'darwin: process exit 127' \
     "space> darwinrun $fixture check" "$marker" 'darwin: process exit 0' 'space> halt')
   echo "PASS: $fixture SDK client, unsupported selector and clean relaunch"
 done

@@ -163,6 +163,13 @@ Objective-C metadata and method implementations there. The loader writes the
 mapped body start and exclusive end as two u32s at launch-page offsets 4064
 and 4068. If libobjc is selected, its feature mask must include bit 2 (`4`)
 to read this range. The body has no separate import ordinal, selection bit or grant.
+The primary export table in the current Foundation image ends at the pinned
+NSString class, offset `0x1b8`. An optional `FEX1` tag at `0x3d0` in an `FND3`
+header adds a directory for metaclass imports only. The next two little-endian
+u32s give its header offset and number of ordinary eight-byte export rows.
+It starts on an eight-byte boundary after the primary rows, contains at least
+one entry and ends no later than offset 4088 (exclusive). Both tables together
+hold at most 128 entries. Class rows stay primary for libobjc's runtime lookup.
 AppKit (27) keeps its export table and exported classes at `0x50004000`.
 `AKT2` at header offset 4060 selects a split image: the u32 at 4056 must equal
 the complete 2–16 page record length. Without the marker, only the historical
@@ -202,8 +209,9 @@ and 22 is packaged, the loader looks up unresolved ApplicationServices imports
 in 22's header. Missing 22 still permits AXValue-only clients; it cannot
 supply a CoreGraphics import. Neither this re-export nor reading a window
 level grants access to a window or the compositor.
-The macOS 10.12 SDK exports the NSArray, NSMutableArray, NSDictionary, NSException,
-NSInvocation and NSMethodSignature classes and metaclasses at the CoreFoundation ordinal.
+The macOS 10.12 SDK exports the NSArray, NSMutableArray, NSDictionary,
+NSMutableDictionary, NSException, NSInvocation and NSMethodSignature classes
+and metaclasses at the CoreFoundation ordinal.
 Space implements them in Foundation (23). The invocation and signature imports
 require libobjc feature bit 7 (`128`) for instance-method signature lookup.
 At `0x50003fe0` that runtime exposes a guest-only lookup taking a class and
@@ -408,10 +416,12 @@ use an immutable table extracted at build time from `assets/fonts/SpaceSans.ttf`
 only the ten digit widths change, to match the widest digit. An unsupported
 weight, nonfinite size or out-of-range glyph stops the guest. Font measurement
 requires neither a host font service nor a compositor surface.
-Immutable NSDictionary instances use the guest object allocator and keep a
-table of copied string keys and retained values in the existing libSystem
-heap. Both live until activation teardown; releasing a dictionary does not
-reclaim individual pairs. There is no CFDictionary bridge.
+NSDictionary and NSMutableDictionary instances share the guest object allocator
+and store copied string keys and retained values in a libSystem heap table.
+Replacing an entry retains the new value before releasing the old one, even
+when both are the same object. Final release drops the remaining keys and values
+and frees the table; the object arena is reclaimed at activation teardown.
+Mutable dictionaries hold up to 16 distinct keys. There is no CFDictionary bridge.
 NSError uses the same object arena. Each instance holds a signed LP64 code,
 a copied domain and copied user info (an empty dictionary for nil). These
 guest objects live until teardown; an NSError is not a kernel error or a new

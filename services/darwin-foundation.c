@@ -587,43 +587,176 @@ void mutable_array_release(struct mutable_array *a, const void *sel)
     while (a->count) foundation_send(a->objects[--a->count], "release");
 }
 
-extern __attribute__((visibility("hidden"))) const char dict_class[];
+extern __attribute__((visibility("hidden"))) const char dict_class[], mutable_dict_class[];
 struct pair { const void *key, *value; };
-struct dictionary { const void *isa; size_t count; struct pair *pairs; };
+struct dictionary { const void *isa; size_t count; struct pair *pairs; size_t extra_refs, busy; };
+_Static_assert(sizeof(struct dictionary) == 40 && offsetof(struct dictionary, count) == 8,
+               "dictionary allocation and inherited count accessor");
+enum { mutable_dict_capacity = 16 };
 
-const void *dictionary_lookup(const struct dictionary *dict, const void *sel, const void *key)
+/* Key conversion, copying, retain and release can call back into guest code.
+ * Never allow such a callback to invalidate the pair array under iteration. */
+static void dictionary_enter(struct dictionary *d)
 {
-    (void)sel;
+    if (!d || (d->isa != dict_class && d->isa != mutable_dict_class) || d->busy ||
+        (d->count && !d->pairs) || (d->isa == mutable_dict_class && d->count > mutable_dict_capacity))
+        foundation_unsupported();
+    d->busy = 1;
+}
+
+static size_t dictionary_find(const struct dictionary *dict, const void *key)
+{
+    if (!key) foundation_unsupported();
     size_t n;
     const char *query = utf8(key, &n);
     for (size_t i = 0; i < dict->count; ++i) {
         const struct pair *pair = &dict->pairs[i];
-        if (pair->key == key) return pair->value;
+        if (pair->key == key) return i;
         size_t m;
         const char *bytes = utf8(pair->key, &m);
-        if (m == n && equal_bytes(query, bytes, n)) return pair->value;
+        if (m == n && equal_bytes(query, bytes, n)) return i;
     }
-    return NULL;
+    return dict->count;
+}
+
+const void *dictionary_lookup(struct dictionary *dict, const void *sel, const void *key)
+{
+    (void)sel;
+    dictionary_enter(dict);
+    size_t i = dictionary_find(dict, key);
+    const void *value = i == dict->count ? NULL : dict->pairs[i].value;
+    dict->busy = 0;
+    return value;
+}
+
+static struct pair *dictionary_storage(size_t count)
+{
+    void *(*allocate)(size_t, size_t) = libsystem_lookup("_calloc", sizeof "_calloc");
+    return allocate && count <= SIZE_MAX / sizeof(struct pair) ? allocate(count, sizeof(struct pair)) : NULL;
+}
+
+static void dictionary_put(struct dictionary *d, const void *object, const void *key, int replace)
+{
+    if (!object) foundation_unsupported();
+    size_t i = dictionary_find(d, key);
+    if (i == d->count) {
+        if (d->isa == mutable_dict_class) {
+            if (i >= mutable_dict_capacity) foundation_unsupported();
+            if (!d->pairs && !(d->pairs = dictionary_storage(mutable_dict_capacity))) foundation_unsupported();
+        }
+        key = (void *)foundation_send(key, "copyWithZone:", NULL);
+        if (!key || foundation_send(object, "retain") != (uintptr_t)object) foundation_unsupported();
+        d->pairs[d->count++] = (struct pair){key, object};
+    } else if (replace) {
+        const void *old = d->pairs[i].value;
+        if (foundation_send(object, "retain") != (uintptr_t)object) foundation_unsupported();
+        d->pairs[i].value = object;
+        foundation_send(old, "release");
+    }
 }
 
 struct dictionary *dictionary_create(const void *cls, const void *sel, const void *const *objects,
                                      const void *const *keys, size_t count)
 {
     (void)sel;
-    if (cls != dict_class || (count && (!objects || !keys))) foundation_unsupported();
+    if ((cls != dict_class && cls != mutable_dict_class) || (count && (!objects || !keys)) ||
+        (cls == mutable_dict_class && count > mutable_dict_capacity)) foundation_unsupported();
     struct dictionary *dict = (void *)foundation_send(cls, alloc_sel);
     if (!dict || !count) return dict;
-    void *(*allocate)(size_t, size_t) = libsystem_lookup("_calloc", sizeof "_calloc");
-    if (!allocate || !(dict->pairs = allocate(count, sizeof *dict->pairs))) return NULL;
-    for (size_t i = 0; i < count; ++i) {
-        if (!objects[i] || !keys[i]) foundation_unsupported();
-        if (dictionary_lookup(dict, NULL, keys[i])) continue; /* first equal key wins */
-        const void *key = (void *)foundation_send(keys[i], "copyWithZone:", NULL);
-        const void *value = (void *)foundation_send(objects[i], "retain");
-        if (!key || !value) foundation_unsupported();
-        dict->pairs[dict->count++] = (struct pair){key, value};
-    }
+    dictionary_enter(dict);
+    if (cls == dict_class && !(dict->pairs = dictionary_storage(count))) return NULL;
+    for (size_t i = 0; i < count; ++i) dictionary_put(dict, objects[i], keys[i], 0); /* first equal key wins */
+    dict->busy = 0;
     return dict;
+}
+
+struct dictionary *dictionary_empty(const void *cls, const void *sel)
+{
+    return dictionary_create(cls, sel, NULL, NULL, 0);
+}
+
+struct dictionary *dictionary_init_from(struct dictionary *d, const void *sel, struct dictionary *source)
+{
+    (void)sel;
+    dictionary_enter(d);
+    dictionary_enter(source);
+    if (d->pairs || (d->isa == mutable_dict_class && source->count > mutable_dict_capacity)) foundation_unsupported();
+    if (source->count && d->isa == dict_class && !(d->pairs = dictionary_storage(source->count))) {
+        source->busy = d->busy = 0;
+        return NULL;
+    }
+    for (size_t i = 0; i < source->count; ++i)
+        dictionary_put(d, source->pairs[i].value, source->pairs[i].key, 0);
+    source->busy = d->busy = 0;
+    return d;
+}
+
+void mutable_dict_set(struct dictionary *d, const void *sel, const void *object, const void *key)
+{
+    (void)sel;
+    dictionary_enter(d);
+    if (d->isa != mutable_dict_class) foundation_unsupported();
+    dictionary_put(d, object, key, 1);
+    d->busy = 0;
+}
+
+void mutable_dict_remove(struct dictionary *d, const void *sel, const void *key)
+{
+    (void)sel;
+    dictionary_enter(d);
+    if (d->isa != mutable_dict_class) foundation_unsupported();
+    size_t i = dictionary_find(d, key);
+    if (i < d->count) {
+        struct pair old = d->pairs[i];
+        --d->count;
+        for (; i < d->count; ++i) d->pairs[i] = d->pairs[i + 1];
+        d->pairs[i] = (struct pair){NULL, NULL};
+        foundation_send(old.key, "release");
+        foundation_send(old.value, "release");
+    }
+    d->busy = 0;
+}
+
+void mutable_dict_subscript(struct dictionary *d, const void *sel, const void *object, const void *key)
+{
+    if (object) mutable_dict_set(d, sel, object, key);
+    else mutable_dict_remove(d, sel, key);
+}
+
+struct dictionary *dictionary_retain(struct dictionary *d, const void *sel)
+{
+    (void)sel;
+    if ((d->isa != dict_class && d->isa != mutable_dict_class) || d->extra_refs == SIZE_MAX) foundation_unsupported();
+    ++d->extra_refs;
+    return d;
+}
+
+struct dictionary *dictionary_copy(struct dictionary *d, const void *sel, const void *zone)
+{
+    if (zone) foundation_unsupported();
+    if (d->isa == dict_class) return dictionary_retain(d, sel);
+    struct dictionary *copy = dictionary_empty(dict_class, sel);
+    return copy ? dictionary_init_from(copy, sel, d) : NULL;
+}
+
+void dictionary_release(struct dictionary *d, const void *sel)
+{
+    (void)sel;
+    if (d->isa != dict_class && d->isa != mutable_dict_class) foundation_unsupported();
+    if (d->extra_refs) { --d->extra_refs; return; }
+    dictionary_enter(d);
+    d->isa = NULL;
+    while (d->count) {
+        struct pair p = d->pairs[--d->count];
+        foundation_send(p.key, "release");
+        foundation_send(p.value, "release");
+    }
+    if (d->pairs) {
+        void (*deallocate)(void *) = libsystem_lookup("_free", sizeof "_free");
+        if (!deallocate) foundation_unsupported();
+        deallocate(d->pairs);
+        d->pairs = NULL;
+    }
 }
 
 /* LP64 NSError.h: the reserved pointer precedes the signed code. */

@@ -14,7 +14,9 @@ extern byte_count_string
 extern provider_image_size, charset_member
 extern charset_from_string, charset_builtin, charset_union, charset_invert, string_trim, string_unit
 global charset_class, mutable_charset_class
-extern dictionary_create, dictionary_lookup
+extern dictionary_create, dictionary_empty, dictionary_lookup, dictionary_init_from
+extern dictionary_copy, dictionary_retain, dictionary_release
+extern mutable_dict_set, mutable_dict_remove, mutable_dict_subscript
 extern mutable_array_create, mutable_array_add, mutable_array_remove, mutable_array_retain, mutable_array_release
 extern error_init, error_create, error_description
 extern exception_init, exception_create, exception_raise, exception_raise_format
@@ -26,7 +28,7 @@ extern invocation_set_argument, invocation_invoke
 global signatures, signature_class, invocation_class
 global executable_path
 global NSLocalizedDescriptionKey_object
-global dict_class, mutable_array_class
+global dict_class, mutable_dict_class, mutable_array_class
 global foundation_send, foundation_write_log, foundation_unsupported
 global empty_paths, local_paths, applications_path
 global temp_path, temp_string
@@ -77,7 +79,7 @@ foundation_keys key_export
 dd signature_export-$$, signature_class-$$, signature_meta_export-$$, signature_meta-$$
 dd invocation_export-$$, invocation_class-$$, invocation_meta_export-$$, invocation_meta-$$
 dd mutable_array_export-$$, mutable_array_class-$$, mutable_array_meta_export-$$, mutable_array_meta-$$
-dd mutable_charset_export-$$, mutable_charset_class-$$, mutable_charset_meta_export-$$, mutable_charset_meta-$$
+dd mutable_charset_export-$$, mutable_charset_class-$$, mutable_dict_export-$$, mutable_dict_class-$$
 exports_end:
 
 ; NSRect is a 32-byte aggregate: input on stack, result via hidden pointer.
@@ -128,6 +130,11 @@ signature_meta_export: db '_OBJC_METACLASS_$_NSMethodSignature',0
 signature_name equ signature_export + 14
 inset_name: db '_NSInsetRect',0
 log_name: db '_NSLog',0
+; The main directory ends at the shared NSString ABI. All class exports stay
+; there for objc_getClass. Only static metaclass imports need this continuation.
+times 0x3d0-($-$$) db 0
+db 'FEX1'
+dd extra_exports-$$, (extra_exports_end-extra_exports)/8
 times 0x3e0-($-$$) db 0         ; retain the following Foundation header layout
 ; Export names, targets and the name-bound NSInsetRect thunk stay in page one.
 ; Move private selectors and IMPs to the body rather than moving old classes.
@@ -136,6 +143,9 @@ mutable_charset_export: db '_OBJC_CLASS_$_NSMutableCharacterSet',0
 mutable_charset_meta_export: db '_OBJC_METACLASS_$_NSMutableCharacterSet',0
 mutable_charset_name equ mutable_charset_export + 14
 foundation_class mutable_charset, 16, mutable_charset_methods, 0, charset_class, charset_meta, 16
+mutable_dict_export: db '_OBJC_CLASS_$_NSMutableDictionary',0
+mutable_dict_meta_export: db '_OBJC_METACLASS_$_NSMutableDictionary',0
+mutable_dict_name equ mutable_dict_export + 14
 section .rodata
 align 8, db 0
 bundle_methods:
@@ -333,18 +343,22 @@ count_name equ count_export + 14
 foundation_class count, 48, count_methods, 0, formatter_class, formatter_meta
 ; These two 40-byte headers replace the formatter's 80-byte method list.
 foundation_class mutable_array, 152, mutable_array_methods, mutable_array_class_methods, array_class, array_meta, 24
+foundation_class mutable_dict, 40, mutable_dict_methods, 0, dict_class, dict_meta, 40
+extra_exports:
+dd mutable_charset_meta_export-$$, mutable_charset_meta-$$, mutable_dict_meta_export-$$, mutable_dict_meta-$$
+extra_exports_end:
 section .rodata
 align 8, db 0
 count_methods: dd 24, 3
     dq count_sel_bytes, count_type, byte_count_string_stub
     dq pad_sel, pad_type, read_padding
     dq set_pad_sel, set_pad_type, set_padding
-section .provider
 count_sel_bytes: db 'stringFromByteCount:',0
 alloc_sel: db 'alloc',0
 pad_sel: db 'zeroPadsFractionDigits',0
 set_pad_sel: db 'setZeroPadsFractionDigits:',0
 count_pad_offset equ 18   ; LP64 NSByteCountFormatter::_zeroPadsFractionDigits
+section .text
 read_padding:
     movzx eax,byte [rdi+count_pad_offset]
     ret
@@ -356,6 +370,8 @@ byte_count_string_stub:
     movzx edi,byte [rdi+count_pad_offset]
     mov rsi,rdx
     jmp byte_count_string
+section .provider
+times 0xc35-($-$$) db 0
 charset_export: db '_OBJC_CLASS_$_NSCharacterSet',0
 charset_meta_export: db '_OBJC_METACLASS_$_NSCharacterSet',0
 charset_name equ charset_export + 14
@@ -363,7 +379,7 @@ foundation_class charset, 16, charset_methods, charset_class_methods
 dict_export: db '_OBJC_CLASS_$_NSDictionary',0
 dict_meta_export: db '_OBJC_METACLASS_$_NSDictionary',0
 dict_name equ dict_export + 14
-foundation_class dict, 24, dict_methods, dict_class_methods
+foundation_class dict, 40, dict_methods, dict_class_methods
 error_export: db '_OBJC_CLASS_$_NSError',0
 error_meta_export: db '_OBJC_METACLASS_$_NSError',0
 error_name equ error_export + 14
@@ -504,15 +520,27 @@ code_type: db 'q16@0:8',0
 info_sel: db 'userInfo',0
 message_sel: db 'localizedDescription',0
 align 8, db 0
-dict_methods: dd 24, 6
+mutable_dict_methods: dd 24, 3
+    dq set_key_sel, set_key_type, mutable_dict_set
+    dq set_subscript_sel, set_key_type, mutable_dict_subscript
+    dq remove_key_sel, set_object_type, mutable_dict_remove
+dict_methods: dd 24, 7
     dq count_sel, length_type, array_count
     dq lookup_sel, lookup_type, dictionary_lookup
     dq subscript_sel, lookup_type, dictionary_lookup
-    dq zone_copy_sel, zone_type, string_self
-    dq retain_sel, object_type, string_self
-    dq release_sel, void_type, string_self
-dict_class_methods: dd 24, 1
+    dq init_dict_sel, lookup_type, dictionary_init_from
+    dq zone_copy_sel, zone_type, dictionary_copy
+    dq retain_sel, object_type, dictionary_retain
+    dq release_sel, void_type, dictionary_release
+dict_class_methods: dd 24, 2
+    dq dict_sel, object_type, dictionary_empty
     dq make_dict_sel, make_dict_type, dictionary_create
+dict_sel: db 'dictionary',0
+init_dict_sel: db 'initWithDictionary:',0
+set_key_sel: db 'setObject:forKey:',0
+set_key_type: db 'v32@0:8@16@24',0
+set_subscript_sel: db 'setObject:forKeyedSubscript:',0
+remove_key_sel: db 'removeObjectForKey:',0
 make_dict_sel: db 'dictionaryWithObjects:forKeys:count:',0
 make_dict_type: db '@40@0:8^@16^@24Q32',0
 lookup_sel: db 'objectForKey:',0
