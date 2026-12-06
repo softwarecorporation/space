@@ -126,7 +126,7 @@ fcntl validation, and class-tagged BSD dispatch with unsupported-class rejection
 ### Automation
 - `scripts/check-windows-personality.sh` — QEMU boot, `windows`, greps CreateFile/Heap/Copy path + LastError/NTSTATUS pairs
 - `scripts/check-darwin-personality.sh` — QEMU boot, `darwin`, greps file + pipe|mmap|socket|stat + errno map
-- `scripts/check-personalities.sh` — runs both + `check-sci-contract` (this branch)
+- `scripts/check-personalities.sh` — shared local and CI entry point: SCI metadata, both translator demos, the fixed-address Mach-O test and the foreign ELF/Mach-O/PE suite.
 
 ---
 
@@ -190,30 +190,14 @@ Seek, rename, mkdir/chdir/getcwd, GetFileSize/fstat, pids/tids.
 
 ---
 
-## Branch policy
-
-| Branch | Role |
-|--------|------|
-| `main` | Integration; keep green product checks |
-| `feat/personalities` | Windows/Darwin translator expansion + this roadmap |
-| `windows-personality` (worktree) | Older/parallel experiment; do not confuse with `feat/personalities` |
-
-Workflow:
-1. Land personality features on `feat/personalities`.
-2. Keep `check-personalities.sh` green before merge.
-3. Merge to `main` when roadmap M3–M4 slice is reviewable.
-
----
-
 ## How to verify
 
+Run from the checkout under test. `IN` selects the source-built compiler.
+CI supplies the optional dependency checkouts listed in [ci.yml](../.github/workflows/ci.yml);
+without them the foreign suite reports which library execution tests it skips.
+
 ```sh
-git checkout feat/personalities
-bash scripts/check-personalities.sh
-# or individually:
-bash scripts/check-sci-contract.sh
-bash scripts/check-windows-personality.sh
-bash scripts/check-darwin-personality.sh
+IN=../inauguration/in-cli/target/release/in bash scripts/check-personalities.sh
 ```
 
 Interactive:
@@ -222,15 +206,3 @@ space> windows
 space> darwin
 space> linux
 ```
-
----
-
-## Definition of “done” for this roadmap document
-
-This document is **done** when:
-
-1. Branch `feat/personalities` exists and is pushed.
-2. Progress + gap matrix above matches the tree (call IDs 1–30 Windows; Darwin BSD table).
-3. `check-personalities.sh` is present and green.
-
-**Not** the definition of “full Windows/Darwin OS.” That is M5–M6.
