@@ -61,6 +61,7 @@ def main():
     proto = open(proto_path).read()
     display = open(display_path).read() + "\n" + open(display_spdp_path).read()
     ci = open(ci_path).read()
+    kernel_build = open(os.path.join(here, "select-kernel.sh")).read()
     consts = parse_consts(proto)
 
     print("[1/4] Protocol constants and frame layout...")
@@ -125,8 +126,9 @@ def main():
           "const SPDP-OBJ-SURFACE" not in display)
 
     print("[4/4] CI compile entry matches kernel-entry...")
-    check("ci.yml uses --entry kernel-entry", "--entry kernel-entry" in ci)
-    check("ci.yml does not use C-style kernel_entry", "--entry kernel_entry" not in ci)
+    check("CI builds with select-kernel.sh", "build-command: bash scripts/select-kernel.sh " in ci)
+    check("kernel build uses --entry kernel-entry", "--entry kernel-entry" in kernel_build)
+    check("kernel build does not use C-style kernel_entry", "--entry kernel_entry" not in kernel_build)
     check("ci.yml runs check-spdp-protocol.sh", "scripts/check-spdp-protocol.sh" in ci)
     check("ci.yml runs check-kernel-contracts.sh", "scripts/check-kernel-contracts.sh" in ci)
     check("ci.yml runs check-qemu-smoke.sh", "scripts/check-qemu-smoke.sh" in ci)
