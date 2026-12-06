@@ -92,6 +92,7 @@ const DARWIN-ENOSPC = -28
 const DARWIN-EIO = -5
 const DARWIN-ECHILD = -10
 const DARWIN-EAGAIN = -35
+const DARWIN-EPIPE = -32
 const DARWIN-ESPIPE = -29
 const DARWIN-EFAULT = -14
 const DARWIN-ENOTDIR = -20
@@ -127,6 +128,7 @@ fn darwin-pipe-table-init() -> void {
   if darwin-pipe-table != 0 {
     return
   }
+  if heap-end - heap-next < DARWIN-PIPE-MAX * DARWIN-PIPE-SLOT { return }
   darwin-pipe-table = alloc(DARWIN-PIPE-MAX * DARWIN-PIPE-SLOT)
   let i = 0
   while i < DARWIN-PIPE-MAX {
@@ -189,9 +191,10 @@ fn darwin-errno(vfs-rc: Int) -> Int {
   if vfs-rc == -10 {
     return DARWIN-ECHILD
   }
-  if vfs-rc == -11 {
+  if vfs-rc == -11 || vfs-rc == DARWIN-EAGAIN {
     return DARWIN-EAGAIN
   }
+  if vfs-rc == DARWIN-EPIPE { return DARWIN-EPIPE }
   if vfs-rc == -29 {
     return DARWIN-ESPIPE
   }
@@ -263,7 +266,7 @@ fn darwin-pipe-release(idx: Int, end: Int) -> void {
   if load64(base + DARWIN-PIPE-OFF-ROPEN) == 0 {
     if load64(base + DARWIN-PIPE-OFF-WOPEN) == 0 {
       store64(base + DARWIN-PIPE-OFF-USED, 0)
-      store64(base + DARWIN-PIPE-OFF-BUF, 0)
+      // Keep the ring for this slot. No byte is readable until written again.
       store64(base + DARWIN-PIPE-OFF-HEAD, 0)
       store64(base + DARWIN-PIPE-OFF-COUNT, 0)
     }
@@ -313,7 +316,7 @@ fn darwin-pipe-read(fd: Int, buf: Int, count: Int) -> Int {
     if load64(base + DARWIN-PIPE-OFF-WOPEN) == 0 {
       return 0
     }
-    return 0
+    return DARWIN-EAGAIN
   }
   let take = count
   if take > n {
@@ -351,12 +354,12 @@ fn darwin-pipe-write(fd: Int, buf: Int, count: Int) -> Int {
     return DARWIN-EBADF
   }
   if load64(base + DARWIN-PIPE-OFF-ROPEN) == 0 {
-    return DARWIN-EBADF
+    return DARWIN-EPIPE
   }
   let n = load64(base + DARWIN-PIPE-OFF-COUNT)
   let space = DARWIN-PIPE-CAP - n
   if space <= 0 {
-    return 0
+    return DARWIN-EAGAIN
   }
   let put = count
   if put > space {
@@ -666,7 +669,13 @@ fn darwin-sys-execve(path: Int, argv: Int, envp: Int) -> Int {
 
 // pipe lite: two vfs fds (type=2) share 4KB ring in side table (max 4 pipes).
 fn darwin-sys-pipe(fds: Int) -> Int {
+  if fds == 0 { return DARWIN-EFAULT }
+  if vfs-fd-table == 0 {
+    if heap-end - heap-next < VFS-MAX-FDS * 56 { return DARWIN-ENOMEM }
+    vfs-init()
+  }
   darwin-pipe-table-init()
+  if darwin-pipe-table == 0 { return DARWIN-ENOMEM }
   let idx = -1
   let i = 0
   while i < DARWIN-PIPE-MAX {
@@ -680,6 +689,9 @@ fn darwin-sys-pipe(fds: Int) -> Int {
   if idx < 0 {
     return DARWIN-ENOMEM
   }
+  let pbase = darwin-pipe-table + idx * DARWIN-PIPE-SLOT
+  let pbuf = load64(pbase + DARWIN-PIPE-OFF-BUF)
+  if pbuf == 0 && heap-end - heap-next < DARWIN-PIPE-CAP { return DARWIN-ENOMEM }
   let rfd = vfs-fd-alloc()
   if rfd < 0 {
     return DARWIN-ENOMEM
@@ -691,8 +703,7 @@ fn darwin-sys-pipe(fds: Int) -> Int {
     vfs-fd-clear(rfd)
     return DARWIN-ENOMEM
   }
-  let pbuf = alloc(DARWIN-PIPE-CAP)
-  let pbase = darwin-pipe-table + idx * DARWIN-PIPE-SLOT
+  if pbuf == 0 { pbuf = alloc(DARWIN-PIPE-CAP) }
   store64(pbase + DARWIN-PIPE-OFF-USED, 1)
   store64(pbase + DARWIN-PIPE-OFF-BUF, pbuf)
   store64(pbase + DARWIN-PIPE-OFF-HEAD, 0)
@@ -710,10 +721,8 @@ fn darwin-sys-pipe(fds: Int) -> Int {
   store64(wbase + 8, idx)
   store64(wbase + 16, DARWIN-PIPE-END-WRITE)
   store64(wbase + 24, DARWIN-FD-TYPE-PIPE)
-  if fds != 0 {
-    store32(fds + 0, rfd)
-    store32(fds + 4, wfd)
-  }
+  store32(fds + 0, rfd)
+  store32(fds + 4, wfd)
   return 0
 }
 
@@ -949,6 +958,7 @@ fn darwin-errno-name(err: Int) -> Int {
   if err == 0 - DARWIN-EAGAIN {
     return "EAGAIN"
   }
+  if err == 0 - DARWIN-EPIPE { return "EPIPE" }
   if err == 0 - DARWIN-ESPIPE {
     return "ESPIPE"
   }

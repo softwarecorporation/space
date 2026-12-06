@@ -294,6 +294,9 @@ Domains are separate page-table trees. Two regimes exist today:
   the Darwin personality supplies the selected immutable bundle files. Its
   linked BSD file interface also owns a bounded, RAM-only `/tmp`, cleared on
   exit. Neither namespace routes to the persistent Space VFS.
+  A linked guest can create a Darwin pipe. Its descriptor numbers select only
+  its own endpoints; Foundation and libSystem use the same Darwin ring buffer.
+  Teardown closes the endpoints even when the guest leaves them open.
   libSystem, not the kernel, allocates small buffers and manages copied C Blocks;
   linking does not supply an AppKit or UIKit window lifecycle or display authority.
 - **Cross-ISA execution** is optional, not a new native kernel interface. The

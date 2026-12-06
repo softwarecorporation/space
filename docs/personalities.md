@@ -649,7 +649,18 @@ on macOS 27.2 and Space reads back a negative `int`, a 64-bit unsigned value
 above `INT64_MAX`, and a fractional `double` after copying it. The guest does
 not implement number formatting. Lookup 82 resolves CoreFoundation's `NSObject`
 to the same class and metaclass used by libobjc, without a second root object.
-Signed Sparkle's next unresolved import is lookup 83, `_OBJC_CLASS_$_NSPipe`
+Lookup 83 resolves Foundation's `NSPipe`. The [SDK pipe client](../fixtures/darwin-pipe-foundation/)
+ran unchanged on macOS 27.2 and Space: two pipes delivered distinct binary
+payloads through `writeData:` and POSIX `read`, and each reader reached EOF
+only after the writer closed and its queued bytes were drained. Guest libSystem
+matches [Darwin's x86-64 pipe ABI](https://github.com/apple-oss-distributions/xnu/blob/main/libsyscall/custom/__pipe.s):
+the trap returns two descriptors in registers; user code writes the `int[2]`.
+Each activation can own up to four pipes backed by the existing 4 KiB rings.
+There is no blocking scheduler or `SIGPIPE` delivery here: an empty live pipe
+or full ring returns `EAGAIN`; writing after the last reader closes returns
+`EPIPE`. No descriptors pass to a child process.
+
+Signed Sparkle's next unresolved import is lookup 84, `_OBJC_CLASS_$_NSProcessInfo`
 at Foundation ordinal 2. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails

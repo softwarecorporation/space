@@ -440,9 +440,14 @@ retains user info; nil reason or user info remains nil. Raising one ends the
 activation after a bounded diagnostic, without creating a kernel trap or handler.
 NSFileHandle borrows standard descriptors 1 and 2 and opens read handles
 through the existing Darwin `open` gate. The object owns that descriptor until
-explicit `closeFile` or activation teardown; a repeated close does nothing.
+`closeFile`, final release or activation teardown; a repeated close does nothing.
 Closing a borrowed stream or asking a closed handle for its descriptor stops
-the guest. There is no general close-on-deallocation or separate handle table.
+the guest. Borrowed standard streams are not closed on release.
+`NSPipe` exposes two such handles, one per endpoint. Its class import requires
+a libSystem provider exporting `_pipe`; packaging Foundation alone does not
+supply a pipe. `writeData:` uses the same descriptor that a C client sees via
+`fileDescriptor`. Creating a pipe neither starts a process nor grants access
+to a Space file, channel, or another activation's descriptors.
 NSFileManager's default instance holds no file state. Its existence and
 writability queries use the guest's existing `access` call with `F_OK` and
 `W_OK`, respectively. A query neither opens a descriptor nor grants access;

@@ -27,7 +27,9 @@ extern center_default, center_init, center_add, center_remove, center_remove_all
 extern center_retain, center_release, notice_retain, notice_release, notice_copy
 extern error_init, error_create, error_description
 extern exception_init, exception_create, exception_raise, exception_raise_format
-extern handle_open, handle_close
+extern handle_open, handle_close, handle_write, handle_retain, handle_release
+extern pipe_create, pipe_init, pipe_reader, pipe_writer, pipe_retain, pipe_release
+global pipe_class, handle_class
 extern manager_access
 extern bundle_resource_path
 extern signature_create, invocation_create, invocation_set_target, invocation_set_selector
@@ -65,7 +67,7 @@ dd 0, (exports_end-exports)/8
 exports:
 dd inset_name-$$, inset-$$
 dd log_name-$$, foundation_log_stub-$$
-dd bundle_export-$$, bundle_class-$$, bundle_meta_export-$$, bundle_meta-$$
+dd bundle_export-$$, bundle_class-$$, pipe_export-$$, pipe_class-$$
 dd string_export-$$, string_class-$$, string_meta_export-$$, string_meta-$$
 dd paths_export-$$, foundation_search_paths_stub-$$
 dd array_export-$$, array_class-$$, array_meta_export-$$, array_meta-$$
@@ -261,32 +263,26 @@ string_length:
 
 ; Keep pointer slots and objects naturally aligned without padding each name.
 section .provider
-times 0x4d0-($-$$) db 0         ; keep all exported key slots and following objects fixed
+times 0x4d0-($-$$) db 0
 %macro key_object 1-2
     %1 %+ _slot: dq %1 %+ _object
-; Keep the ABI slot fixed; the immutable NSString it points to can live in the body.
-%ifidn %1, NSCocoaErrorDomain
-inset_name: db '_NSInsetRect',0
-    align 8, db 0
 section .rodata
-%elifidn %1, NSFileOwnerAccountID
-NSFileSize_symbol: db '_'
-NSFileSize_value: db 'NSFileSize',0
-    align 8, db 0
-section .rodata
-%elifidn %1, NSFilePosixPermissions
-NSFileType_symbol: db '_'
-NSFileType_value: db 'NSFileType',0
-    align 8, db 0
-section .rodata
-%elifidn %1, NSUnderlyingErrorKey
-section .rodata
-%endif
     align 8, db 0
     %1 %+ _object: dq string_class, %1 %+ _value
 section .provider
 %endmacro
 foundation_keys key_object
+foundation_class pipe, 48, pipe_methods, pipe_class_methods
+pipe_export: db '_OBJC_CLASS_$_NSPipe',0
+pipe_meta_export: db '_OBJC_METACLASS_$_NSPipe',0
+pipe_name equ pipe_export + 14
+inset_name: db '_NSInsetRect',0
+NSFileSize_symbol: db '_'
+NSFileSize_value: db 'NSFileSize',0
+NSFileType_symbol: db '_'
+NSFileType_value: db 'NSFileType',0
+request_export: db '_OBJC_CLASS_$_NSURLRequest',0
+times 0x610-($-$$) db 0
 center_class: dq center_meta, DARWIN_ROOT_CLASS, 0, 0, center_ro
 %macro key_spelling 1-2
 %ifidn %1, NSFileSize
@@ -321,8 +317,8 @@ dd mutable_charset_meta_export-$$, mutable_charset_meta-$$, mutable_dict_meta_ex
 dd signature_meta_export-$$, signature_meta-$$, invocation_meta_export-$$, invocation_meta-$$
 dd request_meta_export-$$, request_meta-$$, mutable_request_meta_export-$$, mutable_request_meta-$$
 dd mutable_array_meta_export-$$, mutable_array_meta-$$
+dd bundle_meta_export-$$, bundle_meta-$$, pipe_meta_export-$$, pipe_meta-$$
 extra_exports_end:
-request_export: db '_OBJC_CLASS_$_NSURLRequest',0
 request_meta_export: db '_OBJC_METACLASS_$_NSURLRequest',0
 request_name equ request_export + 14
 mutable_request_export: db '_OBJC_CLASS_$_NSMutableURLRequest',0
@@ -595,11 +591,24 @@ exists_sel: db 'fileExistsAtPath:',0
 writable_sel: db 'isWritableFileAtPath:',0
 path_bool_type: db 'c24@0:8@16',0
 align 8, db 0
-handle_methods: dd 24, 4
+pipe_class_methods: dd 24, 1
+    dq pipe_sel, object_type, pipe_create
+pipe_methods: dd 24, 5
+    dq init_sel, object_type, pipe_init
+    dq reader_sel, object_type, pipe_reader
+    dq writer_sel, object_type, pipe_writer
+    dq retain_sel, object_type, pipe_retain
+    dq release_sel, void_type, pipe_release
+pipe_sel: db 'pipe',0
+reader_sel: db 'fileHandleForReading',0
+writer_sel: db 'fileHandleForWriting',0
+align 8, db 0
+handle_methods: dd 24, 5
     dq fd_sel, fd_type, handle_fd
     dq close_sel, void_type, handle_close
-    dq retain_sel, object_type, string_self
-    dq release_sel, void_type, string_self
+    dq write_data_sel, set_object_type, handle_write
+    dq retain_sel, object_type, handle_retain
+    dq release_sel, void_type, handle_release
 handle_class_methods: dd 24, 3
     dq reading_sel, lookup_type, handle_open
     dq stdout_sel, object_type, handle_stdout
@@ -609,6 +618,7 @@ stderr_object: dq handle_class, 2
 fd_sel: db 'fileDescriptor',0
 fd_type: db 'i16@0:8',0
 close_sel: db 'closeFile',0
+write_data_sel: db 'writeData:',0
 reading_sel: db 'fileHandleForReadingAtPath:',0
 stdout_sel: db 'fileHandleWithStandardOutput',0
 stderr_sel: db 'fileHandleWithStandardError',0

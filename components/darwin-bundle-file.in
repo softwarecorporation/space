@@ -1,6 +1,7 @@
 package space.kernel
 
 import "darwin-tmp.in"
+import "darwin-linked-pipe.in"
 
 // Two descriptors shared between immutable SPBFILE1 and private /tmp rows.
 var darwin-bundle-first: Int = 0
@@ -15,6 +16,7 @@ fn darwin-bundle-next(entry: Int) -> Int {
 }
 
 fn darwin-bundle-prepare(rec: Int) -> Int {
+  for slot in 0..DARWIN-PIPE-FD-COUNT { darwin-linked-pipe-close(DARWIN-PIPE-FD-BASE + slot) }
   darwin-bundle-files[0] = 0
   darwin-bundle-files[1] = 0
   darwin-tmp-reset()
@@ -189,6 +191,7 @@ fn darwin-bundle-copy(va: Int, data: Int, length: Int, from-guest: Int) -> Int {
 }
 
 fn darwin-bundle-read(fd: Int, va: Int, n: Int) -> Int {
+  if fd >= DARWIN-PIPE-FD-BASE { return darwin-linked-pipe-io(fd, va, n, 0) }
   if fd < 3 || fd > 4 { return DARWIN-EBADF }
   let entry = darwin-bundle-files[fd - 3]
   if entry == 0 || darwin-bundle-modes[fd - 3] == 1 { return DARWIN-EBADF }
@@ -203,6 +206,7 @@ fn darwin-bundle-read(fd: Int, va: Int, n: Int) -> Int {
 }
 
 fn darwin-bundle-write(fd: Int, va: Int, n: Int) -> Int {
+  if fd >= DARWIN-PIPE-FD-BASE { return darwin-linked-pipe-io(fd, va, n, 1) }
   if fd < 3 || fd > 4 { return DARWIN-EBADF }
   let entry = darwin-bundle-files[fd - 3]
   if entry == 0 || darwin-bundle-modes[fd - 3] == 0 { return DARWIN-EBADF }
@@ -222,6 +226,7 @@ fn darwin-bundle-write(fd: Int, va: Int, n: Int) -> Int {
 
 fn darwin-bundle-seek(fd: Int, offset: Int, whence: Int) -> Int {
   if fd >= 0 && fd < 3 { return DARWIN-ESPIPE }
+  if darwin-linked-pipe-backing(fd) != 0 { return DARWIN-ESPIPE }
   if fd < 3 || fd > 4 { return DARWIN-EBADF }
   let entry = darwin-bundle-files[fd - 3]
   if entry == 0 { return DARWIN-EBADF }
@@ -237,6 +242,7 @@ fn darwin-bundle-seek(fd: Int, offset: Int, whence: Int) -> Int {
 }
 
 fn darwin-bundle-close(fd: Int) -> Int {
+  if fd >= DARWIN-PIPE-FD-BASE { return darwin-linked-pipe-close(fd) }
   if fd < 3 || fd > 4 { return DARWIN-EBADF }
   if darwin-bundle-files[fd - 3] == 0 { return DARWIN-EBADF }
   darwin-bundle-files[fd - 3] = 0

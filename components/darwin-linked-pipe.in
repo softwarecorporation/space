@@ -1,0 +1,67 @@
+package space.kernel
+
+// Guest slots 5..12 own VFS pipe endpoints; 3 and 4 remain private file
+// descriptors. No operation accepts an untranslated VFS fd from the guest.
+const DARWIN-PIPE-FD-BASE = 5
+const DARWIN-PIPE-FD-COUNT = 8
+var darwin-pipe-fds: [Int] = [0, 0, 0, 0, 0, 0, 0, 0]
+
+fn darwin-linked-pipe-backing(fd: Int) -> Int {
+  if fd < DARWIN-PIPE-FD-BASE || fd >= DARWIN-PIPE-FD-BASE + DARWIN-PIPE-FD-COUNT { return 0 }
+  return darwin-pipe-fds[fd - DARWIN-PIPE-FD-BASE]
+}
+
+// x86_64 syscall 42 takes no argument and returns eax/edx. Borrow the
+// saved kernel-side rax word as scratch, not a caller-supplied pointer.
+fn darwin-bundle-pipe(frame: Int) -> Int {
+  let reader = -1
+  for slot in 0..DARWIN-PIPE-FD-COUNT {
+    if darwin-pipe-fds[slot] == 0 {
+      if reader < 0 { reader = slot }
+      else {
+        let rc = darwin-sys-pipe(frame)
+        if rc < 0 { return rc }
+        darwin-pipe-fds[reader] = load32(frame)
+        darwin-pipe-fds[slot] = load32(frame + 4)
+        store64(frame + 24, DARWIN-PIPE-FD-BASE + slot)
+        return DARWIN-PIPE-FD-BASE + reader
+      }
+    }
+  }
+  return -24 // EMFILE
+}
+
+fn darwin-linked-pipe-close(fd: Int) -> Int {
+  let backing = darwin-linked-pipe-backing(fd)
+  if backing == 0 { return DARWIN-EBADF }
+  darwin-pipe-fds[fd - DARWIN-PIPE-FD-BASE] = 0
+  return darwin-sys-close(backing)
+}
+
+fn darwin-linked-pipe-io(fd: Int, va: Int, n: Int, writing: Int) -> Int {
+  let backing = darwin-linked-pipe-backing(fd)
+  if backing == 0 || darwin-pipe-end(backing) != writing { return DARWIN-EBADF }
+  if n < 0 || n > 65536 { return DARWIN-EINVAL }
+  let mask = 7
+  if writing != 0 { mask = 5 }
+  // Preflight before changing ring state. Physical pages need not be adjacent.
+  let pos = 0
+  while pos < n {
+    let addr = va + pos
+    if darwin-app-byte(addr) == 0 || (domain-page-flags(darwin-app-domain, addr) & mask) != mask { return DARWIN-EFAULT }
+    pos = pos + min(n - pos, 4096 - (addr & 4095))
+  }
+  pos = 0
+  while pos < n {
+    let addr = va + pos
+    let size = min(n - pos, 4096 - (addr & 4095))
+    let ptr = darwin-app-byte(addr)
+    let done = 0
+    if writing != 0 { done = darwin-pipe-write(backing, ptr, size) }
+    else { done = darwin-pipe-read(backing, ptr, size) }
+    if done < 0 { if pos == 0 { return done }; break }
+    pos = pos + done
+    if done < size { break }
+  }
+  return pos
+}

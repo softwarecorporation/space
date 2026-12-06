@@ -624,6 +624,14 @@ sed -n '/^space> darwinrun handle$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pr
   "${handle_lines[@]}" "${handle_lines[@]}" 'space> halt')
 echo 'PASS: Foundation file handles share guest descriptors; close and reuse preserve independent reads'
 
+pipe_client="$SPACE_DIR/fixtures/darwin-pipe-foundation/pipe.macho"
+run_linked foundation-pipe "$pipe_client" 'darwinrun pipe check\ndarwinrun pipe check\n' \
+  "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+pipe_lines=('space> darwinrun pipe check' 'NSPipe: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun pipe check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${pipe_lines[@]}" "${pipe_lines[@]}" 'space> halt')
+echo 'PASS: two Foundation pipes transfer independent bytes, drain to EOF and safely reuse closed descriptors'
+
 cp "$SPACE_DIR/fixtures/darwin-file-manager/file-manager.macho" "$bundle/Contents/MacOS/Reader"
 for selected in Data Omitted; do
   expected=data; other=omitted

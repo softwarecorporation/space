@@ -33,13 +33,14 @@ source = '\n'.join(line for line in text.splitlines()
 source += '\nvar heap:[Int]=[' + ','.join(['0'] * 32768) + '];\n'
 source += '''
 const VFS-MAX-FDS=16;
-var cursor:Int=8;
+const heap-end=32768;
+var heap-next:Int=8;
 var darwin-pipe-table:Int=0;
 var darwin-fd-cloexec:Int=0;
 var vfs-fd-table:Int=0;
 var seek-calls:Int=0;
 fn vfs-lseek(fd:Int,offset:Int,whence:Int)->Int{seek-calls+=1;return 17;}
-fn alloc(n:Int)->Int{let p=cursor;cursor+=n;return p;}
+fn alloc(n:Int)->Int{let p=heap-next;heap-next+=n;return p;}
 fn load64(p:Int)->Int{return heap[p];}
 fn store64(p:Int,v:Int)->void{heap[p]=v;}
 fn load32(p:Int)->Int{return heap[p];}
@@ -47,17 +48,22 @@ fn store32(p:Int,v:Int)->void{heap[p]=v;}
 fn load8(p:Int)->Int{return heap[p];}
 fn store8(p:Int,v:Int)->void{heap[p]=v;}
 fn vfs-close(fd:Int)->Int{vfs-fd-clear(fd);return 0;}
+var darwin-app-domain:Int=1;
+fn darwin-app-byte(va:Int)->Int{if va>=24576 && va<32768{return va;}return 0;}
+fn domain-page-flags(domain:Int,va:Int)->Int{if va<28672{return 7;}return 5;}
+fn min(a:Int,b:Int)->Int{if a<b{return a;}return b;}
 '''
+source += (root / 'components/darwin-linked-pipe.in').read_text().split('\n', 1)[1]
 vfs = (root / 'components/vfs.in').read_text()
 record_start = vfs.index("struct VfsStreamPair {")
 source += "\n" + vfs[record_start : vfs.index("\n}", record_start) + 2] + "\n"
-for name in ('vfs-fd-valid', 'vfs-fd-clear', 'vfs-fd-alloc', 'vfs-fd-open-file', 'vfs-fd-table-alloc'):
+for name in ('vfs-init', 'vfs-fd-valid', 'vfs-fd-clear', 'vfs-fd-alloc', 'vfs-fd-open-file', 'vfs-fd-table-alloc'):
     start = vfs.index('fn ' + name + '(')
     following = re.search(r'\nfn ', vfs[start + 3:])
     end = start + 3 + following.start() if following else len(vfs)
     functions.append(vfs[start:end])
 # Extract real stream guards/lifetime dependencies; this fixture still creates only tag2 pipes.
-source += '\nconst VFS-O-RDWR=2;\n' + '\n'.join(
+source += '\nconst VFS-O-RDONLY=0;\nconst VFS-O-WRONLY=1;\nconst VFS-O-RDWR=2;\n' + '\n'.join(
     line for line in vfs.splitlines()
     if line.startswith(('const VFS-FD-STREAM', 'const VFS-STREAM-', 'var vfs-stream-'))
 ) + '\n'
@@ -87,6 +93,34 @@ fn pipe-seek-preserved(fd:Int)->Int{
   whence+=1;
  }
  return 1;
+}
+fn linked-pipe-lifetime(frame:Int)->Int{
+ // Hold an unrelated descriptor whose number collides with the first guest fd.
+ let foreign=vfs-fd-table+5*32;store64(foreign,111);
+ if darwin-linked-pipe-close(5)!=DARWIN-EBADF{return 20;}
+ let used=0;
+ for pass in 0..3{
+  for i in 0..4{
+   let r=darwin-bundle-pipe(frame);let w=load64(frame+24);
+   if r!=5+2*i || w!=r+1{return 21;}
+   if darwin-linked-pipe-io(r,24576,1,0)!=DARWIN-EAGAIN{return 22;}
+   store8(24576,99);
+   if darwin-linked-pipe-io(w,24576,1,1)!=1{return 23;}
+   if darwin-linked-pipe-io(r,28671,2,0)!=DARWIN-EFAULT{return 24;}
+   if darwin-linked-pipe-io(r,24577,1,0)!=1 || load8(24577)!=99{return 25;}
+   if darwin-linked-pipe-io(w,32767,2,1)!=DARWIN-EFAULT{return 26;}
+  }
+  if darwin-bundle-pipe(frame)!=-24{return 27;}
+  if pass==0{used=heap-next;}else if used!=heap-next{return 28;}
+  for i in 0..4{
+   let r=5+2*i;let w=r+1;
+   if darwin-linked-pipe-close(w)!=0{return 29;}
+   if darwin-linked-pipe-io(r,24577,1,0)!=0{return 30;}
+   if darwin-linked-pipe-close(r)!=0{return 31;}
+  }
+  if load64(foreign)!=111{return 32;}
+ }
+ vfs-fd-clear(5);return 0;
 }
 fn main()->Int{
  vfs-fd-table-alloc();
@@ -121,6 +155,7 @@ fn main()->Int{
  if load64(darwin-pipe-table+idx*DARWIN-PIPE-SLOT+DARWIN-PIPE-OFF-USED)!=0{return 11;}
  if darwin-sys-pipe(pair)!=0 || darwin-pipe-slot(load32(pair))!=idx{return 12;}
  darwin-sys-close(load32(pair));darwin-sys-close(load32(pair+4));
+ let linked=linked-pipe-lifetime(alloc(72));if linked!=0{return linked;}
  // Only one free descriptor: writer allocation must undo reader reservation.
  let fd=3;while fd<15{store64(vfs-fd-table+fd*32,0);fd+=1;}
  if darwin-sys-pipe(pair)!=DARWIN-ENOMEM{return 13;}
@@ -139,4 +174,4 @@ with tempfile.TemporaryDirectory(prefix='space-darwin-pipe-') as directory:
         report = json.loads(run.stdout)
         if not report.get('success') or report.get('eval_result') != {'Int': 42}:
             raise SystemExit(f'FAIL {profile}: {run.stdout}\n{run.stderr}')
-        print(f'PASS {profile}: pipe seek refusal/state preservation, duplicated endpoints, dup2 replacement, final close/reuse')
+        print(f'PASS {profile}: dup/seek/close, guest ownership and range refusal, four pipes, ring reuse without heap growth')

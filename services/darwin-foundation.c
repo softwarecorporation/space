@@ -441,14 +441,29 @@ signed char manager_access(const void *path, int mode)
     return bytes && !bundle_access((const uint8_t *)bytes, mode);
 }
 
-/* Zero is an unopened or closed handle. Only stdout, stderr and files
- * opened by the guest's read-only factory are represented here. */
-struct file_handle { const void *isa; int fd; };
+extern __attribute__((visibility("hidden"))) const char handle_class[], pipe_class[];
+
+/* Zero denotes unopened/closed; libSystem reserves descriptors 0..2. */
+struct file_handle { const void *isa; int fd; unsigned extra_refs; };
+struct foundation_pipe {
+    const void *isa;
+    size_t refs;
+    struct file_handle reader, writer;
+};
+_Static_assert(sizeof(struct file_handle) == 16 && offsetof(struct file_handle, fd) == 8 &&
+               sizeof(struct foundation_pipe) == 48, "NSFileHandle and NSPipe instance ABI");
+
+static void *descriptor_api(const char *name, size_t size)
+{
+    void *fn = libsystem_lookup(name, size);
+    if (!fn) foundation_unsupported();
+    return fn;
+}
 
 static void close_fd(int fd)
 {
-    int (*close_file)(int) = libsystem_lookup("_close", sizeof "_close");
-    if (!close_file || close_file(fd) < 0) foundation_unsupported();
+    int (*close_file)(int) = descriptor_api("_close", sizeof "_close");
+    if (close_file(fd) != 0) foundation_unsupported();
 }
 
 struct file_handle *handle_open(const void *cls, const void *sel, const void *path)
@@ -456,8 +471,7 @@ struct file_handle *handle_open(const void *cls, const void *sel, const void *pa
     (void)sel;
     const char *bytes = path_bytes(path);
     if (!bytes) return NULL;
-    int (*open_file)(const char *, int) = libsystem_lookup("_open", sizeof "_open");
-    if (!open_file) foundation_unsupported();
+    int (*open_file)(const char *, int) = descriptor_api("_open", sizeof "_open");
     int fd = open_file(bytes, 0);
     if (fd < 0) return NULL;
     struct file_handle *h = (void *)foundation_send(cls, alloc_sel);
@@ -473,6 +487,105 @@ void handle_close(struct file_handle *h, const void *sel)
     if (h->fd < 3) foundation_unsupported(); /* borrowed standard stream */
     close_fd(h->fd);
     h->fd = 0;
+}
+
+struct file_handle *handle_retain(struct file_handle *h, const void *sel)
+{
+    (void)sel;
+    if (h->fd == 1 || h->fd == 2) return h; /* immutable borrowed standard streams */
+    if (h->extra_refs == UINT32_MAX) foundation_unsupported();
+    ++h->extra_refs;
+    return h;
+}
+
+void handle_release(struct file_handle *h, const void *sel)
+{
+    if (h->fd == 1 || h->fd == 2) return;
+    if (h->extra_refs) { --h->extra_refs; return; }
+    handle_close(h, sel);
+    h->isa = NULL;
+}
+
+void handle_write(struct file_handle *h, const void *sel, const void *data)
+{
+    (void)sel;
+    if (!h->fd || !data) foundation_unsupported();
+    intptr_t (*write_file)(int, const void *, size_t) = descriptor_api("_write", sizeof "_write");
+    size_t length = foundation_send(data, "length");
+    const uint8_t *bytes = (const void *)foundation_send(data, "bytes");
+    if (!h->fd || length > INTPTR_MAX || (length && !bytes)) foundation_unsupported();
+    while (length) {
+        intptr_t written = write_file(h->fd, bytes, length);
+        if (written <= 0 || (size_t)written > length) foundation_unsupported();
+        bytes += written;
+        length -= written;
+    }
+}
+
+/* Reserve both descriptors before consuming bump storage. The handles are real
+ * ObjC objects in the same launch-lifetime allocation; a retained endpoint
+ * therefore stays usable after its pipe releases its own reference. */
+static struct foundation_pipe *new_pipe(struct foundation_pipe *p)
+{
+    int (*make_pipe)(int [2]) = descriptor_api("_pipe", sizeof "_pipe");
+    int (*close_file)(int) = descriptor_api("_close", sizeof "_close");
+    int pair[2];
+    if (make_pipe(pair) != 0) return NULL;
+    if (!p && !(p = (void *)foundation_send(pipe_class, alloc_sel))) {
+        int read_error = close_file(pair[0]);
+        if (close_file(pair[1]) != 0 || read_error != 0) foundation_unsupported();
+        return NULL;
+    }
+    p->refs = 1;
+    p->reader = (struct file_handle){handle_class, pair[0], 0};
+    p->writer = (struct file_handle){handle_class, pair[1], 0};
+    return p;
+}
+
+struct foundation_pipe *pipe_create(const void *cls, const void *sel)
+{
+    (void)sel;
+    if (cls != pipe_class) foundation_unsupported();
+    return new_pipe(NULL);
+}
+
+struct foundation_pipe *pipe_init(struct foundation_pipe *p, const void *sel)
+{
+    (void)sel;
+    if (p->isa != pipe_class || p->refs) foundation_unsupported();
+    return new_pipe(p);
+}
+
+struct file_handle *pipe_reader(struct foundation_pipe *p, const void *sel)
+{
+    (void)sel;
+    if (!p->refs) foundation_unsupported();
+    return &p->reader;
+}
+
+struct file_handle *pipe_writer(struct foundation_pipe *p, const void *sel)
+{
+    (void)sel;
+    if (!p->refs) foundation_unsupported();
+    return &p->writer;
+}
+
+struct foundation_pipe *pipe_retain(struct foundation_pipe *p, const void *sel)
+{
+    (void)sel;
+    if (!p->refs || p->refs == SIZE_MAX) foundation_unsupported();
+    ++p->refs;
+    return p;
+}
+
+void pipe_release(struct foundation_pipe *p, const void *sel)
+{
+    if (!p->refs) foundation_unsupported();
+    if (!--p->refs) {
+        handle_release(&p->reader, sel);
+        handle_release(&p->writer, sel);
+        p->isa = NULL;
+    }
 }
 
 /* The loader has inspected both immutable Mach headers, command sizes and

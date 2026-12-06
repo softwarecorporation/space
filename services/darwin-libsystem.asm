@@ -15,7 +15,7 @@ dd puts_name, puts, binder_name, unbound
 dd path_name, executable_path
 dd open_name, file_open, read_name, file_read, close_name, file_close
 dd write_name, file_write, unlink_name, file_unlink
-dd seek_name, file_seek
+dd seek_name, file_seek, pipe_name, file_pipe
 dd fopen_name, guest_fopen, fread_name, guest_fread, ferror_name, guest_ferror
 dd feof_name, guest_feof, fclose_name, guest_fclose
 dd error_name, errno_slot
@@ -45,6 +45,7 @@ write_name: db '_write',0
 unlink_name: db '_unlink',0
 close_name: db '_close',0
 seek_name: db '_lseek',0
+pipe_name: db '_pipe',0
 fopen_name: db '_fopen',0
 fread_name: db '_fread',0
 ferror_name: db '_ferror',0
@@ -129,6 +130,14 @@ executable_path:
 errno_slot:
     mov eax,0x6000fffc
     ret
+file_pipe:
+    mov eax,0x200002a
+    syscall
+    jc file_call.error
+    mov [rdi],eax               ; only CPL3 touches the caller's int[2]
+    mov [rdi+4],edx
+    xor eax,eax
+    ret
 file_open:
     mov eax,0x2000005
     jmp file_call
@@ -149,6 +158,7 @@ file_read:
 file_call:
     syscall
     jnc .return
+.error:
     mov [abs 0x6000fffc],eax
     mov rax,-1
 .return:
