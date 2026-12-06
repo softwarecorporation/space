@@ -182,15 +182,16 @@ const struct inline_string *uuid_string(const void *allocator, const struct slot
     return &s->string;
 }
 
-/* Read owned inline ASCII and compiler literals through the same conversion
+/* Read owned ASCII and compiler literals through the same conversion
  * code. Pointers returned to callers refer to object bytes, never this view. */
 static const struct literal *string_view(const struct literal *s, struct literal *view)
 {
     if (!s || s->isa != owned_class) return s;
     struct slot *owner = (void *)((uintptr_t)s - offsetof(struct slot, string));
-    if (!live_slot(owner, string_tag) || (unsigned)owner->length >= sizeof owner->string.bytes)
+    if (!live_slot(owner, string_tag) || (unsigned)owner->length > max_url_bytes)
         literal_unsupported();
-    *view = (struct literal){owned_class, 0x7c8, 0, owner->string.bytes, (unsigned)owner->length};
+    const char *bytes = (unsigned)owner->length < sizeof owner->string.bytes ? owner->string.bytes : owner->string.heap;
+    *view = (struct literal){owned_class, 0x7c8, 0, bytes, (unsigned)owner->length};
     return view;
 }
 
@@ -231,6 +232,99 @@ extern const char input_stream_class[] __attribute__((visibility("hidden")));
 enum { not_open = 0, opened = 2, at_end = 5, closed = 6, stream_error = 7 };
 
 #define SYSTEM(name) libsystem_lookup("_" #name, sizeof("_" #name))
+
+static int alpha(unsigned c) { return (c | 32) >= 'a' && (c | 32) <= 'z'; }
+static int digit(unsigned c) { return c >= '0' && c <= '9'; }
+static int hex_digit(unsigned c) { return digit(c) || ((c | 32) >= 'a' && (c | 32) <= 'f'); }
+
+/* Validate the representation, not reachability. No resolution, unescaping,
+ * default port removal, path normalization or implicit escaping. */
+static int simple_http_url(const uint8_t *p, size_t n)
+{
+    if (n < 8 || (p[0] | 32) != 'h' || (p[1] | 32) != 't' ||
+        (p[2] | 32) != 't' || (p[3] | 32) != 'p') return 0;
+    size_t i = (p[4] | 32) == 's' ? 5 : 4;
+    if (p[i] != ':' || p[i+1] != '/' || p[i+2] != '/') return 0;
+    i += 3;
+    size_t host = i;
+    for (;;) {
+        size_t label = i;
+        while (i < n && (alpha(p[i]) || digit(p[i]) || p[i] == '-')) ++i;
+        if (i == label || i - label > 63 || p[label] == '-' || p[i-1] == '-') return 0;
+        if (i == n || p[i] != '.') break;
+        ++i;
+    }
+    if (i - host > 253) return 0;
+    if (i < n && p[i] == ':') {
+        if (++i == n || !digit(p[i])) return 0;
+        unsigned port = 0;
+        do {
+            port = port * 10 + p[i++] - '0';
+            if (port > 65535) return 0;
+        } while (i < n && digit(p[i]));
+    }
+    if (i < n && p[i] != '/' && p[i] != '?' && p[i] != '#') return 0;
+    int fragment = 0;
+    for (; i < n; ++i) {
+        unsigned c = p[i];
+        if (alpha(c) || digit(c)) continue;
+        switch (c) {
+        case '%':
+            if (n - i < 3 || !hex_digit(p[i+1]) || !hex_digit(p[i+2])) return 0;
+            i += 2;
+            break;
+        case '#': if (fragment++) return 0; break;
+        case '-': case '.': case '_': case '~': case '!': case '$': case '&':
+        case '\'': case '(': case ')': case '*': case '+': case ',': case ';':
+        case '=': case ':': case '@': case '/': case '?': break;
+        default: return 0;
+        }
+    }
+    return 1;
+}
+
+extern const char url_class[] __attribute__((visibility("hidden")));
+
+struct http_url *http_url_create(const void *cls, const void *cmd, const void *source)
+{
+    (void)cmd;
+    if (cls != url_class) literal_unsupported();
+    if (!source || !(*(const uint32_t *)0x4ffffff8 & (1 << 3)) ||
+        !(*(const uint32_t *)0x50003ffc & 256)) return NULL;
+    uintptr_t (*send)(const void *, const char *, ...) =
+        provider_lookup((const char *)0x50003000, "_objc_msgSend", sizeof "_objc_msgSend");
+    if (!send) return NULL;
+    size_t n = send(source, "lengthOfBytesUsingEncoding:", 4UL);
+    if (!n || n > max_url_bytes) return NULL;
+    const uint8_t *bytes = (const void *)send(source, "UTF8String");
+    if (!bytes || !simple_http_url(bytes, n) || bytes[n]) return NULL;
+
+    /* The URL owns one snapshot. A caller retaining absoluteString keeps
+     * that snapshot alive independently, including after the URL is gone. */
+    struct slot *url = take_slot(http_url_tag);
+    if (!url) return NULL;
+    struct slot *text = take_slot(string_tag);
+    if (!text) { url->refs = 0; return NULL; }
+    char *dst = text->string.bytes;
+    if (n >= sizeof text->string.bytes) {
+        dst = (char *)data_alloc(n + 1);
+        if (!dst) { url->refs = text->refs = 0; return NULL; }
+        text->string.heap = dst;
+    }
+    for (size_t i = 0; i < n; ++i) dst[i] = bytes[i];
+    dst[n] = 0;
+    text->string.isa = owned_class;
+    text->length = (int32_t)n;
+    url->url = (struct http_url){url_class, &text->string};
+    return &url->url;
+}
+
+const struct inline_string *http_url_string(const struct http_url *url)
+{
+    const struct slot *s = (const void *)((uintptr_t)url - offsetof(struct slot, url));
+    if (!live_slot(s, http_url_tag) || url->isa != url_class) literal_unsupported();
+    return url->absolute;
+}
 
 struct file_stream *stream_create(const void *cls, const void *cmd, const void *path)
 {

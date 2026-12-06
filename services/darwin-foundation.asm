@@ -18,6 +18,10 @@ extern dictionary_create, dictionary_empty, dictionary_lookup, dictionary_init_f
 extern dictionary_copy, dictionary_retain, dictionary_release
 extern mutable_dict_set, mutable_dict_remove, mutable_dict_subscript
 extern mutable_array_create, mutable_array_add, mutable_array_remove, mutable_array_retain, mutable_array_release
+extern request_create, request_default, request_init, request_init_default
+extern request_get_url, request_policy, request_timeout, request_http_method, request_field, request_set_field
+extern request_copy, request_mutable_copy, request_mutable_copy_zone, request_retain, request_release
+global request_class, mutable_request_class, get_method_string
 extern error_init, error_create, error_description
 extern exception_init, exception_create, exception_raise, exception_raise_format
 extern handle_open, handle_close
@@ -76,8 +80,8 @@ dd exception_export-$$, exception_class-$$, exception_meta_export-$$, exception_
 dd handle_export-$$, handle_class-$$, handle_meta_export-$$, handle_meta-$$
 dd manager_export-$$, manager_class-$$, manager_meta_export-$$, manager_meta-$$
 foundation_keys key_export
-dd signature_export-$$, signature_class-$$, signature_meta_export-$$, signature_meta-$$
-dd invocation_export-$$, invocation_class-$$, invocation_meta_export-$$, invocation_meta-$$
+dd signature_export-$$, signature_class-$$, request_export-$$, request_class-$$
+dd invocation_export-$$, invocation_class-$$, mutable_request_export-$$, mutable_request_class-$$
 dd mutable_array_export-$$, mutable_array_class-$$, mutable_array_meta_export-$$, mutable_array_meta-$$
 dd mutable_charset_export-$$, mutable_charset_class-$$, mutable_dict_export-$$, mutable_dict_class-$$
 exports_end:
@@ -119,8 +123,13 @@ string_meta_export: db '_OBJC_METACLASS_$_NSString',0
 bundle_export: db '_OBJC_CLASS_$_NSBundle',0
 bundle_meta_export: db '_OBJC_METACLASS_$_NSBundle',0
 foundation_class bundle, 8, bundle_methods, bundle_class_methods
+temp_export: db '_NSTemporaryDirectory',0
+times 0x2d8-($-$$) db 0
+section .rodata
+align 8, db 0
 bundle_object: dq bundle_class
 path_string:   dq string_class, 0x4ffff010 ; skip "executable_path="
+section .provider
 ; Reuse the former method-list space for exported classes. The lists may
 ; live in the body; class headers and export names must be in the first page.
 foundation_class signature, 16, signature_methods, signature_class_methods
@@ -261,7 +270,9 @@ foundation_keys key_object
     %1 %+ _symbol: db '_'
 %if %0 == 2
     db %%text, 0
+section .rodata
     %1 %+ _value: db %2, 0
+section .provider
 %else
     %1 %+ _value: db %%text, 0
 %endif
@@ -272,7 +283,24 @@ paths_export: db '_NSSearchPathForDirectoriesInDomains',0
 array_export: db '_OBJC_CLASS_$_NSArray',0
 array_meta_export: db '_OBJC_METACLASS_$_NSArray',0
 array_name equ array_export + 14
+foundation_class request, 56, request_methods, request_class_methods
+times 0x810-($-$$) db 0
 foundation_class array, 24, array_methods, 0
+foundation_class mutable_request, 56, mutable_request_methods, 0, request_class, request_meta, 56
+request_export: db '_OBJC_CLASS_$_NSURLRequest',0
+request_meta_export: db '_OBJC_METACLASS_$_NSURLRequest',0
+request_name equ request_export + 14
+mutable_request_export: db '_OBJC_CLASS_$_NSMutableURLRequest',0
+mutable_request_meta_export: db '_OBJC_METACLASS_$_NSMutableURLRequest',0
+mutable_request_name equ mutable_request_export + 14
+align 8, db 0
+extra_exports:
+dd mutable_charset_meta_export-$$, mutable_charset_meta-$$, mutable_dict_meta_export-$$, mutable_dict_meta-$$
+dd signature_meta_export-$$, signature_meta-$$, invocation_meta_export-$$, invocation_meta-$$
+dd request_meta_export-$$, request_meta-$$, mutable_request_meta_export-$$, mutable_request_meta-$$
+extra_exports_end:
+section .rodata
+align 8, db 0
 array_methods:
     dd 24, 2
     dq count_sel, length_type, array_count
@@ -280,13 +308,13 @@ array_methods:
 count_sel: db 'count',0
 at_sel: db 'objectAtIndex:',0
 applications_path: db '/Applications',0
-temp_export: db '_NSTemporaryDirectory',0
 temp_path: db '/tmp/',0
 align 8, db 0
 temp_string: dq string_class, temp_path
 applications_string: dq string_class, applications_path
 empty_paths: dq array_class, 0, 0
 local_paths: dq array_class, 1, applications_string
+section .text
 array_count:
     mov rax,[rdi+8]
     ret
@@ -296,16 +324,18 @@ array_at:
     mov rax,[rdi+16+rdx*8]
     ret
 
-selector_export: db '_NSSelectorFromString',0
-class_string_export: db '_NSStringFromClass',0
+section .provider
 selector_string_export: db '_NSStringFromSelector',0
 assertion_export: db '_OBJC_CLASS_$_NSAssertionHandler',0
 assertion_meta_export: db '_OBJC_METACLASS_$_NSAssertionHandler',0
 assertion_name equ assertion_export + 14
+times 0x9c8-($-$$) db 0
 foundation_class assertion, 16, assertion_methods, assertion_class_methods
-assertion_object: dq assertion_class, 0  ; one synchronous guest thread, no thread dictionary
+selector_export: db '_NSSelectorFromString',0
+times 0xa30-($-$$) db 0
 section .rodata
 align 8, db 0
+assertion_object: dq assertion_class, 0  ; one synchronous guest thread, no thread dictionary
 assertion_methods:
     dd 24, 2
     dq method_sel, method_type, foundation_assert_method_stub
@@ -316,12 +346,13 @@ assertion_class_methods:
 current_sel: db 'currentHandler',0
 method_sel: db 'handleFailureInMethod:object:file:lineNumber:description:',0
 function_sel: db 'handleFailureInFunction:file:lineNumber:description:',0
-section .provider
+section .text
 current_handler:
     lea rax,[assertion_object]
     ret
 
 ; Export targets remain in the stable header page.
+section .provider
 %macro body_entry 1
 %1_stub: jmp %1
 %endmacro
@@ -344,9 +375,7 @@ foundation_class count, 48, count_methods, 0, formatter_class, formatter_meta
 ; These two 40-byte headers replace the formatter's 80-byte method list.
 foundation_class mutable_array, 152, mutable_array_methods, mutable_array_class_methods, array_class, array_meta, 24
 foundation_class mutable_dict, 40, mutable_dict_methods, 0, dict_class, dict_meta, 40
-extra_exports:
-dd mutable_charset_meta_export-$$, mutable_charset_meta-$$, mutable_dict_meta_export-$$, mutable_dict_meta-$$
-extra_exports_end:
+class_string_export: db '_NSStringFromClass',0
 section .rodata
 align 8, db 0
 count_methods: dd 24, 3
@@ -407,6 +436,43 @@ dd provider_image_size
 db 'FND3'
 
 section .rodata
+align 8, db 0
+request_class_methods: dd 24, 2
+    dq request_sel, lookup_type, request_default
+    dq request_policy_sel, request_policy_type, request_create
+request_methods: dd 24, 13
+    dq request_init_sel, lookup_type, request_init_default
+    dq request_init_policy_sel, request_policy_type, request_init
+    dq url_sel, object_type, request_get_url
+    dq policy_sel, length_type, request_policy
+    dq timeout_sel, double_type, request_timeout
+    dq http_method_sel, object_type, request_http_method
+    dq field_sel, lookup_type, request_field
+    dq zone_copy_sel, zone_type, request_copy
+    dq mutable_copy_zone_sel, zone_type, request_mutable_copy_zone
+    dq mutable_copy_sel, object_type, request_mutable_copy
+    dq retain_sel, object_type, request_retain
+    dq release_sel, void_type, request_release
+    dq init_sel, object_type, foundation_unsupported
+mutable_request_methods: dd 24, 1
+    dq set_field_sel, set_key_type, request_set_field
+get_method_string: dq string_class, get_bytes
+get_bytes: db 'GET',0
+request_sel: db 'requestWithURL:',0
+request_policy_sel: db 'requestWithURL:cachePolicy:timeoutInterval:',0
+request_init_sel: db 'initWithURL:',0
+request_init_policy_sel: db 'initWithURL:cachePolicy:timeoutInterval:',0
+request_policy_type: db '@40@0:8@16Q24d32',0
+init_sel: db 'init',0
+url_sel: db 'URL',0
+policy_sel: db 'cachePolicy',0
+timeout_sel: db 'timeoutInterval',0
+double_type: db 'd16@0:8',0
+http_method_sel: db 'HTTPMethod',0
+field_sel: db 'valueForHTTPHeaderField:',0
+set_field_sel: db 'setValue:forHTTPHeaderField:',0
+mutable_copy_zone_sel: db 'mutableCopyWithZone:',0
+mutable_copy_sel: db 'mutableCopy',0
 align 8, db 0
 mutable_array_methods: dd 24, 4
     dq add_sel, set_object_type, mutable_array_add

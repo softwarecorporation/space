@@ -458,6 +458,12 @@ the object's storage; reacquire it after appending bytes. Heap growth needs
 space for both buffers until the copy finishes. If allocation fails, the
 append stops the guest rather than truncating its data. `copyWithZone:` on a
 mutable object returns an independent immutable NSData.
+The NSURL class and metaclass in CoreFoundation require libobjc feature bit 8
+(`256`). An HTTP(S) URL has an isa at slot offset 16 and holds a reference to
+its immutable absolute string. This representation shares `CFURLGetTypeID()`
+with file URLs but uses a separate live tag (`0x48555231`); it is not an FSRef
+and cannot supply a file path. Constructing the URL does not resolve a name,
+open a connection or grant network access.
 The NSDate class and metaclass likewise bind in CoreFoundation with libobjc
 feature bit 4 (`16`). CFDateCreate and NSDate's explicit-date factory share
 a double at slot offset 24 (seconds since 2001-01-01 UTC); distant dates are

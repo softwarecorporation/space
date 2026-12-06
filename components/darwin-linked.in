@@ -108,16 +108,16 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
     if off < 4096 - len && load8(lib + off + len) == 0 && memcmp(name, lib + off, len) == 0 {
       // AppKit's trailing in-page pointer slots require the Foundation NSString class.
       if idx == DARWIN-APPKIT && target >= 0xfe0 && target < 4096 && load64(darwin-provider-rows + DARWIN-FOUNDATION * 16) == 0 { return 0 }
-      if idx == DARWIN-COREFOUNDATION && darwin-li-name(name, len, "_OBJC_CLASS_$_NSData _OBJC_METACLASS_$_NSData _OBJC_CLASS_$_NSMutableData _OBJC_METACLASS_$_NSMutableData") != 0 {
-        let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
-        if objc == 0 || (load32(objc + 4092) & 8) == 0 { return 0 }
-      }
-      if idx == DARWIN-COREFOUNDATION && darwin-li-name(name, len, "_OBJC_CLASS_$_NSDate _OBJC_METACLASS_$_NSDate") != 0 {
-        let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
-        if objc == 0 || (load32(objc + 4092) & 16) == 0 { return 0 }
-      }
-      if idx == DARWIN-COREFOUNDATION && darwin-li-name(name, len, "_OBJC_CLASS_$_NSStream _OBJC_METACLASS_$_NSStream _OBJC_CLASS_$_NSInputStream _OBJC_METACLASS_$_NSInputStream") != 0 {
-        if load64(darwin-provider-rows + DARWIN-LIBOBJC * 16) == 0 { return 0 }
+      if idx == DARWIN-COREFOUNDATION {
+        let prefix = darwin-objc-prefix(name, len)
+        if prefix != 0 {
+          let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
+          if objc == 0 { return 0 }
+          let features = load32(objc + 4092)
+          if darwin-li-name(name + prefix, len - prefix, "NSData NSMutableData") != 0 && (features & 8) == 0 { return 0 }
+          if darwin-li-name(name + prefix, len - prefix, "NSDate") != 0 && (features & 16) == 0 { return 0 }
+          if darwin-li-name(name + prefix, len - prefix, "NSURL") != 0 && (features & 256) == 0 { return 0 }
+        }
       }
       if idx == DARWIN-FOUNDATION {
         let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)

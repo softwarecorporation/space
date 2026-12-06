@@ -624,7 +624,14 @@ The same [SDK client](../fixtures/darwin-mutable-dictionary/) on macOS 27.2 and
 Space replaces a value via an equal but distinct string key, keeps separate
 dictionaries independent and retains a copied entry after removal from its
 source. The guest supports 16 distinct keys, not `allKeys` or enumeration.
-Signed Sparkle's next unresolved import is lookup 78, `_OBJC_CLASS_$_NSMutableURLRequest`
+Lookup 78 resolves `NSMutableURLRequest` at Foundation ordinal 2. Sparkle
+constructs URL requests and sets `User-Agent`. The same [SDK client](../fixtures/darwin-url-request/)
+on macOS 27.2 and in Space reads the URL, cache policy, fractional timeout
+and `GET` method, and replaces and removes a header by case-insensitive name.
+Guest requests support 16 distinct headers and absolute ASCII HTTP(S) URLs
+up to 1,023 bytes. They neither resolve hosts nor send requests. Asking for
+`HTTPBodyStream` stops the guest with exit 127.
+Signed Sparkle's next unresolved import is lookup 79, `_OBJC_CLASS_$_NSNotificationCenter`
 at Foundation ordinal 2. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
@@ -643,7 +650,7 @@ without returning rights or a pipe. Resolving Sparkle's updater imports does
 not grant update privileges.
 
 With Inauguration `d4a70d23`, this build's export names end at file offset
-`0xf8a16` (exclusive), 30,186 bytes before the fixed writable boundary.
+`0xf893e` (exclusive), 30,402 bytes before the fixed writable boundary.
 The executable and dylib share the section-validation walk; the fixed-image
 Mach-O self-test runs the same 22 scenarios with a table instead of unrolled
 calls.

@@ -238,13 +238,16 @@ receiver_span:
     jnc unsupported
     cmp qword [rax-16],0
     je unsupported
-    cmp dword [rax-8],0x53545231
+    mov ecx,[rax-8]
+    cmp ecx,0x53545231
     je .bridged
-    cmp dword [rax-8],0x43464431
+    cmp ecx,0x43464431
     je .bridged
-    cmp dword [rax-8],0x44415431
+    cmp ecx,0x44415431
     je .bridged
-    cmp dword [rax-8],0x52445331 ; file-backed CFReadStream / NSInputStream
+    cmp ecx,0x52445331           ; file-backed CFReadStream / NSInputStream
+    je .bridged
+    cmp ecx,0x48555231           ; HTTP(S) NSURL, not the opaque FSRef URL tag
     jne unsupported
 .bridged:
     mov ecx,48
@@ -396,4 +399,4 @@ times 0xfe8-($-$$) db 0
 times 0xff0-($-$$) db 0
     jmp msg_send
 times 4092-($-$$) db 0
-dd 255                          ; bit 7: instance method signature lookup
+dd 511                          ; bit 8: bridged HTTP(S) NSURL receivers

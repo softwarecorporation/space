@@ -9,11 +9,12 @@ extern date_create, date_seconds, date_interval
 extern prefs_copy, prefs_set
 extern cf_cstring_ptr, cf_copy_cstring
 extern url_from_ref, url_get_path, url_copy_property
+extern http_url_create, http_url_string
 extern uuid_create, uuid_string
 extern stream_create, stream_open, stream_read, stream_close, stream_status, stream_available, stream_destroy
 extern stream_get_error
 extern provider_image_size
-global input_stream_class
+global input_stream_class, url_class
 global literal_unsupported, literal_class, owned_class, retain, release, bool_true, bool_false
 global data_class, mutable_data_class, data_ptr, date_class, type_id
 global alias_string, directory_string
@@ -50,6 +51,7 @@ dd stream_close_name-$$, stream_close_stub-$$, stream_status_name-$$, stream_sta
 dd stream_available_name-$$, stream_available_stub-$$, stream_type_name-$$, stream_type-$$
 dd stream_error_name-$$, stream_get_error_stub-$$
 dd mutable_data_export-$$, mutable_data_class-$$, mutable_data_meta_export-$$, mutable_data_meta-$$
+dd url_export-$$, url_class-$$, url_meta_export-$$, url_meta-$$
 exports_end:
 uuid_string_name: db '_CFUUIDCreateString',0
 uuid_create_name: db '_CFUUIDCreate',0
@@ -149,6 +151,7 @@ bool_value:
 %include "darwin-axvalue.inc"
 CF_DATE_TYPE_ID equ 0x44415431
 CF_READ_STREAM_TYPE_ID equ 0x52445331
+HTTP_URL_TAG equ 0x48555231         ; unlike an FSRef URL, public reference points to isa
 
 ; Compare identities without following caller pointers. SC's six strings
 ; exist only when its provider is mapped; the Booleans belong to this page.
@@ -206,6 +209,8 @@ ref_tag:
     je .done
     cmp eax,CF_READ_STREAM_TYPE_ID
     je .done
+    cmp eax,HTTP_URL_TAG
+    je .done
     cmp eax,CF_DATA_TYPE_ID
     jne .invalid
     cmp dword [rdx+CF_DATA_LEN],3840 ; largest possible run in the libSystem heap
@@ -247,10 +252,22 @@ release_slot:
     jnz .done
     cmp eax,CF_READ_STREAM_TYPE_ID
     je stream_destroy
+    cmp eax,HTTP_URL_TAG
+    jne .string
+    mov rdi,[rdi+8]                 ; release the independently retainable absolute string
+    jmp release_slot
+.string:
+    cmp eax,0x53545231
+    jne .data
+    cmp dword [rdx+CF_DATA_LEN],40  ; leave room for the inline terminator
+    jb .done
+    jmp .free_heap
+.data:
     cmp eax,CF_DATA_TYPE_ID
     jne .done
     cmp dword [rdx+CF_DATA_LEN],CF_DATA_CAP
     jbe .done
+.free_heap:
     mov rdi,[rdi+8]
     jmp data_free
 .done:
@@ -261,6 +278,8 @@ type_id:
     call ref_tag
     test eax,eax
     jz immortal_type
+    cmp eax,HTTP_URL_TAG
+    je url_type
     cmp eax,AX_LAST_TYPE
     ja .done                        ; non-AX tags are already CFTypeIDs
     mov eax,AX_TYPE_ID
@@ -531,11 +550,32 @@ mutable_data_meta: dq DARWIN_ROOT_META, data_meta, 0, 0, mutable_data_meta_ro
 mutable_data_export: db '_OBJC_CLASS_$_'
 mutable_data_name: db 'NSMutableData',0
 mutable_data_meta_export: db '_OBJC_METACLASS_$_NSMutableData',0
+align 8, db 0
+url_class: dq url_meta, DARWIN_ROOT_CLASS, 0, 0, url_ro
+url_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, url_meta_ro
+url_export: db '_OBJC_CLASS_$_'
+url_name: db 'NSURL',0
+url_meta_export: db '_OBJC_METACLASS_$_NSURL',0
 times 4088-($-$$) db 0
 dd provider_image_size
 db 'CFR2'
 
 section .rodata
+align 8, db 0
+url_ro: dd 0, 8, 16, 0
+    dq 0, url_name, url_methods, 0, 0, 0, 0
+url_meta_ro: dd 1, 40, 40, 0
+    dq 0, url_name, url_class_methods, 0, 0, 0, 0
+url_methods: dd 24, 4
+    dq absolute_sel, retain_type, http_url_string
+    dq zone_copy_sel, zone_type, retain
+    dq retain_sel, retain_type, retain
+    dq release_sel, release_type, release
+url_class_methods: dd 24, 2
+    dq url_factory_sel, stream_factory_type, http_url_create
+    dq alloc_sel, retain_type, literal_unsupported ; no ordinary NSObject allocation
+absolute_sel: db 'absoluteString',0
+url_factory_sel: db 'URLWithString:',0
 align 8, db 0
 mutable_data_ro: dd 0, 40, 40, 0
     dq 0, mutable_data_name, mutable_data_methods, 0, 0, 0, 0

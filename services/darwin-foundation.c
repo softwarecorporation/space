@@ -604,7 +604,8 @@ static void dictionary_enter(struct dictionary *d)
     d->busy = 1;
 }
 
-static size_t dictionary_find(const struct dictionary *dict, const void *key)
+static size_t dictionary_find(const struct dictionary *dict, const void *key,
+                              int (*equal)(const char *, const char *, size_t))
 {
     if (!key) foundation_unsupported();
     size_t n;
@@ -614,7 +615,7 @@ static size_t dictionary_find(const struct dictionary *dict, const void *key)
         if (pair->key == key) return i;
         size_t m;
         const char *bytes = utf8(pair->key, &m);
-        if (m == n && equal_bytes(query, bytes, n)) return i;
+        if (m == n && equal(query, bytes, n)) return i;
     }
     return dict->count;
 }
@@ -623,7 +624,7 @@ const void *dictionary_lookup(struct dictionary *dict, const void *sel, const vo
 {
     (void)sel;
     dictionary_enter(dict);
-    size_t i = dictionary_find(dict, key);
+    size_t i = dictionary_find(dict, key, equal_bytes);
     const void *value = i == dict->count ? NULL : dict->pairs[i].value;
     dict->busy = 0;
     return value;
@@ -638,7 +639,7 @@ static struct pair *dictionary_storage(size_t count)
 static void dictionary_put(struct dictionary *d, const void *object, const void *key, int replace)
 {
     if (!object) foundation_unsupported();
-    size_t i = dictionary_find(d, key);
+    size_t i = dictionary_find(d, key, equal_bytes);
     if (i == d->count) {
         if (d->isa == mutable_dict_class) {
             if (i >= mutable_dict_capacity) foundation_unsupported();
@@ -705,7 +706,7 @@ void mutable_dict_remove(struct dictionary *d, const void *sel, const void *key)
     (void)sel;
     dictionary_enter(d);
     if (d->isa != mutable_dict_class) foundation_unsupported();
-    size_t i = dictionary_find(d, key);
+    size_t i = dictionary_find(d, key, equal_bytes);
     if (i < d->count) {
         struct pair old = d->pairs[i];
         --d->count;
@@ -757,6 +758,176 @@ void dictionary_release(struct dictionary *d, const void *sel)
         deallocate(d->pairs);
         d->pairs = NULL;
     }
+}
+
+/* A URL request is data, not a connection. The URL and header strings are
+ * SDK objects copied by message; this provider never inspects an NSURL layout. */
+extern __attribute__((visibility("hidden"))) const char request_class[], mutable_request_class[], get_method_string[];
+struct request {
+    const void *isa, *url;
+    unsigned long policy;
+    double timeout;
+    struct dictionary *headers;
+    size_t extra_refs, busy;
+};
+_Static_assert(sizeof(struct request) == 56, "NSURLRequest allocation");
+
+static void request_check(const struct request *r)
+{
+    if (!r || (r->isa != request_class && r->isa != mutable_request_class) || r->busy)
+        foundation_unsupported();
+}
+
+struct request *request_init(struct request *r, const void *sel, const void *url, unsigned long policy, double timeout)
+{
+    (void)sel;
+    request_check(r);
+    if (r->url || !url) foundation_unsupported();
+    r->busy = 1;
+    r->url = (const void *)foundation_send(url, "copyWithZone:", NULL);
+    if (!r->url) foundation_unsupported();
+    r->policy = policy;
+    r->timeout = timeout;
+    r->busy = 0;
+    return r;
+}
+
+struct request *request_init_default(struct request *r, const void *sel, const void *url)
+{
+    return request_init(r, sel, url, 0, 60.0);
+}
+
+struct request *request_create(const void *cls, const void *sel, const void *url, unsigned long policy, double timeout)
+{
+    if (cls != request_class && cls != mutable_request_class) foundation_unsupported();
+    struct request *r = (void *)foundation_send(cls, alloc_sel);
+    return r ? request_init(r, sel, url, policy, timeout) : NULL;
+}
+
+struct request *request_default(const void *cls, const void *sel, const void *url)
+{
+    return request_create(cls, sel, url, 0, 60.0);
+}
+
+static void initialized_request(const struct request *r)
+{
+    request_check(r);
+    if (!r->url) foundation_unsupported();
+}
+
+const void *request_get_url(const struct request *r, const void *sel)
+{
+    (void)sel;
+    initialized_request(r);
+    return r->url;
+}
+
+unsigned long request_policy(const struct request *r, const void *sel)
+{
+    (void)sel;
+    initialized_request(r);
+    return r->policy;
+}
+
+double request_timeout(const struct request *r, const void *sel)
+{
+    (void)sel;
+    initialized_request(r);
+    return r->timeout;
+}
+
+const void *request_http_method(const struct request *r, const void *sel)
+{
+    (void)sel;
+    initialized_request(r);
+    return get_method_string;
+}
+
+static unsigned char ascii_lower(unsigned char c) { return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c; }
+
+static int equal_field_names(const char *a, const char *b, size_t n)
+{
+    for (size_t i = 0; i < n; ++i) if (ascii_lower(a[i]) != ascii_lower(b[i])) return 0;
+    return 1;
+}
+
+const void *request_field(struct request *r, const void *sel, const void *key)
+{
+    (void)sel;
+    initialized_request(r);
+    if (!key) foundation_unsupported();
+    if (!r->headers) return NULL;
+    r->busy = 1;
+    size_t i = dictionary_find(r->headers, key, equal_field_names);
+    r->busy = 0;
+    return i == r->headers->count ? NULL : r->headers->pairs[i].value;
+}
+
+void request_set_field(struct request *r, const void *sel, const void *value, const void *key)
+{
+    initialized_request(r);
+    if (r->isa != mutable_request_class || !key) foundation_unsupported();
+    if (!r->headers && !value) return;
+    r->busy = 1;
+    if (!r->headers && !(r->headers = dictionary_empty(mutable_dict_class, sel))) foundation_unsupported();
+    size_t i = dictionary_find(r->headers, key, equal_field_names);
+    if (i < r->headers->count) key = r->headers->pairs[i].key; /* keep the original spelling */
+    if (value) {
+        const void *copy = (const void *)foundation_send(value, "copyWithZone:", NULL);
+        mutable_dict_set(r->headers, sel, copy, key);
+        foundation_send(copy, "release");
+    } else if (i < r->headers->count) mutable_dict_remove(r->headers, sel, key);
+    r->busy = 0;
+}
+
+struct request *request_retain(struct request *r, const void *sel)
+{
+    (void)sel;
+    request_check(r);
+    if (r->extra_refs == SIZE_MAX) foundation_unsupported();
+    ++r->extra_refs;
+    return r;
+}
+
+void request_release(struct request *r, const void *sel)
+{
+    request_check(r);
+    if (r->extra_refs) { --r->extra_refs; return; }
+    r->isa = NULL;
+    if (r->headers) dictionary_release(r->headers, sel);
+    foundation_send(r->url, "release");
+}
+
+static struct request *request_clone(struct request *r, const void *sel, const void *cls, const void *zone)
+{
+    initialized_request(r);
+    if (zone) foundation_unsupported();
+    if (cls == request_class && r->isa == request_class) return request_retain(r, sel);
+    r->busy = 1;
+    struct request *copy = request_create(cls, sel, r->url, r->policy, r->timeout);
+    if (copy && r->headers) {
+        copy->busy = 1;
+        copy->headers = dictionary_empty(mutable_dict_class, sel);
+        if (!copy->headers || !dictionary_init_from(copy->headers, sel, r->headers)) foundation_unsupported();
+        copy->busy = 0;
+    }
+    r->busy = 0;
+    return copy;
+}
+
+struct request *request_copy(struct request *r, const void *sel, const void *zone)
+{
+    return request_clone(r, sel, request_class, zone);
+}
+
+struct request *request_mutable_copy_zone(struct request *r, const void *sel, const void *zone)
+{
+    return request_clone(r, sel, mutable_request_class, zone);
+}
+
+struct request *request_mutable_copy(struct request *r, const void *sel)
+{
+    return request_clone(r, sel, mutable_request_class, NULL);
 }
 
 /* LP64 NSError.h: the reserved pointer precedes the signed code. */
