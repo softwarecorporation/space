@@ -12,6 +12,8 @@ extern foundation_string_from_selector
 extern foundation_assert_function, foundation_assert_method
 extern byte_count_string
 extern provider_image_size, charset_member
+extern dictionary_create, dictionary_lookup
+global dict_class
 global foundation_send, foundation_write_log, foundation_unsupported
 global empty_paths, local_paths, applications_path
 global temp_path, temp_string
@@ -53,6 +55,7 @@ dd assertion_export-$$, assertion_class-$$, assertion_meta_export-$$, assertion_
 dd formatter_export-$$, formatter_class-$$, formatter_meta_export-$$, formatter_meta-$$
 dd count_export-$$, count_class-$$, count_meta_export-$$, count_meta-$$
 dd charset_export-$$, charset_class-$$, charset_meta_export-$$, charset_meta-$$
+dd dict_export-$$, dict_class-$$, dict_meta_export-$$, dict_meta-$$
 foundation_keys key_export
 exports_end:
 inset_name: db '_NSInsetRect',0
@@ -102,12 +105,13 @@ bundle_class_methods:
     dd 24, 1
     dq main_sel, object_type, main_bundle
 string_methods:
-    dd 24, 6
+    dd 24, 7
     dq utf8_sel, bytes_type, string_bytes
     dq length_sel, length_type, string_length
     dq description_sel, object_type, string_self
     dq byte_length_sel, byte_length_type, string_byte_length
     dq zone_copy_sel, zone_type, immutable_self
+    dq retain_sel, object_type, immutable_self
     dq release_sel, void_type, immutable_self
 bundle_name equ bundle_export + 14 ; public name after _OBJC_CLASS_$_
 string_name equ string_export + 14
@@ -302,11 +306,31 @@ charset_export: db '_OBJC_CLASS_$_NSCharacterSet',0
 charset_meta_export: db '_OBJC_METACLASS_$_NSCharacterSet',0
 charset_name equ charset_export + 14
 foundation_class charset, 16, charset_methods, charset_class_methods
+dict_export: db '_OBJC_CLASS_$_NSDictionary',0
+dict_meta_export: db '_OBJC_METACLASS_$_NSDictionary',0
+dict_name equ dict_export + 14
+foundation_class dict, 24, dict_methods, dict_class_methods
 times 4088-($-$$) db 0
 dd provider_image_size
 db 'FND3'
 
 section .rodata
+align 8, db 0
+dict_methods: dd 24, 6
+    dq count_sel, length_type, array_count
+    dq lookup_sel, lookup_type, dictionary_lookup
+    dq subscript_sel, lookup_type, dictionary_lookup
+    dq zone_copy_sel, zone_type, string_self
+    dq retain_sel, object_type, string_self
+    dq release_sel, void_type, string_self
+dict_class_methods: dd 24, 1
+    dq make_dict_sel, make_dict_type, dictionary_create
+make_dict_sel: db 'dictionaryWithObjects:forKeys:count:',0
+make_dict_type: db '@40@0:8^@16^@24Q32',0
+lookup_sel: db 'objectForKey:',0
+subscript_sel: db 'objectForKeyedSubscript:',0
+lookup_type: db '@24@0:8@16',0
+retain_sel: db 'retain',0
 align 8, db 0
 charset_methods: dd 24, 2
     dq short_member_sel, short_member_type, charset_short_member

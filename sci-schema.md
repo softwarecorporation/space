@@ -191,11 +191,11 @@ and 22 is packaged, the loader looks up unresolved ApplicationServices imports
 in 22's header. Missing 22 still permits AXValue-only clients; it cannot
 supply a CoreGraphics import. Neither this re-export nor reading a window
 level grants access to a window or the compositor.
-The macOS 10.12 SDK exports the NSArray class and metaclass at the
-CoreFoundation ordinal. Space implements both in its Foundation page (23).
+The macOS 10.12 SDK exports the NSArray and NSDictionary classes and metaclasses
+at the CoreFoundation ordinal. Space implements them in Foundation (23).
 When CoreFoundation and libobjc are selected, the loader maps a valid packaged
-23 without assigning it an import ordinal. Only the two NSArray symbols use
-this fallback: runtime lookup and Foundation's own arrays see one class.
+23 without assigning it an import ordinal. Only those four symbols use this
+fallback, so runtime lookup and both ordinals agree on each class's identity.
 Without 23 the imports fail. C-only CoreFoundation does not require either
 Objective-C provider.
 CommonCrypto (42, bit 21) maps up to 64 KiB RX at `0x500c0000` when packaged.
@@ -381,6 +381,10 @@ previous value. NSObject dispatches `copyWithZone:` with a null zone; immutable
 Foundation strings and compiler literals have launch lifetime, while copies
 of owned CF strings acquire a counted pool reference. This needs no new
 page, IPC or presentation authority.
+Immutable NSDictionary instances use the guest object allocator and keep a
+table of copied string keys and retained values in the existing libSystem
+heap. Both live until activation teardown; releasing a dictionary does not
+reclaim individual pairs. There is no CFDictionary bridge.
 Foundation likewise maps a valid packaged libobjc for its `_NSLog` export.
 Without libobjc, binding `_NSLog` fails before entry; the Foundation geometry
 functions still work. Logging uses the existing capability-checked stderr write.

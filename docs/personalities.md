@@ -516,8 +516,14 @@ The [SDK date client](../fixtures/darwin-nsdate/) creates explicit dates
 through either NSDate or CFDate, subtracts fractional seconds in both directions
 and reads the same distant past and future as on macOS 27.2. Sparkle also sends
 `+[NSDate date]`; this remains unsupported because no wall-clock service is
-bound to the guest. Lookup 64 at the same ordinal, `_OBJC_CLASS_$_NSDictionary`,
-returns no address. Space reports
+bound to the guest. Lookup 64 resolves `NSDictionary` at the same ordinal.
+Sparkle calls `dictionaryWithObjects:forKeys:count:`. The [SDK dictionary
+client](../fixtures/darwin-dictionary/) checks an empty dictionary, both lookup
+selectors, and a retained NSData after the input arrays are overwritten. This
+subset compares string keys by counted UTF-8, copies keys, retains values and
+keeps the dictionary alive until activation teardown. It does not implement
+arbitrary key equality, enumeration, mutation or CFDictionary bridging.
+Lookup 65, Foundation ordinal 2's `_OBJC_CLASS_$_NSError`, returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

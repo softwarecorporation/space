@@ -119,6 +119,9 @@ bool_type:
     ret
 
 bool_get:
+    jmp bool_value
+section .text
+bool_value:
     lea rcx,[rel bool_true]
     cmp rdi,rcx
     je .true
@@ -131,7 +134,6 @@ bool_get:
     mov eax,1
     ret
 
-section .text
 %include "darwin-axvalue.inc"
 CF_DATE_TYPE_ID equ 0x44415431
 
@@ -317,9 +319,10 @@ owned_meta_ro: dd 1, 40, 40, 0
     dq cstring_sel, cstring_type, literal_get_cstring_stub
     dq byte_length_sel, byte_length_type, literal_byte_length_stub
 %endmacro
-methods: dd 24, 7
+methods: dd 24, 8
     string_methods
     dq zone_copy_sel, zone_type, literal_self
+    dq retain_sel, retain_type, literal_self
     dq release_sel, release_type, literal_self
 owned_methods: dd 24, 8
     string_methods

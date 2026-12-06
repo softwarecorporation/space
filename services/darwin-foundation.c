@@ -143,6 +143,45 @@ static int equal_bytes(const char *a, const char *b, size_t n)
     return 1;
 }
 
+extern __attribute__((visibility("hidden"))) const char dict_class[];
+struct pair { const void *key, *value; };
+struct dictionary { const void *isa; size_t count; struct pair *pairs; };
+
+const void *dictionary_lookup(const struct dictionary *dict, const void *sel, const void *key)
+{
+    (void)sel;
+    size_t n;
+    const char *query = utf8(key, &n);
+    for (size_t i = 0; i < dict->count; ++i) {
+        const struct pair *pair = &dict->pairs[i];
+        if (pair->key == key) return pair->value;
+        size_t m;
+        const char *bytes = utf8(pair->key, &m);
+        if (m == n && equal_bytes(query, bytes, n)) return pair->value;
+    }
+    return NULL;
+}
+
+struct dictionary *dictionary_create(const void *cls, const void *sel, const void *const *objects,
+                                     const void *const *keys, size_t count)
+{
+    (void)sel;
+    if (cls != dict_class || (count && (!objects || !keys))) foundation_unsupported();
+    struct dictionary *dict = (void *)foundation_send(cls, alloc_sel);
+    if (!dict || !count) return dict;
+    void *(*allocate)(size_t, size_t) = libsystem_lookup("_calloc", sizeof "_calloc");
+    if (!allocate || !(dict->pairs = allocate(count, sizeof *dict->pairs))) return NULL;
+    for (size_t i = 0; i < count; ++i) {
+        if (!objects[i] || !keys[i]) foundation_unsupported();
+        if (dictionary_lookup(dict, NULL, keys[i])) continue; /* first equal key wins */
+        const void *key = (void *)foundation_send(keys[i], "copyWithZone:", NULL);
+        const void *value = (void *)foundation_send(objects[i], "retain");
+        if (!key || !value) foundation_unsupported();
+        dict->pairs[dict->count++] = (struct pair){key, value};
+    }
+    return dict;
+}
+
 static const char *image_selector(const char *header, const char *query, size_t n, const char *found)
 {
     const char *cmd = header + 32;

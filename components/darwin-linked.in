@@ -59,9 +59,9 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
       // Search only the named umbrella's SDK re-export, not all loaded libraries.
       if idx == 0 { return darwin-provider-symbol(DARWIN-COMMONCRYPTO, name, len, importer) }
       if idx == DARWIN-APPLICATIONSERVICES { return darwin-provider-symbol(DARWIN-COREGRAPHICS, name, len, importer) }
-      // The SDK exports NSArray from CoreFoundation. Use the same class as Foundation's search results.
+      // The SDK exports both collection classes from CoreFoundation. Keep one class identity.
       if idx == DARWIN-COREFOUNDATION && load64(darwin-provider-rows + DARWIN-LIBOBJC * 16) != 0 {
-        if darwin-li-name(name, len, "_OBJC_CLASS_$_NSArray _OBJC_METACLASS_$_NSArray") != 0 {
+        if darwin-li-name(name, len, "_OBJC_CLASS_$_NSArray _OBJC_METACLASS_$_NSArray _OBJC_CLASS_$_NSDictionary _OBJC_METACLASS_$_NSDictionary") != 0 {
           return darwin-provider-symbol(DARWIN-FOUNDATION, name, len, importer)
         }
       }
@@ -233,7 +233,7 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
       serial-write-cstr(port, "darwin: missing runtime dependency: "); serial-write-cstr(port, darwin-library-names[idx]); serial-nl(port); return 0
     }
   }
-  // AppKit strings and CoreFoundation's NSArray share the Foundation page.
+  // AppKit strings and CoreFoundation's collection exports share the Foundation page.
   // Do not pull an Objective-C runtime into C-only CoreFoundation packages.
   let cf = load64(darwin-provider-rows + DARWIN-COREFOUNDATION * 16)
   let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
