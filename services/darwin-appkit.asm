@@ -21,6 +21,7 @@ dd active_name-$$, active_slot-$$, terminate_name-$$, terminate_slot-$$
 dd recycle_name-$$, recycle_slot-$$
 dd power_off_name-$$, power_off_slot-$$
 dd regular_weight_name-$$, regular_weight-$$
+dd font_export-$$, font_class-$$, font_meta_export-$$, font_meta-$$
 exports_end:
 global_export: db '_NSApp',0
 app_name:     db 'NSApplication',0
@@ -104,6 +105,10 @@ set_delegate:
 %%valid:
 %endmacro
 
+appkit_class font, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 16, font_methods, font_class_methods
+font_metrics: incbin 'tabular-advances.bin' ; u16 units/em, then widths indexed by glyph ID
+font_glyph_count equ ($-font_metrics)/2-1
+
 times (DARWIN_VIEW_INIT_FRAME-0x50004000)-($-$$) db 0
 store_frame:                    ; NSRect by value: on stack above return PC
     mov r8, [rsp+8]
@@ -174,7 +179,7 @@ empty_bytes: db 0
 
 init_alert:
     bt dword [abs 0x4ffffff8],2 ; other AppKit classes work without Foundation
-    jnc alert_unsupported
+    jnc appkit_unsupported
     lea rax,[empty_text]
     mov [rdi+8],rax
     mov [rdi+16],rax
@@ -199,13 +204,13 @@ replace_alert_text:
     call rax
     pop rcx
     test rax,rax
-    jz alert_unsupported
+    jz appkit_unsupported
     mov rdi,[rcx]               ; acquire first, even when setting the same value
     mov [rcx],rax
     lea rsi,[release_sel]
     mov eax,0x50003ff0
     jmp rax
-alert_unsupported:
+appkit_unsupported:
     mov edi,127
     mov eax,0x2000001
     syscall
@@ -220,6 +225,87 @@ view_meta_export:      db '_OBJC_METACLASS_$_NSView',0
 regular_weight_name: db '_NSFontWeightRegular',0
 align 8, db 0
 regular_weight: dq 0.0          ; const CGFloat, not an Objective-C object
+
+font_export: db '_OBJC_CLASS_$_NSFont',0
+font_meta_export: db '_OBJC_METACLASS_$_NSFont',0
+font_name equ font_export+14
+font_size_sel: db 'systemFontSize',0
+font_factory_sel: db 'monospacedDigitSystemFontOfSize:weight:',0
+point_size_sel: db 'pointSize',0
+glyph_count_sel: db 'numberOfGlyphs',0
+advance_sel: db 'advancementForGlyph:',0
+alloc_sel: db 'alloc',0
+retain_sel: db 'retain',0
+copy_zone_sel: db 'copyWithZone:',0
+double_type: db 'd16@0:8',0
+align 8, db 0
+system_point_size: dq 13.0
+font_class_methods: dd 24,2
+    dq font_size_sel, double_type, system_font_size
+    dq font_factory_sel, factory_type, digit_font
+font_methods: dd 24,6
+    dq point_size_sel, double_type, point_size
+    dq glyph_count_sel, count_type, glyph_count
+    dq advance_sel, advance_type, glyph_advance
+    dq retain_sel, object_types, font_self
+    dq release_sel, void_type, font_self
+    dq copy_zone_sel, zone_type, font_self
+factory_type: db '@32@0:8d16d24',0
+count_type: db 'Q16@0:8',0
+advance_type: db '{CGSize=dd}20@0:8I16',0
+void_type: db 'v16@0:8',0
+zone_type: db '@24@0:8^{_NSZone=}16',0
+
+system_font_size:
+    movsd xmm0,[system_point_size]
+    ret
+digit_font:
+    movq rcx,xmm1               ; only regular weight, either sign of zero
+    add rcx,rcx
+    jnz appkit_unsupported
+    movq rax,xmm0
+    mov rcx,rax
+    add rcx,rcx
+    shr rcx,53
+    cmp ecx,0x7ff
+    je appkit_unsupported
+    test rax,rax                ; finite nonpositive size selects the system size
+    jg .allocate
+    mov rax,[system_point_size]
+.allocate:
+    push rax
+    lea rdi,[font_class]
+    lea rsi,[alloc_sel]
+    mov eax,0x50003ff0
+    call rax
+    pop rcx
+    test rax,rax
+    jz .done
+    mov [rax+8],rcx
+.done:
+    ret
+point_size:
+    movsd xmm0,[rdi+8]
+    ret
+glyph_count:
+    mov eax,font_glyph_count
+    ret
+glyph_advance:
+    cmp edx,font_glyph_count
+    jae appkit_unsupported
+    mov edx,edx
+    lea rcx,[font_metrics]
+    movzx eax,word [rcx+rdx*2+2]
+    cvtsi2sd xmm0,eax
+    movzx eax,word [rcx]
+    cvtsi2sd xmm1,eax
+    divsd xmm0,xmm1
+    mulsd xmm0,[rdi+8]
+    xorpd xmm1,xmm1             ; NSSize returns width in XMM0, height in XMM1
+    ret
+font_self:
+    mov rax,rdi
+    ret
 
 ; Each exported variable points to an immutable Foundation NSString.
 active_name: db '_NSApplicationDidBecomeActiveNotification',0

@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+build_darwin_appkit() {
+  local out=$1 scripts
+  scripts=$(dirname "${BASH_SOURCE[0]}")
+  python3 "$scripts/pack-ttf-asset.py" tabular-advances "$scripts/../assets/fonts/SpaceSans.ttf" -o "$out/tabular-advances.bin" || return
+  "${NASM:-nasm}" -I "$scripts/../services/" -I "$out/" -f bin "$scripts/../services/darwin-appkit.asm" -o "$out/appkit.bin"
+}
+
 # Build Space's guest libraries and return their boot records in darwin_providers.
 build_darwin_providers() {
   local out=$1 services spec name src base abi pic opt limit body
@@ -27,6 +34,8 @@ build_darwin_providers() {
         -ffreestanding "$pic" -fno-stack-protector -mno-red-zone -nostdlib -static \
         "${body[@]}" -Wl,"--build-id=none,--defsym,provider_base=$base,--defsym,provider_limit=$limit,-T,$services/darwin-provider.ld" \
         "$abi" "$src.c" -o "$out/$name.bin"
+    elif [[ $name == appkit ]]; then
+      build_darwin_appkit "$out" || return
     else
       "${NASM:-nasm}" -I "$services/" -f bin "$src.asm" -o "$out/$name.bin"
     fi

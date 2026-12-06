@@ -545,9 +545,14 @@ Lookup 68 resolves `NSFileManager` in Foundation (ordinal 2). Sparkle sends
 selected read-only resource from its omitted sibling and observes `/tmp`
 creation, mode and unlink through the same singleton. This does not implement
 Sparkle's separate requests for file attributes or removal through Foundation.
-Lookup 69, `_OBJC_CLASS_$_NSFont` in AppKit (ordinal 1), returns no address.
-Sparkle references `systemFontSize` and `monospacedDigitSystemFontOfSize:weight:`.
-Space reports
+Lookup 69 resolves `NSFont` in AppKit (ordinal 1). Sparkle requests the system
+font size and a regular-weight font with equal-width digits. The [SDK font
+client](../fixtures/darwin-font/) gets the same point sizes on macOS and Space.
+On Space it measures the bundled SpaceSans face: at 25 points each digit
+advances 17 points, `I` advances 9 and `H` advances 16.5. No text is drawn.
+Lookup 70, `_OBJC_CLASS_$_NSImage` in AppKit (ordinal 1), returns no address.
+Sparkle sends `alloc` and `initWithContentsOfFile:` at a call site that tests
+the resulting image for nil. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

@@ -826,6 +826,20 @@ def cmd_export_in(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_tabular_advances(args: argparse.Namespace) -> int:
+    """Little-endian u16 unitsPerEm followed by one horizontal advance per glyph."""
+    font = SfntFont(Path(args.font).read_bytes())
+    widths = [font.get_glyph_advance(g) for g in range(font.get_maxp()['numGlyphs'])]
+    digits = [font.map_codepoint(ord(c)) for c in '0123456789']
+    if not all(0 < g < len(widths) for g in digits):
+        raise ValueError('Tabular digits require all ten digit glyphs')
+    widest = max(widths[g] for g in digits)
+    for g in digits:
+        widths[g] = widest
+    Path(args.output).write_bytes(struct.pack(f'<{len(widths)+1}H', font.get_head()['unitsPerEm'], *widths))
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -847,6 +861,11 @@ def main() -> int:
     p_exp.add_argument("-o", "--output", required=True, help="Output .in file path")
     p_exp.add_argument("--var-name", default="space-font-ttf", help="Variable name in .in")
     p_exp.set_defaults(func=cmd_export_in)
+
+    p_adv = sub.add_parser('tabular-advances', help='Export glyph advances with equal-width decimal digits')
+    p_adv.add_argument('font')
+    p_adv.add_argument('-o', '--output', required=True)
+    p_adv.set_defaults(func=cmd_tabular_advances)
 
     args = parser.parse_args()
     return args.func(args)

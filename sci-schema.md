@@ -381,6 +381,12 @@ previous value. NSObject dispatches `copyWithZone:` with a null zone; immutable
 Foundation strings and compiler literals have launch lifetime, while copies
 of owned CF strings acquire a counted pool reference. This needs no new
 page, IPC or presentation authority.
+AppKit's regular-weight tabular-digit NSFont stores its point size in the
+same object arena. Finite nonpositive sizes select 13 points. Glyph advances
+use an immutable table extracted at build time from `assets/fonts/SpaceSans.ttf`;
+only the ten digit widths change, to match the widest digit. An unsupported
+weight, nonfinite size or out-of-range glyph stops the guest. Font measurement
+requires neither a host font service nor a compositor surface.
 Immutable NSDictionary instances use the guest object allocator and keep a
 table of copied string keys and retained values in the existing libSystem
 heap. Both live until activation teardown; releasing a dictionary does not

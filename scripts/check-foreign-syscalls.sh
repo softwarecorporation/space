@@ -668,6 +668,14 @@ run_linked font-weight "$SPACE_DIR/fixtures/darwin-font-weight/font-weight.macho
 grep -A1 -xF 'AppKit regular weight: PASS' "$SERIAL_LOG" | cmp - <(printf 'AppKit regular weight: PASS\ndarwin: process exit 0\n')
 echo 'PASS: a present AppKit weak import binds the address of a positive-zero CGFloat'
 
+run_linked font "$SPACE_DIR/fixtures/darwin-font/font.macho" 'darwinrun font\ndarwinrun font metrics\ndarwinrun font\n' \
+  "${appkit_providers[@]}"
+sed -n '/^space> darwinrun font$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun font' 'NSFont: PASS' 'darwin: process exit 0' \
+  'space> darwinrun font metrics' 'SpaceSans metrics: PASS' 'darwin: process exit 0' \
+  'space> darwinrun font' 'NSFont: PASS' 'darwin: process exit 0' 'space> halt')
+echo 'PASS: retained NSFonts keep their point sizes; SpaceSans scales tabular digits and proportional letters'
+
 notifications="$SPACE_DIR/fixtures/darwin-app-notifications/app-notifications.macho"
 run_linked app-notifications "$notifications" 'darwinrun names\ndarwinrun names\n' \
   "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin"
