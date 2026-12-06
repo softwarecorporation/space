@@ -215,6 +215,10 @@ When CoreFoundation and libobjc are selected, the loader maps a valid packaged
 use this fallback, so runtime lookup and both ordinals agree on each class's identity.
 Without 23 the imports fail. C-only CoreFoundation does not require either
 Objective-C provider.
+Sparkle binds `NSLayoutConstraint` in AppKit; a macOS 10.12 SDK client binds
+it in Foundation. A missing Foundation export for that class or metaclass may
+resolve to the already selected AppKit provider (27). No extra provider is
+selected, and the constraint object conveys no display or window authority.
 CommonCrypto (42, bit 21) maps up to 64 KiB RX at `0x500c0000` when packaged.
 The SDK re-exports `/usr/lib/system/libcommonCrypto.dylib` from libSystem.
 After a miss in libSystem, the loader checks this provider's export table using

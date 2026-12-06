@@ -67,6 +67,14 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
       // Search only the named umbrella's SDK re-export, not all loaded libraries.
       if idx == 0 { return darwin-provider-symbol(DARWIN-COMMONCRYPTO, name, len, importer) }
       if idx == DARWIN-APPLICATIONSERVICES { return darwin-provider-symbol(DARWIN-COREGRAPHICS, name, len, importer) }
+      // Older apps bind this class in AppKit; the 10.12 SDK names Foundation.
+      // Both refer to the same view constraint when AppKit is selected.
+      if idx == DARWIN-FOUNDATION {
+        let prefix = darwin-objc-prefix(name, len)
+        if prefix != 0 && darwin-li-name(name + prefix, len - prefix, "NSLayoutConstraint") != 0 {
+          return darwin-provider-symbol(DARWIN-APPKIT, name, len, importer)
+        }
+      }
       // Only these SDK CoreFoundation exports share Foundation's class objects.
       if idx == DARWIN-COREFOUNDATION && load64(darwin-provider-rows + DARWIN-LIBOBJC * 16) != 0 {
         let prefix = darwin-objc-prefix(name, len)

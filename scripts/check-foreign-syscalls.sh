@@ -800,6 +800,14 @@ grep -E '^AppKit NSView frame:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(pr
   'AppKit NSView frame: PASS' 'darwin: process exit 0' 'AppKit NSView frame: PASS' 'darwin: process exit 0')
 echo 'PASS: SDK NSView subclass initializes via super and retains its own frame across geometry changes'
 
+run_linked layout-constraint "$SPACE_DIR/fixtures/darwin-layout-constraint/layout-constraint.macho" \
+  'darwinrun layout check\ndarwinrun layout install\ndarwinrun layout check\n' "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin"
+layout_ok=('space> darwinrun layout check' 'NSLayoutConstraint: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun layout check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${layout_ok[@]}" 'space> darwinrun layout install' 'NSLayoutConstraint: testing addConstraint:' \
+  'darwin: process exit 127' "${layout_ok[@]}" 'space> halt')
+echo 'PASS: detached constraints preserve endpoints, constants and priorities; installation refused'
+
 webview="$SPACE_DIR/fixtures/darwin-webview/webview.macho"
 run_linked webview-no-appkit "$webview" 'darwinrun web\n' \
   "$libsystem" "24:$BUILD_DIR/libobjc.bin" "41:$BUILD_DIR/webkit.bin"

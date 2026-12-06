@@ -580,8 +580,17 @@ objects after each send. Libobjc looks up the method's encoding without
 calling it. Foundation copies the explicit arguments and checks the target's
 signature at invocation time. This subset does not marshal general method
 returns, object arguments or structures, or perform an app update.
-Signed Sparkle's next unresolved import is lookup 73, `_OBJC_CLASS_$_NSLayoutConstraint`
-at AppKit ordinal 1. Space reports
+Lookup 73 resolves `NSLayoutConstraint` at AppKit ordinal 1. Sparkle constructs
+two top-to-bottom equalities with gaps of 8 and 12 points. The [SDK client](../fixtures/darwin-layout-constraint/)
+binds the same class through Foundation. On macOS and Space it checks the
+endpoints, attributes, multiplier, constant, priority and inactive state,
+then edits one constraint without changing the other or either view's frame.
+Space supports detached equalities between top/bottom or width/height attributes
+with multiplier 1, including a width or height with no second item. It does
+not install or solve constraints. The client installs and removes a width
+constraint on macOS; on Space the same `addConstraint:` send exits 127.
+Signed Sparkle's next unresolved import is lookup 74, `_OBJC_CLASS_$_NSMutableArray`
+at CoreFoundation ordinal 13. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.
@@ -599,7 +608,7 @@ without returning rights or a pipe. Resolving Sparkle's updater imports does
 not grant update privileges.
 
 With Inauguration `d4a70d23`, this build's export names end at file offset
-`0xf839e` (exclusive), 31,842 bytes before the fixed writable boundary.
+`0xf8556` (exclusive), 31,402 bytes before the fixed writable boundary.
 The executable and dylib share the section-validation walk; the fixed-image
 Mach-O self-test runs the same 22 scenarios with a table instead of unrolled
 calls.

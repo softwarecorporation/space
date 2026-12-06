@@ -6,6 +6,10 @@ default rel
 %include "darwin-objc-root-layout.inc"
 extern image_init_file, image_tiff, image_size, image_retain, image_release
 extern provider_image_size
+extern constraint_create, constraint_first, constraint_second, constraint_attr1, constraint_attr2
+extern constraint_constant, constraint_set_constant, constraint_multiplier, constraint_zero
+extern constraint_priority, constraint_set_priority
+global view_class, constraint_class
 APP_INSTANCE equ 0x50005000     ; isa, then a non-retaining delegate pointer
 APP_GLOBAL equ APP_INSTANCE+24  ; after libobjc's cursor, before its arena at +32
 VIEW_FRAME equ 8                ; isa only in the bounded NSResponder base
@@ -25,6 +29,7 @@ dd power_off_name-$$, power_off_slot-$$
 dd regular_weight_name-$$, regular_weight-$$
 dd font_export-$$, font_class-$$, font_meta_export-$$, font_meta-$$
 dd image_export-$$, image_class-$$, image_meta_export-$$, image_meta-$$
+dd constraint_export-$$, constraint_class-$$, constraint_meta_export-$$, constraint_meta-$$
 exports_end:
 global_export: db '_NSApp',0
 app_name:     db 'NSApplication',0
@@ -64,6 +69,22 @@ section .provider
 %endmacro
 appkit_class responder, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 0, 0
 appkit_class app, responder_class, responder_meta, 16, instance_methods, class_methods
+constraint_methods:
+    dd 24, 11
+    dq first_item_sel, object_types, constraint_first
+    dq second_item_sel, object_types, constraint_second
+    dq first_attr_sel, integer_type, constraint_attr1
+    dq second_attr_sel, integer_type, constraint_attr2
+    dq relation_sel, integer_type, constraint_zero
+    dq multiplier_sel, double_type, constraint_multiplier
+    dq constant_sel, double_type, constraint_constant
+    dq set_constant_sel, set_constant_type, constraint_set_constant
+    dq priority_sel, priority_type, constraint_priority
+    dq set_priority_sel, set_priority_type, constraint_set_priority
+    dq active_sel, bool_type, constraint_zero
+constraint_class_methods:
+    dd 24, 1
+    dq constraint_factory_sel, constraint_factory_type, constraint_create
 times (DARWIN_VIEW_CLASS-0x50004000)-($-$$) db 0
 appkit_class view, responder_class, responder_meta, VIEW_SIZE, view_methods, 0
 
@@ -119,6 +140,12 @@ appkit_class image, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 24, image_methods, 0
 font_metrics: incbin 'tabular-advances.bin' ; u16 units/em, then widths indexed by glyph ID
 font_glyph_count equ ($-font_metrics)/2-1
 
+constraint_export: db '_OBJC_CLASS_$_NSLayoutConstraint',0
+constraint_meta_export: db '_OBJC_METACLASS_$_NSLayoutConstraint',0
+constraint_name equ constraint_export+14
+appkit_class constraint, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 48, constraint_methods, constraint_class_methods
+constraint_factory_sel: db 'constraintWithItem:attribute:relatedBy:toItem:attribute:multiplier:constant:',0
+constraint_factory_type: db '@72@0:8@16q24q32@40q48d56d64',0
 times (DARWIN_VIEW_INIT_FRAME-0x50004000)-($-$$) db 0
 store_frame:                    ; NSRect by value: on stack above return PC
     mov r8, [rsp+8]
@@ -328,6 +355,22 @@ active_string: dq DARWIN_STRING_CLASS, active_name+1
 terminate_string: dq DARWIN_STRING_CLASS, terminate_name+1
 recycle_string: dq DARWIN_STRING_CLASS, recycle_value
 power_off_string: dq DARWIN_STRING_CLASS, power_off_name+1
+first_item_sel: db 'firstItem',0
+second_item_sel: db 'secondItem',0
+first_attr_sel: db 'firstAttribute',0
+second_attr_sel: db 'secondAttribute',0
+relation_sel: db 'relation',0
+multiplier_sel: db 'multiplier',0
+constant_sel: db 'constant',0
+set_constant_sel: db 'setConstant:',0
+priority_sel: db 'priority',0
+set_priority_sel: db 'setPriority:',0
+active_sel: db 'isActive',0
+integer_type: db 'q16@0:8',0
+set_constant_type: db 'v24@0:8d16',0
+priority_type: db 'f16@0:8',0
+set_priority_type: db 'v20@0:8f16',0
+bool_type: db 'c16@0:8',0
 times 0xfd8-($-$$) db 0
 dd provider_image_size
 db 'AKT2'

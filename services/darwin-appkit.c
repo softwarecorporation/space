@@ -1,4 +1,8 @@
+/* Share the checked symbol-table walk across all three provider headers;
+ * inlining a copy at each lookup would spill the AppKit body into a new page. */
+#pragma clang attribute push(__attribute__((noinline)), apply_to=function)
 #include "darwin-libsystem-lookup.h"
+#pragma clang attribute pop
 
 /* NSObject's +alloc zeroes the instance and gives the caller the first reference. */
 struct image { const void *isa, *tiff; size_t extra_refs; };
@@ -179,4 +183,81 @@ void image_release(struct image *self, const void *cmd)
         release(self->tiff);
         self->tiff = NULL;
     }
+}
+
+/* Detached equalities: assign item pointers, no installation or solver state. */
+struct constraint {
+    const void *isa, *first, *second;
+    double constant;
+    float priority;
+    int first_attr, second_attr;
+};
+_Static_assert(sizeof(struct constraint) == 48, "guest NSLayoutConstraint layout");
+/* Local symbols in the flat image: take the class address, not a GOT load. */
+extern __attribute__((visibility("hidden"))) const char view_class[], constraint_class[];
+
+typedef const void *(*class_query)(const void *);
+static __attribute__((noinline)) int is_view(const void *item, class_query object_class, class_query superclass)
+{
+    const void *cls = object_class(item);
+    for (unsigned depth = 0; cls && depth < 64; ++depth) {
+        if (cls == view_class) return 1;
+        cls = superclass(cls);
+    }
+    return 0;
+}
+
+enum { no_attribute = 0, top = 3, bottom = 4, width = 7, height = 8 };
+struct constraint *constraint_create(const void *self, const void *cmd, const void *first,
+    long a, long relation, const void *second, long b, double multiplier, double constant)
+{
+    (void)cmd;
+    if (self != constraint_class || !first || relation != 0 ||
+        __builtin_bit_cast(uint64_t, multiplier) != UINT64_C(0x3ff0000000000000) ||
+        !__builtin_isfinite(constant)) return NULL;
+    if (a == top || a == bottom) {
+        if (!second || (b != top && b != bottom)) return NULL;
+    } else if (a == width || a == height) {
+        if (second ? (b != width && b != height) : b != no_attribute) return NULL;
+    } else return NULL;
+
+    const char *objc = (const char *)0x50003000;
+    class_query object_class = provider_lookup(objc, "_object_getClass", sizeof "_object_getClass");
+    class_query superclass = provider_lookup(objc, "_class_getSuperclass", sizeof "_class_getSuperclass");
+    if (!object_class || !superclass || !is_view(first, object_class, superclass) ||
+        (second && !is_view(second, object_class, superclass))) return NULL;
+
+    struct constraint *(*send)(const void *, const char *) = (void *)0x50003ff0;
+    struct constraint *c = send(self, "alloc");
+    if (c) {
+        c->first = first;
+        c->second = second;
+        c->first_attr = (int)a;
+        c->second_attr = (int)b;
+        c->constant = constant;
+        c->priority = 1000;
+    }
+    return c;
+}
+
+const void *constraint_first(const struct constraint *c, const void *cmd) { (void)cmd; return c->first; }
+const void *constraint_second(const struct constraint *c, const void *cmd) { (void)cmd; return c->second; }
+long constraint_attr1(const struct constraint *c, const void *cmd) { (void)cmd; return c->first_attr; }
+long constraint_attr2(const struct constraint *c, const void *cmd) { (void)cmd; return c->second_attr; }
+long constraint_zero(const struct constraint *c, const void *cmd) { (void)c; (void)cmd; return 0; }
+double constraint_multiplier(const struct constraint *c, const void *cmd) { (void)c; (void)cmd; return 1; }
+double constraint_constant(const struct constraint *c, const void *cmd) { (void)cmd; return c->constant; }
+float constraint_priority(const struct constraint *c, const void *cmd) { (void)cmd; return c->priority; }
+
+void constraint_set_constant(struct constraint *c, const void *cmd, double value)
+{
+    (void)cmd;
+    if (__builtin_isfinite(value)) c->constant = value;
+}
+
+void constraint_set_priority(struct constraint *c, const void *cmd, float value)
+{
+    (void)cmd;
+    uint32_t bits = __builtin_bit_cast(uint32_t, value);
+    if (bits > 0 && bits <= __builtin_bit_cast(uint32_t, 1000.0f)) c->priority = value;
 }
