@@ -150,6 +150,29 @@ extern const void *retain(const void *value);
 extern unsigned long type_id(const void *value);
 extern void release(const void *value);
 
+extern const char date_class[] __attribute__((visibility("hidden")));
+
+struct inline_date *date_create(const void *allocator, double seconds)
+{
+    if (allocator) return NULL;
+    struct slot *s = take_slot(date_tag);
+    if (!s) return NULL;
+    s->date = (struct inline_date){date_class, seconds};
+    return &s->date;
+}
+
+double date_seconds(const struct inline_date *date)
+{
+    if (type_id(date) != date_tag) literal_unsupported();
+    return date->seconds;
+}
+
+double date_interval(const struct inline_date *self, const void *sel, const struct inline_date *other)
+{
+    (void)sel;
+    return date_seconds(self) - date_seconds(other);
+}
+
 static int same_string(const struct literal *a, const struct literal *b)
 {
     if (a == b) return 1;

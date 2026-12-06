@@ -511,7 +511,12 @@ CoreFoundation's `NSData` at ordinal 13. Sparkle sends `dataWithBytes:length:`
 and `data`. The [SDK client](../fixtures/darwin-nsdata/) uses both and checks
 copied bytes and shared retain/release through NSData and CFData. Convenience
 objects live until activation teardown; no autorelease pool, Base64 initializer
-or URL writer is implemented. Lookup 63 at the same ordinal, `_OBJC_CLASS_$_NSDate`,
+or URL writer is implemented. Lookup 63 resolves `NSDate` at ordinal 13.
+The [SDK date client](../fixtures/darwin-nsdate/) creates explicit dates
+through either NSDate or CFDate, subtracts fractional seconds in both directions
+and reads the same distant past and future as on macOS 27.2. Sparkle also sends
+`+[NSDate date]`; this remains unsupported because no wall-clock service is
+bound to the guest. Lookup 64 at the same ordinal, `_OBJC_CLASS_$_NSDictionary`,
 returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails

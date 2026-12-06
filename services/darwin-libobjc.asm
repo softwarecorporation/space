@@ -233,6 +233,8 @@ receiver_span:
     cmp dword [rax-8],0x53545231
     je .bridged
     cmp dword [rax-8],0x43464431
+    je .bridged
+    cmp dword [rax-8],0x44415431
     jne unsupported
 .bridged:
     mov ecx,48
@@ -375,4 +377,4 @@ times 0xfe8-($-$$) db 0
 times 0xff0-($-$$) db 0
     jmp msg_send
 times 4092-($-$$) db 0
-dd 15                           ; categories, class names, RX body metadata, bridged data
+dd 31                           ; categories, class names, RX body metadata, bridged data and dates

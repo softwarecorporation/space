@@ -386,13 +386,17 @@ Without libobjc, binding `_NSLog` fails before entry; the Foundation geometry
 functions still work. Logging uses the existing capability-checked stderr write.
 Selecting either ApplicationServices or CoreFoundation maps a separate private
 RW/NX page at `0x50008000`. Its 64 slots hold AXValue, immutable CFData,
-CFArray, file URLs, UUIDs, owned ASCII strings, Security digest transforms and
-empty Authorization Services objects. Owned strings and immutable data expose
+CFArray, dates, file URLs, UUIDs, owned ASCII strings, Security digest transforms
+and empty Authorization Services objects. Owned strings, data and dates expose
 their isa at slot offset 16. Libobjc accepts such receivers only with bit 7
-set and a live string or data tag at the slot boundary. CFData and NSData
+set and the corresponding live tag at the slot boundary. CFData and NSData
 share one reference, count and byte copy (up to 32 bytes at offset 24).
 The NSData class and metaclass bind in CoreFoundation; these imports require
 libobjc feature bit 3 (`8`). C-only CFData still needs no Objective-C provider.
+The NSDate class and metaclass likewise bind in CoreFoundation with libobjc
+feature bit 4 (`16`). CFDateCreate and NSDate's explicit-date factory share
+a double at slot offset 24 (seconds since 2001-01-01 UTC); distant dates are
+immortal objects in the RX header. Creating these values grants no clock access.
 The guest values confer no rights;
 the loader clears the page on return.
 Kind 29's `kCFBooleanTrue` and `kCFBooleanFalse` exports are pointer variables

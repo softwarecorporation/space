@@ -4,12 +4,13 @@ section .provider progbits alloc exec nowrite align=16
 %include "darwin-objc-root-layout.inc"
 extern literal_length, literal_unit, literal_utf8, literal_get_cstring, literal_byte_length
 extern data_create, array_create
+extern date_create, date_seconds, date_interval
 extern prefs_copy, prefs_set
 extern cf_cstring_ptr, cf_copy_cstring
 extern url_from_ref, url_get_path, url_copy_property
 extern uuid_create, uuid_string
 global literal_unsupported, literal_class, owned_class, retain, release, bool_true, bool_false
-global data_class, type_id
+global data_class, date_class, type_id
 global alias_string, directory_string
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
@@ -34,6 +35,9 @@ dd directory_name-$$, directory_ref-$$, cf_directory_name-$$, directory_ref-$$
 dd uuid_create_name-$$, uuid_create_stub-$$, uuid_bytes_name-$$, uuid_bytes-$$, uuid_type_name-$$, uuid_type-$$
 dd uuid_string_name-$$, uuid_string_stub-$$
 dd data_export-$$, data_class-$$, data_meta_export-$$, data_meta-$$
+dd date_export-$$, date_class-$$, date_meta_export-$$, date_meta-$$
+dd date_create_name-$$, date_create_stub-$$, date_seconds_name-$$, date_seconds_stub-$$
+dd date_type_name-$$, date_type-$$
 exports_end:
 uuid_string_name: db '_CFUUIDCreateString',0
 uuid_create_name: db '_CFUUIDCreate',0
@@ -127,11 +131,19 @@ bool_get:
     mov eax,1
     ret
 
+section .text
 %include "darwin-axvalue.inc"
+CF_DATE_TYPE_ID equ 0x44415431
 
 ; Compare identities without following caller pointers. SC's six strings
 ; exist only when its provider is mapped; the Booleans belong to this page.
 immortal_type:
+    lea rcx,[rel past]
+    cmp rdi,rcx
+    je date_type
+    lea rcx,[rel future]
+    cmp rdi,rcx
+    je date_type
     lea rcx,[rel bool_true]
     cmp rdi,rcx
     je bool_type
@@ -159,7 +171,7 @@ immortal_type:
 .done:
     ret
 
-; An owned string or data object's public address points at its isa inside a CF slot.
+; Bridged objects expose the isa inside a CF slot, not its retain count.
 ; Return its count address in RDX; ordinary CF references start at the count.
 ref_tag:
     mov rdx,rdi
@@ -175,6 +187,8 @@ ref_tag:
     mov eax,[rdx+AX_TYPE]
     cmp eax,0x53545231
     je .done
+    cmp eax,CF_DATE_TYPE_ID
+    je .done
     cmp eax,CF_DATA_TYPE_ID
     jne .invalid
     cmp dword [rdx+CF_DATA_LEN],CF_DATA_CAP
@@ -184,6 +198,7 @@ ref_tag:
 .done:
     ret
 
+section .provider
 retain:
     call ref_tag
     test eax,eax
@@ -397,3 +412,55 @@ copied_data:
     mov rsi,rdx
     mov rdx,rcx
     jmp data_create
+
+align 8, db 0
+date_class: dq date_meta, DARWIN_ROOT_CLASS, 0, 0, date_ro
+date_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, date_meta_ro
+date_ro: dd 0, 8, 16, 0
+    dq 0, date_name, date_methods, 0, 0, 0, 0
+date_meta_ro: dd 1, 40, 40, 0
+    dq 0, date_name, date_class_methods, 0, 0, 0, 0
+date_methods: dd 24, 5
+    dq since_ref_sel, since_ref_type, date_seconds_stub
+    dq since_date_sel, since_date_type, date_interval_stub
+    dq zone_copy_sel, zone_type, retain
+    dq retain_sel, retain_type, retain
+    dq release_sel, release_type, release
+date_class_methods: dd 24, 4
+    dq past_sel, retain_type, get_past
+    dq future_sel, retain_type, get_future
+    dq at_ref_sel, at_ref_type, date_at_ref
+    dq alloc_sel, retain_type, literal_unsupported ; -init would need the current time
+past: dq date_class, -63114076800.0
+future: dq date_class, 63113904000.0
+date_export: db '_OBJC_CLASS_$_'
+date_name: db 'NSDate',0
+date_meta_export: db '_OBJC_METACLASS_$_NSDate',0
+date_create_name: db '_CFDateCreate',0
+date_seconds_name: db '_CFDateGetAbsoluteTime',0
+date_type_name: db '_CFDateGetTypeID',0
+past_sel: db 'distantPast',0
+future_sel: db 'distantFuture',0
+at_ref_sel: db 'dateWithTimeIntervalSinceReferenceDate:',0
+since_ref_sel: db 'timeIntervalSinceReferenceDate',0
+since_date_sel: db 'timeIntervalSinceDate:',0
+since_ref_type: db 'd16@0:8',0
+since_date_type: db 'd24@0:8@16',0
+at_ref_type: db '@24@0:8d16',0
+date_type:
+    mov eax,CF_DATE_TYPE_ID
+    ret
+get_past:
+    lea rax,[rel past]
+    ret
+get_future:
+    lea rax,[rel future]
+    ret
+date_at_ref:
+    lea rax,[rel date_class]
+    cmp rdi,rax
+    jne literal_unsupported
+    xor edi,edi                 ; CFDateCreate(NULL, seconds in XMM0)
+header_entry date_create
+header_entry date_seconds
+header_entry date_interval

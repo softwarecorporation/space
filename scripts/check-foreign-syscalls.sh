@@ -745,6 +745,14 @@ sed -n '/^space> darwinrun data check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - 
   'space> darwinrun data check' 'NSData: PASS' 'darwin: process exit 0' 'space> halt')
 echo 'PASS: NSData and CFData share copied bytes and ownership across both APIs'
 
+run_linked nsdate "$SPACE_DIR/fixtures/darwin-nsdate/nsdate.macho" \
+  'darwinrun date check\ndarwinrun date unsupported\ndarwinrun date check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+date_lines=(-63114076800 63113904000 'NSDate: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun date check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun date check' "${date_lines[@]}" 'space> darwinrun date unsupported' 'darwin: process exit 127' \
+  'space> darwinrun date check' "${date_lines[@]}" 'space> halt')
+echo 'PASS: NSDate/CFDate preserve fractional intervals and distant dates; wall-clock reads are unsupported'
+
 uuid="$SPACE_DIR/fixtures/darwin-uuid/uuid.macho"
 linked_cpu=Nehalem,+rdrand run_linked uuid "$uuid" 'darwinrun uuid\ndarwinrun uuid\n' \
   "$libsystem" "29:$BUILD_DIR/corefoundation.bin"

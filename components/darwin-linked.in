@@ -88,6 +88,10 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
         let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
         if objc == 0 || (load32(objc + 4092) & 8) == 0 { return 0 }
       }
+      if idx == DARWIN-COREFOUNDATION && darwin-li-name(name, len, "_OBJC_CLASS_$_NSDate _OBJC_METACLASS_$_NSDate") != 0 {
+        let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
+        if objc == 0 || (load32(objc + 4092) & 16) == 0 { return 0 }
+      }
       if idx == DARWIN-FOUNDATION {
         let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
         let needs = darwin-li-name(name, len, "_NSLog _NSSelectorFromString _NSStringFromClass _NSStringFromSelector")
