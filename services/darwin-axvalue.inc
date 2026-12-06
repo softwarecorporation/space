@@ -1,8 +1,8 @@
 ; Private slot ABI for ApplicationServices, CoreFoundation and Security.
 ; The pool is one initially zeroed, process-local RW/NX page.
-; A reference is the address of a 64-byte slot. A zero count means free; the
-; remaining bytes of a free slot are unspecified. A newly created value owns
-; one reference. After the final release the address may be reused.
+; Opaque references point to a 64-byte slot; bridged references point to the
+; isa at +16. A new value owns one reference. A zero count frees the slot;
+; its other bytes are unspecified and its address may be reused.
 AX_PAGE       equ 0x50008000
 AX_SLOT_SIZE  equ 64
 AX_REFS       equ 0                 ; u64, synchronous single-thread guest
@@ -44,14 +44,8 @@ cf_slot_tag:
     jmp .invalid
 .array:
     cmp eax,CF_ARRAY_TYPE_ID
-    jne .data
-    cmp dword [rdi+CF_DATA_LEN],CF_ARRAY_CAP
-    jbe .done
-    jmp .invalid
-.data:
-    cmp eax,CF_DATA_TYPE_ID
     jne .invalid
-    cmp dword [rdi+CF_DATA_LEN],CF_DATA_CAP
+    cmp dword [rdi+CF_DATA_LEN],CF_ARRAY_CAP
     jbe .done
 .invalid:
     xor eax,eax

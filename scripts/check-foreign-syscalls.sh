@@ -737,6 +737,14 @@ grep -E '^CFData:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'CFData: PASS' 'darwin: process exit 0' 'CFData: PASS' 'darwin: process exit 0')
 echo 'PASS: SDK client retains immutable CFData across AXValue allocation and data-slot reuse'
 
+run_linked nsdata "$SPACE_DIR/fixtures/darwin-nsdata/nsdata.macho" \
+  'darwinrun data check\ndarwinrun data unsupported\ndarwinrun data check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun data check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun data check' 'NSData: PASS' 'darwin: process exit 0' \
+  'space> darwinrun data unsupported' 'darwin: process exit 127' \
+  'space> darwinrun data check' 'NSData: PASS' 'darwin: process exit 0' 'space> halt')
+echo 'PASS: NSData and CFData share copied bytes and ownership across both APIs'
+
 uuid="$SPACE_DIR/fixtures/darwin-uuid/uuid.macho"
 linked_cpu=Nehalem,+rdrand run_linked uuid "$uuid" 'darwinrun uuid\ndarwinrun uuid\n' \
   "$libsystem" "29:$BUILD_DIR/corefoundation.bin"

@@ -9,6 +9,7 @@ extern cf_cstring_ptr, cf_copy_cstring
 extern url_from_ref, url_get_path, url_copy_property
 extern uuid_create, uuid_string
 global literal_unsupported, literal_class, owned_class, retain, release, bool_true, bool_false
+global data_class, type_id
 global alias_string, directory_string
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
@@ -32,6 +33,7 @@ dd alias_name-$$, alias_ref-$$, cf_alias_name-$$, alias_ref-$$
 dd directory_name-$$, directory_ref-$$, cf_directory_name-$$, directory_ref-$$
 dd uuid_create_name-$$, uuid_create_stub-$$, uuid_bytes_name-$$, uuid_bytes-$$, uuid_type_name-$$, uuid_type-$$
 dd uuid_string_name-$$, uuid_string_stub-$$
+dd data_export-$$, data_class-$$, data_meta_export-$$, data_meta-$$
 exports_end:
 uuid_string_name: db '_CFUUIDCreateString',0
 uuid_create_name: db '_CFUUIDCreate',0
@@ -157,7 +159,7 @@ immortal_type:
 .done:
     ret
 
-; An owned NSString's public address points at its isa inside a CF slot.
+; An owned string or data object's public address points at its isa inside a CF slot.
 ; Return its count address in RDX; ordinary CF references start at the count.
 ref_tag:
     mov rdx,rdi
@@ -170,9 +172,15 @@ ref_tag:
     xor eax,eax
     cmp qword [rdx+AX_REFS],0
     je .done
-    cmp dword [rdx+AX_TYPE],0x53545231
-    jne .done
-    mov eax,0x53545231
+    mov eax,[rdx+AX_TYPE]
+    cmp eax,0x53545231
+    je .done
+    cmp eax,CF_DATA_TYPE_ID
+    jne .invalid
+    cmp dword [rdx+CF_DATA_LEN],CF_DATA_CAP
+    jbe .done
+.invalid:
+    xor eax,eax
 .done:
     ret
 
@@ -246,22 +254,22 @@ array_at:
     ret
 
 data_ptr:
-    call cf_slot_tag
+    call ref_tag
     cmp eax,CF_DATA_TYPE_ID
     jne data_invalid
-    lea rax,[rdi+AX_DATA]
+    lea rax,[rdi+8]
     ret
 
 data_len:
-    call cf_slot_tag
+    call ref_tag
     cmp eax,CF_DATA_TYPE_ID
     jne data_invalid
-    jmp slot_length
+    mov eax,[rdx+CF_DATA_LEN]
+    ret
 array_count:
     call cf_slot_tag
     cmp eax,CF_ARRAY_TYPE_ID
     jne data_invalid
-slot_length:
     mov eax,[rdi+CF_DATA_LEN]
     ret
 
@@ -350,3 +358,42 @@ header_entry literal_unit
 header_entry literal_utf8
 header_entry literal_get_cstring
 header_entry literal_byte_length
+
+; NSData and CFData share the same instance, bytes and retain count.
+align 8, db 0
+data_class: dq data_meta, DARWIN_ROOT_CLASS, 0, 0, data_ro
+data_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, data_meta_ro
+data_ro: dd 0, 8, 40, 0
+    dq 0, data_name, data_methods, 0, 0, 0, 0
+data_meta_ro: dd 1, 40, 40, 0
+    dq 0, data_name, data_class_methods, 0, 0, 0, 0
+data_methods: dd 24, 5
+    dq length_sel, length_type, data_len
+    dq bytes_sel, bytes_type, data_ptr
+    dq zone_copy_sel, zone_type, retain
+    dq retain_sel, retain_type, retain
+    dq release_sel, release_type, release
+data_class_methods: dd 24, 3
+    dq data_sel, retain_type, empty_data
+    dq alloc_sel, retain_type, empty_data
+    dq with_bytes_sel, with_bytes_type, copied_data
+data_export: db '_OBJC_CLASS_$_'
+data_name: db 'NSData',0
+data_meta_export: db '_OBJC_METACLASS_$_NSData',0
+bytes_sel: db 'bytes',0
+bytes_type: db 'r^v16@0:8',0
+data_sel: db 'data',0
+alloc_sel: db 'alloc',0
+with_bytes_sel: db 'dataWithBytes:length:',0
+with_bytes_type: db '@32@0:8r^v16Q24',0
+empty_data:
+    xor edx,edx
+    xor ecx,ecx
+copied_data:
+    lea rax,[rel data_class]
+    cmp rdi,rax                 ; no concrete subclass layout is implemented
+    jne literal_unsupported
+    xor edi,edi                 ; CFDataCreate(NULL, bytes, length)
+    mov rsi,rdx
+    mov rdx,rcx
+    jmp data_create

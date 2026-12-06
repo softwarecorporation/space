@@ -387,9 +387,13 @@ functions still work. Logging uses the existing capability-checked stderr write.
 Selecting either ApplicationServices or CoreFoundation maps a separate private
 RW/NX page at `0x50008000`. Its 64 slots hold AXValue, immutable CFData,
 CFArray, file URLs, UUIDs, owned ASCII strings, Security digest transforms and
-empty Authorization Services objects. An owned string reference points to its
-isa at slot offset 16. Libobjc accepts that receiver only with bit 7 set and
-a live string tag at the slot boundary. The guest values confer no rights;
+empty Authorization Services objects. Owned strings and immutable data expose
+their isa at slot offset 16. Libobjc accepts such receivers only with bit 7
+set and a live string or data tag at the slot boundary. CFData and NSData
+share one reference, count and byte copy (up to 32 bytes at offset 24).
+The NSData class and metaclass bind in CoreFoundation; these imports require
+libobjc feature bit 3 (`8`). C-only CFData still needs no Objective-C provider.
+The guest values confer no rights;
 the loader clears the page on return.
 Kind 29's `kCFBooleanTrue` and `kCFBooleanFalse` exports are pointer variables
 in its RX page. Each points to a distinct immortal object on the same page;

@@ -8,12 +8,13 @@ enum { slot_base = 0x50008000, data_tag = 0x43464431, array_tag = 0x43464131,
        max_input = 32, max_values = 6 };
 struct item_set { uint32_t count; void *items; };
 struct inline_string { const void *isa; char bytes[40]; };
+struct inline_data { const void *isa; uint8_t bytes[max_input]; };
 struct preference { const struct literal *key, *app; const void *value; };
 struct slot {
     uint64_t refs;
     uint32_t tag;
     int32_t length; /* digest: -1 unset, 0..32 ready, -2 executed */
-    union { uint8_t input[max_input], path[48]; struct inline_string string; struct item_set rights; const void *values[max_values]; struct preference pref; };
+    union { uint8_t input[max_input], path[48]; struct inline_string string; struct inline_data data; struct item_set rights; const void *values[max_values]; struct preference pref; };
 };
 _Static_assert(sizeof(struct slot) == 64 && offsetof(struct slot, input) == 16, "guest slot ABI");
 

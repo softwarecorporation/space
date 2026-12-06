@@ -214,13 +214,13 @@ receiver_span:
     cmp rax,OBJECTS_BASE
     jb image_span
     cmp rax,OBJECTS_BASE+4096
-    jae .cf_string
+    jae .cf_object
     mov ecx,OBJECTS_BASE+4096
     sub rcx,rax
 .done:
     ret
-.cf_string:
-    ; Only a live owned NSString's isa, never an arbitrary CF pool address.
+.cf_object:
+    ; Only the public isa of a live bridged object, never its reference count.
     lea rcx,[rax-0x50008010]
     cmp rcx,4096
     jae image_span
@@ -231,7 +231,10 @@ receiver_span:
     cmp qword [rax-16],0
     je unsupported
     cmp dword [rax-8],0x53545231
+    je .bridged
+    cmp dword [rax-8],0x43464431
     jne unsupported
+.bridged:
     mov ecx,48
     ret
 
@@ -372,4 +375,4 @@ times 0xfe8-($-$$) db 0
 times 0xff0-($-$$) db 0
     jmp msg_send
 times 4092-($-$$) db 0
-dd 7                            ; categories, class name strings, RX body metadata
+dd 15                           ; categories, class names, RX body metadata, bridged data

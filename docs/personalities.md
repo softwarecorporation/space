@@ -506,8 +506,13 @@ other count styles, locale selection and general `NSFormatter` methods are
 not implemented. Lookup 61 resolves Foundation's `NSCharacterSet` (ordinal 2).
 The [SDK client](../fixtures/darwin-character-set/) queries immutable whitespace,
 newline and combined sets using 16- and 32-bit membership selectors. This
-does not implement arbitrary sets or NSString trimming. Lookup 62, CoreFoundation
-ordinal 13's `_OBJC_CLASS_$_NSData`, returns no address. Space reports
+does not implement arbitrary sets or NSString trimming. Lookup 62 resolves
+CoreFoundation's `NSData` at ordinal 13. Sparkle sends `dataWithBytes:length:`
+and `data`. The [SDK client](../fixtures/darwin-nsdata/) uses both and checks
+copied bytes and shared retain/release through NSData and CFData. Convenience
+objects live until activation teardown; no autorelease pool, Base64 initializer
+or URL writer is implemented. Lookup 63 at the same ordinal, `_OBJC_CLASS_$_NSDate`,
+returns no address. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.

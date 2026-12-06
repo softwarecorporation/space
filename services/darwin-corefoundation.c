@@ -47,15 +47,16 @@ uint8_t url_get_path(const struct slot *s, uint8_t resolve, uint8_t *buffer, lon
     return 1;
 }
 
-struct slot *data_create(const void *allocator, const uint8_t *bytes, long length)
+extern const char data_class[] __attribute__((visibility("hidden")));
+struct inline_data *data_create(const void *allocator, const uint8_t *bytes, long length)
 {
     if (allocator || (unsigned long)length > max_input || (length && !bytes)) return NULL;
     struct slot *s = take_slot(data_tag);
-    if (s) {
-        s->length = (int32_t)length;
-        for (long i = 0; i < length; i++) s->input[i] = bytes[i];
-    }
-    return s;
+    if (!s) return NULL;
+    s->data.isa = data_class;
+    s->length = (int32_t)length;
+    for (long i = 0; i < length; i++) s->data.bytes[i] = bytes[i];
+    return &s->data;
 }
 
 struct array_callbacks { long version; void (*retain)(void), (*release)(void), (*describe)(void), (*equal)(void); };
@@ -146,6 +147,7 @@ extern const char literal_class[] __attribute__((visibility("hidden"))),
                   bool_true[] __attribute__((visibility("hidden"))),
                   bool_false[] __attribute__((visibility("hidden")));
 extern const void *retain(const void *value);
+extern unsigned long type_id(const void *value);
 extern void release(const void *value);
 
 static int same_string(const struct literal *a, const struct literal *b)
@@ -205,7 +207,7 @@ void prefs_set(const struct literal *key, const void *value, const struct litera
 {
     struct slot *s = preference(key, app);
     if (value) {
-        if ((value != bool_true && value != bool_false && !live_slot(value, data_tag)) || !retain(value))
+        if ((value != bool_true && value != bool_false && type_id(value) != data_tag) || !retain(value))
             literal_unsupported();
         if (!s) {
             s = take_slot(pref_tag);
