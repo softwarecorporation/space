@@ -631,8 +631,15 @@ and `GET` method, and replaces and removes a header by case-insensitive name.
 Guest requests support 16 distinct headers and absolute ASCII HTTP(S) URLs
 up to 1,023 bytes. They neither resolve hosts nor send requests. Asking for
 `HTTPBodyStream` stops the guest with exit 127.
-Signed Sparkle's next unresolved import is lookup 79, `_OBJC_CLASS_$_NSNotificationCenter`
-at Foundation ordinal 2. Space reports
+Lookup 79 resolves `NSNotificationCenter` at Foundation ordinal 2. The same
+[SDK client](../fixtures/darwin-notification-center/) on macOS 27.2 and in Space
+receives synchronous callbacks filtered by name and sender, reads the posted
+user info, and removes registrations independently on two centers. This guest
+provider does not originate application or system events. Each center supports
+16 registrations and eight simultaneously live payloads; unregister observers
+before invalidating them. Block registration is unsupported.
+Signed Sparkle's next unresolved import is lookup 80, `_OBJC_CLASS_$_NSNull`
+at CoreFoundation ordinal 13. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.
@@ -650,7 +657,7 @@ without returning rights or a pipe. Resolving Sparkle's updater imports does
 not grant update privileges.
 
 With Inauguration `d4a70d23`, this build's export names end at file offset
-`0xf893e` (exclusive), 30,402 bytes before the fixed writable boundary.
+`0xf8956` (exclusive), 30,378 bytes before the fixed writable boundary.
 The executable and dylib share the section-validation walk; the fixed-image
 Mach-O self-test runs the same 22 scenarios with a table instead of unrolled
 calls.

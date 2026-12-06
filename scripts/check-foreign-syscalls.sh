@@ -891,13 +891,14 @@ sed -n '/^space> darwinrun date check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - 
   'space> darwinrun date check' "${date_lines[@]}" 'space> halt')
 echo 'PASS: NSDate/CFDate preserve fractional intervals and distant dates; wall-clock reads are unsupported'
 
-for fixture in dictionary mutable-dictionary nserror url-request; do
+for fixture in dictionary mutable-dictionary nserror url-request notification-center; do
   before_refusal=()
   case $fixture in
     dictionary) marker='NSDictionary: PASS' ;;
     mutable-dictionary) marker='NSMutableDictionary: PASS'; before_refusal=('NSMutableDictionary: sending allKeys') ;;
     nserror) marker='NSError: PASS' ;;
     url-request) marker='NSURLRequest: PASS'; before_refusal=('NSURLRequest: sending HTTPBodyStream') ;;
+    notification-center) marker='NSNotificationCenter: PASS'; before_refusal=('NSNotificationCenter: sending addObserverForName:object:queue:usingBlock:') ;;
   esac
   run_linked "$fixture" "$SPACE_DIR/fixtures/darwin-$fixture/$fixture.macho" \
     "darwinrun $fixture check\ndarwinrun $fixture unsupported\ndarwinrun $fixture check\n" "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"

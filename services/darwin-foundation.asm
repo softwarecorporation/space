@@ -22,6 +22,9 @@ extern request_create, request_default, request_init, request_init_default
 extern request_get_url, request_policy, request_timeout, request_http_method, request_field, request_set_field
 extern request_copy, request_mutable_copy, request_mutable_copy_zone, request_retain, request_release
 global request_class, mutable_request_class, get_method_string
+global center_class, notification_class
+extern center_default, center_init, center_add, center_remove, center_remove_all, center_post, center_post_plain
+extern center_retain, center_release, notice_retain, notice_release, notice_copy
 extern error_init, error_create, error_description
 extern exception_init, exception_create, exception_raise, exception_raise_format
 extern handle_open, handle_close
@@ -82,7 +85,7 @@ dd manager_export-$$, manager_class-$$, manager_meta_export-$$, manager_meta-$$
 foundation_keys key_export
 dd signature_export-$$, signature_class-$$, request_export-$$, request_class-$$
 dd invocation_export-$$, invocation_class-$$, mutable_request_export-$$, mutable_request_class-$$
-dd mutable_array_export-$$, mutable_array_class-$$, mutable_array_meta_export-$$, mutable_array_meta-$$
+dd mutable_array_export-$$, mutable_array_class-$$, center_export-$$, center_class-$$
 dd mutable_charset_export-$$, mutable_charset_class-$$, mutable_dict_export-$$, mutable_dict_class-$$
 exports_end:
 
@@ -137,8 +140,7 @@ foundation_class invocation, 40, invocation_methods, invocation_class_methods
 signature_export: db '_OBJC_CLASS_$_NSMethodSignature',0
 signature_meta_export: db '_OBJC_METACLASS_$_NSMethodSignature',0
 signature_name equ signature_export + 14
-inset_name: db '_NSInsetRect',0
-log_name: db '_NSLog',0
+class_string_export: db '_NSStringFromClass',0
 ; The main directory ends at the shared NSString ABI. All class exports stay
 ; there for objc_getClass. Only static metaclass imports need this continuation.
 times 0x3d0-($-$$) db 0
@@ -262,10 +264,36 @@ section .provider
 times 0x4d0-($-$$) db 0         ; keep all exported key slots and following objects fixed
 %macro key_object 1-2
     %1 %+ _slot: dq %1 %+ _object
+; Keep the ABI slot fixed; the immutable NSString it points to can live in the body.
+%ifidn %1, NSCocoaErrorDomain
+inset_name: db '_NSInsetRect',0
+    align 8, db 0
+section .rodata
+%elifidn %1, NSFileOwnerAccountID
+NSFileSize_symbol: db '_'
+NSFileSize_value: db 'NSFileSize',0
+    align 8, db 0
+section .rodata
+%elifidn %1, NSFilePosixPermissions
+NSFileType_symbol: db '_'
+NSFileType_value: db 'NSFileType',0
+    align 8, db 0
+section .rodata
+%elifidn %1, NSUnderlyingErrorKey
+section .rodata
+%endif
+    align 8, db 0
     %1 %+ _object: dq string_class, %1 %+ _value
+section .provider
 %endmacro
 foundation_keys key_object
+center_class: dq center_meta, DARWIN_ROOT_CLASS, 0, 0, center_ro
 %macro key_spelling 1-2
+%ifidn %1, NSFileSize
+%exitmacro
+%elifidn %1, NSFileType
+%exitmacro
+%endif
     %defstr %%text %1
     %1 %+ _symbol: db '_'
 %if %0 == 2
@@ -284,21 +312,22 @@ array_export: db '_OBJC_CLASS_$_NSArray',0
 array_meta_export: db '_OBJC_METACLASS_$_NSArray',0
 array_name equ array_export + 14
 foundation_class request, 56, request_methods, request_class_methods
+log_name: db '_NSLog',0
 times 0x810-($-$$) db 0
 foundation_class array, 24, array_methods, 0
 foundation_class mutable_request, 56, mutable_request_methods, 0, request_class, request_meta, 56
+extra_exports:
+dd mutable_charset_meta_export-$$, mutable_charset_meta-$$, mutable_dict_meta_export-$$, mutable_dict_meta-$$
+dd signature_meta_export-$$, signature_meta-$$, invocation_meta_export-$$, invocation_meta-$$
+dd request_meta_export-$$, request_meta-$$, mutable_request_meta_export-$$, mutable_request_meta-$$
+dd mutable_array_meta_export-$$, mutable_array_meta-$$
+extra_exports_end:
 request_export: db '_OBJC_CLASS_$_NSURLRequest',0
 request_meta_export: db '_OBJC_METACLASS_$_NSURLRequest',0
 request_name equ request_export + 14
 mutable_request_export: db '_OBJC_CLASS_$_NSMutableURLRequest',0
 mutable_request_meta_export: db '_OBJC_METACLASS_$_NSMutableURLRequest',0
 mutable_request_name equ mutable_request_export + 14
-align 8, db 0
-extra_exports:
-dd mutable_charset_meta_export-$$, mutable_charset_meta-$$, mutable_dict_meta_export-$$, mutable_dict_meta-$$
-dd signature_meta_export-$$, signature_meta-$$, invocation_meta_export-$$, invocation_meta-$$
-dd request_meta_export-$$, request_meta-$$, mutable_request_meta_export-$$, mutable_request_meta-$$
-extra_exports_end:
 section .rodata
 align 8, db 0
 array_methods:
@@ -362,9 +391,8 @@ body_entry foundation_selector
 body_entry foundation_string_from_class
 body_entry foundation_string_from_selector
 body_entry foundation_temporary_directory
-body_entry foundation_assert_function
-body_entry foundation_assert_method
-formatter_export: db '_OBJC_CLASS_$_NSFormatter',0
+center_export: db '_OBJC_CLASS_$_NSNotificationCenter',0
+center_name equ center_export + 14
 formatter_meta_export: db '_OBJC_METACLASS_$_NSFormatter',0
 formatter_name equ formatter_export + 14
 foundation_class formatter, 8, 0, 0
@@ -375,7 +403,7 @@ foundation_class count, 48, count_methods, 0, formatter_class, formatter_meta
 ; These two 40-byte headers replace the formatter's 80-byte method list.
 foundation_class mutable_array, 152, mutable_array_methods, mutable_array_class_methods, array_class, array_meta, 24
 foundation_class mutable_dict, 40, mutable_dict_methods, 0, dict_class, dict_meta, 40
-class_string_export: db '_NSStringFromClass',0
+formatter_export: db '_OBJC_CLASS_$_NSFormatter',0
 section .rodata
 align 8, db 0
 count_methods: dd 24, 3
@@ -388,6 +416,8 @@ pad_sel: db 'zeroPadsFractionDigits',0
 set_pad_sel: db 'setZeroPadsFractionDigits:',0
 count_pad_offset equ 18   ; LP64 NSByteCountFormatter::_zeroPadsFractionDigits
 section .text
+body_entry foundation_assert_function
+body_entry foundation_assert_method
 read_padding:
     movzx eax,byte [rdi+count_pad_offset]
     ret
@@ -400,7 +430,6 @@ byte_count_string_stub:
     mov rsi,rdx
     jmp byte_count_string
 section .provider
-times 0xc35-($-$$) db 0
 charset_export: db '_OBJC_CLASS_$_NSCharacterSet',0
 charset_meta_export: db '_OBJC_METACLASS_$_NSCharacterSet',0
 charset_name equ charset_export + 14
@@ -436,6 +465,45 @@ dd provider_image_size
 db 'FND3'
 
 section .rodata
+align 8, db 0
+; Only the center class is statically exported. Both metaclasses and the
+; concrete payload are real ObjC2 metadata reachable by ordinary dispatch.
+center_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, center_meta_ro
+center_ro: dd 0, 8, 16, 0
+    dq 0, center_name, center_methods, 0, 0, 0, 0
+center_meta_ro: dd 1, 40, 40, 0
+    dq 0, center_name, center_class_methods, 0, 0, 0, 0
+foundation_class notification, 48, notification_methods, 0
+section .rodata
+align 8, db 0
+center_class_methods: dd 24, 1
+    dq default_center_sel, object_type, center_default
+center_methods: dd 24, 8
+    dq init_sel, object_type, center_init
+    dq observe_sel, observe_type, center_add
+    dq forget_sel, post_type, center_remove
+    dq forget_all_sel, set_object_type, center_remove_all
+    dq post_sel, post_type, center_post
+    dq post_plain_sel, set_key_type, center_post_plain
+    dq retain_sel, object_type, center_retain
+    dq release_sel, void_type, center_release
+notification_methods: dd 24, 6
+    dq name_sel, object_type, array_count
+    dq object_sel, object_type, error_code
+    dq info_sel, object_type, error_domain
+    dq retain_sel, object_type, notice_retain
+    dq release_sel, void_type, notice_release
+    dq zone_copy_sel, zone_type, notice_copy
+notification_name: db 'NSNotification',0
+default_center_sel: db 'defaultCenter',0
+observe_sel: db 'addObserver:selector:name:object:',0
+observe_type: db 'v48@0:8@16:24@32@40',0
+forget_sel: db 'removeObserver:name:object:',0
+forget_all_sel: db 'removeObserver:',0
+post_sel: db 'postNotificationName:object:userInfo:',0
+post_type: db 'v40@0:8@16@24@32',0
+post_plain_sel: db 'postNotificationName:object:',0
+object_sel: db 'object',0
 align 8, db 0
 request_class_methods: dd 24, 2
     dq request_sel, lookup_type, request_default

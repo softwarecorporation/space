@@ -95,19 +95,23 @@ void invocation_set_argument(struct invocation *call, const void *sel, const sig
     call->assigned |= 1u << (index - 2);
 }
 
-void invocation_invoke(const struct invocation *call, const void *sel)
+static const char *receiver_types(const void *receiver, const char *selector)
 {
-    (void)sel;
-    unsigned n = explicit_args(call->signature);
-    if (!call->target || !call->selector || call->assigned != (1u << n) - 1) foundation_unsupported();
-    /* Dynamic lookup can find these classes even when an older libobjc
-     * does not implement the checked method_types(Class, SEL) trampoline. */
+    /* Older libobjc providers lack the checked method_types(Class, SEL) trampoline. */
     const char *objc = (const char *)0x50003000;
     if (!(*(const uint32_t *)(objc + 4092) & 128u)) foundation_unsupported();
     const void *(*object_class)(const void *) = provider_lookup(objc, "_object_getClass", sizeof "_object_getClass");
     if (!object_class) foundation_unsupported();
     const char *(*method_types)(const void *, const char *) = (void *)0x50003fe0;
-    const char *types = method_types(object_class(call->target), call->selector);
+    return method_types(object_class(receiver), selector);
+}
+
+void invocation_invoke(const struct invocation *call, const void *sel)
+{
+    (void)sel;
+    unsigned n = explicit_args(call->signature);
+    if (!call->target || !call->selector || call->assigned != (1u << n) - 1) foundation_unsupported();
+    const char *types = receiver_types(call->target, call->selector);
     if (signature_create(signature_class, NULL, types) != call->signature) foundation_unsupported();
     if (!n) foundation_send(call->target, call->selector);
     else if (n == 1) foundation_send(call->target, call->selector, call->args[0]);
@@ -115,6 +119,8 @@ void invocation_invoke(const struct invocation *call, const void *sel)
 }
 
 struct name_string { const void *isa; const char *bytes; };
+struct center { const void *isa; struct center_state *state; };
+union launch_object { struct name_string string; struct center center; };
 extern const struct name_string *executable_path(const void *bundle);
 
 static void *guest_malloc(size_t n)
@@ -173,26 +179,28 @@ const void *byte_count_string(int pad, int64_t count)
     return copy_string(text, p - text - 1);
 }
 
-static const void *name_string(const char *name)
+static union launch_object *launch_slot(const void *isa, const char *name)
 {
-    /* These wrappers borrow read-only name bytes until activation teardown.
-     * Keep one per name; ordinary +alloc grows from the other end. */
+    /* Interned names and the default center grow down, ordinary +alloc up. */
     uintptr_t base = 0x50005000;
     uint32_t used = *(uint32_t *)(base + 16), start = *(uint32_t *)(base + 20);
     if (!used) used = 32;
     if (!start) start = 4096;
     if (used < 32 || used > start || start > 4096 || ((used | start) & 15)) foundation_unsupported();
-    for (uint32_t i = start; i < 4096; i += sizeof(struct name_string)) {
-        const struct name_string *s = (const void *)(base + i);
-        if (s->bytes == name && s->isa == string_class) return s;
+    for (uint32_t i = start; i < 4096; i += sizeof(union launch_object)) {
+        union launch_object *s = (void *)(base + i);
+        if (s->string.isa == isa && (isa != string_class || s->string.bytes == name)) return s;
     }
-    if (start - used < sizeof(struct name_string)) foundation_unsupported();
-    start -= sizeof(struct name_string);
-    struct name_string *s = (void *)(base + start);
-    *s = (struct name_string){string_class, name};
+    if (start - used < sizeof(union launch_object)) foundation_unsupported();
+    start -= sizeof(union launch_object);
+    union launch_object *s = (void *)(base + start);
+    if (isa == string_class) s->string = (struct name_string){isa, name};
+    else s->center = (struct center){isa, NULL};
     *(uint32_t *)(base + 20) = start;
     return s;
 }
+
+static const void *name_string(const char *name) { return &launch_slot(string_class, name)->string; }
 
 const void *foundation_string_from_class(const void *cls)
 {
@@ -928,6 +936,205 @@ struct request *request_mutable_copy_zone(struct request *r, const void *sel, co
 struct request *request_mutable_copy(struct request *r, const void *sel)
 {
     return request_clone(r, sel, mutable_request_class, NULL);
+}
+
+extern __attribute__((visibility("hidden"))) const char center_class[], notification_class[];
+enum { observer_limit = 16, notification_limit = 8 };
+struct observation {
+    const void *observer, *name, *sender;
+    const char *selector;
+    uint64_t id;
+};
+struct notice { const void *isa, *name, *sender, *info; size_t refs, owns_sender; };
+struct center_state {
+    struct observation registrations[observer_limit];
+    struct notice *notices[notification_limit];
+    uint64_t next_id;
+    size_t refs, permanent, busy;
+};
+_Static_assert(sizeof(struct center) == 16 && sizeof(struct notice) == 48 &&
+               offsetof(struct notice, name) == 8 && offsetof(struct notice, sender) == 16 &&
+               offsetof(struct notice, info) == 24, "NSNotification accessors and center allocation");
+
+struct center *center_init(struct center *c, const void *sel)
+{
+    (void)sel;
+    if (!c || c->isa != center_class || c->state) foundation_unsupported();
+    void *(*allocate)(size_t, size_t) = libsystem_lookup("_calloc", sizeof "_calloc");
+    if (!allocate || !(c->state = allocate(1, sizeof *c->state))) return NULL;
+    c->state->refs = 1;
+    return c;
+}
+
+struct center *center_default(const void *cls, const void *sel)
+{
+    if (cls != center_class) foundation_unsupported();
+    struct center *c = &launch_slot(cls, NULL)->center;
+    if (!c->state) {
+        if (!center_init(c, sel)) return NULL;
+        c->state->permanent = 1;
+    }
+    return c;
+}
+
+static struct center_state *center_state(struct center *c)
+{
+    if (!c || c->isa != center_class || !c->state || c->state->busy) foundation_unsupported();
+    return c->state;
+}
+
+struct center *center_retain(struct center *c, const void *sel)
+{
+    (void)sel;
+    if (c->isa != center_class || !c->state || c->state->refs == SIZE_MAX) foundation_unsupported();
+    ++c->state->refs;
+    return c;
+}
+
+void center_release(struct center *c, const void *sel)
+{
+    (void)sel;
+    if (c->isa != center_class || !c->state) foundation_unsupported();
+    struct center_state *s = c->state;
+    if (s->refs == 1 && s->permanent) return;
+    if (s->refs == 1 && s->busy) foundation_unsupported();
+    if (--s->refs) return;
+    c->isa = NULL;
+    for (size_t i = 0; i < observer_limit; ++i) foundation_send(s->registrations[i].name, "release");
+    void (*deallocate)(void *) = libsystem_lookup("_free", sizeof "_free");
+    if (!deallocate) foundation_unsupported();
+    deallocate(s);
+}
+
+static int same_name(const void *a, const void *b)
+{
+    if (a == b) return 1;
+    if (!a || !b) return 0;
+    size_t n, m;
+    const char *x = utf8(a, &n), *y = utf8(b, &m);
+    return n == m && equal_bytes(x, y, n);
+}
+
+void center_add(struct center *c, const void *sel, const void *observer, const char *selector,
+                const void *name, const void *sender)
+{
+    (void)sel;
+    struct center_state *s = center_state(c);
+    if (!observer || !selector || s->next_id == UINT64_MAX) foundation_unsupported();
+    s->busy = 1;
+    const char *types = receiver_types(observer, selector);
+    if (!types || !(equal_bytes(types, "v@:@", sizeof "v@:@") ||
+                    equal_bytes(types, "v24@0:8@16", sizeof "v24@0:8@16"))) foundation_unsupported();
+    for (size_t i = 0; i < observer_limit; ++i) if (!s->registrations[i].id) {
+        if (name && !(name = (const void *)foundation_send(name, "copyWithZone:", NULL))) foundation_unsupported();
+        s->registrations[i] = (struct observation){observer, name, sender, selector, ++s->next_id};
+        s->busy = 0;
+        return;
+    }
+    foundation_unsupported();
+}
+
+void center_remove(struct center *c, const void *sel, const void *observer, const void *name, const void *sender)
+{
+    (void)sel;
+    struct center_state *s = center_state(c);
+    if (!observer) foundation_unsupported();
+    s->busy = 1;
+    for (size_t i = 0; i < observer_limit; ++i) {
+        struct observation *r = &s->registrations[i];
+        if (r->observer != observer || (sender && r->sender != sender) || (name && !same_name(name, r->name))) continue;
+        const void *old = r->name;
+        *r = (struct observation){0};
+        foundation_send(old, "release");
+    }
+    s->busy = 0;
+}
+
+void center_remove_all(struct center *c, const void *sel, const void *observer)
+{
+    center_remove(c, sel, observer, NULL, NULL);
+}
+
+struct notice *notice_retain(struct notice *n, const void *sel)
+{
+    (void)sel;
+    if (n->isa != notification_class || !n->refs || n->refs == SIZE_MAX) foundation_unsupported();
+    ++n->refs;
+    return n;
+}
+
+struct notice *notice_copy(struct notice *n, const void *sel, const void *zone)
+{
+    if (zone) foundation_unsupported();
+    return notice_retain(n, sel);
+}
+
+void notice_release(struct notice *n, const void *sel)
+{
+    (void)sel;
+    if (n->isa != notification_class || !n->refs) foundation_unsupported();
+    if (--n->refs) return;
+    struct notice old = *n;
+    *n = (struct notice){0};
+    foundation_send(old.name, "release");
+    if (old.owns_sender) foundation_send(old.sender, "release");
+    foundation_send(old.info, "release");
+}
+
+static struct notice *new_notice(struct center_state *s, const void *name, const void *sender, const void *info)
+{
+    for (size_t i = 0; i < notification_limit; ++i) {
+        struct notice *n = s->notices[i];
+        if (n && n->refs) continue;
+        if (!n && !(s->notices[i] = n = (void *)foundation_send(notification_class, alloc_sel))) foundation_unsupported();
+        size_t owns_sender = 0;
+        if (sender) {
+            owns_sender = receiver_types(sender, "retain") != NULL;
+            if (owns_sender != (receiver_types(sender, "release") != NULL)) foundation_unsupported();
+            if (owns_sender) {
+                if (foundation_send(sender, "retain") != (uintptr_t)sender) foundation_unsupported();
+            } else {
+                /* Plain NSObject instances in the launch arena have no release
+                 * method or reclamation. Do not borrow transient stack objects. */
+                if ((uintptr_t)sender - 0x50005000 >= 4096) foundation_unsupported();
+            }
+        }
+        if (!(name = (const void *)foundation_send(name, "copyWithZone:", NULL))) foundation_unsupported();
+        if (info && foundation_send(info, "retain") != (uintptr_t)info) foundation_unsupported();
+        *n = (struct notice){notification_class, name, sender, info, 1, owns_sender};
+        return n;
+    }
+    foundation_unsupported();
+}
+
+void center_post(struct center *c, const void *sel, const void *name, const void *sender, const void *info)
+{
+    if (!name) foundation_unsupported();
+    struct center_state *s = center_state(c);
+    center_retain(c, sel);
+    s->busy = 1;
+    uint64_t ids[observer_limit] = {0};
+    struct notice *n = NULL;
+    for (size_t i = 0; i < observer_limit; ++i) {
+        const struct observation *r = &s->registrations[i];
+        if (!r->id || (r->sender && r->sender != sender) || (r->name && !same_name(r->name, name))) continue;
+        ids[i] = r->id;
+        if (!n) n = new_notice(s, name, sender, info);
+    }
+    s->busy = 0;
+    /* A callback may remove, recycle a slot, or post again. The outer send
+     * sees only its original registrations that still have the same identity. */
+    for (size_t i = 0; i < observer_limit; ++i) {
+        const struct observation *r = &s->registrations[i];
+        if (ids[i] && r->id == ids[i]) foundation_send(r->observer, r->selector, n);
+    }
+    if (n) notice_release(n, sel);
+    center_release(c, sel);
+}
+
+void center_post_plain(struct center *c, const void *sel, const void *name, const void *sender)
+{
+    center_post(c, sel, name, sender, NULL);
 }
 
 /* LP64 NSError.h: the reserved pointer precedes the signed code. */

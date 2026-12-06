@@ -214,6 +214,8 @@ NSMutableDictionary, NSException, NSInvocation and NSMethodSignature classes
 and metaclasses at the CoreFoundation ordinal.
 Space implements them in Foundation (23). The invocation and signature imports
 require libobjc feature bit 7 (`128`) for instance-method signature lookup.
+The `NSNotificationCenter` class at the Foundation ordinal also needs bit 7:
+registration checks that the observer selector takes one object and returns void.
 At `0x50003fe0` that runtime exposes a guest-only lookup taking a class and
 selector. It returns the matched method's checked type string or NULL for a
 miss. Foundation uses it before dispatch; it does not receive an IMP or gain

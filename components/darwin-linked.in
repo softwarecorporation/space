@@ -126,7 +126,7 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
         let prefix = darwin-objc-prefix(name, len)
         if prefix != 0 {
           if objc == 0 { return 0 }
-          if darwin-li-name(name + prefix, len - prefix, "NSInvocation NSMethodSignature") != 0 && (load32(objc + 4092) & 128) == 0 { return 0 }
+          if darwin-li-name(name + prefix, len - prefix, "NSInvocation NSMethodSignature NSNotificationCenter") != 0 && (load32(objc + 4092) & 128) == 0 { return 0 }
         }
       }
       if target < 4096 { return va + target }
