@@ -452,9 +452,10 @@ struct.pack_into('<I', cf, 4088, 4096)
 (out / 'cf-header-only.bin').write_bytes(cf[:4096])
 struct.pack_into('<I', cf, 4088, len(cf) + 4096)
 (out / 'cf-wrong-size.bin').write_bytes(cf)
-objc = bytearray((out / 'libobjc.bin').read_bytes())
-objc[4092] &= ~64  # Preserve all features except CFR2 body metadata.
-(out / 'objc-no-cfr2.bin').write_bytes(objc)
+for bit, name in [(64, 'cfr2'), (128, 'signature')]:
+    objc = bytearray((out / 'libobjc.bin').read_bytes())
+    objc[4092] &= ~bit
+    (out / f'objc-no-{name}.bin').write_bytes(objc)
 PY
 for cf in "$BUILD_DIR"/cf-{header-only,wrong-size}.bin; do
   if python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/linked.bin" "29:$cf" 2>"$BUILD_DIR/cf-error.log"; then exit 1; fi
@@ -465,6 +466,20 @@ run_linked array-class-old-objc "$array_client" 'darwinrun array\n' "$libsystem"
 sed -n '/^space> darwinrun array$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'space> darwinrun array' 'darwin: libobjc cannot read CoreFoundation body metadata' 'space> halt')
 echo 'PASS: packager refuses header-only and misreported CFR2; loader refuses libobjc without CFR2 support before entry'
+
+invocation="$SPACE_DIR/fixtures/darwin-invocation/invocation.macho"
+run_linked invocation "$invocation" 'darwinrun invoke check\ndarwinrun invoke bounds\ndarwinrun invoke unsupported\ndarwinrun invoke mismatch\ndarwinrun invoke check\n' \
+  "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+invoke_ok=('space> darwinrun invoke check' 'NSInvocation: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun invoke check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${invoke_ok[@]}" 'space> darwinrun invoke bounds' 'NSInvocation: testing index 3' 'darwin: process exit 127' \
+  'space> darwinrun invoke unsupported' 'NSInvocation: testing int argument' 'darwin: process exit 127' \
+  'space> darwinrun invoke mismatch' 'NSInvocation: testing mismatched selector' 'darwin: process exit 127' "${invoke_ok[@]}" 'space> halt')
+run_linked invocation-old-objc "$invocation" 'darwinrun invoke check\n' "$libsystem" \
+  "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/objc-no-signature.bin" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun invoke check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun invoke check' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+echo 'PASS: guest invocations dispatch copied BOOL arguments; unsupported signatures, invalid indices and incompatible libobjc refused'
 
 run_linked foundation-path "$client" 'darwinrun alias\n' "${foundation[@]}"
 grep -A1 -xF '/main-bundle.macho' "$SERIAL_LOG" | cmp - <(printf '/main-bundle.macho\ndarwin: process exit 0\n')

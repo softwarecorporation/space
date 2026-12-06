@@ -572,8 +572,16 @@ selected binary files through NSInputStream and CFReadStream on the same
 cursor, opens a second independent cursor, and checks EOF and missing-file
 errors. This is synchronous regular-file input; it does not implement
 run-loop scheduling or Security's read-transform verification pipeline.
-Signed Sparkle's next unresolved import is lookup 72, `_OBJC_CLASS_$_NSInvocation`
-at CoreFoundation ordinal 13. Space reports
+Lookup 72 resolves `NSInvocation` at CoreFoundation ordinal 13. Sparkle
+packages a void method with one or two BOOL arguments for a delegate to
+invoke later. The [SDK client](../fixtures/darwin-invocation/) changes the
+original argument bytes, invokes the saved messages and checks both target
+objects after each send. Libobjc looks up the method's encoding without
+calling it. Foundation copies the explicit arguments and checks the target's
+signature at invocation time. This subset does not marshal general method
+returns, object arguments or structures, or perform an app update.
+Signed Sparkle's next unresolved import is lookup 73, `_OBJC_CLASS_$_NSLayoutConstraint`
+at AppKit ordinal 1. Space reports
 `unsupported framework fixup or import` and returns to the shell before
 applying fixups or running any app code. An unverified package still fails
 framework inspection.
@@ -591,7 +599,7 @@ without returning rights or a pipe. Resolving Sparkle's updater imports does
 not grant update privileges.
 
 With Inauguration `d4a70d23`, this build's export names end at file offset
-`0xf81d3` (exclusive), 32,301 bytes before the fixed writable boundary.
+`0xf839e` (exclusive), 31,842 bytes before the fixed writable boundary.
 The executable and dylib share the section-validation walk; the fixed-image
 Mach-O self-test runs the same 22 scenarios with a table instead of unrolled
 calls.

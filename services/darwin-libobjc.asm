@@ -116,6 +116,21 @@ lookup_imp:
     call check_class
     mov r12,[rax+8]
 .begin_lookup:
+    call lookup_method
+    test r11,r11
+    jz unsupported              ; ordinary dispatch has no forwarding
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rcx
+    pop rax
+    ret
+
+; R12: first class, RSI/EBX: checked selector and length. Return R11: IMP
+; (zero for a clean miss), R13: matching method_t. Never invoke the IMP.
+lookup_method:
     mov r15d,64                 ; includes the first lookup, bounds cycles
 .class:
     cmp dword [abs CATEGORY_SLOT],0
@@ -129,18 +144,11 @@ lookup_imp:
     jnz .found
     mov r12,[r12+8]
     test r12,r12
-    jz unsupported
+    jz .found                   ; own_method returned zero
     dec r15d
     jnz .class
     jmp unsupported
 .found:
-    pop r15
-    pop r14
-    pop r13
-    pop r12
-    pop rbx
-    pop rcx
-    pop rax
     ret
 
 ; R12 class or metaclass, RSI selector, EBX length including NUL. Return
@@ -170,7 +178,7 @@ method_list_lookup:
 .method:
     test r14d,r14d
     jz .absent
-    mov rax,[r13]               ; method_t.name, .types (unused), .imp
+    mov rax,[r13]               ; method_t.name, .types, .imp
     call name_length
     cmp r10d,ebx
     jne .next
@@ -381,9 +389,11 @@ unsupported:
 %include "darwin-objc-category.inc"
 
 ; Fixed intra-provider ABI. Feature bit 1 also reserves object-page word +20.
+times 0xfe0-($-$$) db 0
+    jmp method_types            ; bit 7: checked guest C lookup, no message send
 times 0xfe8-($-$$) db 0
     jmp registered_class_name
 times 0xff0-($-$$) db 0
     jmp msg_send
 times 4092-($-$$) db 0
-dd 127                          ; bit 6: CF body metadata and bridged read streams
+dd 255                          ; bit 7: instance method signature lookup

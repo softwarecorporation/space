@@ -49,6 +49,13 @@ fn darwin-provider-body-va(idx: Int) -> Int {
   return darwin-library-va[idx] + 4096
 }
 
+// Class and metaclass imports have the same provider and runtime requirements.
+fn darwin-objc-prefix(name: Int, len: Int) -> Int {
+  if len > 14 && memcmp(name, "_OBJC_CLASS_$_", 14) == 0 { return 14 }
+  if len > 18 && memcmp(name, "_OBJC_METACLASS_$_", 18) == 0 { return 18 }
+  return 0
+}
+
 fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> Int {
   if ordinal <= 0 || len < 1 || len > 255 { return 0 }
   if importer == 0 && ordinal == darwin-dylib-ordinal { return darwin-dylib-export(name, len) }
@@ -62,7 +69,8 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
       if idx == DARWIN-APPLICATIONSERVICES { return darwin-provider-symbol(DARWIN-COREGRAPHICS, name, len, importer) }
       // Only these SDK CoreFoundation exports share Foundation's class objects.
       if idx == DARWIN-COREFOUNDATION && load64(darwin-provider-rows + DARWIN-LIBOBJC * 16) != 0 {
-        if darwin-li-name(name, len, "_OBJC_CLASS_$_NSArray _OBJC_METACLASS_$_NSArray _OBJC_CLASS_$_NSDictionary _OBJC_METACLASS_$_NSDictionary _OBJC_CLASS_$_NSException _OBJC_METACLASS_$_NSException") != 0 {
+        let prefix = darwin-objc-prefix(name, len)
+        if prefix != 0 && darwin-li-name(name + prefix, len - prefix, "NSArray NSDictionary NSException NSInvocation NSMethodSignature") != 0 {
           return darwin-provider-symbol(DARWIN-FOUNDATION, name, len, importer)
         }
       }
@@ -100,7 +108,11 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
         let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
         let needs = darwin-li-name(name, len, "_NSLog _NSSelectorFromString _NSStringFromClass _NSStringFromSelector")
         if needs != 0 && (objc == 0 || (needs >= 4 && (load32(objc + 4092) & 2) == 0)) { return 0 }
-        if objc == 0 && ((len > 14 && memcmp(name, "_OBJC_CLASS_$_", 14) == 0) || (len > 18 && memcmp(name, "_OBJC_METACLASS_$_", 18) == 0)) { return 0 }
+        let prefix = darwin-objc-prefix(name, len)
+        if prefix != 0 {
+          if objc == 0 { return 0 }
+          if darwin-li-name(name + prefix, len - prefix, "NSInvocation NSMethodSignature") != 0 && (load32(objc + 4092) & 128) == 0 { return 0 }
+        }
       }
       if target < 4096 { return va + target }
       // AppKit exports one guest pointer slot in the private object page.

@@ -14,6 +14,106 @@ extern __attribute__((visibility("hidden"))) const uint8_t applications_path[], 
 extern __attribute__((visibility("hidden"))) const char string_class[], alloc_sel[];
 extern __attribute__((visibility("hidden"))) const char utf8_sel[], byte_length_sel[], description_sel[];
 
+struct signature { const void *isa; size_t nargs; };
+extern __attribute__((visibility("hidden"))) const struct signature signatures[3];
+extern __attribute__((visibility("hidden"))) const char signature_class[], invocation_class[];
+struct invocation {
+    const void *isa;
+    const struct signature *signature;
+    const void *target;
+    const char *selector;
+    signed char args[2];
+    unsigned char assigned;
+};
+_Static_assert(sizeof(struct signature) == 16 && sizeof(struct invocation) == 40, "ObjC class instance sizes");
+
+/* x86_64 Objective-C BOOL is signed char ('c', not C99 _Bool). Accept
+ * compact type encodings or Clang's annotated frame size and offsets. */
+static unsigned offset(const char **encoding)
+{
+    const char *p = *encoding;
+    if (*p < '0' || *p > '9') foundation_unsupported();
+    unsigned value = 0;
+    do {
+        value = value * 10 + (*p++ - '0');
+        if (value > 24 || p - *encoding > 2) foundation_unsupported();
+    } while (*p >= '0' && *p <= '9');
+    *encoding = p;
+    return value;
+}
+
+const struct signature *signature_create(const void *cls, const void *sel, const char *types)
+{
+    (void)sel;
+    if (cls != signature_class || !types || *types++ != 'v') foundation_unsupported();
+    int annotated = *types >= '0' && *types <= '9';
+    unsigned frame = annotated ? offset(&types) : 0;
+    if (*types++ != '@' || (annotated && offset(&types) != 0) ||
+        *types++ != ':' || (annotated && offset(&types) != 8)) foundation_unsupported();
+    unsigned n = 0;
+    while (*types) {
+        if (n == 2 || *types++ != 'c' || (annotated && offset(&types) != 16 + 4*n)) foundation_unsupported();
+        ++n;
+    }
+    if (annotated && frame != 16 + 4*n) foundation_unsupported();
+    return &signatures[n];
+}
+
+static unsigned explicit_args(const struct signature *signature)
+{
+    for (unsigned n = 0; n < 3; ++n) if (signature == &signatures[n]) return n;
+    foundation_unsupported(); /* includes a plain +alloc without a type encoding */
+}
+
+struct invocation *invocation_create(const void *cls, const void *sel, const struct signature *signature)
+{
+    (void)sel;
+    if (cls != invocation_class) foundation_unsupported();
+    explicit_args(signature);
+    struct invocation *call = (void *)foundation_send(cls, alloc_sel);
+    if (call) call->signature = signature;
+    return call;
+}
+
+void invocation_set_target(struct invocation *call, const void *sel, const void *target)
+{
+    (void)sel;
+    call->target = target;
+}
+
+void invocation_set_selector(struct invocation *call, const void *sel, const char *selector)
+{
+    (void)sel;
+    call->selector = selector;
+}
+
+void invocation_set_argument(struct invocation *call, const void *sel, const signed char *arg, size_t index)
+{
+    (void)sel;
+    if (!arg || index < 2 || index - 2 >= explicit_args(call->signature)) foundation_unsupported();
+    call->args[index - 2] = *arg;
+    call->assigned |= 1u << (index - 2);
+}
+
+void invocation_invoke(const struct invocation *call, const void *sel)
+{
+    (void)sel;
+    unsigned n = explicit_args(call->signature);
+    if (!call->target || !call->selector || call->assigned != (1u << n) - 1) foundation_unsupported();
+    /* Dynamic lookup can find these classes even when an older libobjc
+     * does not implement the checked method_types(Class, SEL) trampoline. */
+    const char *objc = (const char *)0x50003000;
+    if (!(*(const uint32_t *)(objc + 4092) & 128u)) foundation_unsupported();
+    const void *(*object_class)(const void *) = provider_lookup(objc, "_object_getClass", sizeof "_object_getClass");
+    if (!object_class) foundation_unsupported();
+    const char *(*method_types)(const void *, const char *) = (void *)0x50003fe0;
+    const char *types = method_types(object_class(call->target), call->selector);
+    if (signature_create(signature_class, NULL, types) != call->signature) foundation_unsupported();
+    if (!n) foundation_send(call->target, call->selector);
+    else if (n == 1) foundation_send(call->target, call->selector, call->args[0]);
+    else foundation_send(call->target, call->selector, call->args[0], call->args[1]);
+}
+
 struct name_string { const void *isa; const char *bytes; };
 extern const struct name_string *executable_path(const void *bundle);
 

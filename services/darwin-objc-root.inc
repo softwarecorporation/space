@@ -1,6 +1,67 @@
 ; Static, untagged x86_64 ObjC2 root. Keep the original class addresses
 ; linkable by framework pages. The class and metaclass headers are 40 bytes.
 %include "darwin-objc-root-layout.inc"
+
+root_signature:
+    push rbx
+    mov rsi,rdx
+    call method_types
+    test rax,rax
+    jz .done
+    mov rbx,rax
+    lea rdi,[signature_class_name]
+    call lookup_class
+    mov rdi,rax
+    lea rsi,[signature_factory_name]
+    mov rdx,rbx
+    pop rbx
+    jmp msg_send
+.done:
+    pop rbx
+    ret
+
+; Guest C ABI: const char *method_types(Class first, SEL selector). Borrow the
+; winning method's validated type string without sending any messages.
+method_types:
+    test rdi,rdi
+    jz nil_result
+    test rsi,rsi
+    jz nil_result
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    mov r12,rdi                  ; search the class's instance methods, not its isa
+    mov rax,rsi
+    call name_length
+    mov ebx,r10d
+    call lookup_method
+    xor eax,eax
+    test r11,r11
+    jz .done
+    mov rax,[r13+8]              ; type string of the winning method_t
+    call name_length             ; nonempty, NUL within image span and 256 bytes
+.done:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+root_class_sel: db 'class',0
+root_signature_sel: db 'instanceMethodSignatureForSelector:',0
+root_signature_type: db '@24@0:8:16',0
+signature_class_name: db 'NSMethodSignature',0
+align 8, db 0
+root_class_methods:
+    dd 24, 4
+    dq root_alloc_name, root_method_type, root_alloc
+    dq root_new_name, root_method_type, root_new
+    dq root_class_sel, root_class_type, root_init  ; +class returns self
+    dq root_signature_sel, root_signature_type, root_signature
+
 times (DARWIN_ROOT_CLASS-0x50003000)-($-$$) db 0
 root_class: dq root_meta, 0, empty_cache, 0, root_ro
 root_meta:  dq root_meta, root_class, empty_cache, 0, root_meta_ro
@@ -11,13 +72,12 @@ root_meta_ro:
     dd 3, 40, 40, 0              ; RO_ROOT | RO_META
     dq 0, root_name, root_class_methods, 0, 0, 0, 0
 root_instance_methods:
-    dd 24, 2
+    dd 24, 3
     dq root_init_name, root_method_type, root_init
     dq root_copy_name, root_method_type, root_copy
-root_class_methods:
-    dd 24, 2
-    dq root_alloc_name, root_method_type, root_alloc
-    dq root_new_name, root_method_type, root_new
+    dq root_class_sel, root_class_type, object_class
+signature_factory_name: db 'signatureWithObjCTypes:',0
+root_class_type:  db '#16@0:8',0
 root_name:        db 'NSObject', 0
 root_init_name:   db 'init', 0
 root_alloc_name:  db 'alloc', 0

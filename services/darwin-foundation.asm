@@ -18,6 +18,9 @@ extern exception_init, exception_create, exception_raise, exception_raise_format
 extern handle_open, handle_close
 extern manager_access
 extern bundle_resource_path
+extern signature_create, invocation_create, invocation_set_target, invocation_set_selector
+extern invocation_set_argument, invocation_invoke
+global signatures, signature_class, invocation_class
 global executable_path
 global NSLocalizedDescriptionKey_object
 global dict_class
@@ -68,13 +71,17 @@ dd exception_export-$$, exception_class-$$, exception_meta_export-$$, exception_
 dd handle_export-$$, handle_class-$$, handle_meta_export-$$, handle_meta-$$
 dd manager_export-$$, manager_class-$$, manager_meta_export-$$, manager_meta-$$
 foundation_keys key_export
+dd signature_export-$$, signature_class-$$, signature_meta_export-$$, signature_meta-$$
+dd invocation_export-$$, invocation_class-$$, invocation_meta_export-$$, invocation_meta-$$
 exports_end:
 inset_name: db '_NSInsetRect',0
 log_name: db '_NSLog',0
+inset: jmp inset_impl
 
 ; NSRect is a 32-byte aggregate: input on stack, result via hidden pointer.
 ; Unlike CGRectInset, NSInsetRect preserves negative result extents.
-inset:
+section .text
+inset_impl:
     unpcklpd xmm0,xmm1
     movupd xmm2,[rsp+8]
     movupd xmm3,[rsp+24]
@@ -86,6 +93,7 @@ inset:
     mov rax,rdi
     ret
 
+section .provider
 ; Immutable objects: the bundle belongs to this executable, not to argv[0].
 ; The path bytes live in its read-only launch mapping, not in a host file.
 %macro foundation_class 4-6 DARWIN_ROOT_CLASS, DARWIN_ROOT_META
@@ -109,6 +117,16 @@ bundle_meta_export: db '_OBJC_METACLASS_$_NSBundle',0
 foundation_class bundle, 8, bundle_methods, bundle_class_methods
 bundle_object: dq bundle_class
 path_string:   dq string_class, 0x4ffff010 ; skip "executable_path="
+; Reuse the former method-list space for exported classes. The lists may
+; live in the body; class headers and export names must be in the first page.
+foundation_class signature, 16, signature_methods, signature_class_methods
+foundation_class invocation, 40, invocation_methods, invocation_class_methods
+signature_export: db '_OBJC_CLASS_$_NSMethodSignature',0
+signature_meta_export: db '_OBJC_METACLASS_$_NSMethodSignature',0
+signature_name equ signature_export + 14
+times 0x3e0-($-$$) db 0         ; retain the following Foundation header layout
+section .rodata
+align 8, db 0
 bundle_methods:
     dd 24, 2
     dq path_sel, object_type, executable_path
@@ -125,6 +143,7 @@ string_methods:
     dq zone_copy_sel, zone_type, immutable_self
     dq retain_sel, object_type, immutable_self
     dq release_sel, void_type, immutable_self
+section .provider
 bundle_name equ bundle_export + 14 ; public name after _OBJC_CLASS_$_
 string_name equ string_export + 14
 path_sel: db 'executablePath',0
@@ -343,11 +362,42 @@ manager_export: db '_OBJC_CLASS_$_NSFileManager',0
 manager_meta_export: db '_OBJC_METACLASS_$_NSFileManager',0
 manager_name equ manager_export + 14
 foundation_class manager, 8, manager_methods, manager_class_methods
+invocation_export: db '_OBJC_CLASS_$_NSInvocation',0
+invocation_meta_export: db '_OBJC_METACLASS_$_NSInvocation',0
+invocation_name equ invocation_export + 14
 times 4088-($-$$) db 0
 dd provider_image_size
 db 'FND3'
 
 section .rodata
+align 8, db 0
+signatures: dq signature_class, 2, signature_class, 3, signature_class, 4
+signature_methods: dd 24, 3
+    dq nargs_sel, length_type, array_count
+    dq retain_sel, object_type, string_self
+    dq release_sel, void_type, string_self
+signature_class_methods: dd 24, 1
+    dq signature_sel, encoding_type, signature_create
+invocation_methods: dd 24, 6
+    dq set_target_sel, set_object_type, invocation_set_target
+    dq set_selector_sel, set_selector_type, invocation_set_selector
+    dq set_arg_sel, set_arg_type, invocation_set_argument
+    dq invoke_sel, void_type, invocation_invoke
+    dq retain_sel, object_type, string_self
+    dq release_sel, void_type, string_self
+invocation_class_methods: dd 24, 1
+    dq invocation_sel, lookup_type, invocation_create
+signature_sel: db 'signatureWithObjCTypes:',0
+encoding_type: db '@24@0:8r*16',0
+nargs_sel: db 'numberOfArguments',0
+invocation_sel: db 'invocationWithMethodSignature:',0
+set_target_sel: db 'setTarget:',0
+set_object_type: db 'v24@0:8@16',0
+set_selector_sel: db 'setSelector:',0
+set_selector_type: db 'v24@0:8:16',0
+set_arg_sel: db 'setArgument:atIndex:',0
+set_arg_type: db 'v32@0:8^v16q24',0
+invoke_sel: db 'invoke',0
 align 8, db 0
 manager_object: dq manager_class
 manager_class_methods: dd 24, 1

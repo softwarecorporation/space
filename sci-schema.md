@@ -202,11 +202,17 @@ and 22 is packaged, the loader looks up unresolved ApplicationServices imports
 in 22's header. Missing 22 still permits AXValue-only clients; it cannot
 supply a CoreGraphics import. Neither this re-export nor reading a window
 level grants access to a window or the compositor.
-The macOS 10.12 SDK exports the NSArray, NSDictionary and NSException classes
-and metaclasses at the CoreFoundation ordinal. Space implements them in Foundation (23).
+The macOS 10.12 SDK exports the NSArray, NSDictionary, NSException, NSInvocation
+and NSMethodSignature classes and metaclasses at the CoreFoundation ordinal.
+Space implements them in Foundation (23). The invocation and signature imports
+require libobjc feature bit 7 (`128`) for instance-method signature lookup.
+At `0x50003fe0` that runtime exposes a guest-only lookup taking a class and
+selector. It returns the matched method's checked type string or NULL for a
+miss. Foundation uses it before dispatch; it does not receive an IMP or gain
+authority to call a different domain.
 When CoreFoundation and libobjc are selected, the loader maps a valid packaged
-23 without assigning it an import ordinal. Only those six symbols use this
-fallback, so runtime lookup and both ordinals agree on each class's identity.
+23 without assigning it an import ordinal. Only those class and metaclass symbols
+use this fallback, so runtime lookup and both ordinals agree on each class's identity.
 Without 23 the imports fail. C-only CoreFoundation does not require either
 Objective-C provider.
 CommonCrypto (42, bit 21) maps up to 64 KiB RX at `0x500c0000` when packaged.
