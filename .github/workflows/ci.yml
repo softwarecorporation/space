@@ -17,13 +17,7 @@ jobs:
       # Pinned to a commit; main moves quickly.
       inauguration-ref: d4a70d23f5cccecd8f596ae6fa28450f3f93d76a
       install-deps: "nasm qemu-system-x86 llvm"
-      build-command: |
-        mkdir -p /tmp/space-boot
-        command nasm -f bin boot/multiboot.asm -o /tmp/space-boot/trampoline.bin
-        command in compile --path kernel/kernel-root.in --entry kernel-entry --emit boot \
-          --trampoline /tmp/space-boot/trampoline.bin \
-          --target native --target-triple x86_64-unknown-none --linkage static-lib \
-          --out /tmp/space-boot/kernel.bin
+      build-command: bash scripts/select-kernel.sh /tmp/space-boot
       test-command: |
         echo "Boot image: $(wc -c < /tmp/space-boot/kernel.bin) bytes"
         bash scripts/check-spdp-protocol.sh
