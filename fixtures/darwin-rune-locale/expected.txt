@@ -1,0 +1,2 @@
+Darwin rune FNV-1a: 1a41125f2148b652
+Darwin rune bytes: PASS

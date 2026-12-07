@@ -91,7 +91,10 @@ assert map_at(0x4ffff000, 4096, rw, anon, -1, 0) == 0x4ffff000
 payload = bytes(range(33))
 assert not data(None, payload, len(payload))
 if len(sys.argv) == 4:
-    map_image(sys.argv[3], 0x50000000, 4096)
+    # These heap calls need only libSystem's header/code, not its split data page.
+    with open(sys.argv[3], 'rb') as lib:
+        assert map_at(0x50000000, 4096, mmap.PROT_READ | mmap.PROT_EXEC,
+                      mmap.MAP_PRIVATE, lib.fileno(), 0) == 0x50000000
     assert map_at(0x60010000, 4096, rw, anon, -1, 0) == 0x60010000
     U.from_address(0x4ffffff8).value = 1
     oversized = data(None, payload, len(payload))

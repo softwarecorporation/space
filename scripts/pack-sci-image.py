@@ -342,9 +342,16 @@ for spec in args.specs:
         if len(blob) < 32 or blob[:4] not in (b'\xce\xfa\xed\xfe', b'\xcf\xfa\xed\xfe'):
             raise SystemExit(f"expected a thin Mach-O executable: {source}")
     elif kind in (21, 22, 23, 24, 27, 28, 29, 30, 31, 32, 33, 35, 36, 37, 38, 39, 40, 41, 42, 43):
-        limit = {23: 64 * 1024, 24: 8192, 27: 64 * 1024, 29: 64 * 1024, 32: 256 * 1024, 36: 64 * 1024, 37: 256 * 1024, 38: 64 * 1024, 39: 64 * 1024, 42: 64 * 1024, 43: 128 * 1024}.get(kind, 4096)
+        limit = {21: 8192, 23: 64 * 1024, 24: 8192, 27: 64 * 1024, 29: 64 * 1024, 32: 256 * 1024, 36: 64 * 1024, 37: 256 * 1024, 38: 64 * 1024, 39: 64 * 1024, 42: 64 * 1024, 43: 128 * 1024}.get(kind, 4096)
         if not 4096 <= len(blob) <= limit or len(blob) % 4096 or blob[:8] != b'SPDYLIB1':
             raise SystemExit(f"invalid Darwin user library: {source}")
+        if kind == 21:
+            entry, count, name, target = struct.unpack_from('<4I', blob, 8)
+            rune = count != 0 and target == 4096
+            if (entry >= 4096 or count > 128 or len(blob) != (8192 if rune else 4096) or
+                    rune and (not 16 + count * 8 <= name <= 4076 or
+                              blob[name:name+20] != b'__DefaultRuneLocale\0' or blob[4096:4104] != b'RuneMagA')):
+                raise SystemExit(f"invalid libSystem startup or rune locale: {source}")
         if kind == 23:
             if foundation_xml is not None:
                 raise SystemExit('duplicate Foundation provider')

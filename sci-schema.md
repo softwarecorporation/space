@@ -149,10 +149,19 @@ denied (`SCI: DENIED unresolved import ...`) and boot continues — see
 `scripts/check-dynamic-modules.sh`.
 
 Boot records 20–43 are **not SCI**. They carry a selected Mach-O executable
-(20), the Darwin libSystem startup page (21), and optional CoreGraphics (22),
+(20), the Darwin libSystem provider (21), and optional CoreGraphics (22),
 ApplicationServices (28), Carbon (30), CoreServices
-(31), QuartzCore (33) and IOKit (35) pages. Those libraries are each one
+(31), QuartzCore (33) and IOKit (35) pages. Those optional libraries are each one
 4096-byte `SPDYLIB1` page.
+
+LibSystem's startup code and export directory map RX at `0x50000000`.
+In a two-page record, the first export row names `__DefaultRuneLocale`
+(NUL-terminated after the directory) and its target is file offset 4096.
+The second page begins with `RuneMagA` and maps user-readable, non-writable
+and non-executable at `0x50121000`. The bound address is the 3208-byte x86_64
+Darwin locale object itself. No other export may alias that target. A legacy
+one-page provider still serves its original exports. Both the packer and the
+loader reject a marked header without the body or a body without the header.
 
 Libobjc (24) keeps its `SPDYLIB1` header and exports at `0x50003000`.
 The little-endian u32 feature mask at offset 4092 determines the record size.
@@ -294,7 +303,7 @@ images execute in the same guest domain. With no `XFD` marker, record 43 is unus
 The loader checks each provider's extent against the end of kernel data, other boot records
 and the boot record table. Primary export names fit in the first page. Export targets
 are offsets into that page for guest code or immutable data, except for the
-two private data slots described below. Only the Darwin personality consumes these records. It
+libSystem locale and the two private data slots described below. Only the Darwin personality consumes these records. It
 binds imports by install name and library ordinal; they do not participate
 in SCI symbol resolution or confer capabilities.
 
@@ -454,7 +463,7 @@ the singleton at offset 0, its delegate at 8, or the two u32 cursors at 16
 and 20. Ordinary objects grow up from 32; Foundation's 16-byte name strings
 grow down from 4096. Zero means the initial cursor on either side; neither
 allocator may cross the other. The personality clears the page on return. Apart from this
-slot and libSystem's stack guard, out-of-header-page export targets do not resolve.
+slot, libSystem's stack guard and the immutable locale, out-of-header-page export targets do not resolve.
 AppKit's four trailing pointer slots start at `0xfe0`. In order, they point
 to immutable NSStrings for the workspace will-power-off notification, recycle
 operation, did-become-active notification and will-terminate notification.

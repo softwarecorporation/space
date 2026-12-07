@@ -807,9 +807,14 @@ It exceeds Space's 2 MiB bundle-record limit. A Space client supplied its
 [historical appcast signature](https://github.com/eczarny/spectacle/blob/50a0410b7669dc1380faf30a4d798ee7004819d5/updates/appcast.xml).
 Space returned true and returned false after changing one digest byte. This
 checks a detached signature, not code trust or permission to install an update.
-With verified release packaging, Sparkle's next unresolved import is lookup
-119, `__DefaultRuneLocale` from libSystem (ordinal 11), before Spectacle entry.
-Default packaging still refuses the signed framework.
+With verified release packaging, Sparkle binds lookup 119, `__DefaultRuneLocale`
+from libSystem (ordinal 11), to the immutable C locale object. The same
+[macOS 10.12 SDK client](../fixtures/darwin-rune-locale/) on Space and macOS 27.2
+reads all 256 byte classifications and both case maps and prints `1a41125f2148b652`.
+It does not require a locale service, syscall or mutable process locale.
+Lookups 120 and 121 bind the global and stack block classes. The next unresolved
+import is lookup 122, `__Unwind_Resume`, still before Spectacle entry. Default
+packaging still refuses the signed framework.
 
 On Space and macOS 27.2, the same [SDK client](../fixtures/darwin-security/)
 read Spectacle's executable and Sparkle's dylib as separate files. It copied

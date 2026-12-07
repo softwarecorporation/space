@@ -336,6 +336,19 @@ run_linked memory "$SPACE_DIR/fixtures/darwin-memory/memory.macho" \
 [ "$(grep -F 'darwin: process exit' "$SERIAL_LOG")" = "$(printf 'darwin: process exit %s\n' 0 127 0)" ]
 echo 'PASS: macOS memory operations; oversized fortified fill terminates the guest, relaunch succeeds'
 
+rune_fixture="$SPACE_DIR/fixtures/darwin-rune-locale"
+run_linked rune-locale "$rune_fixture/rune-locale.macho" 'darwinrun rune\ndarwinrun rune\n' "$libsystem"
+sed -n '/^space> darwinrun rune$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+  for _ in 1 2; do
+    echo 'space> darwinrun rune'; cat "$rune_fixture/expected.txt"; echo 'darwin: process exit 0'
+  done
+  echo 'space> halt')
+echo 'PASS: libSystem default rune locale matches all 256 byte classes, values, case maps and the ABI fingerprint on both launches'
+head -c 4096 "$BUILD_DIR/libsystem.bin" > "$BUILD_DIR/libsystem-truncated.bin"
+if python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/linked.bin" \
+    "21:$BUILD_DIR/libsystem-truncated.bin" 2>"$BUILD_DIR/libsystem-error.log"; then exit 1; fi
+grep -qxF "invalid libSystem startup or rune locale: $BUILD_DIR/libsystem-truncated.bin" "$BUILD_DIR/libsystem-error.log"
+
 linked_cpu=Nehalem,+rdrand run_linked blocks "$SPACE_DIR/fixtures/darwin-blocks/blocks.macho" \
   'darwinrun blocks\ndarwinrun blocks oversized\ndarwinrun blocks leave\ndarwinrun blocks leave\ndarwinrun blocks byref\ndarwinrun blocks\n' "$libsystem"
 [ "$(grep -cxF 'Darwin blocks: PASS' "$SERIAL_LOG")" = 2 ]

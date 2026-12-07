@@ -256,6 +256,8 @@ Domains are separate page-table trees. Two regimes exist today:
   singleton and delegate, and the AXValue wrappers for points, sizes and rectangles.
   Retaining a guest value is local memory management, not an accessibility grant.
   The loader supplies activation-private object memory and a bounded RW/NX heap.
+  LibSystem's default C locale is shared read-only, non-executable guest data;
+  SDK character predicates read it directly without a kernel call.
   CoreFoundation reads compiler-emitted string literals in guest memory and owns
   their UTF-8 conversion cache; neither string conversion nor message dispatch
   crosses into Space through a syscall on the successful path.

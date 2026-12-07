@@ -36,20 +36,21 @@ var darwin-app-stack: Int = 0
 var darwin-app-path: Int = 0
 // Guest pid_t for the synchronous activation, not the shell task running it.
 var darwin-launch-pid: Int = 0
-// Each row holds physical base, app/dylib ordinal bytes and RX size at +12.
+// Each row holds physical base, app/dylib ordinal bytes and record size at +12.
 // Private RW/NX pages have no ordinal and no RX bit.
 var darwin-provider-rows: Int = 0
 var darwin-app-serial: Int = -1
 
-// Indexed by stable header bit, not by address. A zero RX limit marks private data.
+// Indexed by stable header bit, not by address. A zero limit marks private data.
 var darwin-library-va: [Int] = [
   0x50000000, 0x50001000, 0x50002000, 0x50003000, 0x50004000, 0x50005000,
   0x50006000, 0x500d0000, 0x50008000, 0x50009000, 0x5000a000, 0x5000b000,
   0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000, 0x500be000, 0x500bf000, 0x500c0000, 0x50100000]
-var darwin-library-rx-pages: [Int] = [1,1,16,2,16,0,1,16,0,1,0,1,64,1,1,16,64,16,16,1,1,16,32]
+var darwin-library-pages: [Int] = [2,1,16,2,16,0,1,16,0,1,0,1,64,1,1,16,64,16,16,1,1,16,32]
 
 fn darwin-provider-body-va(idx: Int) -> Int {
   // Keep the adjacent Foundation, libobjc, AppKit and private instance pages intact.
+  if idx == 0 { return 0x50121000 }
   if idx == DARWIN-FOUNDATION { return 0x500e0000 }
   if idx == DARWIN-LIBOBJC { return 0x50120000 }
   if idx == DARWIN-APPKIT { return 0x500f0000 }
@@ -185,6 +186,10 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
           if darwin-li-name(name + prefix, len - prefix, "NSInvocation NSMethodSignature NSNotificationCenter NSTimer") != 0 && (load32(objc + 4092) & 128) == 0 { return 0 }
         }
       }
+      if idx == 0 && darwin-li-name(name, len, "__DefaultRuneLocale") != 0 {
+        if i == 0 && target == 4096 && load32(darwin-provider-rows + 12) == 8192 { return darwin-provider-body-va(idx) }
+        return 0
+      }
       if target < 4096 { return va + target }
       // AppKit exports one guest pointer slot in the private object page.
       if idx == DARWIN-APPKIT && target == 4096 + 24 && str-eq(name, "_NSApp") != 0 { return va + target }
@@ -210,9 +215,17 @@ fn darwin-load-provider(idx: Int) -> Int {
   if record == 0 { return 0 }
   let page = load64(record + 8)
   let size = load64(record + 16)
-  let limit = darwin-library-rx-pages[idx] * 4096
+  let limit = darwin-library-pages[idx] * 4096
   if size < 4096 || size > limit || (size & 4095) != 0 { return 0 }
   if memcmp(page, "SPDYLIB1", 8) != 0 || load32(page + 8) >= 4096 || load32(page + 12) > 128 { return 0 }
+  if idx == 0 {
+    let count = load32(page + 12)
+    let off = load32(page + 16)
+    if count != 0 && load32(page + 20) == 4096 {
+      if size != 8192 || off < 16 + count * 8 || off > 4076 || memcmp(page + off, "__DefaultRuneLocale", 20) != 0 { return 0 }
+      if memcmp(page + 4096, "RuneMagA", 8) != 0 { return 0 }
+    } else if size != 4096 { return 0 }
+  }
   if idx == DARWIN-LIBOBJC {
     let required = 4096
     if (load32(page + 4092) & DARWIN-OBJC-EHTYPE) != 0 { required = 8192 }
@@ -633,7 +646,9 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
         let va = darwin-library-va[idx]
         domain-map-user-code(domain, va, page)
         for i in 1..(load32(row + 12) / 4096) {
-          domain-map-user-code(domain, darwin-provider-body-va(idx) + (i - 1) * 4096, page + i * 4096)
+          let addr = darwin-provider-body-va(idx) + (i - 1) * 4096
+          if idx == 0 { domain-map-user-readonly(domain, addr, page + i * 4096) }
+          else { domain-map-user-code(domain, addr, page + i * 4096) }
         }
         let slot = 0
         if idx == DARWIN-FOUNDATION && memcmp(page + 4092, "FND3", 4) == 0 { slot = darwin-app-path + 4064 }

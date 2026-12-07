@@ -10,6 +10,7 @@ global file_open,file_read,file_close
 db 'SPDYLIB1'
 dd start, (exports_end-exports)/8
 exports:
+dd rune_name, 4096
 dd exit_name, exit, getchar_name, getchar, putchar_name, putchar
 dd puts_name, puts, binder_name, unbound
 dd path_name, executable_path
@@ -34,6 +35,7 @@ dd heap_block_name, heap_block_class, block_copy_name, block_copy
 dd block_release_name, block_release, assign_name, block_assign, dispose_name, block_dispose
 dd malloc_name, guest_malloc, calloc_name, guest_calloc, free_name, guest_free
 exports_end:
+rune_name: db '__DefaultRuneLocale',0
 exit_name: db '_exit',0
 getchar_name: db '_getchar',0
 putchar_name: db '_putchar',0
