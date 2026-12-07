@@ -691,11 +691,22 @@ threads each have a separate mutable dictionary and report `NO` for
 `detachNewThreadSelector:toTarget:withObject:` before returning or invoking
 the target; a second launch starts with fresh thread state.
 
-Signed Sparkle's next missing import is lookup 89, `_OBJC_CLASS_$_NSTimer`,
-at CoreFoundation ordinal 13. Its binary references
-`scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:`. No timer
-has run: the loader reports `unsupported framework fixup or import` before
-app entry. An unverified package still fails framework inspection.
+Lookup 89 resolves `NSTimer` at CoreFoundation ordinal 13 to Foundation's
+guest implementation. The [SDK timer client](../fixtures/darwin-timer/) runs
+unchanged on macOS and Space: an explicit `fire` calls the guest target with
+the timer, a one-shot timer invalidates after the callback, and a repeating
+timer can invalidate itself. Firing an invalid timer does nothing. These are
+unscheduled timers. Sparkle references the scheduled factory, which Space
+refuses; no run loop delivers timed callbacks yet. The class and metaclass
+binds require libobjc's checked method-signature lookup. Existing Foundation
+exports keep their addresses; the `NSFormatter`, `NSByteCountFormatter`, and
+`NSDictionary` metaclass names now require FEX2 directory lookup.
+
+Signed Sparkle also resolves `NSURL` (lookup 90). Its next missing import is
+`_OBJC_CLASS_$_NSURLDownload` at Foundation ordinal 2 (lookup 91). The binary
+references `initWithRequest:delegate:`, but no download or timer has run:
+framework binding still fails before app entry. A package without the verified
+Sparkle framework still fails before binding it.
 
 Sparkle's task setup constructs six arguments with `+[NSArray arrayWithObjects:count:]`.
 Space now implements that constructor and `-arrayByAddingObject:` without a

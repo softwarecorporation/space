@@ -89,7 +89,7 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
       // NSObject in both libobjc and CoreFoundation.
       if idx == DARWIN-COREFOUNDATION && prefix != 0 {
         if darwin-li-name(name + prefix, len - prefix, "NSObject") != 0 { return darwin-provider-symbol(DARWIN-LIBOBJC, name, len, importer) }
-        if darwin-li-name(name + prefix, len - prefix, "NSArray NSMutableArray NSDictionary NSMutableDictionary NSException NSInvocation NSMethodSignature") != 0 {
+        if darwin-li-name(name + prefix, len - prefix, "NSArray NSMutableArray NSDictionary NSMutableDictionary NSException NSInvocation NSMethodSignature NSTimer") != 0 {
           return darwin-provider-symbol(DARWIN-FOUNDATION, name, len, importer)
         }
       }
@@ -159,7 +159,7 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
           if darwin-li-name(name + prefix, len - prefix, "NSProcessInfo") != 0 {
             if (load32(objc + 4092) & 1024) == 0 || darwin-provider-symbol(0, "_getpid", 7, importer) == 0 { return 0 }
           }
-          if darwin-li-name(name + prefix, len - prefix, "NSInvocation NSMethodSignature NSNotificationCenter") != 0 && (load32(objc + 4092) & 128) == 0 { return 0 }
+          if darwin-li-name(name + prefix, len - prefix, "NSInvocation NSMethodSignature NSNotificationCenter NSTimer") != 0 && (load32(objc + 4092) & 128) == 0 { return 0 }
         }
       }
       if target < 4096 { return va + target }

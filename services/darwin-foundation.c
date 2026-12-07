@@ -625,6 +625,88 @@ static int equal_bytes(const char *a, const char *b, size_t n)
     return 1;
 }
 
+/* An unscheduled selector timer belongs to the guest activation. No clock or
+ * run loop owns a reference; only an explicit -fire may invoke guest code. */
+extern __attribute__((visibility("hidden"))) const char timer_class[];
+struct selector_timer {
+    const void *isa, *target;
+    const char *action;
+    const void *info;
+    double interval;
+    size_t refs;
+};
+_Static_assert(sizeof(struct selector_timer) == 48, "NSTimer instance size");
+
+struct selector_timer *timer_create_unscheduled(const void *cls, const void *cmd, double interval,
+        const void *target, const char *action, const void *info, signed char repeats)
+{
+    (void)cmd;
+    if (cls != timer_class || !target || !action || !__builtin_isfinite(interval)) foundation_unsupported();
+    struct selector_timer *t = (void *)foundation_send(cls, alloc_sel);
+    if (t) {
+        if (foundation_send(target, "retain") != (uintptr_t)target ||
+            foundation_send(info, "retain") != (uintptr_t)info) foundation_unsupported();
+        *t = (struct selector_timer){cls, target, action, info, repeats ? (interval > 0 ? interval : 0.0001) : 0, 1};
+    }
+    return t;
+}
+
+void timer_invalidate(struct selector_timer *t, const void *cmd)
+{
+    (void)cmd;
+    const void *target = t->target, *info = t->info;
+    t->target = t->info = NULL;
+    foundation_send(target, "release");
+    foundation_send(info, "release");
+}
+
+struct selector_timer *timer_retain(struct selector_timer *t, const void *cmd)
+{
+    (void)cmd;
+    if (!t->refs || t->refs == SIZE_MAX) foundation_unsupported();
+    ++t->refs;
+    return t;
+}
+
+void timer_release(struct selector_timer *t, const void *cmd)
+{
+    if (!t->refs) foundation_unsupported();
+    if (!--t->refs) {
+        t->isa = NULL;
+        timer_invalidate(t, cmd);
+    }
+}
+
+signed char timer_valid(const struct selector_timer *t, const void *cmd) { (void)cmd; return t->target != NULL; }
+double timer_interval(const struct selector_timer *t, const void *cmd) { (void)cmd; return t->interval; }
+const void *timer_info(const struct selector_timer *t, const void *cmd)
+{
+    (void)cmd;
+    if (!t->target) foundation_unsupported();
+    return t->info;
+}
+
+void timer_fire(struct selector_timer *t, const void *cmd)
+{
+    const void *target = t->target;
+    if (!target) return;
+    const char *types = receiver_types(target, t->action);
+    if (!types) foundation_unsupported();
+    timer_retain(t, cmd);
+    /* Invalidation from the callback drops the timer's target reference. */
+    if (foundation_send(target, "retain") != (uintptr_t)target) foundation_unsupported();
+    if (t->target) {
+        if (equal_bytes(types, "v@:@", sizeof "v@:@") || equal_bytes(types, "v24@0:8@16", sizeof "v24@0:8@16"))
+            foundation_send(target, t->action, t);
+        else if (equal_bytes(types, "v@:", sizeof "v@:") || equal_bytes(types, "v16@0:8", sizeof "v16@0:8"))
+            foundation_send(target, t->action);
+        else foundation_unsupported();
+    }
+    if (t->interval == 0) timer_invalidate(t, cmd);
+    foundation_send(target, "release");
+    timer_release(t, cmd);
+}
+
 /* Only exact, top-level resource names, not subpaths or localization searches. */
 const void *bundle_resource_path(const void *bundle, const void *sel, const void *name, const void *type)
 {

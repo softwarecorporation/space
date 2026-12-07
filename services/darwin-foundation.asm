@@ -25,6 +25,8 @@ extern task_out, task_set_out, task_err, task_set_err, task_retain, task_release
 global task_class
 extern thread_current, thread_current_is_main, thread_is_main, thread_dictionary, thread_retain, thread_release
 global thread_class:data hidden
+extern timer_create_unscheduled, timer_fire, timer_invalidate, timer_valid, timer_interval, timer_info, timer_retain, timer_release
+global timer_class:data hidden
 extern request_create, request_default, request_init, request_init_default
 extern request_get_url, request_policy, request_timeout, request_http_method, request_field, request_set_field
 extern request_copy, request_mutable_copy, request_mutable_copy_zone, request_retain, request_release
@@ -54,8 +56,7 @@ global string_class, alloc_sel
 global utf8_sel, byte_length_sel, description_sel
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
-%macro foundation_keys 1
-    %1 NSCocoaErrorDomain
+%macro foundation_file_keys 1
     %1 NSFileGroupOwnerAccountID
     %1 NSFileOwnerAccountID
     %1 NSFilePosixPermissions
@@ -63,12 +64,19 @@ dd 0, (exports_end-exports)/8
     %1 NSFileType
     %1 NSFileTypeDirectory
     %1 NSFileTypeSymbolicLink
+%endmacro
+%macro foundation_error_keys 1
     %1 NSLocalizedDescriptionKey, 'NSLocalizedDescription'
     %1 NSLocalizedFailureReasonErrorKey, 'NSLocalizedFailureReason'
     %1 NSOSStatusErrorDomain
     %1 NSPOSIXErrorDomain
     %1 NSURLErrorFailingURLErrorKey, 'NSErrorFailingURLKey'
     %1 NSUnderlyingErrorKey, 'NSUnderlyingError'
+%endmacro
+%macro foundation_keys 1
+    %1 NSCocoaErrorDomain
+    foundation_file_keys %1
+    foundation_error_keys %1
 %endmacro
 %macro key_export 1-2
     dd %1 %+ _symbol-$$, %1 %+ _slot-$$
@@ -85,10 +93,10 @@ dd class_string_export-$$, foundation_string_from_class_stub-$$
 dd selector_string_export-$$, foundation_string_from_selector_stub-$$
 dd temp_export-$$, foundation_temporary_directory_stub-$$
 dd assertion_export-$$, assertion_class-$$, task_export-$$, task_class-$$
-dd formatter_export-$$, formatter_class-$$, formatter_meta_export-$$, formatter_meta-$$
-dd count_export-$$, count_class-$$, count_meta_export-$$, count_meta-$$
+dd formatter_export-$$, formatter_class-$$, timer_export-$$, timer_class-$$
+dd count_export-$$, count_class-$$
 dd charset_export-$$, charset_class-$$, charset_meta_export-$$, charset_meta-$$
-dd dict_export-$$, dict_class-$$, dict_meta_export-$$, dict_meta-$$
+dd dict_export-$$, dict_class-$$
 dd error_export-$$, error_class-$$, error_meta_export-$$, error_meta-$$
 dd exception_export-$$, exception_class-$$, exception_meta_export-$$, exception_meta-$$
 dd handle_export-$$, handle_class-$$, handle_meta_export-$$, handle_meta-$$
@@ -291,7 +299,7 @@ NSFileSize_symbol: db '_'
 NSFileSize_value: db 'NSFileSize',0
 NSFileType_symbol: db '_'
 NSFileType_value: db 'NSFileType',0
-request_export: db '_OBJC_CLASS_$_NSURLRequest',0
+paths_export: db '_NSSearchPathForDirectoriesInDomains',0
 times 0x610-($-$$) db 0
 center_class: dq center_meta, DARWIN_ROOT_CLASS, 0, 0, center_ro
 %macro key_spelling 1-2
@@ -311,17 +319,6 @@ section .provider
     %1 %+ _value: db %%text, 0
 %endif
 %endmacro
-foundation_keys key_spelling
-
-paths_export: db '_NSSearchPathForDirectoriesInDomains',0
-array_export: db '_OBJC_CLASS_$_NSArray',0
-array_meta_export: db '_OBJC_METACLASS_$_NSArray',0
-array_name equ array_export + 14
-foundation_class request, 56, request_methods, request_class_methods
-log_name: db '_NSLog',0
-times 0x810-($-$$) db 0
-foundation_class array, 24, array_methods, array_class_methods
-foundation_class mutable_request, 56, mutable_request_methods, 0, request_class, request_meta, 56
 ; FEX2 names need not consume scarce class-header space. These offsets are
 ; into the file, not the discontiguous mapping. Targets stay in the header.
 %define body_name(sym) (sym - 0x500e0000 + 4096)
@@ -331,11 +328,26 @@ dd body_name(signature_meta_export), signature_meta-$$, body_name(invocation_met
 dd body_name(request_meta_export), request_meta-$$, body_name(mutable_request_meta_export), mutable_request_meta-$$
 dd body_name(mutable_array_meta_export), mutable_array_meta-$$
 dd body_name(bundle_meta_export), bundle_meta-$$, body_name(pipe_meta_export), pipe_meta-$$
-dd array_meta_export-$$, array_meta-$$, body_name(process_meta_export), process_meta-$$
+dd body_name(array_meta_export), array_meta-$$, body_name(process_meta_export), process_meta-$$
 dd body_name(assertion_meta_export), assertion_meta-$$, body_name(task_meta_export), task_meta-$$
 dd body_name(string_meta_export), string_meta-$$, body_name(thread_meta_export), thread_meta-$$
+dd body_name(formatter_meta_export), formatter_meta-$$, body_name(count_meta_export), count_meta-$$
+dd body_name(dict_meta_export), dict_meta-$$, body_name(timer_meta_export), timer_meta-$$
 extra_exports_end:
+key_spelling NSCocoaErrorDomain
+foundation_error_keys key_spelling
+array_export: db '_OBJC_CLASS_$_NSArray',0
+array_name equ array_export + 14
+timer_export: db '_OBJC_CLASS_$_NSTimer',0
+timer_name equ timer_export + 14
+times 0x7b8-($-$$) db 0
+foundation_class request, 56, request_methods, request_class_methods
 request_name equ request_export + 14
+log_name: db '_NSLog',0
+times 0x810-($-$$) db 0
+foundation_class array, 24, array_methods, array_class_methods
+foundation_class mutable_request, 56, mutable_request_methods, 0, request_class, request_meta, 56
+foundation_file_keys key_spelling
 times 0x930-($-$$) db 0
 process_class: dq process_meta, DARWIN_ROOT_CLASS, 0, 0, process_ro
 section .rodata
@@ -420,11 +432,11 @@ body_entry foundation_string_from_selector
 body_entry foundation_temporary_directory
 center_export: db '_OBJC_CLASS_$_NSNotificationCenter',0
 center_name equ center_export + 14
-formatter_meta_export: db '_OBJC_METACLASS_$_NSFormatter',0
+request_export: db '_OBJC_CLASS_$_NSURLRequest',0
 formatter_name equ formatter_export + 14
+times 0xa90-($-$$) db 0
 foundation_class formatter, 8, 0, 0
-count_export: db '_OBJC_CLASS_$_NSByteCountFormatter',0
-count_meta_export: db '_OBJC_METACLASS_$_NSByteCountFormatter',0
+foundation_class timer, 48, timer_methods, timer_class_methods
 count_name equ count_export + 14
 foundation_class count, 48, count_methods, 0, formatter_class, formatter_meta
 ; These two 40-byte headers replace the formatter's 80-byte method list.
@@ -462,7 +474,7 @@ charset_meta_export: db '_OBJC_METACLASS_$_NSCharacterSet',0
 charset_name equ charset_export + 14
 foundation_class charset, 16, charset_methods, charset_class_methods
 dict_export: db '_OBJC_CLASS_$_NSDictionary',0
-dict_meta_export: db '_OBJC_METACLASS_$_NSDictionary',0
+count_export: db '_OBJC_CLASS_$_NSByteCountFormatter',0
 dict_name equ dict_export + 14
 foundation_class dict, 40, dict_methods, dict_class_methods
 error_export: db '_OBJC_CLASS_$_NSError',0
@@ -493,6 +505,11 @@ dd provider_image_size
 db 'FND3'
 
 section .rodata
+array_meta_export: db '_OBJC_METACLASS_$_NSArray',0
+formatter_meta_export: db '_OBJC_METACLASS_$_NSFormatter',0
+count_meta_export: db '_OBJC_METACLASS_$_NSByteCountFormatter',0
+dict_meta_export: db '_OBJC_METACLASS_$_NSDictionary',0
+timer_meta_export: db '_OBJC_METACLASS_$_NSTimer',0
 signature_meta_export: db '_OBJC_METACLASS_$_NSMethodSignature',0
 invocation_meta_export: db '_OBJC_METACLASS_$_NSInvocation',0
 request_meta_export: db '_OBJC_METACLASS_$_NSURLRequest',0
@@ -922,3 +939,21 @@ thread_methods: dd 24, 4
     dq thread_dictionary_sel, object_type, thread_dictionary
     dq retain_sel, object_type, thread_retain
     dq release_sel, void_type, thread_release
+
+timer_create_sel: db 'timerWithTimeInterval:target:selector:userInfo:repeats:',0
+timer_create_type: db '@52@0:8d16@24:32@40c48',0
+fire_sel: db 'fire',0
+invalidate_sel: db 'invalidate',0
+valid_sel: db 'isValid',0
+interval_sel: db 'timeInterval',0
+align 8, db 0
+timer_class_methods: dd 24, 1
+    dq timer_create_sel, timer_create_type, timer_create_unscheduled
+timer_methods: dd 24, 7
+    dq fire_sel, void_type, timer_fire
+    dq invalidate_sel, void_type, timer_invalidate
+    dq valid_sel, pad_type, timer_valid
+    dq interval_sel, double_type, timer_interval
+    dq info_sel, object_type, timer_info
+    dq retain_sel, object_type, timer_retain
+    dq release_sel, void_type, timer_release

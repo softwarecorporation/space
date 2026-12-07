@@ -663,6 +663,19 @@ run_linked thread-no-slots "$thread_client" 'darwinrun thread check\n' "$libsyst
 sed -n '/^space> darwinrun thread check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'space> darwinrun thread check' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
 
+timer_client="$SPACE_DIR/fixtures/darwin-timer/timer.macho"
+run_linked timer "$timer_client" \
+  'darwinrun timer check\ndarwinrun timer scheduled\ndarwinrun timer check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+timer_ok=('space> darwinrun timer check' 'NSTimer: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun timer check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${timer_ok[@]}" 'space> darwinrun timer scheduled' 'NSTimer: requesting scheduled timer' 'darwin: process exit 127' \
+  "${timer_ok[@]}" 'space> halt' '  halting on request')
+run_linked timer-old-objc "$timer_client" 'darwinrun timer check\n' "$libsystem" \
+  "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/objc-no-signature.bin" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun timer check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun timer check' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+echo 'PASS: unregistered NSTimers fire explicitly until invalidation; scheduling stops before return or callback'
+
 info_client="$SPACE_DIR/fixtures/darwin-process-info/process-info.macho"
 run_linked process-info "$info_client" 'darwinrun info check\ndarwinrun info check\n' "${foundation[@]}"
 awk '/^NSProcessInfo: PASS pid=[1-9][0-9]*$/ { ids[$3]++; n++ } END { exit !(n == 2 && length(ids) == 2) }' "$SERIAL_LOG"
