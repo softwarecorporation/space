@@ -86,10 +86,20 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
           return darwin-provider-symbol(DARWIN-COREFOUNDATION, name, len, importer)
         }
       }
+      let unwind = len > 9 && memcmp(name, "__Unwind_", 9) == 0
+      // The two SDK libraries share one guest text image, not an import namespace.
+      if idx == DARWIN-UNWIND && unwind == 0 { return 0 }
       let address = darwin-provider-symbol(idx, name, len, importer)
       if address != 0 { return address }
       // Search only the named umbrella's SDK re-export, not all loaded libraries.
-      if idx == 0 && len > 9 && memcmp(name, "__Unwind_", 9) == 0 { return darwin-provider-symbol(DARWIN-UNWIND, name, len, importer) }
+      if idx == 0 && unwind { return darwin-provider-symbol(DARWIN-UNWIND, name, len, importer) }
+      if idx == DARWIN-LIBOBJC && ((len > 6 && memcmp(name, "_objc_", 6) == 0) || darwin-li-name(name, len, "___objc_personality_v0") != 0) {
+        let engine = load64(darwin-provider-rows + DARWIN-UNWIND * 16)
+        if engine == 0 || memcmp(engine + 4092, "UNW2", 4) != 0 { return 0 }
+        if (load32(load64(row) + 4092) & DARWIN-OBJC-EHTYPE) == 0 { return 0 }
+        if darwin-provider-symbol(0, "_malloc", 7, importer) == 0 || darwin-provider-symbol(0, "_free", 5, importer) == 0 { return 0 }
+        return darwin-provider-symbol(DARWIN-UNWIND, name, len, importer)
+      }
       if idx == 0 { return darwin-provider-symbol(DARWIN-COMMONCRYPTO, name, len, importer) }
       if idx == DARWIN-APPLICATIONSERVICES { return darwin-provider-symbol(DARWIN-COREGRAPHICS, name, len, importer) }
       // Older apps bind this class in AppKit; the 10.12 SDK names Foundation.
@@ -222,7 +232,7 @@ fn darwin-load-provider(idx: Int) -> Int {
   if size < 4096 || size > limit || (size & 4095) != 0 { return 0 }
   if memcmp(page, "SPDYLIB1", 8) != 0 || load32(page + 8) >= 4096 || load32(page + 12) > 128 { return 0 }
   if idx == DARWIN-UNWIND {
-    if size < 8192 || load32(page + 4088) != size || memcmp(page + 4092, "UNW1", 4) != 0 { return 0 }
+    if size < 8192 || load32(page + 4088) != size || darwin-li-name(page + 4092, 4, "UNW1 UNW2") == 0 { return 0 }
     if darwin-provider-symbol(0, "__dyld_find_unwind_sections", 27, 0) == 0 { return 0 }
   }
   if idx == 0 {

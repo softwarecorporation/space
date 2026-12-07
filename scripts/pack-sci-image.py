@@ -401,7 +401,7 @@ for spec in args.specs:
                     start >= 4096 or count != 1 or name > 4068 or symbol is None or
                     not blob.startswith(symbol, name) or entry >= 4088):
                 raise SystemExit(f"invalid Foundation XML parser: {source}")
-        if kind == 44 and (len(blob) < 8192 or blob[4092:4096] != b'UNW1' or
+        if kind == 44 and (len(blob) < 8192 or blob[4092:4096] not in (b'UNW1', b'UNW2') or
                            struct.unpack_from('<I', blob, 4088)[0] != len(blob)):
             raise SystemExit(f"invalid Darwin unwinder: {source}")
     elif len(blob) < 32 or struct.unpack_from("<Q", blob)[0] not in (SCI_MAGIC, SCI_MAGIC_V2):

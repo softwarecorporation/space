@@ -510,7 +510,7 @@ and initializes an empty array. Lookups 58 and 59 resolve Foundation's
 `NSAssertionHandler` and `NSBundle` classes. The [assertion handler client](../fixtures/darwin-assertion-handler/)
 gets the same default handler on the single guest thread. Both failure methods
 write a bounded formatted description through guest stderr and exit 127;
-there is no Objective-C exception unwinding or per-thread handler override.
+these Foundation methods do not throw and there is no per-thread handler override.
 Lookup 60 resolves Foundation's `NSByteCountFormatter`. Sparkle allocates
 this class, sets `zeroPadsFractionDigits` and sends `stringFromByteCount:`.
 The [SDK client](../fixtures/darwin-byte-count/) runs those sends in guest
@@ -544,8 +544,8 @@ recovery. Lookup 66 resolves `NSException` in CoreFoundation (ordinal 13).
 Sparkle uses `+[NSException raise:format:]`. The [SDK exception client](../fixtures/darwin-exception/)
 reads distinct exceptions' names, reasons and user info, then tests the
 formatted raise in a separate activation. Space writes the reason through
-guest stderr and exits 127; there is no Objective-C catch, unwinding or
-stack trace. Lookup 67 resolves `NSFileHandle` in Foundation (ordinal 2).
+guest stderr and exits 127; Foundation's formatted raise does not call
+`objc_exception_throw` or generate a stack trace. Lookup 67 resolves `NSFileHandle` in Foundation (ordinal 2).
 Sparkle requests standard output, standard error and a read handle for a path.
 The [SDK client](../fixtures/darwin-file-handle/) uses the returned descriptors
 to write to both streams and independently read two opens of a selected file.
@@ -814,8 +814,10 @@ reads all 256 byte classifications and both case maps and prints `1a41125f2148b6
 It does not require a locale service, syscall or mutable process locale.
 Lookups 120 and 121 bind the global and stack block classes. With the optional
 guest libunwind, lookup 122 (`__Unwind_Resume`, libSystem ordinal 11) resolves.
-Sparkle then stops at lookup 127, `___objc_personality_v0` from libobjc
-(ordinal 10), before Spectacle enters. Without verified packaging the guest
+With the Objective-C language runtime in `UNW2`, Sparkle binds lookup 127,
+`___objc_personality_v0`, from libobjc (ordinal 10). The first unresolved
+import is now lookup 128, `___sprintf_chk`, from libSystem (ordinal 11),
+still before Spectacle enters. Without verified packaging the guest
 still refuses the signed framework.
 
 Both release images import `___objc_personality_v0` and carry compact unwind
@@ -830,8 +832,16 @@ binary prints `sSiChbKe` and exits 0 on Space and macOS 27.2: search selects
 the outer catch, the inner cleanup runs once, and `_Unwind_Resume` delivers
 the original exception to that catch. Space uses standalone LLVM libunwind
 18.1.8 in the guest; the client supplies its own personality and catch hooks.
-This demonstrates stack unwinding, not Objective-C catch matching or general
-C++ exception support.
+That client tests the unwinder, not language-level type matching.
+
+An [Objective-C SDK client](../fixtures/darwin-objc-catch/) instead uses the
+system throw, personality, begin/end catch and rethrow imports. On Space and
+macOS 27.2 it prints `1F2IBSZ` and exits 0. A second exception is thrown and
+caught by `id` during the first exception's `@finally`; the rethrow then skips
+a sibling class and delivers the original object to its superclass catch.
+The thrown objects stay retained while needed and both balances return to zero.
+The guest language runtime uses the existing Objective-C type matcher and
+does not implement C++ interoperability or change Foundation's raise methods.
 
 On Space and macOS 27.2, the same [SDK client](../fixtures/darwin-security/)
 read Spectacle's executable and Sparkle's dylib as separate files. It copied

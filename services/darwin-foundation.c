@@ -1777,7 +1777,7 @@ void foundation_assert_function(void *self, void *cmd, void *function, void *fil
     va_start(args, format);
     write_description(format, args);
     va_end(args);
-    foundation_unsupported(); /* no guest Objective-C exception unwinder yet */
+    foundation_unsupported(); /* Assertion handlers report the failure but do not construct an exception. */
 }
 
 void foundation_assert_method(void *self, void *cmd, void *method, void *object,

@@ -43,7 +43,7 @@ def uleb(value):
 
 def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
           weak_nlist=False, symbol_flags=0, unresolved=False, weak_then_strong=False,
-          dylib=False, bad_addend=False, missing_done=False, locals=0):
+          dylib=False, bad_addend=0, missing_done=False, locals=0):
     base = 0 if dylib else VA
     data_segment = bytes([0x71 if dylib else 0x72])
     commands = bytearray(32)
@@ -106,7 +106,7 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
             # A canonical backwards regular delta from byte 8 back to slot 0.
             record = data_segment + b'\x08\x80' + uleb(2**64 - 8)
         if last:
-            record += b'\x60' + bytes([1 if bad_addend else 0])
+            record += b'\x60' + bytes([bad_addend])
         flags = symbol_flags if last else int(first_weak)
         bind_symbol = name(0) if i == hole else symbol
         record += bytes([0x40 | flags]) + bind_symbol + b'\x20' + uleb(lib) + b'\x90'
@@ -151,6 +151,8 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
                   else f'missing import {hole}' if hole is not None else 'weak to strong' if weak_then_strong
                   else 'resolved weak import' if weak_nlist else 'strong imports')
     expected = [EMPTY if preflight or (last_unbound and i == n-1) else stub(i, dylib) for i in range(n)]
+    if last_unbound and n % 2:  # The last regular bind failed before any lazy bind ran.
+        expected[1::2] = [EMPTY] * (n // 2)
     actual = struct.unpack_from(f'<{n}Q', frames, PAGE)
     assert tuple(expected) == actual, (reason, n, next(i for i in range(n) if actual[i] != expected[i]))
     assert frames[:PAGE] == b'\xa5' * PAGE and frames[PAGE+n*8:] == b'\xa5' * (2*PAGE-n*8)
@@ -242,7 +244,8 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
         for weak in (False, True):
             check(bind, frames, seen, 204, unresolved=True, weak_nlist=weak,
                   symbol_flags=int(weak), dylib=dylib)
-        check(bind, frames, seen, 32, bad_addend=True, dylib=dylib)
+        check(bind, frames, seen, 32, bad_addend=1, dylib=dylib)
+        check(bind, frames, seen, 33, bad_addend=16, dylib=dylib)  # regular bind, not the ObjC vtable
         check(bind, frames, seen, 32, missing_done=True, dylib=dylib)
         check(bind, frames, seen, 204, dylib=dylib)
         for target, accepted in ((0, True), (PAGE, False), (3*PAGE - 1, True),

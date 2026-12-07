@@ -1150,6 +1150,21 @@ sed -n '/^space> darwinrun exception check$/,/^space> halt$/p' "$SERIAL_LOG" | c
   'space> darwinrun exception check' 'NSException: PASS' 'darwin: process exit 0' 'space> halt')
 echo 'PASS: exception objects preserve name, reason and user info; formatted raise terminates only the guest'
 
+catch_fixture="$SPACE_DIR/fixtures/darwin-objc-catch"
+run_linked objc-catch-missing "$catch_fixture/catch.macho" 'darwinrun catch\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun catch$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun catch' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+if [[ -n ${LIBUNWIND_DIR:-} ]]; then
+  run_linked objc-catch "$catch_fixture/catch.macho" 'darwinrun catch\ndarwinrun catch\n' \
+    "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "44:$BUILD_DIR/unwind.bin"
+  sed -n '/^space> darwinrun catch$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+    for _ in 1 2; do
+      echo 'space> darwinrun catch'; cat "$catch_fixture/expected.txt"; echo 'darwin: process exit 0'
+    done
+    echo 'space> halt')
+  echo 'PASS: typed Objective-C catches, finally and rethrow match macOS twice'
+fi
+
 run_linked exception-class-mismatch "$SPACE_DIR/fixtures/darwin-exception/exception.macho" 'darwinrun exception match\n' \
   "$libsystem" "23:$BUILD_DIR/foundation-wrong-exception.bin" "24:$BUILD_DIR/libobjc.bin" "29:$BUILD_DIR/corefoundation.bin"
 sed -n '/^space> darwinrun exception match$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \

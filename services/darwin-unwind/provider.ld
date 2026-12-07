@@ -1,11 +1,13 @@
 ENTRY(provider_header)
 MEMORY { code (rx) : ORIGIN = 0x50123000, LENGTH = 256K }
+/* Synchronous guest thread, above argv storage and below errno. */
+space_objc_catch_top = 0x6000fff0;
 SECTIONS {
     .header : {
         KEEP(*(.provider))
         . = 4088;
         LONG(image_end - ORIGIN(code))
-        BYTE(0x55) BYTE(0x4e) BYTE(0x57) BYTE(0x31) /* UNW1 */
+        BYTE(0x55) BYTE(0x4e) BYTE(0x57) BYTE(0x32) /* UNW2 */
     } >code
     .text : { text_begin = .; *(.text .text.*) text_end = .; } >code
     .eh_frame (READONLY) : {

@@ -294,6 +294,9 @@ Domains are separate page-table trees. Two regimes exist today:
   Darwin exception unwinding also runs in the guest. The standalone libunwind
   provider reads guest frame tables and restores guest registers. The language
   personality chooses the cleanup or catch; no Space exception service is involved.
+  The Objective-C handler shares the unwinder's RX image but binds only through
+  libobjc. Its exception objects, catch stack and retain/release calls stay in
+  the throwing activation; the kernel never follows an exception chain.
   The read-only XAR library follows the same boundary. Decompression, XML
   parsing and table-of-contents checksum verification run in guest user mode;
   the Darwin personality supplies the selected immutable bundle files. Its

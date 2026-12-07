@@ -292,13 +292,23 @@ they require neither Security.framework nor an additional writable mapping.
 
 Darwin libunwind (44, bit 23) is an optional 2–64 page RX provider at
 `0x50123000`. Its `SPDYLIB1` header stores the exact file size at 4088 and
-`UNW1` at 4092. Its header exports jump to guest code in the remaining pages.
+`UNW1` or `UNW2` at 4092. Its header exports jump to guest code in the remaining pages.
 It requires libSystem's `__dyld_find_unwind_sections` export. Imports may name
 `/usr/lib/system/libunwind.dylib` directly or resolve `__Unwind_*` through
 libSystem's SDK re-export. Unwinding needs neither a writable library page
 nor a Space service. For a fixed-base executable, a nonlazy `INDIRECT_SYMBOL_LOCAL`
 slot can point to its own personality routine: the target must lie in an image
 segment other than `__LINKEDIT`. The slot does not resolve an external name.
+
+`UNW2` also contains the guest Objective-C exception routines. Only a libobjc
+ordinal can select those directory entries, and only with the bit-12 matcher
+and libSystem heap functions present. An import from libunwind or libSystem
+does not select them. For a compiler-emitted Objective-C type descriptor,
+regular bind permits `_objc_ehtype_vtable + 16` at the pinned libobjc address
+point; it does not allow offsets into arbitrary exports. The language runtime
+keeps its catch-stack head at `0x6000fff0`, one aligned word above the bounded
+argument strings and below `errno` in the cleared, per-launch stack. Exception
+records use the existing libSystem heap; neither library needs writable text.
 
 Foundation's optional marker at offset 988 selects a private XML parser
 (43, bit 22). `XFD1` requires `XML1` with the sole export `_space_xml_parse_v1`;

@@ -32,6 +32,7 @@ cxxflags=(-std=c++17 -fno-exceptions -fno-rtti -nostdinc++)
 "$cc" "${flags[@]}" "${cxxflags[@]}" -c src/libunwind.cpp -o cursor.o
 "$cc" "${flags[@]}" "${cxxflags[@]}" -c "$src/sections.cpp" -o sections.o
 "$cc" "${flags[@]}" -funwind-tables -c src/UnwindLevel1.c -o level1.o
+"$cc" "${flags[@]}" -funwind-tables -Wall -Wextra -Werror -c "$src/objc-eh.c" -o objc-eh.o
 for unit in src/{UnwindRegistersSave,UnwindRegistersRestore}.S "$src"/{runtime,provider}.S; do
     "$cc" "${flags[@]}" -c "$unit" -o "$(basename "$unit" .S).o"
 done
