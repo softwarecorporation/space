@@ -880,7 +880,14 @@ writes the number and editable fields in a supplied cell. Its signed-byte
 getter returns `0xffffff80` for `0x80`; its setter preserves the other three
 bytes of the word. The same guest process implementation switches from A32 to
 Thumb for `REV` and refuses a write into text, an out-of-range read and SVC.
-These are direct calls, **not** app entry, Objective-C message sends or a tap.
+
+The release's unchanged `-[ZBCell hit]` also runs. The test binds one data
+word, `_objc_msgSend`'s lazy pointer, to a Space-provided ARM implementation;
+the original stub, class metadata, selector references and method bodies are
+unchanged. The method increments an editable cell from 3 to 4, wraps 9 to 0,
+and leaves a locked 6 unchanged. The same call fails with the pointer unbound;
+a selector absent from the class also fails. The harness supplies the cell
+and calls the method directly: this is **not** app entry, a board or a tap.
 `darwinrun Sudoku` still refuses dynamic ARM Mach-O. Reusing this CPU for
 launch requires a checked ARM image and bindings from the Darwin personality;
 it does not require an iPhone kernel or a second instruction decoder.

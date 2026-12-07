@@ -7,10 +7,11 @@
 #include <string.h>
 #include <unistd.h>
 
-enum { data_base = 0x100000, stack_base = 0x200000, page = 4096 };
+enum { data_base = 0x100000, stack_base = 0x200000, page = 4096, max_regions = 16 };
 static arm_cpu_t cpu;
-static unsigned char text[65536], data[page], stack[page];
-static uint32_t base, length;
+static unsigned char image[65536], data[page], stack[page];
+static struct { uint32_t base, length, perm, offset; } regions[max_regions];
+static unsigned count;
 
 /* No guest VFP context in this probe. Do not simulate successful FP operations. */
 bool vfp_cpacr_permits(const arm_cpu_t *c) { (void)c; return false; }
@@ -25,19 +26,23 @@ static int contains(uint32_t a, unsigned n, uint32_t start, uint32_t size) {
     return n <= size && a >= start && a - start <= size - n;
 }
 
-static unsigned char *span(uint32_t a, unsigned n, int writing) {
-    if (contains(a, n, data_base, page)) return data + (a - data_base);
-    if (contains(a, n, stack_base, page)) return stack + (a - stack_base);
-    if (!writing && contains(a, n, base, length)) return text + (a - base);
+enum { rd = 1, wr = 2, ex = 4 };
+static unsigned char *span(uint32_t a, unsigned n, unsigned access) {
+    if (access != ex && contains(a, n, data_base, page)) return data + (a - data_base);
+    if (access != ex && contains(a, n, stack_base, page)) return stack + (a - stack_base);
+    for (unsigned i = 0; i < count; ++i) {
+        if ((regions[i].perm & access) && contains(a, n, regions[i].base, regions[i].length))
+            return image + regions[i].offset + (a - regions[i].base);
+    }
     deny(); return NULL;
 }
 
 #define BUS(bits) \
 static uint##bits##_t read##bits(void *ctx, uint32_t a) { \
-    (void)ctx; uint##bits##_t v; memcpy(&v, span(a, sizeof v, 0), sizeof v); return v; \
+    (void)ctx; uint##bits##_t v; memcpy(&v, span(a, sizeof v, rd), sizeof v); return v; \
 } \
 static void write##bits(void *ctx, uint32_t a, uint##bits##_t v) { \
-    (void)ctx; memcpy(span(a, sizeof v, 1), &v, sizeof v); \
+    (void)ctx; memcpy(span(a, sizeof v, wr), &v, sizeof v); \
 }
 BUS(8)
 BUS(16)
@@ -60,32 +65,45 @@ static void hex(char *s, uint32_t x) {
 int main(int argc, char **argv) {
     if (argc != 2) return 2;
     int fd = open(argv[1], O_RDONLY);
-    uint32_t h[9];
+    struct { uint32_t count, pc, r0, r1, r2, budget, result; } call;
     unsigned char trailing;
-    if (fd < 0 || !read_all(fd, h, sizeof h)) return 2;
-    base = h[0]; length = h[1];
-    if (!base || (base & 3) || !length || length > sizeof text || base >= data_base ||
-        length > data_base - base || h[6] != 0xffff0000 || h[7] == 0 || h[7] > 16384 ||
-        (h[8] & 3) || h[8] > page - 4 || !read_all(fd, text, length) ||
-        !read_all(fd, data, page) || read(fd, &trailing, 1) != 0 || close(fd)) return 2;
+    if (fd < 0 || !read_all(fd, &call, sizeof call) || !call.count || call.count > max_regions ||
+        !call.budget || call.budget > 16384 || (call.result & 3) || call.result > page - 4 ||
+        !read_all(fd, data, page)) return 2;
+    uint32_t used = 0;
+    for (; count < call.count; ++count) {
+        uint32_t header[3];
+        if (!read_all(fd, header, sizeof header)) return 2;
+        uint32_t base = header[0], len = header[1], perm = header[2];
+        if (!base || !len || base >= data_base || len > data_base - base || len > sizeof image - used ||
+            (perm != rd && perm != (rd | ex))) return 2;
+        for (unsigned i = 0; i < count; ++i)
+            if (base < regions[i].base + regions[i].length && regions[i].base < base + len) return 2;
+        if (!read_all(fd, image + used, len)) return 2;
+        regions[count].base = base; regions[count].length = len;
+        regions[count].perm = perm; regions[count].offset = used;
+        used += len;
+    }
+    if (read(fd, &trailing, 1) != 0 || close(fd)) return 2;
 
     const arm_bus_t bus = { .read8 = read8, .read16 = read16, .read32 = read32,
                             .write8 = write8, .write16 = write16, .write32 = write32 };
     arm_reset(&cpu, &bus);
     arm_set_mode(&cpu, ARM_MODE_USR);
-    if (h[2] & 1) cpu.cpsr |= ARM_CPSR_T;
-    cpu.r[15] = h[2] & ~1u;
-    cpu.r[14] = h[6]; cpu.r[13] = stack_base + page;
-    cpu.r[0] = h[3]; cpu.r[1] = h[4]; cpu.r[2] = h[5];
-    for (unsigned i = 0; i < h[7]; ++i) {
+    if (call.pc & 1) cpu.cpsr |= ARM_CPSR_T;
+    cpu.r[15] = call.pc & ~1u;
+    cpu.r[14] = 0xffff0000; cpu.r[13] = stack_base + page;
+    cpu.r[0] = call.r0; cpu.r[1] = call.r1; cpu.r[2] = call.r2;
+    for (unsigned i = 0; i < call.budget; ++i) {
         unsigned width = cpu.cpsr & ARM_CPSR_T ? 2 : 4;
-        if (!contains(cpu.r[15], width, base, length) || cpu.r[15] % width) deny();
+        if (cpu.r[15] % width) deny();
+        span(cpu.r[15], width, ex);
         if (arm_step(&cpu) != ARM_OK || (cpu.cpsr & ARM_CPSR_MODE_MASK) != ARM_MODE_USR) {
             puts("ARM exception"); return 1;
         }
-        if (cpu.r[15] == h[6]) {
+        if (cpu.r[15] == 0xffff0000) {
             char line[] = "return r0=00000000 data=00000000";
-            hex(line + 10, cpu.r[0]); hex(line + 24, read32(NULL, data_base + h[8]));
+            hex(line + 10, cpu.r[0]); hex(line + 24, read32(NULL, data_base + call.result));
             puts(line); return 0;
         }
     }

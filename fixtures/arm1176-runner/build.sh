@@ -17,3 +17,5 @@ done
 ld64.lld-19 -arch x86_64 -pie -dead_strip -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
     "$build"/*.o -lSystem -o "$out/runner.macho"
 cp "$build/LICENSE" "$out/S5LBox-LICENSE"
+clang-19 -target armv6-none-eabi -c "$here/../../services/darwin-armv6-msgsend.S" -o "$build/msg-send.o"
+llvm-objcopy-19 -O binary --only-section=.text "$build/msg-send.o" "$out/msg-send.bin"
