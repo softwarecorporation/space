@@ -60,6 +60,14 @@ The parser checks the index tables and serialized expression; the provider accep
 explicit requirements up to 1,024 bytes and does not synthesize implicit ones.
 The requirement owns its data. Releasing a parent does not invalidate a copied child.
 
+`SecRequirementCopyString` renders the stored expression into an independently
+owned CFString. It supports identifiers, `anchor apple generic`, AND/OR, and
+certificate fields (named or OID) with existence or equality tests. Operands are
+printable ASCII; output is at most 1,023 bytes and expressions at most 16 levels
+deep. Unsupported predicates, malformed expressions and insufficient space
+return an error without publishing partial text. The text describes a condition;
+the provider does not check whether the code satisfies it.
+
 `SecCodeCopySigningInformation` with default flags returns a Foundation dictionary
 with the executable NSURL and, for signed files, the primary CodeDirectory's
 identifier (1–255 ASCII bytes). An unsigned file returns a dictionary without

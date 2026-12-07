@@ -10,6 +10,11 @@ int designated_read(int fd, uint32_t size,
                     int (*read_at)(int fd, uint32_t off, void *out, uint32_t n),
                     uint8_t *out, uint32_t cap, uint32_t *n);
 
+/* Renders one serialized expression Requirement without evaluating it. Input
+   and output must not overlap. On success out holds NUL-terminated text; on
+   failure out is empty if capacity permits. Unknown renderings are refused. */
+int designated_text(const uint8_t *blob, uint32_t size, char *out, uint32_t capacity);
+
 /* Copies the primary CodeDirectory identifier (1..255 bytes plus NUL), or
    leaves identifier unchanged on error. Same stable-file callback as above.
    The identifier is unverified metadata, not evidence of signer or trust. */

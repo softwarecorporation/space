@@ -112,13 +112,16 @@ static int take(struct cursor *c, uint32_t n)
     return 1;
 }
 
-static int data_operand(struct cursor *c)
+static int read_data(struct cursor *c, struct cursor *data)
 {
     if (c->left < 4) return 0;
     uint32_t n = be(c->p);
     take(c, 4);
+    if (data) *data = (struct cursor){c->p, n};
     return take(c, n) && take(c, (0u - n) & 3u);
 }
+
+static int data_operand(struct cursor *c) { return read_data(c, 0); }
 
 static int match_operand(struct cursor *c)
 {
@@ -169,6 +172,171 @@ static int expression(struct cursor c)
         }
     }
     return c.left ? bad_req : 0;
+}
+
+/* Text rendering is deliberately narrower than structural validation above.
+   Spellings, quoting and precedence follow Apple's reqdumper.cpp. */
+struct writer { char *p; uint32_t left; };
+
+static void put_char(struct writer *w, char ch)
+{
+    if (w->left) {
+        *w->p++ = ch;
+        --w->left;
+    }
+}
+
+static void put_text(struct writer *w, const char *s)
+{
+    while (*s) put_char(w, *s++);
+}
+
+static unsigned put_number(struct writer *w, uint32_t n)
+{
+    char digits[10];
+    unsigned count = 0;
+    do {
+        digits[count++] = (char)('0' + n % 10);
+    } while ((n /= 10) != 0);
+    for (unsigned i = count; i; --i) put_char(w, digits[i - 1]);
+    return count;
+}
+
+static int keyword(struct cursor data)
+{
+    /* RequirementKeywords.h. An empty operand is quoted too. */
+    static const char words[] = "guest\0host\0designated\0library\0plugin\0or\0and\0"
+        "always\0true\0never\0false\0identifier\0cdhash\0platform\0notarized\0legacy\0"
+        "anchor\0apple\0generic\0certificate\0cert\0trusted\0info\0entitlement\0"
+        "exists\0absent\0leaf\0root\0timestamp\0";
+    for (const char *s = words; *s; ) {
+        uint32_t i = 0;
+        while (i < data.left && s[i] && s[i] == data.p[i]) ++i;
+        if (i == data.left && !s[i]) return 1;
+        while (*s++) {}
+    }
+    return !data.left;
+}
+
+static int put_data(struct writer *w, struct cursor data, int allow_dot)
+{
+    int quoted = 0;
+    for (uint32_t i = 0; i < data.left; ++i) {
+        uint8_t b = data.p[i];
+        if (b < ' ' || b > '~') return unsupported;
+        if (!((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') ||
+              (i && b >= '0' && b <= '9') || (allow_dot && b == '.'))) quoted = 1;
+    }
+    if (!quoted) quoted = keyword(data);
+    /* Apple's simple-token printf buffer is 256 bytes. Never emit a prefix. */
+    if (!quoted && data.left > 255) return unsupported;
+    if (quoted) put_char(w, '"');
+    for (uint32_t i = 0; i < data.left; ++i) {
+        if (data.p[i] == '"' || data.p[i] == '\\') put_char(w, '\\');
+        put_char(w, (char)data.p[i]);
+    }
+    if (quoted) put_char(w, '"');
+    return 0;
+}
+
+static int put_oid(struct writer *w, struct cursor oid)
+{
+    if (!oid.left) return bad_req;
+    unsigned length = 0;
+    for (int first = 1; oid.left; first = 0) {
+        uint32_t arc = 0;
+        if (*oid.p == 0x80) return bad_req; /* nonminimal base-128 */
+        uint8_t b;
+        do {
+            if (!oid.left) return bad_req;
+            b = *oid.p;
+            take(&oid, 1);
+            if (arc > UINT32_MAX >> 7) return unsupported;
+            arc = arc << 7 | (b & 127u);
+        } while (b & 128);
+        if (first) {
+            uint32_t root = arc < 80 ? arc / 40 : 2;
+            arc -= root * 40;
+            /* CssmData::toOid uses a 10-byte buffer for the first two arcs. */
+            if (arc > 9999999) return unsupported;
+            length = put_number(w, root);
+        }
+        put_char(w, '.');
+        length += 1 + put_number(w, arc);
+        if (length > 255 - 6) return unsupported; /* "field." plus OID */
+    }
+    return 0;
+}
+
+enum { text_depth = 16, op_ident = 2, op_and = 6, op_or = 7, op_cert_field = 11,
+       op_cert_generic = 14, op_apple_generic = 15 };
+
+static int render(struct cursor *c, struct writer *w, uint32_t parent, unsigned depth)
+{
+    if (depth > text_depth) return unsupported;
+    if (c->left < 4) return bad_req;
+    uint32_t op = be(c->p);
+    take(c, 4);
+    struct cursor data;
+    switch (op) {
+    case op_and: case op_or: {
+        int group = op == op_or && parent == op_and;
+        if (group) put_char(w, '(');
+        int status = render(c, w, op, depth + 1);
+        if (status) return status;
+        put_text(w, op == op_and ? " and " : " or ");
+        status = render(c, w, op, depth + 1);
+        if (group) put_char(w, ')');
+        return status;
+    }
+    case op_apple_generic:
+        put_text(w, "anchor apple generic");
+        return 0;
+    case op_ident:
+        if (!read_data(c, &data)) return bad_req;
+        put_text(w, "identifier ");
+        return put_data(w, data, 0);
+    case op_cert_field: case op_cert_generic: {
+        if (c->left < 4) return bad_req;
+        uint32_t slot = be(c->p);
+        take(c, 4);
+        put_text(w, "certificate ");
+        if (slot == 0) put_text(w, "leaf");
+        else if (slot == UINT32_MAX) put_text(w, "root");
+        else if (slot >> 31) { put_char(w, '-'); put_number(w, 0u - slot); }
+        else put_number(w, slot);
+        if (!read_data(c, &data)) return bad_req;
+        put_text(w, op == op_cert_generic ? "[field." : "[");
+        int status = op == op_cert_generic ? put_oid(w, data) : put_data(w, data, 1);
+        if (status) return status;
+        if (c->left < 4) return bad_req;
+        uint32_t match = be(c->p);
+        take(c, 4);
+        if (match == 0) { put_text(w, "] /* exists */"); return 0; }
+        if (match != 1) return unsupported;
+        if (!read_data(c, &data)) return bad_req;
+        put_text(w, "] = ");
+        return put_data(w, data, 0);
+    }
+    default: return unsupported;
+    }
+}
+
+int designated_text(const uint8_t *blob, uint32_t size, char *out, uint32_t capacity)
+{
+    if (!out) return missing_arg;
+    if (capacity) *out = 0;
+    if (!blob) return missing_arg;
+    if (size < 12 || be(blob) != REQUIREMENT || be(blob + 4) != size) return bad_req;
+    if (size > max_requirement || be(blob + 8) != 1) return unsupported;
+    struct cursor c = {blob + 12, size - 12};
+    struct writer w = {out, capacity};
+    int status = render(&c, &w, 0, 1);
+    if (!status && c.left) status = bad_req;
+    if (!status && !w.left) status = small_buffer;
+    if (!status) *w.p = 0;
+    else if (capacity) *out = 0;
+    return status;
 }
 
 int designated_read(int fd, uint32_t size, int (*read_at)(int, uint32_t, void *, uint32_t),

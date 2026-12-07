@@ -115,6 +115,27 @@ int SecRequirementCopyData(const struct slot *s, uint32_t flags, const void **ou
     return 0;
 }
 
+int SecRequirementCopyString(const struct slot *s, uint32_t flags, const void **out)
+{
+    if (flags) return cs_invalid_flags;
+    if (!out || !s) return cs_required;
+    if (!live_slot(s, requirement_tag)) return cs_invalid_ref;
+    long (*size)(const void *) = CF(CFDataGetLength);
+    const uint8_t *(*bytes)(const void *) = CF(CFDataGetBytePtr);
+    const void *(*string)(const void *, const char *, uint32_t) = CF(CFStringCreateWithCString);
+    if (!size || !bytes || !string) return cs_unsupported;
+    const void *data = s->values[0];
+    long n = size(data);
+    if (n <= 0 || n > 1024) return cs_invalid_ref;
+    char text[1024];
+    int rc = designated_text(bytes(data), (uint32_t)n, text, sizeof text);
+    if (rc) return rc;
+    const void *result = string(NULL, text, 0x08000100);
+    if (!result) return sec_allocate;
+    *out = result;
+    return 0;
+}
+
 extern const void *const kSecCodeInfoIdentifier, *const kSecCodeInfoMainExecutable;
 extern const char alloc_sel[], init_pairs_sel[];
 

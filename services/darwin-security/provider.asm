@@ -24,6 +24,7 @@ exports:
     entry SecCodeCopyDesignatedRequirement
     entry SecRequirementGetTypeID
     entry SecRequirementCopyData
+    entry SecRequirementCopyString
     entry SecCodeCopySigningInformation
     entry kSecCodeInfoIdentifier
     entry kSecCodeInfoMainExecutable
@@ -52,6 +53,7 @@ function SecStaticCodeGetTypeID
 function SecCodeCopyDesignatedRequirement
 function SecRequirementGetTypeID
 function SecRequirementCopyData
+function SecRequirementCopyString
 function SecCodeCopySigningInformation
 function SecItemImport
 function SecItemExport

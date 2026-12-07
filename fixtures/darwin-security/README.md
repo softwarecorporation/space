@@ -53,7 +53,7 @@ from libSystem. It does not import or implement a helper tool.
 Both denial checks start with non-null output pointers. The stale-reference
 checks happen before any new allocation; they do not test identity after reuse.
 
-## Designated requirement bytes
+## Designated requirement bytes and text
 
 `code-requirement.macho` reads signing metadata for a Mach-O at an absolute
 `PATH`. It never runs or modifies that executable and makes no trust decision.
@@ -62,6 +62,7 @@ Each successful invocation prints one line and exits 0:
 | Arguments | Expected result | Success line |
 | --- | --- | --- |
 | `signed PATH EXPECTED` | `SecRequirementCopyData` returns exactly the bytes of the independent binary requirement at `EXPECTED`. The client reads the file through `open`/`read` and requires EOF after the last matching byte. | `Security code requirement signed: PASS` |
+| `text ABS_CODE ABS_TEXT_FILE` | `SecRequirementCopyString` with default flags returns a CFString. After releasing the requirement, the client compares the string's UTF-8 byte length and every byte with `ABS_TEXT_FILE`. Both paths must be absolute; the file contains the requirement expression with no trailing newline. | `Security requirement text: PASS` |
 | `unsigned PATH` | Static-code creation succeeds; `SecCodeCopyDesignatedRequirement` returns `errSecCSUnsigned` and leaves its non-null output sentinel unchanged. | `Security code requirement unsigned: PASS` |
 | `missing PATH` | `SecStaticCodeCreateWithPath` returns a non-success status and leaves its non-null output sentinel unchanged. | `Security code requirement missing: PASS` |
 
@@ -73,11 +74,15 @@ requirement, then releases the requirement before reading the data. Each Securit
 object must retain its identity across `CFRetain` and remain usable after balancing
 that retain. The two Security type IDs must be nonzero, distinct from each other
 and from CFData's, and must match the objects' `CFGetTypeID` values.
+In `text` mode the result's type ID must match the nonzero `CFGetTypeID` of an
+independent string created with `CFStringCreateWithCString`.
 
 Exit 64 means incorrect arguments. Exits 1–3 indicate a URL/static-code creation
 or output error, 4 a static-code type or retain error, 5 a wrong unsigned result,
-6 a requirement copy/type/retain error, 7 a data copy/type error, 8 a read or
-comparison failure, and 9 a failed `puts`.
+6 a requirement copy/type/retain error, 7 a data copy/type error, 8 a binary
+read or comparison failure, and 9 a failed `puts`. In `text` mode, exit 10 means
+the string copy or type check failed; exit 11 means the UTF-8 comparison failed
+or the expected file could not be read.
 
 ### Prepare the explicitly signed resource on macOS
 
@@ -96,6 +101,8 @@ codesign -s - -f --timestamp=none --identifier org.space.RequirementProbe \
     -r '=designated => identifier "org.space.RequirementProbe"' "$work/TestCode"
 csreq -r '=identifier "org.space.RequirementProbe"' -b "$work/TestDR"
 "$fixture/code-requirement.macho" signed "$work/TestCode" "$work/TestDR"
+printf '%s' 'identifier "org.space.RequirementProbe"' > "$work/TestText"
+"$fixture/code-requirement.macho" text "$work/TestCode" "$work/TestText"
 "$fixture/code-requirement.macho" unsigned "$fixture/authorization.macho"
 "$fixture/code-requirement.macho" missing "$work/does-not-exist"
 ```
@@ -104,6 +111,8 @@ Use `TestCode` and `TestDR` together as the guest inputs. The `=` in `csreq -r`
 introduces literal requirement source rather than a path to a requirement file.
 For a comparison control, append one byte to a copy of `TestDR`: the
 same signed invocation with that file must exit 8 without a success marker.
+Appending a newline to a copy of `TestText` must likewise make `text` exit 11
+without a success marker.
 
 ## Signing information (flags zero)
 
@@ -236,7 +245,7 @@ The rebuild compares all five x86_64 PIEs byte-for-byte against the fixtures:
 | --- | ---: | --- |
 | `digest.macho` | 13,632 | `6d3ae3d27d896bd0b2ab06d9b6a50f66309e279cc84b8bcde2856b8777a55439` |
 | `authorization.macho` | 12,880 | `a1cb6999995c577e6abc40b2f1031ff6945930cac90ab57fa18b2eedf9a035de` |
-| `code-requirement.macho` | 14,144 | `94392f7fd2f8c63ad00da4327abb373103a0ac9eb6adfac91204f69b9b5b6ba9` |
+| `code-requirement.macho` | 18,504 | `775f408ae9a549017b63fa25882e6f03d03bd9a259cccd0f38b6c64c45296f74` |
 | `signing-info.macho` | 14,184 | `f9557db2b323135c06b260f1e19c1b4796c60941c3eb483ef9b4e3251098d7c8` |
 | `key-import.macho` | 13,680 | `fd8667e8d5ac4e4b2458eb1a8b946bb6b0f3fdc58495e534eaa68c1dd07685ad` |
 

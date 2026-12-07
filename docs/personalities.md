@@ -771,7 +771,14 @@ imports Spectacle's 1,178-byte PEM public key into a one-element CFArray,
 retains the key past array release and exports its 830-byte DER encoding.
 The bytes match OpenSSL; the DSA block size is 256 bytes. This imports
 public key material in memory, not into a keychain, and does not verify an update.
-Lookup 108 stops at `_SecRequirementCopyString` in Sparkle's code-signature comparison.
+Lookup 108 resolves `_SecRequirementCopyString`. The SDK client released each
+requirement before comparing the returned text with macOS `codesign -d -r-`.
+On Space and macOS it matched all 310 bytes for Spectacle and 308 for Sparkle,
+including the parentheses around the alternative certificate clauses. Changing
+one character in the expected certificate OU made the comparison fail on both.
+Lookup 109 stops at `_SecStaticCodeCheckValidityWithErrors`. Sparkle uses this
+call to validate code across architectures, optionally against the old app's
+requirement. Rendering the requirement does not establish that it is satisfied.
 Spectacle does not reach app entry. Default packaging still refuses the signed framework.
 
 On Space and macOS 27.2, the same [SDK client](../fixtures/darwin-security/)

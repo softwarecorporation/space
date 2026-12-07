@@ -1210,15 +1210,18 @@ if [[ -n ${MBEDTLS_DIR:-} ]]; then
   security="$SPACE_DIR/fixtures/darwin-security"
   cp "$security/code-requirement.macho" "$bundle/Contents/MacOS/Reader"
   cp "$security"/{TestCode,TestDR,authorization.macho} "$bundle/Contents/Resources/"
+  printf '%s' 'identifier "org.space.RequirementProbe"' > "$bundle/Contents/Resources/Text"
+  printf '%s' 'identifier "org.space.RequirementProbX"' > "$bundle/Contents/Resources/Changed"
   run_linked code-requirement "$bundle" \
-    "darwinrun cs signed $resources/TestCode $resources/TestDR\ndarwinrun cs unsigned $resources/authorization.macho\ndarwinrun cs missing $resources/Omitted\n" \
+    "darwinrun cs signed $resources/TestCode $resources/TestDR\ndarwinrun cs unsigned $resources/authorization.macho\ndarwinrun cs missing $resources/Omitted\ndarwinrun cs text $resources/TestCode $resources/Text\ndarwinrun cs text $resources/TestCode $resources/Changed\n" \
     "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "39:$BUILD_DIR/security.bin" \
-    --bundle-resource TestCode --bundle-resource TestDR --bundle-resource authorization.macho
-  grep -E '^Security code requirement |^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    --bundle-resource TestCode --bundle-resource TestDR --bundle-resource authorization.macho --bundle-resource Text --bundle-resource Changed
+  grep -E '^Security (code requirement |requirement text:)|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
     'Security code requirement signed: PASS' 'darwin: process exit 0' \
     'Security code requirement unsigned: PASS' 'darwin: process exit 0' \
-    'Security code requirement missing: PASS' 'darwin: process exit 0')
-  echo 'PASS: copied designated requirement matches csreq bytes; unsigned file and unselected sibling return no requirement'
+    'Security code requirement missing: PASS' 'darwin: process exit 0' \
+    'Security requirement text: PASS' 'darwin: process exit 0' 'darwin: process exit 11')
+  echo 'PASS: copied designated requirement matches csreq bytes and text; changed text, unsigned file and unselected sibling distinguished'
 
   cp "$security/signing-info.macho" "$bundle/Contents/MacOS/Reader"
   good_id="darwinrun cs signed $resources/TestCode org.space.RequirementProbe"
