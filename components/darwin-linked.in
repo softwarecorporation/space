@@ -10,6 +10,7 @@ import "darwin-arm.in"
 const DARWIN-APP-BASE = 0x100000000
 const DARWIN-APP-SPAN = 0x2000000
 const DARWIN-LIB-VA = 0x50000000
+const DARWIN-RUNE-VA = 0x50121000
 const DARWIN-PATH-VA = 0x4ffff000 // read-only page immediately before libSystem
 const DARWIN-COREGRAPHICS = 1
 const DARWIN-FOUNDATION = 2
@@ -46,11 +47,11 @@ var darwin-library-va: [Int] = [
   0x50000000, 0x50001000, 0x50002000, 0x50003000, 0x50004000, 0x50005000,
   0x50006000, 0x500d0000, 0x50008000, 0x50009000, 0x5000a000, 0x5000b000,
   0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000, 0x500be000, 0x500bf000, 0x500c0000, 0x50100000]
-var darwin-library-pages: [Int] = [2,1,16,2,16,0,1,16,0,1,0,1,64,1,1,16,64,16,16,1,1,16,32]
+var darwin-library-pages: [Int] = [3,1,16,2,16,0,1,16,0,1,0,1,64,1,1,16,64,16,16,1,1,16,32]
 
 fn darwin-provider-body-va(idx: Int) -> Int {
   // Keep the adjacent Foundation, libobjc, AppKit and private instance pages intact.
-  if idx == 0 { return 0x50121000 }
+  if idx == 0 { return DARWIN-RUNE-VA + 4096 }
   if idx == DARWIN-FOUNDATION { return 0x500e0000 }
   if idx == DARWIN-LIBOBJC { return 0x50120000 }
   if idx == DARWIN-APPKIT { return 0x500f0000 }
@@ -187,7 +188,7 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
         }
       }
       if idx == 0 && darwin-li-name(name, len, "__DefaultRuneLocale") != 0 {
-        if i == 0 && target == 4096 && load32(darwin-provider-rows + 12) == 8192 { return darwin-provider-body-va(idx) }
+        if i == 0 && target >= 4096 && target == load32(darwin-provider-rows + 12) - 4096 { return DARWIN-RUNE-VA }
         return 0
       }
       if target < 4096 { return va + target }
@@ -221,9 +222,10 @@ fn darwin-load-provider(idx: Int) -> Int {
   if idx == 0 {
     let count = load32(page + 12)
     let off = load32(page + 16)
-    if count != 0 && load32(page + 20) == 4096 {
-      if size != 8192 || off < 16 + count * 8 || off > 4076 || memcmp(page + off, "__DefaultRuneLocale", 20) != 0 { return 0 }
-      if memcmp(page + 4096, "RuneMagA", 8) != 0 { return 0 }
+    let locale = load32(page + 20)
+    if count != 0 && (locale == 4096 || locale == 8192) {
+      if size != locale + 4096 || off < 16 + count * 8 || off > 4076 || memcmp(page + off, "__DefaultRuneLocale", 20) != 0 { return 0 }
+      if memcmp(page + locale, "RuneMagA", 8) != 0 { return 0 }
     } else if size != 4096 { return 0 }
   }
   if idx == DARWIN-LIBOBJC {
@@ -444,8 +446,13 @@ fn darwin-app-byte(va: Int) -> Int {
       let offset = va - darwin-library-va[idx]
       if load64(row) != 0 {
         if offset >= 0 && offset < 4096 { return load64(row) + offset }
+        let end = load32(row + 12)
+        if idx == 0 && end > 4096 {
+          end = end - 4096
+          if va >= DARWIN-RUNE-VA && va < DARWIN-RUNE-VA + 4096 { return load64(row) + end + (va - DARWIN-RUNE-VA) }
+        }
         let body = va - darwin-provider-body-va(idx)
-        if body >= 0 && body + 4096 < load32(row + 12) { return load64(row) + 4096 + body }
+        if body >= 0 && body + 4096 < end { return load64(row) + 4096 + body }
       }
     }
     return 0
@@ -647,7 +654,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
         domain-map-user-code(domain, va, page)
         for i in 1..(load32(row + 12) / 4096) {
           let addr = darwin-provider-body-va(idx) + (i - 1) * 4096
-          if idx == 0 { domain-map-user-readonly(domain, addr, page + i * 4096) }
+          if idx == 0 && (i + 1) * 4096 == load32(row + 12) { domain-map-user-readonly(domain, DARWIN-RUNE-VA, page + i * 4096) }
           else { domain-map-user-code(domain, addr, page + i * 4096) }
         }
         let slot = 0

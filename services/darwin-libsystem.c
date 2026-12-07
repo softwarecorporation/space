@@ -1,6 +1,7 @@
 /* Guest libSystem, Darwin x86_64, one synchronous activation. */
 #include <stdint.h>
 #include <stddef.h>
+#include "darwin-macho64.h"
 
 extern void *copy(void *, const void *, size_t), *fill(void *, int, size_t);
 extern void fatal(void) __attribute__((noreturn));
@@ -9,6 +10,45 @@ extern const char global_block_class[] __attribute__((visibility("hidden"))),
                   stack_block_class[] __attribute__((visibility("hidden"))),
                   heap_block_class[] __attribute__((visibility("hidden")));
 
+struct unwind_sections { uintptr_t header, dwarf, dwarf_size, compact, compact_size; };
+extern int string_compare(const char *, const char *);
+
+/* The loader has validated the immutable command and section extents. */
+_Bool guest_find_unwind_sections(uintptr_t pc, struct unwind_sections *out)
+{
+    uintptr_t header = 0x100000000ul, slide = 0;
+    if (pc < header) {
+        header = slide = *(const uint32_t *)0x4fffffec; /* selected dylib, or zero */
+        if (!header) return 0;
+    }
+    const struct segment_command64 *text = NULL;
+    int found = 0;
+    const char *p = (const char *)(header + 32);
+    for (uint32_t n = ((const uint32_t *)header)[4]; n; --n) {
+        const struct segment_command64 *s = (const void *)p;
+        if (s->cmd == 0x19) {
+            if (s->initprot == 5) text = s;
+            /* PAGEZERO has no mapping. Bundled dylibs also omit LINKEDIT (R). */
+            if (s->initprot && !(slide && s->initprot == 1) &&
+                pc - slide - s->va < s->vm_size) found = 1;
+        }
+        p += s->size;
+    }
+    if (!found) return 0;
+    *out = (struct unwind_sections){.header = header};
+    const struct section64 *s = (const void *)(text + 1);
+    for (uint32_t i = 0; i < text->sections; ++i, ++s) {
+        if (!string_compare(s->name, "__eh_frame")) {
+            out->dwarf = slide + s->va; out->dwarf_size = s->size;
+        } else if (!string_compare(s->name, "__unwind_info")) {
+            out->compact = slide + s->va; out->compact_size = s->size;
+        }
+    }
+    return 1;
+}
+
+/* Keep the original C exports callable directly from the header directory. */
+#pragma clang section text=".provider"
 static unsigned digit(unsigned char c)
 {
     if (c >= '0' && c <= '9') return c - '0';

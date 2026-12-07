@@ -816,6 +816,15 @@ Lookups 120 and 121 bind the global and stack block classes. The next unresolved
 import is lookup 122, `__Unwind_Resume`, still before Spectacle entry. Default
 packaging still refuses the signed framework.
 
+Both release images import `___objc_personality_v0` and carry compact unwind
+tables; Sparkle also carries DWARF frame records. LibSystem now supplies the
+dyld query used to find those tables, `_dyld_find_unwind_sections`. It reads
+the mapped Mach-O headers in guest memory. On Space and macOS the same
+[SDK client](../fixtures/darwin-unwind-sections/) finds both tables for its
+own PC, only compact unwind for its relocated framework, and no image for a
+stack address. Table discovery does not walk a frame, run a cleanup, or
+resume an exception. Neither exception import is supplied by this query.
+
 On Space and macOS 27.2, the same [SDK client](../fixtures/darwin-security/)
 read Spectacle's executable and Sparkle's dylib as separate files. It copied
 their explicit designated requirements (204 and 200 bytes) after releasing

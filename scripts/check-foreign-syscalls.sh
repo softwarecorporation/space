@@ -344,10 +344,15 @@ sed -n '/^space> darwinrun rune$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
   done
   echo 'space> halt')
 echo 'PASS: libSystem default rune locale matches all 256 byte classes, values, case maps and the ABI fingerprint on both launches'
-head -c 4096 "$BUILD_DIR/libsystem.bin" > "$BUILD_DIR/libsystem-truncated.bin"
+head -c 8192 "$BUILD_DIR/libsystem.bin" > "$BUILD_DIR/libsystem-truncated.bin"
 if python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/linked.bin" \
     "21:$BUILD_DIR/libsystem-truncated.bin" 2>"$BUILD_DIR/libsystem-error.log"; then exit 1; fi
 grep -qxF "invalid libSystem startup or rune locale: $BUILD_DIR/libsystem-truncated.bin" "$BUILD_DIR/libsystem-error.log"
+
+unwind_fixture="$SPACE_DIR/fixtures/darwin-unwind-sections"
+run_linked unwind-sections "$unwind_fixture/UnwindProbe.app" 'darwinrun probe\n' "$libsystem"
+grep -Fxq -f "$unwind_fixture/expected.txt" "$SERIAL_LOG" && grep -qxF 'darwin: process exit 0' "$SERIAL_LOG" || exit 1
+echo 'PASS: dyld finds the executable and relocated framework unwind sections, not a stack address'
 
 linked_cpu=Nehalem,+rdrand run_linked blocks "$SPACE_DIR/fixtures/darwin-blocks/blocks.macho" \
   'darwinrun blocks\ndarwinrun blocks oversized\ndarwinrun blocks leave\ndarwinrun blocks leave\ndarwinrun blocks byref\ndarwinrun blocks\n' "$libsystem"

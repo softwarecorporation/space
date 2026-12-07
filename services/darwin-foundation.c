@@ -4,6 +4,7 @@
 #include "darwin-fsref.h"
 #include "darwin-libsystem-lookup.h"
 #include "darwin-launch-slot.h"
+#include "darwin-macho64.h"
 
 extern uintptr_t foundation_send(const void *, const char *, ...);
 extern void foundation_unsupported(void) __attribute__((noreturn));
@@ -607,22 +608,6 @@ void pipe_release(struct foundation_pipe *p, const void *sel)
         p->isa = NULL;
     }
 }
-
-/* The loader has inspected both immutable Mach headers, command sizes and
- * file-backed section extents. In __TEXT, header + file offset is the guest VA
- * for the fixed executable and for its slid framework. */
-struct segment_command64 {
-    uint32_t cmd, size;
-    char name[16];
-    uint64_t va, vm_size, fileoff, file_size;
-    uint32_t maxprot, initprot, sections, flags;
-};
-struct section64 {
-    char name[16], segment[16];
-    uint64_t va, size;
-    uint32_t offset, align, reloc, relocs, flags, reserved[3];
-};
-_Static_assert(sizeof(struct segment_command64) == 72 && sizeof(struct section64) == 80, "Mach-O LP64");
 
 static int equal_bytes(const char *a, const char *b, size_t n)
 {

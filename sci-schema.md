@@ -155,9 +155,12 @@ ApplicationServices (28), Carbon (30), CoreServices
 4096-byte `SPDYLIB1` page.
 
 LibSystem's startup code and export directory map RX at `0x50000000`.
-In a two-page record, the first export row names `__DefaultRuneLocale`
-(NUL-terminated after the directory) and its target is file offset 4096.
-The second page begins with `RuneMagA` and maps user-readable, non-writable
+In a two- or three-page record, the first export row names `__DefaultRuneLocale`
+(NUL-terminated after the directory) and its target is the exact file offset
+of the last page: 4096 or 8192. In the three-page format, the intervening
+code page maps RX at `0x50122000`; function exports still point inside the
+header, not at arbitrary offsets in that page.
+The last page begins with `RuneMagA` and maps user-readable, non-writable
 and non-executable at `0x50121000`. The bound address is the 3208-byte x86_64
 Darwin locale object itself. No other export may alias that target. A legacy
 one-page provider still serves its original exports. Both the packer and the

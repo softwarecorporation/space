@@ -4,13 +4,15 @@ default rel
 section .provider progbits alloc exec nowrite align=16
 extern guest_malloc,guest_calloc,guest_free,block_copy,block_release,block_assign,block_dispose
 extern guest_fopen,guest_fread,guest_ferror,guest_feof,guest_fclose
-extern guest_strtoull
+extern guest_strtoull,guest_find_unwind_sections
+extern provider_image_size
 global global_block_class,stack_block_class,heap_block_class,copy,fill,fatal,errno_slot
-global file_open,file_read,file_close
+global file_open,file_read,file_close,string_compare
 db 'SPDYLIB1'
 dd start, (exports_end-exports)/8
 exports:
-dd rune_name, 4096
+dd rune_name, provider_image_size
+dd unwind_name, find_unwind_sections
 dd exit_name, exit, getchar_name, getchar, putchar_name, putchar
 dd puts_name, puts, binder_name, unbound
 dd path_name, executable_path
@@ -36,6 +38,7 @@ dd block_release_name, block_release, assign_name, block_assign, dispose_name, b
 dd malloc_name, guest_malloc, calloc_name, guest_calloc, free_name, guest_free
 exports_end:
 rune_name: db '__DefaultRuneLocale',0
+unwind_name: db '__dyld_find_unwind_sections',0
 exit_name: db '_exit',0
 getchar_name: db '_getchar',0
 putchar_name: db '_putchar',0
@@ -91,6 +94,8 @@ align 8, db 0
 global_block_class: times 32 dq 0
 stack_block_class: times 32 dq 0
 heap_block_class: times 32 dq 0
+
+find_unwind_sections: jmp guest_find_unwind_sections ; export offsets stay in the header
 
 start:
     mov rax,[rsp]
