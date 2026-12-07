@@ -139,6 +139,14 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
     if off < name-limit - len && load8(lib + off + len) == 0 && memcmp(name, lib + off, len) == 0 {
       // AppKit's trailing in-page pointer slots require the Foundation NSString class.
       if idx == DARWIN-APPKIT && target >= 0xfe0 && target < 4096 && load64(darwin-provider-rows + DARWIN-FOUNDATION * 16) == 0 { return 0 }
+      if idx == DARWIN-APPKIT {
+        let prefix = darwin-objc-prefix(name, len)
+        if prefix != 0 && darwin-li-name(name + prefix, len - prefix, "NSWorkspace") != 0 {
+          let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
+          if objc == 0 || (load32(objc + 4092) & 2) == 0 { return 0 }
+          if darwin-provider-symbol(DARWIN-FOUNDATION, "_OBJC_CLASS_$_NSNotificationCenter", 34, importer) == 0 { return 0 }
+        }
+      }
       if idx == DARWIN-COREFOUNDATION {
         let prefix = darwin-objc-prefix(name, len)
         if prefix != 0 {

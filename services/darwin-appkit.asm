@@ -12,8 +12,9 @@ extern constraint_priority, constraint_set_priority
 extern standard_defaults, defaults_proxy_get, defaults_proxy_set
 extern wc_init, wc_init_window, wc_init_name, wc_init_name_owner, wc_window, wc_loaded
 extern wc_nib_name, wc_owner, wc_retain, wc_release
+extern workspace_shared, workspace_center
 global appkit_unsupported
-global view_class, constraint_class
+global view_class, constraint_class, workspace_class
 APP_INSTANCE equ 0x50005000     ; isa, then a non-retaining delegate pointer
 APP_GLOBAL equ APP_INSTANCE+24  ; after libobjc's cursor, before its arena at +32
 VIEW_FRAME equ 8                ; isa only in the bounded NSResponder base
@@ -37,13 +38,13 @@ dd constraint_export-$$, constraint_class-$$, constraint_meta_export-$$, constra
 dd progress_export-$$, progress_class-$$, progress_meta_export-$$, progress_meta-$$
 dd defaults_export-$$, defaults_class-$$, defaults_meta_export-$$, defaults_meta-$$
 dd wc_export-$$, wc_class-$$, wc_meta_export-$$, wc_meta-$$
+dd workspace_export-$$, workspace_class-$$, workspace_meta_export-$$, workspace_meta-$$
 exports_end:
 global_export: db '_NSApp',0
 app_name equ class_export+14
 responder_name equ responder_export+14
 view_name equ view_export+14
-times 0xe8-($-$$) db 0             ; preserve existing class addresses
-shared_sel:   db 'sharedApplication',0
+times 0xfa-($-$$) db 0             ; preserve existing class addresses
 delegate_sel: db 'delegate',0
 set_sel:      db 'setDelegate:',0
 init_frame_sel: db 'initWithFrame:',0
@@ -441,6 +442,22 @@ active_string: dq DARWIN_STRING_CLASS, active_name+1
 terminate_string: dq DARWIN_STRING_CLASS, terminate_name+1
 recycle_string: dq DARWIN_STRING_CLASS, recycle_value
 power_off_string: dq DARWIN_STRING_CLASS, power_off_name+1
+workspace_export: db '_OBJC_CLASS_$_NSWorkspace',0
+workspace_meta_export: db '_OBJC_METACLASS_$_NSWorkspace',0
+workspace_name equ workspace_export+14
+appkit_class workspace, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 16, workspace_methods, workspace_class_methods
+section .rodata
+align 8, db 0
+workspace_class_methods: dd 24,2
+    dq shared_workspace_sel, object_types, workspace_shared
+    dq alloc_sel, object_types, appkit_unsupported
+workspace_methods: dd 24,3
+    dq notification_center_sel, object_types, workspace_center
+    dq retain_sel, object_types, font_self
+    dq release_sel, void_type, font_self
+shared_workspace_sel: db 'sharedWorkspace',0
+notification_center_sel: db 'notificationCenter',0
+shared_sel: db 'sharedApplication',0
 first_item_sel: db 'firstItem',0
 second_item_sel: db 'secondItem',0
 first_attr_sel: db 'firstAttribute',0
@@ -457,6 +474,7 @@ set_constant_type: db 'v24@0:8d16',0
 priority_type: db 'f16@0:8',0
 set_priority_type: db 'v20@0:8f16',0
 bool_type: db 'c16@0:8',0
+section .provider
 times 0xfd8-($-$$) db 0
 dd provider_image_size
 db 'AKT2'

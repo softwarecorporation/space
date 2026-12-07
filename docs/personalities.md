@@ -737,10 +737,20 @@ a nil window, `isWindowLoaded` is true on both Space and macOS 27.2. Space
 refuses a request to load a nib rather than inventing a window. It cannot
 attach the controller to a live `NSWindow` either.
 
-Lookup 97 stops at AppKit's `_OBJC_CLASS_$_NSWorkspace`, before Spectacle
-enters app code or displays a window. Sparkle uses `sharedWorkspace` and
-its `notificationCenter`. A package without verified Sparkle still fails
-before framework binding.
+Lookup 97 resolves `NSWorkspace` at AppKit ordinal 1. Sparkle's
+`sharedWorkspace` and `notificationCenter` selectors use a guest workspace
+with its own Foundation notification center, distinct from the default
+center. Both live within one activation. The [SDK client](../fixtures/darwin-workspace/)
+receives one callback when it posts to the workspace center, none from the
+default center, and none after removing the observer, on Space and macOS
+27.2. No host events are relayed. Workspace `openURL:` is refused before
+returning; this does not grant permission to launch another application.
+
+Lookup 98 stops at Foundation's `_OBJC_CLASS_$_NSXMLDocument`, before
+Spectacle enters app code or displays a window. Sparkle asks for
+`initWithContentsOfURL:options:error:` with `NSXMLNodeLoadExternalEntitiesNever`,
+then `nodesForXPath:error:` with `/rss/channel/item`. A package without
+verified Sparkle still fails before framework binding.
 
 The [NSURLDownload SDK client](../fixtures/darwin-download/) gets the same
 answers on macOS 27.2 and Space for ten encoding MIME types: MacBinary and

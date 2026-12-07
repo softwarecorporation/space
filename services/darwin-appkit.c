@@ -3,6 +3,7 @@
 #pragma clang attribute push(__attribute__((noinline)), apply_to=function)
 #include "darwin-libsystem-lookup.h"
 #pragma clang attribute pop
+#include "darwin-launch-slot.h"
 
 /* The immediate controller forwards to the selected current-application store.
  * Its accessor owns no values and doesn't acquire a preferences service. */
@@ -31,12 +32,38 @@ void defaults_proxy_set(const void *self, const void *cmd, const void *value, co
     send(standard_defaults(), "setObject:forKey:", value, key);
 }
 
+typedef void *(*object_send)(const void *, const char *, ...);
+static object_send const appkit_send = (object_send)0x50003ff0;
+
+extern __attribute__((visibility("hidden"))) const char workspace_class[];
+
+struct darwin_launch_slot *workspace_shared(const void *cls)
+{
+    if (cls != workspace_class || !(*(const uint32_t *)0x50003ffc & 2)) appkit_unsupported();
+    struct darwin_launch_slot *workspace = darwin_launch_slot(cls, NULL);
+    if (!workspace) appkit_unsupported();
+    return workspace;
+}
+
+const void *workspace_center(struct darwin_launch_slot *workspace)
+{
+    if (workspace != workspace_shared(workspace_class)) appkit_unsupported();
+    if (!workspace->value) {
+        if (!(*(const uint32_t *)0x4ffffff8 & (1 << 2)) || !(*(const uint32_t *)0x50003ffc & 128)) appkit_unsupported();
+        static const char symbol[] = "_OBJC_CLASS_$_NSNotificationCenter";
+        const void *cls = provider_lookup((const char *)0x50002000, symbol, sizeof symbol);
+        if (!cls) appkit_unsupported();
+        /* The workspace owns a center, not observers in Foundation's default center. */
+        workspace->value = appkit_send(cls, "new");
+        if (!workspace->value) appkit_unsupported();
+    }
+    return workspace->value;
+}
+
 /* Detached NSWindowController: no window service or nib unarchiver. The
  * controller owns its copied nib name, but not the nib's file owner. */
 struct window_controller { const void *isa, *name, *owner; size_t extra_refs; };
 _Static_assert(sizeof(struct window_controller) == 32, "guest NSWindowController layout");
-typedef void *(*object_send)(const void *, const char *, ...);
-static object_send const wc_send = (object_send)0x50003ff0;
 
 struct window_controller *wc_init_window(struct window_controller *self, const void *cmd, const void *window)
 {
@@ -49,13 +76,13 @@ struct window_controller *wc_init_window(struct window_controller *self, const v
 void *wc_init(struct window_controller *self, const void *cmd)
 {
     (void)cmd;
-    return wc_send(self, "initWithWindow:", NULL);
+    return appkit_send(self, "initWithWindow:", NULL);
 }
 
 void *wc_init_name(struct window_controller *self, const void *cmd, const void *name)
 {
     (void)cmd;
-    return wc_send(self, "initWithWindowNibName:owner:", name, self);
+    return appkit_send(self, "initWithWindowNibName:owner:", name, self);
 }
 
 struct window_controller *wc_init_name_owner(struct window_controller *self, const void *cmd,
@@ -63,9 +90,9 @@ struct window_controller *wc_init_name_owner(struct window_controller *self, con
 {
     (void)cmd;
     if (!name || !owner) appkit_unsupported();
-    self = wc_send(self, "initWithWindow:", NULL);
+    self = appkit_send(self, "initWithWindow:", NULL);
     if (self) {
-        self->name = wc_send(name, "copy");
+        self->name = appkit_send(name, "copy");
         if (!self->name) appkit_unsupported();
         self->owner = owner;
     }
@@ -78,13 +105,13 @@ const void *wc_owner(const struct window_controller *self, const void *cmd) { (v
 signed char wc_loaded(const struct window_controller *self, const void *cmd)
 {
     (void)cmd;
-    return wc_send(self, "windowNibName") == NULL; /* no nib to load is YES, even without a window */
+    return appkit_send(self, "windowNibName") == NULL; /* no nib to load is YES, even without a window */
 }
 
 void *wc_window(const struct window_controller *self, const void *cmd)
 {
     (void)cmd;
-    if (wc_send(self, "windowNibName")) appkit_unsupported();
+    if (appkit_send(self, "windowNibName")) appkit_unsupported();
     return NULL;
 }
 

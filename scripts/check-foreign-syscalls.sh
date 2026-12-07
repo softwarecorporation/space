@@ -884,6 +884,22 @@ sed -n '/^space> darwinrun window check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s
   'darwin: process exit 127' "${window_ok[@]}" 'space> halt' '  halting on request')
 echo 'PASS: nil-window and lazy nib controllers preserve independent state; forcing the missing nib stops only that launch'
 
+run_linked workspace "$SPACE_DIR/fixtures/darwin-workspace/workspace.macho" \
+  'darwinrun workspace check\ndarwinrun workspace open\ndarwinrun workspace check\n' \
+  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
+workspace_ok=('space> darwinrun workspace check' 'NSWorkspace: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun workspace check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${workspace_ok[@]}" 'space> darwinrun workspace open' 'NSWorkspace: sending openURL:' \
+  'darwin: process exit 127' "${workspace_ok[@]}" 'space> halt' '  halting on request')
+echo 'PASS: only the workspace center delivers to its registered observer; openURL: refused, then check succeeds again'
+
+run_linked workspace-no-slots "$SPACE_DIR/fixtures/darwin-workspace/workspace.macho" 'darwinrun workspace check\n' \
+  "$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/objc-no-name-slots.bin" \
+  "27:$BUILD_DIR/appkit.bin" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun workspace check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun workspace check' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+echo 'PASS: NSWorkspace refuses a runtime without shared object-page slot support before entry'
+
 run_linked progress-indicator "$SPACE_DIR/fixtures/darwin-progress-indicator/progress-indicator.macho" \
   'darwinrun progress check\ndarwinrun progress animate\ndarwinrun progress check\n' "${appkit_providers[@]}"
 progress_ok=('space> darwinrun progress check' 'NSProgressIndicator: PASS' 'darwin: process exit 0')

@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include "darwin-fsref.h"
 #include "darwin-libsystem-lookup.h"
+#include "darwin-launch-slot.h"
 
 extern uintptr_t foundation_send(const void *, const char *, ...);
 extern void foundation_unsupported(void) __attribute__((noreturn));
@@ -184,22 +185,8 @@ const void *byte_count_string(int pad, int64_t count)
 
 static union launch_object *launch_slot(const void *isa, const char *name)
 {
-    /* Interned names and per-activation singletons grow down, ordinary +alloc up. */
-    uintptr_t base = 0x50005000;
-    uint32_t used = *(uint32_t *)(base + 16), start = *(uint32_t *)(base + 20);
-    if (!used) used = 32;
-    if (!start) start = 4096;
-    if (used < 32 || used > start || start > 4096 || ((used | start) & 15)) foundation_unsupported();
-    for (uint32_t i = start; i < 4096; i += sizeof(union launch_object)) {
-        union launch_object *s = (void *)(base + i);
-        if (s->string.isa == isa && (isa != string_class || s->string.bytes == name)) return s;
-    }
-    if (start - used < sizeof(union launch_object)) foundation_unsupported();
-    start -= sizeof(union launch_object);
-    union launch_object *s = (void *)(base + start);
-    if (isa == string_class) s->string = (struct name_string){isa, name};
-    else s->center = (struct center){isa, NULL};
-    *(uint32_t *)(base + 20) = start;
+    union launch_object *s = (void *)darwin_launch_slot(isa, name);
+    if (!s) foundation_unsupported();
     return s;
 }
 
