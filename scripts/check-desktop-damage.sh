@@ -12,12 +12,7 @@
 #   MIN_FPS=25 bash scripts/check-desktop-damage.sh    # tune threshold
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-SPACE_DIR="$(dirname "$SCRIPT_DIR")"
-# shellcheck source=inauguration-dir.sh
-source "$SCRIPT_DIR/inauguration-dir.sh"
-INAUG_DIR="$(inauguration_dir "$SPACE_DIR")"
 BUILD_DIR="${BUILD_DIR:-/tmp/space-desktop-damage}"
-IN="$INAUG_DIR/in-cli/target/release/in"
 SERIAL_BASE="$BUILD_DIR/serial"
 SERIAL_IN="$SERIAL_BASE.in"
 SERIAL_OUT="$SERIAL_BASE.out"
@@ -40,20 +35,8 @@ trap cleanup EXIT
 mkdir -p "$BUILD_DIR"
 rm -f "$SERIAL_IN" "$SERIAL_OUT" "$SERIAL_LOG" "$MONITOR"
 
-echo "[1/4] Building kernel..."
-if [ -n "${KERNEL_BIN:-}" ]; then
-  KERNEL="$KERNEL_BIN"
-else
-  [ -x "$IN" ] || cargo build --release -q --manifest-path "$INAUG_DIR/in-cli/Cargo.toml"
-  NASM="${NASM:-nasm}"
-  "$NASM" -f bin "$SPACE_DIR/boot/multiboot.asm" -o "$BUILD_DIR/trampoline.bin"
-  [ "$(wc -c < "$BUILD_DIR/trampoline.bin")" -eq 4096 ] || { echo "trampoline size error" >&2; exit 1; }
-  "$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
-    --trampoline "$BUILD_DIR/trampoline.bin" \
-    --target native --target-triple x86_64-unknown-none --linkage static-lib \
-    --out "$BUILD_DIR/kernel.bin"
-  KERNEL="$BUILD_DIR/kernel.bin"
-fi
+echo "[1/4] Selecting kernel..."
+KERNEL="$(bash "$SCRIPT_DIR/select-kernel.sh" "$BUILD_DIR")"
 
 echo "[2/4] Booting to shell..."
 mkfifo "$SERIAL_IN" "$SERIAL_OUT"

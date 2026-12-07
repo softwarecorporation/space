@@ -4,33 +4,14 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-SPACE_DIR="$(dirname "$SCRIPT_DIR")"
-# shellcheck source=inauguration-dir.sh
-source "$SCRIPT_DIR/inauguration-dir.sh"
-INAUG_DIR="$(inauguration_dir "$SPACE_DIR")"
 BUILD_DIR="${BUILD_DIR:-/tmp/space-qemu-smoke}"
-IN="${IN:-$INAUG_DIR/in-cli/target/release/in}"
 SERIAL="$BUILD_DIR/serial.log"
 FIFO="$BUILD_DIR/serial_in"
 
 mkdir -p "$BUILD_DIR"
 
-if [ -n "${KERNEL_BIN:-}" ]; then
-  KERNEL="$KERNEL_BIN"
-  echo "[1/2] Reusing KERNEL_BIN=$KERNEL"
-else
-  echo "[1/2] Building kernel..."
-  [ -x "$IN" ] || cargo build --release -q --manifest-path "$INAUG_DIR/in-cli/Cargo.toml"
-  NASM="${NASM:-nasm}"
-  "$NASM" -f bin "$SPACE_DIR/boot/multiboot.asm" -o "$BUILD_DIR/trampoline.bin"
-  "$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
-    --trampoline "$BUILD_DIR/trampoline.bin" \
-    --target native --target-triple x86_64-unknown-none --linkage static-lib \
-    --out "$BUILD_DIR/kernel.bin"
-  KERNEL="$BUILD_DIR/kernel.bin"
-fi
-
-[ -f "$KERNEL" ] || { echo "missing kernel image" >&2; exit 1; }
+echo "[1/2] Selecting kernel..."
+KERNEL="$(bash "$SCRIPT_DIR/select-kernel.sh" "$BUILD_DIR")"
 
 echo "[2/2] Booting..."
 rm -f "$SERIAL" "$FIFO"
