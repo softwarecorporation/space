@@ -4,6 +4,33 @@
 #include "darwin-libsystem-lookup.h"
 #pragma clang attribute pop
 
+/* The immediate controller forwards to the selected current-application store.
+ * Its accessor owns no values and doesn't acquire a preferences service. */
+extern void appkit_unsupported(void) __attribute__((noreturn, visibility("hidden")));
+
+const void *standard_defaults(void)
+{
+    if (!(*(const uint64_t *)0x4ffffff8 & (1u << 7))) appkit_unsupported();
+    const void *cls = CF(OBJC_CLASS_$_NSUserDefaults);
+    if (!cls) appkit_unsupported();
+    const void *(*send)(const void *, const char *) = (void *)0x50003ff0;
+    return send(cls, "standardUserDefaults");
+}
+
+const void *defaults_proxy_get(const void *self, const void *cmd, const void *key)
+{
+    (void)self; (void)cmd;
+    const void *(*send)(const void *, const char *, const void *) = (void *)0x50003ff0;
+    return send(standard_defaults(), "objectForKey:", key);
+}
+
+void defaults_proxy_set(const void *self, const void *cmd, const void *value, const void *key)
+{
+    (void)self; (void)cmd;
+    void (*send)(const void *, const char *, const void *, const void *) = (void *)0x50003ff0;
+    send(standard_defaults(), "setObject:forKey:", value, key);
+}
+
 /* NSObject's +alloc zeroes the instance and gives the caller the first reference. */
 struct image { const void *isa, *tiff; size_t extra_refs; };
 struct image_size { double width, height; };

@@ -9,6 +9,8 @@ extern provider_image_size
 extern constraint_create, constraint_first, constraint_second, constraint_attr1, constraint_attr2
 extern constraint_constant, constraint_set_constant, constraint_multiplier, constraint_zero
 extern constraint_priority, constraint_set_priority
+extern standard_defaults, defaults_proxy_get, defaults_proxy_set
+global appkit_unsupported
 global view_class, constraint_class
 APP_INSTANCE equ 0x50005000     ; isa, then a non-retaining delegate pointer
 APP_GLOBAL equ APP_INSTANCE+24  ; after libobjc's cursor, before its arena at +32
@@ -31,11 +33,13 @@ dd font_export-$$, font_class-$$, font_meta_export-$$, font_meta-$$
 dd image_export-$$, image_class-$$, image_meta_export-$$, image_meta-$$
 dd constraint_export-$$, constraint_class-$$, constraint_meta_export-$$, constraint_meta-$$
 dd progress_export-$$, progress_class-$$, progress_meta_export-$$, progress_meta-$$
+dd defaults_export-$$, defaults_class-$$, defaults_meta_export-$$, defaults_meta-$$
 exports_end:
 global_export: db '_NSApp',0
-app_name:     db 'NSApplication',0
-responder_name: db 'NSResponder',0
-view_name:      db 'NSView',0
+app_name equ class_export+14
+responder_name equ responder_export+14
+view_name equ view_export+14
+times 0xe8-($-$$) db 0             ; preserve existing class addresses
 shared_sel:   db 'sharedApplication',0
 delegate_sel: db 'delegate',0
 set_sel:      db 'setDelegate:',0
@@ -107,6 +111,58 @@ progress_set_style:
     cmp rdx,1                   ; NSProgressIndicatorStyle: bar or spinning
     ja appkit_unsupported
     mov [rdi+VIEW_SIZE],rdx
+    ret
+section .provider
+defaults_export: db '_OBJC_CLASS_$_NSUserDefaultsController',0
+defaults_meta_export: db '_OBJC_METACLASS_$_NSUserDefaultsController',0
+defaults_name equ defaults_export+14
+appkit_class defaults, controller_class, controller_meta, 8, defaults_methods, defaults_class_methods
+section .rodata
+appkit_class controller, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 0, 0
+section .rodata
+appkit_class values, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, values_methods, 0
+section .rodata
+align 8, db 0
+defaults_object: dq defaults_class
+values_object: dq values_class
+defaults_class_methods: dd 24, 2
+    dq shared_defaults_sel, object_types, shared_controller
+    dq alloc_sel, object_types, appkit_unsupported
+defaults_methods: dd 24, 6
+    dq defaults_sel, object_types, standard_defaults
+    dq values_sel, object_types, controller_values
+    dq immediate_sel, bool_type, immediate
+    dq pending_sel, bool_type, constraint_zero
+    dq retain_sel, object_types, font_self
+    dq release_sel, void_type, font_self
+values_methods: dd 24, 4
+    dq get_key_sel, get_key_type, defaults_proxy_get
+    dq set_key_sel, set_key_type, defaults_proxy_set
+    dq retain_sel, object_types, font_self
+    dq release_sel, void_type, font_self
+controller_name: db 'NSController',0
+values_name: db 'SpaceDefaultsValues',0
+shared_defaults_sel: db 'sharedUserDefaultsController',0
+defaults_sel: db 'defaults',0
+values_sel: db 'values',0
+immediate_sel: db 'appliesImmediately',0
+pending_sel: db 'hasUnappliedChanges',0
+get_key_sel: db 'valueForKey:',0
+set_key_sel: db 'setValue:forKey:',0
+get_key_type: db '@24@0:8@16',0
+set_key_type: db 'v32@0:8@16@24',0
+section .text
+shared_controller:
+    sub rsp,8
+    call standard_defaults          ; refuse an absent backing provider before returning a controller
+    add rsp,8
+    lea rax,[defaults_object]
+    ret
+controller_values:
+    lea rax,[values_object]
+    ret
+immediate:
+    mov eax,1
     ret
 section .provider
 times (DARWIN_VIEW_CLASS-0x50004000)-($-$$) db 0

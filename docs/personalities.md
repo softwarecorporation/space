@@ -715,9 +715,17 @@ exports keep their addresses; the `NSFormatter`, `NSByteCountFormatter`, and
 
 Signed Sparkle resolves `NSURL` (lookup 90), `NSURLDownload` (91),
 `NSURLRequest` (92), and `NSUserDefaults` (93, CoreFoundation ordinal 13).
-Lookup 94 fails for `_OBJC_CLASS_$_NSUserDefaultsController` at AppKit
-ordinal 1, before Spectacle enters its app code. A package
-without the verified Sparkle framework still fails before binding it.
+`NSUserDefaultsController` resolves at lookup 94 (AppKit ordinal 1). Its
+shared controller has one values accessor: `valueForKey:` and `setValue:forKey:`
+send messages to the standard defaults object rather than maintaining a second
+store. The [SDK client](../fixtures/darwin-defaults-controller/) checks immediate
+writes in both directions and a fresh store after relaunch. Deferred edits and
+change observation are not implemented: registering for `values.enabled` exits
+127 rather than accepting an observer that would never be notified.
+
+Lookup 95 fails for `_OBJC_CLASS_$_NSValue` at Foundation ordinal 2, before
+Spectacle enters its app code. Sparkle uses `valueWithNonretainedObject:` for
+updater keys. A package without verified Sparkle still fails before binding it.
 
 The [NSURLDownload SDK client](../fixtures/darwin-download/) gets the same
 answers on macOS 27.2 and Space for ten encoding MIME types: MacBinary and
