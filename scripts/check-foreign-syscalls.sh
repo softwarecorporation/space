@@ -875,6 +875,15 @@ grep -E '^AppKit NSView frame:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(pr
   'AppKit NSView frame: PASS' 'darwin: process exit 0' 'AppKit NSView frame: PASS' 'darwin: process exit 0')
 echo 'PASS: SDK NSView subclass initializes via super and retains its own frame across geometry changes'
 
+run_linked window-controller "$SPACE_DIR/fixtures/darwin-window-controller/window-controller.macho" \
+  'darwinrun window check\ndarwinrun window force\ndarwinrun window check\n' \
+  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
+window_ok=('space> darwinrun window check' 'NSWindowController: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun window check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${window_ok[@]}" 'space> darwinrun window force' 'NSWindowController: sending window for SpaceMissingFirst' \
+  'darwin: process exit 127' "${window_ok[@]}" 'space> halt' '  halting on request')
+echo 'PASS: nil-window and lazy nib controllers preserve independent state; forcing the missing nib stops only that launch'
+
 run_linked progress-indicator "$SPACE_DIR/fixtures/darwin-progress-indicator/progress-indicator.macho" \
   'darwinrun progress check\ndarwinrun progress animate\ndarwinrun progress check\n' "${appkit_providers[@]}"
 progress_ok=('space> darwinrun progress check' 'NSProgressIndicator: PASS' 'darwin: process exit 0')

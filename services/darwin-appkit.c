@@ -31,6 +31,83 @@ void defaults_proxy_set(const void *self, const void *cmd, const void *value, co
     send(standard_defaults(), "setObject:forKey:", value, key);
 }
 
+/* Detached NSWindowController: no window service or nib unarchiver. The
+ * controller owns its copied nib name, but not the nib's file owner. */
+struct window_controller { const void *isa, *name, *owner; size_t extra_refs; };
+_Static_assert(sizeof(struct window_controller) == 32, "guest NSWindowController layout");
+typedef void *(*object_send)(const void *, const char *, ...);
+static object_send const wc_send = (object_send)0x50003ff0;
+
+struct window_controller *wc_init_window(struct window_controller *self, const void *cmd, const void *window)
+{
+    (void)cmd;
+    if (window) appkit_unsupported(); /* Can't attach a controller to a live NSWindow. */
+    self->owner = self;
+    return self;
+}
+
+void *wc_init(struct window_controller *self, const void *cmd)
+{
+    (void)cmd;
+    return wc_send(self, "initWithWindow:", NULL);
+}
+
+void *wc_init_name(struct window_controller *self, const void *cmd, const void *name)
+{
+    (void)cmd;
+    return wc_send(self, "initWithWindowNibName:owner:", name, self);
+}
+
+struct window_controller *wc_init_name_owner(struct window_controller *self, const void *cmd,
+    const void *name, const void *owner)
+{
+    (void)cmd;
+    if (!name || !owner) appkit_unsupported();
+    self = wc_send(self, "initWithWindow:", NULL);
+    if (self) {
+        self->name = wc_send(name, "copy");
+        if (!self->name) appkit_unsupported();
+        self->owner = owner;
+    }
+    return self;
+}
+
+const void *wc_nib_name(const struct window_controller *self, const void *cmd) { (void)cmd; return self->name; }
+const void *wc_owner(const struct window_controller *self, const void *cmd) { (void)cmd; return self->owner; }
+
+signed char wc_loaded(const struct window_controller *self, const void *cmd)
+{
+    (void)cmd;
+    return wc_send(self, "windowNibName") == NULL; /* no nib to load is YES, even without a window */
+}
+
+void *wc_window(const struct window_controller *self, const void *cmd)
+{
+    (void)cmd;
+    if (wc_send(self, "windowNibName")) appkit_unsupported();
+    return NULL;
+}
+
+struct window_controller *wc_retain(struct window_controller *self, const void *cmd)
+{
+    (void)cmd;
+    if (self->extra_refs == SIZE_MAX) appkit_unsupported();
+    ++self->extra_refs;
+    return self;
+}
+
+void wc_release(struct window_controller *self, const void *cmd)
+{
+    (void)cmd;
+    if (self->extra_refs) --self->extra_refs;
+    else {
+        const void *name = self->name;
+        self->name = NULL;
+        self->owner = NULL;
+        ((void (*)(const void *, const char *))0x50003ff0)(name, "release");
+    }
+}
+
 /* NSObject's +alloc zeroes the instance and gives the caller the first reference. */
 struct image { const void *isa, *tiff; size_t extra_refs; };
 struct image_size { double width, height; };

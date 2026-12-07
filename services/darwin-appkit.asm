@@ -10,6 +10,8 @@ extern constraint_create, constraint_first, constraint_second, constraint_attr1,
 extern constraint_constant, constraint_set_constant, constraint_multiplier, constraint_zero
 extern constraint_priority, constraint_set_priority
 extern standard_defaults, defaults_proxy_get, defaults_proxy_set
+extern wc_init, wc_init_window, wc_init_name, wc_init_name_owner, wc_window, wc_loaded
+extern wc_nib_name, wc_owner, wc_retain, wc_release
 global appkit_unsupported
 global view_class, constraint_class
 APP_INSTANCE equ 0x50005000     ; isa, then a non-retaining delegate pointer
@@ -34,6 +36,7 @@ dd image_export-$$, image_class-$$, image_meta_export-$$, image_meta-$$
 dd constraint_export-$$, constraint_class-$$, constraint_meta_export-$$, constraint_meta-$$
 dd progress_export-$$, progress_class-$$, progress_meta_export-$$, progress_meta-$$
 dd defaults_export-$$, defaults_class-$$, defaults_meta_export-$$, defaults_meta-$$
+dd wc_export-$$, wc_class-$$, wc_meta_export-$$, wc_meta-$$
 exports_end:
 global_export: db '_NSApp',0
 app_name equ class_export+14
@@ -217,9 +220,12 @@ image_export: db '_OBJC_CLASS_$_NSImage',0
 image_meta_export: db '_OBJC_METACLASS_$_NSImage',0
 image_name equ image_export+14
 appkit_class image, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 24, image_methods, 0
-font_metrics: incbin 'tabular-advances.bin' ; u16 units/em, then widths indexed by glyph ID
-font_glyph_count equ ($-font_metrics)/2-1
 
+wc_export: db '_OBJC_CLASS_$_NSWindowController',0
+wc_meta_export: db '_OBJC_METACLASS_$_NSWindowController',0
+wc_name equ wc_export+14
+appkit_class wc, responder_class, responder_meta, 32, wc_methods, 0
+times 0x6e2-($-$$) db 0        ; keep NSLayoutConstraint and later exports in place
 constraint_export: db '_OBJC_CLASS_$_NSLayoutConstraint',0
 constraint_meta_export: db '_OBJC_METACLASS_$_NSLayoutConstraint',0
 constraint_name equ constraint_export+14
@@ -475,3 +481,28 @@ image_file_type: db '@24@0:8@16',0
 tiff_sel: db 'TIFFRepresentation',0
 image_size_sel: db 'size',0
 image_size_type: db '{CGSize=dd}16@0:8',0
+
+align 8, db 0
+wc_methods: dd 24,10
+    dq init_sel, object_types, wc_init
+    dq init_window_sel, get_key_type, wc_init_window
+    dq init_nib_sel, get_key_type, wc_init_name
+    dq init_nib_owner_sel, init_nib_owner_type, wc_init_name_owner
+    dq window_sel, object_types, wc_window
+    dq loaded_sel, bool_type, wc_loaded
+    dq nib_name_sel, object_types, wc_nib_name
+    dq owner_sel, object_types, wc_owner
+    dq retain_sel, object_types, wc_retain
+    dq release_sel, void_type, wc_release
+init_window_sel: db 'initWithWindow:',0
+init_nib_sel: db 'initWithWindowNibName:',0
+init_nib_owner_sel: db 'initWithWindowNibName:owner:',0
+init_nib_owner_type: db '@32@0:8@16@24',0
+window_sel: db 'window',0
+loaded_sel: db 'isWindowLoaded',0
+nib_name_sel: db 'windowNibName',0
+owner_sel: db 'owner',0
+
+align 2, db 0
+font_metrics: incbin 'tabular-advances.bin' ; u16 units/em, then widths indexed by glyph ID
+font_glyph_count equ ($-font_metrics)/2-1

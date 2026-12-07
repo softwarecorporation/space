@@ -729,10 +729,18 @@ retrieves, replaces and removes entries using separate boxes of the same
 object on Space and macOS 27.2. Neither the box nor the dictionary retains
 the referent. Boxes use the activation's existing 64-slot pool; Space does
 not implement autorelease pools or arbitrary `valueWithBytes:objCType:`.
-Lookup 96 stops at `_OBJC_CLASS_$_NSWindowController` (AppKit ordinal 1),
-before Spectacle enters app code or displays a window. Sparkle's
-`SUWindowController` calls `initWithWindowNibName:owner:` on its superclass.
-A package without verified Sparkle still fails before framework binding.
+Lookup 96 resolves `NSWindowController` at AppKit ordinal 1. The
+[window-controller SDK client](../fixtures/darwin-window-controller/) makes
+the same `initWithWindowNibName:owner:` super call as Sparkle. Named controllers
+report their own nib name and owner without loading the nib. With no nib and
+a nil window, `isWindowLoaded` is true on both Space and macOS 27.2. Space
+refuses a request to load a nib rather than inventing a window. It cannot
+attach the controller to a live `NSWindow` either.
+
+Lookup 97 stops at AppKit's `_OBJC_CLASS_$_NSWorkspace`, before Spectacle
+enters app code or displays a window. Sparkle uses `sharedWorkspace` and
+its `notificationCenter`. A package without verified Sparkle still fails
+before framework binding.
 
 The [NSURLDownload SDK client](../fixtures/darwin-download/) gets the same
 answers on macOS 27.2 and Space for ten encoding MIME types: MacBinary and
