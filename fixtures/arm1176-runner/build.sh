@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+src=$(realpath "${1:?usage: build.sh S5LBox-checkout MacOSX10.12.sdk output-directory}")
+sdk=$(realpath "${2:?missing SDK}"); out=$(realpath -m "${3:?missing output directory}")
+here=$(dirname "$(realpath "$0")")
+pin=e2da92f6c8a97bf5a2dec72fc3378e46fc721fc5
+mkdir -p "$out"
+build=$(mktemp -d "$out/build.XXXXXX")
+trap 'rm -rf -- "$build"' EXIT
+git -C "$src" archive "$pin" LICENSE core/include core/src/mmu.c core/src/arm/arm_interp.c | tar -x -C "$build"
+export TMPDIR=$build
+flags=(-target x86_64-apple-macos10.12 -isysroot "$sdk" -I"$build/core/include" -std=c11 -Os
+       -ffreestanding -fno-stack-protector -fno-jump-tables)
+for unit in "$build/core/src/mmu.c" "$build/core/src/arm/arm_interp.c" "$here/runner.c"; do
+    clang-19 "${flags[@]}" -c "$unit" -o "$build/$(basename "$unit" .c).o"
+done
+ld64.lld-19 -arch x86_64 -pie -dead_strip -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
+    "$build"/*.o -lSystem -o "$out/runner.macho"
+cp "$build/LICENSE" "$out/S5LBox-LICENSE"

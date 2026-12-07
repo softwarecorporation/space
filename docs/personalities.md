@@ -873,6 +873,18 @@ ARM dynamic binding and Thumb interworking are still unsupported.
 There is no JIT, dynamic linking, Thumb, or general iOS process environment.
 The interpreter is kernel-linked software, **not** an isolated SCI service.
 
+An [optional user-mode probe](../fixtures/arm1176-runner/) runs S5LBox's
+ARM1176 interpreter in a CPL3 x86_64 process on Space. It executes four
+unchanged `ZBCell` method bodies from the Sudoku 1.0.2 release: it reads and
+writes the number and editable fields in a supplied cell. Its signed-byte
+getter returns `0xffffff80` for `0x80`; its setter preserves the other three
+bytes of the word. The same guest process implementation switches from A32 to
+Thumb for `REV` and refuses a write into text, an out-of-range read and SVC.
+These are direct calls, **not** app entry, Objective-C message sends or a tap.
+`darwinrun Sudoku` still refuses dynamic ARM Mach-O. Reusing this CPU for
+launch requires a checked ARM image and bindings from the Darwin personality;
+it does not require an iPhone kernel or a second instruction decoder.
+
 [Linux binfmt_misc](https://docs.kernel.org/admin-guide/binfmt-misc.html)
 selects an executable handler; [QEMU user mode](https://www.qemu.org/docs/master/user/main.html)
 separates instruction execution from syscall conversion. On Windows on Arm,
