@@ -787,9 +787,14 @@ macOS, changing the last byte of `TestCode`'s partial fourth page returns
 Both return an OSStatus-domain CFError on request. Intact pages alone do not
 establish trust: Space returns `errSecCSUnimplemented`, including for the two
 unchanged Spectacle release files. Bundle seals, CMS and requirement evaluation
-remain unsupported. Lookup 110 resolves `_SecStaticCodeCreateWithPath` and
-lookup 111 stops at `_SecTransformConnectTransforms`, which Sparkle uses to
-connect its input stream, digest and update-signature verifier.
+remain unsupported. Lookup 110 resolves `_SecStaticCodeCreateWithPath`.
+Lookups 111–114 resolve the Security group, read transform, connection and
+execution functions. On Space and macOS 27.2 an SDK client connects a file
+stream to a SHA-1 digest, releases the two transform references, and executes
+the group. It returns the same 20 bytes for the unmodified Spectacle executable
+and for the Sparkle dylib as `shasum` on each file. This is the first edge of
+Sparkle's update pipeline. Lookup 115 stops at `_SecVerifyTransformCreate`;
+no DSA signature has been verified and no update has been authorized.
 Spectacle does not reach app entry. Default packaging still refuses the signed framework.
 
 On Space and macOS 27.2, the same [SDK client](../fixtures/darwin-security/)

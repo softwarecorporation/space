@@ -165,6 +165,7 @@ bool_value:
     mov eax,1
     ret
 
+%define CF_TRANSFORM_OWNERSHIP
 %include "darwin-axvalue.inc"
 CF_DATE_TYPE_ID equ 0x44415431
 CF_READ_STREAM_TYPE_ID equ 0x52445331
@@ -284,6 +285,10 @@ release_slot:
     jz release_non_slot
     dec qword [rdx+AX_REFS]         ; zero also returns the slot to the pool
     jnz .done
+    cmp eax,SEC_READ_TRANSFORM_ID
+    je .child
+    cmp eax,SEC_TRANSFORM_GROUP_ID
+    je .group
     cmp eax,SEC_STATIC_CODE_ID
     je .child
     cmp eax,SEC_REQUIREMENT_ID
@@ -296,11 +301,19 @@ release_slot:
     je stream_destroy
     cmp eax,OBJC_URL_TAG
     jne .string
-    push qword [rdi+16]             ; save the path before releasing either child: slot is free
-    mov rdi,[rdi+8]
+    add rdi,8                       ; URL children follow its isa
+    jmp .pair
+.group:
+    add rdi,AX_DATA                 ; group children start at values[0]
+.pair:
+    push qword [rdi+8]              ; save both before either release can recycle the slot
+    mov rdi,[rdi]
+    test rdi,rdi
+    jz .second
     call release_slot
+.second:
     pop rdi
-    test rdi,rdi                    ; HTTP URLs have no path object
+    test rdi,rdi
     jz .done
     jmp release_slot
 .string:

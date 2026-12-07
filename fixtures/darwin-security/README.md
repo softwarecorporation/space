@@ -34,6 +34,35 @@ an algorithm. Exit 4 means a fresh SHA-1 transform could not be created for
 the input-type check. Exit 5 means it returned a result for a CFString input
 (refusal at set or execution is acceptable). Exit 6 means `puts` failed.
 
+## Stream-to-SHA-1 group
+
+`stream-group.macho` takes an absolute resource path and a 40-character
+lowercase SHA-1, `missing`, or `cycle`. It passes the unopened `NSInputStream` to a
+Security read transform, connects its output to a 20-byte SHA-1 digest in a
+group, and releases both transforms before executing the group. Success
+requires CFData of exactly 20 bytes and compares every byte. This tests
+the digest step, not Sparkle signature verification.
+
+The gate generates 131,101 deterministic bytes (SHAKE256 of the ASCII string
+`Space stream group`) and selects that file and an empty file for the guest.
+The host computes expected digests with `sha1sum`; they are
+`5af7bfed5212cc34d219dcf53cba706c688114b1` and
+`da39a3ee5e6b4b0d3255bfef95601890afd80709`, respectively. An unselected
+copy of the archive must fail to open, and changing only the last expected
+hex digit must produce exit 5 with no success line.
+
+Two refusal controls apply to the bounded Space profile:
+
+- `missing`: the group must connect, but execution must return NULL and a
+  CFError in `com.apple.security.transforms.error` with code 10
+  (`kSecTransformErrorInvalidInput`). Apple's `SecTransformReadTransform.cpp`
+  constructs this error on open failure; the macOS 27.2 missing-file run
+  timed out after 30 seconds, so this is not an observed native result.
+- `cycle`: after connecting the reader to the digest, the client attempts
+  to connect the digest output to its own input. The second connection must
+  return NULL and a CFError. Executing that group must also return NULL and
+  a CFError, not the digest of the accepted first edge.
+
 ## Authorization Services
 
 `authorization.macho` checks the Space guest provider's no-rights contract. It
@@ -276,9 +305,10 @@ llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/signing-info.macho"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/static-validity.macho"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/key-import.macho"
+llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/stream-group.macho"
 ```
 
-The rebuild compares all six x86_64 PIEs byte-for-byte against the fixtures:
+The rebuild compares all seven x86_64 PIEs byte-for-byte against the fixtures:
 
 | Binary | Bytes | SHA-256 |
 | --- | ---: | --- |
@@ -288,6 +318,7 @@ The rebuild compares all six x86_64 PIEs byte-for-byte against the fixtures:
 | `signing-info.macho` | 18,552 | `b2db60c5fea7f13672c66e2292f49d482de5be843efc34df11dfedd5abede639` |
 | `static-validity.macho` | 13,800 | `3ea097127b0ed82ff50c4185a44f3a7dbe6b9625a9338031cfe698b7f7fe127a` |
 | `key-import.macho` | 13,680 | `fd8667e8d5ac4e4b2458eb1a8b946bb6b0f3fdc58495e534eaa68c1dd07685ad` |
+| `stream-group.macho` | 14,592 | `d549052f2c5d6692668aa415ca116a0ecd56903345422b14b369fdae5400ca03` |
 
 Digest client's imports:
 

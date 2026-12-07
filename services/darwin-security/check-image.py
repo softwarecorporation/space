@@ -41,6 +41,8 @@ assert map_at(0x50008000, 4096, mmap.PROT_READ | mmap.PROT_WRITE,
               mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS, -1, 0) == 0x50008000
 assert security.keys() == {"_SecDigestTransformCreate", "_SecDigestTransformGetTypeID",
                            "_SecTransformSetAttribute", "_SecTransformExecute",
+                           "_SecTransformCreateGroupTransform", "_SecTransformConnectTransforms",
+                           "_SecTransformCreateReadTransformWithReadStream", "_kSecTransformOutputAttributeName",
                            "_kSecDigestSHA1", "_kSecTransformInputAttributeName",
                            "_AuthorizationCreate", "_AuthorizationCopyRights", "_AuthorizationFree",
                            "_AuthorizationFreeItemSet", "_AuthorizationExecuteWithPrivileges",
@@ -63,6 +65,7 @@ def constant(name, literal):
 
 sha1 = constant("_kSecDigestSHA1", b"SHA1 Digest")
 key = constant("_kSecTransformInputAttributeName", b"INPUT")
+constant("_kSecTransformOutputAttributeName", b"OUTPUT")
 constant("_kSecCodeInfoIdentifier", b"identifier")
 constant("_kSecCodeInfoMainExecutable", b"main-executable")
 constant("_kSecCodeInfoUnique", b"unique")

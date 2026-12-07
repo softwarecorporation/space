@@ -20,7 +20,7 @@ supplies export names and targets. No additional writable mapping is required.
 Each exported constant is a pointer variable referring to an immutable
 Foundation string (`DARWIN_STRING_CLASS`, byte pointer), as defined in
 `services/darwin-objc-root-layout.inc` and `services/darwin-foundation.asm`.
-The constants contain Apple's `SHA1 Digest` and `INPUT` strings; this subset
+The transform constants contain Apple's `SHA1 Digest`, `INPUT` and `OUTPUT` strings; this subset
 accepts only those constant object identities, not arbitrary equal strings.
 
 Create accepts `kSecDigestSHA1` and length 0 or 20. The transform occupies
@@ -30,10 +30,21 @@ SetAttribute accepts `kSecTransformInputAttributeName` and a live CFData of
 can be replaced before execution. Execute with missing input fails without
 starting. Once started, Execute cannot be repeated, even if the result pool
 is full. On success it returns an independently owned 20-byte CFData. Use
-CFRelease on the transform and the result. All three APIs require a NULL
-error parameter; a non-NULL error parameter is rejected without writing it.
-Unsupported operations return NULL or false. There is no signature checking,
-trust decision, key management, grouping, streaming, or asynchronous API.
+CFRelease on the transform and the result. These standalone digest operations
+require a NULL error parameter.
+
+`SecTransformConnectTransforms` accepts one edge in a group: the output of a
+file read transform to the input of an unset SHA-1 digest. NULL attribute names
+select these defaults. The group retains both transforms; the reader retains
+the CFReadStream. Final release drops those references even if execution never
+started. No kernel object or new descriptor authority is involved.
+
+Executing the group opens an unopened stream or reads an open stream from its
+current position. It hashes chunks until EOF and returns owned CFData. It does
+not close a stream that is still retained by the caller. A refused edge disables
+the group so an incomplete chain cannot return a digest in place of verification.
+Read failures return NULL with an optional transform-domain CFError. Multiple
+edges, signature verification and asynchronous transforms are not implemented.
 
 `AuthorizationCreate` can allocate a process-local reference for an empty
 request. `AuthorizationCopyRights` accepts an explicit empty set and can

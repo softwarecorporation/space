@@ -274,7 +274,9 @@ const void *dictionary_get(const void *dict, const void *key)
 
 const void *error_create(const void *allocator, const void *domain, long code, const void *info)
 {
-    if (allocator || domain != &osstatus_string || info) return NULL;
+    if (allocator || info) return NULL;
+    const struct slot *owner = (const void *)((uintptr_t)domain - offsetof(struct slot, string));
+    if (domain != &osstatus_string && (!live_slot(owner, string_tag) || owner->string.isa != owned_class)) return NULL;
     unsigned providers = *(const uint32_t *)0x4ffffff8;
     if ((providers & foundation_and_objc) != foundation_and_objc) return NULL;
     const void *cls = FOUNDATION("_OBJC_CLASS_$_NSError");

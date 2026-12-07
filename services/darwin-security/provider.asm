@@ -34,6 +34,10 @@ exports:
     entry SecKeyGetTypeID
     entry SecKeyGetBlockSize
     entry SecStaticCodeCheckValidityWithErrors
+    entry SecTransformCreateGroupTransform
+    entry SecTransformCreateReadTransformWithReadStream
+    entry SecTransformConnectTransforms
+    entry kSecTransformOutputAttributeName
 exports_end:
 
 %macro function 1
@@ -62,6 +66,9 @@ function SecItemExport
 function SecKeyGetTypeID
 function SecKeyGetBlockSize
 function SecStaticCodeCheckValidityWithErrors
+function SecTransformCreateGroupTransform
+function SecTransformCreateReadTransformWithReadStream
+function SecTransformConnectTransforms
 
 ; Darwin imports the address of a CFStringRef variable, not its value.
 %macro string_constant 2
@@ -75,6 +82,7 @@ function SecStaticCodeCheckValidityWithErrors
 %endmacro
 string_constant kSecDigestSHA1, 'SHA1 Digest'
 string_constant kSecTransformInputAttributeName, 'INPUT'
+string_constant kSecTransformOutputAttributeName, 'OUTPUT'
 string_constant kSecCodeInfoIdentifier, 'identifier'
 string_constant kSecCodeInfoMainExecutable, 'main-executable'
 string_constant kSecCodeInfoUnique, 'unique'

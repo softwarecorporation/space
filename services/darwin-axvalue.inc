@@ -20,6 +20,8 @@ CF_ARRAY_CAP  equ (AX_SLOT_SIZE-AX_DATA)/8
 CF_URL_TYPE_ID equ 0x55524c31
 CF_UUID_TYPE_ID equ 0x55554931
 SEC_DIGEST_TYPE_ID equ 0x53445431   ; Security digest transform owns inline state, no child refs
+SEC_TRANSFORM_GROUP_ID equ 0x53544731 ; owns the two connected transforms, if any
+SEC_READ_TRANSFORM_ID equ 0x53525431  ; owns the read stream
 SEC_STATIC_CODE_ID equ 0x53435331   ; owns the URL of its immutable guest file
 SEC_REQUIREMENT_ID equ 0x53525131   ; owns the immutable requirement data
 
@@ -39,6 +41,12 @@ cf_slot_tag:
     jbe .done
     cmp eax,SEC_DIGEST_TYPE_ID
     je .done
+%ifdef CF_TRANSFORM_OWNERSHIP       ; keep ApplicationServices' public entry offsets unchanged
+    cmp eax,SEC_TRANSFORM_GROUP_ID
+    je .done
+    cmp eax,SEC_READ_TRANSFORM_ID
+    je .done
+%endif
     cmp eax,SEC_STATIC_CODE_ID
     je .done
     cmp eax,SEC_REQUIREMENT_ID

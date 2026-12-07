@@ -1283,8 +1283,31 @@ PY
     "space> $wrong_der" 'darwin: process exit 9' \
     "space> $malformed" 'Security key import malformed: PASS' 'darwin: process exit 0' 'space> halt')
   echo 'PASS: retained keys from PEM and DER export exact OpenSSL DER; wrong size, changed bytes and malformed input distinguished'
+
+  cp "$security/stream-group.macho" "$bundle/Contents/MacOS/Reader"
+  files="$bundle/Contents/Resources"
+  python3 -c 'import hashlib, sys; sys.stdout.buffer.write(hashlib.shake_256(b"Space stream group").digest(131101))' > "$files/Archive"
+  : > "$files/Empty"
+  cp "$files/Archive" "$files/Omitted"
+  archive_hash=$(sha1sum < "$files/Archive" | cut -c1-40)
+  empty_hash=$(sha1sum < "$files/Empty" | cut -c1-40)
+  good="darwinrun stream $resources/Archive $archive_hash"
+  empty="darwinrun stream $resources/Empty $empty_hash"
+  missing="darwinrun stream $resources/Omitted missing"
+  cycle="darwinrun stream $resources/Archive cycle"
+  wrong="${good%?}0"; [[ $wrong != "$good" ]]
+  run_linked stream-group "$bundle" "$good\n$empty\n$missing\n$cycle\n$wrong\n" \
+    "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "39:$BUILD_DIR/security.bin" \
+    --bundle-resource Archive --bundle-resource Empty
+  sed -n '/^space> darwinrun stream /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    "space> $good" 'Security stream SHA-1: PASS' 'darwin: process exit 0' \
+    "space> $empty" 'Security stream SHA-1: PASS' 'darwin: process exit 0' \
+    "space> $missing" 'Security stream missing: PASS' 'darwin: process exit 0' \
+    "space> $cycle" 'Security stream cycle: PASS' 'darwin: process exit 0' \
+    "space> $wrong" 'darwin: process exit 5' 'space> halt')
+  echo 'PASS: stream transform group hashes selected files, refuses an omitted file and a cycle, and distinguishes a wrong hash'
 else
-  echo 'SKIP: Security digest, authorization, code requirement, signing info, static validity and key import execution (set MBEDTLS_DIR); missing-provider refusal tested'
+  echo 'SKIP: Security digest, authorization, code requirement, signing info, static validity, key import and stream group execution (set MBEDTLS_DIR); missing-provider refusal tested'
 fi
 
 keys="$SPACE_DIR/fixtures/darwin-systemconfiguration/keys.macho"
