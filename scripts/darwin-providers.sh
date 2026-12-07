@@ -60,4 +60,8 @@ build_darwin_providers() {
     bash "$(dirname "${BASH_SOURCE[0]}")/build-darwin-security.sh" "$out/security.bin" "$out/commoncrypto.bin"
     darwin_providers+=("39:$out/security.bin" "42:$out/commoncrypto.bin")
   fi
+  if [[ -n ${LIBUNWIND_DIR:-} ]]; then
+    bash "$(dirname "${BASH_SOURCE[0]}")/build-darwin-unwind.sh" "$out/unwind.bin" || return
+    darwin_providers+=("44:$out/unwind.bin")
+  fi
 }

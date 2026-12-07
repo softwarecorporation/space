@@ -341,8 +341,8 @@ for spec in args.specs:
     if kind == 20:
         if len(blob) < 32 or blob[:4] not in (b'\xce\xfa\xed\xfe', b'\xcf\xfa\xed\xfe'):
             raise SystemExit(f"expected a thin Mach-O executable: {source}")
-    elif kind in (21, 22, 23, 24, 27, 28, 29, 30, 31, 32, 33, 35, 36, 37, 38, 39, 40, 41, 42, 43):
-        limit = {21: 12288, 23: 64 * 1024, 24: 8192, 27: 64 * 1024, 29: 64 * 1024, 32: 256 * 1024, 36: 64 * 1024, 37: 256 * 1024, 38: 64 * 1024, 39: 64 * 1024, 42: 64 * 1024, 43: 128 * 1024}.get(kind, 4096)
+    elif kind in (21, 22, 23, 24, 27, 28, 29, 30, 31, 32, 33, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44):
+        limit = {21: 12288, 23: 64 * 1024, 24: 8192, 27: 64 * 1024, 29: 64 * 1024, 32: 256 * 1024, 36: 64 * 1024, 37: 256 * 1024, 38: 64 * 1024, 39: 64 * 1024, 42: 64 * 1024, 43: 128 * 1024, 44: 256 * 1024}.get(kind, 4096)
         if not 4096 <= len(blob) <= limit or len(blob) % 4096 or blob[:8] != b'SPDYLIB1':
             raise SystemExit(f"invalid Darwin user library: {source}")
         if kind == 21:
@@ -401,6 +401,9 @@ for spec in args.specs:
                     start >= 4096 or count != 1 or name > 4068 or symbol is None or
                     not blob.startswith(symbol, name) or entry >= 4088):
                 raise SystemExit(f"invalid Foundation XML parser: {source}")
+        if kind == 44 and (len(blob) < 8192 or blob[4092:4096] != b'UNW1' or
+                           struct.unpack_from('<I', blob, 4088)[0] != len(blob)):
+            raise SystemExit(f"invalid Darwin unwinder: {source}")
     elif len(blob) < 32 or struct.unpack_from("<Q", blob)[0] not in (SCI_MAGIC, SCI_MAGIC_V2):
         raise SystemExit(f"invalid SCI: {source}")
     append_record(out, entries, kind, blob)

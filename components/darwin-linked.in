@@ -21,7 +21,8 @@ const DARWIN-APPLICATIONSERVICES = 6
 const DARWIN-COREFOUNDATION = 7
 const DARWIN-COMMONCRYPTO = 21
 const DARWIN-XML = 22
-const DARWIN-PROVIDER-COUNT = 23
+const DARWIN-UNWIND = 23
+const DARWIN-PROVIDER-COUNT = 24
 const DARWIN-XML-HEAP-VA = 0x60652000
 const DARWIN-STACK-VA = 0x60000000
 const DARWIN-STACK-SIZE = 65536
@@ -46,8 +47,8 @@ var darwin-app-serial: Int = -1
 var darwin-library-va: [Int] = [
   0x50000000, 0x50001000, 0x50002000, 0x50003000, 0x50004000, 0x50005000,
   0x50006000, 0x500d0000, 0x50008000, 0x50009000, 0x5000a000, 0x5000b000,
-  0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000, 0x500be000, 0x500bf000, 0x500c0000, 0x50100000]
-var darwin-library-pages: [Int] = [3,1,16,2,16,0,1,16,0,1,0,1,64,1,1,16,64,16,16,1,1,16,32]
+  0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000, 0x500be000, 0x500bf000, 0x500c0000, 0x50100000, 0x50123000]
+var darwin-library-pages: [Int] = [3,1,16,2,16,0,1,16,0,1,0,1,64,1,1,16,64,16,16,1,1,16,32,64]
 
 fn darwin-provider-body-va(idx: Int) -> Int {
   // Keep the adjacent Foundation, libobjc, AppKit and private instance pages intact.
@@ -88,6 +89,7 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
       let address = darwin-provider-symbol(idx, name, len, importer)
       if address != 0 { return address }
       // Search only the named umbrella's SDK re-export, not all loaded libraries.
+      if idx == 0 && len > 9 && memcmp(name, "__Unwind_", 9) == 0 { return darwin-provider-symbol(DARWIN-UNWIND, name, len, importer) }
       if idx == 0 { return darwin-provider-symbol(DARWIN-COMMONCRYPTO, name, len, importer) }
       if idx == DARWIN-APPLICATIONSERVICES { return darwin-provider-symbol(DARWIN-COREGRAPHICS, name, len, importer) }
       // Older apps bind this class in AppKit; the 10.12 SDK names Foundation.
@@ -219,6 +221,10 @@ fn darwin-load-provider(idx: Int) -> Int {
   let limit = darwin-library-pages[idx] * 4096
   if size < 4096 || size > limit || (size & 4095) != 0 { return 0 }
   if memcmp(page, "SPDYLIB1", 8) != 0 || load32(page + 8) >= 4096 || load32(page + 12) > 128 { return 0 }
+  if idx == DARWIN-UNWIND {
+    if size < 8192 || load32(page + 4088) != size || memcmp(page + 4092, "UNW1", 4) != 0 { return 0 }
+    if darwin-provider-symbol(0, "__dyld_find_unwind_sections", 27, 0) == 0 { return 0 }
+  }
   if idx == 0 {
     let count = load32(page + 12)
     let off = load32(page + 16)
@@ -301,14 +307,14 @@ var darwin-library-names: [String] = [
   "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit", "/usr/lib/libbz2.1.0.dylib", "/usr/lib/libxar.1.dylib", "/usr/lib/libz.1.dylib",
   "/System/Library/Frameworks/Security.framework/Versions/A/Security",
   "/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration",
-  "/System/Library/Frameworks/WebKit.framework/Versions/A/WebKit", "/usr/lib/system/libcommonCrypto.dylib", ""
+  "/System/Library/Frameworks/WebKit.framework/Versions/A/WebKit", "/usr/lib/system/libcommonCrypto.dylib", "", "/usr/lib/system/libunwind.dylib"
 ]
 var darwin-library-kinds: [Int] = [BOOT-IMAGE-DARWIN-LIBSYSTEM, BOOT-IMAGE-DARWIN-COREGRAPHICS,
   BOOT-IMAGE-DARWIN-FOUNDATION, BOOT-IMAGE-DARWIN-LIBOBJC, BOOT-IMAGE-DARWIN-APPKIT, 0,
   BOOT-IMAGE-DARWIN-APPLICATIONSERVICES, BOOT-IMAGE-DARWIN-COREFOUNDATION, 0, BOOT-IMAGE-DARWIN-CARBON, 0,
   BOOT-IMAGE-DARWIN-CORESERVICES, BOOT-IMAGE-DARWIN-JAVASCRIPTCORE, BOOT-IMAGE-DARWIN-QUARTZCORE,
   BOOT-IMAGE-DARWIN-IOKIT, BOOT-IMAGE-DARWIN-BZIP2, BOOT-IMAGE-DARWIN-XAR, BOOT-IMAGE-DARWIN-ZLIB, BOOT-IMAGE-DARWIN-SECURITY,
-  BOOT-IMAGE-DARWIN-SYSTEMCONFIGURATION, BOOT-IMAGE-DARWIN-WEBKIT, BOOT-IMAGE-DARWIN-COMMONCRYPTO, BOOT-IMAGE-DARWIN-XML]
+  BOOT-IMAGE-DARWIN-SYSTEMCONFIGURATION, BOOT-IMAGE-DARWIN-WEBKIT, BOOT-IMAGE-DARWIN-COMMONCRYPTO, BOOT-IMAGE-DARWIN-XML, BOOT-IMAGE-DARWIN-UNWIND]
 
 // Import ordinals are local to the image; both binders share provider identity.
 fn darwin-select-system(port: Int, name: Int, ordinal: Int, importer: Int) -> Int {
@@ -342,6 +348,7 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
   if darwin-load-provider(0) == 0 { serial-write-cstr(port, "darwin: invalid user library\n"); return 0 }
   // Packages without the re-export still serve ordinary libSystem imports.
   darwin-load-provider(DARWIN-COMMONCRYPTO)
+  darwin-load-provider(DARWIN-UNWIND)
   let ordinal = 0
   let p = image + 32
   let end = p + load32(image + 20)
@@ -421,7 +428,7 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
 // AppKit inherits from libobjc's NSObject (bit 3). QuartzCore and
 // SystemConfiguration also use NSString (bit 2); Security adds CFData (bit 7).
 // WebKit inherits from AppKit (bit 4) and uses the same libobjc root.
-var darwin-runtime-deps: [Int] = [0,0,0,0,8,0,0,0,0,0,0,0,0,12,0,0,0,0,140,12,24,0,0]
+var darwin-runtime-deps: [Int] = [0,0,0,0,8,0,0,0,0,0,0,0,0,12,0,0,0,0,140,12,24,0,0,0]
 
 // Translate only bytes in mappings owned by this activation, not arbitrary
 // kernel virtual addresses. The caller must split spans at page boundaries.

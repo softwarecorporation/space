@@ -1,0 +1,53 @@
+--- a/src/config.h
++++ b/src/config.h
+@@ -37,7 +37,7 @@
+ #elif defined(_LIBUNWIND_IS_BAREMETAL)
+   #if !defined(_LIBUNWIND_ARM_EHABI)
+     #define _LIBUNWIND_SUPPORT_DWARF_UNWIND 1
+-    #define _LIBUNWIND_SUPPORT_DWARF_INDEX 1
++    #define _LIBUNWIND_SUPPORT_COMPACT_UNWIND 1
+   #endif
+ #elif defined(__BIONIC__) && defined(_LIBUNWIND_ARM_EHABI)
+   // For ARM EHABI, Bionic didn't implement dl_iterate_phdr until API 21. After
+--- a/src/AddressSpace.hpp
++++ b/src/AddressSpace.hpp
+@@ -520,16 +520,4 @@
+ #elif defined(_LIBUNWIND_SUPPORT_DWARF_UNWIND) && defined(_LIBUNWIND_IS_BAREMETAL)
+-  info.dso_base = 0;
+-  // Bare metal is statically linked, so no need to ask the dynamic loader
+-  info.dwarf_section_length = (size_t)(&__eh_frame_end - &__eh_frame_start);
+-  info.dwarf_section =        (uintptr_t)(&__eh_frame_start);
+-  _LIBUNWIND_TRACE_UNWINDING("findUnwindSections: section %p length %p",
+-                             (void *)info.dwarf_section, (void *)info.dwarf_section_length);
+-#if defined(_LIBUNWIND_SUPPORT_DWARF_INDEX)
+-  info.dwarf_index_section =        (uintptr_t)(&__eh_frame_hdr_start);
+-  info.dwarf_index_section_length = (size_t)(&__eh_frame_hdr_end - &__eh_frame_hdr_start);
+-  _LIBUNWIND_TRACE_UNWINDING("findUnwindSections: index section %p length %p",
+-                             (void *)info.dwarf_index_section, (void *)info.dwarf_index_section_length);
+-#endif
+-  if (info.dwarf_section_length)
+-    return true;
++  extern bool findGuestSections(pint_t, UnwindInfoSections &);
++  return findGuestSections(targetAddr, info);
+ #elif defined(_LIBUNWIND_ARM_EHABI) && defined(_LIBUNWIND_IS_BAREMETAL)
+--- a/src/UnwindCursor.hpp
++++ b/src/UnwindCursor.hpp
+@@ -153,4 +153,8 @@
+ template <typename A>
+ typename A::pint_t DwarfFDECache<A>::findFDE(pint_t mh, pint_t pc) {
++#if defined(_LIBUNWIND_NO_HEAP)
++  // add() never populates the cache in this build. Do not link shared state.
++  return 0;
++#else
+   pint_t result = 0;
+   _LIBUNWIND_LOG_IF_FALSE(_lock.lock_shared());
+@@ -166,2 +170,3 @@
+   return result;
++#endif
+ }
+@@ -1312,4 +1317,4 @@
+-  A               &_addressSpace;
++  A                _addressSpace; // Stateless local accessor; owned by the guest cursor.
+   R                _registers;
+   unw_proc_info_t  _info;
+   bool             _unwindInfoMissing;

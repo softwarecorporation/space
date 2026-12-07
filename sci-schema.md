@@ -148,7 +148,7 @@ loaded at boot by boot-image kind (e.g. `BOOT-IMAGE-DYN-MOD`, kind 8;
 denied (`SCI: DENIED unresolved import ...`) and boot continues — see
 `scripts/check-dynamic-modules.sh`.
 
-Boot records 20–43 are **not SCI**. They carry a selected Mach-O executable
+Boot records 20–44 are **not SCI**. They carry a selected Mach-O executable
 (20), the Darwin libSystem provider (21), and optional CoreGraphics (22),
 ApplicationServices (28), Carbon (30), CoreServices
 (31), QuartzCore (33) and IOKit (35) pages. Those optional libraries are each one
@@ -289,6 +289,16 @@ the same exact-name rules. Other library ordinals do not get this fallback.
 Absent or invalid CommonCrypto records cannot supply an address. The three
 incremental SHA-1 calls use only the caller's context, input, output and stack;
 they require neither Security.framework nor an additional writable mapping.
+
+Darwin libunwind (44, bit 23) is an optional 2–64 page RX provider at
+`0x50123000`. Its `SPDYLIB1` header stores the exact file size at 4088 and
+`UNW1` at 4092. Its header exports jump to guest code in the remaining pages.
+It requires libSystem's `__dyld_find_unwind_sections` export. Imports may name
+`/usr/lib/system/libunwind.dylib` directly or resolve `__Unwind_*` through
+libSystem's SDK re-export. Unwinding needs neither a writable library page
+nor a Space service. For a fixed-base executable, a nonlazy `INDIRECT_SYMBOL_LOCAL`
+slot can point to its own personality routine: the target must lie in an image
+segment other than `__LINKEDIT`. The slot does not resolve an external name.
 
 Foundation's optional marker at offset 988 selects a private XML parser
 (43, bit 22). `XFD1` requires `XML1` with the sole export `_space_xml_parse_v1`;

@@ -812,9 +812,11 @@ from libSystem (ordinal 11), to the immutable C locale object. The same
 [macOS 10.12 SDK client](../fixtures/darwin-rune-locale/) on Space and macOS 27.2
 reads all 256 byte classifications and both case maps and prints `1a41125f2148b652`.
 It does not require a locale service, syscall or mutable process locale.
-Lookups 120 and 121 bind the global and stack block classes. The next unresolved
-import is lookup 122, `__Unwind_Resume`, still before Spectacle entry. Default
-packaging still refuses the signed framework.
+Lookups 120 and 121 bind the global and stack block classes. With the optional
+guest libunwind, lookup 122 (`__Unwind_Resume`, libSystem ordinal 11) resolves.
+Sparkle then stops at lookup 127, `___objc_personality_v0` from libobjc
+(ordinal 10), before Spectacle enters. Without verified packaging the guest
+still refuses the signed framework.
 
 Both release images import `___objc_personality_v0` and carry compact unwind
 tables; Sparkle also carries DWARF frame records. LibSystem now supplies the
@@ -822,8 +824,14 @@ dyld query used to find those tables, `_dyld_find_unwind_sections`. It reads
 the mapped Mach-O headers in guest memory. On Space and macOS the same
 [SDK client](../fixtures/darwin-unwind-sections/) finds both tables for its
 own PC, only compact unwind for its relocated framework, and no image for a
-stack address. Table discovery does not walk a frame, run a cleanup, or
-resume an exception. Neither exception import is supplied by this query.
+stack address. A separate [SDK client](../fixtures/darwin-unwind-resume/) raises
+a foreign exception through two compiler-generated frames. The same x86_64
+binary prints `sSiChbKe` and exits 0 on Space and macOS 27.2: search selects
+the outer catch, the inner cleanup runs once, and `_Unwind_Resume` delivers
+the original exception to that catch. Space uses standalone LLVM libunwind
+18.1.8 in the guest; the client supplies its own personality and catch hooks.
+This demonstrates stack unwinding, not Objective-C catch matching or general
+C++ exception support.
 
 On Space and macOS 27.2, the same [SDK client](../fixtures/darwin-security/)
 read Spectacle's executable and Sparkle's dylib as separate files. It copied

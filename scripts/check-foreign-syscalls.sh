@@ -354,6 +354,26 @@ run_linked unwind-sections "$unwind_fixture/UnwindProbe.app" 'darwinrun probe\n'
 grep -Fxq -f "$unwind_fixture/expected.txt" "$SERIAL_LOG" && grep -qxF 'darwin: process exit 0' "$SERIAL_LOG" || exit 1
 echo 'PASS: dyld finds the executable and relocated framework unwind sections, not a stack address'
 
+resume="$SPACE_DIR/fixtures/darwin-unwind-resume"
+run_linked no-unwind "$resume/resume.macho" 'darwinrun resume\n' "$libsystem"
+grep -qxF 'darwin: unresolved symbol or unsupported fixup' "$SERIAL_LOG"
+if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
+if [[ -n ${LIBUNWIND_DIR:-} ]]; then
+  run_linked unwind-resume "$resume/resume.macho" 'darwinrun resume\ndarwinrun resume\n' "$libsystem" "44:$BUILD_DIR/unwind.bin"
+  sed -n '/^space> darwinrun resume$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+    for _ in 1 2; do
+      echo 'space> darwinrun resume'; cat "$resume/expected.txt"; echo 'darwin: process exit 0'
+    done
+    echo 'space> halt')
+  head -c -4096 "$BUILD_DIR/unwind.bin" > "$BUILD_DIR/short-unwind.bin"
+  if python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/linked.bin" \
+      "44:$BUILD_DIR/short-unwind.bin" 2>"$BUILD_DIR/unwind-error.log"; then exit 1; fi
+  grep -qxF "invalid Darwin unwinder: $BUILD_DIR/short-unwind.bin" "$BUILD_DIR/unwind-error.log"
+  echo 'PASS: Darwin compiler-generated cleanup and resumed catch match macOS twice; truncated provider refused'
+else
+  echo 'SKIP: Darwin exception resumption (set LIBUNWIND_DIR); missing-provider refusal tested'
+fi
+
 linked_cpu=Nehalem,+rdrand run_linked blocks "$SPACE_DIR/fixtures/darwin-blocks/blocks.macho" \
   'darwinrun blocks\ndarwinrun blocks oversized\ndarwinrun blocks leave\ndarwinrun blocks leave\ndarwinrun blocks byref\ndarwinrun blocks\n' "$libsystem"
 [ "$(grep -cxF 'Darwin blocks: PASS' "$SERIAL_LOG")" = 2 ]
