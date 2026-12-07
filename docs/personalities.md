@@ -752,6 +752,22 @@ Spectacle enters app code or displays a window. Sparkle asks for
 then `nodesForXPath:error:` with `/rss/channel/item`. A package without
 verified Sparkle still fails before framework binding.
 
+Sparkle sends `objectEnumerator` to that query's result and `nextObject` to
+the returned cursor. The [array client](../fixtures/darwin-array-arguments/)
+exercises those selectors independently of XML: two interleaved cursors
+preserve order and duplicates, and exhausted and empty cursors keep returning
+nil on Space and macOS 27.2. The guest enumerator uses Foundation's existing
+immutable array copy; it needs no loader or kernel support. This is forward
+enumeration, not the fast-enumeration protocol used later for XML children.
+
+The XAR provider contains Expat but exposes only archive operations. A
+freestanding size check of the same pinned Expat, with namespace support,
+element callbacks and the XAR allocator, linked 79,117 bytes of text alone
+(`clang -Os`, `ld.bfd --gc-sections`). That build does not fit Foundation's
+65,536-byte reservation. A separate parser should consume caller-supplied
+bytes; opening an authorized file URL belongs to the caller, not the parser.
+Neither document parsing nor XPath lookup is implemented here.
+
 The [NSURLDownload SDK client](../fixtures/darwin-download/) gets the same
 answers on macOS 27.2 and Space for ten encoding MIME types: MacBinary and
 BinHex match without regard to ASCII case; gzip, ZIP and parameterized or

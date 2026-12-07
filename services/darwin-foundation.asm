@@ -19,7 +19,8 @@ extern dictionary_copy, dictionary_retain, dictionary_release
 extern mutable_dict_set, mutable_dict_remove, mutable_dict_subscript
 extern mutable_array_create, mutable_array_add, mutable_array_remove, owned_array_retain, owned_array_release
 extern array_from_objects, array_appending, array_copy
-global array_class, owned_array_class
+extern array_enumerate, array_next, enumerator_retain, enumerator_release
+global array_class, owned_array_class, array_enumerator_class
 extern task_init, task_path, task_set_path, task_args, task_set_args, task_in, task_set_in
 extern task_out, task_set_out, task_err, task_set_err, task_retain, task_release
 global task_class
@@ -356,6 +357,16 @@ section .rodata
 align 8, db 0
 foundation_class owned_array, 152, owned_array_methods, 0, array_class, array_meta, 24
 section .rodata
+foundation_class array_enumerator, 32, array_enumerator_methods, 0
+section .rodata
+array_enumerator_name: db 'SpaceArrayEnumerator',0
+enumerate_sel: db 'objectEnumerator',0
+next_sel: db 'nextObject',0
+align 8, db 0
+array_enumerator_methods: dd 24, 3
+    dq next_sel, object_type, array_next
+    dq retain_sel, object_type, enumerator_retain
+    dq release_sel, void_type, enumerator_release
 owned_array_name: db 'SpaceImmutableArray',0
 from_objects_sel: db 'arrayWithObjects:count:',0
 from_objects_type: db '@32@0:8r^@16Q24',0
@@ -367,9 +378,10 @@ owned_array_methods: dd 24, 2
     dq retain_sel, object_type, owned_array_retain
     dq release_sel, void_type, owned_array_release
 array_methods:
-    dd 24, 4
+    dd 24, 5
     dq count_sel, length_type, array_count
     dq at_sel, at_type, array_at
+    dq enumerate_sel, object_type, array_enumerate
     dq appending_sel, lookup_type, array_appending
     dq zone_copy_sel, zone_type, array_copy
 count_sel: db 'count',0

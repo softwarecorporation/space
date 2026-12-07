@@ -56,6 +56,18 @@ static int check(void) {
     [mutable addObject:expected[3]];
     id changed[] = {expected[1], expected[3]};
     if (!matches(mutable, changed, 2) || !matches(snapshot, expected, 3)) return 7;
+
+    NSEnumerator *first = [args objectEnumerator];
+    if ([first nextObject] != expected[0]) return 9;
+    NSEnumerator *second = [args objectEnumerator];
+    for (NSUInteger i = 1; i < 6; ++i) {
+        if ([second nextObject] != expected[i - 1] || [first nextObject] != expected[i]) return 9;
+    }
+    if ([first nextObject] != nil || [second nextObject] != expected[5] ||
+        [first nextObject] != nil || [second nextObject] != nil || [second nextObject] != nil) return 9;
+
+    NSEnumerator *none = [empty objectEnumerator];
+    if (!none || [none nextObject] != nil || [none nextObject] != nil) return 10;
     return puts("NSArray arguments: PASS") < 0 ? 8 : 0;
 }
 

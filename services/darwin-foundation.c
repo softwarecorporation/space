@@ -836,6 +836,42 @@ struct owned_array *array_copy(struct owned_array *a, const void *sel, const voi
     return a->isa == owned_array_class ? owned_array_retain(a, sel) : array_snapshot(a, NULL);
 }
 
+extern __attribute__((visibility("hidden"))) const char array_enumerator_class[];
+struct array_enumerator {
+    const void *isa;
+    struct owned_array *array;
+    size_t index, extra_refs;
+};
+_Static_assert(sizeof(struct array_enumerator) == 32, "array enumerator allocation");
+
+struct array_enumerator *array_enumerate(struct owned_array *a, const void *sel)
+{
+    struct array_enumerator *e = (void *)foundation_send(array_enumerator_class, alloc_sel);
+    if (e && !(e->array = array_copy(a, sel, NULL))) foundation_unsupported();
+    return e;
+}
+
+const void *array_next(struct array_enumerator *e, const void *sel)
+{
+    (void)sel;
+    return e->index < e->array->count ? e->array->objects[e->index++] : NULL;
+}
+
+struct array_enumerator *enumerator_retain(struct array_enumerator *e, const void *sel)
+{
+    (void)sel;
+    if (e->extra_refs == SIZE_MAX) foundation_unsupported();
+    ++e->extra_refs;
+    return e;
+}
+
+void enumerator_release(struct array_enumerator *e, const void *sel)
+{
+    if (e->extra_refs) { --e->extra_refs; return; }
+    e->isa = NULL;
+    owned_array_release(e->array, sel);
+}
+
 /* Prelaunch configuration is local to the guest. A path is not execute authority. */
 struct task {
     const void *isa, *path, *args, *in, *out, *err;
