@@ -22,6 +22,8 @@ CF_UUID_TYPE_ID equ 0x55554931
 SEC_DIGEST_TYPE_ID equ 0x53445431   ; Security digest transform owns inline state, no child refs
 SEC_TRANSFORM_GROUP_ID equ 0x53544731 ; owns the two connected transforms, if any
 SEC_READ_TRANSFORM_ID equ 0x53525431  ; owns the read stream
+SEC_VERIFY_ID equ 0x53565431          ; owns the key and signature
+SEC_VERIFY_GROUP_TAG equ 0x53544732   ; same group type, owns three transforms
 SEC_STATIC_CODE_ID equ 0x53435331   ; owns the URL of its immutable guest file
 SEC_REQUIREMENT_ID equ 0x53525131   ; owns the immutable requirement data
 
@@ -45,6 +47,10 @@ cf_slot_tag:
     cmp eax,SEC_TRANSFORM_GROUP_ID
     je .done
     cmp eax,SEC_READ_TRANSFORM_ID
+    je .done
+    cmp eax,SEC_VERIFY_ID
+    je .done
+    cmp eax,SEC_VERIFY_GROUP_TAG
     je .done
 %endif
     cmp eax,SEC_STATIC_CODE_ID

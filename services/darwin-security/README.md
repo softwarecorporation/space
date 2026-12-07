@@ -1,7 +1,7 @@
-# Security.framework: SHA-1, authorization, static code metadata and public keys
+# Security.framework: transforms, authorization and static code checks
 
 Build with `MBEDTLS_DIR=/src/mbedtls bash scripts/build-darwin-security.sh out/security.bin`.
-The script archives the SHA-1, SHA-256, ASN.1 and Base64 routines and headers from Mbed TLS 2.28.10,
+The script archives the SHA-1, SHA-256, ASN.1, Base64 and Montgomery multiplication routines and headers from Mbed TLS 2.28.10,
 commit `2fc8413bfcb51354c8e679141b17b3f1a5942561`, not the working tree.
 It embeds the upstream license and requires Clang, Linux x86-64 headers,
 NASM and GNU binutils. On x86-64 Linux, check the built Security and
@@ -33,18 +33,29 @@ is full. On success it returns an independently owned 20-byte CFData. Use
 CFRelease on the transform and the result. These standalone digest operations
 require a NULL error parameter.
 
-`SecTransformConnectTransforms` accepts one edge in a group: the output of a
-file read transform to the input of an unset SHA-1 digest. NULL attribute names
-select these defaults. The group retains both transforms; the reader retains
+`SecTransformConnectTransforms` accepts a file reader → SHA-1 digest edge and
+an optional edge from that digest to an unset DSA verifier. NULL attribute names
+select the default input and output. The group retains its transforms; the reader retains
 the CFReadStream. Final release drops those references even if execution never
 started. No kernel object or new descriptor authority is involved.
 
 Executing the group opens an unopened stream or reads an open stream from its
-current position. It hashes chunks until EOF and returns owned CFData. It does
+current position. Without a verifier it hashes chunks until EOF and returns owned CFData. It does
 not close a stream that is still retained by the caller. A refused edge disables
 the group so an incomplete chain cannot return a digest in place of verification.
-Read failures return NULL with an optional transform-domain CFError. Multiple
-edges, signature verification and asynchronous transforms are not implemented.
+Read failures return NULL with an optional transform-domain CFError. Other graph
+shapes and asynchronous transforms are not implemented.
+
+`SecVerifyTransformCreate` retains an imported DSA public key and DER signature.
+Its default mode treats input as plaintext: when connected to a digest, the
+verifier hashes those 20 bytes with SHA-1 before checking the signature. It can
+also take a CFData input directly. An executed verifier returns the CFBoolean
+singleton for a match or mismatch. Malformed DER and unsupported parameters
+return NULL, with an optional error. Supported modulus widths are 1,024, 2,048
+and 4,096 bits, with a 160-bit subgroup order. The provider checks probable
+primality, subgroup membership and scalar ranges on caller-supplied public
+material. All temporary arithmetic uses the guest stack. There is no signing,
+keychain, trust decision or installer authority in this interface.
 
 `AuthorizationCreate` can allocate a process-local reference for an empty
 request. `AuthorizationCopyRights` accepts an explicit empty set and can

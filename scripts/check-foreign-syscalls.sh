@@ -1306,8 +1306,33 @@ PY
     "space> $cycle" 'Security stream cycle: PASS' 'darwin: process exit 0' \
     "space> $wrong" 'darwin: process exit 5' 'space> halt')
   echo 'PASS: stream transform group hashes selected files, refuses an omitted file and a cycle, and distinguishes a wrong hash'
+
+  cp "$security/verify-group.macho" "$bundle/Contents/MacOS/Reader"
+  files="$bundle/Contents/Resources"
+  cp "$security"/verify-{archive.zip,public.pem,signature.der,single.der} "$files/"
+  cp "$security/dsa-public.pem" "$files/WrongKey"
+  # The archive ends in a one-byte ZIP comment. Change it, not the length or any member.
+  { head -c -1 "$files/verify-archive.zip"; printf B; } > "$files/ChangedZip"
+  a="$resources/verify-archive.zip"; k="$resources/verify-public.pem"; s="$resources/verify-signature.der"
+  good="darwinrun verify true $a $k $s"
+  content="darwinrun verify false $resources/ChangedZip $k $s"
+  signature="darwinrun verify false $a $k $resources/verify-single.der"
+  key="darwinrun verify false $a $resources/WrongKey $s"
+  wrong="darwinrun verify true $resources/ChangedZip $k $s"
+  run_linked verify-group "$bundle" "$good\n$content\n$signature\n$key\n$wrong\n$good\n" \
+    "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "39:$BUILD_DIR/security.bin" \
+    --bundle-resource verify-archive.zip --bundle-resource verify-public.pem --bundle-resource verify-signature.der \
+    --bundle-resource verify-single.der --bundle-resource WrongKey --bundle-resource ChangedZip
+  sed -n '/^space> darwinrun verify /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    "space> $good" 'Security DSA verify: true' 'darwin: process exit 0' \
+    "space> $content" 'Security DSA verify: false' 'darwin: process exit 0' \
+    "space> $signature" 'Security DSA verify: false' 'darwin: process exit 0' \
+    "space> $key" 'Security DSA verify: false' 'darwin: process exit 0' \
+    "space> $wrong" 'darwin: process exit 4' \
+    "space> $good" 'Security DSA verify: true' 'darwin: process exit 0' 'space> halt')
+  echo 'PASS: Sparkle DSA group accepts the signed archive and rejects changed bytes, a single-hash signature and a wrong public key'
 else
-  echo 'SKIP: Security digest, authorization, code requirement, signing info, static validity, key import and stream group execution (set MBEDTLS_DIR); missing-provider refusal tested'
+  echo 'SKIP: Security digest, authorization, code requirement, signing info, static validity, key import, stream group and verify group execution (set MBEDTLS_DIR); missing-provider refusal tested'
 fi
 
 keys="$SPACE_DIR/fixtures/darwin-systemconfiguration/keys.macho"

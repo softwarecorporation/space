@@ -63,6 +63,13 @@ Two refusal controls apply to the bounded Space profile:
   return NULL and a CFError. Executing that group must also return NULL and
   a CFError, not the digest of the accepted first edge.
 
+## Stream-to-SHA-1-to-DSA group
+
+[`verify-group.macho`](verify-group.md) adds Sparkle's default DSA verify
+transform. The client checks Boolean identity and `boolValue` against a
+generated archive, a changed archive, a different signature and a wrong key.
+The linked instructions cover the same client's use with release inputs.
+
 ## Authorization Services
 
 `authorization.macho` checks the Space guest provider's no-rights contract. It
@@ -306,9 +313,10 @@ llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/static-validity.macho"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/key-import.macho"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/stream-group.macho"
+llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/verify-group.macho"
 ```
 
-The rebuild compares all seven x86_64 PIEs byte-for-byte against the fixtures:
+The rebuild compares all eight x86_64 PIEs byte-for-byte against the fixtures:
 
 | Binary | Bytes | SHA-256 |
 | --- | ---: | --- |
@@ -319,6 +327,7 @@ The rebuild compares all seven x86_64 PIEs byte-for-byte against the fixtures:
 | `static-validity.macho` | 13,800 | `3ea097127b0ed82ff50c4185a44f3a7dbe6b9625a9338031cfe698b7f7fe127a` |
 | `key-import.macho` | 13,680 | `fd8667e8d5ac4e4b2458eb1a8b946bb6b0f3fdc58495e534eaa68c1dd07685ad` |
 | `stream-group.macho` | 14,592 | `d549052f2c5d6692668aa415ca116a0ecd56903345422b14b369fdae5400ca03` |
+| `verify-group.macho` | 18,984 | `f01fe721a293e8b1ec601ad551b6de4790841fb86b317f3107e88985e824ac83` |
 
 Digest client's imports:
 

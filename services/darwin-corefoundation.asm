@@ -287,8 +287,12 @@ release_slot:
     jnz .done
     cmp eax,SEC_READ_TRANSFORM_ID
     je .child
+    cmp eax,SEC_VERIFY_ID
+    je .pair_slots
+    cmp eax,SEC_VERIFY_GROUP_TAG
+    je .verified_group
     cmp eax,SEC_TRANSFORM_GROUP_ID
-    je .group
+    je .pair_slots
     cmp eax,SEC_STATIC_CODE_ID
     je .child
     cmp eax,SEC_REQUIREMENT_ID
@@ -303,8 +307,11 @@ release_slot:
     jne .string
     add rdi,8                       ; URL children follow its isa
     jmp .pair
-.group:
-    add rdi,AX_DATA                 ; group children start at values[0]
+.verified_group:
+    mov dword [rdi+CF_DATA_LEN],3   ; reuse the owned-array destructor after final release
+    jmp release_array_children
+.pair_slots:
+    add rdi,AX_DATA                 ; children start at values[0]
 .pair:
     push qword [rdi+8]              ; save both before either release can recycle the slot
     mov rdi,[rdi]
@@ -346,6 +353,11 @@ object_type_id:
     call ref_tag
     test eax,eax
     jz type_non_slot
+    cmp eax,SEC_VERIFY_GROUP_TAG
+    jne .ordinary
+    mov eax,SEC_TRANSFORM_GROUP_ID
+    ret
+.ordinary:
     cmp eax,OBJC_URL_TAG
     je url_type
     cmp eax,AX_LAST_TYPE

@@ -38,6 +38,7 @@ exports:
     entry SecTransformCreateReadTransformWithReadStream
     entry SecTransformConnectTransforms
     entry kSecTransformOutputAttributeName
+    entry SecVerifyTransformCreate
 exports_end:
 
 %macro function 1
@@ -69,6 +70,7 @@ function SecStaticCodeCheckValidityWithErrors
 function SecTransformCreateGroupTransform
 function SecTransformCreateReadTransformWithReadStream
 function SecTransformConnectTransforms
+function SecVerifyTransformCreate
 
 ; Darwin imports the address of a CFStringRef variable, not its value.
 %macro string_constant 2
@@ -93,7 +95,7 @@ alloc_sel: db 'alloc',0
 init_pairs_sel: db 'initWithObjects:forKeys:count:',0
 
 section .license progbits alloc noexec nowrite
-db 'SHA-1 implementation: Copyright The Mbed TLS Contributors; used under Apache-2.0.', 0
-incbin 'mbedtls/LICENSE'
+db 'Copyright The Mbed TLS Contributors; used under Apache-2.0.', 0
+incbin 'mbedtls/LICENSE.Apache-2.0'
 db 0
 section .note.GNU-stack noalloc noexec nowrite progbits

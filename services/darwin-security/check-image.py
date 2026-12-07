@@ -41,6 +41,7 @@ assert map_at(0x50008000, 4096, mmap.PROT_READ | mmap.PROT_WRITE,
               mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS, -1, 0) == 0x50008000
 assert security.keys() == {"_SecDigestTransformCreate", "_SecDigestTransformGetTypeID",
                            "_SecTransformSetAttribute", "_SecTransformExecute",
+                           "_SecVerifyTransformCreate",
                            "_SecTransformCreateGroupTransform", "_SecTransformConnectTransforms",
                            "_SecTransformCreateReadTransformWithReadStream", "_kSecTransformOutputAttributeName",
                            "_kSecDigestSHA1", "_kSecTransformInputAttributeName",

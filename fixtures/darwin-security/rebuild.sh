@@ -18,7 +18,7 @@ ld64.lld-19 -arch x86_64 -pie -platform_version macos 10.12 10.12 -syslibroot "$
     "$out/authorization.o" -framework Security -lSystem -o "$out/authorization.macho"
 cmp "$out/authorization.macho" "$here/authorization.macho"
 
-for client in code-requirement signing-info static-validity stream-group; do
+for client in code-requirement signing-info static-validity stream-group verify-group; do
     clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -O2 -Wall -Wextra -Werror \
         -fno-stack-protector -fno-objc-arc -fno-objc-convert-messages-to-runtime-calls \
         -c "$here/$client.m" -o "$out/$client.o"
@@ -35,3 +35,8 @@ ld64.lld-19 -arch x86_64 -pie -platform_version macos 10.12 10.12 -syslibroot "$
 cmp "$out/key-import.macho" "$here/key-import.macho"
 openssl pkey -pubin -in "$here/dsa-public.pem" -outform DER -out "$out/dsa-public.der"
 cmp "$out/dsa-public.der" "$here/dsa-public.der"
+
+# The negative signature is a real signature by the same key over the archive, not the digest.
+openssl dgst -sha1 -binary "$here/verify-archive.zip" | openssl dgst -sha1 \
+    -verify "$here/verify-public.pem" -signature "$here/verify-signature.der"
+openssl dgst -sha1 -verify "$here/verify-public.pem" -signature "$here/verify-single.der" "$here/verify-archive.zip"

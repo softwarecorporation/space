@@ -320,14 +320,14 @@ existing guest heap and can fail for lack of space. Only the default allocator
 is supported. The [Security client](../fixtures/darwin-security/README.md)
 digests empty data and `abc` through the SDK's synchronous transform API,
 after releasing the original inputs. The [guest provider](../services/darwin-security/README.md)
-implements SHA-1 with Mbed TLS. It does not verify signatures, decide trust,
-or implement Sparkle's stream and transform-group pipeline.
+uses Mbed TLS for SHA-1 and for public arithmetic in Sparkle's DSA verification
+pipeline. Checking a signature against a supplied key does not decide trust.
 
 An immutable [CFArray](../fixtures/darwin-cfarray/README.md) copies zero to
 six pointers into one slot. The array owns that storage, not the elements.
 Only the default allocator and null callbacks (or a version-zero table of
-null callbacks) are supported. Other requests return NULL. This supplies no
-`SecItemImport` implementation or key objects for Sparkle's verifier.
+null callbacks) are supported. Other requests return NULL. `SecItemImport`
+uses a separate owning array for the verifier's public key.
 
 CoreFoundation also exports the SDK's two Boolean constants. Their values
 are distinct, immutable references; neither uses a slot. `CFBooleanGetValue`
@@ -793,9 +793,23 @@ execution functions. On Space and macOS 27.2 an SDK client connects a file
 stream to a SHA-1 digest, releases the two transform references, and executes
 the group. It returns the same 20 bytes for the unmodified Spectacle executable
 and for the Sparkle dylib as `shasum` on each file. This is the first edge of
-Sparkle's update pipeline. Lookup 115 stops at `_SecVerifyTransformCreate`;
-no DSA signature has been verified and no update has been authorized.
-Spectacle does not reach app entry. Default packaging still refuses the signed framework.
+Sparkle's update pipeline. Lookup 115 now resolves `_SecVerifyTransformCreate`.
+An [SDK client](../fixtures/darwin-security/verify-group.md) connects that digest
+to a DSA verifier. The verifier's default plaintext mode hashes the 20 bytes again.
+Space and macOS 27.2 return true for a signed test archive and false for changed
+content, a single-hash signature or a different public key. The group retains
+all three transforms; the verifier retains its key and signature. The arithmetic
+runs in guest memory without adding a kernel service, mapping or grant.
+
+For Spectacle 1.2 build 672, macOS streamed the original 2,833,274-byte ZIP.
+It exceeds Space's 2 MiB bundle-record limit. A Space client supplied its
+20-byte SHA-1 as plaintext to the verifier with the release public key and
+[historical appcast signature](https://github.com/eczarny/spectacle/blob/50a0410b7669dc1380faf30a4d798ee7004819d5/updates/appcast.xml).
+Space returned true and returned false after changing one digest byte. This
+checks a detached signature, not code trust or permission to install an update.
+With verified release packaging, Sparkle's next unresolved import is lookup
+119, `__DefaultRuneLocale` from libSystem (ordinal 11), before Spectacle entry.
+Default packaging still refuses the signed framework.
 
 On Space and macOS 27.2, the same [SDK client](../fixtures/darwin-security/)
 read Spectacle's executable and Sparkle's dylib as separate files. It copied

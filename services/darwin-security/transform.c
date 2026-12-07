@@ -1,5 +1,6 @@
 #include "../darwin-cf-slot.h"
 #include "../darwin-libsystem-lookup.h"
+#include "public-key.h"
 #include "mbedtls/sha1.h"
 
 extern const void *const kSecDigestSHA1, *const kSecTransformInputAttributeName, *const kSecTransformOutputAttributeName;
@@ -7,14 +8,13 @@ extern const void *const kSecDigestSHA1, *const kSecTransformInputAttributeName,
 /* SecTransform.h error codes in com.apple.security.transforms.error. */
 enum { invalid_operation = 2, init_failed = 3, invalid_input = 10, missing_parameter = 14, invalid_connection = 15 };
 
-/* Only a reader -> digest edge is executable. The group owns both ends;
- * look up membership in the activation's bounded pool rather than storing
- * a non-owning pointer that could outlive a released group. */
+/* Look up membership without keeping a pointer to a possibly released group. */
 static int grouped(const struct slot *node)
 {
     for (unsigned i = 0; i < 64; ++i) {
         const struct slot *g = (const void *)(uintptr_t)(slot_base + i * sizeof *g);
-        if (g->refs && g->tag == transform_group_tag && (g->values[0] == node || g->values[1] == node)) return 1;
+        if (!g->refs || (g->tag != transform_group_tag && g->tag != verify_group_tag)) continue;
+        if (g->values[0] == node || g->values[1] == node || (g->tag == verify_group_tag && g->values[2] == node)) return 1;
     }
     return 0;
 }
@@ -59,22 +59,51 @@ static void *failure(void **error, long code)
     return NULL;
 }
 
-struct slot *SecTransformConnectTransforms(struct slot *reader, const void *output, struct slot *digest,
-                                          const void *input, struct slot *group, void **error)
+struct slot *SecVerifyTransformCreate(struct slot *key, const void *signature, void **error)
 {
-    if (!live_slot(group, transform_group_tag)) return failure(error, missing_parameter);
-    if (group->length || group->values[0] || !live_slot(reader, read_transform_tag) || reader->length ||
-        !live_slot(digest, digest_tag) || digest->length != -1 || grouped(reader) || grouped(digest) ||
-        (output && output != kSecTransformOutputAttributeName) || (input && input != kSecTransformInputAttributeName)) {
-        group->length = -1; /* Never execute a partial chain after a refused edge. */
-        return failure(error, invalid_connection);
-    }
+    unsigned long (*type)(const void *) = CF(CFGetTypeID);
     const void *(*retain)(const void *) = CF(CFRetain);
     void (*release)(const void *) = CF(CFRelease);
-    if (!retain || !release || !retain(reader)) return failure(error, init_failed);
-    if (!retain(digest)) { release(reader); return failure(error, init_failed); }
-    group->values[0] = reader;
-    group->values[1] = digest;
+    if (!type || !retain || !release) return failure(error, init_failed);
+    if (!live_slot(key, key_tag) || !signature || type(signature) != data_tag) return failure(error, invalid_input);
+    struct slot *v = new_node(verify_tag);
+    if (!v) return failure(error, init_failed);
+    if (!(v->verify.key = retain(key)) || !(v->verify.signature = retain(signature))) {
+        release(v);
+        return failure(error, init_failed);
+    }
+    v->length = -1;
+    if (error) *error = NULL;
+    return v;
+}
+
+struct slot *SecTransformConnectTransforms(struct slot *source, const void *output, struct slot *dest,
+                                          const void *input, struct slot *group, void **error)
+{
+    if (!live_slot(group, transform_group_tag) && !live_slot(group, verify_group_tag)) return failure(error, missing_parameter);
+    int open = group->length == 0;
+    group->length = -1; /* A failed connection must not leave an executable partial chain. */
+    if (!open || group->tag == verify_group_tag || (output && output != kSecTransformOutputAttributeName) ||
+        (input && input != kSecTransformInputAttributeName) || grouped(dest))
+        return failure(error, invalid_connection);
+    const void *(*retain)(const void *) = CF(CFRetain);
+    void (*release)(const void *) = CF(CFRelease);
+    if (!retain || !release) return failure(error, init_failed);
+    if (!group->values[0]) {
+        if (!live_slot(source, read_transform_tag) || source->length || !live_slot(dest, digest_tag) ||
+            dest->length != -1 || grouped(source)) return failure(error, invalid_connection);
+        if (!retain(source)) return failure(error, init_failed);
+        if (!retain(dest)) { release(source); return failure(error, init_failed); }
+        group->values[0] = source;
+        group->values[1] = dest;
+    } else {
+        if (source != group->values[1] || !live_slot(dest, verify_tag) || dest->length != -1)
+            return failure(error, invalid_connection);
+        if (!retain(dest)) return failure(error, init_failed);
+        group->values[2] = dest;
+        group->tag = verify_group_tag;
+    }
+    group->length = 0;
     if (error) *error = NULL;
     return group;
 }
@@ -91,8 +120,11 @@ struct slot *SecDigestTransformCreate(const void *algorithm, long length, void *
 
 uint8_t SecTransformSetAttribute(struct slot *t, const void *key, const void *value, void **error)
 {
-    if (error || key != kSecTransformInputAttributeName || !live_slot(t, digest_tag) || t->length < -1 || grouped(t))
+    int verifying = live_slot(t, verify_tag);
+    if ((!verifying && (error || !live_slot(t, digest_tag))) || t->length < -1 || grouped(t))
         return 0;
+    if (verifying) t->length = -1; /* Never verify stale input after a refused replacement. */
+    if (key != kSecTransformInputAttributeName) return 0;
     unsigned long (*data_type)(void) = CF(CFDataGetTypeID);
     unsigned long (*type)(const void *) = CF(CFGetTypeID);
     long (*length)(const void *) = CF(CFDataGetLength);
@@ -101,12 +133,33 @@ uint8_t SecTransformSetAttribute(struct slot *t, const void *key, const void *va
     unsigned long expected = data_type();
     if (!expected || type(value) != expected) return 0;
     long n = length(value);
-    if (n < 0 || n > max_input) return 0;
+    if (n < 0 || n > (verifying ? 3840 : max_input)) return 0;
     const uint8_t *p = bytes(value);
     if (n && !p) return 0;
-    for (long i = 0; i < n; i++) t->input[i] = p[i];
-    t->length = (int32_t)n;
+    if (verifying) {
+        /* Plaintext mode hashes the input even when it is itself a digest. */
+        if (mbedtls_sha1_ret(p, (size_t)n, t->verify.hash)) return 0;
+        t->length = 0;
+    } else {
+        for (long i = 0; i < n; i++) t->input[i] = p[i];
+        t->length = (int32_t)n;
+    }
+    if (error) *error = NULL;
     return 1;
+}
+
+static void *verify_hash(struct slot *v, const uint8_t hash[20], void **error)
+{
+    long (*size)(const void *) = CF(CFDataGetLength);
+    const uint8_t *(*bytes)(const void *) = CF(CFDataGetBytePtr);
+    if (!size || !bytes) return failure(error, init_failed);
+    const void *der = v->verify.key->values[0], *sig = v->verify.signature;
+    int ok = verify_dsa_sha1(bytes(der), (size_t)size(der), bytes(sig), (size_t)size(sig), hash);
+    if (ok < 0) return failure(error, invalid_input);
+    void *const *result = ok ? CF(kCFBooleanTrue) : CF(kCFBooleanFalse);
+    if (!result) return failure(error, init_failed);
+    if (error) *error = NULL;
+    return *result; /* Both CFBoolean objects are immortal. */
 }
 
 static void *execute_group(struct slot *group, void **error)
@@ -131,6 +184,13 @@ static void *execute_group(struct slot *group, void **error)
         if (n < 0 || n > (long)sizeof buf || mbedtls_sha1_update_ret(&ctx, buf, (size_t)n)) return failure(error, invalid_input);
     }
     if (mbedtls_sha1_finish_ret(&ctx, hash)) return failure(error, init_failed);
+    if (group->tag == verify_group_tag) {
+        struct slot *v = (void *)group->values[2];
+        v->length = -2;
+        uint8_t signed_hash[20];
+        if (mbedtls_sha1_ret(hash, sizeof hash, signed_hash)) return failure(error, init_failed);
+        return verify_hash(v, signed_hash, error);
+    }
     void *result = data(NULL, hash, sizeof hash);
     if (!result) return failure(error, init_failed);
     if (error) *error = NULL;
@@ -139,7 +199,12 @@ static void *execute_group(struct slot *group, void **error)
 
 void *SecTransformExecute(struct slot *t, void **error)
 {
-    if (live_slot(t, transform_group_tag)) return execute_group(t, error);
+    if (live_slot(t, transform_group_tag) || live_slot(t, verify_group_tag)) return execute_group(t, error);
+    if (live_slot(t, verify_tag)) {
+        if (t->length != 0 || grouped(t)) return failure(error, invalid_operation);
+        t->length = -2;
+        return verify_hash(t, t->verify.hash, error);
+    }
     if (error || !live_slot(t, digest_tag) || t->length < 0 || t->length > max_input || grouped(t)) return NULL;
     void *(*data_create)(const void *, const uint8_t *, long) = CF(CFDataCreate);
     if (!data_create) return NULL;

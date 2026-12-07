@@ -3,7 +3,7 @@
 #include <mbedtls/asn1.h>
 #include <mbedtls/base64.h>
 
-struct span { uint8_t *p, *end; };
+static const int seq = MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE;
 
 static int equal(const uint8_t *a, const uint8_t *b, size_t n)
 {
@@ -11,32 +11,33 @@ static int equal(const uint8_t *a, const uint8_t *b, size_t n)
     return 1;
 }
 
-static int take(struct span *in, int tag, struct span *value)
+static int take(struct dsa_span *in, int tag, struct dsa_span *value)
 {
-    uint8_t *start = in->p, *p = start;
+    const uint8_t *start = in->p;
+    uint8_t *p = (uint8_t *)start; /* asn1_get_tag advances p but does not write the input. */
     size_t n;
     if (mbedtls_asn1_get_tag(&p, in->end, &n, tag) != 0) return 0;
     /* The upstream length reader also accepts non-minimal long forms. */
     if (start[1] >= 128 && (start[2] == 0 || n < 128)) return 0;
-    *value = (struct span){p, p + n};
+    *value = (struct dsa_span){p, p + n};
     in->p = value->end;
     return 1;
 }
 
-static int integer(struct span *in, struct span *magnitude)
+static int integer(struct dsa_span *in, struct dsa_span *magnitude)
 {
     if (!take(in, MBEDTLS_ASN1_INTEGER, magnitude)) return 0;
-    uint8_t *p = magnitude->p;
+    const uint8_t *p = magnitude->p;
     if (p == magnitude->end || (*p & 0x80)) return 0;
     if (*p == 0) {
         /* Zero is not a DSA parameter; only strip a required sign octet. */
         if (++p == magnitude->end || !(*p & 0x80)) return 0;
         magnitude->p = p;
     }
-    return magnitude->end - p > 1 || *p > 1;
+    return 1;
 }
 
-static int smaller(struct span a, struct span b)
+static int smaller(struct dsa_span a, struct dsa_span b)
 {
     if (a.end - a.p != b.end - b.p) return a.end - a.p < b.end - b.p;
     while (a.p != a.end) {
@@ -46,11 +47,12 @@ static int smaller(struct span a, struct span b)
     return 0;
 }
 
-static size_t modulus_bytes(uint8_t *der, size_t n)
+static int parse_key(const uint8_t *der, size_t n, struct dsa_public *out)
 {
     static const uint8_t id_dsa[] = {0x2a, 0x86, 0x48, 0xce, 0x38, 0x04, 0x01};
-    const int seq = MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE;
-    struct span input = {der, der + n}, key, alg, oid, params, bits, p, q, g, y;
+    static const uint8_t one = 1;
+    const struct dsa_span unit = {&one, &one + 1};
+    struct dsa_span input = {der, der + n}, key, alg, oid, params, bits, p, q, g, y;
     if (!take(&input, seq, &key) || input.p != input.end ||
         !take(&key, seq, &alg) || !take(&alg, MBEDTLS_ASN1_OID, &oid) ||
         oid.end - oid.p != sizeof(id_dsa) || !equal(oid.p, id_dsa, sizeof(id_dsa)) ||
@@ -60,8 +62,10 @@ static size_t modulus_bytes(uint8_t *der, size_t n)
         key.p != key.end || bits.p == bits.end || *bits.p++ != 0 ||
         !integer(&bits, &y) || bits.p != bits.end ||
         !(p.end[-1] & 1) || !(q.end[-1] & 1) ||
+        !smaller(unit, q) || !smaller(unit, g) || !smaller(unit, y) ||
         !smaller(q, p) || !smaller(g, p) || !smaller(y, p)) return 0;
-    return (size_t)(p.end - p.p);
+    *out = (struct dsa_public){p, q, g, y};
+    return 1;
 }
 
 static size_t decode_pem(const uint8_t *src, size_t n, uint8_t *der, size_t capacity)
@@ -109,9 +113,23 @@ int decode_dsa_public(const uint8_t *src, size_t length, uint8_t *der,
         if (length > capacity) return 0;
         for (size_t i = 0; i < length; i++) der[i] = src[i];
     }
-    size_t block = modulus_bytes(der, length);
-    if (!block) return 0;
+    struct dsa_public key;
+    if (!parse_key(der, length, &key)) return 0;
     *used = length;
-    *block_bytes = block;
+    *block_bytes = (size_t)(key.p.end - key.p.p);
     return 1;
+}
+
+int verify_dsa_sha1(const uint8_t *der, size_t der_n, const uint8_t *sig,
+                    size_t sig_n, const uint8_t hash[20])
+{
+    struct dsa_public key;
+    if (!der || !sig || !hash || der_n > 2048 || sig_n > 2048 || !parse_key(der, der_n, &key)) return -1;
+    size_t n = (size_t)(key.p.end - key.p.p);
+    if ((n != 128 && n != 256 && n != 512) || !(*key.p.p & 0x80) ||
+        key.q.end - key.q.p != 20 || !(*key.q.p & 0x80)) return -1;
+    struct dsa_span input = {sig, sig + sig_n}, pair, r, s;
+    if (!take(&input, seq, &pair) || input.p != input.end ||
+        !integer(&pair, &r) || !integer(&pair, &s) || pair.p != pair.end) return -1;
+    return dsa_verify_numbers(&key, r, s, hash);
 }
