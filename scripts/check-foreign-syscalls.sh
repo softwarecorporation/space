@@ -978,6 +978,14 @@ for fixture in dictionary mutable-dictionary nserror url-request notification-ce
   echo "PASS: $fixture SDK client, unsupported selector and clean relaunch"
 done
 
+run_linked file-url "$SPACE_DIR/fixtures/darwin-file-url/client.macho" \
+  'darwinrun file-url check\ndarwinrun file-url relative\ndarwinrun file-url check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+file_url_ok=('space> darwinrun file-url check' 'NSURL file path: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun file-url check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${file_url_ok[@]}" 'space> darwinrun file-url relative' 'NSURL file path: trying relative path' \
+  'darwin: process exit 127' "${file_url_ok[@]}" 'space> halt')
+echo 'PASS: file URLs preserve literal paths and escape URL text; relative path refused, then check succeeds again'
+
 run_linked number-old-objc "$SPACE_DIR/fixtures/darwin-number/number.macho" 'darwinrun number check\n' \
   "$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/objc-no-number.bin" "29:$BUILD_DIR/corefoundation.bin"
 sed -n '/^space> darwinrun number check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \

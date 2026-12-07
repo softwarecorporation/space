@@ -386,7 +386,9 @@ directory and `kCFBooleanFalse` for a file. The alias key returns false for
 both: this namespace represents neither Finder aliases nor symbolic links.
 The caller can release either result. A compiler literal with the same text as
 the exported key also works. Other keys and requests for a CFError on failure
-are not implemented. This C API does not implement `NSURL` message dispatch.
+are not implemented. The opaque result of `CFURLCreateFromFSRef` is not an
+Objective-C receiver. File URLs made by `NSURL` also work with the filesystem
+representation API; their names need not identify an existing file.
 
 `FSGetCatalogInfo` rechecks the reference against the same namespace. It
 returns the directory flag and a volume reference shared by the package's
@@ -707,6 +709,18 @@ Signed Sparkle also resolves `NSURL` (lookup 90). Its next missing import is
 references `initWithRequest:delegate:`, but no download or timer has run:
 framework binding still fails before app entry. A package without the verified
 Sparkle framework still fails before binding it.
+
+Sparkle's download completion code passes `downloadFilename` to
+`+[NSURL fileURLWithPath:]` and passes that URL to its XML parser. The
+[file URL client](../fixtures/darwin-file-url/) tests the conversion, not the
+transfer or parsing. An absolute ASCII filename containing ` #%?` keeps those
+bytes in `path` and `CFURLGetFileSystemRepresentation`; `absoluteString`
+escapes them as `%20%23%25%3F`. The plain factory recognizes `/tmp` as a
+directory in the guest namespace; `isDirectory:` supplies the flag without a
+lookup. A URL for a missing file does not create it. HTTP and file URL objects
+use the same guest pool and retain/release path. The encoded URL is bounded to
+1,023 bytes. Relative paths stop the guest rather than inventing a working
+directory. No network or filesystem grant changes.
 
 Sparkle's task setup constructs six arguments with `+[NSArray arrayWithObjects:count:]`.
 Space now implements that constructor and `-arrayByAddingObject:` without a

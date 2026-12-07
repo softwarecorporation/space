@@ -38,16 +38,6 @@ struct slot *url_from_ref(const void *allocator, const struct file_ref *ref)
     return s;
 }
 
-uint8_t url_get_path(const struct slot *s, uint8_t resolve, uint8_t *buffer, long capacity)
-{
-    (void)resolve; /* Every file URL in this subset is already absolute. */
-    if (!live_slot(s, url_tag) || (unsigned)s->length > sizeof s->path ||
-        !buffer || capacity <= s->length) return 0;
-    for (int i = 0; i < s->length; ++i) buffer[i] = s->path[i];
-    buffer[s->length] = 0;
-    return 1;
-}
-
 static uint8_t *data_alloc(size_t length)
 {
     /* A CF-only activation need not have mapped libSystem. */
@@ -372,9 +362,8 @@ static int simple_http_url(const uint8_t *p, size_t n)
 
 extern const char url_class[] __attribute__((visibility("hidden")));
 
-struct http_url *http_url_create(const void *cls, const void *cmd, const void *source)
+static const uint8_t *url_source(const void *cls, const void *source, size_t *length)
 {
-    (void)cmd;
     if (cls != url_class) literal_unsupported();
     if (!source || !(*(const uint32_t *)0x4ffffff8 & (1 << 3)) ||
         !(*(const uint32_t *)0x50003ffc & 256)) return NULL;
@@ -384,33 +373,133 @@ struct http_url *http_url_create(const void *cls, const void *cmd, const void *s
     size_t n = send(source, "lengthOfBytesUsingEncoding:", 4UL);
     if (!n || n > max_url_bytes) return NULL;
     const uint8_t *bytes = (const void *)send(source, "UTF8String");
-    if (!bytes || !simple_http_url(bytes, n) || bytes[n]) return NULL;
+    if (!bytes || bytes[n]) return NULL;
+    *length = n;
+    return bytes;
+}
 
-    /* The URL owns one snapshot. A caller retaining absoluteString keeps
-     * that snapshot alive independently, including after the URL is gone. */
-    struct slot *url = take_slot(http_url_tag);
-    if (!url) return NULL;
+static const struct inline_string *url_text(const uint8_t *bytes, size_t n)
+{
     struct slot *text = take_slot(string_tag);
-    if (!text) { url->refs = 0; return NULL; }
+    if (!text) return NULL;
     char *dst = text->string.bytes;
     if (n >= sizeof text->string.bytes) {
         dst = (char *)data_alloc(n + 1);
-        if (!dst) { url->refs = text->refs = 0; return NULL; }
+        if (!dst) { text->refs = 0; return NULL; }
         text->string.heap = dst;
     }
     for (size_t i = 0; i < n; ++i) dst[i] = bytes[i];
     dst[n] = 0;
     text->string.isa = owned_class;
     text->length = (int32_t)n;
-    url->url = (struct http_url){url_class, &text->string};
+    return &text->string;
+}
+
+static struct objc_url *make_url(const uint8_t *absolute, size_t n, const uint8_t *path, size_t path_len)
+{
+    struct slot *url = take_slot(objc_url_tag);
+    if (!url) return NULL;
+    url->url = (struct objc_url){url_class, url_text(absolute, n), NULL};
+    if (!url->url.absolute || (path && !(url->url.file_path = url_text(path, path_len)))) {
+        release(url->url.absolute);
+        url->refs = 0;
+        return NULL;
+    }
     return &url->url;
 }
 
-const struct inline_string *http_url_string(const struct http_url *url)
+struct objc_url *http_url_create(const void *cls, const void *cmd, const void *source)
+{
+    (void)cmd;
+    size_t n;
+    const uint8_t *bytes = url_source(cls, source, &n);
+    return bytes && simple_http_url(bytes, n) ? make_url(bytes, n, NULL, 0) : NULL;
+}
+
+/* For absolute POSIX paths the URL spelling escapes delimiters, while -path
+ * and the filesystem representation keep the caller's literal bytes. */
+static struct objc_url *file_url(const void *cls, const void *source, int directory)
+{
+    size_t n;
+    const uint8_t *path = url_source(cls, source, &n);
+    if (!path || path[0] != '/') literal_unsupported(); /* no working-directory URL */
+    if (directory < 0) directory = path[n-1] == '/' || bundle_access(path, 1) == 0;
+    if (!directory) while (n > 1 && path[n-1] == '/') --n;
+    uint8_t encoded[max_url_bytes];
+    __builtin_memcpy(encoded, "file://", 7);
+    size_t j = 7;
+    for (size_t i = 0; i < n; ++i) {
+        unsigned c = path[i];
+        if (!c || c > 127) literal_unsupported(); /* owned guest strings are ASCII */
+        switch (c) {
+        case '/': case '-': case '.': case '_': case '~': case '!': case '$': case '&':
+        case '\'': case '(': case ')': case '*': case '+': case ',': case '=': case ':': case '@':
+            break;
+        default:
+            if (!alpha(c) && !digit(c)) {
+                static const char hex[] = "0123456789ABCDEF";
+                if (j > max_url_bytes - 3) literal_unsupported();
+                encoded[j++] = '%'; encoded[j++] = hex[c >> 4]; encoded[j++] = hex[c & 15];
+                continue;
+            }
+        }
+        if (j == max_url_bytes) literal_unsupported();
+        encoded[j++] = c;
+    }
+    if (directory && path[n-1] != '/') {
+        if (j == max_url_bytes) literal_unsupported();
+        encoded[j++] = '/';
+    }
+    return make_url(encoded, j, path, n - (n > 1 && path[n-1] == '/'));
+}
+
+struct objc_url *file_url_create(const void *cls, const void *cmd, const void *path)
+{ (void)cmd; return file_url(cls, path, -1); }
+struct objc_url *file_url_create_dir(const void *cls, const void *cmd, const void *path, signed char directory)
+{ (void)cmd; return file_url(cls, path, directory != 0); }
+
+static int live_url(const struct objc_url *url)
 {
     const struct slot *s = (const void *)((uintptr_t)url - offsetof(struct slot, url));
-    if (!live_slot(s, http_url_tag) || url->isa != url_class) literal_unsupported();
+    return live_slot(s, objc_url_tag) && url->isa == url_class;
+}
+
+const struct inline_string *url_absolute_string(const struct objc_url *url)
+{
+    if (!live_url(url)) literal_unsupported();
     return url->absolute;
+}
+
+signed char url_is_file(const struct objc_url *url)
+{
+    if (!live_url(url)) literal_unsupported();
+    return url->file_path != NULL;
+}
+
+const struct inline_string *file_url_path(const struct objc_url *url)
+{
+    if (!url_is_file(url)) literal_unsupported(); /* HTTP path decomposition not implemented */
+    return url->file_path;
+}
+
+uint8_t url_get_path(const void *ref, uint8_t resolve, uint8_t *buffer, long capacity)
+{
+    (void)resolve; /* Both representations already name absolute paths. */
+    const struct slot *s = ref;
+    const struct objc_url *url = ref;
+    const uint8_t *bytes;
+    unsigned n;
+    if (live_slot(s, url_tag) && (unsigned)s->length <= sizeof s->path) {
+        bytes = s->path; n = s->length;
+    } else if (live_url(url) && url->file_path) {
+        struct literal view;
+        if (string_view((const struct literal *)url->file_path, &view) != &view) return 0;
+        bytes = view.data; n = view.units;
+    } else return 0;
+    if (!buffer || capacity <= (long)n) return 0;
+    for (unsigned i = 0; i < n; ++i) buffer[i] = bytes[i];
+    buffer[n] = 0;
+    return 1;
 }
 
 struct file_stream *stream_create(const void *cls, const void *cmd, const void *path)
@@ -556,7 +645,7 @@ extern const struct literal alias_string __attribute__((visibility("hidden"))),
 uint8_t url_copy_property(const struct slot *url, const struct literal *key,
                           const void **value, void **error)
 {
-    uint8_t path[sizeof url->path + 1], directory;
+    uint8_t path[max_url_bytes + 1], directory;
     if (!value || !url_get_path(url, 0, path, sizeof path) || bundle_kind(path, &directory)) {
         if (error) literal_unsupported(); /* No CFError objects yet. */
         return 0;

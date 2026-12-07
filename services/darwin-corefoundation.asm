@@ -11,7 +11,8 @@ extern number_bool, number_int, number_ulong, number_double
 extern prefs_copy, prefs_set
 extern cf_cstring_ptr, cf_copy_cstring
 extern url_from_ref, url_get_path, url_copy_property
-extern http_url_create, http_url_string
+extern http_url_create, url_absolute_string
+extern file_url_create, file_url_create_dir, file_url_path, url_is_file
 extern uuid_create, uuid_string
 extern stream_create, stream_open, stream_read, stream_close, stream_status, stream_available, stream_destroy
 extern stream_get_error
@@ -153,7 +154,7 @@ bool_value:
 %include "darwin-axvalue.inc"
 CF_DATE_TYPE_ID equ 0x44415431
 CF_READ_STREAM_TYPE_ID equ 0x52445331
-HTTP_URL_TAG equ 0x48555231         ; unlike an FSRef URL, public reference points to isa
+OBJC_URL_TAG equ 0x48555231         ; HTTP and file NSURL references point to isa, unlike FSRef URLs
 CF_NUMBER_TYPE_ID equ 0x4e554d31
 
 ; Compare identities without following caller pointers. SC's six strings
@@ -215,7 +216,7 @@ ref_tag:
     je .done
     cmp eax,CF_READ_STREAM_TYPE_ID
     je .done
-    cmp eax,HTTP_URL_TAG
+    cmp eax,OBJC_URL_TAG
     je .done
     cmp eax,CF_NUMBER_TYPE_ID
     je .done
@@ -253,16 +254,23 @@ release:
     jmp release_slot
 section .text
 release_slot:
+    push rdi
     call ref_tag
+    pop rdi
     test eax,eax
     jz .done
     dec qword [rdx+AX_REFS]         ; zero also returns the slot to the pool
     jnz .done
     cmp eax,CF_READ_STREAM_TYPE_ID
     je stream_destroy
-    cmp eax,HTTP_URL_TAG
+    cmp eax,OBJC_URL_TAG
     jne .string
-    mov rdi,[rdi+8]                 ; release the independently retainable absolute string
+    push qword [rdi+16]             ; save the path before releasing either child: slot is free
+    mov rdi,[rdi+8]
+    call release_slot
+    pop rdi
+    test rdi,rdi                    ; HTTP URLs have no path object
+    jz .done
     jmp release_slot
 .string:
     cmp eax,0x53545231
@@ -286,7 +294,7 @@ type_id:
     call ref_tag
     test eax,eax
     jz immortal_type
-    cmp eax,HTTP_URL_TAG
+    cmp eax,OBJC_URL_TAG
     je url_type
     cmp eax,AX_LAST_TYPE
     ja .done                        ; non-AX tags are already CFTypeIDs
@@ -659,20 +667,29 @@ null_sel: db 'null',0
 alloc_zone_sel: db 'allocWithZone:',0
 autorelease_sel: db 'autorelease',0
 align 8, db 0
-url_ro: dd 0, 8, 16, 0
+url_ro: dd 0, 8, 24, 0
     dq 0, url_name, url_methods, 0, 0, 0, 0
 url_meta_ro: dd 1, 40, 40, 0
     dq 0, url_name, url_class_methods, 0, 0, 0, 0
-url_methods: dd 24, 4
-    dq absolute_sel, retain_type, http_url_string
+url_methods: dd 24, 6
+    dq absolute_sel, retain_type, url_absolute_string
+    dq is_file_url_sel, stream_available_type, url_is_file
+    dq path_sel, retain_type, file_url_path
     dq zone_copy_sel, zone_type, retain
     dq retain_sel, retain_type, retain
     dq release_sel, release_type, release
-url_class_methods: dd 24, 2
+url_class_methods: dd 24, 4
     dq url_factory_sel, stream_factory_type, http_url_create
+    dq file_url_sel, stream_factory_type, file_url_create
+    dq file_url_dir_sel, file_url_dir_type, file_url_create_dir
     dq alloc_sel, retain_type, literal_unsupported ; no ordinary NSObject allocation
 absolute_sel: db 'absoluteString',0
 url_factory_sel: db 'URLWithString:',0
+is_file_url_sel: db 'isFileURL',0
+path_sel: db 'path',0
+file_url_sel: db 'fileURLWithPath:',0
+file_url_dir_sel: db 'fileURLWithPath:isDirectory:',0
+file_url_dir_type: db '@28@0:8@16c24',0
 align 8, db 0
 mutable_data_ro: dd 0, 40, 40, 0
     dq 0, mutable_data_name, mutable_data_methods, 0, 0, 0, 0

@@ -386,7 +386,7 @@ cf_receiver_span:
     je .bridged
     cmp ecx,0x52445331           ; file-backed CFReadStream / NSInputStream
     je .bridged
-    cmp ecx,0x48555231           ; HTTP(S) NSURL, not the opaque FSRef URL tag
+    cmp ecx,0x48555231           ; bridged NSURL, not the opaque FSRef URL tag
     je .bridged
     cmp ecx,0x4e554d31           ; boxed CFNumber / NSNumber
     jne unsupported
