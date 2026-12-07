@@ -9,6 +9,8 @@ extern date_create, date_seconds, date_interval
 extern number_with_bool, number_with_int, number_with_ulong, number_with_double
 extern number_bool, number_int, number_ulong, number_double
 extern prefs_copy, prefs_set
+extern defaults_get, defaults_set, defaults_remove, defaults_bool
+global current_app_string
 extern cf_cstring_ptr, cf_copy_cstring
 extern url_from_ref, url_get_path, url_copy_property
 extern http_url_create, url_absolute_string
@@ -59,9 +61,10 @@ dd null_export-$$, null_class-$$, null_meta_export-$$, null_meta-$$
 dd null_type_name-$$, null_type-$$, null_constant_name-$$, null_ref-$$
 dd number_export-$$, number_class-$$, number_meta_export-$$, number_meta-$$
 dd number_type_name-$$, number_type-$$
+dd defaults_export-$$, defaults_class-$$, defaults_meta_export-$$, defaults_meta-$$
+dd app_scope_name-$$, app_scope_ref-$$
 exports_end:
-times 0x21f-($-$$) db 0            ; keep the preexisting exported targets fixed
-url_create_name: db '_CFURLCreateFromFSRef',0
+times 0x235-($-$$) db 0            ; keep the preexisting exported targets fixed
 url_path_name: db '_CFURLGetFileSystemRepresentation',0
 url_type_name: db '_CFURLGetTypeID',0
 property_name: db '_CFURLCopyResourcePropertyForKey',0
@@ -160,6 +163,9 @@ CF_NUMBER_TYPE_ID equ 0x4e554d31
 ; Compare identities without following caller pointers. SC's six strings
 ; exist only when its provider is mapped; the Booleans belong to this page.
 immortal_type:
+    lea rcx,[rel current_app_string]
+    cmp rdi,rcx
+    je .string
     lea rcx,[rel null_object]
     cmp rdi,rcx
     je null_type
@@ -512,6 +518,44 @@ copied_data:
 align 8, db 0
 date_class: dq date_meta, DARWIN_ROOT_CLASS, 0, 0, date_ro
 date_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, date_meta_ro
+defaults_class: dq defaults_meta, DARWIN_ROOT_CLASS, 0, 0, defaults_ro
+defaults_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, defaults_meta_ro
+defaults_object: dq defaults_class
+app_scope_ref: dq current_app_string
+app_scope_name: db '_kCFPreferencesCurrentApplication',0
+app_scope_end:
+defaults_export: db '_OBJC_CLASS_$_'
+defaults_name: db 'NSUserDefaults',0
+defaults_meta_export: db '_OBJC_METACLASS_$_NSUserDefaults',0
+url_create_name: db '_CFURLCreateFromFSRef',0
+section .rodata
+align 8, db 0
+current_app_string: dq literal_class, 0x7c8, app_scope_name+1, app_scope_end-app_scope_name-2
+defaults_ro: dd 0, 8, 8, 0
+    dq 0, defaults_name, defaults_methods, 0, 0, 0, 0
+defaults_meta_ro: dd 1, 40, 40, 0
+    dq 0, defaults_name, defaults_class_methods, 0, 0, 0, 0
+defaults_class_methods: dd 24, 3
+    dq standard_sel, retain_type, standard_defaults
+    dq alloc_sel, retain_type, literal_unsupported
+    dq alloc_zone_sel, zone_type, literal_unsupported
+defaults_methods: dd 24, 7
+    dq object_key_sel, stream_factory_type, defaults_get
+    dq set_key_sel, set_key_type, defaults_set
+    dq remove_key_sel, object_void_type, defaults_remove
+    dq bool_key_sel, bool_key_type, defaults_bool
+    dq retain_sel, retain_type, literal_self
+    dq release_sel, release_type, literal_self
+    dq autorelease_sel, retain_type, literal_self
+standard_sel: db 'standardUserDefaults',0
+object_key_sel: db 'objectForKey:',0
+set_key_sel: db 'setObject:forKey:',0
+remove_key_sel: db 'removeObjectForKey:',0
+bool_key_sel: db 'boolForKey:',0
+set_key_type: db 'v32@0:8@16@24',0
+object_void_type: db 'v24@0:8@16',0
+bool_key_type: db 'c24@0:8@16',0
+align 8, db 0
 date_ro: dd 0, 8, 16, 0
     dq 0, date_name, date_methods, 0, 0, 0, 0
 date_meta_ro: dd 1, 40, 40, 0
@@ -527,6 +571,12 @@ date_class_methods: dd 24, 4
     dq future_sel, retain_type, get_future
     dq at_ref_sel, at_ref_type, date_at_ref
     dq alloc_sel, retain_type, literal_unsupported ; -init would need the current time
+section .text
+standard_defaults:
+    lea rax,[rel defaults_object]
+    ret
+section .provider
+times 0xb60-($-$$) db 0            ; preserve NSDate singleton and export addresses
 past: dq date_class, -63114076800.0
 future: dq date_class, 63113904000.0
 date_export: db '_OBJC_CLASS_$_'

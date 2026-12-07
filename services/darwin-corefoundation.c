@@ -703,6 +703,35 @@ void prefs_set(const struct literal *key, const void *value, const struct litera
     }
 }
 
+/* Both APIs address the same activation-local application domain. The store
+ * owns its values; unlike CFPreferencesCopyAppValue, objectForKey: is +0. */
+extern const struct literal current_app_string __attribute__((visibility("hidden")));
+
+const void *defaults_get(const void *self, const void *sel, const struct literal *key)
+{
+    (void)self; (void)sel;
+    struct slot *s = preference(key, &current_app_string);
+    return s ? s->pref.value : NULL;
+}
+
+void defaults_set(const void *self, const void *sel, const void *value, const struct literal *key)
+{
+    (void)self; (void)sel;
+    if (value && type_id(value) == data_tag && ((const struct inline_data *)value)->isa != data_class)
+        literal_unsupported(); /* No immutable snapshot of mutable data yet. */
+    prefs_set(key, value, &current_app_string);
+}
+
+void defaults_remove(const void *self, const void *sel, const struct literal *key)
+{
+    defaults_set(self, sel, NULL, key);
+}
+
+signed char defaults_bool(const void *self, const void *sel, const struct literal *key)
+{
+    return defaults_get(self, sel, key) == bool_true;
+}
+
 /* Return byte count including the terminator, or zero if unrepresentable.
  * Embedded NULs are units of the input, not terminators. */
 static size_t encode(const struct literal *s, uint8_t *buf, size_t cap)

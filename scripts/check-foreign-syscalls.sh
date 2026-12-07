@@ -1039,6 +1039,13 @@ sed -n '/^space> darwinrun prefs$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pri
   'space> darwinrun prefs' 'CFPreferences: PASS' 'darwin: process exit 0' 'space> halt')
 echo 'PASS: per-launch CFPreferences preserves Boolean and CFData ownership by key/domain; unsupported user and host each exit 127'
 
+run_linked user-defaults "$SPACE_DIR/fixtures/darwin-user-defaults/user-defaults.macho" \
+  'darwinrun defaults\ndarwinrun defaults\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun defaults$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun defaults' 'NSUserDefaults: PASS' 'darwin: process exit 0' \
+  'space> darwinrun defaults' 'NSUserDefaults: PASS' 'darwin: process exit 0' 'space> halt')
+echo 'PASS: NSUserDefaults shares current-application CFPreferences values and starts empty on relaunch'
+
 crypto="$SPACE_DIR/fixtures/darwin-commoncrypto"
 check_sha1_refused() {
   sed -n '/^space> darwinrun sha1$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \

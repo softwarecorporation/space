@@ -349,13 +349,22 @@ This does not implement the libobjc ARC entry points or an autorelease pool.
 
 The [preferences client](../fixtures/darwin-preferences/README.md) sets,
 copies and removes pending Boolean or immutable CFData values. Each key is
-scoped to an explicit application ID within one activation. Keys and IDs
-must be compiler constant strings; lookup compares UTF-16 code units, not
+scoped to an explicit application ID or `kCFPreferencesCurrentApplication`
+within one activation. Keys and explicit IDs must be compiler constant
+strings; lookup compares UTF-16 code units, not
 addresses. Only `kCFPreferencesCurrentUser` and `kCFPreferencesAnyHost` are
 supported. A copy retains the value independently of the entry. The guest
 cannot read another process's preferences, and changes do not survive
 relaunch. `CFPreferencesSynchronize` returns false without dropping pending
 changes: the guest has no writable preference store.
+
+`+[NSUserDefaults standardUserDefaults]` returns one guest object for that
+current-application domain. `objectForKey:` borrows the stored value;
+`setObject:forKey:` and `removeObjectForKey:` update the same entries as
+CFPreferences, and `boolForKey:` reads stored Booleans (false when missing).
+The [SDK client](../fixtures/darwin-user-defaults/) checks both directions,
+including a CFData copy that survives removal. This subset has no suites,
+registered defaults, notifications, or persistent domain search.
 
 For compiler constant strings, `CFStringGetCStringPtr` borrows the existing
 ASCII bytes for ASCII or UTF-8 requests. It returns NULL for UTF-16 storage
@@ -704,9 +713,10 @@ binds require libobjc's checked method-signature lookup. Existing Foundation
 exports keep their addresses; the `NSFormatter`, `NSByteCountFormatter`, and
 `NSDictionary` metaclass names now require FEX2 directory lookup.
 
-Signed Sparkle resolves `NSURL` (lookup 90), `NSURLDownload` (91), and
-`NSURLRequest` (92). Lookup 93 still fails for `_OBJC_CLASS_$_NSUserDefaults`
-at CoreFoundation ordinal 13, before Spectacle enters its app code. A package
+Signed Sparkle resolves `NSURL` (lookup 90), `NSURLDownload` (91),
+`NSURLRequest` (92), and `NSUserDefaults` (93, CoreFoundation ordinal 13).
+Lookup 94 fails for `_OBJC_CLASS_$_NSUserDefaultsController` at AppKit
+ordinal 1, before Spectacle enters its app code. A package
 without the verified Sparkle framework still fails before binding it.
 
 The [NSURLDownload SDK client](../fixtures/darwin-download/) gets the same
