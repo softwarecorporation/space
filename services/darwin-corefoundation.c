@@ -218,6 +218,16 @@ extern const void *retain(const void *value);
 extern unsigned long type_id(const void *value);
 extern void release(const void *value);
 
+void release_array_children(const struct slot *s)
+{
+    /* CFRelease validated the count and freed the slot. Copy its children
+     * before releasing any one of them can recycle it. */
+    const void *values[max_values];
+    int count = s->length;
+    for (int i = 0; i < count; ++i) values[i] = s->values[i];
+    for (int i = 0; i < count; ++i) release(values[i]);
+}
+
 /* Foundation owns the pair array and refcount. Recognize its dictionaries only
  * inside libobjc's allocated instance arena, never by dereferencing arbitrary
  * CF references. Borrow the same objectForKey: and retain/release methods. */

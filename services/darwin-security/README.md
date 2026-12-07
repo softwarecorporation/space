@@ -1,7 +1,7 @@
-# Security.framework: SHA-1, authorization and static code metadata
+# Security.framework: SHA-1, authorization, static code metadata and public keys
 
 Build with `MBEDTLS_DIR=/src/mbedtls bash scripts/build-darwin-security.sh out/security.bin`.
-The script archives `library/sha1.c` and headers from Mbed TLS 2.28.10,
+The script archives the SHA-1, ASN.1 and Base64 routines and headers from Mbed TLS 2.28.10,
 commit `2fc8413bfcb51354c8e679141b17b3f1a5942561`, not the working tree.
 It embeds the upstream license and requires Clang, Linux x86-64 headers,
 NASM and GNU binutils. On x86-64 Linux, check the built Security and
@@ -66,6 +66,16 @@ identifier (1–255 ASCII bytes). An unsigned file returns a dictionary without
 the identifier key. Both Foundation and CF use the same dictionary and its
 reference count. Extended information flags are unsupported. Errors leave the
 output pointer unchanged; a returned identifier is not a verified identity.
+
+`SecItemImport` accepts one DSA public key with explicit parameters, encoded as
+DER SubjectPublicKeyInfo or `PUBLIC KEY` PEM. It infers or checks OpenSSL format
+and public-key type. Input CFData is bounded by the guest heap (3,840 bytes),
+and the decoded DER must fit 2,048 bytes. No filename hint, parameters, flags
+or keychain destination is supported. Private keys and trailing material are refused.
+The returned CFArray owns the SecKey, which owns immutable DER. `SecItemExport`
+returns that DER with a separate retain. `SecKeyGetBlockSize` reports the byte
+width of the unsigned modulus. Import checks encoding and integer ranges, not
+primality, subgroup membership, signature validity or trust.
 
 Upstream: [digest selection](https://github.com/apple-oss-distributions/Security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/OSX/libsecurity_transform/lib/Digest.cpp#L290-L319),
 [digest constants](https://github.com/apple-oss-distributions/Security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/OSX/libsecurity_transform/lib/SecDigestTransform.cpp#L7-L17),

@@ -1232,8 +1232,29 @@ if [[ -n ${MBEDTLS_DIR:-} ]]; then
     "space> $bad_id" 'darwin: process exit 5' \
     "space> $unsigned_info" 'Security signing info unsigned: PASS' 'darwin: process exit 0' 'space> halt')
   echo 'PASS: flags-zero signing info identifies the signed file, omits the identifier for unsigned code and returns both executable URLs'
+
+  cp "$security/key-import.macho" "$bundle/Contents/MacOS/Reader"
+  cp "$security/dsa-public.pem" "$bundle/Contents/Resources/Pem"
+  cp "$security/dsa-public.der" "$bundle/Contents/Resources/Der"
+  # Overwrite only the outer SEQUENCE tag: same length, not a valid SPKI.
+  { printf '\061'; tail -c +2 "$security/dsa-public.der"; } > "$bundle/Contents/Resources/Bad"
+  pem="darwinrun key valid $resources/Pem 128 $resources/Der"
+  der="darwinrun key valid $resources/Der 128 $resources/Der"
+  wrong_size="darwinrun key valid $resources/Pem 127 $resources/Der"
+  wrong_der="darwinrun key valid $resources/Pem 128 $resources/Bad"
+  malformed="darwinrun key malformed $resources/Bad"
+  run_linked key-import "$bundle" "$pem\n$der\n$wrong_size\n$wrong_der\n$malformed\n" \
+    "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "39:$BUILD_DIR/security.bin" \
+    --bundle-resource Pem --bundle-resource Der --bundle-resource Bad
+  sed -n '/^space> darwinrun key valid /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    "space> $pem" 'Security key import valid: PASS' 'darwin: process exit 0' \
+    "space> $der" 'Security key import valid: PASS' 'darwin: process exit 0' \
+    "space> $wrong_size" 'darwin: process exit 6' \
+    "space> $wrong_der" 'darwin: process exit 9' \
+    "space> $malformed" 'Security key import malformed: PASS' 'darwin: process exit 0' 'space> halt')
+  echo 'PASS: retained keys from PEM and DER export exact OpenSSL DER; wrong size, changed bytes and malformed input distinguished'
 else
-  echo 'SKIP: Security digest, authorization, code requirement and signing info execution (set MBEDTLS_DIR); missing-provider refusal tested'
+  echo 'SKIP: Security digest, authorization, code requirement, signing info and key import execution (set MBEDTLS_DIR); missing-provider refusal tested'
 fi
 
 keys="$SPACE_DIR/fixtures/darwin-systemconfiguration/keys.macho"

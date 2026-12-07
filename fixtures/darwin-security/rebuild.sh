@@ -27,3 +27,11 @@ for client in code-requirement signing-info; do
         -lobjc -lSystem -o "$out/$client.macho"
     cmp "$out/$client.macho" "$here/$client.macho"
 done
+
+clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -O2 -Wall -Wextra -Werror \
+    -fno-stack-protector -c "$here/key-import.c" -o "$out/key-import.o"
+ld64.lld-19 -arch x86_64 -pie -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
+    "$out/key-import.o" -framework Security -framework CoreFoundation -lSystem -o "$out/key-import.macho"
+cmp "$out/key-import.macho" "$here/key-import.macho"
+openssl pkey -pubin -in "$here/dsa-public.pem" -outform DER -out "$out/dsa-public.der"
+cmp "$out/dsa-public.der" "$here/dsa-public.der"

@@ -764,8 +764,14 @@ dictionary: CoreFoundation lookup, retain and release use that same object.
 This slice returns the file URL and primary CodeDirectory's ASCII identifier;
 it does not evaluate trust, import certificates or return the extended fields
 requested by Sparkle's logging call (flags `0x1e`, refused on Space).
-Lookup 106 resolves `_SecDigestTransformCreate`. Lookup 107 stops at
-`_SecItemImport`, called by `-[SUDSAVerifier initWithPublicKeyData:]`.
+Lookup 106 resolves `_SecDigestTransformCreate`. Lookup 107 resolves
+`_SecItemImport`, called by `-[SUDSAVerifier initWithPublicKeyData:]`. On
+Space and macOS 27.2 the same [SDK client](../fixtures/darwin-security/)
+imports Spectacle's 1,178-byte PEM public key into a one-element CFArray,
+retains the key past array release and exports its 830-byte DER encoding.
+The bytes match OpenSSL; the DSA block size is 256 bytes. This imports
+public key material in memory, not into a keychain, and does not verify an update.
+Lookup 108 stops at `_SecRequirementCopyString` in Sparkle's code-signature comparison.
 Spectacle does not reach app entry. Default packaging still refuses the signed framework.
 
 On Space and macOS 27.2, the same [SDK client](../fixtures/darwin-security/)

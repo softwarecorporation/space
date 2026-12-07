@@ -2,6 +2,7 @@
 import ctypes as c
 import hashlib
 import mmap
+from pathlib import Path
 import struct
 import sys
 
@@ -45,7 +46,8 @@ assert security.keys() == {"_SecDigestTransformCreate", "_SecDigestTransformGetT
                            "_AuthorizationFreeItemSet", "_AuthorizationExecuteWithPrivileges",
                            "_SecStaticCodeCreateWithPath", "_SecStaticCodeGetTypeID",
                            "_SecCodeCopyDesignatedRequirement", "_SecRequirementGetTypeID", "_SecRequirementCopyData",
-                           "_SecCodeCopySigningInformation", "_kSecCodeInfoIdentifier", "_kSecCodeInfoMainExecutable"}
+                           "_SecCodeCopySigningInformation", "_kSecCodeInfoIdentifier", "_kSecCodeInfoMainExecutable",
+                           "_SecItemImport", "_SecItemExport", "_SecKeyGetTypeID", "_SecKeyGetBlockSize"}
 
 
 def constant(name, literal):
@@ -158,5 +160,27 @@ assert free(ref, 8) == 0  # independently owned empty set survives
 result = ItemSet.from_address(items.value)
 assert result.count == 0 and result.items is None
 assert free_set(items) == 0 and free_set(items) == -60001
+if len(sys.argv) == 4:
+    der = (Path(__file__).resolve().parents[2] / 'fixtures/darwin-security/dsa-public.der').read_bytes()
+    source = data(None, der, len(der))
+    assert source
+    item_import = c.CFUNCTYPE(c.c_int, P, P, P, P, c.c_uint, P, P, P)(security["_SecItemImport"])
+    fmt, kind, out = c.c_uint(0), c.c_uint(0), P(0x1234)
+    def import_key(keychain=None):
+        return item_import(source, None, c.byref(fmt), c.byref(kind), 0, None, keychain, c.byref(out))
+
+    assert import_key(1) != 0 and (fmt.value, kind.value, out.value) == (0, 0, 0x1234)
+    # A key, its DER, and the owning array need three slots. Failure at any
+    # allocation must leave enough space for the next import after release.
+    held = [data(None, b'x', 1) for _ in range(63)]
+    assert all(held)
+    for _ in range(3):
+        assert import_key() != 0 and (fmt.value, kind.value, out.value) == (0, 0, 0x1234)
+        release(held.pop())
+    for _ in range(65):
+        assert import_key() == 0 and (fmt.value, kind.value) == (1, 2)
+        release(out)
+    for value in held: release(value)
+    release(source)
 assert sum(c.c_uint64.from_address(0x50008000 + i * 64).value for i in range(64)) == 0
 print("Security RX + CoreFoundation RX: SHA-1 lengths 0..32, authorization lifetimes, denials and pool exhaustion passed")

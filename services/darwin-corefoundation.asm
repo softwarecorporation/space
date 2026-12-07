@@ -3,7 +3,7 @@ bits 64
 section .provider progbits alloc exec nowrite align=16
 %include "darwin-objc-root-layout.inc"
 extern literal_length, literal_unit, literal_utf8, literal_get_cstring, literal_byte_length
-extern data_create, data_free, array_create
+extern data_create, data_free, array_create, release_array_children
 extern new_data, mutable_bytes, mutable_copy, mutable_append
 extern date_create, date_seconds, date_interval
 extern number_with_bool, number_with_int, number_with_ulong, number_with_double
@@ -281,6 +281,10 @@ release_slot:
     je .child
     cmp eax,SEC_REQUIREMENT_ID
     je .child
+    cmp eax,SEC_KEY_TYPE_ID
+    je .child
+    cmp dword [rdx+AX_TYPE],CF_OWNED_ARRAY_TAG
+    je release_array_children
     cmp eax,CF_READ_STREAM_TYPE_ID
     je stream_destroy
     cmp eax,OBJC_URL_TAG

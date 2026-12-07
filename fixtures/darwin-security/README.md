@@ -159,6 +159,62 @@ darwinrun cs unsigned /Applications/Inspector.app/Contents/Resources/Unsigned
 halt
 ```
 
+## DSA public-key import and export
+
+`key-import.macho valid INPUT BLOCK_BYTES EXPECTED_DER` reads an absolute file
+path into CFData and calls `SecItemImport` with Sparkle's arguments: OpenSSL
+format, public-key type, zero flags, and no filename hint, parameters or keychain.
+It checks both returned hints and requires a CFArray containing exactly one
+item. After releasing the input and array, it checks the retained item's
+`SecKeyGetTypeID` and `SecKeyGetBlockSize`. It then exports the key with
+`SecItemExport(key, kSecFormatOpenSSL, 0, NULL, &data)`, releases the key,
+and compares the exported CFData's length and bytes with `EXPECTED_DER`.
+`malformed INPUT` requires import failure with no returned key. File reads are
+limited to 2,048 bytes, large enough for both encodings used here. This tests
+public-key representation and ownership, not signature verification or trust.
+
+The input is a fresh OpenSSL DSA key (1,024-bit `p`, 160-bit `q`); neither the
+Spectacle release key nor any application resource is included. The generation
+command below documents provenance; it produces a different key each run and
+discards the private key. Rebuilds use the fixed public PEM and reproduce the
+independent DER reference with the second command.
+
+```bash
+# OpenSSL 3.5.7, in a scratch directory
+openssl dsaparam 1024 160 | openssl genpkey -paramfile /dev/stdin -out /dev/null -outpubkey dsa-public.pem
+openssl pkey -pubin -in dsa-public.pem -outform DER -out dsa-public.der
+```
+
+| Input | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `dsa-public.pem` | 654 | `ed6cf182b910016c242166668da831ba4de8f220a9631f327e33329b47ade49d` |
+| `dsa-public.der` | 444 | `003b92e46a70686aa087f7bd01a8c476e3c026b0d0b26224c262b076cda0a204` |
+
+On macOS, use absolute paths to the selected files:
+
+```bash
+f="$PWD/fixtures/darwin-security"
+"$f/key-import.macho" valid "$f/dsa-public.pem" 128 "$f/dsa-public.der"
+"$f/key-import.macho" valid "$f/dsa-public.der" 128 "$f/dsa-public.der"
+```
+
+The guest gate packages `Pem`, `Der`, and `Bad` under the bundle's Resources.
+`Bad` differs from `Der` only in its outer tag (`0x31` instead of `0x30`).
+The expected transcript covers five launches:
+
+| Mode and selected files | Success line | Exit |
+| --- | --- | ---: |
+| `valid Pem 128 Der` | `Security key import valid: PASS` | 0 |
+| `valid Der 128 Der` | `Security key import valid: PASS` | 0 |
+| `valid Pem 127 Der` | none (wrong block length) | 6 |
+| `valid Pem 128 Bad` | none (same length, wrong export bytes) | 9 |
+| `malformed Bad` | `Security key import malformed: PASS` | 0 |
+
+Other exits are 64 for invalid arguments, 1 for a file or CFData creation
+failure, 2 for accepting malformed data or returning items on failure, 3 for
+import or format/type failure, 4 for array type/count, 5 for key type or
+ownership, 7 for output failure, and 8 for export status or CFData type.
+
 ## Rebuild
 
 Use Clang/LLD 19.1.7 and the [macOS 10.12 sparse SDK checkout](../darwin-appkit/README.md#rebuild-and-inspect)
@@ -171,9 +227,10 @@ llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/authorization.macho"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/code-requirement.macho"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/signing-info.macho"
+llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/key-import.macho"
 ```
 
-The rebuild compares all four x86_64 PIEs byte-for-byte against the fixtures:
+The rebuild compares all five x86_64 PIEs byte-for-byte against the fixtures:
 
 | Binary | Bytes | SHA-256 |
 | --- | ---: | --- |
@@ -181,6 +238,7 @@ The rebuild compares all four x86_64 PIEs byte-for-byte against the fixtures:
 | `authorization.macho` | 12,880 | `a1cb6999995c577e6abc40b2f1031ff6945930cac90ab57fa18b2eedf9a035de` |
 | `code-requirement.macho` | 14,144 | `94392f7fd2f8c63ad00da4327abb373103a0ac9eb6adfac91204f69b9b5b6ba9` |
 | `signing-info.macho` | 14,184 | `f9557db2b323135c06b260f1e19c1b4796c60941c3eb483ef9b4e3251098d7c8` |
+| `key-import.macho` | 13,680 | `fd8667e8d5ac4e4b2458eb1a8b946bb6b0f3fdc58495e534eaa68c1dd07685ad` |
 
 Digest client's imports:
 

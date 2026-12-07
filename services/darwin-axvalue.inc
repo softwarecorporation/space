@@ -14,6 +14,8 @@ AX_LAST_TYPE  equ 5
 CF_DATA_TYPE_ID equ 0x43464431      ; also the slot tag, disjoint from AXValueType 1..5
 CF_DATA_CAP   equ 32
 CF_ARRAY_TYPE_ID equ 0x43464131
+CF_OWNED_ARRAY_TAG equ 0x43464132  ; same public type, owns a retain on each element
+SEC_KEY_TYPE_ID equ 0x534b5931     ; owns immutable public-key DER; length is the block size
 CF_ARRAY_CAP  equ (AX_SLOT_SIZE-AX_DATA)/8
 CF_URL_TYPE_ID equ 0x55524c31
 CF_UUID_TYPE_ID equ 0x55554931
@@ -41,6 +43,8 @@ cf_slot_tag:
     je .done
     cmp eax,SEC_REQUIREMENT_ID
     je .done
+    cmp eax,SEC_KEY_TYPE_ID
+    je .done
     cmp eax,CF_UUID_TYPE_ID
     je .done
     cmp eax,CF_URL_TYPE_ID
@@ -49,6 +53,10 @@ cf_slot_tag:
     jbe .done
     jmp .invalid
 .array:
+    cmp eax,CF_OWNED_ARRAY_TAG
+    jne .array_type
+    mov eax,CF_ARRAY_TYPE_ID
+.array_type:
     cmp eax,CF_ARRAY_TYPE_ID
     jne .invalid
     cmp dword [rdi+CF_DATA_LEN],CF_ARRAY_CAP

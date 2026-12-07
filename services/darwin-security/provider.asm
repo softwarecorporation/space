@@ -27,6 +27,10 @@ exports:
     entry SecCodeCopySigningInformation
     entry kSecCodeInfoIdentifier
     entry kSecCodeInfoMainExecutable
+    entry SecItemImport
+    entry SecItemExport
+    entry SecKeyGetTypeID
+    entry SecKeyGetBlockSize
 exports_end:
 
 %macro function 1
@@ -49,6 +53,10 @@ function SecCodeCopyDesignatedRequirement
 function SecRequirementGetTypeID
 function SecRequirementCopyData
 function SecCodeCopySigningInformation
+function SecItemImport
+function SecItemExport
+function SecKeyGetTypeID
+function SecKeyGetBlockSize
 
 ; Darwin imports the address of a CFStringRef variable, not its value.
 %macro string_constant 2
