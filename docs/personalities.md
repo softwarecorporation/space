@@ -704,11 +704,19 @@ binds require libobjc's checked method-signature lookup. Existing Foundation
 exports keep their addresses; the `NSFormatter`, `NSByteCountFormatter`, and
 `NSDictionary` metaclass names now require FEX2 directory lookup.
 
-Signed Sparkle also resolves `NSURL` (lookup 90). Its next missing import is
-`_OBJC_CLASS_$_NSURLDownload` at Foundation ordinal 2 (lookup 91). The binary
-references `initWithRequest:delegate:`, but no download or timer has run:
-framework binding still fails before app entry. A package without the verified
-Sparkle framework still fails before binding it.
+Signed Sparkle resolves `NSURL` (lookup 90), `NSURLDownload` (91), and
+`NSURLRequest` (92). Lookup 93 still fails for `_OBJC_CLASS_$_NSUserDefaults`
+at CoreFoundation ordinal 13, before Spectacle enters its app code. A package
+without the verified Sparkle framework still fails before binding it.
+
+The [NSURLDownload SDK client](../fixtures/darwin-download/) gets the same
+answers on macOS 27.2 and Space for ten encoding MIME types: MacBinary and
+BinHex match without regard to ASCII case; gzip, ZIP and parameterized or
+`x-` spellings in the test do not. This is a format query, not a transfer.
+On macOS, `initWithRequest:delegate:` returns a download object; file URL
+callbacks arrive when the run loop runs. Space refuses the initializer before
+returning or invoking the delegate. No network or destination-file authority
+is implied by binding the class.
 
 Sparkle's download completion code passes `downloadFilename` to
 `+[NSURL fileURLWithPath:]` and passes that URL to its XML parser. The

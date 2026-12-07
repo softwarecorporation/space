@@ -30,6 +30,7 @@ global timer_class:data hidden
 extern request_create, request_default, request_init, request_init_default
 extern request_get_url, request_policy, request_timeout, request_http_method, request_field, request_set_field
 extern request_copy, request_mutable_copy, request_mutable_copy_zone, request_retain, request_release
+extern download_can_resume
 global request_class, mutable_request_class, get_method_string
 global center_class, notification_class
 extern center_default, center_init, center_add, center_remove, center_remove_all, center_post, center_post_plain
@@ -95,12 +96,10 @@ dd temp_export-$$, foundation_temporary_directory_stub-$$
 dd assertion_export-$$, assertion_class-$$, task_export-$$, task_class-$$
 dd formatter_export-$$, formatter_class-$$, timer_export-$$, timer_class-$$
 dd count_export-$$, count_class-$$
-dd charset_export-$$, charset_class-$$, charset_meta_export-$$, charset_meta-$$
-dd dict_export-$$, dict_class-$$
-dd error_export-$$, error_class-$$, error_meta_export-$$, error_meta-$$
-dd exception_export-$$, exception_class-$$, exception_meta_export-$$, exception_meta-$$
-dd handle_export-$$, handle_class-$$, handle_meta_export-$$, handle_meta-$$
-dd manager_export-$$, manager_class-$$, manager_meta_export-$$, manager_meta-$$
+dd charset_export-$$, charset_class-$$, dict_export-$$, dict_class-$$
+dd error_export-$$, error_class-$$, exception_export-$$, exception_class-$$
+dd handle_export-$$, handle_class-$$, manager_export-$$, manager_class-$$
+dd download_export-$$, download_class-$$
 foundation_keys key_export
 dd signature_export-$$, signature_class-$$, request_export-$$, request_class-$$
 dd invocation_export-$$, invocation_class-$$, mutable_request_export-$$, mutable_request_class-$$
@@ -138,6 +137,10 @@ align 8, db 0
     dq 0, %1_name, %4, 0, 0, 0, 0
 section .provider
 %endmacro
+array_export: db '_OBJC_CLASS_$_NSArray',0
+array_name equ array_export + 14
+timer_export: db '_OBJC_CLASS_$_NSTimer',0
+timer_name equ timer_export + 14
 times (DARWIN_STRING_CLASS-0x50002000)-($-$$) db 0
 foundation_class string, 16, string_methods, 0
 string_export: db '_OBJC_CLASS_$_NSString',0
@@ -333,13 +336,12 @@ dd body_name(assertion_meta_export), assertion_meta-$$, body_name(task_meta_expo
 dd body_name(string_meta_export), string_meta-$$, body_name(thread_meta_export), thread_meta-$$
 dd body_name(formatter_meta_export), formatter_meta-$$, body_name(count_meta_export), count_meta-$$
 dd body_name(dict_meta_export), dict_meta-$$, body_name(timer_meta_export), timer_meta-$$
+dd body_name(charset_meta_export), charset_meta-$$, body_name(error_meta_export), error_meta-$$
+dd body_name(exception_meta_export), exception_meta-$$, body_name(handle_meta_export), handle_meta-$$
+dd body_name(manager_meta_export), manager_meta-$$, body_name(download_meta_export), download_meta-$$
 extra_exports_end:
 key_spelling NSCocoaErrorDomain
 foundation_error_keys key_spelling
-array_export: db '_OBJC_CLASS_$_NSArray',0
-array_name equ array_export + 14
-timer_export: db '_OBJC_CLASS_$_NSTimer',0
-timer_name equ timer_export + 14
 times 0x7b8-($-$$) db 0
 foundation_class request, 56, request_methods, request_class_methods
 request_name equ request_export + 14
@@ -442,7 +444,7 @@ foundation_class count, 48, count_methods, 0, formatter_class, formatter_meta
 ; These two 40-byte headers replace the formatter's 80-byte method list.
 foundation_class mutable_array, 152, mutable_array_methods, mutable_array_class_methods, array_class, array_meta, 24
 foundation_class mutable_dict, 40, mutable_dict_methods, 0, dict_class, dict_meta, 40
-formatter_export: db '_OBJC_CLASS_$_NSFormatter',0
+foundation_class download, 16, download_methods, download_class_methods
 section .rodata
 align 8, db 0
 count_methods: dd 24, 3
@@ -469,29 +471,30 @@ byte_count_string_stub:
     mov rsi,rdx
     jmp byte_count_string
 section .provider
-charset_export: db '_OBJC_CLASS_$_NSCharacterSet',0
-charset_meta_export: db '_OBJC_METACLASS_$_NSCharacterSet',0
-charset_name equ charset_export + 14
+times 0xc78-($-$$) db 0
 foundation_class charset, 16, charset_methods, charset_class_methods
 dict_export: db '_OBJC_CLASS_$_NSDictionary',0
 count_export: db '_OBJC_CLASS_$_NSByteCountFormatter',0
 dict_name equ dict_export + 14
 foundation_class dict, 40, dict_methods, dict_class_methods
 error_export: db '_OBJC_CLASS_$_NSError',0
-error_meta_export: db '_OBJC_METACLASS_$_NSError',0
+formatter_export: db '_OBJC_CLASS_$_NSFormatter',0
 error_name equ error_export + 14
 foundation_class error, 40, error_methods, error_class_methods
 exception_export: db '_OBJC_CLASS_$_NSException',0
-exception_meta_export: db '_OBJC_METACLASS_$_NSException',0
+download_export: db '_OBJC_CLASS_$_NSURLDownload',0
+download_name equ download_export + 14
 exception_name equ exception_export + 14
 foundation_class exception, 40, exception_methods, exception_class_methods
 handle_export: db '_OBJC_CLASS_$_NSFileHandle',0
-handle_meta_export: db '_OBJC_METACLASS_$_NSFileHandle',0
+charset_export: db '_OBJC_CLASS_$_NSCharacterSet',0
+charset_name equ charset_export + 14
 handle_name equ handle_export + 14
+times 0xea0-($-$$) db 0
 foundation_class handle, 16, handle_methods, handle_class_methods
 manager_export: db '_OBJC_CLASS_$_NSFileManager',0
-manager_meta_export: db '_OBJC_METACLASS_$_NSFileManager',0
 manager_name equ manager_export + 14
+times 0xf30-($-$$) db 0
 foundation_class manager, 8, manager_methods, manager_class_methods
 invocation_export: db '_OBJC_CLASS_$_NSInvocation',0
 invocation_name equ invocation_export + 14
@@ -505,6 +508,12 @@ dd provider_image_size
 db 'FND3'
 
 section .rodata
+charset_meta_export: db '_OBJC_METACLASS_$_NSCharacterSet',0
+error_meta_export: db '_OBJC_METACLASS_$_NSError',0
+exception_meta_export: db '_OBJC_METACLASS_$_NSException',0
+handle_meta_export: db '_OBJC_METACLASS_$_NSFileHandle',0
+manager_meta_export: db '_OBJC_METACLASS_$_NSFileManager',0
+download_meta_export: db '_OBJC_METACLASS_$_NSURLDownload',0
 array_meta_export: db '_OBJC_METACLASS_$_NSArray',0
 formatter_meta_export: db '_OBJC_METACLASS_$_NSFormatter',0
 count_meta_export: db '_OBJC_METACLASS_$_NSByteCountFormatter',0
@@ -957,3 +966,13 @@ timer_methods: dd 24, 7
     dq info_sel, object_type, timer_info
     dq retain_sel, object_type, timer_retain
     dq release_sel, void_type, timer_release
+
+resume_mime_sel: db 'canResumeDownloadDecodedWithEncodingMIMEType:',0
+download_init_sel: db 'initWithRequest:delegate:',0
+resume_init_sel: db 'initWithResumeData:delegate:path:',0
+align 8, db 0
+download_class_methods: dd 24, 1
+    dq resume_mime_sel, path_bool_type, download_can_resume
+download_methods: dd 24, 2
+    dq download_init_sel, resource_type, foundation_unsupported
+    dq resume_init_sel, exception_init_type, foundation_unsupported

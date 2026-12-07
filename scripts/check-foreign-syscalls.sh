@@ -986,6 +986,14 @@ sed -n '/^space> darwinrun file-url check$/,/^space> halt$/p' "$SERIAL_LOG" | cm
   'darwin: process exit 127' "${file_url_ok[@]}" 'space> halt')
 echo 'PASS: file URLs preserve literal paths and escape URL text; relative path refused, then check succeeds again'
 
+run_linked download "$SPACE_DIR/fixtures/darwin-download/client.macho" \
+  'darwinrun download check\ndarwinrun download start\ndarwinrun download check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+download_ok=('space> darwinrun download check' 'NSURLDownload: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun download check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${download_ok[@]}" 'space> darwinrun download start' 'NSURLDownload: sending initWithRequest:delegate:' \
+  'darwin: process exit 127' "${download_ok[@]}" 'space> halt')
+echo 'PASS: NSURLDownload encoding query; unsupported transfer refuses before return or delegate callback'
+
 run_linked number-old-objc "$SPACE_DIR/fixtures/darwin-number/number.macho" 'darwinrun number check\n' \
   "$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/objc-no-number.bin" "29:$BUILD_DIR/corefoundation.bin"
 sed -n '/^space> darwinrun number check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \

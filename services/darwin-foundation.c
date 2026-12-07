@@ -1225,10 +1225,19 @@ const void *request_http_method(const struct request *r, const void *sel)
 
 static unsigned char ascii_lower(unsigned char c) { return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c; }
 
-static int equal_field_names(const char *a, const char *b, size_t n)
+static int equal_ascii_ci(const char *a, const char *b, size_t n)
 {
     for (size_t i = 0; i < n; ++i) if (ascii_lower(a[i]) != ascii_lower(b[i])) return 0;
     return 1;
+}
+
+signed char download_can_resume(const void *cls, const void *sel, const void *mime)
+{
+    (void)cls; (void)sel;
+    size_t n;
+    const char *s = utf8(mime, &n);
+    return (n == sizeof("application/macbinary") - 1 && equal_ascii_ci(s, "application/macbinary", n)) ||
+           (n == sizeof("application/mac-binhex40") - 1 && equal_ascii_ci(s, "application/mac-binhex40", n));
 }
 
 const void *request_field(struct request *r, const void *sel, const void *key)
@@ -1238,7 +1247,7 @@ const void *request_field(struct request *r, const void *sel, const void *key)
     if (!key) foundation_unsupported();
     if (!r->headers) return NULL;
     r->busy = 1;
-    size_t i = dictionary_find(r->headers, key, equal_field_names);
+    size_t i = dictionary_find(r->headers, key, equal_ascii_ci);
     r->busy = 0;
     return i == r->headers->count ? NULL : r->headers->pairs[i].value;
 }
@@ -1250,7 +1259,7 @@ void request_set_field(struct request *r, const void *sel, const void *value, co
     if (!r->headers && !value) return;
     r->busy = 1;
     if (!r->headers && !(r->headers = dictionary_empty(mutable_dict_class, sel))) foundation_unsupported();
-    size_t i = dictionary_find(r->headers, key, equal_field_names);
+    size_t i = dictionary_find(r->headers, key, equal_ascii_ci);
     if (i < r->headers->count) key = r->headers->pairs[i].key; /* keep the original spelling */
     if (value) {
         const void *copy = (const void *)foundation_send(value, "copyWithZone:", NULL);

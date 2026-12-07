@@ -163,8 +163,9 @@ Objective-C metadata and method implementations there. The loader writes the
 mapped body start and exclusive end as two u32s at launch-page offsets 4064
 and 4068. If libobjc is selected, its feature mask must include bit 2 (`4`)
 to read this range. The body has no separate import ordinal, selection bit or grant.
-The primary export table in the current Foundation image ends at the pinned
-NSString class, offset `0x1b8`. An optional `FEX1` or `FEX2` tag at `0x3d0` in an `FND3`
+The primary export table must fit before the pinned NSString class at offset
+`0x1b8`; the header can also store symbol names between them. An optional
+`FEX1` or `FEX2` tag at `0x3d0` in an `FND3`
 header adds a directory for metaclass imports only. The next two little-endian
 u32s give its header offset and number of ordinary eight-byte export rows.
 It starts on an eight-byte boundary after the primary rows, contains at least
