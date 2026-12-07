@@ -1739,3 +1739,140 @@ void foundation_assert_method(void *self, void *cmd, void *method, void *object,
     va_end(args);
     foundation_unsupported();
 }
+
+#ifdef SPACE_FOUNDATION_XML
+#include "darwin-xml/tree.h"
+
+extern __attribute__((visibility("hidden"))) const char xml_class[], xml_element_class[];
+extern __attribute__((visibility("hidden"))) const void *const xml_errors[];
+enum xml_failure { xml_options, xml_read, xml_parse, xml_path, xml_limit };
+enum { xml_capacity = sizeof(((struct xml_tree *)0)->nodes) / sizeof(struct xml_node) };
+struct xml_element { const void *isa, *name; };
+struct xml_storage { struct xml_tree tree; struct xml_element *elements[xml_capacity]; };
+struct xml_document { const void *isa; struct xml_storage *data; size_t extra_refs; };
+_Static_assert(xml_capacity == 64 && sizeof(struct xml_document) == 24 && sizeof(struct xml_element) == 16,
+               "XML query mask and ObjC instance layouts");
+
+static void *xml_fail(const void **error, enum xml_failure reason)
+{
+    if (error) *error = xml_errors[reason];
+    return NULL;
+}
+
+struct xml_document *xml_document_retain(struct xml_document *doc, const void *cmd)
+{
+    (void)cmd;
+    if (doc->extra_refs == SIZE_MAX) foundation_unsupported();
+    ++doc->extra_refs;
+    return doc;
+}
+
+void xml_document_release(struct xml_document *doc, const void *cmd)
+{
+    (void)cmd;
+    if (doc->extra_refs) { --doc->extra_refs; return; }
+    if (doc->data) {
+        void (*deallocate)(void *) = descriptor_api("_free", sizeof "_free");
+        deallocate(doc->data);
+        doc->data = NULL;
+    }
+    doc->isa = NULL;
+}
+
+struct xml_document *xml_document_init(struct xml_document *doc, const void *cmd, const void *url,
+                                       unsigned long options, const void **error)
+{
+    (void)cmd;
+    if (doc->isa != xml_class || doc->data || (options && options != 0x80000) ||
+        !(signed char)foundation_send(url, "isFileURL")) return xml_fail(error, xml_options);
+    const char *path = path_bytes((const void *)foundation_send(url, "path"));
+    if (!path || *path != '/') return xml_fail(error, xml_options);
+
+    /* Only the loader publishes mapped RX providers. Older loaders do not
+     * know XML1: do not even inspect its header until its bit is present. */
+    uint32_t mask = *(const uint32_t *)0x4ffffff8;
+    if (!(mask & (1u << 22))) return xml_fail(error, xml_parse);
+    const char *backend = (const char *)0x50100000;
+    int (*parse)(const char *, size_t, struct xml_tree *) =
+        provider_lookup(backend, "_space_xml_parse_v1", sizeof "_space_xml_parse_v1");
+    if (!parse || ((const uint32_t *)backend)[3] != 1) return xml_fail(error, xml_parse);
+    if (!(mask & 1)) return xml_fail(error, xml_read);
+    int (*open_file)(const char *, int) = libsystem_lookup("_open", sizeof "_open");
+    intptr_t (*read_file)(int, void *, size_t) = libsystem_lookup("_read", sizeof "_read");
+    int (*close_file)(int) = libsystem_lookup("_close", sizeof "_close");
+    if (!open_file || !read_file || !close_file) return xml_fail(error, xml_read);
+    int fd = open_file(path, 0);
+    if (fd < 0) return xml_fail(error, xml_read);
+    char bytes[SPACE_XML_MAX_INPUT + 1];
+    size_t n = 0;
+    while (n < sizeof bytes) {
+        intptr_t got = read_file(fd, bytes + n, sizeof bytes - n);
+        if (!got) break;
+        if (got < 0 || (size_t)got > sizeof bytes - n) { n = sizeof bytes; break; }
+        n += got;
+    }
+    if (close_file(fd) || n > SPACE_XML_MAX_INPUT) return xml_fail(error, xml_read);
+
+    void *(*allocate)(size_t, size_t) = libsystem_lookup("_calloc", sizeof "_calloc");
+    void (*deallocate)(void *) = libsystem_lookup("_free", sizeof "_free");
+    struct xml_storage *data;
+    if (!allocate || !deallocate || !(data = allocate(1, sizeof *data))) return xml_fail(error, xml_limit);
+    if (parse(bytes, n, &data->tree) != 1 || !data->tree.count || data->tree.count > xml_capacity) {
+        deallocate(data);
+        return xml_fail(error, xml_parse);
+    }
+    doc->data = data;
+    return doc;
+}
+
+static int xml_name_start(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
+static int xml_name_char(char c) { return xml_name_start(c) || (c >= '0' && c <= '9') || c == '-' || c == '.'; }
+
+struct owned_array *xml_document_query(const struct xml_document *doc, const void *cmd,
+                                       const void *path, const void **error)
+{
+    if (!path) return xml_fail(error, xml_path);
+    size_t n;
+    const char *bytes = utf8(path, &n);
+    struct xml_storage *data = doc->data;
+    if (!data || !n || n > 1024) return xml_fail(error, xml_path);
+    const struct xml_tree *tree = &data->tree;
+    uint64_t matches = 0;
+    unsigned steps = 0;
+    size_t length = 0;
+    for (size_t p = 0; p < n;) {
+        if (++steps > xml_capacity || bytes[p++] != '/' || p == n || !xml_name_start(bytes[p]))
+            return xml_fail(error, xml_path);
+        size_t start = p++;
+        while (p < n && xml_name_char(bytes[p])) ++p;
+        length = p - start;
+        uint64_t next = 0;
+        for (unsigned i = 0; i < tree->count; ++i) {
+            const struct xml_node *node = &tree->nodes[i];
+            if (steps == 1 ? node->parent != SPACE_XML_ROOT_PARENT :
+                node->parent >= i || !(matches & (UINT64_C(1) << node->parent))) continue;
+            if (node->name >= sizeof tree->names || length >= sizeof tree->names - node->name) continue;
+            const char *name = tree->names + node->name;
+            if (!name[length] && equal_bytes(name, bytes + start, length)) next |= UINT64_C(1) << i;
+        }
+        matches = next;
+    }
+
+    if (__builtin_popcountll(matches) > array_capacity) return xml_fail(error, xml_limit);
+    const void *objects[array_capacity];
+    size_t count = 0;
+    for (unsigned i = 0; i < tree->count; ++i) if (matches & (UINT64_C(1) << i)) {
+        if (!data->elements[i]) {
+            /* The immutable element and its copied NSString live in the launch
+             * arena, not in the tree freed by the document's final release. */
+            struct xml_element *element = (void *)foundation_send(xml_element_class, alloc_sel);
+            if (!element || !(element->name = copy_string(tree->names + tree->nodes[i].name, length)))
+                return xml_fail(error, xml_limit);
+            data->elements[i] = element;
+        }
+        objects[count++] = data->elements[i];
+    }
+    struct owned_array *result = array_from_objects(array_class, cmd, objects, count);
+    return result ? result : xml_fail(error, xml_limit);
+}
+#endif

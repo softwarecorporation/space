@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # Build Space's guest libraries and return their boot records in darwin_providers.
 build_darwin_providers() {
-  local out=$1 services spec name src base abi pic opt limit body
+  local out=$1 services spec name src base abi pic opt limit body defines
   services="$(dirname "${BASH_SOURCE[0]}")/../services"
   darwin_providers=()
-  for spec in 21:libsystem 22:coregraphics 23:foundation 24:libobjc 27:appkit \
+  for spec in 21:libsystem 22:coregraphics 23:foundation ${EXPAT_DIR:+23:foundation-xml} 24:libobjc 27:appkit \
               28:applicationservices 29:corefoundation 30:carbon 31:coreservices 33:quartzcore 35:iokit 40:systemconfiguration 41:webkit; do
     name=${spec#*:}
     src="$services/darwin-$name"
-    base=; opt=-Os; limit=4096; body=()
+    base=; opt=-Os; limit=4096; body=(); defines=()
     case "$name" in
       libsystem) base=0 ;; # position-independent entry and export offsets
-      foundation) base=0x50002000; body=(-Wl,--defsym,provider_body=0x500e0000); limit=65536 ;;
+      foundation|foundation-xml) base=0x50002000; body=(-Wl,--defsym,provider_body=0x500e0000); limit=65536
+        if [[ $name == foundation-xml ]]; then src="$services/darwin-foundation"; defines=(-DSPACE_FOUNDATION_XML=1); fi ;;
       appkit) base=0x50004000; body=(-Wl,--defsym,provider_body=0x500f0000); limit=65536
         python3 "$services/../scripts/pack-ttf-asset.py" tabular-advances "$services/../assets/fonts/SpaceSans.ttf" -o "$out/tabular-advances.bin" || return ;;
       corefoundation) base=0x500d0000; opt=-Oz; limit=65536 ;;
@@ -22,17 +23,17 @@ build_darwin_providers() {
     if [[ -n $base ]]; then
       abi="$src.S"; pic=-fno-pic
       if [[ -f $src.asm ]]; then
-        "${NASM:-nasm}" -I "$services/" -I "$out/" -f elf64 "$src.asm" -o "$out/$name-abi.o"
+        "${NASM:-nasm}" "${defines[@]}" -I "$services/" -I "$out/" -f elf64 "$src.asm" -o "$out/$name-abi.o"
         abi="$out/$name-abi.o"; pic=-fpie
       fi
       "${CLANG:-clang}" -target x86_64-linux-gnu -fuse-ld=bfd -std=c11 "$opt" -Wall -Wextra -Werror \
         -ffreestanding "$pic" -fno-stack-protector -mno-red-zone -nostdlib -static \
-        "${body[@]}" -Wl,"--build-id=none,--defsym,provider_base=$base,--defsym,provider_limit=$limit,-T,$services/darwin-provider.ld" \
+        "${defines[@]}" "${body[@]}" -Wl,"--build-id=none,--defsym,provider_base=$base,--defsym,provider_limit=$limit,-T,$services/darwin-provider.ld" \
         "$abi" "$src.c" -o "$out/$name.bin"
     else
       "${NASM:-nasm}" -I "$services/" -f bin "$src.asm" -o "$out/$name.bin"
     fi
-    darwin_providers+=("${spec%%:*}:$out/$name.bin")
+    if [[ $name != foundation || -z ${EXPAT_DIR:-} ]]; then darwin_providers+=("${spec%%:*}:$out/$name.bin"); fi
   done
   if [[ -n ${MQUICKJS_DIR:-} ]]; then
     bash "$(dirname "${BASH_SOURCE[0]}")/build-darwin-javascriptcore.sh" "$MQUICKJS_DIR" "$out/javascriptcore.bin"
@@ -44,7 +45,8 @@ build_darwin_providers() {
   fi
   if [[ -n ${EXPAT_DIR:-} ]]; then
     bash "$(dirname "${BASH_SOURCE[0]}")/build-darwin-xar.sh" "$out/xar.bin"
-    darwin_providers+=("37:$out/xar.bin")
+    bash "$(dirname "${BASH_SOURCE[0]}")/build-darwin-xml.sh" "$out/xml.bin"
+    darwin_providers+=("37:$out/xar.bin" "43:$out/xml.bin")
   fi
   if [[ -n ${ZLIB_DIR:-} ]]; then
     bash "$(dirname "${BASH_SOURCE[0]}")/build-darwin-zlib.sh" "$out/zlib.bin"

@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<rss xmlns:other="urn:other">
+  <channel>
+    <item><title/></item>
+    <other:item/>
+    <item><link/></item>
+  </channel>
+  <archive><item/></archive>
+</rss>

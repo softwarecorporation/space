@@ -148,7 +148,7 @@ loaded at boot by boot-image kind (e.g. `BOOT-IMAGE-DYN-MOD`, kind 8;
 denied (`SCI: DENIED unresolved import ...`) and boot continues — see
 `scripts/check-dynamic-modules.sh`.
 
-Boot records 20–42 are **not SCI**. They carry a selected Mach-O executable
+Boot records 20–43 are **not SCI**. They carry a selected Mach-O executable
 (20), the Darwin libSystem startup page (21), and optional CoreGraphics (22),
 libobjc (24), ApplicationServices (28), Carbon (30), CoreServices
 (31), QuartzCore (33) and IOKit (35) pages. Those libraries are each one
@@ -254,6 +254,17 @@ the same exact-name rules. Other library ordinals do not get this fallback.
 Absent or invalid CommonCrypto records cannot supply an address. The three
 incremental SHA-1 calls use only the caller's context, input, output and stack;
 they require neither Security.framework nor an additional writable mapping.
+
+Foundation's optional `XFD1` marker at offset 988 requires the XML parser
+(43, bit 22). It has no Mach-O install name or import ordinal. The loader
+requires a 2–32 page `SPDYLIB1` image, its exact byte size at offset 4088,
+`XML1` at 4092 and one header entry named `_space_xml_parse_v1`. The image
+maps RX at `0x50100000`. Its 256 KiB private heap maps RW/NX at `0x60652000`
+and is zeroed at entry and exit; selecting XML alone does not allocate the
+JSC, bzip2 or XAR workspaces below it. Foundation passes the parser bytes
+already read in the guest, not a URL, descriptor or resource grant. The two
+images execute in the same guest domain. With no `XFD1`, record 43 is unused.
+
 The loader checks each provider's extent against the end of kernel data, other boot records
 and the boot record table. Export names fit in the first page. Export targets
 are offsets into that page for guest code or immutable data, except for the

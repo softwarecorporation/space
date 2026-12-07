@@ -21,7 +21,7 @@ git -C "$mbedtls" archive 2fc8413bfcb51354c8e679141b17b3f1a5942561 LICENSE inclu
 flags=(-target x86_64-linux-gnu -std=c11 -Os -ffreestanding -fno-pic
        -ffunction-sections -fdata-sections -fno-stack-protector -mno-red-zone
        -fno-unwind-tables -fno-asynchronous-unwind-tables -DNDEBUG -DNO_GZIP
-       '-DMBEDTLS_CONFIG_FILE="mbedtls_config.h"' -I"$src" -Iexpat/expat/lib -Izlib -Imbedtls/include)
+       '-DMBEDTLS_CONFIG_FILE="mbedtls_config.h"' -I"$src" -I"$src/../darwin-xml" -Iexpat/expat/lib -Izlib -Imbedtls/include)
 for name in xmlparse xmlrole xmltok xcs; do
     "$cc" "${flags[@]}" -c "expat/expat/lib/$name.c" -o "$name.o"
 done
@@ -32,6 +32,7 @@ done
 for name in runtime libsystem reader; do
     "$cc" "${flags[@]}" -Wall -Wextra -Werror -c "$src/$name.c" -o "$name.o"
 done
+"$cc" "${flags[@]}" -Wall -Wextra -Werror -c "$src/../darwin-xml/parser-runtime.c" -o parser-runtime.o
 "$cc" -target x86_64-linux-gnu -c "$src/provider.S" -o entries.o
 ld.bfd --gc-sections --orphan-handling=error --build-id=none -T "$src/provider.ld" *.o -o image.elf
 objcopy -O binary -j .header -j .text -j .rodata image.elf image.bin

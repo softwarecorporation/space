@@ -746,11 +746,22 @@ default center, and none after removing the observer, on Space and macOS
 27.2. No host events are relayed. Workspace `openURL:` is refused before
 returning; this does not grant permission to launch another application.
 
-Lookup 98 stops at Foundation's `_OBJC_CLASS_$_NSXMLDocument`, before
-Spectacle enters app code or displays a window. Sparkle asks for
-`initWithContentsOfURL:options:error:` with `NSXMLNodeLoadExternalEntitiesNever`,
-then `nodesForXPath:error:` with `/rss/channel/item`. A package without
-verified Sparkle still fails before framework binding.
+With the optional XML parser packaged, lookup 98 resolves Foundation's
+`_OBJC_CLASS_$_NSXMLDocument` at ordinal 2. Lookup 99 now stops at
+`_OBJC_CLASS_$_NSXMLElement`, also in Foundation. Sparkle adds a category to
+that class; returning private element instances from a query is not enough
+to bind the class or run its methods. Spectacle still does not reach app
+entry. Default packaging still refuses the signed framework.
+
+The [SDK XML client](../fixtures/darwin-xml-document/) exercises the messages
+Sparkle uses: `initWithContentsOfURL:options:error:` with external entity
+loading disabled, then `nodesForXPath:error:` for `/rss/channel/item`. On
+Space and macOS 27.2, the same executable reads `Feed #1.xml`, selects two
+unqualified items (not the namespaced item or the archive's item), and reads
+a node name after releasing the document. No match yields an empty array.
+On Space, an omitted file, malformed XML, a DTD, an HTTP URL or an invalid
+query yields nil and an error. Space rejects all DTDs, including internal
+ones, rather than attempting to resolve entities.
 
 Sparkle sends `objectEnumerator` to that query's result and `nextObject` to
 the returned cursor. The [array client](../fixtures/darwin-array-arguments/)
@@ -760,13 +771,12 @@ nil on Space and macOS 27.2. The guest enumerator uses Foundation's existing
 immutable array copy; it needs no loader or kernel support. This is forward
 enumeration, not the fast-enumeration protocol used later for XML children.
 
-The XAR provider contains Expat but exposes only archive operations. A
-freestanding size check of the same pinned Expat, with namespace support,
-element callbacks and the XAR allocator, linked 79,117 bytes of text alone
-(`clang -Os`, `ld.bfd --gc-sections`). That build does not fit Foundation's
-65,536-byte reservation. A separate parser should consume caller-supplied
-bytes; opening an authorized file URL belongs to the caller, not the parser.
-Neither document parsing nor XPath lookup is implemented here.
+Foundation reads the file through guest libSystem. Its [XML backend](../services/darwin-xml/parse.c)
+receives at most 4,096 bytes, stores at most 64 element names and parent
+indices, and shares Expat source and allocator code (not mutable state) with
+XAR. Queries support absolute child steps with unqualified ASCII names and
+at most 16 results. The tree does not expose text, attributes, or arbitrary
+XPath. XML parsing does not download Sparkle's feed or start an update.
 
 The [NSURLDownload SDK client](../fixtures/darwin-download/) gets the same
 answers on macOS 27.2 and Space for ten encoding MIME types: MacBinary and

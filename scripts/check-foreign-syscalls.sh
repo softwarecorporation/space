@@ -797,6 +797,25 @@ else
   echo 'SKIP: XAR execution (set EXPAT_DIR, ZLIB_DIR and MBEDTLS_DIR); missing-provider refusal tested'
 fi
 
+if [[ -n ${EXPAT_DIR:-} ]]; then
+  xml_fixture="$SPACE_DIR/fixtures/darwin-xml-document"
+  cp "$xml_fixture/xml-document.macho" "$bundle/Contents/MacOS/Reader"
+  cp "$xml_fixture/"*.xml "$bundle/Contents/Resources/"
+  cp "$xml_fixture/Feed #1.xml" "$bundle/Contents/Resources/Omitted.xml"
+  xml_records=("$libsystem" "23:$BUILD_DIR/foundation-xml.bin" "24:$BUILD_DIR/libobjc.bin" "29:$BUILD_DIR/corefoundation.bin")
+  run_linked missing-xml "$bundle" 'darwinrun xml check\n' "${xml_records[@]}"
+  grep -qxF 'darwin: missing or invalid Foundation XML parser' "$SERIAL_LOG"
+  if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
+  run_linked xml-document "$bundle" 'darwinrun xml check\ndarwinrun xml missing\ndarwinrun xml malformed\ndarwinrun xml dtd\ndarwinrun xml invalid-xpath\ndarwinrun xml nonfile\ndarwinrun xml check\n' \
+    "${xml_records[@]}" "43:$BUILD_DIR/xml.bin" --bundle-resource 'Feed #1.xml' --bundle-resource Malformed.xml --bundle-resource DTD.xml
+  grep -E '^NSXMLDocument|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'NSXMLDocument: PASS' 'darwin: process exit 0' 'NSXMLDocument missing: PASS' 'darwin: process exit 0' \
+    'NSXMLDocument malformed: PASS' 'darwin: process exit 0' 'NSXMLDocument DTD denied: PASS' 'darwin: process exit 0' \
+    'NSXMLDocument invalid XPath: PASS' 'darwin: process exit 0' 'NSXMLDocument nonfile URL denied: PASS' 'darwin: process exit 0' \
+    'NSXMLDocument: PASS' 'darwin: process exit 0')
+  echo 'PASS: file URL XML selection, missing resource, malformed XML, DTD refusal and clean relaunch'
+fi
+
 zclient="$SPACE_DIR/fixtures/darwin-zlib/checksums.macho"
 run_linked missing-zlib "$zclient" 'darwinrun checksums\n' "$libsystem"
 grep -qxF 'darwin: missing or invalid provider: /usr/lib/libz.1.dylib' "$SERIAL_LOG"

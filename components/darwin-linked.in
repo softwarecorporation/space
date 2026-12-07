@@ -18,13 +18,16 @@ const DARWIN-APPKIT = 4
 const DARWIN-APPLICATIONSERVICES = 6
 const DARWIN-COREFOUNDATION = 7
 const DARWIN-COMMONCRYPTO = 21
-const DARWIN-PROVIDER-COUNT = 22
+const DARWIN-XML = 22
+const DARWIN-PROVIDER-COUNT = 23
+const DARWIN-XML-HEAP-VA = 0x60652000
 const DARWIN-STACK-VA = 0x60000000
 const DARWIN-STACK-SIZE = 65536
 // Private runtime data follows: one libSystem heap page and one page for
 // converted literal strings. Neither belongs to the launch stack ABI.
 const DARWIN-PRIVATE-SIZE = 73728
 var darwin-private-bytes: Int = DARWIN-PRIVATE-SIZE
+var darwin-xml-private-bytes: Int = 0
 var darwin-app-domain: Int = 0
 var darwin-app-pages: Int = 0
 var darwin-app-plan: Int = 0
@@ -41,8 +44,8 @@ var darwin-app-serial: Int = -1
 var darwin-library-va: [Int] = [
   0x50000000, 0x50001000, 0x50002000, 0x50003000, 0x50004000, 0x50005000,
   0x50006000, 0x500d0000, 0x50008000, 0x50009000, 0x5000a000, 0x5000b000,
-  0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000, 0x500be000, 0x500bf000, 0x500c0000]
-var darwin-library-rx-pages: [Int] = [1,1,16,1,16,0,1,16,0,1,0,1,64,1,1,16,64,16,16,1,1,16]
+  0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000, 0x500be000, 0x500bf000, 0x500c0000, 0x50100000]
+var darwin-library-rx-pages: [Int] = [1,1,16,1,16,0,1,16,0,1,0,1,64,1,1,16,64,16,16,1,1,16,32]
 
 fn darwin-provider-body-va(idx: Int) -> Int {
   // The historical header pages are adjacent to libobjc and private instance data.
@@ -165,6 +168,7 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
         let prefix = darwin-objc-prefix(name, len)
         if prefix != 0 {
           if objc == 0 { return 0 }
+          if darwin-li-name(name + prefix, len - prefix, "NSXMLDocument") != 0 && darwin-xml-private-bytes == 0 { return 0 }
           // The current-thread cache shares the downward-growing name slots with +alloc.
           if darwin-li-name(name + prefix, len - prefix, "NSThread") != 0 && (load32(objc + 4092) & 2) == 0 { return 0 }
           // Older libSystem images have file I/O but cannot create pipe endpoints.
@@ -240,13 +244,18 @@ fn darwin-load-provider(idx: Int) -> Int {
   if idx == DARWIN-COREFOUNDATION && memcmp(page + 4092, "CFR2", 4) == 0 {
     if size < 8192 || load32(page + 4088) != size { return 0 }
   }
+  if idx == DARWIN-XML {
+    if size < 8192 || memcmp(page + 4092, "XML1", 4) != 0 || load32(page + 4088) != size || load32(page + 12) != 1 { return 0 }
+    let off = load32(page + 16)
+    if off > 4068 || memcmp(page + off, "_space_xml_parse_v1", 20) != 0 || load32(page + 20) >= 4088 { return 0 }
+  }
   store64(row, page)
   store32(row + 12, size)
   return 1
 }
 
-// Rows have stable virtual addresses. The three empty names are RW data
-// pages, not libraries. Boot kinds are independent of import order.
+// Only named rows can be selected by Mach-O install name. Internal rows
+// include private data and Foundation's bytes-only parser dependency.
 var darwin-library-names: [String] = [
   "/usr/lib/libSystem.B.dylib", "/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics",
   "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation", "/usr/lib/libobjc.A.dylib",
@@ -260,14 +269,14 @@ var darwin-library-names: [String] = [
   "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit", "/usr/lib/libbz2.1.0.dylib", "/usr/lib/libxar.1.dylib", "/usr/lib/libz.1.dylib",
   "/System/Library/Frameworks/Security.framework/Versions/A/Security",
   "/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration",
-  "/System/Library/Frameworks/WebKit.framework/Versions/A/WebKit", "/usr/lib/system/libcommonCrypto.dylib"
+  "/System/Library/Frameworks/WebKit.framework/Versions/A/WebKit", "/usr/lib/system/libcommonCrypto.dylib", ""
 ]
 var darwin-library-kinds: [Int] = [BOOT-IMAGE-DARWIN-LIBSYSTEM, BOOT-IMAGE-DARWIN-COREGRAPHICS,
   BOOT-IMAGE-DARWIN-FOUNDATION, BOOT-IMAGE-DARWIN-LIBOBJC, BOOT-IMAGE-DARWIN-APPKIT, 0,
   BOOT-IMAGE-DARWIN-APPLICATIONSERVICES, BOOT-IMAGE-DARWIN-COREFOUNDATION, 0, BOOT-IMAGE-DARWIN-CARBON, 0,
   BOOT-IMAGE-DARWIN-CORESERVICES, BOOT-IMAGE-DARWIN-JAVASCRIPTCORE, BOOT-IMAGE-DARWIN-QUARTZCORE,
   BOOT-IMAGE-DARWIN-IOKIT, BOOT-IMAGE-DARWIN-BZIP2, BOOT-IMAGE-DARWIN-XAR, BOOT-IMAGE-DARWIN-ZLIB, BOOT-IMAGE-DARWIN-SECURITY,
-  BOOT-IMAGE-DARWIN-SYSTEMCONFIGURATION, BOOT-IMAGE-DARWIN-WEBKIT, BOOT-IMAGE-DARWIN-COMMONCRYPTO]
+  BOOT-IMAGE-DARWIN-SYSTEMCONFIGURATION, BOOT-IMAGE-DARWIN-WEBKIT, BOOT-IMAGE-DARWIN-COMMONCRYPTO, BOOT-IMAGE-DARWIN-XML]
 
 // Import ordinals are local to the image; both binders share provider identity.
 fn darwin-select-system(port: Int, name: Int, ordinal: Int, importer: Int) -> Int {
@@ -297,6 +306,7 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
   darwin-dylib-load-section = 0
   darwin-dylib-category-slot = 0
   darwin-private-bytes = DARWIN-PRIVATE-SIZE
+  darwin-xml-private-bytes = 0
   if darwin-load-provider(0) == 0 { serial-write-cstr(port, "darwin: invalid user library\n"); return 0 }
   // Packages without the re-export still serve ordinary libSystem imports.
   darwin-load-provider(DARWIN-COMMONCRYPTO)
@@ -352,6 +362,10 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
   }
   // Foundation functions that send messages need libobjc; NSInsetRect does not.
   let foundation = load64(darwin-provider-rows + DARWIN-FOUNDATION * 16)
+  if foundation != 0 && memcmp(foundation + 988, "XFD1", 4) == 0 {
+    if darwin-load-provider(DARWIN-XML) == 0 { serial-write-cstr(port, "darwin: missing or invalid Foundation XML parser\n"); return 0 }
+    darwin-xml-private-bytes = 262144
+  }
   if foundation != 0 && darwin-load-provider(DARWIN-LIBOBJC) != 0 {
     objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
     let features = load32(objc + 4092)
@@ -373,7 +387,7 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
 // AppKit inherits from libobjc's NSObject (bit 3). QuartzCore and
 // SystemConfiguration also use NSString (bit 2); Security adds CFData (bit 7).
 // WebKit inherits from AppKit (bit 4) and uses the same libobjc root.
-var darwin-runtime-deps: [Int] = [0,0,0,0,8,0,0,0,0,0,0,0,0,12,0,0,0,0,140,12,24,0]
+var darwin-runtime-deps: [Int] = [0,0,0,0,8,0,0,0,0,0,0,0,0,12,0,0,0,0,140,12,24,0,0]
 
 // Translate only bytes in mappings owned by this activation, not arbitrary
 // kernel virtual addresses. The caller must split spans at page boundaries.
@@ -390,6 +404,7 @@ fn darwin-app-byte(va: Int) -> Int {
     return darwin-staged-byte(darwin-dylib-pages, offset)
   }
   if va >= DARWIN-STACK-VA && va < DARWIN-STACK-VA + darwin-private-bytes { return darwin-app-stack + (va - DARWIN-STACK-VA) }
+  if va >= DARWIN-XML-HEAP-VA && va < DARWIN-XML-HEAP-VA + darwin-xml-private-bytes { return darwin-app-stack + darwin-private-bytes + (va - DARWIN-XML-HEAP-VA) }
   if va >= DARWIN-PATH-VA && va < DARWIN-LIB-VA { return darwin-app-path + (va - DARWIN-PATH-VA) }
   if va >= DARWIN-LIB-VA && va < DARWIN-STACK-VA {
     for idx in 0..DARWIN-PROVIDER-COUNT {
@@ -525,7 +540,7 @@ fn darwin-release-pages(mapped: Int, pages: Int, base: Int, count: Int) -> void 
 fn darwin-app-finish(mapped: Int) -> void {
   darwin-release-pages(mapped, darwin-app-pages, DARWIN-APP-BASE, 8192)
   if darwin-dylib-ordinal != 0 { darwin-release-pages(mapped, darwin-dylib-pages, DARWIN-DYLIB-VA, DARWIN-DYLIB-LIMIT / 4096) }
-  cpu-mem-fill64(darwin-app-stack, 0, darwin-private-bytes / 8)
+  cpu-mem-fill64(darwin-app-stack, 0, (darwin-private-bytes + darwin-xml-private-bytes) / 8)
   store64(darwin-app-path + 4080, 0)
   let rx = load64(darwin-app-path + 4088)
   for idx in 0..DARWIN-PROVIDER-COUNT {
@@ -560,7 +575,8 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   let count = load64(darwin-app-plan)
   // frame-alloc panics on exhaustion. Budget rounded payloads plus an upper
   // bound for the domain, stack, indices and page tables before allocating.
-  let needed = 0x42000 + darwin-private-bytes - DARWIN-PRIVATE-SIZE + darwin-dylib-size
+  let private-size = darwin-private-bytes + darwin-xml-private-bytes
+  let needed = 0x42000 + private-size - DARWIN-PRIVATE-SIZE + darwin-dylib-size
   for i in 0..count {
     needed = needed + ((load64(darwin-app-plan + 40 + i * 32) + 4095) & -4096)
   }
@@ -577,7 +593,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
     darwin-app-domain = domain
     darwin-app-pages = alloc(8192 * 8)
     cpu-mem-fill64(darwin-app-pages, 0, 8192)
-    darwin-app-stack = (alloc(darwin-private-bytes + 4095) + 4095) & -4096
+    darwin-app-stack = (alloc(private-size + 4095) + 4095) & -4096
     domain-map-user-support(domain)
     // Copy only the path; the loader owns the guest image directory at the end.
     darwin-app-path = frame-alloc()
@@ -590,6 +606,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
     }
     domain-map-user-readonly(domain, DARWIN-PATH-VA, darwin-app-path)
     for i in 0..(darwin-private-bytes / 4096) { domain-map-user-data(domain, DARWIN-STACK-VA + i * 4096, darwin-app-stack + i * 4096) }
+    for i in 0..(darwin-xml-private-bytes / 4096) { domain-map-user-data(domain, DARWIN-XML-HEAP-VA + i * 4096, darwin-app-stack + darwin-private-bytes + i * 4096) }
     for idx in 0..DARWIN-PROVIDER-COUNT {
       let row = darwin-provider-rows + idx * 16
       let page = load64(row)
@@ -616,7 +633,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
     darwin-map-library-data(domain, 8, 192)  // ApplicationServices or CoreFoundation
     darwin-map-library-data(domain, 10, 512) // Carbon
   }
-  cpu-mem-fill64(darwin-app-stack, 0, darwin-private-bytes / 8)
+  cpu-mem-fill64(darwin-app-stack, 0, private-size / 8)
   let sp = darwin-app-arguments(args, load64(darwin-app-plan + 8))
   if sp == 0 { serial-write-cstr(port, "darwin: expected 1 to 32 arguments\n"); return }
   let scratch = darwin-app-plan + DARWIN-LI-PLAN-SIZE

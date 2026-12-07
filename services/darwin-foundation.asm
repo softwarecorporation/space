@@ -106,6 +106,9 @@ dd signature_export-$$, signature_class-$$, request_export-$$, request_class-$$
 dd invocation_export-$$, invocation_class-$$, mutable_request_export-$$, mutable_request_class-$$
 dd mutable_array_export-$$, mutable_array_class-$$, center_export-$$, center_class-$$
 dd mutable_charset_export-$$, mutable_charset_class-$$, mutable_dict_export-$$, mutable_dict_class-$$
+%ifdef SPACE_FOUNDATION_XML
+dd xml_export-$$, xml_class-$$
+%endif
 exports_end:
 
 ; NSRect is a 32-byte aggregate: input on stack, result via hidden pointer.
@@ -138,9 +141,15 @@ align 8, db 0
     dq 0, %1_name, %4, 0, 0, 0, 0
 section .provider
 %endmacro
+; Only spellings move in the opt-in header. Keep every existing export target
+; fixed; the XML class occupies the 40 bytes before the shared NSString ABI.
+%ifdef SPACE_FOUNDATION_XML
+xml_class: dq xml_meta, DARWIN_ROOT_CLASS, 0, 0, xml_ro
+%else
 array_export: db '_OBJC_CLASS_$_NSArray',0
-array_name equ array_export + 14
 timer_export: db '_OBJC_CLASS_$_NSTimer',0
+%endif
+array_name equ array_export + 14
 timer_name equ timer_export + 14
 times (DARWIN_STRING_CLASS-0x50002000)-($-$$) db 0
 foundation_class string, 16, string_methods, 0
@@ -162,12 +171,19 @@ signature_export: db '_OBJC_CLASS_$_NSMethodSignature',0
 process_export: db '_OBJC_CLASS_$_NSProcessInfo',0
 process_name equ process_export + 14
 signature_name equ signature_export + 14
+%ifdef SPACE_FOUNDATION_XML
+xml_export: db '_OBJC_CLASS_$_NSXMLDocument',0
+%else
 class_string_export: db '_NSStringFromClass',0
+%endif
 ; The main directory ends at the shared NSString ABI. All class exports stay
 ; there for objc_getClass. Only static metaclass imports need this continuation.
 times 0x3d0-($-$$) db 0
 db 'FEX2'
 dd extra_exports-$$, (extra_exports_end-extra_exports)/8
+%ifdef SPACE_FOUNDATION_XML
+db 'XFD1'                        ; 0x3dc: activation requires the XML1 provider
+%endif
 times 0x3e0-($-$$) db 0         ; retain the following Foundation header layout
 ; Primary names, all targets and the name-bound NSInsetRect thunk stay in page one.
 ; Move private selectors and IMPs to the body rather than moving old classes.
@@ -303,7 +319,13 @@ NSFileSize_symbol: db '_'
 NSFileSize_value: db 'NSFileSize',0
 NSFileType_symbol: db '_'
 NSFileType_value: db 'NSFileType',0
+%ifdef SPACE_FOUNDATION_XML
+timer_export: db '_OBJC_CLASS_$_NSTimer',0
+NSOSStatusErrorDomain_symbol: db '_'
+NSOSStatusErrorDomain_value: db 'NSOSStatusErrorDomain',0
+%else
 paths_export: db '_NSSearchPathForDirectoriesInDomains',0
+%endif
 times 0x610-($-$$) db 0
 center_class: dq center_meta, DARWIN_ROOT_CLASS, 0, 0, center_ro
 %macro key_spelling 1-2
@@ -311,6 +333,11 @@ center_class: dq center_meta, DARWIN_ROOT_CLASS, 0, 0, center_ro
 %exitmacro
 %elifidn %1, NSFileType
 %exitmacro
+%endif
+%ifdef SPACE_FOUNDATION_XML
+%ifidn %1, NSOSStatusErrorDomain
+%exitmacro
+%endif
 %endif
     %defstr %%text %1
     %1 %+ _symbol: db '_'
@@ -341,7 +368,12 @@ dd body_name(charset_meta_export), charset_meta-$$, body_name(error_meta_export)
 dd body_name(exception_meta_export), exception_meta-$$, body_name(handle_meta_export), handle_meta-$$
 dd body_name(manager_meta_export), manager_meta-$$, body_name(download_meta_export), download_meta-$$
 extra_exports_end:
+%ifdef SPACE_FOUNDATION_XML
+array_export: db '_OBJC_CLASS_$_NSArray',0
+charset_export: db '_OBJC_CLASS_$_NSCharacterSet',0
+%else
 key_spelling NSCocoaErrorDomain
+%endif
 foundation_error_keys key_spelling
 times 0x7b8-($-$$) db 0
 foundation_class request, 56, request_methods, request_class_methods
@@ -444,7 +476,12 @@ body_entry foundation_selector
 body_entry foundation_string_from_class
 body_entry foundation_string_from_selector
 body_entry foundation_temporary_directory
+%ifdef SPACE_FOUNDATION_XML
+class_string_export: db '_NSStringFromClass',0
+key_spelling NSCocoaErrorDomain
+%else
 center_export: db '_OBJC_CLASS_$_NSNotificationCenter',0
+%endif
 center_name equ center_export + 14
 request_export: db '_OBJC_CLASS_$_NSURLRequest',0
 formatter_name equ formatter_export + 14
@@ -499,13 +536,20 @@ download_name equ download_export + 14
 exception_name equ exception_export + 14
 foundation_class exception, 40, exception_methods, exception_class_methods
 handle_export: db '_OBJC_CLASS_$_NSFileHandle',0
+%ifdef SPACE_FOUNDATION_XML
+paths_export: db '_NSSearchPathForDirectoriesInDomains',0
+%else
 charset_export: db '_OBJC_CLASS_$_NSCharacterSet',0
+%endif
 charset_name equ charset_export + 14
 handle_name equ handle_export + 14
 times 0xea0-($-$$) db 0
 foundation_class handle, 16, handle_methods, handle_class_methods
 manager_export: db '_OBJC_CLASS_$_NSFileManager',0
 manager_name equ manager_export + 14
+%ifdef SPACE_FOUNDATION_XML
+center_export: db '_OBJC_CLASS_$_NSNotificationCenter',0
+%endif
 times 0xf30-($-$$) db 0
 foundation_class manager, 8, manager_methods, manager_class_methods
 invocation_export: db '_OBJC_CLASS_$_NSInvocation',0
@@ -988,3 +1032,56 @@ download_class_methods: dd 24, 1
 download_methods: dd 24, 2
     dq download_init_sel, resource_type, foundation_unsupported
     dq resume_init_sel, exception_init_type, foundation_unsupported
+
+%ifdef SPACE_FOUNDATION_XML
+extern xml_document_init, xml_document_query, xml_document_retain, xml_document_release
+global xml_element_class:data hidden, xml_class:data hidden, xml_errors:data hidden
+align 8, db 0
+xml_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, xml_meta_ro
+xml_ro: dd 0, 8, 24, 0
+    dq 0, xml_export+14, xml_methods, 0, 0, 0, 0
+xml_meta_ro: dd 1, 40, 40, 0
+    dq 0, xml_export+14, 0, 0, 0, 0, 0
+xml_methods: dd 24, 5
+    dq xml_init_sel, xml_init_type, xml_document_init
+    dq xml_query_sel, xml_query_type, xml_document_query
+    dq retain_sel, object_type, xml_document_retain
+    dq release_sel, void_type, xml_document_release
+    dq init_sel, object_type, foundation_unsupported
+xml_init_sel: db 'initWithContentsOfURL:options:error:',0
+xml_query_sel: db 'nodesForXPath:error:',0
+xml_init_type: db '@40@0:8@16Q24^@32',0
+xml_query_type: db '@32@0:8@16^@24',0
+
+foundation_class xml_element, 16, xml_element_methods, 0
+section .rodata
+xml_element_name: db 'NSXMLElement',0
+align 8, db 0
+xml_element_methods: dd 24, 3
+    dq name_sel, object_type, exception_get_name
+    dq retain_sel, object_type, string_self
+    dq release_sel, void_type, string_self
+
+; Immutable failures can still report domain, code and a description when the
+; object arena is full. The reserved pointer stores the description NSString.
+foundation_class xml_error, 40, xml_error_methods, 0, error_class, error_meta, 40
+section .rodata
+xml_error_name: db 'SpaceXMLDocumentError',0
+align 8, db 0
+xml_error_methods: dd 24, 1
+    dq message_sel, object_type, exception_get_name
+xml_error_domain: dq string_class, xml_error_name
+%macro xml_failure 3
+align 8, db 0
+%1: dq xml_error_class, %%string, %2, xml_error_domain, 0
+%%string: dq string_class, %%bytes
+%%bytes: db %3,0
+%endmacro
+xml_failure xml_options, 1, 'Expected a file URL and supported XML options.'
+xml_failure xml_read, 2, 'Cannot read XML file (4096 byte limit).'
+xml_failure xml_parse, 3, 'Invalid, unsupported or oversized XML document.'
+xml_failure xml_path, 4, 'Expected a bounded absolute child-name path.'
+xml_failure xml_limit, 5, 'XML result exceeds the guest collection or allocation limit.'
+align 8, db 0
+xml_errors: dq xml_options, xml_read, xml_parse, xml_path, xml_limit
+%endif
