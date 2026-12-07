@@ -11,6 +11,7 @@ extern foundation_string_from_class
 extern foundation_string_from_selector
 extern foundation_assert_function, foundation_assert_method
 extern byte_count_string
+extern string_from_utf8
 extern provider_image_size, charset_member
 extern charset_from_string, charset_builtin, charset_union, charset_invert, string_trim, string_unit
 global charset_class, mutable_charset_class
@@ -157,7 +158,7 @@ timer_export: db '_OBJC_CLASS_$_NSTimer',0
 array_name equ array_export + 14
 timer_name equ timer_export + 14
 times (DARWIN_STRING_CLASS-0x50002000)-($-$$) db 0
-foundation_class string, 16, string_methods, 0
+foundation_class string, 16, string_methods, string_class_methods
 string_export: db '_OBJC_CLASS_$_NSString',0
 foundation_class thread, 24, thread_methods, thread_class_methods
 foundation_class bundle, 8, bundle_methods, bundle_class_methods
@@ -224,6 +225,10 @@ string_methods:
     dq release_sel, void_type, immutable_self
     dq unit_sel, unit_type, string_unit
     dq trim_sel, lookup_type, string_trim
+string_class_methods:
+    dd 24, 1
+    dq from_utf8_sel, encoding_type, string_from_utf8
+from_utf8_sel: db 'stringWithUTF8String:',0
 bundle_name equ bundle_export + 14 ; public name after _OBJC_CLASS_$_
 string_name equ string_export + 14
 path_sel: db 'executablePath',0

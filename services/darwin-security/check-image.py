@@ -42,7 +42,9 @@ assert security.keys() == {"_SecDigestTransformCreate", "_SecDigestTransformGetT
                            "_SecTransformSetAttribute", "_SecTransformExecute",
                            "_kSecDigestSHA1", "_kSecTransformInputAttributeName",
                            "_AuthorizationCreate", "_AuthorizationCopyRights", "_AuthorizationFree",
-                           "_AuthorizationFreeItemSet", "_AuthorizationExecuteWithPrivileges"}
+                           "_AuthorizationFreeItemSet", "_AuthorizationExecuteWithPrivileges",
+                           "_SecStaticCodeCreateWithPath", "_SecStaticCodeGetTypeID",
+                           "_SecCodeCopyDesignatedRequirement", "_SecRequirementGetTypeID", "_SecRequirementCopyData"}
 
 
 def constant(name, literal):

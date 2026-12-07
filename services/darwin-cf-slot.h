@@ -4,6 +4,7 @@
 /* Process-local pool shared with darwin-axvalue.inc. Authorization refs are not CF types. */
 enum { slot_base = 0x50008000, data_tag = 0x43464431, array_tag = 0x43464131,
        digest_tag = 0x53445431, auth_tag = 0x41555231, rights_tag = 0x41555331,
+       static_code_tag = 0x53435331, requirement_tag = 0x53525131,
        url_tag = 0x55524c31, uuid_tag = 0x55554931, string_tag = 0x53545231,
        date_tag = 0x44415431, stream_tag = 0x52445331, objc_url_tag = 0x48555231, number_tag = 0x4e554d31,
        nonretained_tag = 0x4e525631, max_input = 32, max_values = 6, max_url_bytes = 1023 };

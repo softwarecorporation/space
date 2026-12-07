@@ -53,6 +53,58 @@ from libSystem. It does not import or implement a helper tool.
 Both denial checks start with non-null output pointers. The stale-reference
 checks happen before any new allocation; they do not test identity after reuse.
 
+## Designated requirement bytes
+
+`code-requirement.macho` reads signing metadata for a Mach-O at an absolute
+`PATH`. It never runs or modifies that executable and makes no trust decision.
+Each successful invocation prints one line and exits 0:
+
+| Arguments | Expected result | Success line |
+| --- | --- | --- |
+| `signed PATH EXPECTED` | `SecRequirementCopyData` returns exactly the bytes of the independent binary requirement at `EXPECTED`. The client reads the file through `open`/`read` and requires EOF after the last matching byte. | `Security code requirement signed: PASS` |
+| `unsigned PATH` | Static-code creation succeeds; `SecCodeCopyDesignatedRequirement` returns `errSecCSUnsigned` and leaves its non-null output sentinel unchanged. | `Security code requirement unsigned: PASS` |
+| `missing PATH` | `SecStaticCodeCreateWithPath` returns a non-success status and leaves its non-null output sentinel unchanged. | `Security code requirement missing: PASS` |
+
+The client creates an NSString from the path bytes and retains the factory
+file URL. It drains the convenience objects on macOS (Space does not expose
+`NSAutoreleasePool`) and releases its URL reference immediately after static-code
+creation. On the signed path, it releases the static code before querying the
+requirement, then releases the requirement before reading the data. Each Security
+object must retain its identity across `CFRetain` and remain usable after balancing
+that retain. The two Security type IDs must be nonzero, distinct from each other
+and from CFData's, and must match the objects' `CFGetTypeID` values.
+
+Exit 64 means incorrect arguments. Exits 1–3 indicate a URL/static-code creation
+or output error, 4 a static-code type or retain error, 5 a wrong unsigned result,
+6 a requirement copy/type/retain error, 7 a data copy/type error, 8 a read or
+comparison failure, and 9 a failed `puts`.
+
+### Prepare the explicitly signed resource on macOS
+
+Use the repo-built `authorization.macho` as the unsigned control. Sign only a
+**copy** of it, with an explicit designated requirement; LLD's bare ad hoc
+signature does not embed this requirement. The expected file is a standalone
+requirement compiled separately with `csreq`, not extracted by the client or
+read back from the signature. From the repository root on a Mac:
+
+```bash
+fixture="$PWD/fixtures/darwin-security"
+mkdir -p .amp/in/orb-backup
+work=$(mktemp -d "$PWD/.amp/in/orb-backup/code-requirement.XXXXXX")
+cp "$fixture/authorization.macho" "$work/TestCode"
+codesign -s - -f --timestamp=none --identifier org.space.RequirementProbe \
+    -r '=designated => identifier "org.space.RequirementProbe"' "$work/TestCode"
+csreq -r '=identifier "org.space.RequirementProbe"' -b "$work/TestDR"
+"$fixture/code-requirement.macho" signed "$work/TestCode" "$work/TestDR"
+"$fixture/code-requirement.macho" unsigned "$fixture/authorization.macho"
+"$fixture/code-requirement.macho" missing "$work/does-not-exist"
+```
+
+Use `TestCode` and `TestDR` together as the guest inputs. The `=` in `csreq -r`
+introduces literal requirement source rather than a path to a requirement file.
+For a comparison control, append one byte to a copy of `TestDR`: the
+same signed invocation with that file must exit 8 without a success marker.
+
 ## Rebuild
 
 Use Clang/LLD 19.1.7 and the [macOS 10.12 sparse SDK checkout](../darwin-appkit/README.md#rebuild-and-inspect)
@@ -63,14 +115,16 @@ work=.amp/in/orb-backup/apple-cli
 bash fixtures/darwin-security/rebuild.sh "$work/apple-sdks/MacOSX10.12.sdk" "$work/security-digest"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/digest.macho"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/authorization.macho"
+llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/code-requirement.macho"
 ```
 
-The rebuild compares both x86_64 PIEs byte-for-byte against the fixtures:
+The rebuild compares all three x86_64 PIEs byte-for-byte against the fixtures:
 
 | Binary | Bytes | SHA-256 |
 | --- | ---: | --- |
 | `digest.macho` | 13,632 | `6d3ae3d27d896bd0b2ab06d9b6a50f66309e279cc84b8bcde2856b8777a55439` |
 | `authorization.macho` | 12,880 | `a1cb6999995c577e6abc40b2f1031ff6945930cac90ab57fa18b2eedf9a035de` |
+| `code-requirement.macho` | 14,144 | `94392f7fd2f8c63ad00da4327abb373103a0ac9eb6adfac91204f69b9b5b6ba9` |
 
 Digest client's imports:
 

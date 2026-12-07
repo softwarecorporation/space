@@ -19,6 +19,11 @@ exports:
     entry AuthorizationFreeItemSet
     entry AuthorizationFree
     entry AuthorizationExecuteWithPrivileges
+    entry SecStaticCodeCreateWithPath
+    entry SecStaticCodeGetTypeID
+    entry SecCodeCopyDesignatedRequirement
+    entry SecRequirementGetTypeID
+    entry SecRequirementCopyData
 exports_end:
 
 %macro function 1
@@ -35,6 +40,11 @@ function AuthorizationCopyRights
 function AuthorizationFreeItemSet
 function AuthorizationFree
 function AuthorizationExecuteWithPrivileges
+function SecStaticCodeCreateWithPath
+function SecStaticCodeGetTypeID
+function SecCodeCopyDesignatedRequirement
+function SecRequirementGetTypeID
+function SecRequirementCopyData
 
 ; Darwin imports the address of a CFStringRef variable, not its value.
 %macro string_constant 2

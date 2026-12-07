@@ -755,8 +755,19 @@ binds WebKit's `WebView`; lookup 101 binds the exception type descriptor
 Space and macOS 27.2: both accept an NSException subclass and reject an
 unrelated NSObject. This does not execute an `@catch` handler or unwind a stack.
 Lookups 102 and 103 resolve the `NSObject` and `NSWindowController` metaclasses.
-Lookup 104 stops at Security's `_SecCodeCopyDesignatedRequirement` (ordinal 7).
+Lookup 104 resolves `_SecCodeCopyDesignatedRequirement` from Security (ordinal 7).
+Lookup 105 stops at `_SecCodeCopySigningInformation`, imported by Sparkle's
+`+[SUCodeSigningVerifier logSigningInfoForCode:label:]`.
 Spectacle does not reach app entry. Default packaging still refuses the signed framework.
+
+On Space and macOS 27.2, the same [SDK client](../fixtures/darwin-security/)
+read Spectacle's executable and Sparkle's dylib as separate files. It copied
+their explicit designated requirements (204 and 200 bytes) after releasing
+the static-code objects. Both matched the binary requirements compiled by
+Apple's `csreq` from `codesign -d -r-` output. The unsigned control returned
+`errSecCSUnsigned`; an omitted file produced no static-code reference.
+This reads metadata through granted file handles. It does not validate code,
+recognize bundle directories or run the updater.
 
 The [SDK XML client](../fixtures/darwin-xml-document/) exercises the messages
 Sparkle uses: `initWithContentsOfURL:options:error:` with external entity

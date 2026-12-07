@@ -1,4 +1,4 @@
-# Security.framework: SHA-1 and empty authorization references
+# Security.framework: SHA-1, authorization and code requirements
 
 Build with `MBEDTLS_DIR=/src/mbedtls bash scripts/build-darwin-security.sh out/security.bin`.
 The script archives `library/sha1.c` and headers from Mbed TLS 2.28.10,
@@ -47,6 +47,21 @@ to extend or preauthorize rights. `AuthorizationExecuteWithPrivileges` never
 executes a tool or opens a pipe. There is no authentication dialog, external
 authorization form, identity lookup or privileged broker. All five functions
 execute as ordinary guest code; no kernel call or grant was added.
+
+`SecStaticCodeCreateWithPath` reads a thin x86_64 executable or dylib at a
+guest-readable absolute file URL. It snapshots an explicit designated requirement
+from `LC_CODE_SIGNATURE` or records that the file is unsigned. It does not
+resolve bundle directories, synthesize implicit requirements, evaluate a
+requirement, verify a signature, or grant execution. Only default flags are
+supported. The parser checks the two index tables and the serialized expression;
+the provider accepts requirement blobs up to 1,024 bytes. It never maps the file
+as code and closes the descriptor before returning.
+
+`SecCodeCopyDesignatedRequirement` returns an owned reference or
+`errSecCSUnsigned`; `SecRequirementCopyData` returns independently retained CFData.
+Errors leave output pointers unchanged. Both Security objects use the existing
+CF pool. A static-code slot owns its requirement, and the requirement owns its
+data. Releasing a parent does not invalidate a child retained by the caller.
 
 Upstream: [digest selection](https://github.com/apple-oss-distributions/Security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/OSX/libsecurity_transform/lib/Digest.cpp#L290-L319),
 [digest constants](https://github.com/apple-oss-distributions/Security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/OSX/libsecurity_transform/lib/SecDigestTransform.cpp#L7-L17),

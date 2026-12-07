@@ -1206,8 +1206,21 @@ if [[ -n ${MBEDTLS_DIR:-} ]]; then
     'space> darwinrun authorization' 'Security Authorization: PASS' 'darwin: process exit 0' \
     'space> darwinrun authorization' 'Security Authorization: PASS' 'darwin: process exit 0' 'space> halt')
   echo 'PASS: independent no-rights authorization references, admin and execution denied, stale references refused twice'
+
+  security="$SPACE_DIR/fixtures/darwin-security"
+  cp "$security/code-requirement.macho" "$bundle/Contents/MacOS/Reader"
+  cp "$security"/{TestCode,TestDR,authorization.macho} "$bundle/Contents/Resources/"
+  run_linked code-requirement "$bundle" \
+    "darwinrun cs signed $resources/TestCode $resources/TestDR\ndarwinrun cs unsigned $resources/authorization.macho\ndarwinrun cs missing $resources/Omitted\n" \
+    "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "39:$BUILD_DIR/security.bin" \
+    --bundle-resource TestCode --bundle-resource TestDR --bundle-resource authorization.macho
+  grep -E '^Security code requirement |^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'Security code requirement signed: PASS' 'darwin: process exit 0' \
+    'Security code requirement unsigned: PASS' 'darwin: process exit 0' \
+    'Security code requirement missing: PASS' 'darwin: process exit 0')
+  echo 'PASS: copied designated requirement matches csreq bytes; unsigned file and unselected sibling return no requirement'
 else
-  echo 'SKIP: Security digest and authorization execution (set MBEDTLS_DIR); missing-provider refusal tested'
+  echo 'SKIP: Security digest, authorization and code requirement execution (set MBEDTLS_DIR); missing-provider refusal tested'
 fi
 
 keys="$SPACE_DIR/fixtures/darwin-systemconfiguration/keys.macho"

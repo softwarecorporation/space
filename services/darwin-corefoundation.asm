@@ -271,6 +271,10 @@ release_slot:
     jz .done
     dec qword [rdx+AX_REFS]         ; zero also returns the slot to the pool
     jnz .done
+    cmp eax,SEC_STATIC_CODE_ID
+    je .child
+    cmp eax,SEC_REQUIREMENT_ID
+    je .child
     cmp eax,CF_READ_STREAM_TYPE_ID
     je stream_destroy
     cmp eax,OBJC_URL_TAG
@@ -296,6 +300,10 @@ release_slot:
 .free_heap:
     mov rdi,[rdi+8]
     jmp data_free
+.child:
+    mov rdi,[rdx+AX_DATA]
+    test rdi,rdi
+    jnz release_slot
 .done:
     ret
 

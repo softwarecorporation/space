@@ -217,6 +217,11 @@ and has no writable state.
 The Security provider (39) uses at most 64 KiB at `0x500ae000` (bit 18).
 It uses the existing CoreFoundation pool for transforms, data and empty
 authorization references and item sets. The latter two are not CF objects.
+Static-code and designated-requirement references are CF objects in the same
+pool (tags `0x53435331` and `0x53525131`). Each owns one child reference at
+slot offset 16, or null for unsigned code. Security checks that CoreFoundation
+recognizes the slot before publishing it. Reading requirement metadata via a
+guest file URL is not evidence of signature validity or kind 34 provenance.
 Foundation and libobjc support its string constants. None of these mappings
 grants access to keys, caller identity or privileged operations.
 The SystemConfiguration key provider (40) has one RX page at `0x500be000`

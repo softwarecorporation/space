@@ -224,22 +224,40 @@ static const char *utf8(const void *string, size_t *length)
 
 /* Length-delimited: U+0000 is a scalar, not an end marker. Never replace bad
  * bytes, accept overlong encodings, or split a surrogate pair during trim. */
-static uint32_t next_scalar(const char *bytes, size_t n, size_t *i)
+static uint32_t decode_scalar(const char *bytes, size_t n, size_t *i)
 {
     uint32_t c = (uint8_t)bytes[(*i)++];
     if (c < 0x80) return c;
-    if (c < 0xc2 || c > 0xf4) foundation_unsupported();
+    if (c < 0xc2 || c > 0xf4) return UINT32_MAX;
     unsigned tails = c < 0xe0 ? 1 : c < 0xf0 ? 2 : 3;
-    if (tails > n - *i) foundation_unsupported();
+    if (tails > n - *i) return UINT32_MAX;
     c &= 0x3f >> tails;
     for (unsigned j = 0; j < tails; ++j) {
         uint8_t b = bytes[(*i)++];
-        if ((b & 0xc0) != 0x80) foundation_unsupported();
+        if ((b & 0xc0) != 0x80) return UINT32_MAX;
         c = (c << 6) | (b & 0x3f);
     }
     if ((tails == 2 && c < 0x800) || (tails == 3 && c < 0x10000) ||
-        (c >= 0xd800 && c <= 0xdfff) || c > 0x10ffff) foundation_unsupported();
+        (c >= 0xd800 && c <= 0xdfff) || c > 0x10ffff) return UINT32_MAX;
     return c;
+}
+
+static uint32_t next_scalar(const char *bytes, size_t n, size_t *i)
+{
+    uint32_t c = decode_scalar(bytes, n, i);
+    if (c == UINT32_MAX) foundation_unsupported();
+    return c;
+}
+
+const void *string_from_utf8(const void *cls, const void *sel, const char *bytes)
+{
+    (void)sel;
+    if (cls != string_class || !bytes) foundation_unsupported();
+    size_t n = 0;
+    while (bytes[n]) ++n;
+    for (size_t i = 0; i < n;)
+        if (decode_scalar(bytes, n, &i) == UINT32_MAX) return NULL;
+    return copy_string(bytes, n);
 }
 
 static uint16_t high_surrogate(uint32_t c) { return 0xd800 + ((c - 0x10000) >> 10); }

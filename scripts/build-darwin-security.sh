@@ -24,6 +24,8 @@ flags=(-target x86_64-linux-gnu -std=c11 -Os -ffreestanding -fno-pic
 "$cc" "${flags[@]}" -Wall -Wextra -Werror -c "$src/mbedtls_runtime.c" -o runtime.o
 "$cc" "${flags[@]}" -Wall -Wextra -Werror -c "$src/transform.c" -o transform.o
 "$cc" "${flags[@]}" -Wall -Wextra -Werror -c "$src/authorization.c" -o authorization.o
+"$cc" "${flags[@]}" -Wall -Wextra -Werror -c "$src/static-code.c" -o static-code.o
+"$cc" "${flags[@]}" -Wall -Wextra -Werror -c "$src/designated.c" -o designated.o
 "${NASM:-nasm}" -I "$src/../" -f elf64 "$src/provider.asm" -o entries.o
 link_image() {
     local base=$1 output=$2; shift 2
@@ -33,7 +35,7 @@ link_image() {
     size -A -x image.elf >&2
     mv image.bin "$output"
 }
-link_image 0x500ae000 "$out" entries.o transform.o authorization.o
+link_image 0x500ae000 "$out" entries.o transform.o authorization.o static-code.o designated.o
 if [[ -n $commoncrypto ]]; then
     common="$src/../darwin-commoncrypto"
     "$cc" "${flags[@]}" -Wall -Wextra -Werror -c "$common/sha1.c" -o digest.o
