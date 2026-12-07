@@ -1,4 +1,5 @@
 #import <Foundation/NSArray.h>
+#import <objc/runtime.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -68,12 +69,43 @@ static int check(void) {
 
     NSEnumerator *none = [empty objectEnumerator];
     if (!none || [none nextObject] != nil || [none nextObject] != nil) return 10;
+
+    // The compiler reads itemsPtr and mutationsPtr, not necessarily buffer.
+    NSEnumerator *cursor = [args objectEnumerator];
+    if ([cursor nextObject] != expected[0]) return 11;
+    NSUInteger i = 1;
+    for (id object in cursor) {
+        if (i >= 6 || object != expected[i++]) return 11;
+    }
+    if (i != 6 || [cursor nextObject]) return 11;
+    for (__attribute__((unused)) id object in none) return 11;
+
+    NSFastEnumerationState state = {0};
+    id buffer[2];
+    cursor = [args objectEnumerator];
+    i = 0;
+    unsigned long mutation = 0;
+    for (;;) {
+        NSUInteger n = [cursor countByEnumeratingWithState:&state objects:buffer count:2];
+        if (!n) break;
+        if (n > 6 - i || !state.itemsPtr || !state.mutationsPtr) return 12;
+        if (i && *state.mutationsPtr != mutation) return 12;
+        mutation = *state.mutationsPtr;
+        for (NSUInteger j = 0; j < n; ++j) if (state.itemsPtr[j] != expected[i++]) return 12;
+    }
+    if (i != 6 || [cursor nextObject]) return 12;
     return puts("NSArray arguments: PASS") < 0 ? 8 : 0;
 }
 
 int main(int argc, char **argv) {
     if (argc != 2) return 64;
     if (!strcmp(argv[1], "check")) return check();
+    if (!strcmp(argv[1], "mutation")) {
+        static const char before[] = "NSArray arguments: reporting mutation\n";
+        if (write(STDOUT_FILENO, before, sizeof before - 1) != sizeof before - 1) return 8;
+        objc_enumerationMutation([NSArray arrayWithObjects:NULL count:0]);
+        return 90;
+    }
     id objects[17];
     for (NSUInteger i = 0; i < 17; ++i) objects[i] = @"argument";
     if (!strcmp(argv[1], "overflow")) {

@@ -19,7 +19,7 @@ extern dictionary_copy, dictionary_retain, dictionary_release
 extern mutable_dict_set, mutable_dict_remove, mutable_dict_subscript
 extern mutable_array_create, mutable_array_add, mutable_array_remove, owned_array_retain, owned_array_release
 extern array_from_objects, array_appending, array_copy
-extern array_enumerate, array_next, enumerator_retain, enumerator_release
+extern array_enumerate, array_next, array_next_batch, enumerator_retain, enumerator_release
 global array_class, owned_array_class, array_enumerator_class
 extern task_init, task_path, task_set_path, task_args, task_set_args, task_in, task_set_in
 extern task_out, task_set_out, task_err, task_set_err, task_retain, task_release
@@ -410,9 +410,12 @@ section .rodata
 array_enumerator_name: db 'SpaceArrayEnumerator',0
 enumerate_sel: db 'objectEnumerator',0
 next_sel: db 'nextObject',0
+next_batch_sel: db 'countByEnumeratingWithState:objects:count:',0
+next_batch_type: db 'Q40@0:8^{?=Q^@^Q[5Q]}16^@24Q32',0
 align 8, db 0
-array_enumerator_methods: dd 24, 3
+array_enumerator_methods: dd 24, 4
     dq next_sel, object_type, array_next
+    dq next_batch_sel, next_batch_type, array_next_batch
     dq retain_sel, object_type, enumerator_retain
     dq release_sel, void_type, enumerator_release
 owned_array_name: db 'SpaceImmutableArray',0

@@ -66,8 +66,9 @@ dd number_type_name-$$, number_type-$$
 dd defaults_export-$$, defaults_class-$$, defaults_meta_export-$$, defaults_meta-$$
 dd app_scope_name-$$, app_scope_ref-$$
 dd value_export-$$, value_class-$$, value_meta_export-$$, value_meta-$$
+dd exception_type_export-$$, exception_type-$$
 exports_end:
-value_meta_export: db '_OBJC_METACLASS_$_NSValue',0
+uuid_type_name: db '_CFUUIDGetTypeID',0
 times 0x257-($-$$) db 0            ; keep the following export targets fixed
 url_type_name: db '_CFURLGetTypeID',0
 property_name: db '_CFURLCopyResourcePropertyForKey',0
@@ -499,7 +500,7 @@ number_name: db 'NSNumber',0
 number_meta_export: db '_OBJC_METACLASS_$_NSNumber',0
 number_type_name: db '_CFNumberGetTypeID',0
 uuid_bytes_name: db '_CFUUIDGetUUIDBytes',0
-uuid_type_name: db '_CFUUIDGetTypeID',0
+value_meta_export: db '_OBJC_METACLASS_$_NSValue',0
 times 0x918-($-$$) db 0            ; original NSData export names and following ABI
 data_export: db '_OBJC_CLASS_$_'
 data_name: db 'NSData',0
@@ -585,6 +586,8 @@ value_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, value_meta_ro
 value_export: db '_OBJC_CLASS_$_'
 value_name: db 'NSValue',0
 url_path_name: db '_CFURLGetFileSystemRepresentation',0
+align 8, db 0
+exception_type: dq DARWIN_EH_ADDRESS_POINT, exception_type_name, DARWIN_EXCEPTION_CLASS
 times 0xb60-($-$$) db 0            ; preserve NSDate singleton and export addresses
 past: dq date_class, -63114076800.0
 future: dq date_class, 63113904000.0
@@ -663,6 +666,8 @@ null_name: db 'NSNull',0
 null_meta_export: db '_OBJC_METACLASS_$_NSNull',0
 null_type_name: db '_CFNullGetTypeID',0
 null_constant_name: db '_kCFNull',0
+exception_type_export: db '_OBJC_EHTYPE_$_'
+exception_type_name: db 'NSException',0
 times 4088-($-$$) db 0
 dd provider_image_size
 db 'CFR2'

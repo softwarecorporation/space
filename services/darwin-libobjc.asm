@@ -16,7 +16,14 @@ dd object_class_name-$$, object_class-$$, superclass_name-$$, superclass-$$
 dd class_name_export-$$, class_name-$$, meta_name-$$, lookup_meta-$$
 dd stret_name-$$, msg_send_stret-$$, super_stret_name-$$, msg_send_super2_stret-$$
 dd get_protocol_export-$$, lookup_protocol-$$, protocol_name_export-$$, protocol_name-$$
+dd mutation_name-$$, unsupported-$$
+dd eh_id_name-$$, eh_id-$$, eh_vtable_name-$$, eh_vtable-$$
 exports_end:
+mutation_name: db '_objc_enumerationMutation',0
+eh_vtable_name: db '_objc_ehtype_vtable',0
+eh_id_name: db '_OBJC_EHTYPE_id',0
+align 8, db 0
+eh_id: dq eh_address_point, eh_id_name + 13, 0
 get_protocol_export: db '_objc_getProtocol',0
 protocol_name_export: db '_protocol_getName',0
 send_name:   db '_objc_msgSend',0
@@ -88,6 +95,9 @@ dispatch_stret:
     pop rdi
     jmp r11
 
+; Private lookup code has no exported address or method_t entry. Moving it
+; into the RX body keeps the public class and call trampolines in page one.
+section .body follows=.text vstart=0x50120000 align=4096
 lookup_imp:
     ; Preserve integer arguments (including variadic AL), XMM arguments,
     ; callee-saved state, and the original return address and stack arguments.
@@ -203,6 +213,7 @@ method_list_lookup:
 .absent:
     xor r11d,r11d
     ret
+section .text
 nil_result:
     xor eax,eax
     xor edx,edx
@@ -396,6 +407,15 @@ cf_receiver_span:
     mov ecx,48
     ret
 
+; Itanium type_info address point (two words past the exported symbol).
+; libc++abi calls slot four to match an Objective-C exception object.
+times (DARWIN_EH_ADDRESS_POINT-16-0x50003000)-($-$$) db 0
+eh_vtable: dq 0, eh_id
+eh_address_point:
+    dq identity_return, identity_return, nil_result, nil_result
+    dq eh_can_catch, nil_result, nil_result
+    dq unsupported, unsupported, unsupported, unsupported
+
 ; Fixed intra-provider ABI. Feature bit 1 also reserves object-page word +20.
 times 0xfe0-($-$$) db 0
     jmp method_types            ; bit 7: checked guest C lookup, no message send
@@ -404,4 +424,42 @@ times 0xfe8-($-$$) db 0
 times 0xff0-($-$$) db 0
     jmp msg_send
 times 4092-($-$$) db 0
-dd 2047 | (1 << 11)             ; bit 11: nonretaining NSValue box receivers
+dd 4095 | (1 << 12)             ; split RX lookup body and EH address point
+
+section .body
+; bool can_catch(catch_type, thrown_type, adjusted_payload&). Only an ObjC
+; throw uses this address point. libc++abi expects even a failed typed match
+; to unwrap the object once the thrown type is known to be Objective-C.
+eh_can_catch:
+    lea rax,[rel eh_address_point]
+    cmp [rsi],rax
+    jne .no
+    mov rax,[rdx]
+    mov rax,[rax]
+    mov [rdx],rax
+    lea rcx,[rel eh_id]
+    cmp rdi,rcx
+    je .yes
+    mov r8,[rdi+16]
+    test r8,r8                  ; missing weakly imported catch class
+    jz .no
+    mov rdi,rax
+    call object_class
+    mov r9d,64                  ; bound the same static superclass chain as dispatch
+.class:
+    test rax,rax
+    jz .no
+    cmp rax,r8
+    je .yes
+    mov rdi,rax
+    call superclass
+    dec r9d
+    jnz .class
+    jmp unsupported
+.yes:
+    mov eax,1
+    ret
+.no:
+    xor eax,eax
+    ret
+times 4096-($-$$) db 0

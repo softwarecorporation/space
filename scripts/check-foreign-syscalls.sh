@@ -455,12 +455,13 @@ sed -n '/^space> darwinrun mutable check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp
 echo 'PASS: mutable arrays preserve insertion order and duplicates, remove by index, and refuse out-of-range removal'
 
 run_linked array-arguments "$SPACE_DIR/fixtures/darwin-array-arguments/array-arguments.macho" \
-  'darwinrun args check\ndarwinrun args overflow\ndarwinrun args append-overflow\ndarwinrun args check\n' \
+  'darwinrun args check\ndarwinrun args overflow\ndarwinrun args append-overflow\ndarwinrun args mutation\ndarwinrun args check\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 args_ok=('space> darwinrun args check' 'NSArray arguments: PASS' 'darwin: process exit 0')
 sed -n '/^space> darwinrun args check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   "${args_ok[@]}" 'space> darwinrun args overflow' 'NSArray arguments: constructing 17' 'darwin: process exit 127' \
   'space> darwinrun args append-overflow' 'NSArray arguments: appending to 16' 'darwin: process exit 127' \
+  'space> darwinrun args mutation' 'NSArray arguments: reporting mutation' 'darwin: process exit 127' \
   "${args_ok[@]}" 'space> halt' '  halting on request')
 echo 'PASS: NSArray copies ordered argument slots and appends independently; constructing or appending a 17th element is refused'
 
@@ -479,7 +480,24 @@ for bit, name in [(2, 'name-slots'), (64, 'cfr2'), (128, 'signature'), (512, 'nu
     features, = struct.unpack_from('<I', objc, 4092)
     struct.pack_into('<I', objc, 4092, features & ~bit)
     (out / f'objc-no-{name}.bin').write_bytes(objc)
+objc = bytearray((out / 'libobjc.bin').read_bytes())
+(out / 'objc-header-only.bin').write_bytes(objc[:4096])
+struct.pack_into('<I', objc, 4092, struct.unpack_from('<I', objc, 4092)[0] & ~4096)
+(out / 'objc-unmarked-body.bin').write_bytes(objc)
+foundation = bytearray((out / 'foundation.bin').read_bytes())
+for row in range(16, 16 + 8 * struct.unpack_from('<I', foundation, 12)[0], 8):
+    name, target = struct.unpack_from('<II', foundation, row)
+    if foundation.startswith(b'_OBJC_CLASS_$_NSException\0', name):
+        struct.pack_into('<I', foundation, row + 4, target + 8)
+        (out / 'foundation-wrong-exception.bin').write_bytes(foundation)
+        break
+else:
+    raise AssertionError('missing NSException class export')
 PY
+for objc in "$BUILD_DIR"/objc-{header-only,unmarked-body}.bin; do
+  if python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/linked.bin" "24:$objc" 2>"$BUILD_DIR/objc-error.log"; then exit 1; fi
+  grep -qxF "wrong libobjc image size: $objc" "$BUILD_DIR/objc-error.log"
+done
 for cf in "$BUILD_DIR"/cf-{header-only,wrong-size}.bin; do
   if python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/linked.bin" "29:$cf" 2>"$BUILD_DIR/cf-error.log"; then exit 1; fi
   grep -qxF "wrong CoreFoundation image size: $cf" "$BUILD_DIR/cf-error.log"
@@ -1086,12 +1104,18 @@ for fixture in number value; do
 done
 
 run_linked exception "$SPACE_DIR/fixtures/darwin-exception/exception.macho" \
-  'darwinrun exception check\ndarwinrun exception raise\ndarwinrun exception check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+  'darwinrun exception check\ndarwinrun exception match\ndarwinrun exception raise\ndarwinrun exception check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 sed -n '/^space> darwinrun exception check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'space> darwinrun exception check' 'NSException: PASS' 'darwin: process exit 0' \
+  'space> darwinrun exception match' 'NSException match: PASS' 'darwin: process exit 0' \
   'space> darwinrun exception raise' 'Update for Atlas stopped at 75%.' 'darwin: process exit 127' \
   'space> darwinrun exception check' 'NSException: PASS' 'darwin: process exit 0' 'space> halt')
 echo 'PASS: exception objects preserve name, reason and user info; formatted raise terminates only the guest'
+
+run_linked exception-class-mismatch "$SPACE_DIR/fixtures/darwin-exception/exception.macho" 'darwinrun exception match\n' \
+  "$libsystem" "23:$BUILD_DIR/foundation-wrong-exception.bin" "24:$BUILD_DIR/libobjc.bin" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun exception match$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun exception match' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
 
 uuid="$SPACE_DIR/fixtures/darwin-uuid/uuid.macho"
 linked_cpu=Nehalem,+rdrand run_linked uuid "$uuid" 'darwinrun uuid\ndarwinrun uuid\n' \

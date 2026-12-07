@@ -857,6 +857,29 @@ const void *array_next(struct array_enumerator *e, const void *sel)
     return e->index < e->array->count ? e->array->objects[e->index++] : NULL;
 }
 
+struct fast_enumeration_state {
+    unsigned long state;
+    const void **items;
+    const unsigned long *mutations;
+    unsigned long extra[5];
+};
+
+size_t array_next_batch(struct array_enumerator *e, const void *sel, struct fast_enumeration_state *state,
+                        const void **objects, size_t capacity)
+{
+    (void)sel;
+    if (!capacity || e->index >= e->array->count) return 0;
+    if (!state || !objects) foundation_unsupported();
+    size_t count = e->array->count - e->index;
+    if (count > capacity) count = capacity;
+    for (size_t i = 0; i < count; ++i) objects[i] = e->array->objects[e->index + i];
+    e->index += count;
+    state->state = e->index;
+    state->items = objects;
+    state->mutations = &e->array->count; /* Immutable for the cursor's lifetime. */
+    return count;
+}
+
 struct array_enumerator *enumerator_retain(struct array_enumerator *e, const void *sel)
 {
     (void)sel;

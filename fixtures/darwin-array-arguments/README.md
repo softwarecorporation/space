@@ -21,8 +21,13 @@ including both occurrences of the repeated probe. Both must keep returning
 `nil` after exhaustion. An empty array must return a non-nil enumerator whose
 first two `nextObject` calls both return `nil`.
 
+The same executable consumes one element with `nextObject`, then reads the
+rest with a compiled `for … in` loop. It also requests two slots at a time
+through `NSFastEnumerationState` and checks the items and mutation counter.
+
 On Space, `bash scripts/check-foreign-syscalls.sh` also runs `overflow`
-(construct 17) and `append-overflow` (append to 16). Each mode writes a
+(construct 17), `append-overflow` (append to 16) and `mutation` (explicitly
+report a mutation to libobjc). Each mode writes a
 marker immediately before the message and must stop with guest status 127.
 Any return, including nil or a truncated result, exits 90 and fails the gate.
 The 16-element limit is Space policy, not a macOS limit.
@@ -40,4 +45,4 @@ llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$out/array-arguments.m
 ```
 
 The rebuild compares the x86_64 PIE byte-for-byte against the fixture
-(18,656 bytes; SHA-256 `f9e43fba94c7c6d00965bde1162438119887a945f9a7f3b32c59c04d1a0b261d`).
+(18,816 bytes; SHA-256 `62776b4c027eff821406d9a378bf95dbba01c58bf614dca9d10fdc2161992b66`).

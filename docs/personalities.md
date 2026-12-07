@@ -749,10 +749,14 @@ returning; this does not grant permission to launch another application.
 With the optional XML parser packaged, lookups 98 and 99 resolve Foundation's
 `NSXMLDocument` and `NSXMLElement` at ordinal 2. Sparkle's category targets the
 same element class returned by document queries and `objc_getClass`. Lookup 100
-binds WebKit's `WebView`; lookup 101 stops at `_OBJC_EHTYPE_$_NSException`
-(CoreFoundation ordinal 13), an exception type descriptor, not an object class.
-Spectacle still does not reach app entry. Default packaging still refuses the
-signed framework.
+binds WebKit's `WebView`; lookup 101 binds the exception type descriptor
+`_OBJC_EHTYPE_$_NSException` from CoreFoundation (ordinal 13). The
+[SDK client](../fixtures/darwin-exception/) calls the descriptor's matcher on
+Space and macOS 27.2: both accept an NSException subclass and reject an
+unrelated NSObject. This does not execute an `@catch` handler or unwind a stack.
+Lookups 102 and 103 resolve the `NSObject` and `NSWindowController` metaclasses.
+Lookup 104 stops at Security's `_SecCodeCopyDesignatedRequirement` (ordinal 7).
+Spectacle does not reach app entry. Default packaging still refuses the signed framework.
 
 The [SDK XML client](../fixtures/darwin-xml-document/) exercises the messages
 Sparkle uses: `initWithContentsOfURL:options:error:` with external entity
@@ -769,8 +773,10 @@ the returned cursor. The [array client](../fixtures/darwin-array-arguments/)
 exercises those selectors independently of XML: two interleaved cursors
 preserve order and duplicates, and exhausted and empty cursors keep returning
 nil on Space and macOS 27.2. The guest enumerator uses Foundation's existing
-immutable array copy; it needs no loader or kernel support. This is forward
-enumeration, not the fast-enumeration protocol used later for XML children.
+immutable array copy; it needs no kernel support. A compiled `for … in` loop
+on that cursor continues from the same position as `nextObject`; two-slot
+batches preserve the same order. An explicit mutation report terminates the
+Space guest. This does not add fast enumeration to mutable arrays or XML nodes.
 
 Foundation reads the file through guest libSystem. Its [XML backend](../services/darwin-xml/parse.c)
 receives at most 4,096 bytes, stores at most 64 element names and parent

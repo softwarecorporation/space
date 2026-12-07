@@ -14,6 +14,7 @@ const DARWIN-PATH-VA = 0x4ffff000 // read-only page immediately before libSystem
 const DARWIN-COREGRAPHICS = 1
 const DARWIN-FOUNDATION = 2
 const DARWIN-LIBOBJC = 3
+const DARWIN-OBJC-EHTYPE = 4096 // bit 12 in libobjc's feature mask
 const DARWIN-APPKIT = 4
 const DARWIN-APPLICATIONSERVICES = 6
 const DARWIN-COREFOUNDATION = 7
@@ -45,11 +46,12 @@ var darwin-library-va: [Int] = [
   0x50000000, 0x50001000, 0x50002000, 0x50003000, 0x50004000, 0x50005000,
   0x50006000, 0x500d0000, 0x50008000, 0x50009000, 0x5000a000, 0x5000b000,
   0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000, 0x500be000, 0x500bf000, 0x500c0000, 0x50100000]
-var darwin-library-rx-pages: [Int] = [1,1,16,1,16,0,1,16,0,1,0,1,64,1,1,16,64,16,16,1,1,16,32]
+var darwin-library-rx-pages: [Int] = [1,1,16,2,16,0,1,16,0,1,0,1,64,1,1,16,64,16,16,1,1,16,32]
 
 fn darwin-provider-body-va(idx: Int) -> Int {
-  // The historical header pages are adjacent to libobjc and private instance data.
+  // Keep the adjacent Foundation, libobjc, AppKit and private instance pages intact.
   if idx == DARWIN-FOUNDATION { return 0x500e0000 }
+  if idx == DARWIN-LIBOBJC { return 0x50120000 }
   if idx == DARWIN-APPKIT { return 0x500f0000 }
   return darwin-library-va[idx] + 4096
 }
@@ -151,9 +153,13 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
         }
       }
       if idx == DARWIN-COREFOUNDATION {
+        let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
+        if len == 26 && memcmp(name, "_OBJC_EHTYPE_$_NSException", 26) == 0 {
+          if objc == 0 || (load32(objc + 4092) & DARWIN-OBJC-EHTYPE) == 0 { return 0 }
+          if darwin-provider-symbol(DARWIN-FOUNDATION, "_OBJC_CLASS_$_NSException", 25, importer) != 0x50002e10 { return 0 }
+        }
         let prefix = darwin-objc-prefix(name, len)
         if prefix != 0 {
-          let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
           if objc == 0 { return 0 }
           let features = load32(objc + 4092)
           if darwin-li-name(name + prefix, len - prefix, "NSData NSMutableData") != 0 && (features & 8) == 0 { return 0 }
@@ -207,6 +213,11 @@ fn darwin-load-provider(idx: Int) -> Int {
   let limit = darwin-library-rx-pages[idx] * 4096
   if size < 4096 || size > limit || (size & 4095) != 0 { return 0 }
   if memcmp(page, "SPDYLIB1", 8) != 0 || load32(page + 8) >= 4096 || load32(page + 12) > 128 { return 0 }
+  if idx == DARWIN-LIBOBJC {
+    let required = 4096
+    if (load32(page + 4092) & DARWIN-OBJC-EHTYPE) != 0 { required = 8192 }
+    if size != required { return 0 }
+  }
   if idx == DARWIN-FOUNDATION {
     let required = 4096
     if memcmp(page + 4092, "FND2", 4) == 0 { required = 8192 }

@@ -342,7 +342,7 @@ for spec in args.specs:
         if len(blob) < 32 or blob[:4] not in (b'\xce\xfa\xed\xfe', b'\xcf\xfa\xed\xfe'):
             raise SystemExit(f"expected a thin Mach-O executable: {source}")
     elif kind in (21, 22, 23, 24, 27, 28, 29, 30, 31, 32, 33, 35, 36, 37, 38, 39, 40, 41, 42, 43):
-        limit = {23: 64 * 1024, 27: 64 * 1024, 29: 64 * 1024, 32: 256 * 1024, 36: 64 * 1024, 37: 256 * 1024, 38: 64 * 1024, 39: 64 * 1024, 42: 64 * 1024, 43: 128 * 1024}.get(kind, 4096)
+        limit = {23: 64 * 1024, 24: 8192, 27: 64 * 1024, 29: 64 * 1024, 32: 256 * 1024, 36: 64 * 1024, 37: 256 * 1024, 38: 64 * 1024, 39: 64 * 1024, 42: 64 * 1024, 43: 128 * 1024}.get(kind, 4096)
         if not 4096 <= len(blob) <= limit or len(blob) % 4096 or blob[:8] != b'SPDYLIB1':
             raise SystemExit(f"invalid Darwin user library: {source}")
         if kind == 23:
@@ -372,6 +372,10 @@ for spec in args.specs:
                                 blob.find(b'\0', name + 18, name + 256) <= name + 18 or
                                 target % 8 or target > 4096 - 40):
                             raise SystemExit(f"invalid Foundation metaclass row: {source}")
+        if kind == 24:
+            features, = struct.unpack_from('<I', blob, 4092)
+            if len(blob) != (8192 if features & (1 << 12) else 4096):
+                raise SystemExit(f"wrong libobjc image size: {source}")
         if kind == 27:
             split = blob[4060:4064] == b'AKT2'
             required = struct.unpack_from('<I', blob, 4056)[0] if split else 4096

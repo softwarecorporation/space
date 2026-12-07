@@ -150,9 +150,19 @@ denied (`SCI: DENIED unresolved import ...`) and boot continues — see
 
 Boot records 20–43 are **not SCI**. They carry a selected Mach-O executable
 (20), the Darwin libSystem startup page (21), and optional CoreGraphics (22),
-libobjc (24), ApplicationServices (28), Carbon (30), CoreServices
+ApplicationServices (28), Carbon (30), CoreServices
 (31), QuartzCore (33) and IOKit (35) pages. Those libraries are each one
-4096-byte `SPDYLIB1` page. Foundation (23) keeps its primary directory and
+4096-byte `SPDYLIB1` page.
+
+Libobjc (24) keeps its `SPDYLIB1` header and exports at `0x50003000`.
+The little-endian u32 feature mask at offset 4092 determines the record size.
+With bit 12 (`4096`) clear, the record is exactly 4096 bytes. With bit 12 set,
+the record is exactly 8192 bytes. Its second page maps RX at `0x50120000`,
+immediately after the XML parser reservation. The body has no import ordinal,
+selection bit or writable data of its own. Kernels with the one-page limit
+reject the two-page provider.
+
+Foundation (23) keeps its primary directory and
 export targets in the page at `0x50002000`. Class and metaclass imports require
 libobjc; C-only rectangle clients do not. Bytes 4092–4095 distinguish layouts:
 `FND2` requires exactly two pages; `FND3` requires 2–16 pages and the u32 at
@@ -192,6 +202,12 @@ Legacy records keep Objective-C metadata and method entry points in the header.
 the mapped body start and exclusive end at launch-page offsets 4048 and 4052;
 if libobjc is selected, it must advertise bit 6 (`64`). Export targets still
 bind in the header. No additional page or grant is implied by the marker.
+CoreFoundation's direct `_OBJC_EHTYPE_$_NSException` export binds only when
+the selected libobjc has feature bit 12 and the selected Foundation exports
+`_OBJC_CLASS_$_NSException` at `0x50002e10`. The descriptor refers to that
+class and libobjc's type-info address point at `0x50003f70`. Foundation does
+not re-export the descriptor.
+
 JavaScriptCore (32) uses the same `SPDYLIB1` header and may contain up to
 256 KiB of page-aligned RX code and constants starting at `0x5000c000`.
 The libbz2 read provider (36) uses at most 64 KiB at `0x5004e000` (bit 15).
