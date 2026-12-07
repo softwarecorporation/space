@@ -294,6 +294,9 @@ Domains are separate page-table trees. Two regimes exist today:
   the Darwin personality supplies the selected immutable bundle files. Its
   linked BSD file interface also owns a bounded, RAM-only `/tmp`, cleared on
   exit. Neither namespace routes to the persistent Space VFS.
+  Foundation reads XML files through that guest file interface. Its optional
+  Expat parser receives bytes, not paths or capabilities; Foundation owns the
+  document, element and attribute objects. Neither requires kernel XML code.
   A linked guest can create a Darwin pipe. Its descriptor numbers select only
   its own endpoints; Foundation and libSystem use the same Darwin ring buffer.
   Teardown closes the endpoints even when the guest leaves them open.

@@ -5,6 +5,7 @@
 #import <Foundation/NSString.h>
 #import <Foundation/NSURL.h>
 #import <Foundation/NSXMLDocument.h>
+#import <Foundation/NSXMLElement.h>
 #import <objc/runtime.h>
 #include <stdio.h>
 #include <string.h>
@@ -23,13 +24,37 @@ static NSArray *query(NSXMLDocument *doc, NSString *path, NSUInteger count) {
     return nodes && [nodes count] == count ? nodes : nil;
 }
 
-static int check(NSXMLDocument *doc, NSArray **saved) {
+static NSXMLNode *findAttribute(NSArray *attributes, const char *name, const char *value) {
+    for (NSUInteger i = 0; i < [attributes count]; i++) {
+        NSXMLNode *node = [attributes objectAtIndex:i];
+        if (named(node, name)) {
+            const char *actual = [[node stringValue] UTF8String];
+            return actual && !strcmp(actual, value) ? node : nil;
+        }
+    }
+    return nil;
+}
+
+static int check(NSXMLDocument *doc, NSArray **saved, NSArray **savedAttributes) {
     NSArray *items = query(doc, @"/rss/channel/item", 2);
     if (!items) return 10;
     NSEnumerator *cursor = [items objectEnumerator];
-    NSXMLNode *first = [cursor nextObject], *second = [cursor nextObject];
+    NSXMLElement *first = [cursor nextObject], *second = [cursor nextObject];
     if (!first || !second || first == second || [items objectAtIndex:0] != first ||
         [items objectAtIndex:1] != second || [cursor nextObject] || [cursor nextObject]) return 11;
+
+    Class element = [NSXMLElement class];
+    if (!element || objc_getClass("NSXMLElement") != element ||
+        ([first class] != element && ![first isKindOfClass:element]) ||
+        ([second class] != element && ![second isKindOfClass:element])) return 17;
+
+    NSArray *a = [first attributes], *b = [second attributes];
+    if ([a count] != 2 || [b count] != 1) return 18;
+    NSXMLNode *one = findAttribute(a, "id", "one"), *two = findAttribute(b, "id", "two");
+    NSXMLNode *meta = findAttribute(a, "meta:id", "A&B");
+    if (!one || !two || !meta || [first attributeForName:@"id"] != one ||
+        [second attributeForName:@"id"] != two || [first attributeForName:@"meta:id"] != meta ||
+        [second attributeForName:@"meta:id"] || [first attributeForName:@"absent"]) return 19;
 
     NSArray *titles = query(doc, @"/rss/channel/item/title", 1);
     NSArray *links = query(doc, @"/rss/channel/item/link", 1);
@@ -44,7 +69,10 @@ static int check(NSXMLDocument *doc, NSArray **saved) {
     NSArray *none = query(doc, @"/rss/channel/title", 0);
     NSEnumerator *empty = [none objectEnumerator];
     if (!empty || [empty nextObject] || [empty nextObject] || !query(doc, @"/rss/channel/absent", 0)) return 14;
+    NSXMLElement *title = [titles objectAtIndex:0];
+    if ([[title attributes] count] || [title attributeForName:@"id"]) return 20;
     *saved = [titles retain];
+    *savedAttributes = [a retain];
     return 0;
 }
 
@@ -86,9 +114,9 @@ int main(int argc, char **argv) {
     }
     NSError *error = nil;
     NSXMLDocument *doc = [[NSXMLDocument alloc] initWithContentsOfURL:url options:NSXMLNodeLoadExternalEntitiesNever error:&error];
-    NSArray *saved = nil;
+    NSArray *saved = nil, *savedAttributes = nil;
     int rc = 0;
-    if (good) rc = doc ? check(doc, &saved) : 4;
+    if (good) rc = doc ? check(doc, &saved, &savedAttributes) : 4;
     else if (invalid) {
         if (!doc) return 4;
         NSError *xpathError = nil;
@@ -97,6 +125,8 @@ int main(int argc, char **argv) {
     [doc release];
     [pool drain];
     if (good && !rc && !named([saved objectAtIndex:0], "title")) rc = 15;
+    if (good && !rc && !findAttribute(savedAttributes, "meta:id", "A&B")) rc = 21;
+    [savedAttributes release];
     [saved release];
     if (rc) return rc;
     return puts(success) < 0 ? 6 : 0;

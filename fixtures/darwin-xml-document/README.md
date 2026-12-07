@@ -5,11 +5,20 @@ It passes `NSXMLNodeLoadExternalEntitiesNever` (`0x80000`) to the initializer.
 `/rss/channel/item` must select two distinct nodes, excluding both `other:item`
 and the `item` under `archive`. The cursor must return the nodes in array order
 and stay exhausted. Separate queries check that `title` and `link` keep their
-names and that absent paths return an empty array rather than nil. The client
-retains the `title` result array, not the node. After releasing the document
-and draining the pool on macOS, it reads `title` from the array's node again. Since both
-items have the same `name`, this checks cursor order against array order, not
-which item's content comes first in the file.
+names and that absent paths return an empty array rather than nil.
+
+`objc_getClass("NSXMLElement")` must match `[NSXMLElement class]`. The client
+checks each item's `class`, accepting a concrete subclass via `isKindOfClass:`.
+It reads the attribute nodes by `name` and `stringValue`, in any attribute
+order. The first item must have exactly `id="one"` and `meta:id="A&B"` (decoded
+from `A&amp;B`), not the `xmlns:meta` declaration. The second must have only
+`id="two"`. `attributeForName:` must return the same nodes as `attributes`,
+or nil for a missing name. `title` may return nil or an empty attribute array.
+
+The client retains the `title` query result and the first item's attribute
+array, not their individual nodes. After releasing the document and draining
+the pool on macOS, it reads the title node's name and the prefixed attribute's
+name and decoded value again.
 
 ## Run on macOS
 

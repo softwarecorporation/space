@@ -165,13 +165,15 @@ and 4068. If libobjc is selected, its feature mask must include bit 2 (`4`)
 to read this range. The body has no separate import ordinal, selection bit or grant.
 The primary export table must fit before the pinned NSString class at offset
 `0x1b8`; the header can also store symbol names between them. An optional
-`FEX1` or `FEX2` tag at `0x3d0` in an `FND3`
+`FEX1`, `FEX2` or `FEX3` tag at `0x3d0` in an `FND3`
 header adds a directory for metaclass imports only. The next two little-endian
-u32s give its header offset and number of ordinary eight-byte export rows.
-It starts on an eight-byte boundary after the primary rows, contains at least
-one entry and ends no later than offset 4088 (exclusive). Both tables together
+u32s give its file offset and number of ordinary eight-byte export rows.
+It starts on an eight-byte boundary and contains at least one entry. In
+`FEX1` and `FEX2` it fits between the primary rows and offset 4088 (exclusive).
+`FEX3` places the entire directory in the file body (offset 4096 or later),
+freeing header space for ordinary class identities. Both tables together
 hold at most 128 entries. Class rows stay primary for libobjc's runtime lookup.
-`FEX1` name offsets address the header only. `FEX2` allows metaclass names in
+`FEX1` name offsets address the header only. `FEX2` and `FEX3` allow metaclass names in
 the extra directory to address the entire contiguous **file**, not guest virtual
 memory. The loader and packager check the `_OBJC_METACLASS_$_` prefix, a
 nonempty class name terminated within 256 bytes, and room for an aligned
@@ -255,18 +257,21 @@ Absent or invalid CommonCrypto records cannot supply an address. The three
 incremental SHA-1 calls use only the caller's context, input, output and stack;
 they require neither Security.framework nor an additional writable mapping.
 
-Foundation's optional `XFD1` marker at offset 988 requires the XML parser
-(43, bit 22). It has no Mach-O install name or import ordinal. The loader
-requires a 2–32 page `SPDYLIB1` image, its exact byte size at offset 4088,
-`XML1` at 4092 and one header entry named `_space_xml_parse_v1`. The image
-maps RX at `0x50100000`. Its 256 KiB private heap maps RW/NX at `0x60652000`
+Foundation's optional marker at offset 988 selects a private XML parser
+(43, bit 22). `XFD1` requires `XML1` with the sole export `_space_xml_parse_v1`;
+`XFD2` requires `XML2` with `_space_xml_parse_v2`. Neither has a Mach-O
+install name or import ordinal. The parser is a 2–32 page `SPDYLIB1` image
+with its exact byte size at offset 4088 and its version tag at 4092. The
+packer refuses mismatched pairs. It allows an omitted parser, but a marked
+Foundation cannot enter without the matching parser. The parser maps RX at
+`0x50100000`. Its 256 KiB private heap maps RW/NX at `0x60652000`
 and is zeroed at entry and exit; selecting XML alone does not allocate the
 JSC, bzip2 or XAR workspaces below it. Foundation passes the parser bytes
 already read in the guest, not a URL, descriptor or resource grant. The two
-images execute in the same guest domain. With no `XFD1`, record 43 is unused.
+images execute in the same guest domain. With no `XFD` marker, record 43 is unused.
 
 The loader checks each provider's extent against the end of kernel data, other boot records
-and the boot record table. Export names fit in the first page. Export targets
+and the boot record table. Primary export names fit in the first page. Export targets
 are offsets into that page for guest code or immutable data, except for the
 two private data slots described below. Only the Darwin personality consumes these records. It
 binds imports by install name and library ordinal; they do not participate

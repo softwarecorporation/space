@@ -107,12 +107,12 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
   return 0
 }
 
-// FEX1 keeps names in the header. FEX2 stores overflow names anywhere
-// in the file-backed image; targets and directory rows remain in page one.
+// FEX2 allows file-relative names; FEX3 also moves the rows into the body.
+// Metaclass targets still address page one in all three formats.
 fn darwin-extra-version(lib: Int) -> Int {
   if memcmp(lib + 976, "FEX", 3) != 0 { return 0 }
   let tag = load8(lib + 979)
-  if tag == 49 || tag == 50 { return tag - 48 }
+  if tag >= 49 && tag <= 51 { return tag - 48 }
   return -1
 }
 
@@ -135,7 +135,7 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
   while i < count {
     if i == primary {
       p = lib + load32(lib + 980)
-      if version == 2 { name-limit = load32(darwin-provider-rows + idx * 16 + 12) }
+      if version >= 2 { name-limit = load32(darwin-provider-rows + idx * 16 + 12) }
     }
     let off = load32(p)
     let target = load32(p + 4)
@@ -168,7 +168,7 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
         let prefix = darwin-objc-prefix(name, len)
         if prefix != 0 {
           if objc == 0 { return 0 }
-          if darwin-li-name(name + prefix, len - prefix, "NSXMLDocument") != 0 && darwin-xml-private-bytes == 0 { return 0 }
+          if darwin-li-name(name + prefix, len - prefix, "NSXMLDocument NSXMLElement NSXMLNode") != 0 && darwin-xml-private-bytes == 0 { return 0 }
           // The current-thread cache shares the downward-growing name slots with +alloc.
           if darwin-li-name(name + prefix, len - prefix, "NSThread") != 0 && (load32(objc + 4092) & 2) == 0 { return 0 }
           // Older libSystem images have file I/O but cannot create pipe endpoints.
@@ -221,8 +221,11 @@ fn darwin-load-provider(idx: Int) -> Int {
       let pos = load32(page + 980)
       let extra = load32(page + 984)
       let primary = load32(page + 12)
-      if memcmp(page + 4092, "FND3", 4) != 0 || (pos & 7) != 0 || pos < 16 + primary * 8 || extra == 0 || extra > 128 - primary || pos + extra * 8 > 4088 { return 0 }
-      if version == 2 {
+      if memcmp(page + 4092, "FND3", 4) != 0 || (pos & 7) != 0 || extra == 0 || extra > 128 - primary { return 0 }
+      if version == 3 {
+        if pos < 4096 || pos + extra * 8 > size { return 0 }
+      } else if pos < 16 + primary * 8 || pos + extra * 8 > 4088 { return 0 }
+      if version >= 2 {
         for i in 0..extra {
           let row = page + pos + 8 * i
           let off = load32(row)
@@ -245,9 +248,12 @@ fn darwin-load-provider(idx: Int) -> Int {
     if size < 8192 || load32(page + 4088) != size { return 0 }
   }
   if idx == DARWIN-XML {
-    if size < 8192 || memcmp(page + 4092, "XML1", 4) != 0 || load32(page + 4088) != size || load32(page + 12) != 1 { return 0 }
+    if size < 8192 || load32(page + 4088) != size || load32(page + 12) != 1 { return 0 }
     let off = load32(page + 16)
-    if off > 4068 || memcmp(page + off, "_space_xml_parse_v1", 20) != 0 || load32(page + 20) >= 4088 { return 0 }
+    if off > 4068 || load32(page + 20) >= 4088 { return 0 }
+    if memcmp(page + 4092, "XML1", 4) == 0 {
+      if memcmp(page + off, "_space_xml_parse_v1", 20) != 0 { return 0 }
+    } else if memcmp(page + 4092, "XML2", 4) != 0 || memcmp(page + off, "_space_xml_parse_v2", 20) != 0 { return 0 }
   }
   store64(row, page)
   store32(row + 12, size)
@@ -362,8 +368,10 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
   }
   // Foundation functions that send messages need libobjc; NSInsetRect does not.
   let foundation = load64(darwin-provider-rows + DARWIN-FOUNDATION * 16)
-  if foundation != 0 && memcmp(foundation + 988, "XFD1", 4) == 0 {
+  if foundation != 0 && memcmp(foundation + 988, "XFD", 3) == 0 {
     if darwin-load-provider(DARWIN-XML) == 0 { serial-write-cstr(port, "darwin: missing or invalid Foundation XML parser\n"); return 0 }
+    let xml = load64(darwin-provider-rows + DARWIN-XML * 16)
+    if load8(foundation + 991) != load8(xml + 4095) { serial-write-cstr(port, "darwin: incompatible Foundation XML parser\n"); return 0 }
     darwin-xml-private-bytes = 262144
   }
   if foundation != 0 && darwin-load-provider(DARWIN-LIBOBJC) != 0 {

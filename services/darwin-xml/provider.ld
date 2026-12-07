@@ -5,7 +5,7 @@ MEMORY {
 }
 SECTIONS {
     .header : { KEEP(*(.provider)) } >code
-    ASSERT(SIZEOF(.header) == 4096, "expected XML1 header page")
+    ASSERT(SIZEOF(.header) == 4096, "expected XML2 header page")
     .text : { *(.text .text.*) } >code
     .rodata (READONLY) : {
         *(.rodata .rodata.*)

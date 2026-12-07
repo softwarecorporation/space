@@ -324,6 +324,8 @@ entries = []
 path_record = None
 file_record = None
 dylib_record = None
+foundation_xml = None
+xml_marker = None
 for spec in args.specs:
     kind_text, source = spec.split(":", 1)
     kind = int(kind_text, 0)
@@ -344,6 +346,11 @@ for spec in args.specs:
         if not 4096 <= len(blob) <= limit or len(blob) % 4096 or blob[:8] != b'SPDYLIB1':
             raise SystemExit(f"invalid Darwin user library: {source}")
         if kind == 23:
+            if foundation_xml is not None:
+                raise SystemExit('duplicate Foundation provider')
+            foundation_xml = blob[988:992]
+            if foundation_xml.startswith(b'XFD') and foundation_xml not in (b'XFD1', b'XFD2'):
+                raise SystemExit(f"invalid Foundation XML dependency: {source}")
             marker = blob[4092:4096]
             required = 8192 if marker == b'FND2' else 4096
             if marker == b'FND3':
@@ -354,10 +361,11 @@ for spec in args.specs:
             if tag.startswith(b'FEX'):
                 primary, = struct.unpack_from('<I', blob, 12)
                 offset, extra = struct.unpack_from('<II', blob, 0x3d4)
-                if (tag not in (b'FEX1', b'FEX2') or marker != b'FND3' or offset % 8 or offset < 16 + 8 * primary or
-                        not 0 < extra <= 128 - primary or offset + 8 * extra > 4088):
+                start, end = (4096, len(blob)) if tag == b'FEX3' else (16 + 8 * primary, 4088)
+                if (tag not in (b'FEX1', b'FEX2', b'FEX3') or marker != b'FND3' or offset % 8 or offset < start or
+                        not 0 < extra <= 128 - primary or offset + 8 * extra > end):
                     raise SystemExit(f"invalid Foundation metaclass directory: {source}")
-                if tag == b'FEX2':
+                if tag != b'FEX1':
                     for row in range(offset, offset + 8 * extra, 8):
                         name, target = struct.unpack_from('<II', blob, row)
                         if (not blob.startswith(b'_OBJC_METACLASS_$_', name) or
@@ -373,13 +381,21 @@ for spec in args.specs:
             if len(blob) < 8192 or len(blob) != struct.unpack_from('<I', blob, 4088)[0]:
                 raise SystemExit(f"wrong CoreFoundation image size: {source}")
         if kind == 43:
-            count, name, entry = struct.unpack_from('<III', blob, 12)
-            if (len(blob) < 8192 or blob[4088:4096] != struct.pack('<I4s', len(blob), b'XML1') or
-                    count != 1 or name > 4068 or not blob.startswith(b'_space_xml_parse_v1\0', name) or entry >= 4088):
+            if xml_marker is not None:
+                raise SystemExit('duplicate Foundation XML parser')
+            xml_marker = blob[4092:4096]
+            symbol = {b'XML1': b'_space_xml_parse_v1\0', b'XML2': b'_space_xml_parse_v2\0'}.get(xml_marker)
+            start, count, name, entry = struct.unpack_from('<4I', blob, 8)
+            if (len(blob) < 8192 or struct.unpack_from('<I', blob, 4088)[0] != len(blob) or
+                    start >= 4096 or count != 1 or name > 4068 or symbol is None or
+                    not blob.startswith(symbol, name) or entry >= 4088):
                 raise SystemExit(f"invalid Foundation XML parser: {source}")
     elif len(blob) < 32 or struct.unpack_from("<Q", blob)[0] not in (SCI_MAGIC, SCI_MAGIC_V2):
         raise SystemExit(f"invalid SCI: {source}")
     append_record(out, entries, kind, blob)
+if (xml_marker is not None and foundation_xml in (b'XFD1', b'XFD2')
+        and xml_marker[-1] != foundation_xml[-1]):
+    raise SystemExit('incompatible Foundation XML parser')
 if args.verify_developer_id and dylib_record is None:
     raise SystemExit('--verify-developer-id requires a selected bundled framework')
 if args.bundle_resource and file_record is None:

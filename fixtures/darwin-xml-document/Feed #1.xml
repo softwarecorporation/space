@@ -1,9 +1,9 @@
 <?xml version="1.0"?>
 <rss xmlns:other="urn:other">
   <channel>
-    <item><title/></item>
+    <item xmlns:meta="urn:meta" id="one" meta:id="A&amp;B"><title/></item>
     <other:item/>
-    <item><link/></item>
+    <item id="two"><link/></item>
   </channel>
   <archive><item/></archive>
 </rss>

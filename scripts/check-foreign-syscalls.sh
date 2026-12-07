@@ -132,10 +132,14 @@ local label=$1 image=$2 input=$3
 shift 3
 python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/linked.bin" \
   "20:$image" "$@"
+run_packed "$label" "$BUILD_DIR/linked.bin" "$input"
+}
+run_packed() {
+local label=$1 image=$2 input=$3
 SERIAL_LOG="$BUILD_DIR/$label-serial.log"
 : > "$SERIAL_LOG"
 mkfifo "$SERIAL_BASE.in" "$SERIAL_BASE.out"
-qemu-system-x86_64 -cpu "${linked_cpu:-Nehalem}" -kernel "$BUILD_DIR/linked.bin" -m 512M -no-reboot \
+qemu-system-x86_64 -cpu "${linked_cpu:-Nehalem}" -kernel "$image" -m 512M -no-reboot \
   -display none -serial "pipe:$SERIAL_BASE" -pidfile "$PIDFILE" -daemonize
 timeout 40 cat "$SERIAL_BASE.out" > "$SERIAL_LOG" &
 CATPID=$!
@@ -803,6 +807,9 @@ if [[ -n ${EXPAT_DIR:-} ]]; then
   cp "$xml_fixture/"*.xml "$bundle/Contents/Resources/"
   cp "$xml_fixture/Feed #1.xml" "$bundle/Contents/Resources/Omitted.xml"
   xml_records=("$libsystem" "23:$BUILD_DIR/foundation-xml.bin" "24:$BUILD_DIR/libobjc.bin" "29:$BUILD_DIR/corefoundation.bin")
+  # Same static metaclass import as the plain Foundation test, now through FEX3.
+  run_linked xml-array-class "$array_client" 'darwinrun array\n' "${xml_records[@]}" "43:$BUILD_DIR/xml.bin"
+  grep -A1 -xF 'CoreFoundation NSArray: PASS' "$SERIAL_LOG" | cmp - <(printf 'CoreFoundation NSArray: PASS\ndarwin: process exit 0\n')
   run_linked missing-xml "$bundle" 'darwinrun xml check\n' "${xml_records[@]}"
   grep -qxF 'darwin: missing or invalid Foundation XML parser' "$SERIAL_LOG"
   if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
@@ -813,7 +820,38 @@ if [[ -n ${EXPAT_DIR:-} ]]; then
     'NSXMLDocument malformed: PASS' 'darwin: process exit 0' 'NSXMLDocument DTD denied: PASS' 'darwin: process exit 0' \
     'NSXMLDocument invalid XPath: PASS' 'darwin: process exit 0' 'NSXMLDocument nonfile URL denied: PASS' 'darwin: process exit 0' \
     'NSXMLDocument: PASS' 'darwin: process exit 0')
-  echo 'PASS: file URL XML selection, missing resource, malformed XML, DTD refusal and clean relaunch'
+  echo 'PASS: file URL XML selection, class identity, decoded attributes, missing file, DTD refusal and relaunch'
+  # Change only the version headers in the known-good image, bypassing the
+  # packer to exercise the loader's independent pre-entry pairing check.
+  python3 - "$BUILD_DIR" <<'PY'
+from pathlib import Path
+import struct, sys
+out = Path(sys.argv[1])
+image = bytearray((out / 'linked.bin').read_bytes())
+table = struct.unpack_from('<Q', image, 0xf00)[0] - 0x100000
+rows = {kind: (address - 0x100000, size) for kind, address, size, _ in struct.iter_unpack('<4Q', image[table + 16:])}
+f, fs = rows[23]
+x, xs = rows[43]
+name = x + struct.unpack_from('<I', image, x + 16)[0]
+assert image[f + 988:f + 991] == b'XFD' and image[x + 4092:x + 4095] == b'XML'
+assert image[name:name + 18] == b'_space_xml_parse_v'
+for v, w in ((1, 2), (2, 1)):
+    image[f + 991] = 48 + v
+    image[x + 4095] = image[name + 18] = 48 + w
+    (out / f'cross-f{v}.bin').write_bytes(image[f:f + fs])
+    (out / f'cross-x{w}.bin').write_bytes(image[x:x + xs])
+    (out / f'cross-{v}{w}.bin').write_bytes(image)
+PY
+  for v in 1 2; do
+    w=$((3 - v))
+    if python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/rejected.bin" \
+      "43:$BUILD_DIR/cross-x$w.bin" "23:$BUILD_DIR/cross-f$v.bin" 2>"$BUILD_DIR/cross-error.log"; then exit 1; fi
+    grep -qxF 'incompatible Foundation XML parser' "$BUILD_DIR/cross-error.log"
+    run_packed "cross-$v$w" "$BUILD_DIR/cross-$v$w.bin" 'darwinrun xml check\n'
+    sed -n '/^space> darwinrun xml check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+      'space> darwinrun xml check' 'darwin: incompatible Foundation XML parser' 'space> halt')
+  done
+  echo 'PASS: packer and loader refuse both Foundation/XML cross-pairs before entry'
 fi
 
 zclient="$SPACE_DIR/fixtures/darwin-zlib/checksums.macho"

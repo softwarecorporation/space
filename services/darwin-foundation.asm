@@ -56,6 +56,7 @@ global empty_paths, local_paths, applications_path
 global temp_path, temp_string
 global string_class, alloc_sel
 global utf8_sel, byte_length_sel, description_sel
+foundation_header:
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
 %macro foundation_file_keys 1
@@ -108,6 +109,7 @@ dd mutable_array_export-$$, mutable_array_class-$$, center_export-$$, center_cla
 dd mutable_charset_export-$$, mutable_charset_class-$$, mutable_dict_export-$$, mutable_dict_class-$$
 %ifdef SPACE_FOUNDATION_XML
 dd xml_export-$$, xml_class-$$
+dd xml_element_export-$$, xml_element_class-$$, xml_node_export-$$, xml_node_class-$$
 %endif
 exports_end:
 
@@ -129,9 +131,13 @@ inset_impl:
 section .provider
 ; Immutable objects: the bundle belongs to this executable, not to argv[0].
 ; The path bytes live in its read-only launch mapping, not in a host file.
-%macro foundation_class 4-7 DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8
+%macro foundation_class 4-8 DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 0
 align 8, db 0
 %1_class: dq %1_meta, %5, 0, 0, %1_ro
+%if %8
+section .rodata
+align 8, db 0
+%endif
 %1_meta:  dq DARWIN_ROOT_META, %6, 0, 0, %1_meta_ro
 section .rodata
 align 8, db 0
@@ -141,10 +147,9 @@ align 8, db 0
     dq 0, %1_name, %4, 0, 0, 0, 0
 section .provider
 %endmacro
-; Only spellings move in the opt-in header. Keep every existing export target
-; fixed; the XML class occupies the 40 bytes before the shared NSString ABI.
+; The shared NSString ABI does not move when XML classes are selected.
 %ifdef SPACE_FOUNDATION_XML
-xml_class: dq xml_meta, DARWIN_ROOT_CLASS, 0, 0, xml_ro
+xml_node_export: db '_OBJC_CLASS_$_NSXMLNode',0
 %else
 array_export: db '_OBJC_CLASS_$_NSArray',0
 timer_export: db '_OBJC_CLASS_$_NSTimer',0
@@ -179,10 +184,14 @@ class_string_export: db '_NSStringFromClass',0
 ; The main directory ends at the shared NSString ABI. All class exports stay
 ; there for objc_getClass. Only static metaclass imports need this continuation.
 times 0x3d0-($-$$) db 0
+%define body_offset(sym) (sym - 0x500e0000 + 4096)
+%ifdef SPACE_FOUNDATION_XML
+db 'FEX3'
+dd body_offset(extra_exports), (extra_exports_end-extra_exports)/8
+db 'XFD2'                        ; attribute-aware XML2 parser required
+%else
 db 'FEX2'
 dd extra_exports-$$, (extra_exports_end-extra_exports)/8
-%ifdef SPACE_FOUNDATION_XML
-db 'XFD1'                        ; 0x3dc: activation requires the XML1 provider
 %endif
 times 0x3e0-($-$$) db 0         ; retain the following Foundation header layout
 ; Primary names, all targets and the name-bound NSInsetRect thunk stay in page one.
@@ -350,24 +359,31 @@ section .provider
     %1 %+ _value: db %%text, 0
 %endif
 %endmacro
-; FEX2 names need not consume scarce class-header space. These offsets are
-; into the file, not the discontiguous mapping. Targets stay in the header.
-%define body_name(sym) (sym - 0x500e0000 + 4096)
+; FEX3 moves the directory too. Offset pairs address the file, not the
+; discontiguous guest mapping. All exported class targets stay in page one.
+%ifdef SPACE_FOUNDATION_XML
+foundation_class xml_node, 8, xml_node_methods, 0, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
+foundation_class xml, 24, xml_methods, 0, xml_node_class, xml_node_meta, 8, 1
+foundation_class xml_element, 24, xml_element_methods, 0, xml_node_class, xml_node_meta, 8, 1
+xml_element_export: db '_OBJC_CLASS_$_NSXMLElement',0
+xml_element_name equ xml_element_export + 14
+xml_node_name equ xml_node_export + 14
+xml_name equ xml_export + 14
+section .rodata
+align 8, db 0
+%endif
+%macro meta_rows 1-*
+%rep %0
+    dd body_offset(%1 %+ _meta_export), %1 %+ _meta-foundation_header
+    %rotate 1
+%endrep
+%endmacro
 extra_exports:
-dd body_name(mutable_charset_meta_export), mutable_charset_meta-$$, body_name(mutable_dict_meta_export), mutable_dict_meta-$$
-dd body_name(signature_meta_export), signature_meta-$$, body_name(invocation_meta_export), invocation_meta-$$
-dd body_name(request_meta_export), request_meta-$$, body_name(mutable_request_meta_export), mutable_request_meta-$$
-dd body_name(mutable_array_meta_export), mutable_array_meta-$$
-dd body_name(bundle_meta_export), bundle_meta-$$, body_name(pipe_meta_export), pipe_meta-$$
-dd body_name(array_meta_export), array_meta-$$, body_name(process_meta_export), process_meta-$$
-dd body_name(assertion_meta_export), assertion_meta-$$, body_name(task_meta_export), task_meta-$$
-dd body_name(string_meta_export), string_meta-$$, body_name(thread_meta_export), thread_meta-$$
-dd body_name(formatter_meta_export), formatter_meta-$$, body_name(count_meta_export), count_meta-$$
-dd body_name(dict_meta_export), dict_meta-$$, body_name(timer_meta_export), timer_meta-$$
-dd body_name(charset_meta_export), charset_meta-$$, body_name(error_meta_export), error_meta-$$
-dd body_name(exception_meta_export), exception_meta-$$, body_name(handle_meta_export), handle_meta-$$
-dd body_name(manager_meta_export), manager_meta-$$, body_name(download_meta_export), download_meta-$$
+meta_rows mutable_charset, mutable_dict, signature, invocation, request, mutable_request, mutable_array
+meta_rows bundle, pipe, array, process, assertion, task, string, thread, formatter, count
+meta_rows dict, timer, charset, error, exception, handle, manager, download
 extra_exports_end:
+section .provider
 %ifdef SPACE_FOUNDATION_XML
 array_export: db '_OBJC_CLASS_$_NSArray',0
 charset_export: db '_OBJC_CLASS_$_NSCharacterSet',0
@@ -1035,32 +1051,43 @@ download_methods: dd 24, 2
 
 %ifdef SPACE_FOUNDATION_XML
 extern xml_document_init, xml_document_query, xml_document_retain, xml_document_release
-global xml_element_class:data hidden, xml_class:data hidden, xml_errors:data hidden
+extern xml_element_attribute
+global xml_element_class:data hidden, xml_attribute_class:data hidden, xml_class:data hidden, xml_errors:data hidden
 align 8, db 0
-xml_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, xml_meta_ro
-xml_ro: dd 0, 8, 24, 0
-    dq 0, xml_export+14, xml_methods, 0, 0, 0, 0
-xml_meta_ro: dd 1, 40, 40, 0
-    dq 0, xml_export+14, 0, 0, 0, 0, 0
-xml_methods: dd 24, 5
+xml_node_methods: dd 24, 3
+    dq retain_sel, object_type, string_self
+    dq release_sel, void_type, string_self
+    dq init_sel, object_type, foundation_unsupported
+xml_methods: dd 24, 4
     dq xml_init_sel, xml_init_type, xml_document_init
     dq xml_query_sel, xml_query_type, xml_document_query
     dq retain_sel, object_type, xml_document_retain
     dq release_sel, void_type, xml_document_release
-    dq init_sel, object_type, foundation_unsupported
 xml_init_sel: db 'initWithContentsOfURL:options:error:',0
 xml_query_sel: db 'nodesForXPath:error:',0
 xml_init_type: db '@40@0:8@16Q24^@32',0
 xml_query_type: db '@32@0:8@16^@24',0
 
-foundation_class xml_element, 16, xml_element_methods, 0
-section .rodata
-xml_element_name: db 'NSXMLElement',0
+attributes_sel: db 'attributes',0
+attribute_for_name_sel: db 'attributeForName:',0
+string_value_sel: db 'stringValue',0
 align 8, db 0
 xml_element_methods: dd 24, 3
     dq name_sel, object_type, exception_get_name
-    dq retain_sel, object_type, string_self
-    dq release_sel, void_type, string_self
+    dq attributes_sel, object_type, xml_payload
+    dq attribute_for_name_sel, lookup_type, xml_element_attribute
+foundation_class xml_attribute, 24, xml_attribute_methods, 0, xml_node_class, xml_node_meta
+section .rodata
+xml_attribute_name: db 'SpaceXMLAttribute',0
+align 8, db 0
+xml_attribute_methods: dd 24, 2
+    dq name_sel, object_type, exception_get_name
+    dq string_value_sel, object_type, xml_payload
+section .text
+xml_payload:
+    mov rax,[rdi+16]
+    ret
+section .rodata
 
 ; Immutable failures can still report domain, code and a description when the
 ; object arena is full. The reserved pointer stores the description NSString.

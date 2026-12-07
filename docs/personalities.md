@@ -746,12 +746,13 @@ default center, and none after removing the observer, on Space and macOS
 27.2. No host events are relayed. Workspace `openURL:` is refused before
 returning; this does not grant permission to launch another application.
 
-With the optional XML parser packaged, lookup 98 resolves Foundation's
-`_OBJC_CLASS_$_NSXMLDocument` at ordinal 2. Lookup 99 now stops at
-`_OBJC_CLASS_$_NSXMLElement`, also in Foundation. Sparkle adds a category to
-that class; returning private element instances from a query is not enough
-to bind the class or run its methods. Spectacle still does not reach app
-entry. Default packaging still refuses the signed framework.
+With the optional XML parser packaged, lookups 98 and 99 resolve Foundation's
+`NSXMLDocument` and `NSXMLElement` at ordinal 2. Sparkle's category targets the
+same element class returned by document queries and `objc_getClass`. Lookup 100
+binds WebKit's `WebView`; lookup 101 stops at `_OBJC_EHTYPE_$_NSException`
+(CoreFoundation ordinal 13), an exception type descriptor, not an object class.
+Spectacle still does not reach app entry. Default packaging still refuses the
+signed framework.
 
 The [SDK XML client](../fixtures/darwin-xml-document/) exercises the messages
 Sparkle uses: `initWithContentsOfURL:options:error:` with external entity
@@ -775,8 +776,14 @@ Foundation reads the file through guest libSystem. Its [XML backend](../services
 receives at most 4,096 bytes, stores at most 64 element names and parent
 indices, and shares Expat source and allocator code (not mutable state) with
 XAR. Queries support absolute child steps with unqualified ASCII names and
-at most 16 results. The tree does not expose text, attributes, or arbitrary
-XPath. XML parsing does not download Sparkle's feed or start an update.
+at most 16 results. XML2 also preserves up to 64 attributes (16 per element;
+2,048 UTF-8 bytes for all qualified names and decoded values). The SDK client
+distinguishes `id` from `meta:id`, reads `A&amp;B` as `A&B`, and retains the
+attribute array across document release on Space and macOS. Namespace
+declarations are not attributes. These immutable nodes do not implement
+children, text, arbitrary XPath or fast enumeration. Sparkle's full
+`attributesAsDictionary` category has not run; XML parsing grants no download
+authority.
 
 The [NSURLDownload SDK client](../fixtures/darwin-download/) gets the same
 answers on macOS 27.2 and Space for ten encoding MIME types: MacBinary and

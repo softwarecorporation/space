@@ -5,12 +5,12 @@ provider_header:
     .long 0, 1
     .long name - provider_header, entry - provider_header
 name:
-    .asciz "_space_xml_parse_v1"
+    .asciz "_space_xml_parse_v2"
 entry:
-    jmp space_xml_parse_v1
+    jmp space_xml_parse_v2
     .org 4088
     .long image_size
-    .ascii "XML1"
+    .ascii "XML2"
 
 .section .license,"a",@progbits
 .incbin "expat/COPYING"

@@ -1743,14 +1743,22 @@ void foundation_assert_method(void *self, void *cmd, void *method, void *object,
 #ifdef SPACE_FOUNDATION_XML
 #include "darwin-xml/tree.h"
 
-extern __attribute__((visibility("hidden"))) const char xml_class[], xml_element_class[];
+extern __attribute__((visibility("hidden"))) const char xml_class[], xml_element_class[], xml_attribute_class[];
 extern __attribute__((visibility("hidden"))) const void *const xml_errors[];
 enum xml_failure { xml_options, xml_read, xml_parse, xml_path, xml_limit };
 enum { xml_capacity = sizeof(((struct xml_tree *)0)->nodes) / sizeof(struct xml_node) };
-struct xml_element { const void *isa, *name; };
-struct xml_storage { struct xml_tree tree; struct xml_element *elements[xml_capacity]; };
+struct xml_element { const void *isa, *name; struct owned_array *attributes; };
+struct xml_attribute { const void *isa; const struct name_string *name, *value; };
+struct xml_storage {
+    struct xml_element *elements[xml_capacity];
+    struct xml_node nodes[xml_capacity];
+    struct xml_attr attrs[sizeof(((struct xml_tree *)0)->attrs) / sizeof(struct xml_attr)];
+    unsigned short count, attr_count, names_size, values_size;
+    char strings[]; /* used element names, followed by used attribute names and values */
+};
 struct xml_document { const void *isa; struct xml_storage *data; size_t extra_refs; };
-_Static_assert(xml_capacity == 64 && sizeof(struct xml_document) == 24 && sizeof(struct xml_element) == 16,
+_Static_assert(xml_capacity == 64 && sizeof(struct xml_document) == 24 &&
+               sizeof(struct xml_element) == 24 && sizeof(struct xml_attribute) == 24,
                "XML query mask and ObjC instance layouts");
 
 static void *xml_fail(const void **error, enum xml_failure reason)
@@ -1779,6 +1787,13 @@ void xml_document_release(struct xml_document *doc, const void *cmd)
     doc->isa = NULL;
 }
 
+/* Return one past the terminator, or zero on a bad parser offset. */
+static size_t xml_field_end(const char *bytes, size_t capacity, size_t offset)
+{
+    while (offset < capacity && bytes[offset]) ++offset;
+    return offset < capacity ? offset + 1 : 0;
+}
+
 struct xml_document *xml_document_init(struct xml_document *doc, const void *cmd, const void *url,
                                        unsigned long options, const void **error)
 {
@@ -1789,12 +1804,12 @@ struct xml_document *xml_document_init(struct xml_document *doc, const void *cmd
     if (!path || *path != '/') return xml_fail(error, xml_options);
 
     /* Only the loader publishes mapped RX providers. Older loaders do not
-     * know XML1: do not even inspect its header until its bit is present. */
+     * know the XML provider: do not inspect its header until its bit is present. */
     uint32_t mask = *(const uint32_t *)0x4ffffff8;
     if (!(mask & (1u << 22))) return xml_fail(error, xml_parse);
     const char *backend = (const char *)0x50100000;
     int (*parse)(const char *, size_t, struct xml_tree *) =
-        provider_lookup(backend, "_space_xml_parse_v1", sizeof "_space_xml_parse_v1");
+        provider_lookup(backend, "_space_xml_parse_v2", sizeof "_space_xml_parse_v2");
     if (!parse || ((const uint32_t *)backend)[3] != 1) return xml_fail(error, xml_parse);
     if (!(mask & 1)) return xml_fail(error, xml_read);
     int (*open_file)(const char *, int) = libsystem_lookup("_open", sizeof "_open");
@@ -1813,14 +1828,27 @@ struct xml_document *xml_document_init(struct xml_document *doc, const void *cmd
     }
     if (close_file(fd) || n > SPACE_XML_MAX_INPUT) return xml_fail(error, xml_read);
 
+    struct xml_tree tree;
+    if (parse(bytes, n, &tree) != 1 || !tree.count || tree.count > xml_capacity ||
+        tree.attr_count > sizeof tree.attrs / sizeof tree.attrs[0]) return xml_fail(error, xml_parse);
+    size_t names = xml_field_end(tree.names, sizeof tree.names, tree.nodes[tree.count - 1].name);
+    size_t values = tree.attr_count ? xml_field_end(tree.attr_bytes, sizeof tree.attr_bytes,
+                                                    tree.attrs[tree.attr_count - 1].value) : 0;
+    if (!names || (tree.attr_count && !values)) return xml_fail(error, xml_parse);
+    /* A full parser output buffer plus the node cache exceeds libSystem's
+     * private heap. Keep only the populated bytes of both string pools. */
     void *(*allocate)(size_t, size_t) = libsystem_lookup("_calloc", sizeof "_calloc");
-    void (*deallocate)(void *) = libsystem_lookup("_free", sizeof "_free");
     struct xml_storage *data;
-    if (!allocate || !deallocate || !(data = allocate(1, sizeof *data))) return xml_fail(error, xml_limit);
-    if (parse(bytes, n, &data->tree) != 1 || !data->tree.count || data->tree.count > xml_capacity) {
-        deallocate(data);
-        return xml_fail(error, xml_parse);
-    }
+    if (!allocate || !libsystem_lookup("_free", sizeof "_free") ||
+        !(data = allocate(1, sizeof *data + names + values))) return xml_fail(error, xml_limit);
+    data->count = tree.count;
+    data->attr_count = tree.attr_count;
+    data->names_size = names;
+    data->values_size = values;
+    for (unsigned i = 0; i < tree.count; ++i) data->nodes[i] = tree.nodes[i];
+    for (unsigned i = 0; i < tree.attr_count; ++i) data->attrs[i] = tree.attrs[i];
+    for (size_t i = 0; i < names; ++i) data->strings[i] = tree.names[i];
+    for (size_t i = 0; i < values; ++i) data->strings[names + i] = tree.attr_bytes[i];
     doc->data = data;
     return doc;
 }
@@ -1828,15 +1856,57 @@ struct xml_document *xml_document_init(struct xml_document *doc, const void *cmd
 static int xml_name_start(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
 static int xml_name_char(char c) { return xml_name_start(c) || (c >= '0' && c <= '9') || c == '-' || c == '.'; }
 
+const void *xml_element_attribute(const struct xml_element *element, const void *cmd, const void *key)
+{
+    (void)cmd;
+    if (!key || !element->attributes) return NULL;
+    size_t length;
+    const char *wanted = utf8(key, &length);
+    for (size_t i = 0; i < element->attributes->count; ++i) {
+        const struct xml_attribute *attr = element->attributes->objects[i];
+        size_t n = 0;
+        while (attr->name->bytes[n]) ++n;
+        if (n == length && equal_bytes(wanted, attr->name->bytes, n)) return attr;
+    }
+    return NULL;
+}
+
+static const void *xml_copy_field(const struct xml_storage *tree, unsigned offset)
+{
+    const char *bytes = tree->strings + tree->names_size;
+    size_t end = xml_field_end(bytes, tree->values_size, offset);
+    return end ? copy_string(bytes + offset, end - offset - 1) : NULL;
+}
+
+/* Copy queried nodes into the launch arena; neither the attributes nor their
+ * strings borrow bytes from the document, which can be released first. */
+static struct xml_element *xml_make_element(const struct xml_storage *tree, unsigned index, size_t length)
+{
+    struct xml_element *element = (void *)foundation_send(xml_element_class, alloc_sel);
+    if (!element || !(element->name = copy_string(tree->strings + tree->nodes[index].name, length))) return NULL;
+    const void *objects[array_capacity];
+    size_t count = 0;
+    for (unsigned i = 0; i < tree->attr_count; ++i) {
+        const struct xml_attr *entry = &tree->attrs[i];
+        if (entry->owner != index) continue;
+        if (count == array_capacity) return NULL;
+        struct xml_attribute *attr = (void *)foundation_send(xml_attribute_class, alloc_sel);
+        if (!attr || !(attr->name = xml_copy_field(tree, entry->name)) ||
+            !(attr->value = xml_copy_field(tree, entry->value))) return NULL;
+        objects[count++] = attr;
+    }
+    if (count && !(element->attributes = array_from_objects(array_class, NULL, objects, count))) return NULL;
+    return element;
+}
+
 struct owned_array *xml_document_query(const struct xml_document *doc, const void *cmd,
                                        const void *path, const void **error)
 {
     if (!path) return xml_fail(error, xml_path);
     size_t n;
     const char *bytes = utf8(path, &n);
-    struct xml_storage *data = doc->data;
-    if (!data || !n || n > 1024) return xml_fail(error, xml_path);
-    const struct xml_tree *tree = &data->tree;
+    struct xml_storage *tree = doc->data;
+    if (!tree || !n || n > 1024) return xml_fail(error, xml_path);
     uint64_t matches = 0;
     unsigned steps = 0;
     size_t length = 0;
@@ -1851,8 +1921,8 @@ struct owned_array *xml_document_query(const struct xml_document *doc, const voi
             const struct xml_node *node = &tree->nodes[i];
             if (steps == 1 ? node->parent != SPACE_XML_ROOT_PARENT :
                 node->parent >= i || !(matches & (UINT64_C(1) << node->parent))) continue;
-            if (node->name >= sizeof tree->names || length >= sizeof tree->names - node->name) continue;
-            const char *name = tree->names + node->name;
+            if (node->name + length >= tree->names_size) continue;
+            const char *name = tree->strings + node->name;
             if (!name[length] && equal_bytes(name, bytes + start, length)) next |= UINT64_C(1) << i;
         }
         matches = next;
@@ -1862,15 +1932,11 @@ struct owned_array *xml_document_query(const struct xml_document *doc, const voi
     const void *objects[array_capacity];
     size_t count = 0;
     for (unsigned i = 0; i < tree->count; ++i) if (matches & (UINT64_C(1) << i)) {
-        if (!data->elements[i]) {
-            /* The immutable element and its copied NSString live in the launch
-             * arena, not in the tree freed by the document's final release. */
-            struct xml_element *element = (void *)foundation_send(xml_element_class, alloc_sel);
-            if (!element || !(element->name = copy_string(tree->names + tree->nodes[i].name, length)))
-                return xml_fail(error, xml_limit);
-            data->elements[i] = element;
+        if (!tree->elements[i]) {
+            tree->elements[i] = xml_make_element(tree, i, length);
+            if (!tree->elements[i]) return xml_fail(error, xml_limit);
         }
-        objects[count++] = data->elements[i];
+        objects[count++] = tree->elements[i];
     }
     struct owned_array *result = array_from_objects(array_class, cmd, objects, count);
     return result ? result : xml_fail(error, xml_limit);
