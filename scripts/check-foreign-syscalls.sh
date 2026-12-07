@@ -336,6 +336,14 @@ run_linked memory "$SPACE_DIR/fixtures/darwin-memory/memory.macho" \
 [ "$(grep -F 'darwin: process exit' "$SERIAL_LOG")" = "$(printf 'darwin: process exit %s\n' 0 127 0)" ]
 echo 'PASS: macOS memory operations; oversized fortified fill terminates the guest, relaunch succeeds'
 
+run_linked sprintf-check "$SPACE_DIR/fixtures/darwin-sprintf-check/sprintf-check.macho" \
+  'darwinrun format check\ndarwinrun format overflow\ndarwinrun format check\n' "$libsystem"
+sed -n '/^space> darwinrun format check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun format check' 'Darwin sprintf check: PASS' 'darwin: process exit 0' \
+  'space> darwinrun format overflow' 'darwin: process exit 127' \
+  'space> darwinrun format check' 'Darwin sprintf check: PASS' 'darwin: process exit 0' 'space> halt')
+echo 'PASS: checked integer formatting handles register and stack arguments; missing terminator space ends only the client'
+
 rune_fixture="$SPACE_DIR/fixtures/darwin-rune-locale"
 run_linked rune-locale "$rune_fixture/rune-locale.macho" 'darwinrun rune\ndarwinrun rune\n' "$libsystem"
 sed -n '/^space> darwinrun rune$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(

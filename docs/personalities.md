@@ -815,10 +815,17 @@ It does not require a locale service, syscall or mutable process locale.
 Lookups 120 and 121 bind the global and stack block classes. With the optional
 guest libunwind, lookup 122 (`__Unwind_Resume`, libSystem ordinal 11) resolves.
 With the Objective-C language runtime in `UNW2`, Sparkle binds lookup 127,
-`___objc_personality_v0`, from libobjc (ordinal 10). The first unresolved
-import is now lookup 128, `___sprintf_chk`, from libSystem (ordinal 11),
-still before Spectacle enters. Without verified packaging the guest
-still refuses the signed framework.
+`___objc_personality_v0`, from libobjc (ordinal 10). Lookups 128 and 129 bind
+`___sprintf_chk` and `___stack_chk_fail` from libSystem (ordinal 11).
+Sparkle calls the former with `%02x` and unknown object size to print each
+digest byte. The [SDK client](../fixtures/darwin-sprintf-check/) checks the
+result, return count and surrounding bytes on Space and macOS. The guest
+implements `%%` and 32-bit `d/i/u/o/x/X` with decimal widths and zero padding;
+other conversions terminate the activation, as does overflow of a known
+object size, including the terminator. This runs entirely in the existing
+guest libSystem pages. The first unresolved import in the verified release
+is now Sparkle's `___stack_chk_guard` (lookup 130, ordinal 11), still before
+Spectacle enters. Without verified packaging the guest refuses the framework.
 
 Both release images import `___objc_personality_v0` and carry compact unwind
 tables; Sparkle also carries DWARF frame records. LibSystem now supplies the

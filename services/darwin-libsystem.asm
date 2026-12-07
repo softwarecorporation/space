@@ -4,7 +4,7 @@ default rel
 section .provider progbits alloc exec nowrite align=16
 extern guest_malloc,guest_calloc,guest_free,block_copy,block_release,block_assign,block_dispose
 extern guest_fopen,guest_fread,guest_ferror,guest_feof,guest_fclose
-extern guest_strtoull,guest_find_unwind_sections
+extern guest_strtoull,guest_find_unwind_sections,guest_sprintf_chk
 extern provider_image_size
 global global_block_class,stack_block_class,heap_block_class,copy,fill,fatal,errno_slot
 global file_open,file_read,file_close,string_compare
@@ -30,6 +30,7 @@ dd strtoull_name, guest_strtoull
 dd floor_name, floor_double
 dd bzero_name, zero, compiler_bzero_name, zero
 dd pattern16_name, pattern16, checked_fill_name, checked_fill
+dd checked_format_name, checked_format
 dd assert_name, fatal, abort_name, fatal, stack_fail_name, fatal
 dd stack_guard_name, -16, setjmp_name, save_context, longjmp_name, resume_context
 dd global_block_name, global_block_class, stack_block_name, stack_block_class
@@ -72,6 +73,7 @@ bzero_name: db '_bzero',0
 compiler_bzero_name: db '___bzero',0
 pattern16_name: db '_memset_pattern16',0
 checked_fill_name: db '___memset_chk',0
+checked_format_name: db '___sprintf_chk',0
 assert_name: db '___assert_rtn',0
 abort_name: db '_abort',0
 stack_fail_name: db '___stack_chk_fail',0
@@ -96,6 +98,7 @@ stack_block_class: times 32 dq 0
 heap_block_class: times 32 dq 0
 
 find_unwind_sections: jmp guest_find_unwind_sections ; export offsets stay in the header
+checked_format: jmp guest_sprintf_chk
 
 start:
     mov rax,[rsp]

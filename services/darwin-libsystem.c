@@ -1,6 +1,8 @@
 /* Guest libSystem, Darwin x86_64, one synchronous activation. */
 #include <stdint.h>
 #include <stddef.h>
+#include <stdarg.h>
+#include <limits.h>
 #include "darwin-macho64.h"
 
 extern void *copy(void *, const void *, size_t), *fill(void *, int, size_t);
@@ -45,6 +47,63 @@ _Bool guest_find_unwind_sections(uintptr_t pc, struct unwind_sections *out)
         }
     }
     return 1;
+}
+
+/* Darwin fortify passes SIZE_MAX when the compiler cannot determine the
+ * object's size. Reserve the terminator even for an empty result. */
+int guest_sprintf_chk(char *dst, int flag, size_t capacity, const char *fmt, ...)
+{
+    (void)flag; /* %n is not supported at any fortification level. */
+    if (!capacity) fatal();
+    size_t limit = capacity - 1 < INT_MAX ? capacity - 1 : INT_MAX;
+    size_t used = 0;
+    va_list ap;
+    va_start(ap, fmt);
+    while (*fmt) {
+        if (*fmt != '%' || *++fmt == '%') {
+            if (used == limit) fatal();
+            dst[used++] = *fmt++;
+            continue;
+        }
+        int zero = *fmt == '0';
+        unsigned width = 0;
+        while (*fmt >= '0' && *fmt <= '9') {
+            unsigned digit = (unsigned)(*fmt++ - '0');
+            if (width > (INT_MAX - digit) / 10) fatal();
+            width = width * 10 + digit;
+        }
+        char conv = *fmt++;
+        unsigned base = 10, value;
+        int neg = 0;
+        if (conv == 'i' || conv == 'd') {
+            int signed_value = va_arg(ap, int);
+            neg = signed_value < 0;
+            value = neg ? 0u - (unsigned)signed_value : (unsigned)signed_value;
+        } else {
+            if (conv == 'x' || conv == 'X') base = 16;
+            else if (conv == 'o') base = 8;
+            else if (conv != 'u') fatal();
+            value = va_arg(ap, unsigned);
+        }
+        char digits[sizeof(value) * CHAR_BIT];
+        unsigned count = 0;
+        do {
+            unsigned d = value % base;
+            digits[count++] = d < 10 ? '0' + d : (conv == 'X' ? 'A' : 'a') + d - 10;
+            value /= base;
+        } while (value);
+        unsigned length = count + neg;
+        unsigned padding = width > length ? width - length : 0;
+        if (length + padding > limit - used) fatal();
+        if (neg && zero) dst[used++] = '-';
+        fill(dst + used, zero ? '0' : ' ', padding);
+        used += padding;
+        if (neg && !zero) dst[used++] = '-';
+        while (count) dst[used++] = digits[--count];
+    }
+    va_end(ap);
+    dst[used] = 0;
+    return (int)used;
 }
 
 /* Keep the original C exports callable directly from the header directory. */
