@@ -22,4 +22,12 @@ int signing_identity_read(int fd, uint32_t size,
                           int (*read_at)(int fd, uint32_t off, void *out, uint32_t n),
                           char *identifier, uint32_t capacity);
 
+/* kSecCodeInfoUnique: on success, hash exactly [offset, offset+length) from
+   the same stable file and keep the first 20 digest bytes. hash_type is the
+   CodeDirectory's wire type: 1 = SHA-1, 2 or 3 = SHA-256. Each directory is
+   limited to 1 MiB. Outputs are unchanged on error. Metadata, not validation. */
+int signing_cdhash_span(int fd, uint32_t size,
+                        int (*read_at)(int fd, uint32_t off, void *out, uint32_t n),
+                        uint32_t *offset, uint32_t *length, uint8_t *hash_type);
+
 #endif

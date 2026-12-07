@@ -61,12 +61,13 @@ static int signature_command(struct file f, uint32_t size, struct span *sig)
 #define REQUIREMENTS       0xfade0c01u
 #define REQUIREMENT        0xfade0c00u
 
+struct child { uint32_t type, tag; struct span bytes; };
+
 /* CCSuperBlob indexes need not be sorted or aligned. Check even the entries
    we skip; a second slot or an overlapping child makes selection ambiguous. */
-static int find_child(struct file f, struct span parent, uint32_t magic,
-                      uint32_t wanted, uint32_t child_magic, struct span *child)
+static int read_children(struct file f, struct span parent, uint32_t magic,
+                         struct child children[max_entries], uint32_t *n)
 {
-    struct { uint32_t type, start, end; } seen[max_entries];
     uint8_t h[12];
     int malformed = magic == REQUIREMENTS ? bad_req : bad_signature;
     if (parent.len < sizeof h) return malformed;
@@ -86,18 +87,32 @@ static int find_child(struct file f, struct span parent, uint32_t magic,
         uint32_t tag = be(h), len = be(h + 4);
         if (len < 8 || len > length - start) return malformed;
         if (magic == REQUIREMENTS && (tag != REQUIREMENT || len < 12)) return bad_req;
-        for (uint32_t j = 0; j < i; ++j)
-            if (type == seen[j].type || (start < seen[j].end && seen[j].start < start + len))
+        uint32_t off = parent.off + start;
+        for (uint32_t j = 0; j < i; ++j) {
+            struct span prev = children[j].bytes;
+            if (type == children[j].type || (off < prev.off + prev.len && prev.off < off + len))
                 return malformed;
-        seen[i].type = type;
-        seen[i].start = start;
-        seen[i].end = start + len;
-        if (type == wanted) {
-            if (tag != child_magic) return malformed;
-            *child = (struct span){parent.off + start, len};
         }
+        children[i] = (struct child){type, tag, {off, len}};
     }
-    return child->len ? 0 : unsupported;
+    *n = count;
+    return 0;
+}
+
+static int find_child(struct file f, struct span parent, uint32_t magic,
+                      uint32_t wanted, uint32_t child_magic, struct span *child)
+{
+    struct child children[max_entries];
+    uint32_t count;
+    int status = read_children(f, parent, magic, children, &count);
+    if (status) return status;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (children[i].type != wanted) continue;
+        if (children[i].tag != child_magic) return magic == REQUIREMENTS ? bad_req : bad_signature;
+        *child = children[i].bytes;
+        return 0;
+    }
+    return unsupported;
 }
 
 /* Apple's requirement.h ExprOp/MatchOperation. Consume operands only: no
@@ -361,21 +376,31 @@ int designated_read(int fd, uint32_t size, int (*read_at)(int, uint32_t, void *,
     return status;
 }
 
-int signing_identity_read(int fd, uint32_t size, int (*read_at)(int, uint32_t, void *, uint32_t),
-                          char *identifier, uint32_t capacity)
+static int directory_name(struct file f, uint32_t off, uint32_t room, char *out, uint32_t capacity)
 {
-    if (!identifier || !read_at) return missing_arg;
-    struct file f = {fd, read_at};
-    struct span sig = {0}, cd = {0};
-    int status = signature_command(f, size, &sig);
-    if (!status) status = find_child(f, sig, EMBEDDED_SIGNATURE, 0, CODE_DIRECTORY, &cd);
-    if (status) return status;
+    char name[256];
+    uint32_t n = room > sizeof name ? sizeof name : room;
+    if (!f.read(f.fd, off, name, n)) return unreadable;
+    for (uint32_t i = 0; i < n; ++i) {
+        if (name[i]) continue;
+        if (!i) return bad_signature;
+        if (out) {
+            if (i >= capacity) return small_buffer;
+            for (uint32_t j = 0; j <= i; ++j) out[j] = name[j];
+        }
+        return 0;
+    }
+    return n < room ? unsupported : bad_signature;
+}
 
+static int read_directory(struct file f, struct span cd, char *identifier, uint32_t capacity,
+                          uint8_t *hash_type, uint32_t signature_start)
+{
     /* Fixed header lengths from Apple's CS_CodeDirectory. Newer headers
        can add variable regions; don't mistake one of them for an identifier. */
-    uint8_t h[52];
+    uint8_t h[64];
     if (cd.len < 44) return bad_signature;
-    if (!read_at(fd, cd.off, h, 44)) return unreadable;
+    if (!f.read(f.fd, cd.off, h, 44)) return unreadable;
     uint32_t header;
     switch (be(h + 8)) {
     case 0x20001: header = 44; break;
@@ -386,8 +411,9 @@ int signing_identity_read(int fd, uint32_t size, int (*read_at)(int, uint32_t, v
     default: return unsupported;
     }
     if (cd.len < header) return bad_signature;
-    uint32_t extra = header < sizeof h ? header - 44 : sizeof h - 44;
-    if (extra && !read_at(fd, cd.off + 44, h + 44, extra)) return unreadable;
+    uint32_t need = hash_type ? sizeof h : 52;
+    uint32_t extra = (header < need ? header : need) - 44;
+    if (extra && !f.read(f.fd, cd.off + 44, h + 44, extra)) return unreadable;
     if (header >= 48 && be(h + 44)) return unsupported; /* scatter vector */
 
     /* hashOffset points at code slot zero. Special slots precede it. */
@@ -401,25 +427,98 @@ int signing_identity_read(int fd, uint32_t size, int (*read_at)(int, uint32_t, v
     }
     if (h[36] != width || hash > cd.len || special > hash / width || slots > (cd.len - hash) / width)
         return bad_signature;
+    if (hash_type) {
+        uint32_t limit = be(h + 32), page = h[39];
+        if (header >= 64) {
+            if (be(h + 56)) return unsupported; /* stable file size fits 32 bits */
+            if (be(h + 60)) limit = be(h + 60);
+        }
+        if (page >= 32) return unsupported;
+        if (limit > signature_start || (page && !limit) ||
+            slots != (page ? 1 + ((limit - 1) >> page) : (limit != 0))) return bad_signature;
+    }
     uint32_t end = hash - special * width;
     if (header >= 52 && be(h + 48)) {
         uint32_t team = be(h + 48);
         if (team < header || team >= end || team == id) return bad_signature;
         if (team < id) return unsupported; /* supported order: identifier, team, hashes */
+        if (hash_type) {
+            int status = directory_name(f, cd.off + team, end - team, 0, 0);
+            if (status) return status;
+        }
         end = team;
     }
     if (id < header || id >= end) return bad_signature;
+    int status = directory_name(f, cd.off + id, end - id, identifier, capacity);
+    if (!status && hash_type) *hash_type = h[37];
+    return status;
+}
 
-    char name[256];
-    uint32_t n = end - id;
-    if (n > sizeof name) n = sizeof name;
-    if (!read_at(fd, cd.off + id, name, n)) return unreadable;
-    for (uint32_t i = 0; i < n; ++i) {
-        if (name[i]) continue;
-        if (!i) return bad_signature;
-        if (i >= capacity) return small_buffer;
-        for (uint32_t j = 0; j <= i; ++j) identifier[j] = name[j];
-        return 0;
+int signing_identity_read(int fd, uint32_t size, int (*read_at)(int, uint32_t, void *, uint32_t),
+                          char *identifier, uint32_t capacity)
+{
+    if (!identifier || !read_at) return missing_arg;
+    struct file f = {fd, read_at};
+    struct span sig = {0}, cd = {0};
+    int status = signature_command(f, size, &sig);
+    if (!status) status = find_child(f, sig, EMBEDDED_SIGNATURE, 0, CODE_DIRECTORY, &cd);
+    return status ? status : read_directory(f, cd, identifier, capacity, 0, sig.off);
+}
+
+int signing_cdhash_span(int fd, uint32_t size, int (*read_at)(int, uint32_t, void *, uint32_t),
+                        uint32_t *offset, uint32_t *length, uint8_t *hash_type)
+{
+    if (!read_at || !offset || !length || !hash_type) return missing_arg;
+    struct file f = {fd, read_at};
+    struct span sig = {0}, dirs[6] = {{0}};
+    struct child children[max_entries];
+    uint32_t count;
+    int status = signature_command(f, size, &sig);
+    if (!status) status = read_children(f, sig, EMBEDDED_SIGNATURE, children, &count);
+    if (status) return status;
+
+    /* SecStaticCode::loadCodeDirectories reads slot 0, then 0x1000..0x1004
+       until the first gap. Refuse a stray directory instead of hiding it. */
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t slot = children[i].type, index;
+        if (!slot) index = 0;
+        else if (slot >= 0x1000 && slot < 0x1005) index = 1 + slot - 0x1000;
+        else {
+            if (children[i].tag == CODE_DIRECTORY) return unsupported;
+            continue;
+        }
+        if (children[i].tag != CODE_DIRECTORY) return bad_signature;
+        dirs[index] = children[i].bytes;
     }
-    return n < end - id ? unsupported : bad_signature;
+    if (!dirs[0].len) return unsupported;
+    char primary[256], alternate[256];
+    unsigned seen = 0, best = 0;
+    uint8_t chosen = 0;
+    for (unsigned i = 0; i < sizeof dirs / sizeof dirs[0]; ++i) {
+        if (!dirs[i].len) continue;
+        if (i && !dirs[i - 1].len) return unsupported;
+        if (dirs[i].len > 1024 * 1024) return unsupported;
+        uint8_t type;
+        status = read_directory(f, dirs[i], i ? alternate : primary, sizeof primary, &type, sig.off);
+        if (status) return status;
+        if (i) { /* Do not pair the primary's identifier with an unrelated directory. */
+            for (unsigned j = 0;; ++j) {
+                if (primary[j] != alternate[j]) return unsupported;
+                if (!primary[j]) break;
+            }
+        }
+        /* CodeDirectory::bestHashOf: SHA-384 (outside this profile), then
+           SHA-256, truncated SHA-256, SHA-1. Never fall back past unknowns. */
+        if (type > 3) return unsupported;
+        if (seen & (1u << type)) return bad_signature;
+        seen |= 1u << type;
+        if (!chosen || type == 2 || (type == 3 && chosen == 1)) {
+            best = i;
+            chosen = type;
+        }
+    }
+    *offset = dirs[best].off;
+    *length = dirs[best].len;
+    *hash_type = chosen;
+    return 0;
 }

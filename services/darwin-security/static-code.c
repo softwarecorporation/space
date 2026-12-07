@@ -2,6 +2,8 @@
 #include "../darwin-fsref.h"
 #include "../darwin-libsystem-lookup.h"
 #include "designated.h"
+#include <mbedtls/sha1.h>
+#include <mbedtls/sha256.h>
 
 enum { cs_unsupported = -67072, cs_invalid_ref = -67071, cs_invalid_flags = -67070,
        cs_required = -67069, cs_not_found = -67068, cs_unsigned = -67062,
@@ -42,9 +44,39 @@ static int wrap(uint32_t tag, const void *child, const void **out)
     return 0;
 }
 
+struct code_digest { uint8_t bytes[32]; unsigned length; };
+
+static int read_cdhash(int fd, uint32_t size, struct code_digest *digest)
+{
+    uint32_t off, left;
+    uint8_t type;
+    int rc = signing_cdhash_span(fd, size, read_at, &off, &left, &type);
+    /* Keep previously available metadata for unsupported hash choices. Never
+       substitute a weaker hash or advertise this metadata as a validity check. */
+    if (rc == cs_unsupported) return 0;
+    if (rc) return rc;
+    union { mbedtls_sha1_context sha1; mbedtls_sha256_context sha256; } ctx;
+    if (type == 1) rc = mbedtls_sha1_starts_ret(&ctx.sha1);
+    else if (type == 2 || type == 3) rc = mbedtls_sha256_starts_ret(&ctx.sha256, 0);
+    else return cs_unsupported;
+    uint8_t chunk[256];
+    while (!rc && left) {
+        uint32_t n = left < sizeof chunk ? left : sizeof chunk;
+        if (!read_at(fd, off, chunk, n)) return sec_io;
+        rc = type == 1 ? mbedtls_sha1_update_ret(&ctx.sha1, chunk, n) : mbedtls_sha256_update_ret(&ctx.sha256, chunk, n);
+        off += n;
+        left -= n;
+    }
+    if (!rc) rc = type == 1 ? mbedtls_sha1_finish_ret(&ctx.sha1, digest->bytes) : mbedtls_sha256_finish_ret(&ctx.sha256, digest->bytes);
+    if (rc) return cs_unsupported;
+    digest->length = 20; /* Darwin exposes the first 20 bytes for both algorithms. */
+    return 0;
+}
+
 /* Static references retain the URL, not an open descriptor. The executable and
  * selected bundle files served by this personality are immutable. */
-static int read_metadata(const void *url, int identity, uint8_t *bytes, uint32_t capacity, uint32_t *length)
+static int read_metadata(const void *url, uint8_t *bytes, uint32_t capacity, uint32_t *requirement_length,
+                         struct code_digest *digest)
 {
     if (!(*(const uint32_t *)0x4ffffff8 & 1)) return cs_unsupported;
     uint8_t (*get_path)(const void *, uint8_t, uint8_t *, long) = CF(CFURLGetFileSystemRepresentation);
@@ -62,8 +94,9 @@ static int read_metadata(const void *url, int identity, uint8_t *bytes, uint32_t
     if (fd < 0) return cs_not_found;
     long size = seek(fd, 0, 2);
     int rc = size < 0 ? sec_io : (unsigned long)size > UINT32_MAX ? cs_unsupported :
-        identity ? signing_identity_read(fd, (uint32_t)size, read_at, (char *)bytes, capacity) :
-        designated_read(fd, (uint32_t)size, read_at, bytes, capacity, length);
+        requirement_length ? designated_read(fd, (uint32_t)size, read_at, bytes, capacity, requirement_length) :
+        signing_identity_read(fd, (uint32_t)size, read_at, (char *)bytes, capacity);
+    if (!rc && digest) rc = read_cdhash(fd, (uint32_t)size, digest);
     return close_file(fd) ? sec_io : rc;
 }
 
@@ -72,7 +105,7 @@ int SecStaticCodeCreateWithPath(const void *url, uint32_t flags, const void **ou
     if (flags) return cs_invalid_flags;
     if (!url || !out) return cs_required;
     uint8_t identifier[1024];
-    int rc = read_metadata(url, 1, identifier, sizeof identifier, NULL);
+    int rc = read_metadata(url, identifier, sizeof identifier, NULL, NULL);
     if (rc && rc != cs_unsigned) return rc;
     const void *(*retain)(const void *) = CF(CFRetain);
     void (*release)(const void *) = CF(CFRelease);
@@ -89,7 +122,7 @@ int SecCodeCopyDesignatedRequirement(const struct slot *code, uint32_t flags, co
     if (!live_slot(code, static_code_tag)) return cs_invalid_ref;
     uint8_t bytes[1024];
     uint32_t length;
-    int rc = read_metadata(code->values[0], 0, bytes, sizeof bytes, &length);
+    int rc = read_metadata(code->values[0], bytes, sizeof bytes, &length, NULL);
     if (rc) return rc;
 
     const void *(*create_data)(const void *, const uint8_t *, long) = CF(CFDataCreate);
@@ -136,7 +169,7 @@ int SecRequirementCopyString(const struct slot *s, uint32_t flags, const void **
     return 0;
 }
 
-extern const void *const kSecCodeInfoIdentifier, *const kSecCodeInfoMainExecutable;
+extern const void *const kSecCodeInfoIdentifier, *const kSecCodeInfoMainExecutable, *const kSecCodeInfoUnique;
 extern const char alloc_sel[], init_pairs_sel[];
 
 int SecCodeCopySigningInformation(const struct slot *code, uint32_t flags, const void **out)
@@ -156,13 +189,22 @@ int SecCodeCopySigningInformation(const struct slot *code, uint32_t flags, const
     const char *(*method_types)(const void *, const char *) = (void *)0x50003fe0;
     if (!method_types(cls, init_pairs_sel)) return cs_unsupported;
     uint8_t identifier[1024];
-    int rc = read_metadata(url, 1, identifier, sizeof identifier, NULL);
+    struct code_digest digest = {0};
+    int rc = read_metadata(url, identifier, sizeof identifier, NULL, &digest);
     if (rc && rc != cs_unsigned) return rc;
-    const void *keys[] = {kSecCodeInfoMainExecutable, kSecCodeInfoIdentifier};
-    const void *values[] = {url, NULL};
+    const void *keys[] = {kSecCodeInfoMainExecutable, kSecCodeInfoIdentifier, kSecCodeInfoUnique};
+    const void *values[] = {url, NULL, NULL};
     if (!rc && !(values[1] = string(NULL, (const char *)identifier, 0x08000100))) return cs_unsupported;
+    if (digest.length) {
+        const void *(*data)(const void *, const uint8_t *, long) = CF(CFDataCreate);
+        if (!data || !(values[2] = data(NULL, digest.bytes, digest.length))) {
+            release(values[1]);
+            return data ? sec_allocate : cs_unsupported;
+        }
+    }
     const void *(*send)(const void *, const char *, ...) = (void *)0x50003ff0;
-    const void *dict = send(send(cls, alloc_sel), init_pairs_sel, values, keys, rc ? 1ul : 2ul);
+    const void *dict = send(send(cls, alloc_sel), init_pairs_sel, values, keys, values[2] ? 3ul : values[1] ? 2ul : 1ul);
+    if (values[2]) release(values[2]);
     if (values[1]) release(values[1]);
     if (!dict) return sec_allocate;
     *out = dict;

@@ -761,9 +761,13 @@ same SDK client on Space and macOS 27.2 reads `com.divisiblebyzero.Spectacle`
 and `org.sparkle-project.Sparkle` from the two release files. The unsigned
 control returns its executable URL without an identifier. Foundation owns the
 dictionary: CoreFoundation lookup, retain and release use that same object.
-This slice returns the file URL and primary CodeDirectory's ASCII identifier;
-it does not evaluate trust, import certificates or return the extended fields
-requested by Sparkle's logging call (flags `0x1e`, refused on Space).
+For `kSecCodeInfoUnique`, both systems return the SHA-256 alternate CodeDirectory's
+20-byte fingerprint: `9d93c7a077771fa8052e69965a9cf8d71b527ccd` for Spectacle
+and `90da2bd2fbe0fd2ada22d7584a643941d046669d` for Sparkle. Neither uses the
+weaker primary SHA-1 fingerprint. This is metadata: changing a signed byte in
+the `TestCode` fixture left its fingerprint unchanged on both systems, while
+macOS `codesign --verify` rejected the changed file. Space does not verify trust,
+import certificates or return Sparkle's extended logging fields (flags `0x1e`).
 Lookup 106 resolves `_SecDigestTransformCreate`. Lookup 107 resolves
 `_SecItemImport`, called by `-[SUDSAVerifier initWithPublicKeyData:]`. On
 Space and macOS 27.2 the same [SDK client](../fixtures/darwin-security/)

@@ -28,6 +28,7 @@ exports:
     entry SecCodeCopySigningInformation
     entry kSecCodeInfoIdentifier
     entry kSecCodeInfoMainExecutable
+    entry kSecCodeInfoUnique
     entry SecItemImport
     entry SecItemExport
     entry SecKeyGetTypeID
@@ -74,6 +75,7 @@ string_constant kSecDigestSHA1, 'SHA1 Digest'
 string_constant kSecTransformInputAttributeName, 'INPUT'
 string_constant kSecCodeInfoIdentifier, 'identifier'
 string_constant kSecCodeInfoMainExecutable, 'main-executable'
+string_constant kSecCodeInfoUnique, 'unique'
 
 ; libobjc accepts selectors in the mapped provider header, not the Security body.
 global alloc_sel, init_pairs_sel

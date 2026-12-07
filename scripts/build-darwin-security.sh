@@ -16,12 +16,12 @@ cd "$build"
 export LC_ALL=C TMPDIR=$build
 mkdir mbedtls
 git -C "$mbedtls" archive 2fc8413bfcb51354c8e679141b17b3f1a5942561 LICENSE include \
-    library/{common.h,sha1.c,asn1parse.c,base64.c,constant_time.c,constant_time_internal.h,constant_time_invasive.h} | tar -x -C mbedtls
+    library/{common.h,sha1.c,sha256.c,asn1parse.c,base64.c,constant_time.c,constant_time_internal.h,constant_time_invasive.h} | tar -x -C mbedtls
 flags=(-target x86_64-linux-gnu -std=c11 -Os -ffreestanding -fno-pic
        -ffunction-sections -fdata-sections -fno-stack-protector -mno-red-zone
        -fno-unwind-tables -fno-asynchronous-unwind-tables
        '-DMBEDTLS_CONFIG_FILE="mbedtls_config.h"' -I"$src" -Imbedtls/include)
-for unit in sha1 asn1parse base64 constant_time; do
+for unit in sha1 sha256 asn1parse base64 constant_time; do
     "$cc" "${flags[@]}" -c "mbedtls/library/$unit.c" -o "$unit.o"
 done
 "$cc" "${flags[@]}" -Wall -Wextra -Werror -c "$src/mbedtls_runtime.c" -o runtime.o
@@ -41,7 +41,7 @@ link_image() {
     mv image.bin "$output"
 }
 link_image 0x500ae000 "$out" entries.o transform.o authorization.o static-code.o designated.o \
-    item-import.o public-key.o asn1parse.o base64.o constant_time.o
+    item-import.o public-key.o asn1parse.o base64.o constant_time.o sha256.o
 if [[ -n $commoncrypto ]]; then
     common="$src/../darwin-commoncrypto"
     "$cc" "${flags[@]}" -Wall -Wextra -Werror -c "$common/sha1.c" -o digest.o

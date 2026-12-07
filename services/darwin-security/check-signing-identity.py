@@ -9,8 +9,11 @@ import sys
 
 u32 = c.c_uint32
 reader = c.CFUNCTYPE(c.c_int, c.c_int, u32, c.c_void_p, u32)
-parse = c.CDLL(str(Path(sys.argv[1]).resolve())).signing_identity_read
+lib = c.CDLL(str(Path(sys.argv[1]).resolve()))
+parse = lib.signing_identity_read
 parse.argtypes = c.c_int, u32, reader, c.c_void_p, u32
+span = lib.signing_cdhash_span
+span.argtypes = c.c_int, u32, reader, c.POINTER(u32), c.POINTER(u32), c.POINTER(c.c_uint8)
 unsupported, unsigned, unreadable = -67072, -67062, -67060
 bad_macho, bad_signature, small_buffer = -67049, -67045, -25301
 
@@ -39,11 +42,12 @@ def check(data, status, name=b'', cap=256, fail=0):
     return calls
 
 
-def directory(name=b'primary\0'):
-    # One special and one ordinary SHA-1 slot; hashes deliberately not genuine.
-    hash_off = 52 + len(name) + 20
-    return (pack('>9I4B3I', 0xfade0c02, hash_off + 20, 0x20200, 0, hash_off,
-                 52, 1, 1, 48, 20, 1, 0, 12, 0, 0, 0) + name + bytes(40))
+def directory(name=b'primary\0', algorithm=1):
+    # One special and one ordinary slot; hashes deliberately not genuine.
+    width = {1: 20, 2: 32, 4: 48}[algorithm]
+    hash_off = 52 + len(name) + width
+    return (pack('>9I4B3I', 0xfade0c02, hash_off + width, 0x20200, 0, hash_off,
+                 52, 1, 1, 48, width, algorithm, 0, 12, 0, 0, 0) + name + bytes(2 * width))
 
 
 def image(*entries):
@@ -62,6 +66,25 @@ def field(blob, offset, value):
 
 
 primary = directory()
+sha256 = directory(algorithm=2)
+for entries, status in [(((0, primary), (4096, sha256)), 0),
+                        (((4096, primary), (0, sha256)), 0),
+                        (((0, sha256), (4096, directory(algorithm=4))), unsupported)]:
+    blob = image(*entries)
+
+    @reader
+    def read(fd, off, out, size):
+        if fd != 7 or off + size > len(blob): return 0
+        c.memmove(out, blob[off:off + size], size)
+        return 1
+
+    off, length, kind = u32(0), u32(0), c.c_uint8(0)
+    assert span(7, len(blob), read, c.byref(off), c.byref(length), c.byref(kind)) == status
+    if status == 0:
+        assert kind.value == 2 and blob[off.value:off.value + length.value] == sha256
+    else:
+        assert (off.value, length.value, kind.value) == (0, 0, 0)
+
 valid = image((4096, directory(b'alternate\0')), (0, primary))
 calls = check(valid, 0, b'primary', cap=8)
 for fail in range(1, calls + 1):

@@ -1227,14 +1227,18 @@ if [[ -n ${MBEDTLS_DIR:-} ]]; then
   good_id="darwinrun cs signed $resources/TestCode org.space.RequirementProbe"
   bad_id="darwinrun cs signed $resources/TestCode org.space.RequirementProbX"
   unsigned_info="darwinrun cs unsigned $resources/authorization.macho"
-  run_linked signing-info "$bundle" "$good_id\n$bad_id\n$unsigned_info\n" \
+  good_hash="darwinrun cs cdhash $resources/TestCode 3ab7106efdf2d6f62b1ad971e035ae5f34d0dae1"
+  bad_hash="${good_hash%1}0"
+  run_linked signing-info "$bundle" "$good_id\n$bad_id\n$unsigned_info\n$good_hash\n$bad_hash\n" \
     "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "39:$BUILD_DIR/security.bin" \
     --bundle-resource TestCode --bundle-resource authorization.macho
   sed -n '/^space> darwinrun cs signed /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
     "space> $good_id" 'Security signing info signed: PASS' 'darwin: process exit 0' \
     "space> $bad_id" 'darwin: process exit 5' \
-    "space> $unsigned_info" 'Security signing info unsigned: PASS' 'darwin: process exit 0' 'space> halt')
-  echo 'PASS: flags-zero signing info identifies the signed file, omits the identifier for unsigned code and returns both executable URLs'
+    "space> $unsigned_info" 'Security signing info unsigned: PASS' 'darwin: process exit 0' \
+    "space> $good_hash" 'Security signing info cdhash: PASS' 'darwin: process exit 0' \
+    "space> $bad_hash" 'darwin: process exit 9' 'space> halt')
+  echo 'PASS: flags-zero metadata returns the signed identifier and CDHash, omits both for unsigned files and distinguishes wrong digests'
 
   cp "$security/key-import.macho" "$bundle/Contents/MacOS/Reader"
   cp "$security/dsa-public.pem" "$bundle/Contents/Resources/Pem"

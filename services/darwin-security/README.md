@@ -1,7 +1,7 @@
 # Security.framework: SHA-1, authorization, static code metadata and public keys
 
 Build with `MBEDTLS_DIR=/src/mbedtls bash scripts/build-darwin-security.sh out/security.bin`.
-The script archives the SHA-1, ASN.1 and Base64 routines and headers from Mbed TLS 2.28.10,
+The script archives the SHA-1, SHA-256, ASN.1 and Base64 routines and headers from Mbed TLS 2.28.10,
 commit `2fc8413bfcb51354c8e679141b17b3f1a5942561`, not the working tree.
 It embeds the upstream license and requires Clang, Linux x86-64 headers,
 NASM and GNU binutils. On x86-64 Linux, check the built Security and
@@ -70,10 +70,15 @@ the provider does not check whether the code satisfies it.
 
 `SecCodeCopySigningInformation` with default flags returns a Foundation dictionary
 with the executable NSURL and, for signed files, the primary CodeDirectory's
-identifier (1–255 ASCII bytes). An unsigned file returns a dictionary without
-the identifier key. Both Foundation and CF use the same dictionary and its
-reference count. Extended information flags are unsupported. Errors leave the
-output pointer unchanged; a returned identifier is not a verified identity.
+identifier (1–255 ASCII bytes). `kSecCodeInfoUnique` contains the first 20 digest
+bytes of the selected CodeDirectory, not the executable. The provider reads the
+primary and contiguous alternate directories, checks their identifiers and hashes
+the strongest supported choice in chunks: full SHA-256, truncated SHA-256, then
+SHA-1. No directory may exceed 1 MiB. Unsupported combinations omit the hash
+rather than falling back to a weaker candidate. An unsigned file returns neither
+identifier nor hash. Both Foundation and CF use the same dictionary and reference
+count. Extended flags are unsupported. Reading the hash does not verify the code
+pages, resource seals, signature or certificate chain.
 
 `SecItemImport` accepts one DSA public key with explicit parameters, encoded as
 DER SubjectPublicKeyInfo or `PUBLIC KEY` PEM. It infers or checks OpenSSL format

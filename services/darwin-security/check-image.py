@@ -47,7 +47,7 @@ assert security.keys() == {"_SecDigestTransformCreate", "_SecDigestTransformGetT
                            "_SecStaticCodeCreateWithPath", "_SecStaticCodeGetTypeID",
                            "_SecCodeCopyDesignatedRequirement", "_SecRequirementGetTypeID", "_SecRequirementCopyData",
                            "_SecRequirementCopyString",
-                           "_SecCodeCopySigningInformation", "_kSecCodeInfoIdentifier", "_kSecCodeInfoMainExecutable",
+                           "_SecCodeCopySigningInformation", "_kSecCodeInfoIdentifier", "_kSecCodeInfoMainExecutable", "_kSecCodeInfoUnique",
                            "_SecItemImport", "_SecItemExport", "_SecKeyGetTypeID", "_SecKeyGetBlockSize"}
 
 
@@ -64,6 +64,7 @@ sha1 = constant("_kSecDigestSHA1", b"SHA1 Digest")
 key = constant("_kSecTransformInputAttributeName", b"INPUT")
 constant("_kSecCodeInfoIdentifier", b"identifier")
 constant("_kSecCodeInfoMainExecutable", b"main-executable")
+constant("_kSecCodeInfoUnique", b"unique")
 create = c.CFUNCTYPE(P, P, L, P)(security["_SecDigestTransformCreate"])
 tag = c.CFUNCTYPE(U)(security["_SecDigestTransformGetTypeID"])()
 assign = c.CFUNCTYPE(B, P, P, P, P)(security["_SecTransformSetAttribute"])

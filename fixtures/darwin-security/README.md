@@ -123,13 +123,32 @@ checks the dictionary type and ownership, then looks up its entries through
 that `kSecCodeInfoMainExecutable` is a file URL whose path matches `PATH` and
 that `kSecCodeInfoIdentifier` matches `IDENTIFIER` byte for byte. In `unsigned
 PATH` mode the call must still succeed and return the file URL, but the
-identifier lookup must return `nil`. Neither mode validates a signature or
-executes the input. Use absolute paths to regular files, not bundle directories.
+dictionary must contain neither `kSecCodeInfoIdentifier` nor `kSecCodeInfoUnique`.
+Use absolute paths to regular files, not bundle directories. No mode validates
+a signature or executes the input.
 
-The guest gate uses `TestCode` with `org.space.RequirementProbe` (exit 0),
-then the same file with `org.space.RequirementProbX` (exit 5, no success line),
-then unsigned `authorization.macho` (exit 0). Exit 2 means the information call
-failed or returned no dictionary; exit 3 means the URL was absent or wrong.
+`cdhash PATH HEX` uses the same flags-zero call. `HEX` must contain exactly 40
+lowercase hexadecimal digits. The client retains `kSecCodeInfoUnique`, releases
+the dictionary, then checks the retained value's CFData type, length, and all
+20 bytes. For the checked-in `TestCode`, the expected CDHash is
+`3ab7106efdf2d6f62b1ad971e035ae5f34d0dae1` (the first 20 bytes of SHA-256
+over its CodeDirectory, not the hash of the entire executable).
+
+| Arguments (use absolute paths) | Expected output line | Exit |
+| --- | --- | ---: |
+| `signed TestCode org.space.RequirementProbe` | `Security signing info signed: PASS` | 0 |
+| `signed TestCode org.space.RequirementProbX` | none | 5 |
+| `unsigned authorization.macho` | `Security signing info unsigned: PASS` | 0 |
+| `cdhash TestCode 3ab7106efdf2d6f62b1ad971e035ae5f34d0dae1` | `Security signing info cdhash: PASS` | 0 |
+| `cdhash TestCode 3ab7106efdf2d6f62b1ad971e035ae5f34d0dae0` | none | 9 |
+
+Exit 64 means invalid arguments, including malformed hex. Exit 1 means static-code
+creation failed. Exit 2 means the signing-information call or dictionary check
+failed. Exit 3 means the file URL is absent or wrong. In `unsigned` mode, exit 4
+means the identifier is present; exit 10 means the CDHash is present. In `cdhash`
+mode, exit 7 means the value is absent or not CFData, exit 8 means the length is
+not 20, and exit 9 means the bytes are unavailable or differ. Exit 6 means
+`puts` failed.
 
 ### Run against two release binaries
 
@@ -246,7 +265,7 @@ The rebuild compares all five x86_64 PIEs byte-for-byte against the fixtures:
 | `digest.macho` | 13,632 | `6d3ae3d27d896bd0b2ab06d9b6a50f66309e279cc84b8bcde2856b8777a55439` |
 | `authorization.macho` | 12,880 | `a1cb6999995c577e6abc40b2f1031ff6945930cac90ab57fa18b2eedf9a035de` |
 | `code-requirement.macho` | 18,504 | `775f408ae9a549017b63fa25882e6f03d03bd9a259cccd0f38b6c64c45296f74` |
-| `signing-info.macho` | 14,184 | `f9557db2b323135c06b260f1e19c1b4796c60941c3eb483ef9b4e3251098d7c8` |
+| `signing-info.macho` | 18,552 | `b2db60c5fea7f13672c66e2292f49d482de5be843efc34df11dfedd5abede639` |
 | `key-import.macho` | 13,680 | `fd8667e8d5ac4e4b2458eb1a8b946bb6b0f3fdc58495e534eaa68c1dd07685ad` |
 
 Digest client's imports:
