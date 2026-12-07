@@ -83,7 +83,8 @@ var total-ram:Int=0; var region-count:Int=0; var heap-next:Int=0; var heap-end:I
 const BOOT-IMAGE-TABLE-MAGIC=0x5350414345424F4F;
 const SCI-MAGIC=0x5343490000000001;
 const SCI-MAGIC-V2=0x5343490000000002; const SCI-V2-HEADER=64;
-fn panic(msg:Int)->void{outb(0xf4, 15);}
+// isa-debug-exit requests shutdown asynchronously; do not return to the reader.
+fn panic(msg:Int)->void{outb(0xf4, 15); cli(); while true { hlt(); }}
 ''' + text[text.index('fn alloc('):text.index('// --- physical')] + function +
     loader[loader.index('fn boot-image-find('):loader.index('fn comp-thread-wrapper(')] + '''
 fn kernel-entry(mb:Int)->Int {
