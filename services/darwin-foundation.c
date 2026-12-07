@@ -120,7 +120,10 @@ void invocation_invoke(const struct invocation *call, const void *sel)
 
 struct name_string { const void *isa; const char *bytes; };
 struct center { const void *isa; struct center_state *state; };
-union launch_object { struct name_string string; struct center center; };
+struct thread { const void *isa; struct dictionary *dictionary; size_t extra_refs; };
+struct main_thread_slot { const void *isa; struct thread *object; };
+union launch_object { struct name_string string; struct center center; struct main_thread_slot main; };
+_Static_assert(sizeof(union launch_object) == 16 && sizeof(struct thread) == 24, "Foundation thread and launch slot ABI");
 extern const struct name_string *executable_path(const void *bundle);
 
 static void *guest_malloc(size_t n)
@@ -181,7 +184,7 @@ const void *byte_count_string(int pad, int64_t count)
 
 static union launch_object *launch_slot(const void *isa, const char *name)
 {
-    /* Interned names and the default center grow down, ordinary +alloc up. */
+    /* Interned names and per-activation singletons grow down, ordinary +alloc up. */
     uintptr_t base = 0x50005000;
     uint32_t used = *(uint32_t *)(base + 16), start = *(uint32_t *)(base + 20);
     if (!used) used = 32;
@@ -922,6 +925,53 @@ struct dictionary *dictionary_create(const void *cls, const void *sel, const voi
 struct dictionary *dictionary_empty(const void *cls, const void *sel)
 {
     return dictionary_create(cls, sel, NULL, NULL, 0);
+}
+
+extern __attribute__((visibility("hidden"))) const char thread_class[];
+
+/* The synchronous Darwin entry has exactly one executing thread. Other
+ * NSThread objects can own state but cannot become current without a scheduler. */
+struct thread *thread_current(const void *cls, const void *sel)
+{
+    (void)cls; (void)sel;
+    struct main_thread_slot *slot = &launch_slot(thread_class, NULL)->main;
+    if (!slot->object) slot->object = (void *)foundation_send(thread_class, alloc_sel);
+    if (!slot->object) foundation_unsupported();
+    return slot->object;
+}
+
+signed char thread_is_main(const struct thread *self, const void *sel)
+{
+    (void)sel;
+    return self == launch_slot(thread_class, NULL)->main.object;
+}
+
+signed char thread_current_is_main(const void *cls, const void *sel)
+{
+    return thread_is_main(thread_current(cls, sel), sel);
+}
+
+struct dictionary *thread_dictionary(struct thread *t, const void *sel)
+{
+    if (!t->dictionary) t->dictionary = dictionary_empty(mutable_dict_class, sel);
+    if (!t->dictionary) foundation_unsupported();
+    return t->dictionary;
+}
+
+struct thread *thread_retain(struct thread *t, const void *sel)
+{
+    (void)sel;
+    if (t->extra_refs == SIZE_MAX) foundation_unsupported();
+    ++t->extra_refs;
+    return t;
+}
+
+void thread_release(struct thread *t, const void *sel)
+{
+    if (t->extra_refs) { --t->extra_refs; return; }
+    if (thread_is_main(t, sel)) return; /* the launch slot owns its initial reference */
+    t->isa = NULL;
+    foundation_send(t->dictionary, "release");
 }
 
 struct dictionary *dictionary_init_from(struct dictionary *d, const void *sel, struct dictionary *source)

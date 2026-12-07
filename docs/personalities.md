@@ -683,11 +683,19 @@ through a shared pipe. A fresh task borrows descriptors 0, 1 and 2. No handle
 is inherited by a child: Space refuses `launch`, and does not implement
 `waitUntilExit`, an exit status, or a working-directory override.
 
-Lookup 88, `_OBJC_CLASS_$_NSThread` at Foundation ordinal 2, is the next
-unresolved import. Sparkle references `isMainThread` and
-`detachNewThreadSelector:toTarget:withObject:`, but neither has executed.
-Space reports `unsupported framework fixup or import` before app entry. An
-unverified package still fails framework inspection.
+Lookup 88 resolves `NSThread` at Foundation ordinal 2. One thread executes in
+each linked activation. The [SDK thread client](../fixtures/darwin-thread/)
+gets the same object from `mainThread` and `currentThread`. Two unstarted
+threads each have a separate mutable dictionary and report `NO` for
+`isMainThread`. The same executable passed on macOS. Space refuses
+`detachNewThreadSelector:toTarget:withObject:` before returning or invoking
+the target; a second launch starts with fresh thread state.
+
+Signed Sparkle's next missing import is lookup 89, `_OBJC_CLASS_$_NSTimer`,
+at CoreFoundation ordinal 13. Its binary references
+`scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:`. No timer
+has run: the loader reports `unsupported framework fixup or import` before
+app entry. An unverified package still fails framework inspection.
 
 Sparkle's task setup constructs six arguments with `+[NSArray arrayWithObjects:count:]`.
 Space now implements that constructor and `-arrayByAddingObject:` without a

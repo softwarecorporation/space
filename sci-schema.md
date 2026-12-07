@@ -402,8 +402,10 @@ it uses the same dispatch as the public `objc_msgSend` export.
 Kind 24 feature bit 1 at offset 4092 advertises both the checked class-name
 entry at `0xfe8` and the shared object-page layout for name strings. The entry
 returns image-lifetime bytes only for a registered class with a read-only name.
-Without this bit, neither `_NSStringFromClass` nor `_NSStringFromSelector`
-binds. Older libobjc pages can still satisfy existing imports.
+The Foundation `NSThread` class and metaclass also require bit 1: a slot at
+the top of the same private page owns the activation's main-thread object.
+Without this bit the thread imports, `_NSStringFromClass` and
+`_NSStringFromSelector` do not bind. Other imports keep their own requirements.
 AppKit's NSView and NSApplication inherit through NSResponder from libobjc's
 NSObject; selecting AppKit requires libobjc even without an explicit libobjc
 load command. This implicit dependency has no import ordinal. Selecting

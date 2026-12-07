@@ -23,6 +23,8 @@ global array_class, owned_array_class
 extern task_init, task_path, task_set_path, task_args, task_set_args, task_in, task_set_in
 extern task_out, task_set_out, task_err, task_set_err, task_retain, task_release
 global task_class
+extern thread_current, thread_current_is_main, thread_is_main, thread_dictionary, thread_retain, thread_release
+global thread_class:data hidden
 extern request_create, request_default, request_init, request_init_default
 extern request_get_url, request_policy, request_timeout, request_http_method, request_field, request_set_field
 extern request_copy, request_mutable_copy, request_mutable_copy_zone, request_retain, request_release
@@ -75,7 +77,7 @@ exports:
 dd inset_name-$$, inset-$$
 dd log_name-$$, foundation_log_stub-$$
 dd bundle_export-$$, bundle_class-$$, pipe_export-$$, pipe_class-$$
-dd string_export-$$, string_class-$$, string_meta_export-$$, string_meta-$$
+dd string_export-$$, string_class-$$, thread_export-$$, thread_class-$$
 dd paths_export-$$, foundation_search_paths_stub-$$
 dd array_export-$$, array_class-$$, process_export-$$, process_class-$$
 dd selector_export-$$, foundation_selector_stub-$$
@@ -131,9 +133,7 @@ section .provider
 times (DARWIN_STRING_CLASS-0x50002000)-($-$$) db 0
 foundation_class string, 16, string_methods, 0
 string_export: db '_OBJC_CLASS_$_NSString',0
-string_meta_export: db '_OBJC_METACLASS_$_NSString',0
-bundle_export: db '_OBJC_CLASS_$_NSBundle',0
-bundle_meta_export: db '_OBJC_METACLASS_$_NSBundle',0
+foundation_class thread, 24, thread_methods, thread_class_methods
 foundation_class bundle, 8, bundle_methods, bundle_class_methods
 temp_export: db '_NSTemporaryDirectory',0
 times 0x2d8-($-$$) db 0
@@ -282,8 +282,10 @@ section .provider
 foundation_keys key_object
 foundation_class pipe, 48, pipe_methods, pipe_class_methods
 pipe_export: db '_OBJC_CLASS_$_NSPipe',0
-pipe_meta_export: db '_OBJC_METACLASS_$_NSPipe',0
+thread_export: db '_OBJC_CLASS_$_NSThread',0
+thread_name equ thread_export + 14
 pipe_name equ pipe_export + 14
+times 0x5be-($-$$) db 0
 inset_name: db '_NSInsetRect',0
 NSFileSize_symbol: db '_'
 NSFileSize_value: db 'NSFileSize',0
@@ -328,14 +330,13 @@ dd body_name(mutable_charset_meta_export), mutable_charset_meta-$$, body_name(mu
 dd body_name(signature_meta_export), signature_meta-$$, body_name(invocation_meta_export), invocation_meta-$$
 dd body_name(request_meta_export), request_meta-$$, body_name(mutable_request_meta_export), mutable_request_meta-$$
 dd body_name(mutable_array_meta_export), mutable_array_meta-$$
-dd bundle_meta_export-$$, bundle_meta-$$, pipe_meta_export-$$, pipe_meta-$$
+dd body_name(bundle_meta_export), bundle_meta-$$, body_name(pipe_meta_export), pipe_meta-$$
 dd array_meta_export-$$, array_meta-$$, body_name(process_meta_export), process_meta-$$
 dd body_name(assertion_meta_export), assertion_meta-$$, body_name(task_meta_export), task_meta-$$
+dd body_name(string_meta_export), string_meta-$$, body_name(thread_meta_export), thread_meta-$$
 extra_exports_end:
 request_name equ request_export + 14
-task_export: db '_OBJC_CLASS_$_NSTask',0
-task_name equ task_export + 14
-align 8, db 0
+times 0x930-($-$$) db 0
 process_class: dq process_meta, DARWIN_ROOT_CLASS, 0, 0, process_ro
 section .rodata
 align 8, db 0
@@ -382,6 +383,8 @@ assertion_export: db '_OBJC_CLASS_$_NSAssertionHandler',0
 assertion_name equ assertion_export + 14
 mutable_request_export: db '_OBJC_CLASS_$_NSMutableURLRequest',0
 mutable_request_name equ mutable_request_export + 14
+task_export: db '_OBJC_CLASS_$_NSTask',0
+task_name equ task_export + 14
 times 0x9c8-($-$$) db 0
 foundation_class assertion, 16, assertion_methods, assertion_class_methods
 selector_export: db '_NSSelectorFromString',0
@@ -484,6 +487,7 @@ mutable_array_export: db '_OBJC_CLASS_$_NSMutableArray',0
 mutable_array_name equ mutable_array_export + 14
 align 8, db 0
 process_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, process_meta_ro
+bundle_export: db '_OBJC_CLASS_$_NSBundle',0
 times 4088-($-$$) db 0
 dd provider_image_size
 db 'FND3'
@@ -899,3 +903,22 @@ standard_output_sel: db 'standardOutput',0
 set_standard_output_sel: db 'setStandardOutput:',0
 standard_error_sel: db 'standardError',0
 set_standard_error_sel: db 'setStandardError:',0
+
+string_meta_export: db '_OBJC_METACLASS_$_NSString',0
+bundle_meta_export: db '_OBJC_METACLASS_$_NSBundle',0
+pipe_meta_export: db '_OBJC_METACLASS_$_NSPipe',0
+thread_meta_export: db '_OBJC_METACLASS_$_NSThread',0
+current_thread_sel: db 'currentThread',0
+main_thread_sel: db 'mainThread',0
+is_main_thread_sel: db 'isMainThread',0
+thread_dictionary_sel: db 'threadDictionary',0
+align 8, db 0
+thread_class_methods: dd 24, 3
+    dq current_thread_sel, object_type, thread_current
+    dq main_thread_sel, object_type, thread_current
+    dq is_main_thread_sel, pad_type, thread_current_is_main
+thread_methods: dd 24, 4
+    dq is_main_thread_sel, pad_type, thread_is_main
+    dq thread_dictionary_sel, object_type, thread_dictionary
+    dq retain_sel, object_type, thread_retain
+    dq release_sel, void_type, thread_release

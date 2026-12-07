@@ -470,7 +470,7 @@ struct.pack_into('<I', cf, 4088, 4096)
 (out / 'cf-header-only.bin').write_bytes(cf[:4096])
 struct.pack_into('<I', cf, 4088, len(cf) + 4096)
 (out / 'cf-wrong-size.bin').write_bytes(cf)
-for bit, name in [(64, 'cfr2'), (128, 'signature'), (512, 'number')]:
+for bit, name in [(2, 'name-slots'), (64, 'cfr2'), (128, 'signature'), (512, 'number')]:
     objc = bytearray((out / 'libobjc.bin').read_bytes())
     features, = struct.unpack_from('<I', objc, 4092)
     struct.pack_into('<I', objc, 4092, features & ~bit)
@@ -649,6 +649,19 @@ sed -n '/^space> darwinrun task check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s\n
   "${task_ok[@]}" 'space> darwinrun task launch' 'NSTask: sending launch' 'darwin: process exit 127' \
   "${task_ok[@]}" 'space> halt' '  halting on request')
 echo 'PASS: unlaunched tasks copy arguments and retain working pipe endpoints; launch exits 127 and the next check succeeds'
+
+thread_client="$SPACE_DIR/fixtures/darwin-thread/thread.macho"
+run_linked thread "$thread_client" \
+  'darwinrun thread check\ndarwinrun thread detach\ndarwinrun thread check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+thread_ok=('space> darwinrun thread check' 'NSThread: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun thread check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${thread_ok[@]}" 'space> darwinrun thread detach' 'NSThread: sending detach' 'darwin: process exit 127' \
+  "${thread_ok[@]}" 'space> halt' '  halting on request')
+echo 'PASS: main and unstarted threads have independent dictionaries; detach exits before callback or return; next launch starts clean'
+run_linked thread-no-slots "$thread_client" 'darwinrun thread check\n' "$libsystem" \
+  "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/objc-no-name-slots.bin" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun thread check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun thread check' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
 
 info_client="$SPACE_DIR/fixtures/darwin-process-info/process-info.macho"
 run_linked process-info "$info_client" 'darwinrun info check\ndarwinrun info check\n' "${foundation[@]}"
