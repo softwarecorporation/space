@@ -261,7 +261,10 @@ Measured via serial output polling on Apple M3 (macOS, QEMU TCG).
 Requirements: `clang`, `nasm`, `qemu-system-x86_64`, and Inauguration —
 installed from crates.io (`cargo install inauguration --locked`), a sibling
 checkout at `../inauguration`, or via `$INAUGURATION_DIR`. There is no vendor
-submodule.
+submodule. On a fresh orb, `.agents/setup` fetches the kernel CI revision from
+[softwarecorporation/inauguration](https://github.com/softwarecorporation/inauguration)
+into `../inauguration`. Existing compiler checkouts are left in place. The
+first kernel build compiles `in` from that source if needed.
 
 ```sh
 cargo install inauguration --locked
