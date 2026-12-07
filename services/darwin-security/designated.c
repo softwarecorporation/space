@@ -394,7 +394,7 @@ static int directory_name(struct file f, uint32_t off, uint32_t room, char *out,
 }
 
 static int read_directory(struct file f, struct span cd, char *identifier, uint32_t capacity,
-                          uint8_t *hash_type, uint32_t signature_start)
+                          struct signing_directory *layout, uint32_t signature_start)
 {
     /* Fixed header lengths from Apple's CS_CodeDirectory. Newer headers
        can add variable regions; don't mistake one of them for an identifier. */
@@ -411,7 +411,7 @@ static int read_directory(struct file f, struct span cd, char *identifier, uint3
     default: return unsupported;
     }
     if (cd.len < header) return bad_signature;
-    uint32_t need = hash_type ? sizeof h : 52;
+    uint32_t need = layout ? sizeof h : 52;
     uint32_t extra = (header < need ? header : need) - 44;
     if (extra && !f.read(f.fd, cd.off + 44, h + 44, extra)) return unreadable;
     if (header >= 48 && be(h + 44)) return unsupported; /* scatter vector */
@@ -427,8 +427,8 @@ static int read_directory(struct file f, struct span cd, char *identifier, uint3
     }
     if (h[36] != width || hash > cd.len || special > hash / width || slots > (cd.len - hash) / width)
         return bad_signature;
-    if (hash_type) {
-        uint32_t limit = be(h + 32), page = h[39];
+    uint32_t limit = be(h + 32), page = h[39];
+    if (layout) {
         if (header >= 64) {
             if (be(h + 56)) return unsupported; /* stable file size fits 32 bits */
             if (be(h + 60)) limit = be(h + 60);
@@ -442,7 +442,7 @@ static int read_directory(struct file f, struct span cd, char *identifier, uint3
         uint32_t team = be(h + 48);
         if (team < header || team >= end || team == id) return bad_signature;
         if (team < id) return unsupported; /* supported order: identifier, team, hashes */
-        if (hash_type) {
+        if (layout) {
             int status = directory_name(f, cd.off + team, end - team, 0, 0);
             if (status) return status;
         }
@@ -450,7 +450,8 @@ static int read_directory(struct file f, struct span cd, char *identifier, uint3
     }
     if (id < header || id >= end) return bad_signature;
     int status = directory_name(f, cd.off + id, end - id, identifier, capacity);
-    if (!status && hash_type) *hash_type = h[37];
+    if (!status && layout) *layout = (struct signing_directory){cd.off, cd.len, cd.off + hash,
+        limit, signature_start, h[37], h[36], h[39]};
     return status;
 }
 
@@ -465,10 +466,10 @@ int signing_identity_read(int fd, uint32_t size, int (*read_at)(int, uint32_t, v
     return status ? status : read_directory(f, cd, identifier, capacity, 0, sig.off);
 }
 
-int signing_cdhash_span(int fd, uint32_t size, int (*read_at)(int, uint32_t, void *, uint32_t),
-                        uint32_t *offset, uint32_t *length, uint8_t *hash_type)
+int signing_directory_read(int fd, uint32_t size, int (*read_at)(int, uint32_t, void *, uint32_t),
+                           struct signing_directory *out)
 {
-    if (!read_at || !offset || !length || !hash_type) return missing_arg;
+    if (!read_at || !out) return missing_arg;
     struct file f = {fd, read_at};
     struct span sig = {0}, dirs[6] = {{0}};
     struct child children[max_entries];
@@ -492,14 +493,14 @@ int signing_cdhash_span(int fd, uint32_t size, int (*read_at)(int, uint32_t, voi
     }
     if (!dirs[0].len) return unsupported;
     char primary[256], alternate[256];
-    unsigned seen = 0, best = 0;
-    uint8_t chosen = 0;
+    unsigned seen = 0;
+    struct signing_directory chosen = {0};
     for (unsigned i = 0; i < sizeof dirs / sizeof dirs[0]; ++i) {
         if (!dirs[i].len) continue;
         if (i && !dirs[i - 1].len) return unsupported;
         if (dirs[i].len > 1024 * 1024) return unsupported;
-        uint8_t type;
-        status = read_directory(f, dirs[i], i ? alternate : primary, sizeof primary, &type, sig.off);
+        struct signing_directory candidate;
+        status = read_directory(f, dirs[i], i ? alternate : primary, sizeof primary, &candidate, sig.off);
         if (status) return status;
         if (i) { /* Do not pair the primary's identifier with an unrelated directory. */
             for (unsigned j = 0;; ++j) {
@@ -509,16 +510,12 @@ int signing_cdhash_span(int fd, uint32_t size, int (*read_at)(int, uint32_t, voi
         }
         /* CodeDirectory::bestHashOf: SHA-384 (outside this profile), then
            SHA-256, truncated SHA-256, SHA-1. Never fall back past unknowns. */
+        uint8_t type = candidate.type;
         if (type > 3) return unsupported;
         if (seen & (1u << type)) return bad_signature;
         seen |= 1u << type;
-        if (!chosen || type == 2 || (type == 3 && chosen == 1)) {
-            best = i;
-            chosen = type;
-        }
+        if (!chosen.type || type == 2 || (type == 3 && chosen.type == 1)) chosen = candidate;
     }
-    *offset = dirs[best].off;
-    *length = dirs[best].len;
-    *hash_type = chosen;
+    *out = chosen;
     return 0;
 }

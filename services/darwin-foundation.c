@@ -1609,7 +1609,7 @@ void center_post_plain(struct center *c, const void *sel, const void *name, cons
 }
 
 /* LP64 NSError.h: the reserved pointer precedes the signed code. */
-struct error { const void *isa, *reserved; int64_t code; const void *domain, *info; };
+struct error { const void *isa; size_t extra_refs; int64_t code; const void *domain, *info; };
 extern __attribute__((visibility("hidden"))) const char NSLocalizedDescriptionKey_object[];
 
 struct error *error_init(struct error *error, const void *sel, const void *domain, int64_t code, const void *info)
@@ -1628,6 +1628,23 @@ const void *error_create(const void *cls, const void *sel, const void *domain, i
     (void)sel;
     void *object = (void *)foundation_send(cls, alloc_sel);
     return (void *)foundation_send(object, "initWithDomain:code:userInfo:", domain, code, info);
+}
+
+struct error *error_retain(struct error *error, const void *sel)
+{
+    (void)sel;
+    if (error->extra_refs == SIZE_MAX) foundation_unsupported();
+    ++error->extra_refs;
+    return error;
+}
+
+void error_release(struct error *error, const void *sel)
+{
+    (void)sel;
+    if (error->extra_refs) { --error->extra_refs; return; }
+    error->isa = NULL;
+    foundation_send(error->info, "release");
+    foundation_send(error->domain, "release");
 }
 
 const void *error_description(const struct error *error, const void *sel)

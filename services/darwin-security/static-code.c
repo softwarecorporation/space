@@ -6,7 +6,7 @@
 #include <mbedtls/sha256.h>
 
 enum { cs_unsupported = -67072, cs_invalid_ref = -67071, cs_invalid_flags = -67070,
-       cs_required = -67069, cs_not_found = -67068, cs_unsigned = -67062,
+       cs_required = -67069, cs_not_found = -67068, cs_unsigned = -67062, cs_failed = -67061,
        sec_io = -36, sec_allocate = -108 };
 #define SYSTEM(name) libsystem_lookup("_" #name, sizeof("_" #name))
 
@@ -46,15 +46,9 @@ static int wrap(uint32_t tag, const void *child, const void **out)
 
 struct code_digest { uint8_t bytes[32]; unsigned length; };
 
-static int read_cdhash(int fd, uint32_t size, struct code_digest *digest)
+static int hash_range(int fd, uint32_t off, uint32_t left, uint8_t type, uint8_t bytes[32])
 {
-    uint32_t off, left;
-    uint8_t type;
-    int rc = signing_cdhash_span(fd, size, read_at, &off, &left, &type);
-    /* Keep previously available metadata for unsupported hash choices. Never
-       substitute a weaker hash or advertise this metadata as a validity check. */
-    if (rc == cs_unsupported) return 0;
-    if (rc) return rc;
+    int rc;
     union { mbedtls_sha1_context sha1; mbedtls_sha256_context sha256; } ctx;
     if (type == 1) rc = mbedtls_sha1_starts_ret(&ctx.sha1);
     else if (type == 2 || type == 3) rc = mbedtls_sha256_starts_ret(&ctx.sha256, 0);
@@ -67,16 +61,44 @@ static int read_cdhash(int fd, uint32_t size, struct code_digest *digest)
         off += n;
         left -= n;
     }
-    if (!rc) rc = type == 1 ? mbedtls_sha1_finish_ret(&ctx.sha1, digest->bytes) : mbedtls_sha256_finish_ret(&ctx.sha256, digest->bytes);
-    if (rc) return cs_unsupported;
-    digest->length = 20; /* Darwin exposes the first 20 bytes for both algorithms. */
-    return 0;
+    if (!rc) rc = type == 1 ? mbedtls_sha1_finish_ret(&ctx.sha1, bytes) : mbedtls_sha256_finish_ret(&ctx.sha256, bytes);
+    return rc ? cs_unsupported : 0;
+}
+
+static int read_cdhash(int fd, uint32_t size, struct code_digest *digest)
+{
+    struct signing_directory cd;
+    int rc = signing_directory_read(fd, size, read_at, &cd);
+    if (rc == cs_unsupported) return 0; /* Omit metadata rather than using a weaker hash. */
+    if (!rc) rc = hash_range(fd, cd.offset, cd.length, cd.type, digest->bytes);
+    if (!rc) digest->length = 20;
+    return rc;
+}
+
+static int check_validity(int fd, uint32_t size)
+{
+    struct signing_directory cd;
+    int rc = signing_directory_read(fd, size, read_at, &cd);
+    if (rc) return rc;
+    if (!cd.limit || cd.limit != cd.signature_start || cd.limit > 16 * 1024 * 1024) return cs_unsupported;
+    uint32_t page = cd.page_shift ? 1u << cd.page_shift : cd.limit;
+    for (uint32_t pos = 0; pos < cd.limit; cd.hashes += cd.width) {
+        uint32_t n = cd.limit - pos < page ? cd.limit - pos : page;
+        uint8_t actual[32], expected[32];
+        rc = hash_range(fd, pos, n, cd.type, actual);
+        if (rc) return rc;
+        if (!read_at(fd, cd.hashes, expected, cd.width)) return sec_io;
+        for (unsigned i = 0; i < cd.width; ++i) if (actual[i] != expected[i]) return cs_failed;
+        pos += n;
+    }
+    /* Intact code slots are necessary, not sufficient: CMS, special slots,
+       sealed resources and the caller's requirement have not been verified. */
+    return cs_unsupported;
 }
 
 /* Static references retain the URL, not an open descriptor. The executable and
  * selected bundle files served by this personality are immutable. */
-static int read_metadata(const void *url, uint8_t *bytes, uint32_t capacity, uint32_t *requirement_length,
-                         struct code_digest *digest)
+static int open_code(const void *url, uint32_t *file_size)
 {
     if (!(*(const uint32_t *)0x4ffffff8 & 1)) return cs_unsupported;
     uint8_t (*get_path)(const void *, uint8_t, uint8_t *, long) = CF(CFURLGetFileSystemRepresentation);
@@ -93,11 +115,51 @@ static int read_metadata(const void *url, uint8_t *bytes, uint32_t capacity, uin
     int fd = open_file((const char *)path, 0);
     if (fd < 0) return cs_not_found;
     long size = seek(fd, 0, 2);
-    int rc = size < 0 ? sec_io : (unsigned long)size > UINT32_MAX ? cs_unsupported :
-        requirement_length ? designated_read(fd, (uint32_t)size, read_at, bytes, capacity, requirement_length) :
-        signing_identity_read(fd, (uint32_t)size, read_at, (char *)bytes, capacity);
-    if (!rc && digest) rc = read_cdhash(fd, (uint32_t)size, digest);
+    if (size < 0 || (unsigned long)size > UINT32_MAX) {
+        close_file(fd);
+        return size < 0 ? sec_io : cs_unsupported;
+    }
+    *file_size = (uint32_t)size;
+    return fd;
+}
+
+static int close_code(int fd, int rc)
+{
+    int (*close_file)(int) = SYSTEM(close);
     return close_file(fd) ? sec_io : rc;
+}
+
+static int read_metadata(const void *url, uint8_t *bytes, uint32_t capacity, uint32_t *requirement_length,
+                         struct code_digest *digest)
+{
+    uint32_t size;
+    int fd = open_code(url, &size);
+    if (fd < 0) return fd;
+    int rc = requirement_length ? designated_read(fd, size, read_at, bytes, capacity, requirement_length) :
+        signing_identity_read(fd, size, read_at, (char *)bytes, capacity);
+    if (!rc && digest) rc = read_cdhash(fd, size, digest);
+    return close_code(fd, rc);
+}
+
+int SecStaticCodeCheckValidityWithErrors(const struct slot *code, uint32_t flags,
+                                         const struct slot *requirement, const void **errors)
+{
+    int rc;
+    if (!code) rc = cs_required;
+    else if (!live_slot(code, static_code_tag) || (requirement && !live_slot(requirement, requirement_tag))) rc = cs_invalid_ref;
+    else if (flags & ~1u) rc = cs_unsupported;
+    else {
+        uint32_t size;
+        int fd = open_code(code->values[0], &size);
+        rc = fd < 0 ? fd : close_code(fd, check_validity(fd, size));
+    }
+    if (rc && errors) {
+        const void *(*create)(const void *, const void *, long, const void *) = CF(CFErrorCreate);
+        const void *const *domain = CF(kCFErrorDomainOSStatus);
+        *errors = create && domain ? create(NULL, *domain, rc, NULL) : NULL;
+        if (!*errors) return create && domain ? sec_allocate : cs_unsupported;
+    }
+    return rc;
 }
 
 int SecStaticCodeCreateWithPath(const void *url, uint32_t flags, const void **out)

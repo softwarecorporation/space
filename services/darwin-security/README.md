@@ -80,6 +80,16 @@ identifier nor hash. Both Foundation and CF use the same dictionary and referenc
 count. Extended flags are unsupported. Reading the hash does not verify the code
 pages, resource seals, signature or certificate chain.
 
+`SecStaticCodeCheckValidityWithErrors` checks the selected CodeDirectory's
+ordinary code slots for immutable thin files, with default flags or
+`kSecCSCheckAllArchitectures`. The signed range must cover the complete prefix
+before the signature and fit 16 MiB. The final page uses its actual byte count.
+A mismatch returns `errSecCSSignatureFailed`; no signature returns `errSecCSUnsigned`.
+Even matching pages return `errSecCSUnimplemented`: no CMS, special-slot,
+resource-seal, caller requirement or trust evaluation is implemented. A caller
+requesting error details receives the OSStatus in a Foundation NSError through
+the CFError interface. There is no success or additional execution authority.
+
 `SecItemImport` accepts one DSA public key with explicit parameters, encoded as
 DER SubjectPublicKeyInfo or `PUBLIC KEY` PEM. It infers or checks OpenSSL format
 and public-key type. Input CFData is bounded by the guest heap (3,840 bytes),

@@ -22,12 +22,14 @@ int signing_identity_read(int fd, uint32_t size,
                           int (*read_at)(int fd, uint32_t off, void *out, uint32_t n),
                           char *identifier, uint32_t capacity);
 
-/* kSecCodeInfoUnique: on success, hash exactly [offset, offset+length) from
-   the same stable file and keep the first 20 digest bytes. hash_type is the
-   CodeDirectory's wire type: 1 = SHA-1, 2 or 3 = SHA-256. Each directory is
-   limited to 1 MiB. Outputs are unchanged on error. Metadata, not validation. */
-int signing_cdhash_span(int fd, uint32_t size,
-                        int (*read_at)(int fd, uint32_t off, void *out, uint32_t n),
-                        uint32_t *offset, uint32_t *length, uint8_t *hash_type);
+/* Absolute offsets into the same immutable thin file. A zero page shift means
+   one slot for the whole signed range. Selection alone does not verify it. */
+struct signing_directory {
+    uint32_t offset, length, hashes, limit, signature_start;
+    uint8_t type, width, page_shift;
+};
+int signing_directory_read(int fd, uint32_t size,
+                           int (*read_at)(int fd, uint32_t off, void *out, uint32_t n),
+                           struct signing_directory *out);
 
 #endif

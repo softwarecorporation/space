@@ -228,45 +228,71 @@ void release_array_children(const struct slot *s)
     for (int i = 0; i < count; ++i) release(values[i]);
 }
 
-/* Foundation owns the pair array and refcount. Recognize its dictionaries only
- * inside libobjc's allocated instance arena, never by dereferencing arbitrary
- * CF references. Borrow the same objectForKey: and retain/release methods. */
-static int foundation_dictionary(const void *obj)
+extern unsigned long immortal_type(const void *), dictionary_type(void), error_type(void);
+extern const struct literal osstatus_string __attribute__((visibility("hidden")));
+static const void *(*const objc_send)(const void *, const char *, ...) = (void *)0x50003ff0;
+#define FOUNDATION(name) provider_lookup((const char *)0x50002000, name, sizeof(name))
+enum { foundation_and_objc = (1u << 2) | (1u << 3) };
+
+/* The supported Foundation classes all have 40-byte instances. Inspect the
+ * isa only within libobjc's allocated arena, not through arbitrary CF refs. */
+static unsigned long foundation_type(const void *obj)
 {
     uintptr_t base = 0x50005000, off = (uintptr_t)obj - base;
-    const unsigned needed = (1u << 2) | (1u << 3);
     if (off < 32 || off > 4096 - 40 || (off & 15) ||
-        (*(const uint32_t *)0x4ffffff8 & needed) != needed) return 0;
+        (*(const uint32_t *)0x4ffffff8 & foundation_and_objc) != foundation_and_objc) return 0;
     unsigned used = *(uint32_t *)(base + 16);
     if (used > 4096 || off + 40 > used) return 0;
     const void *isa = *(const void *const *)obj;
-    const char *foundation = (const char *)0x50002000;
-    return isa && (isa == provider_lookup(foundation, "_OBJC_CLASS_$_NSDictionary", sizeof "_OBJC_CLASS_$_NSDictionary") ||
-                   isa == provider_lookup(foundation, "_OBJC_CLASS_$_NSMutableDictionary", sizeof "_OBJC_CLASS_$_NSMutableDictionary"));
+    if (!isa) return 0;
+    if (isa == FOUNDATION("_OBJC_CLASS_$_NSError")) return error_type();
+    if (isa == FOUNDATION("_OBJC_CLASS_$_NSDictionary") ||
+        isa == FOUNDATION("_OBJC_CLASS_$_NSMutableDictionary")) return dictionary_type();
+    return 0;
 }
-
-extern unsigned long immortal_type(const void *);
-extern unsigned long dictionary_type(void);
-static const void *(*const objc_send)(const void *, const char *, ...) = (void *)0x50003ff0;
 
 unsigned long type_non_slot(const void *obj)
 {
-    return foundation_dictionary(obj) ? dictionary_type() : immortal_type(obj);
+    unsigned long type = foundation_type(obj);
+    return type ? type : immortal_type(obj);
 }
 
 const void *retain_non_slot(const void *obj)
 {
-    return foundation_dictionary(obj) ? objc_send(obj, "retain") : immortal_type(obj) ? obj : NULL;
+    return foundation_type(obj) ? objc_send(obj, "retain") : immortal_type(obj) ? obj : NULL;
 }
 
 void release_non_slot(const void *obj)
 {
-    if (foundation_dictionary(obj)) objc_send(obj, "release");
+    if (foundation_type(obj)) objc_send(obj, "release");
 }
 
 const void *dictionary_get(const void *dict, const void *key)
 {
-    return key && foundation_dictionary(dict) ? objc_send(dict, "objectForKey:", key) : NULL;
+    return key && foundation_type(dict) == dictionary_type() ? objc_send(dict, "objectForKey:", key) : NULL;
+}
+
+const void *error_create(const void *allocator, const void *domain, long code, const void *info)
+{
+    if (allocator || domain != &osstatus_string || info) return NULL;
+    unsigned providers = *(const uint32_t *)0x4ffffff8;
+    if ((providers & foundation_and_objc) != foundation_and_objc) return NULL;
+    const void *cls = FOUNDATION("_OBJC_CLASS_$_NSError");
+    if (!cls) return NULL;
+    const void *obj = objc_send(cls, "alloc");
+    return objc_send(obj, "initWithDomain:code:userInfo:", domain, code, NULL);
+}
+
+long error_code(const void *obj)
+{
+    if (foundation_type(obj) != error_type()) literal_unsupported();
+    return (long)objc_send(obj, "code");
+}
+
+const void *error_domain(const void *obj)
+{
+    if (foundation_type(obj) != error_type()) literal_unsupported();
+    return objc_send(obj, "domain");
 }
 
 extern const char number_class[] __attribute__((visibility("hidden")));
@@ -744,7 +770,7 @@ uint8_t url_copy_property(const struct slot *url, const struct literal *key,
 {
     uint8_t path[max_url_bytes + 1], directory;
     if (!value || !url_get_path(url, 0, path, sizeof path) || bundle_kind(path, &directory)) {
-        if (error) literal_unsupported(); /* No CFError objects yet. */
+        if (error) literal_unsupported(); /* No URL property error mapping. */
         return 0;
     }
     if (!key || key->isa != literal_class) literal_unsupported();

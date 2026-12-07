@@ -1240,6 +1240,29 @@ if [[ -n ${MBEDTLS_DIR:-} ]]; then
     "space> $bad_hash" 'darwin: process exit 9' 'space> halt')
   echo 'PASS: flags-zero metadata returns the signed identifier and CDHash, omits both for unsigned files and distinguishes wrong digests'
 
+  cp "$security/static-validity.macho" "$bundle/Contents/MacOS/Reader"
+  # Toggle the last signed byte in the partial fourth page, not a byte in the signature.
+  python3 - "$security/TestCode" "$bundle/Contents/Resources/ChangedCode" <<'PY'
+from pathlib import Path
+import sys
+code = bytearray(Path(sys.argv[1]).read_bytes())
+code[12879] ^= 1
+Path(sys.argv[2]).write_bytes(code)
+PY
+  changed="darwinrun cs changed $resources/ChangedCode"
+  unverified="darwinrun cs unverified $resources/TestCode"
+  unsigned="darwinrun cs unsigned $resources/authorization.macho"
+  wrong_status="darwinrun cs changed $resources/TestCode"
+  run_linked static-validity "$bundle" "$changed\n$wrong_status\n$unverified\n$unsigned\n" \
+    "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "39:$BUILD_DIR/security.bin" \
+    --bundle-resource TestCode --bundle-resource ChangedCode --bundle-resource authorization.macho
+  sed -n '/^space> darwinrun cs changed /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    "space> $changed" 'Security static validity: PASS' 'darwin: process exit 0' \
+    "space> $wrong_status" 'darwin: process exit 2' \
+    "space> $unverified" 'Security static validity: PASS' 'darwin: process exit 0' \
+    "space> $unsigned" 'Security static validity: PASS' 'darwin: process exit 0' 'space> halt')
+  echo 'PASS: thin-file checks distinguish changed, unverified and unsigned inputs with retained OSStatus errors and with NULL errors'
+
   cp "$security/key-import.macho" "$bundle/Contents/MacOS/Reader"
   cp "$security/dsa-public.pem" "$bundle/Contents/Resources/Pem"
   cp "$security/dsa-public.der" "$bundle/Contents/Resources/Der"
@@ -1261,7 +1284,7 @@ if [[ -n ${MBEDTLS_DIR:-} ]]; then
     "space> $malformed" 'Security key import malformed: PASS' 'darwin: process exit 0' 'space> halt')
   echo 'PASS: retained keys from PEM and DER export exact OpenSSL DER; wrong size, changed bytes and malformed input distinguished'
 else
-  echo 'SKIP: Security digest, authorization, code requirement, signing info and key import execution (set MBEDTLS_DIR); missing-provider refusal tested'
+  echo 'SKIP: Security digest, authorization, code requirement, signing info, static validity and key import execution (set MBEDTLS_DIR); missing-provider refusal tested'
 fi
 
 keys="$SPACE_DIR/fixtures/darwin-systemconfiguration/keys.macho"

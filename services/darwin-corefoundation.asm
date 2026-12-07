@@ -14,6 +14,8 @@ extern prefs_copy, prefs_set
 extern defaults_get, defaults_set, defaults_remove, defaults_bool
 extern dictionary_get, create_cstring, retain_non_slot, release_non_slot, type_non_slot
 global immortal_type, dictionary_type
+extern error_create, error_code, error_domain
+global error_type, osstatus_string
 global current_app_string
 extern cf_cstring_ptr, cf_copy_cstring
 extern url_from_ref, url_get_path, url_copy_property
@@ -71,11 +73,12 @@ dd value_export-$$, value_class-$$, value_meta_export-$$, value_meta-$$
 dd exception_type_export-$$, exception_type-$$
 dd dictionary_get_name-$$, dictionary_get_stub-$$, create_cstring_name-$$, create_cstring_stub-$$
 dd dictionary_type_name-$$, dictionary_type-$$
+dd error_create_name-$$, error_create_stub-$$, error_code_name-$$, error_code_stub-$$
+dd error_domain_name-$$, error_domain_stub-$$, error_type_name-$$, error_type-$$
+dd osstatus_name-$$, osstatus_ref-$$
 exports_end:
-dictionary_get_stub: jmp dictionary_get
-create_cstring_stub: jmp create_cstring
-times 0x267-($-$$) db 0            ; keep the following export targets fixed
-property_name: db '_CFURLCopyResourcePropertyForKey',0
+align 8, db 0
+osstatus_ref: dq osstatus_string
 cf_alias_name: db '_kCFURLIsAliasFileKey',0
 cf_directory_name: db '_kCFURLIsDirectoryKey',0
 alias_name: db '_NSURLIsAliasFileKey',0
@@ -167,10 +170,14 @@ CF_DATE_TYPE_ID equ 0x44415431
 CF_READ_STREAM_TYPE_ID equ 0x52445331
 OBJC_URL_TAG equ 0x48555231         ; HTTP and file NSURL references point to isa, unlike FSRef URLs
 CF_NUMBER_TYPE_ID equ 0x4e554d31
+CF_ERROR_TYPE_ID equ 0x45525231
 
 ; Compare identities without following caller pointers. SC's six strings
 ; exist only when its provider is mapped; the Booleans belong to this page.
 immortal_type:
+    lea rcx,[rel osstatus_string]
+    cmp rdi,rcx
+    je .string
     lea rcx,[rel current_app_string]
     cmp rdi,rcx
     je .string
@@ -542,6 +549,8 @@ number_meta_export: db '_OBJC_METACLASS_$_NSNumber',0
 number_type_name: db '_CFNumberGetTypeID',0
 uuid_bytes_name: db '_CFUUIDGetUUIDBytes',0
 value_meta_export: db '_OBJC_METACLASS_$_NSValue',0
+header_entry dictionary_get
+header_entry create_cstring
 times 0x918-($-$$) db 0            ; original NSData export names and following ABI
 data_export: db '_OBJC_CLASS_$_'
 data_name: db 'NSData',0
@@ -638,6 +647,25 @@ date_meta_export: db '_OBJC_METACLASS_$_NSDate',0
 date_create_name: db '_CFDateCreate',0
 date_seconds_name: db '_CFDateGetAbsoluteTime',0
 date_type_name: db '_CFDateGetTypeID',0
+; The directory grows at the start of page one. Use former private selector
+; space for its displaced names/trampolines; keep class and constant identities.
+property_name: db '_CFURLCopyResourcePropertyForKey',0
+error_create_name: db '_CFErrorCreate',0
+error_code_name: db '_CFErrorGetCode',0
+error_domain_name: db '_CFErrorGetDomain',0
+error_type_name: db '_CFErrorGetTypeID',0
+osstatus_name: db '_kCFErrorDomainOSStatus',0
+header_entry error_create
+header_entry error_code
+header_entry error_domain
+error_type:
+    mov eax,CF_ERROR_TYPE_ID
+    ret
+section .rodata
+align 8, db 0
+osstatus_string: dq literal_class, 0x7c8, osstatus_text, osstatus_end-osstatus_text-1
+osstatus_text: db 'NSOSStatusErrorDomain',0
+osstatus_end:
 past_sel: db 'distantPast',0
 future_sel: db 'distantFuture',0
 at_ref_sel: db 'dateWithTimeIntervalSinceReferenceDate:',0
@@ -646,6 +674,8 @@ since_date_sel: db 'timeIntervalSinceDate:',0
 since_ref_type: db 'd16@0:8',0
 since_date_type: db 'd24@0:8@16',0
 at_ref_type: db '@24@0:8d16',0
+section .provider
+times 0xc7a-($-$$) db 0
 date_type:
     mov eax,CF_DATE_TYPE_ID
     ret

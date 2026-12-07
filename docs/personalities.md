@@ -780,9 +780,16 @@ requirement before comparing the returned text with macOS `codesign -d -r-`.
 On Space and macOS it matched all 310 bytes for Spectacle and 308 for Sparkle,
 including the parentheses around the alternative certificate clauses. Changing
 one character in the expected certificate OU made the comparison fail on both.
-Lookup 109 stops at `_SecStaticCodeCheckValidityWithErrors`. Sparkle uses this
-call to validate code across architectures, optionally against the old app's
-requirement. Rendering the requirement does not establish that it is satisfied.
+Lookup 109 resolves `_SecStaticCodeCheckValidityWithErrors`. For thin files
+Space compares the signed pages with the selected CodeDirectory. On Space and
+macOS, changing the last byte of `TestCode`'s partial fourth page returns
+`errSecCSSignatureFailed`; the unsigned control returns `errSecCSUnsigned`.
+Both return an OSStatus-domain CFError on request. Intact pages alone do not
+establish trust: Space returns `errSecCSUnimplemented`, including for the two
+unchanged Spectacle release files. Bundle seals, CMS and requirement evaluation
+remain unsupported. Lookup 110 resolves `_SecStaticCodeCreateWithPath` and
+lookup 111 stops at `_SecTransformConnectTransforms`, which Sparkle uses to
+connect its input stream, digest and update-signature verifier.
 Spectacle does not reach app entry. Default packaging still refuses the signed framework.
 
 On Space and macOS 27.2, the same [SDK client](../fixtures/darwin-security/)

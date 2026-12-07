@@ -37,7 +37,7 @@ global request_class, mutable_request_class, get_method_string
 global center_class, notification_class
 extern center_default, center_init, center_add, center_remove, center_remove_all, center_post, center_post_plain
 extern center_retain, center_release, notice_retain, notice_release, notice_copy
-extern error_init, error_create, error_description
+extern error_init, error_create, error_description, error_retain, error_release
 extern exception_init, exception_create, exception_raise, exception_raise_format
 extern handle_open, handle_close, handle_write, handle_retain, handle_release
 extern pipe_create, pipe_init, pipe_reader, pipe_writer, pipe_retain, pipe_release
@@ -816,9 +816,9 @@ error_methods: dd 24, 8
     dq code_sel, code_type, error_code
     dq info_sel, object_type, error_info
     dq message_sel, object_type, error_description
-    dq zone_copy_sel, zone_type, string_self
-    dq retain_sel, object_type, string_self
-    dq release_sel, void_type, string_self
+    dq zone_copy_sel, zone_type, error_retain
+    dq retain_sel, object_type, error_retain
+    dq release_sel, void_type, error_release
 error_class_methods: dd 24, 1
     dq make_error_sel, make_error_type, error_create
 init_error_sel: db 'initWithDomain:code:userInfo:',0
@@ -1105,8 +1105,11 @@ foundation_class xml_error, 40, xml_error_methods, 0, error_class, error_meta, 4
 section .rodata
 xml_error_name: db 'SpaceXMLDocumentError',0
 align 8, db 0
-xml_error_methods: dd 24, 1
+xml_error_methods: dd 24, 4
     dq message_sel, object_type, exception_get_name
+    dq zone_copy_sel, zone_type, string_self
+    dq retain_sel, object_type, string_self
+    dq release_sel, void_type, string_self
 xml_error_domain: dq string_class, xml_error_name
 %macro xml_failure 3
 align 8, db 0

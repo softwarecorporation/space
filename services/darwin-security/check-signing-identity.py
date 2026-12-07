@@ -12,8 +12,13 @@ reader = c.CFUNCTYPE(c.c_int, c.c_int, u32, c.c_void_p, u32)
 lib = c.CDLL(str(Path(sys.argv[1]).resolve()))
 parse = lib.signing_identity_read
 parse.argtypes = c.c_int, u32, reader, c.c_void_p, u32
-span = lib.signing_cdhash_span
-span.argtypes = c.c_int, u32, reader, c.POINTER(u32), c.POINTER(u32), c.POINTER(c.c_uint8)
+class Directory(c.Structure):
+    _fields_ = [(k, u32) for k in ('offset', 'length', 'hashes', 'limit', 'signature_start')] + [
+        (k, c.c_uint8) for k in ('type', 'width', 'page_shift')]
+
+
+select = lib.signing_directory_read
+select.argtypes = c.c_int, u32, reader, c.POINTER(Directory)
 unsupported, unsigned, unreadable = -67072, -67062, -67060
 bad_macho, bad_signature, small_buffer = -67049, -67045, -25301
 
@@ -78,12 +83,14 @@ for entries, status in [(((0, primary), (4096, sha256)), 0),
         c.memmove(out, blob[off:off + size], size)
         return 1
 
-    off, length, kind = u32(0), u32(0), c.c_uint8(0)
-    assert span(7, len(blob), read, c.byref(off), c.byref(length), c.byref(kind)) == status
+    cd = Directory()
+    assert select(7, len(blob), read, c.byref(cd)) == status
     if status == 0:
-        assert kind.value == 2 and blob[off.value:off.value + length.value] == sha256
+        assert cd.type == 2 and blob[cd.offset:cd.offset + cd.length] == sha256
+        assert cd.limit == cd.signature_start == 48 and cd.width == 32 and cd.page_shift == 12
+        assert cd.hashes == cd.offset + len(sha256) - cd.width
     else:
-        assert (off.value, length.value, kind.value) == (0, 0, 0)
+        assert bytes(cd) == bytes(Directory())
 
 valid = image((4096, directory(b'alternate\0')), (0, primary))
 calls = check(valid, 0, b'primary', cap=8)

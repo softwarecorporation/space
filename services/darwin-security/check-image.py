@@ -45,6 +45,7 @@ assert security.keys() == {"_SecDigestTransformCreate", "_SecDigestTransformGetT
                            "_AuthorizationCreate", "_AuthorizationCopyRights", "_AuthorizationFree",
                            "_AuthorizationFreeItemSet", "_AuthorizationExecuteWithPrivileges",
                            "_SecStaticCodeCreateWithPath", "_SecStaticCodeGetTypeID",
+                           "_SecStaticCodeCheckValidityWithErrors",
                            "_SecCodeCopyDesignatedRequirement", "_SecRequirementGetTypeID", "_SecRequirementCopyData",
                            "_SecRequirementCopyString",
                            "_SecCodeCopySigningInformation", "_kSecCodeInfoIdentifier", "_kSecCodeInfoMainExecutable", "_kSecCodeInfoUnique",

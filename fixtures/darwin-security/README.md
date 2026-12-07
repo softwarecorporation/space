@@ -187,6 +187,25 @@ darwinrun cs unsigned /Applications/Inspector.app/Contents/Resources/Unsigned
 halt
 ```
 
+## Static validity errors
+
+`static-validity.macho MODE PATH` tests Space's thin-file profile, not macOS
+trust policy. `PATH` is an absolute path to a selected immutable resource.
+The guest gate exercises these inputs without executing them:
+
+| Mode | File | Expected `OSStatus` |
+| --- | --- | ---: |
+| `changed` | `TestCode` with the last byte of the final partial code page flipped (offset 12879), signature untouched | `-67061` |
+| `unsigned` | `authorization.macho` | `-67062` |
+| `unverified` | Unmodified `TestCode`: code pages match, remaining signature unverified | `-67072` |
+
+Each mode calls `SecStaticCodeCheckValidityWithErrors` with flags zero and one
+(`kSecCSCheckAllArchitectures`), with and without a CFError output. The client
+checks the retained error's code and `NSOSStatusErrorDomain` after it releases
+the static code and drains the autorelease pool. No mode expects success from
+Security. An exit of 0 means the client observed the expected failure, not
+that the file is trusted. Running `changed` on unmodified `TestCode` must exit 2.
+
 ## DSA public-key import and export
 
 `key-import.macho valid INPUT BLOCK_BYTES EXPECTED_DER` reads an absolute file
@@ -255,10 +274,11 @@ llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/authorization.macho"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/code-requirement.macho"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/signing-info.macho"
+llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/static-validity.macho"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/key-import.macho"
 ```
 
-The rebuild compares all five x86_64 PIEs byte-for-byte against the fixtures:
+The rebuild compares all six x86_64 PIEs byte-for-byte against the fixtures:
 
 | Binary | Bytes | SHA-256 |
 | --- | ---: | --- |
@@ -266,6 +286,7 @@ The rebuild compares all five x86_64 PIEs byte-for-byte against the fixtures:
 | `authorization.macho` | 12,880 | `a1cb6999995c577e6abc40b2f1031ff6945930cac90ab57fa18b2eedf9a035de` |
 | `code-requirement.macho` | 18,504 | `775f408ae9a549017b63fa25882e6f03d03bd9a259cccd0f38b6c64c45296f74` |
 | `signing-info.macho` | 18,552 | `b2db60c5fea7f13672c66e2292f49d482de5be843efc34df11dfedd5abede639` |
+| `static-validity.macho` | 13,800 | `3ea097127b0ed82ff50c4185a44f3a7dbe6b9625a9338031cfe698b7f7fe127a` |
 | `key-import.macho` | 13,680 | `fd8667e8d5ac4e4b2458eb1a8b946bb6b0f3fdc58495e534eaa68c1dd07685ad` |
 
 Digest client's imports:
