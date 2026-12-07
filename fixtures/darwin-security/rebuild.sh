@@ -18,10 +18,12 @@ ld64.lld-19 -arch x86_64 -pie -platform_version macos 10.12 10.12 -syslibroot "$
     "$out/authorization.o" -framework Security -lSystem -o "$out/authorization.macho"
 cmp "$out/authorization.macho" "$here/authorization.macho"
 
-clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -O2 -Wall -Wextra -Werror \
-    -fno-stack-protector -fno-objc-arc -fno-objc-convert-messages-to-runtime-calls \
-    -c "$here/code-requirement.m" -o "$out/code-requirement.o"
-ld64.lld-19 -arch x86_64 -pie -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
-    "$out/code-requirement.o" -framework Security -framework CoreFoundation -framework Foundation \
-    -lobjc -lSystem -o "$out/code-requirement.macho"
-cmp "$out/code-requirement.macho" "$here/code-requirement.macho"
+for client in code-requirement signing-info; do
+    clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -O2 -Wall -Wextra -Werror \
+        -fno-stack-protector -fno-objc-arc -fno-objc-convert-messages-to-runtime-calls \
+        -c "$here/$client.m" -o "$out/$client.o"
+    ld64.lld-19 -arch x86_64 -pie -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
+        "$out/$client.o" -framework Security -framework CoreFoundation -framework Foundation \
+        -lobjc -lSystem -o "$out/$client.macho"
+    cmp "$out/$client.macho" "$here/$client.macho"
+done

@@ -105,6 +105,60 @@ introduces literal requirement source rather than a path to a requirement file.
 For a comparison control, append one byte to a copy of `TestDR`: the
 same signed invocation with that file must exit 8 without a success marker.
 
+## Signing information (flags zero)
+
+`signing-info.macho signed PATH IDENTIFIER` checks `SecCodeCopySigningInformation`
+with `kSecCSDefaultFlags` (zero). After releasing the static code, the client
+checks the dictionary type and ownership, then looks up its entries through
+`CFDictionaryGetValue` and `NSDictionary`'s `objectForKey:`. It checks
+that `kSecCodeInfoMainExecutable` is a file URL whose path matches `PATH` and
+that `kSecCodeInfoIdentifier` matches `IDENTIFIER` byte for byte. In `unsigned
+PATH` mode the call must still succeed and return the file URL, but the
+identifier lookup must return `nil`. Neither mode validates a signature or
+executes the input. Use absolute paths to regular files, not bundle directories.
+
+The guest gate uses `TestCode` with `org.space.RequirementProbe` (exit 0),
+then the same file with `org.space.RequirementProbX` (exit 5, no success line),
+then unsigned `authorization.macho` (exit 0). Exit 2 means the information call
+failed or returned no dictionary; exit 3 means the URL was absent or wrong.
+
+### Run against two release binaries
+
+From the repo root, set `SPECTACLE_APP` to `Spectacle.app` from the unpacked
+[Spectacle 1.2 release](https://github.com/eczarny/spectacle/releases/tag/1.2).
+Export `MBEDTLS_DIR` pointing to the pinned Mbed TLS checkout. Use Bash:
+
+```bash
+set -euo pipefail
+work="$PWD/.amp/in/orb-backup/signing-info-client"
+app="$work/Inspector.app/Contents"
+mkdir -p "$app/MacOS" "$app/Resources"
+printf '%s\n' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Probe</string></dict></plist>' > "$app/Info.plist"
+cp fixtures/darwin-security/signing-info.macho "$app/MacOS/Probe"
+cp "$SPECTACLE_APP/Contents/MacOS/Spectacle" "$app/Resources/App"
+cp "$SPECTACLE_APP/Contents/Frameworks/Sparkle.framework/Versions/A/Sparkle" "$app/Resources/Fw"
+cp fixtures/darwin-security/authorization.macho "$app/Resources/Unsigned"
+source scripts/darwin-providers.sh
+build_darwin_providers "$work"
+kernel=$(IN="$PWD/../inauguration/in-cli/target/release/in" bash scripts/select-kernel.sh "$work")
+python3 scripts/pack-sci-image.py "$kernel" "$work/real.bin" "20:$work/Inspector.app" \
+  "21:$work/libsystem.bin" "23:$work/foundation.bin" "24:$work/libobjc.bin" \
+  "29:$work/corefoundation.bin" "39:$work/security.bin" \
+  --bundle-resource App --bundle-resource Fw --bundle-resource Unsigned
+qemu-system-x86_64 -cpu Nehalem -kernel "$work/real.bin" -m 512M -no-reboot -display none -monitor none -serial stdio
+```
+
+At `space>` enter these commands. Expect exits **0, 0, 5, 0**, respectively;
+the third invocation deliberately changes just the last byte of the identifier.
+
+```text
+darwinrun cs signed /Applications/Inspector.app/Contents/Resources/App com.divisiblebyzero.Spectacle
+darwinrun cs signed /Applications/Inspector.app/Contents/Resources/Fw org.sparkle-project.Sparkle
+darwinrun cs signed /Applications/Inspector.app/Contents/Resources/App com.divisiblebyzero.SpectaclX
+darwinrun cs unsigned /Applications/Inspector.app/Contents/Resources/Unsigned
+halt
+```
+
 ## Rebuild
 
 Use Clang/LLD 19.1.7 and the [macOS 10.12 sparse SDK checkout](../darwin-appkit/README.md#rebuild-and-inspect)
@@ -116,15 +170,17 @@ bash fixtures/darwin-security/rebuild.sh "$work/apple-sdks/MacOSX10.12.sdk" "$wo
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/digest.macho"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/authorization.macho"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/code-requirement.macho"
+llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/signing-info.macho"
 ```
 
-The rebuild compares all three x86_64 PIEs byte-for-byte against the fixtures:
+The rebuild compares all four x86_64 PIEs byte-for-byte against the fixtures:
 
 | Binary | Bytes | SHA-256 |
 | --- | ---: | --- |
 | `digest.macho` | 13,632 | `6d3ae3d27d896bd0b2ab06d9b6a50f66309e279cc84b8bcde2856b8777a55439` |
 | `authorization.macho` | 12,880 | `a1cb6999995c577e6abc40b2f1031ff6945930cac90ab57fa18b2eedf9a035de` |
 | `code-requirement.macho` | 14,144 | `94392f7fd2f8c63ad00da4327abb373103a0ac9eb6adfac91204f69b9b5b6ba9` |
+| `signing-info.macho` | 14,184 | `f9557db2b323135c06b260f1e19c1b4796c60941c3eb483ef9b4e3251098d7c8` |
 
 Digest client's imports:
 

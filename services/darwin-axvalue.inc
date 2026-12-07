@@ -18,7 +18,7 @@ CF_ARRAY_CAP  equ (AX_SLOT_SIZE-AX_DATA)/8
 CF_URL_TYPE_ID equ 0x55524c31
 CF_UUID_TYPE_ID equ 0x55554931
 SEC_DIGEST_TYPE_ID equ 0x53445431   ; Security digest transform owns inline state, no child refs
-SEC_STATIC_CODE_ID equ 0x53435331   ; owns its designated requirement, if present
+SEC_STATIC_CODE_ID equ 0x53435331   ; owns the URL of its immutable guest file
 SEC_REQUIREMENT_ID equ 0x53525131   ; owns the immutable requirement data
 
 ; Check the entire pointer and exact slot boundary *before* reading its header.

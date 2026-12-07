@@ -1071,19 +1071,27 @@ static void dictionary_put(struct dictionary *d, const void *object, const void 
     }
 }
 
-struct dictionary *dictionary_create(const void *cls, const void *sel, const void *const *objects,
-                                     const void *const *keys, size_t count)
+struct dictionary *dictionary_init(struct dictionary *dict, const void *sel, const void *const *objects,
+                                   const void *const *keys, size_t count)
 {
     (void)sel;
-    if ((cls != dict_class && cls != mutable_dict_class) || (count && (!objects || !keys)) ||
-        (cls == mutable_dict_class && count > mutable_dict_capacity)) foundation_unsupported();
-    struct dictionary *dict = (void *)foundation_send(cls, alloc_sel);
-    if (!dict || !count) return dict;
+    if (!dict) return NULL;
     dictionary_enter(dict);
-    if (cls == dict_class && !(dict->pairs = dictionary_storage(count))) return NULL;
+    if (dict->pairs || dict->count || (count && (!objects || !keys)) ||
+        (dict->isa == mutable_dict_class && count > mutable_dict_capacity)) foundation_unsupported();
+    if (count && dict->isa == dict_class && !(dict->pairs = dictionary_storage(count))) {
+        dict->isa = NULL;
+        return NULL;
+    }
     for (size_t i = 0; i < count; ++i) dictionary_put(dict, objects[i], keys[i], 0); /* first equal key wins */
     dict->busy = 0;
     return dict;
+}
+
+struct dictionary *dictionary_create(const void *cls, const void *sel, const void *const *objects,
+                                     const void *const *keys, size_t count)
+{
+    return dictionary_init((void *)foundation_send(cls, alloc_sel), sel, objects, keys, count);
 }
 
 struct dictionary *dictionary_empty(const void *cls, const void *sel)

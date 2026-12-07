@@ -756,8 +756,16 @@ Space and macOS 27.2: both accept an NSException subclass and reject an
 unrelated NSObject. This does not execute an `@catch` handler or unwind a stack.
 Lookups 102 and 103 resolve the `NSObject` and `NSWindowController` metaclasses.
 Lookup 104 resolves `_SecCodeCopyDesignatedRequirement` from Security (ordinal 7).
-Lookup 105 stops at `_SecCodeCopySigningInformation`, imported by Sparkle's
-`+[SUCodeSigningVerifier logSigningInfoForCode:label:]`.
+Lookup 105 resolves `_SecCodeCopySigningInformation`. With default flags the
+same SDK client on Space and macOS 27.2 reads `com.divisiblebyzero.Spectacle`
+and `org.sparkle-project.Sparkle` from the two release files. The unsigned
+control returns its executable URL without an identifier. Foundation owns the
+dictionary: CoreFoundation lookup, retain and release use that same object.
+This slice returns the file URL and primary CodeDirectory's ASCII identifier;
+it does not evaluate trust, import certificates or return the extended fields
+requested by Sparkle's logging call (flags `0x1e`, refused on Space).
+Lookup 106 resolves `_SecDigestTransformCreate`. Lookup 107 stops at
+`_SecItemImport`, called by `-[SUDSAVerifier initWithPublicKeyData:]`.
 Spectacle does not reach app entry. Default packaging still refuses the signed framework.
 
 On Space and macOS 27.2, the same [SDK client](../fixtures/darwin-security/)

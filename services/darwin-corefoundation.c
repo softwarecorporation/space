@@ -218,6 +218,47 @@ extern const void *retain(const void *value);
 extern unsigned long type_id(const void *value);
 extern void release(const void *value);
 
+/* Foundation owns the pair array and refcount. Recognize its dictionaries only
+ * inside libobjc's allocated instance arena, never by dereferencing arbitrary
+ * CF references. Borrow the same objectForKey: and retain/release methods. */
+static int foundation_dictionary(const void *obj)
+{
+    uintptr_t base = 0x50005000, off = (uintptr_t)obj - base;
+    const unsigned needed = (1u << 2) | (1u << 3);
+    if (off < 32 || off > 4096 - 40 || (off & 15) ||
+        (*(const uint32_t *)0x4ffffff8 & needed) != needed) return 0;
+    unsigned used = *(uint32_t *)(base + 16);
+    if (used > 4096 || off + 40 > used) return 0;
+    const void *isa = *(const void *const *)obj;
+    const char *foundation = (const char *)0x50002000;
+    return isa && (isa == provider_lookup(foundation, "_OBJC_CLASS_$_NSDictionary", sizeof "_OBJC_CLASS_$_NSDictionary") ||
+                   isa == provider_lookup(foundation, "_OBJC_CLASS_$_NSMutableDictionary", sizeof "_OBJC_CLASS_$_NSMutableDictionary"));
+}
+
+extern unsigned long immortal_type(const void *);
+extern unsigned long dictionary_type(void);
+static const void *(*const objc_send)(const void *, const char *, ...) = (void *)0x50003ff0;
+
+unsigned long type_non_slot(const void *obj)
+{
+    return foundation_dictionary(obj) ? dictionary_type() : immortal_type(obj);
+}
+
+const void *retain_non_slot(const void *obj)
+{
+    return foundation_dictionary(obj) ? objc_send(obj, "retain") : immortal_type(obj) ? obj : NULL;
+}
+
+void release_non_slot(const void *obj)
+{
+    if (foundation_dictionary(obj)) objc_send(obj, "release");
+}
+
+const void *dictionary_get(const void *dict, const void *key)
+{
+    return key && foundation_dictionary(dict) ? objc_send(dict, "objectForKey:", key) : NULL;
+}
+
 extern const char number_class[] __attribute__((visibility("hidden")));
 extern __attribute__((visibility("hidden"))) const char value_class[], nonretained_class[];
 
@@ -424,7 +465,7 @@ static const uint8_t *url_source(const void *cls, const void *source, size_t *le
     return bytes;
 }
 
-static const struct inline_string *url_text(const uint8_t *bytes, size_t n)
+static const struct inline_string *ascii_text(const uint8_t *bytes, size_t n)
 {
     struct slot *text = take_slot(string_tag);
     if (!text) return NULL;
@@ -445,8 +486,8 @@ static struct objc_url *make_url(const uint8_t *absolute, size_t n, const uint8_
 {
     struct slot *url = take_slot(objc_url_tag);
     if (!url) return NULL;
-    url->url = (struct objc_url){url_class, url_text(absolute, n), NULL};
-    if (!url->url.absolute || (path && !(url->url.file_path = url_text(path, path_len)))) {
+    url->url = (struct objc_url){url_class, ascii_text(absolute, n), NULL};
+    if (!url->url.absolute || (path && !(url->url.file_path = ascii_text(path, path_len)))) {
         release(url->url.absolute);
         url->refs = 0;
         return NULL;
@@ -814,6 +855,16 @@ static size_t encode(const struct literal *s, uint8_t *buf, size_t cap)
 }
 
 enum { cf_ascii = 0x0600, cf_utf8 = 0x08000100 };
+
+const void *create_cstring(const void *allocator, const uint8_t *bytes, uint32_t encoding)
+{
+    if (allocator || !bytes || (encoding != cf_ascii && encoding != cf_utf8)) return NULL;
+    size_t n = 0;
+    while (n <= max_url_bytes && bytes[n]) {
+        if (bytes[n++] > 127) return NULL; /* owned strings currently store ASCII */
+    }
+    return n <= max_url_bytes ? ascii_text(bytes, n) : NULL;
+}
 
 const char *cf_cstring_ptr(const struct literal *s, uint32_t encoding)
 {

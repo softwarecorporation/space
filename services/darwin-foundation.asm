@@ -15,7 +15,7 @@ extern string_from_utf8
 extern provider_image_size, charset_member
 extern charset_from_string, charset_builtin, charset_union, charset_invert, string_trim, string_unit
 global charset_class, mutable_charset_class
-extern dictionary_create, dictionary_empty, dictionary_lookup, dictionary_init_from
+extern dictionary_create, dictionary_empty, dictionary_lookup, dictionary_init_from, dictionary_init
 extern dictionary_copy, dictionary_retain, dictionary_release
 extern mutable_dict_set, mutable_dict_remove, mutable_dict_subscript
 extern mutable_array_create, mutable_array_add, mutable_array_remove, owned_array_retain, owned_array_release
@@ -834,11 +834,12 @@ mutable_dict_methods: dd 24, 3
     dq set_key_sel, set_key_type, mutable_dict_set
     dq set_subscript_sel, set_key_type, mutable_dict_subscript
     dq remove_key_sel, set_object_type, mutable_dict_remove
-dict_methods: dd 24, 7
+dict_methods: dd 24, 8
     dq count_sel, length_type, array_count
     dq lookup_sel, lookup_type, dictionary_lookup
     dq subscript_sel, lookup_type, dictionary_lookup
     dq init_dict_sel, lookup_type, dictionary_init_from
+    dq init_pairs_sel, make_dict_type, dictionary_init
     dq zone_copy_sel, zone_type, dictionary_copy
     dq retain_sel, object_type, dictionary_retain
     dq release_sel, void_type, dictionary_release
@@ -852,6 +853,7 @@ set_key_type: db 'v32@0:8@16@24',0
 set_subscript_sel: db 'setObject:forKeyedSubscript:',0
 remove_key_sel: db 'removeObjectForKey:',0
 make_dict_sel: db 'dictionaryWithObjects:forKeys:count:',0
+init_pairs_sel: db 'initWithObjects:forKeys:count:',0
 make_dict_type: db '@40@0:8^@16^@24Q32',0
 lookup_sel: db 'objectForKey:',0
 subscript_sel: db 'objectForKeyedSubscript:',0

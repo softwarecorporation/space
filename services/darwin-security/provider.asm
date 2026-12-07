@@ -24,6 +24,9 @@ exports:
     entry SecCodeCopyDesignatedRequirement
     entry SecRequirementGetTypeID
     entry SecRequirementCopyData
+    entry SecCodeCopySigningInformation
+    entry kSecCodeInfoIdentifier
+    entry kSecCodeInfoMainExecutable
 exports_end:
 
 %macro function 1
@@ -45,6 +48,7 @@ function SecStaticCodeGetTypeID
 function SecCodeCopyDesignatedRequirement
 function SecRequirementGetTypeID
 function SecRequirementCopyData
+function SecCodeCopySigningInformation
 
 ; Darwin imports the address of a CFStringRef variable, not its value.
 %macro string_constant 2
@@ -58,6 +62,13 @@ function SecRequirementCopyData
 %endmacro
 string_constant kSecDigestSHA1, 'SHA1 Digest'
 string_constant kSecTransformInputAttributeName, 'INPUT'
+string_constant kSecCodeInfoIdentifier, 'identifier'
+string_constant kSecCodeInfoMainExecutable, 'main-executable'
+
+; libobjc accepts selectors in the mapped provider header, not the Security body.
+global alloc_sel, init_pairs_sel
+alloc_sel: db 'alloc',0
+init_pairs_sel: db 'initWithObjects:forKeys:count:',0
 
 section .license progbits alloc noexec nowrite
 db 'SHA-1 implementation: Copyright The Mbed TLS Contributors; used under Apache-2.0.', 0

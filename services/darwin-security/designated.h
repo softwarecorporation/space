@@ -10,4 +10,11 @@ int designated_read(int fd, uint32_t size,
                     int (*read_at)(int fd, uint32_t off, void *out, uint32_t n),
                     uint8_t *out, uint32_t cap, uint32_t *n);
 
+/* Copies the primary CodeDirectory identifier (1..255 bytes plus NUL), or
+   leaves identifier unchanged on error. Same stable-file callback as above.
+   The identifier is unverified metadata, not evidence of signer or trust. */
+int signing_identity_read(int fd, uint32_t size,
+                          int (*read_at)(int fd, uint32_t off, void *out, uint32_t n),
+                          char *identifier, uint32_t capacity);
+
 #endif

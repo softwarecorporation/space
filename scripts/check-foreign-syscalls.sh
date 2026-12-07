@@ -1219,8 +1219,21 @@ if [[ -n ${MBEDTLS_DIR:-} ]]; then
     'Security code requirement unsigned: PASS' 'darwin: process exit 0' \
     'Security code requirement missing: PASS' 'darwin: process exit 0')
   echo 'PASS: copied designated requirement matches csreq bytes; unsigned file and unselected sibling return no requirement'
+
+  cp "$security/signing-info.macho" "$bundle/Contents/MacOS/Reader"
+  good_id="darwinrun cs signed $resources/TestCode org.space.RequirementProbe"
+  bad_id="darwinrun cs signed $resources/TestCode org.space.RequirementProbX"
+  unsigned_info="darwinrun cs unsigned $resources/authorization.macho"
+  run_linked signing-info "$bundle" "$good_id\n$bad_id\n$unsigned_info\n" \
+    "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "39:$BUILD_DIR/security.bin" \
+    --bundle-resource TestCode --bundle-resource authorization.macho
+  sed -n '/^space> darwinrun cs signed /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    "space> $good_id" 'Security signing info signed: PASS' 'darwin: process exit 0' \
+    "space> $bad_id" 'darwin: process exit 5' \
+    "space> $unsigned_info" 'Security signing info unsigned: PASS' 'darwin: process exit 0' 'space> halt')
+  echo 'PASS: flags-zero signing info identifies the signed file, omits the identifier for unsigned code and returns both executable URLs'
 else
-  echo 'SKIP: Security digest, authorization and code requirement execution (set MBEDTLS_DIR); missing-provider refusal tested'
+  echo 'SKIP: Security digest, authorization, code requirement and signing info execution (set MBEDTLS_DIR); missing-provider refusal tested'
 fi
 
 keys="$SPACE_DIR/fixtures/darwin-systemconfiguration/keys.macho"

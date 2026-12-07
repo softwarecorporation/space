@@ -12,6 +12,8 @@ extern box_object, unbox_object, box_equal, box_retain, box_release
 global value_class, nonretained_class
 extern prefs_copy, prefs_set
 extern defaults_get, defaults_set, defaults_remove, defaults_bool
+extern dictionary_get, create_cstring, retain_non_slot, release_non_slot, type_non_slot
+global immortal_type, dictionary_type
 global current_app_string
 extern cf_cstring_ptr, cf_copy_cstring
 extern url_from_ref, url_get_path, url_copy_property
@@ -67,10 +69,12 @@ dd defaults_export-$$, defaults_class-$$, defaults_meta_export-$$, defaults_meta
 dd app_scope_name-$$, app_scope_ref-$$
 dd value_export-$$, value_class-$$, value_meta_export-$$, value_meta-$$
 dd exception_type_export-$$, exception_type-$$
+dd dictionary_get_name-$$, dictionary_get_stub-$$, create_cstring_name-$$, create_cstring_stub-$$
+dd dictionary_type_name-$$, dictionary_type-$$
 exports_end:
-uuid_type_name: db '_CFUUIDGetTypeID',0
-times 0x257-($-$$) db 0            ; keep the following export targets fixed
-url_type_name: db '_CFURLGetTypeID',0
+dictionary_get_stub: jmp dictionary_get
+create_cstring_stub: jmp create_cstring
+times 0x267-($-$$) db 0            ; keep the following export targets fixed
 property_name: db '_CFURLCopyResourcePropertyForKey',0
 cf_alias_name: db '_kCFURLIsAliasFileKey',0
 cf_directory_name: db '_kCFURLIsDirectoryKey',0
@@ -241,14 +245,15 @@ ref_tag:
 
 section .provider
 retain:
+    jmp retain_object
+dictionary_get_name: db '_CFDictionaryGetValue',0
+url_type_name: db '_CFURLGetTypeID',0
+section .text
+retain_object:
     call ref_tag
     test eax,eax
     jnz .slot
-    call immortal_type
-    test eax,eax
-    jz .done
-    mov rax,rdi                     ; immortal object, no count to update
-    ret
+    jmp retain_non_slot
 .slot:
     cmp qword [rdx+AX_REFS],-1
     je .overflow
@@ -260,6 +265,7 @@ retain:
     xor eax,eax                     ; cannot acquire another reference
     ret
 
+section .provider
 release:
     jmp release_slot
 section .text
@@ -268,7 +274,7 @@ release_slot:
     call ref_tag
     pop rdi
     test eax,eax
-    jz .done
+    jz release_non_slot
     dec qword [rdx+AX_REFS]         ; zero also returns the slot to the pool
     jnz .done
     cmp eax,SEC_STATIC_CODE_ID
@@ -309,9 +315,13 @@ release_slot:
 
 section .provider
 type_id:
+    jmp object_type_id
+uuid_type_name: db '_CFUUIDGetTypeID',0
+section .text
+object_type_id:
     call ref_tag
     test eax,eax
-    jz immortal_type
+    jz type_non_slot
     cmp eax,OBJC_URL_TAG
     je url_type
     cmp eax,AX_LAST_TYPE
@@ -320,6 +330,7 @@ type_id:
 .done:
     ret
 
+section .provider
 array_type:
     mov eax,CF_ARRAY_TYPE_ID
     ret
@@ -334,6 +345,10 @@ uuid_type:
 
 ; Darwin x86_64 returns the two eightbytes of CFUUIDBytes in rax and rdx.
 uuid_bytes:
+    jmp get_uuid_bytes
+create_cstring_name: db '_CFStringCreateWithCString',0
+section .text
+get_uuid_bytes:
     call cf_slot_tag
     cmp eax,CF_UUID_TYPE_ID
     jne literal_unsupported
@@ -341,7 +356,12 @@ uuid_bytes:
     mov rdx,[rdi+AX_DATA+8]
     ret
 
+section .provider
 array_at:
+    jmp get_array_value
+dictionary_type_name: db '_CFDictionaryGetTypeID',0
+section .text
+get_array_value:
     call cf_slot_tag
     cmp eax,CF_ARRAY_TYPE_ID
     jne data_invalid
@@ -351,7 +371,14 @@ array_at:
     mov rax,[rdi+AX_DATA+rsi*8]
     ret
 
+section .provider
 data_ptr:
+    jmp get_data_bytes
+dictionary_type:
+    mov eax,0x43464d31              ; CFDictionary type ID
+    ret
+section .text
+get_data_bytes:
     call ref_tag
     cmp eax,CF_DATA_TYPE_ID
     jne data_invalid
@@ -362,6 +389,7 @@ data_ptr:
 .done:
     ret
 
+section .provider
 data_len:
     call ref_tag
     cmp eax,CF_DATA_TYPE_ID
@@ -384,6 +412,7 @@ data_type_id:
     ret
 
 ; Clang's __cfstring objects bind their isa directly to this class.
+times 0x668-($-$$) db 0
 align 8, db 0
 literal_class: dq literal_meta, DARWIN_STRING_CLASS, 0, 0, literal_ro
 literal_meta: dq DARWIN_ROOT_META, DARWIN_STRING_META, 0, 0, literal_meta_ro

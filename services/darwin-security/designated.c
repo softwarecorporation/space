@@ -57,13 +57,14 @@ static int signature_command(struct file f, uint32_t size, struct span *sig)
 }
 
 #define EMBEDDED_SIGNATURE 0xfade0cc0u
+#define CODE_DIRECTORY     0xfade0c02u
 #define REQUIREMENTS       0xfade0c01u
 #define REQUIREMENT        0xfade0c00u
 
 /* CCSuperBlob indexes need not be sorted or aligned. Check even the entries
    we skip; a second slot or an overlapping child makes selection ambiguous. */
 static int find_child(struct file f, struct span parent, uint32_t magic,
-                      uint32_t wanted, struct span *child)
+                      uint32_t wanted, uint32_t child_magic, struct span *child)
 {
     struct { uint32_t type, start, end; } seen[max_entries];
     uint8_t h[12];
@@ -92,7 +93,7 @@ static int find_child(struct file f, struct span parent, uint32_t magic,
         seen[i].start = start;
         seen[i].end = start + len;
         if (type == wanted) {
-            if (magic == EMBEDDED_SIGNATURE && tag != REQUIREMENTS) return bad_signature;
+            if (tag != child_magic) return malformed;
             *child = (struct span){parent.off + start, len};
         }
     }
@@ -179,8 +180,8 @@ int designated_read(int fd, uint32_t size, int (*read_at)(int, uint32_t, void *,
     struct file f = {fd, read_at};
     struct span sig = {0}, reqs = {0}, dr = {0};
     int status = signature_command(f, size, &sig);
-    if (!status) status = find_child(f, sig, EMBEDDED_SIGNATURE, 2, &reqs);
-    if (!status) status = find_child(f, reqs, REQUIREMENTS, 3, &dr);
+    if (!status) status = find_child(f, sig, EMBEDDED_SIGNATURE, 2, REQUIREMENTS, &reqs);
+    if (!status) status = find_child(f, reqs, REQUIREMENTS, 3, REQUIREMENT, &dr);
     if (status) return status;
     if (dr.len > max_requirement) return unsupported;
     if (dr.len > cap) return small_buffer;
@@ -190,4 +191,67 @@ int designated_read(int fd, uint32_t size, int (*read_at)(int, uint32_t, void *,
     status = expression((struct cursor){out + 12, dr.len - 12});
     if (!status) *n = dr.len;
     return status;
+}
+
+int signing_identity_read(int fd, uint32_t size, int (*read_at)(int, uint32_t, void *, uint32_t),
+                          char *identifier, uint32_t capacity)
+{
+    if (!identifier || !read_at) return missing_arg;
+    struct file f = {fd, read_at};
+    struct span sig = {0}, cd = {0};
+    int status = signature_command(f, size, &sig);
+    if (!status) status = find_child(f, sig, EMBEDDED_SIGNATURE, 0, CODE_DIRECTORY, &cd);
+    if (status) return status;
+
+    /* Fixed header lengths from Apple's CS_CodeDirectory. Newer headers
+       can add variable regions; don't mistake one of them for an identifier. */
+    uint8_t h[52];
+    if (cd.len < 44) return bad_signature;
+    if (!read_at(fd, cd.off, h, 44)) return unreadable;
+    uint32_t header;
+    switch (be(h + 8)) {
+    case 0x20001: header = 44; break;
+    case 0x20100: header = 48; break;
+    case 0x20200: header = 52; break;
+    case 0x20300: header = 64; break;
+    case 0x20400: header = 88; break;
+    default: return unsupported;
+    }
+    if (cd.len < header) return bad_signature;
+    uint32_t extra = header < sizeof h ? header - 44 : sizeof h - 44;
+    if (extra && !read_at(fd, cd.off + 44, h + 44, extra)) return unreadable;
+    if (header >= 48 && be(h + 44)) return unsupported; /* scatter vector */
+
+    /* hashOffset points at code slot zero. Special slots precede it. */
+    uint32_t hash = be(h + 16), id = be(h + 20), special = be(h + 24), slots = be(h + 28);
+    uint32_t width;
+    switch (h[37]) {
+    case 1: case 3: width = 20; break; /* SHA-1, truncated SHA-256 */
+    case 2: width = 32; break;
+    case 4: width = 48; break;
+    default: return unsupported;
+    }
+    if (h[36] != width || hash > cd.len || special > hash / width || slots > (cd.len - hash) / width)
+        return bad_signature;
+    uint32_t end = hash - special * width;
+    if (header >= 52 && be(h + 48)) {
+        uint32_t team = be(h + 48);
+        if (team < header || team >= end || team == id) return bad_signature;
+        if (team < id) return unsupported; /* supported order: identifier, team, hashes */
+        end = team;
+    }
+    if (id < header || id >= end) return bad_signature;
+
+    char name[256];
+    uint32_t n = end - id;
+    if (n > sizeof name) n = sizeof name;
+    if (!read_at(fd, cd.off + id, name, n)) return unreadable;
+    for (uint32_t i = 0; i < n; ++i) {
+        if (name[i]) continue;
+        if (!i) return bad_signature;
+        if (i >= capacity) return small_buffer;
+        for (uint32_t j = 0; j <= i; ++j) identifier[j] = name[j];
+        return 0;
+    }
+    return n < end - id ? unsupported : bad_signature;
 }

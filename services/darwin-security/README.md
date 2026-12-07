@@ -1,4 +1,4 @@
-# Security.framework: SHA-1, authorization and code requirements
+# Security.framework: SHA-1, authorization and static code metadata
 
 Build with `MBEDTLS_DIR=/src/mbedtls bash scripts/build-darwin-security.sh out/security.bin`.
 The script archives `library/sha1.c` and headers from Mbed TLS 2.28.10,
@@ -48,20 +48,24 @@ executes a tool or opens a pipe. There is no authentication dialog, external
 authorization form, identity lookup or privileged broker. All five functions
 execute as ordinary guest code; no kernel call or grant was added.
 
-`SecStaticCodeCreateWithPath` reads a thin x86_64 executable or dylib at a
-guest-readable absolute file URL. It snapshots an explicit designated requirement
-from `LC_CODE_SIGNATURE` or records that the file is unsigned. It does not
-resolve bundle directories, synthesize implicit requirements, evaluate a
-requirement, verify a signature, or grant execution. Only default flags are
-supported. The parser checks the two index tables and the serialized expression;
-the provider accepts requirement blobs up to 1,024 bytes. It never maps the file
-as code and closes the descriptor before returning.
+`SecStaticCodeCreateWithPath` reads a thin x86_64 executable or dylib at an
+absolute URL in the guest's read-only package namespace. It retains the URL so
+subsequent queries can reopen the same file. Replaceable `/tmp` names and bundle
+directories are not supported. No call maps the file as code, evaluates trust or
+grants execution. Each read closes its descriptor before returning.
 
 `SecCodeCopyDesignatedRequirement` returns an owned reference or
 `errSecCSUnsigned`; `SecRequirementCopyData` returns independently retained CFData.
-Errors leave output pointers unchanged. Both Security objects use the existing
-CF pool. A static-code slot owns its requirement, and the requirement owns its
-data. Releasing a parent does not invalidate a child retained by the caller.
+The parser checks the index tables and serialized expression; the provider accepts
+explicit requirements up to 1,024 bytes and does not synthesize implicit ones.
+The requirement owns its data. Releasing a parent does not invalidate a copied child.
+
+`SecCodeCopySigningInformation` with default flags returns a Foundation dictionary
+with the executable NSURL and, for signed files, the primary CodeDirectory's
+identifier (1–255 ASCII bytes). An unsigned file returns a dictionary without
+the identifier key. Both Foundation and CF use the same dictionary and its
+reference count. Extended information flags are unsupported. Errors leave the
+output pointer unchanged; a returned identifier is not a verified identity.
 
 Upstream: [digest selection](https://github.com/apple-oss-distributions/Security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/OSX/libsecurity_transform/lib/Digest.cpp#L290-L319),
 [digest constants](https://github.com/apple-oss-distributions/Security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/OSX/libsecurity_transform/lib/SecDigestTransform.cpp#L7-L17),
