@@ -937,15 +937,33 @@ static void dictionary_enter(struct dictionary *d)
     d->busy = 1;
 }
 
+static int key_has_equality(const void *key)
+{
+    if (!(*(const uint32_t *)0x50003ffc & 128)) return 0; /* older string-only runtime */
+    const char *types = receiver_types(key, "isEqual:");
+    if (!types) return 0;
+    if (!equal_bytes(types, "c24@0:8@16", sizeof "c24@0:8@16") &&
+        !equal_bytes(types, "c@:@", sizeof "c@:@")) foundation_unsupported();
+    return 1;
+}
+
 static size_t dictionary_find(const struct dictionary *dict, const void *key,
                               int (*equal)(const char *, const char *, size_t))
 {
     if (!key) foundation_unsupported();
-    size_t n;
-    const char *query = utf8(key, &n);
+    size_t n = 0;
+    const char *query = key_has_equality(key) ? NULL : utf8(key, &n);
     for (size_t i = 0; i < dict->count; ++i) {
         const struct pair *pair = &dict->pairs[i];
         if (pair->key == key) return i;
+        if (!query) {
+            if ((signed char)foundation_send(key, "isEqual:", pair->key)) return i;
+            continue;
+        }
+        if (key_has_equality(pair->key)) {
+            if ((signed char)foundation_send(pair->key, "isEqual:", key)) return i;
+            continue;
+        }
         size_t m;
         const char *bytes = utf8(pair->key, &m);
         if (m == n && equal(query, bytes, n)) return i;

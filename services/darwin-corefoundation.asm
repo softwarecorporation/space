@@ -8,6 +8,8 @@ extern new_data, mutable_bytes, mutable_copy, mutable_append
 extern date_create, date_seconds, date_interval
 extern number_with_bool, number_with_int, number_with_ulong, number_with_double
 extern number_bool, number_int, number_ulong, number_double
+extern box_object, unbox_object, box_equal, box_retain, box_release
+global value_class, nonretained_class
 extern prefs_copy, prefs_set
 extern defaults_get, defaults_set, defaults_remove, defaults_bool
 global current_app_string
@@ -63,9 +65,10 @@ dd number_export-$$, number_class-$$, number_meta_export-$$, number_meta-$$
 dd number_type_name-$$, number_type-$$
 dd defaults_export-$$, defaults_class-$$, defaults_meta_export-$$, defaults_meta-$$
 dd app_scope_name-$$, app_scope_ref-$$
+dd value_export-$$, value_class-$$, value_meta_export-$$, value_meta-$$
 exports_end:
-times 0x235-($-$$) db 0            ; keep the preexisting exported targets fixed
-url_path_name: db '_CFURLGetFileSystemRepresentation',0
+value_meta_export: db '_OBJC_METACLASS_$_NSValue',0
+times 0x257-($-$$) db 0            ; keep the following export targets fixed
 url_type_name: db '_CFURLGetTypeID',0
 property_name: db '_CFURLCopyResourcePropertyForKey',0
 cf_alias_name: db '_kCFURLIsAliasFileKey',0
@@ -576,6 +579,12 @@ standard_defaults:
     lea rax,[rel defaults_object]
     ret
 section .provider
+align 8, db 0
+value_class: dq value_meta, DARWIN_ROOT_CLASS, 0, 0, value_ro
+value_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, value_meta_ro
+value_export: db '_OBJC_CLASS_$_'
+value_name: db 'NSValue',0
+url_path_name: db '_CFURLGetFileSystemRepresentation',0
 times 0xb60-($-$$) db 0            ; preserve NSDate singleton and export addresses
 past: dq date_class, -63114076800.0
 future: dq date_class, 63113904000.0
@@ -660,14 +669,35 @@ db 'CFR2'
 
 section .rodata
 align 8, db 0
-; NSNumber inherits from NSValue in the SDK. Only NSNumber is exported;
-; no NSValue storage, factories, or conversion selectors are implemented.
-value_class: dq value_meta, DARWIN_ROOT_CLASS, 0, 0, value_ro
-value_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, value_meta_ro
 value_ro: dd 0, 8, 8, 0
     dq 0, value_name, 0, 0, 0, 0, 0
 value_meta_ro: dd 1, 40, 40, 0
-    dq 0, value_name, 0, 0, 0, 0, 0
+    dq 0, value_name, value_factories, 0, 0, 0, 0
+value_factories: dd 24, 2
+    dq nonretained_factory_sel, stream_factory_type, box_object
+    dq alloc_sel, retain_type, literal_unsupported
+; NSNumber inherits NSValue's class identity, not the pointer box's methods.
+nonretained_class: dq nonretained_meta, value_class, 0, 0, nonretained_ro
+nonretained_meta: dq DARWIN_ROOT_META, value_meta, 0, 0, nonretained_meta_ro
+nonretained_ro: dd 0, 8, 16, 0
+    dq 0, nonretained_name, box_methods, 0, 0, 0, 0
+nonretained_meta_ro: dd 1, 40, 40, 0
+    dq 0, nonretained_name, 0, 0, 0, 0, 0
+box_methods: dd 24, 7
+    dq nonretained_sel, retain_type, unbox_object
+    dq equal_sel, bool_key_type, box_equal
+    dq equal_value_sel, bool_key_type, box_equal
+    dq hash_sel, length_type, unbox_object
+    dq zone_copy_sel, zone_type, box_retain
+    dq retain_sel, retain_type, box_retain
+    dq release_sel, release_type, box_release
+nonretained_name: db 'SpaceNonretainedValue',0
+nonretained_sel: db 'nonretainedObjectValue',0
+nonretained_factory_sel: db 'valueWithNonretainedObject:',0
+equal_sel: db 'isEqual:',0
+equal_value_sel: db 'isEqualToValue:',0
+hash_sel: db 'hash',0
+align 8, db 0
 number_ro: dd 0, 8, 8, 0
     dq 0, number_name, number_methods, 0, 0, 0, 0
 number_meta_ro: dd 1, 40, 40, 0
@@ -686,7 +716,6 @@ number_methods: dd 24, 7
     dq zone_copy_sel, zone_type, retain
     dq retain_sel, retain_type, retain
     dq release_sel, release_type, release
-value_name: db 'NSValue',0
 boxed_bool_sel: db 'numberWithBool:',0
 boxed_int_sel: db 'numberWithInt:',0
 boxed_ulong_sel: db 'numberWithUnsignedLong:',0

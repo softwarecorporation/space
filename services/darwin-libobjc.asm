@@ -389,6 +389,8 @@ cf_receiver_span:
     cmp ecx,0x48555231           ; bridged NSURL, not the opaque FSRef URL tag
     je .bridged
     cmp ecx,0x4e554d31           ; boxed CFNumber / NSNumber
+    je .bridged
+    cmp ecx,0x4e525631           ; NSValue's nonretaining pointer box
     jne unsupported
 .bridged:
     mov ecx,48
@@ -402,4 +404,4 @@ times 0xfe8-($-$$) db 0
 times 0xff0-($-$$) db 0
     jmp msg_send
 times 4092-($-$$) db 0
-dd 1023 | (1 << 10)             ; bit 10: +[NSObject instancesRespondToSelector:]
+dd 2047 | (1 << 11)             ; bit 11: nonretaining NSValue box receivers

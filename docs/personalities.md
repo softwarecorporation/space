@@ -723,9 +723,16 @@ writes in both directions and a fresh store after relaunch. Deferred edits and
 change observation are not implemented: registering for `values.enabled` exits
 127 rather than accepting an observer that would never be notified.
 
-Lookup 95 fails for `_OBJC_CLASS_$_NSValue` at Foundation ordinal 2, before
-Spectacle enters its app code. Sparkle uses `valueWithNonretainedObject:` for
-updater keys. A package without verified Sparkle still fails before binding it.
+Signed Sparkle resolves `NSValue` at lookup 95 (Foundation ordinal 2).
+Its updater dictionary uses `valueWithNonretainedObject:`. The [SDK client](../fixtures/darwin-value/)
+retrieves, replaces and removes entries using separate boxes of the same
+object on Space and macOS 27.2. Neither the box nor the dictionary retains
+the referent. Boxes use the activation's existing 64-slot pool; Space does
+not implement autorelease pools or arbitrary `valueWithBytes:objCType:`.
+Lookup 96 stops at `_OBJC_CLASS_$_NSWindowController` (AppKit ordinal 1),
+before Spectacle enters app code or displays a window. Sparkle's
+`SUWindowController` calls `initWithWindowNibName:owner:` on its superclass.
+A package without verified Sparkle still fails before framework binding.
 
 The [NSURLDownload SDK client](../fixtures/darwin-download/) gets the same
 answers on macOS 27.2 and Space for ten encoding MIME types: MacBinary and

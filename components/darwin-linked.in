@@ -64,14 +64,19 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
   for idx in 0..DARWIN-PROVIDER-COUNT {
     let row = darwin-provider-rows + idx * 16
     if ordinal == load8(row + 8 + importer) {
-      // The SDK exports NSNumber in Foundation. Its implementation shares
-      // CoreFoundation's Boolean objects, not CoreFoundation's import ordinal.
+      // Foundation owns these imports; the shared NSValue/NSNumber hierarchy
+      // lives alongside the bridged objects in CoreFoundation.
       let prefix = darwin-objc-prefix(name, len)
-      if prefix != 0 && darwin-li-name(name + prefix, len - prefix, "NSNumber") != 0 {
-        if idx != DARWIN-FOUNDATION { return 0 }
-        let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
-        if objc == 0 || (load32(objc + 4092) & 512) == 0 { return 0 }
-        return darwin-provider-symbol(DARWIN-COREFOUNDATION, name, len, importer)
+      if prefix != 0 {
+        let kind = darwin-li-name(name + prefix, len - prefix, "NSNumber NSValue")
+        if kind != 0 {
+          if idx != DARWIN-FOUNDATION { return 0 }
+          let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
+          let feature = 512
+          if kind == 2 { feature = 2048 }
+          if objc == 0 || (load32(objc + 4092) & feature) == 0 { return 0 }
+          return darwin-provider-symbol(DARWIN-COREFOUNDATION, name, len, importer)
+        }
       }
       let address = darwin-provider-symbol(idx, name, len, importer)
       if address != 0 { return address }

@@ -219,6 +219,52 @@ extern unsigned long type_id(const void *value);
 extern void release(const void *value);
 
 extern const char number_class[] __attribute__((visibility("hidden")));
+extern __attribute__((visibility("hidden"))) const char value_class[], nonretained_class[];
+
+struct nonretained_box *box_object(const void *cls, const void *cmd, const void *object)
+{
+    (void)cmd;
+    if (cls != value_class) literal_unsupported();
+    if (!(*(const uint32_t *)0x4ffffff8 & (1 << 3)) || !(*(const uint32_t *)0x50003ffc & 2048)) return NULL;
+    struct slot *s = take_slot(nonretained_tag);
+    if (!s) return NULL;
+    s->box = (struct nonretained_box){nonretained_class, object};
+    return &s->box;
+}
+
+static struct slot *box_slot(const struct nonretained_box *box)
+{
+    struct slot *s = (void *)((uintptr_t)box - offsetof(struct slot, box));
+    return live_slot(s, nonretained_tag) && box->isa == nonretained_class ? s : NULL;
+}
+
+const void *unbox_object(const struct nonretained_box *box)
+{
+    if (!box_slot(box)) literal_unsupported();
+    return box->object; /* Return the address, never dereference or message it. */
+}
+
+signed char box_equal(const struct nonretained_box *box, const void *cmd, const struct nonretained_box *other)
+{
+    (void)cmd;
+    const void *object = unbox_object(box);
+    return box_slot(other) && object == other->object;
+}
+
+const void *box_retain(const struct nonretained_box *box)
+{
+    struct slot *s = box_slot(box);
+    if (!s || s->refs == UINT64_MAX) literal_unsupported();
+    ++s->refs;
+    return box;
+}
+
+void box_release(const struct nonretained_box *box)
+{
+    struct slot *s = box_slot(box);
+    if (!s) literal_unsupported();
+    --s->refs;
+}
 
 const void *number_with_bool(const void *cls, const void *cmd, signed char b)
 {

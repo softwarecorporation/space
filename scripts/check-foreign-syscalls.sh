@@ -470,7 +470,7 @@ struct.pack_into('<I', cf, 4088, 4096)
 (out / 'cf-header-only.bin').write_bytes(cf[:4096])
 struct.pack_into('<I', cf, 4088, len(cf) + 4096)
 (out / 'cf-wrong-size.bin').write_bytes(cf)
-for bit, name in [(2, 'name-slots'), (64, 'cfr2'), (128, 'signature'), (512, 'number')]:
+for bit, name in [(2, 'name-slots'), (64, 'cfr2'), (128, 'signature'), (512, 'number'), (2048, 'value')]:
     objc = bytearray((out / 'libobjc.bin').read_bytes())
     features, = struct.unpack_from('<I', objc, 4092)
     struct.pack_into('<I', objc, 4092, features & ~bit)
@@ -958,7 +958,7 @@ sed -n '/^space> darwinrun date check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - 
   'space> darwinrun date check' "${date_lines[@]}" 'space> halt')
 echo 'PASS: NSDate/CFDate preserve fractional intervals and distant dates; wall-clock reads are unsupported'
 
-for fixture in dictionary mutable-dictionary nserror url-request notification-center null number; do
+for fixture in dictionary mutable-dictionary nserror url-request notification-center null number value; do
   before_refusal=()
   case $fixture in
     dictionary) marker='NSDictionary: PASS' ;;
@@ -968,6 +968,7 @@ for fixture in dictionary mutable-dictionary nserror url-request notification-ce
     notification-center) marker='NSNotificationCenter: PASS'; before_refusal=('NSNotificationCenter: sending addObserverForName:object:queue:usingBlock:') ;;
     null) marker='NSNull: PASS'; before_refusal=('NSNull: sending supportsSecureCoding') ;;
     number) marker='NSNumber: PASS'; before_refusal=('NSNumber: sending descriptionWithLocale:') ;;
+    value) marker='NSValue: PASS'; before_refusal=('NSValue: sending valueWithBytes:objCType:') ;;
   esac
   run_linked "$fixture" "$SPACE_DIR/fixtures/darwin-$fixture/$fixture.macho" \
     "darwinrun $fixture check\ndarwinrun $fixture unsupported\ndarwinrun $fixture check\n" "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
@@ -994,11 +995,13 @@ sed -n '/^space> darwinrun download check$/,/^space> halt$/p' "$SERIAL_LOG" | cm
   'darwin: process exit 127' "${download_ok[@]}" 'space> halt')
 echo 'PASS: NSURLDownload encoding query; unsupported transfer refuses before return or delegate callback'
 
-run_linked number-old-objc "$SPACE_DIR/fixtures/darwin-number/number.macho" 'darwinrun number check\n' \
-  "$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/objc-no-number.bin" "29:$BUILD_DIR/corefoundation.bin"
-sed -n '/^space> darwinrun number check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
-  'space> darwinrun number check' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
-echo 'PASS: NSNumber import refuses libobjc without numeric receiver support before entry'
+for fixture in number value; do
+  run_linked "$fixture-old-objc" "$SPACE_DIR/fixtures/darwin-$fixture/$fixture.macho" "darwinrun $fixture check\n" \
+    "$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/objc-no-$fixture.bin" "29:$BUILD_DIR/corefoundation.bin"
+  sed -n "/^space> darwinrun $fixture check$/,/^space> halt$/p" "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    "space> darwinrun $fixture check" 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+  echo "PASS: $fixture import refuses libobjc without matching receiver support before entry"
+done
 
 run_linked exception "$SPACE_DIR/fixtures/darwin-exception/exception.macho" \
   'darwinrun exception check\ndarwinrun exception raise\ndarwinrun exception check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
