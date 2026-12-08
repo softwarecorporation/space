@@ -40,3 +40,23 @@ Its only dylib dependencies, in load-command order, are:
 2. `/usr/lib/libSystem.B.dylib` — `_puts` and `dyld_stub_binder`.
 
 The SDK headers and link stubs are build inputs only.
+
+## Worker handoff and concurrent events
+
+[`worker-event.macho`](worker-event.macho) takes no arguments. Main creates an
+event; a default global dispatch worker retains it and acknowledges the retain
+before main releases its reference. Each thread then creates, fills, checks and
+releases 512 events of its own. The payload identifies its thread and iteration.
+Every 32nd iteration the two events must coexist before either thread reads its
+payload. Neither thread mutates an event owned by the other. After its loop the
+worker verifies the original event's class, kind and payload and drops the last
+reference. An inline callback fails the thread-local `errno` address check.
+
+Success prints only `Carbon worker event: PASS` plus LF and exits 0. Using the
+same SDK and tools as above, rebuild and verify the bytes, both dylib load
+commands, and every undefined symbol:
+
+```bash
+work=.amp/in/orb-backup/apple-cli
+bash fixtures/darwin-carbon-event/rebuild-worker-event.sh "$work/apple-sdks/MacOSX10.12.sdk" "$work/worker-event"
+```

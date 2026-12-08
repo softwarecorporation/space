@@ -645,8 +645,11 @@ and its u32 at offset 4088 must match the record length. Kind 35 can participate
 with the `IOQ1` queue ABI described above. Kind 31 (CoreServices) permits a
 worker when its six exports are followed by `CSV1` at offset 64. Layout lookup
 uses caller-owned buffers, and file references resolve through the same package
-namespace on either thread. Unmarked checksum, IOKit and CoreServices providers
-still serve single-context clients. Other RX sets refuse the worker bind.
+namespace on either thread. Kind 30 (Carbon) permits a worker when its seven
+event exports are followed by `EVT1` at offset 72. All seven serialize access
+to the slot generations, retain counts and parameter data using the last byte
+of Carbon's existing private page. Unmarked versions still serve single-context
+clients. Other RX sets refuse the worker bind.
 The executable and its validated bundled framework share this test, including
 providers mapped as re-exports without an import ordinal. A successful
 bind adds a separate 64 KiB RW/NX user stack immediately below the queue

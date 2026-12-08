@@ -1,4 +1,4 @@
-/* Process-local Carbon events for the synchronous x86_64 Darwin guest.
+/* Process-local Carbon events for the x86_64 Darwin guest.
  * Only the default allocator is supported. The loader supplies a fresh RW/NX
  * page per launch; an EventRef is an opaque identity, not a storage pointer. */
 typedef unsigned OSType;
@@ -27,8 +27,19 @@ struct event {
 };
 
 typedef struct event event_page[EVENT_COUNT];
-_Static_assert(sizeof(event_page) <= 4096, "event slots exceed the loader page");
+_Static_assert(sizeof(event_page) < 4096, "event slots overlap the pool lock");
 #define events (*(event_page *)0x5000a000UL)
+
+static unsigned char *lock_events(void)
+{
+    unsigned char *lock = (unsigned char *)0x5000afffUL;
+    while (__atomic_test_and_set(lock, __ATOMIC_ACQUIRE)) __builtin_ia32_pause();
+    return lock;
+}
+
+static void unlock_events(unsigned char **lock) { __atomic_clear(*lock, __ATOMIC_RELEASE); }
+/* All exits release the pool. No call into application code while held. */
+#define HOLD_EVENTS() unsigned char *guard __attribute__((cleanup(unlock_events))) = lock_events()
 
 /* The generation survives final release. Never wrap it and never dereference
  * the caller's reference. Values from other providers do not name events. */
@@ -50,6 +61,7 @@ OSStatus CreateEvent(const void *allocator, OSType event_class, unsigned kind,
     if (!out) return paramErr;
     *out = 0;
     if (allocator || attributes > 1) return paramErr; /* None or UserEvent, not Monitored */
+    HOLD_EVENTS();
     for (unsigned i = 0; i < EVENT_COUNT; i++) {
         struct event *e = &events[i];
         if (e->references || e->generation == ~0u) continue;
@@ -68,6 +80,7 @@ OSStatus CreateEvent(const void *allocator, OSType event_class, unsigned kind,
 
 EventRef RetainEvent(EventRef ref)
 {
+    HOLD_EVENTS();
     struct event *e = lookup(ref);
     if (!e || e->references == ~0u) return 0;
     e->references++;
@@ -76,18 +89,21 @@ EventRef RetainEvent(EventRef ref)
 
 void ReleaseEvent(EventRef ref)
 {
+    HOLD_EVENTS();
     struct event *e = lookup(ref);
     if (e) e->references--;
 }
 
 OSType GetEventClass(EventRef ref)
 {
+    HOLD_EVENTS();
     struct event *e = lookup(ref);
     return e ? e->event_class : 0;
 }
 
 unsigned GetEventKind(EventRef ref)
 {
+    HOLD_EVENTS();
     struct event *e = lookup(ref);
     return e ? e->kind : 0;
 }
@@ -102,6 +118,7 @@ static unsigned parameter_index(const struct event *e, OSType name)
 OSStatus SetEventParameter(EventRef ref, OSType name, OSType type,
                            ByteCount size, const unsigned char *data)
 {
+    HOLD_EVENTS();
     struct event *e = lookup(ref);
     if (!e || e->count > PARAM_COUNT || (!data && size)) return paramErr;
     if (size > PAYLOAD_BYTES) return memFullErr;
@@ -119,6 +136,7 @@ OSStatus SetEventParameter(EventRef ref, OSType name, OSType type,
 OSStatus GetEventParameter(EventRef ref, OSType name, OSType desired, OSType *actual_type,
                            ByteCount capacity, ByteCount *actual_size, unsigned char *out)
 {
+    HOLD_EVENTS();
     struct event *e = lookup(ref);
     if (!e || e->count > PARAM_COUNT || (!out && capacity)) return paramErr;
     unsigned i = parameter_index(e, name);

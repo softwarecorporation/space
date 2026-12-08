@@ -473,6 +473,9 @@ keyboard event, attaches a typed `EventHotKeyID`, and reads the direct object
 with `GetEventParameter` as Spectacle's shortcut handler does. Eight events can
 be live, each with up to four parameters of 96 bytes each. This is guest-owned
 data: it neither registers a shortcut nor receives a keypress from the seat.
+With a worker-capable Carbon provider, a [dispatch worker](../fixtures/darwin-carbon-event/worker-event.c)
+can retain an event created on main and read its parameter after main releases
+its reference. Both threads allocate from the same eight slots.
 
 The [CoreServices client](../fixtures/darwin-key-layout/README.md) calls
 `UCKeyTranslate` to get a key's display label from caller-supplied keyboard

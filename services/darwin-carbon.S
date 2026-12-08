@@ -19,4 +19,5 @@ label_\name:
     export SetEventParameter
     export GetEventParameter
 exports_end:
+    .ascii "EVT1"   /* Synchronized event pool and parameter access. */
 .section .note.GNU-stack,"",@progbits
