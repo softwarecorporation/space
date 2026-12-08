@@ -635,9 +635,23 @@ void constraint_set_priority(struct constraint *c, const void *cmd, float value)
 }
 
 extern __attribute__((visibility("hidden"))) const char menu_class[], item_class[];
-struct menu_item { const void *isa, *title, *key, *menu, *target; const char *action; };
-struct menu { const void *isa, *title; struct menu_item **items; unsigned long count; };
-_Static_assert(sizeof(struct menu) == 32 && sizeof(struct menu_item) == 48, "menu method ABI");
+struct menu_item {
+    const void *isa, *title, *key;
+    struct menu *menu;
+    const void *target;
+    const char *action;
+    long tag;
+    struct menu *submenu;
+    unsigned char enabled, separator;
+};
+struct menu {
+    const void *isa, *title;
+    struct menu_item **items;
+    unsigned long count;
+    struct menu_item *parent_item; /* non-owning, even when the parent item is detached */
+    unsigned char autoenables;
+};
+_Static_assert(sizeof(struct menu) == 48 && sizeof(struct menu_item) == 72, "menu method ABI");
 enum { menu_capacity = 64 };
 
 struct menu *menu_init_title(struct menu *m, const char *cmd, const void *title)
@@ -647,6 +661,7 @@ struct menu *menu_init_title(struct menu *m, const char *cmd, const void *title)
     void *(*allocate)(size_t, size_t) = LIBC(calloc);
     if (!allocate || !(m->items = allocate(menu_capacity, sizeof *m->items)) ||
         !(m->title = appkit_send(title, "copy"))) appkit_unsupported();
+    m->autoenables = 1;
     return m;
 }
 
@@ -657,14 +672,65 @@ struct menu_item *item_init_title(struct menu_item *i, const char *cmd, const vo
     if (i->isa != item_class || i->title || !title || !key || !(i->title = appkit_send(title, "copy")) ||
         !(i->key = appkit_send(key, "copy"))) appkit_unsupported();
     i->action = action;
+    i->enabled = 1;
     return i;
+}
+
+void *item_separator(const void *cls, const char *cmd)
+{
+    extern __attribute__((visibility("hidden"))) const char empty_text[];
+    if (cls != item_class || !(*(const uint32_t *)0x4ffffff8 & 4)) appkit_unsupported();
+    struct menu_item *i = appkit_send(cls, "alloc");
+    if (!i) return NULL;
+    item_init_title(i, cmd, empty_text, NULL, empty_text);
+    i->enabled = 0;
+    i->separator = 1;
+    return appkit_send(i, "autorelease");
+}
+
+struct menu *menu_super(const struct menu *m, const char *cmd)
+{
+    (void)cmd;
+    return m->parent_item ? m->parent_item->menu : NULL;
+}
+
+struct menu_item *item_parent(const struct menu_item *i, const char *cmd)
+{
+    (void)cmd;
+    return i->menu ? i->menu->parent_item : NULL;
+}
+
+static void reject_menu_cycle(struct menu *parent, struct menu *child)
+{
+    if (child) for (; parent; parent = menu_super(parent, NULL))
+        if (parent == child) appkit_unsupported();
+}
+
+void item_set_submenu(struct menu_item *i, const char *cmd, struct menu *child)
+{
+    (void)cmd;
+    struct menu *old = i->submenu;
+    if (child == old) return;
+    if (child) {
+        if (child->isa != menu_class || !child->items || child->parent_item || i->separator) appkit_unsupported();
+        reject_menu_cycle(i->menu, child);
+        if (appkit_send(child, "retain") != child) appkit_unsupported();
+        child->parent_item = i;
+    }
+    i->submenu = child;
+    if (old) {
+        old->parent_item = NULL;
+        if (i->target == old) { i->action = NULL; i->target = NULL; }
+        appkit_send(old, "release");
+    }
 }
 
 void menu_add(struct menu *m, const char *cmd, struct menu_item *i)
 {
     (void)cmd;
-    if (!m->items || !i || i->isa != item_class || !i->title || i->menu || m->count >= menu_capacity ||
-        appkit_send(i, "retain") != i) appkit_unsupported();
+    if (!m->items || !i || i->isa != item_class || !i->title || i->menu || m->count >= menu_capacity) appkit_unsupported();
+    reject_menu_cycle(m, i->submenu);
+    if (appkit_send(i, "retain") != i) appkit_unsupported();
     m->items[m->count++] = i;
     i->menu = m;
 }
@@ -686,7 +752,7 @@ void menu_perform(struct menu *m, const char *cmd, unsigned long index)
     (void)cmd;
     if (index >= m->count) appkit_unsupported();
     struct menu_item *i = m->items[index];
-    if (!i->action) return;
+    if (!i->action || !i->enabled || i->separator) return;
     const void *app = appkit_send(app_class, "sharedApplication");
     /* An action may remove its sender from the menu while handling the send. */
     if (appkit_send(i, "retain") != i) appkit_unsupported();
@@ -717,8 +783,8 @@ void menu_dealloc(struct menu *m, const char *cmd)
 
 void item_dealloc(struct menu_item *i, const char *cmd)
 {
-    (void)cmd;
     if (i->menu) appkit_unsupported();
+    item_set_submenu(i, cmd, NULL);
     appkit_send(i->title, "release");
     appkit_send(i->key, "release");
     appkit_super_dealloc(i, item_class);

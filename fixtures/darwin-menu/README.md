@@ -38,10 +38,31 @@ action target. Dispatch retains its sender through the callback: the fixture
 removes the last menu-owned reference inside a handler, then reads the still
 live sender. Duplicate ownership and invalid indices stop only that launch.
 
-**Limits.** This is programmatic, enabled-item dispatch, not menu tracking,
-display, localization, images, submenus or a general nib unarchiver. Text in
-the projection is bounded ASCII; it reads the archive's `NS.string`, not a
-localized replacement. The projection rejects ambiguous actions, separators,
-disabled items, incompatible target UIDs and inline actions/submenus on the
-selected row. Termination supports a windowless main-context application
-without a delegate; it refuses unimplemented delegate negotiation.
+**Detached tree.** The same check boots a second SDK executable (`state.m`).
+It reads the packaged original nib in the guest and inspects the plan through
+two `NSMenu` objects and 35 distinct `NSMenuItem` objects. It compares each
+member's identity, ordinal, title, key, signed tag, separator flag and enabled
+state against the source. Ten separators are disabled and three tags are −1.
+The item at index 3 of the root owns a two-item submenu. Its inline action's
+target is this exact submenu, not the root or a substitute responder.
+
+Each item retains its submenu. `supermenu` and `parentItem` reflect the live
+tree after attachment, removal, reparenting and teardown. Sharing a submenu
+or making a cycle aborts the launch. Disabled items and separators never
+send their command; an enabled leaf sends `sendAction:to:from:` with its own
+identity. The SDK probe turns off `autoenablesItems` to change enabled state
+on an attached item; archive flags are set before attachment.
+
+**Limits.** These are programmatic checks, not menu tracking, auto-validation,
+display, localization, or a general nib unarchiver. The detached tree does not
+bind its 24 ordinary commands, install the standard `NSMenuCheckmark` and
+`NSMenuMixedState` images, or open the submenu: invoking `submenuAction:` in
+this provider fails closed. The probe has `@selector(submenuAction:)` in its
+own executable, so Foundation can resolve the archived name. Neither the
+release executable nor its Sparkle dylib carries that selector string. An
+unmodified release needs selector lookup in the selected provider as well as
+the submenu behavior; a pointer into the nib is not a registered selector.
+The one-command projection separately exercises
+the real File's Owner `terminate:` action; it refuses ambiguous, disabled,
+separator, submenu and incompatible-target rows. Neither program claims full
+nib startup or termination negotiation with a delegate.

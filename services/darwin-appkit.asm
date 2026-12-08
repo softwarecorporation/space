@@ -16,8 +16,9 @@ extern workspace_shared, workspace_center
 extern app_send_action, app_ownership
 extern application_main
 extern menu_init_title, menu_add, menu_remove, menu_perform, menu_dealloc
+extern menu_super, item_parent, item_set_submenu, item_separator
 extern item_init_title, item_dealloc, app_terminate
-global menu_class, item_class, terminate_string
+global menu_class, item_class, terminate_string, empty_text
 global app_class
 global appkit_unsupported
 global view_class, constraint_class, workspace_class
@@ -90,8 +91,8 @@ section .provider
 section .provider
 menu_name equ menu_export+14
 item_name equ item_export+14
-appkit_class menu, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 32, menu_methods, 0
-appkit_class item, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 48, item_methods, 0
+appkit_class menu, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 48, menu_methods, 0
+appkit_class item, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 72, item_methods, item_class_methods
 times 0x208-($-$$) db 0             ; preserve existing class addresses
 appkit_class responder, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 0, 0
 appkit_class app, responder_class, responder_meta, 16, instance_methods, class_methods

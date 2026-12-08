@@ -9,14 +9,16 @@ bash "$here/rebuild.sh" "$sdk" "$out"
 clang -std=c11 -Os -fPIC -shared -DSPACE_NIB_MENU_PROJECTION "$root/services/darwin-nib-reader.c" -o "$out/reader.so"
 python3 "$here/check-reader.py" "$out/reader.so" "$nib"
 source "$root/scripts/darwin-providers.sh"; build_darwin_providers "$out/providers"
-app="$out/MenuProbe.app/Contents"
-mkdir -p "$app/MacOS" "$app/Resources"
-cp "$here/Info.plist" "$app/Info.plist"; cp "$out/menu.macho" "$app/MacOS/MenuProbe"
-cp "$nib" "$app/Resources/Commands.nib"; cmp "$nib" "$app/Resources/Commands.nib"
 p="$out/providers"
-python3 "$root/scripts/pack-sci-image.py" "$kernel" "$out/guest.bin" "20:$out/MenuProbe.app" \
-    "21:$p/libsystem.bin" "23:$p/foundation.bin" "24:$p/libobjc.bin" "27:$p/appkit.bin" "29:$p/corefoundation.bin"
-python3 - "$out" <<'PY'
+for suite in menu state; do
+    dir=$out; if [[ $suite == state ]]; then dir="$out/state"; fi
+    app="$dir/MenuProbe.app/Contents"
+    mkdir -p "$app/MacOS" "$app/Resources"
+    cp "$here/Info.plist" "$app/Info.plist"; cp "$out/$suite.macho" "$app/MacOS/MenuProbe"
+    cp "$nib" "$app/Resources/Commands.nib"; cmp "$nib" "$app/Resources/Commands.nib"
+    python3 "$root/scripts/pack-sci-image.py" "$kernel" "$dir/guest.bin" "20:$dir/MenuProbe.app" \
+        "21:$p/libsystem.bin" "23:$p/foundation.bin" "24:$p/libobjc.bin" "27:$p/appkit.bin" "29:$p/corefoundation.bin"
+    python3 - "$dir" "$suite" <<'PY'
 import os, select, subprocess, sys, time
 from pathlib import Path
 
@@ -29,6 +31,11 @@ cases = [('model', model), ('duplicate', [refused]), ('range', [refused]),
          ('delegate', [refused]),
          (path + ' absentOutlet', ['darwin: process exit 8']), (path + ' statusItemMenu', quit),
          ('launch', [refused]), (path + ' statusItemMenu', quit), ('model', model)]
+if sys.argv[2] == 'state':
+    state = ['menu state: signed tag, disabled and separator suppression, nested ownership and sender identity PASS', exit0]
+    archive = ['menu archive: 2 menus, 35 ordered items, 10 separators, 3 negative tags, 1 submenu action, 24 unbound commands', exit0]
+    cases = [('model', state), ('shared', [refused]), ('set-cycle', [refused]), ('insert-cycle', [refused]),
+             ('open', [refused]), (path, archive), ('model', state)]
 commands = ['darwinrun probe ' + arg for arg, _ in cases]
 expected = [line for cmd, (_, result) in zip(commands, cases) for line in ['space> ' + cmd, *result]]
 expected += ['space> halt', '  halting on request']
@@ -52,3 +59,4 @@ actual = text[start:].splitlines()
 print('\n'.join(actual))
 if actual != expected: sys.exit('unexpected serial transcript; see menu-serial.log')
 PY
+done

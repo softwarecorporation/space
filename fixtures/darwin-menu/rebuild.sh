@@ -11,3 +11,7 @@ clang-19 "${flags[@]}" -I "$services" -fno-objc-arc -c "$here/client.m" -o "$out
 ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
     "$out/menu-client.o" "$out/menu-reader.o" -framework AppKit -framework Foundation -lobjc -lSystem -o "$out/menu.macho"
 cmp "$out/menu.macho" "$here/menu.macho"
+clang-19 "${flags[@]}" -ffreestanding -DSPACE_NIB_STARTUP_PLAN -c "$services/darwin-nib-reader.c" -o "$out/plan.o"
+clang-19 "${flags[@]}" -I "$services" -fno-objc-arc -c "$here/state.m" -o "$out/state.o"
+ld64.lld-19 -dead_strip -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
+    "$out/state.o" "$out/plan.o" -framework AppKit -framework Foundation -lobjc -lSystem -o "$out/state.macho"
