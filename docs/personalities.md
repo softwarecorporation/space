@@ -298,7 +298,10 @@ nil without consuming the remaining space; a smaller allocation can still fit.
 Root-allocated objects start with one reference. Final release calls the
 receiver's `dealloc`; an override must reach the root implementation. That
 implementation clears the isa and retires the address until launch teardown.
-Objects requiring C++ or managed-ivar destruction are refused. `objc_storeStrong`
+For ARC classes marked destructor-only, the root first checks the chain and
+then calls each class's own `.cxx_destruct` from subclass to superclass. Guest
+compiler code releases the strong ivars. Weak layouts and classes requiring
+C++ constructors are still refused at teardown. `objc_storeStrong`
 retains the new value, writes the slot, then releases the old value. The arena
 does not recycle storage during a launch. The [ARC client](../fixtures/darwin-arc-ownership/ownership.m)
 checks that the claimed return value survives pool drain and that nested pools
@@ -1452,6 +1455,34 @@ Source review and acceptance checks: [ravynOS Darwin reference](ravynos-darwin-r
 `scripts/check-foreign-syscalls.sh` runs the same binary in two domains twice. The client checks the granted reply and resolves `/.` to `/`; the other domain tries the same numeric port and filesystem request and checks `MACH_SEND_INVALID_DEST` and `EACCES`. Private stacks are cleared and grants detached after exit. The fixture reuses the two domains, mappings and supervisor-owned service grants; it does not implement general task teardown or preemption. `scripts/check-darwin-attributes.py --in <compiler>` also checks packed results, truncation and a bundle resource against the real translator under QEMU.
 
 The [HakiOS contract review](hakios-personality-contracts.md) identifies the next boundaries: general Mach-O process loading and linking, platform-specific runtimes, then a real UIKit or AppKit window and input event. Neither this fixture nor the trusted path below launches an Apple app.
+
+### Mach rights in a linked x86_64 process
+
+`darwinrun` opens a fresh Mach namespace immediately before CPL3 entry. The
+standalone demo uses the same receive-name allocator but its service grant does
+not carry over. Only the active domain can use a name. All rights expire when
+entry returns, even though `darwinrun` reuses the underlying domain.
+
+* `task_self_trap` and `host_self_trap` return send rights, adding a user
+  reference to the same name on repeated acquisition. `pid_for_task` with the
+  task right copies out this launch's BSD PID; another name returns failure and
+  writes −1. Space refuses an invalid output mapping with `KERN_INVALID_ADDRESS`.
+* `mach_reply_port` allocates up to four distinct receive rights. Legacy
+  `mach_msg_trap` supports combined inline send/receive only. A host page-size
+  request (MIG 202) reports the linked mapper's page size. Task RPC 3206 drops
+  a send reference; the final drop invalidates that name. Both require a live
+  receive right and check guest mappings before writing an SDK-format reply.
+* These rights give no access to host control, other tasks, the fixture's echo
+  channel, or a service registry. No general message queue, transfer of port
+  rights, bootstrap port, thread port or per-thread MIG cache is implemented.
+
+The [SDK-compiled client](../fixtures/darwin-mach-ports/client.c) consumes the
+rights and passes its still-live names to the next launch to test revocation.
+Run `bash fixtures/darwin-mach-ports/check.sh MacOSX10.12.sdk kernel.bin libsystem.bin OUT`.
+The [XNU trap table](https://github.com/apple-oss-distributions/xnu/blob/2ee652fd67a310799da1581a85d9d5c3bd0978d2/osfmk/kern/syscall_sw.c),
+[host protocol](https://github.com/apple-oss-distributions/xnu/blob/2ee652fd67a310799da1581a85d9d5c3bd0978d2/osfmk/mach/mach_host.defs)
+and [port protocol](https://github.com/apple-oss-distributions/xnu/blob/2ee652fd67a310799da1581a85d9d5c3bd0978d2/osfmk/mach/mach_port.defs)
+define the trap numbers and message operations, not the numeric names Space issues.
 
 ## Trusted Mach-O fixture path
 

@@ -5,6 +5,7 @@
 
 extern id arc_factory(Class);
 extern id arc_claim(id (*factory)(Class), Class cls) __attribute__((ns_returns_retained));
+extern id make_owner(id, id) __attribute__((ns_returns_retained));
 extern id objc_retain(id), objc_autorelease(id), objc_autoreleaseReturnValue(id);
 extern id objc_retainAutoreleaseReturnValue(id);
 extern void objc_release(id), objc_autoreleasePoolPop(void *);
@@ -32,6 +33,23 @@ int main(int argc, char **argv) {
     char mode = argc > 1 ? argv[1][0] : 'g';
     if (mode == 'n') { objc_autorelease(make(1)); return 20; }
     void *outer = objc_autoreleasePoolPush();
+    if (mode == 'i') {
+        Probe *a = make(1), *b = make(2);
+        id owner = make_owner(a, b);
+        [a release]; [b release];
+        if (trace || !owner) return 25;
+        for (int i = 0; i < 72; ++i) {
+            id next = make_owner(owner, nil);
+            if (!next) return 27;
+            [owner release];
+            owner = next;
+        }
+        [owner release];
+        if (trace != 21) return 26;
+        objc_autoreleasePoolPop(outer);
+        puts("ARC strong ivars released in subclass, superclass order: 2,1");
+        return 0;
+    }
     if (mode == 's') {
         objc_autoreleasePoolPop(outer);
         (void)objc_autoreleasePoolPush();

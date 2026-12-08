@@ -485,11 +485,12 @@ sed -n '/^space> darwinrun cache$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
   echo 'space> halt')
 
 run_linked arc-ownership "$SPACE_DIR/fixtures/darwin-arc-ownership/ownership.macho" \
-  'darwinrun arc good\ndarwinrun arc worker\ndarwinrun arc boundary\ndarwinrun arc xthread\ndarwinrun arc good\n' \
+  'darwinrun arc good\ndarwinrun arc ivars\ndarwinrun arc worker\ndarwinrun arc boundary\ndarwinrun arc xthread\ndarwinrun arc good\n' \
   "$libsystem" "24:$BUILD_DIR/libobjc.bin"
 arc_good=('space> darwinrun arc good' 'ARC transfers, overrides and nested pool destruction: 3,2,1,4' 'darwin: process exit 0')
 sed -n '/^space> darwinrun arc good$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
-  "${arc_good[@]}" 'space> darwinrun arc worker' 'separate worker and main pool drains: 2,1' 'darwin: process exit 0' \
+  "${arc_good[@]}" 'space> darwinrun arc ivars' 'ARC strong ivars released in subclass, superclass order: 2,1' 'darwin: process exit 0' \
+  'space> darwinrun arc worker' 'separate worker and main pool drains: 2,1' 'darwin: process exit 0' \
   'space> darwinrun arc boundary' '16 frames, 128 deferred releases, one final dealloc' 'darwin: process exit 0' \
   'space> darwinrun arc xthread' 'darwin: process exit 127' "${arc_good[@]}" 'space> halt')
 

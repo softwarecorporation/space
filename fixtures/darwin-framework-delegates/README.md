@@ -46,6 +46,6 @@ its delegate or establishes that all 24 outlets can be connected.
 
 **Integration.** Keep the release delegate alive independently; neither
 outlet owns it. Actual launch still needs the client class and registered SDK
-protocols, not just their names in a property string. Spectacle's actual
-delegate also has a `.cxx_destruct` method; the current root deallocator
-refuses that teardown. The SDK probe does not demonstrate release-app teardown.
+protocols, not just their names in a property string. Spectacle's delegate
+declares an ARC `.cxx_destruct` with strong ivars. The [ownership client](../darwin-arc-ownership/)
+exercises compiler-emitted strong-ivar teardown, independently of the release app.

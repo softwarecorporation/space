@@ -327,7 +327,8 @@ const char dealloc_sel[] = "dealloc";
 typedef _Atomic(uint32_t) RootCount;
 _Static_assert(sizeof(RootCount) == 4, "one u32 per aligned arena address");
 #define ROOT_COUNTS ((RootCount *)0x50172000UL)
-#define DISPOSING (UINT32_MAX - 1)
+#define DISPOSING (UINT32_MAX - 2)
+#define DESTROYING (UINT32_MAX - 1)
 #define DISPOSED UINT32_MAX
 
 static RootCount *root_count(void *self) {
@@ -376,17 +377,39 @@ void root_release(void *self) {
     if (atomic_load_explicit(count, memory_order_acquire) != DISPOSED) unsupported();
 }
 
+struct Destructor {
+    const struct { const char *selector, *types; void *original; } *method;
+    void (*invoke)(void *, const char *);
+};
+extern struct Destructor direct_destructor(void *cls);
+
 void root_dealloc(void **self) {
     RootCount *count = root_count(self);
-    if (atomic_load_explicit(count, memory_order_acquire) != DISPOSING) unsupported();
-    if (instance_method(*self, ".cxx_destruct")) unsupported();
+    uint32_t expected = DISPOSING;
+    if (!atomic_compare_exchange_strong(count, &expected, DESTROYING)) unsupported();
+    /* Releasing an ivar may recursively destroy another object on the same
+     * 64 KiB guest stack. Reserve one step per actual destructor. */
+    struct Step { void (*invoke)(void *, const char *); const char *selector; struct Step *next; };
+    struct Step *first = NULL, **tail = &first;
     unsigned depth = 0;
+    unsigned char *lock = darwin_gcd2_acquire(0x101);
     for (void *cls = *self; cls; cls = superclass(cls)) {
         if (++depth > 64) unsupported();
         const ClassRO *ro = class_metadata(cls);
-        /* No C++ structors or runtime-managed strong/weak ivar teardown. */
-        if ((ro->flags & (4 | 256)) || ro->layout || ro->weak_layout) unsupported();
+        struct Destructor d = direct_destructor(cls);
+        if (!d.method && !(ro->flags & (4 | 256)) && !ro->layout && !ro->weak_layout) continue;
+        /* RO_HAS_CXX_STRUCTORS | RO_IS_ARC | RO_HAS_CXX_DTOR_ONLY.
+         * The compiler's destructor releases its own strong ivars. Do not
+         * interpret the GC layout as another set of releases. */
+        if ((ro->flags & 0x184) != 0x184 || !d.method || ro->weak_layout ||
+            !matches(d.method->types, readable(d.method->types), "v16@0:8", 7)) unsupported();
+        struct Step *step = __builtin_alloca(sizeof *step);
+        *step = (struct Step){d.invoke, d.method->selector, NULL};
+        *tail = step;
+        tail = &step->next;
     }
+    darwin_gcd2_release(lock);
+    for (struct Step *step = first; step; step = step->next) step->invoke(self, step->selector);
     *self = NULL; /* ordinary sends now refuse the isa; never recycle the address */
     atomic_store_explicit(count, DISPOSED, memory_order_release);
 }

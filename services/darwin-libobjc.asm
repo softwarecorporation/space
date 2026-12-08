@@ -906,6 +906,32 @@ effective_imp:
     mov rax,r11
     ret
 
+; C ABI: return {checked method_t, effective IMP} from this class only.
+; Destructor chaining must not call an inherited body twice.
+global direct_destructor
+direct_destructor:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    mov r12,rdi
+    lea rsi,[rel dtor_name]
+    mov ebx,dtor_end-dtor_name
+    call direct_method
+    xor eax,eax
+    test r11,r11
+    cmovnz rax,r13
+    mov rdx,r11
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+dtor_name: db '.cxx_destruct',0
+dtor_end:
+
 ; bool can_catch(catch_type, thrown_type, adjusted_payload&). Only an ObjC
 ; throw uses this address point. libc++abi expects even a failed typed match
 ; to unwrap the object once the thrown type is known to be Objective-C.
