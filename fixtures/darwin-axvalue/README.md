@@ -58,3 +58,13 @@ implementation is bundled. The app reference preserves even a nonexistent
 positive pid. Pid zero produces a reference whose pid query returns
 `kAXErrorInvalidUIElement` and writes -1. The `untrusted` argument also checks
 the guest's no-prompt trust query. None of these calls can inspect a window.
+
+## Dispatch worker
+
+[`worker.macho`](worker.c) links ApplicationServices and libSystem without
+CoreFoundation. Main and a dispatch worker each create 32 distinct points,
+keep the Create references alive, then read back the other thread's points.
+The worker also checks that it has no accessibility trust. Two launches in
+the same boot must each print `AXValue worker: PASS` and exit 0: the second
+needs all 64 slots back. Removing the worker tag from ApplicationServices or
+its mapped CoreGraphics re-export must refuse the executable before entry.

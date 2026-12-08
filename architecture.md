@@ -250,8 +250,11 @@ Domains are separate page-table trees. Two regimes exist today:
   and static Objective-C message dispatch. App methods execute as guest
   code; their addresses and receivers are not kernel capabilities. The
   kernel-linked personality validates and binds the executable before entry;
-  the CPU gate saves/restores x87/SSE state. A libSystem-only activation can
-  start one additional CPL3 context with its own stack and register state.
+  the CPU gate saves/restores x87/SSE state. An activation with libSystem and
+  only worker-compatible providers can start one additional CPL3 context with
+  its own stack and register state. The loader checks all mapped providers,
+  including framework re-exports. ApplicationServices can share immutable AX
+  values across those contexts without granting accessibility access.
   Both contexts share the activation's page table, grants and teardown. IRQ0
   can switch between guest contexts; it never runs a Block in the kernel.
   The shell can run one packaged

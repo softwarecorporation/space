@@ -150,4 +150,5 @@ reserve_slot:
     mov dword [abs AX_PAGE+4],0
     ret
 
-times 4096-($-$$) db 0
+times 4092-($-$$) db 0
+db 'AXW1'                       ; shared slot reservation and immutable AX payloads

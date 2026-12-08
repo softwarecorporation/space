@@ -399,8 +399,10 @@ Services objects. Creation reserves a slot before writing its payload. Last
 release hides the object and keeps the slot reserved until its children,
 heap storage and open descriptors have been released. The [slot lifetime
 checks](../fixtures/darwin-cfdata/README.md#shared-slot-lifetime) exercise
-contended counts and cross-provider allocation on host threads; they do not
-admit these providers on a Space worker.
+contended counts and cross-provider allocation on host threads. With the
+`AXW1` ApplicationServices revision, a [Space dispatch worker](../fixtures/darwin-axvalue/README.md#dispatch-worker)
+can create AX values and read values held by main. CoreFoundation remains
+outside that worker contract. Each mapped re-export needs its own worker ABI.
 The guest keeps one rectangle alive across 1,024 temporary allocations and
 checks that a wrong-type read leaves its output untouched. This implements no
 access to another app's windows. `AXUIElementCreateApplication` creates an

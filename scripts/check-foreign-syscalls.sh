@@ -1448,6 +1448,21 @@ sed -n '/^space> darwinrun axvalue$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(p
   'space> darwinrun axvalue untrusted' 'AXValue: PASS' 'darwin: process exit 0' 'space> halt')
 echo 'PASS: AX values and application references preserve identity and lifetime without accessibility authority'
 
+axworker="${axvalue%/*}/worker.macho"
+cp "$BUILD_DIR/applicationservices.bin" "$BUILD_DIR/ax-main-only.bin"
+dd if=/dev/zero of="$BUILD_DIR/ax-main-only.bin" bs=1 seek=4092 count=4 conv=notrunc status=none
+for legacy in ax graphics; do
+  providers=("28:$BUILD_DIR/applicationservices.bin" "22:$BUILD_DIR/coregraphics-main-only.bin")
+  if [[ $legacy == ax ]]; then providers=("28:$BUILD_DIR/ax-main-only.bin" "22:$BUILD_DIR/coregraphics.bin"); fi
+  run_linked "ax-worker-old-$legacy" "$axworker" 'darwinrun ax\n' "$libsystem" "${providers[@]}"
+  sed -n '/^space> darwinrun ax$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun ax' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+done
+run_linked ax-worker "$axworker" 'darwinrun ax\ndarwinrun ax\n' "$libsystem" "28:$BUILD_DIR/applicationservices.bin" "22:$BUILD_DIR/coregraphics.bin"
+sed -n '/^space> darwinrun ax$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+  for _ in 1 2; do printf '%s\n' 'space> darwinrun ax' 'AXValue worker: PASS' 'darwin: process exit 0'; done
+  echo 'space> halt')
+
 run_linked cfdata "$SPACE_DIR/fixtures/darwin-cfdata/cfdata.macho" 'darwinrun data bounded\ndarwinrun data\n' \
   "$libsystem" "28:$BUILD_DIR/applicationservices.bin" "29:$BUILD_DIR/corefoundation.bin"
 grep -E '^CFData:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
