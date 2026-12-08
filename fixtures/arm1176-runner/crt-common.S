@@ -2,6 +2,11 @@
 .arm
 .text
 #include "macho-macros.inc"
+#ifdef HISTORICAL_MACH_HOOK
+.set imports,2
+#else
+.set imports,1
+#endif
 image:
 .long 0xfeedface,12,6,2,10,entry-commands,0x85
 commands:
@@ -9,7 +14,7 @@ segment __PAGEZERO,0,0,4096,0,0,0,0
 segment __TEXT,1,0x1000,4096,0,4096,7,5
 section __text,__TEXT,0x1000+entry-image,text_end-entry,entry-image,0x80000400
 segment __DATA,1,0x2000,4096,4096,4096,7,3
-section __nl_symbol_ptr,__DATA,0x2000,4,4096,6
+section __nl_symbol_ptr,__DATA,0x2000,4*imports,4096,6
 segment __DATA__,1,0x7000,4096,0,0,7,3
 section __common,__DATA__,0x7000,20,0,1
 segment __LINKEDIT,0,0x8000,4096,8192,end-symbols,7,1
@@ -21,8 +26,8 @@ dylib:
 .asciz "/usr/lib/libSystem.B.dylib"
 .balign 4
 symcmd:
-.long 2,24,symbols-image,5,strings-image,end-strings
-.long 11,80,0,0,0,4,4,1,0,0,0,0,0,0,indirect-image,1,0,0,0,0
+.long 2,24,symbols-image,4+imports,strings-image,end-strings
+.long 11,80,0,0,0,4,4,imports,0,0,0,0,0,0,indirect-image,imports,0,0,0,0
 .long 5,84,1,17
 .zero 60
 .long 0x1000+entry-image,0
@@ -33,10 +38,16 @@ entry:
     .incbin "crt1.text",0,0x1c
     .space 0x44-(.-entry)
     .incbin "crt1.text",0x44,0x94
+#ifdef HISTORICAL_MACH_HOOK
+    .incbin "crt1.text",0xd8,0x24  // both cell loads, null test and conditional blx
+#endif
     b published
     .space 0x180-(.-entry)
     .incbin "crt1.text",0x180,0x14
     .long 0x7000,0x7004,0x7008,0x7010,0x700c
+#ifdef HISTORICAL_MACH_HOOK
+    .long 0x2004                    // crt1.o's VANILLA relocation at 0x1a8
+#endif
     .space 0x1bc-(.-entry)
     .incbin "crt1.text",0x1bc,0x68
 published:
@@ -68,7 +79,7 @@ observe:
 .incbin "crt-common.text"
 text_end:
 .org 4096
-.long 0
+.zero 4*imports
 .org 8192
 symbols:
 .macro definition str, address
@@ -83,11 +94,22 @@ definition prog_name,0x700c
 .long exit_name-strings
 .byte 1,0,0,1
 .long 0
+#ifdef HISTORICAL_MACH_HOOK
+.long mach_hook-strings
+.byte 1,0,0,1
+.long 0
+#endif
 indirect: .long 4
+#ifdef HISTORICAL_MACH_HOOK
+.long 5
+#endif
 strings: .byte 0
 argc_name: .asciz "_NXArgc"
 argv_name: .asciz "_NXArgv"
 env_name: .asciz "_environ"
 prog_name: .asciz "___progname"
 exit_name: .asciz "__exit"
+#ifdef HISTORICAL_MACH_HOOK
+mach_hook: .asciz "_mach_init_routine"
+#endif
 end:

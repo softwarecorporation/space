@@ -4,6 +4,7 @@
 #include "live-layout.h"
 #include "live-symbols.h"
 #include "term-symbols.h"
+#include "mach-symbols.h"
 #include "../../services/darwin-armv6-macho.h"
 #include <mach-o/loader.h>
 #include <fcntl.h>
@@ -91,11 +92,15 @@ static const unsigned char dispatch[] = {
 #include "live.inc"
 }, term_code[] = {
 #include "term.inc"
+}, mach_code[] = {
+#include "mach.inc"
 };
+_Static_assert(sizeof mach_code <= page, "Mach veneers must fit one RX page");
 _Static_assert(sizeof live_code <= page, "live-image code must fit one RX page");
 _Static_assert(sizeof term_code <= page, "termination code must fit one RX page");
 struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size; const void *bytes; };
 #define LIVE(name,fn) {libsystem, name, VA_live_##fn, rd|ex, 0, NULL}
+#define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
 enum { raw_exit, normal_exit, register_exit, error_cell };
 static const struct arm_export exports[] = {
     [raw_exit] = {libsystem, "__exit", ARM_RAW_EXIT, rd|ex, sizeof exit_code, exit_code},
@@ -108,6 +113,10 @@ static const struct arm_export exports[] = {
     {libsystem, "_vm_page_size", 0x185000, rd|wr, 4, &page_geometry[0]},
     {libsystem, "_vm_page_mask", 0x185004, rd|wr, 4, &page_geometry[1]},
     {libsystem, "_vm_page_shift", 0x185008, rd|wr, 4, &page_geometry[2]},
+    {libsystem, "_mach_task_self_", ARM_MACH_TASK, rd|wr, 4, NULL},
+    MACH("_task_self_trap",task), MACH("_host_self_trap",host), MACH("_mach_host_self",host),
+    MACH("_mach_reply_port",reply), MACH("_mig_get_reply_port",cached_reply),
+    MACH("_pid_for_task",pid), MACH("__host_page_size",page), MACH("_mach_port_deallocate",drop),
     LIVE("___keymgr_dwarf2_register_sections",register),
     LIVE("__keymgr_get_and_lock_processwide_ptr",lock),
     LIVE("__keymgr_get_and_lock_processwide_ptr_2",lock2),
@@ -117,6 +126,60 @@ static const struct arm_export exports[] = {
     LIVE("_getsectdatafromheader",section),
 };
 enum { export_count = sizeof exports / sizeof exports[0] };
+
+extern long linked_mach_call(long, long, void *);
+extern long linked_mach_message(void *,long,long,long,long,long,long);
+
+static uint32_t self_right(unsigned trap) {
+    long rc = linked_mach_call(0x1000000 + trap,0,NULL);
+    if (rc < 0 || rc >= UINT32_MAX) { puts("ARM linked Mach traps unavailable"); exit(2); }
+    return rc;
+}
+
+/* The guest and linked messages have identical simple request headers, but
+ * the x86_64 MIG page-size reply has an eight-byte vm_size_t. Never pass a
+ * guest address to a linked trap. Preflight the return buffer before an RPC
+ * can release a right; translate the reply trailer as well as its payload. */
+static uint32_t mach_rpc(const uint32_t *r) {
+    uint32_t msg[13];
+    unsigned size = r[2];
+    if (r[1] != 3 || r[5] || r[6]) return 0x10000002;
+    if (size == 24) memcpy(msg,span(r[0],24,rd),24);
+    else if (size == 36) memcpy(msg,span(r[0],36,rd),36);
+    else return 0x10000002;
+    if (msg[0] != 0x1513 || msg[4]) return 0x1000000f;
+    if (msg[5] != (size == 24 ? 202u : 3206u)) return 0x10000002;
+    unsigned bytes = size == 24 ? 48 : 44;
+    if (r[3] < bytes) return 0x10004004;
+    void *out = span(r[0],bytes,wr);
+    long rc = linked_mach_message(msg,3,size,sizeof msg,r[4],0,0);
+    if (rc < 0) { puts("ARM linked Mach traps unavailable"); exit(2); }
+    if (rc) return rc;
+    if (msg[1] == 44 && bytes == 48 && msg[5] == 302 && msg[10] == 0) {
+        msg[1] = 40;
+        msg[10] = msg[11]; msg[11] = msg[12];
+    } else if (msg[1] != 36) return 0x10004008;
+    memcpy(out,msg,msg[1]+8);
+    return 0;
+}
+
+static int mach_svc(uint32_t pc) {
+    uint32_t trap = 0u-cpu.r[12];
+    if ((pc == VA_mach_task+4 && trap == 28) || (pc == VA_mach_host+4 && trap == 29) ||
+        (pc == VA_mach_reply+4 && trap == 26)) cpu.r[0] = self_right(trap);
+    else if (pc == VA_mach_pid+4 && trap == 46) {
+        int pid = -1;
+        void *out = span(cpu.r[1],sizeof pid,wr);
+        long rc = linked_mach_call(0x100002e,cpu.r[0],&pid);
+        if (rc < 0) { puts("ARM linked Mach traps unavailable"); exit(2); }
+        memcpy(out,&pid,sizeof pid); cpu.r[0] = rc;
+    } else if (pc == VA_mach_message_svc && trap == 31) cpu.r[0] = mach_rpc(cpu.r);
+    else return 0;
+    uint32_t saved = cpu.spsr[ARM_BANK_SVC];
+    arm_set_mode(&cpu,ARM_MODE_USR);
+    cpu.cpsr = saved; cpu.r[15] = pc+4;
+    return 1;
+}
 
 /* Resolve in the nlist's declared library only. A VANILLA long contains an
  * implicit addend. Keep data references inside the exported object and do not
@@ -184,15 +247,23 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         needed[raw_exit] |= needed[normal_exit];
         needed[error_cell] |= needed[register_exit];
     }
-    int live = 0;
+    int live = 0, mach = 0;
     for (unsigned i=0; i<export_count; ++i) {
         const struct arm_export *e = &exports[i];
         if (!needed[i]) continue;
         if (i == normal_exit || i == register_exit) continue;
+        if (e->va == ARM_MACH_TASK || contains(e->va,4,ARM_MACH_CODE,sizeof mach_code)) { mach = 1; continue; }
         if (!e->size) {
             if (!contains(e->va,4,ARM_LIVE_CODE,sizeof live_code)) return 2;
             live = 1;
         } else if (!map(e->va,e->size,e->perm,e->bytes,&used)) return 2;
+    }
+    if (mach) {
+        if (!map(ARM_MACH_CODE,sizeof mach_code,rd|ex,mach_code,&used) ||
+            !map(ARM_MACH_TASK,8,rd|wr,NULL,&used)) return 2;
+        uint32_t task = self_right(28), reply = self_right(26);
+        if (!task || !reply) { puts("ARM Mach startup rights unavailable"); return 2; }
+        write32(NULL,ARM_MACH_TASK,task); write32(NULL,ARM_MACH_REPLY,reply);
     }
     if (live) {
         const uint32_t launch[] = {1,plan.header_va,0}; /* count, Mach header, preferred-address slide */
@@ -291,10 +362,12 @@ int main(int argc, char **argv, char **env, char **apple) {
         if (cpu.r[15] % width) deny();
         span(cpu.r[15], width, ex);
         unsigned exit_svc = process_image && width == 4 && cpu.r[15] == ARM_RAW_EXIT+4 && cpu.r[12] == 1;
+        uint32_t pc = cpu.r[15];
         arm_status_t rc = arm_step(&cpu);
         if (exit_svc && rc == ARM_OK && (cpu.cpsr & ARM_CPSR_MODE_MASK) == ARM_MODE_SVC) {
             puts("ARM interpreted _exit"); return cpu.r[0] & 255;
         }
+        if (process_image && width == 4 && rc == ARM_OK && (cpu.cpsr & ARM_CPSR_MODE_MASK) == ARM_MODE_SVC && mach_svc(pc)) continue;
         if (rc != ARM_OK || (cpu.cpsr & ARM_CPSR_MODE_MASK) != ARM_MODE_USR) {
             puts("ARM exception"); return 1;
         }

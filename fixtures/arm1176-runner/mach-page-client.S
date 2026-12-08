@@ -2,7 +2,9 @@
 .arm
 .text
 #include "macho-macros.inc"
-#ifdef REQUIRE_MACH_INIT
+#ifdef PORT_CLIENT
+.set count,14
+#elif defined(REQUIRE_MACH_INIT)
 .set count,6
 #else
 .set count,5
@@ -55,10 +57,24 @@ undef query
 undef size_name
 undef mask
 undef shift
+#ifdef PORT_CLIENT
+undef task_cache
+undef task_trap
+undef host
+undef host_trap
+undef reply
+undef cached
+undef pid
+undef rpc_page
+undef drop
+#endif
 #ifdef REQUIRE_MACH_INIT
 undef init
 #endif
 indirect: .long 0,1,2,3,4
+#ifdef PORT_CLIENT
+.long 5,6,7,8,9,10,11,12,13
+#endif
 #ifdef REQUIRE_MACH_INIT
 .long 5
 #endif
@@ -68,6 +84,17 @@ query: .asciz "_host_page_size"
 size_name: .asciz "_vm_page_size"
 mask: .asciz "_vm_page_mask"
 shift: .asciz "_vm_page_shift"
+#ifdef PORT_CLIENT
+task_cache: .asciz "_mach_task_self_"
+task_trap: .asciz "_task_self_trap"
+host: .asciz "_mach_host_self"
+host_trap: .asciz "_host_self_trap"
+reply: .asciz "_mach_reply_port"
+cached: .asciz "_mig_get_reply_port"
+pid: .asciz "_pid_for_task"
+rpc_page: .asciz "__host_page_size"
+drop: .asciz "_mach_port_deallocate"
+#endif
 #ifdef REQUIRE_MACH_INIT
 init: .asciz "_mach_init_routine"
 #endif
