@@ -8,6 +8,12 @@ Only executable regions can be fetched. The data page at `0x100000` and stack at
 
 For Objective-C calls the harness supplies a cell and binds the release's `_objc_msgSend` lazy pointer to a [guest ARM routine](../../services/darwin-armv6-msgsend.S). The CPU executes the release stub and the routine as ordinary ARM code. The routine follows the object's class pointer, compares selector names in that class's original method list, and tail-calls the matching implementation with the original arguments. It supports direct instance methods with the legacy metadata layout, not class realization, superclass lookup, categories or forwarding. This is a method-call test; it does not invoke the app's entry point or simulate a UI event.
 
+## Ordinary launch
+
+The builder also produces `arm1176-v1.translator` for boot record 45. Its eight-byte `SPARMv1\0` header frames an x86_64 Mach-O. Record 20 holds the ARM executable selected for `darwinrun`, not the translator or a vector. This build reads only record 20 through the activation-scoped copy trap; it never opens an argument as a pathname. It marshals the shell arguments, empty environment and selected `executable_path=` string into a 32-bit guest stack.
+
+The [loader](../../services/darwin-armv6-macho.c) recognizes preferred-address, little-endian ARMv6 Mach-O with an A32 `LC_UNIXTHREAD` entry and classic indirect symbols. It can bind `__exit` from `/usr/lib/libSystem.B.dylib` to an ARM exit veneer. The [fixture](dynamic-exit.S) wraps a [Clang-compiled iPhone ARMv6 function](exit-status.c) in that format because current LLD does not link ARM32 Mach-O. The unchanged Sudoku executable reaches inspection, not entry: its other imports and external relocations are unsupported. No iOS runtime, UI or guest operating system is supplied.
+
 ## Reproduce
 
 With a checkout of S5LBox containing the pinned revision, Clang/LLD 19, a local macOS 10.12 SDK, the source-built Inauguration compiler, and the original iPhone Sudoku 1.0.2 executable:
@@ -20,6 +26,8 @@ source scripts/darwin-providers.sh
 build_darwin_providers "$out"
 python3 scripts/check-arm1176-sudoku.py --runner "$out/runner.macho" --kernel "$out/kernel.bin" \
   --libsystem "$out/libsystem.bin" --sudoku "$SUDOKU_APP/Sudoku" --msg-send "$out/msg-send.bin" --build-dir "$out/check"
+python3 scripts/check-arm1176-macho.py --runner "$out/runner.macho" --translator "$out/arm1176-v1.translator" \
+  --kernel "$out/kernel.bin" --libsystem "$out/libsystem.bin" --sudoku "$SUDOKU_APP/Sudoku" --build-dir "$out/dynamic"
 ```
 
 This is optional verification. Neither the original app nor a snapshot of its code or data is redistributed here.

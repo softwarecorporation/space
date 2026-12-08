@@ -1,0 +1,175 @@
+/* Classic, preferred-address iPhone OS executable. Runs in the ARM runner's
+ * user process. Nothing in the image is an x86 function or host pointer. */
+#include "darwin-armv6-macho.h"
+#include <mach-o/loader.h>
+#include <mach-o/nlist.h>
+#include <string.h>
+
+static uint32_t u32(const unsigned char *p) { uint32_t v; memcpy(&v, p, 4); return v; }
+static int fits(uint32_t off, uint32_t len, uint32_t size) { return off <= size && len <= size-off; }
+
+/* Install names may be reported on the console but never opened as paths. */
+static int string(const unsigned char *p, uint32_t n, int padded) {
+    uint32_t i = 0;
+    while (i < n && p[i]) { if (p[i] < 33 || p[i] > 126 || i >= 255) return 0; ++i; }
+    if (!i || i == n) return 0;
+    if (padded) while (i < n) if (p[i++]) return 0;
+    return 1;
+}
+
+static int segment(const unsigned char *p, uint32_t n, uint32_t bytes, uint32_t headers,
+                   uint32_t *seen, uint32_t *vm_end, uint32_t *file_end, uint32_t *link,
+                   const struct arm_section **text, struct arm_image *a) {
+    static const char names[][16] = {"__PAGEZERO", "__TEXT", "__DATA", "__DATA__", "__OBJC", "__LINKEDIT"};
+    static const char text_name[16] = "__text";
+    unsigned kind = 0;
+    if (n < 56) return 0;
+    while (kind < 6 && memcmp(names[kind], p+8, 16)) ++kind;
+    if (kind == 6 || (*seen & ((1u << kind) | 32u))) return 0;
+    uint32_t va = u32(p+24), vm = u32(p+28), off = u32(p+32), fs = u32(p+36);
+    uint32_t max = u32(p+40), prot = u32(p+44), ns = u32(p+48), flags = u32(p+52);
+    if (ns > arm_max_sections-a->sections || n != 56+68*ns || !vm ||
+        ((va | vm | off) & 4095) || va < *vm_end || !fits(va, vm, 0x100000) ||
+        !fits(off, fs, bytes) || fs > vm || (fs && off < *file_end) || max > 7 || (max & prot) != prot) return 0;
+    if (!kind) {
+        if (*seen || va || off || fs || ns || max || (flags & ~SG_NORELOC)) return 0;
+    } else if (kind == 1) {
+        if (*seen != 1 || off || fs < headers || prot != 5 || flags) return 0;
+    } else if (kind == 5) {
+        if (!(*seen & 2) || ns || !fs || off+fs != bytes || prot != 1 || (flags & ~SG_NORELOC)) return 0;
+        *link = off;
+    } else if (!(*seen & 2) || prot != 3 || !ns || flags) return 0;
+    *vm_end = va+vm; if (fs) *file_end = off+fs;
+    *seen |= 1u << kind; ++a->segments;
+    if (kind == 3 || kind == 4) a->exit_only = 0;
+    uint32_t next = va;
+    for (unsigned j = 0; j < ns; ++j) {
+        const unsigned char *s = p+56+68*j;
+        struct arm_section *r = &a->section[a->sections++];
+        r->va = u32(s+32); r->size = u32(s+36); r->offset = u32(s+40);
+        r->flags = u32(s+56); r->first = u32(s+60); r->stride = u32(s+64);
+        uint32_t type = r->flags & SECTION_TYPE, align = u32(s+44);
+        if (memcmp(s+16,p+8,16) || !r->size || r->va < next || !fits(r->va, r->size, *vm_end) ||
+            align > 12 || (r->va & ((1u<<align)-1)) || u32(s+48) || u32(s+52)) return 0;
+        next = r->va+r->size;
+        if (type == S_ZEROFILL) { if (prot != 3 || r->offset) return 0; }
+        else if (r->offset != off+r->va-va || r->offset < headers || !fits(r->offset,r->size,off+fs)) return 0;
+        r->prot = prot == 5 ? 1 : prot; /* never fetch cstrings or literal pointers */
+        if (kind == 1 && !memcmp(s, text_name, sizeof text_name)) {
+            if (*text || type != S_REGULAR || !(r->flags & S_ATTR_PURE_INSTRUCTIONS)) return 0;
+            *text = r; r->prot = 5;
+        }
+        if (type == S_SYMBOL_STUBS) {
+            if (prot != 5 || (r->va & 3) || (r->stride != 12 && r->stride != 16) || r->size % r->stride) return 0;
+            r->prot = 5;
+        } else if (type == S_LAZY_SYMBOL_POINTERS || type == S_NON_LAZY_SYMBOL_POINTERS) {
+            if (prot != 3 || ((r->va | r->size) & 3) || r->stride) return 0;
+        } else if (r->stride || r->first) return 0;
+        /* No constructors, ObjC registration, TLS, rebasing or other section semantics. */
+        if (type != S_REGULAR && type != S_ZEROFILL && type != S_SYMBOL_STUBS &&
+            type != S_LAZY_SYMBOL_POINTERS && type != S_NON_LAZY_SYMBOL_POINTERS &&
+            type != S_CSTRING_LITERALS && type != S_LITERAL_POINTERS) return 0;
+        if ((type == S_REGULAR && r != *text) || type == S_LITERAL_POINTERS ||
+            (r->flags & ~(SECTION_TYPE | S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS))) a->exit_only = 0;
+    }
+    return 1;
+}
+
+static int table(uint32_t off, uint32_t count, uint32_t stride, uint32_t limit, uint32_t *end) {
+    if (off < *end || off > limit || count > (limit-off)/stride) return 0;
+    *end = off + count*stride; return 1;
+}
+
+int arm_inspect(const unsigned char *f, uint32_t bytes, struct arm_image *a) {
+    memset(a, 0, sizeof *a); a->exit_only = 1;
+    if (bytes < 28 || bytes > arm_image_limit || u32(f) != MH_MAGIC || u32(f+4) != CPU_TYPE_ARM ||
+        u32(f+8) != CPU_SUBTYPE_ARM_V6 || u32(f+12) != MH_EXECUTE || u32(f+16) > 64 ||
+        !fits(28,u32(f+20),bytes) || (u32(f+24) & ~MH_SUBSECTIONS_VIA_SYMBOLS) !=
+        (MH_DYLDLINK | MH_TWOLEVEL | MH_NOUNDEFS)) return 0;
+    const unsigned char *sy = NULL, *dy = NULL, *state = NULL, *hints = NULL;
+    const struct arm_section *text = NULL;
+    uint32_t seen = 0, lastva = 0, lastoff = 0, link = 0, pos = 28, hdr = 28+u32(f+20);
+    int dyld = 0, uuid = 0;
+    for (unsigned i = 0; i < u32(f+16); ++i) {
+        if (!fits(pos,8,hdr)) return 0;
+        const unsigned char *p = f+pos;
+        uint32_t n = u32(p+4);
+        if (n < 8 || (n&3) || !fits(pos,n,hdr)) return 0;
+        switch (u32(p)) {
+        case LC_SEGMENT:
+            if (!segment(p,n,bytes,hdr,&seen,&lastva,&lastoff,&link,&text,a)) return 0;
+            break;
+        case LC_LOAD_DYLIB:
+            if (n <= 24 || u32(p+8) != 24 || !string(p+24,n-24,1) || a->libraries >= 32) return 0;
+            a->library[a->libraries++] = (const char *)p+24;
+            if (strcmp((const char *)p+24, "/usr/lib/libSystem.B.dylib") || u32(p+20)) a->exit_only = 0;
+            break;
+        case LC_LOAD_DYLINKER:
+            if (dyld++ || n != 28 || u32(p+8) != 12 || !string(p+12,16,1) || strcmp((const char *)p+12,"/usr/lib/dyld")) return 0;
+            break;
+        case LC_SYMTAB: if (sy || n != 24) return 0; sy = p; break;
+        case LC_DYSYMTAB: if (dy || n != 80) return 0; dy = p; break;
+        case LC_TWOLEVEL_HINTS: if (hints || n != 16) return 0; hints = p; break;
+        case LC_UUID: if (uuid++ || n != 24) return 0; break;
+        case LC_UNIXTHREAD:
+            if (state || n != 84 || u32(p+8) != 1 || u32(p+12) != 17 || u32(p+80)) return 0;
+            state = p+16; a->entry = u32(state+60);
+            for (unsigned j = 0; j < 15; ++j) if (u32(state+j*4)) return 0;
+            break;
+        default: return 0;
+        }
+        pos += n;
+    }
+    if (pos != hdr || (seen & 35) != 35 || !dyld || !sy || !dy || !state || !text ||
+        (a->entry & 3) || a->entry < text->va || !fits(a->entry-text->va,4,text->size)) return 0;
+
+    uint32_t sym = u32(sy+8), num = u32(sy+12), str = u32(sy+16), len = u32(sy+20);
+    uint32_t first = u32(dy+24), undefs = u32(dy+28), ind = u32(dy+56), ni = u32(dy+60);
+    uint32_t rel = u32(dy+64), nr = u32(dy+68), end = link;
+    if (num > 4096 || !table(sym,num,12,bytes,&end) || u32(dy+8) || u32(dy+12) != u32(dy+16) ||
+        !fits(u32(dy+16),u32(dy+20),num) || u32(dy+16)+u32(dy+20) != first || undefs != num-first ||
+        ni > arm_max_refs || nr > arm_max_refs-ni) return 0;
+    for (unsigned j=32; j<56; j+=4) if (u32(dy+j)) return 0;
+    if (u32(dy+72) || u32(dy+76) || (hints && (u32(hints+12) != undefs || !table(u32(hints+8),undefs,4,bytes,&end))) ||
+        (nr && !table(rel,nr,8,bytes,&end)) || (ni && !table(ind,ni,4,bytes,&end)) || !table(str,len,1,bytes,&end)) return 0;
+    a->imports = undefs; a->indirect = ni;
+    for (unsigned i = first; i < num; ++i) {
+        const unsigned char *s = f+sym+i*12;
+        uint32_t idx = u32(s);
+        if (s[4] != (N_UNDF | N_EXT) || s[5] || s[6] > 1 || !s[7] || s[7] > a->libraries || u32(s+8) ||
+            idx >= len || !string(f+str+idx,len-idx,0)) return 0;
+        if (strcmp((const char *)f+str+idx,"__exit")) a->exit_only = 0;
+    }
+    /* Local/export symbols and hints are inspected as table extents only.
+     * Don't execute an image relying on their contents or on external relocations. */
+    if (a->libraries != 1 || first || undefs != 1 || hints || nr || seen != 39) a->exit_only = 0;
+    uint32_t used = 0;
+    for (unsigned j=0; j<a->sections; ++j) {
+        const struct arm_section *s = &a->section[j];
+        unsigned typ = s->flags & SECTION_TYPE;
+        if (typ != S_SYMBOL_STUBS && typ != S_LAZY_SYMBOL_POINTERS && typ != S_NON_LAZY_SYMBOL_POINTERS) continue;
+        uint32_t stride = typ == S_SYMBOL_STUBS ? s->stride : 4, entries = s->size/stride;
+        if (s->first != used || entries > ni-used) return 0;
+        for (unsigned k=0; k<entries; ++k) {
+            uint32_t idx = u32(f+ind+4*used++);
+            if (idx < first || idx >= num) return 0;
+            const unsigned char *n = f+sym+12*idx;
+            a->ref[a->refs++] = (struct arm_reference){s->va+k*stride,typ,(const char *)f+str+u32(n),a->library[n[7]-1]};
+        }
+    }
+    if (used != ni) return 0;
+    for (unsigned i=0; i<nr; ++i) {
+        uint32_t addr = u32(f+rel+8*i), info = u32(f+rel+8*i+4), idx = info & 0xffffff;
+        if ((addr & 3) || info >> 24 != 12 || idx < first || idx >= num) return 0;
+        unsigned j=0;
+        for (; j<a->sections; ++j) {
+            const struct arm_section *s = &a->section[j];
+            if (s->prot == 3 && (s->flags & SECTION_TYPE) == S_REGULAR && addr >= s->va && fits(addr-s->va,4,s->size)) break;
+        }
+        if (j == a->sections) return 0;
+        for (unsigned k=ni; k<a->refs; ++k) if (a->ref[k].va == addr) return 0;
+        const unsigned char *n = f+sym+12*idx;
+        a->ref[a->refs++] = (struct arm_reference){addr,UINT32_MAX,(const char *)f+str+u32(n),a->library[n[7]-1]};
+    }
+    return 1;
+}

@@ -1,0 +1,119 @@
+package space.display
+
+// Opt-in supervisor model. Not imported by the boot root or standalone SCI
+// display: do not publish registration as an ambient dynamic kernel export.
+struct DspOwnedSurface {
+  Int owner
+  Int generation
+  Int cap
+  Int backing
+  Int bytes
+  Int width
+  Int height
+  Int created
+  Int offset
+  Int damage
+  Int committed
+}
+var dsp-owned: DspOwnedSurface = DspOwnedSurface {owner: 0, generation: 0, cap: -1, backing: 0, bytes: 0, width: 0, height: 0, created: 0, offset: -1, damage: 0, committed: 0}
+
+// backing is the supervisor's pinned mapping, not a client address. The
+// grant may narrow the usable extent below the size of the containing page.
+fn dsp-owned-register(owner: Int, cap: Int, backing: Int, bytes: Int, width: Int, height: Int) -> Int {
+  if domain-get-current() != 0 || dsp-owned.owner != 0 || owner <= 0 { return 0 }
+  if cap-check(cap, owner, cap-memory() | cap-display()) == 0 { return 0 }
+  if backing <= 0 || backing >= 0x100000000 || (backing & 4095) != 0 { return 0 }
+  if bytes > 4096 || dsp-buffer-fits(0, width, height, bytes) == 0 { return 0 }
+  if dsp-owned.generation == 9223372036854775807 { return 0 }
+  dsp-owned.generation += 1
+  dsp-owned.owner = owner
+  dsp-owned.cap = cap
+  dsp-owned.backing = backing
+  dsp-owned.bytes = bytes
+  dsp-owned.width = width
+  dsp-owned.height = height
+  return dsp-owned.generation
+}
+
+fn dsp-owned-matches(owner: Int, generation: Int) -> Int {
+  if domain-get-current() != 0 || owner <= 0 || dsp-owned.owner != owner || dsp-owned.generation != generation { return 0 }
+  return 1
+}
+
+fn dsp-owned-live(owner: Int, generation: Int) -> Int {
+  if dsp-owned-matches(owner, generation) == 0 { return 0 }
+  return cap-check(dsp-owned.cap, owner, cap-memory() | cap-display())
+}
+
+// A supervisor close must work after cap revocation. Leave the generation
+// intact so a queued frame cannot apply to a replacement with the same IDs.
+fn dsp-owned-close(owner: Int, generation: Int) -> Int {
+  if dsp-owned-matches(owner, generation) == 0 { return 0 }
+  dsp-owned.owner = 0
+  dsp-owned.cap = -1
+  dsp-owned.backing = 0
+  dsp-owned.bytes = 0
+  dsp-owned.width = 0
+  dsp-owned.height = 0
+  dsp-owned.created = 0
+  dsp-owned.offset = -1
+  dsp-owned.damage = 0
+  dsp-owned.committed = 0
+  return 1
+}
+
+// Only the last four arguments come from the SPDP ring. IDs 0/0 are local
+// to this loan; the supervisor resolves owner/generation from its endpoint.
+fn dsp-owned-frame(owner: Int, generation: Int, obj: Int, op: Int, id: Int, arg: Int) -> Int {
+  if dsp-owned-live(owner, generation) == 0 || id != 0 { return 0 }
+  if obj == SPDP-OBJ-COMPOSITOR && op == SPDP-COMPOSITOR-CREATE-SURFACE && arg == 0 && dsp-owned.created == 0 {
+    dsp-owned.created = 1
+    return 1
+  }
+  if obj == SPDP-OBJ-SHM && op == SPDP-SHM-POOL-DESTROY && arg == 0 { return dsp-owned-close(owner, generation) }
+  if obj != SPDP-OBJ-SURFACE || dsp-owned.created == 0 { return 0 }
+  if op == SPDP-SURFACE-DESTROY && arg == 0 { return dsp-owned-close(owner, generation) }
+  if dsp-owned.committed != 0 { return 0 }
+  if op == SPDP-SURFACE-ATTACH {
+    // Pool 0 has a zero high word. The entire packed value must fit as an offset.
+    if dsp-owned.damage != 0 || (arg & 3) != 0 || dsp-buffer-fits(arg, dsp-owned.width, dsp-owned.height, dsp-owned.bytes) == 0 { return 0 }
+    dsp-owned.offset = arg
+    return 1
+  }
+  if dsp-owned.offset < 0 { return 0 }
+  if op == SPDP-SURFACE-DAMAGE {
+    let x = (arg >> 48) & 65535
+    let y = (arg >> 32) & 65535
+    let w = (arg >> 16) & 65535
+    let h = arg & 65535
+    if dsp-owned.damage != 0 || w == 0 || h == 0 || x + w > dsp-owned.width || y + h > dsp-owned.height { return 0 }
+    dsp-owned.damage = arg
+    return 1
+  }
+  if op == SPDP-SURFACE-COMMIT && arg == 0 && dsp-owned.damage != 0 {
+    dsp-owned.committed = 1
+    return 1
+  }
+  return 0
+}
+
+// The producer is stopped until presentation completes. The compositor, not
+// DAMAGE, supplies window placement and the active framebuffer content clip.
+fn dsp-owned-present(owner: Int, generation: Int, left: Int, top: Int) -> Int {
+  if dsp-owned-live(owner, generation) == 0 || dsp-owned.committed == 0 || fb-ready == 0 { return 0 }
+  let rect = dsp-owned.damage
+  let x = (rect >> 48) & 65535
+  let y = (rect >> 32) & 65535
+  let w = (rect >> 16) & 65535
+  let h = rect & 65535
+  let src = dsp-owned.backing + dsp-owned.offset
+  for row in 0..h {
+    for col in 0..w {
+      let pixel = load32(src + ((y + row) * dsp-owned.width + x + col) * 4)
+      fb-put-pixel(left + x + col, top + y + row, pixel)
+    }
+  }
+  dsp-owned.damage = 0
+  dsp-owned.committed = 0
+  return 1
+}

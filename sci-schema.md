@@ -148,11 +148,17 @@ loaded at boot by boot-image kind (e.g. `BOOT-IMAGE-DYN-MOD`, kind 8;
 denied (`SCI: DENIED unresolved import ...`) and boot continues — see
 `scripts/check-dynamic-modules.sh`.
 
-Boot records 20–44 are **not SCI**. They carry a selected Mach-O executable
+Boot records 20–45 are **not SCI**. They carry a selected Mach-O executable
 (20), the Darwin libSystem provider (21), and optional CoreGraphics (22),
 ApplicationServices (28), Carbon (30), CoreServices
 (31), QuartzCore (33) and IOKit (35) pages. Those optional libraries are each one
 4096-byte `SPDYLIB1` page.
+
+Record 45 selects an optional CPU translator for a dynamically linked ARMv6
+executable in record 20. Its first eight bytes are `SPARMv1` and a NUL; the
+remaining bytes are an x86_64 Mach-O executable subject to native Darwin
+loader checks. It receives a copy of record 20, not a pointer to it. Native
+x86_64 launches do not use this record. See the [execution contract](docs/personalities.md#crossing-a-cpu-boundary-without-a-guest-os).
 
 LibSystem's startup code and export directory map RX at `0x50000000`.
 In a two- or three-page record, the first export row names `__DefaultRuneLocale`

@@ -94,8 +94,7 @@ fn dsp-composite() -> void {
       if w > 0 && h > 0 && pool-id >= 0 && pool-id < DSP-MAX-POOLS {
         let pool = load64(dsp-pools + pool-id * 8)
         let pool-size = load64(dsp-pool-sizes + pool-id * 8)
-        let need = buf-off + w * h * 4
-        if pool != 0 && need <= pool-size {
+        if pool != 0 && dsp-buffer-fits(buf-off, w, h, pool-size) != 0 {
           let buf = pool + buf-off
           let src-pitch = w * 4
           let row = 0
@@ -374,4 +373,12 @@ fn dsp-handle-msg(obj-id: Int, opcode: Int, arg0: Int, arg1: Int, port: Int) -> 
     }
   }
   return
+}
+
+// The same backing bound applies to the legacy compositor and the scoped
+// display-spdp-owned.in model. Reject oversized dimensions before multiplying.
+fn dsp-buffer-fits(offset: Int, width: Int, height: Int, bytes: Int) -> Int {
+  if width <= 0 || width > 65535 || height <= 0 || height > 65535 { return 0 }
+  if offset < 0 || offset > bytes || width * height * 4 > bytes - offset { return 0 }
+  return 1
 }

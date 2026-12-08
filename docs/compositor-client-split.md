@@ -21,8 +21,8 @@ kernel-linked window demo establishes isolated SCI desktop services.
 Today every compositor window lives in the kernel's address space. The window
 manager (`comp-*` in `components/display.in`) is kernel-linked: window records,
 terminal ring buffers, the ~8 MB backbuffer, and the cursor all sit in the
-kernel heap/identity map. A "display server" surface pipeline already exists in
-the same file (`dsp-*`) with a wire protocol (`protocol/display.in`, SPDP), and
+kernel heap/identity map. The surface pipeline (`dsp-*` in
+`components/display-spdp.in`) uses a wire protocol (`protocol/display.in`, SPDP), and
 a bounded SCI producer now exercises complete frame transport. The persistent loop
 (`dsp-run`) blocks on `hlt()` with no wakeup source after `preempt-stop`.
 
@@ -161,10 +161,90 @@ including a repeated destroy request. `check-spdp-lifetime.py` executes actual
 handler/state functions under all profiles with dead-slot, invalid-ID,
 other-surface and reattachment controls.
 
+### Checked presentation of one client-owned backing
+
+The legacy compositor and the single-owner model share the 32-bit-pixel extent
+check in [`display-spdp.in`](../components/display-spdp.in). The supervisor-side
+[model](../components/display-spdp-owned.in) consumes existing four-word SPDP
+frames. It is compiled separately: the boot image exports linked functions, so
+importing privileged registration into that image is not a private API boundary.
+The model is neither a new channel nor a guest-callable entry point.
+
+1. **Register in the supervisor.** The supervisor authenticates the endpoint,
+   allocates or resolves its pinned, client-writable shared page, and passes its
+   own mapping, usable byte extent (at most 4096), and fixed pixel dimensions to
+   `dsp-owned-register`. A nonzero return is the generation of this registration.
+   The owner is the capability's target object, not a window index or a Mach port.
+   Registration, frame dispatch and presentation require domain zero and call
+   `cap-check(cap, owner, cap-memory() | cap-display())` against the real cap slot.
+   Only the supervisor supplies the owner, generation, cap, backing and placement;
+   it must establish the page's provenance itself. None are wire arguments.
+2. **Write and commit.** The client owns the pixel contents. Local surface and
+   pre-granted pool IDs are both zero. Send CREATE_SURFACE, ATTACH (aligned byte
+   offset), DAMAGE (one nonempty rectangle in surface-local pixels), then COMMIT.
+   Dimensions and tightly packed 32-bit pitch stay fixed. The complete attached
+   image must fit the backing; damage must fit the image. Arbitrary pool creation,
+   foreign IDs, and a second pending damage/commit are refused. `dsp-owned-frame`
+   returns one for acceptance, zero for refusal; do not fall back to `dsp-handle-msg`.
+3. **Present while the producer is stopped.** `dsp-owned-present` copies just
+   the committed rectangle through the existing clipped framebuffer primitive,
+   including zero-valued pixels. Layout supplies the content origin and clip.
+   One successful presentation consumes the damage. This does not snapshot the
+   page or support asynchronous writers, full-window expose, or resize.
+4. **Retire before reuse.** Either local destroy request retires the entire loan
+   (a surface destroy requires a created surface). On exit, failure or revocation
+   the supervisor can call `dsp-owned-close` even after the cap check starts
+   failing. It must serialize dispatch, presentation and retirement and close
+   before unmapping/freeing the backing or reusing its cap slot. The adapter
+   forgets the mapping, never frees it, and does not recycle its generation.
+
+`python3 scripts/check-spdp-owned.py --in /path/to/in` compiles the production
+adapter, capability checks and pixel clip into native executables. It checks a
+nonzero attach offset, partial damage, unchanged neighboring pixels and row
+padding, revoked authority, stale generations and close/reopen. The flexible
+registration API is not linked into the boot image.
+
+### CPL3 Darwin presentation: one synchronous display loan
+
+`darwinrun --surface client ...` requests a loan **from the shell**, not from
+guest argv. The [Darwin activation and syscall handler](../components/darwin-linked.in)
+require the root launch context, an x86-64 executable, realm memory and display
+rights, and a ready, unoccupied compositor. If any display condition fails the
+guest gets no display loan. The launcher's existing serial grant does not confer
+display authority. No new function registers a caller-selected address.
+
+The loader maps two zeroed RW/NX frames in the guest. `0x62000000` is one
+tightly packed 64×16 XRGB8888 image; `0x62001000` is an eight-word SPDP ring
+with the generation at byte 4088 outside the ring. The client owns the pixels.
+The supervisor owns the endpoint, its capability, and both physical frame slots.
+Surface 0 and pool 0 are pre-attached at offset zero. The bounded profile uses
+existing surface DAMAGE (full rectangle), COMMIT and DESTROY frames. Syscall
+`0x3000110` takes only the generation and processes one frame. The handler
+checks the live launch, current domain, generation, endpoint-targeted
+`memory | display` capability and focused window **before** reading the ring.
+Access denial sets Darwin carry/`EACCES`; an invalid frame sets carry/`EINVAL`.
+
+While the client is stopped in its syscall, the [compositor](../components/display.in)
+draws native window decorations and copies the client's page through the usual
+clipped damage/presentation path. It forgets the mapping before the client
+resumes. DESTROY retires presentation immediately; exit or fault closes any
+remaining window, unmaps both frames and returns them to the frame allocator.
+The empty endpoint is retained for the one reusable Darwin domain. A later
+loan gets fresh zeroed frames and a new generation. It does not remint revoked
+authority, hand the guest the native framebuffer or send it global seat input.
+
+Run `IN=/path/to/in bash fixtures/darwin-spdp/check.sh OUTPUT_DIR`. The
+[Mach-O client](../fixtures/darwin-spdp/client.c) produces two different
+images. The [QEMU check](../fixtures/darwin-spdp/check-qemu.py) compares every
+pixel with its expected RGB value, checks the border, exercises explicit close
+and fault cleanup, and verifies that a later ungranted launch gets neither
+presentation nor a writable pixel mapping. A native desktop already holding
+focus remains byte-for-byte unchanged. This is not an AppKit window server,
+focused keyboard/pointer delivery, multi-window presentation, or Spectacle.
+
 ### Phase B (remaining work)
-- Generalize the bounded loader-granted pixel proof above into per-client
-  pool/surface ownership and lifetime management; client physical pointers
-  must never be accepted as grants.
+- Generalize the fixed launch-bound path to other surface sizes and multiple
+  owners without exposing the supervisor registration API.
 - Input routing: seat events (SPDP) published from the input component back to
   the client that owns the focused surface.
 - A real SCI client component (`.in`) that creates a surface, animates a test

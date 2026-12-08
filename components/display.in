@@ -502,6 +502,9 @@ const COMP-CURSOR-H = 16
 const COMP-ROLE-TEXT = 0
 const COMP-ROLE-UTILITIES = 2
 const COMP-ROLE-TERMINAL = 3
+const COMP-ROLE-SURFACE = 4
+// Borrowed only during synchronous composition, never a client argument.
+var comp-surface-page: Int = 0
 const COMP-MIN-WIN-W = 280
 const COMP-MIN-WIN-H = 180
 const COMP-MIN-EDITOR-W = 640
@@ -1377,7 +1380,14 @@ fn comp-render-window-frame(base: Int) -> void {
   }
 
   let role = load64(base + 40)
-  if role == COMP-ROLE-UTILITIES {
+  if role == COMP-ROLE-SURFACE {
+    if comp-surface-page != 0 {
+      for i in 0..1024 {
+        fb-put-pixel(wx + COMP-BORDER-W + (i & 63), wy + COMP-TITLE-BAR-H + (i >> 6), load32(comp-surface-page + i * 4))
+      }
+    }
+    return
+  } else if role == COMP-ROLE-UTILITIES {
     comp-draw-utilities-content(base)
   } else if role == COMP-ROLE-TERMINAL {
     comp-draw-terminal-content(base)

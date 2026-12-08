@@ -154,6 +154,8 @@ fn fb-draw-char(x:Int,y:Int,ch:Int,c:Int)->Void{return;}
 """
     + constants
     + "\n"
+    + re.search(r"var fb-mono-strike: \[Int\] = \[.*?\]", combined_text, re.S).group()
+    + "\n"
     + "\n".join(
         extract_fn(fn_name)
         for fn_name in (

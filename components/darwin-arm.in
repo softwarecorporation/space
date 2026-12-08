@@ -8,6 +8,10 @@ const DARWIN-ARM-STACK-BASE = 0x70000000
 const DARWIN-ARM-STACK-SIZE = 4096
 var darwin-arm-regs: Int = 0
 var darwin-arm-data: Int = 0
+// Nonzero only during the synchronous translator activation. V1 copies the
+// immutable selected image into the caller's writable pages; no physical
+// address or x86 provider code is passed to the simulated ARM machine.
+var darwin-arm-source: Int = 0
 
 fn darwin-arm-data-layout(p: Int, size: Int) -> Bool {
   let sections = load32(p + 48)
@@ -18,7 +22,7 @@ fn darwin-arm-data-layout(p: Int, size: Int) -> Bool {
   let bytes = load32(p + 36)
   if va == 0 || ((va | off) & 4095) != 0 || vm != 4096 || bytes == 0 || bytes > vm || off + bytes != size { return false }
   if va < DARWIN-ARM-STACK-BASE + DARWIN-ARM-STACK-SIZE && va + vm > DARWIN-ARM-STACK-BASE { return false }
-  if load32(p + 40) != 3 || load32(p + 44) != 3 || load32(p + 52) != 0 { return false }
+  if load64(p + 40) != 0x0000000300000003 || load32(p + 52) != 0 { return false }
   for i in 0..sections {
     let s = p + 56 + 68 * i
     if darwin-li-name(s + 16, 16, "__DATA") == 0 || load32(s + 44) > 12 || (load32(s + 32) & ((1 << load32(s + 44)) - 1)) != 0 { return false }
@@ -32,17 +36,21 @@ fn darwin-arm-data-layout(p: Int, size: Int) -> Bool {
   return true
 }
 
-fn darwin-arm-command(port: Int, image: Int, size: Int) -> void {
-  if size < 28 || load32(image) != 0xfeedface || load32(image + 4) != 12 || load32(image + 8) != 6 || load32(image + 12) != 2 {
-    serial-write-cstr(port, "darwin: unsupported ARM Mach-O architecture\n"); return
+// Return the explicit translator record for dynamic ARM only. A zero return
+// means the static interpreter or a refusal has already completed the command.
+fn darwin-arm-command(port: Int, image: Int, size: Int) -> Int {
+  if size < 28 || load64(image) != 0x0000000cfeedface || load64(image + 8) != 0x0000000200000006 {
+    serial-write-cstr(port, "darwin: unsupported ARM Mach-O architecture\n"); return 0
   }
   if (load32(image + 24) & 4) != 0 {
-    serial-write-cstr(port, "darwin: ARM dynamic linking not implemented\n"); return
+    let rec = boot-image-record(BOOT-IMAGE-DARWIN-ARM-TRANSLATOR)
+    if rec == 0 { serial-write-cstr(port, "darwin: no packaged ARM translator\n") }
+    return rec
   }
   let bytes = load32(image + 20)
   let count = load32(image + 16)
   if (count != 2 && count != 3) || bytes > size - 28 || load32(image + 24) != 1 {
-    serial-write-cstr(port, "darwin: unsupported static ARM Mach-O\n"); return
+    serial-write-cstr(port, "darwin: unsupported static ARM Mach-O\n"); return 0
   }
   let text = 0
   let addr = 0
@@ -70,18 +78,18 @@ fn darwin-arm-command(port: Int, image: Int, size: Int) -> void {
       let filesz = load32(p + 36)
       if load32(p + 32) != 0 || filesz > size || filesz > vm || va + vm > 0x100000000 { break }
       if va < DARWIN-ARM-STACK-BASE + DARWIN-ARM-STACK-SIZE && va + vm > DARWIN-ARM-STACK-BASE { break }
-      if load32(p + 40) != 5 || load32(p + 44) != 5 || load32(p + 48) != 1 || load32(p + 52) != 0 { break }
+      if load64(p + 40) != 0x0000000500000005 || load64(p + 48) != 1 { break }
       if off < 28 + bytes || off > filesz || length < 4 || length > filesz - off || addr != va + off || ((addr | length) & 3) != 0 { break }
       if load32(s + 44) != 2 || load64(s + 48) != 0 || load32(s + 56) != 0x80000400 || load64(s + 60) != 0 { break }
       text = image + off
       text-seg = p
     } else if load32(p) == 5 && n == 84 && state == 0 {
-      if load32(p + 8) != 1 || load32(p + 12) != 17 || load32(p + 80) != 0 { break }
+      if load64(p + 8) != 0x0000001100000001 || load32(p + 80) != 0 { break }
       state = p + 16
     } else { break }
     p = p + n
   }
-  if p != end || text == 0 || state == 0 || (count == 3 && data == 0) { serial-write-cstr(port, "darwin: invalid ARM launch commands\n"); return }
+  if p != end || text == 0 || state == 0 || (count == 3 && data == 0) { serial-write-cstr(port, "darwin: invalid ARM launch commands\n"); return 0 }
   let data-va = 0
   let data-size = 0
   let text-end = size
@@ -90,10 +98,10 @@ fn darwin-arm-command(port: Int, image: Int, size: Int) -> void {
     data-size = load32(data + 28)
     text-end = load32(data + 32)
     let text-va = load32(text-seg + 24)
-    if data-va < text-va + load32(text-seg + 28) && text-va < data-va + data-size { serial-write-cstr(port, "darwin: invalid ARM launch commands\n"); return }
+    if data-va < text-va + load32(text-seg + 28) && text-va < data-va + data-size { serial-write-cstr(port, "darwin: invalid ARM launch commands\n"); return 0 }
   }
-  if load32(text-seg + 36) != text-end { serial-write-cstr(port, "darwin: invalid ARM launch commands\n"); return }
-  if load32(state + 52) != 0 { serial-write-cstr(port, "darwin: invalid ARM initial stack\n"); return }
+  if load32(text-seg + 36) != text-end { serial-write-cstr(port, "darwin: invalid ARM launch commands\n"); return 0 }
+  if load32(state + 52) != 0 { serial-write-cstr(port, "darwin: invalid ARM initial stack\n"); return 0 }
   if darwin-arm-regs == 0 { darwin-arm-regs = alloc(64 + DARWIN-ARM-STACK-SIZE) }
   let stack = darwin-arm-regs + 64
   memcpy(darwin-arm-regs, state, 64)
@@ -111,12 +119,13 @@ fn darwin-arm-command(port: Int, image: Int, size: Int) -> void {
     if svc >= 0 && svc <= length - 4 && load32(text + svc) == 0xef000080 && load32(darwin-arm-regs + 48) == 1 {
       serial-write-cstr(port, "darwin: interpreted ARM exit ")
       serial-write-dec-wide(port, load32(darwin-arm-regs) & 255)
-      serial-nl(port); return
+      serial-nl(port); return 0
     }
-    serial-write-cstr(port, "darwin: unsupported ARM system call\n"); return
+    serial-write-cstr(port, "darwin: unsupported ARM system call\n"); return 0
   }
-  if rc == -4 { serial-write-cstr(port, "darwin: ARM data access denied\n"); return }
-  if rc == -3 { serial-write-cstr(port, "darwin: ARM instruction budget exhausted\n"); return }
-  if rc == -2 { serial-write-cstr(port, "darwin: ARM instruction fetch outside executable text\n"); return }
-  serial-write-cstr(port, "darwin: unsupported ARM instruction\n")
+  let message = "darwin: unsupported ARM instruction\n"
+  if rc == -4 { message = "darwin: ARM data access denied\n" }
+  else if rc == -3 { message = "darwin: ARM instruction budget exhausted\n" }
+  else if rc == -2 { message = "darwin: ARM instruction fetch outside executable text\n" }
+  serial-write-cstr(port, message); return 0
 }

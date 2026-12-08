@@ -1,0 +1,17 @@
+#ifndef SPACE_DARWIN_ARMV6_MACHO_H
+#define SPACE_DARWIN_ARMV6_MACHO_H
+#include <stdint.h>
+
+/* Successful inspection borrows file bytes, never grants execution. */
+enum { arm_image_limit = 65536, arm_max_sections = 64, arm_max_refs = 256 };
+struct arm_section { uint32_t va, size, offset, flags, first, stride, prot; };
+struct arm_reference { uint32_t va, kind; const char *name, *library; };
+struct arm_image {
+    uint32_t entry, segments, sections, libraries, imports, refs, indirect;
+    const char *library[32];
+    struct arm_section section[arm_max_sections];
+    struct arm_reference ref[arm_max_refs];
+    int exit_only; /* all load commands, sections and imports supported by this binding profile */
+};
+int arm_inspect(const unsigned char *file, uint32_t bytes, struct arm_image *out);
+#endif

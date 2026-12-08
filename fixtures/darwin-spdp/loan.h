@@ -1,0 +1,16 @@
+/* Space x86-64 Darwin loan ABI. Surface-local pointer coordinates have a
+ * top-left origin. All ring entries and syscall arguments are 64-bit words. */
+#define SPACE_LOAN_RING       0x62001000UL
+#define SPACE_BOUNDED_PIXELS  0x62000000UL
+#define SPACE_MODAL_PIXELS    0x62200000UL
+#define SPACE_MODAL_WIDTH     780
+#define SPACE_MODAL_HEIGHT    360
+#define SPACE_SURFACE_SUBMIT  0x3000110L
+#define SPACE_MODAL_POLL      0x3000111L
+#define SPACE_MODAL_QUERY     0x3000112L
+/* QUERY(0) -> live generation or -EACCES; never probe an unknown mapping.
+ * SUBMIT(generation) -> 0 or -errno. POLL(generation) -> 1: one SEAT frame
+ * on the drained ring, 0: no event, or -errno. Errors use Darwin carry/errno.
+ * op 0 ENTER: arg0=0, arg1=x<<32|y; op 1 LEAVE: args 0; op 2 MOTION:
+ * ticks, x<<32|y; op 3 BUTTON: ticks, state<<32|1 (left); op 4 KEYBOARD:
+ * ticks, 1<<32|normalized key. Button position is last ENTER/MOTION. */

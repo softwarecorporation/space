@@ -224,7 +224,7 @@ fixture('stack-fetch', asm('mov r0, #1'), 'ARM instruction fetch outside executa
 fixture('overlapping-segment', asm('mov r0, #1'), 'invalid ARM launch commands',
         [(52, 0x6ffff800), (116, 0x6ffff800 + len(header)), (228, 0x6ffff800 + len(header))])
 fixture('foreign-sp', asm('mov r0, #1'), 'invalid ARM initial stack', [(220, 0x1000)])
-fixture('dynamic', asm('mov r0, #1'), 'ARM dynamic linking not implemented', [(24, 5)])
+fixture('dynamic', asm('mov r0, #1'), 'no packaged ARM translator', [(24, 5)])
 
 def data_fixture(label, code, initial, expected, *, data_va=0x3000, fileoff=4096):
     def section(name, va, size, off, flags):
