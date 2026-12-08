@@ -16,7 +16,15 @@ The [loader](../../services/darwin-armv6-macho.c) recognizes preferred-address, 
 
 `libSystem.B.dylib` supplies `__exit`, ARM `memset`, and one writable 32-bit `errno` for this single-threaded process. `libobjc.A.dylib` supplies the limited direct-method `_objc_msgSend` described above. The [fixture](dynamic-exit.S) wraps Clang-compiled iPhone ARMv6 code in a classic executable because current LLD does not link ARM32 Mach-O. The [ordinal client](ordinal-client.c) fills two bytes at a relocated `errno+1`, checks the word through the non-lazy `errno` slot, and sends a message to an instance whose method consumes both its field and an argument. Ordinary launches exit 40, 56 with two extra arguments, and 40 on a fresh launch. Clearing the relocation addend makes the same client exit 1; assigning the send to libSystem refuses entry.
 
-For unchanged Sudoku, preflight resolves **7 of 108 reference records**: the stubs and slots for `___keymgr_dwarf2_register_sections`, `_memset` and `_objc_msgSend`, and the `_errno` slot. The first unsupported reference is now `_atexit` at `0x5d9c` from `/usr/lib/libSystem.B.dylib`. No release code executes, including the keymgr call, and none of its 36 external relocations are applied.
+For unchanged Sudoku, preflight resolves **11 of 108 reference records**: the stubs and slots for `___keymgr_dwarf2_register_sections`, `_atexit`, `_exit`, `_memset` and `_objc_msgSend`, and the `_errno` slot. The first unresolved reference is `_UIApplicationMain` at `0x5db4`, ordinal 3 (`/System/Library/Frameworks/UIKit.framework/UIKit`). This is binding order, not an observed call. No release code executes and none of its 36 external relocations are applied.
+
+### Process termination
+
+Darwin prefixes C link names with an underscore. `_atexit` registers a guest function; `_exit` is C `exit`, which calls the registered functions newest first; `__exit` is C `_exit`, which skips them. The [guest ARM implementation](termination.c) keeps up to 32 pointers in a fresh RW/NX mapping per activation. Registration returns zero or, if full, `-1` with `errno == ENOMEM` and the pending list unchanged. Normal exit pops each pointer before calling it, so a newly registered handler runs next. If all handlers return, the original status reaches the existing exit syscall veneer. There is no host callback, stdio flush implementation, C++ finalizer or dyld unload operation in this profile.
+
+The [historical CRT](https://github.com/NickThePowerful/iphone-dev/blob/f3ba993a2e2eb80bc51c84fee5bccdf209a60697/csu/crt.c#L216-L230) registers a non-null dyld module terminator and calls `exit(main(...))`. Sudoku's call to `atexit` is conditional at `0x2464`; the call to `main` at `0x2488` is followed by `exit` at `0x248c`. A raw `LC_UNIXTHREAD` entry is not `main`; its return address is not synthesized into `exit`.
+
+The [test CRT](termination-client.S) calls a [compiled main and handlers](termination-client.c). In separate A32 and Thumb binaries, a guest handler registers another handler while draining the list. Guest memory records the order `2,3,1`; the final handler observes it and calls `_exit`, yielding 231 on main return and 232 on explicit exit. Other paths let every handler return (statuses 41 and 58), or call `_exit` directly (73). A fresh launch can register 32 handlers even immediately after a raw exit discarded 32 pending ones. A 33rd registration fails without disturbing the first 32. Calling a handler in writable guest data is denied by the ordinary instruction-fetch check.
 
 ### Live-image registration
 
@@ -44,4 +52,4 @@ python3 scripts/check-arm1176-macho.py --runner "$out/runner.macho" --translator
   --kernel "$out/kernel.bin" --libsystem "$out/libsystem.bin" --sudoku "$SUDOKU_APP/Sudoku" --build-dir "$out/dynamic"
 ```
 
-This is optional verification. Neither the original app nor a snapshot of its code or data is redistributed here.
+Pass `--iphone-sdk "$IPHONE_SDK"` to `check-arm1176-macho.py` to compile the termination clients against the SDK's `stdlib.h` and `unistd.h` (verified with iPhoneOS 9.3 headers and an ARMv6 iOS 2.0 target). Without that option the same functions use freestanding declarations. No Apple runtime is linked into the translator. Neither the original app nor a snapshot of its code or data is redistributed here.

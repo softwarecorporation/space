@@ -3,6 +3,7 @@
 #include "vfp.h"
 #include "live-layout.h"
 #include "live-symbols.h"
+#include "term-symbols.h"
 #include "../../services/darwin-armv6-macho.h"
 #include <mach-o/loader.h>
 #include <fcntl.h>
@@ -17,7 +18,6 @@ static unsigned char image[65536], data[page], stack[page];
 static struct { uint32_t base, length, perm, offset; } regions[max_regions];
 static unsigned count;
 static int process_image;
-enum { exit_veneer = 0x180000 };
 static unsigned char raw[arm_image_limit+1];
 
 /* No guest VFP context in this probe. Do not simulate successful FP operations. */
@@ -86,15 +86,21 @@ static const unsigned char dispatch[] = {
 #include "memset.inc"
 }, live_code[] = {
 #include "live.inc"
+}, term_code[] = {
+#include "term.inc"
 };
 _Static_assert(sizeof live_code <= page, "live-image code must fit one RX page");
+_Static_assert(sizeof term_code <= page, "termination code must fit one RX page");
 struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size; const void *bytes; };
 #define LIVE(name,fn) {libsystem, name, VA_live_##fn, rd|ex, 0, NULL}
+enum { raw_exit, normal_exit, register_exit, error_cell };
 static const struct arm_export exports[] = {
-    {libsystem, "__exit", exit_veneer, rd|ex, sizeof exit_code, exit_code},
+    [raw_exit] = {libsystem, "__exit", ARM_RAW_EXIT, rd|ex, sizeof exit_code, exit_code},
+    [normal_exit] = {libsystem, "_exit", VA_term_exit, rd|ex, 0, NULL},
+    [register_exit] = {libsystem, "_atexit", VA_term_register, rd|ex, 0, NULL},
+    [error_cell] = {libsystem, "_errno", ARM_ERRNO, rd|wr, 4, NULL},
     {libobjc, "_objc_msgSend", 0x181000, rd|ex, sizeof dispatch, dispatch},
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
-    {libsystem, "_errno", 0x183000, rd|wr, 4, NULL},
     LIVE("___keymgr_dwarf2_register_sections",register),
     LIVE("__keymgr_get_and_lock_processwide_ptr",lock),
     LIVE("__keymgr_get_and_lock_processwide_ptr_2",lock2),
@@ -165,10 +171,17 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         const struct arm_section *s = &plan.section[j];
         if (!map(s->va,s->size,s->prot,(s->flags & SECTION_TYPE) == S_ZEROFILL ? NULL : raw+s->offset,&used)) return 2;
     }
+    if (needed[normal_exit] || needed[register_exit]) {
+        if (!map(ARM_TERM_CODE,sizeof term_code,rd|ex,term_code,&used) ||
+            !map(ARM_TERM_STATE,page,rd|wr,NULL,&used)) return 2;
+        needed[raw_exit] |= needed[normal_exit];
+        needed[error_cell] |= needed[register_exit];
+    }
     int live = 0;
     for (unsigned i=0; i<export_count; ++i) {
         const struct arm_export *e = &exports[i];
         if (!needed[i]) continue;
+        if (i == normal_exit || i == register_exit) continue;
         if (!e->size) {
             if (!contains(e->va,4,ARM_LIVE_CODE,sizeof live_code)) return 2;
             live = 1;
@@ -270,7 +283,7 @@ int main(int argc, char **argv, char **env, char **apple) {
         unsigned width = cpu.cpsr & ARM_CPSR_T ? 2 : 4;
         if (cpu.r[15] % width) deny();
         span(cpu.r[15], width, ex);
-        unsigned exit_svc = process_image && width == 4 && cpu.r[15] == exit_veneer+4 && cpu.r[12] == 1;
+        unsigned exit_svc = process_image && width == 4 && cpu.r[15] == ARM_RAW_EXIT+4 && cpu.r[12] == 1;
         arm_status_t rc = arm_step(&cpu);
         if (exit_svc && rc == ARM_OK && (cpu.cpsr & ARM_CPSR_MODE_MASK) == ARM_MODE_SVC) {
             puts("ARM interpreted _exit"); return cpu.r[0] & 255;

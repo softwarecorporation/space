@@ -73,6 +73,13 @@ def ordinary_launches(root, out, args, cases, common, boot):
     check('ordinary-native', native, [('darwinrun direct', 'ARM selected image unavailable\ndarwin: process exit 2')])
     check('ordinary-static', root/'fixtures/darwin-armv6-exit.macho', [('darwinrun static', 'darwin: interpreted ARM exit 42')])
     for label, _, expected in cases:
+        if label in ('termination', 'termination-thumb'):
+            prefix = expected.rsplit(' ',1)[0]
+            check('ordinary-'+label, out/(label+'.macho'), [
+                ('darwinrun term'+arg, f'{prefix} {status}') for arg, status in
+                [('',231), (' explicit',232), (' raw',73), (' preserve',41), (' quiet-exit',58),
+                 (' skip-full',77), (' full',76), ('',231)]
+            ] + [('darwinrun term nx', expected.split('\n')[0]+'\nARM memory denied\ndarwin: process exit 1')])
         if label in ('live-frame', 'live-bare'):
             status = 91 if label == 'live-frame' else 61
             prefix = expected.rsplit(' ',1)[0]
@@ -93,6 +100,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('runner', 'translator', 'kernel', 'libsystem', 'build-dir'):
         parser.add_argument('--' + name, required=True, type=Path)
+    parser.add_argument('--iphone-sdk', type=Path, help='compile the termination client against these iPhoneOS SDK headers')
     parser.add_argument('--sudoku', type=Path, help='unchanged Sudoku.app/Sudoku in its original flat bundle (not redistributed)')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
@@ -106,12 +114,25 @@ def main():
     shutil.copyfile(args.runner, app / 'Contents/MacOS/arm')
     run = lambda *cmd: subprocess.run(cmd, check=True, cwd=out)
     for client, exe, flags in [('exit-status','exit',[]), ('ordinal-client','ordinal',['-DORDINAL_CLIENT']),
+                               ('termination-client','termination',[]),
+                               ('termination-client','termination-thumb',['-DTHUMB_CLIENT']),
                                ('live-client','live-frame',['-DEH_FRAME']), ('live-client','live-bare',[]),
                                ('live-client','live-remove',['-DREMOVE_HOOK'])]:
-        run('clang-19', '-target', 'armv6-apple-ios2.0', '-marm', '-O1', '-ffreestanding',
-            '-fno-stack-protector', '-c', src / (client+'.c'), '-o', client+'.o')
-        run('llvm-objcopy-19', '--dump-section', '__TEXT,__text='+client+'.text', client+'.o')
+        sdk = ['-DIPHONE_SDK','-isysroot',args.iphone_sdk.resolve()] if args.iphone_sdk and client == 'termination-client' else []
+        mode = '-mthumb' if '-DTHUMB_CLIENT' in flags else '-marm'
+        obj = out/(exe+'.client.o')
+        run('clang-19', '-target', 'armv6-apple-ios2.0', mode, '-O1', '-ffreestanding',
+            '-fno-stack-protector', *sdk, '-c', src / (client+'.c'), '-o', obj)
+        run('llvm-objcopy-19', '--dump-section', '__TEXT,__text='+client+'.text', obj)
         wrapper = 'live-client.S' if client == 'live-client' else 'dynamic-exit.S'
+        if client == 'termination-client':
+            wrapper = 'termination-client.S'
+            symbols = subprocess.check_output(['llvm-nm-19','--defined-only',obj], text=True)
+            offsets = re.findall(r'^([0-9a-f]+) T _(\w+)$', symbols, re.M)
+            (out/'termination-offsets.inc').write_text(''.join(f'.set off_{name},0x{addr}\n' for addr,name in offsets))
+            # No unlinked imports or fixups may be lost when copying Clang's text.
+            listing = subprocess.check_output(['llvm-objdump-19','--macho','--reloc',obj], text=True)
+            assert 'Relocation information' not in listing, listing
         run('clang-19', '-target', 'armv6-none-eabi', *flags, '-c', src / wrapper, '-o', exe+'.o')
         run('ld.lld-19', '-m', 'armelf', '-Ttext=0', '--oformat=binary', exe+'.o', '-o', exe+'.macho')
     original = (out / 'exit.macho').read_bytes()
@@ -131,6 +152,13 @@ def main():
     unsupported = 'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2'
     lib = '/usr/lib/libSystem.B.dylib'
     cases = [('compiled', original, common + '\nARM interpreted _exit\ndarwin: process exit 67')]
+    for label in ('termination','termination-thumb'):
+        termination = (out/(label+'.macho')).read_bytes()
+        entry = 0x1000+28+struct.unpack_from('<I',termination,20)[0]
+        cases.append((label, termination, f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 4 indirect 4 relocations 0'
+                      '\nARM interpreted _exit\ndarwin: process exit 231'))
+    # exit without an explicit _exit or atexit import still terminates normally.
+    cases.append(('empty-exit',original.replace(b'__exit\0',b'_exit\0\0'),cases[0][2]))
     for label, status in [('live-frame',91), ('live-bare',61)]:
         payload=(out/(label+'.macho')).read_bytes()
         entry=0x1000+28+struct.unpack_from('<I',payload,20)[0]
@@ -199,13 +227,13 @@ def main():
         release = args.sudoku.read_bytes()
         assert hashlib.sha256(release).hexdigest() == '1e6599a692bf3882d40c321515d730ebca98e37cba80489ad44ffaffddf3624c'
         cases.append(('Sudoku', release, 'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-                      'ARM resolved 7/108 references; first unsupported 5d9c _atexit from /usr/lib/libSystem.B.dylib\n'+unsupported))
+                      'ARM resolved 11/108 references; first unsupported 5db4 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit\n'+unsupported))
         # Ask the first stub to import the release's other real nlists. The
         # reported install name must follow the ordinal, not the section or a
         # hardcoded list of UIKit/ObjC names.
         for label, index, first in [
-            ('ui-ordinal', 165, '6/108 references; first unsupported 5d90 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit'),
-            ('objc-ordinal', 182, '7/108 references; first unsupported 5d9c _atexit from '+lib),
+            ('ui-ordinal', 165, '10/108 references; first unsupported 5d90 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit'),
+            ('objc-ordinal', 182, '11/108 references; first unsupported 5db4 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit'),
         ]:
             changed = bytearray(release)
             struct.pack_into('<I', changed, 31452, index)

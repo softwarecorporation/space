@@ -1271,8 +1271,10 @@ In the [QEMU gate](../scripts/check-arm1176-macho.py), ordinary `darwinrun
 Sudoku` selects the unchanged release, finds entry `0x2310`, six segments, ten
 dylibs, 56 imports, 72 indirect references and 36 relocations. The first stub,
 `___keymgr_dwarf2_register_sections`, now binds to the guest's single-image
-registry. Seven of 108 references resolve; `_atexit` is the first unresolved
-one, at `0x5d9c`. The translator exits 2
+registry. Normal `exit` runs the activation's `atexit` handlers in reverse
+registration order; `_exit` skips them. Eleven of 108 references resolve.
+The first unresolved one is `_UIApplicationMain` at `0x5db4` in UIKit.
+The translator exits 2
 **without applying its relocations or starting the ARM application**. An
 [SDK-compiled client](../fixtures/arm1176-runner/ordinal-client.c) instead
 writes through `errno+1`, reads via the independent `errno` slot, and calls

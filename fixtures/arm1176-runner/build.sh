@@ -18,13 +18,16 @@ for name in memset msg-send; do
 done
 cp "$build/msg-send.bin" "$out/msg-send.bin"
 # Link guest calls and literal pools before exporting addresses to the x86 runner.
-clang-19 -target armv6-none-eabi -marm -Os -ffreestanding -fno-unwind-tables -fno-stack-protector \
-    -c "$here/live-images.c" -o "$build/live.arm"
-live_base=$(awk '$2 == "ARM_LIVE_CODE" {print $3}' "$here/live-layout.h")
-ld.lld-19 -m armelf -Ttext="$live_base" -e live_register "$build/live.arm" -o "$build/live.elf"
-llvm-objcopy-19 -O binary --only-section=.text "$build/live.elf" "$build/live.bin"
-xxd -i < "$build/live.bin" > "$build/live.inc"
-llvm-nm-19 -g --defined-only "$build/live.elf" | awk '$2=="T" {print "#define VA_"$3" 0x"$1}' > "$build/live-symbols.h"
+for name in live term; do
+    unit=live-images; if [[ $name == term ]]; then unit=termination; fi
+    clang-19 -target armv6-none-eabi -marm -Os -ffreestanding -fno-unwind-tables -fno-stack-protector \
+        -c "$here/$unit.c" -o "$build/$name.arm"
+    base=$(awk -v key="ARM_${name^^}_CODE" '$2 == key {print $3}' "$here/live-layout.h")
+    ld.lld-19 -m armelf -Ttext="$base" -e "${name}_register" "$build/$name.arm" -o "$build/$name.elf"
+    llvm-objcopy-19 -O binary --only-section=.text "$build/$name.elf" "$build/$name.bin"
+    xxd -i < "$build/$name.bin" > "$build/$name.inc"
+    llvm-nm-19 -g --defined-only "$build/$name.elf" | awk '$2=="T" {print "#define VA_"$3" 0x"$1}' > "$build/$name-symbols.h"
+done
 flags=(-target x86_64-apple-macos10.12 -isysroot "$sdk" -I"$build/core/include" -I"$build" -std=c11 -Os
        -ffreestanding -fno-stack-protector -fno-jump-tables)
 for unit in "$build/core/src/mmu.c" "$build/core/src/arm/arm_interp.c" "$here/../../services/darwin-armv6-macho.c" "$here/runner.c"; do
