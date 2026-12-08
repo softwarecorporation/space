@@ -353,6 +353,40 @@ sed -n '/^space> darwinrun format check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp 
   'space> darwinrun format check' 'Darwin sprintf check: PASS' 'darwin: process exit 0' 'space> halt')
 echo 'PASS: checked integer formatting handles register and stack arguments; missing terminator space ends only the client'
 
+stderr_client="$SPACE_DIR/fixtures/darwin-stderr/stderr.macho"
+run_linked stderr "$stderr_client" 'darwinrun stderr\ndarwinrun stderr\n' "$libsystem"
+python3 - "$SERIAL_LOG" <<'PY'
+from pathlib import Path
+import sys
+
+launch = b'space> darwinrun stderr\nE\x00\x80R\xff\nDarwin stderr: PASS\ndarwin: process exit 0\n'
+assert Path(sys.argv[1]).read_bytes().endswith(launch * 2 + b'space> halt\n  halting on request\n')
+PY
+echo 'PASS: writable stderr slot, fd 2 and unbuffered binary output on two launches'
+python3 - "$BUILD_DIR" <<'PY'
+from pathlib import Path
+from struct import unpack_from, pack_into
+import sys
+
+out = Path(sys.argv[1]); image = bytearray((out / 'libsystem.bin').read_bytes())
+for row in range(16, 16 + 8 * unpack_from('<I', image, 12)[0], 8):
+    name, target = unpack_from('<II', image, row)
+    if image.startswith(b'___stderrp\0', name):
+        short = image.copy(); pack_into('<I', short, row + 4, 0x10000 + 4096 - 24)
+        (out / 'stderr-short.bin').write_bytes(short)
+        pack_into('<Q', image, target - 0x10000, 0)
+        (out / 'stderr-null.bin').write_bytes(image)
+        break
+else:
+    raise ValueError('missing stderr initializer')
+PY
+for invalid in short null; do
+  run_linked "stderr-$invalid" "$stderr_client" 'darwinrun stderr\n' "21:$BUILD_DIR/stderr-$invalid.bin"
+  sed -n '/^space> darwinrun stderr$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun stderr' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+done
+echo 'PASS: out-of-header and null stderr initializers refused before entry'
+
 rune_fixture="$SPACE_DIR/fixtures/darwin-rune-locale"
 run_linked rune-locale "$rune_fixture/rune-locale.macho" 'darwinrun rune\ndarwinrun rune\n' "$libsystem"
 sed -n '/^space> darwinrun rune$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(

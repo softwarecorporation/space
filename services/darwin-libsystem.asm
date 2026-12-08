@@ -4,10 +4,11 @@ default rel
 section .provider progbits alloc exec nowrite align=16
 extern guest_malloc,guest_calloc,guest_free,block_copy,block_release,block_assign,block_dispose
 extern guest_fopen,guest_fread,guest_ferror,guest_feof,guest_fclose
+extern guest_fwrite,guest_fputc,guest_fileno
 extern guest_strtoull,guest_find_unwind_sections,guest_sprintf_chk
 extern provider_image_size
 global global_block_class,stack_block_class,heap_block_class,copy,fill,fatal,errno_slot
-global file_open,file_read,file_close,string_compare
+global file_open,file_read,file_write,file_close,string_compare
 db 'SPDYLIB1'
 dd start, (exports_end-exports)/8
 exports:
@@ -20,8 +21,9 @@ dd open_name, file_open, read_name, file_read, close_name, file_close
 dd write_name, file_write, unlink_name, file_unlink
 dd seek_name, file_seek, pipe_name, file_pipe
 dd pid_name, process_id
-dd fopen_name, guest_fopen, fread_name, guest_fread, ferror_name, guest_ferror
-dd feof_name, guest_feof, fclose_name, guest_fclose
+dd fopen_name, open_stream, fread_name, read_items, ferror_name, stream_error
+dd feof_name, stream_eof, fclose_name, close_stream
+dd stderr_name, 0x10000 + stderr_initial, fwrite_name, write_items, fputc_name, write_char, fileno_name, stream_fd
 dd error_name, errno_slot
 dd memcpy_name, copy, memmove_name, move, memset_name, fill
 dd memcmp_name, compare, strlen_name, length
@@ -59,6 +61,10 @@ fread_name: db '_fread',0
 ferror_name: db '_ferror',0
 feof_name: db '_feof',0
 fclose_name: db '_fclose',0
+stderr_name: db '___stderrp',0
+fwrite_name: db '_fwrite',0
+fputc_name: db '_fputc',0
+fileno_name: db '_fileno',0
 error_name: db '___error',0
 memcpy_name: db '_memcpy',0
 memmove_name: db '_memmove',0
@@ -97,6 +103,20 @@ global_block_class: times 32 dq 0
 stack_block_class: times 32 dq 0
 heap_block_class: times 32 dq 0
 
+; Initial bytes copied into cleared RW/NX storage above the argument strings.
+; FILE's unbuffered write flags and fd follow its buffer cursor and counters.
+align 8, db 0
+stderr_initial: dq 0x6000ff08, 0, 0
+                dw 0x000a, 2
+                dd 0
+open_stream: jmp guest_fopen
+read_items: jmp guest_fread
+stream_error: jmp guest_ferror
+stream_eof: jmp guest_feof
+close_stream: jmp guest_fclose
+stream_fd: jmp guest_fileno
+write_items: jmp guest_fwrite
+write_char: jmp guest_fputc
 find_unwind_sections: jmp guest_find_unwind_sections ; export offsets stay in the header
 checked_format: jmp guest_sprintf_chk
 

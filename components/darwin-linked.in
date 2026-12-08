@@ -212,6 +212,15 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
         }
         return DARWIN-PATH-VA + 4080
       }
+      if idx == 0 && darwin-li-name(name, len, "___stderrp") != 0 {
+        // Copy libSystem's initializer into the reserved tail above argv.
+        // Both images bind before entry; the destination is never provider-selected.
+        let off = target - 0x10000
+        if off < 16 + primary * 8 || off > 4096 - 32 || (off & 7) != 0 { return 0 }
+        if load64(lib + off) != DARWIN-STACK-VA + 0xff08 { return 0 }
+        memcpy(darwin-app-stack + 0xff00, lib + off, 32)
+        return DARWIN-STACK-VA + 0xff00
+      }
       if target < 4096 { return va + target }
       // AppKit exports one guest pointer slot in the private object page.
       if idx == DARWIN-APPKIT && target == 4096 + 24 && str-eq(name, "_NSApp") != 0 { return va + target }

@@ -106,6 +106,44 @@ int guest_sprintf_chk(char *dst, int flag, size_t capacity, const char *fmt, ...
     return (int)used;
 }
 
+/* Darwin x86_64 FILE. Unbuffered operations use only the SDK prefix; the
+ * remaining space stays zero. Neither callbacks nor host pointers are used. */
+struct stream {
+    unsigned char *cursor;
+    int readable, writable;
+    short flags, fd;
+    unsigned char reserved[132];
+};
+_Static_assert(sizeof(struct stream) == 152 && offsetof(struct stream, fd) == 18, "Darwin FILE layout");
+enum { unbuffered = 2, reading = 4, writing = 8, end_of_file = 32, stream_error = 64 };
+extern intptr_t file_write(int, const void *, size_t);
+
+size_t guest_fwrite(const void *src, size_t size, size_t count, struct stream *s)
+{
+    if (!size || !count) return 0;
+    size_t total, done = 0;
+    if (!(s->flags & writing)) { *errno_slot() = 9; goto error; }
+    if (__builtin_mul_overflow(size, count, &total)) { *errno_slot() = 84; goto error; }
+    while (done != total) {
+        size_t left = total - done;
+        intptr_t n = file_write(s->fd, (const unsigned char *)src + done,
+                                left > 65536 ? 65536 : left);
+        if (n < 0) goto error;
+        if (!n) { *errno_slot() = 5; goto error; }
+        done += (size_t)n;
+    }
+    return count;
+error:
+    s->flags |= stream_error;
+    return done / size;
+}
+
+int guest_fputc(int c, struct stream *s)
+{
+    unsigned char byte = (unsigned char)c;
+    return guest_fwrite(&byte, 1, 1, s) == 1 ? byte : -1;
+}
+
 /* Keep the original C exports callable directly from the header directory. */
 #pragma clang section text=".provider"
 static unsigned digit(unsigned char c)
@@ -189,11 +227,9 @@ void *guest_calloc(size_t count, size_t size)
     return p ? fill(p, 0, n) : NULL;
 }
 
-/* FILE is opaque across these five function calls. Each stream owns one
- * bundle descriptor; the personality, not this page, owns its file offset. */
+#pragma clang section text=".text"
 extern int file_open(const char *, int), file_close(int);
 extern intptr_t file_read(int, void *, size_t);
-struct stream { int fd, eof, error; };
 
 struct stream *guest_fopen(const char *path, const char *mode)
 {
@@ -213,7 +249,9 @@ struct stream *guest_fopen(const char *path, const char *mode)
     if (!s) return NULL;
     int fd = file_open(path, 0);
     if (fd < 0) { guest_free(s); return NULL; }
-    *s = (struct stream){ .fd = fd };
+    fill(s, 0, sizeof *s);
+    s->flags = reading | unbuffered;
+    s->fd = fd;
     return s;
 invalid:
     *errno_slot() = 22; /* EINVAL */
@@ -222,11 +260,12 @@ invalid:
 
 size_t guest_fread(void *dst, size_t size, size_t count, struct stream *s)
 {
-    if (!size || !count || s->eof) return 0;
+    if (!size || !count || (s->flags & end_of_file)) return 0;
+    if (!(s->flags & reading)) { *errno_slot() = 9; s->flags |= stream_error; return 0; }
     size_t total;
     if (__builtin_mul_overflow(size, count, &total)) {
         *errno_slot() = 84; /* Darwin EOVERFLOW */
-        s->error = 1;
+        s->flags |= stream_error;
         return 0;
     }
     size_t done = 0;
@@ -234,23 +273,26 @@ size_t guest_fread(void *dst, size_t size, size_t count, struct stream *s)
         size_t left = total - done;
         intptr_t n = file_read(s->fd, (unsigned char *)dst + done,
                                left > 65536 ? 65536 : left);
-        if (n < 0) { s->error = 1; break; }
-        if (!n) { s->eof = 1; break; }
+        if (n < 0) { s->flags |= stream_error; break; }
+        if (!n) { s->flags |= end_of_file; break; }
         done += (size_t)n;
     }
     return done / size;
 }
 
-int guest_feof(struct stream *s) { return s->eof; }
-int guest_ferror(struct stream *s) { return s->error; }
+int guest_feof(struct stream *s) { return !!(s->flags & end_of_file); }
+int guest_ferror(struct stream *s) { return !!(s->flags & stream_error); }
+int guest_fileno(struct stream *s) { return s->fd; }
 
 int guest_fclose(struct stream *s)
 {
     int rc = file_close(s->fd);
-    guest_free(s);
+    if ((uintptr_t)s == 0x6000ff08) { s->flags = 0; s->fd = -1; }
+    else guest_free(s);
     return rc;
 }
 
+#pragma clang section text=".provider"
 struct descriptor {
     uintptr_t reserved, size;
     void (*copy)(void *, const void *);

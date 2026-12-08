@@ -145,8 +145,12 @@ authenticate a publisher. Extraction to disk and signed archives are unsupported
 The [SDK stdio client](../fixtures/darwin-stdio/README.md) reads the same
 bundle-file interface using `fopen`, `fread`, `feof`, `ferror` and `fclose`.
 Each read-only stream owns one descriptor. Its position stays with the
-descriptor; its EOF and error indicators live in guest memory. This subset
-does not supply the full Darwin `FILE` layout, buffering, seeking or writing.
+descriptor; its EOF and error indicators live in guest memory. The
+[stderr client](../fixtures/darwin-stderr/) uses the SDK's writable `stderr`
+variable, checks `fileno(stderr) == 2`, and writes binary items with `fwrite`
+and single bytes with `fputc`. These are unbuffered guest operations over the
+existing descriptor write; they do not make bundle files writable. Buffered
+stdio, seeking through `FILE`, and general formatted stream output remain unsupported.
 
 The same gate runs an [SDK-linked geometry client](../fixtures/darwin-geometry/README.md).
 Boot record `22` supplies an optional read/execute page implementing all eleven
@@ -824,8 +828,10 @@ implements `%%` and 32-bit `d/i/u/o/x/X` with decimal widths and zero padding;
 other conversions terminate the activation, as does overflow of a known
 object size, including the terminator. This runs entirely in the existing
 guest libSystem pages. Sparkle binds `___stack_chk_guard` at lookup 130
-to the activation's read-only guard. Its next unresolved import is
-`___stderrp` (lookup 131, libSystem ordinal 11), still before Spectacle
+to the activation's read-only guard. Lookup 131 binds `___stderrp` to the
+activation's writable standard-error pointer. Sparkle loads that pointer for
+`fwrite` and `fputc` in its update diagnostics. The next unresolved import
+is `__dispatch_main_q` (lookup 132, libSystem ordinal 11), still before Spectacle
 enters. Without verified packaging the guest refuses the framework.
 
 Both release images import `___objc_personality_v0` and carry compact unwind

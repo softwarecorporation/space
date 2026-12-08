@@ -326,7 +326,7 @@ images execute in the same guest domain. With no `XFD` marker, record 43 is unus
 The loader checks each provider's extent against the end of kernel data, other boot records
 and the boot record table. Primary export names fit in the first page. Export targets
 are offsets into that page for guest code or immutable data, except for the
-libSystem locale and the two private data slots described below. Only the Darwin personality consumes these records. It
+libSystem locale and the private data slots described below. Only the Darwin personality consumes these records. It
 binds imports by install name and library ordinal; they do not participate
 in SCI symbol resolution or confer capabilities.
 
@@ -488,7 +488,7 @@ the singleton at offset 0, its delegate at 8, or the two u32 cursors at 16
 and 20. Ordinary objects grow up from 32; Foundation's 16-byte name strings
 grow down from 4096. Zero means the initial cursor on either side; neither
 allocator may cross the other. The personality clears the page on return. Apart from this
-slot, libSystem's stack guard and the immutable locale, out-of-header-page export targets do not resolve.
+slot, libSystem's stderr initializer, stack guard and immutable locale, out-of-header-page export targets do not resolve.
 AppKit's four trailing pointer slots start at `0xfe0`. In order, they point
 to immutable NSStrings for the workspace will-power-off notification, recycle
 operation, did-become-active notification and will-terminate notification.
@@ -593,6 +593,14 @@ one retain on its value. An entry is not a CF object. Removal frees the slot;
 activation teardown clears all entries without writing to a host store.
 Carbon owns a separate RW/NX page at `0x5000a000` for guest-created event
 values. It is cleared on return and grants no access to Space input events.
+Only kind 21's `___stderrp` can encode a target of `0x10000 + offset`, where
+`offset` addresses an aligned 32-byte initializer after the export directory
+in the header page. Its first u64 must be `0x6000ff08`. Before entry the
+binder copies those bytes to `0x6000ff00` and binds **that slot**, not the
+header. The slot and its 152-byte x86_64 `FILE` fit above the argument strings
+and below the exception and errno slots. The cleared stack supplies the rest
+of the object. LibSystem sets the SDK flags at offset 16 to unbuffered/write
+and the descriptor at offset 18 to 2; writes still require the serial grant.
 The 64 KiB launch stack still ends at `0x60010000` (exclusive). The following
 4096-byte RW/NX page is libSystem's private heap, not additional stack space
 or a boot record. A 256-byte allocation map leaves 3840 bytes for 16-byte
