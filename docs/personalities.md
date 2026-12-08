@@ -503,7 +503,9 @@ containing [bzip2 1.0.8](https://github.com/libarchive/bzip2/tree/6a8690fc8d26c8
 record 36 runs the upstream decoder in guest memory. The SDK client verifies
 each output byte across short reads, closes and reopens with a pre-read
 prefix, and distinguishes truncation from a block CRC error. The provider
-supports one open decoder; neither compression nor file writes are available.
+supports two open decoders within the same 4 MiB workspace. A worker can
+continue reading its own stream after main closes the other reader, or vice
+versa. Neither compression nor file writes are available.
 
 Two unmodified releases were also tried, **without a successful GUI launch**:
 [Spectacle 1.2](https://github.com/eczarny/spectacle/releases/tag/1.2) passes

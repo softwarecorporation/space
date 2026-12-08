@@ -1053,6 +1053,20 @@ if [[ -n ${BZIP2_DIR:-} ]]; then
     'bzip2 bytes and reopen ok' 'darwin: process exit 0' 'bzip2 truncated rejected' 'darwin: process exit 0' \
     'bzip2 corrupt rejected' 'darwin: process exit 0')
   echo 'PASS: macOS client decodes compressed bundle bytes, rejects truncation and CRC mismatch'
+
+  cp "$SPACE_DIR/fixtures/darwin-bzip2/worker-bzip2.macho" "$bundle/Contents/MacOS/Reader"
+  bz_cmd="darwinrun bz $resources/Valid.bz2 $resources/Worker.bz2"
+  run_linked bzip2-worker "$bundle" "$bz_cmd\n$bz_cmd\n" "$libsystem" "36:$BUILD_DIR/bzip2.bin" \
+    --bundle-resource Valid.bz2 --bundle-resource Worker.bz2
+  sed -n '/^space> darwinrun bz /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+    for _ in 1 2; do printf '%s\n' "space> $bz_cmd" 'bzip2 worker readers: PASS' 'darwin: process exit 0'; done
+    echo 'space> halt')
+  cp "$BUILD_DIR/bzip2.bin" "$BUILD_DIR/bzip2-main-only.bin"
+  dd if=/dev/zero of="$BUILD_DIR/bzip2-main-only.bin" bs=1 seek=4092 count=4 conv=notrunc status=none
+  run_linked bzip2-worker-legacy "$bundle" "$bz_cmd\n" "$libsystem" "36:$BUILD_DIR/bzip2-main-only.bin" \
+    --bundle-resource Valid.bz2 --bundle-resource Worker.bz2
+  sed -n '/^space> darwinrun bz /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    "space> $bz_cmd" 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
 else
   echo 'SKIP: bzip2 execution (set BZIP2_DIR to its source checkout); missing-provider refusal tested'
 fi

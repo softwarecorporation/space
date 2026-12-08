@@ -4,24 +4,35 @@
 
 /* BZ_NO_STDIO omits the public read API, including BZ_MAX_UNUSED. */
 enum { max_unused = 5000 };
-static struct {
+static struct Reader {
     bz_stream z;
     void *file;
     size_t (*read)(void *, size_t, size_t, void *);
     int (*error)(void *);
     char input[max_unused];
-} reader;
+} readers[2];
 
-/* Reserve one complete level-9 workspace. Upstream frees its allocations
- * together at BZ2_bzDecompressEnd; close resets the whole arena. */
-static _Alignas(16) char arena[4 * 1024 * 1024 - 8192];
-static size_t used;
+/* Grow from opposite ends. Closing either reader releases only its end;
+ * one reader can still use a full level-9 workspace. */
+static _Alignas(16) char arena[4 * 1024 * 1024 - 16384];
+static size_t used[2];
+static unsigned char busy;
+static unsigned side; /* selects the running decoder for upstream's malloc */
+
+static unsigned char *lock_readers(void)
+{
+    while (__atomic_test_and_set(&busy, __ATOMIC_ACQUIRE)) __builtin_ia32_pause();
+    return &busy;
+}
+static void unlock_readers(unsigned char **lock) { __atomic_clear(*lock, __ATOMIC_RELEASE); }
+#define HOLD_READERS() unsigned char *guard __attribute__((cleanup(unlock_readers))) = lock_readers()
+
 void *malloc(size_t size)
 {
-    size_t start = (used + 15) & ~(size_t)15;
-    if (size > sizeof arena - start) return NULL;
-    used = start + size;
-    return arena + start;
+    if (size > sizeof arena - used[0] - used[1]) return NULL;
+    size_t previous = used[side];
+    used[side] += (size + 15) & ~(size_t)15;
+    return arena + (side ? sizeof arena - used[side] : previous);
 }
 
 void free(void *p) { (void)p; }
@@ -39,41 +50,47 @@ void *BZ2_bzReadOpen(int *err, void *file, int verbosity, int small,
         status(err, BZ_PARAM_ERROR);
         return NULL;
     }
-    if (reader.file) { status(err, BZ_MEM_ERROR); return NULL; }
-    reader.read = libsystem_lookup("_fread", sizeof "_fread");
-    reader.error = libsystem_lookup("_ferror", sizeof "_ferror");
-    if (!reader.read || !reader.error) { status(err, BZ_CONFIG_ERROR); return NULL; }
-    if (reader.error(file)) { status(err, BZ_IO_ERROR); return NULL; }
-    int rc = BZ2_bzDecompressInit(&reader.z, verbosity, small);
+    HOLD_READERS();
+    side = readers[0].file != NULL;
+    struct Reader *r = &readers[side];
+    if (r->file) { status(err, BZ_MEM_ERROR); return NULL; }
+    r->read = libsystem_lookup("_fread", sizeof "_fread");
+    r->error = libsystem_lookup("_ferror", sizeof "_ferror");
+    if (!r->read || !r->error) { status(err, BZ_CONFIG_ERROR); return NULL; }
+    if (r->error(file)) { status(err, BZ_IO_ERROR); return NULL; }
+    int rc = BZ2_bzDecompressInit(&r->z, verbosity, small);
     status(err, rc);
-    if (rc != BZ_OK) { used = 0; return NULL; }
-    for (int i = 0; i < count; ++i) reader.input[i] = unused[i];
-    reader.z.next_in = reader.input;
-    reader.z.avail_in = count;
-    reader.file = file;
-    return &reader;
+    if (rc != BZ_OK) { used[side] = 0; return NULL; }
+    for (int i = 0; i < count; ++i) r->input[i] = unused[i];
+    r->z.next_in = r->input;
+    r->z.avail_in = count;
+    r->file = file;
+    return r;
 }
 
 int BZ2_bzRead(int *err, void *handle, void *dest, int length)
 {
-    if (handle != &reader || !reader.file || !dest || length < 0) {
+    HOLD_READERS();
+    side = handle == &readers[1];
+    struct Reader *r = &readers[side];
+    if (handle != r || !r->file || !dest || length < 0) {
         status(err, BZ_PARAM_ERROR);
         return 0;
     }
     status(err, BZ_OK);
-    bz_stream *z = &reader.z;
+    bz_stream *z = &r->z;
     z->next_out = dest;
     z->avail_out = length;
     while (z->avail_out) {
         int eof = 0;
-        if (reader.error(reader.file)) { status(err, BZ_IO_ERROR); return 0; }
+        if (r->error(r->file)) { status(err, BZ_IO_ERROR); return 0; }
         if (!z->avail_in) {
-            size_t n = reader.read(reader.input, 1, sizeof reader.input, reader.file);
-            if (n > sizeof reader.input || reader.error(reader.file)) {
+            size_t n = r->read(r->input, 1, sizeof r->input, r->file);
+            if (n > sizeof r->input || r->error(r->file)) {
                 status(err, BZ_IO_ERROR);
                 return 0;
             }
-            z->next_in = reader.input;
+            z->next_in = r->input;
             z->avail_in = n;
             eof = n == 0;
         }
@@ -88,9 +105,12 @@ int BZ2_bzRead(int *err, void *handle, void *dest, int length)
 void BZ2_bzReadClose(int *err, void *handle)
 {
     if (!handle) { status(err, BZ_OK); return; }
-    if (handle != &reader || !reader.file) { status(err, BZ_PARAM_ERROR); return; }
-    int rc = BZ2_bzDecompressEnd(&reader.z);
-    reader.file = NULL;
-    used = 0;
+    HOLD_READERS();
+    side = handle == &readers[1];
+    struct Reader *r = &readers[side];
+    if (handle != r || !r->file) { status(err, BZ_PARAM_ERROR); return; }
+    int rc = BZ2_bzDecompressEnd(&r->z);
+    r->file = NULL;
+    used[side] = 0;
     status(err, rc);
 }

@@ -81,3 +81,26 @@ d=$bundle/Contents/Resources
 "$work/host-probe" t "$d/Short.bz2"
 "$work/host-probe" c "$d/BadCRC.bz2"
 ```
+
+## Concurrent reader probe
+
+`worker-bzip2.macho` takes two paths, in order: `Valid.bz2` and `Worker.bz2`.
+Main decodes 31 bytes on its own `FILE` before submitting a block to the
+default global dispatch queue. The worker opens the second file, decodes 31
+bytes, and waits. Main then finishes and closes its stream and file before the
+worker reads the remaining 490 bytes. A release/acquire handshake enforces
+this order; an inline block cannot return. Both readers check every byte,
+exact length, `BZ_STREAM_END`, and both closes. The level-1 stream uses the
+normal decoder; the level-9 stream uses `small=1` to fit both decoders in the
+4 MiB workspace. Its byte at offset `i` is `(73*i + 19) % 256`.
+
+```bash
+export BZIP2_DIR=.amp/in/orb-backup/stdio-release/bzip2
+bash "$fixture/rebuild-worker-bzip2.sh" "$sdk" "$work/worker-build"
+llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/worker-build/worker-bzip2.macho"
+```
+
+For a guest run, select this executable and package `--bundle-resource Valid.bz2
+--bundle-resource Worker.bz2`. On macOS, run `worker-bzip2.macho "$d/Valid.bz2"
+"$d/Worker.bz2"` directly. Success prints `bzip2 worker readers: PASS` and
+exits 0; supplying `Valid.bz2` twice must exit nonzero without printing.

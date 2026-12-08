@@ -1,8 +1,12 @@
 ENTRY(provider_header)
 SECTIONS {
     . = 0x5004e000;
-    .header : { KEEP(*(.provider)) }
-    ASSERT(SIZEOF(.header) <= 4096, "exports outside first page")
+    .header : {
+        KEEP(*(.provider))
+        . = 4088;
+        LONG(ADDR(.rodata) + SIZEOF(.rodata) - ADDR(.header))
+        LONG(0x31525a42) /* BZR1: synchronized two-reader workspace */
+    }
     . = ALIGN(4096);
     .text : { *(.text .text.*) }
     .rodata (READONLY) : {

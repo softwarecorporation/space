@@ -13,7 +13,9 @@ libSystem export page at `0x50000000`; the caller owns the `FILE` and closes
 it separately. Reads into the provider's private input buffer must be allowed.
 
 The unmodified upstream decoder handles block sizes 1–9, in normal and small
-mode. One open stream reserves the workspace; another open returns
-`BZ_MEM_ERROR` until close releases it. No compression, writes, or
+mode. Two readers can remain open across calls on main and the dispatch worker.
+Calls serialize access to the workspace. The readers allocate from opposite
+ends, so closing either frees its own allocations. A third open or a decoder
+allocation exceeding the remaining space reports `BZ_MEM_ERROR`. No compression, writes, or
 `BZ2_bzReadGetUnused` are exported. As in upstream `BZ_NO_STDIO` builds,
 verbosity produces no diagnostics.
