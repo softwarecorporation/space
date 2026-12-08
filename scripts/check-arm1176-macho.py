@@ -72,7 +72,12 @@ def ordinary_launches(root, out, args, cases, common, boot):
     check('ordinary-native', native, [('darwinrun direct', 'ARM selected image unavailable\ndarwin: process exit 2')])
     check('ordinary-static', root/'fixtures/darwin-armv6-exit.macho', [('darwinrun static', 'darwin: interpreted ARM exit 42')])
     for label, _, expected in cases:
-        if label in ('missing-import', 'entry-in-header', 'Sudoku'):
+        if label == 'ordinal-client':
+            selected = out/'ordinal.macho'
+            check('ordinary-'+label, selected, [('darwinrun ordinal', expected),
+                  ('darwinrun ordinal A B', expected.replace('process exit 40','process exit 56')),
+                  ('darwinrun ordinal', expected)])
+        if label in ('missing-import', 'entry-in-header', 'misbound-ordinal', 'Sudoku'):
             selected = args.sudoku.parent if label == 'Sudoku' else out/'Arm.app/Contents/Resources'/label
             check('ordinary-'+label, selected, [(f'darwinrun {label}', expected)]*2)
 
@@ -93,11 +98,12 @@ def main():
     (app / 'Contents/Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': 'arm'}))
     shutil.copyfile(args.runner, app / 'Contents/MacOS/arm')
     run = lambda *cmd: subprocess.run(cmd, check=True, cwd=out)
-    run('clang-19', '-target', 'armv6-apple-ios2.0', '-marm', '-O1', '-ffreestanding',
-        '-fno-stack-protector', '-c', src / 'exit-status.c', '-o', 'status.o')
-    run('llvm-objcopy-19', '--dump-section', '__TEXT,__text=exit-status.text', 'status.o')
-    run('clang-19', '-target', 'armv6-none-eabi', '-c', src / 'dynamic-exit.S', '-o', 'fixture.o')
-    run('ld.lld-19', '-m', 'armelf', '-Ttext=0', '--oformat=binary', 'fixture.o', '-o', 'exit.macho')
+    for client, exe, flags in [('exit-status','exit',[]), ('ordinal-client','ordinal',['-DORDINAL_CLIENT'])]:
+        run('clang-19', '-target', 'armv6-apple-ios2.0', '-marm', '-O1', '-ffreestanding',
+            '-fno-stack-protector', '-c', src / (client+'.c'), '-o', client+'.o')
+        run('llvm-objcopy-19', '--dump-section', '__TEXT,__text='+client+'.text', client+'.o')
+        run('clang-19', '-target', 'armv6-none-eabi', *flags, '-c', src / 'dynamic-exit.S', '-o', exe+'.o')
+        run('ld.lld-19', '-m', 'armelf', '-Ttext=0', '--oformat=binary', exe+'.o', '-o', exe+'.macho')
     original = (out / 'exit.macho').read_bytes()
     u32 = lambda off: struct.unpack_from('<I', original, off)[0]
     pos = 28
@@ -130,7 +136,8 @@ def main():
         ('section-fileoff',text+56+40,0), ('bad-dylib-offset',cmd[12][0]+8,16),
         ('bad-symbol-range',sym+8,0xfffffff0), ('bad-strx',u32(sym+8),0xffffffff),
         ('wrong-ordinal',u32(sym+8)+4,0x02010001), ('local-indirect',u32(dysym+56),0x80000000),
-        ('slot-range',data+56+60,200), ('bad-stub-stride',text+56+68+64,0), ('unknown-command',cmd[14][0],0x777)]:
+        ('slot-range',data+56+60,200), ('bad-stub-stride',text+56+68+64,0), ('unknown-command',cmd[14][0],0x777),
+        ('unhandled-signature',cmd[14][0],0x1d)]:
         changed = bytearray(original)
         struct.pack_into('<I',changed,off,val)
         cases.append((label,changed,denied))
@@ -138,23 +145,44 @@ def main():
         ('missing-import',b'__exit\0',b'__nope\0','__nope',lib),
         ('wrong-provider',lib.encode(),lib.replace('System','Boguss').encode(),'__exit',lib.replace('System','Boguss'))]:
         assert original.count(old) == 1 and len(old) == len(new)
-        cases.append((label,original.replace(old,new),f'{common}\nARM first reference {stub:x} {symname} from {provider}\n{unsupported}'))
+        cases.append((label,original.replace(old,new),f'{common}\nARM resolved 0/2 references; first unsupported {stub:x} {symname} from {provider}\n{unsupported}'))
+    ordinal = (out/'ordinal.macho').read_bytes()
+    listing = subprocess.check_output(['llvm-objdump-19','--macho','--reloc',out/'ordinal.macho'], text=True)
+    assert 'VANILLA False     _errno' in listing, listing
+    word = lambda off: struct.unpack_from('<I', ordinal, off)[0]
+    pos = 28
+    for _ in range(word(16)):
+        if word(pos) == 5: ordinal_pc = word(pos+76)
+        if word(pos) == 2: symbols = word(pos+8)
+        if word(pos) == 11: reloc = word(pos+64)
+        pos += word(pos+4)
+    header = f'ARMv6 entry {ordinal_pc:x} segments 4 dylibs 2 imports 4 indirect 5 relocations 1'
+    cases.append(('ordinal-client',ordinal,header+'\nARM interpreted _exit\ndarwin: process exit 40'))
+    for label, offset, value, expected in [
+            ('misbound-ordinal',symbols+12+4,0x02000001,header+'\nARM resolved 5/6 references; first unsupported 2004 _objc_msgSend from '+lib+'\n'+unsupported),
+            ('addend-outside-export',4112,4,header+'\nARM resolved 5/6 references; first unsupported 2010 _errno from '+lib+'\n'+unsupported),
+            ('missing-addend',4112,0,header+'\nARM interpreted _exit\ndarwin: process exit 1'),
+            ('reloc-in-rx',reloc,ordinal_pc,denied), ('reloc-in-slot',reloc,0x2000,denied),
+            ('pcrel-reloc',reloc+4,0x0d000003,denied), ('short-reloc',reloc+4,0x0a000003,denied)]:
+        changed = bytearray(ordinal)
+        struct.pack_into('<I',changed,offset,value)
+        cases.append((label,changed,expected))
     if args.sudoku:
         release = args.sudoku.read_bytes()
         assert hashlib.sha256(release).hexdigest() == '1e6599a692bf3882d40c321515d730ebca98e37cba80489ad44ffaffddf3624c'
         cases.append(('Sudoku', release, 'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-                      'ARM first reference 5d90 ___keymgr_dwarf2_register_sections from /usr/lib/libSystem.B.dylib\n'+unsupported))
+                      'ARM resolved 5/108 references; first unsupported 5d90 ___keymgr_dwarf2_register_sections from /usr/lib/libSystem.B.dylib\n'+unsupported))
         # Ask the first stub to import the release's other real nlists. The
         # reported install name must follow the ordinal, not the section or a
         # hardcoded list of UIKit/ObjC names.
-        for label, index, symbol, library in [
-            ('ui-ordinal', 165, '_UIApplicationMain', '/System/Library/Frameworks/UIKit.framework/UIKit'),
-            ('objc-ordinal', 182, '_objc_msgSend', '/usr/lib/libobjc.A.dylib'),
+        for label, index, first in [
+            ('ui-ordinal', 165, '5/108 references; first unsupported 5d90 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit'),
+            ('objc-ordinal', 182, '6/108 references; first unsupported 5d9c _atexit from '+lib),
         ]:
             changed = bytearray(release)
             struct.pack_into('<I', changed, 31452, index)
             cases.append((label, changed, 'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-                          f'ARM first reference 5d90 {symbol} from {library}\n'+unsupported))
+                          f'ARM resolved {first}\n'+unsupported))
         damaged = bytearray(release)
         # LLVM reports 36 external VANILLA relocations. The last one's target
         # must be writable data even if every preceding import was well formed.

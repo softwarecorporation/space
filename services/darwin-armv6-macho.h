@@ -5,13 +5,15 @@
 /* Successful inspection borrows file bytes, never grants execution. */
 enum { arm_image_limit = 65536, arm_max_sections = 64, arm_max_refs = 256 };
 struct arm_section { uint32_t va, size, offset, flags, first, stride, prot; };
-struct arm_reference { uint32_t va, kind; const char *name, *library; };
+#define ARM_EXTERNAL_VANILLA UINT32_MAX
+struct arm_reference { uint32_t va, kind, ordinal, addend; const char *name; };
 struct arm_image {
     uint32_t entry, segments, sections, libraries, imports, refs, indirect;
     const char *library[32];
+    uint32_t compatibility[32];
     struct arm_section section[arm_max_sections];
     struct arm_reference ref[arm_max_refs];
-    int exit_only; /* all load commands, sections and imports supported by this binding profile */
+    int layout_supported; /* Image semantics; provider and import checks are separate. */
 };
 int arm_inspect(const unsigned char *file, uint32_t bytes, struct arm_image *out);
 #endif

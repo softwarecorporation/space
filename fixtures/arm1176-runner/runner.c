@@ -69,6 +69,51 @@ static void hex(char *s, uint32_t x) {
     for (int i = 7; i >= 0; --i, x >>= 4) s[i] = "0123456789abcdef"[x & 15];
 }
 
+enum provider { no_provider, libsystem, libobjc };
+static enum provider provider(const char *name, uint32_t compatibility) {
+    if (compatibility > 0x10000) return no_provider;
+    if (!strcmp(name,"/usr/lib/libSystem.B.dylib")) return libsystem;
+    if (!strcmp(name,"/usr/lib/libobjc.A.dylib")) return libobjc;
+    return no_provider;
+}
+
+static const uint32_t exit_code[] = {0xe3a0c001, 0xef000080}; /* mov ip,#1; svc #0x80 */
+static const unsigned char dispatch[] = {
+#include "msg-send.inc"
+}, fill[] = {
+#include "memset.inc"
+};
+struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size; const void *bytes; };
+static const struct arm_export exports[] = {
+    {libsystem, "__exit", exit_veneer, rd|ex, sizeof exit_code, exit_code},
+    {libobjc, "_objc_msgSend", 0x181000, rd|ex, sizeof dispatch, dispatch},
+    {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
+    {libsystem, "_errno", 0x183000, rd|wr, 4, NULL},
+};
+enum { export_count = sizeof exports / sizeof exports[0] };
+
+/* Resolve in the nlist's declared library only. A VANILLA long contains an
+ * implicit addend. Keep data references inside the exported object and do not
+ * admit interior function entries or call stubs naming data. */
+static unsigned binding(enum provider lib, const struct arm_reference *r) {
+    for (unsigned i=0; i<export_count; ++i) {
+        const struct arm_export *e = &exports[i];
+        if (e->lib != lib || strcmp(e->name,r->name)) continue;
+        if (e->perm & ex) { if (!r->addend) return i; }
+        else if (r->addend < e->size && (r->kind == S_NON_LAZY_SYMBOL_POINTERS || r->kind == ARM_EXTERNAL_VANILLA)) return i;
+    }
+    return export_count;
+}
+
+static int map(uint32_t va, unsigned size, unsigned perm, const void *bytes, unsigned *used) {
+    if (count >= max_regions || size > sizeof image-*used) return 0;
+    regions[count].base = va; regions[count].length = size;
+    regions[count].perm = perm; regions[count++].offset = *used;
+    if (bytes) memcpy(image+*used, bytes, size); else memset(image+*used, 0, size);
+    *used += size;
+    return 1;
+}
+
 static int load_process(unsigned size, int argc, char **argv, const char *apple, uint32_t *pc, uint32_t *sp) {
     static struct arm_image plan;
     if (!arm_inspect(raw, size, &plan)) { puts("ARM invalid dynamic image"); return 2; }
@@ -76,33 +121,44 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     __builtin___sprintf_chk(line, 0, sizeof line, "ARMv6 entry %x segments %u dylibs %u imports %u indirect %u relocations %u",
            plan.entry, plan.segments, plan.libraries, plan.imports, plan.indirect, plan.refs-plan.indirect);
     puts(line);
-    if (!plan.exit_only || !plan.indirect) {
-        if (plan.refs) {
-            __builtin___sprintf_chk(line, 0, sizeof line, "ARM first reference %x %s from %s", plan.ref[0].va, plan.ref[0].name, plan.ref[0].library);
-            puts(line);
-        }
+    enum provider libs[32];
+    unsigned missing_library = 0;
+    for (unsigned i=0; i<plan.libraries; ++i) {
+        libs[i] = provider(plan.library[i], plan.compatibility[i]);
+        if (!libs[i]) missing_library = 1;
+    }
+    unsigned char target[arm_max_refs], needed[export_count] = {0};
+    unsigned resolved = 0, first = plan.refs;
+    for (unsigned i=0; i<plan.refs; ++i) {
+        const struct arm_reference *r = &plan.ref[i];
+        target[i] = binding(libs[r->ordinal-1],r);
+        if (target[i] != export_count) {
+            ++resolved;
+            if (r->kind != S_SYMBOL_STUBS) needed[target[i]] = 1;
+        } else if (first == plan.refs) first = i;
+    }
+    if (first != plan.refs) {
+        const struct arm_reference *r = &plan.ref[first];
+        __builtin___sprintf_chk(line, 0, sizeof line, "ARM resolved %u/%u references; first unsupported %x %s from %s",
+                               resolved,plan.refs,r->va,r->name,plan.library[r->ordinal-1]);
+        puts(line);
         puts("ARM unsupported dynamic bindings; no entry"); return 2;
     }
-    /* The sole supported library primitive is _exit. Bind its actual pointer
-     * slots, never rewrite instructions in __text or in an import stub. */
-    if (plan.sections >= max_regions) return 2;
+    if (missing_library || !plan.layout_supported || !plan.refs) {
+        puts("ARM unsupported image profile; no entry"); return 2;
+    }
     unsigned used = 0, pointers = 0;
     for (unsigned j=0; j<plan.sections; ++j) {
         const struct arm_section *s = &plan.section[j];
-        if (s->size > sizeof image-used) return 2;
-        regions[count].base = s->va; regions[count].length = s->size;
-        regions[count].perm = s->prot; regions[count++].offset = used;
-        if ((s->flags & SECTION_TYPE) == S_ZEROFILL) memset(image+used, 0, s->size);
-        else memcpy(image+used, raw+s->offset, s->size);
-        used += s->size;
+        if (!map(s->va,s->size,s->prot,(s->flags & SECTION_TYPE) == S_ZEROFILL ? NULL : raw+s->offset,&used)) return 2;
     }
-    static const uint32_t code[] = {0xe3a0c001, 0xef000080}; /* mov ip,#1; svc #0x80 */
-    if (sizeof code > sizeof image-used) return 2;
-    regions[count].base = exit_veneer; regions[count].length = sizeof code;
-    regions[count].perm = rd|ex; regions[count++].offset = used;
-    memcpy(image+used, code, sizeof code);
+    for (unsigned i=0; i<export_count; ++i) {
+        const struct arm_export *e = &exports[i];
+        if (needed[i] && !map(e->va,e->size,e->perm,e->bytes,&used)) return 2;
+    }
     for (unsigned j=0; j<plan.refs; ++j) {
-        if (plan.ref[j].kind != S_SYMBOL_STUBS) { write32(NULL, plan.ref[j].va, exit_veneer); ++pointers; }
+        if (plan.ref[j].kind == S_SYMBOL_STUBS) continue; /* never patch instructions */
+        write32(NULL, plan.ref[j].va, exports[target[j]].va + plan.ref[j].addend); ++pointers;
     }
     if (!pointers || argc < 1 || argc > 32) return 2;
     uint32_t args[37] = {argc}; /* argc, argv[], empty envp[], apple[] */

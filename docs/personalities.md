@@ -1255,11 +1255,12 @@ The trap neither opens a guest-supplied path nor exposes a kernel address.
 
 The [user-mode inspector](../services/darwin-armv6-macho.c) checks segment and
 section extents, protections, A32 `LC_UNIXTHREAD` entry, dylib ordinals,
-undefined symbols, indirect slots and external relocation targets. Inspection
-does **not** apply relocations or make an import callable. V1 binds only
-`__exit` from `/usr/lib/libSystem.B.dylib` in the supported preferred-address
-profile. Its guest pointer slots reference an ARM `SVC` veneer, not an x86
-provider address. The compiler-built fixture reads the A32 startup stack and
+undefined symbols, indirect slots and external relocation targets. After all
+references resolve, the translator binds the guest addresses and applies
+supported 32-bit external data relocations with their in-place addends. The
+single-threaded libSystem profile supplies `__exit`, `_memset` and `_errno`;
+libobjc supplies direct legacy instance-method dispatch. No slot points into
+x86 provider code. The compiler-built exit fixture reads the A32 startup stack and
 calls that veneer through its original stub. `darwinrun compiled`, `darwinrun
 compiled arg`, and `darwinrun compiled A B` exit 119, 132 and 242 respectively;
 the last checks terminated argv, empty envp and the selected executable path.
@@ -1268,7 +1269,11 @@ In the [QEMU gate](../scripts/check-arm1176-macho.py), ordinary `darwinrun
 Sudoku` selects the unchanged release, finds entry `0x2310`, six segments, ten
 dylibs, 56 imports, 72 indirect references and 36 relocations. The first stub
 references `___keymgr_dwarf2_register_sections` in libSystem. V1 cannot bind
-the release, so the translator exits 2 **without starting the ARM application**.
+the release: five of 108 reference records resolve, so the translator exits 2
+**without applying its relocations or starting the ARM application**. An
+[SDK-compiled client](../fixtures/arm1176-runner/ordinal-client.c) instead
+writes through `errno+1`, reads via the independent `errno` slot, and calls
+an Objective-C method. Changing argv changes its exit status from 40 to 56.
 
 An [optional user-mode probe](../fixtures/arm1176-runner/) runs S5LBox's
 ARM1176 interpreter in a CPL3 x86_64 process on Space. It executes four

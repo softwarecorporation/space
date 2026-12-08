@@ -9,7 +9,15 @@ build=$(mktemp -d "$out/build.XXXXXX")
 trap 'rm -rf -- "$build"' EXIT
 git -C "$src" archive "$pin" LICENSE core/include core/src/mmu.c core/src/arm/arm_interp.c | tar -x -C "$build"
 export TMPDIR=$build
-flags=(-target x86_64-apple-macos10.12 -isysroot "$sdk" -I"$build/core/include" -std=c11 -Os
+for name in memset msg-send; do
+    unit="$here/memset.S"
+    if [[ $name == msg-send ]]; then unit="$here/../../services/darwin-armv6-msgsend.S"; fi
+    clang-19 -target armv6-none-eabi -c "$unit" -o "$build/$name.arm"
+    llvm-objcopy-19 -O binary --only-section=.text "$build/$name.arm" "$build/$name.bin"
+    xxd -i < "$build/$name.bin" > "$build/$name.inc"
+done
+cp "$build/msg-send.bin" "$out/msg-send.bin"
+flags=(-target x86_64-apple-macos10.12 -isysroot "$sdk" -I"$build/core/include" -I"$build" -std=c11 -Os
        -ffreestanding -fno-stack-protector -fno-jump-tables)
 for unit in "$build/core/src/mmu.c" "$build/core/src/arm/arm_interp.c" "$here/../../services/darwin-armv6-macho.c" "$here/runner.c"; do
     clang-19 "${flags[@]}" -c "$unit" -o "$build/$(basename "$unit" .c).o"
@@ -21,5 +29,3 @@ ld64.lld-19 -arch x86_64 -pie -dead_strip -platform_version macos 10.12 10.12 -s
     "$build"/*.o -lSystem -o "$build/translator.macho"
 { printf 'SPARMv1\0'; cat "$build/translator.macho"; } > "$out/arm1176-v1.translator"
 cp "$build/LICENSE" "$out/S5LBox-LICENSE"
-clang-19 -target armv6-none-eabi -c "$here/../../services/darwin-armv6-msgsend.S" -o "$build/msg-send.o"
-llvm-objcopy-19 -O binary --only-section=.text "$build/msg-send.o" "$out/msg-send.bin"
