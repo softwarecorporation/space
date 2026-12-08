@@ -1,6 +1,7 @@
 /* Runtime metadata belongs to the guest. Adding it never installs an IMP. */
 #include "darwin-libsystem-lookup.h"
 #include "darwin-launch-slot.h"
+#include <stdatomic.h>
 
 typedef struct { const char *name, *attributes; } Property;
 typedef struct { const char *name, *value; } Attribute;
@@ -303,11 +304,13 @@ const char dealloc_sel[] = "dealloc";
 /* The loader clears this private RW/NX page between synchronous activations.
  * Only root_alloc gives an aligned arena address a count; arena metadata,
  * framework singletons and interior pointers are never owned instances. */
-#define ROOT_COUNTS ((uint32_t *)0x50172000UL)
+typedef _Atomic(uint32_t) RootCount;
+_Static_assert(sizeof(RootCount) == 4, "one u32 per aligned arena address");
+#define ROOT_COUNTS ((RootCount *)0x50172000UL)
 #define DISPOSING (UINT32_MAX - 1)
 #define DISPOSED UINT32_MAX
 
-static uint32_t *root_count(void *self) {
+static RootCount *root_count(void *self) {
     uintptr_t off = (uintptr_t)self - ARENA;
     if (off < 32 || off >= 4096 || off % 16) unsupported();
     return &ROOT_COUNTS[off / 16];
@@ -318,33 +321,41 @@ void *root_alloc(void *cls) {
     if ((ro->flags & 1) || ro->size < sizeof(void *) || ro->size < ro->start) unsupported();
     void **self = objc_arena_alloc(ro->size);
     if (!self) return NULL;
-    uint32_t *count = root_count(self);
-    if (*count) unsupported();
+    RootCount *count = root_count(self);
+    if (atomic_load_explicit(count, memory_order_relaxed)) unsupported();
     for (unsigned i = sizeof(*self); i < ro->size; ++i) ((char *)self)[i] = 0;
     *self = cls;
-    *count = 1;
+    atomic_store_explicit(count, 1, memory_order_release);
     return self;
 }
 
 void *root_retain(void *self) {
-    uint32_t *count = root_count(self);
-    if (!*count || *count >= DISPOSING - 1) unsupported();
-    ++*count;
+    RootCount *count = root_count(self);
+    uint32_t old = atomic_load_explicit(count, memory_order_relaxed);
+    do {
+        if (!old || old >= DISPOSING - 1) unsupported();
+    } while (!atomic_compare_exchange_weak_explicit(count, &old, old + 1,
+                 memory_order_relaxed, memory_order_relaxed));
     return self;
 }
 
 void root_release(void *self) {
-    uint32_t *count = root_count(self);
-    if (!*count || *count >= DISPOSING) unsupported();
-    if (--*count) return;
-    *count = DISPOSING;
+    RootCount *count = root_count(self);
+    uint32_t old = atomic_load_explicit(count, memory_order_relaxed);
+    /* Claim finalization in the decrement itself, before calling guest code.
+     * Acquire prior owners' releases; never expose a transient zero count. */
+    do {
+        if (!old || old >= DISPOSING) unsupported();
+    } while (!atomic_compare_exchange_weak_explicit(count, &old, old == 1 ? DISPOSING : old - 1,
+                 memory_order_acq_rel, memory_order_relaxed));
+    if (old != 1) return;
     msg_send(self, dealloc_sel);
-    if (*count != DISPOSED) unsupported(); /* override did not reach NSObject */
+    if (atomic_load_explicit(count, memory_order_acquire) != DISPOSED) unsupported();
 }
 
 void root_dealloc(void **self) {
-    uint32_t *count = root_count(self);
-    if (*count != DISPOSING) unsupported();
+    RootCount *count = root_count(self);
+    if (atomic_load_explicit(count, memory_order_acquire) != DISPOSING) unsupported();
     if (instance_method(*self, ".cxx_destruct")) unsupported();
     unsigned depth = 0;
     for (void *cls = *self; cls; cls = superclass(cls)) {
@@ -354,7 +365,7 @@ void root_dealloc(void **self) {
         if ((ro->flags & (4 | 256)) || ro->layout || ro->weak_layout) unsupported();
     }
     *self = NULL; /* ordinary sends now refuse the isa; never recycle the address */
-    *count = DISPOSED;
+    atomic_store_explicit(count, DISPOSED, memory_order_release);
 }
 
 void store_strong(void **location, void *value) {

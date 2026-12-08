@@ -105,6 +105,7 @@ empty_vtable: dq 0
 ; metadata to image mappings rather than following pointers across holes.
 IMAGE_BASE equ 0x100000000
 STACK_BASE equ 0x60000000
+WORKER_STACK_BASE equ 0x61000000
 LIB_BASE equ 0x50000000
 DYLIB_HEADER equ LIB_BASE-20    ; loader-written u32 guest VA, zero if absent
 CATEGORY_SLOT equ LIB_BASE-24   ; inspected __objc_catlist slot, zero if absent
@@ -546,17 +547,36 @@ nil_result:
     pxor xmm0,xmm0              ; integer/pointer and float/double scalar returns
     ret
 
-; Instances may also be in the guest stack or the private RW object page.
 section .text
+; RAX: pointer, RCX: bytes left in a stack or zero. Keep main's existing
+; range. The optional worker stack is known to exist only when running on it.
+stack_span:
+    cmp rax,STACK_BASE
+    jb .miss
+    mov ecx,STACK_BASE+65536
+    cmp rax,rcx
+    jb .inside
+    mov rcx,rsp
+    and rcx,-65536
+    cmp rcx,WORKER_STACK_BASE
+    jne .miss
+    cmp rax,rcx
+    jb .miss
+    add ecx,65536
+    cmp rax,rcx
+    jae .miss
+.inside:
+    sub rcx,rax
+    ret
+.miss:
+    xor ecx,ecx
+    ret
+
 receiver_span:
     test al,7
     jnz unsupported
-    cmp rax,STACK_BASE
-    jb .objects
-    mov ecx,STACK_BASE+65536
-    sub rcx,rax
-    jae .done
-.objects:
+    call stack_span             ; includes the compiler's stack-local objc_super
+    jnz .done
     cmp rax,OBJECTS_BASE
     jb image_span
     cmp rax,OBJECTS_BASE+4096

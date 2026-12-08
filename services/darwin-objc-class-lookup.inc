@@ -14,14 +14,8 @@ lookup_named:
     push r14
     mov r14,rax
     mov rax,rdi
-    cmp rax,STACK_BASE
-    jb .image_name
-    mov ecx,STACK_BASE+65536
-    cmp rax,rcx
-    jae .image_name
-    sub rcx,rax
-    jmp .measure
-.image_name:
+    call stack_span
+    jnz .measure
     call image_span
 .measure:
     xor r8d,r8d                 ; query length including NUL, at most 256

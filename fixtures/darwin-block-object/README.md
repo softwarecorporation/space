@@ -60,3 +60,34 @@ The script checks the exact undefined symbols and dylibs before comparing bytes.
 | --- | --- |
 | `/usr/lib/libobjc.A.dylib` | `_OBJC_CLASS_$_NSObject`, `_OBJC_METACLASS_$_NSObject`, `__objc_empty_cache`, `_objc_msgSend`, `_objc_msgSendSuper2` |
 | `/usr/lib/libSystem.B.dylib` | `__Block_copy`, `__Block_release`, `__Block_object_assign`, `__Block_object_dispose`, `__NSConcreteStackBlock`, `_exit`, `_puts`, `dyld_stub_binder` |
+
+## Two owners on different stacks
+
+On Linux x86_64, run [check-worker.c](check-worker.c) against the **built guest
+provider**, without admitting a mixed-provider image to Space's dispatch worker:
+
+```bash
+out=.amp/in/orb-backup/objc-worker/check
+mkdir -p "$out"
+source scripts/darwin-providers.sh
+build_darwin_providers "$out"
+clang -O2 -Wall -Wextra -Werror -fPIE -pie -pthread \
+  fixtures/darwin-block-object/check-worker.c -o "$out/check-worker"
+timeout 15 "$out/check-worker" "$out/libobjc.bin" "$out/libsystem.bin"
+```
+
+Two pthreads execute the same RX bytes using Space's main and worker stack
+addresses. Each owns a separate strong slot for one object. After 50,000
+retains per thread the root count must equal 100,003, including the original
+owner and both slots. After the matching releases the count must be three.
+Dropping the original owner and clearing both slots concurrently must call the
+subclass's `dealloc` exactly once and clear the object's `isa`. A second object
+forces the worker to run `dealloc` and its stack-local super send. Both threads
+check a stack-local class name and a lookup miss.
+
+The root count transition from one owner to disposing is atomic. Neither a
+fresh retain nor a second release may revive an object in teardown. Retiring an
+object does not recycle its arena address. Strong slots still require a single
+writer or external synchronization. The test does not run a dispatch queue,
+mutate runtime metadata concurrently, or enter Spectacle/Sparkle. Guest libobjc
+does not implement autorelease pools; this adds no shared pool or pool API.
