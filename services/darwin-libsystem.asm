@@ -4,14 +4,14 @@ default rel
 section .provider progbits alloc exec nowrite align=16
 extern guest_malloc,guest_calloc,guest_free,block_copy,block_release,block_assign,block_dispose
 extern guest_fopen,guest_fread,guest_ferror,guest_feof,guest_fclose
-extern guest_fwrite,guest_fputc,guest_fileno
+extern guest_fwrite,guest_fputc,guest_fileno,guest_fseek,guest_ftell
 extern guest_strtoull,guest_find_unwind_sections,guest_register_add_image,guest_sprintf_chk
 extern guest_asprintf,guest_dispatch_async,guest_dispatch_main,guest_dispatch_once
 extern guest_dispatch_get_global_queue
 extern provider_image_size
 global global_block_class,stack_block_class,heap_block_class,copy,fill,fatal,errno_slot
 global main_queue,global_queue,current_context,worker_wake,worker_park
-global file_open,file_read,file_write,file_close,string_compare
+global file_open,file_read,file_write,file_close,file_seek,string_compare
 db 'SPDYLIB1'
 dd start, (exports_end-exports)/8
 exports:
@@ -28,6 +28,7 @@ dd seek_name, file_seek, pipe_name, file_pipe
 dd pid_name, process_id
 dd fopen_name, open_stream, fread_name, read_items, ferror_name, stream_error
 dd feof_name, stream_eof, fclose_name, close_stream
+dd fseek_name, seek_stream, fseeko_name, seek_stream, ftell_name, tell_stream
 dd stderr_name, 0x10000 + stderr_initial, fwrite_name, write_items, fputc_name, write_char, fileno_name, stream_fd
 dd error_name, errno_slot
 dd memcpy_name, copy, memmove_name, move, memset_name, fill
@@ -71,6 +72,9 @@ fread_name: db '_fread',0
 ferror_name: db '_ferror',0
 feof_name: db '_feof',0
 fclose_name: db '_fclose',0
+fseek_name: db '_fseek',0
+fseeko_name: db '_fseeko',0
+ftell_name: db '_ftell',0
 stderr_name: db '___stderrp',0
 fwrite_name: db '_fwrite',0
 fputc_name: db '_fputc',0
@@ -132,6 +136,8 @@ read_items: jmp guest_fread
 stream_error: jmp guest_ferror
 stream_eof: jmp guest_feof
 close_stream: jmp guest_fclose
+seek_stream: jmp guest_fseek
+tell_stream: jmp guest_ftell
 stream_fd: jmp guest_fileno
 write_items: jmp guest_fwrite
 write_char: jmp guest_fputc

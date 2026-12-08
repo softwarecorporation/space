@@ -369,6 +369,17 @@ int guest_feof(struct stream *s) { return !!(s->flags & end_of_file); }
 int guest_ferror(struct stream *s) { return !!(s->flags & stream_error); }
 int guest_fileno(struct stream *s) { return s->fd; }
 
+extern int64_t file_seek(int fd, int64_t offset, int whence);
+
+int guest_fseek(struct stream *s, int64_t offset, int whence)
+{
+    if (file_seek(s->fd, offset, whence) < 0) return -1;
+    s->flags &= ~end_of_file;
+    return 0;
+}
+
+long guest_ftell(struct stream *s) { return file_seek(s->fd, 0, 1); }
+
 int guest_fclose(struct stream *s)
 {
     int rc = file_close(s->fd);

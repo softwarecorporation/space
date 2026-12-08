@@ -24,10 +24,25 @@ must still return zero with EOF set and no error.
 
 After `fclose` and `fopen`, both indicators must be clear. A byte-sized read
 must return all seven bytes in order, without setting EOF until the next
-read. Both closes must succeed before the probe prints `stdio ok` and LF.
-An absent file exits 2; changing only the final byte exits 11. Neither case
-prints a success line. This tests the EOF/error distinction, not recovery
-from an I/O error.
+read. An absent file exits 2; changing only the final byte exits 11. Neither
+prints a success line.
+
+The probe keeps this stream at EOF and opens the same file again. It checks
+both the reported position (`ftell`) and what the next read actually does:
+
+| Operation | Expected result |
+| --- | --- |
+| `fseek` with origin 99 at EOF | −1 and `EINVAL`; position stays 7, EOF stays set, no stream error. |
+| `fseek` to −2 from end | Position 5, EOF cleared; next byte is `7e`. |
+| `fseeko` to 2³² + 1 from start | Full 64-bit position, EOF clear until a read. The read sets EOF without moving; the other stream still reads `00` from position 0. |
+| `fseeko` relative to that position, targeting −1 | −1 and `EINVAL`; position and EOF unchanged, no stream error. |
+| `fseeko` relative to that position, targeting 3 | EOF cleared; next byte is `ff`. |
+| `fseek` by `LONG_MAX` from position 1 on the other stream | −1 with Darwin `EOVERFLOW`; no stream error, next byte still `a5`, first stream still at 4. |
+
+All closes must succeed before the probe prints `stdio ok` and LF. These
+checks exercise unbuffered read-only streams on Space, not stdio buffering or
+recovery from an I/O error. A native Linux build of `stdio.c` checks overflow
+refusal and state preservation but does not require Darwin's overflow errno.
 
 ## Reproduce the executable
 
@@ -40,7 +55,8 @@ bash fixtures/darwin-stdio/rebuild.sh "$work/apple-sdks/MacOSX10.12.sdk" "$work/
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/stdio-rebuild/stdio.macho"
 ```
 
-The script checks byte identity against the included 12,776-byte x86_64 PIE
-(SHA-256 `d50fc6b7ae04eaa282345e8c45fa36e4eb0c37f80a9b89f11983611abb990b7c`).
+The script checks byte identity against the included 12,960-byte x86_64 PIE
+(SHA-256 `a89d6cebda3a2de2fd366c6fc5e688e6aa3a0e660f51af50ba3ba0f4775a13cc`).
 The only dylib is `/usr/lib/libSystem.B.dylib`: lazy imports `_fopen`,
-`_fread`, `_ferror`, `_feof`, `_fclose`, `_puts`; regular bind `dyld_stub_binder`.
+`_fread`, `_ferror`, `_feof`, `_fclose`, `_puts`, `_ftell`, `_fseek`,
+`_fseeko`, `___error` (errno); regular bind `dyld_stub_binder`.

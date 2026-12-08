@@ -164,12 +164,14 @@ authenticate a publisher. Extraction to disk and signed archives are unsupported
 The [SDK stdio client](../fixtures/darwin-stdio/README.md) reads the same
 bundle-file interface using `fopen`, `fread`, `feof`, `ferror` and `fclose`.
 Each read-only stream owns one descriptor. Its position stays with the
-descriptor; its EOF and error indicators live in guest memory. The
+descriptor; `ftell`, `fseek` and `fseeko` use that same 64-bit offset. A
+successful seek clears the stream's EOF indicator. A refused seek leaves
+the position and EOF unchanged. The
 [stderr client](../fixtures/darwin-stderr/) uses the SDK's writable `stderr`
 variable, checks `fileno(stderr) == 2`, and writes binary items with `fwrite`
 and single bytes with `fputc`. These are unbuffered guest operations over the
 existing descriptor write; they do not make bundle files writable. Buffered
-stdio, seeking through `FILE`, and general formatted stream output remain unsupported.
+stdio and general formatted stream output remain unsupported.
 
 The same gate runs an [SDK-linked geometry client](../fixtures/darwin-geometry/README.md).
 Boot record `22` supplies an optional read/execute page implementing all eleven

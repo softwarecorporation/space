@@ -1,3 +1,5 @@
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 
 static const unsigned char expected[] = {0x00, 0xa5, 0x41, 0xff, 0x0a, 0x7e, 0x80};
@@ -26,12 +28,54 @@ static int check_bytes(FILE *stream) {
     return 0;
 }
 
+static int check_positions(FILE *stream, FILE *other) {
+    unsigned char byte;
+    const long far = (1L << 32) + 1;
+    if (ftell(stream) != 7 || !feof(stream) || ferror(stream)) return 15;
+    if (ftell(other) != 0 || feof(other) || ferror(other)) return 16;
+
+    errno = 0;
+    if (fseek(stream, 0, 99) != -1 || errno != EINVAL ||
+        ftell(stream) != 7 || !feof(stream) || ferror(stream)) return 17;
+    if (fseek(stream, -2, SEEK_END) != 0 || feof(stream) || ftell(stream) != 5 ||
+        fread(&byte, 1, 1, stream) != 1 || byte != expected[5]) return 18;
+
+    if (fseeko(stream, far, SEEK_SET) != 0 || ftell(stream) != far || feof(stream)) return 19;
+    if (fread(&byte, 1, 1, stream) != 0 || ftell(stream) != far ||
+        !feof(stream) || ferror(stream)) return 20;
+    if (fread(&byte, 1, 1, other) != 1 || byte != expected[0] || ftell(other) != 1 ||
+        feof(other) || ferror(other) || !feof(stream) || ftell(stream) != far) return 21;
+
+    errno = 0;
+    if (fseeko(stream, -far - 1, SEEK_CUR) != -1 || errno != EINVAL ||
+        ftell(stream) != far || !feof(stream) || ferror(stream)) return 22;
+    if (fseeko(stream, 3 - far, SEEK_CUR) != 0 || feof(stream) || ftell(stream) != 3 ||
+        fread(&byte, 1, 1, stream) != 1 || byte != expected[3] || ferror(stream)) return 23;
+
+    errno = 0;
+    if (fseek(other, LONG_MAX, SEEK_CUR) != -1) return 24;
+#ifdef __APPLE__
+    if (errno != EOVERFLOW) return 24;
+#endif
+    if (ftell(other) != 1 || feof(other) || ferror(other) ||
+        fread(&byte, 1, 1, other) != 1 || byte != expected[1] || ftell(stream) != 4) return 25;
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc != 2 || argv[1][0] != '/') return 1;
     for (int pass = 0; pass < 2; ++pass) {
         FILE *stream = fopen(argv[1], "rb");
         if (!stream) return 2;
         int result = pass ? check_bytes(stream) : check_items(stream);
+        if (pass && !result) {
+            FILE *other = fopen(argv[1], "rb");
+            if (!other) result = 2;
+            else {
+                result = check_positions(stream, other);
+                if (fclose(other) != 0) result = 13;
+            }
+        }
         if (fclose(stream) != 0) return 13;
         if (result) return result;
     }
