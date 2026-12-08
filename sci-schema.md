@@ -442,7 +442,11 @@ discovery and metadata reads; provider body pages are not class headers.
 The u32 at offset 4076 is independent of the provider bitmap: zero when no
 bundled dylib is selected, or its guest Mach header address. Guest libobjc
 uses the immutable segment commands and the dylib slide to bound receiver
-and name reads. The dylib's `__LINKEDIT` is not readable and `__DATA_CONST`
+and name reads. Guest libSystem uses this same field for unwind lookup and
+add-image callbacks. The executable has slide zero; the bundled dylib's
+preferred `__TEXT` address is zero, so its slide equals its mapped header
+address. The provider bitmap does not describe additional Mach-O images.
+The dylib's `__LINKEDIT` is not readable and `__DATA_CONST`
 with `SG_READ_ONLY` has no final write permission. No loader pointer, new
 mapping or authority is conveyed by this field.
 Indices 0–12, except index 7, use `0x50000000 + index * 4096`: bits 0–4

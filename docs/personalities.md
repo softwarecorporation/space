@@ -831,10 +831,16 @@ guest libSystem pages. Sparkle binds `___stack_chk_guard` at lookup 130
 to the activation's read-only guard. Lookup 131 binds `___stderrp` to the
 activation's writable standard-error pointer. Sparkle loads that pointer for
 `fwrite` and `fputc` in its update diagnostics. Sparkle binds `__dispatch_main_q`
-at lookup 132. Its next unresolved import is the dyld image-add callback
-registration function, `__dyld_register_func_for_add_image` (lookup 133,
-libSystem ordinal 11), still before Spectacle enters. Without verified
-packaging the guest refuses the framework.
+at lookup 132. Lookup 133 binds `__dyld_register_func_for_add_image` from
+libSystem. The guest calls each newly registered function synchronously with
+the executable's Mach header and slide, then the bundled dylib's if present.
+These are the same headers the unwinder sees. Space's flat providers are not
+Mach-O images. No images load after entry, so no callback list or new loader
+service is needed. The [SDK clients](../fixtures/darwin-add-image/) checked
+both registrations and both slides on Space and macOS. The next unresolved
+import is `_asprintf` (lookup 136,
+libSystem ordinal 11), before Spectacle enters. Without verified packaging
+the guest refuses the framework.
 
 Sparkle passes the main queue to `dispatch_async`. Guest libSystem copies
 each submitted Block and runs it in submission order when a client enters

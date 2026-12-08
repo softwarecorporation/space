@@ -15,12 +15,25 @@ extern const char global_block_class[] __attribute__((visibility("hidden"))),
 struct unwind_sections { uintptr_t header, dwarf, dwarf_size, compact, compact_size; };
 extern int string_compare(const char *, const char *);
 
+#define MAIN_HEADER ((uintptr_t)0x100000000)
+static uintptr_t bundled_header(void) { return *(const uint32_t *)0x4fffffec; }
+
+/* The checked executable maps at its preferred VA. The optional dylib has
+ * preferred VA zero. No images can be added once this activation starts. */
+void guest_register_add_image(void (*notify)(const void *, intptr_t))
+{
+    if (!notify) fatal();
+    notify((const void *)MAIN_HEADER, 0);
+    uintptr_t dylib = bundled_header();
+    if (dylib) notify((const void *)dylib, (intptr_t)dylib);
+}
+
 /* The loader has validated the immutable command and section extents. */
 _Bool guest_find_unwind_sections(uintptr_t pc, struct unwind_sections *out)
 {
-    uintptr_t header = 0x100000000ul, slide = 0;
+    uintptr_t header = MAIN_HEADER, slide = 0;
     if (pc < header) {
-        header = slide = *(const uint32_t *)0x4fffffec; /* selected dylib, or zero */
+        header = slide = bundled_header();
         if (!header) return 0;
     }
     const struct segment_command64 *text = NULL;

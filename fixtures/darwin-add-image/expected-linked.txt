@@ -1,0 +1,1 @@
+Darwin add-image: both callbacks saw main and framework PASS

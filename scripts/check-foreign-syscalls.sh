@@ -415,6 +415,23 @@ run_linked unwind-sections "$unwind_fixture/UnwindProbe.app" 'darwinrun probe\n'
 grep -Fxq -f "$unwind_fixture/expected.txt" "$SERIAL_LOG" && grep -qxF 'darwin: process exit 0' "$SERIAL_LOG" || exit 1
 echo 'PASS: dyld finds the executable and relocated framework unwind sections, not a stack address'
 
+add_image="$SPACE_DIR/fixtures/darwin-add-image"
+bundle="$BUILD_DIR/AddImageProbe.app"
+mkdir -p "$bundle/Contents/Frameworks"
+cp -R "$add_image/AddImageProbe.app/Contents/." "$bundle/Contents/"
+cp -R "$unwind_fixture/UnwindProbe.app/Contents/Frameworks/." "$bundle/Contents/Frameworks/"
+for variant in standalone linked; do
+  image="$add_image/add-image.macho"
+  if [[ $variant == linked ]]; then image="$bundle"; fi
+  run_linked "add-image-$variant" "$image" 'darwinrun probe exact\ndarwinrun probe exact\n' "$libsystem"
+  sed -n '/^space> darwinrun probe exact$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+    for _ in 1 2; do
+      echo 'space> darwinrun probe exact'; cat "$add_image/expected-$variant.txt"; echo 'darwin: process exit 0'
+    done
+    echo 'space> halt')
+done
+echo 'PASS: both add-image registrations synchronously see exactly the loaded Mach-O headers and slides'
+
 resume="$SPACE_DIR/fixtures/darwin-unwind-resume"
 run_linked no-unwind "$resume/resume.macho" 'darwinrun resume\n' "$libsystem"
 grep -qxF 'darwin: unresolved symbol or unsupported fixup' "$SERIAL_LOG"

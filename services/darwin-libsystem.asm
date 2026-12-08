@@ -5,7 +5,7 @@ section .provider progbits alloc exec nowrite align=16
 extern guest_malloc,guest_calloc,guest_free,block_copy,block_release,block_assign,block_dispose
 extern guest_fopen,guest_fread,guest_ferror,guest_feof,guest_fclose
 extern guest_fwrite,guest_fputc,guest_fileno
-extern guest_strtoull,guest_find_unwind_sections,guest_sprintf_chk
+extern guest_strtoull,guest_find_unwind_sections,guest_register_add_image,guest_sprintf_chk
 extern guest_dispatch_async,guest_dispatch_main
 extern provider_image_size
 global global_block_class,stack_block_class,heap_block_class,copy,fill,fatal,errno_slot
@@ -16,6 +16,7 @@ dd start, (exports_end-exports)/8
 exports:
 dd rune_name, provider_image_size
 dd unwind_name, find_unwind_sections
+dd add_image_name, register_add_image
 dd exit_name, exit, getchar_name, getchar, putchar_name, putchar
 dd puts_name, puts, binder_name, unbound
 dd path_name, executable_path
@@ -45,6 +46,7 @@ dd main_queue_name, main_queue, dispatch_async_name, queue_submit, dispatch_main
 exports_end:
 rune_name: db '__DefaultRuneLocale',0
 unwind_name: db '__dyld_find_unwind_sections',0
+add_image_name: db '__dyld_register_func_for_add_image',0
 exit_name: db '_exit',0
 getchar_name: db '_getchar',0
 putchar_name: db '_putchar',0
@@ -125,6 +127,7 @@ stream_fd: jmp guest_fileno
 write_items: jmp guest_fwrite
 write_char: jmp guest_fputc
 find_unwind_sections: jmp guest_find_unwind_sections ; export offsets stay in the header
+register_add_image: jmp guest_register_add_image
 checked_format: jmp guest_sprintf_chk
 queue_submit: jmp guest_dispatch_async
 queue_run: jmp guest_dispatch_main
