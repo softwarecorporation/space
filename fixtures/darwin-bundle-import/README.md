@@ -62,6 +62,37 @@ variant appends a zero slot to `__nl_symbol_ptr` with indirect index `0x40000000
 (ABSOLUTE, no bind), as seen in legacy Sparkle. `add-absolute-slot.py` constructs
 that slot, not LLD. Every layout runs the same no-argument and `Guest` launches.
 
+### Shared libSystem stack guard
+
+`RectProbe.stack-guard` and `RectCheck.stack-guard` replace **both** images in
+a copy of the bundle. The executable calls the framework's `guard_matches`
+with the address and first word of its imported guard. The framework checks
+that its own import has the same address and the same nonzero first word.
+Neither image writes to the guard or prints its address or value.
+
+The rebuild command above compiles `stack-guard.c` twice with
+`-fstack-protector-all` and compares both linked files byte-for-byte. Inspect
+the results with `llvm-objdump-19 --macho --bind --lazy-bind --disassemble
+"$dir/RectProbe.stack-guard" "$dir/RectCheck.stack-guard"`: both have a
+`__DATA,__got` bind to libSystem's `___stack_chk_guard`. Both `main` and
+`guard_matches` save and check it before returning. Clang emits a lazy import
+of `___stack_chk_fail` in each image; the fixture never induces a failure.
+
+To stage and run it on macOS with x86_64 execution support, from the repo root:
+
+```bash
+dir=fixtures/darwin-bundle-import
+work=$(mktemp -d)
+cp -R "$dir/RectProbe.app" "$work/"
+app=$work/RectProbe.app/Contents
+cp "$dir/RectProbe.stack-guard" "$app/MacOS/RectProbe"
+cp "$dir/RectCheck.stack-guard" "$app/Frameworks/RectCheck.framework/Versions/A/RectCheck"
+"$app/MacOS/RectProbe"
+```
+
+Expected: stdout `OK\n`, exit 0. A zero word, a different address, or a
+different word yields no stdout and exit 1. Exit 2 signals an output error.
+
 ### Local STABS debug map
 
 `RectCheck.stabs` is an unmodified LLD link of the same `rect.c` compiled with

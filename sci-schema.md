@@ -459,8 +459,10 @@ use the caller's memory. Loading it does not map a device or create a port.
 The preceding u64 at offset 4080 holds the activation's stack guard when
 imported. Only kind 21's `___stack_chk_guard` may use the reserved export
 target `0xfffffff0` (16 bytes before the provider). The loader fills the word
-from RDRAND before binding and clears it on teardown, including failed binding. Neither the
-guard nor the RX bitmap is supplied by the boot record.
+on the first guard lookup from either the executable or its bundled dylib.
+Both bind the same address. If RDRAND cannot supply a nonzero word, the
+lookup fails. Teardown clears the word, including after a failed bind.
+Neither the guard nor the RX bitmap is supplied by the boot record.
 A package without kind 25 has an empty Apple vector and no reported path.
 Foundation's main bundle reads the same launch page for `executablePath`;
 the bundle and its path string are immutable user objects on the Foundation

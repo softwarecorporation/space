@@ -61,3 +61,14 @@ for variant in static-class class-load category protocol class-refs; do
         "$out/$variant.o" -lobjc "${frameworks[@]}" -lSystem -o "$out/$variant/RectCheck"
     cmp "$out/$variant/RectCheck" "$here/RectCheck.$variant"
 done
+
+guard=$out/stack-guard
+mkdir -p "$guard"
+guard_cc=("${cc[@]}" -fno-asynchronous-unwind-tables -fstack-protector-all)
+"${guard_cc[@]}" -DBUILD_FRAMEWORK -c "$here/stack-guard.c" -o "$guard/framework.o"
+"${ld[@]}" -dylib -install_name "@rpath/$framework" -headerpad 1000 -no_data_const -no_fixup_chains \
+    "$guard/framework.o" -lSystem -o "$guard/RectCheck"
+"${guard_cc[@]}" -c "$here/stack-guard.c" -o "$guard/main.o"
+"${ld[@]}" -rpath '@executable_path/../Frameworks' "$guard/main.o" "$guard/RectCheck" -lSystem -o "$guard/RectProbe"
+cmp "$guard/RectCheck" "$here/RectCheck.stack-guard"
+cmp "$guard/RectProbe" "$here/RectProbe.stack-guard"

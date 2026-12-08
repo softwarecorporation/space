@@ -283,6 +283,15 @@ sed -n '/^space> darwinrun probe$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pri
   'space> darwinrun probe' 0e1cf9ce 'darwin: process exit 0' \
   'space> darwinrun probe Guest' 0d454ed2 'darwin: process exit 0' 'space> halt')
 echo 'PASS: direct imported and local classes, lexical super sends, independent ivars and fresh framework BSS; absent Foundation refused'
+cp "${rect%/*}/RectProbe.stack-guard" "$rect_prot/Contents/MacOS/RectProbe"
+cp "${rect%/*}/RectCheck.stack-guard" "$rect_lib"
+linked_cpu=Nehalem,+rdrand run_linked framework-guard "$rect_prot" 'darwinrun probe\ndarwinrun probe\n' "$libsystem"
+sed -n '/^space> darwinrun probe$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun probe' OK 'darwin: process exit 0' 'space> darwinrun probe' OK 'darwin: process exit 0' 'space> halt')
+linked_cpu=Nehalem,-rdrand run_linked framework-guard-no-rng "$rect_prot" 'darwinrun probe\n' "$libsystem"
+sed -n '/^space> darwinrun probe$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun probe' 'darwin: unsupported framework fixup or import' 'space> halt')
+echo 'PASS: a framework and its executable share one nonzero stack guard; without entropy the framework is refused before entry'
 jsclient="$SPACE_DIR/fixtures/darwin-javascriptcore/javascriptcore.macho"
 run_linked absent-jsc "$jsclient" 'darwinrun js\n' "$libsystem"
 grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore' "$SERIAL_LOG"

@@ -823,9 +823,10 @@ result, return count and surrounding bytes on Space and macOS. The guest
 implements `%%` and 32-bit `d/i/u/o/x/X` with decimal widths and zero padding;
 other conversions terminate the activation, as does overflow of a known
 object size, including the terminator. This runs entirely in the existing
-guest libSystem pages. The first unresolved import in the verified release
-is now Sparkle's `___stack_chk_guard` (lookup 130, ordinal 11), still before
-Spectacle enters. Without verified packaging the guest refuses the framework.
+guest libSystem pages. Sparkle binds `___stack_chk_guard` at lookup 130
+to the activation's read-only guard. Its next unresolved import is
+`___stderrp` (lookup 131, libSystem ordinal 11), still before Spectacle
+enters. Without verified packaging the guest refuses the framework.
 
 Both release images import `___objc_personality_v0` and carry compact unwind
 tables; Sparkle also carries DWARF frame records. LibSystem now supplies the
@@ -1001,8 +1002,11 @@ checks nested `setjmp`/`longjmp` in the single-thread, no-signals ABI, including
 the zero-to-one return rule. `abort`, assertion failure and stack-check failure
 end that activation with status 127 rather than delivering a Darwin signal.
 The loader resolves `___stack_chk_guard` only with a nonzero per-activation
-CPU random word in a private read-only/NX mapping. Without RDRAND a program
-importing the guard is refused **before entry**; `ppt` does not require it.
+CPU random word in a private read-only/NX mapping. On both macOS and Space,
+a [stack-protected executable and framework](../fixtures/darwin-bundle-import/stack-guard.c)
+compare their imported addresses and values for equality before returning
+through both compiler-generated checks. Without RDRAND, either image's
+import refuses launch **before entry**; `ppt` does not require the guard.
 
 Recognizing AppKit does not satisfy the rest of its imports. Its
 entry calls `NSApplicationMain`; its Info.plist requests principal class

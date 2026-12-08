@@ -83,38 +83,38 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
           let feature = 512
           if kind == 2 { feature = 2048 }
           if objc == 0 || (load32(objc + 4092) & feature) == 0 { return 0 }
-          return darwin-provider-symbol(DARWIN-COREFOUNDATION, name, len, importer)
+          return darwin-provider-symbol(DARWIN-COREFOUNDATION, name, len)
         }
       }
       let unwind = len > 9 && memcmp(name, "__Unwind_", 9) == 0
       // The two SDK libraries share one guest text image, not an import namespace.
       if idx == DARWIN-UNWIND && unwind == 0 { return 0 }
-      let address = darwin-provider-symbol(idx, name, len, importer)
+      let address = darwin-provider-symbol(idx, name, len)
       if address != 0 { return address }
       // Search only the named umbrella's SDK re-export, not all loaded libraries.
-      if idx == 0 && unwind { return darwin-provider-symbol(DARWIN-UNWIND, name, len, importer) }
+      if idx == 0 && unwind { return darwin-provider-symbol(DARWIN-UNWIND, name, len) }
       if idx == DARWIN-LIBOBJC && ((len > 6 && memcmp(name, "_objc_", 6) == 0) || darwin-li-name(name, len, "___objc_personality_v0") != 0) {
         let engine = load64(darwin-provider-rows + DARWIN-UNWIND * 16)
         if engine == 0 || memcmp(engine + 4092, "UNW2", 4) != 0 { return 0 }
         if (load32(load64(row) + 4092) & DARWIN-OBJC-EHTYPE) == 0 { return 0 }
-        if darwin-provider-symbol(0, "_malloc", 7, importer) == 0 || darwin-provider-symbol(0, "_free", 5, importer) == 0 { return 0 }
-        return darwin-provider-symbol(DARWIN-UNWIND, name, len, importer)
+        if darwin-provider-symbol(0, "_malloc", 7) == 0 || darwin-provider-symbol(0, "_free", 5) == 0 { return 0 }
+        return darwin-provider-symbol(DARWIN-UNWIND, name, len)
       }
-      if idx == 0 { return darwin-provider-symbol(DARWIN-COMMONCRYPTO, name, len, importer) }
-      if idx == DARWIN-APPLICATIONSERVICES { return darwin-provider-symbol(DARWIN-COREGRAPHICS, name, len, importer) }
+      if idx == 0 { return darwin-provider-symbol(DARWIN-COMMONCRYPTO, name, len) }
+      if idx == DARWIN-APPLICATIONSERVICES { return darwin-provider-symbol(DARWIN-COREGRAPHICS, name, len) }
       // Older apps bind this class in AppKit; the 10.12 SDK names Foundation.
       // Both refer to the same view constraint when AppKit is selected.
       if idx == DARWIN-FOUNDATION {
         if prefix != 0 && darwin-li-name(name + prefix, len - prefix, "NSLayoutConstraint") != 0 {
-          return darwin-provider-symbol(DARWIN-APPKIT, name, len, importer)
+          return darwin-provider-symbol(DARWIN-APPKIT, name, len)
         }
       }
       // Reuse the owning provider's class and metaclass; the SDK exports
       // NSObject in both libobjc and CoreFoundation.
       if idx == DARWIN-COREFOUNDATION && prefix != 0 {
-        if darwin-li-name(name + prefix, len - prefix, "NSObject") != 0 { return darwin-provider-symbol(DARWIN-LIBOBJC, name, len, importer) }
+        if darwin-li-name(name + prefix, len - prefix, "NSObject") != 0 { return darwin-provider-symbol(DARWIN-LIBOBJC, name, len) }
         if darwin-li-name(name + prefix, len - prefix, "NSArray NSMutableArray NSDictionary NSMutableDictionary NSException NSInvocation NSMethodSignature NSTimer") != 0 {
-          return darwin-provider-symbol(DARWIN-FOUNDATION, name, len, importer)
+          return darwin-provider-symbol(DARWIN-FOUNDATION, name, len)
         }
       }
       return 0
@@ -132,7 +132,7 @@ fn darwin-extra-version(lib: Int) -> Int {
   return -1
 }
 
-fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
+fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
   let lib = load64(darwin-provider-rows + idx * 16)
   if lib == 0 { return 0 }
   let va = darwin-library-va[idx]
@@ -163,14 +163,14 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
         if prefix != 0 && darwin-li-name(name + prefix, len - prefix, "NSWorkspace") != 0 {
           let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
           if objc == 0 || (load32(objc + 4092) & 2) == 0 { return 0 }
-          if darwin-provider-symbol(DARWIN-FOUNDATION, "_OBJC_CLASS_$_NSNotificationCenter", 34, importer) == 0 { return 0 }
+          if darwin-provider-symbol(DARWIN-FOUNDATION, "_OBJC_CLASS_$_NSNotificationCenter", 34) == 0 { return 0 }
         }
       }
       if idx == DARWIN-COREFOUNDATION {
         let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
         if len == 26 && memcmp(name, "_OBJC_EHTYPE_$_NSException", 26) == 0 {
           if objc == 0 || (load32(objc + 4092) & DARWIN-OBJC-EHTYPE) == 0 { return 0 }
-          if darwin-provider-symbol(DARWIN-FOUNDATION, "_OBJC_CLASS_$_NSException", 25, importer) != 0x50002e10 { return 0 }
+          if darwin-provider-symbol(DARWIN-FOUNDATION, "_OBJC_CLASS_$_NSException", 25) != 0x50002e10 { return 0 }
         }
         let prefix = darwin-objc-prefix(name, len)
         if prefix != 0 {
@@ -192,9 +192,9 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
           // The current-thread cache shares the downward-growing name slots with +alloc.
           if darwin-li-name(name + prefix, len - prefix, "NSThread") != 0 && (load32(objc + 4092) & 2) == 0 { return 0 }
           // Older libSystem images have file I/O but cannot create pipe endpoints.
-          if darwin-li-name(name + prefix, len - prefix, "NSPipe") != 0 && darwin-provider-symbol(0, "_pipe", 5, importer) == 0 { return 0 }
+          if darwin-li-name(name + prefix, len - prefix, "NSPipe") != 0 && darwin-provider-symbol(0, "_pipe", 5) == 0 { return 0 }
           if darwin-li-name(name + prefix, len - prefix, "NSProcessInfo") != 0 {
-            if (load32(objc + 4092) & 1024) == 0 || darwin-provider-symbol(0, "_getpid", 7, importer) == 0 { return 0 }
+            if (load32(objc + 4092) & 1024) == 0 || darwin-provider-symbol(0, "_getpid", 7) == 0 { return 0 }
           }
           if darwin-li-name(name + prefix, len - prefix, "NSInvocation NSMethodSignature NSNotificationCenter NSTimer") != 0 && (load32(objc + 4092) & 128) == 0 { return 0 }
         }
@@ -203,10 +203,8 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
         if i == 0 && target >= 4096 && target == load32(darwin-provider-rows + 12) - 4096 { return DARWIN-RUNE-VA }
         return 0
       }
-      if target < 4096 { return va + target }
-      // AppKit exports one guest pointer slot in the private object page.
-      if idx == DARWIN-APPKIT && target == 4096 + 24 && str-eq(name, "_NSApp") != 0 { return va + target }
-      if importer == 0 && va == DARWIN-LIB-VA && target == 0xfffffff0 && str-eq(name, "___stack_chk_guard") != 0 {
+      if idx == 0 && darwin-li-name(name, len, "___stack_chk_guard") != 0 {
+        if target != 0xfffffff0 { return 0 }
         let guard = darwin-app-path + 4080
         if load64(guard) == 0 {
           let random = load64(0x4158)
@@ -214,6 +212,9 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int, importer: Int) -> Int {
         }
         return DARWIN-PATH-VA + 4080
       }
+      if target < 4096 { return va + target }
+      // AppKit exports one guest pointer slot in the private object page.
+      if idx == DARWIN-APPKIT && target == 4096 + 24 && str-eq(name, "_NSApp") != 0 { return va + target }
     }
     p = p + 8
     i = i + 1
@@ -233,7 +234,7 @@ fn darwin-load-provider(idx: Int) -> Int {
   if memcmp(page, "SPDYLIB1", 8) != 0 || load32(page + 8) >= 4096 || load32(page + 12) > 128 { return 0 }
   if idx == DARWIN-UNWIND {
     if size < 8192 || load32(page + 4088) != size || darwin-li-name(page + 4092, 4, "UNW1 UNW2") == 0 { return 0 }
-    if darwin-provider-symbol(0, "__dyld_find_unwind_sections", 27, 0) == 0 { return 0 }
+    if darwin-provider-symbol(0, "__dyld_find_unwind_sections", 27) == 0 { return 0 }
   }
   if idx == 0 {
     let count = load32(page + 12)
