@@ -1267,9 +1267,10 @@ the last checks terminated argv, empty envp and the selected executable path.
 
 In the [QEMU gate](../scripts/check-arm1176-macho.py), ordinary `darwinrun
 Sudoku` selects the unchanged release, finds entry `0x2310`, six segments, ten
-dylibs, 56 imports, 72 indirect references and 36 relocations. The first stub
-references `___keymgr_dwarf2_register_sections` in libSystem. V1 cannot bind
-the release: five of 108 reference records resolve, so the translator exits 2
+dylibs, 56 imports, 72 indirect references and 36 relocations. The first stub,
+`___keymgr_dwarf2_register_sections`, now binds to the guest's single-image
+registry. Seven of 108 references resolve; `_atexit` is the first unresolved
+one, at `0x5d9c`. The translator exits 2
 **without applying its relocations or starting the ARM application**. An
 [SDK-compiled client](../fixtures/arm1176-runner/ordinal-client.c) instead
 writes through `errno+1`, reads via the independent `errno` slot, and calls

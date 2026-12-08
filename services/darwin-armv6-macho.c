@@ -35,6 +35,7 @@ static int segment(const unsigned char *p, uint32_t n, uint32_t bytes, uint32_t 
         if (*seen || va || off || fs || ns || max || (flags & ~SG_NORELOC)) return 0;
     } else if (kind == 1) {
         if (*seen != 1 || off || fs < headers || prot != 5 || flags) return 0;
+        a->header_va = va; a->header_size = headers;
     } else if (kind == 5) {
         if (!(*seen & 2) || ns || !fs || off+fs != bytes || prot != 1 || (flags & ~SG_NORELOC)) return 0;
         *link = off;
@@ -70,8 +71,10 @@ static int segment(const unsigned char *p, uint32_t n, uint32_t bytes, uint32_t 
             type != S_LAZY_SYMBOL_POINTERS && type != S_NON_LAZY_SYMBOL_POINTERS &&
             type != S_CSTRING_LITERALS && type != S_LITERAL_POINTERS) return 0;
         static const char data_name[16] = "__data";
+        static const char eh_name[16] = "__eh_frame";
         int plain_data = kind == 2 && type == S_REGULAR && !memcmp(s,data_name,16);
-        if ((type == S_REGULAR && r != *text && !plain_data) || type == S_LITERAL_POINTERS ||
+        int eh_frame = kind == 1 && r->flags == S_REGULAR && !memcmp(s,eh_name,16);
+        if ((type == S_REGULAR && r != *text && !plain_data && !eh_frame) || type == S_LITERAL_POINTERS ||
             (r->flags & ~(SECTION_TYPE | S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS |
                           (plain_data ? S_ATTR_EXT_RELOC : 0)))) a->layout_supported = 0;
     }

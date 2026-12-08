@@ -1,6 +1,8 @@
 /* User-mode ARM execution probe. The bus exposes guest bytes, never host pointers. */
 #include "arm.h"
 #include "vfp.h"
+#include "live-layout.h"
+#include "live-symbols.h"
 #include "../../services/darwin-armv6-macho.h"
 #include <mach-o/loader.h>
 #include <fcntl.h>
@@ -82,13 +84,24 @@ static const unsigned char dispatch[] = {
 #include "msg-send.inc"
 }, fill[] = {
 #include "memset.inc"
+}, live_code[] = {
+#include "live.inc"
 };
+_Static_assert(sizeof live_code <= page, "live-image code must fit one RX page");
 struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size; const void *bytes; };
+#define LIVE(name,fn) {libsystem, name, VA_live_##fn, rd|ex, 0, NULL}
 static const struct arm_export exports[] = {
     {libsystem, "__exit", exit_veneer, rd|ex, sizeof exit_code, exit_code},
     {libobjc, "_objc_msgSend", 0x181000, rd|ex, sizeof dispatch, dispatch},
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
     {libsystem, "_errno", 0x183000, rd|wr, 4, NULL},
+    LIVE("___keymgr_dwarf2_register_sections",register),
+    LIVE("__keymgr_get_and_lock_processwide_ptr",lock),
+    LIVE("__keymgr_get_and_lock_processwide_ptr_2",lock2),
+    LIVE("__keymgr_unlock_processwide_ptr",unlock),
+    LIVE("__dyld_image_count",count), LIVE("__dyld_get_image_header",header),
+    LIVE("__dyld_get_image_vmaddr_slide",slide), LIVE("__dyld_register_func_for_add_image",add),
+    LIVE("_getsectdatafromheader",section),
 };
 enum { export_count = sizeof exports / sizeof exports[0] };
 
@@ -114,7 +127,7 @@ static int map(uint32_t va, unsigned size, unsigned perm, const void *bytes, uns
     return 1;
 }
 
-static int load_process(unsigned size, int argc, char **argv, const char *apple, uint32_t *pc, uint32_t *sp) {
+static int load_process(unsigned size, int argc, char **argv, const char *apple, uint32_t *pc, uint32_t *sp, uint32_t *init) {
     static struct arm_image plan;
     if (!arm_inspect(raw, size, &plan)) { puts("ARM invalid dynamic image"); return 2; }
     char line[576]; /* inspector limits each borrowed name to 255 bytes */
@@ -152,9 +165,21 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         const struct arm_section *s = &plan.section[j];
         if (!map(s->va,s->size,s->prot,(s->flags & SECTION_TYPE) == S_ZEROFILL ? NULL : raw+s->offset,&used)) return 2;
     }
+    int live = 0;
     for (unsigned i=0; i<export_count; ++i) {
         const struct arm_export *e = &exports[i];
-        if (needed[i] && !map(e->va,e->size,e->perm,e->bytes,&used)) return 2;
+        if (!needed[i]) continue;
+        if (!e->size) {
+            if (!contains(e->va,4,ARM_LIVE_CODE,sizeof live_code)) return 2;
+            live = 1;
+        } else if (!map(e->va,e->size,e->perm,e->bytes,&used)) return 2;
+    }
+    if (live) {
+        const uint32_t launch[] = {1,plan.header_va,0}; /* count, Mach header, preferred-address slide */
+        if (!map(plan.header_va,plan.header_size,rd,raw,&used) ||
+            !map(ARM_LIVE_LAUNCH,sizeof launch,rd,launch,&used) ||
+            !map(ARM_LIVE_CODE,sizeof live_code,rd|ex,live_code,&used) ||
+            !map(ARM_LIVE_STATE,page,rd|wr,NULL,&used)) return 2;
     }
     for (unsigned j=0; j<plan.refs; ++j) {
         if (plan.ref[j].kind == S_SYMBOL_STUBS) continue; /* never patch instructions */
@@ -173,14 +198,22 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     if (words*4 > top) return 2;
     unsigned frame = (top-words*4)&~7u;
     memcpy(stack+frame,args,words*4);
+    *init = live ? VA_live_register : 0;
     *pc = plan.entry; *sp = stack_base+frame;
     return 0;
+}
+
+static void enter_arm(const arm_bus_t *bus, uint32_t pc, uint32_t sp, uint32_t lr) {
+    arm_reset(&cpu, bus);
+    arm_set_mode(&cpu, ARM_MODE_USR);
+    if (pc & 1) cpu.cpsr |= ARM_CPSR_T;
+    cpu.r[15] = pc & ~1u; cpu.r[14] = lr; cpu.r[13] = sp;
 }
 
 int main(int argc, char **argv, char **env, char **apple) {
     (void)env; (void)apple;
     struct { uint32_t count, pc, r0, r1, r2, budget, result; } call = {0};
-    uint32_t sp = stack_base+page;
+    uint32_t sp = stack_base+page, init = 0;
 #ifdef SPACE_ARM_TRANSLATOR_V1
     /* Activation-scoped record-20 copy; no path selection or vector fallback. */
     long bytes = 0x3000103;
@@ -188,7 +221,7 @@ int main(int argc, char **argv, char **env, char **apple) {
     if (bytes < 28 || bytes > arm_image_limit) { puts("ARM selected image unavailable"); return 2; }
     process_image = 1;
     call.budget = 16384;
-    if (load_process(bytes, argc, argv, apple ? apple[0] : NULL, &call.pc, &sp)) return 2;
+    if (load_process(bytes, argc, argv, apple ? apple[0] : NULL, &call.pc, &sp, &init)) return 2;
 #else
     if (argc != 2) return 2;
     int fd = open(argv[1], O_RDONLY);
@@ -205,7 +238,7 @@ int main(int argc, char **argv, char **env, char **apple) {
             if (!n) break;
             size += n;
         }
-        if (load_process(size, 1, argv+1, NULL, &call.pc, &sp)) return 2;
+        if (load_process(size, 1, argv+1, NULL, &call.pc, &sp, &init)) return 2;
     } else {
         if (!read_all(fd, &call.pc, sizeof call-4) || !call.count || call.count > max_regions ||
             !call.budget || call.budget > 16384 || (call.result & 3) || call.result > page - 4 ||
@@ -231,11 +264,7 @@ int main(int argc, char **argv, char **env, char **apple) {
 
     const arm_bus_t bus = { .read8 = read8, .read16 = read16, .read32 = read32,
                             .write8 = write8, .write16 = write16, .write32 = write32 };
-    arm_reset(&cpu, &bus);
-    arm_set_mode(&cpu, ARM_MODE_USR);
-    if (call.pc & 1) cpu.cpsr |= ARM_CPSR_T;
-    cpu.r[15] = call.pc & ~1u;
-    cpu.r[14] = process_image ? 0 : 0xffff0000; cpu.r[13] = sp;
+    enter_arm(&bus, init ? init : call.pc, sp, init || !process_image ? 0xffff0000 : 0);
     cpu.r[0] = call.r0; cpu.r[1] = call.r1; cpu.r[2] = call.r2;
     for (unsigned i = 0; i < call.budget; ++i) {
         unsigned width = cpu.cpsr & ARM_CPSR_T ? 2 : 4;
@@ -248,6 +277,11 @@ int main(int argc, char **argv, char **env, char **apple) {
         }
         if (rc != ARM_OK || (cpu.cpsr & ARM_CPSR_MODE_MASK) != ARM_MODE_USR) {
             puts("ARM exception"); return 1;
+        }
+        if (init && cpu.r[15] == 0xffff0000) {
+            /* Preserve initialized guest memory, not the initializer's flags
+             * or registers. Both phases share one instruction budget. */
+            init = 0; enter_arm(&bus,call.pc,sp,0);
         }
         if (!process_image && cpu.r[15] == 0xffff0000) {
             char line[] = "return r0=00000000 data=00000000";

@@ -17,6 +17,14 @@ for name in memset msg-send; do
     xxd -i < "$build/$name.bin" > "$build/$name.inc"
 done
 cp "$build/msg-send.bin" "$out/msg-send.bin"
+# Link guest calls and literal pools before exporting addresses to the x86 runner.
+clang-19 -target armv6-none-eabi -marm -Os -ffreestanding -fno-unwind-tables -fno-stack-protector \
+    -c "$here/live-images.c" -o "$build/live.arm"
+live_base=$(awk '$2 == "ARM_LIVE_CODE" {print $3}' "$here/live-layout.h")
+ld.lld-19 -m armelf -Ttext="$live_base" -e live_register "$build/live.arm" -o "$build/live.elf"
+llvm-objcopy-19 -O binary --only-section=.text "$build/live.elf" "$build/live.bin"
+xxd -i < "$build/live.bin" > "$build/live.inc"
+llvm-nm-19 -g --defined-only "$build/live.elf" | awk '$2=="T" {print "#define VA_"$3" 0x"$1}' > "$build/live-symbols.h"
 flags=(-target x86_64-apple-macos10.12 -isysroot "$sdk" -I"$build/core/include" -I"$build" -std=c11 -Os
        -ffreestanding -fno-stack-protector -fno-jump-tables)
 for unit in "$build/core/src/mmu.c" "$build/core/src/arm/arm_interp.c" "$here/../../services/darwin-armv6-macho.c" "$here/runner.c"; do

@@ -4,6 +4,7 @@ import argparse
 import hashlib
 from pathlib import Path
 import plistlib
+import re
 import runpy
 import shutil
 import struct
@@ -72,6 +73,12 @@ def ordinary_launches(root, out, args, cases, common, boot):
     check('ordinary-native', native, [('darwinrun direct', 'ARM selected image unavailable\ndarwin: process exit 2')])
     check('ordinary-static', root/'fixtures/darwin-armv6-exit.macho', [('darwinrun static', 'darwin: interpreted ARM exit 42')])
     for label, _, expected in cases:
+        if label in ('live-frame', 'live-bare'):
+            status = 91 if label == 'live-frame' else 61
+            prefix = expected.rsplit(' ',1)[0]
+            check('ordinary-'+label, out/(label+'.macho'), [
+                ('darwinrun live', expected), ('darwinrun live argument', f'{prefix} {status+1}'),
+                ('darwinrun live', expected)])
         if label == 'ordinal-client':
             selected = out/'ordinal.macho'
             check('ordinary-'+label, selected, [('darwinrun ordinal', expected),
@@ -98,11 +105,14 @@ def main():
     (app / 'Contents/Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': 'arm'}))
     shutil.copyfile(args.runner, app / 'Contents/MacOS/arm')
     run = lambda *cmd: subprocess.run(cmd, check=True, cwd=out)
-    for client, exe, flags in [('exit-status','exit',[]), ('ordinal-client','ordinal',['-DORDINAL_CLIENT'])]:
+    for client, exe, flags in [('exit-status','exit',[]), ('ordinal-client','ordinal',['-DORDINAL_CLIENT']),
+                               ('live-client','live-frame',['-DEH_FRAME']), ('live-client','live-bare',[]),
+                               ('live-client','live-remove',['-DREMOVE_HOOK'])]:
         run('clang-19', '-target', 'armv6-apple-ios2.0', '-marm', '-O1', '-ffreestanding',
             '-fno-stack-protector', '-c', src / (client+'.c'), '-o', client+'.o')
         run('llvm-objcopy-19', '--dump-section', '__TEXT,__text='+client+'.text', client+'.o')
-        run('clang-19', '-target', 'armv6-none-eabi', *flags, '-c', src / 'dynamic-exit.S', '-o', exe+'.o')
+        wrapper = 'live-client.S' if client == 'live-client' else 'dynamic-exit.S'
+        run('clang-19', '-target', 'armv6-none-eabi', *flags, '-c', src / wrapper, '-o', exe+'.o')
         run('ld.lld-19', '-m', 'armelf', '-Ttext=0', '--oformat=binary', exe+'.o', '-o', exe+'.macho')
     original = (out / 'exit.macho').read_bytes()
     u32 = lambda off: struct.unpack_from('<I', original, off)[0]
@@ -121,6 +131,24 @@ def main():
     unsupported = 'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2'
     lib = '/usr/lib/libSystem.B.dylib'
     cases = [('compiled', original, common + '\nARM interpreted _exit\ndarwin: process exit 67')]
+    for label, status in [('live-frame',91), ('live-bare',61)]:
+        payload=(out/(label+'.macho')).read_bytes()
+        entry=0x1000+28+struct.unpack_from('<I',payload,20)[0]
+        live_header=f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 9 indirect 9 relocations 0'
+        cases.append((label,payload,f'{live_header}\nARM interpreted _exit\ndarwin: process exit {status}'))
+        if label == 'live-frame':
+            frames=subprocess.check_output(['llvm-dwarfdump-19','--eh-frame',out/(label+'.macho')],text=True)
+            fde=re.search(r'FDE cie=00000000 pc=([0-9a-f]+)\.\.\.',frames)
+            assert fde and 'DW_CFA_def_cfa: SP +0' in frames, frames
+            callback=int(fde[1],16)-0x1000
+            for control, instruction in [('header-write',0xe5800000), ('header-fetch',0xe12fff10)]:
+                # The real dyld hook receives the mapped header in r0. It is R, not RW or RX.
+                changed=bytearray(payload)
+                struct.pack_into('<I',changed,callback,instruction)
+                cases.append((control,changed,live_header+'\nARM memory denied\ndarwin: process exit 1'))
+        else:
+            cases.append(('live-remove',(out/'live-remove.macho').read_bytes(),live_header+'\n'
+                          'ARM resolved 8/9 references; first unsupported 201c __dyld_register_func_for_remove_image from '+lib+'\n'+unsupported))
     # Binding claims only the one declared slot. The same compiled result
     # must not reach _exit through a neighboring word or by fetching RW data.
     stuboff = u32(text+56+68+40)
@@ -171,13 +199,13 @@ def main():
         release = args.sudoku.read_bytes()
         assert hashlib.sha256(release).hexdigest() == '1e6599a692bf3882d40c321515d730ebca98e37cba80489ad44ffaffddf3624c'
         cases.append(('Sudoku', release, 'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-                      'ARM resolved 5/108 references; first unsupported 5d90 ___keymgr_dwarf2_register_sections from /usr/lib/libSystem.B.dylib\n'+unsupported))
+                      'ARM resolved 7/108 references; first unsupported 5d9c _atexit from /usr/lib/libSystem.B.dylib\n'+unsupported))
         # Ask the first stub to import the release's other real nlists. The
         # reported install name must follow the ordinal, not the section or a
         # hardcoded list of UIKit/ObjC names.
         for label, index, first in [
-            ('ui-ordinal', 165, '5/108 references; first unsupported 5d90 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit'),
-            ('objc-ordinal', 182, '6/108 references; first unsupported 5d9c _atexit from '+lib),
+            ('ui-ordinal', 165, '6/108 references; first unsupported 5d90 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit'),
+            ('objc-ordinal', 182, '7/108 references; first unsupported 5d9c _atexit from '+lib),
         ]:
             changed = bytearray(release)
             struct.pack_into('<I', changed, 31452, index)
