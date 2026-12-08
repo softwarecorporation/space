@@ -1,3 +1,4 @@
+#pragma once
 #include <stddef.h>
 #include <stdint.h>
 
@@ -22,6 +23,26 @@ static inline void *provider_lookup(const char *base, const char *name, size_t l
 static inline void *libsystem_lookup(const char *name, size_t length)
 {
     return provider_lookup((const char *)0x50000000, name, length);
+}
+
+static inline int libsystem_has_worker_page(void)
+{
+    return *(const uint32_t *)0x50000ffc == UINT32_C(0x32444347); /* GCD2 */
+}
+
+/* The address of errno identifies the running context without changing it.
+ * A legacy activation has only main; a broken GCD2 identity is never main. */
+static inline int libsystem_context(void)
+{
+    if (!libsystem_has_worker_page()) return 0;
+    typedef int *(*errno_fn)(void);
+    errno_fn error_slot = (errno_fn)libsystem_lookup("___error", sizeof "___error");
+    if (!error_slot) return -1;
+    switch ((uintptr_t)error_slot()) {
+    case 0x6000fffc: return 0;
+    case 0x61010000: return 1;
+    }
+    return -1;
 }
 
 static inline void *cf_lookup(const char *name, size_t length)

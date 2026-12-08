@@ -25,7 +25,7 @@ global array_class, owned_array_class, array_enumerator_class
 extern task_init, task_path, task_set_path, task_args, task_set_args, task_in, task_set_in
 extern task_out, task_set_out, task_err, task_set_err, task_retain, task_release
 global task_class
-extern thread_current, thread_current_is_main, thread_is_main, thread_dictionary, thread_retain, thread_release
+extern thread_current, thread_main, thread_current_is_main, thread_is_main, thread_dictionary, thread_retain, thread_release
 global thread_class:data hidden
 extern timer_create_unscheduled, timer_fire, timer_invalidate, timer_valid, timer_interval, timer_info, timer_retain, timer_release
 global timer_class:data hidden
@@ -1023,7 +1023,7 @@ thread_dictionary_sel: db 'threadDictionary',0
 align 8, db 0
 thread_class_methods: dd 24, 3
     dq current_thread_sel, object_type, thread_current
-    dq main_thread_sel, object_type, thread_current
+    dq main_thread_sel, object_type, thread_main
     dq is_main_thread_sel, pad_type, thread_current_is_main
 thread_methods: dd 24, 4
     dq is_main_thread_sel, pad_type, thread_is_main

@@ -1,5 +1,4 @@
-#include <stdint.h>
-#include <stddef.h>
+#include "darwin-libsystem-lookup.h"
 
 /* ObjC name slots (libobjc feature bit 1) grow down from the top of the
  * activation's object page; ordinary +alloc grows up from offset 32. A
@@ -15,7 +14,7 @@ enum { DARWIN_ARENA_LOCK = 0x100, DARWIN_METADATA_LOCK = 0x102 };
 static inline unsigned char *darwin_gcd2_acquire(unsigned offset)
 {
     /* Older, strictly single-context activations have no queue page. */
-    if (*(const uint32_t *)0x50000ffc != 0x32444347) return NULL; /* GCD2 */
+    if (!libsystem_has_worker_page()) return NULL;
     unsigned char *lock = (unsigned char *)(0x61010000UL + offset);
     while (__atomic_test_and_set(lock, __ATOMIC_ACQUIRE)) __builtin_ia32_pause();
     return lock;

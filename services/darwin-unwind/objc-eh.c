@@ -26,14 +26,11 @@ _Noreturn void space_objc_terminate(void)
 
 static struct exception **catch_slot(void)
 {
-    /* Unmarked libSystem can only run main and needs no worker mapping. */
-    if (*(const uint32_t *)0x50000ffc != UINT32_C(0x32444347)) return &space_main_catch_top; /* GCD2 */
-    int *(*error_slot)(void) = libsystem_lookup("___error", sizeof "___error");
-    if (!error_slot) space_objc_terminate();
-    uintptr_t identity = (uintptr_t)error_slot(); /* stable per context; never write errno */
-    if (identity == 0x6000fffc) return &space_main_catch_top;
-    if (identity == 0x61010000) return &space_worker_catch_top;
-    space_objc_terminate();
+    switch (libsystem_context()) {
+    case 0: return &space_main_catch_top;
+    case 1: return &space_worker_catch_top;
+    default: space_objc_terminate();
+    }
 }
 
 static void send_ownership(void *obj, const char *sel)

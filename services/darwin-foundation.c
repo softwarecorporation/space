@@ -122,8 +122,8 @@ void invocation_invoke(const struct invocation *call, const void *sel)
 
 struct name_string { const void *isa; const char *bytes; };
 struct center { const void *isa; struct center_state *state; };
-struct thread { const void *isa; struct dictionary *dictionary; size_t extra_refs; };
-struct main_thread_slot { const void *isa; struct thread *object; };
+struct thread { const void *isa; void *dictionary; size_t extra_refs; };
+struct main_thread_slot { const void *isa; void *object; };
 union launch_object { struct name_string string; struct center center; struct main_thread_slot main; };
 _Static_assert(sizeof(union launch_object) == 16 && sizeof(struct thread) == 24, "Foundation thread and launch slot ABI");
 extern const struct name_string *executable_path(const void *bundle);
@@ -1086,49 +1086,82 @@ struct dictionary *dictionary_empty(const void *cls, const void *sel)
 
 extern __attribute__((visibility("hidden"))) const char thread_class[];
 
-/* The synchronous Darwin entry has exactly one executing thread. Other
- * NSThread objects can own state but cannot become current without a scheduler. */
+/* The main slot predates GCD2. The worker's slot sits immediately before
+ * the catch head in the cleared queue page, outside the worker stack. */
+#define WORKER_THREAD_SLOT ((void **)0x61010ff0UL)
+static void **main_thread_slot(void) { return &launch_slot(thread_class, NULL)->main.object; }
+
+static int executing_worker(void)
+{
+    int context = libsystem_context();
+    if (context < 0) foundation_unsupported();
+    return context;
+}
+
+/* Both contexts can ask for mainThread or the same threadDictionary. Build
+ * without a lock: +alloc and the losing candidate's -release can send messages. */
+static void *thread_owned(void **slot, const void *cls, const void *sel)
+{
+    void *object = __atomic_load_n(slot, __ATOMIC_ACQUIRE);
+    if (object) return object;
+    void *candidate = cls == thread_class ? (void *)foundation_send(cls, alloc_sel) : dictionary_empty(cls, sel);
+    if (candidate) {
+        if (__atomic_compare_exchange_n(slot, &object, candidate, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return candidate;
+        foundation_send(candidate, "release");
+        return object;
+    }
+    object = __atomic_load_n(slot, __ATOMIC_ACQUIRE);
+    if (!object) foundation_unsupported();
+    return object;
+}
+
+struct thread *thread_main(const void *cls, const void *sel)
+{
+    (void)cls;
+    return thread_owned(main_thread_slot(), thread_class, sel);
+}
+
 struct thread *thread_current(const void *cls, const void *sel)
 {
-    (void)cls; (void)sel;
-    struct main_thread_slot *slot = &launch_slot(thread_class, NULL)->main;
-    if (!slot->object) slot->object = (void *)foundation_send(thread_class, alloc_sel);
-    if (!slot->object) foundation_unsupported();
-    return slot->object;
+    return executing_worker() ? thread_owned(WORKER_THREAD_SLOT, thread_class, sel) : thread_main(cls, sel);
 }
 
 signed char thread_is_main(const struct thread *self, const void *sel)
 {
     (void)sel;
-    return self == launch_slot(thread_class, NULL)->main.object;
+    return self == __atomic_load_n(main_thread_slot(), __ATOMIC_ACQUIRE);
 }
 
 signed char thread_current_is_main(const void *cls, const void *sel)
 {
-    return thread_is_main(thread_current(cls, sel), sel);
+    (void)cls; (void)sel;
+    return !executing_worker();
 }
 
 struct dictionary *thread_dictionary(struct thread *t, const void *sel)
 {
-    if (!t->dictionary) t->dictionary = dictionary_empty(mutable_dict_class, sel);
-    if (!t->dictionary) foundation_unsupported();
-    return t->dictionary;
+    return thread_owned(&t->dictionary, mutable_dict_class, sel);
 }
 
 struct thread *thread_retain(struct thread *t, const void *sel)
 {
     (void)sel;
-    if (t->extra_refs == SIZE_MAX) foundation_unsupported();
-    ++t->extra_refs;
+    size_t old = __atomic_load_n(&t->extra_refs, __ATOMIC_RELAXED);
+    do {
+        if (old == SIZE_MAX) foundation_unsupported();
+    } while (!__atomic_compare_exchange_n(&t->extra_refs, &old, old + 1, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED));
     return t;
 }
 
 void thread_release(struct thread *t, const void *sel)
 {
-    if (t->extra_refs) { --t->extra_refs; return; }
-    if (thread_is_main(t, sel)) return; /* the launch slot owns its initial reference */
+    size_t old = __atomic_load_n(&t->extra_refs, __ATOMIC_ACQUIRE);
+    while (old) {
+        if (__atomic_compare_exchange_n(&t->extra_refs, &old, old - 1, 1, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return;
+    }
+    if (thread_is_main(t, sel) || (libsystem_has_worker_page() && t == __atomic_load_n(WORKER_THREAD_SLOT, __ATOMIC_ACQUIRE))) return;
     t->isa = NULL;
-    foundation_send(t->dictionary, "release");
+    foundation_send(__atomic_load_n(&t->dictionary, __ATOMIC_ACQUIRE), "release");
 }
 
 struct dictionary *dictionary_init_from(struct dictionary *d, const void *sel, struct dictionary *source)

@@ -497,6 +497,9 @@ entry at `0xfe8` and the shared object-page layout for name strings. The entry
 returns image-lifetime bytes only for a registered class with a read-only name.
 The Foundation `NSThread` class and metaclass also require bit 1: a slot at
 the top of the same private page owns the activation's main-thread object.
+Worker-aware Foundation reserves queue-page offset `0xff0` for a separate
+worker object. Both contexts identify main by the same object, even when
+the worker requests it first. This slot alone does not authorize a worker.
 Without this bit the thread imports, `_NSStringFromClass` and
 `_NSStringFromSelector` do not bind. Other imports keep their own requirements.
 AppKit's NSView and NSApplication inherit through NSResponder from libobjc's

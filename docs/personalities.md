@@ -756,13 +756,15 @@ through a shared pipe. A fresh task borrows descriptors 0, 1 and 2. No handle
 is inherited by a child: Space refuses `launch`, and does not implement
 `waitUntilExit`, an exit status, or a working-directory override.
 
-Lookup 88 resolves `NSThread` at Foundation ordinal 2. One thread executes in
-each linked activation. The [SDK thread client](../fixtures/darwin-thread/)
+Lookup 88 resolves `NSThread` at Foundation ordinal 2. Foundation activations
+still admit only main. The [SDK thread client](../fixtures/darwin-thread/)
 gets the same object from `mainThread` and `currentThread`. Two unstarted
 threads each have a separate mutable dictionary and report `NO` for
 `isMainThread`. The same executable passed on macOS. Space refuses
 `detachNewThreadSelector:toTarget:withObject:` before returning or invoking
-the target; a second launch starts with fresh thread state.
+the target; a second launch starts with fresh thread state. A separate provider
+test verifies distinct main and worker identities and dictionaries when both
+contexts ask for main simultaneously. It does not run Foundation on a Space worker.
 
 Lookup 89 resolves `NSTimer` at CoreFoundation ordinal 13 to Foundation's
 guest implementation. The [SDK timer client](../fixtures/darwin-timer/) runs
