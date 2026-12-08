@@ -2,6 +2,7 @@
 import asyncio
 import json
 from pathlib import Path
+import re
 import sys
 
 
@@ -74,12 +75,76 @@ async def check(image, out):
             vm.stdin.write(b'darwinrun client unmapped\n')
             await exit_status(-1)
             print(f'{mode}: two 1024-pixel commits, intact borders, cleared on return; ungranted launch denied with unchanged scanout and no mapped pixel page')
+        def check_modal(frame, last=None, cleared=False):
+            for y in range(360):
+                start = ((128+y)*1920+101)*3
+                expected = (bytes((11,9,9))*780 if cleared else
+                            b''.join(bytes((x & 255, y & 255, (x^y) & 255)) for x in range(780)))
+                if last and y == 359: expected = expected[:-3] + last
+                assert frame[start:start+780*3] == expected, ('modal scanout', y)
+
+        vm.stdin.write(b'darwinrun --modal client modal\n')
+        await expect(b'modal ready\n')
+        first = await shot('modal-committed')
+        check_modal(first)
+        async def input_command(command, marker=None):
+            await qmp('human-monitor-command', **{'command-line':command})
+            if marker:
+                line = await expect(b'\n')
+                assert line == marker+b'\n', (command, line)
+        # A press outside content does not become a client release if dragged in.
+        await input_command('mouse_button 1')
+        await asyncio.sleep(.1)
+        await input_command('mouse_move -100 -90', b'enter')
+        await input_command('mouse_button 0')
+        await asyncio.sleep(.1)
+        await input_command('mouse_move -10 -10', b'motion')
+        await input_command('mouse_button 1', b'down')
+        await input_command('mouse_button 0', b'up')
+        await input_command('mouse_move 110 100', b'leave')
+        await input_command('sendkey k', b'modal changed')
+        changed = await shot('modal-input')
+        check_modal(changed, bytes.fromhex('836ad4'))
+        i = (487*1920+880)*3
+        assert first[:i] == changed[:i] and first[i+3:] == changed[i+3:]
+        await input_command('sendkey esc')
+        await exit_status(44)
+        check_modal(await shot('modal-dismissed'), cleared=True)
+        async def unallocated():
+            vm.stdin.write(b'mem\n')
+            return int(re.search(rb'kernel heap unallocated: (\d+)', await expect(b'space> '))[1])
+        after_first = await unallocated()
+        for mode, status in [('Fault', -1), ('Return', 45), ('Xdestroy', -1)]:
+            vm.stdin.write(f'darwinrun --modal client {mode}\n'.encode())
+            await exit_status(status)
+            check_modal(await shot('modal-'+mode+'-exit'), cleared=True)
+            for probe in ('Unmapped-last', 'B-ring'):
+                vm.stdin.write(f'darwinrun client {probe}\n'.encode())
+                await exit_status(-1)
+            assert await unallocated() == after_first, 'modal relaunch allocated new frames rather than reusing them'
+        print('modal: all 280800 pixels, real PS/2 enter/motion/down/up/leave/key, outside click ignored; Escape dismissed, fault/exit/destroy unmapped and cleared')
+
+        vm.stdin.write(b'darwinrun --modal client Lose-focus\n')
+        await expect(b'await minimize\n')
+        for dx, dy in [(0,-100)]*4 + [(0,-26),(-120,0)]:
+            await input_command(f'mouse_move {dx} {dy}')
+            await asyncio.sleep(.1)
+        await input_command('mouse_button 1', b'focus lost')
+        await input_command('mouse_button 0')
+        await input_command('sendkey k')
+        vm.stdin.write(b'x')  # release the test barrier, not a seat event
+        await exit_status(46)
+        print('native minimize: live guest denied query, poll and submit; no key frame published after focus loss')
+
         vm.stdin.write(b'comp\n')
         assert b'comp: rendered OK' in await expect(b'space> ')
         occupied = await shot('occupied')
         vm.stdin.write(b'darwinrun --surface client denied\n')
         await exit_status(13)
         assert await shot('occupied-denied') == occupied
+        vm.stdin.write(b'darwinrun --modal client denied\n')
+        await exit_status(13)
+        assert await shot('occupied-modal-denied') == occupied
         print('occupied desktop: requested display loan refused; native windows and focus chrome unchanged')
         writer.close()
         await writer.wait_closed()

@@ -204,43 +204,78 @@ nonzero attach offset, partial damage, unchanged neighboring pixels and row
 padding, revoked authority, stale generations and close/reopen. The flexible
 registration API is not linked into the boot image.
 
-### CPL3 Darwin presentation: one synchronous display loan
+### CPL3 Darwin loans: bounded pixels or a focused modal
 
-`darwinrun --surface client ...` requests a loan **from the shell**, not from
-guest argv. The [Darwin activation and syscall handler](../components/darwin-linked.in)
-require the root launch context, an x86-64 executable, realm memory and display
-rights, and a ready, unoccupied compositor. If any display condition fails the
-guest gets no display loan. The launcher's existing serial grant does not confer
-display authority. No new function registers a caller-selected address.
+`darwinrun --surface client ...` and `darwinrun --modal client ...` request
+distinct loans **from the shell**; neither switch is passed in guest argv. The
+[activation](../components/darwin-linked.in) requires a root caller, a native
+x86-64 guest, realm memory/display rights and an empty, idle compositor. The
+modal also requires realm input authority, a ready PS/2 mouse and an output
+large enough for the window. Neither serial access nor guessing a generation
+grants presentation or input. The guest cannot select a backing, endpoint,
+recipient, placement or physical address.
 
-The loader maps two zeroed RW/NX frames in the guest. `0x62000000` is one
-tightly packed 64×16 XRGB8888 image; `0x62001000` is an eight-word SPDP ring
-with the generation at byte 4088 outside the ring. The client owns the pixels.
-The supervisor owns the endpoint, its capability, and both physical frame slots.
-Surface 0 and pool 0 are pre-attached at offset zero. The bounded profile uses
-existing surface DAMAGE (full rectangle), COMMIT and DESTROY frames. Syscall
-`0x3000110` takes only the generation and processes one frame. The handler
-checks the live launch, current domain, generation, endpoint-targeted
-`memory | display` capability and focused window **before** reading the ring.
-Access denial sets Darwin carry/`EACCES`; an invalid frame sets carry/`EINVAL`.
+| Launch | Guest pixel VA | Content | Row pitch | Focused seat |
+| --- | --- | --- | ---: | --- |
+| `--surface` | `0x62000000` | 64×16, 1 page | 256 bytes | None |
+| `--modal` | `0x62200000` | 780×360, 275 pages | 3120 bytes | PS/2 |
 
-While the client is stopped in its syscall, the [compositor](../components/display.in)
-draws native window decorations and copies the client's page through the usual
-clipped damage/presentation path. It forgets the mapping before the client
-resumes. DESTROY retires presentation immediately; exit or fault closes any
-remaining window, unmaps both frames and returns them to the frame allocator.
-The empty endpoint is retained for the one reusable Darwin domain. A later
-loan gets fresh zeroed frames and a new generation. It does not remint revoked
-authority, hand the guest the native framebuffer or send it global seat input.
+Pixels are top-down little-endian XRGB8888 (`B,G,R,X` in memory). The guest
+writes the pixels; only the supervisor owns and resolves the physical frame
+list. Both loans additionally map one ring page at `0x62001000`. All mappings
+are initially zeroed, guest RW/NX. Last-page padding is private to the loan
+and never scanned out. Surface 0/pool 0 are pre-attached at byte offset zero.
+
+**Guest ABI.** Execute x86-64 `syscall` with the number in RAX, argument in
+RDI. Success clears carry and returns the value in RAX. Errors set carry and
+return a **positive** Darwin errno (13 is access denied, 22 is invalid).
+
+| Call | Argument | Successful result |
+| --- | --- | --- |
+| `0x3000112` QUERY | 0 | Current positive modal generation; safe before touching loan memory. Denied for `--surface` and ungranted launches. |
+| `0x3000110` SUBMIT | generation | 0 after consuming one valid surface request. |
+| `0x3000111` POLL | generation | 1 after publishing one focused seat frame, 0 if none. Requires modal and a drained ring. |
+
+The four little-endian u64 ring header words are **head, tail, capacity=8,
+word-size=8**. Head and tail are word indices, either 0 or 4. Data starts at
+byte 32. With equal indices the ring is empty. To publish, write four u64s
+`[object, opcode, arg0, arg1]` at `32+8*tail` and then set `tail ^= 4`.
+To consume, read all four at `32+8*head` and then set `head ^= 4`. This is
+half duplex: consume a polled frame before submitting or polling again. The
+generation is also at byte 4088 for the original bounded client; modifying
+this copy cannot change authority. The [C constants](../fixtures/darwin-spdp/loan.h)
+and [working client](../fixtures/darwin-spdp/client.c) use this ABI.
+
+* **Surface (object 5).** DAMAGE `[5,2,0,(width<<16)|height]` marks the full
+  image exactly once. COMMIT `[5,3,0,0]` requires that damage. While the guest
+  is stopped, the compositor draws native chrome and copies only the image
+  through its normal clip. It drops its frame-list reference before resuming.
+  DESTROY `[5,4,0,0]` needs no damage. An invalid frame is not presented.
+* **Seat (object 4).** ENTER `[4,0,0,xy]`, LEAVE `[4,1,0,0]`, MOTION
+  `[4,2,ticks,xy]`, BUTTON `[4,3,ticks,(state<<32)|1]`, KEYBOARD
+  `[4,4,ticks,(1<<32)|key]`. `xy=(x<<32)|y`, in content-local pixels from
+  the top left; native placement in this profile puts `(0,0)` at `(101,128)`.
+  A button refers to the last local position. Button 1 is left; state 1/0
+  means pressed/released. Keys are normalized ASCII/control key-downs, not
+  evdev codes or key-up events. No outside position or click is delivered.
+  The supervisor polls PS/2 only for the live, visible, focused surface after
+  checking both endpoint capabilities. Native close/minimize withdraw focus;
+  a later poll or submit is denied even while the guest is still executing.
+* **Release.** DESTROY unmaps the ring and **all** pixel frames before it
+  returns; do not touch either mapping afterward. Normal process return and
+  hardware fault do the same cleanup for a remaining loan. The supervisor
+  returns frames to the allocator, keeps the empty endpoint for its reusable
+  Darwin domain, and issues a new generation on relaunch. This is synchronous
+  single-owner delivery, not a scheduled window server or SCI seat service.
 
 Run `IN=/path/to/in bash fixtures/darwin-spdp/check.sh OUTPUT_DIR`. The
-[Mach-O client](../fixtures/darwin-spdp/client.c) produces two different
-images. The [QEMU check](../fixtures/darwin-spdp/check-qemu.py) compares every
-pixel with its expected RGB value, checks the border, exercises explicit close
-and fault cleanup, and verifies that a later ungranted launch gets neither
-presentation nor a writable pixel mapping. A native desktop already holding
-focus remains byte-for-byte unchanged. This is not an AppKit window server,
-focused keyboard/pointer delivery, multi-window presentation, or Spectacle.
+[QEMU check](../fixtures/darwin-spdp/check-qemu.py) retains both bounded pixel
+patterns, tests all 280,800 modal pixels, and drives PS/2 motion, button down
+and up, a key-triggered commit, Escape and native minimize. It tests a held
+seat frame, ignored outside clicks, denied input after focus loss, unmapping
+on destroy/exit/fault, zeroed relaunch and stable heap consumption. A denied
+launch over an occupied native desktop leaves its scanout unchanged. This
+fixture tests the loan, not rendering of AppKit controls or Spectacle startup.
 
 ### Phase B (remaining work)
 - Generalize the fixed launch-bound path to other surface sizes and multiple

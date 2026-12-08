@@ -1,17 +1,19 @@
-/* Native x86-64 Mach-O client: one pixel page and one SPDP ring, both RW/NX
- * and mapped only for an authorized activation. */
+#include "loan.h"
 extern long write(int, const void *, unsigned long);
 extern long read(int, void *, unsigned long);
-static volatile unsigned *const pixels = (void *)0x62000000;
-static volatile unsigned long *const ring = (void *)0x62001000;
+static volatile unsigned *const pixels = (void *)SPACE_BOUNDED_PIXELS;
+static volatile unsigned *const modal = (void *)SPACE_MODAL_PIXELS;
+static volatile unsigned long *const ring = (void *)SPACE_LOAN_RING;
 
-static long notify(unsigned long generation) {
+static long call(long number, unsigned long generation) {
     long result;
     unsigned char error;
     __asm__ volatile("syscall; setc %1" : "=a"(result), "=qm"(error)
-                     : "a"(0x3000110L), "D"(generation) : "rcx", "r11", "cc", "memory");
+                     : "a"(number), "D"(generation) : "rcx", "r11", "cc", "memory");
     return error ? -result : result;
 }
+
+#define notify(g) call(SPACE_SURFACE_SUBMIT, g)
 
 static long submit(unsigned long gen, unsigned op, unsigned id, unsigned rect) {
     unsigned tail = ring[1];
@@ -23,10 +25,75 @@ static long submit(unsigned long gen, unsigned op, unsigned id, unsigned rect) {
     return notify(gen);
 }
 
+static int seat(unsigned long gen, unsigned opcode, unsigned long value) {
+    long rc;
+    do { rc = call(SPACE_MODAL_POLL, gen); } while (!rc);
+    unsigned head = ring[0];
+    if (rc != 1 || (head != 0 && head != 4) || ring[1] != (head ^ 4u)) return 0;
+    if (ring[4 + head] != 4 || ring[5 + head] != opcode || ring[7 + head] != value) return 0;
+    /* A second poll must not consume input or overwrite this frame. */
+    if (call(SPACE_MODAL_POLL, gen) != -22) return 0;
+    ring[0] = head ^ 4u;
+    return 1;
+}
+
+static int full_size(char mode) {
+    unsigned w = SPACE_MODAL_WIDTH, h = SPACE_MODAL_HEIGHT;
+    long gen = call(SPACE_MODAL_QUERY, 0);
+    if (gen <= 0 || ring[511] != (unsigned long)gen || call(SPACE_MODAL_POLL, gen - 1) != -13) return 20;
+    for (unsigned i = 0; i < w*h; i++) if (modal[i] != 0) return 21;
+    for (unsigned y = 0; y < h; y++) for (unsigned x = 0; x < w; x++) {
+        modal[y*w+x] = ((x & 255) << 16) | ((y & 255) << 8) | ((x ^ y) & 255);
+    }
+    if (submit(gen, 2, 0, (w << 16) | (h+1)) != -22 ||
+        submit(gen, 2, 0, (w << 16) | h) || submit(gen, 3, 0, 0)) return 22;
+    if (mode == 'F') __builtin_trap();
+    if (mode == 'R') return 45;
+    if (mode == 'L') {
+        write(1, "await minimize\n", 15);
+        long rc;
+        do { rc = call(SPACE_MODAL_POLL, gen); } while (!rc);
+        if (rc != -13 || ring[0] != ring[1] || call(SPACE_MODAL_QUERY, 0) != -13) return 36;
+        write(1, "focus lost\n", 11);
+        char step;
+        if (read(0, &step, 1) != 1 || call(SPACE_MODAL_POLL, gen) != -13 || notify(gen) != -13 || ring[0] != ring[1]) return 37;
+        return 46;
+    }
+    if (mode == 'X') {
+        if (submit(gen, 4, 0, 0)) return 27;
+        /* Explicit destroy must retire even the last mapped page before return. */
+        modal[w*h-1] = 0;
+        return 28;
+    }
+    write(1, "modal ready\n", 12);
+    if (!seat(gen, 0, (759UL<<32) | 322)) return 23;
+    write(1, "enter\n", 6);
+    if (!seat(gen, 2, (749UL<<32) | 312)) return 24;
+    write(1, "motion\n", 7);
+    if (!seat(gen, 3, (1UL<<32)|1)) return 25;
+    write(1, "down\n", 5);
+    if (!seat(gen, 3, 1)) return 26;
+    write(1, "up\n", 3);
+    if (!seat(gen, 1, 0)) return 29;
+    write(1, "leave\n", 6);
+    if (!seat(gen, 4, (1UL<<32)|'k')) return 30;
+    modal[w*h-1] = 0x836ad4;
+    if (submit(gen, 2, 0, (w<<16)|h) || submit(gen, 3, 0, 0)) return 31;
+    write(1, "modal changed\n", 14);
+    if (!seat(gen, 4, (1UL<<32)|27)) return 32;
+    if (submit(gen, 4, 0, 0) || call(SPACE_MODAL_QUERY, 0) != -13 || call(SPACE_MODAL_POLL, gen) != -13) return 33;
+    return 44;
+}
+
 int main(int argc, char **argv) {
     unsigned rect = (64u << 16) | 16u;
     char step;
     if (argc != 2) return 1;
+    char mode = argv[1][0];
+    if (mode == 'm' || mode == 'F' || mode == 'R' || mode == 'X' || mode == 'L') return full_size(mode);
+    if (argv[1][0] == 'U') { modal[780*360-1] = 1; return 34; }
+    if (argv[1][0] == 'B') { ring[2] = 8; return 35; }
+    if (call(SPACE_MODAL_QUERY, 0) != -13 || call(SPACE_MODAL_POLL, 1) != -13) return 11;
     if (argv[1][0] == 'd') {
         return notify(1) == -13 ? 13 : 2;
     }

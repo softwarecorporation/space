@@ -504,7 +504,9 @@ const COMP-ROLE-UTILITIES = 2
 const COMP-ROLE-TERMINAL = 3
 const COMP-ROLE-SURFACE = 4
 // Borrowed only during synchronous composition, never a client argument.
-var comp-surface-page: Int = 0
+var comp-surface-pages: Int = 0
+var comp-surface-width: Int = 0
+var comp-surface-height: Int = 0
 const COMP-MIN-WIN-W = 280
 const COMP-MIN-WIN-H = 180
 const COMP-MIN-EDITOR-W = 640
@@ -680,6 +682,13 @@ fn comp-win-clear(idx: Int) -> void {
 // Get the base address of a window record.
 fn comp-win-base(idx: Int) -> Int {
   return comp-windows + idx * COMP-WIN-SIZE
+}
+
+fn comp-surface-focused() -> Int {
+  if comp-count != 1 || comp-focused != 0 || comp-launcher-open != 0 { return 0 }
+  let base = comp-win-base(0)
+  let flags = load32(base + 20)
+  return load64(base + 40) == COMP-ROLE-SURFACE && (flags & (COMP-WIN-VISIBLE | COMP-WIN-MINIMIZED | COMP-WIN-FOCUSED)) == (COMP-WIN-VISIBLE | COMP-WIN-FOCUSED)
 }
 
 // Create a new window. Returns the window index or -1 if the table is full.
@@ -1381,9 +1390,14 @@ fn comp-render-window-frame(base: Int) -> void {
 
   let role = load64(base + 40)
   if role == COMP-ROLE-SURFACE {
-    if comp-surface-page != 0 {
-      for i in 0..1024 {
-        fb-put-pixel(wx + COMP-BORDER-W + (i & 63), wy + COMP-TITLE-BAR-H + (i >> 6), load32(comp-surface-page + i * 4))
+    if comp-surface-pages != 0 {
+      let i = 0
+      for y in 0..comp-surface-height {
+        for x in 0..comp-surface-width {
+          let frame = load64(comp-surface-pages + (i >> 10) * 8)
+          fb-put-pixel(wx + COMP-BORDER-W + x, wy + COMP-TITLE-BAR-H + y, load32(frame + (i & 1023) * 4))
+          i += 1
+        }
       }
     }
     return

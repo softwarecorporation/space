@@ -54,9 +54,15 @@ var darwin-launch-pid: Int = 0
 // One retained endpoint belongs to the packaged application's domain. A launch
 // borrows it only while its generation is live; neither handle leaves CPL0.
 const DARWIN-SURFACE-VA = 0x62000000
-var darwin-surface-pages: Int = 0 // two supervisor-only frame slots: pixels, ring
+const DARWIN-MODAL-VA = 0x62200000
+const DARWIN-MODAL-W = 780
+const DARWIN-MODAL-H = 360
+fn darwin-modal-pages() -> Int { return (DARWIN-MODAL-W * DARWIN-MODAL-H * 4 + 4095) / 4096 }
+var darwin-surface-pages: Int = 0 // supervisor frame slots: ring, then pixel frames
+var darwin-surface-count: Int = 0
 var darwin-surface-endpoint: Int = 0
 var darwin-surface-cap: Int = -1
+var darwin-seat-cap: Int = -1
 var darwin-surface-live: Int = 0
 var darwin-surface-generation: Int = 0
 var darwin-surface-damaged: Int = 0
@@ -590,34 +596,8 @@ fn darwin-app-trap(frame: Int) -> Int {
     return 1
   }
   let rc = -78
-  if number == 0x3000110 {
-    rc = -13
-    let owner = darwin-surface-live != 0 && domain-get-current() == darwin-app-domain && load64(frame + 8) == darwin-surface-generation
-    let focused = comp-count == 1 && comp-focused == 0 && comp-launcher-open == 0 && load64(comp-win-base(0) + 40) == COMP-ROLE-SURFACE
-    if owner && focused && cap-check(darwin-surface-cap, darwin-surface-endpoint, cap-display() | cap-memory()) != 0 {
-      let msg = darwin-app-plan + DARWIN-LI-PLAN-SIZE
-      let ring = load64(darwin-surface-endpoint)
-      rc = -22
-      if load64(ring + 16) == 8 && chan-page-recv-frame(ring, msg) == 1 && load64(msg) == SPDP-OBJ-SURFACE && load64(msg + 16) == 0 {
-        let op = load64(msg + 8)
-        let arg = load64(msg + 24)
-        if op == SPDP-SURFACE-DAMAGE && arg == (64 << 16 | 16) && darwin-surface-damaged == 0 { darwin-surface-damaged = 1; rc = 0 }
-        if op == SPDP-SURFACE-COMMIT && arg == 0 && darwin-surface-damaged != 0 {
-          comp-surface-page = load64(darwin-surface-pages)
-          comp-win-damage(0)
-          comp-render()
-          comp-surface-page = 0
-          darwin-surface-damaged = 0
-          rc = 0
-        }
-        if op == SPDP-SURFACE-DESTROY && arg == 0 {
-          darwin-surface-live = 0
-          comp-win-close(0)
-          comp-render()
-          rc = 0
-        }
-      }
-    }
+  if number >= 0x3000110 && number <= 0x3000112 {
+    rc = darwin-surface-call(number, load64(frame + 8))
   }
   if number == 0x3000103 && darwin-arm-source != 0 {
     let size = load64(darwin-arm-source + 16)
@@ -746,6 +726,106 @@ fn darwin-release-pages(mapped: Int, pages: Int, base: Int, count: Int) -> void 
   }
 }
 
+fn darwin-surface-close() -> void {
+  let caller = domain-get-current()
+  if darwin-surface-live == 0 || (caller != 0 && caller != darwin-app-domain) { return }
+  darwin-surface-live = 0
+  store64(darwin-surface-endpoint, 0)
+  comp-win-close(0)
+  comp-render()
+  let base = DARWIN-SURFACE-VA
+  if darwin-surface-count != 1 { base = DARWIN-MODAL-VA }
+  darwin-release-pages(1, darwin-surface-pages + 8, base, darwin-surface-count)
+  darwin-release-pages(1, darwin-surface-pages, DARWIN-SURFACE-VA + 4096, 1)
+  darwin-surface-count = 0
+}
+
+var darwin-seat-position: Int = -1
+var darwin-seat-left: Int = 0
+var darwin-seat-pressed-inside: Int = 0
+var darwin-seat-pending: Int = -1
+
+fn darwin-surface-seat-reset() -> void {
+  if domain-get-current() != 0 { return }
+  // Drain earlier focus's queued PS/2 input without delivering any of it.
+  while ps2-kbd-has-data() != 0 || mouse-has-data() != 0 {
+    ps2-kbd-getchar(); mouse-poll()
+  }
+  darwin-seat-position = -1
+  darwin-seat-left = mouse-left-pressed()
+  darwin-seat-pressed-inside = 0
+  darwin-seat-pending = -1
+}
+
+fn darwin-surface-call(number: Int, gen: Int) -> Int {
+  if darwin-surface-live == 0 || domain-get-current() != darwin-app-domain || comp-surface-focused() == 0 { return -13 }
+  if cap-check(darwin-surface-cap, darwin-surface-endpoint, cap-display() | cap-memory()) == 0 { return -13 }
+  if number != 0x3000110 {
+    if darwin-surface-count != darwin-modal-pages() || cap-check(darwin-seat-cap, darwin-surface-endpoint, cap-input()) == 0 { return -13 }
+    if number == 0x3000112 && gen == 0 { return darwin-surface-generation }
+  }
+  if gen != darwin-surface-generation { return -13 }
+  let ring = load64(darwin-surface-endpoint)
+  if load64(ring + 16) != 8 { return -22 }
+  if number == 0x3000110 {
+    let msg = darwin-app-plan + DARWIN-LI-PLAN-SIZE
+    if chan-page-recv-frame(ring, msg) != 1 || load64(msg) != SPDP-OBJ-SURFACE || load64(msg + 16) != 0 { return -22 }
+    let op = load64(msg + 8)
+    let arg = load64(msg + 24)
+    if op == SPDP-SURFACE-DAMAGE && arg == (comp-surface-width << 16 | comp-surface-height) && darwin-surface-damaged == 0 {
+      darwin-surface-damaged = 1; return 0
+    }
+    if op == SPDP-SURFACE-COMMIT && arg == 0 && darwin-surface-damaged != 0 {
+      comp-surface-pages = darwin-surface-pages + 8
+      comp-win-damage(0); comp-render()
+      comp-surface-pages = 0; darwin-surface-damaged = 0
+      return 0
+    }
+    if op == SPDP-SURFACE-DESTROY && arg == 0 { darwin-surface-close(); return 0 }
+    return -22
+  }
+  if number != 0x3000111 { return -22 }
+  if chan-page-frame-valid(ring) == 0 || load64(ring) != load64(ring + 8) { return -22 }
+  if darwin-seat-pending >= 0 {
+    let state = darwin-seat-pending
+    darwin-seat-pending = -1
+    return chan-page-send-frame(ring, SPDP-OBJ-SEAT, SPDP-SEAT-POINTER-BUTTON, ticks, 1 | (state << 32))
+  }
+  let key = ps2-kbd-getchar()
+  if key >= 0 { return chan-page-send-frame(ring, SPDP-OBJ-SEAT, SPDP-SEAT-KEYBOARD-KEY, ticks, spdp-seat-key(key, 1)) }
+  // Consume at most one packet so a press and release never collapse into one.
+  while mouse-has-data() != 0 {
+    if mouse-process-byte(inb(PS2-DATA)) != 0 { comp-render(); break }
+  }
+  let win = comp-win-base(0)
+  let x = mouse-x - load32(win + 4) - COMP-BORDER-W
+  let y = mouse-y - load32(win + 8) - COMP-TITLE-BAR-H
+  let prev = darwin-seat-position
+  let left = mouse-left-pressed()
+  let changed = darwin-seat-left != left
+  darwin-seat-left = left
+  if x < 0 || x >= comp-surface-width || y < 0 || y >= comp-surface-height {
+    darwin-seat-position = -1
+    darwin-seat-pressed-inside = 0
+    // Only native title controls may withdraw focus. They never become client events.
+    if changed && left != 0 && comp-win-in-titlebar(0, mouse-x, mouse-y) != 0 {
+      comp-handle-click(mouse-x, mouse-y)
+      if comp-surface-focused() == 0 { comp-render(); return -13 }
+    }
+    if prev >= 0 { return chan-page-send-frame(ring, SPDP-OBJ-SEAT, SPDP-SEAT-POINTER-LEAVE, 0, 0) }
+    return 0
+  }
+  let xy = (x << 32) | y
+  darwin-seat-position = xy
+  if changed && (left != 0 || darwin-seat-pressed-inside != 0) {
+    darwin-seat-pending = left
+    darwin-seat-pressed-inside = left
+  }
+  if prev < 0 { return chan-page-send-frame(ring, SPDP-OBJ-SEAT, SPDP-SEAT-POINTER-ENTER, 0, xy) }
+  if prev != xy { return chan-page-send-frame(ring, SPDP-OBJ-SEAT, SPDP-SEAT-POINTER-MOTION, ticks, xy) }
+  return 0
+}
+
 fn darwin-app-finish(mapped: Int) -> void {
   darwin-worker-bound = 0
   if darwin-worker-stack != 0 { cpu-mem-fill64(darwin-worker-stack, 0, DARWIN-STACK-SIZE / 8) }
@@ -777,17 +857,20 @@ fn darwin-private-size() -> Int {
 fn darwin-linked-command(port: Int, args: Int) -> void {
   if domain-get-current() != 0 { return }
   let surface = strncmp(args, "--surface ", 10) == 0
+  let modal = strncmp(args, "--modal ", 8) == 0
   if surface { args = args + 10 }
+  if modal { args = args + 8 }
   let rec = boot-image-record(BOOT-IMAGE-DARWIN-EXEC)
   if rec == 0 { serial-write-cstr(port, "darwin: no packaged executable\n"); return }
   let image = load64(rec + 8)
   let size = load64(rec + 16)
   let source = 0
+  if size < 8 { serial-write-cstr(port, "darwin: no execution engine for this CPU\n"); return }
   if load32(image + 4) == 12 {
     let translator = darwin-arm-command(port, image, size)
     if translator == 0 { return }
     image = load64(translator + 8)
-    if memcmp(image, "SPARMv1", 8) != 0 { serial-write-cstr(port, "darwin: unsupported ARM translator version\n"); return }
+    if load64(translator + 16) < 40 || memcmp(image, "SPARMv1", 8) != 0 { serial-write-cstr(port, "darwin: unsupported ARM translator version\n"); return }
     source = rec; image = image + 8; size = load64(translator + 16) - 8
   }
   if load32(image + 4) != 0x1000007 { serial-write-cstr(port, "darwin: no execution engine for this CPU\n"); return }
@@ -805,7 +888,8 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   // bound for the domain, stack, indices and page tables before allocating.
   let private-size = darwin-private-size()
   let needed = 0x42000 + private-size - DARWIN-PRIVATE-SIZE + darwin-dylib-size
-  if surface { needed = needed + 4 * 4096 + 64 }
+  if surface || modal { needed = needed + 6 * 4096 }
+  if modal { needed = needed + darwin-modal-pages() * 4096 }
   let queue-abi = memcmp(load64(darwin-provider-rows) + 4092, "GCD2", 4) == 0
   if queue-abi && darwin-queue-page == 0 { needed = needed + 8192 }
   if queue-abi && darwin-worker-stack == 0 { needed = needed + DARWIN-STACK-SIZE + 4096 }
@@ -902,28 +986,39 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   let start = darwin-library-va[idx] + load32(load64(darwin-provider-rows + idx * 16) + 8)
   if darwin-launch-pid == 0x7fffffff { darwin-launch-pid = 0 }
   darwin-launch-pid = darwin-launch-pid + 1
-  if surface && source == 0 && fb-ready != 0 && comp-count == 0 && comp-launcher-open == 0 && comp-running == 0 && darwin-surface-generation < 9223372036854775807 {
+  if (surface || modal) && source == 0 && fb-ready != 0 && comp-count == 0 && comp-launcher-open == 0 && comp-running == 0 && darwin-surface-generation < 9223372036854775807 {
     let rights = cap-display() | cap-memory()
-    if (realm-grants & rights) == rights {
+    let fits = fb-width >= 100 + DARWIN-MODAL-W + 2 * COMP-BORDER-W && fb-height >= 100 + COMP-TITLE-BAR-H + DARWIN-MODAL-H + COMP-BORDER-W + COMP-TASKBAR-H
+    if (realm-grants & rights) == rights && (modal == 0 || ((realm-grants & cap-input()) != 0 && mouse-ready != 0 && fits)) {
       let ring = frame-alloc()
       if darwin-surface-endpoint == 0 {
-        darwin-surface-pages = alloc(16)
-        store64(darwin-surface-pages, 0)
-        store64(darwin-surface-pages + 8, 0)
+        darwin-surface-pages = alloc((1 + darwin-modal-pages()) * 8)
         darwin-surface-endpoint = chan-cross-bind(ring, darwin-app-domain, 8)
         darwin-surface-cap = cap-mint(darwin-surface-endpoint, rights)
       }
-      if cap-check(darwin-surface-cap, darwin-surface-endpoint, rights) != 0 {
-        let pixels = frame-alloc()
-        store64(darwin-surface-pages, pixels); store64(darwin-surface-pages + 8, ring)
+      if modal && darwin-seat-cap < 0 { darwin-seat-cap = cap-mint(darwin-surface-endpoint, cap-input()) }
+      if cap-check(darwin-surface-cap, darwin-surface-endpoint, rights) != 0 && (modal == 0 || cap-check(darwin-seat-cap, darwin-surface-endpoint, cap-input()) != 0) {
+        comp-surface-width = 64; comp-surface-height = 16
+        darwin-surface-count = 1
+        let base = DARWIN-SURFACE-VA
+        if modal {
+          comp-surface-width = DARWIN-MODAL-W; comp-surface-height = DARWIN-MODAL-H
+          darwin-surface-count = darwin-modal-pages(); base = DARWIN-MODAL-VA
+          darwin-surface-seat-reset()
+        }
+        for i in 0..darwin-surface-count {
+          let page = frame-alloc()
+          store64(darwin-surface-pages + 8 + i * 8, page)
+          domain-map-user-data(darwin-app-domain, base + i * 4096, page)
+        }
+        store64(darwin-surface-pages, ring)
         store64(darwin-surface-endpoint, ring)
-        domain-map-user-data(darwin-app-domain, DARWIN-SURFACE-VA, pixels)
         domain-map-user-data(darwin-app-domain, DARWIN-SURFACE-VA + 4096, ring)
         store64(ring + 16, 8); store64(ring + 24, 8)
         darwin-surface-generation = darwin-surface-generation + 1
         // Activation metadata outside the fixed eight-word ring, not authority.
         store64(ring + 4088, darwin-surface-generation)
-        comp-win-create("", 100, 100, 66, 17)
+        comp-win-create("", 100, 100, comp-surface-width + 2, comp-surface-height + 1)
         comp-win-set-role(0, COMP-ROLE-SURFACE)
         darwin-surface-damaged = 0
         darwin-surface-live = 1
@@ -936,15 +1031,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   darwin-arm-source = source
   let status = domain-enter-syscall-user(darwin-app-domain, start, darwin-dylib-load-section, sp, darwin-app-trap)
   darwin-arm-source = 0
-  if darwin-surface-live != 0 {
-    darwin-surface-live = 0
-    comp-win-close(0)
-    comp-render()
-  }
-  if darwin-surface-pages != 0 {
-    store64(darwin-surface-endpoint, 0)
-    darwin-release-pages(1, darwin-surface-pages, DARWIN-SURFACE-VA, 2)
-  }
+  if darwin-surface-live != 0 { darwin-surface-close() }
   domain-set-cap(darwin-app-domain, -1)
   darwin-bundle-prepare(0)
   darwin-app-finish(1)
