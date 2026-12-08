@@ -470,6 +470,15 @@ sed -n '/^space> darwinrun cache$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
   for _ in 1 2; do printf '%s\n' 'space> darwinrun cache' 'strhash mutex cache: PASS' 'darwin: process exit 0'; done
   echo 'space> halt')
 
+run_linked arc-ownership "$SPACE_DIR/fixtures/darwin-arc-ownership/ownership.macho" \
+  'darwinrun arc good\ndarwinrun arc worker\ndarwinrun arc boundary\ndarwinrun arc xthread\ndarwinrun arc good\n' \
+  "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+arc_good=('space> darwinrun arc good' 'ARC transfers, overrides and nested pool destruction: 3,2,1,4' 'darwin: process exit 0')
+sed -n '/^space> darwinrun arc good$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${arc_good[@]}" 'space> darwinrun arc worker' 'separate worker and main pool drains: 2,1' 'darwin: process exit 0' \
+  'space> darwinrun arc boundary' '16 frames, 128 deferred releases, one final dealloc' 'darwin: process exit 0' \
+  'space> darwinrun arc xthread' 'darwin: process exit 127' "${arc_good[@]}" 'space> halt')
+
 worker_app="$BUILD_DIR/QueueProbe.app"
 mkdir -p "$worker_app"
 cp -R "$rect/." "$worker_app/"

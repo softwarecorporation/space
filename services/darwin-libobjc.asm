@@ -36,10 +36,11 @@ dd replace_name-$$, replace_entry-$$, set_imp_name-$$, set_imp_entry-$$
 dd types_name-$$, types_entry-$$
 dd mutation_name-$$, unsupported-$$
 dd eh_id_name-$$, eh_id-$$, eh_vtable_name-$$, eh_vtable-$$
+dd retain_name-$$, retain_entry-$$, release_name-$$, release_entry-$$
+dd auto_name-$$, auto_entry-$$, auto_return_name-$$, auto_entry-$$
+dd retain_return_name-$$, retain_entry-$$, retain_auto_return_name-$$, retain_auto_entry-$$
+dd push_name-$$, push_entry-$$, pop_name-$$, pop_entry-$$
 exports_end:
-mutation_name: db '_objc_enumerationMutation',0
-eh_vtable_name: db '_objc_ehtype_vtable',0
-eh_id_name: db '_OBJC_EHTYPE_id',0
 align 8, db 0
 eh_id: dq eh_address_point, eh_id_name + 13, 0
 get_protocol_export: db '_objc_getProtocol',0
@@ -239,9 +240,21 @@ direct_method:
 ; R12 class or metaclass, RSI selector, EBX length including NUL. Return
 ; its own executable IMP in R11 (zero if absent), not an inherited method.
 own_method:
+    ; An additional static root method, shared by reflection and super sends.
+    ; Keep the existing root class and public header layout unchanged.
+    cmp r12,DARWIN_ROOT_CLASS
+    jne .base
+    lea r13,[rel root_auto_method]
+    call match_method
+    test r11,r11
+    jnz .found
+.base:
     mov rax,r12
     call class_ro_data
     mov rax,[rax+32]            ; class_ro_t.baseMethods
+    jmp method_list_lookup
+.found:
+    ret
 method_list_lookup:
     test rax,rax
     jz .absent
@@ -767,7 +780,44 @@ unsupported:
 %include "darwin-objc-root.inc"
 %include "darwin-objc-class-lookup.inc"
 %include "darwin-objc-load.inc"
+section .text
 %include "darwin-objc-category.inc"
+
+align 8, db 0
+extern root_autorelease, pool_push, pool_pop
+root_auto_method: dq auto_selector, root_method_type, root_autorelease
+auto_selector: db 'autorelease',0
+retain_auto_body:
+    sub rsp,8
+    call retain_entry
+    add rsp,8
+    mov rdi,rax
+    jmp auto_entry
+
+section .provider
+mutation_name: db '_objc_enumerationMutation',0
+eh_vtable_name: db '_objc_ehtype_vtable',0
+eh_id_name: db '_OBJC_EHTYPE_id',0
+retain_name: db '_objc_retain',0
+release_name: db '_objc_release',0
+auto_name: db '_objc_autorelease',0
+auto_return_name: db '_objc_autoreleaseReturnValue',0
+retain_return_name: db '_objc_retainAutoreleasedReturnValue',0
+retain_auto_return_name: db '_objc_retainAutoreleaseReturnValue',0
+push_name: db '_objc_autoreleasePoolPush',0
+pop_name: db '_objc_autoreleasePoolPop',0
+retain_entry:
+    lea rsi,[rel class_retain_sel]
+    jmp msg_send
+release_entry:
+    lea rsi,[rel class_release_sel]
+    jmp msg_send
+auto_entry:
+    lea rsi,[rel auto_selector]
+    jmp msg_send
+retain_auto_entry: jmp retain_auto_body
+push_entry: jmp pool_push
+pop_entry: jmp pool_pop
 
 replace_name: db '_class_replaceMethod',0
 set_imp_name: db '_method_setImplementation',0

@@ -295,8 +295,12 @@ Root-allocated objects start with one reference. Final release calls the
 receiver's `dealloc`; an override must reach the root implementation. That
 implementation clears the isa and retires the address until launch teardown.
 Objects requiring C++ or managed-ivar destruction are refused. `objc_storeStrong`
-retains the new value, writes the slot, then releases the old value. This subset
-does not recycle arena storage during a launch or implement autorelease pools.
+retains the new value, writes the slot, then releases the old value. The arena
+does not recycle storage during a launch. The [ARC client](../fixtures/darwin-arc-ownership/ownership.m)
+checks that the claimed return value survives pool drain and that nested pools
+release objects in reverse order. Main and the worker each have room for 16 pool
+frames and 128 deferred releases. Stale tokens, cross-context pops and overflow
+stop the guest. There are no implicit pools, weak references or ARC Block returns.
 
 The [AppKit client](../fixtures/darwin-appkit/README.md) imports the
 `NSApplication` class and `NSApp` variable from AppKit (record 27). The
@@ -415,7 +419,6 @@ an independently owned, uppercase `8-4-4-4-12` string. Its 36 ASCII bytes
 and terminator fit in one guest slot. The C client borrows and copies those
 bytes after releasing the UUID. Objective-C message sends for `length`,
 `characterAtIndex:`, UTF-8 access, `retain` and `release` use the same object.
-This does not implement the libobjc ARC entry points or an autorelease pool.
 
 The [preferences client](../fixtures/darwin-preferences/README.md) sets,
 copies and removes pending Boolean or immutable CFData values. Each key is

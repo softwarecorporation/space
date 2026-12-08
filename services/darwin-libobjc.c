@@ -394,3 +394,53 @@ void store_strong(void **location, void *value) {
     *location = value;
     msg_send(old, class_release_sel);
 }
+
+/* The first 1 KiB of the count page holds the 256 arena counts. The rest
+ * belongs to this activation too; main and the GCD2 worker never share a stack. */
+enum { POOL_DEPTH = 16, POOL_OBJECTS = 128 };
+typedef struct {
+    uint32_t generation, depth, used;
+    struct { uint32_t token, start; } frames[POOL_DEPTH];
+    void *objects[POOL_OBJECTS];
+} Pools;
+_Static_assert(1024 + 2 * sizeof(Pools) <= 4096, "pools fit in the count page");
+#define POOLS ((Pools *)(ROOT_COUNTS + 256))
+
+static Pools *context_pools(void) {
+    int i = libsystem_context();
+    if (i < 0 || i > 1) unsupported();
+    return &POOLS[i];
+}
+
+void *pool_push(void) {
+    Pools *p = context_pools();
+    if (p->depth >= POOL_DEPTH || p->used > POOL_OBJECTS || p->generation >= UINT32_MAX / 2) unsupported();
+    uint32_t token = (++p->generation << 1) | (p != POOLS);
+    p->frames[p->depth].token = token;
+    p->frames[p->depth++].start = p->used;
+    return (void *)(uintptr_t)token;
+}
+
+void *root_autorelease(void **self) {
+    if (is_meta(*self)) return self; /* inherited by immortal class objects */
+    Pools *p = context_pools();
+    if (!p->depth || p->depth > POOL_DEPTH || p->used >= POOL_OBJECTS) unsupported();
+    p->objects[p->used++] = self;
+    return self;
+}
+
+void pool_pop(void *token) {
+    Pools *p = context_pools();
+    unsigned depth = p->depth;
+    if (!token || !depth || depth > POOL_DEPTH || p->frames[depth - 1].token != (uintptr_t)token) unsupported();
+    unsigned start = p->frames[depth - 1].start;
+    p->frames[depth - 1].token = 0; /* a release callback cannot recursively pop this frame */
+    for (unsigned drained = 0; ; ++drained) {
+        if (p->depth != depth || p->used < start || p->used > POOL_OBJECTS) unsupported();
+        if (p->used == start) break;
+        if (drained >= POOL_OBJECTS) unsupported();
+        void *object = p->objects[--p->used];
+        msg_send(object, class_release_sel);
+    }
+    --p->depth;
+}
