@@ -511,7 +511,7 @@ request_export: db '_OBJC_CLASS_$_NSURLRequest',0
 formatter_name equ formatter_export + 14
 times 0xa90-($-$$) db 0
 foundation_class formatter, 8, 0, 0
-foundation_class timer, 48, timer_methods, timer_class_methods
+foundation_class timer, 64, timer_methods, timer_class_methods
 count_name equ count_export + 14
 foundation_class count, 48, count_methods, 0, formatter_class, formatter_meta
 ; These two 40-byte headers replace the formatter's 80-byte method list.

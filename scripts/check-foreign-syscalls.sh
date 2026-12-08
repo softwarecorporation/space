@@ -820,6 +820,12 @@ echo 'PASS: Foundation keys and CoreFoundation URL resource keys have stable str
 
 readers="$SPACE_DIR/fixtures/darwin-foundation-worker"
 reader_records=("${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin")
+check_observer_retirement() {
+  local name=$1; shift
+  run_linked "$name" "$readers/retire.macho" 'darwinrun retire\n' "$@"
+  grep -A1 -xF 'Foundation observer retirement: PASS' "$SERIAL_LOG" | cmp - <(printf 'Foundation observer retirement: PASS\ndarwin: process exit 0\n')
+}
+check_observer_retirement foundation-retire "${reader_records[@]}"
 run_linked foundation-readers "$readers/main.macho" 'darwinrun readers\ndarwinrun readers mutate\ndarwinrun readers\n' "${reader_records[@]}"
 reader_ok=('space> darwinrun readers' 'Foundation reentrant reader: PASS' 'darwin: process exit 0')
 sed -n '/^space> darwinrun readers$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
@@ -1162,6 +1168,7 @@ if [[ -n ${EXPAT_DIR:-} ]]; then
   cp "$xml_fixture/"*.xml "$bundle/Contents/Resources/"
   cp "$xml_fixture/Feed #1.xml" "$bundle/Contents/Resources/Omitted.xml"
   xml_records=("$libsystem" "23:$BUILD_DIR/foundation-xml.bin" "24:$BUILD_DIR/libobjc.bin" "29:$BUILD_DIR/corefoundation.bin")
+  check_observer_retirement xml-retire "${xml_records[@]}" "43:$BUILD_DIR/xml.bin"
   # Same static metaclass import as the plain Foundation test, now through FEX3.
   run_linked xml-array-class "$array_client" 'darwinrun array\n' "${xml_records[@]}" "43:$BUILD_DIR/xml.bin"
   grep -A1 -xF 'CoreFoundation NSArray: PASS' "$SERIAL_LOG" | cmp - <(printf 'CoreFoundation NSArray: PASS\ndarwin: process exit 0\n')

@@ -5,6 +5,7 @@
 #include <assert.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -31,9 +32,40 @@ static void *centers[2];
 static _Atomic(void *) loser;
 static struct cls *doc_cls;
 static char *paths[2];
+static char target, info, observers[3], url, header[] = "Feed", folded[] = "feed", xpath[] = "/rss/channel/item";
+static atomic_int target_refs, info_refs, url_refs, callbacks[3];
+static atomic_int observer_refs = 1;
+static void *timer, *request, *saved_notice, *shared_doc, *results[2];
+static struct cls *timer_cls, *request_cls;
+static _Thread_local int timing, building_xml;
+static atomic_int discarded_xml;
+static _Thread_local void *xml_text;
+
+static void rendezvous(void) {
+    int rc = pthread_barrier_wait(&inside_lookup);
+    assert(!rc || rc == PTHREAD_BARRIER_SERIAL_THREAD);
+}
+
+const char *fixture_types(void *obj, const char *sel) {
+    if (obj == &target && !strcmp(sel, "tick:")) {
+        if (timing == 1) { rendezvous(); rendezvous(); }
+        return "v@:@";
+    }
+    if (!strcmp(sel, "observe:")) return "v@:@";
+    if (obj == observers && !strcmp(sel, "retain")) return "@@:";
+    if (obj == observers && !strcmp(sel, "release")) return "v@:";
+    return NULL;
+}
 
 extern void *__real_calloc(size_t, size_t);
 extern void __real_free(void *);
+extern void *__real_malloc(size_t);
+
+void *__wrap_malloc(size_t size) {
+    void *p = __real_malloc(size);
+    if (building_xml) { xml_text = p; rendezvous(); }
+    return p;
+}
 
 void *__wrap_calloc(size_t count, size_t size) {
     void *result = __real_calloc(count, size);
@@ -47,6 +79,7 @@ void *__wrap_calloc(size_t count, size_t size) {
 
 void __wrap_free(void *ptr) {
     if (inside_center) assert(!atomic_exchange(&loser, ptr));
+    if (building_xml && ptr && ptr == xml_text) atomic_fetch_add(&discarded_xml, 1);
     __real_free(ptr);
 }
 
@@ -59,17 +92,62 @@ static Imp method(struct cls *c, const char *name) {
 }
 
 uintptr_t fixture_send(void *obj, const char *sel, ...) {
+    if (!obj) return 0;
+    if (!strcmp(sel, "alloc")) {
+        struct cls *c = obj;
+        void **instance = calloc(1, c->ro->size);
+        assert(instance);
+        *instance = c;
+        return (uintptr_t)instance;
+    }
+    if (obj == &target || obj == &info || obj == &url) {
+        atomic_int *refs = obj == &target ? &target_refs : obj == &info ? &info_refs : &url_refs;
+        if (!strcmp(sel, "copyWithZone:") || !strcmp(sel, "retain")) atomic_fetch_add(refs, 1);
+        else if (!strcmp(sel, "release")) assert(atomic_fetch_sub(refs, 1) > 0);
+        else {
+            assert(timing == 2 && obj == &target && !strcmp(sel, "tick:"));
+            rendezvous(); rendezvous();
+            assert(target_refs && info_refs && method(timer_cls, "userInfo")(timer, NULL) == (uintptr_t)&info);
+        }
+        return (uintptr_t)obj;
+    }
+    if (obj == header || obj == folded || obj == xpath) {
+        if (!strcmp(sel, "lengthOfBytesUsingEncoding:")) {
+            if (obj == folded) rendezvous();
+            return strlen(obj);
+        }
+        assert(!strcmp(sel, "copyWithZone:") || !strcmp(sel, "UTF8String") || !strcmp(sel, "release"));
+        return (uintptr_t)obj;
+    }
+    if (obj == observers && !strcmp(sel, "retain")) {
+        assert(atomic_fetch_add(&observer_refs, 1) > 0);
+        return (uintptr_t)obj;
+    }
+    if (obj == observers && !strcmp(sel, "release")) {
+        assert(atomic_fetch_sub(&observer_refs, 1) > 0);
+        return 0;
+    }
+    if (!strcmp(sel, "observe:")) {
+        int i = (char *)obj - observers;
+        assert(i >= 0 && i < 3);
+        ++callbacks[i];
+        va_list va; va_start(va, sel); void *notice = va_arg(va, void *); va_end(va);
+        if (!i) {
+            saved_notice = (void *)method(*(struct cls **)notice, "retain")(notice, NULL);
+            rendezvous(); rendezvous();
+            assert(observer_refs == 1); /* only the retired delivery owns it */
+        } else assert(i == 2 && saved_notice != notice);
+        return 0;
+    }
+    if ((uintptr_t)obj >= 0x50005000 && (uintptr_t)obj < 0x50006000) {
+        assert(!strcmp(sel, "retain") || !strcmp(sel, "release"));
+        return (uintptr_t)obj;
+    }
     if (obj && (obj == paths[0] || obj == paths[1])) {
         if (!strcmp(sel, "isFileURL")) return 1;
         if (!strcmp(sel, "lengthOfBytesUsingEncoding:")) return strlen(obj);
         assert(!strcmp(sel, "path") || !strcmp(sel, "UTF8String"));
         return (uintptr_t)obj;
-    }
-    if (obj == cls && !strcmp(sel, "alloc")) {
-        void **instance = calloc(1, cls->ro->size);
-        assert(instance);
-        *instance = cls;
-        return (uintptr_t)instance;
     }
     if (obj == key || obj == query) {
         if (!strcmp(sel, "lengthOfBytesUsingEncoding:")) {
@@ -126,6 +204,90 @@ static void *parse_documents(void *arg) {
     return NULL;
 }
 
+static void *query_doc(void *arg) {
+    building_xml = 1;
+    void *error = NULL;
+    results[arg != NULL] = (void *)method(doc_cls, "nodesForXPath:error:")(shared_doc, NULL, xpath, &error);
+    assert(results[arg != NULL] && !error);
+    building_xml = 0;
+    return NULL;
+}
+
+static void *fire(void *arg) {
+    timing = (int)(intptr_t)arg;
+    method(timer_cls, "fire")(timer, NULL);
+    return NULL;
+}
+
+static void *read_header(void *unused) {
+    (void)unused;
+    for (int i = 0; i < 128; ++i) {
+        assert(method(request_cls, "copyWithZone:")(request, NULL, NULL) == (uintptr_t)request);
+        assert(method(request_cls, "valueForHTTPHeaderField:")(request, NULL, folded) == (uintptr_t)&info);
+        method(request_cls, "release")(request, NULL);
+    }
+    method(request_cls, "release")(request, NULL);
+    return NULL;
+}
+
+static void *post(void *name) {
+    method(center_cls, "postNotificationName:object:")(centers[0], NULL, name, NULL);
+    return NULL;
+}
+
+static void check_lifetimes(char *base) {
+    pthread_t worker;
+    timer_cls = provider_lookup(base, "_OBJC_CLASS_$_NSTimer", sizeof "_OBJC_CLASS_$_NSTimer");
+    for (intptr_t phase = 1; phase <= 2; ++phase) {
+        timer = (void *)method(timer_cls->isa, "timerWithTimeInterval:target:selector:userInfo:repeats:")(
+                timer_cls, NULL, 2.0, &target, "tick:", &info, 0);
+        assert(timer && target_refs == 1 && info_refs == 1);
+        assert(!pthread_create(&worker, NULL, fire, (void *)phase));
+        rendezvous();
+        method(timer_cls, "fire")(timer, NULL);  /* a second one-shot must not deliver */
+        method(timer_cls, "invalidate")(timer, NULL);
+        assert(!(signed char)method(timer_cls, "isValid")(timer, NULL));
+        method(timer_cls, "release")(timer, NULL);
+        assert(target_refs >= 1 && info_refs == 1);
+        rendezvous();
+        assert(!pthread_join(worker, NULL) && !target_refs && !info_refs && !*(void **)timer);
+        free(timer);
+    }
+    puts("PASS: one-shot fires racing invalidation before retain and during callback kept target/info alive");
+
+    request_cls = provider_lookup(base, "_OBJC_CLASS_$_NSURLRequest", sizeof "_OBJC_CLASS_$_NSURLRequest");
+    struct cls *mutable = provider_lookup(base, "_OBJC_CLASS_$_NSMutableURLRequest", sizeof "_OBJC_CLASS_$_NSMutableURLRequest");
+    void *source = (void *)method(request_cls->isa, "requestWithURL:")(mutable, NULL, &url);
+    method(mutable, "setValue:forHTTPHeaderField:")(source, NULL, &info, header);
+    request = (void *)method(request_cls, "copyWithZone:")(source, NULL, NULL);
+    assert(request && request != source);
+    method(request_cls, "release")(source, NULL);
+    assert(info_refs == 1 && url_refs == 1);
+    method(request_cls, "retain")(request, NULL);
+    assert(!pthread_create(&worker, NULL, read_header, NULL));
+    read_header(NULL);
+    assert(!pthread_join(worker, NULL) && !info_refs && !url_refs);
+    puts("PASS: shared immutable request copies overlapped case-insensitive lookup and released URL/header once");
+
+    Imp add = method(center_cls, "addObserver:selector:name:object:"), remove = method(center_cls, "removeObserver:");
+    add(centers[0], NULL, &observers[0], "observe:", NULL, NULL);
+    add(centers[0], NULL, &observers[1], "observe:", NULL, NULL);
+    assert(!pthread_create(&worker, NULL, post, header));
+    rendezvous();  /* first delivery retained its notice; remove and reuse both slots */
+    assert(observer_refs == 1); /* registration is not a strong reference */
+    remove(centers[0], NULL, &observers[0]); remove(centers[0], NULL, &observers[1]);
+    assert(atomic_fetch_sub(&observer_refs, 1) == 2); /* drop the last client owner */
+    add(centers[0], NULL, &observers[2], "observe:", NULL, NULL);
+    post(key);
+    rendezvous();
+    assert(!pthread_join(worker, NULL) && callbacks[0] == 1 && !callbacks[1] && callbacks[2] == 1);
+    assert(!observer_refs);
+    assert(method(*(struct cls **)saved_notice, "name")(saved_notice, NULL) == (uintptr_t)header);
+    method(*(struct cls **)saved_notice, "release")(saved_notice, NULL);
+    remove(centers[0], NULL, &observers[2]);
+    puts("PASS: explicit removal pinned the in-flight observer until return, skipped a recycled registration and preserved the retained notice");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2 || argc == 5);
     int fd = open(argv[1], O_RDONLY);
@@ -163,6 +325,7 @@ int main(int argc, char **argv) {
     void *state = ((void **)centers[0])[1];
     assert(state && atomic_load(&loser) && state != atomic_load(&loser));
     puts("PASS: racing default centers published one initialized state and freed the unused candidate");
+    check_lifetimes(base);
 
     if (argc == 5) {
         doc_cls = provider_lookup(base, "_OBJC_CLASS_$_NSXMLDocument", sizeof "_OBJC_CLASS_$_NSXMLDocument");
@@ -177,6 +340,8 @@ int main(int argc, char **argv) {
         assert(mmap(launch, 4096, PROT_READ|PROT_WRITE, flags, -1, 0) == launch);
         *(uint32_t *)0x4ffffff8 = (1u << 22) | 1;
         assert(!mprotect(launch, 4096, PROT_READ));
+        /* A marked parser must not acquire the legacy caller-side byte. */
+        if (!memcmp((char *)xml + 4084, "XMW1", 4)) *(char *)0x61010103 = 1;
         assert((paths[0] = realpath(argv[3], NULL)) && (paths[1] = realpath(argv[4], NULL)));
         pthread_attr_t attr;
         pthread_t other;
@@ -185,5 +350,18 @@ int main(int argc, char **argv) {
         assert(!pthread_create(&other, &attr, parse_documents, (void *)1));
         assert(!pthread_join(worker, NULL) && !pthread_join(other, NULL));
         puts("PASS: 256 valid/malformed pairs through Foundation and guest XML2 on two 64 KiB stacks");
+        shared_doc = (void *)fixture_send(doc_cls, "alloc");
+        assert(method(doc_cls, "initWithContentsOfURL:options:error:")(shared_doc, NULL, paths[0], 0UL, NULL));
+        assert(!pthread_create(&worker, &attr, query_doc, (void *)1));
+        query_doc(NULL);
+        assert(!pthread_join(worker, NULL) && discarded_xml == 2);
+        method(doc_cls, "release")(shared_doc, NULL);
+        void **a = results[0], **b = results[1];
+        assert(a != b && (uintptr_t)a[1] == 2 && (uintptr_t)b[1] == 2);
+        assert(a[2] == b[2] && a[3] == b[3] && a[2] != a[3]);
+        void **element = a[2], **attrs = element[2], **first_attr = attrs[2], **name = first_attr[1];
+        assert(!strcmp(name[1], "id"));
+        method(a[0], "release")(a, NULL); method(b[0], "release")(b, NULL);
+        puts("PASS: two simultaneous cold XPath queries shared both element identities and freed losing text buffers");
     }
 }

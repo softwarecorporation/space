@@ -618,14 +618,25 @@ static int equal_bytes(const char *a, const char *b, size_t n)
 /* An unscheduled selector timer belongs to the guest activation. No clock or
  * run loop owns a reference; only an explicit -fire may invoke guest code. */
 extern __attribute__((visibility("hidden"))) const char timer_class[];
+static void extra_retain(size_t *count);
+static int extra_drop_last(size_t *count);
+
+static void state_lock(unsigned char *lock)
+{
+    while (__atomic_test_and_set(lock, __ATOMIC_ACQUIRE)) __builtin_ia32_pause();
+}
+
+static void state_unlock(unsigned char *lock) { __atomic_clear(lock, __ATOMIC_RELEASE); }
+
 struct selector_timer {
     const void *isa, *target;
     const char *action;
     const void *info;
     double interval;
-    size_t refs;
+    size_t extra_refs, firing;
+    unsigned char lock, invalid;
 };
-_Static_assert(sizeof(struct selector_timer) == 48, "NSTimer instance size");
+_Static_assert(sizeof(struct selector_timer) == 64, "NSTimer instance size");
 
 struct selector_timer *timer_create_unscheduled(const void *cls, const void *cmd, double interval,
         const void *target, const char *action, const void *info, signed char repeats)
@@ -636,64 +647,88 @@ struct selector_timer *timer_create_unscheduled(const void *cls, const void *cmd
     if (t) {
         if (foundation_send(target, "retain") != (uintptr_t)target ||
             foundation_send(info, "retain") != (uintptr_t)info) foundation_unsupported();
-        *t = (struct selector_timer){cls, target, action, info, repeats ? (interval > 0 ? interval : 0.0001) : 0, 1};
+        *t = (struct selector_timer){.isa=cls, .target=target, .action=action, .info=info,
+                                    .interval=repeats ? (interval > 0 ? interval : 0.0001) : 0};
     }
     return t;
 }
 
-void timer_invalidate(struct selector_timer *t, const void *cmd)
+/* The running fires pin both children. An invalidation takes effect now,
+ * but only the last fire may detach them. No guest IMP runs under lock. */
+static void timer_finish(struct selector_timer *t, int finished_fire)
 {
-    (void)cmd;
-    const void *target = t->target, *info = t->info;
-    t->target = t->info = NULL;
+    const void *target = NULL, *info = NULL;
+    state_lock(&t->lock);
+    if (finished_fire) --t->firing;
+    if (!finished_fire || t->interval == 0) t->invalid = 1;
+    if (t->invalid && !t->firing) {
+        target = t->target; info = t->info;
+        t->target = t->info = NULL;
+    }
+    state_unlock(&t->lock);
     foundation_send(target, "release");
     foundation_send(info, "release");
 }
 
+void timer_invalidate(struct selector_timer *t, const void *cmd) { (void)cmd; timer_finish(t, 0); }
+
 struct selector_timer *timer_retain(struct selector_timer *t, const void *cmd)
 {
     (void)cmd;
-    if (!t->refs || t->refs == SIZE_MAX) foundation_unsupported();
-    ++t->refs;
+    if (!t->action) foundation_unsupported(); /* bare +alloc is not an initialized timer */
+    extra_retain(&t->extra_refs);
     return t;
 }
 
 void timer_release(struct selector_timer *t, const void *cmd)
 {
-    if (!t->refs) foundation_unsupported();
-    if (!--t->refs) {
+    if (!t->action) foundation_unsupported();
+    if (extra_drop_last(&t->extra_refs)) {
         t->isa = NULL;
         timer_invalidate(t, cmd);
     }
 }
 
-signed char timer_valid(const struct selector_timer *t, const void *cmd) { (void)cmd; return t->target != NULL; }
-double timer_interval(const struct selector_timer *t, const void *cmd) { (void)cmd; return t->interval; }
-const void *timer_info(const struct selector_timer *t, const void *cmd)
+signed char timer_valid(struct selector_timer *t, const void *cmd)
 {
     (void)cmd;
+    state_lock(&t->lock);
+    int valid = t->target && !t->invalid;
+    state_unlock(&t->lock);
+    return valid;
+}
+double timer_interval(const struct selector_timer *t, const void *cmd) { (void)cmd; return t->interval; }
+const void *timer_info(struct selector_timer *t, const void *cmd)
+{
+    (void)cmd;
+    state_lock(&t->lock);
     if (!t->target) foundation_unsupported();
-    return t->info;
+    const void *info = t->info;
+    state_unlock(&t->lock);
+    return info;
 }
 
 void timer_fire(struct selector_timer *t, const void *cmd)
 {
+    state_lock(&t->lock);
     const void *target = t->target;
-    if (!target) return;
+    if (!target || t->invalid || (!t->interval && t->firing)) { state_unlock(&t->lock); return; }
+    if (t->firing == SIZE_MAX) foundation_unsupported();
+    ++t->firing;
+    timer_retain(t, cmd);
+    state_unlock(&t->lock);
     const char *types = receiver_types(target, t->action);
     if (!types) foundation_unsupported();
-    timer_retain(t, cmd);
-    /* Invalidation from the callback drops the timer's target reference. */
     if (foundation_send(target, "retain") != (uintptr_t)target) foundation_unsupported();
-    if (t->target) {
+    if (timer_valid(t, cmd)) {
         if (equal_bytes(types, "v@:@", sizeof "v@:@") || equal_bytes(types, "v24@0:8@16", sizeof "v24@0:8@16"))
             foundation_send(target, t->action, t);
         else if (equal_bytes(types, "v@:", sizeof "v@:") || equal_bytes(types, "v16@0:8", sizeof "v16@0:8"))
             foundation_send(target, t->action);
         else foundation_unsupported();
     }
-    if (t->interval == 0) timer_invalidate(t, cmd);
     foundation_send(target, "release");
+    timer_finish(t, 1);
     timer_release(t, cmd);
 }
 
@@ -1383,9 +1418,9 @@ const void *request_field(struct request *r, const void *sel, const void *key)
     initialized_request(r);
     if (!key) foundation_unsupported();
     if (!r->headers) return NULL;
-    r->busy = 1;
+    if (r->isa == mutable_request_class) r->busy = 1;
     size_t i = dictionary_find(r->headers, key, equal_ascii_ci);
-    r->busy = 0;
+    if (r->isa == mutable_request_class) r->busy = 0;
     return i == r->headers->count ? NULL : r->headers->pairs[i].value;
 }
 
@@ -1410,15 +1445,14 @@ struct request *request_retain(struct request *r, const void *sel)
 {
     (void)sel;
     request_check(r);
-    if (r->extra_refs == SIZE_MAX) foundation_unsupported();
-    ++r->extra_refs;
+    extra_retain(&r->extra_refs);
     return r;
 }
 
 void request_release(struct request *r, const void *sel)
 {
     request_check(r);
-    if (r->extra_refs) { --r->extra_refs; return; }
+    if (!extra_drop_last(&r->extra_refs)) return;
     r->isa = NULL;
     if (r->headers) dictionary_release(r->headers, sel);
     foundation_send(r->url, "release");
@@ -1429,7 +1463,7 @@ static struct request *request_clone(struct request *r, const void *sel, const v
     initialized_request(r);
     if (zone) foundation_unsupported();
     if (cls == request_class && r->isa == request_class) return request_retain(r, sel);
-    r->busy = 1;
+    if (r->isa == mutable_request_class) r->busy = 1;
     struct request *copy = request_create(cls, sel, r->url, r->policy, r->timeout);
     if (copy && r->headers) {
         copy->busy = 1;
@@ -1437,7 +1471,7 @@ static struct request *request_clone(struct request *r, const void *sel, const v
         if (!copy->headers || !dictionary_init_from(copy->headers, sel, r->headers)) foundation_unsupported();
         copy->busy = 0;
     }
-    r->busy = 0;
+    if (r->isa == mutable_request_class) r->busy = 0;
     return copy;
 }
 
@@ -1461,14 +1495,14 @@ enum { observer_limit = 16, notification_limit = 8 };
 struct observation {
     const void *observer, *name, *sender;
     const char *selector;
-    uint64_t id;
+    size_t extra_refs, delivering, owns_retired_observer;
 };
 struct notice { const void *isa, *name, *sender, *info; size_t refs, owns_sender; };
 struct center_state {
-    struct observation registrations[observer_limit];
+    struct observation *registrations[observer_limit];
     struct notice *notices[notification_limit];
-    uint64_t next_id;
-    size_t extra_refs, permanent, busy;
+    size_t extra_refs, permanent;
+    unsigned char lock, reserved;
 };
 _Static_assert(sizeof(struct center) == 16 && sizeof(struct notice) == 48 &&
                offsetof(struct notice, name) == 8 && offsetof(struct notice, sender) == 16 &&
@@ -1509,7 +1543,7 @@ struct center *center_default(const void *cls, const void *sel)
 
 static struct center_state *center_state(struct center *c)
 {
-    if (!c || c->isa != center_class || !c->state || c->state->busy) foundation_unsupported();
+    if (!c || c->isa != center_class || !c->state) foundation_unsupported();
     return c->state;
 }
 
@@ -1521,15 +1555,33 @@ struct center *center_retain(struct center *c, const void *sel)
     return c;
 }
 
+static void observation_drop(struct observation *r)
+{
+    if (!r || !extra_drop_last(&r->extra_refs)) return;
+    foundation_send(r->name, "release");
+    if (r->owns_retired_observer) foundation_send(r->observer, "release");
+    void (*deallocate)(void *) = descriptor_api("_free", sizeof "_free");
+    deallocate(r);
+}
+
+static void observation_snapshot(struct center_state *s, struct observation **snapshot)
+{
+    state_lock(&s->lock);
+    for (unsigned i = 0; i < observer_limit; ++i) {
+        snapshot[i] = s->registrations[i];
+        if (snapshot[i]) extra_retain(&snapshot[i]->extra_refs);
+    }
+    state_unlock(&s->lock);
+}
+
 void center_release(struct center *c, const void *sel)
 {
     (void)sel;
     if (c->isa != center_class || !c->state) foundation_unsupported();
     struct center_state *s = c->state;
     if (s->permanent || !extra_drop_last(&s->extra_refs)) return;
-    if (s->busy) foundation_unsupported();
     c->isa = NULL;
-    for (size_t i = 0; i < observer_limit; ++i) foundation_send(s->registrations[i].name, "release");
+    for (size_t i = 0; i < observer_limit; ++i) observation_drop(s->registrations[i]);
     void (*deallocate)(void *) = libsystem_lookup("_free", sizeof "_free");
     if (!deallocate) foundation_unsupported();
     deallocate(s);
@@ -1549,18 +1601,34 @@ void center_add(struct center *c, const void *sel, const void *observer, const c
 {
     (void)sel;
     struct center_state *s = center_state(c);
-    if (!observer || !selector || s->next_id == UINT64_MAX) foundation_unsupported();
-    s->busy = 1;
+    if (!observer || !selector) foundation_unsupported();
     const char *types = receiver_types(observer, selector);
     if (!types || !(equal_bytes(types, "v@:@", sizeof "v@:@") ||
                     equal_bytes(types, "v24@0:8@16", sizeof "v24@0:8@16"))) foundation_unsupported();
-    for (size_t i = 0; i < observer_limit; ++i) if (!s->registrations[i].id) {
-        if (name && !(name = (const void *)foundation_send(name, "copyWithZone:", NULL))) foundation_unsupported();
-        s->registrations[i] = (struct observation){observer, name, sender, selector, ++s->next_id};
-        s->busy = 0;
+    if (name && !(name = (const void *)foundation_send(name, "copyWithZone:", NULL))) foundation_unsupported();
+    struct observation *r = guest_malloc(sizeof *r);
+    if (!r) foundation_unsupported();
+    *r = (struct observation){.observer=observer, .name=name, .sender=sender, .selector=selector};
+    state_lock(&s->lock);
+    for (size_t i = 0; i < observer_limit; ++i) if (!s->registrations[i]) {
+        s->registrations[i] = r;
+        state_unlock(&s->lock);
         return;
     }
     foundation_unsupported();
+}
+
+static int pin_notification_object(const void *object)
+{
+    if (!object) return 0;
+    int counted = receiver_types(object, "retain") != NULL;
+    if (counted != (receiver_types(object, "release") != NULL)) foundation_unsupported();
+    if (counted) {
+        if (foundation_send(object, "retain") != (uintptr_t)object) foundation_unsupported();
+    } else if ((uintptr_t)object - 0x50005000 >= 4096) {
+        foundation_unsupported(); /* only legacy launch-arena objects need no release */
+    }
+    return counted;
 }
 
 void center_remove(struct center *c, const void *sel, const void *observer, const void *name, const void *sender)
@@ -1568,15 +1636,23 @@ void center_remove(struct center *c, const void *sel, const void *observer, cons
     (void)sel;
     struct center_state *s = center_state(c);
     if (!observer) foundation_unsupported();
-    s->busy = 1;
+    struct observation *snapshot[observer_limit];
+    observation_snapshot(s, snapshot);
     for (size_t i = 0; i < observer_limit; ++i) {
-        struct observation *r = &s->registrations[i];
-        if (r->observer != observer || (sender && r->sender != sender) || (name && !same_name(name, r->name))) continue;
-        const void *old = r->name;
-        *r = (struct observation){0};
-        foundation_send(old, "release");
+        struct observation *r = snapshot[i];
+        if (r && r->observer == observer && (!sender || r->sender == sender) && (!name || same_name(name, r->name))) {
+            state_lock(&s->lock);
+            int removed = s->registrations[i] == r;
+            int delivering = removed && r->delivering;
+            if (removed) s->registrations[i] = NULL;
+            state_unlock(&s->lock);
+            /* remove's caller still owns its argument. Hand off that lifetime
+             * to already claimed sends before returning, not at registration. */
+            if (delivering) r->owns_retired_observer = pin_notification_object(observer);
+            if (removed) observation_drop(r);
+        }
+        observation_drop(r);
     }
-    s->busy = 0;
 }
 
 void center_remove_all(struct center *c, const void *sel, const void *observer)
@@ -1587,8 +1663,11 @@ void center_remove_all(struct center *c, const void *sel, const void *observer)
 struct notice *notice_retain(struct notice *n, const void *sel)
 {
     (void)sel;
-    if (n->isa != notification_class || !n->refs || n->refs == SIZE_MAX) foundation_unsupported();
-    ++n->refs;
+    if (n->isa != notification_class) foundation_unsupported();
+    size_t old = __atomic_load_n(&n->refs, __ATOMIC_RELAXED);
+    do {
+        if (!old || old >= SIZE_MAX - 1) foundation_unsupported();
+    } while (!__atomic_compare_exchange_n(&n->refs, &old, old + 1, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED));
     return n;
 }
 
@@ -1601,36 +1680,38 @@ struct notice *notice_copy(struct notice *n, const void *sel, const void *zone)
 void notice_release(struct notice *n, const void *sel)
 {
     (void)sel;
-    if (n->isa != notification_class || !n->refs) foundation_unsupported();
-    if (--n->refs) return;
-    struct notice old = *n;
-    *n = (struct notice){0};
-    foundation_send(old.name, "release");
-    if (old.owns_sender) foundation_send(old.sender, "release");
-    foundation_send(old.info, "release");
+    if (n->isa != notification_class) foundation_unsupported();
+    size_t old = __atomic_load_n(&n->refs, __ATOMIC_RELAXED);
+    do {
+        if (!old || old == SIZE_MAX) foundation_unsupported();
+    } while (!__atomic_compare_exchange_n(&n->refs, &old, old == 1 ? SIZE_MAX : old - 1, 1,
+                                          __ATOMIC_ACQ_REL, __ATOMIC_RELAXED));
+    if (old != 1) return;
+    const void *name = n->name, *sender = n->owns_sender ? n->sender : NULL, *info = n->info;
+    n->isa = NULL;
+    __atomic_store_n(&n->refs, 0, __ATOMIC_RELEASE);
+    foundation_send(name, "release");
+    foundation_send(sender, "release");
+    foundation_send(info, "release");
 }
 
 static struct notice *new_notice(struct center_state *s, const void *name, const void *sender, const void *info)
 {
+    state_lock(&s->lock);
     for (size_t i = 0; i < notification_limit; ++i) {
         struct notice *n = s->notices[i];
-        if (n && n->refs) continue;
-        if (!n && !(s->notices[i] = n = (void *)foundation_send(notification_class, alloc_sel))) foundation_unsupported();
-        size_t owns_sender = 0;
-        if (sender) {
-            owns_sender = receiver_types(sender, "retain") != NULL;
-            if (owns_sender != (receiver_types(sender, "release") != NULL)) foundation_unsupported();
-            if (owns_sender) {
-                if (foundation_send(sender, "retain") != (uintptr_t)sender) foundation_unsupported();
-            } else {
-                /* Plain NSObject instances in the launch arena have no release
-                 * method or reclamation. Do not borrow transient stack objects. */
-                if ((uintptr_t)sender - 0x50005000 >= 4096) foundation_unsupported();
-            }
-        }
+        if ((s->reserved & (1u << i)) || (n && __atomic_load_n(&n->refs, __ATOMIC_ACQUIRE))) continue;
+        s->reserved |= 1u << i;
+        state_unlock(&s->lock);
+        if (!n && !(n = (void *)foundation_send(notification_class, alloc_sel))) foundation_unsupported();
+        size_t owns_sender = pin_notification_object(sender);
         if (!(name = (const void *)foundation_send(name, "copyWithZone:", NULL))) foundation_unsupported();
         if (info && foundation_send(info, "retain") != (uintptr_t)info) foundation_unsupported();
+        state_lock(&s->lock);
         *n = (struct notice){notification_class, name, sender, info, 1, owns_sender};
+        s->notices[i] = n;
+        s->reserved &= ~(1u << i);
+        state_unlock(&s->lock);
         return n;
     }
     foundation_unsupported();
@@ -1641,21 +1722,33 @@ void center_post(struct center *c, const void *sel, const void *name, const void
     if (!name) foundation_unsupported();
     struct center_state *s = center_state(c);
     center_retain(c, sel);
-    s->busy = 1;
-    uint64_t ids[observer_limit] = {0};
+    struct observation *snapshot[observer_limit];
+    observation_snapshot(s, snapshot);
     struct notice *n = NULL;
     for (size_t i = 0; i < observer_limit; ++i) {
-        const struct observation *r = &s->registrations[i];
-        if (!r->id || (r->sender && r->sender != sender) || (r->name && !same_name(r->name, name))) continue;
-        ids[i] = r->id;
-        if (!n) n = new_notice(s, name, sender, info);
+        struct observation *r = snapshot[i];
+        if (!r) continue;
+        if ((r->sender && r->sender != sender) || (r->name && !same_name(r->name, name))) {
+            observation_drop(r);
+            snapshot[i] = NULL;
+        } else if (!n) {
+            n = new_notice(s, name, sender, info);
+        }
     }
-    s->busy = 0;
-    /* A callback may remove, recycle a slot, or post again. The outer send
-     * sees only its original registrations that still have the same identity. */
     for (size_t i = 0; i < observer_limit; ++i) {
-        const struct observation *r = &s->registrations[i];
-        if (ids[i] && r->id == ids[i]) foundation_send(r->observer, r->selector, n);
+        struct observation *r = snapshot[i];
+        if (!r) continue;
+        state_lock(&s->lock);
+        int current = s->registrations[i] == r;
+        if (current && ++r->delivering == 0) foundation_unsupported();
+        state_unlock(&s->lock);
+        if (current) {
+            foundation_send(r->observer, r->selector, n);
+            state_lock(&s->lock);
+            --r->delivering;
+            state_unlock(&s->lock);
+        }
+        observation_drop(r);
     }
     if (n) notice_release(n, sel);
     center_release(c, sel);
@@ -1998,31 +2091,70 @@ const void *xml_element_attribute(const struct xml_element *element, const void 
     return NULL;
 }
 
-static const void *xml_copy_field(const struct xml_storage *tree, unsigned offset)
+/* Private, launch-lifetime DOM views, not NSObject allocations. Each of
+ * these exact concrete classes implements its own retain/release. Reserve
+ * the wrappers together in the object arena (the libobjc receiver ABI),
+ * not in the malloc heap. Never call +alloc or an IMP under the arena lock. */
+struct element_view { struct xml_element element; struct name_string name; };
+struct attr_view { struct xml_attribute attr; struct name_string name, value; };
+static struct xml_element *xml_cached_element(struct xml_storage *tree, unsigned index, size_t length)
 {
-    const char *bytes = tree->strings + tree->names_size;
-    size_t end = xml_field_end(bytes, tree->values_size, offset);
-    return end ? copy_string(bytes + offset, end - offset - 1) : NULL;
-}
-
-/* Copy queried nodes into the launch arena; neither the attributes nor their
- * strings borrow bytes from the document, which can be released first. */
-static struct xml_element *xml_make_element(const struct xml_storage *tree, unsigned index, size_t length)
-{
-    struct xml_element *element = (void *)foundation_send(xml_element_class, alloc_sel);
-    if (!element || !(element->name = copy_string(tree->strings + tree->nodes[index].name, length))) return NULL;
-    const void *objects[array_capacity];
-    size_t count = 0;
+    struct xml_element **slot = &tree->elements[index];
+    struct xml_element *element = __atomic_load_n(slot, __ATOMIC_ACQUIRE);
+    if (element) return element;
+    struct field { const char *source; size_t bytes; } fields[2*array_capacity+1];
+    fields[0] = (struct field){tree->strings + tree->nodes[index].name, length+1};
+    size_t used = 1, size = length+1;
+    const char *values = tree->strings + tree->names_size;
     for (unsigned i = 0; i < tree->attr_count; ++i) {
         const struct xml_attr *entry = &tree->attrs[i];
         if (entry->owner != index) continue;
-        if (count == array_capacity) return NULL;
-        struct xml_attribute *attr = (void *)foundation_send(xml_attribute_class, alloc_sel);
-        if (!attr || !(attr->name = xml_copy_field(tree, entry->name)) ||
-            !(attr->value = xml_copy_field(tree, entry->value))) return NULL;
-        objects[count++] = attr;
+        if (used == 2*array_capacity+1) return NULL;
+        for (unsigned j = 0; j < 2; ++j) {
+            unsigned offset = j ? entry->value : entry->name;
+            size_t end = xml_field_end(values, tree->values_size, offset);
+            if (!end) return NULL;
+            fields[used++] = (struct field){values + offset, end - offset};
+            size += end - offset;
+        }
     }
-    if (count && !(element->attributes = array_from_objects(array_class, NULL, objects, count))) return NULL;
+    char *text = guest_malloc(size);
+    if (!text) return __atomic_load_n(slot, __ATOMIC_ACQUIRE);
+    char *p = text;
+    for (size_t i = 0; i < used; ++i) {
+        for (size_t j = 0; j < fields[i].bytes; ++j) p[j] = fields[i].source[j];
+        fields[i].source = p;
+        p += fields[i].bytes;
+    }
+    size_t count = used / 2;
+    size_t need = sizeof(struct element_view) + count*sizeof(struct attr_view) + (count ? sizeof(struct owned_array) : 0);
+    unsigned char *lock = darwin_gcd2_acquire(DARWIN_ARENA_LOCK);
+    element = __atomic_load_n(slot, __ATOMIC_RELAXED);
+    if (!element) {
+        uint32_t *cursor = (void *)0x50005010;
+        unsigned start = cursor[0] ? cursor[0] : 32, end = cursor[1] ? cursor[1] : 4096;
+        if (start < 32 || start > end || end > 4096 || ((start | end) & 15)) foundation_unsupported();
+        if (need <= end - start) {
+            struct element_view *view = (void *)(0x50005000UL + start);
+            __atomic_store_n(cursor, (start + need + 15) & ~15u, __ATOMIC_RELAXED);
+            struct attr_view *attrs = (void *)(view + 1);
+            struct owned_array *array = count ? (void *)(attrs + count) : NULL;
+            if (array) { array->isa = owned_array_class; array->count = count; array->extra_refs = 0; }
+            view->name = (struct name_string){string_class, text};
+            view->element = (struct xml_element){xml_element_class, &view->name, array};
+            for (size_t i = 0; i < count; ++i) {
+                attrs[i].name = (struct name_string){string_class, fields[1+2*i].source};
+                attrs[i].value = (struct name_string){string_class, fields[2+2*i].source};
+                attrs[i].attr = (struct xml_attribute){xml_attribute_class, &attrs[i].name, &attrs[i].value};
+                array->objects[i] = &attrs[i].attr;
+            }
+            element = &view->element;
+            __atomic_store_n(slot, element, __ATOMIC_RELEASE);
+            text = NULL; /* published strings outlive the document */
+        }
+    }
+    darwin_gcd2_release(lock);
+    if (text) ((void (*)(void *))descriptor_api("_free", sizeof "_free"))(text);
     return element;
 }
 
@@ -2059,11 +2191,9 @@ struct owned_array *xml_document_query(const struct xml_document *doc, const voi
     const void *objects[array_capacity];
     size_t count = 0;
     for (unsigned i = 0; i < tree->count; ++i) if (matches & (UINT64_C(1) << i)) {
-        if (!tree->elements[i]) {
-            tree->elements[i] = xml_make_element(tree, i, length);
-            if (!tree->elements[i]) return xml_fail(error, xml_limit);
-        }
-        objects[count++] = tree->elements[i];
+        struct xml_element *element = xml_cached_element(tree, i, length);
+        if (!element) return xml_fail(error, xml_limit);
+        objects[count++] = element;
     }
     struct owned_array *result = array_from_objects(array_class, cmd, objects, count);
     return result ? result : xml_fail(error, xml_limit);
