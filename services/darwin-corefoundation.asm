@@ -5,6 +5,7 @@ section .provider progbits alloc exec nowrite align=16
 extern literal_length, literal_unit, literal_utf8, literal_get_cstring, literal_byte_length
 extern data_create, array_create, retain_cf_slot, release_cf_slot
 extern new_data, mutable_bytes, mutable_copy, mutable_append
+extern get_data_bytes, get_data_length
 extern date_create, date_seconds, date_interval
 extern number_with_bool, number_with_int, number_with_ulong, number_with_double
 extern number_bool, number_int, number_ulong, number_double
@@ -348,25 +349,9 @@ data_ptr:
 dictionary_type:
     mov eax,0x43464d31              ; CFDictionary type ID
     ret
-section .text
-get_data_bytes:
-    call ref_tag
-    cmp eax,CF_DATA_TYPE_ID
-    jne data_invalid
-    lea rax,[rdi+8]
-    cmp dword [rdx+CF_DATA_LEN],CF_DATA_CAP
-    jbe .done
-    mov rax,[rax]                 ; the same field holds the large copy's pointer
-.done:
-    ret
-
-section .provider
 data_len:
-    call ref_tag
-    cmp eax,CF_DATA_TYPE_ID
-    jne data_invalid
-    mov eax,[rdx+CF_DATA_LEN]
-    ret
+    jmp get_data_length
+times 16-($-data_len) db 0          ; preserve following exported entry offsets
 array_count:
     call cf_slot_tag
     cmp eax,CF_ARRAY_TYPE_ID

@@ -51,7 +51,7 @@ static uint8_t *data_alloc(size_t length)
 extern const char data_class[] __attribute__((visibility("hidden")));
 extern const char mutable_data_class[] __attribute__((visibility("hidden")));
 extern void literal_unsupported(void) __attribute__((noreturn));
-extern uint8_t *data_ptr(const struct inline_data *);
+enum { max_data_bytes = 3840 }; /* maximum libSystem heap run, also checked by ref_tag */
 
 struct inline_data *new_data(const void *cls, const uint8_t *bytes, size_t length)
 {
@@ -87,47 +87,106 @@ void data_free(void *bytes)
     deallocate(bytes);
 }
 
+static struct slot *data_slot_locked(const struct inline_data *data)
+{
+    struct slot *s = (void *)((uintptr_t)data - offsetof(struct slot, data));
+    return live_slot(s, data_tag) && (unsigned)s->length <= max_data_bytes ? s : NULL;
+}
+
+static uint8_t *data_storage(struct slot *s)
+{
+    return (unsigned)s->length > sizeof s->data.bytes ? s->data.heap : s->data.bytes;
+}
+
+/* CF and Objective-C use these same getters. The returned pointer is borrowed:
+ * only the choice of current storage is protected, not its use after return. */
+uint8_t *get_data_bytes(const struct inline_data *data)
+{
+    lock_slots();
+    struct slot *s = data_slot_locked(data);
+    uint8_t *result = s ? data_storage(s) : NULL;
+    unlock_slots();
+    return result;
+}
+
+long get_data_length(const struct inline_data *data)
+{
+    lock_slots();
+    struct slot *s = data_slot_locked(data);
+    long result = s ? s->length : 0;
+    unlock_slots();
+    return result;
+}
+
+static struct slot *lock_mutable(const struct inline_data *data)
+{
+    lock_slots();
+    struct slot *s = data_slot_locked(data);
+    if (s && data->isa == mutable_data_class) return s;
+    unlock_slots();
+    literal_unsupported();
+}
+
 uint8_t *mutable_bytes(const struct inline_data *data)
 {
-    uint8_t *bytes = data_ptr(data); /* validates the live slot, tag and length */
-    if (!bytes || data->isa != mutable_data_class) literal_unsupported();
-    return bytes;
+    uint8_t *result = data_storage(lock_mutable(data));
+    unlock_slots();
+    return result;
 }
 
-static struct slot *data_owner(struct inline_data *data)
+struct inline_data *mutable_copy(const struct inline_data *data)
 {
-    return (struct slot *)((uintptr_t)data - offsetof(struct slot, data));
-}
-
-struct inline_data *mutable_copy(struct inline_data *data)
-{
-    const uint8_t *bytes = mutable_bytes(data);
-    return new_data(data_class, bytes, data_owner(data)->length);
+    struct slot *s = lock_mutable(data);
+    size_t n = s->length;
+    uint8_t snapshot[n ? n : 1]; /* bounded by data_slot_locked; no allocator call under lock */
+    const uint8_t *bytes = data_storage(s);
+    for (size_t i = 0; i < n; ++i) snapshot[i] = bytes[i];
+    unlock_slots();
+    return new_data(data_class, snapshot, n);
 }
 
 void mutable_append(struct inline_data *data, const void *sel, const uint8_t *src, size_t n)
 {
     (void)sel;
-    uint8_t *old = mutable_bytes(data);
-    struct slot *s = data_owner(data);
+    struct slot *s = lock_mutable(data);
     size_t length = s->length;
-    if (!n) return;
-    if (!src || n > INT32_MAX - length) literal_unsupported();
-    size_t total = length + n;
-    uint8_t *dest = old;
-    if (total > sizeof data->bytes) {
-        dest = data_alloc(total);
-        if (!dest) literal_unsupported(); /* void method: cannot return a partial append */
+    if (!n) { unlock_slots(); return; }
+    uintptr_t start = (uintptr_t)src, end;
+    if (!src || __builtin_add_overflow(start, n, &end)) goto invalid;
+    uint8_t *old = data_storage(s);
+    uintptr_t base = (uintptr_t)old, offset = start - base;
+    int self = offset < length && n <= length - offset;
+    if (!self && ((start < base + length && end > base) ||
+                  (start < (uintptr_t)(s + 1) && end > (uintptr_t)s))) goto invalid;
+
+    uint8_t *dest;
+    for (;;) {
+        if (n > max_data_bytes - length) goto invalid;
+        if (length + n <= sizeof data->bytes) { dest = old; break; }
+        unlock_slots();
+        dest = data_alloc(length + n);
+        if (!dest) literal_unsupported(); /* a void method cannot return a partial append */
+        lock_slots(); /* caller owns the receiver; another writer may have grown it */
+        if ((size_t)s->length == length) break;
+        unlock_slots();
+        data_free(dest);
+        lock_slots();
+        length = s->length;
+        old = data_storage(s);
+    }
+    if (self) src = old + offset;
+    if (dest != old)
         for (size_t i = 0; i < length; ++i) dest[i] = old[i];
-    }
-    /* src may be a slice of this object: finish copying before replacing
-     * the inline union or freeing the old heap allocation. */
     for (size_t i = 0; i < n; ++i) dest[length + i] = src[i];
-    if (dest != old) {
-        if (length > sizeof data->bytes) data_free(old);
-        data->heap = dest;
-    }
-    s->length = (int32_t)total;
+    if (dest != old) data->heap = dest;
+    /* ref_tag reads this aligned word independently of the backing pointer. */
+    __atomic_store_n(&s->length, (int32_t)(length + n), __ATOMIC_RELAXED);
+    unlock_slots();
+    if (length > sizeof data->bytes) data_free(old);
+    return;
+invalid:
+    unlock_slots();
+    literal_unsupported();
 }
 
 struct array_callbacks { long version; void (*retain)(void), (*release)(void), (*describe)(void), (*equal)(void); };

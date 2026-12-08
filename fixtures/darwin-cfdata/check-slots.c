@@ -5,10 +5,13 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <sched.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include "../../services/darwin-libsystem-lookup.h"
 
@@ -88,16 +91,21 @@ static void *convert(void *arg) {
     return NULL;
 }
 
-static void check_cache(void) {
-    struct method { const char *name, *types; const unsigned char *(*imp)(const void *, const char *); };
+static void *method(const void *const *cls, const char *name) {
+    struct method { const char *name, *types; void *imp; };
     struct list { uint32_t stride, count; struct method row[]; };
-    const void *const *cls = CF(__CFConstantStringClassReference);
     assert(cls);
     const struct list *list = ((const struct list *const *)cls[4])[4];
     assert(list->stride == sizeof(struct method));
     for (unsigned i = 0; i < list->count; ++i)
-        if (!strcmp(list->row[i].name, "UTF8String")) utf8 = list->row[i].imp;
-    assert(utf8);
+        if (!strcmp(list->row[i].name, name)) return list->row[i].imp;
+    assert(!"missing provider method");
+    return NULL;
+}
+
+static void check_cache(void) {
+    const void *const *cls = CF(__CFConstantStringClassReference);
+    utf8 = method(cls, "UTF8String");
     uint16_t units[2][640];
     for (unsigned i = 0; i < 2; ++i) {
         for (unsigned j = 0; j < 640; ++j) units[i][j] = 0x20ac + i;
@@ -119,6 +127,110 @@ static void check_cache(void) {
         }
     }
     assert(!pthread_join(a,NULL) && !pthread_join(b,NULL));
+}
+
+enum { data_rounds = 128, records = 48 };
+static void *mutable;
+static void (*append)(void *, const char *, const uint8_t *, size_t);
+static long (*length)(void *), (*ns_length)(void *, const char *);
+static const uint8_t *(*bytes)(void *), *(*ns_bytes)(void *, const char *);
+
+static void *append_records(void *id) {
+    for (int round = 0; round < data_rounds; ++round) {
+        sync_threads();
+        assert(retain(mutable) == mutable);
+        for (unsigned i = 0; i < records; ++i) {
+            const uint8_t record[] = {(uintptr_t)id, i};
+            append(mutable, "appendBytes:length:", record, sizeof record);
+        }
+        release(mutable);
+        sync_threads();
+    }
+    return NULL;
+}
+
+/* Only dereference borrowed storage on a snapshot or after both writers park. */
+static void check_prefix(void *object, int complete) {
+    long n = length(object);
+    assert(n >= 0 && n <= records * 4 && !(n % 2) && ns_length(object, "length") == n);
+    unsigned count[2] = {0, 0};
+    const uint8_t *p = bytes(object);
+    assert(p && p == ns_bytes(object, "bytes"));
+    for (long i = 0; i < n; i += 2) {
+        assert(p[i] < 2 && count[p[i]] < records);
+        assert(p[i+1] == count[p[i]]++);
+    }
+    if (complete) assert(count[0] == records && count[1] == records);
+}
+
+static void check_mutable_data(void) {
+    const void *const *ns = CF(OBJC_CLASS_$_NSData), *const *cls = CF(OBJC_CLASS_$_NSMutableData);
+    assert(cls && ns);
+    void *(*create)(const void *, const char *) = method(ns[0], "data");
+    void *(*copy)(void *, const char *, void *) = method(cls, "copyWithZone:");
+    uint8_t *(*writable)(void *, const char *) = method(cls, "mutableBytes");
+    append = method(cls, "appendBytes:length:");
+    ns_bytes = method(ns, "bytes"); ns_length = method(ns, "length");
+    length = CF(CFDataGetLength); bytes = CF(CFDataGetBytePtr);
+    assert(length && bytes);
+
+    pthread_t a, b;
+    assert(!pthread_create(&a, NULL, append_records, NULL) && !pthread_create(&b, NULL, append_records, (void *)1));
+    for (int round = 0; round < data_rounds; ++round) {
+        uint8_t prefix[records * 4];
+        size_t saved = 0;
+        assert((mutable = create(cls, "data")));
+        sync_threads();
+        for (unsigned i = 0; i < records; ++i) {
+            long before = length(mutable);
+            void *snap = copy(mutable, "copyWithZone:", NULL);
+            assert(snap && *(const void **)snap == ns);
+            check_prefix(snap, 0);
+            assert(before <= length(snap) && length(snap) <= ns_length(mutable, "length"));
+            assert((size_t)length(snap) >= saved && !memcmp(prefix, bytes(snap), saved));
+            saved = length(snap);
+            memcpy(prefix, bytes(snap), saved);
+            assert(bytes(mutable) && writable(mutable, "mutableBytes")); /* no dereference */
+            release(snap);
+        }
+        sync_threads();
+        check_prefix(mutable, 1);
+        assert(!memcmp(prefix, bytes(mutable), saved));
+        void *snap = copy(mutable, "copyWithZone:", NULL);
+        release(mutable);
+        check_prefix(snap, 1);
+        release(snap);
+    }
+    assert(!pthread_join(a, NULL) && !pthread_join(b, NULL));
+
+    mutable = create(cls, "data");
+    uint8_t expected[54];
+    for (unsigned i = 0; i < 18; ++i) expected[i] = i;
+    append(mutable, "appendBytes:length:", expected, 18);
+    size_t n = 18;
+    const size_t chunks[] = {8, 12, 16}; /* inline -> inline, inline -> heap, heap -> heap */
+    for (unsigned i = 0; i < 3; ++i) {
+        memcpy(expected + n, expected + 2, chunks[i]);
+        append(mutable, "appendBytes:length:", bytes(mutable) + 2, chunks[i]);
+        n += chunks[i];
+        assert(length(mutable) == (long)n && !memcmp(bytes(mutable), expected, n));
+    }
+    pid_t pid = fork();
+    assert(pid >= 0);
+    if (!pid) {
+        assert(!setrlimit(RLIMIT_CORE, &(struct rlimit){0, 0}));
+        append(mutable, "appendBytes:length:", bytes(mutable) + n - 1, 2);
+        _exit(0);
+    }
+    int status;
+    /* Space's exit(127) syscall is unknown to Linux; its following ud2 must fire. */
+    assert(waitpid(pid, &status, 0) == pid && WIFSIGNALED(status) && WTERMSIG(status) == SIGILL);
+    release(mutable);
+    uint8_t whole_heap[3840] = {0};
+    void *reused = data(NULL, whole_heap, sizeof whole_heap);
+    assert(reused && length(reused) == sizeof whole_heap);
+    release(reused);
+    puts("PASS: concurrent append and immutable prefixes, stopped-writer bridge reads, self-slices and partial-overlap refusal");
 }
 
 int main(int argc, char **argv) {
@@ -161,6 +273,7 @@ int main(int argc, char **argv) {
     release(held);
     assert(!refs(pool));
 
+    check_mutable_data();
     assert(!pthread_create(&a, NULL, allocate_batch, NULL) && !pthread_create(&b, NULL, allocate_batch, &held));
     for (int round = 0; round < 128; ++round) {
         void *r, *s;

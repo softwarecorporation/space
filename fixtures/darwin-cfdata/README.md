@@ -67,8 +67,26 @@ cold cache. Both 1,921-byte strings fit. Previously the two callers could
 receive the same storage; the test checks both saved byte sequences and
 pointer identities across 256 fresh caches. Published bytes last until exit.
 
-These checks do not admit CoreFoundation or Security to a Space worker.
-Mutable data, stream state, concurrent edits of a single Security transform graph,
-and the lifetime of borrowed values during concurrent mutation are not
-covered by this guarantee. A caller still needs an owned or otherwise live
-reference; a slot address has no generation number after reuse.
+## Mutable data across callers
+
+In each of 128 rounds two pthreads append numbered records to one retained
+`NSMutableData` while a third reads lengths and takes immutable copies. Each
+copy must be an exact prefix of the final data, with no missing, duplicated
+or torn records. The last copy remains valid after the source's final release.
+Serial self-appends cover inline storage, inline-to-heap growth and heap
+replacement. A source range that only partly overlaps the receiver's bytes
+is refused, not read past the end. In Space the existing
+[SDK fixture](../darwin-mutable-data/) exercises both bridges and copy isolation
+through real Objective-C message dispatch; it does not start a worker.
+
+`bytes`, `mutableBytes` and `CFDataGetBytePtr` return **borrowed** pointers.
+Callers must keep the object live and exclude resizing while using a pointer,
+including when passing it to an append or to `CFDataCreate`. Writers through
+`mutableBytes` must also exclude concurrent byte reads, copies and writes.
+A length read and a later pointer read are not a transaction; take an immutable
+copy for a stable view. Allocation still uses the shared 3,840-byte heap:
+growth needs room for old and new storage, and a void append fails closed if
+it cannot allocate. A slot address has no generation number after reuse.
+
+These checks do not admit CoreFoundation or Security to a Space worker or
+establish safety for stream state or concurrent edits to a Security transform.
