@@ -607,6 +607,9 @@ for bit, name in [(2, 'name-slots'), (64, 'cfr2'), (128, 'signature'), (512, 'nu
     (out / f'objc-no-{name}.bin').write_bytes(objc)
 objc = bytearray((out / 'libobjc.bin').read_bytes())
 (out / 'objc-header-only.bin').write_bytes(objc[:4096])
+wrong_size = objc.copy()
+struct.pack_into('<I', wrong_size, 4088, len(objc) + 4096)
+(out / 'objc-wrong-size.bin').write_bytes(wrong_size)
 struct.pack_into('<I', objc, 4092, struct.unpack_from('<I', objc, 4092)[0] & ~4096)
 (out / 'objc-unmarked-body.bin').write_bytes(objc)
 foundation = bytearray((out / 'foundation.bin').read_bytes())
@@ -619,7 +622,7 @@ for row in range(16, 16 + 8 * struct.unpack_from('<I', foundation, 12)[0], 8):
 else:
     raise AssertionError('missing NSException class export')
 PY
-for objc in "$BUILD_DIR"/objc-{header-only,unmarked-body}.bin; do
+for objc in "$BUILD_DIR"/objc-{header-only,unmarked-body,wrong-size}.bin; do
   if python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/linked.bin" "24:$objc" 2>"$BUILD_DIR/objc-error.log"; then exit 1; fi
   grep -qxF "wrong libobjc image size: $objc" "$BUILD_DIR/objc-error.log"
 done
@@ -1142,12 +1145,21 @@ grep -qxF 'NSObject construction and identity: PASS' "$SERIAL_LOG"
 echo 'PASS: NSObject construction, class identity, separate ivars, allocation exhaustion and relaunch'
 
 run_linked add-method "$SPACE_DIR/fixtures/darwin-add-method/add-method.macho" \
-  'darwinrun add\ndarwinrun add bounded\ndarwinrun add noncode\ndarwinrun add\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+  'darwinrun add\ndarwinrun add bounded\ndarwinrun add noncode\ndarwinrun add replace\ndarwinrun add replace-noncode\ndarwinrun add set-noncode\ndarwinrun add strong\ndarwinrun add\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
 added=('space> darwinrun add' 'class_addMethod dispatch: PASS' 'darwin: process exit 0')
 sed -n '/^space> darwinrun add$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   "${added[@]}" 'space> darwinrun add bounded' 'class_addMethod capacity: PASS' 'darwin: process exit 0' \
-  'space> darwinrun add noncode' 'darwin: process exit 127' "${added[@]}" 'space> halt')
-echo 'PASS: added instance and class methods dispatch, duplicates and overflow preserve entries, and data IMPs are refused'
+  'space> darwinrun add noncode' 'darwin: process exit 127' \
+  'space> darwinrun add replace' 'method replacement: PASS' 'darwin: process exit 0' \
+  'space> darwinrun add replace-noncode' 'darwin: process exit 127' \
+  'space> darwinrun add set-noncode' 'darwin: process exit 127' \
+  'space> darwinrun add strong' 'objc_storeStrong ordering: PASS' 'darwin: process exit 0' "${added[@]}" 'space> halt')
+echo 'PASS: added and replaced methods dispatch, data IMPs are refused, and strong stores retain before replacing'
+
+run_linked class-reflection "$SPACE_DIR/fixtures/darwin-class-reflection/class-reflection.macho" \
+  'darwinrun reflect\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+sed -n '/^space> darwinrun reflect$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun reflect' 'class reflection: PASS' 'darwin: process exit 0' 'space> halt')
 
 run_linked add-property "$SPACE_DIR/fixtures/darwin-add-property/add-property.macho" \
   'darwinrun add-property\ndarwinrun add-property bounded\ndarwinrun add-property\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"

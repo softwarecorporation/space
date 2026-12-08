@@ -215,3 +215,135 @@ Protocol **guest_copy_protocols(void *cls, unsigned *count) {
     if (count) *count = n;
     return result;
 }
+
+typedef struct {
+    const int32_t *offset;
+    const char *name, *type;
+    uint32_t alignment, size;
+} Ivar;
+typedef struct { uint32_t stride, count; Ivar rows[]; } IvarList;
+typedef struct {
+    uint32_t flags, start, size, reserved;
+    const char *layout, *name;
+    const void *methods, *protocols;
+    const IvarList *ivars;
+    const char *weak_layout;
+} ClassRO;
+extern const ClassRO *class_metadata(void *cls);
+
+size_t instance_size(void *cls) {
+    return cls ? ((size_t)class_metadata(cls)->size + 7) & ~(size_t)7 : 0;
+}
+
+int is_meta(void *cls) { return cls && (class_metadata(cls)->flags & 1); }
+
+const char *ivar_layout(void *cls) {
+    if (!cls) return NULL;
+    const ClassRO *ro = class_metadata(cls);
+    if ((ro->flags & 1) || !ro->layout) return NULL;
+    length(ro->layout, image_bytes(ro->layout));
+    return ro->layout;
+}
+
+const Ivar *ivar_lookup(void *cls, const char *name) {
+    if (!cls || !name) return NULL;
+    size_t len = length(name, readable(name));
+    for (unsigned depth = 0; cls; cls = superclass(cls)) {
+        if (++depth > 64) unsupported();
+        const IvarList *list = class_metadata(cls)->ivars;
+        if (!list) continue;
+        size_t span = image_bytes(list);
+        if ((uintptr_t)list % 8 || span < sizeof(*list) || list->stride != sizeof(Ivar) ||
+            list->count > (span - sizeof(*list)) / sizeof(Ivar)) unsupported();
+        for (unsigned i = 0; i < list->count; ++i) {
+            const Ivar *v = &list->rows[i];
+            if (v->name && matches(v->name, image_bytes(v->name), name, len)) return v;
+        }
+    }
+    return NULL;
+}
+
+const char *ivar_name(const Ivar *v) {
+    if (!v) return NULL;
+    if ((uintptr_t)v % 8 || image_bytes(v) < sizeof(*v)) unsupported();
+    if (v->name) length(v->name, image_bytes(v->name));
+    return v->name;
+}
+
+ptrdiff_t ivar_offset(const Ivar *v) {
+    if (!v) return 0;
+    if ((uintptr_t)v % 8 || image_bytes(v) < sizeof(*v) || (uintptr_t)v->offset % 4 ||
+        image_bytes(v->offset) < sizeof(*v->offset)) unsupported();
+    return *v->offset;
+}
+
+extern void *msg_send(void *receiver, const char *selector);
+/* The flat provider has no GOT; these selector bytes have local binding. */
+extern __attribute__((visibility("hidden"))) const char class_retain_sel[], class_release_sel[];
+extern void *instance_method(void *cls, const char *selector);
+const char dealloc_sel[] = "dealloc";
+
+/* The loader clears this private RW/NX page between synchronous activations.
+ * Only root_alloc gives an aligned arena address a count; arena metadata,
+ * framework singletons and interior pointers are never owned instances. */
+#define ROOT_COUNTS ((uint32_t *)0x50172000UL)
+#define DISPOSING (UINT32_MAX - 1)
+#define DISPOSED UINT32_MAX
+
+static uint32_t *root_count(void *self) {
+    uintptr_t off = (uintptr_t)self - ARENA;
+    if (off < 32 || off >= 4096 || off % 16) unsupported();
+    return &ROOT_COUNTS[off / 16];
+}
+
+void *root_alloc(void *cls) {
+    const ClassRO *ro = class_metadata(cls);
+    if ((ro->flags & 1) || ro->size < sizeof(void *) || ro->size < ro->start) unsupported();
+    void **self = objc_arena_alloc(ro->size);
+    if (!self) return NULL;
+    uint32_t *count = root_count(self);
+    if (*count) unsupported();
+    for (unsigned i = sizeof(*self); i < ro->size; ++i) ((char *)self)[i] = 0;
+    *self = cls;
+    *count = 1;
+    return self;
+}
+
+void *root_retain(void *self) {
+    uint32_t *count = root_count(self);
+    if (!*count || *count >= DISPOSING - 1) unsupported();
+    ++*count;
+    return self;
+}
+
+void root_release(void *self) {
+    uint32_t *count = root_count(self);
+    if (!*count || *count >= DISPOSING) unsupported();
+    if (--*count) return;
+    *count = DISPOSING;
+    msg_send(self, dealloc_sel);
+    if (*count != DISPOSED) unsupported(); /* override did not reach NSObject */
+}
+
+void root_dealloc(void **self) {
+    uint32_t *count = root_count(self);
+    if (*count != DISPOSING) unsupported();
+    if (instance_method(*self, ".cxx_destruct")) unsupported();
+    unsigned depth = 0;
+    for (void *cls = *self; cls; cls = superclass(cls)) {
+        if (++depth > 64) unsupported();
+        const ClassRO *ro = class_metadata(cls);
+        /* No C++ structors or runtime-managed strong/weak ivar teardown. */
+        if ((ro->flags & (4 | 256)) || ro->layout || ro->weak_layout) unsupported();
+    }
+    *self = NULL; /* ordinary sends now refuse the isa; never recycle the address */
+    *count = DISPOSED;
+}
+
+void store_strong(void **location, void *value) {
+    void *old = *location;
+    if (old == value) return;
+    msg_send(value, class_retain_sel);
+    *location = value;
+    msg_send(old, class_release_sel);
+}

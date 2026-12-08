@@ -11,6 +11,7 @@ const DARWIN-APP-BASE = 0x100000000
 const DARWIN-APP-SPAN = 0x2000000
 const DARWIN-LIB-VA = 0x50000000
 const DARWIN-RUNE-VA = 0x50121000
+const DARWIN-OBJC-COUNTS-VA = 0x50172000 // after all 15 reserved libobjc RX body pages
 const DARWIN-PATH-VA = 0x4ffff000 // read-only page immediately before libSystem
 const DARWIN-COREGRAPHICS = 1
 const DARWIN-FOUNDATION = 2
@@ -48,13 +49,16 @@ var darwin-library-va: [Int] = [
   0x50000000, 0x50001000, 0x50002000, 0x50003000, 0x50004000, 0x50005000,
   0x50006000, 0x500d0000, 0x50008000, 0x50009000, 0x5000a000, 0x5000b000,
   0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000, 0x500be000, 0x500bf000, 0x500c0000, 0x50100000, 0x50123000]
-var darwin-library-pages: [Int] = [3,1,16,2,16,0,1,16,0,1,0,1,64,1,1,16,64,16,16,1,1,16,32,64]
+var darwin-library-pages: [Int] = [3,1,16,16,16,0,1,16,0,1,0,1,64,1,1,16,64,16,16,1,1,16,32,64]
 
 fn darwin-provider-body-va(idx: Int) -> Int {
   // Keep the adjacent Foundation, libobjc, AppKit and private instance pages intact.
   if idx == 0 { return DARWIN-RUNE-VA + 4096 }
   if idx == DARWIN-FOUNDATION { return 0x500e0000 }
-  if idx == DARWIN-LIBOBJC { return 0x50120000 }
+  if idx == DARWIN-LIBOBJC {
+    if load32(darwin-provider-rows + idx * 16 + 12) > 8192 { return 0x50163000 }
+    return 0x50120000
+  }
   if idx == DARWIN-APPKIT { return 0x500f0000 }
   return darwin-library-va[idx] + 4096
 }
@@ -256,7 +260,13 @@ fn darwin-load-provider(idx: Int) -> Int {
   }
   if idx == DARWIN-LIBOBJC {
     let required = 4096
-    if (load32(page + 4092) & DARWIN-OBJC-EHTYPE) != 0 { required = 8192 }
+    let features = load32(page + 4092)
+    if (features & DARWIN-OBJC-EHTYPE) != 0 { required = 8192 }
+    if (features & 8192) != 0 {
+      if required != 8192 { return 0 }
+      required = load32(page + 4088)
+      if required < 12288 { return 0 }
+    }
     if size != required { return 0 }
   }
   if idx == DARWIN-FOUNDATION {
@@ -607,7 +617,7 @@ fn darwin-release-pages(mapped: Int, pages: Int, base: Int, count: Int) -> void 
 fn darwin-app-finish(mapped: Int) -> void {
   darwin-release-pages(mapped, darwin-app-pages, DARWIN-APP-BASE, 8192)
   if darwin-dylib-ordinal != 0 { darwin-release-pages(mapped, darwin-dylib-pages, DARWIN-DYLIB-VA, DARWIN-DYLIB-LIMIT / 4096) }
-  cpu-mem-fill64(darwin-app-stack, 0, (darwin-private-bytes + darwin-xml-private-bytes) / 8)
+  cpu-mem-fill64(darwin-app-stack, 0, darwin-private-size() / 8)
   store64(darwin-app-path + 4080, 0)
   let rx = load64(darwin-app-path + 4088)
   for idx in 0..DARWIN-PROVIDER-COUNT {
@@ -621,6 +631,12 @@ fn darwin-map-library-data(domain: Int, idx: Int, owners: Int) -> void {
   let page = frame-alloc()
   store64(darwin-provider-rows + idx * 16, page)
   domain-map-user-data(domain, DARWIN-LIB-VA + idx * 4096, page)
+}
+
+fn darwin-private-size() -> Int {
+  let bytes = darwin-private-bytes + darwin-xml-private-bytes
+  if load32(darwin-provider-rows + DARWIN-LIBOBJC * 16 + 12) > 8192 { return bytes + 4096 }
+  return bytes
 }
 
 fn darwin-linked-command(port: Int, args: Int) -> void {
@@ -642,7 +658,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   let count = load64(darwin-app-plan)
   // frame-alloc panics on exhaustion. Budget rounded payloads plus an upper
   // bound for the domain, stack, indices and page tables before allocating.
-  let private-size = darwin-private-bytes + darwin-xml-private-bytes
+  let private-size = darwin-private-size()
   let needed = 0x42000 + private-size - DARWIN-PRIVATE-SIZE + darwin-dylib-size
   for i in 0..count {
     needed = needed + ((load64(darwin-app-plan + 40 + i * 32) + 4095) & -4096)
@@ -674,6 +690,9 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
     domain-map-user-readonly(domain, DARWIN-PATH-VA, darwin-app-path)
     for i in 0..(darwin-private-bytes / 4096) { domain-map-user-data(domain, DARWIN-STACK-VA + i * 4096, darwin-app-stack + i * 4096) }
     for i in 0..(darwin-xml-private-bytes / 4096) { domain-map-user-data(domain, DARWIN-XML-HEAP-VA + i * 4096, darwin-app-stack + darwin-private-bytes + i * 4096) }
+    if private-size > darwin-private-bytes + darwin-xml-private-bytes {
+      domain-map-user-data(domain, DARWIN-OBJC-COUNTS-VA, darwin-app-stack + private-size - 4096)
+    }
     for idx in 0..DARWIN-PROVIDER-COUNT {
       let row = darwin-provider-rows + idx * 16
       let page = load64(row)

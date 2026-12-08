@@ -5,6 +5,9 @@ default rel
 section .provider progbits alloc exec nowrite align=16
 extern guest_add_property, guest_get_property, guest_property_name, guest_property_attrs
 extern guest_add_protocol, guest_conforms, guest_copy_protocols
+extern instance_size, ivar_lookup, ivar_layout, is_meta, ivar_name, ivar_offset
+extern store_strong
+global msg_send, class_retain_sel, class_release_sel
 global unsupported, superclass, protocol_name
 db 'SPDYLIB1'
 dd framework_start-$$, (exports_end-exports)/8
@@ -24,6 +27,13 @@ dd stret_name-$$, msg_send_stret-$$, super_stret_name-$$, msg_send_super2_stret-
 dd get_protocol_export-$$, lookup_protocol-$$, protocol_name_export-$$, protocol_name-$$
 dd add_protocol_export-$$, add_protocol_entry-$$, conforms_export-$$, conforms_entry-$$
 dd copy_protocols_export-$$, copy_protocols_entry-$$
+dd instance_method_export-$$, instance_method-$$, responds_export-$$, class_responds-$$
+dd instance_size_export-$$, size_entry-$$, variable_export-$$, variable_entry-$$
+dd layout_export-$$, layout_entry-$$, is_meta_export-$$, meta_entry-$$
+dd ivar_name_export-$$, ivar_name_entry-$$, ivar_offset_export-$$, offset_entry-$$
+dd strong_export-$$, strong_entry-$$
+dd replace_name-$$, replace_entry-$$, set_imp_name-$$, set_imp_entry-$$
+dd types_name-$$, types_entry-$$
 dd mutation_name-$$, unsupported-$$
 dd eh_id_name-$$, eh_id-$$, eh_vtable_name-$$, eh_vtable-$$
 exports_end:
@@ -40,6 +50,25 @@ copy_protocols_export: db '_class_copyProtocolList',0
 add_protocol_entry: jmp guest_add_protocol
 conforms_entry: jmp guest_conforms
 copy_protocols_entry: jmp guest_copy_protocols
+instance_method_export: db '_class_getInstanceMethod',0
+responds_export: db '_class_respondsToSelector',0
+instance_size_export: db '_class_getInstanceSize',0
+variable_export: db '_class_getInstanceVariable',0
+layout_export: db '_class_getIvarLayout',0
+is_meta_export: db '_class_isMetaClass',0
+ivar_name_export: db '_ivar_getName',0
+ivar_offset_export: db '_ivar_getOffset',0
+size_entry: jmp instance_size
+variable_entry: jmp ivar_lookup
+layout_entry: jmp ivar_layout
+meta_entry: jmp is_meta
+ivar_name_entry: jmp ivar_name
+offset_entry: jmp ivar_offset
+strong_export: db '_objc_storeStrong',0
+strong_entry: jmp store_strong
+replace_entry: jmp replace_method
+set_imp_entry: jmp set_imp
+types_entry: jmp handle_types
 send_name:   db '_objc_msgSend',0
 stret_name:  db '_objc_msgSend_stret',0
 super_stret_name: db '_objc_msgSendSuper2_stret',0
@@ -262,9 +291,144 @@ match_method:
     test r11b,4                 ; only jump into executable guest memory
     jz unsupported
     mov r11,rax
+    call overlay_slot
+    jnz .original
+    mov rax,[rcx+24]
+    jmp added_imp
+.original:
     ret
 .absent:
     xor r11d,r11d
+    ret
+
+; Find a replacement for static Method R13 without changing the handle. ZF
+; indicates a hit; on a miss RCX is the free row or ADDED_END.
+overlay_slot:
+    lea r10,[r13+1]
+    mov ecx,ADDED_BEGIN
+.scan:
+    cmp [rcx],r10
+    je .done
+    cmp qword [rcx],0
+    je .miss
+    add ecx,32
+    cmp ecx,ADDED_END
+    jb .scan
+.miss:
+    test ecx,ecx
+.done:
+    ret
+
+; Validate the complete method record before reading its type or original IMP.
+handle_span:
+    test dil,7
+    jnz unsupported
+    cmp rdi,ADDED_BEGIN+8
+    jb .static
+    cmp rdi,ADDED_END
+    jae .static
+    lea rax,[rdi-8]
+    test al,31
+    jnz unsupported
+    cmp qword [rax],0
+    je unsupported
+    test byte [rax],1
+    jnz unsupported
+    ret
+.static:
+    mov rax,rdi
+    call image_span
+    cmp rcx,24
+    jb unsupported
+    ret
+
+handle_types:
+    test rdi,rdi
+    jz nil_result
+    call handle_span
+    mov rax,[rdi+8]
+    jmp name_length
+
+replace_method:
+    test rdi,rdi
+    jz nil_result
+    test rsi,rsi
+    jz nil_result
+    test rdx,rdx
+    jz nil_result
+    push rbx
+    push r12
+    push r13
+    push r14
+    push rcx
+    push rdx
+    push rsi
+    mov r12,rdi
+    call require_registered
+    pop rsi
+    mov rax,rsi
+    call name_length
+    mov ebx,r10d
+    call direct_method
+    mov rdi,r13
+    mov rax,r12
+    pop rdx
+    pop rcx
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    test r11,r11
+    jz .add
+    mov rsi,rdx
+    jmp set_imp
+.add:
+    mov rdi,rax
+    call add_method
+    test eax,eax
+    jz unsupported              ; no return value distinguishes capacity from success
+    jmp nil_result
+
+set_imp:
+    test rdi,rdi
+    jz nil_result
+    test rsi,rsi
+    jz nil_result
+    call handle_span
+    mov rax,rsi
+    call added_imp
+    cmp rdi,ADDED_BEGIN
+    jb .static
+    cmp rdi,ADDED_END
+    jae .static
+    mov rax,[rdi+16]
+    call added_imp
+    mov [rdi+16],rsi
+    ret
+.static:
+    push r13
+    mov r13,rdi
+    call overlay_slot
+    jz .existing
+    cmp ecx,ADDED_END
+    je unsupported
+    push rcx
+    mov rax,[rdi+16]
+    call image_span
+    test r11b,4
+    jz unsupported
+    pop rcx
+    lea r10,[rdi+1]
+    mov [rcx],r10
+    jmp .store
+.existing:
+    push rcx
+    mov rax,[rcx+24]
+    call added_imp
+    pop rcx
+.store:
+    mov [rcx+24],rsi
+    pop r13
     ret
 
 ; Six (Class, method_t) rows in the cleared launch stack, after the largest
@@ -424,7 +588,6 @@ class_ro_data:
 
 ; Input RAX: guest metadata or code VA. Output RCX: readable bytes
 ; remaining, R11D: permissions. Never follow a pointer into a library hole.
-section .provider
 image_span:
     cmp rax,LIB_BASE
     jb unsupported
@@ -437,6 +600,13 @@ image_span:
     cmp rax,r11
     jae .bundled
 .provider:
+    cmp rax,0x50163000
+    jb .other_bodies
+    mov ecx,[abs 0x50003ff8]   ; this provider's loader-checked sized format
+    add rcx,0x50163000-4096
+    sub rcx,rax
+    ja .rx
+.other_bodies:
     ; Three loader-published [begin,end) pairs. Unused pairs are zero.
     mov r11d,BODY_BEGIN-16
 .body:
@@ -530,6 +700,7 @@ name_length:
     je unsupported
     ret
 
+section .provider
 unsupported:
     mov edi,127
     mov eax,0x2000001           ; Darwin Unix exit; no forwarding or fake result
@@ -541,6 +712,10 @@ unsupported:
 %include "darwin-objc-load.inc"
 %include "darwin-objc-category.inc"
 
+replace_name: db '_class_replaceMethod',0
+set_imp_name: db '_method_setImplementation',0
+types_name: db '_method_getTypeEncoding',0
+section .text
 cf_receiver_span:
     ; Only the public isa of a live bridged object, never its reference count.
     lea rcx,[rax-0x50008010]
@@ -573,6 +748,7 @@ cf_receiver_span:
 
 ; Itanium type_info address point (two words past the exported symbol).
 ; libc++abi calls slot four to match an Objective-C exception object.
+section .provider
 times (DARWIN_EH_ADDRESS_POINT-16-0x50003000)-($-$$) db 0
 eh_vtable: dq 0, eh_id
 eh_address_point:
@@ -587,8 +763,10 @@ times 0xfe8-($-$$) db 0
     jmp registered_class_name
 times 0xff0-($-$$) db 0
     jmp msg_send
-times 4092-($-$$) db 0
-dd 4095 | (1 << 12)             ; split RX lookup body and EH address point
+times 4088-($-$$) db 0
+extern provider_image_size
+dd provider_image_size
+dd 4095 | (1 << 12) | (1 << 13) ; sized RX body beyond the unwind reservation
 
 section .text
 ; bool can_catch(catch_type, thrown_type, adjusted_payload&). Only an ObjC
@@ -628,6 +806,11 @@ eh_can_catch:
     ret
 
 global require_registered, property_base_list, property_category_list, protocol_base_list, image_bytes
+global class_metadata
+class_metadata:
+    mov rax,rdi
+    jmp class_ro_data
+
 require_registered:
     push rdi
     call class_name

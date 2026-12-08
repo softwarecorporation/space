@@ -168,11 +168,14 @@ loader reject a marked header without the body or a body without the header.
 
 Libobjc (24) keeps its `SPDYLIB1` header and exports at `0x50003000`.
 The little-endian u32 feature mask at offset 4092 determines the record size.
-With bit 12 (`4096`) clear, the record is exactly 4096 bytes. With bit 12 set,
-the record is exactly 8192 bytes. Its second page maps RX at `0x50120000`,
-immediately after the XML parser reservation. The body has no import ordinal,
-selection bit or writable data of its own. Kernels with the one-page limit
-reject the two-page provider.
+With bits 12 and 13 clear, the record is exactly 4096 bytes. With only bit 12
+of this pair set, the record is 8192 bytes; its second page maps RX at
+`0x50120000`. With both bits set, the u32 at offset 4088 must equal the
+record length (3–16 whole pages). Its body maps RX at `0x50163000`, after
+the unwind reservation. Bit 13 without bit 12 is invalid. The body has no
+import ordinal or selection bit. The sized provider keeps per-instance
+reference counts on a separate launch-private RW/NX page at `0x50172000`;
+legacy providers do not acquire that mapping. No export resolves to it.
 
 Foundation (23) keeps its primary directory and
 export targets in the page at `0x50002000`. Class and metaclass imports require
@@ -609,11 +612,14 @@ Kind 21 exports `__dispatch_main_q` as an opaque identity in its immutable
 header. The queue's eight pending Block references and indices fit in the
 cleared RW/NX stack tail at `0x6000ffa0`, after the `FILE` and before the
 exception slot at `0x6000fff0`. No queue state or work crosses activations.
-Guest libobjc uses `[0x6000fd40, 0x6000fe00)` for six added methods, after
+Guest libobjc uses `[0x6000fd40, 0x6000fe00)` for six method changes, after
 the longest permitted startup pointer vector and before the argument strings.
 Each 32-byte row holds the target class, selector, type string and IMP; zero
-class means unused. These are guest pointers, not loader exports. Registration
-does not change an image's class records, permissions or capabilities.
+class means unused. A replacement for an image method stores its aligned
+method address plus one in the class field and its new IMP in the final word.
+The method handle and encoding stay in the image. These are guest pointers,
+not loader exports. Registration and replacement do not change an image's
+class records, permissions or capabilities.
 The guest word at `0x6000fd30` points to the newest registered property or is
 zero. Each record in libobjc's private object arena owns the previous pointer,
 class pointer, two-pointer property and its two NUL-terminated strings. It

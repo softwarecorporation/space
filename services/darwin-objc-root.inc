@@ -1,6 +1,8 @@
 ; Static, untagged x86_64 ObjC2 root. Keep the original class addresses
 ; linkable by framework pages. The class and metaclass headers are 40 bytes.
 %include "darwin-objc-root-layout.inc"
+extern root_alloc, root_retain, root_release, root_dealloc, dealloc_sel
+global instance_method
 
 root_signature:
     push rbx
@@ -33,6 +35,7 @@ method_types:
 
 root_instances_respond:
     mov rsi,rdx                 ; the selector argument, not _cmd
+class_responds:
     call instance_method
     test rax,rax
     setnz al
@@ -90,11 +93,17 @@ root_ro:
 root_meta_ro:
     dd 3, 40, 40, 0              ; RO_ROOT | RO_META
     dq 0, root_name, root_class_methods, 0, 0, 0, 0
+section .text
+align 8, db 0
 root_instance_methods:
-    dd 24, 3
+    dd 24, 6
     dq root_init_name, root_method_type, root_init
     dq root_copy_name, root_method_type, root_copy
     dq root_class_sel, root_class_type, object_class
+    dq class_retain_sel, root_method_type, root_retain
+    dq class_release_sel, class_release_type, root_release
+    dq dealloc_sel, class_release_type, root_dealloc
+section .provider
 class_retain_sel: db 'retain',0
 class_release_sel: db 'release',0
 class_release_type: db 'v16@0:8',0
@@ -127,37 +136,9 @@ root_init:
     mov rax,rdi
     ret
 
-; RDI is the actual receiver of +alloc, including on inherited sends. Check
-; both guest metadata records before reading the receiver's declared size.
-root_alloc:
-    mov rax,rdi
-    call class_ro_data
-    test byte [rax],1            ; do not allocate instances of a metaclass
-    jnz unsupported
-    mov ecx,[rax+8]              ; zero-extended instanceSize
-    cmp ecx,8
-    jb unsupported
-    cmp ecx,[rax+4]              ; instanceStart cannot be past instanceSize
-    jb unsupported
-
-    call arena_reserve
-    test rax,rax
-    jz .done
-    mov rdx,rax
-    mov r9,rdi
-    mov rdi,rdx
-    xor eax,eax
-    cld
-    rep stosb
-    mov [rdx],r9
-    mov rax,rdx
-.done:
-    ret
-
 global objc_arena_alloc
 objc_arena_alloc:               ; C ABI, unsigned byte count
     mov ecx,edi
-arena_reserve:
     ; Per-launch RW/NX page, no concurrent allocators. Never use the cursor
     ; as a pointer until both it and the full aligned extent fit the arena.
     mov r8d,OBJECTS_BASE

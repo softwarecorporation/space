@@ -237,6 +237,15 @@ qualify. The [SDK client](../fixtures/darwin-add-method/) checks instance and
 class dispatch separately and verifies that an unsuccessful addition leaves
 the previous implementation in place. No class metadata is patched.
 
+`class_replaceMethod` changes an own method and returns the previous callable
+IMP. Replacing an inherited method instead adds an override and returns null.
+`method_setImplementation` preserves the method handle and type encoding.
+Static replacements share the six registration slots; updating an existing
+slot consumes none. Replacement uses the same instruction-section check as
+registration. The [class reflection client](../fixtures/darwin-class-reflection/)
+also checks inherited method and ivar identity, instance sizes, metaclasses,
+ivar offsets and the declaring class's strong-ivar layout.
+
 `class_addProperty` copies the name and ordered attribute encoding into the
 guest's object arena. `class_getProperty` searches each class's added,
 category and base properties before its superclass. An inherited property
@@ -262,8 +271,12 @@ records in guest memory. They do not synthesize missing framework classes.
 The client's subclass methods
 read and write separate ivars. Exhausting the private one-page arena returns
 nil without consuming the remaining space; a smaller allocation can still fit.
-The arena resets between activations. It does not implement individual object
-deallocation, ARC, autorelease pools or the rest of NSObject.
+Root-allocated objects start with one reference. Final release calls the
+receiver's `dealloc`; an override must reach the root implementation. That
+implementation clears the isa and retires the address until launch teardown.
+Objects requiring C++ or managed-ivar destruction are refused. `objc_storeStrong`
+retains the new value, writes the slot, then releases the old value. This subset
+does not recycle arena storage during a launch or implement autorelease pools.
 
 The [AppKit client](../fixtures/darwin-appkit/README.md) imports the
 `NSApplication` class and `NSApp` variable from AppKit (record 27). The
@@ -884,6 +897,10 @@ When the guest heap cannot fit the string, `asprintf` returns `-1`, sets
 symbolic link and `chmod` otherwise. Sparkle binds `_class_addMethod` at
 lookup 140. Its arclite code uses this function for subscripting methods.
 Lookups 141 and 142 resolve `_class_addProperty` and `_class_addProtocol`.
+The verified framework also resolves the class reflection and replacement
+imports at 143–151. At lookup 154 it requests libSystem's
+`_dispatch_get_global_queue`; Space's main-queue implementation does not
+provide a background worker. The framework has not entered guest code here.
 Without verified packaging the guest refuses the framework.
 
 Sparkle passes the main queue to `dispatch_async`. Guest libSystem copies
