@@ -84,3 +84,14 @@ guard_cc=("${cc[@]}" -fno-asynchronous-unwind-tables -fstack-protector-all)
 "${ld[@]}" -rpath '@executable_path/../Frameworks' "$guard/main.o" "$guard/RectCheck" -lSystem -o "$guard/RectProbe"
 cmp "$guard/RectCheck" "$here/RectCheck.stack-guard"
 cmp "$guard/RectProbe" "$here/RectProbe.stack-guard"
+
+worker=$out/dispatch-worker
+mkdir -p "$worker"
+worker_cc=("${cc[@]}" -fblocks -fno-asynchronous-unwind-tables)
+"${worker_cc[@]}" -DFRAMEWORK -c "$here/dispatch-worker.c" -o "$worker/framework.o"
+"${ld[@]}" -dylib -install_name "@rpath/$framework" -no_data_const -no_fixup_chains \
+    "$worker/framework.o" -lSystem -o "$worker/RectCheck"
+"${worker_cc[@]}" -c "$here/dispatch-worker.c" -o "$worker/main.o"
+"${ld[@]}" -rpath '@executable_path/../Frameworks' "$worker/main.o" "$worker/RectCheck" -lSystem -o "$worker/RectProbe"
+cmp "$worker/RectCheck" "$here/RectCheck.dispatch-worker"
+cmp "$worker/RectProbe" "$here/RectProbe.dispatch-worker"

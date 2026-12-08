@@ -630,8 +630,9 @@ header. Earlier main-only providers keep their eight pending Block references
 in the cleared stack tail at `0x6000ffa0`. The `GCD2` tag at header offset
 4092 selects a cleared private RW/NX page at `0x61010000` for both eight-slot
 queues and the worker's errno. Binding `_dispatch_get_global_queue` requires
-this version. The only additional RX provider allowed is bit-14 libobjc;
-a bundled framework or any other mapped provider refuses the bind. A successful
+this version. The only additional RX provider allowed is bit-14 libobjc.
+The executable and its validated bundled framework share this test, including
+providers mapped as re-exports without an import ordinal. A successful
 bind adds a separate 64 KiB RW/NX user stack immediately below the queue
 page. Only the approved image can wake the second context, at a libSystem
 body address. Both stacks and the queue page are cleared on termination.

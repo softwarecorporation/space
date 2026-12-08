@@ -450,6 +450,18 @@ python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/worker.bin" \
   "20:$worker/dispatch-worker.macho" "$libsystem"
 python3 "$worker/check-qemu.py" "$BUILD_DIR/worker.bin"
 
+worker_app="$BUILD_DIR/QueueProbe.app"
+mkdir -p "$worker_app"
+cp -R "$rect/." "$worker_app/"
+cp "${rect%/*}/RectProbe.dispatch-worker" "$worker_app/Contents/MacOS/RectProbe"
+cp "${rect%/*}/RectCheck.dispatch-worker" "$worker_app/Contents/Frameworks/RectCheck.framework/Versions/A/RectCheck"
+run_linked framework-worker "$worker_app" 'darwinrun probe --space-fault\ndarwinrun probe --space Guest\ndarwinrun probe --space\n' "$libsystem"
+sed -n '/^space> darwinrun probe --space-fault$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun probe --space-fault' 'framework worker: faulting' 'darwin: process exit -1' \
+  'space> darwinrun probe --space Guest' 64184d93 'darwin: process exit 0' \
+  'space> darwinrun probe --space' c1c43225 'darwin: process exit 0' 'space> halt')
+echo 'PASS: bundled framework runs a worker and relaunches cleanly after a worker fault'
+
 objc_worker="$SPACE_DIR/fixtures/darwin-block-object/worker.macho"
 run_linked objc-worker "$objc_worker" 'darwinrun worker\ndarwinrun worker\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
 sed -n '/^space> darwinrun worker$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
@@ -509,6 +521,10 @@ run_linked no-unwind "$resume/resume.macho" 'darwinrun resume\n' "$libsystem"
 grep -qxF 'darwin: unresolved symbol or unsupported fixup' "$SERIAL_LOG"
 if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
 if [[ -n ${LIBUNWIND_DIR:-} ]]; then
+  # The re-export has no import ordinal but still counts as a mapped provider.
+  run_linked framework-worker-mixed "$worker_app" 'darwinrun probe --space\n' "$libsystem" "44:$BUILD_DIR/unwind.bin"
+  sed -n '/^space> darwinrun probe --space$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun probe --space' 'darwin: unsupported framework fixup or import' 'space> halt')
   run_linked unwind-resume "$resume/resume.macho" 'darwinrun resume\ndarwinrun resume\n' "$libsystem" "44:$BUILD_DIR/unwind.bin"
   sed -n '/^space> darwinrun resume$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
     for _ in 1 2; do

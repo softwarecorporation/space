@@ -100,7 +100,8 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
       if idx == DARWIN-UNWIND && unwind == 0 { return 0 }
       let address = darwin-provider-symbol(idx, name, len)
       if idx == 0 && darwin-li-name(name, len, "_dispatch_get_global_queue") != 0 {
-        if darwin-queue-page == 0 || darwin-dylib-ordinal != 0 { return 0 }
+        // Both image ordinals use this activation's complete mapped provider set.
+        if darwin-queue-page == 0 { return 0 }
         let rx = load64(darwin-app-path + 4088)
         if rx != 1 {
           if rx != (1 | (1 << DARWIN-LIBOBJC)) { return 0 }
@@ -707,7 +708,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   let needed = 0x42000 + private-size - DARWIN-PRIVATE-SIZE + darwin-dylib-size
   let queue-abi = memcmp(load64(darwin-provider-rows) + 4092, "GCD2", 4) == 0
   if queue-abi && darwin-queue-page == 0 { needed = needed + 8192 }
-  if queue-abi && darwin-worker-stack == 0 && darwin-dylib-ordinal == 0 { needed = needed + DARWIN-STACK-SIZE + 4096 }
+  if queue-abi && darwin-worker-stack == 0 { needed = needed + DARWIN-STACK-SIZE + 4096 }
   for i in 0..count {
     needed = needed + ((load64(darwin-app-plan + 40 + i * 32) + 4095) & -4096)
   }

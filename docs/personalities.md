@@ -932,13 +932,20 @@ subset holds eight pending Blocks. Overflow, unsupported queues, unsupported
 Block ownership helpers, and waiting for work on an empty queue terminate the
 activation when no worker has started. There is no worker pool or AppKit event-loop integration.
 
-In a libSystem-only activation, the default global queue (priority and flags
-both zero) runs on a second CPL3 stack in the same domain. IRQ0 can switch
+The default global queue (priority and flags both zero) runs on a second CPL3
+stack in the same domain when the selected providers are libSystem and,
+optionally, worker-capable libobjc. IRQ0 can switch
 contexts while main is in ordinary guest code. An idle worker parks, and a
 pending wake survives a submission racing with park. Each context has its
 own errno and floating-point state. The [SDK worker client](../fixtures/darwin-dispatch-worker/)
 waits without making a syscall, receives the result on its original main
 stack, and exits. No new Space capability or global input access is granted.
+
+A [bundled framework](../fixtures/darwin-bundle-import/) can submit the work
+and queue a completion on main under the same rule. Verified Spectacle 1.2
+still stops before entry: Sparkle requests `_dispatch_get_global_queue` in an
+activation with 21 runtime providers, including Foundation and AppKit.
+Supporting an Objective-C worker alone does not make those providers safe to call.
 
 Spectacle's executable also calls `dispatch_once`. The provider runs the
 block synchronously, then writes the SDK's completed token (`~0L`). Nested

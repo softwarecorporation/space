@@ -93,6 +93,75 @@ cp "$dir/RectCheck.stack-guard" "$app/Frameworks/RectCheck.framework/Versions/A/
 Expected: stdout `OK\n`, exit 0. A zero word, a different address, or a
 different word yields no stdout and exit 1. Exit 2 signals an output error.
 
+### Default dispatch worker in the framework
+
+[`dispatch-worker.c`](dispatch-worker.c) builds both images. Only `RectCheck`
+imports `_dispatch_get_global_queue`, `_dispatch_async`, `__dispatch_main_q`
+and `__NSConcreteStackBlock`. Its default-priority, zero-flags worker Block
+captures the input and the executable's result receiver. The worker waits for
+the submitting function to return, loads and consumes the framework's FNV-1a
+offset basis, then posts a second Block capturing the computed hash to main.
+The executable prints only from that receiver. No CoreGraphics or libobjc is
+needed for this data-only case.
+
+Stage the two variants instead of overwriting the baseline bundle:
+
+```bash
+dir=fixtures/darwin-bundle-import
+work=.amp/in/orb-backup/framework-worker-client
+mkdir -p "$work"
+cp -R "$dir/RectProbe.app/." "$work/RectProbe.app"
+app=$work/RectProbe.app/Contents
+lib=$app/Frameworks/RectCheck.framework/Versions/A/RectCheck
+cp "$dir/RectProbe.dispatch-worker" "$app/MacOS/RectProbe"
+cp "$dir/RectCheck.dispatch-worker" "$lib"
+```
+
+On macOS (Intel or Rosetta), run `"$app/MacOS/RectProbe"` with no arguments,
+`Guest`, or `''`. Expect the three checksums in the table above, exit 0 and no
+stderr. Omit both Space flags: native `dispatch_main` need not use the entry
+thread's stack, and fault mode deliberately terminates the guest.
+
+For Space, pack `20:$work/RectProbe.app` and `21:$libsystem` (GCD2), where
+`$libsystem` is the built flat provider. In one QEMU boot, require:
+
+```text
+space> darwinrun probe --space-fault
+framework worker: faulting
+darwin: process exit -1
+space> darwinrun probe --space
+c1c43225
+darwin: process exit 0
+space> darwinrun probe --space Guest
+64184d93
+darwin: process exit 0
+```
+
+`--space` requires stack locals in the launcher's 64 KiB regions at `0x60000000`
+on entry, `0x61000000` in the worker, and `0x60000000` again in the main
+completion. The corresponding failures exit 10, 11 and 12. Main polls an
+atomic phase without syscalls before entering `dispatch_main`; an inline
+worker or a worker deferred to the main queue times out (use a 40-second host
+deadline). An inline completion fails the phase check. Every launch requires
+fresh zeroed framework BSS and a restored data basis: after success the phase
+is `draining` and the basis is zero. `--space-fault` checks the worker stack
+and consumes the basis, then prints the marker and traps in the framework's
+worker Block while main is still polling. The two following launches must
+complete without restarting the VM.
+
+**Spent-basis control:** in a disposable copy of the framework, verify the
+four bytes at file offset `0x1078` are `c5 9d 1c 81` (`_basis` in `__data`),
+then replace only those bytes with zero and repack. `darwinrun probe --space
+Guest` must return to the shell with no checksum and exit 2 **from the worker**.
+The original framework must still print `64184d93`. The pre-integration
+loader instead refused even the unmodified pair before entry (`unsupported
+framework fixup or import`, no process exit).
+
+| Linked file | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `RectCheck.dispatch-worker` | 8968 | `59bcd38d003918273ff537cc9fd1021f28c7065f581a43754b326daf080652d8` |
+| `RectProbe.dispatch-worker` | 8704 | `89d018b72d073f767d740955b62a3853a3e90c5610c74b3645e514bdbec061cf` |
+
 ### Local STABS debug map
 
 `RectCheck.stabs` is an unmodified LLD link of the same `rect.c` compiled with
