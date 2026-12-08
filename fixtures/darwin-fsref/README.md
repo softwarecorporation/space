@@ -80,3 +80,70 @@ compiler literals bind `___CFConstantStringClassReference` in `__cfstring`.
 are lazy CoreFoundation function imports, as are the other URL and CF lifetime
 functions. File access, memory operations and output bind to libSystem.
 No SDK files are distributed here.
+
+## Directory and file FSRefs across a dispatch handoff
+
+`worker-fsref.macho DIRECTORY FILE` takes two absolute paths. Main resolves
+`DIRECTORY` into a stack FSRef. A default-priority global dispatch worker
+resolves `FILE` into its own zero-initialized stack FSRef, signals main, and
+waits. Main checks its original ref for the catalog directory bit, then releases
+the worker to check its file ref. An existing file must have the bit clear. A
+missing file must return `fnfErr` (-43) from `FSPathMakeRef`, and catalog lookup
+on the resulting buffer must fail; the client doesn't assume particular opaque
+bytes or a particular catalog error. Only main prints, after acquiring the
+worker's result. Run with an external deadline: an inline callback cannot get
+its release until `dispatch_async` returns, and a dropped callback cannot signal
+main. Both arguments are required even when the named file is absent.
+
+**Space.** From the repo root, stage two host files but select only `Data`:
+
+```sh
+app=.amp/in/orb-backup/worker-fsref/Reader.app
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp fixtures/darwin-fsref/worker-fsref.macho "$app/Contents/MacOS/Reader"
+printf '%s\n' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Reader</string></dict></plist>' > "$app/Contents/Info.plist"
+touch "$app/Contents/Resources/Data" "$app/Contents/Resources/Omitted"
+IN=../inauguration/in-cli/target/release/in bash scripts/boot.sh --no-gui --no-disk --darwin "$app" --bundle-resource Data
+```
+
+At the serial prompt, the expected transcript is:
+
+```text
+space> darwinrun worker /Applications /Applications/Reader.app/Contents/Resources/Data
+worker FSRef: directory + file
+darwin: process exit 0
+space> darwinrun worker /Applications /Applications/Reader.app/Contents/Resources/Omitted
+worker FSRef: directory + fnfErr
+darwin: process exit 0
+```
+
+**macOS** (Intel or Rosetta). From the repo root:
+
+```sh
+dir=$(mktemp -d)
+touch "$dir/Data"
+fixtures/darwin-fsref/worker-fsref.macho "$dir" "$dir/Data"
+fixtures/darwin-fsref/worker-fsref.macho "$dir" "$dir/Omitted"
+```
+
+Expected stdout, one newline-terminated line per invocation; both exit 0:
+
+```text
+worker FSRef: directory + file
+worker FSRef: directory + fnfErr
+```
+
+**Rebuild.** The same SDK and toolchain as above produce a 13,000-byte thin
+x86_64 PIE (SHA-256 `797ea60fc528774559aa891b7d57c39ed4e74a36cf7c56d54c7b7f9a9107b9ff`).
+The script checks its undefined symbols and compares the rebuilt file against
+the fixture:
+
+```sh
+work=.amp/in/orb-backup/apple-cli
+bash fixtures/darwin-fsref/rebuild-worker-fsref.sh "$work/apple-sdks/MacOSX10.12.sdk" "$work/worker-fsref-rebuild"
+llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/worker-fsref-rebuild/worker-fsref.macho"
+```
+
+`_FSPathMakeRef` and `_FSGetCatalogInfo` bind to CoreServices. The other five
+imports bind to libSystem: `_dispatch_get_global_queue`, `_dispatch_async`,
+`__NSConcreteStackBlock`, `_puts`, and `dyld_stub_binder`.

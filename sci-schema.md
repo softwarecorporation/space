@@ -642,7 +642,10 @@ queries use immutable tables and caller-owned results. Kinds 38 (libz) and
 their checksum functions keep mutable state in registers, on the caller's
 stack or in its digest context. A marked checksum record has at least two pages
 and its u32 at offset 4088 must match the record length. Kind 35 can participate
-with the `IOQ1` queue ABI described above. Unmarked checksum and IOKit providers
+with the `IOQ1` queue ABI described above. Kind 31 (CoreServices) permits a
+worker when its six exports are followed by `CSV1` at offset 64. Layout lookup
+uses caller-owned buffers, and file references resolve through the same package
+namespace on either thread. Unmarked checksum, IOKit and CoreServices providers
 still serve single-context clients. Other RX sets refuse the worker bind.
 The executable and its validated bundled framework share this test, including
 providers mapped as re-exports without an import ordinal. A successful

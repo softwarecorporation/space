@@ -1018,6 +1018,20 @@ sed -n '/^space> darwinrun fsref u$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(p
   'space> darwinrun fsref u' 'fsref unselected' 'darwin: process exit 0' 'space> halt')
 echo 'PASS: selected file URLs distinguish Data from its parent; neither is an alias; package copies and unselected reads stay denied'
 
+cp "$SPACE_DIR/fixtures/darwin-fsref/worker-fsref.macho" "$bundle/Contents/MacOS/Reader"
+cmd="darwinrun worker $resources"
+run_linked worker-fsref "$bundle" "$cmd $resources/Data\n$cmd $resources/Omitted\n" \
+  "$libsystem" "31:$BUILD_DIR/coreservices.bin" --bundle-resource Data
+sed -n '/^space> darwinrun worker /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "space> $cmd $resources/Data" 'worker FSRef: directory + file' 'darwin: process exit 0' \
+  "space> $cmd $resources/Omitted" 'worker FSRef: directory + fnfErr' 'darwin: process exit 0' 'space> halt')
+cp "$BUILD_DIR/coreservices.bin" "$BUILD_DIR/coreservices-main-only.bin"
+dd if=/dev/zero of="$BUILD_DIR/coreservices-main-only.bin" bs=1 seek=64 count=4 conv=notrunc status=none
+run_linked worker-fsref-legacy "$bundle" "$cmd $resources/Data\n" \
+  "$libsystem" "31:$BUILD_DIR/coreservices-main-only.bin" --bundle-resource Data
+sed -n '/^space> darwinrun worker /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "space> $cmd $resources/Data" 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+
 cp "$SPACE_DIR/fixtures/darwin-stdio/stdio.macho" "$bundle/Contents/MacOS/Reader"
 printf '\000\245\101\377\012\176\200' > "$bundle/Contents/Resources/Data"
 run_linked bundle-stdio "$bundle" "darwinrun stdio $resources/Data\ndarwinrun stdio $resources/Omitted\n" \

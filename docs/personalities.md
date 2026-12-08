@@ -945,6 +945,9 @@ SHA-1 on the worker while main advances a separate SHA-1 digest.
 A [queue client](../fixtures/darwin-iokit/worker-queue.c) publishes two messages
 on main and consumes them with IOKit on the worker. The queue resides entirely
 in guest memory. The worker gets no device mapping or notification port.
+A [CoreServices client](../fixtures/darwin-fsref/worker-fsref.c) keeps a
+directory reference on main while its worker resolves a selected file and
+checks its catalog flags. An omitted file still returns `fnfErr` on the worker.
 IRQ0 can switch contexts while main is in ordinary guest code. An idle worker parks, and a
 pending wake survives a submission racing with park. Each context has its
 own errno and floating-point state. The [SDK worker client](../fixtures/darwin-dispatch-worker/)

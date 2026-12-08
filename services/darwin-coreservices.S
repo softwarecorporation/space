@@ -8,6 +8,7 @@ header:
     .long copy_object - header, FSCopyObjectSync - header
     .long find_folder - header, FSFindFolder - header
     .long catalog_info - header, FSGetCatalogInfo - header
+    .ascii "CSV1"   /* Stateless layout and package-reference operations. */
 name:
     .asciz "_UCKeyTranslate"
 path_ref:

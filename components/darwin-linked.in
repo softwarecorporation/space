@@ -21,6 +21,7 @@ const DARWIN-OBJC-WORKER = 16384 // synchronized libobjc storage and worker stac
 const DARWIN-APPKIT = 4
 const DARWIN-APPLICATIONSERVICES = 6
 const DARWIN-COREFOUNDATION = 7
+const DARWIN-CORESERVICES = 11
 const DARWIN-IOKIT = 14
 const DARWIN-ZLIB = 17
 const DARWIN-COMMONCRYPTO = 21
@@ -85,6 +86,7 @@ fn darwin-worker-compatible() -> Bool {
     if (rx & (1 << idx)) == 0 { continue }
     let page = load64(darwin-provider-rows + idx * 16)
     if idx == DARWIN-COREGRAPHICS { if memcmp(page + 4092, "CGV1", 4) != 0 { return false } }
+    else if idx == DARWIN-CORESERVICES { if load32(page + 12) != 6 || memcmp(page + 64, "CSV1", 4) != 0 { return false } }
     else if idx == DARWIN-IOKIT { if load32(page + 12) != 3 || memcmp(page + 40, "IOQ1", 4) != 0 { return false } }
     else if idx == DARWIN-ZLIB || idx == DARWIN-COMMONCRYPTO { if memcmp(page + 4092, "SUM1", 4) != 0 { return false } }
     else if idx == DARWIN-LIBOBJC { if (load32(page + 4092) & DARWIN-OBJC-WORKER) == 0 { return false } }
