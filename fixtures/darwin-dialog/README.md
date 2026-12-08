@@ -1,4 +1,4 @@
-# Projecting a release nib window on Space
+# Running an AppKit modal on Space
 
 `DialogProbe` is a macOS SDK client, **not Spectacle**. It asks Space's AppKit
 for a detached projection of a named delegate outlet. AppKit opens the probe's
@@ -8,7 +8,9 @@ Spectacle 1.2. The executable doesn't supply window coordinates, controls,
 titles or selectors to the constructor; its literals are expected results.
 
 ```sh
-bash fixtures/darwin-dialog/check-qemu.sh "$SDK" "$SPECTACLE_RELEASE_NIB" "$KERNEL_BIN" "$out"
+kernel=$(IN=../inauguration/in-cli/target/release/in bash scripts/select-kernel.sh "$out")
+ZLIB_DIR="$ZLIB_SOURCE" bash fixtures/darwin-dialog/check-qemu.sh \
+    "$SDK" "$SPECTACLE_RELEASE_NIB" "$kernel" "$out" "$SPECTACLE_RELEASE_ASSETS_CAR"
 ```
 
 Use the macOS 10.12 SDK, Clang/LLD 19 and a source-built Space kernel.
@@ -29,7 +31,7 @@ UID 152. All five ordered children are represented as Objective-C objects:
 | 174 | NSTextField | 129, 295, 522, 17 | Grant access to this application in System Preferences. |
 | 182 | NSButton | 213, 251, 212, 32 | Open System Preferences; cell 185 → delegate 9, `openSystemPreferences:` |
 | 193 | NSButton | 425, 251, 147, 32 | Quit Spectacle; button → application owner 2, `terminate:` |
-| 199 | NSImageView | −27, −383, 835, 653 | Named NSImage resource `Security & Privacy`; **no decoded image pixels** |
+| 199 | NSImageView | −27, −383, 835, 653 | `Security & Privacy`, a 780×654, 1× premultiplied BGRA rendition from the selected `Assets.car` |
 
 The window owns its content; the content's array owns the children. The test
 retains a child across window release and observes its cleared superview. In
@@ -40,22 +42,51 @@ relaunch. These are **programmatic hits**, not pointer events. Trying the
 Preferences action exits 127: its explicit archived target is uninstantiated,
 not nil or a fabricated delegate.
 
-This is not an `NSNib` unarchive or a general implementation of these classes.
-The private class records stay in the checked AppKit body; no new public ABI
-exports fit by aliasing unrelated symbols. Projection supports one layer of up
-to 16 enabled controls, bounded integral geometry and printable ASCII strings.
+This is not a general `NSNib` unarchiver. Projection and public constructors
+use the same `NSWindow`, `NSButton` and `NSTextField` objects in the guest.
+Projection supports one layer of up to 16 enabled controls, integral geometry
+and printable ASCII strings.
 The reader follows the cells for values and action connections, not arbitrary
 font, color, appearance, drag, editing or localization state. It doesn't
 install the window on an application delegate or treat a partial archive as
 successful application startup. Ordinary `NSApplicationMain` on these bytes
 still exits 127 before lifecycle callbacks.
 
-**Presentation boundary:** the release delegate calls `runModalForWindow:`
-after the accessibility trust check. The Darwin `--surface` interface tested
-alongside this work only mapped a 64×16 pixel page and a damage/commit/destroy
-ring; it didn't advertise a 780×360 surface or deliver focused seat events to
-this client. This probe does not touch those pages, draw an invented dialog,
-turn serial bytes into mouse events, or report a modal result. Calling the
-unsupported modal selector exits 127. A full path also needs the release
-`Assets.car` rendition for the named image, a renderer and an authorized
-input/presentation loop. The original app and its delegate are not running.
+## Presentation and interaction
+
+`darwinrun --modal dialog modal` grants the probe a 780×360 content loan and
+focused seat input. `[NSApp runModalForWindow:win]` discovers the loan before
+touching its mappings, draws the children in sibling order, and submits full
+damage and commit. Geometry flips once from bottom-left Cocoa coordinates to
+top-left pixels. Buttons and labels use the Space bitmap strike; their frame,
+text, target and action come from the objects. This is not Apple's typography
+or Aqua. The compositor, not the AppKit provider, positions/decorates the
+native window; it does not use the archived window's screen origin.
+
+The guest reads the selected unmodified catalog through ordinary file I/O.
+The bounded image-cell renderer implements centered, unscaled placement with
+frame clipping. The release rendition's top-left lands at content pixel
+`(0,90)`. Decode uses 64 KiB of unpublished scanlines outside every image,
+never the guest stack. Those lines are repainted before commit. A layout
+without enough disjoint top or bottom scanlines, a missing/unsupported image,
+or an unavailable decoder refuses presentation. A 64×16 `--surface` loan is
+not upgraded to an input grant. Nothing reads keys or clicks from stdin.
+
+The [QEMU check](check-modal.py) compares both labels' glyphs and 195,000
+composited image pixels with independent references. Tab moves the focus
+border. Pressing Quit changes its appearance; dragging out and releasing
+does not activate it. A press and release on Quit dispatches its archived
+`terminate:` to `NSApp` and clears the scanout. On a fresh launch, keyboard
+activation of Preferences exits 127 because its explicit target is absent.
+Projection is not Spectacle startup or execution of its delegate.
+
+[`sdk-modal.m`](sdk-modal.m) exercises the same provider without private APIs,
+release resources or libz. This independent macOS SDK guest creates its own
+window, label and button. Tab then Space calls its `finishReview:` action,
+which checks sender identity and `NSApp.modalWindow` and stops the modal with
+code 23. The guest checks that result before terminating. Inspect PPMs and
+serial logs in `$out/sdk-live` and `$out/catalog-live`. Omit the final catalog
+argument for the SDK-only positive presentation and missing-image checks.
+
+The profile supports one synchronous main-thread modal, not a general AppKit
+event loop, editable text, nested windows or configurable image-cell scaling.

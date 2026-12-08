@@ -222,6 +222,10 @@ single page is valid. The body maps RX at `0x500f0000`, leaving the adjoining
 instance page RW/NX. Libobjc feature bit 5 (`32`) permits reads of method
 metadata and IMPs inside the mapped AppKit body. The two u32s at launch-page
 offsets 4056 and 4060 give its start and exclusive end, zero if absent.
+An optional `CAR1` at AppKit header offset 4052 requests packaged libz (38)
+for named catalog images. This dependency gets no client import ordinal. A
+missing codec or inflate export prevents the catalog image from presenting;
+ordinary windows do not require it.
 CoreFoundation (29) uses 1–16 contiguous RX pages at `0x500d0000` (bit 7).
 Legacy records keep Objective-C metadata and method entry points in the header.
 `CFR2` at offset 4092 permits metadata and methods in the body. The u32 at
@@ -239,8 +243,9 @@ JavaScriptCore (32) uses the same `SPDYLIB1` header and may contain up to
 256 KiB of page-aligned RX code and constants starting at `0x5000c000`.
 The libbz2 read provider (36) uses at most 64 KiB at `0x5004e000` (bit 15).
 The read-only libxar provider (37) uses at most 256 KiB at `0x5005e000` (bit 16).
-The libz checksum provider (38) uses at most 64 KiB at `0x5009e000` (bit 17)
-and has no writable state.
+The libz provider (38) uses at most 64 KiB at `0x5009e000` (bit 17).
+Its checksum and inflate code has no writable static state. Each stream owns
+its own history and allocator; earlier libz records export checksums only.
 The Security provider (39) uses at most 64 KiB at `0x500ae000` (bit 18).
 It uses the existing CoreFoundation pool for transforms, data and empty
 authorization references and item sets. The latter two are not CF objects.

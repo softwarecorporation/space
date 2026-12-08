@@ -728,7 +728,7 @@ void app_terminate(const void *app, const char *cmd, const void *sender)
 {
     extern __attribute__((visibility("hidden"))) const char terminate_string[];
     (void)cmd; (void)sender;
-    /* No windows/documents. Do not bypass a delegate's shutdown policy. */
+    /* Process teardown closes the display loan. Do not bypass a delegate's shutdown policy. */
     if (app != (const void *)0x50005000 || appkit_send(app, "delegate") ||
         (*(const uint32_t *)0x4ffffff8 & 5) != 5 || (*(const uint32_t *)0x50003ffc & 130) != 130 ||
         libsystem_context() != 0) appkit_unsupported();
@@ -850,8 +850,8 @@ const char *projected_action(struct projected_control *button)
 
 void projected_click(struct projected_control *button)
 {
-    if (!button->target_uid) return;
-    if (!button->target) appkit_unsupported();
+    if (!button->action_name) return;
+    if (button->target_uid && !button->target) appkit_unsupported();
     const void *app = appkit_send(app_class,"sharedApplication");
     appkit_send(app,"sendAction:to:from:",projected_action(button),button->target,button);
 }
@@ -876,3 +876,5 @@ void projected_control_dealloc(struct projected_control *c)
 {
     appkit_send(c->value,"release"); appkit_send(c->action_name,"release"); appkit_super_dealloc(c,control_class);
 }
+
+#include "darwin-appkit-modal.inc"

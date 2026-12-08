@@ -1,5 +1,6 @@
 /* Space x86-64 Darwin loan ABI. Surface-local pointer coordinates have a
  * top-left origin. All ring entries and syscall arguments are 64-bit words. */
+#pragma once
 #define SPACE_LOAN_RING       0x62001000UL
 #define SPACE_BOUNDED_PIXELS  0x62000000UL
 #define SPACE_MODAL_PIXELS    0x62200000UL

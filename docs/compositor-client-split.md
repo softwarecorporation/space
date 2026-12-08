@@ -243,7 +243,7 @@ byte 32. With equal indices the ring is empty. To publish, write four u64s
 To consume, read all four at `32+8*head` and then set `head ^= 4`. This is
 half duplex: consume a polled frame before submitting or polling again. The
 generation is also at byte 4088 for the original bounded client; modifying
-this copy cannot change authority. The [C constants](../fixtures/darwin-spdp/loan.h)
+this copy cannot change authority. The [C constants](../protocol/darwin-surface-loan.h)
 and [working client](../fixtures/darwin-spdp/client.c) use this ABI.
 
 * **Surface (object 5).** DAMAGE `[5,2,0,(width<<16)|height]` marks the full

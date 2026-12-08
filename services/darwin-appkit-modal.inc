@@ -1,0 +1,319 @@
+/* One main-context modal window. The loan is discovered, not inferred from
+ * argv; its kernel-side checks remain authoritative on every submission. */
+#include "../protocol/darwin-surface-loan.h"
+#include "darwin-asset-catalog.h"
+#include "darwin-appkit-strike.h"
+
+static void *foundation_export(const char *name, size_t n)
+{
+    if (!(*(const uint32_t *)0x4ffffff8 & 4)) appkit_unsupported();
+    void *symbol = provider_lookup((const char *)0x50002000,name,n);
+    if (!symbol) appkit_unsupported();
+    return symbol;
+}
+
+struct projected_window *window_init_rect(struct projected_window *w, const char *cmd, struct view_rect r,
+                                          unsigned long style, unsigned long backing, signed char defer)
+{
+    (void)cmd;
+    if (w->isa != win_class || w->content || style || backing != 2 || defer ||
+        !__builtin_isfinite(r.x) || !__builtin_isfinite(r.y) || !(r.w>0 && r.w<=32767 && r.h>0 && r.h<=32767))
+        appkit_unsupported();
+    w->content = new_instance(content_class);
+    w->frame = r;
+    w->content->frame = (struct view_rect){0,0,r.w,r.h};
+    w->title = projected_string(foundation_export("_OBJC_CLASS_$_NSString",sizeof "_OBJC_CLASS_$_NSString"),"");
+    w->content->subviews = appkit_send(foundation_export("_OBJC_CLASS_$_NSArray",sizeof "_OBJC_CLASS_$_NSArray"),
+                                       "arrayWithObjects:count:",NULL,0UL);
+    if (!w->content->subviews) appkit_unsupported();
+    return w;
+}
+
+void content_add(struct projected_content *v, const char *cmd, struct projected_control *c)
+{
+    (void)cmd;
+    if (!c || (c->isa!=button_class && c->isa!=field_class) || c->parent ||
+        (size_t)appkit_send(v->subviews,"count")>=nib_window_children) appkit_unsupported();
+    const void *next=appkit_send(v->subviews,"arrayByAddingObject:",c);
+    if (!next) appkit_unsupported();
+    appkit_send(v->subviews,"release"); v->subviews=next; c->parent=v;
+}
+
+void control_set_value(struct projected_control *c,const char *cmd,const void *v)
+{
+    (void)cmd;
+    const void *copy=appkit_send(v,"copy");
+    if (!copy) appkit_unsupported();
+    appkit_send(c->value,"release"); c->value=copy;
+}
+
+void button_set_target(struct projected_control *c,const char *cmd,const void *target)
+{
+    (void)cmd;
+    c->target_uid=0; c->target=target;
+}
+
+void button_set_action(struct projected_control *c,const char *cmd,const char *sel)
+{
+    (void)cmd;
+    const void *(*name)(const char *)=foundation_export("_NSStringFromSelector",sizeof "_NSStringFromSelector");
+    const void *next=sel ? appkit_send(name(sel),"copy") : NULL;
+    if (sel && !next) appkit_unsupported();
+    appkit_send(c->action_name,"release"); c->action_name=next;
+}
+
+enum { mw=SPACE_MODAL_WIDTH, mh=SPACE_MODAL_HEIGHT, paper=0xf4f1eb, ink=0x252b31,
+       face=0xfbfbfa, edge=0x858d94, focused_edge=0x2466a1, pressed_face=0xd3e3ef };
+static uint32_t *const canvas=(void *)SPACE_MODAL_PIXELS;
+static volatile uint64_t *const wire=(void *)SPACE_LOAN_RING;
+
+static long modal_call(long nr, long gen)
+{
+    long result; unsigned char err;
+    __asm__ volatile("syscall; setc %1" : "=a"(result),"=qm"(err) : "a"(nr),"D"(gen) : "rcx","r11","memory","cc");
+    return err ? -result : result;
+}
+
+static void modal_send(long gen,int op,unsigned rect)
+{
+    uint64_t tail=wire[1];
+    if ((tail!=0 && tail!=4) || wire[0]!=tail || wire[2]!=8 || wire[3]!=8) appkit_unsupported();
+    wire[4+tail]=5; wire[5+tail]=op; wire[6+tail]=0; wire[7+tail]=rect; wire[1]=tail^4;
+    if (modal_call(SPACE_SURFACE_SUBMIT,gen)) appkit_unsupported();
+}
+
+struct area { int x,y,w,h; };
+static int coord(double d)
+{
+    if (!(d>=-32767 && d<=32767) || (int)d!=d) appkit_unsupported();
+    return (int)d;
+}
+
+static struct area device_rect(struct view_rect r)
+{
+    int w=coord(r.w),h=coord(r.h);
+    if (w<=0 || h<=0) appkit_unsupported();
+    return (struct area){coord(r.x),mh-coord(r.y)-h,w,h};
+}
+
+static int hi(int a,int b) { return a>b ? a : b; }
+static int lo(int a,int b) { return a<b ? a : b; }
+
+static void fill_box(struct area r,int y0,int y1,uint32_t color)
+{
+    for (int y=hi(r.y,y0); y<lo(r.y+r.h,y1); ++y)
+        for (int x=hi(0,r.x); x<lo(mw,r.x+r.w); ++x) canvas[y*mw+x]=color;
+}
+
+/* Tighten the side bearings of the 8-row strike rather than shrinking an
+ * authored string to fit. Text is always clipped to the original control. */
+static int draw_text(const char *s,struct area r,int x,int y,int y0,int y1,int paint)
+{
+    int start=x;
+    for (size_t i=0;s[i];++i) {
+        unsigned ch=(unsigned char)s[i];
+        if (i>=255 || ch<32 || ch>126) appkit_unsupported();
+        const unsigned char *g=(const void *)&modal_strike[(ch-32)*2];
+        int l=8,rr=-1;
+        for (int j=0;j<8;++j) for (int k=0;k<8;++k) if (g[j] & (128>>k)) {
+            l=lo(l,k); rr=hi(rr,k);
+        }
+        if (paint) for (int j=0;j<8;++j) for (int k=l;k<=rr;++k) {
+            int px=x+k-l,py=y+j;
+            if ((g[j] & (128>>k)) && px>=hi(0,r.x) && px<lo(mw,r.x+r.w) &&
+                py>=hi(r.y,y0) && py<lo(r.y+r.h,y1)) canvas[py*mw+px]=ink;
+        }
+        x+=rr<0 ? 4 : rr-l+2;
+    }
+    return x-start;
+}
+
+static void paint_control(struct projected_control *c,int focus,int down,int y0,int y1)
+{
+    struct area r=device_rect(c->frame);
+    size_t n=(size_t)appkit_send(c->value,"lengthOfBytesUsingEncoding:",4UL);
+    const char *s=appkit_send(c->value,"UTF8String");
+    if (!s || n>255 || s[n]) appkit_unsupported();
+    for (size_t i=0; i<n; ++i) if (!s[i]) appkit_unsupported();
+    int x=r.x;
+    if (c->isa==button_class) {
+        fill_box(r,y0,y1,focus ? focused_edge : edge);
+        int border=focus ? 2 : 1;
+        fill_box((struct area){r.x+border,r.y+border,r.w-2*border,r.h-2*border},y0,y1,down ? pressed_face : face);
+        x+=hi(1,(r.w-draw_text(s,r,0,0,0,0,0))/2);
+    } else if (c->isa!=field_class) appkit_unsupported();
+    draw_text(s,r,x,r.y+(r.h-8)/2,y0,y1,1);
+}
+
+#ifdef SPACE_APPKIT_CATALOG
+/* The decoder requests guest reads into its own 64 KiB work area. Darwin's
+ * bounded file-copy ABI accepts stack buffers, not a display loan address. */
+static int catalog_at(void *ctx,uint32_t offset,void *dst,uint32_t n)
+{
+    const struct file *f=ctx;
+    unsigned char buf[1024];
+    if (f->seek(f->fd,offset,0)!=offset) return -1;
+    for (unsigned at=0;at<n;) {
+        unsigned count=lo(sizeof buf,n-at);
+        if (!read_exact(f,buf,count)) return -1;
+        for (unsigned j=0;j<count;++j) ((unsigned char *)dst)[at+j]=buf[j];
+        at+=count;
+    }
+    return (int)n;
+}
+
+struct image_clip { struct area frame; };
+static int centered_row(void *ctx,unsigned y,unsigned w,unsigned h,const unsigned char *bgra)
+{
+    struct area r=((struct image_clip *)ctx)->frame;
+    if (!w || w>32767 || !h || h>32767) return 0;
+    int x0=hi(0,r.x),y0=hi(0,r.y),x1=lo(mw,r.x+r.w),y1=lo(mh,r.y+r.h);
+    if (x1<=x0 || y1<=y0) return 1;
+    SpaceCarClip clip={.dst=(unsigned char *)(canvas+y0*mw+x0), .size=(mw*mh-y0*mw-x0)*4,
+        .stride=mw*4,.width=x1-x0,.height=y1-y0,
+        .x=r.x+(r.w-(int)w)/2-x0,.y=r.y+(r.h-(int)h)/2-y0};
+    return space_car_compose_row(&clip,y,w,h,bgra);
+}
+
+static void paint_image(struct projected_control *c,SpaceCarScratch *scratch)
+{
+    char path[1024]; uint32_t cap=sizeof path;
+    int (*exe)(char *,uint32_t *)=LIBC(_NSGetExecutablePath);
+    int (*open_file)(const char *,int)=LIBC(open),(*close_file)(int)=LIBC(close);
+    struct file f={.seek=LIBC(lseek),.read=LIBC(read)};
+    if (!exe || !open_file || !close_file || !f.seek || !f.read || exe(path,&cap)) appkit_unsupported();
+    unsigned end=0,slash=0;
+    while (end<sizeof path && path[end]) { if (path[end]=='/') slash=end; ++end; }
+    if (end==sizeof path || slash<6 || !text_equal((struct text_span){(unsigned char *)path+slash-6,6},"/MacOS")) appkit_unsupported();
+    path_add(path,slash-5,"Resources/Assets.car");
+    const char *name=appkit_send(c->value,"UTF8String");
+    if (!name || (f.fd=open_file(path,0))<0) appkit_unsupported();
+    int64_t size=f.seek(f.fd,0,2);
+    struct image_clip clip={device_rect(c->frame)};
+    SpaceCarFile file={&f,catalog_at,(uint32_t)size};
+    int ok=size>0 && size<=UINT32_MAX && space_car_decode(&file,name,1,scratch,centered_row,&clip);
+    if (close_file(f.fd) || !ok) appkit_unsupported();
+}
+#else
+static void paint_image(struct projected_control *c,SpaceCarScratch *scratch)
+{
+    (void)c; (void)scratch; appkit_unsupported();
+}
+#endif
+
+struct modal { struct projected_window *w; struct projected_control *focus,*pressed,*hit; long code; int stopped; };
+
+static void present(struct modal *m,long gen)
+{
+    const void *rows=m->w->content->subviews;
+    size_t n=(size_t)appkit_send(rows,"count");
+    if (n>nib_window_children) appkit_unsupported();
+    /* Borrow complete, unpublished scanlines that no image intersects. Once
+     * the decoder has finished, repaint those lines in normal sibling order.
+     * Never display scratch data, or reserve memory in a kernel address space. */
+    enum { band=(sizeof(SpaceCarScratch)+mw*4-1)/(mw*4) };
+    int scratch_y=0,images=0;
+    for (size_t i=0;i<n;++i) {
+        struct projected_control *c=appkit_send(rows,"objectAtIndex:",i);
+        if (c->isa==image_view_class) {
+            ++images; struct area r=device_rect(c->frame);
+            if (r.y<band && r.y+r.h>0) scratch_y=mh-band;
+        }
+    }
+    fill_box((struct area){0,0,mw,mh},0,mh,paper);
+    for (size_t i=0;i<n;++i) {
+        struct projected_control *c=appkit_send(rows,"objectAtIndex:",i);
+        if (c->isa==image_view_class) {
+            struct area r=device_rect(c->frame);
+            if (r.y<scratch_y+band && r.y+r.h>scratch_y) appkit_unsupported();
+            paint_image(c,(SpaceCarScratch *)(canvas+scratch_y*mw));
+        } else paint_control(c,c==m->focus,c==m->pressed && c==m->hit,0,mh);
+    }
+    if (images) {
+        fill_box((struct area){0,scratch_y,mw,band},0,mh,paper);
+        for (size_t i=0;i<n;++i) {
+            struct projected_control *c=appkit_send(rows,"objectAtIndex:",i);
+            if (c->isa!=image_view_class) paint_control(c,c==m->focus,c==m->pressed && c==m->hit,scratch_y,scratch_y+band);
+        }
+    }
+    modal_send(gen,2,(mw<<16)|mh); modal_send(gen,3,0);
+}
+
+static struct darwin_launch_slot *modal_slot(const void *app)
+{
+    if (app!=(const void *)0x50005000 || !(*(const uint32_t *)0x50003ffc & 2) || libsystem_context()!=0) appkit_unsupported();
+    struct darwin_launch_slot *slot=darwin_launch_slot(win_class,NULL);
+    if (!slot) appkit_unsupported();
+    return slot;
+}
+
+void *modal_window(const void *app)
+{
+    const struct modal *m=modal_slot(app)->value;
+    return m ? m->w : NULL;
+}
+
+void stop_modal(const void *app,const char *cmd,long code)
+{
+    (void)cmd;
+    struct modal *m=(void *)modal_slot(app)->value;
+    if (!m) appkit_unsupported();
+    m->code=code; m->stopped=1;
+}
+
+static struct projected_control *next_button(const struct modal *m)
+{
+    const void *rows=m->w->content->subviews;
+    size_t n=(size_t)appkit_send(rows,"count");
+    struct projected_control *first=NULL; int next=!m->focus;
+    for (size_t i=0;i<n;++i) {
+        struct projected_control *c=appkit_send(rows,"objectAtIndex:",i);
+        if (c->isa!=button_class) continue;
+        if (next) return c;
+        if (!first) first=c;
+        if (c==m->focus) next=1;
+    }
+    return first;
+}
+
+long run_modal(const void *app,const char *cmd,struct projected_window *w)
+{
+    (void)cmd;
+    struct darwin_launch_slot *slot=modal_slot(app);
+    if (!w || w->isa!=win_class || !w->content || slot->value || w->content->frame.x || w->content->frame.y ||
+        w->content->frame.w!=mw || w->content->frame.h!=mh || w->frame.w!=mw || w->frame.h!=mh ||
+        appkit_send(w->title,"lengthOfBytesUsingEncoding:",4UL)) appkit_unsupported();
+    long gen=modal_call(SPACE_MODAL_QUERY,0);
+    if (gen<=0 || wire[511]!=(unsigned long)gen) appkit_unsupported();
+    struct modal m={.w=w};
+    if (appkit_send(w,"retain")!=w) appkit_unsupported();
+    slot->value=&m;
+    present(&m,gen);
+    while (!m.stopped) {
+        long rc=modal_call(SPACE_MODAL_POLL,gen);
+        if (!rc) continue;
+        if (rc!=1) appkit_unsupported();
+        uint64_t head=wire[0];
+        if ((head!=0 && head!=4) || wire[1]!=(head^4) || wire[4+head]!=4) appkit_unsupported();
+        uint64_t op=wire[5+head],v=wire[7+head]; wire[0]=head^4;
+        struct projected_control *before=m.pressed==m.hit ? m.pressed : NULL,*old_focus=m.focus,*activate=NULL;
+        if (op==0 || op==2) {
+            unsigned x=v>>32,y=(unsigned)v;
+            if (x>=mw || y>=mh) appkit_unsupported();
+            struct projected_control *hit=projected_hit_test(w->content,NULL,(struct view_point){x,mh-1-y});
+            m.hit=hit && hit->isa==button_class ? hit : NULL;
+        } else if (op==1) { m.hit=NULL; m.pressed=NULL; }
+        else if (op==3 && (unsigned)v==1) {
+            if ((v>>32)==1) { m.pressed=m.hit; if (m.hit) m.focus=m.hit; }
+            else if (!(v>>32)) { if (m.hit==m.pressed) activate=m.hit; m.pressed=NULL; }
+            else appkit_unsupported();
+        } else if (op==4 && (v>>32)==1) {
+            if ((unsigned)v=='\t') m.focus=next_button(&m);
+            if ((unsigned)v==' ' || (unsigned)v=='\r' || (unsigned)v=='\n') activate=m.focus;
+        } else appkit_unsupported();
+        if (activate) appkit_send(activate,"performClick:",app);
+        if (!m.stopped && (before!=(m.pressed==m.hit ? m.pressed : NULL) || m.focus!=old_focus || activate)) present(&m,gen);
+    }
+    modal_send(gen,4,0); slot->value=NULL; appkit_send(w,"release");
+    return m.code;
+}

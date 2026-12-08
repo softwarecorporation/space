@@ -514,6 +514,9 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
   if load32(appkit + 12) > 4096 && (load32(objc + 4092) & 32) == 0 {
     serial-write-cstr(port, "darwin: libobjc cannot read AppKit body metadata\n"); return 0
   }
+  // AppKit can read a catalog when the package supplies libz, without adding
+  // an import ordinal to the client. Other AppKit operations need no codec.
+  if load32(appkit + 12) > 4096 && memcmp(load64(appkit) + 4052, "CAR1", 4) == 0 { darwin-load-provider(DARWIN-ZLIB) }
   if load64(darwin-provider-rows + DARWIN-APPKIT * 16) != 0 || (cf != 0 && objc != 0) {
     darwin-load-provider(DARWIN-FOUNDATION)
   }

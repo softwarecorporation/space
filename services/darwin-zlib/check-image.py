@@ -11,12 +11,12 @@ base = 0x5009e000
 with Path(sys.argv[1]).open("rb") as f:
     image = f.read()
     assert 0 < len(image) <= 65536 and len(image) % 4096 == 0
-    assert struct.unpack_from("<8sII", image) == (b"SPDYLIB1", 0, 3)
+    assert struct.unpack_from("<8sII", image) == (b"SPDYLIB1", 0, 6)
     entries = {}
-    for name, target in struct.iter_unpack("<II", image[16:40]):
-        assert 40 <= name < 4096 and 40 <= target < 4096
+    for name, target in struct.iter_unpack("<II", image[16:64]):
+        assert 64 <= name < 4096 and 64 <= target < 4096
         entries[image[name:image.index(b"\0", name, 4096)]] = base + target
-    assert entries.keys() == {b"_zlibVersion", b"_crc32", b"_adler32"}
+    assert entries.keys() == {b"_zlibVersion", b"_crc32", b"_adler32", b"_inflateInit2_", b"_inflate", b"_inflateEnd"}
 
     # A non-fixed address hint never replaces an existing mapping. Refuse to
     # execute elsewhere: upstream code references the linked constant tables.

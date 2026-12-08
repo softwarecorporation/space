@@ -1,4 +1,4 @@
-#include "loan.h"
+#include "../../protocol/darwin-surface-loan.h"
 extern long write(int, const void *, unsigned long);
 extern long read(int, void *, unsigned long);
 static volatile unsigned *const pixels = (void *)SPACE_BOUNDED_PIXELS;

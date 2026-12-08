@@ -48,6 +48,9 @@ dd workspace_export-$$, workspace_class-$$, workspace_meta_export-$$, workspace_
 dd main_export-$$, main_entry-$$
 dd menu_export-$$, menu_class-$$, menu_meta_export-$$, menu_meta-$$
 dd item_export-$$, item_class-$$, item_meta_export-$$, item_meta-$$
+dd win_export-$$, win_class-$$, win_meta_export-$$, win_meta-$$
+dd button_export-$$, button_class-$$, button_meta_export-$$, button_meta-$$
+dd field_export-$$, field_class-$$, field_meta_export-$$, field_meta-$$
 exports_end:
 app_name equ class_export+14
 responder_name equ responder_export+14
@@ -85,8 +88,6 @@ align 8, db 0
 section .provider
 %endmacro
 section .provider
-menu_export: db '_OBJC_CLASS_$_NSMenu',0
-menu_meta_export: db '_OBJC_METACLASS_$_NSMenu',0
 menu_name equ menu_export+14
 item_name equ item_export+14
 appkit_class menu, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 32, menu_methods, 0
@@ -191,7 +192,7 @@ appkit_class view, responder_class, responder_meta, VIEW_SIZE, view_methods, 0
 section .rodata
 align 8, db 0
 instance_methods:
-    dd 24, 7                    ; method_t {name, types, imp}
+    dd 24, 10                   ; method_t {name, types, imp}
     dq delegate_sel, object_types, delegate
     dq set_sel, setter_types, set_delegate
     dq send_action_sel, send_action_type, app_send_action
@@ -199,9 +200,16 @@ instance_methods:
     dq release_sel, void_type, app_ownership
     dq terminate_sel, setter_types, app_terminate
     dq project_window_sel, get_key_type, app_new_projected_window
+    dq stop_modal_sel, index_void_type, stop_modal
+    dq modal_window_sel, object_types, modal_window
+    dq run_modal_sel, run_modal_type, run_modal
 send_action_sel: db 'sendAction:to:from:',0
 send_action_type: db 'c40@0:8:16@24@32',0
 section .provider
+appkit_class win, responder_class, responder_meta, 64, win_methods, 0
+menu_export: db '_OBJC_CLASS_$_NSMenu',0
+menu_meta_export: db '_OBJC_METACLASS_$_NSMenu',0
+section .rodata
 class_methods:
     dd 24, 1
     dq shared_sel, object_types, shared_application
@@ -213,6 +221,8 @@ view_methods:
     dq origin_sel, origin_types, set_origin
     dq size_sel, size_types, set_size
 
+section .provider
+times 0x4f0-($-$$) db 0
 shared_application:
     mov eax, APP_INSTANCE
     lea rcx, [app_class]
@@ -314,6 +324,15 @@ alert_export: db '_OBJC_CLASS_$_NSAlert',0
 alert_meta_export: db '_OBJC_METACLASS_$_NSAlert',0
 alert_name equ alert_export + 14
 appkit_class alert, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 24, alert_methods, 0
+appkit_class button, control_class, control_meta, 88, button_methods, 0, 88
+appkit_class field, control_class, control_meta, 88, field_methods, 0, 88
+win_export: db '_OBJC_CLASS_$_NSWindow',0
+win_meta_export: db '_OBJC_METACLASS_$_NSWindow',0
+button_export: db '_OBJC_CLASS_$_NSButton',0
+button_meta_export: db '_OBJC_METACLASS_$_NSButton',0
+field_export: db '_OBJC_CLASS_$_NSTextField',0
+field_meta_export: db '_OBJC_METACLASS_$_NSTextField',0
+section .rodata
 alert_methods:
     dd 24, 5
     dq init_sel, object_types, init_alert
@@ -332,6 +351,7 @@ align 8, db 0
 empty_text: dq DARWIN_STRING_CLASS, empty_bytes
 empty_bytes: db 0
 
+section .text
 init_alert:
     bt dword [abs 0x4ffffff8],2 ; other AppKit classes work without Foundation
     jnc appkit_unsupported
@@ -371,6 +391,8 @@ appkit_unsupported:
     syscall
     ud2
 
+section .provider
+times 0xaed-($-$$) db 0
 class_export: db '_OBJC_CLASS_$_NSApplication',0
 meta_export:  db '_OBJC_METACLASS_$_NSApplication',0
 responder_export:      db '_OBJC_CLASS_$_NSResponder',0
@@ -506,6 +528,10 @@ priority_type: db 'f16@0:8',0
 set_priority_type: db 'v20@0:8f16',0
 bool_type: db 'c16@0:8',0
 section .provider
+%ifdef SPACE_APPKIT_CATALOG
+times 0xfd4-($-$$) db 0
+db 'CAR1'
+%endif
 times 0xfd8-($-$$) db 0
 dd provider_image_size
 db 'AKT2'

@@ -20,6 +20,10 @@ build_darwin_providers() {
       appkit) base=0x50004000; body=(-Wl,--defsym,provider_body=0x500f0000); limit=65536
         defines=(-DSPACE_NIB_WINDOW_PROJECTION=1)
         body+=("$services/darwin-nib-reader.c")
+        if [[ -n ${ZLIB_DIR:-} ]]; then
+          defines+=(-DSPACE_APPKIT_CATALOG=1)
+          body+=(-I"$ZLIB_DIR" "$services/darwin-asset-catalog.c" "$services/darwin-catalog-imports.c")
+        fi
         python3 "$services/../scripts/pack-ttf-asset.py" tabular-advances "$services/../assets/fonts/SpaceSans.ttf" -o "$out/tabular-advances.bin" || return ;;
       corefoundation) base=0x500d0000; opt=-Oz; limit=65536 ;;
       carbon) base=0x50009000 ;;
