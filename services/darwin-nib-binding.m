@@ -164,21 +164,20 @@ static struct nib_bind_result binding(const struct nib_plan_link *link, Class re
     return r;
 }
 
-struct nib_bind_result darwin_nib_preflight_outlets(const unsigned char *bytes, unsigned size,
+static struct nib_bind_result resolve_classes(const unsigned char *bytes, unsigned size,
     const struct darwin_nib_plan *plan, const struct nib_method_names *names, unsigned sections,
-    struct nib_setters *out)
+    Class *classes)
 {
     static const char *const kinds[] = {NULL, NULL, "NSMenu", "NSMenuItem", NULL, "NSView",
         "NSTextField", "NSButton", "NSImageView", "NSTextFieldCell", "NSButtonCell", "NSImageCell"};
     struct nib_bind_result bad = {nib_bind_bad_plan, 0, NULL};
-    if (!bytes || !plan || !out || !names || !sections || sections > 4 || !plan->object_count ||
+    if (!bytes || !plan || !names || !sections || sections > 4 || !plan->object_count ||
         plan->object_count > nib_plan_objects || plan->link_count > nib_plan_links) return bad;
     unsigned budget = max_names;
     for (unsigned i = 0; i < sections; ++i) {
         if (!names[i].bytes || names[i].size > budget) return bad;
         budget -= names[i].size;
     }
-    Class classes[nib_plan_objects];
     for (unsigned i = 0; i < plan->object_count; ++i) {
         const struct nib_plan_object *o = &plan->objects[i];
         bad.uid = o->uid;
@@ -192,6 +191,18 @@ struct nib_bind_result darwin_nib_preflight_outlets(const unsigned char *bytes, 
         classes[i] = objc_lookUpClass(name);
         if (!classes[i]) return (struct nib_bind_result){nib_bind_missing_class, o->uid, NULL};
     }
+    return (struct nib_bind_result){nib_bind_ok, 0, NULL};
+}
+
+struct nib_bind_result darwin_nib_preflight_outlets(const unsigned char *bytes, unsigned size,
+    const struct darwin_nib_plan *plan, const struct nib_method_names *names, unsigned sections,
+    struct nib_setters *out)
+{
+    struct nib_bind_result bad = {nib_bind_bad_plan, 0, NULL};
+    if (!out) return bad;
+    Class classes[nib_plan_objects];
+    struct nib_bind_result resolved = resolve_classes(bytes, size, plan, names, sections, classes);
+    if (resolved.status != nib_bind_ok) return resolved;
     struct nib_setters staged = {0};
     for (unsigned i = 0; i < plan->link_count; ++i) {
         const struct nib_plan_link *l = &plan->links[i];
@@ -209,4 +220,59 @@ struct nib_bind_result darwin_nib_preflight_outlets(const unsigned char *bytes, 
     }
     *out = staged;
     return (struct nib_bind_result){nib_bind_ok, 0, NULL};
+}
+
+struct nib_bind_result darwin_nib_preflight_actions(const unsigned char *bytes, unsigned size,
+    const struct darwin_nib_plan *plan, const struct nib_method_names *names, unsigned sections,
+    struct nib_actions *out)
+{
+    struct nib_bind_result bad = {nib_bind_bad_plan, 0, NULL};
+    if (!out) return bad;
+    Class classes[nib_plan_objects];
+    struct nib_bind_result resolved = resolve_classes(bytes, size, plan, names, sections, classes);
+    if (resolved.status != nib_bind_ok) return resolved;
+    struct nib_actions staged = {0};
+    for (unsigned i = 0; i < plan->link_count; ++i) {
+        const struct nib_plan_link *l = &plan->links[i];
+        if (l->kind == nib_outlet) continue;
+        bad.uid = l->kind == nib_inline_action ? l->source : l->uid;
+        unsigned s = object_slot(plan, l->source), d = object_slot(plan, l->destination), sender = s;
+        if (s == nib_plan_objects || (l->destination && d == nib_plan_objects)) return bad;
+        const struct nib_plan_object *source = &plan->objects[s];
+        if (l->kind == nib_inline_action) {
+            if (l->uid || source->kind != nib_item || !l->destination || plan->objects[d].kind != nib_menu ||
+                plan->objects[d].parent != source->uid) return bad;
+        } else if (l->kind == nib_action && l->uid) {
+            if (source->kind == nib_button_cell) {
+                sender = object_slot(plan, source->parent);
+                if (sender == nib_plan_objects || plan->objects[sender].kind != nib_button_view) return bad;
+            } else if (source->kind != nib_item && source->kind != nib_button_view) return bad;
+        } else return bad;
+        for (unsigned j = 0; j < staged.count; ++j)
+            if (staged.bindings[j].sender == plan->objects[sender].uid ||
+                (l->uid && staged.bindings[j].connector == l->uid)) return bad;
+
+        struct nib_plan_text stem = l->label;
+        char spelling[max_key + 2];
+        if (!stem.len || stem.off > size || stem.len > size - stem.off || bytes[stem.off + stem.len - 1] != ':') return bad;
+        --stem.len;
+        if (!archive_name(bytes, size, stem, spelling, max_key)) return bad;
+        spelling[stem.len] = ':';
+        spelling[stem.len + 1] = 0;
+        SEL sel = find_selector(names, sections, spelling);
+        if (!sel) return (struct nib_bind_result){nib_bind_selector_unavailable, bad.uid, NULL};
+        Class target = Nil;
+        if (l->destination) {
+            target = classes[d];
+            Method method = class_getInstanceMethod(target, sel);
+            if (!method) return (struct nib_bind_result){nib_bind_missing_method, bad.uid, NULL};
+            const char *abi = method_getTypeEncoding(method);
+            if (!abi || (strcmp(abi,"v24@0:8@16") && strcmp(abi,"v@:@")))
+                return (struct nib_bind_result){nib_bind_bad_signature, bad.uid, NULL};
+        }
+        staged.bindings[staged.count++] = (struct nib_action_binding){l->uid, l->source, plan->objects[sender].uid,
+            l->destination, classes[s], classes[sender], target, sel};
+    }
+    *out = staged;
+    return resolved;
 }
