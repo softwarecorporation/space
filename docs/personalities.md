@@ -900,7 +900,7 @@ Lookups 141 and 142 resolve `_class_addProperty` and `_class_addProtocol`.
 The verified framework also resolves the class reflection and replacement
 imports at 143–151. At lookup 154 it requests libSystem's
 `_dispatch_get_global_queue`. Space admits a worker for libSystem-only images;
-Sparkle also needs Objective-C ownership and thread-safe framework providers.
+Sparkle also needs its Objective-C and framework providers to support worker calls.
 The verified framework still refuses this import before guest entry.
 Without verified packaging the guest refuses the framework.
 
@@ -1088,8 +1088,12 @@ callback. A separate [SDK client](../fixtures/darwin-blocks/README.md) copies
 scalar and nested Block captures, overwrites the creating stack frames and
 calls the surviving copies. libSystem runs the compiler's copy/dispose helpers
 for Block fields and reclaims the copies after the last release. Global Blocks
-still need no allocation. `__block` byref and Objective-C object ownership are
-not implemented: unsupported field helpers terminate the activation with 127.
+still need no allocation. For a strong Objective-C capture, libSystem uses the
+selected libobjc's `objc_storeStrong` to acquire one reference on first copy
+and release it on last disposal. The [SDK object client](../fixtures/darwin-block-object/)
+observes the same retain, invocation and deallocation on macOS and Space for
+both a direct and a nested capture. `__block` byref and weak captures still
+terminate the activation with 127. This check does not run a framework on a worker.
 This does not implement `JSContext` Block bridging, ARC or general Objective-C Block messaging.
 
 The [memory client](../fixtures/darwin-memory/README.md) exercises overlapping

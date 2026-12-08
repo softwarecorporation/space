@@ -4,6 +4,7 @@
 #include <stdarg.h>
 #include <limits.h>
 #include "darwin-macho64.h"
+#include "darwin-libsystem-lookup.h"
 
 extern void *copy(void *, const void *, size_t), *fill(void *, int, size_t);
 extern void fatal(void) __attribute__((noreturn));
@@ -389,7 +390,7 @@ struct block {
     const struct descriptor *descriptor;
 };
 enum { needs_free = 1u << 24, helpers = 1u << 25, global = 1u << 28,
-       ref_mask = 0xfffe, ref_one = 2, field_is_block = 7 };
+       ref_mask = 0xfffe, ref_one = 2, field_is_object = 3, field_is_block = 7 };
 
 /* Saturated heap references are immortal. Only the last release disposes;
  * helpers can themselves retain/release, so never hold a lock across one. */
@@ -433,10 +434,23 @@ void block_release(struct block *b)
     guest_free(b);
 }
 
+/* The source capture belongs to the original Block. Its copy helper adds
+ * one independent reference, even though the bytes already hold the pointer. */
+static __attribute__((noinline,section(".text"))) void object_ref(void *value, int acquire)
+{
+    if (!value) return;
+    if (!(*(const uint32_t *)0x4ffffff8 & (1u << 3))) fatal();
+    void (*store)(void **, void *) = provider_lookup((const char *)0x50003000, "_objc_storeStrong", sizeof "_objc_storeStrong");
+    if (!store) fatal();
+    void *ref = acquire ? NULL : value;
+    store(&ref, acquire ? value : NULL);
+}
+
 /* These callbacks have no failure return. Never publish a copy containing
  * borrowed storage when a nested retain fails or needs an unsupported ABI. */
 void block_assign(struct block **dst, struct block *value, int flags)
 {
+    if (flags == field_is_object) { object_ref(value, 1); *dst = value; return; }
     if (flags != field_is_block) fatal();
     struct block *owned = block_copy(value);
     if (value && !owned) fatal();
@@ -445,6 +459,7 @@ void block_assign(struct block **dst, struct block *value, int flags)
 
 void block_dispose(struct block *value, int flags)
 {
+    if (flags == field_is_object) { object_ref(value, 0); return; }
     if (flags != field_is_block) fatal();
     block_release(value);
 }

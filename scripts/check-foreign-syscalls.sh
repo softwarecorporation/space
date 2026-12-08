@@ -476,6 +476,13 @@ grep -qxF 'Darwin blocks: oversized refused' "$SERIAL_LOG"
 [ "$(grep -F 'darwin: process exit' "$SERIAL_LOG")" = "$(printf 'darwin: process exit %s\n' 0 0 0 0 127 0)" ]
 echo 'PASS: escaping nested Blocks, heap reuse, exhaustion, byref refusal and relaunch'
 
+capture="$SPACE_DIR/fixtures/darwin-block-object"
+run_linked block-object "$capture/block-object.macho" 'darwinrun capture\ndarwinrun capture\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+sed -n '/^space> darwinrun capture$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+  for _ in 1 2; do echo 'space> darwinrun capture'; cat "$capture/expected.txt"; echo 'darwin: process exit 0'; done
+  echo 'space> halt')
+echo 'PASS: direct and nested object captures survive the creating stack until final Block release'
+
 context="$SPACE_DIR/fixtures/darwin-context/context.macho"
 linked_cpu=Nehalem,-rdrand run_linked no-rng "$context" 'darwinrun context\n' "$libsystem"
 grep -qxF 'darwin: unresolved symbol or unsupported fixup' "$SERIAL_LOG"
