@@ -33,6 +33,11 @@ with the current count of a one-element array. Native macOS should terminate
 on the uncaught range exception; Space should refuse the operation. A return
 status of 90 means the invalid removal returned. Unknown or missing modes exit 64.
 
+`snapshot` reads the source from inside its element's `retain`, removes the
+element after copying and verifies the copy still owns it. `conflict` asks
+the same callback to remove the slot during copying. On Space the old
+provider allowed removal (exit 67); the new provider refuses it (exit 127).
+
 ## Rebuild and inspect
 
 Use Clang/LLD 19.1.7 and the [macOS 10.12 SDK checkout](../darwin-appkit/README.md#rebuild-and-inspect)
@@ -46,4 +51,4 @@ llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$out/mutable-array.mac
 ```
 
 The script compares the freshly linked PIE byte-for-byte with the fixture
-(18,448 bytes; SHA-256 `b9e1bd1cc74abb797aaa708db96766cc3bb8818d510b5c22b2028395fd0b6942`).
+(18,600 bytes; SHA-256 `75c7b6c101b2c7fe906e81755d6c09cda2146b6b43367d254f00fda2451c9653`).

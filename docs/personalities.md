@@ -1051,6 +1051,11 @@ on that cursor continues from the same position as `nextObject`; two-slot
 batches preserve the same order. An explicit mutation report terminates the
 Space guest. This does not add fast enumeration to mutable arrays or XML nodes.
 
+An enumerator over a Space mutable array snapshots the source before exposing
+the cursor. An element's `retain` can read the source, but cannot remove a
+slot still being copied. Single-item and batch reads claim disjoint ranges
+of the immutable copy. This does not grant Foundation access to a worker.
+
 Foundation reads the file through guest libSystem. Its [XML backend](../services/darwin-xml/parse.c)
 receives at most 4,096 bytes, stores at most 64 element names and parent
 indices, and shares Expat source and allocator code (not mutable state) with

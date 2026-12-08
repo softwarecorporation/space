@@ -515,7 +515,7 @@ foundation_class timer, 64, timer_methods, timer_class_methods
 count_name equ count_export + 14
 foundation_class count, 48, count_methods, 0, formatter_class, formatter_meta
 ; These two 40-byte headers replace the formatter's 80-byte method list.
-foundation_class mutable_array, 152, mutable_array_methods, mutable_array_class_methods, array_class, array_meta, 24
+foundation_class mutable_array, 160, mutable_array_methods, mutable_array_class_methods, array_class, array_meta, 24
 foundation_class mutable_dict, 40, mutable_dict_methods, 0, dict_class, dict_meta, 40
 foundation_class download, 16, download_methods, download_class_methods
 section .rodata

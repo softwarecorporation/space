@@ -365,6 +365,55 @@ static void check_task(char *base) {
     assert(!info_refs && !url_refs);
 }
 
+static void *cursor;
+static Imp next, batch;
+static void *slots[16];
+static atomic_uint visited;
+
+static void visit(void *p) {
+    unsigned i = 0;
+    while (i < 16 && slots[i] != p) ++i;
+    assert(i < 16 && !(atomic_fetch_or(&visited, 1u << i) & (1u << i)));
+}
+
+static void *single_items(void *unused) {
+    (void)unused;
+    for (int round = 0; round < 1024; ++round) {
+        rendezvous();
+        void *item;
+        while ((item = (void *)next(cursor, NULL))) visit(item);
+        rendezvous();
+    }
+    return NULL;
+}
+
+static void check_cursor(char *base) {
+    struct cls *array = provider_lookup(base, "_OBJC_CLASS_$_NSArray", sizeof "_OBJC_CLASS_$_NSArray");
+    for (unsigned i = 0; i < 16; ++i) slots[i] = (void *)(0x50005800UL + i*16);
+    void *source = (void *)method(array->isa, "arrayWithObjects:count:")(array, NULL, slots, (size_t)16);
+    Imp enumerate = method(array, "objectEnumerator");
+    pthread_t worker;
+    assert(!pthread_create(&worker, NULL, single_items, NULL));
+    for (int round = 0; round < 1024; ++round) {
+        cursor = (void *)enumerate(source, NULL);
+        struct cls *c = *(struct cls **)cursor;
+        next = method(c, "nextObject"); batch = method(c, "countByEnumeratingWithState:objects:count:");
+        atomic_store(&visited, 0);
+        unsigned long state[8] = {0}; void *items[3];
+        rendezvous();
+        size_t n;
+        while ((n = batch(cursor, NULL, state, items, (size_t)3))) {
+            assert(n <= 3 && state[1] == (uintptr_t)items);
+            for (size_t i = 0; i < n; ++i) visit(items[i]);
+        }
+        rendezvous();
+        assert(atomic_load(&visited) == 65535);
+        method(c, "release")(cursor, NULL); free(cursor);
+    }
+    assert(!pthread_join(worker, NULL));
+    method(*(struct cls **)source, "release")(source, NULL); free(source);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2 || argc == 3 || argc == 5);
     int fd = open(argv[1], O_RDONLY);
@@ -379,7 +428,8 @@ int main(int argc, char **argv) {
     assert(!pthread_barrier_init(&inside_lookup, NULL, 2));
     if (argc != 3 || !strcmp(argv[2], "fd")) check_fd(base);
     if (argc != 3 || !strcmp(argv[2], "task")) check_task(base);
-    if (argc == 3) return strcmp(argv[2], "fd") && strcmp(argv[2], "task");
+    if (argc != 3 || !strcmp(argv[2], "cursor")) check_cursor(base);
+    if (argc == 3) return strcmp(argv[2], "fd") && strcmp(argv[2], "task") && strcmp(argv[2], "cursor");
     cls = provider_lookup(base, "_OBJC_CLASS_$_NSDictionary", sizeof "_OBJC_CLASS_$_NSDictionary");
     assert(cls);
     lookup = method(cls, "objectForKey:");

@@ -1,6 +1,7 @@
 #import <Foundation/NSArray.h>
 #import <objc/runtime.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -12,8 +13,20 @@
 - (NSInteger)slotOwners;
 @end
 
+static NSMutableArray *copySource;
+static int removeDuringCopy;
 @implementation SlotProbe
-- (id)retain { ++owners; return self; }
+- (id)retain {
+    if (copySource) {
+        if ([copySource count] != 1 || [copySource objectAtIndex:0] != self) exit(66);
+        if (removeDuringCopy) {
+            puts("NSMutableArray: removing during copy");
+            [copySource removeObjectAtIndex:0];
+            exit(67);
+        }
+    }
+    ++owners; return self;
+}
 - (oneway void)release { --owners; }
 - (NSInteger)slotOwners { return owners; }
 @end
@@ -65,6 +78,19 @@ static int check(void) {
 int main(int argc, char **argv) {
     if (argc != 2) return 64;
     if (!strcmp(argv[1], "check")) return check();
+    if (!strcmp(argv[1], "snapshot") || !strcmp(argv[1], "conflict")) {
+        NSMutableArray *source = [NSMutableArray array];
+        SlotProbe *probe = [SlotProbe new];
+        [source addObject:probe];
+        copySource = source;
+        removeDuringCopy = !strcmp(argv[1], "conflict");
+        NSArray *copy = [source copyWithZone:NULL];
+        copySource = nil;
+        [source removeObjectAtIndex:0];
+        if ([copy count] != 1 || [copy objectAtIndex:0] != probe || [probe slotOwners] != 1) return 68;
+        [copy release];
+        return [probe slotOwners] != 0;
+    }
     if (strcmp(argv[1], "bounds")) return 64;
 
     NSMutableArray *array = [NSMutableArray array];

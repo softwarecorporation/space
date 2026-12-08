@@ -816,6 +816,25 @@ struct owned_array {
 };
 _Static_assert(sizeof(struct owned_array) == 152 && offsetof(struct owned_array, objects) == 16,
                "owned slots and inherited NSArray accessors");
+struct mutable_array { struct owned_array slots; size_t busy; };
+_Static_assert(sizeof(struct mutable_array) == 160, "NSMutableArray allocation");
+
+/* Nested readers may call guest code. A conflicting writer must never wait
+ * on a reader that might be its own caller. */
+static void collection_enter(size_t *busy, int writing)
+{
+    size_t old = __atomic_load_n(busy, __ATOMIC_RELAXED);
+    do {
+        if ((writing && old) || old >= SIZE_MAX - 1) foundation_unsupported();
+    } while (!__atomic_compare_exchange_n(busy, &old, writing ? SIZE_MAX : old + 1, 1,
+                                          __ATOMIC_ACQUIRE, __ATOMIC_RELAXED));
+}
+
+static void collection_leave(size_t *busy, int writing)
+{
+    if (writing) __atomic_store_n(busy, 0, __ATOMIC_RELEASE);
+    else __atomic_fetch_sub(busy, 1, __ATOMIC_RELEASE);
+}
 
 struct owned_array *mutable_array_create(const void *cls, const void *sel)
 {
@@ -830,11 +849,13 @@ struct owned_array *mutable_array_create(const void *cls, const void *sel)
 static void array_store(struct owned_array *a, const void *object)
 {
     const void *cls = a->isa;
-    if (!object || a->count >= array_capacity) foundation_unsupported();
+    if (!object) foundation_unsupported();
     if (foundation_send(object, "retain") != (uintptr_t)object) foundation_unsupported();
     /* The element's guest IMP can send messages to this same array. */
+    if (cls == mutable_array_class) collection_enter(&((struct mutable_array *)a)->busy, 1);
     if (a->isa != cls || a->count >= array_capacity) foundation_unsupported();
     a->objects[a->count++] = object;
+    if (cls == mutable_array_class) collection_leave(&((struct mutable_array *)a)->busy, 1);
 }
 
 struct owned_array *array_from_objects(const void *cls, const void *sel, const void *const *objects, size_t count)
@@ -850,14 +871,17 @@ struct owned_array *array_from_objects(const void *cls, const void *sel, const v
 
 static struct owned_array *array_snapshot(const void *source, const void *append)
 {
+    struct mutable_array *mutable = *(const void *const *)source == mutable_array_class ? (void *)source : NULL;
+    if (mutable) collection_enter(&mutable->busy, 0);
     size_t count = foundation_send(source, "count");
     if (count > array_capacity - (append != NULL)) foundation_unsupported();
     struct owned_array *result = (void *)foundation_send(owned_array_class, alloc_sel);
     if (result) {
         for (size_t i = 0; i < count; ++i)
             array_store(result, (const void *)foundation_send(source, "objectAtIndex:", i));
-        if (append) array_store(result, append);
     }
+    if (mutable) collection_leave(&mutable->busy, 0);
+    if (result && append) array_store(result, append);
     return result;
 }
 
@@ -878,11 +902,14 @@ void mutable_array_add(struct owned_array *a, const void *sel, const void *objec
 void mutable_array_remove(struct owned_array *a, const void *sel, size_t index)
 {
     (void)sel;
-    if (a->isa != mutable_array_class || a->count > array_capacity || index >= a->count) foundation_unsupported();
+    if (a->isa != mutable_array_class) foundation_unsupported();
+    collection_enter(&((struct mutable_array *)a)->busy, 1);
+    if (a->count > array_capacity || index >= a->count) foundation_unsupported();
     const void *object = a->objects[index];
     --a->count;
     for (; index < a->count; ++index) a->objects[index] = a->objects[index + 1];
     a->objects[index] = NULL;
+    collection_leave(&((struct mutable_array *)a)->busy, 1);
     foundation_send(object, "release");
 }
 
@@ -926,10 +953,24 @@ struct array_enumerator *array_enumerate(struct owned_array *a, const void *sel)
     return e;
 }
 
+static size_t enumerator_claim(struct array_enumerator *e, size_t limit, size_t *first)
+{
+    size_t end = e->array->count, i = __atomic_load_n(&e->index, __ATOMIC_RELAXED);
+    while (i < end && limit) {
+        size_t n = end - i < limit ? end - i : limit;
+        if (__atomic_compare_exchange_n(&e->index, &i, i + n, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+            *first = i;
+            return n;
+        }
+    }
+    return 0;
+}
+
 const void *array_next(struct array_enumerator *e, const void *sel)
 {
     (void)sel;
-    return e->index < e->array->count ? e->array->objects[e->index++] : NULL;
+    size_t first;
+    return enumerator_claim(e, 1, &first) ? e->array->objects[first] : NULL;
 }
 
 struct fast_enumeration_state {
@@ -943,13 +984,11 @@ size_t array_next_batch(struct array_enumerator *e, const void *sel, struct fast
                         const void **objects, size_t capacity)
 {
     (void)sel;
-    if (!capacity || e->index >= e->array->count) return 0;
+    size_t first, count = enumerator_claim(e, capacity, &first);
+    if (!count) return 0;
     if (!state || !objects) foundation_unsupported();
-    size_t count = e->array->count - e->index;
-    if (count > capacity) count = capacity;
-    for (size_t i = 0; i < count; ++i) objects[i] = e->array->objects[e->index + i];
-    e->index += count;
-    state->state = e->index;
+    for (size_t i = 0; i < count; ++i) objects[i] = e->array->objects[first + i];
+    state->state = first + count;
     state->items = objects;
     state->mutations = &e->array->count; /* Immutable for the cursor's lifetime. */
     return count;
@@ -1100,19 +1139,14 @@ enum { mutable_dict_capacity = 16 };
 static void dictionary_enter(struct dictionary *d, int writing)
 {
     if (!d || (d->isa != dict_class && d->isa != mutable_dict_class)) foundation_unsupported();
-    size_t old = __atomic_load_n(&d->busy, __ATOMIC_RELAXED);
-    do {
-        if ((writing && old) || old >= SIZE_MAX - 1) foundation_unsupported();
-    } while (!__atomic_compare_exchange_n(&d->busy, &old, writing ? SIZE_MAX : old + 1, 1,
-                                          __ATOMIC_ACQUIRE, __ATOMIC_RELAXED));
+    collection_enter(&d->busy, writing);
     if ((d->count && !d->pairs) || (d->isa == mutable_dict_class && d->count > mutable_dict_capacity))
         foundation_unsupported();
 }
 
 static void dictionary_leave(struct dictionary *d, int writing)
 {
-    if (writing) __atomic_store_n(&d->busy, 0, __ATOMIC_RELEASE);
-    else __atomic_fetch_sub(&d->busy, 1, __ATOMIC_RELEASE);
+    collection_leave(&d->busy, writing);
 }
 
 static int key_has_equality(const void *key)
