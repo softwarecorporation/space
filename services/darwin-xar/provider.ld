@@ -4,8 +4,12 @@ MEMORY {
     state (rw) : ORIGIN = 0x60452000, LENGTH = 2M
 }
 SECTIONS {
-    .header : { KEEP(*(.provider)) } >code
-    ASSERT(SIZEOF(.header) <= 4096, "exports outside first page")
+    .header : {
+        KEEP(*(.provider))
+        . = 4088;
+        LONG(ADDR(.rodata) + SIZEOF(.rodata) - ORIGIN(code))
+        LONG(0x31524158) /* XAR1: independent archive handles */
+    } >code
     .text ALIGN(4096) : { *(.text .text.*) } >code
     .rodata (READONLY) : {
         *(.rodata .rodata.*)

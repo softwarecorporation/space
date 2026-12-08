@@ -128,3 +128,30 @@ darwin: process exit 0
 darwin: process exit 11
 darwin: process exit 9
 ```
+
+## Two archives on separate dispatch threads
+
+`worker-read.macho Good.xar Metadata.xar` takes two resource paths, in that
+order, without a mode argument. Main opens `Good.xar`. A global-queue worker
+opens `Metadata.xar`, reads the first file and subdoc, and signals main. Main
+checks that its archive has just `Greeting` (size `21`) and no subdocs, then
+closes it. Only then does the worker recheck its borrowed file name and size
+and subdoc name and title, look up another property on the held subdoc, and
+finish both enumerations. It requires exactly `Greeting` and `Reply` and
+exactly `catalog` and `edition`, without assuming iteration order. The only
+success output is `xar worker archives: PASS` followed by a newline. Swapping
+the paths or supplying `Pair.xar` instead of `Metadata.xar` must fail without
+printing that line.
+
+Rebuild from the repository root with the same SDK and tools as `read.macho`:
+
+```bash
+fixture=fixtures/darwin-xar
+work=$PWD/.amp/in/orb-backup/xar-worker-fixture
+sdk=.amp/in/orb-backup/apple-cli/apple-sdks/MacOSX10.12.sdk
+bash "$fixture/rebuild-worker-read.sh" "$sdk" "$work/build"
+```
+
+The script compares the rebuilt x86_64 Mach-O with the fixture (13,680 bytes;
+SHA-256 `d0957f47b0da5dcccc4fc1d034dade6c97406316a19946b562d24b3b552733e7`).
+It links only libxar and libSystem; the handshakes are lock-free C11 atomics.

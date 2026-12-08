@@ -158,7 +158,9 @@ bundle files. It supports 32 ordinary files per archive and 64 KiB per TOC or
 file stream. A client can also enumerate up to eight named subdocuments and
 read up to 16 flat scalar properties per subdocument. It reads two independent
 metadata records, checks a missing key, and enumerates the files on the same
-handle. Nested properties are refused. SHA-1 detects corruption; it does not
+handle. Main and a dispatch worker can keep two archives open at once.
+Closing one leaves the other's iterator, file properties and subdocuments
+valid. Nested properties are refused. SHA-1 detects corruption; it does not
 authenticate a publisher. Extraction to disk and signed archives are unsupported.
 
 The [SDK stdio client](../fixtures/darwin-stdio/README.md) reads the same

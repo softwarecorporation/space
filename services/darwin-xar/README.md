@@ -30,6 +30,13 @@ uses the mapped libSystem `_malloc`, for release with the caller's `_free`.
 `file_open`, `file_read`, `file_seek` and `file_close` resolve `_open`, `_read`,
 `_lseek` and `_close` on that same loader-supplied read-only export page.
 
+Two archives can remain open in one activation; a third open returns NULL.
+Parsing uses one shared scratch area, but each archive owns its file table,
+subdocuments and borrowed strings until close. Closing an archive detaches
+only its iterators; the caller still frees each iterator. The `XAR1` provider
+supports these operations on main and on a dispatch worker without expanding
+the private mapping.
+
 The public page exposes `_xar_open`, `_xar_close`, `_xar_iter_new`,
 `_xar_iter_free`, `_xar_file_first`, `_xar_file_next`, `_xar_get_path`,
 `_xar_prop_get`, `_xar_subdoc_first`, `_xar_subdoc_next`, `_xar_subdoc_name`

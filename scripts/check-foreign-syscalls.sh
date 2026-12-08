@@ -1086,6 +1086,19 @@ if [[ -n ${EXPAT_DIR:-} ]]; then
     'xar catalog and edition, Greeting and Reply twice' 'darwin: process exit 0' 'xar nested subdoc refused' 'darwin: process exit 0' \
     'xar catalog and edition, Greeting and Reply twice' 'darwin: process exit 0')
   echo 'PASS: SDK client reads XAR files and named subdocuments; nested metadata and damaged TOC refused'
+
+  cp "$SPACE_DIR/fixtures/darwin-xar/worker-read.macho" "$bundle/Contents/MacOS/Reader"
+  xar_cmd="darwinrun xar $resources/Good.xar $resources/Metadata.xar"
+  xar_files=(--bundle-resource Good.xar --bundle-resource Metadata.xar)
+  run_linked xar-worker "$bundle" "$xar_cmd\n$xar_cmd\n" "$libsystem" "37:$BUILD_DIR/xar.bin" "${xar_files[@]}"
+  sed -n '/^space> darwinrun xar /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+    for _ in 1 2; do printf '%s\n' "space> $xar_cmd" 'xar worker archives: PASS' 'darwin: process exit 0'; done
+    echo 'space> halt')
+  cp "$BUILD_DIR/xar.bin" "$BUILD_DIR/xar-main-only.bin"
+  dd if=/dev/zero of="$BUILD_DIR/xar-main-only.bin" bs=1 seek=4092 count=4 conv=notrunc status=none
+  run_linked xar-worker-legacy "$bundle" "$xar_cmd\n" "$libsystem" "37:$BUILD_DIR/xar-main-only.bin" "${xar_files[@]}"
+  sed -n '/^space> darwinrun xar /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    "space> $xar_cmd" 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
 else
   echo 'SKIP: XAR execution (set EXPAT_DIR, ZLIB_DIR and MBEDTLS_DIR); missing-provider refusal tested'
 fi

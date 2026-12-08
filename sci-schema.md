@@ -651,7 +651,10 @@ to the slot generations, retain counts and parameter data using the last byte
 of Carbon's existing private page. Unmarked versions still serve single-context
 clients. Kind 36 permits a worker with `BZR1` at offset 4092, a record of at
 least two pages, and its full RX size at offset 4088. Two independent decoders
-share its existing 4 MiB workspace. Other RX sets refuse the worker bind.
+share its existing 4 MiB workspace. Kind 37 uses the same size contract with
+`XAR1` at offset 4092. Its two read-only archive handles share the existing
+2 MiB parser workspace but own separate file tables and borrowed strings.
+Unmarked XAR remains main-only. Other RX sets refuse the worker bind.
 The executable and its validated bundled framework share this test, including
 providers mapped as re-exports without an import ordinal. A successful
 bind adds a separate 64 KiB RW/NX user stack immediately below the queue
