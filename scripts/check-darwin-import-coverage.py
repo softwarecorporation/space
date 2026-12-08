@@ -215,6 +215,8 @@ with tempfile.TemporaryDirectory() as tmp, mmap.mmap(-1, 3*PAGE, flags=(
     harness.write_text(f'''package space.kernel
 import "{ROOT}/components/darwin-linked-bind.in"
 const DARWIN-DYLIB-VA = {DYLIB_VA}
+// This harness resolves numbered synthetic function imports only.
+fn darwin-dylib-import-use(image: Int, plan: Int, va: Int, ordinal: Int, name: Int, n: Int, importer: Int, mode: Int, idx: Int) -> Int {{ return 1 }}
 fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> Int {{
   if len != 5 || load8(name) != 95 || load8(name + 1) != 115 {{ return 0 }}
   let n = 0

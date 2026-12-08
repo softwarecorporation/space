@@ -223,11 +223,12 @@ fn darwin-fixup-stream(image: Int, p: Int, end: Int, mode: Int, plan: Int, pages
         } else { return -8 }
         if pointer == 0 || record == 0 || times < 1 || times > 4096 - actions { return -8 }
         let stub = 0
+        let idx = -1
         if mode != 0 {
           // SET_SYMBOL and SET_ORDINAL are independent cursor updates. Only
           // the completed pair identifies an import when the action runs.
           if ordinal == 0 || name == 0 { return -8 }
-          let idx = darwin-fixup-import-index(image, load64(plan + 24), imports, ordinal, name, length, weak)
+          idx = darwin-fixup-import-index(image, load64(plan + 24), imports, ordinal, name, length, weak)
           if idx < 0 { return -8 }
           stub = darwin-ordinal-symbol(ordinal, name, length, importer)
           if stub <= 0 { return -8 }
@@ -248,6 +249,7 @@ fn darwin-fixup-stream(image: Int, p: Int, end: Int, mode: Int, plan: Int, pages
             if darwin-fixup-contains(plan, target, importer) == 0 { return -8 }
             if importer == 1 { store64(slot, DARWIN-DYLIB-VA + target) }
           } else {
+            if darwin-dylib-import-use(image, plan, load64(record) + offset, ordinal, name, length, importer, mode, idx) == 0 { return -8 }
             store64(slot, stub)
           }
           offset = offset + 8 + skip
@@ -319,6 +321,9 @@ fn darwin-fixup-indirect(image: Int, size: Int, plan: Int, pages: Int, imports: 
               let length = darwin-fixup-name(name, strings + load32(sym + 20))
               let stub = darwin-ordinal-symbol(load8(entry + 7), name, length, importer)
               if stub <= 0 || load64(slot) != stub { return -8 }
+              // A prefilled indirect slot must meet the same consumer contract
+              // even when a different bind already covered this import.
+              if darwin-dylib-import-use(image, plan, va + j * 8, load8(entry + 7), name, length, importer, kind - 5, idx - (n - imports)) == 0 { return -8 }
               j = j + 1
             }
           }

@@ -283,6 +283,43 @@ sed -n '/^space> darwinrun probe$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pri
   'space> darwinrun probe' 0e1cf9ce 'darwin: process exit 0' \
   'space> darwinrun probe Guest' 0d454ed2 'darwin: process exit 0' 'space> halt')
 echo 'PASS: direct imported and local classes, lexical super sends, independent ivars and fresh framework BSS; absent Foundation refused'
+public_fixture=${rect%/*}
+public_exe=$rect_prot/Contents/MacOS/RectProbe
+for variant in valid wrong-name wrong-meta short-class short-ro wrong-export class-as-code class-as-lazy stub-symbol stub-slot; do
+  cp "$public_fixture/RectCheck.public-class" "$rect_lib"
+  cp "$public_fixture/RectProbe.public-class" "$public_exe"
+  if [[ $variant == valid ]]; then
+    run_linked public-class "$rect_prot" 'darwinrun probe\ndarwinrun probe A\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+    sed -n '/^space> darwinrun probe$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+      'space> darwinrun probe' 'darwin: process exit 1' 'space> darwinrun probe A' 'darwin: process exit 196' 'space> halt')
+    continue
+  fi
+  python3 - "$variant" "$rect_lib" "$public_exe" <<'PY'
+from pathlib import Path
+import sys
+variant, lib, exe = sys.argv[1:]
+path, offset, old, new = {
+    'wrong-name':    (lib, 0x06b6, b'PublicProbe\0', b'Wrong_Probe\0'),
+    'wrong-meta':    (lib, 0x1080, b'\x03', b'\x02'),       # clear RO_META
+    'short-class':   (lib, 0x0308, b'\x50', b'\x48'),       # last eight bytes of metaclass outside section
+    'short-ro':      (lib, 0x0358, b'\xb0', b'\xa8'),       # last eight bytes of class_ro_t outside section
+    'wrong-export':  (lib, 0x20a4, b'\x90\x20', b'\xb8\x20'),  # class trie leaf names its metaclass
+    'class-as-code': (lib, 0x20a4, b'\x90\x20', b'\xf0\x0c'),  # class trie leaf names __text
+    'class-as-lazy': (exe, 0x2070, b'\x80\x10', b'\x80\x00'),  # regular class bind targets __la_symbol_ptr
+    'stub-symbol':   (exe, 0x219c, b'\x09', b'\x06'),       # stub's indirect entry names the metaclass
+    'stub-slot':     (exe, 0x0738, b'\xff\x25\xda\x08', b'\xff\x25\xca\x08'),  # jump uses metaclass GOT slot
+}[variant]
+with Path(path).open('r+b') as f:
+    f.seek(offset)
+    assert f.read(len(old)) == old and len(old) == len(new), variant
+    f.seek(offset)
+    f.write(new)
+PY
+  run_linked "public-class-$variant" "$rect_prot" 'darwinrun probe\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+  sed -n '/^space> darwinrun probe$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun probe' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+done
+echo 'PASS: SDK framework class and metaclass imports; mismatched metadata, export addresses and call consumers refused before entry'
 cp "${rect%/*}/RectProbe.stack-guard" "$rect_prot/Contents/MacOS/RectProbe"
 cp "${rect%/*}/RectCheck.stack-guard" "$rect_lib"
 linked_cpu=Nehalem,+rdrand run_linked framework-guard "$rect_prot" 'darwinrun probe\ndarwinrun probe\n' "$libsystem"

@@ -190,6 +190,25 @@ llvm-otool-19 -l -ov "$dir/RectCheck.static-class"
 llvm-objdump-19 --macho --rebase --bind --lazy-bind --disassemble "$dir/RectCheck.static-class"
 ```
 
+### Public class and metaclass imports
+
+Replace both binaries with `RectProbe.public-class` and `RectCheck.public-class`.
+The [SDK source](public-class.m) is compiled once as the executable and again
+as the framework. The framework exports `PublicProbe` at `0x1010` and its
+metaclass at `0x1038` in `__DATA,__objc_data`. The executable imports the class
+into `__objc_classrefs` and the metaclass into `__got`; neither is a function
+stub. After comparing the imported metaclass with `object_getClass` of the
+looked-up class, the client sends a message through its direct class reference.
+The framework method returns `3 * input + 1`: no argument gives exit **1** and
+`A` gives exit **196**. A failed metaclass identity check returns **2**.
+
+`rebuild.sh` compares both linked files byte-for-byte. `check-foreign-syscalls.sh`
+checks both exits in one QEMU boot and checks refusal *before guest entry* for
+inconsistent names, record bounds, class/metaclass kinds, trie addresses and
+call sites. The original Sparkle release uses `__TEXT,__objc_classname` for
+`SUUpdater`; this SDK fixture uses `__TEXT,__cstring`. Neither section is
+accepted as a class record, and the loader does not expose arbitrary data exports.
+
 ### Framework-owned `+load`
 
 `RectCheck.class-load` uses the same executable and provider pair (libSystem

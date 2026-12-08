@@ -62,6 +62,18 @@ for variant in static-class class-load category protocol class-refs; do
     cmp "$out/$variant/RectCheck" "$here/RectCheck.$variant"
 done
 
+public=$out/public-class
+mkdir -p "$public"
+public_cc=("${cc[@]}" -fno-exceptions -fno-objc-exceptions -fno-asynchronous-unwind-tables)
+"${public_cc[@]}" -DFRAMEWORK -c "$here/public-class.m" -o "$public/framework.o"
+"${ld[@]}" -no_fixup_chains -no_data_const -dylib -install_name "@rpath/$framework" \
+    "$public/framework.o" -lobjc -lSystem -o "$public/RectCheck"
+"${public_cc[@]}" -c "$here/public-class.m" -o "$public/client.o"
+"${ld[@]}" -no_fixup_chains -no_data_const -rpath '@executable_path/../Frameworks' \
+    "$public/client.o" "$public/RectCheck" -lobjc -lSystem -o "$public/RectProbe"
+cmp "$public/RectCheck" "$here/RectCheck.public-class"
+cmp "$public/RectProbe" "$here/RectProbe.public-class"
+
 guard=$out/stack-guard
 mkdir -p "$guard"
 guard_cc=("${cc[@]}" -fno-asynchronous-unwind-tables -fstack-protector-all)

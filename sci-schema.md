@@ -364,6 +364,13 @@ callable exports must be inside `__text`. Each six-byte x86_64 indirect jump
 must address a lazy pointer with the same indirect symbol. The pointer starts
 in the stub helper and is bound to a guest provider before entry.
 
+The one data-export case is a named Objective-C class or metaclass. Its
+export-trie address must match the checked framework class list or `isa` and
+the corresponding metadata name. The main executable may take that address
+in a nonlazy pointer slot, or a class in `__objc_classrefs`. A lazy pointer
+or declared call stub cannot consume a class data export. This does not
+grant access to other framework data or change page permissions.
+
 Like the main executable, the dylib uses the classic rebase, regular bind and
 lazy bind streams. Its segment ordinals start at `__TEXT`, its library ordinals
 are local, and rebased pointers target guest addresses, never loader memory.

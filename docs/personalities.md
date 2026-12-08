@@ -80,6 +80,18 @@ a hidden class, `RectFingerprint`, with no class export. Guest libobjc finds
 it in the framework's class list, returns nil for a missing class, and calls
 its compiled `+checksum:` method. The unchanged client prints `0e1c0631` for
 `Space` and `0d45b12d` for `Guest`; both launches exit 0.
+
+A [second SDK client](../fixtures/darwin-bundle-import/public-class.m) binds a
+public class from the bundled framework into `__objc_classrefs` and imports its
+metaclass through the nonlazy GOT. It compares the metaclass with
+`object_getClass`, then sends `+mix:` to the imported class. The loader checks
+the trie address against the framework's rebased class list and `isa`, both
+40-byte class records, and both 72-byte `class_ro_t` records and their names.
+These are guest data addresses, not call targets. A lazy bind, a declared stub
+using either the symbol or its slot, or a mismatched class name or kind refuses
+launch. This is the import shape of Spectacle's `SUUpdater` class reference;
+it does not make arbitrary framework data exportable or demonstrate Sparkle startup.
+
 The `RectCheck.class-load` framework lists its child before its parent, but
 their compiled `+load` methods must run in the opposite order before the
 client can compute either checksum. Both methods check `self` and `_cmd`.
