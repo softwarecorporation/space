@@ -74,9 +74,13 @@ The current libobjc exports neither `ivar_getTypeEncoding` nor `object_setIvar`.
   `checkForUpdates:` as an action, not an outlet. The fixture did not invoke any
   release setter or Sparkle action.
 * Each guest also reads the original nib from packaged Resources and preflights
-  its 54-object, 51-link plan. With the tested AppKit/Foundation/libobjc providers
-  the first unresolved class is **`NSFontManager`**. A [separate SDK client](../darwin-framework-delegates/)
-  checks reflection and ownership for both framework delegate properties.
+  its 54-object, 51-link plan. The owner’s `NSFontManager` resolves to the SDK
+  class and exposes `+sharedFontManager`. The refusal UID matches the decoded
+  application delegate; its archived class (`SpectacleAppDelegate`) is absent
+  from these test executables. No setters are published or applied. This does
+  not identify a missing class in Spectacle’s own process. The [delegate
+  fixture](../darwin-framework-delegates/) tests the two framework setters;
+  the [font-manager fixture](../darwin-font-manager/) exercises the singleton.
 
 For startup, AppKit must supply the complete provider graph,
 validate actions and object lifecycles, then

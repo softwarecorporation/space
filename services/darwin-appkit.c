@@ -814,6 +814,110 @@ static void appkit_super_dealloc(const void *self, const void *cls)
     send_super(super, "dealloc");
 }
 
+extern __attribute__((visibility("hidden"))) const char fm_class[], font_class[];
+struct fm_instance { const void *isa, *reserved[4], *selection; uint64_t multiple; const void *tail[2]; };
+_Static_assert(sizeof(struct fm_instance) == 72, "10.12 x86_64 NSFontManager subclass boundary");
+struct fm_launch { const void *factory, *shared; int initializing; };
+
+static void fm_require_instance(const void *obj, const void *expected)
+{
+    class_query cls = provider_lookup((const char *)0x50003000, "_object_getClass", sizeof "_object_getClass");
+    if (!cls || cls(obj) != expected) appkit_unsupported();
+}
+
+static struct fm_launch *fm_state(void)
+{
+    if (libsystem_context() != 0 || !(*(const uint32_t *)0x50003ffc & 2)) appkit_unsupported();
+    struct darwin_launch_slot *slot = darwin_launch_slot(fm_class, NULL);
+    if (!slot) appkit_unsupported();
+    if (!slot->value) {
+        void *(*allocate)(size_t, size_t) = LIBC(calloc);
+        if (!allocate || !(slot->value = allocate(1, sizeof(struct fm_launch)))) appkit_unsupported();
+    }
+    return (struct fm_launch *)slot->value;
+}
+
+void fm_factory(const void *self, const char *cmd, const void *factory)
+{
+    (void)self; (void)cmd;
+    struct fm_launch *s = fm_state();
+    if (s->initializing || s->shared) appkit_unsupported();
+    if (factory && factory != fm_class) {
+        const char *objc = (const char *)0x50003000;
+        const char *(*name)(const void *) = provider_lookup(objc,"_class_getName",sizeof "_class_getName");
+        const void *(*lookup)(const char *) = provider_lookup(objc,"_objc_lookUpClass",sizeof "_objc_lookUpClass");
+        class_query super = provider_lookup(objc,"_class_getSuperclass",sizeof "_class_getSuperclass");
+        if (!name || !lookup || !super || lookup(name(factory)) != factory) appkit_unsupported();
+        const void *cls = factory;
+        for (unsigned i=0; i<64 && cls && cls!=fm_class; ++i) cls = super(cls);
+        if (cls != fm_class) appkit_unsupported();
+    }
+    s->factory = factory;
+}
+
+const void *fm_shared(void)
+{
+    struct fm_launch *s = fm_state();
+    if (!s->shared) {
+        if (s->initializing) appkit_unsupported();
+        s->initializing = 1;
+        const void *factory = s->factory ? s->factory : fm_class;
+        const void *instance = appkit_send(appkit_send(factory,"alloc"),"init");
+        fm_require_instance(instance, factory);
+        s->shared = instance;
+        s->initializing = 0;
+    }
+    return s->shared;
+}
+
+/* Only the immutable regular tabular face has a realized NSFont here. */
+struct fm_font { const void *isa; double size; };
+static void fm_require_font(const struct fm_font *font)
+{
+    if (libsystem_context() != 0) appkit_unsupported();
+    fm_require_instance(font, font_class);
+    if (!__builtin_isfinite(font->size) || font->size <= 0) appkit_unsupported();
+}
+
+const void *fm_selected(const struct fm_instance *self)
+{
+    if (libsystem_context() != 0) appkit_unsupported();
+    return self->selection;
+}
+
+signed char fm_multiple(const struct fm_instance *self)
+{
+    if (libsystem_context() != 0) appkit_unsupported();
+    return self->multiple != 0;
+}
+
+void fm_select(struct fm_instance *self, const char *cmd, const struct fm_font *font, signed char multiple)
+{
+    (void)cmd;
+    fm_require_font(font);
+    const void *old = self->selection;
+    self->selection = appkit_send(font,"retain");
+    self->multiple = multiple != 0;
+    appkit_send(old,"release");
+}
+
+const void *fm_resize(const void *self, const char *cmd, const struct fm_font *font, double size)
+{
+    (void)self; (void)cmd;
+    fm_require_font(font);
+    if (size == font->size || !__builtin_isfinite(size) || size <= 0) return font;
+    const void *(*send)(const void *,const char *,double,double) = (void *)appkit_send;
+    const void *result = send(font_class,"monospacedDigitSystemFontOfSize:weight:",size,0.0);
+    return result ? result : font;
+}
+
+void fm_dealloc(struct fm_instance *self, const char *cmd)
+{
+    (void)cmd;
+    appkit_send(self->selection,"release");
+    appkit_super_dealloc(self,fm_class);
+}
+
 void menu_dealloc(struct menu *m, const char *cmd)
 {
     menu_set_delegate(m, cmd, NULL);

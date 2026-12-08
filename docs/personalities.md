@@ -1218,6 +1218,16 @@ up button 193 by its location, and sends its action. Both terminate their own
 guest process. Neither client runs Spectacle's delegate, presents its dialog
 to the compositor, or receives a click from the seat. AppKit startup still
 refuses the full archive rather than installing a partially connected graph.
+
+The [outlet](../fixtures/darwin-nib-binding/) and [delegate](../fixtures/darwin-framework-delegates/)
+SDK clients preflight the complete 54-object, 51-link release plan. Its
+owner-parented `NSFontManager` has no connectors. The class resolves; the
+refusal instead names the archived application delegate, which those SDK
+executables do not contain. No release outlet writes are published. The
+[font-manager client](../fixtures/darwin-font-manager/) separately verifies
+`+sharedFontManager` identity, factory initialization and size conversion with
+the guest's `NSFont`. That does not implement text rendering or launch Spectacle.
+
 [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
 is a dynamically linked ARMv6 executable. With the packaged ARM1176 translator,
 `darwinrun Sudoku` inspects its entry and imports but refuses it before ARM

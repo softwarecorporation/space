@@ -34,9 +34,12 @@ without messaging them, and exercises 26 pairs of distinct delegates—more
 than the 24 OWR1 slots—to catch leaked subscriptions. A separate activation
 exercises unsupported ownership and must exit 127.
 
-**Release boundary.** The unmodified 54-object plan still stops at missing
-`NSFontManager`. Its isolated pair of real `delegate` links still requires
-`SpectacleAppDelegate`, which is not loaded into this SDK probe. A separate
+**Release boundary.** In the unmodified 54-object plan the owner’s
+`NSFontManager` resolves, including its `+sharedFontManager` method. Both the
+full plan and the isolated pair of real `delegate` links stop at the decoded
+application delegate. Its archived class, `SpectacleAppDelegate`, is absent
+from this SDK executable, not from Spectacle. The [font-manager fixture](../darwin-font-manager/)
+checks the manager’s shared identity and font behavior separately. A separate
 positive control keeps the original connector labels, owner/menu identities
 and shared destination UID, but gives that destination a compiled SDK class
 adopting both protocols. The binder resolves the two distinct receiver classes

@@ -1,6 +1,6 @@
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSMenu.h>
-#include "darwin-nib-binding.h"
+#include "../darwin-nib-binding/release-classes.h"
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
@@ -94,9 +94,10 @@ static int graph(void)
     if (close(fd) || !ok || !darwin_nib_startup_plan(archive,(unsigned)n,&original) ||
         original.object_count != 54 || original.link_count != 51) return 13;
     struct nib_method_names names = {names_begin,(unsigned)((uintptr_t)names_end - (uintptr_t)names_begin)};
+    setters.count = 99;
     struct nib_bind_result result = darwin_nib_preflight_outlets(archive,(unsigned)n,&original,&names,1,&setters);
-    if (result.status != nib_bind_missing_class || setters.count) return 14;
-    unsigned missing = 0, menu = 0, menu_link = 0;
+    if (!release_classes(archive, &original, result) || setters.count != 99) return 14;
+    unsigned menu = 0, menu_link = 0;
     for (unsigned i = 0; i < original.link_count; ++i) {
         struct nib_plan_link l = original.links[i];
         if (l.kind != nib_outlet || l.destination != original.delegate || l.label.len != 8 ||
@@ -106,13 +107,11 @@ static int graph(void)
     }
     for (unsigned i = 0; i < original.object_count; ++i) {
         struct nib_plan_object o = original.objects[i];
-        if (o.uid == result.uid && o.class_name.len == sizeof "NSFontManager" - 1 &&
-            !memcmp(archive+o.class_name.off,"NSFontManager",o.class_name.len)) missing = 1;
         if (o.uid == original.owner || o.uid == original.delegate || o.uid == menu) slice.objects[slice.object_count++] = o;
     }
-    if (!missing || slice.link_count != 2 || slice.object_count != 3 || !menu) return 15;
+    if (slice.link_count != 2 || slice.object_count != 3 || !menu) return 15;
     result = darwin_nib_preflight_outlets(archive,(unsigned)n,&slice,&names,1,&setters);
-    if (result.status != nib_bind_missing_class || result.uid != original.delegate) return 16;
+    if (result.status != nib_bind_missing_class || result.uid != original.delegate || setters.count != 99) return 16;
 
     /* Keep both real connector UIDs and source classes. This *separate* control
      * installs an SDK client destination class, not the missing release class. */
@@ -122,7 +121,7 @@ static int graph(void)
     memcpy(archive+n,"AppOnly",sizeof "AppOnly");
     dst->class_name = (struct nib_plan_text){(unsigned)n,sizeof "AppOnly"-1};
     result = darwin_nib_preflight_outlets(archive,(unsigned)n+sizeof "AppOnly",&slice,&names,1,&setters);
-    if (result.status != nib_bind_wrong_class || result.uid != menu_link || setters.count) return 21;
+    if (result.status != nib_bind_wrong_class || result.uid != menu_link || setters.count != 99) return 21;
     memcpy(archive+n,substitute,sizeof substitute);
     dst->class_name.len = sizeof substitute - 1;
     result = darwin_nib_preflight_outlets(archive,(unsigned)n+sizeof substitute,&slice,&names,1,&setters);
@@ -146,6 +145,6 @@ int main(int argc, char **argv)
     int rc = lifecycle(); if (rc) return rc;
     puts("SDK: assign app; zeroing menu, replacement, opt-out and teardown verified");
     rc = graph(); if (rc) return rc;
-    puts("Release: full plan lacks NSFontManager; delegate pair lacks release class; conforming SDK destination resolves both setters");
+    puts("Release: NSFontManager resolves; full plan and delegate pair lack application delegate in this SDK guest; conforming destination resolves both setters");
     return 0;
 }

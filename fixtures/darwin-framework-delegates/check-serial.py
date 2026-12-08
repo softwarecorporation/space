@@ -20,6 +20,6 @@ finally:
 text = data.decode(errors='replace'); actual = text[text.find('space> darwinrun'):].splitlines()
 print('\n'.join(actual))
 if actual != ['space> ' + commands[0], 'SDK: assign app; zeroing menu, replacement, opt-out and teardown verified',
-              'Release: full plan lacks NSFontManager; delegate pair lacks release class; conforming SDK destination resolves both setters',
+              'Release: NSFontManager resolves; full plan and delegate pair lack application delegate in this SDK guest; conforming destination resolves both setters',
               'darwin: process exit 0', 'space> ' + commands[1], 'darwin: process exit 127', 'space> halt', '  halting on request']:
     sys.exit('unexpected delegate transcript')

@@ -1,4 +1,4 @@
-#include "darwin-nib-binding.h"
+#include "release-classes.h"
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSMenu.h>
 #import <Foundation/NSKeyValueCoding.h>
@@ -117,12 +117,8 @@ static int release_graph(void)
     int ok = n > 0 && n <= (off_t)sizeof archive && !lseek(fd, 0, SEEK_SET) && read(fd,archive,n) == n;
     if (close(fd) || !ok || !darwin_nib_startup_plan(archive,(unsigned)n,&plan) || plan.object_count != 54 || plan.link_count != 51) return 0;
     used = (unsigned)n;
-    for (unsigned i = 0; i < plan.object_count; ++i) {
-        struct nib_plan_object o = plan.objects[i];
-        if (o.class_name.len == strlen("NSFontManager") && !memcmp(archive + o.class_name.off, "NSFontManager", o.class_name.len))
-            return !objc_lookUpClass("NSFontManager") && refused(nib_bind_missing_class, o.uid, NULL);
-    }
-    return 0;
+    return release_classes(archive, &plan, run()) && sentinel() && !unexpected &&
+        rack.SLOT == one && rack.backup == two && !rack->_isHidden && !rack->hidden;
 }
 int main(void)
 {
@@ -171,6 +167,6 @@ int main(void)
         policyCalls != 2) return 15;
     puts("binding: incompatible, untyped, absent and direct routes refused; staged output and objects unchanged");
     if (!release_graph()) return 14;
-    puts("binding: original plan refused at NSFontManager");
+    puts("binding: NSFontManager resolves; original plan refused at application delegate absent from this SDK guest");
     return 0;
 }

@@ -53,6 +53,7 @@ dd item_export-$$, item_class-$$, item_meta_export-$$, item_meta-$$
 dd win_export-$$, win_class-$$, win_meta_export-$$, win_meta-$$
 dd button_export-$$, button_class-$$, button_meta_export-$$, button_meta-$$
 dd field_export-$$, field_class-$$, field_meta_export-$$, field_meta-$$
+dd fm_export-$$, fm_class-$$, fm_meta_export-$$, fm_meta-$$
 exports_end:
 app_name equ class_export+14
 responder_name equ responder_export+14
@@ -282,8 +283,40 @@ constraint_export: db '_OBJC_CLASS_$_NSLayoutConstraint',0
 constraint_meta_export: db '_OBJC_METACLASS_$_NSLayoutConstraint',0
 constraint_name equ constraint_export+14
 appkit_class constraint, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 48, constraint_methods, constraint_class_methods
+global fm_class, font_class
+extern fm_shared, fm_factory, fm_select, fm_resize, fm_dealloc
+extern fm_selected, fm_multiple
+appkit_class fm, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 72, fm_methods, fm_class_methods, 8, fm_properties
+section .rodata
 constraint_factory_sel: db 'constraintWithItem:attribute:relatedBy:toItem:attribute:multiplier:constant:',0
 constraint_factory_type: db '@72@0:8@16q24q32@40q48d56d64',0
+align 8, db 0
+fm_class_methods: dd 24,2
+    dq fm_shared_sel, object_types, fm_shared
+    dq fm_factory_sel, fm_factory_type, fm_factory
+fm_methods: dd 24,5
+    dq dealloc_menu_sel, void_type, fm_dealloc
+    dq fm_select_sel, fm_select_type, fm_select
+    dq fm_selected_sel, object_types, fm_selected
+    dq fm_multiple_sel, bool_type, fm_multiple
+    dq fm_resize_sel, fm_resize_type, fm_resize
+fm_shared_sel: db 'sharedFontManager',0
+fm_factory_sel: db 'setFontManagerFactory:',0
+fm_select_sel: db 'setSelectedFont:isMultiple:',0
+fm_selected_sel: db 'selectedFont',0
+fm_multiple_sel: db 'isMultiple',0
+fm_resize_sel: db 'convertFont:toSize:',0
+fm_factory_type: db 'v24@0:8#16',0
+fm_select_type: db 'v28@0:8@16c24',0
+fm_resize_type: db '@32@0:8@16d24',0
+align 8, db 0
+fm_properties: dd 16,2
+    dq fm_selected_sel, fm_selected_attrs
+    dq fm_multiple_name, fm_multiple_attrs
+fm_selected_attrs: db 'T@"NSFont",R,&',0
+fm_multiple_name: db 'multiple',0
+fm_multiple_attrs: db 'Tc,R,GisMultiple',0
+section .provider
 times (DARWIN_VIEW_INIT_FRAME-0x50004000)-($-$$) db 0
 store_frame:                    ; NSRect by value: on stack above return PC
     mov r8, [rsp+8]
@@ -538,6 +571,9 @@ priority_type: db 'f16@0:8',0
 set_priority_type: db 'v20@0:8f16',0
 bool_type: db 'c16@0:8',0
 section .provider
+fm_export: db '_OBJC_CLASS_$_NSFontManager',0
+fm_meta_export: db '_OBJC_METACLASS_$_NSFontManager',0
+fm_name equ fm_export+14
 %ifdef SPACE_APPKIT_CATALOG
 times 0xfd4-($-$$) db 0
 db 'CAR1'
