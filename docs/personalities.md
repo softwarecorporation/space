@@ -830,9 +830,21 @@ object size, including the terminator. This runs entirely in the existing
 guest libSystem pages. Sparkle binds `___stack_chk_guard` at lookup 130
 to the activation's read-only guard. Lookup 131 binds `___stderrp` to the
 activation's writable standard-error pointer. Sparkle loads that pointer for
-`fwrite` and `fputc` in its update diagnostics. The next unresolved import
-is `__dispatch_main_q` (lookup 132, libSystem ordinal 11), still before Spectacle
-enters. Without verified packaging the guest refuses the framework.
+`fwrite` and `fputc` in its update diagnostics. Sparkle binds `__dispatch_main_q`
+at lookup 132. Its next unresolved import is the dyld image-add callback
+registration function, `__dyld_register_func_for_add_image` (lookup 133,
+libSystem ordinal 11), still before Spectacle enters. Without verified
+packaging the guest refuses the framework.
+
+Sparkle passes the main queue to `dispatch_async`. Guest libSystem copies
+each submitted Block and runs it in submission order when a client enters
+`dispatch_main`. The same [SDK client](../fixtures/darwin-dispatch-main/)
+on Space and macOS captures two distinct values from a reused stack frame;
+a submission from the first callback runs after the second callback. An exit
+with pending work leaves nothing to run in the next launch. This single-thread
+subset holds eight pending Blocks. Overflow, unsupported queues, unsupported
+Block ownership helpers, and waiting for work on an empty queue terminate the
+activation. There is no worker pool, idle wakeup or AppKit event-loop integration.
 
 Both release images import `___objc_personality_v0` and carry compact unwind
 tables; Sparkle also carries DWARF frame records. LibSystem now supplies the

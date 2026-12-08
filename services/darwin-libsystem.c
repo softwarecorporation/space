@@ -301,7 +301,7 @@ struct descriptor {
 struct block {
     const void *isa;
     unsigned flags, reserved;
-    void (*invoke)(void);
+    void (*invoke)(struct block *);
     const struct descriptor *descriptor;
 };
 enum { needs_free = 1u << 24, helpers = 1u << 25, global = 1u << 28,
@@ -351,4 +351,40 @@ void block_dispose(struct block *value, int flags)
 {
     if (flags != field_is_block) fatal();
     block_release(value);
+}
+
+/* The header exports the queue identity. Only this launch's single guest
+ * thread touches the FIFO, in the cleared space between stderr and libunwind. */
+#pragma clang section text=".text"
+extern const char main_queue[] __attribute__((visibility("hidden")));
+enum { queue_slots = 8 };
+struct fifo {
+    struct block *items[queue_slots];
+    unsigned head, count, running;
+};
+#define pending ((struct fifo *)0x6000ffa0ul)
+_Static_assert(sizeof *pending <= 0x50, "main queue overlaps exception state");
+
+void guest_dispatch_async(const void *queue, struct block *b)
+{
+    if (queue != main_queue || !b) fatal();
+    struct block *owned = block_copy(b);
+    if (!owned || pending->count >= queue_slots) fatal();
+    pending->items[(pending->head + pending->count) % queue_slots] = owned;
+    ++pending->count;
+}
+
+void guest_dispatch_main(void)
+{
+    if (pending->running) fatal();
+    pending->running = 1;
+    while (pending->count) {
+        struct block *b = pending->items[pending->head];
+        pending->head = (pending->head + 1) % queue_slots;
+        --pending->count;
+        b->invoke(b);
+        block_release(b);
+    }
+    /* No producer can wake an idle queue in the synchronous runner. */
+    fatal();
 }

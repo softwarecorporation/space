@@ -601,6 +601,10 @@ header. The slot and its 152-byte x86_64 `FILE` fit above the argument strings
 and below the exception and errno slots. The cleared stack supplies the rest
 of the object. LibSystem sets the SDK flags at offset 16 to unbuffered/write
 and the descriptor at offset 18 to 2; writes still require the serial grant.
+Kind 21 exports `__dispatch_main_q` as an opaque identity in its immutable
+header. The queue's eight pending Block references and indices fit in the
+cleared RW/NX stack tail at `0x6000ffa0`, after the `FILE` and before the
+exception slot at `0x6000fff0`. No queue state or work crosses activations.
 The 64 KiB launch stack still ends at `0x60010000` (exclusive). The following
 4096-byte RW/NX page is libSystem's private heap, not additional stack space
 or a boot record. A 256-byte allocation map leaves 3840 bytes for 16-byte

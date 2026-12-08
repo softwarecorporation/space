@@ -6,8 +6,10 @@ extern guest_malloc,guest_calloc,guest_free,block_copy,block_release,block_assig
 extern guest_fopen,guest_fread,guest_ferror,guest_feof,guest_fclose
 extern guest_fwrite,guest_fputc,guest_fileno
 extern guest_strtoull,guest_find_unwind_sections,guest_sprintf_chk
+extern guest_dispatch_async,guest_dispatch_main
 extern provider_image_size
 global global_block_class,stack_block_class,heap_block_class,copy,fill,fatal,errno_slot
+global main_queue
 global file_open,file_read,file_write,file_close,string_compare
 db 'SPDYLIB1'
 dd start, (exports_end-exports)/8
@@ -39,6 +41,7 @@ dd global_block_name, global_block_class, stack_block_name, stack_block_class
 dd heap_block_name, heap_block_class, block_copy_name, block_copy
 dd block_release_name, block_release, assign_name, block_assign, dispose_name, block_dispose
 dd malloc_name, guest_malloc, calloc_name, guest_calloc, free_name, guest_free
+dd main_queue_name, main_queue, dispatch_async_name, queue_submit, dispatch_main_name, queue_run
 exports_end:
 rune_name: db '__DefaultRuneLocale',0
 unwind_name: db '__dyld_find_unwind_sections',0
@@ -96,9 +99,13 @@ dispose_name: db '__Block_object_dispose',0
 malloc_name: db '_malloc',0
 calloc_name: db '_calloc',0
 free_name: db '_free',0
+main_queue_name: db '__dispatch_main_q',0
+dispatch_async_name: db '_dispatch_async',0
+dispatch_main_name: db '_dispatch_main',0
 
 ; Opaque ABI identities, not Objective-C classes with message dispatch.
 align 8, db 0
+main_queue: dq 0
 global_block_class: times 32 dq 0
 stack_block_class: times 32 dq 0
 heap_block_class: times 32 dq 0
@@ -119,6 +126,8 @@ write_items: jmp guest_fwrite
 write_char: jmp guest_fputc
 find_unwind_sections: jmp guest_find_unwind_sections ; export offsets stay in the header
 checked_format: jmp guest_sprintf_chk
+queue_submit: jmp guest_dispatch_async
+queue_run: jmp guest_dispatch_main
 
 start:
     mov rax,[rsp]
