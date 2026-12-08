@@ -1149,6 +1149,14 @@ sed -n '/^space> darwinrun add$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(print
   'space> darwinrun add noncode' 'darwin: process exit 127' "${added[@]}" 'space> halt')
 echo 'PASS: added instance and class methods dispatch, duplicates and overflow preserve entries, and data IMPs are refused'
 
+run_linked add-property "$SPACE_DIR/fixtures/darwin-add-property/add-property.macho" \
+  'darwinrun add-property\ndarwinrun add-property bounded\ndarwinrun add-property\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+registered=('space> darwinrun add-property' 'class_addProperty registration: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun add-property$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${registered[@]}" 'space> darwinrun add-property bounded' 'class_addProperty capacity: PASS' 'darwin: process exit 0' \
+  "${registered[@]}" 'space> halt')
+echo 'PASS: property metadata survives caller edits, respects inheritance and capacity, and resets on relaunch'
+
 cp "$SPACE_DIR/fixtures/darwin-nib-delegate/nib.macho" "$bundle/Contents/MacOS/Reader"
 python3 "$SPACE_DIR/fixtures/darwin-nib-delegate/make-nib.py" > "$bundle/Contents/Resources/Base.lproj/Menu.nib"
 run_linked nib-delegate "$bundle" "darwinrun nib $resource\n" \

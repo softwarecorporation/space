@@ -11,6 +11,7 @@ build_darwin_providers() {
     base=; opt=-Os; limit=4096; body=(); defines=()
     case "$name" in
       libsystem) base=0; body=(-Wl,--defsym,provider_body=0x122000); limit=8192 ;; # relative to 0x50000000
+      libobjc) base=0x50003000; body=(-Wl,--defsym,provider_body=0x50120000); limit=8192 ;;
       foundation|foundation-xml) base=0x50002000; body=(-Wl,--defsym,provider_body=0x500e0000); limit=65536
         if [[ $name == foundation-xml ]]; then src="$services/darwin-foundation"; defines=(-DSPACE_FOUNDATION_XML=1); fi ;;
       appkit) base=0x50004000; body=(-Wl,--defsym,provider_body=0x500f0000); limit=65536

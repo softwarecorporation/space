@@ -237,6 +237,16 @@ qualify. The [SDK client](../fixtures/darwin-add-method/) checks instance and
 class dispatch separately and verifies that an unsuccessful addition leaves
 the previous implementation in place. No class metadata is patched.
 
+`class_addProperty` copies the name and ordered attribute encoding into the
+guest's object arena. `class_getProperty` searches each class's added,
+category and base properties before its superclass. An inherited property
+therefore prevents a duplicate addition. `property_getName` and
+`property_getAttributes` expose the metadata; no accessor method appears.
+The [SDK client](../fixtures/darwin-add-property/) changes its input buffers,
+checks the inherited metadata, fills the arena and starts a fresh activation.
+Sparkle in Spectacle 1.2 now binds this export; its next missing libobjc
+import is `class_addProtocol`, still before app entry.
+
 The [NSObject client](../fixtures/darwin-objc-root/README.md) uses libobjc's
 class and metaclass exports. Inherited `+alloc` uses the receiver's static
 instance size, and the root `-init` returns that same instance. Inherited

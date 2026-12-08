@@ -1,8 +1,10 @@
 ; Space CPL3 dispatch for compiler-emitted static x86_64 ObjC2 metadata. No cache
 ; mutation, class realization/initialization, forwarding or unwind.
 bits 64
-org 0x50003000
 default rel
+section .provider progbits alloc exec nowrite align=16
+extern guest_add_property, guest_get_property, guest_property_name, guest_property_attrs
+global unsupported, superclass
 db 'SPDYLIB1'
 dd framework_start-$$, (exports_end-exports)/8
 exports:
@@ -15,6 +17,8 @@ dd alloc_export-$$, objc_alloc-$$
 dd object_class_name-$$, object_class-$$, superclass_name-$$, superclass-$$
 dd class_name_export-$$, class_name-$$, meta_name-$$, lookup_meta-$$
 dd add_method_name-$$, add_method_entry-$$
+dd add_property_name-$$, add_property_entry-$$, get_property_name-$$, get_property_entry-$$
+dd property_name_name-$$, property_name_entry-$$, property_attrs_name-$$, property_attrs_entry-$$
 dd stret_name-$$, msg_send_stret-$$, super_stret_name-$$, msg_send_super2_stret-$$
 dd get_protocol_export-$$, lookup_protocol-$$, protocol_name_export-$$, protocol_name-$$
 dd mutation_name-$$, unsupported-$$
@@ -44,6 +48,14 @@ class_name_export: db '_class_getName',0
 meta_name: db '_objc_getMetaClass',0
 add_method_name: db '_class_addMethod',0
 add_method_entry: jmp add_method
+add_property_entry: jmp guest_add_property
+get_property_entry: jmp guest_get_property
+property_name_entry: jmp guest_property_name
+property_attrs_entry: jmp guest_property_attrs
+add_property_name: db '_class_addProperty',0
+get_property_name: db '_class_getProperty',0
+property_name_name: db '_property_getName',0
+property_attrs_name: db '_property_getAttributes',0
 empty_name: db 0
 
 align 16, db 0
@@ -100,7 +112,7 @@ dispatch_stret:
 
 ; Private lookup code has no exported address or method_t entry. Moving it
 ; into the RX body keeps the public class and call trampolines in page one.
-section .body follows=.text vstart=0x50120000 align=4096
+section .text
 lookup_imp:
     ; Preserve integer arguments (including variadic AL), XMM arguments,
     ; callee-saved state, and the original return address and stack arguments.
@@ -267,16 +279,7 @@ add_method:
     push rcx                    ; types, IMP and SEL across class lookup
     push rdx
     push rsi
-    call class_name
-    mov rdi,rax
-    call lookup_class
-    test rax,rax
-    jz unsupported
-    cmp rax,r12
-    je .registered
-    cmp [rax],r12               ; registered metaclass of this name
-    jne unsupported
-.registered:
+    call require_registered
     pop rsi
     mov rax,rsi
     call name_length
@@ -363,7 +366,7 @@ added_imp:
     mov r11,rax
     pop rbx
     ret
-section .text
+section .provider
 nil_result:
     xor eax,eax
     xor edx,edx
@@ -576,7 +579,7 @@ times 0xff0-($-$$) db 0
 times 4092-($-$$) db 0
 dd 4095 | (1 << 12)             ; split RX lookup body and EH address point
 
-section .body
+section .text
 ; bool can_catch(catch_type, thrown_type, adjusted_payload&). Only an ObjC
 ; throw uses this address point. libc++abi expects even a failed typed match
 ; to unwrap the object once the thrown type is known to be Objective-C.
@@ -612,4 +615,48 @@ eh_can_catch:
 .no:
     xor eax,eax
     ret
-times 4096-($-$$) db 0
+
+global require_registered, property_base_list, property_category_list, image_bytes
+require_registered:
+    push rdi
+    call class_name
+    mov rdi,rax
+    call lookup_class
+    pop rdi
+    test rax,rax
+    jz unsupported
+    cmp rax,rdi
+    je .ok
+    cmp [rax],rdi               ; registered metaclass of this name
+    jne unsupported
+.ok:
+    ret
+
+property_base_list:
+    mov rax,rdi
+    call class_ro_data
+    mov rax,[rax+64]
+    ret
+
+property_category_list:
+    xor eax,eax
+    cmp dword [abs CATEGORY_SLOT],0
+    je .done
+    push r13
+    push r14
+    call category_record
+    xor eax,eax
+    cmp rdi,r14
+    jne .pop
+    mov rax,[r13+40]            ; legacy category_t.instanceProperties
+.pop:
+    pop r14
+    pop r13
+.done:
+    ret
+
+image_bytes:
+    mov rax,rdi
+    call image_span
+    mov rax,rcx
+    ret

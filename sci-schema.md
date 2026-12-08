@@ -614,6 +614,10 @@ the longest permitted startup pointer vector and before the argument strings.
 Each 32-byte row holds the target class, selector, type string and IMP; zero
 class means unused. These are guest pointers, not loader exports. Registration
 does not change an image's class records, permissions or capabilities.
+The guest word at `0x6000fd30` points to the newest registered property or is
+zero. Each record in libobjc's private object arena owns the previous pointer,
+class pointer, two-pointer property and its two NUL-terminated strings. It
+shares the allocation limit and activation lifetime of guest objects.
 The 64 KiB launch stack still ends at `0x60010000` (exclusive). The following
 4096-byte RW/NX page is libSystem's private heap, not additional stack space
 or a boot record. A 256-byte allocation map leaves 3840 bytes for 16-byte

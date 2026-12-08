@@ -140,6 +140,24 @@ root_alloc:
     cmp ecx,[rax+4]              ; instanceStart cannot be past instanceSize
     jb unsupported
 
+    call arena_reserve
+    test rax,rax
+    jz .done
+    mov rdx,rax
+    mov r9,rdi
+    mov rdi,rdx
+    xor eax,eax
+    cld
+    rep stosb
+    mov [rdx],r9
+    mov rax,rdx
+.done:
+    ret
+
+global objc_arena_alloc
+objc_arena_alloc:               ; C ABI, unsigned byte count
+    mov ecx,edi
+arena_reserve:
     ; Per-launch RW/NX page, no concurrent allocators. Never use the cursor
     ; as a pointer until both it and the full aligned extent fit the arena.
     mov r8d,OBJECTS_BASE
@@ -163,14 +181,7 @@ root_alloc:
     ja .full
 .reserve:
     mov [r8+16],edx
-    lea rdx,[r8+rax]
-    mov r9,rdi
-    mov rdi,rdx
-    xor eax,eax
-    cld
-    rep stosb
-    mov [rdx],r9
-    mov rax,rdx
+    add rax,r8
     ret
 .full:
     xor eax,eax
