@@ -26,6 +26,38 @@ Package the usual `"${foundation[@]}"` providers and `"29:$BUILD_DIR/corefoundat
 | `--bundle-resource Atlas.bin` | `atlas`, `cover`, `atlas` | 0, 2, 0 |
 | `--bundle-resource Cover.map` | `cover`, `atlas`, `cover` | 0, 2, 0 |
 
+## Overlapping read and close
+
+Space serializes synchronous open, read and close **per stream**. A close on
+the same stream waits for the active operation, including its errno capture.
+Status and error queries each return the last published state without waiting
+for I/O; two separate calls are not a transaction. A caller must keep the
+stream alive until its call returns. This does not admit CF on a global worker.
+
+`check-overlap.c` maps the built x86-64 CF provider on Linux. Test-only import
+tables supply the two path-string messages, allocator, thread-local errno and
+file operations. The reader pauses after CF supplies its fd but before the host
+read. A competing close replaces `/dev/zero` with `/dev/null` at the same fd
+number: an early close makes the pending read return EOF instead of one zero
+byte. While the reader is parked, an independent stream must open, read and
+release its fd. The test also parks close before it returns, checks status and
+error from a third caller, injects a close error, and verifies that a previous
+read error survives it. Repeated close and final release must spare the reused fd.
+
+From the repository root, with `providers` pointing to a fresh provider build:
+
+```sh
+w=.amp/in/orb-backup/file-stream-worker; mkdir -p "$w"
+f=fixtures/darwin-input-stream
+cc -std=c11 -O2 -Wall -Wextra -Werror -pthread -no-pie \
+  -Wl,--section-start=test_system=0x50000000,--section-start=test_objc=0x50003000 \
+  "$f/check-overlap.c" "$f/test-imports.S" -o "$w/check-overlap"
+"$w/check-overlap" "$providers/corefoundation.bin"
+```
+
+The host check controls the interleaving; the SDK guest above checks real
+Space file I/O and ObjC/CF dispatch without substituting imports.
+
 ## Native macOS
 
 From the repo root on Intel macOS or Apple silicon with Rosetta, stage only the selected file in each tree. `relative` changes the paths, not the assertions. No write to `/Applications` is required.

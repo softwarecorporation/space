@@ -25,7 +25,13 @@ struct inline_data {
     union { uint8_t bytes[max_input]; uint8_t *heap; }; /* heap only when length > max_input */
 };
 struct inline_date { const void *isa; double seconds; };
-struct file_stream { const void *isa; char *path; int fd, status, posix_error; };
+struct file_stream {
+    const void *isa;
+    char *path;
+    int fd;
+    unsigned io_lock; /* serializes this descriptor, never the slot pool */
+    _Atomic int state; /* CFStreamStatus, or a negated POSIX error */
+};
 struct preference { const struct literal *key, *app; const void *value; };
 struct verify_input { const struct slot *key; const void *signature; uint8_t hash[20]; };
 struct slot {

@@ -732,7 +732,7 @@ struct file_stream *stream_create(const void *cls, const void *cmd, const void *
     char *copy = (char *)data_alloc(n + 1);
     if (!copy) { recycle_slot(s); return NULL; }
     for (size_t i = 0; i <= n; ++i) copy[i] = bytes[i];
-    s->stream = (struct file_stream){input_stream_class, copy, -1, not_open, 0};
+    s->stream = (struct file_stream){.isa = input_stream_class, .path = copy, .fd = -1, .state = not_open};
     publish_slot(s, stream_tag);
     return &s->stream;
 }
@@ -743,34 +743,52 @@ static void check_stream(const struct file_stream *s)
     if (!live_slot(slot, stream_tag) || s->isa != input_stream_class) literal_unsupported();
 }
 
-static void stream_failed(struct file_stream *s)
+/* The caller owns a live reference. Serialize open/read/close on this one
+ * stream through the syscall and errno capture, not just through fd lookup. */
+static void stream_begin_io(struct file_stream *s)
+{
+    check_stream(s);
+    while (__atomic_exchange_n(&s->io_lock, 1, __ATOMIC_ACQUIRE)) __builtin_ia32_pause();
+}
+
+static void stream_end_io(struct file_stream *s)
+{
+    __atomic_store_n(&s->io_lock, 0, __ATOMIC_RELEASE);
+}
+
+static int stream_failure(void)
 {
     int *(*error_number)(void) = SYSTEM(__error);
-    if (s->status != stream_error) s->posix_error = *error_number();
-    s->status = stream_error;
+    return -*error_number();
 }
 
 uint8_t stream_open(struct file_stream *s)
 {
-    check_stream(s);
-    if (s->status != not_open) return 0;
-    int (*open_file)(const char *, int, ...) = SYSTEM(open);
-    s->fd = open_file(s->path, 0); /* O_RDONLY, position owned by this descriptor */
-    if (s->fd < 0) { stream_failed(s); return 0; }
-    s->status = opened;
-    return 1;
+    stream_begin_io(s);
+    uint8_t ok = 0;
+    if (s->state == not_open) {
+        int (*open_file)(const char *, int, ...) = SYSTEM(open);
+        s->fd = open_file(s->path, 0); /* O_RDONLY, position owned by this descriptor */
+        ok = s->fd >= 0;
+        s->state = ok ? opened : stream_failure();
+    }
+    stream_end_io(s);
+    return ok;
 }
 
 long stream_read(struct file_stream *s, uint8_t *buf, long length)
 {
-    check_stream(s);
-    if (s->status == at_end) return 0;
-    if (s->status != opened) return -1;
-    long (*read_file)(int, void *, size_t) = SYSTEM(read);
-    /* A short read is valid. Never exceed the guest syscall's 64 KiB limit. */
-    long got = read_file(s->fd, buf, length > 65536 ? 65536 : (size_t)length);
-    if (got < 0) stream_failed(s);
-    else if (!got) s->status = at_end;
+    stream_begin_io(s);
+    int state = s->state;
+    long got = state == at_end ? 0 : -1;
+    if (state == opened) {
+        long (*read_file)(int, void *, size_t) = SYSTEM(read);
+        /* A short read is valid. Never exceed the guest syscall's 64 KiB limit. */
+        got = read_file(s->fd, buf, length > 65536 ? 65536 : (size_t)length);
+        if (got < 0) s->state = stream_failure();
+        else if (!got) s->state = at_end;
+    }
+    stream_end_io(s);
     return got;
 }
 
@@ -778,28 +796,31 @@ static void stream_close_fd(struct file_stream *s)
 {
     if (s->fd < 0) return;
     int (*close_file)(int) = SYSTEM(close);
-    if (close_file(s->fd) < 0) stream_failed(s);
-    else if (s->status != stream_error) s->status = closed;
+    int rc = close_file(s->fd);
+    if (s->state >= 0) s->state = rc < 0 ? stream_failure() : closed;
     s->fd = -1;
 }
 
 void stream_close(struct file_stream *s)
 {
-    check_stream(s);
+    stream_begin_io(s);
     stream_close_fd(s);
+    stream_end_io(s);
 }
 
 unsigned long stream_status(const struct file_stream *s)
 {
     check_stream(s);
-    return s->status;
+    int state = s->state;
+    return state < 0 ? stream_error : state;
 }
 
 struct cf_stream_error { long domain; int32_t error; };
 struct cf_stream_error stream_get_error(const struct file_stream *s)
 {
     check_stream(s);
-    return (struct cf_stream_error){s->posix_error ? 1 : 0, s->posix_error}; /* kCFStreamErrorDomainPOSIX */
+    int state = s->state;
+    return state < 0 ? (struct cf_stream_error){1, -state} : (struct cf_stream_error){0, 0};
 }
 
 uint8_t stream_available(const struct file_stream *s)
@@ -809,8 +830,7 @@ uint8_t stream_available(const struct file_stream *s)
     return stream_status(s) == opened;
 }
 
-/* Called only by CFRelease with the validated public pointer, immediately
- * after decrementing its last reference. No guest callback or slot allocation. */
+/* Final release owns the retired slot exclusively; it has no live I/O caller. */
 void stream_destroy(struct file_stream *s)
 {
     stream_close_fd(s);
