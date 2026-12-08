@@ -159,6 +159,20 @@ fn darwin-bundle-open(pathva: Int, flags: Int, permissions: Int) -> Int {
   return -24 // EMFILE
 }
 
+fn darwin-bundle-chmod(pathva: Int, permissions: Int) -> Int {
+  let pos = darwin-bundle-copy-path(pathva)
+  if pos < 0 { return pos }
+  let tmp = darwin-tmp-reserved(darwin-bundle-query, pos)
+  let entry = darwin-bundle-lookup(pos, tmp)
+  if entry < 0 { return entry }
+  if entry == 0 { return DARWIN-ENOENT }
+  if tmp == 0 { return -30 } // EROFS: includes bundle directories
+  if entry == 1 { return -1 } // EPERM: /tmp itself is not guest-owned
+  if (permissions & 0xe00) != 0 { return -45 } // ENOTSUP: set-id and sticky bits
+  store64(entry, DARWIN-TMP-LINKED | (permissions & 0x1ff))
+  return 0
+}
+
 fn darwin-bundle-unlink(pathva: Int) -> Int {
   let pos = darwin-bundle-copy-path(pathva)
   if pos < 0 { return pos }

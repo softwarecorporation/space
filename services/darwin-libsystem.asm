@@ -22,6 +22,7 @@ dd puts_name, puts, binder_name, unbound
 dd path_name, executable_path
 dd open_name, file_open, read_name, file_read, close_name, file_close
 dd write_name, file_write, unlink_name, file_unlink
+dd chmod_name, file_chmod, lchmod_name, file_chmod ; neither guest namespace contains symlinks
 dd seek_name, file_seek, pipe_name, file_pipe
 dd pid_name, process_id
 dd fopen_name, open_stream, fread_name, read_items, ferror_name, stream_error
@@ -57,6 +58,8 @@ open_name: db '_open',0
 read_name: db '_read',0
 write_name: db '_write',0
 unlink_name: db '_unlink',0
+chmod_name: db '_chmod',0
+lchmod_name: db '_lchmod',0
 close_name: db '_close',0
 seek_name: db '_lseek',0
 pipe_name: db '_pipe',0
@@ -201,6 +204,9 @@ file_write:
     jmp file_call
 file_unlink:
     mov eax,0x200000a
+    jmp file_call
+file_chmod:
+    mov eax,0x200000f
     jmp file_call
 file_read:
     mov eax,0x2000003

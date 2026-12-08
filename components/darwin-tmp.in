@@ -2,8 +2,9 @@ package space.kernel
 
 // Kernel-private backing for one synchronous linked activation. A live row
 // uses the same length/path/data layout as a borrowed bundle entry. Its first
-// word holds the link bit and owner read/write bits; open descriptors pin
+// word holds a link bit above the nine permission bits; open descriptors pin
 // the row even after unlink. There are no other principals in this namespace.
+const DARWIN-TMP-LINKED = 0x1000
 const DARWIN-TMP-COUNT = 4
 const DARWIN-TMP-CAPACITY = 4096
 const DARWIN-TMP-ROW = 4376 // 16 header + 264 path bytes + 4096 data
@@ -44,7 +45,7 @@ fn darwin-tmp-create(path: Int, n: Int, permissions: Int) -> Int {
   for i in 0..DARWIN-TMP-COUNT {
     let row = darwin-tmp-rows + i * DARWIN-TMP-ROW
     if load64(row) == 0 && darwin-bundle-files[0] != row && darwin-bundle-files[1] != row {
-      store64(row, 1 | (permissions & 0x180))
+      store64(row, DARWIN-TMP-LINKED | (permissions & 0x1ff))
       store32(row + 8, n + 1)
       store32(row + 12, 0)
       memcpy(row + 16, path, n + 1)

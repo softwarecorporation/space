@@ -125,6 +125,13 @@ file. There are no executable files, subdirectories, host paths or disk writes
 in `/tmp`. The [SDK client](../fixtures/darwin-search-dirs/) leaves a named
 file on exit, then checks exclusive creation after normal and terminated runs.
 
+`chmod` and `lchmod` change the nine permission bits on a named scratch file.
+Both use the same Darwin syscall because neither guest namespace contains
+symlinks. Subsequent opens check the owner's bits; existing descriptors keep
+their access. Execute bits do not enable execution. The personality rejects
+set-id and sticky bits (`ENOTSUP`), changes to `/tmp` itself (`EPERM`), and
+changes to packaged files or their ancestor directories (`EROFS`).
+
 The [seek client](../fixtures/darwin-seek/README.md) uses `lseek` on those
 same descriptors. A position past EOF is valid and does not extend the file.
 A negative result or signed 64-bit overflow leaves the position unchanged.
@@ -846,9 +853,11 @@ with `___sprintf_chk`, measures the output, and allocates the terminated
 result on the caller's existing heap. The same [SDK client](../fixtures/darwin-asprintf/)
 on macOS and Space checks both names and frees the results independently.
 When the guest heap cannot fit the string, `asprintf` returns `-1`, sets
-`ENOMEM`, and clears the result pointer. The next unresolved import is `_chmod` (lookup 139,
-libSystem ordinal 11), still before Spectacle enters. Without verified
-packaging the guest refuses the framework.
+`ENOMEM`, and clears the result pointer. Sparkle binds `_chmod` at lookup
+139 (libSystem ordinal 11). Its file-attribute code selects `lchmod` for a
+symbolic link and `chmod` otherwise. The next unresolved import is
+`_class_addMethod` (lookup 140, libobjc ordinal 10), still before Spectacle
+enters. Without verified packaging the guest refuses the framework.
 
 Sparkle passes the main queue to `dispatch_async`. Guest libSystem copies
 each submitted Block and runs it in submission order when a client enters

@@ -301,7 +301,9 @@ Domains are separate page-table trees. Two regimes exist today:
   parsing and table-of-contents checksum verification run in guest user mode;
   the Darwin personality supplies the selected immutable bundle files. Its
   linked BSD file interface also owns a bounded, RAM-only `/tmp`, cleared on
-  exit. Neither namespace routes to the persistent Space VFS.
+  exit. A guest can change a scratch file's permissions for future opens;
+  it cannot change a packaged file or grant execution. Neither namespace
+  routes to the persistent Space VFS.
   Foundation reads XML files through that guest file interface. Its optional
   Expat parser receives bytes, not paths or capabilities; Foundation owns the
   document, element and attribute objects. Neither requires kernel XML code.

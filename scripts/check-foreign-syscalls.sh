@@ -699,6 +699,12 @@ check_search_dirs search-selected "$search_bundle" selected --bundle-resource Ma
 echo 'PASS: empty user caches; local /Applications leads to a readable selected resource only; indexing at count stops the guest'
 echo 'PASS: /tmp/ supports independent file offsets and unlink, denies traversal, and starts empty after normal and bounds exits'
 
+run_linked chmod "$SPACE_DIR/fixtures/darwin-chmod/chmod.macho" \
+  'darwinrun chmod --space /tmp/mode\n' "$libsystem"
+sed -n '/^space> darwinrun chmod /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun chmod --space /tmp/mode' 'chmod ok' 'darwin: process exit 0' 'space> halt')
+echo 'PASS: chmod and lchmod affect new scratch opens, preserve held descriptors and refuse protected paths and modes'
+
 run_linked nslog "$SPACE_DIR/fixtures/darwin-nslog/nslog.macho" 'darwinrun log\ndarwinrun log unsupported\ndarwinrun log\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 log_lines=('nslog literal' 'nslog 100%: first | café | from-description | (null) | fifth | stack-six' 'darwin: process exit 0')
