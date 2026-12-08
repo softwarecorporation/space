@@ -684,8 +684,8 @@ fn comp-win-base(idx: Int) -> Int {
   return comp-windows + idx * COMP-WIN-SIZE
 }
 
-fn comp-surface-focused() -> Int {
-  if comp-count != 1 || comp-focused != 0 || comp-launcher-open != 0 { return 0 }
+fn comp-surface-focused() -> Bool {
+  if comp-count != 1 || comp-focused != 0 || comp-launcher-open != 0 { return false }
   let base = comp-win-base(0)
   let flags = load32(base + 20)
   return load64(base + 40) == COMP-ROLE-SURFACE && (flags & (COMP-WIN-VISIBLE | COMP-WIN-MINIMIZED | COMP-WIN-FOCUSED)) == (COMP-WIN-VISIBLE | COMP-WIN-FOCUSED)

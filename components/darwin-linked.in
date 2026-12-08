@@ -761,7 +761,7 @@ fn darwin-surface-seat-reset() -> void {
 }
 
 fn darwin-surface-call(number: Int, gen: Int) -> Int {
-  if darwin-surface-live == 0 || domain-get-current() != darwin-app-domain || comp-surface-focused() == 0 { return -13 }
+  if darwin-surface-live == 0 || domain-get-current() != darwin-app-domain || !comp-surface-focused() { return -13 }
   if cap-check(darwin-surface-cap, darwin-surface-endpoint, cap-display() | cap-memory()) == 0 { return -13 }
   if number != 0x3000110 {
     if darwin-surface-count != darwin-modal-pages() || cap-check(darwin-seat-cap, darwin-surface-endpoint, cap-input()) == 0 { return -13 }
@@ -813,7 +813,7 @@ fn darwin-surface-call(number: Int, gen: Int) -> Int {
     // Only native title controls may withdraw focus. They never become client events.
     if changed && left != 0 && comp-win-in-titlebar(0, mouse-x, mouse-y) != 0 {
       comp-handle-click(mouse-x, mouse-y)
-      if comp-surface-focused() == 0 { comp-render(); return -13 }
+      if !comp-surface-focused() { comp-render(); return -13 }
     }
     if prev >= 0 { return chan-page-send-frame(ring, SPDP-OBJ-SEAT, SPDP-SEAT-POINTER-LEAVE, 0, 0) }
     return 0
