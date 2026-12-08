@@ -1,11 +1,12 @@
 /* Guest x86_64 Objective-C methods; the engine owns all JS value roots. */
 #include <stddef.h>
 #include <stdbool.h>
+#include "../darwin-libsystem-lookup.h"
 
 typedef struct Context Context;
 typedef struct { void *isa; Context *owner; void *handle; } Value;
 struct Context { void *isa; void *engine; Value *exception; };
-extern char val_class, sel_alloc[], sel_length[], sel_copy[];
+extern char ctx_class, val_class, sel_alloc[], sel_length[], sel_copy[];
 #define SEND(result, ...) ((result (*)(void *, const char *, ##__VA_ARGS__))0x50003ff0UL)
 extern void *JSGlobalContextCreate(const void *);
 extern void JSGlobalContextRelease(void *);
@@ -51,11 +52,31 @@ void objc_set_exception(Context *self, const char *cmd, Value *value) {
     (void)cmd;
     self->exception = value;
 }
-void objc_release(Context *self) {
+static void close_context(Context *self) {
     JSGlobalContextRelease(self->engine);
     self->engine = NULL;
     self->exception = NULL;
 }
+
+static void send_super(Context *self, const char *cmd) {
+    struct { Context *receiver; void *lexical_class; } target = { self, &ctx_class };
+    void (*send)(void *, const char *) = provider_lookup((const char *)0x50003000,
+        "_objc_msgSendSuper2", sizeof "_objc_msgSendSuper2");
+    if (!send) __builtin_trap();
+    send(&target, cmd);
+}
+
+void objc_release(Context *self, const char *cmd) {
+    /* Pre-counted libobjc images have no root finalization. */
+    if (!(*(const uint32_t *)0x50003ffc & (1u << 13))) close_context(self);
+    else send_super(self, cmd);
+}
+
+void objc_dealloc(Context *self, const char *cmd) {
+    close_context(self);
+    send_super(self, cmd);
+}
+
 bool objc_number(Value *self) { return JSValueIsNumber(self->owner->engine, self->handle); }
 bool objc_undefined(Value *self) { return bridge_is_undefined(self->owner->engine, self->handle); }
 double objc_double(Value *self) {

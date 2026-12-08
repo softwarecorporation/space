@@ -21,12 +21,13 @@ type_\name: .asciz "\type"
 entry_\name: jmp objc_\name
     .previous
 .endm
-bridge_class ctx,JSContext,5
+bridge_class ctx,JSContext,6
 method init,init,@16@0:8
 method evaluate,evaluateScript:,@24@0:8@16
 method exception,exception,@16@0:8
 method set_exception,setException:,v24@0:8@16
 method release,release,v16@0:8
+method dealloc,dealloc,v16@0:8
 bridge_class val,JSValue,3
 method number,isNumber,c16@0:8
 method undefined,isUndefined,c16@0:8

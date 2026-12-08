@@ -101,6 +101,22 @@ class symbol nor the JavaScriptCore C functions. Even `release` uses ordinary
 message dispatch, with no ARC or autorelease-pool helpers. Inspecting these
 bindings and rebuilding the Mach-O do not establish guest execution.
 
+## Main-queue capture lifetime
+
+[capture.m](capture.m) queues a Block with an Objective-C object capture, then
+releases main's `JSContext` reference before any `JSValue` exists. Main seeds
+the retained context with `11`. The callback runs two updates on that global
+and checks their mean, `77.5`. A second callback creates a fresh context and
+checks that neither the global nor the function survived. On Space this also
+requires the first Block's disposal to return the single engine slot.
+
+The same `capture.macho` on macOS and Space printed `main released; seed: 11`,
+`callback: 77.5` and `fresh context: PASS`, then exited 0. The previous Space
+provider exited 2 before the first line. `rebuild-capture.sh` takes the same
+SDK and output-directory arguments as `rebuild-objc.sh` and compares all
+14,016 bytes (SHA-256 `572c1a2770cb02c503ac9ad391f46effce82f85b76a7eb597ea22bbb55c1e65c`).
+This client uses only the main queue; it does not request the global worker.
+
 ## Shared context on a dispatch worker
 
 [worker.c](worker.c) creates one context on main and defines the JS globals

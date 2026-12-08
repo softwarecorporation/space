@@ -209,7 +209,10 @@ The optional JavaScriptCore provider runs MicroQuickJS in the x86_64 guest.
 [SDK-linked clients](../fixtures/darwin-javascriptcore/README.md) call the C API
 on main and on a dispatch worker. Both threads evaluate scripts against the
 same globals; the provider serializes engine calls. The Objective-C `JSContext`
-and `JSValue` bridge still runs on main only. Its client evaluates successive literal strings against the same globals,
+and `JSValue` bridge still runs on main only. A copied main-queue Block keeps
+its captured `JSContext` alive after the caller releases it. On counted libobjc,
+only final deallocation releases the engine slot for another context.
+The Objective-C client evaluates successive literal strings against the same globals,
 reads numerical results, inspects a thrown value through `context.exception`,
 clears it and resumes. The bridge counts UTF-8 bytes before copying a literal;
 it does not use its UTF-16 length as a byte count. One live context is supported;
