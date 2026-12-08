@@ -445,6 +445,17 @@ void guest_dispatch_async(const void *queue, struct block *b)
     ++pending->count;
 }
 
+void guest_dispatch_once(long *predicate, struct block *b)
+{
+    if (!predicate) fatal();
+    if (*predicate == ~0L) return;  /* SDK's inline completed-token fast path */
+    if (*predicate != 0 || !b || !b->invoke) fatal();
+    /* Only one guest thread: an in-progress token here means recursion. */
+    *predicate = 1;
+    b->invoke(b);
+    *predicate = ~0L;
+}
+
 void guest_dispatch_main(void)
 {
     if (pending->running) fatal();

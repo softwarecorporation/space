@@ -397,12 +397,14 @@ done
 echo 'PASS: out-of-header and null stderr initializers refused before entry'
 
 run_linked main-queue "$SPACE_DIR/fixtures/darwin-dispatch-main/dispatch-main.macho" \
-  'darwinrun queue leave\ndarwinrun queue\ndarwinrun queue\n' "$libsystem"
+  'darwinrun queue leave\ndarwinrun queue\ndarwinrun queue\ndarwinrun queue once\ndarwinrun queue recurse\ndarwinrun queue once\n' "$libsystem"
 sed -n '/^space> darwinrun queue leave$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
   printf '%s\n' 'space> darwinrun queue leave' pending 'darwin: process exit 0'
   for _ in 1 2; do
     printf '%s\n' 'space> darwinrun queue' submitted first second nested 'darwin: process exit 0'
   done
+  once=('space> darwinrun queue once' 'dispatch_once: PASS' 'darwin: process exit 0')
+  printf '%s\n' "${once[@]}" 'space> darwinrun queue recurse' 'darwin: process exit 127' "${once[@]}"
   echo 'space> halt')
 echo 'PASS: main queue defers copied blocks in FIFO order, including nested submission; no pending work survives exit'
 

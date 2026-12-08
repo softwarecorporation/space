@@ -913,6 +913,11 @@ subset holds eight pending Blocks. Overflow, unsupported queues, unsupported
 Block ownership helpers, and waiting for work on an empty queue terminate the
 activation. There is no worker pool, idle wakeup or AppKit event-loop integration.
 
+Spectacle's executable also calls `dispatch_once`. The provider runs the
+block synchronously, then writes the SDK's completed token (`~0L`). Nested
+initialization of another token works; recursion on the same token refuses
+the activation instead of waiting on its only thread.
+
 Both release images import `___objc_personality_v0` and carry compact unwind
 tables; Sparkle also carries DWARF frame records. LibSystem now supplies the
 dyld query used to find those tables, `_dyld_find_unwind_sections`. It reads
