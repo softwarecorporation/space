@@ -3,6 +3,7 @@
  * allocation and file IO; it does not replace Foundation or XML2 methods. */
 #define _GNU_SOURCE
 #include <assert.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -40,10 +41,22 @@ static struct cls *timer_cls, *request_cls;
 static _Thread_local int timing, building_xml;
 static atomic_int discarded_xml;
 static _Thread_local void *xml_text;
+static _Thread_local int worker_context;
+static char packet[] = "original";
+static void *writer, *task;
+static struct cls *handle_cls, *task_cls;
 
 static void rendezvous(void) {
     int rc = pthread_barrier_wait(&inside_lookup);
     assert(!rc || rc == PTHREAD_BARRIER_SERIAL_THREAD);
+}
+
+void *fixture_errno(void) { return (void *)(worker_context ? 0x61010000UL : 0x6000fffcUL); }
+
+ssize_t fixture_write(int fd, const void *bytes, size_t n) {
+    assert(bytes == packet && n == sizeof packet);
+    rendezvous(); rendezvous(); /* syscall argument captured, fd not yet consumed */
+    return write(fd, bytes, n);
 }
 
 const char *fixture_types(void *obj, const char *sel) {
@@ -93,6 +106,11 @@ static Imp method(struct cls *c, const char *name) {
 
 uintptr_t fixture_send(void *obj, const char *sel, ...) {
     if (!obj) return 0;
+    if (obj == packet) {
+        if (!strcmp(sel, "length")) return sizeof packet;
+        assert(!strcmp(sel, "bytes"));
+        return (uintptr_t)packet;
+    }
     if (!strcmp(sel, "alloc")) {
         struct cls *c = obj;
         void **instance = calloc(1, c->ro->size);
@@ -288,8 +306,67 @@ static void check_lifetimes(char *base) {
     puts("PASS: explicit removal pinned the in-flight observer until return, skipped a recycled registration and preserved the retained notice");
 }
 
+static void *write_packet(void *unused) {
+    (void)unused;
+    method(handle_cls, "writeData:")(writer, NULL, packet);
+    return NULL;
+}
+
+static void check_fd(char *base) {
+    struct cls *pipe_cls = provider_lookup(base, "_OBJC_CLASS_$_NSPipe", sizeof "_OBJC_CLASS_$_NSPipe");
+    handle_cls = provider_lookup(base, "_OBJC_CLASS_$_NSFileHandle", sizeof "_OBJC_CLASS_$_NSFileHandle");
+    void *p = (void *)method(pipe_cls->isa, "pipe")(pipe_cls, NULL);
+    void *reader = (void *)method(pipe_cls, "fileHandleForReading")(p, NULL);
+    writer = (void *)method(pipe_cls, "fileHandleForWriting")(p, NULL);
+    int fd = method(handle_cls, "fileDescriptor")(writer, NULL), dest[2];
+    int read_fd = method(handle_cls, "fileDescriptor")(reader, NULL);
+    assert(!pipe2(dest, O_NONBLOCK));
+    pthread_t worker;
+    assert(!pthread_create(&worker, NULL, write_packet, NULL));
+    rendezvous();
+    method(handle_cls, "closeFile")(writer, NULL);
+    method(handle_cls, "closeFile")(writer, NULL);
+    int replacement = dup(dest[1]); /* lowest available number, no forced dup2 */
+    assert(replacement >= 0);
+    rendezvous();
+    assert(!pthread_join(worker, NULL));
+    char a[sizeof packet], b[sizeof packet];
+    ssize_t first = read(read_fd, a, sizeof a), second = read(dest[0], b, sizeof b);
+    printf("write/close: original=%zd replacement=%zd reused=%d\n", first, second, replacement == fd);
+    assert(first == sizeof a && !memcmp(a, packet, sizeof a) && second == -1 && errno == EAGAIN);
+    assert(fcntl(fd, F_GETFD) == -1 && errno == EBADF);
+    close(replacement); close(dest[0]); close(dest[1]);
+    method(pipe_cls, "release")(p, NULL);
+}
+
+static void *borrow_path(void *unused) {
+    (void)unused;
+    worker_context = 1;
+    assert(method(task_cls, "launchPath")(task, NULL) == (uintptr_t)&url);
+    rendezvous(); rendezvous();
+    printf("task replacement: old property still owned=%d\n", atomic_load(&url_refs));
+    assert(url_refs == 1);
+    assert(method(task_cls, "launchPath")(task, NULL) == (uintptr_t)&info && !url_refs);
+    return NULL;
+}
+
+static void check_task(char *base) {
+    task_cls = provider_lookup(base, "_OBJC_CLASS_$_NSTask", sizeof "_OBJC_CLASS_$_NSTask");
+    task = (void *)fixture_send(task_cls, "alloc");
+    assert(method(task_cls, "init")(task, NULL) == (uintptr_t)task);
+    method(task_cls, "setLaunchPath:")(task, NULL, &url);
+    pthread_t worker;
+    assert(!pthread_create(&worker, NULL, borrow_path, NULL));
+    rendezvous();
+    method(task_cls, "setLaunchPath:")(task, NULL, &info);
+    rendezvous();
+    assert(!pthread_join(worker, NULL));
+    method(task_cls, "release")(task, NULL);
+    assert(!info_refs && !url_refs);
+}
+
 int main(int argc, char **argv) {
-    assert(argc == 2 || argc == 5);
+    assert(argc == 2 || argc == 3 || argc == 5);
     int fd = open(argv[1], O_RDONLY);
     struct stat s;
     assert(fd >= 0 && !fstat(fd, &s) && s.st_size > 4096 && s.st_size <= 65536);
@@ -299,6 +376,10 @@ int main(int argc, char **argv) {
     void *body = (void *)0x500e0000;
     assert(mmap(body, s.st_size - 4096, PROT_READ|PROT_EXEC, flags, fd, 4096) == body);
     close(fd);
+    assert(!pthread_barrier_init(&inside_lookup, NULL, 2));
+    if (argc != 3 || !strcmp(argv[2], "fd")) check_fd(base);
+    if (argc != 3 || !strcmp(argv[2], "task")) check_task(base);
+    if (argc == 3) return strcmp(argv[2], "fd") && strcmp(argv[2], "task");
     cls = provider_lookup(base, "_OBJC_CLASS_$_NSDictionary", sizeof "_OBJC_CLASS_$_NSDictionary");
     assert(cls);
     lookup = method(cls, "objectForKey:");
@@ -307,7 +388,6 @@ int main(int argc, char **argv) {
     const char *objects[] = {value}, *keys[] = {key};
     dict = (void *)method(cls->isa, "dictionaryWithObjects:forKeys:count:")(cls, NULL, objects, keys, (size_t)1);
     assert(dict && atomic_load(&child_refs) == 1 && retain(dict, "retain") == (uintptr_t)dict);
-    assert(!pthread_barrier_init(&inside_lookup, NULL, 2));
     pthread_t worker;
     assert(!pthread_create(&worker, NULL, reader, NULL));
     reader(NULL);

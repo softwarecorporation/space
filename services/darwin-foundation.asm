@@ -199,7 +199,7 @@ times 0x3e0-($-$$) db 0         ; retain the following Foundation header layout
 ; Move private selectors and IMPs to the body rather than moving old classes.
 inset: jmp inset_impl
 ; Reuse the former character-set export spellings for two class headers.
-foundation_class task, 56, task_methods, 0
+foundation_class task, 144, task_methods, 0
 foundation_class mutable_charset, 16, mutable_charset_methods, 0, charset_class, charset_meta, 16
 mutable_dict_export: db '_OBJC_CLASS_$_NSMutableDictionary',0
 mutable_dict_name equ mutable_dict_export + 14
@@ -322,7 +322,7 @@ section .rodata
 section .provider
 %endmacro
 foundation_keys key_object
-foundation_class pipe, 48, pipe_methods, pipe_class_methods
+foundation_class pipe, 80, pipe_methods, pipe_class_methods
 pipe_export: db '_OBJC_CLASS_$_NSPipe',0
 thread_export: db '_OBJC_CLASS_$_NSThread',0
 thread_name equ thread_export + 14
@@ -568,7 +568,7 @@ charset_export: db '_OBJC_CLASS_$_NSCharacterSet',0
 charset_name equ charset_export + 14
 handle_name equ handle_export + 14
 times 0xea0-($-$$) db 0
-foundation_class handle, 16, handle_methods, handle_class_methods
+foundation_class handle, 32, handle_methods, handle_class_methods
 manager_export: db '_OBJC_CLASS_$_NSFileManager',0
 manager_name equ manager_export + 14
 %ifdef SPACE_FOUNDATION_XML
@@ -777,9 +777,9 @@ handle_class_methods: dd 24, 4
     dq stdout_sel, object_type, handle_stdout
     dq stderr_sel, object_type, handle_stderr
     dq stdin_sel, object_type, handle_stdin
-stdin_object: dq handle_class, 0
-stdout_object: dq handle_class, 1
-stderr_object: dq handle_class, 2
+stdin_object: dq handle_class, 0, 0, 0
+stdout_object: dq handle_class, 1, 0, 0
+stderr_object: dq handle_class, 2, 0, 0
 fd_sel: db 'fileDescriptor',0
 fd_type: db 'i16@0:8',0
 close_sel: db 'closeFile',0

@@ -5,13 +5,14 @@ out=${2:?missing output-directory}
 here=$(dirname "$(realpath "$0")")
 mkdir -p "$out"
 export TMPDIR="$(realpath "$out")"
-for variant in main worker retire; do
-    source=readers; if [[ $variant == retire ]]; then source=retire; fi
+for variant in main worker retire weak-observer weak-runtime; do
+    source=$variant; if [[ $variant == main || $variant == worker ]]; then source=readers; fi
     flag=0; if [[ $variant == worker ]]; then flag=1; fi
+    frameworks=(-framework Foundation); if [[ $variant == weak-runtime ]]; then frameworks=(); fi
     clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -DWORKER=$flag -fblocks -fno-objc-arc \
         -fno-objc-exceptions -fno-objc-convert-messages-to-runtime-calls -fno-stack-protector \
         -Os -Wall -Wextra -Werror -c "$here/$source.m" -o "$out/$variant.o"
     ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
-        "$out/$variant.o" -framework Foundation -lobjc -lSystem -o "$out/$variant.macho"
+        "$out/$variant.o" "${frameworks[@]}" -lobjc -lSystem -o "$out/$variant.macho"
     cmp "$out/$variant.macho" "$here/$variant.macho"
 done

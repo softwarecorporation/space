@@ -7,6 +7,7 @@ extern guest_add_property, guest_get_property, guest_property_name, guest_proper
 extern guest_add_protocol, guest_conforms, guest_copy_protocols
 extern instance_size, ivar_lookup, ivar_layout, is_meta, ivar_name, ivar_offset
 extern store_strong
+extern root_observe, weak_check_edit
 global msg_send, class_retain_sel, class_release_sel
 global unsupported, superclass, protocol_name
 db 'SPDYLIB1'
@@ -441,6 +442,13 @@ set_imp_locked:
     test rsi,rsi
     jz nil_result
     call handle_span
+    push rdi
+    push rsi
+    mov rsi,rdi                 ; changing this particular Method
+    xor edi,edi
+    call weak_check_edit
+    pop rsi
+    pop rdi
     mov rax,rsi
     call added_imp
     cmp rdi,ADDED_BEGIN
@@ -532,6 +540,18 @@ add_method_locked:
     xor eax,eax
     jmp .done
 .insert:
+    push rcx
+    push rdi
+    push rsi
+    push rdx
+    mov rdi,r12                 ; introducing this selector on this class
+    mov rdx,rsi
+    xor esi,esi
+    call weak_check_edit
+    pop rdx
+    pop rsi
+    pop rdi
+    pop rcx
     mov [rcx+8],rsi
     mov [rcx+16],rdi
     mov [rcx+24],rdx
@@ -864,6 +884,9 @@ eh_address_point:
     dq unsupported, unsupported, unsupported, unsupported
 
 ; Fixed intra-provider ABI. Feature bit 1 also reserves object-page word +20.
+times 0xfd0-($-$$) db 0
+db 'OWR1'
+    jmp root_observe            ; private register / load-retained / forget
 times 0xfe0-($-$$) db 0
     jmp method_types            ; bit 7: checked guest C lookup, no message send
 times 0xfe8-($-$$) db 0
@@ -876,6 +899,13 @@ dd provider_image_size
 dd 4095 | (1 << 12) | (1 << 13) | (1 << 14) ; sized RX body, worker-safe object and runtime storage
 
 section .text
+global effective_imp
+effective_imp:
+    mov r11d,8
+    call lookup_imp
+    mov rax,r11
+    ret
+
 ; bool can_catch(catch_type, thrown_type, adjusted_payload&). Only an ObjC
 ; throw uses this address point. libc++abi expects even a failed typed match
 ; to unwrap the object once the thrown type is known to be Objective-C.

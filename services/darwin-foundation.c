@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include "darwin-fsref.h"
 #include "darwin-libsystem-lookup.h"
+#include "darwin-libobjc-observer.h"
 #include "darwin-launch-slot.h"
 #include "darwin-macho64.h"
 
@@ -461,17 +462,21 @@ int process_identifier(const void *self, const void *sel)
 }
 
 extern __attribute__((visibility("hidden"))) const char handle_class[], pipe_class[];
+static void extra_retain(size_t *count);
+static int extra_drop_last(size_t *count);
+static void state_lock(unsigned char *lock);
+static void state_unlock(unsigned char *lock);
 
 /* Zero denotes unopened/closed; libSystem reserves descriptors 0..2. */
-struct file_handle { const void *isa; int fd; unsigned extra_refs; };
+struct file_handle { const void *isa; int fd, closing; size_t extra_refs; unsigned writers; unsigned char lock; };
 extern __attribute__((visibility("hidden"))) struct file_handle const stdin_object, stdout_object, stderr_object;
 struct foundation_pipe {
     const void *isa;
-    size_t refs;
+    size_t extra_refs;
     struct file_handle reader, writer;
 };
-_Static_assert(sizeof(struct file_handle) == 16 && offsetof(struct file_handle, fd) == 8 &&
-               sizeof(struct foundation_pipe) == 48, "NSFileHandle and NSPipe instance ABI");
+_Static_assert(sizeof(struct file_handle) == 32 && offsetof(struct file_handle, fd) == 8 &&
+               sizeof(struct foundation_pipe) == 80, "NSFileHandle and NSPipe instance ABI");
 
 static void *descriptor_api(const char *name, size_t size)
 {
@@ -500,29 +505,32 @@ struct file_handle *handle_open(const void *cls, const void *sel, const void *pa
     return h;
 }
 
+static int standard_handle(struct file_handle *h)
+{
+    return h == &stdin_object || h == &stdout_object || h == &stderr_object;
+}
+
 void handle_close(struct file_handle *h, const void *sel)
 {
     (void)sel;
-    if (h == &stdin_object) foundation_unsupported();
-    if (!h->fd) return;
-    if (h->fd < 3) foundation_unsupported(); /* borrowed standard stream */
-    close_fd(h->fd);
-    h->fd = 0;
+    if (standard_handle(h)) foundation_unsupported();
+    state_lock(&h->lock);
+    int fd = __atomic_exchange_n(&h->fd, 0, __ATOMIC_RELAXED);
+    if (fd && h->writers) { h->closing = fd; fd = 0; }
+    state_unlock(&h->lock);
+    if (fd) close_fd(fd);
 }
 
 struct file_handle *handle_retain(struct file_handle *h, const void *sel)
 {
     (void)sel;
-    if (h == &stdin_object || h->fd == 1 || h->fd == 2) return h;
-    if (h->extra_refs == UINT32_MAX) foundation_unsupported();
-    ++h->extra_refs;
+    if (!standard_handle(h)) extra_retain(&h->extra_refs);
     return h;
 }
 
 void handle_release(struct file_handle *h, const void *sel)
 {
-    if (h == &stdin_object || h->fd == 1 || h->fd == 2) return;
-    if (h->extra_refs) { --h->extra_refs; return; }
+    if (standard_handle(h) || !extra_drop_last(&h->extra_refs)) return;
     handle_close(h, sel);
     h->isa = NULL;
 }
@@ -530,16 +538,31 @@ void handle_release(struct file_handle *h, const void *sel)
 void handle_write(struct file_handle *h, const void *sel, const void *data)
 {
     (void)sel;
-    if (!h->fd || !data) foundation_unsupported();
+    if (!__atomic_load_n(&h->fd, __ATOMIC_RELAXED) || !data) foundation_unsupported();
     intptr_t (*write_file)(int, const void *, size_t) = descriptor_api("_write", sizeof "_write");
     size_t length = foundation_send(data, "length");
     const uint8_t *bytes = (const void *)foundation_send(data, "bytes");
-    if (!h->fd || length > INTPTR_MAX || (length && !bytes)) foundation_unsupported();
+    if (length > INTPTR_MAX || (length && !bytes)) foundation_unsupported();
+    int borrowed = standard_handle(h);
+    if (!borrowed) state_lock(&h->lock);
+    int fd = __atomic_load_n(&h->fd, __ATOMIC_RELAXED);
+    if (!fd) foundation_unsupported();
+    if (!borrowed) {
+        if (++h->writers == 0) foundation_unsupported();
+        state_unlock(&h->lock);
+    }
     while (length) {
-        intptr_t written = write_file(h->fd, bytes, length);
+        intptr_t written = write_file(fd, bytes, length);
         if (written <= 0 || (size_t)written > length) foundation_unsupported();
         bytes += written;
         length -= written;
+    }
+    if (!borrowed) {
+        state_lock(&h->lock);
+        fd = --h->writers ? 0 : h->closing;
+        if (fd) h->closing = 0;
+        state_unlock(&h->lock);
+        if (fd) close_fd(fd);
     }
 }
 
@@ -557,9 +580,8 @@ static struct foundation_pipe *new_pipe(struct foundation_pipe *p)
         if (close_file(pair[1]) != 0 || read_error != 0) foundation_unsupported();
         return NULL;
     }
-    p->refs = 1;
-    p->reader = (struct file_handle){handle_class, pair[0], 0};
-    p->writer = (struct file_handle){handle_class, pair[1], 0};
+    p->reader = (struct file_handle){.isa=handle_class, .fd=pair[0]};
+    p->writer = (struct file_handle){.isa=handle_class, .fd=pair[1]};
     return p;
 }
 
@@ -573,36 +595,36 @@ struct foundation_pipe *pipe_create(const void *cls, const void *sel)
 struct foundation_pipe *pipe_init(struct foundation_pipe *p, const void *sel)
 {
     (void)sel;
-    if (p->isa != pipe_class || p->refs) foundation_unsupported();
+    if (p->isa != pipe_class || p->reader.isa) foundation_unsupported();
     return new_pipe(p);
 }
 
 struct file_handle *pipe_reader(struct foundation_pipe *p, const void *sel)
 {
     (void)sel;
-    if (!p->refs) foundation_unsupported();
+    if (!p->reader.isa) foundation_unsupported();
     return &p->reader;
 }
 
 struct file_handle *pipe_writer(struct foundation_pipe *p, const void *sel)
 {
     (void)sel;
-    if (!p->refs) foundation_unsupported();
+    if (!p->writer.isa) foundation_unsupported();
     return &p->writer;
 }
 
 struct foundation_pipe *pipe_retain(struct foundation_pipe *p, const void *sel)
 {
     (void)sel;
-    if (!p->refs || p->refs == SIZE_MAX) foundation_unsupported();
-    ++p->refs;
+    if (!p->reader.isa) foundation_unsupported();
+    extra_retain(&p->extra_refs);
     return p;
 }
 
 void pipe_release(struct foundation_pipe *p, const void *sel)
 {
-    if (!p->refs) foundation_unsupported();
-    if (!--p->refs) {
+    if (!p->reader.isa) foundation_unsupported();
+    if (extra_drop_last(&p->extra_refs)) {
         handle_release(&p->reader, sel);
         handle_release(&p->writer, sel);
         p->isa = NULL;
@@ -618,8 +640,6 @@ static int equal_bytes(const char *a, const char *b, size_t n)
 /* An unscheduled selector timer belongs to the guest activation. No clock or
  * run loop owns a reference; only an explicit -fire may invoke guest code. */
 extern __attribute__((visibility("hidden"))) const char timer_class[];
-static void extra_retain(size_t *count);
-static int extra_drop_last(size_t *count);
 
 static void state_lock(unsigned char *lock)
 {
@@ -950,28 +970,43 @@ void enumerator_release(struct array_enumerator *e, const void *sel)
 }
 
 /* Prelaunch configuration is local to the guest. A path is not execute authority. */
+struct task_value { const void *object; size_t extra_refs; };
+struct task_property { struct task_value *current, *borrow[2]; };
 struct task {
-    const void *isa, *path, *args, *in, *out, *err;
-    unsigned extra_refs, busy;
+    const void *isa;
+    size_t extra_refs;
+    struct task_property properties[5];
+    unsigned char defaults, initialized, lock;
 };
-_Static_assert(sizeof(struct task) == 56, "NSTask allocation");
+_Static_assert(sizeof(struct task) == 144, "NSTask allocation");
 
 struct task *task_init(struct task *t, const void *sel)
 {
     (void)sel;
-    if (t->busy || t->path || t->args || t->in || t->out || t->err) foundation_unsupported();
-    t->in = &stdin_object;
-    t->out = &stdout_object;
-    t->err = &stderr_object;
+    state_lock(&t->lock);
+    if (t->initialized) foundation_unsupported();
+    for (unsigned i = 0; i < 5; ++i) if (t->properties[i].current) foundation_unsupported();
+    t->initialized = 1;
+    t->defaults = 0x1c;
+    state_unlock(&t->lock);
     return t;
 }
 
-static void task_replace(struct task *t, const void **slot, const void *value, int stream)
+static void task_value_drop(struct task_value *v)
 {
-    if (t->busy) foundation_unsupported();
-    t->busy = 1;
+    if (!v || !extra_drop_last(&v->extra_refs)) return;
+    foundation_send(v->object, "release");
+    void (*deallocate)(void *) = descriptor_api("_free", sizeof "_free");
+    deallocate(v);
+}
+
+static void task_replace(struct task *t, unsigned i, const void *value)
+{
+    int context = libsystem_context();
+    if (context < 0) foundation_unsupported();
+    struct task_value *next = NULL;
     if (value) {
-        if (stream) {
+        if (i >= 2) {
             const void *isa = *(const void *const *)value;
             if (isa != pipe_class && isa != handle_class) foundation_unsupported();
             if (foundation_send(value, "retain") != (uintptr_t)value) foundation_unsupported();
@@ -979,45 +1014,77 @@ static void task_replace(struct task *t, const void **slot, const void *value, i
             value = (const void *)foundation_send(value, "copyWithZone:", NULL);
             if (!value) foundation_unsupported();
         }
+        next = guest_malloc(sizeof *next);
+        if (!next) foundation_unsupported();
+        *next = (struct task_value){value, 0};
     }
-    const void *old = *slot;
-    *slot = value;
-    foundation_send(old, "release");
-    t->busy = 0;
+    state_lock(&t->lock);
+    if (!t->isa) foundation_unsupported();
+    struct task_property *p = &t->properties[i];
+    struct task_value *old = p->current, *borrow = p->borrow[context];
+    p->current = next;
+    p->borrow[context] = NULL;
+    t->defaults &= ~(1u << i);
+    state_unlock(&t->lock);
+    task_value_drop(old);
+    task_value_drop(borrow);
 }
 
-#define TASK_PROPERTY(field, stream) \
+/* A +0 getter needs a live object even if the other context replaces its
+ * slot immediately. No implicit autorelease pool exists on legacy images.
+ * Keep one lease per property/context until its next get/set or teardown. */
+static const void *task_get(struct task *t, unsigned i)
+{
+    int context = libsystem_context();
+    if (context < 0) foundation_unsupported();
+    struct task_property *p = &t->properties[i];
+    for (;;) {
+        state_lock(&t->lock);
+        if (!t->isa) foundation_unsupported();
+        struct task_value *old = p->borrow[context], *now = p->current;
+        if (!old || old == now) {
+            if (!old && now) extra_retain(&now->extra_refs);
+            p->borrow[context] = now;
+            const void *value = now ? now->object : !(t->defaults & (1u << i)) ? NULL :
+                                i == 2 ? &stdin_object : i == 3 ? &stdout_object : &stderr_object;
+            state_unlock(&t->lock);
+            return value;
+        }
+        p->borrow[context] = NULL;
+        state_unlock(&t->lock);
+        task_value_drop(old); /* a release IMP may replace the property; sample again */
+    }
+}
+
+#define TASK_PROPERTY(field, i) \
     const void *task_##field(struct task *t, const void *sel) \
-    { (void)sel; return t->field; } \
+    { (void)sel; return task_get(t, i); } \
     void task_set_##field(struct task *t, const void *sel, const void *value) \
-    { (void)sel; task_replace(t, &t->field, value, stream); }
+    { (void)sel; task_replace(t, i, value); }
 TASK_PROPERTY(path, 0)
-TASK_PROPERTY(args, 0)
-TASK_PROPERTY(in, 1)
-TASK_PROPERTY(out, 1)
-TASK_PROPERTY(err, 1)
+TASK_PROPERTY(args, 1)
+TASK_PROPERTY(in, 2)
+TASK_PROPERTY(out, 3)
+TASK_PROPERTY(err, 4)
 #undef TASK_PROPERTY
 
 struct task *task_retain(struct task *t, const void *sel)
 {
     (void)sel;
-    if (t->busy || t->extra_refs == UINT32_MAX) foundation_unsupported();
-    ++t->extra_refs;
+    extra_retain(&t->extra_refs);
     return t;
 }
 
 void task_release(struct task *t, const void *sel)
 {
     (void)sel;
-    if (t->busy) foundation_unsupported();
-    if (t->extra_refs) { --t->extra_refs; return; }
-    t->busy = 1;
+    if (!extra_drop_last(&t->extra_refs)) return;
     t->isa = NULL;
-    foundation_send(t->path, "release");
-    foundation_send(t->args, "release");
-    foundation_send(t->in, "release");
-    foundation_send(t->out, "release");
-    foundation_send(t->err, "release");
+    for (unsigned i = 0; i < 5; ++i) {
+        task_value_drop(t->properties[i].current);
+        task_value_drop(t->properties[i].borrow[0]);
+        task_value_drop(t->properties[i].borrow[1]);
+    }
 }
 
 extern __attribute__((visibility("hidden"))) const char dict_class[], mutable_dict_class[];
@@ -1495,6 +1562,7 @@ enum { observer_limit = 16, notification_limit = 8 };
 struct observation {
     const void *observer, *name, *sender;
     const char *selector;
+    void *weak;
     size_t extra_refs, delivering, owns_retired_observer;
 };
 struct notice { const void *isa, *name, *sender, *info; size_t refs, owns_sender; };
@@ -1555,9 +1623,26 @@ struct center *center_retain(struct center *c, const void *sel)
     return c;
 }
 
+/* An old counted root may dispose an observer, but cannot upgrade a weak
+ * load. Do not install a raw registration on those images. Pre-count ABI
+ * activations retain the historical main-only, explicit-removal contract. */
+static observer_call *observer_runtime(void)
+{
+    const char *objc = (const char *)0x50003000;
+    uint32_t features = *(const uint32_t *)(objc + 4092);
+    if (!equal_bytes(objc + 0xfd0, "OWR1", 4)) {
+        if (features & (1u << 13)) foundation_unsupported();
+        return NULL;
+    }
+    if (!(features & (1u << 13)) || *(const uint32_t *)(objc + 4088) <= 8192)
+        foundation_unsupported();
+    return (observer_call *)(objc + 0xfd4);
+}
+
 static void observation_drop(struct observation *r)
 {
     if (!r || !extra_drop_last(&r->extra_refs)) return;
+    if (r->weak) observer_runtime()(OBS_FORGET, r->weak);
     foundation_send(r->name, "release");
     if (r->owns_retired_observer) foundation_send(r->observer, "release");
     void (*deallocate)(void *) = descriptor_api("_free", sizeof "_free");
@@ -1609,11 +1694,17 @@ void center_add(struct center *c, const void *sel, const void *observer, const c
     struct observation *r = guest_malloc(sizeof *r);
     if (!r) foundation_unsupported();
     *r = (struct observation){.observer=observer, .name=name, .sender=sender, .selector=selector};
+    observer_call *runtime = observer_runtime();
+    if (runtime) r->weak = runtime(OBS_REGISTER, observer);
     state_lock(&s->lock);
-    for (size_t i = 0; i < observer_limit; ++i) if (!s->registrations[i]) {
-        s->registrations[i] = r;
-        state_unlock(&s->lock);
-        return;
+    for (size_t i = 0; i < observer_limit; ++i) {
+        struct observation *old = s->registrations[i];
+        if (!old || (old->weak && !runtime(OBS_LIVE, old->weak))) {
+            s->registrations[i] = r;
+            state_unlock(&s->lock);
+            observation_drop(old);
+            return;
+        }
     }
     foundation_unsupported();
 }
@@ -1643,7 +1734,7 @@ void center_remove(struct center *c, const void *sel, const void *observer, cons
         if (r && r->observer == observer && (!sender || r->sender == sender) && (!name || same_name(name, r->name))) {
             state_lock(&s->lock);
             int removed = s->registrations[i] == r;
-            int delivering = removed && r->delivering;
+            int delivering = removed && !r->weak && r->delivering;
             if (removed) s->registrations[i] = NULL;
             state_unlock(&s->lock);
             /* remove's caller still owns its argument. Hand off that lifetime
@@ -1740,13 +1831,21 @@ void center_post(struct center *c, const void *sel, const void *name, const void
         if (!r) continue;
         state_lock(&s->lock);
         int current = s->registrations[i] == r;
-        if (current && ++r->delivering == 0) foundation_unsupported();
+        const void *target = current ? r->observer : NULL;
+        if (current && r->weak) target = observer_runtime()(OBS_LOAD_RETAINED, r->weak);
+        int retired = current && !target;
+        if (retired) s->registrations[i] = NULL;
+        if (target && !r->weak && ++r->delivering == 0) foundation_unsupported();
         state_unlock(&s->lock);
-        if (current) {
-            foundation_send(r->observer, r->selector, n);
-            state_lock(&s->lock);
-            --r->delivering;
-            state_unlock(&s->lock);
+        if (retired) observation_drop(r);
+        if (target) {
+            foundation_send(target, r->selector, n);
+            if (r->weak) foundation_send(target, "release");
+            else {
+                state_lock(&s->lock);
+                --r->delivering;
+                state_unlock(&s->lock);
+            }
         }
         observation_drop(r);
     }

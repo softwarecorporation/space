@@ -188,6 +188,9 @@ reference counts on a separate launch-private RW/NX page at `0x50172000`;
 legacy providers do not acquire that mapping. No export resolves to it.
 Bit 14 requires bit 13 and advertises atomic root reference counts, serialized
 runtime registration and stack-local Objective-C lookup on the GCD2 worker.
+`OWR1` at header offset `0xfd0` identifies the private observer operation at
+`0xfd4`. Foundation uses it to load a counted observer retained or detect its
+disposal before delivery. This does not admit Foundation on a worker.
 
 Foundation (23) keeps its primary directory and
 export targets in the page at `0x50002000`. Class and metaclass imports require

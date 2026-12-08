@@ -2,14 +2,18 @@
  * this Linux test process; none of this adapter is linked into a guest. */
 .section .test_system,"ax",@progbits
 base: .ascii "SPDYLIB1"
-.long 0, 6
-.irp name,calloc,free,open,read,close,malloc
+.long 0, 9
+.irp name,calloc,free,open,read,close,malloc,pipe,write,__error
     .long key_\name-base, imp_\name-base
 .endr
-.irp name,calloc,free,open,read,close,malloc
+.irp name,calloc,free,open,read,close,malloc,pipe
 key_\name: .asciz "_\name"
 imp_\name: jmp \name
 .endr
+key_write: .asciz "_write"
+imp_write: jmp fixture_write
+key___error: .asciz "___error"
+imp___error: jmp fixture_errno
 .org 4092
     .ascii "GCD2"
 

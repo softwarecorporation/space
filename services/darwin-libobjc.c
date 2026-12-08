@@ -1,6 +1,7 @@
 /* Runtime metadata belongs to the guest. Adding it never installs an IMP. */
 #include "darwin-libsystem-lookup.h"
 #include "darwin-launch-slot.h"
+#include "darwin-libobjc-observer.h"
 #include <stdatomic.h>
 
 typedef struct { const char *name, *attributes; } Property;
@@ -358,6 +359,8 @@ void *root_retain(void *self) {
     return self;
 }
 
+static void weak_clear(void *self);
+
 void root_release(void *self) {
     RootCount *count = root_count(self);
     uint32_t old = atomic_load_explicit(count, memory_order_relaxed);
@@ -368,6 +371,7 @@ void root_release(void *self) {
     } while (!atomic_compare_exchange_weak_explicit(count, &old, old == 1 ? DISPOSING : old - 1,
                  memory_order_acq_rel, memory_order_relaxed));
     if (old != 1) return;
+    weak_clear(self);
     msg_send(self, dealloc_sel);
     if (atomic_load_explicit(count, memory_order_acquire) != DISPOSED) unsupported();
 }
@@ -405,6 +409,90 @@ typedef struct {
 } Pools;
 _Static_assert(1024 + 2 * sizeof(Pools) <= 4096, "pools fit in the count page");
 #define POOLS ((Pools *)(ROOT_COUNTS + 256))
+
+/* Private OWR1 subscriptions, not __weak storage in arbitrary guest memory.
+ * The center owns a token until its last snapshot drops it. Disposing objects
+ * clear the target before -dealloc, but cannot recycle an outstanding token. */
+typedef struct { void *object, *cls; size_t subscriptions; } Weak;
+enum { weak_limit = 24 };
+#define WEAK ((Weak *)(POOLS + 2))
+_Static_assert(1024 + 2*sizeof(Pools) + weak_limit*sizeof(Weak) <= 4096, "weak table fits count page");
+extern void *effective_imp(void *, const char *);
+
+static void weak_clear(void *self) {
+    unsigned char *lock = darwin_gcd2_acquire(0x101); /* same lock as method writers */
+    for (unsigned i = 0; i < weak_limit; ++i) if (WEAK[i].object == self) {
+        WEAK[i].object = NULL;
+        WEAK[i].cls = NULL;
+    }
+    darwin_gcd2_release(lock);
+}
+
+/* Called under the method-writer lock before installing an override. A
+ * subscribed root cannot switch ownership protocols under a retained load. */
+__attribute__((force_align_arg_pointer)) void weak_check_edit(void *owner, void *method, const char *sel) {
+    if (method) sel = *(const char **)method;
+    if (!matches(sel, readable(sel), "retain", 6) && !matches(sel, readable(sel), "release", 7)) return;
+    for (unsigned i = 0; i < weak_limit; ++i) if (WEAK[i].cls) {
+        if (method) {
+            if (instance_method(WEAK[i].cls, sel) == method) unsupported();
+        } else {
+            unsigned depth = 0;
+            for (void *c = WEAK[i].cls; c; c = superclass(c)) {
+                if (c == owner || ++depth > 64) unsupported();
+            }
+        }
+    }
+}
+
+observer_call root_observe;
+void *root_observe(enum observer_op op, const void *input) {
+    void *arg = (void *)input;
+    unsigned char *lock = darwin_gcd2_acquire(0x101);
+    Weak *w = NULL;
+    void *result = NULL;
+    if (op == OBS_REGISTER) {
+        /* Registration receives a live reference from its caller. Class
+         * objects are immortal; other custom ownership protocols cannot be
+         * upgraded via the root count and must not create a weak token. */
+        void *cls = *(void **)arg;
+        if (is_meta(cls)) {
+            require_registered(arg);
+        } else {
+            if (effective_imp(arg, class_retain_sel) != root_retain ||
+                effective_imp(arg, class_release_sel) != root_release) unsupported();
+            uint32_t n = atomic_load_explicit(root_count(arg), memory_order_acquire);
+            if (!n || n >= DISPOSING) unsupported();
+            for (unsigned i = 0; i < weak_limit; ++i) {
+                if (WEAK[i].object == arg) { w = &WEAK[i]; break; }
+                if (!w && !WEAK[i].subscriptions) w = &WEAK[i];
+            }
+            if (!w || w->subscriptions == SIZE_MAX) unsupported();
+            w->object = arg; w->cls = cls; ++w->subscriptions;
+            result = w;
+        }
+    } else {
+        uintptr_t off = (uintptr_t)arg - (uintptr_t)WEAK;
+        if (off >= weak_limit*sizeof(Weak) || off % sizeof(Weak)) unsupported();
+        w = arg;
+        if (!w->subscriptions) unsupported();
+        if (op == OBS_LOAD_RETAINED && w->object) {
+            RootCount *count = root_count(w->object);
+            uint32_t old = atomic_load_explicit(count, memory_order_relaxed);
+            while (old && old < DISPOSING) {
+                if (old == DISPOSING - 1) unsupported();
+                if (atomic_compare_exchange_weak_explicit(count, &old, old + 1,
+                         memory_order_acquire, memory_order_relaxed)) { result = w->object; break; }
+            }
+        } else if (op == OBS_FORGET) {
+            if (!--w->subscriptions) *w = (Weak){0};
+        } else if (op == OBS_LIVE) {
+            result = w->object ? w : NULL; /* liveness hint; not an object borrow */
+        } else if (op != OBS_LOAD_RETAINED) unsupported();
+    }
+    darwin_gcd2_release(lock);
+    return result;
+}
 
 static Pools *context_pools(void) {
     int i = libsystem_context();

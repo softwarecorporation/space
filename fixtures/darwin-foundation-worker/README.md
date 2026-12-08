@@ -24,8 +24,25 @@ dictionary release the value, its `dealloc` must have run exactly once.
   In QEMU `darwinrun retire` exited 3 (premature deallocation) on the earlier
   plain and XML images. Both new images print `Foundation observer retirement:
   PASS` and exit 0 on repeated launches.
+* **Finalization:** [weak-observer.m](weak-observer.m) registers 32 successive
+  counted observers without removing them. Each posts from `-dealloc`. The
+  previous pair of providers delivered into the disposing object (exit 3).
+  With new Foundation and old counted libobjc, registration refuses (127).
+  With both new providers, `darwinrun weak` prints `Foundation zeroing
+  observer: PASS` and exits 0. `mutate` and `swap` try to change a subscribed
+  object's ownership protocol; each must print `Foundation: changing observed
+  retain` and exit 127. `custom` installs the override first; registration
+  then prints no callback and refuses after `Foundation: registering custom
+  ownership` (127). The same ownership-method edit succeeds after disposal.
+* **Actual dispatch worker, no Foundation:** [weak-runtime.m](weak-runtime.m)
+  exercises the private `OWR1` hook from an SDK client with **only** records
+  20, 21 and 24. The worker loads the observer retained. Main drops its last
+  reference. While the worker is inside `-dealloc`, and again after it
+  returns, main can no longer load the observer. `darwinrun weak` prints
+  `Counted observer main/worker handoff: PASS` and exits 0. This Space-only
+  ABI probe is not an application API or a Foundation worker test.
 
-`bash rebuild.sh /path/to/MacOSX10.12.sdk output-dir` verifies all three Mach-Os
+`bash rebuild.sh /path/to/MacOSX10.12.sdk output-dir` verifies all five Mach-Os
 byte for byte with Clang/LLD 19. In QEMU package record 20 with libSystem (21),
 Foundation (23), libobjc (24) and CoreFoundation (29). For the XML variant
 use `foundation-xml.bin` for record 23 and add `43:xml.bin`. Test both: the
@@ -64,6 +81,16 @@ and, separately, inside the action. Neither a second fire nor invalidation
 can destroy the target or info underneath the first fire. Two owners of an
 immutable request rendezvous inside 128 case-insensitive header lookups each.
 
+Two focused cases can also run individually (`check-readers image.bin fd` or
+`task`). The first stops a real pipe write after its descriptor is captured,
+closes twice, and lets `dup` choose a free descriptor. Previously the new pipe
+received all nine bytes. Now the original pipe receives all nine, the new
+reader gets `EAGAIN`, and the original descriptor is closed after the write.
+The second replaces a task's path between the other context's getter and
+its use of that value. Previously its last ownership count reached zero;
+now one lease remains until that context fetches the replacement, and task
+teardown releases the remaining value. Neither test executes a subprocess.
+
 For XML run the driver with both the old `XML2` and the new `XML2` bearing
 `XMW1` at offset 4084. Two 64 KiB pthread stacks parse valid and malformed
 files simultaneously. Legacy XML2 uses a caller-side lock at GCD2 offset
@@ -80,10 +107,37 @@ losing allocations are freed, and an attribute survives document release.
 | --- | --- |
 | `NSThread` identity and dictionaries | Already context-specific. `___error` identifies main or worker. Main and worker slots publish complete candidates, dropping the loser outside the arena lock. [Separate provider check](../darwin-thread/README.md#gcd2-worker-identity) covers worker-first initialization. The two stacks are distinct; the worker identity slot is in the queue page, not on its stack. |
 | Owned arrays, enumerators, dictionaries, `NSError`, `NSXMLDocument` | Retain/release now atomically claim final teardown. This does not make sharing a mutable array or an enumeration cursor without coordination safe. Dictionary readers can overlap, including from guest equality callbacks. A conflicting writer is refused, not spun on across a guest callback. Callers synchronize mutations and keep objects alive for a call. |
-| Notification centers | Posts pin the original registration records and their names. Removal unlinks the exact record and, if delivery was claimed, pins the caller's still-live observer until the record retires. Registration itself does **not** retain the observer. Notice slots cannot be reused while retained. **Not supported:** losing the last observer owner without explicit removal. That needs a zeroing weak reference with an atomic load-and-retain coordinated with libobjc finalization, not an ordinary retain of a stale pointer. |
+| Notification centers and notifications | Registration does **not** retain the observer. `OWR1` registers a counted-root subscription, claims a strong reference for delivery, and clears the target before guest `-dealloc`. Removal and snapshots own the record, not the target. Notice slots cannot be reused while retained. Custom ownership cannot be substituted for root counts. Without `OWR1`, an older counted libobjc refuses registration; the pre-count single-context ABI still requires explicit removal. |
 | XML documents | A cold query copies the selected fields. Under the shared object-arena reservation lock it publishes exactly one complete set of private immutable node, attribute and string views. A losing query consumes no arena space and frees its text buffer. Published wrappers and text live until launch reset, not document release. Query arguments and result-array methods still dispatch outside that lock. |
 | Timer and request | An active fire pins the timer, target and info across IMP lookup and the action. Invalidation prevents future fires immediately; the last active fire releases detached children after unlocking. The `userInfo` result outside a fire is borrowed; callers must coordinate invalidation while using it. Immutable request copies and lookups do not mutate the source after publication; mutable requests still require external synchronization. |
-| Other shared objects | `NSAssertionHandler.currentHandler` returns one static object rather than looking in each thread's dictionary. File-handle close/write and task property replacement still have lifetime and callback races. |
+| File handles and pipes | A write claims the fd after the data object's callbacks. A close that wins before that claim refuses the write; one that follows it removes the public fd and defers physical close until the last writer finishes. No handle lock spans a syscall or guest IMP. A number obtained by `fileDescriptor` is **not** a lease: external fd users must still coordinate close. Retained pipe endpoints survive release of their pipe. |
+| `NSTask` | Its 13 installed methods cover init, five get/set pairs, retain and release. Copy/retain runs before publication; release runs after unlocking. Each context can borrow one value per property until its next get/set for that property or task teardown. `-launch` is not installed: no argument snapshot, child execution or launch-time safety is claimed. |
+
+### Remaining method-table audit
+
+`services/darwin-foundation.asm` declares 48 class/instance method lists
+(176 entries) in plain Foundation. XML adds five lists (16 entries), including
+private attribute and error classes. Counts exclude inherited libobjc methods;
+they are source coverage, **not** a count of concurrent tests. In addition to
+the families above:
+
+| Family | What the installed implementations do, and what remains |
+| --- | --- |
+| `NSArray`, `NSMutableArray`, owned arrays and enumerators | The next collection dependency is `array_snapshot`: it samples `count`, reads each +0 slot, then calls the element's retain IMP. A concurrent or reentrant removal can change the source during that sequence. `array_next` and `array_next_batch` also advance the same plain cursor. Atomic container ownership does not protect either operation. |
+| `NSAssertionHandler` | `current_handler` returns the address of one static object, not the handler of the executing thread. Both failure selectors format a stack-local diagnostic and terminate. A per-thread handler needs the `NSThread` dictionary contract, including custom handler substitution. |
+| `NSMethodSignature`, `NSInvocation` | Supported signatures are immutable static records. Invocation's target, selector, assigned bits and arguments are separate mutable fields; `invoke` rereads them after checking the signature. No owned target or coherent invocation snapshot across replacement. |
+| `NSCharacterSet`, `NSMutableCharacterSet`, `NSFormatter`, `NSByteCountFormatter` | Built-in sets are read-only; union writes mask, exception count and entries separately, while membership, trimming and inversion read them. Mutable sets require exclusion. Formatter itself adds no methods. Byte-count formatting samples one padding byte, then uses local output; shared formatter mutation lacks a concurrency test. |
+| `NSError`, `NSException` | Construct before publication. Errors copy their domain/dictionary; immutable reads depend on the latter and atomic object lifetime. Exceptions copy/retain children but use no-op retain/release on the launch-lifetime instance; `raise` formats then terminates. This is not general cross-thread exception propagation. |
+| `NSString`, `NSBundle`, `NSProcessInfo`, `NSFileManager`, `NSURLDownload` | String bytes and bundle/process/manager singleton data are immutable after publication. Path and string creation allocate; access delegates to libSystem. Download queries read a MIME string; both transfer initializers refuse. None proves worker safety of arbitrary guest string callbacks or another provider. |
+| C exports and XML private classes | `NSInsetRect` operates on caller storage. Logging formats into a per-call stack buffer; search and temp paths query the namespace; class/selector conversion uses the launch-slot interner. XML attribute/node accessors only read published views, XML errors are static, and generic XML node init refuses. |
+
+`OWR1` uses a tag at libobjc header offset `0xfd0` and a private entry at
+`0xfd4`. The 24 target records occupy the tail of the existing count page,
+after both autorelease-pool stacks. Losing the last owner, a retained load,
+and editing an observed ownership method are coordinated without running an
+IMP under the runtime writer lock. This is not general ARC weak-ivar support
+and is not a loader admission marker. The callback tests exercise normal
+returns; they do not establish cleanup after nonlocal exit from an IMP.
 
 No Foundation worker marker is emitted. Import-based class filtering would
 not establish safety: a worker could reach other installed methods by ordinary

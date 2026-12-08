@@ -824,7 +824,15 @@ check_observer_retirement() {
   local name=$1; shift
   run_linked "$name" "$readers/retire.macho" 'darwinrun retire\n' "$@"
   grep -A1 -xF 'Foundation observer retirement: PASS' "$SERIAL_LOG" | cmp - <(printf 'Foundation observer retirement: PASS\ndarwin: process exit 0\n')
+  run_linked "$name-weak" "$readers/weak-observer.macho" 'darwinrun weak\ndarwinrun weak custom\ndarwinrun weak mutate\ndarwinrun weak swap\ndarwinrun weak\n' "$@"
+  local success=('Foundation zeroing observer: PASS' 'darwin: process exit 0')
+  grep -E '^(Foundation|darwin:)' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${success[@]}" \
+    'Foundation: registering custom ownership' 'darwin: process exit 127' \
+    'Foundation: changing observed retain' 'darwin: process exit 127' \
+    'Foundation: changing observed retain' 'darwin: process exit 127' "${success[@]}")
 }
+run_linked weak-runtime "$readers/weak-runtime.macho" 'darwinrun weak\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+grep -A1 -xF 'Counted observer main/worker handoff: PASS' "$SERIAL_LOG" | cmp - <(printf 'Counted observer main/worker handoff: PASS\ndarwin: process exit 0\n')
 check_observer_retirement foundation-retire "${reader_records[@]}"
 run_linked foundation-readers "$readers/main.macho" 'darwinrun readers\ndarwinrun readers mutate\ndarwinrun readers\n' "${reader_records[@]}"
 reader_ok=('space> darwinrun readers' 'Foundation reentrant reader: PASS' 'darwin: process exit 0')
