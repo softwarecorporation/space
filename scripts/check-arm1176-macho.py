@@ -73,6 +73,9 @@ def ordinary_launches(root, out, args, cases, common, boot):
     check('ordinary-native', native, [('darwinrun direct', 'ARM selected image unavailable\ndarwin: process exit 2')])
     check('ordinary-static', root/'fixtures/darwin-armv6-exit.macho', [('darwinrun static', 'darwin: interpreted ARM exit 42')])
     for label, _, expected in cases:
+        if label == 'point-client':
+            check('ordinary-point',out/'point.macho', [('darwinrun point',expected),
+                  ('darwinrun point A B',expected.replace('process exit 91','process exit 93'))])
         if label == 'mach-page':
             fault = expected.split('\n')[0]+'\nARM memory denied\ndarwin: process exit 1'
             check('ordinary-'+label, out/(label+'.macho'), [('darwinrun pages',expected),
@@ -138,12 +141,13 @@ def main():
                                ('ordinal-client','stret',['-DORDINAL_CLIENT','-DSTRET_CLIENT']),
                                ('ordinal-client','super-stret',['-DORDINAL_CLIENT','-DSUPER_CLIENT','-DSTRET_CLIENT']),
                                *crt_clients,
+                               ('point-client','point',[]),
                                ('mach-page-client','mach-page',[]), ('mach-page-client','mach-hook',['-DREQUIRE_MACH_INIT']),
                                ('termination-client','termination',[]),
                                ('termination-client','termination-thumb',['-DTHUMB_CLIENT']),
                                ('live-client','live-frame',['-DEH_FRAME']), ('live-client','live-bare',[]),
                                ('live-client','live-remove',['-DREMOVE_HOOK'])]:
-        sdk = ['-DIPHONE_SDK','-isysroot',args.iphone_sdk.resolve()] if args.iphone_sdk and client in ('termination-client','mach-page-client') else []
+        sdk = ['-DIPHONE_SDK','-isysroot',args.iphone_sdk.resolve()] if args.iphone_sdk and client in ('termination-client','mach-page-client','point-client') else []
         mode = '-mthumb' if '-DTHUMB_CLIENT' in flags else '-marm'
         obj = out/(exe+'.client.o')
         run('clang-19', '-target', 'armv6-apple-ios2.0', mode, '-O1', '-ffreestanding',
@@ -152,6 +156,7 @@ def main():
         wrapper = 'live-client.S' if client == 'live-client' else 'dynamic-exit.S'
         if client == 'crt-common': wrapper = 'crt-common.S'
         if client == 'mach-page-client': wrapper = 'mach-page-client.S'
+        if client == 'point-client': wrapper = 'point-client.S'
         if client == 'termination-client':
             wrapper = 'termination-client.S'
             symbols = subprocess.check_output(['llvm-nm-19','--defined-only',obj], text=True)
@@ -179,6 +184,13 @@ def main():
     unsupported = 'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2'
     lib = '/usr/lib/libSystem.B.dylib'
     cases = [('compiled', original, common + '\nARM interpreted _exit\ndarwin: process exit 67')]
+    point = (out/'point.macho').read_bytes()
+    entry = 0x1000+28+struct.unpack_from('<I',point,20)[0]
+    point_header = f'ARMv6 entry {entry:x} segments 4 dylibs 2 imports 2 indirect 2 relocations 0\n'
+    cases.append(('point-client',point,point_header+'ARM interpreted _exit\ndarwin: process exit 91'))
+    wrong = bytearray(point)
+    wrong[8192+12+7] = 1  # bind the point query to libSystem instead of CoreGraphics
+    cases.append(('point-ordinal',wrong,point_header+'ARM resolved 1/2 references; first unsupported 2004 _CGRectContainsPoint from '+lib+'\n'+unsupported))
     for label,n,reply in [('mach-page',5,'ARM interpreted _exit\ndarwin: process exit 71'),
                           ('mach-hook',6,'ARM resolved 5/6 references; first unsupported 2014 _mach_init_routine from '+lib+'\n'+unsupported)]:
         payload = (out/(label+'.macho')).read_bytes()
@@ -282,13 +294,13 @@ def main():
             for lo, hi in [(0,0x1c),(0x44,0xd8),(0x180,0x194),(0x1bc,0x224)]:
                 assert crt[lo:hi] == release[0x1310+lo:0x1310+hi]
         cases.append(('Sudoku', release, 'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-                      'ARM resolved 17/108 references; first unsupported 5db4 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit\n'+unsupported))
+                      'ARM resolved 19/108 references; first unsupported 5db4 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit\n'+unsupported))
         # Ask the first stub to import the release's other real nlists. The
         # reported install name must follow the ordinal, not the section or a
         # hardcoded list of UIKit/ObjC names.
         for label, index, first in [
-            ('ui-ordinal', 165, '16/108 references; first unsupported 5d90 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit'),
-            ('objc-ordinal', 182, '17/108 references; first unsupported 5db4 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit'),
+            ('ui-ordinal', 165, '18/108 references; first unsupported 5d90 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit'),
+            ('objc-ordinal', 182, '19/108 references; first unsupported 5db4 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit'),
         ]:
             changed = bytearray(release)
             struct.pack_into('<I', changed, 31452, index)

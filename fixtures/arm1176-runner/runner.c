@@ -67,8 +67,9 @@ static void hex(char *s, uint32_t x) {
     for (int i = 7; i >= 0; --i, x >>= 4) s[i] = "0123456789abcdef"[x & 15];
 }
 
-enum provider { no_provider, libsystem, libobjc };
+enum provider { no_provider, libsystem, libobjc, coregraphics };
 static enum provider provider(const char *name, uint32_t compatibility) {
+    if (compatibility <= 0x400000 && !strcmp(name,"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")) return coregraphics;
     if (compatibility > 0x10000) return no_provider;
     if (!strcmp(name,"/usr/lib/libSystem.B.dylib")) return libsystem;
     if (!strcmp(name,"/usr/lib/libobjc.A.dylib")) return libobjc;
@@ -83,6 +84,8 @@ static const unsigned char dispatch[] = {
 #include "memset.inc"
 }, host_page[] = {
 #include "host-page-size.inc"
+}, point_query[] = {
+#include "geometry.inc"
 }, live_code[] = {
 #include "live.inc"
 }, term_code[] = {
@@ -106,6 +109,7 @@ static const struct arm_export exports[] = {
     [error_cell] = {libsystem, "_errno", ARM_ERRNO, rd|wr, 4, NULL},
     SEND(objc_msgSend), SEND(objc_msgSendSuper), SEND(objc_msgSend_stret), SEND(objc_msgSendSuper_stret),
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
+    {coregraphics, "_CGRectContainsPoint", 0x186000, rd|ex, sizeof point_query, point_query},
     {libsystem, "_host_page_size", 0x184000, rd|ex, sizeof host_page, host_page},
     {libsystem, "_vm_page_size", 0x185000, rd|wr, 4, &page_geometry[0]},
     {libsystem, "_vm_page_mask", 0x185004, rd|wr, 4, &page_geometry[1]},
