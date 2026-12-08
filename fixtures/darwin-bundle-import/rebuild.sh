@@ -95,3 +95,10 @@ worker_cc=("${cc[@]}" -fblocks -fno-asynchronous-unwind-tables)
 "${ld[@]}" -rpath '@executable_path/../Frameworks' "$worker/main.o" "$worker/RectCheck" -lSystem -o "$worker/RectProbe"
 cmp "$worker/RectCheck" "$here/RectCheck.dispatch-worker"
 cmp "$worker/RectProbe" "$here/RectProbe.dispatch-worker"
+
+geometry=$out/geometry-worker
+mkdir -p "$geometry"
+"${worker_cc[@]}" -DFRAMEWORK -DGEOMETRY_WORKER -c "$here/dispatch-worker.c" -o "$geometry/framework.o"
+"${ld[@]}" -dylib -install_name "@rpath/$framework" -no_data_const -no_fixup_chains \
+    "$geometry/framework.o" -framework CoreGraphics -lSystem -o "$geometry/RectCheck"
+cmp "$geometry/RectCheck" "$here/RectCheck.geometry-worker"

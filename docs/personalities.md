@@ -937,8 +937,9 @@ stack in the same domain with libSystem alone or with worker-capable libobjc.
 The latter can also select the worker-capable Objective-C unwinder. A compiled
 [SDK client](../fixtures/darwin-objc-catch/worker.m) catches different objects
 on both stacks and rethrows on main while the worker's catch is still active.
-IRQ0 can switch
-contexts while main is in ordinary guest code. An idle worker parks, and a
+The worker can also use CoreGraphics value queries with a marked provider;
+these read no display state and grant no compositor access.
+IRQ0 can switch contexts while main is in ordinary guest code. An idle worker parks, and a
 pending wake survives a submission racing with park. Each context has its
 own errno and floating-point state. The [SDK worker client](../fixtures/darwin-dispatch-worker/)
 waits without making a syscall, receives the result on its original main

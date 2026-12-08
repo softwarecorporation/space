@@ -162,6 +162,24 @@ framework fixup or import`, no process exit).
 | `RectCheck.dispatch-worker` | 8968 | `59bcd38d003918273ff537cc9fd1021f28c7065f581a43754b326daf080652d8` |
 | `RectProbe.dispatch-worker` | 8704 | `89d018b72d073f767d740955b62a3853a3e90c5610c74b3645e514bdbec061cf` |
 
+### CoreGraphics intersection on the framework worker
+
+Keep `RectProbe.dispatch-worker` as the executable in the staged bundle above;
+replace only the framework with `cp "$dir/RectCheck.geometry-worker" "$lib"`.
+The framework's global-queue Block calls `CGRectIntersection` on
+`(-4, 3, 15, 10)` and `(2, -5, 12, 12)` (x, y, width, height). It checks for
+origin `(2, 3)` and size `(9, 4)`. Any mismatch exits 13 without printing or
+queuing the main completion. On success the same completion prints the FNV-1a
+checksum: `c1c43225\n` by default, `64184d93\n` for `Guest`, or `811c9dc5\n`
+for `''`, each with exit 0.
+
+`llvm-objdump-19 --macho --lazy-bind --disassemble "$dir/RectCheck.geometry-worker"`
+shows the call to the `_CGRectIntersection` stub inside `___enqueue_block_invoke`
+and two packed two-double comparisons before the completion is queued. Neither
+`RectProbe.dispatch-worker` nor `RectCheck.dispatch-worker` imports CoreGraphics.
+The geometry framework is 9040 bytes, SHA-256
+`10734ba9252aeef8dd964a80237c96a32710d2342b4f5cbae771e1992834f5c3`.
+
 ### Local STABS debug map
 
 `RectCheck.stabs` is an unmodified LLD link of the same `rect.c` compiled with

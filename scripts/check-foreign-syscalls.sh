@@ -462,6 +462,19 @@ sed -n '/^space> darwinrun probe --space-fault$/,/^space> halt$/p' "$SERIAL_LOG"
   'space> darwinrun probe --space' c1c43225 'darwin: process exit 0' 'space> halt')
 echo 'PASS: bundled framework runs a worker and relaunches cleanly after a worker fault'
 
+geometry_app="$BUILD_DIR/GeometryQueue.app"
+mkdir -p "$geometry_app"
+cp -R "$worker_app/." "$geometry_app/"
+cp "${rect%/*}/RectCheck.geometry-worker" "$geometry_app/Contents/Frameworks/RectCheck.framework/Versions/A/RectCheck"
+run_linked worker-geometry "$geometry_app" 'darwinrun probe --space Guest\n' "$libsystem" "22:$BUILD_DIR/coregraphics.bin"
+sed -n '/^space> darwinrun probe --space Guest$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun probe --space Guest' 64184d93 'darwin: process exit 0' 'space> halt')
+cp "$BUILD_DIR/coregraphics.bin" "$BUILD_DIR/coregraphics-main-only.bin"
+dd if=/dev/zero of="$BUILD_DIR/coregraphics-main-only.bin" bs=1 seek=4092 count=4 conv=notrunc status=none
+run_linked worker-geometry-legacy "$geometry_app" 'darwinrun probe --space Guest\n' "$libsystem" "22:$BUILD_DIR/coregraphics-main-only.bin"
+sed -n '/^space> darwinrun probe --space Guest$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun probe --space Guest' 'darwin: unsupported framework fixup or import' 'space> halt')
+
 objc_worker="$SPACE_DIR/fixtures/darwin-block-object/worker.macho"
 run_linked objc-worker "$objc_worker" 'darwinrun worker\ndarwinrun worker\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
 sed -n '/^space> darwinrun worker$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(

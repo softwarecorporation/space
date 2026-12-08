@@ -103,6 +103,11 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
         // Both image ordinals use this activation's complete mapped provider set.
         if darwin-queue-page == 0 { return 0 }
         let rx = load64(darwin-app-path + 4088)
+        if (rx & (1 << DARWIN-COREGRAPHICS)) != 0 {
+          let cg = load64(darwin-provider-rows + DARWIN-COREGRAPHICS * 16)
+          if memcmp(cg + 4092, "CGV1", 4) != 0 { return 0 }
+          rx = rx ^ (1 << DARWIN-COREGRAPHICS)
+        }
         if rx != 1 {
           if (rx & (1 << DARWIN-UNWIND)) != 0 {
             let engine = load64(darwin-provider-rows + DARWIN-UNWIND * 16)

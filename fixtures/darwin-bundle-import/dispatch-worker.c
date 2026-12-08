@@ -8,6 +8,9 @@ void rect_submit(const char *input, enum run_mode mode, void (*receive)(uint32_t
 
 #ifdef FRAMEWORK
 #include <stdatomic.h>
+#ifdef GEOMETRY_WORKER
+#include <CoreGraphics/CGGeometry.h>
+#endif
 
 enum { fresh, submitted, queued, draining };
 static atomic_int phase;
@@ -30,6 +33,11 @@ static __attribute__((noinline)) void enqueue(const char *input, enum run_mode m
             puts("framework worker: faulting");
             __builtin_trap();
         }
+#ifdef GEOMETRY_WORKER
+        CGRect overlap = CGRectIntersection(CGRectMake(-4, 3, 15, 10), CGRectMake(2, -5, 12, 12));
+        if (overlap.origin.x != 2 || overlap.origin.y != 3 ||
+            overlap.size.width != 9 || overlap.size.height != 4) exit(13);
+#endif
         for (const unsigned char *p = (const unsigned char *)input; *p; ++p)
             hash = (hash ^ *p) * UINT32_C(16777619);
         dispatch_async(dispatch_get_main_queue(), ^{

@@ -182,4 +182,6 @@ intersection:
     mov rax,rdi
     ret
 
-times 4096-($-$$) db 0
+; Value queries use only immutable tables, registers and caller-owned output.
+times 4092-($-$$) db 0
+db 'CGV1'
