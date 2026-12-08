@@ -659,9 +659,11 @@ share its existing 4 MiB workspace. Kind 37 uses the same size contract with
 `XAR1` at offset 4092. Its two read-only archive handles share the existing
 2 MiB parser workspace but own separate file tables and borrowed strings.
 Unmarked XAR remains main-only. Kind 32 uses the same size contract with
-`JSC1` at offset 4092. It permits a worker only when libobjc is absent: the C
-API serializes access to one engine context, but the Objective-C bridge does
-not serialize its wrapper objects. Other RX sets refuse the worker bind.
+`JSC1` or `JSC2` at offset 4092. `JSC1` permits a worker only without
+libobjc. `JSC2` also supports worker-capable libobjc: the two contexts share
+one JavaScript engine, atomically publish wrapper objects, and keep the engine
+alive while a caller retains a result. Every other mapped provider still
+has to support workers independently.
 The executable and its validated bundled framework share this test, including
 providers mapped as re-exports without an import ordinal. A successful
 bind adds a separate 64 KiB RW/NX user stack immediately below the queue

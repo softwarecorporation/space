@@ -5,7 +5,7 @@ SECTIONS {
         KEEP(*(.provider))
         . = 4088;
         LONG(ADDR(.rodata) + SIZEOF(.rodata) - ADDR(.header))
-        LONG(0x3143534a) /* JSC1: serialized C context */
+        LONG(0x3243534a) /* JSC2: serialized engine and counted Objective-C bridge */
     }
     . = ALIGN(4096);
     .text : { *(.text .text.*) }

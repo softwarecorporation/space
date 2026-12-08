@@ -342,6 +342,20 @@ if [[ -n ${MQUICKJS_DIR:-} ]]; then
   sed -n '/^space> darwinrun js$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
     for _ in 1 2; do printf '%s\n' 'space> darwinrun js' 'JavaScriptCore worker: PASS' 'darwin: process exit 0'; done
     echo 'space> halt')
+  jsbridge="$SPACE_DIR/fixtures/darwin-javascriptcore/objc-worker.macho"
+  run_linked jsc-objc-worker "$jsbridge" 'darwinrun js\ndarwinrun js\n' "$libsystem" \
+    "24:$BUILD_DIR/libobjc.bin" "32:$BUILD_DIR/javascriptcore.bin"
+  sed -n '/^space> darwinrun js$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+    for _ in 1 2; do printf '%s\n' 'space> darwinrun js' 'JavaScriptCore ObjC worker: PASS' 'darwin: process exit 0'; done
+    echo 'space> halt')
+  cp "$BUILD_DIR/javascriptcore.bin" "$BUILD_DIR/jsc-c-worker.bin"
+  printf JSC1 | dd of="$BUILD_DIR/jsc-c-worker.bin" bs=1 seek=4092 conv=notrunc status=none
+  run_linked jsc-c-only-worker "$jsworker" 'darwinrun js\n' "$libsystem" "32:$BUILD_DIR/jsc-c-worker.bin"
+  grep -qxF 'JavaScriptCore worker: PASS' "$SERIAL_LOG" && grep -qxF 'darwin: process exit 0' "$SERIAL_LOG" || exit 1
+  run_linked jsc-no-objc-worker "$jsbridge" 'darwinrun js\n' "$libsystem" \
+    "24:$BUILD_DIR/libobjc.bin" "32:$BUILD_DIR/jsc-c-worker.bin"
+  sed -n '/^space> darwinrun js$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun js' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
   cp "$BUILD_DIR/javascriptcore.bin" "$BUILD_DIR/jsc-main-only.bin"
   dd if=/dev/zero of="$BUILD_DIR/jsc-main-only.bin" bs=1 seek=4092 count=4 conv=notrunc status=none
   run_linked jsc-worker-legacy "$jsworker" 'darwinrun js\n' "$libsystem" "32:$BUILD_DIR/jsc-main-only.bin"

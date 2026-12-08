@@ -7,7 +7,7 @@
 .globl \prefix\()_class
 \prefix\()_class: .quad \prefix\()_meta,0x500036e0,0,0,\prefix\()_ro
 \prefix\()_meta: .quad 0x50003708,0x50003708,0,0,\prefix\()_meta_ro
-\prefix\()_ro: .long 0,8,24,0
+\prefix\()_ro: .long 0,8,32,0
     .quad 0,\prefix\()_name,\prefix\()_methods,0,0,0,0
 \prefix\()_meta_ro: .long 1,40,40,0
     .quad 0,\prefix\()_name,0,0,0,0,0
@@ -28,11 +28,13 @@ method exception,exception,@16@0:8
 method set_exception,setException:,v24@0:8@16
 method release,release,v16@0:8
 method dealloc,dealloc,v16@0:8
-bridge_class val,JSValue,3
+bridge_class val,JSValue,5
 method number,isNumber,c16@0:8
 method undefined,isUndefined,c16@0:8
 method double,toDouble,d16@0:8
-.globl sel_alloc, sel_length, sel_copy
+method value_retain,retain,@16@0:8
+method value_release,release,v16@0:8
+.globl sel_alloc, sel_length, sel_copy, sel_release
 sel_alloc: .asciz "alloc"
 sel_length: .asciz "lengthOfBytesUsingEncoding:"
 sel_copy: .asciz "getCString:maxLength:encoding:"

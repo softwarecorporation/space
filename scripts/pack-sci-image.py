@@ -349,6 +349,11 @@ for spec in args.specs:
     if kind == 20:
         if len(blob) < 32 or blob[:4] not in (b'\xce\xfa\xed\xfe', b'\xcf\xfa\xed\xfe'):
             raise SystemExit(f"expected a thin Mach-O executable: {source}")
+    elif kind == 45:
+        if any(entry[0] == kind for entry in entries):
+            raise SystemExit('duplicate Darwin ARM translator')
+        if not blob.startswith(b'SPARMv1\0') or macho_paths(blob[8:], 2) is None:
+            raise SystemExit(f'expected SPARMv1 x86_64 Mach-O translator: {source}')
     elif kind in (21, 22, 23, 24, 27, 28, 29, 30, 31, 32, 33, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44):
         limit = {21: 64 * 1024, 23: 64 * 1024, 24: 64 * 1024, 27: 64 * 1024, 29: 64 * 1024, 32: 256 * 1024, 36: 64 * 1024, 37: 256 * 1024, 38: 64 * 1024, 39: 64 * 1024, 42: 64 * 1024, 43: 128 * 1024, 44: 256 * 1024}.get(kind, 4096)
         if not 4096 <= len(blob) <= limit or len(blob) % 4096 or blob[:8] != b'SPDYLIB1':
@@ -412,8 +417,8 @@ for spec in args.specs:
         if kind == 29 and blob[4092:4096] == b'CFR2':
             if len(blob) < 8192 or len(blob) != struct.unpack_from('<I', blob, 4088)[0]:
                 raise SystemExit(f"wrong CoreFoundation image size: {source}")
-        worker_tag = {32: b'JSC1', 36: b'BZR1', 37: b'XAR1', 38: b'SUM1', 42: b'SUM1'}.get(kind)
-        if blob[4092:4096] == worker_tag:
+        worker_tag = {36: b'BZR1', 37: b'XAR1', 38: b'SUM1', 42: b'SUM1'}.get(kind)
+        if blob[4092:4096] == worker_tag or (kind == 32 and blob[4092:4096] in (b'JSC1', b'JSC2')):
             if len(blob) < 8192 or len(blob) != struct.unpack_from('<I', blob, 4088)[0]:
                 raise SystemExit(f"wrong worker provider image size (kind {kind}): {source}")
         if kind == 43:

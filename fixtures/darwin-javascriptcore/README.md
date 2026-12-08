@@ -153,3 +153,28 @@ This x86_64 PIE names `/usr/lib/dyld` and loads just two libraries:
 | --- | --- | --- |
 | 1 | `/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore` | Lazy: `_JSGlobalContextCreate`, `_JSGlobalContextRelease`, `_JSEvaluateScript`, `_JSStringCreateWithUTF8CString`, `_JSStringRelease`, `_JSValueIsNumber`, `_JSValueToNumber` |
 | 2 | `/usr/lib/libSystem.B.dylib` | Lazy: `___error`, `_dispatch_async`, `_dispatch_get_global_queue`, `_exit`, `_puts`. Ordinary GOT: `__NSConcreteStackBlock`, `dyld_stub_binder` |
+
+## Objective-C context shared with a worker, without Foundation
+
+[objc-worker.m](objc-worker.m) calls the macOS 10.12 SDK `JSContext` and
+`JSValue` interfaces. Its `SourceBytes` objects implement the two UTF-8 copy
+messages the bridge requests; they are not `NSString` instances. The client
+loads only JavaScriptCore, libobjc and libSystem. One source re-enters
+`evaluateScript:` while the bridge is asking for its byte length.
+
+The callback checks its thread-local `errno` address differs from main's.
+Both threads update one JS global (starting at 1, then 16 increments of 3 and
+16 of 7), while publishing, reading and clearing `context.exception`. The
+worker then throws the total. Main retains the exception, sees the worker
+clear it, releases the context, and still reads 161 from the retained value.
+After releasing that last reference, a new context must see no old global.
+Success prints `JavaScriptCore ObjC worker: PASS` and exits 0.
+
+`rebuild-objc-worker.sh` takes the same SDK and output-directory arguments
+as `rebuild-objc.sh` and verifies the exact dylib list and executable bytes
+(18,952 bytes, SHA-256 `fae2ca9c27f0ccba2f07fc215ebe5eb5cb67baf9e86c9891a937411325521b66`).
+Package the fixture as record 20 with GCD2 libSystem (21), worker-capable
+counted libobjc (24), and JSC2 (32). JSC1 in an otherwise identical package
+must refuse the global queue bind before guest entry. The C-only worker above
+still works with JSC1. A nonworker libobjc or an additionally **mapped**
+Foundation provider must still refuse that bind with JSC2.
