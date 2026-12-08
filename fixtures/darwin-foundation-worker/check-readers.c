@@ -33,6 +33,7 @@ static void *centers[2];
 static _Atomic(void *) loser;
 static struct cls *doc_cls;
 static char *paths[2];
+static char set_chars[2][33];
 static char target, info, observers[3], url, header[] = "Feed", folded[] = "feed", xpath[] = "/rss/channel/item";
 static atomic_int target_refs, info_refs, url_refs, callbacks[3];
 static atomic_int observer_refs = 1;
@@ -145,7 +146,7 @@ uintptr_t fixture_send(void *obj, const char *sel, ...) {
         }
         return (uintptr_t)obj;
     }
-    if (obj == header || obj == folded || obj == xpath) {
+    if (obj == header || obj == folded || obj == xpath || obj == set_chars[0] || obj == set_chars[1]) {
         if (!strcmp(sel, "lengthOfBytesUsingEncoding:")) {
             if (obj == folded) rendezvous();
             return strlen(obj);
@@ -467,6 +468,44 @@ static void check_cursor(char *base) {
     method(*(struct cls **)source, "release")(source, NULL); free(source);
 }
 
+static Imp form_union;
+static void *sources[2], *destination;
+enum { set_rounds = 512 };
+
+static void *union_right(void *unused) {
+    (void)unused;
+    for (unsigned i = 0; i < set_rounds; ++i) {
+        rendezvous();
+        form_union(destination, NULL, sources[1]);
+        rendezvous();
+    }
+    return NULL;
+}
+
+static void check_sets(char *base) {
+    struct cls *mutable = provider_lookup(base,"_OBJC_CLASS_$_NSMutableCharacterSet",sizeof "_OBJC_CLASS_$_NSMutableCharacterSet");
+    struct cls *set = provider_lookup(base,"_OBJC_CLASS_$_NSCharacterSet",sizeof "_OBJC_CLASS_$_NSCharacterSet");
+    Imp make = method(set->isa,"characterSetWithCharactersInString:"), fresh = method(set->isa,"whitespaceCharacterSet");
+    Imp member = method(set,"longCharacterIsMember:");
+    form_union = method(mutable,"formUnionWithCharacterSet:");
+    for (unsigned j = 0; j < 2; ++j) {
+        for (unsigned c = 0; c < 32; ++c) set_chars[j][c] = 33+j*32+c;
+        sources[j] = (void *)make(set,NULL,set_chars[j]);
+    }
+    pthread_t other;
+    assert(!pthread_create(&other,NULL,union_right,NULL));
+    for (unsigned i = 0; i < set_rounds; ++i) {
+        destination = (void *)fresh(mutable,NULL);
+        rendezvous();
+        form_union(destination,NULL,sources[0]);
+        rendezvous();
+        for (unsigned c = 32; c < 97; ++c) assert((signed char)member(destination,NULL,c));
+        assert(!(signed char)member(destination,NULL,97u));
+    }
+    assert(!pthread_join(other,NULL));
+    puts("PASS: both disjoint unions survived on each fresh mutable set");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2 || argc == 3 || argc == 5);
     int fd = open(argv[1], O_RDONLY);
@@ -483,7 +522,8 @@ int main(int argc, char **argv) {
     if (argc != 3 || !strcmp(argv[2], "task")) check_task(base);
     if (argc != 3 || !strcmp(argv[2], "cursor")) check_cursor(base);
     if (argc != 3 || !strcmp(argv[2], "invoke")) check_invocation(base);
-    if (argc == 3) return strcmp(argv[2], "fd") && strcmp(argv[2], "task") && strcmp(argv[2], "cursor") && strcmp(argv[2], "invoke");
+    if (argc != 3 || !strcmp(argv[2], "sets")) check_sets(base);
+    if (argc == 3) return strcmp(argv[2], "fd") && strcmp(argv[2], "task") && strcmp(argv[2], "cursor") && strcmp(argv[2], "invoke") && strcmp(argv[2], "sets");
     cls = provider_lookup(base, "_OBJC_CLASS_$_NSDictionary", sizeof "_OBJC_CLASS_$_NSDictionary");
     assert(cls);
     lookup = method(cls, "objectForKey:");

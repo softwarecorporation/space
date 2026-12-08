@@ -305,7 +305,7 @@ extern __attribute__((visibility("hidden"))) const char charset_class[], mutable
 enum { spaces = 1, newlines = 2, alnum = 4, other = 8, all = 15, max_exceptions = 64 };
 /* Four disjoint base groups plus scalars whose membership differs from their
  * group. Complement flips the mask; union only needs to revisit exceptions. */
-struct set_data { uint32_t groups, count, exceptions[max_exceptions]; };
+struct set_data { uint32_t groups, count, exceptions[max_exceptions]; unsigned char lock; };
 struct charset { const void *isa; struct set_data *data; };
 _Static_assert(sizeof(struct charset) == 16 && offsetof(struct set_data, exceptions) == 8,
                "NSCharacterSet ABI and immutable singleton prefixes");
@@ -354,13 +354,6 @@ static int member(const struct set_data *s, uint32_t c)
     return base_member(s->groups, c) ^ has_exception(s, c);
 }
 
-signed char charset_member(const struct charset *s, const void *sel, uint32_t c)
-{
-    (void)sel;
-    const struct set_data *d = set_data(s);
-    return c <= 0x10ffff && member(d, c);
-}
-
 static void add_exception(struct set_data *s, uint32_t c)
 {
     if (has_exception(s, c)) return;
@@ -375,11 +368,32 @@ static void assign_set(struct set_data *dest, const struct set_data *src)
     for (unsigned i = 0; i < src->count; ++i) dest->exceptions[i] = src->exceptions[i];
 }
 
+/* Immutable builtins have just the two-word prefix in read-only memory.
+ * Copy only live entries, and never hold a mutable set's lock over a send. */
+static const struct set_data *read_set(const struct charset *s, struct set_data *snapshot)
+{
+    if (!s || s->isa != mutable_charset_class) return set_data(s);
+    if (!s->data) foundation_unsupported();
+    state_lock(&s->data->lock);
+    assign_set(snapshot, set_data(s));
+    state_unlock(&s->data->lock);
+    return snapshot;
+}
+
+signed char charset_member(const struct charset *s, const void *sel, uint32_t c)
+{
+    (void)sel;
+    struct set_data snapshot;
+    const struct set_data *d = read_set(s, &snapshot);
+    return c <= 0x10ffff && member(d, c);
+}
+
 static struct charset *new_set(const void *cls, const struct set_data *src)
 {
     if (cls != charset_class && cls != mutable_charset_class) foundation_unsupported();
     struct charset *s = (void *)foundation_send(cls, alloc_sel);
     if (!s || !(s->data = guest_malloc(sizeof *s->data))) foundation_unsupported();
+    s->data->lock = 0;
     assign_set(s->data, src);
     return s;
 }
@@ -405,7 +419,8 @@ struct charset *charset_from_string(const void *cls, const void *sel, const void
 struct charset *charset_invert(const struct charset *s, const void *sel)
 {
     (void)sel;
-    struct charset *inverse = new_set(charset_class, set_data(s));
+    struct set_data snapshot;
+    struct charset *inverse = new_set(charset_class, read_set(s, &snapshot));
     inverse->data->groups ^= all;
     return inverse;
 }
@@ -413,9 +428,11 @@ struct charset *charset_invert(const struct charset *s, const void *sel)
 void charset_union(struct charset *s, const void *sel, const struct charset *arg)
 {
     (void)sel;
-    const struct set_data *a = set_data(s), *b = set_data(arg);
-    if (s->isa != mutable_charset_class) foundation_unsupported();
-    struct set_data result;
+    if (!s || s->isa != mutable_charset_class || !s->data) foundation_unsupported();
+    struct set_data snapshot, result;
+    const struct set_data *b = read_set(arg, &snapshot);
+    state_lock(&s->data->lock);
+    const struct set_data *a = set_data(s);
     result.groups = a->groups | b->groups;
     result.count = 0;
     for (unsigned i = 0; i < a->count + b->count; ++i) {
@@ -423,6 +440,7 @@ void charset_union(struct charset *s, const void *sel, const struct charset *arg
         if (base_member(result.groups, c) != (member(a, c) || member(b, c))) add_exception(&result, c);
     }
     assign_set(s->data, &result);
+    state_unlock(&s->data->lock);
 }
 
 const void *string_trim(const void *string, const void *sel, const struct charset *s)
@@ -431,7 +449,8 @@ const void *string_trim(const void *string, const void *sel, const struct charse
     size_t n;
     const char *bytes = utf8(string, &n);
     if (n > 4095) foundation_unsupported();
-    const struct set_data *d = set_data(s);
+    struct set_data snapshot;
+    const struct set_data *d = read_set(s, &snapshot);
     size_t first = n, end = n;
     for (size_t i = 0; i < n;) {
         size_t start = i;
