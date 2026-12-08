@@ -1,0 +1,93 @@
+.syntax unified
+.arm
+.text
+#include "macho-macros.inc"
+image:
+.long 0xfeedface,12,6,2,10,entry-commands,0x85
+commands:
+segment __PAGEZERO,0,0,4096,0,0,0,0
+segment __TEXT,1,0x1000,4096,0,4096,7,5
+section __text,__TEXT,0x1000+entry-image,text_end-entry,entry-image,0x80000400
+segment __DATA,1,0x2000,4096,4096,4096,7,3
+section __nl_symbol_ptr,__DATA,0x2000,4,4096,6
+segment __DATA__,1,0x7000,4096,0,0,7,3
+section __common,__DATA__,0x7000,20,0,1
+segment __LINKEDIT,0,0x8000,4096,8192,end-symbols,7,1
+.long 14,28,12
+.asciz "/usr/lib/dyld"
+.balign 4
+dylib:
+.long 12,symcmd-dylib,24,0,0x10000,0x10000
+.asciz "/usr/lib/libSystem.B.dylib"
+.balign 4
+symcmd:
+.long 2,24,symbols-image,5,strings-image,end-strings
+.long 11,80,0,0,0,4,4,1,0,0,0,0,0,0,indirect-image,1,0,0,0,0
+.long 5,84,1,17
+.zero 60
+.long 0x1000+entry-image,0
+entry:
+#ifdef HISTORICAL_CRT
+    // Public crt1.o: start, __start up to the first Mach hook, and basename.
+    // Keep relative branches intact; link its five local VANILLA literals.
+    .incbin "crt1.text",0,0x1c
+    .space 0x44-(.-entry)
+    .incbin "crt1.text",0x44,0x94
+    b published
+    .space 0x180-(.-entry)
+    .incbin "crt1.text",0x180,0x14
+    .long 0x7000,0x7004,0x7008,0x7010,0x700c
+    .space 0x1bc-(.-entry)
+    .incbin "crt1.text",0x1bc,0x68
+published:
+    ldr r0,[sp,#24]
+    ldr r1,[sp,#20]
+    ldr r2,[sp,#16]
+    bic sp,sp,#7
+#else
+    ldr r0,[sp]
+    add r1,sp,#4
+    add r2,r1,r0,lsl #2
+    add r2,r2,#4
+    mov r3,#0x7000
+    stmia r3,{r0-r2}
+    ldr ip,[r1]
+    mov r4,ip
+1:  ldrb r5,[ip],#1
+    cmp r5,#47
+    moveq r4,ip
+    cmp r5,#0
+    bne 1b
+    str r4,[r3,#12]
+#endif
+    mov r3,#0x7000
+    bl observe
+    mov ip,#0x2000
+    ldr pc,[ip]
+observe:
+.incbin "crt-common.text"
+text_end:
+.org 4096
+.long 0
+.org 8192
+symbols:
+.macro definition str, address
+    .long \str-strings
+    .byte 0x0f,3,0x10,0
+    .long \address
+.endm
+definition argc_name,0x7000
+definition argv_name,0x7004
+definition env_name,0x7008
+definition prog_name,0x700c
+.long exit_name-strings
+.byte 1,0,0,1
+.long 0
+indirect: .long 4
+strings: .byte 0
+argc_name: .asciz "_NXArgc"
+argv_name: .asciz "_NXArgv"
+env_name: .asciz "_environ"
+prog_name: .asciz "___progname"
+exit_name: .asciz "__exit"
+end:

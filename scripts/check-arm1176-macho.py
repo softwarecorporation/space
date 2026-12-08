@@ -73,6 +73,12 @@ def ordinary_launches(root, out, args, cases, common, boot):
     check('ordinary-native', native, [('darwinrun direct', 'ARM selected image unavailable\ndarwin: process exit 2')])
     check('ordinary-static', root/'fixtures/darwin-armv6-exit.macho', [('darwinrun static', 'darwin: interpreted ARM exit 42')])
     for label, _, expected in cases:
+        if label in ('crt-common','crt-historical'):
+            prefix = expected.rsplit(' ',1)[0]
+            fault = expected.split('\n')[0]+'\nARM memory denied\ndarwin: process exit 1'
+            check('ordinary-'+label, out/(label+'.macho'), [
+                ('darwinrun crt',expected), ('darwinrun crt A Z',f'{prefix} 143'),
+                ('darwinrun crt nx',fault), ('darwinrun crt padding',fault), ('darwinrun crt',expected)])
         if label in ('termination', 'termination-thumb'):
             prefix = expected.rsplit(' ',1)[0]
             check('ordinary-'+label, out/(label+'.macho'), [
@@ -101,6 +107,7 @@ def main():
     for name in ('runner', 'translator', 'kernel', 'libsystem', 'build-dir'):
         parser.add_argument('--' + name, required=True, type=Path)
     parser.add_argument('--iphone-sdk', type=Path, help='compile the termination client against these iPhoneOS SDK headers')
+    parser.add_argument('--legacy-crt', type=Path, help='also execute the archived iphone-dev csu/crt1.o startup prefix')
     parser.add_argument('--sudoku', type=Path, help='unchanged Sudoku.app/Sudoku in its original flat bundle (not redistributed)')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
@@ -113,7 +120,13 @@ def main():
     (app / 'Contents/Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': 'arm'}))
     shutil.copyfile(args.runner, app / 'Contents/MacOS/arm')
     run = lambda *cmd: subprocess.run(cmd, check=True, cwd=out)
+    crt_clients = [('crt-common','crt-common',[])]
+    if args.legacy_crt:
+        assert hashlib.sha256(args.legacy_crt.read_bytes()).hexdigest() == '12875045f6878ff0f3998f87d990f3fe25d82b677ee2dfacedb621b3c5b8a7ba'
+        run('llvm-objcopy-19','--dump-section','__TEXT,__text=crt1.text',args.legacy_crt.resolve(),out/'crt1-copy.o')
+        crt_clients.append(('crt-common','crt-historical',['-DHISTORICAL_CRT']))
     for client, exe, flags in [('exit-status','exit',[]), ('ordinal-client','ordinal',['-DORDINAL_CLIENT']),
+                               *crt_clients,
                                ('termination-client','termination',[]),
                                ('termination-client','termination-thumb',['-DTHUMB_CLIENT']),
                                ('live-client','live-frame',['-DEH_FRAME']), ('live-client','live-bare',[]),
@@ -125,6 +138,7 @@ def main():
             '-fno-stack-protector', *sdk, '-c', src / (client+'.c'), '-o', obj)
         run('llvm-objcopy-19', '--dump-section', '__TEXT,__text='+client+'.text', obj)
         wrapper = 'live-client.S' if client == 'live-client' else 'dynamic-exit.S'
+        if client == 'crt-common': wrapper = 'crt-common.S'
         if client == 'termination-client':
             wrapper = 'termination-client.S'
             symbols = subprocess.check_output(['llvm-nm-19','--defined-only',obj], text=True)
@@ -152,6 +166,22 @@ def main():
     unsupported = 'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2'
     lib = '/usr/lib/libSystem.B.dylib'
     cases = [('compiled', original, common + '\nARM interpreted _exit\ndarwin: process exit 67')]
+    for _, label, _ in crt_clients:
+        payload = (out/(label+'.macho')).read_bytes()
+        entry = 0x1000+28+struct.unpack_from('<I',payload,20)[0]
+        header = f'ARMv6 entry {entry:x} segments 5 dylibs 1 imports 1 indirect 1 relocations 0'
+        cases.append((label,payload,header+'\nARM interpreted _exit\ndarwin: process exit 51'))
+        if label == 'crt-common':
+            segment = payload.index(b'__DATA__')-8
+            profile = header+'\nARM unsupported image profile; no entry\ndarwin: process exit 2'
+            for bad, off, value, reason in [
+                    ('common-name',segment+56,0x41414141,profile), ('common-fileoff',segment+56+40,4,denied),
+                    ('common-wx',segment+44,7,denied), ('common-size',segment+56+36,4097,denied),
+                    ('common-export-end',8192+8,0x7014,profile), ('common-weak-definition',8192+4,0x0080030f,profile),
+                    ('common-export-alien',8192+4,0x0010020f,profile), ('common-export-name',8192,0xffffffff,profile)]:
+                changed = bytearray(payload)
+                struct.pack_into('<I',changed,off,value)
+                cases.append((bad,changed,reason))
     for label in ('termination','termination-thumb'):
         termination = (out/(label+'.macho')).read_bytes()
         entry = 0x1000+28+struct.unpack_from('<I',termination,20)[0]
@@ -226,6 +256,11 @@ def main():
     if args.sudoku:
         release = args.sudoku.read_bytes()
         assert hashlib.sha256(release).hexdigest() == '1e6599a692bf3882d40c321515d730ebca98e37cba80489ad44ffaffddf3624c'
+        if args.legacy_crt:
+            # Compare the executed public object fragments, not private app code embedded in the fixture.
+            crt = (out/'crt1.text').read_bytes()
+            for lo, hi in [(0,0x1c),(0x44,0xd8),(0x180,0x194),(0x1bc,0x224)]:
+                assert crt[lo:hi] == release[0x1310+lo:0x1310+hi]
         cases.append(('Sudoku', release, 'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
                       'ARM resolved 11/108 references; first unsupported 5db4 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit\n'+unsupported))
         # Ask the first stub to import the release's other real nlists. The
