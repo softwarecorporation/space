@@ -3,7 +3,7 @@ bits 64
 section .provider progbits alloc exec nowrite align=16
 %include "darwin-objc-root-layout.inc"
 extern literal_length, literal_unit, literal_utf8, literal_get_cstring, literal_byte_length
-extern data_create, data_free, array_create, release_array_children
+extern data_create, array_create, retain_cf_slot, release_cf_slot
 extern new_data, mutable_bytes, mutable_copy, mutable_append
 extern date_create, date_seconds, date_interval
 extern number_with_bool, number_with_int, number_with_ulong, number_with_double
@@ -229,8 +229,8 @@ ref_tag:
     jnz cf_slot_tag
     sub rdx,AX_DATA
     xor eax,eax
-    cmp qword [rdx+AX_REFS],0
-    je .done
+    cmp dword [rdx+AX_REFS],0
+    jle .done
     mov eax,[rdx+AX_TYPE]
     cmp eax,0x53545231
     je .done
@@ -263,15 +263,8 @@ retain_object:
     jnz .slot
     jmp retain_non_slot
 .slot:
-    cmp qword [rdx+AX_REFS],-1
-    je .overflow
-    inc qword [rdx+AX_REFS]
-    mov rax,rdi
-.done:
-    ret
-.overflow:
-    xor eax,eax                     ; cannot acquire another reference
-    ret
+    mov rsi,rdx
+    jmp retain_cf_slot
 
 section .provider
 release:
@@ -283,66 +276,8 @@ release_slot:
     pop rdi
     test eax,eax
     jz release_non_slot
-    dec qword [rdx+AX_REFS]         ; zero also returns the slot to the pool
-    jnz .done
-    cmp eax,SEC_READ_TRANSFORM_ID
-    je .child
-    cmp eax,SEC_VERIFY_ID
-    je .pair_slots
-    cmp eax,SEC_VERIFY_GROUP_TAG
-    je .verified_group
-    cmp eax,SEC_TRANSFORM_GROUP_ID
-    je .pair_slots
-    cmp eax,SEC_STATIC_CODE_ID
-    je .child
-    cmp eax,SEC_REQUIREMENT_ID
-    je .child
-    cmp eax,SEC_KEY_TYPE_ID
-    je .child
-    cmp dword [rdx+AX_TYPE],CF_OWNED_ARRAY_TAG
-    je release_array_children
-    cmp eax,CF_READ_STREAM_TYPE_ID
-    je stream_destroy
-    cmp eax,OBJC_URL_TAG
-    jne .string
-    add rdi,8                       ; URL children follow its isa
-    jmp .pair
-.verified_group:
-    mov dword [rdi+CF_DATA_LEN],3   ; reuse the owned-array destructor after final release
-    jmp release_array_children
-.pair_slots:
-    add rdi,AX_DATA                 ; children start at values[0]
-.pair:
-    push qword [rdi+8]              ; save both before either release can recycle the slot
-    mov rdi,[rdi]
-    test rdi,rdi
-    jz .second
-    call release_slot
-.second:
-    pop rdi
-    test rdi,rdi
-    jz .done
-    jmp release_slot
-.string:
-    cmp eax,0x53545231
-    jne .data
-    cmp dword [rdx+CF_DATA_LEN],40  ; leave room for the inline terminator
-    jb .done
-    jmp .free_heap
-.data:
-    cmp eax,CF_DATA_TYPE_ID
-    jne .done
-    cmp dword [rdx+CF_DATA_LEN],CF_DATA_CAP
-    jbe .done
-.free_heap:
-    mov rdi,[rdi+8]
-    jmp data_free
-.child:
-    mov rdi,[rdx+AX_DATA]
-    test rdi,rdi
-    jnz release_slot
-.done:
-    ret
+    mov rdi,rdx
+    jmp release_cf_slot
 
 section .provider
 type_id:

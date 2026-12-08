@@ -1,11 +1,11 @@
 ; Private slot ABI for ApplicationServices, CoreFoundation and Security.
 ; The pool is one initially zeroed, process-local RW/NX page.
 ; Opaque references point to a 64-byte slot; bridged references point to the
-; isa at +16. A new value owns one reference. A zero count frees the slot;
-; its other bytes are unspecified and its address may be reused.
+; isa at +16. refs is positive only after publication. -1 reserves the slot
+; during construction or last-release cleanup; only zero permits reuse.
 AX_PAGE       equ 0x50008000
 AX_SLOT_SIZE  equ 64
-AX_REFS       equ 0                 ; u64, synchronous single-thread guest
+AX_REFS       equ 0                 ; i32; +4 in slot zero locks allocation/table scans
 AX_TYPE       equ 8                 ; u32 AXValueType or one of the tags below
 CF_DATA_LEN   equ 12                ; u32, unused for AXValue
 AX_DATA       equ 16                ; inline bytes, owned by the slot
@@ -37,8 +37,8 @@ cf_slot_tag:
     jae .invalid
     test dil,AX_SLOT_SIZE-1
     jnz .invalid
-    cmp qword [rdi+AX_REFS],0
-    je .invalid
+    cmp dword [rdi+AX_REFS],0
+    jle .invalid
     mov eax,[rdi+AX_TYPE]
     cmp eax,AX_LAST_TYPE
     jbe .done

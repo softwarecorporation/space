@@ -11,39 +11,52 @@ enum { invalid_operation = 2, init_failed = 3, invalid_input = 10, missing_param
 /* Look up membership without keeping a pointer to a possibly released group. */
 static int grouped(const struct slot *node)
 {
+    int found = 0;
+    lock_slots();
     for (unsigned i = 0; i < 64; ++i) {
         const struct slot *g = (const void *)(uintptr_t)(slot_base + i * sizeof *g);
-        if (!g->refs || (g->tag != transform_group_tag && g->tag != verify_group_tag)) continue;
-        if (g->values[0] == node || g->values[1] == node || (g->tag == verify_group_tag && g->values[2] == node)) return 1;
+        if (!live_slot(g, transform_group_tag) && !live_slot(g, verify_group_tag)) continue;
+        if (g->values[0] == node || g->values[1] == node || (g->tag == verify_group_tag && g->values[2] == node)) {
+            found = 1; break;
+        }
     }
-    return 0;
+    unlock_slots();
+    return found;
 }
 
-static struct slot *new_node(uint32_t tag)
+static int publish_node(struct slot *node, uint32_t tag)
 {
-    struct slot *node = take_slot(tag);
-    if (!node) return NULL;
-    node->length = 0;
-    node->values[0] = node->values[1] = NULL;
     unsigned long (*type)(const void *) = CF(CFGetTypeID);
-    if (type && type(node) == tag) return node;
-    node->refs = 0; /* An older CF cannot release these children. */
-    return NULL;
+    publish_slot(node, tag);
+    return type && type(node) == tag;
 }
 
 struct slot *SecTransformCreateGroupTransform(void)
 {
-    return new_node(transform_group_tag);
+    struct slot *g = reserve_slot();
+    if (!g) return NULL;
+    g->length = 0;
+    g->values[0] = g->values[1] = NULL;
+    if (publish_node(g, transform_group_tag)) return g;
+    recycle_slot(g);
+    return NULL;
 }
 
 struct slot *SecTransformCreateReadTransformWithReadStream(const void *stream)
 {
     unsigned long (*type)(const void *) = CF(CFGetTypeID);
     const void *(*retain)(const void *) = CF(CFRetain);
-    if (!stream || !type || type(stream) != stream_tag || !retain) return NULL;
-    struct slot *reader = new_node(read_transform_tag);
-    if (reader && !(reader->values[0] = retain(stream))) { reader->refs = 0; return NULL; }
-    return reader;
+    void (*release)(const void *) = CF(CFRelease);
+    if (!stream || !type || type(stream) != stream_tag || !retain || !release) return NULL;
+    struct slot *reader = reserve_slot();
+    if (!reader) return NULL;
+    reader->length = 0;
+    if ((reader->values[0] = retain(stream))) {
+        if (publish_node(reader, read_transform_tag)) return reader;
+        release(stream);
+    }
+    recycle_slot(reader);
+    return NULL;
 }
 
 static void *failure(void **error, long code)
@@ -66,15 +79,21 @@ struct slot *SecVerifyTransformCreate(struct slot *key, const void *signature, v
     void (*release)(const void *) = CF(CFRelease);
     if (!type || !retain || !release) return failure(error, init_failed);
     if (!live_slot(key, key_tag) || !signature || type(signature) != data_tag) return failure(error, invalid_input);
-    struct slot *v = new_node(verify_tag);
+    struct slot *v = reserve_slot();
     if (!v) return failure(error, init_failed);
-    if (!(v->verify.key = retain(key)) || !(v->verify.signature = retain(signature))) {
-        release(v);
-        return failure(error, init_failed);
-    }
     v->length = -1;
-    if (error) *error = NULL;
-    return v;
+    if ((v->verify.key = retain(key))) {
+        if ((v->verify.signature = retain(signature))) {
+            if (publish_node(v, verify_tag)) {
+                if (error) *error = NULL;
+                return v;
+            }
+            release(signature);
+        }
+        release(key);
+    }
+    recycle_slot(v);
+    return failure(error, init_failed);
 }
 
 struct slot *SecTransformConnectTransforms(struct slot *source, const void *output, struct slot *dest,
@@ -94,14 +113,18 @@ struct slot *SecTransformConnectTransforms(struct slot *source, const void *outp
             dest->length != -1 || grouped(source)) return failure(error, invalid_connection);
         if (!retain(source)) return failure(error, init_failed);
         if (!retain(dest)) { release(source); return failure(error, init_failed); }
+        lock_slots();
         group->values[0] = source;
         group->values[1] = dest;
+        unlock_slots();
     } else {
         if (source != group->values[1] || !live_slot(dest, verify_tag) || dest->length != -1)
             return failure(error, invalid_connection);
         if (!retain(dest)) return failure(error, init_failed);
+        lock_slots();
         group->values[2] = dest;
         group->tag = verify_group_tag;
+        unlock_slots();
     }
     group->length = 0;
     if (error) *error = NULL;
@@ -113,8 +136,11 @@ unsigned long SecDigestTransformGetTypeID(void) { return digest_tag; }
 struct slot *SecDigestTransformCreate(const void *algorithm, long length, void **error)
 {
     if (error || algorithm != kSecDigestSHA1 || (length != 0 && length != 20)) return NULL;
-    struct slot *t = take_slot(digest_tag);
-    if (t) t->length = -1;
+    struct slot *t = reserve_slot();
+    if (t) {
+        t->length = -1;
+        publish_slot(t, digest_tag);
+    }
     return t;
 }
 

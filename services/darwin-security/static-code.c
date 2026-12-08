@@ -32,12 +32,13 @@ static int read_at(int fd, uint32_t off, void *out, uint32_t n)
  * different guest library. Never publish slots an older CF cannot release. */
 static int wrap(uint32_t tag, const void *child, const void **out)
 {
-    struct slot *s = take_slot(tag);
+    struct slot *s = reserve_slot();
     if (!s) return sec_allocate;
     unsigned long (*type_id)(const void *) = CF(CFGetTypeID);
     s->values[0] = child;
+    publish_slot(s, tag);
     if (!type_id || type_id(s) != tag) {
-        s->refs = 0;
+        recycle_slot(s);
         return cs_unsupported;
     }
     *out = s;

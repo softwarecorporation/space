@@ -29,28 +29,85 @@ struct file_stream { const void *isa; char *path; int fd, status, posix_error; }
 struct preference { const struct literal *key, *app; const void *value; };
 struct verify_input { const struct slot *key; const void *signature; uint8_t hash[20]; };
 struct slot {
-    uint64_t refs;
-    uint32_t tag;
+    int32_t refs; /* 0 free, -1 exclusively constructing/destroying, >0 live */
+    uint32_t pool_lock; /* used only at slot_base + 4; zero at API boundaries in a serial guest */
+    _Atomic uint32_t tag; /* legacy bridged-object readers also require a known tag */
     int32_t length; /* digest: -1 unset, 0..32 ready, -2 executed */
     union { uint8_t input[max_input], path[48]; struct inline_string string; struct boxed_number number; struct nonretained_box box; struct objc_url url; struct inline_data data; struct inline_date date; struct file_stream stream; struct item_set rights; const void *values[max_values]; struct preference pref; struct verify_input verify; };
 };
 _Static_assert(sizeof(struct slot) == 64 && offsetof(struct slot, input) == 16, "guest slot ABI");
 
-static inline struct slot *take_slot(uint32_t tag)
+/* The scan lock shares the former high count word: no extra mapping, lost
+ * slot, or dependency on another provider. Never call guest code with it. */
+static inline void lock_slots(void)
+{
+    while (__atomic_exchange_n(&((struct slot *)(uintptr_t)slot_base)->pool_lock, 1, __ATOMIC_ACQUIRE))
+        __builtin_ia32_pause();
+}
+
+static inline void unlock_slots(void)
+{
+    __atomic_store_n(&((struct slot *)(uintptr_t)slot_base)->pool_lock, 0, __ATOMIC_RELEASE);
+}
+
+static inline struct slot *reserve_slot_locked(void)
 {
     for (unsigned i = 0; i < 64; i++) {
         struct slot *s = (struct slot *)(uintptr_t)(slot_base + i * sizeof *s);
-        if (!s->refs) {
-            s->tag = tag;
-            s->refs = 1;
+        if (!__atomic_load_n(&s->refs, __ATOMIC_ACQUIRE)) {
+            s->tag = 0;
+            __atomic_store_n(&s->refs, -1, __ATOMIC_RELAXED);
             return s;
         }
     }
     return NULL;
 }
 
+static inline struct slot *reserve_slot(void)
+{
+    lock_slots();
+    struct slot *s = reserve_slot_locked();
+    unlock_slots();
+    return s;
+}
+
+static inline void publish_slot(struct slot *s, uint32_t tag)
+{
+    s->tag = tag;
+    __atomic_store_n(&s->refs, 1, __ATOMIC_RELEASE);
+}
+
+static inline void recycle_slot(struct slot *s)
+{
+    s->tag = 0;
+    __atomic_store_n(&s->refs, 0, __ATOMIC_RELEASE);
+}
+
+static inline int retain_slot(struct slot *s)
+{
+    int32_t n = __atomic_load_n(&s->refs, __ATOMIC_RELAXED);
+    while (n > 0 && n < INT32_MAX)
+        if (__atomic_compare_exchange_n(&s->refs, &n, n + 1, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return 1;
+    return 0;
+}
+
+/* Winner of 1 -> -1 takes the destructor tag, hides the object from older
+ * receivers testing only qword-count != 0, and owns its payload until recycle. */
+static inline uint32_t retire_slot(struct slot *s)
+{
+    int32_t n = __atomic_load_n(&s->refs, __ATOMIC_RELAXED);
+    while (n > 0) {
+        if (!__atomic_compare_exchange_n(&s->refs, &n, n == 1 ? -1 : n - 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) continue;
+        if (n != 1) return 0;
+        uint32_t tag = s->tag;
+        s->tag = 0;
+        return tag;
+    }
+    return 0;
+}
+
 static inline int live_slot(const struct slot *s, uint32_t tag)
 {
     uintptr_t addr = (uintptr_t)s;
-    return addr - slot_base < 4096 && !(addr % sizeof *s) && s->refs && s->tag == tag;
+    return addr - slot_base < 4096 && !(addr % sizeof *s) && __atomic_load_n(&s->refs, __ATOMIC_ACQUIRE) > 0 && s->tag == tag;
 }

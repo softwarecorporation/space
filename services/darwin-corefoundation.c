@@ -17,11 +17,12 @@ struct slot *uuid_create(const void *allocator)
         while (!__builtin_ia32_rdrand64_step(&words[i]))
             if (!--tries) return NULL;
     }
-    struct slot *s = take_slot(uuid_tag);
+    struct slot *s = reserve_slot();
     if (s) {
         __builtin_memcpy(s->input, words, sizeof words);
         s->input[6] = (s->input[6] & 15) | 0x40;
         s->input[8] = (s->input[8] & 63) | 0x80;
+        publish_slot(s, uuid_tag);
     }
     return s;
 }
@@ -30,10 +31,11 @@ struct slot *url_from_ref(const void *allocator, const struct file_ref *ref)
 {
     struct slot *s;
     if (allocator || !ref || ref->length > sizeof s->path || ref_kind(ref, NULL)) return NULL;
-    s = take_slot(url_tag);
+    s = reserve_slot();
     if (s) {
         s->length = ref->length;
         for (int i = 0; i < s->length; ++i) s->path[i] = ref->path[i];
+        publish_slot(s, url_tag);
     }
     return s;
 }
@@ -55,13 +57,13 @@ struct inline_data *new_data(const void *cls, const uint8_t *bytes, size_t lengt
 {
     if (cls != data_class && cls != mutable_data_class) literal_unsupported();
     if (length > INT32_MAX || (length && !bytes)) return NULL;
-    struct slot *s = take_slot(data_tag);
+    struct slot *s = reserve_slot();
     if (!s) return NULL;
     uint8_t *dest = s->data.bytes;
     if (length > sizeof s->data.bytes) {
         dest = data_alloc(length);
         if (!dest) {
-            s->refs = 0;
+            recycle_slot(s);
             return NULL;
         }
         s->data.heap = dest;
@@ -69,6 +71,7 @@ struct inline_data *new_data(const void *cls, const uint8_t *bytes, size_t lengt
     s->data.isa = cls;
     s->length = (int32_t)length;
     for (size_t i = 0; i < length; i++) dest[i] = bytes[i];
+    publish_slot(s, data_tag);
     return &s->data;
 }
 
@@ -135,10 +138,11 @@ struct slot *array_create(const void *allocator, const void *const *values, long
     if (allocator || (unsigned long)count > max_values || (count && !values)) return NULL;
     if (callbacks && (callbacks->version || callbacks->retain || callbacks->release ||
                       callbacks->describe || callbacks->equal)) return NULL;
-    struct slot *s = take_slot(array_tag);
+    struct slot *s = reserve_slot();
     if (s) {
         s->length = (int32_t)count;
         for (long i = 0; i < count; i++) s->values[i] = values[i];
+        publish_slot(s, array_tag);
     }
     return s;
 }
@@ -157,7 +161,7 @@ extern const char owned_class[] __attribute__((visibility("hidden")));
 const struct inline_string *uuid_string(const void *allocator, const struct slot *uuid)
 {
     if (allocator || !live_slot(uuid, uuid_tag)) return NULL;
-    struct slot *s = take_slot(string_tag);
+    struct slot *s = reserve_slot();
     if (!s) return NULL;
     s->string.isa = owned_class;
     char *p = s->string.bytes;
@@ -169,6 +173,7 @@ const struct inline_string *uuid_string(const void *allocator, const struct slot
     }
     *p = 0;
     s->length = p - s->string.bytes;
+    publish_slot(s, string_tag);
     return &s->string;
 }
 
@@ -218,14 +223,31 @@ extern const void *retain(const void *value);
 extern unsigned long type_id(const void *value);
 extern void release(const void *value);
 
-void release_array_children(const struct slot *s)
+const void *retain_cf_slot(const void *object, struct slot *s)
 {
-    /* CFRelease validated the count and freed the slot. Copy its children
-     * before releasing any one of them can recycle it. */
-    const void *values[max_values];
-    int count = s->length;
-    for (int i = 0; i < count; ++i) values[i] = s->values[i];
-    for (int i = 0; i < count; ++i) release(values[i]);
+    return retain_slot(s) ? object : NULL;
+}
+
+void stream_destroy(struct file_stream *s);
+
+void release_cf_slot(struct slot *s)
+{
+    uint32_t tag = retire_slot(s);
+    if (!tag) return;
+    int children = 0;
+    switch (tag) {
+    case owned_array_tag: children = s->length; break; /* validated by cf_slot_tag */
+    case read_transform_tag: case static_code_tag: case requirement_tag: case key_tag:
+        children = 1; break;
+    case verify_tag: case transform_group_tag: children = 2; break;
+    case verify_group_tag: children = 3; break;
+    case stream_tag: stream_destroy(&s->stream); break;
+    case objc_url_tag: release(s->url.absolute); release(s->url.file_path); break;
+    case string_tag: if ((unsigned)s->length >= sizeof s->string.bytes) data_free(s->string.heap); break;
+    case data_tag: if ((unsigned)s->length > sizeof s->data.bytes) data_free(s->data.heap); break;
+    }
+    for (int i = 0; i < children; ++i) release(s->values[i]);
+    recycle_slot(s);
 }
 
 extern unsigned long immortal_type(const void *), dictionary_type(void), error_type(void);
@@ -305,9 +327,10 @@ struct nonretained_box *box_object(const void *cls, const void *cmd, const void 
     (void)cmd;
     if (cls != value_class) literal_unsupported();
     if (!(*(const uint32_t *)0x4ffffff8 & (1 << 3)) || !(*(const uint32_t *)0x50003ffc & 2048)) return NULL;
-    struct slot *s = take_slot(nonretained_tag);
+    struct slot *s = reserve_slot();
     if (!s) return NULL;
     s->box = (struct nonretained_box){nonretained_class, object};
+    publish_slot(s, nonretained_tag);
     return &s->box;
 }
 
@@ -333,8 +356,7 @@ signed char box_equal(const struct nonretained_box *box, const void *cmd, const 
 const void *box_retain(const struct nonretained_box *box)
 {
     struct slot *s = box_slot(box);
-    if (!s || s->refs == UINT64_MAX) literal_unsupported();
-    ++s->refs;
+    if (!s || !retain_slot(s)) literal_unsupported();
     return box;
 }
 
@@ -342,7 +364,7 @@ void box_release(const struct nonretained_box *box)
 {
     struct slot *s = box_slot(box);
     if (!s) literal_unsupported();
-    --s->refs;
+    if (retire_slot(s)) recycle_slot(s);
 }
 
 const void *number_with_bool(const void *cls, const void *cmd, signed char b)
@@ -356,9 +378,10 @@ static struct boxed_number *box_number(const void *cls, struct scalar value)
 {
     if (cls != number_class) literal_unsupported();
     if (!(*(const uint32_t *)0x4ffffff8 & (1 << 3)) || !(*(const uint32_t *)0x50003ffc & 512)) return NULL;
-    struct slot *s = take_slot(number_tag);
+    struct slot *s = reserve_slot();
     if (!s) return NULL;
     s->number = (struct boxed_number){number_class, value};
+    publish_slot(s, number_tag);
     return &s->number;
 }
 
@@ -505,31 +528,33 @@ static const uint8_t *url_source(const void *cls, const void *source, size_t *le
 
 static const struct inline_string *ascii_text(const uint8_t *bytes, size_t n)
 {
-    struct slot *text = take_slot(string_tag);
+    struct slot *text = reserve_slot();
     if (!text) return NULL;
     char *dst = text->string.bytes;
     if (n >= sizeof text->string.bytes) {
         dst = (char *)data_alloc(n + 1);
-        if (!dst) { text->refs = 0; return NULL; }
+        if (!dst) { recycle_slot(text); return NULL; }
         text->string.heap = dst;
     }
     for (size_t i = 0; i < n; ++i) dst[i] = bytes[i];
     dst[n] = 0;
     text->string.isa = owned_class;
     text->length = (int32_t)n;
+    publish_slot(text, string_tag);
     return &text->string;
 }
 
 static struct objc_url *make_url(const uint8_t *absolute, size_t n, const uint8_t *path, size_t path_len)
 {
-    struct slot *url = take_slot(objc_url_tag);
+    struct slot *url = reserve_slot();
     if (!url) return NULL;
     url->url = (struct objc_url){url_class, ascii_text(absolute, n), NULL};
     if (!url->url.absolute || (path && !(url->url.file_path = ascii_text(path, path_len)))) {
         release(url->url.absolute);
-        url->refs = 0;
+        recycle_slot(url);
         return NULL;
     }
+    publish_slot(url, objc_url_tag);
     return &url->url;
 }
 
@@ -643,12 +668,13 @@ struct file_stream *stream_create(const void *cls, const void *cmd, const void *
     for (size_t i = 0; i < n; ++i) if (!bytes[i]) return NULL;
     if (bytes[n]) return NULL;
 
-    struct slot *s = take_slot(stream_tag);
+    struct slot *s = reserve_slot();
     if (!s) return NULL;
     char *copy = (char *)data_alloc(n + 1);
-    if (!copy) { s->refs = 0; return NULL; }
+    if (!copy) { recycle_slot(s); return NULL; }
     for (size_t i = 0; i <= n; ++i) copy[i] = bytes[i];
     s->stream = (struct file_stream){input_stream_class, copy, -1, not_open, 0};
+    publish_slot(s, stream_tag);
     return &s->stream;
 }
 
@@ -737,9 +763,10 @@ extern const char date_class[] __attribute__((visibility("hidden")));
 struct inline_date *date_create(const void *allocator, double seconds)
 {
     if (allocator) return NULL;
-    struct slot *s = take_slot(date_tag);
+    struct slot *s = reserve_slot();
     if (!s) return NULL;
     s->date = (struct inline_date){date_class, seconds};
+    publish_slot(s, date_tag);
     return &s->date;
 }
 
@@ -786,14 +813,18 @@ uint8_t url_copy_property(const struct slot *url, const struct literal *key,
  * compiler literals (image lifetime); its value has a separate owned retain. */
 enum { pref_tag = 0x50524631 }; /* internal slot, not a CFTypeID */
 
-static struct slot *preference(const struct literal *key, const struct literal *app)
+static void validate_preference(const struct literal *key, const struct literal *app)
 {
     if (!key || key->isa != literal_class || !app || app->isa != literal_class) literal_unsupported();
     wide(key);
     wide(app);
+}
+
+static struct slot *preference_locked(const struct literal *key, const struct literal *app)
+{
     for (unsigned i = 0; i < 64; ++i) {
         struct slot *s = (struct slot *)(uintptr_t)slot_base + i;
-        if (s->refs && s->tag == pref_tag && same_string(s->pref.key, key) && same_string(s->pref.app, app))
+        if (live_slot(s, pref_tag) && same_string(s->pref.key, key) && same_string(s->pref.app, app))
             return s;
     }
     return NULL;
@@ -801,31 +832,37 @@ static struct slot *preference(const struct literal *key, const struct literal *
 
 const void *prefs_copy(const struct literal *key, const struct literal *app)
 {
-    struct slot *s = preference(key, app);
-    if (!s) return NULL;
-    const void *copy = retain(s->pref.value);
-    if (!copy) literal_unsupported();
+    validate_preference(key, app);
+    lock_slots();
+    struct slot *s = preference_locked(key, app);
+    const void *copy = s ? s->pref.value : NULL;
+    /* The store accepts only immortal booleans and slot-backed CFData. */
+    int ok = !copy || copy == bool_true || copy == bool_false ||
+        retain_slot((struct slot *)((uintptr_t)copy - offsetof(struct slot, data)));
+    unlock_slots();
+    if (!ok) literal_unsupported();
     return copy;
 }
 
 void prefs_set(const struct literal *key, const void *value, const struct literal *app)
 {
-    struct slot *s = preference(key, app);
-    if (value) {
-        if ((value != bool_true && value != bool_false && type_id(value) != data_tag) || !retain(value))
-            literal_unsupported();
-        if (!s) {
-            s = take_slot(pref_tag);
-            if (!s) literal_unsupported();
-            s->pref = (struct preference){key, app, value};
-            return;
-        }
-    }
+    validate_preference(key, app);
+    if (value && ((value != bool_true && value != bool_false && type_id(value) != data_tag) || !retain(value)))
+        literal_unsupported();
+    lock_slots();
+    struct slot *s = preference_locked(key, app);
+    const void *old = NULL;
     if (s) {
-        release(s->pref.value);
+        old = s->pref.value;
         s->pref.value = value;
-        if (!value) s->refs = 0;
+        if (!value) recycle_slot(s);
+    } else if (value && (s = reserve_slot_locked())) {
+        s->pref = (struct preference){key, app, value};
+        publish_slot(s, pref_tag);
     }
+    unlock_slots();
+    if (value && !s) { release(value); literal_unsupported(); }
+    if (old) release(old);
 }
 
 /* Both APIs address the same activation-local application domain. The store
@@ -835,8 +872,12 @@ extern const struct literal current_app_string __attribute__((visibility("hidden
 const void *defaults_get(const void *self, const void *sel, const struct literal *key)
 {
     (void)self; (void)sel;
-    struct slot *s = preference(key, &current_app_string);
-    return s ? s->pref.value : NULL;
+    validate_preference(key, &current_app_string);
+    lock_slots();
+    struct slot *s = preference_locked(key, &current_app_string);
+    const void *value = s ? s->pref.value : NULL;
+    unlock_slots();
+    return value;
 }
 
 void defaults_set(const void *self, const void *sel, const void *value, const struct literal *key)

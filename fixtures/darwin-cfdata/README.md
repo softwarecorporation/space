@@ -35,3 +35,36 @@ The binary imports `AXValueCreate`, `AXValueGetTypeID`, and `AXValueGetValue`
 from ApplicationServices; `CFDataCreate`, `CFDataGetBytePtr`, `CFDataGetLength`,
 `CFDataGetTypeID`, `CFGetTypeID`, `CFRetain`, and `CFRelease` from
 CoreFoundation; and `malloc`, `free`, `memcpy`, `strcmp`, `puts` and `dyld_stub_binder` from libSystem.
+
+## Shared-slot lifetime
+
+The same rebuild also compares [slot-reuse.macho](slot-reuse.macho) byte for
+byte. This [ordinary SDK client](slot-reuse.c) holds a copy of heap-backed
+CFData while removing its preference entry, creating an AX application ref
+and freeing an independent AuthorizationRef. It checks the copied byte and
+pid for 128 iterations. In QEMU use kinds 21, 23, 24, 28, 29 and 39; expect
+`CF/AX/Security slot reuse: PASS` and exit 0, including on relaunch. Neither
+SDK client requests a global queue.
+
+The [Linux x86-64 pthread check](check-slots.c) maps **the built provider
+images**, not a model. Two callers each retain the same object 50,000 times;
+the test inspects the count before permitting either to release. Three callers
+then fill and empty the page 128 times using 31 CFData objects, 31 AX refs
+and two AuthorizationRefs. Holding libSystem's allocation-map lock lets the
+test stop a real creation inside `malloc` and a real array → key → DER final
+release inside `free`. It checks that the unpublished or retiring objects
+cannot be acquired and that the three retiring slots become reusable only
+after cleanup finishes. Run with the current kind 21, 28, 29 and 39 images:
+
+```bash
+cc -O2 -std=c11 -Wall -Wextra -Werror -pthread fixtures/darwin-cfdata/check-slots.c -o "$out/check-slots"
+timeout 15 "$out/check-slots" "$out/corefoundation.bin" "$out/applicationservices.bin" \
+  "$out/security.bin" "$out/libsystem.bin" fixtures/darwin-security/dsa-public.der
+```
+
+This is evidence for the slot protocol, not for running CoreFoundation or
+Security on a Space worker. In particular, the literal UTF-8 cache, mutable
+data, stream state, concurrent edits of a single Security transform graph,
+and the lifetime of borrowed values during concurrent mutation are not
+covered by this guarantee. A caller still needs an owned or otherwise live
+reference; a slot address has no generation number after reuse.

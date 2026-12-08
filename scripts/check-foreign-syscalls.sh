@@ -1649,6 +1649,10 @@ if [[ -n ${MBEDTLS_DIR:-} ]]; then
     'space> darwinrun authorization' 'Security Authorization: PASS' 'darwin: process exit 0' 'space> halt')
   echo 'PASS: independent no-rights authorization references, admin and execution denied, stale references refused twice'
 
+  run_linked shared-cf-slots "$SPACE_DIR/fixtures/darwin-cfdata/slot-reuse.macho" 'darwinrun slots\ndarwinrun slots\n' \
+    "${foundation[@]}" "28:$BUILD_DIR/applicationservices.bin" "29:$BUILD_DIR/corefoundation.bin" "39:$BUILD_DIR/security.bin"
+  grep -E '^CF/AX/Security|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'CF/AX/Security slot reuse: PASS' 'darwin: process exit 0' 'CF/AX/Security slot reuse: PASS' 'darwin: process exit 0')
   security="$SPACE_DIR/fixtures/darwin-security"
   cp "$security/code-requirement.macho" "$bundle/Contents/MacOS/Reader"
   cp "$security"/{TestCode,TestDR,authorization.macho} "$bundle/Contents/Resources/"

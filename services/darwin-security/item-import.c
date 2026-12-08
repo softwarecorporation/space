@@ -32,20 +32,26 @@ int SecItemImport(const void *data, const void *filename, uint32_t *format, uint
         return sec_decode;
 
     if (out) {
-        struct slot *key = take_slot(key_tag);
+        void (*release)(const void *) = CF(CFRelease);
+        if (!release) return sec_unimplemented;
+        struct slot *key = reserve_slot();
         if (!key) return sec_allocate;
-        struct slot *array = take_slot(owned_array_tag);
-        if (!array) { key->refs = 0; return sec_allocate; }
+        struct slot *array = reserve_slot();
+        if (!array) { recycle_slot(key); return sec_allocate; }
         array->length = 1;
-        /* Older CF images cannot release these children. Publish nothing there. */
+        key->values[0] = copy(NULL, der, (long)used);
+        if (!key->values[0]) { recycle_slot(array); recycle_slot(key); return sec_allocate; }
+        key->length = (int32_t)block_bytes;
+        publish_slot(key, key_tag);
+        array->values[0] = key; /* transfer the initial reference */
+        publish_slot(array, owned_array_tag);
+        /* Older CF images cannot release these containers. Unwind their
+         * ownership here instead of handing an unsupported object to the caller. */
         if (type(key) != key_tag || type(array) != array_tag) {
-            array->refs = key->refs = 0;
+            release(key->values[0]);
+            recycle_slot(array); recycle_slot(key);
             return sec_unimplemented;
         }
-        key->values[0] = copy(NULL, der, (long)used);
-        if (!key->values[0]) { array->refs = key->refs = 0; return sec_allocate; }
-        key->length = (int32_t)block_bytes;
-        array->values[0] = key; /* transfer the initial reference */
         *out = array;
     }
     if (format) *format = openssl_format;

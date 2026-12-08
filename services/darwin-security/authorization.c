@@ -20,8 +20,11 @@ int AuthorizationCreate(const struct item_set *rights, const struct item_set *en
     if (out) *out = NULL;
     int status = check_request(rights, env, flags);
     if (status || !out) return status;
-    *out = take_slot(auth_tag);
-    return *out ? 0 : internal;
+    struct slot *s = reserve_slot();
+    if (!s) return internal;
+    publish_slot(s, auth_tag);
+    *out = s;
+    return 0;
 }
 
 int AuthorizationCopyRights(const struct slot *ref, const struct item_set *rights,
@@ -32,9 +35,10 @@ int AuthorizationCopyRights(const struct slot *ref, const struct item_set *right
     if (!rights) return invalid_set;
     int status = check_request(rights, env, flags);
     if (status || !out) return status;
-    struct slot *s = take_slot(rights_tag);
+    struct slot *s = reserve_slot();
     if (!s) return internal;
     s->rights = (struct item_set){0};
+    publish_slot(s, rights_tag);
     *out = &s->rights;
     return 0;
 }
@@ -43,7 +47,7 @@ int AuthorizationFreeItemSet(struct item_set *items)
 {
     struct slot *s = (struct slot *)((uintptr_t)items - offsetof(struct slot, rights));
     if (!live_slot(s, rights_tag)) return invalid_set;
-    s->refs = 0;
+    recycle_slot(s); /* unique non-CF reference; no children */
     return 0;
 }
 
@@ -51,7 +55,7 @@ int AuthorizationFree(struct slot *ref, uint32_t flags)
 {
     if (!live_slot(ref, auth_tag)) return invalid_ref;
     if (flags & ~(uint32_t)destroy_rights) return invalid_flags;
-    ref->refs = 0;
+    recycle_slot(ref);
     return 0;
 }
 

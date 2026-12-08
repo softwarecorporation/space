@@ -25,6 +25,7 @@ trusted_name: db '_AXIsProcessTrustedWithOptions',0
 sizes: db 0,16,16,32,16,4
 
 ; Never use a non-AX tag as an index into the AX payload size table.
+times 0x179-($-$$) db 0            ; retain the original export directory targets
 ax_slot_type:
     call cf_slot_tag
     cmp eax,AX_LAST_TYPE
@@ -45,7 +46,7 @@ create:
     jz .fail
     cmp edx,AX_LAST_TYPE
     ja .fail
-    call free_slot
+    call reserve_slot
     test rax,rax
     jz .fail
     lea rcx,[sizes]
@@ -53,33 +54,23 @@ create:
     lea rdi,[rax+AX_DATA]
     rep movsb
     mov [rax+AX_TYPE],edx
-    mov qword [rax+AX_REFS],1
+    mov dword [rax+AX_REFS],1       ; release publication (x86 TSO)
     ret
 .fail:
     xor eax,eax
     ret
 
-free_slot:
-    mov eax,AX_PAGE
-.scan:
-    cmp qword [rax+AX_REFS],0
-    je .found
-    add rax,AX_SLOT_SIZE
-    cmp rax,AX_PAGE+4096
-    jb .scan
-    xor eax,eax
-.found:
-    ret
-
+times 0x1df-($-$$) db 0
 element_create:
-    call free_slot
+    call reserve_slot
     test rax,rax
     jz .done
     mov [rax+AX_DATA],edi
     mov dword [rax+AX_TYPE],AX_ELEMENT_ID
-    mov qword [rax+AX_REFS],1
+    mov dword [rax+AX_REFS],1
 .done:
     ret
+times 0x1fb-($-$$) db 0
 element_type:
     mov eax,AX_ELEMENT_ID
     ret
@@ -133,6 +124,30 @@ get_value:
     ret
 .fail:
     xor eax,eax
+    ret
+
+reserve_slot:
+    mov ecx,1
+    xchg ecx,[abs AX_PAGE+4]
+    test ecx,ecx
+    jz .locked
+    pause
+    jmp reserve_slot
+.locked:
+    mov eax,AX_PAGE
+.scan:
+    cmp dword [rax+AX_REFS],0
+    je .found
+    add rax,AX_SLOT_SIZE
+    cmp rax,AX_PAGE+4096
+    jb .scan
+    xor eax,eax
+    jmp .unlock
+.found:
+    mov dword [rax+AX_TYPE],0
+    mov dword [rax+AX_REFS],-1
+.unlock:
+    mov dword [abs AX_PAGE+4],0
     ret
 
 times 4096-($-$$) db 0

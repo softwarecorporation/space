@@ -14,9 +14,15 @@ exports the incremental C API through libSystem; its [SDK client](../../fixtures
 checks caller-owned contexts without linking Security.framework.
 
 Security reserves 64 KiB RX at `0x500ae000`. Load CoreFoundation's RX image
-at `0x500d0000` (up to 64 KiB), its single-threaded shared slot pool at
+at `0x500d0000` (up to 64 KiB), the process-local shared slot pool at
 `0x50008000` (RW/NX), and Foundation's string class. Only the first CF page
 supplies export names and targets. No additional writable mapping is required.
+Security reserves slots through the same scan lock as CF and AX. A constructor
+publishes its tag and positive count after initializing the payload. CF owns
+final destruction of Security containers, including their retained children;
+Authorization's unique non-CF handles are freed by Security itself.
+The [slot tests](../../fixtures/darwin-cfdata/README.md#shared-slot-lifetime)
+do not establish that concurrent mutations of a transform graph are safe.
 Each exported constant is a pointer variable referring to an immutable
 Foundation string (`DARWIN_STRING_CLASS`, byte pointer), as defined in
 `services/darwin-objc-root-layout.inc` and `services/darwin-foundation.asm`.

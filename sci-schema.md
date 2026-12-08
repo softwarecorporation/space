@@ -599,6 +599,10 @@ Selecting either ApplicationServices or CoreFoundation maps a separate private
 RW/NX page at `0x50008000`. An AX application reference uses one slot, with
 its pid at offset 16. Binding its constructor requires the `AXE1` marker at
 CoreFoundation offset 4084 so CF retain, release and type queries recognize it.
+Current cooperating providers store a signed 32-bit count at slot offset 0:
+zero is free, −1 is reserved for construction or teardown, and a positive
+count is live. The word at page offset 4 serializes reservations. A final
+release keeps the slot reserved until child and resource cleanup finishes.
 The reference grants no access to the named process. The 64 slots also hold AXValue, bridged data objects,
 CFArray, dates, file URLs, file read streams, UUIDs, owned ASCII strings, Security digest transforms
 and empty Authorization Services objects. Owned strings, data, streams and dates expose

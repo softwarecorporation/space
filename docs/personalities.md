@@ -392,7 +392,12 @@ The [AXValue client](../fixtures/darwin-axvalue/README.md) uses ApplicationServi
 to copy a point, size, rectangle, range or AX error into an opaque guest value.
 CoreFoundation supplies type identity, retain and release. One activation has
 64 slots shared by AXValue, CFData, CFArray, digest transforms and Authorization
-Services objects. Releasing an object makes its slot reusable.
+Services objects. Creation reserves a slot before writing its payload. Last
+release hides the object and keeps the slot reserved until its children,
+heap storage and open descriptors have been released. The [slot lifetime
+checks](../fixtures/darwin-cfdata/README.md#shared-slot-lifetime) exercise
+contended counts and cross-provider allocation on host threads; they do not
+admit these providers on a Space worker.
 The guest keeps one rectangle alive across 1,024 temporary allocations and
 checks that a wrong-type read leaves its output untouched. This implements no
 access to another app's windows. `AXUIElementCreateApplication` creates an
