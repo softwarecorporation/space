@@ -253,12 +253,13 @@ static void *fire(void *arg) {
     return NULL;
 }
 
-static void *read_header(void *unused) {
-    (void)unused;
+static void *read_header(void *mutable) {
     for (int i = 0; i < 128; ++i) {
-        assert(method(request_cls, "copyWithZone:")(request, NULL, NULL) == (uintptr_t)request);
+        void *copy = (void *)method(request_cls, "copyWithZone:")(request, NULL, NULL);
+        assert(copy && (copy == request) == !mutable);
         assert(method(request_cls, "valueForHTTPHeaderField:")(request, NULL, folded) == (uintptr_t)&info);
-        method(request_cls, "release")(request, NULL);
+        assert(method(request_cls, "valueForHTTPHeaderField:")(copy, NULL, header) == (uintptr_t)&info);
+        method(request_cls, "release")(copy, NULL);
     }
     method(request_cls, "release")(request, NULL);
     return NULL;
@@ -293,6 +294,12 @@ static void check_lifetimes(char *base) {
     struct cls *mutable = provider_lookup(base, "_OBJC_CLASS_$_NSMutableURLRequest", sizeof "_OBJC_CLASS_$_NSMutableURLRequest");
     void *source = (void *)method(request_cls->isa, "requestWithURL:")(mutable, NULL, &url);
     method(mutable, "setValue:forHTTPHeaderField:")(source, NULL, &info, header);
+    request = source;
+    method(request_cls, "retain")(source, NULL);
+    method(request_cls, "retain")(source, NULL);
+    assert(!pthread_create(&worker, NULL, read_header, source));
+    read_header(source);
+    assert(!pthread_join(worker, NULL) && info_refs == 1 && url_refs == 1);
     request = (void *)method(request_cls, "copyWithZone:")(source, NULL, NULL);
     assert(request && request != source);
     method(request_cls, "release")(source, NULL);
@@ -301,7 +308,7 @@ static void check_lifetimes(char *base) {
     assert(!pthread_create(&worker, NULL, read_header, NULL));
     read_header(NULL);
     assert(!pthread_join(worker, NULL) && !info_refs && !url_refs);
-    puts("PASS: shared immutable request copies overlapped case-insensitive lookup and released URL/header once");
+    puts("PASS: mutable and immutable request readers copied and read headers concurrently without losing ownership");
 
     Imp add = method(center_cls, "addObserver:selector:name:object:"), remove = method(center_cls, "removeObserver:");
     add(centers[0], NULL, &observers[0], "observe:", NULL, NULL);

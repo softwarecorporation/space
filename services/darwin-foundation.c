@@ -1439,7 +1439,8 @@ _Static_assert(sizeof(struct request) == 56, "NSURLRequest allocation");
 
 static void request_check(const struct request *r)
 {
-    if (!r || (r->isa != request_class && r->isa != mutable_request_class) || r->busy)
+    if (!r || (r->isa != request_class && r->isa != mutable_request_class) ||
+        __atomic_load_n(&r->busy, __ATOMIC_ACQUIRE) == SIZE_MAX)
         foundation_unsupported();
 }
 
@@ -1447,13 +1448,13 @@ struct request *request_init(struct request *r, const void *sel, const void *url
 {
     (void)sel;
     request_check(r);
+    collection_enter(&r->busy, 1);
     if (r->url || !url) foundation_unsupported();
-    r->busy = 1;
     r->url = (const void *)foundation_send(url, "copyWithZone:", NULL);
     if (!r->url) foundation_unsupported();
     r->policy = policy;
     r->timeout = timeout;
-    r->busy = 0;
+    collection_leave(&r->busy, 1);
     return r;
 }
 
@@ -1530,19 +1531,23 @@ const void *request_field(struct request *r, const void *sel, const void *key)
     (void)sel;
     initialized_request(r);
     if (!key) foundation_unsupported();
-    if (!r->headers) return NULL;
-    if (r->isa == mutable_request_class) r->busy = 1;
-    size_t i = dictionary_find(r->headers, key, equal_ascii_ci);
-    if (r->isa == mutable_request_class) r->busy = 0;
-    return i == r->headers->count ? NULL : r->headers->pairs[i].value;
+    int mutable = r->isa == mutable_request_class;
+    if (mutable) collection_enter(&r->busy, 0);
+    const void *value = NULL;
+    if (r->headers) {
+        size_t i = dictionary_find(r->headers, key, equal_ascii_ci);
+        if (i < r->headers->count) value = r->headers->pairs[i].value;
+    }
+    if (mutable) collection_leave(&r->busy, 0);
+    return value;
 }
 
 void request_set_field(struct request *r, const void *sel, const void *value, const void *key)
 {
     initialized_request(r);
     if (r->isa != mutable_request_class || !key) foundation_unsupported();
-    if (!r->headers && !value) return;
-    r->busy = 1;
+    collection_enter(&r->busy, 1);
+    if (!r->headers && !value) { collection_leave(&r->busy, 1); return; }
     if (!r->headers && !(r->headers = dictionary_empty(mutable_dict_class, sel))) foundation_unsupported();
     size_t i = dictionary_find(r->headers, key, equal_ascii_ci);
     if (i < r->headers->count) key = r->headers->pairs[i].key; /* keep the original spelling */
@@ -1551,7 +1556,7 @@ void request_set_field(struct request *r, const void *sel, const void *value, co
         mutable_dict_set(r->headers, sel, copy, key);
         foundation_send(copy, "release");
     } else if (i < r->headers->count) mutable_dict_remove(r->headers, sel, key);
-    r->busy = 0;
+    collection_leave(&r->busy, 1);
 }
 
 struct request *request_retain(struct request *r, const void *sel)
@@ -1566,6 +1571,7 @@ void request_release(struct request *r, const void *sel)
 {
     request_check(r);
     if (!extra_drop_last(&r->extra_refs)) return;
+    collection_enter(&r->busy, 1);
     r->isa = NULL;
     if (r->headers) dictionary_release(r->headers, sel);
     foundation_send(r->url, "release");
@@ -1576,15 +1582,15 @@ static struct request *request_clone(struct request *r, const void *sel, const v
     initialized_request(r);
     if (zone) foundation_unsupported();
     if (cls == request_class && r->isa == request_class) return request_retain(r, sel);
-    if (r->isa == mutable_request_class) r->busy = 1;
+    if (r->isa == mutable_request_class) collection_enter(&r->busy, 0);
     struct request *copy = request_create(cls, sel, r->url, r->policy, r->timeout);
     if (copy && r->headers) {
-        copy->busy = 1;
+        collection_enter(&copy->busy, 1);
         copy->headers = dictionary_empty(mutable_dict_class, sel);
         if (!copy->headers || !dictionary_init_from(copy->headers, sel, r->headers)) foundation_unsupported();
-        copy->busy = 0;
+        collection_leave(&copy->busy, 1);
     }
-    if (r->isa == mutable_request_class) r->busy = 0;
+    if (r->isa == mutable_request_class) collection_leave(&r->busy, 0);
     return copy;
 }
 

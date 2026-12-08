@@ -78,8 +78,9 @@ checks that the removed observer survives dropping its last client reference,
 and reads a retained notification after the other thread posts a different
 one. The timer test invalidates a one-shot before `-fire` can retain its target
 and, separately, inside the action. Neither a second fire nor invalidation
-can destroy the target or info underneath the first fire. Two owners of an
-immutable request rendezvous inside 128 case-insensitive header lookups each.
+can destroy the target or info underneath the first fire. Two owners of a
+mutable request make independent copies and rendezvous inside 128 case-insensitive
+header lookups each. They repeat the reads on an immutable copy.
 
 Two focused cases can also run individually (`check-readers image.bin fd` or
 `task`). The first stops a real pipe write after its descriptor is captured,
@@ -109,7 +110,7 @@ losing allocations are freed, and an attribute survives document release.
 | Owned arrays, enumerators, dictionaries, `NSError`, `NSXMLDocument` | Retain/release atomically claim final teardown. Dictionary readers and array snapshots can overlap, including from guest callbacks. A conflicting writer is refused. Callers synchronize ordinary mutable collection access and keep receivers alive for the call. |
 | Notification centers and notifications | Registration does **not** retain the observer. `OWR1` registers a counted-root subscription, claims a strong reference for delivery, and clears the target before guest `-dealloc`. Removal and snapshots own the record, not the target. Notice slots cannot be reused while retained. Custom ownership cannot be substituted for root counts. Without `OWR1`, an older counted libobjc refuses registration; the pre-count single-context ABI still requires explicit removal. |
 | XML documents | A cold query copies the selected fields. Under the shared object-arena reservation lock it publishes exactly one complete set of private immutable node, attribute and string views. A losing query consumes no arena space and frees its text buffer. Published wrappers and text live until launch reset, not document release. Query arguments and result-array methods still dispatch outside that lock. |
-| Timer and request | An active fire pins the timer, target and info across IMP lookup and the action. Invalidation prevents future fires immediately; the last active fire releases detached children after unlocking. The `userInfo` result outside a fire is borrowed; callers must coordinate invalidation while using it. Immutable request copies and lookups do not mutate the source after publication; mutable requests still require external synchronization. |
+| Timer and request | An active fire pins the timer, target and info across IMP lookup and the action. Invalidation prevents future fires immediately; the last active fire releases detached children after unlocking. The `userInfo` result outside a fire is borrowed; callers must coordinate invalidation while using it. Mutable request header reads and copies can overlap; a conflicting header write refuses the activation. The lookup returns a borrowed value. Callers must coordinate subsequent mutation while using it. |
 | File handles and pipes | A write claims the fd after the data object's callbacks. A close that wins before that claim refuses the write; one that follows it removes the public fd and defers physical close until the last writer finishes. No handle lock spans a syscall or guest IMP. A number obtained by `fileDescriptor` is **not** a lease: external fd users must still coordinate close. Retained pipe endpoints survive release of their pipe. |
 | `NSTask` | Its 13 installed methods cover init, five get/set pairs, retain and release. Copy/retain runs before publication; release runs after unlocking. Each context can borrow one value per property until its next get/set for that property or task teardown. `-launch` is not installed: no argument snapshot, child execution or launch-time safety is claimed. |
 
