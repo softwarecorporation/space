@@ -62,9 +62,13 @@ timeout 15 "$out/check-slots" "$out/corefoundation.bin" "$out/applicationservice
   "$out/security.bin" "$out/libsystem.bin" fixtures/darwin-security/dsa-public.der
 ```
 
-This is evidence for the slot protocol, not for running CoreFoundation or
-Security on a Space worker. In particular, the literal UTF-8 cache, mutable
-data, stream state, concurrent edits of a single Security transform graph,
+Two threads also convert distinct 640-unit UTF-16 literals into the same
+cold cache. Both 1,921-byte strings fit. Previously the two callers could
+receive the same storage; the test checks both saved byte sequences and
+pointer identities across 256 fresh caches. Published bytes last until exit.
+
+These checks do not admit CoreFoundation or Security to a Space worker.
+Mutable data, stream state, concurrent edits of a single Security transform graph,
 and the lifetime of borrowed values during concurrent mutation are not
 covered by this guarantee. A caller still needs an owned or otherwise live
 reference; a slot address has no generation number after reuse.

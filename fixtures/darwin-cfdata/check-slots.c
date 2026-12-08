@@ -6,6 +6,7 @@
 #include <pthread.h>
 #include <sched.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -74,6 +75,52 @@ static void *large_data(void *unused) {
 }
 static void *destroy(void *array) { release(array); return NULL; }
 
+static struct { const void *isa; uint32_t flags, pad; const uint16_t *data; size_t units; } strings[2];
+static const unsigned char *(*utf8)(const void *, const char *);
+static const unsigned char *converted[2];
+static void *convert(void *arg) {
+    unsigned i = arg != NULL;
+    for (unsigned round = 0; round < 256; ++round) {
+        sync_threads();
+        converted[i] = utf8(&strings[i], "UTF8String");
+        sync_threads();
+    }
+    return NULL;
+}
+
+static void check_cache(void) {
+    struct method { const char *name, *types; const unsigned char *(*imp)(const void *, const char *); };
+    struct list { uint32_t stride, count; struct method row[]; };
+    const void *const *cls = CF(__CFConstantStringClassReference);
+    assert(cls);
+    const struct list *list = ((const struct list *const *)cls[4])[4];
+    assert(list->stride == sizeof(struct method));
+    for (unsigned i = 0; i < list->count; ++i)
+        if (!strcmp(list->row[i].name, "UTF8String")) utf8 = list->row[i].imp;
+    assert(utf8);
+    uint16_t units[2][640];
+    for (unsigned i = 0; i < 2; ++i) {
+        for (unsigned j = 0; j < 640; ++j) units[i][j] = 0x20ac + i;
+        strings[i].isa = cls; strings[i].flags = 0x7d0; strings[i].data = units[i]; strings[i].units = 640;
+    }
+    void *cache = (void *)0x60011000;
+    map((uintptr_t)cache, 4096, -1);
+    pthread_t a,b;
+    assert(!pthread_create(&a, NULL, convert, NULL) && !pthread_create(&b, NULL, convert, (void *)1));
+    for (unsigned round = 0; round < 256; ++round) {
+        memset(cache, 0, 4096); /* independent cold activation, both readers parked */
+        sync_threads(); sync_threads();
+        assert(converted[0] && converted[1] && converted[0] != converted[1]);
+        for (unsigned i = 0; i < 2; ++i) {
+            const unsigned char *p = converted[i];
+            assert(p == utf8(&strings[i], "UTF8String") && !p[1920]);
+            for (unsigned j = 0; j < 1920; j += 3)
+                assert(p[j] == 0xe2 && p[j+1] == 0x82 && p[j+2] == 0xac+i);
+        }
+    }
+    assert(!pthread_join(a,NULL) && !pthread_join(b,NULL));
+}
+
 int main(int argc, char **argv) {
     assert(argc == 6);
     image(argv[1], 0x500d0000, 65536);
@@ -105,6 +152,7 @@ int main(int argc, char **argv) {
     assert(!pthread_join(a, &held) && held == (void *)(pool + 16));
 
     assert(!pthread_barrier_init(&barrier, NULL, 3));
+    check_cache();
     assert(!pthread_create(&a, NULL, references, NULL) && !pthread_create(&b, NULL, references, NULL));
     sync_threads(); sync_threads();
     assert(refs(pool) == 2 * rounds + 1);

@@ -985,12 +985,8 @@ int literal_get_cstring(const struct literal *s, const void *sel, uint8_t *buf,
 
 /* An immutable literal owns its UTF-8 representation for the activation.
  * Publish only complete entries; an oversized conversion consumes no space. */
-const void *literal_utf8(const struct literal *s, const void *sel)
+static const void *cache_wide_locked(const struct literal *s)
 {
-    (void)sel;
-    struct literal view;
-    s = string_view(s, &view);
-    if (!wide(s)) return s->data;
     struct entry { const struct literal *key; size_t span; uint8_t bytes[]; };
     for (size_t pos = 0; 4096 - pos > sizeof(struct entry);) {
         struct entry *e = (struct entry *)(0x60011000ul + pos);
@@ -1009,4 +1005,16 @@ const void *literal_utf8(const struct literal *s, const void *sel)
         pos += e->span;
     }
     return NULL;
+}
+
+const void *literal_utf8(const struct literal *s, const void *sel)
+{
+    (void)sel;
+    struct literal view;
+    s = string_view(s, &view);
+    if (!wide(s)) return s->data;
+    lock_slots();
+    const void *bytes = cache_wide_locked(s);
+    unlock_slots();
+    return bytes;
 }
