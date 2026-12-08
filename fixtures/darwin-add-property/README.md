@@ -15,6 +15,8 @@ The default case adds `gauge` with the ordered attributes `N,Ti,V_gauge`. It cha
 
 `bounded` is a **Space-only** expectation, not a macOS limit. It fills one class with distinct names (`slot00` through `slot99`) until registration returns `NO`. At least one must succeed and one must fail. The refused name must be absent, and every prior name, its `Ti` encoding, and the original static property must remain intact. The test does not prescribe the exact capacity.
 
+The [concurrent metadata check](../darwin-add-protocol/README.md#concurrent-property-and-protocol-registration) exercises this API with two adders, a concurrent reader, and names and attributes on the guest worker stack.
+
 ## Rebuild
 
 Use [the pinned macOS 10.12 SDK](../darwin-cli/README.md#rebuild-and-check) and Debian Clang/LLD 19.1.7. From the repository root:

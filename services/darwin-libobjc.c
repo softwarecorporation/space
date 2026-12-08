@@ -19,11 +19,11 @@ extern void *superclass(void *cls);
 extern const List *property_base_list(void *cls), *property_category_list(void *cls);
 extern size_t image_bytes(const void *ptr);
 
-#define HEAD (*(Record **)0x6000fd30UL)
+#define HEAD ((_Atomic(Record *) *)0x6000fd30UL)
 #define ARENA 0x50005000UL
 
 static void *objc_arena_alloc(unsigned bytes) {
-    unsigned char *lock = darwin_arena_acquire();
+    unsigned char *lock = darwin_gcd2_acquire(DARWIN_ARENA_LOCK);
     uint32_t *cursor = (uint32_t *)(ARENA + 16);
     unsigned used = *cursor, end = cursor[1];
     if (!used) used = 32;
@@ -34,7 +34,7 @@ static void *objc_arena_alloc(unsigned bytes) {
         __atomic_store_n(cursor, (used + bytes + 15) & ~15u, __ATOMIC_RELAXED);
         result = (void *)(ARENA + used);
     }
-    darwin_arena_release(lock);
+    darwin_gcd2_release(lock);
     return result;
 }
 
@@ -43,6 +43,10 @@ static size_t readable(const void *ptr) {
     if (p >= ARENA + 32 && p < ARENA + 4096) return ARENA + 4096 - p;
     /* Caller-owned attributes can be in the launch stack or libSystem heap. */
     if (p >= 0x60000000 && p < 0x60011000) return 0x60011000 - p;
+    /* The optional worker stack exists when this call is executing on it.
+     * Do not treat the adjacent queue page as caller-provided storage. */
+    if (p >= 0x61000000 && p < 0x61010000 &&
+        ((uintptr_t)__builtin_frame_address(0) >> 16) == 0x6100) return 0x61010000 - p;
     return image_bytes(ptr);
 }
 
@@ -73,10 +77,11 @@ const Property *guest_get_property(void *cls, const char *name) {
     if (!cls || !name) return NULL;
     size_t len = length(name, readable(name));
     require_registered(cls);
+    Record *head = atomic_load_explicit(HEAD, memory_order_acquire);
     for (unsigned depth = 0; cls; cls = superclass(cls)) {
         if (++depth > 64) unsupported();
         uintptr_t ceiling = ARENA + 4096;
-        for (Record *r = HEAD; r; r = r->previous) {
+        for (Record *r = head; r; r = r->previous) {
             uintptr_t addr = (uintptr_t)r;
             if (addr < ARENA + 32 || addr % 16 || addr > ceiling - sizeof(*r)) unsupported();
             ceiling = addr;
@@ -95,7 +100,7 @@ static char *copy(char *out, const char *s, size_t n) {
     return out;
 }
 
-int guest_add_property(void *cls, const char *name, const Attribute *attrs, unsigned count) {
+static int add_property_locked(void *cls, const char *name, const Attribute *attrs, unsigned count) {
     if (!cls || !name || guest_get_property(cls, name)) return 0;
     size_t namesize = length(name, readable(name)) + 1;
     if (count > 256 || (count && (!attrs || (uintptr_t)attrs % 8 ||
@@ -122,9 +127,16 @@ int guest_add_property(void *cls, const char *name, const Attribute *attrs, unsi
     char *stored = copy(r->strings, name, namesize);
     r->property.attributes = stored;
     copy(stored, encoded, attrsize);
-    r->previous = HEAD;
-    HEAD = r;
+    r->previous = atomic_load_explicit(HEAD, memory_order_relaxed);
+    atomic_store_explicit(HEAD, r, memory_order_release);
     return 1;
+}
+
+int guest_add_property(void *cls, const char *name, const Attribute *attrs, unsigned count) {
+    unsigned char *lock = darwin_gcd2_acquire(DARWIN_METADATA_LOCK);
+    int added = add_property_locked(cls, name, attrs, count);
+    darwin_gcd2_release(lock);
+    return added;
 }
 
 static const char *field(const Property *p, int attrs) {
@@ -146,7 +158,7 @@ typedef struct Adoption {
     void *cls;
     Protocol *protocol;
 } Adoption;
-#define ADOPTIONS (*(Adoption **)0x6000fd38UL)
+#define ADOPTIONS ((_Atomic(Adoption *) *)0x6000fd38UL)
 extern const ProtocolList *protocol_base_list(void *cls);
 extern const char *protocol_name(Protocol *p); /* checks identity in __objc_protolist */
 
@@ -164,7 +176,7 @@ static unsigned direct_protocols(void *cls, Protocol **items) {
     require_registered(cls);
     unsigned n = 0;
     uintptr_t ceiling = ARENA + 4096;
-    for (Adoption *a = ADOPTIONS; a; a = a->previous) {
+    for (Adoption *a = atomic_load_explicit(ADOPTIONS, memory_order_acquire); a; a = a->previous) {
         uintptr_t addr = (uintptr_t)a;
         if (addr < ARENA + 32 || addr % 16 || addr > ceiling - sizeof(*a)) unsupported();
         ceiling = addr;
@@ -206,16 +218,23 @@ int guest_conforms(void *cls, Protocol *p) {
     return cls && p && conforms(items, direct_protocols(cls, items), p);
 }
 
-int guest_add_protocol(void *cls, Protocol *p) {
+static int add_protocol_locked(void *cls, Protocol *p) {
     if (!cls || !p) return 0;
     Protocol *items[256];
     unsigned n = direct_protocols(cls, items);
     if (n == 256 || conforms(items, n, p)) return 0;
     Adoption *a = objc_arena_alloc(sizeof(*a));
     if (!a) return 0;
-    *a = (Adoption){ ADOPTIONS, cls, p };
-    ADOPTIONS = a;
+    *a = (Adoption){ atomic_load_explicit(ADOPTIONS, memory_order_relaxed), cls, p };
+    atomic_store_explicit(ADOPTIONS, a, memory_order_release);
     return 1;
+}
+
+int guest_add_protocol(void *cls, Protocol *p) {
+    unsigned char *lock = darwin_gcd2_acquire(DARWIN_METADATA_LOCK);
+    int added = add_protocol_locked(cls, p);
+    darwin_gcd2_release(lock);
+    return added;
 }
 
 Protocol **guest_copy_protocols(void *cls, unsigned *count) {

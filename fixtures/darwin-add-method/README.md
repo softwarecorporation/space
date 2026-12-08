@@ -44,3 +44,21 @@ llvm-objdump-19 --macho --bind --lazy-bind "$out/two/add-method.macho"
 ```
 
 Both builds matched the 19,912-byte fixture byte for byte (SHA-256 `9935a566b0c171f377fb88952b411c73b9d7162a13d723c075e11a72ed6bbff3`). The only dylibs are libobjc and libSystem. In addition to `_class_addMethod`, the fixture imports `_class_replaceMethod`, `_method_setImplementation`, `_class_getInstanceMethod`, `_method_getTypeEncoding` and `_objc_storeStrong`. `_objc_msgSendSuper2` forwards the MRC callbacks. No tested runtime function is implemented by the guest. These build and binding checks do not run the fixture on either platform.
+
+## Concurrent method writers
+
+On Linux x86-64, run [check-worker.c](check-worker.c) against emitted provider bytes:
+
+```bash
+out=.amp/in/orb-backup/method-worker/check
+mkdir -p "$out"
+source scripts/darwin-providers.sh
+build_darwin_providers "$out"
+clang -O2 -Wall -Wextra -Werror -fPIE -pie -pthread fixtures/darwin-add-method/check-worker.c -o "$out/check-worker"
+"$out/check-worker" "$out/libobjc.bin" "$out/libsystem.bin"
+"$out/check-worker" "$out/libobjc.bin" "$out/libsystem.bin" legacy
+```
+
+Two pthreads share one guest method table. Over 2,000 rounds, exactly one duplicate add must succeed. Concurrent replacements of an absent method, a dynamic method and an existing static method must return the previous IMPs in an order consistent with the final dispatch. A reader races publication of both a new method and a static overlay. The host clears the six rows only between rounds, when neither participant is accessing them. A 30-second timeout bounds each run.
+
+The writers share byte `0x101` of the private GCD2 queue page (`0x61010101`). On x86-64 each row's aligned key publishes the initialized payload; readers do not take the lock, and no IMP runs under it. The `legacy` control masks the GCD2 marker and leaves the queue page unmapped. This probe executes guest exports directly; it does not test worker admission or scheduling in Space.

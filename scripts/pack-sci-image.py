@@ -389,6 +389,8 @@ for spec in args.specs:
             features, = struct.unpack_from('<I', blob, 4092)
             required = 8192 if features & (1 << 12) else 4096
             sized_objc = features & (1 << 13)
+            if features & (1 << 14) and not sized_objc:
+                raise SystemExit(f"worker-capable libobjc requires sized body: {source}")
             if sized_objc and required == 8192:
                 required, = struct.unpack_from('<I', blob, 4088)
             if len(blob) != required or (sized_objc and required < 12288):

@@ -176,6 +176,8 @@ the unwind reservation. Bit 13 without bit 12 is invalid. The body has no
 import ordinal or selection bit. The sized provider keeps per-instance
 reference counts on a separate launch-private RW/NX page at `0x50172000`;
 legacy providers do not acquire that mapping. No export resolves to it.
+Bit 14 requires bit 13 and advertises atomic root reference counts, serialized
+runtime registration and stack-local Objective-C lookup on the GCD2 worker.
 
 Foundation (23) keeps its primary directory and
 export targets in the page at `0x50002000`. Class and metaclass imports require
@@ -625,13 +627,16 @@ header. Earlier main-only providers keep their eight pending Block references
 in the cleared stack tail at `0x6000ffa0`. The `GCD2` tag at header offset
 4092 selects a cleared private RW/NX page at `0x61010000` for both eight-slot
 queues and the worker's errno. Binding `_dispatch_get_global_queue` requires
-this version and no other mapped provider or bundled framework. A successful
+this version. The only additional RX provider allowed is bit-14 libobjc;
+a bundled framework or any other mapped provider refuses the bind. A successful
 bind adds a separate 64 KiB RW/NX user stack immediately below the queue
 page. Only the approved image can wake the second context, at a libSystem
 body address. Both stacks and the queue page are cleared on termination.
 Guest libobjc, AppKit and Foundation use the byte at queue-page offset `0x100`
 to serialize object reservations and interned-name publication at opposite
 ends of the same arena. They release it before calling any object method.
+Libobjc serializes method writers at offset `0x101` and property/protocol
+writers at `0x102`. Readers see complete records after publication.
 Older, single-context libSystem images require no lock or queue page.
 Guest libobjc uses `[0x6000fd40, 0x6000fe00)` for six method changes, after
 the longest permitted startup pointer vector and before the argument strings.

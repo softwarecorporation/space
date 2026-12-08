@@ -350,7 +350,35 @@ handle_types:
     mov rax,[rdi+8]
     jmp name_length
 
+; GCD2 queue-page byte 0x101 serializes all method writers. Older libSystem
+; launches are single-context and need no queue mapping. Lookup never takes
+; this lock or calls an IMP; a checked failure terminates the activation.
+METHOD_LOCK equ 0x61010101
+method_writer_enter:
+    cmp dword [abs LIB_BASE+4092],'GCD2'
+    jne .done
+.try:
+    mov r11b,1
+    xchg r11b,[abs METHOD_LOCK]
+    test r11b,r11b
+    jz .done
+    pause
+    jmp .try
+.done:
+    ret
+
+method_writer_leave:
+    cmp dword [abs LIB_BASE+4092],'GCD2'
+    jne .done
+    mov byte [abs METHOD_LOCK],0
+.done:
+    ret
+
 replace_method:
+    call method_writer_enter
+    call replace_method_locked
+    jmp method_writer_leave
+replace_method_locked:
     test rdi,rdi
     jz nil_result
     test rsi,rsi
@@ -382,15 +410,19 @@ replace_method:
     test r11,r11
     jz .add
     mov rsi,rdx
-    jmp set_imp
+    jmp set_imp_locked
 .add:
     mov rdi,rax
-    call add_method
+    call add_method_locked
     test eax,eax
     jz unsupported              ; no return value distinguishes capacity from success
     jmp nil_result
 
 set_imp:
+    call method_writer_enter
+    call set_imp_locked
+    jmp method_writer_leave
+set_imp_locked:
     test rdi,rdi
     jz nil_result
     test rsi,rsi
@@ -419,16 +451,17 @@ set_imp:
     test r11b,4
     jz unsupported
     pop rcx
+    mov [rcx+24],rsi
     lea r10,[rdi+1]
-    mov [rcx],r10
-    jmp .store
+    mov [rcx],r10               ; publish the overlay after its aligned IMP
+    jmp .done
 .existing:
     push rcx
     mov rax,[rcx+24]
     call added_imp
     pop rcx
-.store:
     mov [rcx+24],rsi
+.done:
     pop r13
     ret
 
@@ -437,6 +470,10 @@ set_imp:
 ADDED_BEGIN equ STACK_BASE+0xfd40
 ADDED_END equ STACK_BASE+0xfe00
 add_method:
+    call method_writer_enter
+    call add_method_locked
+    jmp method_writer_leave
+add_method_locked:
     test rdi,rdi
     jz .no
     test rsi,rsi
@@ -482,10 +519,10 @@ add_method:
     xor eax,eax
     jmp .done
 .insert:
-    mov [rcx],r12
     mov [rcx+8],rsi
     mov [rcx+16],rdi
     mov [rcx+24],rdx
+    mov [rcx],r12               ; x86 store order: publish immutable key last
     mov eax,1
 .done:
     pop r14
@@ -786,7 +823,7 @@ times 0xff0-($-$$) db 0
 times 4088-($-$$) db 0
 extern provider_image_size
 dd provider_image_size
-dd 4095 | (1 << 12) | (1 << 13) ; sized RX body beyond the unwind reservation
+dd 4095 | (1 << 12) | (1 << 13) | (1 << 14) ; sized RX body, worker-safe object and runtime storage
 
 section .text
 ; bool can_catch(catch_type, thrown_type, adjusted_payload&). Only an ObjC

@@ -911,8 +911,12 @@ lookup 140. Its arclite code uses this function for subscripting methods.
 Lookups 141 and 142 resolve `_class_addProperty` and `_class_addProtocol`.
 The verified framework also resolves the class reflection and replacement
 imports at 143–151. At lookup 154 it requests libSystem's
-`_dispatch_get_global_queue`. Space admits a worker for libSystem-only images;
-Sparkle also needs its Objective-C and framework providers to support worker calls.
+`_dispatch_get_global_queue`. Space admits a worker for libSystem alone or
+with a worker-capable libobjc. The [SDK client](../fixtures/darwin-block-object/worker.m)
+releases its last main-thread reference after submitting a captured object.
+The worker calls the object's method and deallocates it; main receives `42`.
+The same Mach-O passed on macOS and in Space. Sparkle also selects Foundation
+and other providers outside this two-library contract.
 The verified framework still refuses this import before guest entry.
 Without verified packaging the guest refuses the framework.
 

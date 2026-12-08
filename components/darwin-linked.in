@@ -17,6 +17,7 @@ const DARWIN-COREGRAPHICS = 1
 const DARWIN-FOUNDATION = 2
 const DARWIN-LIBOBJC = 3
 const DARWIN-OBJC-EHTYPE = 4096 // bit 12 in libobjc's feature mask
+const DARWIN-OBJC-WORKER = 16384 // synchronized libobjc storage and worker stack support
 const DARWIN-APPKIT = 4
 const DARWIN-APPLICATIONSERVICES = 6
 const DARWIN-COREFOUNDATION = 7
@@ -99,9 +100,13 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
       if idx == DARWIN-UNWIND && unwind == 0 { return 0 }
       let address = darwin-provider-symbol(idx, name, len)
       if idx == 0 && darwin-li-name(name, len, "_dispatch_get_global_queue") != 0 {
-        // Only libSystem currently supports concurrent callers. Other providers
-        // own single-thread state (including the Objective-C exception stack).
-        if darwin-queue-page == 0 || darwin-dylib-ordinal != 0 || load64(darwin-app-path + 4088) != 1 { return 0 }
+        if darwin-queue-page == 0 || darwin-dylib-ordinal != 0 { return 0 }
+        let rx = load64(darwin-app-path + 4088)
+        if rx != 1 {
+          if rx != (1 | (1 << DARWIN-LIBOBJC)) { return 0 }
+          let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
+          if (load32(objc + 4092) & DARWIN-OBJC-WORKER) == 0 { return 0 }
+        }
         if address != 0 { darwin-worker-bound = 1 }
         return address
       }
@@ -284,6 +289,7 @@ fn darwin-load-provider(idx: Int) -> Int {
   if idx == DARWIN-LIBOBJC {
     let required = 4096
     let features = load32(page + 4092)
+    if (features & DARWIN-OBJC-WORKER) != 0 && (features & 8192) == 0 { return 0 }
     if (features & DARWIN-OBJC-EHTYPE) != 0 { required = 8192 }
     if (features & 8192) != 0 {
       if required != 8192 { return 0 }

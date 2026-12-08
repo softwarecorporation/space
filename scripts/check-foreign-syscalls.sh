@@ -450,6 +450,25 @@ python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/worker.bin" \
   "20:$worker/dispatch-worker.macho" "$libsystem"
 python3 "$worker/check-qemu.py" "$BUILD_DIR/worker.bin"
 
+objc_worker="$SPACE_DIR/fixtures/darwin-block-object/worker.macho"
+run_linked objc-worker "$objc_worker" 'darwinrun worker\ndarwinrun worker\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+sed -n '/^space> darwinrun worker$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+  for _ in 1 2; do printf '%s\n' 'space> darwinrun worker' 'worker disposed capture; main received 42' 'darwin: process exit 0'; done
+  echo 'space> halt')
+python3 - "$BUILD_DIR" <<'PY'
+from pathlib import Path
+import struct, sys
+d = Path(sys.argv[1]); objc = bytearray((d / 'libobjc.bin').read_bytes())
+features, = struct.unpack_from('<I', objc, 4092)
+assert features & (1 << 14)
+struct.pack_into('<I', objc, 4092, features & ~(1 << 14))
+(d / 'objc-single-context.bin').write_bytes(objc)
+PY
+run_linked objc-worker-legacy "$objc_worker" 'darwinrun worker\n' "$libsystem" "24:$BUILD_DIR/objc-single-context.bin"
+sed -n '/^space> darwinrun worker$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun worker' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+echo 'PASS: captured Objective-C object survives handoff, deallocates on worker, and completes on main; old runtime refused'
+
 rune_fixture="$SPACE_DIR/fixtures/darwin-rune-locale"
 run_linked rune-locale "$rune_fixture/rune-locale.macho" 'darwinrun rune\ndarwinrun rune\n' "$libsystem"
 sed -n '/^space> darwinrun rune$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(

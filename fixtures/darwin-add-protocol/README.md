@@ -45,3 +45,18 @@ llvm-objdump-19 --macho --section-headers --dylibs-used --bind --lazy-bind "$out
 ```
 
 Two separate builds matched the included x86_64 Mach-O byte for byte: **14,472 bytes**, SHA-256 `4ff2d6ff6251957498c578e55f7b25304bb6bf7c5318d920c12dc161d535d3c0`. `__objc_classlist`, `__objc_protolist`, and `__objc_protorefs` each contain three pointers. Lazy imports are `class_addProtocol`, `class_conformsToProtocol`, `class_copyProtocolList`, `objc_getClass`, `objc_getProtocol`, `free`, and `puts`. These build and inspection checks do not execute the guest.
+
+## Concurrent property and protocol registration
+
+On Linux x86_64, run the [metadata worker check](check-metadata-worker.c) from the repository root:
+
+```bash
+out=.amp/in/orb-backup/metadata-worker/check-build
+mkdir -p "$out"
+source scripts/darwin-providers.sh
+build_darwin_providers "$out"
+clang -O2 -Wall -Wextra -Werror -pthread fixtures/darwin-add-protocol/check-metadata-worker.c -o "$out/check"
+timeout 20 "$out/check" "$out/libobjc.bin" "$out/libsystem.bin" fixtures/darwin-add-protocol/add-protocol.macho
+```
+
+The check maps the guest provider bytes and this fixture's class and protocol metadata. Two pthreads run registration on the guest main and worker stack ranges. Over 512 rounds they alternate between adding the same property and protocol (exactly one winner each) and adding different ones (both must survive). A third thread checks names, copied encodings, conformance and null-terminated, duplicate-free snapshots during registration. With the `GCD2` marker cleared and no queue page mapped, the check also verifies sequential registration and duplicate refusal. This exercises the provider, not Space's loader or worker scheduler.
