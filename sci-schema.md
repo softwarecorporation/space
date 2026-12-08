@@ -609,6 +609,11 @@ Kind 21 exports `__dispatch_main_q` as an opaque identity in its immutable
 header. The queue's eight pending Block references and indices fit in the
 cleared RW/NX stack tail at `0x6000ffa0`, after the `FILE` and before the
 exception slot at `0x6000fff0`. No queue state or work crosses activations.
+Guest libobjc uses `[0x6000fd40, 0x6000fe00)` for six added methods, after
+the longest permitted startup pointer vector and before the argument strings.
+Each 32-byte row holds the target class, selector, type string and IMP; zero
+class means unused. These are guest pointers, not loader exports. Registration
+does not change an image's class records, permissions or capabilities.
 The 64 KiB launch stack still ends at `0x60010000` (exclusive). The following
 4096-byte RW/NX page is libSystem's private heap, not additional stack space
 or a boot record. A 256-byte allocation map leaves 3840 bytes for 16-byte

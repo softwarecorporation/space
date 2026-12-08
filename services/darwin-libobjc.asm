@@ -14,6 +14,7 @@ dd root_export-$$, root_class-$$, root_meta_export-$$, root_meta-$$
 dd alloc_export-$$, objc_alloc-$$
 dd object_class_name-$$, object_class-$$, superclass_name-$$, superclass-$$
 dd class_name_export-$$, class_name-$$, meta_name-$$, lookup_meta-$$
+dd add_method_name-$$, add_method_entry-$$
 dd stret_name-$$, msg_send_stret-$$, super_stret_name-$$, msg_send_super2_stret-$$
 dd get_protocol_export-$$, lookup_protocol-$$, protocol_name_export-$$, protocol_name-$$
 dd mutation_name-$$, unsupported-$$
@@ -41,6 +42,8 @@ object_class_name: db '_object_getClass',0
 superclass_name: db '_class_getSuperclass',0
 class_name_export: db '_class_getName',0
 meta_name: db '_objc_getMetaClass',0
+add_method_name: db '_class_addMethod',0
+add_method_entry: jmp add_method
 empty_name: db 0
 
 align 16, db 0
@@ -143,13 +146,7 @@ lookup_imp:
 lookup_method:
     mov r15d,64                 ; includes the first lookup, bounds cycles
 .class:
-    cmp dword [abs CATEGORY_SLOT],0
-    je .base
-    call category_method
-    test r11,r11
-    jnz .found
-.base:
-    call own_method
+    call direct_method
     test r11,r11
     jnz .found
     mov r12,[r12+8]
@@ -159,6 +156,33 @@ lookup_method:
     jnz .class
     jmp unsupported
 .found:
+    ret
+
+; Search one class only: registration may override an inherited method,
+; but cannot replace an existing entry (including an attached category).
+direct_method:
+    mov r13d,ADDED_BEGIN+8
+.row:
+    cmp qword [r13-8],0
+    je .static
+    cmp [r13-8],r12
+    jne .next
+    mov rax,r12
+    call class_ro_data
+    call match_method
+    test r11,r11
+    jnz added_imp               ; recheck the IMP from the writable guest row
+.next:
+    add r13,32
+    cmp r13d,ADDED_END
+    jb .row
+.static:
+    cmp dword [abs CATEGORY_SLOT],0
+    je own_method
+    call category_method
+    test r11,r11
+    jz own_method
+.done:
     ret
 
 ; R12 class or metaclass, RSI selector, EBX length including NUL. Return
@@ -188,15 +212,27 @@ method_list_lookup:
 .method:
     test r14d,r14d
     jz .absent
+    call match_method
+    test r11,r11
+    jnz .done
+    add r13,24
+    dec r14d
+    jmp .method
+.absent:
+    xor r11d,r11d
+.done:
+    ret
+
+match_method:
     mov rax,[r13]               ; method_t.name, .types, .imp
     call name_length
     cmp r10d,ebx
-    jne .next
+    jne .absent
     xor ecx,ecx
 .compare:
     mov r11b,[rsi+rcx]
     cmp r11b,[rax+rcx]
-    jne .next
+    jne .absent
     inc ecx
     cmp ecx,ebx
     jb .compare
@@ -206,12 +242,126 @@ method_list_lookup:
     jz unsupported
     mov r11,rax
     ret
-.next:
-    add r13,24
-    dec r14d
-    jmp .method
 .absent:
     xor r11d,r11d
+    ret
+
+; Six (Class, method_t) rows in the cleared launch stack, after the largest
+; possible argv/apple vector and before its strings. No writes to class_t.
+ADDED_BEGIN equ STACK_BASE+0xfd40
+ADDED_END equ STACK_BASE+0xfe00
+add_method:
+    test rdi,rdi
+    jz .no
+    test rsi,rsi
+    jz .no
+    test rdx,rdx
+    jz .no
+    test rcx,rcx
+    jz .no                     ; this subset requires a type encoding
+    push rbx
+    push r12
+    push r13
+    push r14
+    mov r12,rdi
+    push rcx                    ; types, IMP and SEL across class lookup
+    push rdx
+    push rsi
+    call class_name
+    mov rdi,rax
+    call lookup_class
+    test rax,rax
+    jz unsupported
+    cmp rax,r12
+    je .registered
+    cmp [rax],r12               ; registered metaclass of this name
+    jne unsupported
+.registered:
+    pop rsi
+    mov rax,rsi
+    call name_length
+    test r11b,2                 ; borrow only immutable names for this launch
+    jnz unsupported
+    mov ebx,r10d
+    call direct_method
+    pop rdx
+    pop rdi                     ; types
+    xor eax,eax
+    test r11,r11
+    jnz .done
+    mov rax,rdx
+    call added_imp
+    mov rax,rdi
+    call name_length
+    test r11b,2
+    jnz unsupported
+    mov ecx,ADDED_BEGIN
+.slot:
+    cmp qword [rcx],0
+    je .insert
+    add ecx,32
+    cmp ecx,ADDED_END
+    jb .slot
+    xor eax,eax
+    jmp .done
+.insert:
+    mov [rcx],r12
+    mov [rcx+8],rsi
+    mov [rcx+16],rdi
+    mov [rcx+24],rdx
+    mov eax,1
+.done:
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+.no:
+    xor eax,eax
+    ret
+
+; RAX: candidate IMP. An RX Mach-O segment also holds names, constants and
+; load commands. Only accept the app or bundled dylib's instruction section.
+added_imp:
+    push rbx
+    mov r11,IMAGE_BASE
+    xor ebx,ebx
+    cmp rax,r11
+    jae .image
+    mov ebx,[abs DYLIB_HEADER]
+    test ebx,ebx
+    jz unsupported
+    cmp rax,rbx
+    jb unsupported
+.image:
+    call image_span             ; R10: containing inspected segment command
+    test r11b,4
+    jz unsupported
+    mov ecx,[r10+64]
+    lea r11,[r10+72]
+.section:
+    test ecx,ecx
+    jz unsupported
+    mov r10,'__text'
+    cmp [r11],r10
+    jne .next
+    cmp qword [r11+8],0
+    jne .next
+    test dword [r11+64],0x80000000 ; S_ATTR_PURE_INSTRUCTIONS
+    jz unsupported
+    mov r10,rax
+    sub r10,rbx
+    sub r10,[r11+32]
+    jb .next
+    cmp r10,[r11+40]
+    jb .found
+.next:
+    add r11,80
+    dec ecx
+    jmp .section
+.found:
+    mov r11,rax
+    pop rbx
     ret
 section .text
 nil_result:
@@ -339,9 +489,9 @@ image_span:
     jmp .command
 .found:
     pop rbx
-    mov r10d,[r11+68]
+    mov r10,r11                 ; Mach-O segment for added_imp's section check
     mov r11d,[r11+60]
-    test r10b,16                ; SG_READ_ONLY: staging write permission is gone
+    test byte [r10+68],16       ; SG_READ_ONLY: staging write permission is gone
     jz .done
     and r11d,~2
 .done:

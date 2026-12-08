@@ -1141,6 +1141,14 @@ grep -qxF 'NSObject construction and identity: PASS' "$SERIAL_LOG"
 [ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 3 ]
 echo 'PASS: NSObject construction, class identity, separate ivars, allocation exhaustion and relaunch'
 
+run_linked add-method "$SPACE_DIR/fixtures/darwin-add-method/add-method.macho" \
+  'darwinrun add\ndarwinrun add bounded\ndarwinrun add noncode\ndarwinrun add\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+added=('space> darwinrun add' 'class_addMethod dispatch: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun add$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${added[@]}" 'space> darwinrun add bounded' 'class_addMethod capacity: PASS' 'darwin: process exit 0' \
+  'space> darwinrun add noncode' 'darwin: process exit 127' "${added[@]}" 'space> halt')
+echo 'PASS: added instance and class methods dispatch, duplicates and overflow preserve entries, and data IMPs are refused'
+
 cp "$SPACE_DIR/fixtures/darwin-nib-delegate/nib.macho" "$bundle/Contents/MacOS/Reader"
 python3 "$SPACE_DIR/fixtures/darwin-nib-delegate/make-nib.py" > "$bundle/Contents/Resources/Base.lproj/Menu.nib"
 run_linked nib-delegate "$bundle" "darwinrun nib $resource\n" \

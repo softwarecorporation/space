@@ -226,6 +226,17 @@ original `self`. This supports the calling convention used by Spectacle's
 lookups run in the guest; they neither register an SCI service nor grant access
 to one.
 
+`class_addMethod` adds up to six methods per launch across registered classes
+and metaclasses. It can override an inherited method but returns `NO` for a
+method the target already owns, including a category method. The same lookup
+serves dispatch and `instancesRespondToSelector:`. This subset borrows
+nonempty selector and type strings from immutable guest image memory. It
+accepts implementations in an executable `__text` instruction section of the
+main or bundled Mach-O; read-only constants in the same RX segment do not
+qualify. The [SDK client](../fixtures/darwin-add-method/) checks instance and
+class dispatch separately and verifies that an unsuccessful addition leaves
+the previous implementation in place. No class metadata is patched.
+
 The [NSObject client](../fixtures/darwin-objc-root/README.md) uses libobjc's
 class and metaclass exports. Inherited `+alloc` uses the receiver's static
 instance size, and the root `-init` returns that same instance. Inherited
@@ -855,9 +866,11 @@ on macOS and Space checks both names and frees the results independently.
 When the guest heap cannot fit the string, `asprintf` returns `-1`, sets
 `ENOMEM`, and clears the result pointer. Sparkle binds `_chmod` at lookup
 139 (libSystem ordinal 11). Its file-attribute code selects `lchmod` for a
-symbolic link and `chmod` otherwise. The next unresolved import is
-`_class_addMethod` (lookup 140, libobjc ordinal 10), still before Spectacle
-enters. Without verified packaging the guest refuses the framework.
+symbolic link and `chmod` otherwise. Sparkle binds `_class_addMethod` at
+lookup 140. Its arclite code uses this function for subscripting methods.
+The next unresolved import is `_class_addProperty` (lookup 141, libobjc
+ordinal 10), still before Spectacle enters. Without verified packaging the
+guest refuses the framework.
 
 Sparkle passes the main queue to `dispatch_async`. Guest libSystem copies
 each submitted Block and runs it in submission order when a client enters
