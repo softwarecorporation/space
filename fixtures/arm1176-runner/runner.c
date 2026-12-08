@@ -12,7 +12,7 @@
 #include <string.h>
 #include <unistd.h>
 
-enum { data_base = 0x100000, stack_base = 0x200000, page = 4096, max_regions = 16 };
+enum { data_base = 0x100000, stack_base = 0x200000, page = arm_vm_page_size, max_regions = 16 };
 static arm_cpu_t cpu;
 static unsigned char image[65536], data[page], stack[page];
 static struct { uint32_t base, length, perm, offset; } regions[max_regions];
@@ -80,10 +80,13 @@ static enum provider provider(const char *name, uint32_t compatibility) {
 }
 
 static const uint32_t exit_code[] = {0xe3a0c001, 0xef000080}; /* mov ip,#1; svc #0x80 */
+static const uint32_t page_geometry[] = {arm_vm_page_size, arm_vm_page_mask, arm_vm_page_shift};
 static const unsigned char dispatch[] = {
 #include "msg-send.inc"
 }, fill[] = {
 #include "memset.inc"
+}, host_page[] = {
+#include "host-page-size.inc"
 }, live_code[] = {
 #include "live.inc"
 }, term_code[] = {
@@ -101,6 +104,10 @@ static const struct arm_export exports[] = {
     [error_cell] = {libsystem, "_errno", ARM_ERRNO, rd|wr, 4, NULL},
     {libobjc, "_objc_msgSend", 0x181000, rd|ex, sizeof dispatch, dispatch},
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
+    {libsystem, "_host_page_size", 0x184000, rd|ex, sizeof host_page, host_page},
+    {libsystem, "_vm_page_size", 0x185000, rd|wr, 4, &page_geometry[0]},
+    {libsystem, "_vm_page_mask", 0x185004, rd|wr, 4, &page_geometry[1]},
+    {libsystem, "_vm_page_shift", 0x185008, rd|wr, 4, &page_geometry[2]},
     LIVE("___keymgr_dwarf2_register_sections",register),
     LIVE("__keymgr_get_and_lock_processwide_ptr",lock),
     LIVE("__keymgr_get_and_lock_processwide_ptr_2",lock2),

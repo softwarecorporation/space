@@ -9,10 +9,11 @@ build=$(mktemp -d "$out/build.XXXXXX")
 trap 'rm -rf -- "$build"' EXIT
 git -C "$src" archive "$pin" LICENSE core/include core/src/mmu.c core/src/arm/arm_interp.c | tar -x -C "$build"
 export TMPDIR=$build
-for name in memset msg-send; do
-    unit="$here/memset.S"
+for name in memset msg-send host-page-size; do
+    unit="$here/$name.S"
     if [[ $name == msg-send ]]; then unit="$here/../../services/darwin-armv6-msgsend.S"; fi
-    clang-19 -target armv6-none-eabi -c "$unit" -o "$build/$name.arm"
+    if [[ $name == host-page-size ]]; then unit="$here/$name.c"; fi
+    clang-19 -target armv6-none-eabi -marm -Os -ffreestanding -c "$unit" -o "$build/$name.arm"
     llvm-objcopy-19 -O binary --only-section=.text "$build/$name.arm" "$build/$name.bin"
     xxd -i < "$build/$name.bin" > "$build/$name.inc"
 done

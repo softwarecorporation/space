@@ -2,6 +2,7 @@
 #define SPACE_DARWIN_ARMV6_MACHO_H
 #include <stdint.h>
 
+enum { arm_vm_page_shift = 12, arm_vm_page_size = 1 << arm_vm_page_shift, arm_vm_page_mask = arm_vm_page_size - 1 };
 /* Successful inspection borrows file bytes, never grants execution. */
 enum { arm_image_limit = 65536, arm_max_sections = 64, arm_max_refs = 256 };
 struct arm_section { uint32_t va, size, offset, flags, first, stride, prot; };

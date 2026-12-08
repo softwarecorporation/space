@@ -29,7 +29,7 @@ static int segment(const unsigned char *p, uint32_t n, uint32_t bytes, uint32_t 
     uint32_t va = u32(p+24), vm = u32(p+28), off = u32(p+32), fs = u32(p+36);
     uint32_t max = u32(p+40), prot = u32(p+44), ns = u32(p+48), flags = u32(p+52);
     if (ns > arm_max_sections-a->sections || n != 56+68*ns || !vm ||
-        ((va | vm | off) & 4095) || va < *vm_end || !fits(va, vm, 0x100000) ||
+        ((va | vm | off) & arm_vm_page_mask) || va < *vm_end || !fits(va, vm, 0x100000) ||
         !fits(off, fs, bytes) || fs > vm || (fs && off < *file_end) || max > 7 || (max & prot) != prot) return 0;
     if (!kind) {
         if (*seen || va || off || fs || ns || max || (flags & ~SG_NORELOC)) return 0;
@@ -59,7 +59,7 @@ static int segment(const unsigned char *p, uint32_t n, uint32_t bytes, uint32_t 
             else a->layout_supported = 0;
         }
         if (memcmp(s+16,p+8,16) || !r->size || r->va < next || !fits(r->va, r->size, *vm_end) ||
-            align > 12 || (r->va & ((1u<<align)-1)) || u32(s+48) || u32(s+52)) return 0;
+            align > arm_vm_page_shift || (r->va & ((1u<<align)-1)) || u32(s+48) || u32(s+52)) return 0;
         next = r->va+r->size;
         if (type == S_ZEROFILL) { if (prot != 3 || r->offset) return 0; }
         else if (r->offset != off+r->va-va || r->offset < headers || !fits(r->offset,r->size,off+fs)) return 0;

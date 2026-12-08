@@ -73,6 +73,13 @@ def ordinary_launches(root, out, args, cases, common, boot):
     check('ordinary-native', native, [('darwinrun direct', 'ARM selected image unavailable\ndarwin: process exit 2')])
     check('ordinary-static', root/'fixtures/darwin-armv6-exit.macho', [('darwinrun static', 'darwin: interpreted ARM exit 42')])
     for label, _, expected in cases:
+        if label == 'mach-page':
+            fault = expected.split('\n')[0]+'\nARM memory denied\ndarwin: process exit 1'
+            check('ordinary-'+label, out/(label+'.macho'), [('darwinrun pages',expected),
+                  ('darwinrun pages A Z',expected.replace('exit 71','exit 73')),
+                  ('darwinrun pages beyond',fault), ('darwinrun pages readonly',fault), ('darwinrun pages',expected)])
+        if label == 'mach-hook':
+            check('ordinary-'+label, out/(label+'.macho'), [('darwinrun hook',expected)])
         if label in ('crt-common','crt-historical'):
             prefix = expected.rsplit(' ',1)[0]
             fault = expected.split('\n')[0]+'\nARM memory denied\ndarwin: process exit 1'
@@ -106,7 +113,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('runner', 'translator', 'kernel', 'libsystem', 'build-dir'):
         parser.add_argument('--' + name, required=True, type=Path)
-    parser.add_argument('--iphone-sdk', type=Path, help='compile the termination client against these iPhoneOS SDK headers')
+    parser.add_argument('--iphone-sdk', type=Path, help='compile the Mach page and termination clients against these iPhoneOS SDK headers')
     parser.add_argument('--legacy-crt', type=Path, help='also execute the archived iphone-dev csu/crt1.o startup prefix')
     parser.add_argument('--sudoku', type=Path, help='unchanged Sudoku.app/Sudoku in its original flat bundle (not redistributed)')
     args = parser.parse_args()
@@ -127,18 +134,20 @@ def main():
         crt_clients.append(('crt-common','crt-historical',['-DHISTORICAL_CRT']))
     for client, exe, flags in [('exit-status','exit',[]), ('ordinal-client','ordinal',['-DORDINAL_CLIENT']),
                                *crt_clients,
+                               ('mach-page-client','mach-page',[]), ('mach-page-client','mach-hook',['-DREQUIRE_MACH_INIT']),
                                ('termination-client','termination',[]),
                                ('termination-client','termination-thumb',['-DTHUMB_CLIENT']),
                                ('live-client','live-frame',['-DEH_FRAME']), ('live-client','live-bare',[]),
                                ('live-client','live-remove',['-DREMOVE_HOOK'])]:
-        sdk = ['-DIPHONE_SDK','-isysroot',args.iphone_sdk.resolve()] if args.iphone_sdk and client == 'termination-client' else []
+        sdk = ['-DIPHONE_SDK','-isysroot',args.iphone_sdk.resolve()] if args.iphone_sdk and client in ('termination-client','mach-page-client') else []
         mode = '-mthumb' if '-DTHUMB_CLIENT' in flags else '-marm'
         obj = out/(exe+'.client.o')
         run('clang-19', '-target', 'armv6-apple-ios2.0', mode, '-O1', '-ffreestanding',
-            '-fno-stack-protector', *sdk, '-c', src / (client+'.c'), '-o', obj)
+            '-fno-stack-protector', *sdk, *flags, '-c', src / (client+'.c'), '-o', obj)
         run('llvm-objcopy-19', '--dump-section', '__TEXT,__text='+client+'.text', obj)
         wrapper = 'live-client.S' if client == 'live-client' else 'dynamic-exit.S'
         if client == 'crt-common': wrapper = 'crt-common.S'
+        if client == 'mach-page-client': wrapper = 'mach-page-client.S'
         if client == 'termination-client':
             wrapper = 'termination-client.S'
             symbols = subprocess.check_output(['llvm-nm-19','--defined-only',obj], text=True)
@@ -166,6 +175,11 @@ def main():
     unsupported = 'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2'
     lib = '/usr/lib/libSystem.B.dylib'
     cases = [('compiled', original, common + '\nARM interpreted _exit\ndarwin: process exit 67')]
+    for label,n,reply in [('mach-page',5,'ARM interpreted _exit\ndarwin: process exit 71'),
+                          ('mach-hook',6,'ARM resolved 5/6 references; first unsupported 2014 _mach_init_routine from '+lib+'\n'+unsupported)]:
+        payload = (out/(label+'.macho')).read_bytes()
+        entry = 0x1000+28+struct.unpack_from('<I',payload,20)[0]
+        cases.append((label,payload,f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports {n} indirect {n} relocations 0\n'+reply))
     for _, label, _ in crt_clients:
         payload = (out/(label+'.macho')).read_bytes()
         entry = 0x1000+28+struct.unpack_from('<I',payload,20)[0]
