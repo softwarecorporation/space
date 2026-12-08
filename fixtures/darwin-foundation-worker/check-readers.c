@@ -45,6 +45,8 @@ static _Thread_local int worker_context;
 static char packet[] = "original";
 static void *writer, *task;
 static struct cls *handle_cls, *task_cls;
+static char recipients[2];
+static unsigned deliveries[2];
 
 static void rendezvous(void) {
     int rc = pthread_barrier_wait(&inside_lookup);
@@ -60,6 +62,11 @@ ssize_t fixture_write(int fd, const void *bytes, size_t n) {
 }
 
 const char *fixture_types(void *obj, const char *sel) {
+    if (obj == recipients && !strcmp(sel, "first:second:")) {
+        rendezvous(); rendezvous();
+        return "v24@0:8c16c20";
+    }
+    if (obj == recipients + 1 && !strcmp(sel, "left:right:")) return "v24@0:8c16c20";
     if (obj == &target && !strcmp(sel, "tick:")) {
         if (timing == 1) { rendezvous(); rendezvous(); }
         return "v@:@";
@@ -106,6 +113,15 @@ static Imp method(struct cls *c, const char *name) {
 
 uintptr_t fixture_send(void *obj, const char *sel, ...) {
     if (!obj) return 0;
+    if (obj == recipients || obj == recipients + 1) {
+        int i = obj == recipients + 1;
+        assert(!strcmp(sel, i ? "left:right:" : "first:second:"));
+        va_list ap; va_start(ap, sel);
+        assert(va_arg(ap, int) == !i && va_arg(ap, int) == i);
+        va_end(ap);
+        ++deliveries[i];
+        return 0;
+    }
     if (obj == packet) {
         if (!strcmp(sel, "length")) return sizeof packet;
         assert(!strcmp(sel, "bytes"));
@@ -365,6 +381,36 @@ static void check_task(char *base) {
     assert(!info_refs && !url_refs);
 }
 
+static void *invoke(void *call) {
+    method(*(struct cls **)call, "invoke")(call, NULL);
+    return NULL;
+}
+
+static void check_invocation(char *base) {
+    struct cls *sig = provider_lookup(base, "_OBJC_CLASS_$_NSMethodSignature", sizeof "_OBJC_CLASS_$_NSMethodSignature");
+    struct cls *cls = provider_lookup(base, "_OBJC_CLASS_$_NSInvocation", sizeof "_OBJC_CLASS_$_NSInvocation");
+    assert(sig && cls);
+    void *signature = (void *)method(sig->isa, "signatureWithObjCTypes:")(sig, NULL, "v24@0:8c16c20");
+    void *call = (void *)method(cls->isa, "invocationWithMethodSignature:")(cls, NULL, signature);
+    pthread_t worker;
+    for (int i = 0; i < 2; ++i) {
+        signed char a = !i, b = i;
+        method(cls, "setTarget:")(call, NULL, recipients + i);
+        method(cls, "setSelector:")(call, NULL, i ? "left:right:" : "first:second:");
+        method(cls, "setArgument:atIndex:")(call, NULL, &a, (size_t)2);
+        method(cls, "setArgument:atIndex:")(call, NULL, &b, (size_t)3);
+        if (!i) {
+            assert(!pthread_create(&worker, NULL, invoke, call));
+            rendezvous(); /* The first send is checking its selector's ABI. */
+        }
+    }
+    rendezvous();
+    assert(!pthread_join(worker, NULL));
+    invoke(call);
+    assert(deliveries[0] == 1 && deliveries[1] == 1);
+    free(call);
+}
+
 static void *cursor;
 static Imp next, batch;
 static void *slots[16];
@@ -429,7 +475,8 @@ int main(int argc, char **argv) {
     if (argc != 3 || !strcmp(argv[2], "fd")) check_fd(base);
     if (argc != 3 || !strcmp(argv[2], "task")) check_task(base);
     if (argc != 3 || !strcmp(argv[2], "cursor")) check_cursor(base);
-    if (argc == 3) return strcmp(argv[2], "fd") && strcmp(argv[2], "task") && strcmp(argv[2], "cursor");
+    if (argc != 3 || !strcmp(argv[2], "invoke")) check_invocation(base);
+    if (argc == 3) return strcmp(argv[2], "fd") && strcmp(argv[2], "task") && strcmp(argv[2], "cursor") && strcmp(argv[2], "invoke");
     cls = provider_lookup(base, "_OBJC_CLASS_$_NSDictionary", sizeof "_OBJC_CLASS_$_NSDictionary");
     assert(cls);
     lookup = method(cls, "objectForKey:");

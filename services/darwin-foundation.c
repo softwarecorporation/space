@@ -26,9 +26,16 @@ struct invocation {
     const void *target;
     const char *selector;
     signed char args[2];
-    unsigned char assigned;
+    unsigned char assigned, lock;
 };
 _Static_assert(sizeof(struct signature) == 16 && sizeof(struct invocation) == 40, "ObjC class instance sizes");
+
+static void state_lock(unsigned char *lock)
+{
+    while (__atomic_test_and_set(lock, __ATOMIC_ACQUIRE)) __builtin_ia32_pause();
+}
+
+static void state_unlock(unsigned char *lock) { __atomic_clear(lock, __ATOMIC_RELEASE); }
 
 /* x86_64 Objective-C BOOL is signed char ('c', not C99 _Bool). Accept
  * compact type encodings or Clang's annotated frame size and offsets. */
@@ -81,21 +88,27 @@ struct invocation *invocation_create(const void *cls, const void *sel, const str
 void invocation_set_target(struct invocation *call, const void *sel, const void *target)
 {
     (void)sel;
+    state_lock(&call->lock);
     call->target = target;
+    state_unlock(&call->lock);
 }
 
 void invocation_set_selector(struct invocation *call, const void *sel, const char *selector)
 {
     (void)sel;
+    state_lock(&call->lock);
     call->selector = selector;
+    state_unlock(&call->lock);
 }
 
 void invocation_set_argument(struct invocation *call, const void *sel, const signed char *arg, size_t index)
 {
     (void)sel;
     if (!arg || index < 2 || index - 2 >= explicit_args(call->signature)) foundation_unsupported();
+    state_lock(&call->lock);
     call->args[index - 2] = *arg;
     call->assigned |= 1u << (index - 2);
+    state_unlock(&call->lock);
 }
 
 static const char *receiver_types(const void *receiver, const char *selector)
@@ -109,16 +122,22 @@ static const char *receiver_types(const void *receiver, const char *selector)
     return method_types(object_class(receiver), selector);
 }
 
-void invocation_invoke(const struct invocation *call, const void *sel)
+void invocation_invoke(struct invocation *call, const void *sel)
 {
     (void)sel;
     unsigned n = explicit_args(call->signature);
-    if (!call->target || !call->selector || call->assigned != (1u << n) - 1) foundation_unsupported();
-    const char *types = receiver_types(call->target, call->selector);
+    state_lock(&call->lock);
+    const void *target = call->target;
+    const char *selector = call->selector;
+    unsigned assigned = call->assigned;
+    signed char a = call->args[0], b = call->args[1];
+    state_unlock(&call->lock);
+    if (!target || !selector || assigned != (1u << n) - 1) foundation_unsupported();
+    const char *types = receiver_types(target, selector);
     if (signature_create(signature_class, NULL, types) != call->signature) foundation_unsupported();
-    if (!n) foundation_send(call->target, call->selector);
-    else if (n == 1) foundation_send(call->target, call->selector, call->args[0]);
-    else foundation_send(call->target, call->selector, call->args[0], call->args[1]);
+    if (!n) foundation_send(target, selector);
+    else if (n == 1) foundation_send(target, selector, a);
+    else foundation_send(target, selector, a, b);
 }
 
 struct name_string { const void *isa; const char *bytes; };
@@ -640,13 +659,6 @@ static int equal_bytes(const char *a, const char *b, size_t n)
 /* An unscheduled selector timer belongs to the guest activation. No clock or
  * run loop owns a reference; only an explicit -fire may invoke guest code. */
 extern __attribute__((visibility("hidden"))) const char timer_class[];
-
-static void state_lock(unsigned char *lock)
-{
-    while (__atomic_test_and_set(lock, __ATOMIC_ACQUIRE)) __builtin_ia32_pause();
-}
-
-static void state_unlock(unsigned char *lock) { __atomic_clear(lock, __ATOMIC_RELEASE); }
 
 struct selector_timer {
     const void *isa, *target;
