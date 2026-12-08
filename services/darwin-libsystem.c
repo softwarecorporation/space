@@ -480,7 +480,7 @@ struct queues {
     struct fifo main, worker;
 };
 #define queues ((struct queues *)0x61010000ul)
-_Static_assert(sizeof(*queues) <= 4096, "GCD2 private state exceeds one page");
+_Static_assert(sizeof(*queues) <= 0x100, "GCD2 queues overlap the object arena lock");
 
 const void *guest_dispatch_get_global_queue(long priority, unsigned long flags)
 {

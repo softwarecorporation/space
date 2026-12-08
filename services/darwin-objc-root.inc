@@ -135,35 +135,3 @@ root_new:
 root_init:
     mov rax,rdi
     ret
-
-global objc_arena_alloc
-objc_arena_alloc:               ; C ABI, unsigned byte count
-    mov ecx,edi
-    ; Per-launch RW/NX page, no concurrent allocators. Never use the cursor
-    ; as a pointer until both it and the full aligned extent fit the arena.
-    mov r8d,OBJECTS_BASE
-    mov eax,[r8+16]
-    test eax,eax
-    jnz .cursor
-    mov eax,32
-.cursor:
-    cmp eax,32
-    jb unsupported
-    test al,15
-    jnz unsupported
-    lea rdx,[rax+rcx+15]         ; 64-bit sum of two u32s cannot overflow
-    and rdx,-16
-    cmp rdx,4096
-    ja .full
-    mov r9d,[r8+20]              ; immutable name objects grow down from the end
-    test r9d,r9d
-    jz .reserve
-    cmp rdx,r9
-    ja .full
-.reserve:
-    mov [r8+16],edx
-    add rax,r8
-    ret
-.full:
-    xor eax,eax
-    ret

@@ -241,7 +241,7 @@ static unsigned long foundation_type(const void *obj)
     uintptr_t base = 0x50005000, off = (uintptr_t)obj - base;
     if (off < 32 || off > 4096 - 40 || (off & 15) ||
         (*(const uint32_t *)0x4ffffff8 & foundation_and_objc) != foundation_and_objc) return 0;
-    unsigned used = *(uint32_t *)(base + 16);
+    unsigned used = __atomic_load_n((uint32_t *)(base + 16), __ATOMIC_RELAXED);
     if (used > 4096 || off + 40 > used) return 0;
     const void *isa = *(const void *const *)obj;
     if (!isa) return 0;

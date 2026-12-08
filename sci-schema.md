@@ -627,6 +627,10 @@ this version and no other mapped provider or bundled framework. A successful
 bind adds a separate 64 KiB RW/NX user stack immediately below the queue
 page. Only the approved image can wake the second context, at a libSystem
 body address. Both stacks and the queue page are cleared on termination.
+Guest libobjc, AppKit and Foundation use the byte at queue-page offset `0x100`
+to serialize object reservations and interned-name publication at opposite
+ends of the same arena. They release it before calling any object method.
+Older, single-context libSystem images require no lock or queue page.
 Guest libobjc uses `[0x6000fd40, 0x6000fe00)` for six method changes, after
 the longest permitted startup pointer vector and before the argument strings.
 Each 32-byte row holds the target class, selector, type string and IMP; zero

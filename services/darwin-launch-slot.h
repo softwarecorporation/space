@@ -8,7 +8,22 @@
 struct __attribute__((may_alias)) darwin_launch_slot { const void *isa, *value; };
 _Static_assert(sizeof(struct darwin_launch_slot) == 16, "ObjC launch slot ABI");
 
-static inline struct darwin_launch_slot *darwin_launch_slot(const void *isa, const void *key)
+/* Both ends of the object page reserve space under one lock. Older, strictly
+ * single-context activations have no GCD2 page. No guest method runs locked. */
+static inline unsigned char *darwin_arena_acquire(void)
+{
+    if (*(const uint32_t *)0x50000ffc != 0x32444347) return NULL; /* GCD2 */
+    unsigned char *lock = (void *)0x61010100;
+    while (__atomic_test_and_set(lock, __ATOMIC_ACQUIRE)) __builtin_ia32_pause();
+    return lock;
+}
+
+static inline void darwin_arena_release(unsigned char *lock)
+{
+    if (lock) __atomic_clear(lock, __ATOMIC_RELEASE);
+}
+
+static inline struct darwin_launch_slot *darwin_slot_locked(const void *isa, const void *key)
 {
     uintptr_t base = 0x50005000;
     uint32_t used = *(uint32_t *)(base + 16), start = *(uint32_t *)(base + 20);
@@ -24,5 +39,13 @@ static inline struct darwin_launch_slot *darwin_launch_slot(const void *isa, con
     struct darwin_launch_slot *s = (void *)(base + start);
     *s = (struct darwin_launch_slot){isa, key};
     *(uint32_t *)(base + 20) = start;
+    return s;
+}
+
+static inline struct darwin_launch_slot *darwin_launch_slot(const void *isa, const void *key)
+{
+    unsigned char *lock = darwin_arena_acquire();
+    struct darwin_launch_slot *s = darwin_slot_locked(isa, key);
+    darwin_arena_release(lock);
     return s;
 }

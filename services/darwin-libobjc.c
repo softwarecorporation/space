@@ -1,5 +1,6 @@
 /* Runtime metadata belongs to the guest. Adding it never installs an IMP. */
 #include "darwin-libsystem-lookup.h"
+#include "darwin-launch-slot.h"
 
 typedef struct { const char *name, *attributes; } Property;
 typedef struct { const char *name, *value; } Attribute;
@@ -13,12 +14,28 @@ typedef struct { uint32_t stride, count; Property rows[]; } List;
 
 extern void unsupported(void) __attribute__((noreturn));
 extern void require_registered(void *cls);
-extern void *superclass(void *cls), *objc_arena_alloc(unsigned bytes);
+extern void *superclass(void *cls);
 extern const List *property_base_list(void *cls), *property_category_list(void *cls);
 extern size_t image_bytes(const void *ptr);
 
 #define HEAD (*(Record **)0x6000fd30UL)
 #define ARENA 0x50005000UL
+
+static void *objc_arena_alloc(unsigned bytes) {
+    unsigned char *lock = darwin_arena_acquire();
+    uint32_t *cursor = (uint32_t *)(ARENA + 16);
+    unsigned used = *cursor, end = cursor[1];
+    if (!used) used = 32;
+    if (!end) end = 4096;
+    if (used < 32 || used > end || end > 4096 || ((used | end) & 15)) unsupported();
+    void *result = NULL;
+    if (bytes <= end - used) {
+        __atomic_store_n(cursor, (used + bytes + 15) & ~15u, __ATOMIC_RELAXED);
+        result = (void *)(ARENA + used);
+    }
+    darwin_arena_release(lock);
+    return result;
+}
 
 static size_t readable(const void *ptr) {
     uintptr_t p = (uintptr_t)ptr;
