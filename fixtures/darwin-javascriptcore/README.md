@@ -100,3 +100,40 @@ Its load order and bindings differ from those of the C client:
 class symbol nor the JavaScriptCore C functions. Even `release` uses ordinary
 message dispatch, with no ARC or autorelease-pool helpers. Inspecting these
 bindings and rebuilding the Mach-O do not establish guest execution.
+
+## Shared context on a dispatch worker
+
+[worker.c](worker.c) creates one context on main and defines the JS globals
+`total` and `bump`. Main evaluates `bump(3)` and a default global dispatch
+worker evaluates `bump(7)`, each 224 times in that same context. At the start
+of each 32-call batch, the worker signals readiness and main releases it with
+C11 acquire/release atomics. The calls within a batch are not ordered. A
+callback running inline on main sees the same thread-local `errno` address
+and exits 3 before waiting. Each call must return its own numeric delta.
+
+After acquiring the worker's completion signal, main checks that `total`
+equals 2,240 and that `throw -total` returns NULL with numeric exception
+−2,240. This uses 451 of the provider's 510 available result slots (setup,
+448 increments, final read, throw). Only small integer results cross JS API
+calls; the function and shared state stay reachable through JS globals. Main
+releases the context, creates a fresh one, and checks that neither global
+survived. With no arguments or stdin, success exits 0 with empty stderr and
+exactly `JavaScriptCore worker: PASS` followed by LF on stdout.
+
+Rebuild with the same SDK and toolchain as the C client:
+
+```bash
+work=.amp/in/orb-backup/apple-cli
+bash fixtures/darwin-javascriptcore/rebuild-worker.sh \
+  "$work/apple-sdks/MacOSX10.12.sdk" "$work/jsc-worker-rebuilt"
+llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind fixtures/darwin-javascriptcore/worker.macho
+```
+
+`rebuild-worker.sh` compares the output byte-for-byte with `worker.macho`
+(13,512 bytes; SHA-256 `bedbf6d7c9d9193467478fde426c43fae9afa9e6d7a0106af16b502cae58fd40`).
+This x86_64 PIE names `/usr/lib/dyld` and loads just two libraries:
+
+| Ordinal | Install name | Bindings |
+| --- | --- | --- |
+| 1 | `/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore` | Lazy: `_JSGlobalContextCreate`, `_JSGlobalContextRelease`, `_JSEvaluateScript`, `_JSStringCreateWithUTF8CString`, `_JSStringRelease`, `_JSValueIsNumber`, `_JSValueToNumber` |
+| 2 | `/usr/lib/libSystem.B.dylib` | Lazy: `___error`, `_dispatch_async`, `_dispatch_get_global_queue`, `_exit`, `_puts`. Ordinary GOT: `__NSConcreteStackBlock`, `dyld_stub_binder` |

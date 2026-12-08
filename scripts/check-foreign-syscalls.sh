@@ -337,6 +337,16 @@ if [[ -n ${MQUICKJS_DIR:-} ]]; then
   run_linked javascriptcore "$jsclient" 'darwinrun js\ndarwinrun js\n' "$libsystem" "32:$BUILD_DIR/javascriptcore.bin"
   [[ $(grep -cxF 'JavaScriptCore: PASS' "$SERIAL_LOG") = 2 && $(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG") = 2 ]]
   echo 'PASS: JavaScriptCore C client evaluates with persistent state, handles a thrown value, releases and relaunches'
+  jsworker="$SPACE_DIR/fixtures/darwin-javascriptcore/worker.macho"
+  run_linked jsc-worker "$jsworker" 'darwinrun js\ndarwinrun js\n' "$libsystem" "32:$BUILD_DIR/javascriptcore.bin"
+  sed -n '/^space> darwinrun js$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+    for _ in 1 2; do printf '%s\n' 'space> darwinrun js' 'JavaScriptCore worker: PASS' 'darwin: process exit 0'; done
+    echo 'space> halt')
+  cp "$BUILD_DIR/javascriptcore.bin" "$BUILD_DIR/jsc-main-only.bin"
+  dd if=/dev/zero of="$BUILD_DIR/jsc-main-only.bin" bs=1 seek=4092 count=4 conv=notrunc status=none
+  run_linked jsc-worker-legacy "$jsworker" 'darwinrun js\n' "$libsystem" "32:$BUILD_DIR/jsc-main-only.bin"
+  sed -n '/^space> darwinrun js$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun js' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
   run_linked javascriptcore-objc "$SPACE_DIR/fixtures/darwin-javascriptcore/javascriptcore-objc.macho" 'darwinrun js\ndarwinrun js\n' \
     "$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc.bin" "29:$BUILD_DIR/corefoundation.bin" "32:$BUILD_DIR/javascriptcore.bin"
   [[ $(grep -cxF 'JavaScriptCore ObjC: PASS' "$SERIAL_LOG") = 2 && $(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG") = 2 ]]

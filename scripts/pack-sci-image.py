@@ -403,7 +403,7 @@ for spec in args.specs:
         if kind == 29 and blob[4092:4096] == b'CFR2':
             if len(blob) < 8192 or len(blob) != struct.unpack_from('<I', blob, 4088)[0]:
                 raise SystemExit(f"wrong CoreFoundation image size: {source}")
-        worker_tag = {36: b'BZR1', 37: b'XAR1', 38: b'SUM1', 42: b'SUM1'}.get(kind)
+        worker_tag = {32: b'JSC1', 36: b'BZR1', 37: b'XAR1', 38: b'SUM1', 42: b'SUM1'}.get(kind)
         if blob[4092:4096] == worker_tag:
             if len(blob) < 8192 or len(blob) != struct.unpack_from('<I', blob, 4088)[0]:
                 raise SystemExit(f"wrong worker provider image size (kind {kind}): {source}")

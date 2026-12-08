@@ -23,6 +23,7 @@ const DARWIN-APPLICATIONSERVICES = 6
 const DARWIN-COREFOUNDATION = 7
 const DARWIN-CARBON = 9
 const DARWIN-CORESERVICES = 11
+const DARWIN-JAVASCRIPTCORE = 12
 const DARWIN-IOKIT = 14
 const DARWIN-BZIP2 = 15
 const DARWIN-XAR = 16
@@ -83,6 +84,7 @@ fn darwin-objc-prefix(name: Int, len: Int) -> Int {
 
 // These worker revisions record their full RX size immediately before the tag.
 fn darwin-sized-worker(idx: Int, page: Int) -> Bool {
+  if idx == DARWIN-JAVASCRIPTCORE { return memcmp(page + 4092, "JSC1", 4) == 0 }
   if idx == DARWIN-XAR { return memcmp(page + 4092, "XAR1", 4) == 0 }
   if idx == DARWIN-BZIP2 { return memcmp(page + 4092, "BZR1", 4) == 0 }
   return (idx == DARWIN-ZLIB || idx == DARWIN-COMMONCRYPTO) && memcmp(page + 4092, "SUM1", 4) == 0
@@ -95,6 +97,8 @@ fn darwin-worker-compatible() -> Bool {
   for idx in 1..DARWIN-PROVIDER-COUNT {
     if (rx & (1 << idx)) == 0 { continue }
     let page = load64(darwin-provider-rows + idx * 16)
+    // JSC1 covers the C API only; its Objective-C bridge is main-only.
+    if idx == DARWIN-JAVASCRIPTCORE && (rx & (1 << DARWIN-LIBOBJC)) != 0 { return false }
     if darwin-sized-worker(idx, page) { continue }
     if idx == DARWIN-COREGRAPHICS { if memcmp(page + 4092, "CGV1", 4) != 0 { return false } }
     else if idx == DARWIN-CARBON { if load32(page + 12) != 7 || memcmp(page + 72, "EVT1", 4) != 0 { return false } }
@@ -420,7 +424,7 @@ fn darwin-select-system(port: Int, name: Int, ordinal: Int, importer: Int) -> In
     serial-write-cstr(port, name); serial-nl(port); return 0
   }
   store8(row + 8 + importer, ordinal)
-  if idx == 12 { darwin-private-bytes = max(darwin-private-bytes, DARWIN-PRIVATE-SIZE + 262144) }
+  if idx == DARWIN-JAVASCRIPTCORE { darwin-private-bytes = max(darwin-private-bytes, DARWIN-PRIVATE-SIZE + 262144) }
   if idx == DARWIN-BZIP2 { darwin-private-bytes = max(darwin-private-bytes, 0x452000) }
   if idx == DARWIN-XAR { darwin-private-bytes = 0x652000 }
   return 1

@@ -20,6 +20,16 @@ static struct {
     unsigned used;
 } s;
 
+/* Strings and roots outlive a call. Only one caller at a time may enter the
+ * moving collector or publish a handle. The engine has no native callbacks. */
+static unsigned char busy;
+static unsigned char *lock_engine(void) {
+    while (__atomic_test_and_set(&busy, __ATOMIC_ACQUIRE)) __builtin_ia32_pause();
+    return &busy;
+}
+static void unlock_engine(unsigned char **lock) { __atomic_clear(*lock, __ATOMIC_RELEASE); }
+#define HOLD_ENGINE() unsigned char *guard __attribute__((cleanup(unlock_engine))) = lock_engine()
+
 static bool live(JSContext *ctx) { return ctx && ctx == s.ctx; }
 
 static bool in_slots(const void *ptr, const void *base, unsigned n, size_t stride) {
@@ -33,6 +43,7 @@ static bool string_live(String *str) {
 
 String *bridge_string(const char *utf8, size_t byte_length) {
     if (!utf8 || byte_length >= STRING_BYTES) return NULL;
+    HOLD_ENGINE();
     for (unsigned i = 0; i < STRING_SLOTS; ++i) {
         String *str = &s.strings[i];
         if (str->size) continue;
@@ -52,6 +63,7 @@ String *JSStringCreateWithUTF8CString(const char *text) {
 }
 
 void JSStringRelease(String *str) {
+    HOLD_ENGINE();
     if (string_live(str)) str->size = 0;
 }
 
@@ -62,6 +74,7 @@ static JSGCRef *root(JSContext *ctx, JSValue value) {
 }
 
 JSContext *JSGlobalContextCreate(const void *global_class) {
+    HOLD_ENGINE();
     if (global_class || s.ctx) return NULL;
     JSContext *ctx = JS_NewContext(s.heap, sizeof(s.heap), &js_stdlib);
     if (!ctx) return NULL;
@@ -75,15 +88,18 @@ JSContext *JSGlobalContextCreate(const void *global_class) {
 }
 
 JSGCRef *bridge_undefined(JSContext *ctx) {
+    HOLD_ENGINE();
     return live(ctx) ? s.undefined : NULL;
 }
 
 bool bridge_is_undefined(JSContext *ctx, const JSGCRef *val) {
+    HOLD_ENGINE();
     return live(ctx) && in_slots(val, s.values, s.used, sizeof(*val)) &&
            JS_IsUndefined(val->val);
 }
 
 void JSGlobalContextRelease(JSContext *ctx) {
+    HOLD_ENGINE();
     if (!live(ctx)) return;
     JS_FreeContext(ctx);
     s.ctx = NULL;
@@ -97,6 +113,7 @@ static void report_exception(JSContext *ctx, JSGCRef **out) {
 
 JSGCRef *JSEvaluateScript(JSContext *ctx, String *script, const JSGCRef *this_object,
                           String *url, int line, JSGCRef **exception) {
+    HOLD_ENGINE();
     if (!live(ctx)) return NULL;
     if (s.used == VALUE_SLOTS) {
         if (exception) *exception = s.values;
@@ -121,11 +138,13 @@ JSGCRef *JSEvaluateScript(JSContext *ctx, String *script, const JSGCRef *this_ob
 }
 
 bool JSValueIsNumber(JSContext *ctx, const JSGCRef *val) {
+    HOLD_ENGINE();
     return live(ctx) && in_slots(val, s.values, s.used, sizeof(*val)) &&
            JS_IsNumber(ctx, val->val);
 }
 
 double JSValueToNumber(JSContext *ctx, const JSGCRef *val, JSGCRef **exception) {
+    HOLD_ENGINE();
     if (!live(ctx)) return __builtin_nan("");
     double result;
     if (!in_slots(val, s.values, s.used, sizeof(*val)))

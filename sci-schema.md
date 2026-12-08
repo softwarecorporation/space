@@ -654,7 +654,10 @@ least two pages, and its full RX size at offset 4088. Two independent decoders
 share its existing 4 MiB workspace. Kind 37 uses the same size contract with
 `XAR1` at offset 4092. Its two read-only archive handles share the existing
 2 MiB parser workspace but own separate file tables and borrowed strings.
-Unmarked XAR remains main-only. Other RX sets refuse the worker bind.
+Unmarked XAR remains main-only. Kind 32 uses the same size contract with
+`JSC1` at offset 4092. It permits a worker only when libobjc is absent: the C
+API serializes access to one engine context, but the Objective-C bridge does
+not serialize its wrapper objects. Other RX sets refuse the worker bind.
 The executable and its validated bundled framework share this test, including
 providers mapped as re-exports without an import ordinal. A successful
 bind adds a separate 64 KiB RW/NX user stack immediately below the queue

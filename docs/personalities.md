@@ -206,9 +206,10 @@ An out-of-range index exits 127 (no Objective-C exception runtime). This
 does not implement dynamically created strings.
 
 The optional JavaScriptCore provider runs MicroQuickJS in the x86_64 guest.
-Two [SDK-linked clients](../fixtures/darwin-javascriptcore/README.md) call
-the C API and the Objective-C `JSContext` and `JSValue` methods independently.
-The latter evaluates successive literal strings against the same globals,
+[SDK-linked clients](../fixtures/darwin-javascriptcore/README.md) call the C API
+on main and on a dispatch worker. Both threads evaluate scripts against the
+same globals; the provider serializes engine calls. The Objective-C `JSContext`
+and `JSValue` bridge still runs on main only. Its client evaluates successive literal strings against the same globals,
 reads numerical results, inspects a thrown value through `context.exception`,
 clears it and resumes. The bridge counts UTF-8 bytes before copying a literal;
 it does not use its UTF-16 length as a byte count. One live context is supported;

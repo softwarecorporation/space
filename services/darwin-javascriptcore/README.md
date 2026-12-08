@@ -15,10 +15,12 @@ The contract follows the macOS 10.12 SDK headers [`JSBase.h`, `JSContextRef.h`, 
 
 | Export (Mach-O name) | Behavior |
 |---|---|
-| `_JSGlobalContextCreate`, `_JSGlobalContextRelease` | One live, single-threaded context per activation, default global class only. Globals persist across evaluations; release invalidates **all** its value handles. A subsequent create starts a fresh global object. |
+| `_JSGlobalContextCreate`, `_JSGlobalContextRelease` | One live context per activation, default global class only. Globals persist across evaluations; release invalidates **all** its value handles. A subsequent create starts a fresh global object. |
 | `_JSStringCreateWithUTF8CString`, `_JSStringRelease` | Copy a valid, NUL-terminated UTF-8 input. Eight independent string slots, up to 8,191 bytes each. Return NULL on refusal; release returns the slot. Strings are not context-owned. |
 | `_JSEvaluateScript` | Returns a rooted handle to the script completion value, including JS `undefined`. A NULL receiver selects the global object. Accepts a live object receiver and optional source URL. Nonpositive starting lines clamp to one; a starting line above one is explicitly refused. |
 | `_JSValueToNumber`, `_JSValueIsNumber` | Type testing does not coerce. Conversion calls the engine's numeric conversion, including object coercion. An exception returns NaN, not zero. A NaN without an exception is also a legitimate numeric result. |
+
+In a C-only activation, main and a dispatch worker can share the same context. Each evaluation runs to completion before the other thread can enter the engine. The caller keeps the context and strings alive until both threads finish with them. Activations that map libobjc alongside JavaScriptCore still require main-only execution.
 
 Initialize the optional exception output to NULL before an operation. On a throw, evaluation returns NULL (conversion returns NaN), and the output receives a rooted handle to the thrown JS value. Success leaves the output alone. Handles are opaque, must not be dereferenced, and must not be used after release, even if a subsequent allocation reuses the address. Passing a wrong context is not a way to recover an exception.
 

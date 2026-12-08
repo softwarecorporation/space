@@ -1,8 +1,12 @@
 ENTRY(provider_header)
 SECTIONS {
     . = 0x5000c000;
-    .header : { KEEP(*(.provider)) }
-    ASSERT(SIZEOF(.header) <= 4096, "export name or trampoline outside first page")
+    .header : {
+        KEEP(*(.provider))
+        . = 4088;
+        LONG(ADDR(.rodata) + SIZEOF(.rodata) - ADDR(.header))
+        LONG(0x3143534a) /* JSC1: serialized C context */
+    }
     . = ALIGN(4096);
     .text : { *(.text .text.*) }
     .rodata (READONLY) : { *(.rodata .rodata.*) KEEP(*(.license)) . = ALIGN(4096); }
