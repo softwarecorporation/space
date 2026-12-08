@@ -933,8 +933,11 @@ Block ownership helpers, and waiting for work on an empty queue terminate the
 activation when no worker has started. There is no worker pool or AppKit event-loop integration.
 
 The default global queue (priority and flags both zero) runs on a second CPL3
-stack in the same domain when the selected providers are libSystem and,
-optionally, worker-capable libobjc. IRQ0 can switch
+stack in the same domain with libSystem alone or with worker-capable libobjc.
+The latter can also select the worker-capable Objective-C unwinder. A compiled
+[SDK client](../fixtures/darwin-objc-catch/worker.m) catches different objects
+on both stacks and rethrows on main while the worker's catch is still active.
+IRQ0 can switch
 contexts while main is in ordinary guest code. An idle worker parks, and a
 pending wake survives a submission racing with park. Each context has its
 own errno and floating-point state. The [SDK worker client](../fixtures/darwin-dispatch-worker/)

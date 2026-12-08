@@ -104,6 +104,11 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
         if darwin-queue-page == 0 { return 0 }
         let rx = load64(darwin-app-path + 4088)
         if rx != 1 {
+          if (rx & (1 << DARWIN-UNWIND)) != 0 {
+            let engine = load64(darwin-provider-rows + DARWIN-UNWIND * 16)
+            if memcmp(engine + 4092, "UNW2", 4) != 0 || memcmp(engine + 4084, "EHW1", 4) != 0 { return 0 }
+            rx = rx ^ (1 << DARWIN-UNWIND)
+          }
           if rx != (1 | (1 << DARWIN-LIBOBJC)) { return 0 }
           let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
           if (load32(objc + 4092) & DARWIN-OBJC-WORKER) == 0 { return 0 }

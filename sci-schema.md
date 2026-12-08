@@ -630,7 +630,8 @@ header. Earlier main-only providers keep their eight pending Block references
 in the cleared stack tail at `0x6000ffa0`. The `GCD2` tag at header offset
 4092 selects a cleared private RW/NX page at `0x61010000` for both eight-slot
 queues and the worker's errno. Binding `_dispatch_get_global_queue` requires
-this version. The only additional RX provider allowed is bit-14 libobjc.
+this version. Bit-14 libobjc is optional; when present it can also use a
+kind-44 unwinder marked both `UNW2` and `EHW1`. Other RX sets refuse the bind.
 The executable and its validated bundled framework share this test, including
 providers mapped as re-exports without an import ordinal. A successful
 bind adds a separate 64 KiB RW/NX user stack immediately below the queue

@@ -525,6 +525,16 @@ if [[ -n ${LIBUNWIND_DIR:-} ]]; then
   run_linked framework-worker-mixed "$worker_app" 'darwinrun probe --space\n' "$libsystem" "44:$BUILD_DIR/unwind.bin"
   sed -n '/^space> darwinrun probe --space$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
     'space> darwinrun probe --space' 'darwin: unsupported framework fixup or import' 'space> halt')
+  catch_worker="$SPACE_DIR/fixtures/darwin-objc-catch/worker.macho"
+  run_linked worker-rethrow "$catch_worker" 'darwinrun catch\ndarwinrun catch\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin" "44:$BUILD_DIR/unwind.bin"
+  sed -n '/^space> darwinrun catch$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+    for _ in 1 2; do printf '%s\n' 'space> darwinrun catch' 'main and worker rethrew their own objects' 'darwin: process exit 0'; done
+    echo 'space> halt')
+  cp "$BUILD_DIR/unwind.bin" "$BUILD_DIR/unwind-main-only.bin"
+  dd if=/dev/zero of="$BUILD_DIR/unwind-main-only.bin" bs=1 seek=4084 count=4 conv=notrunc status=none
+  run_linked worker-rethrow-legacy "$catch_worker" 'darwinrun catch\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin" "44:$BUILD_DIR/unwind-main-only.bin"
+  sed -n '/^space> darwinrun catch$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun catch' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
   run_linked unwind-resume "$resume/resume.macho" 'darwinrun resume\ndarwinrun resume\n' "$libsystem" "44:$BUILD_DIR/unwind.bin"
   sed -n '/^space> darwinrun resume$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
     for _ in 1 2; do

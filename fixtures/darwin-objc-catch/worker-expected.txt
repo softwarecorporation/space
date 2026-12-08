@@ -1,0 +1,1 @@
+main and worker rethrew their own objects

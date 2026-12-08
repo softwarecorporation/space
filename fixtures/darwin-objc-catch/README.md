@@ -63,3 +63,45 @@ complete undefined symbols, using Mach-O spellings:
 The typed `GroupException` and `WrongException` EH records live in the executable;
 both bind their vptr to `_objc_ehtype_vtable` with a 16-byte addend. Only the `id`
 EH record is imported.
+
+## Overlapping catches on the default dispatch worker
+
+[`worker.macho`](worker.macho) is a separate x86_64 client. The rebuild command
+above also compares it byte-for-byte (SHA-256
+`a1fcb37ea16309028b3a61bd1c6972c6d64b8abdbefa8919ec67586b518bca57`).
+It allocates two distinct `NSObject` instances through the SDK's `<objc/NSObject.h>`.
+Neither object crosses a catch boundary by name or class: the test compares pointers.
+
+1. Main submits a global Block, throws its object and announces from inside its catch.
+2. Only then does the worker throw its own object. It announces from inside its catch
+   and stays there until main's outer handler has finished.
+3. Main executes `@throw;` while the worker's catch is active. Its outer `@catch (id)`
+   must receive main's original pointer. Main leaves the catch, releases its object,
+   then lets the worker rethrow.
+4. The worker's outer catch must receive the worker's original pointer. Only after
+   that catch and the worker's release does main print [worker-expected.txt](worker-expected.txt).
+
+The waits are lock-free atomic loads, not yields, syscalls or a queue pump. Inline
+dispatch or a stalled worker cannot print success. Use a host deadline; on macOS
+(Intel or Rosetta), from this directory:
+
+```sh
+python3 - <<'PY'
+from pathlib import Path
+import subprocess
+p = subprocess.run(["./worker.macho"], capture_output=True, timeout=10)
+if (p.returncode, p.stdout, p.stderr) != (0, Path("worker-expected.txt").read_bytes(), b""):
+    raise SystemExit(f"exit {p.returncode}: stdout={p.stdout!r} stderr={p.stderr!r}")
+PY
+```
+
+| Worker executable dylibs | Complete undefined symbols (Mach-O names) |
+| --- | --- |
+| libobjc | `_OBJC_CLASS_$_NSObject`, `_OBJC_EHTYPE_id`, `___objc_personality_v0`, `_objc_begin_catch`, `_objc_end_catch`, `_objc_exception_rethrow`, `_objc_exception_throw`, `_objc_msgSend` |
+| libSystem | `__NSConcreteGlobalBlock`, `__Unwind_Resume`, `_dispatch_async`, `_dispatch_get_global_queue`, `_exit`, `_puts`, `dyld_stub_binder` |
+
+There is no Foundation or CoreFoundation load command. On Space this needs the
+dispatch worker, synchronized libobjc and the EHW1 unwinder. A matching binary
+and resolved imports do not establish worker admission or a successful guest run.
+This client checks local Objective-C catches in the executable's frames, not an
+exception escaping a callback into dispatch, framework execution or Spectacle.

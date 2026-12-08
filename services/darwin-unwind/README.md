@@ -22,7 +22,7 @@ The guest loader supplies an RX mapping starting at `0x50123000`. The first page
 
 Each execution context owns one catch-chain head in guest RW/NX memory. Main keeps the existing word at `0x6000fff0`. The single GCD2 worker uses the last eight bytes of the existing queue page (offset `0xff8`, VA `0x61010ff8`), outside the worker's downward-growing stack. The loader allocates the pages and clears them on teardown; only the language runtime needs to update the heads. With `GCD2`, begin/end catch and rethrow select their word by the address returned by libSystem's `___error`, not its value. A missing export or unknown address terminates the guest. Unmarked libSystem always uses main's word and needs neither `___error` nor a queue page. No extra mapping, capability or kernel exception service is needed.
 
-The four bytes `EHW1` at header offset 4084 identify this catch-chain layout without changing the `UNW2` exports or size/tag fields. Older `UNW2` images have only one head. This marker does **not** admit worker access to libobjc, Foundation or a bundled framework.
+The four bytes `EHW1` at header offset 4084 identify this catch-chain layout without changing the `UNW2` exports or size/tag fields. With GCD2 libSystem and worker-capable libobjc, this provider can participate in a worker activation. Older `UNW2` images have only one head and cannot. The marker grants no access to Foundation or other additional providers.
 
 To check overlapping catches on x86-64 Linux after building `unwind.bin`:
 
