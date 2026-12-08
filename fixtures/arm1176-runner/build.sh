@@ -38,7 +38,7 @@ done
 flags=(-target x86_64-apple-macos10.12 -isysroot "$sdk" -I"$build/core/include" -I"$build" -std=c11 -Os
        -ffreestanding -fno-stack-protector -fno-jump-tables)
 clang-19 -target x86_64-apple-macos10.12 -c "$here/linked-traps.S" -o "$build/linked-traps.o"
-for unit in "$build/core/src/mmu.c" "$build/core/src/arm/arm_interp.c" "$here/../../services/darwin-armv6-macho.c" "$here/runner.c"; do
+for unit in "$build/core/src/mmu.c" "$build/core/src/arm/arm_interp.c" "$here/../../services/darwin-armv6-macho.c" "$here/../../services/darwin-armv6-objc1.c" "$here/runner.c"; do
     clang-19 "${flags[@]}" -c "$unit" -o "$build/$(basename "$unit" .c).o"
 done
 ld64.lld-19 -arch x86_64 -pie -dead_strip -platform_version macos 10.12 10.12 -syslibroot "$sdk" \

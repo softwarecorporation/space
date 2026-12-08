@@ -42,7 +42,6 @@ static int segment(const unsigned char *p, uint32_t n, uint32_t bytes, uint32_t 
     } else if (!(*seen & 2) || prot != 3 || !ns || flags) return 0;
     *vm_end = va+vm; if (fs) *file_end = off+fs;
     *seen |= 1u << kind; ++a->segments;
-    if (kind == 4) a->layout_supported = 0;
     uint32_t next = va;
     for (unsigned j = 0; j < ns; ++j) {
         const unsigned char *s = p+56+68*j;
@@ -66,7 +65,25 @@ static int segment(const unsigned char *p, uint32_t n, uint32_t bytes, uint32_t 
         r->prot = prot == 5 ? 1 : prot; /* never fetch cstrings or literal pointers */
         if (kind == 1 && !memcmp(s, text_name, sizeof text_name)) {
             if (*text || type != S_REGULAR || !(r->flags & S_ATTR_PURE_INSTRUCTIONS)) return 0;
-            *text = r; r->prot = 5;
+            *text = r; r->prot = 5; r->role = instructions;
+        }
+        if (kind == 1 && type == S_CSTRING_LITERALS) r->role = cstrings;
+        if (kind == 4) {
+            static const char fields[][16] = {"__class", "__meta_class", "__cls_refs", "__message_refs",
+                "__inst_meth", "__cls_meth", "__module_info", "__symbols", "__image_info"};
+            unsigned k = 0;
+            while (k < sizeof fields/sizeof fields[0] && memcmp(s,fields[k],16)) ++k;
+            r->role = (enum arm_role)(objc_class+k);
+            uint32_t expected = (r->role == objc_refs || r->role == objc_sels) ? S_LITERAL_POINTERS : S_REGULAR;
+            /* The ObjC reader consumes file-backed bytes only. Indirect tables
+             * and zero-fill have different validation and never belong here. */
+            if (type != S_REGULAR && type != S_LITERAL_POINTERS) return 0;
+            if (r->role == objc_unknown || (r->flags & ~S_ATTR_NO_DEAD_STRIP) != expected ||
+                (r->va & 3) || (r->size & 3) || r->first || r->stride) {
+                a->layout_supported = 0;
+                r->role = objc_unknown;
+            }
+            continue;
         }
         if (type == S_SYMBOL_STUBS) {
             if (prot != 5 || (r->va & 3) || (r->stride != 12 && r->stride != 16) || r->size % r->stride) return 0;
@@ -156,7 +173,7 @@ int arm_inspect(const unsigned char *f, uint32_t bytes, struct arm_image *a) {
     /* Do not enter an image relying on unprocessed local/export metadata,
      * hints, or undefined symbols with no supported reference record. */
     unsigned char referenced[arm_max_refs] = {0};
-    if (hints || (seen != 39 && seen != 47) || undefs > arm_max_refs) a->layout_supported = 0;
+    if (hints || ((seen & ~16u) != 39 && (seen & ~16u) != 47) || undefs > arm_max_refs) a->layout_supported = 0;
     if (first) {
         /* No interposition or runtime symbol lookup. Plain definitions of
          * main-image storage (including REFERENCED_DYNAMICALLY) are already
@@ -194,7 +211,10 @@ int arm_inspect(const unsigned char *f, uint32_t bytes, struct arm_image *a) {
         unsigned j=0;
         for (; j<a->sections; ++j) {
             const struct arm_section *s = &a->section[j];
-            if (s->prot == 3 && (s->flags & SECTION_TYPE) == S_REGULAR && addr >= s->va && fits(addr-s->va,4,s->size)) break;
+            if (s->prot == 3 && (s->flags & SECTION_TYPE) == S_REGULAR && addr >= s->va && fits(addr-s->va,4,s->size)) {
+                if (s->role >= objc_class) a->layout_supported = 0;
+                break;
+            }
         }
         if (j == a->sections) return 0;
         for (unsigned k=ni; k<a->refs; ++k) if (a->ref[k].va == addr) return 0;

@@ -6,6 +6,7 @@
 #include "term-symbols.h"
 #include "mach-symbols.h"
 #include "../../services/darwin-armv6-macho.h"
+#include "../../services/darwin-armv6-objc1.h"
 #include <mach-o/loader.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -203,6 +204,17 @@ static int map(uint32_t va, unsigned size, unsigned perm, const void *bytes, uns
     return 1;
 }
 
+static int connect_classes(const struct arm_image *plan, struct arm_objc1_links *links) {
+    if (arm_objc1_links(raw,plan,links)) return 1;
+    if (links->owner && links->missing) {
+        char line[576];
+        __builtin___sprintf_chk(line,0,sizeof line,"ARM ObjC1 class %s requires superclass %s",links->owner,links->missing);
+        puts(line);
+    }
+    puts("ARM unsupported ObjC1 class graph; no entry");
+    return 0;
+}
+
 static int load_process(unsigned size, int argc, char **argv, const char *apple, uint32_t *pc, uint32_t *sp, uint32_t *init) {
     static struct arm_image plan;
     if (!arm_inspect(raw, size, &plan)) { puts("ARM invalid dynamic image"); return 2; }
@@ -236,10 +248,20 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     if (missing_library || !plan.layout_supported || !plan.refs) {
         puts("ARM unsupported image profile; no entry"); return 2;
     }
+    static struct arm_objc1_links links;
+    int objc = 0, runtime = 0;
+    for (unsigned j=0;j<plan.sections;++j) objc |= plan.section[j].role >= objc_class;
+    for (unsigned j=0;j<plan.libraries;++j) runtime |= libs[j] == libobjc;
+    if (objc && !runtime) { puts("ARM missing ObjC1 runtime; no entry"); return 2; }
+    if (objc && !connect_classes(&plan,&links)) return 2;
     unsigned used = 0, pointers = 0;
     for (unsigned j=0; j<plan.sections; ++j) {
         const struct arm_section *s = &plan.section[j];
         if (!map(s->va,s->size,s->prot,(s->flags & SECTION_TYPE) == S_ZEROFILL ? NULL : raw+s->offset,&used)) return 2;
+    }
+    if (objc) {
+        for (unsigned i=0;i<links.count;++i) write32(NULL,links.patch[i].slot,links.patch[i].value);
+        for (unsigned i=0;i<plan.sections;++i) if (plan.section[i].role>=objc_class) regions[i].perm=rd;
     }
     if (needed[normal_exit] || needed[register_exit]) {
         if (!map(ARM_TERM_CODE,sizeof term_code,rd|ex,term_code,&used) ||
@@ -314,10 +336,12 @@ int main(int argc, char **argv, char **env, char **apple) {
     call.budget = 16384;
     if (load_process(bytes, argc, argv, apple ? apple[0] : NULL, &call.pc, &sp, &init)) return 2;
 #else
-    if (argc != 2) return 2;
-    int fd = open(argv[1], O_RDONLY);
+    int inspect = argc == 3 && !strcmp(argv[1],"--inspect-objc1");
+    if (!inspect && argc != 2) return 2;
+    int fd = open(argv[inspect ? 2 : 1], O_RDONLY);
     unsigned char trailing;
     if (fd < 0 || !read_all(fd, &call.count, 4)) return 2;
+    if (inspect && call.count != MH_MAGIC) return 2;
     if (call.count == MH_MAGIC) {
         process_image = 1;
         call.budget = 16384;
@@ -328,6 +352,12 @@ int main(int argc, char **argv, char **env, char **apple) {
             if (n < 0) return 2;
             if (!n) break;
             size += n;
+        }
+        if (inspect) {
+            static struct arm_image plan;
+            static struct arm_objc1_links links;
+            if (close(fd) || !arm_inspect(raw,size,&plan) || !connect_classes(&plan,&links) || !links.count) return 2;
+            puts("ARM ObjC1 local class graph validated; inspection only"); return 0;
         }
         if (load_process(size, 1, argv+1, NULL, &call.pc, &sp, &init)) return 2;
     } else {

@@ -1309,6 +1309,13 @@ The translator exits 2
 writes through `errno+1`, reads via the independent `errno` slot, and calls
 an Objective-C method. Changing argv changes its exit status from 40 to 56.
 
+For local Objective-C 1 classes the translator connects and seals the class
+and metaclass records before entry. An [ARM guest](../fixtures/arm1176-runner/check-objc1.py)
+executes Sudoku's class-send instructions with a local subclass. Its inherited
+`+class` returns the subclass object in `r2`, the argument the historical
+`UIApplicationMain` expects. Inspection of the original identifies `Sudoku`'s
+external superclass `UIApplication`; the translator cannot supply it yet.
+
 An [optional user-mode probe](../fixtures/arm1176-runner/) runs S5LBox's
 ARM1176 interpreter in a CPL3 x86_64 process on Space. It executes four
 unchanged `ZBCell` method bodies from the Sudoku 1.0.2 release: it reads and
