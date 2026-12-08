@@ -3,6 +3,7 @@ package space.kernel
 import "darwin-linked-bind.in"
 import "darwin-bundle-dylib.in"
 import "darwin-bundle-file.in"
+import "darwin-linked-mach.in"
 import "darwin-arm.in"
 
 // One synchronous activation. The domain and its page tables are reused;
@@ -594,6 +595,11 @@ fn darwin-app-byte(va: Int) -> Int {
 
 fn darwin-app-trap(frame: Int) -> Int {
   let number = load64(frame)
+  if (number >> 24) == 1 {
+    store64(frame, darwin-linked-mach-trap(number, frame))
+    store64(frame + 64, load64(frame + 64) & -2)
+    return 0
+  }
   if number == 0x2000001 {
     store64(frame, load64(frame + 8) & 255)
     return 1
@@ -1032,7 +1038,11 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
     }
   }
   darwin-arm-source = source
-  let status = domain-enter-syscall-user(darwin-app-domain, start, darwin-dylib-load-section, sp, darwin-app-trap)
+  let status = -1
+  if mach-open(darwin-app-domain) {
+    status = domain-enter-syscall-user(darwin-app-domain, start, darwin-dylib-load-section, sp, darwin-app-trap)
+    mach-close()
+  }
   darwin-arm-source = 0
   if darwin-surface-live != 0 { darwin-surface-close() }
   domain-set-cap(darwin-app-domain, -1)
@@ -1075,7 +1085,7 @@ fn darwin-map-pages(plan: Int, pages: Int, dylib: Int) -> void {
       if prot == 5 { domain-map-user-code(darwin-app-domain, va, phys) }
       else if prot == 3 { domain-map-user-data(darwin-app-domain, va, phys) }
       else { domain-map-user-readonly(darwin-app-domain, va, phys) }
-      off = off + 4096
+      off = off + DARWIN-LINKED-PAGE-SIZE
     }
   }
 }

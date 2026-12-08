@@ -1,13 +1,13 @@
 package space.kernel
 
 import "darwin-user-attributes.in"
+import "darwin-mach-ports.in"
 
 // A fixed, synchronous Mach service binding. Only the private stack page is
 // eligible for copyin/copyout; no user-provided port name is a Space pointer.
 const MACH-STACK = 0x4F003000
 const MACH-TEXT = 0x40000000
 const MACH-SERVICE = 0x103
-const MACH-REPLY = 0x203
 var mach-domains: [Int] = [0, 0]
 var mach-stacks: [Int] = [0, 0]
 var mach-service-channel: Int = 0
@@ -15,7 +15,6 @@ var mach-demo-send: Int = -1
 var mach-demo-storage: Int = -1
 var mach-active-storage: Int = -1
 var mach-active-stack: Int = 0
-var mach-reply-name: Int = 0
 
 fn darwin-user-storage-allowed() -> Int {
   return cap-check(mach-active-storage, root-realm, cap-storage())
@@ -38,8 +37,9 @@ fn darwin-mach-rpc(frame: Int) -> Int {
   if msg == 0 { return 0x10000002 }
   if load32(msg + 8) != MACH-SERVICE || cap-check(current-cap, mach-service-channel, cap-graph()) == 0 { return 0x10000003 }
   if load32(msg) != 0x1513 || load32(msg + 16) != 0 { return 0x1000000F }
-  if mach-reply-name == 0 || load32(msg + 12) != mach-reply-name { return 0x10000009 }
-  if load64(frame + 40) != mach-reply-name { return 0x10004002 }
+  let reply = load32(msg + 12)
+  if mach-slot(reply) != MACH-FIRST-REPLY { return 0x10000009 }
+  if load64(frame + 40) != reply { return 0x10004002 }
   if load32(msg + 20) != 100 { return 0x10000002 }
   if load64(frame + 32) < 36 { return 0x10004004 }
   if mach-stack-range(load64(frame + 8), 36) == 0 { return 0x10004008 }
@@ -48,7 +48,7 @@ fn darwin-mach-rpc(frame: Int) -> Int {
   store32(msg, 0x1200)
   store32(msg + 4, 28)
   store32(msg + 8, 0)
-  store32(msg + 12, mach-reply-name)
+  store32(msg + 12, reply)
   store32(msg + 20, 200)
   store32(msg + 24, payload)
   store32(msg + 28, 0)
@@ -69,7 +69,7 @@ fn darwin-user-trap(frame: Int) -> Int {
   let result = 0
   let flags = load64(frame + 64) & -2
   if number == 0x100001A {
-    if mach-reply-name == 0 { mach-reply-name = MACH-REPLY; result = MACH-REPLY }
+    result = mach-allocate-reply(MACH-FIRST-REPLY + 1)
   } else if number == 0x100001F {
     result = darwin-mach-rpc(frame)
   } else if number == 0x20000dc {
@@ -100,15 +100,15 @@ fn darwin-mach-run(entry: Int, slot: Int, send-cap: Int, storage-cap: Int) -> In
   }
   let name = 0
   if cap-check(send-cap, mach-service-channel, cap-graph()) != 0 { name = MACH-SERVICE }
+  if !mach-open(domain) { return -1 }
   domain-set-cap(domain, send-cap)
   mach-active-storage = storage-cap
   mach-active-stack = mach-stacks[slot]
   cpu-mem-fill64(mach-active-stack, 0, 512)
-  mach-reply-name = 0
   let result = domain-enter-syscall-user(domain, entry, name, MACH-STACK + 4088, darwin-user-trap)
+  mach-close()
   domain-set-cap(domain, -1)
   mach-active-storage = -1
-  mach-reply-name = 0
   cpu-mem-fill64(mach-active-stack, 0, 512)
   mach-active-stack = 0
   return result

@@ -1,0 +1,85 @@
+package space.kernel
+
+import "darwin-mach-ports.in"
+
+const DARWIN-LINKED-PAGE-SIZE = 4096
+const MACH-NATIVE-NDR = 0x100000000 // little-endian integers, ASCII, IEEE
+var mach-linked-copy: Int = 0 // kernel-only scratch, synchronous trap
+
+// Preflight before changing a right or a single guest byte. Copies below
+// still use the normal linked image's per-page address translation.
+fn mach-linked-writable(va: Int, length: Int) -> Bool {
+  let off = 0
+  while off < length {
+    let addr = va + off
+    if (domain-page-flags(darwin-app-domain, addr) & 7) != 7 || darwin-app-byte(addr) == 0 { return false }
+    off = off + min(length - off, 4096 - (addr & 4095))
+  }
+  return true
+}
+
+// Combined legacy mach_msg only: COPY_SEND request, MAKE_SEND_ONCE reply,
+// inline MIG data, no timeouts/notification/transfer. The right used for the
+// receive must be the one named by the request. No Space channel is granted.
+fn mach-linked-rpc(frame: Int, msg: Int) -> Int {
+  let va = load64(frame + 8)
+  let size = load64(frame + 24)
+  if load64(frame + 16) != 3 || load64(frame + 48) != 0 || (size != 24 && size != 36) { return 0x10000002 }
+  if darwin-bundle-copy(load64(frame + 56) + 8, msg, 4, 1) != 4 || load32(msg) != 0 { return 0x10000002 }
+  if darwin-bundle-copy(va, msg, size, 1) != size { return 0x10000002 }
+  if load32(msg) != 0x1513 || load32(msg + 16) != 0 { return 0x1000000f }
+  let dest = mach-slot(load32(msg + 8))
+  if dest != MACH-HOST-SLOT && dest != MACH-TASK-SLOT { return 0x10000003 }
+  let reply = load32(msg + 12)
+  if mach-slot(reply) < MACH-FIRST-REPLY { return 0x10000009 }
+  if load64(frame + 40) != reply { return 0x10004002 }
+  let id = load32(msg + 20)
+  let ret = -303 // MIG_BAD_ID
+  let bytes = 36
+  if dest == MACH-HOST-SLOT && id == 202 {
+    ret = -304 // MIG_BAD_ARGUMENTS
+    if size == 24 { ret = 0; bytes = 44 }
+  }
+  if load64(frame + 32) < bytes + 8 { return 0x10004004 }
+  if !mach-linked-writable(va, bytes + 8) { return 0x10004008 }
+  if dest == MACH-TASK-SLOT && id == 3206 {
+    ret = -304
+    if size == 36 && load64(msg + 24) == MACH-NATIVE-NDR { ret = mach-drop-send(load32(msg + 32)) }
+  }
+  store32(msg, 0x1200)
+  store32(msg + 4, bytes)
+  store32(msg + 8, 0)
+  store32(msg + 12, reply)
+  store32(msg + 20, id + 100)
+  store64(msg + 24, MACH-NATIVE-NDR)
+  store32(msg + 32, ret)
+  if bytes == 44 { store64(msg + 36, DARWIN-LINKED-PAGE-SIZE) }
+  store32(msg + bytes, 0)
+  store32(msg + bytes + 4, 8)
+  if darwin-bundle-copy(va, msg, bytes + 8, 0) != bytes + 8 { return 0x10004008 }
+  return 0
+}
+
+fn darwin-linked-mach-trap(number: Int, frame: Int) -> Int {
+  if number == 0x100001c { return mach-self-name(MACH-TASK-SLOT) }
+  if number == 0x100001d { return mach-self-name(MACH-HOST-SLOT) }
+  if number == 0x100001a { return mach-allocate-reply(MACH-SLOTS) }
+  if number != 0x100001f && number != 0x100002e { return 46 } // KERN_NOT_SUPPORTED
+  if mach-owner == 0 || mach-owner != domain-current { return 5 }
+  if mach-linked-copy == 0 {
+    if heap-end - heap-next < 64 {
+      if number == 0x100001f { return 0x1000000d } // MACH_SEND_NO_BUFFER
+      return 6 // KERN_RESOURCE_SHORTAGE
+    }
+    mach-linked-copy = alloc(64)
+  }
+  if number == 0x100001f { return mach-linked-rpc(frame, mach-linked-copy) }
+  let pid = -1
+  if mach-slot(load32(frame + 8)) == MACH-TASK-SLOT { pid = darwin-launch-pid }
+  let va = load64(frame + 16)
+  if !mach-linked-writable(va, 4) { return 1 } // KERN_INVALID_ADDRESS
+  store32(mach-linked-copy, pid)
+  if darwin-bundle-copy(va, mach-linked-copy, 4, 0) != 4 { return 1 }
+  if pid < 0 { return 5 } // KERN_FAILURE
+  return 0
+}

@@ -1,0 +1,65 @@
+package space.kernel
+
+// Both CPL3 entry paths are synchronous. Only the domain inside the current
+// entry may use this table. Names are guest integers, never object addresses;
+// the issuer stops at exhaustion instead of reviving an earlier launch's name.
+var mach-owner: Int = 0
+var mach-last-name: Int = 0x10000
+const MACH-TASK-SLOT = 0
+const MACH-HOST-SLOT = 1
+const MACH-FIRST-REPLY = 2
+const MACH-SLOTS = 6
+var mach-names: [Int] = [0, 0, 0, 0, 0, 0]
+var mach-send-refs: [Int] = [0, 0]
+
+fn mach-open(domain: Int) -> Bool {
+  if domain <= 0 || domain-current != 0 || mach-owner != 0 { return false }
+  mach-owner = domain
+  return true
+}
+
+fn mach-close() -> void {
+  mach-owner = 0
+  for i in 0..MACH-SLOTS { mach-names[i] = 0 }
+  mach-send-refs[0] = 0
+  mach-send-refs[1] = 0
+}
+
+fn mach-new-name(slot: Int) -> Int {
+  if mach-last-name >= 0xfffffffe { return 0 }
+  mach-last-name = mach-last-name + 1
+  mach-names[slot] = mach-last-name
+  return mach-last-name
+}
+
+fn mach-self-name(slot: Int) -> Int {
+  if mach-owner == 0 || mach-owner != domain-current || mach-send-refs[slot] >= 65534 { return 0 }
+  if mach-names[slot] == 0 && mach-new-name(slot) == 0 { return 0 }
+  mach-send-refs[slot] = mach-send-refs[slot] + 1
+  return mach-names[slot]
+}
+
+fn mach-allocate-reply(limit: Int) -> Int {
+  if mach-owner == 0 || mach-owner != domain-current { return 0 }
+  for i in MACH-FIRST-REPLY..limit {
+    if mach-names[i] == 0 { return mach-new-name(i) }
+  }
+  return 0
+}
+
+fn mach-slot(name: Int) -> Int {
+  if name == 0 || mach-owner == 0 || mach-owner != domain-current { return -1 }
+  for i in 0..MACH-SLOTS { if mach-names[i] == name { return i } }
+  return -1
+}
+
+fn mach-drop-send(name: Int) -> Int {
+  // mach_port_deallocate accepts the null and dead sentinels in a valid task.
+  if name == 0 || name == 0xffffffff { return 0 }
+  let slot = mach-slot(name)
+  if slot < 0 { return 15 } // KERN_INVALID_NAME
+  if slot >= MACH-FIRST-REPLY { return 17 } // KERN_INVALID_RIGHT
+  mach-send-refs[slot] = mach-send-refs[slot] - 1
+  if mach-send-refs[slot] == 0 { mach-names[slot] = 0 }
+  return 0
+}
