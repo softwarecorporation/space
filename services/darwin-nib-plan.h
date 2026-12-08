@@ -1,0 +1,35 @@
+#ifndef SPACE_DARWIN_NIB_PLAN_H
+#define SPACE_DARWIN_NIB_PLAN_H
+#include "darwin-nib-window.h"
+
+/* Preflight only: no allocations, Objective-C messages or class lookup.
+ * Text is a bounded ASCII slice of the original immutable archive, NOT a C
+ * string. Keep those bytes alive until the consumer has copied the values. */
+struct nib_plan_text { unsigned off, len; };
+enum nib_plan_kind {
+    nib_custom=1, nib_menu, nib_item, nib_window_template, nib_view,
+    nib_text, nib_button_view, nib_image, nib_text_cell, nib_button_cell, nib_image_cell
+};
+enum { nib_plan_disabled=1, nib_plan_separator=2 };
+struct nib_plan_object {
+    unsigned uid, parent, kind, ordinal; /* ordinal in NSMenuItems/NSSubviews */
+    unsigned flags; int tag;
+    struct nib_rect frame;
+    struct nib_plan_text class_name, value, key, on_image, mixed_image;
+};
+enum nib_plan_link_kind { nib_outlet=1, nib_action, nib_inline_action };
+struct nib_plan_link {
+    unsigned uid, kind, source, destination; /* uid=0 only for inline action */
+    struct nib_plan_text label;
+};
+enum { nib_plan_objects=80, nib_plan_links=80 };
+struct darwin_nib_plan {
+    unsigned owner, delegate, object_count, link_count;
+    struct nib_plan_object objects[nib_plan_objects];
+    struct nib_plan_link links[nib_plan_links];
+};
+/* Under SPACE_NIB_STARTUP_PLAN. Returns 1 with the complete plan, or 0
+ * without changing out. Availability of every class, outlet write and target
+ * selector must be checked by AppKit before activating application objects. */
+int darwin_nib_startup_plan(const unsigned char *bytes, unsigned size, struct darwin_nib_plan *out);
+#endif

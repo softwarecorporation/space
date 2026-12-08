@@ -1,0 +1,73 @@
+# Startup graph preflight — not an application launch
+
+```sh
+bash fixtures/darwin-nib-plan/check.sh "$MACOSX10_12_SDK" "$SPECTACLE_RELEASE_NIB" "$KERNEL_BIN" "$LIBSYSTEM_BIN" "$out"
+```
+
+The host check writes `$out/release-rows.tsv`: one row per archived UID with
+its class or value, role, parent or connector endpoints, and **every incoming
+UID edge**. All 434 rows in Spectacle 1.2's original 17,432-byte main nib are
+reachable from `IB.objectdata`. Their roles are:
+
+| Role | Rows | What the consumer gets |
+|---|---:|---|
+| Root and owned objects | 54 | 5 custom objects, 2 menus, 35 items, 1 window template, 1 content view, 5 controls and their 5 cells. Each retains its own archive identity. |
+| Connectors | 50 | 24 outlets and 26 actions. The submenu item's inline action is a **51st link**, not another archive row. |
+| Class descriptors | 21 | Exact archived class and superclass chains validated. Not live instances. |
+| Auxiliary records | 55 | Object data (1); arrays/sets (12); localizable strings (31); named image resources (3); fonts (4); colors (4). |
+| Scalar rows | 254 | Nil (1), strings (149), editor OID integers (104). Editor OIDs are not UIDs. |
+
+The root is the archived `NSApplication` owner (2); the second `NSApplication`
+custom object (319) is **not** the root. `NSFontManager` (321),
+`SpectacleAppDelegate` (9) and `SUUpdater` (268) are separate class requirements.
+The root and status menu each have a `delegate` outlet. The delegate has 22
+other outlets, including the `accessiblityAccessDialogWindow` window template
+(archived spelling). The updater is the target of `checkForUpdates:`; the
+Preferences button's **cell** sends `openSystemPreferences:` to the delegate;
+the Quit **button** sends `terminate:` to the owner. Archive numbers here are
+observations, never dispatch constants.
+
+## AppKit handoff
+
+Build `services/darwin-nib-reader.c` with `SPACE_NIB_STARTUP_PLAN` and include
+[`darwin-nib-plan.h`](../../services/darwin-nib-plan.h). `darwin_nib_startup_plan`
+checks the keyed archive in memory, then publishes one `darwin_nib_plan`. On
+failure the output remains byte-for-byte unchanged. No class lookup, allocation,
+outlet writes, action sends, `awakeFromNib` calls or singleton decisions occur.
+
+The caller supplies disjoint, stable archive bytes and a writable plan. Text
+slices borrow the archive until copied. Object enumeration is **not** a
+construction order. Key runtime objects by UID, check each class and binding,
+then connect the graph. `parent` means the UID from the ownership map, not an
+Objective-C pointer. `ordinal` is an index for ordered menu items or subviews;
+otherwise it is `~0u`. Cell values hold the title or image resource name;
+controls hold geometry and enabled state. Preserve the connector's exact source
+UID (a cell and its control are distinct). A single implementation object may
+only stand in for multiple UIDs when the consumer has an explicit singleton
+contract. `NSOidsKeys/Values` must form a bijection over objects and connectors;
+their editor identifiers are validated but not carried into the materializer.
+
+This profile is a preflight of **startup identities and connections**, not a
+general `NSKeyedUnarchiver`. Limits are 512 keyed rows, 80 objects, 80 links,
+printable ASCII, bounded integer geometry, and the profiled class/field shapes.
+Nonempty visible-window/accessibility lists, unfamiliar classes/fields,
+bindings, parent cycles, missing/duplicate memberships and ambiguous connectors
+are refused. Style metadata (e.g. fonts, grays, hugging priorities and drag
+types) is not materialized; localization uses the archived default string.
+There is no lookup of arbitrary dynamic custom classes here: the plan reports
+their concrete names. Failure to resolve those names, valid outlet writes,
+or target selectors must still stop AppKit **before launch**. The existing
+delegate-only startup API is unchanged and rejects the release graph.
+
+## Evidence
+
+The host oracle compares every planned UID, parent, menu/view order, concrete
+custom class, title/key/image name, geometry and connector against `plistlib`.
+It repeats this after permuting every non-nil UID, reversing membership and
+connection tables, and changing class names, a frame, a title and a selector.
+Malformed copies cover ownership cycles, duplicates, unsupported reachable
+classes/fields, invalid endpoint classes, broken cell/view/submenu relations,
+and corrupt auxiliary records. They must all leave a sentinel plan untouched.
+The SDK Mach-O reads original, permuted and malformed resources inside QEMU;
+`$out/plan-serial.log` records the result. It uses libSystem only and does not
+run Spectacle, resolve `SUUpdater`, or prove `NSApplicationMain` startup.

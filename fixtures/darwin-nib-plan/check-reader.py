@@ -1,0 +1,190 @@
+"""Independent plistlib oracle for the complete Space nib materialization plan."""
+import ctypes as c
+from collections import Counter
+import hashlib
+from pathlib import Path
+import plistlib
+import re
+import sys
+
+U = plistlib.UID
+raw = Path(sys.argv[2]).read_bytes()
+assert hashlib.sha256(raw).hexdigest() == '05db1252c7787601fbeed032835166ca0a97731317f760587c3509e57efb1e5e'
+
+
+class Text(c.Structure):
+    _fields_ = [('off', c.c_uint), ('len', c.c_uint)]
+
+
+class Obj(c.Structure):
+    _fields_ = [(k, c.c_uint) for k in ('uid','parent','kind','ordinal','flags')] + [
+        ('tag', c.c_int), ('frame', c.c_int*4)] + [(k,Text) for k in ('cls','value','key','on','mixed')]
+
+
+class Link(c.Structure):
+    _fields_ = [(k, c.c_uint) for k in ('uid','kind','source','destination')] + [('label', Text)]
+
+
+class Plan(c.Structure):
+    _fields_ = [(k,c.c_uint) for k in ('owner','delegate','n','m')] + [('objects',Obj*80),('links',Link*80)]
+
+
+lib = c.CDLL(sys.argv[1]); plan = lib.darwin_nib_startup_plan
+plan.argtypes = [c.c_char_p,c.c_uint,c.POINTER(Plan)]
+classes = ['NSCustomObject','NSMenu','NSMenuItem','NSWindowTemplate','NSView','NSTextField','NSButton',
+           'NSImageView','NSTextFieldCell','NSButtonCell','NSImageCell']
+
+
+def run(blob, valid):
+    q = Plan(); c.memset(c.byref(q),0xa5,c.sizeof(q)); before = bytes(q)
+    assert bool(plan(blob,len(blob),q)) == valid
+    if not valid:
+        assert bytes(q) == before
+        return
+    # The old delegate-only startup entry must not mistake a plan for a live graph.
+    old = c.create_string_buffer(256)
+    assert not lib.darwin_nib_launch_delegate(blob,len(blob),old,256)
+    a = plistlib.loads(blob); o = a['$objects']; data = o[a['$top']['IB.objectdata'].data]
+    get = lambda d,k: o[d[k].data]
+    members = lambda d,k: [u.data for u in get(d,k)['NS.objects']]
+    text = lambda t: blob[t.off:t.off+t.len].decode('ascii')
+    def value(d,k):
+        v = get(d,k); return v['NS.string'] if isinstance(v,dict) else v
+    owner = data['NSRoot'].data; parents = dict(zip(members(data,'NSObjectsKeys'),members(data,'NSObjectsValues')))
+    parents[owner] = 0
+    assert q.owner == owner and q.n == len(parents)
+    assert {x.uid:x.parent for x in q.objects[:q.n]} == parents
+    expected = []
+    for x in q.objects[:q.n]:
+        v = o[x.uid]; cls = get(v,'$class')['$classname']; assert cls == classes[x.kind-1]
+        p = o[x.parent]; ordinal = 0xffffffff
+        if x.kind == 3: ordinal = members(p,'NSMenuItems').index(x.uid)
+        if x.kind in (6,7,8): ordinal = members(p,'NSSubviews').index(x.uid)
+        assert ordinal == x.ordinal
+        assert text(x.cls) == (value(v,'NSClassName') if x.kind==1 else value(v,'NSWindowClass') if x.kind==4 else '')
+        assert x.flags == int(v.get('NSIsDisabled',False) or not v.get('NSEnabled',True)) + 2*int(v.get('NSIsSeparator',False))
+        assert x.tag == v.get('NSTag',0)
+        if x.kind in (2,3): assert text(x.value) == value(v,'NSTitle')
+        if x.kind == 3:
+            assert text(x.key) == value(v,'NSKeyEquiv')
+            assert text(x.on) == value(get(v,'NSOnImage'),'NSResourceName')
+            assert text(x.mixed) == value(get(v,'NSMixedImage'),'NSResourceName')
+        if x.kind in (4,5,6,7,8):
+            field = 'NSWindowRect' if x.kind==4 else 'NSFrameSize' if x.kind==5 else 'NSFrame'
+            geom = list(map(int,re.findall(r'-?\d+',value(v,field))))
+            assert list(x.frame) == ([0,0]+geom if len(geom)==2 else geom)
+        if x.kind == 4: assert text(x.value) == value(v,'NSWindowTitle')
+        if x.kind in (9,10): assert text(x.value) == value(v,'NSContents')
+        if x.kind == 10: assert text(x.key) == value(v,'NSKeyEquivalent')
+        if x.kind == 11: assert text(x.value) == value(get(v,'NSContents'),'NSResourceName')
+        if 'NSAction' in v: expected.append((0,3,x.uid,v['NSTarget'].data,value(v,'NSAction')))
+    for uid in members(data,'NSConnections'):
+        v = o[uid]; outlet = get(v,'$class')['$classname']=='NSNibOutletConnector'
+        expected.append((uid,1 if outlet else 2,v['NSSource'].data,v['NSDestination'].data,value(v,'NSLabel')))
+    actual = [(l.uid,l.kind,l.source,l.destination,text(l.label)) for l in q.links[:q.m]]
+    assert sorted(actual)==sorted(expected) and q.delegate==next(d for _,k,s,d,t in expected if k==1 and s==owner and t=='delegate')
+    return q
+
+
+base = run(raw,True); assert base.n==54 and base.m==51
+a = plistlib.loads(raw); o = a['$objects']
+
+# Report the identity-bearing records, not just a count of NSDictionarys.
+# Also enumerate incoming UID edges, so a scalar/font/collection can be
+# traced to its reason for being in the archive without renderer assumptions.
+def references(v, field=''):
+    if isinstance(v,U): yield field, v.data
+    if isinstance(v,list):
+        for i,w in enumerate(v): yield from references(w,f'{field}[{i}]')
+    if isinstance(v,dict):
+        for k,w in v.items(): yield from references(w,k)
+
+incoming=[[] for _ in o]; pending=[a['$top']['IB.objectdata'].data]; seen=set()
+while pending:
+    u=pending.pop()
+    if u in seen: continue
+    seen.add(u)
+    for field,dst in references(o[u]):
+        incoming[dst].append(f'{u}.{field}'); pending.append(dst)
+assert len(seen)==len(o)==434
+owned={x.uid:x for x in base.objects[:base.n]}; connectors={x.uid:x for x in base.links[:base.m] if x.uid}
+counts=Counter(); report=['uid\trole\tclass_or_value\tparent_or_endpoints\treferenced_by']
+for u,v in enumerate(o):
+    info=''; label=o[v['$class'].data]['$classname'] if isinstance(v,dict) and '$class' in v else repr(v)
+    if u in owned:
+        role='instance'; info=str(owned[u].parent)
+        if 'NSClassName' in v: label+='('+o[v['NSClassName'].data]+')'
+    elif u in connectors:
+        l=connectors[u]; role='connector'; info=f'{l.source} {o[v["NSLabel"].data]} -> {l.destination}'
+    elif isinstance(v,dict) and '$classname' in v: role='descriptor'; label=' / '.join(v['$classes'])
+    elif u==0: role='nil'
+    elif isinstance(v,str): role='string'
+    elif isinstance(v,int): role='OID value'
+    else: role='metadata'
+    counts[role]+=1; report.append(f'{u}\t{role}\t{label}\t{info}\t{", ".join(incoming[u])}')
+assert counts=={'instance':54,'connector':50,'descriptor':21,'nil':1,'string':149,'OID value':104,'metadata':55}
+if len(sys.argv)>4: Path(sys.argv[4]).write_text('\n'.join(report)+'\n')
+
+# Change ownership enumeration, visual order, names and selectors; then permute
+# every non-null UID (including the IB.objectdata entry point and descriptors).
+for k in (318,324,325,326,19,46,153,7): o[k]['NS.objects'].reverse()
+o[10]='RenamedController'; o[269]='AlternateUpdater'; o[270]='fetchUpdates:'; o[196]['NS.string']='Close This Window'
+o[155]='{{12, 311}, {412, 19}}'
+def remap(v):
+    if isinstance(v,U): return U(len(o)-v.data) if v.data else v
+    if isinstance(v,list): return list(map(remap,v))
+    if isinstance(v,dict): return {k:remap(w) for k,w in v.items()}
+    return v
+a['$top']=remap(a['$top']); a['$objects']=[o[0],*map(remap,reversed(o[1:]))]
+permuted=plistlib.dumps(a,fmt=plistlib.FMT_BINARY); alt=run(permuted,True)
+assert alt.owner != base.owner and alt.delegate != base.delegate
+
+# A different graph size: one additional delegate-owned outlet requirement,
+# with its object parented to File's Owner, and matching editor identities.
+a=plistlib.loads(raw); o=a['$objects']; n=len(o)
+o.extend([{'$class':o[9]['$class'],'NSClassName':U(n+1)}, 'PreferencesController',
+          {'$class':o[8]['$class'],'NSSource':U(9),'NSLabel':U(n+3),'NSDestination':U(n)},
+          'preferencesController', 310, 412])
+o[318]['NS.objects'].append(U(n)); o[324]['NS.objects'].append(U(2)); o[7]['NS.objects'].append(U(n+2))
+o[325]['NS.objects'].extend([U(n),U(n+2)]); o[326]['NS.objects'].extend([U(n+4),U(n+5)])
+larger=run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),True); assert larger.n==55 and larger.m==52
+
+bad = {
+    'missing parent': lambda o: o[324]['NS.objects'].pop(),
+    'cycle': lambda o: o[324]['NS.objects'].__setitem__(2,U(9)),
+    'duplicate ownership': lambda o: o[318]['NS.objects'].__setitem__(1,U(319)),
+    'absent connector': lambda o: o[7]['NS.objects'].pop(),
+    'duplicate connector': lambda o: o[7]['NS.objects'].__setitem__(1,U(8)),
+    'duplicate OID': lambda o: o.__setitem__(430,1),
+    'bad membership': lambda o: o[46]['NS.objects'].__setitem__(0,U(32)),
+    'missing member': lambda o: o[19]['NS.objects'].pop(),
+    'wrong submenu target': lambda o: o[38].update(NSTarget=U(14)),
+    'missing inline action': lambda o: o[38].pop('NSAction'),
+    'wrong parent': lambda o: o[193].update(NSSuperview=U(199)),
+    'wrong cell': lambda o: o[182].update(NSCell=U(195)),
+    'wrong content': lambda o: o[147].update(NSWindowView=U(199)),
+    'unknown reachable descriptor': lambda o: o[192].update({'$classname':'NSPopUpButton'}),
+    'unsupported well-formed required class': lambda o: o[192].update({
+        '$classname':'NSPopUpButton','$classes':['NSPopUpButton','NSButton','NSControl','NSView','NSResponder','NSObject']}),
+    'invalid superclass': lambda o: o[191]['$classes'].__setitem__(1,'NSUnknown'),
+    'out-of-range UID': lambda o: o[267].update(NSDestination=U(9999)),
+    'inert action target': lambda o: o[267].update(NSDestination=U(205)),
+    'two actions on button and cell': lambda o: o[309].update(NSSource=U(182)),
+    'duplicate outlet': lambda o: o[222].update(NSLabel=o[146]['NSLabel']),
+    'malformed action': lambda o: o.__setitem__(270,'not an action'),
+    'unhandled required field': lambda o: o[182].update(NSBinding=U(9)),
+    'unsupported visibility': lambda o: o[5]['NS.objects'].append(U(147)),
+    'unsupported accessibility': lambda o: o[431]['NS.objects'].append(U(8)),
+    'non-string drag type': lambda o: o[200]['NS.objects'].append(U(2)),
+    'color cycle': lambda o: o[164].update(NSColor=U(164)),
+    'unknown image resource type': lambda o: o[210].update(NSClassName=U(149)),
+    'malformed frame': lambda o: o.__setitem__(155,'{{0,0},{2,-1}}'),
+    'extra detached row': lambda o: o.append('detached'),
+}
+for desc, fn in bad.items():
+    a=plistlib.loads(raw); fn(a['$objects']); b=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+    try: run(b,False)
+    except AssertionError as e: raise AssertionError(desc) from e
+    if desc=='wrong cell' and len(sys.argv)>3: (Path(sys.argv[3])/'Invalid.nib').write_bytes(b)
+if len(sys.argv)>3: (Path(sys.argv[3])/'Permuted.nib').write_bytes(permuted)
+print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib in original and permuted graphs; {len(bad)} refusals left output untouched')
