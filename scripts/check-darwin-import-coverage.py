@@ -43,8 +43,9 @@ def uleb(value):
 
 def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
           weak_nlist=False, symbol_flags=0, unresolved=False, weak_then_strong=False,
-          dylib=False, bad_addend=0, missing_done=False, locals=0):
+          dylib=False, bad_addend=0, missing_done=False, locals=0, absolute=None):
     base = 0 if dylib else VA
+    slots = n + (absolute is not None)
     data_segment = bytes([0x71 if dylib else 0x72])
     commands = bytearray(32)
     count = 0
@@ -68,8 +69,8 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
         pack('<I', plan, 288 + 4*i, 3 if i == 1 else 1)
         if i == 1:
             pack('<I', commands, at + 64, 1)
-            pack('<QQ', commands, at + 72 + 32, base + PAGE, n * 8)
-            pack('<I', commands, at + 72 + 64, 6)  # nonlazy indirect pointers
+            pack('<QQ', commands, at + 72 + 32, base + PAGE, slots * 8)
+            pack('<I', commands, at + 72 + 64, absolute[0] if absolute else 6)
     for i in range(min(n, 204)):
         at = cmd(12, 32)
         pack('<I', commands, at + 8, 24)
@@ -121,9 +122,11 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
     pack('<4I', image, sym + 8, append(entries), locals + n, append(strings), len(strings))
     pack('<6I', image, dysym + 8, 0, locals, locals, 0, locals, n)
     indices = list(range(locals, locals + n))
+    if absolute is not None:
+        indices.append(0x40000000)  # INDIRECT_SYMBOL_ABS, no nlist or bind action
     if swap:
         indices[63], indices[64] = indices[64], indices[63]
-    pack('<II', image, dysym + 56, append(struct.pack(f'<{n}I', *indices)), n)
+    pack('<II', image, dysym + 56, append(struct.pack(f'<{slots}I', *indices)), slots)
 
     data = C.create_string_buffer(bytes(image))
     pack('<QQ', plan, 16, C.addressof(data) + info, C.addressof(data) + sym)
@@ -132,6 +135,8 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
     assert phys + len(frames) <= 2**32
     pages = (C.c_uint64 * 3)(phys, phys + PAGE, phys + 2*PAGE)
     frames[:] = b'\xa5' * len(frames)
+    if absolute is not None:
+        pack('<Q', frames, PAGE + n*8, absolute[1])
     if hole is not None:
         pack('<Q', frames, PAGE + hole*8, stub(hole, dylib))
     rc = bind(C.addressof(data), len(image), C.addressof(plan), C.addressof(pages),
@@ -155,8 +160,12 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
         expected[1::2] = [EMPTY] * (n // 2)
     actual = struct.unpack_from(f'<{n}Q', frames, PAGE)
     assert tuple(expected) == actual, (reason, n, next(i for i in range(n) if actual[i] != expected[i]))
-    assert frames[:PAGE] == b'\xa5' * PAGE and frames[PAGE+n*8:] == b'\xa5' * (2*PAGE-n*8)
+    assert frames[:PAGE] == b'\xa5' * PAGE and frames[PAGE+slots*8:] == b'\xa5' * (2*PAGE-slots*8)
     refused = preflight or last_unbound or hole is not None or swap or missing_done
+    if absolute is not None:
+        assert struct.unpack_from('<Q', frames, PAGE+n*8)[0] == absolute[1]
+        refused = refused or absolute != (6, 0)
+        reason = f'absolute pointer {absolute}'
     assert rc == (-8 if refused else 0), (reason, n, rc)
     print(f'{"dylib" if dylib else "executable"}, {n} imports: {"refused" if refused else "accepted"}: {reason}; '
           f'{sum(x != EMPTY for x in actual)}/{n} slots match guest stubs; guards intact')
@@ -229,6 +238,8 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
     bind.argtypes, bind.restype = [C.c_int64] * 5, C.c_int64
     seen = (C.c_ubyte * 514)(*([0xda] * 514))  # reused, not cleared by the caller
     for dylib in (False, True):
+        for absolute in ((6, 0), (6, VA), (7, 0)):
+            check(bind, frames, seen, 2, dylib=dylib, absolute=absolute)
         for n in (32, 33, 64, 204, 256, 257, 512, 513):
             check(bind, frames, seen, n, dylib=dylib)
         check(bind, frames, seen, 266, locals=4100, dylib=dylib)

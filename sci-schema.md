@@ -302,6 +302,9 @@ libSystem's SDK re-export. Unwinding needs neither a writable library page
 nor a Space service. For a fixed-base executable, a nonlazy `INDIRECT_SYMBOL_LOCAL`
 slot can point to its own personality routine: the target must lie in an image
 segment other than `__LINKEDIT`. The slot does not resolve an external name.
+In both executable and framework nonlazy pointer tables, `INDIRECT_SYMBOL_ABS`
+can mark a null slot. It remains zero, contributes no import, and does not
+satisfy coverage for any named symbol. Lazy slots cannot use this exception.
 
 `UNW2` also contains the guest Objective-C exception routines. Only a libobjc
 ordinal can select those directory entries, and only with the bit-12 matcher
