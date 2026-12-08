@@ -352,3 +352,239 @@ int darwin_nib_control(const unsigned char *bytes, unsigned size, unsigned index
     *owner = root_uid;
     return 1;
 }
+
+/* A client inspecting a selected command can opt into the menu projection.
+ * Never use a partial projection as the NSApplicationMain launch preflight. */
+#if defined(SPACE_NIB_MENU_PROJECTION) || defined(SPACE_NIB_WINDOW_PROJECTION)
+static int nib_text_copy(struct nib_span text, char *out, unsigned cap)
+{
+    if (text.n >= cap) return 0;
+    for (unsigned i = 0; i < text.n; ++i) {
+        if (text.p[i] < 32 || text.p[i] >= 127) return 0;
+        out[i] = (char)text.p[i];
+    }
+    out[text.n] = 0;
+    return 1;
+}
+#endif
+
+#ifdef SPACE_NIB_MENU_PROJECTION
+#include "darwin-nib-menu.h"
+
+static int nib_title(struct nib_reader *r, unsigned obj, char *out, unsigned cap)
+{
+    unsigned title = nib_resolve(r, nib_field(r, obj, "NSTitle"));
+    struct nib_span text;
+    if (!nib_span(r, title, 5, &text) &&
+        (!nib_class(r, nib_descriptor(r, title), "NSLocalizableString", "NSString") ||
+         !nib_span(r, nib_field(r, title, "NS.string"), 5, &text))) return 0;
+    return nib_text_copy(text, out, cap);
+}
+
+int darwin_nib_menu_command(const unsigned char *bytes, unsigned size, const char *outlet,
+                            const char *action, struct darwin_menu_command *out)
+{
+    struct nib_reader r;
+    struct nib_span links, rows;
+    unsigned owner, menu = 0, selected = 0, target = 0, index = 0;
+    char name[256];
+    if (!out || !outlet || !action || !nib_connections(bytes, size, &r, &owner, &links, 1)) return 0;
+    unsigned delegate = darwin_nib_delegate_object(bytes, size, name, sizeof name);
+    if (!delegate || delegate == owner) return 0;
+    for (unsigned j = 0; j < links.n; ++j) {
+        unsigned c = nib_resolve(&r, nib_ref(&r, links, j));
+        if (!nib_class(&r, nib_descriptor(&r, c), "NSNibOutletConnector", "NSNibConnector") ||
+            nib_uid(&r, nib_field(&r, c, "NSSource")) != delegate ||
+            !nib_string(&r, nib_resolve(&r, nib_field(&r, c, "NSLabel")), outlet)) continue;
+        if (menu) return 0;
+        menu = nib_uid(&r, nib_field(&r, c, "NSDestination"));
+    }
+    unsigned m = nib_ref(&r, r.objects, menu);
+    if (!menu || !nib_class(&r, nib_descriptor(&r, m), "NSMenu", 0)) return 0;
+    unsigned array = nib_resolve(&r, nib_field(&r, m, "NSMenuItems")), desc = nib_descriptor(&r, array);
+    if ((!nib_class(&r, desc, "NSArray", 0) && !nib_class(&r, desc, "NSMutableArray", "NSArray")) ||
+        !nib_span(&r, nib_field(&r, array, "NS.objects"), 10, &rows) || rows.n > 64) return 0;
+    unsigned members[64];
+    for (unsigned i = 0; i < rows.n; ++i) {
+        members[i] = nib_uid(&r, nib_ref(&r, rows, i));
+        unsigned item = nib_ref(&r, r.objects, members[i]);
+        if (!nib_class(&r, nib_descriptor(&r, item), "NSMenuItem", 0) ||
+            nib_uid(&r, nib_field(&r, item, "NSMenu")) != menu) return 0;
+        for (unsigned k = 0; k < i; ++k) if (members[k] == members[i]) return 0;
+    }
+    struct nib_span label = {0,0};
+    unsigned char connected[64] = {0};
+    for (unsigned j = 0; j < links.n; ++j) {
+        unsigned c = nib_resolve(&r, nib_ref(&r, links, j));
+        if (!nib_class(&r, nib_descriptor(&r, c), "NSNibControlConnector", "NSNibConnector")) continue;
+        unsigned src = nib_uid(&r, nib_field(&r, c, "NSSource"));
+        unsigned i = 0;
+        while (i < rows.n && members[i] != src) ++i;
+        if (i == rows.n) continue; /* e.g. a window button with the same action */
+        if (connected[i]++) return 0; /* one target/action pair per menu item */
+        struct nib_span sel;
+        if (!nib_span(&r, nib_resolve(&r, nib_field(&r, c, "NSLabel")), 5, &sel) || !nib_selector(sel)) return 0;
+        if (!nib_equal(sel, action)) continue;
+        if (selected) return 0;
+        selected = src;
+        index = i;
+        target = nib_uid(&r, nib_field(&r, c, "NSDestination"));
+        label = sel;
+    }
+    if (!selected || (target != owner && target != delegate)) return 0;
+    unsigned item = nib_ref(&r, r.objects, selected);
+    struct nib_span key, fields;
+    if (!nib_span(&r, item, 13, &fields)) return 0;
+    for (unsigned j = 0; j < fields.n; ++j) {
+        struct nib_span k;
+        if (!nib_span(&r, nib_ref(&r, fields, j), 5, &k)) return 0;
+        /* Visual metadata has no effect on programmatic action dispatch.
+         * Don't project disabled items, separators, submenu owners or inline actions. */
+        if (!nib_equal(k,"$class") && !nib_equal(k,"NSMenu") && !nib_equal(k,"NSTitle") &&
+            !nib_equal(k,"NSKeyEquiv") && !nib_equal(k,"NSTag") && !nib_equal(k,"NSMnemonicLoc") &&
+            !nib_equal(k,"NSOnImage") && !nib_equal(k,"NSMixedImage")) return 0;
+    }
+    if (!nib_title(&r, m, out->menu_title, sizeof out->menu_title) ||
+        !nib_title(&r, item, out->item_title, sizeof out->item_title) ||
+        !nib_span(&r, nib_resolve(&r, nib_field(&r, item, "NSKeyEquiv")), 5, &key) ||
+        !nib_text_copy(key, out->key, sizeof out->key) || !nib_text_copy(label, out->action, sizeof out->action)) return 0;
+    out->owner = owner; out->delegate = delegate; out->menu = menu; out->item = selected;
+    out->target = target; out->source_index = index; out->source_count = rows.n;
+    return 1;
+}
+#endif
+
+#ifdef SPACE_NIB_WINDOW_PROJECTION
+#include "darwin-nib-window.h"
+
+static unsigned instance_uid(struct nib_reader *r, unsigned obj, const char *field)
+{
+    return nib_uid(r, nib_field(r, obj, field));
+}
+
+static unsigned instance_ref(struct nib_reader *r, unsigned obj, const char *field)
+{
+    return nib_resolve(r, nib_field(r, obj, field));
+}
+
+/* Scan a bounded integer rect or size in NSArchiver's printed geometry.
+ * Reject truncation, trailing bytes, fractions and negative extents. */
+static int nib_geometry(struct nib_reader *r, unsigned ref, int size_only, struct nib_rect *rect)
+{
+    struct nib_span s;
+    if (!nib_span(r, ref, 5, &s)) return 0;
+    const char *pattern = size_only ? "{#, #}" : "{{#, #}, {#, #}}";
+    int n[4] = {0,0,0,0};
+    unsigned slot = size_only ? 2 : 0, i = 0;
+    for (; *pattern; ++pattern) {
+        if (*pattern == ' ') { while (i < s.n && s.p[i] == ' ') ++i; continue; }
+        if (*pattern != '#') { if (i == s.n || s.p[i++] != (unsigned char)*pattern) return 0; continue; }
+        int neg = i < s.n && s.p[i] == '-';
+        if (neg) ++i;
+        unsigned start = i;
+        while (i < s.n && s.p[i] >= '0' && s.p[i] <= '9') {
+            n[slot] = 10*n[slot] + s.p[i++] - '0';
+            if (n[slot] > 32767) return 0;
+        }
+        if (start == i || (neg && slot >= 2)) return 0;
+        if (neg) n[slot] = -n[slot];
+        ++slot;
+    }
+    *rect = (struct nib_rect){n[0], n[1], n[2], n[3]};
+    return i == s.n && rect->w && rect->h;
+}
+
+static int window_chain(struct nib_reader *r, unsigned obj, const char *name,
+                        const char *p1, const char *p2, const char *p3)
+{
+    unsigned d = nib_descriptor(r, obj);
+    struct nib_span a;
+    const char *chain[] = {name, p1, p2, p3};
+    unsigned n = p3 ? 4 : p2 ? 3 : 2;
+    if (!nib_string(r, nib_field(r, d, "$classname"), name) ||
+        !nib_span(r, nib_field(r, d, "$classes"), 10, &a) || a.n != n+1) return 0;
+    for (unsigned j = 0; j < n; ++j) if (!nib_string(r, nib_ref(r,a,j), chain[j])) return 0;
+    return nib_string(r, nib_ref(r,a,n), "NSObject");
+}
+
+static int control_row(struct nib_reader *r, struct nib_control *c, unsigned parent)
+{
+    unsigned obj = nib_ref(r, r->objects, c->uid);
+    c->cell = instance_uid(r, obj, "NSCell");
+    unsigned cell = nib_ref(r, r->objects, c->cell);
+    unsigned value = instance_ref(r, cell, "NSContents");
+    struct nib_span text;
+    if (instance_uid(r,obj,"NSSuperview") != parent || instance_uid(r,obj,"NSNextResponder") != parent ||
+        nib_field(r,obj,"NSSubviews") != NIB_BAD || !nib_geometry(r, instance_ref(r,obj,"NSFrame"), 0, &c->frame)) return 0;
+    unsigned enabled = nib_field(r,obj,"NSEnabled");
+    if (enabled == NIB_BAD || r->bytes[nib_offset(r,enabled)] != 9) return 0;
+    if (window_chain(r,obj,"NSImageView","NSControl","NSView","NSResponder")) {
+        c->kind = nib_image_view;
+        if (!window_chain(r,cell,"NSImageCell","NSCell",0,0) ||
+            !nib_class(r,nib_descriptor(r,value),"NSCustomResource",0) ||
+            !nib_string(r,instance_ref(r,value,"NSClassName"),"NSImage") ||
+            !nib_span(r,instance_ref(r,value,"NSResourceName"),5,&text) || !text.n) return 0;
+    } else {
+        if (window_chain(r,obj,"NSButton","NSControl","NSView","NSResponder")) c->kind = nib_button;
+        else if (window_chain(r,obj,"NSTextField","NSControl","NSView","NSResponder")) c->kind = nib_text_field;
+        else return 0;
+        if (!window_chain(r,cell,c->kind == nib_button ? "NSButtonCell" : "NSTextFieldCell","NSActionCell","NSCell",0) ||
+            instance_uid(r,cell,"NSControlView") != c->uid) return 0;
+        if (!nib_span(r,value,5,&text) && (!nib_class(r,nib_descriptor(r,value),"NSLocalizableString","NSString") ||
+            !nib_span(r,nib_field(r,value,"NS.string"),5,&text))) return 0;
+    }
+    c->target = 0; c->action[0] = 0;
+    return nib_text_copy(text,c->value,sizeof c->value);
+}
+
+int darwin_nib_window(const unsigned char *bytes, unsigned size, const char *outlet, struct nib_window *out)
+{
+    struct nib_reader r;
+    struct nib_span links, rows, title;
+    char delegate_name[256];
+    if (!out || !outlet || !nib_connections(bytes,size,&r,&out->owner,&links,1) ||
+        !(out->delegate = darwin_nib_delegate_object(bytes,size,delegate_name,sizeof delegate_name)) ||
+        out->owner == out->delegate) return 0;
+    out->window = 0;
+    for (unsigned i=0; i<links.n; ++i) {
+        unsigned c = nib_resolve(&r,nib_ref(&r,links,i));
+        if (!nib_class(&r,nib_descriptor(&r,c),"NSNibOutletConnector","NSNibConnector") ||
+            instance_uid(&r,c,"NSSource") != out->delegate || !nib_string(&r,instance_ref(&r,c,"NSLabel"),outlet)) continue;
+        if (out->window) return 0;
+        out->window = instance_uid(&r,c,"NSDestination");
+    }
+    unsigned w = nib_ref(&r,r.objects,out->window);
+    if (!nib_class(&r,nib_descriptor(&r,w),"NSWindowTemplate",0) ||
+        !nib_string(&r,instance_ref(&r,w,"NSWindowClass"),"NSWindow") ||
+        !nib_geometry(&r,instance_ref(&r,w,"NSWindowRect"),0,&out->frame) ||
+        !nib_span(&r,instance_ref(&r,w,"NSWindowTitle"),5,&title) || !nib_text_copy(title,out->title,sizeof out->title)) return 0;
+    out->content = instance_uid(&r,w,"NSWindowView");
+    unsigned view = nib_ref(&r,r.objects,out->content);
+    unsigned array = instance_ref(&r,view,"NSSubviews"), desc = nib_descriptor(&r,array);
+    if (!nib_class(&r,nib_descriptor(&r,view),"NSView","NSResponder") ||
+        !nib_geometry(&r,instance_ref(&r,view,"NSFrameSize"),1,&out->bounds) ||
+        !(nib_class(&r,desc,"NSArray",0) || nib_class(&r,desc,"NSMutableArray","NSArray")) ||
+        !nib_span(&r,nib_field(&r,array,"NS.objects"),10,&rows) || rows.n > nib_window_children) return 0;
+    out->count = rows.n;
+    for (unsigned i=0; i<rows.n; ++i) {
+        struct nib_control *c = &out->controls[i];
+        c->uid = nib_uid(&r,nib_ref(&r,rows,i));
+        if (!control_row(&r,c,out->content)) return 0;
+        for (unsigned j=0; j<i; ++j) if (out->controls[j].uid == c->uid || out->controls[j].cell == c->cell) return 0;
+    }
+    for (unsigned i=0; i<links.n; ++i) {
+        unsigned link = nib_resolve(&r,nib_ref(&r,links,i)), src = instance_uid(&r,link,"NSSource");
+        for (unsigned j=0; j<out->count; ++j) {
+            struct nib_control *c = &out->controls[j];
+            if (src != c->uid && src != c->cell) continue;
+            struct nib_span action;
+            if (c->kind != nib_button || c->target || !nib_class(&r,nib_descriptor(&r,link),"NSNibControlConnector","NSNibConnector") ||
+                !nib_span(&r,instance_ref(&r,link,"NSLabel"),5,&action) || !nib_selector(action) ||
+                !nib_text_copy(action,c->action,sizeof c->action)) return 0;
+            c->target = instance_uid(&r,link,"NSDestination");
+            if (c->target != out->owner && c->target != out->delegate) return 0;
+        }
+    }
+    return 1;
+}
+#endif

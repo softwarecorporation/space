@@ -4,6 +4,7 @@
 #include "darwin-libsystem-lookup.h"
 #pragma clang attribute pop
 #include "darwin-launch-slot.h"
+#include "darwin-nib-window.h"
 
 /* The immediate controller forwards to the selected current-application store.
  * Its accessor owns no values and doesn't acquire a preferences service. */
@@ -384,8 +385,7 @@ const void *app_ownership(const void *self, const char *cmd)
     return send_super(super, cmd);
 }
 
-/* Release the archive buffer before calling user code on the 64 KiB stack. */
-static __attribute__((noinline)) void read_launch_delegate(char delegate_name[256])
+static unsigned read_main_archive(unsigned char bytes[launch_file_limit])
 {
     int (*exe_path)(char *, uint32_t *) = LIBC(_NSGetExecutablePath);
     char path[1024], nib[256];
@@ -399,7 +399,6 @@ static __attribute__((noinline)) void read_launch_delegate(char delegate_name[25
         (sizeof suffix - 1), sizeof suffix - 1}, suffix)) appkit_unsupported();
     unsigned contents = slash - 5; /* Keep /Contents/ and replace MacOS and its executable. */
     path_add(path, contents, "Info.plist");
-    unsigned char bytes[launch_file_limit];
     unsigned n = launch_read(path, bytes);
     main_nib_name((struct text_span){bytes, n}, nib);
     unsigned resources = path_add(path, contents, "Resources/");
@@ -410,6 +409,14 @@ static __attribute__((noinline)) void read_launch_delegate(char delegate_name[25
         path_add(path, path_add(path, base, nib), ".nib");
         n = launch_read(path, bytes);
     }
+    return n;
+}
+
+/* Release the archive buffer before calling user code on the 64 KiB stack. */
+static __attribute__((noinline)) void read_launch_delegate(char delegate_name[256])
+{
+    unsigned char bytes[launch_file_limit];
+    unsigned n = read_main_archive(bytes);
     if (!darwin_nib_launch_delegate(bytes, n, delegate_name, 256)) appkit_unsupported();
 }
 
@@ -625,4 +632,247 @@ void constraint_set_priority(struct constraint *c, const void *cmd, float value)
     (void)cmd;
     uint32_t bits = __builtin_bit_cast(uint32_t, value);
     if (bits > 0 && bits <= __builtin_bit_cast(uint32_t, 1000.0f)) c->priority = value;
+}
+
+extern __attribute__((visibility("hidden"))) const char menu_class[], item_class[];
+struct menu_item { const void *isa, *title, *key, *menu, *target; const char *action; };
+struct menu { const void *isa, *title; struct menu_item **items; unsigned long count; };
+_Static_assert(sizeof(struct menu) == 32 && sizeof(struct menu_item) == 48, "menu method ABI");
+enum { menu_capacity = 64 };
+
+struct menu *menu_init_title(struct menu *m, const char *cmd, const void *title)
+{
+    (void)cmd;
+    if (m->isa != menu_class || m->items || !title || !(*(const uint32_t *)0x4ffffff8 & 1)) appkit_unsupported();
+    void *(*allocate)(size_t, size_t) = LIBC(calloc);
+    if (!allocate || !(m->items = allocate(menu_capacity, sizeof *m->items)) ||
+        !(m->title = appkit_send(title, "copy"))) appkit_unsupported();
+    return m;
+}
+
+struct menu_item *item_init_title(struct menu_item *i, const char *cmd, const void *title,
+                                  const char *action, const void *key)
+{
+    (void)cmd;
+    if (i->isa != item_class || i->title || !title || !key || !(i->title = appkit_send(title, "copy")) ||
+        !(i->key = appkit_send(key, "copy"))) appkit_unsupported();
+    i->action = action;
+    return i;
+}
+
+void menu_add(struct menu *m, const char *cmd, struct menu_item *i)
+{
+    (void)cmd;
+    if (!m->items || !i || i->isa != item_class || !i->title || i->menu || m->count >= menu_capacity ||
+        appkit_send(i, "retain") != i) appkit_unsupported();
+    m->items[m->count++] = i;
+    i->menu = m;
+}
+
+void menu_remove(struct menu *m, const char *cmd, unsigned long index)
+{
+    (void)cmd;
+    if (index >= m->count) appkit_unsupported();
+    struct menu_item *i = m->items[index];
+    --m->count;
+    while (index < m->count) { m->items[index] = m->items[index+1]; ++index; }
+    m->items[index] = NULL;
+    i->menu = NULL;
+    appkit_send(i, "release");
+}
+
+void menu_perform(struct menu *m, const char *cmd, unsigned long index)
+{
+    (void)cmd;
+    if (index >= m->count) appkit_unsupported();
+    struct menu_item *i = m->items[index];
+    if (!i->action) return;
+    const void *app = appkit_send(app_class, "sharedApplication");
+    /* An action may remove its sender from the menu while handling the send. */
+    if (appkit_send(i, "retain") != i) appkit_unsupported();
+    appkit_send(app, "sendAction:to:from:", i->action, i->target, i);
+    appkit_send(i, "release");
+}
+
+static void appkit_super_dealloc(const void *self, const void *cls)
+{
+    const void *super[] = {self, cls};
+    void (*send_super)(const void *, const char *) = provider_lookup((const char *)0x50003000,
+        "_objc_msgSendSuper2", sizeof "_objc_msgSendSuper2");
+    if (!send_super) appkit_unsupported();
+    send_super(super, "dealloc");
+}
+
+void menu_dealloc(struct menu *m, const char *cmd)
+{
+    while (m->count) menu_remove(m, cmd, m->count-1);
+    if (m->items) {
+        void (*deallocate)(void *) = LIBC(free);
+        if (!deallocate) appkit_unsupported();
+        deallocate(m->items);
+    }
+    appkit_send(m->title, "release");
+    appkit_super_dealloc(m, menu_class);
+}
+
+void item_dealloc(struct menu_item *i, const char *cmd)
+{
+    (void)cmd;
+    if (i->menu) appkit_unsupported();
+    appkit_send(i->title, "release");
+    appkit_send(i->key, "release");
+    appkit_super_dealloc(i, item_class);
+}
+
+void app_terminate(const void *app, const char *cmd, const void *sender)
+{
+    extern __attribute__((visibility("hidden"))) const char terminate_string[];
+    (void)cmd; (void)sender;
+    /* No windows/documents. Do not bypass a delegate's shutdown policy. */
+    if (app != (const void *)0x50005000 || appkit_send(app, "delegate") ||
+        (*(const uint32_t *)0x4ffffff8 & 5) != 5 || (*(const uint32_t *)0x50003ffc & 130) != 130 ||
+        libsystem_context() != 0) appkit_unsupported();
+    struct darwin_launch_slot *termination = darwin_launch_slot(app_class, NULL);
+    if (!termination) appkit_unsupported();
+    if (termination->value) return; /* An observer may request termination again. */
+    termination->value = app;
+    const void *cls = provider_lookup((const char *)0x50002000,
+        "_OBJC_CLASS_$_NSNotificationCenter", sizeof "_OBJC_CLASS_$_NSNotificationCenter");
+    const void *center = appkit_send(cls, "defaultCenter");
+    void (*finish)(int) = LIBC(exit);
+    if (!center || !finish) appkit_unsupported();
+    appkit_send(center, "postNotificationName:object:", terminate_string, app);
+    finish(0);
+    appkit_unsupported();
+}
+
+extern __attribute__((visibility("hidden"))) const char win_class[], content_class[], control_class[],
+    field_class[], button_class[], image_view_class[];
+struct view_rect { double x, y, w, h; };
+struct projected_content { const void *isa; struct view_rect frame; const void *subviews; unsigned long uid; };
+struct projected_window {
+    const void *isa; struct view_rect frame; const void *title; struct projected_content *content; unsigned long uid;
+};
+struct projected_control {
+    const void *isa; struct view_rect frame; struct projected_content *parent;
+    const void *value; unsigned long uid; const void *action_name; unsigned long target_uid; const void *target;
+};
+_Static_assert(sizeof(struct projected_control)==88 && sizeof(struct projected_window)==64 &&
+    sizeof(struct projected_content)==56, "projected window method layout");
+
+static struct view_rect projected_rect(struct nib_rect r) { return (struct view_rect){r.x,r.y,r.w,r.h}; }
+
+static void *new_instance(const void *cls)
+{
+    void *object = appkit_send(cls,"new");
+    if (!object) appkit_unsupported();
+    return object;
+}
+
+static const void *projected_string(const void *string, const char *text)
+{
+    const void *object = appkit_send(string,"stringWithUTF8String:",text);
+    if (!object) appkit_unsupported();
+    return object;
+}
+
+static __attribute__((noinline)) int read_projected_window(const char *outlet, struct nib_window *window)
+{
+    unsigned char bytes[launch_file_limit];
+    unsigned n = read_main_archive(bytes);
+    return darwin_nib_window(bytes,n,outlet,window);
+}
+
+/* This private entry projects one delegate outlet, without installing a
+ * delegate, key window, pretending to connect that outlet, or launching. */
+struct projected_window *app_new_projected_window(const void *app, const char *cmd, const void *outlet)
+{
+    (void)cmd;
+    if (app != (const void *)0x50005000 || !outlet || (*(const uint32_t *)0x4ffffff8 & 13) != 13 ||
+        (*(const uint32_t *)0x50003ffc & 0xa2) != 0xa2 || libsystem_context() != 0) appkit_unsupported();
+    struct nib_window model;
+    const char *key = appkit_send(outlet,"UTF8String");
+    if (!key || !read_projected_window(key,&model)) return NULL;
+    const void *string = provider_lookup((const char *)0x50002000,"_OBJC_CLASS_$_NSString",sizeof "_OBJC_CLASS_$_NSString");
+    const void *array = provider_lookup((const char *)0x50002000,"_OBJC_CLASS_$_NSArray",sizeof "_OBJC_CLASS_$_NSArray");
+    if (!string || !array) appkit_unsupported();
+    struct projected_window *win = new_instance(win_class);
+    struct projected_content *view = new_instance(content_class);
+    win->frame = projected_rect(model.frame); win->uid = model.window;
+    win->title = projected_string(string,model.title); win->content = view;
+    view->frame = projected_rect(model.bounds); view->uid = model.content;
+    struct projected_control *children[nib_window_children];
+    for (unsigned i=0; i<model.count; ++i) {
+        const struct nib_control *src = &model.controls[i];
+        struct projected_control *c = new_instance(src->kind == nib_button ? button_class :
+            src->kind == nib_text_field ? field_class : image_view_class);
+        c->frame = projected_rect(src->frame); c->uid = src->uid; c->parent = view;
+        c->value = projected_string(string,src->value); c->target_uid = src->target;
+        if (src->target == model.owner) c->target = app;
+        if (src->target) c->action_name = projected_string(string,src->action);
+        children[i] = c;
+    }
+    view->subviews = appkit_send(array,"arrayWithObjects:count:",children,(size_t)model.count);
+    if (!view->subviews) appkit_unsupported();
+    for (unsigned i=0; i<model.count; ++i) appkit_send(children[i],"release");
+    return win;
+}
+
+struct view_point { double x,y; };
+static int inside(struct view_rect r, struct view_point p)
+{
+    return p.x >= r.x && p.y >= r.y && p.x < r.x+r.w && p.y < r.y+r.h;
+}
+
+/* Cocoa content coordinates, not device events. Clip to the parent before
+ * considering children, and prefer the last (frontmost) overlapping sibling. */
+void *projected_hit_test(struct projected_content *view, const char *cmd, struct view_point p)
+{
+    (void)cmd;
+    if (!inside(view->frame,p)) return NULL;
+    p.x -= view->frame.x; p.y -= view->frame.y;
+    size_t n = (size_t)appkit_send(view->subviews,"count");
+    while (n) {
+        struct projected_control *c = appkit_send(view->subviews,"objectAtIndex:",--n);
+        if (inside(c->frame,p)) return c;
+    }
+    return view;
+}
+
+const char *projected_action(struct projected_control *button)
+{
+    if (!button->action_name) return NULL;
+    const char *(*from_string)(const void *) = provider_lookup((const char *)0x50002000,
+        "_NSSelectorFromString",sizeof "_NSSelectorFromString");
+    if (!from_string) appkit_unsupported();
+    return from_string(button->action_name);
+}
+
+void projected_click(struct projected_control *button)
+{
+    if (!button->target_uid) return;
+    if (!button->target) appkit_unsupported();
+    const void *app = appkit_send(app_class,"sharedApplication");
+    appkit_send(app,"sendAction:to:from:",projected_action(button),button->target,button);
+}
+
+void projected_window_dealloc(struct projected_window *win)
+{
+    appkit_send(win->content,"release"); appkit_send(win->title,"release");
+    appkit_super_dealloc(win,win_class);
+}
+
+void projected_content_dealloc(struct projected_content *view)
+{
+    size_t n = (size_t)appkit_send(view->subviews,"count");
+    for (size_t i=0; i<n; ++i) {
+        struct projected_control *child = appkit_send(view->subviews,"objectAtIndex:",i);
+        child->parent = NULL;
+    }
+    appkit_send(view->subviews,"release"); appkit_super_dealloc(view,content_class);
+}
+
+void projected_control_dealloc(struct projected_control *c)
+{
+    appkit_send(c->value,"release"); appkit_send(c->action_name,"release"); appkit_super_dealloc(c,control_class);
 }

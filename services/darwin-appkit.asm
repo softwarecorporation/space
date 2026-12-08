@@ -15,6 +15,9 @@ extern wc_nib_name, wc_owner, wc_retain, wc_release
 extern workspace_shared, workspace_center
 extern app_send_action, app_ownership
 extern application_main
+extern menu_init_title, menu_add, menu_remove, menu_perform, menu_dealloc
+extern item_init_title, item_dealloc, app_terminate
+global menu_class, item_class, terminate_string
 global app_class
 global appkit_unsupported
 global view_class, constraint_class, workspace_class
@@ -43,11 +46,13 @@ dd defaults_export-$$, defaults_class-$$, defaults_meta_export-$$, defaults_meta
 dd wc_export-$$, wc_class-$$, wc_meta_export-$$, wc_meta-$$
 dd workspace_export-$$, workspace_class-$$, workspace_meta_export-$$, workspace_meta-$$
 dd main_export-$$, main_entry-$$
+dd menu_export-$$, menu_class-$$, menu_meta_export-$$, menu_meta-$$
+dd item_export-$$, item_class-$$, item_meta_export-$$, item_meta-$$
 exports_end:
 app_name equ class_export+14
 responder_name equ responder_export+14
 view_name equ view_export+14
-times 0xfa-($-$$) db 0             ; preserve existing class addresses
+section .rodata
 delegate_sel: db 'delegate',0
 set_sel:      db 'setDelegate:',0
 init_frame_sel: db 'initWithFrame:',0
@@ -79,6 +84,14 @@ align 8, db 0
     dq 0, %1_name, %6, 0, 0, 0, 0
 section .provider
 %endmacro
+section .provider
+menu_export: db '_OBJC_CLASS_$_NSMenu',0
+menu_meta_export: db '_OBJC_METACLASS_$_NSMenu',0
+menu_name equ menu_export+14
+item_name equ item_export+14
+appkit_class menu, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 32, menu_methods, 0
+appkit_class item, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 48, item_methods, 0
+times 0x208-($-$$) db 0             ; preserve existing class addresses
 appkit_class responder, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 0, 0
 appkit_class app, responder_class, responder_meta, 16, instance_methods, class_methods
 progress_export: db '_OBJC_CLASS_$_NSProgressIndicator',0
@@ -178,12 +191,14 @@ appkit_class view, responder_class, responder_meta, VIEW_SIZE, view_methods, 0
 section .rodata
 align 8, db 0
 instance_methods:
-    dd 24, 5                    ; method_t {name, types, imp}
+    dd 24, 7                    ; method_t {name, types, imp}
     dq delegate_sel, object_types, delegate
     dq set_sel, setter_types, set_delegate
     dq send_action_sel, send_action_type, app_send_action
     dq retain_sel, object_types, app_ownership
     dq release_sel, void_type, app_ownership
+    dq terminate_sel, setter_types, app_terminate
+    dq project_window_sel, get_key_type, app_new_projected_window
 send_action_sel: db 'sendAction:to:from:',0
 send_action_type: db 'c40@0:8:16@24@32',0
 section .provider
@@ -240,6 +255,8 @@ appkit_class wc, responder_class, responder_meta, 32, wc_methods, 0
 global_export: db '_NSApp',0
 main_export: db '_NSApplicationMain',0
 main_entry: jmp application_main
+item_export: db '_OBJC_CLASS_$_NSMenuItem',0
+item_meta_export: db '_OBJC_METACLASS_$_NSMenuItem',0
 times 0x6e2-($-$$) db 0        ; keep NSLayoutConstraint and later exports in place
 constraint_export: db '_OBJC_CLASS_$_NSLayoutConstraint',0
 constraint_meta_export: db '_OBJC_METACLASS_$_NSLayoutConstraint',0
@@ -538,3 +555,6 @@ owner_sel: db 'owner',0
 align 2, db 0
 font_metrics: incbin 'tabular-advances.bin' ; u16 units/em, then widths indexed by glyph ID
 font_glyph_count equ ($-font_metrics)/2-1
+
+%include "darwin-appkit-menu.inc"
+%include "darwin-appkit-window.inc"

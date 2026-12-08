@@ -1196,16 +1196,22 @@ that object's compiled method. The reader also decodes the release nib's 26
 control connections. Both the status menu's Quit item (UID 142) and the Quit
 button (UID 193) target `terminate:` on the application owner (UID 2). The
 test dispatches a decoded action to a live target with its own two-object nib.
-AppKit startup uses the same reader but refuses the release's larger live graph;
-reading those two connections does not activate either Quit control.
+Separate [menu](../fixtures/darwin-menu/) and [dialog](../fixtures/darwin-dialog/)
+clients use the release nib itself. The menu client selects the archived Quit
+item. The dialog client constructs window 147 and its five children, looks
+up button 193 by its location, and sends its action. Both terminate their own
+guest process. Neither client runs Spectacle's delegate, presents its dialog
+to the compositor, or receives a click from the seat. AppKit startup still
+refuses the full archive rather than installing a partially connected graph.
 [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
-is ARMv6 but dynamically linked; the static ARM loader refuses it before
-executing an instruction. It also needs historical UIKit. Neither
+is a dynamically linked ARMv6 executable. With the packaged ARM1176 translator,
+`darwinrun Sudoku` inspects its entry and imports but refuses it before ARM
+execution. It needs historical libSystem, Objective-C and UIKit, among others. Neither
 test opens a window, produces app pixels or delivers input to a view.
 
 ## Crossing a CPU boundary without a guest OS
 
-On x86_64 Space, a matching Intel Mach-O uses the native CPL3 path. For ARMv6,
+On x86_64 Space, a matching Intel Mach-O uses the native CPL3 path. For **static ARMv6**,
 the Darwin loader checks the 32-bit Mach-O layout and initial thread state,
 then gives an A32 interpreter the instruction range and 16 guest registers.
 The interpreter knows no Mach, BSD, Linux or Windows call numbers. It stops on
@@ -1235,9 +1241,34 @@ Another static fixture executes the five A32 instructions of Sudoku's
 reads two PC-relative literals, then loads PC through a guest pointer.
 The target reads both words and exits 104. The target cell belongs to the
 fixture, not dyld. An invalid target stops before writing back the base;
-ARM dynamic binding and Thumb interworking are still unsupported.
-There is no JIT, dynamic linking, Thumb, or general iOS process environment.
-The interpreter is kernel-linked software, **not** an isolated SCI service.
+this interpreter does not support dynamic binding or Thumb interworking.
+The static interpreter is kernel-linked software, **not** an isolated SCI service.
+
+For **dynamic ARMv6**, record 20 still holds the executable selected by the
+packager, including the original `CFBundleExecutable` of a flat iPhone `.app`.
+If `MH_DYLDLINK` is set, `darwinrun` requires a separate record 45:
+`SPARMv1\0` followed by an x86_64 Mach-O. The ordinary native loader checks,
+binds and enters this translator at CPL3. Only during that activation, a private
+trap (`0x3000103`) copies record 20 into writable translator memory. The caller
+supplies an address and a capacity of 65,536 bytes; oversized images are refused.
+The trap neither opens a guest-supplied path nor exposes a kernel address.
+
+The [user-mode inspector](../services/darwin-armv6-macho.c) checks segment and
+section extents, protections, A32 `LC_UNIXTHREAD` entry, dylib ordinals,
+undefined symbols, indirect slots and external relocation targets. Inspection
+does **not** apply relocations or make an import callable. V1 binds only
+`__exit` from `/usr/lib/libSystem.B.dylib` in the supported preferred-address
+profile. Its guest pointer slots reference an ARM `SVC` veneer, not an x86
+provider address. The compiler-built fixture reads the A32 startup stack and
+calls that veneer through its original stub. `darwinrun compiled`, `darwinrun
+compiled arg`, and `darwinrun compiled A B` exit 119, 132 and 242 respectively;
+the last checks terminated argv, empty envp and the selected executable path.
+
+In the [QEMU gate](../scripts/check-arm1176-macho.py), ordinary `darwinrun
+Sudoku` selects the unchanged release, finds entry `0x2310`, six segments, ten
+dylibs, 56 imports, 72 indirect references and 36 relocations. The first stub
+references `___keymgr_dwarf2_register_sections` in libSystem. V1 cannot bind
+the release, so the translator exits 2 **without starting the ARM application**.
 
 An [optional user-mode probe](../fixtures/arm1176-runner/) runs S5LBox's
 ARM1176 interpreter in a CPL3 x86_64 process on Space. It executes four
@@ -1254,9 +1285,8 @@ unchanged. The method increments an editable cell from 3 to 4, wraps 9 to 0,
 and leaves a locked 6 unchanged. The same call fails with the pointer unbound;
 a selector absent from the class also fails. The harness supplies the cell
 and calls the method directly: this is **not** app entry, a board or a tap.
-`darwinrun Sudoku` still refuses dynamic ARM Mach-O. Reusing this CPU for
-launch requires a checked ARM image and bindings from the Darwin personality;
-it does not require an iPhone kernel or a second instruction decoder.
+The method vector supplies its own bindings and objects. It does not resolve
+the imports of the release executable used by ordinary `darwinrun Sudoku`.
 
 [Linux binfmt_misc](https://docs.kernel.org/admin-guide/binfmt-misc.html)
 selects an executable handler; [QEMU user mode](https://www.qemu.org/docs/master/user/main.html)

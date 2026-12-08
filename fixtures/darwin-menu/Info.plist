@@ -1,0 +1,5 @@
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>MenuProbe</string>
+<key>NSPrincipalClass</key><string>NSApplication</string>
+<key>NSMainNibFile</key><string>Commands</string>
+</dict></plist>

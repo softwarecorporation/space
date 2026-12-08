@@ -1,0 +1,5 @@
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>DialogProbe</string>
+<key>NSPrincipalClass</key><string>NSApplication</string>
+<key>NSMainNibFile</key><string>Dialog</string>
+</dict></plist>
