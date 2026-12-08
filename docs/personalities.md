@@ -244,8 +244,13 @@ therefore prevents a duplicate addition. `property_getName` and
 `property_getAttributes` expose the metadata; no accessor method appears.
 The [SDK client](../fixtures/darwin-add-property/) changes its input buffers,
 checks the inherited metadata, fills the arena and starts a fresh activation.
-Sparkle in Spectacle 1.2 now binds this export; its next missing libobjc
-import is `class_addProtocol`, still before app entry.
+
+`class_addProtocol` records adoption by one registered class. The C runtime
+tests conformance through a protocol's parents, without inheriting the
+superclass's adoptions. `class_copyProtocolList` returns only direct
+adoptions in a separately allocated, null-terminated array. The [SDK
+client](../fixtures/darwin-add-protocol/) checks these differences and frees
+the copy after changing the class on Space and macOS.
 
 The [NSObject client](../fixtures/darwin-objc-root/README.md) uses libobjc's
 class and metaclass exports. Inherited `+alloc` uses the receiver's static
@@ -878,9 +883,8 @@ When the guest heap cannot fit the string, `asprintf` returns `-1`, sets
 139 (libSystem ordinal 11). Its file-attribute code selects `lchmod` for a
 symbolic link and `chmod` otherwise. Sparkle binds `_class_addMethod` at
 lookup 140. Its arclite code uses this function for subscripting methods.
-The next unresolved import is `_class_addProperty` (lookup 141, libobjc
-ordinal 10), still before Spectacle enters. Without verified packaging the
-guest refuses the framework.
+Lookups 141 and 142 resolve `_class_addProperty` and `_class_addProtocol`.
+Without verified packaging the guest refuses the framework.
 
 Sparkle passes the main queue to `dispatch_async`. Guest libSystem copies
 each submitted Block and runs it in submission order when a client enters

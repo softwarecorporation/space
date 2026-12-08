@@ -618,6 +618,9 @@ The guest word at `0x6000fd30` points to the newest registered property or is
 zero. Each record in libobjc's private object arena owns the previous pointer,
 class pointer, two-pointer property and its two NUL-terminated strings. It
 shares the allocation limit and activation lifetime of guest objects.
+The adjacent word at `0x6000fd38` heads the list of protocol adoptions in
+the same arena. Each adoption stores the previous record, class and protocol.
+Copied lists of protocol pointers use the caller's libSystem heap instead.
 The 64 KiB launch stack still ends at `0x60010000` (exclusive). The following
 4096-byte RW/NX page is libSystem's private heap, not additional stack space
 or a boot record. A 256-byte allocation map leaves 3840 bytes for 16-byte

@@ -1157,6 +1157,13 @@ sed -n '/^space> darwinrun add-property$/,/^space> halt$/p' "$SERIAL_LOG" | cmp 
   "${registered[@]}" 'space> halt')
 echo 'PASS: property metadata survives caller edits, respects inheritance and capacity, and resets on relaunch'
 
+run_linked add-protocol "$SPACE_DIR/fixtures/darwin-add-protocol/add-protocol.macho" \
+  'darwinrun add-protocol\ndarwinrun add-protocol\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+adopted=('space> darwinrun add-protocol' 'class_addProtocol registration: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun add-protocol$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${adopted[@]}" "${adopted[@]}" 'space> halt')
+echo 'PASS: protocol conformance follows adopted protocols while list copies contain direct adoptions only'
+
 cp "$SPACE_DIR/fixtures/darwin-nib-delegate/nib.macho" "$bundle/Contents/MacOS/Reader"
 python3 "$SPACE_DIR/fixtures/darwin-nib-delegate/make-nib.py" > "$bundle/Contents/Resources/Base.lproj/Menu.nib"
 run_linked nib-delegate "$bundle" "darwinrun nib $resource\n" \

@@ -1,6 +1,5 @@
-/* Property metadata belongs to the guest. Adding it never installs an IMP. */
-#include <stddef.h>
-#include <stdint.h>
+/* Runtime metadata belongs to the guest. Adding it never installs an IMP. */
+#include "darwin-libsystem-lookup.h"
 
 typedef struct { const char *name, *attributes; } Property;
 typedef struct { const char *name, *value; } Attribute;
@@ -120,3 +119,99 @@ static const char *field(const Property *p, int attrs) {
 
 const char *guest_property_name(const Property *p) { return field(p, 0); }
 const char *guest_property_attrs(const Property *p) { return field(p, 1); }
+
+typedef struct Protocol Protocol;
+typedef struct { uintptr_t count; Protocol *items[]; } ProtocolList;
+struct Protocol { void *isa; const char *name; const ProtocolList *parents; };
+typedef struct Adoption {
+    struct Adoption *previous;
+    void *cls;
+    Protocol *protocol;
+} Adoption;
+#define ADOPTIONS (*(Adoption **)0x6000fd38UL)
+extern const ProtocolList *protocol_base_list(void *cls);
+extern const char *protocol_name(Protocol *p); /* checks identity in __objc_protolist */
+
+static unsigned protocol_count(const ProtocolList *list) {
+    if (!list) return 0;
+    size_t bytes = image_bytes(list);
+    if ((uintptr_t)list % 8 || bytes < sizeof(*list) || list->count > 256 ||
+        list->count > (bytes - sizeof(*list)) / sizeof(Protocol *)) unsupported();
+    return (unsigned)list->count;
+}
+
+/* Both C class APIs inspect only this class. A protocol's parents contribute
+ * conformance, but neither they nor the superclass appear in the copied list. */
+static unsigned direct_protocols(void *cls, Protocol **items) {
+    require_registered(cls);
+    unsigned n = 0;
+    uintptr_t ceiling = ARENA + 4096;
+    for (Adoption *a = ADOPTIONS; a; a = a->previous) {
+        uintptr_t addr = (uintptr_t)a;
+        if (addr < ARENA + 32 || addr % 16 || addr > ceiling - sizeof(*a)) unsupported();
+        ceiling = addr;
+        if (a->cls == cls) items[n++] = a->protocol;
+    }
+    const ProtocolList *list = protocol_base_list(cls);
+    unsigned count = protocol_count(list);
+    if (count > 256 - n) unsupported();
+    for (unsigned i = 0; i < count; ++i) items[n++] = list->items[i];
+    for (unsigned i = 0; i < n; ++i) {
+        if (!items[i]) unsupported();
+        protocol_name(items[i]);
+    }
+    return n;
+}
+
+static int conforms(Protocol **items, unsigned count, Protocol *target) {
+    protocol_name(target);
+    /* The same protocol may be reachable through more than one parent. */
+    for (unsigned i = 0; i < count; ++i) {
+        if (items[i] == target) return 1;
+        const ProtocolList *list = items[i]->parents;
+        unsigned parents = protocol_count(list);
+        for (unsigned j = 0; j < parents; ++j) {
+            Protocol *p = list->items[j];
+            unsigned k = 0;
+            while (k < count && items[k] != p) ++k;
+            if (k != count) continue;
+            if (!p || count == 256) unsupported();
+            protocol_name(p);
+            items[count++] = p;
+        }
+    }
+    return 0;
+}
+
+int guest_conforms(void *cls, Protocol *p) {
+    Protocol *items[256];
+    return cls && p && conforms(items, direct_protocols(cls, items), p);
+}
+
+int guest_add_protocol(void *cls, Protocol *p) {
+    if (!cls || !p) return 0;
+    Protocol *items[256];
+    unsigned n = direct_protocols(cls, items);
+    if (n == 256 || conforms(items, n, p)) return 0;
+    Adoption *a = objc_arena_alloc(sizeof(*a));
+    if (!a) return 0;
+    *a = (Adoption){ ADOPTIONS, cls, p };
+    ADOPTIONS = a;
+    return 1;
+}
+
+Protocol **guest_copy_protocols(void *cls, unsigned *count) {
+    Protocol *items[256];
+    unsigned n = cls ? direct_protocols(cls, items) : 0;
+    if (count) *count = 0;
+    if (!n) return NULL;
+    if (!(*(const uint32_t *)0x4ffffff8 & 1)) unsupported();
+    void *(*allocate)(size_t) = libsystem_lookup("_malloc", sizeof "_malloc");
+    if (!allocate || !libsystem_lookup("_free", sizeof "_free")) unsupported();
+    Protocol **result = allocate((n + 1) * sizeof(*result));
+    if (!result) return NULL;
+    for (unsigned i = 0; i < n; ++i) result[i] = items[i];
+    result[n] = NULL;
+    if (count) *count = n;
+    return result;
+}

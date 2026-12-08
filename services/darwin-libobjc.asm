@@ -4,7 +4,8 @@ bits 64
 default rel
 section .provider progbits alloc exec nowrite align=16
 extern guest_add_property, guest_get_property, guest_property_name, guest_property_attrs
-global unsupported, superclass
+extern guest_add_protocol, guest_conforms, guest_copy_protocols
+global unsupported, superclass, protocol_name
 db 'SPDYLIB1'
 dd framework_start-$$, (exports_end-exports)/8
 exports:
@@ -21,6 +22,8 @@ dd add_property_name-$$, add_property_entry-$$, get_property_name-$$, get_proper
 dd property_name_name-$$, property_name_entry-$$, property_attrs_name-$$, property_attrs_entry-$$
 dd stret_name-$$, msg_send_stret-$$, super_stret_name-$$, msg_send_super2_stret-$$
 dd get_protocol_export-$$, lookup_protocol-$$, protocol_name_export-$$, protocol_name-$$
+dd add_protocol_export-$$, add_protocol_entry-$$, conforms_export-$$, conforms_entry-$$
+dd copy_protocols_export-$$, copy_protocols_entry-$$
 dd mutation_name-$$, unsupported-$$
 dd eh_id_name-$$, eh_id-$$, eh_vtable_name-$$, eh_vtable-$$
 exports_end:
@@ -31,6 +34,12 @@ align 8, db 0
 eh_id: dq eh_address_point, eh_id_name + 13, 0
 get_protocol_export: db '_objc_getProtocol',0
 protocol_name_export: db '_protocol_getName',0
+add_protocol_export: db '_class_addProtocol',0
+conforms_export: db '_class_conformsToProtocol',0
+copy_protocols_export: db '_class_copyProtocolList',0
+add_protocol_entry: jmp guest_add_protocol
+conforms_entry: jmp guest_conforms
+copy_protocols_entry: jmp guest_copy_protocols
 send_name:   db '_objc_msgSend',0
 stret_name:  db '_objc_msgSend_stret',0
 super_stret_name: db '_objc_msgSendSuper2_stret',0
@@ -374,6 +383,7 @@ nil_result:
     ret
 
 ; Instances may also be in the guest stack or the private RW object page.
+section .text
 receiver_span:
     test al,7
     jnz unsupported
@@ -414,6 +424,7 @@ class_ro_data:
 
 ; Input RAX: guest metadata or code VA. Output RCX: readable bytes
 ; remaining, R11D: permissions. Never follow a pointer into a library hole.
+section .provider
 image_span:
     cmp rax,LIB_BASE
     jb unsupported
@@ -616,7 +627,7 @@ eh_can_catch:
     xor eax,eax
     ret
 
-global require_registered, property_base_list, property_category_list, image_bytes
+global require_registered, property_base_list, property_category_list, protocol_base_list, image_bytes
 require_registered:
     push rdi
     call class_name
@@ -636,6 +647,12 @@ property_base_list:
     mov rax,rdi
     call class_ro_data
     mov rax,[rax+64]
+    ret
+
+protocol_base_list:
+    mov rax,rdi
+    call class_ro_data
+    mov rax,[rax+40]
     ret
 
 property_category_list:
