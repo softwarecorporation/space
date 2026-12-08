@@ -35,7 +35,19 @@ static int round_trip(AXValueType type, const void *payload, size_t length) {
     return ok;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    (void)argv;
+    if (argc == 2 && AXIsProcessTrustedWithOptions(NULL)) return 11;
+    AXUIElementRef app = AXUIElementCreateApplication(2147483647);
+    if (!app || CFGetTypeID(app) != AXUIElementGetTypeID() ||
+        AXUIElementGetTypeID() == AXValueGetTypeID() || CFRetain(app) != app) return 12;
+    CFRelease(app);
+    pid_t pid = 17;
+    if (AXUIElementGetPid(app, &pid) != kAXErrorSuccess || pid != 2147483647) return 13;
+    AXUIElementRef invalid = AXUIElementCreateApplication(0);
+    if (!invalid || AXUIElementGetPid(invalid, &pid) != kAXErrorInvalidUIElement || pid != -1) return 14;
+    CFRelease(invalid);
+    CFRelease(app);
     CGPoint point = {-12.5, 3.25};
     CGSize size = {91.75, -8.5};
     CFRange range = {-0x100000005L, 0x200000007L};

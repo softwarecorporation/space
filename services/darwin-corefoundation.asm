@@ -764,7 +764,8 @@ null_type_name: db '_CFNullGetTypeID',0
 null_constant_name: db '_kCFNull',0
 exception_type_export: db '_OBJC_EHTYPE_$_'
 exception_type_name: db 'NSException',0
-times 4088-($-$$) db 0
+times 4084-($-$$) db 0
+db 'AXE1'                       ; retain/release recognize AX application references
 dd provider_image_size
 db 'CFR2'
 

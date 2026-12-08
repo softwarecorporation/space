@@ -1,17 +1,22 @@
-; ApplicationServices' process-local AXValue operations only. No AXUIElement
-; access or desktop authority. Header and enum: macOS 10.12 SDK, HIServices
-; AXValue.h. Buffers for successful create/get must be valid guest pointers.
+; Process-local AX values and application references. A reference identifies
+; a pid; it carries no authority to inspect or change the target's windows.
 bits 64
 org 0x50006000
 default rel
 db 'SPDYLIB1'
-dd 0, 4
+dd 0, 8
 dd create_name-$$, create-$$, type_id_name-$$, type_id-$$
 dd type_name-$$, ax_slot_type-$$, get_name-$$, get_value-$$
+dd element_create_name-$$, element_create-$$, element_type_name-$$, element_type-$$
+dd element_pid_name-$$, element_pid-$$, trusted_name-$$, trusted-$$
 create_name:  db '_AXValueCreate',0
 type_id_name: db '_AXValueGetTypeID',0
 type_name:    db '_AXValueGetType',0
 get_name:     db '_AXValueGetValue',0
+element_create_name: db '_AXUIElementCreateApplication',0
+element_type_name: db '_AXUIElementGetTypeID',0
+element_pid_name: db '_AXUIElementGetPid',0
+trusted_name: db '_AXIsProcessTrustedWithOptions',0
 
 %include "darwin-axvalue.inc"
 
@@ -40,17 +45,9 @@ create:
     jz .fail
     cmp edx,AX_LAST_TYPE
     ja .fail
-    mov eax,AX_PAGE
-.scan:
-    cmp qword [rax+AX_REFS],0
-    je .found
-    add rax,AX_SLOT_SIZE
-    cmp rax,AX_PAGE+4096
-    jb .scan
-.fail:
-    xor eax,eax
-    ret
-.found:
+    call free_slot
+    test rax,rax
+    jz .fail
     lea rcx,[sizes]
     movzx ecx,byte [rcx+rdx]
     lea rdi,[rax+AX_DATA]
@@ -58,6 +55,66 @@ create:
     mov [rax+AX_TYPE],edx
     mov qword [rax+AX_REFS],1
     ret
+.fail:
+    xor eax,eax
+    ret
+
+free_slot:
+    mov eax,AX_PAGE
+.scan:
+    cmp qword [rax+AX_REFS],0
+    je .found
+    add rax,AX_SLOT_SIZE
+    cmp rax,AX_PAGE+4096
+    jb .scan
+    xor eax,eax
+.found:
+    ret
+
+element_create:
+    call free_slot
+    test rax,rax
+    jz .done
+    mov [rax+AX_DATA],edi
+    mov dword [rax+AX_TYPE],AX_ELEMENT_ID
+    mov qword [rax+AX_REFS],1
+.done:
+    ret
+element_type:
+    mov eax,AX_ELEMENT_ID
+    ret
+element_pid:
+    test rsi,rsi
+    jz .bad_argument
+    mov dword [rsi],-1
+    call cf_slot_tag
+    cmp eax,AX_ELEMENT_ID
+    jne .invalid
+    mov eax,[rdi+AX_DATA]
+    test eax,eax
+    jle .invalid
+    mov [rsi],eax
+    xor eax,eax
+    ret
+.bad_argument:
+    mov eax,-25201              ; kAXErrorIllegalArgument
+    ret
+.invalid:
+    mov eax,-25202              ; kAXErrorInvalidUIElement
+    ret
+
+trusted:
+    ; Darwin activations have no accessibility client grant. Supplying an
+    ; options dictionary may request a system prompt; no such service is bound.
+    test rdi,rdi
+    jnz .options
+    xor eax,eax
+    ret
+.options:
+    mov edi,127
+    mov eax,0x2000001
+    syscall
+    ud2
 
 get_value:
     call ax_slot_type

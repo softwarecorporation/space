@@ -575,7 +575,10 @@ Foundation likewise maps a valid packaged libobjc for its `_NSLog` export.
 Without libobjc, binding `_NSLog` fails before entry; the Foundation geometry
 functions still work. Logging uses the existing capability-checked stderr write.
 Selecting either ApplicationServices or CoreFoundation maps a separate private
-RW/NX page at `0x50008000`. Its 64 slots hold AXValue, bridged data objects,
+RW/NX page at `0x50008000`. An AX application reference uses one slot, with
+its pid at offset 16. Binding its constructor requires the `AXE1` marker at
+CoreFoundation offset 4084 so CF retain, release and type queries recognize it.
+The reference grants no access to the named process. The 64 slots also hold AXValue, bridged data objects,
 CFArray, dates, file URLs, file read streams, UUIDs, owned ASCII strings, Security digest transforms
 and empty Authorization Services objects. Owned strings, data, streams and dates expose
 their isa at slot offset 16. Libobjc accepts such receivers only with bit 7

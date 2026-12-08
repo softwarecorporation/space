@@ -1403,11 +1403,17 @@ axproviders=("$libsystem" "28:$BUILD_DIR/applicationservices.bin" "29:$BUILD_DIR
 run_linked axvalue-missing-coregraphics "$axvalue" 'darwinrun axvalue\n' "${axproviders[@]}"
 sed -n '/^space> darwinrun axvalue$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'space> darwinrun axvalue' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
-run_linked axvalue "$axvalue" 'darwinrun axvalue\ndarwinrun axvalue\n' "${axproviders[@]}" "22:$BUILD_DIR/coregraphics.bin"
+cp "$BUILD_DIR/corefoundation.bin" "$BUILD_DIR/cf-without-ax-element.bin"
+dd if=/dev/zero of="$BUILD_DIR/cf-without-ax-element.bin" bs=1 seek=4084 count=4 conv=notrunc status=none
+run_linked axelement-old-cf "$axvalue" 'darwinrun axvalue\n' "$libsystem" "22:$BUILD_DIR/coregraphics.bin" \
+  "28:$BUILD_DIR/applicationservices.bin" "29:$BUILD_DIR/cf-without-ax-element.bin"
+sed -n '/^space> darwinrun axvalue$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun axvalue' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+run_linked axvalue "$axvalue" 'darwinrun axvalue\ndarwinrun axvalue untrusted\n' "${axproviders[@]}" "22:$BUILD_DIR/coregraphics.bin"
 sed -n '/^space> darwinrun axvalue$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'space> darwinrun axvalue' 'AXValue: PASS' 'darwin: process exit 0' \
-  'space> darwinrun axvalue' 'AXValue: PASS' 'darwin: process exit 0' 'space> halt')
-echo 'PASS: AXValue payloads and lifetime; ApplicationServices window-level lookup requires CoreGraphics'
+  'space> darwinrun axvalue untrusted' 'AXValue: PASS' 'darwin: process exit 0' 'space> halt')
+echo 'PASS: AX values and application references preserve identity and lifetime without accessibility authority'
 
 run_linked cfdata "$SPACE_DIR/fixtures/darwin-cfdata/cfdata.macho" 'darwinrun data bounded\ndarwinrun data\n' \
   "$libsystem" "28:$BUILD_DIR/applicationservices.bin" "29:$BUILD_DIR/corefoundation.bin"

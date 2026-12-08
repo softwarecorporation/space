@@ -10,6 +10,7 @@ AX_TYPE       equ 8                 ; u32 AXValueType or one of the tags below
 CF_DATA_LEN   equ 12                ; u32, unused for AXValue
 AX_DATA       equ 16                ; inline bytes, owned by the slot
 AX_TYPE_ID    equ 0x41585631        ; opaque process-local CFTypeID for AXValue
+AX_ELEMENT_ID equ 0x41584531        ; AX application reference; payload starts with pid_t
 AX_LAST_TYPE  equ 5
 CF_DATA_TYPE_ID equ 0x43464431      ; also the slot tag, disjoint from AXValueType 1..5
 CF_DATA_CAP   equ 32
@@ -42,6 +43,8 @@ cf_slot_tag:
     cmp eax,AX_LAST_TYPE
     jbe .done
     cmp eax,SEC_DIGEST_TYPE_ID
+    je .done
+    cmp eax,AX_ELEMENT_ID
     je .done
 %ifdef CF_TRANSFORM_OWNERSHIP       ; keep ApplicationServices' public entry offsets unchanged
     cmp eax,SEC_TRANSFORM_GROUP_ID

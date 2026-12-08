@@ -395,7 +395,11 @@ CoreFoundation supplies type identity, retain and release. One activation has
 Services objects. Releasing an object makes its slot reusable.
 The guest keeps one rectangle alive across 1,024 temporary allocations and
 checks that a wrong-type read leaves its output untouched. This implements no
-`AXUIElement` operations and cannot read or move another app's windows.
+access to another app's windows. `AXUIElementCreateApplication` creates an
+opaque guest reference whose pid and CF type can be queried without contacting
+the target process. `AXIsProcessTrustedWithOptions(NULL)` returns false:
+linked Darwin activations receive no accessibility client grant. Options that
+could request a system prompt remain unsupported.
 
 The [CFData client](../fixtures/darwin-cfdata/README.md) retains copied bytes
 while reusing other slots. Up to 32 bytes fit inline. Larger copies use the
