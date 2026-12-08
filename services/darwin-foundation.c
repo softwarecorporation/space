@@ -1366,6 +1366,24 @@ void mutable_dict_set(struct dictionary *d, const void *sel, const void *object,
     dictionary_leave(d, 1);
 }
 
+extern __attribute__((visibility("hidden"))) const char assertion_class[], NSAssertionHandlerKey_object[];
+
+const void *current_handler(const void *cls, const void *sel)
+{
+    (void)cls;
+    /* A client need not import NSThread itself. Require its arena-slot ABI
+     * before asking for a dictionary, just as the loader does for that class. */
+    if (!(*(const uint32_t *)0x50003ffc & 2)) foundation_unsupported();
+    struct dictionary *d = thread_dictionary(thread_current(thread_class, sel), sel);
+    const void *handler = dictionary_lookup(d, sel, NSAssertionHandlerKey_object);
+    if (handler) return handler;
+    handler = (void *)foundation_send((void *)foundation_send(assertion_class, alloc_sel), "init");
+    if (!handler) foundation_unsupported();
+    mutable_dict_set(d, sel, handler, NSAssertionHandlerKey_object);
+    foundation_send(handler, "release"); /* the thread dictionary owns the default */
+    return handler;
+}
+
 void mutable_dict_remove(struct dictionary *d, const void *sel, const void *key)
 {
     (void)sel;

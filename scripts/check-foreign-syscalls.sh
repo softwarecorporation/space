@@ -905,6 +905,12 @@ sed -n '/^space> darwinrun assert function-pass$/,/^space> halt$/p' "$SERIAL_LOG
   'space> darwinrun assert function-pass' 'NSCAssert pass' 'darwin: process exit 0' 'space> halt')
 echo 'PASS: default assertion handler has stable identity; both failure selectors format and stop only their activation'
 
+run_linked assertion-substitution "$SPACE_DIR/fixtures/darwin-assertion-handler/substitution.macho" \
+  'darwinrun assert\ndarwinrun assert\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun assert$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun assert' 'Assertion handler substitution: PASS' 'darwin: process exit 0' \
+  'space> darwinrun assert' 'Assertion handler substitution: PASS' 'darwin: process exit 0' 'space> halt')
+
 formatter="$SPACE_DIR/fixtures/darwin-byte-count"
 run_linked byte-count "$formatter/byte-count.macho" 'darwinrun bytes check\ndarwinrun bytes unsupported\ndarwinrun bytes check\n' "${foundation[@]}"
 sed -n '/^space> darwinrun bytes check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(

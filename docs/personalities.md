@@ -607,9 +607,10 @@ client](../fixtures/darwin-array-class/) binds both the class and metaclass
 without linking Foundation, checks their identities against runtime lookup,
 and initializes an empty array. Lookups 58 and 59 resolve Foundation's
 `NSAssertionHandler` and `NSBundle` classes. The [assertion handler client](../fixtures/darwin-assertion-handler/)
-gets the same default handler on the single guest thread. Both failure methods
-write a bounded formatted description through guest stderr and exit 127;
-these Foundation methods do not throw and there is no per-thread handler override.
+gets its handler from the executing thread's dictionary. Replacing the value
+for `NSAssertionHandlerKey` routes both kinds of SDK assertion to the new
+handler; removing it lets Foundation create a new default. The default failure
+methods write a bounded description to guest stderr and exit 127 without throwing.
 Lookup 60 resolves Foundation's `NSByteCountFormatter`. Sparkle allocates
 this class, sets `zeroPadsFractionDigits` and sends `stringFromByteCount:`.
 The [SDK client](../fixtures/darwin-byte-count/) runs those sends in guest

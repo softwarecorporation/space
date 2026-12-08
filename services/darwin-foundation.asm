@@ -10,6 +10,8 @@ extern foundation_selector
 extern foundation_string_from_class
 extern foundation_string_from_selector
 extern foundation_assert_function, foundation_assert_method
+extern current_handler
+global assertion_class:data hidden, NSAssertionHandlerKey_object:data hidden
 extern byte_count_string
 extern string_from_utf8
 extern provider_image_size, charset_member
@@ -104,6 +106,7 @@ dd error_export-$$, error_class-$$, exception_export-$$, exception_class-$$
 dd handle_export-$$, handle_class-$$, manager_export-$$, manager_class-$$
 dd download_export-$$, download_class-$$
 foundation_keys key_export
+key_export NSAssertionHandlerKey
 dd signature_export-$$, signature_class-$$, request_export-$$, request_class-$$
 dd invocation_export-$$, invocation_class-$$, mutable_request_export-$$, mutable_request_class-$$
 dd mutable_array_export-$$, mutable_array_class-$$, center_export-$$, center_class-$$
@@ -149,12 +152,11 @@ align 8, db 0
 section .provider
 %endmacro
 ; The shared NSString ABI does not move when XML classes are selected.
-%ifdef SPACE_FOUNDATION_XML
-xml_node_export: db '_OBJC_CLASS_$_NSXMLNode',0
-%else
+%ifndef SPACE_FOUNDATION_XML
 array_export: db '_OBJC_CLASS_$_NSArray',0
-timer_export: db '_OBJC_CLASS_$_NSTimer',0
 %endif
+NSFileSize_symbol: db '_'
+NSFileSize_value: db 'NSFileSize',0
 array_name equ array_export + 14
 timer_name equ timer_export + 14
 times (DARWIN_STRING_CLASS-0x50002000)-($-$$) db 0
@@ -329,10 +331,8 @@ thread_name equ thread_export + 14
 pipe_name equ pipe_export + 14
 times 0x5be-($-$$) db 0
 inset_name: db '_NSInsetRect',0
-NSFileSize_symbol: db '_'
-NSFileSize_value: db 'NSFileSize',0
-NSFileType_symbol: db '_'
-NSFileType_value: db 'NSFileType',0
+NSAssertionHandlerKey_symbol: db '_NSAssertionHandlerKey',0
+NSAssertionHandlerKey_value equ assertion_name
 %ifdef SPACE_FOUNDATION_XML
 timer_export: db '_OBJC_CLASS_$_NSTimer',0
 NSOSStatusErrorDomain_symbol: db '_'
@@ -392,6 +392,9 @@ section .provider
 %ifdef SPACE_FOUNDATION_XML
 array_export: db '_OBJC_CLASS_$_NSArray',0
 charset_export: db '_OBJC_CLASS_$_NSCharacterSet',0
+xml_node_export: db '_OBJC_CLASS_$_NSXMLNode',0
+NSFileType_symbol: db '_'
+NSFileType_value: db 'NSFileType',0
 %else
 key_spelling NSCocoaErrorDomain
 %endif
@@ -473,7 +476,6 @@ selector_export: db '_NSSelectorFromString',0
 times 0xa30-($-$$) db 0
 section .rodata
 align 8, db 0
-assertion_object: dq assertion_class, 0  ; one synchronous guest thread, no thread dictionary
 assertion_methods:
     dd 24, 2
     dq method_sel, method_type, foundation_assert_method_stub
@@ -484,10 +486,6 @@ assertion_class_methods:
 current_sel: db 'currentHandler',0
 method_sel: db 'handleFailureInMethod:object:file:lineNumber:description:',0
 function_sel: db 'handleFailureInFunction:file:lineNumber:description:',0
-section .text
-current_handler:
-    lea rax,[assertion_object]
-    ret
 
 ; Export targets remain in the stable header page.
 section .provider
@@ -544,6 +542,7 @@ byte_count_string_stub:
     mov rsi,rdx
     jmp byte_count_string
 section .provider
+key_object NSAssertionHandlerKey
 times 0xc78-($-$$) db 0
 foundation_class charset, 16, charset_methods, charset_class_methods
 dict_export: db '_OBJC_CLASS_$_NSDictionary',0
@@ -573,6 +572,10 @@ manager_export: db '_OBJC_CLASS_$_NSFileManager',0
 manager_name equ manager_export + 14
 %ifdef SPACE_FOUNDATION_XML
 center_export: db '_OBJC_CLASS_$_NSNotificationCenter',0
+%else
+timer_export: db '_OBJC_CLASS_$_NSTimer',0
+NSFileType_symbol: db '_'
+NSFileType_value: db 'NSFileType',0
 %endif
 times 0xf30-($-$$) db 0
 foundation_class manager, 8, manager_methods, manager_class_methods
