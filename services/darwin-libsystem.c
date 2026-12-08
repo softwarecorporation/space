@@ -62,31 +62,56 @@ _Bool guest_find_unwind_sections(uintptr_t pc, struct unwind_sections *out)
     return 1;
 }
 
-/* Darwin fortify passes SIZE_MAX when the compiler cannot determine the
- * object's size. Reserve the terminator even for an empty result. */
-int guest_sprintf_chk(char *dst, int flag, size_t capacity, const char *fmt, ...)
+/* A NULL destination measures the result without writing it. limit excludes
+ * the terminator in both passes; Darwin's return count must fit an int. */
+static int format(char *dst, size_t limit, const char *fmt, va_list ap)
 {
-    (void)flag; /* %n is not supported at any fortification level. */
-    if (!capacity) fatal();
-    size_t limit = capacity - 1 < INT_MAX ? capacity - 1 : INT_MAX;
     size_t used = 0;
-    va_list ap;
-    va_start(ap, fmt);
     while (*fmt) {
         if (*fmt != '%' || *++fmt == '%') {
-            if (used == limit) fatal();
-            dst[used++] = *fmt++;
+            if (used == limit) return -1;
+            if (dst) dst[used] = *fmt;
+            ++used; ++fmt;
             continue;
         }
         int zero = *fmt == '0';
         unsigned width = 0;
         while (*fmt >= '0' && *fmt <= '9') {
             unsigned digit = (unsigned)(*fmt++ - '0');
-            if (width > (INT_MAX - digit) / 10) fatal();
+            if (width > (INT_MAX - digit) / 10) return -1;
             width = width * 10 + digit;
         }
+        int precision = -1;
+        if (*fmt == '.') {
+            if (fmt[1] != '*') fatal();
+            precision = va_arg(ap, int);
+            fmt += 2;
+            if (*fmt != 's') fatal();
+        }
+        int sized = *fmt == 'z';
+        if (sized && *++fmt != 'u') fatal();
         char conv = *fmt++;
-        unsigned base = 10, value;
+        if (conv == 's' || conv == 'c') {
+            char c;
+            const char *s;
+            size_t n = 0;
+            if (conv == 's') {
+                s = va_arg(ap, const char *);
+                while ((precision < 0 || n < (unsigned)precision) && s[n]) ++n;
+            } else {
+                c = (char)va_arg(ap, int); s = &c; n = 1;
+            }
+            size_t padding = width > n ? width - n : 0;
+            if (n + padding > limit - used) return -1;
+            if (dst) {
+                fill(dst + used, ' ', padding);
+                copy(dst + used + padding, s, n);
+            }
+            used += n + padding;
+            continue;
+        }
+        unsigned base = 10;
+        size_t value;
         int neg = 0;
         if (conv == 'i' || conv == 'd') {
             int signed_value = va_arg(ap, int);
@@ -96,7 +121,7 @@ int guest_sprintf_chk(char *dst, int flag, size_t capacity, const char *fmt, ...
             if (conv == 'x' || conv == 'X') base = 16;
             else if (conv == 'o') base = 8;
             else if (conv != 'u') fatal();
-            value = va_arg(ap, unsigned);
+            value = sized ? va_arg(ap, size_t) : va_arg(ap, unsigned);
         }
         char digits[sizeof(value) * CHAR_BIT];
         unsigned count = 0;
@@ -107,16 +132,31 @@ int guest_sprintf_chk(char *dst, int flag, size_t capacity, const char *fmt, ...
         } while (value);
         unsigned length = count + neg;
         unsigned padding = width > length ? width - length : 0;
-        if (length + padding > limit - used) fatal();
-        if (neg && zero) dst[used++] = '-';
-        fill(dst + used, zero ? '0' : ' ', padding);
-        used += padding;
-        if (neg && !zero) dst[used++] = '-';
-        while (count) dst[used++] = digits[--count];
+        if (length + padding > limit - used) return -1;
+        if (dst) {
+            char *p = dst + used;
+            if (neg && zero) *p++ = '-';
+            fill(p, zero ? '0' : ' ', padding);
+            p += padding;
+            if (neg && !zero) *p++ = '-';
+            while (count) *p++ = digits[--count];
+        }
+        used += length + padding;
     }
-    va_end(ap);
-    dst[used] = 0;
+    if (dst) dst[used] = 0;
     return (int)used;
+}
+
+int guest_sprintf_chk(char *dst, int flag, size_t capacity, const char *fmt, ...)
+{
+    (void)flag; /* %n is not supported at any fortification level. */
+    if (!capacity) fatal();
+    va_list ap;
+    va_start(ap, fmt);
+    int n = format(dst, capacity - 1 < INT_MAX ? capacity - 1 : INT_MAX, fmt, ap);
+    va_end(ap);
+    if (n < 0) fatal();
+    return n;
 }
 
 /* Darwin x86_64 FILE. Unbuffered operations use only the SDK prefix; the
@@ -243,6 +283,24 @@ void *guest_calloc(size_t count, size_t size)
 #pragma clang section text=".text"
 extern int file_open(const char *, int), file_close(int);
 extern intptr_t file_read(int, void *, size_t);
+
+int guest_asprintf(char **out, const char *fmt, ...)
+{
+    va_list ap;
+    *out = NULL;
+    va_start(ap, fmt);
+    int n = format(NULL, INT_MAX, fmt, ap);
+    va_end(ap);
+    if (n < 0) { *errno_slot() = 84; return -1; } /* EOVERFLOW */
+    char *s = guest_malloc((size_t)n + 1);
+    if (!s) return -1;
+    va_start(ap, fmt);
+    int written = format(s, n, fmt, ap);
+    va_end(ap);
+    if (written != n) { guest_free(s); *errno_slot() = 84; return -1; }
+    *out = s;
+    return n;
+}
 
 struct stream *guest_fopen(const char *path, const char *mode)
 {

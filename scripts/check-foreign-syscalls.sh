@@ -353,6 +353,15 @@ sed -n '/^space> darwinrun format check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp 
   'space> darwinrun format check' 'Darwin sprintf check: PASS' 'darwin: process exit 0' 'space> halt')
 echo 'PASS: checked integer formatting handles register and stack arguments; missing terminator space ends only the client'
 
+run_linked asprintf "$SPACE_DIR/fixtures/darwin-asprintf/asprintf.macho" \
+  'darwinrun format check\ndarwinrun format space\n' "$libsystem"
+sed -n '/^space> darwinrun format check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+  for mode in check space; do
+    printf '%s\n' "space> darwinrun format $mode" 'Darwin asprintf: PASS' 'darwin: process exit 0'
+  done
+  echo 'space> halt')
+echo 'PASS: allocating format preserves bounded strings and reports guest heap exhaustion'
+
 stderr_client="$SPACE_DIR/fixtures/darwin-stderr/stderr.macho"
 run_linked stderr "$stderr_client" 'darwinrun stderr\ndarwinrun stderr\n' "$libsystem"
 python3 - "$SERIAL_LOG" <<'PY'

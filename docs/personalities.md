@@ -824,7 +824,8 @@ With the Objective-C language runtime in `UNW2`, Sparkle binds lookup 127,
 Sparkle calls the former with `%02x` and unknown object size to print each
 digest byte. The [SDK client](../fixtures/darwin-sprintf-check/) checks the
 result, return count and surrounding bytes on Space and macOS. The guest
-implements `%%` and 32-bit `d/i/u/o/x/X` with decimal widths and zero padding;
+implements `%%`, 32-bit `d/i/u/o/x/X`, `%zu`, byte `%c`, `%s`, and `%.*s`.
+It accepts decimal field widths and zero padding for integers;
 other conversions terminate the activation, as does overflow of a known
 object size, including the terminator. This runs entirely in the existing
 guest libSystem pages. Sparkle binds `___stack_chk_guard` at lookup 130
@@ -837,10 +838,17 @@ the executable's Mach header and slide, then the bundled dylib's if present.
 These are the same headers the unwinder sees. Space's flat providers are not
 Mach-O images. No images load after entry, so no callback list or new loader
 service is needed. The [SDK clients](../fixtures/darwin-add-image/) checked
-both registrations and both slides on Space and macOS. The next unresolved
-import is `_asprintf` (lookup 136,
-libSystem ordinal 11), before Spectacle enters. Without verified packaging
-the guest refuses the framework.
+both registrations and both slides on Space and macOS.
+
+Sparkle binds `_asprintf` at lookup 136. Its two call sites build names with
+`_Tt%cSs%zu%.*s%s` and `%.*s.%.*s`. Guest libSystem shares one formatter
+with `___sprintf_chk`, measures the output, and allocates the terminated
+result on the caller's existing heap. The same [SDK client](../fixtures/darwin-asprintf/)
+on macOS and Space checks both names and frees the results independently.
+When the guest heap cannot fit the string, `asprintf` returns `-1`, sets
+`ENOMEM`, and clears the result pointer. The next unresolved import is `_chmod` (lookup 139,
+libSystem ordinal 11), still before Spectacle enters. Without verified
+packaging the guest refuses the framework.
 
 Sparkle passes the main queue to `dispatch_async`. Guest libSystem copies
 each submitted Block and runs it in submission order when a client enters
