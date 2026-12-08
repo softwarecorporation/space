@@ -1683,3 +1683,14 @@ if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
 run_linked iokit "$queue" 'darwinrun queue\ndarwinrun queue\n' "$libsystem" "35:$BUILD_DIR/iokit.bin"
 [[ $(grep -cxF 'IODataQueue: PASS' "$SERIAL_LOG") = 2 && $(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG") = 2 ]]
 echo 'PASS: macOS IOKit queue peek, dequeue, short buffer, discard, wrap and relaunch'
+
+queue_worker="$SPACE_DIR/fixtures/darwin-iokit/worker-queue.macho"
+run_linked iokit-worker "$queue_worker" 'darwinrun queue\ndarwinrun queue\n' "$libsystem" "35:$BUILD_DIR/iokit.bin"
+sed -n '/^space> darwinrun queue$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+  for _ in 1 2; do printf '%s\n' 'space> darwinrun queue' 'IODataQueue worker: PASS' 'darwin: process exit 0'; done
+  echo 'space> halt')
+cp "$BUILD_DIR/iokit.bin" "$BUILD_DIR/iokit-main-only.bin"
+dd if=/dev/zero of="$BUILD_DIR/iokit-main-only.bin" bs=1 seek=40 count=4 conv=notrunc status=none
+run_linked iokit-worker-legacy "$queue_worker" 'darwinrun queue\n' "$libsystem" "35:$BUILD_DIR/iokit-main-only.bin"
+sed -n '/^space> darwinrun queue$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun queue' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')

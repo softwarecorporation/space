@@ -477,6 +477,10 @@ for NSString and libobjc for allocation/dispatch. The loader maps these two
 guest providers before entry; a dependency gets an ordinal only in the image
 that declares it. Bit 14 selects IOKit at `0x5004d000`. Its queue functions
 use the caller's memory. Loading it does not map a device or create a port.
+Kind 35 permits a dispatch worker when the header lists exactly three queue
+exports followed by `IOQ1` at offset 40. One producer publishes entries by
+advancing the tail; one consumer advances the head after copying the data.
+An unmarked page remains usable by single-context clients.
 The preceding u64 at offset 4080 holds the activation's stack guard when
 imported. Only kind 21's `___stack_chk_guard` may use the reserved export
 target `0xfffffff0` (16 bytes before the provider). The loader fills the word
@@ -636,9 +640,10 @@ also permits kind 22 with `CGV1` at offset 4092: its rectangle and level
 queries use immutable tables and caller-owned results. Kinds 38 (libz) and
 42 (CommonCrypto) can participate independently with `SUM1` at offset 4092:
 their checksum functions keep mutable state in registers, on the caller's
-stack or in its digest context. A marked record has at least two pages and
-its u32 at offset 4088 must match the record length. Unmarked providers still
-serve single-context clients. Other RX sets refuse the worker bind.
+stack or in its digest context. A marked checksum record has at least two pages
+and its u32 at offset 4088 must match the record length. Kind 35 can participate
+with the `IOQ1` queue ABI described above. Unmarked checksum and IOKit providers
+still serve single-context clients. Other RX sets refuse the worker bind.
 The executable and its validated bundled framework share this test, including
 providers mapped as re-exports without an import ordinal. A successful
 bind adds a separate 64 KiB RW/NX user stack immediately below the queue

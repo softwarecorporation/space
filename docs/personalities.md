@@ -942,6 +942,9 @@ these read no display state and grant no compositor access.
 A [checksum client](../fixtures/darwin-commoncrypto/dispatch-checksums.c)
 uses marked libz and CommonCrypto providers to compute CRC-32, Adler-32 and
 SHA-1 on the worker while main advances a separate SHA-1 digest.
+A [queue client](../fixtures/darwin-iokit/worker-queue.c) publishes two messages
+on main and consumes them with IOKit on the worker. The queue resides entirely
+in guest memory. The worker gets no device mapping or notification port.
 IRQ0 can switch contexts while main is in ordinary guest code. An idle worker parks, and a
 pending wake survives a submission racing with park. Each context has its
 own errno and floating-point state. The [SDK worker client](../fixtures/darwin-dispatch-worker/)
