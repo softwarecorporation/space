@@ -8,7 +8,8 @@ name:
     .asciz "_space_xml_parse_v2"
 entry:
     jmp space_xml_parse_v2
-    .org 4088
+    .org 4084
+    .ascii "XMW1"
     .long image_size
     .ascii "XML2"
 

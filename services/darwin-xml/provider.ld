@@ -13,8 +13,9 @@ SECTIONS {
         . = ALIGN(4096);
     } >code
     image_size = . - ORIGIN(code);
-    heap_start = ORIGIN(state);
-    heap_end = heap_start + LENGTH(state);
+    parse_lock = ORIGIN(state);
+    heap_start = ORIGIN(state) + 16;
+    heap_end = ORIGIN(state) + LENGTH(state);
     .unexpected : { *(.data .data.* .bss .bss.* COMMON .got .got.* .igot.* .iplt .rela.*) } >state
     ASSERT(SIZEOF(.unexpected) == 0, "unexpected static state or dynamic linkage")
     /DISCARD/ : { *(.comment .note.* .eh_frame* .llvm_addrsig) }

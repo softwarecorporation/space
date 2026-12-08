@@ -117,6 +117,7 @@ fn darwin-worker-compatible() -> Bool {
     else if idx == DARWIN-CORESERVICES { if load32(page + 12) != 6 || memcmp(page + 64, "CSV1", 4) != 0 { return false } }
     else if idx == DARWIN-IOKIT { if load32(page + 12) != 3 || memcmp(page + 40, "IOQ1", 4) != 0 { return false } }
     else if idx == DARWIN-LIBOBJC { if (load32(page + 4092) & DARWIN-OBJC-WORKER) == 0 { return false } }
+    else if idx == DARWIN-XML { if memcmp(page + 4092, "XML2", 4) != 0 || memcmp(page + 4084, "XMW1", 4) != 0 { return false } }
     else if idx == DARWIN-UNWIND {
       if (rx & (1 << DARWIN-LIBOBJC)) == 0 || memcmp(page + 4092, "UNW2", 4) != 0 || memcmp(page + 4084, "EHW1", 4) != 0 { return false }
     } else { return false }

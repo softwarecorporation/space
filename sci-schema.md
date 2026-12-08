@@ -343,6 +343,13 @@ JSC, bzip2 or XAR workspaces below it. Foundation passes the parser bytes
 already read in the guest, not a URL, descriptor or resource grant. The two
 images execute in the same guest domain. With no `XFD` marker, record 43 is unused.
 
+`XML2` with `XMW1` at offset 4084 serializes calls to Expat inside its sole
+entry point. The first 16 bytes of its existing private heap are reserved for
+the parser lock. Callers own their input and output buffers. No Objective-C
+method or file operation runs under this lock. An unmarked `XML2` still
+supports the same tree ABI on main. The marker covers only the parser, not
+Foundation or any other provider in the process.
+
 The loader checks each provider's extent against the end of kernel data, other boot records
 and the boot record table. Primary export names fit in the first page. Export targets
 are offsets into that page for guest code or immutable data, except for the

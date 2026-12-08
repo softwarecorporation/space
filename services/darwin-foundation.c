@@ -1951,9 +1951,9 @@ struct xml_document *xml_document_init(struct xml_document *doc, const void *cmd
     if (close_file(fd) || n > SPACE_XML_MAX_INPUT) return xml_fail(error, xml_read);
 
     struct xml_tree tree;
-    /* XML2's private heap is shared. Only its own C handlers run inside
-     * parse; all guest URL/string messages and file IO are outside the lock. */
-    unsigned char *lock = darwin_gcd2_acquire(0x103);
+    /* XMW1 protects the XML2 parser heap at its own entry. Keep legacy
+     * XML2 serialized here, outside any URL/string callbacks or file IO. */
+    unsigned char *lock = equal_bytes(backend + 4084, "XMW1", 4) ? NULL : darwin_gcd2_acquire(0x103);
     int parsed = parse(bytes, n, &tree);
     darwin_gcd2_release(lock);
     if (parsed != 1 || !tree.count || tree.count > xml_capacity ||

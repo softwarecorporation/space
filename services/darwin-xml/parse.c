@@ -85,10 +85,7 @@ static void deny_doctype(void *user, const char *name, const char *sysid,
     XML_StopParser(b->parser, XML_FALSE);
 }
 
-int space_xml_parse_v2(const char *bytes, size_t length, struct xml_tree *out) {
-    if (!out) return 0;
-    out->count = out->attr_count = 0;
-    if (!bytes || !length || length > SPACE_XML_MAX_INPUT) return 0;
+static int parse(const char *bytes, size_t length, struct xml_tree *out) {
     struct build_tree b = {.parser = XML_ParserCreateNS(NULL, SPACE_XML_NS_SEPARATOR),
                            .out = out, .parent = SPACE_XML_ROOT_PARENT};
     if (!b.parser) return 0;
@@ -102,5 +99,19 @@ int space_xml_parse_v2(const char *bytes, size_t length, struct xml_tree *out) {
         out->count = b.count;
         out->attr_count = b.attr_count;
     }
+    return ok;
+}
+
+int space_xml_parse_v2(const char *bytes, size_t length, struct xml_tree *out) {
+    if (!out) return 0;
+    out->count = out->attr_count = 0;
+    if (!bytes || !length || length > SPACE_XML_MAX_INPUT) return 0;
+    /* Only internal Expat handlers run here. The allocator shares one heap
+     * between parses, and has no state that must survive XML_ParserFree. */
+    extern unsigned char parse_lock;
+    while (__atomic_test_and_set(&parse_lock, __ATOMIC_ACQUIRE))
+        __builtin_ia32_pause();
+    int ok = parse(bytes, length, out);
+    __atomic_clear(&parse_lock, __ATOMIC_RELEASE);
     return ok;
 }
