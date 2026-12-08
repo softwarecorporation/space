@@ -298,6 +298,46 @@ void *guest_calloc(size_t count, size_t size)
 extern int file_open(const char *, int), file_close(int);
 extern intptr_t file_read(int, void *, size_t);
 
+/* Darwin strhash.h exposes these layouts, including the bucket chains. */
+struct hash_node { char *key; void *data; struct hash_node *next; };
+struct hash_table { int size; struct hash_node **buckets; };
+
+struct hash_table *guest_hash_create(int size)
+{
+    if (size < 0) return NULL;
+    struct hash_table *t = guest_malloc(sizeof *t);
+    if (!t) return NULL;
+    t->size = size ? size : 97;
+    t->buckets = guest_calloc(t->size, sizeof *t->buckets);
+    if (!t->buckets) { guest_free(t); return NULL; }
+    return t;
+}
+
+void *guest_hash_search(struct hash_table *t, const char *key, void *data, void (*replace)(void *))
+{
+    unsigned hash = 0;
+    const char *p = key;
+    while (*p) hash ^= (hash << 1) ^ (unsigned char)*p++;
+    struct hash_node **head = t->buckets + hash % (unsigned)t->size;
+    for (struct hash_node *n = *head; n; n = n->next) {
+        if (string_compare(n->key, key)) continue;
+        if (!replace) return n->data;
+        replace(n->data);
+        n->data = data;
+        return NULL;
+    }
+    if (!data) return NULL;
+    struct hash_node *n = guest_malloc(sizeof *n);
+    if (!n) return NULL;
+    size_t length = (size_t)(p - key) + 1;
+    n->key = guest_malloc(length);
+    if (!n->key) { guest_free(n); return NULL; }
+    copy(n->key, key, length);
+    n->data = data;
+    n->next = *head;
+    return *head = n;
+}
+
 int guest_asprintf(char **out, const char *fmt, ...)
 {
     va_list ap;
@@ -480,6 +520,30 @@ extern const char main_queue[] __attribute__((visibility("hidden"))),
                   global_queue[] __attribute__((visibility("hidden")));
 extern void worker_wake(void (*entry)(void)), worker_park(void);
 extern int current_context(void);
+
+/* Static, process-private x86_64 PTHREAD_MUTEX_INITIALIZER. The opaque
+ * bytes belong to libSystem; no host pthread object crosses the guest ABI. */
+struct guest_mutex { long signature; unsigned owner; };
+int guest_mutex_lock(struct guest_mutex *m)
+{
+    if (m->signature != 0x32aaaba7) return 22;
+    unsigned owner = 1 + current_context();
+    for (;;) {
+        unsigned expected = 0;
+        if (__atomic_compare_exchange_n(&m->owner, &expected, owner, 0,
+                                        __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return 0;
+        __builtin_ia32_pause();
+    }
+}
+
+int guest_mutex_unlock(struct guest_mutex *m)
+{
+    if (m->signature != 0x32aaaba7) return 22;
+    unsigned owner = 1 + current_context();
+    return __atomic_compare_exchange_n(&m->owner, &owner, 0, 0,
+                                       __ATOMIC_RELEASE, __ATOMIC_RELAXED) ? 0 : 1;
+}
+
 enum { queue_slots = 8 };
 struct fifo {
     struct block *items[queue_slots];

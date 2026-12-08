@@ -160,6 +160,10 @@ In a two- or three-page record, the first export row names `__DefaultRuneLocale`
 of the last page: 4096 or 8192. In the three-page format, the intervening
 code page maps RX at `0x50122000`; function exports still point inside the
 header, not at arbitrary offsets in that page.
+Records with 4–16 pages carry `SYS2` at header offset 4088 followed by `GCD2`.
+Their 2–14 intervening code pages map RX at `0x50173000`, after libobjc's
+count page and clear of the unwinder. The first export still locates the last
+page by file offset. Both loader and packager reject a size/marker mismatch.
 The last page begins with `RuneMagA` and maps user-readable, non-writable
 and non-executable at `0x50121000`. The bound address is the 3208-byte x86_64
 Darwin locale object itself. No other export may alias that target. A legacy

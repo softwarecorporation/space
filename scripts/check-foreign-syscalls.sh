@@ -465,6 +465,11 @@ python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/worker.bin" \
   "20:$worker/dispatch-worker.macho" "$libsystem"
 python3 "$worker/check-qemu.py" "$BUILD_DIR/worker.bin"
 
+run_linked strhash "$SPACE_DIR/fixtures/darwin-strhash/cache.macho" 'darwinrun cache\ndarwinrun cache\n' "$libsystem"
+sed -n '/^space> darwinrun cache$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+  for _ in 1 2; do printf '%s\n' 'space> darwinrun cache' 'strhash mutex cache: PASS' 'darwin: process exit 0'; done
+  echo 'space> halt')
+
 worker_app="$BUILD_DIR/QueueProbe.app"
 mkdir -p "$worker_app"
 cp -R "$rect/." "$worker_app/"

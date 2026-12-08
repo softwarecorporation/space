@@ -342,21 +342,22 @@ for spec in args.specs:
         if len(blob) < 32 or blob[:4] not in (b'\xce\xfa\xed\xfe', b'\xcf\xfa\xed\xfe'):
             raise SystemExit(f"expected a thin Mach-O executable: {source}")
     elif kind in (21, 22, 23, 24, 27, 28, 29, 30, 31, 32, 33, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44):
-        limit = {21: 12288, 23: 64 * 1024, 24: 64 * 1024, 27: 64 * 1024, 29: 64 * 1024, 32: 256 * 1024, 36: 64 * 1024, 37: 256 * 1024, 38: 64 * 1024, 39: 64 * 1024, 42: 64 * 1024, 43: 128 * 1024, 44: 256 * 1024}.get(kind, 4096)
+        limit = {21: 64 * 1024, 23: 64 * 1024, 24: 64 * 1024, 27: 64 * 1024, 29: 64 * 1024, 32: 256 * 1024, 36: 64 * 1024, 37: 256 * 1024, 38: 64 * 1024, 39: 64 * 1024, 42: 64 * 1024, 43: 128 * 1024, 44: 256 * 1024}.get(kind, 4096)
         if not 4096 <= len(blob) <= limit or len(blob) % 4096 or blob[:8] != b'SPDYLIB1':
             raise SystemExit(f"invalid Darwin user library: {source}")
         if kind == 21:
             entry, count, name, target = struct.unpack_from('<4I', blob, 8)
-            rune = count != 0 and target in (4096, 8192)
-            if (entry >= 4096 or count > 128 or len(blob) != (target + 4096 if rune else 4096) or
+            wide_system = blob[4088:4092] == b'SYS2'
+            rune = count != 0 and (wide_system or target in (4096, 8192))
+            if (wide_system != (len(blob) > 12288) or entry >= 4096 or count > 128 or len(blob) != (target + 4096 if rune else 4096) or
                     rune and (not 16 + count * 8 <= name <= 4076 or
                               blob[name:name+20] != b'__DefaultRuneLocale\0' or blob[target:target+8] != b'RuneMagA')):
                 raise SystemExit(f"invalid libSystem startup or rune locale: {source}")
             queues = [addr for off, addr in struct.iter_unpack('<II', blob[16:16 + 8 * count])
                       if blob[:4096].startswith(b'_dispatch_get_global_queue\0', off)]
             marked = blob[4092:4096] == b'GCD2'
-            if (marked and (len(blob) != 12288 or len(queues) != 1 or queues[0] >= 4092)
-                    or not marked and queues):
+            if (marked and (len(blob) < 12288 or len(queues) != 1 or queues[0] >= 4092)
+                    or not marked and (queues or wide_system)):
                 raise SystemExit(f"invalid libSystem worker ABI: {source}")
         if kind == 23:
             if foundation_xml is not None:

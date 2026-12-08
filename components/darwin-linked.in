@@ -61,11 +61,14 @@ var darwin-library-va: [Int] = [
   0x50000000, 0x50001000, 0x50002000, 0x50003000, 0x50004000, 0x50005000,
   0x50006000, 0x500d0000, 0x50008000, 0x50009000, 0x5000a000, 0x5000b000,
   0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000, 0x500be000, 0x500bf000, 0x500c0000, 0x50100000, 0x50123000]
-var darwin-library-pages: [Int] = [3,1,16,16,16,0,1,16,0,1,0,1,64,1,1,16,64,16,16,1,1,16,32,64]
+var darwin-library-pages: [Int] = [16,1,16,16,16,0,1,16,0,1,0,1,64,1,1,16,64,16,16,1,1,16,32,64]
 
 fn darwin-provider-body-va(idx: Int) -> Int {
   // Keep the adjacent Foundation, libobjc, AppKit and private instance pages intact.
-  if idx == 0 { return DARWIN-RUNE-VA + 4096 }
+  if idx == 0 {
+    if load32(darwin-provider-rows + 12) > 12288 { return DARWIN-OBJC-COUNTS-VA + 4096 }
+    return DARWIN-RUNE-VA + 4096
+  }
   if idx == DARWIN-FOUNDATION { return 0x500e0000 }
   if idx == DARWIN-LIBOBJC {
     if load32(darwin-provider-rows + idx * 16 + 12) > 8192 { return 0x50163000 }
@@ -303,7 +306,9 @@ fn darwin-load-provider(idx: Int) -> Int {
     let count = load32(page + 12)
     let off = load32(page + 16)
     let locale = load32(page + 20)
-    if count != 0 && (locale == 4096 || locale == 8192) {
+    let extended = memcmp(page + 4088, "SYS2", 4) == 0
+    if extended != (size > 12288) { return 0 }
+    if count != 0 && (locale == 4096 || locale == 8192 || extended) {
       if size != locale + 4096 || off < 16 + count * 8 || off > 4076 || memcmp(page + off, "__DefaultRuneLocale", 20) != 0 { return 0 }
       if memcmp(page + locale, "RuneMagA", 8) != 0 { return 0 }
     } else if size != 4096 { return 0 }
@@ -317,8 +322,8 @@ fn darwin-load-provider(idx: Int) -> Int {
         queues = queues + 1
       }
     }
-    if marked { if queues != 1 || size != 12288 { return 0 } }
-    else if queues != 0 { return 0 }
+    if marked { if queues != 1 || size < 12288 { return 0 } }
+    else if queues != 0 || extended { return 0 }
   }
   if idx == DARWIN-LIBOBJC {
     let required = 4096

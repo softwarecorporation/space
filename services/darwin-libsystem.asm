@@ -8,6 +8,7 @@ extern guest_fwrite,guest_fputc,guest_fileno,guest_fseek,guest_ftell
 extern guest_strtoull,guest_find_unwind_sections,guest_register_add_image,guest_sprintf_chk
 extern guest_asprintf,guest_dispatch_async,guest_dispatch_main,guest_dispatch_once
 extern guest_dispatch_get_global_queue
+extern guest_hash_create,guest_hash_search,guest_mutex_lock,guest_mutex_unlock
 extern provider_image_size
 global global_block_class,stack_block_class,heap_block_class,copy,fill,fatal,errno_slot
 global main_queue,global_queue,current_context,worker_wake,worker_park
@@ -47,6 +48,8 @@ dd block_release_name, block_release, assign_name, block_assign, dispose_name, b
 dd malloc_name, guest_malloc, calloc_name, guest_calloc, free_name, guest_free
 dd main_queue_name, main_queue, dispatch_async_name, queue_submit, dispatch_main_name, queue_run
 dd dispatch_once_name, run_once, global_queue_name, get_global_queue
+dd hash_create_name, hash_create, hash_search_name, hash_search
+dd mutex_lock_name, mutex_lock, mutex_unlock_name, mutex_unlock
 exports_end:
 rune_name: db '__DefaultRuneLocale',0
 unwind_name: db '__dyld_find_unwind_sections',0
@@ -116,6 +119,10 @@ dispatch_async_name: db '_dispatch_async',0
 dispatch_main_name: db '_dispatch_main',0
 dispatch_once_name: db '_dispatch_once',0
 global_queue_name: db '_dispatch_get_global_queue',0
+hash_create_name: db '_hash_create',0
+hash_search_name: db '_hash_search',0
+mutex_lock_name: db '_pthread_mutex_lock',0
+mutex_unlock_name: db '_pthread_mutex_unlock',0
 
 ; Opaque ABI identities, not Objective-C classes with message dispatch.
 align 8, db 0
@@ -150,6 +157,10 @@ queue_submit: jmp guest_dispatch_async
 queue_run: jmp guest_dispatch_main
 run_once: jmp guest_dispatch_once
 get_global_queue: jmp guest_dispatch_get_global_queue
+hash_create: jmp guest_hash_create
+hash_search: jmp guest_hash_search
+mutex_lock: jmp guest_mutex_lock
+mutex_unlock: jmp guest_mutex_unlock
 
 start:
     mov rax,[rsp]
@@ -488,4 +499,4 @@ resume_context:
     jmp [rdi+56]
 
 section .gcd_tag progbits alloc noexec nowrite align=1
-db 'GCD2'
+db 'SYS2', 'GCD2'

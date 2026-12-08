@@ -1151,6 +1151,11 @@ The [memory client](../fixtures/darwin-memory/README.md) exercises overlapping
 moves, 16-byte pattern fills and fortified fills. It also calls `strcmp`,
 `strncmp` and `floor`, three libSystem imports in the Spectacle release.
 These run directly in the x86_64 guest without another syscall or service.
+Spectacle also imports `hash_create`, `hash_search`, `pthread_mutex_lock`
+and `pthread_mutex_unlock`. The [cache client](../fixtures/darwin-strhash/cache.c)
+checks copied keys, colliding bucket entries, the replacement callback and a
+worker contending for a statically initialized default mutex. The mutex is
+process-private; it does not implement the other pthread mutex types.
 The [context client](../fixtures/darwin-context/context.c)
 checks nested `setjmp`/`longjmp` in the single-thread, no-signals ABI, including
 the zero-to-one return rule. `abort`, assertion failure and stack-check failure
