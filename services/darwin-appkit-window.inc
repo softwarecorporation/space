@@ -2,6 +2,8 @@
 extern app_new_projected_window, projected_action, projected_click, projected_hit_test
 extern projected_window_dealloc, projected_content_dealloc, projected_control_dealloc
 extern window_init_rect, content_add, control_set_value, button_set_action, button_set_target
+extern button_cell, button_set_cell, button_target, button_target_uid, button_dealloc
+extern cell_action, cell_set_action, cell_target, cell_set_target, cell_dealloc
 extern run_modal, stop_modal, modal_window
 global win_class, content_class, control_class, field_class, button_class, image_view_class
 section .rodata
@@ -58,15 +60,42 @@ control_methods: dd 24, 3
 field_methods: dd 24, 2
     dq set_value_sel, setter_types, control_set_value
     dq string_value_sel, object_types, projected_word48
-button_methods: dd 24, 8
+button_methods: dd 24, 11
+    dq cell_sel, object_types, button_cell
+    dq set_cell_sel, setter_types, button_set_cell
+    dq dealloc_menu_sel, void_type, button_dealloc
     dq set_title_sel, setter_types, control_set_value
     dq set_target_sel, setter_types, button_set_target
     dq set_action_sel, set_sel_type, button_set_action
     dq title_sel, object_types, projected_word48
     dq action_sel, sel_type, projected_action
-    dq target_sel, object_types, projected_target
-    dq target_id_sel, count_type, projected_word72
+    dq target_sel, object_types, button_target
+    dq target_id_sel, count_type, button_target_uid
     dq perform_click_sel, setter_types, projected_click
+button_class_methods: dd 24, 1
+    dq cell_class_sel, class_type, button_cell_class
+cell_methods: dd 24, 1
+    dq control_view_sel, object_types, cell_control_view
+acell_methods: dd 24, 5
+    dq set_target_sel, setter_types, cell_set_target
+    dq target_sel, object_types, cell_target
+    dq set_action_sel, set_sel_type, cell_set_action
+    dq action_sel, sel_type, cell_action
+    dq dealloc_menu_sel, void_type, cell_dealloc
+button_properties: dd 16,1
+    dq cell_sel, cell_attrs
+acell_properties: dd 16,2
+    dq target_sel, target_attrs
+    dq action_sel, action_attrs
+cell_sel: db 'cell',0
+set_cell_sel: db 'setCell:',0
+control_view_sel: db 'controlView',0
+cell_class_sel: db 'cellClass',0
+class_type: db '#16@0:8',0
+cell_attrs: db 'T@"NSCell",&',0
+target_attrs: db 'T@,W',0
+action_attrs: db 'T:',0
+align 8, db 0
 image_view_methods: dd 24, 1
     dq resource_name_sel, object_types, projected_word48
 section .text
@@ -76,12 +105,7 @@ projected_word48: mov rax,[rdi+48]
     ret
 projected_word56: mov rax,[rdi+56]
     ret
-projected_word72: mov rax,[rdi+72]
+button_cell_class: lea rax,[bcell_class]
     ret
-projected_target:
-    mov rax,[rdi+80]
-    test rax,rax
-    jnz .done
-    cmp qword [rdi+72],0
-    jne appkit_unsupported       ; unresolved explicit target is not First Responder
-.done: ret
+cell_control_view: mov rax,[rdi+8]
+    ret

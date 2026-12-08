@@ -47,19 +47,28 @@ void control_set_value(struct projected_control *c,const char *cmd,const void *v
     appkit_send(c->value,"release"); c->value=copy;
 }
 
-void button_set_target(struct projected_control *c,const char *cmd,const void *target)
+void button_set_target(struct projected_button *button,const char *cmd,const void *target)
 {
-    (void)cmd;
-    c->target_uid=0; c->target=target;
+    struct button_cell *cell=button_cell(button);
+    if (cell) cell_set_target(cell,cmd,target);
+    else if (target) appkit_unsupported();
 }
 
-void button_set_action(struct projected_control *c,const char *cmd,const char *sel)
+void cell_set_action(struct button_cell *c,const char *cmd,const char *sel)
 {
     (void)cmd;
+    if (libsystem_context()!=0) appkit_unsupported();
     const void *(*name)(const char *)=foundation_export("_NSStringFromSelector",sizeof "_NSStringFromSelector");
     const void *next=sel ? appkit_send(name(sel),"copy") : NULL;
     if (sel && !next) appkit_unsupported();
     appkit_send(c->action_name,"release"); c->action_name=next;
+}
+
+void button_set_action(struct projected_button *button,const char *cmd,const char *sel)
+{
+    struct button_cell *cell=button_cell(button);
+    if (cell) cell_set_action(cell,cmd,sel);
+    else if (sel) appkit_unsupported();
 }
 
 enum { mw=SPACE_MODAL_WIDTH, mh=SPACE_MODAL_HEIGHT, paper=0xf4f1eb, ink=0x252b31,

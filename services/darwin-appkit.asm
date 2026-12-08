@@ -54,6 +54,9 @@ dd win_export-$$, win_class-$$, win_meta_export-$$, win_meta-$$
 dd button_export-$$, button_class-$$, button_meta_export-$$, button_meta-$$
 dd field_export-$$, field_class-$$, field_meta_export-$$, field_meta-$$
 dd fm_export-$$, fm_class-$$, fm_meta_export-$$, fm_meta-$$
+dd cell_export-$$, cell_class-$$, cell_meta_export-$$, cell_meta-$$
+dd acell_export-$$, acell_class-$$, acell_meta_export-$$, acell_meta-$$
+dd bcell_export-$$, bcell_class-$$, bcell_meta_export-$$, bcell_meta-$$
 exports_end:
 app_name equ class_export+14
 responder_name equ responder_export+14
@@ -102,7 +105,6 @@ section .provider
 menu_name equ menu_export+14
 item_name equ item_export+14
 appkit_class menu, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 56, menu_methods, 0, 8, menu_properties
-appkit_class item, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 72, item_methods, item_class_methods
 times 0x208-($-$$) db 0             ; preserve existing class addresses
 appkit_class responder, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 0, 0
 appkit_class app, responder_class, responder_meta, 16, instance_methods, class_methods, 8, app_properties
@@ -367,7 +369,7 @@ alert_export: db '_OBJC_CLASS_$_NSAlert',0
 alert_meta_export: db '_OBJC_METACLASS_$_NSAlert',0
 alert_name equ alert_export + 14
 appkit_class alert, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 24, alert_methods, 0
-appkit_class button, control_class, control_meta, 88, button_methods, 0, 88
+appkit_class button, control_class, control_meta, 88, button_methods, button_class_methods, 88, button_properties
 appkit_class field, control_class, control_meta, 88, field_methods, 0, 88
 win_export: db '_OBJC_CLASS_$_NSWindow',0
 win_meta_export: db '_OBJC_METACLASS_$_NSWindow',0
@@ -449,6 +451,23 @@ regular_weight: dq 0.0          ; const CGFloat, not an Objective-C object
 font_export: db '_OBJC_CLASS_$_NSFont',0
 font_meta_export: db '_OBJC_METACLASS_$_NSFont',0
 font_name equ font_export+14
+; Keep exported class objects and names in the binder's first page. Private
+; font method tables and implementations live in the existing RX body.
+appkit_class item, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 72, item_methods, item_class_methods
+cell_export: db '_OBJC_CLASS_$_NSCell',0
+cell_meta_export: db '_OBJC_METACLASS_$_NSCell',0
+acell_export: db '_OBJC_CLASS_$_NSActionCell',0
+acell_meta_export: db '_OBJC_METACLASS_$_NSActionCell',0
+bcell_export: db '_OBJC_CLASS_$_NSButtonCell',0
+bcell_meta_export: db '_OBJC_METACLASS_$_NSButtonCell',0
+cell_name equ cell_export+14
+acell_name equ acell_export+14
+bcell_name equ bcell_export+14
+global acell_class, bcell_class
+appkit_class cell, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 32, cell_methods, 0
+appkit_class acell, cell_class, cell_meta, 64, acell_methods, 0, 32, acell_properties
+appkit_class bcell, acell_class, acell_meta, 120, 0, 0, 64
+section .rodata
 font_size_sel: db 'systemFontSize',0
 font_factory_sel: db 'monospacedDigitSystemFontOfSize:weight:',0
 point_size_sel: db 'pointSize',0
@@ -476,6 +495,7 @@ advance_type: db '{CGSize=dd}20@0:8I16',0
 void_type: db 'v16@0:8',0
 zone_type: db '@24@0:8^{_NSZone=}16',0
 
+section .text
 system_font_size:
     movsd xmm0,[system_point_size]
     ret
@@ -527,6 +547,7 @@ font_self:
     mov rax,rdi
     ret
 
+section .provider
 ; Each exported variable points to an immutable Foundation NSString.
 active_name: db '_NSApplicationDidBecomeActiveNotification',0
 terminate_name: db '_NSApplicationWillTerminateNotification',0

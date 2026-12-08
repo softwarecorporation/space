@@ -1228,6 +1228,12 @@ executables do not contain. No release outlet writes are published. The
 `+sharedFontManager` identity, factory initialization and size conversion with
 the guest's `NSFont`. That does not implement text rendering or launch Spectacle.
 
+In the release's Preferences action the archived source is cell 185, while
+the sender passed to the delegate must be its owning button 182. The
+[button-cell client](../fixtures/darwin-button-cell/) checks that replacing a
+live button's cell switches its target and selector together and that the
+action receives the button. This does not supply the release delegate.
+
 [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
 is a dynamically linked ARMv6 executable. With the packaged ARM1176 translator,
 `darwinrun Sudoku` inspects its entry and imports but refuses it before ARM

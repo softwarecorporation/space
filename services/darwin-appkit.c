@@ -656,7 +656,7 @@ struct menu {
 _Static_assert(sizeof(struct menu) == 56 && sizeof(struct menu_item) == 72, "menu method ABI");
 enum { menu_capacity = 64 };
 
-static observer_call *menu_weak_runtime(void)
+static observer_call *appkit_weak_runtime(void)
 {
     const uint32_t *objc = (const uint32_t *)0x50003000;
     if (!(objc[4092/4] & (1u << 13)) || objc[4088/4] <= 8192 || objc[0xfd0/4] != UINT32_C(0x3152574f))
@@ -669,23 +669,26 @@ static void lock_delegate(struct menu *m)
     while (__atomic_test_and_set(&m->delegate_lock, __ATOMIC_ACQUIRE)) __builtin_ia32_pause();
 }
 
+static const void *weak_token(const void *value)
+{
+    if (!value) return NULL;
+    observer_call *runtime = appkit_weak_runtime();
+    const char *abi = action_types(value, "allowsWeakReference");
+    if (abi && !same_type(abi, "c16@0:8")) appkit_unsupported();
+    typedef signed char (*bool_send)(const void *, const char *);
+    return !abi || ((bool_send)(void *)appkit_send)(value, "allowsWeakReference") ? runtime(OBS_REGISTER, value) : NULL;
+}
+
 void menu_set_delegate(struct menu *m, const char *cmd, const void *value)
 {
     (void)cmd;
-    const void *token = NULL;
-    if (value) {
-        observer_call *runtime = menu_weak_runtime();
-        const char *abi = action_types(value, "allowsWeakReference");
-        if (abi && !same_type(abi, "c16@0:8")) appkit_unsupported();
-        typedef signed char (*bool_send)(const void *, const char *);
-        if (!abi || ((bool_send)(void *)appkit_send)(value, "allowsWeakReference")) token = runtime(OBS_REGISTER, value);
-    }
+    const void *token = weak_token(value);
     lock_delegate(m);
     const void *old = m->subscribed ? m->delegate : NULL;
     m->subscribed = token != NULL;
     m->delegate = token ? token : value;
     __atomic_clear(&m->delegate_lock, __ATOMIC_RELEASE);
-    if (old) menu_weak_runtime()(OBS_FORGET, old);
+    if (old) appkit_weak_runtime()(OBS_FORGET, old);
 }
 
 const void *menu_delegate(struct menu *m, const char *cmd)
@@ -694,7 +697,7 @@ const void *menu_delegate(struct menu *m, const char *cmd)
     lock_delegate(m);
     const void *value = m->delegate;
     int subscribed = m->subscribed;
-    if (subscribed) value = menu_weak_runtime()(OBS_LOAD_RETAINED, value);
+    if (subscribed) value = appkit_weak_runtime()(OBS_LOAD_RETAINED, value);
     __atomic_clear(&m->delegate_lock, __ATOMIC_RELEASE);
     return subscribed && value ? appkit_send(value, "autorelease") : value;
 }
@@ -819,7 +822,7 @@ struct fm_instance { const void *isa, *reserved[4], *selection; uint64_t multipl
 _Static_assert(sizeof(struct fm_instance) == 72, "10.12 x86_64 NSFontManager subclass boundary");
 struct fm_launch { const void *factory, *shared; int initializing; };
 
-static void fm_require_instance(const void *obj, const void *expected)
+static void require_instance_class(const void *obj, const void *expected)
 {
     class_query cls = provider_lookup((const char *)0x50003000, "_object_getClass", sizeof "_object_getClass");
     if (!cls || cls(obj) != expected) appkit_unsupported();
@@ -863,7 +866,7 @@ const void *fm_shared(void)
         s->initializing = 1;
         const void *factory = s->factory ? s->factory : fm_class;
         const void *instance = appkit_send(appkit_send(factory,"alloc"),"init");
-        fm_require_instance(instance, factory);
+        require_instance_class(instance, factory);
         s->shared = instance;
         s->initializing = 0;
     }
@@ -875,7 +878,7 @@ struct fm_font { const void *isa; double size; };
 static void fm_require_font(const struct fm_font *font)
 {
     if (libsystem_context() != 0) appkit_unsupported();
-    fm_require_instance(font, font_class);
+    require_instance_class(font, font_class);
     if (!__builtin_isfinite(font->size) || font->size <= 0) appkit_unsupported();
 }
 
@@ -963,7 +966,7 @@ void app_terminate(const void *app, const char *cmd, const void *sender)
 }
 
 extern __attribute__((visibility("hidden"))) const char win_class[], content_class[], control_class[],
-    field_class[], button_class[], image_view_class[];
+    field_class[], button_class[], image_view_class[], acell_class[], bcell_class[];
 struct view_rect { double x, y, w, h; };
 struct projected_content { const void *isa; struct view_rect frame; const void *subviews; unsigned long uid; };
 struct projected_window {
@@ -971,9 +974,15 @@ struct projected_window {
 };
 struct projected_control {
     const void *isa; struct view_rect frame; struct projected_content *parent;
-    const void *value; unsigned long uid; const void *action_name; unsigned long target_uid; const void *target;
+    const void *value; unsigned long uid;
 };
-_Static_assert(sizeof(struct projected_control)==88 && sizeof(struct projected_window)==64 &&
+struct button_cell {
+    const void *isa; struct projected_control *owner; const void *reserved[2];
+    const void *action_name; unsigned long target_uid; const void *target; unsigned subscribed;
+};
+struct projected_button { struct projected_control control; struct button_cell *cell; unsigned chosen; };
+_Static_assert(sizeof(struct button_cell)==64 && sizeof(struct projected_button)<=88 &&
+    sizeof(struct projected_control)==64 && sizeof(struct projected_window)==64 &&
     sizeof(struct projected_content)==56, "projected window method layout");
 
 static struct view_rect projected_rect(struct nib_rect r) { return (struct view_rect){r.x,r.y,r.w,r.h}; }
@@ -983,6 +992,68 @@ static void *new_instance(const void *cls)
     void *object = appkit_send(cls,"new");
     if (!object) appkit_unsupported();
     return object;
+}
+
+struct button_cell *button_cell(struct projected_button *button)
+{
+    if (libsystem_context()!=0) appkit_unsupported();
+    if (!button->chosen) {
+        button->cell=new_instance(bcell_class);
+        button->cell->owner=&button->control;
+        button->chosen=1;
+    }
+    return button->cell;
+}
+
+void button_set_cell(struct projected_button *button, const char *cmd, struct button_cell *cell)
+{
+    (void)cmd;
+    if (libsystem_context()!=0) appkit_unsupported();
+    if (cell) require_instance_class(cell,bcell_class);
+    if (cell && cell->owner && cell->owner!=&button->control) appkit_unsupported();
+    if (cell && appkit_send(cell,"retain")!=cell) appkit_unsupported();
+    struct button_cell *old=button->cell;
+    if (old) old->owner=NULL;
+    button->chosen=1; button->cell=cell;
+    if (cell) cell->owner=&button->control;
+    appkit_send(old,"release");
+}
+
+void cell_set_target(struct button_cell *cell, const char *cmd, const void *target)
+{
+    (void)cmd;
+    if (libsystem_context()!=0) appkit_unsupported();
+    /* The shared NSApplication is activation-owned, not a counted object. */
+    const void *token = target==(const void *)0x50005000 ? NULL : weak_token(target);
+    if (cell->subscribed) appkit_weak_runtime()(OBS_FORGET,cell->target);
+    cell->target_uid=0; cell->target=token ? token : target; cell->subscribed=token!=NULL;
+}
+
+const void *cell_target(struct button_cell *cell)
+{
+    if (libsystem_context()!=0) appkit_unsupported();
+    if (!cell) return NULL;
+    if (cell->target_uid && !cell->target) appkit_unsupported(); /* unresolved archive target is not nil */
+    if (!cell->subscribed) return cell->target;
+    return appkit_send(appkit_weak_runtime()(OBS_LOAD_RETAINED,cell->target),"autorelease");
+}
+
+const void *button_target(struct projected_button *button) { return cell_target(button_cell(button)); }
+unsigned long button_target_uid(struct projected_button *button)
+{
+    struct button_cell *cell=button_cell(button); return cell ? cell->target_uid : 0;
+}
+
+void button_dealloc(struct projected_button *button)
+{
+    button_set_cell(button,NULL,NULL);
+    appkit_super_dealloc(button,button_class);
+}
+
+void cell_dealloc(struct button_cell *cell)
+{
+    cell_set_target(cell,NULL,NULL); appkit_send(cell->action_name,"release");
+    appkit_super_dealloc(cell,acell_class);
 }
 
 static const void *projected_string(const void *string, const char *text)
@@ -1023,9 +1094,14 @@ struct projected_window *app_new_projected_window(const void *app, const char *c
         struct projected_control *c = new_instance(src->kind == nib_button ? button_class :
             src->kind == nib_text_field ? field_class : image_view_class);
         c->frame = projected_rect(src->frame); c->uid = src->uid; c->parent = view;
-        c->value = projected_string(string,src->value); c->target_uid = src->target;
-        if (src->target == model.owner) c->target = app;
-        if (src->target) c->action_name = projected_string(string,src->action);
+        c->value = projected_string(string,src->value);
+        if (src->target) {
+            if (src->kind!=nib_button) appkit_unsupported();
+            struct button_cell *cell=button_cell((struct projected_button *)c);
+            cell->target_uid=src->target;
+            if (src->target==model.owner) cell->target=app;
+            cell->action_name=projected_string(string,src->action);
+        }
         children[i] = c;
     }
     view->subviews = appkit_send(array,"arrayWithObjects:count:",children,(size_t)model.count);
@@ -1055,21 +1131,35 @@ void *projected_hit_test(struct projected_content *view, const char *cmd, struct
     return view;
 }
 
-const char *projected_action(struct projected_control *button)
+const char *cell_action(struct button_cell *cell)
 {
-    if (!button->action_name) return NULL;
+    if (libsystem_context()!=0) appkit_unsupported();
+    if (!cell || !cell->action_name) return NULL;
     const char *(*from_string)(const void *) = provider_lookup((const char *)0x50002000,
         "_NSSelectorFromString",sizeof "_NSSelectorFromString");
     if (!from_string) appkit_unsupported();
-    return from_string(button->action_name);
+    const char *sel=from_string(cell->action_name);
+    if (!sel) appkit_unsupported();
+    return sel;
 }
+
+const char *projected_action(struct projected_button *button) { return cell_action(button_cell(button)); }
 
 void projected_click(struct projected_control *button)
 {
-    if (!button->action_name) return;
-    if (button->target_uid && !button->target) appkit_unsupported();
+    struct button_cell *cell=button_cell((struct projected_button *)button);
+    const char *action=cell_action(cell);
+    if (!action) return;
     const void *app = appkit_send(app_class,"sharedApplication");
-    appkit_send(app,"sendAction:to:from:",projected_action(button),button->target,button);
+    const char *objc=(const char *)0x50003000;
+    void *(*push)(void)=provider_lookup(objc,"_objc_autoreleasePoolPush",sizeof "_objc_autoreleasePoolPush");
+    void (*pop)(void *)=provider_lookup(objc,"_objc_autoreleasePoolPop",sizeof "_objc_autoreleasePoolPop");
+    if (!push || !pop) appkit_unsupported();
+    void *pool=push();
+    if (appkit_send(button,"retain")!=button) appkit_unsupported();
+    appkit_send(app,"sendAction:to:from:",action,cell_target(cell),button);
+    pop(pool);
+    appkit_send(button,"release");
 }
 
 void projected_window_dealloc(struct projected_window *win)
@@ -1090,7 +1180,7 @@ void projected_content_dealloc(struct projected_content *view)
 
 void projected_control_dealloc(struct projected_control *c)
 {
-    appkit_send(c->value,"release"); appkit_send(c->action_name,"release"); appkit_super_dealloc(c,control_class);
+    appkit_send(c->value,"release"); appkit_super_dealloc(c,control_class);
 }
 
 #include "darwin-appkit-modal.inc"
