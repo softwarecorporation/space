@@ -19,3 +19,6 @@ clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -std=c11 -fblocks -Os 
 ld64.lld-19 -arch x86_64 -pie -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
     -no_implicit_dylibs "$out/worker.o" -framework ApplicationServices -lSystem -o "$out/worker.macho"
 cmp "$out/worker.macho" "$here/worker.macho"
+ld64.lld-19 -arch x86_64 -pie -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
+    -no_implicit_dylibs "$out/worker.o" -needed_framework SystemConfiguration -framework ApplicationServices -lSystem -o "$out/unused.macho"
+cmp "$out/unused.macho" "$here/unused.macho"

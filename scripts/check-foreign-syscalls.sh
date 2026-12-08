@@ -1463,6 +1463,16 @@ sed -n '/^space> darwinrun ax$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
   for _ in 1 2; do printf '%s\n' 'space> darwinrun ax' 'AXValue worker: PASS' 'darwin: process exit 0'; done
   echo 'space> halt')
 
+# Same worker, with a required but unreferenced library before both used ordinals.
+sc_unused="${axvalue%/*}/unused.macho"
+sc_path=/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration
+run_linked sc-unused-absent "$sc_unused" 'darwinrun ax\n' "$libsystem" "28:$BUILD_DIR/applicationservices.bin"
+sed -n '/^space> darwinrun ax$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun ax' "darwin: missing or invalid provider: $sc_path" 'space> halt')
+run_linked sc-unused "$sc_unused" 'darwinrun ax\n' "$libsystem" "28:$BUILD_DIR/applicationservices.bin" "40:$BUILD_DIR/systemconfiguration.bin"
+sed -n '/^space> darwinrun ax$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun ax' 'AXValue worker: PASS' 'darwin: process exit 0' 'space> halt')
+
 run_linked cfdata "$SPACE_DIR/fixtures/darwin-cfdata/cfdata.macho" 'darwinrun data bounded\ndarwinrun data\n' \
   "$libsystem" "28:$BUILD_DIR/applicationservices.bin" "29:$BUILD_DIR/corefoundation.bin"
 grep -E '^CFData:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \

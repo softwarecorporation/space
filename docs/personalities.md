@@ -997,8 +997,9 @@ stack, and exits. No new Space capability or global input access is granted.
 A [bundled framework](../fixtures/darwin-bundle-import/) can submit the work
 and queue a completion on main under the same rule. Verified Spectacle 1.2
 still stops before entry: Sparkle requests `_dispatch_get_global_queue` in an
-activation with 21 runtime providers, including Foundation and AppKit.
-Supporting an Objective-C worker alone does not make those providers safe to call.
+activation with 20 mapped providers. Six lack a worker ABI: Foundation,
+AppKit, CoreFoundation, QuartzCore, Security and WebKit. Both images still
+bind against their original dependency ordinals.
 
 Spectacle's executable also calls `dispatch_once`. The provider runs the
 block synchronously, then writes the SDK's completed token (`~0L`). Nested
@@ -1128,7 +1129,9 @@ legacy WebViews with nil frame and group names. Each inherits NSView geometry
 and holds its own non-retaining frame-load and policy delegates, as used by
 Sparkle's release notes. `mainFrame` is refused; there is no document loader,
 renderer, callback dispatch or browser session. Sparkle's x86_64 bind
-tables name no SystemConfiguration symbols. A [separate SDK client](../fixtures/darwin-systemconfiguration/README.md)
+tables name no SystemConfiguration symbols. The loader validates the required
+library but omits the `SCK1` page when neither image imports it. This revision
+has no classes or initializer. A [separate SDK client](../fixtures/darwin-systemconfiguration/README.md)
 creates four dynamic-store key names, retains and reads them and the two
 domain prefixes as NSStrings, and exits successfully on two launches. These
 are names only; they do not query the computer, console user or network.

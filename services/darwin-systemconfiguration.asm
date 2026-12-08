@@ -61,4 +61,5 @@ proxies_string:  dq DARWIN_STRING_CLASS, proxies_bytes
 state_string:    dq DARWIN_STRING_CLASS, state_bytes
 setup_string:    dq DARWIN_STRING_CLASS, setup_bytes
 
-times 4096-($-$$) db 0
+times 4092-($-$$) db 0
+db 'SCK1'                       ; ordinal-only key API; no implicit initialization

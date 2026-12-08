@@ -29,6 +29,7 @@ const DARWIN-IOKIT = 14
 const DARWIN-BZIP2 = 15
 const DARWIN-XAR = 16
 const DARWIN-ZLIB = 17
+const DARWIN-SYSTEMCONFIGURATION = 19
 const DARWIN-COMMONCRYPTO = 21
 const DARWIN-XML = 22
 const DARWIN-UNWIND = 23
@@ -457,6 +458,20 @@ fn darwin-select-system(port: Int, name: Int, ordinal: Int, importer: Int) -> In
   return 1
 }
 
+// Both inspectors validate this undefined-symbol partition. Binding also
+// rejects any stream or indirect slot that cannot name a matching entry.
+fn darwin-imports-ordinal(image: Int, plan: Int, ordinal: Int) -> Bool {
+  if ordinal == 0 { return false }
+  let dysym = load64(plan + 328)
+  if dysym == 0 { return false }
+  let sym = load64(plan + 24)
+  let first = image + load32(sym + 8) + load32(dysym + 24) * 16
+  for i in 0..load32(dysym + 28) {
+    if load8(first + i * 16 + 7) == ordinal { return true }
+  }
+  return false
+}
+
 fn darwin-select-providers(port: Int, image: Int) -> Int {
   if darwin-provider-rows == 0 { darwin-provider-rows = alloc(DARWIN-PROVIDER-COUNT * 16) }
   cpu-mem-fill64(darwin-provider-rows, 0, DARWIN-PROVIDER-COUNT * 2)
@@ -498,6 +513,15 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
   // AXValue-only packages need no CoreGraphics page. If packaged, its
   // header also serves imports through the ApplicationServices umbrella.
   if load64(darwin-provider-rows + DARWIN-APPLICATIONSERVICES * 16) != 0 { darwin-load-provider(DARWIN-COREGRAPHICS) }
+  // SCK1 supplies only key constructors and constants: no +load, classes or
+  // re-exports. Validate the declared library even when neither image uses it.
+  let sc = darwin-provider-rows + DARWIN-SYSTEMCONFIGURATION * 16
+  let page = load64(sc)
+  if page != 0 && memcmp(page + 4092, "SCK1", 4) == 0 {
+    if !darwin-imports-ordinal(image, darwin-app-plan, load8(sc + 8)) && !darwin-imports-ordinal(darwin-dylib-image, darwin-dylib-plan, load8(sc + 9)) {
+      store64(sc, 0); store32(sc + 12, 0) // keep both load-command ordinals
+    }
+  }
   // Guest dependencies by provider index. These mappings get no import ordinal.
   let deps = 0
   for idx in 0..DARWIN-PROVIDER-COUNT {

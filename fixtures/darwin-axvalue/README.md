@@ -68,3 +68,8 @@ The worker also checks that it has no accessibility trust. Two launches in
 the same boot must each print `AXValue worker: PASS` and exit 0: the second
 needs all 64 slots back. Removing the worker tag from ApplicationServices or
 its mapped CoreGraphics re-export must refuse the executable before entry.
+
+`unused.macho` links the same object file with SystemConfiguration as its
+first required library, ahead of the two libraries it calls. It must refuse
+launch if SystemConfiguration is absent. With the key-only provider present,
+it must pass without its NSString runtime: no reference uses ordinal one.
