@@ -21,6 +21,7 @@ const DARWIN-OBJC-WORKER = 16384 // synchronized libobjc storage and worker stac
 const DARWIN-APPKIT = 4
 const DARWIN-APPLICATIONSERVICES = 6
 const DARWIN-COREFOUNDATION = 7
+const DARWIN-ZLIB = 17
 const DARWIN-COMMONCRYPTO = 21
 const DARWIN-XML = 22
 const DARWIN-UNWIND = 23
@@ -75,6 +76,23 @@ fn darwin-objc-prefix(name: Int, len: Int) -> Int {
   return 0
 }
 
+// Check all mapped providers, including re-exports that have no import ordinal.
+fn darwin-worker-compatible() -> Bool {
+  if darwin-queue-page == 0 { return false }
+  let rx = load64(darwin-app-path + 4088)
+  for idx in 1..DARWIN-PROVIDER-COUNT {
+    if (rx & (1 << idx)) == 0 { continue }
+    let page = load64(darwin-provider-rows + idx * 16)
+    if idx == DARWIN-COREGRAPHICS { if memcmp(page + 4092, "CGV1", 4) != 0 { return false } }
+    else if idx == DARWIN-ZLIB || idx == DARWIN-COMMONCRYPTO { if memcmp(page + 4092, "SUM1", 4) != 0 { return false } }
+    else if idx == DARWIN-LIBOBJC { if (load32(page + 4092) & DARWIN-OBJC-WORKER) == 0 { return false } }
+    else if idx == DARWIN-UNWIND {
+      if (rx & (1 << DARWIN-LIBOBJC)) == 0 || memcmp(page + 4092, "UNW2", 4) != 0 || memcmp(page + 4084, "EHW1", 4) != 0 { return false }
+    } else { return false }
+  }
+  return true
+}
+
 fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> Int {
   if ordinal <= 0 || len < 1 || len > 255 { return 0 }
   if importer == 0 && ordinal == darwin-dylib-ordinal { return darwin-dylib-export(name, len) }
@@ -100,24 +118,7 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
       if idx == DARWIN-UNWIND && unwind == 0 { return 0 }
       let address = darwin-provider-symbol(idx, name, len)
       if idx == 0 && darwin-li-name(name, len, "_dispatch_get_global_queue") != 0 {
-        // Both image ordinals use this activation's complete mapped provider set.
-        if darwin-queue-page == 0 { return 0 }
-        let rx = load64(darwin-app-path + 4088)
-        if (rx & (1 << DARWIN-COREGRAPHICS)) != 0 {
-          let cg = load64(darwin-provider-rows + DARWIN-COREGRAPHICS * 16)
-          if memcmp(cg + 4092, "CGV1", 4) != 0 { return 0 }
-          rx = rx ^ (1 << DARWIN-COREGRAPHICS)
-        }
-        if rx != 1 {
-          if (rx & (1 << DARWIN-UNWIND)) != 0 {
-            let engine = load64(darwin-provider-rows + DARWIN-UNWIND * 16)
-            if memcmp(engine + 4092, "UNW2", 4) != 0 || memcmp(engine + 4084, "EHW1", 4) != 0 { return 0 }
-            rx = rx ^ (1 << DARWIN-UNWIND)
-          }
-          if rx != (1 | (1 << DARWIN-LIBOBJC)) { return 0 }
-          let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
-          if (load32(objc + 4092) & DARWIN-OBJC-WORKER) == 0 { return 0 }
-        }
+        if !darwin-worker-compatible() { return 0 }
         if address != 0 { darwin-worker-bound = 1 }
         return address
       }
@@ -272,6 +273,9 @@ fn darwin-load-provider(idx: Int) -> Int {
   let limit = darwin-library-pages[idx] * 4096
   if size < 4096 || size > limit || (size & 4095) != 0 { return 0 }
   if memcmp(page, "SPDYLIB1", 8) != 0 || load32(page + 8) >= 4096 || load32(page + 12) > 128 { return 0 }
+  if (idx == DARWIN-ZLIB || idx == DARWIN-COMMONCRYPTO) && memcmp(page + 4092, "SUM1", 4) == 0 {
+    if size < 8192 || load32(page + 4088) != size { return 0 }
+  }
   if idx == DARWIN-UNWIND {
     if size < 8192 || load32(page + 4088) != size || darwin-li-name(page + 4092, 4, "UNW1 UNW2") == 0 { return 0 }
     if darwin-provider-symbol(0, "__dyld_find_unwind_sections", 27) == 0 { return 0 }

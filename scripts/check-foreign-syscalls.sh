@@ -1475,6 +1475,23 @@ else
   echo 'SKIP: CommonCrypto execution and wrong ordinal (set MBEDTLS_DIR); missing-provider refusal tested'
 fi
 
+if [[ -n ${ZLIB_DIR:-} && -n ${MBEDTLS_DIR:-} ]]; then
+  client="$crypto/dispatch-checksums.macho"
+  run_linked checksum-worker "$client" 'darwinrun sha1\ndarwinrun sha1\n' "$libsystem" "38:$BUILD_DIR/zlib.bin" "42:$BUILD_DIR/commoncrypto.bin"
+  sed -n '/^space> darwinrun sha1$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+    for _ in 1 2; do echo 'space> darwinrun sha1'; cat "$crypto/dispatch-checksums.expected.txt"; echo 'darwin: process exit 0'; done
+    echo 'space> halt')
+  for provider in zlib commoncrypto; do
+    z="$BUILD_DIR/zlib.bin"; cc="$BUILD_DIR/commoncrypto.bin"
+    legacy="$BUILD_DIR/$provider-main-only.bin"
+    cp "$BUILD_DIR/$provider.bin" "$legacy"
+    printf '\0\0\0\0' | dd of="$legacy" bs=1 seek=4092 conv=notrunc status=none
+    if [[ $provider == zlib ]]; then z=$legacy; else cc=$legacy; fi
+    run_linked "$provider-worker-legacy" "$client" 'darwinrun sha1\n' "$libsystem" "38:$z" "42:$cc"
+    check_sha1_refused
+  done
+fi
+
 digest="$SPACE_DIR/fixtures/darwin-security/digest.macho"
 run_linked missing-security "$digest" 'darwinrun digest\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/Security.framework/Versions/A/Security' "$SERIAL_LOG"

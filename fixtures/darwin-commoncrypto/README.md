@@ -50,3 +50,31 @@ boot record 21 (libSystem) and requires bind refusal before entry. With
 launches, each printing `CommonCrypto SHA-1: PASS` and exiting 0. With the
 same records and libobjc (24), the wrong-ordinal client must still be refused
 before entry: having the implementation present does not change the ordinal.
+
+## Default-queue SHA-1 and zlib client
+
+`dispatch-checksums.macho` links only libSystem and libz.1. Main hashes the
+first 13 bytes of the 56-byte test string above before submitting the block.
+The worker hashes `1234` and saves its CRC32 and Adler32 accumulators. It
+signals main, which hashes 14 more bytes into its own SHA-1 context before
+releasing the worker to process `56789`. Main finishes only after receiving
+the worker's verdict. Each thread owns its stack context; only a C11 atomic
+phase is shared. An inline or unserviced queue stalls at the handshake, so
+run this fixture under a host timeout.
+
+The worker checks these constants (ASCII input, no terminator):
+
+| Input | SHA-1 | CRC32 | Adler32 |
+| --- | --- | --- | --- |
+| `1234` | not finalized | `9be3e0a3` | `01f800cb` |
+| `123456789` | `f7c3bc1d808e04732adf679965ccc34ca7ae3441` | `cbf43926` | `091e01de` |
+
+Both digests and all four checksums must match before main prints
+[the expected line](dispatch-checksums.expected.txt) and returns 0.
+Rebuild and compare with the SDK and toolchain specified above:
+
+```bash
+bash "$fixture/rebuild-dispatch-checksums.sh" "$sdk" "$out"
+cmp "$out/dispatch-checksums.macho" "$fixture/dispatch-checksums.macho"
+llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$out/dispatch-checksums.macho"
+```

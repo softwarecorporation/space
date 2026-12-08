@@ -13,6 +13,11 @@ function init, CC_SHA1_Init
 function update, CC_SHA1_Update
 function final, CC_SHA1_Final
 
+extern provider_image_size
+times 4088-($-$$) db 0
+dd provider_image_size
+db 'SUM1'
+
 section .license progbits alloc noexec nowrite
 incbin 'mbedtls/LICENSE'
 section .note.GNU-stack noalloc noexec nowrite progbits

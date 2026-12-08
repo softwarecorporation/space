@@ -9,6 +9,7 @@ SECTIONS {
         KEEP(*(.license))
         . = ALIGN(4096);
     } >code
+    PROVIDE(provider_image_size = ADDR(.rodata) + SIZEOF(.rodata) - ORIGIN(code));
     .unexpected : {
         *(.data .data.* .bss .bss.* COMMON .got .got.* .igot.* .iplt .rela.*)
     } >code

@@ -939,6 +939,9 @@ The latter can also select the worker-capable Objective-C unwinder. A compiled
 on both stacks and rethrows on main while the worker's catch is still active.
 The worker can also use CoreGraphics value queries with a marked provider;
 these read no display state and grant no compositor access.
+A [checksum client](../fixtures/darwin-commoncrypto/dispatch-checksums.c)
+uses marked libz and CommonCrypto providers to compute CRC-32, Adler-32 and
+SHA-1 on the worker while main advances a separate SHA-1 digest.
 IRQ0 can switch contexts while main is in ordinary guest code. An idle worker parks, and a
 pending wake survives a submission racing with park. Each context has its
 own errno and floating-point state. The [SDK worker client](../fixtures/darwin-dispatch-worker/)

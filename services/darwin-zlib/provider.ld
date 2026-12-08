@@ -3,8 +3,12 @@ MEMORY {
     code (rx) : ORIGIN = 0x5009e000, LENGTH = 64K
 }
 SECTIONS {
-    .header : { KEEP(*(.provider)) } >code
-    ASSERT(SIZEOF(.header) <= 4096, "exports outside first page")
+    .header : {
+        KEEP(*(.provider))
+        . = 4088;
+        LONG(ADDR(.rodata) + SIZEOF(.rodata) - ORIGIN(code))
+        LONG(0x314d5553) /* SUM1: immutable tables and caller-owned checksum state */
+    } >code
     .text ALIGN(4096) : { *(.text .text.*) } >code
     .rodata (READONLY) : {
         *(.rodata .rodata.*)

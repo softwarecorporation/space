@@ -633,8 +633,12 @@ queues and the worker's errno. Binding `_dispatch_get_global_queue` requires
 this version. Bit-14 libobjc is optional; when present it can also use a
 kind-44 unwinder marked both `UNW2` and `EHW1`. Each supported combination
 also permits kind 22 with `CGV1` at offset 4092: its rectangle and level
-queries use immutable tables and caller-owned results. Unmarked CoreGraphics
-remains usable on main. Other RX sets refuse the worker bind.
+queries use immutable tables and caller-owned results. Kinds 38 (libz) and
+42 (CommonCrypto) can participate independently with `SUM1` at offset 4092:
+their checksum functions keep mutable state in registers, on the caller's
+stack or in its digest context. A marked record has at least two pages and
+its u32 at offset 4088 must match the record length. Unmarked providers still
+serve single-context clients. Other RX sets refuse the worker bind.
 The executable and its validated bundled framework share this test, including
 providers mapped as re-exports without an import ordinal. A successful
 bind adds a separate 64 KiB RW/NX user stack immediately below the queue

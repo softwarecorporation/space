@@ -403,6 +403,9 @@ for spec in args.specs:
         if kind == 29 and blob[4092:4096] == b'CFR2':
             if len(blob) < 8192 or len(blob) != struct.unpack_from('<I', blob, 4088)[0]:
                 raise SystemExit(f"wrong CoreFoundation image size: {source}")
+        if kind in (38, 42) and blob[4092:4096] == b'SUM1':
+            if len(blob) < 8192 or len(blob) != struct.unpack_from('<I', blob, 4088)[0]:
+                raise SystemExit(f"wrong checksum provider image size: {source}")
         if kind == 43:
             if xml_marker is not None:
                 raise SystemExit('duplicate Foundation XML parser')
