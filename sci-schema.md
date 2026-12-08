@@ -718,8 +718,11 @@ For a Mac bundle, kind 26 carries the immutable files selected at packaging.
 If `NSMainNibFile` is declared, its nonempty `.nib` is first (look in
 `Contents/Resources`, then `Contents/Resources/Base.lproj`). Each repeatable
 `--bundle-resource PATH` selects one more regular file relative to Resources.
-No directory scan or ambient host filesystem access is implied. Omit kind
-26 if no files are selected. A nib-only record keeps its original encoding.
+For a main-nib bundle the final entry contains the exact `Contents/Info.plist`
+bytes used to select that nib, at the bundle's guest manifest path. Both
+entries count toward the same limits. Older nib-only records remain readable,
+but do not expose a manifest. No directory scan or ambient host filesystem
+access is implied. Omit kind 26 if no files are selected.
 
 The record contains 1–64 consecutive entries. The ordinary boot-record limit
 of 2 MiB covers all headers, paths and payloads together, with no inter-entry

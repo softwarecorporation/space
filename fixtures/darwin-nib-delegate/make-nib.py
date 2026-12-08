@@ -1,4 +1,4 @@
-"""Make a binary keyed archive with two delegate outlets, only one on the root."""
+"""Make two delegate outlets (only one on the root) and a root-to-delegate action."""
 import plistlib
 import sys
 
@@ -26,5 +26,14 @@ objects = [
     descriptor("NSMutableArray", "NSArray"),
     descriptor("NSNibOutletConnector", "NSNibConnector"),
 ]
+if len(sys.argv) == 1:
+    objects[4]["NS.objects"].append(U(15))
+    objects.extend([
+        {"$class": U(16), "NSSource": U(2), "NSLabel": U(17), "NSDestination": U(7)},
+        descriptor("NSNibControlConnector", "NSNibConnector"),
+        "receiveProbeAction:",
+    ])
+elif sys.argv[1:] != ["--delegate-only"]:
+    sys.exit("usage: make-nib.py [--delegate-only]")
 plistlib.dump({"$version": 100000, "$archiver": "NSKeyedArchiver", "$objects": objects,
                "$top": {"IB.objectdata": U(1)}}, sys.stdout.buffer, fmt=plistlib.FMT_BINARY)

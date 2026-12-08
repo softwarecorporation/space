@@ -309,8 +309,13 @@ Direct and named class sends return the same object. Its `delegate` and
 `setDelegate:` methods read and write the receiver's non-retaining slot.
 The test writes and restores `NSApp`, leaves both pointers occupied, and
 launches again to check that the new process starts with neither value.
-All three methods execute in guest user mode. There is no `NSApplicationMain`,
-event loop, window server or implied authority over other applications.
+All three methods execute in guest user mode. The [SDK launch probe](../fixtures/darwin-application-main/)
+calls `NSApplicationMain` with a delegate-only main nib. AppKit opens the
+bundle's original `Contents/Info.plist` and selected nib in the guest, connects
+the delegate, sends `awakeFromNib` and posts both finish-launching notifications.
+The probe exits from its last callback. An extra live menu or unsupported outlet
+stops this launch before delegate initialization. There is no AppKit event loop,
+window server or implied authority over other applications.
 
 The [AppKit SDK client](../fixtures/darwin-app-notifications/) reads the
 did-become-active, will-terminate and workspace will-power-off notification
@@ -1179,8 +1184,12 @@ reads the archive bytes and follows the root outlet, not a string search. With
 the release nib it reports `SpectacleAppDelegate`, then exits 6: the test
 executable does not define Spectacle's class. With its own nib it allocates
 the class named by the outlet, sets the application's delegate, and calls
-that object's compiled method. The reader is linked into the test client;
-it is not yet called by AppKit startup and does not load the other nib objects.
+that object's compiled method. The reader also decodes the release nib's 26
+control connections. Both the status menu's Quit item (UID 142) and the Quit
+button (UID 193) target `terminate:` on the application owner (UID 2). The
+test dispatches a decoded action to a live target with its own two-object nib.
+AppKit startup uses the same reader but refuses the release's larger live graph;
+reading those two connections does not activate either Quit control.
 [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
 is ARMv6 but dynamically linked; the static ARM loader refuses it before
 executing an instruction. It also needs historical UIKit. Neither

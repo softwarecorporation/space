@@ -13,6 +13,9 @@ extern standard_defaults, defaults_proxy_get, defaults_proxy_set
 extern wc_init, wc_init_window, wc_init_name, wc_init_name_owner, wc_window, wc_loaded
 extern wc_nib_name, wc_owner, wc_retain, wc_release
 extern workspace_shared, workspace_center
+extern app_send_action, app_ownership
+extern application_main
+global app_class
 global appkit_unsupported
 global view_class, constraint_class, workspace_class
 APP_INSTANCE equ 0x50005000     ; isa, then a non-retaining delegate pointer
@@ -39,8 +42,8 @@ dd progress_export-$$, progress_class-$$, progress_meta_export-$$, progress_meta
 dd defaults_export-$$, defaults_class-$$, defaults_meta_export-$$, defaults_meta-$$
 dd wc_export-$$, wc_class-$$, wc_meta_export-$$, wc_meta-$$
 dd workspace_export-$$, workspace_class-$$, workspace_meta_export-$$, workspace_meta-$$
+dd main_export-$$, main_entry-$$
 exports_end:
-global_export: db '_NSApp',0
 app_name equ class_export+14
 responder_name equ responder_export+14
 view_name equ view_export+14
@@ -172,10 +175,18 @@ section .provider
 times (DARWIN_VIEW_CLASS-0x50004000)-($-$$) db 0
 appkit_class view, responder_class, responder_meta, VIEW_SIZE, view_methods, 0
 
+section .rodata
+align 8, db 0
 instance_methods:
-    dd 24, 2                    ; method_t {name, types, imp}
+    dd 24, 5                    ; method_t {name, types, imp}
     dq delegate_sel, object_types, delegate
     dq set_sel, setter_types, set_delegate
+    dq send_action_sel, send_action_type, app_send_action
+    dq retain_sel, object_types, app_ownership
+    dq release_sel, void_type, app_ownership
+send_action_sel: db 'sendAction:to:from:',0
+send_action_type: db 'c40@0:8:16@24@32',0
+section .provider
 class_methods:
     dd 24, 1
     dq shared_sel, object_types, shared_application
@@ -226,6 +237,9 @@ wc_export: db '_OBJC_CLASS_$_NSWindowController',0
 wc_meta_export: db '_OBJC_METACLASS_$_NSWindowController',0
 wc_name equ wc_export+14
 appkit_class wc, responder_class, responder_meta, 32, wc_methods, 0
+global_export: db '_NSApp',0
+main_export: db '_NSApplicationMain',0
+main_entry: jmp application_main
 times 0x6e2-($-$$) db 0        ; keep NSLayoutConstraint and later exports in place
 constraint_export: db '_OBJC_CLASS_$_NSLayoutConstraint',0
 constraint_meta_export: db '_OBJC_METACLASS_$_NSLayoutConstraint',0

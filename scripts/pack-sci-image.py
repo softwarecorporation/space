@@ -60,11 +60,11 @@ def main_nib_path(resources, name):
     raise SystemExit(f'missing bundle nib: {name}')
 
 
-def bundle_file_record(bundle, guest_bundle, info, selection):
+def bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection):
     has_nib = 'NSMainNibFile' in info
     if not has_nib and not selection:
         return None
-    if len(selection) + has_nib > BUNDLE_FILE_COUNT:
+    if len(selection) + (2 if has_nib else 0) > BUNDLE_FILE_COUNT:
         raise SystemExit(f'bundle selection exceeds {BUNDLE_FILE_COUNT} files')
     resources = bundle / 'Contents/Resources'
     if resources.resolve() != resources or not resources.is_dir():
@@ -95,6 +95,13 @@ def bundle_file_record(bundle, guest_bundle, info, selection):
             raise SystemExit(f'invalid bundle file size: {relative!r}')
         header = struct.pack('<8sII', b'SPBFILE1', len(path), len(payload))
         record.extend(header + path + payload)
+    if has_nib:
+        path = encode_guest_path(guest_bundle / 'Contents/Info.plist')
+        if len(record) + 16 + len(path) + len(manifest_bytes) > BOOT_RECORD_LIMIT:
+            raise SystemExit(f'bundle record exceeds {BOOT_RECORD_LIMIT} bytes')
+        record.extend(struct.pack('<8sII', b'SPBFILE1', len(path), len(manifest_bytes)))
+        record.extend(path)
+        record.extend(manifest_bytes)
     return record
 
 
@@ -247,8 +254,9 @@ def darwin_executable(source, selection, verified=False):
     manifest, directory = manifests[0]
     if not manifest.is_relative_to(bundle) or not manifest.is_file():
         raise SystemExit(f'missing or external bundle manifest: {bundle}')
+    manifest_bytes = manifest.read_bytes()
     try:
-        info = plistlib.loads(manifest.read_bytes())
+        info = plistlib.loads(manifest_bytes)
     except (plistlib.InvalidFileException, ExpatError, ValueError) as e:
         raise SystemExit(f'invalid bundle manifest: {manifest}') from e
     name = info.get('CFBundleExecutable') if isinstance(info, dict) else None
@@ -258,7 +266,7 @@ def darwin_executable(source, selection, verified=False):
     path = (bundle / directory / name).resolve()
     if not path.is_relative_to(bundle) or not path.is_file():
         raise SystemExit(f'missing or external bundle executable: {name}')
-    files = bundle_file_record(bundle, guest_bundle, info, selection) if directory else None
+    files = bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection) if directory else None
     blob = path.read_bytes()
     dylib = bundle_dylib(bundle, bundle / directory / name, blob, verified) if directory else None
     return blob, record, files, dylib

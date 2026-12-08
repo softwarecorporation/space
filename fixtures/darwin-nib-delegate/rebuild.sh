@@ -8,5 +8,5 @@ flags=(-target x86_64-apple-macos10.12 -isysroot "$sdk" -Os -Wall -Wextra -Werro
 clang-19 "${flags[@]}" -ffreestanding -c "$here/../../services/darwin-nib-reader.c" -o "$out/reader.o"
 clang-19 "${flags[@]}" -fno-objc-arc -c "$here/client.m" -o "$out/client.o"
 ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
-    "$out/client.o" "$out/reader.o" -lobjc -framework AppKit -lSystem -o "$out/nib.macho"
+    "$out/client.o" "$out/reader.o" -lobjc -framework AppKit -framework Foundation -lSystem -o "$out/nib.macho"
 cmp "$out/nib.macho" "$here/nib.macho"

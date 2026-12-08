@@ -35,6 +35,49 @@ void defaults_proxy_set(const void *self, const void *cmd, const void *value, co
 typedef void *(*object_send)(const void *, const char *, ...);
 static object_send const appkit_send = (object_send)0x50003ff0;
 
+static const char *action_types(const void *target, const char *selector)
+{
+    if (!target || !selector) return NULL;
+    const char *objc = (const char *)0x50003000;
+    if (!(*(const uint32_t *)(objc + 4092) & 128u)) appkit_unsupported();
+    const void *(*object_class)(const void *) = provider_lookup(objc, "_object_getClass", sizeof "_object_getClass");
+    if (!object_class) appkit_unsupported();
+    const char *(*types)(const void *, const char *) = (void *)0x50003fe0;
+    return types(object_class(target), selector);
+}
+
+static int same_type(const char *a, const char *b)
+{
+    while (*a && *a == *b) { ++a; ++b; }
+    return *a == *b;
+}
+
+signed char app_send_action(const void *self, const char *cmd, const char *selector,
+                            const void *target, const void *sender)
+{
+    (void)cmd;
+    const char *types;
+    if (target) {
+        types = action_types(target, selector);
+        if (!types) appkit_unsupported(); /* No forwarding/unrecognized-selector exception yet. */
+    } else {
+        /* No key or main window is installed in this provider yet. */
+        target = self;
+        types = action_types(target, selector);
+        if (!types) {
+            target = appkit_send(self, "delegate");
+            types = action_types(target, selector);
+        }
+    }
+    if (!types) return 0;
+    if (same_type(types, "v24@0:8@16") || same_type(types, "v@:@"))
+        appkit_send(target, selector, sender);
+    else if (same_type(types, "v16@0:8") || same_type(types, "v@:"))
+        appkit_send(target, selector);
+    else appkit_unsupported();
+    return 1;
+}
+
 extern __attribute__((visibility("hidden"))) const char workspace_class[];
 
 struct darwin_launch_slot *workspace_shared(const void *cls)
@@ -214,6 +257,197 @@ static int read_exact(const struct file *f, uint8_t *p, size_t n)
         n -= got;
     }
     return 1;
+}
+
+extern int darwin_nib_launch_delegate(const unsigned char *, unsigned, char *, unsigned);
+
+struct text_span { const unsigned char *p; unsigned n; };
+
+static int text_equal(struct text_span text, const char *s)
+{
+    unsigned i = 0;
+    while (s[i] && i < text.n && text.p[i] == (unsigned char)s[i]) ++i;
+    return i == text.n && !s[i];
+}
+
+/* Plain ASCII XML plists: one dictionary; string, boolean and string-array
+ * values. No entity expansion, external DTD loading or nested key search. */
+static int take_tag(struct text_span *s, const char *tag)
+{
+    while (s->n && (*s->p == ' ' || *s->p == '\t' || *s->p == '\n' || *s->p == '\r')) {
+        ++s->p; --s->n;
+    }
+    unsigned i = 0;
+    while (tag[i]) {
+        if (i == s->n || s->p[i] != (unsigned char)tag[i]) return 0;
+        ++i;
+    }
+    s->p += i; s->n -= i;
+    return 1;
+}
+
+static struct text_span xml_text(struct text_span *s, const char *end)
+{
+    struct text_span text = {s->p, 0};
+    while (s->n && *s->p != '<') {
+        if (*s->p < 32 || *s->p >= 127 || *s->p == '&') appkit_unsupported();
+        ++s->p; --s->n; ++text.n;
+    }
+    if (!take_tag(s, end)) appkit_unsupported();
+    return text;
+}
+
+static void main_nib_name(struct text_span s, char name[256])
+{
+    take_tag(&s, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+    take_tag(&s, "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">");
+    if (!take_tag(&s, "<plist version=\"1.0\">") || !take_tag(&s, "<dict>")) appkit_unsupported();
+    int principal = 0, nib = 0;
+    while (take_tag(&s, "<key>")) {
+        struct text_span key = xml_text(&s, "</key>");
+        if (take_tag(&s, "<string>")) {
+            struct text_span v = xml_text(&s, "</string>");
+            if (text_equal(key, "NSPrincipalClass")) {
+                if (principal++ || !text_equal(v, "NSApplication")) appkit_unsupported();
+            } else if (text_equal(key, "NSMainNibFile")) {
+                if (nib++ || !v.n || v.n > 251) appkit_unsupported();
+                for (unsigned i = 0; i < v.n; ++i) {
+                    unsigned char c = v.p[i];
+                    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                        (c >= '0' && c <= '9') || c == '_' || c == '-')) appkit_unsupported();
+                    name[i] = c;
+                }
+                name[v.n] = 0;
+            }
+        } else {
+            if (text_equal(key, "NSPrincipalClass") || text_equal(key, "NSMainNibFile")) appkit_unsupported();
+            if (take_tag(&s, "<true/>") || take_tag(&s, "<false/>")) continue;
+            if (!take_tag(&s, "<array>")) appkit_unsupported();
+            while (take_tag(&s, "<string>")) xml_text(&s, "</string>");
+            if (!take_tag(&s, "</array>")) appkit_unsupported();
+        }
+    }
+    if (!nib || !take_tag(&s, "</dict>") || !take_tag(&s, "</plist>")) appkit_unsupported();
+    take_tag(&s, "");
+    if (s.n) appkit_unsupported();
+}
+
+static unsigned path_add(char path[1024], unsigned at, const char *part)
+{
+    while (*part) {
+        if (at >= 1023) appkit_unsupported();
+        path[at++] = *part++;
+    }
+    path[at] = 0;
+    return at;
+}
+
+enum { launch_file_limit = 24576 };
+static unsigned launch_read(const char *path, unsigned char *bytes)
+{
+    int (*open_file)(const char *, int) = LIBC(open);
+    int (*close_file)(int) = LIBC(close);
+    int *(*error)(void) = LIBC(__error);
+    struct file f = {.read = LIBC(read), .seek = LIBC(lseek)};
+    if (!open_file || !close_file || !f.seek || !f.read || !error) appkit_unsupported();
+    f.fd = open_file(path, 0);
+    if (f.fd < 0 && *error() == 2) return 0;
+    if (f.fd < 0) appkit_unsupported();
+    int64_t n = f.seek(f.fd, 0, 2);
+    int ok = n > 0 && n <= launch_file_limit && f.seek(f.fd, 0, 0) == 0 && read_exact(&f, bytes, n);
+    if (close_file(f.fd) || !ok) appkit_unsupported();
+    return (unsigned)n;
+}
+
+static void post_launch(const void *center, const void *string, const void *app,
+                        const void *delegate, const char *selector, const char *notification)
+{
+    const void *name = appkit_send(string, "stringWithUTF8String:", notification);
+    if (!name || appkit_send(app, "delegate") != delegate) appkit_unsupported();
+    if (action_types(delegate, selector))
+        appkit_send(center, "addObserver:selector:name:object:", delegate, selector, name, app);
+    appkit_send(center, "postNotificationName:object:", name, app);
+}
+
+extern __attribute__((visibility("hidden"))) const char app_class[];
+
+const void *app_ownership(const void *self, const char *cmd)
+{
+    /* The shared application's fixed slot is not a +alloc-owned arena row.
+     * NSNotification retains its sender; ordinary allocated instances still
+     * use the runtime's checked NSObject ownership. */
+    if (self == (const void *)0x50005000) return self;
+    const void *super[] = {self, app_class};
+    object_send send_super = provider_lookup((const char *)0x50003000,
+        "_objc_msgSendSuper2", sizeof "_objc_msgSendSuper2");
+    if (!send_super) appkit_unsupported();
+    return send_super(super, cmd);
+}
+
+/* Release the archive buffer before calling user code on the 64 KiB stack. */
+static __attribute__((noinline)) void read_launch_delegate(char delegate_name[256])
+{
+    int (*exe_path)(char *, uint32_t *) = LIBC(_NSGetExecutablePath);
+    char path[1024], nib[256];
+    uint32_t cap = sizeof path;
+    if (!exe_path || exe_path(path, &cap) || *path != '/') appkit_unsupported();
+    unsigned slash = 0, i = 0;
+    for (; i < sizeof path && path[i]; ++i) if (path[i] == '/') slash = i;
+    if (i == sizeof path || i == slash + 1) appkit_unsupported();
+    static const char suffix[] = "/Contents/MacOS";
+    if (slash < sizeof suffix - 1 || !text_equal((struct text_span){(unsigned char *)path + slash -
+        (sizeof suffix - 1), sizeof suffix - 1}, suffix)) appkit_unsupported();
+    unsigned contents = slash - 5; /* Keep /Contents/ and replace MacOS and its executable. */
+    path_add(path, contents, "Info.plist");
+    unsigned char bytes[launch_file_limit];
+    unsigned n = launch_read(path, bytes);
+    main_nib_name((struct text_span){bytes, n}, nib);
+    unsigned resources = path_add(path, contents, "Resources/");
+    path_add(path, path_add(path, resources, nib), ".nib");
+    n = launch_read(path, bytes);
+    if (!n) {
+        unsigned base = path_add(path, resources, "Base.lproj/");
+        path_add(path, path_add(path, base, nib), ".nib");
+        n = launch_read(path, bytes);
+    }
+    if (!darwin_nib_launch_delegate(bytes, n, delegate_name, 256)) appkit_unsupported();
+}
+
+int application_main(int argc, const char **argv)
+{
+    (void)argc; (void)argv; /* argv[0] is a shell alias, not a bundle path. */
+    const unsigned deps = (1u << 0) | (1u << 2) | (1u << 3);
+    /* Cold main-context entry only. Refuse a second startup even during delegate init. */
+    if ((*(const uint32_t *)0x4ffffff8 & deps) != deps || libsystem_context() != 0 ||
+        (*(const uint32_t *)0x50003ffc & 0xa2) != 0xa2 || *(const uintptr_t *)0x50005018) appkit_unsupported();
+    char delegate_name[256];
+    read_launch_delegate(delegate_name);
+
+    const char *objc = (const char *)0x50003000;
+    const void *(*lookup)(const char *) = provider_lookup(objc, "_objc_getClass", sizeof "_objc_getClass");
+    if (!lookup) appkit_unsupported();
+    const void *cls = lookup(delegate_name);
+    /* A custom object in this profile is a class in the guest executable, not a framework singleton. */
+    if ((uintptr_t)cls < UINT64_C(0x100000000)) appkit_unsupported();
+    const void *app = appkit_send(app_class, "sharedApplication");
+    if (!app || appkit_send(app, "delegate")) appkit_unsupported();
+    const void *delegate = appkit_send(appkit_send(cls, "alloc"), "init");
+    if (!delegate) appkit_unsupported();
+    appkit_send(app, "setDelegate:", delegate);
+    if (appkit_send(app, "delegate") != delegate) appkit_unsupported();
+    const char *awake = action_types(delegate, "awakeFromNib");
+    if (awake) {
+        if (!same_type(awake, "v16@0:8") && !same_type(awake, "v@:")) appkit_unsupported();
+        appkit_send(delegate, "awakeFromNib");
+    }
+
+    const void *center = appkit_send(lookup("NSNotificationCenter"), "defaultCenter");
+    const void *string = lookup("NSString");
+    if (!center || !string) appkit_unsupported();
+    post_launch(center, string, app, delegate, "applicationWillFinishLaunching:", "NSApplicationWillFinishLaunchingNotification");
+    post_launch(center, string, app, delegate, "applicationDidFinishLaunching:", "NSApplicationDidFinishLaunchingNotification");
+    /* Returning from launch is not application termination: there is no event loop. */
+    appkit_unsupported();
 }
 
 static int read_icon(const struct file *f, uint8_t *rgba)

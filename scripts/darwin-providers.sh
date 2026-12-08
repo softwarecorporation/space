@@ -18,6 +18,7 @@ build_darwin_providers() {
       foundation|foundation-xml) base=0x50002000; body=(-Wl,--defsym,provider_body=0x500e0000); limit=65536
         if [[ $name == foundation-xml ]]; then src="$services/darwin-foundation"; defines=(-DSPACE_FOUNDATION_XML=1); fi ;;
       appkit) base=0x50004000; body=(-Wl,--defsym,provider_body=0x500f0000); limit=65536
+        body+=("$services/darwin-nib-reader.c")
         python3 "$services/../scripts/pack-ttf-asset.py" tabular-advances "$services/../assets/fonts/SpaceSans.ttf" -o "$out/tabular-advances.bin" || return ;;
       corefoundation) base=0x500d0000; opt=-Oz; limit=65536 ;;
       carbon) base=0x50009000 ;;

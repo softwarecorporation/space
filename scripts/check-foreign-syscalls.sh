@@ -1358,11 +1358,31 @@ echo 'PASS: protocol conformance follows adopted protocols while list copies con
 cp "$SPACE_DIR/fixtures/darwin-nib-delegate/nib.macho" "$bundle/Contents/MacOS/Reader"
 python3 "$SPACE_DIR/fixtures/darwin-nib-delegate/make-nib.py" > "$bundle/Contents/Resources/Base.lproj/Menu.nib"
 run_linked nib-delegate "$bundle" "darwinrun nib $resource\n" \
-  "$libsystem" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit.bin"
+  "$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit.bin"
 grep -qxF 'OutletProbe' "$SERIAL_LOG"
 grep -qxF 'Nib delegate: PASS' "$SERIAL_LOG"
+grep -qxF 'Nib action: PASS' "$SERIAL_LOG"
 grep -qxF 'darwin: process exit 0' "$SERIAL_LOG"
-echo 'PASS: root delegate resolved from keyed nib graph, instantiated and messaged in guest'
+echo 'PASS: guest sends an archived action with the decoded sender and target'
+
+launch_fixture="$SPACE_DIR/fixtures/darwin-application-main"
+launch_app="$BUILD_DIR/LaunchProbe.app"
+mkdir -p "$launch_app/Contents/"{MacOS,Resources/Base.lproj}
+cp "$launch_fixture/application-main.macho" "$launch_app/Contents/MacOS/LaunchProbe"
+cp "$launch_fixture/Info.plist" "$launch_app/Contents/Info.plist"
+for variant in basic renumbered other-object other-outlet; do
+  args=(); [[ $variant == basic ]] || args+=("$variant")
+  python3 "$launch_fixture/make-nib.py" "${args[@]}" > "$launch_app/Contents/Resources/Base.lproj/Startup.nib"
+  run_linked "launch-$variant" "$launch_app" 'darwinrun launch\n' "$libsystem" \
+    "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit.bin" "29:$BUILD_DIR/corefoundation.bin"
+  case $variant in
+    basic|renumbered) expected=('launch: init' 'launch: awake' 'launch: will' 'launch: did' 'darwin: process exit 0');;
+    *) expected=('darwin: process exit 127');;
+  esac
+  sed -n '/^space> darwinrun launch$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun launch' "${expected[@]}" 'space> halt')
+done
+echo 'PASS: NSApplicationMain connects the delegate before launch and refuses unsupported live graphs before init'
 
 axvalue="$SPACE_DIR/fixtures/darwin-axvalue/axvalue.macho"
 axproviders=("$libsystem" "28:$BUILD_DIR/applicationservices.bin" "29:$BUILD_DIR/corefoundation.bin")
