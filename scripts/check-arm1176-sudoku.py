@@ -142,6 +142,25 @@ def vectors(sections, pcs, slot, stub, provider):
 
     yield from hit_vectors(sections, pcs, slot, stub, provider)
 
+    # Unchanged VLDR/VADD/VDIV/VSTR sequence in -[ZBBoardView drawRect:].
+    # Supply just its frame and original PC-relative literals, then return
+    # before the first CoreGraphics call. The release divides width by nine
+    # and (height - 48) by nine. No board or graphics context is synthesized.
+    def release_part(start, end):
+        return text.payload[start-text.base:end-text.base]
+    code = struct.pack('<II', 0xeee11a10, 0xe1a07000)  # VMSR FPSCR,r1; MOV r7,r0
+    code += release_part(0x2f04, 0x2f2c) + struct.pack('<I', 0xe12fff1e)
+    calc = [Region(0x2efc, code, RX), Region(0x3194, release_part(0x3194, 0x31a0), R)]
+    bits = lambda x: struct.unpack('<I', struct.pack('<f', x))[0]
+    for label, width, offset, mode, answer in [
+            ('cell-width',157.5,16,0,bits(17.5)), ('cell-height',157.5,12,0,bits(22.5)),
+            ('width-round-down',1,16,2<<22,0x3de38e38), ('width-round-up',1,16,1<<22,0x3de38e39)]:
+        yield label, vector(calc, 0x2efc, DATA+80, mode, 0, 32, offset,
+                            [(48,bits(width)), (52,bits(250.5))]), f'return r0=00100050 data={answer:08x}\ndarwin: process exit 0'
+    yield 'vfp-store-denied', vector(calc, 0x2efc, DATA+32, 0, 0, 32), 'ARM memory denied\ndarwin: process exit 1'
+    fpexc = struct.pack('<II', 0xeee80a10, 0xe12fff1e)  # VMSR FPEXC,r0; BX lr
+    yield 'vfp-privileged', vector([Region(0x4000,fpexc,RX)],0x4000,0,0,0,8), 'ARM exception\ndarwin: process exit 1'
+
     # Synthetic controls, separate from the release section. A32 BX r1 enters
     # Thumb at 0x4004, REV r0,r0 swaps the bytes, then BX lr returns to A32.
     mixed = struct.pack('<IHH', 0xe12fff11, 0xba00, 0x4770)

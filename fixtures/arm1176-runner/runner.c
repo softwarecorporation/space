@@ -23,13 +23,6 @@ static unsigned count;
 static int process_image;
 static unsigned char raw[arm_image_limit+1];
 
-/* No guest VFP context in this probe. Do not simulate successful FP operations. */
-bool vfp_cpacr_permits(const arm_cpu_t *c) { (void)c; return false; }
-bool vfp_enabled(const arm_cpu_t *c) { (void)c; return false; }
-arm_status_t vfp_execute(arm_cpu_t *c, uint32_t pc, uint32_t insn, const vfp_bus_t *bus) {
-    (void)c; (void)pc; (void)insn; (void)bus; return ARM_UNDEFINED;
-}
-
 static void deny(void) { puts("ARM memory denied"); exit(1); }
 
 static int contains(uint32_t a, unsigned n, uint32_t start, uint32_t size) {
@@ -324,6 +317,8 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
 static void enter_arm(const arm_bus_t *bus, uint32_t pc, uint32_t sp, uint32_t lr) {
     arm_reset(&cpu, bus);
     arm_set_mode(&cpu, ARM_MODE_USR);
+    cpu.cp15.cpacr |= (3u << ARM_CPACR_CP10_SHIFT) | (3u << ARM_CPACR_CP11_SHIFT);
+    cpu.vfp_fpexc = ARM_FPEXC_EN;
     if (pc & 1) cpu.cpsr |= ARM_CPSR_T;
     cpu.r[15] = pc & ~1u; cpu.r[14] = lr; cpu.r[13] = sp;
 }

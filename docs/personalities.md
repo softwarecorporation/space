@@ -1325,6 +1325,10 @@ writes the number and editable fields in a supplied cell. Its signed-byte
 getter returns `0xffffff80` for `0x80`; its setter preserves the other three
 bytes of the word. The same guest process implementation switches from A32 to
 Thumb for `REV` and refuses a write into text, an out-of-range read and SVC.
+The upstream VFP11 implementation also executes the width and height calculations
+from `-[ZBBoardView drawRect:]` in that probe. It honors directed rounding and
+routes floating-point memory operations through the same guest address checks.
+This runs release arithmetic, not the drawing callback or the application's entry.
 
 The release's unchanged `-[ZBCell hit]` also runs. The test binds one data
 word, `_objc_msgSend`'s lazy pointer, to a Space-provided ARM implementation;

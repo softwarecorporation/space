@@ -7,7 +7,7 @@ pin=e2da92f6c8a97bf5a2dec72fc3378e46fc721fc5
 mkdir -p "$out"
 build=$(mktemp -d "$out/build.XXXXXX")
 trap 'rm -rf -- "$build"' EXIT
-git -C "$src" archive "$pin" LICENSE core/include core/src/mmu.c core/src/arm/arm_interp.c | tar -x -C "$build"
+git -C "$src" archive "$pin" LICENSE core/include core/src/mmu.c core/src/arm/{arm_interp,vfp}.c | tar -x -C "$build"
 export TMPDIR=$build
 for name in memset msg-send host-page-size; do
     unit="$here/$name.S"
@@ -38,6 +38,8 @@ for name in live term mach; do
 done
 flags=(-target x86_64-apple-macos10.12 -isysroot "$sdk" -I"$build/core/include" -I"$build" -std=c11 -Os
        -ffreestanding -fno-stack-protector -fno-jump-tables)
+clang-19 "${flags[@]}" -fhosted -msse4.1 -fno-math-errno -ffp-contract=off \
+    -include "$here/vfp-host.h" -c "$build/core/src/arm/vfp.c" -o "$build/vfp.o"
 clang-19 -target x86_64-apple-macos10.12 -c "$here/linked-traps.S" -o "$build/linked-traps.o"
 for unit in "$build/core/src/mmu.c" "$build/core/src/arm/arm_interp.c" "$here/../../services/darwin-armv6-macho.c" "$here/../../services/darwin-armv6-objc1.c" "$here/runner.c"; do
     clang-19 "${flags[@]}" -c "$unit" -o "$build/$(basename "$unit" .c).o"
