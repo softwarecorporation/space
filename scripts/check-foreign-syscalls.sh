@@ -818,6 +818,16 @@ run_linked foundation-keys "$SPACE_DIR/fixtures/darwin-foundation-keys/foundatio
 grep -A1 -xF 'Foundation keys: PASS' "$SERIAL_LOG" | cmp - <(printf 'Foundation keys: PASS\ndarwin: process exit 0\n')
 echo 'PASS: Foundation keys and CoreFoundation URL resource keys have stable string values across Objective-C and CF calls'
 
+readers="$SPACE_DIR/fixtures/darwin-foundation-worker"
+reader_records=("${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin")
+run_linked foundation-readers "$readers/main.macho" 'darwinrun readers\ndarwinrun readers mutate\ndarwinrun readers\n' "${reader_records[@]}"
+reader_ok=('space> darwinrun readers' 'Foundation reentrant reader: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun readers$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${reader_ok[@]}" 'space> darwinrun readers mutate' 'Foundation: nested mutation' 'darwin: process exit 127' "${reader_ok[@]}" 'space> halt')
+run_linked foundation-readers-worker "$readers/worker.macho" 'darwinrun readers\n' "${reader_records[@]}"
+sed -n '/^space> darwinrun readers$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun readers' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+
 selector_input='darwinrun selector\n'
 selector_success=('space> darwinrun selector' 'executable method' 'bundled method' 'class and selector names: PASS' 'darwin: process exit 0')
 selector_expected=("${selector_success[@]}")

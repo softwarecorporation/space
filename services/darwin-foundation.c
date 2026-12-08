@@ -733,6 +733,25 @@ const void *bundle_resource_path(const void *bundle, const void *sel, const void
 }
 
 extern __attribute__((visibility("hidden"))) const char array_class[], owned_array_class[], mutable_array_class[];
+/* Foundation counts extra owners beyond the initial reference. Claim final
+ * teardown in the decrement itself. Only the winner calls child release IMPs. */
+static void extra_retain(size_t *count)
+{
+    size_t old = __atomic_load_n(count, __ATOMIC_RELAXED);
+    do {
+        if (old >= SIZE_MAX - 1) foundation_unsupported();
+    } while (!__atomic_compare_exchange_n(count, &old, old + 1, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED));
+}
+
+static int extra_drop_last(size_t *count)
+{
+    size_t old = __atomic_load_n(count, __ATOMIC_RELAXED);
+    do {
+        if (old == SIZE_MAX) foundation_unsupported();
+    } while (!__atomic_compare_exchange_n(count, &old, old - 1, 1, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED));
+    return !old;
+}
+
 enum { array_capacity = 16 };
 struct owned_array {
     const void *isa;
@@ -815,19 +834,17 @@ void mutable_array_remove(struct owned_array *a, const void *sel, size_t index)
 struct owned_array *owned_array_retain(struct owned_array *a, const void *sel)
 {
     (void)sel;
-    if ((a->isa != mutable_array_class && a->isa != owned_array_class) || a->extra_refs == SIZE_MAX) foundation_unsupported();
-    ++a->extra_refs;
+    if (a->isa != mutable_array_class && a->isa != owned_array_class) foundation_unsupported();
+    extra_retain(&a->extra_refs);
     return a;
 }
 
 void owned_array_release(struct owned_array *a, const void *sel)
 {
     (void)sel;
-    if ((a->isa != mutable_array_class && a->isa != owned_array_class) || a->count > array_capacity) foundation_unsupported();
-    if (a->extra_refs) {
-        --a->extra_refs;
-        return;
-    }
+    if (a->isa != mutable_array_class && a->isa != owned_array_class) foundation_unsupported();
+    if (!extra_drop_last(&a->extra_refs)) return;
+    if (a->count > array_capacity) foundation_unsupported();
     /* Final release relinquishes elements, not bump-allocated arena storage. */
     a->isa = NULL;
     while (a->count) foundation_send(a->objects[--a->count], "release");
@@ -886,14 +903,13 @@ size_t array_next_batch(struct array_enumerator *e, const void *sel, struct fast
 struct array_enumerator *enumerator_retain(struct array_enumerator *e, const void *sel)
 {
     (void)sel;
-    if (e->extra_refs == SIZE_MAX) foundation_unsupported();
-    ++e->extra_refs;
+    extra_retain(&e->extra_refs);
     return e;
 }
 
 void enumerator_release(struct array_enumerator *e, const void *sel)
 {
-    if (e->extra_refs) { --e->extra_refs; return; }
+    if (!extra_drop_last(&e->extra_refs)) return;
     e->isa = NULL;
     owned_array_release(e->array, sel);
 }
@@ -976,14 +992,25 @@ _Static_assert(sizeof(struct dictionary) == 40 && offsetof(struct dictionary, co
                "dictionary allocation and inherited count accessor");
 enum { mutable_dict_capacity = 16 };
 
-/* Key conversion, copying, retain and release can call back into guest code.
- * Never allow such a callback to invalidate the pair array under iteration. */
-static void dictionary_enter(struct dictionary *d)
+/* Users serialize mutation of a mutable dictionary. Fail fast on a mutation
+ * overlapping any operation, including from a key's guest IMP. Readers may
+ * overlap or nest: no caller waits for another caller inside a guest callback. */
+static void dictionary_enter(struct dictionary *d, int writing)
 {
-    if (!d || (d->isa != dict_class && d->isa != mutable_dict_class) || d->busy ||
-        (d->count && !d->pairs) || (d->isa == mutable_dict_class && d->count > mutable_dict_capacity))
+    if (!d || (d->isa != dict_class && d->isa != mutable_dict_class)) foundation_unsupported();
+    size_t old = __atomic_load_n(&d->busy, __ATOMIC_RELAXED);
+    do {
+        if ((writing && old) || old >= SIZE_MAX - 1) foundation_unsupported();
+    } while (!__atomic_compare_exchange_n(&d->busy, &old, writing ? SIZE_MAX : old + 1, 1,
+                                          __ATOMIC_ACQUIRE, __ATOMIC_RELAXED));
+    if ((d->count && !d->pairs) || (d->isa == mutable_dict_class && d->count > mutable_dict_capacity))
         foundation_unsupported();
-    d->busy = 1;
+}
+
+static void dictionary_leave(struct dictionary *d, int writing)
+{
+    if (writing) __atomic_store_n(&d->busy, 0, __ATOMIC_RELEASE);
+    else __atomic_fetch_sub(&d->busy, 1, __ATOMIC_RELEASE);
 }
 
 static int key_has_equality(const void *key)
@@ -1023,10 +1050,10 @@ static size_t dictionary_find(const struct dictionary *dict, const void *key,
 const void *dictionary_lookup(struct dictionary *dict, const void *sel, const void *key)
 {
     (void)sel;
-    dictionary_enter(dict);
+    dictionary_enter(dict, 0);
     size_t i = dictionary_find(dict, key, equal_bytes);
     const void *value = i == dict->count ? NULL : dict->pairs[i].value;
-    dict->busy = 0;
+    dictionary_leave(dict, 0);
     return value;
 }
 
@@ -1061,7 +1088,7 @@ struct dictionary *dictionary_init(struct dictionary *dict, const void *sel, con
 {
     (void)sel;
     if (!dict) return NULL;
-    dictionary_enter(dict);
+    dictionary_enter(dict, 1);
     if (dict->pairs || dict->count || (count && (!objects || !keys)) ||
         (dict->isa == mutable_dict_class && count > mutable_dict_capacity)) foundation_unsupported();
     if (count && dict->isa == dict_class && !(dict->pairs = dictionary_storage(count))) {
@@ -1069,7 +1096,7 @@ struct dictionary *dictionary_init(struct dictionary *dict, const void *sel, con
         return NULL;
     }
     for (size_t i = 0; i < count; ++i) dictionary_put(dict, objects[i], keys[i], 0); /* first equal key wins */
-    dict->busy = 0;
+    dictionary_leave(dict, 1);
     return dict;
 }
 
@@ -1167,32 +1194,34 @@ void thread_release(struct thread *t, const void *sel)
 struct dictionary *dictionary_init_from(struct dictionary *d, const void *sel, struct dictionary *source)
 {
     (void)sel;
-    dictionary_enter(d);
-    dictionary_enter(source);
+    dictionary_enter(d, 1);
+    dictionary_enter(source, 0);
     if (d->pairs || (d->isa == mutable_dict_class && source->count > mutable_dict_capacity)) foundation_unsupported();
     if (source->count && d->isa == dict_class && !(d->pairs = dictionary_storage(source->count))) {
-        source->busy = d->busy = 0;
+        dictionary_leave(source, 0);
+        dictionary_leave(d, 1);
         return NULL;
     }
     for (size_t i = 0; i < source->count; ++i)
         dictionary_put(d, source->pairs[i].value, source->pairs[i].key, 0);
-    source->busy = d->busy = 0;
+    dictionary_leave(source, 0);
+    dictionary_leave(d, 1);
     return d;
 }
 
 void mutable_dict_set(struct dictionary *d, const void *sel, const void *object, const void *key)
 {
     (void)sel;
-    dictionary_enter(d);
+    dictionary_enter(d, 1);
     if (d->isa != mutable_dict_class) foundation_unsupported();
     dictionary_put(d, object, key, 1);
-    d->busy = 0;
+    dictionary_leave(d, 1);
 }
 
 void mutable_dict_remove(struct dictionary *d, const void *sel, const void *key)
 {
     (void)sel;
-    dictionary_enter(d);
+    dictionary_enter(d, 1);
     if (d->isa != mutable_dict_class) foundation_unsupported();
     size_t i = dictionary_find(d, key, equal_bytes);
     if (i < d->count) {
@@ -1203,7 +1232,7 @@ void mutable_dict_remove(struct dictionary *d, const void *sel, const void *key)
         foundation_send(old.key, "release");
         foundation_send(old.value, "release");
     }
-    d->busy = 0;
+    dictionary_leave(d, 1);
 }
 
 void mutable_dict_subscript(struct dictionary *d, const void *sel, const void *object, const void *key)
@@ -1215,8 +1244,8 @@ void mutable_dict_subscript(struct dictionary *d, const void *sel, const void *o
 struct dictionary *dictionary_retain(struct dictionary *d, const void *sel)
 {
     (void)sel;
-    if ((d->isa != dict_class && d->isa != mutable_dict_class) || d->extra_refs == SIZE_MAX) foundation_unsupported();
-    ++d->extra_refs;
+    if (d->isa != dict_class && d->isa != mutable_dict_class) foundation_unsupported();
+    extra_retain(&d->extra_refs);
     return d;
 }
 
@@ -1232,8 +1261,8 @@ void dictionary_release(struct dictionary *d, const void *sel)
 {
     (void)sel;
     if (d->isa != dict_class && d->isa != mutable_dict_class) foundation_unsupported();
-    if (d->extra_refs) { --d->extra_refs; return; }
-    dictionary_enter(d);
+    if (!extra_drop_last(&d->extra_refs)) return;
+    dictionary_enter(d, 1);
     d->isa = NULL;
     while (d->count) {
         struct pair p = d->pairs[--d->count];
@@ -1439,31 +1468,43 @@ struct center_state {
     struct observation registrations[observer_limit];
     struct notice *notices[notification_limit];
     uint64_t next_id;
-    size_t refs, permanent, busy;
+    size_t extra_refs, permanent, busy;
 };
 _Static_assert(sizeof(struct center) == 16 && sizeof(struct notice) == 48 &&
                offsetof(struct notice, name) == 8 && offsetof(struct notice, sender) == 16 &&
                offsetof(struct notice, info) == 24, "NSNotification accessors and center allocation");
 
+static struct center *center_initialize(struct center *c, int permanent)
+{
+    if (!c || c->isa != center_class) foundation_unsupported();
+    struct center_state *state = __atomic_load_n(&c->state, __ATOMIC_ACQUIRE);
+    if (state) {
+        if (!permanent) foundation_unsupported();
+        return c;
+    }
+    void *(*allocate)(size_t, size_t) = libsystem_lookup("_calloc", sizeof "_calloc");
+    struct center_state *candidate = allocate ? allocate(1, sizeof *candidate) : NULL;
+    if (!candidate) return __atomic_load_n(&c->state, __ATOMIC_ACQUIRE) && permanent ? c : NULL;
+    candidate->permanent = permanent;
+    if (!__atomic_compare_exchange_n(&c->state, &state, candidate, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        void (*deallocate)(void *) = descriptor_api("_free", sizeof "_free");
+        deallocate(candidate);
+        if (!permanent) foundation_unsupported();
+    }
+    return c;
+}
+
 struct center *center_init(struct center *c, const void *sel)
 {
     (void)sel;
-    if (!c || c->isa != center_class || c->state) foundation_unsupported();
-    void *(*allocate)(size_t, size_t) = libsystem_lookup("_calloc", sizeof "_calloc");
-    if (!allocate || !(c->state = allocate(1, sizeof *c->state))) return NULL;
-    c->state->refs = 1;
-    return c;
+    return center_initialize(c, 0);
 }
 
 struct center *center_default(const void *cls, const void *sel)
 {
+    (void)sel;
     if (cls != center_class) foundation_unsupported();
-    struct center *c = &launch_slot(cls, NULL)->center;
-    if (!c->state) {
-        if (!center_init(c, sel)) return NULL;
-        c->state->permanent = 1;
-    }
-    return c;
+    return center_initialize(&launch_slot(cls, NULL)->center, 1);
 }
 
 static struct center_state *center_state(struct center *c)
@@ -1475,8 +1516,8 @@ static struct center_state *center_state(struct center *c)
 struct center *center_retain(struct center *c, const void *sel)
 {
     (void)sel;
-    if (c->isa != center_class || !c->state || c->state->refs == SIZE_MAX) foundation_unsupported();
-    ++c->state->refs;
+    if (c->isa != center_class || !c->state) foundation_unsupported();
+    if (!c->state->permanent) extra_retain(&c->state->extra_refs);
     return c;
 }
 
@@ -1485,9 +1526,8 @@ void center_release(struct center *c, const void *sel)
     (void)sel;
     if (c->isa != center_class || !c->state) foundation_unsupported();
     struct center_state *s = c->state;
-    if (s->refs == 1 && s->permanent) return;
-    if (s->refs == 1 && s->busy) foundation_unsupported();
-    if (--s->refs) return;
+    if (s->permanent || !extra_drop_last(&s->extra_refs)) return;
+    if (s->busy) foundation_unsupported();
     c->isa = NULL;
     for (size_t i = 0; i < observer_limit; ++i) foundation_send(s->registrations[i].name, "release");
     void (*deallocate)(void *) = libsystem_lookup("_free", sizeof "_free");
@@ -1651,15 +1691,14 @@ const void *error_create(const void *cls, const void *sel, const void *domain, i
 struct error *error_retain(struct error *error, const void *sel)
 {
     (void)sel;
-    if (error->extra_refs == SIZE_MAX) foundation_unsupported();
-    ++error->extra_refs;
+    extra_retain(&error->extra_refs);
     return error;
 }
 
 void error_release(struct error *error, const void *sel)
 {
     (void)sel;
-    if (error->extra_refs) { --error->extra_refs; return; }
+    if (!extra_drop_last(&error->extra_refs)) return;
     error->isa = NULL;
     foundation_send(error->info, "release");
     foundation_send(error->domain, "release");
@@ -1854,15 +1893,14 @@ static void *xml_fail(const void **error, enum xml_failure reason)
 struct xml_document *xml_document_retain(struct xml_document *doc, const void *cmd)
 {
     (void)cmd;
-    if (doc->extra_refs == SIZE_MAX) foundation_unsupported();
-    ++doc->extra_refs;
+    extra_retain(&doc->extra_refs);
     return doc;
 }
 
 void xml_document_release(struct xml_document *doc, const void *cmd)
 {
     (void)cmd;
-    if (doc->extra_refs) { --doc->extra_refs; return; }
+    if (!extra_drop_last(&doc->extra_refs)) return;
     if (doc->data) {
         void (*deallocate)(void *) = descriptor_api("_free", sizeof "_free");
         deallocate(doc->data);
@@ -1913,7 +1951,12 @@ struct xml_document *xml_document_init(struct xml_document *doc, const void *cmd
     if (close_file(fd) || n > SPACE_XML_MAX_INPUT) return xml_fail(error, xml_read);
 
     struct xml_tree tree;
-    if (parse(bytes, n, &tree) != 1 || !tree.count || tree.count > xml_capacity ||
+    /* XML2's private heap is shared. Only its own C handlers run inside
+     * parse; all guest URL/string messages and file IO are outside the lock. */
+    unsigned char *lock = darwin_gcd2_acquire(0x103);
+    int parsed = parse(bytes, n, &tree);
+    darwin_gcd2_release(lock);
+    if (parsed != 1 || !tree.count || tree.count > xml_capacity ||
         tree.attr_count > sizeof tree.attrs / sizeof tree.attrs[0]) return xml_fail(error, xml_parse);
     size_t names = xml_field_end(tree.names, sizeof tree.names, tree.nodes[tree.count - 1].name);
     size_t values = tree.attr_count ? xml_field_end(tree.attr_bytes, sizeof tree.attr_bytes,
