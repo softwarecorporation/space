@@ -18,6 +18,7 @@ check returns its number instead of printing PASS.
 | 12–13 | Unexpected arguments or a `puts` error. |
 | 14 | `strcmp` or `strncmp` compared signed bytes, read past NUL, or ignored the length limit. |
 | 15 | `floor` returned the wrong value for a signed fraction, subnormal, negative zero, large integer, infinity or NaN. |
+| 16 | `strcoll` did not apply C-locale ordering to case, a high byte, a prefix or a terminating NUL. |
 
 Each ordinary write checks all 48 bytes of backing storage, including the
 guards. Functions returning a destination pointer must return the original
@@ -42,12 +43,12 @@ llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/memory/memory.ma
 
 The script compares its output byte-for-byte with the included fixture.
 The only dylib is `/usr/lib/libSystem.B.dylib`. Its ordinary GOT binds are
-`_floor`, `_strcmp`, `_strncmp`, `_memcpy`, `_memmove`, `_memset`, `_memcmp`, `_strlen`, `_bzero`, `___bzero`,
+`_floor`, `_strcmp`, `_strncmp`, `_strcoll`, `_memcpy`, `_memmove`, `_memset`, `_memcmp`, `_strlen`, `_bzero`, `___bzero`,
 `_memset_pattern16`, `___memset_chk`, and `dyld_stub_binder`. `_puts` is the
 only lazy bind. Volatile function pointers keep the library calls observable;
 no replacement routines, custom entry point, or protection overrides are used.
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `memory.c` | 3,523 | `01d1112a61e076f133d0bafcff84a350fb76b7b0cdfaeaea1a91f3f7cd4255f4` |
-| `memory.macho` | 13,120 | `e6e8e870a49556b8c58d145198896f34c60dd5029b274a2e890cfed363129663` |
+| `memory.c` | 3,734 | `e9d30b997e0347b6049d3f0a7cf013da41666a6e044446aa538770d1901707fb` |
+| `memory.macho` | 13,160 | `e69fd678fe19c1dc80f94ca18f07afa89455d752cdcf5c94d09d981d2c9240e9` |

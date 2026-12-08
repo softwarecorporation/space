@@ -1166,7 +1166,9 @@ This does not implement `JSContext` Block bridging, ARC or general Objective-C B
 The [memory client](../fixtures/darwin-memory/README.md) exercises overlapping
 moves, 16-byte pattern fills and fortified fills. It also calls `strcmp`,
 `strncmp` and `floor`, three libSystem imports in the Spectacle release.
-These run directly in the x86_64 guest without another syscall or service.
+Sparkle imports `strcoll`; the only supported locale is C, so it uses the
+same unsigned-byte ordering as `strcmp`. All four run in the x86_64 guest
+without another syscall or service. Changing locales is not supported.
 Spectacle also imports `hash_create`, `hash_search`, `pthread_mutex_lock`
 and `pthread_mutex_unlock`. The [cache client](../fixtures/darwin-strhash/cache.c)
 checks copied keys, colliding bucket entries, the replacement callback and a

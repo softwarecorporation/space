@@ -74,6 +74,10 @@ int main(int argc, char **argv) {
         ncmp("a", "b", 0) || ncmp("xa", "xb", 1) || ncmp("xa", "xb", 2) >= 0 ||
         ncmp("a\0x", "a\0y", 3) || ncmp("\x80", "\x7f", 1) <= 0) return 14;
 
+    int (*volatile collate)(const char *, const char *) = strcoll;
+    if (collate("A", "a") >= 0 || collate("X\xff", "X\x7f") <= 0 ||
+        collate("p", "prefix") >= 0 || collate("x\0a", "x\0b")) return 16;
+
     double (*volatile down)(double) = floor;
     if (down(3.75) != 3 || down(-3.75) != -4 || down(-4) != -4 ||
         down(-0x1p-1074) != -1 || down(0x1p-1074) != 0 ||

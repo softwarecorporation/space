@@ -35,6 +35,7 @@ dd error_name, errno_slot
 dd memcpy_name, copy, memmove_name, move, memset_name, fill
 dd memcmp_name, compare, strlen_name, length
 dd strcmp_name, string_compare, strncmp_name, bounded_string_compare
+dd strcoll_name, string_compare ; C is the only supported LC_COLLATE
 dd strtoull_name, parse_unsigned
 dd floor_name, floor_double
 dd bzero_name, zero, compiler_bzero_name, zero
@@ -90,6 +91,7 @@ memcmp_name: db '_memcmp',0
 strlen_name: db '_strlen',0
 strcmp_name: db '_strcmp',0
 strncmp_name: db '_strncmp',0
+strcoll_name: db '_strcoll',0
 strtoull_name: db '_strtoull',0
 floor_name: db '_floor',0
 bzero_name: db '_bzero',0
