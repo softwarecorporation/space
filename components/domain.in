@@ -228,7 +228,9 @@ var domain-syscall-args: Int = 0
 fn domain-enter-syscall-user(domain: Int, entry: Int, arg: Int, sp: Int, handler: Int) -> Int {
   let enter = load64(0x4150)
   if domain <= 0 || domain >= domain-count || domain-current != 0 || enter == 0 { return -1 }
-  if domain-syscall-args == 0 { domain-syscall-args = alloc(40) }
+  // The activation owns two 16-byte-aligned FXSAVE images, kernel then user.
+  // The trampoline accesses them only under the kernel page table.
+  if domain-syscall-args == 0 { domain-syscall-args = (alloc(48 + 1024 + 15) + 15) & -16 }
   let args = domain-syscall-args
   store64(args, entry)
   store64(args + 8, arg)

@@ -547,8 +547,9 @@ user_syscall_entry:
     mov [user_cr3], rcx
     mov rcx, [kernel_cr3]
     mov cr3, rcx
-    fxsave64 [guest_fx]
-    fxrstor64 [kernel_fx]
+    mov rcx, [active_fx]
+    fxsave64 [rcx + 512]
+    fxrstor64 [rcx]
     mov rsp, [enter_saved_rsp]
     and rsp, -16
     push rbp
@@ -592,7 +593,8 @@ user_syscall_entry:
     pop rbx
     pop rbp
     mov rsp, user_iret
-    fxrstor64 [guest_fx]
+    mov rcx, [active_fx]
+    fxrstor64 [rcx + 512]
     mov rcx, [user_cr3]
     mov cr3, rcx
     mov rcx, [rsp]
@@ -714,16 +716,19 @@ enter_syscall_user:
     mov [prior_cr0], rax
     and rax, ~12                   ; clear TS and EM
     mov cr0, rax
-    fxsave64 [kernel_fx]
+    lea rax, [rdi + 48]            ; supervisor-owned, aligned activation records
+    mov [active_fx], rax
+    fxsave64 [rax]
     push rdi
     cld
-    mov rdi, guest_fx
+    lea rdi, [rax + 512]
+    mov rdx, rdi
     xor eax, eax
     mov ecx, 64
     rep stosq
-    mov word [guest_fx], 0x37f
-    mov dword [guest_fx + 24], 0x1f80
-    fxrstor64 [guest_fx]
+    mov word [rdx], 0x37f
+    mov dword [rdx + 24], 0x1f80
+    fxrstor64 [rdx]
     pop rdi
     mov rax, [rdi + 32]
     mov [user_syscall_handler], rax
@@ -789,20 +794,21 @@ leave_user:
     cli
     mov rax, rdi
     mov qword [guest_active], 0
+    mov rcx, [kernel_cr3]          ; fault/abort may still use the guest CR3
+    test rcx, rcx
+    jz .stack
+    mov cr3, rcx
+.stack:
     cmp qword [user_syscall_handler], 0
     je .no_fx
-    fxrstor64 [kernel_fx]
+    mov rcx, [active_fx]
+    fxrstor64 [rcx]
     mov rcx, [prior_cr0]
     mov cr0, rcx
     mov rcx, [prior_cr4]
     mov cr4, rcx
 .no_fx:
     mov qword [user_syscall_handler], 0
-    mov rcx, [kernel_cr3]
-    test rcx, rcx
-    jz .stack
-    mov cr3, rcx
-.stack:
     mov rsp, [enter_saved_rsp]
     mov bx, 0x10
     mov ds, bx
@@ -858,9 +864,7 @@ enter_saved_rip: dq 0
 guest_active: dq 0
 prior_cr0: dq 0
 prior_cr4: dq 0
-align 16
-kernel_fx: times 512 db 0
-guest_fx:  times 512 db 0
+active_fx: dq 0
 
 align 16
 tss:
