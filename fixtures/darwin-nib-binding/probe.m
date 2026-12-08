@@ -117,10 +117,6 @@ static int release_graph(void)
     int ok = n > 0 && n <= (off_t)sizeof archive && !lseek(fd, 0, SEEK_SET) && read(fd,archive,n) == n;
     if (close(fd) || !ok || !darwin_nib_startup_plan(archive,(unsigned)n,&plan) || plan.object_count != 54 || plan.link_count != 51) return 0;
     used = (unsigned)n;
-    Class app = objc_lookUpClass("NSApplication"), menu = objc_lookUpClass("NSMenu");
-    Method setter = class_getInstanceMethod(app, @selector(setDelegate:));
-    if (!app || !menu || !setter || strcmp(method_getTypeEncoding(setter), "v24@0:8@16") ||
-        class_getProperty(app, "delegate") || class_getInstanceMethod(menu, @selector(setDelegate:))) return 0;
     for (unsigned i = 0; i < plan.object_count; ++i) {
         struct nib_plan_object o = plan.objects[i];
         if (o.class_name.len == strlen("NSFontManager") && !memcmp(archive + o.class_name.off, "NSFontManager", o.class_name.len))
@@ -175,6 +171,6 @@ int main(void)
         policyCalls != 2) return 15;
     puts("binding: incompatible, untyped, absent and direct routes refused; staged output and objects unchanged");
     if (!release_graph()) return 14;
-    puts("binding: NSApplication delegate setter untyped, NSMenu setter absent; original plan refused at NSFontManager");
+    puts("binding: original plan refused at NSFontManager");
     return 0;
 }

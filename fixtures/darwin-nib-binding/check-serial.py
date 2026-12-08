@@ -22,6 +22,6 @@ text = data.decode(errors='replace'); tail = text[text.find('space> darwinrun'):
 if tail.splitlines() != ['space> darwinrun probe',
         f'binding: inherited {key} and backup setters received distinct subclass instances',
         'binding: incompatible, untyped, absent and direct routes refused; staged output and objects unchanged',
-        'binding: NSApplication delegate setter untyped, NSMenu setter absent; original plan refused at NSFontManager',
+        'binding: original plan refused at NSFontManager',
         'darwin: process exit 0', 'space> halt', '  halting on request']:
     sys.exit(f'unexpected transcript: {out}/serial.log')

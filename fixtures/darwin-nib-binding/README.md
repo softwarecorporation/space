@@ -75,12 +75,11 @@ The current libobjc exports neither `ivar_getTypeEncoding` nor `object_setIvar`.
   release setter or Sparkle action.
 * Each guest also reads the original nib from packaged Resources and preflights
   its 54-object, 51-link plan. With the tested AppKit/Foundation/libobjc providers
-  the first unresolved class is **`NSFontManager`**. Independent guest reflection
-  finds `-[NSApplication setDelegate:]` with an object argument but no `delegate`
-  property metadata, and no `-[NSMenu setDelegate:]`. No substitute is installed.
+  the first unresolved class is **`NSFontManager`**. A [separate SDK client](../darwin-framework-delegates/)
+  checks reflection and ownership for both framework delegate properties.
 
-For startup, AppKit must supply the complete provider graph and authoritative
-framework delegate contracts, validate actions and object lifecycles, then
+For startup, AppKit must supply the complete provider graph,
+validate actions and object lifecycles, then
 map every UID to its actual instance and match **all** exact receiver/value
 classes before dispatching any checked setter. Successful setters are ordinary
 application code, not an atomic transaction or a guarantee they cannot throw.

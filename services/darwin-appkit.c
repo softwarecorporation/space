@@ -4,6 +4,7 @@
 #include "darwin-libsystem-lookup.h"
 #pragma clang attribute pop
 #include "darwin-launch-slot.h"
+#include "darwin-libobjc-observer.h"
 #include "darwin-nib-window.h"
 
 /* The immediate controller forwards to the selected current-application store.
@@ -649,10 +650,54 @@ struct menu {
     struct menu_item **items;
     unsigned long count;
     struct menu_item *parent_item; /* non-owning, even when the parent item is detached */
-    unsigned char autoenables;
+    unsigned char autoenables, delegate_lock, subscribed;
+    const void *delegate; /* OWR1 token when subscribed; otherwise nil, Class or explicit opt-out */
 };
-_Static_assert(sizeof(struct menu) == 48 && sizeof(struct menu_item) == 72, "menu method ABI");
+_Static_assert(sizeof(struct menu) == 56 && sizeof(struct menu_item) == 72, "menu method ABI");
 enum { menu_capacity = 64 };
+
+static observer_call *menu_weak_runtime(void)
+{
+    const uint32_t *objc = (const uint32_t *)0x50003000;
+    if (!(objc[4092/4] & (1u << 13)) || objc[4088/4] <= 8192 || objc[0xfd0/4] != UINT32_C(0x3152574f))
+        appkit_unsupported();
+    return (observer_call *)0x50003fd4;
+}
+
+static void lock_delegate(struct menu *m)
+{
+    while (__atomic_test_and_set(&m->delegate_lock, __ATOMIC_ACQUIRE)) __builtin_ia32_pause();
+}
+
+void menu_set_delegate(struct menu *m, const char *cmd, const void *value)
+{
+    (void)cmd;
+    const void *token = NULL;
+    if (value) {
+        observer_call *runtime = menu_weak_runtime();
+        const char *abi = action_types(value, "allowsWeakReference");
+        if (abi && !same_type(abi, "c16@0:8")) appkit_unsupported();
+        typedef signed char (*bool_send)(const void *, const char *);
+        if (!abi || ((bool_send)(void *)appkit_send)(value, "allowsWeakReference")) token = runtime(OBS_REGISTER, value);
+    }
+    lock_delegate(m);
+    const void *old = m->subscribed ? m->delegate : NULL;
+    m->subscribed = token != NULL;
+    m->delegate = token ? token : value;
+    __atomic_clear(&m->delegate_lock, __ATOMIC_RELEASE);
+    if (old) menu_weak_runtime()(OBS_FORGET, old);
+}
+
+const void *menu_delegate(struct menu *m, const char *cmd)
+{
+    (void)cmd;
+    lock_delegate(m);
+    const void *value = m->delegate;
+    int subscribed = m->subscribed;
+    if (subscribed) value = menu_weak_runtime()(OBS_LOAD_RETAINED, value);
+    __atomic_clear(&m->delegate_lock, __ATOMIC_RELEASE);
+    return subscribed && value ? appkit_send(value, "autorelease") : value;
+}
 
 struct menu *menu_init_title(struct menu *m, const char *cmd, const void *title)
 {
@@ -771,6 +816,7 @@ static void appkit_super_dealloc(const void *self, const void *cls)
 
 void menu_dealloc(struct menu *m, const char *cmd)
 {
+    menu_set_delegate(m, cmd, NULL);
     while (m->count) menu_remove(m, cmd, m->count-1);
     if (m->items) {
         void (*deallocate)(void *) = LIBC(free);

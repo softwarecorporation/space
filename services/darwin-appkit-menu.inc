@@ -1,6 +1,8 @@
 section .rodata
 align 8, db 0
-menu_methods: dd 24, 11
+menu_methods: dd 24, 13
+    dq delegate_sel, object_types, menu_delegate
+    dq set_sel, setter_types, menu_set_delegate
     dq init_title_sel, get_key_type, menu_init_title
     dq title_sel, object_types, get_title
     dq supermenu_sel, object_types, menu_super

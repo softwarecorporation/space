@@ -16,6 +16,7 @@ extern workspace_shared, workspace_center
 extern app_send_action, app_ownership
 extern application_main
 extern menu_init_title, menu_add, menu_remove, menu_perform, menu_dealloc
+extern menu_delegate, menu_set_delegate
 extern menu_super, item_parent, item_set_submenu, item_separator
 extern item_init_title, item_dealloc, app_terminate
 global menu_class, item_class, terminate_string, empty_text
@@ -74,7 +75,7 @@ size_types:       db 'v32@0:8{CGSize=dd}16',0
 
 ; ObjC2 class and metaclass follow parallel superclass chains. All metaclasses
 ; are instances of the root metaclass; NSObject's +alloc uses the receiver's RO.
-%macro appkit_class 6-7 8 ; prefix, superclass, supermeta, size, instance methods, class methods, instanceStart
+%macro appkit_class 6-8 8, 0 ; prefix, superclass, supermeta, size, methods, class methods, instanceStart, properties
 align 8, db 0
 %1_class: dq %1_meta, %2, 0, 0, %1_ro
 %1_meta:  dq DARWIN_ROOT_META, %3, 0, 0, %1_meta_ro
@@ -82,20 +83,28 @@ section .rodata
 align 8, db 0
 %1_ro:
     dd 0, %7, %4, 0             ; flags, instanceStart, instanceSize, reserved
-    dq 0, %1_name, %5, 0, 0, 0, 0
+    dq 0, %1_name, %5, 0, 0, 0, %8
 %1_meta_ro:
     dd 1, 40, 40, 0             ; RO_META
     dq 0, %1_name, %6, 0, 0, 0, 0
 section .provider
 %endmacro
+section .rodata
+align 8, db 0
+app_properties: dd 16, 1
+    dq delegate_sel, app_delegate_attrs
+menu_properties: dd 16, 1
+    dq delegate_sel, menu_delegate_attrs
+app_delegate_attrs: db 'T@"<NSApplicationDelegate>"',0
+menu_delegate_attrs: db 'T@"<NSMenuDelegate>",W',0
 section .provider
 menu_name equ menu_export+14
 item_name equ item_export+14
-appkit_class menu, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 48, menu_methods, 0
+appkit_class menu, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 56, menu_methods, 0, 8, menu_properties
 appkit_class item, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 72, item_methods, item_class_methods
 times 0x208-($-$$) db 0             ; preserve existing class addresses
 appkit_class responder, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 0, 0
-appkit_class app, responder_class, responder_meta, 16, instance_methods, class_methods
+appkit_class app, responder_class, responder_meta, 16, instance_methods, class_methods, 8, app_properties
 progress_export: db '_OBJC_CLASS_$_NSProgressIndicator',0
 progress_meta_export: db '_OBJC_METACLASS_$_NSProgressIndicator',0
 progress_name equ progress_export+14
