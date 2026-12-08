@@ -363,64 +363,7 @@ fn shell-try-pipe(port: Int) -> Int {
       redir-buf = alloc(16384)
       redir-pos = 0
       redir-max = 16383
-      if line-eq("ls") != 0 {
-        fs-list-path(shell-cwd, port)
-      } else if line-prefix("ls ") >= 0 {
-        fs-list-path(shell-path(line + line-prefix("ls ")), port)
-      } else if line-prefix("cat ") >= 0 {
-        let abuf = alloc(4096)
-        let n = fs-read-file(shell-path(line + line-prefix("cat ")), abuf, 4096)
-        if n >= 0 {
-          let j = 0
-          while j < n { serial-put(port, load8(abuf + j)); j = j + 1 }
-        }
-      } else if line-prefix("read ") >= 0 {
-        let abuf = alloc(4096)
-        let n = fs-read-file(shell-path(line + line-prefix("read ")), abuf, 4096)
-        if n >= 0 {
-          let j = 0
-          while j < n { serial-put(port, load8(abuf + j)); j = j + 1 }
-        }
-      } else if line-prefix("stat ") >= 0 {
-        let sb = alloc(64)
-        if fs-stat(shell-path(line + line-prefix("stat ")), sb) == 0 { print-stat(port, sb) }
-      } else if line-eq("status") != 0 {
-        serial-write-cstr(port, "  realm object id 0x")
-        serial-write-hex(port, obj-id(root-realm))
-        serial-write-cstr(port, " objects 0x")
-        serial-write-hex(port, obj-counter)
-        serial-write-cstr(port, " caps 0x")
-        serial-write-hex(port, cap-count)
-        serial-nl(port)
-      } else if line-eq("mem") != 0 {
-        let used = heap-next - 0x200000
-        let total = heap-end - 0x200000
-        let free = total - used
-        let pct = 0
-        if total > 0 { pct = (used * 100) / total }
-        serial-write-cstr(port, "  total RAM: ")
-        serial-write-dec-wide(port, total-ram / 1048576)
-        serial-write-cstr(port, " MiB")
-        serial-nl(port)
-        serial-write-cstr(port, "  heap used:  ")
-        serial-write-dec-wide(port, used / 1048576)
-        serial-write-cstr(port, " MiB / ")
-        serial-write-dec-wide(port, total / 1048576)
-        serial-write-cstr(port, " MiB (")
-        serial-write-dec-wide(port, pct)
-        serial-write-cstr(port, "%)")
-        serial-nl(port)
-        serial-write-cstr(port, "  kernel heap unallocated: ")
-        serial-write-dec-wide(port, mem-heap-free())
-        serial-nl(port)
-        serial-write-cstr(port, "  heap free:  ")
-        serial-write-dec-wide(port, free / 1048576)
-        serial-write-cstr(port, " MiB")
-        serial-nl(port)
-      } else if line-prefix("echo ") >= 0 {
-        serial-write-cstr(port, line + line-prefix("echo "))
-        serial-nl(port)
-      }
+      shell-try-captured(port, true)
       store8(redir-buf + redir-pos, 0)
       let pipe-pos = redir-pos
       let pipe-buf = redir-buf
@@ -453,21 +396,14 @@ fn shell-try-pipe(port: Int) -> Int {
   return 0
 }
 
-fn shell-run-with-redir(port: Int) -> void {
+fn shell-try-captured(port: Int, piped: Bool) -> Bool {
   if line-eq("ls") != 0 {
     fs-list-path(shell-cwd, port)
   } else if line-prefix("ls ") >= 0 {
     fs-list-path(shell-path(line + line-prefix("ls ")), port)
-  } else if line-prefix("cat ") >= 0 {
+  } else if line-prefix("cat ") >= 0 || line-prefix("read ") >= 0 {
     let abuf = alloc(4096)
-    let n = fs-read-file(shell-path(line + line-prefix("cat ")), abuf, 4096)
-    if n >= 0 {
-      let j = 0
-      while j < n { serial-put(port, load8(abuf + j)); j = j + 1 }
-    }
-  } else if line-prefix("read ") >= 0 {
-    let abuf = alloc(4096)
-    let n = fs-read-file(shell-path(line + line-prefix("read ")), abuf, 4096)
+    let n = fs-read-file(shell-path(line + next-arg(0)), abuf, 4096)
     if n >= 0 {
       let j = 0
       while j < n { serial-put(port, load8(abuf + j)); j = j + 1 }
@@ -493,12 +429,18 @@ fn shell-run-with-redir(port: Int) -> void {
     serial-write-dec-wide(port, total-ram / 1048576)
     serial-write-cstr(port, " MiB")
     serial-nl(port)
-    serial-write-cstr(port, "  heap total: ")
-    serial-write-dec-wide(port, total / 1048576)
-    serial-write-cstr(port, " MiB")
-    serial-nl(port)
+    if !piped {
+      serial-write-cstr(port, "  heap total: ")
+      serial-write-dec-wide(port, total / 1048576)
+      serial-write-cstr(port, " MiB")
+      serial-nl(port)
+    }
     serial-write-cstr(port, "  heap used:  ")
     serial-write-dec-wide(port, used / 1048576)
+    if piped {
+      serial-write-cstr(port, " MiB / ")
+      serial-write-dec-wide(port, total / 1048576)
+    }
     serial-write-cstr(port, " MiB (")
     serial-write-dec-wide(port, pct)
     serial-write-cstr(port, "%)")
@@ -510,7 +452,18 @@ fn shell-run-with-redir(port: Int) -> void {
     serial-write-dec-wide(port, free / 1048576)
     serial-write-cstr(port, " MiB")
     serial-nl(port)
-  } else if line-eq("ticks") != 0 {
+  } else if line-prefix("echo ") >= 0 {
+    serial-write-cstr(port, line + line-prefix("echo "))
+    serial-nl(port)
+  } else {
+    return false
+  }
+  return true
+}
+
+fn shell-run-with-redir(port: Int) -> void {
+  if shell-try-captured(port, false) { return }
+  if line-eq("ticks") != 0 {
     serial-write-cstr(port, "  timer ticks 0x")
     serial-write-hex(port, ticks-now())
     serial-nl(port)
@@ -523,9 +476,6 @@ fn shell-run-with-redir(port: Int) -> void {
     serial-nl(port)
   } else if line-eq("time") != 0 {
     time-print(port)
-  } else if line-prefix("echo ") >= 0 {
-    serial-write-cstr(port, line + line-prefix("echo "))
-    serial-nl(port)
   } else {
     serial-write-cstr(port, "  unknown command for redir")
     serial-nl(port)
