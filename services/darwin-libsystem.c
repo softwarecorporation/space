@@ -1,4 +1,4 @@
-/* Guest libSystem, Darwin x86_64, one synchronous activation. */
+/* Guest libSystem, Darwin x86_64. */
 #include <stdint.h>
 #include <stddef.h>
 #include <stdarg.h>
@@ -197,8 +197,6 @@ int guest_fputc(int c, struct stream *s)
     return guest_fwrite(&byte, 1, 1, s) == 1 ? byte : -1;
 }
 
-/* Keep the original C exports callable directly from the header directory. */
-#pragma clang section text=".provider"
 static unsigned digit(unsigned char c)
 {
     if (c >= '0' && c <= '9') return c - '0';
@@ -237,12 +235,22 @@ invalid:
     return 0;
 }
 
+/* Export allocation entries directly from the header directory. */
+#pragma clang section text=".provider"
 /* The cleared private page above the stack has a 256-byte allocation map,
  * then 240 aligned units. A run's first byte holds its length. A scan skips
  * live runs, so adjacent free ranges coalesce without a second list. */
 enum { units = 240, stride = 16 };
 #define run ((unsigned char *)0x60010000ul)
 #define payload (run + 256)
+
+/* The last sixteen bytes of the allocation map are not run descriptors. */
+#define allocator_lock (run + units)
+static void lock(unsigned char *l)
+{
+    while (__atomic_test_and_set(l, __ATOMIC_ACQUIRE)) __builtin_ia32_pause();
+}
+static void unlock(unsigned char *l) { __atomic_clear(l, __ATOMIC_RELEASE); }
 
 static void *nomem(void) { *errno_slot() = 12; return NULL; }
 
@@ -251,16 +259,19 @@ void *guest_malloc(size_t n)
     if (n > units * stride) return nomem();
     unsigned need = n ? (unsigned)(n + stride - 1) / stride : 1;
     unsigned available = 0;
+    lock(allocator_lock);
     for (unsigned i = 0; i < units;) {
         if (run[i]) { i += run[i]; available = 0; }
         else {
             i++;
             if (++available == need) {
                 run[i - need] = need;
+                unlock(allocator_lock);
                 return payload + (i - need) * stride;
             }
         }
     }
+    unlock(allocator_lock);
     return nomem();
 }
 
@@ -268,8 +279,10 @@ void guest_free(void *p)
 {
     if (!p) return;
     uintptr_t off = (uintptr_t)p - (uintptr_t)payload;
+    lock(allocator_lock);
     if (off >= units * stride || off % stride || !run[off / stride]) fatal();
     run[off / stride] = 0;
+    unlock(allocator_lock);
 }
 
 void *guest_calloc(size_t count, size_t size)
@@ -378,11 +391,25 @@ struct block {
 enum { needs_free = 1u << 24, helpers = 1u << 25, global = 1u << 28,
        ref_mask = 0xfffe, ref_one = 2, field_is_block = 7 };
 
+/* Saturated heap references are immortal. Only the last release disposes;
+ * helpers can themselves retain/release, so never hold a lock across one. */
+static int heap_ref(struct block *b, int delta)
+{
+    unsigned f = __atomic_load_n(&b->flags, __ATOMIC_RELAXED);
+    for (;;) {
+        if (!(f & needs_free) || !(f & ref_mask)) fatal();
+        if ((f & ref_mask) == ref_mask) return 0;
+        unsigned next = f + delta;
+        if (__atomic_compare_exchange_n(&b->flags, &f, next, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+            return !(next & ref_mask);
+    }
+}
+
 void *block_copy(struct block *b)
 {
     if (!b || (b->isa == global_block_class && (b->flags & global))) return b;
-    if (b->isa == heap_block_class && (b->flags & needs_free)) {
-        if ((b->flags & ref_mask) != ref_mask) b->flags += ref_one;
+    if (b->isa == heap_block_class) {
+        heap_ref(b, ref_one);
         return b;
     }
     if (b->isa != stack_block_class || (b->flags & (global | needs_free)) ||
@@ -400,10 +427,8 @@ void *block_copy(struct block *b)
 void block_release(struct block *b)
 {
     if (!b || b->isa == global_block_class || b->isa == stack_block_class) return;
-    if (b->isa != heap_block_class || !(b->flags & needs_free) || !(b->flags & ref_mask)) fatal();
-    if ((b->flags & ref_mask) == ref_mask) return;
-    b->flags -= ref_one;
-    if (b->flags & ref_mask) return;
+    if (b->isa != heap_block_class) fatal();
+    if (!heap_ref(b, -ref_one)) return;
     if (b->flags & helpers) b->descriptor->dispose(b);
     guest_free(b);
 }
@@ -424,49 +449,87 @@ void block_dispose(struct block *value, int flags)
     block_release(value);
 }
 
-/* The header exports the queue identity. Only this launch's single guest
- * thread touches the FIFO, in the cleared space between stderr and libunwind. */
 #pragma clang section text=".text"
-extern const char main_queue[] __attribute__((visibility("hidden")));
+extern const char main_queue[] __attribute__((visibility("hidden"))),
+                  global_queue[] __attribute__((visibility("hidden")));
+extern void worker_wake(void (*entry)(void)), worker_park(void);
+extern int current_context(void);
 enum { queue_slots = 8 };
 struct fifo {
     struct block *items[queue_slots];
-    unsigned head, count, running;
+    unsigned head, count;
 };
-#define pending ((struct fifo *)0x6000ffa0ul)
-_Static_assert(sizeof *pending <= 0x50, "main queue overlaps exception state");
+struct queues {
+    int worker_errno; /* errno_slot in the ABI veneer */
+    unsigned char lock, worker_requested, main_running;
+    struct fifo main, worker;
+};
+#define queues ((struct queues *)0x61010000ul)
+_Static_assert(sizeof(*queues) <= 4096, "GCD2 private state exceeds one page");
+
+const void *guest_dispatch_get_global_queue(long priority, unsigned long flags)
+{
+    return priority == 0 && flags == 0 ? global_queue : NULL;
+}
+
+/* Take sole ownership of the head before invoking arbitrary client code. */
+static int run_one(struct fifo *q)
+{
+    lock(&queues->lock);
+    if (!q->count) { unlock(&queues->lock); return 0; }
+    struct block *b = q->items[q->head];
+    q->head = (q->head + 1) % queue_slots;
+    --q->count;
+    unlock(&queues->lock);
+    b->invoke(b);
+    block_release(b);
+    return 1;
+}
+
+static __attribute__((noreturn)) void worker_entry(void)
+{
+    for (;;) if (!run_one(&queues->worker)) worker_park();
+}
 
 void guest_dispatch_async(const void *queue, struct block *b)
 {
-    if (queue != main_queue || !b) fatal();
+    int worker = queue == global_queue;
+    if ((!worker && queue != main_queue) || !b) fatal();
     struct block *owned = block_copy(b);
-    if (!owned || pending->count >= queue_slots) fatal();
-    pending->items[(pending->head + pending->count) % queue_slots] = owned;
-    ++pending->count;
+    struct fifo *q = worker ? &queues->worker : &queues->main;
+    lock(&queues->lock);
+    if (!owned || q->count >= queue_slots) fatal();
+    q->items[(q->head + q->count) % queue_slots] = owned;
+    ++q->count;
+    if (worker) __atomic_store_n(&queues->worker_requested, 1, __ATOMIC_RELAXED);
+    unlock(&queues->lock);
+    if (worker) worker_wake(worker_entry);
 }
 
 void guest_dispatch_once(long *predicate, struct block *b)
 {
     if (!predicate) fatal();
-    if (*predicate == ~0L) return;  /* SDK's inline completed-token fast path */
-    if (*predicate != 0 || !b || !b->invoke) fatal();
-    /* Only one guest thread: an in-progress token here means recursion. */
-    *predicate = 1;
+    if (__atomic_load_n(predicate, __ATOMIC_ACQUIRE) == ~0L) return;
+    long owner = 1 + current_context(), expected = 0;
+    if (!__atomic_compare_exchange_n(predicate, &expected, owner, 0, __ATOMIC_ACQUIRE, __ATOMIC_ACQUIRE)) {
+        if (expected == ~0L) return;
+        if (expected != 3 - owner) fatal(); /* recursion or invalid token */
+        while (__atomic_load_n(predicate, __ATOMIC_ACQUIRE) != ~0L) __builtin_ia32_pause();
+        return;
+    }
+    if (!b || !b->invoke) fatal();
     b->invoke(b);
-    *predicate = ~0L;
+    __atomic_store_n(predicate, ~0L, __ATOMIC_RELEASE);
 }
 
 void guest_dispatch_main(void)
 {
-    if (pending->running) fatal();
-    pending->running = 1;
-    while (pending->count) {
-        struct block *b = pending->items[pending->head];
-        pending->head = (pending->head + 1) % queue_slots;
-        --pending->count;
-        b->invoke(b);
-        block_release(b);
+    if (current_context() || queues->main_running) fatal();
+    queues->main_running = 1;
+    for (;;) {
+        if (run_one(&queues->main)) continue;
+        /* A main-only guest has no other producer; retain its failure mode. */
+        if (!__atomic_load_n(&queues->worker_requested, __ATOMIC_RELAXED)) fatal();
+        __builtin_ia32_pause();
     }
-    /* No producer can wake an idle queue in the synchronous runner. */
-    fatal();
 }

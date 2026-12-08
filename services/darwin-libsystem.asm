@@ -7,9 +7,10 @@ extern guest_fopen,guest_fread,guest_ferror,guest_feof,guest_fclose
 extern guest_fwrite,guest_fputc,guest_fileno
 extern guest_strtoull,guest_find_unwind_sections,guest_register_add_image,guest_sprintf_chk
 extern guest_asprintf,guest_dispatch_async,guest_dispatch_main,guest_dispatch_once
+extern guest_dispatch_get_global_queue
 extern provider_image_size
 global global_block_class,stack_block_class,heap_block_class,copy,fill,fatal,errno_slot
-global main_queue
+global main_queue,global_queue,current_context,worker_wake,worker_park
 global file_open,file_read,file_write,file_close,string_compare
 db 'SPDYLIB1'
 dd start, (exports_end-exports)/8
@@ -32,7 +33,7 @@ dd error_name, errno_slot
 dd memcpy_name, copy, memmove_name, move, memset_name, fill
 dd memcmp_name, compare, strlen_name, length
 dd strcmp_name, string_compare, strncmp_name, bounded_string_compare
-dd strtoull_name, guest_strtoull
+dd strtoull_name, parse_unsigned
 dd floor_name, floor_double
 dd bzero_name, zero, compiler_bzero_name, zero
 dd pattern16_name, pattern16, checked_fill_name, checked_fill
@@ -44,7 +45,7 @@ dd heap_block_name, heap_block_class, block_copy_name, block_copy
 dd block_release_name, block_release, assign_name, block_assign, dispose_name, block_dispose
 dd malloc_name, guest_malloc, calloc_name, guest_calloc, free_name, guest_free
 dd main_queue_name, main_queue, dispatch_async_name, queue_submit, dispatch_main_name, queue_run
-dd dispatch_once_name, run_once
+dd dispatch_once_name, run_once, global_queue_name, get_global_queue
 exports_end:
 rune_name: db '__DefaultRuneLocale',0
 unwind_name: db '__dyld_find_unwind_sections',0
@@ -110,10 +111,12 @@ main_queue_name: db '__dispatch_main_q',0
 dispatch_async_name: db '_dispatch_async',0
 dispatch_main_name: db '_dispatch_main',0
 dispatch_once_name: db '_dispatch_once',0
+global_queue_name: db '_dispatch_get_global_queue',0
 
 ; Opaque ABI identities, not Objective-C classes with message dispatch.
 align 8, db 0
 main_queue: dq 0
+global_queue: dq 0
 global_block_class: times 32 dq 0
 stack_block_class: times 32 dq 0
 heap_block_class: times 32 dq 0
@@ -136,9 +139,11 @@ find_unwind_sections: jmp guest_find_unwind_sections ; export offsets stay in th
 register_add_image: jmp guest_register_add_image
 checked_format: jmp guest_sprintf_chk
 allocating_format: jmp guest_asprintf
+parse_unsigned: jmp guest_strtoull
 queue_submit: jmp guest_dispatch_async
 queue_run: jmp guest_dispatch_main
 run_once: jmp guest_dispatch_once
+get_global_queue: jmp guest_dispatch_get_global_queue
 
 start:
     mov rax,[rsp]
@@ -177,10 +182,34 @@ executable_path:
     mov eax,-1
     ret
 
-; One synchronous thread. The final word of its private launch stack is
-; reserved above the argument strings and is cleared on each launch.
+; A legacy activation has no context selector (CF set) and keeps its errno
+; at the original launch-stack address. The GCD2 worker has its own slot.
+current_context:
+    mov eax,0x3000102
+    syscall
+    jc .main
+    cmp eax,1
+    je .return
+.main:
+    xor eax,eax
+.return:
+    ret
 errno_slot:
+    call current_context
+    test eax,eax
     mov eax,0x6000fffc
+    jz .return
+    mov eax,0x61010000
+.return:
+    ret
+worker_wake:
+    mov eax,0x3000100
+    jmp worker_call
+worker_park:
+    mov eax,0x3000101
+worker_call:
+    syscall
+    jc fatal
     ret
 process_id:
     mov eax,0x2000014
@@ -217,7 +246,10 @@ file_call:
     syscall
     jnc .return
 .error:
-    mov [abs 0x6000fffc],eax
+    push rax
+    call errno_slot
+    pop rdx
+    mov [rax],edx
     mov rax,-1
 .return:
     ret
@@ -415,7 +447,7 @@ pattern16:
 .done:
     ret
 
-; The guest has one thread and no signals. The opaque SDK jmp_buf stays
+; There are no signals. The opaque SDK jmp_buf stays
 ; entirely in user space, as do the restored stack and continuation.
 save_context:
     mov [rdi],rbx
@@ -448,3 +480,6 @@ resume_context:
     mov r15,[rdi+48]
     cld
     jmp [rdi+56]
+
+section .gcd_tag progbits alloc noexec nowrite align=1
+db 'GCD2'

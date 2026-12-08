@@ -612,9 +612,14 @@ and below the exception and errno slots. The cleared stack supplies the rest
 of the object. LibSystem sets the SDK flags at offset 16 to unbuffered/write
 and the descriptor at offset 18 to 2; writes still require the serial grant.
 Kind 21 exports `__dispatch_main_q` as an opaque identity in its immutable
-header. The queue's eight pending Block references and indices fit in the
-cleared RW/NX stack tail at `0x6000ffa0`, after the `FILE` and before the
-exception slot at `0x6000fff0`. No queue state or work crosses activations.
+header. Earlier main-only providers keep their eight pending Block references
+in the cleared stack tail at `0x6000ffa0`. The `GCD2` tag at header offset
+4092 selects a cleared private RW/NX page at `0x61010000` for both eight-slot
+queues and the worker's errno. Binding `_dispatch_get_global_queue` requires
+this version and no other mapped provider or bundled framework. A successful
+bind adds a separate 64 KiB RW/NX user stack immediately below the queue
+page. Only the approved image can wake the second context, at a libSystem
+body address. Both stacks and the queue page are cleared on termination.
 Guest libobjc uses `[0x6000fd40, 0x6000fe00)` for six method changes, after
 the longest permitted startup pointer vector and before the argument strings.
 Each 32-byte row holds the target class, selector, type string and IMP; zero

@@ -27,6 +27,10 @@ const DARWIN-PROVIDER-COUNT = 24
 const DARWIN-XML-HEAP-VA = 0x60652000
 const DARWIN-STACK-VA = 0x60000000
 const DARWIN-STACK-SIZE = 65536
+const DARWIN-WORKER-VA = 0x61000000
+var darwin-worker-stack: Int = 0
+var darwin-queue-page: Int = 0
+var darwin-worker-bound: Int = 0
 // Private runtime data follows: one libSystem heap page and one page for
 // converted literal strings. Neither belongs to the launch stack ABI.
 const DARWIN-PRIVATE-SIZE = 73728
@@ -94,6 +98,13 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
       // The two SDK libraries share one guest text image, not an import namespace.
       if idx == DARWIN-UNWIND && unwind == 0 { return 0 }
       let address = darwin-provider-symbol(idx, name, len)
+      if idx == 0 && darwin-li-name(name, len, "_dispatch_get_global_queue") != 0 {
+        // Only libSystem currently supports concurrent callers. Other providers
+        // own single-thread state (including the Objective-C exception stack).
+        if darwin-queue-page == 0 || darwin-dylib-ordinal != 0 || load64(darwin-app-path + 4088) != 1 { return 0 }
+        if address != 0 { darwin-worker-bound = 1 }
+        return address
+      }
       if address != 0 { return address }
       // Search only the named umbrella's SDK re-export, not all loaded libraries.
       if idx == 0 && unwind { return darwin-provider-symbol(DARWIN-UNWIND, name, len) }
@@ -257,6 +268,18 @@ fn darwin-load-provider(idx: Int) -> Int {
       if size != locale + 4096 || off < 16 + count * 8 || off > 4076 || memcmp(page + off, "__DefaultRuneLocale", 20) != 0 { return 0 }
       if memcmp(page + locale, "RuneMagA", 8) != 0 { return 0 }
     } else if size != 4096 { return 0 }
+    let marked = memcmp(page + 4092, "GCD2", 4) == 0
+    let queues = 0
+    for i in 0..count {
+      let row = page + 16 + i * 8
+      let name = load32(row)
+      if name <= 4096 - 27 && memcmp(page + name, "_dispatch_get_global_queue", 27) == 0 {
+        if load32(row + 4) >= 4092 { return 0 }
+        queues = queues + 1
+      }
+    }
+    if marked { if queues != 1 || size != 12288 { return 0 } }
+    else if queues != 0 { return 0 }
   }
   if idx == DARWIN-LIBOBJC {
     let required = 4096
@@ -469,6 +492,9 @@ fn darwin-staged-byte(pages: Int, offset: Int) -> Int {
 }
 
 fn darwin-app-byte(va: Int) -> Int {
+  if darwin-worker-stack != 0 && va >= DARWIN-WORKER-VA && va < DARWIN-WORKER-VA + DARWIN-STACK-SIZE { return darwin-worker-stack + (va - DARWIN-WORKER-VA) }
+  let queue = DARWIN-WORKER-VA + DARWIN-STACK-SIZE
+  if darwin-queue-page != 0 && va >= queue && va < queue + 4096 { return darwin-queue-page + (va - queue) }
   if darwin-dylib-ordinal != 0 && va >= DARWIN-DYLIB-VA && va < DARWIN-DYLIB-VA + DARWIN-DYLIB-LIMIT {
     let offset = va - DARWIN-DYLIB-VA
     if offset < load64(darwin-dylib-plan + 40) { return darwin-dylib-image + offset }
@@ -505,6 +531,16 @@ fn darwin-app-trap(frame: Int) -> Int {
     return 1
   }
   let rc = -78
+  if number == 0x3000102 { rc = domain-user-context() }
+  if darwin-worker-bound != 0 && number == 0x3000101 { rc = domain-park-user() }
+  if darwin-worker-bound != 0 && number == 0x3000100 {
+    let entry = load64(frame + 8)
+    let body = darwin-provider-body-va(0)
+    rc = -22
+    if entry >= body && entry < body + load32(darwin-provider-rows + 12) - 8192 {
+      rc = domain-wake-user(entry, DARWIN-WORKER-VA + DARWIN-STACK-SIZE - 8)
+    }
+  }
   if number == 0x2000000 + DARWIN-SYS-GETPID { rc = darwin-launch-pid }
   if number == 0x2000005 { rc = darwin-bundle-open(load64(frame + 8), load64(frame + 16), load64(frame + 24)) }
   if number == 0x2000006 { rc = darwin-bundle-close(load64(frame + 8)) }
@@ -615,6 +651,9 @@ fn darwin-release-pages(mapped: Int, pages: Int, base: Int, count: Int) -> void 
 }
 
 fn darwin-app-finish(mapped: Int) -> void {
+  darwin-worker-bound = 0
+  if darwin-worker-stack != 0 { cpu-mem-fill64(darwin-worker-stack, 0, DARWIN-STACK-SIZE / 8) }
+  if darwin-queue-page != 0 { cpu-mem-fill64(darwin-queue-page, 0, 512) }
   darwin-release-pages(mapped, darwin-app-pages, DARWIN-APP-BASE, 8192)
   if darwin-dylib-ordinal != 0 { darwin-release-pages(mapped, darwin-dylib-pages, DARWIN-DYLIB-VA, DARWIN-DYLIB-LIMIT / 4096) }
   cpu-mem-fill64(darwin-app-stack, 0, darwin-private-size() / 8)
@@ -660,6 +699,9 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   // bound for the domain, stack, indices and page tables before allocating.
   let private-size = darwin-private-size()
   let needed = 0x42000 + private-size - DARWIN-PRIVATE-SIZE + darwin-dylib-size
+  let queue-abi = memcmp(load64(darwin-provider-rows) + 4092, "GCD2", 4) == 0
+  if queue-abi && darwin-queue-page == 0 { needed = needed + 8192 }
+  if queue-abi && darwin-worker-stack == 0 && darwin-dylib-ordinal == 0 { needed = needed + DARWIN-STACK-SIZE + 4096 }
   for i in 0..count {
     needed = needed + ((load64(darwin-app-plan + 40 + i * 32) + 4095) & -4096)
   }
@@ -680,6 +722,10 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
     domain-map-user-support(domain)
     // Copy only the path; the loader owns the guest image directory at the end.
     darwin-app-path = frame-alloc()
+    if queue-abi {
+      darwin-queue-page = frame-alloc()
+      domain-map-user-data(domain, DARWIN-WORKER-VA + DARWIN-STACK-SIZE, darwin-queue-page)
+    }
     if path-source != 0 { memcpy(darwin-app-path, path-source, 1040) }
     if darwin-dylib-ordinal != 0 {
       darwin-dylib-pages = alloc(DARWIN-DYLIB-LIMIT / 512)
@@ -734,6 +780,11 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   darwin-stage-pages(image, darwin-app-plan, darwin-app-pages, 0)
   if darwin-linked-bind(image, size, darwin-app-plan, darwin-app-pages, scratch) != 0 {
     darwin-app-finish(0); serial-write-cstr(port, "darwin: unresolved symbol or unsupported fixup\n"); return
+  }
+  if darwin-worker-bound != 0 && darwin-worker-stack == 0 {
+    darwin-worker-stack = (alloc(DARWIN-STACK-SIZE + 4095) + 4095) & -4096
+    cpu-mem-fill64(darwin-worker-stack, 0, DARWIN-STACK-SIZE / 8)
+    for i in 0..(DARWIN-STACK-SIZE / 4096) { domain-map-user-data(darwin-app-domain, DARWIN-WORKER-VA + i * 4096, darwin-worker-stack + i * 4096) }
   }
   if darwin-dylib-ordinal != 0 { darwin-map-pages(darwin-dylib-plan, darwin-dylib-pages, 1) }
   darwin-map-pages(darwin-app-plan, darwin-app-pages, 0)

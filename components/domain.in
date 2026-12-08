@@ -222,16 +222,65 @@ fn domain-map-user-support(domain: Int) -> void {
   domain-map-trampoline(domain)
 }
 
-// Non-preemptive personality activation; the caller owns the mapped text,
-// stack and handler. No native SCI exit stub or I/O privilege is installed.
+// One activation, one kernel continuation. A second user context shares the
+// domain only when its personality has validated its entry and stack.
 var domain-syscall-args: Int = 0
+const DOMAIN-FX = 48         // kernel, main, then worker (512 bytes each)
+const DOMAIN-FRAMES = 1584   // two 160-byte GPR + CPL3 IRET frames
+const DOMAIN-CONTEXT = 1904 // current index, runnable, wake token, started
+
+fn domain-user-context() -> Int { return load64(domain-syscall-args + DOMAIN-CONTEXT) }
+
+fn domain-wake-user(entry: Int, sp: Int) -> Int {
+  let args = domain-syscall-args
+  let state = args + DOMAIN-CONTEXT
+  if load64(state + 24) == 0 {
+    let frame = args + DOMAIN-FRAMES + 160
+    store64(frame + 120, entry)
+    store64(frame + 128, 0x1b)
+    store64(frame + 136, 0x202)
+    store64(frame + 144, sp)
+    store64(frame + 152, 0x23)
+    store16(args + DOMAIN-FX + 1024, 0x37f)
+    store32(args + DOMAIN-FX + 1024 + 24, 0x1f80)
+    store64(state + 24, 1)
+  }
+  store64(state + 8, 1)
+  store64(state + 16, 1)
+  return 0
+}
+
+fn domain-park-user() -> Int {
+  let state = domain-syscall-args + DOMAIN-CONTEXT
+  if load64(state) != 1 { return -22 }
+  if load64(state + 16) == 0 { store64(state + 8, 0) }
+  store64(state + 16, 0)
+  return 0
+}
+
+// Called with interrupts masked after the CPU gate saved guest SIMD state.
+// Both contexts use the same page table and capabilities. Main stays runnable.
+fn domain-select-user(frame: Int, tick: Int) -> Int {
+  if tick != 0 { isr-dispatch(32) }
+  let args = domain-syscall-args
+  let state = args + DOMAIN-CONTEXT
+  let current = load64(state)
+  let next = (1 - current) * load64(state + 8)
+  if next == current { return frame }
+  memcpy(args + DOMAIN-FRAMES + current * 160, frame, 160)
+  store64(state, next)
+  store64(args + 40, args + DOMAIN-FX + 512 + next * 512)
+  return args + DOMAIN-FRAMES + next * 160
+}
+
 fn domain-enter-syscall-user(domain: Int, entry: Int, arg: Int, sp: Int, handler: Int) -> Int {
   let enter = load64(0x4150)
   if domain <= 0 || domain >= domain-count || domain-current != 0 || enter == 0 { return -1 }
-  // The activation owns two 16-byte-aligned FXSAVE images, kernel then user.
-  // The trampoline accesses them only under the kernel page table.
-  if domain-syscall-args == 0 { domain-syscall-args = (alloc(48 + 1024 + 15) + 15) & -16 }
+  if domain-syscall-args == 0 { domain-syscall-args = (alloc(DOMAIN-CONTEXT + 32 + 15) + 15) & -16 }
   let args = domain-syscall-args
+  cpu-mem-fill64(args, 0, (DOMAIN-CONTEXT + 32) / 8)
+  store64(args + 40, args + DOMAIN-FX + 512)
+  store64(0x4160, domain-select-user)
   store64(args, entry)
   store64(args + 8, arg)
   store64(args + 16, sp)

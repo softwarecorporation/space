@@ -899,8 +899,9 @@ lookup 140. Its arclite code uses this function for subscripting methods.
 Lookups 141 and 142 resolve `_class_addProperty` and `_class_addProtocol`.
 The verified framework also resolves the class reflection and replacement
 imports at 143–151. At lookup 154 it requests libSystem's
-`_dispatch_get_global_queue`; Space's main-queue implementation does not
-provide a background worker. The framework has not entered guest code here.
+`_dispatch_get_global_queue`. Space admits a worker for libSystem-only images;
+Sparkle also needs Objective-C ownership and thread-safe framework providers.
+The verified framework still refuses this import before guest entry.
 Without verified packaging the guest refuses the framework.
 
 Sparkle passes the main queue to `dispatch_async`. Guest libSystem copies
@@ -911,7 +912,15 @@ a submission from the first callback runs after the second callback. An exit
 with pending work leaves nothing to run in the next launch. This single-thread
 subset holds eight pending Blocks. Overflow, unsupported queues, unsupported
 Block ownership helpers, and waiting for work on an empty queue terminate the
-activation. There is no worker pool, idle wakeup or AppKit event-loop integration.
+activation when no worker has started. There is no worker pool or AppKit event-loop integration.
+
+In a libSystem-only activation, the default global queue (priority and flags
+both zero) runs on a second CPL3 stack in the same domain. IRQ0 can switch
+contexts while main is in ordinary guest code. An idle worker parks, and a
+pending wake survives a submission racing with park. Each context has its
+own errno and floating-point state. The [SDK worker client](../fixtures/darwin-dispatch-worker/)
+waits without making a syscall, receives the result on its original main
+stack, and exits. No new Space capability or global input access is granted.
 
 Spectacle's executable also calls `dispatch_once`. The provider runs the
 block synchronously, then writes the SDK's completed token (`~0L`). Nested

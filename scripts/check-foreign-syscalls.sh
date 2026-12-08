@@ -408,6 +408,11 @@ sed -n '/^space> darwinrun queue leave$/,/^space> halt$/p' "$SERIAL_LOG" | cmp -
   echo 'space> halt')
 echo 'PASS: main queue defers copied blocks in FIFO order, including nested submission; no pending work survives exit'
 
+worker="$SPACE_DIR/fixtures/darwin-dispatch-worker"
+python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/worker.bin" \
+  "20:$worker/dispatch-worker.macho" "$libsystem"
+python3 "$worker/check-qemu.py" "$BUILD_DIR/worker.bin"
+
 rune_fixture="$SPACE_DIR/fixtures/darwin-rune-locale"
 run_linked rune-locale "$rune_fixture/rune-locale.macho" 'darwinrun rune\ndarwinrun rune\n' "$libsystem"
 sed -n '/^space> darwinrun rune$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(

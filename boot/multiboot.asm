@@ -227,6 +227,11 @@ isr_default:
 ; Timer gate (IRQ0 -> vector 32). Saves caller-clobbered registers, calls the
 ; `.in` dispatcher published at [0x4000] with the vector in rdi, then returns.
 isr_timer:
+    test byte [rsp + 8], 3
+    jz .ordinary
+    cmp qword [user_syscall_handler], 0
+    jne user_timer_tick
+.ordinary:
     push rax
     push rcx
     push rdx
@@ -302,7 +307,7 @@ exc_common:
 ; Saves the full interrupted register state, hands a pointer to it to the `.in`
 ; scheduler published at [0x4028], and resumes whatever task the scheduler
 ; selects (possibly a different one) via its returned stack pointer + iretq.
-isr_timer_preempt:
+%macro push_context 0
     push rax
     push rbx
     push rcx
@@ -318,10 +323,47 @@ isr_timer_preempt:
     push r13
     push r14
     push r15
+%endmacro
+
+; User IRQ0 arrives on TSS.RSP0. No guest pointers or callbacks run at CPL0.
+; Copy the selected frame back to that stack before restoring the user CR3.
+user_timer_tick:
+    push_context
+    mov esi, 1                     ; IRQ0 must be acknowledged once
+user_select_context:
+    mov rax, [kernel_cr3]
+    mov cr3, rax
+    mov rax, [active_fx]
+    mov rcx, [rax - 8]
+    fxsave64 [rcx]
+    fxrstor64 [rax]
+    mov rdi, rsp
+    mov rsp, [enter_saved_rsp]
+    and rsp, -16
+    push rdi
+    sub rsp, 72
+    cld
+    call [0x4160]
+    add rsp, 72
+    pop rdi
+    mov rsp, rdi
+    mov rsi, rax
+    mov ecx, 20
+    rep movsq
+    mov rax, [active_fx]
+    mov rcx, [rax - 8]
+    fxrstor64 [rcx]
+    mov rax, [user_cr3]
+    mov cr3, rax
+    jmp restore_context
+
+isr_timer_preempt:
+    push_context
     mov rdi, rsp                 ; arg0 = pointer to the saved context
     mov rax, [0x4028]            ; schedule_tick, published by the .in kernel
     call rax
     mov rsp, rax                 ; switch to the selected task's saved context
+restore_context:
     pop r15
     pop r14
     pop r13
@@ -534,7 +576,7 @@ foreign_syscall_entry:
 align 8
 foreign_saved_rsp: dq 0
 
-; Single synchronous user context. SYSCALL does not switch stacks. Save only
+; SYSCALL does not switch stacks or schedule another context. Save only
 ; into supervisor memory until the kernel CR3 and saved kernel stack are live.
 ; The callback sees the nine words {nr, args 1..6, user rsp, return flags};
 ; it replaces nr with the result and returns nonzero to finish the activation.
@@ -548,7 +590,9 @@ user_syscall_entry:
     mov rcx, [kernel_cr3]
     mov cr3, rcx
     mov rcx, [active_fx]
-    fxsave64 [rcx + 512]
+    mov rcx, [rcx - 8]
+    fxsave64 [rcx]
+    mov rcx, [active_fx]
     fxrstor64 [rcx]
     mov rsp, [enter_saved_rsp]
     and rsp, -16
@@ -585,6 +629,11 @@ user_syscall_entry:
     pop r11
     and r11d, 0x8d5                ; only user arithmetic flags survive
     or r11d, 2
+    mov rcx, [active_fx]
+    cmp qword [rcx + 1928 - 48], 0 ; DOMAIN-CONTEXT.started, relative to kernel FX
+    je .flags
+    or r11d, 0x200                 ; preempt only after the second context exists
+.flags:
     mov [user_iret + 16], r11
     pop r15
     pop r14
@@ -594,11 +643,30 @@ user_syscall_entry:
     pop rbp
     mov rsp, user_iret
     mov rcx, [active_fx]
-    fxrstor64 [rcx + 512]
+    mov rcx, [rcx - 8]
+    fxrstor64 [rcx]
+    mov rcx, [active_fx]
+    cmp qword [rcx + 1904 - 48], 1 ; only a parked worker yields at syscall return
+    jne .resume
+    cmp qword [rcx + 1912 - 48], 0
+    je .park
+.resume:
     mov rcx, [user_cr3]
     mov cr3, rcx
     mov rcx, [rsp]
     iretq
+.park:
+    mov rsp, [tss + 4]
+    and rsp, -16
+    push qword 0x23
+    push qword [user_iret + 24]
+    push r11
+    push qword 0x1b
+    mov rcx, [user_iret]
+    push rcx
+    push_context
+    xor esi, esi                   ; voluntary handoff, no PIC acknowledgement
+    jmp user_select_context
 .finish:
     mov rdi, rax
     jmp leave_user

@@ -352,6 +352,12 @@ for spec in args.specs:
                     rune and (not 16 + count * 8 <= name <= 4076 or
                               blob[name:name+20] != b'__DefaultRuneLocale\0' or blob[target:target+8] != b'RuneMagA')):
                 raise SystemExit(f"invalid libSystem startup or rune locale: {source}")
+            queues = [addr for off, addr in struct.iter_unpack('<II', blob[16:16 + 8 * count])
+                      if blob[:4096].startswith(b'_dispatch_get_global_queue\0', off)]
+            marked = blob[4092:4096] == b'GCD2'
+            if (marked and (len(blob) != 12288 or len(queues) != 1 or queues[0] >= 4092)
+                    or not marked and queues):
+                raise SystemExit(f"invalid libSystem worker ABI: {source}")
         if kind == 23:
             if foundation_xml is not None:
                 raise SystemExit('duplicate Foundation provider')

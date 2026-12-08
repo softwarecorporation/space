@@ -250,7 +250,11 @@ Domains are separate page-table trees. Two regimes exist today:
   and static Objective-C message dispatch. App methods execute as guest
   code; their addresses and receivers are not kernel capabilities. The
   kernel-linked personality validates and binds the executable before entry;
-  the CPU gate saves/restores x87/SSE state. The shell can run one packaged
+  the CPU gate saves/restores x87/SSE state. A libSystem-only activation can
+  start one additional CPL3 context with its own stack and register state.
+  Both contexts share the activation's page table, grants and teardown. IRQ0
+  can switch between guest contexts; it never runs a Block in the kernel.
+  The shell can run one packaged
   [macOS console utility](docs/personalities.md#running-a-linked-macos-console-executable)
   and clients of individual Apple framework APIs, including `NSApplication`'s
   singleton and delegate, and the AXValue wrappers for points, sizes and rectangles.

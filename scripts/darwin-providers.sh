@@ -10,7 +10,10 @@ build_darwin_providers() {
     src="$services/darwin-$name"
     base=; opt=-Os; limit=4096; body=(); defines=()
     case "$name" in
-      libsystem) base=0; body=(-Wl,--defsym,provider_body=0x122000); limit=8192 ;; # relative to 0x50000000
+      libsystem) base=0; limit=8192
+        # Pin the marker after both ASM and C header code; ld rejects overlap.
+        echo 'SECTIONS { .gcd_tag 4092 : { *(.gcd_tag) } } INSERT AFTER .header;' > "$out/libsystem-tag.ld" || return
+        body=(-Wl,-T,"$out/libsystem-tag.ld",--defsym,provider_body=0x122000) ;; # relative to 0x50000000
       libobjc) base=0x50003000; body=(-Wl,--defsym,provider_body=0x50163000); limit=65536 ;;
       foundation|foundation-xml) base=0x50002000; body=(-Wl,--defsym,provider_body=0x500e0000); limit=65536
         if [[ $name == foundation-xml ]]; then src="$services/darwin-foundation"; defines=(-DSPACE_FOUNDATION_XML=1); fi ;;

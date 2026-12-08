@@ -1,0 +1,114 @@
+#include <dispatch/dispatch.h>
+#include <errno.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+_Static_assert(ATOMIC_INT_LOCK_FREE == 2, "the guest poll must not call a runtime");
+static atomic_int acknowledged, context_phase, result, draining, main_marker;
+static int seed, fault_worker;
+static uintptr_t owner_stack;
+
+struct control { uint16_t x87; uint32_t mxcsr; };
+enum rounding { nearest, down, up, toward_zero };
+
+static struct control read_control(void) {
+    struct control c;
+    __asm__ volatile("fnstcw %0; stmxcsr %1" : "=m"(c.x87), "=m"(c.mxcsr) :: "memory");
+    return c;
+}
+
+static void write_control(struct control c) {
+    __asm__ volatile("fldcw %0; ldmxcsr %1" :: "m"(c.x87), "m"(c.mxcsr) : "memory");
+}
+
+static struct control rounded(struct control c, enum rounding x87, enum rounding sse) {
+    c.x87 = (c.x87 & ~(3u << 10)) | (x87 << 10);
+    c.mxcsr = (c.mxcsr & ~(3u << 13)) | (sse << 13);
+    return c;
+}
+
+static int retained(struct control expected, volatile int *slot, int error) {
+    struct control c = read_control();
+    // The low six MXCSR bits report exception status, not control state.
+    return c.x87 == expected.x87 && ((c.mxcsr ^ expected.mxcsr) & ~63u) == 0 && *slot == error;
+}
+
+// Space's x86_64 linked entry stack occupies one aligned 64 KiB region.
+// Native dispatch_main can hand main-queue work to a different OS thread.
+static uintptr_t stack_region(void) {
+    char local;
+    return (uintptr_t)&local >> 16;
+}
+
+// Called twice from main, at the same stack depth, before releasing either
+// block. A borrowed block pointer now names the second ticket, not the first.
+static __attribute__((noinline)) void submit(dispatch_queue_t queue, int ticket) {
+    dispatch_async(queue, ^{
+        while (!atomic_load_explicit(&acknowledged, memory_order_acquire)) {}
+        if (ticket == seed + 1) {
+            if (!atomic_load(&draining) || (owner_stack && stack_region() != owner_stack)) exit(11);
+            atomic_store(&main_marker, ticket);
+            return;
+        }
+        if (ticket != seed || (owner_stack && stack_region() == owner_stack)) exit(12);
+        volatile int *slot = &errno;
+        struct control initial = read_control();
+        if (owner_stack && !retained(rounded(initial, nearest, nearest), slot, 0)) exit(15);
+        struct control worker = rounded(initial, up, down);
+        write_control(worker);
+        *slot = EDOM;
+        atomic_store_explicit(&context_phase, 1, memory_order_release);
+        while (atomic_load_explicit(&context_phase, memory_order_acquire) != 2) {}
+        if (!retained(worker, slot, EDOM)) exit(16);
+        if (fault_worker) {
+            puts("dispatch worker: faulting");
+            __builtin_trap();
+        }
+        write_control(initial);
+        int answer = ticket * 3;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (atomic_load(&main_marker) != seed + 1 || atomic_load(&result) != answer ||
+                (owner_stack && stack_region() != owner_stack)) exit(13);
+            puts("dispatch worker -> main: PASS");
+            exit(0);
+        });
+        atomic_store_explicit(&result, answer, memory_order_release);
+    });
+}
+
+int main(int argc, char **argv) {
+    if (argc != 1) {
+        if ((argc != 2 && argc != 3) || strcmp(argv[1], "space") != 0) return 2;
+        if (argc == 3 && strcmp(argv[2], "fault") != 0) return 2;
+        owner_stack = stack_region();
+        fault_worker = argc == 3;
+    }
+    // Space may enter the kernel to resolve errno. Cache its address before
+    // the handshake so a scheduler that runs workers only at syscalls fails.
+    volatile int *slot = &errno;
+    struct control initial = read_control();
+    if (owner_stack && !retained(rounded(initial, nearest, nearest), slot, 0)) return 15;
+    seed = 40 + argc;
+    submit(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), seed);
+    submit(dispatch_get_main_queue(), seed + 1);
+    struct control first = rounded(initial, down, up);
+    write_control(first);
+    *slot = ERANGE;
+    atomic_store_explicit(&acknowledged, 1, memory_order_release);
+    while (atomic_load_explicit(&context_phase, memory_order_acquire) != 1) {}
+    if (!retained(first, slot, ERANGE)) return 17;
+    struct control second = rounded(initial, toward_zero, nearest);
+    write_control(second);
+    *slot = EINVAL;
+    atomic_store_explicit(&context_phase, 2, memory_order_release);
+    int answer;
+    do { answer = atomic_load_explicit(&result, memory_order_acquire); } while (!answer);
+    if (!retained(second, slot, EINVAL)) return 18;
+    if (answer != seed * 3) return 14;
+    write_control(initial);
+    atomic_store(&draining, 1);
+    dispatch_main();
+}
