@@ -14,8 +14,7 @@ struct exception {
     uintptr_t landing;
 };
 
-/* One initially zero RW/NX guest word, private to this synchronous activation. */
-extern struct exception *space_objc_catch_top;
+extern struct exception *space_main_catch_top, *space_worker_catch_top;
 extern const char eh_retain_sel[], eh_release_sel[];
 
 _Noreturn void space_objc_terminate(void)
@@ -23,6 +22,18 @@ _Noreturn void space_objc_terminate(void)
     void (*stop)(void) = libsystem_lookup("_abort", sizeof "_abort");
     if (stop) stop();
     __builtin_trap();
+}
+
+static struct exception **catch_slot(void)
+{
+    /* Unmarked libSystem can only run main and needs no worker mapping. */
+    if (*(const uint32_t *)0x50000ffc != UINT32_C(0x32444347)) return &space_main_catch_top; /* GCD2 */
+    int *(*error_slot)(void) = libsystem_lookup("___error", sizeof "___error");
+    if (!error_slot) space_objc_terminate();
+    uintptr_t identity = (uintptr_t)error_slot(); /* stable per context; never write errno */
+    if (identity == 0x6000fffc) return &space_main_catch_top;
+    if (identity == 0x61010000) return &space_worker_catch_top;
+    space_objc_terminate();
 }
 
 static void send_ownership(void *obj, const char *sel)
@@ -59,30 +70,32 @@ void *space_objc_begin_catch(_Unwind_Exception *unwind)
 {
     if (!unwind || unwind->exception_class != OBJC_CLASS) space_objc_terminate();
     struct exception *exc = (struct exception *)unwind;
+    struct exception **top = catch_slot();
     if (exc->handlers < 0) exc->handlers = -exc->handlers;
     if (exc->handlers == INT32_MAX) space_objc_terminate();
     if (++exc->handlers == 1) {
-        exc->previous = space_objc_catch_top;
-        space_objc_catch_top = exc;
-    } else if (space_objc_catch_top != exc) space_objc_terminate();
+        exc->previous = *top;
+        *top = exc;
+    } else if (*top != exc) space_objc_terminate();
     return exc->object;
 }
 
 void space_objc_end_catch(void)
 {
-    struct exception *exc = space_objc_catch_top;
+    struct exception **top = catch_slot();
+    struct exception *exc = *top;
     if (!exc || !exc->handlers) space_objc_terminate();
     bool rethrown = exc->handlers < 0;
     exc->handlers += rethrown ? 1 : -1;
     if (exc->handlers) return;
-    space_objc_catch_top = exc->previous;
+    *top = exc->previous;
     exc->previous = NULL;
     if (!rethrown) _Unwind_DeleteException(&exc->unwind);
 }
 
 _Noreturn void space_objc_rethrow(void)
 {
-    struct exception *exc = space_objc_catch_top;
+    struct exception *exc = *catch_slot();
     if (!exc || exc->handlers <= 0) space_objc_terminate();
     exc->handlers = -exc->handlers;
     _Unwind_RaiseException(&exc->unwind); /* fresh search, same object and header */

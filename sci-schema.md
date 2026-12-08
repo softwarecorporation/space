@@ -312,8 +312,10 @@ and libSystem heap functions present. An import from libunwind or libSystem
 does not select them. For a compiler-emitted Objective-C type descriptor,
 regular bind permits `_objc_ehtype_vtable + 16` at the pinned libobjc address
 point; it does not allow offsets into arbitrary exports. The language runtime
-keeps its catch-stack head at `0x6000fff0`, one aligned word above the bounded
-argument strings and below `errno` in the cleared, per-launch stack. Exception
+keeps main's catch-stack head at `0x6000fff0`, above the bounded argument
+strings and below `errno`. An `EHW1` marker at offset 4084 identifies an
+unwinder that also handles a GCD2 worker: the worker's `___error` address
+selects a separate head at `0x61010ff8` in the cleared queue page. Exception
 records use the existing libSystem heap; neither library needs writable text.
 
 Foundation's optional marker at offset 988 selects a private XML parser

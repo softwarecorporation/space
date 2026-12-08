@@ -18,6 +18,18 @@ The guest loader supplies an RX mapping starting at `0x50123000`. The first page
 
 `sections.cpp` consults the mapped libSystem directory for `__dyld_find_unwind_sections`. LLVM interprets the returned Mach-O compact unwind table or DWARF frame records in guest memory. For the provider's **own** text, the adapter supplies its private linked `.eh_frame` extent instead. This lets the first step leave `RaiseException` and `Resume`; the build checks both routines have frame records. No unwinding goes through a syscall. The cursor lives on the guest stack; the exception's two ABI-private words belong to the guest exception object. There is no writable provider mapping, FDE cache, heap or thread library.
 
-`objc-eh.c` is a separate language personality linked into the same RX image. It reads Clang's x86_64 call-site and action tables and delegates typed catches to libobjc's `can_catch` slot. A throw retains its object and allocates a guest heap record. Rethrow reuses that record; the last catch releases the object and frees the record. The catch-stack head is a word in the guest's private launch stack, not in the provider. See the [compiler-generated catch fixture](../../fixtures/darwin-objc-catch/).
+`objc-eh.c` is a separate language personality linked into the same RX image. It reads Clang's x86_64 call-site and action tables and delegates typed catches to libobjc's `can_catch` slot. A throw retains its object and allocates a guest heap record. Rethrow reuses that record; the last catch releases the object and frees the record. See the [compiler-generated catch fixture](../../fixtures/darwin-objc-catch/).
+
+Each execution context owns one catch-chain head in guest RW/NX memory. Main keeps the existing word at `0x6000fff0`. The single GCD2 worker uses the last eight bytes of the existing queue page (offset `0xff8`, VA `0x61010ff8`), outside the worker's downward-growing stack. The loader allocates the pages and clears them on teardown; only the language runtime needs to update the heads. With `GCD2`, begin/end catch and rethrow select their word by the address returned by libSystem's `___error`, not its value. A missing export or unknown address terminates the guest. Unmarked libSystem always uses main's word and needs neither `___error` nor a queue page. No extra mapping, capability or kernel exception service is needed.
+
+The four bytes `EHW1` at header offset 4084 identify this catch-chain layout without changing the `UNW2` exports or size/tag fields. Older `UNW2` images have only one head. This marker does **not** admit worker access to libobjc, Foundation or a bundled framework.
+
+To check overlapping catches on x86-64 Linux after building `unwind.bin`:
+
+```sh
+python3 services/darwin-unwind/test/check-worker.py "$work/unwind.bin" "$work"
+```
+
+The harness maps that image RX. Main catches one object, worker catches another, then main throws and catches a third while both earlier catches are active. Each context rethrows using `@throw;` and must release only its own object. The harness uses Clang's Objective-C landing pads on two fixed guest-address stacks; the host supplies the context switch, errno addresses, allocation, retain/release observations and fixture frame lookup. It tests the emitted guest unwinder and personality, not Space's scheduler or concurrent framework dispatch.
 
 Only local, synchronous x86_64 unwinding is exposed. Frames need valid unwind metadata from the provider or an image recognized by the guest dyld query. Unsupported Objective-C LSDA encodings terminate the guest. The engine does not validate hostile compact/DWARF records or implement JIT registration, remote unwinding, signal-frame recovery, Objective-C/C++ exception interoperability, or a custom terminate handler. A fatal upstream abort traps in the guest.
