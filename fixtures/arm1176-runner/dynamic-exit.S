@@ -58,8 +58,14 @@ code:
     bl status
     b stub
 method:
+#ifdef STRET_CLIENT
+    stmia r0,{r1-r3}
+    ldr ip,[sp]
+    str ip,[r0,#12]
+#else
     ldr r0,[r0,#4]
     add r0,r0,r2
+#endif
     bx lr
 status:
 .incbin "ordinal-client.text"
@@ -95,7 +101,15 @@ reloc: .long 0x2010,0x0c000003 // external, long, non-PC-relative ARM_RELOC_VANI
 indirect: .long 0,0,1,2,3
 strings: .byte 0
 exitname: .asciz "__exit"
+#if defined(SUPER_CLIENT) && defined(STRET_CLIENT)
+msgname: .asciz "_objc_msgSendSuper_stret"
+#elif defined(STRET_CLIENT)
+msgname: .asciz "_objc_msgSend_stret"
+#elif defined(SUPER_CLIENT)
+msgname: .asciz "_objc_msgSendSuper"
+#else
 msgname: .asciz "_objc_msgSend"
+#endif
 fillname: .asciz "_memset"
 errname: .asciz "_errno"
 #else

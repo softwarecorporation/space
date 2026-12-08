@@ -14,6 +14,9 @@ objc_msgSend:
     bxeq lr
     push {r4-r8, r10, r11, lr}
     ldr r10, [r0]               @ isa; keep receiver and arguments intact
+.Llookup:
+    mov lr, r1                  @ return address is already saved
+.Lsearch:
     mov r11, #17                @ 16 metaclasses plus root class
 .Llist:
     ldr r4, [r10, #28]          @ direct on-disk list or connected single list
@@ -25,7 +28,7 @@ objc_msgSend:
     cmp r5, #0
     ble .Lsuper
     ldr r6, [r4]                @ objc_method.method_name, a guest C string
-    mov r7, r1
+    mov r7, lr
 .Lcompare:
     ldrb r12, [r6], #1
     ldrb r8, [r7], #1
@@ -52,3 +55,35 @@ objc_msgSend:
 .Lmiss:
     udf #0                      @ no forwarding or guessed result
 .size objc_msgSend, .-objc_msgSend
+
+.global objc_msgSendSuper
+.type objc_msgSendSuper,%function
+objc_msgSendSuper:
+    push {r4-r8, r10, r11, lr}
+    ldr r10, [r0, #4]           @ objc_super.super_class is the first class to search
+    ldr r0, [r0]                @ the IMP receives the original receiver
+    b .Llookup
+.size objc_msgSendSuper, .-objc_msgSendSuper
+
+/* A structure result occupies r0. Receiver, selector and the first explicit
+ * argument shift to r1-r3; additional arguments remain on the caller's stack. */
+.global objc_msgSend_stret
+.type objc_msgSend_stret,%function
+objc_msgSend_stret:
+    cmp r1, #0
+    bxeq lr
+    push {r4-r8, r10, r11, lr}
+    ldr r10, [r1]
+    mov lr, r2
+    b .Lsearch
+.size objc_msgSend_stret, .-objc_msgSend_stret
+
+.global objc_msgSendSuper_stret
+.type objc_msgSendSuper_stret,%function
+objc_msgSendSuper_stret:
+    push {r4-r8, r10, r11, lr}
+    ldr r10, [r1, #4]
+    ldr r1, [r1]
+    mov lr, r2
+    b .Lsearch
+.size objc_msgSendSuper_stret, .-objc_msgSendSuper_stret

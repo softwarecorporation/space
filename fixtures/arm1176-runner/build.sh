@@ -18,6 +18,7 @@ for name in memset msg-send host-page-size; do
     xxd -i < "$build/$name.bin" > "$build/$name.inc"
 done
 cp "$build/msg-send.bin" "$out/msg-send.bin"
+llvm-nm-19 -g --defined-only "$build/msg-send.arm" | awk '$2=="T" {print "#define OFF_"$3" 0x"$1}' > "$build/msg-send-offset.h"
 # Link guest calls and literal pools before exporting addresses to the x86 runner.
 for name in live term mach; do
     unit=live-images; entry=${name}_register; extra=()

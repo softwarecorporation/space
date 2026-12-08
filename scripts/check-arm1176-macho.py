@@ -99,10 +99,11 @@ def ordinary_launches(root, out, args, cases, common, boot):
             check('ordinary-'+label, out/(label+'.macho'), [
                 ('darwinrun live', expected), ('darwinrun live argument', f'{prefix} {status+1}'),
                 ('darwinrun live', expected)])
-        if label == 'ordinal-client':
-            selected = out/'ordinal.macho'
+        if label in ('ordinal-client','super-client','stret-client','super-stret-client'):
+            selected = out/(label.removesuffix('-client')+'.macho')
+            initial, with_args = (40,56) if label == 'ordinal-client' else (42,62)
             check('ordinary-'+label, selected, [('darwinrun ordinal', expected),
-                  ('darwinrun ordinal A B', expected.replace('process exit 40','process exit 56')),
+                  ('darwinrun ordinal A B', expected.replace(f'process exit {initial}',f'process exit {with_args}')),
                   ('darwinrun ordinal', expected)])
         if label in ('missing-import', 'entry-in-header', 'misbound-ordinal', 'Sudoku'):
             selected = args.sudoku.parent if label == 'Sudoku' else out/'Arm.app/Contents/Resources'/label
@@ -133,6 +134,9 @@ def main():
         run('llvm-objcopy-19','--dump-section','__TEXT,__text=crt1.text',args.legacy_crt.resolve(),out/'crt1-copy.o')
         crt_clients.append(('crt-common','crt-historical',['-DHISTORICAL_CRT']))
     for client, exe, flags in [('exit-status','exit',[]), ('ordinal-client','ordinal',['-DORDINAL_CLIENT']),
+                               ('ordinal-client','super',['-DORDINAL_CLIENT','-DSUPER_CLIENT']),
+                               ('ordinal-client','stret',['-DORDINAL_CLIENT','-DSTRET_CLIENT']),
+                               ('ordinal-client','super-stret',['-DORDINAL_CLIENT','-DSUPER_CLIENT','-DSTRET_CLIENT']),
                                *crt_clients,
                                ('mach-page-client','mach-page',[]), ('mach-page-client','mach-hook',['-DREQUIRE_MACH_INIT']),
                                ('termination-client','termination',[]),
@@ -258,6 +262,8 @@ def main():
         pos += word(pos+4)
     header = f'ARMv6 entry {ordinal_pc:x} segments 4 dylibs 2 imports 4 indirect 5 relocations 1'
     cases.append(('ordinal-client',ordinal,header+'\nARM interpreted _exit\ndarwin: process exit 40'))
+    for send in ('super','stret','super-stret'):
+        cases.append((send+'-client',(out/(send+'.macho')).read_bytes(),header+'\nARM interpreted _exit\ndarwin: process exit 42'))
     for label, offset, value, expected in [
             ('misbound-ordinal',symbols+12+4,0x02000001,header+'\nARM resolved 5/6 references; first unsupported 2004 _objc_msgSend from '+lib+'\n'+unsupported),
             ('addend-outside-export',4112,4,header+'\nARM resolved 5/6 references; first unsupported 2010 _errno from '+lib+'\n'+unsupported),
@@ -276,13 +282,13 @@ def main():
             for lo, hi in [(0,0x1c),(0x44,0xd8),(0x180,0x194),(0x1bc,0x224)]:
                 assert crt[lo:hi] == release[0x1310+lo:0x1310+hi]
         cases.append(('Sudoku', release, 'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-                      'ARM resolved 11/108 references; first unsupported 5db4 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit\n'+unsupported))
+                      'ARM resolved 17/108 references; first unsupported 5db4 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit\n'+unsupported))
         # Ask the first stub to import the release's other real nlists. The
         # reported install name must follow the ordinal, not the section or a
         # hardcoded list of UIKit/ObjC names.
         for label, index, first in [
-            ('ui-ordinal', 165, '10/108 references; first unsupported 5d90 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit'),
-            ('objc-ordinal', 182, '11/108 references; first unsupported 5db4 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit'),
+            ('ui-ordinal', 165, '16/108 references; first unsupported 5d90 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit'),
+            ('objc-ordinal', 182, '17/108 references; first unsupported 5db4 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit'),
         ]:
             changed = bytearray(release)
             struct.pack_into('<I', changed, 31452, index)

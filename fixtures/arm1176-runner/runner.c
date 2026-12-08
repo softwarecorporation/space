@@ -5,6 +5,7 @@
 #include "live-symbols.h"
 #include "term-symbols.h"
 #include "mach-symbols.h"
+#include "msg-send-offset.h"
 #include "../../services/darwin-armv6-macho.h"
 #include "../../services/darwin-armv6-objc1.h"
 #include <mach-o/loader.h>
@@ -103,12 +104,14 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 #define LIVE(name,fn) {libsystem, name, VA_live_##fn, rd|ex, 0, NULL}
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
 enum { raw_exit, normal_exit, register_exit, error_cell };
+enum { dispatch_base = 0x181000 };
+#define SEND(fn) {libobjc, "_" #fn, dispatch_base+OFF_##fn, rd|ex, 0, NULL}
 static const struct arm_export exports[] = {
     [raw_exit] = {libsystem, "__exit", ARM_RAW_EXIT, rd|ex, sizeof exit_code, exit_code},
     [normal_exit] = {libsystem, "_exit", VA_term_exit, rd|ex, 0, NULL},
     [register_exit] = {libsystem, "_atexit", VA_term_register, rd|ex, 0, NULL},
     [error_cell] = {libsystem, "_errno", ARM_ERRNO, rd|wr, 4, NULL},
-    {libobjc, "_objc_msgSend", 0x181000, rd|ex, sizeof dispatch, dispatch},
+    SEND(objc_msgSend), SEND(objc_msgSendSuper), SEND(objc_msgSend_stret), SEND(objc_msgSendSuper_stret),
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
     {libsystem, "_host_page_size", 0x184000, rd|ex, sizeof host_page, host_page},
     {libsystem, "_vm_page_size", 0x185000, rd|wr, 4, &page_geometry[0]},
@@ -269,17 +272,19 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         needed[raw_exit] |= needed[normal_exit];
         needed[error_cell] |= needed[register_exit];
     }
-    int live = 0, mach = 0;
+    int live = 0, mach = 0, sends = 0;
     for (unsigned i=0; i<export_count; ++i) {
         const struct arm_export *e = &exports[i];
         if (!needed[i]) continue;
         if (i == normal_exit || i == register_exit) continue;
+        if (contains(e->va,4,dispatch_base,sizeof dispatch)) { sends = 1; continue; }
         if (e->va == ARM_MACH_TASK || contains(e->va,4,ARM_MACH_CODE,sizeof mach_code)) { mach = 1; continue; }
         if (!e->size) {
             if (!contains(e->va,4,ARM_LIVE_CODE,sizeof live_code)) return 2;
             live = 1;
         } else if (!map(e->va,e->size,e->perm,e->bytes,&used)) return 2;
     }
+    if (sends && !map(dispatch_base,sizeof dispatch,rd|ex,dispatch,&used)) return 2;
     if (mach) {
         if (!map(ARM_MACH_CODE,sizeof mach_code,rd|ex,mach_code,&used) ||
             !map(ARM_MACH_TASK,8,rd|wr,NULL,&used)) return 2;
