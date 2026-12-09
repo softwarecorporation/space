@@ -1370,7 +1370,14 @@ and release it on last disposal. The [SDK object client](../fixtures/darwin-bloc
 observes the same retain, invocation and deallocation on macOS and Space for
 both a direct and a nested capture. `__block` byref and weak captures still
 terminate the activation with 127. This check does not run a framework on a worker.
-This does not implement `JSContext` Block bridging, ARC or general Objective-C Block messaging.
+
+For compiler-generated ARC ownership calls, `objc_retainBlock` copies a stack
+Block through the same libSystem runtime. A heap Block's last release disposes
+its captures, including when a strong ivar is cleared or an autorelease pool
+drains. The [ARC client](../fixtures/darwin-arc-blocks/main.m) invokes each
+callback after the creating frame returns and checks when its captured object
+is destroyed. General Objective-C messages to Blocks, weak references to Blocks
+and `JSContext` Block bridging remain unsupported.
 
 The [memory client](../fixtures/darwin-memory/README.md) exercises overlapping
 moves, 16-byte pattern fills and fortified fills. It also calls `strcmp`,

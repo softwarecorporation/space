@@ -651,12 +651,54 @@ void root_dealloc(void **self) {
     atomic_store_explicit(count, DISPOSED, memory_order_release);
 }
 
+/* Only clang's ownership entry points bridge Blocks. No ObjC class layout,
+ * method dispatch, or additional reference count is inferred for these isa's. */
+extern const void *ownership_isa(void *object);
+enum BlockKind { ordinary, stack_block, global_block, heap_block };
+#define BLOCK_EXPORT(symbol) libsystem_lookup(symbol, sizeof(symbol))
+static enum BlockKind block_kind(void *value) {
+    if (!value) return ordinary;
+    const void *isa = ownership_isa(value);
+    if ((uintptr_t)isa - 0x50000000UL >= 4096 || !(*(const uint32_t *)0x4ffffff8 & 1)) return ordinary;
+    if (isa == BLOCK_EXPORT("__NSConcreteMallocBlock")) return heap_block;
+    if (isa == BLOCK_EXPORT("__NSConcreteGlobalBlock")) return global_block;
+    if (isa == BLOCK_EXPORT("__NSConcreteStackBlock")) return stack_block;
+    return ordinary;
+}
+
+static void *copy_block(void *value) {
+    void *(*fn)(void *) = BLOCK_EXPORT("__Block_copy");
+    if (!fn) unsupported();
+    return fn(value);
+}
+
+void *arc_retain_block(void *value) {
+    if (!value) return NULL;
+    if (block_kind(value) == ordinary) unsupported();
+    return copy_block(value);
+}
+
+void *arc_retain(void *value) {
+    switch (block_kind(value)) {
+    case ordinary: return msg_send(value, class_retain_sel);
+    case heap_block: return copy_block(value);
+    default: return value; /* objc_retain, unlike objc_retainBlock, never promotes */
+    }
+}
+
+void arc_release(void *value) {
+    if (block_kind(value) == ordinary) { msg_send(value, class_release_sel); return; }
+    void (*fn)(void *) = BLOCK_EXPORT("__Block_release");
+    if (!fn) unsupported();
+    fn(value);
+}
+
 void store_strong(void **location, void *value) {
     void *old = *location;
     if (old == value) return;
-    msg_send(value, class_retain_sel);
+    arc_retain(value);
     *location = value;
-    msg_send(old, class_release_sel);
+    arc_release(old);
 }
 
 /* The first 1 KiB of the count page holds the 256 arena counts. The rest
@@ -768,6 +810,15 @@ void *root_autorelease(void **self) {
     return self;
 }
 
+void *arc_autorelease(void *value) {
+    switch (block_kind(value)) {
+    case ordinary: return msg_send(value, "autorelease");
+    case heap_block: pool_add(context_pools(), value); break;
+    default: break;
+    }
+    return value;
+}
+
 /* Take a provider's owned return. An explicit pool drains it normally;
  * without one the caller drops the previous borrow after replacement. */
 void *pool_defer_owned(void *object) {
@@ -792,7 +843,7 @@ void pool_pop(void *token) {
         if (p->used == start) break;
         if (drained >= POOL_OBJECTS) unsupported();
         void *object = p->objects[--p->used];
-        msg_send(object, class_release_sel);
+        arc_release(object);
     }
     --p->depth;
 }

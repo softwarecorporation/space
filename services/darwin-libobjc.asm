@@ -47,6 +47,7 @@ dd types_name-$$, types_entry-$$
 dd mutation_name-$$, unsupported-$$
 dd eh_id_name-$$, eh_id-$$, eh_vtable_name-$$, eh_vtable-$$
 dd retain_name-$$, retain_entry-$$, release_name-$$, release_entry-$$
+dd retain_block_name-$$, retain_block_entry-$$
 dd auto_name-$$, auto_entry-$$, auto_return_name-$$, auto_entry-$$
 dd retain_return_name-$$, retain_entry-$$, retain_auto_return_name-$$, retain_auto_entry-$$
 dd push_name-$$, push_entry-$$, pop_name-$$, pop_entry-$$
@@ -703,6 +704,27 @@ stack_span:
     xor ecx,ecx
     ret
 
+; ARC also receives libSystem heap blocks, which are not general ObjC
+; message receivers. Only inspect their isa here, never widen receiver_span.
+global ownership_isa
+ownership_isa:
+    mov rax,rdi
+    lea rcx,[rax-0x60010000]
+    cmp rcx,4096
+    jae .receiver
+    test al,7
+    jnz unsupported
+    bt dword [abs LIB_MASK],0
+    jnc unsupported
+    jmp .read
+.receiver:
+    call receiver_span
+    cmp rcx,8
+    jb unsupported
+.read:
+    mov rax,[rdi]
+    ret
+
 receiver_span:
     test al,7
     jnz unsupported
@@ -903,15 +925,12 @@ required_entry:
     ret
 push_name: db '_objc_autoreleasePoolPush',0
 pop_name: db '_objc_autoreleasePoolPop',0
-retain_entry:
-    lea rsi,[rel class_retain_sel]
-    jmp msg_send
-release_entry:
-    lea rsi,[rel class_release_sel]
-    jmp msg_send
-auto_entry:
-    lea rsi,[rel auto_selector]
-    jmp msg_send
+retain_block_name: db '_objc_retainBlock',0
+extern arc_retain_block, arc_retain, arc_release, arc_autorelease
+retain_block_entry: jmp arc_retain_block
+retain_entry: jmp arc_retain
+release_entry: jmp arc_release
+auto_entry: jmp arc_autorelease
 retain_auto_entry: jmp retain_auto_body
 push_entry: jmp pool_push
 pop_entry: jmp pool_pop

@@ -502,6 +502,12 @@ sed -n '/^space> darwinrun arc good$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
   'space> darwinrun arc boundary' '16 frames, 128 deferred releases, one final dealloc' 'darwin: process exit 0' \
   'space> darwinrun arc xthread' 'darwin: process exit 127' 'space> darwinrun arc missing' 'darwin: process exit 127' "${arc_good[@]}" 'space> halt')
 
+run_linked arc-blocks "$SPACE_DIR/fixtures/darwin-arc-blocks/blocks.macho" \
+  'darwinrun arc\ndarwinrun arc byref\ndarwinrun arc\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+arc_blocks=('space> darwinrun arc' 'ARC blocks: global and nil, 120 escaped captures released, pool and ivar cleanup' 'darwin: process exit 0')
+sed -n '/^space> darwinrun arc$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${arc_blocks[@]}" 'space> darwinrun arc byref' 'darwin: process exit 127' "${arc_blocks[@]}" 'space> halt')
+
 worker_app="$BUILD_DIR/QueueProbe.app"
 mkdir -p "$worker_app"
 cp -R "$rect/." "$worker_app/"
