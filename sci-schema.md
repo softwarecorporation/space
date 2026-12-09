@@ -211,10 +211,14 @@ This entry is not a Mach-O export and does not change explicit autorelease.
 Foundation (23) keeps its primary directory and
 export targets in the page at `0x50002000`. Class and metaclass imports require
 libobjc; C-only rectangle clients do not. Bytes 4092–4095 distinguish layouts:
-`FND2` requires exactly two pages; `FND3` requires 2–16 pages and the u32 at
+`FND2` requires exactly two pages; `FND3` requires 2–17 pages and the u32 at
 4088 must equal the record length in bytes. Without either marker the record
 must contain only the original page. For both split formats, the body maps RX
-at `0x500e0000` after the CoreFoundation reservation. `FND3` also permits
+at `0x500e0000` after the CoreFoundation reservation. All 16 body pages fit
+before AppKit at `0x500f0000`; the separate header consumes no body space.
+For a 17-page record, any selected CoreFoundation must advertise `FBR1` at
+its header offset `0x914`: its array classifier accepts the full Foundation
+body range. Records of 16 pages or fewer do not require this feature. `FND3` also permits
 Objective-C metadata and method implementations there. The loader writes the
 mapped body start and exclusive end as two u32s at launch-page offsets 4064
 and 4068. If libobjc is selected, its feature mask must include bit 2 (`4`)

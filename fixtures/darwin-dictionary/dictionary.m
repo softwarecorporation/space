@@ -123,8 +123,7 @@ int main(int argc, char **argv) {
     if (strcmp(argv[1], "unsupported")) return 64;
     NSDictionary *empty = [NSDictionary dictionaryWithObjects:NULL forKeys:NULL count:0];
     if (!empty) return 1;
-    puts("NSDictionary: sending allValues");
-    (void)[empty allValues];
-    puts("NSDictionary allValues returned");
+    puts("NSDictionary: sorting keys by value");
+    (void)[empty keysSortedByValueUsingSelector:@selector(compare:)];
     return 90;
 }

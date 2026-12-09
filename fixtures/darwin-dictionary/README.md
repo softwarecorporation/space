@@ -15,7 +15,7 @@ Space runs these controls in both the plain and XML Foundation providers:
 
 | Argument | Operation | Expected guest exit |
 | --- | --- | --- |
-| `unsupported` | Send the neighboring `allValues` selector to a non-nil dictionary. | 127 |
+| `unsupported` | Request key sorting by value from a non-nil dictionary. | 127 |
 | `conflict` | In the key's `retain`, try to mutate the source during `allKeys`. | 127 |
 | `immutable` | Try to append an object to the returned array. | 127 |
 

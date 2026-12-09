@@ -2158,7 +2158,7 @@ check_dictionary() {
     'darwinrun dictionary check\ndarwinrun dictionary unsupported\ndarwinrun dictionary conflict\ndarwinrun dictionary immutable\ndarwinrun dictionary check\n' "$@"
   local ok=('space> darwinrun dictionary check' 'NSDictionary: PASS' 'darwin: process exit 0')
   sed -n '/^space> darwinrun dictionary check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
-    "${ok[@]}" 'space> darwinrun dictionary unsupported' 'NSDictionary: sending allValues' 'darwin: process exit 127' \
+    "${ok[@]}" 'space> darwinrun dictionary unsupported' 'NSDictionary: sorting keys by value' 'darwin: process exit 127' \
     'space> darwinrun dictionary conflict' 'NSDictionary: mutation during key retain' 'darwin: process exit 127' \
     'space> darwinrun dictionary immutable' 'NSDictionary: trying to mutate key array' 'darwin: process exit 127' \
     "${ok[@]}" 'space> halt')
@@ -2170,12 +2170,59 @@ if [[ -n ${EXPAT_DIR:-} ]]; then
 fi
 
 # The older mutable fixture's historically named 'unsupported' mode sends allKeys without a pool.
-run_linked mutable-dictionary "$SPACE_DIR/fixtures/darwin-mutable-dictionary/mutable-dictionary.macho" \
-  'darwinrun mutable-dictionary check\ndarwinrun mutable-dictionary unsupported\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
-sed -n '/^space> darwinrun mutable-dictionary check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
-  'space> darwinrun mutable-dictionary check' 'NSMutableDictionary: PASS' 'darwin: process exit 0' \
-  'space> darwinrun mutable-dictionary unsupported' 'NSMutableDictionary: sending allKeys' \
-  'NSMutableDictionary: allKeys returned' 'darwin: process exit 90' 'space> halt')
+check_mutable_dictionary() {
+  local label=$1
+  shift
+  run_linked "$label" "$SPACE_DIR/fixtures/darwin-mutable-dictionary/mutable-dictionary.macho" \
+    'darwinrun mutable-dictionary conflict\ndarwinrun mutable-dictionary check\ndarwinrun mutable-dictionary unsupported\n' "$@"
+  sed -n '/^space> darwinrun mutable-dictionary conflict$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun mutable-dictionary conflict' 'NSMutableDictionary: mutation during value retain' 'darwin: process exit 127' \
+    'space> darwinrun mutable-dictionary check' 'NSMutableDictionary: PASS' 'darwin: process exit 0' \
+    'space> darwinrun mutable-dictionary unsupported' 'NSMutableDictionary: sending allKeys' \
+    'NSMutableDictionary: allKeys returned' 'darwin: process exit 90' 'space> halt')
+}
+check_mutable_dictionary mutable-dictionary "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+if [[ -n ${EXPAT_DIR:-} ]]; then
+  check_mutable_dictionary mutable-dictionary-xml "${xml_records[@]}" "$xml_parser"
+fi
+
+# Exercise both sides of the negotiation independent of compiler output size.
+python3 - "$BUILD_DIR" <<'PY'
+from pathlib import Path
+import struct, sys
+out = Path(sys.argv[1])
+cf = bytearray((out / 'corefoundation.bin').read_bytes())
+assert cf[0x914:0x918] == b'FBR1'
+cf[0x914:0x918] = bytes(4)
+cf[0x984:0x988] = b'INS1'  # Recognizing a split instance arena does not extend the class range.
+(out / 'cf-no-fbr1.bin').write_bytes(cf)
+plain = (out / 'foundation.bin').read_bytes()
+assert plain[4092:4096] == b'FND3' and len(plain) <= 17 * 4096
+for pages in (16, 17, 18):
+    # The NSData client selects Foundation but imports its class from CF. An
+    # empty export directory keeps the legacy control independent of plain's size.
+    image = bytearray(pages * 4096) if pages == 16 else bytearray(plain.ljust(pages * 4096, b'\0'))
+    image[:8], image[4092:4096] = b'SPDYLIB1', b'FND3'
+    struct.pack_into('<I', image, 4088, len(image))
+    (out / f'foundation-{pages}.bin').write_bytes(image)
+PY
+edge=("$libsystem" "24:$BUILD_DIR/libobjc.bin")
+run_linked foundation-16-old-cf "$SPACE_DIR/fixtures/darwin-nsdata/nsdata.macho" 'darwinrun data check\n' \
+  "${edge[@]}" "23:$BUILD_DIR/foundation-16.bin" "29:$BUILD_DIR/cf-no-fbr1.bin"
+sed -n '/^space> darwinrun data check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun data check' 'NSData: PASS' 'darwin: process exit 0' 'space> halt')
+# This client checks CFGetTypeID, CFArrayGetCount and CFArrayGetValueAtIndex
+# on an owned Foundation subclass, not just the presence of the FBR1 tag.
+run_linked foundation-17-current-cf "$SPACE_DIR/fixtures/darwin-user-defaults/registered.macho" 'darwinrun defaults --space\n' \
+  "${edge[@]}" "23:$BUILD_DIR/foundation-17.bin" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun defaults --space$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun defaults --space' 'NSUserDefaults: registration merged, app domains isolated, CF copy survived pool and replacement' 'darwin: process exit 0' 'space> halt')
+run_linked foundation-17-old-cf "$SPACE_DIR/fixtures/darwin-mutable-dictionary/mutable-dictionary.macho" \
+  'darwinrun dict check\n' "${edge[@]}" "23:$BUILD_DIR/foundation-17.bin" "29:$BUILD_DIR/cf-no-fbr1.bin"
+sed -n '/^space> darwinrun dict check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun dict check' 'darwin: CoreFoundation needs FBR1' 'space> halt')
+if python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/linked.bin" "23:$BUILD_DIR/foundation-18.bin" 2>"$BUILD_DIR/foundation-error.log"; then exit 1; fi
+grep -qxF "invalid Darwin user library: $BUILD_DIR/foundation-18.bin" "$BUILD_DIR/foundation-error.log"
 
 for fixture in nserror url-request notification-center null number value; do
   before_refusal=()

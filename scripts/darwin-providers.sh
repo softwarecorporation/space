@@ -16,7 +16,7 @@ build_darwin_providers() {
         echo 'SECTIONS { .gcd_tag 4084 : { *(.gcd_tag) } } INSERT AFTER .header; ASSERT(provider_image_size >= 12288, "SYS2 requires two body pages")' > "$out/libsystem-tag.ld" || return
         body=(-Wl,-T,"$out/libsystem-tag.ld",--defsym,provider_body=0x173000) ;; # relative to 0x50000000
       libobjc) base=0x50003000; body=(-Wl,--defsym,provider_body=0x50163000); limit=65536 ;;
-      foundation|foundation-xml) base=0x50002000; opt=-Oz; body=(-Wl,--defsym,provider_body=0x500e0000); limit=65536
+      foundation|foundation-xml) base=0x50002000; opt=-Oz; body=(-Wl,--defsym,provider_body=0x500e0000); limit=$((4096 + 65536))
         python3 "$services/../scripts/pack-alphanumeric.py" "$services/darwin-alphanumeric.inc" > "$out/darwin-alphanumeric-packed.h" || return
         body+=(-I"$out")
         if [[ $name == foundation-xml ]]; then

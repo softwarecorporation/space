@@ -584,6 +584,8 @@ uuid_bytes_name: db '_CFUUIDGetUUIDBytes',0
 value_meta_export: db '_OBJC_METACLASS_$_NSValue',0
 header_entry dictionary_get
 header_entry create_cstring
+times 0x914-($-$$) db 0
+db 'FBR1'                       ; classify private NSArray subclasses across all 16 Foundation body pages
 times 0x918-($-$$) db 0            ; original NSData export names and following ABI
 data_export: db '_OBJC_CLASS_$_'
 data_name: db 'NSData',0

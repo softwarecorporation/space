@@ -98,7 +98,7 @@ var darwin-library-va: [Int] = [
   0x50000000, 0x50001000, 0x50002000, 0x50003000, 0x50004000, 0x50005000,
   0x50006000, 0x500d0000, 0x50008000, 0x50009000, 0x5000a000, 0x5000b000,
   0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000, 0x500be000, 0x500bf000, 0x500c0000, 0x50100000, 0x50123000]
-var darwin-library-pages: [Int] = [16,1,16,16,16,0,1,16,0,2,0,1,64,1,1,16,64,16,16,1,1,16,32,64]
+var darwin-library-pages: [Int] = [16,1,17,16,16,0,1,16,0,2,0,1,64,1,1,16,64,16,16,1,1,16,32,64]
 
 fn darwin-provider-body-va(idx: Int) -> Int {
   // Keep the adjacent Foundation, libobjc, AppKit and private instance pages intact.
@@ -537,9 +537,10 @@ fn darwin-load-provider(idx: Int) -> Int {
     if size != required { return 0 }
   }
   if idx == DARWIN-FOUNDATION {
+    let layout = load32(page + 4092)
     let required = 4096
-    if memcmp(page + 4092, "FND2", 4) == 0 { required = 8192 }
-    if memcmp(page + 4092, "FND3", 4) == 0 {
+    if layout == 0x32444e46 { required = 8192 } // FND2
+    if layout == 0x33444e46 { // FND3
       required = load32(page + 4088)
       if required < 8192 { return 0 }
     }
@@ -552,7 +553,7 @@ fn darwin-load-provider(idx: Int) -> Int {
       let pos = load32(page + 980)
       let extra = load32(page + 984)
       let primary = load32(page + 12)
-      if memcmp(page + 4092, "FND3", 4) != 0 || (pos & 7) != 0 || extra == 0 || extra > 128 - primary { return 0 }
+      if layout != 0x33444e46 || (pos & 7) != 0 || extra == 0 || extra > 128 - primary { return 0 }
       if version == 3 {
         if pos < 4096 || pos + extra * 8 > size { return 0 }
       } else if pos < 16 + primary * 8 || pos + extra * 8 > 4088 { return 0 }
@@ -760,8 +761,11 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
       cf = load64(darwin-provider-rows + DARWIN-COREFOUNDATION * 16)
     }
   }
-  if cf != 0 && memcmp(cf + 4092, "CFR2", 4) == 0 {
-    if objc != 0 && (load32(objc + 4092) & 64) == 0 {
+  if cf != 0 {
+    if load32(darwin-provider-rows + DARWIN-FOUNDATION * 16 + 12) > 65536 && load32(cf + 0x914) != 0x31524246 { // FBR1
+      serial-write-cstr(port, "darwin: CoreFoundation needs FBR1\n"); return 0
+    }
+    if load32(cf + 4092) == 0x32524643 && objc != 0 && (load32(objc + 4092) & 64) == 0 { // CFR2
       serial-write-cstr(port, "darwin: libobjc cannot read CoreFoundation body metadata\n"); return 0
     }
   }

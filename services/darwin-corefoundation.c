@@ -406,7 +406,7 @@ static unsigned long foundation_type(const void *obj)
      * superclass only in the selected Foundation image's read-only class data. */
     uintptr_t off_cls = (uintptr_t)isa - 0x500e0000;
     unsigned size = *(const uint32_t *)0x50002ff8;
-    if (size >= 4096 + 40 && size <= 65536 && off_cls <= size - 4096 - 40 && !(off_cls & 7) &&
+    if (size >= 4096 + 40 && size <= 4096 + 65536 && off_cls <= size - 4096 - 40 && !(off_cls & 7) &&
         ((const void *const *)isa)[1] && ((const void *const *)isa)[1] == FOUNDATION("_OBJC_CLASS_$_NSArray")) return array_tag;
     return 0;
 }

@@ -1291,15 +1291,26 @@ static void dictionary_leave(struct dictionary *d, int writing)
 
 static const void *foundation_borrow(const void *owned);
 
-const void *dictionary_all_keys(struct dictionary *d, const void *sel)
+static const void *dictionary_snapshot(struct dictionary *d, int values)
 {
-    (void)sel;
     dictionary_enter(d, 0);
     if (d->count > array_capacity) foundation_unsupported();
     struct owned_array *a = foundation_alloc(owned_array_class);
-    if (a) for (size_t i = 0; i < d->count; ++i) array_store(a, d->pairs[i].key);
-    dictionary_leave(d, 0); /* Key retains may call back; defer the return outside the guard. */
+    if (a) for (size_t i = 0; i < d->count; ++i) array_store(a, values ? d->pairs[i].value : d->pairs[i].key);
+    dictionary_leave(d, 0); /* Retains may call back; defer the return outside the guard. */
     return foundation_borrow(a);
+}
+
+const void *dictionary_all_keys(struct dictionary *d, const void *sel)
+{
+    (void)sel;
+    return dictionary_snapshot(d, 0);
+}
+
+const void *dictionary_all_values(struct dictionary *d, const void *sel)
+{
+    (void)sel;
+    return dictionary_snapshot(d, 1);
 }
 
 static int key_has_equality(const void *key)

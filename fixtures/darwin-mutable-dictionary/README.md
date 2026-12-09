@@ -1,7 +1,7 @@
-# NSMutableDictionary: replacement by an equal key
+# NSDictionary value snapshots and NSMutableDictionary replacement
 
-The same `mutable-dictionary.macho` passed `check` on macOS 27.2 and Space.
-Its bound metaclass must equal `objc_getMetaClass("NSMutableDictionary")`.
+The SDK-linked client checks both dictionary classes on Space. Its bound
+mutable metaclass must equal `objc_getMetaClass("NSMutableDictionary")`.
 
 * `check` prints `NSMutableDictionary: PASS` and exits 0 on success. It creates
   two empty dictionaries with `+dictionary`. After inserting a client literal
@@ -13,6 +13,15 @@ Its bound metaclass must equal `objc_getMetaClass("NSMutableDictionary")`.
   The client then replaces 65 CFData values under one key, releasing each caller
   reference and checking the surviving byte. `initWithDictionary:` must retain
   the last value independently when the original entry is removed.
+  For both mutable and immutable dictionaries, `allValues` must return a
+  non-nil empty array for an empty source. A three-entry source shares one
+  probe value between two keys. The caller retains the snapshot, mutates the
+  mutable source, releases the source and drains the pool. Enumeration must
+  still find the probe twice and the other value once, in any order. The probe
+  must remain alive until the caller releases the snapshot, then deallocate.
+* `conflict` makes a value's `retain` do a nested lookup and then try to remove
+  an entry from the mutable source. Space must print `NSMutableDictionary:
+  mutation during value retain` and exit **127** rather than perform the write.
 * `unsupported` (the fixture's original mode name) creates a one-entry
   dictionary, sends `allKeys` and checks the result count. Expected
   stdout and exit **90**:
@@ -41,12 +50,12 @@ llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$out/mutable-dictionar
 ```
 
 The script compares the fresh executable with this fixture. The thin x86_64
-PIE is 17,960 bytes; SHA-256:
-`679018e8df89f8d49f6fd790d3999f736dee94b66e07bdcb134d663c5d17c9dd`.
+PIE is 19,592 bytes; SHA-256:
+`85026840c7edf04423e3068482d8f4cb12c51f39c0f46f4bf2a2247250e7529c`.
 
 | Linked library (ordinal) | Imported symbols |
 | --- | --- |
-| libobjc (1) | `_objc_msgSend`, `_objc_getMetaClass` |
+| libobjc (1) | `_objc_msgSend`, `_objc_msgSendSuper2`, `_objc_getMetaClass`, `_objc_autoreleasePoolPush`, `_objc_autoreleasePoolPop`, `_objc_enumerationMutation`, `_OBJC_CLASS_$_NSObject`, `_OBJC_METACLASS_$_NSObject`, `__objc_empty_cache` |
 | Foundation (2) | None directly |
-| CoreFoundation (3) | `_OBJC_CLASS_$_NSMutableDictionary`, `_OBJC_METACLASS_$_NSMutableDictionary`, `_NSURLIsDirectoryKey`, `___CFConstantStringClassReference`, `_CFDataCreate`, `_CFRelease`, `_CFDataGetLength`, `_CFDataGetBytePtr` |
-| libSystem (4) | `_puts`, `_strcmp`, `_write`, `dyld_stub_binder` |
+| CoreFoundation (3) | `_OBJC_CLASS_$_NSDictionary`, `_OBJC_CLASS_$_NSMutableDictionary`, `_OBJC_METACLASS_$_NSMutableDictionary`, `_NSURLIsDirectoryKey`, `___CFConstantStringClassReference`, `_CFDataCreate`, `_CFRelease`, `_CFDataGetLength`, `_CFDataGetBytePtr` |
+| libSystem (4) | `_exit`, `_puts`, `_strcmp`, `_write`, `dyld_stub_binder` |
