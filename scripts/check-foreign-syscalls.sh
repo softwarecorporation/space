@@ -429,15 +429,23 @@ sed -n '/^space> darwinrun format check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp 
 echo 'PASS: allocating format preserves bounded strings and reports guest heap exhaustion'
 
 stderr_client="$SPACE_DIR/fixtures/darwin-stderr/stderr.macho"
-run_linked stderr "$stderr_client" 'darwinrun stderr\ndarwinrun stderr\n' "$libsystem"
-python3 - "$SERIAL_LOG" <<'PY'
+stderr_app="$BUILD_DIR/Stderr.app/Contents"
+mkdir -p "$stderr_app/MacOS" "$stderr_app/Resources"
+cp "$stderr_client" "$stderr_app/MacOS/stderr"
+printf '%s\n' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>stderr</string></dict></plist>' > "$stderr_app/Info.plist"
+: > "$stderr_app/Resources/Input"
+stderr_command='darwinrun stderr /Applications/Stderr.app/Contents/Resources/Input'
+run_linked stderr "${stderr_app%/Contents}" "$stderr_command\n$stderr_command\n" "$libsystem" --bundle-resource Input
+python3 - "$SERIAL_LOG" "$stderr_command" <<'PY'
 from pathlib import Path
 import sys
 
-launch = b'space> darwinrun stderr\nE\x00\x80R\xff\nDarwin stderr: PASS\ndarwin: process exit 0\n'
+launch = (b'space> ' + sys.argv[2].encode() + b'\nE\x00\x80R\xff\n'
+          b'Applying version 4294967295.12 patch...\n  Modified data (0754)\n'
+          b'Darwin stderr: PASS\ndarwin: process exit 0\n')
 assert Path(sys.argv[1]).read_bytes().endswith(launch * 2 + b'space> halt\n  halting on request\n')
 PY
-echo 'PASS: writable stderr slot, fd 2 and unbuffered binary output on two launches'
+echo 'PASS: writable stderr slot, fd 2, binary and formatted diagnostics, and read-only stream refusal on two launches'
 python3 - "$BUILD_DIR" <<'PY'
 from pathlib import Path
 from struct import unpack_from, pack_into

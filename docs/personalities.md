@@ -940,6 +940,12 @@ Mach-O images. No images load after entry, so no callback list or new loader
 service is needed. The [SDK clients](../fixtures/darwin-add-image/) checked
 both registrations and both slides on Space and macOS.
 
+Sparkle also imports `_fprintf` for version numbers, paths and octal file
+modes. Guest libSystem uses the same format subset as `___sprintf_chk` and
+writes through the existing stream. The [stderr client](../fixtures/darwin-stderr/)
+checks the bytes, return counts and `EBADF` for a read-only stream in Space.
+Spectacle's loader stops before this import; its updater has not run.
+
 Sparkle binds `_asprintf` at lookup 136. Its two call sites build names with
 `_Tt%cSs%zu%.*s%s` and `%.*s.%.*s`. Guest libSystem shares one formatter
 with `___sprintf_chk`, measures the output, and allocates the terminated

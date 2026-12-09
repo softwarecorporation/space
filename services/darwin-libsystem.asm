@@ -4,7 +4,7 @@ default rel
 section .provider progbits alloc exec nowrite align=16
 extern guest_malloc,guest_calloc,guest_free,block_copy,block_release,block_assign,block_dispose
 extern guest_fopen,guest_fread,guest_ferror,guest_feof,guest_fclose
-extern guest_fwrite,guest_fputc,guest_fileno,guest_fseek,guest_ftell
+extern guest_fwrite,guest_fputc,guest_fileno,guest_fseek,guest_ftell,guest_fprintf
 extern guest_strtoull,guest_find_unwind_sections,guest_register_add_image,guest_sprintf_chk
 extern guest_asprintf,guest_dispatch_async,guest_dispatch_main,guest_dispatch_once
 extern guest_dispatch_get_global_queue
@@ -31,6 +31,7 @@ dd fopen_name, open_stream, fread_name, read_items, ferror_name, stream_error
 dd feof_name, stream_eof, fclose_name, close_stream
 dd fseek_name, seek_stream, fseeko_name, seek_stream, ftell_name, tell_stream
 dd stderr_name, 0x10000 + stderr_initial, fwrite_name, write_items, fputc_name, write_char, fileno_name, stream_fd
+dd fprintf_name, stream_format
 dd error_name, errno_slot
 dd memcpy_name, copy, memmove_name, move, memset_name, fill
 dd memcmp_name, compare, strlen_name, length
@@ -83,6 +84,7 @@ stderr_name: db '___stderrp',0
 fwrite_name: db '_fwrite',0
 fputc_name: db '_fputc',0
 fileno_name: db '_fileno',0
+fprintf_name: db '_fprintf',0
 error_name: db '___error',0
 memcpy_name: db '_memcpy',0
 memmove_name: db '_memmove',0
@@ -150,6 +152,7 @@ tell_stream: jmp guest_ftell
 stream_fd: jmp guest_fileno
 write_items: jmp guest_fwrite
 write_char: jmp guest_fputc
+stream_format: jmp guest_fprintf
 find_unwind_sections: jmp guest_find_unwind_sections ; export offsets stay in the header
 register_add_image: jmp guest_register_add_image
 checked_format: jmp guest_sprintf_chk

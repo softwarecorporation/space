@@ -172,11 +172,19 @@ _Static_assert(sizeof(struct stream) == 152 && offsetof(struct stream, fd) == 18
 enum { unbuffered = 2, reading = 4, writing = 8, end_of_file = 32, stream_error = 64 };
 extern intptr_t file_write(int, const void *, size_t);
 
+static int can_write(struct stream *s)
+{
+    if (s->flags & writing) return 1;
+    *errno_slot() = 9; /* EBADF */
+    s->flags |= stream_error;
+    return 0;
+}
+
 size_t guest_fwrite(const void *src, size_t size, size_t count, struct stream *s)
 {
     if (!size || !count) return 0;
     size_t total, done = 0;
-    if (!(s->flags & writing)) { *errno_slot() = 9; goto error; }
+    if (!can_write(s)) return 0;
     if (__builtin_mul_overflow(size, count, &total)) { *errno_slot() = 84; goto error; }
     while (done != total) {
         size_t left = total - done;
@@ -338,21 +346,46 @@ void *guest_hash_search(struct hash_table *t, const char *key, void *data, void 
     return *head = n;
 }
 
+/* Use the caller's buffer when the terminated result fits, otherwise the guest heap. */
+static int format_result(char **out, char *buf, size_t capacity, const char *fmt, va_list ap)
+{
+    va_list measure;
+    *out = NULL;
+    va_copy(measure, ap);
+    int n = format(NULL, INT_MAX, fmt, measure);
+    va_end(measure);
+    if (n < 0) { *errno_slot() = 84; return -1; } /* EOVERFLOW */
+    char *s = (size_t)n < capacity ? buf : guest_malloc((size_t)n + 1);
+    if (!s) return -1;
+    if (format(s, n, fmt, ap) != n) {
+        if (s != buf) guest_free(s);
+        *errno_slot() = 84;
+        return -1;
+    }
+    *out = s;
+    return n;
+}
+
 int guest_asprintf(char **out, const char *fmt, ...)
 {
     va_list ap;
-    *out = NULL;
     va_start(ap, fmt);
-    int n = format(NULL, INT_MAX, fmt, ap);
+    int n = format_result(out, NULL, 0, fmt, ap);
     va_end(ap);
-    if (n < 0) { *errno_slot() = 84; return -1; } /* EOVERFLOW */
-    char *s = guest_malloc((size_t)n + 1);
-    if (!s) return -1;
+    return n;
+}
+
+int guest_fprintf(struct stream *s, const char *fmt, ...)
+{
+    if (!can_write(s)) return -1;
+    char local[128], *result;
+    va_list ap;
     va_start(ap, fmt);
-    int written = format(s, n, fmt, ap);
+    int n = format_result(&result, local, sizeof local, fmt, ap);
     va_end(ap);
-    if (written != n) { guest_free(s); *errno_slot() = 84; return -1; }
-    *out = s;
+    if (n < 0) { s->flags |= stream_error; return -1; }
+    if (guest_fwrite(result, 1, (size_t)n, s) != (size_t)n) n = -1;
+    if (result != local) guest_free(result);
     return n;
 }
 
