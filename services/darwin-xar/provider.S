@@ -25,6 +25,7 @@ entry_\name:
     export xar_subdoc_next
     export xar_subdoc_name
     export xar_subdoc_prop_get
+    export xar_extract_tofile
 exports_end:
 
 .section .license,"a",@progbits

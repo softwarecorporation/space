@@ -171,7 +171,7 @@ offset to 64 bits before seeking, as [XAR does for its TOC checksum](https://git
 
 The [XAR SDK client](../fixtures/darwin-xar/README.md) opens unsigned flat
 archives, enumerates filenames and properties, closes them and reopens them
-in the same process. Boot record 37 supplies the [read-only guest library](../services/darwin-xar/README.md).
+in the same process. Boot record 37 supplies the [guest archive reader](../services/darwin-xar/README.md).
 It rejects a readable archive with a damaged TOC digest and refuses missing
 bundle files. It supports 32 ordinary files per archive and 64 KiB per TOC or
 file stream. A client can also enumerate up to eight named subdocuments and
@@ -180,7 +180,9 @@ metadata records, checks a missing key, and enumerates the files on the same
 handle. Main and a dispatch worker can keep two archives open at once.
 Closing one leaves the other's iterator, file properties and subdocuments
 valid. Nested properties are refused. SHA-1 detects corruption; it does not
-authenticate a publisher. Extraction to disk and signed archives are unsupported.
+authenticate a publisher. `xar_extract_tofile` writes an entry of up to
+4,096 verified bytes to a caller-selected guest scratch file. Sealed bundle
+files remain read-only. Signed archives are unsupported.
 
 The [SDK stdio client](../fixtures/darwin-stdio/README.md) reads the same
 bundle-file interface using `fopen`, `fread`, `feof`, `ferror` and `fclose`.
@@ -1371,8 +1373,8 @@ the queue functions still maps it. This does not change worker admission.
 Sparkle loads `/usr/lib/libz.1.dylib` but its
 x86_64 bind tables name no zlib symbols. A [separate SDK client](../fixtures/darwin-zlib/README.md)
 calls the real `zlibVersion`, `crc32` and `adler32` exports, checking both
-one-shot and incremental results. No Sparkle code has run. The guest library
-exports its four XAR subdocument readers, but not `xar_extract_tofile`.
+one-shot and incremental results. No Sparkle code has run. Guest libxar
+exports its four subdocument readers and `xar_extract_tofile`.
 Supporting the framework's Objective-C section shapes does not verify its
 code signature or supply its remaining imported symbols.
 In a separate SDK client on Space, all 20 explicitly packaged scripts under

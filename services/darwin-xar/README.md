@@ -40,7 +40,10 @@ the private mapping.
 The public page exposes `_xar_open`, `_xar_close`, `_xar_iter_new`,
 `_xar_iter_free`, `_xar_file_first`, `_xar_file_next`, `_xar_get_path`,
 `_xar_prop_get`, `_xar_subdoc_first`, `_xar_subdoc_next`, `_xar_subdoc_name`
-and `_xar_subdoc_prop_get`. There is no writer, extractor or signature API.
+and `_xar_subdoc_prop_get`. `_xar_extract_tofile` writes an entry of at most
+4,096 bytes to a caller-supplied guest path. Each archive retains its checked
+payloads in the existing private mapping; extraction needs no source descriptor
+and grants no write access. There is no archive writer or signature API.
 SHA-1 checks archive integrity, not authenticity. Expat refuses DTDs. There
 is no entropy service: its hash salt fallback uses the CPU cycle counter,
 not a cryptographically strong seed.

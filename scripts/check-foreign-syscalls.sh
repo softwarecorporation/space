@@ -1388,6 +1388,12 @@ if [[ -n ${EXPAT_DIR:-} ]]; then
     'xar catalog and edition, Greeting and Reply twice' 'darwin: process exit 0')
   echo 'PASS: SDK client reads XAR files and named subdocuments; nested metadata and damaged TOC refused'
 
+  cp "$SPACE_DIR/fixtures/darwin-xar/extract.macho" "$bundle/Contents/MacOS/Reader"
+  xar_extract="darwinrun xar $resources/Extract.xar /tmp/chosen"
+  run_linked xar-extract "$bundle" "$xar_extract\n$xar_extract\n" "$libsystem" "37:$BUILD_DIR/xar.bin" --bundle-resource Extract.xar
+  extract_ok=("space> $xar_extract" 'xar extract: readback, truncation and sealed refusal passed' 'darwin: process exit 0')
+  sed -n '/^space> darwinrun xar /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${extract_ok[@]}" "${extract_ok[@]}" 'space> halt')
+
   cp "$SPACE_DIR/fixtures/darwin-xar/worker-read.macho" "$bundle/Contents/MacOS/Reader"
   xar_cmd="darwinrun xar $resources/Good.xar $resources/Metadata.xar"
   xar_files=(--bundle-resource Good.xar --bundle-resource Metadata.xar)

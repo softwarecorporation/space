@@ -7,6 +7,8 @@
 
 extern int file_open(const char *, int);
 extern long file_read(int, void *, size_t), file_seek(int, long, int);
+extern int file_create(const char *);
+extern long file_write(int, const void *, size_t);
 extern int file_close(int);
 extern void *guest_malloc(size_t);
 extern int xar_sha1_equal(const void *, size_t, const unsigned char [20]);
@@ -33,6 +35,7 @@ static const struct { enum node parent; char tag[24]; } schema[NODE_COUNT] = {
 
 struct entry {
     uint64_t id, offset, length;
+    size_t size;
     int compressed;
     /* 0 = absent; 1 = present without a text value; otherwise a pool index. */
     uint16_t prop[NODE_COUNT];
@@ -48,6 +51,10 @@ static struct archive {
     int open;
     unsigned count, used, doc_count;
     struct entry toc, files[32];
+    /* A guest /tmp regular file holds at most 4096 bytes. Snapshot every
+     * extractable stream while validating it, without pinning a guest fd.
+     * Larger files still support the existing read/iteration contract. */
+    unsigned char payload[32][4096];
     struct subdoc docs[8];
     char text[32768];
 } archives[2];
@@ -331,7 +338,10 @@ static int load(struct archive *a, int fd)
         if (!read_at(fd, heap + e->offset, packed, e->length) ||
             !matches_digest(packed, e->length, value(a, e, ARCHIVED))) return 0;
         if (e->compressed ? !unpack(e->length, size) : e->length != size) return 0;
-        if (!matches_digest(e->compressed ? plain : packed, size, value(a, e, EXTRACTED))) return 0;
+        const unsigned char *data = e->compressed ? plain : packed;
+        if (!matches_digest(data, size, value(a, e, EXTRACTED))) return 0;
+        e->size = size;
+        if (size <= sizeof a->payload[i]) memcpy(a->payload[i], data, size);
     }
     return 1;
 }
@@ -470,6 +480,25 @@ static const struct archive *file_owner(const struct entry *e)
             if (e == &a->files[i]) return a;
     }
     return NULL;
+}
+
+int32_t xar_extract_tofile(const struct archive *a, const struct entry *e, const char *path)
+{
+    HOLD_READER();
+    if (!path || !is_open(a) || file_owner(e) != a || e->size > sizeof a->payload[0]) return -1;
+    /* Only the caller supplies a destination. Guest open enforces namespace,
+     * traversal and write permissions; archive metadata never names an output. */
+    int fd = file_create(path);
+    if (fd < 0) return -1;
+    const unsigned char *data = a->payload[e - a->files];
+    size_t left = e->size;
+    while (left) {
+        long n = file_write(fd, data, left);
+        if (n <= 0 || (size_t)n > left) break;
+        data += n;
+        left -= (size_t)n;
+    }
+    return file_close(fd) == 0 && !left ? 0 : -1;
 }
 
 int32_t xar_prop_get(const struct entry *e, const char *key, const char **out)

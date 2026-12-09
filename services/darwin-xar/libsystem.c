@@ -7,6 +7,15 @@ int file_open(const char *path, int flags) {
     int (*fn)(const char *, int, ...) = libsystem_lookup("_open", sizeof "_open");
     return fn && flags == 0 ? fn(path, 0) : -1;
 }
+int file_create(const char *path) {
+    enum { darwin_wronly = 1, darwin_creat = 0x200, darwin_trunc = 0x400 };
+    int (*fn)(const char *, int, ...) = libsystem_lookup("_open", sizeof "_open");
+    return fn ? fn(path, darwin_wronly | darwin_creat | darwin_trunc, 0600) : -1;
+}
+long file_write(int fd, const void *src, size_t len) {
+    long (*fn)(int, const void *, size_t) = libsystem_lookup("_write", sizeof "_write");
+    return fn ? fn(fd, src, len) : -1;
+}
 long file_read(int fd, void *dest, size_t len) {
     long (*fn)(int, void *, size_t) = libsystem_lookup("_read", sizeof "_read");
     return fn ? fn(fd, dest, len) : -1;

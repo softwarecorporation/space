@@ -281,7 +281,7 @@ not re-export the descriptor.
 JavaScriptCore (32) uses the same `SPDYLIB1` header and may contain up to
 256 KiB of page-aligned RX code and constants starting at `0x5000c000`.
 The libbz2 read provider (36) uses at most 64 KiB at `0x5004e000` (bit 15).
-The read-only libxar provider (37) uses at most 256 KiB at `0x5005e000` (bit 16).
+The libxar provider (37) uses at most 256 KiB at `0x5005e000` (bit 16).
 The libz provider (38) uses at most 64 KiB at `0x5009e000` (bit 17).
 Its checksum and inflate code has no writable static state. Each stream owns
 its own history and allocator; earlier libz records export checksums only.
@@ -793,7 +793,9 @@ Selecting libbz2 extends the activation's contiguous private allocation past
 that block, with a 4 MiB RW/NX workspace beginning at `0x60052000`. This
 workspace is cleared on entry and exit; it does not grow the libSystem heap.
 Selecting libxar extends that allocation through a 2 MiB RW/NX parser workspace
-at `0x60452000`. Selecting either library does not grant writable file access.
+at `0x60452000`. Each archive can retain 32 verified payloads of up to 4 KiB
+there. Extraction opens the caller's destination through guest libSystem;
+selecting either library does not grant writable file access.
 
 For a Mac bundle, kind 26 carries the immutable files selected at packaging.
 If `NSMainNibFile` is declared, its nonempty `.nib` is first (look in

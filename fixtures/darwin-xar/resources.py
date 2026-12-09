@@ -6,12 +6,16 @@ import zlib
 from pathlib import Path
 
 
-def archive(entries, subdocs=''):
+def archive(entries, subdocs='', stored=()):
     # XAR v1 stores the SHA-1 of the compressed XML at heap offset 0.
     heap = bytearray()
     files = []
     for i, (name, data) in enumerate(entries, 1):
-        compressed = zlib.compress(data)
+        if data is None:
+            files.append(f'<file id="{i}"><name>{name}</name><type>file</type></file>')
+            continue
+        compressed = data if name in stored else zlib.compress(data)
+        encoding = 'application/octet-stream' if name in stored else 'application/x-gzip'
         files.append(f'''  <file id="{i}">
    <name>{name}</name>
    <type>file</type>
@@ -20,7 +24,7 @@ def archive(entries, subdocs=''):
     <length>{len(compressed)}</length>
     <offset>{20 + len(heap)}</offset>
     <size>{len(data)}</size>
-    <encoding style="application/x-gzip"/>
+    <encoding style="{encoding}"/>
     <archived-checksum style="sha1">{hashlib.sha1(compressed).hexdigest()}</archived-checksum>
     <extracted-checksum style="sha1">{hashlib.sha1(data).hexdigest()}</extracted-checksum>
    </data>
@@ -61,3 +65,8 @@ nested = metadata.replace('<year>2026</year>', '<year><number>2026</number></yea
 for node in ('main', 'worker'):
     subdoc = f' <subdoc subdoc_name="feed"><document>&lt;feed&gt;&lt;{node}/&gt;&lt;/feed&gt;</document></subdoc>\n'
     (out / f'{node}.xar').write_bytes(archive(entries, subdoc)[0])
+
+(out / 'Extract.xar').write_bytes(archive([
+    ('Boundary', bytes(range(256)) * 16), ('Stored', b'a\0b\xff'),
+    ('Empty', None), ('Oversize', b'x' * 4097),
+], stored={'Stored'})[0])
