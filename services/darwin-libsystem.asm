@@ -55,9 +55,9 @@ dd checked_format_name, checked_format, asprintf_name, allocating_format
 dd assert_name, fatal, abort_name, fatal, stack_fail_name, fatal
 dd stack_guard_name, -16, setjmp_name, save_context, longjmp_name, resume_context
 dd global_block_name, global_block_class, stack_block_name, stack_block_class
-dd heap_block_name, heap_block_class, block_copy_name, block_copy
-dd block_release_name, block_release, assign_name, block_assign, dispose_name, block_dispose
-dd malloc_name, guest_malloc, calloc_name, guest_calloc, free_name, guest_free
+dd heap_block_name, heap_block_class, block_copy_name, copy_block
+dd block_release_name, release_block, assign_name, assign_block, dispose_name, dispose_block
+dd malloc_name, allocate, calloc_name, allocate_zeroed, free_name, deallocate
 dd main_queue_name, main_queue, dispatch_async_name, queue_submit, dispatch_main_name, queue_run
 dd dispatch_once_name, run_once, global_queue_name, get_global_queue
 dd hash_create_name, hash_create, hash_search_name, hash_search
@@ -175,6 +175,13 @@ align 8, db 0
 stderr_initial: dq 0x6000ff08, 0, 0
                 dw 0x000a, 2
                 dd 0
+allocate: jmp guest_malloc
+allocate_zeroed: jmp guest_calloc
+deallocate: jmp guest_free
+copy_block: jmp block_copy
+release_block: jmp block_release
+assign_block: jmp block_assign
+dispose_block: jmp block_dispose
 open_stream: jmp guest_fopen
 make_temp_file: jmp guest_mkstemp
 read_items: jmp guest_fread

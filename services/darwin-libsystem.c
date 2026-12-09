@@ -278,8 +278,6 @@ invalid:
     return 0;
 }
 
-/* Export allocation entries directly from the header directory. */
-#pragma clang section text=".provider"
 /* The cleared private page above the stack has a 256-byte allocation map,
  * then 240 aligned units. A run's first byte holds its length. A scan skips
  * live runs, so adjacent free ranges coalesce without a second list. */
@@ -337,7 +335,6 @@ void *guest_calloc(size_t count, size_t size)
     return p ? fill(p, 0, n) : NULL;
 }
 
-#pragma clang section text=".text"
 extern int file_open(const char *, int, int), file_close(int);
 extern intptr_t file_read(int, void *, size_t);
 extern int64_t file_seek(int fd, int64_t offset, int whence);
@@ -825,7 +822,6 @@ int guest_fclose(struct stream *s)
     return rc;
 }
 
-#pragma clang section text=".provider"
 struct descriptor {
     uintptr_t reserved, size;
     void (*copy)(void *, const void *);
@@ -842,7 +838,7 @@ enum { needs_free = 1u << 24, helpers = 1u << 25, global = 1u << 28,
 
 /* Saturated heap references are immortal. Only the last release disposes;
  * helpers can themselves retain/release, so never hold a lock across one. */
-static __attribute__((section(".text"))) int heap_ref(struct block *b, int delta)
+static int heap_ref(struct block *b, int delta)
 {
     unsigned f = __atomic_load_n(&b->flags, __ATOMIC_RELAXED);
     for (;;) {
@@ -884,7 +880,7 @@ void block_release(struct block *b)
 
 /* The source capture belongs to the original Block. Its copy helper adds
  * one independent reference, even though the bytes already hold the pointer. */
-static __attribute__((noinline,section(".text"))) void object_ref(void *value, int acquire)
+static __attribute__((noinline)) void object_ref(void *value, int acquire)
 {
     if (!value) return;
     if (!(*(const uint32_t *)0x4ffffff8 & (1u << 3))) fatal();
@@ -912,7 +908,6 @@ void block_dispose(struct block *value, int flags)
     block_release(value);
 }
 
-#pragma clang section text=".text"
 extern const char main_queue[] __attribute__((visibility("hidden"))),
                   global_queue[] __attribute__((visibility("hidden")));
 extern void worker_wake(void (*entry)(void)), worker_park(void);
