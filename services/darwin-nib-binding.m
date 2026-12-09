@@ -1,7 +1,9 @@
 #include "darwin-nib-binding.h"
+#ifndef SPACE_NIB_PROVIDER
 #import <Foundation/NSKeyValueCoding.h>
 #import <objc/message.h>
 #include <string.h>
+#endif
 
 enum { max_key = 120, max_class = 255, max_names = 256 * 1024 };
 
@@ -26,6 +28,10 @@ static int archive_name(const unsigned char *bytes, unsigned size, struct nib_pl
 
 static SEL find_selector(const struct nib_method_names *names, unsigned sections, const char *query)
 {
+#ifdef SPACE_NIB_PROVIDER
+    (void)names; (void)sections;
+    return launch_selector(query);
+#else
     SEL found = NULL;
     unsigned n = (unsigned)strlen(query);
     for (unsigned i = 0; i < sections; ++i) {
@@ -44,6 +50,7 @@ static SEL find_selector(const struct nib_method_names *names, unsigned sections
         }
     }
     return found;
+#endif
 }
 
 /* The x86_64 setter's @ argument alone says nothing about NSMenu versus
@@ -106,6 +113,7 @@ static unsigned object_slot(const struct darwin_nib_plan *plan, unsigned uid)
     return nib_plan_objects;
 }
 
+#ifndef SPACE_NIB_PROVIDER
 static enum nib_bind_status direct_policy_signature(Class receiver)
 {
     Method method = class_getInstanceMethod(object_getClass(receiver), @selector(accessInstanceVariablesDirectly));
@@ -119,6 +127,7 @@ int darwin_nib_query_direct_policy(Class receiver)
     if (!receiver || direct_policy_signature(receiver) != nib_bind_ok) return -1;
     return [receiver accessInstanceVariablesDirectly] ? 1 : 0;
 }
+#endif
 
 static struct nib_bind_result binding(const struct nib_plan_link *link, Class receiver, Class value,
     const char *key, const struct nib_method_names *names, unsigned sections, struct nib_setter *write)
@@ -142,6 +151,10 @@ static struct nib_bind_result binding(const struct nib_plan_link *link, Class re
             *write = (struct nib_setter){link->source, link->destination, receiver, value, sel};
         return r;
     }
+#ifdef SPACE_NIB_PROVIDER
+    /* Startup never writes an ivar, irrespective of the diagnostic candidate. */
+    return r;
+#else
     r.status = direct_policy_signature(receiver);
     if (r.status != nib_bind_ok) return r;
 
@@ -162,8 +175,10 @@ static struct nib_bind_result binding(const struct nib_plan_link *link, Class re
     }
     r.status = nib_bind_no_ivar;
     return r;
+#endif
 }
 
+#ifndef SPACE_NIB_PROVIDER
 static struct nib_bind_result resolve_classes(const unsigned char *bytes, unsigned size,
     const struct darwin_nib_plan *plan, const struct nib_method_names *names, unsigned sections,
     Class *classes)
@@ -276,3 +291,4 @@ struct nib_bind_result darwin_nib_preflight_actions(const unsigned char *bytes, 
     *out = staged;
     return resolved;
 }
+#endif

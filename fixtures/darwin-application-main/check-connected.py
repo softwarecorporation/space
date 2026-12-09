@@ -1,0 +1,32 @@
+import os, select, subprocess, sys, time
+from pathlib import Path
+
+out = Path(sys.argv[1]); data = bytearray(); sent = False
+mode = sys.argv[2]
+command = 'darwinrun launch' + (' native-actions' if mode == 'missing-method' else '')
+vm = subprocess.Popen(['qemu-system-x86_64','-cpu','Nehalem','-m','512M','-kernel',str(out/'guest.bin'),
+    '-no-reboot','-display','none','-monitor','none','-serial','stdio'],
+    stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+try:
+    deadline=time.monotonic()+45
+    while time.monotonic()<deadline and not data.endswith(b'halting on request\n'):
+        if select.select([vm.stdout],[],[],.25)[0]:
+            chunk=os.read(vm.stdout.fileno(),16384)
+            if not chunk: break
+            data.extend(chunk.replace(b'\r',b''))
+        if not sent and b'space> ' in data:
+            vm.stdin.write((command+'\nhalt\n').encode()); vm.stdin.flush(); sent=True
+finally:
+    vm.terminate(); vm.wait(timeout=10); (out/'serial.log').write_bytes(data)
+text=data.decode(errors='replace'); actual=text[text.find('space> darwinrun'):].splitlines()
+print('\n'.join(actual))
+result=['darwin: process exit 127']
+if mode in ('connected','remapped'):
+    result=['connected: init','connected: window setter',
+        'connected: awake verified 24 outlets and 27 actions',
+        'connected: did dispatched menu, updater, submenu and cell actions',
+        'connected: Quit reached termination','darwin: process exit 0']
+if mode in ('basic','renumbered'):
+    result=['launch: init','launch: awake','launch: will','launch: did','darwin: process exit 0']
+if actual != ['space> '+command,*result,'space> halt','  halting on request']:
+    sys.exit('unexpected main-nib transcript')

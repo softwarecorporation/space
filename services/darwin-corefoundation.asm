@@ -772,6 +772,12 @@ db 'AXE1'                       ; retain/release recognize AX application refere
 dd provider_image_size
 db 'CFR2'
 
+; Private read-only keyed-resource codec; AppKit owns activation and objects.
+section .string_exports progbits alloc noexec nowrite align=8
+extern darwin_nib_window, darwin_nib_main_plan
+db 'NIBDATA1'
+dq darwin_nib_window, darwin_nib_main_plan
+
 section .rodata
 align 8, db 0
 extern set_create, set_contains, set_add, set_remove, set_all, set_count, set_dealloc, set_init

@@ -2,7 +2,9 @@
 #define SPACE_DARWIN_NIB_BINDING_H
 
 #include "darwin-nib-plan.h"
+#ifndef SPACE_NIB_PROVIDER
 #include <objc/runtime.h>
+#endif
 
 /* Loader-validated, immutable __TEXT,__objc_methname sections in the same
  * guest activation. Not strings from the archive. A missing or non-unique

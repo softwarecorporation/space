@@ -856,4 +856,27 @@ int darwin_nib_startup_plan(const unsigned char *bytes,unsigned size,struct darw
     if (!p.r.fuel || !q.delegate) return 0;
     *out=q; return 1;
 }
+
+/* Normalize the older two-object profile into the same launch contract. Its
+ * compact object data has no OID table. Never relax the full-plan parser. */
+int darwin_nib_main_plan(const unsigned char *bytes,unsigned size,struct darwin_nib_plan *q)
+{
+    char name[256];
+    unsigned delegate=nib_read_delegate(bytes,size,name,sizeof name,1);
+    if (!delegate) return darwin_nib_startup_plan(bytes,size,q);
+    struct nib_reader r; struct nib_span links; unsigned owner;
+    if (!q || !nib_connections(bytes,size,&r,&owner,&links,1)) return 0;
+    unsigned ids[]={owner,delegate};
+    struct nib_plan_object objects[2]={{0}};
+    for (unsigned i=0;i<2;++i) {
+        objects[i].uid=ids[i]; objects[i].kind=nib_custom;
+        objects[i].parent=i ? owner : 0;
+        if (!plan_string_field(&r,nib_ref(&r,r.objects,ids[i]),"NSClassName",&objects[i].class_name)) return 0;
+    }
+    struct nib_plan_link link={plan_member(&r,links,0),nib_outlet,owner,delegate,{0}};
+    if (!plan_string_field(&r,nib_ref(&r,r.objects,link.uid),"NSLabel",&link.label)) return 0;
+    q->owner=owner; q->delegate=delegate; q->object_count=2; q->link_count=1;
+    q->objects[0]=objects[0]; q->objects[1]=objects[1]; q->links[0]=link;
+    return 1;
+}
 #endif

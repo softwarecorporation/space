@@ -21,8 +21,6 @@ build_darwin_providers() {
         body+=(-I"$out")
         if [[ $name == foundation-xml ]]; then src="$services/darwin-foundation"; defines=(-DSPACE_FOUNDATION_XML=1); fi ;;
       appkit) base=0x50004000; opt=-Oz; body=(-Wl,--defsym,provider_body=0x500f0000); limit=65536
-        defines=(-DSPACE_NIB_WINDOW_PROJECTION=1)
-        body+=("$services/darwin-nib-reader.c")
         if [[ -n ${ZLIB_DIR:-} ]]; then
           defines+=(-DSPACE_APPKIT_CATALOG=1)
           body+=(-I"$ZLIB_DIR" "$services/darwin-asset-catalog.c" "$services/darwin-catalog-imports.c")
@@ -32,7 +30,9 @@ build_darwin_providers() {
           body+=(-ffunction-sections -fdata-sections -Wl,--oformat,elf64-x86-64,--gc-sections,--undefined=app_class)
         fi
         python3 "$services/../scripts/pack-ttf-asset.py" tabular-advances "$services/../assets/fonts/SpaceSans.ttf" -o "$out/tabular-advances.bin" || return ;;
-      corefoundation) base=0x500d0000; opt=-Oz; limit=65536 ;;
+      corefoundation) base=0x500d0000; opt=-Oz; limit=65536
+        defines=(-DSPACE_NIB_WINDOW_PROJECTION=1 -DSPACE_NIB_STARTUP_PLAN=1)
+        body+=("$services/darwin-nib-reader.c" "$services/darwin-nib-memory.c") ;;
       carbon) base=0x50009000; opt=-Oz ;;
       coreservices) base=0x5000b000 ;;
       iokit) base=0x5004d000 ;;

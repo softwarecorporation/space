@@ -11,7 +11,7 @@ static inline int equal_bytes(const char *a, const char *b, size_t n)
 /* The loader validated and mapped these Mach-O headers and RX sections.
  * n == 0 is a reverse lookup by SEL identity: never read through query.
  * Forward lookup can only represent a spelling with one immutable address. */
-static const char *compiled_selector(const char *query, size_t n)
+static const char *compiled_selector_or(const char *query, size_t n, const char *absent)
 {
     const char *headers[] = {(const char *)0x100000000UL,
                             (const char *)(uintptr_t)*(const uint32_t *)0x4fffffec};
@@ -40,5 +40,10 @@ static const char *compiled_selector(const char *query, size_t n)
             }
         }
     }
-    return found;
+    return found ? found : absent;
+}
+
+static inline const char *compiled_selector(const char *query, size_t n)
+{
+    return compiled_selector_or(query,n,NULL);
 }

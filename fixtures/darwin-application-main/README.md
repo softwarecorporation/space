@@ -31,11 +31,28 @@ use the same executable:
 | `other-object` | A second owned object is a menu. Exit 127 before `launch: init`. |
 | `other-outlet` | A second live outlet requires `mainMenu`. Exit 127 before `launch: init`. |
 
-This is a generated **delegate-only** binary keyed archive, not an Interface
-Builder release nib or a build of Spectacle. The startup profile accepts a
-cold `NSApplication` main-context launch, one executable-defined delegate,
-and a root or `Base.lproj` nib resource. It rejects other principal classes,
-control connections, extra live objects and unknown fields on the live graph.
-Each file is limited to 24 KiB. The Info.plist reader accepts plain ASCII XML
+This generated archive exercises the **delegate-only** profile. Startup accepts
+a cold `NSApplication` main-context launch and a root or `Base.lproj` nib
+resource. Each file is limited to 24 KiB. The Info.plist reader accepts plain ASCII XML
 with string, boolean and string-array values, not binary plists or arbitrary
 XML. This probe does not exercise windows, input or event-loop execution.
+
+## Full main-nib connections
+
+```sh
+bash fixtures/darwin-application-main/check-connected.sh "$SDK" "$SPECTACLE_NIB" \
+    "$KERNEL_BIN" "$DARWIN_PROVIDERS" "$out"
+```
+
+The second SDK executable calls the same `NSApplicationMain` with the original
+Spectacle 1.2 nib. In `awakeFromNib` its ARC delegate verifies both delegates,
+22 more typed outlets, and all 27 action links against live objects. After both
+launch notifications it dispatches menu and button actions, including Quit.
+The suite also renumbers the UIDs and reverses the ownership/connection tables.
+A bad action ABI, incompatible outlet, missing class, or absent target method
+must exit 127 without reaching the delegate initializer or window setter.
+
+The test defines its own delegate and updater, and supplies SDK-only capture
+methods for `submenuAction:` and `orderFrontStandardAboutPanel:`. The last run
+omits those captures without changing the nib or executable. No presentation,
+Sparkle update, or launch of the signed Spectacle binary is claimed.

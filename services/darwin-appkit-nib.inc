@@ -1,0 +1,249 @@
+/* Main-nib activation in this guest. The reader validates archive topology;
+ * the binder validates receiver/value metadata. Neither runs guest code. */
+typedef const void *Class, *Ivar, *objc_property_t, *Method;
+typedef const void Protocol;
+typedef const char *SEL;
+#define Nil NULL
+#define nil NULL
+static void *nib_objc(const char *symbol,size_t n)
+{
+    void *entry=provider_lookup((const char *)0x50003000,symbol,n);
+    if (!entry) appkit_unsupported();
+    return entry;
+}
+#define OBJC_FN(name,ret,...) ((ret (*)(__VA_ARGS__))nib_objc("_" #name,sizeof "_" #name))
+#define objc_lookUpClass(...) OBJC_FN(objc_lookUpClass,Class,const char *)(__VA_ARGS__)
+#define objc_getProtocol(...) OBJC_FN(objc_getProtocol,Protocol *,const char *)(__VA_ARGS__)
+#define class_getProperty(...) OBJC_FN(class_getProperty,objc_property_t,Class,const char *)(__VA_ARGS__)
+#define property_getAttributes(...) OBJC_FN(property_getAttributes,const char *,objc_property_t)(__VA_ARGS__)
+#define class_getSuperclass(...) OBJC_FN(class_getSuperclass,Class,Class)(__VA_ARGS__)
+#define class_conformsToProtocol(...) OBJC_FN(class_conformsToProtocol,signed char,Class,Protocol *)(__VA_ARGS__)
+#define class_getInstanceMethod(...) OBJC_FN(class_getInstanceMethod,Method,Class,SEL)(__VA_ARGS__)
+#define method_getTypeEncoding(...) OBJC_FN(method_getTypeEncoding,const char *,Method)(__VA_ARGS__)
+
+static SEL launch_selector(const char *s)
+{
+    /* Provider methods have stable SEL spellings even in a client that does
+     * not itself send them. Never use a temporary archive buffer as a SEL. */
+    unsigned n=0; while (s[n]) ++n;
+    const char *fallback=same_type(s,nib_delegate_sel) ? nib_delegate_sel : same_type(s,nib_terminate_sel) ? nib_terminate_sel : NULL;
+    return compiled_selector_or(s,n,fallback);
+}
+static void nib_copy(void *dst,const void *src,size_t n)
+{
+    for (size_t i=0;i<n;++i) ((char *)dst)[i]=((const char *)src)[i];
+}
+#define SPACE_NIB_PROVIDER
+#define strcmp(a,b) (!same_type(a,b))
+#define strncmp(a,b,n) (!equal_bytes(a,b,n))
+#define memcpy(d,s,n) nib_copy(d,s,n)
+#include "darwin-nib-binding.m"
+#undef memcpy
+#undef strncmp
+#undef strcmp
+
+struct main_nib {
+    struct darwin_nib_plan plan;
+    Class classes[nib_plan_objects];
+    void *objects[nib_plan_objects];
+    SEL selectors[nib_plan_links];
+    unsigned char awake[nib_plan_objects];
+};
+static unsigned nib_index(const struct main_nib *g,unsigned uid)
+{
+    unsigned i=object_slot(&g->plan,uid);
+    if (i==nib_plan_objects) appkit_unsupported();
+    return i;
+}
+static void *nib_instance(const struct main_nib *g,unsigned uid) { return g->objects[nib_index(g,uid)]; }
+static char *launch_text(const unsigned char *bytes,struct nib_plan_text t,char buf[256])
+{
+    if (t.len>=256) appkit_unsupported();
+    nib_copy(buf,bytes+t.off,t.len); buf[t.len]=0; return buf;
+}
+static const char *class_types(Class cls, SEL sel)
+{
+    const char *(*get)(Class,SEL)=(void *)0x50003fe0;
+    return get(cls,sel);
+}
+static int launch_method(Class cls,SEL sel,int arg)
+{
+    const char *abi=class_types(cls,sel);
+    if (!abi) return 0;
+    if (!same_type(abi,arg ? "v24@0:8@16" : "v16@0:8") && !same_type(abi,arg ? "v@:@" : "v@:")) appkit_unsupported();
+    return 1;
+}
+static void preflight_main(const unsigned char *bytes,unsigned size,struct main_nib *g)
+{
+    const struct darwin_nib_plan *p=&g->plan;
+    for (unsigned i=0;i<p->object_count;++i) {
+        const struct nib_plan_object *o=&p->objects[i]; Class cls=NULL;
+        switch (o->kind) {
+        case nib_custom: {
+            char name[256];
+            if (!archive_name(bytes,size,o->class_name,name,255)) appkit_unsupported();
+            cls=objc_lookUpClass(name);
+            uintptr_t addr=(uintptr_t)cls;
+            /* Apart from AppKit's two shared objects, only classes in the
+             * selected main executable or its inspected guest dylib. */
+            uintptr_t dylib=*(const uint32_t *)0x4fffffec;
+            if (!cls || (addr<UINT64_C(0x100000000) && (!dylib || addr-dylib>=524288) && cls!=app_class && cls!=fm_class)) appkit_unsupported();
+            if ((o->uid==p->owner && cls!=app_class) || (o->uid==p->delegate && (cls==app_class || cls==fm_class))) appkit_unsupported();
+            break;
+        }
+        case nib_item: cls=item_class; break;
+        case nib_menu: cls=menu_class; break;
+        case nib_window_template: cls=win_class; break;
+        case nib_view: cls=content_class; break;
+        case nib_button_view: cls=button_class; break;
+        case nib_button_cell: cls=bcell_class; break;
+        case nib_text: cls=field_class; break;
+        case nib_image: cls=image_view_class; break;
+        case nib_image_cell: case nib_text_cell: break; /* projected values only; never bindable endpoints */
+        default: appkit_unsupported();
+        }
+        g->classes[i]=cls;
+        g->awake[i]=cls && launch_method(cls,"awakeFromNib",0);
+    }
+    Class delegate=g->classes[nib_index(g,p->delegate)];
+    launch_method(delegate,"applicationWillFinishLaunching:",1);
+    launch_method(delegate,"applicationDidFinishLaunching:",1);
+    for (unsigned i=0;i<p->link_count;++i) {
+        const struct nib_plan_link *l=&p->links[i]; char key[256];
+        Class src=g->classes[nib_index(g,l->source)],dst=g->classes[nib_index(g,l->destination)];
+        if (!src || !dst) appkit_unsupported();
+        launch_text(bytes,l->label,key);
+        if (l->kind==nib_outlet) {
+            struct nib_setter w;
+            if (!archive_name(bytes,size,l->label,key,max_key) || binding(l,src,dst,key,NULL,0,&w).status!=nib_bind_ok) appkit_unsupported();
+            g->selectors[i]=w.selector;
+        } else {
+            SEL sel=launch_selector(key);
+            if (!sel || !launch_method(dst,sel,1)) appkit_unsupported();
+            g->selectors[i]=sel;
+        }
+    }
+}
+
+static const void *menu_text(const unsigned char *bytes,struct nib_plan_text t)
+{
+    extern __attribute__((visibility("hidden"))) const char empty_text[];
+    if (!t.len) return empty_text;
+    char buf[256];
+    const void *(*create)(const void *,const char *,uint32_t)=CF(CFStringCreateWithCString);
+    const void *s=create ? create(NULL,launch_text(bytes,t,buf),0x0600) : NULL;
+    if (!s) appkit_unsupported();
+    return s;
+}
+
+static __attribute__((noinline)) void build_window(const void *app,const unsigned char *bytes,unsigned size,
+                                                    struct main_nib *g,unsigned i)
+{
+    struct nib_window model;
+    const struct darwin_nib_plan *p=&g->plan;
+    unsigned uid=p->objects[i].uid;
+    for (unsigned j=0;j<p->link_count;++j) {
+        const struct nib_plan_link *l=&p->links[j]; char key[256];
+        if (l->kind!=nib_outlet || l->source!=p->delegate || l->destination!=uid) continue;
+        if (!nib_codec()->window(bytes,size,launch_text(bytes,l->label,key),&model) || model.window!=uid) appkit_unsupported();
+        /* Apply only preflighted actions, after construction. */
+        for (unsigned k=0;k<model.count;++k) model.controls[k].target=0;
+        struct projected_window *w=materialize_window(app,&model);
+        g->objects[i]=w; g->objects[nib_index(g,model.content)]=w->content;
+        for (unsigned k=0;k<model.count;++k) {
+            void *c=appkit_send(w->content->subviews,"objectAtIndex:",(size_t)k);
+            g->objects[nib_index(g,model.controls[k].uid)]=c;
+            if (model.controls[k].kind==nib_button) g->objects[nib_index(g,model.controls[k].cell)]=button_cell(c);
+        }
+        return;
+    }
+    appkit_unsupported(); /* No supported outlet selects this window. */
+}
+
+static __attribute__((noinline)) void stage_main(const void *app,struct main_nib *g)
+{
+    unsigned char bytes[launch_file_limit]; unsigned size=read_main_archive(bytes);
+    struct darwin_nib_plan *p=&g->plan;
+    if (!nib_codec()->main_plan(bytes,size,p)) appkit_unsupported();
+    preflight_main(bytes,size,g);
+    for (unsigned i=0;i<p->object_count;++i) {
+        const struct nib_plan_object *o=&p->objects[i]; Class cls=g->classes[i];
+        if (o->kind==nib_menu) {
+            const void *title=menu_text(bytes,o->value);
+            g->objects[i]=appkit_send(appkit_send(cls,"alloc"),"initWithTitle:",title);
+            appkit_send(title,"release");
+        } else if (o->kind==nib_item) {
+            const void *title=menu_text(bytes,o->value), *key=menu_text(bytes,o->key);
+            struct menu_item *item=appkit_send(appkit_send(cls,"alloc"),"initWithTitle:action:keyEquivalent:",
+                title,NULL,key);
+            appkit_send(title,"release"); appkit_send(key,"release");
+            if (!item) appkit_unsupported();
+            item->state->tag=o->tag; item->state->separator=!!(o->flags&nib_plan_separator);
+            item->state->enabled=!(o->flags&nib_plan_disabled);
+            g->objects[i]=item;
+        } else if (o->kind==nib_window_template) build_window(app,bytes,size,g,i);
+    }
+}
+
+static __attribute__((noinline)) void recheck_main(struct main_nib *g)
+{
+    /* Bundle resources are immutable in this activation. Setters must use
+     * current method/property metadata even if a custom initializer edited it. */
+    unsigned char bytes[launch_file_limit]; unsigned size=read_main_archive(bytes);
+    preflight_main(bytes,size,g);
+}
+
+static const void *connect_main_nib(const void *app)
+{
+    struct main_nib g;
+    for (unsigned i=0;i<nib_plan_objects;++i) g.objects[i]=NULL;
+    stage_main(app,&g);
+    const struct darwin_nib_plan *p=&g.plan;
+    /* The 24 KiB archive and detached window model are off the guest stack
+     * before application initializers, outlet setters or lifecycle callbacks. */
+    for (unsigned i=0;i<p->object_count;++i) {
+        if (p->objects[i].kind!=nib_custom) continue;
+        Class cls=g.classes[i];
+        if (cls==app_class) g.objects[i]=(void *)app;
+        else if (cls==fm_class) g.objects[i]=(void *)fm_shared();
+        else g.objects[i]=appkit_send(appkit_send(cls,"alloc"),"init");
+    }
+    recheck_main(&g);
+    /* A custom initializer may substitute an instance. Nothing is connected
+     * until all actual classes and identities agree with the preflight. */
+    for (unsigned i=0;i<p->object_count;++i) if (g.classes[i]) {
+        require_instance_class(g.objects[i],g.classes[i]);
+        for (unsigned j=0;j<i;++j) if (g.objects[i]==g.objects[j] &&
+            g.classes[i]!=app_class && g.classes[i]!=fm_class) appkit_unsupported();
+        /* An outlet setter can replace a cell before awakeFromNib. */
+        if (p->objects[i].kind==nib_button_cell) appkit_send(g.objects[i],"retain");
+    }
+    /* Ordinal, never object enumeration order, determines menu ordering. */
+    for (unsigned n=0;n<p->object_count;++n) for (unsigned i=0;i<p->object_count;++i) {
+        const struct nib_plan_object *o=&p->objects[i];
+        if (o->kind==nib_item && o->ordinal==n) menu_add(nib_instance(&g,o->parent),NULL,g.objects[i]);
+    }
+    for (unsigned i=0;i<p->link_count;++i) {
+        const struct nib_plan_link *l=&p->links[i];
+        if (l->kind==nib_outlet) continue;
+        void *src=nib_instance(&g,l->source), *dst=nib_instance(&g,l->destination);
+        if (l->kind==nib_inline_action) item_set_submenu(src,NULL,dst);
+        appkit_send(src,"setTarget:",dst);
+        appkit_send(src,"setAction:",g.selectors[i]);
+    }
+    for (unsigned i=0;i<p->link_count;++i) {
+        const struct nib_plan_link *l=&p->links[i];
+        if (l->kind==nib_outlet) appkit_send(nib_instance(&g,l->source),g.selectors[i],nib_instance(&g,l->destination));
+    }
+    for (unsigned i=0;i<p->object_count;++i) if (g.awake[i]) {
+        unsigned j=0; while (j<i && g.objects[j]!=g.objects[i]) ++j;
+        if (j==i) appkit_send(g.objects[i],"awakeFromNib");
+    }
+    for (unsigned i=0;i<p->object_count;++i) {
+        const struct nib_plan_object *o=&p->objects[i];
+        /* The activation owns top-level objects. Menus own their items;
+         * submenu items own their child menus. Projection owns its subtree. */
+        if (o->kind==nib_button_cell || o->kind==nib_item || (o->kind==nib_menu && o->parent!=p->owner)) appkit_send(g.objects[i],"release");
+    }
+    return nib_instance(&g,p->delegate);
+}

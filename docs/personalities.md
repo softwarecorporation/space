@@ -398,12 +398,14 @@ Direct and named class sends return the same object. Its `delegate` and
 `setDelegate:` methods read and write the receiver's non-retaining slot.
 The test writes and restores `NSApp`, leaves both pointers occupied, and
 launches again to check that the new process starts with neither value.
-All three methods execute in guest user mode. The [SDK launch probe](../fixtures/darwin-application-main/)
-calls `NSApplicationMain` with a delegate-only main nib. AppKit opens the
-bundle's original `Contents/Info.plist` and selected nib in the guest, connects
-the delegate, sends `awakeFromNib` and posts both finish-launching notifications.
-The probe exits from its last callback. An extra live menu or unsupported outlet
-stops this launch before delegate initialization. There is no AppKit event loop,
+All three methods execute in guest user mode. The [SDK launch probes](../fixtures/darwin-application-main/)
+call `NSApplicationMain` with a compact delegate nib and the complete Spectacle
+1.2 main nib. AppKit opens the bundle's Info.plist and selected nib, checks the
+classes, writable typed properties and target method ABIs, connects the graph,
+sends `awakeFromNib` and posts both launch notifications. The private `NIBDATA1`
+table in CoreFoundation's existing RX body supplies only archive decoding;
+AppKit owns object construction, singleton identity, connection and lifecycle.
+There is no AppKit event loop,
 window server or implied authority over other applications.
 
 The [AppKit SDK client](../fixtures/darwin-app-notifications/) reads the
@@ -1489,9 +1491,12 @@ Separate [menu](../fixtures/darwin-menu/) and [dialog](../fixtures/darwin-dialog
 clients use the release nib itself. The menu client selects the archived Quit
 item. The dialog client constructs window 147 and its five children, looks
 up button 193 by its location, and sends its action. Both terminate their own
-guest process. Neither client runs Spectacle's delegate, presents its dialog
-to the compositor, or receives a click from the seat. AppKit startup still
-refuses the full archive rather than installing a partially connected graph.
+guest process. Neither client runs Spectacle's delegate. The independent SDK
+launch client instead enters ordinary startup with the release nib. Its own
+delegate observes all 24 outlets and 27 actions connected before the first
+launch notification. It supplies its own updater and capture methods for the
+unimplemented About and submenu actions; without the methods startup refuses
+before delegate initialization. This is not signed-release acceptance.
 
 On main, `-[NSApplication terminate:]` asks the current delegate's optional
 `applicationShouldTerminate:` method before posting a termination notification.

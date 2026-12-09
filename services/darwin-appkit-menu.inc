@@ -1,4 +1,6 @@
 section .rodata
+extern item_owner, item_target, item_set_target, item_action, item_set_action, item_tag, item_set_tag
+extern item_submenu, item_has_submenu, item_enabled, item_set_enabled, item_is_separator
 align 8, db 0
 menu_methods: dd 24, 13
     dq delegate_sel, object_types, menu_delegate
@@ -84,37 +86,6 @@ menu_at:
     mov rax,[rax+rdx*8]
     ret
 item_key: mov rax,[rdi+16]
-    ret
-item_owner: mov rax,[rdi+24]
-    ret
-item_target: mov rax,[rdi+32]
-    ret
-item_set_target: mov [rdi+32],rdx
-    ret
-item_action: mov rax,[rdi+40]
-    ret
-item_set_action: mov [rdi+40],rdx
-    ret
-item_tag: mov rax,[rdi+48]
-    ret
-item_set_tag: mov [rdi+48],rdx
-    ret
-item_submenu: mov rax,[rdi+56]
-    ret
-item_has_submenu: cmp qword [rdi+56],0
-    setne al
-    ret
-item_enabled: movzx eax,byte [rdi+64]
-    ret
-item_set_enabled: mov rax,[rdi+24]
-    test rax,rax
-    jz .manual
-    cmp byte [rax+40],0
-    jne .done                    ; attached items ignore manual writes in autoenable mode
-.manual: test dl,dl
-    setne byte [rdi+64]
-.done: ret
-item_is_separator: movzx eax,byte [rdi+65]
     ret
 menu_autoenables: movzx eax,byte [rdi+40]
     ret

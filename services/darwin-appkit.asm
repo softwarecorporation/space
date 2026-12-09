@@ -494,7 +494,7 @@ font_meta_export: db '_OBJC_METACLASS_$_NSFont',0
 font_name equ font_export+14
 ; Keep exported class objects and names in the binder's first page. Private
 ; font method tables and implementations live in the existing RX body.
-appkit_class item, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 72, item_methods, item_class_methods
+appkit_class item, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 32, item_methods, item_class_methods
 cell_export: db '_OBJC_CLASS_$_NSCell',0
 cell_meta_export: db '_OBJC_METACLASS_$_NSCell',0
 acell_export: db '_OBJC_CLASS_$_NSActionCell',0

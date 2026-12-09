@@ -58,10 +58,8 @@ void cell_set_action(struct button_cell *c,const char *cmd,const char *sel)
 {
     (void)cmd;
     if (libsystem_context()!=0) appkit_unsupported();
-    const void *(*name)(const char *)=foundation_export("_NSStringFromSelector",sizeof "_NSStringFromSelector");
-    const void *next=sel ? appkit_send(name(sel),"copy") : NULL;
-    if (sel && !next) appkit_unsupported();
-    appkit_send(c->action_name,"release"); c->action_name=next;
+    if (sel && sel!=nib_terminate_sel && sel!=nib_delegate_sel && !compiled_selector(sel,0)) appkit_unsupported();
+    appkit_send(c->action_name,"release"); c->action_name=NULL; c->selector=sel;
 }
 
 void button_set_action(struct projected_button *button,const char *cmd,const char *sel)
