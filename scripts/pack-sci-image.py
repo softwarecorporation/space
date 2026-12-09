@@ -418,9 +418,12 @@ for spec in args.specs:
             required = struct.unpack_from('<I', blob, 4056)[0] if split else 4096
             if len(blob) != required or (split and required < 8192):
                 raise SystemExit(f"wrong AppKit image size: {source}")
-        if kind == 29 and blob[4092:4096] == b'CFR2':
-            if len(blob) < 8192 or len(blob) != struct.unpack_from('<I', blob, 4088)[0]:
-                raise SystemExit(f"wrong CoreFoundation image size: {source}")
+        if kind == 29:
+            if blob[4092:4096] == b'CFR2':
+                if len(blob) < 8192 or len(blob) != struct.unpack_from('<I', blob, 4088)[0]:
+                    raise SystemExit(f"wrong CoreFoundation image size: {source}")
+            elif blob[4080:4084] == b'CFW1':
+                raise SystemExit(f"invalid CoreFoundation worker layout: {source}")
         worker_tag = {36: b'BZR1', 37: b'XAR1', 38: b'SUM1', 42: b'SUM1'}.get(kind)
         if blob[4092:4096] == worker_tag or (kind == 32 and blob[4092:4096] in (b'JSC1', b'JSC2')):
             if len(blob) < 8192 or len(blob) != struct.unpack_from('<I', blob, 4088)[0]:

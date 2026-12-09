@@ -27,3 +27,20 @@ llvm-objdump-19 --macho --bind --lazy-bind "$out/return-lifetime.macho" > "$out/
 grep -Eq 'libobjc +_objc_autoreleasePoolPush$' "$out/lifetime-bindings.txt"
 grep -Eq 'libobjc +_objc_autoreleasePoolPop$' "$out/lifetime-bindings.txt"
 cmp "$out/return-lifetime.macho" "$here/return-lifetime.macho"
+
+clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -Os -Wall -Wextra -Werror \
+    -fblocks -fno-objc-arc -fno-objc-exceptions -fno-objc-convert-messages-to-runtime-calls -fno-stack-protector \
+    -c "$here/return-worker.m" -o "$out/return-worker.o"
+ld64.lld-19 -arch x86_64 -pie -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
+    "$out/return-worker.o" -lobjc -framework Foundation -framework CoreFoundation -lSystem -o "$out/return-worker.macho"
+llvm-objdump-19 --macho --dylibs-used "$out/return-worker.macho" | awk 'NR > 1 {print $1}' | cmp - <(printf '%s\n' \
+    /usr/lib/libobjc.A.dylib /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation \
+    /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation /usr/lib/libSystem.B.dylib)
+llvm-objdump-19 --macho --bind --lazy-bind "$out/return-worker.macho" > "$out/worker-bindings.txt"
+for bind in 'libobjc _objc_autoreleasePoolPush' 'libobjc _objc_autoreleasePoolPop' \
+    'libSystem _dispatch_async' 'libSystem _dispatch_get_global_queue' 'CoreFoundation _CFDataCreate' \
+    'CoreFoundation _OBJC_CLASS_$_NSUserDefaults' 'CoreFoundation _OBJC_CLASS_$_NSURL' \
+    'Foundation _OBJC_CLASS_$_NSXMLDocument' 'Foundation _OBJC_CLASS_$_NSThread'; do
+    awk -v bind="$bind" 'NF >= 2 && $(NF-1) " " $NF == bind {found=1} END {exit !found}' "$out/worker-bindings.txt"
+done
+cmp "$out/return-worker.macho" "$here/return-worker.macho"

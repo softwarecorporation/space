@@ -31,8 +31,8 @@ bash fixtures/darwin-user-defaults/rebuild.sh \
   .amp/in/orb-backup/defaults-return-fixture/rebuilt
 ```
 
-The script compares both Mach-Os byte for byte and checks that the lifetime
-fixture binds the pool push and pop to libobjc. In the linked QEMU harness,
+The script compares all three Mach-Os byte for byte and checks that both
+lifetime fixtures bind the pool push and pop to libobjc. In the linked QEMU harness,
 package `return-lifetime.macho` in record 20 with libSystem (21), Foundation
 (23), libobjc (24) and CoreFoundation (29). Expected transcript per launch:
 
@@ -46,3 +46,63 @@ On the previous borrowed-return implementation this fixture exits 6: the two
 slots were not both reserved before drain. Exit 7 indicates the wrong number
 became available at drain; exit 9 means the unpooled data getter did not hold
 exactly one slot after removal.
+
+## Worker lifetime and packaged XML
+
+`return-worker.macho` queues a block on the default global dispatch queue and
+checks that its `NSThread` is not the main thread. Each context reads a
+different immutable data value from standard defaults, under its own
+`@autoreleasepool`. The client checks each byte only while the corresponding
+entry still owns it. After removal it only counts fresh `CFDataCreate`
+allocations (at most 65 attempts, releasing every probe):
+
+| Checkpoint | Free CF slots |
+| --- | ---: |
+| Before touching defaults | 64 |
+| Main read and removed its entry; worker entry and its data still exist | 61 |
+| Worker read its value and waits; main removed the worker entry | 62 |
+| Main drained its pool; worker still waits inside its pool | 63 |
+| Worker drained its pool | 64 |
+| Worker completed 128 more store/get/remove/drain cycles | 64 |
+
+Only after the last count does the worker open `Defaults.xml` using a file
+URL and `initWithContentsOfURL:options:error:`. It selects `/defaults/preference`
+and compares the single node's name with `preference`. The URL and XML objects
+are never part of the capacity budget. `--space` and the initial 64-slot
+check keep the fixture from writing native defaults on macOS.
+
+The SDK executable directly imports only libobjc, Foundation, CoreFoundation
+and libSystem. XML2 is a **provider dependency** of XML Foundation, not a
+fifth Mach-O import. `rebuild.sh` checks the four load commands and the binds
+for dispatch, autorelease pools, defaults, URL, CFData, XML document and thread.
+Those are host checks; run the package to test ownership and parsing.
+
+From the linked QEMU harness, with `BUILD_DIR` containing the providers:
+
+```sh
+f="$SPACE_DIR/fixtures/darwin-user-defaults"
+app="$BUILD_DIR/defaults-worker-bundle/Reader.app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+printf '%s\n' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Reader</string></dict></plist>' > "$app/Contents/Info.plist"
+cp "$f/return-worker.macho" "$app/Contents/MacOS/Reader"
+cp "$f/Defaults.xml" "$app/Contents/Resources/"
+run_linked defaults-worker "$app" 'darwinrun defaults --space\ndarwinrun defaults --space\n' \
+  "21:$BUILD_DIR/libsystem.bin" "23:$BUILD_DIR/foundation-xml.bin" \
+  "24:$BUILD_DIR/libobjc.bin" "29:$BUILD_DIR/corefoundation.bin" \
+  "43:$BUILD_DIR/xml.bin" --bundle-resource Defaults.xml
+```
+
+This graph uses XML Foundation (XFD2/FXW1), counted libobjc (OWR1/PRV1),
+CoreFoundation (CFW1), and XML2 (XMW1), with no other library mapped. The
+bundle metadata and selected XML bytes are resources, not libraries.
+Expected transcript **per launch**:
+
+```text
+space> darwinrun defaults --space
+NSUserDefaults worker: separate pools freed one slot each; reused 128 reads; XML selected preference
+darwin: process exit 0
+```
+
+With the resource omitted, the initializer fails and the client exits 10.
+Exit 11 means the selected node count or name was wrong. Neither result is
+the loader's before-entry refusal on the earlier kernel.

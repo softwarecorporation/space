@@ -474,7 +474,8 @@ getter takes a reference before unlocking the store. In an autorelease pool
 the data survives removal until pool drain. Without a pool the context holds
 one result until its next unpooled `objectForKey:` call or launch teardown.
 Older single-context providers retain the original store-borrow semantics.
-This does not admit CoreFoundation on a worker. This subset has no suites,
+The worker additionally requires the marked CoreFoundation and XML Foundation
+graph described below. This subset has no suites,
 registered defaults, notifications, or persistent domain search.
 
 For compiler constant strings, `CFStringGetCStringPtr` borrows the existing
@@ -1028,13 +1029,18 @@ Foundation. Main and worker each parse a different string, hold both documents
 live and read distinct element names. Malformed input returns `NSError`. The
 string initializer accepts up to 4096 bytes of declaration-free UTF-8 XML;
 the file initializer still lets the parser detect the file's encoding.
-Neither graph includes CoreFoundation or AppKit.
+The [defaults worker](../fixtures/darwin-user-defaults/return-worker.m) adds
+CoreFoundation to the XML graph. Main and worker each get a defaults value;
+removing both entries and draining main's pool frees only main's value. The
+worker drains its own pool, reuses the slots, and reads an XML element from
+a packaged file URL. Omitting the resource denies that read. The plain
+Foundation graph remains unchanged.
 
 A [bundled framework](../fixtures/darwin-bundle-import/) can submit the work
 and queue a completion on main under the same rule. Verified Spectacle 1.2
 still stops before entry: Sparkle requests `_dispatch_get_global_queue` in an
-activation with 20 mapped providers. XML Foundation with QuartzCore does not
-cover that combination. AppKit, CoreFoundation, Security and WebKit still
+activation with 20 mapped providers. XML Foundation with QuartzCore and
+CoreFoundation does not cover that combination. AppKit, Security and WebKit still
 lack worker admission. Both images still
 bind against their original dependency ordinals.
 

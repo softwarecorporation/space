@@ -111,6 +111,30 @@ fn darwin-sized-worker(idx: Int, page: Int) -> Bool {
   return (idx == DARWIN-ZLIB || idx == DARWIN-COMMONCRYPTO) && memcmp(page + 4092, "SUM1", 4) == 0
 }
 
+struct DarwinWorkerHeader {
+  Int provider
+  Int count // zero when the ABI does not pin the export count
+  Int offset
+  String tag
+}
+var darwin-worker-headers: [DarwinWorkerHeader] = [
+  DarwinWorkerHeader {provider: DARWIN-COREGRAPHICS, count: 0, offset: 4092, tag: "CGV1"},
+  DarwinWorkerHeader {provider: DARWIN-APPLICATIONSERVICES, count: 0, offset: 4092, tag: "AXW1"},
+  DarwinWorkerHeader {provider: DARWIN-CARBON, count: 7, offset: 72, tag: "EVT1"},
+  DarwinWorkerHeader {provider: DARWIN-CORESERVICES, count: 6, offset: 64, tag: "CSV1"},
+  DarwinWorkerHeader {provider: DARWIN-QUARTZCORE, count: 12, offset: 4092, tag: "QCW1"},
+  DarwinWorkerHeader {provider: DARWIN-IOKIT, count: 3, offset: 40, tag: "IOQ1"}]
+
+fn darwin-header-worker(idx: Int, page: Int) -> Bool {
+  for i in 0..6 {
+    let row = darwin-worker-headers[i]
+    if row.provider == idx {
+      return (row.count == 0 || row.count == load32(page + 12)) && memcmp(page + row.offset, row.tag, 4) == 0
+    }
+  }
+  return false
+}
+
 // Check all mapped providers, including re-exports that have no import ordinal.
 fn darwin-worker-compatible() -> Bool {
   if darwin-queue-page == 0 { return false }
@@ -120,23 +144,23 @@ fn darwin-worker-compatible() -> Bool {
     let page = load64(darwin-provider-rows + idx * 16)
     // JSC1 covers the C API only. The libobjc row independently requires its worker ABI.
     if idx == DARWIN-JAVASCRIPTCORE && (rx & (1 << DARWIN-LIBOBJC)) != 0 && memcmp(page + 4092, "JSC2", 4) != 0 { return false }
-    if darwin-sized-worker(idx, page) { continue }
-    if idx == DARWIN-COREGRAPHICS { if memcmp(page + 4092, "CGV1", 4) != 0 { return false } }
-    else if idx == DARWIN-APPLICATIONSERVICES { if memcmp(page + 4092, "AXW1", 4) != 0 { return false } }
-    else if idx == DARWIN-FOUNDATION {
+    if darwin-sized-worker(idx, page) || darwin-header-worker(idx, page) { continue }
+    if idx == DARWIN-FOUNDATION {
       let required = 1 | (1 << DARWIN-FOUNDATION) | (1 << DARWIN-LIBOBJC)
       if memcmp(page + 1972, "FXW1", 4) == 0 {
-        required = required | (1 << DARWIN-XML) | (rx & (1 << DARWIN-QUARTZCORE))
+        let optional = (1 << DARWIN-COREFOUNDATION) | (1 << DARWIN-QUARTZCORE)
+        required = required | (1 << DARWIN-XML) | (rx & optional)
       }
       else if memcmp(page + 988, "FWP1", 4) != 0 { return false }
       if rx != required { return false }
       let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
       if objc == 0 || (load32(objc + 4092) & 0x7fff) != 0x7fff || memcmp(objc + 0xfd0, "OWR1", 4) != 0 { return false }
     }
-    else if idx == DARWIN-CARBON { if load32(page + 12) != 7 || memcmp(page + 72, "EVT1", 4) != 0 { return false } }
-    else if idx == DARWIN-CORESERVICES { if load32(page + 12) != 6 || memcmp(page + 64, "CSV1", 4) != 0 { return false } }
-    else if idx == DARWIN-QUARTZCORE { if load32(page + 12) != 12 || memcmp(page + 4092, "QCW1", 4) != 0 { return false } }
-    else if idx == DARWIN-IOKIT { if load32(page + 12) != 3 || memcmp(page + 40, "IOQ1", 4) != 0 { return false } }
+    else if idx == DARWIN-COREFOUNDATION {
+      if (rx & (1 << DARWIN-XML)) == 0 || memcmp(page + 4080, "CFW1", 4) != 0 { return false }
+      let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
+      if objc == 0 || memcmp(objc + 4040, "PRV1", 4) != 0 { return false }
+    }
     else if idx == DARWIN-LIBOBJC { if (load32(page + 4092) & DARWIN-OBJC-WORKER) == 0 { return false } }
     else if idx == DARWIN-XML { if memcmp(page + 4092, "XML2", 4) != 0 || memcmp(page + 4084, "XMW1", 4) != 0 { return false } }
     else if idx == DARWIN-UNWIND {
@@ -411,8 +435,10 @@ fn darwin-load-provider(idx: Int) -> Int {
     if memcmp(page + 4060, "AKT2", 4) != 0 { if size != 4096 { return 0 } }
     else if size < 8192 || load32(page + 4056) != size { return 0 }
   }
-  if idx == DARWIN-COREFOUNDATION && memcmp(page + 4092, "CFR2", 4) == 0 {
-    if size < 8192 || load32(page + 4088) != size { return 0 }
+  if idx == DARWIN-COREFOUNDATION {
+    if memcmp(page + 4092, "CFR2", 4) == 0 {
+      if size < 8192 || load32(page + 4088) != size { return 0 }
+    } else if memcmp(page + 4080, "CFW1", 4) == 0 { return 0 }
   }
   if idx == DARWIN-XML {
     if size < 8192 || load32(page + 4088) != size || load32(page + 12) != 1 { return 0 }

@@ -50,7 +50,7 @@ This graph uses libSystem (21), XML Foundation (23, `XFD2` and `FXW1`),
 counted libobjc (24) and the XML parser (43, `XML2` and `XMW1`).
 The SDK client imports `NSString`, `NSThread` and `NSXMLDocument` from
 Foundation, dispatch from libSystem, and no CoreFoundation symbols. Removing
-either worker marker or adding unimported CoreFoundation must refuse before
+either worker marker or adding unimported **unmarked** CoreFoundation must refuse before
 entry (`darwin: unresolved symbol or unsupported fixup`). Omitting record 43
 instead fails provider loading (`darwin: missing or invalid Foundation XML
 parser`). None of the refused runs should print a client or process exit line.
@@ -69,10 +69,10 @@ dictionary release the value, its `dealloc` must have run exactly once.
   mutation` and exits 127 without performing the removal. Run this refusal
   control on Space only.
 * **Dictionary worker:** requests the global dispatch queue, checks `currentThread` vs.
-  `mainThread`, and rendezvous occurs *inside* both equality callbacks. This
-  client must currently produce only `darwin: unresolved symbol or unsupported
-  fixup` before entry. Unlike `bundle-worker.macho`, its SDK ordinal for
-  `NSDictionary` requires CoreFoundation, outside the admitted graph.
+  `mainThread`, and rendezvous occurs *inside* both equality callbacks. Its SDK
+  ordinal for `NSDictionary` requires CoreFoundation. With `CFW1`, `PRV1` and
+  XML Foundation it prints `Foundation concurrent readers: PASS`. The same
+  client remains refused before entry with plain Foundation.
 * **Observer retirement:** [retire.m](retire.m) unregisters itself during a
   selector callback, drops the last client reference, and posts again. The
   nested post must not deliver; `dealloc` must run exactly once, after the
@@ -203,4 +203,5 @@ The plain image's `FWP1` and the XML image's `FXW1` apply to their respective
 complete graphs above, not a list of
 imported classes: a worker can reach other installed methods by ordinary
 Objective-C lookup. The notification rendezvous does not prove arbitrary
-guest callbacks safe, or extend admission to CoreFoundation or AppKit.
+guest callbacks safe. CoreFoundation needs its own `CFW1`/`PRV1` checks;
+AppKit remains outside the tested graph.

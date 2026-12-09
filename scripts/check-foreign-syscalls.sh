@@ -900,9 +900,11 @@ if [[ -n ${EXPAT_DIR:-} ]]; then
   worker_denied='darwin: unresolved symbol or unsupported fixup'
   refuse_xml_worker xml-worker-no-fxw1 "$worker_denied" "$xml_unmarked" "$xml_parser"
   refuse_xml_worker xml-worker-no-xmw1 "$worker_denied" "$xml_foundation" "43:$BUILD_DIR/xml-without-xmw1.bin"
-  refuse_xml_worker xml-worker-implicit-cf "$worker_denied" "$xml_foundation" "$xml_parser" "29:$BUILD_DIR/corefoundation.bin"
+  cp "$BUILD_DIR/corefoundation.bin" "$BUILD_DIR/corefoundation-without-cfw1.bin"
+  dd if=/dev/zero of="$BUILD_DIR/corefoundation-without-cfw1.bin" bs=1 seek=4080 count=4 conv=notrunc status=none
+  refuse_xml_worker xml-worker-implicit-old-cf "$worker_denied" "$xml_foundation" "$xml_parser" "29:$BUILD_DIR/corefoundation-without-cfw1.bin"
   refuse_xml_worker xml-worker-no-parser 'darwin: missing or invalid Foundation XML parser' "$xml_foundation"
-  echo 'PASS: two XML worker launches parsed distinct documents; missing worker markers, extra CoreFoundation or missing parser refused entry'
+  echo 'PASS: two XML worker launches parsed distinct documents; unmarked providers and missing parser refused entry'
 
   transitions="$SPACE_DIR/fixtures/darwin-quartzcore/transition-worker.macho"
   transition_records=("$libsystem" "$xml_foundation" "$xml_objc" "$xml_parser")
@@ -915,6 +917,18 @@ if [[ -n ${EXPAT_DIR:-} ]]; then
   sed -n '/^space> darwinrun transitions$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
     'space> darwinrun transitions' "$worker_denied" 'space> halt')
   echo 'PASS: separate QuartzCore transitions on main and XML worker; unmarked descriptor provider refused entry'
+
+  run_linked transition-worker-cf "$transitions" 'darwinrun transitions\n' "${transition_records[@]}" "33:$BUILD_DIR/quartzcore.bin" "29:$BUILD_DIR/corefoundation.bin"
+  grep -A1 -xF 'QuartzCore XML worker: push/fromLeft and reveal/fromRight stayed independent' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'QuartzCore XML worker: push/fromLeft and reveal/fromRight stayed independent' 'darwin: process exit 0')
+  run_linked xml-cf-readers "$readers/worker.macho" 'darwinrun readers\n' "${transition_records[@]}" "29:$BUILD_DIR/corefoundation.bin"
+  grep -A1 -xF 'Foundation concurrent readers: PASS' "$SERIAL_LOG" | cmp - <(printf 'Foundation concurrent readers: PASS\ndarwin: process exit 0\n')
+  cp "$BUILD_DIR/libobjc.bin" "$BUILD_DIR/libobjc-without-prv1.bin"
+  dd if=/dev/zero of="$BUILD_DIR/libobjc-without-prv1.bin" bs=1 seek=4040 count=4 conv=notrunc status=none
+  run_linked xml-cf-no-return-pool "$xml_worker" 'darwinrun xml --space\n' "$libsystem" "$xml_foundation" \
+    "24:$BUILD_DIR/libobjc-without-prv1.bin" "$xml_parser" "29:$BUILD_DIR/corefoundation.bin"
+  sed -n '/^space> darwinrun xml --space$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun xml --space' "$worker_denied" 'space> halt')
 fi
 echo 'PASS: two plain Foundation worker rendezvous; missing FWP1, missing OWR1 and an unimported mapped CoreFoundation refuse entry'
 
@@ -1261,10 +1275,19 @@ fi
 
 if [[ -n ${EXPAT_DIR:-} ]]; then
   xml_fixture="$SPACE_DIR/fixtures/darwin-xml-document"
+  xml_records=("$libsystem" "23:$BUILD_DIR/foundation-xml.bin" "24:$BUILD_DIR/libobjc.bin" "29:$BUILD_DIR/corefoundation.bin")
+  defaults_fixture="$SPACE_DIR/fixtures/darwin-user-defaults"
+  cp "$defaults_fixture/return-worker.macho" "$bundle/Contents/MacOS/Reader"
+  cp "$defaults_fixture/Defaults.xml" "$bundle/Contents/Resources/"
+  run_linked defaults-worker "$bundle" 'darwinrun defaults --space\n' "${xml_records[@]}" "43:$BUILD_DIR/xml.bin" --bundle-resource Defaults.xml
+  grep -A1 -xF 'NSUserDefaults worker: separate pools freed one slot each; reused 128 reads; XML selected preference' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'NSUserDefaults worker: separate pools freed one slot each; reused 128 reads; XML selected preference' 'darwin: process exit 0')
+  run_linked defaults-worker-omitted "$bundle" 'darwinrun defaults --space\n' "${xml_records[@]}" "43:$BUILD_DIR/xml.bin"
+  sed -n '/^space> darwinrun defaults --space$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun defaults --space' 'darwin: process exit 10' 'space> halt')
   cp "$xml_fixture/xml-document.macho" "$bundle/Contents/MacOS/Reader"
   cp "$xml_fixture/"*.xml "$bundle/Contents/Resources/"
   cp "$xml_fixture/Feed #1.xml" "$bundle/Contents/Resources/Omitted.xml"
-  xml_records=("$libsystem" "23:$BUILD_DIR/foundation-xml.bin" "24:$BUILD_DIR/libobjc.bin" "29:$BUILD_DIR/corefoundation.bin")
   check_observer_retirement xml-retire "${xml_records[@]}" "43:$BUILD_DIR/xml.bin"
   # Same static metaclass import as the plain Foundation test, now through FEX3.
   run_linked xml-array-class "$array_client" 'darwinrun array\n' "${xml_records[@]}" "43:$BUILD_DIR/xml.bin"
