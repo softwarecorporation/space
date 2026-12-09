@@ -6,6 +6,7 @@
 #include "term-symbols.h"
 #include "mach-symbols.h"
 #include "foundation-symbols.h"
+#include "uikit-symbols.h"
 #include "guest-offsets.h"
 #include "../../services/darwin-armv6-macho.h"
 #include "../../services/darwin-armv6-objc1.h"
@@ -20,7 +21,7 @@
 enum { data_base = 0x100000, stack_base = 0x200000, page = arm_vm_page_size, max_regions = 16 };
 static arm_cpu_t cpu;
 static unsigned char image[65536], data[page], stack[page];
-static struct { uint32_t base, length, perm, offset; } regions[max_regions+3];
+static struct { uint32_t base, length, perm, offset; } regions[max_regions+5];
 static unsigned count, region_limit=max_regions;
 static int process_image;
 static unsigned char raw[arm_image_limit+1];
@@ -69,8 +70,9 @@ static void hex(char *s, uint32_t x) {
     for (int i = 7; i >= 0; --i, x >>= 4) s[i] = "0123456789abcdef"[x & 15];
 }
 
-enum provider { no_provider, libsystem, libobjc, coregraphics, foundation };
+enum provider { no_provider, libsystem, libobjc, coregraphics, foundation, uikit };
 static enum provider provider(const char *name, uint32_t compatibility) {
+    if (compatibility == (1u<<16) && !strcmp(name,"/System/Library/Frameworks/UIKit.framework/UIKit")) return uikit;
     if (compatibility == (300u<<16) && !strcmp(name,"/System/Library/Frameworks/Foundation.framework/Foundation")) return foundation;
     if (compatibility <= 0x400000 && !strcmp(name,"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")) return coregraphics;
     if (compatibility > 0x10000) return no_provider;
@@ -101,10 +103,19 @@ static const unsigned char dispatch[] = {
 #include "foundation.inc"
 }, foundation_ro[] = {
 #include "foundation-ro.inc"
+}, uikit_code[] = {
+#include "uikit.inc"
+}, uikit_ro[] = {
+#include "uikit-ro.inc"
 };
 _Static_assert(sizeof foundation_code<=page && sizeof foundation_ro<=page, "ARM Foundation mapping bounds");
+_Static_assert(sizeof uikit_code<=page && sizeof uikit_ro<=page, "ARM UIKit mapping bounds");
 static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool};
-static const struct arm_objc1_provider foundation_classes={foundation_ro,ARM_FOUNDATION_RO,sizeof foundation_ro,class_vas,2};
+static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application};
+static const struct arm_objc1_provider class_providers[]={
+    {foundation_ro,ARM_FOUNDATION_RO,sizeof foundation_ro,class_vas,2},
+    {uikit_ro,ARM_UIKIT_RO,sizeof uikit_ro,uikit_vas,2}
+};
 _Static_assert(sizeof mach_code <= page, "Mach veneers must fit one RX page");
 _Static_assert(sizeof live_code <= page, "live-image code must fit one RX page");
 _Static_assert(sizeof term_code <= page, "termination code must fit one RX page");
@@ -222,14 +233,18 @@ static int map(uint32_t va, unsigned size, unsigned perm, const void *bytes, uns
     return 1;
 }
 
-static const struct arm_objc1_provider *selected_classes(const struct arm_image *plan) {
-    for (unsigned i=0;i<plan->libraries;++i)
-        if (provider(plan->library[i],plan->compatibility[i])==foundation) return &foundation_classes;
-    return NULL;
+static int selected_classes(const struct arm_image *plan) {
+    int f=0,u=0;
+    for (unsigned i=0;i<plan->libraries;++i) {
+        enum provider lib=provider(plan->library[i],plan->compatibility[i]);
+        f|=lib==foundation; u|=lib==uikit;
+    }
+    return u && !f ? -1 : f+u;
 }
 
-static int connect_classes(const struct arm_image *plan, const struct arm_objc1_provider *classes, struct arm_objc1_links *links) {
-    if (arm_objc1_links(raw,plan,classes,links)) return 1;
+static int connect_classes(const struct arm_image *plan, int classes, struct arm_objc1_links *links) {
+    if (classes<0) { puts("ARM UIKit requires Foundation; no entry"); return 0; }
+    if (arm_objc1_links(raw,plan,class_providers,classes,links)) return 1;
     if (links->owner && links->missing) {
         char line[576];
         __builtin___sprintf_chk(line,0,sizeof line,"ARM ObjC1 class %s requires superclass %s",links->owner,links->missing);
@@ -277,7 +292,8 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     for (unsigned j=0;j<plan.sections;++j) objc |= plan.section[j].role >= objc_class;
     for (unsigned j=0;j<plan.libraries;++j) runtime |= libs[j] == libobjc;
     if (objc && !runtime) { puts("ARM missing ObjC1 runtime; no entry"); return 2; }
-    const struct arm_objc1_provider *classes=objc ? selected_classes(&plan) : NULL;
+    int classes=selected_classes(&plan);
+    if (!objc && classes<0) { puts("ARM UIKit requires Foundation; no entry"); return 2; }
     if (objc && !connect_classes(&plan,classes,&links)) return 2;
     unsigned used = 0, pointers = 0;
     for (unsigned j=0; j<plan.sections; ++j) {
@@ -296,12 +312,17 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     }
     needed[error_cell] |= needed[output_char];
     int live = 0, mach = 0, sends = 0;
-    if (classes) {
+    if (objc && classes) {
         region_limit+=3; /* reserved for these mappings, not extra image sections */
         if (!map(ARM_FOUNDATION_CODE,sizeof foundation_code,rd|ex,foundation_code,&used) ||
             !map(ARM_FOUNDATION_RO,sizeof foundation_ro,rd,foundation_ro,&used) ||
             !map(ARM_FOUNDATION_STATE,page,rd|wr,NULL,&used)) return 2;
         sends=1; /* The provider itself sends release and dealloc. */
+        if (classes==2) {
+            region_limit+=2;
+            if (!map(ARM_UIKIT_CODE,sizeof uikit_code,rd|ex,uikit_code,&used) ||
+                !map(ARM_UIKIT_RO,sizeof uikit_ro,rd,uikit_ro,&used)) return 2;
+        }
     }
     for (unsigned i=0; i<export_count; ++i) {
         const struct arm_export *e = &exports[i];

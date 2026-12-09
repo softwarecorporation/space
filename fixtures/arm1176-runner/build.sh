@@ -21,7 +21,7 @@ done
 cp "$build/msg-send.bin" "$out/msg-send.bin"
 llvm-nm-19 -g --defined-only "$build/msg-send.arm" "$build/putchar.arm" | awk '$2=="T" {print "#define OFF_"$3" 0x"$1}' > "$build/guest-offsets.h"
 # Link guest calls and literal pools before exporting addresses to the x86 runner.
-for name in live term mach foundation; do
+for name in live term mach foundation uikit; do
     unit=live-images; entry=${name}_register; extra=()
     if [[ $name == term ]]; then unit=termination; fi
     if [[ $name == mach ]]; then
@@ -37,6 +37,15 @@ for name in live term mach foundation; do
         off=$(awk '$2=="OFF_objc_msgSend" {print $3}' "$build/guest-offsets.h")
         extra=("--section-start=.rodata=$ro" "--defsym=foundation_state=$state" "--defsym=objc_msgSend=$((dispatch+off))")
     fi
+    if [[ $name == uikit ]]; then
+        unit=../../services/darwin-armv6-uikit; entry=uikit_application
+        ro=$(awk '$2=="ARM_UIKIT_RO" {print $3}' "$here/live-layout.h")
+        extra=("--section-start=.rodata=$ro")
+        for symbol in foundation_object foundation_meta; do
+            va=$(awk -v key="VA_$symbol" '$2==key {print $3}' "$build/foundation-symbols.h")
+            extra+=("--defsym=$symbol=$va")
+        done
+    fi
     clang-19 -target armv6-none-eabi -marm -Os -ffreestanding -fno-unwind-tables -fno-stack-protector \
         -c "$here/$unit.c" -o "$build/$name.arm"
     base=$(awk -v key="ARM_${name^^}_CODE" '$2 == key {print $3}' "$here/live-layout.h")
@@ -44,9 +53,9 @@ for name in live term mach foundation; do
     llvm-objcopy-19 -O binary --only-section=.text "$build/$name.elf" "$build/$name.bin"
     xxd -i < "$build/$name.bin" > "$build/$name.inc"
     llvm-nm-19 -g --defined-only "$build/$name.elf" | awk '$2=="T" || $2=="R" {print "#define VA_"$3" 0x"$1}' > "$build/$name-symbols.h"
-    if [[ $name == foundation ]]; then
-        llvm-objcopy-19 --dump-section .rodata="$build/foundation-ro.bin" "$build/$name.elf"
-        xxd -i < "$build/foundation-ro.bin" > "$build/foundation-ro.inc"
+    if [[ $name == foundation || $name == uikit ]]; then
+        llvm-objcopy-19 --dump-section .rodata="$build/$name-ro.bin" "$build/$name.elf"
+        xxd -i < "$build/$name-ro.bin" > "$build/$name-ro.inc"
     fi
 done
 flags=(-target x86_64-apple-macos10.12 -isysroot "$sdk" -I"$build/core/include" -I"$build" -std=c11 -Os

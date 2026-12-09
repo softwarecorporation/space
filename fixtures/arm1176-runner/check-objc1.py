@@ -20,7 +20,9 @@ out.mkdir(parents=True, exist_ok=True)
 release = a.sudoku.read_bytes()
 assert hashlib.sha256(release).hexdigest() == '1e6599a692bf3882d40c321515d730ebca98e37cba80489ad44ffaffddf3624c'
 for name, off, size in [('send', 0x1580, 28), ('literals', 0x15d4, 8), ('stub', 0x4dc4, 16),
-                        ('pool-prefix', 0x1534, 0x1580-0x1534), ('pool-literals', 0x15c8, 12)]:
+                        ('pool-prefix', 0x1534, 0x1580-0x1534), ('pool-literals', 0x15c8, 12),
+                        ('argv-restore',0x159c,8), ('will-terminate',0x1d44,0x1d90-0x1d44),
+                        ('app-ivars',0x6240,4+4*12), ('ivar-strings',0x46f8,0x4780-0x46f8)]:
     (out/(name+'.bin')).write_bytes(release[off:off+size])
 
 
@@ -92,18 +94,22 @@ for name, payload, expected in cases:
 (resources/'Sudoku').write_bytes(release)
 bundle_pack.extend(['--bundle-resource','Sudoku'])
 commands.append(('darwinrun check --inspect-objc1 '+guest_dir+'Sudoku',
-                 'ARM ObjC1 class Sudoku requires superclass UIApplication\n'+refusal))
+                 'ARM ObjC1 class ZBBoardView requires superclass UIView\n'+refusal))
 run(*bundle_pack)
 boot(out/'controls.bin', commands, out/'controls.log')
 
 # The identical release prefix targets these slots and stub. Only the observer
 # after mov r2,r0 is fixture code; stop there instead of calling UIApplicationMain.
-run('clang-19', '-target', 'armv6-none-eabi', '-marm', '-Os', '-ffreestanding', '-fno-jump-tables',
-    '-c', here/'foundation-client.c', '-o', 'observer.o')
-run('ld.lld-19', '-m', 'armelf', '-Ttext=0x2800', '--section-start=.rodata=0x3000', '--defsym=send=0x5dc4',
-    '-e', 'observer', 'observer.o', '-o', 'observer.elf')
-assert symbols('observer.elf')['observer']==0x2800
-run('llvm-objcopy-19', '-O', 'binary', '--only-section=.text', '--only-section=.rodata', 'observer.elf','observer.bin')
+def observer(source, base):
+    run('clang-19', '-target', 'armv6-none-eabi', '-marm', '-Os', '-ffreestanding', '-fno-jump-tables',
+        '-c', here/source, '-o', 'observer.o')
+    run('ld.lld-19', '-m', 'armelf', f'-Ttext={base:#x}', f'--section-start=.rodata={base+2048:#x}',
+        '--defsym=send=0x5dc4','-e','observer','observer.o','-o','observer.elf')
+    assert symbols('observer.elf')['observer']==base
+    run('llvm-objcopy-19', '-O', 'binary', '--only-section=.text', '--only-section=.rodata', 'observer.elf','observer.bin')
+
+
+observer('foundation-client.c',0x2800)
 
 fheader = header.replace('dylibs 2','dylibs 3')
 fresult = result.replace(header,fheader)
@@ -142,6 +148,33 @@ for name, offset, value, expected in [
     commands.append(('darwinrun check '+guest_dir+name,fheader+expected))
 run(*bundle_pack)
 boot(out/'pool-controls.bin',commands,out/'pool-controls.log')
+
+observer('principal-client.c',0x3200)
+uheader=header.replace('dylibs 2','dylibs 4')
+uresult=result.replace(header,uheader)
+for name, flags, launches in [
+        ('principal',[],[('',uresult+'101'),(' save',uresult+'102'),(' run',uheader+pool_exception),('',uresult+'101')]),
+        ('no-uikit',['-DABSENT_UIKIT'],[('',fheader+'ARM ObjC1 class CheckChild requires superclass UIApplication\n'+refusal)]),
+        ('no-app-foundation',['-DABSENT_FOUNDATION'],[('',fheader+'ARM UIKit requires Foundation; no entry\ndarwin: process exit 2')])]:
+    run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DUIKIT_CLIENT',*flags,'-c',here/'objc1-class.S','-o',name+'.o')
+    run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary',name+'.o','-o',name+'.macho')
+    run(*pack,name+'.bin',f'20:{out/(name+".macho")}',lib,f'45:{a.translator.resolve()}')
+    boot(out/(name+'.bin'), [('darwinrun class'+arg,answer) for arg,answer in launches], out/(name+'.log'))
+
+psym=symbols('principal.o')
+principal=(out/'principal.macho').read_bytes()
+bundle_pack=[*pack,'ivar-controls.bin',f'20:{bundle}',lib]
+commands=[]
+for name,symbol,field,value in [('parent-overlap','ivars',12,8),('field-overlap','ivars',24,12),('past-instance','ivars',48,28),
+                                ('unsupported-type','ivars',8,0x1000+psym['voidtype']),('bad-ivar-count','ivars',0,17),
+                                ('orphan-list','child',24,0),('aliased-list','probe',24,0x8000+psym['ivars']-psym['refs'])]:
+    changed=bytearray(principal)
+    struct.pack_into('<I',changed,psym[symbol]+field,value)
+    (resources/name).write_bytes(changed)
+    bundle_pack.extend(['--bundle-resource',name])
+    commands.append(('darwinrun check '+guest_dir+name,uheader+refusal))
+run(*bundle_pack)
+boot(out/'ivar-controls.bin',commands,out/'ivar-controls.log')
 
 run(*pack,'release.bin',f'20:{a.sudoku.resolve()}',lib,f'45:{a.translator.resolve()}')
 boot(out/'release.bin',[('darwinrun Sudoku',

@@ -3,7 +3,7 @@
 .text
 #include "macho-macros.inc"
 image:
-.long 0xfeedface,12,6,2,11+foundation_cmd,cmd_end-commands,0x85
+.long 0xfeedface,12,6,2,11+foundation_cmd+uikit_cmd,cmd_end-commands,0x85
 commands:
 segment __PAGEZERO,0,0,4096,0,0,0,0
 segment __TEXT,3,0x1000,0x5000,0,0x5000,7,5
@@ -21,7 +21,11 @@ obsec __cls_refs,refs,refs_end,5
 obsec __message_refs,sels,sels_end,5
 obsec __class,cls,meta
 obsec __meta_class,meta,methods
-#ifndef FOUNDATION_CLIENT
+#ifdef UIKIT_CLIENT
+.set local_methods,2
+obsec __inst_meth,methods,ivars
+obsec __instance_vars,ivars,syms
+#elif !defined(FOUNDATION_CLIENT)
 .set local_methods,1
 obsec __cls_meth,methods,syms
 #else
@@ -42,6 +46,12 @@ segment __LINKEDIT,0,0x9000,4096,0x7000,end-symbols,7,1
 .endm
 library /usr/lib/libobjc.A.dylib
 library /usr/lib/libSystem.B.dylib
+#if defined(UIKIT_CLIENT) && !defined(ABSENT_UIKIT)
+.set uikit_cmd,1
+library /System/Library/Frameworks/UIKit.framework/UIKit,229<<16,1<<16
+#else
+.set uikit_cmd,0
+#endif
 #if defined(FOUNDATION_CLIENT) && !defined(ABSENT_FOUNDATION)
 .set foundation_cmd,1
 library /System/Library/Frameworks/Foundation.framework/Foundation,610<<16,300<<16
@@ -57,6 +67,10 @@ cmd_end:
 .org 0x1400
 entry:
 #ifdef FOUNDATION_CLIENT
+#ifdef UIKIT_CLIENT
+    ldr r0,[sp]
+    add r1,sp,#4
+#endif
     b prefix
 .org 0x1534
 prefix: .incbin "pool-prefix.bin"
@@ -70,6 +84,9 @@ implementation:
 .org 0x1580
 callsite:
     .incbin "send.bin"         // 0x2580..0x259b, through mov r2,r0
+#ifdef UIKIT_CLIENT
+    .incbin "argv-restore.bin" // through 0x25a3. Observer, not UIApplicationMain, receives r0..r2.
+#endif
     b observe
 #ifdef FOUNDATION_CLIENT
 .org 0x15c8
@@ -79,8 +96,10 @@ callsite:
 .incbin "literals.bin"
 observe:
 #ifdef FOUNDATION_CLIENT
+#ifndef UIKIT_CLIENT
     ldr r0,=0x8000+child-refs
     ldr r1,[r7,#-32]           // actual pool from the release's init send
+#endif
     ldr r3,=0x8000             // class-reference slots
     ldr ip,mode
     str ip,[sp]
@@ -108,7 +127,16 @@ done:
 .ltorg
 #ifdef FOUNDATION_CLIENT
 mode: .long 0
+#ifdef UIKIT_CLIENT
+.org 0x1d44
+will_terminate: .incbin "will-terminate.bin"
+save_probe:
+    str r0,[r0,#4]             // fixture observer records the actual receiver
+    bx lr
+.org 0x2200
+#else
 .org 0x1800
+#endif
 observer: .incbin "observer.bin"
 #endif
 text_end:
@@ -119,6 +147,14 @@ rootname: .asciz "NSObject"
 poolname: .asciz "NSAutoreleasePool"
 allocname: .asciz "alloc"
 initname: .asciz "init"
+#ifdef UIKIT_CLIENT
+appname: .asciz "UIApplication"
+respondername: .asciz "UIResponder"
+probename: .asciz "SaveProbe"
+terminatename: .asciz "applicationWillTerminate"
+savename: .asciz "save"
+voidtype: .asciz "v8@0:4"
+#endif
 #else
 rootname: .asciz "CheckRoot"
 #endif
@@ -127,6 +163,10 @@ selector: .asciz "class"
 types: .asciz "#8@0:4"
 external: .asciz "UnavailableParent"
 empty: .byte 0
+#ifdef UIKIT_CLIENT
+.org 0x46f8
+.incbin "ivar-strings.bin"
+#endif
 strings_end:
 .org 0x4dc4
 .incbin "stub.bin"
@@ -140,15 +180,54 @@ strings_end:
 refs: str poolname
 str childname
 str rootname
+#ifdef UIKIT_CLIENT
+str appname
+str respondername
+str probename
+#endif
 refs_end:
 .org 0x6044
 sels: str allocname
 str initname
 str selector
+#ifdef UIKIT_CLIENT
+.rept (0x80ac-0x8050)/4
+str selector
+.endr
+str savename
+#endif
 sels_end:
 #ifdef SHIFT_CLASS
 .space 48
 #endif
+#ifdef UIKIT_CLIENT
+cls: child: .long 0x8000+meta-refs
+str appname
+str childname
+.long 0,1,28,0x8000+ivars-refs,0x8000+methods-refs,0,0,0,0
+probe: .long 0x8000+meta-refs+48
+str rootname
+str probename
+.long 0,1,8,0,0x8000+probe_methods-refs,0,0,0,0
+meta: str rootname
+str appname
+str childname
+.long 0,2,48,0,0,0,0,0,0
+str rootname
+str rootname
+str probename
+.long 0,2,48,0,0,0,0,0,0
+methods: .long 0,1
+str terminatename
+str voidtype
+.long 0x2400+will_terminate-entry
+probe_methods: .long 0,1
+str savename
+str voidtype
+.long 0x2400+save_probe-entry
+ivars: .incbin "app-ivars.bin"
+syms: .long 0,0,2,0x8000+child-refs,0x8000+probe-refs
+#else
 cls: child: .long 0x8000+meta-refs
 str rootname
 str childname
@@ -158,6 +237,7 @@ str rootname
 str childname
 .long 0,2,48,0,0,0,0,0,0
 methods: syms: .long 0,0,1,0x8000+child-refs
+#endif
 #else
 refs: str rootname
 str childname

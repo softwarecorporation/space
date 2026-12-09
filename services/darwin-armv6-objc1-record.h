@@ -1,0 +1,15 @@
+/* Connected class and single-list layout shared by the compiled guest providers. */
+struct object;
+typedef struct object *id;
+typedef id (*imp)(id, const char *);
+struct method { const char *name, *type; imp call; };
+struct cls {
+    const struct cls *isa, *super;
+    const char *name;
+    unsigned version, info, size;
+    const void *ivars, *methods, *cache, *protocols, *layout, *ext;
+};
+_Static_assert(sizeof(struct cls)==48, "ARM ObjC1 class record");
+#define LIST(name,n,...) static const struct { unsigned next,count; struct method m[n]; } name={0,n,{__VA_ARGS__}}
+#define METHOD(name,type,fn) {name,type "8@0:4",(imp)fn}
+extern const struct cls foundation_object, foundation_meta;

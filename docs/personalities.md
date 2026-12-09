@@ -1594,8 +1594,11 @@ For local Objective-C 1 classes the translator connects and seals the class
 and metaclass records before entry. An [ARM guest](../fixtures/arm1176-runner/check-objc1.py)
 executes Sudoku's class-send instructions with a local subclass. Its inherited
 `+class` returns the subclass object in `r2`, the argument the historical
-`UIApplicationMain` expects. Inspection of the original identifies `Sudoku`'s
-external superclass `UIApplication`; the translator cannot supply it yet.
+`UIApplicationMain` expects. With UIKit and Foundation selected, a second
+client allocates that subclass and executes Sudoku's termination method on
+explicit request. Only its board-view field receives `save`. This is a method
+call, not a system quit. Inspection of the original release now connects
+`Sudoku` to `UIApplication` and stops at `ZBBoardView`'s missing parent `UIView`.
 
 An [optional user-mode probe](../fixtures/arm1176-runner/) runs S5LBox's
 ARM1176 interpreter in a CPL3 x86_64 process on Space. It executes four

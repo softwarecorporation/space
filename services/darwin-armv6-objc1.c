@@ -1,9 +1,9 @@
 #include "darwin-armv6-objc1.h"
 #include <string.h>
 
-enum { classes = 16, provider_classes = 2, record = 48 };
+enum { classes = 16, provider_classes = 4, record = 48 };
 struct view { const unsigned char *file; const struct arm_section *s[objc_unknown]; };
-struct row { uint32_t cls, meta; const char *name, *super, *root; int parent; uint32_t size; };
+struct row { uint32_t cls, meta; const char *name, *super, *root; int parent; uint32_t size, ivars; };
 static uint32_t word(const unsigned char *p) { uint32_t v; memcpy(&v,p,4); return v; }
 static const unsigned char *at(const struct view *v, enum arm_role k, uint32_t va, unsigned n) {
     const struct arm_section *s = v->s[k];
@@ -44,10 +44,52 @@ static int methods(const struct view *v, uint32_t va, enum arm_role role) {
     return 1;
 }
 
+/* Fragile ABI: these are absolute byte offsets in instances, not fixup slots.
+ * Admit only ordered, non-overlapping 32-bit object fields after the parent. */
+static int object_ivars(const struct view *v, uint32_t va, uint32_t start, uint32_t size) {
+    const unsigned char *p=at(v,objc_ivars,va,4);
+    if (!p || (va&3) || !word(p) || word(p)>16 || !at(v,objc_ivars,va,4+12*word(p))) return 0;
+    for (unsigned i=0;i<word(p);++i) {
+        const unsigned char *ivar=p+4+12*i;
+        const char *name=str(v,word(ivar)), *type=str(v,word(ivar+4));
+        uint32_t off=word(ivar+8);
+        if (!name || !*name || !type || *type!='@' || (off&3) || off<start || off>size || size-off<4) return 0;
+        if (type[1]) {
+            unsigned len=strlen(type);
+            if (len<4 || type[1]!='"' || type[len-1]!='"') return 0;
+            for (unsigned j=2;j<len-1;++j) {
+                char c=type[j];
+                if (!(c=='_' || (c>='a' && c<='z') || (c>='A' && c<='Z') || (c>='0' && c<='9'))) return 0;
+            }
+        }
+        start=off+4;
+    }
+    return 4+12*word(p);
+}
+
+static int layouts(const struct view *v, const struct row *rows, unsigned first, unsigned n) {
+    const struct arm_section *s=v->s[objc_ivars];
+    unsigned pending=0;
+    for (unsigned i=first;i<n;++i) pending+=rows[i].ivars!=0;
+    if (!s || !pending) return !s && !pending;
+    for (unsigned off=0;off<s->size;) {
+        uint32_t va=s->va+off;
+        if (!word(v->file+s->offset+off)) { off+=4; continue; } /* linker padding */
+        unsigned i=first;
+        while (i<n && rows[i].ivars!=va) ++i;
+        if (i==n) return 0;
+        const struct row *r=rows+i;
+        unsigned bytes=object_ivars(v,va,r->parent<0?4:rows[r->parent].size,r->size);
+        if (!bytes) return 0;
+        off+=bytes; --pending;
+    }
+    return !pending;
+}
+
 /* Trusted provider roots precede their children. Resolve names and instance sizes
  * from the very ARM class records that message dispatch will dereference. */
-static int provider_rows(const struct arm_objc1_provider *p, struct row *rows) {
-    if (p->count>provider_classes || p->size<record) return 0;
+static int provider_rows(const struct arm_objc1_provider *p, struct row *rows, unsigned first) {
+    if (p->count>provider_classes-first || p->size<record) return 0;
     for (unsigned i=0;i<p->count;++i) {
         uint32_t ca=p->class_va[i];
         if (ca-p->base>p->size-record) return 0;
@@ -55,19 +97,19 @@ static int provider_rows(const struct arm_objc1_provider *p, struct row *rows) {
         uint32_t ma=word(c), super=word(c+4), name=word(c+8)-p->base;
         if (ma-p->base>p->size-record || name>=p->size) return 0;
         const char *s=bounded_string(p->bytes+name,p->size-name);
-        if (!s || !*s || lookup(rows,i,s)>=0) return 0;
+        if (!s || !*s || lookup(rows,first+i,s)>=0) return 0;
         int parent=-1;
         if (super) {
-            for (unsigned j=0;j<i;++j) if (rows[j].cls==super) parent=j;
+            for (unsigned j=0;j<first+i;++j) if (rows[j].cls==super) parent=j;
             if (parent<0) return 0;
         }
-        rows[i]=(struct row){ca,ma,s,NULL,NULL,parent,word(c+20)};
+        rows[first+i]=(struct row){ca,ma,s,NULL,NULL,parent,word(c+20)};
     }
     return 1;
 }
 
 int arm_objc1_links(const unsigned char *file, const struct arm_image *a,
-                    const struct arm_objc1_provider *provider, struct arm_objc1_links *out) {
+                    const struct arm_objc1_provider *providers, unsigned count, struct arm_objc1_links *out) {
     struct view v={.file=file}; struct row rows[classes+provider_classes];
     memset(out,0,sizeof *out);
     int objc=0, unknown=0;
@@ -82,8 +124,12 @@ int arm_objc1_links(const unsigned char *file, const struct arm_image *a,
     if (!objc) return 1;
     const struct arm_section *cls=v.s[objc_class], *meta=v.s[objc_meta], *mods=v.s[objc_modules];
     if (!cls || !meta || !mods || cls->size%record || cls->size!=meta->size || cls->size/record>classes || mods->size%16) return 0;
-    if (provider && !provider_rows(provider,rows)) return 0;
-    unsigned first=provider?provider->count:0, n=first;
+    unsigned first=0;
+    for (unsigned j=0;j<count;++j) {
+        if (!provider_rows(providers+j,rows,first)) return 0;
+        first+=providers[j].count;
+    }
+    unsigned n=first;
     for (unsigned i=0;i<mods->size;i+=16) {
         const unsigned char *m=file+mods->offset+i;
         if (word(m)!=7 || word(m+4)!=16 || !str(&v,word(m+8))) return 0;
@@ -104,7 +150,7 @@ int arm_objc1_links(const unsigned char *file, const struct arm_image *a,
             if (!name || !*name || !mn || strcmp(name,mn) || !root || !*root || lookup(rows,n,name)>=0) return 0;
             const char *super=word(c+4)?str(&v,word(c+4)):NULL;
             if (word(mc+4)!=word(c+4) || (word(c+4) && (!super || !*super))) return 0;
-            rows[n++]=(struct row){ca,ma,name,super,root,-1,word(c+20)};
+            rows[n++]=(struct row){ca,ma,name,super,root,-1,word(c+20),word(c+24)};
         }
     }
     if (n==first || n-first!=cls->size/record) return 0;
@@ -113,7 +159,7 @@ int arm_objc1_links(const unsigned char *file, const struct arm_image *a,
         if (rows[i].parent<0) { out->owner=rows[i].name; out->missing=rows[i].super; return 0; }
     }
     // Report absent parents before other unsupported release metadata, never attach a substitute.
-    if (unknown) return 0;
+    if (unknown || !layouts(&v,rows,first,n)) return 0;
     const struct arm_section *info=v.s[objc_image_info];
     if (!info || info->size%8) return 0;
     for (unsigned i=0;i<info->size;i+=8) {
@@ -127,7 +173,7 @@ int arm_objc1_links(const unsigned char *file, const struct arm_image *a,
         for (int k=0;k<2;++k) {
             uint32_t va=k?r->meta:r->cls;
             const unsigned char *p=at(&v,k?objc_meta:objc_class,va,record);
-            if (word(p+12) || word(p+24) || word(p+32) || word(p+36) || word(p+40) || word(p+44) ||
+            if (word(p+12) || (k && word(p+24)) || word(p+32) || word(p+36) || word(p+40) || word(p+44) ||
                 !methods(&v,word(p+28),k?objc_cmeth:objc_imeth)) return 0;
             // Single attached method list, not an array. Dispatch follows super only after connection.
             if (!patch(out,va+16,word(p+16)|0x4000)) return 0;

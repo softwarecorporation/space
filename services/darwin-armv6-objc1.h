@@ -16,5 +16,5 @@ struct arm_objc1_links {
 };
 /* Input must be the exact bytes validated by arm_inspect. No mutation on inspection. */
 int arm_objc1_links(const unsigned char *file, const struct arm_image *plan,
-                    const struct arm_objc1_provider *provider, struct arm_objc1_links *out);
+                    const struct arm_objc1_provider *providers, unsigned count, struct arm_objc1_links *out);
 #endif
