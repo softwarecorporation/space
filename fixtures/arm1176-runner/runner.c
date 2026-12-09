@@ -47,6 +47,7 @@ static void deny(void) { puts("ARM memory denied"); exit(1); }
 static int contains(uint32_t a, unsigned n, uint32_t start, uint32_t size) {
     return n <= size && a >= start && a - start <= size - n;
 }
+#include "guest-heap.h"
 
 enum { rd = 1, wr = 2, ex = 4 };
 static unsigned char *span(uint32_t a, unsigned n, unsigned access) {
@@ -63,6 +64,7 @@ static unsigned char *span(uint32_t a, unsigned n, unsigned access) {
             return (unsigned char *)SPACE_WORK_PIXELS+(a-SPACE_ARM_WORK_PIXELS);
     }
     if (!process_image && access != ex && contains(a, n, data_base, page)) return data + (a - data_base);
+    if (process_image && access != ex && heap_contains(a,n)) return data + (a-heap_base);
     if (access != ex && contains(a, n, stack_base, page)) return stack + (a - stack_base);
     for (unsigned i = 0; i < count; ++i) {
         if ((regions[i].perm & access) && contains(a, n, regions[i].base, regions[i].length))
@@ -155,8 +157,8 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 #define LIVE(name,fn) {libsystem, name, VA_live_##fn, rd|ex, 0, NULL}
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
-       stdio_open, stdio_read, stdio_close };
-enum { stdio_base=0x18a000 };
+       stdio_open, stdio_read, stdio_close, malloc_fn, free_fn };
+enum { stdio_base=0x18a000, malloc_va=0x18b000, free_va=malloc_va+8 };
 enum { dispatch_base = ARM_DISPATCH_CODE, output_base = 0x187000 };
 enum { current_context=0x19c000 };
 enum { location_va=0x188000 };
@@ -187,6 +189,8 @@ static const struct arm_export exports[] = {
     [stdio_open] = {libsystem,"_fopen",stdio_base,rd|ex,sizeof syscall_stub,syscall_stub},
     [stdio_read] = {libsystem,"_fread",stdio_base+8,rd|ex,sizeof syscall_stub,syscall_stub},
     [stdio_close] = {libsystem,"_fclose",stdio_base+16,rd|ex,sizeof syscall_stub,syscall_stub},
+    [malloc_fn] = {libsystem,"_malloc",malloc_va,rd|ex,sizeof syscall_stub,syscall_stub},
+    [free_fn] = {libsystem,"_free",free_va,rd|ex,sizeof syscall_stub,syscall_stub},
     SEND(objc_msgSend), SEND(objc_msgSendSuper), SEND(objc_msgSend_stret), SEND(objc_msgSendSuper_stret),
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
     {coregraphics, "_CGRectContainsPoint", 0x186000, rd|ex, sizeof point_query, point_query},
@@ -456,6 +460,11 @@ static int linked_svc(uint32_t pc) {
         borrowed.value=0;
     } else if (contains(pc,4,stdio_base,3*sizeof syscall_stub) && (pc-stdio_base)%8==0) {
         cpu.r[0]=stream_call((pc-stdio_base)/8,cpu.r);
+    } else if (pc==malloc_va) {
+        cpu.r[0]=heap_alloc(cpu.r[0]);
+        if (!cpu.r[0]) write32(NULL,ARM_ERRNO,ENOMEM);
+    } else if (pc==free_va) {
+        if (!heap_release(cpu.r[0])) { puts("ARM invalid free"); exit(1); }
     } else if (pc==location_va) {
         /* AAPCS: CGPoint is returned indirectly; r1 is the borrowed event. */
         if (!borrowed.value || cpu.r[1]!=borrowed.value || !visible_generation || event_generation!=visible_generation ||
@@ -594,7 +603,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         needed[raw_exit] |= needed[normal_exit];
         needed[error_cell] |= needed[register_exit];
     }
-    needed[error_cell] |= needed[output_char];
+    needed[error_cell] |= needed[output_char] || needed[malloc_fn];
     unsigned libc_slots=needed[decimal]+needed[stdio_open]+needed[stdio_read]+needed[stdio_close];
     if (libc_slots) {
         region_limit+=libc_slots+!needed[error_cell]; /* Imported code plus one shared errno cell. */
