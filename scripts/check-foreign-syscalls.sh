@@ -1004,6 +1004,13 @@ sed -n '/^space> darwinrun times /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
   for _ in 1 2; do printf '%s\n' "space> $times_cmd" 'file times ok' 'darwin: process exit 0'; done
   echo 'space> halt')
 
+cp "$SPACE_DIR/fixtures/darwin-xattr/xattr.macho" "$chmod_bundle/Contents/MacOS/chmod"
+xattr_cmd='darwinrun xattr /Applications/Mode.app/Contents/Resources/Marker'
+run_linked xattr "$chmod_bundle" "$xattr_cmd\n$xattr_cmd\n" "$libsystem" --bundle-resource Marker
+sed -n '/^space> darwinrun xattr /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+  for _ in 1 2; do printf '%s\n' "space> $xattr_cmd" 'xattr ok' 'darwin: process exit 0'; done
+  echo 'space> halt')
+
 fts_bundle="$BUILD_DIR/Fts.app/Contents"
 mkdir -p "$fts_bundle/MacOS" "$fts_bundle/Resources/folder"
 cp "$SPACE_DIR/fixtures/darwin-fts/fts.macho" "$fts_bundle/MacOS/Probe"

@@ -59,6 +59,7 @@ dd hash_create_name, hash_create, hash_search_name, hash_search
 dd mutex_lock_name, mutex_lock, mutex_unlock_name, mutex_unlock
 dd fts_open_name, tree_open, fts_read_name, tree_read, fts_close_name, tree_close
 dd futimes_name, file_times, fstat_name, file_stat
+dd getxattr_name, file_getxattr, removexattr_name, file_removexattr
 exports_end:
 rune_name: db '__DefaultRuneLocale',0
 unwind_name: db '__dyld_find_unwind_sections',0
@@ -141,6 +142,8 @@ fts_read_name: db '_fts_read$INODE64',0
 fts_close_name: db '_fts_close$INODE64',0
 futimes_name: db '_futimes',0
 fstat_name: db '_fstat$INODE64',0
+getxattr_name: db '_getxattr',0
+removexattr_name: db '_removexattr',0
 
 ; Opaque ABI identities, not Objective-C classes with message dispatch.
 align 8, db 0
@@ -288,6 +291,13 @@ file_times:
     jmp file_call
 file_stat:
     mov eax,0x2000153           ; SYS_fstat64
+    jmp file_call
+file_getxattr:
+    mov r10,rcx                 ; C size argument -> BSD syscall argument 4
+    mov eax,0x20000ea           ; SYS_getxattr
+    jmp file_call
+file_removexattr:
+    mov eax,0x20000ee           ; SYS_removexattr
     jmp file_call
 bundle_path_at:
     mov eax,0x3000104
@@ -437,6 +447,10 @@ bounded_string_compare:
 ; Clear fractional significand bits without assuming SSE4.1 or changing the
 ; caller's rounding mode. Increment a negative magnitude before truncation.
 floor_double:
+    jmp floor_body
+
+section .text
+floor_body:
     movq rax,xmm0
     mov rcx,rax
     shr rcx,52
@@ -476,6 +490,7 @@ floor_double:
     addsd xmm0,xmm0             ; preserve infinities, quiet a signaling NaN
     ret
 
+section .provider
 pattern16:
     test rdx,rdx
     jz .done

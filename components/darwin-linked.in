@@ -713,6 +713,8 @@ fn darwin-app-trap(frame: Int) -> Int {
   if number == 0x2000000 + DARWIN-SYS-PIPE { rc = darwin-bundle-pipe(frame) }
   if number == 0x200008b { rc = darwin-bundle-futimes(a & 0xffffffff, b) }
   if number == 0x2000153 { rc = darwin-bundle-fstat64(a & 0xffffffff, b) }
+  if number == 0x20000ea { rc = darwin-bundle-xattr(a, b, load32(frame + 48), load32(frame + 40), 0) }
+  if number == 0x20000ee { rc = darwin-bundle-xattr(a, b, c & 0xffffffff, 0, 1) }
   if number == 0x2000000 + DARWIN-SYS-UNLINK { rc = darwin-bundle-unlink(a) }
   if number == 0x2000000 + DARWIN-SYS-CHMOD { rc = darwin-bundle-chmod(a, b & 65535) }
   if number == 0x2000000 + DARWIN-SYS-FCHOWN { rc = darwin-bundle-fchown(load32(frame + 8), load32(frame + 16), load32(frame + 24)) }
@@ -721,7 +723,7 @@ fn darwin-app-trap(frame: Int) -> Int {
   if number == 0x2000003 {
     let addr = b
     let n = c
-    if a != 0 { rc = darwin-bundle-read(a, addr, n) }
+    if a != 0 { rc = darwin-bundle-io(a, addr, n, 0) }
     else if cap-check(current-cap, root-realm, cap-serial()) == 0 { rc = -13 }
     else if n < 0 || n > 65536 { rc = -22 }
     else if n == 0 { rc = 0 }
@@ -736,7 +738,7 @@ fn darwin-app-trap(frame: Int) -> Int {
     let fd = a
     let addr = b
     let length = c
-    if fd != 1 && fd != 2 { rc = darwin-bundle-write(fd, addr, length) }
+    if fd != 1 && fd != 2 { rc = darwin-bundle-io(fd, addr, length, 1) }
     else if cap-check(current-cap, root-realm, cap-serial()) == 0 { rc = -13 }
     else if length < 0 || length > 65536 { rc = -22 }
     else {

@@ -1104,8 +1104,8 @@ AppKit getter on either its header or body page from the worker faults the
 activation. Removing either `MUI1` marker refuses the queue import before entry.
 
 In signed Spectacle 1.2 build 672, Sparkle now binds `_dispatch_get_global_queue`
-at its libSystem ordinal. Binding proceeds through `_futimes` and `_fwrite`,
-then stops before entry at `_getxattr`. No Spectacle window is established by this test.
+at its libSystem ordinal. Binding proceeds through `_getxattr` and `_ivar_getOffset`,
+then stops before entry at `_kCFAllocatorDefault`. No Spectacle window is established by this test.
 
 The [macOS SDK file-times client](../fixtures/darwin-file-times/) reads back
 both timestamps through `fstat` on a second descriptor. A scratch file keeps
@@ -1113,6 +1113,12 @@ its times after unlink while a descriptor still holds it. `futimes(fd, NULL)`
 samples Space's wall clock once for both fields; an invalid timeval pair leaves
 both unchanged. Sealed resources allow read-only `O_SYMLINK` opens on regular
 files, but reject timestamp changes with `EROFS`. Neither namespace has symlinks.
+
+Sparkle queries `com.apple.quarantine` with `getxattr`. The immutable package
+record has no extended-attribute metadata: a query returns `ENOTSUP`, and
+removal returns `EROFS`. Only a newly created scratch file is known to have
+no attributes (`ENOATTR`). The [xattr client](../fixtures/darwin-xattr/)
+checks size probes, reads, removal, bad names, and paths outside the package.
 
 Spectacle's executable also calls `dispatch_once`. The provider runs the
 block synchronously, then writes the SDK's completed token (`~0L`). Nested

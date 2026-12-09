@@ -8,6 +8,7 @@ import "../services/time.in"
 var darwin-bundle-first: Int = 0
 var darwin-bundle-end: Int = 0
 var darwin-bundle-query: Int = 0 // one bounded copy for this synchronous activation
+var darwin-bundle-query-tmp: Int = 0 // namespace of the last successful path copy
 var darwin-bundle-files: [Int] = [0, 0]
 var darwin-bundle-offsets: [Int] = [0, 0]
 var darwin-bundle-modes: [Int] = [0, 0]
@@ -69,34 +70,29 @@ fn darwin-bundle-prepare(rec: Int) -> Int {
   return 1
 }
 
-fn darwin-bundle-copy-path(pathva: Int) -> Int {
+fn darwin-bundle-copy-string(va: Int, limit: Int) -> Int {
   if darwin-bundle-query == 0 {
     if heap-end - heap-next < 1024 { return DARWIN-ENOMEM }
     darwin-bundle-query = alloc(1024)
   }
-  let pos = 0
-  while pos < 1024 {
-    let addr = pathva + pos
-    if (domain-page-flags(darwin-app-domain, addr) & 5) != 5 { return DARWIN-EFAULT }
-    let src = darwin-app-byte(addr)
-    if src == 0 { return DARWIN-EFAULT }
-    let chunk = min(4096 - (addr & 4095), 1024 - pos)
-    let i = 0
-    while i < chunk && load8(src + i) != 0 { i = i + 1 }
-    memcpy(darwin-bundle-query + pos, src, i)
-    pos = pos + i
-    if i != chunk { break }
-  }
-  if pos == 1024 { return DARWIN-ENAMETOOLONG }
+  let copied = darwin-bundle-copy(va, darwin-bundle-query, limit, 1)
+  for i in 0..copied { if load8(darwin-bundle-query + i) == 0 { return i } }
+  if copied == limit { return DARWIN-ENAMETOOLONG }
+  return DARWIN-EFAULT // no terminator in the readable prefix
+}
+
+fn darwin-bundle-copy-path(pathva: Int) -> Int {
+  let pos = darwin-bundle-copy-string(pathva, 1024)
   if pos == 0 { return DARWIN-ENOENT }
-  store8(darwin-bundle-query + pos, 0)
+  if pos > 0 { darwin-bundle-query-tmp = darwin-tmp-reserved(darwin-bundle-query, pos) }
   return pos
 }
 
 // A file row, 1 for a directory, 0 for a creatable missing child of /tmp,
 // or a negative errno. The path is the checked, activation-owned copy.
-fn darwin-bundle-lookup(pos: Int, tmp: Int) -> Int {
-  if tmp != 0 { return darwin-tmp-lookup(darwin-bundle-query, pos) }
+fn darwin-bundle-lookup(pos: Int) -> Int {
+  if pos < 0 { return pos }
+  if darwin-bundle-query-tmp != 0 { return darwin-tmp-lookup(darwin-bundle-query, pos) }
   if pos == 1 && load8(darwin-bundle-query) == 47 { return 1 }
   let entry = darwin-bundle-first
   while entry < darwin-bundle-end {
@@ -110,14 +106,48 @@ fn darwin-bundle-lookup(pos: Int, tmp: Int) -> Int {
   return DARWIN-ENOENT
 }
 
+fn darwin-bundle-existing(path: Int) -> Int {
+  let entry = darwin-bundle-lookup(darwin-bundle-copy-path(path))
+  if entry == 0 { return DARWIN-ENOENT }
+  return entry
+}
+
+fn darwin-bundle-xattr(path: Int, name: Int, options: Int, position: Int, remove: Int) -> Int {
+  if (options & 1) != options || position != 0 { return DARWIN-EINVAL } // 0 or XATTR_NOFOLLOW; no resource-fork offsets
+  let entry = darwin-bundle-existing(path)
+  if entry < 0 { return entry }
+  let n = darwin-bundle-copy-string(name, 128) // SDK XATTR_MAXNAMELEN + NUL
+  if n < 0 { return n }
+  if n == 0 { return DARWIN-EINVAL }
+  let i = 0
+  while i < n {
+    let lead = load8(darwin-bundle-query + i)
+    i = i + 1
+    if lead >= 128 {
+      if lead < 0xc2 || lead > 0xf4 { return DARWIN-EINVAL }
+      let first = load8(darwin-bundle-query + i) // at most the terminating NUL
+      if (lead == 0xe0 && first < 0xa0) || (lead == 0xed && first >= 0xa0) || (lead == 0xf0 && first < 0x90) || (lead == 0xf4 && first >= 0x90) { return DARWIN-EINVAL }
+      let count = 1
+      if lead >= 0xe0 { count = 2 }
+      if lead >= 0xf0 { count = 3 }
+      for j in 0..count {
+        if (load8(darwin-bundle-query + i) & 0xc0) != 0x80 { return DARWIN-EINVAL }
+        i = i + 1
+      }
+    }
+  }
+  if darwin-bundle-query-tmp == 0 || entry == 1 {
+    if remove != 0 { return -30 } // EROFS: sealed rows and synthetic directories
+    return -45 // ENOTSUP: SPBFILE1 does not carry xattr metadata
+  }
+  return -93 // ENOATTR: only newly created scratch files have a known empty namespace
+}
+
 fn darwin-bundle-access(pathva: Int, mode: Int) -> Int {
   if (mode & 7) != mode { return DARWIN-EINVAL }
-  let pos = darwin-bundle-copy-path(pathva)
-  if pos < 0 { return pos }
-  let tmp = darwin-tmp-reserved(darwin-bundle-query, pos)
-  let entry = darwin-bundle-lookup(pos, tmp)
+  let entry = darwin-bundle-existing(pathva)
   if entry < 0 { return entry }
-  if entry == 0 { return DARWIN-ENOENT }
+  let tmp = darwin-bundle-query-tmp
   if (mode & 2) != 0 && tmp == 0 { return -30 } // EROFS
   if (mode & 1) != 0 && entry != 1 { return DARWIN-EACCES } // only directories are searchable
   if tmp != 0 && entry != 1 && ((load64(entry) >> 6) & mode) != mode { return DARWIN-EACCES }
@@ -127,7 +157,7 @@ fn darwin-bundle-access(pathva: Int, mode: Int) -> Int {
 fn darwin-bundle-open(pathva: Int, flags: Int, permissions: Int) -> Int {
   let pos = darwin-bundle-copy-path(pathva)
   if pos < 0 { return pos }
-  let tmp = darwin-tmp-reserved(darwin-bundle-query, pos)
+  let tmp = darwin-bundle-query-tmp
   let mode = flags & 3
   let create = flags & 0x200
   let truncate = flags & 0x400
@@ -135,7 +165,7 @@ fn darwin-bundle-open(pathva: Int, flags: Int, permissions: Int) -> Int {
   if tmp == 0 && (flags & 0x60b) != 0 { return -30 } // EROFS
   // O_SYMLINK (0x200000) changes no lookup: neither namespace has symlinks.
   if (flags & 0x200e03) != flags || mode == 3 || (exclusive != 0 && create == 0) || (truncate != 0 && mode == 0) { return DARWIN-EINVAL }
-  let entry = darwin-bundle-lookup(pos, tmp)
+  let entry = darwin-bundle-lookup(pos)
   if entry < 0 { return entry }
   if entry == 1 { return -21 } // EISDIR: no directory descriptors
   if entry == 0 && create == 0 { return DARWIN-ENOENT }
@@ -162,13 +192,9 @@ fn darwin-bundle-open(pathva: Int, flags: Int, permissions: Int) -> Int {
 }
 
 fn darwin-bundle-chmod(pathva: Int, permissions: Int) -> Int {
-  let pos = darwin-bundle-copy-path(pathva)
-  if pos < 0 { return pos }
-  let tmp = darwin-tmp-reserved(darwin-bundle-query, pos)
-  let entry = darwin-bundle-lookup(pos, tmp)
+  let entry = darwin-bundle-existing(pathva)
   if entry < 0 { return entry }
-  if entry == 0 { return DARWIN-ENOENT }
-  if tmp == 0 { return -30 } // EROFS: includes bundle directories
+  if darwin-bundle-query-tmp == 0 { return -30 } // EROFS: includes bundle directories
   if entry == 1 { return -1 } // EPERM: /tmp itself is not guest-owned
   if (permissions & 0xe00) != 0 { return -45 } // ENOTSUP: set-id and sticky bits
   store64(entry, DARWIN-TMP-LINKED | (permissions & 0x1ff))
@@ -194,14 +220,10 @@ fn darwin-bundle-fchown(fd: Int, owner: Int, group: Int) -> Int {
 }
 
 fn darwin-bundle-unlink(pathva: Int) -> Int {
-  let pos = darwin-bundle-copy-path(pathva)
-  if pos < 0 { return pos }
-  let tmp = darwin-tmp-reserved(darwin-bundle-query, pos)
-  let entry = darwin-bundle-lookup(pos, tmp)
+  let entry = darwin-bundle-existing(pathva)
   if entry < 0 { return entry }
-  if tmp == 0 { return -30 }
+  if darwin-bundle-query-tmp == 0 { return -30 }
   if entry == 1 { return -21 }
-  if entry == 0 { return DARWIN-ENOENT }
   store64(entry, load64(entry) & 0x1ff) // drop the name, retain the held file's mode
   return 0
 }
@@ -290,36 +312,28 @@ fn darwin-bundle-path-at(index: Int, dest: Int, capacity: Int) -> Int {
   return 0
 }
 
-fn darwin-bundle-read(fd: Int, va: Int, n: Int) -> Int {
-  if fd >= DARWIN-PIPE-FD-BASE { return darwin-linked-pipe-io(fd, va, n, 0) }
+fn darwin-bundle-io(fd: Int, va: Int, n: Int, writing: Int) -> Int {
+  writing = writing & 1 // 0 reads, 1 writes; O_RDWR permits both
+  if fd >= DARWIN-PIPE-FD-BASE { return darwin-linked-pipe-io(fd, va, n, writing) }
   let entry = darwin-bundle-fd-entry(fd)
   if entry < 0 { return DARWIN-EBADF }
-  if darwin-bundle-modes[fd - 3] == 1 { return DARWIN-EBADF }
-  if n < 0 || n > 65536 { return DARWIN-EINVAL }
-  let offset = darwin-bundle-offsets[fd - 3]
-  let size = load32(entry + 12)
-  if offset >= size { return 0 }
-  let copied = darwin-bundle-copy(va, entry + 16 + load32(entry + 8) + offset, min(n, size - offset), 0)
-  if copied < 0 { return copied }
-  darwin-bundle-offsets[fd - 3] = offset + copied
-  return copied
-}
-
-fn darwin-bundle-write(fd: Int, va: Int, n: Int) -> Int {
-  if fd >= DARWIN-PIPE-FD-BASE { return darwin-linked-pipe-io(fd, va, n, 1) }
-  let entry = darwin-bundle-fd-entry(fd)
-  if entry < 0 { return DARWIN-EBADF }
-  if darwin-bundle-modes[fd - 3] == 0 { return DARWIN-EBADF }
+  if darwin-bundle-modes[fd - 3] == 1 - writing { return DARWIN-EBADF }
   if n < 0 || n > 65536 { return DARWIN-EINVAL }
   if n == 0 { return 0 }
   let offset = darwin-bundle-offsets[fd - 3]
-  if offset >= DARWIN-TMP-CAPACITY { return DARWIN-ENOSPC }
-  let data = entry + 16 + load32(entry + 8)
-  let copied = darwin-bundle-copy(va, data + offset, min(n, DARWIN-TMP-CAPACITY - offset), 1)
-  if copied < 0 { return copied }
   let size = load32(entry + 12)
-  if offset > size { memset(data + size, 0, offset - size) }
-  store32(entry + 12, max(size, offset + copied))
+  let limit = size
+  if writing != 0 {
+    limit = DARWIN-TMP-CAPACITY
+    if offset >= limit { return DARWIN-ENOSPC }
+  } else if offset >= limit { return 0 }
+  let data = entry + 16 + load32(entry + 8)
+  let copied = darwin-bundle-copy(va, data + offset, min(n, limit - offset), writing)
+  if copied < 0 { return copied }
+  if writing != 0 {
+    if offset > size { memset(data + size, 0, offset - size) }
+    store32(entry + 12, max(size, offset + copied))
+  }
   darwin-bundle-offsets[fd - 3] = offset + copied
   return copied
 }
