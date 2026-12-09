@@ -322,7 +322,7 @@ def main():
         if args.legacy_crt:
             # Compare the executed public object fragments, not private app code embedded in the fixture.
             crt = (out/'crt1.text').read_bytes()
-            for lo, hi in [(0,0x1c),(0x44,0xd8),(0x180,0x194),(0x1bc,0x224)]:
+            for lo, hi in [(0,0x1c),(0x44,0x120),(0x180,0x194),(0x1bc,0x224)]:
                 assert crt[lo:hi] == release[0x1310+lo:0x1310+hi]
         cases.append(('Sudoku', release, 'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
                       'ARM resolved 69/108 references; first unsupported 60ec __cthread_init_routine from /usr/lib/libSystem.B.dylib\n'+unsupported))

@@ -12,7 +12,7 @@ root = here.parents[1]
 p = argparse.ArgumentParser(description=__doc__)
 for name in ('iphone-sdk', 'kernel', 'libsystem', 'translator', 'build-dir'):
     p.add_argument('--'+name, type=Path, required=True)
-p.add_argument('--legacy-crt', type=Path, help='include the pinned public CRT through its Mach hook call site')
+p.add_argument('--legacy-crt', type=Path, help='exercise the Mach and cthread hook callers in the pinned public CRT')
 a = p.parse_args()
 out = a.build_dir.resolve()
 out.mkdir(parents=True, exist_ok=True)
@@ -58,3 +58,23 @@ if a.legacy_crt:
               'ARM resolved 1/2 references; first unsupported 2004 _mach_init_routine from /usr/lib/libSystem.B.dylib\n'
               'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')
     boot(out/'hook.bin',[('darwinrun crt',denial)],out/'hook.log')
+
+    for case, value, result in [
+            ('null', '0', 'ARM interpreted _exit\ndarwin: process exit 80'),
+            ('callback', '0x1000+count_callback-image', 'ARM interpreted _exit\ndarwin: process exit 81'),
+            ('nx', '0x7000', 'ARM memory denied\ndarwin: process exit 1'),
+            ('import', '0', 'ARM resolved 1/2 references; first unsupported 2004 __cthread_init_routine '
+                            'from /usr/lib/libSystem.B.dylib\nARM unsupported dynamic bindings; no entry\n'
+                            'darwin: process exit 2')]:
+        imported = case == 'import'
+        run('clang-19','-target','armv6-none-eabi','-DHISTORICAL_CRT',f'-DCTHREAD_PROBE={value}',
+            *(['-DCTHREAD_IMPORT'] if imported else []),'-c',here/'crt-common.S','-o','cthread.o')
+        run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','cthread.o','-o','cthread.macho')
+        image = (out/'cthread.macho').read_bytes()
+        off = 28 + struct.unpack_from('<I',image,20)[0]
+        assert image[off+0x44:off+0x120] == (out/'crt1.text').read_bytes()[0x44:0x120]
+        run(sys.executable,root/'scripts/pack-sci-image.py',a.kernel.resolve(),out/'cthread.bin',
+            f'20:{out}/cthread.macho',f'21:{a.libsystem.resolve()}',f'45:{a.translator.resolve()}')
+        count = 2 if imported else 1
+        header = f'ARMv6 entry {off+0x1000:x} segments 5 dylibs 1 imports {count} indirect {count} relocations 0\n'
+        boot(out/'cthread.bin', [('darwinrun cthread',header+result)], out/f'cthread-{case}.log')

@@ -2,7 +2,7 @@
 .arm
 .text
 #include "macho-macros.inc"
-#ifdef HISTORICAL_MACH_HOOK
+#if defined(HISTORICAL_MACH_HOOK) || defined(CTHREAD_IMPORT)
 .set imports,2
 #else
 .set imports,1
@@ -38,15 +38,27 @@ entry:
     .incbin "crt1.text",0,0x1c
     .space 0x44-(.-entry)
     .incbin "crt1.text",0x44,0x94
+#ifdef CTHREAD_PROBE
+    .incbin "crt1.text",0xd8,0x48  // original Mach and cthread calls, in order
+    b hook_count
+#else
 #ifdef HISTORICAL_MACH_HOOK
     .incbin "crt1.text",0xd8,0x24  // both cell loads, null test and conditional blx
 #endif
     b published
+#endif
     .space 0x180-(.-entry)
     .incbin "crt1.text",0x180,0x14
     .long 0x7000,0x7004,0x7008,0x7010,0x700c
 #ifdef HISTORICAL_MACH_HOOK
     .long 0x2004                    // crt1.o's VANILLA relocation at 0x1a8
+#elif defined(CTHREAD_PROBE)
+    .long 0x1000+local_mach_slot-image
+#ifdef CTHREAD_IMPORT
+    .long 0x2004                    // actual non-lazy import; refuse before entry
+#else
+    .long 0x1000+local_cthread_slot-image
+#endif
 #endif
     .space 0x1bc-(.-entry)
     .incbin "crt1.text",0x1bc,0x68
@@ -77,6 +89,26 @@ published:
     ldr pc,[ip]
 observe:
 .incbin "crt-common.text"
+#ifdef CTHREAD_PROBE
+// Test-owned data, not libSystem exports. Stop just before the keymgr call.
+hook_count:
+    mov r1,#0x7000
+    ldr r0,[r1,#16]
+    add r0,r0,#80
+    mov ip,#0x2000
+    ldr pc,[ip]
+count_callback:
+    mov r1,#0x7000
+    ldr r0,[r1,#16]
+    add r0,r0,#1
+    str r0,[r1,#16]
+    mov r0,#97                     // not the caller's exit status
+    bx lr
+local_mach_slot: .long 0x1000+null_cell-image
+null_cell: .long 0
+local_cthread_slot: .long 0x1000+test_cell-image
+test_cell: .long CTHREAD_PROBE
+#endif
 text_end:
 .org 4096
 .zero 4*imports
@@ -94,13 +126,13 @@ definition prog_name,0x700c
 .long exit_name-strings
 .byte 1,0,0,1
 .long 0
-#ifdef HISTORICAL_MACH_HOOK
-.long mach_hook-strings
+#if defined(HISTORICAL_MACH_HOOK) || defined(CTHREAD_IMPORT)
+.long import_hook-strings
 .byte 1,0,0,1
 .long 0
 #endif
 indirect: .long 4
-#ifdef HISTORICAL_MACH_HOOK
+#if defined(HISTORICAL_MACH_HOOK) || defined(CTHREAD_IMPORT)
 .long 5
 #endif
 strings: .byte 0
@@ -110,6 +142,8 @@ env_name: .asciz "_environ"
 prog_name: .asciz "___progname"
 exit_name: .asciz "__exit"
 #ifdef HISTORICAL_MACH_HOOK
-mach_hook: .asciz "_mach_init_routine"
+import_hook: .asciz "_mach_init_routine"
+#elif defined(CTHREAD_IMPORT)
+import_hook: .asciz "__cthread_init_routine"
 #endif
 end:
