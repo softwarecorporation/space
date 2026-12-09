@@ -20,3 +20,8 @@
 /* Independent main-context display metadata grant: (byte count 16, writable
  * address) -> 0 and four little-endian signed i32 logical values x,y,w,h. */
 #define SPACE_OUTPUT_WORK_AREA 0x3000114L
+
+/* Translated ARM bounded loan only. SHOW(0, pointer to four logical i32)
+ * attaches the exact backing and returns its generation. KEY(1, generation)
+ * and HIDE(2, generation) require the live focused attachment. No seat. */
+#define SPACE_SURFACE_WINDOW 0x3000115L

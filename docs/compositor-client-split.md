@@ -214,9 +214,9 @@ The [x86-64 query](../protocol/darwin-surface-loan.h) takes RAX=`0x3000114`, RDI
 
 `darwinrun --surface client ...` and `darwinrun --modal client ...` request
 distinct loans **from the shell**; neither switch is passed in guest argv. The
-[activation](../components/darwin-linked.in) requires a root caller, a native
-x86-64 guest, realm memory/display rights and an empty, idle compositor. The
-modal also requires realm input authority, a ready PS/2 mouse and an output
+[activation](../components/darwin-linked.in) requires a root caller, realm
+memory/display rights and an empty, idle compositor. The modal requires a native
+x86-64 guest, realm input authority, a ready PS/2 mouse and an output
 large enough for the window. Neither serial access nor guessing a generation
 grants presentation or input. The guest cannot select a backing, endpoint,
 recipient, placement or physical address.
@@ -231,6 +231,19 @@ writes the pixels; only the supervisor owns and resolves the physical frame
 list. Both loans additionally map one ring page at `0x62001000`. All mappings
 are initially zeroed, guest RW/NX. Last-page padding is private to the loan
 and never scanned out. Surface 0/pool 0 are pre-attached at byte offset zero.
+
+**Translated ARM window.** `--surface` maps the bounded loan into the x86-64
+translator, not the ARM bus. It does not create visible chrome at startup.
+The main-context operation `0x3000115` can attach the backing only at its
+actual content rectangle `(101,128,64,16)` on the current origin-zero, 1:1
+output. An exact match returns its generation; the translator then sends SPDP
+DAMAGE and COMMIT through the same ring as a native client. The initial pixels
+are zero. There is no ARM drawing API or input loan. Key and hide require
+the live generation and focused surface. Hide closes the compositor record
+and repaints; a later show reattaches the same backing. The translator reserves
+the loan for that receiver until deallocation, even while hidden. Activation
+exit or fault unmaps the pages. A full-work-area `UIWindow` can exist as a
+guest object, but this backing cannot present it; no crop or stretch is implied.
 
 **Guest ABI.** Execute x86-64 `syscall` with the number in RAX, argument in
 RDI. Success clears carry and returns the value in RAX. Errors set carry and

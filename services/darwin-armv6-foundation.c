@@ -43,7 +43,7 @@ static id retain(id self, const char *cmd) {
     ++*refs;
     return self;
 }
-static id dealloc(id self, const char *cmd) {
+id foundation_dealloc(id self, const char *cmd) {
     S->slot[index_of(self)].refs=0;
     self->isa=0;
     return 0;
@@ -78,13 +78,13 @@ static id drain(id self, const char *cmd) {
         if (S->depth!=frame+1 || S->count>entries) __builtin_trap();
     }
     --S->depth;
-    return dealloc(self,cmd);
+    return foundation_dealloc(self,cmd);
 }
 static id invalid(id self, const char *cmd) { __builtin_trap(); }
 
 LIST(class_methods,2,METHOD("class","#",identity),METHOD("alloc","@",alloc));
 LIST(object_methods,6,METHOD("init","@",identity),METHOD("class","#",instance_class),
-     METHOD("retain","@",retain),METHOD("release","v",release),METHOD("dealloc","v",dealloc),
+     METHOD("retain","@",retain),METHOD("release","v",release),METHOD("dealloc","v",foundation_dealloc),
      METHOD("autorelease","@",autorelease));
 LIST(pool_methods,5,METHOD("init","@",push),METHOD("drain","v",drain),METHOD("release","v",drain),
      METHOD("retain","@",invalid),METHOD("autorelease","@",invalid));

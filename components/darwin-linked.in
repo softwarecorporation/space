@@ -74,6 +74,8 @@ var darwin-seat-cap: Int = -1
 var darwin-surface-live: Int = 0
 var darwin-surface-generation: Int = 0
 var darwin-surface-damaged: Int = 0
+var darwin-window-loan: Int = 0 // deferred compositor attachment; bounded ARM loan only
+var darwin-window-visible: Int = 0
 // Separate from the surface endpoint. The supervisor retains the capability;
 // only the main context of the bound activation may read its 16-byte snapshot.
 var darwin-output-rect: Int = 0
@@ -752,6 +754,7 @@ fn darwin-app-trap(frame: Int) -> Int {
     rc = darwin-surface-call(number, a)
   }
   if number == 0x3000114 { rc = darwin-output-query(a, b) }
+  if number == 0x3000115 { rc = darwin-window-call(a, b) }
   if number == 0x3000113 {
     rc = -13
     if domain-user-context() == 0 { rc = system-alert-play() }
@@ -909,13 +912,38 @@ fn darwin-surface-close() -> void {
   if darwin-surface-live == 0 || (caller != 0 && caller != darwin-app-domain) { return }
   darwin-surface-live = 0
   store64(darwin-surface-endpoint, 0)
-  comp-win-close(0)
-  comp-render()
+  if darwin-window-loan == 0 || darwin-window-visible != 0 { comp-win-close(0); comp-render() }
+  darwin-window-visible = 0; darwin-window-loan = 0
   let base = DARWIN-SURFACE-VA
   if darwin-surface-count != 1 { base = DARWIN-MODAL-VA }
   darwin-release-pages(1, darwin-surface-pages + 8, base, darwin-surface-count)
   darwin-release-pages(1, darwin-surface-pages, DARWIN-SURFACE-VA + 4096, 1)
   darwin-surface-count = 0
+}
+
+// A pre-SDK window may attach only to the one granted pixel backing, never to
+// a window chosen by the client. Hide removes its chrome and keyboard focus.
+fn darwin-window-call(op: Int, arg: Int) -> Int {
+  if darwin-window-loan == 0 || darwin-surface-live == 0 || domain-get-current() != darwin-app-domain || domain-user-context() != 0 { return -13 }
+  if cap-check(darwin-surface-cap, darwin-surface-endpoint, cap-display() | cap-memory()) == 0 { return -13 }
+  if comp-running != 0 || comp-launcher-open != 0 || comp-count != darwin-window-visible { return -13 }
+  if op == 0 {
+    let r = darwin-app-plan + DARWIN-LI-PLAN-SIZE
+    if darwin-bundle-copy(arg, r, 16, 1) != 16 { return DARWIN-EFAULT }
+    // No resampler: positive, integral 1:1 content in the loan's actual place.
+    if out-transform != OUT-TRANSFORM-NORMAL || out-scale-num != out-scale-den || !out-work-area-ready() { return -22 }
+    if load32(r) != out-origin-x + 100 + COMP-BORDER-W || load32(r + 4) != out-origin-y + 100 + COMP-TITLE-BAR-H || load32(r + 8) != comp-surface-width || load32(r + 12) != comp-surface-height { return -22 }
+    if darwin-window-visible == 0 {
+      if comp-win-create("", 100, 100, comp-surface-width + 2, comp-surface-height + 1) != 0 { return -13 }
+      comp-win-set-role(0, COMP-ROLE-SURFACE); darwin-window-visible = 1
+    }
+    if !comp-surface-focused() { return -13 }
+    return darwin-surface-generation
+  }
+  if arg != darwin-surface-generation || darwin-window-visible == 0 || !comp-surface-focused() { return -13 }
+  if op == 1 { comp-win-focus(0); return 0 }
+  if op == 2 { comp-win-close(0); comp-render(); darwin-window-visible = 0; darwin-surface-damaged = 0; return 0 }
+  return -22
 }
 
 var darwin-seat-position: Int = -1
@@ -1175,7 +1203,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   let start = darwin-library-va[idx] + load32(load64(darwin-provider-rows + idx * 16) + 8)
   if darwin-launch-pid == 0x7fffffff { darwin-launch-pid = 0 }
   darwin-launch-pid = darwin-launch-pid + 1
-  if (surface || modal) && source == 0 && fb-ready != 0 && comp-count == 0 && comp-launcher-open == 0 && comp-running == 0 && darwin-surface-generation < 9223372036854775807 {
+  if (surface || (modal && source == 0)) && fb-ready != 0 && comp-count == 0 && comp-launcher-open == 0 && comp-running == 0 && darwin-surface-generation < 9223372036854775807 {
     let rights = cap-display() | cap-memory()
     let fits = fb-width >= 100 + DARWIN-MODAL-W + 2 * COMP-BORDER-W && fb-height >= 100 + COMP-TITLE-BAR-H + DARWIN-MODAL-H + COMP-BORDER-W + COMP-TASKBAR-H
     if (realm-grants & rights) == rights && (modal == 0 || ((realm-grants & cap-input()) != 0 && mouse-ready != 0 && fits)) {
@@ -1207,8 +1235,10 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
         darwin-surface-generation = darwin-surface-generation + 1
         // Activation metadata outside the fixed eight-word ring, not authority.
         store64(ring + 4088, darwin-surface-generation)
-        comp-win-create("", 100, 100, comp-surface-width + 2, comp-surface-height + 1)
-        comp-win-set-role(0, COMP-ROLE-SURFACE)
+        if source != 0 { darwin-window-loan = 1 } else {
+          comp-win-create("", 100, 100, comp-surface-width + 2, comp-surface-height + 1)
+          comp-win-set-role(0, COMP-ROLE-SURFACE)
+        }
         darwin-surface-damaged = 0
         darwin-surface-live = 1
       } else {

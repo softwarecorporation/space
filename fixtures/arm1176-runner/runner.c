@@ -113,7 +113,7 @@ static const unsigned char dispatch[] = {
 _Static_assert(sizeof foundation_code<=page && sizeof foundation_ro<=page, "ARM Foundation mapping bounds");
 _Static_assert(sizeof uikit_code<=page && sizeof uikit_ro<=page, "ARM UIKit mapping bounds");
 static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool};
-static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view,VA_uikit_hardware};
+static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view,VA_uikit_hardware,VA_uikit_window};
 static const struct arm_objc1_provider class_providers[]={
     {foundation_ro,ARM_FOUNDATION_RO,sizeof foundation_ro,class_vas,sizeof class_vas/sizeof class_vas[0]},
     {uikit_ro,ARM_UIKIT_RO,sizeof uikit_ro,uikit_vas,sizeof uikit_vas/sizeof uikit_vas[0]}
@@ -190,6 +190,46 @@ static uint32_t mach_rpc(const uint32_t *r) {
     return 0;
 }
 
+/* A single synchronous activation can lend its backing to one live UIWindow.
+ * Neither the loan generation nor its host mappings are ARM pointers. */
+static uint32_t window_owner;
+static long visible_generation;
+static long submit_window(long gen,unsigned opcode,unsigned arg) {
+    volatile unsigned long *ring=(void *)SPACE_LOAN_RING;
+    unsigned long tail=ring[1];
+    if ((tail!=0 && tail!=4) || ring[0]!=tail) return -EINVAL;
+    ring[4+tail]=5; ring[5+tail]=opcode; ring[6+tail]=0; ring[7+tail]=arg;
+    ring[1]=tail^4;
+    return linked_call(SPACE_SURFACE_SUBMIT,gen,NULL);
+}
+static long window_action(uint32_t self,unsigned op,uint32_t va) {
+    if (op==3 && self!=window_owner) return 0; /* dealloc of an unattached instance */
+    if (!self || (window_owner && window_owner!=self)) return -EACCES;
+    if (op==0) {
+        float rect[4]; int32_t logical[4];
+        memcpy(rect,span(va,sizeof rect,rd),sizeof rect);
+        for (unsigned i=0;i<4;++i) {
+            if (!(rect[i]>=-2147483648.f && rect[i]<2147483648.f)) return -EINVAL;
+            logical[i]=(int32_t)rect[i];
+            if ((float)logical[i]!=rect[i]) return -EINVAL;
+        }
+        long gen=linked_call(SPACE_SURFACE_WINDOW,0,logical);
+        if (gen<=0) return gen;
+        window_owner=self; visible_generation=gen;
+        // Initial content is the zeroed 64x16 backing, not a UIKit drawing.
+        long rc=submit_window(gen,2,(64u<<16)|16u);
+        return rc ? rc : submit_window(gen,3,0);
+    }
+    if (op>3 || window_owner!=self) return -EACCES;
+    if (visible_generation) {
+        long rc=linked_call(SPACE_SURFACE_WINDOW,op==1 ? 1 : 2,(void *)visible_generation);
+        if (rc) return rc;
+        if (op!=1) visible_generation=0;
+    } else if (op!=3) return -EACCES;
+    if (op==3) window_owner=0;
+    return 0;
+}
+
 static int linked_svc(uint32_t pc) {
     uint32_t saved = cpu.spsr[ARM_BANK_SVC];
     uint32_t trap = 0u-cpu.r[12];
@@ -213,6 +253,9 @@ static int linked_svc(uint32_t pc) {
         if (rc) { puts(rc == -EACCES ? "ARM display metadata denied" : "ARM display metadata unavailable"); exit(1); }
         for (unsigned i=0;i<4;++i) rect[i]=(float)logical[i];
         memcpy(out,rect,sizeof rect);
+    } else if (uikit_mapped && pc==VA_uikit_window_action) {
+        long rc=window_action(cpu.r[0],cpu.r[1],cpu.r[2]);
+        if (rc) { puts(rc==-EINVAL ? "ARM window geometry unsupported" : "ARM window presentation denied"); exit(1); }
     } else if (pc == VA_mach_message_svc && trap == 31) cpu.r[0] = mach_rpc(cpu.r);
     else return 0;
     arm_set_mode(&cpu,ARM_MODE_USR);

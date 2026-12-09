@@ -1,4 +1,4 @@
-/* ARM ObjC1 object layout, not a launch service. No seat, window or event source. */
+/* ARM ObjC1 object layout and bounded window adapter. No event source. */
 #include "darwin-armv6-objc1-record.h"
 
 struct application { const struct cls *isa; unsigned flags, orientation; };
@@ -52,3 +52,33 @@ __attribute__((naked)) struct rect uikit_work_area(id self,const char *cmd) {
 LIST(hardware_methods,1,METHOD("fullScreenApplicationContentRect",RECT,uikit_work_area));
 static const struct cls hardware_meta={&foundation_meta,&foundation_meta,"UIHardware",0,0x4002,48,0,&hardware_methods};
 const struct cls uikit_hardware={&hardware_meta,&foundation_object,"UIHardware",0,0x4001,sizeof(id)};
+
+struct window {
+    struct view view;
+    id gs_window; float level; id context, mouse_down, mouse_entered, responder, render_info, finger_info;
+    unsigned flags;
+};
+_Static_assert(sizeof(struct window)==64, "pre-SDK UIWindow : UIView");
+/* No fake GSWindow or layer. Geometry lives outside the fragile instance;
+ * only the translator knows which live receiver, if any, owns the loan. */
+__attribute__((naked)) void uikit_window_action(id self,unsigned op,const struct rect *r) {
+    __asm__("svc #0x80\n bx lr");
+}
+static void front(id self,const char *cmd,id sender) {
+    struct rect r=frame(self,cmd);
+    uikit_window_action(self,0,&r);
+}
+static void key(id self,const char *cmd,id sender) { uikit_window_action(self,1,0); }
+static void hidden(id self,const char *cmd,signed char value) {
+    if (value) uikit_window_action(self,2,0); else front(self,cmd,0);
+}
+extern id foundation_dealloc(id,const char *);
+static id window_dealloc(id self,const char *cmd) {
+    uikit_window_action(self,3,0);
+    return foundation_dealloc(self,cmd);
+}
+LIST(window_methods,5,{"initWithContentRect:","@24@0:4" RECT "8",(imp)init_frame},
+     {"orderFront:","v12@0:4@8",(imp)front},{"makeKey:","v12@0:4@8",(imp)key},
+     {"_setHidden:","v12@0:4c8",(imp)hidden},METHOD("dealloc","v",window_dealloc));
+static const struct cls window_meta={&foundation_meta,&view_meta,"UIWindow",0,0x4002,48};
+const struct cls uikit_window={&window_meta,&uikit_view,"UIWindow",0,0x4001,sizeof(struct window),0,&window_methods};
