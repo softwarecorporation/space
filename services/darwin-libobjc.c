@@ -278,6 +278,8 @@ typedef struct Class {
     void *cache[2];
     const ClassRO *ro;
 } Class;
+#include "darwin-objc-image-classes.inc"
+
 typedef struct { _Atomic(uintptr_t) key; Class *meta; } PairSlot;
 #define PAIR_SLOTS ((PairSlot *)0x50172f80UL)
 enum { pair_limit = 8 };

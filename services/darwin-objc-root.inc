@@ -4,6 +4,7 @@
 extern root_alloc, root_retain, root_release, root_dealloc, dealloc_sel
 global instance_method
 
+section .text
 root_signature:
     push rbx
     mov rsi,rdx
@@ -22,6 +23,7 @@ root_signature:
     pop rbx
     ret
 
+section .provider
 ; Guest C ABI: const char *method_types(Class first, SEL selector). Borrow the
 ; winning method's validated type string without sending any messages.
 method_types:

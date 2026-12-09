@@ -286,6 +286,12 @@ subset admits writable image storage, a guest stack, and existing counted
 instances of the same class. The [SDK client](../fixtures/darwin-construct-instance/)
 checks the returned address, constructor order, ivars and adjacent canaries.
 
+`objc_copyClassNamesForImage` returns the static Objective-C class names from
+the executable or its bundled framework, selected by the image's absolute path.
+The caller frees the pointer array; the names remain in the guest image. The
+[two-image client](../fixtures/darwin-image-classes/) verifies that classes
+from the other image, provider classes and runtime-created classes stay out.
+
 `class_addMethod` adds up to six methods per launch across registered or pending classes
 and metaclasses. It can override an inherited method but returns `NO` for a
 method the target already owns, including a category method. The same lookup
@@ -1137,9 +1143,10 @@ support shared, writable, fixed-address or anonymous mappings, or whole pages
 beyond EOF. Closing the descriptor leaves the mapping live; unmapping or exit
 returns the frames. An [SDK guest](../fixtures/darwin-file-map/) reads across a
 page boundary, then in separate launches faults on write and after unmap.
-The signed framework resolves `_objc_allocateClassPair` and `_objc_constructInstance`
-at its libobjc ordinal. The next missing import is `_objc_copyClassNamesForImage`.
-The loader stops before guest entry; these bindings do not establish a Spectacle window.
+The signed framework resolves `_objc_allocateClassPair`, `_objc_constructInstance`
+and `_objc_copyClassNamesForImage` at its libobjc ordinal. The next missing import
+is `_objc_destroyWeak`. The loader stops before guest entry; these bindings do
+not establish a Spectacle window.
 
 The [macOS SDK file-times client](../fixtures/darwin-file-times/) reads back
 both timestamps through `fstat` on a second descriptor. A scratch file keeps

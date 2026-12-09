@@ -21,6 +21,7 @@ dd super_name-$$, msg_send_super2-$$, get_name-$$, pair_lookup_entry-$$
 dd lookup_name-$$, pair_lookup_entry-$$
 dd allocate_pair_name-$$, allocate_pair_entry-$$, register_pair_name-$$, register_pair_entry-$$
 dd construct_name-$$, construct_entry-$$
+dd image_classes_name-$$, image_classes_entry-$$
 dd root_export-$$, root_class-$$, root_meta_export-$$, root_meta-$$
 dd alloc_export-$$, objc_alloc-$$
 dd object_class_name-$$, object_class-$$, superclass_name-$$, superclass-$$
@@ -890,6 +891,9 @@ register_pair_entry: jmp guest_register_pair
 extern guest_construct_instance
 construct_name: db '_objc_constructInstance',0
 construct_entry: jmp guest_construct_instance
+extern guest_copy_image_classes
+image_classes_name: db '_objc_copyClassNamesForImage',0
+image_classes_entry: jmp guest_copy_image_classes
 pair_lookup_entry: jmp guest_lookup_class
 public_meta_entry: jmp public_meta
 public_name_entry: jmp public_name
