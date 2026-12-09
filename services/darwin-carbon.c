@@ -1,6 +1,8 @@
 /* Process-local Carbon events for the x86_64 Darwin guest.
  * Only the default allocator is supported. The loader supplies a fresh RW/NX
  * page per launch; an EventRef is an opaque identity, not a storage pointer. */
+#include "darwin-libsystem-lookup.h"
+
 typedef unsigned OSType;
 typedef unsigned long ByteCount;
 typedef int OSStatus;
@@ -9,8 +11,23 @@ _Static_assert(sizeof(OSType) == 4 && sizeof(OSStatus) == 4 &&
                sizeof(ByteCount) == 8 && sizeof(EventRef) == 8, "Darwin LP64 ABI");
 
 enum { EVENT_COUNT = 8, PARAM_COUNT = 4, PAYLOAD_BYTES = 96 };
-enum { paramErr = -50, memFullErr = -108, errAECoercionFail = -1700,
+enum { unimpErr = -4, paramErr = -50, memFullErr = -108, errAECoercionFail = -1700,
        eventParameterNotFoundErr = -9870, typeWildCard = 0x2a2a2a2a };
+
+/* CarbonEvents.h enumerates the Keyboard preferences pane, not application
+ * commands or EventRefs. No system-wide Keyboard settings service is bound
+ * into this guest. Space's native seat shortcuts are not Darwin settings. */
+typedef const struct __CFArray *CFArrayRef;
+OSStatus CopySymbolicHotKeys(CFArrayRef *out)
+{
+    if (!out) return paramErr;
+    *out = NULL;
+    if (!(*(const uint32_t *)0x4ffffff8 & (1u << 7))) return unimpErr;
+    CFArrayRef (*create)(const void *, const void **, long, const void *) = CF(CFArrayCreate);
+    if (!create) return unimpErr;
+    *out = create(NULL, NULL, 0, NULL);
+    return *out ? 0 : memFullErr;
+}
 
 struct parameter {
     OSType name, type;

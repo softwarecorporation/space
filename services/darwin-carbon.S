@@ -18,6 +18,7 @@ label_\name:
     export GetEventKind
     export SetEventParameter
     export GetEventParameter
+    export CopySymbolicHotKeys
 exports_end:
-    .ascii "EVT1"   /* Synchronized event pool and parameter access. */
+    .ascii "EVT2"   /* EVT1 events plus a CF-owned shortcut snapshot. */
 .section .note.GNU-stack,"",@progbits

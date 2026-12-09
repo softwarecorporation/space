@@ -2249,13 +2249,19 @@ run_linked carbon "$SPACE_DIR/fixtures/darwin-carbon-event/event.macho" 'darwinr
 [ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
 echo 'PASS: macOS client creates, reads, replaces and releases process-local Carbon event values'
 
+symbolic="$SPACE_DIR/fixtures/darwin-carbon-event/symbolic.macho"
+run_linked carbon-symbolic "$symbolic" 'darwinrun symbolic\ndarwinrun symbolic\n' \
+  "$libsystem" "29:$BUILD_DIR/corefoundation.bin" "30:$BUILD_DIR/carbon.bin"
+symbolic_ok=('space> darwinrun symbolic' 'Carbon symbolic hot keys: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun symbolic$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${symbolic_ok[@]}" "${symbolic_ok[@]}" 'space> halt')
+
 carbon_worker="$SPACE_DIR/fixtures/darwin-carbon-event/worker-event.macho"
 run_linked carbon-worker "$carbon_worker" 'darwinrun event\ndarwinrun event\n' "$libsystem" "30:$BUILD_DIR/carbon.bin"
 sed -n '/^space> darwinrun event$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
   for _ in 1 2; do printf '%s\n' 'space> darwinrun event' 'Carbon worker event: PASS' 'darwin: process exit 0'; done
   echo 'space> halt')
 cp "$BUILD_DIR/carbon.bin" "$BUILD_DIR/carbon-main-only.bin"
-dd if=/dev/zero of="$BUILD_DIR/carbon-main-only.bin" bs=1 seek=72 count=4 conv=notrunc status=none
+dd if=/dev/zero of="$BUILD_DIR/carbon-main-only.bin" bs=1 seek=80 count=4 conv=notrunc status=none
 run_linked carbon-worker-legacy "$carbon_worker" 'darwinrun event\n' "$libsystem" "30:$BUILD_DIR/carbon-main-only.bin"
 sed -n '/^space> darwinrun event$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'space> darwinrun event' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')

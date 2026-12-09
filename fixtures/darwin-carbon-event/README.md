@@ -60,3 +60,45 @@ commands, and every undefined symbol:
 work=.amp/in/orb-backup/apple-cli
 bash fixtures/darwin-carbon-event/rebuild-worker-event.sh "$work/apple-sdks/MacOSX10.12.sdk" "$work/worker-event"
 ```
+
+## System-wide symbolic shortcuts
+
+The macOS 10.12 SDK's `HIToolbox.framework/Headers/CarbonEvents.h` defines
+`CopySymbolicHotKeys` as the contents of the Keyboard preferences pane, not
+customized application command keys. Each configured shortcut contributes a
+dictionary with a virtual keycode, modifiers and an enabled flag; the caller
+owns the array. An empty array means there are **no configured entries**, not
+merely that no shortcuts are enabled.
+
+Space exposes no such Keyboard settings service to Darwin. The Carbon event
+pool contains process-local events, not registrations. Guest CFPreferences
+stages only Boolean and data values for the current activation and has no
+system settings backend. The native shell owns its shortcuts; even the
+[Darwin modal seat loan](../../docs/compositor-client-split.md#cpl3-darwin-loans-bounded-pixels-or-a-focused-modal)
+delivers only focused input, not the shell's bindings. The query therefore
+returns a new, empty CFArray via the selected guest CoreFoundation. It makes
+no input request, even when a caller holds no seat grant.
+
+[`symbolic.macho`](symbolic.macho) keeps a private hot-key event live during
+enumeration, checks the result's CF type and count, then takes a second
+retain. With the remaining CF slots occupied by CFData, dropping one retain
+must leave the result readable and a new copy must return `memFullErr` and
+clear the output. Dropping the last retain must permit 512 subsequent
+copy/release pairs without releasing any CFData. A NULL output returns
+`paramErr`. If the selected CF constructor is unavailable, the guest returns
+`unimpErr` with a NULL result instead of inventing an object.
+
+```bash
+work=.amp/in/orb-backup/apple-cli
+bash fixtures/darwin-carbon-event/rebuild-symbolic.sh "$work/apple-sdks/MacOSX10.12.sdk" "$work/carbon-symbolic"
+```
+
+The rebuild checks identical bytes and each binding: CoreFoundation is
+ordinal 1, Carbon ordinal 2, and libSystem ordinal 3. Package the executable
+as kind 20, libSystem as 21, CoreFoundation as 29 and Carbon as 30. Run
+`darwinrun symbolic` twice; each run must print `Carbon symbolic hot keys: PASS`
+and exit 0. For the dependency control, change only the `_CFArrayCreate`
+export name in a copy of provider 29 (the client doesn't import it directly).
+`darwinrun symbolic no-constructor` must then print
+`Carbon symbolic hot keys: no CF constructor` and exit 0. Neither case opens
+a window or delivers a keystroke to the application.
