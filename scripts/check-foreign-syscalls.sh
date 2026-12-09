@@ -1201,6 +1201,16 @@ run_linked cpu-sysctl "$SPACE_DIR/fixtures/darwin-sysctl-cpu/cpu.macho" 'darwinr
 cpu_ok=('space> darwinrun cpu' 'sysctl: x86/arch1, 64-bit, SSE/SSE2, one CPU; sizes, refusal and canaries OK' 'darwin: process exit 0')
 sed -n '/^space> darwinrun cpu$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${cpu_ok[@]}" "${cpu_ok[@]}" 'space> halt')
 
+volume_bundle="$BUILD_DIR/Stats.app"
+mkdir -p "$volume_bundle/Contents/"{MacOS,Resources}
+cp "$SPACE_DIR/fixtures/darwin-statfs/statfs.macho" "$volume_bundle/Contents/MacOS/Stats"
+printf '%s\n' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Stats</string></dict></plist>' > "$volume_bundle/Contents/Info.plist"
+printf '12345' > "$volume_bundle/Contents/Resources/Volume"
+volume_cmd='darwinrun volume /Applications/Stats.app/Contents/Resources/Volume'
+run_linked statfs "$volume_bundle" "$volume_cmd\n$volume_cmd\n" "$libsystem" --bundle-resource Volume
+volume_ok=("space> $volume_cmd" 'statfs64: sealed bytes, scratch capacity and pinned rows' 'darwin: process exit 0')
+sed -n '/^space> darwinrun volume /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${volume_ok[@]}" "${volume_ok[@]}" 'space> halt')
+
 cp "$SPACE_DIR/fixtures/darwin-file-manager/file-manager.macho" "$bundle/Contents/MacOS/Reader"
 for selected in Data Omitted; do
   expected=data; other=omitted

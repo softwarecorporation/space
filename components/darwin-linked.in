@@ -705,6 +705,7 @@ fn darwin-app-trap(frame: Int) -> Int {
     rc = darwin-surface-call(number, a)
   }
   if number == 0x3000104 { rc = darwin-bundle-path-at(a, b, c) }
+  if number == 0x3000105 { rc = darwin-bundle-volume(a, b) }
   if number == 0x3000103 && darwin-arm-source != 0 {
     let size = load64(darwin-arm-source + 16)
     rc = -22

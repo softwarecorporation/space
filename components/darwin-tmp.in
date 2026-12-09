@@ -36,6 +36,10 @@ fn darwin-tmp-lookup(path: Int, n: Int) -> Int {
   return 0
 }
 
+fn darwin-tmp-allocatable(row: Int) -> Bool {
+  return (load64(row) & DARWIN-TMP-LINKED) == 0 && darwin-bundle-files[0] != row && darwin-bundle-files[1] != row
+}
+
 fn darwin-tmp-create(path: Int, n: Int, permissions: Int) -> Int {
   if darwin-tmp-rows == 0 {
     let bytes = DARWIN-TMP-COUNT * DARWIN-TMP-ROW
@@ -45,7 +49,7 @@ fn darwin-tmp-create(path: Int, n: Int, permissions: Int) -> Int {
   }
   for i in 0..DARWIN-TMP-COUNT {
     let row = darwin-tmp-rows + i * DARWIN-TMP-ROW
-    if (load64(row) & DARWIN-TMP-LINKED) == 0 && darwin-bundle-files[0] != row && darwin-bundle-files[1] != row {
+    if darwin-tmp-allocatable(row) {
       store64(row, DARWIN-TMP-LINKED | (permissions & 0x1ff))
       store32(row + 8, n + 1)
       store32(row + 12, 0)

@@ -112,6 +112,31 @@ fn darwin-bundle-existing(path: Int) -> Int {
   return entry
 }
 
+// Private volume query for the x86_64 INODE64 veneer. An even result encodes
+// the immutable payload bytes (not their record headers/names). An odd result encodes scratch
+// capacity, total rows, and allocatable rows in bits 24+, 16..23, and 8..15.
+fn darwin-bundle-volume(path: Int, out: Int) -> Int {
+  let entry = darwin-bundle-existing(path)
+  if entry < 0 { return entry }
+  if !mach-linked-writable(out, 2168) { return DARWIN-EFAULT }
+  if darwin-bundle-query-tmp == 0 {
+    let row = darwin-bundle-first
+    let bytes = 0
+    while row < darwin-bundle-end {
+      bytes = bytes + load32(row + 12)
+      row = darwin-bundle-next(row)
+    }
+    return bytes << 1
+  }
+  let free = DARWIN-TMP-COUNT
+  if darwin-tmp-rows != 0 {
+    for i in 0..DARWIN-TMP-COUNT {
+      if !darwin-tmp-allocatable(darwin-tmp-rows + i * DARWIN-TMP-ROW) { free = free - 1 }
+    }
+  }
+  return (DARWIN-TMP-CAPACITY << 24) | (DARWIN-TMP-COUNT << 16) | (free << 8) | 1
+}
+
 fn darwin-bundle-xattr(path: Int, name: Int, options: Int, position: Int, remove: Int) -> Int {
   if (options & 1) != options || position != 0 { return DARWIN-EINVAL } // 0 or XATTR_NOFOLLOW; no resource-fork offsets
   let entry = darwin-bundle-existing(path)

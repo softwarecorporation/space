@@ -823,6 +823,11 @@ directories without allocating a descriptor; it cannot list directories,
 execute file contents or authorize a write. The record is neither a guest
 mapping nor a VFS mount.
 
+The linked Darwin `statfs` adapter reports the sealed namespace as read-only,
+counting selected payload bytes and distinct guest files and directories. On
+`/tmp`, one allocation block is one file slot. An unlinked but open file
+continues to occupy its slot. Neither query returns host volume information.
+
 `-[NSBundle pathForResource:ofType:]` looks up exact, top-level names under
 the main macOS bundle's `Contents/Resources`. It derives the directory from
 the loader's executable path, not `argv[0]`, and checks existence through

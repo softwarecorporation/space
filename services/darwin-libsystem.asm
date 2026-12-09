@@ -7,6 +7,7 @@ extern guest_fopen,guest_fread,guest_ferror,guest_feof,guest_fclose
 extern guest_fwrite,guest_fputc,guest_fileno,guest_fseek,guest_ftell,guest_fprintf
 extern guest_init_diagnostics,guest_perror,guest_warn,guest_warnx
 extern guest_mkstemp
+extern guest_statfs
 extern guest_fts_open,guest_fts_read,guest_fts_close
 extern guest_strtoull,guest_find_unwind_sections,guest_register_add_image,guest_sprintf_chk
 extern guest_sysctlbyname
@@ -17,7 +18,7 @@ extern provider_image_size
 global global_block_class,stack_block_class,heap_block_class,copy,fill,fatal,errno_slot
 global main_queue,global_queue,current_context,worker_wake,worker_park
 global file_open,file_read,file_write,file_close,file_seek,string_compare
-global bundle_path_at
+global bundle_path_at,bundle_volume
 global stderr_initial,length
 db 'SPDYLIB1'
 dd start, (exports_end-exports)/8
@@ -68,6 +69,7 @@ dd getxattr_name, file_getxattr, removexattr_name, file_removexattr
 dd mmap_name, file_map, munmap_name, file_unmap
 dd perror_name, print_error, warn_name, warning, warnx_name, warning_text
 dd readlink_name, file_readlink
+dd statfs_name, file_statfs
 exports_end:
 rune_name: db '__DefaultRuneLocale',0
 unwind_name: db '__dyld_find_unwind_sections',0
@@ -160,6 +162,7 @@ perror_name: db '_perror',0
 warn_name: db '_warn',0
 warnx_name: db '_warnx',0
 readlink_name: db '_readlink',0
+statfs_name: db '_statfs$INODE64',0
 
 ; Opaque ABI identities, not Objective-C classes with message dispatch.
 align 8, db 0
@@ -311,6 +314,7 @@ file_write:
     mov eax,0x2000004
     jmp file_call
 file_readlink: jmp readlink_body
+file_statfs: jmp guest_statfs
 file_unlink:
     mov eax,0x200000a
     jmp file_call
@@ -554,6 +558,13 @@ floor_body:
 
 section .provider
 pattern16:
+    jmp pattern16_body
+
+section .text
+bundle_volume:
+    mov eax,0x3000105
+    jmp file_call
+pattern16_body:
     test rdx,rdx
     jz .done
     movdqu xmm0,[rsi]
@@ -576,6 +587,7 @@ pattern16:
 .done:
     ret
 
+section .provider
 ; There are no signals. The opaque SDK jmp_buf stays
 ; entirely in user space, as do the restored stack and continuation.
 save_context:

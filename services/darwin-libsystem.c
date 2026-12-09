@@ -339,6 +339,57 @@ extern int file_open(const char *, int, int), file_close(int);
 extern intptr_t file_read(int, void *, size_t);
 extern int64_t file_seek(int fd, int64_t offset, int whence);
 extern long bundle_path_at(unsigned index, char *path, size_t capacity);
+extern long bundle_volume(const char *path, void *out);
+
+struct guest_volume {
+    uint32_t bsize, iosize;
+    uint64_t blocks, bfree, bavail, files, ffree;
+    uint8_t identity[16];
+    uint32_t flags;
+    uint8_t rest[2100];
+};
+_Static_assert(sizeof(struct guest_volume) == 2168 && offsetof(struct guest_volume, flags) == 64,
+               "Darwin x86_64 INODE64 statfs");
+
+int guest_statfs(const char *path, struct guest_volume *out)
+{
+    long snapshot = bundle_volume(path, out); /* checks path and the whole output range */
+    if (snapshot < 0) return -1;
+    uint64_t files = 1, blocks, free = 0; /* root exists even with no selected rows */
+    uint32_t bsize = 1, flags = 0;
+    if (snapshot & 1) {
+        bsize = snapshot >> 24;
+        blocks = (snapshot >> 16) & 255;
+        free = (snapshot >> 8) & 255;
+        files += blocks; /* each scratch row reserves a full data block */
+    } else {
+        char row[1024], prior[1024];
+        blocks = snapshot >> 1;
+        flags = 1; /* MNT_RDONLY */
+        for (unsigned i = 0;; ++i) {
+            long n = bundle_path_at(i, row, sizeof row);
+            if (n < 0) return -1;
+            if (!n) break;
+            ++files;
+            /* Count each inferred directory once, independent of row order. */
+            long shared = 1;
+            for (unsigned j = 0; j < i; ++j) {
+                if (bundle_path_at(j, prior, sizeof prior) < 0) return -1;
+                long k = 1;
+                while (row[k] == prior[k]) ++k; /* distinct canonical names */
+                if (k > shared) shared = k;
+            }
+            for (long k = shared; k < n; ++k) files += row[k] == '/';
+        }
+    }
+    fill(out, 0, sizeof *out); /* no host mount name, filesystem ID or I/O hint */
+    out->bsize = bsize;
+    out->blocks = blocks;
+    out->bfree = out->bavail = out->ffree = free;
+    out->files = files;
+    out->flags = flags;
+    return 0;
+}
 
 /* macOS 10.12 x86_64 INODE64 layouts. SPBFILE1 has regular-file data and
  * absolute names, not the source Mac's metadata. Report guest read/search

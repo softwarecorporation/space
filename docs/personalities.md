@@ -1198,8 +1198,11 @@ The loader accepts the absent weak `_objc_readClassPair` at preflight and
 continues through `_objc_retainBlock`, `_object_getIndexedIvars`, `_object_getIvar`
 and `_object_setIvar`. Sparkle also resolves `_open`, `_perror`,
 `_protocol_getMethodDescription`, `_protocol_getName` and both mutex calls.
-It binds `_readlink`, `_removexattr` and `_sel_getUid` before stopping at
-libSystem's `_statfs$INODE64`, still before guest entry.
+Its `_statfs$INODE64` query reads the selected bundle's read-only mount flag.
+The [SDK volume client](../fixtures/darwin-statfs/statfs.c) checks sealed byte
+counts and writable scratch capacity, including an unlinked file held open.
+Space completes the signed framework's binds before starting Spectacle's own
+import checks. Framework binding alone executes no application code.
 
 Sparkle's weak lazy import of `property_copyAttributeList` resolves to guest
 libobjc. The [SDK client](../fixtures/darwin-property-attributes/) reads flags,
