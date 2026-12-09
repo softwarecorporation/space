@@ -1090,7 +1090,8 @@ int literal_get_cstring(const struct literal *s, const void *sel, uint8_t *buf,
 static const void *cache_wide_locked(const struct literal *s)
 {
     struct entry { const struct literal *key; size_t span; uint8_t bytes[]; };
-    for (size_t pos = 0; 4096 - pos > sizeof(struct entry);) {
+    /* The first double is the guest's writable CF framework version. */
+    for (size_t pos = sizeof(double); 4096 - pos > sizeof(struct entry);) {
         struct entry *e = (struct entry *)(0x60011000ul + pos);
         if (!e->key) {
             size_t n = encode(s, e->bytes, 4096 - pos - sizeof(*e));

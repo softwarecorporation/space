@@ -1,3 +1,4 @@
+#include <CoreFoundation/CFBundle.h>
 #include <CoreFoundation/CFData.h>
 #include <CoreFoundation/CFNumber.h>
 #include <CoreFoundation/CFPreferences.h>
@@ -43,6 +44,15 @@ static int check_strings(void) {
         memcmp(copy, expected, sizeof copy)) return 17;
     if (CFStringGetCString(unicode, copy, sizeof copy - 1, kCFStringEncodingUTF8)) return 18;
     if (strcmp(ascii, "enabled") || strcmp(utf8, "enabled")) return 19;
+
+    CFStringRef keys[] = {kCFBundleIdentifierKey, kCFBundleNameKey, kCFBundleVersionKey};
+    const char *names[] = {"CFBundleIdentifier", "CFBundleName", "CFBundleVersion"};
+    for (size_t i = 0; i < 3; i++) {
+        char buf[32];
+        if (CFRetain(keys[i]) != keys[i]) return 20;
+        CFRelease(keys[i]);
+        if (!CFStringGetCString(keys[i], buf, sizeof buf, kCFStringEncodingUTF8) || strcmp(buf, names[i])) return 21;
+    }
     return 0;
 }
 
@@ -60,6 +70,10 @@ int main(int argc, char **argv) {
         return 12;
     }
     if (argc != 1) return 64;
+    /* The 10.12 SDK declares a writable double. Its value is private to this launch. */
+    if (kCFCoreFoundationVersionNumber != 1348.28) return 22;
+    kCFCoreFoundationVersionNumber = 1211;
+    if (*(volatile double *)&kCFCoreFoundationVersionNumber != 1211) return 23;
     if (CFPreferencesCopyAppValue(key, app) || CFPreferencesCopyAppValue(key, other) ||
         CFPreferencesCopyAppValue(detail, app)) return 1;
 
@@ -71,7 +85,7 @@ int main(int argc, char **argv) {
     if (!boolean_is(key, app, kCFBooleanFalse) || !boolean_is(key, other, kCFBooleanTrue)) return 3;
 
     UInt8 byte = 0xa5;
-    CFDataRef source = CFDataCreate(NULL, &byte, 1);
+    CFDataRef source = CFDataCreate(kCFAllocatorDefault, &byte, 1);
     if (!source) return 4;
     set(detail, source, app);
     CFRelease(source);

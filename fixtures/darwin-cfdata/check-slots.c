@@ -117,7 +117,9 @@ static void check_cache(void) {
     assert(!pthread_create(&a, NULL, convert, NULL) && !pthread_create(&b, NULL, convert, (void *)1));
     for (unsigned round = 0; round < 256; ++round) {
         memset(cache, 0, 4096); /* independent cold activation, both readers parked */
+        *(double *)cache = 1348.28;
         sync_threads(); sync_threads();
+        assert(*(double *)cache == 1348.28);
         assert(converted[0] && converted[1] && converted[0] != converted[1]);
         for (unsigned i = 0; i < 2; ++i) {
             const unsigned char *p = converted[i];

@@ -29,8 +29,13 @@ def load(path, base, limit):
     assert magic == b"SPDYLIB1" and version == 0 and end <= 4096
     exports = {}
     for name, target in struct.iter_unpack("<II", image[16:end]):
-        assert end <= name < 4096 and end <= target < 4096
-        exports[image[name:image.index(b"\0", name, 4096)].decode()] = base + target
+        assert end <= name < 4096
+        symbol = image[name:image.index(b"\0", name, 4096)].decode()
+        if base == 0x500d0000 and symbol == "_kCFCoreFoundationVersionNumber":
+            target -= 0x10000  # initializer; this host harness does not launch an app
+            assert target % 8 == 0 and end <= target <= 4096 - 8
+        assert end <= target < 4096
+        exports[symbol] = base + target
     assert len(exports) == count
     return exports
 

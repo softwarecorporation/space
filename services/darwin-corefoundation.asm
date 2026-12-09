@@ -78,6 +78,9 @@ dd error_create_name-$$, error_create_stub-$$, error_code_name-$$, error_code_st
 dd error_domain_name-$$, error_domain_stub-$$, error_type_name-$$, error_type-$$
 dd osstatus_name-$$, osstatus_ref-$$
 dd number_get_name-$$, number_get_stub-$$
+dd allocator_name-$$, allocator_ref-$$
+dd identifier_name-$$, identifier_ref-$$, bundle_name-$$, bundle_ref-$$, version_name-$$, version_ref-$$
+dd cf_version_name-$$, 0x10000 + cf_version_initial-$$
 exports_end:
 cf_alias_name: db '_kCFURLIsAliasFileKey',0
 cf_directory_name: db '_kCFURLIsDirectoryKey',0
@@ -111,18 +114,35 @@ user_name: db '_kCFPreferencesCurrentUser',0
 user_end:
 host_name: db '_kCFPreferencesAnyHost',0
 host_end:
+allocator_name: db '_kCFAllocatorDefault',0
+identifier_name: db '_kCFBundleIdentifierKey',0
+bundle_name: db '_kCFBundleNameKey',0
+version_name: db '_kCFBundleVersionKey',0
 
 align 8, db 0
 user_ref: dq user_string
 host_ref: dq host_string
 alias_ref: dq alias_string
 directory_ref: dq directory_string
+allocator_ref: dq 0                ; NULL selects CF's default allocator
+identifier_ref: dq identifier_string
+bundle_ref: dq bundle_string
+version_ref: dq version_string
+section .rodata
+align 8, db 0
 user_string: dq literal_class, 0x7c8, user_name+1, user_end-user_name-2
 host_string: dq literal_class, 0x7c8, host_name+1, host_end-host_name-2
 alias_string: dq literal_class, 0x7c8, alias_name+1, alias_end-alias_name-2
 directory_string: dq literal_class, 0x7c8, directory_name+1, directory_end-directory_name-2
+identifier_string: dq literal_class, 0x7c8, identifier_text, 18
+bundle_string: dq literal_class, 0x7c8, bundle_text, 12
+version_string: dq literal_class, 0x7c8, version_text, 15
 immortal_strings_end:
+identifier_text: db 'CFBundleIdentifier',0
+bundle_text: db 'CFBundleName',0
+version_text: db 'CFBundleVersion',0
 
+section .provider
 prefs_set_scoped:
     jmp prefs_set_body
 ; Keep the existing entry points fixed. Only the name-resolved OSStatus
@@ -152,9 +172,12 @@ prefs_sync:
 align 8, db 0
 true_ref: dq bool_true
 false_ref: dq bool_false
+section .rodata
+align 8, db 0
 bool_true: dq number_class
 bool_false: dq number_class
 
+section .provider
 bool_type:
     mov eax,0x43464231              ; process-local CFBoolean type ID
     ret
@@ -360,7 +383,6 @@ dictionary_type:
     ret
 data_len:
     jmp get_data_length
-times 16-($-data_len) db 0          ; preserve following exported entry offsets
 array_count:
     call cf_slot_tag
     cmp eax,CF_ARRAY_TYPE_ID
@@ -509,12 +531,17 @@ times 0x918-($-$$) db 0            ; original NSData export names and following 
 data_export: db '_OBJC_CLASS_$_'
 data_name: db 'NSData',0
 data_meta_export: db '_OBJC_METACLASS_$_NSData',0
+cf_version_name: db '_kCFCoreFoundationVersionNumber',0
+align 8, db 0
+cf_version_initial: dq 1348.28      ; CoreFoundation.tbd current-version in the 10.12 SDK
+section .rodata
 bytes_sel: db 'bytes',0
 bytes_type: db 'r^v16@0:8',0
 data_sel: db 'data',0
 alloc_sel: db 'alloc',0
 with_bytes_sel: db 'dataWithBytes:length:',0
 with_bytes_type: db '@32@0:8r^v16Q24',0
+section .provider
 empty_data:
     xor edx,edx
     xor ecx,ecx
@@ -523,6 +550,7 @@ copied_data:
     mov rdx,rcx
     jmp new_data                ; inherited factories preserve the receiver class
 
+times 0x998-($-$$) db 0            ; keep the published NSDate class address
 align 8, db 0
 date_class: dq date_meta, DARWIN_ROOT_CLASS, 0, 0, date_ro
 date_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, date_meta_ro

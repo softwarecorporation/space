@@ -1104,8 +1104,14 @@ AppKit getter on either its header or body page from the worker faults the
 activation. Removing either `MUI1` marker refuses the queue import before entry.
 
 In signed Spectacle 1.2 build 672, Sparkle now binds `_dispatch_get_global_queue`
-at its libSystem ordinal. Binding proceeds through `_getxattr` and `_ivar_getOffset`,
-then stops before entry at `_kCFAllocatorDefault`. No Spectacle window is established by this test.
+at its libSystem ordinal. Its CoreFoundation imports include the default allocator,
+bundle identifier, name and version keys, and the framework version number. Both
+release images link against CoreFoundation 1348.28 and compare the number to
+1212 in their ARC compatibility code. Space reports the 10.12 SDK profile's
+1348.28; this does not imply full framework coverage. The [SDK client](../fixtures/darwin-preferences/)
+reads all three key strings, changes the version double, and sees the original on
+relaunch. The signed Sparkle bind now stops before entry at `_kUTTypeApplication`
+from CoreServices. No Spectacle window is established by this test.
 
 The [macOS SDK file-times client](../fixtures/darwin-file-times/) reads back
 both timestamps through `fstat` on a second descriptor. A scratch file keeps

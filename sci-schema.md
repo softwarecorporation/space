@@ -572,7 +572,8 @@ the singleton at offset 0, its delegate at 8, or the two u32 cursors at 16
 and 20. Ordinary objects grow up from 32; Foundation's 16-byte name strings
 grow down from 4096. Zero means the initial cursor on either side; neither
 allocator may cross the other. The personality clears the page on return. Apart from this
-slot, libSystem's stderr initializer, stack guard and immutable locale, out-of-header-page export targets do not resolve.
+slot, CoreFoundation's version initializer, and libSystem's stderr initializer, stack guard
+and immutable locale, out-of-header-page export targets do not resolve.
 AppKit's four trailing pointer slots start at `0xfe0`. In order, they point
 to immutable NSStrings for the workspace will-power-off notification, recycle
 operation, did-become-active notification and will-terminate notification.
@@ -684,7 +685,7 @@ one retain on its value. An entry is not a CF object. Removal frees the slot;
 activation teardown clears all entries without writing to a host store.
 Carbon owns a separate RW/NX page at `0x5000a000` for guest-created event
 values. It is cleared on return and grants no access to Space input events.
-Only kind 21's `___stderrp` can encode a target of `0x10000 + offset`, where
+Kind 21's `___stderrp` encodes a target of `0x10000 + offset`, where
 `offset` addresses an aligned 32-byte initializer after the export directory
 in the header page. Its first u64 must be `0x6000ff08`. Before entry the
 binder copies those bytes to `0x6000ff00` and binds **that slot**, not the
@@ -759,8 +760,13 @@ aligned allocations, including copied C Blocks. The personality clears the
 heap with the stack on teardown and before entry. Allocation does not extend
 the address space or grant access to any host object.
 
-The next private RW/NX page (`0x60011000`) holds CoreFoundation's converted
-UTF-8 representations of immutable `__cfstring` literals. It is allocated
+The next private RW/NX page (`0x60011000`) belongs to CoreFoundation. Kind 29's
+`_kCFCoreFoundationVersionNumber` uses `0x10000 + offset` for an aligned eight-byte
+initializer wholly inside the header after its export directory. The binder copies
+the double into the first eight bytes of this private page and binds the guest address.
+The current provider reports 1348.28, the framework version in its macOS 10.12 SDK
+profile. Its converted UTF-8 representations of immutable `__cfstring` literals
+start at byte eight; older providers without this export use byte zero. The page is allocated
 and cleared with the heap. CoreFoundation returns pointers into this page;
 guest code may use them until this activation ends. The literal objects and
 their original code units remain in the Mach-O's own segments. Kind 29's
