@@ -528,7 +528,7 @@ fn shell(port: Int) -> void {
         serial-write-cstr(port, "  component data mapping is not user RW NX")
         serial-nl(port)
       }
-      let kernel-flags = domain-page-flags(permission-domain, 0x200000)
+      let kernel-flags = domain-page-flags(permission-domain, boot-code-end)
       if kernel-flags != 0 {
         ok = 0
         serial-write-cstr(port, "  kernel globals are mapped in the guest tree")

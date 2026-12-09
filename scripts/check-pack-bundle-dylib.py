@@ -251,7 +251,11 @@ class BundleDylib(unittest.TestCase):
         kernel = bytearray(self.kernel.read_bytes().ljust(1536 * 1024, b'\0'))
         self.kernel.write_bytes(kernel)
         self.pack(reject='invalid kernel data boundary')
-        struct.pack_into('<QQ', kernel, 0x1040, 0x200000, len(kernel) - 0x100000)
+        for base, size in ((0x1ff000, 8), (0x211001, 8), (0x211000, len(kernel) - 0x111000 + 1)):
+            struct.pack_into('<QQ', kernel, 0x1040, base, size)
+            self.kernel.write_bytes(kernel)
+            self.pack(reject='invalid kernel data boundary')
+        struct.pack_into('<QQ', kernel, 0x1040, 0x211000, len(kernel) - 0x111000)
         self.kernel.write_bytes(kernel)
         self.assertEqual(self.pack()[34], self.dylib.read_bytes())
         boot = (self.root / 'boot').read_bytes()

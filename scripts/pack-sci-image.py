@@ -374,7 +374,7 @@ if extended:
     if len(out) < 0x1050:
         raise SystemExit('missing kernel data boundary')
     data, size = struct.unpack_from('<2Q', out, 0x1040)
-    if data != 0x200000 or not 0 < size <= IMAGE_BASE + len(out) - data:
+    if data < 0x200000 or data % 4096 or not 0 < size <= min(1 << 32, IMAGE_BASE + len(out)) - data:
         raise SystemExit('invalid kernel data boundary')
 entries = []
 path_record = None

@@ -123,6 +123,12 @@ image and records its absolute virtual address in the boot header field
 NUL-terminated name string block. A symbol's absolute address is
 `KERNEL-CODE-BASE + code offset`.
 
+Boot layout requirement: when code and exports outgrow the legacy 2 MiB
+writable-data address, the boot emitter must place initialized data on the
+next free 4 KiB boundary. The addresses in native code and in the boot
+header (`[64..72]` address, `[72..80]` byte length) must agree. Smaller
+images keep their existing layout. This concerns boot images only.
+
 At boot `dyn-register-kernel-exports` reads header field `[40..48]` and
 registers every kernel symbol into the same registry the library loader
 uses. The loader reserves the boot kernel's export count plus 1024 entries

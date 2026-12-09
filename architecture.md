@@ -232,7 +232,8 @@ Domains are separate page-table trees. Two regimes exist today:
   `domain_create()`) still run at CPL0 inside a copy of the kernel's four
   page directories — the trampoline's 4 GiB identity map (`P|W|PS`, no NX).
   Extra SCI image/heap/shared mappings are additive. A kernel-linked
-  component can still `load64(0x200000)` (kernel globals) and reach MMIO.
+  component can still read kernel globals at the writable-data address
+  in the boot header and reach MMIO.
 - **SCI guests** (`sci-load`, `sci-load-file`) use
   `domain_create_user()`: an empty PML4 with only trampoline, IDT, TSS RSP0
   stack, and exclusive `U=1` 4 KiB image/stub/stack pages — no identity

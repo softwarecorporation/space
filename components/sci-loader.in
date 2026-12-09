@@ -491,9 +491,9 @@ fn dyn-register-kernel-exports(port: Int) -> Int {
     serial-nl(port)
     return -1
   }
-  if table < KERNEL-CODE-BASE || table > 0x200000 - 8 { return -1 }
+  if table < KERNEL-CODE-BASE || table > boot-code-end - 8 { return -1 }
   let count = load64(table + 0)
-  if count < 0 || count > (0x200000 - table - 8) / 16 { return -1 }
+  if count < 0 || count > (boot-code-end - table - 8) / 16 { return -1 }
   dyn-ensure-tables(count)
   if count > dyn-capacity - dyn-count { return -1 }
   let i = 0

@@ -19,6 +19,7 @@ fn alloc(n: Int) -> Int {
 // No packed lookup until we know the end of the kernel's initialized data.
 var boot-record-base: Int = 0x200000
 var boot-record-end: Int = 0
+var boot-code-end: Int = 0x200000 // legacy writable-data boundary
 
 fn discover-memory(mb: Int) -> void {
   let flags = load32(mb)
@@ -56,11 +57,12 @@ fn discover-memory(mb: Int) -> void {
   let data-size = load64(0x101000 + 72)
   let reserved-end = 0x300000
   if data-base != 0 || data-size != 0 {
-    // The boot lowerer fixes data at 2 MiB; the trampoline maps only 4 GiB.
-    // Bound before addition so signed arithmetic and page rounding cannot wrap.
-    if data-base != 0x200000 || data-size <= 0 || data-size > 0xFFE00000 {
+    // Larger kernels move data to the first free page after code and exports.
+    // Reject ranges outside the trampoline's identity map before adding.
+    if data-base < 0x200000 || data-base >= 0x100000000 || (data-base & 4095) != 0 || data-size <= 0 || data-size > 0x100000000 - data-base {
       panic("invalid boot data range")
     }
+    boot-code-end = data-base
     boot-record-base = data-base + data-size
   }
   // The packer sets this Multiboot field only on extent-aware images. Zero
