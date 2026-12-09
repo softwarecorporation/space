@@ -44,10 +44,10 @@ def uleb(value):
 def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
           weak_nlist=False, symbol_flags=0, unresolved=False, weak_then_strong=False,
           dylib=False, bad_addend=0, missing_done=False, locals=0, absolute=None,
-          extra_weak=None, pointer_kind=6, wrong_slot=False, optional_ok=None):
+          extra_weak=None, pointer_kind=6, wrong_slot=False, optional_ok=None, mixed=None):
     base = 0 if dylib else VA
     second_slot = extra_weak in ('bound', 'omitted')
-    slots = n + (absolute is not None) + second_slot
+    slots = n + (absolute is not None) + second_slot + (mixed is not None)
     data_segment = bytes([0x71 if dylib else 0x72])
     commands = bytearray(32)
     count = 0
@@ -65,14 +65,18 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
     if not dylib:
         cmd(0x19, 72)  # PAGEZERO is in the executable commands, not the plan.
     for i in range(3):
-        at = cmd(0x19, 152 if i == 1 else 72)
+        sections = (1 + (mixed is not None)) if i == 1 else 0
+        at = cmd(0x19, 72 + sections * 80)
         pack('<Q', commands, at + 24, base + i * PAGE)
         pack('<4Q', plan, 32 + 32*i, base + i*PAGE, PAGE, i*PAGE, PAGE)
         pack('<I', plan, 288 + 4*i, 3 if i == 1 else 1)
         if i == 1:
-            pack('<I', commands, at + 64, 1)
-            pack('<QQ', commands, at + 72 + 32, base + PAGE, slots * 8)
+            pack('<I', commands, at + 64, sections)
+            pack('<QQ', commands, at + 72 + 32, base + PAGE, (n if mixed else slots) * 8)
             pack('<I', commands, at + 72 + 64, absolute[0] if absolute else pointer_kind)
+            if mixed:
+                pack('<QQ', commands, at + 152 + 32, base + PAGE + n*8, 8)
+                pack('<II', commands, at + 152 + 64, 7, n)  # strong lazy use, same nlist
     for i in range(min(n, 204)):
         at = cmd(12, 32)
         pack('<I', commands, at + 8, 24)
@@ -122,6 +126,8 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
         if last and extra_weak == 'other-import':
             # The later lazy bind would hide this stray write to another import.
             regular.extend(data_segment + uleb(8) + b'\x90')
+        if last and mixed and mixed != 'missing-strong':
+            lazy.extend(data_segment + uleb(8*n) + b'\x40' + symbol + b'\x20' + uleb(lib) + b'\x90\0')
     if missing_done:
         lazy.pop()
     pack('<II', image, info + 16, append(regular + b'\0'), len(regular) + 1)
@@ -129,8 +135,10 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
     pack('<4I', image, sym + 8, append(entries), locals + n, append(strings), len(strings))
     pack('<6I', image, dysym + 8, 0, locals, locals, 0, locals, n)
     indices = list(range(locals, locals + n))
-    if second_slot:
+    if second_slot or mixed:
         indices.append(indices[-1])
+    if mixed == 'wrong-indirect':
+        indices[n-1] -= 1
     if absolute is not None:
         indices.append(0x40000000)  # INDIRECT_SYMBOL_ABS, no nlist or bind action
     if swap:
@@ -146,6 +154,9 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
     frames[:] = b'\xa5' * len(frames)
     if second_slot:
         pack('<Q', frames, PAGE + n*8, 0)  # zero alone must not prove a bind
+    if mixed == 'missing-strong':
+        # Even the correct final lazy pointer cannot substitute for the strong action.
+        pack('<Q', frames, PAGE + n*8, stub(n-1, dylib))
     if absolute is not None:
         pack('<Q', frames, PAGE + n*8, absolute[1])
     if hole is not None:
@@ -155,6 +166,16 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
               C.addressof(seen) + 1)
     assert (seen[0], seen[-1]) == (0xda, 0xda), 'coverage scratch overrun'
     assert lookups.value == (n if n <= 512 else 0), ('preflight lookup count', n, lookups.value)
+    if mixed:
+        accepted = mixed == 'paired' and pointer_kind == 6 and not (unresolved or bad_addend or wrong_ordinal)
+        assert rc == (0 if accepted else -8), (mixed, pointer_kind, unresolved, bad_addend, wrong_ordinal, rc)
+        pair = struct.unpack_from('<QQ', frames, PAGE + (n-1)*8)
+        expected = stub(n-1, dylib)
+        assert pair == ((expected, expected) if accepted or mixed == 'missing-strong' else (EMPTY, EMPTY)), (mixed, pair)
+        assert frames[:PAGE] == b'\xa5' * PAGE and frames[PAGE+slots*8:] == b'\xa5' * (2*PAGE-slots*8)
+        print(f'mixed weak GOT / strong nlist and lazy use: {mixed}, {pointer_kind=}, '
+              f'{unresolved=}, {bad_addend=}, {wrong_ordinal=}: {"accepted" if accepted else "refused"}')
+        return
     if optional_ok is not None:
         assert rc == (0 if optional_ok else -8), ('absent weak', n, dylib, extra_weak, pointer_kind, wrong_slot, rc)
         if optional_ok:
@@ -243,7 +264,7 @@ fn memcmp(a: Int, b: Int, n: Int) -> Int {{
   for i in 0..n {{ if load8(a + i) != load8(b + i) {{ return load8(a + i) - load8(b + i) }} }}
   return 0
 }}
-// check() builds exactly one section, in the data segment after TEXT.
+// The nonlazy destination under test is the first data section after TEXT.
 fn darwin-image-section(image: Int, va: Int, width: Int) -> Int {{
   let s = image + 32 + 72 + 72
   if va >= {VA} {{ s = s + 72 }}
@@ -280,6 +301,10 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
     seen = (C.c_ubyte * (512 * 32 + 2))()
     C.memset(seen, 0xda, C.sizeof(seen))  # reused, not cleared by the caller
     for dylib in (False, True):
+        for mode, options in (('paired', {}), ('missing-strong', {}), ('wrong-indirect', {}),
+                              ('paired', {'pointer_kind': 7}), ('paired', {'unresolved': True}),
+                              ('paired', {'bad_addend': 16}), ('paired', {'wrong_ordinal': True})):
+            check(bind, frames, seen, 3, dylib=dylib, symbol_flags=1, mixed=mode, **options)
         # Odd final imports get a regular bind; even ones get a lazy bind.
         # Ordinal 7 is a failed bundle lookup for the executable only.
         for n, accepted, options in (

@@ -81,12 +81,17 @@ fn darwin-fixup-imports(image: Int, plan: Int, importer: Int, seen: Int) -> Int 
   return imports
 }
 
-fn darwin-fixup-import-index(seen: Int, imports: Int, ordinal: Int, name: Int, len: Int, weak: Int) -> Int {
+fn darwin-fixup-import-index(seen: Int, imports: Int, key: Int, name: Int, len: Int) -> Int {
+  let mixed = -1
   for i in 0..imports {
     let row = seen + i * 32
-    if load64(row + 24) == ((ordinal << 1) | weak) && load64(row + 16) == len && memcmp(load64(row + 8), name, len) == 0 { return i }
+    let declared = load64(row + 24)
+    if (declared | 1) == (key | 1) && load64(row + 16) == len && memcmp(load64(row + 8), name, len) == 0 {
+      if declared == key { return i }
+      if declared < key { mixed = i }
+    }
   }
-  return -1
+  return mixed
 }
 
 fn darwin-fixup-contains(plan: Int, va: Int, exclude-linkedit: Int) -> Int {
@@ -220,22 +225,27 @@ fn darwin-fixup-stream(image: Int, p: Int, end: Int, mode: Int, plan: Int, pages
         if pointer == 0 || record == 0 || times < 1 || times > 4096 - actions { return -8 }
         let stub = 0
         let idx = -1
+        let mixed = false
         if mode != 0 {
           // SET_SYMBOL and SET_ORDINAL are independent cursor updates. Only
           // the completed pair identifies an import when the action runs.
           if ordinal == 0 || name == 0 { return -8 }
-          idx = darwin-fixup-import-index(seen, imports, ordinal, name, length, weak)
+          let key = (ordinal << 1) | weak
+          idx = darwin-fixup-import-index(seen, imports, key, name, length)
           if idx < 0 { return -8 }
           let row = seen + idx * 32
           stub = load64(row) >> 1
-          if stub == 0 && mode != 1 { return -8 }
+          // A weak GOT use can coexist with a strong use of the same nlist.
+          // Only the matching strong action satisfies that row's coverage.
+          mixed = load64(row + 24) != key
+          if (mixed || stub == 0) && (mode != 1 || addend != 0) { return -8 }
           if addend != 0 {
             // A compiler-emitted Objective-C type_info uses the address point
             // two words into the selected libobjc vtable, never an arbitrary stub.
             if stub != 0x50003f60 || length != 19 || memcmp(name, "_objc_ehtype_vtable", 19) != 0 { return -8 }
             stub = stub + addend
           }
-          store64(row, load64(row) | 1)
+          if !mixed { store64(row, load64(row) | 1) }
         }
         actions = actions + times
         while times > 0 {
@@ -248,7 +258,7 @@ fn darwin-fixup-stream(image: Int, p: Int, end: Int, mode: Int, plan: Int, pages
           } else {
             let va = load64(record) + offset
             if darwin-dylib-import-use(image, plan, va, ordinal, name, length, importer, mode, idx) == 0 { return -8 }
-            if stub == 0 {
+            if mixed || stub == 0 {
               let s = darwin-image-section(image, va, 8)
               if s == 0 || load8(s + 64) != 6 { return -8 }
               let dysym = load64(plan + 328)
@@ -305,38 +315,38 @@ fn darwin-fixup-indirect(image: Int, size: Int, plan: Int, pages: Int, imports: 
             if ((va | bytes) & 7) != 0 { return -8 }
             let first = load32(s + 68)
             if first > count - bytes / 8 { return -8 }
-            let j = 0
-            while j < bytes / 8 {
+            let undef = load32(sym + 12) - imports
+            for j in 0..(bytes / 8) {
               let idx = load32(table + (first + j) * 4)
-              let slot = darwin-fixup-slot(r, va - load64(r) + j * 8, pages, base)
+              let address = va + j * 8
+              let slot = darwin-fixup-slot(r, address - load64(r), pages, base)
               if slot == 0 { return -8 }
-              let n = load32(sym + 12)
+              let import-idx = idx - undef
+              let is-import = import-idx >= 0 && import-idx < imports
               if prepare != 0 {
-                if idx >= n - imports && idx < n && load64(seen + (idx - (n - imports)) * 32) == 0 {
+                if is-import && load64(seen + import-idx * 32) == 0 {
                   if kind != 6 { return -8 }
                   // Only a matching regular bind can replace this with zero.
                   store64(slot, -1)
                 }
-                j = j + 1; continue
+                continue
               }
               // A fixed-base executable's nonlazy LOCAL pointer already holds
               // its final address (e.g. the personality in compact unwind).
               if importer == 0 && kind == 6 && idx == 0x80000000 {
                 if darwin-fixup-contains(plan, load64(slot), 1) == 0 { return -8 }
-                j = j + 1; continue
+                continue
               }
               // A nonlazy absolute null has no import and needs no slide in either image.
-              if kind == 6 && idx == 0x40000000 && load64(slot) == 0 { j = j + 1; continue }
-              if idx < n - imports || idx >= n { return -8 }
-              let import-idx = idx - (n - imports)
+              if kind == 6 && idx == 0x40000000 && load64(slot) == 0 { continue }
+              if !is-import { return -8 }
               let row = seen + import-idx * 32
               let stub = load64(row) >> 1
               if stub == 0 && kind != 6 { return -8 }
               if load64(slot) != stub { return -8 }
               // A prefilled indirect slot must meet the same consumer contract
               // even when a different bind already covered this import.
-              if darwin-dylib-import-use(image, plan, va + j * 8, load64(row + 24) >> 1, load64(row + 8), load64(row + 16), importer, kind - 5, import-idx) == 0 { return -8 }
-              j = j + 1
+              if darwin-dylib-import-use(image, plan, address, load64(row + 24) >> 1, load64(row + 8), load64(row + 16), importer, kind - 5, import-idx) == 0 { return -8 }
             }
           }
           s = s + 80
@@ -377,33 +387,31 @@ fn darwin-linked-bind(image: Int, size: Int, plan: Int, pages: Int, seen: Int) -
   let imports = darwin-fixup-imports(image, plan, importer, seen)
   if imports < 0 { return -8 }
   let info = load64(plan + 16)
-  if info == 0 {
-    if imports != 0 { return -8 }
-    return darwin-fixup-indirect(image, size, plan, pages, imports, importer, seen, 0)
-  }
-  i = 0
-  while i < 5 {
-    let off = load32(info + 8 + i * 8)
-    let bytes = load32(info + 12 + i * 8)
-    if bytes > size || off > size - bytes { return -8 }
-    if bytes != 0 && off < 32 + load32(image + 20) { return -8 }
-    i = i + 1
-  }
-  if load64(info + 24) != 0 { return -8 } // No coalescing weak-bind stream.
-  if deps == 0 && (load32(info + 20) != 0 || load32(info + 36) != 0) { return -8 }
-  for mode in 0..3 {
-    if mode == 1 {
-      for idx in 0..imports {
-        if load64(seen + idx * 32) == 0 {
-          if darwin-fixup-indirect(image, size, plan, pages, imports, importer, seen, 1) < 0 { return -8 }
-          break
+  if info != 0 {
+    for field in 0..5 {
+      let pair = info + 8 + field * 8
+      let off = load32(pair)
+      let bytes = load32(pair + 4)
+      if bytes > size || off > size - bytes { return -8 }
+      if bytes != 0 && off < 32 + load32(image + 20) { return -8 }
+    }
+    if load64(info + 24) != 0 { return -8 } // No coalescing weak-bind stream.
+    if deps == 0 && (load32(info + 20) != 0 || load32(info + 36) != 0) { return -8 }
+    for mode in 0..3 {
+      if mode == 1 {
+        for idx in 0..imports {
+          if load64(seen + idx * 32) == 0 {
+            if darwin-fixup-indirect(image, size, plan, pages, imports, importer, seen, 1) < 0 { return -8 }
+            break
+          }
         }
       }
+      let field = info + (8 << mode)
+      let start = image + load32(field)
+      if darwin-fixup-stream(image, start, start + load32(field + 4), mode, plan, pages, imports, deps, seen, importer) < 0 { return -8 }
     }
-    let field = info + (8 << mode)
-    let start = image + load32(field)
-    if darwin-fixup-stream(image, start, start + load32(field + 4), mode, plan, pages, imports, deps, seen, importer) < 0 { return -8 }
   }
+  // Preflight cleared every coverage bit, including when no streams exist.
   for idx in 0..imports {
     if (load64(seen + idx * 32) & 1) == 0 { return -8 }
   }

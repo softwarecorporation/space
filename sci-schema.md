@@ -443,8 +443,10 @@ The inspector checks each symbol's string index and the `LC_DYSYMTAB` ranges.
 STABS debugging records belong only in the local range. Their values are
 metadata, not addresses to resolve. The binder uses the inspected undefined
 range for up to 512 imports per image. A weak reference to a present symbol
-binds its normal address in the named provider: `N_WEAK_REF` and the classic
-bind stream's `WEAK_IMPORT` flag must agree. An absent weak symbol from a
+binds its normal address in the named provider. One strong nlist entry can
+serve both a strong bind and a weak, zero-addend regular bind at its matching
+nonlazy indirect slot. The latter does not satisfy the required strong bind.
+Otherwise `N_WEAK_REF` and `WEAK_IMPORT` must agree. An absent weak symbol from a
 selected system library can bind to null only through a regular, zero-addend
 bind to its own nonlazy indirect slot. Each such slot needs a matching bind;
 a prefilled zero is insufficient. Strong misses, failed bundled export
