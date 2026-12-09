@@ -444,9 +444,12 @@ STABS debugging records belong only in the local range. Their values are
 metadata, not addresses to resolve. The binder uses the inspected undefined
 range for up to 512 imports per image. A weak reference to a present symbol
 binds its normal address in the named provider: `N_WEAK_REF` and the classic
-bind stream's `WEAK_IMPORT` flag must agree. A missing symbol (weak or strong),
-mismatched flags or an incomplete bind refuses the launch before entry. There
-is no absent-symbol fallback, weak dylib loading or weak-definition coalescing.
+bind stream's `WEAK_IMPORT` flag must agree. An absent weak symbol from a
+selected system library can bind to null only through a regular, zero-addend
+bind to its own nonlazy indirect slot. Each such slot needs a matching bind;
+a prefilled zero is insufficient. Strong misses, failed bundled export
+lookups, mismatched flags and incomplete binds refuse launch before entry.
+Weak dylib loading and weak-definition coalescing remain unsupported.
 An optional `__DATA_CONST,__got` maps RO/NX. The optional `__DATA` segment
 maps RW/NX and can contain nonlazy pointers (`__got` or `__nl_symbol_ptr`),
 lazy pointers, and regular `__data`, `__const` and `__cfstring` sections.

@@ -8,6 +8,8 @@ import "darwin-linked-image.in"
 const DARWIN-FIXUP-BASE = 0x100000000
 const DARWIN-FIXUP-SPAN = 0x2000000
 const DARWIN-FIXUP-IMPORT-LIMIT = 512
+// Per undefined nlist: (guest address << 1 | bound), name, length, ordinal << 1 | weak.
+const DARWIN-FIXUP-SCRATCH = 16384 // 512 rows of 32 bytes
 
 // Packed (unsigned operand << 3 | encoded length). No supported offset,
 // count or stride exceeds the image window; reject nonminimal encodings too.
@@ -52,18 +54,9 @@ fn darwin-fixup-name(p: Int, end: Int) -> Int {
   return -1
 }
 
-fn darwin-fixup-equal(a: Int, b: Int, n: Int) -> Int {
-  let i = 0
-  while i < n {
-    if load8(a + i) != load8(b + i) { return 0 }
-    i = i + 1
-  }
-  return 1
-}
-
 // Inspection checked the nlist partitions, types, ordinals and string offsets.
 // Preflight the undefined tail only; local debug entries have no provider.
-fn darwin-fixup-imports(image: Int, plan: Int, importer: Int) -> Int {
+fn darwin-fixup-imports(image: Int, plan: Int, importer: Int, seen: Int) -> Int {
   let dysym = load64(plan + 328)
   if dysym == 0 { return 0 }
   let imports = load32(dysym + 28)
@@ -76,24 +69,22 @@ fn darwin-fixup-imports(image: Int, plan: Int, importer: Int) -> Int {
     let entry = tail + i * 16
     let name = strings + load32(entry)
     let len = darwin-fixup-name(name, end)
-    // A present weak import uses its ordinary provider address. Missing
-    // imports (including weak ones) remain outside this loader's contract.
-    if len <= 0 || darwin-ordinal-symbol(load8(entry + 7), name, len, importer) <= 0 { return -1 }
+    let ordinal = load8(entry + 7)
+    if len <= 0 { return -1 }
+    let weak = (load8(entry + 6) >> 6) & 1
+    let stub = darwin-ordinal-symbol(ordinal, name, len, importer)
+    if stub < 0 || (stub == 0 && weak == 0) { return -1 }
+    let row = seen + i * 32
+    store64(row, stub << 1); store64(row + 8, name)
+    store64(row + 16, len); store64(row + 24, (ordinal << 1) | weak)
   }
   return imports
 }
 
-fn darwin-fixup-import-index(image: Int, sym: Int, imports: Int, ordinal: Int, name: Int, len: Int, weak: Int) -> Int {
-  if sym == 0 { return -1 }
-  let tail = image + load32(sym + 8) + (load32(sym + 12) - imports) * 16
-  let base = image + load32(sym + 16)
-  let end = base + load32(sym + 20)
-  let i = 0
-  while i < imports {
-    let entry = tail + 16 * i
-    let p = base + load32(entry)
-    if load8(entry + 7) == ordinal && ((load8(entry + 6) >> 6) & 1) == weak && p <= end - len - 1 && darwin-fixup-equal(p, name, len + 1) != 0 { return i }
-    i = i + 1
+fn darwin-fixup-import-index(seen: Int, imports: Int, ordinal: Int, name: Int, len: Int, weak: Int) -> Int {
+  for i in 0..imports {
+    let row = seen + i * 32
+    if load64(row + 24) == ((ordinal << 1) | weak) && load64(row + 16) == len && memcmp(load64(row + 8), name, len) == 0 { return i }
   }
   return -1
 }
@@ -122,6 +113,9 @@ fn darwin-fixup-slot(record: Int, offset: Int, pages: Int, base: Int) -> Int {
 
 // mode: 0 = rebase, 1 = regular bind, 2 = eager execution of lazy records.
 // Both instruction sets share pointer width, segment cursor and stride rules.
+// Decode rebase opcode nibbles into their bind equivalents; D/E/F are the
+// rebase-only scaled advance, immediate count and ULEB count, respectively.
+var darwin-rebase-ops: [Int] = [0, 0x50, 0x70, 0x80, 0xd0, 0xe0, 0xf0, 0xa0, 0xc0]
 fn darwin-fixup-stream(image: Int, p: Int, end: Int, mode: Int, plan: Int, pages: Int, imports: Int, deps: Int, seen: Int, importer: Int) -> Int {
   if p == end { return 0 }
   if end - p > 65536 { return -8 }
@@ -140,7 +134,6 @@ fn darwin-fixup-stream(image: Int, p: Int, end: Int, mode: Int, plan: Int, pages
   while p < end {
     let byte = load8(p)
     p = p + 1
-    let op = byte & 0xf0
     let imm = byte & 15
     if byte == 0 {
       if complete == 0 { return -8 }
@@ -162,10 +155,15 @@ fn darwin-fixup-stream(image: Int, p: Int, end: Int, mode: Int, plan: Int, pages
     } else {
       if mode == 2 && complete != 0 { return -8 }
       complete = 0
+      if mode == 0 {
+        if byte >= 0x90 { return -8 }
+        byte = darwin-rebase-ops[byte >> 4] | imm
+      } else if byte >= 0xd0 { return -8 }
+      let op = byte & 0xf0
       let operand = 0
       let times = 0
       let skip = 0
-      if (mode == 0 && (op == 0x20 || byte == 0x30 || byte == 0x60 || byte == 0x70 || byte == 0x80)) || (mode != 0 && (byte == 0x20 || op == 0x70 || byte == 0x80 || byte == 0xa0 || byte == 0xc0)) {
+      if byte == 0x20 || op == 0x70 || byte == 0x80 || byte == 0xa0 || byte == 0xc0 || byte == 0xf0 {
         let packed = darwin-fixup-uleb(p, end)
         if packed >= 0 { operand = packed >> 3; p = p + (packed & 7) }
         else {
@@ -176,7 +174,7 @@ fn darwin-fixup-stream(image: Int, p: Int, end: Int, mode: Int, plan: Int, pages
           p = p + 10
         }
       }
-      if (mode == 0 && op == 0x20) || (mode != 0 && op == 0x70) {
+      if op == 0x70 {
         // Only executables have a PAGEZERO command before plan record zero.
         let index = imm
         if importer == 0 { index = index - 1 }
@@ -185,36 +183,34 @@ fn darwin-fixup-stream(image: Int, p: Int, end: Int, mode: Int, plan: Int, pages
         if prot != 1 && prot != 3 { return -8 }
         record = plan + 32 + index * 32
         offset = operand
-      } else if (mode == 0 && byte == 0x11) || (mode != 0 && byte == 0x51) {
+      } else if byte == 0x51 {
         pointer = 1
-      } else if (mode == 0 && byte == 0x30) || (mode != 0 && byte == 0x80) {
+      } else if byte == 0x80 || op == 0xd0 {
         if record == 0 { return -8 }
+        if op == 0xd0 { operand = imm * 8 }
         offset = offset + operand
-      } else if mode == 0 && op == 0x40 {
-        if record == 0 { return -8 }
-        offset = offset + 8 * imm
-      } else if mode != 0 && (op == 0x10 || byte == 0x20) {
+      } else if op == 0x10 || byte == 0x20 {
         ordinal = imm
         if byte == 0x20 { ordinal = operand }
         if ordinal < 1 || ordinal > deps { return -8 }
-      } else if mode != 0 && op == 0x40 && imm <= 1 {
+      } else if op == 0x40 && imm <= 1 {
         name = p
         weak = imm
         length = darwin-fixup-name(name, end)
         if length <= 0 { return -8 }
         p = p + length + 1
-      } else if mode != 0 && byte == 0x60 {
+      } else if byte == 0x60 {
         if p >= end { return -8 }
         addend = load8(p)
         if addend != 0 && (mode != 1 || addend != 16) { return -8 }
         p = p + 1
       } else {
-        if mode == 0 && op == 0x50 { times = imm }
-        else if mode == 0 && byte == 0x60 { times = operand }
-        else if (mode == 0 && byte == 0x70) || (mode == 1 && byte == 0xa0) { times = 1; skip = operand }
-        else if mode != 0 && byte == 0x90 { times = 1 }
+        if op == 0xe0 { times = imm }
+        else if byte == 0xf0 { times = operand }
+        else if mode != 2 && byte == 0xa0 { times = 1; skip = operand }
+        else if byte == 0x90 { times = 1 }
         else if mode == 1 && op == 0xb0 { times = 1; skip = imm * 8 }
-        else if (mode == 0 && byte == 0x80) || (mode == 1 && byte == 0xc0) {
+        else if mode != 2 && byte == 0xc0 {
           times = operand
           let packed = darwin-fixup-uleb(p, end)
           if packed < 0 { return -8 }
@@ -228,17 +224,18 @@ fn darwin-fixup-stream(image: Int, p: Int, end: Int, mode: Int, plan: Int, pages
           // SET_SYMBOL and SET_ORDINAL are independent cursor updates. Only
           // the completed pair identifies an import when the action runs.
           if ordinal == 0 || name == 0 { return -8 }
-          idx = darwin-fixup-import-index(image, load64(plan + 24), imports, ordinal, name, length, weak)
+          idx = darwin-fixup-import-index(seen, imports, ordinal, name, length, weak)
           if idx < 0 { return -8 }
-          stub = darwin-ordinal-symbol(ordinal, name, length, importer)
-          if stub <= 0 { return -8 }
+          let row = seen + idx * 32
+          stub = load64(row) >> 1
+          if stub == 0 && mode != 1 { return -8 }
           if addend != 0 {
             // A compiler-emitted Objective-C type_info uses the address point
             // two words into the selected libobjc vtable, never an arbitrary stub.
-            if stub != 0x50003f60 || length != 19 || darwin-fixup-equal(name, "_objc_ehtype_vtable", 19) == 0 { return -8 }
+            if stub != 0x50003f60 || length != 19 || memcmp(name, "_objc_ehtype_vtable", 19) != 0 { return -8 }
             stub = stub + addend
           }
-          store8(seen + idx, 1)
+          store64(row, load64(row) | 1)
         }
         actions = actions + times
         while times > 0 {
@@ -249,7 +246,15 @@ fn darwin-fixup-stream(image: Int, p: Int, end: Int, mode: Int, plan: Int, pages
             if darwin-fixup-contains(plan, target, importer) == 0 { return -8 }
             if importer == 1 { store64(slot, DARWIN-DYLIB-VA + target) }
           } else {
-            if darwin-dylib-import-use(image, plan, load64(record) + offset, ordinal, name, length, importer, mode, idx) == 0 { return -8 }
+            let va = load64(record) + offset
+            if darwin-dylib-import-use(image, plan, va, ordinal, name, length, importer, mode, idx) == 0 { return -8 }
+            if stub == 0 {
+              let s = darwin-image-section(image, va, 8)
+              if s == 0 || load8(s + 64) != 6 { return -8 }
+              let dysym = load64(plan + 328)
+              let row = load32(s + 68) + (va - load64(s + 32)) / 8
+              if load32(image + load32(dysym + 56) + row * 4) != load32(dysym + 24) + idx { return -8 }
+            }
             store64(slot, stub)
           }
           offset = offset + 8 + skip
@@ -266,7 +271,7 @@ fn darwin-fixup-stream(image: Int, p: Int, end: Int, mode: Int, plan: Int, pages
 // Symbol coverage alone cannot detect a dropped lazy slot for a symbol that
 // also has a regular bind. Compare each indirect pointer in the inspected
 // sections with the guest stub named by its indirect nlist entry.
-fn darwin-fixup-indirect(image: Int, size: Int, plan: Int, pages: Int, imports: Int, importer: Int) -> Int {
+fn darwin-fixup-indirect(image: Int, size: Int, plan: Int, pages: Int, imports: Int, importer: Int, seen: Int, prepare: Int) -> Int {
   let base = load64(plan + 32)
   let end = image + 32 + load32(image + 20)
   let dysym = load64(plan + 328)
@@ -305,6 +310,15 @@ fn darwin-fixup-indirect(image: Int, size: Int, plan: Int, pages: Int, imports: 
               let idx = load32(table + (first + j) * 4)
               let slot = darwin-fixup-slot(r, va - load64(r) + j * 8, pages, base)
               if slot == 0 { return -8 }
+              let n = load32(sym + 12)
+              if prepare != 0 {
+                if idx >= n - imports && idx < n && load64(seen + (idx - (n - imports)) * 32) == 0 {
+                  if kind != 6 { return -8 }
+                  // Only a matching regular bind can replace this with zero.
+                  store64(slot, -1)
+                }
+                j = j + 1; continue
+              }
               // A fixed-base executable's nonlazy LOCAL pointer already holds
               // its final address (e.g. the personality in compact unwind).
               if importer == 0 && kind == 6 && idx == 0x80000000 {
@@ -313,17 +327,15 @@ fn darwin-fixup-indirect(image: Int, size: Int, plan: Int, pages: Int, imports: 
               }
               // A nonlazy absolute null has no import and needs no slide in either image.
               if kind == 6 && idx == 0x40000000 && load64(slot) == 0 { j = j + 1; continue }
-              let n = load32(sym + 12)
               if idx < n - imports || idx >= n { return -8 }
-              let strings = image + load32(sym + 16)
-              let entry = image + load32(sym + 8) + idx * 16
-              let name = strings + load32(entry)
-              let length = darwin-fixup-name(name, strings + load32(sym + 20))
-              let stub = darwin-ordinal-symbol(load8(entry + 7), name, length, importer)
-              if stub <= 0 || load64(slot) != stub { return -8 }
+              let import-idx = idx - (n - imports)
+              let row = seen + import-idx * 32
+              let stub = load64(row) >> 1
+              if stub == 0 && kind != 6 { return -8 }
+              if load64(slot) != stub { return -8 }
               // A prefilled indirect slot must meet the same consumer contract
               // even when a different bind already covered this import.
-              if darwin-dylib-import-use(image, plan, va + j * 8, load8(entry + 7), name, length, importer, kind - 5, idx - (n - imports)) == 0 { return -8 }
+              if darwin-dylib-import-use(image, plan, va + j * 8, load64(row + 24) >> 1, load64(row + 8), load64(row + 16), importer, kind - 5, import-idx) == 0 { return -8 }
               j = j + 1
             }
           }
@@ -338,12 +350,12 @@ fn darwin-fixup-indirect(image: Int, size: Int, plan: Int, pages: Int, imports: 
   return 0
 }
 
-// The caller lends DARWIN-FIXUP-IMPORT-LIMIT private scratch bytes for this
+// The caller lends DARWIN-FIXUP-SCRATCH private scratch bytes for this
 // activation, disjoint from the image, plan and staging pages. No allocation.
 fn darwin-linked-bind(image: Int, size: Int, plan: Int, pages: Int, seen: Int) -> Int {
   if image <= 0 || size < 32 || size > DARWIN-FIXUP-SPAN || image > 0x7fffffffffffffff - size { return -8 }
   if plan <= 0 || plan > 0x7fffffffffffffff - DARWIN-LI-PLAN-SIZE || pages <= 0 || pages > 0x7fffffffffffffff - 65536 { return -8 }
-  if seen <= 0 || seen > 0x7fffffffffffffff - DARWIN-FIXUP-IMPORT-LIMIT { return -8 }
+  if seen <= 0 || seen > 0x7fffffffffffffff - DARWIN-FIXUP-SCRATCH { return -8 }
   let count = load64(plan)
   if count < 1 || count > 8 { return -8 }
   let base = load64(plan + 32)
@@ -362,10 +374,13 @@ fn darwin-linked-bind(image: Int, size: Int, plan: Int, pages: Int, seen: Int) -
   }
   let deps = load64(plan + 320)
   if deps != 0 && load64(plan + 16) == 0 { return -8 }
-  let imports = darwin-fixup-imports(image, plan, importer)
+  let imports = darwin-fixup-imports(image, plan, importer, seen)
   if imports < 0 { return -8 }
   let info = load64(plan + 16)
-  if info == 0 { return darwin-fixup-indirect(image, size, plan, pages, imports, importer) }
+  if info == 0 {
+    if imports != 0 { return -8 }
+    return darwin-fixup-indirect(image, size, plan, pages, imports, importer, seen, 0)
+  }
   i = 0
   while i < 5 {
     let off = load32(info + 8 + i * 8)
@@ -374,17 +389,23 @@ fn darwin-linked-bind(image: Int, size: Int, plan: Int, pages: Int, seen: Int) -
     if bytes != 0 && off < 32 + load32(image + 20) { return -8 }
     i = i + 1
   }
-  if load64(info + 24) != 0 { return -8 } // No weak binding.
+  if load64(info + 24) != 0 { return -8 } // No coalescing weak-bind stream.
   if deps == 0 && (load32(info + 20) != 0 || load32(info + 36) != 0) { return -8 }
-  for idx in 0..imports { store8(seen + idx, 0) }
-  let start = image + load32(info + 8)
-  if darwin-fixup-stream(image, start, start + load32(info + 12), 0, plan, pages, imports, deps, seen, importer) < 0 { return -8 }
-  start = image + load32(info + 16)
-  if darwin-fixup-stream(image, start, start + load32(info + 20), 1, plan, pages, imports, deps, seen, importer) < 0 { return -8 }
-  start = image + load32(info + 32)
-  if darwin-fixup-stream(image, start, start + load32(info + 36), 2, plan, pages, imports, deps, seen, importer) < 0 { return -8 }
-  for idx in 0..imports {
-    if load8(seen + idx) == 0 { return -8 }
+  for mode in 0..3 {
+    if mode == 1 {
+      for idx in 0..imports {
+        if load64(seen + idx * 32) == 0 {
+          if darwin-fixup-indirect(image, size, plan, pages, imports, importer, seen, 1) < 0 { return -8 }
+          break
+        }
+      }
+    }
+    let field = info + (8 << mode)
+    let start = image + load32(field)
+    if darwin-fixup-stream(image, start, start + load32(field + 4), mode, plan, pages, imports, deps, seen, importer) < 0 { return -8 }
   }
-  return darwin-fixup-indirect(image, size, plan, pages, imports, importer)
+  for idx in 0..imports {
+    if (load64(seen + idx * 32) & 1) == 0 { return -8 }
+  }
+  return darwin-fixup-indirect(image, size, plan, pages, imports, importer, seen, 0)
 }

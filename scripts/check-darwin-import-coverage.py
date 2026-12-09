@@ -43,9 +43,11 @@ def uleb(value):
 
 def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
           weak_nlist=False, symbol_flags=0, unresolved=False, weak_then_strong=False,
-          dylib=False, bad_addend=0, missing_done=False, locals=0, absolute=None):
+          dylib=False, bad_addend=0, missing_done=False, locals=0, absolute=None,
+          extra_weak=None, pointer_kind=6, wrong_slot=False, optional_ok=None):
     base = 0 if dylib else VA
-    slots = n + (absolute is not None)
+    second_slot = extra_weak in ('bound', 'omitted')
+    slots = n + (absolute is not None) + second_slot
     data_segment = bytes([0x71 if dylib else 0x72])
     commands = bytearray(32)
     count = 0
@@ -70,7 +72,7 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
         if i == 1:
             pack('<I', commands, at + 64, 1)
             pack('<QQ', commands, at + 72 + 32, base + PAGE, slots * 8)
-            pack('<I', commands, at + 72 + 64, absolute[0] if absolute else 6)
+            pack('<I', commands, at + 72 + 64, absolute[0] if absolute else pointer_kind)
     for i in range(min(n, 204)):
         at = cmd(12, 32)
         pack('<I', commands, at + 8, 24)
@@ -102,7 +104,7 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
         # and indirect pointer values are correct: only symbol coverage fails.
         j = 0 if i == hole else i
         lib = 1 if wrong_ordinal and last else ordinal(j)
-        record = data_segment + uleb(8*j)
+        record = data_segment + uleb(8*(slots if wrong_slot and last else j))
         if i == 0:
             # A canonical backwards regular delta from byte 8 back to slot 0.
             record = data_segment + b'\x08\x80' + uleb(2**64 - 8)
@@ -115,6 +117,11 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
             lazy.extend(record + b'\0')
         else:
             regular.extend(record)
+        if last and extra_weak == 'bound':
+            regular.extend(data_segment + uleb(8*n) + b'\x90')
+        if last and extra_weak == 'other-import':
+            # The later lazy bind would hide this stray write to another import.
+            regular.extend(data_segment + uleb(8) + b'\x90')
     if missing_done:
         lazy.pop()
     pack('<II', image, info + 16, append(regular + b'\0'), len(regular) + 1)
@@ -122,6 +129,8 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
     pack('<4I', image, sym + 8, append(entries), locals + n, append(strings), len(strings))
     pack('<6I', image, dysym + 8, 0, locals, locals, 0, locals, n)
     indices = list(range(locals, locals + n))
+    if second_slot:
+        indices.append(indices[-1])
     if absolute is not None:
         indices.append(0x40000000)  # INDIRECT_SYMBOL_ABS, no nlist or bind action
     if swap:
@@ -135,13 +144,27 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
     assert phys + len(frames) <= 2**32
     pages = (C.c_uint64 * 3)(phys, phys + PAGE, phys + 2*PAGE)
     frames[:] = b'\xa5' * len(frames)
+    if second_slot:
+        pack('<Q', frames, PAGE + n*8, 0)  # zero alone must not prove a bind
     if absolute is not None:
         pack('<Q', frames, PAGE + n*8, absolute[1])
     if hole is not None:
         pack('<Q', frames, PAGE + hole*8, stub(hole, dylib))
+    lookups.value = 0
     rc = bind(C.addressof(data), len(image), C.addressof(plan), C.addressof(pages),
               C.addressof(seen) + 1)
     assert (seen[0], seen[-1]) == (0xda, 0xda), 'coverage scratch overrun'
+    assert lookups.value == (n if n <= 512 else 0), ('preflight lookup count', n, lookups.value)
+    if optional_ok is not None:
+        assert rc == (0 if optional_ok else -8), ('absent weak', n, dylib, extra_weak, pointer_kind, wrong_slot, rc)
+        if optional_ok:
+            expected = [stub(i, dylib) for i in range(n - 1)] + [0] * (slots - n + 1)
+            assert struct.unpack_from(f'<{slots}Q', frames, PAGE) == tuple(expected)
+        assert frames[:PAGE] == b'\xa5' * PAGE and frames[PAGE+slots*8:] == b'\xa5' * (2*PAGE-slots*8)
+        print(f'{"dylib" if dylib else "executable"}, absent weak ordinal {n}, '
+              f'flags={symbol_flags}, section={pointer_kind}, addend={bad_addend}, '
+              f'extra={extra_weak}, wrong_slot={wrong_slot}: {"accepted" if optional_ok else "refused"}')
+        return
     preflight = unresolved or n > 512
     last_unbound = wrong_ordinal or bad_addend or symbol_flags != int(weak_nlist)
     if preflight:
@@ -171,11 +194,11 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
           f'{sum(x != EMPTY for x in actual)}/{n} slots match guest stubs; guards intact')
 
 
-def check_rebase(bind, frames, seen, dylib, segment, offset, target, accepted):
+def check_rebase(bind, frames, seen, dylib, segment, offset, target, accepted, *, tail=b'\x51', advance=0):
     base = 0 if dylib else VA
     first = 0 if dylib else 1  # index of TEXT in the segment commands
     info = 32 + (first + 3) * 72
-    ops = bytes([0x11, 0x20 + first + segment]) + uleb(offset) + b'\x51\0'
+    ops = bytes([0x11, 0x20 + first + segment]) + uleb(offset) + tail + b'\0'
     image = C.create_string_buffer(3 * PAGE)
     plan = C.create_string_buffer(336)
     pack('<II', image, 16, first + 4, info + 48 - 32)
@@ -194,14 +217,14 @@ def check_rebase(bind, frames, seen, dylib, segment, offset, target, accepted):
     phys = C.addressof(C.c_char.from_buffer(frames))
     pages = (C.c_uint64 * 4)(phys, 0, phys + PAGE, phys + 2*PAGE)
     frames[:] = b'\xa5' * len(frames)
-    slot = segment * PAGE + offset
+    slot = segment * PAGE + offset + advance
     pack('<Q', frames, slot, base + target)
     expected = bytearray(frames)
     if accepted and dylib:
         pack('<Q', expected, slot, DYLIB_VA + target)
     rc = bind(C.addressof(image), len(image), C.addressof(plan), C.addressof(pages),
               C.addressof(seen) + 1)
-    assert rc == (0 if accepted else -8), (dylib, segment, offset, target, rc)
+    assert rc == (0 if accepted else -8), (dylib, segment, offset, target, tail, rc)
     assert frames[:] == expected, (dylib, segment, offset, target, 'wrong staging bytes')
 
 
@@ -212,12 +235,25 @@ with tempfile.TemporaryDirectory() as tmp, mmap.mmap(-1, 3*PAGE, flags=(
         mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS | 0x40)) as frames:  # Linux MAP_32BIT
     build = Path(tmp)
     harness = build / 'binder.in'
+    lookups = C.c_uint64()
     harness.write_text(f'''package space.kernel
 import "{ROOT}/components/darwin-linked-bind.in"
 const DARWIN-DYLIB-VA = {DYLIB_VA}
+fn memcmp(a: Int, b: Int, n: Int) -> Int {{
+  for i in 0..n {{ if load8(a + i) != load8(b + i) {{ return load8(a + i) - load8(b + i) }} }}
+  return 0
+}}
+// check() builds exactly one section, in the data segment after TEXT.
+fn darwin-image-section(image: Int, va: Int, width: Int) -> Int {{
+  let s = image + 32 + 72 + 72
+  if va >= {VA} {{ s = s + 72 }}
+  if va >= load64(s + 32) && va + width <= load64(s + 32) + load64(s + 40) {{ return s }}
+  return 0
+}}
 // This harness resolves numbered synthetic function imports only.
 fn darwin-dylib-import-use(image: Int, plan: Int, va: Int, ordinal: Int, name: Int, n: Int, importer: Int, mode: Int, idx: Int) -> Int {{ return 1 }}
 fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> Int {{
+  store64({C.addressof(lookups)}, load64({C.addressof(lookups)}) + 1)
   if len != 5 || load8(name) != 95 || load8(name + 1) != 115 {{ return 0 }}
   let n = 0
   for i in 2..5 {{
@@ -226,7 +262,10 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
     n = n * 10 + digit
   }}
   // _s000 is a real export in providers 1 and 2, but absent elsewhere.
-  if n == 0 && ordinal > 2 {{ return 0 }}
+  if n == 0 && ordinal > 2 {{
+    if ordinal > 7 || (ordinal == 7 && importer == 0) {{ return -1 }}
+    return 0
+  }}
   return 0x40000000 + importer * 0x100000 + ordinal * 4096 + n * 8
 }}
 ''')
@@ -238,8 +277,20 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
     subprocess.run(['cc', '-nostdlib', '-shared', '-Wl,-z,defs,-z,noexecstack', obj, '-o', lib], check=True)
     bind = getattr(C.CDLL(str(lib)), 'darwin-linked-bind')
     bind.argtypes, bind.restype = [C.c_int64] * 5, C.c_int64
-    seen = (C.c_ubyte * 514)(*([0xda] * 514))  # reused, not cleared by the caller
+    seen = (C.c_ubyte * (512 * 32 + 2))()
+    C.memset(seen, 0xda, C.sizeof(seen))  # reused, not cleared by the caller
     for dylib in (False, True):
+        # Odd final imports get a regular bind; even ones get a lazy bind.
+        # Ordinal 7 is a failed bundle lookup for the executable only.
+        for n, accepted, options in (
+                (3, True, {}), (5, True, {'extra_weak': 'bound'}), (5, False, {'extra_weak': 'omitted'}),
+                (3, False, {'extra_weak': 'other-import'}), (3, False, {'wrong_slot': True}),
+                (3, False, {'pointer_kind': 7}), (3, False, {'bad_addend': 16}),
+                (3, False, {'symbol_flags': 0}), (3, False, {'wrong_ordinal': True}),
+                (4, False, {}), (7, dylib, {}), (9, False, {})):
+            check(bind, frames, seen, n, unresolved=True, weak_nlist=True, optional_ok=accepted,
+                  dylib=dylib, **({'symbol_flags': 1} | options))
+        check(bind, frames, seen, 3, unresolved=True, dylib=dylib)  # selected provider, strong missing import
         for absolute in ((6, 0), (6, VA), (7, 0)):
             check(bind, frames, seen, 2, dylib=dylib, absolute=absolute)
         for n in (32, 33, 64, 204, 256, 257, 512, 513):
@@ -266,4 +317,11 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
             check_rebase(bind, frames, seen, dylib, 1, 8, target, accepted)
         for segment, offset in ((0, 0), (2, 0), (1, 1), (1, 16)):
             check_rebase(bind, frames, seen, dylib, segment, offset, 8, False)
+        # Every shared/rebase-only action reaches the correct staging slot.
+        for tail, advance in ((b'\x30\x08\x51', 8), (b'\x41\x51', 8), (b'\x60\x01', 0),
+                              (b'\x70\x08', 0), (b'\x80\x01\x08', 0)):
+            check_rebase(bind, frames, seen, dylib, 1, 0, 8, True, tail=tail, advance=advance)
+        # Reserved immediates, unsupported rebase opcodes and a bind-only action.
+        for tail in (b'\x31\x08\x51', b'\x61\x01', b'\x71\x08', b'\x81\x01\x08', b'\x90', b'\xd0'):
+            check_rebase(bind, frames, seen, dylib, 1, 0, 8, False, tail=tail)
         print(f'{"dylib" if dylib else "executable"} rebases: targets, staging slots and guards OK')

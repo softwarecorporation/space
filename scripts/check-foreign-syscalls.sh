@@ -1476,6 +1476,21 @@ run_linked font-weight "$SPACE_DIR/fixtures/darwin-font-weight/font-weight.macho
 grep -A1 -xF 'AppKit regular weight: PASS' "$SERIAL_LOG" | cmp - <(printf 'AppKit regular weight: PASS\ndarwin: process exit 0\n')
 echo 'PASS: a present AppKit weak import binds the address of a positive-zero CGFloat'
 
+python3 - "$BUILD_DIR/appkit.bin" "$BUILD_DIR/appkit-without-weight.bin" <<'PY'
+from pathlib import Path
+import sys
+data = Path(sys.argv[1]).read_bytes()
+name = b'_NSFontWeightRegular\0'
+assert data.count(name) == 1
+Path(sys.argv[2]).write_bytes(data.replace(name, b'_NoFontWeightRegular\0'))
+PY
+# The same SDK binary returns 1 only when its weak pointer is null; it also
+# reads the strong NSApp import from this still-required AppKit provider.
+run_linked font-weight-absent "$SPACE_DIR/fixtures/darwin-font-weight/font-weight.macho" 'darwinrun weight\n' \
+  "$libsystem" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit-without-weight.bin"
+sed -n '/^space> darwinrun weight$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun weight' 'darwin: process exit 1' 'space> halt')
+
 run_linked font "$SPACE_DIR/fixtures/darwin-font/font.macho" 'darwinrun font\ndarwinrun font metrics\ndarwinrun font\n' \
   "${appkit_providers[@]}"
 sed -n '/^space> darwinrun font$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \

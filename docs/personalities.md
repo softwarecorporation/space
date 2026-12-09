@@ -26,9 +26,11 @@ or search host libraries. These boot records are neither SCI modules nor kernel 
 The personality maps a thin x86_64 macOS PIE at its preferred address, resolves
 classic dyld bindings in private frames, then installs the final text/data page
 permissions. It tracks up to 512 undefined imports by symbol and library ordinal,
-and checks each has a completed bind before entry. A weak import can bind a
-present symbol in a required library. A missing symbol still refuses launch;
-optional libraries and coalescing weak definitions are not supported.
+and checks each has a completed bind before entry. An absent weak symbol in
+a selected system library binds to null only at its matching nonlazy pointer.
+A missing strong symbol, an unavailable required library, or an incomplete
+bind still refuses launch. Optional libraries and weak-definition coalescing
+are not supported.
 Its user-mode startup calls `LC_MAIN` with space-separated arguments,
 an empty environment and a terminated Apple parameter vector. For current
 packages, `apple[0]` is `executable_path=` plus the guest path. The same
@@ -1174,10 +1176,10 @@ page boundary, then in separate launches faults on write and after unmap.
 The signed framework resolves `_objc_allocateClassPair`, `_objc_constructInstance`
 and `_objc_copyClassNamesForImage` at its libobjc ordinal. It also binds
 `_objc_destroyWeak`, `_objc_getProperty` and `_objc_initializeClassPair`.
-The next unresolved symbol is `_objc_readClassPair`, a weak nonlazy pointer
-that Sparkle tests before choosing its compatibility path. The loader stops
-before guest entry; the trace does not exercise Sparkle's caller-owned buffers
-or establish a Spectacle window.
+The loader accepts the absent weak `_objc_readClassPair` at preflight and
+continues through `_objc_retainBlock` and `_object_getIndexedIvars`. The next
+missing required import is `_object_getIvar`. The signed trace stops before
+guest entry; it does not exercise Sparkle's fallback or establish a window.
 
 The [macOS SDK file-times client](../fixtures/darwin-file-times/) reads back
 both timestamps through `fstat` on a second descriptor. A scratch file keeps

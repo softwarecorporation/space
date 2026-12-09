@@ -175,12 +175,18 @@ fn darwin-worker-compatible() -> Bool {
   return true
 }
 
+// Zero means unavailable in a selected system library. An invalid ordinal or
+// failed bundled export lookup is never eligible for optional binding.
 fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> Int {
-  if ordinal <= 0 || len < 1 || len > 255 { return 0 }
-  if importer == 0 && ordinal == darwin-dylib-ordinal { return darwin-dylib-export(name, len) }
+  if ordinal <= 0 || len < 1 || len > 255 { return -1 }
+  if importer == 0 && ordinal == darwin-dylib-ordinal {
+    let target = darwin-dylib-export(name, len)
+    if target == 0 { return -1 }; return target
+  }
   for idx in 0..DARWIN-PROVIDER-COUNT {
     let row = darwin-provider-rows + idx * 16
     if ordinal == load8(row + 8 + importer) {
+      if load64(row) == 0 { return -1 }
       // Foundation owns these imports; the shared NSValue/NSNumber hierarchy
       // lives alongside the bridged objects in CoreFoundation.
       let prefix = darwin-objc-prefix(name, len)
@@ -234,7 +240,7 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
       return 0
     }
   }
-  return 0
+  return -1
 }
 
 // FEX2 allows file-relative names; FEX3 also moves the rows into the body.
@@ -984,7 +990,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   if load32(image + 4) != 0x1000007 { serial-write-cstr(port, "darwin: no execution engine for this CPU\n"); return }
   // The inspector owns the plan. The binder borrows the following bytes
   // until this synchronous launch finishes; none is mapped into the guest.
-  if darwin-app-plan == 0 { darwin-app-plan = alloc(DARWIN-LI-PLAN-SIZE + DARWIN-FIXUP-IMPORT-LIMIT) }
+  if darwin-app-plan == 0 { darwin-app-plan = alloc(DARWIN-LI-PLAN-SIZE + DARWIN-FIXUP-SCRATCH) }
   let inspect = darwin-linked-inspect(image, size, darwin-app-plan)
   if inspect != 0 { serial-write-cstr(port, "darwin: unsupported Mach-O layout or dependency\n"); return }
   if darwin-bundle-prepare(boot-image-record(BOOT-IMAGE-DARWIN-BUNDLE-FILES)) == 0 { serial-write-cstr(port, "darwin: invalid bundle resource\n"); return }
