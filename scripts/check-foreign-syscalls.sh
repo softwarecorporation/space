@@ -1850,9 +1850,13 @@ sed -n '/^space> darwinrun probe$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pri
 
 image_cmd='darwinrun classes /Applications/ImageClasses.app/Contents/Frameworks/Markers.framework/Versions/A/Markers'
 run_linked image-classes "$SPACE_DIR/fixtures/darwin-image-classes/ImageClasses.app" \
-  "$image_cmd\n" "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+  "$image_cmd\ndarwinrun classes protocols\ndarwinrun classes space-unlisted\ndarwinrun classes protocols\n" "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+protocol_ok=('space> darwinrun classes protocols' 'duplicate protocols: distinct references'
+  'duplicate protocols: names, descriptions, conformance and direct lists PASS' 'darwin: process exit 0')
 sed -n '/^space> darwinrun classes /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
-  "space> $image_cmd" 'image classes: PASS' 'darwin: process exit 0' 'space> halt')
+  "space> $image_cmd" 'image classes: PASS' 'darwin: process exit 0' "${protocol_ok[@]}" \
+  'space> darwinrun classes space-unlisted' 'unlisted: calling protocol_getName on record copy' 'darwin: process exit 127' \
+  "${protocol_ok[@]}" 'space> halt')
 
 run_linked weak-storage "$SPACE_DIR/fixtures/darwin-weak-storage/weak-storage.macho" \
   'darwinrun weak good\ndarwinrun weak worker\ndarwinrun weak custom\ndarwinrun weak edit\ndarwinrun weak readonly\ndarwinrun weak good\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"

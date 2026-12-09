@@ -15,5 +15,12 @@ ld=(ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$s
 "${ld[@]}" -dylib -install_name "@rpath/$framework" "$out/framework.o" -lobjc -o "$out/$lib"
 "${cc[@]}" -c "$here/main.m" -o "$out/main.o"
 "${ld[@]}" -rpath '@executable_path/../Frameworks' "$out/main.o" "$out/$lib" -lobjc -lSystem -o "$out/$exe"
+for image in "$out/$exe" "$out/$lib"; do
+    # Each linked image must list its own definition, not just import a name.
+    llvm-objdump-19 --macho --objc-meta-data "$image" | awk '
+        /^Contents of / { list = ($0 == "Contents of (__DATA,__objc_protolist) section"); next }
+        list && $2 ~ /^0x[1-9a-fA-F][[:xdigit:]]*$/ && $3 == "__OBJC_PROTOCOL_$_ImageIndexedAccess" { n++ }
+        END { exit n != 1 }'
+done
 cmp "$out/$lib" "$here/$lib"
 cmp "$out/$exe" "$here/$exe"

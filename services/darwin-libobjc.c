@@ -214,7 +214,7 @@ typedef struct Adoption {
 } Adoption;
 #define ADOPTIONS ((_Atomic(Adoption *) *)0x6000fd38UL)
 extern const ProtocolList *protocol_base_list(void *cls);
-extern const char *protocol_name(Protocol *p); /* checks identity in __objc_protolist */
+extern Protocol *canonical_protocol(Protocol *p); /* checks identity in __objc_protolist */
 
 static unsigned protocol_count(const ProtocolList *list) {
     if (!list) return 0;
@@ -236,14 +236,15 @@ typedef struct {
  * adopted protocol in declaration order. An earlier parent's ancestor can
  * therefore win over a later parent's direct declaration. */
 static const struct Method *protocol_method(Protocol *p, DescriptionSearch *s, unsigned depth) {
+    if (!p || depth == 64) unsupported();
+    p = canonical_protocol(p);
     unsigned i = 0;
     while (i < s->count && s->visited[i].protocol != p) ++i;
     if (i < s->count) {
         if (!s->visited[i].complete) unsupported(); /* adoption cycle */
         return NULL; /* already searched this branch of a diamond */
     }
-    if (!p || depth == 64 || i == 256) unsupported();
-    protocol_name(p); /* validates the record size, flags and registered identity */
+    if (i == 256) unsupported();
     s->visited[i].protocol = p;
     s->visited[i].complete = 0;
     ++s->count;
@@ -299,25 +300,24 @@ static unsigned direct_protocols(void *cls, Protocol **items) {
     for (unsigned i = 0; i < count; ++i) items[n++] = list->items[i];
     for (unsigned i = 0; i < n; ++i) {
         if (!items[i]) unsupported();
-        protocol_name(items[i]);
+        items[i] = canonical_protocol(items[i]);
     }
     return n;
 }
 
 static int conforms(Protocol **items, unsigned count, Protocol *target) {
-    protocol_name(target);
+    target = canonical_protocol(target);
     /* The same protocol may be reachable through more than one parent. */
     for (unsigned i = 0; i < count; ++i) {
         if (items[i] == target) return 1;
         const ProtocolList *list = items[i]->parents;
         unsigned parents = protocol_count(list);
         for (unsigned j = 0; j < parents; ++j) {
-            Protocol *p = list->items[j];
+            Protocol *p = canonical_protocol(list->items[j]);
             unsigned k = 0;
             while (k < count && items[k] != p) ++k;
             if (k != count) continue;
-            if (!p || count == 256) unsupported();
-            protocol_name(p);
+            if (count == 256) unsupported();
             items[count++] = p;
         }
     }

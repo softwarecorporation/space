@@ -1,5 +1,5 @@
-; Both class and protocol lookup search the inspected Mach images. Only
-; classes can also come from provider exports. Keep one unambiguous result.
+; Only classes can also come from provider exports. Protocols are coalesced
+; by name across the inspected images; duplicate class names remain ambiguous.
 lookup_class:
     lea rax,[rel class_list_name]
     jmp lookup_named
@@ -8,6 +8,9 @@ lookup_protocol:
     jmp lookup_named
 section .text                   ; the shared scanner is not a public entry
 lookup_named:
+    push r15
+    xor r15d,r15d               ; ordinary name lookup
+.begin:
     test rdi,rdi
     jz .nil
     push rbx
@@ -129,8 +132,16 @@ lookup_named:
     inc ecx
     cmp ecx,r8d
     jb .compare
-    test rbx,rbx                ; do not select an ambiguous matching class
-    jnz unsupported
+    cmp r15,r9                  ; requested record really occurs in a list
+    jne .matched
+    mov r15d,1
+.matched:
+    test rbx,rbx
+    jz .first
+    cmp r14d,protocol_list_name
+    jne unsupported
+    jmp .next_entry             ; keep the first registered protocol
+.first:
     mov rbx,r9
 .next_entry:
     add rsi,8
@@ -203,14 +214,20 @@ lookup_named:
     add r10,rsi
     jmp .export
 .done:
+    cmp r15,1
+    ja unsupported              ; a same-name lookalike is not registered
     mov rax,rbx
     pop r14
     pop r12
     pop rbp
     pop rbx
+    pop r15
     ret
 .nil:
+    test r15,r15
+    jnz unsupported
     xor eax,eax
+    pop r15
     ret
 
 class_list_name: db '__objc_classlist'
@@ -237,19 +254,24 @@ protocol_record_name:
     mov rax,[rax+8]
     ret
 
+; Validate membership by identity, then return the shared protocol for name
+; lookup, direct adoption and conformance, regardless of the image of origin.
+global canonical_protocol
+canonical_protocol:
+    mov rax,rdi
+    call protocol_record_name
+    push r15
+    mov r15,rdi
+    mov rdi,rax
+    lea rax,[rel protocol_list_name]
+    jmp lookup_named.begin
+
 section .provider
 protocol_name:
     test rdi,rdi
     jz .nil
-    push rdi
-    mov rax,rdi
-    call protocol_record_name
-    mov rdi,rax
-    call lookup_protocol
-    pop rdi
-    cmp rax,rdi                 ; a lookalike record isn't a registered protocol
-    jne unsupported
-    mov rax,[rdi+8]
+    call canonical_protocol
+    mov rax,[rax+8]
     ret
 .nil:
     lea rax,[rel nil_protocol_name]
