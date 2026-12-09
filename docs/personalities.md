@@ -1051,6 +1051,11 @@ holds two compressed input streams open on main and a worker. Each parses its
 own decoded XML and checks a different XPath result. An older bzip2 provider
 still refuses the worker before entry. This supplies no updater or UI service.
 
+With `XAR1`, main and the worker each hold an open archive, read a scalar
+subdocument property containing XML, and query it after closing the archive.
+Passing the same archive twice fails the XPath check. A corrupt table of
+contents fails at open; an unmarked XAR provider refuses the worker before entry.
+
 With `SCW1` Security and worker-capable CoreFoundation, [another SDK guest](../fixtures/darwin-security/)
 shares a SHA-1 transform between main and the worker. Only one execution
 returns a digest; neither context obtains admin rights or a privileged pipe.

@@ -58,3 +58,6 @@ metadata = ''' <subdoc subdoc_name="catalog">
 (out / 'Metadata.xar').write_bytes(archive(entries, metadata)[0])
 nested = metadata.replace('<year>2026</year>', '<year><number>2026</number></year>')
 (out / 'Nested.xar').write_bytes(archive(entries, nested)[0])
+for node in ('main', 'worker'):
+    subdoc = f' <subdoc subdoc_name="feed"><document>&lt;feed&gt;&lt;{node}/&gt;&lt;/feed&gt;</document></subdoc>\n'
+    (out / f'{node}.xar').write_bytes(archive(entries, subdoc)[0])

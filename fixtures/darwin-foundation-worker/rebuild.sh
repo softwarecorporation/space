@@ -5,7 +5,7 @@ out=${2:?missing output-directory}
 here=$(dirname "$(realpath "$0")")
 mkdir -p "$out"
 export TMPDIR="$(realpath "$out")"
-for variant in main worker retire weak-observer weak-runtime bundle-worker xml-worker xml-checksums-worker xml-ax-worker; do
+for variant in main worker retire weak-observer weak-runtime bundle-worker xml-worker xml-checksums-worker xml-ax-worker xml-xar-worker; do
     source=$variant; if [[ $variant == main || $variant == worker ]]; then source=readers; fi
     flag=0; if [[ $variant == worker ]]; then flag=1; fi
     defines=(-DWORKER=$flag)
@@ -13,6 +13,7 @@ for variant in main worker retire weak-observer weak-runtime bundle-worker xml-w
     case $variant in
         weak-runtime) libs=(-lobjc -lSystem);;
         bundle-worker|xml-worker|xml-checksums-worker) libs=(-lobjc -framework Foundation -lSystem);;
+        xml-xar-worker) source=xml-worker; defines+=(-DXML_XAR); libs=(-lobjc -framework Foundation -lSystem -lxar);;
         xml-ax-worker)
             source=xml-worker; defines+=(-DXML_AX)
             libs=(-no_implicit_dylibs -lobjc -framework CoreFoundation -framework Foundation -lSystem -framework ApplicationServices);;

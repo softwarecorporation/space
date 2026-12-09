@@ -1281,6 +1281,16 @@ if [[ -n ${EXPAT_DIR:-} ]]; then
   run_linked xar-worker-legacy "$bundle" "$xar_cmd\n" "$libsystem" "37:$BUILD_DIR/xar-main-only.bin" "${xar_files[@]}"
   sed -n '/^space> darwinrun xar /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
     "space> $xar_cmd" 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+
+  cp "$SPACE_DIR/fixtures/darwin-foundation-worker/xml-xar-worker.macho" "$bundle/Contents/MacOS/Reader"
+  cmd="darwinrun xml $resources/main.xar"
+  xml_xar=("$libsystem" "$xml_foundation" "$xml_objc" "$xml_parser" --bundle-resource main.xar --bundle-resource worker.xar --bundle-resource BadTOC.xar)
+  run_linked xml-xar "$bundle" "$cmd $resources/worker.xar\n$cmd $resources/main.xar\n$cmd $resources/BadTOC.xar\n" "${xml_xar[@]}" "37:$BUILD_DIR/xar.bin"
+  sed -n '/^space> darwinrun xml /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    "space> $cmd $resources/worker.xar" 'XML worker and main: XAR subdocuments to distinct XPath results: PASS' 'darwin: process exit 0' \
+    "space> $cmd $resources/main.xar" 'darwin: process exit 4' "space> $cmd $resources/BadTOC.xar" 'darwin: process exit 11' 'space> halt')
+  run_linked xml-xar-legacy "$bundle" "$cmd $resources/worker.xar\n" "${xml_xar[@]}" "37:$BUILD_DIR/xar-main-only.bin"
+  sed -n '/^space> darwinrun xml /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "space> $cmd $resources/worker.xar" "$worker_denied" 'space> halt')
 else
   echo 'SKIP: XAR execution (set EXPAT_DIR, ZLIB_DIR and MBEDTLS_DIR); missing-provider refusal tested'
 fi

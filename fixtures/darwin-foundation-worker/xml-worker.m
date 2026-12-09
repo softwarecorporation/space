@@ -17,6 +17,10 @@
 #endif
 #ifdef XML_BZIP2
 #include <bzlib.h>
+#elif defined(XML_XAR)
+#include <xar/xar.h>
+#endif
+#if defined(XML_BZIP2) || defined(XML_XAR)
 static const char *paths[2];
 #endif
 
@@ -108,6 +112,15 @@ static void check_document(int worker) {
     BZ2_bzReadClose(&status, stream);
     if (status != BZ_OK || fclose(f)) exit(14);
     NSXMLDocument *doc = parse(xml, &error);
+#elif defined(XML_XAR)
+    xar_t archive = xar_open(paths[worker], READ);
+    if (!archive) exit(11);
+    xar_subdoc_t sub = xar_subdoc_first(archive);
+    const char *xml = NULL;
+    if (!sub || xar_subdoc_prop_get(sub, "document", &xml) || !xml) exit(12);
+    meet(&ready); // Each XML string is still borrowed from its own open archive.
+    NSXMLDocument *doc = parse(xml, &error);
+    if (xar_close(archive)) exit(14);
 #else
     meet(&ready);
     NSXMLDocument *doc = parse(worker ? "<feed><worker/></feed>" : "<feed><main/></feed>", &error);
@@ -129,7 +142,7 @@ static void check_document(int worker) {
 }
 
 int main(int argc, char **argv) {
-#ifdef XML_BZIP2
+#if defined(XML_BZIP2) || defined(XML_XAR)
     if (argc != 3) return 64;
     paths[0] = argv[1]; paths[1] = argv[2];
     int space = 0;
@@ -158,6 +171,8 @@ int main(int argc, char **argv) {
     return puts("XML worker and main: XPath + AXValue + CGRectIntersection: PASS") < 0 ? 7 : 0;
 #elif defined(XML_BZIP2)
     return puts("XML worker and main: bzip2 streams to distinct XPath results: PASS") < 0 ? 7 : 0;
+#elif defined(XML_XAR)
+    return puts("XML worker and main: XAR subdocuments to distinct XPath results: PASS") < 0 ? 7 : 0;
 #else
     return puts("XML worker and main selected distinct elements; malformed input returned NSError") < 0 ? 7 : 0;
 #endif

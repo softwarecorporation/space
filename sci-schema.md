@@ -238,7 +238,10 @@ at offset 4092 and its full RX byte length at offset 4088 (at least two pages).
 Its existing dependencies bring in CoreFoundation, Foundation and libobjc.
 ApplicationServices (28) and CoreGraphics (22) may join the XML graph with
 `AXW1` and `CGV1` respectively at offset 4092. Both operate on process-local
-values; this grants no accessibility or window access. Each mapped provider
+values; this grants no accessibility or window access. The same graph accepts
+a sized `BZR1` decoder (36) or `XAR1` archive reader (37). The readers use
+their existing private workspaces; neither adds write access to the bundle.
+Each mapped provider
 must independently qualify, including CoreGraphics or CommonCrypto when
 mapped only as a re-export.
 CoreFoundation also requires `PRV1` libobjc for context-owned defaults returns. These revisions
