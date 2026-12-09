@@ -158,53 +158,28 @@ fn darwin-init() -> void {
   return
 }
 
-// Map VFS return codes to Darwin errno values.
+// Shared errno values pass through. EAGAIN and ENOSYS also arrive using
+// Linux numbering from VFS. Keep the serial demo's labels with the codes.
+struct DarwinError {
+  Int code
+  String label
+}
+var darwin-errors: [DarwinError] = [
+  DarwinError {code: 0, label: "0"}, DarwinError {code: DARWIN-ENOENT, label: "ENOENT"},
+  DarwinError {code: DARWIN-ESRCH, label: "ESRCH"}, DarwinError {code: DARWIN-EIO, label: "EIO"},
+  DarwinError {code: DARWIN-EBADF, label: "EBADF"}, DarwinError {code: DARWIN-ECHILD, label: "ECHILD"},
+  DarwinError {code: DARWIN-ENOMEM, label: "ENOMEM"}, DarwinError {code: DARWIN-EACCES, label: "EACCES"},
+  DarwinError {code: DARWIN-EEXIST, label: "EEXIST"}, DarwinError {code: DARWIN-EINVAL, label: "EINVAL"},
+  DarwinError {code: DARWIN-ENOSPC, label: "ENOSPC"}, DarwinError {code: DARWIN-ESPIPE, label: "ESPIPE"},
+  DarwinError {code: DARWIN-EPIPE, label: "EPIPE"}, DarwinError {code: DARWIN-EAGAIN, label: "EAGAIN"},
+  DarwinError {code: DARWIN-ENOSYS, label: "ENOSYS"}]
+
 fn darwin-errno(vfs-rc: Int) -> Int {
-  if vfs-rc == 0 {
-    return 0
-  }
-  if vfs-rc == -2 {
-    return DARWIN-ENOENT
-  }
-  if vfs-rc == -3 {
-    return DARWIN-ESRCH
-  }
-  if vfs-rc == -5 {
-    return DARWIN-EIO
-  }
-  if vfs-rc == -9 {
-    return DARWIN-EBADF
-  }
-  if vfs-rc == -13 {
-    return DARWIN-EACCES
-  }
-  if vfs-rc == -17 {
-    return DARWIN-EEXIST
-  }
-  if vfs-rc == -22 {
-    return DARWIN-EINVAL
-  }
-  if vfs-rc == -28 {
-    return DARWIN-ENOSPC
-  }
-  if vfs-rc == -12 {
-    return DARWIN-ENOMEM
-  }
-  if vfs-rc == -10 {
-    return DARWIN-ECHILD
-  }
-  if vfs-rc == -11 || vfs-rc == DARWIN-EAGAIN {
-    return DARWIN-EAGAIN
-  }
-  if vfs-rc == DARWIN-EPIPE { return DARWIN-EPIPE }
-  if vfs-rc == -29 {
-    return DARWIN-ESPIPE
-  }
+  if vfs-rc == -11 { return DARWIN-EAGAIN }
+  if vfs-rc == -38 { return DARWIN-ENOSYS }
+  for i in 0..15 { if darwin-errors[i].code == vfs-rc { return vfs-rc } }
   if vfs-rc == DARWIN-EFAULT || vfs-rc == DARWIN-ENOTDIR || vfs-rc == DARWIN-ERANGE || vfs-rc == DARWIN-ENAMETOOLONG {
     return vfs-rc
-  }
-  if vfs-rc == -38 || vfs-rc == DARWIN-ENOSYS {
-    return DARWIN-ENOSYS
   }
   return DARWIN-EINVAL
 }
@@ -919,50 +894,10 @@ fn darwin-dispatch(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int) -> I
   return darwin-dispatch5(port, num, a0, a1, a2, a3, 0)
 }
 
-// errno number → short name, so serial logs are readable without a lookup table.
 fn darwin-errno-name(err: Int) -> Int {
-  if err == 0 {
-    return "0"
-  }
-  if err == 0 - DARWIN-ENOENT {
-    return "ENOENT"
-  }
-  if err == 0 - DARWIN-ESRCH {
-    return "ESRCH"
-  }
-  if err == 0 - DARWIN-EIO {
-    return "EIO"
-  }
-  if err == 0 - DARWIN-EBADF {
-    return "EBADF"
-  }
-  if err == 0 - DARWIN-ENOMEM {
-    return "ENOMEM"
-  }
-  if err == 0 - DARWIN-EACCES {
-    return "EACCES"
-  }
-  if err == 0 - DARWIN-EEXIST {
-    return "EEXIST"
-  }
-  if err == 0 - DARWIN-EINVAL {
-    return "EINVAL"
-  }
-  if err == 0 - DARWIN-ENOSPC {
-    return "ENOSPC"
-  }
-  if err == 0 - DARWIN-ENOSYS {
-    return "ENOSYS"
-  }
-  if err == 0 - DARWIN-ECHILD {
-    return "ECHILD"
-  }
-  if err == 0 - DARWIN-EAGAIN {
-    return "EAGAIN"
-  }
-  if err == 0 - DARWIN-EPIPE { return "EPIPE" }
-  if err == 0 - DARWIN-ESPIPE {
-    return "ESPIPE"
+  for i in 0..15 {
+    let row = darwin-errors[i]
+    if err == 0 - row.code { return row.label }
   }
   return "EUNKNOWN"
 }
