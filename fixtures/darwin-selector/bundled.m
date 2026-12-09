@@ -16,6 +16,8 @@ __attribute__((objc_root_class, visibility("hidden")))
 + (void)sharedProbe { puts("bundled shared method"); }
 @end
 
+SEL bundledSharedUid(void) { return sel_getUid("sharedProbe"); }
+
 int bundledSelectorValue(SEL selector, int value) {
     if (selector != @selector(probeMix:)) return -1;
     Class receiver = objc_lookUpClass("SelectorMixer");

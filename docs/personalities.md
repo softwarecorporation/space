@@ -454,10 +454,12 @@ general-purpose Foundation collections are not implemented by this subset.
 [`NSSelectorFromString`](../fixtures/darwin-selector/) returns the address of
 a matching compiler-emitted selector name, not a pointer into the caller's
 NSString. It searches the read-only `__TEXT,__objc_methname` section of the
-executable and its inspected framework. One unambiguous, NUL-terminated name
-of 1–255 UTF-8 bytes is supported. Unknown names and duplicate spellings stop
-the guest with status 127; dynamic registration and cross-image selector
-uniquing are not implemented. Resolving a selector does not call the method.
+executable and its inspected framework. A name of 1–255 UTF-8 bytes must
+identify one complete entry in each image where it occurs. If both images
+contain the name, forward lookup returns the executable's entry. It does not
+rewrite either image's compiled references. Unknown names and ambiguous entries
+within one image still stop the guest with status 127. Lookup does not register
+new names or call the method.
 Guest libobjc's `sel_getUid` uses the same lookup without loading Foundation.
 It accepts a C string and returns the compiled selector, or null for a null name.
 

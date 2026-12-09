@@ -994,7 +994,11 @@ echo 'PASS: two plain Foundation worker rendezvous; missing FWP1, missing OWR1 a
 selector_input='darwinrun selector\n'
 selector_success=('space> darwinrun selector' 'executable method' 'bundled method' 'class and selector names: PASS' 'darwin: process exit 0')
 selector_expected=("${selector_success[@]}")
-for mode in unregistered ambiguous uid-ambiguous nonclass nonselector; do
+for mode in shared uid-shared; do
+  selector_input+="darwinrun selector $mode\n"
+  selector_expected+=("space> darwinrun selector $mode" 'executable shared method' 'bundled shared method' 'darwin: process exit 0')
+done
+for mode in unregistered nonclass nonselector; do
   selector_input+="darwinrun selector $mode\ndarwinrun selector\n"
   selector_expected+=("space> darwinrun selector $mode" 'darwin: process exit 127' "${selector_success[@]}")
 done

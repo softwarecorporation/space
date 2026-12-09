@@ -10,7 +10,8 @@ static inline int equal_bytes(const char *a, const char *b, size_t n)
 
 /* The loader validated and mapped these Mach-O headers and RX sections.
  * n == 0 is a reverse lookup by SEL identity: never read through query.
- * Forward lookup can only represent a spelling with one immutable address. */
+ * For names emitted by both images use the executable's spelling. Within
+ * either image a forward lookup must still have one unambiguous address. */
 static const char *compiled_selector_or(const char *query, size_t n, const char *absent)
 {
     const char *headers[] = {(const char *)0x100000000UL,
@@ -18,6 +19,7 @@ static const char *compiled_selector_or(const char *query, size_t n, const char 
     const char *found = NULL;
     for (unsigned image = 0; image < 2 && headers[image]; ++image) {
         const char *header = headers[image], *cmd = header + 32;
+        const char *local = NULL;
         for (uint32_t k = *(const uint32_t *)(header + 16); k; --k) {
             const struct segment_command64 *seg = (const void *)cmd;
             cmd += seg->size;
@@ -32,13 +34,14 @@ static const char *compiled_selector_or(const char *query, size_t n, const char 
                     if (p == end) return NULL;
                     if (!n && name == query && p > name && p - name <= 255) return name;
                     if (n && (size_t)(p - name) == n && equal_bytes(name, query, n)) {
-                        if (found && found != name) return NULL;
-                        found = name;
+                        if (local && local != name) return NULL;
+                        local = name;
                     }
                     ++p;
                 }
             }
         }
+        if (!found) found = local;
     }
     return found ? found : absent;
 }

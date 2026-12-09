@@ -6,6 +6,7 @@
 #include <string.h>
 
 extern int bundledSelectorValue(SEL selector, int value);
+extern SEL bundledSharedUid(void);
 
 __attribute__((objc_root_class))
 @interface SelectorProbe
@@ -55,12 +56,26 @@ static int checkNames(Class probe, SEL mix) {
     return 0;
 }
 
+static int dispatchShared(SEL selector) {
+    if (!selector || selector != @selector(sharedProbe) || !matchesName(NSStringFromSelector(selector), "sharedProbe")) return 9;
+    Class probe = objc_lookUpClass("SelectorProbe"), mixer = objc_lookUpClass("SelectorMixer");
+    if (!probe || !mixer) return 10;
+    void (*send)(id, SEL) = (void (*)(id, SEL))objc_msgSend;
+    send(probe, selector);
+    send(mixer, selector);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc > 1) {
+        if (!strcmp(argv[1], "shared")) return dispatchShared(NSSelectorFromString(@"sharedProbe"));
+        if (!strcmp(argv[1], "uid-shared")) {
+            SEL selector = sel_getUid("sharedProbe");
+            if (selector != bundledSharedUid()) return 11;
+            return dispatchShared(selector);
+        }
         // A suffix of the bundled method name, not a registered name itself.
         if (!strcmp(argv[1], "unregistered")) (void)NSSelectorFromString(@"Mix:");
-        else if (!strcmp(argv[1], "ambiguous")) (void)NSSelectorFromString(@"sharedProbe");
-        else if (!strcmp(argv[1], "uid-ambiguous")) (void)sel_getUid("sharedProbe");
         else if (!strcmp(argv[1], "nonclass")) (void)NSStringFromClass((Class)@"SelectorProbe");
         else if (!strcmp(argv[1], "nonselector")) {
             static char text[] = "probeSeed";
