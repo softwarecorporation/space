@@ -1,6 +1,8 @@
 #include "../../protocol/darwin-surface-loan.h"
 extern long write(int, const void *, unsigned long);
 extern long read(int, void *, unsigned long);
+extern void *dispatch_get_global_queue(long, unsigned long);
+extern void dispatch_async(void *, void (^)(void));
 static volatile unsigned *const pixels = (void *)SPACE_BOUNDED_PIXELS;
 static volatile unsigned *const modal = (void *)SPACE_MODAL_PIXELS;
 static volatile unsigned long *const ring = (void *)SPACE_LOAN_RING;
@@ -41,6 +43,17 @@ static int full_size(char mode) {
     unsigned w = SPACE_MODAL_WIDTH, h = SPACE_MODAL_HEIGHT;
     long gen = call(SPACE_MODAL_QUERY, 0);
     if (gen <= 0 || ring[511] != (unsigned long)gen || call(SPACE_MODAL_POLL, gen - 1) != -13) return 20;
+    if (mode == 'W') {
+        static _Atomic int result;
+        dispatch_async(dispatch_get_global_queue(0, 0), ^{
+            long query = call(SPACE_MODAL_QUERY, 0);
+            long poll = call(SPACE_MODAL_POLL, gen);
+            long flush = notify(gen);
+            result = query == -13 && poll == -13 && flush == -13 ? 1 : 2;
+        });
+        while (!result) {}
+        return result == 1 && call(SPACE_MODAL_QUERY, 0) == gen && !submit(gen, 4, 0, 0) ? 0 : 47;
+    }
     for (unsigned i = 0; i < w*h; i++) if (modal[i] != 0) return 21;
     for (unsigned y = 0; y < h; y++) for (unsigned x = 0; x < w; x++) {
         modal[y*w+x] = ((x & 255) << 16) | ((y & 255) << 8) | ((x ^ y) & 255);
@@ -90,7 +103,7 @@ int main(int argc, char **argv) {
     char step;
     if (argc != 2) return 1;
     char mode = argv[1][0];
-    if (mode == 'm' || mode == 'F' || mode == 'R' || mode == 'X' || mode == 'L') return full_size(mode);
+    if (mode == 'm' || mode == 'F' || mode == 'R' || mode == 'X' || mode == 'L' || mode == 'W') return full_size(mode);
     if (argv[1][0] == 'U') { modal[780*360-1] = 1; return 34; }
     if (argv[1][0] == 'B') { ring[2] = 8; return 35; }
     if (call(SPACE_MODAL_QUERY, 0) != -13 || call(SPACE_MODAL_POLL, 1) != -13) return 11;

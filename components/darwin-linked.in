@@ -843,7 +843,7 @@ fn darwin-surface-seat-reset() -> void {
 }
 
 fn darwin-surface-call(number: Int, gen: Int) -> Int {
-  if darwin-surface-live == 0 || domain-get-current() != darwin-app-domain || !comp-surface-focused() { return -13 }
+  if darwin-surface-live == 0 || domain-get-current() != darwin-app-domain || domain-user-context() != 0 || !comp-surface-focused() { return -13 }
   if cap-check(darwin-surface-cap, darwin-surface-endpoint, cap-display() | cap-memory()) == 0 { return -13 }
   if number != 0x3000110 {
     if darwin-surface-count != darwin-modal-pages() || cap-check(darwin-seat-cap, darwin-surface-endpoint, cap-input()) == 0 { return -13 }

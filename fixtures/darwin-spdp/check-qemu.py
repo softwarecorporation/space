@@ -83,6 +83,8 @@ async def check(image, out):
                 if last and y == 359: expected = expected[:-3] + last
                 assert frame[start:start+780*3] == expected, ('modal scanout', y)
 
+        vm.stdin.write(b'darwinrun --modal client Worker\n')
+        await exit_status(0)
         vm.stdin.write(b'darwinrun --modal client modal\n')
         await expect(b'modal ready\n')
         first = await shot('modal-committed')

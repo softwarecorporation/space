@@ -14,10 +14,10 @@ platform: macosx
 install-name: '/usr/lib/libSystem.B.dylib'
 exports:
   - archs: [ x86_64 ]
-    symbols: [ dyld_stub_binder, _read, _write ]
+    symbols: [ dyld_stub_binder, _read, _write, __NSConcreteStackBlock, _dispatch_get_global_queue, _dispatch_async ]
 ...
 TBD
-clang-19 -Os -Wall -Wextra -Werror -target x86_64-apple-macos10.12 -c "$here/client.c" -o "$out/client.o"
+clang-19 -Os -Wall -Wextra -Werror -fblocks -target x86_64-apple-macos10.12 -c "$here/client.c" -o "$out/client.o"
 ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 "$out/client.o" "$out/libSystem.tbd" -o "$out/client.macho"
 source "$root/scripts/darwin-providers.sh"
 build_darwin_providers "$out"

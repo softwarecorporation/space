@@ -246,6 +246,10 @@ generation is also at byte 4088 for the original bounded client; modifying
 this copy cannot change authority. The [C constants](../protocol/darwin-surface-loan.h)
 and [working client](../fixtures/darwin-spdp/client.c) use this ABI.
 
+Only the app's main execution context may query, submit or poll a display
+loan. A dispatch worker gets `EACCES` before the supervisor touches the ring
+or consumes input. The worker still shares the app's pixel and ring mappings.
+
 * **Surface (object 5).** DAMAGE `[5,2,0,(width<<16)|height]` marks the full
   image exactly once. COMMIT `[5,3,0,0]` requires that damage. While the guest
   is stopped, the compositor draws native chrome and copies only the image

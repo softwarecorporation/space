@@ -9,7 +9,8 @@
 #define SPACE_SURFACE_SUBMIT  0x3000110L
 #define SPACE_MODAL_POLL      0x3000111L
 #define SPACE_MODAL_QUERY     0x3000112L
-/* QUERY(0) -> live generation or -EACCES; never probe an unknown mapping.
+/* Main context only; all three calls return -EACCES on a dispatch worker.
+ * QUERY(0) -> live generation or -EACCES; never probe an unknown mapping.
  * SUBMIT(generation) -> 0 or -errno. POLL(generation) -> 1: one SEAT frame
  * on the drained ring, 0: no event, or -errno. Errors use Darwin carry/errno.
  * op 0 ENTER: arg0=0, arg1=x<<32|y; op 1 LEAVE: args 0; op 2 MOTION:
