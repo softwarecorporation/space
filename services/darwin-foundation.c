@@ -1994,6 +1994,125 @@ const void *error_description(const struct error *error, const void *sel)
     return text;
 }
 
+/* NSAppleScript.h (LP64). No component in this activation accepts OSA scripts. */
+struct script { const void *isa, *source; unsigned compiled_id; void *reserved[2]; };
+_Static_assert(sizeof(struct script) == 40 && offsetof(struct script, source) == 8, "NSAppleScript instance ABI");
+extern __attribute__((visibility("hidden"))) const char script_class[];
+extern __attribute__((visibility("hidden"))) const void *const script_message_key, *const script_number_key;
+
+struct script *script_init(struct script *s, const void *sel, const void *source)
+{
+    (void)sel;
+    if (s->source) foundation_unsupported();
+    s->source = (void *)foundation_send(source, "copyWithZone:", NULL);
+    if (s->source) return s;
+    foundation_send(s, "release");
+    return NULL;
+}
+
+const void *script_copy(struct script *s, const void *sel, const void *zone)
+{
+    (void)sel;
+    if (zone) foundation_unsupported();
+    const void *copy = (void *)foundation_send(s->isa, alloc_sel);
+    return (void *)foundation_send(copy, "initWithSource:", s->source);
+}
+
+void script_dealloc(struct script *s, const char *sel)
+{
+    foundation_send(s->source, "release");
+    const void *super[] = {s, script_class};
+    void (*send_super)(const void *, const char *) = provider_lookup((const char *)0x50003000,
+        "_objc_msgSendSuper2", sizeof "_objc_msgSendSuper2");
+    if (!send_super) foundation_unsupported();
+    send_super(super, sel);
+}
+
+enum script_error { no_osa, missing_file, unsupported_url, inaccessible_file, script_error_count };
+struct script_errors { const void *dictionary[script_error_count]; };
+
+/* Store these immutable diagnostics once per activation. Repeated attempts
+ * must not exhaust the guest's fixed object page or CF number slots. */
+static const void *script_diagnostic(enum script_error reason)
+{
+    void **slot = &launch_slot(script_class, NULL)->main.object;
+    struct script_errors *cache = __atomic_load_n(slot, __ATOMIC_ACQUIRE);
+    if (!cache) {
+        struct script_errors *fresh = guest_malloc(sizeof *fresh);
+        if (!fresh) foundation_unsupported();
+        *fresh = (struct script_errors){0};
+        void *expected = NULL;
+        if (__atomic_compare_exchange_n(slot, &expected, fresh, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) cache = fresh;
+        else {
+            void (*drop)(void *) = descriptor_api("_free", sizeof "_free");
+            drop(fresh);
+            cache = expected;
+        }
+    }
+    const void *d = __atomic_load_n(&cache->dictionary[reason], __ATOMIC_ACQUIRE);
+    if (d) return d;
+    const char *message;
+    int code = 0;
+    switch (reason) {
+    case no_osa: code = -1762; message = "No AppleScript scripting component is available."; break; /* errOSACantOpenComponent */
+    case missing_file: code = -43; message = "The script file was not found."; break; /* fnfErr */
+    case unsupported_url: message = "Expected an absolute file URL."; break;
+    case inaccessible_file: message = "The script file is inaccessible."; break;
+    default: foundation_unsupported();
+    }
+    const void *keys[] = {script_message_key, script_number_key};
+    const void *values[] = {name_string(message), NULL};
+    if (code && (*(const uint32_t *)0x4ffffff8 & (1u << 7))) {
+        const void *cls = cf_lookup("_OBJC_CLASS_$_NSNumber", sizeof "_OBJC_CLASS_$_NSNumber");
+        if (cls) values[1] = (void *)foundation_send(cls, "numberWithInt:", code);
+    }
+    const void *dict = dictionary_create(dict_class, NULL, values, keys, values[1] ? 2 : 1);
+    if (!dict) foundation_unsupported();
+    if (__atomic_compare_exchange_n(&cache->dictionary[reason], &d, dict, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return dict;
+    foundation_send(dict, "release");
+    return d;
+}
+
+static const void *script_failure(const void **out, enum script_error reason)
+{
+    if (!out) return NULL;
+    const void *dict = (void *)foundation_send(script_diagnostic(reason), "retain");
+    const char *objc = (const char *)0x50003000;
+    if ((*(const uint32_t *)(objc + 4092) & (1u << 14)) &&
+        *(const uint32_t *)(objc + 0xfc8) == UINT32_C(0x31565250)) {
+        const void *(*defer)(const void *) = (void *)(objc + 0xfd9); /* PRV1 */
+        foundation_send(defer(dict), "release");
+    } else foundation_send(dict, "autorelease");
+    *out = dict;
+    return NULL;
+}
+
+const void *script_run(const void *s, const void *cmd, const void **out)
+{
+    (void)s; (void)cmd;
+    return script_failure(out, no_osa);
+}
+
+const void *script_event(const void *s, const void *cmd, const void *event, const void **out)
+{
+    (void)event;
+    return script_run(s, cmd, out); /* Compilation fails before event dispatch. */
+}
+
+const void *script_init_url(struct script *s, const void *cmd, const void *url, const void **out)
+{
+    foundation_send(s, "release"); /* This initializer never returns an initialized instance. */
+    if (!out) return NULL;
+    if (!(signed char)foundation_send(url, "isFileURL"))
+        return script_failure(out, unsupported_url);
+    const char *path = path_bytes((const void *)foundation_send(url, "path"));
+    if (!path || *path != '/') return script_failure(out, unsupported_url);
+    int status = bundle_access((const uint8_t *)path, 0);
+    if (status == 2) return script_failure(out, missing_file); /* only guest ENOENT justifies fnfErr */
+    if (status) return script_failure(out, inaccessible_file);
+    return script_run(NULL, cmd, out);
+}
+
 struct exception { const void *isa, *name, *reason, *info, *reserved; };
 
 struct exception *exception_init(struct exception *e, const void *sel, const void *name,

@@ -2357,3 +2357,12 @@ for variant in missing legacy current; do
   run_linked "foundation-unused-iokit-$variant" "$readers/unused-iokit.macho" "$io_cmd\n" "${foundation[@]}" "${io[@]}"
   sed -n '/^space> darwinrun probe /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "space> $io_cmd" "${result[@]}" 'space> halt')
 done
+
+# No OSA service is bound. A real bundle file and a missing file must give
+# different diagnostics, even when ARC writes back repeatedly through a pool.
+cp "$SPACE_DIR/fixtures/darwin-applescript/client.macho" "$bundle/Contents/MacOS/Reader"
+run_linked applescript "$bundle" "darwinrun probe $resources/Data\n" \
+  "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" --bundle-resource Data
+sed -n '/^space> darwinrun probe /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "space> darwinrun probe $resources/Data" 'NSAppleScript: independent source, missing file and unavailable component PASS' \
+  'darwin: process exit 0' 'space> halt')

@@ -1517,9 +1517,15 @@ The signed build 672 executable binds the four AppKit keys used by its shortcut
 recorder, two Foundation error recovery keys and five AppKit notification or
 user-info names. The [SDK client](../fixtures/darwin-text-keys/) reads the four
 attribute values as NSStrings and retrieves dictionary entries with independent
-equal strings. The release trace reaches `NSAlert`, then refuses the missing
-Foundation class `NSAppleScript` before entry. Binding those names neither
-draws the recorder nor delivers a notification.
+equal strings. Binding those names neither draws the recorder nor delivers a
+notification.
+
+Foundation's `NSAppleScript` objects own their source and support copying.
+No scripting component is bound: loading an existing compiled script or
+attempting to compile or execute returns failure. A missing file instead
+reports `fnfErr`. The [SDK client](../fixtures/darwin-applescript/) exercises
+these cases, including ARC error-dictionary ownership. The unmodified release
+binds the class, then refuses AppKit's missing `NSBezierPath` before entry.
 
 [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
 is a dynamically linked ARMv6 executable. With the packaged ARM1176 translator,

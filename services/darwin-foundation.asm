@@ -7,7 +7,18 @@ default rel
 string_exports_begin
 string_export 'NSLocalizedRecoveryOptionsErrorKey', 'NSLocalizedRecoveryOptions'
 string_export 'NSLocalizedRecoverySuggestionErrorKey', 'NSLocalizedRecoverySuggestion'
+string_export 'NSFileGroupOwnerAccountID', 'NSFileGroupOwnerAccountID'
+string_export 'NSFileOwnerAccountID', 'NSFileOwnerAccountID'
+string_export 'NSFilePosixPermissions', 'NSFilePosixPermissions'
+align 8, db 0
+script_number_key:
+string_export 'NSAppleScriptErrorNumber', 'NSAppleScriptErrorNumber'
+align 8, db 0
+script_message_key:
+string_export 'NSAppleScriptErrorMessage', 'NSAppleScriptErrorMessage'
 string_exports_finish
+global script_class:data hidden, script_number_key:data hidden, script_message_key:data hidden
+extern script_init, script_init_url, script_copy, script_dealloc, script_run, script_event
 extern foundation_log
 extern foundation_search_paths
 extern foundation_temporary_directory
@@ -70,9 +81,6 @@ foundation_header:
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
 %macro foundation_file_keys 1
-    %1 NSFileGroupOwnerAccountID
-    %1 NSFileOwnerAccountID
-    %1 NSFilePosixPermissions
     %1 NSFileSize
     %1 NSFileType
     %1 NSFileTypeDirectory
@@ -118,6 +126,7 @@ dd signature_export-$$, signature_class-$$, request_export-$$, request_class-$$
 dd invocation_export-$$, invocation_class-$$, mutable_request_export-$$, mutable_request_class-$$
 dd mutable_array_export-$$, mutable_array_class-$$, center_export-$$, center_class-$$
 dd mutable_charset_export-$$, mutable_charset_class-$$, mutable_dict_export-$$, mutable_dict_class-$$
+dd script_export-$$, script_class-$$
 %ifdef SPACE_FOUNDATION_XML
 dd xml_export-$$, xml_class-$$
 dd xml_element_export-$$, xml_element_class-$$, xml_node_export-$$, xml_node_class-$$
@@ -330,7 +339,10 @@ section .rodata
     %1 %+ _object: dq string_class, %1 %+ _value
 section .provider
 %endmacro
-foundation_keys key_object
+key_object NSCocoaErrorDomain
+times 0x4f0-($-$$) db 0        ; retired file-key slots, preserve the remaining primary addresses
+foundation_file_keys key_object
+foundation_error_keys key_object
 foundation_class pipe, 80, pipe_methods, pipe_class_methods
 pipe_export: db '_OBJC_CLASS_$_NSPipe',0
 thread_export: db '_OBJC_CLASS_$_NSThread',0
@@ -417,6 +429,9 @@ log_name: db '_NSLog',0
 times 0x810-($-$$) db 0
 foundation_class array, 24, array_methods, array_class_methods
 foundation_class mutable_request, 56, mutable_request_methods, 0, request_class, request_meta, 56
+foundation_class script, 40, script_methods, 0, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
+script_export: db '_OBJC_CLASS_$_NSAppleScript',0
+script_name equ script_export + 14
 foundation_file_keys key_spelling
 times 0x930-($-$$) db 0
 process_class: dq process_meta, DARWIN_ROOT_CLASS, 0, 0, process_ro
@@ -601,6 +616,37 @@ times 4088-($-$$) db 0
 dd provider_image_size
 db 'FND3'
 
+section .rodata
+align 8, db 0
+script_methods: dd 24, 9
+    dq script_source_init_sel, lookup_type, script_init
+    dq script_url_init_sel, script_url_type, script_init_url
+    dq script_source_sel, object_type, script_source
+    dq script_compiled_sel, pad_type, script_compiled
+    dq script_compile_sel, script_compile_type, script_run
+    dq script_execute_sel, script_execute_type, script_run
+    dq script_event_sel, script_url_type, script_event
+    dq zone_copy_sel, zone_type, script_copy
+    dq script_dealloc_sel, void_type, script_dealloc
+script_source_init_sel: db 'initWithSource:',0
+script_url_init_sel: db 'initWithContentsOfURL:error:',0
+script_source_sel: db 'source',0
+script_compiled_sel: db 'isCompiled',0
+script_compile_sel: db 'compileAndReturnError:',0
+script_execute_sel: db 'executeAndReturnError:',0
+script_event_sel: db 'executeAppleEvent:error:',0
+script_dealloc_sel: db 'dealloc',0
+script_compile_type: db 'c24@0:8^@16',0
+script_execute_type: db '@24@0:8^@16',0
+script_url_type: db '@32@0:8@16^@24',0
+section .text
+script_source:
+    mov rax,[rdi+8]
+    ret
+script_compiled:
+    cmp dword [rdi+16],0        ; default kOSANullScript, no component installs an ID
+    setne al
+    ret
 section .rodata
 charset_meta_export: db '_OBJC_METACLASS_$_NSCharacterSet',0
 error_meta_export: db '_OBJC_METACLASS_$_NSError',0
