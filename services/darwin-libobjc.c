@@ -505,11 +505,61 @@ void root_release(void *self) {
     if (atomic_load_explicit(count, memory_order_acquire) != DISPOSED) unsupported();
 }
 
+struct Method { const char *selector, *types; void *original; };
+enum { method_lock = 0x101 }; /* method_writer_enter in the dispatch provider */
 struct Destructor {
-    const struct { const char *selector, *types; void *original; } *method;
+    const struct Method *method;
     void (*invoke)(void *, const char *);
 };
 extern struct Destructor direct_destructor(void *cls);
+struct Constructor {
+    const struct Method *method;
+    void *(*invoke)(void *, const char *);
+};
+extern struct Constructor direct_constructor(void *cls);
+extern size_t construction_span(void *storage);
+
+void *guest_construct_instance(Class *cls, Class **storage) {
+    if (!cls || !storage) return NULL;
+    require_registered(cls);
+    const ClassRO *ro = class_metadata(cls);
+    if ((ro->flags & 1) || ro->size < sizeof(*storage) || ro->start > ro->size ||
+        (uintptr_t)storage % sizeof(*storage)) unsupported();
+    if (arena_address(storage)) {
+        /* arclite can supply an already allocated instance. Do not construct
+         * over metadata or a framework object sharing the same arena. */
+        uint32_t count = atomic_load_explicit(root_count(storage), memory_order_acquire);
+        if (!count || count >= DISPOSING || *storage != cls) unsupported();
+    } else if (construction_span(storage) < instance_size(cls)) unsupported();
+
+    Class *chain[64];
+    unsigned n = 0;
+    for (Class *p = cls; p; p = superclass(p)) {
+        if (n == 64) unsupported();
+        chain[n++] = p;
+    }
+    *storage = cls;
+    for (unsigned i = n; i--;) {
+        unsigned char *lock = darwin_gcd2_acquire(method_lock);
+        struct Constructor c = direct_constructor(chain[i]);
+        darwin_gcd2_release(lock);
+        if (!c.method) continue;
+        if (!matches(c.method->types, readable(c.method->types), "@16@0:8", 7)) unsupported();
+        if (c.invoke(storage, c.method->selector)) continue;
+        /* Only ancestors completed. Unwind their own ivars in reverse order
+         * and leave the caller's allocation alone. */
+        while (++i < n) {
+            lock = darwin_gcd2_acquire(method_lock);
+            struct Destructor d = direct_destructor(chain[i]);
+            darwin_gcd2_release(lock);
+            if (!d.method) continue;
+            if (!matches(d.method->types, readable(d.method->types), "v16@0:8", 7)) unsupported();
+            d.invoke(storage, d.method->selector);
+        }
+        return NULL;
+    }
+    return storage;
+}
 
 void root_dealloc(void **self) {
     RootCount *count = root_count(self);
@@ -520,7 +570,7 @@ void root_dealloc(void **self) {
     struct Step { void (*invoke)(void *, const char *); const char *selector; struct Step *next; };
     struct Step *first = NULL, **tail = &first;
     unsigned depth = 0;
-    unsigned char *lock = darwin_gcd2_acquire(0x101);
+    unsigned char *lock = darwin_gcd2_acquire(method_lock);
     for (void *cls = *self; cls; cls = superclass(cls)) {
         if (++depth > 64) unsupported();
         const ClassRO *ro = class_metadata(cls);

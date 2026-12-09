@@ -279,6 +279,13 @@ publishes it. Up to eight pairs can live in one launch, subject to arena space.
 The [class-pair client](../fixtures/darwin-class-pair/) checks inherited dispatch,
 distinct indexed bytes on the class and metaclass, and refusal before registration.
 
+`objc_constructInstance` writes the registered class into caller-owned storage
+and invokes each class's own Objective-C++ constructor, superclass first. It
+does not call `+alloc`, send `-init`, or take ownership of the buffer. This
+subset admits writable image storage, a guest stack, and existing counted
+instances of the same class. The [SDK client](../fixtures/darwin-construct-instance/)
+checks the returned address, constructor order, ivars and adjacent canaries.
+
 `class_addMethod` adds up to six methods per launch across registered or pending classes
 and metaclasses. It can override an inherited method but returns `NO` for a
 method the target already owns, including a category method. The same lookup
@@ -1130,10 +1137,9 @@ support shared, writable, fixed-address or anonymous mappings, or whole pages
 beyond EOF. Closing the descriptor leaves the mapping live; unmapping or exit
 returns the frames. An [SDK guest](../fixtures/darwin-file-map/) reads across a
 page boundary, then in separate launches faults on write and after unmap.
-The signed framework resolves `_objc_allocateClassPair` at its libobjc ordinal.
-Its next missing import is `_objc_constructInstance`, which arclite's `cxxConstruct`
-helper calls with the object's class and its existing storage. The loader stops
-before guest entry; this trace does not establish a Spectacle window.
+The signed framework resolves `_objc_allocateClassPair` and `_objc_constructInstance`
+at its libobjc ordinal. The next missing import is `_objc_copyClassNamesForImage`.
+The loader stops before guest entry; these bindings do not establish a Spectacle window.
 
 The [macOS SDK file-times client](../fixtures/darwin-file-times/) reads back
 both timestamps through `fstat` on a second descriptor. A scratch file keeps

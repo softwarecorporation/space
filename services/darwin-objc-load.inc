@@ -44,6 +44,7 @@ framework_start:
     add eax,LIB_BASE
     jmp rax
 
+section .text                   ; only framework_start is a header entry
 schedule_class:
     mov rax,rbp
     mov ecx,r15d

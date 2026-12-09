@@ -20,6 +20,7 @@ dd vtable_name-$$, empty_vtable-$$
 dd super_name-$$, msg_send_super2-$$, get_name-$$, pair_lookup_entry-$$
 dd lookup_name-$$, pair_lookup_entry-$$
 dd allocate_pair_name-$$, allocate_pair_entry-$$, register_pair_name-$$, register_pair_entry-$$
+dd construct_name-$$, construct_entry-$$
 dd root_export-$$, root_class-$$, root_meta_export-$$, root_meta-$$
 dd alloc_export-$$, objc_alloc-$$
 dd object_class_name-$$, object_class-$$, superclass_name-$$, superclass-$$
@@ -886,6 +887,9 @@ allocate_pair_name: db '_objc_allocateClassPair',0
 register_pair_name: db '_objc_registerClassPair',0
 allocate_pair_entry: jmp guest_allocate_pair
 register_pair_entry: jmp guest_register_pair
+extern guest_construct_instance
+construct_name: db '_objc_constructInstance',0
+construct_entry: jmp guest_construct_instance
 pair_lookup_entry: jmp guest_lookup_class
 public_meta_entry: jmp public_meta
 public_name_entry: jmp public_name
@@ -1031,16 +1035,22 @@ effective_imp:
 
 ; C ABI: return {checked method_t, effective IMP} from this class only.
 ; Destructor chaining must not call an inherited body twice.
-global direct_destructor
+global direct_constructor, direct_destructor
+direct_constructor:
+    lea rsi,[rel ctor_name]
+    mov ecx,ctor_end-ctor_name
+    jmp direct_lifetime
 direct_destructor:
+    lea rsi,[rel dtor_name]
+    mov ecx,dtor_end-dtor_name
+direct_lifetime:
     push rbx
     push r12
     push r13
     push r14
     push r15
     mov r12,rdi
-    lea rsi,[rel dtor_name]
-    mov ebx,dtor_end-dtor_name
+    mov ebx,ecx
     call direct_method
     xor eax,eax
     test r11,r11
@@ -1054,6 +1064,20 @@ direct_destructor:
     ret
 dtor_name: db '.cxx_destruct',0
 dtor_end:
+ctor_name: db '.cxx_construct',0
+ctor_end:
+
+global construction_span
+construction_span:
+    mov rax,rdi
+    call stack_span
+    jnz .done
+    call image_span
+    test r11b,2
+    jz unsupported
+.done:
+    mov rax,rcx
+    ret
 
 ; bool can_catch(catch_type, thrown_type, adjusted_payload&). Only an ObjC
 ; throw uses this address point. libc++abi expects even a failed typed match

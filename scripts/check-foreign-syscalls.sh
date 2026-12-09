@@ -1609,6 +1609,12 @@ sed -n '/^space> darwinrun pair$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(prin
   'space> darwinrun pair bad-register' 'darwin: process exit 127' 'space> darwinrun pair twice' 'darwin: process exit 127' \
   "${pair_ok[@]}" 'space> halt')
 
+run_linked construct-instance "$SPACE_DIR/fixtures/darwin-construct-instance/construct-instance.macho" \
+  'darwinrun construct\ndarwinrun construct misaligned\ndarwinrun construct\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+constructed=('space> darwinrun construct' 'objc_constructInstance: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun construct$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${constructed[@]}" 'space> darwinrun construct misaligned' 'darwin: process exit 127' "${constructed[@]}" 'space> halt')
+
 run_linked add-property "$SPACE_DIR/fixtures/darwin-add-property/add-property.macho" \
   'darwinrun add-property\ndarwinrun add-property bounded\ndarwinrun add-property\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
 registered=('space> darwinrun add-property' 'class_addProperty registration: PASS' 'darwin: process exit 0')
