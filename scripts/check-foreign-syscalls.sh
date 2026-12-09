@@ -1862,6 +1862,22 @@ sed -n '/^space> darwinrun classes /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(p
   'space> darwinrun classes space-unlisted' 'unlisted: calling protocol_getName on record copy' 'darwin: process exit 127' \
   "${protocol_ok[@]}" 'space> halt')
 
+for name in ClassProbe RenamedClassProbe; do
+  app="$BUILD_DIR/$name.app"
+  mkdir -p "$app"
+  cp -R "$SPACE_DIR/fixtures/darwin-image-classes/ImageClasses.app/." "$app/"
+  cp "$SPACE_DIR/fixtures/darwin-class-bundle/client.macho" "$app/Contents/MacOS/ImageClasses"
+  mkdir -p "$app/Contents/Resources"
+  echo 'main only' > "$app/Contents/Resources/OnlyMain.txt"
+  cmd="darwinrun alias /Applications/$name.app/Contents/Frameworks/Markers.framework/Versions/A/Markers"
+  run_linked "class-bundle-$name" "$app" "$cmd\n${cmd}X\n$cmd\n" \
+    "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" --bundle-resource OnlyMain.txt
+  ready='class bundle: both images and main resource present'
+  ok=("space> $cmd" "$ready" 'class bundle: PASS' 'darwin: process exit 0')
+  sed -n '/^space> darwinrun alias /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    "${ok[@]}" "space> ${cmd}X" "$ready" 'darwin: process exit 7' "${ok[@]}" 'space> halt')
+done
+
 run_linked weak-storage "$SPACE_DIR/fixtures/darwin-weak-storage/weak-storage.macho" \
   'darwinrun weak good\ndarwinrun weak worker\ndarwinrun weak custom\ndarwinrun weak edit\ndarwinrun weak readonly\ndarwinrun weak good\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
 weak_ok=('space> darwinrun weak good' 'ARC weak stack, global and ivar cells zero before dealloc; destroyed cells unregistered' 'darwin: process exit 0')

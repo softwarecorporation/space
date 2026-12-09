@@ -1641,8 +1641,13 @@ retain their full precision. The same x86_64 client checks the boundary at
 `NSParagraphStyle` (354), `NSScreen` (355), `NSSet` (356) and `NSShadow`
 (357) bind. With the status-item classes, both images' registered protocols
 and Sparkle's own readable linker tables, the original executable enters
-`main` at `0x100001c57` and calls `NSApplicationMain`. That call reaches
-main-nib connection preflight; reaching it does not display the dialog.
+`main` at `0x100001c57` and calls `NSApplicationMain`. The signed launch
+passes main-nib preflight and enters Sparkle's `-[SUUpdater initForBundle:]`.
+`+[NSBundle bundleForClass:]` distinguishes Spectacle's executable from the
+selected framework without loading another image or granting access to its
+resources. Sparkle then requests change observation on the shared defaults
+controller (`-[SUUpdater registerAsObserver]`, call at `0x51028aae`).
+This run exits 127 there, before presenting the accessibility dialog.
 
 [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
 is a dynamically linked ARMv6 executable. With the packaged ARM1176 translator,

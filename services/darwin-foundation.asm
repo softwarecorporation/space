@@ -238,8 +238,12 @@ bundle_methods:
 extern bundle_image, string_append
 align 8, db 0
 bundle_class_methods:
-    dd 24, 1
+    dd 24, 2
     dq main_sel, object_type, main_bundle
+    dq .for_class, lookup_type, bundle_for_class
+.for_class: db 'bundleForClass:',0
+extern bundle_for_class, framework_executable_path
+align 8, db 0
 string_methods:
     dd 24, 10
     dq utf8_sel, bytes_type, string_bytes
@@ -280,7 +284,7 @@ executable_path:
     call main_bundle
     pop rdi
     cmp rdi,rax
-    jne .absent
+    jne framework_executable_path
     mov rax,[path_string+8]
     cmp byte [rax],'/'
     jne .absent

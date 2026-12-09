@@ -148,6 +148,7 @@ struct main_thread_slot { const void *isa; void *object; };
 union launch_object { struct name_string string; struct center center; struct main_thread_slot main; };
 _Static_assert(sizeof(union launch_object) == 16 && sizeof(struct thread) == 24, "Foundation thread and launch slot ABI");
 extern const struct name_string *executable_path(const void *bundle);
+const void *main_bundle(void);
 
 static void *guest_malloc(size_t n)
 {
@@ -790,8 +791,9 @@ void timer_fire(struct selector_timer *t, const void *cmd)
 const void *bundle_resource_path(const void *bundle, const void *sel, const void *name, const void *type)
 {
     (void)sel;
+    if (!name || bundle!=main_bundle()) return NULL;
     const struct name_string *exe = executable_path(bundle);
-    if (!exe || !name) return NULL;
+    if (!exe) return NULL;
     const char *path = exe->bytes;
     size_t slash = 0;
     for (size_t i = 0; path[i]; ++i) if (path[i] == '/') slash = i;
@@ -1334,6 +1336,60 @@ const void *main_bundle(void)
     /* Pre-count runtimes need no ownership row and may lack launch slots. */
     if (!(*(const uint32_t *)0x50003ffc & 8192)) return legacy_bundle_object;
     return slot_owned(&launch_slot(bundle_class, NULL)->main.object, bundle_class, NULL);
+}
+
+/* One selected framework per activation. Keep its cache separate from the
+ * main bundle's launch slot; an ordinary allocated NSBundle owns neither. */
+static void **framework_slot(void)
+{
+    static const char key[]="framework bundle";
+    return &launch_slot(key,NULL)->main.object;
+}
+
+const void *bundle_for_class(const void *self,const char *cmd,const void *cls)
+{
+    (void)self; (void)cmd;
+    if (!(*(const uint32_t *)0x50003ffc & 2)) foundation_unsupported();
+    const char *(*registered_name)(const void *)=(void *)0x50003fe8;
+    registered_name(cls); /* Includes the identity check, not just a class name read. */
+    uintptr_t address=(uintptr_t)cls, framework=*(const uint32_t *)0x4fffffec;
+    if (address>=UINT64_C(0x100000000)) return main_bundle();
+    if (framework && address-framework<524288) return slot_owned(framework_slot(),bundle_class,NULL);
+    foundation_unsupported(); /* A Space provider isn't an Apple framework bundle. */
+}
+
+const void *framework_executable_path(const void *bundle)
+{
+    uintptr_t framework=*(const uint32_t *)0x4fffffec;
+    if (!framework || !bundle || bundle!=__atomic_load_n(framework_slot(),__ATOMIC_ACQUIRE)) return NULL;
+    static const char cache_key[]="framework executable path";
+    struct name_string *cached=slot_owned(&launch_slot(cache_key,NULL)->main.object,string_class,NULL);
+    if (__atomic_load_n(&cached->bytes,__ATOMIC_ACQUIRE)) return cached;
+    const char *main=(const char *)0x4ffff010, *p=(const char *)(framework+32);
+    size_t slash=0;
+    for (size_t i=0;main[i];++i) if (main[i]=='/') slash=i;
+    if (slash<6 || !equal_bytes(main+slash-6,"/MacOS",6)) return NULL;
+    for (unsigned i=0;i<((const uint32_t *)framework)[4];++i) {
+        const uint32_t *lc=(const void *)p;
+        if (*lc==13) { /* The loader matched this LC_ID_DYLIB to the selected import. */
+            const char *id=p+lc[2];
+            if (!equal_bytes(id,"@rpath/",7)) return NULL;
+            static const char location[]="/Frameworks/";
+            size_t n=slash-6, suffix=0;
+            while (id[7+suffix]) ++suffix;
+            if (n+sizeof location+suffix>1024) return NULL;
+            char *path=guest_malloc(n+sizeof location+suffix);
+            if (!path) return NULL;
+            for (size_t j=0;j<n;++j) path[j]=main[j];
+            for (size_t j=0;j<sizeof location-1;++j) path[n++]=location[j];
+            for (size_t j=0;j<=suffix;++j) path[n++]=id[7+j];
+            const char *empty=NULL;
+            if (!__atomic_compare_exchange_n(&cached->bytes,&empty,path,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) guest_free(path);
+            return cached;
+        }
+        p+=lc[1];
+    }
+    return NULL;
 }
 
 /* NSBundle's AppKit addition. Foundation alone, an older AppKit image,
