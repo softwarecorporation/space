@@ -70,7 +70,8 @@ static int segment(const unsigned char *p, uint32_t n, uint32_t bytes, uint32_t 
         if (kind == 1 && type == S_CSTRING_LITERALS) r->role = cstrings;
         if (kind == 4) {
             static const char fields[][16] = {"__class", "__meta_class", "__cls_refs", "__message_refs",
-                "__inst_meth", "__cls_meth", "__module_info", "__symbols", "__image_info", "__instance_vars"};
+                "__inst_meth", "__cls_meth", "__module_info", "__symbols", "__image_info", "__instance_vars",
+                "__cat_inst_meth", "__protocol"};
             unsigned k = 0;
             while (k < sizeof fields/sizeof fields[0] && memcmp(s,fields[k],16)) ++k;
             r->role = (enum arm_role)(objc_class+k);

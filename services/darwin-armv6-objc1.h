@@ -13,9 +13,12 @@ struct arm_objc1_links {
     unsigned count;
     struct { uint32_t slot, value; } patch[192];
     const char *owner, *missing; /* Bounded strings borrowed from file, for refusal. */
+    const char *ivar, *ivar_type, *unregistered_protocol;
     uint32_t unsupported_section;
 };
+enum arm_objc1_use { arm_objc1_execution, arm_objc1_inspection };
 /* Input must be the exact bytes validated by arm_inspect. No mutation on inspection. */
 int arm_objc1_links(const unsigned char *file, const struct arm_image *plan,
-                    const struct arm_objc1_provider *providers, unsigned count, struct arm_objc1_links *out);
+                    const struct arm_objc1_provider *providers, unsigned count,
+                    enum arm_objc1_use use, struct arm_objc1_links *out);
 #endif

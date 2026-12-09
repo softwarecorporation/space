@@ -44,30 +44,76 @@ static int methods(const struct view *v, uint32_t va, enum arm_role role) {
     return 1;
 }
 
-/* Fragile ABI: these are absolute byte offsets in instances, not fixup slots.
- * Admit only ordered, non-overlapping 32-bit object fields after the parent. */
-static int object_ivars(const struct view *v, uint32_t va, uint32_t start, uint32_t size) {
-    const unsigned char *p=at(v,objc_ivars,va,4);
-    if (!p || (va&3) || !word(p) || word(p)>16 || !at(v,objc_ivars,va,4+12*word(p))) return 0;
+/* A GCC protocol description is a name/type pair, not a dispatchable IMP.
+ * One flat protocol, one adopting class pair, no shared class-method payload. */
+static int adoption(const struct view *v, const struct row *rows, unsigned first, unsigned n, const char **name) {
+    const struct arm_section *list=v->s[objc_cmeth], *proto=v->s[objc_protocol], *descs=v->s[objc_cat_imeth];
+    unsigned owners=0;
+    for (unsigned i=first;i<n;++i) {
+        const unsigned char *c=at(v,objc_class,rows[i].cls,record), *m=at(v,objc_meta,rows[i].meta,record);
+        if (word(c+36)!=word(m+36) || (proto && word(m+28))) return 0;
+        if (word(c+36)) {
+            if (!list || word(c+36)!=list->va) return 0;
+            ++owners;
+        }
+    }
+    if (!owners) return !proto && !descs;
+    if (owners!=1 || !proto || !descs || proto->size!=20 || list->size!=16 || descs->size<4) return 0;
+    const unsigned char *l=v->file+list->offset, *p=v->file+proto->offset, *d=v->file+descs->offset;
+    if (word(l) || word(l+4)!=1 || word(l+8)!=proto->va || word(l+12)) return 0;
+    *name=str(v,word(p+4));
+    if (word(p) || !*name || !**name || word(p+8) || word(p+12)!=descs->va || word(p+16)) return 0;
+    unsigned count=word(d);
+    const char *sels[16];
+    if (!count || count>sizeof sels/sizeof sels[0] || descs->size!=4+8*count) return 0;
+    for (unsigned j=0;j<count;++j) {
+        const char *sel=str(v,word(d+4+8*j)), *type=str(v,word(d+8+8*j));
+        if (!sel || !type || (strcmp(type,"@12@0:4@8") && strcmp(type,"v12@0:4@8"))) return 0;
+        unsigned k=0;
+        while (sel[k] && sel[k]!=':') ++k;
+        if (!k || sel[k]!=':' || sel[k+1]) return 0;
+        for (unsigned i=0;i<j;++i) if (!strcmp(sel,sels[i])) return 0;
+        sels[j]=sel;
+    }
+    return 1;
+}
+
+static unsigned ivar_width(const char *type) {
+    if (!strcmp(type,"i")) return 4;
+    if (!strcmp(type,"c")) return 1;
+    if (!strcmp(type,"{CGRect=\"origin\"{CGPoint=\"x\"f\"y\"f}\"size\"{CGSize=\"width\"f\"height\"f}}")) return 16;
+    if (*type!='@') return 0;
+    if (type[1]) {
+        unsigned len=strlen(type);
+        if (len<4 || type[1]!='"' || type[len-1]!='"') return 0;
+        for (unsigned j=2;j<len-1;++j) {
+            char c=type[j];
+            if (!(c=='_' || (c>='a' && c<='z') || (c>='A' && c<='Z') || (c>='0' && c<='9'))) return 0;
+        }
+    }
+    return 4;
+}
+
+/* Fragile offsets are not fixups. The parent owns every byte before start. */
+static int instance_ivars(const struct view *v, const struct row *r, uint32_t start, struct arm_objc1_links *out) {
+    const unsigned char *p=at(v,objc_ivars,r->ivars,4);
+    if (!p || (r->ivars&3) || !word(p) || word(p)>16 || !at(v,objc_ivars,r->ivars,4+12*word(p))) return 0;
     for (unsigned i=0;i<word(p);++i) {
         const unsigned char *ivar=p+4+12*i;
         const char *name=str(v,word(ivar)), *type=str(v,word(ivar+4));
         uint32_t off=word(ivar+8);
-        if (!name || !*name || !type || *type!='@' || (off&3) || off<start || off>size || size-off<4) return 0;
-        if (type[1]) {
-            unsigned len=strlen(type);
-            if (len<4 || type[1]!='"' || type[len-1]!='"') return 0;
-            for (unsigned j=2;j<len-1;++j) {
-                char c=type[j];
-                if (!(c=='_' || (c>='a' && c<='z') || (c>='A' && c<='Z') || (c>='0' && c<='9'))) return 0;
-            }
+        if (!name || !*name || !type || !*type) return 0;
+        unsigned width=ivar_width(type);
+        if (!width) {
+            out->owner=r->name; out->ivar=name; out->ivar_type=type; return 0;
         }
-        start=off+4;
+        if ((width!=1 && (off&3)) || off<start || off>r->size || r->size-off<width) return 0;
+        start=off+width;
     }
     return 4+12*word(p);
 }
 
-static int layouts(const struct view *v, const struct row *rows, unsigned first, unsigned n) {
+static int layouts(const struct view *v, const struct row *rows, unsigned first, unsigned n, struct arm_objc1_links *out) {
     const struct arm_section *s=v->s[objc_ivars];
     unsigned pending=0;
     for (unsigned i=first;i<n;++i) pending+=rows[i].ivars!=0;
@@ -79,7 +125,7 @@ static int layouts(const struct view *v, const struct row *rows, unsigned first,
         while (i<n && rows[i].ivars!=va) ++i;
         if (i==n) return 0;
         const struct row *r=rows+i;
-        unsigned bytes=object_ivars(v,va,r->parent<0?4:rows[r->parent].size,r->size);
+        unsigned bytes=instance_ivars(v,r,r->parent<0?4:rows[r->parent].size,out);
         if (!bytes) return 0;
         off+=bytes; --pending;
     }
@@ -109,7 +155,8 @@ static int provider_rows(const struct arm_objc1_provider *p, struct row *rows, u
 }
 
 int arm_objc1_links(const unsigned char *file, const struct arm_image *a,
-                    const struct arm_objc1_provider *providers, unsigned count, struct arm_objc1_links *out) {
+                    const struct arm_objc1_provider *providers, unsigned count,
+                    enum arm_objc1_use use, struct arm_objc1_links *out) {
     struct view v={.file=file}; struct row rows[classes+provider_classes];
     memset(out,0,sizeof *out);
     int objc=0;
@@ -161,7 +208,9 @@ int arm_objc1_links(const unsigned char *file, const struct arm_image *a,
     }
     // Report absent parents before other unsupported release metadata, never attach a substitute.
     if (unknown) { out->unsupported_section=unknown; return 0; }
-    if (!layouts(&v,rows,first,n)) return 0;
+    const char *protocol=NULL;
+    if (!adoption(&v,rows,first,n,&protocol) || !layouts(&v,rows,first,n,out)) return 0;
+    if (protocol && use!=arm_objc1_inspection) { out->unregistered_protocol=protocol; return 0; }
     const struct arm_section *info=v.s[objc_image_info];
     if (!info || info->size%8) return 0;
     for (unsigned i=0;i<info->size;i+=8) {
@@ -171,11 +220,11 @@ int arm_objc1_links(const unsigned char *file, const struct arm_image *a,
     for (unsigned i=first;i<n;++i) {
         struct row *r=rows+i; unsigned root=i, depth=0;
         while (rows[root].parent>=0) { if (++depth>=n) return 0; root=rows[root].parent; }
-        if (strcmp(r->root,rows[root].name) || (root<first && r->size<rows[r->parent].size)) return 0;
+        if (strcmp(r->root,rows[root].name) || r->size<(r->parent<0?4:rows[r->parent].size)) return 0;
         for (int k=0;k<2;++k) {
             uint32_t va=k?r->meta:r->cls;
             const unsigned char *p=at(&v,k?objc_meta:objc_class,va,record);
-            if (word(p+12) || (k && word(p+24)) || word(p+32) || word(p+36) || word(p+40) || word(p+44) ||
+            if (word(p+12) || (k && word(p+24)) || word(p+32) || word(p+40) || word(p+44) ||
                 !methods(&v,word(p+28),k?objc_cmeth:objc_imeth)) return 0;
             // Single attached method list, not an array. Dispatch follows super only after connection.
             if (!patch(out,va+16,word(p+16)|0x4000)) return 0;

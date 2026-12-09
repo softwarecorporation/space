@@ -25,6 +25,10 @@ for name, off, size in [('send', 0x1580, 28), ('literals', 0x15d4, 8), ('stub', 
                         ('board-bounds',0x275c,0x90), ('board-super-stub',0x4ee4,16),
                         ('board-strings',0x43ac,0x4974-0x43ac), ('board-ivars',0x6278,28),
                         ('board-method',0x6364,12), ('board-meta',0x6538,48), ('board-class',0x65f8,48),
+                        ('cell-rect',0x28ec,0x2954-0x28ec), ('cell-fields',0x2a0c,0x2aec-0x2a0c),
+                        ('cell-strings',0x43ac,0x4ae8-0x43ac), ('cell-ivars',0x6298,40),
+                        ('cell-methods',0x63e8,72), ('cell-meta',0x6568,48), ('cell-class',0x6628,48),
+                        ('cell-adoption',0x6688,0x66c0-0x6688),
                         ('app-ivars',0x6240,4+4*12), ('ivar-strings',0x46f8,0x4780-0x46f8)]:
     (out/(name+'.bin')).write_bytes(release[off:off+size])
 
@@ -70,6 +74,7 @@ for name, writes, expected in [
         ('absent-parent', [('child',4,0x1000+syms['external']), ('meta',52,0x1000+syms['external'])],
          header+'ARM ObjC1 class CheckChild requires superclass UnavailableParent\n'+refusal),
         ('cycle', [('child',4,0x1000+syms['childname']), ('meta',52,0x1000+syms['childname'])], header+refusal),
+        ('short-local-child', [('cls',20,8),('child',20,4)], header+refusal),
         ('bad-imp', [('methods',16,0x8004)], header+refusal),
         ('bad-name', [('refs',4,0x6074)], header+refusal),
         ('selector-miss', [('sels',0,0x1000+syms['external'])], header+'ARM exception\ndarwin: process exit 1'),
@@ -97,7 +102,7 @@ for name, payload, expected in cases:
 (resources/'Sudoku').write_bytes(release)
 bundle_pack.extend(['--bundle-resource','Sudoku'])
 commands.append(('darwinrun check --inspect-objc1 '+guest_dir+'Sudoku',
-                 'ARM ObjC1 unsupported metadata section at 8698\n'+refusal))
+                 'ARM ObjC1 unsupported ivar SudokuController.board type ^^i\n'+refusal))
 run(*bundle_pack)
 boot(out/'controls.bin', commands, out/'controls.log')
 
@@ -175,7 +180,8 @@ for name,symbol,field,value in [('parent-overlap','ivars',12,8),('field-overlap'
     struct.pack_into('<I',changed,psym[symbol]+field,value)
     (resources/name).write_bytes(changed)
     bundle_pack.extend(['--bundle-resource',name])
-    commands.append(('darwinrun check '+guest_dir+name,uheader+refusal))
+    why='ARM ObjC1 unsupported ivar CheckChild._window type v8@0:4\n' if name=='unsupported-type' else ''
+    commands.append(('darwinrun check '+guest_dir+name,uheader+why+refusal))
 run(*bundle_pack)
 boot(out/'ivar-controls.bin',commands,out/'ivar-controls.log')
 
@@ -196,6 +202,50 @@ for name,offset,value,expected in [('view',None,0,'ARM interpreted _exit\ndarwin
     commands.append(('darwinrun check '+guest_dir+name,vheader+expected))
 run(*bundle_pack)
 boot(out/'view-controls.bin',commands,out/'view-controls.log')
+
+run('clang-19','-target','armv6-apple-ios2.0','-marm','-Os','-ffreestanding','-fno-stack-protector',
+    '-isysroot',a.iphone_sdk.resolve(),'-c',here/'cell-client.c','-o','cell-client.o')
+run('llvm-objcopy-19','--dump-section','__TEXT,__text=cell-client.text','cell-client.o')
+cheader='ARMv6 entry 2400 segments 5 dylibs 3 imports 3 indirect 3 relocations 0\n'
+unregistered='ARM ObjC1 protocol NSCoding is not registered; no entry\ndarwin: process exit 2'
+for name,flags,expected in [('cell',[],'ARM interpreted _exit\ndarwin: process exit 104'),
+                            ('adopter',['-DADOPTS_PROTOCOL'],unregistered)]:
+    run('clang-19','-target','armv6-none-eabi',*flags,'-c',here/'cell-client.S','-o',name+'.o')
+    run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary',name+'.o','-o',name+'.macho')
+    run(*pack,name+'.bin',f'20:{out/(name+".macho")}',lib,f'45:{a.translator.resolve()}')
+    boot(out/(name+'.bin'),[('darwinrun cell',cheader+expected)],out/(name+'.log'))
+
+# Exercise both directions of the ownership edges, separately from executing the cell.
+adopter=(out/'adopter.macho').read_bytes()
+inspected='ARM ObjC1 class graph validated; inspection only\ndarwin: process exit 0'
+for group,tests in [('protocol',[
+        ('valid',[],inspected), ('real-category',[(0x6660,0x10001)],refusal),
+        ('renamed-protocol',[(0x4998,int.from_bytes(b'Wire','little'))],inspected),
+        ('orphan',[(0x658c,0),(0x664c,0)],refusal), ('unpaired',[(0x658c,0)],refusal),
+        ('foreign-list',[(0x658c,0x8698),(0x664c,0x8698)],refusal), ('method-alias',[(0x6584,0x8688)],refusal),
+        ('next-list',[(0x6688,0x8688)],refusal), ('bad-protocol',[(0x6690,0x86b0)],refusal),
+        ('inherited',[(0x66b4,0x8688)],refusal), ('class-desc',[(0x66bc,0x8698)],refusal)]),
+        ('descs',[
+        ('ext',[(0x66ac,0x83c8)],refusal), ('bad-name',[(0x66b0,0x86ac)],refusal),
+        ('off-desc',[(0x66b8,0x869c)],refusal), ('long-desc',[(0x6698,0xffffffff)],refusal),
+        ('short-desc',[(0x6698,1)],refusal), ('dup-sel',[(0x66a4,0x5a44)],refusal),
+        ('bad-type',[(0x66a0,0x8698)],refusal), ('bad-selector',[(0x669c,0x57e8)],refusal)]),
+        ('cell-layout',[
+        ('prefix',[(0x62a4,0)],refusal), ('rect-unaligned',[(0x62a4,5)],refusal),
+        ('rect-past',[(0x663c,19)],refusal), ('int-overlap',[(0x62b0,16)],refusal),
+        ('int-unaligned',[(0x62b0,21)],refusal), ('byte-overlap',[(0x62bc,23)],refusal),
+        ('byte-past',[(0x62bc,28)],refusal), ('byte-unaligned',[(0x62bc,25)],inspected)])]:
+    bundle_pack=[*pack,group+'.bin',f'20:{bundle}',lib]
+    commands=[]
+    for name,writes,expected in tests:
+        changed=bytearray(adopter)
+        for offset,value in writes:
+            struct.pack_into('<I',changed,offset,value)
+        (resources/name).write_bytes(changed)
+        bundle_pack.extend(['--bundle-resource',name])
+        commands.append(('darwinrun check --inspect-objc1 '+guest_dir+name,expected))
+    run(*bundle_pack)
+    boot(out/(group+'.bin'),commands,out/(group+'.log'))
 
 run(*pack,'release.bin',f'20:{a.sudoku.resolve()}',lib,f'45:{a.translator.resolve()}')
 boot(out/'release.bin',[('darwinrun Sudoku',

@@ -242,13 +242,22 @@ static int selected_classes(const struct arm_image *plan) {
     return u && !f ? -1 : f+u;
 }
 
-static int connect_classes(const struct arm_image *plan, int classes, struct arm_objc1_links *links) {
+static int connect_classes(const struct arm_image *plan, int classes, enum arm_objc1_use use, struct arm_objc1_links *links) {
     if (classes<0) { puts("ARM UIKit requires Foundation; no entry"); return 0; }
-    if (arm_objc1_links(raw,plan,class_providers,classes,links)) return 1;
+    if (arm_objc1_links(raw,plan,class_providers,classes,use,links)) return 1;
     if (links->owner && links->missing) {
         char line[576];
         __builtin___sprintf_chk(line,0,sizeof line,"ARM ObjC1 class %s requires superclass %s",links->owner,links->missing);
         puts(line);
+    } else if (links->ivar) {
+        char line[832];
+        __builtin___sprintf_chk(line,0,sizeof line,"ARM ObjC1 unsupported ivar %s.%s type %s",links->owner,links->ivar,links->ivar_type);
+        puts(line);
+    } else if (links->unregistered_protocol) {
+        char line[320];
+        __builtin___sprintf_chk(line,0,sizeof line,"ARM ObjC1 protocol %s is not registered; no entry",links->unregistered_protocol);
+        puts(line);
+        return 0;
     } else if (links->unsupported_section) {
         char line[64];
         __builtin___sprintf_chk(line,0,sizeof line,"ARM ObjC1 unsupported metadata section at %x",links->unsupported_section);
@@ -298,7 +307,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     if (objc && !runtime) { puts("ARM missing ObjC1 runtime; no entry"); return 2; }
     int classes=selected_classes(&plan);
     if (!objc && classes<0) { puts("ARM UIKit requires Foundation; no entry"); return 2; }
-    if (objc && !connect_classes(&plan,classes,&links)) return 2;
+    if (objc && !connect_classes(&plan,classes,arm_objc1_execution,&links)) return 2;
     unsigned used = 0, pointers = 0;
     for (unsigned j=0; j<plan.sections; ++j) {
         const struct arm_section *s = &plan.section[j];
@@ -418,7 +427,7 @@ int main(int argc, char **argv, char **env, char **apple) {
         if (inspect) {
             static struct arm_image plan;
             static struct arm_objc1_links links;
-            if (close(fd) || !arm_inspect(raw,size,&plan) || !connect_classes(&plan,selected_classes(&plan),&links) || !links.count) return 2;
+            if (close(fd) || !arm_inspect(raw,size,&plan) || !connect_classes(&plan,selected_classes(&plan),arm_objc1_inspection,&links) || !links.count) return 2;
             puts("ARM ObjC1 class graph validated; inspection only"); return 0;
         }
         if (load_process(size, 1, argv+1, NULL, &call.pc, &sp, &init)) return 2;

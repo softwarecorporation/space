@@ -1616,9 +1616,14 @@ explicit request. Only its board-view field receives `save`. This is a method
 call, not a system quit. The translator also recognizes `UIView` as the parent
 of `ZBBoardView`. A [separate ARM client](../fixtures/arm1176-runner/view-client.c)
 executes Sudoku's original `bounds` method on two detached views with different
-frames. Their subclass fields remain at offsets 28 and 32. Class inspection of
-the release now stops at its `__cat_inst_meth` section (`0x8698`); ordinary
-launch still refuses `_UIApplicationMain` before entry.
+frames. Their subclass fields remain at offsets 28 and 32. The release's
+`__cat_inst_meth` section at `0x8698` contains `NSCoding` protocol method
+descriptions, not category implementations. Inspection validates those records
+and stops at the `^^i` type of `SudokuController.board`. Execution does not
+register protocols; ordinary launch still refuses `_UIApplicationMain` before
+entry. A separate [protocol-free cell client](../fixtures/arm1176-runner/cell-client.c)
+executes five original accessors on two receivers, including the `CGRect`
+return, without invoking a coder or drawing a board.
 
 An [optional user-mode probe](../fixtures/arm1176-runner/) runs S5LBox's
 ARM1176 interpreter in a CPL3 x86_64 process on Space. It executes four
