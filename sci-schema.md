@@ -213,6 +213,12 @@ Objective-C metadata and method implementations there. The loader writes the
 mapped body start and exclusive end as two u32s at launch-page offsets 4064
 and 4068. If libobjc is selected, its feature mask must include bit 2 (`4`)
 to read this range. The body has no separate import ordinal, selection bit or grant.
+`FRC1` at Foundation header offset `0x920` is an optional provider-to-provider
+record, not a loader grant: four reserved bytes then a guest pointer at `0x928`
+to an immutable instance method list for the `NSObject` category. Paired
+libobjc consults it only on root lookup with Foundation selected, using its
+normal method-list bounds and executable IMP checks. Absent the record, or
+on older libobjc, these category methods are not available.
 The primary export table must fit before the pinned NSString class at offset
 `0x1b8`; the header can also store symbol names between them. An optional
 `FEX1`, `FEX2` or `FEX3` tag at `0x3d0` in an `FND3`

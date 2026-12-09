@@ -321,6 +321,14 @@ own_method:
     call match_method
     test r11,r11
     jnz .found
+    test byte [abs 0x4ffffff8],4    ; Foundation selected in this activation
+    jz .base
+    cmp dword [abs 0x50002920],'FRC1'
+    jne .base
+    mov rax,[abs 0x50002928]       ; immutable Foundation NSObject category
+    call method_list_lookup        ; normal method_t bounds and executable IMP checks
+    test r11,r11
+    jnz .found
 .base:
     mov rax,r12
     call class_ro_data

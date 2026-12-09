@@ -717,6 +717,11 @@ struct selector_timer {
 };
 _Static_assert(sizeof(struct selector_timer) == 64, "NSTimer instance size");
 
+static void checked_retain(const void *object)
+{
+    if (foundation_send(object, "retain") != (uintptr_t)object) foundation_unsupported();
+}
+
 struct selector_timer *timer_create_unscheduled(const void *cls, const void *cmd, double interval,
         const void *target, const char *action, const void *info, signed char repeats)
 {
@@ -724,8 +729,8 @@ struct selector_timer *timer_create_unscheduled(const void *cls, const void *cmd
     if (cls != timer_class || !target || !action || !__builtin_isfinite(interval)) foundation_unsupported();
     struct selector_timer *t = (void *)foundation_send(cls, alloc_sel);
     if (t) {
-        if (foundation_send(target, "retain") != (uintptr_t)target ||
-            foundation_send(info, "retain") != (uintptr_t)info) foundation_unsupported();
+        checked_retain(target);
+        checked_retain(info);
         *t = (struct selector_timer){.isa=cls, .target=target, .action=action, .info=info,
                                     .interval=repeats ? (interval > 0 ? interval : 0.0001) : 0};
     }
@@ -787,6 +792,55 @@ const void *timer_info(struct selector_timer *t, const void *cmd)
     return info;
 }
 
+static int object_action(const char *types)
+{
+    return types && (equal_bytes(types, "v@:@", sizeof "v@:@") ||
+                     equal_bytes(types, "v24@0:8@16", sizeof "v24@0:8@16"));
+}
+
+/* The selected guest IMP can change after submission. Check its ABI at
+ * delivery, then send through ordinary dispatch. */
+static void send_action(const void *target, const char *action, const void *argument)
+{
+    const char *types = receiver_types(target, action);
+    if (object_action(types))
+        foundation_send(target, action, argument);
+    else if (types && (equal_bytes(types, "v@:", sizeof "v@:") || equal_bytes(types, "v16@0:8", sizeof "v16@0:8")))
+        foundation_send(target, action);
+    else foundation_unsupported();
+}
+
+struct delay_block {
+    const void *isa;
+    uint32_t flags, reserved;
+    void (*invoke)(const struct delay_block *);
+    const size_t *descriptor;
+    const void *target, *argument;
+    const char *action;
+};
+
+static void deliver(const struct delay_block *b)
+{
+    send_action(b->target, b->action, b->argument);
+    foundation_send(b->argument, "release");
+    foundation_send(b->target, "release");
+}
+
+void delay_perform(const void *target, const char *cmd, const char *action, const void *argument, double delay)
+{
+    (void)cmd;
+    if (delay != 0 || !(*(const uint32_t *)0x4ffffff8 & 1) || !libsystem_has_worker_page() ||
+        libsystem_context() != 0 || !compiled_selector(action, 0)) foundation_unsupported();
+    static const size_t descriptor[] = {0, sizeof(struct delay_block)};
+    struct delay_block block = {.isa=descriptor_api("__NSConcreteStackBlock",sizeof "__NSConcreteStackBlock"),
+        .invoke=deliver,.descriptor=descriptor,.target=target,.argument=argument,.action=action};
+    const void *queue=descriptor_api("__dispatch_main_q",sizeof "__dispatch_main_q");
+    void (*submit)(const void *, const struct delay_block *)=descriptor_api("_dispatch_async",sizeof "_dispatch_async");
+    checked_retain(target);
+    checked_retain(argument);
+    submit(queue,&block); /* The one queued copy owns both +1s until delivery. */
+}
+
 void timer_fire(struct selector_timer *t, const void *cmd)
 {
     state_lock(&t->lock);
@@ -796,16 +850,8 @@ void timer_fire(struct selector_timer *t, const void *cmd)
     ++t->firing;
     timer_retain(t, cmd);
     state_unlock(&t->lock);
-    const char *types = receiver_types(target, t->action);
-    if (!types) foundation_unsupported();
-    if (foundation_send(target, "retain") != (uintptr_t)target) foundation_unsupported();
-    if (timer_valid(t, cmd)) {
-        if (equal_bytes(types, "v@:@", sizeof "v@:@") || equal_bytes(types, "v24@0:8@16", sizeof "v24@0:8@16"))
-            foundation_send(target, t->action, t);
-        else if (equal_bytes(types, "v@:", sizeof "v@:") || equal_bytes(types, "v16@0:8", sizeof "v16@0:8"))
-            foundation_send(target, t->action);
-        else foundation_unsupported();
-    }
+    checked_retain(target);
+    if (timer_valid(t, cmd)) send_action(target, t->action, t);
     foundation_send(target, "release");
     timer_finish(t, 1);
     timer_release(t, cmd);
@@ -912,7 +958,7 @@ static void array_store(struct owned_array *a, const void *object)
 {
     const void *cls = a->isa;
     if (!object) foundation_unsupported();
-    if (foundation_send(object, "retain") != (uintptr_t)object) foundation_unsupported();
+    checked_retain(object);
     /* The element's guest IMP can send messages to this same array. */
     if (cls == mutable_array_class) collection_enter(&((struct mutable_array *)a)->busy, 1);
     if (a->isa != cls || a->count >= array_capacity) foundation_unsupported();
@@ -1123,7 +1169,7 @@ static void task_replace(struct task *t, unsigned i, const void *value)
         if (i >= 2) {
             const void *isa = *(const void *const *)value;
             if (isa != pipe_class && isa != handle_class) foundation_unsupported();
-            if (foundation_send(value, "retain") != (uintptr_t)value) foundation_unsupported();
+            checked_retain(value);
         } else {
             value = (const void *)foundation_send(value, "copyWithZone:", NULL);
             if (!value) foundation_unsupported();
@@ -1284,11 +1330,12 @@ static void dictionary_put(struct dictionary *d, const void *object, const void 
             if (!d->pairs && !(d->pairs = dictionary_storage(mutable_dict_capacity))) foundation_unsupported();
         }
         key = (void *)foundation_send(key, "copyWithZone:", NULL);
-        if (!key || foundation_send(object, "retain") != (uintptr_t)object) foundation_unsupported();
+        if (!key) foundation_unsupported();
+        checked_retain(object);
         d->pairs[d->count++] = (struct pair){key, object};
     } else if (replace) {
         const void *old = d->pairs[i].value;
-        if (foundation_send(object, "retain") != (uintptr_t)object) foundation_unsupported();
+        checked_retain(object);
         d->pairs[i].value = object;
         foundation_send(old, "release");
     }
@@ -1932,8 +1979,7 @@ void center_add(struct center *c, const void *sel, const void *observer, const c
     struct center_state *s = center_state(c);
     if (!observer || !selector) foundation_unsupported();
     const char *types = receiver_types(observer, selector);
-    if (!types || !(equal_bytes(types, "v@:@", sizeof "v@:@") ||
-                    equal_bytes(types, "v24@0:8@16", sizeof "v24@0:8@16"))) foundation_unsupported();
+    if (!object_action(types)) foundation_unsupported();
     if (name && !(name = (const void *)foundation_send(name, "copyWithZone:", NULL))) foundation_unsupported();
     struct observation *r = guest_malloc(sizeof *r);
     if (!r) foundation_unsupported();
@@ -1959,7 +2005,7 @@ static int pin_notification_object(const void *object)
     int counted = receiver_types(object, "retain") != NULL;
     if (counted != (receiver_types(object, "release") != NULL)) foundation_unsupported();
     if (counted) {
-        if (foundation_send(object, "retain") != (uintptr_t)object) foundation_unsupported();
+        checked_retain(object);
     } else if ((uintptr_t)object - 0x50005000 >= 4096) {
         foundation_unsupported(); /* only legacy launch-arena objects need no release */
     }
@@ -2041,7 +2087,7 @@ static struct notice *new_notice(struct center_state *s, const void *name, const
         if (!n && !(n = (void *)foundation_send(notification_class, alloc_sel))) foundation_unsupported();
         size_t owns_sender = pin_notification_object(sender);
         if (!(name = (const void *)foundation_send(name, "copyWithZone:", NULL))) foundation_unsupported();
-        if (info && foundation_send(info, "retain") != (uintptr_t)info) foundation_unsupported();
+        if (info) checked_retain(info);
         state_lock(&s->lock);
         *n = (struct notice){notification_class, name, sender, info, 1, owns_sender};
         s->notices[i] = n;

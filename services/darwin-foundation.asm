@@ -454,9 +454,19 @@ script_export: db '_OBJC_CLASS_$_NSAppleScript',0
 script_name equ script_export + 14
 foundation_file_keys key_spelling
 foundation_class json, 56, 0, json_class_methods, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
+times 0x920-($-$$) db 0
+db 'FRC1'                        ; Foundation's instance category on NSObject
+dd 0
+dq root_category_methods
 times 0x930-($-$$) db 0
 process_class: dq process_meta, DARWIN_ROOT_CLASS, 0, 0, process_ro
 section .rodata
+align 8, db 0
+extern delay_perform
+root_category_methods: dd 24,1
+    dq .sel,.type,delay_perform
+.sel: db 'performSelector:withObject:afterDelay:',0
+.type: db 'v40@0:8:16@24d32',0
 align 8, db 0
 foundation_class owned_array, 280, owned_array_methods, 0, array_class, array_meta, 24
 section .rodata

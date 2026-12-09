@@ -392,7 +392,10 @@ int application_main(int argc, const char **argv)
     post_launch(center, string, app, delegate, "applicationWillFinishLaunching:", "NSApplicationWillFinishLaunchingNotification");
     post_launch(center, string, app, delegate, "applicationDidFinishLaunching:", "NSApplicationDidFinishLaunchingNotification");
     pop(pool);
-    /* Returning from launch is not application termination: there is no event loop. */
+    /* Startup has returned: the guest main FIFO may now run queued work.
+     * This is not a window event loop or a wall-clock timer source. */
+    void (*run)(void) = LIBC(dispatch_main);
+    if (run && libsystem_has_worker_page()) run();
     appkit_unsupported();
 }
 

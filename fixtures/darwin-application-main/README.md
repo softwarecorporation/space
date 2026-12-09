@@ -19,8 +19,14 @@ normal bundle packager supplies both files in record 26. `darwinrun alias`
 must print `launch: init`, `launch: awake`, `launch: will`, `launch: did`,
 then `darwin: process exit 0`. Each method checks instance state. Both launch
 callbacks check the notification name, sender, and installed delegate.
-The final callback **exits the process**. Returning from both notifications
-without exiting reaches the unsupported event loop and stops with 127.
+During delegate initialization, the probe queues a zero-delay selector, a
+competing main dispatch block, and a second zero-delay selector. The target
+and argument outlive their autorelease pool, then deallocate after the first
+callback. The dispatch block verifies both deallocations. Only the final
+selector exits successfully, after both launch notifications and the competing
+block. `darwinrun alias positive` must exit 127 rather than submit a timed
+callback. `darwinrun alias scalar` must print `scalar queued` and then exit
+127 rather than call an IMP expecting a double with an object argument.
 
 The optional third argument to `rebuild.sh` selects an archive variant; all
 use the same executable:

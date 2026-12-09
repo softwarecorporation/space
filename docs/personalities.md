@@ -409,8 +409,9 @@ classes, writable typed properties and target method ABIs, connects the graph,
 sends `awakeFromNib` and posts both launch notifications. The private `NIBDATA1`
 table in CoreFoundation's existing RX body supplies only archive decoding;
 AppKit owns object construction, singleton identity, connection and lifecycle.
-There is no AppKit event loop,
-window server or implied authority over other applications.
+When both launch notifications return, AppKit drains the startup pool and
+enters libSystem's existing main dispatch loop. This can deliver queued work;
+it is not an AppKit event loop, a window server or authority over other apps.
 
 The [AppKit SDK client](../fixtures/darwin-app-notifications/) reads the
 did-become-active, will-terminate and workspace will-power-off notification
@@ -1668,7 +1669,19 @@ At `0x510189c6` Sparkle sends `isEqualToString:` with that same pointer as
 receiver and argument. It receives YES at `0x510189c9` and finishes
 initializing `SUHost`. At `0x51026d6d` the updater sends itself
 `performSelector:withObject:afterDelay:` for `startUpdateCycle`, with nil and
-a zero delay. That send exits 127; the update cycle does not start.
+a zero delay. The send returns at `0x51026d70` with one callback in the guest
+main queue. Nib initialization finishes without calling `startUpdateCycle`.
+Next, AppKit asks NSString for `NSApplicationWillFinishLaunchingNotification`.
+Its byte copy needs 45 bytes; libSystem has just one free 16-byte unit.
+The allocation and the string factory both return nil. AppKit exits 127 with
+the callback still queued; neither the update cycle nor a dialog was observed.
+
+The delayed-selector slice accepts zero delay on the main context and a
+compiled app or framework selector. The guest main FIFO owns a copied block
+and the block holds both the receiver and argument until delivery. It checks
+the callback's current ABI and sends it normally: void, with zero arguments or
+one object. Positive delays, other run-loop modes and cancellation are not
+implemented. No worker request is redirected to main.
 
 `isEqualToString:` compares the UTF-16 length and code units of the two
 strings. Distinct Foundation and CF representations can compare equal, and
@@ -1682,7 +1695,10 @@ contract; libobjc's existing property and weak checks still apply.
 
 Foundation selects the manifest by the receiver's executable path, independently
 of its signing identity. CoreFoundation reads it through guest file descriptors.
-The signed launch includes Spectacle's manifest and nib, not Sparkle's manifest.
+The [signed-release dialog check](../fixtures/darwin-dialog/README.md#testing-the-signed-release)
+uses an image verified and packaged on macOS. Selecting Sparkle's manifest,
+Spectacle's asset catalog, defaults and scripts alongside its main nib still
+reproduces the allocation failure above; missing resources do not explain it.
 For `bundleIdentifier`, the reader accepts at most 4096 bytes of the startup
 reader's flat ASCII XML dictionary profile and one nonempty `CFBundleIdentifier`
 string of up to 255 ASCII letters, digits, hyphens or periods. Missing, malformed
