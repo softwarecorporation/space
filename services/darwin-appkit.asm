@@ -15,6 +15,8 @@ string_export 'NSTextInputContextKeyboardSelectionDidChangeNotification', 'NSTex
 string_export 'NSWorkspaceApplicationKey', 'NSWorkspaceApplicationKey'
 string_export 'NSWorkspaceDidActivateApplicationNotification', 'NSWorkspaceDidActivateApplicationNotification'
 string_export 'NSWorkspaceDidDeactivateApplicationNotification', 'NSWorkspaceDidDeactivateApplicationNotification'
+string_export 'NSWorkspaceRecycleOperation', 'recycle'
+string_export 'NSWorkspaceWillPowerOffNotification', 'NSWorkspaceWillPowerOffNotification'
 string_exports_finish
 extern image_init_file, image_tiff, image_size, image_retain, image_release
 extern provider_image_size
@@ -50,8 +52,7 @@ dd view_export-$$, view_class-$$, view_meta_export-$$, view_meta-$$
 dd alert_export-$$, alert_class-$$, alert_meta_export-$$, alert_meta-$$
 dd global_export-$$, APP_GLOBAL-0x50004000
 dd active_name-$$, active_slot-$$, terminate_name-$$, terminate_slot-$$
-dd recycle_name-$$, recycle_slot-$$
-dd power_off_name-$$, power_off_slot-$$
+dd bezier_export-$$, bezier_class-$$, bezier_meta_export-$$, bezier_meta-$$
 dd regular_weight_name-$$, regular_weight-$$
 dd font_export-$$, font_class-$$, font_meta_export-$$, font_meta-$$
 dd image_export-$$, image_class-$$, image_meta_export-$$, image_meta-$$
@@ -565,14 +566,13 @@ section .provider
 ; Each exported variable points to an immutable Foundation NSString.
 active_name: db '_NSApplicationDidBecomeActiveNotification',0
 terminate_name: db '_NSApplicationWillTerminateNotification',0
-recycle_name: db '_NSWorkspaceRecycleOperation',0
-recycle_value: db 'recycle',0
-power_off_name: db '_NSWorkspaceWillPowerOffNotification',0
-align 8, db 0
+bezier_export: db '_OBJC_CLASS_$_NSBezierPath',0
+bezier_meta_export: db '_OBJC_METACLASS_$_NSBezierPath',0
+bezier_name equ bezier_export+14
+times 0xe68-($-$$) db 0
 active_string: dq DARWIN_STRING_CLASS, active_name+1
 terminate_string: dq DARWIN_STRING_CLASS, terminate_name+1
-recycle_string: dq DARWIN_STRING_CLASS, recycle_value
-power_off_string: dq DARWIN_STRING_CLASS, power_off_name+1
+times 0xea8-($-$$) db 0
 workspace_export: db '_OBJC_CLASS_$_NSWorkspace',0
 workspace_meta_export: db '_OBJC_METACLASS_$_NSWorkspace',0
 workspace_name equ workspace_export+14
@@ -614,6 +614,7 @@ beep_entry:
     mov eax,0x3000113
     syscall
     ret                         ; NSBeep(void) has no error return
+%include "darwin-bezier-methods.inc"
 times 0xfd0-($-$$) db 0
 db 'MUI1'                       ; readable metadata; execute all provider text on main only
 %ifdef SPACE_APPKIT_CATALOG
@@ -624,8 +625,7 @@ times 0xfd8-($-$$) db 0
 dd provider_image_size
 db 'AKT3'                       ; requires the system-alert syscall adapter
 ; The binder requires Foundation for this trailing table, not for all of AppKit.
-power_off_slot: dq power_off_string
-recycle_slot: dq recycle_string
+times 0xff0-($-$$) db 0
 active_slot: dq active_string
 terminate_slot: dq terminate_string
 

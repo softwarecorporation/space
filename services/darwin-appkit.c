@@ -1192,3 +1192,4 @@ void projected_control_dealloc(struct projected_control *c)
 }
 
 #include "darwin-appkit-modal.inc"
+#include "darwin-bezier.inc"

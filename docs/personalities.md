@@ -1524,8 +1524,14 @@ Foundation's `NSAppleScript` objects own their source and support copying.
 No scripting component is bound: loading an existing compiled script or
 attempting to compile or execute returns failure. A missing file instead
 reports `fnfErr`. The [SDK client](../fixtures/darwin-applescript/) exercises
-these cases, including ARC error-dictionary ownership. The unmodified release
-binds the class, then refuses AppKit's missing `NSBezierPath` before entry.
+these cases, including ARC error-dictionary ownership.
+
+Spectacle's shortcut recorder builds rounded paths, ovals and disconnected
+lines. AppKit's `NSBezierPath` now owns that geometry per instance. The same
+[SDK executable](../fixtures/darwin-bezier/) checks the element sequences,
+curve bounds and subclass storage on both macOS and Space. Drawing still
+requires a context. The signed release binds `NSBezierPath` at lookup 332;
+its next missing AppKit class is `NSColor` at 335, before entry.
 
 [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
 is a dynamically linked ARMv6 executable. With the packaged ARM1176 translator,

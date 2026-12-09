@@ -1526,6 +1526,15 @@ run_linked appkit "$SPACE_DIR/fixtures/darwin-appkit/appkit.macho" 'darwinrun ap
 [ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
 echo 'PASS: writable NSApp tracks the shared application; NSApp and delegate reset on relaunch'
 
+run_linked bezier "$SPACE_DIR/fixtures/darwin-bezier/client.macho" \
+  'darwinrun bezier\ndarwinrun bezier empty-bounds\ndarwinrun bezier stroke\ndarwinrun bezier bad-index\ndarwinrun bezier\n' \
+  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
+grep -E '^NSBezierPath:|^empty-bounds$|^stroke$|^bad-index$|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'NSBezierPath: subpaths, cubic extrema, rounded corners, oval and ownership PASS' 'darwin: process exit 0' \
+  empty-bounds 'darwin: process exit 127' stroke 'darwin: process exit 127' bad-index 'darwin: process exit 127' \
+  'NSBezierPath: subpaths, cubic extrema, rounded corners, oval and ownership PASS' 'darwin: process exit 0')
+echo 'PASS: Bezier geometry matches the SDK client; invalid reads and contextless stroke refuse'
+
 run_linked font-weight "$SPACE_DIR/fixtures/darwin-font-weight/font-weight.macho" 'darwinrun weight\n' \
   "${appkit_providers[@]}"
 grep -A1 -xF 'AppKit regular weight: PASS' "$SERIAL_LOG" | cmp - <(printf 'AppKit regular weight: PASS\ndarwin: process exit 0\n')
