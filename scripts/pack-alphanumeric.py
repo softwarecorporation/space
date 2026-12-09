@@ -1,33 +1,38 @@
-"""Pack inclusive ranges by Unicode plane; share repeated endpoint deltas."""
-from itertools import accumulate, chain
+"""Index every 16th range; encode widths and intervening gaps as unsigned LEB128."""
 from pathlib import Path
 import re
 import sys
 
-planes = [[] for _ in range(17)]
+starts, offsets, data = [], [], bytearray()
+
+def append_delta(value):
+    while value >= 128:
+        data.append(128 | (value & 127))
+        value >>= 7
+    data.append(value)
+
 last = -1
-for line in Path(sys.argv[1]).read_text().splitlines():
+for i, line in enumerate(Path(sys.argv[1]).read_text().splitlines()):
     row = re.fullmatch(r'\{(0x[0-9a-f]+), (0x[0-9a-f]+)\},', line)
     if not row:
         raise ValueError(line)
     lo, hi = (int(value, 16) for value in row.groups())
     if not last < lo <= hi <= 0x10ffff:
         raise ValueError(line)
+    if i % 16 == 0:
+        starts.append(lo)
+        offsets.append(len(data))
+    else:
+        append_delta(lo - last - 1)
+    append_delta(hi - lo)
     last = hi
-    while lo <= hi:
-        end = min(hi, lo | 0xffff)
-        planes[lo >> 16].append((lo & 0xffff, end & 0xffff))
-        lo = end + 1
-
-ranges = list(chain.from_iterable(planes))
-widths = sorted({hi - lo for lo, hi in ranges})
-if len(widths) > 256 or len(ranges) > 65535:
-    raise ValueError('range table exceeds index widths')
+offsets.append(len(data))
+if len(data) > 65535 or not starts:
+    raise ValueError('expected a nonempty range table with 16-bit offsets')
 
 def emit(ctype, name, values):
     print(f'static const {ctype} alphanumeric_{name}[] = {{' + ','.join(map(str, values)) + '};')
 
-emit('uint16_t', 'plane', accumulate(map(len, planes), initial=0))
-emit('uint16_t', 'start', (lo for lo, hi in ranges))
-emit('uint16_t', 'width', widths)
-emit('uint8_t', 'width_index', (widths.index(hi - lo) for lo, hi in ranges))
+emit('uint32_t', 'start', starts)
+emit('uint16_t', 'offset', offsets)
+emit('uint8_t', 'delta', data)

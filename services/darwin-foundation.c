@@ -315,20 +315,36 @@ _Static_assert(sizeof(struct charset) == 16 && offsetof(struct set_data, excepti
 
 #include "darwin-alphanumeric-packed.h"
 
+static unsigned range_delta(const uint8_t **p)
+{
+    unsigned value = 0, shift = 0, byte;
+    do {
+        byte = *(*p)++;
+        value |= (byte & 127) << shift;
+        shift += 7;
+    } while (byte & 128);
+    return value;
+}
+
 static int alphanumeric(uint32_t c)
 {
-    if (c > 0x10ffff) return 0;
-    unsigned plane = c >> 16;
-    size_t lo = alphanumeric_plane[plane], hi = alphanumeric_plane[plane+1];
-    c &= 0xffff;
+    size_t lo = 0, hi = sizeof alphanumeric_start / sizeof *alphanumeric_start;
     while (lo < hi) {
         size_t m = (lo + hi) / 2;
-        uint32_t start = alphanumeric_start[m];
-        if (c < start) hi = m;
-        else if (c - start > alphanumeric_width[alphanumeric_width_index[m]]) lo = m + 1;
-        else return 1;
+        if (c < alphanumeric_start[m]) hi = m;
+        else lo = m + 1;
     }
-    return 0;
+    if (!lo) return 0;
+    const uint8_t *p = alphanumeric_delta + alphanumeric_offset[lo-1];
+    const uint8_t *end = alphanumeric_delta + alphanumeric_offset[lo];
+    uint32_t start = alphanumeric_start[lo-1];
+    for (;;) {
+        uint32_t last = start + range_delta(&p);
+        if (c <= last) return 1;
+        if (p == end) return 0;
+        start = last + 1 + range_delta(&p);
+        if (c < start) return 0;
+    }
 }
 
 static int base_member(unsigned groups, uint32_t c)
