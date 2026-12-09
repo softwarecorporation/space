@@ -1,14 +1,78 @@
+#import <Foundation/NSArray.h>
 #import <Foundation/NSData.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSURL.h>
 #include <CoreFoundation/CFData.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+static NSMutableDictionary *duringSnapshot;
+static int conflict, destroyed;
+@interface SnapshotKey : NSObject <NSCopying>
+@end
+@implementation SnapshotKey
+- (BOOL)isEqual:(id)other { return self == other; }
+- (NSUInteger)hash { return 7; }
+- (id)copyWithZone:(NSZone *)zone { (void)zone; return [self retain]; }
+- (id)retain {
+    if (duringSnapshot) {
+        if (![duringSnapshot objectForKey:self]) exit(70); // Nested reads must work.
+        if (conflict) {
+            puts("NSDictionary: mutation during key retain");
+            [duringSnapshot removeObjectForKey:self];
+            exit(71);
+        }
+    }
+    return [super retain];
+}
+- (void)dealloc { ++destroyed; [super dealloc]; }
+@end
+
+static int snapshots(void) {
+    id keys[] = {@"a",@"b",@"c",@"d",@"e",@"f",@"g",@"h",@"i",@"j",@"k",@"l",@"m",@"n",@"o",@"p",@"q",@"r"};
+    NSUInteger count = sizeof keys / sizeof *keys;
+    // Cross the compiler's 16-item fast enumeration batch; do not depend on key order.
+    NSDictionary *source = [[NSDictionary alloc] initWithObjects:keys forKeys:keys count:count];
+    NSArray *many = [source allKeys];
+    [source release];
+    if ([many count] != count) return 20;
+    unsigned seen = 0;
+    for (NSString *key in many) {
+        const char *s = [key UTF8String];
+        if (!s || s[0] < 'a' || s[0] > 'r' || s[1]) return 21;
+        unsigned bit = 1U << (s[0] - 'a');
+        if (seen & bit) return 22;
+        seen |= bit;
+    }
+    if (seen != (1U << count) - 1) return 23;
+
+    SnapshotKey *probe = [SnapshotKey new];
+    NSMutableDictionary *mutable = [[NSMutableDictionary alloc] init];
+    [mutable setObject:@"value" forKey:probe];
+    [probe release];
+    NSArray *snapshot;
+    @autoreleasepool {
+        duringSnapshot = mutable;
+        snapshot = [[mutable allKeys] retain];
+        duringSnapshot = nil;
+        [mutable removeObjectForKey:probe];
+        [mutable setObject:@"another" forKey:@"later"];
+        [mutable release];
+    }
+    if (destroyed || [snapshot count] != 1 || [snapshot objectAtIndex:0] != probe) return 24;
+    [snapshot release];
+    if (destroyed != 1) return 25; // The pool dropped the initial owner; we dropped the last.
+    return 0;
+}
 
 static int check(void) {
     NSDictionary *empty = [NSDictionary dictionaryWithObjects:NULL forKeys:NULL count:0];
     if (!empty || [empty count] || [empty objectForKey:@"missing"]) return 1;
+    NSArray *none = [empty allKeys];
+    if (!none || [none count]) return 11;
+    for (id unused in none) { (void)unused; return 12; }
 
     const UInt8 original[] = {0x21, 0, 0xe7, 0x49}, other[] = {0x21, 0, 0x38, 0x49};
     CFDataRef data = CFDataCreate(NULL, original, sizeof original);
@@ -40,16 +104,27 @@ static int check(void) {
     if (!bytes || memcmp(bytes, original, sizeof original)) return 9;
     CFRelease(replacement);
     [dict release];
+    int status = snapshots();
+    if (status) return status;
     return puts("NSDictionary: PASS") < 0 ? 10 : 0;
 }
 
 int main(int argc, char **argv) {
     if (argc != 2) return 64;
-    if (!strcmp(argv[1], "check")) return check();
+    if (!strcmp(argv[1], "check")) { @autoreleasepool { return check(); } }
+    if (!strcmp(argv[1], "conflict")) { conflict = 1; @autoreleasepool { return snapshots(); } }
+    if (!strcmp(argv[1], "immutable")) {
+        NSMutableArray *array = (NSMutableArray *)[@{@"key": @"value"} allKeys];
+        if ([array count] != 1) return 26;
+        puts("NSDictionary: trying to mutate key array");
+        [array addObject:@"extra"];
+        return 91;
+    }
     if (strcmp(argv[1], "unsupported")) return 64;
     NSDictionary *empty = [NSDictionary dictionaryWithObjects:NULL forKeys:NULL count:0];
     if (!empty) return 1;
-    (void)[empty allKeys];
-    puts("NSDictionary allKeys returned");
+    puts("NSDictionary: sending allValues");
+    (void)[empty allValues];
+    puts("NSDictionary allValues returned");
     return 90;
 }

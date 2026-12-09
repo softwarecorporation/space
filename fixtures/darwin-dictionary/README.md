@@ -1,16 +1,29 @@
-# Immutable NSDictionary lookup and ownership
+# NSDictionary lookup and key snapshots
 
-`dictionary.macho check` expects `NSDictionary: PASS` followed by LF and exit 0.
-Missing, extra, or unknown arguments exit 64 without output. `unsupported`
-sends `-allKeys` to a non-nil empty dictionary: the expected Space guest exit
-is 127 without the return marker. On macOS the selector should return, so the
-expected output is `NSDictionary allKeys returned` followed by LF and exit 90.
+`dictionary.macho check` prints `NSDictionary: PASS` and exits 0. It requires
+a non-nil empty `allKeys` array. With an 18-key immutable dictionary, it
+releases the dictionary and uses ordinary `for ... in` to verify that every
+key occurs once across multiple batches, without assuming an order.
 
-On macOS 27.2 the x86_64 binary returned 0 and 90 with those markers. In
-Space under QEMU, `check`, `unsupported`, then `check` returned 0, 127, then
-0 in a single boot; only the two supported runs printed a client marker.
+The mutable case inserts a guest `NSCopying` key, retains the snapshot,
+removes the key, adds a different key, releases the dictionary and drains
+the autorelease pool. Only the original key remains in the snapshot. It is
+deallocated when the caller releases the snapshot. The key's `retain` also
+does a nested dictionary lookup, which must succeed.
 
-Both dictionaries come from `+dictionaryWithObjects:forKeys:count:`. With null
+Space runs these controls in both the plain and XML Foundation providers:
+
+| Argument | Operation | Expected guest exit |
+| --- | --- | --- |
+| `unsupported` | Send the neighboring `allValues` selector to a non-nil dictionary. | 127 |
+| `conflict` | In the key's `retain`, try to mutate the source during `allKeys`. | 127 |
+| `immutable` | Try to append an object to the returned array. | 127 |
+
+Each refusal must follow its specific client marker. `check` passes again in
+the same boot. Missing, extra or unknown arguments exit 64. Snapshots use the
+provider's existing 32-element owned-array limit (not a limit on macOS).
+
+The original lookup tests use `+dictionaryWithObjects:forKeys:count:`. With null
 arrays and count zero, `-count` must return zero and a lookup must return nil.
 For the three-pair case, the client overwrites every entry in both caller arrays
 after construction. It reads the pairs in a different order using `-objectForKey:`
@@ -38,7 +51,6 @@ llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/dictionary-rebui
 ```
 
 The rebuild compares the thin x86_64 PIE byte-for-byte with `dictionary.macho`.
-The `NSDictionary` class reference, constant-string class reference,
-`NSURLIsDirectoryKey`, `CFDataCreate`, and `CFRelease` bind to CoreFoundation
-(ordinal 3). The only other imports are libobjc's `_objc_msgSend` and
-libSystem's `_puts`, `_strcmp`, and `dyld_stub_binder`.
+The dictionary classes, constant-string class reference, `NSURLIsDirectoryKey`,
+`CFDataCreate` and `CFRelease` bind to CoreFoundation (ordinal 3). The client
+also imports libobjc's pool push/pop and fast enumeration mutation entry.

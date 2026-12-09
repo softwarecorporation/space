@@ -868,7 +868,9 @@ by name. Foundation owns the dictionary; CoreFoundation re-exports its class.
 The same [SDK client](../fixtures/darwin-mutable-dictionary/) on macOS 27.2 and
 Space replaces a value via an equal but distinct string key, keeps separate
 dictionaries independent and retains a copied entry after removal from its
-source. The guest supports 16 distinct keys, not `allKeys` or enumeration.
+source. The guest supports 16 distinct mutable keys. `allKeys` returns an
+immutable, enumerable snapshot that retains the original keys, including
+after replacement or release of the dictionary. It promises no key order.
 Lookup 78 resolves `NSMutableURLRequest` at Foundation ordinal 2. Sparkle
 constructs URL requests and sets `User-Agent`. The same [SDK client](../fixtures/darwin-url-request/)
 on macOS 27.2 and in Space reads the URL, cache policy, fractional timeout

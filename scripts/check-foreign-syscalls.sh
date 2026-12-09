@@ -2120,11 +2120,35 @@ sed -n '/^space> darwinrun date check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - 
   'space> darwinrun date check' "${date_lines[@]}" 'space> halt')
 echo 'PASS: NSDate/CFDate preserve fractional intervals and distant dates; wall-clock reads are unsupported'
 
-for fixture in dictionary mutable-dictionary nserror url-request notification-center null number value; do
+check_dictionary() {
+  local label=$1
+  shift
+  run_linked "$label" "$SPACE_DIR/fixtures/darwin-dictionary/dictionary.macho" \
+    'darwinrun dictionary check\ndarwinrun dictionary unsupported\ndarwinrun dictionary conflict\ndarwinrun dictionary immutable\ndarwinrun dictionary check\n' "$@"
+  local ok=('space> darwinrun dictionary check' 'NSDictionary: PASS' 'darwin: process exit 0')
+  sed -n '/^space> darwinrun dictionary check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    "${ok[@]}" 'space> darwinrun dictionary unsupported' 'NSDictionary: sending allValues' 'darwin: process exit 127' \
+    'space> darwinrun dictionary conflict' 'NSDictionary: mutation during key retain' 'darwin: process exit 127' \
+    'space> darwinrun dictionary immutable' 'NSDictionary: trying to mutate key array' 'darwin: process exit 127' \
+    "${ok[@]}" 'space> halt')
+  echo "PASS: $label key snapshots, pool ownership, guarded mutation and neighboring selector refusal"
+}
+check_dictionary dictionary "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+if [[ -n ${EXPAT_DIR:-} ]]; then
+  check_dictionary dictionary-xml "${xml_records[@]}" "$xml_parser"
+fi
+
+# The older mutable fixture's historically named 'unsupported' mode sends allKeys without a pool.
+run_linked mutable-dictionary "$SPACE_DIR/fixtures/darwin-mutable-dictionary/mutable-dictionary.macho" \
+  'darwinrun mutable-dictionary check\ndarwinrun mutable-dictionary unsupported\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun mutable-dictionary check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun mutable-dictionary check' 'NSMutableDictionary: PASS' 'darwin: process exit 0' \
+  'space> darwinrun mutable-dictionary unsupported' 'NSMutableDictionary: sending allKeys' \
+  'NSMutableDictionary: allKeys returned' 'darwin: process exit 90' 'space> halt')
+
+for fixture in nserror url-request notification-center null number value; do
   before_refusal=()
   case $fixture in
-    dictionary) marker='NSDictionary: PASS' ;;
-    mutable-dictionary) marker='NSMutableDictionary: PASS'; before_refusal=('NSMutableDictionary: sending allKeys') ;;
     nserror) marker='NSError: PASS' ;;
     url-request) marker='NSURLRequest: PASS'; before_refusal=('NSURLRequest: sending HTTPBodyStream') ;;
     notification-center) marker='NSNotificationCenter: PASS'; before_refusal=('NSNotificationCenter: sending addObserverForName:object:queue:usingBlock:') ;;

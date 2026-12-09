@@ -42,7 +42,7 @@ extern provider_image_size, charset_member
 extern charset_from_string, charset_builtin, charset_union, charset_invert, string_trim, string_unit
 global charset_class, mutable_charset_class
 extern dictionary_create, dictionary_empty, dictionary_lookup, dictionary_init_from, dictionary_init, dictionary_init_file
-extern dictionary_copy, dictionary_retain, dictionary_release
+extern dictionary_copy, dictionary_retain, dictionary_release, dictionary_all_keys
 extern mutable_dict_set, mutable_dict_remove, mutable_dict_subscript
 extern mutable_array_create, mutable_array_add, mutable_array_remove, owned_array_retain, owned_array_release
 extern array_from_objects, array_appending, array_copy
@@ -989,8 +989,9 @@ mutable_dict_methods: dd 24, 3
     dq set_key_sel, set_key_type, mutable_dict_set
     dq set_subscript_sel, set_key_type, mutable_dict_subscript
     dq remove_key_sel, set_object_type, mutable_dict_remove
-dict_methods: dd 24, 9
+dict_methods: dd 24, 10
     dq count_sel, length_type, array_count
+    dq all_keys_sel, object_type, dictionary_all_keys
     dq lookup_sel, lookup_type, dictionary_lookup
     dq subscript_sel, lookup_type, dictionary_lookup
     dq init_dict_sel, lookup_type, dictionary_init_from
@@ -1002,6 +1003,7 @@ dict_methods: dd 24, 9
 dict_class_methods: dd 24, 2
     dq dict_sel, object_type, dictionary_empty
     dq make_dict_sel, make_dict_type, dictionary_create
+all_keys_sel: db 'allKeys',0
 dict_sel: db 'dictionary',0
 init_dict_sel: db 'initWithDictionary:',0
 init_file_sel: db 'initWithContentsOfFile:',0

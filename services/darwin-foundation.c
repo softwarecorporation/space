@@ -19,6 +19,12 @@ extern __attribute__((visibility("hidden"))) const uint8_t applications_path[], 
 extern __attribute__((visibility("hidden"))) const char string_class[], alloc_sel[];
 extern __attribute__((visibility("hidden"))) const char utf8_sel[], byte_length_sel[], description_sel[];
 
+/* Share the fixed selector send across constructors in the bounded provider. */
+static __attribute__((noinline)) void *foundation_alloc(const void *cls)
+{
+    return (void *)foundation_send(cls, alloc_sel);
+}
+
 struct signature { const void *isa; size_t nargs; };
 extern __attribute__((visibility("hidden"))) const struct signature signatures[3];
 extern __attribute__((visibility("hidden"))) const char signature_class[], invocation_class[];
@@ -82,7 +88,7 @@ struct invocation *invocation_create(const void *cls, const void *sel, const str
     (void)sel;
     if (cls != invocation_class) foundation_unsupported();
     explicit_args(signature);
-    struct invocation *call = (void *)foundation_send(cls, alloc_sel);
+    struct invocation *call = foundation_alloc(cls);
     if (call) call->signature = signature;
     return call;
 }
@@ -159,7 +165,7 @@ static void *guest_malloc(size_t n)
 
 static const void *copy_string(const char *text, size_t length)
 {
-    struct name_string *result = (void *)foundation_send(string_class, alloc_sel);
+    struct name_string *result = foundation_alloc(string_class);
     if (!result) return NULL;
     char *bytes = guest_malloc(length + 1);
     if (!bytes) return NULL;
@@ -420,7 +426,7 @@ signed char charset_member(const struct charset *s, const void *sel, uint32_t c)
 static struct charset *new_set(const void *cls, const struct set_data *src)
 {
     if (cls != charset_class && cls != mutable_charset_class) foundation_unsupported();
-    struct charset *s = (void *)foundation_send(cls, alloc_sel);
+    struct charset *s = foundation_alloc(cls);
     if (!s || !(s->data = guest_malloc(sizeof *s->data))) foundation_unsupported();
     s->data->lock = 0;
     assign_set(s->data, src);
@@ -571,7 +577,7 @@ struct file_handle *handle_open(const void *cls, const void *sel, const void *pa
     int (*open_file)(const char *, int) = descriptor_api("_open", sizeof "_open");
     int fd = open_file(bytes, 0);
     if (fd < 0) return NULL;
-    struct file_handle *h = (void *)foundation_send(cls, alloc_sel);
+    struct file_handle *h = foundation_alloc(cls);
     if (h) h->fd = fd;
     else close_fd(fd);
     return h;
@@ -647,7 +653,7 @@ static struct foundation_pipe *new_pipe(struct foundation_pipe *p)
     int (*close_file)(int) = descriptor_api("_close", sizeof "_close");
     int pair[2];
     if (make_pipe(pair) != 0) return NULL;
-    if (!p && !(p = (void *)foundation_send(pipe_class, alloc_sel))) {
+    if (!p && !(p = foundation_alloc(pipe_class))) {
         int read_error = close_file(pair[0]);
         if (close_file(pair[1]) != 0 || read_error != 0) foundation_unsupported();
         return NULL;
@@ -727,7 +733,7 @@ struct selector_timer *timer_create_unscheduled(const void *cls, const void *cmd
 {
     (void)cmd;
     if (cls != timer_class || !target || !action || !__builtin_isfinite(interval)) foundation_unsupported();
-    struct selector_timer *t = (void *)foundation_send(cls, alloc_sel);
+    struct selector_timer *t = foundation_alloc(cls);
     if (t) {
         checked_retain(target);
         checked_retain(info);
@@ -951,7 +957,7 @@ struct owned_array *mutable_array_create(const void *cls, const void *sel)
     (void)sel;
     if (cls != mutable_array_class) foundation_unsupported();
     /* +array's initial reference lasts until activation teardown: no autorelease pool. */
-    struct owned_array *a = (void *)foundation_send(cls, alloc_sel);
+    struct owned_array *a = foundation_alloc(cls);
     if (!a) foundation_unsupported();
     return a;
 }
@@ -974,7 +980,7 @@ struct owned_array *array_from_objects(const void *cls, const void *sel, const v
     if (cls == array_class) cls = owned_array_class;
     else if (cls != mutable_array_class) foundation_unsupported();
     if (count > array_capacity || (count && !objects)) foundation_unsupported();
-    struct owned_array *result = (void *)foundation_send(cls, alloc_sel);
+    struct owned_array *result = foundation_alloc(cls);
     if (result) for (size_t i = 0; i < count; ++i) array_store(result, objects[i]);
     return result;
 }
@@ -985,7 +991,7 @@ static struct owned_array *array_snapshot(const void *source, const void *append
     if (mutable) collection_enter(&mutable->busy, 0);
     size_t count = foundation_send(source, "count");
     if (count > array_capacity - (append != NULL)) foundation_unsupported();
-    struct owned_array *result = (void *)foundation_send(owned_array_class, alloc_sel);
+    struct owned_array *result = foundation_alloc(owned_array_class);
     if (result) {
         for (size_t i = 0; i < count; ++i)
             array_store(result, (const void *)foundation_send(source, "objectAtIndex:", i));
@@ -1058,7 +1064,7 @@ _Static_assert(sizeof(struct array_enumerator) == 32, "array enumerator allocati
 
 struct array_enumerator *array_enumerate(struct owned_array *a, const void *sel)
 {
-    struct array_enumerator *e = (void *)foundation_send(array_enumerator_class, alloc_sel);
+    struct array_enumerator *e = foundation_alloc(array_enumerator_class);
     if (e && !(e->array = array_copy(a, sel, NULL))) foundation_unsupported();
     return e;
 }
@@ -1256,6 +1262,12 @@ _Static_assert(sizeof(struct dictionary) == 40 && offsetof(struct dictionary, co
                "dictionary allocation and inherited count accessor");
 enum { mutable_dict_capacity = 16 };
 
+static void pair_release(struct pair p)
+{
+    foundation_send(p.key, "release");
+    foundation_send(p.value, "release");
+}
+
 /* Users serialize mutation of a mutable dictionary. Fail fast on a mutation
  * overlapping any operation, including from a key's guest IMP. Readers may
  * overlap or nest: no caller waits for another caller inside a guest callback. */
@@ -1270,6 +1282,19 @@ static void dictionary_enter(struct dictionary *d, int writing)
 static void dictionary_leave(struct dictionary *d, int writing)
 {
     collection_leave(&d->busy, writing);
+}
+
+static const void *foundation_borrow(const void *owned);
+
+const void *dictionary_all_keys(struct dictionary *d, const void *sel)
+{
+    (void)sel;
+    dictionary_enter(d, 0);
+    if (d->count > array_capacity) foundation_unsupported();
+    struct owned_array *a = foundation_alloc(owned_array_class);
+    if (a) for (size_t i = 0; i < d->count; ++i) array_store(a, d->pairs[i].key);
+    dictionary_leave(d, 0); /* Key retains may call back; defer the return outside the guard. */
+    return foundation_borrow(a);
 }
 
 static int key_has_equality(const void *key)
@@ -1363,7 +1388,7 @@ struct dictionary *dictionary_init(struct dictionary *dict, const void *sel, con
 struct dictionary *dictionary_create(const void *cls, const void *sel, const void *const *objects,
                                      const void *const *keys, size_t count)
 {
-    return dictionary_init((void *)foundation_send(cls, alloc_sel), sel, objects, keys, count);
+    return dictionary_init(foundation_alloc(cls), sel, objects, keys, count);
 }
 
 struct dictionary *dictionary_empty(const void *cls, const void *sel)
@@ -1391,7 +1416,7 @@ static void *slot_owned(void **slot, const void *cls, const void *sel)
 {
     void *object = __atomic_load_n(slot, __ATOMIC_ACQUIRE);
     if (object) return object;
-    void *candidate = cls == mutable_dict_class ? dictionary_empty(cls, sel) : (void *)foundation_send(cls, alloc_sel);
+    void *candidate = cls == mutable_dict_class ? dictionary_empty(cls, sel) : foundation_alloc(cls);
     if (candidate) {
         if (__atomic_compare_exchange_n(slot, &object, candidate, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return candidate;
         foundation_send(candidate, "release");
@@ -1615,7 +1640,7 @@ const void *current_handler(const void *cls, const void *sel)
     struct dictionary *d = thread_dictionary(thread_current(thread_class, sel), sel);
     const void *handler = dictionary_lookup(d, sel, NSAssertionHandlerKey_object);
     if (handler) return handler;
-    handler = (void *)foundation_send((void *)foundation_send(assertion_class, alloc_sel), "init");
+    handler = (void *)foundation_send(foundation_alloc(assertion_class), "init");
     if (!handler) foundation_unsupported();
     mutable_dict_set(d, sel, handler, NSAssertionHandlerKey_object);
     foundation_send(handler, "release"); /* the thread dictionary owns the default */
@@ -1633,8 +1658,7 @@ void mutable_dict_remove(struct dictionary *d, const void *sel, const void *key)
         --d->count;
         for (; i < d->count; ++i) d->pairs[i] = d->pairs[i + 1];
         d->pairs[i] = (struct pair){NULL, NULL};
-        foundation_send(old.key, "release");
-        foundation_send(old.value, "release");
+        pair_release(old);
     }
     dictionary_leave(d, 1);
 }
@@ -1668,17 +1692,9 @@ void dictionary_release(struct dictionary *d, const void *sel)
     if (!extra_drop_last(&d->extra_refs)) return;
     dictionary_enter(d, 1);
     d->isa = NULL;
-    while (d->count) {
-        struct pair p = d->pairs[--d->count];
-        foundation_send(p.key, "release");
-        foundation_send(p.value, "release");
-    }
-    if (d->pairs) {
-        void (*deallocate)(void *) = libsystem_lookup("_free", sizeof "_free");
-        if (!deallocate) foundation_unsupported();
-        deallocate(d->pairs);
-        d->pairs = NULL;
-    }
+    while (d->count) pair_release(d->pairs[--d->count]);
+    guest_free(d->pairs);
+    d->pairs = NULL;
 }
 
 /* A URL request is data, not a connection. The URL and header strings are
@@ -1720,7 +1736,7 @@ struct request *request_init_default(struct request *r, const void *sel, const v
 struct request *request_create(const void *cls, const void *sel, const void *url, unsigned long policy, double timeout)
 {
     if (cls != request_class && cls != mutable_request_class) foundation_unsupported();
-    struct request *r = (void *)foundation_send(cls, alloc_sel);
+    struct request *r = foundation_alloc(cls);
     return r ? request_init(r, sel, url, policy, timeout) : NULL;
 }
 
@@ -2098,7 +2114,7 @@ static struct notice *new_notice(struct center_state *s, const void *name, const
         if ((s->reserved & (1u << i)) || (n && __atomic_load_n(&n->refs, __ATOMIC_ACQUIRE))) continue;
         s->reserved |= 1u << i;
         state_unlock(&s->lock);
-        if (!n && !(n = (void *)foundation_send(notification_class, alloc_sel))) foundation_unsupported();
+        if (!n && !(n = foundation_alloc(notification_class))) foundation_unsupported();
         size_t owns_sender = pin_notification_object(sender);
         if (!(name = (const void *)foundation_send(name, "copyWithZone:", NULL))) foundation_unsupported();
         if (info) checked_retain(info);
@@ -2180,7 +2196,7 @@ struct error *error_init(struct error *error, const void *sel, const void *domai
 const void *error_create(const void *cls, const void *sel, const void *domain, int64_t code, const void *info)
 {
     (void)sel;
-    void *object = (void *)foundation_send(cls, alloc_sel);
+    void *object = foundation_alloc(cls);
     return (void *)foundation_send(object, "initWithDomain:code:userInfo:", domain, code, info);
 }
 
@@ -2228,7 +2244,7 @@ const void *script_copy(struct script *s, const void *sel, const void *zone)
 {
     (void)sel;
     if (zone) foundation_unsupported();
-    const void *copy = (void *)foundation_send(s->isa, alloc_sel);
+    const void *copy = foundation_alloc(s->isa);
     return (void *)foundation_send(copy, "initWithSource:", s->source);
 }
 
@@ -2348,7 +2364,7 @@ const void *exception_create(const void *cls, const void *sel, const void *name,
                              const void *reason, const void *info)
 {
     (void)sel;
-    void *object = (void *)foundation_send(cls, alloc_sel);
+    void *object = foundation_alloc(cls);
     return (void *)foundation_send(object, "initWithName:reason:userInfo:", name, reason, info);
 }
 

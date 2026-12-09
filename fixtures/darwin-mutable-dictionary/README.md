@@ -13,8 +13,8 @@ Its bound metaclass must equal `objc_getMetaClass("NSMutableDictionary")`.
   The client then replaces 65 CFData values under one key, releasing each caller
   reference and checking the surviving byte. `initWithDictionary:` must retain
   the last value independently when the original entry is removed.
-* `unsupported` creates a one-entry dictionary and sends `allKeys`. On native
-  return it checks the result count, without enumerating it. Expected native
+* `unsupported` (the fixture's original mode name) creates a one-entry
+  dictionary, sends `allKeys` and checks the result count. Expected
   stdout and exit **90**:
 
   ```text
@@ -22,8 +22,8 @@ Its bound metaclass must equal `objc_getMetaClass("NSMutableDictionary")`.
   NSMutableDictionary: allKeys returned
   ```
 
-  Space emits only the first client marker and exits 127. A subsequent `check`
-  runs normally in the same boot.
+  Space returns the same result. The [dictionary fixture](../darwin-dictionary/)
+  also checks key enumeration and snapshot ownership after mutation.
 * Missing, extra or unknown arguments exit 64 without output.
 
 ## Rebuild and inspect
