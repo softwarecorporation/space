@@ -1,8 +1,52 @@
-/* Stateless guest-mode CoreServices functions. */
+/* Guest-mode CoreServices, scoped to the current Darwin activation. */
+#include "darwin-cf-slot.h"
 #include "darwin-fsref.h"
+#include "darwin-libsystem-lookup.h"
 
 typedef const uint8_t *bytes;
 _Static_assert(sizeof(uintptr_t) == 8 && sizeof(unsigned long) == 8, "Darwin LP64");
+
+enum { session_list_tag = 0x4c534c31 }; /* opaque CF slot, unlike a CFArray */
+extern const struct { const void *isa; uint64_t flags; const char *text; size_t length; } session_string;
+
+unsigned long LSSharedFileListGetTypeID(void) { return session_list_tag; }
+
+struct slot *LSSharedFileListCreate(const void *allocator, const void *type, const void *options)
+{
+    if (allocator || options || !type || !(*(const uint32_t *)0x4ffffff8 & (1u << 7)) ||
+        *(const uint32_t *)0x500d098c != 0x314c534c) return NULL; /* LSL1 */
+    if (type != &session_string) {
+        /* CFString list identifiers compare by value, not the GOT slot's address. */
+        uint8_t (*convert)(const void *, char *, long, uint32_t) = CF(CFStringGetCString);
+        char text[64];
+        if (session_string.length >= sizeof text || !convert ||
+            !convert(type, text, session_string.length + 1, 0x0600)) return NULL;
+        for (size_t i = 0; i <= session_string.length; ++i) if (text[i] != session_string.text[i]) return NULL;
+    }
+    struct slot *s = reserve_slot();
+    if (s) {
+        /* No login items or session startup service are bound. Every handle
+         * observes the same immutable revision, not the host's login list. */
+        s->length = 1; /* seed */
+        s->values[0] = *(const void *const *)0x500d0990; /* immortal CFArray */
+        publish_slot(s, session_list_tag);
+    }
+    return s;
+}
+
+uint32_t LSSharedFileListGetSeedValue(const struct slot *list)
+{
+    return live_slot(list, session_list_tag) ? (uint32_t)list->length : 0;
+}
+
+const void *LSSharedFileListCopySnapshot(const struct slot *list, uint32_t *seed)
+{
+    if (!live_slot(list, session_list_tag)) return NULL;
+    const void *(*retain)(const void *) = CF(CFRetain);
+    const void *snapshot = retain ? retain(list->values[0]) : NULL;
+    if (snapshot && seed) *seed = list->length;
+    return snapshot;
+}
 
 static void store_ref(struct file_ref *ref, bytes path, unsigned n)
 {

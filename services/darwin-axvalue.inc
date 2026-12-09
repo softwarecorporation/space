@@ -47,6 +47,8 @@ cf_slot_tag:
     cmp eax,AX_ELEMENT_ID
     je .done
 %ifdef CF_TRANSFORM_OWNERSHIP       ; keep ApplicationServices' public entry offsets unchanged
+    cmp eax,0x4c534c31              ; CoreServices session list (LSL1)
+    je .done
     cmp eax,SEC_TRANSFORM_GROUP_ID
     je .done
     cmp eax,SEC_READ_TRANSFORM_ID

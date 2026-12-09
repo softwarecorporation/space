@@ -594,6 +594,12 @@ output is optional. The volume reference is not a Space handle. Other field
 bits, Unicode name output and parent reference output return `paramErr` before
 writing anything. The LP64 call ignores the legacy `FSSpec` argument.
 
+The [session login-items client](../fixtures/darwin-login-items/) opens the
+guest session list, copies its snapshot, releases the list and enumerates the
+snapshot as an `NSArray`. The list is empty because this activation has no
+startup service. An unknown list identifier returns null. Neither opening the
+list nor copying it grants permission to start anything at login.
+
 The [Carbon client](../fixtures/darwin-carbon-event/README.md) creates a
 keyboard event, attaches a typed `EventHotKeyID`, and reads the direct object
 with `GetEventParameter` as Spectacle's shortcut handler does. Eight events can

@@ -1290,7 +1290,7 @@ sed -n '/^space> darwinrun worker /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pr
   "space> $cmd $resources/Data" 'worker FSRef: directory + file' 'darwin: process exit 0' \
   "space> $cmd $resources/Omitted" 'worker FSRef: directory + fnfErr' 'darwin: process exit 0' 'space> halt')
 cp "$BUILD_DIR/coreservices.bin" "$BUILD_DIR/coreservices-main-only.bin"
-dd if=/dev/zero of="$BUILD_DIR/coreservices-main-only.bin" bs=1 seek=80 count=4 conv=notrunc status=none
+dd if=/dev/zero of="$BUILD_DIR/coreservices-main-only.bin" bs=1 seek=120 count=4 conv=notrunc status=none
 run_linked worker-fsref-legacy "$bundle" "$cmd $resources/Data\n" \
   "$libsystem" "31:$BUILD_DIR/coreservices-main-only.bin" --bundle-resource Data
 sed -n '/^space> darwinrun worker /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
@@ -1324,12 +1324,23 @@ if [[ -n ${EXPAT_DIR:-} ]]; then
   run_linked uti-worker "$bundle" "$uti_cmd\n$uti_cmd\n" "${uti_worker[@]}" "31:$BUILD_DIR/coreservices.bin"
   sed -n '/^space> darwinrun types /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${uti_ok[@]}" "${uti_ok[@]}" 'space> halt')
   cp "$BUILD_DIR/coreservices.bin" "$BUILD_DIR/coreservices-wrong-tag.bin"
-  printf CSV1 | dd of="$BUILD_DIR/coreservices-wrong-tag.bin" bs=1 seek=80 conv=notrunc status=none
+  printf CSV1 | dd of="$BUILD_DIR/coreservices-wrong-tag.bin" bs=1 seek=120 conv=notrunc status=none
   for revision in six wrong-tag; do
     run_linked "uti-worker-$revision" "$bundle" "$uti_cmd\n" "${uti_worker[@]}" "31:$BUILD_DIR/coreservices-$revision.bin"
     sed -n '/^space> darwinrun types /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${uti_denied[@]}")
   done
 fi
+
+login_items="$SPACE_DIR/fixtures/darwin-login-items/login-items.macho"
+login_providers=("${foundation[@]}" "31:$BUILD_DIR/coreservices.bin")
+run_linked login-items "$login_items" 'darwinrun login-items\ndarwinrun login-items\n' "${login_providers[@]}" "29:$BUILD_DIR/corefoundation.bin"
+login_ok=('space> darwinrun login-items' 'Session login items: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun login-items$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${login_ok[@]}" "${login_ok[@]}" 'space> halt')
+cp "$BUILD_DIR/corefoundation.bin" "$BUILD_DIR/corefoundation-no-list.bin"
+dd if=/dev/zero of="$BUILD_DIR/corefoundation-no-list.bin" bs=1 seek=$((0x98c)) count=4 conv=notrunc status=none
+run_linked login-items-old-cf "$login_items" 'darwinrun login-items\n' "${login_providers[@]}" "29:$BUILD_DIR/corefoundation-no-list.bin"
+sed -n '/^space> darwinrun login-items$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun login-items' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
 
 cp "$SPACE_DIR/fixtures/darwin-stdio/stdio.macho" "$bundle/Contents/MacOS/Reader"
 printf '\000\245\101\377\012\176\200' > "$bundle/Contents/Resources/Data"

@@ -209,6 +209,9 @@ CF_ERROR_TYPE_ID equ 0x45525231
 ; Compare identities without following caller pointers. SC's six strings
 ; exist only when its provider is mapped; the Booleans belong to this page.
 immortal_type:
+    lea rcx,[rel empty_array]
+    cmp rdi,rcx
+    je array_type
     lea rcx,[rel osstatus_string]
     cmp rdi,rcx
     je .string
@@ -248,9 +251,11 @@ immortal_type:
     jc .string
     ret
 .uti:
-    cmp rdi,0x5000b100          ; CoreServices' two __NSCFConstantString objects
+    cmp rdi,0x5000b100          ; CoreServices' __NSCFConstantString objects
     je .uti_page
     cmp rdi,0x5000b120
+    je .uti_page
+    cmp rdi,0x5000b140          ; CSV3 session list identifier
     jne .done
 .uti_page:
     bt dword [abs 0x4ffffff8],11
@@ -378,6 +383,9 @@ array_at:
 dictionary_type_name: db '_CFDictionaryGetTypeID',0
 section .text
 get_array_value:
+    lea rax,[rel empty_array]
+    cmp rdi,rax
+    je data_invalid                ; all indices are out of range
     call cf_slot_tag
     cmp eax,CF_ARRAY_TYPE_ID
     jne data_invalid
@@ -396,12 +404,19 @@ dictionary_type:
 data_len:
     jmp get_data_length
 array_count:
+    jmp get_array_count
+section .text
+get_array_count:
+    lea rax,[rel empty_array]
+    cmp rdi,rax
+    je empty_array_count
     call cf_slot_tag
     cmp eax,CF_ARRAY_TYPE_ID
     jne data_invalid
     mov eax,[rdi+CF_DATA_LEN]
     ret
 
+section .provider
 data_invalid:
     xor eax,eax
     ret
@@ -563,6 +578,9 @@ copied_data:
     mov rdx,rcx
     jmp new_data                ; inherited factories preserve the receiver class
 
+times 0x98c-($-$$) db 0
+db 'LSL1'                       ; CF owns list slots and the immutable empty snapshot
+dq empty_array
 times 0x998-($-$$) db 0            ; keep the published NSDate class address
 align 8, db 0
 date_class: dq date_meta, DARWIN_ROOT_CLASS, 0, 0, date_ro
@@ -885,7 +903,33 @@ stream_available_sel: db 'hasBytesAvailable',0
 stream_available_type: db 'c16@0:8',0
 stream_read_sel: db 'read:maxLength:',0
 stream_read_type: db 'q32@0:8^C16Q24',0
+
+; One frozen NSArray for the empty revision. It has the ordinary Foundation
+; array prefix (isa, count, first element) and never needs a writable slot.
+align 8, db 0
+empty_array: dq empty_array_class, 0, 0
+empty_array_class: dq empty_array_meta, 0x50002810, 0, 0, empty_array_ro
+empty_array_meta: dq DARWIN_ROOT_META, 0x50002838, 0, 0, empty_array_meta_ro
+empty_array_ro: dd 0, 24, 24, 0
+    dq 0, empty_array_name, empty_array_methods, 0, 0, 0, 0
+empty_array_meta_ro: dd 1, 40, 40, 0
+    dq 0, empty_array_name, empty_array_class_methods, 0, 0, 0, 0
+empty_array_class_methods: dd 24, 2
+    dq alloc_sel, retain_type, literal_unsupported
+    dq alloc_zone_sel, zone_type, literal_unsupported
+empty_array_methods: dd 24, 5
+    dq enumerate_sel, enumerate_type, empty_array_count
+    dq retain_sel, retain_type, literal_self
+    dq release_sel, release_type, literal_self
+    dq autorelease_sel, retain_type, literal_self
+    dq zone_copy_sel, zone_type, literal_self
+empty_array_name: db 'SpaceEmptyCFArray',0
+enumerate_sel: db 'countByEnumeratingWithState:objects:count:',0
+enumerate_type: db 'Q40@0:8^{?=Q^@^Q[5Q]}16^@24Q32',0
 section .text
+empty_array_count:
+    mov rax,[rdi+8]                ; no batch or mutation pointer when count is zero
+    ret
 get_null:
     lea rax,[rel null_class]
     cmp rdi,rax
