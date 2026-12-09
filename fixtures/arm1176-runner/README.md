@@ -20,7 +20,7 @@ The [loader](../../services/darwin-armv6-macho.c) recognizes preferred-address, 
 
 The four Objective-C send entries share one guest method search. `objc_msgSendSuper` starts at the class in `objc_super` and passes the original receiver to the method. For structure results, `objc_msgSend_stret` and `objc_msgSendSuper_stret` preserve the hidden result pointer. Compiled clients check a returned structure containing the original receiver, selector, register argument and stack argument. The super-send clients give the receiver an empty subclass method table so an ordinary send cannot pass in its place.
 
-For unchanged Sudoku, preflight resolves **21 of 108 reference records**: the stubs and slots for `___keymgr_dwarf2_register_sections`, `_atexit`, `_exit`, `_memset`, `_putchar`, `_CGRectContainsPoint` and the four Objective-C sends, and the `_errno` slot. The first unresolved reference is `_UIApplicationMain` at `0x5db4`, ordinal 3 (`/System/Library/Frameworks/UIKit.framework/UIKit`). This is binding order, not an observed call. No release code executes and none of its 36 external relocations are applied.
+For unchanged Sudoku, preflight resolves **27 of 108 reference records**: the stubs and slots for `___keymgr_dwarf2_register_sections`, `_atexit`, `_exit`, `_memset`, `_putchar`, `_CGRectContainsPoint`, `_UICurrentContext`, `_CGContextSetFillColor`, `_CGContextFillRect` and the four Objective-C sends, and the `_errno` slot. The first unresolved reference is `_UIApplicationMain` at `0x5db4`, ordinal 3 (`/System/Library/Frameworks/UIKit.framework/UIKit`). This is binding order, not an observed call. No release code executes and none of its 36 external relocations are applied.
 
 Sudoku's `_putchar` stub (`0x5f94`) and lazy slot (`0x60e8`) name libSystem. The [ARM veneer](putchar.S) passes the low byte of its `int` argument on the guest stack to `write(1, p, 1)`. Only that veneer's syscall site and one-byte stdout call are accepted. The translator reads the byte through the checked ARM bus and writes it through Space's linked Darwin libSystem, with the activation's serial authority. Success returns the unsigned byte; failure returns `EOF` and sets ARM `errno`. This is unbuffered stdout, not a general ARM `write` or `FILE` implementation.
 
@@ -72,7 +72,7 @@ The five release modules define four classes and **zero categories**. `ZBCell` a
 
 The [iPhone SDK client](cell-client.c) uses a separate, explicitly protocol-free [fixture](cell-client.S) with the release's `ZBCell` ivar list and five original accessors. It exits 104 after reading `CGRect` at byte 4, checking the integer at 20 and byte at 24 on distinct receivers, and verifying that the byte store preserves adjacent padding. The reader admits only the exact field-labeled 16-byte ARM `CGRect` encoding, `i`, and `c` in addition to object fields. The same client with the original adoption records passes inspection but cannot enter. Neither test invokes a coder.
 
-For an ivar pointing to `int` or `char`, any level of indirection occupies one aligned four-byte slot. Inspection never follows that pointer. In the **unchanged** image, `SudokuController.board` (`^^i`) passes the layout check; after `UIHardware` and `UIWindow`, the first unresolved class reference is `UINavigationBar` (`0x8010`). Ordinary launch still resolves only **21/108** references and refuses entry at `_UIApplicationMain` (`0x5db4`). Inspection does not bind or run the image.
+For an ivar pointing to `int` or `char`, any level of indirection occupies one aligned four-byte slot. Inspection never follows that pointer. In the **unchanged** image, `SudokuController.board` (`^^i`) passes the layout check; after `UIHardware` and `UIWindow`, the first unresolved class reference is `UINavigationBar` (`0x8010`). Ordinary launch resolves **27/108** references and refuses entry at `_UIApplicationMain` (`0x5db4`). Inspection does not bind or run the image.
 
 ### UIHardware before window creation
 
@@ -96,6 +96,32 @@ five colored marks to its Space loan; these are fixture pixels, not Sudoku.
 After `check-objc1.py`, run `python3 fixtures/arm1176-runner/check-work-scanout.py
 BUILD/work-window.bin TRANSLATOR OUT` to check the marked, hidden, re-shown,
 fresh-receiver and released frames on both actual QEMU outputs.
+
+### The first fill in ZBBoardView.drawRect:
+
+`UICurrentContext()` returns an opaque 32-bit handle for the activation's visible
+work window, or zero without one. Neither display metadata nor a visible 64×16
+loan supplies this context. Hide or release invalidates the handle. Re-show
+preserves pixels, but supplies a fresh context with default opaque black fill.
+There is one window-local, top-left coordinate system, not a view hierarchy or
+a stack of contexts. The adapter recognizes the existing output half-step scales
+(50–200%) by matching both logical and outward-rounded backing extents.
+
+`CGContextSetFillColor` reads four binary32 DeviceRGB components (R,G,B,A)
+through the bounded ARM bus. `CGContextFillRect` takes context in r0, x/y/width
+in r1/r2/r3, and height at the **user** stack pointer. It clips to logical and
+physical bounds and blends by alpha and pixel coverage into XRGB backing. This
+changes owned pixels only: presentation still requires the existing SPDP commit.
+Nonfinite operands, short reads, and stale or wrong handles cannot draw.
+
+The [fixture](fill-client.S) executes the release's 256 unchanged bytes at
+`[0x2ec4,0x2fc4)`, including its three calls at `0x2f78`, `0x2fa4` and
+`0x2fc0`. Its original constants specify opaque white; the [caller](fill-client.c)
+supplies the rectangle and stand-in receiver with a nil controller. This is not
+Sudoku running, and no cell/path/text rendering or draw callback is implemented.
+After `check-objc1.py`, run `python3 fixtures/arm1176-runner/check-work-scanout.py
+BUILD/fill.bin TRANSLATOR OUT --fill` to compare the whole framebuffer at 100%
+and 150%, including independently supplied colors and rectangles and cleanup.
 
 ### Mach initialization: activation rights and page geometry
 

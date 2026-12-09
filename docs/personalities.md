@@ -1631,7 +1631,7 @@ Sudoku` selects the unchanged release, finds entry `0x2310`, six segments, ten
 dylibs, 56 imports, 72 indirect references and 36 relocations. The first stub,
 `___keymgr_dwarf2_register_sections`, now binds to the guest's single-image
 registry. Normal `exit` runs the activation's `atexit` handlers in reverse
-registration order; `_exit` skips them. Twenty-one of 108 references resolve,
+registration order; `_exit` skips them. Twenty-seven of 108 references resolve,
 including the stub and slot for `putchar`, the four Objective-C send variants
 and the `CGRectContainsPoint` hit test. The translated `putchar` writes one
 byte through the activation's stdout. Neither output nor hit testing grants
@@ -1665,8 +1665,13 @@ executes the release's 284-byte sequence that queries the work area, constructs
 the `UIWindow` and shows it. With `--display-info --work-surface`, it presents
 a borderless window at the output's physical scale. The [scanout check](../fixtures/arm1176-runner/check-work-scanout.py)
 uses the fixture's five colored marks to verify the edges, hide, re-show and
-release at 100% and 150%. Those pixels come from the fixture, not Sudoku's
-board renderer. Neither surface grant supplies touch input. Execution does
+release at 100% and 150%. A [second client](../fixtures/arm1176-runner/fill-client.S)
+executes the first 256 bytes of Sudoku's `ZBBoardView.drawRect:` using a
+fixture-supplied rectangle. Its original instructions obtain the current
+context, select opaque white and fill the rectangle. The fixture adds colored
+overlays to test clipping and alpha blending. Hiding the window invalidates
+the drawing handle. This does not run the cell loop or draw a Sudoku board.
+Neither surface grant supplies touch input. Execution does
 not register protocols; ordinary launch still refuses `_UIApplicationMain` before
 entry. A separate [protocol-free cell client](../fixtures/arm1176-runner/cell-client.c)
 executes five original accessors on two receivers, including the `CGRect`

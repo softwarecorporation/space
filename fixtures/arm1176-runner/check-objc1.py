@@ -28,6 +28,8 @@ for name, off, size in [('send', 0x1580, 28), ('literals', 0x15d4, 8), ('stub', 
                         ('window-receiver',0x16a4,4),
                         ('window-sends',0x16a8,0x16f8-0x16a8),
                         ('window-selectors',0x6044,32),
+                        ('draw-prefix',0x1ec4,0x1fc4-0x1ec4), ('draw-literals',0x2194,20),
+                        ('draw-colors',0x4fa4,32),
                         ('board-bounds',0x275c,0x90), ('board-super-stub',0x4ee4,16),
                         ('board-strings',0x43ac,0x4974-0x43ac), ('board-ivars',0x6278,28),
                         ('board-method',0x6364,12), ('board-meta',0x6538,48), ('board-class',0x65f8,48),
@@ -257,6 +259,25 @@ boot(out/'work-window.bin',[
     ('darwinrun --display-info --work-surface window O',window_denied),
     *[('darwinrun --display-info --work-surface window '+mode,wheader+'ARM memory denied\ndarwin: process exit 1') for mode in ('T','H','R')]],out/'work-window.log')
 
+observer('fill-client.c',0x3800,'-mfpu=vfp','-mfloat-abi=softfp',
+         link=('--defsym=current=0x5ec4','--defsym=color=0x5e74','--defsym=fill=0x5e24','--defsym=release_draw=0x2ec4'))
+run('clang-19','-target','armv6-none-eabi','-c',here/'fill-client.S','-o','fill.o')
+run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','fill.o','-o','fill.macho')
+assert (out/'fill.macho').read_bytes()[0x1ec4:0x1fc4]==release[0x1ec4:0x1fc4]
+run(*pack,'fill.bin',f'20:{out/"fill.macho"}',lib,f'45:{a.translator.resolve()}')
+fh='ARMv6 entry 2400 segments 5 dylibs 5 imports 6 indirect 6 relocations 0\n'
+fd=fh+'ARM drawing context denied\ndarwin: process exit 1'
+launch='darwinrun --display-info --work-surface fill '
+boot(out/'fill.bin',[
+    ('darwinrun fill N',fh+'ARM interpreted _exit\ndarwin: process exit 111'),
+    ('darwinrun --display-info fill D',fd),
+    ('darwinrun --surface fill L',fd),
+    ('darwinrun --display-info fill P',fh+'ARM window presentation denied\ndarwin: process exit 1'),
+    (launch+'P',fh+'ARM interpreted _exit\ndarwin: process exit 112'),
+    *[(launch+mode,fd) for mode in ('W','H','S','R')],
+    (launch+'B',fh+'ARM memory denied\ndarwin: process exit 1'),
+    (launch+'I',fh+'ARM nonfinite drawing operand\ndarwin: process exit 1')],out/'fill.log')
+
 run('clang-19','-target','armv6-apple-ios2.0','-marm','-Os','-ffreestanding','-fno-stack-protector',
     '-isysroot',a.iphone_sdk.resolve(),'-c',here/'cell-client.c','-o','cell-client.o')
 run('llvm-objcopy-19','--dump-section','__TEXT,__text=cell-client.text','cell-client.o')
@@ -309,5 +330,5 @@ for group,tests in [('protocol',[
 run(*pack,'release.bin',f'20:{a.sudoku.resolve()}',lib,f'45:{a.translator.resolve()}')
 boot(out/'release.bin',[('darwinrun Sudoku',
     'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-    'ARM resolved 21/108 references; first unsupported 5db4 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit\n'
+    'ARM resolved 27/108 references; first unsupported 5db4 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit\n'
     'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')],out/'release.log')

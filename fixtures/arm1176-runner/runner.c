@@ -18,16 +18,19 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "work-fill.h"
 
 enum { data_base = 0x100000, stack_base = 0x200000, page = arm_vm_page_size, max_regions = 16 };
 static arm_cpu_t cpu;
 static unsigned char image[65536], data[page], stack[page];
-static struct { uint32_t base, length, perm, offset; } regions[max_regions+5];
+static struct { uint32_t base, length, perm, offset; } regions[max_regions+6];
 static unsigned count, region_limit=max_regions;
 static int process_image;
 static int uikit_mapped;
 static long visible_generation;
 static uint32_t work_extent[2],work_bytes;
+static struct work_fill drawing;
+static uint32_t context_serial;
 static unsigned char raw[arm_image_limit+1];
 
 static void deny(void) { puts("ARM memory denied"); exit(1); }
@@ -134,6 +137,9 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char };
 enum { dispatch_base = ARM_DISPATCH_CODE, output_base = 0x187000 };
+enum { current_context=0x19c000, set_fill_color=current_context+8, fill_rect=set_fill_color+8 };
+/* svc #0x80; bx lr. All three typed imports share one RX mapping. */
+static const uint32_t draw_code[]={0xef000080,0xe12fff1e,0xef000080,0xe12fff1e,0xef000080,0xe12fff1e};
 #define SEND(fn) {libobjc, "_" #fn, dispatch_base+OFF_##fn, rd|ex, 0, NULL}
 static const struct arm_export exports[] = {
     [raw_exit] = {libsystem, "__exit", ARM_RAW_EXIT, rd|ex, sizeof exit_code, exit_code},
@@ -144,6 +150,9 @@ static const struct arm_export exports[] = {
     SEND(objc_msgSend), SEND(objc_msgSendSuper), SEND(objc_msgSend_stret), SEND(objc_msgSendSuper_stret),
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
     {coregraphics, "_CGRectContainsPoint", 0x186000, rd|ex, sizeof point_query, point_query},
+    {uikit,"_UICurrentContext",current_context,rd|ex,0,NULL},
+    {coregraphics,"_CGContextSetFillColor",set_fill_color,rd|ex,0,NULL},
+    {coregraphics,"_CGContextFillRect",fill_rect,rd|ex,0,NULL},
     {libsystem, "_host_page_size", 0x184000, rd|ex, sizeof host_page, host_page},
     {libsystem, "_vm_page_size", 0x185000, rd|wr, 4, &page_geometry[0]},
     {libsystem, "_vm_page_mask", 0x185004, rd|wr, 4, &page_geometry[1]},
@@ -228,6 +237,11 @@ static long window_action(uint32_t self,unsigned op,uint32_t va) {
         if (ring[511]!=(unsigned long)gen || size>UINT32_MAX || !w || !h || (unsigned long)w*h>SPACE_WORK_LIMIT/4) return -EINVAL;
         if (ring[510]) {
             work_extent[0]=w; work_extent[1]=h; work_bytes=w*h*4;
+            if (!visible_generation) {
+                drawing=(struct work_fill){.half_scale=work_half_scale(logical,w,h),
+                    .logical_w=logical[2],.logical_h=logical[3],.color={0,0,0,1}};
+                if (drawing.half_scale && context_serial!=UINT32_MAX) drawing.context=++context_serial;
+            }
         }
         window_owner=self; visible_generation=gen;
         long rc=submit_window(gen,2,size);
@@ -237,13 +251,31 @@ static long window_action(uint32_t self,unsigned op,uint32_t va) {
     if (visible_generation) {
         long rc=linked_call(SPACE_SURFACE_WINDOW,op==1 ? 1 : 2,(void *)visible_generation);
         if (rc) return rc;
-        if (op!=1) visible_generation=0;
+        if (op!=1) { visible_generation=0; drawing.context=0; }
     } else if (op!=3) return -EACCES;
     if (op==3) {
         if (work_bytes) memset((void *)SPACE_WORK_PIXELS,0,work_bytes);
         work_bytes=0; window_owner=0;
     }
     return 0;
+}
+
+static void draw_call(uint32_t pc) {
+    if (pc==current_context) { cpu.r[0]=drawing.context; return; }
+    if (!visible_generation || !work_bytes || !drawing.context || cpu.r[0]!=drawing.context) {
+        puts("ARM drawing context denied"); exit(1);
+    }
+    float v[4];
+    if (pc==set_fill_color) memcpy(v,span(cpu.r[1],sizeof v,rd),sizeof v);
+    else {
+        /* ARMv6 soft-float PCS: r0=context, r1..r3=x,y,width; height at user sp. */
+        memcpy(v,cpu.r+1,12);
+        memcpy(v+3,span(cpu.bank_r13[ARM_BANK_USR],4,rd),4);
+    }
+    for (unsigned i=0;i<4;++i) if (!__builtin_isfinite(v[i])) { puts("ARM nonfinite drawing operand"); exit(1); }
+    if (pc==set_fill_color) {
+        for (unsigned i=0;i<4;++i) drawing.color[i]=clipped(v[i],1);
+    } else work_fill_rect((void *)span(SPACE_ARM_WORK_PIXELS,work_bytes,wr),work_extent[0],work_extent[1],&drawing,v);
 }
 
 static int linked_svc(uint32_t pc) {
@@ -272,6 +304,8 @@ static int linked_svc(uint32_t pc) {
     } else if (uikit_mapped && pc==VA_uikit_window_action) {
         long rc=window_action(cpu.r[0],cpu.r[1],cpu.r[2]);
         if (rc) { puts(rc==-EINVAL ? "ARM window geometry unsupported" : "ARM window presentation denied"); exit(1); }
+    } else if (pc==current_context || pc==set_fill_color || pc==fill_rect) {
+        draw_call(pc);
     } else if (pc == VA_mach_message_svc && trap == 31) cpu.r[0] = mach_rpc(cpu.r);
     else return 0;
     arm_set_mode(&cpu,ARM_MODE_USR);
@@ -396,7 +430,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         needed[error_cell] |= needed[register_exit];
     }
     needed[error_cell] |= needed[output_char];
-    int live = 0, mach = 0, sends = 0;
+    int live = 0, mach = 0, sends = 0, draw = 0;
     if (objc && classes) {
         region_limit+=3; /* reserved for these mappings, not extra image sections */
         if (!map(ARM_FOUNDATION_CODE,sizeof foundation_code,rd|ex,foundation_code,&used) ||
@@ -414,6 +448,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         const struct arm_export *e = &exports[i];
         if (!needed[i]) continue;
         if (i == normal_exit || i == register_exit) continue;
+        if (contains(e->va,4,current_context,sizeof draw_code)) { draw=1; continue; }
         if (contains(e->va,4,dispatch_base,sizeof dispatch)) { sends = 1; continue; }
         if (e->va == ARM_MACH_TASK || contains(e->va,4,ARM_MACH_CODE,sizeof mach_code)) { mach = 1; continue; }
         if (!e->size) {
@@ -422,6 +457,10 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         } else if (!map(e->va,e->size,e->perm,e->bytes,&used)) return 2;
     }
     if (sends && !map(dispatch_base,sizeof dispatch,rd|ex,dispatch,&used)) return 2;
+    if (draw) {
+        ++region_limit;
+        if (!map(current_context,sizeof draw_code,rd|ex,draw_code,&used)) return 2;
+    }
     if (mach) {
         if (!map(ARM_MACH_CODE,sizeof mach_code,rd|ex,mach_code,&used) ||
             !map(ARM_MACH_TASK,8,rd|wr,NULL,&used)) return 2;
