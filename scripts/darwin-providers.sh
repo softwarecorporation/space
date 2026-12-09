@@ -41,7 +41,7 @@ build_darwin_providers() {
       "${CLANG:-clang}" -target x86_64-linux-gnu -fuse-ld=bfd -std=c11 "$opt" -Wall -Wextra -Werror \
         -ffreestanding "$pic" -fno-stack-protector -mno-red-zone -nostdlib -static \
         "${defines[@]}" "${body[@]}" -Wl,"--build-id=none,--defsym,provider_base=$base,--defsym,provider_limit=$limit,-T,$services/darwin-provider.ld" \
-        "$abi" "$src.c" -o "$out/$name.bin" || return
+        "$abi" "$src.c" -o "$out/$name.bin" || { echo "Failed to build Darwin provider: $name" >&2; return 1; }
       if [[ $name == libsystem ]]; then
         "${NASM:-nasm}" -f bin "$services/darwin-rune-locale.asm" -o "$out/rune-locale.bin" || return
         cat "$out/rune-locale.bin" >> "$out/$name.bin" || return

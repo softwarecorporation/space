@@ -32,7 +32,7 @@ label_\name:
     export TISCopyCurrentKeyboardLayoutInputSource
     export TISCopyCurrentASCIICapableKeyboardLayoutInputSource
     export TISGetInputSourceProperty
-    export kTISPropertyUnicodeKeyLayoutData
+    .long tis_export_name - header, kTISPropertyUnicodeKeyLayoutData - header
 exports_end:
     .ascii "EVT5"
 .balign 8
@@ -44,6 +44,8 @@ tis_source: .quad 0
 tis_key: .quad 0x500d0668, 0x7c8, tis_text, tis_text_end - tis_text - 1
 .org 0xf8
 .quad tis_data
+/* The key's value is the export name without the Darwin "_k" prefix. */
+tis_export_name: .ascii "_k"
 tis_text: .asciz "TISPropertyUnicodeKeyLayoutData"
 tis_text_end:
 .section .note.GNU-stack,"",@progbits
