@@ -1476,9 +1476,7 @@ _Static_assert(sizeof(struct request) == 56, "NSURLRequest allocation");
 
 static void request_check(const struct request *r)
 {
-    if (!r || (r->isa != request_class && r->isa != mutable_request_class) ||
-        __atomic_load_n(&r->busy, __ATOMIC_ACQUIRE) == SIZE_MAX)
-        foundation_unsupported();
+    if (!r || (r->isa != request_class && r->isa != mutable_request_class)) foundation_unsupported();
 }
 
 struct request *request_init(struct request *r, const void *sel, const void *url, unsigned long policy, double timeout)
@@ -1515,7 +1513,7 @@ struct request *request_default(const void *cls, const void *sel, const void *ur
 static void initialized_request(const struct request *r)
 {
     request_check(r);
-    if (!r->url) foundation_unsupported();
+    if (__atomic_load_n(&r->busy, __ATOMIC_ACQUIRE) == SIZE_MAX || !r->url) foundation_unsupported();
 }
 
 const void *request_get_url(const struct request *r, const void *sel)

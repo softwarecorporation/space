@@ -39,7 +39,7 @@ static atomic_int target_refs, info_refs, url_refs, callbacks[3];
 static atomic_int observer_refs = 1;
 static void *timer, *request, *saved_notice, *shared_doc, *results[2];
 static struct cls *timer_cls, *request_cls;
-static _Thread_local int timing, building_xml;
+static _Thread_local int timing, building_xml, setting_header;
 static atomic_int discarded_xml;
 static _Thread_local void *xml_text;
 static _Thread_local int worker_context;
@@ -137,6 +137,7 @@ uintptr_t fixture_send(void *obj, const char *sel, ...) {
     }
     if (obj == &target || obj == &info || obj == &url) {
         atomic_int *refs = obj == &target ? &target_refs : obj == &info ? &info_refs : &url_refs;
+        if (setting_header && obj == &info && !strcmp(sel, "copyWithZone:")) { rendezvous(); rendezvous(); }
         if (!strcmp(sel, "copyWithZone:") || !strcmp(sel, "retain")) atomic_fetch_add(refs, 1);
         else if (!strcmp(sel, "release")) assert(atomic_fetch_sub(refs, 1) > 0);
         else {
@@ -254,6 +255,14 @@ static void *fire(void *arg) {
     return NULL;
 }
 
+static void *set_header(void *mutable) {
+    setting_header = 1;
+    method(mutable, "setValue:forHTTPHeaderField:")(request, NULL, &info, header);
+    assert(method(request_cls, "valueForHTTPHeaderField:")(request, NULL, header) == (uintptr_t)&info);
+    method(request_cls, "release")(request, NULL);
+    return NULL;
+}
+
 static void *read_header(void *mutable) {
     for (int i = 0; i < 128; ++i) {
         void *copy = (void *)method(request_cls, "copyWithZone:")(request, NULL, NULL);
@@ -294,8 +303,14 @@ static void check_lifetimes(char *base) {
     request_cls = provider_lookup(base, "_OBJC_CLASS_$_NSURLRequest", sizeof "_OBJC_CLASS_$_NSURLRequest");
     struct cls *mutable = provider_lookup(base, "_OBJC_CLASS_$_NSMutableURLRequest", sizeof "_OBJC_CLASS_$_NSMutableURLRequest");
     void *source = (void *)method(request_cls->isa, "requestWithURL:")(mutable, NULL, &url);
-    method(mutable, "setValue:forHTTPHeaderField:")(source, NULL, &info, header);
     request = source;
+    method(request_cls, "retain")(source, NULL);
+    assert(!pthread_create(&worker, NULL, set_header, mutable));
+    rendezvous(); /* The writer owns the request and is inside the header's copy callback. */
+    method(request_cls, "release")(source, NULL);
+    method(request_cls, "retain")(source, NULL);
+    rendezvous();
+    assert(!pthread_join(worker, NULL) && info_refs == 1 && url_refs == 1);
     method(request_cls, "retain")(source, NULL);
     method(request_cls, "retain")(source, NULL);
     assert(!pthread_create(&worker, NULL, read_header, source));

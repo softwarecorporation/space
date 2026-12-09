@@ -79,8 +79,12 @@ and reads a retained notification after the other thread posts a different
 one. The timer test invalidates a one-shot before `-fire` can retain its target
 and, separately, inside the action. Neither a second fire nor invalidation
 can destroy the target or info underneath the first fire. Two owners of a
-mutable request make independent copies and rendezvous inside 128 case-insensitive
-header lookups each. They repeat the reads on an immutable copy.
+mutable request first exchange a reference while the writer is inside the
+header value's `copyWithZone:`. Before the ownership fix, the non-final
+release trapped. Both owners then make independent copies and rendezvous
+inside 128 case-insensitive header lookups each. They repeat the reads on an
+immutable copy. Neither retain nor a non-final release accesses header data;
+final release still requires exclusive access.
 
 Two focused cases can also run individually (`check-readers image.bin fd` or
 `task`). The first stops a real pipe write after its descriptor is captured,
