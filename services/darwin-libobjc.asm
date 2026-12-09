@@ -1160,6 +1160,16 @@ attribute_list_entry: jmp guest_copy_attribute_list
 set_ivar_name: db '_object_setIvar',0
 set_ivar_entry: jmp guest_set_ivar
 
+times (DARWIN_IMMUTABLE_METHODS-8-0x50003000)-($-$$) db 0
+db 'RRC1',0,0,0,0
+root_immutable_methods:
+dd 24,3
+dq class_retain_sel,root_method_type,root_retain
+dq class_release_sel,class_release_type,root_release
+dq zone_copy_name,.zone_type,.copy
+.zone_type: db '@24@0:8^{_NSZone=}16',0
+.copy: jmp root_retain            ; immutable copyWithZone: owns +1 on self
+
 ; Itanium type_info address point (two words past the exported symbol).
 ; libc++abi calls slot four to match an Objective-C exception object.
 times (DARWIN_EH_ADDRESS_POINT-16-0x50003000)-($-$$) db 0

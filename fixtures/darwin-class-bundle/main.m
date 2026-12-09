@@ -6,7 +6,9 @@
 #include <stdio.h>
 #include <string.h>
 
-@interface AppMarker : NSObject @end
+@interface AppMarker : NSObject
+@property (atomic, copy) NSString *domain;
+@end
 @implementation AppMarker @end
 @interface AppChild : AppMarker @end
 @implementation AppChild @end
@@ -22,6 +24,30 @@ int main(int argc, char **argv) {
     Class marker = objc_getClass("FrameworkMarker"), child = objc_getClass("FrameworkChild");
     if (!app || !appChild || !marker || !child) return 1;
     NSBundle *main = [NSBundle mainBundle];
+    if (argc == 3 && !strcmp(argv[1], "copy")) {
+        AppMarker *holder = [AppMarker new];
+        NSString *a = [main bundleIdentifier], *b = [[NSBundle bundleForClass:child] bundleIdentifier];
+        if (!holder || !a || !b) return 19;
+        if (!strcmp(argv[2], "unrelated")) {
+            holder.domain = [NSString stringWithUTF8String:[a UTF8String]];
+            return 20; /* The same bytes do not make an unrelated string root-counted. */
+        }
+        NSString *saved;
+        @autoreleasepool {
+            holder.domain = a;
+            holder.domain = a;
+            saved = [holder.domain retain];
+            holder.domain = b;
+            if (!matches(holder.domain, "net.other.plugin") || [holder.domain characterAtIndex:4] != 'o') return 21;
+            holder.domain = nil;
+            if (holder.domain) return 22;
+        }
+        [holder release];
+        if (!matches(saved, "org.example.host")) return 23;
+        [saved release];
+        if (!matches([main bundleIdentifier], "org.example.host") || !matches(b, "net.other.plugin")) return 24;
+        return puts("bundle metadata copy, replacement and pool lifetime: PASS") < 0;
+    }
     if (argc == 3 && !strcmp(argv[1], "info")) {
         NSBundle *fw = [NSBundle bundleForClass:child];
         NSString *key = [NSString stringWithUTF8String:"SUDefaultsDomain"];

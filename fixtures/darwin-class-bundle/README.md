@@ -34,5 +34,12 @@ NUL and values outside the reader's bounds. A retained string and array must
 survive their producing autorelease pool. Repeated lookups run past the CF
 slot count to check that the pool releases temporary owners.
 
+`copy good` assigns the selected app and framework identifiers to an atomic
+copy property, replaces and clears it, drains the pool and releases the
+caller's claim. Both bundle caches remain readable. The client requests the
+10.7 Objective-C runtime ABI so Clang emits the same `objc_setProperty` and
+`objc_getProperty` calls as SUHost. `copy unrelated` tries an ordinary
+Foundation string with identical bytes; Space must still exit 127.
+
 To rebuild and compare the executable, run `bash fixtures/darwin-class-bundle/rebuild.sh
 /path/to/MacOSX10.12.sdk output-directory` with Clang and LLD 19.

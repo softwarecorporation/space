@@ -585,6 +585,15 @@ and metaclass at libobjc offsets `0x6e0` and `0x708` are stable references
 between guest libraries, not kernel exports or SCI capabilities. The libobjc
 entry at offset `0xff0` sends messages for other guest framework methods;
 it uses the same dispatch as the public `objc_msgSend` export.
+
+For a selected bundle identifier, Foundation checks two private RX records:
+`IDCLASS1` at CoreFoundation body offset 56 precedes the concrete NSString
+class at offset 64; `RRC1` at libobjc header offset `0xe00` precedes the
+immutable object's method list at `0xe08`. That list uses the runtime's root
+retain/release IMPs; identity copy returns an additional owned reference.
+Without either record Foundation uses the previous launch-lifetime string.
+These records add no import, resource grant, ownership exemption or mapping.
+
 Kind 24 feature bit 1 at offset 4092 advertises both the checked class-name
 entry at `0xfe8` and the shared object-page layout for name strings. The entry
 returns image-lifetime bytes only for a registered class with a read-only name.

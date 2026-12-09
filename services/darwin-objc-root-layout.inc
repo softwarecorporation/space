@@ -2,6 +2,9 @@
 ; Keep these addresses stable independently of method bodies and class_ro_t.
 DARWIN_ROOT_CLASS equ 0x50003000 + 0x6e0
 DARWIN_ROOT_META  equ DARWIN_ROOT_CLASS + 40
+; RRC1: the runtime's own method_t list for a root-allocated immutable
+; subclass whose parent overrides retain/release. Identity copy owns +1.
+DARWIN_IMMUTABLE_METHODS equ 0x50003e08
 ; Pointer identity shared by ObjC exception descriptors, not an IMP or Class.
 DARWIN_EH_ADDRESS_POINT equ 0x50003000 + 0xf70
 DARWIN_EXCEPTION_CLASS equ 0x50002000 + 0xe10

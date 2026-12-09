@@ -1663,9 +1663,14 @@ receives `com.divisiblebyzero.Spectacle` at `0x51018817`, then asks the same
 bundle for `SUDefaultsDomain` via `objectForInfoDictionaryKey:` at `0x510188a8`.
 That key is absent, and the call returns nil at `0x510188ab`, as on macOS.
 Sparkle sends `setDefaultsDomain:` with the identifier at `0x51018935`.
-The setter reaches libobjc's copy-property helper, which refuses this string's
-retain implementation before calling `copyWithZone:`. The guest exits 127
-before presenting the accessibility dialog.
+The setter returns at `0x51018938` with the identifier in SUHost's ivar.
+At `0x510189c6` Sparkle sends `isEqualToString:` with that same pointer as
+receiver and argument. The missing method exits 127 before the dialog appears.
+
+With paired providers, each bundle cache owns one root-counted NSString
+subclass instance for its identifier. `copyWithZone:` retains and returns the
+immutable instance. Other Foundation strings do not gain this ownership
+contract; libobjc's existing property and weak checks still apply.
 
 Foundation selects the manifest by the receiver's executable path, independently
 of its signing identity. CoreFoundation reads it through guest file descriptors.

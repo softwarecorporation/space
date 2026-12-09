@@ -286,11 +286,12 @@ const void *string_from_utf8(const void *cls, const void *sel, const char *bytes
 static uint16_t high_surrogate(uint32_t c) { return 0xd800 + ((c - 0x10000) >> 10); }
 static uint16_t low_surrogate(uint32_t c) { return 0xdc00 + (c & 0x3ff); }
 extern __attribute__((visibility("hidden"))) const char sized_string_class[];
+#define IDENTIFIER_STRING_CLASS ((const void *)0x500d1040)
 
 uint16_t string_unit(const struct name_string *s, const void *sel, size_t index)
 {
     (void)sel;
-    if (s->isa != string_class && s->isa != sized_string_class) foundation_unsupported(); /* CF overrides this method */
+    if (s->isa != string_class && s->isa != sized_string_class && s->isa != IDENTIFIER_STRING_CLASS) foundation_unsupported();
     size_t n;
     const char *bytes = utf8(s, &n);
     for (size_t i = 0; i < n;) {
@@ -1398,7 +1399,10 @@ static const void *bundle_field(const void *bundle, const void *key)
         const void *(*field)(const char *,int,const void *)=*(const void *(**)(const char *,int,const void *))0x500d1030;
         return field(exe->bytes,main,key);
     }
-    struct name_string *cached=slot_owned(&launch_slot(bundle,NULL)->main.object,string_class,NULL);
+    const void *cls=string_class;
+    if (*(const uint64_t *)0x500d1038==UINT64_C(0x315353414c434449) &&
+        *(const uint32_t *)0x50003e00==UINT32_C(0x31435252)) cls=IDENTIFIER_STRING_CLASS;
+    struct name_string *cached=slot_owned(&launch_slot(bundle,NULL)->main.object,cls,NULL);
     if (__atomic_load_n(&cached->bytes,__ATOMIC_ACQUIRE)) return cached;
     char *(*field)(const char *,int)=*(char *(**)(const char *,int))0x500d1020;
     return publish_string(cached,field(exe->bytes,main));

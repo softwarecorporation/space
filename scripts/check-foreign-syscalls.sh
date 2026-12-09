@@ -1895,6 +1895,14 @@ for mode in selected omitted not-selected missing-key wrong-type truncated; do
   ok=("space> $cmd" 'scoped bundle identifiers: PASS' 'darwin: process exit 0'
       "space> $info" 'scoped typed Info.plist values: PASS' 'darwin: process exit 0')
   sed -n '/^space> darwinrun renamed /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${ok[@]}" "${ok[@]}" 'space> halt')
+  if [[ $mode == selected ]]; then
+    copy='darwinrun renamed copy'
+    run_linked bundle-identifier-copy "$id_app" "$copy good\n$copy unrelated\n$copy good\n" \
+      "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" --framework-info
+    ok=("space> $copy good" 'bundle metadata copy, replacement and pool lifetime: PASS' 'darwin: process exit 0')
+    sed -n '/^space> darwinrun renamed /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+      "${ok[@]}" "space> $copy unrelated" 'darwin: process exit 127' "${ok[@]}" 'space> halt')
+  fi
 done
 
 run_linked weak-storage "$SPACE_DIR/fixtures/darwin-weak-storage/weak-storage.macho" \

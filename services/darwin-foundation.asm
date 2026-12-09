@@ -179,6 +179,7 @@ NSFileSize_value: db 'NSFileSize',0
 array_name equ array_export + 14
 timer_name equ timer_export + 14
 archiver_export: db '_OBJC_CLASS_$_NSKeyedArchiver',0
+bundle_identifier_sel: db 'bundleIdentifier',0   ; spare bytes before fixed NSString ABI
 times (DARWIN_STRING_CLASS-0x50002000)-($-$$) db 0
 foundation_class string, 16, string_methods, string_class_methods
 string_export: db '_OBJC_CLASS_$_NSString',0
@@ -235,19 +236,16 @@ bundle_methods:
     dq path_sel, object_type, executable_path
     dq resource_sel, resource_type, bundle_resource_path
     dq .image_sel, lookup_type, bundle_image
-    dq .identifier, object_type, bundle_identifier
-    dq .info_key, lookup_type, bundle_lookup
+    dq bundle_identifier_sel, object_type, bundle_identifier
+    dq bundle_info_sel, lookup_type, bundle_lookup
 .image_sel: db 'imageForResource:',0
-.identifier: db 'bundleIdentifier',0
-.info_key: db 'objectForInfoDictionaryKey:',0
 extern bundle_identifier, bundle_lookup
 extern bundle_image, string_append
 align 8, db 0
 bundle_class_methods:
     dd 24, 2
     dq main_sel, object_type, main_bundle
-    dq .for_class, lookup_type, bundle_for_class
-.for_class: db 'bundleForClass:',0
+    dq bundle_class_sel, lookup_type, bundle_for_class
 extern bundle_for_class, framework_executable_path
 align 8, db 0
 string_methods:
@@ -435,6 +433,8 @@ key_spelling NSCocoaErrorDomain
 foundation_error_keys key_spelling
 unarchiver_export: db '_OBJC_CLASS_$_NSKeyedUnarchiver',0
 foundation_class unarchiver, 24, unarchiver_methods, unarchiver_class_methods, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
+bundle_info_sel: db 'objectForInfoDictionaryKey:',0
+bundle_class_sel: db 'bundleForClass:',0
 %ifdef SPACE_FOUNDATION_XML
 times 0x7b4-($-$$) db 0
 db 'FXW1'                        ; XML Foundation with the worker-capable parser

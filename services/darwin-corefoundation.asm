@@ -798,8 +798,19 @@ dq manifest_identifier
 extern manifest_lookup
 db 'BNDLKV01'
 dq manifest_lookup
+db 'IDCLASS1'
+; Body offset 64: NSString's ordinary byte-pointer layout, but instances are
+; +allocated and counted by libobjc. The launch cache owns the initial +1.
+identifier_class: dq identifier_meta,DARWIN_STRING_CLASS,0,0,identifier_ro
 
 section .rodata
+align 8, db 0
+identifier_meta: dq DARWIN_ROOT_META,DARWIN_STRING_META,0,0,identifier_meta_ro
+identifier_ro: dd 0,16,16,0
+    dq 0,identifier_class_name,DARWIN_IMMUTABLE_METHODS,0,0,0,0
+identifier_meta_ro: dd 1,40,40,0
+    dq 0,identifier_class_name,0,0,0,0,0
+identifier_class_name: db 'SpaceBundleIdentifierString',0
 align 8, db 0
 extern set_create, set_contains, set_add, set_remove, set_all, set_count, set_dealloc, set_init
 set_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, set_meta_ro
