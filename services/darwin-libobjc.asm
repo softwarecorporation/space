@@ -38,6 +38,8 @@ dd instance_size_export-$$, size_entry-$$, variable_export-$$, variable_entry-$$
 dd layout_export-$$, layout_entry-$$, is_meta_export-$$, meta_entry-$$
 dd ivar_name_export-$$, ivar_name_entry-$$, ivar_offset_export-$$, offset_entry-$$
 dd strong_export-$$, strong_entry-$$
+dd init_weak_name-$$, init_weak_entry-$$, store_weak_name-$$, store_weak_entry-$$
+dd destroy_weak_name-$$, destroy_weak_entry-$$, load_weak_name-$$, load_weak_entry-$$
 dd replace_name-$$, replace_entry-$$, set_imp_name-$$, set_imp_entry-$$
 dd types_name-$$, types_entry-$$
 dd mutation_name-$$, unsupported-$$
@@ -74,6 +76,15 @@ ivar_name_entry: jmp ivar_name
 offset_entry: jmp ivar_offset
 strong_export: db '_objc_storeStrong',0
 strong_entry: jmp store_strong
+extern guest_init_weak, guest_store_weak, guest_destroy_weak, guest_load_weak_retained
+init_weak_name: db '_objc_initWeak',0
+store_weak_name: db '_objc_storeWeak',0
+destroy_weak_name: db '_objc_destroyWeak',0
+load_weak_name: db '_objc_loadWeakRetained',0
+init_weak_entry: jmp guest_init_weak
+store_weak_entry: jmp guest_store_weak
+destroy_weak_entry: jmp guest_destroy_weak
+load_weak_entry: jmp guest_load_weak_retained
 replace_entry: jmp replace_method
 set_imp_entry: jmp set_imp
 types_entry: jmp handle_types

@@ -579,9 +579,9 @@ void root_dealloc(void **self) {
         struct Destructor d = direct_destructor(cls);
         if (!d.method && !(ro->flags & (4 | 256)) && !ro->layout && !ro->weak_layout) continue;
         /* RO_HAS_CXX_STRUCTORS | RO_IS_ARC | RO_HAS_CXX_DTOR_ONLY.
-         * The compiler's destructor releases its own strong ivars. Do not
-         * interpret the GC layout as another set of releases. */
-        if ((ro->flags & 0x184) != 0x184 || !d.method || ro->weak_layout ||
+         * The compiler's destructor releases strong ivars and destroys weak
+         * storage. Do not walk the layouts and perform that work twice. */
+        if ((ro->flags & 0x184) != 0x184 || !d.method ||
             !matches(d.method->types, readable(d.method->types), "v16@0:8", 7)) unsupported();
         struct Step *step = __builtin_alloca(sizeof *step);
         *step = (struct Step){d.invoke, d.method->selector, NULL};
@@ -623,9 +623,11 @@ enum { weak_limit = 24 };
 _Static_assert(1024 + 2*sizeof(Pools) + weak_limit*sizeof(Weak) <= 3968, "weak table precedes pair slots");
 _Static_assert(3968 + pair_limit*sizeof(PairSlot) == 4096, "pair slots end at page boundary");
 extern void *effective_imp(void *, const char *);
+#include "darwin-objc-weak-storage.inc"
 
 static void weak_clear(void *self) {
-    unsigned char *lock = darwin_gcd2_acquire(0x101); /* same lock as method writers */
+    unsigned char *lock = darwin_gcd2_acquire(method_lock);
+    weak_storage_clear(self);
     for (unsigned i = 0; i < weak_limit; ++i) if (WEAK[i].object == self) {
         WEAK[i].object = NULL;
         WEAK[i].cls = NULL;
@@ -637,23 +639,17 @@ static void weak_clear(void *self) {
  * subscribed root cannot switch ownership protocols under a retained load. */
 __attribute__((force_align_arg_pointer)) void weak_check_edit(void *owner, void *method, const char *sel) {
     if (method) sel = *(const char **)method;
+    weak_storage_check_edit(owner, method, sel);
     if (!matches(sel, readable(sel), "retain", 6) && !matches(sel, readable(sel), "release", 7)) return;
     for (unsigned i = 0; i < weak_limit; ++i) if (WEAK[i].cls) {
-        if (method) {
-            if (instance_method(WEAK[i].cls, sel) == method) unsupported();
-        } else {
-            unsigned depth = 0;
-            for (void *c = WEAK[i].cls; c; c = superclass(c)) {
-                if (c == owner || ++depth > 64) unsupported();
-            }
-        }
+        weak_check_class_edit(WEAK[i].cls, owner, method, sel);
     }
 }
 
 observer_call root_observe;
 void *root_observe(enum observer_op op, const void *input) {
     void *arg = (void *)input;
-    unsigned char *lock = darwin_gcd2_acquire(0x101);
+    unsigned char *lock = darwin_gcd2_acquire(method_lock);
     Weak *w = NULL;
     void *result = NULL;
     if (op == OBS_REGISTER) {
@@ -664,10 +660,7 @@ void *root_observe(enum observer_op op, const void *input) {
         if (is_meta(cls)) {
             require_registered(arg);
         } else {
-            if (effective_imp(arg, class_retain_sel) != root_retain ||
-                effective_imp(arg, class_release_sel) != root_release) unsupported();
-            uint32_t n = atomic_load_explicit(root_count(arg), memory_order_acquire);
-            if (!n || n >= DISPOSING) unsupported();
+            weak_require_live_root(arg);
             for (unsigned i = 0; i < weak_limit; ++i) {
                 if (WEAK[i].object == arg) { w = &WEAK[i]; break; }
                 if (!w && !WEAK[i].subscriptions) w = &WEAK[i];
@@ -682,13 +675,7 @@ void *root_observe(enum observer_op op, const void *input) {
         w = arg;
         if (!w->subscriptions) unsupported();
         if (op == OBS_LOAD_RETAINED && w->object) {
-            RootCount *count = root_count(w->object);
-            uint32_t old = atomic_load_explicit(count, memory_order_relaxed);
-            while (old && old < DISPOSING) {
-                if (old == DISPOSING - 1) unsupported();
-                if (atomic_compare_exchange_weak_explicit(count, &old, old + 1,
-                         memory_order_acquire, memory_order_relaxed)) { result = w->object; break; }
-            }
+            result = weak_try_retain(w->object);
         } else if (op == OBS_FORGET) {
             if (!--w->subscriptions) *w = (Weak){0};
         } else if (op == OBS_LIVE) {

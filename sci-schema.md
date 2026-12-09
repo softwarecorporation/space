@@ -191,6 +191,11 @@ runtime registration and stack-local Objective-C lookup on the GCD2 worker.
 `OWR1` at header offset `0xfd0` identifies the private observer operation at
 `0xfd4`. Foundation uses it to load a counted observer retained or detect its
 disposal before delivery. This does not admit Foundation on a worker.
+The ARC weak-storage exports use the same root counts and method-writer lock.
+Unlike observer tokens, their records identify guest pointer cells to zero
+before `dealloc`. The list head occupies private count-page space after the
+observer table, and the records use the existing object arena. No new mapping
+or capability is required; the loader resolves each named export separately.
 With bit 14 and `PRV1` at `0xfc8`, the private entry at `0xfd9` accepts an
 owned object or nil. An active autorelease pool takes ownership and the call
 returns nil. Without a pool it replaces the context's single outstanding

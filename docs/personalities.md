@@ -342,14 +342,21 @@ receiver's `dealloc`; an override must reach the root implementation. That
 implementation clears the isa and retires the address until launch teardown.
 For ARC classes marked destructor-only, the root first checks the chain and
 then calls each class's own `.cxx_destruct` from subclass to superclass. Guest
-compiler code releases the strong ivars. Weak layouts and classes requiring
-C++ constructors are still refused at teardown. `objc_storeStrong`
+compiler code releases strong ivars and unregisters weak ivars. Classes requiring
+C++ constructors are still refused at root teardown. `objc_storeStrong`
 retains the new value, writes the slot, then releases the old value. The arena
 does not recycle storage during a launch. The [ARC client](../fixtures/darwin-arc-ownership/ownership.m)
 checks that the claimed return value survives pool drain and that nested pools
 release objects in reverse order. Main and the worker each have room for 16 pool
 frames and 128 deferred releases. Stale tokens, cross-context pops and overflow
-stop the guest. There are no implicit pools, weak references or ARC Block returns.
+stop the guest. There are no implicit pools or ARC Block returns.
+
+The [ARC weak client](../fixtures/darwin-weak-storage/) checks the actual pointer
+cells on the stack, in writable image data and inside a root-allocated instance.
+A retained weak load takes a reference before final release or returns nil.
+Final release clears the registered cells before sending `dealloc`, including
+when a worker drops the last reference. This subset refuses custom ownership,
+weak hooks and arbitrary heap cells; class objects are not weak referents.
 
 The [AppKit client](../fixtures/darwin-appkit/README.md) imports the
 `NSApplication` class and `NSApp` variable from AppKit (record 27). The
@@ -1144,8 +1151,9 @@ beyond EOF. Closing the descriptor leaves the mapping live; unmapping or exit
 returns the frames. An [SDK guest](../fixtures/darwin-file-map/) reads across a
 page boundary, then in separate launches faults on write and after unmap.
 The signed framework resolves `_objc_allocateClassPair`, `_objc_constructInstance`
-and `_objc_copyClassNamesForImage` at its libobjc ordinal. The next missing import
-is `_objc_destroyWeak`. The loader stops before guest entry; these bindings do
+and `_objc_copyClassNamesForImage` at its libobjc ordinal. It also binds
+`_objc_destroyWeak`; the next missing import is `_objc_getProperty`.
+The loader stops before guest entry; these bindings do
 not establish a Spectacle window.
 
 The [macOS SDK file-times client](../fixtures/darwin-file-times/) reads back

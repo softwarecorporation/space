@@ -1621,6 +1621,14 @@ run_linked image-classes "$SPACE_DIR/fixtures/darwin-image-classes/ImageClasses.
 sed -n '/^space> darwinrun classes /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   "space> $image_cmd" 'image classes: PASS' 'darwin: process exit 0' 'space> halt')
 
+run_linked weak-storage "$SPACE_DIR/fixtures/darwin-weak-storage/weak-storage.macho" \
+  'darwinrun weak good\ndarwinrun weak worker\ndarwinrun weak custom\ndarwinrun weak edit\ndarwinrun weak readonly\ndarwinrun weak good\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+weak_ok=('space> darwinrun weak good' 'ARC weak stack, global and ivar cells zero before dealloc; destroyed cells unregistered' 'darwin: process exit 0')
+sed -n '/^space> darwinrun weak good$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${weak_ok[@]}" 'space> darwinrun weak worker' 'worker upgraded main stack weak cell; final release cleared it' 'darwin: process exit 0' \
+  'space> darwinrun weak custom' 'darwin: process exit 127' 'space> darwinrun weak edit' 'darwin: process exit 127' \
+  'space> darwinrun weak readonly' 'darwin: process exit 127' "${weak_ok[@]}" 'space> halt')
+
 run_linked add-property "$SPACE_DIR/fixtures/darwin-add-property/add-property.macho" \
   'darwinrun add-property\ndarwinrun add-property bounded\ndarwinrun add-property\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
 registered=('space> darwinrun add-property' 'class_addProperty registration: PASS' 'darwin: process exit 0')
