@@ -739,3 +739,5 @@ void pool_pop(void *token) {
     }
     --p->depth;
 }
+
+#include "darwin-objc-accessors.inc"

@@ -320,6 +320,14 @@ therefore prevents a duplicate addition. `property_getName` and
 The [SDK client](../fixtures/darwin-add-property/) changes its input buffers,
 checks the inherited metadata, fills the arena and starts a fresh activation.
 
+Compiler-generated accessors use a separate ABI: `objc_getProperty`,
+`objc_setProperty` and `objc_setProperty_nonatomic_copy` operate on a declared
+object ivar of a counted guest instance. An atomic getter retains its result
+before unlocking and autoreleases it in the caller's pool. Copy setters call
+the guest's copy method outside the lock. The [accessor client](../fixtures/darwin-property-accessors/)
+checks copy failure, inherited ivars and replacement while a worker holds the
+old value. Block copying, custom ownership and writes to isa are unsupported.
+
 `class_addProtocol` records adoption by one registered class. The C runtime
 tests conformance through a protocol's parents, without inheriting the
 superclass's adoptions. `class_copyProtocolList` returns only direct
@@ -1152,7 +1160,8 @@ returns the frames. An [SDK guest](../fixtures/darwin-file-map/) reads across a
 page boundary, then in separate launches faults on write and after unmap.
 The signed framework resolves `_objc_allocateClassPair`, `_objc_constructInstance`
 and `_objc_copyClassNamesForImage` at its libobjc ordinal. It also binds
-`_objc_destroyWeak`; the next missing import is `_objc_getProperty`.
+`_objc_destroyWeak` and `_objc_getProperty`; the next missing import is
+`_objc_initializeClassPair`, which initializes caller-supplied class storage.
 The loader stops before guest entry; these bindings do
 not establish a Spectacle window.
 

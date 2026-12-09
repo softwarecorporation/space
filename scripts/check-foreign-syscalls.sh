@@ -1629,6 +1629,11 @@ sed -n '/^space> darwinrun weak good$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <
   'space> darwinrun weak custom' 'darwin: process exit 127' 'space> darwinrun weak edit' 'darwin: process exit 127' \
   'space> darwinrun weak readonly' 'darwin: process exit 127' "${weak_ok[@]}" 'space> halt')
 
+accessors="$SPACE_DIR/fixtures/darwin-property-accessors"
+property_commands=$(sed -n 's/^space> \(darwinrun prop .*\)$/\1/p' "$accessors/expected.txt")
+run_linked property-accessors "$accessors/accessors.macho" "$property_commands\n" "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+sed -n '/^space> darwinrun prop /,/^space> halt$/p' "$SERIAL_LOG" | cmp - "$accessors/expected.txt"
+
 run_linked add-property "$SPACE_DIR/fixtures/darwin-add-property/add-property.macho" \
   'darwinrun add-property\ndarwinrun add-property bounded\ndarwinrun add-property\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
 registered=('space> darwinrun add-property' 'class_addProperty registration: PASS' 'darwin: process exit 0')

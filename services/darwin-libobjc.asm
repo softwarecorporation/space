@@ -49,6 +49,8 @@ dd auto_name-$$, auto_entry-$$, auto_return_name-$$, auto_entry-$$
 dd retain_return_name-$$, retain_entry-$$, retain_auto_return_name-$$, retain_auto_entry-$$
 dd push_name-$$, push_entry-$$, pop_name-$$, pop_entry-$$
 dd retain_auto_name-$$, retain_auto_entry-$$, required_name-$$, required_entry-$$
+dd property_load_name-$$, property_load_entry-$$, property_store_name-$$, property_store_entry-$$
+dd property_copy_name-$$, property_copy_entry-$$
 exports_end:
 align 8, db 0
 eh_id: dq eh_address_point, eh_id_name + 13, 0
@@ -1010,9 +1012,17 @@ cf_receiver_span:
     mov ecx,48
     ret
 
+section .provider
+extern guest_property_load, guest_property_store, guest_property_store_nonatomic_copy
+property_load_name: db '_objc_getProperty',0
+property_store_name: db '_objc_setProperty',0
+property_copy_name: db '_objc_setProperty_nonatomic_copy',0
+property_load_entry: jmp guest_property_load
+property_store_entry: jmp guest_property_store
+property_copy_entry: jmp guest_property_store_nonatomic_copy
+
 ; Itanium type_info address point (two words past the exported symbol).
 ; libc++abi calls slot four to match an Objective-C exception object.
-section .provider
 times (DARWIN_EH_ADDRESS_POINT-16-0x50003000)-($-$$) db 0
 eh_vtable: dq 0, eh_id
 eh_address_point:

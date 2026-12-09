@@ -1,0 +1,38 @@
+space> darwinrun prop good
+inherited atomic borrow, claim, copy, nil copy, identity copy, mutable copy and teardown
+darwin: process exit 0
+space> darwinrun prop worker
+worker's atomic borrow survives main replacement and dies at worker pool pop
+darwin: process exit 0
+space> darwinrun prop parallel
+48 contended atomic replacements; all 49 stamps destroyed exactly once
+darwin: process exit 0
+space> darwinrun prop fail
+nil from an exhausted copy allocator clears the slot and releases its old owner
+darwin: process exit 0
+space> darwinrun prop custom
+darwin: process exit 127
+space> darwinrun prop auto
+darwin: process exit 127
+space> darwinrun prop missing
+darwin: process exit 127
+space> darwinrun prop types
+darwin: process exit 127
+space> darwinrun prop rootclass
+darwin: process exit 127
+space> darwinrun prop scalar
+darwin: process exit 127
+space> darwinrun prop unaligned
+darwin: process exit 127
+space> darwinrun prop bounds
+darwin: process exit 127
+space> darwinrun prop isa
+darwin: process exit 127
+space> darwinrun prop dead
+darwin: process exit 127
+space> darwinrun prop nopool
+darwin: process exit 127
+space> darwinrun prop good
+inherited atomic borrow, claim, copy, nil copy, identity copy, mutable copy and teardown
+darwin: process exit 0
+space> halt
