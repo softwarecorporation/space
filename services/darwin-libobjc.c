@@ -269,6 +269,7 @@ typedef struct {
     const List *properties;
 } ClassRO;
 extern const ClassRO *class_metadata(void *cls);
+enum { ro_arc = 1 << 7, ro_weak_without_arc = 1 << 9 };
 
 /* Last 128 bytes of the cleared count page. A single release store publishes
  * both identities and their completed headers. Registering sets the low bit;
@@ -469,16 +470,23 @@ const char *ivar_layout(void *cls) {
     return ro->layout;
 }
 
+static const IvarList *checked_ivars(const ClassRO *ro) {
+    const IvarList *list = ro->ivars;
+    if (list) {
+        size_t span = image_bytes(list);
+        if ((uintptr_t)list % 8 || span < sizeof(*list) || list->stride != sizeof(Ivar) ||
+            list->count > (span - sizeof(*list)) / sizeof(Ivar)) unsupported();
+    }
+    return list;
+}
+
 const Ivar *ivar_lookup(void *cls, const char *name) {
     if (!cls || !name) return NULL;
     size_t len = length(name, readable(name));
     for (unsigned depth = 0; cls; cls = superclass(cls)) {
         if (++depth > 64) unsupported();
-        const IvarList *list = class_metadata(cls)->ivars;
+        const IvarList *list = checked_ivars(class_metadata(cls));
         if (!list) continue;
-        size_t span = image_bytes(list);
-        if ((uintptr_t)list % 8 || span < sizeof(*list) || list->stride != sizeof(Ivar) ||
-            list->count > (span - sizeof(*list)) / sizeof(Ivar)) unsupported();
         for (unsigned i = 0; i < list->count; ++i) {
             const Ivar *v = &list->rows[i];
             if (v->name && matches(v->name, image_bytes(v->name), name, len)) return v;
@@ -658,10 +666,10 @@ void root_dealloc(void **self) {
         const ClassRO *ro = class_metadata(cls);
         struct Destructor d = direct_destructor(cls);
         if (!d.method && !(ro->flags & (4 | 256)) && !ro->layout && !ro->weak_layout) continue;
-        /* RO_HAS_CXX_STRUCTORS | RO_IS_ARC | RO_HAS_CXX_DTOR_ONLY.
-         * The compiler's destructor releases strong ivars and destroys weak
-         * storage. Do not walk the layouts and perform that work twice. */
-        if ((ro->flags & 0x184) != 0x184 || !d.method ||
+        /* Only compiler dtor-only classes. ARC releases strong/weak ivars;
+         * -fobjc-weak under MRC also emits .cxx_destruct for its weak cells. */
+        if ((ro->flags & (4 | 256)) != (4 | 256) || !d.method ||
+            (!(ro->flags & ro_arc) && !((ro->flags & ro_weak_without_arc) && ro->weak_layout)) ||
             !matches(d.method->types, readable(d.method->types), "v16@0:8", 7)) unsupported();
         struct Step *step = __builtin_alloca(sizeof *step);
         *step = (struct Step){d.invoke, d.method->selector, NULL};
@@ -869,6 +877,83 @@ void pool_pop(void *token) {
         arc_release(object);
     }
     --p->depth;
+}
+
+/* ObjC2 ownership maps encode runs of pointer words, starting at the
+ * declaring class's aligned instanceStart, not the start of the receiver. */
+static int layout_scans(const char *layout, size_t word, size_t words) {
+    if (!layout) return 0;
+    size_t n = length(layout, image_bytes(layout)), cursor = 0;
+    int scanned = 0;
+    for (size_t i = 0; i < n; ++i) {
+        unsigned byte = (unsigned char)layout[i];
+        cursor += byte >> 4;
+        size_t end = cursor + (byte & 15);
+        if (end > words) unsupported();
+        if (cursor <= word && word < end) scanned = 1;
+        cursor = end;
+    }
+    return scanned;
+}
+
+enum IvarOwnership { ivar_unretained, ivar_strong, ivar_weak };
+typedef struct { void **cell; enum IvarOwnership ownership; } IvarAccess;
+
+static IvarAccess object_ivar(void *self, const Ivar *v) {
+    if (!self || !v || ((uintptr_t)self & 1)) return (IvarAccess){0};
+    uint32_t count = atomic_load_explicit(root_count(self), memory_order_acquire);
+    if (!count || count >= DISPOSING) unsupported();
+    Class *cls = object_class(self);
+    size_t limit = ARENA + 4096 - (uintptr_t)self;
+    for (unsigned depth = 0; cls; cls = superclass(cls)) {
+        if (++depth > 64) unsupported();
+        require_registered(cls);
+        const ClassRO *ro = class_metadata(cls);
+        if ((ro->flags & (1 | 64)) || ro->size > limit || ro->start > ro->size) unsupported();
+        limit = ro->start;
+        const IvarList *list = checked_ivars(ro);
+        if (!list) continue;
+        uintptr_t delta = (uintptr_t)v - (uintptr_t)list->rows;
+        if (delta % sizeof(*v) || delta / sizeof(*v) >= list->count) continue;
+
+        /* No ivar sliding/Swift realization, scalar access or writes to isa. */
+        Class *parent = superclass(cls);
+        if (parent && class_metadata(parent)->size > ro->start) unsupported();
+        size_t start = ((size_t)ro->start + 7) & ~(size_t)7;
+        size_t off = (size_t)ivar_offset(v);
+        if (v->size != sizeof(void *) || (v->alignment != 3 && v->alignment != UINT32_MAX) ||
+            off % 8 || off < 8 || off < start || off > ro->size || ro->size - off < 8) unsupported();
+        size_t n = length(v->type, image_bytes(v->type));
+        if (!(n == 1 && (*v->type == '@' || *v->type == '#')) &&
+            !(n == 2 && *v->type == '@' && v->type[1] == '?') &&
+            !(n > 3 && *v->type == '@' && v->type[1] == '"' && v->type[n-1] == '"')) unsupported();
+        IvarAccess access = {(void **)((char *)self + off), ivar_unretained};
+        if (ro->flags & (ro_arc | ro_weak_without_arc)) {
+            size_t word = (off - start) / 8, words = (ro->size - start) / 8;
+            int strong = layout_scans(ro->layout, word, words);
+            int weak = layout_scans(ro->weak_layout, word, words);
+            if (strong && weak) unsupported();
+            access.ownership = strong ? ivar_strong : weak ? ivar_weak : ivar_unretained;
+        }
+        return access;
+    }
+    unsupported(); /* a descriptor from another class is not an offset */
+}
+
+void *guest_get_ivar(void *self, const Ivar *ivar) {
+    IvarAccess a = object_ivar(self, ivar);
+    if (!a.cell) return NULL;
+    return a.ownership == ivar_weak ? arc_autorelease(guest_load_weak_retained(a.cell)) : *a.cell;
+}
+
+void guest_set_ivar(void *self, const Ivar *ivar, void *value) {
+    IvarAccess a = object_ivar(self, ivar);
+    if (!a.cell) return;
+    switch (a.ownership) {
+    case ivar_weak: guest_store_weak(a.cell, value); break;
+    case ivar_strong: store_strong(a.cell, value); break;
+    case ivar_unretained: *a.cell = value; break;
+    }
 }
 
 #include "darwin-objc-accessors.inc"

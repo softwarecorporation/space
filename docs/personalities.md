@@ -363,7 +363,8 @@ nil without consuming the remaining space; a smaller allocation can still fit.
 Root-allocated objects start with one reference. Final release calls the
 receiver's `dealloc`; an override must reach the root implementation. That
 implementation clears the isa and retires the address until launch teardown.
-For ARC classes marked destructor-only, the root first checks the chain and
+For ARC classes marked destructor-only, and manual-reference-counted classes
+with compiler-managed weak ivars and that same flag, the root checks the chain and
 then calls each class's own `.cxx_destruct` from subclass to superclass. Guest
 compiler code releases strong ivars and unregisters weak ivars. Classes requiring
 C++ constructors are still refused at root teardown. `objc_storeStrong`
@@ -372,7 +373,7 @@ does not recycle storage during a launch. The [ARC client](../fixtures/darwin-ar
 checks that the claimed return value survives pool drain and that nested pools
 release objects in reverse order. Main and the worker each have room for 16 pool
 frames and 128 deferred releases. Stale tokens, cross-context pops and overflow
-stop the guest. There are no implicit pools or ARC Block returns.
+stop the guest. There are no implicit pools.
 
 The [ARC weak client](../fixtures/darwin-weak-storage/) checks the actual pointer
 cells on the stack, in writable image data and inside a root-allocated instance.
@@ -380,6 +381,13 @@ A retained weak load takes a reference before final release or returns nil.
 Final release clears the registered cells before sending `dealloc`, including
 when a worker drops the last reference. This subset refuses custom ownership,
 weak hooks and arbitrary heap cells; class objects are not weak referents.
+
+`object_getIvar` and `object_setIvar` accept an object-typed ivar declared by
+the live, counted receiver's class or a superclass. The declaring class's
+layout determines whether a write retains the value, records a weak reference,
+or simply assigns the pointer. The [SDK client](../fixtures/darwin-object-ivar/)
+observes weak reads surviving until pool drain, then returning nil. A descriptor
+from an unrelated class is refused even if its byte offset matches.
 
 The [AppKit client](../fixtures/darwin-appkit/README.md) imports the
 `NSApplication` class and `NSApp` variable from AppKit (record 27). The
@@ -1177,8 +1185,9 @@ The signed framework resolves `_objc_allocateClassPair`, `_objc_constructInstanc
 and `_objc_copyClassNamesForImage` at its libobjc ordinal. It also binds
 `_objc_destroyWeak`, `_objc_getProperty` and `_objc_initializeClassPair`.
 The loader accepts the absent weak `_objc_readClassPair` at preflight and
-continues through `_objc_retainBlock` and `_object_getIndexedIvars`. The next
-missing required import is `_object_getIvar`. The signed trace stops before
+continues through `_objc_retainBlock`, `_object_getIndexedIvars`, `_object_getIvar`
+and `_object_setIvar`. The next missing required import is libSystem's `_perror`.
+The signed trace stops before
 guest entry; it does not exercise Sparkle's fallback or establish a window.
 
 The [macOS SDK file-times client](../fixtures/darwin-file-times/) reads back

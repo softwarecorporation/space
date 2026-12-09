@@ -11,11 +11,8 @@ static void **property_cell(void **self, ptrdiff_t offset) {
     unsigned depth = 0;
     for (void *cls = *self; cls; cls = superclass(cls)) {
         if (++depth > 64) unsupported();
-        const IvarList *list = class_metadata(cls)->ivars;
+        const IvarList *list = checked_ivars(class_metadata(cls));
         if (!list) continue;
-        size_t span = image_bytes(list);
-        if ((uintptr_t)list % 8 || span < sizeof(*list) || list->stride != sizeof(Ivar) ||
-            list->count > (span - sizeof(*list)) / sizeof(Ivar)) unsupported();
         for (unsigned i = 0; i < list->count; ++i) {
             const Ivar *v = &list->rows[i];
             if (ivar_offset(v) != offset) continue;

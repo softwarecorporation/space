@@ -1648,6 +1648,13 @@ constructed=('space> darwinrun construct' 'objc_constructInstance: PASS' 'darwin
 sed -n '/^space> darwinrun construct$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   "${constructed[@]}" 'space> darwinrun construct misaligned' 'darwin: process exit 127' "${constructed[@]}" 'space> halt')
 
+run_linked object-ivar "$SPACE_DIR/fixtures/darwin-object-ivar/object-ivar.macho" \
+  'darwinrun probe\ndarwinrun probe getwrong\ndarwinrun probe setwrong\ndarwinrun probe primitive\ndarwinrun probe disposed\ndarwinrun probe\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+ivar_ok=('space> darwinrun probe' 'object ivars: inherited strong replacement, pooled weak reads and zeroing, unretained ARC and MRC, nil' 'darwin: process exit 0')
+sed -n '/^space> darwinrun probe$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${ivar_ok[@]}" \
+  'space> darwinrun probe getwrong' 'darwin: process exit 127' 'space> darwinrun probe setwrong' 'darwin: process exit 127' \
+  'space> darwinrun probe primitive' 'darwin: process exit 127' 'space> darwinrun probe disposed' 'darwin: process exit 127' "${ivar_ok[@]}" 'space> halt')
+
 image_cmd='darwinrun classes /Applications/ImageClasses.app/Contents/Frameworks/Markers.framework/Versions/A/Markers'
 run_linked image-classes "$SPACE_DIR/fixtures/darwin-image-classes/ImageClasses.app" \
   "$image_cmd\n" "$libsystem" "24:$BUILD_DIR/libobjc.bin"

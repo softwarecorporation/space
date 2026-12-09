@@ -40,6 +40,7 @@ dd instance_method_export-$$, instance_method-$$, responds_export-$$, class_resp
 dd instance_size_export-$$, size_entry-$$, variable_export-$$, variable_entry-$$
 dd layout_export-$$, layout_entry-$$, is_meta_export-$$, meta_entry-$$
 dd ivar_name_export-$$, ivar_name_entry-$$, ivar_offset_export-$$, offset_entry-$$
+dd get_ivar_name-$$, get_ivar_entry-$$, set_ivar_name-$$, set_ivar_entry-$$
 dd strong_export-$$, strong_entry-$$
 dd init_weak_name-$$, init_weak_entry-$$, store_weak_name-$$, store_weak_entry-$$
 dd destroy_weak_name-$$, destroy_weak_entry-$$, load_weak_name-$$, load_weak_entry-$$
@@ -61,6 +62,9 @@ initialize_pair_entry: jmp guest_initialize_pair
 extern guest_indexed_ivars
 indexed_name: db '_object_getIndexedIvars',0
 indexed_entry: jmp guest_indexed_ivars
+extern guest_get_ivar, guest_set_ivar
+get_ivar_name: db '_object_getIvar',0
+get_ivar_entry: jmp guest_get_ivar
 align 8, db 0
 eh_id: dq eh_address_point, eh_id_name + 13, 0
 get_protocol_export: db '_objc_getProtocol',0
@@ -1141,6 +1145,8 @@ property_copy_name: db '_objc_setProperty_nonatomic_copy',0
 property_load_entry: jmp guest_property_load
 property_store_entry: jmp guest_property_store
 property_copy_entry: jmp guest_property_store_nonatomic_copy
+set_ivar_name: db '_object_setIvar',0
+set_ivar_entry: jmp guest_set_ivar
 
 ; Itanium type_info address point (two words past the exported symbol).
 ; libc++abi calls slot four to match an Objective-C exception object.
