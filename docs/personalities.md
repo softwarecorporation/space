@@ -1545,8 +1545,13 @@ coordinates and flags; key events own their two strings and key code. No event
 is posted or routed. The modal seat supplies normalized ASCII key-downs, not a
 snapshot of physical key codes and modifiers: class-wide `+modifierFlags`
 therefore refuses the read. There is no global event monitor. The signed
-release now binds `NSEvent` at lookup 339; its next unresolved AppKit class
-is `NSGradient` at 342, still before entry.
+release binds `NSEvent` at lookup 339.
+
+The [NSGradient SDK client](../fixtures/darwin-gradient/) checks two-stop
+gradients on macOS and Space. Endpoints retain their original color models;
+interior device RGB samples use premultiplied alpha. Without a drawing context,
+the guest cannot paint the gradient. The signed release binds `NSGradient`
+at lookup 342 and stops on `NSGraphicsContext` at 343, before entry.
 
 [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
 is a dynamically linked ARMv6 executable. With the packaged ARM1176 translator,

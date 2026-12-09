@@ -6,7 +6,7 @@ appkit_class color, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, color_context_method
 section .rodata                  ; not exported: private class need not occupy the ABI header
 appkit_class color_value, color_class, color_meta, 48, color_value_methods, 0
 
-extern color_black, color_white, color_frame, color_gray, color_device_rgb
+extern color_black, color_white, color_frame, color_gray, color_device_rgb, color_calibrated_rgb
 extern color_shadow, color_highlight, color_with_alpha
 extern color_red, color_green, color_blue, color_alpha, color_whiteness
 extern color_get_rgb, color_get_gray, color_copy
@@ -19,6 +19,7 @@ color_factories: dd 24, (.end-$-8)/24
     dq cc_frame, object_types, color_frame
     dq cc_gray, cc_gray_type, color_gray
     dq cc_rgb, cc_rgb_type, color_device_rgb
+    dq cc_cal_rgb, cc_rgb_type, color_calibrated_rgb
 .end:
 color_context_methods: dd 24,3
     dq cc_set, void_type, appkit_unsupported
@@ -43,6 +44,7 @@ cc_white: db 'whiteColor',0
 cc_frame: db 'windowFrameColor',0
 cc_gray: db 'colorWithCalibratedWhite:alpha:',0
 cc_rgb: db 'colorWithDeviceRed:green:blue:alpha:',0
+cc_cal_rgb: db 'colorWithCalibratedRed:green:blue:alpha:',0
 cc_shadow: db 'shadowWithLevel:',0
 cc_highlight: db 'highlightWithLevel:',0
 cc_with_alpha: db 'colorWithAlphaComponent:',0

@@ -1554,6 +1554,15 @@ grep -E '^NSEvent:|^(live-flags|mouse-key|key-clicks|wrong-factory|monitor)$|^da
   'NSEvent: independent key, mouse and tracking values PASS' 'darwin: process exit 0')
 echo 'PASS: caller-created event data survives caller release; no global input snapshot or monitor'
 
+run_linked gradient "$SPACE_DIR/fixtures/darwin-gradient/client.macho" \
+  'darwinrun gradient\ndarwinrun gradient draw\ndarwinrun gradient bad-index\ndarwinrun gradient\n' \
+  "${appkit_providers[@]}"
+grep -E '^NSGradient:|^(draw|bad-index)$|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'NSGradient: stop ownership and premultiplied samples PASS' 'darwin: process exit 0' \
+  draw 'darwin: process exit 127' bad-index 'darwin: process exit 127' \
+  'NSGradient: stop ownership and premultiplied samples PASS' 'darwin: process exit 0')
+echo 'PASS: gradient stops survive a pool drain; drawing without a context refuses'
+
 run_linked font-weight "$SPACE_DIR/fixtures/darwin-font-weight/font-weight.macho" 'darwinrun weight\n' \
   "${appkit_providers[@]}"
 grep -A1 -xF 'AppKit regular weight: PASS' "$SERIAL_LOG" | cmp - <(printf 'AppKit regular weight: PASS\ndarwin: process exit 0\n')

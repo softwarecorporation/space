@@ -1,9 +1,9 @@
-/* Share the checked symbol-table walk across all three provider headers;
- * inlining a copy at each lookup would spill the AppKit body into a new page. */
+/* Share the provider lookup and launch-slot walks across callers: the AppKit
+ * image (including its optional catalog decoder) has a 64 KiB ceiling. */
 #pragma clang attribute push(__attribute__((noinline)), apply_to=function)
 #include "darwin-libsystem-lookup.h"
-#pragma clang attribute pop
 #include "darwin-launch-slot.h"
+#pragma clang attribute pop
 #include "darwin-libobjc-observer.h"
 #include "darwin-nib-window.h"
 
@@ -234,7 +234,7 @@ struct file {
     int64_t (*seek)(int, int64_t, int);
 };
 
-static int read_exact(const struct file *f, uint8_t *p, size_t n)
+static __attribute__((noinline)) int read_exact(const struct file *f, uint8_t *p, size_t n)
 {
     while (n) {
         intptr_t got = f->read(f->fd, p, n);
@@ -318,7 +318,7 @@ static void main_nib_name(struct text_span s, char name[256])
     if (s.n) appkit_unsupported();
 }
 
-static unsigned path_add(char path[1024], unsigned at, const char *part)
+static __attribute__((noinline)) unsigned path_add(char path[1024], unsigned at, const char *part)
 {
     while (*part) {
         if (at >= 1023) appkit_unsupported();
@@ -1205,3 +1205,4 @@ static void *appkit_borrow(void *p) {
 #include "darwin-bezier.inc"
 #include "darwin-color.inc"
 #include "darwin-event.inc"
+#include "darwin-gradient.inc"

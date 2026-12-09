@@ -14,7 +14,7 @@ static double color_unit(double v) {
     return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
-static struct color_value *color_make(enum color_model model, double r, double g, double b, double a) {
+static __attribute__((noinline)) struct color_value *color_make(enum color_model model, double r, double g, double b, double a) {
     struct color_value *v = appkit_send(color_value_class,"new");
     if (v) {
         v->model = model;
@@ -31,6 +31,9 @@ void *color_gray(const void *cls, const char *cmd, double w, double a) {
 }
 void *color_device_rgb(const void *cls, const char *cmd, double r, double g, double b, double a) {
     (void)cls; (void)cmd; return color_make(device_rgb,r,g,b,a);
+}
+void *color_calibrated_rgb(const void *cls, const char *cmd, double r, double g, double b, double a) {
+    (void)cls; (void)cmd; return color_make(calibrated_rgb,r,g,b,a);
 }
 void *color_copy(const struct color_value *v) { return appkit_send(v,"retain"); }
 void *color_with_alpha(const struct color_value *v, const char *cmd, double a) {

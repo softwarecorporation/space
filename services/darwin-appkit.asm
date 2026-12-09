@@ -74,6 +74,7 @@ dd cell_export-$$, cell_class-$$, cell_meta_export-$$, cell_meta-$$
 dd acell_export-$$, acell_class-$$, acell_meta_export-$$, acell_meta-$$
 dd bcell_export-$$, bcell_class-$$, bcell_meta_export-$$, bcell_meta-$$
 dd beep_export-$$, beep_entry-$$
+dd gradient_export-$$, gradient_class-$$, gradient_meta_export-$$, gradient_meta-$$
 exports_end:
 app_name equ class_export+14
 responder_name equ responder_export+14
@@ -121,7 +122,10 @@ menu_delegate_attrs: db 'T@"<NSMenuDelegate>",W',0
 section .provider
 menu_name equ menu_export+14
 item_name equ item_export+14
-appkit_class menu, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 56, menu_methods, 0, 8, menu_properties
+menu_export: db '_OBJC_CLASS_$_NSMenu',0
+menu_meta_export: db '_OBJC_METACLASS_$_NSMenu',0
+gradient_export: db '_OBJC_CLASS_$_NSGradient',0
+gradient_name equ gradient_export+14
 times 0x208-($-$$) db 0             ; preserve existing class addresses
 appkit_class responder, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 0, 0
 appkit_class app, responder_class, responder_meta, 16, instance_methods, class_methods, 8, app_properties
@@ -237,8 +241,7 @@ send_action_sel: db 'sendAction:to:from:',0
 send_action_type: db 'c40@0:8:16@24@32',0
 section .provider
 appkit_class win, responder_class, responder_meta, 64, win_methods, 0
-menu_export: db '_OBJC_CLASS_$_NSMenu',0
-menu_meta_export: db '_OBJC_METACLASS_$_NSMenu',0
+appkit_class menu, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 56, menu_methods, 0, 8, menu_properties
 section .rodata
 class_methods:
     dd 24, 1
@@ -368,6 +371,7 @@ frame:                          ; stret: RDI destination, RSI self, RDX _cmd
     movups [rdi+16],xmm1
     mov rax,rdi
     ret
+gradient_meta_export: db '_OBJC_METACLASS_$_NSGradient',0
 
 section .text
 ; CGPoint and CGSize each occupy the low doubles in XMM0 and XMM1.
@@ -582,9 +586,12 @@ terminate_name: db '_NSApplicationWillTerminateNotification',0
 bezier_export: db '_OBJC_CLASS_$_NSBezierPath',0
 bezier_meta_export: db '_OBJC_METACLASS_$_NSBezierPath',0
 bezier_name equ bezier_export+14
-times 0xe68-($-$$) db 0
+%include "darwin-gradient-methods.inc"
+section .rodata
+align 8, db 0
 active_string: dq DARWIN_STRING_CLASS, active_name+1
 terminate_string: dq DARWIN_STRING_CLASS, terminate_name+1
+section .provider
 times 0xea8-($-$$) db 0
 workspace_export: db '_OBJC_CLASS_$_NSWorkspace',0
 workspace_meta_export: db '_OBJC_METACLASS_$_NSWorkspace',0
