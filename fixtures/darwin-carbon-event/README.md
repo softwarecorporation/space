@@ -102,3 +102,36 @@ export name in a copy of provider 29 (the client doesn't import it directly).
 `darwinrun symbolic no-constructor` must then print
 `Carbon symbolic hot keys: no CF constructor` and exit 0. Neither case opens
 a window or delivers a keystroke to the application.
+
+## Synchronous local dispatch
+
+[`target.c`](target.c) installs an `OSStatus (EventHandlerCallRef, EventRef,
+void *)` callback on the application target using the SDK macro, including
+the optional NULL output handle. It sends a guest-created event and reads
+`kEventParamDirectObject` as `typeEventHotKeyID` inside the callback. The
+test checks the callback's context, key ID and return status. No key is
+registered or pressed.
+
+The application and dispatcher are distinct local targets. An explicit send
+visits matching handlers on the addressed target, newest first. The fixture
+checks copied class/kind filters, automatic fallthrough, `CallNextEventHandler`
+for the current event, self-removal followed by slot reuse, a nested send to
+the other target, a stale call and handler reference, registry exhaustion
+and recovery. The target registry shares the existing guest-private Carbon
+page; it fits five handlers with up to four event types each. As the SDK
+marks the target APIs not thread-safe, Space confines them to main. A real
+dispatch worker checks denial while the existing event-value operations
+remain available to workers.
+
+This is direct delivery only: no event queue, toolbox routing to windows,
+keyboard monitoring, seat grant, or `RegisterEventHotKey` implementation.
+
+```bash
+work=.amp/in/orb-backup/apple-cli
+bash fixtures/darwin-carbon-event/rebuild-target.sh "$work/apple-sdks/MacOSX10.12.sdk" "$work/carbon-target"
+```
+
+The rebuild checks the image bytes, its two library dependencies and its
+undefined symbols. Package `target.macho` as kind 20, libSystem as 21, and
+Carbon as 30. Run `darwinrun targets` twice; both runs must print
+`Carbon local target dispatch: PASS` and exit 0.

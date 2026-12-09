@@ -129,13 +129,14 @@ var darwin-worker-headers: [DarwinWorkerHeader] = [
   DarwinWorkerHeader {provider: DARWIN-APPLICATIONSERVICES, count: 0, offset: 4092, tag: "AXW1"},
   DarwinWorkerHeader {provider: DARWIN-CARBON, count: 7, offset: 72, tag: "EVT1"},
   DarwinWorkerHeader {provider: DARWIN-CARBON, count: 8, offset: 80, tag: "EVT2"},
+  DarwinWorkerHeader {provider: DARWIN-CARBON, count: 14, offset: 128, tag: "EVT3"},
   DarwinWorkerHeader {provider: DARWIN-CORESERVICES, count: 6, offset: 64, tag: "CSV1"},
   DarwinWorkerHeader {provider: DARWIN-CORESERVICES, count: 8, offset: 80, tag: "CSV2"},
   DarwinWorkerHeader {provider: DARWIN-QUARTZCORE, count: 12, offset: 4092, tag: "QCW1"},
   DarwinWorkerHeader {provider: DARWIN-IOKIT, count: 3, offset: 40, tag: "IOQ1"}]
 
 fn darwin-header-worker(idx: Int, page: Int) -> Bool {
-  for i in 0..10 {
+  for i in 0..11 {
     let row = darwin-worker-headers[i]
     if row.provider == idx && (row.count == 0 || row.count == load32(page + 12)) && memcmp(page + row.offset, row.tag, 4) == 0 { return true }
   }

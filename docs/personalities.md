@@ -1150,6 +1150,12 @@ their XPath result and the kind of their selected `FSRef` in two private
 Carbon events. The worker distinguishes a packaged file from a directory
 and a missing path. Neither context receives a system event or a hotkey.
 
+On main, a [Carbon SDK client](../fixtures/darwin-carbon-event/target.c) installs
+application and dispatcher handlers and sends its own events synchronously. It
+checks nested delivery, removal during dispatch and callback status. A worker
+cannot install handlers or dispatch to either target. This does not register a
+global shortcut or give Spectacle a window.
+
 With `SCW1` Security and worker-capable CoreFoundation, [another SDK guest](../fixtures/darwin-security/)
 shares a SHA-1 transform between main and the worker. Only one execution
 returns a digest; neither context obtains admin rights or a privileged pipe.

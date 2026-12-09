@@ -169,3 +169,131 @@ OSStatus GetEventParameter(EventRef ref, OSType name, OSType desired, OSType *ac
     for (unsigned j = 0; j < size; j++) out[j] = p->data[j];
     return 0;
 }
+
+/* CarbonEventsCore's target and handler APIs are not thread-safe. Only main
+ * enters this registry. EVT1 event values keep their independent pool lock. */
+typedef struct OpaqueEventTargetRef *EventTargetRef;
+typedef struct OpaqueEventHandlerRef *EventHandlerRef;
+typedef struct OpaqueEventHandlerCallRef *EventHandlerCallRef;
+typedef OSStatus (*handler_proc)(EventHandlerCallRef, EventRef, void *);
+struct event_type { OSType event_class; unsigned kind; };
+enum { handler_limit = 5, type_limit = 4, eventNotHandledErr = -9874,
+       eventHandlerAlreadyInstalledErr = -9866 };
+#define APP_TARGET ((EventTargetRef)0x410000000001UL)
+#define DISPATCH_TARGET ((EventTargetRef)0x410000000002UL)
+
+struct handler {
+    unsigned serial, count;
+    EventTargetRef target;
+    handler_proc proc;
+    void *user;
+    struct event_type types[type_limit];
+};
+struct dispatch {
+    EventRef event;
+    EventTargetRef target;
+    struct event_type type;
+    unsigned ceiling;
+};
+struct invocation { EventHandlerCallRef token; struct dispatch *dispatch; };
+struct targets {
+    struct handler handlers[handler_limit];
+    unsigned last_install, last_call;
+    struct invocation active;
+};
+_Static_assert(sizeof(event_page) + sizeof(struct targets) < 4096, "target state overlaps lock");
+#define registry (*(struct targets *)(0x5000a000UL + sizeof(event_page)))
+
+static int on_main(void)
+{
+    /* Without libSystem no dispatch worker can be started. */
+    return !(*(const uint32_t *)0x4ffffff8 & 1) || libsystem_context() == 0;
+}
+
+EventTargetRef GetApplicationEventTarget(void) { return on_main() ? APP_TARGET : NULL; }
+EventTargetRef GetEventDispatcherTarget(void) { return on_main() ? DISPATCH_TARGET : NULL; }
+
+static EventHandlerRef handler_ref(unsigned serial)
+{
+    return (EventHandlerRef)(0x420000000000UL | serial);
+}
+
+OSStatus InstallEventHandler(EventTargetRef target, handler_proc proc, unsigned long count,
+                             const struct event_type *types, void *user, EventHandlerRef *out)
+{
+    if (out) *out = NULL;
+    if (!on_main() || (target != APP_TARGET && target != DISPATCH_TARGET) || !proc ||
+        (count && !types)) return paramErr;
+    if (count > type_limit) return memFullErr;
+    struct handler *free = NULL;
+    for (unsigned i = 0; i < handler_limit; ++i) {
+        struct handler *h = &registry.handlers[i];
+        if (!h->serial) free = h;
+        else if (h->target == target && h->proc == proc && h->user == user)
+            return eventHandlerAlreadyInstalledErr;
+    }
+    if (!free || registry.last_install == ~0u) return memFullErr;
+    free->proc = proc;
+    free->user = user;
+    free->target = target;
+    free->count = count;
+    for (unsigned i = 0; i < count; ++i) free->types[i] = types[i];
+    free->serial = ++registry.last_install;
+    if (out) *out = handler_ref(free->serial);
+    return 0;
+}
+
+OSStatus RemoveEventHandler(EventHandlerRef ref)
+{
+    if (!on_main()) return paramErr;
+    for (unsigned i = 0; i < handler_limit; ++i) {
+        struct handler *h = &registry.handlers[i];
+        if (h->serial && handler_ref(h->serial) == ref) { h->serial = 0; return 0; }
+    }
+    return paramErr;
+}
+
+/* Resolve the next *live* match after each callback: self-removal, removal
+ * of the next handler and nested sends cannot resurrect a recycled slot. */
+static OSStatus dispatch_next(struct dispatch *d)
+{
+    for (;;) {
+        struct handler *next = NULL;
+        for (unsigned i = 0; i < handler_limit; ++i) {
+            struct handler *h = &registry.handlers[i];
+            if (!h->serial || h->serial > d->ceiling || h->target != d->target ||
+                (next && h->serial <= next->serial)) continue;
+            for (unsigned j = 0; j < h->count && j < type_limit; ++j) {
+                if (h->types[j].event_class == d->type.event_class && h->types[j].kind == d->type.kind) {
+                    next = h;
+                    break;
+                }
+            }
+        }
+        if (!next) return eventNotHandledErr;
+        if (registry.last_call == ~0u) return memFullErr;
+        d->ceiling = next->serial - 1;
+        struct invocation saved = registry.active;
+        EventHandlerCallRef token = (EventHandlerCallRef)(0x430000000000UL | ++registry.last_call);
+        registry.active = (struct invocation){token, d};
+        OSStatus result = next->proc(token, d->event, next->user);
+        registry.active = saved;
+        if (result != eventNotHandledErr) return result;
+    }
+}
+
+OSStatus CallNextEventHandler(EventHandlerCallRef call, EventRef event)
+{
+    if (!on_main() || !call || call != registry.active.token || event != registry.active.dispatch->event)
+        return paramErr;
+    return dispatch_next(registry.active.dispatch);
+}
+
+OSStatus SendEventToEventTarget(EventRef event, EventTargetRef target)
+{
+    if (!on_main() || (target != APP_TARGET && target != DISPATCH_TARGET) || !RetainEvent(event)) return paramErr;
+    struct dispatch d = {event, target, {GetEventClass(event), GetEventKind(event)}, registry.last_install};
+    OSStatus result = dispatch_next(&d);
+    ReleaseEvent(event);
+    return result;
+}

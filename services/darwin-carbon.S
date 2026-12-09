@@ -19,6 +19,12 @@ label_\name:
     export SetEventParameter
     export GetEventParameter
     export CopySymbolicHotKeys
+    export GetApplicationEventTarget
+    export GetEventDispatcherTarget
+    export InstallEventHandler
+    export RemoveEventHandler
+    export SendEventToEventTarget
+    export CallNextEventHandler
 exports_end:
-    .ascii "EVT2"   /* EVT1 events plus a CF-owned shortcut snapshot. */
+    .ascii "EVT3"   /* EVT2 plus main-context synchronous target dispatch. */
 .section .note.GNU-stack,"",@progbits
