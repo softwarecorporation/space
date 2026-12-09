@@ -31,6 +31,7 @@ for name, off, size in [('send', 0x1580, 28), ('literals', 0x15d4, 8), ('stub', 
                         ('window-selectors',0x6044,32),
                         ('draw-prefix',0x1ec4,0x1fc4-0x1ec4), ('draw-literals',0x2194,20),
                         ('draw-colors',0x4fa4,32), ('grid-method',0x1ec4,0x21bc-0x1ec4),
+                        ('render-method',0x237c,0x26a0-0x237c), ('render-font',0x4780,6), ('render-colors',0x4fc4,48),
                         ('save-call',0x24c0,8), ('matrix-call',0x2518,44), ('restore-call',0x2574,8),
                         ('board-bounds',0x275c,0x90), ('board-super-stub',0x4ee4,16),
                         ('board-strings',0x43ac,0x4974-0x43ac), ('board-ivars',0x6278,28),
@@ -336,6 +337,26 @@ boot(out/'state.bin',[(launch+'P',success+'113'),(launch+'E',success+'114'),
       ('H','drawing context denied'),('W','drawing context denied'),('N','nonfinite drawing operand'),('B','memory denied'))],
     ('fb scale 3','space: text scale 3'),(launch+'P',success+'113')],out/'state.log')
 
+observer('text-client.c',0x4000,'-mfpu=vfp','-mfloat-abi=softfp',link=tuple('--defsym='+s for s in
+         ('current=0x5ec4','color=0x5e74','release_draw=0x2ec4','save=0x5e54','restore=0x5e44',
+          'font=0x5e64','show=0x5ea4','set_matrix=0x5e94','get_matrix=0x5f00')))
+run('clang-19','-target','armv6-none-eabi','-DGRID','-DGSTATE','-DCELL_TEXT','-c',here/'fill-client.S','-o','text.o')
+run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','text.o','-o','text.macho')
+text_image=(out/'text.macho').read_bytes()
+for lo,hi in [(0x1ec4,0x21bc),(0x237c,0x26a0),(0x28ec,0x2954),(0x2a0c,0x2aec),(0x4780,0x4786),(0x4fa4,0x4ff4)]:
+    assert text_image[lo:hi]==release[lo:hi]
+run(*pack,'text.bin',f'20:{out/"text.macho"}',lib,f'45:{a.translator.resolve()}')
+th=fh.replace('6 indirect 6','18 indirect 18')
+launch='darwinrun --display-info --work-surface text '
+ok=th+'ARM interpreted _exit\ndarwin: process exit 112'
+boot(out/'text.bin',[(launch+'P',ok),(launch+'V',ok),(launch+'T',ok),
+    ('darwinrun --display-info text P',th+'ARM window presentation denied\ndarwin: process exit 1'),
+    ('darwinrun --surface text L',th+'ARM drawing context denied\ndarwin: process exit 1'),
+    *[(launch+m,th+'ARM '+why+'\ndarwin: process exit 1') for modes,why in (
+      ('HS','drawing context denied'),('FEZUXR','unsupported text operand'),('N','nonfinite drawing operand'),
+      ('AB','memory denied')) for m in modes],
+    ('fb scale 3','space: text scale 3'),(launch+'P',ok),(launch+'V',ok),(launch+'T',ok)],out/'text.log')
+
 run('clang-19','-target','armv6-apple-ios2.0','-marm','-Os','-ffreestanding','-fno-stack-protector',
     '-isysroot',a.iphone_sdk.resolve(),'-c',here/'cell-client.c','-o','cell-client.o')
 run('llvm-objcopy-19','--dump-section','__TEXT,__text=cell-client.text','cell-client.o')
@@ -388,5 +409,5 @@ for group,tests in [('protocol',[
 run(*pack,'release.bin',f'20:{a.sudoku.resolve()}',lib,f'45:{a.translator.resolve()}')
 boot(out/'release.bin',[('darwinrun Sudoku',
     'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-    'ARM resolved 47/108 references; first unsupported 5e64 _CGContextSelectFont from /System/Library/Frameworks/CoreGraphics.framework/CoreGraphics\n'
+    'ARM resolved 51/108 references; first unsupported 5eb4 _GSEventGetLocationInWindow from /System/Library/Frameworks/GraphicsServices.framework/GraphicsServices\n'
     'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')],out/'release.log')

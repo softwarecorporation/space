@@ -5,7 +5,9 @@ For the drawRect: fixture use fill.bin and append --fill.
 """
 import hashlib
 import json
+import math
 import re
+import runpy
 import select
 import socket
 import subprocess
@@ -13,7 +15,33 @@ import sys
 import time
 from pathlib import Path
 
+def text_run(image, width, top, scale, logical, family, string, origin, unit, reflect, ink, opacity):
+    """Forward-project set bits from the source asset, integrating exact rectangle areas."""
+    here=Path(__file__).resolve().parent
+    glyphs=list(runpy.run_path(str(here/'export-strikes.py'))['glyphs'](
+        (here/'../../components/font.in').read_text(), family))
+    x,y=origin
+    for ch in string:
+        advance,rows=glyphs[ch-32] if 32<=ch<=126 else (6, bytes([252,132,132,180,132,132,252,0]))
+        areas={}
+        for r,bits in enumerate(rows):
+            for c in range(8):
+                if not bits & (128>>c): continue
+                l,h=sorted(((x+c*unit*reflect)*scale,(x+(c+1)*unit*reflect)*scale))
+                t=(y+(r-7)*unit)*scale; b=t+unit*scale
+                l,h=max(0,l),min(logical[0]*scale,h); t,b=max(0,t),min(logical[1]*scale,b)
+                if l>=h or t>=b: continue
+                for j in range(math.floor(t),math.ceil(b)):
+                    for i in range(math.floor(l),math.ceil(h)):
+                        a=(min(b,j+1)-max(t,j))*(min(h,i+1)-max(l,i))
+                        pos=3*((j+top)*width+i); areas[pos]=areas.get(pos,0)+a
+        for pos,area in areas.items():
+            alpha=area*opacity
+            image[pos:pos+3]=bytes([int(ink*alpha+image[pos]*(1-alpha)+0.5)])*3
+        x+=advance*unit*reflect
+
 def check(image, breakpoint, out, width, height, top, work_height, setup, fixture):
+    board=fixture in ('board','board-values')
     out.mkdir(parents=True, exist_ok=True)
     vm = subprocess.Popen(['qemu-system-x86_64', '-kernel', image, '-cpu', 'Nehalem', '-m', '512M',
                            '-display', 'none', '-vga', 'std', '-no-reboot', '-serial', 'stdio',
@@ -34,6 +62,7 @@ def check(image, breakpoint, out, width, height, top, work_height, setup, fixtur
         path=out/(name+'.ppm'); qmp('screendump', filename=str(path))
         fmt,size,maximum,pixels=path.read_bytes().split(b'\n',3)
         assert (fmt,size,maximum)==(b'P6',f'{width} {height}'.encode(),b'255') and len(pixels)==width*height*3
+        if (board or fixture=='text') and name!='painted': path.unlink()
         return pixels
 
     try:
@@ -66,7 +95,8 @@ def check(image, breakpoint, out, width, height, top, work_height, setup, fixtur
                 qmp('qmp_capabilities'); qmp('stop'); debug.connect(str(out/'debug'))
                 bp = f'1,{breakpoint:x},1'
                 assert rsp('Z'+bp)==b'OK'
-                client={'window':'window P','fill':'fill P','grid':'grid P','line':'grid C'}[fixture]
+                client={'window':'window P','fill':'fill P','grid':'grid P','line':'grid C',
+                        'board':'text P','board-values':'text V','text':'text T'}[fixture]
                 vm.stdin.write(f'darwinrun --display-info --work-surface {client}\n'.encode())
                 # Stop *before* these calls: first key, explicit hide, re-show,
                 # release of painted window, release of its fresh successor.
@@ -108,22 +138,38 @@ def check(image, breakpoint, out, width, height, top, work_height, setup, fixtur
     elif fixture=='window':
         spans=[(x,y,32,12,c) for x,y,c in [(0,0,'ff385a'),(width-32,0,'ffb838'),(0,work_height-12,'48d892'),
                (width-32,work_height-12,'348cff'),(width//2-16,work_height//3-6,'d078ff')]]
+    elif fixture=='text':
+        spans=[]; scale=1 if width==1920 else 1.5
+        logical=(int(width/scale),int(work_height/scale))
+        for face,letters,origin,unit,reflect in [('mono',b'Wi',(32,20),2,1),('sans',b'Wi \0A',(-2,6),1,1),
+                ('sans',b'A',(logical[0]+3,logical[1]+2),1,-2)]:
+            text_run(expected,width,top,scale,logical,face,letters,origin,unit,reflect,255,1)
     else:
         spans=[]
         scale=1 if width==1920 else 1.5
         # The original starts with white at the origin. Only the first ten
         # lines per axis can darken it: the release loops to width, not nine.
-        W,H=(90,138) if fixture=='grid' else (48,48)
+        W,H=(81,192) if board else (90,138) if fixture=='grid' else (48,48)
         def overlap(pixel,lo,hi):
             return max(0,min(hi*scale,pixel+1)-max(lo*scale,pixel))
-        for row in range(int(H*scale)):
-            for col in range(int(W*scale)):
-                value=255
-                if fixture=='grid':
+        if board:
+            for j in range(int(H*scale)):
+                pos=3*(top+j)*width; length=3*int(W*scale)
+                expected[pos:pos+length]=b'\xff'*length
+                if W*scale%1: expected[pos+length:pos+length+3]=bytes([128])*3
+            cells=([(b'1',3,61,1),(b'7',21,93,0.5),(b'9',66,157,1)] if fixture=='board' else
+                   [(b'8',3,61,1),(b'2',21,93,0.5),(b'4',48,125,1)])
+            for ch,x,y,alpha in cells:
+                text_run(expected,width,top,scale,(W,H),'sans',ch,(x,y),1,1,0,alpha)
+        for row in range(math.ceil(H*scale)):
+            for col in range(math.ceil(W*scale)):
+                start=((row+top)*width+col)*3
+                value=expected[start] if board else 255
+                if board or fixture=='grid':
                     for i in range(10):
                         half=0.5 if i%3 else 1.5
-                        vert=overlap(col,10*i-half,10*i+half)*overlap(row,48,138)
-                        horiz=overlap(row,48+10*i-half,48+10*i+half)
+                        vert=overlap(col,W/9*i-half,W/9*i+half)*overlap(row,48,H)
+                        horiz=overlap(row,48+(H-48)/9*i-half,48+(H-48)/9*i+half)*overlap(col,0,W)
                         value=int(int(value*(1-vert)+0.5)*(1-horiz)+0.5)
                 else:
                     # Independent oracle for the reverse diagonal of width two:
@@ -134,7 +180,6 @@ def check(image, breakpoint, out, width, height, top, work_height, setup, fixtur
                             x=(col+(i+.5)/4)/scale; y=(row+(j+.5)/4)/scale
                             covered+=abs(y-x-8)<=2**.5 and -8<x+y<=72
                     value=(255*(16-covered)+8)//16
-                start=((row+top)*width+col)*3
                 assert blank[start:start+3]==b'\0'*3
                 expected[start:start+3]=bytes([value])*3
     for x,y,w,h,color in spans:
@@ -145,13 +190,15 @@ def check(image, breakpoint, out, width, height, top, work_height, setup, fixtur
     assert expected==frames['painted']==frames['reshown']
     assert blank==frames['fresh'] and frames['hidden']==released
     label={'fill':'drawRect white, RGBA overlay and clipped fills','window':'five client marks',
+           'board':'original drawRect: → renderCell: with 1, 7, blank, 9', 'board-values':'same cells with 8, 2, 4, blank',
+           'text':'counted proportional/mono runs and clipped reflected text',
            'grid':'original drawRect grid','line':'clipped diagonal, path reset and consumption'}[fixture]
     print(f'{width}x{height}: physical content (0,{top},{width},{work_height}); {label}, hide, restore, fresh receiver and exit verified')
 
 
 if __name__=='__main__':
     fixture=sys.argv[4][2:] if len(sys.argv)==5 else 'window'
-    assert len(sys.argv)==4 or sys.argv[4:] in (['--fill'],['--grid'],['--line'])
+    assert len(sys.argv)==4 or sys.argv[4:] in (['--fill'],['--grid'],['--line'],['--board'],['--board-values'],['--text'])
     image,translator,out=map(lambda s:Path(s).resolve(),sys.argv[1:4])
     out.mkdir(parents=True,exist_ok=True)
     payload=translator.read_bytes(); assert payload[:8]==b'SPARMv1\0'

@@ -19,6 +19,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "work-fill.h"
+#include "work-text.h"
 
 enum { data_base = 0x100000, stack_base = 0x200000, page = arm_vm_page_size, max_regions = 16 };
 static arm_cpu_t cpu;
@@ -143,7 +144,8 @@ enum { current_context=0x19c000 };
     X(coregraphics,CGContextSetLineWidth) X(coregraphics,CGContextBeginPath) X(coregraphics,CGContextMoveToPoint) \
     X(coregraphics,CGContextAddLineToPoint) X(coregraphics,CGContextClosePath) X(coregraphics,CGContextDrawPath) \
     X(coregraphics,CGContextSaveGState) X(coregraphics,CGContextRestoreGState) \
-    X(coregraphics,CGContextSetTextMatrix) X(coregraphics,CGContextGetTextMatrix)
+    X(coregraphics,CGContextSetTextMatrix) X(coregraphics,CGContextGetTextMatrix) \
+    X(coregraphics,CGContextSelectFont) X(coregraphics,CGContextShowTextAtPoint)
 #define DRAW_INDEX(lib,name) name,
 enum draw_op { DRAW_CALLS(DRAW_INDEX) };
 #define DRAW_VENEER(lib,name) 0xef000080,0xe12fff1e,
@@ -290,6 +292,7 @@ static long window_action(uint32_t self,unsigned op,uint32_t va) {
 }
 
 static void unsupported_path(void) { puts("ARM unsupported drawing path"); exit(1); }
+static void unsupported_text(void) { puts("ARM unsupported text operand"); exit(1); }
 
 static void draw_call(enum draw_op op) {
     if (op==UICurrentContext) { cpu.r[0]=drawing.context; return; }
@@ -309,7 +312,8 @@ static void draw_call(enum draw_op op) {
         const void *tail=span(cpu.bank_r13[ARM_BANK_USR],bytes,rd);
         if (n==4) memcpy(v+3,tail,4); else memcpy(v+3,tail,12);
     } else if (op==CGContextSetLineWidth) { memcpy(v,cpu.r+1,4); n=1; }
-    else if (op==CGContextMoveToPoint || op==CGContextAddLineToPoint) { memcpy(v,cpu.r+1,8); n=2; }
+    else if (op==CGContextMoveToPoint || op==CGContextAddLineToPoint || op==CGContextShowTextAtPoint) { memcpy(v,cpu.r+1,8); n=2; }
+    else if (op==CGContextSelectFont) { memcpy(v,cpu.r+2,4); n=1; }
     for (unsigned i=0;i<n;++i) if (!__builtin_isfinite(v[i])) { puts("ARM nonfinite drawing operand"); exit(1); }
     switch (op) {
     case CGContextSetFillColor:
@@ -331,6 +335,32 @@ static void draw_call(enum draw_op op) {
         memcpy(drawing.text_matrix,v,sizeof drawing.text_matrix); break;
     case CGContextGetTextMatrix:
         memcpy(span(cpu.r[0],sizeof drawing.text_matrix,wr),drawing.text_matrix,sizeof drawing.text_matrix); break;
+    case CGContextSelectFont: {
+        if (cpu.r[3]!=1 || v[0]<=0 || v[0]>128) unsupported_text(); /* MacRoman */
+        char name[32];
+        for (unsigned i=0;;++i) {
+            if (i==sizeof name || cpu.r[1]>UINT32_MAX-i) unsupported_text();
+            if (!(name[i]=read8(NULL,cpu.r[1]+i))) break;
+        }
+        if (!strcmp(name,"Arial") || !strcmp(name,"Space UI Sans")) drawing.state.face=0;
+        else if (!strcmp(name,"Courier") || !strcmp(name,"Space Term Mono")) drawing.state.face=1;
+        else unsupported_text();
+        drawing.state.font_size=v[0]; break;
+    }
+    case CGContextShowTextAtPoint: {
+        unsigned len=read32(NULL,cpu.bank_r13[ARM_BANK_USR]);
+        const float *m=drawing.text_matrix;
+        if (!drawing.state.font_size || len>text_limit || m[1] || m[2] || __builtin_fabs(m[0])>4 ||
+            __builtin_fabs(m[3])>4 || __builtin_fabs(v[0])>32768 || __builtin_fabs(v[1])>32768) unsupported_text();
+        /* The array can alias the backing. Snapshot the checked counted bytes before painting. */
+        unsigned char buf[text_limit];
+        if (len) {
+            const unsigned char *src=span(cpu.r[3],len,rd);
+            for (unsigned i=0;i<len;++i) buf[i]=src[i];
+        }
+        work_text((void *)span(SPACE_ARM_WORK_PIXELS,work_bytes,wr),work_extent[0],work_extent[1],&drawing,v[0],v[1],buf,len);
+        break;
+    }
     case CGContextBeginPath: drawing.path=path_empty; break;
     case CGContextMoveToPoint: case CGContextAddLineToPoint:
         if (__builtin_fabs(v[0])>32768 || __builtin_fabs(v[1])>32768) unsupported_path();

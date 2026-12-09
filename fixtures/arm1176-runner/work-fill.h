@@ -3,6 +3,8 @@
 struct work_gstate {
     double color[4];
     double width;
+    unsigned face;
+    float font_size; /* zero until SelectFont */
 };
 enum { work_save_limit=8 };
 struct work_fill {
@@ -31,6 +33,15 @@ static double clipped(double x,double hi) { return x<0 ? 0 : x>hi ? hi : x; }
 static double lesser(double a,double b) { return a<b ? a : b; }
 static double greater(double a,double b) { return a>b ? a : b; }
 
+static void work_blend(uint32_t *p,const double color[4],double alpha) {
+    uint32_t rgb=0;
+    for (unsigned i=0;i<3;++i) {
+        unsigned shift=16-8*i, old=(*p>>shift)&255;
+        rgb|=(unsigned)(color[i]*(255*alpha)+old*(1-alpha)+0.5)<<shift;
+    }
+    *p=rgb;
+}
+
 static void work_rect(uint32_t *pixels,unsigned w,unsigned h,const struct work_fill *f,const double color[4],
                       double x,double y,double xx,double yy) {
     double s=f->half_scale*0.5;
@@ -42,12 +53,7 @@ static void work_rect(uint32_t *pixels,unsigned w,unsigned h,const struct work_f
         double a=color[3]*(lesser(bottom,row+1)-greater(top,row));
         for (unsigned col=(unsigned)left;col<right;++col) {
             double alpha=a*(lesser(right,col+1)-greater(left,col));
-            uint32_t *p=pixels+(size_t)row*w+col, rgb=0;
-            for (unsigned i=0;i<3;++i) {
-                unsigned shift=16-8*i, old=(*p>>shift)&255;
-                rgb|=(unsigned)(color[i]*(255*alpha)+old*(1-alpha)+0.5)<<shift;
-            }
-            *p=rgb;
+            work_blend(pixels+(size_t)row*w+col,color,alpha);
         }
     }
 }

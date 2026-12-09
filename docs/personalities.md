@@ -1694,13 +1694,13 @@ Sudoku` selects the unchanged release, finds entry `0x2310`, six segments, ten
 dylibs, 56 imports, 72 indirect references and 36 relocations. The first stub,
 `___keymgr_dwarf2_register_sections`, now binds to the guest's single-image
 registry. Normal `exit` runs the activation's `atexit` handlers in reverse
-registration order; `_exit` skips them. Forty-seven of 108 references resolve,
+registration order; `_exit` skips them. Fifty-one of 108 references resolve,
 including the stub and slot for `putchar`, the four Objective-C send variants
 and the `CGRectContainsPoint` hit test. The translated `putchar` writes one
 byte through the activation's stdout. Neither output nor hit testing grants
 the app input or a surface.
 The foreground `_UIApplicationMain` binds. The first unresolved reference is
-`_CGContextSelectFont` at `0x5e64` in CoreGraphics.
+`_GSEventGetLocationInWindow` at `0x5eb4` in GraphicsServices.
 The translator exits 2
 **without applying its relocations or starting the ARM application**. An
 [SDK-compiled client](../fixtures/arm1176-runner/ordinal-client.c) instead
@@ -1743,6 +1743,12 @@ callback or running Sudoku session are claimed.
 The [state client](../fixtures/arm1176-runner/gstate-client.c) separately
 executes three original `renderCell:` call sites. Nested restores recover fill
 and line width without rolling back the current path, text matrix or pixels.
+The [text client](../fixtures/arm1176-runner/text-client.c) supplies four cells
+to the release's `drawRect:`. The original `renderCell:` selects Arial and draws
+the nonzero values into the window. The adapter uses Space UI Sans metrics and
+glyphs for Arial. Changing just the values changes which cells contain ink. The
+scanout check compares both sets of cells at 100% and 150%. This is a separate
+instruction fixture, not a screen from the full release.
 Neither surface grant supplies touch input. A [foreground launch client](../fixtures/arm1176-runner/launch-client.c)
 executes the original call to `UIApplicationMain`, receives focused key events,
 and invokes its termination hooks on explicit quit. This does not run Sudoku's

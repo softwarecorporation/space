@@ -20,7 +20,7 @@ The [loader](../../services/darwin-armv6-macho.c) recognizes preferred-address, 
 
 The four Objective-C send entries share one guest method search. `objc_msgSendSuper` starts at the class in `objc_super` and passes the original receiver to the method. For structure results, `objc_msgSend_stret` and `objc_msgSendSuper_stret` preserve the hidden result pointer. Compiled clients check a returned structure containing the original receiver, selector, register argument and stack argument. The super-send clients give the receiver an empty subclass method table so an ordinary send cannot pass in its place.
 
-For unchanged Sudoku, preflight resolves **47 of 108 reference records**, including the stubs and slots for CoreGraphics save, restore and set-text-matrix. The first unresolved reference is `_CGContextSelectFont` at `0x5e64` in CoreGraphics. This is binding order, not an observed call. No release code executes and none of its 36 external relocations are applied.
+For unchanged Sudoku, preflight resolves **51 of 108 reference records**, including the CoreGraphics font selection and text drawing stubs and slots. The first unresolved reference is `_GSEventGetLocationInWindow` at `0x5eb4` in GraphicsServices. This is binding order, not an observed call. No release code executes and none of its 36 external relocations are applied.
 
 Sudoku's `_putchar` stub (`0x5f94`) and lazy slot (`0x60e8`) name libSystem. The [ARM veneer](putchar.S) passes the low byte of its `int` argument on the guest stack to `write(1, p, 1)`. Only that veneer's syscall site and one-byte stdout call are accepted. The translator reads the byte through the checked ARM bus and writes it through Space's linked Darwin libSystem, with the activation's serial authority. Success returns the unsigned byte; failure returns `EOF` and sets ARM `errno`. This is unbuffered stdout, not a general ARM `write` or `FILE` implementation.
 
@@ -173,7 +173,7 @@ entire real QEMU scanout at 100% and 150%, including hide, restore and release.
 ### The graphics state around renderCell: text
 
 `CGContextSaveGState` copies the mutable graphics attributes supported here:
-DeviceRGB fill and alpha, and logical line width. `CGContextRestoreGState`
+DeviceRGB fill and alpha, logical line width, font face, and font size. `CGContextRestoreGState`
 pops one snapshot. Each live context has eight slots; an unbalanced restore
 or ninth save stops the ARM process. A new context has an empty stack. No
 snapshot holds pixels, a loan handle, or the current path. The six-component
@@ -186,9 +186,40 @@ and `[0x3574,0x357c)` in a separate image. At 100% and 150% it checks nested
 restores against colors and stroke widths in the guest's actual backing. A
 pending path survives restore; a consumed one does not reappear. The ARM
 matrix getter returns all six floats through a checked struct-result buffer,
-unchanged by both pops. The release's font selection and text drawing are
-still unsupported. No glyphs, complete `renderCell:` or release startup are
-claimed by this test.
+unchanged by both pops.
+
+### Counted text in the live work surface
+
+`CGContextSelectFont` maps `Arial` to Space UI Sans and `Courier` to Space Term Mono.
+The two Space family names also select their faces directly. The build exports the
+95 printable ASCII glyphs and advances from each [licensed strike](../../components/font.in).
+Both share an eight-unit em and a seven-unit baseline. The profile accepts MacRoman
+encoding, sizes greater than zero through 128 points, and names up to 31 bytes.
+An uncovered byte uses the display-text fallback box. No host font lookup occurs.
+
+`CGContextShowTextAtPoint` takes a counted array, not a C string. It checks the
+live work handle, the ARM stack length argument, and the complete input span before
+painting. Runs are limited to 256 bytes. The supplied user-space baseline replaces
+the text matrix translation. The linear part transforms both the glyphs and their
+advances; the final pen position remains in the matrix even after a graphics-state
+restore. The renderer accepts axis-aligned scales and reflections up to 4× and
+origins within ±32768 points. It refuses shear and rotation rather than ignoring them.
+The work surface supplies the physical scale and clip. Glyph coverage uses 4×4
+sampling and the same fill-color source-over operation as rectangle fills.
+
+The [text client](text-client.c) supplies four cell records and a collection to
+the release's complete `drawRect:`. Its `renderCell:` send dispatches to the
+original code at `0x337c`, including the three cell getters and local affine
+constructor. Mode `P` supplies 1, 7, 0, 9. Mode `V` changes only those values to
+8, 2, 4, 0. A zero leaves its cell blank. The second cell is not editable and
+draws at half opacity. The client supplies an 81×192-point dirty rectangle,
+not a puzzle generator or UIKit redraw callback. The interpreter budget stays unchanged.
+
+After `check-objc1.py`, run `check-work-scanout.py BUILD/text.bin TRANSLATOR OUT --board`.
+Use `--board-values` and `--text` with separate output directories for the changed
+cells and the general text client. The tests compare the full scanout at 100% and
+150%. The text client checks proportional and fixed advances, an embedded NUL,
+restored face and size, a reflected glyph, and clipping at the work edges.
 
 ### Mach initialization: activation rights and page geometry
 

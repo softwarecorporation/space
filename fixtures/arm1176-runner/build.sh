@@ -9,6 +9,7 @@ build=$(mktemp -d "$out/build.XXXXXX")
 trap 'rm -rf -- "$build"' EXIT
 git -C "$src" archive "$pin" LICENSE core/include core/src/mmu.c core/src/arm/{arm_interp,vfp}.c | tar -x -C "$build"
 export TMPDIR=$build
+python3 "$here/export-strikes.py" "$here/../../components/font.in" > "$build/strikes.inc"
 for name in memset msg-send host-page-size geometry putchar; do
     unit="$here/$name.S"
     if [[ $name == msg-send ]]; then unit="$here/../../services/darwin-armv6-msgsend.S"; fi
