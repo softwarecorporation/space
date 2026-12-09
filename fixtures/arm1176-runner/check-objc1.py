@@ -102,7 +102,7 @@ for name, payload, expected in cases:
 (resources/'Sudoku').write_bytes(release)
 bundle_pack.extend(['--bundle-resource','Sudoku'])
 commands.append(('darwinrun check --inspect-objc1 '+guest_dir+'Sudoku',
-                 'ARM ObjC1 unsupported ivar SudokuController.board type ^^i\n'+refusal))
+                 'ARM ObjC1 unresolved class reference UIHardware\n'+refusal))
 run(*bundle_pack)
 boot(out/'controls.bin', commands, out/'controls.log')
 
@@ -234,7 +234,12 @@ for group,tests in [('protocol',[
         ('prefix',[(0x62a4,0)],refusal), ('rect-unaligned',[(0x62a4,5)],refusal),
         ('rect-past',[(0x663c,19)],refusal), ('int-overlap',[(0x62b0,16)],refusal),
         ('int-unaligned',[(0x62b0,21)],refusal), ('byte-overlap',[(0x62bc,23)],refusal),
-        ('byte-past',[(0x62bc,28)],refusal), ('byte-unaligned',[(0x62bc,25)],inspected)])]:
+        ('byte-past',[(0x62bc,28)],refusal), ('byte-unaligned',[(0x62bc,25)],inspected)]),
+        ('pointer-layout',[
+        ('char-pointer',[(0x4aa0,int.from_bytes(b'^^c\0','little'))],inspected),
+        ('short-pointer',[(0x4aa0,int.from_bytes(b'^^c\0','little')),(0x62bc,22)],refusal),
+        ('missing-pointee',[(0x4aa0,int.from_bytes(b'^^\0\0','little'))],
+         'ARM ObjC1 unsupported ivar ZBCell._number type ^^\n'+refusal)])]:
     bundle_pack=[*pack,group+'.bin',f'20:{bundle}',lib]
     commands=[]
     for name,writes,expected in tests:

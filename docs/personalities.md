@@ -1619,7 +1619,8 @@ executes Sudoku's original `bounds` method on two detached views with different
 frames. Their subclass fields remain at offsets 28 and 32. The release's
 `__cat_inst_meth` section at `0x8698` contains `NSCoding` protocol method
 descriptions, not category implementations. Inspection validates those records
-and stops at the `^^i` type of `SudokuController.board`. Execution does not
+and the pointer slot for `SudokuController.board`, then stops at the unresolved
+`UIHardware` class reference. Execution does not
 register protocols; ordinary launch still refuses `_UIApplicationMain` before
 entry. A separate [protocol-free cell client](../fixtures/arm1176-runner/cell-client.c)
 executes five original accessors on two receivers, including the `CGRect`

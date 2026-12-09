@@ -79,6 +79,11 @@ static int adoption(const struct view *v, const struct row *rows, unsigned first
 }
 
 static unsigned ivar_width(const char *type) {
+    if (*type=='^') {
+        /* Only the pointer occupies instance storage, regardless of depth. */
+        do { ++type; } while (*type=='^');
+        return (!strcmp(type,"i") || !strcmp(type,"c")) ? 4 : 0;
+    }
     if (!strcmp(type,"i")) return 4;
     if (!strcmp(type,"c")) return 1;
     if (!strcmp(type,"{CGRect=\"origin\"{CGPoint=\"x\"f\"y\"f}\"size\"{CGSize=\"width\"f\"height\"f}}")) return 16;

@@ -72,7 +72,7 @@ The five release modules define four classes and **zero categories**. `ZBCell` a
 
 The [iPhone SDK client](cell-client.c) uses a separate, explicitly protocol-free [fixture](cell-client.S) with the release's `ZBCell` ivar list and five original accessors. It exits 104 after reading `CGRect` at byte 4, checking the integer at 20 and byte at 24 on distinct receivers, and verifying that the byte store preserves adjacent padding. The reader admits only the exact field-labeled 16-byte ARM `CGRect` encoding, `i`, and `c` in addition to object fields. The same client with the original adoption records passes inspection but cannot enter. Neither test invokes a coder.
 
-Inspection of the **unchanged** image now stops at `SudokuController.board`, whose `^^i` pointer-to-pointer encoding is unsupported. Ordinary launch still resolves only **21/108** references and refuses entry at `_UIApplicationMain` (`0x5db4`). Inspection does not bind or run the image.
+For an ivar pointing to `int` or `char`, any level of indirection occupies one aligned four-byte slot. Inspection never follows that pointer. In the **unchanged** image, `SudokuController.board` (`^^i`) passes the layout check; the first unresolved class reference is now `UIHardware`. Ordinary launch still resolves only **21/108** references and refuses entry at `_UIApplicationMain` (`0x5db4`). Inspection does not bind or run the image.
 
 ### Mach initialization: activation rights and page geometry
 

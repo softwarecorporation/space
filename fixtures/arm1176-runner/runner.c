@@ -249,6 +249,10 @@ static int connect_classes(const struct arm_image *plan, int classes, enum arm_o
         char line[576];
         __builtin___sprintf_chk(line,0,sizeof line,"ARM ObjC1 class %s requires superclass %s",links->owner,links->missing);
         puts(line);
+    } else if (links->missing) {
+        char line[320];
+        __builtin___sprintf_chk(line,0,sizeof line,"ARM ObjC1 unresolved class reference %s",links->missing);
+        puts(line);
     } else if (links->ivar) {
         char line[832];
         __builtin___sprintf_chk(line,0,sizeof line,"ARM ObjC1 unsupported ivar %s.%s type %s",links->owner,links->ivar,links->ivar_type);
