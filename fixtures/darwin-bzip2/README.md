@@ -104,3 +104,19 @@ For a guest run, select this executable and package `--bundle-resource Valid.bz2
 --bundle-resource Worker.bz2`. On macOS, run `worker-bzip2.macho "$d/Valid.bz2"
 "$d/Worker.bz2"` directly. Success prints `bzip2 worker readers: PASS` and
 exits 0; supplying `Valid.bz2` twice must exit nonzero without printing.
+
+## Compressed XML on a Foundation worker
+
+`xml-bzip2.macho` uses the same three libbz2 imports as Sparkle. Main reads
+`Main.xml.bz2` and a dispatch worker reads `Worker.xml.bz2`. Both streams
+must produce their first four bytes before either reads to `BZ_STREAM_END`.
+Each closes its own stream and file and passes its decoded bytes to
+`NSXMLDocument`. Both documents must be live when the XPath queries start.
+Main expects `/feed/main` and the worker expects `/feed/worker`.
+
+Append `xml` to the rebuild command above to build both clients with an SDK
+that includes Foundation and libobjc. With Expat and bzip2
+configured, the foreign syscall gate runs the XML client with both resources,
+then passes `Main.xml.bz2` twice (exit 4: no worker node), then repeats the
+successful launch. An unmarked bzip2 provider refuses the worker before entry.
+The test uses only packaged files; it does not download or install an update.

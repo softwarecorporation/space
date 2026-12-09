@@ -1237,6 +1237,18 @@ if [[ -n ${BZIP2_DIR:-} ]]; then
     --bundle-resource Valid.bz2 --bundle-resource Worker.bz2
   sed -n '/^space> darwinrun bz /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
     "space> $bz_cmd" 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+  if [[ -n ${EXPAT_DIR:-} ]]; then
+    cp "$SPACE_DIR/fixtures/darwin-bzip2/xml-bzip2.macho" "$bundle/Contents/MacOS/Reader"
+    cmd="darwinrun xml $resources/Main.xml.bz2 $resources/Worker.xml.bz2"
+    wrong="darwinrun xml $resources/Main.xml.bz2 $resources/Main.xml.bz2"
+    xml_bz=("$libsystem" "$xml_foundation" "$xml_objc" "$xml_parser" --bundle-resource Main.xml.bz2 --bundle-resource Worker.xml.bz2)
+    run_linked xml-bzip2 "$bundle" "$cmd\n$wrong\n$cmd\n" "${xml_bz[@]}" "36:$BUILD_DIR/bzip2.bin"
+    ok=("space> $cmd" 'XML worker and main: bzip2 streams to distinct XPath results: PASS' 'darwin: process exit 0')
+    sed -n '/^space> darwinrun xml /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+      "${ok[@]}" "space> $wrong" 'darwin: process exit 4' "${ok[@]}" 'space> halt')
+    run_linked xml-bzip2-legacy "$bundle" "$cmd\n" "${xml_bz[@]}" "36:$BUILD_DIR/bzip2-main-only.bin"
+    sed -n '/^space> darwinrun xml /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "space> $cmd" "$worker_denied" 'space> halt')
+  fi
 else
   echo 'SKIP: bzip2 execution (set BZIP2_DIR to its source checkout); missing-provider refusal tested'
 fi

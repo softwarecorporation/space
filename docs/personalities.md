@@ -1046,6 +1046,11 @@ its `SUM1` worker header. An [SDK guest](../fixtures/darwin-foundation-worker/)
 holds two partial hashes live and checks CRC32, Adler32 and SHA-1 for the two
 element names returned by XPath. The plain Foundation graph remains unchanged.
 
+With the `BZR1` bzip2 provider, an [SDK guest](../fixtures/darwin-bzip2/README.md#compressed-xml-on-a-foundation-worker)
+holds two compressed input streams open on main and a worker. Each parses its
+own decoded XML and checks a different XPath result. An older bzip2 provider
+still refuses the worker before entry. This supplies no updater or UI service.
+
 With `SCW1` Security and worker-capable CoreFoundation, [another SDK guest](../fixtures/darwin-security/)
 shares a SHA-1 transform between main and the worker. Only one execution
 returns a digest; neither context obtains admin rights or a privileged pipe.

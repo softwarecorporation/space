@@ -15,6 +15,10 @@
 #ifdef XML_AX
 #include <ApplicationServices/ApplicationServices.h>
 #endif
+#ifdef XML_BZIP2
+#include <bzlib.h>
+static const char *paths[2];
+#endif
 
 static atomic_uint ready, parsed;
 static atomic_bool finished;
@@ -90,8 +94,24 @@ static void require_error(const char *xml) {
 
 static void check_document(int worker) {
     NSError *error = nil;
+#ifdef XML_BZIP2
+    char xml[64];
+    int status;
+    FILE *f = fopen(paths[worker], "rb");
+    if (!f) exit(11);
+    BZFILE *stream = BZ2_bzReadOpen(&status, f, 0, worker, NULL, 0);
+    if (!stream || status != BZ_OK || BZ2_bzRead(&status, stream, xml, 4) != 4 || status != BZ_OK) exit(12);
+    meet(&ready); // Both independent decoders have produced their first four bytes.
+    int n = BZ2_bzRead(&status, stream, xml + 4, sizeof xml - 5);
+    if (status != BZ_STREAM_END || n <= 0 || n > (int)sizeof xml - 5) exit(13);
+    xml[4 + n] = 0;
+    BZ2_bzReadClose(&status, stream);
+    if (status != BZ_OK || fclose(f)) exit(14);
+    NSXMLDocument *doc = parse(xml, &error);
+#else
     meet(&ready);
     NSXMLDocument *doc = parse(worker ? "<feed><worker/></feed>" : "<feed><main/></feed>", &error);
+#endif
     if (!doc) exit(3);
     meet(&parsed);  // Both documents are live when either context starts querying.
     NSString *xpath = [NSString stringWithUTF8String:worker ? "/feed/worker" : "/feed/main"];
@@ -109,8 +129,14 @@ static void check_document(int worker) {
 }
 
 int main(int argc, char **argv) {
+#ifdef XML_BZIP2
+    if (argc != 3) return 64;
+    paths[0] = argv[1]; paths[1] = argv[2];
+    int space = 0;
+#else
     int space = argc == 2 && !strcmp(argv[1], "--space");
     if (argc != 1 && !space) return 64;
+#endif
 #ifdef XML_AX
     require_untrusted = space;
 #endif
@@ -130,6 +156,8 @@ int main(int argc, char **argv) {
     return puts("XML worker and main: XPath + CRC32 + Adler32 + SHA-1: PASS") < 0 ? 7 : 0;
 #elif defined(XML_AX)
     return puts("XML worker and main: XPath + AXValue + CGRectIntersection: PASS") < 0 ? 7 : 0;
+#elif defined(XML_BZIP2)
+    return puts("XML worker and main: bzip2 streams to distinct XPath results: PASS") < 0 ? 7 : 0;
 #else
     return puts("XML worker and main selected distinct elements; malformed input returned NSError") < 0 ? 7 : 0;
 #endif

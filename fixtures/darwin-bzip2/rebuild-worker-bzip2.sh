@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-sdk=${1:?usage: bash rebuild-worker-bzip2.sh /path/to/MacOSX10.12.sdk output-directory}
+sdk=${1:?usage: bash rebuild-worker-bzip2.sh /path/to/MacOSX10.12.sdk output-directory [xml]}
 out=${2:?missing output-directory}
 here=$(dirname "$(realpath "$0")")
 mkdir -p "$out"
@@ -17,3 +17,11 @@ clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" "${includes[@]}" \
 ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
     "$out/worker-bzip2.o" -lSystem -lbz2 -o "$out/worker-bzip2.macho"
 cmp "$out/worker-bzip2.macho" "$here/worker-bzip2.macho"
+
+[[ ${3:-} == xml ]] || exit 0
+clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" "${includes[@]}" -DXML_BZIP2 \
+    -fblocks -fno-objc-arc -fno-objc-exceptions -fno-objc-convert-messages-to-runtime-calls \
+    -fno-stack-protector -Os -Wall -Wextra -Werror -c "$here/../darwin-foundation-worker/xml-worker.m" -o "$out/xml-bzip2.o"
+ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
+    "$out/xml-bzip2.o" -lobjc -framework Foundation -lSystem -lbz2 -o "$out/xml-bzip2.macho"
+cmp "$out/xml-bzip2.macho" "$here/xml-bzip2.macho"
