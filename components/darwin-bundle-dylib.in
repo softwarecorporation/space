@@ -1,6 +1,6 @@
 package space.kernel
 
-// The bundled image owns its ordinal namespace. __LINKEDIT stays loader-only.
+// The bundled image owns its ordinal namespace. Its final __LINKEDIT is read-only.
 const DARWIN-DYLIB-VA = 0x51000000
 const DARWIN-DYLIB-LIMIT = 524288
 var darwin-dylib-ordinal: Int = 0
@@ -240,7 +240,8 @@ fn darwin-dylib-inspect(port: Int, record: Int, request: Int) -> Int {
       if sections > 255 { return 0 }
       let va = load64(p + 24)
       let vm = load64(p + 32)
-      if segment != 16 && (va > DARWIN-DYLIB-LIMIT - vm || vm != load64(p + 48) || va != load64(p + 40) || (vm & 4095) != 0) { return 0 }
+      if va > DARWIN-DYLIB-LIMIT - vm { return 0 }
+      if segment != 16 && (vm != load64(p + 48) || va != load64(p + 40) || (vm & 4095) != 0) { return 0 }
       if segment == 2 {
         text = p + 72
         if darwin-li-name(text, 16, "__text") == 0 || load32(text + 64) != 0x80000400 { return 0 }

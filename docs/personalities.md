@@ -75,8 +75,9 @@ literals to CoreFoundation. The same client prints `4f50454e` (`OPEN`) and
 Before returning either value, the framework checks `object_getClass` on
 its literal, looks up `NSObject` using a name in framework text and sends
 `length` to that literal. The previous runtime exited 127 on both ordinary
-launches. A lookup using a name address in the framework's unmapped
-`__LINKEDIT` still exits 127; the next ordinary launch succeeds. Omitting
+launches. The framework can now read its own symbol table from `__LINKEDIT`.
+Using that segment as an Objective-C name source still exits 127;
+the next ordinary launch succeeds. Omitting
 CoreFoundation refuses launch. The `RectCheck.static-class` variant defines
 a hidden class, `RectFingerprint`, with no class export. Guest libobjc finds
 it in the framework's class list, returns nil for a missing class, and calls

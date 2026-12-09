@@ -846,7 +846,7 @@ image_span:
     jz .advance
     test ebx,ebx
     jz .range
-    cmp dword [r11+60],1        ; dylib LINKEDIT is not mapped (DATA_CONST starts at 3)
+    cmp dword [r11+60],1        ; LINKEDIT is not ObjC metadata (DATA_CONST starts at 3)
     je .advance
 .range:
     mov rcx,[r11+24]            ; vmaddr

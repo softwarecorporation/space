@@ -96,7 +96,7 @@ fn darwin-fixup-import-index(seen: Int, imports: Int, key: Int, name: Int, len: 
 
 fn darwin-fixup-contains(plan: Int, va: Int, exclude-linkedit: Int) -> Int {
   let i = 0
-  // Dylib LINKEDIT is loader metadata, not part of the guest mapping.
+  // Readable dylib LINKEDIT metadata is still not a relocation target.
   while i < load64(plan) - exclude-linkedit {
     let r = plan + 32 + i * 32
     if va >= load64(r) && va < load64(r) + load64(r + 8) { return 1 }

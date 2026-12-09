@@ -484,7 +484,9 @@ not change its segment's permissions. Nonlazy pointers must be zero in the
 file and resolve to their declared provider; an absolute null marker has no
 import and must remain zero. Both segments use private frames copied and
 bound on each launch and freed on refusal or exit. The final `__LINKEDIT`
-segment is loader-only. Neither the original file nor the provider is patched,
+segment maps RO/NX in private frames. Only its declared file bytes are copied;
+the final page is zero-padded. It cannot be a relocation target.
+Neither the original file nor the provider is patched,
 and loading the library adds no grants or global exports.
 
 For static x86_64 Objective-C classes the dylib's `__DATA` may also hold
@@ -550,8 +552,8 @@ and name reads. Guest libSystem uses this same field for unwind lookup and
 add-image callbacks. The executable has slide zero; the bundled dylib's
 preferred `__TEXT` address is zero, so its slide equals its mapped header
 address. The provider bitmap does not describe additional Mach-O images.
-The dylib's `__LINKEDIT` is not readable and `__DATA_CONST`
-with `SG_READ_ONLY` has no final write permission. No loader pointer, new
+The dylib can read its own symbol and indirect-symbol tables in `__LINKEDIT`.
+Neither that segment nor `__DATA_CONST` with `SG_READ_ONLY` has final write permission. No loader pointer, new
 mapping or authority is conveyed by this field.
 Indices 0–12, except index 7, use `0x50000000 + index * 4096`: bits 0–4
 correspond to kinds 21, 22, 23, 24, 27; bit 6 selects kind 28. Bit 7 selects

@@ -244,9 +244,10 @@ the four rebased backing bytes as hex, not a hardcoded success marker.
 
 Run `KERNEL_BIN=/path/to/kernel.bin bash scripts/check-foreign-syscalls.sh`.
 The default and `Guest` launches must print `4f50454e` and `444f4e45`, both
-with exit 0. Between them, `darwinrun probe linkedit` walks the framework's
-own Mach header and passes the slid `__LINKEDIT` start (`header + 0x3000`)
-to `objc_lookUpClass`. That segment is not mapped into the guest. The provider
+with exit 0. Between them, `darwinrun probe symbols` reads the framework's
+own symbol and string tables and prints `4c494e4b` after finding its defined
+`_rect_checksum`. `darwinrun probe linkedit` passes the same segment's start
+to `objc_lookUpClass`. Linker metadata is readable but cannot supply an Objective-C name. The provider
 must exit 127 without output or a CPU fault; a returned lookup gives exit 2
 instead. A separate boot omits only CoreFoundation: it must name the missing
 provider before app entry.

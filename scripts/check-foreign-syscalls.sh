@@ -233,10 +233,11 @@ cp "${rect%/*}/RectCheck.__const" "$rect_lib"
 check_rect bundled-const-rebase "$rect_prot"
 echo 'PASS: both FNV parameters read through rebased __DATA,__const pointers on two launches'
 cp "${rect%/*}/RectCheck.__cfstring" "$rect_lib"
-run_linked bundled-cfstring "$rect_prot" 'darwinrun probe\ndarwinrun probe linkedit\ndarwinrun probe Guest\n' \
+run_linked bundled-cfstring "$rect_prot" 'darwinrun probe\ndarwinrun probe symbols\ndarwinrun probe linkedit\ndarwinrun probe Guest\n' \
   "$libsystem" "24:$BUILD_DIR/libobjc.bin" "29:$BUILD_DIR/corefoundation.bin"
 sed -n '/^space> darwinrun probe$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'space> darwinrun probe' 4f50454e 'darwin: process exit 0' \
+  'space> darwinrun probe symbols' 4c494e4b 'darwin: process exit 0' \
   'space> darwinrun probe linkedit' 'darwin: process exit 127' \
   'space> darwinrun probe Guest' 444f4e45 'darwin: process exit 0' 'space> halt')
 run_linked bundled-cfstring-no-class "$rect_prot" 'darwinrun probe\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
