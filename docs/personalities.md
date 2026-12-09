@@ -1762,7 +1762,7 @@ Sudoku` selects the unchanged release, finds entry `0x2310`, six segments, ten
 dylibs, 56 imports, 72 indirect references and 36 relocations. The first stub,
 `___keymgr_dwarf2_register_sections`, now binds to the guest's single-image
 registry. Normal `exit` runs the activation's `atexit` handlers in reverse
-registration order; `_exit` skips them. Sixty-nine of 108 references resolve,
+registration order; `_exit` skips them. Seventy of 108 references resolve,
 including the stub and slot for `putchar`, the four Objective-C send variants
 and the `CGRectContainsPoint` hit test. The translated `putchar` writes one
 byte through the activation's stdout. Neither output nor hit testing grants
@@ -1777,7 +1777,9 @@ executed. ARM `perror` passes the checked prefix and ARM errno to Space's linked
 Darwin diagnostics. Denying the serial grant produces no diagnostic and sets
 ARM errno to `EACCES`. A [guest formatter](../fixtures/arm1176-runner/printf.c)
 reads word-sized Darwin variadic arguments and writes through the same checked
-stdout as `putchar`. The first unresolved reference is the non-lazy libSystem
+stdout as `putchar`. Its libSystem provider binds the non-lazy slot `0x60f8`
+to the read-only [ARM32 default rune locale](../fixtures/arm1176-runner/README.md#arm32-default-rune-locale),
+not the later x86_64 object. The first unresolved reference is the non-lazy libSystem
 slot `__cthread_init_routine` at `0x60ec`.
 The translator exits 2
 **without applying its relocations or starting the ARM application**. An

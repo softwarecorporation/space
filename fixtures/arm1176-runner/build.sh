@@ -9,6 +9,8 @@ build=$(mktemp -d "$out/build.XXXXXX")
 trap 'rm -rf -- "$build"' EXIT
 git -C "$src" archive "$pin" LICENSE core/include core/src/mmu.c core/src/arm/{arm_interp,vfp}.c | tar -x -C "$build"
 export TMPDIR=$build
+"${NASM:-nasm}" -DARMV6 -f bin "$here/../../services/darwin-rune-locale.asm" -o "$build/rune.bin"
+xxd -i < "$build/rune.bin" > "$build/rune.inc"
 python3 "$here/export-strikes.py" "$here/../../components/font.in" > "$build/strikes.inc"
 for name in memset msg-send host-page-size geometry putchar atoi perror; do
     unit="$here/$name.S"

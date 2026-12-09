@@ -1,6 +1,8 @@
 ; x86_64 macOS 10.12 runetype.h layout. Values derived from Apple's
 ; Libc-1158.1.2, locale/FreeBSD/table.c (_DefaultRuneLocale, not _DefaultRuneXLocale):
 ; https://github.com/apple-oss-distributions/Libc/blob/337e89574a59b5259d3c953a425bbd3bb2ffff04/locale/FreeBSD/table.c#L46-L249
+; ARMV6 emits the unpadded 32-bit Libc-391.5.22 object. Its three cached
+; arrays match byte for byte; its magic, pointer widths and tail differ.
 ;
 ; Copyright (c) 1993
 ;     The Regents of the University of California.  All rights reserved.
@@ -41,10 +43,18 @@ global _DefaultRuneLocale:data (_DefaultRuneLocale.end - _DefaultRuneLocale)
 %endif
 
 _DefaultRuneLocale:
+%ifdef ARMV6
+    db 'RuneMagi'
+%else
     db 'RuneMagA'
+%endif
     db 'NONE'
     times 32-4 db 0
+%ifdef ARMV6
+    dd 0, 0
+%else
     dq 0, 0                     ; __sgetrune and __sputrune: both NULL in the default table
+%endif
     dd 0xfffd                   ; __invalid_rune
 
 ; Darwin ctype.h flags; the low byte is the numeric value for hex digits.
@@ -104,10 +114,17 @@ print   equ 0x40000
     case_map 'A', 'Z', 'a'
     case_map 'a', 'z', 'A'
 
+%ifdef ARMV6
+    times 3 dd 0, 0             ; _RuneRange: count and pointer
+    dd 0, 0                     ; __variable, __variable_len (last field)
+%else
     dd 0                        ; LP64 padding before the extended ranges
     times 3 dq 0, 0             ; _RuneRange: count (plus padding) and pointer
     dq 0                        ; __variable
     dd 0, 0                     ; __variable_len, __ncharclasses
     dq 0                        ; __charclasses
+%endif
 _DefaultRuneLocale.end:
+%ifndef ARMV6
     times 4096-($-$$) db 0
+%endif

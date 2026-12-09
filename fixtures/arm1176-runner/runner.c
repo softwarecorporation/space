@@ -25,7 +25,7 @@
 enum { data_base = 0x100000, stack_base = 0x200000, page = arm_vm_page_size, max_regions = 16 };
 static arm_cpu_t cpu;
 static unsigned char image[65536], data[page], stack[page];
-static struct { uint32_t base, length, perm, offset; } regions[max_regions+17];
+static struct { uint32_t base, length, perm, offset; } regions[max_regions+18];
 static unsigned count, region_limit=max_regions;
 static int process_image;
 static int uikit_mapped;
@@ -163,7 +163,10 @@ static const unsigned char dispatch[] = {
 #include "uikit.inc"
 }, uikit_ro[] = {
 #include "uikit-ro.inc"
+}, rune_locale[] = {
+#include "rune.inc"
 };
+_Static_assert(sizeof rune_locale==3156, "Libc-391.5.22 ARM32 _RuneLocale");
 _Static_assert(sizeof foundation_code<=page && sizeof foundation_ro<=page, "ARM Foundation mapping bounds");
 _Static_assert(sizeof uikit_code<=2*page && sizeof uikit_ro<=page, "ARM UIKit mapping bounds");
 static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool};
@@ -179,7 +182,7 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 #define LIVE(name,fn) {libsystem, name, VA_live_##fn, rd|ex, 0, NULL}
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
-       stdio_open, stdio_read, stdio_close, malloc_fn, free_fn, perror_fn, printf_fn };
+       stdio_open, stdio_read, stdio_close, malloc_fn, free_fn, perror_fn, printf_fn, default_locale };
 enum { stdio_base=0x18a000, malloc_va=0x18b000, free_va=malloc_va+8 };
 enum { perror_va=0x18c000 };
 enum { dispatch_base = ARM_DISPATCH_CODE, output_base = ARM_PUTCHAR };
@@ -216,6 +219,7 @@ static const struct arm_export exports[] = {
     [free_fn] = {libsystem,"_free",free_va,rd|ex,sizeof syscall_stub,syscall_stub},
     [perror_fn] = {libsystem,"_perror",perror_va,rd|ex,sizeof perror_code,perror_code},
     [printf_fn] = {libsystem,"_printf",0x18d000,rd|ex,sizeof printf_code,printf_code},
+    [default_locale] = {libsystem,"__DefaultRuneLocale",0x18e000,rd,sizeof rune_locale,rune_locale},
     SEND(objc_msgSend), SEND(objc_msgSendSuper), SEND(objc_msgSend_stret), SEND(objc_msgSendSuper_stret),
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
     {coregraphics, "_CGRectContainsPoint", 0x186000, rd|ex, sizeof point_query, point_query},
@@ -623,6 +627,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     }
     if ((needed[app_main] || needed[app_cell]) && (!objc || classes!=2)) return 2;
     if (needed[gs_location]) ++region_limit; /* one checked GraphicsServices RX veneer */
+    if (needed[default_locale]) ++region_limit;
     if (needed[app_main]) {
         /* Lifecycle termination needs guest C exit, its state and raw exit.
          * Do not reserve a second slot for an explicitly imported raw exit. */

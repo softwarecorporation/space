@@ -88,6 +88,24 @@ def ordinary_launches(root, out, args, cases, common, boot):
     for arg in ('5 edge','x nil'):
         commands.append(('darwinrun atoi '+arg,header+'ARM memory denied\ndarwin: process exit 1'))
     check('ordinary-atoi',client,commands)
+    if args.iphone_sdk:
+        client = out/'rune.macho'
+        rune = client.read_bytes()
+        entry = 0x1000+28+struct.unpack_from('<I',rune,20)[0]
+        header = f'ARMv6 entry {entry:x} segments 4 dylibs 2 imports 2 indirect 2 relocations 1\n'
+        commands = [('darwinrun rune'+arg, header+f'ARM interpreted _exit\ndarwin: process exit {status}')
+                    for arg,status in [('',97),(' 7',7),(' Z',122)]]
+        check('ordinary-rune',client,commands + [('darwinrun rune '+arg,header+'ARM memory denied\ndarwin: process exit 1')
+              for arg in ('!w','!x','!b')] + commands[:1])
+        for name,off,word,detail in [
+                ('ordinal',8192+12+4,0x02000001,'1/3 references; first unsupported 2004 __DefaultRuneLocale from /usr/lib/libobjc.A.dylib'),
+                ('outside',4104,3156,'2/3 references; first unsupported 2008 __DefaultRuneLocale from /usr/lib/libSystem.B.dylib'),
+                ('lazy',rune.index(b'__nl_symbol_ptr')+56,7,'2/3 references; first unsupported 2004 __DefaultRuneLocale from /usr/lib/libSystem.B.dylib')]:
+            changed = bytearray(rune)
+            struct.pack_into('<I',changed,off,word)
+            bad = out/f'rune-{name}.macho'; bad.write_bytes(changed)
+            check('ordinary-rune-'+name,bad,[('darwinrun rune',header+'ARM resolved '+detail+
+                  '\nARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
     for label, _, expected in cases:
         if label == 'point-client':
             check('ordinary-point',out/'point.macho', [('darwinrun point',expected),
@@ -170,12 +188,13 @@ def main():
                                ('ordinal-client','super-stret',['-DORDINAL_CLIENT','-DSUPER_CLIENT','-DSTRET_CLIENT']),
                                *crt_clients,
                                ('point-client','point',[]),
+                               *([('rune-client','rune',[])] if args.iphone_sdk else []),
                                ('mach-page-client','mach-page',[]), ('mach-page-client','mach-hook',['-DREQUIRE_MACH_INIT']),
                                ('termination-client','termination',[]),
                                ('termination-client','termination-thumb',['-DTHUMB_CLIENT']),
                                ('live-client','live-frame',['-DEH_FRAME']), ('live-client','live-bare',[]),
                                ('live-client','live-remove',['-DREMOVE_HOOK'])]:
-        sdk = ['-DIPHONE_SDK','-isysroot',args.iphone_sdk.resolve()] if args.iphone_sdk and client in ('termination-client','mach-page-client','point-client') else []
+        sdk = ['-DIPHONE_SDK','-isysroot',args.iphone_sdk.resolve()] if args.iphone_sdk and client in ('termination-client','mach-page-client','point-client','rune-client') else []
         mode = '-mthumb' if '-DTHUMB_CLIENT' in flags else '-marm'
         obj = out/(exe+'.client.o')
         run('clang-19', '-target', 'armv6-apple-ios2.0', mode, '-O1', '-ffreestanding',
@@ -185,11 +204,13 @@ def main():
         if client == 'crt-common': wrapper = 'crt-common.S'
         if client == 'mach-page-client': wrapper = 'mach-page-client.S'
         if client == 'point-client': wrapper = 'point-client.S'
+        if client == 'rune-client': wrapper = 'rune-client.S'
         if client == 'termination-client':
             wrapper = 'termination-client.S'
             symbols = subprocess.check_output(['llvm-nm-19','--defined-only',obj], text=True)
             offsets = re.findall(r'^([0-9a-f]+) T _(\w+)$', symbols, re.M)
             (out/'termination-offsets.inc').write_text(''.join(f'.set off_{name},0x{addr}\n' for addr,name in offsets))
+        if client in ('termination-client','rune-client'):
             # No unlinked imports or fixups may be lost when copying Clang's text.
             listing = subprocess.check_output(['llvm-objdump-19','--macho','--reloc',obj], text=True)
             assert 'Relocation information' not in listing, listing
@@ -325,19 +346,19 @@ def main():
             for lo, hi in [(0,0x1c),(0x44,0x120),(0x180,0x194),(0x1bc,0x224)]:
                 assert crt[lo:hi] == release[0x1310+lo:0x1310+hi]
         cases.append(('Sudoku', release, 'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-                      'ARM resolved 69/108 references; first unsupported 60ec __cthread_init_routine from /usr/lib/libSystem.B.dylib\n'+unsupported))
+                      'ARM resolved 70/108 references; first unsupported 60ec __cthread_init_routine from /usr/lib/libSystem.B.dylib\n'+unsupported))
         wrong_gs=bytearray(release)
         assert wrong_gs[0x77b7]==6  # GraphicsServices ordinal of nlist 164
         wrong_gs[0x77b7]=3          # UIKit is not an alias for GraphicsServices
         cases.append(('misbound-gs',wrong_gs,'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-                      'ARM resolved 67/108 references; first unsupported 5eb4 _GSEventGetLocationInWindow from /System/Library/Frameworks/UIKit.framework/UIKit\n'+unsupported))
+                      'ARM resolved 68/108 references; first unsupported 5eb4 _GSEventGetLocationInWindow from /System/Library/Frameworks/UIKit.framework/UIKit\n'+unsupported))
         # Ask the first stub to import the release's other real nlists. The
         # reported install name must follow the ordinal, not the section or a
         # hardcoded list of UIKit/ObjC names.
         for label, index, first in [
-            ('gs-ordinal', 164, '69/108 references; first unsupported 60ec __cthread_init_routine from /usr/lib/libSystem.B.dylib'),
-            ('ui-ordinal', 165, '69/108 references; first unsupported 60ec __cthread_init_routine from /usr/lib/libSystem.B.dylib'),
-            ('objc-ordinal', 182, '69/108 references; first unsupported 60ec __cthread_init_routine from /usr/lib/libSystem.B.dylib'),
+            ('gs-ordinal', 164, '70/108 references; first unsupported 60ec __cthread_init_routine from /usr/lib/libSystem.B.dylib'),
+            ('ui-ordinal', 165, '70/108 references; first unsupported 60ec __cthread_init_routine from /usr/lib/libSystem.B.dylib'),
+            ('objc-ordinal', 182, '70/108 references; first unsupported 60ec __cthread_init_routine from /usr/lib/libSystem.B.dylib'),
         ]:
             changed = bytearray(release)
             struct.pack_into('<I', changed, 31452, index)
