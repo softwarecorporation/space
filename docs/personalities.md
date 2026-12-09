@@ -1048,6 +1048,12 @@ shares a SHA-1 transform between main and the worker. Only one execution
 returns a digest; neither context obtains admin rights or a privileged pipe.
 All 64 CF slots remain available after both release their objects.
 
+The [XML geometry client](../fixtures/darwin-foundation-worker/xml-worker.m)
+uses the two XPath results to build different rectangles. Main and the worker
+each read the other's `AXValue`, intersect it through ApplicationServices'
+CoreGraphics re-export, then release it. Neither context is trusted to control
+another application. Removing either provider's worker tag refuses the launch.
+
 A [bundled framework](../fixtures/darwin-bundle-import/) can submit the work
 and queue a completion on main under the same rule. Verified Spectacle 1.2
 still stops before entry: Sparkle requests `_dispatch_get_global_queue` in an

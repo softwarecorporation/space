@@ -5,7 +5,7 @@ out=${2:?missing output-directory}
 here=$(dirname "$(realpath "$0")")
 mkdir -p "$out"
 export TMPDIR="$(realpath "$out")"
-for variant in main worker retire weak-observer weak-runtime bundle-worker xml-worker xml-checksums-worker; do
+for variant in main worker retire weak-observer weak-runtime bundle-worker xml-worker xml-checksums-worker xml-ax-worker; do
     source=$variant; if [[ $variant == main || $variant == worker ]]; then source=readers; fi
     flag=0; if [[ $variant == worker ]]; then flag=1; fi
     defines=(-DWORKER=$flag)
@@ -13,6 +13,9 @@ for variant in main worker retire weak-observer weak-runtime bundle-worker xml-w
     case $variant in
         weak-runtime) libs=(-lobjc -lSystem);;
         bundle-worker|xml-worker|xml-checksums-worker) libs=(-lobjc -framework Foundation -lSystem);;
+        xml-ax-worker)
+            source=xml-worker; defines+=(-DXML_AX)
+            libs=(-no_implicit_dylibs -lobjc -framework CoreFoundation -framework Foundation -lSystem -framework ApplicationServices);;
     esac
     if [[ $variant == xml-checksums-worker ]]; then
         source=xml-worker; defines+=(-DXML_CHECKSUMS); libs+=(-lz.1)
@@ -24,11 +27,19 @@ for variant in main worker retire weak-observer weak-runtime bundle-worker xml-w
         "$out/$variant.o" "${libs[@]}" -o "$out/$variant.macho"
     cmp "$out/$variant.macho" "$here/$variant.macho"
 done
-for variant in bundle-worker xml-worker xml-checksums-worker; do
-    dylibs=(/usr/lib/libobjc.A.dylib /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation /usr/lib/libSystem.B.dylib)
+for variant in bundle-worker xml-worker xml-checksums-worker xml-ax-worker; do
+    dylibs=(/usr/lib/libobjc.A.dylib)
+    if [[ $variant == xml-ax-worker ]]; then dylibs+=(/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation); fi
+    dylibs+=(/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation /usr/lib/libSystem.B.dylib)
     if [[ $variant == xml-checksums-worker ]]; then dylibs+=(/usr/lib/libz.1.dylib); fi
+    if [[ $variant == xml-ax-worker ]]; then dylibs+=(/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices); fi
     llvm-objdump-19 --macho --dylibs-used "$out/$variant.macho" | awk 'NR > 1 {print $1}' | cmp - <(printf '%s\n' "${dylibs[@]}")
 done
 llvm-objdump-19 --macho --bind --lazy-bind "$out/xml-checksums-worker.macho" |
     awk '$NF ~ /^(_CC_|_crc32$|_adler32$)/ {print $(NF-1), $NF}' | LC_ALL=C sort |
     cmp - <(printf '%s\n' 'libSystem _CC_SHA1_Final' 'libSystem _CC_SHA1_Init' 'libSystem _CC_SHA1_Update' 'libz _adler32' 'libz _crc32')
+llvm-objdump-19 --macho --bind --lazy-bind "$out/xml-ax-worker.macho" |
+    awk '$NF ~ /^(_AX|_CF|_CG)/ {print $(NF-1), $NF}' | LC_ALL=C sort |
+    cmp - <(printf '%s\n' 'ApplicationServices _AXIsProcessTrustedWithOptions' 'ApplicationServices _AXValueCreate' \
+        'ApplicationServices _AXValueGetTypeID' 'ApplicationServices _AXValueGetValue' 'ApplicationServices _CGRectIntersection' \
+        'CoreFoundation _CFGetTypeID' 'CoreFoundation _CFRelease')

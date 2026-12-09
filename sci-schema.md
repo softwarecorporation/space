@@ -236,8 +236,11 @@ with `QCW1` at offset 4092, the sized `CFR2` CoreFoundation (29) image with
 with `SUM1` at offset 4092. Security (39) may join this graph with `SCW1`
 at offset 4092 and its full RX byte length at offset 4088 (at least two pages).
 Its existing dependencies bring in CoreFoundation, Foundation and libobjc.
-Each mapped provider must independently qualify,
-including CommonCrypto when implicitly mapped as a libSystem re-export.
+ApplicationServices (28) and CoreGraphics (22) may join the XML graph with
+`AXW1` and `CGV1` respectively at offset 4092. Both operate on process-local
+values; this grants no accessibility or window access. Each mapped provider
+must independently qualify, including CoreGraphics or CommonCrypto when
+mapped only as a re-export.
 CoreFoundation also requires `PRV1` libobjc for context-owned defaults returns. These revisions
 add no writable pages. Without `FXW1`, an `XFD2` image remains single-context.
 

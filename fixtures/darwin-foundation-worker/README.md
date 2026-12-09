@@ -78,6 +78,38 @@ XML check. Run with a timeout: an inline or unserviced queue cannot pass.
 XML worker and main: XPath + CRC32 + Adler32 + SHA-1: PASS
 ```
 
+### XML, AXValue and CoreGraphics geometry in one worker client
+
+`xml-ax-worker.macho` builds [xml-worker.m](xml-worker.m) with `XML_AX` and
+the macOS 10.12 SDK's ApplicationServices umbrella header. Each lane sets a
+rectangle's width from its selected node's name length and boxes it with
+`AXValueCreate`. Neither lane reads until both immutable values exist. Each
+then takes ownership of the other lane's Create reference, checks its nonzero
+AX type ID with `CFGetTypeID`, unboxes it with `AXValueGetValue`, and checks
+all four components before releasing it with `CFRelease`.
+
+| XPath result | Boxed `(x, y, width, height)` | Expected `CGRectIntersection` with `(0, 0, 9, 12)` |
+| --- | --- | --- |
+| `main` (read by worker) | `(-2, 5, 4, 11)` | `(0, 5, 2, 7)` |
+| `worker` (read by main) | `(5, -3, 6, 9)` | `(5, 0, 4, 6)` |
+
+With `--space`, both lanes require `AXIsProcessTrustedWithOptions(NULL)` to
+return false; without that flag, the client makes no assertion about a host's
+accessibility permissions. The XML identity, XPath and malformed-input checks
+still apply. Expected stdout on success (exit 0):
+
+```text
+XML worker and main: XPath + AXValue + CGRectIntersection: PASS
+```
+
+The five load commands are libobjc, CoreFoundation, Foundation, libSystem
+and ApplicationServices, in that order. CoreFoundation supplies `CFGetTypeID`
+and `CFRelease`; ApplicationServices supplies `AXValueCreate`, `AXValueGetTypeID`,
+`AXValueGetValue`, `AXIsProcessTrustedWithOptions` and the re-exported
+`CGRectIntersection`. Linking with `-no_implicit_dylibs` keeps CoreGraphics
+out of the client's load commands and ordinals. This is a build-time import
+check; worker admission and execution require the separate Space boot gate.
+
 ## Other SDK clients
 
 `main.macho` and `worker.macho` are macOS 10.12 SDK builds of [readers.m](readers.m).
@@ -121,9 +153,9 @@ dictionary release the value, its `dealloc` must have run exactly once.
   `Counted observer main/worker handoff: PASS` and exits 0. This Space-only
   ABI probe is not an application API or a Foundation worker test.
 
-`bash rebuild.sh /path/to/MacOSX10.12.sdk output-dir` verifies all eight Mach-Os
+`bash rebuild.sh /path/to/MacOSX10.12.sdk output-dir` verifies all nine Mach-Os
 byte for byte with Clang/LLD 19. It checks the bundle and XML workers' load
-commands and the library ordinals of the checksum functions.
+commands and the library ordinals of the checksum, AX, CF and geometry functions.
 The dictionary and observer clients use CoreFoundation (29) in addition to
 libSystem, Foundation and libobjc. The XML variant uses `foundation-xml.bin`
 for record 23 with `43:xml.bin`.

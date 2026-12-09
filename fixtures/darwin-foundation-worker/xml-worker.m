@@ -12,6 +12,9 @@
 #include <CommonCrypto/CommonDigest.h>
 #include <zlib.h>
 #endif
+#ifdef XML_AX
+#include <ApplicationServices/ApplicationServices.h>
+#endif
 
 static atomic_uint ready, parsed;
 static atomic_bool finished;
@@ -20,6 +23,34 @@ static void meet(atomic_uint *phase) {
     atomic_fetch_add(phase, 1);
     while (atomic_load(phase) != 2) {}
 }
+
+#ifdef XML_AX
+static AXValueRef values[2];
+static atomic_uint boxed;
+static int require_untrusted;
+
+static int components(CGRect r, CGFloat x, CGFloat y, CGFloat w, CGFloat h) {
+    return r.origin.x == x && r.origin.y == y && r.size.width == w && r.size.height == h;
+}
+
+static void check_rect(int worker, NSUInteger name_length) {
+    CGRect input = CGRectMake(worker ? 5 : -2, worker ? -3 : 5, name_length, worker ? 9 : 11);
+    values[worker] = AXValueCreate(kAXValueTypeCGRect, &input);
+    meet(&boxed); // Both Create references are live; each now belongs to the opposite lane.
+    AXValueRef peer = values[!worker];
+    CGRect rect;
+    CFTypeID type = AXValueGetTypeID();
+    int ok = peer && type && CFGetTypeID(peer) == type && AXValueGetValue(peer, kAXValueTypeCGRect, &rect);
+    if (ok) {
+        CGRect clip = CGRectIntersection(rect, CGRectMake(0, 0, 9, 12));
+        ok = worker ? components(rect, -2, 5, 4, 11) && components(clip, 0, 5, 2, 7)
+                    : components(rect, 5, -3, 6, 9) && components(clip, 5, 0, 4, 6);
+    }
+    if (peer) CFRelease(peer);
+    if (!ok) exit(8);
+    if (require_untrusted && AXIsProcessTrustedWithOptions(NULL)) exit(9);
+}
+#endif
 
 #ifdef XML_CHECKSUMS
 static atomic_uint hashed_prefix;
@@ -71,6 +102,8 @@ static void check_document(int worker) {
     if (!name || strcmp(name, worker ? "worker" : "main")) exit(5);
 #ifdef XML_CHECKSUMS
     check_sums(name, worker);
+#elif defined(XML_AX)
+    check_rect(worker, node.name.length);
 #endif
     [doc release];
 }
@@ -78,6 +111,9 @@ static void check_document(int worker) {
 int main(int argc, char **argv) {
     int space = argc == 2 && !strcmp(argv[1], "--space");
     if (argc != 1 && !space) return 64;
+#ifdef XML_AX
+    require_untrusted = space;
+#endif
     NSThread *main_thread = [NSThread currentThread];
     if (!main_thread || !main_thread.isMainThread || main_thread != [NSThread mainThread]) return 1;
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
@@ -92,6 +128,8 @@ int main(int argc, char **argv) {
     while (!atomic_load(&finished)) {}
 #ifdef XML_CHECKSUMS
     return puts("XML worker and main: XPath + CRC32 + Adler32 + SHA-1: PASS") < 0 ? 7 : 0;
+#elif defined(XML_AX)
+    return puts("XML worker and main: XPath + AXValue + CGRectIntersection: PASS") < 0 ? 7 : 0;
 #else
     return puts("XML worker and main selected distinct elements; malformed input returned NSError") < 0 ? 7 : 0;
 #endif

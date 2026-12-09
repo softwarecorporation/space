@@ -151,6 +151,7 @@ fn darwin-worker-compatible() -> Bool {
       let required = 1 | (1 << DARWIN-FOUNDATION) | (1 << DARWIN-LIBOBJC)
       if memcmp(page + 1972, "FXW1", 4) == 0 {
         let optional = (1 << DARWIN-COREFOUNDATION) | (1 << DARWIN-QUARTZCORE) | (1 << DARWIN-ZLIB) | (1 << DARWIN-COMMONCRYPTO) | (1 << DARWIN-SECURITY)
+        optional = optional | (1 << DARWIN-APPLICATIONSERVICES) | (1 << DARWIN-COREGRAPHICS)
         required = required | (1 << DARWIN-XML) | (rx & optional)
       }
       else if memcmp(page + 988, "FWP1", 4) != 0 { return false }

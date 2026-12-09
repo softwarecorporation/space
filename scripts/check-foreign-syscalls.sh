@@ -1564,7 +1564,20 @@ for legacy in ax graphics; do
   run_linked "ax-worker-old-$legacy" "$axworker" 'darwinrun ax\n' "$libsystem" "${providers[@]}"
   sed -n '/^space> darwinrun ax$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
     'space> darwinrun ax' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+  if [[ -n ${EXPAT_DIR:-} ]]; then
+    run_linked "xml-ax-old-$legacy" "$readers/xml-ax-worker.macho" 'darwinrun xml --space\n' \
+      "${xml_records[@]}" "$xml_parser" "${providers[@]}"
+    sed -n '/^space> darwinrun xml --space$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+      'space> darwinrun xml --space' "$worker_denied" 'space> halt')
+  fi
 done
+if [[ -n ${EXPAT_DIR:-} ]]; then
+  run_linked xml-ax-worker "$readers/xml-ax-worker.macho" 'darwinrun xml --space\n' \
+    "${xml_records[@]}" "$xml_parser" "28:$BUILD_DIR/applicationservices.bin" "22:$BUILD_DIR/coregraphics.bin"
+  sed -n '/^space> darwinrun xml --space$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun xml --space' 'XML worker and main: XPath + AXValue + CGRectIntersection: PASS' \
+    'darwin: process exit 0' 'space> halt')
+fi
 run_linked ax-worker "$axworker" 'darwinrun ax\ndarwinrun ax\n' "$libsystem" "28:$BUILD_DIR/applicationservices.bin" "22:$BUILD_DIR/coregraphics.bin"
 sed -n '/^space> darwinrun ax$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
   for _ in 1 2; do printf '%s\n' 'space> darwinrun ax' 'AXValue worker: PASS' 'darwin: process exit 0'; done
