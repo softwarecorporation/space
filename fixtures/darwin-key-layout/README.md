@@ -1,4 +1,4 @@
-# Display a key from caller-supplied layout data
+# Display a key from the guest or a caller-supplied layout
 
 [Spectacle's shortcut translator](https://github.com/eczarny/spectacle/blob/eacf5bb6499257c83e03f51660f38106af8ee914/Spectacle/Sources/SpectacleShortcutTranslations.m#L45-L85)
 passes a `UCKeyboardLayout` from a TIS input source to `UCKeyTranslate`. It asks
@@ -26,11 +26,32 @@ map in [`components/input.in`](../../components/input.in) uses US QWERTY and
 US punctuation. Darwin describes that fixed guest profile with the SDK's
 `gestaltThirdPartyANSIKbd` (40), not the `kKeyboardANSI` four-character code
 or the model of a physical keyboard. This query neither reads a device nor
-changes seat authority. It does not supply a TIS input source.
+changes seat authority.
+
+[`input-source.c`](input-source.c) asks Carbon for the current layout and the
+ASCII-capable layout. Both refer to the single installed guest layout. The
+property key is a CFString, and an independently created equal string selects
+the same property. The source, key and immutable NSData/CFData belong to the
+read-only provider image for the activation: Copy results may be released,
+the Get result is borrowed, and an extra retain/release does not deallocate
+the installed layout. The client follows Spectacle's ordering: release the
+source, then fetch and translate the borrowed bytes. Unknown properties and
+null sources return NULL.
+
+The guest supplies its own native-endian `uchr`, not Apple layout bytes. The
+two display tables cover US letters, numbers, punctuation, keypad, navigation
+and control characters. Either Shift selects the shifted table, alone or with
+Command; other modifier combinations default to unshifted. Function keys
+and modifiers have no display character. There is no Option/dead-key or IME
+support, layout switching, keyboard monitoring, or system hot-key registration.
+Carbon's four TIS imports require the `TIS1` CoreFoundation revision; ordinary
+Carbon events do not. `check-foreign-syscalls.sh` runs the SDK client twice
+and refuses a provider set missing the CF object contract before entry.
 
 The [provider](../../services/darwin-coreservices.c) is one RX `SPDYLIB1` page
 at `0x5000b000`. Its `_UCKeyTranslate` lookup requires no private RW page,
-IPC, syscalls or privileged pointers. The client owns all layout storage.
+IPC, syscalls or privileged pointers. The translator borrows the layout
+storage; the TIS layout and the client's test vectors use the same ABI.
 
 - Supports `kUCKeyActionDisplay`, options 0 or 1, and a non-null, zero initial
   dead-key state. First matching non-default keyboard range wins (inclusive);

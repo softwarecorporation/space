@@ -1,4 +1,5 @@
 #include "darwin-cf-slot.h"
+#include "darwin-constant-data.h"
 #include "darwin-fsref.h"
 #include "darwin-libsystem-lookup.h"
 #include "darwin-random.h"
@@ -76,10 +77,23 @@ void data_free(void *bytes)
     deallocate(bytes);
 }
 
+/* EVT5 has three immutable CF objects. Check the mapped provider and object
+ * identity before treating anything as an image-backed constant. */
+unsigned long tis_constant_type(const void *obj)
+{
+    uintptr_t offset = (uintptr_t)obj - 0x50009000;
+    if (offset >= 4096 || !(*(const uint32_t *)0x4ffffff8 & (1u << 9)) ||
+        *(const uint32_t *)0x500090c0 != 0x35545645) return 0;
+    if (offset == 0xd0) return 0x54495331; /* opaque TISInputSource */
+    if (offset == 0xd8) return string_tag;
+    return obj == *(const void *const *)0x500090f8 ? data_tag : 0;
+}
+
 /* CF and Objective-C use these same getters. The returned pointer is borrowed:
  * only the choice of current storage is protected, not its use after return. */
 uint8_t *get_data_bytes(const struct inline_data *data)
 {
+    if (tis_constant_type(data) == data_tag) return (uint8_t *)((const struct constant_data *)data)->bytes;
     lock_slots();
     struct slot *s = data_slot_locked(data);
     uint8_t *result = s ? data_storage(s) : NULL;
@@ -89,6 +103,7 @@ uint8_t *get_data_bytes(const struct inline_data *data)
 
 long get_data_length(const struct inline_data *data)
 {
+    if (tis_constant_type(data) == data_tag) return ((const struct constant_data *)data)->length;
     lock_slots();
     struct slot *s = data_slot_locked(data);
     long result = s ? s->length : 0;
@@ -926,8 +941,8 @@ const void *prefs_copy(const struct literal *key, const struct literal *app)
     lock_slots();
     struct slot *s = preference_locked(key, app);
     const void *copy = s ? s->pref.value : NULL;
-    /* The store accepts only immortal booleans and slot-backed CFData. */
-    int ok = !copy || copy == bool_true || copy == bool_false ||
+    /* The store accepts booleans and immutable or slot-backed CFData. */
+    int ok = !copy || immortal_type(copy) ||
         retain_slot((struct slot *)((uintptr_t)copy - offsetof(struct slot, data)));
     unlock_slots();
     if (!ok) literal_unsupported();

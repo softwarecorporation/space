@@ -2341,7 +2341,7 @@ sed -n '/^space> darwinrun event$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
   for _ in 1 2; do printf '%s\n' 'space> darwinrun event' 'Carbon worker event: PASS' 'darwin: process exit 0'; done
   echo 'space> halt')
 cp "$BUILD_DIR/carbon.bin" "$BUILD_DIR/carbon-main-only.bin"
-dd if=/dev/zero of="$BUILD_DIR/carbon-main-only.bin" bs=1 seek=160 count=4 conv=notrunc status=none
+dd if=/dev/zero of="$BUILD_DIR/carbon-main-only.bin" bs=1 seek=192 count=4 conv=notrunc status=none
 run_linked carbon-worker-legacy "$carbon_worker" 'darwinrun event\n' "$libsystem" "30:$BUILD_DIR/carbon-main-only.bin"
 sed -n '/^space> darwinrun event$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'space> darwinrun event' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
@@ -2369,6 +2369,17 @@ run_linked key-layout "$SPACE_DIR/fixtures/darwin-key-layout/key-layout.macho" '
 [ "$(grep -cxF 'Key layout: PASS' "$SERIAL_LOG")" = 2 ]
 [ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
 echo 'PASS: macOS client translates display keys using its own keyboard layout tables'
+
+tis="$SPACE_DIR/fixtures/darwin-key-layout/input-source.macho"
+tis_pages=("$libsystem" "30:$BUILD_DIR/carbon.bin" "31:$BUILD_DIR/coreservices.bin")
+linked_cpu=Nehalem,+rdrand run_linked tis "$tis" 'darwinrun tis\ndarwinrun tis\n' "${tis_pages[@]}" "29:$BUILD_DIR/corefoundation.bin"
+tis_ok=('space> darwinrun tis' 'TIS US ANSI layout: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun tis$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${tis_ok[@]}" "${tis_ok[@]}" 'space> halt')
+cp "$BUILD_DIR/corefoundation.bin" "$BUILD_DIR/cf-no-tis.bin"
+dd if=/dev/zero of="$BUILD_DIR/cf-no-tis.bin" bs=1 seek=$((0x988)) count=4 conv=notrunc status=none
+linked_cpu=Nehalem,+rdrand run_linked tis-old-cf "$tis" 'darwinrun tis\n' "${tis_pages[@]}" "29:$BUILD_DIR/cf-no-tis.bin"
+sed -n '/^space> darwinrun tis$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun tis' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
 
 quartz="$SPACE_DIR/fixtures/darwin-quartzcore/quartzcore.macho"
 run_linked quartz-missing-foundation "$quartz" 'darwinrun transitions\n' \

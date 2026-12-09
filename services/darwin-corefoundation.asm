@@ -14,6 +14,7 @@ global value_class, nonretained_class
 extern prefs_copy, prefs_set
 extern defaults_get, defaults_set, defaults_remove, defaults_bool
 extern dictionary_get, create_cstring, retain_non_slot, release_non_slot, type_non_slot
+extern tis_constant_type
 global immortal_type, dictionary_type
 extern error_create, error_code, error_domain
 global error_type, osstatus_string
@@ -256,7 +257,7 @@ immortal_type:
     cmp rdi,0x5000b120
     je .uti_page
     cmp rdi,0x5000b140          ; CSV3 session list identifier
-    jne .done
+    jne tis_constant_type
 .uti_page:
     bt dword [abs 0x4ffffff8],11
     jnc .done
@@ -510,7 +511,7 @@ header_entry literal_get_cstring
 header_entry literal_byte_length
 
 ; NSData and CFData share the same instance, bytes and retain count.
-align 8, db 0
+times 0x768-($-$$) db 0            ; TIS1: Carbon's immutable CFData binds this isa
 data_class: dq data_meta, DARWIN_ROOT_CLASS, 0, 0, data_ro
 data_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, data_meta_ro
 ; SDK CFBase.h bridges CFNullRef to NSNull and defines kCFNull as its sole
@@ -578,7 +579,8 @@ copied_data:
     mov rdx,rcx
     jmp new_data                ; inherited factories preserve the receiver class
 
-times 0x98c-($-$$) db 0
+times 0x988-($-$$) db 0
+db 'TIS1'                       ; EVT5 Carbon constant string, source and NSData
 db 'LSL1'                       ; CF owns list slots and the immutable empty snapshot
 dq empty_array
 times 0x998-($-$$) db 0            ; keep the published NSDate class address

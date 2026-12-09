@@ -618,9 +618,11 @@ device access, disabling shortcuts in this stack does not disable seat shortcuts
 The [CoreServices client](../fixtures/darwin-key-layout/README.md) calls
 `UCKeyTranslate` to get a key's display label from caller-supplied keyboard
 layout tables. Carbon's `LMGetKbdType` selects a generic ANSI keyboard; the
-key code and modifier state then select the output character. This
-does not discover the host keyboard layout, handle dead keys, or implement
-the LaunchServices APIs that Spectacle also imports from CoreServices.
+key code and modifier state then select the output character. The
+[TIS client](../fixtures/darwin-key-layout/input-source.c) also reads the
+guest's installed US ANSI tables as borrowed CFData from either copied layout
+source. Both sources describe the same fixed keyboard; they neither discover
+the host layout nor deliver events, handle dead keys or register hot keys.
 
 The [QuartzCore client](../fixtures/darwin-quartzcore/README.md) creates two
 `CATransition` objects using the inherited `CAAnimation` factory. Their default

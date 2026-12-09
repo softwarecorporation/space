@@ -22,6 +22,29 @@ uint8_t LMGetKbdType(void)
     return gestaltThirdPartyANSIKbd;
 }
 
+#include "darwin-constant-data.h"
+#include "darwin-us-layout.inc"
+extern const char tis_source;
+extern const struct { const void *isa; uint64_t flags; const char *text; size_t length; } tis_key;
+const struct constant_data tis_data = {(const void *)0x500d0768, (const uint8_t *)&us, sizeof us};
+
+/* One installed layout supplies both queries. Like CF booleans, this opaque
+ * source is immortal: a Copy result can be independently retained/released. */
+const void *TISCopyCurrentKeyboardLayoutInputSource(void) { return &tis_source; }
+const void *TISCopyCurrentASCIICapableKeyboardLayoutInputSource(void) { return &tis_source; }
+
+const void *TISGetInputSourceProperty(const void *source, const void *key)
+{
+    if (source != &tis_source || !key) return NULL;
+    if (key != &tis_key) {
+        uint8_t (*convert)(const void *, char *, long, uint32_t) = CF(CFStringGetCString);
+        char text[sizeof "TISPropertyUnicodeKeyLayoutData"];
+        if (!convert || !convert(key, text, sizeof text, 0x0600)) return NULL;
+        for (unsigned i = 0; i < sizeof text; ++i) if (text[i] != tis_key.text[i]) return NULL;
+    }
+    return &tis_data;
+}
+
 /* CarbonEvents.h enumerates the Keyboard preferences pane, not application
  * commands or EventRefs. No system-wide Keyboard settings service is bound
  * into this guest. Space's native seat shortcuts are not Darwin settings. */

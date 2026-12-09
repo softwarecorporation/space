@@ -29,6 +29,21 @@ label_\name:
     export PushSymbolicHotKeyMode
     export PopSymbolicHotKeyMode
     export GetSymbolicHotKeyMode
+    export TISCopyCurrentKeyboardLayoutInputSource
+    export TISCopyCurrentASCIICapableKeyboardLayoutInputSource
+    export TISGetInputSourceProperty
+    export kTISPropertyUnicodeKeyLayoutData
 exports_end:
-    .ascii "EVT4"   /* Guest keyboard type and main-context mode requests. */
+    .ascii "EVT5"
+.balign 8
+kTISPropertyUnicodeKeyLayoutData: .quad tis_key
+/* Fixed EVT5 identities recognized by CoreFoundation's TIS1 contract. */
+.org 0xd0
+.global tis_source, tis_key
+tis_source: .quad 0
+tis_key: .quad 0x500d0668, 0x7c8, tis_text, tis_text_end - tis_text - 1
+.org 0xf8
+.quad tis_data
+tis_text: .asciz "TISPropertyUnicodeKeyLayoutData"
+tis_text_end:
 .section .note.GNU-stack,"",@progbits

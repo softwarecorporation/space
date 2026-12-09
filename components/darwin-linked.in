@@ -144,6 +144,7 @@ var darwin-worker-headers: [DarwinWorkerHeader] = [
   DarwinWorkerHeader {provider: DARWIN-CARBON, count: 8, offset: 80, tag: "EVT2"},
   DarwinWorkerHeader {provider: DARWIN-CARBON, count: 14, offset: 128, tag: "EVT3"},
   DarwinWorkerHeader {provider: DARWIN-CARBON, count: 18, offset: 160, tag: "EVT4"},
+  DarwinWorkerHeader {provider: DARWIN-CARBON, count: 22, offset: 192, tag: "EVT5"},
   DarwinWorkerHeader {provider: DARWIN-CORESERVICES, count: 6, offset: 64, tag: "CSV1"},
   DarwinWorkerHeader {provider: DARWIN-CORESERVICES, count: 8, offset: 80, tag: "CSV2"},
   DarwinWorkerHeader {provider: DARWIN-CORESERVICES, count: 13, offset: 120, tag: "CSV3"},
@@ -152,7 +153,7 @@ var darwin-worker-headers: [DarwinWorkerHeader] = [
   DarwinWorkerHeader {provider: DARWIN-IOKIT, count: 3, offset: 40, tag: "IOQ1"}]
 
 fn darwin-header-worker(idx: Int, page: Int) -> Bool {
-  for i in 0..14 {
+  for i in 0..15 {
     let row = darwin-worker-headers[i]
     if row.provider == idx && (row.count == 0 || row.count == load32(page + 12)) && memcmp(page + row.offset, row.tag, 4) == 0 { return true }
   }
@@ -324,6 +325,10 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
       let prefix = darwin-objc-prefix(name, len)
       let cls = name + prefix
       let n = len - prefix
+      if idx == DARWIN-CARBON && darwin-li-name(name, len, "_TISCopyCurrentKeyboardLayoutInputSource _TISCopyCurrentASCIICapableKeyboardLayoutInputSource _TISGetInputSourceProperty _kTISPropertyUnicodeKeyLayoutData") != 0 {
+        let cf = load64(darwin-provider-rows + DARWIN-COREFOUNDATION * 16)
+        if memcmp(lib + 192, "EVT5", 4) != 0 || cf == 0 || memcmp(cf + 0x988, "TIS1", 4) != 0 { return 0 }
+      }
       // The FSRef-only worker needs neither CF object contract.
       if idx == DARWIN-CORESERVICES {
         let cf = load64(darwin-provider-rows + DARWIN-COREFOUNDATION * 16)

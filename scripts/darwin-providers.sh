@@ -26,7 +26,7 @@ build_darwin_providers() {
         fi
         python3 "$services/../scripts/pack-ttf-asset.py" tabular-advances "$services/../assets/fonts/SpaceSans.ttf" -o "$out/tabular-advances.bin" || return ;;
       corefoundation) base=0x500d0000; opt=-Oz; limit=65536 ;;
-      carbon) base=0x50009000 ;;
+      carbon) base=0x50009000; opt=-Oz ;;
       coreservices) base=0x5000b000 ;;
       iokit) base=0x5004d000 ;;
     esac
