@@ -55,6 +55,29 @@ entry (`darwin: unresolved symbol or unsupported fixup`). Omitting record 43
 instead fails provider loading (`darwin: missing or invalid Foundation XML
 parser`). None of the refused runs should print a client or process exit line.
 
+### XML, zlib and CommonCrypto in one worker client
+
+`xml-checksums-worker.macho` builds the same [XML client](xml-worker.m) with
+`XML_CHECKSUMS`. Main and the dispatch worker each hash the UTF-8 name
+returned by their own XPath query, without its NUL terminator. A rendezvous
+after the first byte ensures both documents, checksum accumulators and
+stack-local SHA-1 contexts are live before either computation finishes.
+
+| Node name | CRC32 | Adler32 | SHA-1 |
+| --- | --- | --- | --- |
+| `main` | `bf28cd64` | `041b01a6` | `b28b7af69320201d1cf206ebf28373980add1451` |
+| `worker` | `9fb2bf62` | `0940029b` | `10f5ebe6acb4467b71602be4c4fdb44c44fa26b6` |
+
+The SDK binds `_crc32` and `_adler32` to libz.1, and `_CC_SHA1_Init`,
+`_CC_SHA1_Update` and `_CC_SHA1_Final` to libSystem, not a separate dylib.
+On success the client prints the line below and returns 0. Use `--space`
+to require the main-thread encoding refusal as well as the worker's malformed
+XML check. Run with a timeout: an inline or unserviced queue cannot pass.
+
+```text
+XML worker and main: XPath + CRC32 + Adler32 + SHA-1: PASS
+```
+
 ## Other SDK clients
 
 `main.macho` and `worker.macho` are macOS 10.12 SDK builds of [readers.m](readers.m).
@@ -98,8 +121,9 @@ dictionary release the value, its `dealloc` must have run exactly once.
   `Counted observer main/worker handoff: PASS` and exits 0. This Space-only
   ABI probe is not an application API or a Foundation worker test.
 
-`bash rebuild.sh /path/to/MacOSX10.12.sdk output-dir` verifies all seven Mach-Os
-byte for byte with Clang/LLD 19 and checks both no-CoreFoundation workers' load commands.
+`bash rebuild.sh /path/to/MacOSX10.12.sdk output-dir` verifies all eight Mach-Os
+byte for byte with Clang/LLD 19. It checks the bundle and XML workers' load
+commands and the library ordinals of the checksum functions.
 The dictionary and observer clients use CoreFoundation (29) in addition to
 libSystem, Foundation and libobjc. The XML variant uses `foundation-xml.bin`
 for record 23 with `43:xml.bin`.

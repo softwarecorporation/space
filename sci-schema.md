@@ -230,10 +230,12 @@ An implicitly mapped library also counts. Older plain images lack `FWP1`;
 XML images use this field for their parser dependency instead. XML Foundation
 opts in separately with `FXW1` at offset 1972. This requires `FND3`, `FEX3`
 and `XFD2`, and requires the same graph plus a worker-capable XML parser
-(`XML2` with `XMW1`). It permits two optional mappings, separately or together:
-the 12-export QuartzCore (33) page with `QCW1` at offset 4092, and the sized
-`CFR2` CoreFoundation (29) image with `CFW1` at offset 4080. The latter also
-requires `PRV1` libobjc for context-owned defaults returns. These revisions
+(`XML2` with `XMW1`). Optional mappings are the 12-export QuartzCore (33) page
+with `QCW1` at offset 4092, the sized `CFR2` CoreFoundation (29) image with
+`CFW1` at offset 4080, and the sized libz (38) and CommonCrypto (42) images
+with `SUM1` at offset 4092. Each mapped provider must independently qualify,
+including CommonCrypto when implicitly mapped as a libSystem re-export.
+CoreFoundation also requires `PRV1` libobjc for context-owned defaults returns. These revisions
 add no writable pages. Without `FXW1`, an `XFD2` image remains single-context.
 
 AppKit (27) keeps its export table and exported classes at `0x50004000`.

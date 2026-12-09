@@ -1760,6 +1760,12 @@ if [[ -n ${ZLIB_DIR:-} && -n ${MBEDTLS_DIR:-} ]]; then
   sed -n '/^space> darwinrun sha1$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
     for _ in 1 2; do echo 'space> darwinrun sha1'; cat "$crypto/dispatch-checksums.expected.txt"; echo 'darwin: process exit 0'; done
     echo 'space> halt')
+  if [[ -n ${EXPAT_DIR:-} ]]; then
+    xml_sums="$readers/xml-checksums-worker.macho"
+    run_linked xml-checksums "$xml_sums" 'darwinrun sha1\n' "${transition_records[@]}" "38:$BUILD_DIR/zlib.bin" "42:$BUILD_DIR/commoncrypto.bin"
+    sed -n '/^space> darwinrun sha1$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+      'space> darwinrun sha1' 'XML worker and main: XPath + CRC32 + Adler32 + SHA-1: PASS' 'darwin: process exit 0' 'space> halt')
+  fi
   for provider in zlib commoncrypto; do
     z="$BUILD_DIR/zlib.bin"; cc="$BUILD_DIR/commoncrypto.bin"
     legacy="$BUILD_DIR/$provider-main-only.bin"
@@ -1768,6 +1774,10 @@ if [[ -n ${ZLIB_DIR:-} && -n ${MBEDTLS_DIR:-} ]]; then
     if [[ $provider == zlib ]]; then z=$legacy; else cc=$legacy; fi
     run_linked "$provider-worker-legacy" "$client" 'darwinrun sha1\n' "$libsystem" "38:$z" "42:$cc"
     check_sha1_refused
+    if [[ -n ${EXPAT_DIR:-} ]]; then
+      run_linked "xml-$provider-legacy" "$xml_sums" 'darwinrun sha1\n' "${transition_records[@]}" "38:$z" "42:$cc"
+      check_sha1_refused
+    fi
   done
 fi
 

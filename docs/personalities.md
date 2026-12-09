@@ -1033,16 +1033,17 @@ The [defaults worker](../fixtures/darwin-user-defaults/return-worker.m) adds
 CoreFoundation to the XML graph. Main and worker each get a defaults value;
 removing both entries and draining main's pool frees only main's value. The
 worker drains its own pool, reuses the slots, and reads an XML element from
-a packaged file URL. Omitting the resource denies that read. The plain
-Foundation graph remains unchanged.
+a packaged file URL. Omitting the resource denies that read. XML Foundation
+also admits libz and CommonCrypto when each mapped checksum provider carries
+its `SUM1` worker header. An [SDK guest](../fixtures/darwin-foundation-worker/)
+holds two partial hashes live and checks CRC32, Adler32 and SHA-1 for the two
+element names returned by XPath. The plain Foundation graph remains unchanged.
 
 A [bundled framework](../fixtures/darwin-bundle-import/) can submit the work
 and queue a completion on main under the same rule. Verified Spectacle 1.2
 still stops before entry: Sparkle requests `_dispatch_get_global_queue` in an
-activation with 20 mapped providers. XML Foundation with QuartzCore and
-CoreFoundation does not cover that combination. AppKit, Security and WebKit still
-lack worker admission. Both images still
-bind against their original dependency ordinals.
+activation with 20 mapped providers. AppKit, Security and WebKit still lack
+worker admission. Both images bind against their original dependency ordinals.
 
 Spectacle's executable also calls `dispatch_once`. The provider runs the
 block synchronously, then writes the SDK's completed token (`~0L`). Nested

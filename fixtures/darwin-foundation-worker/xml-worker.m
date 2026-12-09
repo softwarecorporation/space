@@ -8,6 +8,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef XML_CHECKSUMS
+#include <CommonCrypto/CommonDigest.h>
+#include <zlib.h>
+#endif
 
 static atomic_uint ready, parsed;
 static atomic_bool finished;
@@ -16,6 +20,30 @@ static void meet(atomic_uint *phase) {
     atomic_fetch_add(phase, 1);
     while (atomic_load(phase) != 2) {}
 }
+
+#ifdef XML_CHECKSUMS
+static atomic_uint hashed_prefix;
+
+static void check_sums(const char *name, int worker) {
+    static const unsigned char expected[2][CC_SHA1_DIGEST_LENGTH] = {
+        {0xb2,0x8b,0x7a,0xf6,0x93,0x20,0x20,0x1d,0x1c,0xf2,0x06,0xeb,0xf2,0x83,0x73,0x98,0x0a,0xdd,0x14,0x51},
+        {0x10,0xf5,0xeb,0xe6,0xac,0xb4,0x46,0x7b,0x71,0x60,0x2b,0xe4,0xc4,0xfd,0xb4,0x4c,0x44,0xfa,0x26,0xb6}
+    };
+    const Bytef *bytes = (const Bytef *)name;
+    const uInt rest = worker ? 5 : 3; // strcmp has checked the whole node name.
+    CC_SHA1_CTX ctx;
+    unsigned char digest[CC_SHA1_DIGEST_LENGTH];
+    uLong crc = crc32(crc32(0, Z_NULL, 0), bytes, 1);
+    uLong adler = adler32(adler32(0, Z_NULL, 0), bytes, 1);
+    if (CC_SHA1_Init(&ctx) != 1 || CC_SHA1_Update(&ctx, bytes, 1) != 1) exit(8);
+    meet(&hashed_prefix); // Both contexts hold partial results for different names.
+    if (crc32(crc, bytes + 1, rest) != (worker ? 0x9fb2bf62UL : 0xbf28cd64UL) ||
+        adler32(adler, bytes + 1, rest) != (worker ? 0x0940029bUL : 0x041b01a6UL)) exit(9);
+    if (CC_SHA1_Update(&ctx, bytes + 1, rest) != 1 || CC_SHA1_Final(digest, &ctx) != 1) exit(8);
+    for (unsigned i = 0; i < sizeof digest; i++)
+        if (digest[i] != expected[worker][i]) exit(10);
+}
+#endif
 
 static NSXMLDocument *parse(const char *xml, NSError **error) {
     NSString *input = [NSString stringWithUTF8String:xml];
@@ -41,6 +69,9 @@ static void check_document(int worker) {
     NSXMLNode *node = [nodes objectAtIndex:0];
     const char *name = node.name.UTF8String;
     if (!name || strcmp(name, worker ? "worker" : "main")) exit(5);
+#ifdef XML_CHECKSUMS
+    check_sums(name, worker);
+#endif
     [doc release];
 }
 
@@ -59,5 +90,9 @@ int main(int argc, char **argv) {
     check_document(0);
     if (space) require_error("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><root/>");
     while (!atomic_load(&finished)) {}
+#ifdef XML_CHECKSUMS
+    return puts("XML worker and main: XPath + CRC32 + Adler32 + SHA-1: PASS") < 0 ? 7 : 0;
+#else
     return puts("XML worker and main selected distinct elements; malformed input returned NSError") < 0 ? 7 : 0;
+#endif
 }
