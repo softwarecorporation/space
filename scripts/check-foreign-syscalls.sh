@@ -1535,6 +1535,15 @@ grep -E '^NSBezierPath:|^empty-bounds$|^stroke$|^bad-index$|^darwin: process exi
   'NSBezierPath: subpaths, cubic extrema, rounded corners, oval and ownership PASS' 'darwin: process exit 0')
 echo 'PASS: Bezier geometry matches the SDK client; invalid reads and contextless stroke refuse'
 
+run_linked color "$SPACE_DIR/fixtures/darwin-color/client.macho" \
+  'darwinrun color\ndarwinrun color set\ndarwinrun color setFill\ndarwinrun color setStroke\ndarwinrun color wrong-model\ndarwinrun color\n' \
+  "${appkit_providers[@]}"
+grep -E '^NSColor:|^set(Fill|Stroke)?$|^wrong-model$|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'NSColor: recorder values, blends, alpha and ownership PASS' 'darwin: process exit 0' \
+  set 'darwin: process exit 127' setFill 'darwin: process exit 127' setStroke 'darwin: process exit 127' \
+  wrong-model 'darwin: process exit 127' 'NSColor: recorder values, blends, alpha and ownership PASS' 'darwin: process exit 0')
+echo 'PASS: immutable recorder colors survive pool drains; applying color without a context refuses'
+
 run_linked font-weight "$SPACE_DIR/fixtures/darwin-font-weight/font-weight.macho" 'darwinrun weight\n' \
   "${appkit_providers[@]}"
 grep -A1 -xF 'AppKit regular weight: PASS' "$SERIAL_LOG" | cmp - <(printf 'AppKit regular weight: PASS\ndarwin: process exit 0\n')

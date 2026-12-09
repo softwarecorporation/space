@@ -53,6 +53,7 @@ dd alert_export-$$, alert_class-$$, alert_meta_export-$$, alert_meta-$$
 dd global_export-$$, APP_GLOBAL-0x50004000
 dd active_name-$$, active_slot-$$, terminate_name-$$, terminate_slot-$$
 dd bezier_export-$$, bezier_class-$$, bezier_meta_export-$$, bezier_meta-$$
+dd color_export-$$, color_class-$$, color_meta_export-$$, color_meta-$$
 dd regular_weight_name-$$, regular_weight-$$
 dd font_export-$$, font_class-$$, font_meta_export-$$, font_meta-$$
 dd image_export-$$, image_class-$$, image_meta_export-$$, image_meta-$$
@@ -335,7 +336,10 @@ fm_multiple_name: db 'multiple',0
 fm_multiple_attrs: db 'Tc,R,GisMultiple',0
 section .provider
 times (DARWIN_VIEW_INIT_FRAME-0x50004000)-($-$$) db 0
-store_frame:                    ; NSRect by value: on stack above return PC
+store_frame: jmp store_frame_body       ; WebKit calls this fixed header entry
+%include "darwin-color-methods.inc"
+section .text
+store_frame_body:                ; NSRect by value: on stack above return PC
     mov r8, [rsp+8]
     mov r9, [rsp+16]
     mov r10,[rsp+24]
@@ -351,6 +355,7 @@ store_frame:                    ; NSRect by value: on stack above return PC
     mov rax,rdi                 ; -initWithFrame: returns self; setter is void
     ret
 
+section .provider               ; keep the frame getter in the worker-denied header
 frame:                          ; stret: RDI destination, RSI self, RDX _cmd
     movups xmm0,[rsi+VIEW_FRAME]
     movups xmm1,[rsi+VIEW_FRAME+16]
@@ -359,6 +364,7 @@ frame:                          ; stret: RDI destination, RSI self, RDX _cmd
     mov rax,rdi
     ret
 
+section .text
 ; CGPoint and CGSize each occupy the low doubles in XMM0 and XMM1.
 set_origin:
     movq r8,xmm0
@@ -380,6 +386,8 @@ invalid_geometry:
     xor eax,eax                 ; initializer returns nil; setters leave frame intact
     ret
 
+section .provider
+times 0x914-($-$$) db 0         ; preserve NSAlert and the following exports
 alert_export: db '_OBJC_CLASS_$_NSAlert',0
 alert_meta_export: db '_OBJC_METACLASS_$_NSAlert',0
 alert_name equ alert_export + 14

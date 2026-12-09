@@ -1191,5 +1191,16 @@ void projected_control_dealloc(struct projected_control *c)
     appkit_send(c->value,"release"); appkit_super_dealloc(c,control_class);
 }
 
+static void *appkit_borrow(void *p) {
+    if (!p) return NULL;
+    const char *objc = (const char *)0x50003000;
+    if (!(*(const uint32_t *)(objc+4092) & (1u<<14)) || *(const uint32_t *)(objc+0xfc8) != UINT32_C(0x31565250))
+        return appkit_send(p,"autorelease");
+    void *(*defer)(void *) = (void *)(objc+0xfd9); /* PRV1: pool, or replace the unpooled borrow */
+    appkit_send(defer(p),"release");
+    return p;
+}
+
 #include "darwin-appkit-modal.inc"
 #include "darwin-bezier.inc"
+#include "darwin-color.inc"

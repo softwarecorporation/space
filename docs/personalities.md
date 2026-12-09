@@ -1530,8 +1530,15 @@ Spectacle's shortcut recorder builds rounded paths, ovals and disconnected
 lines. AppKit's `NSBezierPath` now owns that geometry per instance. The same
 [SDK executable](../fixtures/darwin-bezier/) checks the element sequences,
 curve bounds and subclass storage on both macOS and Space. Drawing still
-requires a context. The signed release binds `NSBezierPath` at lookup 332;
-its next missing AppKit class is `NSColor` at 335, before entry.
+requires a context. The signed release binds `NSBezierPath` at lookup 332.
+
+The recorder's [NSColor SDK client](../fixtures/darwin-color/) creates device
+RGB and calibrated gray values, blends shadows and highlights, and replaces
+alpha without changing the original. `windowFrameColor` represents a named
+color, not a screen sample. In the absence of a drawing context, `set`,
+`setFill` and `setStroke` stop that guest activation. The unchanged release
+now binds AppKit's `NSColor` at lookup 335 and stops on `NSEvent` at 339,
+before entry. Neither this bind nor the fixture renders the shortcut recorder.
 
 [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
 is a dynamically linked ARMv6 executable. With the packaged ARM1176 translator,

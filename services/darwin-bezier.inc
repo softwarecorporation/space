@@ -138,25 +138,16 @@ void path_oval(struct bp_path *p, const char *cmd, BPRect r) {
     (void)cmd; bp_shape(p,r,r.w/2,r.h/2,1);
 }
 
-static struct bp_path *bp_borrow(struct bp_path *p) {
-    if (!p) return NULL;
-    const char *objc = (const char *)0x50003000;
-    if (!(*(const uint32_t *)(objc+4092) & (1u<<14)) || *(const uint32_t *)(objc+0xfc8) != UINT32_C(0x31565250))
-        return appkit_send(p,"autorelease");
-    void *(*defer)(void *) = (void *)(objc+0xfd9); /* PRV1: pool, or replace the unpooled borrow */
-    appkit_send(defer(p),"release");
-    return p;
-}
-struct bp_path *path_new(const void *cls) { return bp_borrow(appkit_send(cls,"new")); }
+struct bp_path *path_new(const void *cls) { return appkit_borrow(appkit_send(cls,"new")); }
 struct bp_path *path_make_oval(const void *cls, const char *cmd, BPRect r) {
     struct bp_path *p = appkit_send(cls,"new");
     if (p) path_oval(p,cmd,r);
-    return bp_borrow(p);
+    return appkit_borrow(p);
 }
 struct bp_path *path_make_rounded(const void *cls, const char *cmd, BPRect r, double rx, double ry) {
     struct bp_path *p = appkit_send(cls,"new");
     if (p) path_rounded(p,cmd,r,rx,ry);
-    return bp_borrow(p);
+    return appkit_borrow(p);
 }
 
 struct bp_extent { double min, max; };
