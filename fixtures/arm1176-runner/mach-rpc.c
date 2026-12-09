@@ -1,5 +1,5 @@
-/* Simple MIG requests, no port descriptors. These are ARM32 message
- * layouts. In particular, the host_page_size reply has a four-byte vm_size_t. */
+/* ARM32 MIG layouts. The special-port operations transfer a single send
+ * right; the host_page_size reply has a four-byte vm_size_t. */
 #include "live-layout.h"
 #include "main-pthread.h"
 typedef unsigned word;
@@ -64,3 +64,25 @@ static int call(word dest, word id, word value, word *out) {
 int mach_page(word host, word *page) { return call(host,202,0,page); }
 int mach_drop(word task, word name) { return call(task,3206,name,0); }
 int mach_type(word task, word name, word *type) { return call(task,3201,name,type); }
+
+int mach_get_special(word task, word which, word *port) {
+    word reply = mach_cached_reply();
+    word m[12] = {0x1513,0,task,reply,0,3409,0,1,which};
+    int rc = mach_message(m,3,36,sizeof m,reply,0,0);
+    if (rc) return rc;
+    if (m[5] != 3509 || m[2] || m[3] != reply) return -301;
+    if (m[0] == 0x1200 && m[1] == 36 && m[8]) return (int)m[8];
+    if (m[0] != 0x80001200 || m[1] != 40 || m[6] != 1 || (m[9] >> 16) != 17) return -300;
+    *port = m[7];
+    return 0;
+}
+
+int mach_set_special(word task, word which, word port) {
+    word reply = mach_cached_reply();
+    word m[13] = {0x80001513,0,task,reply,0,3410,1,port,0,19u<<16,0,1,which};
+    int rc = mach_message(m,3,sizeof m,44,reply,0,0);
+    if (rc) return rc;
+    if (m[5] != 3510 || m[2] || m[3] != reply) return -301;
+    if (m[0] != 0x1200 || m[1] != 36) return -300;
+    return (int)m[8];
+}

@@ -1811,9 +1811,11 @@ stdout as `putchar`. Its libSystem provider binds the non-lazy slot `0x60f8`
 to the read-only [ARM32 default rune locale](../fixtures/arm1176-runner/README.md#arm32-default-rune-locale),
 not the later x86_64 object. The [early ARM cthread hook](../fixtures/arm1176-runner/README.md#early-arm-main-pthread)
 initializes a single guest pthread in r9 with its actual stack, main-thread send
-right and lazy MIG reply cache. It creates no thread. The first unresolved
-reference is the non-lazy `_mach_init_routine` slot at `0x60f4`; Space does
-not provide the required bootstrap port, clock service and semaphore setup.
+right and lazy MIG reply cache. It creates no thread. The ARM provider can
+query its task's special ports and install a live send object in its own
+bootstrap slot. That slot starts empty; Space supplies no bootstrap server.
+The first unresolved reference is still `_mach_init_routine` at `0x60f4`.
+The matching startup routine also requires a clock service and semaphore.
 The translator exits 2
 **without applying its relocations or starting the ARM application**. An
 [SDK-compiled client](../fixtures/arm1176-runner/ordinal-client.c) instead

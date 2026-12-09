@@ -243,6 +243,7 @@ static const struct arm_export exports[] = {
     MACH("_thread_self_trap",thread), MACH("_mach_thread_self",thread), MACH("_mach_port_type",type),
     MACH("_mach_reply_port",reply), MACH("_mig_get_reply_port",cached_reply),
     MACH("_pid_for_task",pid), MACH("__host_page_size",page), MACH("_mach_port_deallocate",drop),
+    MACH("_task_get_special_port",get_special), MACH("_task_set_special_port",set_special),
     LIVE("___keymgr_dwarf2_register_sections",register),
     LIVE("__keymgr_get_and_lock_processwide_ptr",lock),
     LIVE("__keymgr_get_and_lock_processwide_ptr_2",lock2),
@@ -256,13 +257,21 @@ enum { export_count = sizeof exports / sizeof exports[0] };
 extern long linked_call(long, long, void *);
 extern long linked_mach_message(void *,long,long,long,long,long,long);
 
+// The only send objects in the ARM profile live until this activation exits.
+// Remember their issuer, outside ARM memory. A remembered name is NOT a right.
+static uint32_t issued_send[3]; // current/last name issued by traps 27..29
+static unsigned bootstrap_issuer; // zero: no inherited bootstrap service
+
 static uint32_t self_right(unsigned trap) {
     long rc = linked_call(0x1000000 + trap,0,NULL);
     // The linked personality issues names above 0x10000. Older kernels can
     // return a positive Mach error (e.g. 46 for an unknown trap), not a name.
     if ((rc != 0 && rc <= 0x10000) || rc >= UINT32_MAX) { puts("ARM linked Mach traps unavailable"); exit(2); }
+    if (rc && trap >= 27 && trap <= 29) issued_send[trap-27] = rc;
     return rc;
 }
+
+#include "mach-special.h"
 
 /* The guest and linked messages have identical simple request headers, but
  * the x86_64 MIG page-size reply has an eight-byte vm_size_t. Never pass a
@@ -274,13 +283,16 @@ static uint32_t mach_rpc(const uint32_t *r) {
     if (r[1] != 3 || r[5] || r[6]) return 0x10000002;
     if (size == 24) memcpy(msg,span(r[0],24,rd),24);
     else if (size == 36) memcpy(msg,span(r[0],36,rd),36);
+    else if (size == 52) memcpy(msg,span(r[0],52,rd),52);
     else return 0x10000002;
-    if (msg[0] != 0x1513 || msg[4]) return 0x1000000f;
+    if (msg[0] != (size == 52 ? 0x80001513u : 0x1513u) || msg[4]) return 0x1000000f;
     unsigned id = msg[5];
-    if (size == 24 ? id != 202 : (id != 3201 && id != 3206)) return 0x10000002;
-    unsigned bytes = id == 3206 ? 44 : 48;
+    if ((size == 24 && id != 202) || (size == 52 && id != 3410) ||
+        (size == 36 && id != 3201 && id != 3206 && id != 3409)) return 0x10000002;
+    unsigned bytes = (id == 3206 || id == 3410) ? 44 : 48;
     if (r[3] < bytes) return 0x10004004;
     void *out = span(r[0],bytes,wr);
+    if (id == 3409 || id == 3410) return mach_special(msg,r[4],out);
     long rc = linked_mach_message(msg,3,size,sizeof msg,r[4],0,0);
     if (rc < 0) { puts("ARM linked Mach traps unavailable"); exit(2); }
     if (rc) return rc;
