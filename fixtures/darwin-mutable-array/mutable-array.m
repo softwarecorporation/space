@@ -47,6 +47,17 @@ static int check(void) {
     if ([left count] != 4 || [left objectAtIndex:0] != a || [left objectAtIndex:1] != b ||
         [left objectAtIndex:2] != a || [left objectAtIndex:3] != c) return 3;
 
+    NSUInteger i = 0;
+    for (id obj in left) if (obj != [left objectAtIndex:i++]) return 16;
+    if (i != 4) return 17;
+    NSFastEnumerationState state = {0};
+    id batch[2];
+    if (![left countByEnumeratingWithState:&state objects:batch count:2] || !state.mutationsPtr) return 18;
+    unsigned long generation = *state.mutationsPtr;
+    [left removeObjectAtIndex:3];
+    [left addObject:c];
+    if (*state.mutationsPtr == generation) return 19;
+
     [left removeObjectAtIndex:1];
     if ([left count] != 3 || [left objectAtIndex:0] != a || [left objectAtIndex:1] != a ||
         [left objectAtIndex:2] != c) return 4;

@@ -593,7 +593,7 @@ foundation_class timer, 64, timer_methods, timer_class_methods
 count_name equ count_export + 14
 foundation_class count, 48, count_methods, 0, formatter_class, formatter_meta
 ; These two 40-byte headers replace the formatter's 80-byte method list.
-foundation_class mutable_array, 288, mutable_array_methods, mutable_array_class_methods, array_class, array_meta, 24
+foundation_class mutable_array, 296, mutable_array_methods, mutable_array_class_methods, array_class, array_meta, 24
 foundation_class mutable_dict, 40, mutable_dict_methods, 0, dict_class, dict_meta, 40
 foundation_class download, 16, download_methods, download_class_methods
 section .rodata
@@ -891,11 +891,12 @@ set_field_sel: db 'setValue:forHTTPHeaderField:',0
 mutable_copy_zone_sel: db 'mutableCopyWithZone:',0
 mutable_copy_sel: db 'mutableCopy',0
 align 8, db 0
-mutable_array_methods: dd 24, 4
+mutable_array_methods: dd 24, 5
     dq add_sel, set_object_type, mutable_array_add
     dq remove_sel, remove_type, mutable_array_remove
     dq retain_sel, object_type, owned_array_retain
     dq release_sel, void_type, owned_array_release
+    dq next_batch_sel, next_batch_type, owned_array_batch
 mutable_array_class_methods: dd 24, 1
     dq array_sel, object_type, mutable_array_create
 array_sel: db 'array',0

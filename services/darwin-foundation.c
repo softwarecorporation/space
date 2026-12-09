@@ -937,8 +937,8 @@ struct owned_array {
 };
 _Static_assert(sizeof(struct owned_array) == 280 && offsetof(struct owned_array, objects) == 16,
                "owned slots and inherited NSArray accessors");
-struct mutable_array { struct owned_array slots; size_t busy; };
-_Static_assert(sizeof(struct mutable_array) == 288, "NSMutableArray allocation");
+struct mutable_array { struct owned_array slots; size_t busy, mutations; };
+_Static_assert(sizeof(struct mutable_array) == 296, "NSMutableArray allocation");
 
 /* Nested readers may call guest code. A conflicting writer must never wait
  * on a reader that might be its own caller. */
@@ -976,7 +976,10 @@ static void array_store(struct owned_array *a, const void *object)
     if (cls == mutable_array_class) collection_enter(&((struct mutable_array *)a)->busy, 1);
     if (a->isa != cls || a->count >= array_capacity) foundation_unsupported();
     a->objects[a->count++] = object;
-    if (cls == mutable_array_class) collection_leave(&((struct mutable_array *)a)->busy, 1);
+    if (cls == mutable_array_class) {
+        ++((struct mutable_array *)a)->mutations;
+        collection_leave(&((struct mutable_array *)a)->busy, 1);
+    }
 }
 
 struct owned_array *array_from_objects(const void *cls, const void *sel, const void *const *objects, size_t count)
@@ -1077,6 +1080,7 @@ void mutable_array_remove(struct owned_array *a, const void *sel, size_t index)
     --a->count;
     for (; index < a->count; ++index) a->objects[index] = a->objects[index + 1];
     a->objects[index] = NULL;
+    ++((struct mutable_array *)a)->mutations;
     collection_leave(&((struct mutable_array *)a)->busy, 1);
     foundation_send(object, "release");
 }
@@ -1156,7 +1160,7 @@ size_t owned_array_batch(struct owned_array *a, const void *sel, struct fast_enu
     size_t n = a->count - state->state;
     if (n > capacity) n = capacity;
     state->items = a->objects + state->state;
-    state->mutations = &a->count;
+    state->mutations = a->isa == mutable_array_class ? &((struct mutable_array *)a)->mutations : &a->count;
     state->state += n;
     return n;
 }

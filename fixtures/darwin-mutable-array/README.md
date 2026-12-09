@@ -18,6 +18,8 @@ CoreFoundation (ordinal 2). Neither mode assumes a concrete class-cluster name.
 * Two calls to `+array` yield independent, initially empty mutable arrays.
   Repeated `addObject:` preserves duplicates and order. Removing the middle
   and then the first element shifts the survivors without changing the other array.
+* Fast enumeration visits each slot in order. Removing an element and adding it
+  back changes the enumeration mutation counter even though the count is unchanged.
 * A third array, created with `alloc`/`init`, retains an element once per slot.
   The caller owns a live `SlotProbe`; its instance `retain` and `release` methods
   track only extra owners. Adding it twice takes two holds, removing one drops
@@ -51,4 +53,4 @@ llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$out/mutable-array.mac
 ```
 
 The script compares the freshly linked PIE byte-for-byte with the fixture
-(18,600 bytes; SHA-256 `75c7b6c101b2c7fe906e81755d6c09cda2146b6b43367d254f00fda2451c9653`).
+(18,728 bytes; SHA-256 `d85924587f3b1655c616adeb966418462e0dbeae644abf823e3f65879b6c351e`).
