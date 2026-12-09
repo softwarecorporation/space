@@ -1007,6 +1007,13 @@ sed -n '/^space> darwinrun chmod /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pri
 echo 'PASS: chmod and lchmod affect new scratch opens, preserve held descriptors and refuse protected paths and modes'
 echo 'PASS: fchown keeps scratch ownership across unlink, refuses transfers, and distinguishes sealed and closed descriptors'
 
+cp "$SPACE_DIR/fixtures/darwin-readlink/readlink.macho" "$chmod_bundle/Contents/MacOS/chmod"
+ln -sfn Marker "$chmod_bundle/Contents/Resources/Alias"
+readlink_cmd='darwinrun ref /Applications/Mode.app/Contents/Resources/Alias'
+run_linked readlink "$chmod_bundle" "$readlink_cmd\n$readlink_cmd\n" "$libsystem" --bundle-resource Alias
+readlink_ok=("space> $readlink_cmd" 'readlink: nonlinks, missing names and path errors; buffer untouched' 'darwin: process exit 0')
+sed -n '/^space> darwinrun ref /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${readlink_ok[@]}" "${readlink_ok[@]}" 'space> halt')
+
 cp "$SPACE_DIR/fixtures/darwin-file-times/file-times.macho" "$chmod_bundle/Contents/MacOS/chmod"
 times_cmd="darwinrun times /Applications/Mode.app/Contents/Resources/Marker $(date +%s)"
 run_linked file-times "$chmod_bundle" "$times_cmd\n$times_cmd\n" "$libsystem" --bundle-resource Marker

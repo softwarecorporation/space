@@ -64,6 +64,7 @@ dd futimes_name, file_times, fstat_name, file_stat
 dd getxattr_name, file_getxattr, removexattr_name, file_removexattr
 dd mmap_name, file_map, munmap_name, file_unmap
 dd perror_name, print_error, warn_name, warning, warnx_name, warning_text
+dd readlink_name, file_readlink
 exports_end:
 rune_name: db '__DefaultRuneLocale',0
 unwind_name: db '__dyld_find_unwind_sections',0
@@ -153,6 +154,7 @@ munmap_name: db '_munmap',0
 perror_name: db '_perror',0
 warn_name: db '_warn',0
 warnx_name: db '_warnx',0
+readlink_name: db '_readlink',0
 
 ; Opaque ABI identities, not Objective-C classes with message dispatch.
 align 8, db 0
@@ -291,6 +293,7 @@ file_seek:
 file_write:
     mov eax,0x2000004
     jmp file_call
+file_readlink: jmp readlink_body
 file_unlink:
     mov eax,0x200000a
     jmp file_call
@@ -471,6 +474,17 @@ floor_double:
     jmp floor_body
 
 section .text
+readlink_body:
+    ; SPBFILE1 entries and /tmp rows have no symlink type. F_OK identifies
+    ; an existing nonlink without opening it, consuming a descriptor, or
+    ; requiring permission to read its bytes. There is no target to copy.
+    xor esi,esi
+    mov eax,0x2000021           ; SYS_access(path, F_OK)
+    syscall
+    jc file_call.error
+    mov eax,22                  ; EINVAL: known nonlink
+    jmp file_call.error
+
 floor_body:
     movq rax,xmm0
     mov rcx,rax

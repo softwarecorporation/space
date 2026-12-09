@@ -1188,7 +1188,8 @@ The loader accepts the absent weak `_objc_readClassPair` at preflight and
 continues through `_objc_retainBlock`, `_object_getIndexedIvars`, `_object_getIvar`
 and `_object_setIvar`. Sparkle also resolves `_open`, `_perror`,
 `_protocol_getMethodDescription`, `_protocol_getName` and both mutex calls.
-The signed trace stops at `_readlink`, before guest entry.
+It binds `_readlink` and `_removexattr` before stopping at `_sel_getUid`,
+still before guest entry.
 
 `protocol_getMethodDescription` reads the requested required/optional and
 instance/class list on the registered protocol, then searches its parents in
@@ -1206,6 +1207,9 @@ its times after unlink while a descriptor still holds it. `futimes(fd, NULL)`
 samples Space's wall clock once for both fields; an invalid timeval pair leaves
 both unchanged. Sealed resources allow read-only `O_SYMLINK` opens on regular
 files, but reject timestamp changes with `EROFS`. Neither namespace has symlinks.
+`readlink` uses the existing path lookup: an existing file or directory gives
+`EINVAL`, while lookup errors propagate without writing to the caller's buffer.
+Packaging a host symlink as a selected file does not create a guest symlink.
 
 Sparkle queries `com.apple.quarantine` with `getxattr`. The immutable package
 record has no extended-attribute metadata: a query returns `ENOTSUP`, and
