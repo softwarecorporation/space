@@ -7,7 +7,8 @@ package space.kernel
 const DARWIN-TMP-LINKED = 0x1000
 const DARWIN-TMP-COUNT = 4
 const DARWIN-TMP-CAPACITY = 4096
-const DARWIN-TMP-ROW = 4376 // 16 header + 264 path bytes + 4096 data
+const DARWIN-TMP-TIMES = 4376 // after 16 header + 264 path bytes + 4096 data
+const DARWIN-TMP-ROW = 4408 // trailing atime and mtime in Darwin timespec layout
 var darwin-tmp-rows: Int = 0
 
 fn darwin-tmp-reset() -> void {
@@ -29,7 +30,7 @@ fn darwin-tmp-lookup(path: Int, n: Int) -> Int {
   if darwin-tmp-rows != 0 {
     for i in 0..DARWIN-TMP-COUNT {
       let row = darwin-tmp-rows + i * DARWIN-TMP-ROW
-      if load64(row) != 0 && load32(row + 8) == n + 1 && memcmp(row + 16, path, n) == 0 { return row }
+      if (load64(row) & DARWIN-TMP-LINKED) != 0 && load32(row + 8) == n + 1 && memcmp(row + 16, path, n) == 0 { return row }
     }
   }
   return 0
@@ -44,11 +45,12 @@ fn darwin-tmp-create(path: Int, n: Int, permissions: Int) -> Int {
   }
   for i in 0..DARWIN-TMP-COUNT {
     let row = darwin-tmp-rows + i * DARWIN-TMP-ROW
-    if load64(row) == 0 && darwin-bundle-files[0] != row && darwin-bundle-files[1] != row {
+    if (load64(row) & DARWIN-TMP-LINKED) == 0 && darwin-bundle-files[0] != row && darwin-bundle-files[1] != row {
       store64(row, DARWIN-TMP-LINKED | (permissions & 0x1ff))
       store32(row + 8, n + 1)
       store32(row + 12, 0)
       memcpy(row + 16, path, n + 1)
+      memset(row + DARWIN-TMP-TIMES, 0, 32)
       return row
     }
   }

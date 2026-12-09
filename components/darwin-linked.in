@@ -711,6 +711,8 @@ fn darwin-app-trap(frame: Int) -> Int {
   if number == 0x2000005 { rc = darwin-bundle-open(a, b, c) }
   if number == 0x2000006 { rc = darwin-bundle-close(a) }
   if number == 0x2000000 + DARWIN-SYS-PIPE { rc = darwin-bundle-pipe(frame) }
+  if number == 0x200008b { rc = darwin-bundle-futimes(a & 0xffffffff, b) }
+  if number == 0x2000153 { rc = darwin-bundle-fstat64(a & 0xffffffff, b) }
   if number == 0x2000000 + DARWIN-SYS-UNLINK { rc = darwin-bundle-unlink(a) }
   if number == 0x2000000 + DARWIN-SYS-CHMOD { rc = darwin-bundle-chmod(a, b & 65535) }
   if number == 0x2000000 + DARWIN-SYS-FCHOWN { rc = darwin-bundle-fchown(load32(frame + 8), load32(frame + 16), load32(frame + 24)) }

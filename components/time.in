@@ -31,26 +31,17 @@ fn time-component-bcd-to-bin(bcd: Int) -> Int {
 }
 
 fn time-component-is-leap-year(y: Int) -> Int {
-  if (y % 4) != 0 { return 0 }
-  if (y % 100) != 0 { return 1 }
-  if (y % 400) == 0 { return 1 }
+  if (y % 4) == 0 && ((y % 100) != 0 || (y % 400) == 0) { return 1 }
   return 0
 }
 
+var time-month-starts: [Int] = [0,31,59,90,120,151,181,212,243,273,304,334]
 fn time-component-days-before-month(mo: Int, leap: Int) -> Int {
-  let dbm = 0
-  if mo > 1  { dbm = dbm + 31 }
-  if mo > 2  { if leap != 0 { dbm = dbm + 29 } else { dbm = dbm + 28 } }
-  if mo > 3  { dbm = dbm + 31 }
-  if mo > 4  { dbm = dbm + 30 }
-  if mo > 5  { dbm = dbm + 31 }
-  if mo > 6  { dbm = dbm + 30 }
-  if mo > 7  { dbm = dbm + 31 }
-  if mo > 8  { dbm = dbm + 31 }
-  if mo > 9  { dbm = dbm + 30 }
-  if mo > 10 { dbm = dbm + 31 }
-  if mo > 11 { dbm = dbm + 30 }
-  return dbm
+  if mo < 1 { return 0 }
+  if mo > 12 { mo = 12 }
+  let days = time-month-starts[mo - 1]
+  if mo > 2 && leap != 0 { return days + 1 }
+  return days
 }
 
 // Formatted time fields — set by time_wallclock, read by time_print.

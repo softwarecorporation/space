@@ -997,6 +997,13 @@ sed -n '/^space> darwinrun chmod /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pri
 echo 'PASS: chmod and lchmod affect new scratch opens, preserve held descriptors and refuse protected paths and modes'
 echo 'PASS: fchown keeps scratch ownership across unlink, refuses transfers, and distinguishes sealed and closed descriptors'
 
+cp "$SPACE_DIR/fixtures/darwin-file-times/file-times.macho" "$chmod_bundle/Contents/MacOS/chmod"
+times_cmd="darwinrun times /Applications/Mode.app/Contents/Resources/Marker $(date +%s)"
+run_linked file-times "$chmod_bundle" "$times_cmd\n$times_cmd\n" "$libsystem" --bundle-resource Marker
+sed -n '/^space> darwinrun times /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+  for _ in 1 2; do printf '%s\n' "space> $times_cmd" 'file times ok' 'darwin: process exit 0'; done
+  echo 'space> halt')
+
 fts_bundle="$BUILD_DIR/Fts.app/Contents"
 mkdir -p "$fts_bundle/MacOS" "$fts_bundle/Resources/folder"
 cp "$SPACE_DIR/fixtures/darwin-fts/fts.macho" "$fts_bundle/MacOS/Probe"

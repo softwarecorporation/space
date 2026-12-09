@@ -58,6 +58,7 @@ dd dispatch_once_name, run_once, global_queue_name, get_global_queue
 dd hash_create_name, hash_create, hash_search_name, hash_search
 dd mutex_lock_name, mutex_lock, mutex_unlock_name, mutex_unlock
 dd fts_open_name, tree_open, fts_read_name, tree_read, fts_close_name, tree_close
+dd futimes_name, file_times, fstat_name, file_stat
 exports_end:
 rune_name: db '__DefaultRuneLocale',0
 unwind_name: db '__dyld_find_unwind_sections',0
@@ -138,6 +139,8 @@ mutex_unlock_name: db '_pthread_mutex_unlock',0
 fts_open_name: db '_fts_open$INODE64',0
 fts_read_name: db '_fts_read$INODE64',0
 fts_close_name: db '_fts_close$INODE64',0
+futimes_name: db '_futimes',0
+fstat_name: db '_fstat$INODE64',0
 
 ; Opaque ABI identities, not Objective-C classes with message dispatch.
 align 8, db 0
@@ -279,6 +282,12 @@ file_chmod:
     jmp file_call
 file_fchown:
     mov eax,0x200007b
+    jmp file_call
+file_times:
+    mov eax,0x200008b           ; SYS_futimes
+    jmp file_call
+file_stat:
+    mov eax,0x2000153           ; SYS_fstat64
     jmp file_call
 bundle_path_at:
     mov eax,0x3000104

@@ -10,6 +10,18 @@ fn time-wallclock() -> Int {
   return time-component-wallclock()
 }
 
+var time-weekdays: [String] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+var time-months: [String] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+fn time-print-field(port: Int, separator: Int, value: Int, place: Int) -> void {
+  serial-put(port, separator)
+  while place > 1 && value < place {
+    serial-put(port, 48)
+    place = place / 10
+  }
+  serial-write-dec-wide(port, value)
+}
+
 fn time-print(port: Int) -> void {
   let ts = time-wallclock()
 
@@ -26,72 +38,20 @@ fn time-print(port: Int) -> void {
 
   // Day of week
   let dow = (ts / 86400 + 4) % 7
-  if dow == 0 {
-    serial-write-cstr(port, "Sun")
-  } else if dow == 1 {
-    serial-write-cstr(port, "Mon")
-  } else if dow == 2 {
-    serial-write-cstr(port, "Tue")
-  } else if dow == 3 {
-    serial-write-cstr(port, "Wed")
-  } else if dow == 4 {
-    serial-write-cstr(port, "Thu")
-  } else if dow == 5 {
-    serial-write-cstr(port, "Fri")
-  } else {
-    serial-write-cstr(port, "Sat")
-  }
+  if dow < 0 { dow = 6 }
+  serial-write-cstr(port, time-weekdays[dow])
 
   serial-put(port, 32)
 
   // Month name
-  if mo == 1 {
-    serial-write-cstr(port, "Jan")
-  } else if mo == 2 {
-    serial-write-cstr(port, "Feb")
-  } else if mo == 3 {
-    serial-write-cstr(port, "Mar")
-  } else if mo == 4 {
-    serial-write-cstr(port, "Apr")
-  } else if mo == 5 {
-    serial-write-cstr(port, "May")
-  } else if mo == 6 {
-    serial-write-cstr(port, "Jun")
-  } else if mo == 7 {
-    serial-write-cstr(port, "Jul")
-  } else if mo == 8 {
-    serial-write-cstr(port, "Aug")
-  } else if mo == 9 {
-    serial-write-cstr(port, "Sep")
-  } else if mo == 10 {
-    serial-write-cstr(port, "Oct")
-  } else if mo == 11 {
-    serial-write-cstr(port, "Nov")
-  } else {
-    serial-write-cstr(port, "Dec")
-  }
+  if mo < 1 || mo > 12 { mo = 12 }
+  serial-write-cstr(port, time-months[mo - 1])
 
-  serial-put(port, 32)
-  if d < 10 { serial-put(port, 48) }
-  serial-write-dec-wide(port, d)
-  serial-put(port, 32)
-  if h < 10 { serial-put(port, 48) }
-  serial-write-dec-wide(port, h)
-  serial-put(port, 58)
-  if mi < 10 { serial-put(port, 48) }
-  serial-write-dec-wide(port, mi)
-  serial-put(port, 58)
-  if s < 10 { serial-put(port, 48) }
-  serial-write-dec-wide(port, s)
-  serial-put(port, 32)
-  if y < 10 {
-    serial-write-cstr(port, "000")
-  } else if y < 100 {
-    serial-write-cstr(port, "00")
-  } else if y < 1000 {
-    serial-put(port, 48)
-  }
-  serial-write-dec-wide(port, y)
+  time-print-field(port, 32, d, 10)
+  time-print-field(port, 32, h, 10)
+  time-print-field(port, 58, mi, 10)
+  time-print-field(port, 58, s, 10)
+  time-print-field(port, 32, y, 1000)
   serial-nl(port)
 
   // Unix timestamp

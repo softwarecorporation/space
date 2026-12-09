@@ -2,6 +2,7 @@ package space.kernel
 
 import "darwin-tmp.in"
 import "darwin-linked-pipe.in"
+import "../services/time.in"
 
 // Two descriptors shared between immutable SPBFILE1 and private /tmp rows.
 var darwin-bundle-first: Int = 0
@@ -132,7 +133,8 @@ fn darwin-bundle-open(pathva: Int, flags: Int, permissions: Int) -> Int {
   let truncate = flags & 0x400
   let exclusive = flags & 0x800
   if tmp == 0 && (flags & 0x60b) != 0 { return -30 } // EROFS
-  if (flags & 0xe03) != flags || mode == 3 || (exclusive != 0 && create == 0) || (truncate != 0 && mode == 0) { return DARWIN-EINVAL }
+  // O_SYMLINK (0x200000) changes no lookup: neither namespace has symlinks.
+  if (flags & 0x200e03) != flags || mode == 3 || (exclusive != 0 && create == 0) || (truncate != 0 && mode == 0) { return DARWIN-EINVAL }
   let entry = darwin-bundle-lookup(pos, tmp)
   if entry < 0 { return entry }
   if entry == 1 { return -21 } // EISDIR: no directory descriptors
@@ -173,11 +175,17 @@ fn darwin-bundle-chmod(pathva: Int, permissions: Int) -> Int {
   return 0
 }
 
-fn darwin-bundle-fchown(fd: Int, owner: Int, group: Int) -> Int {
+fn darwin-bundle-fd-entry(fd: Int) -> Int {
   if (fd >= 0 && fd < 3) || darwin-linked-pipe-backing(fd) != 0 { return -45 } // ENOTSUP: not a regular file
   if fd < 3 || fd > 4 { return DARWIN-EBADF }
   let entry = darwin-bundle-files[fd - 3]
   if entry == 0 { return DARWIN-EBADF }
+  return entry
+}
+
+fn darwin-bundle-fchown(fd: Int, owner: Int, group: Int) -> Int {
+  let entry = darwin-bundle-fd-entry(fd)
+  if entry < 0 { return entry }
   if entry >= darwin-bundle-first && entry < darwin-bundle-end { return -30 } // EROFS
   // A scratch row, even after unlink, has exactly one synthetic uid/gid (0).
   // UINT32_MAX leaves the field alone. An explicit transfer has no authority.
@@ -194,7 +202,7 @@ fn darwin-bundle-unlink(pathva: Int) -> Int {
   if tmp == 0 { return -30 }
   if entry == 1 { return -21 }
   if entry == 0 { return DARWIN-ENOENT }
-  store64(entry, 0)
+  store64(entry, load64(entry) & 0x1ff) // drop the name, retain the held file's mode
   return 0
 }
 
@@ -214,6 +222,54 @@ fn darwin-bundle-copy(va: Int, data: Int, length: Int, from-guest: Int) -> Int {
   }
   if copied == 0 && length != 0 { return DARWIN-EFAULT }
   return copied
+}
+
+fn darwin-bundle-futimes(fd: Int, timeva: Int) -> Int {
+  let entry = darwin-bundle-fd-entry(fd)
+  if entry < 0 { return entry }
+  if entry >= darwin-bundle-first && entry < darwin-bundle-end { return -30 } // EROFS
+  // A successful open already allocated this buffer. Stage both timevals
+  // here so a fault or invalid microseconds cannot partially update the row.
+  let pair = darwin-bundle-query
+  if timeva == 0 {
+    let now = time-wallclock()
+    memset(pair, 0, 32)
+    store64(pair, now)
+    store64(pair + 16, now)
+  } else {
+    if darwin-bundle-copy(timeva, pair, 32, 1) != 32 { return DARWIN-EFAULT }
+    for i in 0..2 {
+      let field = pair + 16 * i + 8
+      let usec = load32(field)
+      if usec < 0 || usec >= 1000000 { return DARWIN-EINVAL }
+      store64(field, usec * 1000) // timeval's i32 + padding becomes timespec's i64
+    }
+  }
+  memcpy(entry + DARWIN-TMP-TIMES, pair, 32)
+  return 0
+}
+
+fn darwin-bundle-fstat64(fd: Int, statva: Int) -> Int {
+  let entry = darwin-bundle-fd-entry(fd)
+  if entry < 0 { return entry }
+  let buf = darwin-bundle-query
+  memset(buf, 0, 144) // macOS 10.12 x86_64 INODE64; no underlying host metadata
+  let mode = 0x124 // 0444
+  let links = 1
+  let ino = DARWIN-TMP-COUNT + 1 + (entry - darwin-bundle-first)
+  if entry < darwin-bundle-first || entry >= darwin-bundle-end {
+    let flags = load64(entry)
+    mode = flags & 0x1ff
+    links = flags / DARWIN-TMP-LINKED
+    ino = 1 + (entry - darwin-tmp-rows) / DARWIN-TMP-ROW
+    memcpy(buf + 32, entry + DARWIN-TMP-TIMES, 32)
+  }
+  store16(buf + 4, 0x8000 | mode)
+  store16(buf + 6, links)
+  store64(buf + 8, ino)
+  store64(buf + 96, load32(entry + 12))
+  if darwin-bundle-copy(statva, buf, 144, 0) != 144 { return DARWIN-EFAULT }
+  return 0
 }
 
 // A cursor indexes only the validated SPBFILE1 rows selected for this launch.
@@ -236,9 +292,9 @@ fn darwin-bundle-path-at(index: Int, dest: Int, capacity: Int) -> Int {
 
 fn darwin-bundle-read(fd: Int, va: Int, n: Int) -> Int {
   if fd >= DARWIN-PIPE-FD-BASE { return darwin-linked-pipe-io(fd, va, n, 0) }
-  if fd < 3 || fd > 4 { return DARWIN-EBADF }
-  let entry = darwin-bundle-files[fd - 3]
-  if entry == 0 || darwin-bundle-modes[fd - 3] == 1 { return DARWIN-EBADF }
+  let entry = darwin-bundle-fd-entry(fd)
+  if entry < 0 { return DARWIN-EBADF }
+  if darwin-bundle-modes[fd - 3] == 1 { return DARWIN-EBADF }
   if n < 0 || n > 65536 { return DARWIN-EINVAL }
   let offset = darwin-bundle-offsets[fd - 3]
   let size = load32(entry + 12)
@@ -251,9 +307,9 @@ fn darwin-bundle-read(fd: Int, va: Int, n: Int) -> Int {
 
 fn darwin-bundle-write(fd: Int, va: Int, n: Int) -> Int {
   if fd >= DARWIN-PIPE-FD-BASE { return darwin-linked-pipe-io(fd, va, n, 1) }
-  if fd < 3 || fd > 4 { return DARWIN-EBADF }
-  let entry = darwin-bundle-files[fd - 3]
-  if entry == 0 || darwin-bundle-modes[fd - 3] == 0 { return DARWIN-EBADF }
+  let entry = darwin-bundle-fd-entry(fd)
+  if entry < 0 { return DARWIN-EBADF }
+  if darwin-bundle-modes[fd - 3] == 0 { return DARWIN-EBADF }
   if n < 0 || n > 65536 { return DARWIN-EINVAL }
   if n == 0 { return 0 }
   let offset = darwin-bundle-offsets[fd - 3]
@@ -269,11 +325,9 @@ fn darwin-bundle-write(fd: Int, va: Int, n: Int) -> Int {
 }
 
 fn darwin-bundle-seek(fd: Int, offset: Int, whence: Int) -> Int {
-  if fd >= 0 && fd < 3 { return DARWIN-ESPIPE }
-  if darwin-linked-pipe-backing(fd) != 0 { return DARWIN-ESPIPE }
-  if fd < 3 || fd > 4 { return DARWIN-EBADF }
-  let entry = darwin-bundle-files[fd - 3]
-  if entry == 0 { return DARWIN-EBADF }
+  let entry = darwin-bundle-fd-entry(fd)
+  if entry == -45 { return DARWIN-ESPIPE }
+  if entry < 0 { return entry }
   let base = 0
   if whence == 1 { base = darwin-bundle-offsets[fd - 3] }
   else if whence == 2 { base = load32(entry + 12) }
@@ -287,8 +341,7 @@ fn darwin-bundle-seek(fd: Int, offset: Int, whence: Int) -> Int {
 
 fn darwin-bundle-close(fd: Int) -> Int {
   if fd >= DARWIN-PIPE-FD-BASE { return darwin-linked-pipe-close(fd) }
-  if fd < 3 || fd > 4 { return DARWIN-EBADF }
-  if darwin-bundle-files[fd - 3] == 0 { return DARWIN-EBADF }
+  if darwin-bundle-fd-entry(fd) < 0 { return DARWIN-EBADF }
   darwin-bundle-files[fd - 3] = 0
   return 0
 }
