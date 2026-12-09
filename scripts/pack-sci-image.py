@@ -82,11 +82,11 @@ def main_nib_path(resources, name):
     raise SystemExit(f'missing bundle nib: {name}')
 
 
-def bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection, flat):
+def bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection, flat, framework_row):
     has_nib = not flat and 'NSMainNibFile' in info
     if not has_nib and not selection:
-        return None
-    if len(selection) + (2 if has_nib else 0) > BUNDLE_FILE_COUNT:
+        return framework_row or None
+    if len(selection) + (2 if has_nib else 0) + bool(framework_row) > BUNDLE_FILE_COUNT:
         raise SystemExit(f'bundle selection exceeds {BUNDLE_FILE_COUNT} files')
     relative_root = '' if flat else 'Contents/Resources'
     resources = bundle / relative_root
@@ -121,6 +121,9 @@ def bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection, fl
             raise SystemExit(f'invalid bundle file size: {relative!r}')
         header = struct.pack('<8sII', b'SPBFILE1', len(path), len(payload))
         record.extend(header + path + payload)
+    if len(record) + len(framework_row) > BOOT_RECORD_LIMIT:
+        raise SystemExit(f'bundle record exceeds {BOOT_RECORD_LIMIT} bytes')
+    record.extend(framework_row)
     if has_nib:
         path = encode_guest_path(guest_bundle / 'Contents/Info.plist')
         if len(record) + 16 + len(path) + len(manifest_bytes) > BOOT_RECORD_LIMIT:
@@ -215,7 +218,7 @@ def verify_framework(bundle, parts, candidate):
     codesign(candidate, requirement=requirement)
 
 
-def bundle_dylib(bundle, executable, blob, verified):
+def bundle_dylib(bundle, executable, blob, verified, info_guest_root):
     paths = macho_paths(blob, 2, require_signature=verified)  # MH_EXECUTE
     if paths is None:
         # Leave malformed executables to the guest; never use a partial table to select files.
@@ -261,10 +264,25 @@ def bundle_dylib(bundle, executable, blob, verified):
     library = macho_paths(payload, 6, require_signature=verified)  # MH_DYLIB
     if library is None or library[LC_ID_DYLIB] != [dependency]:
         raise SystemExit('expected a thin x86_64 MH_DYLIB with matching LC_ID_DYLIB')
-    return payload
+    info_row = b''
+    if info_guest_root is not None:
+        # No sibling search, Current fallback or redirection to a different manifest.
+        if (len(parts) != 4 or parts[0] != parts[3] + '.framework' or parts[1] != 'Versions' or
+                candidate != root.joinpath(*parts)):
+            raise SystemExit('--framework-info requires a physical versioned framework executable')
+        manifest = candidate.parent / 'Resources/Info.plist'
+        if manifest.resolve() != manifest or not manifest.is_file():
+            raise SystemExit('missing or redirected selected framework Info.plist')
+        guest = encode_guest_path(info_guest_root / manifest.relative_to(bundle))
+        with manifest.open('rb') as f:
+            data = f.read(BOOT_RECORD_LIMIT + 1)
+        if len(data) + 16 + len(guest) > BOOT_RECORD_LIMIT:
+            raise SystemExit('framework Info.plist exceeds record bounds')
+        info_row = struct.pack('<8sII', b'SPBFILE1', len(guest), len(data)) + guest + data
+    return payload, info_row
 
 
-def darwin_executable(source, selection, verified=False):
+def darwin_executable(source, selection, framework_info=False, verified=False):
     path = Path(source)
     basename = source.rstrip('/').rsplit('/', 1)[-1]
     check_component(basename, 'executable or bundle basename')
@@ -292,13 +310,15 @@ def darwin_executable(source, selection, verified=False):
     path = (bundle / directory / name).resolve()
     if not path.is_relative_to(bundle) or not path.is_file():
         raise SystemExit(f'missing or external bundle executable: {name}')
-    files = bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection, flat=not directory)
     blob = path.read_bytes()
-    dylib = bundle_dylib(bundle, bundle / directory / name, blob, verified) if directory else None
+    selected = bundle_dylib(bundle, bundle / directory / name, blob, verified,
+                            guest_bundle if framework_info else None) if directory else None
+    dylib, info_row = selected or (None, b'')
+    files = bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection, flat=not directory, framework_row=info_row)
     return blob, record, files, dylib
 
 
-def verified_app(source, selection):
+def verified_app(source, selection, framework_info=False):
     app = Path(source)
     if app.suffix != '.app' or not app.is_dir() or app.is_symlink():
         raise SystemExit('--verify-developer-id requires a macOS .app directory')
@@ -318,7 +338,7 @@ def verified_app(source, selection):
                     if not directory.is_relative_to(snapshot):
                         raise SystemExit(f'symlink leaves snapshot: {link}')
         codesign(snapshot, '--deep')
-        return darwin_executable(str(snapshot), selection, verified=True)
+        return darwin_executable(str(snapshot), selection, framework_info, verified=True)
 
 
 def append_record(out, entries, kind, blob, flags=0):
@@ -336,6 +356,8 @@ parser.add_argument('out_path', type=Path)
 parser.add_argument('specs', nargs='*', metavar='KIND:SOURCE')
 parser.add_argument('--bundle-resource', action='append', default=[], metavar='PATH',
                     help='select one file relative to Mac Contents/Resources or the flat iPhone bundle root')
+parser.add_argument('--framework-info', action='store_true',
+                    help='include Resources/Info.plist of the selected physical versioned framework')
 parser.add_argument('--verify-developer-id', action='store_true',
                     help='on macOS, require Developer ID signatures on the selected app and bundled framework')
 args = parser.parse_intermixed_args()
@@ -369,7 +391,7 @@ for spec in args.specs:
         if path_record is not None:
             raise SystemExit('duplicate Mach-O executable (boot kind 20)')
         select = verified_app if args.verify_developer_id else darwin_executable
-        blob, path_record, file_record, dylib_record = select(source, args.bundle_resource)
+        blob, path_record, file_record, dylib_record = select(source, args.bundle_resource, args.framework_info)
     else:
         blob = Path(source).read_bytes()
     if kind == 20:
@@ -498,6 +520,8 @@ if (xml_marker is not None and foundation_xml in (b'XFD1', b'XFD2')
     raise SystemExit('incompatible Foundation XML parser')
 if args.verify_developer_id and dylib_record is None:
     raise SystemExit('--verify-developer-id requires a selected bundled framework')
+if args.framework_info and dylib_record is None:
+    raise SystemExit('--framework-info requires a selected bundled framework')
 if args.bundle_resource and file_record is None:
     raise SystemExit('--bundle-resource requires a bundle')
 if path_record is not None:

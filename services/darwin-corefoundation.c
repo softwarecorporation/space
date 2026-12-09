@@ -3,6 +3,63 @@
 #include "darwin-fsref.h"
 #include "darwin-libsystem-lookup.h"
 #include "darwin-random.h"
+#include "darwin-bundle-manifest.h"
+
+static int identifier_field(void *ctx, struct text_span key, struct text_span v)
+{
+    if (!text_equal(key, "CFBundleIdentifier")) return 1;
+    struct text_span *id = ctx;
+    if (id->p || !v.n || v.n > 255) return 0;
+    for (unsigned i=0; i<v.n; ++i) {
+        unsigned c=v.p[i];
+        if (!((c>='a' && c<='z') || (c>='A' && c<='Z') || (c>='0' && c<='9') || c=='.' || c=='-')) return 0;
+    }
+    *id=v;
+    return 1;
+}
+
+static uint8_t *data_alloc(size_t length);
+
+/* Read only the exact VFS path for the selected image, never its host files.
+ * On success the caller owns the NUL-terminated libSystem allocation. */
+char *manifest_identifier(const char *exe, int main)
+{
+    if (!(*(const uint32_t *)0x4ffffff8 & 1) || *exe!='/') return 0;
+    unsigned end=0, slash=0;
+    while (end<1024 && exe[end]) { if (exe[end]=='/') slash=end; ++end; }
+    if (end>=1024 || !slash || end==slash+1) return 0;
+    const char *suffix="/Resources/Info.plist";
+    if (main) {
+        static const char dir[]="/Contents/MacOS";
+        if (slash<sizeof dir-1 || !text_equal((struct text_span){(const unsigned char *)exe+slash-(sizeof dir-1),sizeof dir-1},dir)) return 0;
+        slash-=6; /* remove /MacOS */
+        suffix="/Info.plist";
+    }
+    char path[1024];
+    for (unsigned i=0; i<slash; ++i) path[i]=exe[i];
+    do { if (slash==sizeof path) return 0; path[slash++]=*suffix; } while (*suffix++);
+    int (*open_file)(const char *, int)=libsystem_lookup("_open",sizeof "_open");
+    intptr_t (*read_file)(int,void *,size_t)=libsystem_lookup("_read",sizeof "_read");
+    int (*close_file)(int)=libsystem_lookup("_close",sizeof "_close");
+    if (!open_file || !read_file || !close_file) return 0;
+    int fd=open_file(path,0);
+    if (fd<0) return 0;
+    unsigned char bytes[4097];
+    unsigned n=0;
+    while (n<sizeof bytes) {
+        intptr_t got=read_file(fd,bytes+n,sizeof bytes-n);
+        if (!got) break;
+        if (got<0 || (size_t)got>sizeof bytes-n) { n=sizeof bytes; break; }
+        n+=(unsigned)got;
+    }
+    struct text_span id={0};
+    if (close_file(fd) || n==sizeof bytes || !manifest_fields((struct text_span){bytes,n},identifier_field,&id) || !id.n) return NULL;
+    char *out=(char *)data_alloc(id.n+1);
+    if (!out) return NULL;
+    for (unsigned i=0; i<id.n; ++i) out[i]=(char)id.p[i];
+    out[id.n]=0;
+    return out;
+}
 
 struct slot *uuid_create(const void *allocator)
 {

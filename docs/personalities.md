@@ -19,9 +19,12 @@ For a bundle the packager reads `CFBundleExecutable` from the Mac or iPhone
 `Info.plist`; it packages the executable, its guest path, and, for a Mac
 bundle declaring `NSMainNibFile`, that one compiled nib file. To include
 another file, pass `--bundle-resource` with its path relative to the Mac
-bundle's `Contents/Resources` or the flat iPhone bundle root. The packager also follows one direct `@rpath/`
-dependency under `@executable_path/../Frameworks`; it does not scan siblings
-or search host libraries. These boot records are neither SCI modules nor kernel exports.
+bundle's `Contents/Resources` or the flat iPhone bundle root. The packager
+also follows one direct `@rpath/` dependency under `@executable_path/../Frameworks`.
+To include that framework's own manifest, pass `--framework-info` to
+`pack-sci-image.py`. The guest cannot read it from the signed executable alone.
+The packager does not scan siblings or search host libraries. These boot
+records are neither SCI modules nor kernel exports.
 
 The personality maps a thin x86_64 macOS PIE at its preferred address, resolves
 classic dyld bindings in private frames, then installs the final text/data page
@@ -1654,9 +1657,19 @@ passes main-nib preflight and enters Sparkle's `-[SUUpdater initForBundle:]`.
 `+[NSBundle bundleForClass:]` distinguishes Spectacle's executable from the
 selected framework without loading another image or granting access to its
 resources. In `-[SUUpdater registerAsObserver]` both defaults registrations
-return (`0x51028ab1` and `0x51028b1c`). Sparkle then enters `-[SUHost
-initWithBundle:]` and asks the bundle for its `bundleIdentifier` at `0x51018814`.
-This run exits 127 at that call, before presenting the accessibility dialog.
+return (`0x51028ab1` and `0x51028b1c`). Sparkle's `SUHost` reads the main
+bundle identifier from its selected `Contents/Info.plist`. The signed release
+receives `com.divisiblebyzero.Spectacle` at `0x51018817`, then asks the same
+bundle for `SUDefaultsDomain` via `objectForInfoDictionaryKey:` at `0x510188a8`.
+The latter call exits 127 before presenting the accessibility dialog.
+
+Foundation selects the manifest by the receiver's executable path, independently
+of its signing identity. CoreFoundation reads it through guest file descriptors.
+The signed launch includes Spectacle's manifest and nib, not Sparkle's manifest.
+For `bundleIdentifier`, the reader accepts at most 4096 bytes of the startup
+reader's flat ASCII XML dictionary profile and one nonempty `CFBundleIdentifier`
+string of up to 255 ASCII letters, digits, hyphens or periods. Missing, malformed
+and unsupported manifests yield nil.
 
 [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
 is a dynamically linked ARMv6 executable. With the packaged ARM1176 translator,

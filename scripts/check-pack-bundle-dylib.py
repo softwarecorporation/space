@@ -184,6 +184,25 @@ class BundleDylib(unittest.TestCase):
         self.dylib.symlink_to('Versions/A/Local')
         self.assertEqual(self.pack()[34], self.library)
 
+    def test_framework_info_requires_selected_version_and_explicit_grant(self):
+        self.pack('--framework-info', reject='physical versioned framework')
+        name = b'@rpath/Local.framework/Versions/A/Local'
+        target = self.dylib.parent / 'Versions/A/Local'
+        target.parent.mkdir(parents=True)
+        target.write_bytes(image(6, path_command(13, name)))
+        self.exe.write_bytes(image(2, self.rpath, path_command(12, name)))
+        self.pack('--framework-info', reject='missing or redirected')
+        manifest = target.parent / 'Resources/Info.plist'
+        manifest.parent.mkdir()
+        manifest.symlink_to(self.app / 'Contents/Info.plist')
+        self.pack('--framework-info', reject='missing or redirected')
+        manifest.unlink()
+        raw = plistlib.dumps({'CFBundleIdentifier': 'test.selected.Metadata'})
+        manifest.write_bytes(raw)
+        self.assertNotIn(26, self.pack())
+        guest = b'/Applications/Fixture.app/Contents/Frameworks/Local.framework/Versions/A/Resources/Info.plist\0'
+        self.assertEqual(self.pack('--framework-info')[26], struct.pack('<8sII', b'SPBFILE1', len(guest), len(raw)) + guest + raw)
+
     def test_no_fallback(self):
         self.exe.write_bytes(image(2, self.load, path_command(0x8000001c, b'/usr/lib')))
         self.assertNotIn(34, self.pack())

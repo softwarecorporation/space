@@ -1,0 +1,58 @@
+#pragma once
+
+/* The supported Info.plist profile is a complete, bounded XML dictionary of
+ * strings, booleans and arrays of strings. No entity/DTD expansion, nested
+ * key search, directory traversal or reliance on NUL termination. */
+struct text_span { const unsigned char *p; unsigned n; };
+
+static int text_equal(struct text_span text, const char *s)
+{
+    unsigned i = 0;
+    while (s[i] && i < text.n && text.p[i] == (unsigned char)s[i]) ++i;
+    return i == text.n && !s[i];
+}
+
+static int take_tag(struct text_span *s, const char *tag)
+{
+    while (s->n && (*s->p == ' ' || *s->p == '\t' || *s->p == '\n' || *s->p == '\r')) {
+        ++s->p; --s->n;
+    }
+    unsigned i = 0;
+    while (tag[i]) {
+        if (i == s->n || s->p[i] != (unsigned char)tag[i]) return 0;
+        ++i;
+    }
+    s->p += i; s->n -= i;
+    return 1;
+}
+
+static int xml_text(struct text_span *s, const char *end, struct text_span *out)
+{
+    *out = (struct text_span){s->p, 0};
+    while (s->n && *s->p != '<') {
+        if (*s->p < 32 || *s->p >= 127 || *s->p == '&') return 0;
+        ++s->p; --s->n; ++out->n;
+    }
+    return take_tag(s, end);
+}
+
+typedef int (*manifest_field)(void *, struct text_span, struct text_span);
+static int manifest_fields(struct text_span s, manifest_field visit, void *ctx)
+{
+    take_tag(&s, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+    take_tag(&s, "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">");
+    if (!take_tag(&s, "<plist version=\"1.0\">") || !take_tag(&s, "<dict>")) return 0;
+    while (take_tag(&s, "<key>")) {
+        struct text_span key, v = {0};
+        if (!xml_text(&s, "</key>", &key)) return 0;
+        if (take_tag(&s, "<string>")) {
+            if (!xml_text(&s, "</string>", &v)) return 0;
+        } else if (take_tag(&s, "<array>")) {
+            struct text_span ignored;
+            while (take_tag(&s, "<string>")) if (!xml_text(&s, "</string>", &ignored)) return 0;
+            if (!take_tag(&s, "</array>")) return 0;
+        } else if (!take_tag(&s, "<true/>") && !take_tag(&s, "<false/>")) return 0;
+        if (!visit(ctx, key, v)) return 0;
+    }
+    return take_tag(&s, "</dict>") && take_tag(&s, "</plist>") && take_tag(&s, "") && !s.n;
+}

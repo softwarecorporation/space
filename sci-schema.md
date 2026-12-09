@@ -855,6 +855,14 @@ selected `.app` root and appears at `/Applications/<bundle>.app/PATH` in the
 same kind 26 record. No nib or other file is included implicitly. Redirected
 paths, the executable and `Info.plist` are not flat resource selections.
 
+`--framework-info` opts in to one additional kind 26 file: the physical
+`Contents/Frameworks/F.framework/Versions/V/Resources/Info.plist` beside the
+selected `Versions/V/F` executable. A missing or redirected manifest or
+framework path is refused. The default does not include this file. A kind 34
+verification flag alone never makes it readable. Verified packaging, when
+requested, reads it from the same macOS-verified snapshot and selected
+framework version; no new signature or provenance field is introduced.
+
 The record contains 1–64 consecutive entries. The ordinary boot-record limit
 of 2 MiB covers all headers, paths and payloads together, with no inter-entry
 or trailing padding. Each entry starts with `SPBFILE1` (8

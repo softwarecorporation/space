@@ -22,6 +22,8 @@ build_darwin_providers() {
         if [[ $name == foundation-xml ]]; then
           src="$services/darwin-foundation"; defines=(-DSPACE_FOUNDATION_XML=1)
           image="$out/foundation-xml.elf"
+          # Share repeated instruction sequences within the existing RX reservation.
+          body+=(-Wl,-plugin-opt=-enable-machine-outliner=always)
           body+=(-flto -ffunction-sections -fdata-sections -Wl,--oformat,elf64-x86-64,--gc-sections,--undefined=string_class)
         fi ;;
       appkit) base=0x50004000; opt=-Oz; body=(-Wl,--defsym,provider_body=0x500f0000); limit=65536

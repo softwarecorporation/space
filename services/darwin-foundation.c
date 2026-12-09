@@ -1340,10 +1340,10 @@ const void *main_bundle(void)
 
 /* One selected framework per activation. Keep its cache separate from the
  * main bundle's launch slot; an ordinary allocated NSBundle owns neither. */
+static const char framework_cache_keys[2]; /* addresses, not string values */
 static void **framework_slot(void)
 {
-    static const char key[]="framework bundle";
-    return &launch_slot(key,NULL)->main.object;
+    return &launch_slot(&framework_cache_keys[0],NULL)->main.object;
 }
 
 const void *bundle_for_class(const void *self,const char *cmd,const void *cls)
@@ -1358,12 +1358,33 @@ const void *bundle_for_class(const void *self,const char *cmd,const void *cls)
     foundation_unsupported(); /* A Space provider isn't an Apple framework bundle. */
 }
 
+/* The two selected bundles own immutable, launch-local metadata. Losers of
+ * the first-read race release their own bytes, not the published string. */
+static const void *publish_string(struct name_string *cached,char *bytes)
+{
+    if (!bytes) return NULL;
+    const char *empty=NULL;
+    if (!__atomic_compare_exchange_n(&cached->bytes,&empty,bytes,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) guest_free(bytes);
+    return cached;
+}
+
+const void *bundle_identifier(const void *bundle)
+{
+    const struct name_string *exe=executable_path(bundle);
+    if (!exe) return NULL;
+    if (!(*(const uint32_t *)0x4ffffff8 & (1u<<7)) || *(const uint32_t *)0x500d0ffc!=UINT32_C(0x32524643) ||
+        *(const uint32_t *)0x500d0ff8<=4096 || *(const uint64_t *)0x500d1018!=UINT64_C(0x313044494c444e42)) foundation_unsupported();
+    struct name_string *cached=slot_owned(&launch_slot(bundle,NULL)->main.object,string_class,NULL);
+    if (__atomic_load_n(&cached->bytes,__ATOMIC_ACQUIRE)) return cached;
+    char *(*field)(const char *,int)=*(char *(**)(const char *,int))0x500d1020;
+    return publish_string(cached,field(exe->bytes,bundle==main_bundle()));
+}
+
 const void *framework_executable_path(const void *bundle)
 {
     uintptr_t framework=*(const uint32_t *)0x4fffffec;
     if (!framework || !bundle || bundle!=__atomic_load_n(framework_slot(),__ATOMIC_ACQUIRE)) return NULL;
-    static const char cache_key[]="framework executable path";
-    struct name_string *cached=slot_owned(&launch_slot(cache_key,NULL)->main.object,string_class,NULL);
+    struct name_string *cached=slot_owned(&launch_slot(&framework_cache_keys[1],NULL)->main.object,string_class,NULL);
     if (__atomic_load_n(&cached->bytes,__ATOMIC_ACQUIRE)) return cached;
     const char *main=(const char *)0x4ffff010, *p=(const char *)(framework+32);
     size_t slash=0;
@@ -1383,9 +1404,7 @@ const void *framework_executable_path(const void *bundle)
             for (size_t j=0;j<n;++j) path[j]=main[j];
             for (size_t j=0;j<sizeof location-1;++j) path[n++]=location[j];
             for (size_t j=0;j<=suffix;++j) path[n++]=id[7+j];
-            const char *empty=NULL;
-            if (!__atomic_compare_exchange_n(&cached->bytes,&empty,path,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) guest_free(path);
-            return cached;
+            return publish_string(cached,path);
         }
         p+=lc[1];
     }

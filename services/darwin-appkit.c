@@ -261,75 +261,30 @@ static const struct nib_codec *nib_codec(void)
     return codec;
 }
 
-struct text_span { const unsigned char *p; unsigned n; };
+#include "darwin-bundle-manifest.h"
+struct nib_names { char *name; unsigned principal, nib; };
 
-static int text_equal(struct text_span text, const char *s)
+static int nib_field(void *ctx, struct text_span key, struct text_span v)
 {
-    unsigned i = 0;
-    while (s[i] && i < text.n && text.p[i] == (unsigned char)s[i]) ++i;
-    return i == text.n && !s[i];
-}
-
-/* Plain ASCII XML plists: one dictionary; string, boolean and string-array
- * values. No entity expansion, external DTD loading or nested key search. */
-static int take_tag(struct text_span *s, const char *tag)
-{
-    while (s->n && (*s->p == ' ' || *s->p == '\t' || *s->p == '\n' || *s->p == '\r')) {
-        ++s->p; --s->n;
+    struct nib_names *names = ctx;
+    if (text_equal(key, "NSPrincipalClass"))
+        return !names->principal++ && text_equal(v, "NSApplication");
+    if (!text_equal(key, "NSMainNibFile")) return 1;
+    if (names->nib++ || !v.n || v.n > 251) return 0;
+    for (unsigned i = 0; i < v.n; ++i) {
+        unsigned char c = v.p[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+            (c >= '0' && c <= '9') || c == '_' || c == '-')) return 0;
+        names->name[i] = c;
     }
-    unsigned i = 0;
-    while (tag[i]) {
-        if (i == s->n || s->p[i] != (unsigned char)tag[i]) return 0;
-        ++i;
-    }
-    s->p += i; s->n -= i;
+    names->name[v.n] = 0;
     return 1;
-}
-
-static struct text_span xml_text(struct text_span *s, const char *end)
-{
-    struct text_span text = {s->p, 0};
-    while (s->n && *s->p != '<') {
-        if (*s->p < 32 || *s->p >= 127 || *s->p == '&') appkit_unsupported();
-        ++s->p; --s->n; ++text.n;
-    }
-    if (!take_tag(s, end)) appkit_unsupported();
-    return text;
 }
 
 static void main_nib_name(struct text_span s, char name[256])
 {
-    take_tag(&s, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
-    take_tag(&s, "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">");
-    if (!take_tag(&s, "<plist version=\"1.0\">") || !take_tag(&s, "<dict>")) appkit_unsupported();
-    int principal = 0, nib = 0;
-    while (take_tag(&s, "<key>")) {
-        struct text_span key = xml_text(&s, "</key>");
-        if (take_tag(&s, "<string>")) {
-            struct text_span v = xml_text(&s, "</string>");
-            if (text_equal(key, "NSPrincipalClass")) {
-                if (principal++ || !text_equal(v, "NSApplication")) appkit_unsupported();
-            } else if (text_equal(key, "NSMainNibFile")) {
-                if (nib++ || !v.n || v.n > 251) appkit_unsupported();
-                for (unsigned i = 0; i < v.n; ++i) {
-                    unsigned char c = v.p[i];
-                    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                        (c >= '0' && c <= '9') || c == '_' || c == '-')) appkit_unsupported();
-                    name[i] = c;
-                }
-                name[v.n] = 0;
-            }
-        } else {
-            if (text_equal(key, "NSPrincipalClass") || text_equal(key, "NSMainNibFile")) appkit_unsupported();
-            if (take_tag(&s, "<true/>") || take_tag(&s, "<false/>")) continue;
-            if (!take_tag(&s, "<array>")) appkit_unsupported();
-            while (take_tag(&s, "<string>")) xml_text(&s, "</string>");
-            if (!take_tag(&s, "</array>")) appkit_unsupported();
-        }
-    }
-    if (!nib || !take_tag(&s, "</dict>") || !take_tag(&s, "</plist>")) appkit_unsupported();
-    take_tag(&s, "");
-    if (s.n) appkit_unsupported();
+    struct nib_names names = {.name=name};
+    if (!manifest_fields(s, nib_field, &names) || !names.nib) appkit_unsupported();
 }
 
 static __attribute__((noinline)) unsigned path_add(char path[1024], unsigned at, const char *part)

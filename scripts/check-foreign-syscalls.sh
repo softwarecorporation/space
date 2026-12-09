@@ -1878,6 +1878,23 @@ for name in ClassProbe RenamedClassProbe; do
     "${ok[@]}" "space> ${cmd}X" "$ready" 'darwin: process exit 7' "${ok[@]}" 'space> halt')
 done
 
+for mode in selected omitted not-selected missing-key wrong-type truncated; do
+  id_app="$BUILD_DIR/Metadata-$mode.app"
+  python3 "$SPACE_DIR/fixtures/darwin-class-bundle/stage-identifiers.py" "$id_app" "$mode"
+  main_id=org.example.host; framework_id=net.other.plugin; selection=(--framework-info)
+  case $mode in
+    omitted) framework_id=nil; selection=();;
+    not-selected) main_id=nil;;
+    missing-key|wrong-type) main_id=nil; framework_id=nil;;
+    truncated) framework_id=nil;;
+  esac
+  cmd="darwinrun renamed ids $main_id $framework_id"
+  run_linked "bundle-identifier-$mode" "$id_app" "$cmd\n$cmd\n" \
+    "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "${selection[@]}"
+  ok=("space> $cmd" 'scoped bundle identifiers: PASS' 'darwin: process exit 0')
+  sed -n '/^space> darwinrun renamed /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${ok[@]}" "${ok[@]}" 'space> halt')
+done
+
 run_linked weak-storage "$SPACE_DIR/fixtures/darwin-weak-storage/weak-storage.macho" \
   'darwinrun weak good\ndarwinrun weak worker\ndarwinrun weak custom\ndarwinrun weak edit\ndarwinrun weak readonly\ndarwinrun weak good\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
 weak_ok=('space> darwinrun weak good' 'ARC weak stack, global and ivar cells zero before dealloc; destroyed cells unregistered' 'darwin: process exit 0')

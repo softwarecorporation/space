@@ -9,12 +9,29 @@
 @interface AppChild : AppMarker @end
 @implementation AppChild @end
 
+static int matches(NSString *value, const char *expected) {
+    if (!strcmp(expected, "nil")) return value == nil;
+    const char *bytes = [value UTF8String];
+    return bytes && !strcmp(bytes, expected);
+}
+
 int main(int argc, char **argv) {
-    if (argc != 2) return 64;
     Class app = objc_getClass("AppMarker"), appChild = objc_getClass("AppChild");
     Class marker = objc_getClass("FrameworkMarker"), child = objc_getClass("FrameworkChild");
     if (!app || !appChild || !marker || !child) return 1;
     NSBundle *main = [NSBundle mainBundle];
+    if (argc == 4 && !strcmp(argv[1], "ids")) {
+        NSBundle *fw = [NSBundle bundleForClass:child];
+        if (!main || !fw || fw == main) return 9;
+        NSString *a = [main bundleIdentifier], *b = [fw bundleIdentifier];
+        if (a && b) {
+            for (unsigned i=0; i<256; ++i)
+                if (!matches([main bundleIdentifier], argv[2]) || !matches([fw bundleIdentifier], argv[3])) return 11;
+        }
+        if (!matches(b, argv[3]) || !matches(a, argv[2])) return 10;
+        return puts("scoped bundle identifiers: PASS") < 0;
+    }
+    if (argc != 2) return 64;
     if (!main || ![main pathForResource:@"OnlyMain" ofType:@"txt"]) return 2;
     puts("class bundle: both images and main resource present");
     if ([NSBundle bundleForClass:app] != main || [NSBundle bundleForClass:appChild] != main) return 3;

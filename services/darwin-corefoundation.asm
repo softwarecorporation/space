@@ -792,6 +792,9 @@ section .string_exports progbits alloc noexec nowrite align=8
 extern darwin_nib_window, darwin_nib_main_plan
 db 'NIBDATA1'
 dq darwin_nib_window, darwin_nib_main_plan
+extern manifest_identifier
+db 'BNDLID01'
+dq manifest_identifier
 
 section .rodata
 align 8, db 0

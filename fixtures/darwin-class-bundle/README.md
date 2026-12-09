@@ -11,8 +11,20 @@ resolve to `mainBundle`; the two framework classes must resolve to one other
 bundle, even across interleaved lookups. Only the main bundle may find the
 packaged `OnlyMain.txt`. Passing an incorrect expected path must yield exit 7;
 the next launch with the real path must print `class bundle: PASS` and exit 0.
-These cases do not cover provider classes, runtime-created classes, or resources
-inside frameworks.
+These cases do not cover provider classes or runtime-created classes.
+
+The `ids EXPECTED_MAIN EXPECTED_FRAMEWORK` mode reads both `bundleIdentifier`
+values (`nil` means no identifier). The gate renames the containing bundle,
+uses identifiers unrelated to either executable name, and stages manifests
+using `stage-identifiers.py`. It tests independent main-only and framework-only
+selection, absent keys, a Boolean main identifier, duplicate framework keys,
+and a truncated closing tag after a valid framework identifier. The normal
+bundle resource call still cannot see the framework's metadata or vice versa.
+
+On macOS 27.2 the same x86_64 client returned `org.example.host` and
+`net.other.plugin` under Rosetta with the standard `Versions/Current`,
+`Markers` and `Resources` symlinks in the staged framework. Space reads the
+explicitly selected physical version and does not need those links.
 
 To rebuild and compare the executable, run `bash fixtures/darwin-class-bundle/rebuild.sh
 /path/to/MacOSX10.12.sdk output-directory` with Clang and LLD 19.
