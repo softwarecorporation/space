@@ -2,7 +2,10 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include <stdatomic.h>
+#include <string.h>
 #include "../darwin-libsystem-lookup.h"
+#include "../darwin-macho64.h"
+#include "native.h"
 
 typedef struct Context Context;
 typedef struct Value Value;
@@ -135,6 +138,8 @@ static void deliver(Context *ctx, void *thrown) {
     release_handler(b);
 }
 
+#include "native-objc.inc"
+
 Value *objc_evaluate(Context *self, const char *cmd, void *source) {
     (void)cmd;
     char bytes[8192] = {0};
@@ -152,7 +157,10 @@ Value *objc_evaluate(Context *self, const char *cmd, void *source) {
     return wrap(self, handle);
 }
 
-Value *objc_exception(Context *self) { return self->exception; }
+Value *objc_exception(Context *self) {
+    NativeFrame *f = *current_frame();
+    return f && f->owner == self ? f->exception : self->exception;
+}
 void objc_set_exception(Context *self, const char *cmd, Value *value) {
     (void)cmd;
     // Only values produced by this context (or nil) belong to this engine.
@@ -161,7 +169,9 @@ void objc_set_exception(Context *self, const char *cmd, Value *value) {
         while (v && v != value) v = v->next;
         if (!v) __builtin_trap();
     }
-    self->exception = value;
+    NativeFrame *f = *current_frame();
+    if (f && f->owner == self) f->exception = value;
+    else self->exception = value;
 }
 
 static void *send_super(void *self, void *cls, const char *cmd) {

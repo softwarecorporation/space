@@ -21,7 +21,7 @@ type_\name: .asciz "\type"
 entry_\name: jmp objc_\name
     .previous
 .endm
-bridge_class ctx,JSContext,40,8
+bridge_class ctx,JSContext,40,10
 method init,init,@16@0:8
 method evaluate,evaluateScript:,@24@0:8@16
 method exception,exception,@16@0:8
@@ -29,9 +29,12 @@ method exception,exception,@16@0:8
 method set_exception,setException:,v24@0:8@16
 method handler,exceptionHandler,@?16@0:8
 method set_handler,setExceptionHandler:,v24@0:8@?16
+method set_global,setObject:forKeyedSubscript:,v32@0:8@16@24
+method get_global,objectForKeyedSubscript:,@24@0:8@16
 method release,release,v16@0:8
 method dealloc,dealloc,v16@0:8
-bridge_class val,JSValue,32,5
+bridge_class val,JSValue,32,6
+method to_object,toObject,@16@0:8
 method number,isNumber,c16@0:8
 method undefined,isUndefined,c16@0:8
 method double,toDouble,d16@0:8
@@ -41,3 +44,5 @@ method value_release,release,v16@0:8
 sel_alloc: .asciz "alloc"
 sel_length: .asciz "lengthOfBytesUsingEncoding:"
 sel_copy: .asciz "getCString:maxLength:encoding:"
+.globl sel_native_retain
+sel_native_retain: .asciz "retain"

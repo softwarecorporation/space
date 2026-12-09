@@ -366,6 +366,11 @@ if [[ -n ${MQUICKJS_DIR:-} ]]; then
     "$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc.bin" "29:$BUILD_DIR/corefoundation.bin" "32:$BUILD_DIR/javascriptcore.bin"
   [[ $(grep -cxF 'JavaScriptCore ObjC: PASS' "$SERIAL_LOG") = 2 && $(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG") = 2 ]]
   echo 'PASS: macOS JSContext dispatch evaluates NSString scripts and exposes the thrown JSValue'
+  run_linked jsc-exports "$SPACE_DIR/fixtures/darwin-javascriptcore/exports.macho" 'darwinrun js\ndarwinrun js\n' \
+    "$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc.bin" "29:$BUILD_DIR/corefoundation.bin" "32:$BUILD_DIR/javascriptcore.bin"
+  sed -n '/^space> darwinrun js$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+    for _ in 1 2; do printf '%s\n' 'space> darwinrun js' 'JavaScriptCore native exports: PASS' 'darwin: process exit 0'; done
+    echo 'space> halt')
   run_linked jsc-capture "$SPACE_DIR/fixtures/darwin-javascriptcore/capture.macho" 'darwinrun js\ndarwinrun js\n' \
     "$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc.bin" "29:$BUILD_DIR/corefoundation.bin" "32:$BUILD_DIR/javascriptcore.bin"
   sed -n '/^space> darwinrun js$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(

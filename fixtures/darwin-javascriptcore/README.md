@@ -188,3 +188,20 @@ counted libobjc (24), and JSC2 (32). JSC1 in an otherwise identical package
 must refuse the global queue bind before guest entry. The C-only worker above
 still works with JSC1. A nonworker libobjc or an additionally **mapped**
 Foundation provider must still refuse that bind with JSC2.
+
+## SDK global property and JSExport client
+
+[exports.m](exports.m) publishes two native `Store` objects and compares their
+JS prototypes and identities. It passes a JS function and a string through a
+protocol-declared selector, retains that function in Objective-C, writes it back
+as a global, and calls it from JS to produce 42. It also checks reentrant
+evaluation, JS catching a native-assigned exception, refusal of an incorrectly
+typed argument, hidden non-exported methods, context teardown, and a fresh
+global object. Two signed Block ABIs consume real `CGRect` values and return a
+boolean and 16.5; the captured Block's installing frame has already returned.
+
+Run `bash fixtures/darwin-javascriptcore/rebuild-exports.sh SDK OUTPUT` with
+the same SDK as the Objective-C client. Package `exports.macho` with the same
+records (20, 21, 23, 24, 29, 32). A successful guest writes
+`JavaScriptCore native exports: PASS` and exits 0. The executable SHA-256 is
+`0ff5b7aa78c34b0d3f756d59dc9edd881a93c0cdcafd259515a3f3e9bf8e08f6`.

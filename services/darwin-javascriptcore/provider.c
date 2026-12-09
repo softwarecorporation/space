@@ -1,6 +1,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <string.h>
+#include "mquickjs.h"
+#include "native.h"
+JSValue bridge_invoke(JSContext *, JSValue *, int, JSValue *, JSValue);
 #include "rom.h"
 
 JSValue provider_eval(JSContext *, const char *, size_t, const char *, const JSGCRef *);
@@ -11,6 +14,7 @@ typedef struct String {
     unsigned size; /* includes the terminator; zero means unused */
 } String;
 
+typedef struct { void *object, *owner, *cls; JSGCRef *wrapper, *prototype; bool block; } Host;
 static struct {
     uint64_t heap[176 * 1024 / sizeof(uint64_t)];
     String strings[STRING_SLOTS]; /* not context-owned */
@@ -18,16 +22,26 @@ static struct {
     JSGCRef *undefined;
     JSContext *ctx;
     unsigned used;
+    Host hosts[HOST_LIMIT];
+    struct { NativeMethod method; Host *host; } calls[CALL_LIMIT];
+    unsigned nhost, ncall;
 } s;
 
-/* Strings and roots outlive a call. Only one caller at a time may enter the
- * moving collector or publish a handle. The engine has no native callbacks. */
+/* Native callbacks may synchronously reenter on the same guest stack, but
+ * never run the moving collector on two guest threads at once. */
 static unsigned char busy;
+static unsigned callback_thread;
+static unsigned thread_id(void) {
+    uintptr_t stack = (uintptr_t)__builtin_frame_address(0) >> 16;
+    return stack == 0x6000 ? 1 : stack == 0x6100 ? 2 : 0;
+}
 static unsigned char *lock_engine(void) {
+    unsigned id = thread_id();
+    if (id && __atomic_load_n(&callback_thread, __ATOMIC_ACQUIRE) == id) return NULL;
     while (__atomic_test_and_set(&busy, __ATOMIC_ACQUIRE)) __builtin_ia32_pause();
     return &busy;
 }
-static void unlock_engine(unsigned char **lock) { __atomic_clear(*lock, __ATOMIC_RELEASE); }
+static void unlock_engine(unsigned char **lock) { if (*lock) __atomic_clear(*lock, __ATOMIC_RELEASE); }
 #define HOLD_ENGINE() unsigned char *guard __attribute__((cleanup(unlock_engine))) = lock_engine()
 
 static bool live(JSContext *ctx) { return ctx && ctx == s.ctx; }
@@ -99,17 +113,26 @@ bool bridge_is_undefined(JSContext *ctx, const JSGCRef *val) {
 }
 
 void JSGlobalContextRelease(JSContext *ctx) {
-    HOLD_ENGINE();
-    if (!live(ctx)) return;
-    JS_FreeContext(ctx);
-    s.ctx = NULL;
-    s.used = 0;
+    Host closing[HOST_LIMIT];
+    unsigned n;
+    {
+        HOLD_ENGINE();
+        if (!live(ctx)) return;
+        n = s.nhost;
+        memcpy(closing, s.hosts, n * sizeof(Host));
+        JS_FreeContext(ctx);
+        s.ctx = NULL;
+        s.used = s.nhost = s.ncall = 0;
+    }
+    while (n) { --n; native_release(closing[n].object, closing[n].block); }
 }
 
 static void report_exception(JSContext *ctx, JSGCRef **out) {
     JSValue thrown = JS_GetException(ctx);
     if (out) *out = s.used < VALUE_SLOTS ? root(ctx, thrown) : s.values;
 }
+
+#include "native-engine.inc"
 
 JSGCRef *JSEvaluateScript(JSContext *ctx, String *script, const JSGCRef *this_object,
                           String *url, int line, JSGCRef **exception) {
@@ -132,6 +155,10 @@ JSGCRef *JSEvaluateScript(JSContext *ctx, String *script, const JSGCRef *this_ob
                             url ? url->text : "<script>", this_object);
     if (JS_IsException(val)) {
         report_exception(ctx, exception);
+        return NULL;
+    }
+    if (s.used == VALUE_SLOTS) { /* a nested native callback used the last root */
+        if (exception) *exception = s.values;
         return NULL;
     }
     return root(ctx, val);

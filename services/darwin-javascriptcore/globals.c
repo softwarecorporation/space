@@ -25,6 +25,12 @@ static const JSPropDef globals[] = {
     JS_PROP_END,
 };
 
+static const JSPropDef closures[] = {
+    JS_CFUNC_SPECIAL_DEF("bound", 0, generic_params, js_function_bound),
+    JS_CFUNC_SPECIAL_DEF("native", 0, generic_params, bridge_invoke),
+    JS_PROP_END,
+};
+
 int main(int argc, char **argv) {
-    return build_atoms("js_stdlib", globals, js_c_function_decl, argc, argv);
+    return build_atoms("js_stdlib", globals, closures, argc, argv);
 }

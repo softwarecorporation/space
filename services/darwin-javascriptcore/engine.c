@@ -49,3 +49,20 @@ JSValue provider_eval(JSContext *ctx, const char *text, size_t len,
     JS_PushArg(ctx, receiver ? receiver->val : JS_GetGlobalObject(ctx));
     return JS_Call(ctx, 0);
 }
+
+JSValue bridge_instance(JSContext *ctx, JSValue proto) {
+    return JS_NewObjectProtoClass(ctx, proto, JS_CLASS_OBJECT, 0);
+}
+
+/* An inherited JS setter must not run while native dispatch slots and their
+ * target are still being constructed. Define directly on the fresh prototype. */
+JSValue bridge_method(JSContext *ctx, JSGCRef *proto, const char *name, int index) {
+    JSValue key = JS_NewString(ctx, name);
+    if (!JS_IsException(key)) key = JS_ToPropertyKey(ctx, key);
+    if (JS_IsException(key)) return key;
+    JSGCRef ref;
+    *JS_PushGCRef(ctx, &ref) = key;
+    JSValue fn = JS_NewCFunctionParams(ctx, JS_CFUNCTION_USER, JS_NewInt32(ctx, index));
+    key = JS_PopGCRef(ctx, &ref);
+    return JS_IsException(fn) ? fn : JS_DefinePropertyValue(ctx, proto->val, key, fn);
+}
