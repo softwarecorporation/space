@@ -470,6 +470,10 @@ for invalid in short null; do
 done
 echo 'PASS: out-of-header and null stderr initializers refused before entry'
 
+run_linked diagnostics "$SPACE_DIR/fixtures/darwin-diagnostics/diagnostics.macho" \
+  'darwinrun /opt/First\ndarwinrun /opt/First all\ndarwinrun /opt/First unsupported\ndarwinrun /another/Second\n' "$libsystem"
+python3 "$SPACE_DIR/fixtures/darwin-diagnostics/check-output.py" "$SERIAL_LOG"
+
 run_linked main-queue "$SPACE_DIR/fixtures/darwin-dispatch-main/dispatch-main.macho" \
   'darwinrun queue leave\ndarwinrun queue\ndarwinrun queue\ndarwinrun queue once\ndarwinrun queue recurse\ndarwinrun queue once\n' "$libsystem"
 sed -n '/^space> darwinrun queue leave$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(

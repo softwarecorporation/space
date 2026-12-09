@@ -1186,9 +1186,14 @@ and `_objc_copyClassNamesForImage` at its libobjc ordinal. It also binds
 `_objc_destroyWeak`, `_objc_getProperty` and `_objc_initializeClassPair`.
 The loader accepts the absent weak `_objc_readClassPair` at preflight and
 continues through `_objc_retainBlock`, `_object_getIndexedIvars`, `_object_getIvar`
-and `_object_setIvar`. The next missing required import is libSystem's `_perror`.
-The signed trace stops before
-guest entry; it does not exercise Sparkle's fallback or establish a window.
+and `_object_setIvar`. Sparkle also resolves `_open` and `_perror`. The signed
+trace still stops before guest entry at `_protocol_getMethodDescription`;
+it does not exercise Sparkle's fallback or establish a window.
+
+`perror`, `warn` and `warnx` write through guest libSystem's existing stderr
+stream. The [SDK client](../fixtures/darwin-diagnostics/) checks the C-locale
+messages for all 107 Sierra errno values, formatted prefixes and the new
+program name on relaunch. No host logging service or new grant is involved.
 
 The [macOS SDK file-times client](../fixtures/darwin-file-times/) reads back
 both timestamps through `fstat` on a second descriptor. A scratch file keeps

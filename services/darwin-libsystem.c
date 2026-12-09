@@ -4,6 +4,7 @@
 #include <stdarg.h>
 #include <limits.h>
 #include "darwin-macho64.h"
+#include "darwin-libsystem-errors.h"
 #include "darwin-libsystem-lookup.h"
 #include "darwin-random.h"
 
@@ -256,6 +257,7 @@ enum { units = 240, stride = 16 };
 
 /* The last sixteen bytes of the allocation map are not run descriptors. */
 #define allocator_lock (run + units)
+#define program_name (*(const char **)(run + 248))
 static void lock(unsigned char *l)
 {
     while (__atomic_test_and_set(l, __ATOMIC_ACQUIRE)) __builtin_ia32_pause();
@@ -632,6 +634,95 @@ int guest_fprintf(struct stream *s, const char *fmt, ...)
     return n;
 }
 
+extern const char stderr_initial[32] __attribute__((visibility("hidden")));
+extern size_t length(const char *);
+#define stderr_slot ((struct stream **)0x6000ff00)
+
+void guest_init_diagnostics(const char *arg0)
+{
+    /* The binder installs this initializer on an explicit ___stderrp import.
+     * A program that imports only diagnostics needs the same writable FILE. */
+    if (!*stderr_slot) copy(stderr_slot, stderr_initial, sizeof stderr_initial);
+    if (!arg0) arg0 = "";
+    const char *name = arg0;
+    for (; *arg0; ++arg0) if (*arg0 == '/') name = arg0 + 1;
+    program_name = name;
+}
+
+static void write_error(struct stream *s, int code)
+{
+    if ((unsigned)code > 106) { guest_fprintf(s, "Unknown error: %d\n", code); return; }
+    const char *msg = darwin_errors;
+    while (code--) msg += length(msg) + 1;
+    guest_fwrite(msg, 1, length(msg), s);
+    guest_fputc('\n', s);
+}
+
+void guest_perror(const char *prefix)
+{
+    int code = *errno_slot();
+    struct stream *s = *stderr_slot;
+    if (prefix && *prefix) {
+        guest_fwrite(prefix, 1, length(prefix), s);
+        guest_fwrite(": ", 1, 2, s);
+    }
+    write_error(s, code);
+}
+
+/* Darwin's warn family makes control bytes in the formatted C string visible,
+ * except tab and newline. perror prefixes and the program name are literal. */
+static void warning_message(struct stream *s, const char *p)
+{
+    const char *start = p;
+    for (; *p; ++p) {
+        unsigned char c = *p;
+        if (c >= 32 || c == '\t' || c == '\n') continue;
+        guest_fwrite(start, 1, (size_t)(p - start), s);
+        if (c >= 7 && c <= 13) {
+            char esc[] = {'\\', "abtnvfr"[c - 7]};
+            guest_fwrite(esc, 1, sizeof esc, s);
+        } else {
+            char esc[] = {'\\', '0', '0' + (c >> 3), '0' + (c & 7)};
+            guest_fwrite(esc, 1, sizeof esc, s);
+        }
+        start = p + 1;
+    }
+    guest_fwrite(start, 1, (size_t)(p - start), s);
+}
+
+static void warning(const char *fmt, va_list ap, int with_error, int code)
+{
+    struct stream *s = *stderr_slot;
+    guest_fwrite(program_name, 1, length(program_name), s);
+    guest_fwrite(": ", 1, 2, s);
+    if (fmt) {
+        char local[128], *msg;
+        if (format_result(&msg, local, sizeof local, fmt, ap) >= 0) {
+            warning_message(s, msg);
+            if (msg != local) guest_free(msg);
+        } else s->flags |= stream_error;
+        if (with_error) guest_fwrite(": ", 1, 2, s);
+    }
+    if (with_error) write_error(s, code);
+    else guest_fputc('\n', s);
+}
+
+void guest_warn(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    warning(fmt, ap, 1, *errno_slot());
+    va_end(ap);
+}
+
+void guest_warnx(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    warning(fmt, ap, 0, 0);
+    va_end(ap);
+}
+
 struct stream *guest_fopen(const char *path, const char *mode)
 {
     char access = *mode++;
@@ -719,7 +810,7 @@ enum { needs_free = 1u << 24, helpers = 1u << 25, global = 1u << 28,
 
 /* Saturated heap references are immortal. Only the last release disposes;
  * helpers can themselves retain/release, so never hold a lock across one. */
-static int heap_ref(struct block *b, int delta)
+static __attribute__((section(".text"))) int heap_ref(struct block *b, int delta)
 {
     unsigned f = __atomic_load_n(&b->flags, __ATOMIC_RELAXED);
     for (;;) {

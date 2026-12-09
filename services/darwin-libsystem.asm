@@ -5,6 +5,7 @@ section .provider progbits alloc exec nowrite align=16
 extern guest_malloc,guest_calloc,guest_free,block_copy,block_release,block_assign,block_dispose
 extern guest_fopen,guest_fread,guest_ferror,guest_feof,guest_fclose
 extern guest_fwrite,guest_fputc,guest_fileno,guest_fseek,guest_ftell,guest_fprintf
+extern guest_init_diagnostics,guest_perror,guest_warn,guest_warnx
 extern guest_mkstemp
 extern guest_fts_open,guest_fts_read,guest_fts_close
 extern guest_strtoull,guest_find_unwind_sections,guest_register_add_image,guest_sprintf_chk
@@ -16,6 +17,7 @@ global global_block_class,stack_block_class,heap_block_class,copy,fill,fatal,err
 global main_queue,global_queue,current_context,worker_wake,worker_park
 global file_open,file_read,file_write,file_close,file_seek,string_compare
 global bundle_path_at
+global stderr_initial,length
 db 'SPDYLIB1'
 dd start, (exports_end-exports)/8
 exports:
@@ -61,6 +63,7 @@ dd fts_open_name, tree_open, fts_read_name, tree_read, fts_close_name, tree_clos
 dd futimes_name, file_times, fstat_name, file_stat
 dd getxattr_name, file_getxattr, removexattr_name, file_removexattr
 dd mmap_name, file_map, munmap_name, file_unmap
+dd perror_name, print_error, warn_name, warning, warnx_name, warning_text
 exports_end:
 rune_name: db '__DefaultRuneLocale',0
 unwind_name: db '__dyld_find_unwind_sections',0
@@ -147,6 +150,9 @@ getxattr_name: db '_getxattr',0
 removexattr_name: db '_removexattr',0
 mmap_name: db '_mmap',0
 munmap_name: db '_munmap',0
+perror_name: db '_perror',0
+warn_name: db '_warn',0
+warnx_name: db '_warnx',0
 
 ; Opaque ABI identities, not Objective-C classes with message dispatch.
 align 8, db 0
@@ -174,6 +180,9 @@ stream_fd: jmp guest_fileno
 write_items: jmp guest_fwrite
 write_char: jmp guest_fputc
 stream_format: jmp guest_fprintf
+print_error: jmp guest_perror
+warning: jmp guest_warn
+warning_text: jmp guest_warnx
 find_unwind_sections: jmp guest_find_unwind_sections ; export offsets stay in the header
 register_add_image: jmp guest_register_add_image
 checked_format: jmp guest_sprintf_chk
@@ -192,6 +201,8 @@ tree_read: jmp guest_fts_read
 tree_close: jmp guest_fts_close
 
 start:
+    mov rdi,[rsp+16]            ; argv[0], before the program can replace it
+    call guest_init_diagnostics
     mov rax,[rsp]
     mov edi,[rsp+8]
     lea rsi,[rsp+16]
