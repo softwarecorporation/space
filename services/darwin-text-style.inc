@@ -1,0 +1,75 @@
+/* The 10.12 LP64 paragraph flags occupy the word following the tab stops.
+ * Reserve the entire SDK prefix so a client's subclass ivars stay untouched. */
+struct paragraph_style {
+    const void *isa;
+    double spacing[7];
+    const void *tabs;
+    unsigned long alignment:4, wrapping:4, reserved:56;
+    double interval;
+    const void *extra;
+};
+struct text_shadow {
+    const void *isa;
+    unsigned long flags;
+    struct image_size offset;
+    double blur;
+    const void *color;
+    double reserved[3];
+    const void *extra;
+};
+_Static_assert(sizeof(struct paragraph_style)==96 && sizeof(struct text_shadow)==80, "10.12 style prefixes");
+extern __attribute__((visibility("hidden"))) const char paragraph_class[], mutable_paragraph_class[], shadow_class[];
+
+const void *para_default(void) {
+    struct darwin_launch_slot *slot=main_slot(paragraph_class);
+    if (!slot->value) slot->value=appkit_send(paragraph_class,"new");
+    return slot->value;
+}
+struct paragraph_style *para_init(struct paragraph_style *p) { p->alignment=4; return p; }
+unsigned long para_align(const struct paragraph_style *p) { return p->alignment; }
+unsigned long para_wrap(const struct paragraph_style *p) { return p->wrapping; }
+void para_set_align(struct paragraph_style *p, const char *cmd, unsigned long v) {
+    (void)cmd; if (v>4) appkit_unsupported(); p->alignment=v;
+}
+void para_set_wrap(struct paragraph_style *p, const char *cmd, unsigned long v) {
+    (void)cmd; if (v>5) appkit_unsupported(); p->wrapping=v;
+}
+void *para_copy(const struct paragraph_style *p) { return appkit_send(p,"retain"); }
+static struct paragraph_style *para_clone(const struct paragraph_style *p, const void *cls) {
+    struct paragraph_style *copy=appkit_send(cls,"alloc");
+    if (copy) { copy->alignment=p->alignment; copy->wrapping=p->wrapping; }
+    return copy;
+}
+void *para_snapshot(const struct paragraph_style *p) { return para_clone(p,paragraph_class); }
+void *para_mutable_zone(const struct paragraph_style *p) { return para_clone(p,mutable_paragraph_class); }
+void *para_mutable_copy(const struct paragraph_style *p) { return appkit_send(p,"mutableCopyWithZone:",NULL); }
+
+const void *shadow_color(const struct text_shadow *s) { return s->color; }
+void shadow_set_color(struct text_shadow *s, const char *cmd, const void *value) {
+    (void)cmd;
+    const void *old=s->color;
+    s->color=appkit_send(value,"copy");
+    appkit_send(old,"release");
+}
+struct text_shadow *shadow_init(struct text_shadow *s) {
+    const void *color=color_make(calibrated_white,0,0,0,1.0/3);
+    if (!color) { appkit_send(s,"release"); return NULL; }
+    shadow_set_color(s,NULL,color);
+    return s;
+}
+struct image_size shadow_offset(const struct text_shadow *s) { return s->offset; }
+void shadow_set_offset(struct text_shadow *s, const char *cmd, struct image_size size) { (void)cmd; s->offset=size; }
+double shadow_blur(const struct text_shadow *s) { return s->blur; }
+void shadow_set_blur(struct text_shadow *s, const char *cmd, double blur) { (void)cmd; s->blur=blur; }
+void *shadow_copy(const struct text_shadow *s) {
+    struct text_shadow *copy=appkit_send(shadow_class,"alloc");
+    if (copy) {
+        copy->offset=s->offset; copy->blur=s->blur;
+        shadow_set_color(copy,NULL,s->color);
+    }
+    return copy;
+}
+void shadow_dealloc(struct text_shadow *s) {
+    appkit_send(s->color,"release");
+    appkit_super_dealloc(s,shadow_class);
+}

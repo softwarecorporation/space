@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Build Space's guest libraries and return their boot records in darwin_providers.
 build_darwin_providers() {
-  local out=$1 services spec name src base abi pic opt limit body defines
+  local out=$1 services spec name src base abi pic opt limit body defines image
   services="$(dirname "${BASH_SOURCE[0]}")/../services"
   darwin_providers=()
   for spec in 21:libsystem 22:coregraphics 23:foundation ${EXPAT_DIR:+23:foundation-xml} 24:libobjc 27:appkit \
               28:applicationservices 29:corefoundation 30:carbon 31:coreservices 33:quartzcore 35:iokit 40:systemconfiguration 41:webkit; do
     name=${spec#*:}
     src="$services/darwin-$name"
+    image="$out/$name.bin"
     base=; opt=-Os; limit=4096; body=(); defines=()
     case "$name" in
       libsystem) base=0; limit=$((15 * 4096)) # final locale page is appended below
@@ -19,12 +20,16 @@ build_darwin_providers() {
         python3 "$services/../scripts/pack-alphanumeric.py" "$services/darwin-alphanumeric.inc" > "$out/darwin-alphanumeric-packed.h" || return
         body+=(-I"$out")
         if [[ $name == foundation-xml ]]; then src="$services/darwin-foundation"; defines=(-DSPACE_FOUNDATION_XML=1); fi ;;
-      appkit) base=0x50004000; body=(-Wl,--defsym,provider_body=0x500f0000); limit=65536
+      appkit) base=0x50004000; opt=-Oz; body=(-Wl,--defsym,provider_body=0x500f0000); limit=65536
         defines=(-DSPACE_NIB_WINDOW_PROJECTION=1)
         body+=("$services/darwin-nib-reader.c")
         if [[ -n ${ZLIB_DIR:-} ]]; then
           defines+=(-DSPACE_APPKIT_CATALOG=1)
           body+=(-I"$ZLIB_DIR" "$services/darwin-asset-catalog.c" "$services/darwin-catalog-imports.c")
+          # BFD needs an ELF intermediate to discard unreachable reader functions.
+          # app_class roots the ABI header and its referenced tables and methods.
+          image="$out/appkit.elf"
+          body+=(-ffunction-sections -fdata-sections -Wl,--oformat,elf64-x86-64,--gc-sections,--undefined=app_class)
         fi
         python3 "$services/../scripts/pack-ttf-asset.py" tabular-advances "$services/../assets/fonts/SpaceSans.ttf" -o "$out/tabular-advances.bin" || return ;;
       corefoundation) base=0x500d0000; opt=-Oz; limit=65536 ;;
@@ -41,7 +46,10 @@ build_darwin_providers() {
       "${CLANG:-clang}" -target x86_64-linux-gnu -fuse-ld=bfd -std=c11 "$opt" -Wall -Wextra -Werror \
         -ffreestanding "$pic" -fno-stack-protector -mno-red-zone -nostdlib -static \
         "${defines[@]}" "${body[@]}" -Wl,"--build-id=none,--defsym,provider_base=$base,--defsym,provider_limit=$limit,-T,$services/darwin-provider.ld" \
-        "$abi" "$src.c" -o "$out/$name.bin" || { echo "Failed to build Darwin provider: $name" >&2; return 1; }
+        "$abi" "$src.c" -o "$image" || { echo "Failed to build Darwin provider: $name" >&2; return 1; }
+      if [[ $image != "$out/$name.bin" ]]; then
+        objcopy -O binary -j .header -j .body "$image" "$out/$name.bin" || return
+      fi
       if [[ $name == libsystem ]]; then
         "${NASM:-nasm}" -f bin "$services/darwin-rune-locale.asm" -o "$out/rune-locale.bin" || return
         cat "$out/rune-locale.bin" >> "$out/$name.bin" || return

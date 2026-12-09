@@ -1554,6 +1554,29 @@ gradients on macOS and Space. Endpoints retain their original color models;
 interior device RGB samples use premultiplied alpha. Gradient drawing is not
 implemented. The signed release binds `NSGradient` at lookup 342.
 
+The [paragraph and shadow SDK client](../fixtures/darwin-text-style/) builds
+the recorder's attribute dictionary and drops its original owners. Each
+mutable paragraph copy owns its alignment and line-break mode; copying one
+produces an immutable snapshot. An `NSShadow` copies its color and carries
+its own offset and blur radius. These are values, not rendering: `-[NSShadow
+set]` still refuses the activation. This client does not launch Spectacle.
+
+The [screen client](../fixtures/darwin-screen/) reads Space's full and usable
+output bounds in AppKit's bottom-left coordinates. At 1.5× the same 1920×1080
+output reports 1280×720 points, with a visible frame of `(0,28,1280,664)`.
+Without display metadata authority `mainScreen` is nil and `screens` is empty.
+Neither call grants surface or seat access. Both the screen client and the four
+text-style comparison modes also ran against native AppKit on macOS 27.2.
+
+AppKit's first export page is full. Its optional `ACX1` directory at offset
+4064 names an aligned table in the existing RX body: two little-endian u32s
+give the body-relative table offset and row count (1–128); each row holds
+body-relative symbol and class-object offsets. Only ObjC2 class and metaclass
+symbols with matching metadata are accepted. Libobjc feature bit 15 enables
+body class discovery; older runtimes cannot bind these additional classes.
+The primary export rows, main-only execution policy and 64 KiB limit do not
+change.
+
 The [graphics-context SDK client](../fixtures/darwin-graphics-context/) paints
 clipped rectangles on the window that holds the modal loan. During painting,
 AppKit selects that window's context; on return it restores the previous

@@ -74,10 +74,10 @@ qemu-system-x86_64 -kernel "$BUILD_DIR/combined.bin" -m 512M -no-reboot \
 timeout 40 cat "$SERIAL_BASE.out" > "$SERIAL_LOG" &
 CATPID=$!
 for _ in $(seq 1 300); do
-  grep -qF "space interactive shell" "$SERIAL_LOG" 2>/dev/null && break
+  grep -qF 'space> ' "$SERIAL_LOG" 2>/dev/null && break
   sleep 0.1
 done
-grep -qF "space interactive shell" "$SERIAL_LOG" || { echo 'FAIL: shell did not start' >&2; exit 1; }
+grep -qF 'space> ' "$SERIAL_LOG" || { echo 'FAIL: shell did not reach prompt' >&2; exit 1; }
 printf '%s\n%s\nhalt\n' "$COMMAND" "$COMMAND" > "$SERIAL_BASE.in"
 for _ in $(seq 1 100); do
   grep -qF 'halting on request' "$SERIAL_LOG" 2>/dev/null && break
@@ -1584,6 +1584,45 @@ grep -E '^NSGradient:|^(draw|bad-index)$|^darwin: process exit' "$SERIAL_LOG" | 
   draw 'darwin: process exit 127' bad-index 'darwin: process exit 127' \
   'NSGradient: stop ownership and premultiplied samples PASS' 'darwin: process exit 0')
 echo 'PASS: gradient stops survive a pool drain; drawing without a context refuses'
+
+run_linked styles "$SPACE_DIR/fixtures/darwin-text-style/client.macho" \
+  'darwinrun styles paragraph\ndarwinrun styles shadow\ndarwinrun styles ownership\ndarwinrun styles recorder\ndarwinrun styles set\ndarwinrun styles recorder\n' \
+  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
+grep -E '^(paragraph:|shadow:|ownership:|recorder:|set shadow$|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'paragraph: independent mutable copies and immutable snapshot PASS' 'darwin: process exit 0' \
+  'shadow: offset, blur and color survive source release and pool drain PASS' 'darwin: process exit 0' \
+  'ownership: setter copies; replacement and deallocation release PASS' 'darwin: process exit 0' \
+  'recorder: attributes own centered tail truncation and white offset shadow PASS' 'darwin: process exit 0' \
+  'set shadow' 'darwin: process exit 127' \
+  'recorder: attributes own centered tail truncation and white offset shadow PASS' 'darwin: process exit 0')
+echo 'PASS: recorder style and shadow values survive owner release; applying the shadow still refuses'
+
+# An in-bounds metaclass is still not an instance-class export. Corrupt the
+# already packed control as well so the kernel does not rely on host checks.
+python3 - "$BUILD_DIR" <<'PY'
+from pathlib import Path
+import struct, sys
+out = Path(sys.argv[1]); good = (out/'appkit.bin').read_bytes(); bad = bytearray(good)
+assert good[4064:4068] == b'ACX1'
+table, n = struct.unpack_from('<II', good, 4068)
+rows = {good[4096+k:good.index(0,4096+k)]: (4100+table+8*i, target) for i,(k,target) in
+        enumerate(struct.iter_unpack('<II', good[4096+table:4096+table+8*n]))}
+struct.pack_into('<I', bad, rows[b'_OBJC_CLASS_$_NSShadow'][0], rows[b'_OBJC_METACLASS_$_NSShadow'][1])
+(out/'wrong-style-class.bin').write_bytes(bad)
+image = (out/'linked.bin').read_bytes(); assert image.count(good) == 1
+(out/'wrong-style-image.bin').write_bytes(image.replace(good,bad))
+PY
+if python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/rejected.bin" \
+  "27:$BUILD_DIR/wrong-style-class.bin" 2>"$BUILD_DIR/style-error.log"; then exit 1; fi
+grep -qxF 'invalid AppKit class metadata' "$BUILD_DIR/style-error.log"
+run_packed wrong-style-image "$BUILD_DIR/wrong-style-image.bin" 'darwinrun styles recorder\n'
+grep -qxF 'darwin: missing or invalid provider: /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit' "$SERIAL_LOG"
+if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
+
+screen="$SPACE_DIR/fixtures/darwin-screen"
+python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/screen.bin" \
+  "20:$screen/screen.macho" "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
+python3 "$screen/check.py" "$BUILD_DIR/screen.bin" "$BUILD_DIR/screen.log"
 
 context="$SPACE_DIR/fixtures/darwin-graphics-context"
 python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/graphics-context.bin" \

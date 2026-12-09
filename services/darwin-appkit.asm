@@ -649,6 +649,8 @@ db 'CAR1'
 times 0xfd8-($-$$) db 0
 dd provider_image_size
 db 'AKT3'                       ; requires the system-alert syscall adapter
+db 'ACX1'                       ; additive RX body directory; old header exports stay put
+dd style_exports-0x500f0000, (style_exports_end-style_exports)/8
 ; The binder requires Foundation for this trailing table, not for all of AppKit.
 times 0xff0-($-$$) db 0
 active_slot: dq active_string
@@ -696,3 +698,5 @@ font_glyph_count equ ($-font_metrics)/2-1
 
 %include "darwin-appkit-menu.inc"
 %include "darwin-appkit-window.inc"
+%include "darwin-text-style-methods.inc"
+%include "darwin-screen-methods.inc"

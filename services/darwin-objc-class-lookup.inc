@@ -149,12 +149,13 @@ lookup_named:
     mov esi,[abs LIB_HEADERS+rsi*4]
     mov r9d,[rsi+12]            ; loader checked count <= 128
     lea r10,[rsi+16]
+    mov r12d,4096               ; primary directory uses header-relative offsets
 .export:
     test r9d,r9d
     jz .next_library
     mov eax,[r10]
     lea rcx,[rax+r8+14]         ; prefix + query including NUL
-    cmp rcx,4096
+    cmp rcx,r12
     ja .next_export
     add rax,rsi
     mov rcx,'_OBJC_CL'
@@ -175,7 +176,8 @@ lookup_named:
     test rbx,rbx
     jnz unsupported
     mov ebx,[r10+4]
-    cmp ebx,4096-40             ; room for the class object
+    lea rcx,[rbx+40]            ; room for the class object
+    cmp rcx,r12
     ja unsupported
     add rbx,rsi
 .next_export:
@@ -183,7 +185,23 @@ lookup_named:
     dec r9d
     jmp .export
 .next_library:
-    jmp .library
+    cmp esi,0x50004000
+    jne .library
+    cmp dword [rsi+4064],'ACX1'
+    jne .library
+    mov r9d,[rsi+4072]
+    cmp r9d,128
+    ja unsupported
+    mov r10d,[rsi+4068]
+    mov esi,[abs BODY_BEGIN-8]  ; loader-published AppKit body span
+    mov r12d,[abs BODY_END-8]
+    sub r12d,esi
+    jbe unsupported
+    lea rcx,[r10+r9*8]
+    cmp rcx,r12
+    ja unsupported
+    add r10,rsi
+    jmp .export
 .done:
     mov rax,rbx
     pop r14

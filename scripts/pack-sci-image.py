@@ -442,6 +442,24 @@ for spec in args.specs:
             required = struct.unpack_from('<I', blob, 4056)[0] if split else 4096
             if len(blob) != required or (split and required < 8192):
                 raise SystemExit(f"wrong AppKit image size: {source}")
+            if blob[4064:4068] == b'ACX1':
+                body = blob[4096:]
+                pos, count = struct.unpack_from('<II', blob, 4068)
+                if pos % 8 or not 0 < count <= 128 or pos + 8 * count > len(body):
+                    raise SystemExit('invalid AppKit class directory')
+                for name, target in struct.iter_unpack('<II', body[pos:pos + 8 * count]):
+                    end = body.find(b'\0', name, name + 256)
+                    prefix = next((p for p in (b'_OBJC_CLASS_$_', b'_OBJC_METACLASS_$_')
+                                   if body.startswith(p, name) and end > name + len(p)), None)
+                    if (end < 0 or not prefix or
+                            target % 8 or target + 40 > len(body)):
+                        raise SystemExit('invalid AppKit class export')
+                    ro = struct.unpack_from('<Q', body, target + 32)[0] - 0x500f0000
+                    if not 0 <= ro <= len(body) - 72 or ro % 8 or body[ro] & 1 != (len(prefix) == 18):
+                        raise SystemExit('invalid AppKit class metadata')
+                    cname = struct.unpack_from('<Q', body, ro + 24)[0] - 0x500f0000
+                    if cname < 0 or not body.startswith(body[name + len(prefix):end + 1], cname):
+                        raise SystemExit('mismatched AppKit class name')
         if kind == 29:
             if blob[4092:4096] == b'CFR2':
                 if len(blob) < 8192 or len(blob) != struct.unpack_from('<I', blob, 4088)[0]:

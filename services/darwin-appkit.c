@@ -1211,5 +1211,7 @@ static void *appkit_borrow(void *p) {
 #include "darwin-color.inc"
 #include "darwin-event.inc"
 #include "darwin-gradient.inc"
+#include "darwin-text-style.inc"
 #include "darwin-appkit-context.inc"
+#include "darwin-screen.inc"
 #pragma clang attribute pop

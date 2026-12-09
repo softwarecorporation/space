@@ -1187,7 +1187,7 @@ times 0xff0-($-$$) db 0
 times 4088-($-$$) db 0
 extern provider_image_size
 dd provider_image_size
-dd 4095 | (1 << 12) | (1 << 13) | (1 << 14) ; sized RX body, worker-safe object and runtime storage
+dd 4095 | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15) ; bit 15: ACX1 class discovery
 
 section .text
 global effective_imp

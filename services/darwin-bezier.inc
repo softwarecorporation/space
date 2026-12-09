@@ -163,8 +163,10 @@ static void bp_root(struct bp_extent *e, double t, double a, double b, double c,
 }
 static void bp_cubic_extent(struct bp_extent *e, double a, double b, double c, double d) {
     if ((a<=b && b<=c && c<=d) || (a>=b && b>=c && c>=d)) return;
-    double scale = __builtin_fmax(__builtin_fmax(__builtin_fabs(a),__builtin_fabs(b)),
-                                  __builtin_fmax(__builtin_fabs(c),__builtin_fabs(d)));
+    /* bp_add accepts finite coordinates only. Avoid a freestanding libm call. */
+    double ab = __builtin_fabs(a)>__builtin_fabs(b) ? __builtin_fabs(a) : __builtin_fabs(b);
+    double cd = __builtin_fabs(c)>__builtin_fabs(d) ? __builtin_fabs(c) : __builtin_fabs(d);
+    double scale = ab>cd ? ab : cd;
     double u = b/scale-a/scale, v = c/scale-b/scale, w = d/scale-c/scale;
     double A = u-2*v+w, B = v-u, disc = B*B-A*u;
     if (!A) { if (B) bp_root(e,-u/(2*B),a,b,c,d); return; }
