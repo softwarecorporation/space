@@ -18,9 +18,12 @@ int main(void) {
     [defaults setObject:(id)data forKey:@"sample"];
     CFRelease(data);
     CFDataRef copy = CFPreferencesCopyAppValue(CFSTR("sample"), app);
-    if (!copy || CFGetTypeID(copy) != CFDataGetTypeID()) return 4;
+    CFDataRef stored = (CFDataRef)[defaults dataForKey:@"sample"];
+    if (!copy || CFGetTypeID(copy) != CFDataGetTypeID() || !stored ||
+        CFDataGetLength(stored) != 1 || CFDataGetBytePtr(stored)[0] != byte) return 4;
     [defaults removeObjectForKey:@"sample"];
-    if ([defaults objectForKey:@"sample"] || CFPreferencesCopyAppValue(CFSTR("sample"), app)) return 5;
+    if ([defaults objectForKey:@"sample"] || [defaults dataForKey:@"sample"] ||
+        CFPreferencesCopyAppValue(CFSTR("sample"), app)) return 5;
     const UInt8 *bytes = CFDataGetBytePtr(copy);
     if (CFDataGetLength(copy) != 1 || !bytes || bytes[0] != byte) return 6;
     CFRelease(copy);
@@ -29,7 +32,7 @@ int main(void) {
                           kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
     if ([defaults objectForKey:@"enabled"] != (id)kCFBooleanFalse || [defaults boolForKey:@"enabled"]) return 7;
     [defaults setObject:(id)kCFBooleanTrue forKey:@"enabled"];
-    if (![defaults boolForKey:@"enabled"]) return 8;
+    if (![defaults boolForKey:@"enabled"] || [defaults dataForKey:@"enabled"]) return 8;
     CFPropertyListRef enabled = CFPreferencesCopyAppValue(CFSTR("enabled"), app);
     if (enabled != kCFBooleanTrue) return 9;
     CFRelease(enabled);

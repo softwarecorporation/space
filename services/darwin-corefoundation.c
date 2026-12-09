@@ -1403,6 +1403,12 @@ const void *defaults_get(const void *self, const void *sel, const struct literal
     return value;
 }
 
+const void *defaults_data(const void *self, const void *sel, const struct literal *key)
+{
+    const void *value = defaults_get(self, sel, key);
+    return value && type_id(value) == data_tag ? value : NULL;
+}
+
 void defaults_set(const void *self, const void *sel, const void *value, const struct literal *key)
 {
     (void)self; (void)sel;
