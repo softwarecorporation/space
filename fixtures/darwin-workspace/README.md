@@ -20,6 +20,30 @@ metaclass. The first constructor asks for the workspace center again and
 registers an observer on the nested result. The outer call must return that
 same center with the observer still registered. The final `check` starts fresh.
 
+## Frontmost application (Space only)
+
+`frontmost.macho` asks the shared workspace for its frontmost application.
+On main, this is `nil` unless the current activation has a focused surface
+and an input grant. There is no global application list. With a granted seat,
+the result is `[NSRunningApplication currentApplication]`; its process ID is
+the activation PID, and its bundle identifier comes from the main bundle, not
+the shell alias. AppKit remains non-executable on a dispatch worker.
+
+Run the two QEMU boots against the same provider set as the release:
+
+```sh
+python3 fixtures/darwin-workspace/check-frontmost.py "$KERNEL_BIN" "$BUILD_DIR" \
+  "$BUILD_DIR/appkit.bin" "$BUILD_DIR/workspace-frontmost"
+```
+
+Each boot checks a plain launch, a surface without a seat, and a focused
+modal loan. The client checks the PID against `getpid()`, destroys its surface,
+and requires `nil` from the same workspace immediately after revocation. A
+final plain launch checks that the grant does not leak. The standalone image
+must return no bundle identifier; the bundled image must return the identifier
+from the packaged LaunchProbe manifest. This fixture uses the Space loan ABI;
+do not run it on macOS.
+
 ## Rebuild
 
 Use Clang/LLD 19.1.7 and the [pinned macOS 10.12 SDK](../darwin-appkit/README.md#rebuild-and-inspect):
@@ -31,7 +55,7 @@ bash fixtures/darwin-workspace/rebuild.sh "$sdk" "$out"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$out/workspace.macho"
 ```
 
-The rebuild compares the result byte-for-byte with the supplied executable.
+The rebuild compares both results byte-for-byte with the supplied executables.
 
 ## Simultaneous first access (Linux x86_64 host)
 

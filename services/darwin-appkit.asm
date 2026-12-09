@@ -630,12 +630,15 @@ align 8, db 0
 workspace_class_methods: dd 24,2
     dq shared_workspace_sel, object_types, workspace_shared
     dq alloc_sel, object_types, appkit_unsupported
-workspace_methods: dd 24,3
+extern workspace_frontmost
+workspace_methods: dd 24,4
     dq notification_center_sel, object_types, workspace_center
+    dq frontmost_sel, object_types, workspace_frontmost
     dq retain_sel, object_types, font_self
     dq release_sel, void_type, font_self
 shared_workspace_sel: db 'sharedWorkspace',0
 notification_center_sel: db 'notificationCenter',0
+frontmost_sel: db 'frontmostApplication',0
 shared_sel: db 'sharedApplication',0
 first_item_sel: db 'firstItem',0
 second_item_sel: db 'secondItem',0
@@ -734,3 +737,28 @@ font_glyph_count equ ($-font_metrics)/2-1
 %include "darwin-screen-methods.inc"
 %include "darwin-status-methods.inc"
 %include "darwin-tracking-methods.inc"
+
+section .rodata
+style_names running_app, 'NSRunningApplication'
+appkit_class running_app, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 136, running_methods, running_factories
+section .rodata
+align 8, db 0
+global current_running_app:data hidden
+current_running_app: dq running_app_class
+    times 16 dq 0                ; SDK 10.12 x86_64 private instance extent
+extern running_bundle_id, running_pid
+running_factories: dd 24,2
+    dq current_app_sel, object_types, running_current
+    dq alloc_sel, object_types, appkit_unsupported
+running_methods: dd 24,4
+    dq bundle_id_sel, object_types, running_bundle_id
+    dq pid_sel, pid_type, running_pid
+    dq retain_sel, object_types, font_self
+    dq release_sel, void_type, font_self
+current_app_sel: db 'currentApplication',0
+bundle_id_sel: db 'bundleIdentifier',0
+pid_sel: db 'processIdentifier',0
+pid_type: db 'i16@0:8',0
+section .text
+running_current: lea rax,[current_running_app]
+    ret

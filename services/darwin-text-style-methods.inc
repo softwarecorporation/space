@@ -12,6 +12,7 @@ style_export screen
 style_export status_bar
 style_export status_item
 style_export tracking
+style_export running_app
 style_exports_end:
 
 %macro style_names 2

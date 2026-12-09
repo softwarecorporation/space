@@ -1214,6 +1214,33 @@ static void *appkit_borrow(void *p) {
 static const char nib_delegate_sel[]="setDelegate:", nib_terminate_sel[]="terminate:";
 extern __attribute__((visibility("hidden"))) const char submenu_action_sel[], about_panel_sel[];
 #include "darwin-appkit-modal.inc"
+
+extern __attribute__((visibility("hidden"))) const char current_running_app[];
+
+const void *workspace_frontmost(struct darwin_launch_slot *workspace)
+{
+    if (workspace != workspace_shared(workspace_class)) appkit_unsupported();
+    /* Only this activation's focused seat is observable. The query neither
+     * attaches a surface nor consumes an event. Never cache its answer. */
+    return modal_call(SPACE_SEAT_QUERY, 0) > 0 ? current_running_app : NULL;
+}
+
+const void *running_bundle_id(const void *self)
+{
+    if (self != current_running_app) appkit_unsupported();
+    const void *cls = foundation_export("_OBJC_CLASS_$_NSBundle", sizeof "_OBJC_CLASS_$_NSBundle");
+    return appkit_send(appkit_send(cls, "mainBundle"), "bundleIdentifier");
+}
+
+int running_pid(const void *self)
+{
+    int (*get_pid)(void) = LIBC(getpid);
+    if (self != current_running_app || !get_pid) appkit_unsupported();
+    int pid = get_pid();
+    if (pid <= 0) appkit_unsupported();
+    return pid;
+}
+
 #include "darwin-defaults-observation.inc"
 #include "darwin-appkit-nib.inc"
 #pragma clang attribute pop

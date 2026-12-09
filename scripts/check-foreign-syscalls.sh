@@ -1803,6 +1803,8 @@ sed -n '/^space> darwinrun workspace check$/,$p' "$SERIAL_LOG" | cmp - <(printf 
   "${workspace_ok[@]}" 'space> halt' '  halting on request')
 echo 'PASS: only the workspace center delivers to its registered observer; openURL: refused, then check succeeds again'
 
+python3 "$SPACE_DIR/fixtures/darwin-workspace/check-frontmost.py" "$KERNEL_BIN" "$BUILD_DIR" "$BUILD_DIR/appkit.bin" "$BUILD_DIR/workspace-frontmost"
+
 run_linked workspace-no-slots "$SPACE_DIR/fixtures/darwin-workspace/workspace.macho" 'darwinrun workspace check\n' \
   "$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/objc-no-name-slots.bin" \
   "27:$BUILD_DIR/appkit.bin" "29:$BUILD_DIR/corefoundation.bin"
