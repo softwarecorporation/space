@@ -147,6 +147,8 @@ static const unsigned char dispatch[] = {
 #include "putchar.inc"
 }, perror_code[] = {
 #include "perror.inc"
+}, printf_code[] = {
+#include "printf.inc"
 }, live_code[] = {
 #include "live.inc"
 }, term_code[] = {
@@ -177,10 +179,10 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 #define LIVE(name,fn) {libsystem, name, VA_live_##fn, rd|ex, 0, NULL}
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
-       stdio_open, stdio_read, stdio_close, malloc_fn, free_fn, perror_fn };
+       stdio_open, stdio_read, stdio_close, malloc_fn, free_fn, perror_fn, printf_fn };
 enum { stdio_base=0x18a000, malloc_va=0x18b000, free_va=malloc_va+8 };
 enum { perror_va=0x18c000 };
-enum { dispatch_base = ARM_DISPATCH_CODE, output_base = 0x187000 };
+enum { dispatch_base = ARM_DISPATCH_CODE, output_base = ARM_PUTCHAR };
 enum { current_context=0x19c000 };
 enum { location_va=0x188000 };
 static const uint32_t syscall_stub[]={0xef000080,0xe12fff1e}; /* svc; bx lr */
@@ -213,6 +215,7 @@ static const struct arm_export exports[] = {
     [malloc_fn] = {libsystem,"_malloc",malloc_va,rd|ex,sizeof syscall_stub,syscall_stub},
     [free_fn] = {libsystem,"_free",free_va,rd|ex,sizeof syscall_stub,syscall_stub},
     [perror_fn] = {libsystem,"_perror",perror_va,rd|ex,sizeof perror_code,perror_code},
+    [printf_fn] = {libsystem,"_printf",0x18d000,rd|ex,sizeof printf_code,printf_code},
     SEND(objc_msgSend), SEND(objc_msgSendSuper), SEND(objc_msgSend_stret), SEND(objc_msgSendSuper_stret),
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
     {coregraphics, "_CGRectContainsPoint", 0x186000, rd|ex, sizeof point_query, point_query},
@@ -627,6 +630,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         needed[raw_exit] |= needed[normal_exit];
         needed[error_cell] |= needed[register_exit];
     }
+    needed[output_char] |= needed[printf_fn];
     needed[error_cell] |= needed[output_char] || needed[malloc_fn] || needed[perror_fn];
     unsigned libc_slots=needed[decimal]+needed[stdio_open]+needed[stdio_read]+needed[stdio_close];
     if (libc_slots) {

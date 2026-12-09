@@ -19,6 +19,17 @@ for name in memset msg-send host-page-size geometry putchar atoi perror; do
     llvm-objcopy-19 -O binary --only-section=.text "$build/$name.arm" "$build/$name.bin"
     xxd -i < "$build/$name.bin" > "$build/$name.inc"
 done
+# Variadic functions must use the target Darwin ABI. No external helpers or
+# unlinked references may escape into a freestanding code-only export.
+clang-19 -target armv6-apple-ios2.0 -marm -O2 -ffreestanding -fno-stack-protector \
+    -fno-jump-tables -c "$here/printf.c" -o "$build/printf.o32"
+symbols=$(llvm-nm-19 -g "$build/printf.o32")
+relocs=$(llvm-objdump-19 --macho --reloc "$build/printf.o32")
+if [[ $symbols != '00000000 T _arm_printf' || $relocs == *'Relocation information'* ]]; then
+    echo 'expected standalone ARM printf at text offset zero' >&2; exit 1
+fi
+llvm-objcopy-19 --dump-section "__TEXT,__text=$build/printf.bin" "$build/printf.o32"
+xxd -i < "$build/printf.bin" > "$build/printf.inc"
 cp "$build/msg-send.bin" "$out/msg-send.bin"
 llvm-nm-19 -g --defined-only "$build/msg-send.arm" "$build/putchar.arm" "$build/perror.arm" | awk '$2=="T" {print "#define OFF_"$3" 0x"$1}' > "$build/guest-offsets.h"
 # Link guest calls and literal pools before exporting addresses to the x86 runner.

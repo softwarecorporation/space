@@ -1,16 +1,38 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <errno.h>
+#include <stdio.h>
 
 /* SDK signatures; these ARM slots are linked by the normal loader. */
 #define alloc (*(__typeof__(&malloc) volatile *)0x60d8)
 #define drop (*(__typeof__(&free) volatile *)0x60d4)
 #define guest_errno (**(int * volatile *)0x60dc)
+#define print (*(__typeof__(&printf) volatile *)0x60e4)
 
 int check(int argc,char **argv) {
-    if (argc!=2) return 90;
+    if (argc<2) return 90;
     char op=argv[1][0];
+    if (argc==4) {
+        guest_errno=71;
+        int n=op=='A' ? print(argv[2],(const char *)0x100000) :
+            print(argv[2],INT32_MIN,0xfabc0281u,'Q',argv[3],UINT32_MAX,0x745cu,-173,'\n');
+        if (op=='D') return n==-1 && guest_errno==EACCES ? 78 : 80;
+        if (op=='R') return n==-1 && guest_errno==EINVAL ? 79 : 80;
+        return guest_errno==71 && (unsigned)n<=255 ? n : 81;
+    }
+    if (argc!=2) return 90;
 #ifdef RELEASE_METHODS
+    if (op=='P') {
+        int cells[9][9], *rows[9];
+        struct { unsigned isa; int **board; } self={0,rows};
+        for (unsigned i=0;i<9;++i) {
+            rows[i]=cells[i];
+            for (unsigned j=0;j<9;++j) cells[i][j]=(i+3*j)&7;
+        }
+        cells[2][3]=-7; cells[8][7]=64;
+        ((void (*)(void *,unsigned))0x4dd8)(&self,0);
+        return 0;
+    }
     if (op=='B') {
         struct { unsigned isa; unsigned **rows; } self={0,0};
         typedef void (*method)(void *,unsigned);

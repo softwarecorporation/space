@@ -1738,7 +1738,7 @@ Sudoku` selects the unchanged release, finds entry `0x2310`, six segments, ten
 dylibs, 56 imports, 72 indirect references and 36 relocations. The first stub,
 `___keymgr_dwarf2_register_sections`, now binds to the guest's single-image
 registry. Normal `exit` runs the activation's `atexit` handlers in reverse
-registration order; `_exit` skips them. Sixty-seven of 108 references resolve,
+registration order; `_exit` skips them. Sixty-nine of 108 references resolve,
 including the stub and slot for `putchar`, the four Objective-C send variants
 and the `CGRectContainsPoint` hit test. The translated `putchar` writes one
 byte through the activation's stdout. Neither output nor hit testing grants
@@ -1751,7 +1751,10 @@ independent streams. ARM `malloc` and `free` manage a private 4 KiB guest heap;
 only the requested bytes of live allocations are accessible, and none can be
 executed. ARM `perror` passes the checked prefix and ARM errno to Space's linked
 Darwin diagnostics. Denying the serial grant produces no diagnostic and sets
-ARM errno to `EACCES`. The first unresolved reference is `_printf` at `0x5f84` in libSystem.
+ARM errno to `EACCES`. A [guest formatter](../fixtures/arm1176-runner/printf.c)
+reads word-sized Darwin variadic arguments and writes through the same checked
+stdout as `putchar`. The first unresolved reference is the non-lazy libSystem
+slot `__cthread_init_routine` at `0x60ec`.
 The translator exits 2
 **without applying its relocations or starting the ARM application**. An
 [SDK-compiled client](../fixtures/arm1176-runner/ordinal-client.c) instead

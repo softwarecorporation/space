@@ -16,3 +16,4 @@
 #define ARM_DISPATCH_CODE    0x181000
 #define ARM_RAW_EXIT    0x180000
 #define ARM_ERRNO       0x183000
+#define ARM_PUTCHAR     0x187000
