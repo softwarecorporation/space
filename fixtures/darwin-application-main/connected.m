@@ -3,9 +3,22 @@
 #import <objc/runtime.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "expected.h"
 
 static id updater, received;
+#ifdef PROVIDER_LINKS
+static const char *mode;
+/* No @selector reference to the two provider methods in this Mach-O. Verify
+ * the live method on the archived target, not merely a non-null action. */
+static BOOL actionPresent(NSMenuItem *item) {
+    Method method=class_getInstanceMethod(object_getClass(item.target),item.action);
+    return method && !strcmp(method_getTypeEncoding(method),"v24@0:8@16");
+}
+#define ACTION_IS(item,name) actionPresent(item)
+#else
+#define ACTION_IS(item,name) ((item).action==@selector(name:))
+#endif
 @interface SUUpdater : NSObject @end
 @implementation SUUpdater
 - (id)init { self=[super init]; updater=self; return self; }
@@ -32,10 +45,10 @@ ACTIONS(CALLBACK)
     NSMenu *menu=self.statusItemMenu, *sub=[menu itemAtIndex:3].submenu;
     if (!updater || NSApp.delegate!=self || menu.delegate!=self || menu.numberOfItems!=33 ||
         sub.numberOfItems!=2 || sub.supermenu!=menu || [menu itemAtIndex:3].target!=sub ||
-        [menu itemAtIndex:3].action!=@selector(submenuAction:)) exit(11);
+        !ACTION_IS([menu itemAtIndex:3],submenuAction)) exit(11);
 #define OUTLET_CHECK(key, m, i) if (self.key!=[m itemAtIndex:i]) exit(12);
     OUTLETS(OUTLET_CHECK)
-#define ROUTE_CHECK(sel, dst, m, i) if ([m itemAtIndex:i].target!=dst || [m itemAtIndex:i].action!=@selector(sel:)) exit(13);
+#define ROUTE_CHECK(sel, dst, m, i) if ([m itemAtIndex:i].target!=dst || !ACTION_IS([m itemAtIndex:i],sel)) exit(13);
     MENU_ROUTES(ROUTE_CHECK)
     NSArray *children=self.accessiblityAccessDialogWindow.contentView.subviews;
     NSButton *prefs=[children objectAtIndex:2], *quit=[children objectAtIndex:3];
@@ -47,29 +60,44 @@ ACTIONS(CALLBACK)
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
     if (n.object!=NSApp || stage!=2) exit(16);
     NSMenu *m=self.statusItemMenu, *sub=[m itemAtIndex:3].submenu;
+#ifdef PROVIDER_LINKS
+    if (mode) {
+        puts("connected: dispatching unbacked presentation");
+        [m performActionForItemAtIndex:!strcmp(mode,"about") ? 0 : 3]; exit(23);
+    }
+#endif
     for (NSInteger i=0;i<m.numberOfItems-1;++i) {
         NSMenuItem *item=[m itemAtIndex:i];
         if (!item.action || !item.enabled) continue;
+#ifdef PROVIDER_LINKS
+        if (i==0 || i==3) continue; /* presentation is tested in separate activations */
+#endif
         received=nil; [m performActionForItemAtIndex:i]; if (received!=item) exit(17);
     }
     [sub performActionForItemAtIndex:0]; if (received!=[sub itemAtIndex:0]) exit(18);
     NSButton *prefs=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:2];
     [prefs performClick:nil]; if (received!=prefs) exit(19);
+#ifdef PROVIDER_LINKS
+    puts("connected: did dispatched app, updater and cell actions without presenting");
+#else
     puts("connected: did dispatched menu, updater, submenu and cell actions");
+#endif
     [m performActionForItemAtIndex:m.numberOfItems-1]; exit(20);
 }
 - (void)applicationWillTerminate:(NSNotification *)n { if (n.object!=NSApp) exit(21); puts("connected: Quit reached termination"); }
 @end
+#ifndef PROVIDER_LINKS
 static void capture(id target, SEL cmd, NSMenuItem *item) {
     if ((cmd==@selector(submenuAction:) ? (id)item.submenu : (id)NSApp)!=target) exit(22);
     received=item;
 }
+#endif
 int main(int argc,const char **argv) {
-    /* The missing presentation methods are SDK controls, not fake provider
-     * implementations; their two callers still use the archived links. */
-    if (argc==1) {
-        class_replaceMethod([NSMenu class],@selector(submenuAction:),(IMP)(void *)capture,"v24@0:8@16");
-        class_replaceMethod([NSApplication class],@selector(orderFrontStandardAboutPanel:),(IMP)(void *)capture,"v24@0:8@16");
-    }
+#ifdef PROVIDER_LINKS
+    mode=argc>1 ? argv[1] : NULL;
+#else
+    if (!class_replaceMethod([NSMenu class],@selector(submenuAction:),(IMP)(void *)capture,"v24@0:8@16") ||
+        !class_replaceMethod([NSApplication class],@selector(orderFrontStandardAboutPanel:),(IMP)(void *)capture,"v24@0:8@16")) return 24;
+#endif
     return NSApplicationMain(argc,argv);
 }

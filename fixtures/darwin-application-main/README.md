@@ -52,7 +52,11 @@ The suite also renumbers the UIDs and reverses the ownership/connection tables.
 A bad action ABI, incompatible outlet, missing class, or absent target method
 must exit 127 without reaching the delegate initializer or window setter.
 
-The test defines its own delegate and updater, and supplies SDK-only capture
-methods for `submenuAction:` and `orderFrontStandardAboutPanel:`. The last run
-omits those captures without changing the nib or executable. No presentation,
-Sparkle update, or launch of the signed Spectacle binary is claimed.
+The test defines its own delegate and updater. The capture client replaces
+`-[NSMenu submenuAction:]` and `-[NSApplication orderFrontStandardAboutPanel:]`
+and checks both sender and receiver on dispatch. A second client contains
+neither selector spelling. It loads the same nib, checks the live target
+methods before launch notifications, dispatches app-owned actions, and quits.
+In separate activations it invokes About and the submenu through their menu
+items; each exits 127 at dispatch, not during loading. No submenu tracking,
+About window, Sparkle update, or launch of the signed binary is claimed here.

@@ -30,7 +30,7 @@ static SEL find_selector(const struct nib_method_names *names, unsigned sections
 {
 #ifdef SPACE_NIB_PROVIDER
     (void)names; (void)sections;
-    return launch_selector(query);
+    return launch_selector(query,NULL);
 #else
     SEL found = NULL;
     unsigned n = (unsigned)strlen(query);

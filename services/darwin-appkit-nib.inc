@@ -21,12 +21,14 @@ static void *nib_objc(const char *symbol,size_t n)
 #define class_getInstanceMethod(...) OBJC_FN(class_getInstanceMethod,Method,Class,SEL)(__VA_ARGS__)
 #define method_getTypeEncoding(...) OBJC_FN(method_getTypeEncoding,const char *,Method)(__VA_ARGS__)
 
-static SEL launch_selector(const char *s)
+static SEL launch_selector(const char *s,Class action_target)
 {
     /* Provider methods have stable SEL spellings even in a client that does
      * not itself send them. Never use a temporary archive buffer as a SEL. */
     unsigned n=0; while (s[n]) ++n;
     const char *fallback=same_type(s,nib_delegate_sel) ? nib_delegate_sel : same_type(s,nib_terminate_sel) ? nib_terminate_sel : NULL;
+    if (action_target==menu_class && same_type(s,submenu_action_sel)) fallback=submenu_action_sel;
+    if (action_target==app_class && same_type(s,about_panel_sel)) fallback=about_panel_sel;
     return compiled_selector_or(s,n,fallback);
 }
 static void nib_copy(void *dst,const void *src,size_t n)
@@ -118,7 +120,7 @@ static void preflight_main(const unsigned char *bytes,unsigned size,struct main_
             if (!archive_name(bytes,size,l->label,key,max_key) || binding(l,src,dst,key,NULL,0,&w).status!=nib_bind_ok) appkit_unsupported();
             g->selectors[i]=w.selector;
         } else {
-            SEL sel=launch_selector(key);
+            SEL sel=launch_selector(key,dst);
             if (!sel || !launch_method(dst,sel,1)) appkit_unsupported();
             g->selectors[i]=sel;
         }

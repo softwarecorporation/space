@@ -58,7 +58,7 @@ void cell_set_action(struct button_cell *c,const char *cmd,const char *sel)
 {
     (void)cmd;
     if (libsystem_context()!=0) appkit_unsupported();
-    if (sel && sel!=nib_terminate_sel && sel!=nib_delegate_sel && !compiled_selector(sel,0)) appkit_unsupported();
+    if (sel && sel!=nib_terminate_sel && sel!=nib_delegate_sel && sel!=submenu_action_sel && sel!=about_panel_sel && !compiled_selector(sel,0)) appkit_unsupported();
     appkit_send(c->action_name,"release"); c->action_name=NULL; c->selector=sel;
 }
 

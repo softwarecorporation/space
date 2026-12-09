@@ -50,7 +50,7 @@ The SDK probe reads the pinned original nib from packaged Resources. Full-plan
 preflight stops at the application delegate missing from the **probe**, before
 publishing actions. Separate subsets retain the original UIDs, labels and target
 classes: both Quit routes resolve without sending `terminate:`. The About and
-inline submenu actions lack target methods in the tested provider. The cell
+inline submenu actions resolve on `NSApplication` and `NSMenu` without a send. The cell
 route resolves the source `NSButtonCell` (UID 185) and its owning `NSButton`
 (UID 182), then stops at the missing `SpectacleAppDelegate` (UID 9). The
 [button-cell guest](../darwin-button-cell/) exercises the live sender separately.

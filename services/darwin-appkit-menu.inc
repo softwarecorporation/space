@@ -1,8 +1,9 @@
 section .rodata
 extern item_owner, item_target, item_set_target, item_action, item_set_action, item_tag, item_set_tag
 extern item_submenu, item_has_submenu, item_enabled, item_set_enabled, item_is_separator
+global submenu_action_sel, about_panel_sel
 align 8, db 0
-menu_methods: dd 24, 13
+menu_methods: dd 24, 14
     dq delegate_sel, object_types, menu_delegate
     dq set_sel, setter_types, menu_set_delegate
     dq init_title_sel, get_key_type, menu_init_title
@@ -15,6 +16,7 @@ menu_methods: dd 24, 13
     dq add_item_sel, setter_types, menu_add
     dq remove_item_sel, index_void_type, menu_remove
     dq perform_item_sel, index_void_type, menu_perform
+    dq submenu_action_sel, setter_types, appkit_unsupported ; no menu tracking backend
     dq dealloc_menu_sel, void_type, menu_dealloc
 align 8, db 0
 item_class_methods: dd 24, 1
@@ -53,6 +55,8 @@ set_target_sel: db 'setTarget:',0
 action_sel: db 'action',0
 set_action_sel: db 'setAction:',0
 terminate_sel: db 'terminate:',0
+submenu_action_sel: db 'submenuAction:',0
+about_panel_sel: db 'orderFrontStandardAboutPanel:',0
 tag_sel: db 'tag',0
 set_tag_sel: db 'setTag:',0
 enabled_sel: db 'isEnabled',0

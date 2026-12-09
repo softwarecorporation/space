@@ -21,7 +21,7 @@ text = data.decode(errors='replace'); tail = text[text.find('space> darwinrun'):
 if tail.splitlines() != ['space> darwinrun probe',
         f'SDK: {selector}: received menu item and late-routed button; wrong ABI and malformed links left output untouched',
         'Release: 26 explicit controls plus one inline submenu; two terminate: routes resolve without sending',
-        "SDK guest lacks release delegate; About, submenu and cell results match this guest's metadata",
+        'Release: About and submenu methods resolve; cell route lacks the release delegate',
         'darwin: process exit 0', 'space> darwinrun probe inline',
         'Inline control: SDK client method resolves item to submenu; nil or unrelated submenu refused',
         'darwin: process exit 0', 'space> halt', '  halting on request']:

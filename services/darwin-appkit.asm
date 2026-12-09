@@ -234,13 +234,14 @@ appkit_class view, responder_class, responder_meta, VIEW_SIZE, view_methods, 0
 section .rodata
 align 8, db 0
 instance_methods:
-    dd 24, 10                   ; method_t {name, types, imp}
+    dd 24, 11                   ; method_t {name, types, imp}
     dq delegate_sel, object_types, delegate
     dq set_sel, setter_types, set_delegate
     dq send_action_sel, send_action_type, app_send_action
     dq retain_sel, object_types, app_ownership
     dq release_sel, void_type, app_ownership
     dq terminate_sel, setter_types, app_terminate
+    dq about_panel_sel, setter_types, appkit_unsupported ; no standard About panel backend
     dq project_window_sel, get_key_type, app_new_projected_window
     dq stop_modal_sel, index_void_type, stop_modal
     dq modal_window_sel, object_types, modal_window

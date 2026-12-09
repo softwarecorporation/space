@@ -119,7 +119,6 @@ static void edge(struct nib_plan_link l)
 static int stock_route(struct nib_plan_link l, Class target, SEL sel)
 {
     plan.object_count=plan.link_count=0; edge(l);
-    if (!class_getInstanceMethod(target, sel)) return refused(nib_bind_missing_method, l.uid ? l.uid : l.source);
     if (preflight().status!=nib_bind_ok || actions.count!=1) return 0;
     struct nib_action_binding a=actions.bindings[0];
     return a.connector==l.uid && a.sender==l.source && a.target==l.destination &&
@@ -172,7 +171,7 @@ static int release_graph(void)
     plan.object_count=plan.link_count=0; edge(cell); add(object(cell.source).parent);
     if (!refused(nib_bind_missing_class,objc_lookUpClass("NSButtonCell") ? cell.destination : cell.source)) return 22;
     puts("Release: 26 explicit controls plus one inline submenu; two terminate: routes resolve without sending");
-    puts("SDK guest lacks release delegate; About, submenu and cell results match this guest's metadata");
+    puts("Release: About and submenu methods resolve; cell route lacks the release delegate");
     return 0;
 }
 /* Separate activation and synthetic UIDs. Exercise a callable inline route

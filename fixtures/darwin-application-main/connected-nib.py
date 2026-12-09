@@ -8,7 +8,7 @@ assert hashlib.sha256(raw).hexdigest()=='05db1252c7787601fbeed032835166ca0a97731
 mode=sys.argv[2]; a=plistlib.loads(raw); o=a['$objects']; uid=plistlib.UID
 d=o[a['$top']['IB.objectdata'].data]
 links=[o[u.data] for u in o[d['NSConnections'].data]['NS.objects']]
-if mode in ('connected','missing-method'):
+if mode in ('connected','provider-links'):
     sys.stdout.buffer.write(raw); sys.exit()
 if mode=='header':
     props=[]; actions=[]; routes=[]
@@ -28,6 +28,8 @@ if mode=='header':
     for key,vals in [('OUTLETS',props),('ACTIONS',actions),('MENU_ROUTES',routes)]: print('#define '+key+'(X) '+' '.join(vals))
     sys.exit()
 if mode=='bad-action': o[o[301]['NSLabel'].data]='badAction:'
+elif mode=='missing-method': o[o[301]['NSLabel'].data]='checkForUpdates:'  # on the updater, not the target delegate
+elif mode=='unknown-action': o[o[301]['NSLabel'].data]='noSuchArchiveAction:'
 elif mode=='wrong-type': o[146]['NSDestination']=uid(14)
 elif mode=='missing-class': o[o[268]['NSClassName'].data]='AbsentUpdater'
 elif mode!='remapped': raise ValueError(mode)

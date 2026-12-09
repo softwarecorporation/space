@@ -82,9 +82,9 @@ bind its 24 ordinary commands, install the standard `NSMenuCheckmark` and
 `NSMenuMixedState` images, or open the submenu: invoking `submenuAction:` in
 this provider fails closed. The probe has `@selector(submenuAction:)` in its
 own executable, so Foundation can resolve the archived name. Neither the
-release executable nor its Sparkle dylib carries that selector string. An
-unmodified release needs selector lookup in the selected provider as well as
-the submenu behavior; a pointer into the nib is not a registered selector.
+release executable nor its Sparkle dylib carries that selector string.
+AppKit main-nib startup can use its own `NSMenu` method's immutable selector
+in this case; it does not register pointers into the archive or open a submenu.
 The one-command projection separately exercises
 the real File's Owner `terminate:` action; it refuses ambiguous, disabled,
 separator, submenu and incompatible-target rows. It does not run the release

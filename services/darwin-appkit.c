@@ -1254,9 +1254,8 @@ static void *appkit_borrow(void *p) {
     return p;
 }
 
-/* Two existing AppKit method spellings need no client reference. Never use
- * archive storage as a selector or turn an ambiguous client SEL into one. */
 static const char nib_delegate_sel[]="setDelegate:", nib_terminate_sel[]="terminate:";
+extern __attribute__((visibility("hidden"))) const char submenu_action_sel[], about_panel_sel[];
 #include "darwin-appkit-modal.inc"
 #include "darwin-appkit-nib.inc"
 #pragma clang attribute pop

@@ -1508,9 +1508,12 @@ up button 193 by its location, and sends its action. Both terminate their own
 guest process. Neither client runs Spectacle's delegate. The independent SDK
 launch client instead enters ordinary startup with the release nib. Its own
 delegate observes all 24 outlets and 27 actions connected before the first
-launch notification. It supplies its own updater and capture methods for the
-unimplemented About and submenu actions; without the methods startup refuses
-before delegate initialization. This is not signed-release acceptance.
+launch notification. AppKit supplies `-[NSMenu submenuAction:]` and
+`-[NSApplication orderFrontStandardAboutPanel:]` even when the client does
+not reference their selectors. Connecting these actions does not present UI.
+The SDK client can replace their implementations and observe the sends; the
+stock implementations refuse dispatch because menu tracking and the standard
+About window are not backed. This is not signed-release acceptance.
 
 On main, `-[NSApplication terminate:]` asks the current delegate's optional
 `applicationShouldTerminate:` method before posting a termination notification.
