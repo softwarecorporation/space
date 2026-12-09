@@ -1,3 +1,5 @@
+#include "darwin-string-equality.h"
+
 /* NSMutableArray owns member references and the capacity check. Never expose
  * that array: allObjects takes an independently owned immutable snapshot. */
 struct object_set { const void *isa, *members; size_t busy; };
@@ -77,12 +79,7 @@ static int set_equal(const void *a, const void *b)
         return (signed char)(uintptr_t)objc_send(a,"isEqual:",b) != 0;
     }
     if (!set_string_class(ac) || !set_string_class(bc)) return 0; /* NSObject identity */
-    size_t n = (size_t)objc_send(a,"length");
-    if (n != (size_t)objc_send(b,"length")) return 0;
-    for (size_t i=0; i<n; ++i)
-        if ((uint16_t)(uintptr_t)objc_send(a,"characterAtIndex:",i) !=
-            (uint16_t)(uintptr_t)objc_send(b,"characterAtIndex:",i)) return 0;
-    return 1;
+    return equal_string_units(a, b);
 }
 
 static size_t set_find(const struct object_set *s, const void *object)

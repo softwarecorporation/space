@@ -249,7 +249,7 @@ bundle_class_methods:
 extern bundle_for_class, framework_executable_path
 align 8, db 0
 string_methods:
-    dd 24, 10
+    dd 24, 11
     dq utf8_sel, bytes_type, string_bytes
     dq length_sel, length_type, string_length
     dq description_sel, object_type, string_self
@@ -260,7 +260,10 @@ string_methods:
     dq unit_sel, unit_type, string_unit
     dq trim_sel, lookup_type, string_trim
     dq .append_sel, lookup_type, string_append
+    dq .equal_sel, path_bool_type, string_equal
 .append_sel: db 'stringByAppendingString:',0
+.equal_sel: db 'isEqualToString:',0
+extern string_equal
 align 8, db 0
 string_class_methods:
     dd 24, 1

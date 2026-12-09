@@ -7,6 +7,7 @@
 #include "darwin-launch-slot.h"
 #include "darwin-compiled-selector.h"
 #include "darwin-cf-slot.h"
+#include "darwin-string-equality.h"
 
 extern uintptr_t foundation_send(const void *, const char *, ...);
 extern void foundation_unsupported(void) __attribute__((noreturn));
@@ -287,6 +288,12 @@ static uint16_t high_surrogate(uint32_t c) { return 0xd800 + ((c - 0x10000) >> 1
 static uint16_t low_surrogate(uint32_t c) { return 0xdc00 + (c & 0x3ff); }
 extern __attribute__((visibility("hidden"))) const char sized_string_class[];
 #define IDENTIFIER_STRING_CLASS ((const void *)0x500d1040)
+
+signed char string_equal(const void *a, const char *cmd, const void *b)
+{
+    (void)cmd;
+    return equal_string_units(a, b);
+}
 
 uint16_t string_unit(const struct name_string *s, const void *sel, size_t index)
 {

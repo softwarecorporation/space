@@ -41,5 +41,11 @@ caller's claim. Both bundle caches remain readable. The client requests the
 `objc_getProperty` calls as SUHost. `copy unrelated` tries an ordinary
 Foundation string with identical bytes; Space must still exit 127.
 
+`copy good` also sends `isEqualToString:` to the identifier, a separate
+Foundation string, CF strings and an appended string. It requires agreement
+in both directions between a UTF-16 literal and the appended string. A
+different low surrogate, a changed character after NUL, and a shorter string
+must each compare unequal.
+
 To rebuild and compare the executable, run `bash fixtures/darwin-class-bundle/rebuild.sh
 /path/to/MacOSX10.12.sdk output-directory` with Clang and LLD 19.

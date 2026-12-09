@@ -1665,7 +1665,15 @@ That key is absent, and the call returns nil at `0x510188ab`, as on macOS.
 Sparkle sends `setDefaultsDomain:` with the identifier at `0x51018935`.
 The setter returns at `0x51018938` with the identifier in SUHost's ivar.
 At `0x510189c6` Sparkle sends `isEqualToString:` with that same pointer as
-receiver and argument. The missing method exits 127 before the dialog appears.
+receiver and argument. It receives YES at `0x510189c9` and finishes
+initializing `SUHost`. At `0x51026d6d` the updater sends itself
+`performSelector:withObject:afterDelay:` for `startUpdateCycle`, with nil and
+a zero delay. That send exits 127; the update cycle does not start.
+
+`isEqualToString:` compares the UTF-16 length and code units of the two
+strings. Distinct Foundation and CF representations can compare equal, and
+an embedded NUL does not terminate the comparison. This adds no `isEqual:`
+or hash override and does not change which objects a property can retain.
 
 With paired providers, each bundle cache owns one root-counted NSString
 subclass instance for its identifier. `copyWithZone:` retains and returns the

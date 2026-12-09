@@ -2,6 +2,7 @@
 #import <Foundation/NSString.h>
 #import <Foundation/NSArray.h>
 #import <CoreFoundation/CFNumber.h>
+#import <CoreFoundation/CFString.h>
 #import <objc/runtime.h>
 #include <stdio.h>
 #include <string.h>
@@ -19,6 +20,23 @@ static int matches(NSString *value, const char *expected) {
     return bytes && !strcmp(bytes, expected);
 }
 
+static int string_equality(NSString *identifier) {
+    NSString *plain = [NSString stringWithUTF8String:"org.example.host"];
+    CFStringRef owned = CFStringCreateWithCString(NULL, "org.example.host", kCFStringEncodingUTF8);
+    NSString *wide = @"\U0001F680\0Z";
+    NSString *sized = [@"\U0001F680" stringByAppendingString:@"\0Z"];
+    int ok = plain && owned && identifier != plain && (id)owned != identifier &&
+        [identifier isEqualToString:identifier] && [identifier isEqualToString:plain] &&
+        [plain isEqualToString:@"org.example.host"] && [(NSString *)owned isEqualToString:identifier] &&
+        [wide length] == 4 && [sized length] == 4 && wide != sized &&
+        [wide isEqualToString:sized] && [sized isEqualToString:wide] &&
+        ![sized isEqualToString:@"\U0001F681\0Z"] && ![sized isEqualToString:@"\U0001F680\0X"] &&
+        ![wide isEqualToString:@"\U0001F680"] &&
+        ![identifier isEqualToString:@"org.example.Host"] && ![@"" isEqualToString:@"\0"];
+    if (owned) CFRelease(owned);
+    return ok;
+}
+
 int main(int argc, char **argv) {
     Class app = objc_getClass("AppMarker"), appChild = objc_getClass("AppChild");
     Class marker = objc_getClass("FrameworkMarker"), child = objc_getClass("FrameworkChild");
@@ -34,6 +52,7 @@ int main(int argc, char **argv) {
         }
         NSString *saved;
         @autoreleasepool {
+            if (!string_equality(a)) return 25;
             holder.domain = a;
             holder.domain = a;
             saved = [holder.domain retain];
