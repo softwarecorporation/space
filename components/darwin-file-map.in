@@ -1,0 +1,54 @@
+package space.kernel
+
+// A private file window in the linked activation, outside images, stacks and
+// surfaces. Its supervisor-only frame slots survive relaunch; mappings do not.
+const DARWIN-FILE-VA = 0x63000000
+const DARWIN-FILE-SPAN = 0x200000
+var darwin-file-pages: Int = 0
+
+fn darwin-file-map(frame: Int) -> Int {
+  let length = load64(frame + 16)
+  let offset = load64(frame + 48)
+  if length <= 0 || offset < 0 || (offset & 4095) != 0 { return DARWIN-EINVAL }
+  // This profile implements only read-only, private file mappings. In
+  // particular MAP_FIXED must never replace another guest or service page.
+  if load32(frame + 24) != 1 || load32(frame + 32) != 2 { return -45 }
+  let fd = load32(frame + 40)
+  let entry = darwin-bundle-fd-entry(fd)
+  if entry < 0 { return entry }
+  if darwin-bundle-modes[fd - 3] == 1 { return DARWIN-EACCES }
+  if length > DARWIN-FILE-SPAN { return DARWIN-ENOMEM }
+  let remaining = load32(entry + 12) - offset
+  let count = (length + 4095) >> 12
+  // Entire pages beyond EOF need SIGBUS delivery, which this ABI lacks.
+  if remaining <= (count - 1) * 4096 { return -45 }
+  // Include page alignment, the slot table and up to three page-table frames.
+  if heap-end - heap-next < (count + 5) * 4096 { return DARWIN-ENOMEM }
+  if darwin-file-pages == 0 { darwin-file-pages = frame-alloc() }
+  let run = 0
+  for i in 0..(DARWIN-FILE-SPAN / 4096) {
+    if load64(darwin-file-pages + i * 8) != 0 { run = 0; continue }
+    run = run + 1
+    if run == count {
+      let first = i + 1 - run
+      let base = DARWIN-FILE-VA + first * 4096
+      let source = entry + 16 + load32(entry + 8) + offset
+      for j in 0..count {
+        let phys = frame-alloc()
+        memcpy(phys, source + j * 4096, min(4096, remaining - j * 4096))
+        store64(darwin-file-pages + (first + j) * 8, phys)
+        domain-map-user-readonly(darwin-app-domain, base + j * 4096, phys)
+      }
+      return base
+    }
+  }
+  return DARWIN-ENOMEM
+}
+
+fn darwin-file-unmap(va: Int, length: Int) -> Int {
+  if va < DARWIN-FILE-VA || va >= DARWIN-FILE-VA + DARWIN-FILE-SPAN || (va & 4095) != 0 { return DARWIN-EINVAL }
+  if darwin-file-pages == 0 || length <= 0 || length > DARWIN-FILE-VA + DARWIN-FILE-SPAN - va { return DARWIN-EINVAL }
+  let slots = darwin-file-pages + ((va - DARWIN-FILE-VA) >> 12) * 8
+  darwin-release-pages(1, slots, va, (length + 4095) >> 12)
+  return 0
+}

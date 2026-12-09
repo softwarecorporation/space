@@ -1110,8 +1110,21 @@ release images link against CoreFoundation 1348.28 and compare the number to
 1212 in their ARC compatibility code. Space reports the 10.12 SDK profile's
 1348.28; this does not imply full framework coverage. The [SDK client](../fixtures/darwin-preferences/)
 reads all three key strings, changes the version double, and sees the original on
-relaunch. The signed Sparkle bind now stops before entry at `_kUTTypeApplication`
-from CoreServices. No Spectacle window is established by this test.
+relaunch. Sparkle's CoreServices imports for `kUTTypeApplication` and
+`kUTTypeBundle` bind to immutable strings. The [SDK client](../fixtures/darwin-uti/)
+checks their contents and ownership on main and a worker.
+
+Sparkle also binds `mmap` and `munmap` from libSystem. For a readable bundle
+or scratch descriptor, the linked personality implements `PROT_READ` with
+`MAP_PRIVATE` as a launch-private snapshot. The file position does not move.
+Space maps zero-filled frames read-only and non-executable, copies no bytes
+past EOF, and accepts page-aligned partial unmaps. The 2 MiB window does not
+support shared, writable, fixed-address or anonymous mappings, or whole pages
+beyond EOF. Closing the descriptor leaves the mapping live; unmapping or exit
+returns the frames. An [SDK guest](../fixtures/darwin-file-map/) reads across a
+page boundary, then in separate launches faults on write and after unmap.
+The signed framework's next missing import is `_objc_allocateClassPair` from
+libobjc. This trace ends before Spectacle enters its executable.
 
 The [macOS SDK file-times client](../fixtures/darwin-file-times/) reads back
 both timestamps through `fstat` on a second descriptor. A scratch file keeps

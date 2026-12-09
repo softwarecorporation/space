@@ -1011,6 +1011,16 @@ sed -n '/^space> darwinrun xattr /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
   for _ in 1 2; do printf '%s\n' "space> $xattr_cmd" 'xattr ok' 'darwin: process exit 0'; done
   echo 'space> halt')
 
+cp "$SPACE_DIR/fixtures/darwin-file-map/file-map.macho" "$chmod_bundle/Contents/MacOS/chmod"
+head -c 4095 /dev/zero > "$chmod_bundle/Contents/Resources/Map"
+printf ABC >> "$chmod_bundle/Contents/Resources/Map"
+map_cmd='darwinrun map /Applications/Mode.app/Contents/Resources/Map'
+run_linked file-map "$chmod_bundle" "$map_cmd\n$map_cmd write\n$map_cmd unmapped\n$map_cmd\n" "$libsystem" --bundle-resource Map
+map_ok=("space> $map_cmd" 'file mappings ok' 'darwin: process exit 0')
+sed -n '/^space> darwinrun map /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${map_ok[@]}" \
+  "space> $map_cmd write" 'writing read-only mapping' 'darwin: process exit -1' \
+  "space> $map_cmd unmapped" 'reading unmapped page' 'darwin: process exit -1' "${map_ok[@]}" 'space> halt')
+
 fts_bundle="$BUILD_DIR/Fts.app/Contents"
 mkdir -p "$fts_bundle/MacOS" "$fts_bundle/Resources/folder"
 cp "$SPACE_DIR/fixtures/darwin-fts/fts.macho" "$fts_bundle/MacOS/Probe"

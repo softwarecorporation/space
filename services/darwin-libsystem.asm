@@ -60,6 +60,7 @@ dd mutex_lock_name, mutex_lock, mutex_unlock_name, mutex_unlock
 dd fts_open_name, tree_open, fts_read_name, tree_read, fts_close_name, tree_close
 dd futimes_name, file_times, fstat_name, file_stat
 dd getxattr_name, file_getxattr, removexattr_name, file_removexattr
+dd mmap_name, file_map, munmap_name, file_unmap
 exports_end:
 rune_name: db '__DefaultRuneLocale',0
 unwind_name: db '__dyld_find_unwind_sections',0
@@ -144,6 +145,8 @@ futimes_name: db '_futimes',0
 fstat_name: db '_fstat$INODE64',0
 getxattr_name: db '_getxattr',0
 removexattr_name: db '_removexattr',0
+mmap_name: db '_mmap',0
+munmap_name: db '_munmap',0
 
 ; Opaque ABI identities, not Objective-C classes with message dispatch.
 align 8, db 0
@@ -298,6 +301,13 @@ file_getxattr:
     jmp file_call
 file_removexattr:
     mov eax,0x20000ee           ; SYS_removexattr
+    jmp file_call
+file_map:
+    mov r10,rcx                 ; MAP flags in syscall argument 4
+    mov eax,0x20000c5
+    jmp file_call
+file_unmap:
+    mov eax,0x2000049
     jmp file_call
 bundle_path_at:
     mov eax,0x3000104

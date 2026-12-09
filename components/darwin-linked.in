@@ -3,6 +3,7 @@ package space.kernel
 import "darwin-linked-bind.in"
 import "darwin-bundle-dylib.in"
 import "darwin-bundle-file.in"
+import "darwin-file-map.in"
 import "darwin-linked-mach.in"
 import "darwin-arm.in"
 
@@ -646,6 +647,7 @@ fn darwin-staged-byte(pages: Int, offset: Int) -> Int {
 }
 
 fn darwin-app-byte(va: Int) -> Int {
+  if darwin-file-pages != 0 && va >= DARWIN-FILE-VA && va < DARWIN-FILE-VA + DARWIN-FILE-SPAN { return darwin-staged-byte(darwin-file-pages, va - DARWIN-FILE-VA) }
   if darwin-worker-stack != 0 && va >= DARWIN-WORKER-VA && va < DARWIN-WORKER-VA + DARWIN-STACK-SIZE { return darwin-worker-stack + (va - DARWIN-WORKER-VA) }
   let queue = DARWIN-WORKER-VA + DARWIN-STACK-SIZE
   if darwin-queue-page != 0 && va >= queue && va < queue + 4096 { return darwin-queue-page + (va - queue) }
@@ -719,6 +721,8 @@ fn darwin-app-trap(frame: Int) -> Int {
   if number == 0x2000005 { rc = darwin-bundle-open(a, b, c) }
   if number == 0x2000006 { rc = darwin-bundle-close(a) }
   if number == 0x2000000 + DARWIN-SYS-PIPE { rc = darwin-bundle-pipe(frame) }
+  if number == 0x2000000 + DARWIN-SYS-MMAP { rc = darwin-file-map(frame) }
+  if number == 0x2000000 + DARWIN-SYS-MUNMAP { rc = darwin-file-unmap(a, b) }
   if number == 0x200008b { rc = darwin-bundle-futimes(a & 0xffffffff, b) }
   if number == 0x2000153 { rc = darwin-bundle-fstat64(a & 0xffffffff, b) }
   if number == 0x20000ea { rc = darwin-bundle-xattr(a, b, load32(frame + 48), load32(frame + 40), 0) }
@@ -931,6 +935,7 @@ fn darwin-surface-call(number: Int, gen: Int) -> Int {
 
 fn darwin-app-finish(mapped: Int) -> void {
   darwin-worker-bound = 0
+  if darwin-file-pages != 0 { darwin-release-pages(mapped, darwin-file-pages, DARWIN-FILE-VA, DARWIN-FILE-SPAN / 4096) }
   if darwin-worker-stack != 0 { cpu-mem-fill64(darwin-worker-stack, 0, DARWIN-STACK-SIZE / 8) }
   if darwin-queue-page != 0 { cpu-mem-fill64(darwin-queue-page, 0, 512) }
   darwin-release-pages(mapped, darwin-app-pages, DARWIN-APP-BASE, 8192)
