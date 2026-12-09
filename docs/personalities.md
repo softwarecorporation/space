@@ -1173,6 +1173,11 @@ checks nested delivery, removal during dispatch and callback status. A worker
 cannot install handlers or dispatch to either target. This does not register a
 global shortcut or give Spectacle a window.
 
+Carbon also binds the two [global hotkey imports](../fixtures/darwin-carbon-event/README.md#global-shortcut-registration).
+A focused seat loan is not a global input grant. Valid `RegisterEventHotKey`
+requests return `kEACCESErr` and a null token with or without a loan;
+`UnregisterEventHotKey` rejects references because none was issued.
+
 With `SCW1` Security and worker-capable CoreFoundation, [another SDK guest](../fixtures/darwin-security/)
 shares a SHA-1 transform between main and the worker. Only one execution
 returns a digest; neither context obtains admin rights or a privileged pipe.

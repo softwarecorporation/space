@@ -129,7 +129,7 @@ dispatch worker checks denial while the existing event-value operations
 remain available to workers.
 
 This is direct delivery only: no event queue, toolbox routing to windows,
-keyboard monitoring, seat grant, or `RegisterEventHotKey` implementation.
+keyboard monitoring or seat grant.
 
 ```bash
 work=.amp/in/orb-backup/apple-cli
@@ -140,3 +140,37 @@ The rebuild checks the image bytes, its two library dependencies and its
 undefined symbols. Package `target.macho` as kind 20, libSystem as 21, and
 Carbon as 30. Run `darwinrun targets` twice; both runs must print
 `Carbon local target dispatch: PASS` and exit 0.
+
+## Global shortcut registration
+
+`RegisterEventHotKey` asks for a **global** subscription. The Darwin surface
+loan exposes only focused seat frames; Space has no global-shortcut service
+or grant to bind here. A well-formed call therefore returns CarbonCore's
+`kEACCESErr` (−3212, permission denied) and clears the output. This is a
+Space translation, not a duplicate binding (`eventHotKeyExistsErr`). There
+is no registration table, key interception or event synthesis. A real
+registration would require a separately authorized service.
+
+On main, the application and dispatcher are valid targets. Both no options
+and exclusive are understood. Space's keyboard has 128 virtual key codes;
+the Carbon modifier bits are 8–17 (including zero modifiers). An unknown
+option, key or modifier, foreign/null target, null output or worker call
+returns `paramErr`; a supplied output is cleared. `UnregisterEventHotKey`
+returns `paramErr` for any reference, including NULL: none was issued.
+
+[Spectacle 1.2's manager](https://github.com/eczarny/spectacle/blob/eacf5bb6499257c83e03f51660f38106af8ee914/Spectacle/Sources/SpectacleShortcutManager.m#L168-L208)
+uses the dispatcher, no options and an output reference. On error it copies
+a cleared shortcut rather than adopting the output, and skips unregister
+when the holder has no reference. [`hotkey.c`](hotkey.c) exercises this
+caller pattern, invalid inputs, repeated and exclusive requests, foreign
+tokens, and worker denial. The checked sequence is plain → `--modal` → plain:
+the seat query must change from `EACCES` to a positive generation and back,
+while global registration remains denied. This is an SDK client, not a
+launch of Spectacle. Rebuild it with `rebuild-target.sh` above.
+
+The kind-30 `HOT1` image uses the existing split-provider link: a second RX
+page at `0x50181000`, not at the private Carbon event pool (`0x5000a000`).
+The primary 22-row directory, `EVT5` worker tag and `TIS1` object offsets
+are unchanged; the marker at `0x128` precedes two additional name/stub rows.
+Its bytes must span exactly two pages. One-page legacy images continue to
+serve their existing imports; they cannot bind these two functions.

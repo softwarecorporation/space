@@ -33,7 +33,7 @@ build_darwin_providers() {
       corefoundation) base=0x500d0000; opt=-Oz; limit=65536
         defines=(-DSPACE_NIB_WINDOW_PROJECTION=1 -DSPACE_NIB_STARTUP_PLAN=1)
         body+=("$services/darwin-nib-reader.c" "$services/darwin-nib-memory.c") ;;
-      carbon) base=0x50009000; opt=-Oz ;;
+      carbon) base=0x50009000; opt=-Oz; limit=8192; body=(-Wl,--defsym,provider_body=0x50181000) ;;
       coreservices) base=0x5000b000 ;;
       iokit) base=0x5004d000 ;;
     esac

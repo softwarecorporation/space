@@ -26,7 +26,9 @@ uint8_t LMGetKbdType(void)
 #include "darwin-us-layout.inc"
 extern const char tis_source;
 extern const struct { const void *isa; uint64_t flags; const char *text; size_t length; } tis_key;
-const struct constant_data tis_data = {(const void *)0x500d0768, (const uint8_t *)&us, sizeof us};
+/* TIS1 recognizes the data object in Carbon's first page. Only its bytes move. */
+const struct constant_data tis_data __attribute__((section(".provider"))) = {
+    (const void *)0x500d0768, (const uint8_t *)&us, sizeof us};
 
 /* One installed layout supplies both queries. Like CF booleans, this opaque
  * source is immortal: a Copy result can be independently retained/released. */
@@ -244,6 +246,27 @@ static int on_main(void)
 
 EventTargetRef GetApplicationEventTarget(void) { return on_main() ? APP_TARGET : NULL; }
 EventTargetRef GetEventDispatcherTarget(void) { return on_main() ? DISPATCH_TARGET : NULL; }
+
+typedef struct OpaqueEventHotKeyRef *EventHotKeyRef;
+struct hotkey_id { uint32_t signature, id; };
+OSStatus RegisterEventHotKey(uint32_t key, uint32_t modifiers, struct hotkey_id id,
+                             EventTargetRef target, uint32_t options, EventHotKeyRef *out)
+{
+    enum { keyboard_modifier_bits = 0x3ff00, kEACCESErr = -3212 };
+    (void)id; /* Application-chosen opaque value; zero is not reserved. */
+    if (!out) return paramErr;
+    *out = NULL;
+    if (!on_main() || (target != APP_TARGET && target != DISPATCH_TARGET) ||
+        key >= 128 || (modifiers & ~keyboard_modifier_bits) || options > 1) return paramErr;
+    /* Even a focused seat cannot subscribe globally. */
+    return kEACCESErr;
+}
+
+OSStatus UnregisterEventHotKey(EventHotKeyRef ref)
+{
+    (void)ref; /* No registration can have issued this identity. Never dereference it. */
+    return paramErr;
+}
 
 /* Without assistive-device authority Carbon records requests but never
  * suppresses seat shortcuts. Get returns the top request, not seat state. */

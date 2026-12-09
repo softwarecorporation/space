@@ -5,11 +5,12 @@ header:
     .long 0, (exports_end - exports) / 8
 exports:
 .macro export name
-    .long label_\name - header, \name - header
-    .pushsection .rodata.names,"a",@progbits
+    .long label_\name - header, stub_\name - header
+    .subsection 1
 label_\name:
     .asciz "_\name"
-    .popsection
+stub_\name: jmp \name
+    .subsection 0
 .endm
     export CreateEvent
     export RetainEvent
@@ -48,4 +49,10 @@ tis_key: .quad 0x500d0668, 0x7c8, tis_text, tis_text_end - tis_text - 1
 tis_export_name: .ascii "_k"
 tis_text: .asciz "TISPropertyUnicodeKeyLayoutData"
 tis_text_end:
+/* Keep the full EVT5/TIS1 prefix, including its 22-row worker directory.
+ * The two-page image continues the directory after the immutable CF objects. */
+.org 0x128
+    .ascii "HOT1"
+    export RegisterEventHotKey
+    export UnregisterEventHotKey
 .section .note.GNU-stack,"",@progbits

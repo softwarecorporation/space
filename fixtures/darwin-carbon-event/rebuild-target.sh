@@ -18,3 +18,13 @@ llvm-nm-19 --undefined-only --just-symbol-name "$image" | cmp - <(printf '%s\n' 
     _SetEventParameter __NSConcreteStackBlock ___error _dispatch_async _dispatch_get_global_queue \
     _exit _puts dyld_stub_binder)
 cmp "$image" "$here/target.macho"
+
+clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -std=c11 -fblocks -Os \
+    -Wall -Wextra -Werror -fno-stack-protector -c "$here/hotkey.c" -o "$out/hotkey.o"
+image="$out/hotkey.macho"
+ld64.lld-19 -arch x86_64 -pie -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
+    "$out/hotkey.o" -framework Carbon -lSystem -o "$image"
+llvm-objdump-19 --macho --bind --lazy-bind "$image" | awk '$1 == "__DATA" && $(NF-1) == "Carbon" {print $NF}' | \
+    LC_ALL=C sort | cmp - <(printf '%s\n' _GetApplicationEventTarget _GetEventDispatcherTarget \
+        _GetSymbolicHotKeyMode _PopSymbolicHotKeyMode _PushSymbolicHotKeyMode _RegisterEventHotKey _UnregisterEventHotKey)
+cmp "$image" "$here/hotkey.macho"

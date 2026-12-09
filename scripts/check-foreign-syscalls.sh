@@ -2408,6 +2408,14 @@ run_linked carbon-target "$SPACE_DIR/fixtures/darwin-carbon-event/target.macho" 
 targets_ok=('space> darwinrun targets' 'Carbon local target dispatch: PASS' 'darwin: process exit 0')
 sed -n '/^space> darwinrun targets$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${targets_ok[@]}" "${targets_ok[@]}" 'space> halt')
 
+hotkey="$SPACE_DIR/fixtures/darwin-carbon-event/hotkey.macho"
+run_linked carbon-hotkey "$hotkey" 'darwinrun keys\ndarwinrun --modal keys focused\ndarwinrun keys\n' \
+  "$libsystem" "30:$BUILD_DIR/carbon.bin"
+hotkey_denied=('space> darwinrun keys' 'Carbon: no seat, global hotkey denied' 'darwin: process exit 0')
+sed -n '/^space> darwinrun keys$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${hotkey_denied[@]}" \
+  'space> darwinrun --modal keys focused' 'Carbon: focused seat, global hotkey denied' 'darwin: process exit 0' \
+  "${hotkey_denied[@]}" 'space> halt')
+
 carbon_worker="$SPACE_DIR/fixtures/darwin-carbon-event/worker-event.macho"
 run_linked carbon-worker "$carbon_worker" 'darwinrun event\ndarwinrun event\n' "$libsystem" "30:$BUILD_DIR/carbon.bin"
 sed -n '/^space> darwinrun event$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(

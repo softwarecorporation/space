@@ -377,7 +377,7 @@ for spec in args.specs:
         if not blob.startswith(b'SPARMv1\0') or macho_paths(blob[8:], 2) is None:
             raise SystemExit(f'expected SPARMv1 x86_64 Mach-O translator: {source}')
     elif kind in (21, 22, 23, 24, 27, 28, 29, 30, 31, 32, 33, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44):
-        limit = {21: 64 * 1024, 23: 64 * 1024, 24: 64 * 1024, 27: 64 * 1024, 29: 64 * 1024, 32: 256 * 1024, 36: 64 * 1024, 37: 256 * 1024, 38: 64 * 1024, 39: 64 * 1024, 42: 64 * 1024, 43: 128 * 1024, 44: 256 * 1024}.get(kind, 4096)
+        limit = {21: 64 * 1024, 23: 64 * 1024, 24: 64 * 1024, 27: 64 * 1024, 29: 64 * 1024, 30: 8192, 32: 256 * 1024, 36: 64 * 1024, 37: 256 * 1024, 38: 64 * 1024, 39: 64 * 1024, 42: 64 * 1024, 43: 128 * 1024, 44: 256 * 1024}.get(kind, 4096)
         if not 4096 <= len(blob) <= limit or len(blob) % 4096 or blob[:8] != b'SPDYLIB1':
             raise SystemExit(f"invalid Darwin user library: {source}")
         if kind in (23, 27):
@@ -466,6 +466,9 @@ for spec in args.specs:
                     raise SystemExit(f"wrong CoreFoundation image size: {source}")
             elif blob[4080:4084] == b'CFW1':
                 raise SystemExit(f"invalid CoreFoundation worker layout: {source}")
+        if kind == 30 and ((blob[0x128:0x12c] == b'HOT1') != (len(blob) == 8192) or
+                           len(blob) == 8192 and struct.unpack_from('<I', blob, 12)[0] != 22):
+            raise SystemExit(f"invalid Carbon hotkey body: {source}")
         worker_tag = {36: b'BZR1', 37: b'XAR1', 38: b'SUM1', 39: b'SCW1', 42: b'SUM1'}.get(kind)
         if blob[4092:4096] == worker_tag or (kind == 32 and blob[4092:4096] in (b'JSC1', b'JSC2')):
             if len(blob) < 8192 or len(blob) != struct.unpack_from('<I', blob, 4088)[0]:
