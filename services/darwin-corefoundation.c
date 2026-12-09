@@ -440,14 +440,47 @@ struct boxed_number *number_with_double(const void *cls, const void *cmd, double
     return box_number(cls, (struct scalar){binary64, .d=d});
 }
 
+static const struct scalar *boxed_scalar(const struct boxed_number *n)
+{
+    const struct slot *s = (const void *)((uintptr_t)n - offsetof(struct slot, number));
+    return live_slot(s, number_tag) && n->isa == number_class ? &n->value : NULL;
+}
+
+unsigned char cf_number_get_value(const struct boxed_number *n, long type, void *out)
+{
+    enum { cf_number_long_type = 10 }; /* Darwin LP64 CFNumberType */
+    if (type != cf_number_long_type || !out) return 0;
+    const struct scalar *v = boxed_scalar(n);
+    if (!v) return 0; /* CFBoolean is an NSNumber receiver but not a CFNumber. */
+
+    long value;
+    int exact;
+    switch (v->kind) {
+    case signed_int: value = v->i; exact = 1; break;
+    case unsigned_long: value = (long)v->u; exact = v->u <= INT64_MAX; break;
+    case binary64:
+        if (v->d >= -0x1p63 && v->d < 0x1p63) {
+            value = (long)v->d;
+            exact = (double)value == v->d;
+        } else {
+            value = INT64_MIN; /* x86 integer-indefinite, without an invalid C cast */
+            exact = 0;
+        }
+        break;
+    default: return 0;
+    }
+    __builtin_memcpy(out, &value, sizeof value);
+    return exact;
+}
+
 static const struct scalar *number_value(const struct boxed_number *n)
 {
     static const struct scalar zero = {signed_int, .i=0}, one = {signed_int, .i=1};
     if ((const void *)n == bool_true) return &one;
     if ((const void *)n == bool_false) return &zero;
-    const struct slot *s = (const void *)((uintptr_t)n - offsetof(struct slot, number));
-    if (!live_slot(s, number_tag) || n->isa != number_class) literal_unsupported();
-    return &n->value;
+    const struct scalar *v = boxed_scalar(n);
+    if (!v) literal_unsupported();
+    return v;
 }
 
 double number_double(const struct boxed_number *n)

@@ -244,8 +244,11 @@ status 127 rather than invoking Cocoa exception handling. The dispatcher does
 not realize classes, run `+initialize`, or manage lifetimes. It can look up
 methods from one bundled framework category without mutating the target class.
 `objc_getClass` and `objc_lookUpClass` search the executable and bundled
-dylib's static class lists and selected provider exports by name; a miss returns nil. There
-are no class-handler callbacks. The same Mach section walk serves
+dylib's static class lists and selected provider exports by name; a miss returns nil.
+`objc_getRequiredClass` searches the same lists and terminates the guest on a miss.
+The [ARC client](../fixtures/darwin-arc-ownership/ownership.m) checks both kinds of
+class and uses `objc_retainAutorelease` with overridden ownership methods and nested pools.
+There are no class-handler callbacks. The same Mach section walk serves
 `objc_getProtocol`. In the SDK framework, lookups of two different names return
 their respective `@protocol` pointers and a third name returns nil.
 `protocol_getName` returns the name from each registered guest record. No
@@ -782,8 +785,11 @@ stored null from a dictionary and distinguishes it from a missing key. Both
 Boolean. The guest does not implement secure coding.
 Lookup 81 resolves `NSNumber` at Foundation ordinal 2. The [SDK number client](../fixtures/darwin-number/)
 on macOS 27.2 and Space reads back a negative `int`, a 64-bit unsigned value
-above `INT64_MAX`, and a fractional `double` after copying it. The guest does
-not implement number formatting. Lookup 82 resolves CoreFoundation's `NSObject`
+above `INT64_MAX`, and a fractional `double` after copying it. Spectacle's
+shortcut validator uses `CFNumberGetValue` with `kCFNumberLongType`. Space
+writes an eight-byte `long` and reports whether it represented the boxed value
+exactly. Other destination types and number formatting are unsupported.
+Lookup 82 resolves CoreFoundation's `NSObject`
 to the same class and metaclass used by libobjc, without a second root object.
 Lookup 83 resolves Foundation's `NSPipe`. The [SDK pipe client](../fixtures/darwin-pipe-foundation/)
 ran unchanged on macOS 27.2 and Space: two pipes delivered distinct binary

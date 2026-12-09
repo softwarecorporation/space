@@ -1,4 +1,5 @@
 #import <objc/NSObject.h>
+#import <objc/runtime.h>
 #include <dispatch/dispatch.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -7,7 +8,7 @@ extern id arc_factory(Class);
 extern id arc_claim(id (*factory)(Class), Class cls) __attribute__((ns_returns_retained));
 extern id make_owner(id, id) __attribute__((ns_returns_retained));
 extern id objc_retain(id), objc_autorelease(id), objc_autoreleaseReturnValue(id);
-extern id objc_retainAutoreleaseReturnValue(id);
+extern id objc_retainAutorelease(id), objc_retainAutoreleaseReturnValue(id);
 extern void objc_release(id), objc_autoreleasePoolPop(void *);
 extern void *objc_autoreleasePoolPush(void);
 
@@ -31,6 +32,8 @@ static Probe *make(int tag) {
 
 int main(int argc, char **argv) {
     char mode = argc > 1 ? argv[1][0] : 'g';
+    if (mode == 'm') { objc_getRequiredClass("AbsentProbe"); return 28; }
+    if (objc_getRequiredClass("Probe") != [Probe class] || objc_getRequiredClass("NSObject") != [NSObject class]) return 29;
     if (mode == 'n') { objc_autorelease(make(1)); return 20; }
     void *outer = objc_autoreleasePoolPush();
     if (mode == 'i') {
@@ -97,7 +100,7 @@ int main(int argc, char **argv) {
     if (objc_autorelease(one) != one) return 2;
     @autoreleasepool {
         Probe *two = make(2), *three = make(3);
-        if (objc_retainAutoreleaseReturnValue(two) != two) return 3;
+        if (objc_retainAutorelease(two) != two) return 3;
         objc_release(two);
         if (objc_autoreleaseReturnValue(three) != three || trace) return 4;
     }

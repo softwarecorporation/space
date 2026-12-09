@@ -493,14 +493,14 @@ sed -n '/^space> darwinrun cache$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
   echo 'space> halt')
 
 run_linked arc-ownership "$SPACE_DIR/fixtures/darwin-arc-ownership/ownership.macho" \
-  'darwinrun arc good\ndarwinrun arc ivars\ndarwinrun arc worker\ndarwinrun arc boundary\ndarwinrun arc xthread\ndarwinrun arc good\n' \
+  'darwinrun arc good\ndarwinrun arc ivars\ndarwinrun arc worker\ndarwinrun arc boundary\ndarwinrun arc xthread\ndarwinrun arc missing\ndarwinrun arc good\n' \
   "$libsystem" "24:$BUILD_DIR/libobjc.bin"
 arc_good=('space> darwinrun arc good' 'ARC transfers, overrides and nested pool destruction: 3,2,1,4' 'darwin: process exit 0')
 sed -n '/^space> darwinrun arc good$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   "${arc_good[@]}" 'space> darwinrun arc ivars' 'ARC strong ivars released in subclass, superclass order: 2,1' 'darwin: process exit 0' \
   'space> darwinrun arc worker' 'separate worker and main pool drains: 2,1' 'darwin: process exit 0' \
   'space> darwinrun arc boundary' '16 frames, 128 deferred releases, one final dealloc' 'darwin: process exit 0' \
-  'space> darwinrun arc xthread' 'darwin: process exit 127' "${arc_good[@]}" 'space> halt')
+  'space> darwinrun arc xthread' 'darwin: process exit 127' 'space> darwinrun arc missing' 'darwin: process exit 127' "${arc_good[@]}" 'space> halt')
 
 worker_app="$BUILD_DIR/QueueProbe.app"
 mkdir -p "$worker_app"
@@ -1677,6 +1677,12 @@ for fixture in dictionary mutable-dictionary nserror url-request notification-ce
     "space> darwinrun $fixture check" "$marker" 'darwin: process exit 0' 'space> halt')
   echo "PASS: $fixture SDK client, unsupported selector and clean relaunch"
 done
+
+run_linked cf-number-long "$SPACE_DIR/fixtures/darwin-number/cf-long.macho" \
+  'darwinrun number check\ndarwinrun number controls\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun number check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun number check' 'CFNumber long: exact and fractional PASS' 'darwin: process exit 0' \
+  'space> darwinrun number controls' 'CFNumber long: overflow and refusal PASS' 'darwin: process exit 0' 'space> halt')
 
 run_linked file-url "$SPACE_DIR/fixtures/darwin-file-url/client.macho" \
   'darwinrun file-url check\ndarwinrun file-url relative\ndarwinrun file-url check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"

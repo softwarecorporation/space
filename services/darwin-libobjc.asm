@@ -41,6 +41,7 @@ dd retain_name-$$, retain_entry-$$, release_name-$$, release_entry-$$
 dd auto_name-$$, auto_entry-$$, auto_return_name-$$, auto_entry-$$
 dd retain_return_name-$$, retain_entry-$$, retain_auto_return_name-$$, retain_auto_entry-$$
 dd push_name-$$, push_entry-$$, pop_name-$$, pop_entry-$$
+dd retain_auto_name-$$, retain_auto_entry-$$, required_name-$$, required_entry-$$
 exports_end:
 align 8, db 0
 eh_id: dq eh_address_point, eh_id_name + 13, 0
@@ -824,6 +825,15 @@ auto_name: db '_objc_autorelease',0
 auto_return_name: db '_objc_autoreleaseReturnValue',0
 retain_return_name: db '_objc_retainAutoreleasedReturnValue',0
 retain_auto_return_name: db '_objc_retainAutoreleaseReturnValue',0
+retain_auto_name: db '_objc_retainAutorelease',0
+required_name: db '_objc_getRequiredClass',0
+required_entry:
+    sub rsp,8
+    call lookup_class
+    add rsp,8
+    test rax,rax
+    jz unsupported
+    ret
 push_name: db '_objc_autoreleasePoolPush',0
 pop_name: db '_objc_autoreleasePoolPop',0
 retain_entry:

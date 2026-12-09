@@ -8,7 +8,7 @@ extern new_data, mutable_bytes, mutable_copy, mutable_append
 extern get_data_bytes, get_data_length
 extern date_create, date_seconds, date_interval
 extern number_with_bool, number_with_int, number_with_ulong, number_with_double
-extern number_bool, number_int, number_ulong, number_double
+extern number_bool, number_int, number_ulong, number_double, cf_number_get_value
 extern box_object, unbox_object, box_equal, box_retain, box_release
 global value_class, nonretained_class
 extern prefs_copy, prefs_set
@@ -77,9 +77,8 @@ dd dictionary_type_name-$$, dictionary_type-$$
 dd error_create_name-$$, error_create_stub-$$, error_code_name-$$, error_code_stub-$$
 dd error_domain_name-$$, error_domain_stub-$$, error_type_name-$$, error_type-$$
 dd osstatus_name-$$, osstatus_ref-$$
+dd number_get_name-$$, number_get_stub-$$
 exports_end:
-align 8, db 0
-osstatus_ref: dq osstatus_string
 cf_alias_name: db '_kCFURLIsAliasFileKey',0
 cf_directory_name: db '_kCFURLIsDirectoryKey',0
 alias_name: db '_NSURLIsAliasFileKey',0
@@ -125,6 +124,15 @@ directory_string: dq literal_class, 0x7c8, directory_name+1, directory_end-direc
 immortal_strings_end:
 
 prefs_set_scoped:
+    jmp prefs_set_body
+; Keep the existing entry points fixed. Only the name-resolved OSStatus
+; pointer slot moves out of the expanded export directory.
+number_get_name: db '_CFNumberGetValue',0
+align 8, db 0
+osstatus_ref: dq osstatus_string
+number_get_stub: jmp cf_number_get_value
+section .text
+prefs_set_body:
     lea rax,[rel user_string]
     cmp rcx,rax
     jne literal_unsupported
@@ -133,6 +141,7 @@ prefs_set_scoped:
     jne literal_unsupported
     jmp prefs_set
 
+section .provider
 ; No writable preferences store is bound to this activation. Fail the flush
 ; without dropping pending values or letting a caller believe they are durable.
 prefs_sync:
