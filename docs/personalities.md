@@ -1607,8 +1607,12 @@ executes Sudoku's class-send instructions with a local subclass. Its inherited
 `UIApplicationMain` expects. With UIKit and Foundation selected, a second
 client allocates that subclass and executes Sudoku's termination method on
 explicit request. Only its board-view field receives `save`. This is a method
-call, not a system quit. Inspection of the original release now connects
-`Sudoku` to `UIApplication` and stops at `ZBBoardView`'s missing parent `UIView`.
+call, not a system quit. The translator also recognizes `UIView` as the parent
+of `ZBBoardView`. A [separate ARM client](../fixtures/arm1176-runner/view-client.c)
+executes Sudoku's original `bounds` method on two detached views with different
+frames. Their subclass fields remain at offsets 28 and 32. Class inspection of
+the release now stops at its `__cat_inst_meth` section (`0x8698`); ordinary
+launch still refuses `_UIApplicationMain` before entry.
 
 An [optional user-mode probe](../fixtures/arm1176-runner/) runs S5LBox's
 ARM1176 interpreter in a CPL3 x86_64 process on Space. It executes four

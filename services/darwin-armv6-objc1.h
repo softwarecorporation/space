@@ -13,6 +13,7 @@ struct arm_objc1_links {
     unsigned count;
     struct { uint32_t slot, value; } patch[192];
     const char *owner, *missing; /* Bounded strings borrowed from file, for refusal. */
+    uint32_t unsupported_section;
 };
 /* Input must be the exact bytes validated by arm_inspect. No mutation on inspection. */
 int arm_objc1_links(const unsigned char *file, const struct arm_image *plan,

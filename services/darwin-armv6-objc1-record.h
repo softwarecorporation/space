@@ -13,3 +13,6 @@ _Static_assert(sizeof(struct cls)==48, "ARM ObjC1 class record");
 #define LIST(name,n,...) static const struct { unsigned next,count; struct method m[n]; } name={0,n,{__VA_ARGS__}}
 #define METHOD(name,type,fn) {name,type "8@0:4",(imp)fn}
 extern const struct cls foundation_object, foundation_meta;
+/* Provider-private storage, outside the fragile instance; reset by +alloc. */
+struct instance_extra { unsigned words[4]; };
+extern struct instance_extra *foundation_extra(id);

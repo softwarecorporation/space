@@ -7,7 +7,7 @@ struct object { const struct cls *isa; uint32_t fields[words-1]; };
 extern id objc_msgSend(id, const char *);
 
 struct state {
-    struct { struct object object; uint32_t refs; } slot[objects];
+    struct { struct object object; uint32_t refs; struct instance_extra extra; } slot[objects];
     struct { id pool; unsigned mark; } frame[pools];
     unsigned depth, count;
     id pending[entries];
@@ -21,12 +21,14 @@ static unsigned index_of(id self) {
         if (&S->slot[i].object==self && S->slot[i].refs) return i;
     __builtin_trap();
 }
+struct instance_extra *foundation_extra(id self) { return &S->slot[index_of(self)].extra; }
 static id alloc(id self, const char *cmd) {
     const struct cls *c=(const struct cls *)self;
     if (c->size<sizeof(id) || c->size>sizeof S->slot[0].object) return 0;
     for (unsigned i=0;i<objects;++i) if (!S->slot[i].refs) {
         id obj=&S->slot[i].object;
         for (unsigned j=0;j<words-1;++j) obj->fields[j]=0;
+        S->slot[i].extra=(struct instance_extra){0};
         S->slot[i].refs=1;
         obj->isa=c;
         return obj;

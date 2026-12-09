@@ -111,10 +111,10 @@ static const unsigned char dispatch[] = {
 _Static_assert(sizeof foundation_code<=page && sizeof foundation_ro<=page, "ARM Foundation mapping bounds");
 _Static_assert(sizeof uikit_code<=page && sizeof uikit_ro<=page, "ARM UIKit mapping bounds");
 static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool};
-static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application};
+static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view};
 static const struct arm_objc1_provider class_providers[]={
-    {foundation_ro,ARM_FOUNDATION_RO,sizeof foundation_ro,class_vas,2},
-    {uikit_ro,ARM_UIKIT_RO,sizeof uikit_ro,uikit_vas,2}
+    {foundation_ro,ARM_FOUNDATION_RO,sizeof foundation_ro,class_vas,sizeof class_vas/sizeof class_vas[0]},
+    {uikit_ro,ARM_UIKIT_RO,sizeof uikit_ro,uikit_vas,sizeof uikit_vas/sizeof uikit_vas[0]}
 };
 _Static_assert(sizeof mach_code <= page, "Mach veneers must fit one RX page");
 _Static_assert(sizeof live_code <= page, "live-image code must fit one RX page");
@@ -248,6 +248,10 @@ static int connect_classes(const struct arm_image *plan, int classes, struct arm
     if (links->owner && links->missing) {
         char line[576];
         __builtin___sprintf_chk(line,0,sizeof line,"ARM ObjC1 class %s requires superclass %s",links->owner,links->missing);
+        puts(line);
+    } else if (links->unsupported_section) {
+        char line[64];
+        __builtin___sprintf_chk(line,0,sizeof line,"ARM ObjC1 unsupported metadata section at %x",links->unsupported_section);
         puts(line);
     }
     puts("ARM unsupported ObjC1 class graph; no entry");

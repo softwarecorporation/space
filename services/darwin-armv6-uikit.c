@@ -17,3 +17,29 @@ static const struct cls responder_meta={&foundation_meta,&foundation_meta,"UIRes
 const struct cls uikit_responder={&responder_meta,&foundation_object,"UIResponder",0,0x4001,sizeof(id),0,&responder_methods};
 static const struct cls app_meta={&foundation_meta,&responder_meta,"UIApplication",0,0x4002,48};
 const struct cls uikit_application={&app_meta,&uikit_responder,"UIApplication",0,0x4001,sizeof(struct application),0,&application_methods};
+
+/* Pre-SDK UIView has no inline rectangle. Keep the untransformed frame in
+ * provider storage; _layer stays nil because there is no LayerKit object. */
+struct view { const struct cls *isa; id layer, tap_info, gesture_info; float charge; int tag; unsigned flags; };
+_Static_assert(sizeof(struct view)==28, "ZBBoardView.controller starts at byte 28");
+struct rect { float x, y, width, height; };
+_Static_assert(sizeof(struct rect)==sizeof(struct instance_extra), "one ARM CGRect");
+static id init_frame(id self,const char *cmd,struct rect r) {
+    __builtin_memcpy(foundation_extra(self),&r,sizeof r);
+    return self;
+}
+static struct rect frame(id self,const char *cmd) {
+    struct rect r;
+    __builtin_memcpy(&r,foundation_extra(self),sizeof r);
+    return r;
+}
+static struct rect bounds(id self,const char *cmd) {
+    struct rect r=frame(self,cmd);
+    r.x=r.y=0;
+    return r;
+}
+#define RECT "{CGRect={CGPoint=ff}{CGSize=ff}}"
+LIST(view_methods,3,{"initWithFrame:","@24@0:4" RECT "8",(imp)init_frame},
+     METHOD("frame",RECT,frame),METHOD("bounds",RECT,bounds));
+static const struct cls view_meta={&foundation_meta,&responder_meta,"UIView",0,0x4002,48};
+const struct cls uikit_view={&view_meta,&uikit_responder,"UIView",0,0x4001,sizeof(struct view),0,&view_methods};

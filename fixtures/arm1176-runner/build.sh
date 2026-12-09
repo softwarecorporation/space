@@ -41,7 +41,7 @@ for name in live term mach foundation uikit; do
         unit=../../services/darwin-armv6-uikit; entry=uikit_application
         ro=$(awk '$2=="ARM_UIKIT_RO" {print $3}' "$here/live-layout.h")
         extra=("--section-start=.rodata=$ro")
-        for symbol in foundation_object foundation_meta; do
+        for symbol in foundation_object foundation_meta foundation_extra; do
             va=$(awk -v key="VA_$symbol" '$2==key {print $3}' "$build/foundation-symbols.h")
             extra+=("--defsym=$symbol=$va")
         done
