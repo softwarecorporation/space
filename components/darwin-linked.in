@@ -122,6 +122,12 @@ fn darwin-worker-compatible() -> Bool {
     if darwin-sized-worker(idx, page) { continue }
     if idx == DARWIN-COREGRAPHICS { if memcmp(page + 4092, "CGV1", 4) != 0 { return false } }
     else if idx == DARWIN-APPLICATIONSERVICES { if memcmp(page + 4092, "AXW1", 4) != 0 { return false } }
+    else if idx == DARWIN-FOUNDATION {
+      // This revision covers the plain Foundation/libobjc/libSystem graph only.
+      if rx != (1 | (1 << DARWIN-FOUNDATION) | (1 << DARWIN-LIBOBJC)) || memcmp(page + 988, "FWP1", 4) != 0 { return false }
+      let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
+      if objc == 0 || (load32(objc + 4092) & 0x7fff) != 0x7fff || memcmp(objc + 0xfd0, "OWR1", 4) != 0 { return false }
+    }
     else if idx == DARWIN-CARBON { if load32(page + 12) != 7 || memcmp(page + 72, "EVT1", 4) != 0 { return false } }
     else if idx == DARWIN-CORESERVICES { if load32(page + 12) != 6 || memcmp(page + 64, "CSV1", 4) != 0 { return false } }
     else if idx == DARWIN-IOKIT { if load32(page + 12) != 3 || memcmp(page + 40, "IOQ1", 4) != 0 { return false } }
@@ -370,6 +376,7 @@ fn darwin-load-provider(idx: Int) -> Int {
     if size != required { return 0 }
     let version = darwin-extra-version(page)
     if version < 0 { return 0 }
+    if memcmp(page + 988, "FWP1", 4) == 0 && version != 2 { return 0 }
     if version != 0 {
       let pos = load32(page + 980)
       let extra = load32(page + 984)

@@ -856,6 +856,30 @@ run_linked foundation-readers-worker "$readers/worker.macho" 'darwinrun readers\
 sed -n '/^space> darwinrun readers$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'space> darwinrun readers' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
 
+bundle_worker="$readers/bundle-worker.macho"
+worker_command='darwinrun probe /bundle-worker.macho'
+worker_success=("space> $worker_command" '/bundle-worker.macho' 'Foundation worker and main met in notification callbacks' 'darwin: process exit 0')
+run_linked foundation-bundle-worker "$bundle_worker" "$worker_command\n$worker_command\n" "${foundation[@]}"
+sed -n '/^space> darwinrun probe /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${worker_success[@]}" "${worker_success[@]}" 'space> halt')
+refuse_bundle_worker() {
+  local label=$1; shift
+  run_linked "$label" "$bundle_worker" "$worker_command\n" "$@"
+  sed -n '/^space> darwinrun probe /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    "space> $worker_command" 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+}
+cp "$BUILD_DIR/foundation.bin" "$BUILD_DIR/foundation-without-fwp1.bin"
+dd if=/dev/zero of="$BUILD_DIR/foundation-without-fwp1.bin" bs=1 seek=988 count=4 conv=notrunc status=none
+cp "$BUILD_DIR/libobjc.bin" "$BUILD_DIR/libobjc-without-owr1.bin"
+dd if=/dev/zero of="$BUILD_DIR/libobjc-without-owr1.bin" bs=1 seek=$((0xfd0)) count=4 conv=notrunc status=none
+refuse_bundle_worker foundation-worker-unmarked "$libsystem" "23:$BUILD_DIR/foundation-without-fwp1.bin" "24:$BUILD_DIR/libobjc.bin"
+refuse_bundle_worker foundation-worker-no-owr1 "$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc-without-owr1.bin"
+refuse_bundle_worker foundation-worker-implicit-cf "${reader_records[@]}"
+if [[ -n ${EXPAT_DIR:-} ]]; then
+  refuse_bundle_worker foundation-worker-xml "$libsystem" "23:$BUILD_DIR/foundation-xml.bin" "24:$BUILD_DIR/libobjc.bin" "43:$BUILD_DIR/xml.bin"
+fi
+echo 'PASS: two plain Foundation worker rendezvous; missing FWP1, missing OWR1 and an unimported mapped CoreFoundation refuse entry'
+
 selector_input='darwinrun selector\n'
 selector_success=('space> darwinrun selector' 'executable method' 'bundled method' 'class and selector names: PASS' 'darwin: process exit 0')
 selector_expected=("${selector_success[@]}")

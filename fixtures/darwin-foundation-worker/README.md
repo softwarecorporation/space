@@ -1,4 +1,34 @@
-# Shared Foundation readers: what is safe, and what still blocks the worker
+# Foundation dispatch workers and shared readers
+
+## QEMU: the plain Foundation worker
+
+[bundle-worker.m](bundle-worker.m) submits a Block capturing the local
+`[NSBundle mainBundle]` to the global dispatch queue. The worker checks that
+its `currentThread` differs from `mainThread`, reads the captured bundle's
+`executablePath`, and posts that path as a notification name. Main posts it
+too. Both callers must enter their synchronous callbacks before either can
+return. The worker prints the path delivered in its callback, not the argument.
+The gate requires this transcript on each of two launches of the same image:
+
+```text
+space> darwinrun probe /bundle-worker.macho
+/bundle-worker.macho
+Foundation worker and main met in notification callbacks
+darwin: process exit 0
+```
+
+`FWP1` admits **only** the mapped graph of worker-capable libSystem (21),
+ordinary plain Foundation (23, `FEX2` with `FWP1`), and counted libobjc
+(24, feature bits `0x7fff` and observer ABI `OWR1`). Record 20 is the SDK
+client. The packager also generates executable-path metadata (25).
+The client has no CoreFoundation load command or bind. Clearing `FWP1`,
+clearing `OWR1`, or adding CoreFoundation (29) without importing it each
+refuses the same executable before entry. With Expat configured, the gate
+also checks the XML Foundation image with its parser (43): that graph has
+no `FWP1` admission. Refusal prints `darwin: unresolved symbol or unsupported
+fixup`, with no client output or process exit line.
+
+## Other SDK clients
 
 `main.macho` and `worker.macho` are macOS 10.12 SDK builds of [readers.m](readers.m).
 Both look up a key in an immutable dictionary. Comparing the key calls back
@@ -11,12 +41,11 @@ dictionary release the value, its `dealloc` must have run exactly once.
   callback to remove a key during iteration. It prints `Foundation: nested
   mutation` and exits 127 without performing the removal. Run this refusal
   control on Space only.
-* **Worker:** requests the global dispatch queue, checks `currentThread` vs.
+* **Dictionary worker:** requests the global dispatch queue, checks `currentThread` vs.
   `mainThread`, and rendezvous occurs *inside* both equality callbacks. This
   client must currently produce only `darwin: unresolved symbol or unsupported
-  fixup` before entry. It is a future positive gate, not evidence of a working
-  Foundation dispatch worker. Linkage includes libSystem, libobjc, Foundation,
-  and CoreFoundation (the SDK ordinal for `NSDictionary`).
+  fixup` before entry. Unlike `bundle-worker.macho`, its SDK ordinal for
+  `NSDictionary` requires CoreFoundation, outside the admitted graph.
 * **Observer retirement:** [retire.m](retire.m) unregisters itself during a
   selector callback, drops the last client reference, and posts again. The
   nested post must not deliver; `dealloc` must run exactly once, after the
@@ -42,13 +71,13 @@ dictionary release the value, its `dealloc` must have run exactly once.
   `Counted observer main/worker handoff: PASS` and exits 0. This Space-only
   ABI probe is not an application API or a Foundation worker test.
 
-`bash rebuild.sh /path/to/MacOSX10.12.sdk output-dir` verifies all five Mach-Os
-byte for byte with Clang/LLD 19. In QEMU package record 20 with libSystem (21),
-Foundation (23), libobjc (24) and CoreFoundation (29). For the XML variant
-use `foundation-xml.bin` for record 23 and add `43:xml.bin`. Test both: the
-worker must stay refused even with the newer images.
+`bash rebuild.sh /path/to/MacOSX10.12.sdk output-dir` verifies all six Mach-Os
+byte for byte with Clang/LLD 19 and checks the bundle worker's load commands.
+The dictionary and observer clients use CoreFoundation (29) in addition to
+libSystem, Foundation and libobjc. The XML variant uses `foundation-xml.bin`
+for record 23 with `43:xml.bin`.
 
-## Concurrent proof without changing loader admission
+## Host provider checks (not Space worker admission)
 
 On Linux x86_64 the following runs the actual flat Foundation images; the
 XML case also maps the actual XML2 Expat provider and its 256 KiB private
@@ -106,7 +135,7 @@ driver then forces two cold queries against the *same* document to allocate
 their text before either can publish. Both see the same two elements, both
 losing allocations are freed, and an attribute survives document release.
 
-## Why the whole image is still main-only
+## Provider state and concurrency limits
 
 | State | Status |
 | --- | --- |
@@ -120,11 +149,9 @@ losing allocations are freed, and an attribute survives document release.
 
 ### Remaining method-table audit
 
-`services/darwin-foundation.asm` declares 48 class/instance method lists
-(176 entries) in plain Foundation. XML adds five lists (16 entries), including
-private attribute and error classes. Counts exclude inherited libobjc methods;
-they are source coverage, **not** a count of concurrent tests. In addition to
-the families above:
+The following audit covers installed methods, not a count of concurrent tests.
+XML adds method lists for private attribute and error classes; its host tests
+do not establish guest worker admission. In addition to the families above:
 
 | Family | What the installed implementations do, and what remains |
 | --- | --- |
@@ -141,11 +168,11 @@ the families above:
 `0xfd4`. The 24 target records occupy the tail of the existing count page,
 after both autorelease-pool stacks. Losing the last owner, a retained load,
 and editing an observed ownership method are coordinated without running an
-IMP under the runtime writer lock. This is not general ARC weak-ivar support
-and is not a loader admission marker. The callback tests exercise normal
+IMP under the runtime writer lock. This is not general ARC weak-ivar support;
+`OWR1` alone does not admit a worker. The callback tests exercise normal
 returns; they do not establish cleanup after nonlocal exit from an IMP.
 
-No Foundation worker marker is emitted. Import-based class filtering would
-not establish safety: a worker could reach other installed methods by ordinary
-Objective-C lookup. CoreFoundation and other mapped providers still require
-their own independent proofs.
+The plain image's `FWP1` applies to the complete graph above, not a list of
+imported classes: a worker can reach other installed methods by ordinary
+Objective-C lookup. The notification rendezvous does not prove arbitrary
+guest callbacks safe, or extend admission to CoreFoundation, XML or AppKit.

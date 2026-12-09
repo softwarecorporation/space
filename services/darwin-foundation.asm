@@ -197,6 +197,7 @@ db 'XFD2'                        ; attribute-aware XML2 parser required
 %else
 db 'FEX2'
 dd extra_exports-$$, (extra_exports_end-extra_exports)/8
+db 'FWP1'                        ; plain Foundation, counted two-context ABI
 %endif
 times 0x3e0-($-$$) db 0         ; retain the following Foundation header layout
 ; Primary names, all targets and the name-bound NSInsetRect thunk stay in page one.

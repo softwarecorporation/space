@@ -806,8 +806,8 @@ through a shared pipe. A fresh task borrows descriptors 0, 1 and 2. No handle
 is inherited by a child: Space refuses `launch`, and does not implement
 `waitUntilExit`, an exit status, or a working-directory override.
 
-Lookup 88 resolves `NSThread` at Foundation ordinal 2. Foundation activations
-still admit only main. The [SDK thread client](../fixtures/darwin-thread/)
+Lookup 88 resolves `NSThread` at Foundation ordinal 2. On main, the
+[SDK thread client](../fixtures/darwin-thread/)
 gets the same object from `mainThread` and `currentThread`. Two unstarted
 threads each have a separate mutable dictionary and report `NO` for
 `isMainThread`. The same executable passed on macOS. Space refuses
@@ -1010,10 +1010,17 @@ own errno and floating-point state. The [SDK worker client](../fixtures/darwin-d
 waits without making a syscall, receives the result on its original main
 stack, and exits. No new Space capability or global input access is granted.
 
+Plain Foundation also runs on that worker when its only mapped libraries
+are libSystem, libobjc and Foundation. The [SDK client](../fixtures/darwin-foundation-worker/)
+posts a notification from main and another from the worker. Both callbacks
+must enter before either returns. They check their `NSThread` identities and
+the same captured main bundle's path. This does not admit XML Foundation,
+CoreFoundation, AppKit or additional providers alongside plain Foundation.
+
 A [bundled framework](../fixtures/darwin-bundle-import/) can submit the work
 and queue a completion on main under the same rule. Verified Spectacle 1.2
 still stops before entry: Sparkle requests `_dispatch_get_global_queue` in an
-activation with 20 mapped providers. Six lack a worker ABI: Foundation,
+activation with 20 mapped providers. Six remain outside the tested graph: XML Foundation,
 AppKit, CoreFoundation, QuartzCore, Security and WebKit. Both images still
 bind against their original dependency ordinals.
 

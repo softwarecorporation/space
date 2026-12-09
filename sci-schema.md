@@ -218,6 +218,12 @@ the extra directory to address the entire contiguous **file**, not guest virtual
 memory. The loader and packager check the `_OBJC_METACLASS_$_` prefix, a
 nonempty class name terminated within 256 bytes, and room for an aligned
 40-byte target in the header. Primary names still address the header only.
+In plain Foundation, `FWP1` at offset 988 requires `FEX2` and `FND3`. It
+allows binding the global dispatch queue only when the mapped libraries are
+libSystem (`GCD2`), Foundation and libobjc (feature bits 0–14 and `OWR1`).
+An implicitly mapped library also counts. Older plain images lack `FWP1`;
+XML images use this field for their parser dependency instead. Neither opts in.
+
 AppKit (27) keeps its export table and exported classes at `0x50004000`.
 `AKT2` at header offset 4060 selects a split image: the u32 at 4056 must equal
 the complete 2–16 page record length. Without the marker, only the historical

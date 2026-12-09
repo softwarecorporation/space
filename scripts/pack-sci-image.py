@@ -385,6 +385,8 @@ for spec in args.specs:
             if len(blob) != required or (marker == b'FND3' and required < 8192):
                 raise SystemExit(f"wrong Foundation image size: {source}")
             tag = blob[0x3d0:0x3d4]
+            if foundation_xml == b'FWP1' and tag != b'FEX2':
+                raise SystemExit(f"invalid plain Foundation worker layout: {source}")
             if tag.startswith(b'FEX'):
                 primary, = struct.unpack_from('<I', blob, 12)
                 offset, extra = struct.unpack_from('<II', blob, 0x3d4)
