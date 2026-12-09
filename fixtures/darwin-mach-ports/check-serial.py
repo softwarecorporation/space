@@ -37,8 +37,8 @@ try:
             reply = until(b'space> ', log)
             expected = re.escape(command) + b'\n'
             if launch:
-                expected += b"previous launch's task, host and reply denied\n"
-            match = re.fullmatch(expected + rb'rights ([0-9a-f]{8} [0-9a-f]{8} [0-9a-f]{8})\ndarwin: process exit 0\nspace> ', reply)
+                expected += b"previous launch's task, host, reply and thread denied\n"
+            match = re.fullmatch(expected + rb'rights ([0-9a-f]{8}(?: [0-9a-f]{8}){3})\ndarwin: process exit 0\nspace> ', reply)
             if not match:
                 raise AssertionError(reply)
             args = b' ' + match[1]

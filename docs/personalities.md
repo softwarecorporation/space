@@ -2008,14 +2008,19 @@ entry returns, even though `darwinrun` reuses the underlying domain.
   reference to the same name on repeated acquisition. `pid_for_task` with the
   task right copies out this launch's BSD PID; another name returns failure and
   writes −1. Space refuses an invalid output mapping with `KERN_INVALID_ADDRESS`.
+* `thread_self_trap` (27) takes a send reference for the main execution context
+  inside the active domain. The native dispatch worker gets `MACH_PORT_NULL`,
+  not the main thread's name. The last drop retires the name; another call on
+  main acquires a fresh name. No thread-control operations are exposed.
 * `mach_reply_port` allocates up to four distinct receive rights. Legacy
   `mach_msg_trap` supports combined inline send/receive only. A host page-size
-  request (MIG 202) reports the linked mapper's page size. Task RPC 3206 drops
-  a send reference; the final drop invalidates that name. Both require a live
+  request (MIG 202) reports the linked mapper's page size. Task RPC 3201 queries
+  the right type in that task's namespace; 3206 drops a send reference. The
+  final drop invalidates that name. These requests require a live
   receive right and check guest mappings before writing an SDK-format reply.
 * These rights give no access to host control, other tasks, the fixture's echo
   channel, or a service registry. No general message queue, transfer of port
-  rights, bootstrap port, thread port or per-thread MIG cache is implemented.
+  rights, bootstrap port, worker thread port or per-thread MIG cache is implemented.
 
 The [SDK-compiled client](../fixtures/darwin-mach-ports/client.c) consumes the
 rights and passes its still-live names to the next launch to test revocation.

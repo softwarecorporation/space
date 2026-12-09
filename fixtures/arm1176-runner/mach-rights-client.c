@@ -14,6 +14,8 @@ struct imports {
     __typeof__(&pid_for_task) pid;
     __typeof__(&_host_page_size) rpc_page;
     __typeof__(&mach_port_deallocate) drop;
+    __typeof__(&mach_thread_self) thread, thread_trap;
+    __typeof__(&mach_port_type) type;
 };
 
 int check(struct imports *api, unsigned *data, unsigned argc, char **argv) {
@@ -21,6 +23,17 @@ int check(struct imports *api, unsigned *data, unsigned argc, char **argv) {
     if (!task || !host || !reply || task != api->self() || host != api->host_trap() || reply != api->cached()) return 41;
     int pid = -1, bad = 0;
     if (api->pid(task,&pid) || pid <= 0 || api->pid(host,&bad) != KERN_FAILURE || bad != -1) return 42;
+    mach_port_t thread = api->thread();
+    mach_port_type_t type = 0;
+    if (!thread || thread == task || thread == host || thread == reply || thread != api->thread_trap()) return 51;
+    if (api->pid(thread,&bad) != KERN_FAILURE || bad != -1 || api->type(task,thread,&type) || type != MACH_PORT_TYPE_SEND) return 52;
+    if (api->type(task,reply,&type) || type != MACH_PORT_TYPE_RECEIVE || api->type(thread,task,&type) != MIG_BAD_ID) return 53;
+    if (api->drop(task,thread) || api->type(task,thread,&type) || type != MACH_PORT_TYPE_SEND || api->drop(task,thread)) return 54;
+    if (api->type(task,thread,&type) != KERN_INVALID_NAME || type != MACH_PORT_TYPE_SEND || api->drop(task,thread) != KERN_INVALID_NAME) return 55;
+    mach_port_t fresh = api->thread();
+    if (!fresh || fresh == thread || api->type(task,fresh,&type) || type != MACH_PORT_TYPE_SEND) return 56;
+    if (api->type(task,MACH_PORT_DEAD,&type) || type != MACH_PORT_TYPE_DEAD_NAME || api->type(task,MACH_PORT_NULL,&type) != KERN_INVALID_NAME) return 57;
+    if (argc > 1 && argv[1][0] == 't') api->type(task,fresh,(mach_port_type_t *)api->type);
     if (argc > 1 && argv[1][0] == 'p') api->pid(task,(int *)api->pid);
     if (argc > 1 && argv[1][0] == 'r') api->rpc_page(host,(vm_size_t *)api->rpc_page);
     data[0] = 1234; data[1] = data[2] = 5678;

@@ -226,6 +226,7 @@ static const struct arm_export exports[] = {
     {libsystem, "_vm_page_shift", 0x185008, rd|wr, 4, &page_geometry[2]},
     {libsystem, "_mach_task_self_", ARM_MACH_TASK, rd|wr, 4, NULL},
     MACH("_task_self_trap",task), MACH("_host_self_trap",host), MACH("_mach_host_self",host),
+    MACH("_thread_self_trap",thread), MACH("_mach_thread_self",thread), MACH("_mach_port_type",type),
     MACH("_mach_reply_port",reply), MACH("_mig_get_reply_port",cached_reply),
     MACH("_pid_for_task",pid), MACH("__host_page_size",page), MACH("_mach_port_deallocate",drop),
     LIVE("___keymgr_dwarf2_register_sections",register),
@@ -243,7 +244,9 @@ extern long linked_mach_message(void *,long,long,long,long,long,long);
 
 static uint32_t self_right(unsigned trap) {
     long rc = linked_call(0x1000000 + trap,0,NULL);
-    if (rc < 0 || rc >= UINT32_MAX) { puts("ARM linked Mach traps unavailable"); exit(2); }
+    // The linked personality issues names above 0x10000. Older kernels can
+    // return a positive Mach error (e.g. 46 for an unknown trap), not a name.
+    if ((rc != 0 && rc <= 0x10000) || rc >= UINT32_MAX) { puts("ARM linked Mach traps unavailable"); exit(2); }
     return rc;
 }
 
@@ -259,8 +262,9 @@ static uint32_t mach_rpc(const uint32_t *r) {
     else if (size == 36) memcpy(msg,span(r[0],36,rd),36);
     else return 0x10000002;
     if (msg[0] != 0x1513 || msg[4]) return 0x1000000f;
-    if (msg[5] != (size == 24 ? 202u : 3206u)) return 0x10000002;
-    unsigned bytes = size == 24 ? 48 : 44;
+    unsigned id = msg[5];
+    if (size == 24 ? id != 202 : (id != 3201 && id != 3206)) return 0x10000002;
+    unsigned bytes = id == 3206 ? 44 : 48;
     if (r[3] < bytes) return 0x10004004;
     void *out = span(r[0],bytes,wr);
     long rc = linked_mach_message(msg,3,size,sizeof msg,r[4],0,0);
@@ -269,7 +273,7 @@ static uint32_t mach_rpc(const uint32_t *r) {
     if (msg[1] == 44 && bytes == 48 && msg[5] == 302 && msg[10] == 0) {
         msg[1] = 40;
         msg[10] = msg[11]; msg[11] = msg[12];
-    } else if (msg[1] != 36) return 0x10004008;
+    } else if (msg[1] != 36 && !(id == 3201 && msg[5] == 3301 && msg[1] == 40)) return 0x10004008;
     memcpy(out,msg,msg[1]+8);
     return 0;
 }
@@ -458,6 +462,7 @@ static int linked_svc(uint32_t pc) {
         cpu.r[0] = rc < 0 ? errno : rc;
         saved = rc < 0 ? saved | ARM_CPSR_C : saved & ~ARM_CPSR_C;
     } else if ((pc == VA_mach_task+4 && trap == 28) || (pc == VA_mach_host+4 && trap == 29) ||
+        (pc == VA_mach_thread+4 && trap == 27) ||
         (pc == VA_mach_reply+4 && trap == 26)) cpu.r[0] = self_right(trap);
     else if (pc == VA_mach_pid+4 && trap == 46) {
         int pid = -1;

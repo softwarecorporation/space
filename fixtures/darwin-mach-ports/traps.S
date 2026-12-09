@@ -10,6 +10,7 @@ _\name:
     negl %eax
 1:  ret
 .endm
+trap mach_thread_self, 27
 trap task_self_trap, 28
 trap host_self_trap, 29
 trap mach_reply_port, 26

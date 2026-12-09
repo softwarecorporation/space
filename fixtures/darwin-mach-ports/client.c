@@ -43,10 +43,10 @@ static int drop(Message *m, mach_port_t task, mach_port_t r, mach_port_t name) {
     return m->page.RetCode;
 }
 
-static void report(mach_port_t task, mach_port_t host, mach_port_t reply) {
-    char line[] = "rights 00000000 00000000 00000000";
-    unsigned names[] = {task, host, reply};
-    for (int j = 0; j < 3; ++j)
+static void report(mach_port_t task, mach_port_t host, mach_port_t reply, mach_port_t thread) {
+    char line[] = "rights 00000000 00000000 00000000 00000000";
+    unsigned names[] = {task, host, reply, thread};
+    for (int j = 0; j < 4; ++j)
         for (int i = 7; i >= 0; --i, names[j] >>= 4)
             line[7 + 9*j + i] = "0123456789abcdef"[names[j] & 15];
     puts(line);
@@ -83,13 +83,19 @@ int main(int argc, char **argv) {
         rpc(&m, 202, host, r[0], r[0], 0, sizeof m) != MACH_SEND_INVALID_DEST) return 13;
     mach_port_t fresh = host_self_trap();
     if (fresh == host || !page(&m, fresh, r[0])) return 14;
-    if (argc == 4) {
+    mach_port_t thread = mach_thread_self();
+    if (!thread || thread == task || thread == fresh || thread == r[0] || mach_thread_self() != thread ||
+        drop(&m, task, r[0], thread) || pid_for_task(thread, &pid) != KERN_FAILURE || pid != -1 ||
+        rpc(&m, 202, fresh, thread, thread, 0, sizeof m) != MACH_SEND_INVALID_REPLY) return 19;
+    if (argc == 5) {
         mach_port_t oldTask = strtoull(argv[1], 0, 16), oldHost = strtoull(argv[2], 0, 16), oldReply = strtoull(argv[3], 0, 16);
         if (!oldTask || !oldHost || !oldReply || pid_for_task(oldTask, &pid) != KERN_FAILURE || pid != -1 ||
             rpc(&m, 202, oldHost, r[0], r[0], 0, sizeof m) != MACH_SEND_INVALID_DEST ||
             rpc(&m, 202, fresh, oldReply, oldReply, 0, sizeof m) != MACH_SEND_INVALID_REPLY) return 15;
-        puts("previous launch's task, host and reply denied");
+        mach_port_t oldThread = strtoull(argv[4], 0, 16);
+        if (!oldThread || oldThread == thread || drop(&m, task, r[0], oldThread) != KERN_INVALID_NAME) return 20;
+        puts("previous launch's task, host, reply and thread denied");
     } else if (argc != 1) return 16;
-    report(task, fresh, r[0]);
+    report(task, fresh, r[0], thread);
     return 0;
 }

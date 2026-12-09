@@ -12,6 +12,7 @@ mach_\name:
 trap task,28
 trap host,29
 trap reply,26
+trap thread,27
 trap pid,46
 
 .global mach_cached_reply

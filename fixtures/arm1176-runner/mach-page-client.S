@@ -3,7 +3,7 @@
 .text
 #include "macho-macros.inc"
 #ifdef PORT_CLIENT
-.set count,14
+.set count,17
 #elif defined(REQUIRE_MACH_INIT)
 .set count,6
 #else
@@ -67,13 +67,16 @@ undef cached
 undef pid
 undef rpc_page
 undef drop
+undef thread
+undef thread_trap
+undef right_type
 #endif
 #ifdef REQUIRE_MACH_INIT
 undef init
 #endif
 indirect: .long 0,1,2,3,4
 #ifdef PORT_CLIENT
-.long 5,6,7,8,9,10,11,12,13
+.long 5,6,7,8,9,10,11,12,13,14,15,16
 #endif
 #ifdef REQUIRE_MACH_INIT
 .long 5
@@ -94,6 +97,9 @@ cached: .asciz "_mig_get_reply_port"
 pid: .asciz "_pid_for_task"
 rpc_page: .asciz "__host_page_size"
 drop: .asciz "_mach_port_deallocate"
+thread: .asciz "_mach_thread_self"
+thread_trap: .asciz "_thread_self_trap"
+right_type: .asciz "_mach_port_type"
 #endif
 #ifdef REQUIRE_MACH_INIT
 init: .asciz "_mach_init_routine"
