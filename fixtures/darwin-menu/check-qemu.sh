@@ -28,7 +28,10 @@ model = ['menu: ownership and action PASS', exit0]
 quit = ['menu: UID 14, source index 32 of 33, item UID 142, target UID 2', 'Spectacle Status Item',
         'Quit Spectacle', 'terminate:', 'menu: will terminate', exit0]
 cases = [('model', model), ('duplicate', [refused]), ('range', [refused]),
-         ('delegate', [refused]),
+         ('delegate', ['menu: will terminate', exit0]),
+         ('delegate-later', ['menu: delegate requested later', refused]),
+         ('delegate-sync', ['menu: cancellation returned without notification', 'menu: delegate approved',
+                            'menu: observer and delegate each received will terminate', exit0]),
          (path + ' absentOutlet', ['darwin: process exit 8']), (path + ' statusItemMenu', quit),
          ('launch', [refused]), (path + ' statusItemMenu', quit), ('model', model)]
 if sys.argv[2] == 'state':

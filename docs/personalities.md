@@ -1274,6 +1274,13 @@ guest process. Neither client runs Spectacle's delegate, presents its dialog
 to the compositor, or receives a click from the seat. AppKit startup still
 refuses the full archive rather than installing a partially connected graph.
 
+On main, `-[NSApplication terminate:]` asks the current delegate's optional
+`applicationShouldTerminate:` method before posting a termination notification.
+A cancellation returns to the caller and permits another Quit request. With
+approval, or no policy method, AppKit posts `NSApplicationWillTerminateNotification`
+with the application as sender and then exits. A delegate can receive this
+notification via `applicationWillTerminate:`. Deferred replies remain unsupported.
+
 The [outlet](../fixtures/darwin-nib-binding/) and [delegate](../fixtures/darwin-framework-delegates/)
 SDK clients preflight the complete 54-object, 51-link release plan. Its
 owner-parented `NSFontManager` has no connectors. The class resolves; the

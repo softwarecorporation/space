@@ -31,6 +31,29 @@ guest exits. Asking `NSApplicationMain` to launch the same full archive
 instead still exits 127. No windows, unbound delegate objects, other 32 menu
 items, accessibility actions, or startup outlets are silently instantiated.
 
+**Synchronous Quit.** Three programmatic launches use the shared application
+and an independent notification-center observer:
+
+- `delegate`: a delegate with neither shutdown hook does not veto Quit. The
+  observer receives the will-terminate notification once, followed by exit 0.
+- `delegate-sync`: `applicationShouldTerminate:` receives `NSApp`, not the
+  menu item passed to `terminate:`. It first returns `NSTerminateCancel`;
+  control returns to the caller without a notification. On the second request
+  it returns `NSTerminateNow`. The delegate's `applicationWillTerminate:` and
+  the independent observer each receive `NSApplicationWillTerminateNotification`
+  exactly once with `NSApp` as its object, then the guest exits 0. Nested
+  `terminate:` calls during the decision and will-terminate callback must
+  return without restarting shutdown. The check does not require a particular
+  delivery order between delegate and observer.
+- `delegate-later`: the same delegate explicitly returns `NSTerminateLater`.
+  The guest must exit 127 without notifying either recipient. Deferred replies
+  (`replyToApplicationShouldTerminate:`) are not implemented by this slice.
+
+The x86_64 macOS 10.12 SDK declares `NSApplicationTerminateReply` as an
+`NSUInteger` enum (Cancel = 0, Now = 1, Later = 2), not `BOOL`. The compiled
+delegate method encodings are `Q24@0:8@16` for `applicationShouldTerminate:`
+and `v24@0:8@16` for `applicationWillTerminate:`.
+
 **Object ownership.** A detached menu supports up to 64 ordered items. It
 retains each member and clears the non-owning item-to-menu link on removal or
 teardown. An item copies its title and key equivalent and does not own its
@@ -64,5 +87,5 @@ unmodified release needs selector lookup in the selected provider as well as
 the submenu behavior; a pointer into the nib is not a registered selector.
 The one-command projection separately exercises
 the real File's Owner `terminate:` action; it refuses ambiguous, disabled,
-separator, submenu and incompatible-target rows. Neither program claims full
-nib startup or termination negotiation with a delegate.
+separator, submenu and incompatible-target rows. It does not run the release
+application's delegate or implement full nib startup.

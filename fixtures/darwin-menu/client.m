@@ -16,6 +16,18 @@
 @end
 static NSMenuItem *expected;
 static unsigned calls;
+static unsigned decisions, observerNotices, delegateNotices;
+static BOOL deferQuit;
+
+static void checkNotice(NSNotification *notice) {
+    if (!notice || notice.object != NSApp || strcmp(notice.name.UTF8String, NSApplicationWillTerminateNotification.UTF8String)) exit(22);
+}
+
+/* Neither callback's position in the notification delivery order is required. */
+static void reportNotices(void) {
+    if (observerNotices && delegateNotices) puts("menu: observer and delegate each received will terminate");
+}
+
 @implementation MenuProbe
 - (void)chosen:(id)sender {
     if (sender != expected || [expected target] != self || ![expected menu]) exit(21);
@@ -24,8 +36,34 @@ static unsigned calls;
     ++calls;
 }
 - (void)willQuit:(NSNotification *)notice {
-    if ([notice object] != NSApp || strcmp(notice.name.UTF8String, NSApplicationWillTerminateNotification.UTF8String)) exit(22);
-    puts("menu: will terminate");
+    checkNotice(notice);
+    if (++observerNotices != 1 || deferQuit) exit(24);
+    if (!decisions) puts("menu: will terminate");
+    else reportNotices();
+}
+@end
+
+@interface QuitDelegate : NSObject <NSApplicationDelegate> @end
+@implementation QuitDelegate
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
+    if (sender != NSApp || ++decisions > 2 || delegateNotices || observerNotices) exit(25);
+    if (deferQuit) {
+        puts("menu: delegate requested later");
+        return NSTerminateLater;
+    }
+    if (decisions == 1) {
+        [sender terminate:self];
+        if (decisions != 1) exit(26);
+        return NSTerminateCancel;
+    }
+    puts("menu: delegate approved");
+    return NSTerminateNow;
+}
+- (void)applicationWillTerminate:(NSNotification *)notice {
+    checkNotice(notice);
+    if (decisions != 2 || deferQuit || ++delegateNotices != 1) exit(27);
+    [NSApp terminate:self];
+    reportNotices();
 }
 @end
 
@@ -40,10 +78,22 @@ static int model(const char *mode) {
     [one addItem:b]; [one addItem:a];
     if (!strcmp(mode, "duplicate")) { [two addItem:a]; return 99; }
     if (!strcmp(mode, "range")) { [one performActionForItemAtIndex:-1]; return 99; }
-    if (!strcmp(mode, "delegate")) {
+    if (!strcmp(mode, "delegate") || !strcmp(mode, "delegate-sync") || !strcmp(mode, "delegate-later")) {
         NSApplication *app = [NSApplication sharedApplication];
-        [app setDelegate:(id<NSApplicationDelegate>)probe];
-        [app terminate:a]; /* no policy negotiation with this delegate is implemented */
+        [[NSNotificationCenter defaultCenter] addObserver:probe selector:@selector(willQuit:)
+                                                     name:NSApplicationWillTerminateNotification object:app];
+        if (!strcmp(mode, "delegate")) {
+            [app setDelegate:(id<NSApplicationDelegate>)probe]; /* no shutdown hooks */
+        } else {
+            deferQuit = !strcmp(mode, "delegate-later");
+            [app setDelegate:[QuitDelegate new]];
+            if (!deferQuit) {
+                [app terminate:a];
+                if (decisions != 1 || delegateNotices || observerNotices) return 28;
+                puts("menu: cancellation returned without notification");
+            }
+        }
+        [app terminate:a];
         return 99;
     }
     if (one.numberOfItems != 2 || [one itemAtIndex:1] != a || a.menu != one ||

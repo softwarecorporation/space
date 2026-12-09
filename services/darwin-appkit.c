@@ -947,19 +947,32 @@ void app_terminate(const void *app, const char *cmd, const void *sender)
 {
     extern __attribute__((visibility("hidden"))) const char terminate_string[];
     (void)cmd; (void)sender;
-    /* Process teardown closes the display loan. Do not bypass a delegate's shutdown policy. */
-    if (app != (const void *)0x50005000 || appkit_send(app, "delegate") ||
+    /* Process teardown closes the display loan. Consult shutdown policy on main. */
+    if (app != (const void *)0x50005000 ||
         (*(const uint32_t *)0x4ffffff8 & 5) != 5 || (*(const uint32_t *)0x50003ffc & 130) != 130 ||
         libsystem_context() != 0) appkit_unsupported();
     struct darwin_launch_slot *termination = darwin_launch_slot(app_class, NULL);
     if (!termination) appkit_unsupported();
-    if (termination->value) return; /* An observer may request termination again. */
+    if (termination->value) return; /* The delegate or an observer may request Quit again. */
     termination->value = app;
+    const void *delegate = appkit_send(app, "delegate");
+    const char *policy = "applicationShouldTerminate:";
+    const char *types = action_types(delegate, policy);
+    if (types) {
+        if (!same_type(types, "Q24@0:8@16") && !same_type(types, "Q@:@")) appkit_unsupported();
+        uintptr_t (*ask)(const void *, const char *, const void *) = (void *)appkit_send;
+        uintptr_t reply = ask(delegate, policy, app);
+        if (reply == 0) { termination->value = NULL; return; } /* NSTerminateCancel */
+        if (reply != 1) appkit_unsupported(); /* No deferred reply loop yet. */
+    }
     const void *cls = provider_lookup((const char *)0x50002000,
         "_OBJC_CLASS_$_NSNotificationCenter", sizeof "_OBJC_CLASS_$_NSNotificationCenter");
     const void *center = appkit_send(cls, "defaultCenter");
     void (*finish)(int) = LIBC(exit);
     if (!center || !finish) appkit_unsupported();
+    delegate = appkit_send(app, "delegate"); /* The policy callback can replace it. */
+    if (action_types(delegate, "applicationWillTerminate:"))
+        appkit_send(center, "addObserver:selector:name:object:", delegate, "applicationWillTerminate:", terminate_string, app);
     appkit_send(center, "postNotificationName:object:", terminate_string, app);
     finish(0);
     appkit_unsupported();
