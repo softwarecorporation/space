@@ -1790,6 +1790,11 @@ sed -n '/^space> darwinrun axvalue$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(p
   'space> darwinrun axvalue untrusted' 'AXValue: PASS' 'darwin: process exit 0' 'space> halt')
 echo 'PASS: AX values and application references preserve identity and lifetime without accessibility authority'
 
+run_linked ax-attributes "$SPACE_DIR/fixtures/darwin-ax-attributes/attributes.macho" \
+  'darwinrun ax\ndarwinrun ax\n' "${foundation[@]}" "28:$BUILD_DIR/applicationservices.bin" "29:$BUILD_DIR/corefoundation.bin"
+ax_ok=('space> darwinrun ax' 'AX attribute access denied: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun ax$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${ax_ok[@]}" "${ax_ok[@]}" 'space> halt')
+
 axworker="${axvalue%/*}/worker.macho"
 cp "$BUILD_DIR/applicationservices.bin" "$BUILD_DIR/ax-main-only.bin"
 dd if=/dev/zero of="$BUILD_DIR/ax-main-only.bin" bs=1 seek=4092 count=4 conv=notrunc status=none

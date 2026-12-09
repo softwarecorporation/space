@@ -3,14 +3,16 @@
 bits 64
 org 0x50006000
 default rel
+%include "darwin-objc-root-layout.inc"
 db 'SPDYLIB1'
-dd 0, 8
+dd 0, 10
 dd create_name-$$, create-$$, type_id_name-$$, type_id-$$
 dd type_name-$$, ax_slot_type-$$, get_name-$$, get_value-$$
 dd element_create_name-$$, element_create-$$, element_type_name-$$, element_type-$$
 dd element_pid_name-$$, element_pid-$$, trusted_name-$$, trusted-$$
+dd attribute_copy_name-$$, attribute_copy-$$, attribute_set_name-$$, attribute_set-$$
 create_name:  db '_AXValueCreate',0
-type_id_name: db '_AXValueGetTypeID',0
+times 0x71-($-$$) db 0
 type_name:    db '_AXValueGetType',0
 get_name:     db '_AXValueGetValue',0
 element_create_name: db '_AXUIElementCreateApplication',0
@@ -148,6 +150,74 @@ reserve_slot:
     mov dword [rax+AX_REFS],-1
 .unlock:
     mov dword [abs AX_PAGE+4],0
+    ret
+
+type_id_name: db '_AXValueGetTypeID',0
+attribute_copy_name: db '_AXUIElementCopyAttributeValue',0
+attribute_set_name: db '_AXUIElementSetAttributeValue',0
+length_sel: db 'length',0
+
+attribute_copy:
+    mov ecx,1
+    jmp attribute_request
+attribute_set:
+    xor ecx,ecx
+attribute_request:
+    test rdi,rdi
+    jz element_pid.bad_argument
+    test rsi,rsi
+    jz element_pid.bad_argument
+    test rdx,rdx
+    jz element_pid.bad_argument
+    test ecx,ecx
+    jz .attribute
+    mov qword [rdx],0            ; nonnull checks precede the Copy out-store
+.attribute:
+    ; HIServices accepts at most 1024 UTF-16 units (not UTF-8 bytes).
+    mov rax,[rsi]
+    cmp rax,0x500d0668           ; CoreFoundation's compiler literal class
+    jne .not_literal
+    cmp qword [rsi+24],1024
+    ja element_pid.bad_argument
+    jmp .element
+.not_literal:
+    cmp rax,DARWIN_STRING_CLASS
+    je .foundation_string
+    ; An owned CF ASCII string is a live slot with its isa at +16.
+    lea rcx,[rsi-AX_PAGE-AX_DATA]
+    cmp rcx,4096
+    jae element_pid.bad_argument
+    test cl,AX_SLOT_SIZE-1
+    jnz element_pid.bad_argument
+    cmp dword [rsi-AX_DATA+AX_REFS],0
+    jle element_pid.bad_argument
+    cmp dword [rsi-AX_DATA+AX_TYPE],0x53545231
+    jne element_pid.bad_argument
+    cmp dword [rsi-AX_DATA+CF_DATA_LEN],1024
+    ja element_pid.bad_argument
+    jmp .element
+.foundation_string:
+    mov eax,[abs 0x4ffffff8]     ; Only call through mapped Foundation + libobjc.
+    and eax,12
+    cmp eax,12
+    jne element_pid.bad_argument
+    push rdi
+    mov rdi,rsi
+    lea rsi,[length_sel]
+    mov eax,0x50003ff0           ; guest objc_msgSend
+    call rax
+    pop rdi
+    cmp rax,1024
+    ja element_pid.bad_argument
+.element:
+    call cf_slot_tag
+    cmp eax,AX_ELEMENT_ID
+    jne element_pid.invalid
+    cmp dword [rdi+AX_DATA],0
+    jle element_pid.invalid
+    ; No Darwin activation has an AX messaging grant. Do not resolve a pid,
+    ; fetch window state, or send the caller's value to another process.
+    mov eax,-25211               ; kAXErrorAPIDisabled
     ret
 
 times 4092-($-$$) db 0

@@ -493,7 +493,9 @@ access to another app's windows. `AXUIElementCreateApplication` creates an
 opaque guest reference whose pid and CF type can be queried without contacting
 the target process. `AXIsProcessTrustedWithOptions(NULL)` returns false:
 linked Darwin activations receive no accessibility client grant. Options that
-could request a system prompt remain unsupported.
+could request a system prompt remain unsupported. After local validation,
+attribute reads and writes return `kAXErrorAPIDisabled` even for the caller's
+own pid. Neither operation inspects or changes a window.
 
 The [CFData client](../fixtures/darwin-cfdata/README.md) retains copied bytes
 while reusing other slots. Up to 32 bytes fit inline. Larger copies use the
