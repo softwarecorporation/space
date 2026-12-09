@@ -283,11 +283,12 @@ const void *string_from_utf8(const void *cls, const void *sel, const char *bytes
 
 static uint16_t high_surrogate(uint32_t c) { return 0xd800 + ((c - 0x10000) >> 10); }
 static uint16_t low_surrogate(uint32_t c) { return 0xdc00 + (c & 0x3ff); }
+extern __attribute__((visibility("hidden"))) const char sized_string_class[];
 
 uint16_t string_unit(const struct name_string *s, const void *sel, size_t index)
 {
     (void)sel;
-    if (s->isa != string_class) foundation_unsupported(); /* CF overrides this method */
+    if (s->isa != string_class && s->isa != sized_string_class) foundation_unsupported(); /* CF overrides this method */
     size_t n;
     const char *bytes = utf8(s, &n);
     for (size_t i = 0; i < n;) {
@@ -1004,6 +1005,19 @@ struct fast_enumeration_state {
     const unsigned long *mutations;
     unsigned long extra[5];
 };
+
+size_t owned_array_batch(struct owned_array *a, const void *sel, struct fast_enumeration_state *state,
+                         const void **objects, size_t capacity)
+{
+    (void)sel; (void)objects;
+    if (!state || state->state >= a->count) return 0;
+    size_t n = a->count - state->state;
+    if (n > capacity) n = capacity;
+    state->items = a->objects + state->state;
+    state->mutations = &a->count;
+    state->state += n;
+    return n;
+}
 
 size_t array_next_batch(struct array_enumerator *e, const void *sel, struct fast_enumeration_state *state,
                         const void **objects, size_t capacity)
@@ -2232,6 +2246,11 @@ void foundation_assert_method(void *self, void *cmd, void *method, void *object,
     va_end(args);
     foundation_unsupported();
 }
+
+/* This freestanding adapter shares the fixed RX reservation with XML. */
+#pragma clang attribute push(__attribute__((minsize)), apply_to=function)
+#include "darwin-foundation-json.inc"
+#pragma clang attribute pop
 
 #ifdef SPACE_FOUNDATION_XML
 #include "darwin-xml/tree.h"

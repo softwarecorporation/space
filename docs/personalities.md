@@ -1556,8 +1556,13 @@ The [graphics-context SDK client](../fixtures/darwin-graphics-context/) paints
 clipped rectangles on the window that holds the modal loan. During painting,
 AppKit selects that window's context; on return it restores the previous
 selection. Closing the window ends the context's access to the loan. The
-signed Spectacle executable binds `NSGraphicsContext` at lookup 343 and stops
-at Foundation's `NSJSONSerialization` at 344, before entry.
+signed Spectacle executable binds `NSGraphicsContext` at lookup 343.
+
+The [Foundation JSON client](../fixtures/darwin-json/) parses shortcut-shaped
+arrays and dictionaries and writes compact or pretty JSON. The same x86_64
+client checks values, escaped strings and error reporting on macOS and Space.
+The signed executable now binds `NSJSONSerialization` at lookup 344. Its next
+missing import is `NSKeyedArchiver` at 345, before application entry.
 
 [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
 is a dynamically linked ARMv6 executable. With the packaged ARM1176 translator,

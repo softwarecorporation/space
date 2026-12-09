@@ -734,6 +734,17 @@ echo 'PASS: one Mach-O, standalone and renamed bundle paths; dyld API and apple 
 
 client="$SPACE_DIR/fixtures/darwin-main-bundle/main-bundle.macho"
 foundation=("$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc.bin")
+check_foundation_json() {
+  local label=$1 input='' mode
+  shift
+  local -a modes=(authored roundtrip encodings numbers malformed space-limits)
+  for mode in "${modes[@]}"; do input+="darwinrun json $mode\\n"; done
+  run_linked "$label" "$SPACE_DIR/fixtures/darwin-json/client.macho" "$input" "$@"
+  sed -n '/^space> darwinrun json authored$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+    for mode in "${modes[@]}"; do printf '%s\n' "space> darwinrun json $mode" 'Foundation JSON: PASS' 'darwin: process exit 0'; done
+    echo 'space> halt')
+}
+check_foundation_json json "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 array_client="$SPACE_DIR/fixtures/darwin-array-class/array-class.macho"
 run_linked array-class "$array_client" 'darwinrun array\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 grep -A1 -xF 'CoreFoundation NSArray: PASS' "$SERIAL_LOG" | cmp - <(printf 'CoreFoundation NSArray: PASS\ndarwin: process exit 0\n')
@@ -1444,6 +1455,7 @@ fi
 if [[ -n ${EXPAT_DIR:-} ]]; then
   xml_fixture="$SPACE_DIR/fixtures/darwin-xml-document"
   xml_records=("$libsystem" "23:$BUILD_DIR/foundation-xml.bin" "24:$BUILD_DIR/libobjc.bin" "29:$BUILD_DIR/corefoundation.bin")
+  check_foundation_json json-xml "${xml_records[@]}" "43:$BUILD_DIR/xml.bin"
   defaults_fixture="$SPACE_DIR/fixtures/darwin-user-defaults"
   cp "$defaults_fixture/return-worker.macho" "$bundle/Contents/MacOS/Reader"
   cp "$defaults_fixture/Defaults.xml" "$bundle/Contents/Resources/"

@@ -10,6 +10,8 @@ string_export 'NSLocalizedRecoverySuggestionErrorKey', 'NSLocalizedRecoverySugge
 string_export 'NSFileGroupOwnerAccountID', 'NSFileGroupOwnerAccountID'
 string_export 'NSFileOwnerAccountID', 'NSFileOwnerAccountID'
 string_export 'NSFilePosixPermissions', 'NSFilePosixPermissions'
+string_export 'NSFileTypeDirectory', 'NSFileTypeDirectory'
+string_export 'NSFileTypeSymbolicLink', 'NSFileTypeSymbolicLink'
 align 8, db 0
 script_number_key:
 string_export 'NSAppleScriptErrorNumber', 'NSAppleScriptErrorNumber'
@@ -83,8 +85,6 @@ dd 0, (exports_end-exports)/8
 %macro foundation_file_keys 1
     %1 NSFileSize
     %1 NSFileType
-    %1 NSFileTypeDirectory
-    %1 NSFileTypeSymbolicLink
 %endmacro
 %macro foundation_error_keys 1
     %1 NSLocalizedDescriptionKey, 'NSLocalizedDescription'
@@ -127,6 +127,7 @@ dd invocation_export-$$, invocation_class-$$, mutable_request_export-$$, mutable
 dd mutable_array_export-$$, mutable_array_class-$$, center_export-$$, center_class-$$
 dd mutable_charset_export-$$, mutable_charset_class-$$, mutable_dict_export-$$, mutable_dict_class-$$
 dd script_export-$$, script_class-$$
+dd json_export-$$, json_class-$$
 %ifdef SPACE_FOUNDATION_XML
 dd xml_export-$$, xml_class-$$
 dd xml_element_export-$$, xml_element_class-$$, xml_node_export-$$, xml_node_class-$$
@@ -340,7 +341,8 @@ section .rodata
 section .provider
 %endmacro
 key_object NSCocoaErrorDomain
-times 0x4f0-($-$$) db 0        ; retired file-key slots, preserve the remaining primary addresses
+json_export: db '_OBJC_CLASS_$_NSJSONSerialization',0
+times 0x500-($-$$) db 0
 foundation_file_keys key_object
 foundation_error_keys key_object
 foundation_class pipe, 80, pipe_methods, pipe_class_methods
@@ -433,6 +435,7 @@ foundation_class script, 40, script_methods, 0, DARWIN_ROOT_CLASS, DARWIN_ROOT_M
 script_export: db '_OBJC_CLASS_$_NSAppleScript',0
 script_name equ script_export + 14
 foundation_file_keys key_spelling
+foundation_class json, 56, 0, json_class_methods, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
 times 0x930-($-$$) db 0
 process_class: dq process_meta, DARWIN_ROOT_CLASS, 0, 0, process_ro
 section .rodata
@@ -459,9 +462,11 @@ appending_sel: db 'arrayByAddingObject:',0
 align 8, db 0
 array_class_methods: dd 24, 1
     dq from_objects_sel, from_objects_type, array_from_objects
-owned_array_methods: dd 24, 2
+extern owned_array_batch
+owned_array_methods: dd 24, 3
     dq retain_sel, object_type, owned_array_retain
     dq release_sel, void_type, owned_array_release
+    dq next_batch_sel, next_batch_type, owned_array_batch
 array_methods:
     dd 24, 5
     dq count_sel, length_type, array_count
@@ -617,6 +622,40 @@ dd provider_image_size
 db 'FND3'
 
 section .rodata
+align 8, db 0
+extern json_read, json_write, json_string_bytes_count, json_string_units, json_string_retain, json_string_release, json_info
+global sized_string_class:data hidden, json_class:data hidden, error_class:data hidden, json_error:data hidden
+json_name equ json_export + 14
+json_class_methods: dd 24, 2
+    dq json_read_sel, json_data_type, json_read
+    dq json_write_sel, json_data_type, json_write
+json_read_sel: db 'JSONObjectWithData:options:error:',0
+json_write_sel: db 'dataWithJSONObject:options:error:',0
+json_data_type: db '@40@0:8@16Q24^@32',0
+align 8, db 0
+foundation_class sized_string, 40, sized_string_methods, 0, string_class, string_meta, 16
+section .rodata
+sized_string_name: db 'SpaceSizedString',0
+align 8, db 0
+sized_string_methods: dd 24, 5
+    dq byte_length_sel, byte_length_type, json_string_bytes_count
+    dq length_sel, length_type, json_string_units
+    dq zone_copy_sel, zone_type, json_string_retain
+    dq retain_sel, object_type, json_string_retain
+    dq release_sel, void_type, json_string_release
+foundation_class json_error_type, 40, json_error_methods, 0, error_class, error_meta, 40
+section .rodata
+json_error_type_name: db 'SpaceJSONError',0
+align 8, db 0
+json_error_methods: dd 24, 5
+    dq message_sel, object_type, exception_get_name
+    dq info_sel, object_type, json_info
+    dq zone_copy_sel, zone_type, string_self
+    dq retain_sel, object_type, string_self
+    dq release_sel, void_type, string_self
+json_error: dq json_error_type_class, json_message, 3840, NSCocoaErrorDomain_object, 0
+json_message: dq string_class, json_message_bytes
+json_message_bytes: db 'Invalid JSON, unsupported value or option, or Foundation capacity exceeded.',0
 align 8, db 0
 script_methods: dd 24, 9
     dq script_source_init_sel, lookup_type, script_init
