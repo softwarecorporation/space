@@ -125,7 +125,7 @@ static voidpf zalloc_local(voidpf opaque, uInt n, uInt size) {
 }
 static void zfree_local(voidpf opaque, voidpf ptr) { (void)opaque; (void)ptr; }
 
-static int decode_bitmap(const Bom *b, Span image, U32 scale, SpaceCarScratch *s, SpaceCarRow row, void *ctx) {
+static int bitmap(const Bom *b, Span image, U32 scale, Span *gzip, U32 *width, U32 *height) {
     Byte8 p[184];
     if (!get(b,image,0,p,sizeof p) || memcmp(p,"ISTC",4) || le32(p+4)!=1 || le32(p+8)!=16 ||
         le32(p+20)!=100*scale || memcmp(p+24,"BGRA",4) || le32(p+36)!=12 ||
@@ -147,7 +147,28 @@ static int decode_bitmap(const Bom *b, Span image, U32 scale, SpaceCarScratch *s
         pos+=len;
     }
     if (!stride) return 0;
-    pos=start+16;
+    *gzip=(Span){image.at+start+16,image.len-start-16}; *width=w; *height=h;
+    return 1;
+}
+
+int space_car_icon(const SpaceCarFile *f,const char *name,Byte8 *out,U32 capacity,U32 *width,U32 *height) {
+    Bom b={.f=f}; Span image={0}, gzip; U32 w,h;
+    Byte8 in[4096]; uint64_t state[1024];
+    if (!f || !f->read_at || !name || !out || !width || !height || !lookup(&b,name,1,&image) ||
+        !bitmap(&b,image,1,&gzip,&w,&h) || w*h*4>capacity || gzip.len>sizeof in ||
+        !get(&b,gzip,0,in,gzip.len)) return 0;
+    Arena a={(Byte8 *)state,0,sizeof state};
+    z_stream z={.opaque=&a,.zalloc=zalloc_local,.zfree=zfree_local,.next_in=in,.avail_in=gzip.len,
+                .next_out=out,.avail_out=w*h*4};
+    if (inflateInit2(&z,15+16)!=Z_OK) return 0;
+    int ok=inflate(&z,Z_FINISH)==Z_STREAM_END && !z.avail_in && !z.avail_out;
+    if (inflateEnd(&z)!=Z_OK || !ok) return 0;
+    *width=w; *height=h; return 1;
+}
+
+static int decode_bitmap(const Bom *b, Span image, U32 scale, SpaceCarScratch *s, SpaceCarRow row, void *ctx) {
+    U32 w,h,pos=0; Span gzip;
+    if (!bitmap(b,image,scale,&gzip,&w,&h)) return 0;
     Byte8 *in=s->bytes, *out=in+4096;
     U32 base=4096+4*MAX_WIDTH;
     Arena arena={s->bytes+base,0,sizeof s->bytes-base};
@@ -158,10 +179,10 @@ static int decode_bitmap(const Bom *b, Span image, U32 scale, SpaceCarScratch *s
     int ok=0;
     z.next_out=out; z.avail_out=w*4;
     for (;;) {
-        if (!z.avail_in && pos<image.len) {
-            U32 bytes=image.len-pos;
+        if (!z.avail_in && pos<gzip.len) {
+            U32 bytes=gzip.len-pos;
             if (bytes>4096) bytes=4096;
-            if (!get(b,image,pos,in,bytes)) break;
+            if (!get(b,gzip,pos,in,bytes)) break;
             pos+=bytes; z.next_in=in; z.avail_in=bytes;
         }
         int rc=inflate(&z,Z_NO_FLUSH);
@@ -171,7 +192,7 @@ static int decode_bitmap(const Bom *b, Span image, U32 scale, SpaceCarScratch *s
             if (y>=h || !row(ctx,y,w,h,out)) break;
             ++y; z.next_out=out; z.avail_out=w*4;
         }
-        if (rc==Z_STREAM_END) { ok=(pos==image.len && !z.avail_in && y==h); break; }
+        if (rc==Z_STREAM_END) { ok=(pos==gzip.len && !z.avail_in && y==h); break; }
     }
     return inflateEnd(&z)==Z_OK && ok;
 }

@@ -157,6 +157,17 @@ static void paint_control(struct projected_control *c,int focus,int down,int y0,
 }
 
 #ifdef SPACE_APPKIT_CATALOG
+struct catalog_codec {
+    __typeof__(space_car_decode) *decode;
+    __typeof__(space_car_icon) *icon;
+    __typeof__(space_car_compose_row) *compose;
+};
+static const struct catalog_codec *catalog_codec(void)
+{
+    if (!(*(const uint32_t *)0x4ffffff8 & (1u<<7)) ||
+        *(const uint64_t *)0x500d0648!=UINT64_C(0x3145444f43524143)) return NULL;
+    return *(const struct catalog_codec *const *)0x500d0650;
+}
 /* The decoder requests guest reads into its own 64 KiB work area. Darwin's
  * bounded file-copy ABI accepts stack buffers, not a display loan address. */
 static int catalog_at(void *ctx,uint32_t offset,void *dst,uint32_t n)
@@ -183,26 +194,33 @@ static int centered_row(void *ctx,unsigned y,unsigned w,unsigned h,const unsigne
     SpaceCarClip clip={.dst=(unsigned char *)(canvas+y0*mw+x0), .size=(mw*mh-y0*mw-x0)*4,
         .stride=mw*4,.width=x1-x0,.height=y1-y0,
         .x=r.x+(r.w-(int)w)/2-x0,.y=r.y+(r.h-(int)h)/2-y0};
-    return space_car_compose_row(&clip,y,w,h,bgra);
+    return catalog_codec()->compose(&clip,y,w,h,bgra);
 }
 
-static void paint_image(struct projected_control *c,SpaceCarScratch *scratch)
+static int open_catalog(struct file *f,SpaceCarFile *catalog)
 {
     char path[1024]; uint32_t cap=sizeof path;
     int (*exe)(char *,uint32_t *)=LIBC(_NSGetExecutablePath);
-    int (*open_file)(const char *,int)=LIBC(open),(*close_file)(int)=LIBC(close);
-    struct file f={.seek=LIBC(lseek),.read=LIBC(read)};
-    if (!exe || !open_file || !close_file || !f.seek || !f.read || exe(path,&cap)) appkit_unsupported();
+    int (*open_file)(const char *,int)=LIBC(open);
+    *f=(struct file){.seek=LIBC(lseek),.read=LIBC(read)};
+    if (!exe || !open_file || !LIBC(close) || !f->seek || !f->read || exe(path,&cap)) return 0;
     unsigned end=0,slash=0;
     while (end<sizeof path && path[end]) { if (path[end]=='/') slash=end; ++end; }
-    if (end==sizeof path || slash<6 || !text_equal((struct text_span){(unsigned char *)path+slash-6,6},"/MacOS")) appkit_unsupported();
+    if (end==sizeof path || slash<6 || slash>sizeof path-20 || !text_equal((struct text_span){(unsigned char *)path+slash-6,6},"/MacOS")) return 0;
     path_add(path,slash-5,"Resources/Assets.car");
+    if ((f->fd=open_file(path,0))<0) return 0;
+    int64_t size=f->seek(f->fd,0,2);
+    *catalog=(SpaceCarFile){f,catalog_at,size>0 && size<=UINT32_MAX ? (uint32_t)size : 0};
+    return 1;
+}
+static void paint_image(struct projected_control *c,SpaceCarScratch *scratch)
+{
+    struct file f; SpaceCarFile file;
     const char *name=appkit_send(c->value,"UTF8String");
-    if (!name || (f.fd=open_file(path,0))<0) appkit_unsupported();
-    int64_t size=f.seek(f.fd,0,2);
+    if (!name || !catalog_codec() || !open_catalog(&f,&file)) appkit_unsupported();
     struct image_clip clip={device_rect(c->frame)};
-    SpaceCarFile file={&f,catalog_at,(uint32_t)size};
-    int ok=size>0 && size<=UINT32_MAX && space_car_decode(&file,name,1,scratch,centered_row,&clip);
+    int ok=catalog_codec()->decode(&file,name,1,scratch,centered_row,&clip);
+    int (*close_file)(int)=LIBC(close);
     if (close_file(f.fd) || !ok) appkit_unsupported();
 }
 #else

@@ -230,14 +230,18 @@ mutable_charset_name equ mutable_charset_export + 14
 section .rodata
 align 8, db 0
 bundle_methods:
-    dd 24, 2
+    dd 24, 3
     dq path_sel, object_type, executable_path
     dq resource_sel, resource_type, bundle_resource_path
+    dq .image_sel, lookup_type, bundle_image
+.image_sel: db 'imageForResource:',0
+extern bundle_image, string_append
+align 8, db 0
 bundle_class_methods:
     dd 24, 1
     dq main_sel, object_type, main_bundle
 string_methods:
-    dd 24, 9
+    dd 24, 10
     dq utf8_sel, bytes_type, string_bytes
     dq length_sel, length_type, string_length
     dq description_sel, object_type, string_self
@@ -247,6 +251,9 @@ string_methods:
     dq release_sel, void_type, immutable_self
     dq unit_sel, unit_type, string_unit
     dq trim_sel, lookup_type, string_trim
+    dq .append_sel, lookup_type, string_append
+.append_sel: db 'stringByAppendingString:',0
+align 8, db 0
 string_class_methods:
     dd 24, 1
     dq from_utf8_sel, encoding_type, string_from_utf8

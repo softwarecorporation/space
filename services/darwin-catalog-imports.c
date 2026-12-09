@@ -1,4 +1,4 @@
-/* AppKit consumes the loaded libz. A legacy checksum-only page, or a missing
+/* The resource codec consumes the loaded libz. A checksum-only page, or a missing
  * mapping, refuses decompression before any row can be presented. */
 #include "darwin-libsystem-lookup.h"
 #include <zlib.h>
@@ -34,7 +34,8 @@ int memcmp(const void *a, const void *b, size_t n)
     return 0;
 }
 
-void *memcpy(void *dest, const void *src, size_t n)
+/* Another freestanding archive codec may supply the shared memory routine. */
+__attribute__((weak)) void *memcpy(void *dest, const void *src, size_t n)
 {
     unsigned char *d = dest;
     const unsigned char *s = src;

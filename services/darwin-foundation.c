@@ -1336,6 +1336,19 @@ const void *main_bundle(void)
     return slot_owned(&launch_slot(bundle_class, NULL)->main.object, bundle_class, NULL);
 }
 
+/* NSBundle's AppKit addition. Foundation alone, an older AppKit image,
+ * or a non-main bundle does not acquire a resource or a new framework. */
+const void *bundle_image(const void *bundle,const char *cmd,const void *key)
+{
+    (void)cmd;
+    if (!key || bundle!=main_bundle() || !(*(const uint32_t *)0x4ffffff8 & 16) ||
+        !(*(const uint32_t *)0x50003ffc & 128)) return NULL;
+    const void **cls=provider_lookup((const char *)0x50004000,"_OBJC_CLASS_$_NSImage",sizeof "_OBJC_CLASS_$_NSImage");
+    const char *(*types)(const void *,const char *)=(void *)0x50003fe0;
+    static const char selector[]="spaceMainBundleImageForResource:";
+    return cls && types(*cls,selector) ? (const void *)foundation_send(cls,selector,key) : NULL;
+}
+
 struct thread *thread_main(const void *cls, const void *sel)
 {
     (void)cls;

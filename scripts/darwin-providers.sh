@@ -19,20 +19,26 @@ build_darwin_providers() {
       foundation|foundation-xml) base=0x50002000; opt=-Oz; body=(-Wl,--defsym,provider_body=0x500e0000); limit=65536
         python3 "$services/../scripts/pack-alphanumeric.py" "$services/darwin-alphanumeric.inc" > "$out/darwin-alphanumeric-packed.h" || return
         body+=(-I"$out")
-        if [[ $name == foundation-xml ]]; then src="$services/darwin-foundation"; defines=(-DSPACE_FOUNDATION_XML=1); fi ;;
+        if [[ $name == foundation-xml ]]; then
+          src="$services/darwin-foundation"; defines=(-DSPACE_FOUNDATION_XML=1)
+          image="$out/foundation-xml.elf"
+          body+=(-flto -ffunction-sections -fdata-sections -Wl,--oformat,elf64-x86-64,--gc-sections,--undefined=string_class)
+        fi ;;
       appkit) base=0x50004000; opt=-Oz; body=(-Wl,--defsym,provider_body=0x500f0000); limit=65536
         if [[ -n ${ZLIB_DIR:-} ]]; then
           defines+=(-DSPACE_APPKIT_CATALOG=1)
-          body+=(-I"$ZLIB_DIR" "$services/darwin-asset-catalog.c" "$services/darwin-catalog-imports.c")
-          # BFD needs an ELF intermediate to discard unreachable reader functions.
-          # app_class roots the ABI header and its referenced tables and methods.
+          # Keep the immutable ABI and its methods, not unused freestanding helpers.
           image="$out/appkit.elf"
           body+=(-ffunction-sections -fdata-sections -Wl,--oformat,elf64-x86-64,--gc-sections,--undefined=app_class)
         fi
         python3 "$services/../scripts/pack-ttf-asset.py" tabular-advances "$services/../assets/fonts/SpaceSans.ttf" -o "$out/tabular-advances.bin" || return ;;
       corefoundation) base=0x500d0000; opt=-Oz; limit=65536
         defines=(-DSPACE_NIB_WINDOW_PROJECTION=1 -DSPACE_NIB_STARTUP_PLAN=1)
-        body+=("$services/darwin-nib-reader.c" "$services/darwin-nib-memory.c") ;;
+        body+=("$services/darwin-nib-reader.c" "$services/darwin-nib-memory.c")
+        if [[ -n ${ZLIB_DIR:-} ]]; then
+          defines+=(-DSPACE_CF_CATALOG=1)
+          body+=(-I"$ZLIB_DIR" "$services/darwin-asset-catalog.c" "$services/darwin-catalog-imports.c")
+        fi ;;
       carbon) base=0x50009000; opt=-Oz; limit=8192; body=(-Wl,--defsym,provider_body=0x50181000) ;;
       coreservices) base=0x5000b000 ;;
       iokit) base=0x5004d000 ;;

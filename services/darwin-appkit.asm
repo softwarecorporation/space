@@ -302,7 +302,7 @@ appkit_class font, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 16, font_methods, font_c
 image_export: db '_OBJC_CLASS_$_NSImage',0
 image_meta_export: db '_OBJC_METACLASS_$_NSImage',0
 image_name equ image_export+14
-appkit_class image, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 24, image_methods, 0
+appkit_class image, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 32, image_methods, image_factories
 
 wc_export: db '_OBJC_CLASS_$_NSWindowController',0
 wc_meta_export: db '_OBJC_METACLASS_$_NSWindowController',0
@@ -665,12 +665,21 @@ times 4096-($-$$) db 0
 
 section .rodata
 align 8, db 0
-image_methods: dd 24,5
+extern image_named, image_template, image_set_template
+image_factories: dd 24,1
+    dq .named, get_key_type, image_named
+.named: db 'spaceMainBundleImageForResource:',0
+align 8, db 0
+image_methods: dd 24,7
     dq image_file_sel, image_file_type, image_init_file
     dq tiff_sel, object_types, image_tiff
     dq image_size_sel, image_size_type, image_size
     dq retain_sel, object_types, image_retain
     dq release_sel, void_type, image_release
+    dq .template, bool_type, image_template
+    dq .set_template, set_enabled_type, image_set_template
+.template: db 'isTemplate',0
+.set_template: db 'setTemplate:',0
 image_file_sel: db 'initWithContentsOfFile:',0
 image_file_type: db '@24@0:8@16',0
 tiff_sel: db 'TIFFRepresentation',0
@@ -705,4 +714,5 @@ font_glyph_count equ ($-font_metrics)/2-1
 %include "darwin-appkit-window.inc"
 %include "darwin-text-style-methods.inc"
 %include "darwin-screen-methods.inc"
+%include "darwin-status-methods.inc"
 %include "darwin-tracking-methods.inc"

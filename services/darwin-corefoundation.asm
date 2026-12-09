@@ -425,6 +425,17 @@ data_type_id:
     mov eax,CF_DATA_TYPE_ID
     ret
 
+%ifdef SPACE_CF_CATALOG
+; Private archive-codec directory. No file handles, storage or display state.
+times 0x648-($-$$) db 0
+db 'CARCODE1'
+dq catalog_codec
+section .rodata
+align 8, db 0
+extern space_car_decode, space_car_icon, space_car_compose_row
+catalog_codec: dq space_car_decode,space_car_icon,space_car_compose_row
+section .provider
+%endif
 ; Clang's __cfstring objects bind their isa directly to this class.
 times 0x664-($-$$) db 0
 db 'UTI1'                       ; recognizes CoreServices' immutable string pair

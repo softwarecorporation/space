@@ -791,6 +791,14 @@ RGBA bytes matched macOS `iconutil`'s 16×16 output (SHA-256
 `4268642b14550b5964b0db3bf4bdb449d0f4024b8bf38700dd69e71cab113537`).
 Space exposes only that representation and reports 16×16 points; native AppKit
 reports 512×512 points for the full ten-representation icon. This does not draw it.
+
+Spectacle's separate [status-item client path](../fixtures/darwin-status-item/)
+uses `-[NSBundle imageForResource:]` to load the small 1× named rendition from
+a selected Assets.car. AppKit can retain that template image and a menu, copy
+the tooltip, and detach the item. No system status-item presenter is bound:
+the item is not visible and cannot track menus. Display metadata and client
+surface loans do not grant global input or permission to paint shell chrome.
+
 Lookup 71 resolves CoreFoundation's `NSInputStream` (ordinal 13). Sparkle
 sends `inputStreamWithFileAtPath:` and passes the stream to its signature
 verifier. The [SDK stream client](../fixtures/darwin-input-stream/) reads
@@ -1626,7 +1634,10 @@ ordinals. Mixed NSNumber comparisons round to binary64; integer-only pairs
 retain their full precision. The same x86_64 client checks the boundary at
 2⁵³ on Space and macOS 27.2. In the signed release, `NSMutableSet` (349),
 `NSParagraphStyle` (354), `NSScreen` (355), `NSSet` (356) and `NSShadow`
-(357) bind. The first unresolved import is `NSStatusBar` (358), before entry.
+(357) bind. With the status-item classes, both images' registered protocols
+and Sparkle's own readable linker tables, the original executable enters
+`main` at `0x100001c57` and calls `NSApplicationMain`. That call reaches
+main-nib connection preflight; reaching it does not display the dialog.
 
 [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
 is a dynamically linked ARMv6 executable. With the packaged ARM1176 translator,

@@ -9,6 +9,8 @@ style_export paragraph
 style_export mutable_paragraph
 style_export shadow
 style_export screen
+style_export status_bar
+style_export status_item
 style_export tracking
 style_exports_end:
 

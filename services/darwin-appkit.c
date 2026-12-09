@@ -167,9 +167,9 @@ void *wc_window(const struct window_controller *self, const void *cmd)
 }
 
 /* NSObject's +alloc zeroes the instance and gives the caller the first reference. */
-struct image { const void *isa, *tiff; size_t extra_refs; };
+struct image { const void *isa, *tiff; size_t extra_refs; uint16_t w,h; signed char is_template; };
 struct image_size { double width, height; };
-_Static_assert(sizeof(struct image) == 24, "guest NSImage layout");
+_Static_assert(sizeof(struct image) == 32, "guest NSImage layout");
 
 #define LIBC(name) libsystem_lookup("_" #name, sizeof("_" #name))
 
@@ -505,6 +505,7 @@ struct image *image_init_file(struct image *self, const void *cmd, const void *p
     if (!data) return NULL;
     if (self->tiff) release(self->tiff);
     self->tiff = data;
+    self->w=self->h=side;
     return self;
 }
 
@@ -517,9 +518,11 @@ const void *image_tiff(const struct image *self, const void *cmd)
 struct image_size image_size(const struct image *self, const void *cmd)
 {
     (void)cmd;
-    double size = self->tiff ? side : 0;
-    return (struct image_size){size, size};
+    return self->tiff ? (struct image_size){self->w,self->h} : (struct image_size){0};
 }
+
+signed char image_template(const struct image *i) { return i->is_template; }
+void image_set_template(struct image *i,const char *cmd,signed char v) { (void)cmd; i->is_template=v!=0; }
 
 struct image *image_retain(struct image *self, const void *cmd)
 {
@@ -1267,5 +1270,6 @@ static const char nib_delegate_sel[]="setDelegate:", nib_terminate_sel[]="termin
 #include "darwin-text-style.inc"
 #include "darwin-appkit-context.inc"
 #include "darwin-screen.inc"
+#include "darwin-status.inc"
 #include "darwin-tracking.inc"
 #pragma clang attribute pop

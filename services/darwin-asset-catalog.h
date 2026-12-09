@@ -19,6 +19,11 @@ typedef int (*SpaceCarRow)(void *ctx, unsigned y, unsigned width,
 int space_car_decode(const SpaceCarFile *file, const char *asset, unsigned scale,
                      SpaceCarScratch *scratch, SpaceCarRow row, void *ctx);
 
+/* Small, standalone 1x representations. No loan, streaming window or
+ * display scratch needed. Returns dimensions only after gzip validation. */
+int space_car_icon(const SpaceCarFile *file,const char *asset,unsigned char *bgra,
+                   unsigned capacity,unsigned *width,unsigned *height);
+
 /* Optional SpaceCarRow sink. Top-left image origin relative to destination;
  * set dst to a subrectangle to impose a smaller clip. Stride/size in bytes.
  * Destination XRGB8888 (little endian); source-over an opaque background. */

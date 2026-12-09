@@ -48,6 +48,34 @@ void json_string_release(struct sized_string *s, const void *cmd)
     if (extra_drop_last(&s->refs)) { s->isa = NULL; guest_free(s->bytes); }
 }
 
+static const void *owned_string(char *bytes,size_t length,size_t units)
+{
+    struct sized_string *s = (void *)foundation_send(sized_string_class, alloc_sel);
+    if (!s) { guest_free(bytes); return NULL; }
+    s->bytes=bytes; s->length=length; s->units=units;
+    return s;
+}
+
+const void *string_append(const void *left,const char *cmd,const void *right)
+{
+    (void)cmd;
+    if (!right) foundation_unsupported();
+    size_t n=foundation_send(left,byte_length_sel,4UL), m=foundation_send(right,byte_length_sel,4UL);
+    if (m==SIZE_MAX || n>SIZE_MAX-1-m) foundation_unsupported();
+    char *bytes=guest_malloc(n+m+1);
+    if (!bytes) return NULL;
+    size_t units=0,at=0;
+    for (int part=0;part<2;++part) {
+        const char *s=(const char *)foundation_send(part ? right : left,utf8_sel);
+        if (!s) foundation_unsupported();
+        for (size_t j=0;j<(part ? m : n);++j) {
+            unsigned char c=s[j]; bytes[at++]=c; units+=(c<128 || c>=192)+(c>=240);
+        }
+    }
+    bytes[at]=0;
+    return foundation_borrow(owned_string(bytes,at,units));
+}
+
 static unsigned json_hex4(const char *p)
 {
     unsigned c = 0;
@@ -106,10 +134,7 @@ static const void *json_string(const char *p, size_t n, int key, const struct si
         const void *text = i == j && create ? create(NULL, bytes, 0x0600 /* ASCII */) : NULL;
         if (text) { guest_free(bytes); return text; }
     }
-    struct sized_string *s = (void *)foundation_send(sized_string_class, alloc_sel);
-    if (!s) { guest_free(bytes); return NULL; }
-    s->bytes = bytes; s->length = j; s->units = units;
-    return s;
+    return owned_string(bytes,j,units);
 }
 
 /* Store digits least significant first. Even the midpoint between the two
