@@ -246,7 +246,7 @@ ApplicationServices (28) and CoreGraphics (22) may join the XML graph with
 values; this grants no accessibility or window access. The same graph accepts
 a sized `BZR1` decoder (36) or `XAR1` archive reader (37). The readers use
 their existing private workspaces; neither adds write access to the bundle.
-Carbon (30) and CoreServices (31) can join the XML graph with their `EVT1`/`EVT2`/`EVT3`
+Carbon (30) and CoreServices (31) can join the XML graph with their `EVT1` through `EVT4`
 and `CSV1` or `CSV2` headers respectively. Events remain process-local; `FSRef` lookup
 still uses the read-only package namespace. Each mapped provider must
 independently qualify, including CoreGraphics or CommonCrypto when
@@ -726,8 +726,10 @@ for the application and bundle UTIs. Binding them requires CoreFoundation's
 `UTI1` marker at offset `0x664`; the original six need no such marker. Layout lookup
 uses caller-owned buffers, and file references resolve through the same package
 namespace on either thread. Kind 30 (Carbon) permits a worker with seven exports
-and `EVT1` at offset 72, eight and `EVT2` at offset 80, or fourteen and `EVT3`
-at offset 128. The six `EVT3` target and handler calls operate only on main;
+and `EVT1` at offset 72, eight and `EVT2` at offset 80, fourteen and `EVT3`
+at offset 128, or eighteen and `EVT4` at offset 160. `EVT4` adds a guest keyboard
+type and three main-only calls that manage shortcut mode requests. The requests
+never change the Space seat. The six `EVT3` target and handler calls operate only on main;
 worker calls return null targets or `paramErr`. The eighth export
 returns a caller-owned array of guest symbolic shortcuts through the selected
 CoreFoundation. It grants no seat access. The seven event functions serialize access

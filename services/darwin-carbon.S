@@ -25,6 +25,10 @@ label_\name:
     export RemoveEventHandler
     export SendEventToEventTarget
     export CallNextEventHandler
+    export LMGetKbdType
+    export PushSymbolicHotKeyMode
+    export PopSymbolicHotKeyMode
+    export GetSymbolicHotKeyMode
 exports_end:
-    .ascii "EVT3"   /* EVT2 plus main-context synchronous target dispatch. */
+    .ascii "EVT4"   /* Guest keyboard type and main-context mode requests. */
 .section .note.GNU-stack,"",@progbits

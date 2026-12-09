@@ -6,7 +6,10 @@ for the display action, with no modifiers, `LMGetKbdType()`, initial state zero
 and room for four UTF-16 units. Its option is `kUCKeyTranslateNoDeadKeysBit`
 (the **bit number**, zero), not the mask (one).
 
-This [SDK client](key-layout.c) supplies its own layout bytes and keyboard type.
+This [SDK client](key-layout.c) supplies its own layout bytes. For the same
+virtual key and modifiers, the type returned by `LMGetKbdType()` selects `z`
+from the second keyboard header; `gestaltPortableUSBANSIKbd` selects `b`
+from the fallback header. These are test vectors, not a macOS keyboard layout.
 It does not fetch a layout, listen to the keyboard, use LaunchServices, or run
 Spectacle. Success prints `Key layout: PASS` plus LF and exits 0. Failure exits
 silently with the number of the assertion group. The two keyboard headers have
@@ -17,9 +20,17 @@ check the unused output slots, including on short-buffer and unsupported calls.
 
 ## Guest provider contract
 
+HIToolbox's `Events.h` declares `UInt8 LMGetKbdType(void)`. The SDK exports
+it from HIToolbox and re-exports it through Carbon. Space's PS/2 scan-code
+map in [`components/input.in`](../../components/input.in) uses US QWERTY and
+US punctuation. Darwin describes that fixed guest profile with the SDK's
+`gestaltThirdPartyANSIKbd` (40), not the `kKeyboardANSI` four-character code
+or the model of a physical keyboard. This query neither reads a device nor
+changes seat authority. It does not supply a TIS input source.
+
 The [provider](../../services/darwin-coreservices.c) is one RX `SPDYLIB1` page
-at `0x5000b000`. It exports only `_UCKeyTranslate` and requires no private RW
-page, IPC, syscalls or privileged pointers. The client owns all storage.
+at `0x5000b000`. Its `_UCKeyTranslate` lookup requires no private RW page,
+IPC, syscalls or privileged pointers. The client owns all layout storage.
 
 - Supports `kUCKeyActionDisplay`, options 0 or 1, and a non-null, zero initial
   dead-key state. First matching non-default keyboard range wins (inclusive);
@@ -54,10 +65,11 @@ bash fixtures/darwin-key-layout/rebuild.sh "$work/apple-sdks/MacOSX10.12.sdk" "$
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/key-layout/key-layout.macho"
 ```
 
-The script compares the result byte-for-byte with `key-layout.macho` (12,704
-bytes; SHA-256 `2b7414951acf816db69fb38c961487d9b05c68493147d370112e38fb16f1045d`).
-The client binds `_UCKeyTranslate` to the CoreServices umbrella (ordinal 1)
-and `_puts` and `dyld_stub_binder` to libSystem (ordinal 2). It uses the SDK
+The script compares the result byte-for-byte with `key-layout.macho` (12,760
+bytes; SHA-256 `108313bcae24bf9342e49bf941b89a90eb3f563d3f0667410e455cbba2b0753f`).
+The client binds `_UCKeyTranslate` to CoreServices (ordinal 1),
+`_LMGetKbdType` to Carbon (ordinal 2), and `_puts` and `dyld_stub_binder`
+to libSystem (ordinal 3). It uses the SDK
 compiler's default protections; each test resets all four slots of its static
 output buffer. No SDK library, header, or keyboard layout is bundled.
 

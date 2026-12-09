@@ -14,6 +14,14 @@ enum { EVENT_COUNT = 8, PARAM_COUNT = 4, PAYLOAD_BYTES = 96 };
 enum { unimpErr = -4, paramErr = -50, memFullErr = -108, errAECoercionFail = -1700,
        eventParameterNotFoundErr = -9870, typeWildCard = 0x2a2a2a2a };
 
+/* Space exposes a fixed US/ANSI layout to Darwin. Gestalt.h calls this
+ * generic type gestaltThirdPartyANSIKbd; it does not identify a device. */
+uint8_t LMGetKbdType(void)
+{
+    enum { gestaltThirdPartyANSIKbd = 40 };
+    return gestaltThirdPartyANSIKbd;
+}
+
 /* CarbonEvents.h enumerates the Keyboard preferences pane, not application
  * commands or EventRefs. No system-wide Keyboard settings service is bound
  * into this guest. Space's native seat shortcuts are not Darwin settings. */
@@ -200,6 +208,7 @@ struct targets {
     struct handler handlers[handler_limit];
     unsigned last_install, last_call;
     struct invocation active;
+    unsigned last_request, requests[6]; /* serial in high bits, requested mode in low two */
 };
 _Static_assert(sizeof(event_page) + sizeof(struct targets) < 4096, "target state overlaps lock");
 #define registry (*(struct targets *)(0x5000a000UL + sizeof(event_page)))
@@ -212,6 +221,36 @@ static int on_main(void)
 
 EventTargetRef GetApplicationEventTarget(void) { return on_main() ? APP_TARGET : NULL; }
 EventTargetRef GetEventDispatcherTarget(void) { return on_main() ? DISPATCH_TARGET : NULL; }
+
+/* Without assistive-device authority Carbon records requests but never
+ * suppresses seat shortcuts. Get returns the top request, not seat state. */
+void *PushSymbolicHotKeyMode(unsigned mode)
+{
+    if (!on_main() || mode > 2 || registry.last_request == (~0u >> 2)) return NULL;
+    for (unsigned i = 0; i < sizeof registry.requests / sizeof registry.requests[0]; ++i) {
+        if (registry.requests[i]) continue;
+        unsigned request = (++registry.last_request << 2) | mode;
+        registry.requests[i] = request;
+        return (void *)(0x440000000000UL | request);
+    }
+    return NULL;
+}
+
+void PopSymbolicHotKeyMode(void *token)
+{
+    if (!on_main()) return;
+    for (unsigned i = 0; i < sizeof registry.requests / sizeof registry.requests[0]; ++i)
+        if (token == (void *)(0x440000000000UL | registry.requests[i])) registry.requests[i] = 0;
+}
+
+unsigned GetSymbolicHotKeyMode(void)
+{
+    unsigned top = 0;
+    if (on_main())
+        for (unsigned i = 0; i < sizeof registry.requests / sizeof registry.requests[0]; ++i)
+            if (registry.requests[i] > top) top = registry.requests[i];
+    return top & 3;
+}
 
 static EventHandlerRef handler_ref(unsigned serial)
 {

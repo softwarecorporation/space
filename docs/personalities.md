@@ -603,9 +603,14 @@ With a worker-capable Carbon provider, a [dispatch worker](../fixtures/darwin-ca
 can retain an event created on main and read its parameter after main releases
 its reference. Both threads allocate from the same eight slots.
 
+The guest can request a symbolic shortcut mode, read the newest outstanding
+request, and withdraw an older request by token. As on a Mac without assistive
+device access, disabling shortcuts in this stack does not disable seat shortcuts.
+
 The [CoreServices client](../fixtures/darwin-key-layout/README.md) calls
 `UCKeyTranslate` to get a key's display label from caller-supplied keyboard
-layout tables, selecting by keyboard type, key code and modifier state. This
+layout tables. Carbon's `LMGetKbdType` selects a generic ANSI keyboard; the
+key code and modifier state then select the output character. This
 does not discover the host keyboard layout, handle dead keys, or implement
 the LaunchServices APIs that Spectacle also imports from CoreServices.
 

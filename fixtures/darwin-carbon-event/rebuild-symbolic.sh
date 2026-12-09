@@ -14,8 +14,9 @@ llvm-objdump-19 --macho --dylibs-used "$image" | awk '/^\t/ {print $1}' | cmp - 
     /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation \
     /System/Library/Frameworks/Carbon.framework/Versions/A/Carbon /usr/lib/libSystem.B.dylib)
 llvm-objdump-19 --macho --bind --lazy-bind "$image" | awk '$1 == "__DATA" {print $(NF-1), $NF}' | LC_ALL=C sort | \
-    cmp - <(printf '%s\n' 'Carbon _CopySymbolicHotKeys' 'Carbon _CreateEvent' 'Carbon _ReleaseEvent' \
-    'Carbon _SetEventParameter' 'CoreFoundation _CFArrayGetCount' 'CoreFoundation _CFArrayGetTypeID' \
+    cmp - <(printf '%s\n' 'Carbon _CopySymbolicHotKeys' 'Carbon _CreateEvent' \
+    'Carbon _GetSymbolicHotKeyMode' 'Carbon _PopSymbolicHotKeyMode' 'Carbon _PushSymbolicHotKeyMode' \
+    'Carbon _ReleaseEvent' 'Carbon _SetEventParameter' 'CoreFoundation _CFArrayGetCount' 'CoreFoundation _CFArrayGetTypeID' \
     'CoreFoundation _CFDataCreate' 'CoreFoundation _CFGetTypeID' 'CoreFoundation _CFRelease' \
     'CoreFoundation _CFRetain' 'libSystem _puts' 'libSystem dyld_stub_binder')
 cmp "$image" "$here/symbolic.macho"

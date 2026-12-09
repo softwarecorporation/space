@@ -88,6 +88,11 @@ copy/release pairs without releasing any CFData. A NULL output returns
 `paramErr`. If the selected CF constructor is unavailable, the guest returns
 `unimpErr` with a NULL result instead of inventing an object.
 
+The same client pushes all three shortcut modes, removes a request from the
+middle, and verifies that a stale token cannot remove its replacement. The
+six request slots belong to this guest. Its requested mode has no effect on
+the native keyboard, including when the requested mode is all-disabled.
+
 ```bash
 work=.amp/in/orb-backup/apple-cli
 bash fixtures/darwin-carbon-event/rebuild-symbolic.sh "$work/apple-sdks/MacOSX10.12.sdk" "$work/carbon-symbolic"

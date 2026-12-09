@@ -1,3 +1,4 @@
+#include <Carbon/Carbon.h>
 #include <CoreServices/CoreServices.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -27,7 +28,8 @@ _Static_assert(offsetof(UCKeyboardLayout, keyboardTypeList) == 12 &&
 static const struct layout sample = {
     .header = {kUCKeyLayoutHeaderFormat, 0x0100, 0, 2,
                {{0, 0, OFFSET(mods[0]), OFFSET(index[0]), OFFSET(states), OFFSET(terminators), 0}}},
-    .other = {40, 42, OFFSET(mods[1]), OFFSET(index[1]), 0, 0, OFFSET(sequences)},
+    .other = {gestaltThirdPartyANSIKbd, gestaltThirdPartyJISKbd,
+              OFFSET(mods[1]), OFFSET(index[1]), 0, 0, OFFSET(sequences)},
     .mods = {{kUCKeyModifiersToTableNumFormat, 2, 3, {0, 0, 1}},
              {kUCKeyModifiersToTableNumFormat, 0, 3, {1, 0, 2}}},
     .index = {{kUCKeyToCharTableIndexFormat, 8, 3,
@@ -60,7 +62,10 @@ int main(void)
     if (!translates(1, 0, 17, kUCKeyTranslateNoDeadKeysBit, 4, noErr, 1, 0x03bb)) return 1;
     if (!translates(0, 2, 39, 0, 1, noErr, 1, 'q')) return 2;
     if (!translates(1, 8, 43, 0, 1, noErr, 1, 0xc231)) return 3;
-    if (!translates(0, 0, 40, 0, 1, noErr, 1, 'z')) return 4;
+    UInt8 type = LMGetKbdType();
+    if (!translates(0, 0, type, kUCKeyTranslateNoDeadKeysBit, 4, noErr, 1, 'z') ||
+        type != gestaltThirdPartyANSIKbd ||
+        !translates(0, 0, gestaltPortableUSBANSIKbd, 0, 4, noErr, 1, 'b')) return 4;
     if (!translates(1, 2, 42, kUCKeyTranslateNoDeadKeysMask, 1, noErr, 1, 0x03bb)) return 5;
     if (!translates(1, 8, 41, 0, 1, noErr, 1, 0x2618)) return 6;
     if (!translates(2, 0, 0, 0, 1, noErr, 0, 0) ||

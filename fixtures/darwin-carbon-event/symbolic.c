@@ -6,6 +6,25 @@ static int empty(CFArrayRef array) {
     return array && CFGetTypeID(array) == CFArrayGetTypeID() && CFArrayGetCount(array) == 0;
 }
 
+static int modes(void) {
+    if (GetSymbolicHotKeyMode()) return 0;
+    void *first = PushSymbolicHotKeyMode(kHIHotKeyModeAllDisabled);
+    void *middle = PushSymbolicHotKeyMode(kHIHotKeyModeAllEnabled);
+    void *last = PushSymbolicHotKeyMode(kHIHotKeyModeAllDisabledExceptUniversalAccess);
+    if (!first || !middle || !last || GetSymbolicHotKeyMode() != kHIHotKeyModeAllDisabledExceptUniversalAccess) return 0;
+    PopSymbolicHotKeyMode(middle);
+    if (GetSymbolicHotKeyMode() != kHIHotKeyModeAllDisabledExceptUniversalAccess) return 0;
+    void *replacement = PushSymbolicHotKeyMode(kHIHotKeyModeAllEnabled);
+    if (!replacement || replacement == middle || GetSymbolicHotKeyMode()) return 0;
+    PopSymbolicHotKeyMode(middle);
+    if (GetSymbolicHotKeyMode()) return 0;
+    PopSymbolicHotKeyMode(replacement);
+    PopSymbolicHotKeyMode(last);
+    if (GetSymbolicHotKeyMode() != kHIHotKeyModeAllDisabled) return 0;
+    PopSymbolicHotKeyMode(first);
+    return GetSymbolicHotKeyMode() == kHIHotKeyModeAllEnabled;
+}
+
 int main(int argc, char **argv) {
     CFArrayRef copy = (CFArrayRef)argv; /* detect a failed call that leaves output untouched */
     if (CopySymbolicHotKeys(NULL) != paramErr) return 1;
@@ -13,6 +32,7 @@ int main(int argc, char **argv) {
         if (CopySymbolicHotKeys(&copy) != unimpErr || copy) return 2;
         return puts("Carbon symbolic hot keys: no CF constructor") < 0;
     }
+    if (!modes()) return 9;
     EventRef event;
     EventHotKeyID key = {'Test', 7};
     if (CreateEvent(NULL, kEventClassKeyboard, kEventHotKeyPressed, 0, kEventAttributeNone,
