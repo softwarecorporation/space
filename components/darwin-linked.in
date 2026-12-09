@@ -104,13 +104,12 @@ fn darwin-objc-prefix(name: Int, len: Int) -> Int {
   return 0
 }
 
-// These worker revisions record their full RX size immediately before the tag.
+// Indexed by provider, as for darwin-library-pages. Only these revisions
+// record their full RX size immediately before the trailing tag.
+var darwin-sized-tags: [String] = ["", "", "", "", "", "", "", "", "", "", "", "",
+  "JSC1 JSC2", "", "", "BZR1", "XAR1", "SUM1", "SCW1", "", "", "SUM1", "", ""]
 fn darwin-sized-worker(idx: Int, page: Int) -> Bool {
-  if idx == DARWIN-JAVASCRIPTCORE { return darwin-li-name(page + 4092, 4, "JSC1 JSC2") != 0 }
-  if idx == DARWIN-XAR { return memcmp(page + 4092, "XAR1", 4) == 0 }
-  if idx == DARWIN-BZIP2 { return memcmp(page + 4092, "BZR1", 4) == 0 }
-  if idx == DARWIN-SECURITY { return memcmp(page + 4092, "SCW1", 4) == 0 }
-  return (idx == DARWIN-ZLIB || idx == DARWIN-COMMONCRYPTO) && memcmp(page + 4092, "SUM1", 4) == 0
+  return darwin-li-name(page + 4092, 4, darwin-sized-tags[idx]) != 0
 }
 
 struct DarwinWorkerHeader {
@@ -515,6 +514,21 @@ fn darwin-imports-ordinal(image: Int, plan: Int, ordinal: Int) -> Bool {
   return false
 }
 
+// Only for known providers with no classes, startup or implicit consumers.
+// A declared library must already have passed darwin-select-system validation.
+fn darwin-omit-unused(image: Int, idx: Int) -> Void {
+  let row = darwin-provider-rows + idx * 16
+  let page = load64(row)
+  if page == 0 || load32(page + 8) != 0 { return }
+  if idx == DARWIN-SYSTEMCONFIGURATION {
+    if memcmp(page + 4092, "SCK1", 4) != 0 { return }
+  } else if idx == DARWIN-IOKIT {
+    if load32(page + 12) != 3 || memcmp(page + 40, "IOQ1", 4) != 0 { return }
+  } else { return }
+  if darwin-imports-ordinal(image, darwin-app-plan, load8(row + 8)) || darwin-imports-ordinal(darwin-dylib-image, darwin-dylib-plan, load8(row + 9)) { return }
+  store64(row, 0); store32(row + 12, 0) // preserve both load-command ordinals
+}
+
 fn darwin-select-providers(port: Int, image: Int) -> Int {
   if darwin-provider-rows == 0 { darwin-provider-rows = alloc(DARWIN-PROVIDER-COUNT * 16) }
   cpu-mem-fill64(darwin-provider-rows, 0, DARWIN-PROVIDER-COUNT * 2)
@@ -556,15 +570,8 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
   // AXValue-only packages need no CoreGraphics page. If packaged, its
   // header also serves imports through the ApplicationServices umbrella.
   if load64(darwin-provider-rows + DARWIN-APPLICATIONSERVICES * 16) != 0 { darwin-load-provider(DARWIN-COREGRAPHICS) }
-  // SCK1 supplies only key constructors and constants: no +load, classes or
-  // re-exports. Validate the declared library even when neither image uses it.
-  let sc = darwin-provider-rows + DARWIN-SYSTEMCONFIGURATION * 16
-  let page = load64(sc)
-  if page != 0 && memcmp(page + 4092, "SCK1", 4) == 0 {
-    if !darwin-imports-ordinal(image, darwin-app-plan, load8(sc + 8)) && !darwin-imports-ordinal(darwin-dylib-image, darwin-dylib-plan, load8(sc + 9)) {
-      store64(sc, 0); store32(sc + 12, 0) // keep both load-command ordinals
-    }
-  }
+  darwin-omit-unused(image, DARWIN-SYSTEMCONFIGURATION)
+  darwin-omit-unused(image, DARWIN-IOKIT)
   // Guest dependencies by provider index. These mappings get no import ordinal.
   let deps = 0
   for idx in 0..DARWIN-PROVIDER-COUNT {

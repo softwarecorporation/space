@@ -1060,7 +1060,8 @@ another application. Removing either provider's worker tag refuses the launch.
 A [bundled framework](../fixtures/darwin-bundle-import/) can submit the work
 and queue a completion on main under the same rule. Verified Spectacle 1.2
 still stops before entry: Sparkle requests `_dispatch_get_global_queue` in an
-activation with 20 mapped providers. AppKit and WebKit still lack
+activation with 19 mapped providers. The release's mapping mask changed from
+`0xf7fadf` to `0xf7badf` when the unused IOKit page was omitted. AppKit and WebKit still lack
 worker admission. Both images bind against their original dependency ordinals.
 
 Spectacle's executable also calls `dispatch_once`. The provider runs the
@@ -1197,6 +1198,10 @@ has no classes or initializer. A [separate SDK client](../fixtures/darwin-system
 creates four dynamic-store key names, retains and reads them and the two
 domain prefixes as NSStrings, and exits successfully on two launches. These
 are names only; they do not query the computer, console user or network.
+Sparkle also declares IOKit without binding any of its symbols. Space checks
+that the provider exists, then omits the initialization-free, three-export
+`IOQ1` page if neither executable nor framework imports it. An app that uses
+the queue functions still maps it. This does not change worker admission.
 Sparkle loads `/usr/lib/libz.1.dylib` but its
 x86_64 bind tables name no zlib symbols. A [separate SDK client](../fixtures/darwin-zlib/README.md)
 calls the real `zlibVersion`, `crc32` and `adler32` exports, checking both

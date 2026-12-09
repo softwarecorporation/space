@@ -27,6 +27,9 @@ for variant in main worker retire weak-observer weak-runtime bundle-worker xml-w
         "$out/$variant.o" "${libs[@]}" -o "$out/$variant.macho"
     cmp "$out/$variant.macho" "$here/$variant.macho"
 done
+ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
+    "$out/bundle-worker.o" -needed_framework IOKit -lobjc -framework Foundation -lSystem -o "$out/unused-iokit.macho"
+cmp "$out/unused-iokit.macho" "$here/unused-iokit.macho"
 for variant in bundle-worker xml-worker xml-checksums-worker xml-ax-worker; do
     dylibs=(/usr/lib/libobjc.A.dylib)
     if [[ $variant == xml-ax-worker ]]; then dylibs+=(/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation); fi

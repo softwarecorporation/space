@@ -25,6 +25,12 @@ The client has no CoreFoundation load command or bind. Clearing `FWP1`,
 clearing `OWR1`, or adding CoreFoundation (29) without importing it each
 refuses the same executable before entry. `FWP1` does not admit XML images.
 
+`unused-iokit.macho` links the same client with a required IOKit load command
+before its used ordinals. It passes with the three-function `IOQ1` provider:
+the loader validates record 35 but neither maps it nor widens the worker graph.
+Removing the record fails dependency loading; removing its revision tag leaves
+the page mapped and worker admission refuses the resulting graph.
+
 ## QEMU: the XML Foundation worker
 
 [xml-worker.m](xml-worker.m) uses `+[NSString stringWithUTF8String:]` and

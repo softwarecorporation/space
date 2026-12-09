@@ -2035,3 +2035,16 @@ dd if=/dev/zero of="$BUILD_DIR/iokit-main-only.bin" bs=1 seek=40 count=4 conv=no
 run_linked iokit-worker-legacy "$queue_worker" 'darwinrun queue\n' "$libsystem" "35:$BUILD_DIR/iokit-main-only.bin"
 sed -n '/^space> darwinrun queue$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'space> darwinrun queue' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+
+# The same plain Foundation graph with an unused, required IOKit load command.
+io_cmd='darwinrun probe /unused-iokit.macho'
+for variant in missing legacy current; do
+  io=(); result=()
+  case $variant in
+    missing) result=('darwin: missing or invalid provider: /System/Library/Frameworks/IOKit.framework/Versions/A/IOKit');;
+    legacy) io=("35:$BUILD_DIR/iokit-main-only.bin"); result=('darwin: unresolved symbol or unsupported fixup');;
+    current) io=("35:$BUILD_DIR/iokit.bin"); result=('/unused-iokit.macho' 'Foundation worker and main met in notification callbacks' 'darwin: process exit 0');;
+  esac
+  run_linked "foundation-unused-iokit-$variant" "$readers/unused-iokit.macho" "$io_cmd\n" "${foundation[@]}" "${io[@]}"
+  sed -n '/^space> darwinrun probe /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "space> $io_cmd" "${result[@]}" 'space> halt')
+done
