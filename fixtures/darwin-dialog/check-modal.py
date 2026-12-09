@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 import socket
+import struct
 import subprocess
 import sys
 import time
@@ -39,12 +40,28 @@ def render_text(s):
 
 
 def run(image, out, mode, car=None):
+    release = mode == 'release'
+    if release:
+        # A probe using Spectacle's nib can produce the same pixels. Pin the
+        # executable and nested framework independently before driving Quit.
+        blob = image.read_bytes()
+        table = struct.unpack_from('<Q', blob, 0xf00)[0] - 0x100000
+        magic, count = struct.unpack_from('<QQ', blob, table)
+        assert magic == 0x5350414345424f4f and len(blob) == table + 16 + count * 32
+        expected = {20: (0, '5ba38f59dd1eabb539ec1cfd04be82286382e896eae9f0f43be7ad7861b061a2'),
+                    34: (1, 'b84c5f88ee99c78191dc08d3a72e29896f4f60c61cabbab94004c9865dcc6b80')}
+        for kind, addr, size, flags in struct.iter_unpack('<4Q', blob[table+16:]):
+            if kind in (20, 34):
+                start = addr - 0x100000
+                assert 0 <= start < start + size <= table
+                assert expected.pop(kind) == (flags, hashlib.sha256(blob[start:start+size]).hexdigest()), 'wrong release image or provenance'
+        assert not expected and car and hashlib.sha256(car.read_bytes()).hexdigest() == '9d31655d6fdc663f27af0945c815d47a46b86b78635d9c7cac80d204fb68eec5'
     out.mkdir(parents=True, exist_ok=True)
     path = out/'qmp.sock'
     path.unlink(missing_ok=True)
     logfile = out/'serial.log'
     with logfile.open('wb') as log:
-        vm = subprocess.Popen(['qemu-system-x86_64', '-kernel', str(image), '-cpu','Nehalem', '-m','512M',
+        vm = subprocess.Popen(['qemu-system-x86_64', '-kernel', str(image), '-cpu','Nehalem,+rdrand' if release else 'Nehalem', '-m','512M',
             '-display','none','-vga','std','-no-reboot','-serial','stdio',
             '-qmp',f'unix:{path},server=on,wait=off'], stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT)
     try:
@@ -73,9 +90,10 @@ def run(image, out, mode, car=None):
                 assert f'darwin: process exit {n}\n'.encode() in data,data
                 return data
             mark=0
-            arg='sdk' if mode=='sdk' else 'dialog modal'
-            for grant in ('','--surface '):
-                cmd('darwinrun '+grant+arg); status(127)
+            arg='Spectacle' if release else 'sdk' if mode=='sdk' else 'dialog modal'
+            if not release:
+                for grant in ('','--surface '):
+                    cmd('darwinrun '+grant+arg); status(127)
             cmd('darwinrun --modal '+arg)
             if mode in ('missing','no-codec'):
                 status(127)

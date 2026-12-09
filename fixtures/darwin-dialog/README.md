@@ -90,3 +90,23 @@ argument for the SDK-only positive presentation and missing-image checks.
 
 The profile supports one synchronous main-thread modal, not a general AppKit
 event loop, editable text, nested windows or configurable image-cell scaling.
+
+## Testing the signed release
+
+Run the same scanout and pointer test on the original app using `release`:
+
+```sh
+python3 fixtures/darwin-dialog/check-modal.py "$SIGNED_KERNEL_IMAGE" "$out/release" release \
+    "$SPECTACLE_APP/Contents/Resources/Assets.car"
+```
+
+Prepare the image on macOS with `scripts/pack-sci-image.py --verify-developer-id`,
+the original `20:Spectacle.app` bundle and the Darwin provider records. Select
+`--framework-info`, `--bundle-resource Assets.car` and the defaults and other
+bundle files needed at startup. Keep the release files outside the repository.
+The test pins the executable, nested Sparkle binary and catalog to build 672
+and requires the packager's verified-framework flag. It launches `darwinrun
+--modal Spectacle`; the probe cannot stand in for the executable. Passing
+requires both archived labels and the catalog image on screen, followed by a
+pointer click on Quit that exits the process and clears its surface. An early
+exit fails even when a fixture using the identical nib passes.
