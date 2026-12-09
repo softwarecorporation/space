@@ -15,10 +15,13 @@ trap reply,26
 trap thread,27
 trap pid,46
 
-.global mach_cached_reply
-mach_cached_reply:
-    ldr r0,=ARM_MACH_REPLY
-    ldr r0,[r0]
+.global mach_pthread_self
+mach_pthread_self:
+    mov r0,r9
+    bx lr
+.global mach_install_self
+mach_install_self:
+    mov r9,r0
     bx lr
 
 .global mach_message

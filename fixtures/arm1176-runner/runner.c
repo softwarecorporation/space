@@ -2,6 +2,7 @@
 #include "arm.h"
 #include "vfp.h"
 #include "live-layout.h"
+#include "main-pthread.h"
 #include "live-symbols.h"
 #include "term-symbols.h"
 #include "mach-symbols.h"
@@ -22,7 +23,9 @@
 #include "work-fill.h"
 #include "work-text.h"
 
-enum { data_base = 0x100000, stack_base = 0x200000, page = arm_vm_page_size, max_regions = 16 };
+enum { data_base = 0x100000, stack_base = ARM_STACK_BASE, page = arm_vm_page_size, max_regions = 16 };
+_Static_assert(page == ARM_STACK_BYTES && ARM_MAIN_PTHREAD + sizeof(struct arm_main_pthread) <= ARM_MACH_TASK + page,
+               "pthread state must describe the mapped stack and fit in Mach data");
 static arm_cpu_t cpu;
 static unsigned char image[65536], data[page], stack[page];
 static struct { uint32_t base, length, perm, offset; } regions[max_regions+18];
@@ -182,7 +185,8 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 #define LIVE(name,fn) {libsystem, name, VA_live_##fn, rd|ex, 0, NULL}
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
-       stdio_open, stdio_read, stdio_close, malloc_fn, free_fn, perror_fn, printf_fn, default_locale };
+       stdio_open, stdio_read, stdio_close, malloc_fn, free_fn, perror_fn, printf_fn, default_locale, cthread_hook,
+       pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn };
 enum { stdio_base=0x18a000, malloc_va=0x18b000, free_va=malloc_va+8 };
 enum { perror_va=0x18c000 };
 enum { dispatch_base = ARM_DISPATCH_CODE, output_base = ARM_PUTCHAR };
@@ -220,6 +224,12 @@ static const struct arm_export exports[] = {
     [perror_fn] = {libsystem,"_perror",perror_va,rd|ex,sizeof perror_code,perror_code},
     [printf_fn] = {libsystem,"_printf",0x18d000,rd|ex,sizeof printf_code,printf_code},
     [default_locale] = {libsystem,"__DefaultRuneLocale",0x18e000,rd,sizeof rune_locale,rune_locale},
+    [cthread_hook] = {libsystem,"__cthread_init_routine",ARM_CTHREAD_HOOK,rd|wr,4,NULL},
+    [pthread_self_fn] = MACH("_pthread_self",pthread_self),
+    [pthread_main_fn] = MACH("_pthread_main_np",main_np),
+    [pthread_thread_fn] = MACH("_pthread_mach_thread_np",pthread_thread),
+    [pthread_top_fn] = MACH("_pthread_get_stackaddr_np",stack_top),
+    [pthread_size_fn] = MACH("_pthread_get_stacksize_np",stack_size),
     SEND(objc_msgSend), SEND(objc_msgSendSuper), SEND(objc_msgSend_stret), SEND(objc_msgSendSuper_stret),
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
     {coregraphics, "_CGRectContainsPoint", 0x186000, rd|ex, sizeof point_query, point_query},
@@ -648,6 +658,10 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         needed[error_cell]=1;
     }
     int live = 0, mach = 0, sends = 0, draw = 0;
+    if (!needed[cthread_hook] && (needed[pthread_self_fn] || needed[pthread_main_fn] || needed[pthread_thread_fn] ||
+        needed[pthread_top_fn] || needed[pthread_size_fn])) {
+        puts("ARM pthread accessors require early CRT initialization; no entry"); return 2;
+    }
     if (objc && classes) {
         region_limit+=3; /* reserved for these mappings, not extra image sections */
         if (!map(ARM_FOUNDATION_CODE,sizeof foundation_code,rd|ex,foundation_code,&used) ||
@@ -668,7 +682,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         if (i == normal_exit || i == register_exit || i==app_main || i==app_cell) continue;
         if (contains(e->va,4,current_context,sizeof draw_code)) { draw=1; continue; }
         if (contains(e->va,4,dispatch_base,sizeof dispatch)) { sends = 1; continue; }
-        if (e->va == ARM_MACH_TASK || contains(e->va,4,ARM_MACH_CODE,sizeof mach_code)) { mach = 1; continue; }
+        if (i == cthread_hook || e->va == ARM_MACH_TASK || contains(e->va,4,ARM_MACH_CODE,sizeof mach_code)) { mach = 1; continue; }
         if (!e->size) {
             if (!contains(e->va,4,ARM_LIVE_CODE,sizeof live_code)) return 2;
             live = 1;
@@ -680,11 +694,13 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         if (!map(current_context,sizeof draw_code,rd|ex,draw_code,&used)) return 2;
     }
     if (mach) {
+        unsigned bytes = needed[cthread_hook] ? ARM_MAIN_PTHREAD - ARM_MACH_TASK + sizeof(struct arm_main_pthread) : ARM_PTHREAD_HEAD - ARM_MACH_TASK + 4;
         if (!map(ARM_MACH_CODE,sizeof mach_code,rd|ex,mach_code,&used) ||
-            !map(ARM_MACH_TASK,8,rd|wr,NULL,&used)) return 2;
+            !map(ARM_MACH_TASK,bytes,rd|wr,NULL,&used)) return 2;
         uint32_t task = self_right(28), reply = self_right(26);
         if (!task || !reply) { puts("ARM Mach startup rights unavailable"); return 2; }
         write32(NULL,ARM_MACH_TASK,task); write32(NULL,ARM_MACH_REPLY,reply);
+        if (needed[cthread_hook]) write32(NULL,ARM_CTHREAD_HOOK,VA_mach_pthread_init);
     }
     if (live) {
         const uint32_t launch[] = {1,plan.header_va,0}; /* count, Mach header, preferred-address slide */

@@ -1778,7 +1778,7 @@ Sudoku` selects the unchanged release, finds entry `0x2310`, six segments, ten
 dylibs, 56 imports, 72 indirect references and 36 relocations. The first stub,
 `___keymgr_dwarf2_register_sections`, now binds to the guest's single-image
 registry. Normal `exit` runs the activation's `atexit` handlers in reverse
-registration order; `_exit` skips them. Seventy of 108 references resolve,
+registration order; `_exit` skips them. Seventy-one of 108 references resolve,
 including the stub and slot for `putchar`, the four Objective-C send variants
 and the `CGRectContainsPoint` hit test. The translated `putchar` writes one
 byte through the activation's stdout. Neither output nor hit testing grants
@@ -1795,8 +1795,11 @@ ARM errno to `EACCES`. A [guest formatter](../fixtures/arm1176-runner/printf.c)
 reads word-sized Darwin variadic arguments and writes through the same checked
 stdout as `putchar`. Its libSystem provider binds the non-lazy slot `0x60f8`
 to the read-only [ARM32 default rune locale](../fixtures/arm1176-runner/README.md#arm32-default-rune-locale),
-not the later x86_64 object. The first unresolved reference is the non-lazy libSystem
-slot `__cthread_init_routine` at `0x60ec`.
+not the later x86_64 object. The [early ARM cthread hook](../fixtures/arm1176-runner/README.md#early-arm-main-pthread)
+initializes a single guest pthread in r9 with its actual stack, main-thread send
+right and lazy MIG reply cache. It creates no thread. The first unresolved
+reference is the non-lazy `_mach_init_routine` slot at `0x60f4`; Space does
+not provide the required bootstrap port, clock service and semaphore setup.
 The translator exits 2
 **without applying its relocations or starting the ARM application**. An
 [SDK-compiled client](../fixtures/arm1176-runner/ordinal-client.c) instead

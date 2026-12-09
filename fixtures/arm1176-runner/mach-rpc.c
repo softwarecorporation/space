@@ -1,8 +1,54 @@
 /* Simple MIG requests, no port descriptors. These are ARM32 message
  * layouts. In particular, the host_page_size reply has a four-byte vm_size_t. */
+#include "live-layout.h"
+#include "main-pthread.h"
 typedef unsigned word;
-extern word mach_cached_reply(void);
 extern int mach_message(word *,word,word,word,word,word,word);
+extern word mach_thread(void), mach_reply(void);
+extern struct arm_main_pthread *mach_pthread_self(void);
+extern void mach_install_self(struct arm_main_pthread *);
+
+#define MAIN ((struct arm_main_pthread *)ARM_MAIN_PTHREAD)
+#define HEAD (*(word *)ARM_PTHREAD_HEAD)
+enum { signature = 0x54485244 }; /* 'THRD' */
+
+int mach_pthread_init(void) {
+    if (!HEAD) {
+        unsigned right = mach_thread();
+        if (!right) __builtin_trap(); /* crt ignores a hook's return value */
+        /* Earlier startup code can have touched this guest-owned storage. */
+        for (unsigned i=0; i<sizeof *MAIN; ++i) ((volatile unsigned char *)MAIN)[i] = 0;
+        MAIN->thread = right;
+        MAIN->flags = 0x010105; /* default policy, inherited scheduling, joinable parent */
+        MAIN->cancel = 1 | 2; /* enabled, deferred */
+        MAIN->tsd[0] = ARM_MAIN_PTHREAD;
+        MAIN->stack_top = ARM_STACK_BASE + ARM_STACK_BYTES;
+        MAIN->stack_size = ARM_STACK_BYTES;
+        MAIN->sig = signature;
+        HEAD = ARM_MAIN_PTHREAD;
+    }
+    if (HEAD != ARM_MAIN_PTHREAD || MAIN->sig != signature) __builtin_trap();
+    mach_install_self(MAIN);
+    return 0;
+}
+
+static int current(void) {
+    return HEAD == ARM_MAIN_PTHREAD && mach_pthread_self() == MAIN && MAIN->sig == signature;
+}
+static struct arm_main_pthread *checked(struct arm_main_pthread *p) {
+    if (p != MAIN || !current()) __builtin_trap();
+    return p;
+}
+int mach_main_np(void) { return !!(checked(mach_pthread_self())->flags & 4); }
+word mach_pthread_thread(struct arm_main_pthread *p) { return checked(p)->thread; }
+word mach_stack_top(struct arm_main_pthread *p) { return checked(p)->stack_top; }
+word mach_stack_size(struct arm_main_pthread *p) { return checked(p)->stack_size; }
+
+word mach_cached_reply(void) {
+    if (!current()) return *(word *)ARM_MACH_REPLY;
+    if (!MAIN->reply) MAIN->reply = mach_reply();
+    return MAIN->reply;
+}
 
 static int call(word dest, word id, word value, word *out) {
     word reply = mach_cached_reply();

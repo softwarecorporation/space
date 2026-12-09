@@ -2,7 +2,11 @@
 .arm
 .text
 #include "macho-macros.inc"
-#if defined(HISTORICAL_MACH_HOOK) || defined(CTHREAD_IMPORT)
+#ifdef CTHREAD_IMPORT
+#define PTHREAD_API(X) X(pthread_self) X(pthread_main_np) X(pthread_mach_thread_np) X(pthread_get_stackaddr_np) X(pthread_get_stacksize_np) X(mach_task_self_) X(mach_thread_self) X(mig_get_reply_port) X(mach_reply_port) X(mach_port_type) X(mach_port_deallocate)
+#define PLUS_ONE(name) +1
+.set imports,2 PTHREAD_API(PLUS_ONE)
+#elif defined(HISTORICAL_MACH_HOOK)
 .set imports,2
 #else
 .set imports,1
@@ -55,7 +59,7 @@ entry:
 #elif defined(CTHREAD_PROBE)
     .long 0x1000+local_mach_slot-image
 #ifdef CTHREAD_IMPORT
-    .long 0x2004                    // actual non-lazy import; refuse before entry
+    .long 0x2004                    // actual non-lazy libSystem data import
 #else
     .long 0x1000+local_cthread_slot-image
 #endif
@@ -92,9 +96,15 @@ observe:
 #ifdef CTHREAD_PROBE
 // Test-owned data, not libSystem exports. Stop just before the keymgr call.
 hook_count:
+#ifdef CTHREAD_IMPORT
+    mov r1,#1
+    bic sp,sp,#7
+    bl pthread_observe
+#else
     mov r1,#0x7000
     ldr r0,[r1,#16]
     add r0,r0,#80
+#endif
     mov ip,#0x2000
     ldr pc,[ip]
 count_callback:
@@ -104,10 +114,23 @@ count_callback:
     str r0,[r1,#16]
     mov r0,#97                     // not the caller's exit status
     bx lr
+#ifdef CTHREAD_IMPORT
+// Test-owned Mach cell observes fallback state; it is not a Mach provider.
+local_mach_slot: .long 0x1000+before_cell-image
+before_cell: .long 0x1000+before_hook-image
+before_hook:
+    mov r1,#0
+pthread_observe:
+    mov r0,#0x2000
+    mov r2,r9
+    mov r3,#0x7000
+    .incbin "pthread-client.text"
+#else
 local_mach_slot: .long 0x1000+null_cell-image
 null_cell: .long 0
 local_cthread_slot: .long 0x1000+test_cell-image
 test_cell: .long CTHREAD_PROBE
+#endif
 #endif
 text_end:
 .org 4096
@@ -131,9 +154,20 @@ definition prog_name,0x700c
 .byte 1,0,0,1
 .long 0
 #endif
+#ifdef CTHREAD_IMPORT
+#define NLIST(name) .long str_##name-strings; .byte 1,0,0,1; .long 0;
+PTHREAD_API(NLIST)
+#endif
 indirect: .long 4
 #if defined(HISTORICAL_MACH_HOOK) || defined(CTHREAD_IMPORT)
 .long 5
+#endif
+#ifdef CTHREAD_IMPORT
+.set index,6
+.rept imports-2
+.long index
+.set index,index+1
+.endr
 #endif
 strings: .byte 0
 argc_name: .asciz "_NXArgc"
@@ -145,5 +179,7 @@ exit_name: .asciz "__exit"
 import_hook: .asciz "_mach_init_routine"
 #elif defined(CTHREAD_IMPORT)
 import_hook: .asciz "__cthread_init_routine"
+#define STRING(name) str_##name: .ascii "_"; .asciz #name;
+PTHREAD_API(STRING)
 #endif
 end:

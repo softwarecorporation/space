@@ -431,5 +431,5 @@ for group,tests in [('protocol',[
 run(*pack,'release.bin',f'20:{a.sudoku.resolve()}',lib,f'45:{a.translator.resolve()}')
 boot(out/'release.bin',[('darwinrun Sudoku',
     'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-    'ARM resolved 70/108 references; first unsupported 60ec __cthread_init_routine from /usr/lib/libSystem.B.dylib\n'
+    'ARM resolved 71/108 references; first unsupported 60f4 _mach_init_routine from /usr/lib/libSystem.B.dylib\n'
     'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')],out/'release.log')

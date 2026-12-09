@@ -59,13 +59,16 @@ if a.legacy_crt:
               'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')
     boot(out/'hook.bin',[('darwinrun crt',denial)],out/'hook.log')
 
+    run('clang-19','-target','armv6-apple-ios2.0','-isysroot',a.iphone_sdk.resolve(),'-marm','-ffixed-r9','-Os',
+        '-ffreestanding','-fno-stack-protector','-Wall','-Wextra','-Werror','-c',here/'pthread-client.c','-o','pthread.o')
+    relocs = subprocess.check_output(['llvm-objdump-19','--macho','--reloc',out/'pthread.o'],text=True)
+    assert 'Relocation information' not in relocs, relocs
+    run('llvm-objcopy-19','--dump-section','__TEXT,__text=pthread-client.text','pthread.o')
     for case, value, result in [
             ('null', '0', 'ARM interpreted _exit\ndarwin: process exit 80'),
             ('callback', '0x1000+count_callback-image', 'ARM interpreted _exit\ndarwin: process exit 81'),
             ('nx', '0x7000', 'ARM memory denied\ndarwin: process exit 1'),
-            ('import', '0', 'ARM resolved 1/2 references; first unsupported 2004 __cthread_init_routine '
-                            'from /usr/lib/libSystem.B.dylib\nARM unsupported dynamic bindings; no entry\n'
-                            'darwin: process exit 2')]:
+            ('import', '0', 'ARM interpreted _exit\ndarwin: process exit 91')]:
         imported = case == 'import'
         run('clang-19','-target','armv6-none-eabi','-DHISTORICAL_CRT',f'-DCTHREAD_PROBE={value}',
             *(['-DCTHREAD_IMPORT'] if imported else []),'-c',here/'crt-common.S','-o','cthread.o')
@@ -75,6 +78,20 @@ if a.legacy_crt:
         assert image[off+0x44:off+0x120] == (out/'crt1.text').read_bytes()[0x44:0x120]
         run(sys.executable,root/'scripts/pack-sci-image.py',a.kernel.resolve(),out/'cthread.bin',
             f'20:{out}/cthread.macho',f'21:{a.libsystem.resolve()}',f'45:{a.translator.resolve()}')
-        count = 2 if imported else 1
+        count = 13 if imported else 1
         header = f'ARMv6 entry {off+0x1000:x} segments 5 dylibs 1 imports {count} indirect {count} relocations 0\n'
-        boot(out/'cthread.bin', [('darwinrun cthread',header+result)], out/f'cthread-{case}.log')
+        commands = [('darwinrun cthread',header+result)]
+        if imported:
+            commands += [('darwinrun cthread exhaust',header+'ARM interpreted _exit\ndarwin: process exit 92'),
+                         ('darwinrun cthread forged',header+'ARM exception\ndarwin: process exit 1'),
+                         ('darwinrun cthread nx',header+'ARM memory denied\ndarwin: process exit 1'),commands[0]]
+        boot(out/'cthread.bin',commands,out/f'cthread-{case}.log')
+        if imported:
+            # All names resolve, but this image no longer imports the CRT initializer.
+            old = b'__cthread_init_routine\0'
+            assert image.count(old) == 1
+            (out/'nohook.macho').write_bytes(image.replace(old,b'_errno\0'.ljust(len(old),b'\0')))
+            run(sys.executable,root/'scripts/pack-sci-image.py',a.kernel.resolve(),out/'nohook.bin',
+                f'20:{out}/nohook.macho',f'21:{a.libsystem.resolve()}',f'45:{a.translator.resolve()}')
+            boot(out/'nohook.bin',[('darwinrun nohook',header+'ARM pthread accessors require early CRT initialization; no entry\n'
+                                   'darwin: process exit 2')],out/'nohook.log')

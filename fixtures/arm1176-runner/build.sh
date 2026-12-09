@@ -17,13 +17,13 @@ for name in memset msg-send host-page-size geometry putchar atoi perror; do
     if [[ $name == msg-send ]]; then unit="$here/../../services/darwin-armv6-msgsend.S"; fi
     if [[ $name == geometry ]]; then unit="$here/../../services/darwin-armv6-geometry.c"; fi
     if [[ $name == host-page-size || $name == atoi ]]; then unit="$here/$name.c"; fi
-    clang-19 -target armv6-none-eabi -marm -mfpu=vfp -mfloat-abi=softfp -Os -ffreestanding -c "$unit" -o "$build/$name.arm"
+    clang-19 -target armv6-none-eabi -marm -ffixed-r9 -mfpu=vfp -mfloat-abi=softfp -Os -ffreestanding -c "$unit" -o "$build/$name.arm"
     llvm-objcopy-19 -O binary --only-section=.text "$build/$name.arm" "$build/$name.bin"
     xxd -i < "$build/$name.bin" > "$build/$name.inc"
 done
 # Variadic functions must use the target Darwin ABI. No external helpers or
 # unlinked references may escape into a freestanding code-only export.
-clang-19 -target armv6-apple-ios2.0 -marm -O2 -ffreestanding -fno-stack-protector \
+clang-19 -target armv6-apple-ios2.0 -marm -ffixed-r9 -O2 -ffreestanding -fno-stack-protector \
     -fno-jump-tables -c "$here/printf.c" -o "$build/printf.o32"
 symbols=$(llvm-nm-19 -g "$build/printf.o32")
 relocs=$(llvm-objdump-19 --macho --reloc "$build/printf.o32")
@@ -63,7 +63,7 @@ for name in live term mach foundation uikit; do
             extra+=("--defsym=$symbol=$va")
         done
     fi
-    clang-19 -target armv6-none-eabi -marm -Os -ffreestanding -fno-unwind-tables -fno-stack-protector \
+    clang-19 -target armv6-none-eabi -marm -ffixed-r9 -Os -ffreestanding -fno-unwind-tables -fno-stack-protector \
         "${fp[@]}" -c "$here/$unit.c" -o "$build/$name.arm"
     base=$(awk -v key="ARM_${name^^}_CODE" '$2 == key {print $3}' "$here/live-layout.h")
     ld.lld-19 -m armelf -Ttext="$base" -e "$entry" "$build/$name.arm" "${extra[@]}" -o "$build/$name.elf"
