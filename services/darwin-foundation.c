@@ -792,22 +792,24 @@ const void *timer_info(struct selector_timer *t, const void *cmd)
     return info;
 }
 
-static int object_action(const char *types)
+static int action_takes_object(const void *target, const char *action)
 {
-    return types && (equal_bytes(types, "v@:@", sizeof "v@:@") ||
-                     equal_bytes(types, "v24@0:8@16", sizeof "v24@0:8@16"));
+    const char *types = receiver_types(target, action);
+    if (types) {
+        if (equal_bytes(types, "v@:@", sizeof "v@:@") || equal_bytes(types, "v24@0:8@16", sizeof "v24@0:8@16")) return 1;
+        if (equal_bytes(types, "v@:", sizeof "v@:") || equal_bytes(types, "v16@0:8", sizeof "v16@0:8")) return 0;
+    }
+    foundation_unsupported();
 }
 
 /* The selected guest IMP can change after submission. Check its ABI at
  * delivery, then send through ordinary dispatch. */
 static void send_action(const void *target, const char *action, const void *argument)
 {
-    const char *types = receiver_types(target, action);
-    if (object_action(types))
+    if (action_takes_object(target, action))
         foundation_send(target, action, argument);
-    else if (types && (equal_bytes(types, "v@:", sizeof "v@:") || equal_bytes(types, "v16@0:8", sizeof "v16@0:8")))
+    else
         foundation_send(target, action);
-    else foundation_unsupported();
 }
 
 struct delay_block {
@@ -1978,8 +1980,7 @@ void center_add(struct center *c, const void *sel, const void *observer, const c
     (void)sel;
     struct center_state *s = center_state(c);
     if (!observer || !selector) foundation_unsupported();
-    const char *types = receiver_types(observer, selector);
-    if (!object_action(types)) foundation_unsupported();
+    action_takes_object(observer, selector);
     if (name && !(name = (const void *)foundation_send(name, "copyWithZone:", NULL))) foundation_unsupported();
     struct observation *r = guest_malloc(sizeof *r);
     if (!r) foundation_unsupported();
@@ -2129,7 +2130,7 @@ void center_post(struct center *c, const void *sel, const void *name, const void
         state_unlock(&s->lock);
         if (retired) observation_drop(r);
         if (target) {
-            foundation_send(target, r->selector, n);
+            send_action(target, r->selector, n);
             if (r->weak) foundation_send(target, "release");
             else {
                 state_lock(&s->lock);

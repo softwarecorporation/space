@@ -1676,6 +1676,14 @@ without allocating a copy. With the original bounded heap, the next failure
 is a 64-byte observer registration for `NSApplicationDidFinishLaunchingNotification`:
 libSystem returns null and Foundation exits 127 before the delegate runs.
 
+Foundation accepts void notification selectors that take either the notice or
+no argument. macOS delivers both, including when they observe the same post.
+In a test image with additional activation-private heap, Spectacle's own
+delegate registers `enableStatusItem` and its workspace observers. It then
+finds `Defaults.plist` and sends `initWithContentsOfFile:` to an allocated
+NSDictionary at `0x1000139f3`. That send does not return. This run did not
+reach `registerDefaults:` or draw the accessibility dialog.
+
 The delayed-selector slice accepts zero delay on the main context and a
 compiled app or framework selector. The guest main FIFO owns a copied block
 and the block holds both the receiver and argument until delivery. It checks

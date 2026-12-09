@@ -8,6 +8,7 @@
 @interface FeedObserver : NSObject
 - (void)receive:(NSNotification *)notice;
 - (void)record:(NSNotification *)notice;
+- (void)refresh;
 @end
 
 static FeedObserver *first, *second;
@@ -31,6 +32,10 @@ static void delivered(unsigned bit, NSNotification *notice) {
 }
 - (void)record:(NSNotification *)notice {
     delivered(self == first ? 2 : self == second ? 8 : 0, notice);
+}
+- (void)refresh {
+    if (self != first || !(pending & 16)) wrongDelivery = 1;
+    pending &= ~16u;
 }
 @end
 
@@ -74,6 +79,9 @@ static int check(void) {
     [main removeObserver:second];
     if (!post(main, feed, first, early, one, 0)) return 11;
     if (!post(local, feed, first, early, one, 8)) return 12;
+    [local addObserver:first selector:@selector(refresh) name:feed object:first];
+    if (!post(local, feed, first, late, two, 8|16)) return 18;
+    [local removeObserver:first];
     [local removeObserver:second];
     if (!post(local, feed, first, nil, nil, 0)) return 13;
     [main removeObserver:first];

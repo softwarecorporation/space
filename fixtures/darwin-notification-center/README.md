@@ -17,7 +17,8 @@ particular order. Inside each callback it checks the notification's name
 bytes, sender identity and either nil `userInfo` or its posted `revision`
 value. Selective removal must preserve the first observer's other registration;
 removing the second observer from the default center must leave its private
-registration live.
+registration live. The private center then delivers the same post to `record:`
+and the zero-argument `refresh` selector. Neither runs after removal.
 
 ## macOS and Space results
 
@@ -50,8 +51,8 @@ llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$out/notification-cent
 sha256sum "$out/notification-center.macho"
 ```
 
-The script compares its output byte-for-byte with the included 19,104-byte
-x86_64 PIE, SHA-256 `8ea572806d77d0163589cd45e1b36882588f640b985b8e9883883e5f8e990b24`.
+The script compares its output byte-for-byte with the included 19,192-byte
+x86_64 PIE, SHA-256 `60d806145e18f51fa359eb563c148b86307ffc7c401d2b6be8207b25fe471566`.
 
 | Ordinal | Dependency | Imported symbols |
 | --- | --- | --- |
