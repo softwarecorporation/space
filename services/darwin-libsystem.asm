@@ -5,6 +5,7 @@ section .provider progbits alloc exec nowrite align=16
 extern guest_malloc,guest_calloc,guest_free,block_copy,block_release,block_assign,block_dispose
 extern guest_fopen,guest_fread,guest_ferror,guest_feof,guest_fclose
 extern guest_fwrite,guest_fputc,guest_fileno,guest_fseek,guest_ftell,guest_fprintf
+extern guest_mkstemp
 extern guest_strtoull,guest_find_unwind_sections,guest_register_add_image,guest_sprintf_chk
 extern guest_asprintf,guest_dispatch_async,guest_dispatch_main,guest_dispatch_once
 extern guest_dispatch_get_global_queue
@@ -23,6 +24,7 @@ dd exit_name, exit, getchar_name, getchar, putchar_name, putchar
 dd puts_name, puts, binder_name, unbound
 dd path_name, executable_path
 dd open_name, file_open, read_name, file_read, close_name, file_close
+dd mkstemp_name, make_temp_file
 dd write_name, file_write, unlink_name, file_unlink
 dd chmod_name, file_chmod, lchmod_name, file_chmod ; neither guest namespace contains symlinks
 dd fchown_name, file_fchown
@@ -64,6 +66,7 @@ puts_name: db '_puts',0
 binder_name: db 'dyld_stub_binder',0
 path_name: db '__NSGetExecutablePath',0
 open_name: db '_open',0
+mkstemp_name: db '_mkstemp',0
 read_name: db '_read',0
 write_name: db '_write',0
 unlink_name: db '_unlink',0
@@ -145,6 +148,7 @@ stderr_initial: dq 0x6000ff08, 0, 0
                 dw 0x000a, 2
                 dd 0
 open_stream: jmp guest_fopen
+make_temp_file: jmp guest_mkstemp
 read_items: jmp guest_fread
 stream_error: jmp guest_ferror
 stream_eof: jmp guest_feof

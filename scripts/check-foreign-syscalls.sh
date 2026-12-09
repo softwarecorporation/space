@@ -1635,6 +1635,20 @@ for fixture in nsdata mutable-data; do
   echo "PASS: $class SDK client, unsupported selector and clean relaunch"
 done
 
+mutable_bundle="$BUILD_DIR/Mutable.app"
+mkdir -p "$mutable_bundle/Contents/MacOS"
+cp "$SPACE_DIR/fixtures/darwin-mutable-data/mutable-data.macho" "$mutable_bundle/Contents/MacOS/Probe"
+printf '%s\n' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Probe</string></dict></plist>' > "$mutable_bundle/Contents/Info.plist"
+linked_cpu=Nehalem,+rdrand run_linked mutable-data-temp "$mutable_bundle" 'darwinrun data temp\n' \
+  "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun data temp$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun data temp' 'NSMutableData: mkstemp PASS' 'darwin: process exit 0' 'space> halt')
+linked_cpu=Nehalem,-rdrand run_linked mutable-data-no-rng "$mutable_bundle" 'darwinrun data no-rng\n' \
+  "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun data no-rng$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun data no-rng' 'NSMutableData: mkstemp EIO' 'darwin: process exit 0' 'space> halt')
+echo 'PASS: mkstemp on mutable bytes creates independent temporary files, rejects bundle writes and fails with EIO without entropy'
+
 run_linked nsdate "$SPACE_DIR/fixtures/darwin-nsdate/nsdate.macho" \
   'darwinrun date check\ndarwinrun date unsupported\ndarwinrun date check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 date_lines=(-63114076800 63113904000 'NSDate: PASS' 'darwin: process exit 0')

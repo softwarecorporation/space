@@ -15,11 +15,26 @@ It retains the snapshot with `CFRetain`, relinquishes the Objective-C copy
 reference, and checks the snapshot after in-place mutation and further growth.
 The two mutable objects also exercise retain and release across the bridge.
 
+The `temp` mode tests the file operation separately. Like Sparkle's
+`temporaryFilename`, it appends the template including its NUL terminator and
+passes `mutableBytes` directly to `mkstemp`. Two `/tmp/delta.XXXXXX` inputs
+must produce distinct names. The client writes different bytes, reads each
+back on the returned descriptor, closes both, and reopens each name to check
+its contents. After each unlink, opening that path must fail with `ENOENT`.
+The client then calls `mkstemp` twice on `/tmp/delta-fixed`, which has no
+trailing `X`. The second call must fail with `EEXIST` and leave the byte
+written through the first descriptor intact.
+Space's harness packages the client as `Mutable.app`; `mkstemp` inside that
+bundle must fail with `EROFS`. The `no-rng` mode uses the writable `/tmp`
+template but requires `mkstemp` to fail with `EIO` when RDRAND is unavailable.
+
 ## Expected results
 
 | Mode | Standard output (each line ends in LF) | Exit |
 | --- | --- | ---: |
 | `check` | `NSMutableData: PASS` | 0 |
+| `temp`, Space with RDRAND | `NSMutableData: mkstemp PASS` | 0 |
+| `no-rng`, Space without RDRAND | `NSMutableData: mkstemp EIO` | 0 |
 | `unsupported`, macOS | `NSMutableData: sending resetBytesInRange:` then `NSMutableData: resetBytesInRange: returned` | 90 |
 | `unsupported`, Space | `NSMutableData: sending resetBytesInRange:` only | 127 |
 | Missing, unknown, or extra arguments | None | 64 |
@@ -43,6 +58,6 @@ llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$out/mutable-data.mach
 ```
 
 The script compares the x86_64 PIE byte-for-byte with `mutable-data.macho`
-(17,776 bytes; SHA-256 `4887d3bcd0db0235b47b52cdd2bdc35fa065768c03d9e86463b41e4bcba6ad91`).
+(18,224 bytes; SHA-256 `757847624c3a7f20d4af11a0a6b427c22ab62c2d7fae0fe900ab13682cab0ffd`).
 The client binds `_OBJC_CLASS_$_NSMutableData` to CoreFoundation (ordinal 3),
-not Foundation (ordinal 2). It links no Space code.
+not Foundation (ordinal 2), and `_mkstemp` to libSystem. It links no Space code.

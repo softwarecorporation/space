@@ -745,8 +745,12 @@ bounded to 4,095 UTF-8 bytes; a trimmed copy cannot contain an interior NUL.
 `bitmapRepresentation` remains unsupported. No kernel or loader change was needed.
 Lookup 76 resolves `NSMutableData` at CoreFoundation ordinal 13. Sparkle's
 `_temporaryFilename` appends a NUL-terminated path and requests writable bytes
-for `mkstemp`. Only the buffer operations are implemented here; they do not
-create a file. The same [SDK client](../fixtures/darwin-mutable-data/) on macOS
+for `mkstemp`. Guest libSystem replaces trailing `X` characters in that buffer
+and opens the name read/write with exclusive creation and mode 0600. It uses
+the existing private `/tmp` namespace. Packaged paths remain read-only. When
+the CPU cannot provide random bits for a suffix, the call fails with `EIO`.
+The [SDK client](../fixtures/darwin-mutable-data/) checks two independent files
+on Space. Its original buffer test on macOS
 27.2 and in Space grows a buffer to 548 bytes, reads its mutations through
 CFData and verifies that an immutable copy remains unchanged. `resetBytesInRange:`
 works on macOS but stops the guest with exit 127 in Space.

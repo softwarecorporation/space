@@ -1,22 +1,12 @@
 #include "darwin-cf-slot.h"
 #include "darwin-fsref.h"
 #include "darwin-libsystem-lookup.h"
-#include <cpuid.h>
+#include "darwin-random.h"
 
-/* Both CPUID and RDRAND execute at CPL3. Unavailable entropy is a creation
- * failure; do not use the stack guard, a clock, or an object address. */
-__attribute__((target("rdrnd")))
 struct slot *uuid_create(const void *allocator)
 {
-    unsigned a, b, c, d;
-    __cpuid(1, a, b, c, d);
-    if (allocator || !(c & bit_RDRND)) return NULL;
     unsigned long long words[2];
-    for (unsigned i = 0; i < 2; ++i) {
-        unsigned tries = 10;
-        while (!__builtin_ia32_rdrand64_step(&words[i]))
-            if (!--tries) return NULL;
-    }
+    if (allocator || !darwin_random_words(words, 2)) return NULL;
     struct slot *s = reserve_slot();
     if (s) {
         __builtin_memcpy(s->input, words, sizeof words);

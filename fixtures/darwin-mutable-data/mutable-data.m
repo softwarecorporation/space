@@ -1,6 +1,9 @@
 #import <Foundation/NSData.h>
 #include <CoreFoundation/CFData.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -68,9 +71,68 @@ static int check(void) {
     return puts("NSMutableData: PASS") < 0 ? 10 : 0;
 }
 
+static char *template_bytes(const char *pattern) {
+    NSMutableData *data = [NSMutableData data];
+    [data appendBytes:pattern length:strlen(pattern) + 1];
+    return [data mutableBytes];
+}
+
+static int reads_only(int fd, char expected) {
+    char byte;
+    return read(fd, &byte, 1) == 1 && byte == expected && read(fd, &byte, 1) == 0;
+}
+
+static const char pattern[] = "/tmp/delta.XXXXXX";
+
+static int temp(void) {
+    char *paths[2];
+    int fds[2];
+    for (int i = 0; i < 2; ++i) {
+        paths[i] = template_bytes(pattern);
+        if (!paths[i] || strcmp(paths[i], pattern)) return 20;
+        fds[i] = mkstemp(paths[i]);
+        if (fds[i] < 0 || paths[i][sizeof pattern - 1] != '\0' ||
+            strlen(paths[i]) != sizeof pattern - 1 ||
+            memcmp(paths[i], pattern, sizeof pattern - sizeof("XXXXXX"))) return 21;
+    }
+    if (fds[0] == fds[1] || !strcmp(paths[0], paths[1])) return 22;
+    const char values[] = {'A', 'B'};
+    for (int i = 0; i < 2; ++i)
+        if (write(fds[i], &values[i], 1) != 1) return 23;
+    for (int i = 0; i < 2; ++i)
+        if (lseek(fds[i], 0, SEEK_SET) != 0 || !reads_only(fds[i], values[i]) || close(fds[i])) return 24;
+    for (int i = 0; i < 2; ++i) {
+        int fd = open(paths[i], O_RDONLY);
+        if (fd < 0 || !reads_only(fd, values[i]) || close(fd)) return 25;
+        if (unlink(paths[i]) || open(paths[i], O_RDONLY) != -1 || errno != ENOENT) return 26;
+    }
+
+    char fixed[] = "/tmp/delta-fixed";
+    int fd = mkstemp(fixed);
+    if (fd < 0 || strcmp(fixed, "/tmp/delta-fixed") || write(fd, "F", 1) != 1 || close(fd)) return 29;
+    errno = 0;
+    if (mkstemp(fixed) != -1 || errno != EEXIST) return 30;
+    fd = open("/tmp/delta-fixed", O_RDONLY);
+    if (fd < 0 || !reads_only(fd, 'F') || close(fd) || unlink("/tmp/delta-fixed")) return 31;
+
+    char *sealed = template_bytes("/Applications/Mutable.app/Contents/MacOS/delta.XXXXXX");
+    errno = 0;
+    if (!sealed || mkstemp(sealed) != -1 || errno != EROFS) return 27;
+    return puts("NSMutableData: mkstemp PASS") < 0;
+}
+
+static int no_rng(void) {
+    char *path = template_bytes(pattern);
+    errno = 0;
+    if (!path || mkstemp(path) != -1 || errno != EIO) return 28;
+    return puts("NSMutableData: mkstemp EIO") < 0;
+}
+
 int main(int argc, char **argv) {
     if (argc != 2) return 64;
     if (!strcmp(argv[1], "check")) return check();
+    if (!strcmp(argv[1], "temp")) return temp();
+    if (!strcmp(argv[1], "no-rng")) return no_rng();
     if (strcmp(argv[1], "unsupported")) return 64;
 
     const UInt8 payload[] = {0x12, 0xff, 0x34}, reset[] = {0x12, 0, 0x34};

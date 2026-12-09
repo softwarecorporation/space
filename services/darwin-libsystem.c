@@ -5,6 +5,7 @@
 #include <limits.h>
 #include "darwin-macho64.h"
 #include "darwin-libsystem-lookup.h"
+#include "darwin-random.h"
 
 extern void *copy(void *, const void *, size_t), *fill(void *, int, size_t);
 extern void fatal(void) __attribute__((noreturn));
@@ -303,8 +304,35 @@ void *guest_calloc(size_t count, size_t size)
 }
 
 #pragma clang section text=".text"
-extern int file_open(const char *, int), file_close(int);
+extern int file_open(const char *, int, int), file_close(int);
 extern intptr_t file_read(int, void *, size_t);
+
+int guest_mkstemp(char *path)
+{
+    static const char alphabet[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    size_t len = 0;
+    while (len < 1024 && path[len]) ++len;
+    if (!len || len == 1024) { *errno_slot() = len ? 63 : 22; return -1; }
+    size_t start = len;
+    while (start && path[start - 1] == 'X') --start;
+    for (unsigned attempt = 0; attempt < 128; ++attempt) {
+        unsigned long long word = 0;
+        unsigned left = 0;
+        for (size_t i = start; i < len;) {
+            if (!left) {
+                if (!darwin_random_words(&word, 1)) { *errno_slot() = 5; return -1; }
+                left = 10;
+            }
+            unsigned digit = word & 63;
+            if (digit < sizeof alphabet - 1) path[i++] = alphabet[digit];
+            word >>= 6;
+            --left;
+        }
+        int fd = file_open(path, 0xa02, 0600); /* O_RDWR | O_CREAT | O_EXCL */
+        if (fd >= 0 || *errno_slot() != 17 || start == len) return fd;
+    }
+    return -1; /* EEXIST from the final exclusive open */
+}
 
 /* Darwin strhash.h exposes these layouts, including the bucket chains. */
 struct hash_node { char *key; void *data; struct hash_node *next; };
@@ -405,7 +433,7 @@ struct stream *guest_fopen(const char *path, const char *mode)
     }
     struct stream *s = guest_malloc(sizeof *s);
     if (!s) return NULL;
-    int fd = file_open(path, 0);
+    int fd = file_open(path, 0, 0);
     if (fd < 0) { guest_free(s); return NULL; }
     fill(s, 0, sizeof *s);
     s->flags = reading | unbuffered;
