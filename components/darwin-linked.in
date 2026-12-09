@@ -134,11 +134,12 @@ var darwin-worker-headers: [DarwinWorkerHeader] = [
   DarwinWorkerHeader {provider: DARWIN-CORESERVICES, count: 6, offset: 64, tag: "CSV1"},
   DarwinWorkerHeader {provider: DARWIN-CORESERVICES, count: 8, offset: 80, tag: "CSV2"},
   DarwinWorkerHeader {provider: DARWIN-CORESERVICES, count: 13, offset: 120, tag: "CSV3"},
+  DarwinWorkerHeader {provider: DARWIN-CORESERVICES, count: 17, offset: 152, tag: "CSV4"},
   DarwinWorkerHeader {provider: DARWIN-QUARTZCORE, count: 12, offset: 4092, tag: "QCW1"},
   DarwinWorkerHeader {provider: DARWIN-IOKIT, count: 3, offset: 40, tag: "IOQ1"}]
 
 fn darwin-header-worker(idx: Int, page: Int) -> Bool {
-  for i in 0..13 {
+  for i in 0..14 {
     let row = darwin-worker-headers[i]
     if row.provider == idx && (row.count == 0 || row.count == load32(page + 12)) && memcmp(page + row.offset, row.tag, 4) == 0 { return true }
   }
@@ -292,7 +293,7 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
         if darwin-li-name(name, len, "_kUTTypeApplication _kUTTypeBundle") != 0 {
           if cf == 0 || memcmp(cf + 0x664, "UTI1", 4) != 0 { return 0 }
         }
-        if darwin-li-name(name, len, "_kLSSharedFileListSessionLoginItems _LSSharedFileListCreate _LSSharedFileListCopySnapshot _LSSharedFileListGetTypeID _LSSharedFileListGetSeedValue") != 0 {
+        if darwin-li-name(name, len, "_kLSSharedFileListSessionLoginItems _LSSharedFileListCreate _LSSharedFileListCopySnapshot _LSSharedFileListGetTypeID _LSSharedFileListGetSeedValue _kLSSharedFileListItemLast _LSSharedFileListInsertItemURL _LSSharedFileListItemRemove _LSSharedFileListItemResolve") != 0 {
           if cf == 0 || memcmp(cf + 0x98c, "LSL1", 4) != 0 { return 0 }
         }
       }

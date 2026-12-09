@@ -247,7 +247,7 @@ values; this grants no accessibility or window access. The same graph accepts
 a sized `BZR1` decoder (36) or `XAR1` archive reader (37). The readers use
 their existing private workspaces; neither adds write access to the bundle.
 Carbon (30) and CoreServices (31) can join the XML graph with their `EVT1` through `EVT4`
-and `CSV1` through `CSV3` headers respectively. Events remain process-local; `FSRef` lookup
+and `CSV1` through `CSV4` headers respectively. Events remain process-local; `FSRef` lookup
 still uses the read-only package namespace. Each mapped provider must
 independently qualify, including CoreGraphics or CommonCrypto when
 mapped only as a re-export.
@@ -721,10 +721,13 @@ groups share CoreFoundation's slot lock; execution consumes the group once
 before reading the stream or verifying a signature. Kind 35 can participate
 with the `IOQ1` queue ABI described above. Kind 31 (CoreServices) permits a
 worker when six exports are followed by `CSV1` at offset 64, eight by
-`CSV2` at offset 80, or thirteen by `CSV3` at offset 120. The two `CSV2` exports are immutable `CFStringRef` slots
+`CSV2` at offset 80, thirteen by `CSV3` at offset 120, or seventeen by `CSV4`
+at offset 152. The two `CSV2` exports are immutable `CFStringRef` slots
 for the application and bundle UTIs. Binding them requires CoreFoundation's
-`UTI1` marker at offset `0x664`; the original six need no such marker. The five
-additional session-list exports require `LSL1` at CoreFoundation offset `0x98c`.
+`UTI1` marker at offset `0x664`; the original six need no such marker. The
+session-list exports require `LSL1` at CoreFoundation offset `0x98c`. `CSV4`
+adds the virtual append position and the failure paths for insert, remove and
+resolve; it does not issue item references or bind a session writer.
 CoreFoundation owns the list's reference count and the immutable array named by
 the pointer at `0x990`. A snapshot grants no session-start authority. Layout lookup
 uses caller-owned buffers, and file references resolve through the same package

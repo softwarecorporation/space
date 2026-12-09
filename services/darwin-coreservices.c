@@ -48,6 +48,33 @@ const void *LSSharedFileListCopySnapshot(const struct slot *list, uint32_t *seed
     return snapshot;
 }
 
+struct list_item;
+
+struct list_item *LSSharedFileListInsertItemURL(const struct slot *list, const struct list_item *after,
+    const void *name, const void *icon, const void *url, const void *set, const void *clear)
+{
+    /* Even a valid append has no registration service to perform it. Failure
+     * transfers no ownership: do not consume, retain or copy the arguments. */
+    (void)list; (void)after; (void)name; (void)icon; (void)url; (void)set; (void)clear;
+    return NULL;
+}
+
+int32_t LSSharedFileListItemRemove(const struct slot *list, const struct list_item *item)
+{
+    /* This namespace issues no item references. The SDK's virtual append
+     * position is not an item one can remove, even from a valid list. */
+    (void)list; (void)item;
+    return -50; /* paramErr: no actual item argument */
+}
+
+int32_t LSSharedFileListItemResolve(const struct list_item *item, uint32_t flags,
+                                    const void **url, struct file_ref *ref)
+{
+    (void)item; (void)flags; (void)ref;
+    if (url) *url = NULL; /* No owned URL; no FSRef to publish on failure. */
+    return -50; /* No issued item, not a missing file behind a real item. */
+}
+
 static void store_ref(struct file_ref *ref, bytes path, unsigned n)
 {
     ref->length = n;

@@ -1290,7 +1290,7 @@ sed -n '/^space> darwinrun worker /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pr
   "space> $cmd $resources/Data" 'worker FSRef: directory + file' 'darwin: process exit 0' \
   "space> $cmd $resources/Omitted" 'worker FSRef: directory + fnfErr' 'darwin: process exit 0' 'space> halt')
 cp "$BUILD_DIR/coreservices.bin" "$BUILD_DIR/coreservices-main-only.bin"
-dd if=/dev/zero of="$BUILD_DIR/coreservices-main-only.bin" bs=1 seek=120 count=4 conv=notrunc status=none
+dd if=/dev/zero of="$BUILD_DIR/coreservices-main-only.bin" bs=1 seek=152 count=4 conv=notrunc status=none
 run_linked worker-fsref-legacy "$bundle" "$cmd $resources/Data\n" \
   "$libsystem" "31:$BUILD_DIR/coreservices-main-only.bin" --bundle-resource Data
 sed -n '/^space> darwinrun worker /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
@@ -1324,7 +1324,7 @@ if [[ -n ${EXPAT_DIR:-} ]]; then
   run_linked uti-worker "$bundle" "$uti_cmd\n$uti_cmd\n" "${uti_worker[@]}" "31:$BUILD_DIR/coreservices.bin"
   sed -n '/^space> darwinrun types /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${uti_ok[@]}" "${uti_ok[@]}" 'space> halt')
   cp "$BUILD_DIR/coreservices.bin" "$BUILD_DIR/coreservices-wrong-tag.bin"
-  printf CSV1 | dd of="$BUILD_DIR/coreservices-wrong-tag.bin" bs=1 seek=120 conv=notrunc status=none
+  printf CSV1 | dd of="$BUILD_DIR/coreservices-wrong-tag.bin" bs=1 seek=152 conv=notrunc status=none
   for revision in six wrong-tag; do
     run_linked "uti-worker-$revision" "$bundle" "$uti_cmd\n" "${uti_worker[@]}" "31:$BUILD_DIR/coreservices-$revision.bin"
     sed -n '/^space> darwinrun types /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${uti_denied[@]}")

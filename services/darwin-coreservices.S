@@ -16,12 +16,18 @@ exports:
     .long type_name - header, LSSharedFileListGetTypeID - header
     .long seed_name - header, LSSharedFileListGetSeedValue - header
     .long session_name - header, session_ref - header
+    .long insert_name - header, LSSharedFileListInsertItemURL - header
+    .long remove_name - header, LSSharedFileListItemRemove - header
+    .long resolve_name - header, LSSharedFileListItemResolve - header
+    .long last_name - header, last_ref - header
 exports_end:
-    .ascii "CSV3"   /* CSV2 plus the read-only session list. */
+    .ascii "CSV4"   /* CSV3 plus refusal of login-item writes and resolution. */
 .balign 8
 application_ref: .quad application_string
 bundle_ref:      .quad bundle_string
 session_ref:     .quad session_string
+last_ref:        .quad last_position
+last_position:   .byte 1   /* Borrowed virtual insertion position, never a list member. */
 
 /* UTI1 pins the first two string addresses; LSL1 also recognizes the third. */
 .org 0x100
@@ -56,4 +62,8 @@ snapshot_name: .asciz "_LSSharedFileListCopySnapshot"
 type_name:     .asciz "_LSSharedFileListGetTypeID"
 seed_name:     .asciz "_LSSharedFileListGetSeedValue"
 session_name:  .asciz "_kLSSharedFileListSessionLoginItems"
+insert_name:   .asciz "_LSSharedFileListInsertItemURL"
+remove_name:   .asciz "_LSSharedFileListItemRemove"
+resolve_name:  .asciz "_LSSharedFileListItemResolve"
+last_name:     .asciz "_kLSSharedFileListItemLast"
 .section .note.GNU-stack,"",@progbits

@@ -22,7 +22,17 @@ It has count zero, terminates fast enumeration, remains valid after the list's
 last release and needs no additional slot even when the pool is full. An
 optional `UInt32` receives the same seed as `LSSharedFileListGetSeedValue`.
 Invalid list arguments return `NULL` without writing a seed (Space behavior).
-There is no insert, remove, resolve, persistence or startup implementation.
+
+`kLSSharedFileListItemLast` is a borrowed virtual insertion position, not the
+last member of the array. With no registration service, insert returns `NULL`
+even for a valid list, append position and file URL. It does not take ownership
+of the inputs. Neither the empty snapshot nor a failed insertion can supply a
+real item for remove or resolve. Space returns `paramErr` for an invalid item;
+resolve clears an optional URL output without releasing its prior value and
+leaves optional FSRef storage untouched. The SDK specifies the output types and
+ownership on success, not a particular status or buffer contents for these
+invalid inputs. No operation consults the host session, writes a file, or
+registers anything to run at login.
 
 ## Rebuild and run
 
@@ -35,8 +45,8 @@ bash fixtures/darwin-login-items/rebuild.sh "$b/apple-cli/apple-sdks/MacOSX10.12
 llvm-objdump-19 --macho --bind --lazy-bind "$b/login-items-rebuild/login-items.macho"
 ```
 
-Clang/LLD 19.1.7 produce the checked-in 14,216-byte executable (SHA-256
-`77b96631d445e9dceaa0d37aba138c2a4500b3111e11a28328ade0d5ba9f2194`).
+Clang/LLD 19.1.7 produce the checked-in 19,072-byte executable (SHA-256
+`c72c399edc457ab7c7e693e6e4404ab4af8af913505afa0d724303637f76708d`).
 Pack it as record 20 with libSystem (21), Foundation (23), libobjc (24),
 CoreFoundation (29) and CoreServices (31). `darwinrun login-items` must print
 `Session login items: PASS` followed by `darwin: process exit 0` on each launch.
@@ -45,8 +55,12 @@ slot 256 times, and uses the original snapshot as an NSArray after all list
 handles have been released. Its limits and negative inputs are tests of Space,
 not claims about running this client on macOS.
 
-Provider pairing: `CSV3` has 13 exports and its tag at byte 120. The list
+The failure checks use a CFURL for the existing guest root, compare both
+snapshots and seeds, and verify the URL and FSRef inputs survive. They refuse
+to call insert unless the snapshot is Space's private empty array class.
+
+Provider pairing: `CSV4` has 17 exports and its tag at byte 152. The list
 exports need CF's `LSL1` at `0x98c`; the adjacent pointer at `0x990` is private
-to these guest providers. Older `CSV1`/`CSV2` rows remain meaningful for their
-existing APIs. A signed Spectacle lookup of the read symbols is not a successful
-run of the helper: the executable eagerly imports the unsupported writer too.
+to these guest providers. `CSV3` remains the 13-export read-only profile.
+The signed executable binds the three operation functions at lookups 304–306;
+it next stops at `_NSBeep` in AppKit (308), before entry into the application.

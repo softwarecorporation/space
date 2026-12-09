@@ -597,8 +597,10 @@ writing anything. The LP64 call ignores the legacy `FSSpec` argument.
 The [session login-items client](../fixtures/darwin-login-items/) opens the
 guest session list, copies its snapshot, releases the list and enumerates the
 snapshot as an `NSArray`. The list is empty because this activation has no
-startup service. An unknown list identifier returns null. Neither opening the
-list nor copying it grants permission to start anything at login.
+startup service. An unknown list identifier returns null. Attempting to append
+a guest file URL also returns null and leaves the seed and snapshot unchanged.
+The virtual append position is not a list member: removing or resolving it
+returns `paramErr`. None of these calls starts anything at login.
 
 The [Carbon client](../fixtures/darwin-carbon-event/README.md) creates a
 keyboard event, attaches a typed `EventHotKeyID`, and reads the direct object

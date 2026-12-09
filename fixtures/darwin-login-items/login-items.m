@@ -8,6 +8,41 @@ static LSSharedFileListRef open_session(void) {
     return LSSharedFileListCreate(kCFAllocatorDefault, kLSSharedFileListSessionLoginItems, NULL);
 }
 
+static int check_read_only(LSSharedFileListRef list, CFArrayRef before, UInt32 seed) {
+    // Never submit an insertion to a native macOS session, even an empty one.
+    if (strcmp(class_getName(object_getClass((__bridge id)before)), "SpaceEmptyCFArray")) return 21;
+    static const UInt8 root[] = "/";
+    FSRef ref, untouched;
+    Boolean directory = false;
+    if (FSPathMakeRef(root, &ref, &directory) != noErr || !directory) return 15;
+    untouched = ref;
+    CFURLRef target = CFURLCreateFromFSRef(NULL, &ref);
+    LSSharedFileListItemRef last = kLSSharedFileListItemLast;
+    if (!target || !last || (const void *)last == before || (const void *)last == list) return 16;
+    if (LSSharedFileListInsertItemURL(list, last, NULL, NULL, target, NULL, NULL) ||
+        LSSharedFileListInsertItemURL(list, last, CFSTR("Session test"), NULL, target, NULL, before)) return 17;
+
+    // No item is issued. Neither the insertion position nor the URL is a member.
+    LSSharedFileListItemRef invalid[] = {last, NULL, (LSSharedFileListItemRef)target};
+    for (unsigned i = 0; i < sizeof invalid / sizeof *invalid; ++i) {
+        CFURLRef out = target; // borrowed initial value; the callee must not release it
+        if (LSSharedFileListItemRemove(list, invalid[i]) != paramErr ||
+            LSSharedFileListItemResolve(invalid[i], 0, &out, &ref) != paramErr || out ||
+            memcmp(&ref, &untouched, sizeof ref) ||
+            LSSharedFileListItemResolve(invalid[i], kLSSharedFileListDoNotMountVolumes, NULL, NULL) != paramErr) return 18;
+    }
+    UInt8 path[sizeof root];
+    if (!CFURLGetFileSystemRepresentation(target, true, path, sizeof path) || memcmp(path, root, sizeof root)) return 19;
+    CFRelease(target);
+
+    UInt32 after_seed = ~seed;
+    CFArrayRef after = LSSharedFileListCopySnapshot(list, &after_seed);
+    if (!after || CFGetTypeID(after) != CFArrayGetTypeID() || CFArrayGetCount(after) ||
+        CFArrayGetCount(before) || after_seed != seed || LSSharedFileListGetSeedValue(list) != seed) return 20;
+    CFRelease(after);
+    return 0;
+}
+
 int main(void) {
     CFStringRef type = kLSSharedFileListSessionLoginItems;
     if (!type || !CFGetTypeID(type) || CFGetTypeID(type) != CFGetTypeID(kUTTypeBundle) ||
@@ -36,6 +71,8 @@ int main(void) {
     if (!snapshot || seed != LSSharedFileListGetSeedValue(list) ||
         CFGetTypeID(snapshot) != CFArrayGetTypeID() || CFArrayGetCount(snapshot) != 0 ||
         LSSharedFileListCopySnapshot((LSSharedFileListRef)snapshot, NULL)) return 7;
+    int rc = check_read_only(list, snapshot, seed);
+    if (rc) return rc;
 
     LSSharedFileListRef full[63];
     for (unsigned i = 0; i < 63; ++i) {
