@@ -5,6 +5,7 @@
 #include "live-symbols.h"
 #include "term-symbols.h"
 #include "mach-symbols.h"
+#include "foundation-symbols.h"
 #include "guest-offsets.h"
 #include "../../services/darwin-armv6-macho.h"
 #include "../../services/darwin-armv6-objc1.h"
@@ -19,8 +20,8 @@
 enum { data_base = 0x100000, stack_base = 0x200000, page = arm_vm_page_size, max_regions = 16 };
 static arm_cpu_t cpu;
 static unsigned char image[65536], data[page], stack[page];
-static struct { uint32_t base, length, perm, offset; } regions[max_regions];
-static unsigned count;
+static struct { uint32_t base, length, perm, offset; } regions[max_regions+3];
+static unsigned count, region_limit=max_regions;
 static int process_image;
 static unsigned char raw[arm_image_limit+1];
 
@@ -68,8 +69,9 @@ static void hex(char *s, uint32_t x) {
     for (int i = 7; i >= 0; --i, x >>= 4) s[i] = "0123456789abcdef"[x & 15];
 }
 
-enum provider { no_provider, libsystem, libobjc, coregraphics };
+enum provider { no_provider, libsystem, libobjc, coregraphics, foundation };
 static enum provider provider(const char *name, uint32_t compatibility) {
+    if (compatibility == (300u<<16) && !strcmp(name,"/System/Library/Frameworks/Foundation.framework/Foundation")) return foundation;
     if (compatibility <= 0x400000 && !strcmp(name,"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")) return coregraphics;
     if (compatibility > 0x10000) return no_provider;
     if (!strcmp(name,"/usr/lib/libSystem.B.dylib")) return libsystem;
@@ -95,7 +97,14 @@ static const unsigned char dispatch[] = {
 #include "term.inc"
 }, mach_code[] = {
 #include "mach.inc"
+}, foundation_code[] = {
+#include "foundation.inc"
+}, foundation_ro[] = {
+#include "foundation-ro.inc"
 };
+_Static_assert(sizeof foundation_code<=page && sizeof foundation_ro<=page, "ARM Foundation mapping bounds");
+static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool};
+static const struct arm_objc1_provider foundation_classes={foundation_ro,ARM_FOUNDATION_RO,sizeof foundation_ro,class_vas,2};
 _Static_assert(sizeof mach_code <= page, "Mach veneers must fit one RX page");
 _Static_assert(sizeof live_code <= page, "live-image code must fit one RX page");
 _Static_assert(sizeof term_code <= page, "termination code must fit one RX page");
@@ -103,7 +112,7 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 #define LIVE(name,fn) {libsystem, name, VA_live_##fn, rd|ex, 0, NULL}
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char };
-enum { dispatch_base = 0x181000, output_base = 0x187000 };
+enum { dispatch_base = ARM_DISPATCH_CODE, output_base = 0x187000 };
 #define SEND(fn) {libobjc, "_" #fn, dispatch_base+OFF_##fn, rd|ex, 0, NULL}
 static const struct arm_export exports[] = {
     [raw_exit] = {libsystem, "__exit", ARM_RAW_EXIT, rd|ex, sizeof exit_code, exit_code},
@@ -205,7 +214,7 @@ static unsigned binding(enum provider lib, const struct arm_reference *r) {
 }
 
 static int map(uint32_t va, unsigned size, unsigned perm, const void *bytes, unsigned *used) {
-    if (count >= max_regions || size > sizeof image-*used) return 0;
+    if (count >= region_limit || size > sizeof image-*used) return 0;
     regions[count].base = va; regions[count].length = size;
     regions[count].perm = perm; regions[count++].offset = *used;
     if (bytes) memcpy(image+*used, bytes, size); else memset(image+*used, 0, size);
@@ -213,8 +222,14 @@ static int map(uint32_t va, unsigned size, unsigned perm, const void *bytes, uns
     return 1;
 }
 
-static int connect_classes(const struct arm_image *plan, struct arm_objc1_links *links) {
-    if (arm_objc1_links(raw,plan,links)) return 1;
+static const struct arm_objc1_provider *selected_classes(const struct arm_image *plan) {
+    for (unsigned i=0;i<plan->libraries;++i)
+        if (provider(plan->library[i],plan->compatibility[i])==foundation) return &foundation_classes;
+    return NULL;
+}
+
+static int connect_classes(const struct arm_image *plan, const struct arm_objc1_provider *classes, struct arm_objc1_links *links) {
+    if (arm_objc1_links(raw,plan,classes,links)) return 1;
     if (links->owner && links->missing) {
         char line[576];
         __builtin___sprintf_chk(line,0,sizeof line,"ARM ObjC1 class %s requires superclass %s",links->owner,links->missing);
@@ -262,7 +277,8 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     for (unsigned j=0;j<plan.sections;++j) objc |= plan.section[j].role >= objc_class;
     for (unsigned j=0;j<plan.libraries;++j) runtime |= libs[j] == libobjc;
     if (objc && !runtime) { puts("ARM missing ObjC1 runtime; no entry"); return 2; }
-    if (objc && !connect_classes(&plan,&links)) return 2;
+    const struct arm_objc1_provider *classes=objc ? selected_classes(&plan) : NULL;
+    if (objc && !connect_classes(&plan,classes,&links)) return 2;
     unsigned used = 0, pointers = 0;
     for (unsigned j=0; j<plan.sections; ++j) {
         const struct arm_section *s = &plan.section[j];
@@ -280,6 +296,13 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     }
     needed[error_cell] |= needed[output_char];
     int live = 0, mach = 0, sends = 0;
+    if (classes) {
+        region_limit+=3; /* reserved for these mappings, not extra image sections */
+        if (!map(ARM_FOUNDATION_CODE,sizeof foundation_code,rd|ex,foundation_code,&used) ||
+            !map(ARM_FOUNDATION_RO,sizeof foundation_ro,rd,foundation_ro,&used) ||
+            !map(ARM_FOUNDATION_STATE,page,rd|wr,NULL,&used)) return 2;
+        sends=1; /* The provider itself sends release and dealloc. */
+    }
     for (unsigned i=0; i<export_count; ++i) {
         const struct arm_export *e = &exports[i];
         if (!needed[i]) continue;
@@ -370,8 +393,8 @@ int main(int argc, char **argv, char **env, char **apple) {
         if (inspect) {
             static struct arm_image plan;
             static struct arm_objc1_links links;
-            if (close(fd) || !arm_inspect(raw,size,&plan) || !connect_classes(&plan,&links) || !links.count) return 2;
-            puts("ARM ObjC1 local class graph validated; inspection only"); return 0;
+            if (close(fd) || !arm_inspect(raw,size,&plan) || !connect_classes(&plan,selected_classes(&plan),&links) || !links.count) return 2;
+            puts("ARM ObjC1 class graph validated; inspection only"); return 0;
         }
         if (load_process(size, 1, argv+1, NULL, &call.pc, &sp, &init)) return 2;
     } else {

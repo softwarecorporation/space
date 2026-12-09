@@ -3,7 +3,7 @@
 .text
 #include "macho-macros.inc"
 image:
-.long 0xfeedface,12,6,2,11,cmd_end-commands,0x85
+.long 0xfeedface,12,6,2,11+foundation_cmd,cmd_end-commands,0x85
 commands:
 segment __PAGEZERO,0,0,4096,0,0,0,0
 segment __TEXT,3,0x1000,0x5000,0,0x5000,7,5
@@ -13,7 +13,7 @@ section __picsymbolstub4,__TEXT,0x5dc4,16,0x4dc4,8,0,16
 segment __DATA,2,0x6000,4096,0x5000,4096,7,3
 section __la_symbol_ptr,__DATA,0x6074,4,0x5074,7,1
 section __nl_symbol_ptr,__DATA,0x6078,4,0x5078,6,2
-segment __OBJC,8,0x8000,4096,0x6000,4096,7,3
+segment __OBJC,(7+local_methods),0x8000,4096,0x6000,4096,7,3
 .macro obsec name, begin, end, typ=0
 section \name,__OBJC,0x8000+\begin-refs,\end-\begin,0x6000+\begin-refs,0x10000000+\typ
 .endm
@@ -21,7 +21,12 @@ obsec __cls_refs,refs,refs_end,5
 obsec __message_refs,sels,sels_end,5
 obsec __class,cls,meta
 obsec __meta_class,meta,methods
+#ifndef FOUNDATION_CLIENT
+.set local_methods,1
 obsec __cls_meth,methods,syms
+#else
+.set local_methods,0
+#endif
 obsec __symbols,syms,mods
 obsec __module_info,mods,info
 obsec __image_info,info,info_end
@@ -29,14 +34,20 @@ segment __LINKEDIT,0,0x9000,4096,0x7000,end-symbols,7,1
 .long 14,28,12
 .asciz "/usr/lib/dyld"
 .balign 4
-.macro library path
-1: .long 12,2f-1b,24,0,0x10000,0x10000
+.macro library path, current=0x10000, compat=0x10000
+1: .long 12,2f-1b,24,0,\current,\compat
 .asciz "\path"
 .zero (1b-.) & 3
 2:
 .endm
 library /usr/lib/libobjc.A.dylib
 library /usr/lib/libSystem.B.dylib
+#if defined(FOUNDATION_CLIENT) && !defined(ABSENT_FOUNDATION)
+.set foundation_cmd,1
+library /System/Library/Frameworks/Foundation.framework/Foundation,610<<16,300<<16
+#else
+.set foundation_cmd,0
+#endif
 .long 2,24,symbols-image,2,strings-image,end-strings
 .long 11,80,0,0,0,0,0,2,0,0,0,0,0,0,indirect-image,3,0,0,0,0
 .long 5,84,1,17
@@ -45,18 +56,36 @@ library /usr/lib/libSystem.B.dylib
 cmd_end:
 .org 0x1400
 entry:
+#ifdef FOUNDATION_CLIENT
+    b prefix
+.org 0x1534
+prefix: .incbin "pool-prefix.bin"
+#else
     mov r7,sp
     sub sp,sp,#32
     b callsite
 implementation:
 .incbin "class-imp.text"
+#endif
 .org 0x1580
 callsite:
     .incbin "send.bin"         // 0x2580..0x259b, through mov r2,r0
     b observe
+#ifdef FOUNDATION_CLIENT
+.org 0x15c8
+.incbin "pool-literals.bin"
+#endif
 .org 0x15d4
 .incbin "literals.bin"
 observe:
+#ifdef FOUNDATION_CLIENT
+    ldr r0,=0x8000+child-refs
+    ldr r1,[r7,#-32]           // actual pool from the release's init send
+    ldr r3,=0x8000             // class-reference slots
+    ldr ip,mode
+    str ip,[sp]
+    bl observer
+#else
     ldr r3,=0x8000+child-refs
     cmp r2,r3                  // result is the class, not its name or metaclass
     movne r0,#1
@@ -72,13 +101,27 @@ observe:
     cmpeq r1,r6                // root metaclass.super == root class
     moveq r0,#93
     movne r0,#2
+#endif
 done:
     ldr ip,=0x6078
     ldr pc,[ip]
 .ltorg
+#ifdef FOUNDATION_CLIENT
+mode: .long 0
+.org 0x1800
+observer: .incbin "observer.bin"
+#endif
 text_end:
 .org 0x4500
-names: rootname: .asciz "CheckRoot"
+names:
+#ifdef FOUNDATION_CLIENT
+rootname: .asciz "NSObject"
+poolname: .asciz "NSAutoreleasePool"
+allocname: .asciz "alloc"
+initname: .asciz "init"
+#else
+rootname: .asciz "CheckRoot"
+#endif
 childname: .asciz "CheckChild"
 selector: .asciz "class"
 types: .asciz "#8@0:4"
@@ -93,6 +136,29 @@ strings_end:
 .macro str name
 .long 0x5500+\name-names
 .endm
+#ifdef FOUNDATION_CLIENT
+refs: str poolname
+str childname
+str rootname
+refs_end:
+.org 0x6044
+sels: str allocname
+str initname
+str selector
+sels_end:
+#ifdef SHIFT_CLASS
+.space 48
+#endif
+cls: child: .long 0x8000+meta-refs
+str rootname
+str childname
+.long 0,1,8,0,0,0,0,0,0
+meta: str rootname
+str rootname
+str childname
+.long 0,2,48,0,0,0,0,0,0
+methods: syms: .long 0,0,1,0x8000+child-refs
+#else
 refs: str rootname
 str childname
 refs_end:
@@ -119,6 +185,7 @@ str selector
 str types
 .long 0x2400+implementation-entry
 syms: .long 0,0,2,0x8000+cls-refs,0x8000+child-refs
+#endif
 mods: .long 7,16
 str empty
 .long 0x8000+syms-refs

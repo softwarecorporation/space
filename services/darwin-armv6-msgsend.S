@@ -17,7 +17,7 @@ objc_msgSend:
 .Llookup:
     mov lr, r1                  @ return address is already saved
 .Lsearch:
-    mov r11, #17                @ 16 metaclasses plus root class
+    mov r11, #19                @ 16 image metaclasses, two provider metaclasses, root class
 .Llist:
     ldr r4, [r10, #28]          @ direct on-disk list or connected single list
     cmp r4, #0

@@ -1,4 +1,4 @@
-"""Execute the release's class-send instructions with local classes; inspect Sudoku separately."""
+"""Execute the release's pool/class sends with fixture classes; preflight Sudoku separately."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -19,7 +19,8 @@ out = a.build_dir.resolve()
 out.mkdir(parents=True, exist_ok=True)
 release = a.sudoku.read_bytes()
 assert hashlib.sha256(release).hexdigest() == '1e6599a692bf3882d40c321515d730ebca98e37cba80489ad44ffaffddf3624c'
-for name, off, size in [('send', 0x1580, 28), ('literals', 0x15d4, 8), ('stub', 0x4dc4, 16)]:
+for name, off, size in [('send', 0x1580, 28), ('literals', 0x15d4, 8), ('stub', 0x4dc4, 16),
+                        ('pool-prefix', 0x1534, 0x1580-0x1534), ('pool-literals', 0x15c8, 12)]:
     (out/(name+'.bin')).write_bytes(release[off:off+size])
 
 
@@ -47,8 +48,12 @@ run(*pack, 'identity.bin', f'20:{exe}', lib, f'45:{a.translator.resolve()}')
 boot(out/'identity.bin', [('darwinrun class', result+'93')]*2, out/'identity.log')
 
 # Linker symbols locate the fields in this fixture; the release has a different layout.
-listing = subprocess.check_output(['llvm-nm-19',out/'identity.o'], text=True)
-syms = {name: int(addr,16) for addr, _, name in (line.split() for line in listing.splitlines())}
+def symbols(obj):
+    listing = subprocess.check_output(['llvm-nm-19',out/obj], text=True)
+    return {name: int(addr,16) for addr, _, name in (line.split() for line in listing.splitlines())}
+
+
+syms = symbols('identity.o')
 original = exe.read_bytes()
 cases = [('other-result', (out/'other-result.macho').read_bytes(), result+'1')]
 hook = bytearray(original)
@@ -90,3 +95,56 @@ commands.append(('darwinrun check --inspect-objc1 '+guest_dir+'Sudoku',
                  'ARM ObjC1 class Sudoku requires superclass UIApplication\n'+refusal))
 run(*bundle_pack)
 boot(out/'controls.bin', commands, out/'controls.log')
+
+# The identical release prefix targets these slots and stub. Only the observer
+# after mov r2,r0 is fixture code; stop there instead of calling UIApplicationMain.
+run('clang-19', '-target', 'armv6-none-eabi', '-marm', '-Os', '-ffreestanding', '-fno-jump-tables',
+    '-c', here/'foundation-client.c', '-o', 'observer.o')
+run('ld.lld-19', '-m', 'armelf', '-Ttext=0x2800', '--section-start=.rodata=0x3000', '--defsym=send=0x5dc4',
+    '-e', 'observer', 'observer.o', '-o', 'observer.elf')
+assert symbols('observer.elf')['observer']==0x2800
+run('llvm-objcopy-19', '-O', 'binary', '--only-section=.text', '--only-section=.rodata', 'observer.elf','observer.bin')
+
+fheader = header.replace('dylibs 2','dylibs 3')
+fresult = result.replace(header,fheader)
+for name, flags, expected in [('foundation', [], fresult+'95'), ('moved-class',['-DSHIFT_CLASS'],fresult+'95'),
+                              ('absent-foundation',['-DABSENT_FOUNDATION'],
+                               header+'ARM ObjC1 class CheckChild requires superclass NSObject\n'+refusal)]:
+    run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT',*flags,'-c',here/'objc1-class.S','-o',name+'.o')
+    run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary',name+'.o','-o',name+'.macho')
+    run(*pack, name+'.bin', f'20:{out/(name+".macho")}', lib, f'45:{a.translator.resolve()}')
+    boot(out/(name+'.bin'), [('darwinrun class',expected)]*(2 if name=='foundation' else 1), out/(name+'.log'))
+assert symbols('foundation.o')['child'] != symbols('moved-class.o')['child']
+
+fexe = (out/'foundation.macho').read_bytes()
+fsym = symbols('foundation.o')
+bundle_pack = [*pack,'pool-controls.bin', f'20:{bundle}', lib]
+commands = []
+pool_exception = 'ARM exception\ndarwin: process exit 1'
+for mode, name, expected in [(1,'no-pool',fheader+pool_exception),(2,'pool-full',fheader+pool_exception),
+                             (3,'arena-full',fresult+'96'),(4,'sealed-root',fheader+'ARM memory denied\ndarwin: process exit 1'),
+                             (5,'wrong-pool',fheader+pool_exception),(6,'queue-limit',fresult+'97'),
+                             (7,'nested-limit',fresult+'98'),(8,'nested-full',fheader+pool_exception)]:
+    changed = bytearray(fexe)
+    struct.pack_into('<I',changed,fsym['mode'],mode)
+    (resources/name).write_bytes(changed)
+    bundle_pack.extend(['--bundle-resource',name])
+    commands.append(('darwinrun check '+guest_dir+name,expected))
+path = fexe.index(b'/System/Library/Frameworks/Foundation.framework/Foundation\0')
+assert struct.unpack_from('<I',fexe,path-4)==(300<<16,)
+for name, offset, value, expected in [
+        ('incompatible-foundation',path-4,301<<16,'ARM unsupported image profile; no entry\ndarwin: process exit 2'),
+        ('short-subclass',fsym['child']+20,0,refusal)]:
+    changed = bytearray(fexe)
+    struct.pack_into('<I',changed,offset,value)
+    (resources/name).write_bytes(changed)
+    bundle_pack.extend(['--bundle-resource',name])
+    commands.append(('darwinrun check '+guest_dir+name,fheader+expected))
+run(*bundle_pack)
+boot(out/'pool-controls.bin',commands,out/'pool-controls.log')
+
+run(*pack,'release.bin',f'20:{a.sudoku.resolve()}',lib,f'45:{a.translator.resolve()}')
+boot(out/'release.bin',[('darwinrun Sudoku',
+    'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
+    'ARM resolved 21/108 references; first unsupported 5db4 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit\n'
+    'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')],out/'release.log')
