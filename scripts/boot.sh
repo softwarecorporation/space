@@ -35,7 +35,7 @@
 #   ./scripts/boot.sh --net        # boot with e1000 NIC (for `net` command)
 #   ./scripts/boot.sh --sci        # boot with SCI guest component loaded
 #   ./scripts/boot.sh --darwin APP # package a Mach-O or .app for `darwinrun`
-#   --bundle-resource PATH         # include one relative Mac bundle resource
+#   --bundle-resource PATH         # file relative to Mac Contents/Resources or the flat iPhone .app
 #   ./scripts/boot.sh --usb        # boot with USB xHCI + HID keyboard
 #   ./scripts/boot.sh --disk       # boot with NVMe disk (default, can be omitted)
 #   ./scripts/boot.sh --no-gui     # boot without VGA display (serial only, no desktop)

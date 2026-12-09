@@ -82,13 +82,14 @@ def main_nib_path(resources, name):
     raise SystemExit(f'missing bundle nib: {name}')
 
 
-def bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection):
-    has_nib = 'NSMainNibFile' in info
+def bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection, flat):
+    has_nib = not flat and 'NSMainNibFile' in info
     if not has_nib and not selection:
         return None
     if len(selection) + (2 if has_nib else 0) > BUNDLE_FILE_COUNT:
         raise SystemExit(f'bundle selection exceeds {BUNDLE_FILE_COUNT} files')
-    resources = bundle / 'Contents/Resources'
+    relative_root = '' if flat else 'Contents/Resources'
+    resources = bundle / relative_root
     if resources.resolve() != resources or not resources.is_dir():
         raise SystemExit(f'missing or redirected bundle Resources: {resources}')
     nib = main_nib_path(resources, info['NSMainNibFile']) if has_nib else None
@@ -102,10 +103,13 @@ def bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection):
         if relative in seen:
             raise SystemExit(f'duplicate bundle resource path: {relative!r}')
         seen.add(relative)
-        path = encode_guest_path(guest_bundle / 'Contents/Resources' / relative)
+        path = encode_guest_path(guest_bundle / relative_root / relative)
         candidate = (resources / relative).resolve()
         if not candidate.is_relative_to(resources) or not candidate.is_file():
             raise SystemExit(f'missing, external or nonregular bundle file: {relative!r}')
+        if flat and (candidate != resources / relative or
+                     any(candidate.samefile(bundle / name) for name in ('Info.plist', info['CFBundleExecutable']))):
+            raise SystemExit(f'flat resource must be a direct selection, not metadata, executable or symlink: {relative!r}')
         remaining = BOOT_RECORD_LIMIT - len(record) - 16 - len(path)
         if remaining < 0:
             raise SystemExit(f'bundle record exceeds {BOOT_RECORD_LIMIT} bytes')
@@ -288,7 +292,7 @@ def darwin_executable(source, selection, verified=False):
     path = (bundle / directory / name).resolve()
     if not path.is_relative_to(bundle) or not path.is_file():
         raise SystemExit(f'missing or external bundle executable: {name}')
-    files = bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection) if directory else None
+    files = bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection, flat=not directory)
     blob = path.read_bytes()
     dylib = bundle_dylib(bundle, bundle / directory / name, blob, verified) if directory else None
     return blob, record, files, dylib
@@ -331,7 +335,7 @@ parser.add_argument('kernel_path', type=Path)
 parser.add_argument('out_path', type=Path)
 parser.add_argument('specs', nargs='*', metavar='KIND:SOURCE')
 parser.add_argument('--bundle-resource', action='append', default=[], metavar='PATH',
-                    help='include one regular file relative to the Mac bundle\'s Contents/Resources')
+                    help='select one file relative to Mac Contents/Resources or the flat iPhone bundle root')
 parser.add_argument('--verify-developer-id', action='store_true',
                     help='on macOS, require Developer ID signatures on the selected app and bundled framework')
 args = parser.parse_intermixed_args()
@@ -495,7 +499,7 @@ if (xml_marker is not None and foundation_xml in (b'XFD1', b'XFD2')
 if args.verify_developer_id and dylib_record is None:
     raise SystemExit('--verify-developer-id requires a selected bundled framework')
 if args.bundle_resource and file_record is None:
-    raise SystemExit('--bundle-resource requires a Mac bundle')
+    raise SystemExit('--bundle-resource requires a bundle')
 if path_record is not None:
     append_record(out, entries, 25, path_record)
 if file_record is not None:

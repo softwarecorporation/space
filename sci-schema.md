@@ -850,6 +850,11 @@ entries count toward the same limits. Older nib-only records remain readable,
 but do not expose a manifest. No directory scan or ambient host filesystem
 access is implied. Omit kind 26 if no files are selected.
 
+For flat iPhone bundles each `--bundle-resource PATH` is relative to the
+selected `.app` root and appears at `/Applications/<bundle>.app/PATH` in the
+same kind 26 record. No nib or other file is included implicitly. Redirected
+paths, the executable and `Info.plist` are not flat resource selections.
+
 The record contains 1–64 consecutive entries. The ordinary boot-record limit
 of 2 MiB covers all headers, paths and payloads together, with no inter-entry
 or trailing padding. Each entry starts with `SPBFILE1` (8
