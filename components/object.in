@@ -152,3 +152,4 @@ fn cap-storage() -> Int { return 32 }
 fn cap-display() -> Int { return 16 }
 fn cap-network() -> Int { return 128 }
 fn cap-volume() -> Int { return 256 }
+fn cap-system-alert() -> Int { return 512 }

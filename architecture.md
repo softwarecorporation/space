@@ -362,6 +362,14 @@ requested target and rights. The trusted foreign-file path checks the storage
 realm as its target. Component-level `cap-require` is still an ambient mask
 check; in particular it does not make the raw channel syscall arguments safe.
 
+The full x86 PC build keeps a supervisor-owned `SystemAlert(play)` capability
+(internal right `512`) targeting the alert endpoint. The linked Darwin launcher
+can lend the operation to one activation; it clears the domain binding on both
+exit and fault. Neither loading AppKit nor a serial capability conveys that
+loan. The current [PC speaker driver](components/pc-speaker.in) runs at CPL0,
+not in an isolated SCI. The [device test](fixtures/darwin-beep/) exercises the
+actual CPL3 request, including silence after the grant is withdrawn.
+
 | Bit | Capability |
 |-----|-----------|
 | 1   | serial    |

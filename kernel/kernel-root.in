@@ -50,6 +50,7 @@ component KernelRoot {
   capability network: NetworkDevice(tx, rx, configure)
   capability display: DisplayDevice(map, present)
   capability volume: Volume(read, write)
+  capability alert: SystemAlert(play)
 }
 
 struct KernelState {

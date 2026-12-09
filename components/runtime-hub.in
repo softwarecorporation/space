@@ -7,9 +7,12 @@ import "preempt.in"
 import "sci-loader.in"
 import "../protocol/boot-image.in"
 import "process.in"
+import "../services/system-alert.in"
 
 fn runtime-hub-early-init(port: Int) -> void {
   run-supervisor(port)
+  realm-grants = realm-grants | cap-system-alert()
+  system-alert-init()
   run-scheduler(port)
   run-channels(port)
   run-preemptive(port)

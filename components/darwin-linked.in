@@ -304,6 +304,7 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
       // AppKit's trailing in-page pointer slots require the Foundation NSString class.
       if idx == DARWIN-APPKIT && target >= 0xfe0 && target < 4096 && load64(darwin-provider-rows + DARWIN-FOUNDATION * 16) == 0 { return 0 }
       if idx == DARWIN-APPKIT {
+        if darwin-li-name(name, len, "_NSBeep") != 0 && memcmp(lib + 4060, "AKT3", 4) != 0 { return 0 }
         if prefix != 0 && darwin-li-name(cls, n, "NSWorkspace") != 0 {
           if (features & 2) == 0 { return 0 }
           if darwin-provider-symbol(DARWIN-FOUNDATION, "_OBJC_CLASS_$_NSNotificationCenter", 34) == 0 { return 0 }
@@ -461,7 +462,7 @@ fn darwin-load-provider(idx: Int) -> Int {
     }
   }
   if idx == DARWIN-APPKIT {
-    if memcmp(page + 4060, "AKT2", 4) != 0 { if size != 4096 { return 0 } }
+    if darwin-li-name(page + 4060, 4, "AKT2 AKT3") == 0 { if size != 4096 { return 0 } }
     else if size < 8192 || load32(page + 4056) != size { return 0 }
   }
   if idx == DARWIN-COREFOUNDATION {
@@ -713,6 +714,10 @@ fn darwin-app-trap(frame: Int) -> Int {
   let c = load64(frame + 24)
   if number >= 0x3000110 && number <= 0x3000112 {
     rc = darwin-surface-call(number, a)
+  }
+  if number == 0x3000113 {
+    rc = -13
+    if domain-user-context() == 0 { rc = system-alert-play() }
   }
   if number == 0x3000104 { rc = darwin-bundle-path-at(a, b, c) }
   if number == 0x3000105 { rc = darwin-bundle-volume(a, b) }
@@ -981,6 +986,8 @@ fn darwin-private-size() -> Int {
 
 fn darwin-linked-command(port: Int, args: Int) -> void {
   if domain-get-current() != 0 { return }
+  let alert = strncmp(args, "--alert ", 8) == 0
+  if alert { args = args + 8 }
   let surface = strncmp(args, "--surface ", 10) == 0
   let modal = strncmp(args, "--modal ", 8) == 0
   if surface { args = args + 10 }
@@ -1162,7 +1169,9 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   darwin-arm-source = source
   let status = -1
   if mach-open(darwin-app-domain) {
+    if alert && source == 0 { system-alert-bind(darwin-app-domain) }
     status = domain-enter-syscall-user(darwin-app-domain, start, darwin-dylib-load-section, sp, darwin-app-trap)
+    system-alert-unbind(darwin-app-domain)
     mach-close()
   }
   darwin-arm-source = 0

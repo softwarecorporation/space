@@ -1,0 +1,23 @@
+package space.kernel
+
+// PC/AT backend, entered from the synchronous syscall gate with IF clear.
+// IRQ0 remains the ordinary 100 Hz kernel clock; only channel 2 is programmed.
+fn pc-speaker-pulse() -> Int {
+  // Do not unmask interrupts under the preemptive scheduler or without IRQ0.
+  if load64(0x4028) != 0 || (inb(0x21) & 1) != 0 { return -16 }
+  if (inb(0x61) & 3) != 0 { return -16 }
+  let divisor = 1356 // PIT clock 1193182 Hz / 1356 = 880 Hz
+  outb(0x43, 0xb6)
+  outb(0x42, divisor & 255)
+  outb(0x42, divisor >> 8)
+  outb(0x61, inb(0x61) | 3)
+  let started = ticks
+  sti()
+  while ticks - started < 12 { hlt() }
+  outb(0x61, inb(0x61) & 0xfc)
+  // Even back-to-back calls cannot hold the tone on continuously.
+  let muted = ticks
+  while ticks - muted < 4 { hlt() }
+  cli()
+  return 0
+}

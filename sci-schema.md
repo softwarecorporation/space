@@ -255,7 +255,7 @@ CoreFoundation also requires `PRV1` libobjc for context-owned defaults returns. 
 add no writable pages. Without `FXW1`, an `XFD2` image remains single-context.
 
 AppKit (27) keeps its export table and exported classes at `0x50004000`.
-`AKT2` at header offset 4060 selects a split image: the u32 at 4056 must equal
+`AKT2` or `AKT3` at header offset 4060 selects a split image: the u32 at 4056 must equal
 the complete 2–16 page record length. Without the marker, only the historical
 single page is valid. The body maps RX at `0x500f0000`, leaving the adjoining
 instance page RW/NX. Libobjc feature bit 5 (`32`) permits reads of method
@@ -265,6 +265,18 @@ An optional `CAR1` at AppKit header offset 4052 requests packaged libz (38)
 for named catalog images. This dependency gets no client import ordinal. A
 missing codec or inflate export prevents the catalog image from presenting;
 ordinary windows do not require it.
+
+`AKT3` adds `_NSBeep` (SDK: `void NSBeep(void)`). Its no-argument private trap
+`0x3000113` requests one fixed system alert. Binding the symbol grants nothing.
+The full x86 PC shell may lend `SystemAlert(play)` to the main context for a
+single `darwinrun --alert [--modal|--surface] prog` activation. Without the
+loan the trap returns `EACCES` and the speaker stays silent. A busy backend
+returns `EBUSY`; neither error is an AppKit return value. The synchronous
+kernel-linked driver idles on IRQ0 for 12 ticks with PIT channel 2 sounding,
+then disconnects it for at least four ticks before returning. No guest schedules a timer,
+chooses a frequency or accesses an I/O port. No audio server or user-selected
+alert sound is implemented. See [the device test](fixtures/darwin-beep/).
+
 CoreFoundation (29) uses 1–16 contiguous RX pages at `0x500d0000` (bit 7).
 Legacy records keep Objective-C metadata and method entry points in the header.
 `CFR2` at offset 4092 permits metadata and methods in the body. The u32 at

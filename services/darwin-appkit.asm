@@ -58,6 +58,7 @@ dd fm_export-$$, fm_class-$$, fm_meta_export-$$, fm_meta-$$
 dd cell_export-$$, cell_class-$$, cell_meta_export-$$, cell_meta-$$
 dd acell_export-$$, acell_class-$$, acell_meta_export-$$, acell_meta-$$
 dd bcell_export-$$, bcell_class-$$, bcell_meta_export-$$, bcell_meta-$$
+dd beep_export-$$, beep_entry-$$
 exports_end:
 app_name equ class_export+14
 responder_name equ responder_export+14
@@ -596,6 +597,11 @@ section .provider
 fm_export: db '_OBJC_CLASS_$_NSFontManager',0
 fm_meta_export: db '_OBJC_METACLASS_$_NSFontManager',0
 fm_name equ fm_export+14
+beep_export: db '_NSBeep',0
+beep_entry:
+    mov eax,0x3000113
+    syscall
+    ret                         ; NSBeep(void) has no error return
 times 0xfd0-($-$$) db 0
 db 'MUI1'                       ; readable metadata; execute all provider text on main only
 %ifdef SPACE_APPKIT_CATALOG
@@ -604,7 +610,7 @@ db 'CAR1'
 %endif
 times 0xfd8-($-$$) db 0
 dd provider_image_size
-db 'AKT2'
+db 'AKT3'                       ; requires the system-alert syscall adapter
 ; The binder requires Foundation for this trailing table, not for all of AppKit.
 power_off_slot: dq power_off_string
 recycle_slot: dq recycle_string

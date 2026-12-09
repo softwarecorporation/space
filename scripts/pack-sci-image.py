@@ -414,7 +414,7 @@ for spec in args.specs:
             if len(blob) != required or (sized_objc and required < 12288):
                 raise SystemExit(f"wrong libobjc image size: {source}")
         if kind == 27:
-            split = blob[4060:4064] == b'AKT2'
+            split = blob[4060:4064] in (b'AKT2', b'AKT3')
             required = struct.unpack_from('<I', blob, 4056)[0] if split else 4096
             if len(blob) != required or (split and required < 8192):
                 raise SystemExit(f"wrong AppKit image size: {source}")
