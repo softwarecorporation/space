@@ -67,3 +67,51 @@ of an `NSString * const` slot, not the value the client messages. There is no
 Foundation class import, constant-string literal, ARC helper or direct
 Foundation load. The binary and bind table establish the client contract;
 guest execution is a separate check.
+
+## QuartzCore with dispatch and XML Foundation
+
+[transition-worker.m](transition-worker.m) creates one transition on main
+and another inside a Block submitted to the default global queue. The Block
+checks both `currentThread` and `mainThread`; a main-queue callback cannot
+pass. Both objects must start at `fade`/nil. Main sets `push`/`fromLeft` and
+the worker sets `reveal`/`fromRight`. They wait until both are configured,
+then each parses a separate UTF-8 `NSString` with `NSXMLDocument` and selects
+its element by XPath. The selected name must equal the expected UTF-8 bytes
+and the transition's type; the subtype is checked separately. Finally main
+resets its transition to `fade`/nil while the worker's is still live. The
+worker must still read `reveal`/`fromRight`. This tests properties and XML
+parsing, not animation scheduling or drawing.
+
+The same rebuild command above reproduces `transition-worker.macho`. Its SDK
+load commands are libobjc, Foundation, QuartzCore and libSystem, in that
+order. XML2 is a runtime dependency of XML Foundation, not a dylib import
+from the client. Neither CoreFoundation nor AppKit is needed.
+
+For the worker checkpoint, package record 20 with libSystem (21), `XFD2` +
+`FXW1` XML Foundation (23), counted libobjc (24), `QCW1` QuartzCore (33,
+tag at offset 4092), and the `XML2` + `XMW1` parser (43). In the linked
+foreign-syscall harness, run:
+
+```bash
+run_linked quartz-xml-worker "$SPACE_DIR/fixtures/darwin-quartzcore/transition-worker.macho" \
+  'darwinrun transitions\ndarwinrun transitions\n' "$libsystem" \
+  "23:$BUILD_DIR/foundation-xml.bin" "24:$BUILD_DIR/libobjc.bin" \
+  "33:$BUILD_DIR/quartzcore.bin" "43:$BUILD_DIR/xml.bin"
+```
+
+Required transcript for that checkpoint:
+
+```text
+space> darwinrun transitions
+QuartzCore XML worker: push/fromLeft and reveal/fromRight stayed independent
+darwin: process exit 0
+space> darwinrun transitions
+QuartzCore XML worker: push/fromLeft and reveal/fromRight stayed independent
+darwin: process exit 0
+space> halt
+```
+
+The preceding XML-dispatch kernel with unmarked QuartzCore refuses this
+client before entry: each launch produces only `darwin: unresolved symbol
+or unsupported fixup`, with no process exit line. The original main-only
+`quartzcore.macho` exits 0 with the same kernel and providers.

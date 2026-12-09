@@ -146,4 +146,7 @@ unsupported:
     syscall
     ud2
 
-times 4096-($-$$) db 0
+; All mutable descriptor fields belong to the receiver. Both workers use the
+; counted libobjc allocator and the same eight immutable NSString constants.
+times 4092-($-$$) db 0
+db 'QCW1'

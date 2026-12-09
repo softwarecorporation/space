@@ -532,7 +532,10 @@ The [QuartzCore client](../fixtures/darwin-quartzcore/README.md) creates two
 type is fade and subtype nil. Each stores its own type and subtype; the eight
 standard string constants are immutable Foundation objects. The provider
 refuses unsupported string values rather than borrowing a mutable string for
-a copy property. These descriptors do not schedule or render an animation.
+a copy property. With worker-capable XML Foundation it also supports constructing
+and editing separate transitions on main and the default dispatch worker. The
+transition fields live on each instance; the constants are shared read-only.
+These descriptors do not schedule or render an animation.
 
 The [IOKit client](../fixtures/darwin-iokit/README.md) uses three public
 `IODataQueue` functions to inspect, copy and discard records from its own
@@ -1025,9 +1028,9 @@ Neither graph includes CoreFoundation or AppKit.
 A [bundled framework](../fixtures/darwin-bundle-import/) can submit the work
 and queue a completion on main under the same rule. Verified Spectacle 1.2
 still stops before entry: Sparkle requests `_dispatch_get_global_queue` in an
-activation with 20 mapped providers. XML Foundation's four-provider check
-does not cover that combination. AppKit, CoreFoundation, QuartzCore, Security
-and WebKit still lack worker admission. Both images still
+activation with 20 mapped providers. XML Foundation with QuartzCore does not
+cover that combination. AppKit, CoreFoundation, Security and WebKit still
+lack worker admission. Both images still
 bind against their original dependency ordinals.
 
 Spectacle's executable also calls `dispatch_once`. The provider runs the

@@ -903,6 +903,18 @@ if [[ -n ${EXPAT_DIR:-} ]]; then
   refuse_xml_worker xml-worker-implicit-cf "$worker_denied" "$xml_foundation" "$xml_parser" "29:$BUILD_DIR/corefoundation.bin"
   refuse_xml_worker xml-worker-no-parser 'darwin: missing or invalid Foundation XML parser' "$xml_foundation"
   echo 'PASS: two XML worker launches parsed distinct documents; missing worker markers, extra CoreFoundation or missing parser refused entry'
+
+  transitions="$SPACE_DIR/fixtures/darwin-quartzcore/transition-worker.macho"
+  transition_records=("$libsystem" "$xml_foundation" "$xml_objc" "$xml_parser")
+  run_linked transition-worker "$transitions" 'darwinrun transitions\n' "${transition_records[@]}" "33:$BUILD_DIR/quartzcore.bin"
+  sed -n '/^space> darwinrun transitions$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun transitions' 'QuartzCore XML worker: push/fromLeft and reveal/fromRight stayed independent' 'darwin: process exit 0' 'space> halt')
+  cp "$BUILD_DIR/quartzcore.bin" "$BUILD_DIR/quartzcore-without-qcw1.bin"
+  dd if=/dev/zero of="$BUILD_DIR/quartzcore-without-qcw1.bin" bs=1 seek=4092 count=4 conv=notrunc status=none
+  run_linked transition-worker-unmarked "$transitions" 'darwinrun transitions\n' "${transition_records[@]}" "33:$BUILD_DIR/quartzcore-without-qcw1.bin"
+  sed -n '/^space> darwinrun transitions$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun transitions' "$worker_denied" 'space> halt')
+  echo 'PASS: separate QuartzCore transitions on main and XML worker; unmarked descriptor provider refused entry'
 fi
 echo 'PASS: two plain Foundation worker rendezvous; missing FWP1, missing OWR1 and an unimported mapped CoreFoundation refuse entry'
 
