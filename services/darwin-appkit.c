@@ -1,5 +1,6 @@
 /* Share the provider lookup and launch-slot walks across callers: the AppKit
  * image (including its optional catalog decoder) has a 64 KiB ceiling. */
+#pragma clang attribute push(__attribute__((minsize)), apply_to=function)
 #pragma clang attribute push(__attribute__((noinline)), apply_to=function)
 #include "darwin-libsystem-lookup.h"
 #include "darwin-launch-slot.h"
@@ -1202,7 +1203,13 @@ static void *appkit_borrow(void *p) {
 }
 
 #include "darwin-appkit-modal.inc"
+#pragma clang attribute pop
+#pragma clang attribute push(__attribute__((noinline)), apply_to=function)
 #include "darwin-bezier.inc"
+#pragma clang attribute pop
+#pragma clang attribute push(__attribute__((minsize)), apply_to=function)
 #include "darwin-color.inc"
 #include "darwin-event.inc"
 #include "darwin-gradient.inc"
+#include "darwin-appkit-context.inc"
+#pragma clang attribute pop

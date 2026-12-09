@@ -26,7 +26,9 @@ path_methods: dd 24,(.end-$-8)/24
     dq bp_rounded_append, bp_append_type, path_rounded
     dq bp_oval_append, set_frame_types, path_oval
 .end:
-path_factories: dd 24,3
+extern graphics_fill_rect
+path_factories: dd 24,4
+    dq bp_fill_rect, set_frame_types, graphics_fill_rect
     dq bp_new, object_types, path_new
     dq bp_rounded, bp_make_type, path_make_rounded
     dq bp_oval, init_frame_types, path_make_oval
@@ -45,6 +47,7 @@ bp_kind: db 'elementAtIndex:',0
 bp_bounds: db 'bounds',0
 bp_control_bounds: db 'controlPointBounds',0
 bp_new: db 'bezierPath',0
+bp_fill_rect: db 'fillRect:',0
 bp_rounded: db 'bezierPathWithRoundedRect:xRadius:yRadius:',0
 bp_oval: db 'bezierPathWithOvalInRect:',0
 bp_rounded_append: db 'appendBezierPathWithRoundedRect:xRadius:yRadius:',0

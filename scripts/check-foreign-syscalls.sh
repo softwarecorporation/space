@@ -1563,6 +1563,12 @@ grep -E '^NSGradient:|^(draw|bad-index)$|^darwin: process exit' "$SERIAL_LOG" | 
   'NSGradient: stop ownership and premultiplied samples PASS' 'darwin: process exit 0')
 echo 'PASS: gradient stops survive a pool drain; drawing without a context refuses'
 
+context="$SPACE_DIR/fixtures/darwin-graphics-context"
+python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/graphics-context.bin" \
+  "20:$context/client.macho" "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
+python3 "$context/check-qemu.py" "$BUILD_DIR/graphics-context.bin" "$BUILD_DIR/graphics-context"
+echo 'PASS: modal context selection, clipped fill, state restore and close'
+
 run_linked font-weight "$SPACE_DIR/fixtures/darwin-font-weight/font-weight.macho" 'darwinrun weight\n' \
   "${appkit_providers[@]}"
 grep -A1 -xF 'AppKit regular weight: PASS' "$SERIAL_LOG" | cmp - <(printf 'AppKit regular weight: PASS\ndarwin: process exit 0\n')

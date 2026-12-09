@@ -25,7 +25,9 @@ color_context_methods: dd 24,3
     dq cc_set, void_type, appkit_unsupported
     dq cc_fill, void_type, appkit_unsupported
     dq cc_stroke, void_type, appkit_unsupported
+extern graphics_set_fill
 color_value_methods: dd 24, (.end-$-8)/24
+    dq cc_fill, void_type, graphics_set_fill
     dq cc_shadow, cc_component_type, color_shadow
     dq cc_highlight, cc_component_type, color_highlight
     dq cc_with_alpha, cc_component_type, color_with_alpha

@@ -13,11 +13,11 @@ appkit_class control, view_class, view_meta, 88, control_methods, 0, VIEW_SIZE
 section .rodata
 appkit_class image_view, control_class, control_meta, 88, image_view_methods, 0, 88
 section .rodata
-win_name: db 'NSWindow',0
+win_name equ win_export+14
 content_name: db 'SpaceNibContentView',0
 control_name: db 'NSControl',0
-field_name: db 'NSTextField',0
-button_name: db 'NSButton',0
+field_name equ field_export+14
+button_name equ button_export+14
 image_view_name: db 'NSImageView',0
 project_window_sel: db 'spaceNewWindowFromMainNibOutlet:',0
 content_view_sel: db 'contentView',0
@@ -39,8 +39,11 @@ run_modal_sel: db 'runModalForWindow:',0
 run_modal_type: db 'q24@0:8@16',0
 modal_window_sel: db 'modalWindow',0
 stop_modal_sel: db 'stopModalWithCode:',0
+extern window_graphics
+window_gc_sel: db 'graphicsContext',0
 align 8, db 0
-win_methods: dd 24, 6
+win_methods: dd 24, 7
+    dq window_gc_sel, object_types, window_graphics
     dq init_rect_sel, init_rect_type, window_init_rect
     dq frame_sel, frame_types, frame
     dq title_sel, object_types, projected_word40

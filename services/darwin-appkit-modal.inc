@@ -91,6 +91,10 @@ static void modal_send(long gen,int op,unsigned rect)
     if (modal_call(SPACE_SURFACE_SUBMIT,gen)) appkit_unsupported();
 }
 
+static void modal_commit(long gen) {
+    modal_send(gen,2,(mw<<16)|mh); modal_send(gen,3,0);
+}
+
 struct area { int x,y,w,h; };
 static int coord(double d)
 {
@@ -210,10 +214,28 @@ static void paint_image(struct projected_control *c,SpaceCarScratch *scratch)
 }
 #endif
 
-struct modal { struct projected_window *w; struct projected_control *focus,*pressed,*hit; long code; int stopped; };
+enum { graphics_levels = 8 };
+struct modal {
+    struct projected_window *w;
+    struct projected_control *focus,*pressed,*hit;
+    long code, generation;
+    int stopped, painting;
+    void *context;              /* owned only while the window has a live loan */
+    uint32_t fill, saved_fill[graphics_levels];
+    unsigned depth;
+};
+static void graphics_detach(struct modal *);
+struct selection { void *current, *saved[graphics_levels]; unsigned depth; };
+static struct selection *graphics_selection(int);
+void *window_graphics(const void *);
 
 static void present(struct modal *m,long gen)
 {
+    struct selection *selection=graphics_selection(1);
+    void *previous=selection->current;
+    uint32_t previous_fill=m->fill;
+    if (!(selection->current=window_graphics(m->w))) appkit_unsupported();
+    m->painting=1;
     const void *rows=m->w->content->subviews;
     size_t n=(size_t)appkit_send(rows,"count");
     if (n>nib_window_children) appkit_unsupported();
@@ -245,15 +267,24 @@ static void present(struct modal *m,long gen)
             if (c->isa!=image_view_class) paint_control(c,c==m->focus,c==m->pressed && c==m->hit,scratch_y,scratch_y+band);
         }
     }
-    modal_send(gen,2,(mw<<16)|mh); modal_send(gen,3,0);
+    selection->current=previous;
+    m->fill=previous_fill;
+    m->painting=0;
+    modal_commit(gen);
+}
+
+static struct darwin_launch_slot *main_slot(const void *key)
+{
+    if (!(*(const uint32_t *)0x50003ffc & 2) || libsystem_context()!=0) appkit_unsupported();
+    struct darwin_launch_slot *slot=darwin_launch_slot(key,NULL);
+    if (!slot) appkit_unsupported();
+    return slot;
 }
 
 static struct darwin_launch_slot *modal_slot(const void *app)
 {
-    if (app!=(const void *)0x50005000 || !(*(const uint32_t *)0x50003ffc & 2) || libsystem_context()!=0) appkit_unsupported();
-    struct darwin_launch_slot *slot=darwin_launch_slot(win_class,NULL);
-    if (!slot) appkit_unsupported();
-    return slot;
+    if (app!=(const void *)0x50005000) appkit_unsupported();
+    return main_slot(win_class);
 }
 
 void *modal_window(const void *app)
@@ -294,7 +325,7 @@ long run_modal(const void *app,const char *cmd,struct projected_window *w)
         appkit_send(w->title,"lengthOfBytesUsingEncoding:",4UL)) appkit_unsupported();
     long gen=modal_call(SPACE_MODAL_QUERY,0);
     if (gen<=0 || wire[511]!=(unsigned long)gen) appkit_unsupported();
-    struct modal m={.w=w};
+    struct modal m={.w=w,.generation=gen};
     if (appkit_send(w,"retain")!=w) appkit_unsupported();
     slot->value=&m;
     present(&m,gen);
@@ -323,6 +354,6 @@ long run_modal(const void *app,const char *cmd,struct projected_window *w)
         if (activate) appkit_send(activate,"performClick:",app);
         if (!m.stopped && (before!=(m.pressed==m.hit ? m.pressed : NULL) || m.focus!=old_focus || activate)) present(&m,gen);
     }
-    modal_send(gen,4,0); slot->value=NULL; appkit_send(w,"release");
+    modal_send(gen,4,0); graphics_detach(&m); slot->value=NULL; appkit_send(w,"release");
     return m.code;
 }

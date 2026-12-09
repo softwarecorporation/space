@@ -17,6 +17,12 @@ string_export 'NSWorkspaceDidActivateApplicationNotification', 'NSWorkspaceDidAc
 string_export 'NSWorkspaceDidDeactivateApplicationNotification', 'NSWorkspaceDidDeactivateApplicationNotification'
 string_export 'NSWorkspaceRecycleOperation', 'recycle'
 string_export 'NSWorkspaceWillPowerOffNotification', 'NSWorkspaceWillPowerOffNotification'
+align 8, db 0
+active_string equ $+8           ; STR1 slot immediately precedes its NSString
+string_export 'NSApplicationDidBecomeActiveNotification', 'NSApplicationDidBecomeActiveNotification'
+align 8, db 0
+terminate_string equ $+8
+string_export 'NSApplicationWillTerminateNotification', 'NSApplicationWillTerminateNotification'
 string_exports_finish
 extern image_init_file, image_tiff, image_size, image_retain, image_release
 extern provider_image_size
@@ -51,7 +57,7 @@ dd responder_export-$$, responder_class-$$, responder_meta_export-$$, responder_
 dd view_export-$$, view_class-$$, view_meta_export-$$, view_meta-$$
 dd alert_export-$$, alert_class-$$, alert_meta_export-$$, alert_meta-$$
 dd global_export-$$, APP_GLOBAL-0x50004000
-dd active_name-$$, active_slot-$$, terminate_name-$$, terminate_slot-$$
+dd gc_export-$$, gc_class-$$, gc_meta_export-$$, gc_meta-$$
 dd bezier_export-$$, bezier_class-$$, bezier_meta_export-$$, bezier_meta-$$
 dd color_export-$$, color_class-$$, color_meta_export-$$, color_meta-$$
 dd event_export-$$, event_class-$$, event_meta_export-$$, event_meta-$$
@@ -220,6 +226,8 @@ immediate:
     mov eax,1
     ret
 section .provider
+main_export: db '_NSApplicationMain',0
+main_entry: jmp application_main
 times (DARWIN_VIEW_CLASS-0x50004000)-($-$$) db 0
 appkit_class view, responder_class, responder_meta, VIEW_SIZE, view_methods, 0
 
@@ -295,11 +303,10 @@ wc_export: db '_OBJC_CLASS_$_NSWindowController',0
 wc_meta_export: db '_OBJC_METACLASS_$_NSWindowController',0
 wc_name equ wc_export+14
 appkit_class wc, responder_class, responder_meta, 32, wc_methods, 0
-global_export: db '_NSApp',0
-main_export: db '_NSApplicationMain',0
-main_entry: jmp application_main
-item_export: db '_OBJC_CLASS_$_NSMenuItem',0
 item_meta_export: db '_OBJC_METACLASS_$_NSMenuItem',0
+gc_export: db '_OBJC_CLASS_$_NSGraphicsContext',0
+gc_name equ gc_export+14
+gc_meta_export: db '_OBJC_METACLASS_$_NSGraphicsContext',0
 times 0x6e2-($-$$) db 0        ; keep NSLayoutConstraint and later exports in place
 constraint_export: db '_OBJC_CLASS_$_NSLayoutConstraint',0
 constraint_meta_export: db '_OBJC_METACLASS_$_NSLayoutConstraint',0
@@ -342,6 +349,7 @@ section .provider
 event_export: db '_OBJC_CLASS_$_NSEvent',0
 event_meta_export: db '_OBJC_METACLASS_$_NSEvent',0
 event_name equ event_export+14
+global_export: db '_NSApp',0
 times (DARWIN_VIEW_INIT_FRAME-0x50004000)-($-$$) db 0
 store_frame: jmp store_frame_body       ; WebKit calls this fixed header entry
 %include "darwin-color-methods.inc"
@@ -469,6 +477,7 @@ appkit_unsupported:
     ud2
 
 section .provider
+item_export: db '_OBJC_CLASS_$_NSMenuItem',0
 times 0xaed-($-$$) db 0
 class_export: db '_OBJC_CLASS_$_NSApplication',0
 meta_export:  db '_OBJC_METACLASS_$_NSApplication',0
@@ -580,17 +589,13 @@ font_self:
     ret
 
 section .provider
-; Each exported variable points to an immutable Foundation NSString.
-active_name: db '_NSApplicationDidBecomeActiveNotification',0
-terminate_name: db '_NSApplicationWillTerminateNotification',0
+global gc_class:data hidden
+appkit_class gc, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, gc_methods, gc_factories
 bezier_export: db '_OBJC_CLASS_$_NSBezierPath',0
 bezier_meta_export: db '_OBJC_METACLASS_$_NSBezierPath',0
 bezier_name equ bezier_export+14
 %include "darwin-gradient-methods.inc"
-section .rodata
-align 8, db 0
-active_string: dq DARWIN_STRING_CLASS, active_name+1
-terminate_string: dq DARWIN_STRING_CLASS, terminate_name+1
+%include "darwin-appkit-context-methods.inc"
 section .provider
 times 0xea8-($-$$) db 0
 workspace_export: db '_OBJC_CLASS_$_NSWorkspace',0

@@ -1549,9 +1549,15 @@ release binds `NSEvent` at lookup 339.
 
 The [NSGradient SDK client](../fixtures/darwin-gradient/) checks two-stop
 gradients on macOS and Space. Endpoints retain their original color models;
-interior device RGB samples use premultiplied alpha. Without a drawing context,
-the guest cannot paint the gradient. The signed release binds `NSGradient`
-at lookup 342 and stops on `NSGraphicsContext` at 343, before entry.
+interior device RGB samples use premultiplied alpha. Gradient drawing is not
+implemented. The signed release binds `NSGradient` at lookup 342.
+
+The [graphics-context SDK client](../fixtures/darwin-graphics-context/) paints
+clipped rectangles on the window that holds the modal loan. During painting,
+AppKit selects that window's context; on return it restores the previous
+selection. Closing the window ends the context's access to the loan. The
+signed Spectacle executable binds `NSGraphicsContext` at lookup 343 and stops
+at Foundation's `NSJSONSerialization` at 344, before entry.
 
 [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
 is a dynamically linked ARMv6 executable. With the packaged ARM1176 translator,
