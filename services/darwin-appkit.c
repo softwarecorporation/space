@@ -1267,4 +1267,5 @@ static const char nib_delegate_sel[]="setDelegate:", nib_terminate_sel[]="termin
 #include "darwin-text-style.inc"
 #include "darwin-appkit-context.inc"
 #include "darwin-screen.inc"
+#include "darwin-tracking.inc"
 #pragma clang attribute pop

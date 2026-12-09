@@ -9,6 +9,7 @@ style_export paragraph
 style_export mutable_paragraph
 style_export shadow
 style_export screen
+style_export tracking
 style_exports_end:
 
 %macro style_names 2

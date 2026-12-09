@@ -1636,6 +1636,18 @@ python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/screen.bin" \
   "20:$screen/screen.macho" "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
 python3 "$screen/check.py" "$BUILD_DIR/screen.bin" "$BUILD_DIR/screen.log"
 
+run_linked tracking-area "$SPACE_DIR/fixtures/darwin-tracking-area/client.macho" \
+  'darwinrun track values\ndarwinrun track registration\ndarwinrun track teardown\ndarwinrun track legacy\ndarwinrun track denied\ndarwinrun track wrong-view\ndarwinrun track duplicate\ndarwinrun track active-always\ndarwinrun track registration\n' \
+  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
+grep -E '^tracking |^(wrong-view|duplicate|active-always)$|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'tracking values: SDK rect, recorder flags, assigned owner, copied userInfo PASS' 'darwin: process exit 0' \
+  'tracking registration: separate views, immutable snapshots, removal and reinstallation PASS' 'darwin: process exit 0' \
+  'tracking teardown: view releases installed area and its payload without owner cycle PASS' 'darwin: process exit 0' \
+  'tracking event: caller-created enter has no delivering area or callback PASS' 'darwin: process exit 0' \
+  'tracking denied: registration grants no screen, surface, seat or event PASS' 'darwin: process exit 0' \
+  wrong-view 'darwin: process exit 127' duplicate 'darwin: process exit 127' active-always 'darwin: process exit 127' \
+  'tracking registration: separate views, immutable snapshots, removal and reinstallation PASS' 'darwin: process exit 0')
+
 context="$SPACE_DIR/fixtures/darwin-graphics-context"
 python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/graphics-context.bin" \
   "20:$context/client.macho" "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"

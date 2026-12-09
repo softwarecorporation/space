@@ -255,12 +255,17 @@ class_methods:
     dd 24, 1
     dq shared_sel, object_types, shared_application
 view_methods:
-    dd 24, 5
+    dd 24, (.end-$-8)/24
     dq init_frame_sel, init_frame_types, store_frame
     dq frame_sel, frame_types, frame
     dq set_frame_sel, set_frame_types, store_frame
     dq origin_sel, origin_types, set_origin
     dq size_sel, size_types, set_size
+    dq add_area_sel, setter_types, tracking_add
+    dq remove_area_sel, setter_types, tracking_remove
+    dq areas_sel, object_types, tracking_areas
+    dq dealloc_menu_sel, void_type, tracking_view_dealloc
+.end:
 
 section .provider
 times 0x4f0-($-$$) db 0
@@ -700,3 +705,4 @@ font_glyph_count equ ($-font_metrics)/2-1
 %include "darwin-appkit-window.inc"
 %include "darwin-text-style-methods.inc"
 %include "darwin-screen-methods.inc"
+%include "darwin-tracking-methods.inc"
