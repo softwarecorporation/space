@@ -855,7 +855,10 @@ not implement autorelease pools or arbitrary `valueWithBytes:objCType:`.
 Lookup 96 resolves `NSWindowController` at AppKit ordinal 1. The
 [window-controller SDK client](../fixtures/darwin-window-controller/) makes
 the same `initWithWindowNibName:owner:` super call as Sparkle. Named controllers
-report their own nib name and owner without loading the nib. With no nib and
+report their own nib name and owner without loading the nib. Controllers use
+NSObject's reference count. Final release calls the subclass's `dealloc`;
+AppKit releases the copied nib name and leaves the unowned owner alone. This
+does not admit AppKit on dispatch workers. With no nib and
 a nil window, `isWindowLoaded` is true on both Space and macOS 27.2. Space
 refuses a request to load a nib rather than inventing a window. It cannot
 attach the controller to a live `NSWindow` either.

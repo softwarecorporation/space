@@ -18,14 +18,18 @@ output is `NSWindowController: PASS`, exit 0. The macOS 10.12 SDK's
   Both owners stay alive; the SDK specifies that the controller does not
   retain the owner, but this fixture does not measure retain counts.
 
-`force` runs the same checks, then writes this line directly to stdout just
+In `check`, the client retains the subclass instance a second time. It must
+remain usable after one release and run its `dealloc` override exactly once
+on the final release. The override calls `[super dealloc]`.
+
+`force` runs the nib and owner checks, then writes this line directly to stdout just
 before sending `window` to the nib-backed subclass:
 
 ```text
 NSWindowController: sending window for SpaceMissingFirst
 ```
 
-On macOS 27.2 the checked-in executable passed `check`. In `force`, AppKit
+On macOS 27.2 the original nib and owner checks passed. In `force`, AppKit
 reported that it could not load `SpaceMissingFirst`, returned nil, and the
 client printed `NSWindowController: window returned` and exited 0. Space does not implement
 window-controller nib loading: the QEMU gate requires the pre-send marker,
@@ -44,7 +48,7 @@ llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$out/window-controller
 ```
 
 The rebuild compares the linked image byte-for-byte with the included PIE
-(14,096 bytes, SHA-256 `9a939de62464904f13964fd7f66bc4544d858591219fe86d5d8a2345b3981dd4`).
+(14,296 bytes, SHA-256 `4fba19b9023a16375910d11bf214ae27b751b3c2cd55abbbaca1e26d0ee0b36c`).
 The client links against unmodified SDK stubs. AppKit supplies the
 `NSWindowController` class and metaclass, libobjc supplies
 `objc_msgSendSuper2`, and CoreFoundation supplies the constant-string class

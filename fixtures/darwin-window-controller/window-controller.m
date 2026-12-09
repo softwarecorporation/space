@@ -7,8 +7,12 @@
 // Exercise the super send used by Sparkle's SUWindowController.
 @interface NibProbe : NSWindowController
 @end
-static unsigned superInits;
+static unsigned superInits, deallocs;
 @implementation NibProbe
+- (void)dealloc {
+    ++deallocs;
+    [super dealloc];
+}
 - (instancetype)initWithWindowNibName:(NSString *)name owner:(id)owner {
     ++superInits;
     return [super initWithWindowNibName:name owner:owner];
@@ -34,7 +38,16 @@ int main(int argc, char **argv) {
     if (!unloaded(first, "SpaceMissingFirst", plain) || !unloaded(second, "SpaceMissingSecond", first)) return 4;
     if (![plain isWindowLoaded] || [plain windowNibName] || [plain window]) return 5;
 
-    if (!force) return puts("NSWindowController: PASS") < 0 ? 6 : 0;
+    if (!force) {
+        [first retain];
+        [second release];
+        [first release];
+        if (deallocs || !unloaded(first, "SpaceMissingFirst", plain)) return 8;
+        [first release];
+        if (deallocs != 1) return 9;
+        [plain release];
+        return puts("NSWindowController: PASS") < 0 ? 6 : 0;
+    }
     static const char marker[] = "NSWindowController: sending window for SpaceMissingFirst\n";
     if (write(STDOUT_FILENO, marker, sizeof marker - 1) != sizeof marker - 1) return 6;
     NSWindow *window = [first window];

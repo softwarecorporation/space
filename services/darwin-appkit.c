@@ -111,7 +111,7 @@ const void *workspace_center(struct darwin_launch_slot *workspace)
 
 /* Detached NSWindowController: no window service or nib unarchiver. The
  * controller owns its copied nib name, but not the nib's file owner. */
-struct window_controller { const void *isa, *name, *owner; size_t extra_refs; };
+struct window_controller { const void *isa, *name, *owner, *reserved; };
 _Static_assert(sizeof(struct window_controller) == 32, "guest NSWindowController layout");
 
 struct window_controller *wc_init_window(struct window_controller *self, const void *cmd, const void *window)
@@ -162,26 +162,6 @@ void *wc_window(const struct window_controller *self, const void *cmd)
     (void)cmd;
     if (appkit_send(self, "windowNibName")) appkit_unsupported();
     return NULL;
-}
-
-struct window_controller *wc_retain(struct window_controller *self, const void *cmd)
-{
-    (void)cmd;
-    if (self->extra_refs == SIZE_MAX) appkit_unsupported();
-    ++self->extra_refs;
-    return self;
-}
-
-void wc_release(struct window_controller *self, const void *cmd)
-{
-    (void)cmd;
-    if (self->extra_refs) --self->extra_refs;
-    else {
-        const void *name = self->name;
-        self->name = NULL;
-        self->owner = NULL;
-        ((void (*)(const void *, const char *))0x50003ff0)(name, "release");
-    }
 }
 
 /* NSObject's +alloc zeroes the instance and gives the caller the first reference. */
@@ -819,6 +799,17 @@ static void appkit_super_dealloc(const void *self, const void *cls)
         "_objc_msgSendSuper2", sizeof "_objc_msgSendSuper2");
     if (!send_super) appkit_unsupported();
     send_super(super, "dealloc");
+}
+
+extern __attribute__((visibility("hidden"))) const char wc_class[];
+void wc_dealloc(struct window_controller *self, const char *cmd)
+{
+    (void)cmd;
+    const void *name = self->name;
+    self->name = NULL;
+    self->owner = NULL;
+    appkit_send(name, "release");
+    appkit_super_dealloc(self, wc_class);
 }
 
 extern __attribute__((visibility("hidden"))) const char fm_class[], font_class[];

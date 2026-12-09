@@ -11,7 +11,8 @@ extern constraint_constant, constraint_set_constant, constraint_multiplier, cons
 extern constraint_priority, constraint_set_priority
 extern standard_defaults, defaults_proxy_get, defaults_proxy_set
 extern wc_init, wc_init_window, wc_init_name, wc_init_name_owner, wc_window, wc_loaded
-extern wc_nib_name, wc_owner, wc_retain, wc_release
+extern wc_nib_name, wc_owner, wc_dealloc
+global wc_class
 extern workspace_shared, workspace_center
 extern app_send_action, app_ownership
 extern application_main
@@ -625,7 +626,7 @@ image_size_sel: db 'size',0
 image_size_type: db '{CGSize=dd}16@0:8',0
 
 align 8, db 0
-wc_methods: dd 24,10
+wc_methods: dd 24,9
     dq init_sel, object_types, wc_init
     dq init_window_sel, get_key_type, wc_init_window
     dq init_nib_sel, get_key_type, wc_init_name
@@ -634,8 +635,7 @@ wc_methods: dd 24,10
     dq loaded_sel, bool_type, wc_loaded
     dq nib_name_sel, object_types, wc_nib_name
     dq owner_sel, object_types, wc_owner
-    dq retain_sel, object_types, wc_retain
-    dq release_sel, void_type, wc_release
+    dq dealloc_menu_sel, void_type, wc_dealloc
 init_window_sel: db 'initWithWindow:',0
 init_nib_sel: db 'initWithWindowNibName:',0
 init_nib_owner_sel: db 'initWithWindowNibName:owner:',0
