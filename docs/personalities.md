@@ -1537,8 +1537,16 @@ RGB and calibrated gray values, blends shadows and highlights, and replaces
 alpha without changing the original. `windowFrameColor` represents a named
 color, not a screen sample. In the absence of a drawing context, `set`,
 `setFill` and `setStroke` stop that guest activation. The unchanged release
-now binds AppKit's `NSColor` at lookup 335 and stops on `NSEvent` at 339,
-before entry. Neither this bind nor the fixture renders the shortcut recorder.
+binds AppKit's `NSColor` at lookup 335. That does not render the recorder.
+
+AppKit's [NSEvent SDK client](../fixtures/darwin-event/) constructs key,
+mouse and legacy tracking-rectangle events. Each event reports its own window
+coordinates and flags; key events own their two strings and key code. No event
+is posted or routed. The modal seat supplies normalized ASCII key-downs, not a
+snapshot of physical key codes and modifiers: class-wide `+modifierFlags`
+therefore refuses the read. There is no global event monitor. The signed
+release now binds `NSEvent` at lookup 339; its next unresolved AppKit class
+is `NSGradient` at 342, still before entry.
 
 [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
 is a dynamically linked ARMv6 executable. With the packaged ARM1176 translator,

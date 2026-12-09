@@ -1204,3 +1204,4 @@ static void *appkit_borrow(void *p) {
 #include "darwin-appkit-modal.inc"
 #include "darwin-bezier.inc"
 #include "darwin-color.inc"
+#include "darwin-event.inc"

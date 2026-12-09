@@ -54,6 +54,7 @@ dd global_export-$$, APP_GLOBAL-0x50004000
 dd active_name-$$, active_slot-$$, terminate_name-$$, terminate_slot-$$
 dd bezier_export-$$, bezier_class-$$, bezier_meta_export-$$, bezier_meta-$$
 dd color_export-$$, color_class-$$, color_meta_export-$$, color_meta-$$
+dd event_export-$$, event_class-$$, event_meta_export-$$, event_meta-$$
 dd regular_weight_name-$$, regular_weight-$$
 dd font_export-$$, font_class-$$, font_meta_export-$$, font_meta-$$
 dd image_export-$$, image_class-$$, image_meta_export-$$, image_meta-$$
@@ -335,9 +336,13 @@ fm_selected_attrs: db 'T@"NSFont",R,&',0
 fm_multiple_name: db 'multiple',0
 fm_multiple_attrs: db 'Tc,R,GisMultiple',0
 section .provider
+event_export: db '_OBJC_CLASS_$_NSEvent',0
+event_meta_export: db '_OBJC_METACLASS_$_NSEvent',0
+event_name equ event_export+14
 times (DARWIN_VIEW_INIT_FRAME-0x50004000)-($-$$) db 0
 store_frame: jmp store_frame_body       ; WebKit calls this fixed header entry
 %include "darwin-color-methods.inc"
+%include "darwin-event-methods.inc"
 section .text
 store_frame_body:                ; NSRect by value: on stack above return PC
     mov r8, [rsp+8]

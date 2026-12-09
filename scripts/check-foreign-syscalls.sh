@@ -1544,6 +1544,16 @@ grep -E '^NSColor:|^set(Fill|Stroke)?$|^wrong-model$|^darwin: process exit' "$SE
   wrong-model 'darwin: process exit 127' 'NSColor: recorder values, blends, alpha and ownership PASS' 'darwin: process exit 0')
 echo 'PASS: immutable recorder colors survive pool drains; applying color without a context refuses'
 
+run_linked event "$SPACE_DIR/fixtures/darwin-event/client.macho" \
+  'darwinrun event\ndarwinrun event live-flags\ndarwinrun event mouse-key\ndarwinrun event key-clicks\ndarwinrun event wrong-factory\ndarwinrun event monitor\ndarwinrun event\n' \
+  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
+grep -E '^NSEvent:|^(live-flags|mouse-key|key-clicks|wrong-factory|monitor)$|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'NSEvent: independent key, mouse and tracking values PASS' 'darwin: process exit 0' \
+  live-flags 'darwin: process exit 127' mouse-key 'darwin: process exit 127' key-clicks 'darwin: process exit 127' \
+  wrong-factory 'darwin: process exit 127' monitor 'darwin: process exit 0' \
+  'NSEvent: independent key, mouse and tracking values PASS' 'darwin: process exit 0')
+echo 'PASS: caller-created event data survives caller release; no global input snapshot or monitor'
+
 run_linked font-weight "$SPACE_DIR/fixtures/darwin-font-weight/font-weight.macho" 'darwinrun weight\n' \
   "${appkit_providers[@]}"
 grep -A1 -xF 'AppKit regular weight: PASS' "$SERIAL_LOG" | cmp - <(printf 'AppKit regular weight: PASS\ndarwin: process exit 0\n')

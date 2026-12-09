@@ -3,6 +3,7 @@ color_meta_export: db '_OBJC_METACLASS_$_NSColor',0
 color_name equ color_export+14
 global color_value_class:data hidden
 appkit_class color, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, color_context_methods, color_factories
+section .rodata                  ; not exported: private class need not occupy the ABI header
 appkit_class color_value, color_class, color_meta, 48, color_value_methods, 0
 
 extern color_black, color_white, color_frame, color_gray, color_device_rgb
