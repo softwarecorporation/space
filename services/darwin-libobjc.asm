@@ -729,7 +729,13 @@ ownership_isa:
     mov rax,rdi
     lea rcx,[rax-0x60010000]
     cmp rcx,4096
+    jb .heap
+    lea rcx,[rax-0x61010300]       ; HEP1 payload only, never queue metadata
+    cmp rcx,2048
     jae .receiver
+    cmp dword [abs 0x4fffffcc],0x61010300
+    jne .receiver
+.heap:
     test al,7
     jnz unsupported
     bt dword [abs LIB_MASK],0

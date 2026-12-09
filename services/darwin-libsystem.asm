@@ -629,4 +629,4 @@ resume_registers:
     jmp [rdi+56]
 
 section .gcd_tag progbits alloc noexec nowrite align=1
-db 'SYS2', 'GCD2'
+db 'HEP1', 'SYS2', 'GCD2'

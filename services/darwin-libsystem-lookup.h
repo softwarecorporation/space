@@ -25,6 +25,20 @@ static inline void *libsystem_lookup(const char *name, size_t length)
     return provider_lookup((const char *)0x50000000, name, length);
 }
 
+/* HEP1 reserves offsets 0x200..0xaff of the activation's GCD2 page. */
+#define DARWIN_HEAP2_PAYLOAD UINT32_C(0x61010300)
+#define DARWIN_HEAP2_BYTES 2048u
+static inline int libsystem_has_heap2(void)
+{
+    return *(const uint32_t *)0x4fffffcc == DARWIN_HEAP2_PAYLOAD;
+}
+
+static inline size_t libsystem_heap2_span(const void *p)
+{
+    uintptr_t off = (uintptr_t)p - DARWIN_HEAP2_PAYLOAD;
+    return off < DARWIN_HEAP2_BYTES && libsystem_has_heap2() ? DARWIN_HEAP2_BYTES - off : 0;
+}
+
 static inline int libsystem_has_worker_page(void)
 {
     return *(const uint32_t *)0x50000ffc == UINT32_C(0x32444347); /* GCD2 */

@@ -1472,6 +1472,12 @@ observes the same retain, invocation and deallocation on macOS and Space for
 both a direct and a nested capture. `__block` byref and weak captures still
 terminate the activation with 127. This check does not run a framework on a worker.
 
+The primary heap holds 3,840 bytes. When both the loader and libSystem support
+[`HEP1`](../sci-schema.md), the allocator can use another 2,048 bytes of the
+existing activation-private queue page. Both pools share the allocator lock;
+freeing a Block returns its storage to its own pool. The guest gains no new
+mapping or grant. With an older loader or provider the primary limit remains.
+
 For compiler-generated ARC ownership calls, `objc_retainBlock` copies a stack
 Block through the same libSystem runtime. A heap Block's last release disposes
 its captures, including when a strong ivar is cleared or an autorelease pool
@@ -1678,7 +1684,7 @@ libSystem returns null and Foundation exits 127 before the delegate runs.
 
 Foundation accepts void notification selectors that take either the notice or
 no argument. macOS delivers both, including when they observe the same post.
-In a test image with additional activation-private heap, Spectacle's own
+With the `HEP1` pool, Spectacle's own
 delegate registers `enableStatusItem` and its workspace observers. It then
 finds `Defaults.plist` and sends `initWithContentsOfFile:` to an allocated
 NSDictionary at `0x1000139f3`. That send does not return. This run did not

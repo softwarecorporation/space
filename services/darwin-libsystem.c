@@ -282,12 +282,11 @@ invalid:
  * then 240 aligned units. A run's first byte holds its length. A scan skips
  * live runs, so adjacent free ranges coalesce without a second list. */
 enum { units = 240, stride = 16 };
-#define run ((unsigned char *)0x60010000ul)
-#define payload (run + 256)
+#define primary ((unsigned char *)0x60010000ul)
 
 /* The last sixteen bytes of the allocation map are not run descriptors. */
-#define allocator_lock (run + units)
-#define program_name (*(const char **)(run + 248))
+#define allocator_lock (primary + units)
+#define program_name (*(const char **)(primary + 248))
 static void lock(unsigned char *l)
 {
     while (__atomic_test_and_set(l, __ATOMIC_ACQUIRE)) __builtin_ia32_pause();
@@ -296,33 +295,46 @@ static void unlock(unsigned char *l) { __atomic_clear(l, __ATOMIC_RELEASE); }
 
 static void *nomem(void) { *errno_slot() = 12; return NULL; }
 
-void *guest_malloc(size_t n)
+static void *take_run(unsigned char *run, unsigned capacity, unsigned need)
 {
-    if (n > units * stride) return nomem();
-    unsigned need = n ? (unsigned)(n + stride - 1) / stride : 1;
     unsigned available = 0;
-    lock(allocator_lock);
-    for (unsigned i = 0; i < units;) {
+    for (unsigned i = 0; i < capacity;) {
         if (run[i]) { i += run[i]; available = 0; }
         else {
             i++;
             if (++available == need) {
                 run[i - need] = need;
-                unlock(allocator_lock);
-                return payload + (i - need) * stride;
+                return run + 256 + (i - need) * stride;
             }
         }
     }
+    return NULL;
+}
+
+void *guest_malloc(size_t n)
+{
+    if (n > units * stride) return nomem();
+    unsigned need = n ? (unsigned)(n + stride - 1) / stride : 1;
+    lock(allocator_lock);
+    void *p = take_run(primary, units, need);
+    if (!p && n <= DARWIN_HEAP2_BYTES && libsystem_has_heap2())
+        p = take_run((unsigned char *)(DARWIN_HEAP2_PAYLOAD - 256), DARWIN_HEAP2_BYTES / stride, need);
     unlock(allocator_lock);
-    return nomem();
+    return p ? p : nomem();
 }
 
 void guest_free(void *p)
 {
     if (!p) return;
-    uintptr_t off = (uintptr_t)p - (uintptr_t)payload;
+    unsigned char *run = primary;
+    uintptr_t off = (uintptr_t)p - (uintptr_t)(primary + 256);
+    if (off >= units * stride) {
+        if (!libsystem_heap2_span(p)) fatal();
+        run = (unsigned char *)(DARWIN_HEAP2_PAYLOAD - 256);
+        off = (uintptr_t)p - DARWIN_HEAP2_PAYLOAD;
+    }
     lock(allocator_lock);
-    if (off >= units * stride || off % stride || !run[off / stride]) fatal();
+    if (off % stride || !run[off / stride]) fatal();
     run[off / stride] = 0;
     unlock(allocator_lock);
 }

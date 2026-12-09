@@ -7,7 +7,9 @@ custom entry point is linked into it.
 | Arguments | Expected stdout (each line ends in LF) | Exit |
 | --- | --- | --- |
 | none | `Darwin blocks: PASS` | 0 |
-| `oversized` (one-page guest heap) | `Darwin blocks: oversized refused` | 0 |
+| `oversized` (bounded guest heap) | `Darwin blocks: oversized refused` | 0 |
+| `pressure` (negotiated `HEP1`) | empty | 0 |
+| `legacy` (no second pool) | empty | 0 |
 | `byref` (unsupported guest capture) | empty | 127 |
 | `leave` (run twice in the same boot) | `Darwin blocks: heap left dirty` on each run | 0 on each run |
 | any other arguments | empty | 12 |
@@ -48,6 +50,12 @@ allocations of this size cannot fit in a 4,096-byte heap, so two successes
 check that space becomes available again between activations. The result
 does not by itself prove that the loader scrubbed the old payload bytes.
 
+`pressure` keeps 3,840 marked bytes live, fills the 2,048-byte overflow pool,
+requires `ENOMEM` for one more byte, then frees the overflow allocation and
+checks `calloc` clears all 2,048 reused bytes without changing the primary
+allocation. Both pools are left occupied for the next launch. `legacy` checks
+the second allocation fails with `ENOMEM` when the pool is not negotiated.
+
 Nonzero exit statuses otherwise identify the failure: 1–5 Block creation,
 invocation or ownership; 6 calloc overflow; 7–8 allocation or alignment;
 9 calloc zero fill; 10 live-byte corruption; 13 output error; 15 `leave`
@@ -66,8 +74,8 @@ llvm-objdump-19 --macho --dylibs-used --rebase --bind --weak-bind --lazy-bind "$
 llvm-objdump-19 --macho -d --section=__DATA,__const --section=__TEXT,__cstring "$out/blocks.macho"
 ```
 
-The rebuild compares byte-for-byte against `blocks.macho` (13,976 bytes,
-SHA-256 `c283ddef3d9d45b59a2c73b3201c1ae4d457544c4a312c197c617f02352c3f31`).
+The rebuild compares byte-for-byte against `blocks.macho` (14,048 bytes,
+SHA-256 `b9ed75b6240b2fd7c418c432af8efeb2e4881897058c8e9219cf8fa44b063c84`).
 `/usr/lib/libSystem.B.dylib` is the sole dylib. Inspected Mach-O bind symbols:
 
 | Bind destination | Imports |

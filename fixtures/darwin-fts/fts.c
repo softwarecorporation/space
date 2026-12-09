@@ -78,11 +78,12 @@ static int controls(void) {
         e->fts_errno != EMFILE || fts_close(w) || close(x) || close(y)) return 14;
     w = fts_open(paths, FLAGS, compare_names);
     if (!w || !fts_read(w)) return 18;
-    void *chunks[32];
+    enum { chunk_size = 128, limit = (3840 + 2048) / chunk_size + 1 };
+    void *chunks[limit];
     unsigned n = 0;
-    while (n < 32 && (chunks[n] = malloc(128))) ++n;
+    while (n < limit && (chunks[n] = malloc(chunk_size))) ++n;
     errno = 0;
-    if (n == 32 || fts_read(w) || errno != ENOMEM || fts_close(w)) return 19;
+    if (n == limit || fts_read(w) || errno != ENOMEM || fts_close(w)) return 19;
     while (n) free(chunks[--n]);
     for (int i = 0; i < 16; ++i) {
         w = fts_open(paths, FLAGS, compare_names);

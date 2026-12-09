@@ -419,6 +419,9 @@ for spec in args.specs:
             queues = [addr for off, addr in struct.iter_unpack('<II', blob[16:16 + 8 * count])
                       if blob[:4096].startswith(b'_dispatch_get_global_queue\0', off)]
             marked = blob[4092:4096] == b'GCD2'
+            heap = blob[4084:4088]
+            if heap.startswith(b'HEP') and (heap != b'HEP1' or not marked or not wide_system):
+                raise SystemExit(f"invalid libSystem heap ABI: {source}")
             if (marked and (len(blob) < 12288 or len(queues) != 1 or queues[0] >= 4092)
                     or not marked and (queues or wide_system)):
                 raise SystemExit(f"invalid libSystem worker ABI: {source}")

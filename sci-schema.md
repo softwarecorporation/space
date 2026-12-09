@@ -829,6 +829,20 @@ aligned allocations, including copied C Blocks. The personality clears the
 heap with the stack on teardown and before entry. Allocation does not extend
 the address space or grant access to any host object.
 
+Kind 21 may request a second pool with `HEP1` at header offset 4084. This
+layout requires `SYS2` and `GCD2`; unknown `HEP` versions are refused. Only
+after mapping the activation's existing RW/NX queue page does the loader
+write the pool's payload VA (`0x61010300`, u32) at path-page offset 4044.
+An absent request or acknowledgment leaves the original 3840-byte limit.
+Within the queue page, offsets `[0x200,0x280)` describe 128 additional
+16-byte units (one length byte at each run start); the full
+payload is `[0x300,0xb00)`. LibSystem owns these ranges and uses its primary
+pool lock for both. No allocation spans pools; exhaustion still sets `ENOMEM`.
+The queue, worker errno, ObjC/metadata locks, thread slot and catch head keep
+their existing offsets. The normal queue-page teardown clears the entire pool.
+Libobjc may read a heap Block's `isa` or a C class name within the acknowledged
+payload, not treat the whole queue page as a message receiver.
+
 The next private RW/NX page (`0x60011000`) belongs to CoreFoundation. Kind 29's
 `_kCFCoreFoundationVersionNumber` uses `0x10000 + offset` for an aligned eight-byte
 initializer wholly inside the header after its export directory. The binder copies

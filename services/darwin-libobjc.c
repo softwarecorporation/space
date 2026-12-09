@@ -44,6 +44,8 @@ static size_t readable(const void *ptr) {
     if (p >= ARENA + 32 && p < ARENA + 4096) return ARENA + 4096 - p;
     /* Caller-owned attributes can be in the launch stack or libSystem heap. */
     if (p >= 0x60000000 && p < 0x60011000) return 0x60011000 - p;
+    size_t overflow = libsystem_heap2_span(ptr);
+    if (overflow) return overflow;
     /* The optional worker stack exists when this call is executing on it.
      * Do not treat the adjacent queue page as caller-provided storage. */
     if (p >= 0x61000000 && p < 0x61010000 &&
@@ -458,7 +460,7 @@ Class *guest_lookup_class(const char *name) {
     size_t len = length(name, readable(name));
     if (len >= 256) unsupported();
     char local[256];
-    if (arena_address(name) || ((uintptr_t)name >= 0x60010000 && (uintptr_t)name < 0x60011000)) {
+    if (arena_address(name) || ((uintptr_t)name >= 0x60010000 && (uintptr_t)name < 0x60011000) || libsystem_heap2_span(name)) {
         copy(local, name, len + 1);
         name = local;
     }

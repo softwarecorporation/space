@@ -63,6 +63,12 @@ The script checks the exact undefined symbols and dylibs before comparing bytes.
 
 ## Two owners on different stacks
 
+In QEMU, `darwinrun worker pressure` keeps a 3,840-byte allocation live.
+The class-name lookup, an explicitly retained and released heap Block, and
+copies handed between the worker and main queues all use the `HEP1` overflow
+pool. The expected output is `worker disposed capture; main received 42` and
+exit 0; the worker and main still have independent dispatch state.
+
 On Linux x86_64, run [check-worker.c](check-worker.c) against the **built guest
 provider**, without admitting a mixed-provider image to Space's dispatch worker:
 

@@ -13,7 +13,7 @@ build_darwin_providers() {
     case "$name" in
       libsystem) base=0; limit=$((15 * 4096)) # final locale page is appended below
         # Extended RX body follows libobjc's count page; old kernels refuse its size.
-        echo 'SECTIONS { .gcd_tag 4088 : { *(.gcd_tag) } } INSERT AFTER .header; ASSERT(provider_image_size >= 12288, "SYS2 requires two body pages")' > "$out/libsystem-tag.ld" || return
+        echo 'SECTIONS { .gcd_tag 4084 : { *(.gcd_tag) } } INSERT AFTER .header; ASSERT(provider_image_size >= 12288, "SYS2 requires two body pages")' > "$out/libsystem-tag.ld" || return
         body=(-Wl,-T,"$out/libsystem-tag.ld",--defsym,provider_body=0x173000) ;; # relative to 0x50000000
       libobjc) base=0x50003000; body=(-Wl,--defsym,provider_body=0x50163000); limit=65536 ;;
       foundation|foundation-xml) base=0x50002000; opt=-Oz; body=(-Wl,--defsym,provider_body=0x500e0000); limit=65536

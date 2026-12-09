@@ -521,6 +521,8 @@ fn darwin-load-provider(idx: Int) -> Int {
     }
     if marked { if queues != 1 || size < 12288 { return 0 } }
     else if queues != 0 || extended { return 0 }
+    let heap = load32(page + 4084)
+    if (heap & 0xffffff) == 0x504548 && (!extended || heap != 0x31504548) { return 0 } // HEP1 requires SYS2/GCD2
   }
   if idx == DARWIN-LIBOBJC {
     let required = 4096
@@ -1259,6 +1261,8 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
     if queue-abi {
       darwin-queue-page = frame-alloc()
       domain-map-user-data(domain, DARWIN-WORKER-VA + DARWIN-STACK-SIZE, darwin-queue-page)
+      // The rest of the queue page retains its existing owners and layout.
+      if load32(load64(darwin-provider-rows) + 4084) == 0x31504548 { store32(darwin-app-path + 4044, 0x61010300) }
     }
     if path-source != 0 { memcpy(darwin-app-path, path-source, 1040) }
     if darwin-dylib-ordinal != 0 {

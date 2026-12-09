@@ -543,6 +543,9 @@ run_linked objc-worker "$objc_worker" 'darwinrun worker\ndarwinrun worker\n' "$l
 sed -n '/^space> darwinrun worker$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
   for _ in 1 2; do printf '%s\n' 'space> darwinrun worker' 'worker disposed capture; main received 42' 'darwin: process exit 0'; done
   echo 'space> halt')
+run_linked objc-worker-pressure "$objc_worker" 'darwinrun worker pressure\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+sed -n '/^space> darwinrun worker pressure$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun worker pressure' 'worker disposed capture; main received 42' 'darwin: process exit 0' 'space> halt')
 python3 - "$BUILD_DIR" <<'PY'
 from pathlib import Path
 import struct, sys
@@ -633,6 +636,18 @@ grep -qxF 'Darwin blocks: oversized refused' "$SERIAL_LOG"
 [ "$(grep -cxF 'Darwin blocks: heap left dirty' "$SERIAL_LOG")" = 2 ]
 [ "$(grep -F 'darwin: process exit' "$SERIAL_LOG")" = "$(printf 'darwin: process exit %s\n' 0 0 0 0 127 0)" ]
 echo 'PASS: escaping nested Blocks, heap reuse, exhaustion, byref refusal and relaunch'
+
+blocks="$SPACE_DIR/fixtures/darwin-blocks/blocks.macho"
+linked_cpu=Nehalem,+rdrand run_linked heap-pressure "$blocks" 'darwinrun blocks pressure\ndarwinrun blocks pressure\n' "$libsystem"
+grep '^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf 'darwin: process exit %s\n' 0 0)
+cp "$BUILD_DIR/libsystem.bin" "$BUILD_DIR/no-hep.bin"
+dd if=/dev/zero of="$BUILD_DIR/no-hep.bin" bs=1 seek=4084 count=4 conv=notrunc status=none
+linked_cpu=Nehalem,+rdrand run_linked heap-legacy "$blocks" 'darwinrun blocks legacy\n' "21:$BUILD_DIR/no-hep.bin"
+grep -qxF 'darwin: process exit 0' "$SERIAL_LOG"
+printf HEP2 | dd of="$BUILD_DIR/no-hep.bin" bs=1 seek=4084 conv=notrunc status=none
+if python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/linked.bin" "21:$BUILD_DIR/no-hep.bin" 2>"$BUILD_DIR/heap-error.log"; then exit 1; fi
+grep -qxF "invalid libSystem heap ABI: $BUILD_DIR/no-hep.bin" "$BUILD_DIR/heap-error.log"
+echo 'PASS: negotiated heap fills both pools, refuses exhaustion and resets on relaunch; unmarked and unknown heap versions stay distinct'
 
 capture="$SPACE_DIR/fixtures/darwin-block-object"
 run_linked block-object "$capture/block-object.macho" 'darwinrun capture\ndarwinrun capture\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"

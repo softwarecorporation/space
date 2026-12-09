@@ -52,6 +52,27 @@ static int check_blocks(void) {
 static void *(*volatile allocate)(size_t) = malloc;
 static void *(*volatile allocate_zeroed)(size_t, size_t) = calloc;
 
+/* Space-only: keep the entire original pool live. The negotiated pool is
+ * bounded too. Leave both pools dirty so relaunch must restore capacity. */
+static int pressure(int legacy) {
+    volatile unsigned char *a = allocate(3840);
+    if (!a) return 17;
+    a[3839] = 0x73;
+    errno = 0;
+    volatile unsigned char *b = allocate(2048);
+    if (legacy) return !b && errno == ENOMEM ? 0 : 18;
+    if (!b || ((uintptr_t)b & 15)) return 19;
+    for (unsigned i = 0; i < 2048; ++i) b[i] = 0x81;
+    errno = 0;
+    if (allocate(1) || errno != ENOMEM || a[3839] != 0x73) return 20;
+    free((void *)b);
+    b = allocate_zeroed(32, 64);
+    if (!b) return 21;
+    for (unsigned i = 0; i < 2048; ++i) if (b[i]) return 22;
+    b[0] = b[2047] = 1;
+    return a[3839] == 0x73 ? 0 : 23;
+}
+
 static void byref(void) {
     __block int counter = 1;
     (void)Block_copy(^(int x) { return counter += x; });
@@ -87,6 +108,8 @@ static int check_heap(void) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "pressure") == 0) return pressure(0);
+    if (argc == 2 && strcmp(argv[1], "legacy") == 0) return pressure(1);
     if (argc == 2 && strcmp(argv[1], "byref") == 0) byref();
     if (argc == 2 && strcmp(argv[1], "leave") == 0) return leave();
     if (argc == 2 && strcmp(argv[1], "oversized") == 0) {

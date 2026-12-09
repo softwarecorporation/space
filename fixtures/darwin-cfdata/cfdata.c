@@ -52,7 +52,7 @@ int main(int argc, char **argv) {
     if (!matches(held, original, sizeof(original))) return 7;
     CFRelease(held);
 
-    /* Two independent binary copies fill the existing libSystem heap. */
+    /* Two independent binary copies fill the primary pool. */
     UInt8 first[1920], second[1920];
     for (size_t i = 0; i < sizeof first; ++i) first[i] = second[i] = (UInt8)i;
     held = CFDataCreate(NULL, second, sizeof second);
@@ -61,7 +61,12 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i < sizeof second; ++i) second[i] ^= 0xa5;
     other = CFDataCreate(NULL, second, sizeof second);
     if (!matches(held, first, sizeof first) || !matches(other, second, sizeof second)) return 10;
+    CFDataRef spill[2];
     if (bounded) {
+        for (int i = 0; i < 2; ++i) {
+            spill[i] = CFDataCreate(NULL, second, 1024);
+            if (!matches(spill[i], second, 1024)) return 16;
+        }
         for (int i = 0; i < 64; ++i)
             if (CFDataCreate(NULL, first, 33)) return 11;
     }
@@ -78,5 +83,6 @@ int main(int argc, char **argv) {
     if (!matches(held, first, sizeof first) || !matches(other, second, sizeof second)) return 15;
     CFRelease(held);
     CFRelease(other);
+    if (bounded) for (int i = 0; i < 2; ++i) CFRelease(spill[i]);
     return puts("CFData: PASS") < 0 ? 8 : 0;
 }

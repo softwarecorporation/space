@@ -17,6 +17,7 @@ LF and exits 0. On a failed check it returns the following status instead:
 | 8 | Writing the success line failed. |
 | 9–10, 15 | Two 1,920-byte copies failed to preserve independent contents across source mutation, retention, release and reuse. |
 | 11–14 | Space's `bounded` invocation checks that a full libSystem heap refuses another large copy without consuming a slot, inline data still fits, and the heap becomes reusable on final release. |
+| 16 | Two further 1,024-byte copies must survive in the negotiated overflow pool while the primary pool stays full. |
 
 ## Rebuild and inspect
 
@@ -30,7 +31,7 @@ llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/cfdata/cfdata.ma
 ```
 
 The script compares the result byte-for-byte with `cfdata.macho` (17,456 bytes;
-SHA-256 `1d7d49dc737b816f8c5e58bd64db3db306780b3ede0f3f6170111b6b532a9eaf`).
+SHA-256 `b4e10433458fde3101d2fa6ba73fa79e0ea57233d932d304a1d02541072b18c6`).
 The binary imports `AXValueCreate`, `AXValueGetTypeID`, and `AXValueGetValue`
 from ApplicationServices; `CFDataCreate`, `CFDataGetBytePtr`, `CFDataGetLength`,
 `CFDataGetTypeID`, `CFGetTypeID`, `CFRetain`, and `CFRelease` from
