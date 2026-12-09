@@ -272,7 +272,14 @@ original `self`. This supports the calling convention used by Spectacle's
 lookups run in the guest; they neither register an SCI service nor grant access
 to one.
 
-`class_addMethod` adds up to six methods per launch across registered classes
+`objc_allocateClassPair` reserves a class and metaclass in the guest's private
+object arena. A pending class reserves its name and accepts metadata edits;
+it cannot receive messages or serve as a superclass until `objc_registerClassPair`
+publishes it. Up to eight pairs can live in one launch, subject to arena space.
+The [class-pair client](../fixtures/darwin-class-pair/) checks inherited dispatch,
+distinct indexed bytes on the class and metaclass, and refusal before registration.
+
+`class_addMethod` adds up to six methods per launch across registered or pending classes
 and metaclasses. It can override an inherited method but returns `NO` for a
 method the target already owns, including a category method. The same lookup
 serves dispatch and `instancesRespondToSelector:`. This subset borrows
@@ -1123,8 +1130,10 @@ support shared, writable, fixed-address or anonymous mappings, or whole pages
 beyond EOF. Closing the descriptor leaves the mapping live; unmapping or exit
 returns the frames. An [SDK guest](../fixtures/darwin-file-map/) reads across a
 page boundary, then in separate launches faults on write and after unmap.
-The signed framework's next missing import is `_objc_allocateClassPair` from
-libobjc. This trace ends before Spectacle enters its executable.
+The signed framework resolves `_objc_allocateClassPair` at its libobjc ordinal.
+Its next missing import is `_objc_constructInstance`, which arclite's `cxxConstruct`
+helper calls with the object's class and its existing storage. The loader stops
+before guest entry; this trace does not establish a Spectacle window.
 
 The [macOS SDK file-times client](../fixtures/darwin-file-times/) reads back
 both timestamps through `fstat` on a second descriptor. A scratch file keeps

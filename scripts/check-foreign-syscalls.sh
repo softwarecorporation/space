@@ -1601,6 +1601,14 @@ run_linked class-reflection "$SPACE_DIR/fixtures/darwin-class-reflection/class-r
 sed -n '/^space> darwinrun reflect$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'space> darwinrun reflect' 'class reflection: PASS' 'darwin: process exit 0' 'space> halt')
 
+linked_cpu=Nehalem,+rdrand run_linked class-pair "$SPACE_DIR/fixtures/darwin-class-pair/class-pair.macho" \
+  'darwinrun pair\ndarwinrun pair early\ndarwinrun pair early-meta\ndarwinrun pair bad-register\ndarwinrun pair twice\ndarwinrun pair\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+pair_ok=('space> darwinrun pair' 'class pair: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun pair$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${pair_ok[@]}" \
+  'space> darwinrun pair early' 'darwin: process exit 127' 'space> darwinrun pair early-meta' 'darwin: process exit 127' \
+  'space> darwinrun pair bad-register' 'darwin: process exit 127' 'space> darwinrun pair twice' 'darwin: process exit 127' \
+  "${pair_ok[@]}" 'space> halt')
+
 run_linked add-property "$SPACE_DIR/fixtures/darwin-add-property/add-property.macho" \
   'darwinrun add-property\ndarwinrun add-property bounded\ndarwinrun add-property\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
 registered=('space> darwinrun add-property' 'class_addProperty registration: PASS' 'darwin: process exit 0')

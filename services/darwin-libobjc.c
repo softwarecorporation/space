@@ -15,7 +15,7 @@ typedef struct Record {
 typedef struct { uint32_t stride, count; Property rows[]; } List;
 
 extern void unsupported(void) __attribute__((noreturn));
-extern void require_registered(void *cls);
+extern void require_registered(void *cls), require_editable(void *cls);
 extern void *superclass(void *cls);
 extern const List *property_base_list(void *cls), *property_category_list(void *cls);
 extern size_t image_bytes(const void *ptr);
@@ -77,7 +77,7 @@ static const Property *in_list(const List *list, const char *query, size_t len) 
 const Property *guest_get_property(void *cls, const char *name) {
     if (!cls || !name) return NULL;
     size_t len = length(name, readable(name));
-    require_registered(cls);
+    require_editable(cls);
     Record *head = atomic_load_explicit(HEAD, memory_order_acquire);
     for (unsigned depth = 0; cls; cls = superclass(cls)) {
         if (++depth > 64) unsupported();
@@ -174,7 +174,7 @@ static unsigned protocol_count(const ProtocolList *list) {
 /* Both C class APIs inspect only this class. A protocol's parents contribute
  * conformance, but neither they nor the superclass appear in the copied list. */
 static unsigned direct_protocols(void *cls, Protocol **items) {
-    require_registered(cls);
+    require_editable(cls);
     unsigned n = 0;
     uintptr_t ceiling = ARENA + 4096;
     for (Adoption *a = atomic_load_explicit(ADOPTIONS, memory_order_acquire); a; a = a->previous) {
@@ -266,8 +266,135 @@ typedef struct {
     const void *methods, *protocols;
     const IvarList *ivars;
     const char *weak_layout;
+    const List *properties;
 } ClassRO;
 extern const ClassRO *class_metadata(void *cls);
+
+/* Last 128 bytes of the cleared count page. A single release store publishes
+ * both identities and their completed headers. Registering sets the low bit;
+ * pending names are reserved but never returned from public name lookup. */
+typedef struct Class {
+    struct Class *isa, *parent;
+    void *cache[2];
+    const ClassRO *ro;
+} Class;
+typedef struct { _Atomic(uintptr_t) key; Class *meta; } PairSlot;
+#define PAIR_SLOTS ((PairSlot *)0x50172f80UL)
+enum { pair_limit = 8 };
+_Static_assert(sizeof(ClassRO) == 72 && sizeof(Class) == 40 && sizeof(PairSlot) == 16, "pair_info ABI");
+extern Class *lookup_class(const char *name); /* inspected image and provider classes only */
+extern __attribute__((visibility("hidden"))) char empty_cache[];
+
+static int arena_address(const void *p) { return (uintptr_t)p - ARENA < 4096; }
+
+static const char *pair_name(Class *cls) {
+    const ClassRO *ro = class_metadata(cls); /* verifies the exact slot and RO address */
+    if (!arena_address(ro->name)) unsupported();
+    return ro->name;
+}
+
+const char *guest_pair_name(Class *cls) {
+    const char *name = pair_name(cls);
+    if (length(name, readable(name)) >= 256) unsupported();
+    return name;
+}
+
+static Class *find_pair(const char *name, size_t len, int pending) {
+    for (unsigned i = 0; i < pair_limit; ++i) {
+        uintptr_t key = atomic_load_explicit(&PAIR_SLOTS[i].key, memory_order_acquire);
+        if (!key) break;
+        if (!(key & 1) && !pending) continue;
+        Class *cls = (Class *)(key & ~(uintptr_t)1);
+        if (!arena_address(cls)) unsupported();
+        const char *stored = pair_name(cls);
+        if (matches(stored, readable(stored), name, len)) return cls;
+    }
+    return NULL;
+}
+
+Class *guest_lookup_class(const char *name) {
+    if (!name) return NULL;
+    /* The static lookup accepts image/stack queries, not names in the arena. */
+    size_t len = length(name, readable(name));
+    if (len >= 256) unsupported();
+    char local[256];
+    if (arena_address(name) || ((uintptr_t)name >= 0x60010000 && (uintptr_t)name < 0x60011000)) {
+        copy(local, name, len + 1);
+        name = local;
+    }
+    Class *cls = lookup_class(name);
+    return cls ? cls : find_pair(name, len, 0);
+}
+
+static Class *allocate_pair_locked(Class *parent, const char *name, size_t extra) {
+    if (!name || extra > 4096) return NULL;
+    size_t len = length(name, readable(name));
+    if (!len || len >= 256) return NULL;
+    char local[256];
+    copy(local, name, len + 1);
+    if (lookup_class(local) || find_pair(local, len, 1)) return NULL;
+    unsigned i = 0;
+    while (i < pair_limit && atomic_load_explicit(&PAIR_SLOTS[i].key, memory_order_relaxed)) ++i;
+    if (i == pair_limit) return NULL;
+    uint32_t start = 0, size = sizeof(void *), meta_size = sizeof(Class);
+    uint32_t header_bytes = sizeof(Class);
+    if (parent) {
+        const ClassRO *ro = class_metadata(parent);
+        if (ro->flags & 1) return NULL;
+        if (arena_address(parent)) {
+            unsigned n = 0;
+            while (n < i && atomic_load_explicit(&PAIR_SLOTS[n].key, memory_order_relaxed) != ((uintptr_t)parent | 1)) ++n;
+            if (n == i) return NULL;
+        } else require_registered(parent);
+        size = start = ro->size;
+        const ClassRO *meta_ro = class_metadata(parent->isa);
+        if (!(meta_ro->flags & 1) || meta_ro->size < sizeof(Class)) unsupported();
+        meta_size = meta_ro->size;
+        const ClassRO *root_meta_ro = class_metadata(parent->isa->isa);
+        if (!(root_meta_ro->flags & 1) || root_meta_ro->size < sizeof(Class)) unsupported();
+        header_bytes = meta_size > root_meta_ro->size ? meta_size : root_meta_ro->size;
+    }
+    if (header_bytes > 4096) return NULL;
+    /* Two separately aligned [ro, class, indexed bytes] records, then the
+     * name. One arena reservation means failure never leaves a partial pair. */
+    size_t stride = (sizeof(ClassRO) + ((header_bytes + 7) & ~7u) + extra + 15) & ~(size_t)15;
+    unsigned bytes = (unsigned)(2 * stride + len + 1);
+    char *block = objc_arena_alloc(bytes);
+    if (!block) return NULL;
+    for (unsigned j = 0; j < bytes; ++j) block[j] = 0;
+    char *stored = block + 2 * stride;
+    copy(stored, local, len + 1);
+    ClassRO *ro = (void *)block, *mr = (void *)(block + stride);
+    Class *cls = (void *)(ro + 1), *meta = (void *)(mr + 1);
+    ro->flags = parent ? 0 : 2; ro->start = start; ro->size = size; ro->name = stored;
+    mr->flags = ro->flags | 1; mr->start = mr->size = meta_size; mr->name = stored;
+    cls->isa = meta; cls->parent = parent; cls->ro = ro;
+    meta->isa = parent ? parent->isa->isa : meta;
+    meta->parent = parent ? parent->isa : cls; meta->ro = mr;
+    cls->cache[0] = meta->cache[0] = empty_cache;
+    PAIR_SLOTS[i].meta = meta;
+    atomic_store_explicit(&PAIR_SLOTS[i].key, (uintptr_t)cls, memory_order_release);
+    return cls;
+}
+
+Class *guest_allocate_pair(Class *parent, const char *name, size_t extra) {
+    unsigned char *lock = darwin_gcd2_acquire(DARWIN_METADATA_LOCK);
+    Class *cls = allocate_pair_locked(parent, name, extra);
+    darwin_gcd2_release(lock);
+    return cls;
+}
+
+void guest_register_pair(Class *cls) {
+    if (!cls || ((uintptr_t)cls & 7)) unsupported();
+    unsigned char *lock = darwin_gcd2_acquire(DARWIN_METADATA_LOCK);
+    for (unsigned i = 0; i < pair_limit; ++i) {
+        if (atomic_load_explicit(&PAIR_SLOTS[i].key, memory_order_relaxed) != (uintptr_t)cls) continue;
+        atomic_store_explicit(&PAIR_SLOTS[i].key, (uintptr_t)cls | 1, memory_order_release);
+        darwin_gcd2_release(lock);
+        return;
+    }
+    unsupported();
+}
 
 size_t instance_size(void *cls) {
     return cls ? ((size_t)class_metadata(cls)->size + 7) & ~(size_t)7 : 0;
@@ -338,6 +465,7 @@ static RootCount *root_count(void *self) {
 }
 
 void *root_alloc(void *cls) {
+    if (arena_address(cls)) require_registered(cls);
     const ClassRO *ro = class_metadata(cls);
     if ((ro->flags & 1) || ro->size < sizeof(void *) || ro->size < ro->start) unsupported();
     void **self = objc_arena_alloc(ro->size);
@@ -440,7 +568,8 @@ _Static_assert(1024 + 2 * sizeof(Pools) <= 4096, "pools fit in the count page");
 typedef struct { void *object, *cls; size_t subscriptions; } Weak;
 enum { weak_limit = 24 };
 #define WEAK ((Weak *)(POOLS + 2))
-_Static_assert(1024 + 2*sizeof(Pools) + weak_limit*sizeof(Weak) <= 4096, "weak table fits count page");
+_Static_assert(1024 + 2*sizeof(Pools) + weak_limit*sizeof(Weak) <= 3968, "weak table precedes pair slots");
+_Static_assert(3968 + pair_limit*sizeof(PairSlot) == 4096, "pair slots end at page boundary");
 extern void *effective_imp(void *, const char *);
 
 static void weak_clear(void *self) {

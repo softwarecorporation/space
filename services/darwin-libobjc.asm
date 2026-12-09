@@ -1,4 +1,4 @@
-; Space CPL3 dispatch for compiler-emitted static x86_64 ObjC2 metadata. No cache
+; Space CPL3 dispatch for static ObjC2 metadata and bounded guest class pairs. No cache
 ; mutation, class realization/initialization, forwarding or unwind.
 bits 64
 default rel
@@ -8,6 +8,8 @@ extern guest_add_protocol, guest_conforms, guest_copy_protocols
 extern instance_size, ivar_lookup, ivar_layout, is_meta, ivar_name, ivar_offset
 extern store_strong
 extern root_observe, weak_check_edit
+extern guest_allocate_pair, guest_register_pair, guest_lookup_class, guest_pair_name
+global lookup_class, empty_cache
 global msg_send, class_retain_sel, class_release_sel
 global unsupported, superclass, protocol_name
 db 'SPDYLIB1'
@@ -15,12 +17,13 @@ dd framework_start-$$, (exports_end-exports)/8
 exports:
 dd send_name-$$, msg_send-$$, cache_name-$$, empty_cache-$$
 dd vtable_name-$$, empty_vtable-$$
-dd super_name-$$, msg_send_super2-$$, get_name-$$, lookup_class-$$
-dd lookup_name-$$, lookup_class-$$
+dd super_name-$$, msg_send_super2-$$, get_name-$$, pair_lookup_entry-$$
+dd lookup_name-$$, pair_lookup_entry-$$
+dd allocate_pair_name-$$, allocate_pair_entry-$$, register_pair_name-$$, register_pair_entry-$$
 dd root_export-$$, root_class-$$, root_meta_export-$$, root_meta-$$
 dd alloc_export-$$, objc_alloc-$$
 dd object_class_name-$$, object_class-$$, superclass_name-$$, superclass-$$
-dd class_name_export-$$, class_name-$$, meta_name-$$, lookup_meta-$$
+dd class_name_export-$$, public_name_entry-$$, meta_name-$$, public_meta_entry-$$
 dd add_method_name-$$, add_method_entry-$$
 dd add_property_name-$$, add_property_entry-$$, get_property_name-$$, get_property_entry-$$
 dd property_name_name-$$, property_name_entry-$$, property_attrs_name-$$, property_attrs_entry-$$
@@ -180,9 +183,24 @@ lookup_imp:
     ; a class method). The IMP still receives the original self in RDI.
     mov rax,[rdi+8]
     mov rdi,r12
+    call check_published_pair
     call check_class
     mov r12,[rax+8]
 .begin_lookup:
+    ; A metaclass or super send may skip the receiver's own pair. Foundation
+    ; also embeds ordinary receivers at word boundaries in the same arena.
+    mov rax,rdi
+    cmp rax,OBJECTS_BASE
+    jb .ready
+    cmp rax,OBJECTS_BASE+4096
+    jae .ready
+    call find_pair
+    jnc .ready
+    test r11b,1
+    jz unsupported
+.ready:
+    mov rax,r12
+    call check_published_pair
     call lookup_method
     test r11,r11
     jz unsupported              ; ordinary dispatch has no forwarding
@@ -408,7 +426,7 @@ replace_method_locked:
     push rdx
     push rsi
     mov r12,rdi
-    call require_registered
+    call require_editable
     pop rsi
     mov rax,rsi
     call name_length
@@ -512,7 +530,7 @@ add_method_locked:
     push rcx                    ; types, IMP and SEL across class lookup
     push rdx
     push rsi
-    call require_registered
+    call require_editable
     pop rsi
     mov rax,rsi
     call name_length
@@ -660,6 +678,11 @@ receiver_span:
 check_class:
     test al,7
     jnz unsupported
+    cmp rax,OBJECTS_BASE
+    jb .static
+    cmp rax,OBJECTS_BASE+4096
+    jb pair_info
+.static:
     call image_span
     cmp rcx,40                  ; class_t: isa, superclass, cache[16], data
     jb unsupported
@@ -667,6 +690,13 @@ check_class:
 
 class_ro_data:
     call check_class
+    cmp rax,OBJECTS_BASE
+    jb .static
+    cmp rax,OBJECTS_BASE+4096
+    jae .static
+    mov rax,rcx                 ; exact class_ro_t checked by pair_info
+    ret
+.static:
     mov rax,[rax+32]
     test al,7                   ; only untagged class_ro_t*, not Swift data
     jnz unsupported
@@ -829,7 +859,7 @@ retain_auto_name: db '_objc_retainAutorelease',0
 required_name: db '_objc_getRequiredClass',0
 required_entry:
     sub rsp,8
-    call lookup_class
+    call guest_lookup_class
     add rsp,8
     test rax,rax
     jz unsupported
@@ -852,7 +882,85 @@ pop_entry: jmp pool_pop
 replace_name: db '_class_replaceMethod',0
 set_imp_name: db '_method_setImplementation',0
 types_name: db '_method_getTypeEncoding',0
+allocate_pair_name: db '_objc_allocateClassPair',0
+register_pair_name: db '_objc_registerClassPair',0
+allocate_pair_entry: jmp guest_allocate_pair
+register_pair_entry: jmp guest_register_pair
+pair_lookup_entry: jmp guest_lookup_class
+public_meta_entry: jmp public_meta
+public_name_entry: jmp public_name
 section .text
+public_meta:
+    sub rsp,8
+    call guest_lookup_class
+    add rsp,8
+    mov rdi,rax
+    jmp object_class
+
+public_name:
+    cmp rdi,OBJECTS_BASE
+    jb class_name
+    cmp rdi,OBJECTS_BASE+4096
+    jae class_name
+    jmp guest_pair_name
+
+; Only these exact, published class_t addresses admit arena class_ro_t data.
+; Never make the arena a valid image_span, IMP, or static metadata range.
+; Return RCX=RO, R11=ordinary class | live; clobber R10 as image_span does.
+pair_info:
+    cmp rax,OBJECTS_BASE+32+72
+    jb unsupported
+    cmp rax,OBJECTS_BASE+4096-40
+    ja unsupported
+    call find_pair
+    jnc unsupported
+    lea rcx,[rax-72]
+    cmp [rax+32],rcx
+    jne unsupported
+    ret
+
+find_pair:
+    mov ecx,0x50172f80           ; eight C PairSlots at the end of the count page
+.scan:
+    mov r11,[rcx]                ; x86 acquire; a zero key ends the table
+    test r11,r11
+    jz .miss
+    mov r10,r11
+    and r10,-2
+    cmp rax,r10
+    je .found
+    cmp rax,[rcx+8]
+    je .found
+    add ecx,16
+    cmp ecx,0x50173000
+    jb .scan
+.miss:
+    clc
+    ret
+.found:
+    stc
+    ret
+
+check_published_pair:
+    cmp rax,OBJECTS_BASE
+    jb .done
+    cmp rax,OBJECTS_BASE+4096
+    jae .done
+    call pair_info
+    test r11b,1
+    jz unsupported
+.done:
+    ret
+
+global require_editable
+require_editable:
+    mov rax,rdi
+    cmp rax,OBJECTS_BASE
+    jb require_registered
+    cmp rax,OBJECTS_BASE+4096
+    jb pair_info                 ; class_addMethod also accepts a pending pair
+    jmp require_registered
+
 cf_receiver_span:
     ; Only the public isa of a live bridged object, never its reference count.
     lea rcx,[rax-0x50008010]
@@ -990,6 +1098,12 @@ class_metadata:
     jmp class_ro_data
 
 require_registered:
+    mov rax,rdi
+    cmp rax,OBJECTS_BASE
+    jb .static
+    cmp rax,OBJECTS_BASE+4096
+    jb check_published_pair
+.static:
     push rdi
     call class_name
     mov rdi,rax
