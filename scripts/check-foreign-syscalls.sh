@@ -1693,6 +1693,12 @@ sed -n '/^space> darwinrun add-protocol$/,/^space> halt$/p' "$SERIAL_LOG" | cmp 
   "${adopted[@]}" "${adopted[@]}" 'space> halt')
 echo 'PASS: protocol conformance follows adopted protocols while list copies contain direct adoptions only'
 
+run_linked protocol-description "$SPACE_DIR/fixtures/darwin-protocol-description/description.macho" \
+  'darwinrun proto\ndarwinrun proto unregistered\ndarwinrun proto\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+description=('space> darwinrun proto' 'protocol descriptions: four lists, direct and depth-first inherited types, null misses' 'darwin: process exit 0')
+sed -n '/^space> darwinrun proto$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${description[@]}" 'space> darwinrun proto unregistered' 'darwin: process exit 127' "${description[@]}" 'space> halt')
+
 cp "$SPACE_DIR/fixtures/darwin-nib-delegate/nib.macho" "$bundle/Contents/MacOS/Reader"
 python3 "$SPACE_DIR/fixtures/darwin-nib-delegate/make-nib.py" > "$bundle/Contents/Resources/Base.lproj/Menu.nib"
 run_linked nib-delegate "$bundle" "darwinrun nib $resource\n" \

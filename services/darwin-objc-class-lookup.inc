@@ -5,6 +5,8 @@ lookup_class:
     jmp lookup_named
 lookup_protocol:
     lea rax,[rel protocol_list_name]
+    jmp lookup_named
+section .text                   ; the shared scanner is not a public entry
 lookup_named:
     test rdi,rdi
     jz .nil
@@ -217,6 +219,7 @@ protocol_record_name:
     mov rax,[rax+8]
     ret
 
+section .provider
 protocol_name:
     test rdi,rdi
     jz .nil

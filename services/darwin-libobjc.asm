@@ -34,6 +34,7 @@ dd add_property_name-$$, add_property_entry-$$, get_property_name-$$, get_proper
 dd property_name_name-$$, property_name_entry-$$, property_attrs_name-$$, property_attrs_entry-$$
 dd stret_name-$$, msg_send_stret-$$, super_stret_name-$$, msg_send_super2_stret-$$
 dd get_protocol_export-$$, lookup_protocol-$$, protocol_name_export-$$, protocol_name-$$
+dd protocol_description_name-$$, protocol_description_entry-$$
 dd add_protocol_export-$$, add_protocol_entry-$$, conforms_export-$$, conforms_entry-$$
 dd copy_protocols_export-$$, copy_protocols_entry-$$
 dd instance_method_export-$$, instance_method-$$, responds_export-$$, class_responds-$$
@@ -914,6 +915,9 @@ retain_auto_body:
 
 section .provider
 mutation_name: db '_objc_enumerationMutation',0
+extern guest_protocol_method_description
+protocol_description_name: db '_protocol_getMethodDescription',0
+protocol_description_entry: jmp guest_protocol_method_description
 eh_vtable_name: db '_objc_ehtype_vtable',0
 eh_id_name: db '_OBJC_EHTYPE_id',0
 retain_name: db '_objc_retain',0

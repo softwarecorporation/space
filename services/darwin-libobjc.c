@@ -153,7 +153,14 @@ const char *guest_property_attrs(const Property *p) { return field(p, 1); }
 
 typedef struct Protocol Protocol;
 typedef struct { uintptr_t count; Protocol *items[]; } ProtocolList;
-struct Protocol { void *isa; const char *name; const ProtocolList *parents; };
+struct Method { const char *selector, *types; void *original; };
+typedef struct { uint32_t stride, count; struct Method rows[]; } ProtocolMethods;
+struct Protocol {
+    void *isa;
+    const char *name;
+    const ProtocolList *parents;
+    const ProtocolMethods *methods[4]; /* required -/+, optional -/+ */
+};
 typedef struct Adoption {
     struct Adoption *previous;
     void *cls;
@@ -169,6 +176,63 @@ static unsigned protocol_count(const ProtocolList *list) {
     if ((uintptr_t)list % 8 || bytes < sizeof(*list) || list->count > 256 ||
         list->count > (bytes - sizeof(*list)) / sizeof(Protocol *)) unsupported();
     return (unsigned)list->count;
+}
+
+typedef struct { const char *name, *types; } MethodDescription;
+typedef struct {
+    const char *selector;
+    size_t length;
+    unsigned slot, count;
+    struct { Protocol *protocol; int complete; } visited[256];
+} DescriptionSearch;
+
+/* objc4 searches the requested list first, then completely searches each
+ * adopted protocol in declaration order. An earlier parent's ancestor can
+ * therefore win over a later parent's direct declaration. */
+static const struct Method *protocol_method(Protocol *p, DescriptionSearch *s, unsigned depth) {
+    unsigned i = 0;
+    while (i < s->count && s->visited[i].protocol != p) ++i;
+    if (i < s->count) {
+        if (!s->visited[i].complete) unsupported(); /* adoption cycle */
+        return NULL; /* already searched this branch of a diamond */
+    }
+    if (!p || depth == 64 || i == 256) unsupported();
+    protocol_name(p); /* validates the record size, flags and registered identity */
+    s->visited[i].protocol = p;
+    s->visited[i].complete = 0;
+    ++s->count;
+    const ProtocolMethods *list = p->methods[s->slot];
+    if (list) {
+        size_t bytes = image_bytes(list);
+        if ((uintptr_t)list % 8 || bytes < sizeof(*list) || list->stride != sizeof(struct Method) ||
+            list->count > 256 || list->count > (bytes - sizeof(*list)) / sizeof(struct Method)) unsupported();
+        for (unsigned j = 0; j < list->count; ++j) {
+            const struct Method *m = &list->rows[j];
+            if (m->original) unsupported(); /* declaration only, never an IMP */
+            if (!matches(m->selector, image_bytes(m->selector), s->selector, s->length)) continue;
+            if (!length(m->types, image_bytes(m->types))) unsupported();
+            return m;
+        }
+    }
+    unsigned parents = protocol_count(p->parents);
+    for (unsigned j = 0; j < parents; ++j) {
+        const struct Method *m = protocol_method(p->parents->items[j], s, depth + 1);
+        if (m) return m;
+    }
+    s->visited[i].complete = 1;
+    return NULL;
+}
+
+MethodDescription guest_protocol_method_description(Protocol *p, const char *sel, signed char required, signed char instance) {
+    if (!p || !sel) return (MethodDescription){0};
+    DescriptionSearch s;
+    s.selector = sel;
+    s.length = length(sel, image_bytes(sel));
+    if (!s.length || s.length >= 256) unsupported();
+    s.slot = (required ? 0 : 2) + !instance;
+    s.count = 0;
+    const struct Method *m = protocol_method(p, &s, 0);
+    return m ? (MethodDescription){m->selector, m->types} : (MethodDescription){0};
 }
 
 /* Both C class APIs inspect only this class. A protocol's parents contribute
@@ -572,7 +636,6 @@ void root_release(void *self) {
     if (atomic_load_explicit(count, memory_order_acquire) != DISPOSED) unsupported();
 }
 
-struct Method { const char *selector, *types; void *original; };
 enum { method_lock = 0x101 }; /* method_writer_enter in the dispatch provider */
 struct Destructor {
     const struct Method *method;
