@@ -9,6 +9,7 @@ extern instance_size, ivar_lookup, ivar_layout, is_meta, ivar_name, ivar_offset
 extern store_strong
 extern root_observe, weak_check_edit
 extern guest_allocate_pair, guest_register_pair, guest_lookup_class, guest_pair_name
+extern guest_initialize_pair
 global lookup_class, empty_cache
 global msg_send, class_retain_sel, class_release_sel
 global unsupported, superclass, protocol_name
@@ -20,6 +21,7 @@ dd vtable_name-$$, empty_vtable-$$
 dd super_name-$$, msg_send_super2-$$, get_name-$$, pair_lookup_entry-$$
 dd lookup_name-$$, pair_lookup_entry-$$
 dd allocate_pair_name-$$, allocate_pair_entry-$$, register_pair_name-$$, register_pair_entry-$$
+dd initialize_pair_name-$$, initialize_pair_entry-$$
 dd construct_name-$$, construct_entry-$$
 dd image_classes_name-$$, image_classes_entry-$$
 dd root_export-$$, root_class-$$, root_meta_export-$$, root_meta-$$
@@ -52,6 +54,8 @@ dd retain_auto_name-$$, retain_auto_entry-$$, required_name-$$, required_entry-$
 dd property_load_name-$$, property_load_entry-$$, property_store_name-$$, property_store_entry-$$
 dd property_copy_name-$$, property_copy_entry-$$
 exports_end:
+initialize_pair_name: db '_objc_initializeClassPair',0
+initialize_pair_entry: jmp guest_initialize_pair
 align 8, db 0
 eh_id: dq eh_address_point, eh_id_name + 13, 0
 get_protocol_export: db '_objc_getProtocol',0
@@ -201,21 +205,44 @@ lookup_imp:
     call check_published_pair
     call check_class
     mov r12,[rax+8]
+    mov rax,rdi                 ; Super2's actual self, not its objc_super
+    call receiver_span
+    cmp rcx,8
+    jb unsupported
 .begin_lookup:
     ; A metaclass or super send may skip the receiver's own pair. Foundation
     ; also embeds ordinary receivers at word boundaries in the same arena.
     mov rax,rdi
-    cmp rax,OBJECTS_BASE
-    jb .ready
-    cmp rax,OBJECTS_BASE+4096
-    jae .ready
-    call find_pair
+    call pair_region
     jnc .ready
+    call find_pair
+    jc .pair_receiver
+    mov r10,IMAGE_BASE
+    cmp rdi,r10
+    jb .ready
+    ; __bss can hold an ordinary constructed instance, but cannot hold a
+    ; compiler-emitted class. Even a copied root metaclass must not dispatch.
+    mov rax,[rdi]
+    call class_ro_data
+    test byte [rax],1
+    jnz unsupported
+    jmp .ready
+.pair_receiver:
+    call pair_checked
     test r11b,1
     jz unsupported
 .ready:
-    mov rax,r12
+    mov rax,[rdi]               ; also validate real isa on a lexical super send
     call check_published_pair
+    jnc .lookup
+    ; A class send may not borrow a published metaclass through a copied isa.
+    test byte [rcx],1
+    jz .lookup
+    mov rax,rdi
+    call find_pair
+    jnc unsupported
+    call pair_checked
+.lookup:
     call lookup_method
     test r11,r11
     jz unsupported              ; ordinary dispatch has no forwarding
@@ -693,22 +720,17 @@ receiver_span:
 check_class:
     test al,7
     jnz unsupported
-    cmp rax,OBJECTS_BASE
-    jb .static
-    cmp rax,OBJECTS_BASE+4096
-    jb pair_info
-.static:
+    call pair_region
+    jc pair_info
     call image_span
     cmp rcx,40                  ; class_t: isa, superclass, cache[16], data
     jb unsupported
+    clc
     ret
 
 class_ro_data:
     call check_class
-    cmp rax,OBJECTS_BASE
-    jb .static
-    cmp rax,OBJECTS_BASE+4096
-    jae .static
+    jnc .static
     mov rax,rcx                 ; exact class_ro_t checked by pair_info
     ret
 .static:
@@ -919,25 +941,94 @@ public_meta:
     jmp object_class
 
 public_name:
-    cmp rdi,OBJECTS_BASE
-    jb class_name
-    cmp rdi,OBJECTS_BASE+4096
-    jae class_name
+    mov rax,rdi
+    call pair_region
+    jnc class_name
     jmp guest_pair_name
+
+; Allocation lifetime: the existing arena or permanent zerofill cells in the
+; main executable. Return CF; never add new ranges to image_span. Preserve
+; all dispatch arguments and RAX. The C leaf uses preserve_all.
+extern pair_bss_bytes
+pair_region:
+    cmp rax,OBJECTS_BASE
+    jb .no
+    cmp rax,OBJECTS_BASE+4096
+    jb .yes
+    mov r10,IMAGE_BASE
+    cmp rax,r10
+    jb .no
+    push rdi
+    push rax
+    mov rdi,rax
+    call pair_bss_bytes
+    test rax,rax
+    pop rax
+    pop rdi
+    jz .no
+.yes:
+    stc
+    ret
+.no:
+    clc
+    ret
 
 ; Only these exact, published class_t addresses admit arena class_ro_t data.
 ; Never make the arena a valid image_span, IMP, or static metadata range.
 ; Return RCX=RO, R11=ordinary class | live; clobber R10 as image_span does.
 pair_info:
-    cmp rax,OBJECTS_BASE+32+72
-    jb unsupported
-    cmp rax,OBJECTS_BASE+4096-40
-    ja unsupported
     call find_pair
     jnc unsupported
-    lea rcx,[rax-72]
+pair_checked:
+    ; RCX points at the two expected headers' links and the owned RO pair.
+    ; Do not trust mutable caller data bits, isa or superclass on later use.
+    test al,7
+    jnz unsupported
+    cmp rax,OBJECTS_BASE+32
+    jb unsupported
+    cmp rax,OBJECTS_BASE+4096-40
+    jbe .header
+    push rdi
+    push rax
+    push r11
+    mov rdi,rax
+    call pair_bss_bytes
+    cmp rax,256                 ; objc-internal.h: 32 pointers per buffer
+    pop r11
+    pop rax
+    pop rdi
+    jb unsupported
+.header:
+    cmp rax,r10
+    jne .meta
+    mov r10,[rcx]
+    cmp [rax],r10
+    jne unsupported
+    mov r10,[rcx+8]
+    add rcx,32
+    test byte [rcx],1
+    jnz unsupported
+    jmp .check
+.meta:
+    mov r10,[rcx+16]
+    cmp [rax],r10
+    jne unsupported
+    mov r10,[rcx+24]
+    add rcx,104
+    test byte [rcx],1
+    jz unsupported
+.check:
+    cmp [rax+8],r10
+    jne unsupported
     cmp [rax+32],rcx
     jne unsupported
+    ; New pairs have no static method list. Their executable methods live
+    ; exclusively in the existing, instruction-section-checked edit rows.
+    cmp qword [rcx+32],0
+    jne unsupported
+    test dword [rcx],~3         ; only RO_ROOT and RO_META are valid here
+    jnz unsupported
+    stc
     ret
 
 find_pair:
@@ -948,10 +1039,19 @@ find_pair:
     jz .miss
     mov r10,r11
     and r10,-2
+    push rcx
+    mov rcx,[rcx+8]
+    cmp rcx,OBJECTS_BASE+32
+    jb unsupported
+    cmp rcx,OBJECTS_BASE+4096-176
+    ja unsupported
+    test cl,15
+    jnz unsupported
     cmp rax,r10
     je .found
-    cmp rax,[rcx+8]
+    cmp rax,[rcx]
     je .found
+    pop rcx
     add ecx,16
     cmp ecx,0x50173000
     jb .scan
@@ -959,28 +1059,26 @@ find_pair:
     clc
     ret
 .found:
+    add rsp,8
     stc
     ret
 
 check_published_pair:
-    cmp rax,OBJECTS_BASE
-    jb .done
-    cmp rax,OBJECTS_BASE+4096
-    jae .done
+    call pair_region
+    jnc .done
     call pair_info
     test r11b,1
     jz unsupported
+    stc
 .done:
     ret
 
 global require_editable
 require_editable:
     mov rax,rdi
-    cmp rax,OBJECTS_BASE
-    jb require_registered
-    cmp rax,OBJECTS_BASE+4096
-    jb pair_info                 ; class_addMethod also accepts a pending pair
-    jmp require_registered
+    call pair_region
+    jc pair_info                 ; class_addMethod also accepts a pending pair
+    jmp require_static
 
 cf_receiver_span:
     ; Only the public isa of a live bridged object, never its reference count.
@@ -1148,11 +1246,13 @@ class_metadata:
 
 require_registered:
     mov rax,rdi
-    cmp rax,OBJECTS_BASE
-    jb .static
-    cmp rax,OBJECTS_BASE+4096
-    jb check_published_pair
-.static:
+    call pair_region
+    jnc require_static
+    call pair_info
+    test r11b,1
+    jz unsupported
+    ret
+require_static:
     push rdi
     call class_name
     mov rdi,rax

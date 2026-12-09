@@ -59,6 +59,7 @@ edits use the existing six-row overlay and existing instruction-section check.
 No name lookup returns an unregistered pair. No new mapping or grant is needed.
 
 Records are activation-lifetime. This does not implement `objc_disposeClassPair`,
-caller-supplied class storage (`objc_initializeClassPair`), `objc_constructInstance`,
-new ivar definitions, Swift class layout, or `+initialize` scheduling. An
+new ivar definitions, Swift class layout, or `+initialize` scheduling. Separate
+SDK clients exercise [caller-supplied class storage](../darwin-inplace-class-pair/)
+and [instance construction](../darwin-construct-instance/). An
 allocation import binding in signed Sparkle does not mean Spectacle launches.

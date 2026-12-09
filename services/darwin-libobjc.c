@@ -280,14 +280,41 @@ typedef struct Class {
 } Class;
 #include "darwin-objc-image-classes.inc"
 
-typedef struct { _Atomic(uintptr_t) key; Class *meta; } PairSlot;
+typedef struct {
+    Class *meta, *parent, *meta_isa, *meta_parent;
+    ClassRO ro[2];
+} Pair;
+typedef struct { _Atomic(uintptr_t) key; Pair *pair; } PairSlot;
 #define PAIR_SLOTS ((PairSlot *)0x50172f80UL)
-enum { pair_limit = 8 };
+enum { pair_limit = 8, caller_class_size = 32 * sizeof(void *) }; /* objc-internal.h */
 _Static_assert(sizeof(ClassRO) == 72 && sizeof(Class) == 40 && sizeof(PairSlot) == 16, "pair_info ABI");
+_Static_assert(offsetof(Pair, ro) == 32 && sizeof(Pair) == 176, "pair_checked ABI");
 extern Class *lookup_class(const char *name); /* inspected image and provider classes only */
 extern __attribute__((visibility("hidden"))) char empty_cache[];
 
 static int arena_address(const void *p) { return (uintptr_t)p - ARENA < 4096; }
+
+/* pair_region calls this during dispatch, with the IMP's arguments still in
+ * registers. The loader already checked command sizes, nonoverlapping section
+ * extents, segment membership, and zerofill contents before guest entry. */
+__attribute__((preserve_all, force_align_arg_pointer)) size_t pair_bss_bytes(const void *address) {
+    const uintptr_t main = UINT64_C(0x100000000);
+    if ((uintptr_t)address - main >= 0x2000000) return 0;
+    const char *p = (const char *)(main + 32);
+    for (unsigned i = 0; i < ((const uint32_t *)main)[4]; ++i) {
+        const struct segment_command64 *seg = (const void *)p;
+        p += seg->size;
+        if (seg->cmd != 0x19 || seg->initprot != 3 || (seg->flags & 16) ||
+            !remaining_in((struct objc_image_range){seg->va, seg->vm_size}, address) ||
+            !image_prefix(seg->name, "__DATA", sizeof "__DATA")) continue;
+        const struct section64 *s = (const void *)(seg + 1);
+        for (unsigned j = 0; j < seg->sections; ++j, ++s) {
+            size_t span = remaining_in((struct objc_image_range){s->va, s->size}, address);
+            if (span && s->flags == 1 && image_prefix(s->name, "__bss", sizeof "__bss")) return span;
+        }
+    }
+    return 0;
+}
 
 static const char *pair_name(Class *cls) {
     const ClassRO *ro = class_metadata(cls); /* verifies the exact slot and RO address */
@@ -307,7 +334,7 @@ static Class *find_pair(const char *name, size_t len, int pending) {
         if (!key) break;
         if (!(key & 1) && !pending) continue;
         Class *cls = (Class *)(key & ~(uintptr_t)1);
-        if (!arena_address(cls)) unsupported();
+        if (!arena_address(cls) && pair_bss_bytes(cls) < caller_class_size) unsupported();
         const char *stored = pair_name(cls);
         if (matches(stored, readable(stored), name, len)) return cls;
     }
@@ -328,7 +355,20 @@ Class *guest_lookup_class(const char *name) {
     return cls ? cls : find_pair(name, len, 0);
 }
 
-static Class *allocate_pair_locked(Class *parent, const char *name, size_t extra) {
+static int buffers_overlap(const void *a, const void *b) {
+    uintptr_t x = (uintptr_t)a, y = (uintptr_t)b;
+    return (x > y ? x - y : y - x) < caller_class_size;
+}
+
+/* A pair outlives its caller's stack frame and malloc runs can be freed.
+ * Accept only empty, permanent cells in the main image's writable __bss. */
+static int caller_buffer(Class *cls) {
+    if (!cls || (uintptr_t)cls % sizeof(void *) || pair_bss_bytes(cls) < caller_class_size) return 0;
+    for (size_t i = 0; i < caller_class_size; ++i) if (((unsigned char *)cls)[i]) return 0;
+    return 1;
+}
+
+static Class *make_pair_locked(Class *parent, const char *name, size_t extra, Class *cls, Class *meta) {
     if (!name || extra > 4096) return NULL;
     size_t len = length(name, readable(name));
     if (!len || len >= 256) return NULL;
@@ -336,14 +376,20 @@ static Class *allocate_pair_locked(Class *parent, const char *name, size_t extra
     copy(local, name, len + 1);
     if (lookup_class(local) || find_pair(local, len, 1)) return NULL;
     unsigned i = 0;
-    while (i < pair_limit && atomic_load_explicit(&PAIR_SLOTS[i].key, memory_order_relaxed)) ++i;
+    for (; i < pair_limit; ++i) {
+        uintptr_t key = atomic_load_explicit(&PAIR_SLOTS[i].key, memory_order_relaxed);
+        if (!key) break;
+        Class *other = (Class *)(key & ~(uintptr_t)1), *other_meta = PAIR_SLOTS[i].pair->meta;
+        if (cls && (buffers_overlap(cls, other) || buffers_overlap(cls, other_meta) ||
+                    buffers_overlap(meta, other) || buffers_overlap(meta, other_meta))) return NULL;
+    }
     if (i == pair_limit) return NULL;
     uint32_t start = 0, size = sizeof(void *), meta_size = sizeof(Class);
     uint32_t header_bytes = sizeof(Class);
     if (parent) {
         const ClassRO *ro = class_metadata(parent);
         if (ro->flags & 1) return NULL;
-        if (arena_address(parent)) {
+        if (arena_address(parent) || pair_bss_bytes(parent)) {
             unsigned n = 0;
             while (n < i && atomic_load_explicit(&PAIR_SLOTS[n].key, memory_order_relaxed) != ((uintptr_t)parent | 1)) ++n;
             if (n == i) return NULL;
@@ -357,33 +403,42 @@ static Class *allocate_pair_locked(Class *parent, const char *name, size_t extra
         header_bytes = meta_size > root_meta_ro->size ? meta_size : root_meta_ro->size;
     }
     if (header_bytes > 4096) return NULL;
-    /* Two separately aligned [ro, class, indexed bytes] records, then the
-     * name. One arena reservation means failure never leaves a partial pair. */
-    size_t stride = (sizeof(ClassRO) + ((header_bytes + 7) & ~7u) + extra + 15) & ~(size_t)15;
-    unsigned bytes = (unsigned)(2 * stride + len + 1);
-    char *block = objc_arena_alloc(bytes);
-    if (!block) return NULL;
-    for (unsigned j = 0; j < bytes; ++j) block[j] = 0;
+    if (cls && header_bytes > caller_class_size) return NULL;
+    size_t stride = cls ? 0 : (((header_bytes + 7) & ~7u) + extra + 15) & ~(size_t)15;
+    unsigned bytes = (unsigned)(sizeof(Pair) + 2 * stride + len + 1);
+    Pair *pair = objc_arena_alloc(bytes);
+    if (!pair) return NULL;
+    for (unsigned j = 0; j < bytes; ++j) ((char *)pair)[j] = 0;
+    char *block = (char *)(pair + 1);
     char *stored = block + 2 * stride;
     copy(stored, local, len + 1);
-    ClassRO *ro = (void *)block, *mr = (void *)(block + stride);
-    Class *cls = (void *)(ro + 1), *meta = (void *)(mr + 1);
+    ClassRO *ro = &pair->ro[0], *mr = &pair->ro[1];
+    if (!cls) { cls = (void *)block; meta = (void *)(block + stride); }
     ro->flags = parent ? 0 : 2; ro->start = start; ro->size = size; ro->name = stored;
     mr->flags = ro->flags | 1; mr->start = mr->size = meta_size; mr->name = stored;
-    cls->isa = meta; cls->parent = parent; cls->ro = ro;
-    meta->isa = parent ? parent->isa->isa : meta;
-    meta->parent = parent ? parent->isa : cls; meta->ro = mr;
+    cls->isa = pair->meta = meta; cls->parent = pair->parent = parent; cls->ro = ro;
+    meta->isa = pair->meta_isa = parent ? parent->isa->isa : meta;
+    meta->parent = pair->meta_parent = parent ? parent->isa : cls; meta->ro = mr;
     cls->cache[0] = meta->cache[0] = empty_cache;
-    PAIR_SLOTS[i].meta = meta;
+    PAIR_SLOTS[i].pair = pair;
     atomic_store_explicit(&PAIR_SLOTS[i].key, (uintptr_t)cls, memory_order_release);
     return cls;
 }
 
 Class *guest_allocate_pair(Class *parent, const char *name, size_t extra) {
     unsigned char *lock = darwin_gcd2_acquire(DARWIN_METADATA_LOCK);
-    Class *cls = allocate_pair_locked(parent, name, extra);
+    Class *cls = make_pair_locked(parent, name, extra, NULL, NULL);
     darwin_gcd2_release(lock);
     return cls;
+}
+
+Class *guest_initialize_pair(Class *parent, const char *name, Class *cls, Class *meta) {
+    unsigned char *lock = darwin_gcd2_acquire(DARWIN_METADATA_LOCK);
+    Class *result = NULL;
+    if (caller_buffer(cls) && caller_buffer(meta) && !buffers_overlap(cls, meta))
+        result = make_pair_locked(parent, name, 0, cls, meta);
+    darwin_gcd2_release(lock);
+    return result;
 }
 
 void guest_register_pair(Class *cls) {
@@ -391,6 +446,8 @@ void guest_register_pair(Class *cls) {
     unsigned char *lock = darwin_gcd2_acquire(DARWIN_METADATA_LOCK);
     for (unsigned i = 0; i < pair_limit; ++i) {
         if (atomic_load_explicit(&PAIR_SLOTS[i].key, memory_order_relaxed) != (uintptr_t)cls) continue;
+        class_metadata(cls);
+        class_metadata(PAIR_SLOTS[i].pair->meta);
         atomic_store_explicit(&PAIR_SLOTS[i].key, (uintptr_t)cls | 1, memory_order_release);
         darwin_gcd2_release(lock);
         return;
@@ -467,7 +524,7 @@ static RootCount *root_count(void *self) {
 }
 
 void *root_alloc(void *cls) {
-    if (arena_address(cls)) require_registered(cls);
+    if (arena_address(cls) || pair_bss_bytes(cls)) require_registered(cls);
     const ClassRO *ro = class_metadata(cls);
     if ((ro->flags & 1) || ro->size < sizeof(void *) || ro->size < ro->start) unsupported();
     void **self = objc_arena_alloc(ro->size);

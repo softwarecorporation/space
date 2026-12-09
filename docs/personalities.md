@@ -279,6 +279,14 @@ publishes it. Up to eight pairs can live in one launch, subject to arena space.
 The [class-pair client](../fixtures/darwin-class-pair/) checks inherited dispatch,
 distinct indexed bytes on the class and metaclass, and refusal before registration.
 
+`objc_initializeClassPair` uses the same registry and registration rules, but
+keeps the caller's class and metaclass addresses. This implementation accepts
+two nonoverlapping, pointer-aligned, zeroed 256-byte buffers in the main
+executable's writable `__DATA,__bss`. It does not accept framework, stack or
+heap storage. The [in-place client](../fixtures/darwin-inplace-class-pair/main.m)
+checks these identities through registration, inherited dispatch and rejection
+of messages to pending classes or copied headers.
+
 `objc_constructInstance` writes the registered class into caller-owned storage
 and invokes each class's own Objective-C++ constructor, superclass first. It
 does not call `+alloc`, send `-init`, or take ownership of the buffer. This
@@ -1160,10 +1168,11 @@ returns the frames. An [SDK guest](../fixtures/darwin-file-map/) reads across a
 page boundary, then in separate launches faults on write and after unmap.
 The signed framework resolves `_objc_allocateClassPair`, `_objc_constructInstance`
 and `_objc_copyClassNamesForImage` at its libobjc ordinal. It also binds
-`_objc_destroyWeak` and `_objc_getProperty`; the next missing import is
-`_objc_initializeClassPair`, which initializes caller-supplied class storage.
-The loader stops before guest entry; these bindings do
-not establish a Spectacle window.
+`_objc_destroyWeak`, `_objc_getProperty` and `_objc_initializeClassPair`.
+The next unresolved symbol is `_objc_readClassPair`, a weak nonlazy pointer
+that Sparkle tests before choosing its compatibility path. The loader stops
+before guest entry; the trace does not exercise Sparkle's caller-owned buffers
+or establish a Spectacle window.
 
 The [macOS SDK file-times client](../fixtures/darwin-file-times/) reads back
 both timestamps through `fstat` on a second descriptor. A scratch file keeps

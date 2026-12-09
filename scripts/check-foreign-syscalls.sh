@@ -1609,6 +1609,18 @@ sed -n '/^space> darwinrun pair$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(prin
   'space> darwinrun pair bad-register' 'darwin: process exit 127' 'space> darwinrun pair twice' 'darwin: process exit 127' \
   "${pair_ok[@]}" 'space> halt')
 
+inplace_ok=('space> darwinrun pair' 'in-place class pair: PASS' 'darwin: process exit 0')
+inplace_cmd='darwinrun pair\n'
+inplace_expected=("${inplace_ok[@]}")
+for mode in pending pending-meta tag fake fake-meta parent unregistered; do
+    inplace_cmd+="darwinrun pair $mode\\n"
+    inplace_expected+=("space> darwinrun pair $mode" 'darwin: process exit 127')
+done
+linked_cpu=Nehalem,+rdrand run_linked inplace-class-pair "$SPACE_DIR/fixtures/darwin-inplace-class-pair/inplace.macho" \
+  "${inplace_cmd}darwinrun pair\n" "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+sed -n '/^space> darwinrun pair$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${inplace_expected[@]}" "${inplace_ok[@]}" 'space> halt')
+
 run_linked construct-instance "$SPACE_DIR/fixtures/darwin-construct-instance/construct-instance.macho" \
   'darwinrun construct\ndarwinrun construct misaligned\ndarwinrun construct\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
 constructed=('space> darwinrun construct' 'objc_constructInstance: PASS' 'darwin: process exit 0')
