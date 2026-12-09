@@ -14,8 +14,8 @@ enum { slot_base = 0x50008000, data_tag = 0x43464431, array_tag = 0x43464131,
        nonretained_tag = 0x4e525631, max_input = 32, max_values = 6, max_url_bytes = 1023 };
 struct item_set { uint32_t count; void *items; };
 struct scalar {
-    enum { signed_int, unsigned_long, binary64 } kind;
-    union { int i; unsigned long u; double d; };
+    enum { signed_int, unsigned_long, binary64, wide_negative } kind;
+    union { int i; unsigned long u; double d; long l; };
 };
 struct boxed_number { const void *isa; struct scalar value; };
 struct nonretained_box { const void *isa, *object; };

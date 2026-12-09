@@ -421,14 +421,38 @@ const void *foundation_array_at(const void *obj, unsigned long i)
     return i < (unsigned long)foundation_array_count(obj) ? objc_send(obj, "objectAtIndex:", i) : NULL;
 }
 
+/* Immutable provider objects, not entries in the process's writable CF pool.
+ * Use the ordinary NSNumber layout so all scalar methods see the same value. */
+extern const char number_class[] __attribute__((visibility("hidden")));
+enum { first_small_integer = -16 };
+#define BOX(n) {number_class, {signed_int, .i=(n)}}
+#define FOUR(n) BOX(n), BOX((n)+1), BOX((n)+2), BOX((n)+3)
+#define SIXTEEN(n) FOUR(n), FOUR((n)+4), FOUR((n)+8), FOUR((n)+12)
+static const struct boxed_number small_integers[] __attribute__((section(".rodata.numbers"))) = {
+    SIXTEEN(first_small_integer), SIXTEEN(0), SIXTEEN(16), SIXTEEN(32), SIXTEEN(48),
+    SIXTEEN(64), SIXTEEN(80), SIXTEEN(96), SIXTEEN(112)
+};
+#undef SIXTEEN
+#undef FOUR
+#undef BOX
+enum { last_small_integer = first_small_integer + (int)(sizeof small_integers / sizeof *small_integers) - 1 };
+
+static int is_small_integer(const void *obj)
+{
+    uintptr_t offset = (uintptr_t)obj - (uintptr_t)small_integers;
+    return offset < sizeof small_integers && offset % sizeof *small_integers == 0;
+}
+
 unsigned long type_non_slot(const void *obj)
 {
+    if (is_small_integer(obj)) return number_tag;
     unsigned long type = foundation_type(obj);
     return type ? type : immortal_type(obj);
 }
 
 const void *retain_non_slot(const void *obj)
 {
+    if (is_small_integer(obj)) return obj;
     return foundation_type(obj) ? objc_send(obj, "retain") : immortal_type(obj) ? obj : NULL;
 }
 
@@ -467,7 +491,6 @@ const void *error_domain(const void *obj)
     return objc_send(obj, "domain");
 }
 
-extern const char number_class[] __attribute__((visibility("hidden")));
 extern __attribute__((visibility("hidden"))) const char value_class[], nonretained_class[];
 
 struct nonretained_box *box_object(const void *cls, const void *cmd, const void *object)
@@ -522,10 +545,14 @@ const void *number_with_bool(const void *cls, const void *cmd, signed char b)
     return b ? bool_true : bool_false;
 }
 
-static struct boxed_number *box_number(const void *cls, struct scalar value)
+static const struct boxed_number *box_number(const void *cls, struct scalar value)
 {
     if (cls != number_class) literal_unsupported();
     if (!(*(const uint32_t *)0x4ffffff8 & (1 << 3)) || !(*(const uint32_t *)0x50003ffc & 512)) return NULL;
+    if (value.kind == signed_int && value.i >= first_small_integer && value.i <= last_small_integer)
+        return &small_integers[value.i - first_small_integer];
+    if (value.kind == unsigned_long && value.u <= last_small_integer)
+        return &small_integers[(int)value.u - first_small_integer];
     struct slot *s = reserve_slot();
     if (!s) return NULL;
     s->number = (struct boxed_number){number_class, value};
@@ -533,19 +560,26 @@ static struct boxed_number *box_number(const void *cls, struct scalar value)
     return &s->number;
 }
 
-struct boxed_number *number_with_int(const void *cls, const void *cmd, int i)
+const struct boxed_number *number_with_int(const void *cls, const void *cmd, int i)
 {
     (void)cmd;
     return box_number(cls, (struct scalar){signed_int, .i=i});
 }
 
-struct boxed_number *number_with_ulong(const void *cls, const void *cmd, unsigned long u)
+const struct boxed_number *number_with_ulong(const void *cls, const void *cmd, unsigned long u)
 {
     (void)cmd;
     return box_number(cls, (struct scalar){unsigned_long, .u=u});
 }
 
-struct boxed_number *number_with_double(const void *cls, const void *cmd, double d)
+const struct boxed_number *number_with_integer(const void *cls, const void *cmd, long i)
+{
+    if (i >= INT32_MIN && i <= INT32_MAX) return number_with_int(cls, cmd, (int)i);
+    if (i > INT32_MAX) return number_with_ulong(cls, cmd, (unsigned long)i);
+    return box_number(cls, (struct scalar){wide_negative, .l=i});
+}
+
+const struct boxed_number *number_with_double(const void *cls, const void *cmd, double d)
 {
     (void)cmd;
     return box_number(cls, (struct scalar){binary64, .d=d});
@@ -553,21 +587,18 @@ struct boxed_number *number_with_double(const void *cls, const void *cmd, double
 
 static const struct scalar *boxed_scalar(const struct boxed_number *n)
 {
+    if (is_small_integer(n)) return &n->value;
     const struct slot *s = (const void *)((uintptr_t)n - offsetof(struct slot, number));
     return live_slot(s, number_tag) && n->isa == number_class ? &n->value : NULL;
 }
 
-unsigned char cf_number_get_value(const struct boxed_number *n, long type, void *out)
+static unsigned char scalar_long(const struct scalar *v, void *out)
 {
-    enum { cf_number_long_type = 10 }; /* Darwin LP64 CFNumberType */
-    if (type != cf_number_long_type || !out) return 0;
-    const struct scalar *v = boxed_scalar(n);
-    if (!v) return 0; /* CFBoolean is an NSNumber receiver but not a CFNumber. */
-
     long value;
     int exact;
     switch (v->kind) {
     case signed_int: value = v->i; exact = 1; break;
+    case wide_negative: value = v->l; exact = 1; break;
     case unsigned_long: value = (long)v->u; exact = v->u <= INT64_MAX; break;
     case binary64:
         if (v->d >= -0x1p63 && v->d < 0x1p63) {
@@ -582,6 +613,13 @@ unsigned char cf_number_get_value(const struct boxed_number *n, long type, void 
     }
     __builtin_memcpy(out, &value, sizeof value);
     return exact;
+}
+
+unsigned char cf_number_get_value(const struct boxed_number *n, long type, void *out)
+{
+    if (type != 10 || !out) return 0; /* kCFNumberLongType on Darwin LP64 */
+    const struct scalar *v = boxed_scalar(n);
+    return v && scalar_long(v, out); /* CFBoolean is an NSNumber receiver but not a CFNumber. */
 }
 
 static const struct scalar *number_scalar(const struct boxed_number *n)
@@ -603,6 +641,7 @@ static double scalar_double(const struct scalar *v)
 {
     switch (v->kind) {
     case signed_int: return v->i;
+    case wide_negative: return (double)v->l;
     case unsigned_long: return (double)v->u;
     case binary64: return v->d;
     }
@@ -623,6 +662,8 @@ signed char number_equal(const struct boxed_number *n, const void *cmd, const st
         double x = scalar_double(a), y = scalar_double(b);
         return x == y || (x != x && y != y);
     }
+    if (a->kind == wide_negative || b->kind == wide_negative)
+        return a->kind == b->kind && a->l == b->l;
     if (a->kind == b->kind) return a->kind == signed_int ? a->i == b->i : a->u == b->u;
     if (a->kind == unsigned_long) { const struct scalar *tmp = a; a = b; b = tmp; }
     return a->i >= 0 && (unsigned long)a->i == b->u;
@@ -659,6 +700,7 @@ int number_int(const struct boxed_number *n)
     const struct scalar *v = number_value(n);
     switch (v->kind) {
     case signed_int: return v->i;
+    case wide_negative: break;
     case unsigned_long: if (v->u <= INT32_MAX) return (int)v->u; break;
     case binary64:
         if (v->d > (double)INT32_MIN - 1.0 && v->d < 0x1p31) return (int)v->d;
@@ -672,10 +714,18 @@ unsigned long number_ulong(const struct boxed_number *n)
     const struct scalar *v = number_value(n);
     switch (v->kind) {
     case signed_int: if (v->i >= 0) return (unsigned long)v->i; break;
+    case wide_negative: break;
     case unsigned_long: return v->u;
     case binary64: if (v->d >= 0.0 && v->d < 0x1p64) return (unsigned long)v->d; break;
     }
     literal_unsupported();
+}
+
+long number_integer(const struct boxed_number *n)
+{
+    long value = 0;
+    scalar_long(number_value(n), &value);
+    return value;
 }
 
 extern const char input_stream_class[] __attribute__((visibility("hidden")));

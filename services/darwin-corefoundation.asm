@@ -905,13 +905,15 @@ number_ro: dd 0, 8, 8, 0
     dq 0, number_name, number_methods, 0, 0, 0, 0
 number_meta_ro: dd 1, 40, 40, 0
     dq 0, number_name, number_class_methods, 0, 0, 0, 0
-number_class_methods: dd 24, 5
+extern number_with_integer, number_integer
+number_class_methods: dd 24, 6
     dq boxed_bool_sel, boxed_bool_type, number_with_bool
     dq boxed_int_sel, boxed_int_type, number_with_int
     dq boxed_ulong_sel, boxed_ulong_type, number_with_ulong
+    dq boxed_integer_sel, boxed_integer_type, number_with_integer
     dq boxed_double_sel, at_ref_type, number_with_double
     dq alloc_sel, retain_type, literal_unsupported
-number_methods: dd 24, 11
+number_methods: dd 24, 12
     dq equal_sel, bool_key_type, number_equal
     dq equal_number_sel, bool_key_type, number_equal
     dq hash_sel, length_type, number_hash
@@ -919,11 +921,16 @@ number_methods: dd 24, 11
     dq int_sel, int_type, number_int
     dq ulong_sel, length_type, number_ulong
     dq uinteger_sel, length_type, number_ulong
+    dq integer_sel, integer_type, number_integer
     dq double_sel, since_ref_type, number_double
     dq zone_copy_sel, zone_type, retain
     dq retain_sel, retain_type, retain
     dq release_sel, release_type, release
 equal_number_sel: db 'isEqualToNumber:',0
+boxed_integer_sel: db 'numberWithInteger:',0
+boxed_integer_type: db '@24@0:8q16',0
+integer_sel: db 'integerValue',0
+integer_type: db 'q16@0:8',0
 boxed_bool_sel: db 'numberWithBool:',0
 boxed_int_sel: db 'numberWithInt:',0
 boxed_ulong_sel: db 'numberWithUnsignedLong:',0

@@ -15,6 +15,20 @@ The client retains the fractional number, copies it, releases the retained
 reference, reads the copy, then releases it. It compares values, not copy
 addresses, class names, tag bits, type encodings or retain counts.
 
+The separate `cf-long.macho check` fixture holds 144 different integers
+(−16 through 127) at once. It copies each value, balances a CF retain and
+release, and reads the copies in reverse order through both NSNumber and
+`CFNumberGetValue`. It also checks equality and hash across signed, unsigned
+and double factories without requiring the same object address. `numberWithInteger:`
+and `integerValue` round-trip signed LP64 values, including `LONG_MIN` and a
+negative integer that binary64 cannot represent exactly.
+
+Space supplies those integers as immutable objects in CoreFoundation's
+read-only image. `cf-long.macho controls` fills all 64 writable CF slots with
+data, confirms the endpoint integers remain available and checks that −17,
+unsigned 128 and a double still fail to box until a slot is released. That
+capacity is a Space implementation limit, not an SDK guarantee.
+
 ## macOS and Space results
 
 * `check`: the included Mach-O printed `NSNumber: PASS` and exited **0** on

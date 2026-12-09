@@ -347,12 +347,13 @@ static int output_string(struct json_output *out, const void *s)
 
 static int output_number(struct json_output *out, const struct boxed_number *obj)
 {
-    const struct slot *s = (void *)((uintptr_t)obj - offsetof(struct slot,number));
-    if (!live_slot(s,number_tag)) return 0;
+    unsigned long (*type)(const void *) = CF(CFGetTypeID);
+    if (!type || type(obj) != number_tag) return 0;
     uint64_t m; int e = 0, neg = 0;
     switch (obj->value.kind) {
     case unsigned_long: m = obj->value.u; break;
     case signed_int: neg = obj->value.i < 0; m = neg ? -(int64_t)obj->value.i : obj->value.i; break;
+    case wide_negative: neg = 1; m = 0UL - (unsigned long)obj->value.l; break;
     case binary64: {
         union { double d; uint64_t bits; } v = {.d=obj->value.d};
         if (!__builtin_isfinite(v.d)) return 0;
