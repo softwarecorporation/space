@@ -14,10 +14,6 @@ void observer(id self,const char *sel,id nil) {
     send(board,"release"); send(bar,"release"); /* parents now own them */
     mark('V');
 }
-const char *utf8(id self,const char *sel) {
-    require(self[1]==0x7c8 && self[3]<24 && !((char *)self[2])[self[3]]);
-    return (char *)self[2];
-}
 void draw(id board,const char *sel,struct rect r) {
     require(!r.x && !r.y && r.w>=320 && r.h>100);
     unsigned *pixels=(void *)SPACE_ARM_WORK_PIXELS;

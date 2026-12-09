@@ -3,12 +3,16 @@
 .text
 #include "macho-macros.inc"
 image:
-.long 0xfeedface,12,6,2,11+foundation_cmd+uikit_cmd+gs_cmd,cmd_end-commands,0x85
+.long 0xfeedface,12,6,2,11+foundation_cmd+uikit_cmd+gs_cmd+dep_cmd,cmd_end-commands,0x85
 commands:
 segment __PAGEZERO,0,0,4096,0,0,0,0
 segment __TEXT,3,0x1000,0x5000,0,0x5000,7,5
 section __text,__TEXT,0x2400,text_end-entry,0x1400,0x80000400
+#ifdef ARRAY_SDK
+section __cstring,__TEXT,0x544c,strings_end-button_bytes,0x444c,2
+#else
 section __cstring,__TEXT,0x5500,strings_end-names,0x4500,2
+#endif
 #ifdef LAUNCH_CLIENT
 section __picsymbolstub4,__TEXT,0x5db4,32,0x4db4,8,0,16
 segment __DATA,1,0x6000,4096,0x5000,4096,7,3
@@ -19,9 +23,20 @@ section __picsymbolstub4,__TEXT,0x5dc4,16,0x4dc4,8,0,16
 segment __DATA,1,0x6000,4096,0x5000,4096,7,3
 section __nl_symbol_ptr,__DATA,0x6074,16,0x5074,6,1
 #else
-segment __DATA,2,0x6000,4096,0x5000,4096,7,3
+#ifdef ARRAY_SDK
+segment __DATA,4,0x6000,4096,0x5000,4096,7,3
+section __data,__DATA,0x6004,8,0x5004,0x200
+#else
+segment __DATA,(2+pool_deps),0x6000,4096,0x5000,4096,7,3
+#ifdef POOL_SDK
+section __data,__DATA,0x6004,4,0x5004,0x200
+#endif
+#endif
 section __la_symbol_ptr,__DATA,0x6074,4,0x5074,7,1
 section __nl_symbol_ptr,__DATA,0x6078,4,0x5078,6,2
+#ifdef ARRAY_SDK
+section __const,__DATA,0x6150,64,0x5150,0x200
+#endif
 #endif
 #endif
 segment __OBJC,(7+local_methods),0x8000,4096,0x6000,4096,7,3
@@ -80,6 +95,16 @@ library /System/Library/Frameworks/GraphicsServices.framework/GraphicsServices,1
 #else
 .set gs_cmd,0
 #endif
+#ifdef DEP_CLASS
+.set dep_cmd,1
+#ifdef DEP_CF
+library /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation,410<<16,150<<16
+#else
+library /System/Library/Frameworks/UIKit.framework/UIKit,229<<16,1<<16
+#endif
+#else
+.set dep_cmd,0
+#endif
 #ifdef LAUNCH_CLIENT
 .set imports,8+gs_cmd
 .set extra_stub,1
@@ -91,8 +116,22 @@ library /System/Library/Frameworks/GraphicsServices.framework/GraphicsServices,1
 #ifndef LAUNCH_CLIENT
 .set extra_stub,0
 #endif
-.long 2,24,symbols-image,imports,strings-image,end-strings
-.long 11,80,0,0,0,0,0,imports,0,0,0,0,0,0,indirect-image,imports+1+extra_stub,0,0,0,0
+#ifdef POOL_SDK
+.set pool_deps,1
+.set reloc_off,pool_reloc-image
+#else
+.set pool_deps,0
+.set reloc_off,0
+#endif
+#ifdef ARRAY_SDK
+.set extra_names,2
+.set extra_relocs,5
+#else
+.set extra_names,0
+.set extra_relocs,0
+#endif
+.long 2,24,symbols-image,imports+pool_deps+extra_names,strings-image,end-strings
+.long 11,80,0,0,0,0,0,imports+pool_deps+extra_names,0,0,0,0,0,0,indirect-image,imports+1+extra_stub,reloc_off,pool_deps+extra_relocs,0,0
 .long 5,84,1,17
 .zero 60
 .long 0x2400,0
@@ -141,6 +180,15 @@ observe:
 #ifndef UIKIT_CLIENT
     ldr r0,=0x8000+child-refs
     ldr r1,[r7,#-32]           // actual pool from the release's init send
+#ifdef POOL_SDK
+    ldr r2,=0x6004             // __data dependency; separate from __cls_refs
+#ifdef DEP_CLASS
+    ldr ip,=0x5500+depclass-names
+#else
+    ldr ip,=0x5500+rootname-names
+#endif
+    str ip,[sp,#4]             // expected name, independent of connected receiver
+#endif
 #endif
     ldr r3,=0x8000             // class-reference slots
     ldr ip,mode
@@ -169,7 +217,24 @@ done:
 .ltorg
 #ifdef FOUNDATION_CLIENT
 mode: .long 0
-#ifdef UIKIT_CLIENT
+#ifdef ARRAY_SDK
+// Only the argument setup and send are original. Return before UIAlertSheet.
+.org 0x1aa8
+original_pair: push {r5,lr}
+    sub sp,sp,#8
+.incbin "array-pair.bin"
+    add sp,sp,#8
+    pop {r5,pc}
+.org 0x1b58
+original_one: push {r5,lr}
+.incbin "array-one.bin"
+    pop {r5,pc}
+.org 0x1c0c
+.incbin "array-pair-lit.bin"
+.org 0x1c34
+.incbin "array-one-lit.bin"
+.org 0x2200
+#elif defined(UIKIT_CLIENT)
 .org 0x1d44
 will_terminate: .incbin "will-terminate.bin"
 save_probe:
@@ -182,10 +247,20 @@ save_probe:
 observer: .incbin "observer.bin"
 #endif
 text_end:
+#ifdef ARRAY_SDK
+.org 0x444c
+button_bytes: .incbin "array-strings.bin"
+#endif
 .org 0x4500
 names:
 #ifdef FOUNDATION_CLIENT
 rootname: .asciz "NSObject"
+#ifdef DEP_CLASS
+depclass: .asciz DEP_CLASS
+#ifdef ARRAY_SDK
+mutablename: .asciz "NSMutableArray"
+#endif
+#endif
 poolname: .asciz "NSAutoreleasePool"
 allocname: .asciz "alloc"
 initname: .asciz "init"
@@ -224,6 +299,10 @@ empty: .byte 0
 .org 0x46f8
 .incbin "ivar-strings.bin"
 #endif
+#ifdef POOL_SDK
+.org 0x4600
+.incbin "sdk-strings.bin"
+#endif
 strings_end:
 #ifdef LAUNCH_CLIENT
 .org 0x4db4
@@ -233,6 +312,10 @@ strings_end:
 .incbin "stub.bin"
 .org 0x5074
 .long 0,0
+#ifdef ARRAY_SDK
+.org 0x5150
+.incbin "array-descriptors.bin"
+#endif
 .org 0x6000
 .macro str name
 .long 0x5500+\name-names
@@ -240,7 +323,14 @@ strings_end:
 #ifdef FOUNDATION_CLIENT
 refs: str poolname
 str childname
+#ifdef DEP_CLASS
+str depclass
+#ifdef ARRAY_SDK
+str mutablename
+#endif
+#else
 str rootname
+#endif
 #ifdef UIKIT_CLIENT
 str appname
 str respondername
@@ -260,6 +350,9 @@ str selector
 str selector
 .endr
 str savename
+#endif
+#ifdef POOL_SDK
+.incbin "sdk-selectors.bin"     // __message_refs generated by the SDK compiler
 #endif
 sels_end:
 #ifdef SHIFT_CLASS
@@ -360,6 +453,17 @@ info_end:
 .org 0x7000
 symbols: .long sendname-strings,0x01010001,0
 .long exitname-strings,0x02000001,0
+#ifdef POOL_SDK
+pool_symbol: .long dependency_name-strings,((2+foundation_cmd+dep_cmd)<<24)|1,0
+#ifdef ARRAY_SDK
+.long mutable_dep-strings,0x04000001,0,literal_dep-strings,0x04000001,0
+#endif
+pool_reloc: .long 0x6004,0x0c000002
+#ifdef ARRAY_SDK
+.long 0x6008,0x0c000003
+.long 0x6150,0x0c000004,0x6160,0x0c000004,0x6170,0x0c000004,0x6180,0x0c000004
+#endif
+#endif
 #ifdef SEAT_CLIENT
 .long stretname-strings,0x01000001,0, putname-strings,0x02000001,0
 #endif
@@ -382,6 +486,18 @@ indirect: .long 0,0,1
 strings: .byte 0
 sendname: .asciz "_objc_msgSend"
 exitname: .asciz "__exit"
+#ifdef ARRAY_SDK
+mutable_dep: .asciz ".objc_class_name_NSMutableArray"
+literal_dep: .asciz "___CFConstantStringClassReference"
+#endif
+#ifdef POOL_SDK
+#ifdef DEP_CLASS
+dependency_name: .ascii ".objc_class_name_"
+.asciz DEP_CLASS
+#else
+dependency_name: .asciz ".objc_class_name_NSAutoreleasePool"
+#endif
+#endif
 #ifdef SEAT_CLIENT
 stretname: .asciz "_objc_msgSend_stret"
 putname: .asciz "_putchar"

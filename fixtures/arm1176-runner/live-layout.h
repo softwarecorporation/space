@@ -18,6 +18,8 @@
 #define ARM_UIKIT_CODE       0x1a0000
 #define ARM_UIKIT_RO         0x19b000
 #define ARM_UIKIT_STATE      0x19d000
+#define ARM_CFSTRING_CODE    0x1a2000
+#define ARM_CFSTRING_RO      0x1a3000
 #define ARM_DISPATCH_CODE    0x181000
 #define ARM_RAW_EXIT    0x180000
 #define ARM_ERRNO       0x183000

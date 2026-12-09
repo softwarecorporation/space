@@ -1,10 +1,11 @@
 /* Separate guest. The UIKit class references and initApplication IMP are
- * original. The application, board, delegate and literal class are probes. */
+ * original. The application, board and delegate are probes; the two titles
+ * have the release's bytes and import their class from CoreFoundation. */
 .syntax unified
 .arm
 .text
 #include "macho-macros.inc"
-image: .long 0xfeedface,12,6,2,13,cmd_end-commands,0x85
+image: .long 0xfeedface,12,6,2,14,cmd_end-commands,0x85
 commands:
 segment __PAGEZERO,0,0,4096,0,0,0,0
 segment __TEXT,3,0x1000,0x5000,0,0x5000,7,5
@@ -13,7 +14,7 @@ section __cstring,__TEXT,0x53ac,names_end-names,0x43ac,2
 section __picsymbolstub4,__TEXT,0x5db4,48,0x4db4,8,0,16
 segment __DATA,2,0x6000,4096,0x5000,4096,7,3
 section __nl_symbol_ptr,__DATA,0x6070,16,0x5070,6,3
-section __data,__DATA,0x6100,32,0x5100,0
+section __const,__DATA,0x6100,32,0x5100,0x200
 segment __OBJC,8,0x8000,4096,0x6000,4096,7,3
 .macro ob name,begin,end,type=0
 section \name,__OBJC,\begin+0x2000,\end-\begin,\begin,0x10000000+\type
@@ -40,8 +41,9 @@ library /usr/lib/libobjc.A.dylib,65536
 library /usr/lib/libSystem.B.dylib,65536
 library /System/Library/Frameworks/UIKit.framework/UIKit,65536
 library /System/Library/Frameworks/Foundation.framework/Foundation,300<<16
-.long 2,24,symbols-image,4,strings-image,end-strings
-.long 11,80,0,0,0,0,0,4,0,0,0,0,0,0,indirect-image,7,0,0,0,0
+library /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation,150<<16
+.long 2,24,symbols-image,5,strings-image,end-strings
+.long 11,80,0,0,0,0,0,5,0,0,0,0,0,0,indirect-image,7,relocs-image,2,0,0
 .long 5,84,1,17
 .zero 60
 .long 0x2400,0
@@ -65,18 +67,15 @@ text_end:
 names: .incbin "board-strings.bin"
 principal: .asciz "NavProbe"
 board: .asciz "ContentProbe"
-literal: .asciz "LiteralProbe"
 app: .asciz "UIApplication"
 view: .asciz "UIView"
 root: .asciz "NSObject"
 launch: .asciz "applicationDidFinishLaunching:"
 action: .asciz "navigationBar:buttonClicked:"
-utf8: .asciz "UTF8String"
 draw: .asciz "drawRect:"
 event: .asciz "handleEvent:"
 lt: .asciz "v12@0:4@8"
 at: .asciz "v16@0:4@8i12"
-ut: .asciz "*8@0:4"
 dt: .asciz "v24@0:4{CGRect={CGPoint=ff}{CGSize=ff}}8"
 et: .asciz "c12@0:4^v8"
 names_end:
@@ -85,10 +84,7 @@ names_end:
 .incbin "stub.bin"
 .incbin "work-area-stub.bin"
 .org 0x5100
-.long tl+0x2000
-.incbin "navigation-left.bin"
-.long tl+0x2000
-.incbin "navigation-right.bin"
+.incbin "navigation-titles.bin"
 .org 0x6000
 refs: .incbin "navigation-pool.bin"
 .long principal+0x1000
@@ -106,23 +102,23 @@ sels_end:
 .endm
 cls: instance meta,app,principal,28,methods
 bl: instance bm,view,board,28,bmethods
-tl: instance tm,root,literal,16,tmethods
 meta: metaclass app,principal
 bm: metaclass view,board
-tm: metaclass root,literal
 methods: .long 0,3,launch+0x1000,lt+0x1000,LAUNCHED,action+0x1000,at+0x1000,CLICK,event+0x1000,et+0x1000,KEY
 bmethods: .long 0,1,draw+0x1000,dt+0x1000,DRAW
-tmethods: .long 0,1,utf8+0x1000,ut+0x1000,UTF8
-syms: .long 0,0,3,cls+0x2000,bl+0x2000,tl+0x2000
+syms: .long 0,0,2,cls+0x2000,bl+0x2000
 mods: .long 7,16,principal+0x1000,syms+0x2000
 info: .long 0,0
 info_end:
 .org 0x7000
 symbols: .long a-strings,0x03000001,0,b-strings,0x01000001,0,c-strings,0x01000001,0,d-strings,0x02000001,0
+.long lit-strings,0x05000001,0
+relocs: .long 0x6100,0x0c000004,0x6110,0x0c000004
 indirect: .long 0,1,2,0,1,2,3
 strings: .byte 0
 a: .asciz "_UIApplicationMain"
 b: .asciz "_objc_msgSend"
 c: .asciz "_objc_msgSend_stret"
 d: .asciz "_putchar"
+lit: .asciz "___CFConstantStringClassReference"
 end:

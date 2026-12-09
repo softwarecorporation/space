@@ -30,7 +30,7 @@ for name, off, size in [('send', 0x1580, 28), ('literals', 0x15d4, 8), ('stub', 
                         ('window-sends',0x16a8,0x16f8-0x16a8),
                         ('navigation-method',0x15dc,0x196c-0x15dc),('navigation-sels',0x6044,0x3c),
                         ('navigation-pool',0x6000,4),('navigation-classes',0x6008,12),
-                        ('navigation-left',0x5104,12),('navigation-right',0x5114,12),
+                        ('navigation-titles',0x5100,32),
                         ('window-selectors',0x6044,32),
                         ('draw-prefix',0x1ec4,0x1fc4-0x1ec4), ('draw-literals',0x2194,20),
                         ('draw-colors',0x4fa4,32), ('grid-method',0x1ec4,0x21bc-0x1ec4),
@@ -144,6 +144,24 @@ for name, flags, expected in [('foundation', [], fresult+'95'), ('moved-class',[
     boot(out/(name+'.bin'), [('darwinrun class',expected)]*(2 if name=='foundation' else 1), out/(name+'.log'))
 assert symbols('foundation.o')['child'] != symbols('moved-class.o')['child']
 
+# Compile manual-reference-counted Objective-C with the SDK's actual method declarations.
+# ELF is only the intermediate for LLD: keep the Darwin frontend's fragile selector
+# records and link the compiler's objc_msgSend calls to the original Mach-O stub.
+run('clang-19','-target','armv6-apple-ios2.0','-isysroot',a.iphone_sdk.resolve(),'-marm','-ffixed-r9',
+    '-Os','-ffreestanding','-fno-pic','-fobjc-runtime=macosx-fragile-10.5','-emit-llvm','-c',here/'pool-sdk.m','-o','pool-sdk.bc')
+run('llc-19','-mtriple=armv6-apple-ios2.0-elf','-filetype=obj','pool-sdk.bc','-o','pool-sdk.arm')
+strings='__TEXT,__cstring,cstring_literals'
+sels='__OBJC,__message_refs,literal_pointers,no_dead_strip'
+run('ld.lld-19','-m','armelf','-Ttext=0x2800','--gc-sections',f'--section-start={strings}=0x5600',
+    f'--section-start={sels}=0x8050','--defsym=objc_msgSend=0x5dc4','-e','observer','pool-sdk.arm','-o','pool-sdk.elf')
+run('llvm-objcopy-19','--dump-section','.text=observer.bin','--dump-section',strings+'=sdk-strings.bin',
+    '--dump-section',sels+'=sdk-selectors.bin','pool-sdk.elf')
+run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK','-c',here/'objc1-class.S','-o','pool-image.o')
+run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','pool-image.o','-o','pool-sdk.macho')
+run(*pack,'pool-sdk.bin',f'20:{out/"pool-sdk.macho"}',lib,f'45:{a.translator.resolve()}')
+sdk_header=fheader.replace('imports 2','imports 3').replace('relocations 0','relocations 1')
+boot(out/'pool-sdk.bin',[('darwinrun class',fresult.replace(fheader,sdk_header)+'117')]*2,out/'pool-sdk.log')
+
 fexe = (out/'foundation.macho').read_bytes()
 fsym = symbols('foundation.o')
 bundle_pack = [*pack,'pool-controls.bin', f'20:{bundle}', lib]
@@ -170,6 +188,109 @@ for name, offset, value, expected in [
     commands.append(('darwinrun check '+guest_dir+name,fheader+expected))
 run(*bundle_pack)
 boot(out/'pool-controls.bin',commands,out/'pool-controls.log')
+
+sdk_image=(out/'pool-sdk.macho').read_bytes()
+sdk_sym=symbols('pool-image.o')
+dep='.objc_class_name_NSAutoreleasePool'
+framework='/System/Library/Frameworks/Foundation.framework/Foundation'
+commands=[]
+bundle_pack=[*pack,'pool-binding.bin',f'20:{bundle}',lib]
+for name,offset,value,expected in [
+        ('wrong-token',sdk_sym['mode'],1,pool_exception),
+        ('pool-addend',0x5004,1,f'6004 {dep} from {framework}'),
+        ('pool-ordinal',sdk_sym['pool_symbol']+4,0x01000001,f'6004 {dep} from /usr/lib/libobjc.A.dylib'),
+        ('pool-call',sdk_sym['indirect'],2,f'5dc4 {dep} from {framework}')]:
+    image=bytearray(sdk_image)
+    struct.pack_into('<I',image,offset,value)
+    (resources/name).write_bytes(image)
+    bundle_pack.extend(['--bundle-resource',name])
+    if expected!=pool_exception:
+        expected='ARM resolved 3/4 references; first unsupported '+expected+'\nARM unsupported dynamic bindings; no entry\ndarwin: process exit 2'
+    commands.append(('darwinrun check '+guest_dir+name,sdk_header+expected))
+run(*bundle_pack)
+boot(out/'pool-binding.bin',commands,out/'pool-binding.log')
+
+# Same SDK sends, different absolute dependency and independent class-ref slot.
+# No UIKit code or class record comes from the SDK or the owner dylibs.
+commands=[]
+bundle_pack=[*pack,'class-deps.bin',f'20:{bundle}',lib]
+def dep_case(label, image, expected, hdr):
+    (resources/label).write_bytes(image)
+    bundle_pack.extend(['--bundle-resource',label])
+    commands.append(('darwinrun check '+guest_dir+label,hdr+expected))
+
+for label,cls,cf,absent,implemented in [
+        ('root','NSObject',True,False,True), ('application','UIApplication',False,False,True),
+        ('view','UIView',False,False,True), ('window','UIWindow',False,False,True),
+        ('navbar','UINavigationBar',False,False,True), ('hardware','UIHardware',False,False,True),
+        ('no-foundation','NSObject',True,True,False), ('array','NSArray',True,False,True),
+        ('mutable-array','NSMutableArray',True,False,True), ('no-array-provider','NSArray',True,True,False),
+        ('dictionary','NSMutableDictionary',True,False,False),
+        ('alert','UIAlertSheet',False,False,False)]:
+    flags=(['-DDEP_CF'] if cf else [])+(['-DABSENT_FOUNDATION'] if absent else [])
+    run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK',f'-DDEP_CLASS="{cls}"',
+        *flags,'-c',here/'objc1-class.S','-o','dep.o')
+    run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','dep.o','-o','dep.macho')
+    blob=(out/'dep.macho').read_bytes()
+    hdr=sdk_header if absent else sdk_header.replace('dylibs 3','dylibs 4')
+    sym='.objc_class_name_'+cls
+    owner='CoreFoundation' if cf else 'UIKit'
+    path=f'/System/Library/Frameworks/{owner}.framework/{owner}'
+    def unsupported(addr,lib):
+        return (f'ARM resolved 3/4 references; first unsupported {addr:x} {sym} from {lib}\n'
+                'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')
+    dep_case('dep-'+label,blob,'ARM interpreted _exit\ndarwin: process exit 117' if implemented else unsupported(0x6004,path),hdr)
+    if label=='application':
+        # The dependency still binds. Change only the receiver to NSObject.
+        offsets=symbols('dep.o')
+        changed=bytearray(blob)
+        struct.pack_into('<I',changed,offsets['refs']+8,0x5500+offsets['rootname']-offsets['names'])
+        dep_case('dep-other-receiver',changed,'ARM interpreted _exit\ndarwin: process exit 11',hdr)
+    if label=='root':
+        offsets=symbols('dep.o')
+        for kind,offset,val,expected in [
+                ('alias',offsets['pool_symbol']+4,0x03000001,unsupported(0x6004,framework)),
+                ('addend',0x5004,4,unsupported(0x6004,path)),
+                ('call',offsets['indirect'],2,unsupported(0x5dc4,path)),
+                ('nonlazy',offsets['indirect']+8,2,unsupported(0x6078,path))]:
+            changed=bytearray(blob)
+            struct.pack_into('<I',changed,offset,val)
+            dep_case('dep-'+kind,changed,expected,hdr)
+run(*bundle_pack)
+boot(out/'class-deps.bin',commands,out/'class-deps.log')
+
+# Preserve both nil-terminated sends from -[Sudoku alertEvent:] and the four
+# consecutive CFSTR descriptors at their original addresses. No alert class.
+for name,offset,size in [('pair',0x1ab0,28),('one',0x1b5c,20),('pair-lit',0x1c0c,8),('one-lit',0x1c34,4),
+                         ('descriptors',0x5150,64),('strings',0x444c,0x4463-0x444c)]:
+    (out/('array-'+name+'.bin')).write_bytes(release[offset:offset+size])
+run('clang-19','-target','armv6-apple-ios2.0','-isysroot',a.iphone_sdk.resolve(),'-marm','-ffixed-r9',
+    '-Os','-ffreestanding','-fno-jump-tables','-fno-pic','-fobjc-runtime=macosx-fragile-10.5',
+    '-emit-llvm','-c',here/'array-sdk.m','-o','array.bc')
+run('llc-19','-mtriple=armv6-apple-ios2.0-elf','-filetype=obj','array.bc','-o','array.arm')
+run('ld.lld-19','-m','armelf','-Ttext=0x3200','--gc-sections',f'--section-start={strings}=0x5600',
+    f'--section-start={sels}=0x8050','--defsym=objc_msgSend=0x5dc4','--defsym=original_pair=0x2aa8',
+    '--defsym=original_one=0x2b58','-e','observer','array.arm','-o','array.elf')
+run('llvm-objcopy-19','--dump-section','.text=observer.bin','--dump-section',strings+'=sdk-strings.bin',
+    '--dump-section',sels+'=sdk-selectors.bin','array.elf')
+run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK','-DDEP_CLASS="NSArray"','-DDEP_CF',
+    '-DARRAY_SDK','-c',here/'objc1-class.S','-o','array.o')
+run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','array.o','-o','array.macho')
+blob=(out/'array.macho').read_bytes(); offsets=symbols('array.o')
+commands=[]; bundle_pack=[*pack,'arrays.bin',f'20:{bundle}',lib]
+hdr='ARMv6 entry 2400 segments 5 dylibs 4 imports 5 indirect 3 relocations 6\n'
+for mode,(label,code) in enumerate([('alert-buttons',121),('array-ownership',122),('nil-item',1),('array-range',1),
+                                    ('immutable-add',1),('backing-full',1),('board-count',123)]):
+    changed=bytearray(blob); struct.pack_into('<I',changed,offsets['mode'],mode)
+    dep_case(label,changed,pool_exception if code==1 else f'ARM interpreted _exit\ndarwin: process exit {code}',hdr)
+changed=bytearray(blob); struct.pack_into('<I',changed,offsets['mode'],7)
+dep_case('board-loop',changed,'ARM budget exhausted\ndarwin: process exit 1',hdr)
+for i,cls in enumerate(('NSArray','NSMutableArray')):
+    changed=bytearray(blob); struct.pack_into('<I',changed,offsets['pool_symbol']+12*i+4,0x03000001)
+    dep_case('wrong-owner-'+cls,changed,f'ARM resolved 8/9 references; first unsupported {0x6004+4*i:x} '
+             f'.objc_class_name_{cls} from {framework}\nARM unsupported dynamic bindings; no entry\ndarwin: process exit 2',hdr)
+run(*bundle_pack)
+boot(out/'arrays.bin',commands+commands[:2],out/'arrays.log')
 
 observer('principal-client.c',0x3200)
 uheader=header.replace('dylibs 2','dylibs 4')
@@ -215,7 +336,7 @@ run(sys.executable,here/'check-focused-input.py',out/'pointer.bin',out,'--pointe
 observer('navigation-client.c',0x3200,'-mfpu=vfp','-mfloat-abi=softfp',link=('--defsym=init_application=0x25dc',))
 nav=symbols('observer.elf')
 run('clang-19','-target','armv6-none-eabi',*(f'-D{k}={nav[v]}' for k,v in
-    [('LAUNCHED','observer'),('CLICK','clicked'),('KEY','key'),('DRAW','draw'),('UTF8','utf8')]),
+    [('LAUNCHED','observer'),('CLICK','clicked'),('KEY','key'),('DRAW','draw')]),
     '-c',here/'navigation-client.S','-o','navigation.o')
 run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','navigation.o','-o','navigation.macho')
 assert (out/'navigation.macho').read_bytes()[0x15dc:0x196c]==release[0x15dc:0x196c]
@@ -429,7 +550,8 @@ for group,tests in [('protocol',[
     boot(out/(group+'.bin'),commands,out/(group+'.log'))
 
 run(*pack,'release.bin',f'20:{a.sudoku.resolve()}',lib,f'45:{a.translator.resolve()}')
-boot(out/'release.bin',[('darwinrun Sudoku',
-    'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-    'ARM resolved 71/108 references; first unsupported 60f4 _mach_init_routine from /usr/lib/libSystem.B.dylib\n'
-    'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')],out/'release.log')
+release_refusal=('ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
+    'ARM resolved 99/108 references; first unsupported 60f4 _mach_init_routine from /usr/lib/libSystem.B.dylib\n'
+    'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')
+boot(out/'release.bin',[(cmd,release_refusal) for cmd in ('darwinrun Sudoku',
+    'darwinrun --display-info --focused-work-surface Sudoku')],out/'release.log')

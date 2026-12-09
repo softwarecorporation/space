@@ -35,7 +35,7 @@ xxd -i < "$build/printf.bin" > "$build/printf.inc"
 cp "$build/msg-send.bin" "$out/msg-send.bin"
 llvm-nm-19 -g --defined-only "$build/msg-send.arm" "$build/putchar.arm" "$build/perror.arm" | awk '$2=="T" {print "#define OFF_"$3" 0x"$1}' > "$build/guest-offsets.h"
 # Link guest calls and literal pools before exporting addresses to the x86 runner.
-for name in live term mach foundation uikit; do
+for name in live term mach foundation uikit cfstring; do
     unit=live-images; entry=${name}_register; extra=(); fp=()
     if [[ $name == term ]]; then unit=termination; fi
     if [[ $name == mach ]]; then
@@ -63,6 +63,11 @@ for name in live term mach foundation uikit; do
             extra+=("--defsym=$symbol=$va")
         done
     fi
+    if [[ $name == cfstring ]]; then
+        unit=../../services/darwin-armv6-cfstring; entry=cfstring_class
+        ro=$(awk '$2=="ARM_CFSTRING_RO" {print $3}' "$here/live-layout.h")
+        extra=("--section-start=.rodata=$ro")
+    fi
     clang-19 -target armv6-none-eabi -marm -ffixed-r9 -Os -ffreestanding -fno-unwind-tables -fno-stack-protector \
         "${fp[@]}" -c "$here/$unit.c" -o "$build/$name.arm"
     base=$(awk -v key="ARM_${name^^}_CODE" '$2 == key {print $3}' "$here/live-layout.h")
@@ -70,7 +75,7 @@ for name in live term mach foundation uikit; do
     llvm-objcopy-19 -O binary --only-section=.text "$build/$name.elf" "$build/$name.bin"
     xxd -i < "$build/$name.bin" > "$build/$name.inc"
     llvm-nm-19 -g --defined-only "$build/$name.elf" | awk '$2=="T" || $2=="R" {print "#define VA_"$3" 0x"$1}' > "$build/$name-symbols.h"
-    if [[ $name == foundation || $name == uikit ]]; then
+    if [[ $name == foundation || $name == uikit || $name == cfstring ]]; then
         llvm-objcopy-19 --dump-section .rodata="$build/$name-ro.bin" "$build/$name.elf"
         xxd -i < "$build/$name-ro.bin" > "$build/$name-ro.inc"
     fi

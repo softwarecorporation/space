@@ -98,6 +98,12 @@ static int segment(const unsigned char *p, uint32_t n, uint32_t bytes, uint32_t 
             type != S_CSTRING_LITERALS && type != S_LITERAL_POINTERS) return 0;
         static const char data_name[16] = "__data";
         static const char eh_name[16] = "__eh_frame";
+        static const char const_name[16] = "__const", cf_name[16] = "__cfstring";
+        if (kind == 2 && r->flags == S_ATTR_EXT_RELOC && !(r->va & 3) && !(r->size % 16) &&
+            (!memcmp(s,const_name,16) || !memcmp(s,cf_name,16))) {
+            r->role = constant_strings; /* admit only if every record has a checked isa relocation */
+            continue;
+        }
         int plain_data = kind == 2 && type == S_REGULAR && !memcmp(s,data_name,16);
         int eh_frame = kind == 1 && r->flags == S_REGULAR && !memcmp(s,eh_name,16);
         if ((type == S_REGULAR && r != *text && !plain_data && !eh_frame) || type == S_LITERAL_POINTERS ||
@@ -110,6 +116,24 @@ static int segment(const unsigned char *p, uint32_t n, uint32_t bytes, uint32_t 
 static int table(uint32_t off, uint32_t count, uint32_t stride, uint32_t limit, uint32_t *end) {
     if (off < *end || off > limit || count > (limit-off)/stride) return 0;
     *end = off + count*stride; return 1;
+}
+
+/* 32-bit, immutable, external ASCII storage with an explicit length and NUL.
+ * Validate the payload against the exact R (not RX, RW, or padding) extent. */
+static int ascii_literal(const unsigned char *file, const struct arm_image *a, const unsigned char *obj) {
+    uint32_t bytes=u32(obj+8), len=u32(obj+12);
+    if (u32(obj) || u32(obj+4)!=0x7c8) return 0;
+    for (unsigned i=0;i<a->sections;++i) {
+        const struct arm_section *s=&a->section[i];
+        if (s->role!=cstrings || s->prot!=1 || s->flags!=S_CSTRING_LITERALS || bytes<s->va) continue;
+        uint32_t off=bytes-s->va;
+        if (off>=s->size || len>=s->size-off) continue;
+        const unsigned char *text=file+s->offset+off;
+        if (text[len]) return 0;
+        for (unsigned k=0;k<len;++k) if (!text[k] || text[k]>=128) return 0;
+        return 1;
+    }
+    return 0;
 }
 
 int arm_inspect(const unsigned char *f, uint32_t bytes, struct arm_image *a) {
@@ -206,6 +230,8 @@ int arm_inspect(const unsigned char *f, uint32_t bytes, struct arm_image *a) {
         }
     }
     if (used != ni) return 0;
+    unsigned literals=0;
+    for (unsigned j=0;j<a->sections;++j) if (a->section[j].role==constant_strings) literals+=a->section[j].size/16;
     for (unsigned i=0; i<nr; ++i) {
         uint32_t addr = u32(f+rel+8*i), info = u32(f+rel+8*i+4), idx = info & 0xffffff;
         if ((addr & 3) || info >> 24 != 12 || idx < first || idx >= num) return 0;
@@ -224,7 +250,15 @@ int arm_inspect(const unsigned char *f, uint32_t bytes, struct arm_image *a) {
         if (idx-first < arm_max_refs) referenced[idx-first] = 1;
         a->ref[a->refs++] = (struct arm_reference){addr,ARM_EXTERNAL_VANILLA,n[7],
             u32(f+s->offset+(addr-s->va)),(const char *)f+str+u32(n)};
+        if (s->role==constant_strings) {
+            struct arm_reference *r=&a->ref[a->refs-1];
+            if ((addr-s->va)%16 || strcmp(r->name,"___CFConstantStringClassReference") ||
+                !ascii_literal(f,a,f+s->offset+(addr-s->va))) return 0;
+            r->literal_isa=1;
+            --literals; /* duplicate relocation targets were rejected above */
+        }
     }
+    if (literals) a->layout_supported=0;
     for (unsigned i=0; i<undefs && i<arm_max_refs; ++i) if (!referenced[i]) a->layout_supported = 0;
     return 1;
 }

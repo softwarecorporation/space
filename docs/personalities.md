@@ -1827,8 +1827,8 @@ Sudoku` selects the unchanged release, finds entry `0x2310`, six segments, ten
 dylibs, 56 imports, 72 indirect references and 36 relocations. The first stub,
 `___keymgr_dwarf2_register_sections`, now binds to the guest's single-image
 registry. Normal `exit` runs the activation's `atexit` handlers in reverse
-registration order; `_exit` skips them. Seventy-one of 108 references resolve,
-including the stub and slot for `putchar`, the four Objective-C send variants
+registration order; `_exit` skips them. Resolved imports include the stub
+and slot for `putchar`, the four Objective-C send variants
 and the `CGRectContainsPoint` hit test. The translated `putchar` writes one
 byte through the activation's stdout. Neither output nor hit testing grants
 the app input or a surface.
@@ -1851,6 +1851,19 @@ query its task's special ports and install a live send object in its own
 bootstrap slot. That slot starts empty; Space supplies no bootstrap server.
 The first unresolved reference is still `_mach_init_routine` at `0x60f4`.
 The matching startup routine also requires a clock service and semaphore.
+The unchanged release resolves 99/108 references. Foundation's absolute
+pool dependency at `0x6004` is not the class receiver at `0x8000`. A separate
+[SDK guest](../fixtures/arm1176-runner/pool-sdk.m) executes the release's pool
+sends and measures nested deferred releases. All 18 constant-string class
+relocations resolve to the ARM CoreFoundation provider; a [separate client](../fixtures/arm1176-runner/check-cfstring.py)
+reads the original ASCII descriptors and payloads. Five UIKit class dependencies
+and both CoreFoundation-owned `NSObject` dependency words now resolve to zero,
+not to class pointers. `NSObject` requires the ARM Foundation guest provider.
+CoreFoundation's `NSArray` and `NSMutableArray` dependency words at `0x6020`
+and `0x603c` also resolve to zero. The [ARM SDK client](../fixtures/arm1176-runner/array-sdk.m)
+uses the separate connected receivers; it exercises the original alert button array sends,
+mutable insertion, indexed lookup and element ownership. UIKit's `.objc_class_name_UIAlertSheet`
+at `0x601c` also remains unresolved: there is no ARM alert sheet implementation.
 The translator exits 2
 **without applying its relocations or starting the ARM application**. An
 [SDK-compiled client](../fixtures/arm1176-runner/ordinal-client.c) instead

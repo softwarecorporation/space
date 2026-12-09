@@ -7,6 +7,7 @@
 #include "term-symbols.h"
 #include "mach-symbols.h"
 #include "foundation-symbols.h"
+#include "cfstring-symbols.h"
 #include "uikit-symbols.h"
 #include "guest-offsets.h"
 #include "../../services/darwin-armv6-macho.h"
@@ -28,7 +29,7 @@ _Static_assert(page == ARM_STACK_BYTES && ARM_MAIN_PTHREAD + sizeof(struct arm_m
                "pthread state must describe the mapped stack and fit in Mach data");
 static arm_cpu_t cpu;
 static unsigned char image[65536], data[page], stack[page];
-static struct { uint32_t base, length, perm, offset; } regions[max_regions+18];
+static struct { uint32_t base, length, perm, offset; } regions[max_regions+20];
 static unsigned count, region_limit=max_regions;
 static int process_image;
 static int uikit_mapped;
@@ -122,8 +123,9 @@ static void hex(char *s, uint32_t x) {
     for (int i = 7; i >= 0; --i, x >>= 4) s[i] = "0123456789abcdef"[x & 15];
 }
 
-enum provider { no_provider, libsystem, libobjc, coregraphics, foundation, uikit, graphicsservices };
+enum provider { no_provider, libsystem, libobjc, coregraphics, foundation, uikit, graphicsservices, corefoundation };
 static enum provider provider(const char *name, uint32_t compatibility) {
+    if (compatibility==(150u<<16) && !strcmp(name,"/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")) return corefoundation;
     if (compatibility==(1u<<16) && !strcmp(name,"/System/Library/Frameworks/GraphicsServices.framework/GraphicsServices")) return graphicsservices;
     if (compatibility == (1u<<16) && !strcmp(name,"/System/Library/Frameworks/UIKit.framework/UIKit")) return uikit;
     if (compatibility == (300u<<16) && !strcmp(name,"/System/Library/Frameworks/Foundation.framework/Foundation")) return foundation;
@@ -168,11 +170,16 @@ static const unsigned char dispatch[] = {
 #include "uikit-ro.inc"
 }, rune_locale[] = {
 #include "rune.inc"
+}, cfstring_code[] = {
+#include "cfstring.inc"
+}, cfstring_ro[] = {
+#include "cfstring-ro.inc"
 };
+_Static_assert(sizeof cfstring_code<=page && sizeof cfstring_ro<=page,"ARM CF constant string mapping bounds");
 _Static_assert(sizeof rune_locale==3156, "Libc-391.5.22 ARM32 _RuneLocale");
 _Static_assert(sizeof foundation_code<=page && sizeof foundation_ro<=page, "ARM Foundation mapping bounds");
 _Static_assert(sizeof uikit_code<=2*page && sizeof uikit_ro<=page, "ARM UIKit mapping bounds");
-static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool};
+static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_foundation_array,VA_foundation_mutable_array};
 static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view,VA_uikit_hardware,VA_uikit_window,VA_uikit_navbar};
 static const struct arm_objc1_provider class_providers[]={
     {foundation_ro,ARM_FOUNDATION_RO,sizeof foundation_ro,class_vas,sizeof class_vas/sizeof class_vas[0]},
@@ -181,12 +188,14 @@ static const struct arm_objc1_provider class_providers[]={
 _Static_assert(sizeof mach_code <= page, "Mach veneers must fit one RX page");
 _Static_assert(sizeof live_code <= page, "live-image code must fit one RX page");
 _Static_assert(sizeof term_code <= page, "termination code must fit one RX page");
-struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size; const void *bytes; };
+struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size; const void *bytes; uint32_t required_class; };
+#define CLASS_DEP(lib,name,cls) {lib,".objc_class_name_" #name,0,0,0,NULL,VA_##cls}
 #define LIVE(name,fn) {libsystem, name, VA_live_##fn, rd|ex, 0, NULL}
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
        stdio_open, stdio_read, stdio_close, malloc_fn, free_fn, perror_fn, printf_fn, default_locale, cthread_hook,
-       pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn };
+       pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn,
+       literal_class };
 enum { stdio_base=0x18a000, malloc_va=0x18b000, free_va=malloc_va+8 };
 enum { perror_va=0x18c000 };
 enum { dispatch_base = ARM_DISPATCH_CODE, output_base = ARM_PUTCHAR };
@@ -230,6 +239,12 @@ static const struct arm_export exports[] = {
     [pthread_thread_fn] = MACH("_pthread_mach_thread_np",pthread_thread),
     [pthread_top_fn] = MACH("_pthread_get_stackaddr_np",stack_top),
     [pthread_size_fn] = MACH("_pthread_get_stacksize_np",stack_size),
+    [literal_class] = {corefoundation,"___CFConstantStringClassReference",VA_cfstring_class,rd,0,NULL},
+    /* 1A543a external absolute zeros. Link owner need not own the guest class. */
+    CLASS_DEP(foundation,NSAutoreleasePool,foundation_pool), CLASS_DEP(corefoundation,NSObject,foundation_object),
+    CLASS_DEP(corefoundation,NSArray,foundation_array), CLASS_DEP(corefoundation,NSMutableArray,foundation_mutable_array),
+    CLASS_DEP(uikit,UIApplication,uikit_application), CLASS_DEP(uikit,UIView,uikit_view), CLASS_DEP(uikit,UIWindow,uikit_window),
+    CLASS_DEP(uikit,UINavigationBar,uikit_navbar), CLASS_DEP(uikit,UIHardware,uikit_hardware),
     SEND(objc_msgSend), SEND(objc_msgSendSuper), SEND(objc_msgSend_stret), SEND(objc_msgSendSuper_stret),
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
     {coregraphics, "_CGRectContainsPoint", 0x186000, rd|ex, sizeof point_query, point_query},
@@ -540,10 +555,17 @@ static int linked_svc(uint32_t pc) {
 /* Resolve in the nlist's declared library only. A VANILLA long contains an
  * implicit addend. Keep data references inside the exported object and do not
  * admit interior function entries or call stubs naming data. */
-static unsigned binding(enum provider lib, const struct arm_reference *r) {
+static unsigned binding(enum provider lib, const struct arm_reference *r, int classes) {
     for (unsigned i=0; i<export_count; ++i) {
         const struct arm_export *e = &exports[i];
         if (e->lib != lib || strcmp(e->name,r->name)) continue;
+        if (e->required_class) {
+            if (r->kind != ARM_EXTERNAL_VANILLA || r->addend) return export_count;
+            for (int p=0;p<classes;++p) for (unsigned k=0;k<class_providers[p].count;++k)
+                if (class_providers[p].class_va[k]==e->required_class) return i;
+            return export_count;
+        }
+        if (i == literal_class) return r->literal_isa ? i : export_count;
         if (e->perm & ex) { if (!r->addend) return i; }
         else if (r->addend < e->size && (r->kind == S_NON_LAZY_SYMBOL_POINTERS || r->kind == ARM_EXTERNAL_VANILLA)) return i;
     }
@@ -610,11 +632,14 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         libs[i] = provider(plan.library[i], plan.compatibility[i]);
         if (!libs[i]) missing_library = 1;
     }
+    int objc = 0, runtime = 0, classes=selected_classes(&plan);
+    for (unsigned j=0;j<plan.sections;++j) objc |= plan.section[j].role >= objc_class;
+    for (unsigned j=0;j<plan.libraries;++j) runtime |= libs[j] == libobjc;
     unsigned char target[arm_max_refs], needed[export_count] = {0};
     unsigned resolved = 0, first = plan.refs;
     for (unsigned i=0; i<plan.refs; ++i) {
         const struct arm_reference *r = &plan.ref[i];
-        target[i] = binding(libs[r->ordinal-1],r);
+        target[i] = binding(libs[r->ordinal-1],r,objc && runtime ? classes : 0);
         if (target[i] != export_count) {
             ++resolved;
             if (r->kind != S_SYMBOL_STUBS) needed[target[i]] = 1;
@@ -631,11 +656,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         puts("ARM unsupported image profile; no entry"); return 2;
     }
     static struct arm_objc1_links links;
-    int objc = 0, runtime = 0;
-    for (unsigned j=0;j<plan.sections;++j) objc |= plan.section[j].role >= objc_class;
-    for (unsigned j=0;j<plan.libraries;++j) runtime |= libs[j] == libobjc;
     if (objc && !runtime) { puts("ARM missing ObjC1 runtime; no entry"); return 2; }
-    int classes=selected_classes(&plan);
     if (!objc && classes<0) { puts("ARM UIKit requires Foundation; no entry"); return 2; }
     if (objc && !connect_classes(&plan,classes,arm_objc1_execution,&links)) return 2;
     unsigned used = 0, pointers = 0;
@@ -650,6 +671,11 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     if ((needed[app_main] || needed[app_cell]) && (!objc || classes!=2)) return 2;
     if (needed[gs_location]) ++region_limit; /* one checked GraphicsServices RX veneer */
     if (needed[default_locale]) ++region_limit;
+    if (needed[literal_class]) {
+        region_limit+=2;
+        if (!map(ARM_CFSTRING_CODE,sizeof cfstring_code,rd|ex,cfstring_code,&used) ||
+            !map(ARM_CFSTRING_RO,sizeof cfstring_ro,rd,cfstring_ro,&used)) return 2;
+    }
     if (needed[app_main]) {
         /* Lifecycle termination needs guest C exit, its state and raw exit.
          * Do not reserve a second slot for an explicitly imported raw exit. */
@@ -691,7 +717,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     for (unsigned i=0; i<export_count; ++i) {
         const struct arm_export *e = &exports[i];
         if (!needed[i]) continue;
-        if (i == normal_exit || i == register_exit || i==app_main || i==app_cell) continue;
+        if (i == normal_exit || i == register_exit || i==app_main || i==app_cell || e->required_class || i==literal_class) continue;
         if (contains(e->va,4,current_context,sizeof draw_code)) { draw=1; continue; }
         if (contains(e->va,4,dispatch_base,sizeof dispatch)) { sends = 1; continue; }
         if (i == cthread_hook || e->va == ARM_MACH_TASK || contains(e->va,4,ARM_MACH_CODE,sizeof mach_code)) { mach = 1; continue; }
@@ -725,6 +751,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         if (plan.ref[j].kind == S_SYMBOL_STUBS) continue; /* never patch instructions */
         write32(NULL, plan.ref[j].va, exports[target[j]].va + plan.ref[j].addend); ++pointers;
     }
+    for (unsigned j=0;j<plan.sections;++j) if (plan.section[j].role==constant_strings) regions[j].perm=rd;
     if (!pointers || argc < 1 || argc > 32) return 2;
     uint32_t args[37] = {argc}; /* argc, argv[], empty envp[], apple[] */
     unsigned top = page, words = argc + 4 + (apple != NULL);
