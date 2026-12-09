@@ -48,10 +48,16 @@ static int check_mode(int nofollow, const char *path, int fd, int space) {
     return 0;
 }
 
+static int expect_fchown(int fd, uid_t uid, gid_t gid, int error) {
+    errno = 0;
+    int result = fchown(fd, uid, gid);
+    return error ? result == -1 && errno == error : result == 0;
+}
+
 int main(int argc, char **argv) {
-    if (argc != 3 || argv[2][0] != '/') return 1;
+    if (argc < 3 || argv[2][0] != '/') return 1;
     int space = strcmp(argv[1], "--space") == 0;
-    if (!space && strcmp(argv[1], "--native") != 0) return 1;
+    if (space ? argc != 4 : (argc != 3 || strcmp(argv[1], "--native") != 0)) return 1;
     /* Native Darwin opens directory fds. Refuse its root even with --space. */
     if (space && !expect_open("/", O_RDONLY, EISDIR)) return 2;
     const char *path = argv[2];
@@ -62,10 +68,20 @@ int main(int argc, char **argv) {
         int rc = check_mode(nofollow, path, fd, space);
         if (rc) status = 10 + 10 * nofollow + rc;
     }
-    if (close(fd) != 0 && !status) status = 30;
+    if (space && !status) {
+        if (!expect_fchown(fd, -1, -1, 0) || !expect_fchown(fd, 0, -1, 0) ||
+            !expect_fchown(fd, -1, 0, 0)) return 40;
+        if (!expect_fchown(fd, 501, -1, EPERM) || !expect_fchown(fd, -1, 20, EPERM) ||
+            !expect_fchown(fd, (uid_t)-2, 0, EPERM)) return 41;
+        int sealed = open(argv[3], O_RDONLY);
+        if (sealed < 0 || !expect_fchown(sealed, -1, -1, EROFS) || close(sealed) != 0) return 42;
+    }
     if (unlink(path) != 0) return 31;
+    if (space && !status && !expect_fchown(fd, 0, 0, 0)) return 43;
+    if (close(fd) != 0 && !status) status = 30;
     if (status) return status;
     if (space && (chmod(path, 0600) != -1 || errno != ENOENT ||
                   lchmod(path, 0600) != -1 || errno != ENOENT)) return 32;
+    if (space && !expect_fchown(fd, 0, 0, EBADF)) return 44;
     return puts("chmod ok") < 0 ? 33 : 0;
 }

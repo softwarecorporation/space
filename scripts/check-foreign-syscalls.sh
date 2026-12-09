@@ -888,11 +888,18 @@ check_search_dirs search-selected "$search_bundle" selected --bundle-resource Ma
 echo 'PASS: empty user caches; local /Applications leads to a readable selected resource only; indexing at count stops the guest'
 echo 'PASS: /tmp/ supports independent file offsets and unlink, denies traversal, and starts empty after normal and bounds exits'
 
-run_linked chmod "$SPACE_DIR/fixtures/darwin-chmod/chmod.macho" \
-  'darwinrun chmod --space /tmp/mode\n' "$libsystem"
+chmod_bundle="$BUILD_DIR/Mode.app"
+mkdir -p "$chmod_bundle/Contents/MacOS" "$chmod_bundle/Contents/Resources"
+cp "$SPACE_DIR/fixtures/darwin-chmod/chmod.macho" "$chmod_bundle/Contents/MacOS/chmod"
+printf '%s\n' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>chmod</string></dict></plist>' > "$chmod_bundle/Contents/Info.plist"
+printf M > "$chmod_bundle/Contents/Resources/Marker"
+chmod_command='darwinrun chmod --space /tmp/mode /Applications/Mode.app/Contents/Resources/Marker'
+run_linked chmod "$chmod_bundle" "$chmod_command\n$chmod_command\n" "$libsystem" --bundle-resource Marker
 sed -n '/^space> darwinrun chmod /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
-  'space> darwinrun chmod --space /tmp/mode' 'chmod ok' 'darwin: process exit 0' 'space> halt')
+  "space> $chmod_command" 'chmod ok' 'darwin: process exit 0' \
+  "space> $chmod_command" 'chmod ok' 'darwin: process exit 0' 'space> halt')
 echo 'PASS: chmod and lchmod affect new scratch opens, preserve held descriptors and refuse protected paths and modes'
+echo 'PASS: fchown keeps scratch ownership across unlink, refuses transfers, and distinguishes sealed and closed descriptors'
 
 run_linked nslog "$SPACE_DIR/fixtures/darwin-nslog/nslog.macho" 'darwinrun log\ndarwinrun log unsupported\ndarwinrun log\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"

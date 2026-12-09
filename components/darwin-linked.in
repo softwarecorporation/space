@@ -657,6 +657,7 @@ fn darwin-app-trap(frame: Int) -> Int {
   if number == 0x2000000 + DARWIN-SYS-PIPE { rc = darwin-bundle-pipe(frame) }
   if number == 0x2000000 + DARWIN-SYS-UNLINK { rc = darwin-bundle-unlink(load64(frame + 8)) }
   if number == 0x2000000 + DARWIN-SYS-CHMOD { rc = darwin-bundle-chmod(load64(frame + 8), load16(frame + 16)) }
+  if number == 0x2000000 + DARWIN-SYS-FCHOWN { rc = darwin-bundle-fchown(load32(frame + 8), load32(frame + 16), load32(frame + 24)) }
   if number == 0x2000000 + DARWIN-SYS-ACCESS { rc = darwin-bundle-access(load64(frame + 8), load32(frame + 16)) }
   if number == 0x2000000 + DARWIN-SYS-LSEEK { rc = darwin-bundle-seek(load32(frame + 8), load64(frame + 16), load32(frame + 24)) }
   if number == 0x2000003 {

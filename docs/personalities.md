@@ -144,6 +144,14 @@ their access. Execute bits do not enable execution. The personality rejects
 set-id and sticky bits (`ENOTSUP`), changes to `/tmp` itself (`EPERM`), and
 changes to packaged files or their ancestor directories (`EROFS`).
 
+`fchown` checks the open descriptor, including after unlink. A scratch file
+has one owner and group (both 0); each argument may name that ID or leave it
+unchanged (`(uid_t)-1` or `(gid_t)-1`). A transfer returns `EPERM`, a sealed
+file returns `EROFS`, and a closed descriptor returns `EBADF`. The
+[SDK client](../fixtures/darwin-chmod/) exercises all three refusals. Sparkle's
+updater calls `fchown` and checks `EPERM`; its earlier worker import still
+prevents the release from reaching this call.
+
 The [seek client](../fixtures/darwin-seek/README.md) uses `lseek` on those
 same descriptors. A position past EOF is valid and does not extend the file.
 A negative result or signed 64-bit overflow leaves the position unchanged.

@@ -173,6 +173,18 @@ fn darwin-bundle-chmod(pathva: Int, permissions: Int) -> Int {
   return 0
 }
 
+fn darwin-bundle-fchown(fd: Int, owner: Int, group: Int) -> Int {
+  if (fd >= 0 && fd < 3) || darwin-linked-pipe-backing(fd) != 0 { return -45 } // ENOTSUP: not a regular file
+  if fd < 3 || fd > 4 { return DARWIN-EBADF }
+  let entry = darwin-bundle-files[fd - 3]
+  if entry == 0 { return DARWIN-EBADF }
+  if entry >= darwin-bundle-first && entry < darwin-bundle-end { return -30 } // EROFS
+  // A scratch row, even after unlink, has exactly one synthetic uid/gid (0).
+  // UINT32_MAX leaves the field alone. An explicit transfer has no authority.
+  if (owner != 0 && owner != 0xffffffff) || (group != 0 && group != 0xffffffff) { return -1 }
+  return 0
+}
+
 fn darwin-bundle-unlink(pathva: Int) -> Int {
   let pos = darwin-bundle-copy-path(pathva)
   if pos < 0 { return pos }
