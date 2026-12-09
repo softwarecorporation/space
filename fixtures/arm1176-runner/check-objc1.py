@@ -203,6 +203,15 @@ for lo,hi in [(0x1534,0x15dc),(0x4db4,0x4dd4)]: assert fixture[lo:hi]==release[l
 run(*pack,'launch.bin',f'20:{out/"launch.macho"}',lib,f'45:{a.translator.resolve()}')
 run(sys.executable,here/'check-focused-input.py',out/'launch.bin',out,'--launch')
 
+observer('event-client.c',0x3200,'-mfpu=vfp','-mfloat-abi=softfp')
+hooks=symbols('observer.elf')
+run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DUIKIT_CLIENT','-DSEAT_CLIENT','-DLAUNCH_CLIENT',
+    '-DEVENT_CLIENT',f'-DSEAT_IMP={hooks["event"]}',f'-DTERM_IMP={hooks["terminating"]}',
+    f'-DLAUNCH_IMP={hooks["launched"]}',f'-DARGS_IMP={hooks["observer"]}','-c',here/'objc1-class.S','-o','pointer.o')
+run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','pointer.o','-o','pointer.macho')
+run(*pack,'pointer.bin',f'20:{out/"pointer.macho"}',lib,f'45:{a.translator.resolve()}')
+run(sys.executable,here/'check-focused-input.py',out/'pointer.bin',out,'--pointer')
+
 observer('navigation-client.c',0x3200,'-mfpu=vfp','-mfloat-abi=softfp',link=('--defsym=init_application=0x25dc',))
 nav=symbols('observer.elf')
 run('clang-19','-target','armv6-none-eabi',*(f'-D{k}={nav[v]}' for k,v in
@@ -422,5 +431,5 @@ for group,tests in [('protocol',[
 run(*pack,'release.bin',f'20:{a.sudoku.resolve()}',lib,f'45:{a.translator.resolve()}')
 boot(out/'release.bin',[('darwinrun Sudoku',
     'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-    'ARM resolved 51/108 references; first unsupported 5eb4 _GSEventGetLocationInWindow from /System/Library/Frameworks/GraphicsServices.framework/GraphicsServices\n'
+    'ARM resolved 53/108 references; first unsupported 5f04 _atoi from /usr/lib/libSystem.B.dylib\n'
     'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')],out/'release.log')

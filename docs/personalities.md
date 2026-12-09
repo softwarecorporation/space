@@ -1706,13 +1706,13 @@ Sudoku` selects the unchanged release, finds entry `0x2310`, six segments, ten
 dylibs, 56 imports, 72 indirect references and 36 relocations. The first stub,
 `___keymgr_dwarf2_register_sections`, now binds to the guest's single-image
 registry. Normal `exit` runs the activation's `atexit` handlers in reverse
-registration order; `_exit` skips them. Fifty-one of 108 references resolve,
+registration order; `_exit` skips them. Fifty-three of 108 references resolve,
 including the stub and slot for `putchar`, the four Objective-C send variants
 and the `CGRectContainsPoint` hit test. The translated `putchar` writes one
 byte through the activation's stdout. Neither output nor hit testing grants
 the app input or a surface.
-The foreground `_UIApplicationMain` binds. The first unresolved reference is
-`_GSEventGetLocationInWindow` at `0x5eb4` in GraphicsServices.
+The foreground `_UIApplicationMain` and GraphicsServices `_GSEventGetLocationInWindow`
+bind. The first unresolved reference is `_atoi` at `0x5f04` in libSystem.
 The translator exits 2
 **without applying its relocations or starting the ARM application**. An
 [SDK-compiled client](../fixtures/arm1176-runner/ordinal-client.c) instead
@@ -1761,7 +1761,11 @@ the nonzero values into the window. The adapter uses Space UI Sans metrics and
 glyphs for Arial. Changing just the values changes which cells contain ink. The
 scanout check compares both sets of cells at 100% and 150%. This is a separate
 instruction fixture, not a screen from the full release.
-Neither surface grant supplies touch input. A [foreground launch client](../fixtures/arm1176-runner/launch-client.c)
+Only a focused work loan carries seat input. A [pointer client](../fixtures/arm1176-runner/event-client.c)
+receives real left press, drag and release events in its principal's `handleEvent:`.
+The GraphicsServices getter returns the window-local position in points only for
+the current callback's borrowed pointer event. There is no default UIView hit
+testing or multitouch. A [foreground launch client](../fixtures/arm1176-runner/launch-client.c)
 executes the original call to `UIApplicationMain`, receives focused key events,
 and invokes its termination hooks on explicit quit. This does not run Sudoku's
 launch callback or register its protocols. A separate [protocol-free cell client](../fixtures/arm1176-runner/cell-client.c)

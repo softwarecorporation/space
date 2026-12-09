@@ -24,7 +24,7 @@
 enum { data_base = 0x100000, stack_base = 0x200000, page = arm_vm_page_size, max_regions = 16 };
 static arm_cpu_t cpu;
 static unsigned char image[65536], data[page], stack[page];
-static struct { uint32_t base, length, perm, offset; } regions[max_regions+10];
+static struct { uint32_t base, length, perm, offset; } regions[max_regions+11];
 static unsigned count, region_limit=max_regions;
 static int process_image;
 static int uikit_mapped;
@@ -33,6 +33,7 @@ static uint32_t work_extent[2],work_bytes;
 static struct work_fill drawing;
 static uint32_t context_serial;
 static unsigned char raw[arm_image_limit+1];
+#include "pointer-event.h"
 
 static void deny(void) { puts("ARM memory denied"); exit(1); }
 
@@ -42,6 +43,9 @@ static int contains(uint32_t a, unsigned n, uint32_t start, uint32_t size) {
 
 enum { rd = 1, wr = 2, ex = 4 };
 static unsigned char *span(uint32_t a, unsigned n, unsigned access) {
+    /* Pointer GSEvent is opaque apart from the historical type word. */
+    if (borrowed.value && access==rd && contains(a,n,borrowed.value+8,4))
+        return (unsigned char *)&borrowed.type+(a-borrowed.value-8);
     if (visible_generation && work_bytes) {
         if (access==rd && contains(a,n,SPACE_ARM_WORK_EXTENT,sizeof work_extent))
             return (unsigned char *)work_extent+(a-SPACE_ARM_WORK_EXTENT);
@@ -84,8 +88,9 @@ static void hex(char *s, uint32_t x) {
     for (int i = 7; i >= 0; --i, x >>= 4) s[i] = "0123456789abcdef"[x & 15];
 }
 
-enum provider { no_provider, libsystem, libobjc, coregraphics, foundation, uikit };
+enum provider { no_provider, libsystem, libobjc, coregraphics, foundation, uikit, graphicsservices };
 static enum provider provider(const char *name, uint32_t compatibility) {
+    if (compatibility==(1u<<16) && !strcmp(name,"/System/Library/Frameworks/GraphicsServices.framework/GraphicsServices")) return graphicsservices;
     if (compatibility == (1u<<16) && !strcmp(name,"/System/Library/Frameworks/UIKit.framework/UIKit")) return uikit;
     if (compatibility == (300u<<16) && !strcmp(name,"/System/Library/Frameworks/Foundation.framework/Foundation")) return foundation;
     if (compatibility <= 0x400000 && !strcmp(name,"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")) return coregraphics;
@@ -136,9 +141,11 @@ _Static_assert(sizeof term_code <= page, "termination code must fit one RX page"
 struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size; const void *bytes; };
 #define LIVE(name,fn) {libsystem, name, VA_live_##fn, rd|ex, 0, NULL}
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
-enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell };
+enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location };
 enum { dispatch_base = ARM_DISPATCH_CODE, output_base = 0x187000 };
 enum { current_context=0x19c000 };
+enum { location_va=0x188000 };
+static const uint32_t location_code[]={0xef000080,0xe12fff1e};
 #define DRAW_CALLS(X) \
     X(uikit,UICurrentContext) X(coregraphics,CGContextSetFillColor) X(coregraphics,CGContextFillRect) \
     X(coregraphics,CGContextSetLineWidth) X(coregraphics,CGContextBeginPath) X(coregraphics,CGContextMoveToPoint) \
@@ -160,6 +167,7 @@ static const struct arm_export exports[] = {
     [output_char] = {libsystem, "_putchar", output_base, rd|ex, sizeof output_code, output_code},
     [app_main] = {uikit,"_UIApplicationMain",VA_uikit_main,rd|ex,0,NULL},
     [app_cell] = {uikit,"_UIApp",ARM_UIKIT_STATE,rd|wr,4,NULL},
+    [gs_location] = {graphicsservices,"_GSEventGetLocationInWindow",location_va,rd|ex,sizeof location_code,location_code},
     SEND(objc_msgSend), SEND(objc_msgSendSuper), SEND(objc_msgSend_stret), SEND(objc_msgSendSuper_stret),
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
     {coregraphics, "_CGRectContainsPoint", 0x186000, rd|ex, sizeof point_query, point_query},
@@ -228,7 +236,8 @@ static long window_seat(uint32_t self,uint32_t ticket,uint32_t dest,int wait) {
     if (gen>INT32_MAX) return -EOVERFLOW;
     if (!ticket && !dest) return gen;
     if (gen!=ticket) return -EACCES;
-    void *out=span(dest,32,wr); /* preflight before consuming a focused event */
+    if (borrowed.value) return -EBUSY;
+    void *out=span(dest,wait ? sizeof(struct focused_turn) : 32,wr);
     long rc=linked_call(wait ? SPACE_SEAT_WAIT : SPACE_SEAT_POLL,gen,NULL);
     if (rc!=1) return rc;
     volatile unsigned long *ring=(void *)SPACE_LOAN_RING;
@@ -236,7 +245,13 @@ static long window_seat(uint32_t self,uint32_t ticket,uint32_t dest,int wait) {
     if ((head!=0 && head!=4) || ring[1]!=(head^4) || ring[4+head]!=4 || ring[5+head]>4) return -EINVAL;
     uint64_t frame[4];
     for (unsigned i=0;i<4;++i) frame[i]=ring[4+head+i];
-    memcpy(out,frame,sizeof frame); ring[0]=head^4;
+    if (wait) {
+        struct focused_turn turn={0};
+        int rc=focused_frame(frame,&turn);
+        if (rc) return rc;
+        memcpy(out,&turn,sizeof turn);
+    } else memcpy(out,frame,sizeof frame);
+    ring[0]=head^4;
     return 1;
 }
 
@@ -282,7 +297,7 @@ static long window_action(uint32_t self,unsigned op,uint32_t va) {
     if (visible_generation) {
         long rc=linked_call(SPACE_SURFACE_WINDOW,op==1 ? 1 : 2,(void *)visible_generation);
         if (rc) return rc;
-        if (op!=1) { visible_generation=0; drawing.context=0; }
+        if (op!=1) { visible_generation=0; drawing.context=0; borrowed.value=0; pointer.inside=pointer.down=0; }
     } else if (op!=3) return -EACCES;
     if (op==3) {
         if (work_bytes) memset((void *)SPACE_WORK_PIXELS,0,work_bytes);
@@ -418,6 +433,13 @@ static int linked_svc(uint32_t pc) {
         long result=window_seat(cpu.r[0],cpu.r[1],cpu.r[2],pc==VA_uikit_wait);
         if (pc==VA_uikit_wait && result<0) { puts("ARM focused application event source unavailable"); exit(1); }
         cpu.r[0]=result;
+    } else if (uikit_mapped && pc==VA_uikit_end_event) {
+        borrowed.value=0;
+    } else if (pc==location_va) {
+        /* AAPCS: CGPoint is returned indirectly; r1 is the borrowed event. */
+        if (!borrowed.value || cpu.r[1]!=borrowed.value || !visible_generation || event_generation!=visible_generation ||
+            linked_call(SPACE_SEAT_QUERY,0,NULL)!=visible_generation) { puts("ARM pointer event denied"); exit(1); }
+        memcpy(span(cpu.r[0],8,wr),borrowed.point,8);
     } else if (contains(pc,4,current_context,sizeof draw_code) && (pc-current_context)%8==0) {
         draw_call((pc-current_context)/8);
     } else if (pc == VA_mach_message_svc && trap == 31) cpu.r[0] = mach_rpc(cpu.r);
@@ -441,7 +463,7 @@ static unsigned binding(enum provider lib, const struct arm_reference *r) {
 }
 
 static int map(uint32_t va, unsigned size, unsigned perm, const void *bytes, unsigned *used) {
-    if (count >= region_limit || size > sizeof image-*used) return 0;
+    if (count >= region_limit || count>=sizeof regions/sizeof regions[0] || size > sizeof image-*used) return 0;
     regions[count].base = va; regions[count].length = size;
     regions[count].perm = perm; regions[count++].offset = *used;
     if (bytes) memcpy(image+*used, bytes, size); else memset(image+*used, 0, size);
@@ -538,6 +560,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         for (unsigned i=0;i<plan.sections;++i) if (plan.section[i].role>=objc_class) regions[i].perm=rd;
     }
     if ((needed[app_main] || needed[app_cell]) && (!objc || classes!=2)) return 2;
+    if (needed[gs_location]) ++region_limit; /* one checked GraphicsServices RX veneer */
     if (needed[app_main]) {
         /* Lifecycle termination needs guest C exit, its state and raw exit.
          * Do not reserve a second slot for an explicitly imported raw exit. */
@@ -562,7 +585,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
             region_limit+=3;
             if (!map(ARM_UIKIT_CODE,sizeof uikit_code,rd|ex,uikit_code,&used) ||
                 !map(ARM_UIKIT_RO,sizeof uikit_ro,rd,uikit_ro,&used) ||
-                !map(ARM_UIKIT_STATE,7*4,rd|wr,NULL,&used)) return 2;
+                !map(ARM_UIKIT_STATE,5*4,rd|wr,NULL,&used)) return 2;
             uikit_mapped=1;
         }
     }

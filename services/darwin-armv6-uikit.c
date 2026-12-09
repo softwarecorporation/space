@@ -1,5 +1,6 @@
 /* ARM ObjC1 object layout and bounded window adapter. */
 #include "darwin-armv6-objc1-record.h"
+#include "darwin-armv6-focused-turn.h"
 
 struct application { const struct cls *isa; unsigned flags, orientation; };
 _Static_assert(sizeof(struct application)==12, "pre-SDK UIApplication instance prefix");
@@ -10,8 +11,8 @@ static signed char ignores(struct application *app,const char *sel) { return !!(
 static void set_ignores(struct application *app,const char *sel,signed char value) {
     app->flags=(app->flags & ~interaction) | (value ? 1u<<interaction_shift : 0);
 }
-extern struct { id app,key,visible,pressed; int button,x,y; } ui_state;
-static int pointer_event(id,unsigned,unsigned long long);
+extern struct { id app,key,visible,pressed; int button; } ui_state;
+static int navigation_event(id,const struct focused_turn *,int *);
 extern id objc_msgSend(id,const char *,...);
 extern const struct cls foundation_pool, uikit_application;
 extern void term_exit(int) __attribute__((noreturn));
@@ -19,6 +20,7 @@ extern int uikit_window_seat(id,unsigned,void *);
 __attribute__((naked)) int uikit_wait(id window,unsigned ticket,void *frame) {
     __asm__("svc #0x80\n bx lr");
 }
+__attribute__((naked)) void uikit_end_event(void) { __asm__("svc #0x80\n bx lr"); }
 static int equal(const char *a,const char *b) {
     while (*a && *a==*b) { ++a; ++b; }
     return *a==*b;
@@ -50,17 +52,24 @@ static void run_url(id self,const char *sel,id url) {
     id window=ui_state.key;
     int ticket=uikit_wait(window,0,0);
     if (ticket<=0) __builtin_trap();
+    int nav_contact=0;
     for (;;) {
-        unsigned long long f[4];
-        if (uikit_wait(window,ticket,f)!=1) __builtin_trap();
-        if (f[1]<=3 && pointer_event(window,f[1],f[3])) continue;
-        if (f[1]!=4 || f[3]>>32!=1 || (unsigned)f[3]>127) __builtin_trap();
-        unsigned short k=f[3];
+        struct focused_turn turn;
+        if (uikit_wait(window,ticket,&turn)!=1) __builtin_trap();
+        if (turn.type==focus_idle) continue;
         struct key_event key;
-        __builtin_memset_inline(&key,0,sizeof key);
-        key.type=10; key.size=10; key.key=key.character=key.unmodified=k;
+        const void *event;
+        if (turn.type==focus_key) {
+            __builtin_memset_inline(&key,0,sizeof key);
+            key.type=focus_key; key.size=10; key.key=key.character=key.unmodified=turn.value;
+            event=&key;
+        } else {
+            if (navigation_event(window,&turn,&nav_contact)) continue;
+            event=(const void *)turn.value;
+        }
         id pool=open_pool();
-        objc_msgSend(self,"handleEvent:",&key);
+        objc_msgSend(self,"handleEvent:",event);
+        if (turn.type!=focus_key) uikit_end_event();
         objc_msgSend(pool,"release");
     }
 }

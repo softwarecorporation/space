@@ -77,6 +77,19 @@ async def check(image,out,small):
             assert pixel(swapped,int(54*s),int(15*s))=='415869' and pixel(shown,int(54*s),int(15*s))=='283744'
             await move(int(54*s)-int(280*s),0); await hmp('mouse_button 1'); await hmp('mouse_button 0')
             assert await read(b'\n')==b'L\n'  # follows the new button bounds, not a fixed zone
+            # Down on the bar, up in the board: neither a click nor a stray
+            # content event. Reverse the trip: exactly one content sequence.
+            dy=int(70*s)-int(22*s)
+            await hmp('mouse_button 1'); await move(0,dy); await hmp('mouse_button 0')
+            await hmp('sendkey b'); assert await read(b'\n')==b'b\n'
+            await hmp('mouse_button 1'); assert await read(b'\n')==b'D\n'
+            await move(0,-dy); assert await read(b'\n')==b'G\n'
+            await hmp('mouse_button 0'); assert await read(b'\n')==b'U\n'
+            # Leave the work area in one packet while held. The compositor
+            # does not lend the release outside; re-entry is not a new down.
+            await move(int(340*s)-int(54*s),0)
+            await hmp('mouse_button 1'); assert await read(b'\n')==b'D\n'
+            await move(0,-int(23*s)); await hmp('mouse_button 0'); await move(0,int(23*s))
             await hmp('sendkey c'); assert await read(b'\n')==b'c\n'
             cleared=await capture('cleared'); assert pixel(cleared,10,100)==pixel(cleared,8,15)=='000000'
             await hmp('sendkey q'); assert b'darwin: process exit 0' in await read(b'space> ')

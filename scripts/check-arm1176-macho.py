@@ -302,14 +302,19 @@ def main():
             for lo, hi in [(0,0x1c),(0x44,0xd8),(0x180,0x194),(0x1bc,0x224)]:
                 assert crt[lo:hi] == release[0x1310+lo:0x1310+hi]
         cases.append(('Sudoku', release, 'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-                      'ARM resolved 51/108 references; first unsupported 5eb4 _GSEventGetLocationInWindow from /System/Library/Frameworks/GraphicsServices.framework/GraphicsServices\n'+unsupported))
+                      'ARM resolved 53/108 references; first unsupported 5f04 _atoi from /usr/lib/libSystem.B.dylib\n'+unsupported))
+        wrong_gs=bytearray(release)
+        assert wrong_gs[0x77b7]==6  # GraphicsServices ordinal of nlist 164
+        wrong_gs[0x77b7]=3          # UIKit is not an alias for GraphicsServices
+        cases.append(('misbound-gs',wrong_gs,'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
+                      'ARM resolved 51/108 references; first unsupported 5eb4 _GSEventGetLocationInWindow from /System/Library/Frameworks/UIKit.framework/UIKit\n'+unsupported))
         # Ask the first stub to import the release's other real nlists. The
         # reported install name must follow the ordinal, not the section or a
         # hardcoded list of UIKit/ObjC names.
         for label, index, first in [
-            ('gs-ordinal', 164, '50/108 references; first unsupported 5d90 _GSEventGetLocationInWindow from /System/Library/Frameworks/GraphicsServices.framework/GraphicsServices'),
-            ('ui-ordinal', 165, '51/108 references; first unsupported 5eb4 _GSEventGetLocationInWindow from /System/Library/Frameworks/GraphicsServices.framework/GraphicsServices'),
-            ('objc-ordinal', 182, '51/108 references; first unsupported 5eb4 _GSEventGetLocationInWindow from /System/Library/Frameworks/GraphicsServices.framework/GraphicsServices'),
+            ('gs-ordinal', 164, '53/108 references; first unsupported 5f04 _atoi from /usr/lib/libSystem.B.dylib'),
+            ('ui-ordinal', 165, '53/108 references; first unsupported 5f04 _atoi from /usr/lib/libSystem.B.dylib'),
+            ('objc-ordinal', 182, '53/108 references; first unsupported 5f04 _atoi from /usr/lib/libSystem.B.dylib'),
         ]:
             changed = bytearray(release)
             struct.pack_into('<I', changed, 31452, index)

@@ -3,7 +3,7 @@
 .text
 #include "macho-macros.inc"
 image:
-.long 0xfeedface,12,6,2,11+foundation_cmd+uikit_cmd,cmd_end-commands,0x85
+.long 0xfeedface,12,6,2,11+foundation_cmd+uikit_cmd+gs_cmd,cmd_end-commands,0x85
 commands:
 segment __PAGEZERO,0,0,4096,0,0,0,0
 segment __TEXT,3,0x1000,0x5000,0,0x5000,7,5
@@ -12,7 +12,7 @@ section __cstring,__TEXT,0x5500,strings_end-names,0x4500,2
 #ifdef LAUNCH_CLIENT
 section __picsymbolstub4,__TEXT,0x5db4,32,0x4db4,8,0,16
 segment __DATA,1,0x6000,4096,0x5000,4096,7,3
-section __nl_symbol_ptr,__DATA,0x6070,32,0x5070,6,2
+section __nl_symbol_ptr,__DATA,0x6070,32+4*gs_cmd,0x5070,6,2
 #else
 section __picsymbolstub4,__TEXT,0x5dc4,16,0x4dc4,8,0,16
 #ifdef SEAT_CLIENT
@@ -74,8 +74,14 @@ library /System/Library/Frameworks/Foundation.framework/Foundation,610<<16,300<<
 #else
 .set foundation_cmd,0
 #endif
+#ifdef EVENT_CLIENT
+.set gs_cmd,1
+library /System/Library/Frameworks/GraphicsServices.framework/GraphicsServices,14<<16,1<<16
+#else
+.set gs_cmd,0
+#endif
 #ifdef LAUNCH_CLIENT
-.set imports,8
+.set imports,8+gs_cmd
 .set extra_stub,1
 #elif defined(SEAT_CLIENT)
 .set imports,4
@@ -264,7 +270,7 @@ cls: child: .long 0x8000+meta-refs
 str appname
 str childname
 #ifdef SEAT_CLIENT
-.long 0,1,12,0,0x8000+methods-refs,0,0,0,0
+.long 0,1,12+16*gs_cmd,0,0x8000+methods-refs,0,0,0,0
 #else
 .long 0,1,28,0x8000+ivars-refs,0x8000+methods-refs,0,0,0,0
 #endif
@@ -360,7 +366,13 @@ symbols: .long sendname-strings,0x01010001,0
 #ifdef LAUNCH_CLIENT
 .long mainname-strings,0x03000001,0, globalname-strings,0x03000001,0
 .long supername-strings,0x01000001,0, atname-strings,0x02000001,0
+#ifdef EVENT_CLIENT
+.long locationname-strings,0x05000001,0
+#endif
 indirect: .long 4,0,4,0,1,2,3,5,6,7
+#ifdef EVENT_CLIENT
+.long 8
+#endif
 #else
 indirect: .long 0,0,1
 #ifdef SEAT_CLIENT
@@ -379,5 +391,8 @@ mainname: .asciz "_UIApplicationMain"
 globalname: .asciz "_UIApp"
 supername: .asciz "_objc_msgSendSuper"
 atname: .asciz "_atexit"
+#endif
+#ifdef EVENT_CLIENT
+locationname: .asciz "_GSEventGetLocationInWindow"
 #endif
 end:

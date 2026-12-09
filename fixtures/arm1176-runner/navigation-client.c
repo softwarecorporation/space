@@ -29,6 +29,11 @@ void clicked(id self,const char *sel,id bar,int side) {
     mark(side ? 'L' : 'R');
 }
 signed char key(id self,const char *sel,const unsigned char *e) {
+    unsigned type=*(const unsigned *)(e+8);
+    if (type!=10) {
+        require(type==1 || type==6 || type==2);
+        mark(type==1 ? 'D' : type==6 ? 'G' : 'U'); return 1;
+    }
     unsigned k=*(const unsigned short *)(e+0x38);
     id bar=(id)self[5];
     if (k=='t') {

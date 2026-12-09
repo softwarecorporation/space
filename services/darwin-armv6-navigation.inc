@@ -30,10 +30,9 @@ static struct box button(struct box b,int side,int n) {
     return (struct box){side ? b.x+6 : b.x+b.w-w-6,b.y+(b.h-24)/2,w,24};
 }
 static int length(const char *s) { int n=0; while (s[n]) ++n; return n; }
-struct pick { int x2,y2,scale,button; id bar; };
+struct pick { float x,y; int button; id bar; };
 static int inside(struct box b,const struct pick *p) {
-    return p->x2>=b.x*p->scale && p->x2<(b.x+b.w)*p->scale &&
-           p->y2>=b.y*p->scale && p->y2<(b.y+b.h)*p->scale;
+    return p->x>=b.x && p->x<b.x+b.w && p->y>=b.y && p->y<b.y+b.h;
 }
 static void visit(id obj,struct box parent,struct pick *p) {
     struct box b=box(obj);
@@ -155,23 +154,32 @@ LIST(nav_methods,7,{"showButtonsWithLeftTitle:rightTitle:leftBack:","v20@0:4@8@1
     {"setBarStyle:","v12@0:4i8",(imp)style},METHOD("enableAnimation","v",enable),METHOD("disableAnimation","v",disable),METHOD("isAnimationEnabled","c",enabled));
 static const struct cls nav_meta={&foundation_meta,&view_meta,"UINavigationBar",0,0x4002,48};
 const struct cls uikit_navbar={&nav_meta,&uikit_view,"UINavigationBar",0,0x4001,sizeof(struct navbar),0,&nav_methods};
-static int pointer_event(id win,unsigned op,unsigned long long payload) {
-    if (op==0 || op==2) { ui_state.x=payload>>32; ui_state.y=(unsigned)payload; }
-    else if (op==1) { ui_state.x=-1; }
-    if (op!=3 && !ui_state.pressed) return 1;
-    id root=content(win,0); if (!root || win!=ui_state.visible || win!=ui_state.key) return 0;
-    struct pick p={2*ui_state.x,2*ui_state.y,uikit_raster(win,0,0,0),-1,0};
-    visit(root,viewport(win),&p);
+static int navigation_event(id win,const struct focused_turn *t,int *captured) {
+    if (t->type==focus_leave) {
+        *captured=0;
+        if (ui_state.pressed) { ui_state.pressed=0; repaint(win); }
+        return 1; /* no synthetic up */
+    }
+    if (t->type!=focus_down && !*captured) return 0;
+    if (win!=ui_state.visible || win!=ui_state.key) __builtin_trap();
+    struct pick p={t->point[0],t->point[1],-1,0};
+    id root=content(win,0);
+    if (root) visit(root,viewport(win),&p);
+    if (t->type==focus_down) {
+        *captured=p.bar!=0;
+        if (!*captured) return 0;
+    }
+    /* The bar owns the whole contact, even after a drag cancels the click.
+     * No caller should observe a borrowed event during redraw or delegation. */
+    uikit_end_event();
     id pressed=ui_state.pressed; int side=ui_state.button;
     int same=pressed && pressed==p.bar && side==p.button;
-    if (op==3 && payload==(1ull<<32|1)) {
-        if (!p.bar) return 0; /* no general board/responder touch routing */
+    if (t->type==focus_down) {
         ui_state.pressed=p.button>=0 ? p.bar : 0; ui_state.button=p.button;
-    }
-    else if (op==3 && payload!=1) return 0;
-    else if (op==3 || !same) ui_state.pressed=0;
+    } else if (!same || t->type==focus_up) ui_state.pressed=0;
+    if (t->type==focus_up) *captured=0;
     if (ui_state.pressed!=pressed) repaint(win);
-    if (op==3 && payload==1 && same && !ignores((struct application *)ui_state.app,0)) {
+    if (t->type==focus_up && same && !ignores((struct application *)ui_state.app,0)) {
         id receiver=((struct navbar *)pressed)->delegate;
         const char *action="navigationBar:buttonClicked:";
         if (receiver && objc_msgSend(receiver,"respondsToSelector:",action)) {
