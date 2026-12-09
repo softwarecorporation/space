@@ -1889,9 +1889,11 @@ for mode in selected omitted not-selected missing-key wrong-type truncated; do
     truncated) framework_id=nil;;
   esac
   cmd="darwinrun renamed ids $main_id $framework_id"
-  run_linked "bundle-identifier-$mode" "$id_app" "$cmd\n$cmd\n" \
+  info="darwinrun renamed info $mode"
+  run_linked "bundle-identifier-$mode" "$id_app" "$cmd\n$info\n$cmd\n$info\n" \
     "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "${selection[@]}"
-  ok=("space> $cmd" 'scoped bundle identifiers: PASS' 'darwin: process exit 0')
+  ok=("space> $cmd" 'scoped bundle identifiers: PASS' 'darwin: process exit 0'
+      "space> $info" 'scoped typed Info.plist values: PASS' 'darwin: process exit 0')
   sed -n '/^space> darwinrun renamed /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${ok[@]}" "${ok[@]}" 'space> halt')
 done
 

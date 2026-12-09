@@ -264,13 +264,13 @@ static const struct nib_codec *nib_codec(void)
 #include "darwin-bundle-manifest.h"
 struct nib_names { char *name; unsigned principal, nib; };
 
-static int nib_field(void *ctx, struct text_span key, struct text_span v)
+static int nib_field(void *ctx, struct text_span key, enum manifest_type type, struct text_span v)
 {
     struct nib_names *names = ctx;
     if (text_equal(key, "NSPrincipalClass"))
-        return !names->principal++ && text_equal(v, "NSApplication");
+        return !names->principal++ && type == manifest_string && text_equal(v, "NSApplication");
     if (!text_equal(key, "NSMainNibFile")) return 1;
-    if (names->nib++ || !v.n || v.n > 251) return 0;
+    if (names->nib++ || type != manifest_string || !v.n || v.n > 251) return 0;
     for (unsigned i = 0; i < v.n; ++i) {
         unsigned char c = v.p[i];
         if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||

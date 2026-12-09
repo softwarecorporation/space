@@ -5,11 +5,11 @@
 #include "darwin-random.h"
 #include "darwin-bundle-manifest.h"
 
-static int identifier_field(void *ctx, struct text_span key, struct text_span v)
+static int identifier_field(void *ctx, struct text_span key, enum manifest_type type, struct text_span v)
 {
     if (!text_equal(key, "CFBundleIdentifier")) return 1;
     struct text_span *id = ctx;
-    if (id->p || !v.n || v.n > 255) return 0;
+    if (id->p || type != manifest_string || !v.n || v.n > 255) return 0;
     for (unsigned i=0; i<v.n; ++i) {
         unsigned c=v.p[i];
         if (!((c>='a' && c<='z') || (c>='A' && c<='Z') || (c>='0' && c<='9') || c=='.' || c=='-')) return 0;
@@ -20,9 +20,9 @@ static int identifier_field(void *ctx, struct text_span key, struct text_span v)
 
 static uint8_t *data_alloc(size_t length);
 
-/* Read only the exact VFS path for the selected image, never its host files.
- * On success the caller owns the NUL-terminated libSystem allocation. */
-char *manifest_identifier(const char *exe, int main)
+/* Read only the exact VFS path for the selected image, never its host files. */
+enum { manifest_buffer_size = 4097 };
+static unsigned read_manifest(const char *exe, int main, unsigned char bytes[manifest_buffer_size])
 {
     if (!(*(const uint32_t *)0x4ffffff8 & 1) || *exe!='/') return 0;
     unsigned end=0, slash=0;
@@ -44,16 +44,22 @@ char *manifest_identifier(const char *exe, int main)
     if (!open_file || !read_file || !close_file) return 0;
     int fd=open_file(path,0);
     if (fd<0) return 0;
-    unsigned char bytes[4097];
     unsigned n=0;
-    while (n<sizeof bytes) {
-        intptr_t got=read_file(fd,bytes+n,sizeof bytes-n);
+    while (n<manifest_buffer_size) {
+        intptr_t got=read_file(fd,bytes+n,manifest_buffer_size-n);
         if (!got) break;
-        if (got<0 || (size_t)got>sizeof bytes-n) { n=sizeof bytes; break; }
+        if (got<0 || (size_t)got>manifest_buffer_size-n) { n=manifest_buffer_size; break; }
         n+=(unsigned)got;
     }
+    return close_file(fd) || n==manifest_buffer_size ? 0 : n;
+}
+
+char *manifest_identifier(const char *exe, int main)
+{
+    unsigned char bytes[manifest_buffer_size];
+    unsigned n=read_manifest(exe,main,bytes);
     struct text_span id={0};
-    if (close_file(fd) || n==sizeof bytes || !manifest_fields((struct text_span){bytes,n},identifier_field,&id) || !id.n) return NULL;
+    if (!manifest_fields((struct text_span){bytes,n},identifier_field,&id) || !id.n) return NULL;
     char *out=(char *)data_alloc(id.n+1);
     if (!out) return NULL;
     for (unsigned i=0; i<id.n; ++i) out[i]=(char)id.p[i];
@@ -1109,15 +1115,81 @@ static void defer_objc_return(const void *owned)
     objc_send(defer(owned), "release");
 }
 
+static int has_deferred_returns(void)
+{
+    return (*(const uint32_t *)0x4ffffff8 & (1u << 3)) &&
+           (*(const uint32_t *)0x50003ffc & (1u << 14)) &&
+           *(const uint32_t *)0x50003fc8 == UINT32_C(0x31565250); /* PRV1 */
+}
+
+struct selected_field {
+    struct text_span key, value;
+    enum manifest_type type;
+    int found;
+};
+
+static int select_field(void *ctx, struct text_span key, enum manifest_type type, struct text_span v)
+{
+    struct selected_field *f = ctx;
+    if (key.n != f->key.n) return 1;
+    for (unsigned i=0; i<key.n; ++i) if (key.p[i]!=f->key.p[i]) return 1;
+    if (f->found) return 0;
+    f->found=1; f->type=type; f->value=v;
+    return 1;
+}
+
+static const void *field_object(struct selected_field f)
+{
+    if (f.type == manifest_true) return bool_true;
+    if (f.type == manifest_false) return bool_false;
+    if (f.type == manifest_string)
+        return f.value.n <= max_url_bytes ? ascii_text(f.value.p, f.value.n) : NULL;
+
+    /* NSArray retains each string. Release our temporary owners even if a
+     * later element exceeds the count, string or guest allocation bound. */
+    const void *items[32], *array=NULL;
+    unsigned count=0;
+    struct text_span item;
+    while (take_tag(&f.value,"<string>")) {
+        if (count==32 || !xml_text(&f.value,"</string>",&item) || item.n>max_url_bytes ||
+            !(items[count]=ascii_text(item.p,item.n))) goto done;
+        ++count;
+    }
+    if (!f.value.n) array=objc_send(FOUNDATION("_OBJC_CLASS_$_NSArray"),"arrayWithObjects:count:",items,(size_t)count);
+done:
+    while (count) release(items[--count]);
+    return array;
+}
+
+const void *manifest_lookup(const char *exe, int main, const void *key)
+{
+    if (!has_deferred_returns() || !(*(const uint32_t *)0x50003ffc & 256) ||
+        !(*(const uint32_t *)0x4ffffff8 & (1u<<2))) literal_unsupported();
+    const char *objc=(const char *)0x50003000;
+    const void *(*isa)(const void *)=provider_lookup(objc,"_object_getClass",sizeof "_object_getClass");
+    const void *(*parent)(const void *)=provider_lookup(objc,"_class_getSuperclass",sizeof "_class_getSuperclass");
+    const void *string=FOUNDATION("_OBJC_CLASS_$_NSString");
+    if (!isa || !parent || !string) literal_unsupported();
+    const void *cls=isa(key);
+    for (unsigned i=0; cls && cls!=string && i<64; ++i) cls=parent(cls);
+    if (cls!=string) return NULL;
+    size_t n=(size_t)objc_send(key,"lengthOfBytesUsingEncoding:",4UL);
+    if (n>=manifest_buffer_size) return NULL;
+    struct selected_field f={.key={objc_send(key,"UTF8String"),(unsigned)n}};
+    if (!f.key.p) return NULL;
+    unsigned char bytes[manifest_buffer_size];
+    unsigned size=read_manifest(exe,main,bytes);
+    const void *v=manifest_fields((struct text_span){bytes,size},select_field,&f) && f.found ? field_object(f) : NULL;
+    defer_objc_return(v==bool_true || v==bool_false ? NULL : v);
+    return v;
+}
+
 const void *defaults_get(const void *self, const void *sel, const struct literal *key)
 {
     (void)self; (void)sel;
     const void *value = prefs_copy(key, &current_app_string);
     const void *owned = value == bool_true || value == bool_false ? NULL : value;
-    const char *objc = (const char *)0x50003000;
-    if ((*(const uint32_t *)0x4ffffff8 & (1u << 3)) &&
-        (*(const uint32_t *)(objc + 4092) & (1u << 14)) &&
-        *(const uint32_t *)(objc + 0xfc8) == UINT32_C(0x31565250)) { /* PRV1 */
+    if (has_deferred_returns()) {
         defer_objc_return(owned);
     } else if (owned) release(owned); /* Old single-context provider: return the store's borrow. */
     return value;

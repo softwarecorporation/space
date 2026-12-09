@@ -26,5 +26,13 @@ On macOS 27.2 the same x86_64 client returned `org.example.host` and
 `Markers` and `Resources` symlinks in the staged framework. Space reads the
 explicitly selected physical version and does not need those links.
 
+The `info CASE` mode queries both selected manifests using a dynamically
+constructed key. It checks that the two bundles return different values,
+including strings, Booleans and ordered string arrays. Its controls cover
+missing keys, duplicate keys, truncated input, a non-string key, an embedded
+NUL and values outside the reader's bounds. A retained string and array must
+survive their producing autorelease pool. Repeated lookups run past the CF
+slot count to check that the pool releases temporary owners.
+
 To rebuild and compare the executable, run `bash fixtures/darwin-class-bundle/rebuild.sh
 /path/to/MacOSX10.12.sdk output-directory` with Clang and LLD 19.

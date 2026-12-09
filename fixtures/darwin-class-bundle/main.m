@@ -1,5 +1,7 @@
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSString.h>
+#import <Foundation/NSArray.h>
+#import <CoreFoundation/CFNumber.h>
 #import <objc/runtime.h>
 #include <stdio.h>
 #include <string.h>
@@ -20,6 +22,41 @@ int main(int argc, char **argv) {
     Class marker = objc_getClass("FrameworkMarker"), child = objc_getClass("FrameworkChild");
     if (!app || !appChild || !marker || !child) return 1;
     NSBundle *main = [NSBundle mainBundle];
+    if (argc == 3 && !strcmp(argv[1], "info")) {
+        NSBundle *fw = [NSBundle bundleForClass:child];
+        NSString *key = [NSString stringWithUTF8String:"SUDefaultsDomain"];
+        if (!key || !fw || fw == main) return 12;
+        if (!strcmp(argv[2], "not-selected")) {
+            if ([main objectForInfoDictionaryKey:key]) return 13;
+        } else {
+            NSString *saved; NSArray *list;
+            @autoreleasepool {
+                saved = [[main objectForInfoDictionaryKey:key] retain];
+                list = [[main objectForInfoDictionaryKey:@"Items"] retain];
+                if ([main objectForInfoDictionaryKey:@"Enabled"] != (id)kCFBooleanTrue ||
+                    !matches([main objectForInfoDictionaryKey:@"Empty"], "") ||
+                    [main objectForInfoDictionaryKey:@"PluginOnly"] ||
+                    [main objectForInfoDictionaryKey:(id)kCFBooleanFalse] ||
+                    [main objectForInfoDictionaryKey:@"Oversized"] ||
+                    [main objectForInfoDictionaryKey:@"TooMany"] ||
+                    [main objectForInfoDictionaryKey:@"SUDefaultsDomain\0ignored"]) return 14;
+            }
+            if (!matches(saved, "actual.main.domain") || [list count] != 2 ||
+                !matches([list objectAtIndex:0], "first") || !matches([list objectAtIndex:1], "second")) return 15;
+            [list release]; [saved release];
+            for (unsigned i=0; i<128; ++i) @autoreleasepool {
+                if (!matches([main objectForInfoDictionaryKey:key], "actual.main.domain")) return 16;
+            }
+        }
+        int unreadable = !strcmp(argv[2], "omitted") || !strcmp(argv[2], "truncated");
+        if (!matches([fw objectForInfoDictionaryKey:key], unreadable ? "nil" : "actual.plugin.domain") ||
+            [fw objectForInfoDictionaryKey:@"Items"] ||
+            [fw objectForInfoDictionaryKey:@"Enabled"] != (unreadable ? nil : (id)kCFBooleanFalse)) return 17;
+        if (!strcmp(argv[2], "wrong-type") &&
+            ([main objectForInfoDictionaryKey:@"CFBundleIdentifier"] != (id)kCFBooleanTrue ||
+             [fw objectForInfoDictionaryKey:@"CFBundleIdentifier"])) return 18;
+        return puts("scoped typed Info.plist values: PASS") < 0;
+    }
     if (argc == 4 && !strcmp(argv[1], "ids")) {
         NSBundle *fw = [NSBundle bundleForClass:child];
         if (!main || !fw || fw == main) return 9;

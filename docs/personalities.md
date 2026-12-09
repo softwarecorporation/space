@@ -1661,7 +1661,11 @@ return (`0x51028ab1` and `0x51028b1c`). Sparkle's `SUHost` reads the main
 bundle identifier from its selected `Contents/Info.plist`. The signed release
 receives `com.divisiblebyzero.Spectacle` at `0x51018817`, then asks the same
 bundle for `SUDefaultsDomain` via `objectForInfoDictionaryKey:` at `0x510188a8`.
-The latter call exits 127 before presenting the accessibility dialog.
+That key is absent, and the call returns nil at `0x510188ab`, as on macOS.
+Sparkle sends `setDefaultsDomain:` with the identifier at `0x51018935`.
+The setter reaches libobjc's copy-property helper, which refuses this string's
+retain implementation before calling `copyWithZone:`. The guest exits 127
+before presenting the accessibility dialog.
 
 Foundation selects the manifest by the receiver's executable path, independently
 of its signing identity. CoreFoundation reads it through guest file descriptors.
@@ -1670,6 +1674,13 @@ For `bundleIdentifier`, the reader accepts at most 4096 bytes of the startup
 reader's flat ASCII XML dictionary profile and one nonempty `CFBundleIdentifier`
 string of up to 255 ASCII letters, digits, hyphens or periods. Missing, malformed
 and unsupported manifests yield nil.
+
+Keyed lookup validates the entire selected manifest and returns a Boolean, an
+immutable ASCII string of up to 1023 bytes, or an array of up to 32 such strings.
+It compares the key's bytes and length. An absent or duplicate queried key
+returns nil, as does an unsupported value. The returned value follows the
+guest's existing deferred-return ownership rules. There is no localized
+override, binary plist parser, or fallback from a framework to the main bundle.
 
 [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
 is a dynamically linked ARMv6 executable. With the packaged ARM1176 translator,

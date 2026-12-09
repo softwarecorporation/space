@@ -795,6 +795,9 @@ dq darwin_nib_window, darwin_nib_main_plan
 extern manifest_identifier
 db 'BNDLID01'
 dq manifest_identifier
+extern manifest_lookup
+db 'BNDLKV01'
+dq manifest_lookup
 
 section .rodata
 align 8, db 0

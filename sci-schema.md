@@ -863,6 +863,12 @@ verification flag alone never makes it readable. Verified packaging, when
 requested, reads it from the same macOS-verified snapshot and selected
 framework version; no new signature or provenance field is introduced.
 
+In the paired guest providers, CoreFoundation exposes the identifier reader
+at `0x1020` after `BNDLID01` and the keyed lookup at `0x1030` after `BNDLKV01`
+(offsets from the CoreFoundation base). Foundation checks each tag before
+calling its reader. An identifier-only provider cannot serve a keyed lookup.
+Both readers open the selected manifest through the guest file namespace.
+
 The record contains 1–64 consecutive entries. The ordinary boot-record limit
 of 2 MiB covers all headers, paths and payloads together, with no inter-entry
 or trailing padding. Each entry starts with `SPBFILE1` (8

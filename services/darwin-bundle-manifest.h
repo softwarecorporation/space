@@ -36,7 +36,8 @@ static int xml_text(struct text_span *s, const char *end, struct text_span *out)
     return take_tag(s, end);
 }
 
-typedef int (*manifest_field)(void *, struct text_span, struct text_span);
+enum manifest_type { manifest_string, manifest_array, manifest_true, manifest_false };
+typedef int (*manifest_field)(void *, struct text_span, enum manifest_type, struct text_span);
 static int manifest_fields(struct text_span s, manifest_field visit, void *ctx)
 {
     take_tag(&s, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
@@ -44,15 +45,22 @@ static int manifest_fields(struct text_span s, manifest_field visit, void *ctx)
     if (!take_tag(&s, "<plist version=\"1.0\">") || !take_tag(&s, "<dict>")) return 0;
     while (take_tag(&s, "<key>")) {
         struct text_span key, v = {0};
+        enum manifest_type type;
         if (!xml_text(&s, "</key>", &key)) return 0;
         if (take_tag(&s, "<string>")) {
+            type = manifest_string;
             if (!xml_text(&s, "</string>", &v)) return 0;
         } else if (take_tag(&s, "<array>")) {
+            type = manifest_array;
+            v = s;
             struct text_span ignored;
             while (take_tag(&s, "<string>")) if (!xml_text(&s, "</string>", &ignored)) return 0;
+            v.n -= s.n;
             if (!take_tag(&s, "</array>")) return 0;
-        } else if (!take_tag(&s, "<true/>") && !take_tag(&s, "<false/>")) return 0;
-        if (!visit(ctx, key, v)) return 0;
+        } else if (take_tag(&s, "<true/>")) type = manifest_true;
+        else if (take_tag(&s, "<false/>")) type = manifest_false;
+        else return 0;
+        if (!visit(ctx, key, type, v)) return 0;
     }
     return take_tag(&s, "</dict>") && take_tag(&s, "</plist>") && take_tag(&s, "") && !s.n;
 }

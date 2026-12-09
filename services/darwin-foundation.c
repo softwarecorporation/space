@@ -1368,16 +1368,31 @@ static const void *publish_string(struct name_string *cached,char *bytes)
     return cached;
 }
 
-const void *bundle_identifier(const void *bundle)
+/* Both selectors use the same validated receiver and provider. A NULL
+ * internal key selects the dedicated, launch-owned identifier cache. */
+static const void *bundle_field(const void *bundle, const void *key)
 {
     const struct name_string *exe=executable_path(bundle);
     if (!exe) return NULL;
     if (!(*(const uint32_t *)0x4ffffff8 & (1u<<7)) || *(const uint32_t *)0x500d0ffc!=UINT32_C(0x32524643) ||
         *(const uint32_t *)0x500d0ff8<=4096 || *(const uint64_t *)0x500d1018!=UINT64_C(0x313044494c444e42)) foundation_unsupported();
+    int main=bundle==main_bundle();
+    if (key) {
+        if (*(const uint64_t *)0x500d1028!=UINT64_C(0x3130564b4c444e42)) foundation_unsupported();
+        const void *(*field)(const char *,int,const void *)=*(const void *(**)(const char *,int,const void *))0x500d1030;
+        return field(exe->bytes,main,key);
+    }
     struct name_string *cached=slot_owned(&launch_slot(bundle,NULL)->main.object,string_class,NULL);
     if (__atomic_load_n(&cached->bytes,__ATOMIC_ACQUIRE)) return cached;
     char *(*field)(const char *,int)=*(char *(**)(const char *,int))0x500d1020;
-    return publish_string(cached,field(exe->bytes,bundle==main_bundle()));
+    return publish_string(cached,field(exe->bytes,main));
+}
+
+const void *bundle_identifier(const void *bundle) { return bundle_field(bundle,NULL); }
+const void *bundle_lookup(const void *bundle, const void *sel, const void *key)
+{
+    (void)sel;
+    return key ? bundle_field(bundle,key) : NULL;
 }
 
 const void *framework_executable_path(const void *bundle)
