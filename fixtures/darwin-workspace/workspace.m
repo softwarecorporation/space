@@ -2,6 +2,7 @@
 #import <Foundation/NSNotification.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSURL.h>
+#include <objc/runtime.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -24,21 +25,38 @@ static NSWorkspace *workspace;
 }
 @end
 
+static NSNotificationCenter *firstCenter;
+static unsigned constructions;
+
+static id newCenter(id cls, SEL cmd) {
+    (void)cmd;
+    if (++constructions == 1) {
+        firstCenter = workspace.notificationCenter;
+        [firstCenter addObserver:observer selector:@selector(receive:) name:@"SpaceWorkspaceProbe" object:workspace];
+    }
+    return [[cls alloc] init];
+}
+
 int main(int argc, char **argv) {
     if (argc != 2) return 64;
     int open = !strcmp(argv[1], "open");
-    if (!open && strcmp(argv[1], "check")) return 64;
+    int reenter = !strcmp(argv[1], "reenter");
+    if (!open && !reenter && strcmp(argv[1], "check")) return 64;
 
     workspace = [NSWorkspace sharedWorkspace];
     if (!workspace || workspace != [NSWorkspace sharedWorkspace]) return 1;
+    observer = [WorkspaceObserver new];
+    if (!observer) return 3;
+    if (reenter && !class_addMethod(object_getClass([NSNotificationCenter class]), @selector(new),
+                                    (IMP)newCenter, "@16@0:8")) return 11;
     NSNotificationCenter *center = [workspace notificationCenter];
     NSNotificationCenter *other = [NSNotificationCenter defaultCenter];
     if (!center || center != [workspace notificationCenter] || !other || center == other) return 2;
 
     NSString *name = @"SpaceWorkspaceProbe";
-    observer = [WorkspaceObserver new];
-    if (!observer) return 3;
-    [center addObserver:observer selector:@selector(receive:) name:name object:workspace];
+    if (reenter) {
+        if (firstCenter != center || constructions != 2) return 12;
+    } else [center addObserver:observer selector:@selector(receive:) name:name object:workspace];
     [other postNotificationName:name object:workspace];
     if (deliveries != 0) return 4;
     [center postNotificationName:name object:workspace];

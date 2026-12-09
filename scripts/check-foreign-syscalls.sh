@@ -1426,12 +1426,13 @@ sed -n '/^space> darwinrun window check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s
 echo 'PASS: nil-window and lazy nib controllers preserve independent state; forcing the missing nib stops only that launch'
 
 run_linked workspace "$SPACE_DIR/fixtures/darwin-workspace/workspace.macho" \
-  'darwinrun workspace check\ndarwinrun workspace open\ndarwinrun workspace check\n' \
+  'darwinrun workspace check\ndarwinrun workspace open\ndarwinrun workspace reenter\ndarwinrun workspace check\n' \
   "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
 workspace_ok=('space> darwinrun workspace check' 'NSWorkspace: PASS' 'darwin: process exit 0')
 sed -n '/^space> darwinrun workspace check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   "${workspace_ok[@]}" 'space> darwinrun workspace open' 'NSWorkspace: sending openURL:' \
-  'darwin: process exit 127' "${workspace_ok[@]}" 'space> halt' '  halting on request')
+  'darwin: process exit 127' 'space> darwinrun workspace reenter' 'NSWorkspace: PASS' 'darwin: process exit 0' \
+  "${workspace_ok[@]}" 'space> halt' '  halting on request')
 echo 'PASS: only the workspace center delivers to its registered observer; openURL: refused, then check succeeds again'
 
 run_linked workspace-no-slots "$SPACE_DIR/fixtures/darwin-workspace/workspace.macho" 'darwinrun workspace check\n' \

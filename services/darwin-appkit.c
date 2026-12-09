@@ -93,16 +93,20 @@ struct darwin_launch_slot *workspace_shared(const void *cls)
 const void *workspace_center(struct darwin_launch_slot *workspace)
 {
     if (workspace != workspace_shared(workspace_class)) appkit_unsupported();
-    if (!workspace->value) {
-        if (!(*(const uint32_t *)0x4ffffff8 & (1 << 2)) || !(*(const uint32_t *)0x50003ffc & 128)) appkit_unsupported();
-        static const char symbol[] = "_OBJC_CLASS_$_NSNotificationCenter";
-        const void *cls = provider_lookup((const char *)0x50002000, symbol, sizeof symbol);
-        if (!cls) appkit_unsupported();
-        /* The workspace owns a center, not observers in Foundation's default center. */
-        workspace->value = appkit_send(cls, "new");
-        if (!workspace->value) appkit_unsupported();
-    }
-    return workspace->value;
+    const void *center = __atomic_load_n(&workspace->value, __ATOMIC_ACQUIRE);
+    if (center) return center;
+    if (!(*(const uint32_t *)0x4ffffff8 & (1 << 2)) || !(*(const uint32_t *)0x50003ffc & 128)) appkit_unsupported();
+    static const char symbol[] = "_OBJC_CLASS_$_NSNotificationCenter";
+    const void *cls = provider_lookup((const char *)0x50002000, symbol, sizeof symbol);
+    if (!cls) appkit_unsupported();
+    /* +new can reenter. Keep the first published center and its observers. */
+    const void *candidate = appkit_send(cls, "new");
+    if (candidate && __atomic_compare_exchange_n(&workspace->value, &center, candidate, 0,
+                                                 __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return candidate;
+    if (candidate) appkit_send(candidate, "release");
+    else center = __atomic_load_n(&workspace->value, __ATOMIC_ACQUIRE);
+    if (!center) appkit_unsupported();
+    return center;
 }
 
 /* Detached NSWindowController: no window service or nib unarchiver. The

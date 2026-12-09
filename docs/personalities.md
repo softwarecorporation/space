@@ -863,7 +863,11 @@ attach the controller to a live `NSWindow` either.
 Lookup 97 resolves `NSWorkspace` at AppKit ordinal 1. Sparkle's
 `sharedWorkspace` and `notificationCenter` selectors use a guest workspace
 with its own Foundation notification center, distinct from the default
-center. Both live within one activation. The [SDK client](../fixtures/darwin-workspace/)
+center. Both live within one activation. If constructing the center calls
+back into `notificationCenter`, all callers get the first published center,
+including observers registered during construction. AppKit releases the
+unused center without holding the object allocator lock. This does not
+change which framework combinations can start a worker. The [SDK client](../fixtures/darwin-workspace/)
 receives one callback when it posts to the workspace center, none from the
 default center, and none after removing the observer, on Space and macOS
 27.2. No host events are relayed. Workspace `openURL:` is refused before
