@@ -80,44 +80,25 @@ fn domain-enter-user(entry: Int, arg: Int, domain: Int) -> Int {
   // Exit stub sits at 0x40006000 so the user stack can grow down through
   // 0x40002000 and 0x40001000 (compiled frames are ~0x840 bytes each).
   let stub = frame-alloc()
-  store8(stub + 0, 0x48)
-  store8(stub + 1, 0x89)
-  store8(stub + 2, 0xC7)
-  store8(stub + 3, 0x48)
-  store8(stub + 4, 0xC7)
-  store8(stub + 5, 0xC0)
-  store8(stub + 6, 0x02)
-  store8(stub + 7, 0x00)
-  store8(stub + 8, 0x00)
-  store8(stub + 9, 0x00)
-  store8(stub + 10, 0xCD)
-  store8(stub + 11, 0x80)
+  // mov rdi,rax; mov rax,2; int 0x80
+  store64(stub, 0x0002c0c748c78948)
+  store32(stub + 8, 0x80cd0000)
   domain-map-user-code(domain, 0x40006000, stub)
   // User stack: contiguous 4 KiB pages at 0x4F000000..0x4F004000 with one
   // spill page above (compiled entries spill parameters at [rbp+0x10] and
   // up). Compiled frames are ~0x840 bytes each; 4 frames need ~0x2200 bytes.
   // The stack lives apart from the image/stub/cap-info pages so no mapping
   // ever collides.
-  let stack-phys = frame-alloc()
-  domain-map-user-data(domain, 0x4F000000, stack-phys)
-  let stack-p1 = frame-alloc()
-  domain-map-user-data(domain, 0x4F001000, stack-p1)
-  let stack-p2 = frame-alloc()
-  domain-map-user-data(domain, 0x4F002000, stack-p2)
-  let stack-top-page = frame-alloc()
-  domain-map-user-data(domain, 0x4F003000, stack-top-page)
-  let spill-phys = frame-alloc()
-  domain-map-user-data(domain, 0x4F004000, spill-phys)
-  store64(stack-top-page + 4088, 0x40006000)
+  for i in 0..5 {
+    let page = frame-alloc()
+    if i == 3 { store64(page + 4088, 0x40006000) }
+    domain-map-user-data(domain, 0x4F000000 + i * 4096, page)
+  }
   let user-arg = arg
   if arg != 0 {
     if arg < 0x40000000 || arg >= 0x40010000 {
       let info = frame-alloc()
-      let n = 0
-      while n < 64 {
-        store8(info + n, load8(arg + n))
-        n = n + 1
-      }
+      memcpy(info, arg, 64)
       domain-map-user-data(domain, 0x40005000, info)
       user-arg = 0x40005000
     }
@@ -138,19 +119,13 @@ fn domain-enter-user(entry: Int, arg: Int, domain: Int) -> Int {
 fn create-shared-domain-pml4() -> Int {
   let dst-pml4 = frame-alloc()
   let dst-pdpt = frame-alloc()
-  cpu-mem-fill64(dst-pml4, 0, 512)
-  cpu-mem-fill64(dst-pdpt, 0, 512)
   let src-pml4 = load64(domain-table)
   let src-pdpt = load64(src-pml4) & -4096
   let j = 0
   while j < 4 {
     let src-pd = load64(src-pdpt + j * 8) & -4096
     let dst-pd = frame-alloc()
-    let k = 0
-    while k < 512 {
-      store64(dst-pd + k * 8, load64(src-pd + k * 8))
-      k = k + 1
-    }
+    cpu-mem-copy64(dst-pd, src-pd, 512)
     store64(dst-pdpt + j * 8, dst-pd | 3)
     j = j + 1
   }
@@ -162,9 +137,6 @@ fn create-user-domain-pml4() -> Int {
   let dst-pml4 = frame-alloc()
   let dst-pdpt = frame-alloc()
   let dst-pd = frame-alloc()
-  cpu-mem-fill64(dst-pml4, 0, 512)
-  cpu-mem-fill64(dst-pdpt, 0, 512)
-  cpu-mem-fill64(dst-pd, 0, 512)
   store64(dst-pml4, dst-pdpt | 7)
   store64(dst-pdpt, dst-pd | 7)
   // Empty PDs for 0–1 GiB and 1–2 GiB. Timer/syscall/exception stubs
@@ -173,7 +145,6 @@ fn create-user-domain-pml4() -> Int {
   // Empty PD for the 1–2 GiB window so domain-map can install 4 KiB PTEs
   // for SCI images at 0x40000000 without cloning the rest of RAM.
   let pd1g = frame-alloc()
-  cpu-mem-fill64(pd1g, 0, 512)
   store64(dst-pdpt + 8, pd1g | 7)
   return dst-pml4
 }
@@ -228,13 +199,24 @@ var domain-syscall-args: Int = 0
 const DOMAIN-FX = 48         // kernel, main, then worker (512 bytes each)
 const DOMAIN-FRAMES = 1584   // two 160-byte GPR + CPL3 IRET frames
 const DOMAIN-CONTEXT = 1904 // current index, runnable, wake token, started
+const DOMAIN-MAIN-TEXT = 1936 // count followed by kernel PTE addresses
+const DOMAIN-MAIN-TEXT-LIMIT = 32
 
 fn domain-user-context() -> Int { return load64(domain-syscall-args + DOMAIN-CONTEXT) }
 
-fn domain-wake-user(entry: Int, sp: Int) -> Int {
+fn domain-wake-user(entry: Int, sp: Int, main-text: Int, count: Int) -> Int {
   let args = domain-syscall-args
   let state = args + DOMAIN-CONTEXT
   if load64(state + 24) == 0 {
+    if count < 0 || count > DOMAIN-MAIN-TEXT-LIMIT { return -22 }
+    for i in 0..count {
+      let va = load64(main-text + i * 8)
+      // Only change the NX bit on an existing private 4 KiB user RX mapping.
+      if (va & 4095) != 0 || (domain-page-flags(domain-current, va) & (PAGE-NX | 0x187)) != 5 { return -22 }
+      let pte = pt-ensure-pte(load64(domain-table + domain-current * 24), va)
+      store64(args + DOMAIN-MAIN-TEXT + 8 + i * 8, pte)
+    }
+    store64(args + DOMAIN-MAIN-TEXT, count)
     let frame = args + DOMAIN-FRAMES + 160
     store64(frame + 120, entry)
     store64(frame + 128, 0x1b)
@@ -258,6 +240,16 @@ fn domain-park-user() -> Int {
   return 0
 }
 
+// Only one context executes in this tree at a time. The trampoline reloads
+// its CR3 after selection, before returning to user mode. No global PTEs.
+fn domain-select-text(args: Int, worker: Int) -> Void {
+  for i in 0..load64(args + DOMAIN-MAIN-TEXT) {
+    let pte = load64(args + DOMAIN-MAIN-TEXT + 8 + i * 8)
+    if worker != 0 { store64(pte, load64(pte) | PAGE-NX) }
+    else { store64(pte, load64(pte) & ~PAGE-NX) }
+  }
+}
+
 // Called with interrupts masked after the CPU gate saved guest SIMD state.
 // Both contexts use the same page table and capabilities. Main stays runnable.
 fn domain-select-user(frame: Int, tick: Int) -> Int {
@@ -269,6 +261,7 @@ fn domain-select-user(frame: Int, tick: Int) -> Int {
   if next == current { return frame }
   memcpy(args + DOMAIN-FRAMES + current * 160, frame, 160)
   store64(state, next)
+  domain-select-text(args, next)
   store64(args + 40, args + DOMAIN-FX + 512 + next * 512)
   return args + DOMAIN-FRAMES + next * 160
 }
@@ -276,9 +269,9 @@ fn domain-select-user(frame: Int, tick: Int) -> Int {
 fn domain-enter-syscall-user(domain: Int, entry: Int, arg: Int, sp: Int, handler: Int) -> Int {
   let enter = load64(0x4150)
   if domain <= 0 || domain >= domain-count || domain-current != 0 || enter == 0 { return -1 }
-  if domain-syscall-args == 0 { domain-syscall-args = (alloc(DOMAIN-CONTEXT + 32 + 15) + 15) & -16 }
+  if domain-syscall-args == 0 { domain-syscall-args = (alloc(DOMAIN-MAIN-TEXT + 8 + 8 * DOMAIN-MAIN-TEXT-LIMIT + 15) + 15) & -16 }
   let args = domain-syscall-args
-  cpu-mem-fill64(args, 0, (DOMAIN-CONTEXT + 32) / 8)
+  cpu-mem-fill64(args, 0, DOMAIN-MAIN-TEXT / 8 + 1)
   store64(args + 40, args + DOMAIN-FX + 512)
   store64(0x4160, domain-select-user)
   store64(args, entry)
@@ -290,17 +283,19 @@ fn domain-enter-syscall-user(domain: Int, entry: Int, arg: Int, sp: Int, handler
   domain-current = domain
   current-cap = load64(domain-table + domain * 24 + 16)
   let result = invoke1(enter, args)
+  if domain-user-context() != 0 { domain-select-text(args, 0) }
   domain-current = 0
   current-cap = saved-cap
   return result
 }
 
-fn domain-create() -> Int {
+fn domain-create-tree(user: Bool) -> Int {
   if domain-count >= MAX-DOMAINS {
     return -1
   }
   let id = domain-count
-  let pml4 = create-shared-domain-pml4()
+  let pml4 = 0
+  if user { pml4 = create-user-domain-pml4() } else { pml4 = create-shared-domain-pml4() }
   if pml4 == 0 {
     return -1
   }
@@ -311,21 +306,8 @@ fn domain-create() -> Int {
   return id
 }
 
-fn domain-create-user() -> Int {
-  if domain-count >= MAX-DOMAINS {
-    return -1
-  }
-  let id = domain-count
-  let pml4 = create-user-domain-pml4()
-  if pml4 == 0 {
-    return -1
-  }
-  store64(domain-table + id * 24 + 0, pml4)
-  store64(domain-table + id * 24 + 8, DOMAIN-ACTIVE)
-  store64(domain-table + id * 24 + 16, -1)
-  domain-count = domain-count + 1
-  return id
-}
+fn domain-create() -> Int { return domain-create-tree(false) }
+fn domain-create-user() -> Int { return domain-create-tree(true) }
 
 fn domain-switch(id: Int) -> void {
   if id >= domain-count { return }

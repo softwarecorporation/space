@@ -596,6 +596,8 @@ section .provider
 fm_export: db '_OBJC_CLASS_$_NSFontManager',0
 fm_meta_export: db '_OBJC_METACLASS_$_NSFontManager',0
 fm_name equ fm_export+14
+times 0xfd0-($-$$) db 0
+db 'MUI1'                       ; readable metadata; execute all provider text on main only
 %ifdef SPACE_APPKIT_CATALOG
 times 0xfd4-($-$$) db 0
 db 'CAR1'

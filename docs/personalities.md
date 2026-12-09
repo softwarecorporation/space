@@ -1083,11 +1083,20 @@ CoreGraphics re-export, then release it. Neither context is trusted to control
 another application. Removing either provider's worker tag refuses the launch.
 
 A [bundled framework](../fixtures/darwin-bundle-import/) can submit the work
-and queue a completion on main under the same rule. Verified Spectacle 1.2
-still stops before entry: Sparkle requests `_dispatch_get_global_queue` in an
-activation with 19 mapped providers. The release's mapping mask changed from
-`0xf7fadf` to `0xf7badf` when the unused IOKit page was omitted. AppKit and WebKit still lack
-worker admission. Both images bind against their original dependency ordinals.
+and queue a completion on main under the same rule. AppKit and WebKit with
+the `MUI1` marker can coexist with an XML worker. Their code pages remain
+readable for Objective-C metadata, but the CPU disables execution on those
+pages while the worker runs. The single-CPU scheduler restores execute access
+on return to main or after a worker fault. This does not isolate writable data
+between threads or grant either thread access to a surface.
+The [WebView client](../fixtures/darwin-webview/xml-worker.m) transfers an XPath
+result to main and reads back its view state. Calling a WebKit getter or an
+AppKit getter on either its header or body page from the worker faults the
+activation. Removing either `MUI1` marker refuses the queue import before entry.
+
+In signed Spectacle 1.2 build 672, Sparkle now binds `_dispatch_get_global_queue`
+at its libSystem ordinal. Binding proceeds through `_ftell` and stops before
+entry at `_fts_close$INODE64`. No Spectacle window is established by this test.
 
 Spectacle's executable also calls `dispatch_once`. The provider runs the
 block synchronously, then writes the SDK's completed token (`~0L`). Nested

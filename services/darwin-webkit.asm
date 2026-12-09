@@ -68,4 +68,5 @@ set_policy_delegate:
     mov [rdi+POLICY_DELEGATE],rdx
     ret
 
-times 4096-($-$$) db 0
+times 4092-($-$$) db 0
+db 'MUI1'                       ; WebView code shares AppKit's main-context restriction

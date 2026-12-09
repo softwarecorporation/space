@@ -908,6 +908,22 @@ if [[ -n ${EXPAT_DIR:-} ]]; then
 
   transitions="$SPACE_DIR/fixtures/darwin-quartzcore/transition-worker.macho"
   transition_records=("$libsystem" "$xml_foundation" "$xml_objc" "$xml_parser")
+  web="$SPACE_DIR/fixtures/darwin-webview/xml-worker.macho"
+  web_ok=('space> darwinrun web' 'WebView delegates and frame + XML worker XPath: PASS' 'darwin: process exit 0')
+  run_linked xml-ui-worker "$web" 'darwinrun web\ndarwinrun web webkit\ndarwinrun web appkit-header\ndarwinrun web appkit-body\ndarwinrun web\n' \
+    "${transition_records[@]}" "27:$BUILD_DIR/appkit.bin" "41:$BUILD_DIR/webkit.bin"
+  sed -n '/^space> darwinrun web$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    "${web_ok[@]}" 'space> darwinrun web webkit' 'XML worker: calling WebView.frameLoadDelegate' 'darwin: process exit -1' \
+    'space> darwinrun web appkit-header' 'XML worker: calling NSView.frame' 'darwin: process exit -1' \
+    'space> darwinrun web appkit-body' 'XML worker: calling NSProgressIndicator.style' 'darwin: process exit -1' "${web_ok[@]}" 'space> halt')
+  for provider in appkit webkit; do
+    appkit=appkit; webkit=webkit; offset=4048
+    if [[ $provider == appkit ]]; then appkit=appkit-legacy; else webkit=webkit-legacy; offset=4092; fi
+    cp "$BUILD_DIR/$provider.bin" "$BUILD_DIR/$provider-legacy.bin"
+    dd if=/dev/zero of="$BUILD_DIR/$provider-legacy.bin" bs=1 seek="$offset" count=4 conv=notrunc status=none
+    run_linked "xml-ui-worker-old-$provider" "$web" 'darwinrun web\n' "${transition_records[@]}" "27:$BUILD_DIR/$appkit.bin" "41:$BUILD_DIR/$webkit.bin"
+    sed -n '/^space> darwinrun web$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' 'space> darwinrun web' "$worker_denied" 'space> halt')
+  done
   run_linked transition-worker "$transitions" 'darwinrun transitions\n' "${transition_records[@]}" "33:$BUILD_DIR/quartzcore.bin"
   sed -n '/^space> darwinrun transitions$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
     'space> darwinrun transitions' 'QuartzCore XML worker: push/fromLeft and reveal/fromRight stayed independent' 'darwin: process exit 0' 'space> halt')
