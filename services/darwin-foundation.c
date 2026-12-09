@@ -1292,13 +1292,13 @@ static int executing_worker(void)
     return context;
 }
 
-/* Both contexts can ask for mainThread or the same threadDictionary. Build
- * without a lock: +alloc and the losing candidate's -release can send messages. */
-static void *thread_owned(void **slot, const void *cls, const void *sel)
+/* One launch reference per slot. +alloc and the loser's -release can send
+ * messages, so neither runs under a publication lock. */
+static void *slot_owned(void **slot, const void *cls, const void *sel)
 {
     void *object = __atomic_load_n(slot, __ATOMIC_ACQUIRE);
     if (object) return object;
-    void *candidate = cls == thread_class ? (void *)foundation_send(cls, alloc_sel) : dictionary_empty(cls, sel);
+    void *candidate = cls == mutable_dict_class ? dictionary_empty(cls, sel) : (void *)foundation_send(cls, alloc_sel);
     if (candidate) {
         if (__atomic_compare_exchange_n(slot, &object, candidate, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return candidate;
         foundation_send(candidate, "release");
@@ -1309,15 +1309,24 @@ static void *thread_owned(void **slot, const void *cls, const void *sel)
     return object;
 }
 
+extern __attribute__((visibility("hidden"))) const char bundle_class[], legacy_bundle_object[];
+
+const void *main_bundle(void)
+{
+    /* Pre-count runtimes need no ownership row and may lack launch slots. */
+    if (!(*(const uint32_t *)0x50003ffc & 8192)) return legacy_bundle_object;
+    return slot_owned(&launch_slot(bundle_class, NULL)->main.object, bundle_class, NULL);
+}
+
 struct thread *thread_main(const void *cls, const void *sel)
 {
     (void)cls;
-    return thread_owned(main_thread_slot(), thread_class, sel);
+    return slot_owned(main_thread_slot(), thread_class, sel);
 }
 
 struct thread *thread_current(const void *cls, const void *sel)
 {
-    return executing_worker() ? thread_owned(WORKER_THREAD_SLOT, thread_class, sel) : thread_main(cls, sel);
+    return executing_worker() ? slot_owned(WORKER_THREAD_SLOT, thread_class, sel) : thread_main(cls, sel);
 }
 
 signed char thread_is_main(const struct thread *self, const void *sel)
@@ -1334,7 +1343,7 @@ signed char thread_current_is_main(const void *cls, const void *sel)
 
 struct dictionary *thread_dictionary(struct thread *t, const void *sel)
 {
-    return thread_owned(&t->dictionary, mutable_dict_class, sel);
+    return slot_owned(&t->dictionary, mutable_dict_class, sel);
 }
 
 struct thread *thread_retain(struct thread *t, const void *sel)

@@ -812,16 +812,20 @@ sed -n '/^space> darwinrun invoke check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp 
   'space> darwinrun invoke check' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
 echo 'PASS: guest invocations dispatch copied BOOL arguments; unsupported signatures, invalid indices and incompatible libobjc refused'
 
-run_linked foundation-path "$client" 'darwinrun alias\n' "${foundation[@]}"
-grep -A1 -xF '/main-bundle.macho' "$SERIAL_LOG" | cmp - <(printf '/main-bundle.macho\ndarwin: process exit 0\n')
+run_linked foundation-path "$client" 'darwinrun alias --space-owned\ndarwinrun alias\n' "${foundation[@]}"
+sed -n '/^space> darwinrun alias --space-owned$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun alias --space-owned' 'allocated bundle deallocated' 'darwin: process exit 0' \
+  'space> darwinrun alias' '/main-bundle.macho' 'darwin: process exit 0' 'space> halt')
 bundle="$BUILD_DIR/Renamed 🚀.app"
 mkdir -p "$bundle/Contents/MacOS"
 cp "$client" "$bundle/Contents/MacOS/Probe"
 cp "$BUILD_DIR/Renamed.app/Contents/Info.plist" "$bundle/Contents/Info.plist"
 run_linked foundation-bundle "$bundle" 'darwinrun alias\ndarwinrun another\n' "${foundation[@]}"
-[ "$(grep -cxF '/Applications/Renamed 🚀.app/Contents/MacOS/Probe' "$SERIAL_LOG")" = 2 ]
-[ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
-echo 'PASS: stock NSBundle client resolves its executable and UTF-16 length independently of argv[0]'
+bundle_path='/Applications/Renamed 🚀.app/Contents/MacOS/Probe'
+sed -n '/^space> darwinrun alias$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun alias' "$bundle_path" 'darwin: process exit 0' \
+  'space> darwinrun another' "$bundle_path" 'darwin: process exit 0' 'space> halt')
+echo 'PASS: copied main-bundle capture reports the executable and UTF-16 length independently of argv[0]; an allocated bundle retains counted ownership'
 
 run_linked foundation-keys "$SPACE_DIR/fixtures/darwin-foundation-keys/foundation-keys.macho" \
   'darwinrun keys\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"

@@ -51,6 +51,8 @@ extern bundle_resource_path
 extern signature_create, invocation_create, invocation_set_target, invocation_set_selector
 extern invocation_set_argument, invocation_invoke
 global signatures, signature_class, invocation_class
+extern main_bundle
+global bundle_class:data hidden, legacy_bundle_object:data hidden
 global executable_path
 global NSLocalizedDescriptionKey_object
 global dict_class, mutable_dict_class, mutable_array_class
@@ -168,7 +170,7 @@ temp_export: db '_NSTemporaryDirectory',0
 times 0x2d8-($-$$) db 0
 section .rodata
 align 8, db 0
-bundle_object: dq bundle_class
+legacy_bundle_object: dq bundle_class
 path_string:   dq string_class, 0x4ffff010 ; skip "executable_path="
 section .provider
 ; Reuse the former method-list space for exported classes. The lists may
@@ -248,11 +250,10 @@ unit_type: db 'S24@0:8Q16',0
 trim_sel: db 'stringByTrimmingCharactersInSet:',0
 
 section .text
-main_bundle:
-    lea rax,[bundle_object]
-    ret
 executable_path:
-    lea rax,[bundle_object]
+    push rdi
+    call main_bundle
+    pop rdi
     cmp rdi,rax
     jne .absent
     mov rax,[path_string+8]

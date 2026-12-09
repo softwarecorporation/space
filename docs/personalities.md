@@ -195,8 +195,10 @@ as metadata only. No framework search or drawing API is implemented.
 
 The [main bundle client](../fixtures/darwin-main-bundle/main-bundle.m) uses
 the SDK's `+[NSBundle mainBundle]`, `executablePath`, `UTF8String` and `length`.
-Foundation returns immutable guest objects backed by the launch path. The
-same Mach-O reports its standalone name or its renamed bundle executable;
+With counted libobjc, Foundation owns one reference to the main bundle for
+the launch. Copying and releasing a Block that captures it uses ordinary
+NSObject ownership; an independently allocated bundle still deallocates on
+its last release. The copied Block reads the standalone or renamed bundle path;
 `NSString.length` counts UTF-16 units, not UTF-8 bytes. Bundle resource
 enumeration, `Info.plist` dictionaries and general NSString operations are
 not implemented. Returning a path does not grant filesystem access.
