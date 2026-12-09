@@ -25,6 +25,11 @@ static __attribute__((noinline)) void *foundation_alloc(const void *cls)
     return (void *)foundation_send(cls, alloc_sel);
 }
 
+static __attribute__((noinline)) void foundation_release(const void *object)
+{
+    foundation_send(object, "release");
+}
+
 struct signature { const void *isa; size_t nargs; };
 extern __attribute__((visibility("hidden"))) const struct signature signatures[3];
 extern __attribute__((visibility("hidden"))) const char signature_class[], invocation_class[];
@@ -756,8 +761,8 @@ static void timer_finish(struct selector_timer *t, int finished_fire)
         t->target = t->info = NULL;
     }
     state_unlock(&t->lock);
-    foundation_send(target, "release");
-    foundation_send(info, "release");
+    foundation_release(target);
+    foundation_release(info);
 }
 
 void timer_invalidate(struct selector_timer *t, const void *cmd) { (void)cmd; timer_finish(t, 0); }
@@ -830,8 +835,8 @@ struct delay_block {
 static void deliver(const struct delay_block *b)
 {
     send_action(b->target, b->action, b->argument);
-    foundation_send(b->argument, "release");
-    foundation_send(b->target, "release");
+    foundation_release(b->argument);
+    foundation_release(b->target);
 }
 
 void delay_perform(const void *target, const char *cmd, const char *action, const void *argument, double delay)
@@ -860,7 +865,7 @@ void timer_fire(struct selector_timer *t, const void *cmd)
     state_unlock(&t->lock);
     checked_retain(target);
     if (timer_valid(t, cmd)) send_action(target, t->action, t);
-    foundation_send(target, "release");
+    foundation_release(target);
     timer_finish(t, 1);
     timer_release(t, cmd);
 }
@@ -1045,7 +1050,7 @@ void owned_array_release(struct owned_array *a, const void *sel)
     if (a->count > array_capacity) foundation_unsupported();
     /* Final release relinquishes elements, not bump-allocated arena storage. */
     a->isa = NULL;
-    while (a->count) foundation_send(a->objects[--a->count], "release");
+    while (a->count) foundation_release(a->objects[--a->count]);
 }
 
 struct owned_array *array_copy(struct owned_array *a, const void *sel, const void *zone)
@@ -1163,7 +1168,7 @@ struct task *task_init(struct task *t, const void *sel)
 static void task_value_drop(struct task_value *v)
 {
     if (!v || !extra_drop_last(&v->extra_refs)) return;
-    foundation_send(v->object, "release");
+    foundation_release(v->object);
     void (*deallocate)(void *) = descriptor_api("_free", sizeof "_free");
     deallocate(v);
 }
@@ -1264,8 +1269,8 @@ enum { mutable_dict_capacity = 16 };
 
 static void pair_release(struct pair p)
 {
-    foundation_send(p.key, "release");
-    foundation_send(p.value, "release");
+    foundation_release(p.key);
+    foundation_release(p.value);
 }
 
 /* Users serialize mutation of a mutable dictionary. Fail fast on a mutation
@@ -1364,7 +1369,7 @@ static void dictionary_put(struct dictionary *d, const void *object, const void 
         const void *old = d->pairs[i].value;
         checked_retain(object);
         d->pairs[i].value = object;
-        foundation_send(old, "release");
+        foundation_release(old);
     }
 }
 
@@ -1419,7 +1424,7 @@ static void *slot_owned(void **slot, const void *cls, const void *sel)
     void *candidate = cls == mutable_dict_class ? dictionary_empty(cls, sel) : foundation_alloc(cls);
     if (candidate) {
         if (__atomic_compare_exchange_n(slot, &object, candidate, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return candidate;
-        foundation_send(candidate, "release");
+        foundation_release(candidate);
         return object;
     }
     object = __atomic_load_n(slot, __ATOMIC_ACQUIRE);
@@ -1599,7 +1604,7 @@ void thread_release(struct thread *t, const void *sel)
     }
     if (thread_is_main(t, sel) || (libsystem_has_worker_page() && t == __atomic_load_n(WORKER_THREAD_SLOT, __ATOMIC_ACQUIRE))) return;
     t->isa = NULL;
-    foundation_send(__atomic_load_n(&t->dictionary, __ATOMIC_ACQUIRE), "release");
+    foundation_release(__atomic_load_n(&t->dictionary, __ATOMIC_ACQUIRE));
 }
 
 struct dictionary *dictionary_init_from(struct dictionary *d, const void *sel, struct dictionary *source)
@@ -1643,7 +1648,7 @@ const void *current_handler(const void *cls, const void *sel)
     handler = (void *)foundation_send(foundation_alloc(assertion_class), "init");
     if (!handler) foundation_unsupported();
     mutable_dict_set(d, sel, handler, NSAssertionHandlerKey_object);
-    foundation_send(handler, "release"); /* the thread dictionary owns the default */
+    foundation_release(handler); /* the thread dictionary owns the default */
     return handler;
 }
 
@@ -1824,7 +1829,7 @@ void request_set_field(struct request *r, const void *sel, const void *value, co
     if (value) {
         const void *copy = (const void *)foundation_send(value, "copyWithZone:", NULL);
         mutable_dict_set(r->headers, sel, copy, key);
-        foundation_send(copy, "release");
+        foundation_release(copy);
     } else if (i < r->headers->count) mutable_dict_remove(r->headers, sel, key);
     collection_leave(&r->busy, 1);
 }
@@ -1844,7 +1849,7 @@ void request_release(struct request *r, const void *sel)
     collection_enter(&r->busy, 1);
     r->isa = NULL;
     if (r->headers) dictionary_release(r->headers, sel);
-    foundation_send(r->url, "release");
+    foundation_release(r->url);
 }
 
 static struct request *request_clone(struct request *r, const void *sel, const void *cls, const void *zone)
@@ -1965,8 +1970,8 @@ static void observation_drop(struct observation *r)
 {
     if (!r || !extra_drop_last(&r->extra_refs)) return;
     if (r->weak) observer_runtime()(OBS_FORGET, r->weak);
-    foundation_send(r->name, "release");
-    if (r->owns_retired_observer) foundation_send(r->observer, "release");
+    foundation_release(r->name);
+    if (r->owns_retired_observer) foundation_release(r->observer);
     void (*deallocate)(void *) = descriptor_api("_free", sizeof "_free");
     deallocate(r);
 }
@@ -2101,9 +2106,9 @@ void notice_release(struct notice *n, const void *sel)
     const void *name = n->name, *sender = n->owns_sender ? n->sender : NULL, *info = n->info;
     n->isa = NULL;
     __atomic_store_n(&n->refs, 0, __ATOMIC_RELEASE);
-    foundation_send(name, "release");
-    foundation_send(sender, "release");
-    foundation_send(info, "release");
+    foundation_release(name);
+    foundation_release(sender);
+    foundation_release(info);
 }
 
 static struct notice *new_notice(struct center_state *s, const void *name, const void *sender, const void *info)
@@ -2160,7 +2165,7 @@ void center_post(struct center *c, const void *sel, const void *name, const void
         if (retired) observation_drop(r);
         if (target) {
             send_action(target, r->selector, n);
-            if (r->weak) foundation_send(target, "release");
+            if (r->weak) foundation_release(target);
             else {
                 state_lock(&s->lock);
                 --r->delivering;
@@ -2212,8 +2217,8 @@ void error_release(struct error *error, const void *sel)
     (void)sel;
     if (!extra_drop_last(&error->extra_refs)) return;
     error->isa = NULL;
-    foundation_send(error->info, "release");
-    foundation_send(error->domain, "release");
+    foundation_release(error->info);
+    foundation_release(error->domain);
 }
 
 const void *error_description(const struct error *error, const void *sel)
@@ -2236,7 +2241,7 @@ struct script *script_init(struct script *s, const void *sel, const void *source
     if (s->source) foundation_unsupported();
     s->source = (void *)foundation_send(source, "copyWithZone:", NULL);
     if (s->source) return s;
-    foundation_send(s, "release");
+    foundation_release(s);
     return NULL;
 }
 
@@ -2250,7 +2255,7 @@ const void *script_copy(struct script *s, const void *sel, const void *zone)
 
 void script_dealloc(struct script *s, const char *sel)
 {
-    foundation_send(s->source, "release");
+    foundation_release(s->source);
     const void *super[] = {s, script_class};
     void (*send_super)(const void *, const char *) = provider_lookup((const char *)0x50003000,
         "_objc_msgSendSuper2", sizeof "_objc_msgSendSuper2");
@@ -2299,7 +2304,7 @@ static const void *script_diagnostic(enum script_error reason)
     const void *dict = dictionary_create(dict_class, NULL, values, keys, values[1] ? 2 : 1);
     if (!dict) foundation_unsupported();
     if (__atomic_compare_exchange_n(&cache->dictionary[reason], &d, dict, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return dict;
-    foundation_send(dict, "release");
+    foundation_release(dict);
     return d;
 }
 
@@ -2310,7 +2315,7 @@ static const void *foundation_borrow(const void *owned)
     if ((*(const uint32_t *)(objc + 4092) & (1u << 14)) &&
         *(const uint32_t *)(objc + 0xfc8) == UINT32_C(0x31565250)) {
         const void *(*defer)(const void *) = (void *)(objc + 0xfd9); /* PRV1 */
-        foundation_send(defer(owned), "release");
+        foundation_release(defer(owned));
     } else foundation_send(owned, "autorelease");
     return owned;
 }
@@ -2335,7 +2340,7 @@ const void *script_event(const void *s, const void *cmd, const void *event, cons
 
 const void *script_init_url(struct script *s, const void *cmd, const void *url, const void **out)
 {
-    foundation_send(s, "release"); /* This initializer never returns an initialized instance. */
+    foundation_release(s); /* This initializer never returns an initialized instance. */
     if (!out) return NULL;
     if (!(signed char)foundation_send(url, "isFileURL"))
         return script_failure(out, unsupported_url);
@@ -2472,6 +2477,16 @@ void foundation_assert_method(void *self, void *cmd, void *method, void *object,
 #include "darwin-foundation-json.inc"
 #include "darwin-foundation-keyed.inc"
 #pragma clang attribute pop
+
+const void *bundle_resource_paths(const void *bundle, const void *cmd, const void *ext, const void *dir)
+{
+    (void)cmd;
+    require_manifest_provider();
+    if (*(const uint64_t *)0x500d1078 != UINT64_C(0x313053524c444e42)) foundation_unsupported(); /* BNDLRS01 */
+    typedef const void *list_fn(const char *, int, const void *, const void *, __typeof__(&owned_string));
+    const struct name_string *exe = executable_path(bundle);
+    return foundation_borrow((*(list_fn **)0x500d1080)(exe ? exe->bytes : NULL, bundle == main_bundle(), ext, dir, owned_string));
+}
 
 #ifdef SPACE_FOUNDATION_XML
 #include "darwin-xml/tree.h"

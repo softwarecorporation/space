@@ -167,6 +167,14 @@ checks preorder and postorder visits, nested siblings, independent walks,
 descriptor exhaustion and missing files. This does not enumerate host files,
 follow links, or include the private `/tmp` namespace.
 
+`-[NSBundle pathsForResourcesOfType:inDirectory:]` uses this walk via the
+selected CoreFoundation `BNDLRS01` helper. It returns an immutable +0 array
+of absolute paths to directly contained regular files. A nil or empty directory
+means the Resources directory; a nil or empty extension matches every file.
+Matches are case-sensitive. Noncanonical subdirectories and missing matches
+produce an empty array; a failed walk or more than 32 matches never returns a
+partial result. Localization search and the class method are not implemented.
+
 The [seek client](../fixtures/darwin-seek/README.md) uses `lseek` on those
 same descriptors. A position past EOF is valid and does not extend the file.
 A negative result or signed 64-bit overflow leaves the position unchanged.

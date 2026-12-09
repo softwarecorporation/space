@@ -4,6 +4,7 @@
 #include "darwin-libsystem-lookup.h"
 #include "darwin-random.h"
 #include "darwin-bundle-manifest.h"
+#include "darwin-fts.h"
 
 static int identifier_field(void *ctx, struct text_span key, enum manifest_type type, struct text_span v)
 {
@@ -23,20 +24,28 @@ static uint8_t *data_alloc(size_t length);
 enum { manifest_buffer_size = 4097 };
 static unsigned read_plist(const char *path, unsigned char bytes[manifest_buffer_size]);
 
-/* Read only the exact VFS path for the selected image, never its host files. */
-static unsigned read_manifest(const char *exe, int main, unsigned char bytes[manifest_buffer_size])
+/* Return the Contents prefix of an app, or the selected framework version's directory. */
+static unsigned bundle_directory_length(const char *exe, int main)
 {
-    if (!(*(const uint32_t *)0x4ffffff8 & 1) || *exe!='/') return 0;
+    if (!exe || *exe!='/') return 0;
     unsigned end=0, slash=0;
     while (end<1024 && exe[end]) { if (exe[end]=='/') slash=end; ++end; }
     if (end>=1024 || !slash || end==slash+1) return 0;
-    const char *suffix="/Resources/Info.plist";
     if (main) {
         static const char dir[]="/Contents/MacOS";
         if (slash<sizeof dir-1 || !text_equal((struct text_span){(const unsigned char *)exe+slash-(sizeof dir-1),sizeof dir-1},dir)) return 0;
         slash-=6; /* remove /MacOS */
-        suffix="/Info.plist";
     }
+    return slash;
+}
+
+/* Read only the exact VFS path for the selected image, never its host files. */
+static unsigned read_manifest(const char *exe, int main, unsigned char bytes[manifest_buffer_size])
+{
+    if (!(*(const uint32_t *)0x4ffffff8 & 1)) return 0;
+    unsigned slash=bundle_directory_length(exe,main);
+    if (!slash) return 0;
+    const char *suffix=main ? "/Info.plist" : "/Resources/Info.plist";
     char path[1024];
     for (unsigned i=0; i<slash; ++i) path[i]=exe[i];
     do { if (slash==sizeof path) return 0; path[slash++]=*suffix; } while (*suffix++);
@@ -1194,6 +1203,91 @@ static int same_span(struct text_span a, struct text_span b)
     if (a.n != b.n) return 0;
     for (unsigned i=0; i<a.n; ++i) if (a.p[i]!=b.p[i]) return 0;
     return 1;
+}
+
+/* Append only a relative directory to the selected executable's Resources.
+ * fts_open also requires a canonical root; do not normalize an escape. */
+static int resource_directory(char path[1024], const char *exe, int main, const void *dir)
+{
+    unsigned slash=bundle_directory_length(exe,main);
+    if (!slash) return 0;
+    static const char resources[]="/Resources";
+    size_t n=(size_t)objc_send(dir,"lengthOfBytesUsingEncoding:",4UL);
+    if (slash+sizeof resources>1024 || (n && n>=1024-slash-sizeof resources)) return 0;
+    for (unsigned i=0;i<slash;++i) path[i]=exe[i];
+    for (unsigned i=0;i<sizeof resources-1;++i) path[slash++]=resources[i];
+    if (n) {
+        const char *s=objc_send(dir,"UTF8String");
+        if (!s) return 0;
+        path[slash++]='/';
+        for (size_t i=0,start=0;i<=n;++i) {
+            if (i==n || s[i]=='/') {
+                size_t len=i-start;
+                if (!len || (s[start]=='.' && (len==1 || (len==2 && s[start+1]=='.')))) return 0;
+                start=i+1;
+            }
+            if (i<n) {
+                if (!s[i] || s[i]=='\\') return 0;
+                path[slash++]=s[i];
+            }
+        }
+    }
+    path[slash]=0;
+    return 1;
+}
+
+/* BNDLRS01 returns a +1 immutable array (or an immortal empty one). The
+ * Foundation string constructor consumes the heap bytes, including on failure. */
+const void *bundle_paths_copy(const char *exe, int main, const void *ext, const void *dir,
+                              const void *(*take_string)(char *,size_t,size_t))
+{
+    char root[1024];
+    if (!resource_directory(root,exe,main,dir)) return empty_array;
+    size_t n=(size_t)objc_send(ext,"lengthOfBytesUsingEncoding:",4UL);
+    const unsigned char *suffix=objc_send(ext,"UTF8String");
+    if (n>=sizeof root || (n && !suffix)) return empty_array;
+    for (size_t i=0;i<n;++i) if (!suffix[i] || suffix[i]=='/' || suffix[i]=='\\') return empty_array;
+    if (!(*(const uint32_t *)0x4ffffff8 & 1)) literal_unsupported();
+    struct tree_walk *(*open_tree)(char *const *,int,tree_compare)=libsystem_lookup("_fts_open$INODE64",sizeof "_fts_open$INODE64");
+    struct tree_entry *(*read_tree)(struct tree_walk *)=libsystem_lookup("_fts_read$INODE64",sizeof "_fts_read$INODE64");
+    int (*close_tree)(struct tree_walk *)=libsystem_lookup("_fts_close$INODE64",sizeof "_fts_close$INODE64");
+    int *(*error_slot)(void)=libsystem_lookup("___error",sizeof "___error");
+    if (!open_tree || !read_tree || !close_tree || !error_slot) literal_unsupported();
+    struct tree_walk *walk=open_tree((char *[]){root,NULL},0x14,NULL); /* PHYSICAL | NOCHDIR */
+    if (!walk) return NULL;
+    const void *items=NULL, *result=NULL;
+    unsigned count=0;
+    struct tree_entry *e;
+    while ((e=read_tree(walk))) {
+        if (e->err && !(e->level==0 && e->err==2)) break; /* ENOENT root is an empty result. */
+        if (e->level!=1 || e->info!=tree_file) continue;
+        const unsigned char *name=(const unsigned char *)e->path+e->pathlen-e->namelen;
+        if (n && (e->namelen<=n+1 || name[e->namelen-n-1]!='.' ||
+                  !same_span((struct text_span){name+e->namelen-n,n},(struct text_span){suffix,n}))) continue;
+        if (count==32) break; /* Foundation's bounded array capacity. */
+        if (!items) {
+            const void *cls=FOUNDATION("_OBJC_CLASS_$_NSMutableArray");
+            items=objc_send(objc_send(cls,"alloc"),"init");
+            if (!items) break;
+        }
+        char *bytes=(char *)data_alloc(e->pathlen+1);
+        if (!bytes) break;
+        unsigned units=0;
+        for (unsigned i=0;i<=e->pathlen;++i) {
+            unsigned char c=bytes[i]=e->path[i];
+            if (i<e->pathlen) units+=(c<128 || c>=192)+(c>=240);
+        }
+        const void *string=take_string(bytes,e->pathlen,units);
+        if (!string) break;
+        objc_send(items,"addObject:",string);
+        objc_send(string,"release");
+        ++count;
+    }
+    int complete=!e && !*error_slot();
+    if (!close_tree(walk) && complete)
+        result=items ? objc_send(items,"copyWithZone:",NULL) : empty_array;
+    objc_send(items,"release");
+    return result;
 }
 
 static int select_field(void *ctx, struct text_span key, enum manifest_type type, struct text_span v)

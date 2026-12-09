@@ -71,7 +71,7 @@ global pipe_class, handle_class
 global stdin_object:data hidden, stdout_object:data hidden, stderr_object:data hidden
 extern manager_access
 extern process_identifier
-extern bundle_resource_path
+extern bundle_resource_path, bundle_resource_paths
 extern signature_create, invocation_create, invocation_set_target, invocation_set_selector
 extern invocation_set_argument, invocation_invoke
 global signatures, signature_class, invocation_class
@@ -232,13 +232,15 @@ mutable_charset_name equ mutable_charset_export + 14
 section .rodata
 align 8, db 0
 bundle_methods:
-    dd 24, 5
+    dd 24, 6
     dq path_sel, object_type, executable_path
     dq resource_sel, resource_type, bundle_resource_path
+    dq .list_sel, resource_type, bundle_resource_paths
     dq .image_sel, lookup_type, bundle_image
     dq bundle_identifier_sel, object_type, bundle_identifier
     dq bundle_info_sel, lookup_type, bundle_lookup
 .image_sel: db 'imageForResource:',0
+.list_sel: db 'pathsForResourcesOfType:inDirectory:',0
 extern bundle_identifier, bundle_lookup
 extern bundle_image, string_append
 align 8, db 0

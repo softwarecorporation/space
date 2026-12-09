@@ -1297,6 +1297,32 @@ for mode in atlas cover; do
 done
 echo 'PASS: main-bundle lookups preserve distinct selected resource paths and bytes; omitted names and wrong extensions return nil'
 
+check_resource_list() {
+  local label=$1 resources="$bundle/Contents/Resources" input='' args
+  shift
+  local -a files=(Works/a.map Works/b.map Works/c.MAP Works/z.js Works/Nested/deep.map Workshed/w.map top.map)
+  local -a selection=() cases=('Works map 2 1199199723' 'Works js 1 4228327905' 'Works - 4 1470035846'
+    'Works/Nested map 1 1862566189' 'Workshed map 1 3304210361' '- map 1 1604763039'
+    'Works missing 0 0' 'absent js 0 0' 'Works/../Workshed map 0 0' '/Works map 0 0')
+  mkdir -p "$resources/Works/Nested" "$resources/Workshed"
+  printf north > "$resources/Works/a.map"; printf south > "$resources/Works/b.map"
+  printf upper > "$resources/Works/c.MAP"; printf js > "$resources/Works/z.js"
+  printf deep > "$resources/Works/Nested/deep.map"; printf other > "$resources/Workshed/w.map"
+  printf root > "$resources/top.map"; printf omitted > "$resources/Works/omitted.map"
+  for args in "${files[@]}"; do selection+=(--bundle-resource "$args"); done
+  for args in "${cases[@]}"; do input+="darwinrun list $args\\n"; done
+  cp "$resource_fixture/list.macho" "$bundle/Contents/MacOS/Reader"
+  run_linked "$label" "$bundle" "$input" "$@" "${selection[@]}"
+  sed -n '/^space> darwinrun list /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+    for args in "${cases[@]}"; do printf '%s\n' "space> darwinrun list $args" 'NSBundle resource list: PASS' 'darwin: process exit 0'; done
+    echo 'space> halt')
+}
+check_resource_list bundle-list "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+if [[ -n ${EXPAT_DIR:-} ]]; then
+  check_resource_list bundle-list-xml "$libsystem" "$xml_foundation" "$xml_objc" "$xml_parser" "29:$BUILD_DIR/corefoundation.bin"
+fi
+cp "$resource_fixture/resource-path.macho" "$bundle/Contents/MacOS/Reader"
+
 for variant in original alternate truncated duplicate invalid-text missing recycle; do
   mode=$variant; selection=(--bundle-resource Settings.plist)
   flag=true; first=north; last=east; close='</dict></plist>'

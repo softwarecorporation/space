@@ -808,6 +808,9 @@ identifier_class: dq identifier_meta,DARWIN_STRING_CLASS,0,0,identifier_ro
 extern plist_dictionary_init
 db 'PLDICT01'
 dq plist_dictionary_init
+extern bundle_paths_copy
+db 'BNDLRS01'
+dq bundle_paths_copy
 
 section .rodata
 align 8, db 0

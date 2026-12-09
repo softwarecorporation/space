@@ -24,10 +24,10 @@ static const void *json_fail(const void **out)
         const void *info = json_info(&json_error, NULL);
         if (!info) return NULL;
         const void *fresh = error_create(error_class, NULL, json_error.domain, json_error.code, info);
-        foundation_send(info, "release");
+        foundation_release(info);
         if (!fresh) return NULL;
         if (__atomic_compare_exchange_n(&slot->value, &cached, fresh, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) cached = fresh;
-        else foundation_send(fresh, "release");
+        else foundation_release(fresh);
     }
     *out = cached;
     return NULL;
@@ -50,7 +50,7 @@ void json_string_release(struct sized_string *s, const void *cmd)
 
 static const void *owned_string(char *bytes,size_t length,size_t units)
 {
-    struct sized_string *s = (void *)foundation_send(sized_string_class, alloc_sel);
+    struct sized_string *s = foundation_alloc(sized_string_class);
     if (!s) { guest_free(bytes); return NULL; }
     s->bytes=bytes; s->length=length; s->units=units;
     return s;
@@ -251,7 +251,7 @@ static const void *json_decode(JSONTypes_t type, const char *p, size_t n, const 
         const void *key = pair.key ? json_string(pair.key, pair.keyLength, 1, candidate) : NULL;
         if (pair.key && !key) break;
         const void *value = json_decode(pair.jsonType, pair.value, pair.valueLength, pair.jsonType == JSONObject ? prior : NULL);
-        if (!value) { foundation_send(key, "release"); break; }
+        if (!value) { foundation_release(key); break; }
         prior = type == JSONArray && pair.jsonType == JSONObject ? value : NULL;
         if (key) keys[count] = key;
         values[count++] = value;
@@ -261,8 +261,8 @@ static const void *json_decode(JSONTypes_t type, const char *p, size_t n, const 
         (void *)dictionary_create(dict_class, NULL, values, keys, count);
     while (count) {
         --count;
-        if (type == JSONObject) foundation_send(keys[count], "release");
-        foundation_send(values[count], "release");
+        if (type == JSONObject) foundation_release(keys[count]);
+        foundation_release(values[count]);
     }
     return result;
 }

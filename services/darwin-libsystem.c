@@ -7,6 +7,7 @@
 #include "darwin-libsystem-errors.h"
 #include "darwin-libsystem-lookup.h"
 #include "darwin-random.h"
+#include "darwin-fts.h"
 
 extern void *copy(void *, const void *, size_t), *fill(void *, int, size_t);
 extern void fatal(void) __attribute__((noreturn));
@@ -414,22 +415,6 @@ struct tree_stat {
     int64_t size;
     char tail[40];
 };
-struct tree_entry {
-    struct tree_entry *cycle, *parent, *link;
-    long number;
-    void *pointer;
-    char *accpath, *path;
-    int err, symfd;
-    uint16_t pathlen, namelen;
-    uint64_t ino;
-    int32_t dev;
-    uint16_t links;
-    int16_t level;
-    uint16_t info, flags, instr;
-    struct tree_stat *statp;
-    char name[1];
-};
-typedef int (*tree_compare)(const struct tree_entry **, const struct tree_entry **);
 struct tree_walk {
     struct tree_entry *cur, *child, **array;
     int dev;
@@ -449,11 +434,8 @@ struct tree_node {
     struct tree_entry entry;
 };
 _Static_assert(sizeof(struct tree_stat) == 144 && offsetof(struct tree_stat, size) == 96, "Darwin stat64");
-_Static_assert(offsetof(struct tree_entry, info) == 88 && offsetof(struct tree_entry, statp) == 96 &&
-               offsetof(struct tree_entry, name) == 104, "Darwin FTSENT64");
 _Static_assert(offsetof(struct tree_walk, compare) == 56 && offsetof(struct tree_walk, options) == 64,
                "Darwin FTS64");
-enum { tree_dir = 1, tree_post = 6, tree_file = 8, tree_nostat = 10 };
 
 static struct tree_node *tree_node_of(struct tree_entry *entry)
 { return (void *)((char *)entry - offsetof(struct tree_node, entry)); }

@@ -54,6 +54,15 @@ partial dictionary. `recycle` loads and releases twelve dictionaries in one
 process, exceeding the CF string pool's capacity in total without exhausting
 it or the object arena for empty arrays. The gate stages only synthetic data.
 
+`list.macho DIRECTORY EXTENSION COUNT CHECKSUM` exercises the plural instance
+method. `-` means nil. The client retains the returned array across pool drain,
+fast-enumerates it, opens each absolute path, and reads it to EOF. Its checksum
+is the unsigned 32-bit sum of per-file FNV-1a hashes of the UTF-8 path, a zero
+byte and the contents. One retained string must survive release of the array.
+The gate varies directory and extension and checks exact membership, alternate
+case, nested and similarly named directories, unselected files, no matches,
+and attempts to escape. It runs under plain and XML Foundation.
+
 ## Rebuild and inspect
 
 From the repository root, with Clang and LLD 19 and the macOS 10.12 SDK:
