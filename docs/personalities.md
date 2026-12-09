@@ -1313,10 +1313,11 @@ Sudoku` selects the unchanged release, finds entry `0x2310`, six segments, ten
 dylibs, 56 imports, 72 indirect references and 36 relocations. The first stub,
 `___keymgr_dwarf2_register_sections`, now binds to the guest's single-image
 registry. Normal `exit` runs the activation's `atexit` handlers in reverse
-registration order; `_exit` skips them. Nineteen of 108 references resolve,
-including every stub and slot for the release's four Objective-C send variants
-and its `CGRectContainsPoint` hit test. The latter executes in ARM guest code
-without granting the app input or a surface.
+registration order; `_exit` skips them. Twenty-one of 108 references resolve,
+including the stub and slot for `putchar`, the four Objective-C send variants
+and the `CGRectContainsPoint` hit test. The translated `putchar` writes one
+byte through the activation's stdout. Neither output nor hit testing grants
+the app input or a surface.
 The first unresolved one is `_UIApplicationMain` at `0x5db4` in UIKit.
 The translator exits 2
 **without applying its relocations or starting the ARM application**. An

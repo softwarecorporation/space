@@ -20,9 +20,9 @@ def ordinary_launches(root, out, args, cases, common, boot):
     native.write_bytes(versioned[8:])
     result = lambda n: f'{common}\nARM interpreted _exit\ndarwin: process exit {n}'
 
-    def check(label, selected, commands, translator=True):
+    def check(label, selected, commands, translator=True, kernel=args.kernel):
         image = out / (label + '.bin')
-        cmd = [sys.executable, root/'scripts/pack-sci-image.py', args.kernel, image,
+        cmd = [sys.executable, root/'scripts/pack-sci-image.py', kernel, image,
                f'20:{selected}', f'21:{args.libsystem}']
         if translator:
             cmd.append(f'45:{args.translator}')
@@ -95,7 +95,11 @@ def ordinary_launches(root, out, args, cases, common, boot):
                 ('darwinrun term'+arg, f'{prefix} {status}') for arg, status in
                 [('',231), (' explicit',232), (' raw',73), (' preserve',41), (' quiet-exit',58),
                  (' skip-full',77), (' full',76), ('',231)]
-            ] + [('darwinrun term nx', expected.split('\n')[0]+'\nARM memory denied\ndarwin: process exit 1')])
+            ] + [('darwinrun term output', expected.split('\n')[0]+'\né\nARM interpreted _exit\ndarwin: process exit 81'),
+                 ('darwinrun term nx', expected.split('\n')[0]+'\nARM memory denied\ndarwin: process exit 1')])
+            if args.no_serial_kernel:
+                check('no-serial-'+label, out/(label+'.macho'), [('darwinrun term output', 'darwin: process exit 82')],
+                      kernel=args.no_serial_kernel)
         if label in ('live-frame', 'live-bare'):
             status = 91 if label == 'live-frame' else 61
             prefix = expected.rsplit(' ',1)[0]
@@ -117,6 +121,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('runner', 'translator', 'kernel', 'libsystem', 'build-dir'):
         parser.add_argument('--' + name, required=True, type=Path)
+    parser.add_argument('--no-serial-kernel', type=Path, help='also test EOF/EACCES on a kernel whose realm omits the serial grant')
     parser.add_argument('--iphone-sdk', type=Path, help='compile the Mach page and termination clients against these iPhoneOS SDK headers')
     parser.add_argument('--legacy-crt', type=Path, help='also execute the archived iphone-dev csu/crt1.o startup prefix')
     parser.add_argument('--sudoku', type=Path, help='unchanged Sudoku.app/Sudoku in its original flat bundle (not redistributed)')
@@ -191,6 +196,9 @@ def main():
     wrong = bytearray(point)
     wrong[8192+12+7] = 1  # bind the point query to libSystem instead of CoreGraphics
     cases.append(('point-ordinal',wrong,point_header+'ARM resolved 1/2 references; first unsupported 2004 _CGRectContainsPoint from '+lib+'\n'+unsupported))
+    cases.append(('putchar-ordinal',point.replace(b'_CGRectContainsPoint', b'_putchar'.ljust(len('_CGRectContainsPoint'), b'\0')),
+                  point_header+'ARM resolved 1/2 references; first unsupported 2004 _putchar from '
+                  '/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics\n'+unsupported))
     for label,n,reply in [('mach-page',5,'ARM interpreted _exit\ndarwin: process exit 71'),
                           ('mach-hook',6,'ARM resolved 5/6 references; first unsupported 2014 _mach_init_routine from '+lib+'\n'+unsupported)]:
         payload = (out/(label+'.macho')).read_bytes()
@@ -215,7 +223,7 @@ def main():
     for label in ('termination','termination-thumb'):
         termination = (out/(label+'.macho')).read_bytes()
         entry = 0x1000+28+struct.unpack_from('<I',termination,20)[0]
-        cases.append((label, termination, f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 4 indirect 4 relocations 0'
+        cases.append((label, termination, f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 5 indirect 5 relocations 0'
                       '\nARM interpreted _exit\ndarwin: process exit 231'))
     # exit without an explicit _exit or atexit import still terminates normally.
     cases.append(('empty-exit',original.replace(b'__exit\0',b'_exit\0\0'),cases[0][2]))
@@ -294,13 +302,13 @@ def main():
             for lo, hi in [(0,0x1c),(0x44,0xd8),(0x180,0x194),(0x1bc,0x224)]:
                 assert crt[lo:hi] == release[0x1310+lo:0x1310+hi]
         cases.append(('Sudoku', release, 'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-                      'ARM resolved 19/108 references; first unsupported 5db4 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit\n'+unsupported))
+                      'ARM resolved 21/108 references; first unsupported 5db4 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit\n'+unsupported))
         # Ask the first stub to import the release's other real nlists. The
         # reported install name must follow the ordinal, not the section or a
         # hardcoded list of UIKit/ObjC names.
         for label, index, first in [
-            ('ui-ordinal', 165, '18/108 references; first unsupported 5d90 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit'),
-            ('objc-ordinal', 182, '19/108 references; first unsupported 5db4 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit'),
+            ('ui-ordinal', 165, '20/108 references; first unsupported 5d90 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit'),
+            ('objc-ordinal', 182, '21/108 references; first unsupported 5db4 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit'),
         ]:
             changed = bytearray(release)
             struct.pack_into('<I', changed, 31452, index)

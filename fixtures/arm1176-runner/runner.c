@@ -5,10 +5,11 @@
 #include "live-symbols.h"
 #include "term-symbols.h"
 #include "mach-symbols.h"
-#include "msg-send-offset.h"
+#include "guest-offsets.h"
 #include "../../services/darwin-armv6-macho.h"
 #include "../../services/darwin-armv6-objc1.h"
 #include <mach-o/loader.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -86,6 +87,8 @@ static const unsigned char dispatch[] = {
 #include "host-page-size.inc"
 }, point_query[] = {
 #include "geometry.inc"
+}, output_code[] = {
+#include "putchar.inc"
 }, live_code[] = {
 #include "live.inc"
 }, term_code[] = {
@@ -99,14 +102,15 @@ _Static_assert(sizeof term_code <= page, "termination code must fit one RX page"
 struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size; const void *bytes; };
 #define LIVE(name,fn) {libsystem, name, VA_live_##fn, rd|ex, 0, NULL}
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
-enum { raw_exit, normal_exit, register_exit, error_cell };
-enum { dispatch_base = 0x181000 };
+enum { raw_exit, normal_exit, register_exit, error_cell, output_char };
+enum { dispatch_base = 0x181000, output_base = 0x187000 };
 #define SEND(fn) {libobjc, "_" #fn, dispatch_base+OFF_##fn, rd|ex, 0, NULL}
 static const struct arm_export exports[] = {
     [raw_exit] = {libsystem, "__exit", ARM_RAW_EXIT, rd|ex, sizeof exit_code, exit_code},
     [normal_exit] = {libsystem, "_exit", VA_term_exit, rd|ex, 0, NULL},
     [register_exit] = {libsystem, "_atexit", VA_term_register, rd|ex, 0, NULL},
     [error_cell] = {libsystem, "_errno", ARM_ERRNO, rd|wr, 4, NULL},
+    [output_char] = {libsystem, "_putchar", output_base, rd|ex, sizeof output_code, output_code},
     SEND(objc_msgSend), SEND(objc_msgSendSuper), SEND(objc_msgSend_stret), SEND(objc_msgSendSuper_stret),
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
     {coregraphics, "_CGRectContainsPoint", 0x186000, rd|ex, sizeof point_query, point_query},
@@ -164,9 +168,15 @@ static uint32_t mach_rpc(const uint32_t *r) {
     return 0;
 }
 
-static int mach_svc(uint32_t pc) {
+static int linked_svc(uint32_t pc) {
+    uint32_t saved = cpu.spsr[ARM_BANK_SVC];
     uint32_t trap = 0u-cpu.r[12];
-    if ((pc == VA_mach_task+4 && trap == 28) || (pc == VA_mach_host+4 && trap == 29) ||
+    if (pc == output_base+OFF_putchar_write_svc && cpu.r[12] == 4 && cpu.r[0] == 1 && cpu.r[2] == 1) {
+        unsigned char byte = read8(NULL,cpu.r[1]);
+        ssize_t rc = write(STDOUT_FILENO,&byte,1);
+        cpu.r[0] = rc < 0 ? errno : rc;
+        saved = rc < 0 ? saved | ARM_CPSR_C : saved & ~ARM_CPSR_C;
+    } else if ((pc == VA_mach_task+4 && trap == 28) || (pc == VA_mach_host+4 && trap == 29) ||
         (pc == VA_mach_reply+4 && trap == 26)) cpu.r[0] = self_right(trap);
     else if (pc == VA_mach_pid+4 && trap == 46) {
         int pid = -1;
@@ -176,7 +186,6 @@ static int mach_svc(uint32_t pc) {
         memcpy(out,&pid,sizeof pid); cpu.r[0] = rc;
     } else if (pc == VA_mach_message_svc && trap == 31) cpu.r[0] = mach_rpc(cpu.r);
     else return 0;
-    uint32_t saved = cpu.spsr[ARM_BANK_SVC];
     arm_set_mode(&cpu,ARM_MODE_USR);
     cpu.cpsr = saved; cpu.r[15] = pc+4;
     return 1;
@@ -269,6 +278,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         needed[raw_exit] |= needed[normal_exit];
         needed[error_cell] |= needed[register_exit];
     }
+    needed[error_cell] |= needed[output_char];
     int live = 0, mach = 0, sends = 0;
     for (unsigned i=0; i<export_count; ++i) {
         const struct arm_export *e = &exports[i];
@@ -401,7 +411,7 @@ int main(int argc, char **argv, char **env, char **apple) {
         if (exit_svc && rc == ARM_OK && (cpu.cpsr & ARM_CPSR_MODE_MASK) == ARM_MODE_SVC) {
             puts("ARM interpreted _exit"); return cpu.r[0] & 255;
         }
-        if (process_image && width == 4 && rc == ARM_OK && (cpu.cpsr & ARM_CPSR_MODE_MASK) == ARM_MODE_SVC && mach_svc(pc)) continue;
+        if (process_image && width == 4 && rc == ARM_OK && (cpu.cpsr & ARM_CPSR_MODE_MASK) == ARM_MODE_SVC && linked_svc(pc)) continue;
         if (rc != ARM_OK || (cpu.cpsr & ARM_CPSR_MODE_MASK) != ARM_MODE_USR) {
             puts("ARM exception"); return 1;
         }

@@ -9,7 +9,7 @@ build=$(mktemp -d "$out/build.XXXXXX")
 trap 'rm -rf -- "$build"' EXIT
 git -C "$src" archive "$pin" LICENSE core/include core/src/mmu.c core/src/arm/{arm_interp,vfp}.c | tar -x -C "$build"
 export TMPDIR=$build
-for name in memset msg-send host-page-size geometry; do
+for name in memset msg-send host-page-size geometry putchar; do
     unit="$here/$name.S"
     if [[ $name == msg-send ]]; then unit="$here/../../services/darwin-armv6-msgsend.S"; fi
     if [[ $name == geometry ]]; then unit="$here/../../services/darwin-armv6-geometry.c"; fi
@@ -19,7 +19,7 @@ for name in memset msg-send host-page-size geometry; do
     xxd -i < "$build/$name.bin" > "$build/$name.inc"
 done
 cp "$build/msg-send.bin" "$out/msg-send.bin"
-llvm-nm-19 -g --defined-only "$build/msg-send.arm" | awk '$2=="T" {print "#define OFF_"$3" 0x"$1}' > "$build/msg-send-offset.h"
+llvm-nm-19 -g --defined-only "$build/msg-send.arm" "$build/putchar.arm" | awk '$2=="T" {print "#define OFF_"$3" 0x"$1}' > "$build/guest-offsets.h"
 # Link guest calls and literal pools before exporting addresses to the x86 runner.
 for name in live term mach; do
     unit=live-images; entry=${name}_register; extra=()

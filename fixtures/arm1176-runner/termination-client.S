@@ -10,7 +10,7 @@ segment __PAGEZERO,0,0,4096,0,0,0,0
 segment __TEXT,1,0x1000,4096,0,4096,7,5
 section __text,__TEXT,0x1000+code-image,text_end-code,code-image,0x80000400
 segment __DATA,2,0x2000,4096,4096,4096,7,3
-section __nl_symbol_ptr,__DATA,0x2000,16,4096,6
+section __nl_symbol_ptr,__DATA,0x2000,20,4096,6
 section __data,__DATA,0x2100,28,4352,0
 segment __LINKEDIT,0,0x3000,4096,8192,end-symbols,7,1
 .long 14,28,12
@@ -21,8 +21,8 @@ dylib:
 .asciz "/usr/lib/libSystem.B.dylib"
 .balign 4
 symcmd:
-.long 2,24,symbols-image,4,strings-image,end-strings
-.long 11,80,0,0,0,0,0,4,0,0,0,0,0,0,indirect-image,4,0,0,0,0
+.long 2,24,symbols-image,5,strings-image,end-strings
+.long 11,80,0,0,0,0,0,5,0,0,0,0,0,0,indirect-image,5,0,0,0,0
 .long 5,84,1,17
 .zero 60
 .long 0x1000+code-image,0
@@ -38,7 +38,7 @@ client:
 .incbin "termination-client.text"
 text_end:
 .org 4096
-.zero 16
+.zero 20
 .org 4352
 #ifdef THUMB_CLIENT
 .set base,0x1001+client-image  // interworking function pointers
@@ -57,10 +57,12 @@ undef reg
 undef normal
 undef raw
 undef err
-indirect: .long 0,1,2,3
+undef out
+indirect: .long 0,1,2,3,4
 strings: .byte 0
 reg: .asciz "_atexit"
 normal: .asciz "_exit"
 raw: .asciz "__exit"
 err: .asciz "_errno"
+out: .asciz "_putchar"
 end:
