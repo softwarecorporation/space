@@ -2204,6 +2204,8 @@ static size_t xml_field_end(const char *bytes, size_t capacity, size_t offset)
     return offset < capacity ? offset + 1 : 0;
 }
 
+static struct xml_document *xml_from_bytes(struct xml_document *, const char *, size_t, const void **);
+
 struct xml_document *xml_document_init(struct xml_document *doc, const void *cmd, const void *url,
                                        unsigned long options, const void **error)
 {
@@ -2213,15 +2215,7 @@ struct xml_document *xml_document_init(struct xml_document *doc, const void *cmd
     const char *path = path_bytes((const void *)foundation_send(url, "path"));
     if (!path || *path != '/') return xml_fail(error, xml_options);
 
-    /* Only the loader publishes mapped RX providers. Older loaders do not
-     * know the XML provider: do not inspect its header until its bit is present. */
-    uint32_t mask = *(const uint32_t *)0x4ffffff8;
-    if (!(mask & (1u << 22))) return xml_fail(error, xml_parse);
-    const char *backend = (const char *)0x50100000;
-    int (*parse)(const char *, size_t, struct xml_tree *) =
-        provider_lookup(backend, "_space_xml_parse_v2", sizeof "_space_xml_parse_v2");
-    if (!parse || ((const uint32_t *)backend)[3] != 1) return xml_fail(error, xml_parse);
-    if (!(mask & 1)) return xml_fail(error, xml_read);
+    if (!(*(const uint32_t *)0x4ffffff8 & 1)) return xml_fail(error, xml_read);
     int (*open_file)(const char *, int) = libsystem_lookup("_open", sizeof "_open");
     intptr_t (*read_file)(int, void *, size_t) = libsystem_lookup("_read", sizeof "_read");
     int (*close_file)(int) = libsystem_lookup("_close", sizeof "_close");
@@ -2237,7 +2231,37 @@ struct xml_document *xml_document_init(struct xml_document *doc, const void *cmd
         n += got;
     }
     if (close_file(fd) || n > SPACE_XML_MAX_INPUT) return xml_fail(error, xml_read);
+    return xml_from_bytes(doc, bytes, n, error);
+}
 
+struct xml_document *xml_document_init_string(struct xml_document *doc, const void *cmd, const void *string,
+                                              unsigned long options, const void **error)
+{
+    (void)cmd;
+    if (doc->isa != xml_class || doc->data || !string || (options && options != 0x80000))
+        return xml_fail(error, xml_options);
+    size_t n;
+    const char *bytes = utf8(string, &n);
+    if (n > SPACE_XML_MAX_INPUT) return xml_fail(error, xml_limit);
+    /* NSString has already decoded the text. Never let the byte parser
+     * guess UTF-16 or reinterpret these bytes using a document declaration. */
+    if (n >= 3 && equal_bytes(bytes, "\xef\xbb\xbf", 3)) { bytes += 3; n -= 3; }
+    if (n > 5 && equal_bytes(bytes, "<?xml", 5) &&
+        (bytes[5] == ' ' || bytes[5] == '\t' || bytes[5] == '\r' || bytes[5] == '\n'))
+        return xml_fail(error, xml_parse);
+    for (size_t i = 0; i < n; ++i) if (!bytes[i]) return xml_fail(error, xml_parse);
+    return xml_from_bytes(doc, bytes, n, error);
+}
+
+static struct xml_document *xml_from_bytes(struct xml_document *doc, const char *bytes, size_t n, const void **error)
+{
+    /* Inspect only mapped providers, including on older loaders. */
+    uint32_t mask = *(const uint32_t *)0x4ffffff8;
+    if ((mask & (1 | (1u << 22))) != (1 | (1u << 22))) return xml_fail(error, xml_parse);
+    const char *backend = (const char *)0x50100000;
+    int (*parse)(const char *, size_t, struct xml_tree *) =
+        provider_lookup(backend, "_space_xml_parse_v2", sizeof "_space_xml_parse_v2");
+    if (!parse || ((const uint32_t *)backend)[3] != 1) return xml_fail(error, xml_parse);
     struct xml_tree tree;
     /* XMW1 protects the XML2 parser heap at its own entry. Keep legacy
      * XML2 serialized here, outside any URL/string callbacks or file IO. */

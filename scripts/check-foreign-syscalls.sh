@@ -876,7 +876,33 @@ refuse_bundle_worker foundation-worker-unmarked "$libsystem" "23:$BUILD_DIR/foun
 refuse_bundle_worker foundation-worker-no-owr1 "$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc-without-owr1.bin"
 refuse_bundle_worker foundation-worker-implicit-cf "${reader_records[@]}"
 if [[ -n ${EXPAT_DIR:-} ]]; then
-  refuse_bundle_worker foundation-worker-xml "$libsystem" "23:$BUILD_DIR/foundation-xml.bin" "24:$BUILD_DIR/libobjc.bin" "43:$BUILD_DIR/xml.bin"
+  xml_worker="$readers/xml-worker.macho"
+  xml_objc="24:$BUILD_DIR/libobjc.bin"
+  xml_foundation="23:$BUILD_DIR/foundation-xml.bin"
+  xml_parser="43:$BUILD_DIR/xml.bin"
+  xml_ok=('space> darwinrun xml --space' 'XML worker and main selected distinct elements; malformed input returned NSError' 'darwin: process exit 0')
+  run_linked xml-worker "$xml_worker" 'darwinrun xml --space\ndarwinrun xml --space\n' "$libsystem" "$xml_foundation" "$xml_objc" "$xml_parser"
+  sed -n '/^space> darwinrun xml --space$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    "${xml_ok[@]}" "${xml_ok[@]}" 'space> halt')
+
+  cp "$BUILD_DIR/foundation-xml.bin" "$BUILD_DIR/foundation-xml-without-fxw1.bin"
+  dd if=/dev/zero of="$BUILD_DIR/foundation-xml-without-fxw1.bin" bs=1 seek=1972 count=4 conv=notrunc status=none
+  cp "$BUILD_DIR/xml.bin" "$BUILD_DIR/xml-without-xmw1.bin"
+  dd if=/dev/zero of="$BUILD_DIR/xml-without-xmw1.bin" bs=1 seek=4084 count=4 conv=notrunc status=none
+  xml_unmarked="23:$BUILD_DIR/foundation-xml-without-fxw1.bin"
+  refuse_bundle_worker foundation-worker-legacy-xml "$libsystem" "$xml_unmarked" "$xml_objc" "$xml_parser"
+  refuse_xml_worker() {
+    local label=$1 expected=$2; shift 2
+    run_linked "$label" "$xml_worker" 'darwinrun xml --space\n' "$libsystem" "$xml_objc" "$@"
+    sed -n '/^space> darwinrun xml --space$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+      'space> darwinrun xml --space' "$expected" 'space> halt')
+  }
+  worker_denied='darwin: unresolved symbol or unsupported fixup'
+  refuse_xml_worker xml-worker-no-fxw1 "$worker_denied" "$xml_unmarked" "$xml_parser"
+  refuse_xml_worker xml-worker-no-xmw1 "$worker_denied" "$xml_foundation" "43:$BUILD_DIR/xml-without-xmw1.bin"
+  refuse_xml_worker xml-worker-implicit-cf "$worker_denied" "$xml_foundation" "$xml_parser" "29:$BUILD_DIR/corefoundation.bin"
+  refuse_xml_worker xml-worker-no-parser 'darwin: missing or invalid Foundation XML parser' "$xml_foundation"
+  echo 'PASS: two XML worker launches parsed distinct documents; missing worker markers, extra CoreFoundation or missing parser refused entry'
 fi
 echo 'PASS: two plain Foundation worker rendezvous; missing FWP1, missing OWR1 and an unimported mapped CoreFoundation refuse entry'
 
@@ -1256,6 +1282,8 @@ x, xs = rows[43]
 name = x + struct.unpack_from('<I', image, x + 16)[0]
 assert image[f + 988:f + 991] == b'XFD' and image[x + 4092:x + 4095] == b'XML'
 assert image[name:name + 18] == b'_space_xml_parse_v'
+# Test the dependency version mismatch, not the separate FXW1 layout check (FXW1 requires XFD2).
+image[f + 1972:f + 1976] = bytes(4)
 for v, w in ((1, 2), (2, 1)):
     image[f + 991] = 48 + v
     image[x + 4095] = image[name + 18] = 48 + w

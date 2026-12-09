@@ -401,6 +401,10 @@ NSFileType_value: db 'NSFileType',0
 key_spelling NSCocoaErrorDomain
 %endif
 foundation_error_keys key_spelling
+%ifdef SPACE_FOUNDATION_XML
+times 0x7b4-($-$$) db 0
+db 'FXW1'                        ; XML Foundation with the worker-capable parser
+%endif
 times 0x7b8-($-$$) db 0
 foundation_class request, 56, request_methods, request_class_methods
 request_name equ request_export + 14
@@ -1066,6 +1070,7 @@ download_methods: dd 24, 2
 
 %ifdef SPACE_FOUNDATION_XML
 extern xml_document_init, xml_document_query, xml_document_retain, xml_document_release
+extern xml_document_init_string
 extern xml_element_attribute
 global xml_element_class:data hidden, xml_attribute_class:data hidden, xml_class:data hidden, xml_errors:data hidden
 align 8, db 0
@@ -1073,12 +1078,14 @@ xml_node_methods: dd 24, 3
     dq retain_sel, object_type, string_self
     dq release_sel, void_type, string_self
     dq init_sel, object_type, foundation_unsupported
-xml_methods: dd 24, 4
+xml_methods: dd 24, 5
     dq xml_init_sel, xml_init_type, xml_document_init
+    dq xml_string_init_sel, xml_init_type, xml_document_init_string
     dq xml_query_sel, xml_query_type, xml_document_query
     dq retain_sel, object_type, xml_document_retain
     dq release_sel, void_type, xml_document_release
 xml_init_sel: db 'initWithContentsOfURL:options:error:',0
+xml_string_init_sel: db 'initWithXMLString:options:error:',0
 xml_query_sel: db 'nodesForXPath:error:',0
 xml_init_type: db '@40@0:8@16Q24^@32',0
 xml_query_type: db '@32@0:8@16^@24',0

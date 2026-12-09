@@ -222,7 +222,10 @@ In plain Foundation, `FWP1` at offset 988 requires `FEX2` and `FND3`. It
 allows binding the global dispatch queue only when the mapped libraries are
 libSystem (`GCD2`), Foundation and libobjc (feature bits 0–14 and `OWR1`).
 An implicitly mapped library also counts. Older plain images lack `FWP1`;
-XML images use this field for their parser dependency instead. Neither opts in.
+XML images use this field for their parser dependency instead. XML Foundation
+opts in separately with `FXW1` at offset 1972. This requires `FND3`, `FEX3`
+and `XFD2`, and admits exactly the same graph plus a worker-capable XML parser
+(`XML2` with `XMW1`). Without `FXW1`, an `XFD2` image remains single-context.
 
 AppKit (27) keeps its export table and exported classes at `0x50004000`.
 `AKT2` at header offset 4060 selects a split image: the u32 at 4056 must equal

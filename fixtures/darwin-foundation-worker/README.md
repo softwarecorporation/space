@@ -23,10 +23,37 @@ ordinary plain Foundation (23, `FEX2` with `FWP1`), and counted libobjc
 client. The packager also generates executable-path metadata (25).
 The client has no CoreFoundation load command or bind. Clearing `FWP1`,
 clearing `OWR1`, or adding CoreFoundation (29) without importing it each
-refuses the same executable before entry. With Expat configured, the gate
-also checks the XML Foundation image with its parser (43): that graph has
-no `FWP1` admission. Refusal prints `darwin: unresolved symbol or unsupported
-fixup`, with no client output or process exit line.
+refuses the same executable before entry. `FWP1` does not admit XML images.
+
+## QEMU: the XML Foundation worker
+
+[xml-worker.m](xml-worker.m) uses `+[NSString stringWithUTF8String:]` and
+`-[NSXMLDocument initWithXMLString:options:error:]`; no files or URLs are
+involved. The global dispatch Block checks that it is not on `mainThread`.
+Main and the worker start together and hold their two parsed documents live
+before querying them. Each requires exactly one XPath result and checks the
+returned node's name (`main` or `worker`), not just the array count.
+The worker also requires malformed XML to return nil with an `NSError` that
+has a nonempty domain. In `--space` mode main requires the same result for
+an explicit ISO-8859-1 declaration: the Space string initializer accepts
+declaration-free UTF-8 text. All inputs are below 4 KiB.
+
+With Expat configured, the gate expects this transcript twice:
+
+```text
+space> darwinrun xml --space
+XML worker and main selected distinct elements; malformed input returned NSError
+darwin: process exit 0
+```
+
+This graph uses libSystem (21), XML Foundation (23, `XFD2` and `FXW1`),
+counted libobjc (24) and the XML parser (43, `XML2` and `XMW1`).
+The SDK client imports `NSString`, `NSThread` and `NSXMLDocument` from
+Foundation, dispatch from libSystem, and no CoreFoundation symbols. Removing
+either worker marker or adding unimported CoreFoundation must refuse before
+entry (`darwin: unresolved symbol or unsupported fixup`). Omitting record 43
+instead fails provider loading (`darwin: missing or invalid Foundation XML
+parser`). None of the refused runs should print a client or process exit line.
 
 ## Other SDK clients
 
@@ -71,8 +98,8 @@ dictionary release the value, its `dealloc` must have run exactly once.
   `Counted observer main/worker handoff: PASS` and exits 0. This Space-only
   ABI probe is not an application API or a Foundation worker test.
 
-`bash rebuild.sh /path/to/MacOSX10.12.sdk output-dir` verifies all six Mach-Os
-byte for byte with Clang/LLD 19 and checks the bundle worker's load commands.
+`bash rebuild.sh /path/to/MacOSX10.12.sdk output-dir` verifies all seven Mach-Os
+byte for byte with Clang/LLD 19 and checks both no-CoreFoundation workers' load commands.
 The dictionary and observer clients use CoreFoundation (29) in addition to
 libSystem, Foundation and libobjc. The XML variant uses `foundation-xml.bin`
 for record 23 with `43:xml.bin`.
@@ -172,7 +199,8 @@ IMP under the runtime writer lock. This is not general ARC weak-ivar support;
 `OWR1` alone does not admit a worker. The callback tests exercise normal
 returns; they do not establish cleanup after nonlocal exit from an IMP.
 
-The plain image's `FWP1` applies to the complete graph above, not a list of
+The plain image's `FWP1` and the XML image's `FXW1` apply to their respective
+complete graphs above, not a list of
 imported classes: a worker can reach other installed methods by ordinary
 Objective-C lookup. The notification rendezvous does not prove arbitrary
-guest callbacks safe, or extend admission to CoreFoundation, XML or AppKit.
+guest callbacks safe, or extend admission to CoreFoundation or AppKit.

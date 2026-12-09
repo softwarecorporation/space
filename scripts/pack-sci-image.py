@@ -387,6 +387,8 @@ for spec in args.specs:
             tag = blob[0x3d0:0x3d4]
             if foundation_xml == b'FWP1' and tag != b'FEX2':
                 raise SystemExit(f"invalid plain Foundation worker layout: {source}")
+            if blob[1972:1976] == b'FXW1' and (foundation_xml != b'XFD2' or tag != b'FEX3'):
+                raise SystemExit(f"invalid XML Foundation worker layout: {source}")
             if tag.startswith(b'FEX'):
                 primary, = struct.unpack_from('<I', blob, 12)
                 offset, extra = struct.unpack_from('<II', blob, 0x3d4)

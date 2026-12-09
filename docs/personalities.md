@@ -1014,14 +1014,20 @@ Plain Foundation also runs on that worker when its only mapped libraries
 are libSystem, libobjc and Foundation. The [SDK client](../fixtures/darwin-foundation-worker/)
 posts a notification from main and another from the worker. Both callbacks
 must enter before either returns. They check their `NSThread` identities and
-the same captured main bundle's path. This does not admit XML Foundation,
-CoreFoundation, AppKit or additional providers alongside plain Foundation.
+the same captured main bundle's path. The [XML SDK client](../fixtures/darwin-foundation-worker/xml-worker.m)
+adds the worker-capable Expat parser to that graph and uses the XML build of
+Foundation. Main and worker each parse a different string, hold both documents
+live and read distinct element names. Malformed input returns `NSError`. The
+string initializer accepts up to 4096 bytes of declaration-free UTF-8 XML;
+the file initializer still lets the parser detect the file's encoding.
+Neither graph includes CoreFoundation or AppKit.
 
 A [bundled framework](../fixtures/darwin-bundle-import/) can submit the work
 and queue a completion on main under the same rule. Verified Spectacle 1.2
 still stops before entry: Sparkle requests `_dispatch_get_global_queue` in an
-activation with 20 mapped providers. Six remain outside the tested graph: XML Foundation,
-AppKit, CoreFoundation, QuartzCore, Security and WebKit. Both images still
+activation with 20 mapped providers. XML Foundation's four-provider check
+does not cover that combination. AppKit, CoreFoundation, QuartzCore, Security
+and WebKit still lack worker admission. Both images still
 bind against their original dependency ordinals.
 
 Spectacle's executable also calls `dispatch_once`. The provider runs the
