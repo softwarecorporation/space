@@ -1,6 +1,8 @@
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSDictionary.h>
+#import <Foundation/NSError.h>
+#import <Foundation/FoundationErrors.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSUserDefaults.h>
 #import <CoreFoundation/CFNumber.h>
@@ -90,5 +92,14 @@ int main(int argc, char **argv) {
         !matches(withEmpty, root, leaf) || !matches(credits, root, "Credits.txt")) return 9;
     if (!reads(first, atlas ? "AT\0\xff\x81LAS" : "CO\x92VER\0\xfe")) return 10;
     if (!reads(credits, "Ed.1948\n")) return 11;
+    NSError *error = nil;
+    NSString *text = [NSString stringWithContentsOfFile:credits encoding:NSUTF8StringEncoding error:&error];
+    char buffer[9];
+    if ([text length] != 8 || [text getCString:buffer maxLength:8 encoding:NSUTF8StringEncoding] ||
+        ![text getCString:buffer maxLength:9 encoding:NSUTF8StringEncoding] || strcmp(buffer, "Ed.1948\n")) return 13;
+    if ([NSString stringWithContentsOfFile:first encoding:NSUTF8StringEncoding error:&error] ||
+        ![[error domain] isEqualToString:NSCocoaErrorDomain] || [error code] != NSFileReadInapplicableStringEncodingError) return 14;
+    if ([NSString stringWithContentsOfFile:@"/absent" encoding:NSUTF8StringEncoding error:&error] ||
+        [error code] != NSFileReadNoSuchFileError) return 15;
     return puts("NSBundle resource paths: PASS") < 0 ? 12 : 0;
 }

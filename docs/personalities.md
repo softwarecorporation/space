@@ -464,6 +464,14 @@ immutable guest objects supporting `count` and `objectAtIndex:`. An invalid
 index stops the guest with status 127; Objective-C range exceptions and
 general-purpose Foundation collections are not implemented by this subset.
 
+`NSFileManager`'s single-directory URL lookup uses the same search check for
+local applications and the selected CoreFoundation `NSURL` implementation.
+With no user home, user Library and Application Support return nil and, if
+requested, an `NSError` (`NSCocoaErrorDomain`, `NSFileNoSuchFileError`).
+`create:YES` does not grant a writable parent or substitute `/tmp`. Other
+directory/domain combinations outside this slice return an unsupported-error
+result; the method does not implement item replacement or create directories.
+
 [`NSSelectorFromString`](../fixtures/darwin-selector/) returns the address of
 a matching compiler-emitted selector name, not a pointer into the caller's
 NSString. It searches the read-only `__TEXT,__objc_methname` section of the

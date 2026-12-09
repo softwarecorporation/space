@@ -1056,8 +1056,9 @@ check_search_dirs() {
 }
 check_search_dirs search-standalone "$search_client" empty
 check_search_dirs search-unselected "$search_bundle" empty
-check_search_dirs search-selected "$search_bundle" selected --bundle-resource Marker
+check_search_dirs search-selected "$search_bundle" selected "29:$BUILD_DIR/corefoundation.bin" --bundle-resource Marker
 echo 'PASS: empty user caches; local /Applications leads to a readable selected resource only; indexing at count stops the guest'
+echo 'PASS: NSFileManager returns an existing local application directory URL; missing user directories report NSError even with create:YES'
 echo 'PASS: /tmp/ supports independent file offsets and unlink, denies traversal, and starts empty after normal and bounds exits'
 
 chmod_bundle="$BUILD_DIR/Mode.app"

@@ -1,6 +1,11 @@
 #import <Foundation/NSArray.h>
+#import <Foundation/NSError.h>
+#import <Foundation/FoundationErrors.h>
+#import <Foundation/NSFileManager.h>
 #import <Foundation/NSPathUtilities.h>
 #import <Foundation/NSString.h>
+#import <Foundation/NSURL.h>
+#import <objc/runtime.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
@@ -39,6 +44,41 @@ static int check_temporary_directory(void) {
     return puts(directory) < 0;
 }
 
+static int cocoa_error(NSError *error, NSInteger code) {
+    Class cls = object_getClass(error);
+    while (cls && cls != [NSError class]) cls = class_getSuperclass(cls);
+    return cls && [error code] == code &&
+           [[error domain] isEqualToString:NSCocoaErrorDomain] && [[error localizedDescription] length];
+}
+
+static int check_directory_url(int selected, NSString **application_path) {
+    NSFileManager *manager = [NSFileManager defaultManager];
+    for (int create = 0; create <= 1; ++create) {
+        NSError *error = nil;
+        if ([manager URLForDirectory:NSApplicationSupportDirectory inDomain:NSUserDomainMask
+                   appropriateForURL:nil create:create error:&error] || !cocoa_error(error, NSFileNoSuchFileError)) return 21;
+        if ([manager URLForDirectory:NSLibraryDirectory inDomain:NSUserDomainMask
+                   appropriateForURL:nil create:create error:NULL]) return 22;
+        error = nil;
+        NSURL *url;
+        @autoreleasepool {
+            url = [[manager URLForDirectory:NSApplicationDirectory inDomain:NSLocalDomainMask
+                          appropriateForURL:nil create:create error:&error] retain];
+            if (!selected && (url || !cocoa_error(error, NSFileNoSuchFileError))) return 24;
+        }
+        if (selected) {
+            if (!url || ![url isFileURL] || strcmp([[url absoluteString] UTF8String], "file:///Applications/") ||
+                strcmp([[url path] UTF8String], "/Applications")) return 23;
+            if (create) *application_path = [[url path] retain];
+            [url release];
+        }
+    }
+    NSError *error = nil;
+    if ([manager URLForDirectory:NSApplicationDirectory inDomain:NSLocalDomainMask | NSUserDomainMask
+               appropriateForURL:nil create:YES error:&error] || !cocoa_error(error, NSFeatureUnsupportedError)) return 25;
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2 || argc > 3) return 64;
     int bundled = strcmp(argv[1], "selected") == 0;
@@ -55,12 +95,16 @@ int main(int argc, char **argv) {
 
     static const char leaf[] = "/Search.app/Contents/Resources/Marker";
     char child[sizeof("/Applications") - 1 + sizeof(leaf)] = "/Applications";
+    NSString *url_path = nil;
+    int url_status = check_directory_url(bundled, &url_path);
+    if (url_status) return url_status;
     if (bundled) {
         NSString *path = [apps objectAtIndex:0];
-        const char *bytes = [path UTF8String];
-        if (!bytes || strcmp(bytes, "/Applications")) return 3;
+        const char *bytes = [url_path UTF8String];
+        if (!bytes || ![path isEqualToString:url_path] || strcmp(bytes, "/Applications")) return 3;
         memcpy(child, bytes, sizeof("/Applications") - 1);
         puts(bytes);
+        [url_path release];
     }
     memcpy(child + sizeof("/Applications") - 1, leaf, sizeof(leaf));
     int fd = open(child, O_RDONLY);

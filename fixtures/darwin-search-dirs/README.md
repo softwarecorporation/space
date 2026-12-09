@@ -21,6 +21,16 @@ packaged byte `S` and checks that opening it for writing fails. In the other
 two cases opening that file must fail. This
 tests Space's selected resource namespace, not the host's Applications folder.
 
+The same client calls `-[NSFileManager URLForDirectory:inDomain:appropriateForURL:create:error:]`
+with `create:NO` and `YES`. A selected marker makes the local applications
+directory searchable; the returned file URL spells `file:///Applications/`.
+The client retains it across pool drain, then retains its `path`, releases the
+URL and opens the marker using that path. Without selected resources the local
+lookup must return nil with `NSFileNoSuchFileError`. In all three images a
+user Application Support lookup must return nil and an NSError with the Cocoa
+domain, missing-file code and a nonempty description. User Library also fails
+when passed a null error pointer. Combining user and local domains is refused.
+
 In all three images the client checks that `NSTemporaryDirectory()` returns
 `/tmp/` and uses those bytes to form the name `probe`. It creates the file
 exclusively, rejects a duplicate create, writes `AB`, and reads from two

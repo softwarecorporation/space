@@ -12,6 +12,9 @@ It looks up `Credits.txt`, the omitted sibling, a nonexistent basename, and
 the selected basename with the wrong extension. Only after those lookups does
 it ask all four successful NSString results for their values again. It opens
 the two distinct paths and compares all eight bytes and EOF for each file.
+It also decodes `Credits.txt` through NSString, checks the exact C-string
+capacity including the terminator, and distinguishes invalid UTF-8 in the
+binary resource from an absent file using Cocoa's error domain and codes.
 
 ## Run the same binary on macOS
 
@@ -41,7 +44,8 @@ for `Cover.map` the modes are reversed. Both transcripts require exits 0, 2,
 Client exits: 1 = no main bundle; 2–4 = selected path from split, nil or
 empty extension; 5 = credits path; 6–8 = omitted, unknown or mismatched
 lookup returned an object; 9 = an earlier result changed; 10–11 = selected
-or credits bytes/EOF/read/close; 12 = output error; 64 = usage.
+or credits bytes/EOF/read/close; 12 = output error; 13 = text contents or
+capacity; 14–15 = invalid or missing file error; 64 = usage.
 
 The SDK client's `plist` modes send `initWithContentsOfFile:` to an allocated
 NSDictionary. Two images select the same `Settings.plist` path with opposite

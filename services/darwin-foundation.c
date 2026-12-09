@@ -14,7 +14,7 @@ extern void foundation_unsupported(void) __attribute__((noreturn));
 extern void foundation_write_log(const char *, size_t);
 
 /* Direct PC-relative references: the flat guest image has no dynamic GOT. */
-extern __attribute__((visibility("hidden"))) const uintptr_t empty_paths[], local_paths[], temp_string[];
+extern __attribute__((visibility("hidden"))) const uintptr_t empty_paths[], local_paths[], temp_string[], applications_string[];
 extern __attribute__((visibility("hidden"))) const uint8_t applications_path[], temp_path[];
 extern __attribute__((visibility("hidden"))) const char string_class[], alloc_sel[];
 extern __attribute__((visibility("hidden"))) const char utf8_sel[], byte_length_sel[], description_sel[];
@@ -2497,6 +2497,103 @@ const void *bundle_resource_paths(const void *bundle, const void *cmd, const voi
     typedef const void *list_fn(const char *, int, const void *, const void *, __typeof__(&owned_string));
     const struct name_string *exe = executable_path(bundle);
     return foundation_borrow((*(list_fn **)0x500d1080)(exe ? exe->bytes : NULL, bundle == main_bundle(), ext, dir, owned_string));
+}
+
+signed char string_get_cstring(const void *self, const char *cmd, char *dest, size_t capacity, size_t encoding)
+{
+    (void)cmd;
+    if (encoding != 4 || !dest) return 0;
+    size_t n;
+    const char *p = utf8(self, &n);
+    if (n >= capacity) return 0;
+    for (size_t i = 0; i < n; ++i) dest[i] = p[i];
+    dest[n] = 0;
+    return 1;
+}
+
+extern __attribute__((visibility("hidden"))) const struct error file_read_error, file_missing_error,
+    file_encoding_error, file_capacity_error;
+
+extern __attribute__((visibility("hidden"))) const struct error directory_missing_error,
+    directory_unsupported_error, directory_capacity_error;
+
+const void *manager_directory(const void *self, const char *cmd, unsigned long directory, unsigned long domain,
+                              const void *appropriate, signed char create, const void **error)
+{
+    enum { applications = 1, library = 5, application_support = 14, user_domain = 1, local_domain = 2 };
+    (void)self; (void)cmd; (void)appropriate; /* relevant only for item replacement, not supported */
+    (void)create; /* No mkdir authority: existing directories need no write; missing ones stay absent. */
+    const struct error *failure = &directory_missing_error;
+    if (domain == user_domain && (directory == application_support || directory == library || directory == applications))
+        goto failed; /* The activation has no user home. */
+    if (domain != local_domain || directory != applications) goto unsupported;
+    if (foundation_search_paths(directory, domain, 0) == empty_paths) goto failed;
+
+    /* NSURL is owned by the selected CoreFoundation image. */
+    if (!(*(const uint32_t *)0x4ffffff8 & (1u << 7)) || (*(const uint32_t *)0x50003ffc & 384) != 384) goto unsupported;
+    const void *cls = cf_lookup("_OBJC_CLASS_$_NSURL", sizeof "_OBJC_CLASS_$_NSURL");
+    static const char selector[] = "fileURLWithPath:isDirectory:";
+    if (!cls || !receiver_types(cls, selector)) goto unsupported;
+    const void *url = (void *)foundation_send(cls, selector, applications_string, 1);
+    if (url) return foundation_borrow(url);
+    failure = &directory_capacity_error;
+    goto failed;
+unsupported:
+    failure = &directory_unsupported_error;
+failed:
+    if (error) *error = failure;
+    return NULL;
+}
+
+const void *string_read_file(const void *cls, const char *cmd, const void *path, size_t encoding, const void **error)
+{
+    (void)cmd;
+    if (cls != string_class) foundation_unsupported();
+    const struct error *failure = &file_encoding_error;
+    if (encoding != 4) goto failed;
+    failure = &file_read_error;
+    const char *name = path_bytes(path);
+    if (!name || !(*(const uint32_t *)0x4ffffff8 & 1)) goto failed;
+    int (*open_file)(const char *, int) = descriptor_api("_open", sizeof "_open");
+    int fd = open_file(name, 0);
+    if (fd < 0) {
+        int *(*errno_slot)(void) = descriptor_api("___error", sizeof "___error");
+        if (*errno_slot() == 2) failure = &file_missing_error;
+        goto failed;
+    }
+    int (*stat_file)(int, void *) = descriptor_api("_fstat$INODE64", sizeof "_fstat$INODE64");
+    intptr_t (*read_file)(int, void *, size_t) = descriptor_api("_read", sizeof "_read");
+    uint64_t st[18]; /* Darwin x86_64 stat$INODE64, st_size at byte 96 */
+    char *bytes = NULL;
+    size_t n = 0, units = 0;
+    if (stat_file(fd, st) || st[12] > INT64_MAX) goto close;
+    n = st[12];
+    if (!(bytes = guest_malloc(n + 1))) { failure = &file_capacity_error; goto close; }
+    for (size_t pos = 0; pos < n;) {
+        intptr_t got = read_file(fd, bytes + pos, n - pos);
+        if (got <= 0 || (size_t)got > n - pos) goto close;
+        pos += got;
+    }
+    size_t start = n >= 3 && (uint8_t)bytes[0] == 0xef && (uint8_t)bytes[1] == 0xbb && (uint8_t)bytes[2] == 0xbf ? 3 : 0;
+    for (size_t i = start; i < n;) {
+        uint32_t scalar = decode_scalar(bytes, n, &i);
+        if (scalar == UINT32_MAX) { failure = &file_encoding_error; goto close; }
+        units += 1 + (scalar > 0xffff);
+    }
+    n -= start;
+    if (start) for (size_t i = 0; i < n; ++i) bytes[i] = bytes[i + start];
+    bytes[n] = 0;
+    close_fd(fd);
+    const void *s = owned_string(bytes, n, units);
+    if (s) return foundation_borrow(s);
+    failure = &file_capacity_error;
+    goto failed;
+close:
+    close_fd(fd);
+    guest_free(bytes);
+failed:
+    if (error) *error = failure;
+    return NULL;
 }
 
 #ifdef SPACE_FOUNDATION_XML

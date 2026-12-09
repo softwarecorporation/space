@@ -69,7 +69,7 @@ extern handle_open, handle_close, handle_write, handle_retain, handle_release
 extern pipe_create, pipe_init, pipe_reader, pipe_writer, pipe_retain, pipe_release
 global pipe_class, handle_class
 global stdin_object:data hidden, stdout_object:data hidden, stderr_object:data hidden
-extern manager_access
+extern manager_access, manager_directory
 extern process_identifier
 extern bundle_resource_path, bundle_resource_paths
 extern signature_create, invocation_create, invocation_set_target, invocation_set_selector
@@ -81,7 +81,7 @@ global executable_path
 global NSLocalizedDescriptionKey_object
 global dict_class, mutable_dict_class, mutable_array_class
 global foundation_send, foundation_write_log, foundation_unsupported
-global empty_paths, local_paths, applications_path
+global empty_paths, local_paths, applications_path, applications_string
 global temp_path, temp_string
 global string_class, alloc_sel
 global utf8_sel, byte_length_sel, description_sel
@@ -251,7 +251,7 @@ bundle_class_methods:
 extern bundle_for_class, framework_executable_path
 align 8, db 0
 string_methods:
-    dd 24, 11
+    dd 24, 12
     dq utf8_sel, bytes_type, string_bytes
     dq length_sel, length_type, string_length
     dq description_sel, object_type, string_self
@@ -263,13 +263,18 @@ string_methods:
     dq trim_sel, lookup_type, string_trim
     dq .append_sel, lookup_type, string_append
     dq .equal_sel, path_bool_type, string_equal
+    dq .cstring, .cstring_type, string_get_cstring
+.cstring: db 'getCString:maxLength:encoding:',0
+.cstring_type: db 'c40@0:8*16Q24Q32',0
 .append_sel: db 'stringByAppendingString:',0
 .equal_sel: db 'isEqualToString:',0
-extern string_equal
+extern string_equal, string_get_cstring, string_read_file
 align 8, db 0
 string_class_methods:
-    dd 24, 1
+    dd 24, 2
     dq from_utf8_sel, encoding_type, string_from_utf8
+    dq .read, json_data_type, string_read_file
+.read: db 'stringWithContentsOfFile:encoding:error:',0
 from_utf8_sel: db 'stringWithUTF8String:',0
 bundle_name equ bundle_export + 14 ; public name after _OBJC_CLASS_$_
 string_name equ string_export + 14
@@ -714,6 +719,20 @@ json_error_methods: dd 24, 5
 json_error: dq json_error_type_class, json_message, 3840, NSCocoaErrorDomain_object, 0
 json_message: dq string_class, json_message_bytes
 json_message_bytes: db 'Invalid JSON, unsupported value or option, or Foundation capacity exceeded.',0
+%macro file_error 3
+align 8, db 0
+global %1:data hidden
+%1: dq json_error_type_class, %%description, %2, NSCocoaErrorDomain_object, 0
+%%description: dq string_class, %%text
+%%text: db %3,0
+%endmacro
+file_error file_read_error, 256, 'Could not read the file.'
+file_error file_missing_error, 260, 'File not found.'
+file_error file_encoding_error, 261, 'Could not decode the file using the requested encoding.'
+file_error file_capacity_error, 263, 'The file does not fit in memory.'
+file_error directory_missing_error, 4, 'Directory not found.'
+file_error directory_unsupported_error, 3328, 'Directory URL lookup is not supported for this request.'
+file_error directory_capacity_error, 263, 'Not enough memory for the directory URL.'
 align 8, db 0
 script_methods: dd 24, 9
     dq script_source_init_sel, lookup_type, script_init
@@ -901,11 +920,14 @@ align 8, db 0
 manager_object: dq manager_class
 manager_class_methods: dd 24, 1
     dq default_manager_sel, object_type, default_manager
-manager_methods: dd 24, 4
+manager_methods: dd 24, 5
     dq exists_sel, path_bool_type, manager_exists
     dq writable_sel, path_bool_type, manager_writable
+    dq directory_sel, directory_type, manager_directory
     dq retain_sel, object_type, string_self
     dq release_sel, void_type, string_self
+directory_sel: db 'URLForDirectory:inDomain:appropriateForURL:create:error:',0
+directory_type: db '@52@0:8Q16Q24@32c40^@44',0
 default_manager_sel: db 'defaultManager',0
 exists_sel: db 'fileExistsAtPath:',0
 writable_sel: db 'isWritableFileAtPath:',0
