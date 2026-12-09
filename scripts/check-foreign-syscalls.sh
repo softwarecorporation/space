@@ -1193,6 +1193,14 @@ awk '/^NSProcessInfo: PASS pid=[1-9][0-9]*$/ { ids[$3]++; n++ } END { exit !(n =
 [ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
 echo 'PASS: Foundation and getpid agree on distinct launch IDs; selector lookup distinguishes class and instance methods'
 
+run_linked waitpid "$SPACE_DIR/fixtures/darwin-process-info/waitpid.macho" 'darwinrun waitpid\ndarwinrun waitpid\n' "$libsystem"
+wait_ok=('space> darwinrun waitpid' 'waitpid: no children with live GCD worker: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun waitpid$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${wait_ok[@]}" "${wait_ok[@]}" 'space> halt')
+
+run_linked cpu-sysctl "$SPACE_DIR/fixtures/darwin-sysctl-cpu/cpu.macho" 'darwinrun cpu\ndarwinrun cpu\n' "$libsystem"
+cpu_ok=('space> darwinrun cpu' 'sysctl: x86/arch1, 64-bit, SSE/SSE2, one CPU; sizes, refusal and canaries OK' 'darwin: process exit 0')
+sed -n '/^space> darwinrun cpu$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${cpu_ok[@]}" "${cpu_ok[@]}" 'space> halt')
+
 cp "$SPACE_DIR/fixtures/darwin-file-manager/file-manager.macho" "$bundle/Contents/MacOS/Reader"
 for selected in Data Omitted; do
   expected=data; other=omitted

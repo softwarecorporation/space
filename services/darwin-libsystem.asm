@@ -9,6 +9,7 @@ extern guest_init_diagnostics,guest_perror,guest_warn,guest_warnx
 extern guest_mkstemp
 extern guest_fts_open,guest_fts_read,guest_fts_close
 extern guest_strtoull,guest_find_unwind_sections,guest_register_add_image,guest_sprintf_chk
+extern guest_sysctlbyname
 extern guest_asprintf,guest_dispatch_async,guest_dispatch_main,guest_dispatch_once
 extern guest_dispatch_get_global_queue
 extern guest_hash_create,guest_hash_search,guest_mutex_lock,guest_mutex_unlock
@@ -33,7 +34,9 @@ dd write_name, file_write, unlink_name, file_unlink
 dd chmod_name, file_chmod, lchmod_name, file_chmod ; neither guest namespace contains symlinks
 dd fchown_name, file_fchown
 dd seek_name, file_seek, pipe_name, file_pipe
+dd waitpid_name, process_wait
 dd pid_name, process_id
+dd sysctlbyname_name, query_sysctl
 dd fopen_name, open_stream, fread_name, read_items, ferror_name, stream_error
 dd feof_name, stream_eof, fclose_name, close_stream
 dd fseek_name, seek_stream, fseeko_name, seek_stream, ftell_name, tell_stream
@@ -86,7 +89,9 @@ fchown_name: db '_fchown',0
 close_name: db '_close',0
 seek_name: db '_lseek',0
 pipe_name: db '_pipe',0
+waitpid_name: db '_waitpid',0
 pid_name: db '_getpid',0
+sysctlbyname_name: db '_sysctlbyname',0
 fopen_name: db '_fopen',0
 fread_name: db '_fread',0
 ferror_name: db '_ferror',0
@@ -241,6 +246,8 @@ executable_path:
     mov eax,-1
     ret
 
+errno_slot: jmp context_errno
+section .text
 ; A legacy activation has no context selector (CF set) and keeps its errno
 ; at the original launch-stack address. The GCD2 worker has its own slot.
 current_context:
@@ -253,7 +260,7 @@ current_context:
     xor eax,eax
 .return:
     ret
-errno_slot:
+context_errno:
     call current_context
     test eax,eax
     mov eax,0x6000fffc
@@ -261,6 +268,7 @@ errno_slot:
     mov eax,0x61010000
 .return:
     ret
+section .provider
 worker_wake:
     mov eax,0x3000100
     jmp worker_call
@@ -270,9 +278,11 @@ worker_call:
     syscall
     jc fatal
     ret
+process_wait: jmp waitpid_body
 process_id:
     mov eax,0x2000014
     jmp file_call
+query_sysctl: jmp guest_sysctlbyname
 file_pipe:
     mov eax,0x200002a
     syscall
@@ -340,7 +350,16 @@ file_call:
 .return:
     ret
 
-getchar:
+getchar: jmp getchar_body
+section .text
+waitpid_body:
+    test edx,~(0x10 | 2 | 1)    ; Darwin WCONTINUED | WUNTRACED | WNOHANG
+    mov eax,22                  ; EINVAL precedes the search for children
+    jnz file_call.error
+    mov eax,10                  ; ECHILD: no fork/spawn; a worker shares this PID
+    jmp file_call.error
+
+getchar_body:
     push rax
     mov eax,0x2000003
     xor edi,edi
@@ -358,6 +377,7 @@ getchar:
     mov eax,-1
     ret
 
+section .provider
 putchar:
     push rdi
     mov rsi,rsp

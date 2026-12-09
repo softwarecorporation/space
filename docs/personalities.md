@@ -879,6 +879,12 @@ task. Sparkle also probes `operatingSystemVersion` with `instancesRespondToSelec
 the guest searches the class hierarchy and returns `NO` for that selector.
 Sudden termination remains unsupported rather than acknowledged without effect.
 
+The linked namespace has no child processes. `waitpid` checks the Darwin
+option bits, then returns `-1/ECHILD` without touching the status word; the
+activation's GCD worker shares its PID. The [CPU query client](../fixtures/darwin-sysctl-cpu/)
+reads the activation's single x86 CPU and baseline SSE capabilities through
+`sysctlbyname`. No host model, clock frequency or physical RAM size is exposed.
+
 Lookup 85 resolves AppKit's `NSProgressIndicator` at ordinal 1. The
 [SDK client](../fixtures/darwin-progress-indicator/) passed unchanged on macOS
 and Space: two detached indicators retain independent frames and styles when

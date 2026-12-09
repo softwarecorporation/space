@@ -18,6 +18,38 @@ extern const char global_block_class[] __attribute__((visibility("hidden"))),
 struct unwind_sections { uintptr_t header, dwarf, dwarf_size, compact, compact_size; };
 extern int string_compare(const char *, const char *);
 
+/* Darwin reports the CPU family and baseline subtype here, not the Mach-O
+ * header's CPU_TYPE_X86_64 / CPU_SUBTYPE_X86_64_ALL. The activation runs on
+ * one CPU and preserves SSE state; no Mac model or x86_64h ABI is promised. */
+int guest_sysctlbyname(const char *name, void *old, size_t *oldlen,
+                       const void *newp, size_t newlen)
+{
+    (void)newlen; /* A non-null newp requests a write even for zero bytes. */
+    int32_t value;
+    if (!name) { *errno_slot() = 14; return -1; } /* EFAULT */
+    if (!string_compare(name, "hw.cputype")) value = 7; /* CPU_TYPE_X86 */
+    else if (!string_compare(name, "hw.cpusubtype")) value = 4; /* CPU_SUBTYPE_X86_ARCH1 */
+    else if (!string_compare(name, "hw.ncpu") || !string_compare(name, "hw.cpu64bit_capable") ||
+             !string_compare(name, "hw.optional.x86_64") || !string_compare(name, "hw.optional.sse") ||
+             !string_compare(name, "hw.optional.sse2")) value = 1;
+    else if (!string_compare(name, "hw.model")) {
+        *errno_slot() = newp ? 1 : 22; /* EPERM to write; EINVAL without platform model */
+        return -1;
+    } else { *errno_slot() = 2; return -1; } /* ENOENT: no such exported node */
+
+    if (newp) { *errno_slot() = 1; return -1; } /* EPERM */
+    if (old) {
+        if (!oldlen || *oldlen < sizeof value) {
+            if (oldlen) *oldlen = 0; /* An integer is copied as a unit. */
+            *errno_slot() = 12; /* ENOMEM */
+            return -1;
+        }
+        copy(old, &value, sizeof value);
+    }
+    if (oldlen) *oldlen = sizeof value;
+    return 0;
+}
+
 #define MAIN_HEADER ((uintptr_t)0x100000000)
 static uintptr_t bundled_header(void) { return *(const uint32_t *)0x4fffffec; }
 

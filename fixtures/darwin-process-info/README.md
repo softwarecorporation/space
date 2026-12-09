@@ -20,6 +20,21 @@ The test does not assume consecutive PIDs or query the operating system version.
 | `NSProcessInfo` | `init` | YES: inherited from `NSObject` |
 | `NSObject` | `processIdentifier` | NO: implemented on the subclass, not its parent |
 
+## Waiting in a childless activation
+
+`waitpid.macho` is a C client linked only to libSystem. It starts a GCD worker
+and checks that both contexts see the same PID. While the worker is live, the
+main context calls `waitpid` for any child, its own process group, a specific
+process group, its own PID and an unrelated positive PID. Without fork or
+spawn, every valid call returns `-1` with `ECHILD`, even with `WNOHANG`.
+Invalid option bits return `EINVAL` instead. Neither failure changes the
+status word, and the worker's `errno` survives the main context's calls.
+
+Run `darwinrun waitpid` twice with `waitpid.macho` as the linked executable.
+Each launch prints `waitpid: no children with live GCD worker: PASS` and exits 0.
+This follows the [Libc option check](https://github.com/apple-oss-distributions/Libc/blob/337e89574a59b5259d3c953a425bbd3bb2ffff04/gen/FreeBSD/waitpid.c#L52-L66)
+and [XNU's no-child case before `WNOHANG`](https://github.com/apple-oss-distributions/xnu/blob/88cc0b975a863932db8d475bd87c96c73292f9a3/bsd/kern/kern_exit.c#L1772-L1781).
+
 ## Rebuild and inspect
 
 From the repository root, with Clang/LLD 19.1.7 and the [pinned macOS 10.12
