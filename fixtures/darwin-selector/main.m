@@ -60,6 +60,7 @@ int main(int argc, char **argv) {
         // A suffix of the bundled method name, not a registered name itself.
         if (!strcmp(argv[1], "unregistered")) (void)NSSelectorFromString(@"Mix:");
         else if (!strcmp(argv[1], "ambiguous")) (void)NSSelectorFromString(@"sharedProbe");
+        else if (!strcmp(argv[1], "uid-ambiguous")) (void)sel_getUid("sharedProbe");
         else if (!strcmp(argv[1], "nonclass")) (void)NSStringFromClass((Class)@"SelectorProbe");
         else if (!strcmp(argv[1], "nonselector")) {
             static char text[] = "probeSeed";
@@ -71,6 +72,7 @@ int main(int argc, char **argv) {
     SEL seed = NSSelectorFromString(@"probeSeed");
     SEL mix = NSSelectorFromString(@"probeMix:");
     if (!seed || !mix || seed == mix || seed != @selector(probeSeed) ||
+        seed != sel_getUid("probeSeed") || mix != sel_getUid("probeMix:") ||
         seed != NSSelectorFromString(@"probeSeed") || mix != NSSelectorFromString(@"probeMix:"))
         return 2;
     Class receiver = objc_lookUpClass("SelectorProbe");

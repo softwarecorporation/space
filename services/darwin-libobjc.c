@@ -1066,3 +1066,15 @@ void guest_set_ivar(void *self, const Ivar *ivar, void *value) {
 }
 
 #include "darwin-objc-accessors.inc"
+
+#include "darwin-compiled-selector.h"
+
+const char *guest_sel_get_uid(const char *name) {
+    if (!name) return NULL;
+    size_t span = readable(name);
+    size_t n = length(name, span < 256 ? span : 256);
+    if (!n) unsupported();
+    const char *sel = compiled_selector(name, n);
+    if (!sel) unsupported();
+    return sel;
+}

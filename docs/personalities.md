@@ -453,6 +453,8 @@ executable and its inspected framework. One unambiguous, NUL-terminated name
 of 1–255 UTF-8 bytes is supported. Unknown names and duplicate spellings stop
 the guest with status 127; dynamic registration and cross-image selector
 uniquing are not implemented. Resolving a selector does not call the method.
+Guest libobjc's `sel_getUid` uses the same lookup without loading Foundation.
+It accepts a C string and returns the compiled selector, or null for a null name.
 
 The same client reads `NSStringFromClass` for classes in its executable,
 framework and libobjc. `NSStringFromSelector` accepts a selector entry from
@@ -1188,8 +1190,8 @@ The loader accepts the absent weak `_objc_readClassPair` at preflight and
 continues through `_objc_retainBlock`, `_object_getIndexedIvars`, `_object_getIvar`
 and `_object_setIvar`. Sparkle also resolves `_open`, `_perror`,
 `_protocol_getMethodDescription`, `_protocol_getName` and both mutex calls.
-It binds `_readlink` and `_removexattr` before stopping at `_sel_getUid`,
-still before guest entry.
+It binds `_readlink`, `_removexattr` and `_sel_getUid` before stopping at
+libSystem's `_statfs$INODE64`, still before guest entry.
 
 Sparkle's weak lazy import of `property_copyAttributeList` resolves to guest
 libobjc. The [SDK client](../fixtures/darwin-property-attributes/) reads flags,

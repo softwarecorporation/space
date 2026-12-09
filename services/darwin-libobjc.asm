@@ -20,6 +20,7 @@ dd send_name-$$, msg_send-$$, cache_name-$$, empty_cache-$$
 dd vtable_name-$$, empty_vtable-$$
 dd super_name-$$, msg_send_super2-$$, get_name-$$, pair_lookup_entry-$$
 dd lookup_name-$$, pair_lookup_entry-$$
+dd sel_uid_name-$$, sel_uid_entry-$$
 dd allocate_pair_name-$$, allocate_pair_entry-$$, register_pair_name-$$, register_pair_entry-$$
 dd initialize_pair_name-$$, initialize_pair_entry-$$
 dd construct_name-$$, construct_entry-$$
@@ -112,7 +113,6 @@ cache_name:  db '__objc_empty_cache',0
 vtable_name: db '__objc_empty_vtable',0
 super_name:  db '_objc_msgSendSuper2',0
 get_name:    db '_objc_getClass',0
-lookup_name: db '_objc_lookUpClass',0
 root_export: db '_OBJC_CLASS_$_NSObject',0
 root_meta_export: db '_OBJC_METACLASS_$_NSObject',0
 alloc_export: db '_objc_alloc',0
@@ -915,6 +915,10 @@ retain_auto_body:
     jmp auto_entry
 
 section .provider
+lookup_name: db '_objc_lookUpClass',0
+extern guest_sel_get_uid
+sel_uid_name: db '_sel_getUid',0
+sel_uid_entry: jmp guest_sel_get_uid
 mutation_name: db '_objc_enumerationMutation',0
 extern guest_protocol_method_description
 protocol_description_name: db '_protocol_getMethodDescription',0

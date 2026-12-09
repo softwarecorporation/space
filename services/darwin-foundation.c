@@ -5,7 +5,7 @@
 #include "darwin-libsystem-lookup.h"
 #include "darwin-libobjc-observer.h"
 #include "darwin-launch-slot.h"
-#include "darwin-macho64.h"
+#include "darwin-compiled-selector.h"
 
 extern uintptr_t foundation_send(const void *, const char *, ...);
 extern void foundation_unsupported(void) __attribute__((noreturn));
@@ -667,12 +667,6 @@ void pipe_release(struct foundation_pipe *p, const void *sel)
         handle_release(&p->writer, sel);
         p->isa = NULL;
     }
-}
-
-static int equal_bytes(const char *a, const char *b, size_t n)
-{
-    for (size_t i = 0; i < n; ++i) if (a[i] != b[i]) return 0;
-    return 1;
 }
 
 /* An unscheduled selector timer belongs to the guest activation. No clock or
@@ -2032,40 +2026,9 @@ void exception_raise(const struct exception *e, const void *sel)
     foundation_unsupported();
 }
 
-static const char *image_selector(const char *header, const char *query, size_t n, const char *found)
-{
-    const char *cmd = header + 32;
-    for (uint32_t k = *(const uint32_t *)(header + 16); k; --k) {
-        const struct segment_command64 *seg = (const void *)cmd;
-        cmd += seg->size;
-        if (seg->cmd != 0x19 || seg->initprot != 5) continue;
-        const struct section64 *s = (const void *)(seg + 1);
-        for (uint32_t i = 0; i < seg->sections; ++i, ++s) {
-            if (s->flags != 2 || !equal_bytes(s->name, "__objc_methname", 16)) continue;
-            const char *p = header + s->offset, *end = p + s->size;
-            while (p < end) {
-                const char *name = p;
-                while (p < end && *p) ++p;
-                if (p == end) foundation_unsupported();
-                /* n == 0: reverse lookup by SEL identity, never dereference
-                 * an unverified caller-supplied selector as a C string. */
-                if (!n && name == query && p > name && p - name <= 255) return name;
-                if (n && (size_t)(p - name) == n && equal_bytes(name, query, n)) {
-                    if (found) foundation_unsupported(); /* no cross-image selector uniquing yet */
-                    found = name;
-                }
-                ++p;
-            }
-        }
-    }
-    return found;
-}
-
 static const char *selector_name(const char *query, size_t n)
 {
-    const char *sel = image_selector((const char *)0x100000000UL, query, n, NULL);
-    uintptr_t dylib = *(const uint32_t *)0x4fffffec; /* libobjc DYLIB_HEADER */
-    if (dylib) sel = image_selector((const char *)dylib, query, n, sel);
+    const char *sel = compiled_selector(query, n);
     if (!sel) foundation_unsupported();
     return sel;
 }

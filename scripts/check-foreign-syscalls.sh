@@ -961,7 +961,7 @@ echo 'PASS: two plain Foundation worker rendezvous; missing FWP1, missing OWR1 a
 selector_input='darwinrun selector\n'
 selector_success=('space> darwinrun selector' 'executable method' 'bundled method' 'class and selector names: PASS' 'darwin: process exit 0')
 selector_expected=("${selector_success[@]}")
-for mode in unregistered ambiguous nonclass nonselector; do
+for mode in unregistered ambiguous uid-ambiguous nonclass nonselector; do
   selector_input+="darwinrun selector $mode\ndarwinrun selector\n"
   selector_expected+=("space> darwinrun selector $mode" 'darwin: process exit 127' "${selector_success[@]}")
 done
@@ -970,6 +970,15 @@ run_linked selector "$SPACE_DIR/fixtures/darwin-selector/SelectorProbe.app" \
 sed -n '/^space> darwinrun selector$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   "${selector_expected[@]}" 'space> halt')
 echo 'PASS: both images dispatch; class and selector names survive allocation exhaustion; invalid inputs exit 127 before relaunch'
+
+uid_app="$BUILD_DIR/Uid.app"
+mkdir -p "$uid_app"
+cp -R "$SPACE_DIR/fixtures/darwin-selector/SelectorProbe.app/." "$uid_app/"
+cp "$SPACE_DIR/fixtures/darwin-selector/uid.macho" "$uid_app/Contents/MacOS/SelectorProbe"
+run_linked selector-uid "$uid_app" 'darwinrun selector\ndarwinrun selector dynamicName\ndarwinrun selector\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+uid_ok=('space> darwinrun selector' 'bundled method' 'C selector lookup: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun selector$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${uid_ok[@]}" 'space> darwinrun selector dynamicName' 'darwin: process exit 127' "${uid_ok[@]}" 'space> halt')
 
 search_client="$SPACE_DIR/fixtures/darwin-search-dirs/search-dirs.macho"
 search_bundle="$BUILD_DIR/Search.app"
