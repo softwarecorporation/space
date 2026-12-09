@@ -241,11 +241,23 @@ immortal_type:
     xor eax,eax
     lea rcx,[rdi-DARWIN_SC_STRINGS]
     cmp rcx,6*16
-    jae .done
+    jae .uti
     test cl,15
     jnz .done
     bt qword [abs 0x4ffffff8],19
+    jc .string
+    ret
+.uti:
+    cmp rdi,0x5000b100          ; CoreServices' two __NSCFConstantString objects
+    je .uti_page
+    cmp rdi,0x5000b120
+    jne .done
+.uti_page:
+    bt dword [abs 0x4ffffff8],11
     jnc .done
+    lea rcx,[rel literal_class]
+    cmp [rdi],rcx              ; older CoreServices pages have no UTI objects
+    jne .done
 .string:
     mov eax,0x53545231              ; opaque guest string type ID
 .done:
@@ -399,7 +411,8 @@ data_type_id:
     ret
 
 ; Clang's __cfstring objects bind their isa directly to this class.
-times 0x668-($-$$) db 0
+times 0x664-($-$$) db 0
+db 'UTI1'                       ; recognizes CoreServices' immutable string pair
 align 8, db 0
 literal_class: dq literal_meta, DARWIN_STRING_CLASS, 0, 0, literal_ro
 literal_meta: dq DARWIN_ROOT_META, DARWIN_STRING_META, 0, 0, literal_meta_ro

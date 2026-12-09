@@ -128,15 +128,14 @@ var darwin-worker-headers: [DarwinWorkerHeader] = [
   DarwinWorkerHeader {provider: DARWIN-APPLICATIONSERVICES, count: 0, offset: 4092, tag: "AXW1"},
   DarwinWorkerHeader {provider: DARWIN-CARBON, count: 7, offset: 72, tag: "EVT1"},
   DarwinWorkerHeader {provider: DARWIN-CORESERVICES, count: 6, offset: 64, tag: "CSV1"},
+  DarwinWorkerHeader {provider: DARWIN-CORESERVICES, count: 8, offset: 80, tag: "CSV2"},
   DarwinWorkerHeader {provider: DARWIN-QUARTZCORE, count: 12, offset: 4092, tag: "QCW1"},
   DarwinWorkerHeader {provider: DARWIN-IOKIT, count: 3, offset: 40, tag: "IOQ1"}]
 
 fn darwin-header-worker(idx: Int, page: Int) -> Bool {
-  for i in 0..8 {
+  for i in 0..9 {
     let row = darwin-worker-headers[i]
-    if row.provider == idx {
-      return (row.count == 0 || row.count == load32(page + 12)) && memcmp(page + row.offset, row.tag, 4) == 0
-    }
+    if row.provider == idx && (row.count == 0 || row.count == load32(page + 12)) && memcmp(page + row.offset, row.tag, 4) == 0 { return true }
   }
   return false
 }
@@ -276,6 +275,11 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
       let prefix = darwin-objc-prefix(name, len)
       let cls = name + prefix
       let n = len - prefix
+      // Only the UTI globals need CoreFoundation; the FSRef-only worker does not.
+      if idx == DARWIN-CORESERVICES && darwin-li-name(name, len, "_kUTTypeApplication _kUTTypeBundle") != 0 {
+        let cf = load64(darwin-provider-rows + DARWIN-COREFOUNDATION * 16)
+        if cf == 0 || memcmp(cf + 0x664, "UTI1", 4) != 0 { return 0 }
+      }
       if idx == DARWIN-APPLICATIONSERVICES && darwin-li-name(name, len, "_AXUIElementCreateApplication") != 0 {
         let cf = load64(darwin-provider-rows + DARWIN-COREFOUNDATION * 16)
         if cf == 0 || memcmp(cf + 4084, "AXE1", 4) != 0 { return 0 }

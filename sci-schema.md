@@ -242,7 +242,7 @@ values; this grants no accessibility or window access. The same graph accepts
 a sized `BZR1` decoder (36) or `XAR1` archive reader (37). The readers use
 their existing private workspaces; neither adds write access to the bundle.
 Carbon (30) and CoreServices (31) can join the XML graph with their `EVT1`
-and `CSV1` headers respectively. Events remain process-local; `FSRef` lookup
+and `CSV1` or `CSV2` headers respectively. Events remain process-local; `FSRef` lookup
 still uses the read-only package namespace. Each mapped provider must
 independently qualify, including CoreGraphics or CommonCrypto when
 mapped only as a re-export.
@@ -710,7 +710,10 @@ uses the same size check. Within the XML Foundation graph its transform
 groups share CoreFoundation's slot lock; execution consumes the group once
 before reading the stream or verifying a signature. Kind 35 can participate
 with the `IOQ1` queue ABI described above. Kind 31 (CoreServices) permits a
-worker when its six exports are followed by `CSV1` at offset 64. Layout lookup
+worker when six exports are followed by `CSV1` at offset 64, or eight by
+`CSV2` at offset 80. The extra two exports are immutable `CFStringRef` slots
+for the application and bundle UTIs. Binding them requires CoreFoundation's
+`UTI1` marker at offset `0x664`; the original six need no such marker. Layout lookup
 uses caller-owned buffers, and file references resolve through the same package
 namespace on either thread. Kind 30 (Carbon) permits a worker when its seven
 event exports are followed by `EVT1` at offset 72. All seven serialize access

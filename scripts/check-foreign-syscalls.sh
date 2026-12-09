@@ -1236,11 +1236,46 @@ sed -n '/^space> darwinrun worker /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pr
   "space> $cmd $resources/Data" 'worker FSRef: directory + file' 'darwin: process exit 0' \
   "space> $cmd $resources/Omitted" 'worker FSRef: directory + fnfErr' 'darwin: process exit 0' 'space> halt')
 cp "$BUILD_DIR/coreservices.bin" "$BUILD_DIR/coreservices-main-only.bin"
-dd if=/dev/zero of="$BUILD_DIR/coreservices-main-only.bin" bs=1 seek=64 count=4 conv=notrunc status=none
+dd if=/dev/zero of="$BUILD_DIR/coreservices-main-only.bin" bs=1 seek=80 count=4 conv=notrunc status=none
 run_linked worker-fsref-legacy "$bundle" "$cmd $resources/Data\n" \
   "$libsystem" "31:$BUILD_DIR/coreservices-main-only.bin" --bundle-resource Data
 sed -n '/^space> darwinrun worker /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   "space> $cmd $resources/Data" 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+
+# Rebuild the six-row directory (the original six targets are unchanged).
+cp "$BUILD_DIR/coreservices.bin" "$BUILD_DIR/coreservices-six.bin"
+printf '\006\000\000\000' | dd of="$BUILD_DIR/coreservices-six.bin" bs=1 seek=12 conv=notrunc status=none
+printf CSV1 | dd of="$BUILD_DIR/coreservices-six.bin" bs=1 seek=64 conv=notrunc status=none
+run_linked worker-fsref-six "$bundle" "$cmd $resources/Data\n" \
+  "$libsystem" "31:$BUILD_DIR/coreservices-six.bin" --bundle-resource Data
+grep -A1 -xF 'worker FSRef: directory + file' "$SERIAL_LOG" | cmp - <(printf 'worker FSRef: directory + file\ndarwin: process exit 0\n')
+
+uti_cmd="darwinrun types $resources/Data $resources/Omitted"
+uti_providers=("${foundation[@]}" "31:$BUILD_DIR/coreservices.bin" --bundle-resource Data)
+cp "$SPACE_DIR/fixtures/darwin-uti/types.macho" "$bundle/Contents/MacOS/Reader"
+run_linked uti "$bundle" "$uti_cmd\n$uti_cmd\n" "${uti_providers[@]}" "29:$BUILD_DIR/corefoundation.bin"
+uti_ok=("space> $uti_cmd" 'UTI strings and sealed paths: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun types /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${uti_ok[@]}" "${uti_ok[@]}" 'space> halt')
+cp "$BUILD_DIR/corefoundation.bin" "$BUILD_DIR/corefoundation-no-uti.bin"
+dd if=/dev/zero of="$BUILD_DIR/corefoundation-no-uti.bin" bs=1 seek=$((0x664)) count=4 conv=notrunc status=none
+run_linked uti-old-cf "$bundle" "$uti_cmd\n" "${uti_providers[@]}" "29:$BUILD_DIR/corefoundation-no-uti.bin"
+uti_denied=("space> $uti_cmd" 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+sed -n '/^space> darwinrun types /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${uti_denied[@]}")
+
+cp "$SPACE_DIR/fixtures/darwin-uti/worker.macho" "$bundle/Contents/MacOS/Reader"
+run_linked uti-worker-plain-foundation "$bundle" "$uti_cmd\n" "${uti_providers[@]}" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun types /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${uti_denied[@]}")
+if [[ -n ${EXPAT_DIR:-} ]]; then
+  uti_worker=("$libsystem" "$xml_foundation" "$xml_objc" "$xml_parser" "29:$BUILD_DIR/corefoundation.bin" --bundle-resource Data)
+  run_linked uti-worker "$bundle" "$uti_cmd\n$uti_cmd\n" "${uti_worker[@]}" "31:$BUILD_DIR/coreservices.bin"
+  sed -n '/^space> darwinrun types /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${uti_ok[@]}" "${uti_ok[@]}" 'space> halt')
+  cp "$BUILD_DIR/coreservices.bin" "$BUILD_DIR/coreservices-wrong-tag.bin"
+  printf CSV1 | dd of="$BUILD_DIR/coreservices-wrong-tag.bin" bs=1 seek=80 conv=notrunc status=none
+  for revision in six wrong-tag; do
+    run_linked "uti-worker-$revision" "$bundle" "$uti_cmd\n" "${uti_worker[@]}" "31:$BUILD_DIR/coreservices-$revision.bin"
+    sed -n '/^space> darwinrun types /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${uti_denied[@]}")
+  done
+fi
 
 cp "$SPACE_DIR/fixtures/darwin-stdio/stdio.macho" "$bundle/Contents/MacOS/Reader"
 printf '\000\245\101\377\012\176\200' > "$bundle/Contents/Resources/Data"
