@@ -23,6 +23,7 @@ string_export 'NSAppleScriptErrorNumber', 'NSAppleScriptErrorNumber'
 align 8, db 0
 script_message_key:
 string_export 'NSAppleScriptErrorMessage', 'NSAppleScriptErrorMessage'
+string_export 'NSKeyValueChangeKindKey', 'kind'
 string_exports_finish
 global script_class:data hidden, script_number_key:data hidden, script_message_key:data hidden
 extern script_init, script_init_url, script_copy, script_dealloc, script_run, script_event

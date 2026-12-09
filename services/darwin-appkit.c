@@ -1257,6 +1257,7 @@ static void *appkit_borrow(void *p) {
 static const char nib_delegate_sel[]="setDelegate:", nib_terminate_sel[]="terminate:";
 extern __attribute__((visibility("hidden"))) const char submenu_action_sel[], about_panel_sel[];
 #include "darwin-appkit-modal.inc"
+#include "darwin-defaults-observation.inc"
 #include "darwin-appkit-nib.inc"
 #pragma clang attribute pop
 #pragma clang attribute push(__attribute__((noinline)), apply_to=function)

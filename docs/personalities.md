@@ -959,9 +959,17 @@ Signed Sparkle resolves `NSURL` (lookup 90), `NSURLDownload` (91),
 shared controller has one values accessor: `valueForKey:` and `setValue:forKey:`
 send messages to the standard defaults object rather than maintaining a second
 store. The [SDK client](../fixtures/darwin-defaults-controller/) checks immediate
-writes in both directions and a fresh store after relaunch. Deferred edits and
-change observation are not implemented: registering for `values.enabled` exits
-127 rather than accepting an observer that would never be notified.
+writes in both directions and a fresh store after relaunch. Signed Sparkle
+registers for changes to two `values.<key>` paths with options zero. For up to
+eight main-context registrations, AppKit copies the ASCII path and holds a
+weak observer token. The activation-local CFPreferences store calls its PCH1
+listener after unlocking when a current-application write changes the stored
+object identity. The listener sends the original context, controller, path and
+an immutable setting-change dictionary to matching live observers. Removing a
+registration disconnects that observation; the last removal detaches the hook.
+Deferred edits, nested paths, other KVO options, worker writes to an observed
+domain, and cross-process preferences notifications are not implemented. The
+SDK client retains its refusal control for an observer without a callback.
 
 Signed Sparkle resolves `NSValue` at lookup 95 (Foundation ordinal 2).
 Its updater dictionary uses `valueWithNonretainedObject:`. The [SDK client](../fixtures/darwin-value/)
@@ -1645,9 +1653,10 @@ and Sparkle's own readable linker tables, the original executable enters
 passes main-nib preflight and enters Sparkle's `-[SUUpdater initForBundle:]`.
 `+[NSBundle bundleForClass:]` distinguishes Spectacle's executable from the
 selected framework without loading another image or granting access to its
-resources. Sparkle then requests change observation on the shared defaults
-controller (`-[SUUpdater registerAsObserver]`, call at `0x51028aae`).
-This run exits 127 there, before presenting the accessibility dialog.
+resources. In `-[SUUpdater registerAsObserver]` both defaults registrations
+return (`0x51028ab1` and `0x51028b1c`). Sparkle then enters `-[SUHost
+initWithBundle:]` and asks the bundle for its `bundleIdentifier` at `0x51018814`.
+This run exits 127 at that call, before presenting the accessibility dialog.
 
 [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
 is a dynamically linked ARMv6 executable. With the packaged ARM1176 translator,

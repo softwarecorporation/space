@@ -961,6 +961,29 @@ uint8_t url_copy_property(const struct slot *url, const struct literal *key,
 /* A pending preference lives only in this activation. Its key and app are
  * compiler literals (image lifetime); its value has a separate owned retain. */
 enum { pref_tag = 0x50524631 }; /* internal slot, not a CFTypeID */
+enum { listener_tag = 0x50434831 };
+extern const struct literal current_app_string __attribute__((visibility("hidden")));
+
+static struct slot *listener_locked(void)
+{
+    for (unsigned i=0;i<64;++i) {
+        struct slot *s=(struct slot *)(uintptr_t)slot_base+i;
+        if (live_slot(s,listener_tag)) return s;
+    }
+    return NULL;
+}
+
+void prefs_listen(preference_changed *listener)
+{
+    if (libsystem_context()!=0) literal_unsupported();
+    lock_slots();
+    struct slot *s=listener_locked();
+    if (!listener && s) recycle_slot(s);
+    else if (listener && !s && (s=reserve_slot_locked())) {
+        s->listener=listener; publish_slot(s,listener_tag);
+    } else { unlock_slots(); literal_unsupported(); }
+    unlock_slots();
+}
 
 static void validate_preference(const struct literal *key, const struct literal *app)
 {
@@ -998,9 +1021,13 @@ void prefs_set(const struct literal *key, const void *value, const struct litera
     validate_preference(key, app);
     if (value && ((value != bool_true && value != bool_false && type_id(value) != data_tag) || !retain(value)))
         literal_unsupported();
+    int worker=(*(const uint32_t *)0x4ffffff8 & 1) && libsystem_context()!=0;
     lock_slots();
     struct slot *s = preference_locked(key, app);
     const void *old = NULL;
+    struct slot *listener = same_string(app,&current_app_string) ? listener_locked() : NULL;
+    preference_changed *changed = listener ? listener->listener : NULL;
+    if (changed && worker) { unlock_slots(); literal_unsupported(); }
     if (s) {
         old = s->pref.value;
         s->pref.value = value;
@@ -1012,12 +1039,11 @@ void prefs_set(const struct literal *key, const void *value, const struct litera
     unlock_slots();
     if (value && !s) { release(value); literal_unsupported(); }
     if (old) release(old);
+    if (changed && old!=value) changed(key); /* The callback may read or mutate the store. */
 }
 
 /* Both APIs address the same activation-local application domain. The store
  * owns its values; unlike CFPreferencesCopyAppValue, objectForKey: is +0. */
-extern const struct literal current_app_string __attribute__((visibility("hidden")));
-
 /* PRV1's unpooled slot is shared by all Objective-C providers. The
  * displaced object may be an ordinary guest object, not a CFTypeRef. */
 static void defer_objc_return(const void *owned)

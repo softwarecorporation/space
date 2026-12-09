@@ -2172,13 +2172,16 @@ sed -n '/^space> darwinrun defaults --space$/,/^space> halt$/p' "$SERIAL_LOG" | 
   'space> darwinrun defaults --space' 'NSUserDefaults: pool drain freed two data slots; unpooled reads held at most one' 'darwin: process exit 0' 'space> halt')
 
 run_linked defaults-controller "$SPACE_DIR/fixtures/darwin-defaults-controller/defaults-controller.macho" \
-  'darwinrun controller check\ndarwinrun controller observe\ndarwinrun controller check\n' \
+  'darwinrun controller check\ndarwinrun controller kvo\ndarwinrun controller observe\ndarwinrun controller options\ndarwinrun controller nested\ndarwinrun controller wrong-context\ndarwinrun controller kvo\ndarwinrun controller check\n' \
   "${foundation[@]}" "27:$BUILD_DIR/appkit.bin" "29:$BUILD_DIR/corefoundation.bin"
 controller_ok=('space> darwinrun controller check' 'NSUserDefaultsController: PASS' 'darwin: process exit 0')
+controller_kvo=('space> darwinrun controller kvo' 'defaults KVO: committed value, controller, path, contexts, kind and removal PASS' 'darwin: process exit 0')
 sed -n '/^space> darwinrun controller check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
-  "${controller_ok[@]}" 'space> darwinrun controller observe' 'NSUserDefaultsController: testing addObserver:' \
-  'darwin: process exit 127' "${controller_ok[@]}" 'space> halt')
-echo 'PASS: AppKit defaults controller shares immediate Boolean edits in both directions; KVO refused, relaunch starts empty'
+  "${controller_ok[@]}" "${controller_kvo[@]}" 'space> darwinrun controller observe' 'NSUserDefaultsController: testing addObserver:' \
+  'darwin: process exit 127' 'space> darwinrun controller options' 'darwin: process exit 127' \
+  'space> darwinrun controller nested' 'darwin: process exit 127' 'space> darwinrun controller wrong-context' 'darwin: process exit 127' \
+  "${controller_kvo[@]}" "${controller_ok[@]}" 'space> halt')
+echo 'PASS: process-local defaults KVO delivers committed values; unsupported registrations and unmatched removal refuse'
 
 crypto="$SPACE_DIR/fixtures/darwin-commoncrypto"
 check_sha1_refused() {

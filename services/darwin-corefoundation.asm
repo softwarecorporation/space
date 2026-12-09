@@ -436,6 +436,10 @@ extern space_car_decode, space_car_icon, space_car_compose_row
 catalog_codec: dq space_car_decode,space_car_icon,space_car_compose_row
 section .provider
 %endif
+times 0x658-($-$$) db 0
+extern prefs_listen
+dq prefs_listen
+db 'PCH1'
 ; Clang's __cfstring objects bind their isa directly to this class.
 times 0x664-($-$$) db 0
 db 'UTI1'                       ; recognizes CoreServices' immutable string pair
@@ -877,13 +881,14 @@ number_class_methods: dd 24, 5
     dq boxed_ulong_sel, boxed_ulong_type, number_with_ulong
     dq boxed_double_sel, at_ref_type, number_with_double
     dq alloc_sel, retain_type, literal_unsupported
-number_methods: dd 24, 10
+number_methods: dd 24, 11
     dq equal_sel, bool_key_type, number_equal
     dq equal_number_sel, bool_key_type, number_equal
     dq hash_sel, length_type, number_hash
     dq bool_sel, stream_available_type, number_bool
     dq int_sel, int_type, number_int
     dq ulong_sel, length_type, number_ulong
+    dq uinteger_sel, length_type, number_ulong
     dq double_sel, since_ref_type, number_double
     dq zone_copy_sel, zone_type, retain
     dq retain_sel, retain_type, retain
@@ -899,6 +904,7 @@ boxed_ulong_type: db '@24@0:8Q16',0
 bool_sel: db 'boolValue',0
 int_sel: db 'intValue',0
 ulong_sel: db 'unsignedLongValue',0
+uinteger_sel: db 'unsignedIntegerValue',0
 double_sel: db 'doubleValue',0
 int_type: db 'i16@0:8',0
 align 8, db 0

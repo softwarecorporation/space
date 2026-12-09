@@ -621,6 +621,12 @@ previous value. NSObject dispatches `copyWithZone:` with a null zone; immutable
 Foundation strings and compiler literals have launch lifetime, while copies
 of owned CF strings acquire a counted pool reference. This needs no new
 page, IPC or presentation authority.
+
+The shared defaults controller checks for `PCH1` at CoreFoundation offset
+`0x660` before using the listener setter at `0x658`. The callback observes
+only changes to this activation's current application preferences. It runs
+after the store releases its lock and grants no access to system preferences.
+
 AppKit's regular-weight tabular-digit NSFont stores its point size in the
 same object arena. Finite nonpositive sizes select 13 points. Glyph advances
 use an immutable table extracted at build time from `assets/fonts/SpaceSans.ttf`;

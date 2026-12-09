@@ -184,12 +184,17 @@ section .rodata
 appkit_class values, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, values_methods, 0
 section .rodata
 align 8, db 0
+global defaults_object, defaults_class
+extern defaults_observe, defaults_unobserve, defaults_unobserve_context
 defaults_object: dq defaults_class
 values_object: dq values_class
 defaults_class_methods: dd 24, 2
     dq shared_defaults_sel, object_types, shared_controller
     dq alloc_sel, object_types, appkit_unsupported
-defaults_methods: dd 24, 6
+defaults_methods: dd 24, 9
+    dq observe_defaults_sel, observe_defaults_type, defaults_observe
+    dq unobserve_defaults_sel, set_key_type, defaults_unobserve
+    dq unobserve_context_sel, unobserve_context_type, defaults_unobserve_context
     dq defaults_sel, object_types, standard_defaults
     dq values_sel, object_types, controller_values
     dq immediate_sel, bool_type, immediate
@@ -203,6 +208,11 @@ values_methods: dd 24, 4
     dq release_sel, void_type, font_self
 controller_name: db 'NSController',0
 values_name: db 'SpaceDefaultsValues',0
+observe_defaults_sel: db 'addObserver:forKeyPath:options:context:',0
+observe_defaults_type: db 'v48@0:8@16@24Q32^v40',0
+unobserve_defaults_sel: db 'removeObserver:forKeyPath:',0
+unobserve_context_sel: db 'removeObserver:forKeyPath:context:',0
+unobserve_context_type: db 'v40@0:8@16@24^v32',0
 shared_defaults_sel: db 'sharedUserDefaultsController',0
 defaults_sel: db 'defaults',0
 values_sel: db 'values',0
