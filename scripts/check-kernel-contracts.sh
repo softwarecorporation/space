@@ -130,10 +130,12 @@ def main() -> int:
     )
 
     print("[5/5] Isolation honesty...")
+    shared = domain.split("fn create-shared-domain-pml4()", 1)[1].split("\n}", 1)[0]
     check(
         "SCI guests use exclusive user PML4s; shared domains still copy PDPT[0..3]",
-        "while j < 4" in domain
-        and "store64(dst-pd + k * 8, load64(src-pd + k * 8))" in domain
+        "while j < 4" in shared
+        and "cpu-mem-copy64(dst-pd, src-pd, 512)" in shared
+        and "store64(dst-pdpt + j * 8, dst-pd | 3)" in shared
         and "fn domain-enter-user" in domain
         and "fn domain-create-user" in domain
         and "fn domain-map-trampoline" in domain
