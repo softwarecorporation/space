@@ -1693,6 +1693,11 @@ sed -n '/^space> darwinrun add-property$/,/^space> halt$/p' "$SERIAL_LOG" | cmp 
   "${registered[@]}" 'space> halt')
 echo 'PASS: property metadata survives caller edits, respects inheritance and capacity, and resets on relaunch'
 
+run_linked property-attributes "$SPACE_DIR/fixtures/darwin-property-attributes/attributes.macho" \
+  'darwinrun attrs\ndarwinrun attrs\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
+attributes=('space> darwinrun attrs' 'property attributes: SDK metadata round-trip, quoted names and flags, independent freeable lists' 'darwin: process exit 0')
+sed -n '/^space> darwinrun attrs$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${attributes[@]}" "${attributes[@]}" 'space> halt')
+
 run_linked add-protocol "$SPACE_DIR/fixtures/darwin-add-protocol/add-protocol.macho" \
   'darwinrun add-protocol\ndarwinrun add-protocol\n' "$libsystem" "24:$BUILD_DIR/libobjc.bin"
 adopted=('space> darwinrun add-protocol' 'class_addProtocol registration: PASS' 'darwin: process exit 0')

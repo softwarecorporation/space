@@ -1191,6 +1191,11 @@ and `_object_setIvar`. Sparkle also resolves `_open`, `_perror`,
 It binds `_readlink` and `_removexattr` before stopping at `_sel_getUid`,
 still before guest entry.
 
+Sparkle's weak lazy import of `property_copyAttributeList` resolves to guest
+libobjc. The [SDK client](../fixtures/darwin-property-attributes/) reads flags,
+quoted names and values in declaration order. Each copy is one allocation
+the caller can release with `free`; editing it does not change the property.
+
 `protocol_getMethodDescription` reads the requested required/optional and
 instance/class list on the registered protocol, then searches its parents in
 declaration order, depth-first. The [SDK client](../fixtures/darwin-protocol-description/)

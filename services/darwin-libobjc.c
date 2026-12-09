@@ -140,16 +140,62 @@ int guest_add_property(void *cls, const char *name, const Attribute *attrs, unsi
     return added;
 }
 
-static const char *field(const Property *p, int attrs) {
+static const char *field(const Property *p, int attrs, size_t *size) {
     if (!p) return NULL;
     if ((uintptr_t)p % 8 || readable(p) < sizeof(*p)) unsupported();
     const char *s = attrs ? p->attributes : p->name;
-    length(s, readable(s));
+    if (attrs && !s) return NULL;
+    size_t n = length(s, readable(s));
+    if (size) *size = n;
     return s;
 }
 
-const char *guest_property_name(const Property *p) { return field(p, 0); }
-const char *guest_property_attrs(const Property *p) { return field(p, 1); }
+const char *guest_property_name(const Property *p) { return field(p, 0, NULL); }
+const char *guest_property_attrs(const Property *p) { return field(p, 1, NULL); }
+
+Attribute *guest_copy_attribute_list(const Property *p, unsigned *count) {
+    if (count) *count = 0;
+    size_t bytes;
+    const char *s = field(p, 1, &bytes);
+    if (!s) return NULL;
+    unsigned rows = 0;
+    for (size_t i = 0; i < bytes; ++i)
+        if (s[i] != ',' && (!i || s[i - 1] == ',')) ++rows;
+    if (!rows) return NULL;
+
+    /* As in objc4, a single free releases rows, terminator and strings.
+     * At most `bytes` source characters and two NULs per row are copied. */
+    if (!(*(const uint32_t *)0x4ffffff8 & 1)) unsupported();
+    void *(*allocate)(size_t) = libsystem_lookup("_malloc", sizeof "_malloc");
+    if (!allocate || !libsystem_lookup("_free", sizeof "_free")) unsupported();
+    Attribute *result = allocate((rows + 1) * sizeof(Attribute) + bytes + 2 * rows);
+    if (!result) return NULL;
+    char *out = (char *)(result + rows + 1);
+    const char *end = s + bytes;
+    unsigned n = 0;
+    while (s < end) {
+        if (*s == ',') { ++s; continue; }
+        if (n == rows) unsupported();
+        const char *name = s++;
+        int quoted = *name == '"';
+        if (quoted) {
+            name = s;
+            while (s < end && *s != '"' && *s != ',') ++s;
+        }
+        result[n].name = out;
+        out = copy(out, name, s - name);
+        *out++ = 0;
+        if (quoted && s < end && *s == '"') ++s;
+        const char *value = s;
+        while (s < end && *s != ',') ++s;
+        result[n++].value = out;
+        out = copy(out, value, s - value);
+        *out++ = 0;
+    }
+    result[n] = (Attribute){0};
+    if (count) *count = n;
+    return result;
+}
 
 typedef struct Protocol Protocol;
 typedef struct { uintptr_t count; Protocol *items[]; } ProtocolList;

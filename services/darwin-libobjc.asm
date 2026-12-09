@@ -57,6 +57,7 @@ dd push_name-$$, push_entry-$$, pop_name-$$, pop_entry-$$
 dd retain_auto_name-$$, retain_auto_entry-$$, required_name-$$, required_entry-$$
 dd property_load_name-$$, property_load_entry-$$, property_store_name-$$, property_store_entry-$$
 dd property_copy_name-$$, property_copy_entry-$$
+dd attribute_list_name-$$, attribute_list_entry-$$
 exports_end:
 initialize_pair_name: db '_objc_initializeClassPair',0
 initialize_pair_entry: jmp guest_initialize_pair
@@ -1149,6 +1150,9 @@ property_copy_name: db '_objc_setProperty_nonatomic_copy',0
 property_load_entry: jmp guest_property_load
 property_store_entry: jmp guest_property_store
 property_copy_entry: jmp guest_property_store_nonatomic_copy
+extern guest_copy_attribute_list
+attribute_list_name: db '_property_copyAttributeList',0
+attribute_list_entry: jmp guest_copy_attribute_list
 set_ivar_name: db '_object_setIvar',0
 set_ivar_entry: jmp guest_set_ivar
 
