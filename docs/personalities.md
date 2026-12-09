@@ -1716,13 +1716,15 @@ Sudoku` selects the unchanged release, finds entry `0x2310`, six segments, ten
 dylibs, 56 imports, 72 indirect references and 36 relocations. The first stub,
 `___keymgr_dwarf2_register_sections`, now binds to the guest's single-image
 registry. Normal `exit` runs the activation's `atexit` handlers in reverse
-registration order; `_exit` skips them. Fifty-three of 108 references resolve,
+registration order; `_exit` skips them. Fifty-five of 108 references resolve,
 including the stub and slot for `putchar`, the four Objective-C send variants
 and the `CGRectContainsPoint` hit test. The translated `putchar` writes one
 byte through the activation's stdout. Neither output nor hit testing grants
 the app input or a surface.
 The foreground `_UIApplicationMain` and GraphicsServices `_GSEventGetLocationInWindow`
-bind. The first unresolved reference is `_atoi` at `0x5f04` in libSystem.
+bind. The [guest `atoi`](../fixtures/arm1176-runner/atoi.c) parses signed
+decimal prefixes from checked ARM memory. The first unresolved reference is
+`_fclose` at `0x5f14` in libSystem.
 The translator exits 2
 **without applying its relocations or starting the ARM application**. An
 [SDK-compiled client](../fixtures/arm1176-runner/ordinal-client.c) instead

@@ -72,10 +72,31 @@ def ordinary_launches(root, out, args, cases, common, boot):
     check('ordinary-oversize', oversize, [('darwinrun oversize', 'ARM selected image unavailable\ndarwin: process exit 2')])
     check('ordinary-native', native, [('darwinrun direct', 'ARM selected image unavailable\ndarwin: process exit 2')])
     check('ordinary-static', root/'fixtures/darwin-armv6-exit.macho', [('darwinrun static', 'darwin: interpreted ARM exit 42')])
+    client = out/'atoi.macho'
+    entry = 0x1000+28+struct.unpack_from('<I',client.read_bytes(),20)[0]
+    header = f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 4 indirect 5 relocations 0\n'
+    # The client prints the full return and errno, initially 73. With no
+    # arguments it parses all six C whitespace bytes followed by -00073!9.
+    commands = []
+    for arg, value, err in [('',-73,73), ('+00124tail',124,73), ('-15001',-15001,73),
+                           ('word12',0,22), ('-',0,22), ('+-7',0,22), ('000',0,73),
+                           ('0x21',0,73), ('0019',19,73), ('2147483647',2147483647,73),
+                           ('-2147483648',-2147483648,73), ('2147483648',2147483647,34),
+                           ('-2147483649000000000x',-2147483648,34), ('x edge',4,73)]:
+        words = f'{value & 0xffffffff:08x} {err:08x}'
+        commands.append((('darwinrun atoi '+arg).rstrip(),header+words+'\nARM interpreted _exit\ndarwin: process exit 0'))
+    for arg in ('5 edge','x nil'):
+        commands.append(('darwinrun atoi '+arg,header+'ARM memory denied\ndarwin: process exit 1'))
+    check('ordinary-atoi',client,commands)
     for label, _, expected in cases:
         if label == 'point-client':
             check('ordinary-point',out/'point.macho', [('darwinrun point',expected),
                   ('darwinrun point A B',expected.replace('process exit 91','process exit 93'))])
+            wrong = out/'atoi-ordinal.macho'
+            wrong.write_bytes((out/'point.macho').read_bytes().replace(b'_CGRectContainsPoint',b'_atoi'.ljust(20,b'\0')))
+            check('ordinary-atoi-ordinal',wrong,[('darwinrun wrong',expected.split('\n')[0]+'\nARM resolved 1/2 references; '
+                  'first unsupported 2004 _atoi from /System/Library/Frameworks/CoreGraphics.framework/CoreGraphics\n'
+                  'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
         if label == 'mach-page':
             fault = expected.split('\n')[0]+'\nARM memory denied\ndarwin: process exit 1'
             check('ordinary-'+label, out/(label+'.macho'), [('darwinrun pages',expected),
@@ -141,6 +162,8 @@ def main():
         assert hashlib.sha256(args.legacy_crt.read_bytes()).hexdigest() == '12875045f6878ff0f3998f87d990f3fe25d82b677ee2dfacedb621b3c5b8a7ba'
         run('llvm-objcopy-19','--dump-section','__TEXT,__text=crt1.text',args.legacy_crt.resolve(),out/'crt1-copy.o')
         crt_clients.append(('crt-common','crt-historical',['-DHISTORICAL_CRT']))
+    run('clang-19','-target','armv6-none-eabi','-c',src/'atoi-client.S','-o','atoi.o')
+    run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','atoi.o','-o','atoi.macho')
     for client, exe, flags in [('exit-status','exit',[]), ('ordinal-client','ordinal',['-DORDINAL_CLIENT']),
                                ('ordinal-client','super',['-DORDINAL_CLIENT','-DSUPER_CLIENT']),
                                ('ordinal-client','stret',['-DORDINAL_CLIENT','-DSTRET_CLIENT']),
@@ -302,19 +325,19 @@ def main():
             for lo, hi in [(0,0x1c),(0x44,0xd8),(0x180,0x194),(0x1bc,0x224)]:
                 assert crt[lo:hi] == release[0x1310+lo:0x1310+hi]
         cases.append(('Sudoku', release, 'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-                      'ARM resolved 53/108 references; first unsupported 5f04 _atoi from /usr/lib/libSystem.B.dylib\n'+unsupported))
+                      'ARM resolved 55/108 references; first unsupported 5f14 _fclose from /usr/lib/libSystem.B.dylib\n'+unsupported))
         wrong_gs=bytearray(release)
         assert wrong_gs[0x77b7]==6  # GraphicsServices ordinal of nlist 164
         wrong_gs[0x77b7]=3          # UIKit is not an alias for GraphicsServices
         cases.append(('misbound-gs',wrong_gs,'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-                      'ARM resolved 51/108 references; first unsupported 5eb4 _GSEventGetLocationInWindow from /System/Library/Frameworks/UIKit.framework/UIKit\n'+unsupported))
+                      'ARM resolved 53/108 references; first unsupported 5eb4 _GSEventGetLocationInWindow from /System/Library/Frameworks/UIKit.framework/UIKit\n'+unsupported))
         # Ask the first stub to import the release's other real nlists. The
         # reported install name must follow the ordinal, not the section or a
         # hardcoded list of UIKit/ObjC names.
         for label, index, first in [
-            ('gs-ordinal', 164, '53/108 references; first unsupported 5f04 _atoi from /usr/lib/libSystem.B.dylib'),
-            ('ui-ordinal', 165, '53/108 references; first unsupported 5f04 _atoi from /usr/lib/libSystem.B.dylib'),
-            ('objc-ordinal', 182, '53/108 references; first unsupported 5f04 _atoi from /usr/lib/libSystem.B.dylib'),
+            ('gs-ordinal', 164, '55/108 references; first unsupported 5f14 _fclose from /usr/lib/libSystem.B.dylib'),
+            ('ui-ordinal', 165, '55/108 references; first unsupported 5f14 _fclose from /usr/lib/libSystem.B.dylib'),
+            ('objc-ordinal', 182, '55/108 references; first unsupported 5f14 _fclose from /usr/lib/libSystem.B.dylib'),
         ]:
             changed = bytearray(release)
             struct.pack_into('<I', changed, 31452, index)

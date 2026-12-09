@@ -24,7 +24,7 @@
 enum { data_base = 0x100000, stack_base = 0x200000, page = arm_vm_page_size, max_regions = 16 };
 static arm_cpu_t cpu;
 static unsigned char image[65536], data[page], stack[page];
-static struct { uint32_t base, length, perm, offset; } regions[max_regions+11];
+static struct { uint32_t base, length, perm, offset; } regions[max_regions+13];
 static unsigned count, region_limit=max_regions;
 static int process_image;
 static int uikit_mapped;
@@ -106,6 +106,8 @@ static const unsigned char dispatch[] = {
 #include "msg-send.inc"
 }, fill[] = {
 #include "memset.inc"
+}, decimal_code[] = {
+#include "atoi.inc"
 }, host_page[] = {
 #include "host-page-size.inc"
 }, point_query[] = {
@@ -141,7 +143,7 @@ _Static_assert(sizeof term_code <= page, "termination code must fit one RX page"
 struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size; const void *bytes; };
 #define LIVE(name,fn) {libsystem, name, VA_live_##fn, rd|ex, 0, NULL}
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
-enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location };
+enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal };
 enum { dispatch_base = ARM_DISPATCH_CODE, output_base = 0x187000 };
 enum { current_context=0x19c000 };
 enum { location_va=0x188000 };
@@ -168,6 +170,7 @@ static const struct arm_export exports[] = {
     [app_main] = {uikit,"_UIApplicationMain",VA_uikit_main,rd|ex,0,NULL},
     [app_cell] = {uikit,"_UIApp",ARM_UIKIT_STATE,rd|wr,4,NULL},
     [gs_location] = {graphicsservices,"_GSEventGetLocationInWindow",location_va,rd|ex,sizeof location_code,location_code},
+    [decimal] = {libsystem,"_atoi",0x189000,rd|ex,sizeof decimal_code,decimal_code},
     SEND(objc_msgSend), SEND(objc_msgSendSuper), SEND(objc_msgSend_stret), SEND(objc_msgSendSuper_stret),
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
     {coregraphics, "_CGRectContainsPoint", 0x186000, rd|ex, sizeof point_query, point_query},
@@ -574,6 +577,10 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         needed[error_cell] |= needed[register_exit];
     }
     needed[error_cell] |= needed[output_char];
+    if (needed[decimal]) {
+        region_limit+=1+!needed[error_cell]; /* Guest code plus its errno dependency. */
+        needed[error_cell]=1;
+    }
     int live = 0, mach = 0, sends = 0, draw = 0;
     if (objc && classes) {
         region_limit+=3; /* reserved for these mappings, not extra image sections */
