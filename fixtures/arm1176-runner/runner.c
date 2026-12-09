@@ -10,6 +10,7 @@
 #include "guest-offsets.h"
 #include "../../services/darwin-armv6-macho.h"
 #include "../../services/darwin-armv6-objc1.h"
+#include "../../protocol/darwin-surface-loan.h"
 #include <mach-o/loader.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -24,6 +25,7 @@ static unsigned char image[65536], data[page], stack[page];
 static struct { uint32_t base, length, perm, offset; } regions[max_regions+5];
 static unsigned count, region_limit=max_regions;
 static int process_image;
+static int uikit_mapped;
 static unsigned char raw[arm_image_limit+1];
 
 static void deny(void) { puts("ARM memory denied"); exit(1); }
@@ -111,7 +113,7 @@ static const unsigned char dispatch[] = {
 _Static_assert(sizeof foundation_code<=page && sizeof foundation_ro<=page, "ARM Foundation mapping bounds");
 _Static_assert(sizeof uikit_code<=page && sizeof uikit_ro<=page, "ARM UIKit mapping bounds");
 static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool};
-static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view};
+static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view,VA_uikit_hardware};
 static const struct arm_objc1_provider class_providers[]={
     {foundation_ro,ARM_FOUNDATION_RO,sizeof foundation_ro,class_vas,sizeof class_vas/sizeof class_vas[0]},
     {uikit_ro,ARM_UIKIT_RO,sizeof uikit_ro,uikit_vas,sizeof uikit_vas/sizeof uikit_vas[0]}
@@ -152,11 +154,11 @@ static const struct arm_export exports[] = {
 };
 enum { export_count = sizeof exports / sizeof exports[0] };
 
-extern long linked_mach_call(long, long, void *);
+extern long linked_call(long, long, void *);
 extern long linked_mach_message(void *,long,long,long,long,long,long);
 
 static uint32_t self_right(unsigned trap) {
-    long rc = linked_mach_call(0x1000000 + trap,0,NULL);
+    long rc = linked_call(0x1000000 + trap,0,NULL);
     if (rc < 0 || rc >= UINT32_MAX) { puts("ARM linked Mach traps unavailable"); exit(2); }
     return rc;
 }
@@ -201,9 +203,16 @@ static int linked_svc(uint32_t pc) {
     else if (pc == VA_mach_pid+4 && trap == 46) {
         int pid = -1;
         void *out = span(cpu.r[1],sizeof pid,wr);
-        long rc = linked_mach_call(0x100002e,cpu.r[0],&pid);
+        long rc = linked_call(0x100002e,cpu.r[0],&pid);
         if (rc < 0) { puts("ARM linked Mach traps unavailable"); exit(2); }
         memcpy(out,&pid,sizeof pid); cpu.r[0] = rc;
+    } else if (uikit_mapped && pc == VA_uikit_work_area) {
+        int32_t logical[4]; float rect[4];
+        void *out = span(cpu.r[0],sizeof rect,wr);
+        long rc = linked_call(SPACE_OUTPUT_WORK_AREA,sizeof logical,logical);
+        if (rc) { puts(rc == -EACCES ? "ARM display metadata denied" : "ARM display metadata unavailable"); exit(1); }
+        for (unsigned i=0;i<4;++i) rect[i]=(float)logical[i];
+        memcpy(out,rect,sizeof rect);
     } else if (pc == VA_mach_message_svc && trap == 31) cpu.r[0] = mach_rpc(cpu.r);
     else return 0;
     arm_set_mode(&cpu,ARM_MODE_USR);
@@ -339,6 +348,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
             region_limit+=2;
             if (!map(ARM_UIKIT_CODE,sizeof uikit_code,rd|ex,uikit_code,&used) ||
                 !map(ARM_UIKIT_RO,sizeof uikit_ro,rd,uikit_ro,&used)) return 2;
+            uikit_mapped=1;
         }
     }
     for (unsigned i=0; i<export_count; ++i) {

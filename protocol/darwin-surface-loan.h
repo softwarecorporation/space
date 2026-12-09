@@ -16,3 +16,7 @@
  * op 0 ENTER: arg0=0, arg1=x<<32|y; op 1 LEAVE: args 0; op 2 MOTION:
  * ticks, x<<32|y; op 3 BUTTON: ticks, state<<32|1 (left); op 4 KEYBOARD:
  * ticks, 1<<32|normalized key. Button position is last ENTER/MOTION. */
+
+/* Independent main-context display metadata grant: (byte count 16, writable
+ * address) -> 0 and four little-endian signed i32 logical values x,y,w,h. */
+#define SPACE_OUTPUT_WORK_AREA 0x3000114L

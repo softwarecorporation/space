@@ -72,7 +72,13 @@ The five release modules define four classes and **zero categories**. `ZBCell` a
 
 The [iPhone SDK client](cell-client.c) uses a separate, explicitly protocol-free [fixture](cell-client.S) with the release's `ZBCell` ivar list and five original accessors. It exits 104 after reading `CGRect` at byte 4, checking the integer at 20 and byte at 24 on distinct receivers, and verifying that the byte store preserves adjacent padding. The reader admits only the exact field-labeled 16-byte ARM `CGRect` encoding, `i`, and `c` in addition to object fields. The same client with the original adoption records passes inspection but cannot enter. Neither test invokes a coder.
 
-For an ivar pointing to `int` or `char`, any level of indirection occupies one aligned four-byte slot. Inspection never follows that pointer. In the **unchanged** image, `SudokuController.board` (`^^i`) passes the layout check; the first unresolved class reference is now `UIHardware`. Ordinary launch still resolves only **21/108** references and refuses entry at `_UIApplicationMain` (`0x5db4`). Inspection does not bind or run the image.
+For an ivar pointing to `int` or `char`, any level of indirection occupies one aligned four-byte slot. Inspection never follows that pointer. In the **unchanged** image, `SudokuController.board` (`^^i`) passes the layout check; after `UIHardware`, the first unresolved class reference is `UIWindow`. Ordinary launch still resolves only **21/108** references and refuses entry at `_UIApplicationMain` (`0x5db4`). Inspection does not bind or run the image.
+
+### UIHardware before window creation
+
+The [pre-SDK UIHardware header](https://github.com/NickThePowerful/iphone-dev/blob/f3ba993a2e2eb80bc51c84fee5bccdf209a60697/include/include/UIKit/UIHardware.h#L17-L28) declares `+[UIHardware fullScreenApplicationContentRect]` separately from `mainScreenSize`. Space interprets application content as the active output's usable logical work area. Reading it requires the shell's [display metadata opt-in](../../docs/compositor-client-split.md#display-metadata-before-a-window-exists), not a surface or input seat. Denial stops the call; the CGRect ABI has no errno result.
+
+The [separate ARM client](work-area-client.S) executes Sudoku's original `0x25dc..0x262f` instructions, literals and stret stub, stopping before it sends `alloc` to `UIWindow`. The caller passes the result address in r0, the class in r1 and the selector in r2. The client checks both canaries around four binary32 values: `(0,28,1920,1024)` at 100% (exit 105), and `(0,28,1280,664)` on the same output at 150% (exit 106). A result that straddles the ARM stack boundary faults. In the release, the caller zeros only its first rectangle's origin, then sends the query again at `0x2674` and passes that full rectangle to `initWithContentRect:`. The fixture does not execute the second send or create the window.
 
 ### Mach initialization: activation rights and page geometry
 

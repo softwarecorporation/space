@@ -1,8 +1,8 @@
 // Called by the x86_64 CPL3 translator, not by the ARM instruction engine.
 // Carry indicates a BSD failure (e.g. an older Space kernel's ENOSYS), not a name.
 .text
-.globl _linked_mach_call
-_linked_mach_call:
+.globl _linked_call
+_linked_call:
     movq %rdi,%rax
     movq %rsi,%rdi
     movq %rdx,%rsi

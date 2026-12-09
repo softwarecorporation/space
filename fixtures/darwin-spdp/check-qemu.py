@@ -141,6 +141,9 @@ async def check(image, out):
         vm.stdin.write(b'comp\n')
         assert b'comp: rendered OK' in await expect(b'space> ')
         occupied = await shot('occupied')
+        vm.stdin.write(b'darwinrun --display-info client info\n')
+        await exit_status(49)
+        assert await shot('metadata-only') == occupied
         vm.stdin.write(b'darwinrun --surface client denied\n')
         await exit_status(13)
         assert await shot('occupied-denied') == occupied

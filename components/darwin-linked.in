@@ -74,6 +74,11 @@ var darwin-seat-cap: Int = -1
 var darwin-surface-live: Int = 0
 var darwin-surface-generation: Int = 0
 var darwin-surface-damaged: Int = 0
+// Separate from the surface endpoint. The supervisor retains the capability;
+// only the main context of the bound activation may read its 16-byte snapshot.
+var darwin-output-rect: Int = 0
+var darwin-output-cap: Int = -1
+var darwin-output-owner: Int = 0
 // Each row holds physical base, app/dylib ordinal bytes and record size at +12.
 // Private RW/NX pages have no ordinal and no RX bit.
 var darwin-provider-rows: Int = 0
@@ -746,6 +751,7 @@ fn darwin-app-trap(frame: Int) -> Int {
   if number >= 0x3000110 && number <= 0x3000112 {
     rc = darwin-surface-call(number, a)
   }
+  if number == 0x3000114 { rc = darwin-output-query(a, b) }
   if number == 0x3000113 {
     rc = -13
     if domain-user-context() == 0 { rc = system-alert-play() }
@@ -822,6 +828,18 @@ fn darwin-app-trap(frame: Int) -> Int {
   if rc < 0 { flags = flags | 1; rc = 0 - rc }
   store64(frame, rc)
   store64(frame + 64, flags)
+  return 0
+}
+
+fn darwin-output-query(bytes: Int, va: Int) -> Int {
+  if darwin-output-owner == 0 || domain-get-current() != darwin-output-owner || domain-user-context() != 0 { return -13 }
+  if cap-check(darwin-output-cap, darwin-output-rect, cap-display()) == 0 { return -13 }
+  if bytes != 16 { return -22 }
+  if !mach-linked-writable(va, 16) { return DARWIN-EFAULT }
+  if !out-work-area-ready() { return -6 }
+  store32(darwin-output-rect, out-work-x); store32(darwin-output-rect + 4, out-work-y)
+  store32(darwin-output-rect + 8, out-work-w); store32(darwin-output-rect + 12, out-work-h)
+  if darwin-bundle-copy(va, darwin-output-rect, 16, 0) != 16 { return DARWIN-EFAULT }
   return 0
 }
 
@@ -1017,6 +1035,8 @@ fn darwin-private-size() -> Int {
 
 fn darwin-linked-command(port: Int, args: Int) -> void {
   if domain-get-current() != 0 { return }
+  let output = strncmp(args, "--display-info ", 15) == 0
+  if output { args = args + 15 }
   let alert = strncmp(args, "--alert ", 8) == 0
   if alert { args = args + 8 }
   let surface = strncmp(args, "--surface ", 10) == 0
@@ -1200,8 +1220,13 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   darwin-arm-source = source
   let status = -1
   if mach-open(darwin-app-domain) {
+    if output && (realm-grants & cap-display()) != 0 {
+      if darwin-output-rect == 0 { darwin-output-rect = alloc(16); darwin-output-cap = cap-mint(darwin-output-rect, cap-display()) }
+      if cap-check(darwin-output-cap, darwin-output-rect, cap-display()) != 0 { darwin-output-owner = darwin-app-domain }
+    }
     if alert && source == 0 { system-alert-bind(darwin-app-domain) }
     status = domain-enter-syscall-user(darwin-app-domain, start, darwin-dylib-load-section, sp, darwin-app-trap)
+    darwin-output-owner = 0
     system-alert-unbind(darwin-app-domain)
     mach-close()
   }

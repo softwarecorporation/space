@@ -511,6 +511,10 @@ kernel). It uses Bochs VBE I/O ports (0x1CE/0x1CF) for a 1920×1080×32 linear
 framebuffer. BAR0 is discovered via PCI class 0x030000. The boot trampoline
 identity-maps the first 4 GiB so MMIO (typically 0xFD000000) is reachable.
 
+Darwin's [display metadata grant](docs/compositor-client-split.md#display-metadata-before-a-window-exists)
+can expose the display owner's logical work rectangle to one activation before
+it owns a window. It does not map the framebuffer or confer presentation or seat authority.
+
 Drawing primitives: pixels, rectangles, lines, and scaled bitmap text
 (`components/font.in`). `font.in` also builds grayscale coverage masks from the
 1-bit glyphs; `fb-draw-char-aa` blends them at 2x scale for soft-edged chrome

@@ -204,6 +204,12 @@ nonzero attach offset, partial damage, unchanged neighboring pixels and row
 padding, revoked authority, stale generations and close/reopen. The flexible
 registration API is not linked into the boot image.
 
+### Display metadata before a window exists
+
+`darwinrun --display-info client ...` lets the main context read the active output's logical work rectangle. The root shell consumes the switch before constructing argv. The supervisor requires realm display authority, binds a private query endpoint to the activation's domain, and clears the owner on return or fault. No pixel pages, ring, input seat, focus or window are needed or granted. Native linked clients and the CPL3 ARM translator use the same operation. Neither `--surface` nor `--modal` implies this opt-in.
+
+The [x86-64 query](../protocol/darwin-surface-loan.h) takes RAX=`0x3000114`, RDI=16, RSI=writable destination. It returns zero and copies four little-endian signed 32-bit logical coordinates `(x,y,width,height)` from the display owner. It re-reads the current work area on every call, including after a scale change. The entire destination is validated before copying. Errors set carry with `EACCES` (13) for missing authority or a worker, `EINVAL` (22) for a wrong size, `EFAULT` (14) for a bad destination, or `ENXIO` (6) for an unavailable output. The result contains no mapping addresses, stride, device handle or loan generation.
+
 ### CPL3 Darwin loans: bounded pixels or a focused modal
 
 `darwinrun --surface client ...` and `darwinrun --modal client ...` request

@@ -43,6 +43,11 @@ var out-phys-width-mm: Int = -1
 var out-phys-height-mm: Int = -1
 var out-refresh-mhz: Int = -1
 
+// Logical work coordinates exist only after a usable output has committed.
+fn out-work-area-ready() -> Bool {
+  return fb-ready != 0 && out-generation > 0 && out-work-w > 0 && out-work-h > 0
+}
+
 fn out-effective-phys-w(w: Int, h: Int, transform: Int) -> Int {
   if transform == OUT-TRANSFORM-ROT90 || transform == OUT-TRANSFORM-ROT270 {
     return h

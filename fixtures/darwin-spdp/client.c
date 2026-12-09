@@ -7,14 +7,15 @@ static volatile unsigned *const pixels = (void *)SPACE_BOUNDED_PIXELS;
 static volatile unsigned *const modal = (void *)SPACE_MODAL_PIXELS;
 static volatile unsigned long *const ring = (void *)SPACE_LOAN_RING;
 
-static long call(long number, unsigned long generation) {
+static long call2(long number, unsigned long arg, void *out) {
     long result;
     unsigned char error;
     __asm__ volatile("syscall; setc %1" : "=a"(result), "=qm"(error)
-                     : "a"(number), "D"(generation) : "rcx", "r11", "cc", "memory");
+                     : "a"(number), "D"(arg), "S"(out) : "rcx", "r11", "cc", "memory");
     return error ? -result : result;
 }
 
+#define call(n,g) call2(n,g,0)
 #define notify(g) call(SPACE_SURFACE_SUBMIT, g)
 
 static long submit(unsigned long gen, unsigned op, unsigned id, unsigned rect) {
@@ -103,6 +104,21 @@ int main(int argc, char **argv) {
     char step;
     if (argc != 2) return 1;
     char mode = argv[1][0];
+    if (mode == 'i') {
+        static int rect[6]={91,-1,-1,-1,-1,92};
+        if (call2(SPACE_OUTPUT_WORK_AREA,15,rect+1)!=-22 || rect[1]!=-1 ||
+            call2(SPACE_OUTPUT_WORK_AREA,16,(void *)"read only")!=-14 ||
+            call2(SPACE_OUTPUT_WORK_AREA,16,rect+1) || rect[0]!=91 || rect[5]!=92 ||
+            rect[1] || rect[2]!=28 || rect[3]!=1920 || rect[4]!=1024) return 48;
+        static _Atomic int worker;
+        int *dest=rect+1;
+        dispatch_async(dispatch_get_global_queue(0,0), ^{
+            worker = call2(SPACE_OUTPUT_WORK_AREA,16,dest)==-13 ? 1 : 2;
+        });
+        while (!worker) {}
+        return worker==1 && notify(1)==-13 && call(SPACE_MODAL_POLL,1)==-13 && call(SPACE_MODAL_QUERY,0)==-13 ? 49 : 50;
+    }
+    if (call2(SPACE_OUTPUT_WORK_AREA,16,0)!=-13) return 51;
     if (mode == 'm' || mode == 'F' || mode == 'R' || mode == 'X' || mode == 'L' || mode == 'W') return full_size(mode);
     if (argv[1][0] == 'U') { modal[780*360-1] = 1; return 34; }
     if (argv[1][0] == 'B') { ring[2] = 8; return 35; }

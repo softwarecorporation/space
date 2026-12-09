@@ -43,3 +43,12 @@ LIST(view_methods,3,{"initWithFrame:","@24@0:4" RECT "8",(imp)init_frame},
      METHOD("frame",RECT,frame),METHOD("bounds",RECT,bounds));
 static const struct cls view_meta={&foundation_meta,&responder_meta,"UIView",0,0x4002,48};
 const struct cls uikit_view={&view_meta,&uikit_responder,"UIView",0,0x4001,sizeof(struct view),0,&view_methods};
+
+/* Struct-return IMP: the translator recognizes only this linked ARM SVC site.
+ * r0 is the caller's 16-byte result, r1 the class and r2 the selector. */
+__attribute__((naked)) struct rect uikit_work_area(id self,const char *cmd) {
+    __asm__("svc #0x80\n bx lr");
+}
+LIST(hardware_methods,1,METHOD("fullScreenApplicationContentRect",RECT,uikit_work_area));
+static const struct cls hardware_meta={&foundation_meta,&foundation_meta,"UIHardware",0,0x4002,48,0,&hardware_methods};
+const struct cls uikit_hardware={&hardware_meta,&foundation_object,"UIHardware",0,0x4001,sizeof(id)};

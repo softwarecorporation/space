@@ -22,6 +22,8 @@ assert hashlib.sha256(release).hexdigest() == '1e6599a692bf3882d40c321515d730ebc
 for name, off, size in [('send', 0x1580, 28), ('literals', 0x15d4, 8), ('stub', 0x4dc4, 16),
                         ('pool-prefix', 0x1534, 0x1580-0x1534), ('pool-literals', 0x15c8, 12),
                         ('argv-restore',0x159c,8), ('will-terminate',0x1d44,0x1d90-0x1d44),
+                        ('work-area-send',0x15dc,0x1630-0x15dc), ('work-area-literals',0x1890,8),
+                        ('work-area-stub',0x4dd4,16),
                         ('board-bounds',0x275c,0x90), ('board-super-stub',0x4ee4,16),
                         ('board-strings',0x43ac,0x4974-0x43ac), ('board-ivars',0x6278,28),
                         ('board-method',0x6364,12), ('board-meta',0x6538,48), ('board-class',0x65f8,48),
@@ -102,7 +104,7 @@ for name, payload, expected in cases:
 (resources/'Sudoku').write_bytes(release)
 bundle_pack.extend(['--bundle-resource','Sudoku'])
 commands.append(('darwinrun check --inspect-objc1 '+guest_dir+'Sudoku',
-                 'ARM ObjC1 unresolved class reference UIHardware\n'+refusal))
+                 'ARM ObjC1 unresolved class reference UIWindow\n'+refusal))
 run(*bundle_pack)
 boot(out/'controls.bin', commands, out/'controls.log')
 
@@ -202,6 +204,20 @@ for name,offset,value,expected in [('view',None,0,'ARM interpreted _exit\ndarwin
     commands.append(('darwinrun check '+guest_dir+name,vheader+expected))
 run(*bundle_pack)
 boot(out/'view-controls.bin',commands,out/'view-controls.log')
+
+run('clang-19','-target','armv6-none-eabi','-c',here/'work-area-client.S','-o','area.o')
+run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','area.o','-o','area.macho')
+run(*pack,'area.bin',f'20:{out/"area.macho"}',lib,f'45:{a.translator.resolve()}')
+denied=uheader+'ARM display metadata denied\ndarwin: process exit 1'
+boot(out/'area.bin', [('darwinrun area',denied), ('darwinrun --display-info area',uresult+'105'),
+                      ('fb scale 3','space: text scale 3'), ('darwinrun --display-info area',uresult+'106'),
+                      ('darwinrun area',denied), ('darwinrun area --display-info',denied)],out/'area.log')
+bad=bytearray((out/'area.macho').read_bytes())
+assert struct.unpack_from('<I',bad,0x1628)==(0xe2470090,)  # sub r0,r7,#144
+struct.pack_into('<I',bad,0x1628,0xe1a0000a)  # mov r0,r10: last eight bytes of the ARM stack page
+(out/'area-short.macho').write_bytes(bad)
+run(*pack,'area-short.bin',f'20:{out/"area-short.macho"}',lib,f'45:{a.translator.resolve()}')
+boot(out/'area-short.bin',[('darwinrun --display-info area',uheader+'ARM memory denied\ndarwin: process exit 1')],out/'area-short.log')
 
 run('clang-19','-target','armv6-apple-ios2.0','-marm','-Os','-ffreestanding','-fno-stack-protector',
     '-isysroot',a.iphone_sdk.resolve(),'-c',here/'cell-client.c','-o','cell-client.o')
