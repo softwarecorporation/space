@@ -429,6 +429,7 @@ typedef struct {
     uint32_t generation, depth, used;
     struct { uint32_t token, start; } frames[POOL_DEPTH];
     void *objects[POOL_OBJECTS];
+    void *unpooled_return;
 } Pools;
 _Static_assert(1024 + 2 * sizeof(Pools) <= 4096, "pools fit in the count page");
 #define POOLS ((Pools *)(ROOT_COUNTS + 256))
@@ -532,12 +533,27 @@ void *pool_push(void) {
     return (void *)(uintptr_t)token;
 }
 
-void *root_autorelease(void **self) {
-    if (is_meta(*self)) return self; /* inherited by immortal class objects */
-    Pools *p = context_pools();
+static void pool_add(Pools *p, void *object) {
     if (!p->depth || p->depth > POOL_DEPTH || p->used >= POOL_OBJECTS) unsupported();
-    p->objects[p->used++] = self;
+    p->objects[p->used++] = object;
+}
+
+void *root_autorelease(void **self) {
+    if (!is_meta(*self)) pool_add(context_pools(), self);
     return self;
+}
+
+/* Take a provider's owned return. An explicit pool drains it normally;
+ * without one the caller drops the previous borrow after replacement. */
+void *pool_defer_owned(void *object) {
+    Pools *p = context_pools();
+    if (!p->depth) {
+        void *previous = p->unpooled_return;
+        p->unpooled_return = object;
+        return previous;
+    }
+    if (object) pool_add(p, object);
+    return NULL;
 }
 
 void pool_pop(void *token) {

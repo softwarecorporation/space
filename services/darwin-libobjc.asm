@@ -884,9 +884,14 @@ eh_address_point:
     dq unsupported, unsupported, unsupported, unsupported
 
 ; Fixed intra-provider ABI. Feature bit 1 also reserves object-page word +20.
+times 0xfc8-($-$$) db 0
+db 'PRV1'                       ; owned provider return, entry at 0xfd9
 times 0xfd0-($-$$) db 0
 db 'OWR1'
     jmp root_observe            ; private register / load-retained / forget
+times 0xfd9-($-$$) db 0
+extern pool_defer_owned
+    jmp pool_defer_owned
 times 0xfe0-($-$$) db 0
     jmp method_types            ; bit 7: checked guest C lookup, no message send
 times 0xfe8-($-$$) db 0

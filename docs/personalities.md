@@ -469,7 +469,12 @@ current-application domain. `objectForKey:` borrows the stored value;
 `setObject:forKey:` and `removeObjectForKey:` update the same entries as
 CFPreferences, and `boolForKey:` reads stored Booleans (false when missing).
 The [SDK client](../fixtures/darwin-user-defaults/) checks both directions,
-including a CFData copy that survives removal. This subset has no suites,
+including a CFData copy that survives removal. With `PRV1` libobjc, the
+getter takes a reference before unlocking the store. In an autorelease pool
+the data survives removal until pool drain. Without a pool the context holds
+one result until its next unpooled `objectForKey:` call or launch teardown.
+Older single-context providers retain the original store-borrow semantics.
+This does not admit CoreFoundation on a worker. This subset has no suites,
 registered defaults, notifications, or persistent domain search.
 
 For compiler constant strings, `CFStringGetCStringPtr` borrows the existing

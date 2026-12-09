@@ -1696,6 +1696,11 @@ sed -n '/^space> darwinrun defaults$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
   'space> darwinrun defaults' 'NSUserDefaults: PASS' 'darwin: process exit 0' 'space> halt')
 echo 'PASS: NSUserDefaults shares current-application CFPreferences values and starts empty on relaunch'
 
+run_linked defaults-return "$SPACE_DIR/fixtures/darwin-user-defaults/return-lifetime.macho" \
+  'darwinrun defaults --space\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun defaults --space$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun defaults --space' 'NSUserDefaults: pool drain freed two data slots; unpooled reads held at most one' 'darwin: process exit 0' 'space> halt')
+
 run_linked defaults-controller "$SPACE_DIR/fixtures/darwin-defaults-controller/defaults-controller.macho" \
   'darwinrun controller check\ndarwinrun controller observe\ndarwinrun controller check\n' \
   "${foundation[@]}" "27:$BUILD_DIR/appkit.bin" "29:$BUILD_DIR/corefoundation.bin"

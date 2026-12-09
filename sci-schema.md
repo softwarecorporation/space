@@ -191,6 +191,11 @@ runtime registration and stack-local Objective-C lookup on the GCD2 worker.
 `OWR1` at header offset `0xfd0` identifies the private observer operation at
 `0xfd4`. Foundation uses it to load a counted observer retained or detect its
 disposal before delivery. This does not admit Foundation on a worker.
+With bit 14 and `PRV1` at `0xfc8`, the private entry at `0xfd9` accepts an
+owned object or nil. An active autorelease pool takes ownership and the call
+returns nil. Without a pool it replaces the context's single outstanding
+return and gives the previous reference back to the provider to release.
+This entry is not a Mach-O export and does not change explicit autorelease.
 
 Foundation (23) keeps its primary directory and
 export targets in the page at `0x50002000`. Class and metaclass imports require

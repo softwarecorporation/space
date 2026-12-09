@@ -951,11 +951,17 @@ extern const struct literal current_app_string __attribute__((visibility("hidden
 const void *defaults_get(const void *self, const void *sel, const struct literal *key)
 {
     (void)self; (void)sel;
-    validate_preference(key, &current_app_string);
-    lock_slots();
-    struct slot *s = preference_locked(key, &current_app_string);
-    const void *value = s ? s->pref.value : NULL;
-    unlock_slots();
+    const void *value = prefs_copy(key, &current_app_string);
+    const void *owned = value == bool_true || value == bool_false ? NULL : value;
+    const char *objc = (const char *)0x50003000;
+    if ((*(const uint32_t *)0x4ffffff8 & (1u << 3)) &&
+        (*(const uint32_t *)(objc + 4092) & (1u << 14)) &&
+        *(const uint32_t *)(objc + 0xfc8) == UINT32_C(0x31565250)) { /* PRV1 */
+        const void *(*defer)(const void *) = (const void *(*)(const void *))(objc + 0xfd9);
+        owned = defer(owned);
+    }
+    /* Old single-context providers return the store's original borrow. */
+    if (owned) release(owned);
     return value;
 }
 
@@ -974,7 +980,13 @@ void defaults_remove(const void *self, const void *sel, const struct literal *ke
 
 signed char defaults_bool(const void *self, const void *sel, const struct literal *key)
 {
-    return defaults_get(self, sel, key) == bool_true;
+    (void)self; (void)sel;
+    validate_preference(key, &current_app_string);
+    lock_slots();
+    struct slot *s = preference_locked(key, &current_app_string);
+    signed char enabled = s && s->pref.value == bool_true;
+    unlock_slots();
+    return enabled;
 }
 
 /* Return byte count including the terminator, or zero if unrepresentable.
