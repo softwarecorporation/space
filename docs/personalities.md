@@ -278,6 +278,11 @@ it cannot receive messages or serve as a superclass until `objc_registerClassPai
 publishes it. Up to eight pairs can live in one launch, subject to arena space.
 The [class-pair client](../fixtures/darwin-class-pair/) checks inherited dispatch,
 distinct indexed bytes on the class and metaclass, and refusal before registration.
+`object_getIndexedIvars` returns the address after a non-Swift class header or
+after the word-aligned layout of an ordinary instance. It neither allocates
+extra bytes nor promises that the returned address can be written. The client
+writes only the 17 bytes it requested on each class header; it checks the
+instance address without dereferencing it.
 
 `objc_initializeClassPair` uses the same registry and registration rules, but
 keeps the caller's class and metaclass addresses. This implementation accepts

@@ -578,6 +578,29 @@ struct Constructor {
 extern struct Constructor direct_constructor(void *cls);
 extern size_t construction_span(void *storage);
 
+extern Class *object_class(void *self);
+void *guest_indexed_ivars(void *self) {
+    /* LP64 Intel Darwin uses the low bit for tagged objects. Neither nil nor
+     * tagged values carry trailing storage. No allocation happens here. */
+    if (!self || ((uintptr_t)self & 1)) return NULL;
+    Class *isa = object_class(self);
+    const ClassRO *ro = class_metadata(isa);
+    size_t bytes;
+    if (ro->flags & 1) {
+        require_editable(self); /* validate the class itself, including pending pairs */
+        bytes = sizeof(Class); /* untagged, non-Swift class_t */
+    } else {
+        require_registered(isa);
+        bytes = ((size_t)ro->size + 7) & ~(size_t)7;
+        if (ro->size < sizeof(void *) || ro->start > ro->size) unsupported();
+        if (arena_address(self)) {
+            uint32_t count = atomic_load_explicit(root_count(self), memory_order_acquire);
+            if (!count || count >= DISPOSING || bytes > ARENA + 4096 - (uintptr_t)self) unsupported();
+        } else if (construction_span(self) < bytes) unsupported();
+    }
+    return (char *)self + bytes;
+}
+
 void *guest_construct_instance(Class *cls, Class **storage) {
     if (!cls || !storage) return NULL;
     require_registered(cls);

@@ -38,8 +38,10 @@ int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "early")) { (void)[c new]; return 5; }
     if (argc == 2 && !strcmp(argv[1], "early-meta")) { (void)[m class]; return 5; }
     if (argc == 2 && !strcmp(argv[1], "bad-register")) { objc_registerClassPair(m); return 6; }
-    unsigned char *indexed = (unsigned char *)(void *)c + class_getInstanceSize(m);
-    unsigned char *metaIndexed = (unsigned char *)(void *)m + class_getInstanceSize(object_getClass(m));
+    unsigned char *indexed = object_getIndexedIvars(c), *metaIndexed = object_getIndexedIvars(m);
+    if (object_getIndexedIvars(nil) || object_getIndexedIvars((id)(uintptr_t)1) ||
+        indexed != (unsigned char *)(void *)c + class_getInstanceSize(m) ||
+        metaIndexed != (unsigned char *)(void *)m + class_getInstanceSize(object_getClass(m))) return 19;
     for (unsigned i = 0; i < 17; ++i) {
         if (indexed[i] || metaIndexed[i]) return 15;
         indexed[i] = (unsigned char)(1 + i); metaIndexed[i] = (unsigned char)(101 + i);
@@ -63,6 +65,8 @@ int main(int argc, char **argv) {
         [a increment] != 2 || [b increment] != 1 || [a score] != 7 || [b score] != 7 ||
         [PairBase answer] != 41 || [child answer] != 42 || class_getInstanceSize(c) != class_getInstanceSize(base) ||
         class_getInstanceMethod(child, @selector(increment)) != class_getInstanceMethod(base, @selector(increment))) return 10;
+    if (object_getIndexedIvars(a) != (unsigned char *)(void *)a + class_getInstanceSize(c) ||
+        object_getIndexedIvars(c) != indexed || object_getIndexedIvars(m) != metaIndexed) return 20;
     [a release]; [b release];
     Class root = objc_allocateClassPair(Nil, "PairRoot", 0), rm = object_getClass(root);
     if (!root || !rm || object_getClass(rm) != rm || class_getSuperclass(rm) != root || class_getSuperclass(root)) return 11;

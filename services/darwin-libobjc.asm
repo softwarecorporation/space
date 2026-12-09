@@ -12,7 +12,7 @@ extern guest_allocate_pair, guest_register_pair, guest_lookup_class, guest_pair_
 extern guest_initialize_pair
 global lookup_class, empty_cache
 global msg_send, class_retain_sel, class_release_sel
-global unsupported, superclass, protocol_name
+global unsupported, superclass, protocol_name, object_class
 db 'SPDYLIB1'
 dd framework_start-$$, (exports_end-exports)/8
 exports:
@@ -27,6 +27,7 @@ dd image_classes_name-$$, image_classes_entry-$$
 dd root_export-$$, root_class-$$, root_meta_export-$$, root_meta-$$
 dd alloc_export-$$, objc_alloc-$$
 dd object_class_name-$$, object_class-$$, superclass_name-$$, superclass-$$
+dd indexed_name-$$, indexed_entry-$$
 dd class_name_export-$$, public_name_entry-$$, meta_name-$$, public_meta_entry-$$
 dd add_method_name-$$, add_method_entry-$$
 dd add_property_name-$$, add_property_entry-$$, get_property_name-$$, get_property_entry-$$
@@ -57,6 +58,9 @@ dd property_copy_name-$$, property_copy_entry-$$
 exports_end:
 initialize_pair_name: db '_objc_initializeClassPair',0
 initialize_pair_entry: jmp guest_initialize_pair
+extern guest_indexed_ivars
+indexed_name: db '_object_getIndexedIvars',0
+indexed_entry: jmp guest_indexed_ivars
 align 8, db 0
 eh_id: dq eh_address_point, eh_id_name + 13, 0
 get_protocol_export: db '_objc_getProtocol',0

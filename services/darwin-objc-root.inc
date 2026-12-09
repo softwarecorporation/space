@@ -70,11 +70,11 @@ instance_method:
     pop rbx
     ret
 
+section .text
 root_class_sel: db 'class',0
 root_signature_sel: db 'instanceMethodSignatureForSelector:',0
 root_instances_sel: db 'instancesRespondToSelector:',0
 root_instances_type: db 'c24@0:8:16',0  ; Darwin x86_64 BOOL is signed char
-section .text
 align 8, db 0
 root_class_methods:
     dd 24, 7
