@@ -4,6 +4,9 @@ struct work_fill {
     uint32_t context;
     unsigned half_scale,logical_w,logical_h;
     double color[4];
+    double width;
+    enum { path_empty, path_move, path_line, path_closed } path;
+    double x0,y0,x1,y1;
 };
 
 /* The work descriptor contains outward-rounded pixel extents, not a scale
@@ -21,22 +24,64 @@ static double clipped(double x,double hi) { return x<0 ? 0 : x>hi ? hi : x; }
 static double lesser(double a,double b) { return a<b ? a : b; }
 static double greater(double a,double b) { return a>b ? a : b; }
 
-static void work_fill_rect(uint32_t *pixels,unsigned w,unsigned h,const struct work_fill *f,const float r[4]) {
-    double s=f->half_scale*0.5, x=r[0]*s,y=r[1]*s, xx=x+r[2]*s,yy=y+r[3]*s;
+static void work_rect(uint32_t *pixels,unsigned w,unsigned h,const struct work_fill *f,const double color[4],
+                      double x,double y,double xx,double yy) {
+    double s=f->half_scale*0.5;
     double xmax=lesser(w,f->logical_w*s), ymax=lesser(h,f->logical_h*s);
     double left=clipped(lesser(x,xx),xmax), right=clipped(greater(x,xx),xmax);
     double top=clipped(lesser(y,yy),ymax), bottom=clipped(greater(y,yy),ymax);
-    if (left>=right || top>=bottom || f->color[3]==0) return;
+    if (left>=right || top>=bottom || color[3]==0) return;
     for (unsigned row=(unsigned)top;row<bottom;++row) {
-        double a=f->color[3]*(lesser(bottom,row+1)-greater(top,row));
+        double a=color[3]*(lesser(bottom,row+1)-greater(top,row));
         for (unsigned col=(unsigned)left;col<right;++col) {
             double alpha=a*(lesser(right,col+1)-greater(left,col));
             uint32_t *p=pixels+(size_t)row*w+col, rgb=0;
             for (unsigned i=0;i<3;++i) {
                 unsigned shift=16-8*i, old=(*p>>shift)&255;
-                rgb|=(unsigned)(f->color[i]*(255*alpha)+old*(1-alpha)+0.5)<<shift;
+                rgb|=(unsigned)(color[i]*(255*alpha)+old*(1-alpha)+0.5)<<shift;
             }
             *p=rgb;
+        }
+    }
+}
+
+static void work_fill_rect(uint32_t *pixels,unsigned w,unsigned h,const struct work_fill *f,const float r[4]) {
+    double s=f->half_scale*0.5, x=r[0]*s,y=r[1]*s;
+    work_rect(pixels,w,h,f,f->color,x,y,x+r[2]*s,y+r[3]*s);
+}
+
+/* One straight segment has no fill area. Closing it retraces the same
+ * stroke, not a second alpha blend. Stroke color defaults to opaque black. */
+static void work_stroke(uint32_t *pixels,unsigned w,unsigned h,const struct work_fill *f) {
+    double s=f->half_scale*0.5, x=f->x0*s,y=f->y0*s, xx=f->x1*s,yy=f->y1*s;
+    double radius=f->width*s*0.5, dx=xx-x,dy=yy-y;
+    static const double black[]={0,0,0,1};
+    if (!dx && !dy) return;
+    if (!dx) { work_rect(pixels,w,h,f,black,x-radius,y,xx+radius,yy); return; }
+    if (!dy) { work_rect(pixels,w,h,f,black,x,y-radius,xx,yy+radius); return; }
+
+    /* Butt-capped diagonal: intersect a conservative strip with each visible
+     * row, then count covered subpixels using projection and line distance. */
+    double xmax=lesser(w,f->logical_w*s), ymax=lesser(h,f->logical_h*s);
+    double len2=dx*dx+dy*dy, threshold=radius*radius*len2;
+    double top=clipped(lesser(y,yy)-radius,ymax), bottom=clipped(greater(y,yy)+radius,ymax);
+    double left=clipped(lesser(x,xx)-radius,xmax),right=clipped(greater(x,xx)+radius,xmax);
+    double slope=dx/dy, reach=__builtin_fabs(slope)*0.5+radius*(1+__builtin_fabs(slope));
+    for (unsigned row=(unsigned)top;row<bottom;++row) {
+        double center=x+(row+0.5-y)*slope;
+        for (unsigned col=(unsigned)greater(left,clipped(center-reach,xmax));col<lesser(right,center+reach);++col) {
+            unsigned covered=0;
+            for (unsigned j=0;j<4;++j) for (unsigned i=0;i<4;++i) {
+                double px=col+(i+0.5)*0.25, py=row+(j+0.5)*0.25;
+                double u=px-x,v=py-y, along=u*dx+v*dy, cross=u*dy-v*dx;
+                covered+=px<xmax && py<ymax && along>=0 && along<len2 && cross*cross<=threshold;
+            }
+            if (covered) {
+                uint32_t *p=pixels+(size_t)row*w+col,rgb=0;
+                for (unsigned shift=0;shift<=16;shift+=8)
+                    rgb|=((((*p>>shift)&255)*(16-covered)+8)/16)<<shift;
+                *p=rgb;
+            }
         }
     }
 }

@@ -3,6 +3,9 @@ typedef struct { float x,y,w,h; } rect;
 extern id send(id,const char *,...);
 extern id current(void);
 extern void color(id,const float *),fill(id,rect),release_draw(id,const char *,rect);
+#ifdef GRID
+extern void width(id,float),begin(id),move(id,float,float),line(id,float,float),closepath(id),draw(id,unsigned);
+#endif
 
 int observer(id cls,unsigned mode,id hardware,rect (*get)(id,const char *)) {
     if (current()) return 1;
@@ -13,6 +16,16 @@ int observer(id cls,unsigned mode,id hardware,rect (*get)(id,const char *)) {
     send(window,"orderFront:",window);
     send(window,"makeKey:",window);
     id context=current();
+#ifdef GRID
+    if (mode=='L') begin(context);
+    if (mode=='W') begin((id)((unsigned)context+1));
+    if (mode=='I') move(context,1,__builtin_nanf(""));
+    if (mode=='Z') width(context,-1);
+    if (mode=='X') move(context,32769,0);
+    if (mode=='M') draw(context,4);
+    if (mode=='A') line(context,0,0);
+    if (mode=='T') { move(context,0,0); line(context,1,2); line(context,2,0); }
+#endif
     if (mode=='L' && !context) fill(context,(rect){0,0,1,1});
     if (!context || context!=current()) return 2;
     if (mode=='W') fill((id)((unsigned)context+1),(rect){1,2,3,4});
@@ -22,10 +35,24 @@ int observer(id cls,unsigned mode,id hardware,rect (*get)(id,const char *)) {
         send(window,"_setHidden:",1);
         if (current()) return 3;
         if (mode=='S') send(window,"orderFront:",window);
+#ifdef GRID
+        draw(context,3);
+#endif
         fill(context,(rect){0,0,1,1});
     }
     unsigned receiver[8];
     receiver[7]=0;  // drawRect: reads only its controller at +28
+#ifdef GRID
+    if (mode=='C') {
+        color(context,(float[]){1,1,1,1}); fill(context,(rect){0,0,48,48});
+        color(context,(float[]){1,0,0,1}); // independent of the black stroke
+        begin(context); move(context,4,4); line(context,40,4);
+        begin(context); // discard the pending segment
+        width(context,2); move(context,32,40); line(context,-8,0); closepath(context);
+        closepath(context); draw(context,3); draw(context,3); // cannot darken edge twice
+        move(context,40,24); line(context,40,24); draw(context,3);
+    } else release_draw(receiver,"drawRect:",(rect){0,0,90,138});
+#else
     release_draw(receiver,"drawRect:",(rect){20,12,96,44});
     color(context,(float[]){1,0.25,0,0.5});
     fill(context,(rect){40,20,32,16});
@@ -35,6 +62,7 @@ int observer(id cls,unsigned mode,id hardware,rect (*get)(id,const char *)) {
     fill(context,(rect){area.w-5,area.h-4,100,100});
     fill(context,(rect){-30,-30,4,6});
     fill(context,(rect){40,20,0,80});
+#endif
     send(window,"_setHidden:",0); // present via the existing SPDP path
     send(window,"_setHidden:",1);
     send(window,"_setHidden:",0);
@@ -43,6 +71,9 @@ int observer(id cls,unsigned mode,id hardware,rect (*get)(id,const char *)) {
     id next=send(send(cls,"alloc"),"initWithContentRect:",area);
     send(next,"orderFront:",next);
     if (!current() || current()==context) return 5;
+#ifdef GRID
+    if (mode=='R') begin(context);
+#endif
     if (mode=='R') color(context,(float[]){1,1,1,1});
     send(next,"release");
     return 112;

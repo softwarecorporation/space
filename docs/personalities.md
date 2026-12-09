@@ -1653,13 +1653,13 @@ Sudoku` selects the unchanged release, finds entry `0x2310`, six segments, ten
 dylibs, 56 imports, 72 indirect references and 36 relocations. The first stub,
 `___keymgr_dwarf2_register_sections`, now binds to the guest's single-image
 registry. Normal `exit` runs the activation's `atexit` handlers in reverse
-registration order; `_exit` skips them. Twenty-nine of 108 references resolve,
+registration order; `_exit` skips them. Forty-one of 108 references resolve,
 including the stub and slot for `putchar`, the four Objective-C send variants
 and the `CGRectContainsPoint` hit test. The translated `putchar` writes one
 byte through the activation's stdout. Neither output nor hit testing grants
 the app input or a surface.
 The foreground `_UIApplicationMain` binds. The first unresolved reference is
-`_CGContextAddLineToPoint` at `0x5de4` in CoreGraphics.
+`_CGContextRestoreGState` at `0x5e44` in CoreGraphics.
 The translator exits 2
 **without applying its relocations or starting the ARM application**. An
 [SDK-compiled client](../fixtures/arm1176-runner/ordinal-client.c) instead
@@ -1693,7 +1693,12 @@ executes the first 256 bytes of Sudoku's `ZBBoardView.drawRect:` using a
 fixture-supplied rectangle. Its original instructions obtain the current
 context, select opaque white and fill the rectangle. The fixture adds colored
 overlays to test clipping and alpha blending. Hiding the window invalidates
-the drawing handle. This does not run the cell loop or draw a Sudoku board.
+the drawing handle. The `GRID` build of this client instead executes the complete
+original `drawRect:` method. With a nil controller and a 90×138-point rectangle,
+the original loop draws the empty grid into the loan and the client submits it.
+The same scanout gate checks line widths, spacing and fractional edges at both
+scales, plus a separately supplied diagonal. No cell contents, UIKit redraw
+callback or running Sudoku session are claimed.
 Neither surface grant supplies touch input. A [foreground launch client](../fixtures/arm1176-runner/launch-client.c)
 executes the original call to `UIApplicationMain`, receives focused key events,
 and invokes its termination hooks on explicit quit. This does not run Sudoku's

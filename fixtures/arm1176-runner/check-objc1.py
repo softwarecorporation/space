@@ -30,7 +30,7 @@ for name, off, size in [('send', 0x1580, 28), ('literals', 0x15d4, 8), ('stub', 
                         ('window-sends',0x16a8,0x16f8-0x16a8),
                         ('window-selectors',0x6044,32),
                         ('draw-prefix',0x1ec4,0x1fc4-0x1ec4), ('draw-literals',0x2194,20),
-                        ('draw-colors',0x4fa4,32),
+                        ('draw-colors',0x4fa4,32), ('grid-method',0x1ec4,0x21bc-0x1ec4),
                         ('board-bounds',0x275c,0x90), ('board-super-stub',0x4ee4,16),
                         ('board-strings',0x43ac,0x4974-0x43ac), ('board-ivars',0x6278,28),
                         ('board-method',0x6364,12), ('board-meta',0x6538,48), ('board-class',0x65f8,48),
@@ -299,6 +299,23 @@ boot(out/'fill.bin',[
     (launch+'B',fh+'ARM memory denied\ndarwin: process exit 1'),
     (launch+'I',fh+'ARM nonfinite drawing operand\ndarwin: process exit 1')],out/'fill.log')
 
+observer('fill-client.c',0x3800,'-DGRID','-mfpu=vfp','-mfloat-abi=softfp',link=tuple('--defsym='+s for s in
+         ('current=0x5ec4','color=0x5e74','fill=0x5e24','release_draw=0x2ec4','line=0x5de4','begin=0x5df4',
+          'closepath=0x5e04','draw=0x5e14','move=0x5e34','width=0x5e84')))
+run('clang-19','-target','armv6-none-eabi','-DGRID','-c',here/'fill-client.S','-o','grid.o')
+run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','grid.o','-o','grid.macho')
+assert (out/'grid.macho').read_bytes()[0x1ec4:0x21bc]==release[0x1ec4:0x21bc]
+run(*pack,'grid.bin',f'20:{out/"grid.macho"}',lib,f'45:{a.translator.resolve()}')
+gh=fh.replace('6 indirect 6','12 indirect 12')
+launch='darwinrun --display-info --work-surface grid '
+boot(out/'grid.bin',[
+    ('darwinrun --surface grid L',gh+'ARM drawing context denied\ndarwin: process exit 1'),
+    ('darwinrun --display-info grid P',gh+'ARM window presentation denied\ndarwin: process exit 1'),
+    *[(launch+m,gh+'ARM interpreted _exit\ndarwin: process exit 112') for m in ('P','C')],
+    *[(launch+m,gh+'ARM drawing context denied\ndarwin: process exit 1') for m in ('W','H','S','R')],
+    *[(launch+m,gh+'ARM unsupported drawing path\ndarwin: process exit 1') for m in ('Z','X','M','A','T')],
+    (launch+'I',gh+'ARM nonfinite drawing operand\ndarwin: process exit 1')],out/'grid.log')
+
 run('clang-19','-target','armv6-apple-ios2.0','-marm','-Os','-ffreestanding','-fno-stack-protector',
     '-isysroot',a.iphone_sdk.resolve(),'-c',here/'cell-client.c','-o','cell-client.o')
 run('llvm-objcopy-19','--dump-section','__TEXT,__text=cell-client.text','cell-client.o')
@@ -351,5 +368,5 @@ for group,tests in [('protocol',[
 run(*pack,'release.bin',f'20:{a.sudoku.resolve()}',lib,f'45:{a.translator.resolve()}')
 boot(out/'release.bin',[('darwinrun Sudoku',
     'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-    'ARM resolved 29/108 references; first unsupported 5de4 _CGContextAddLineToPoint from /System/Library/Frameworks/CoreGraphics.framework/CoreGraphics\n'
+    'ARM resolved 41/108 references; first unsupported 5e44 _CGContextRestoreGState from /System/Library/Frameworks/CoreGraphics.framework/CoreGraphics\n'
     'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')],out/'release.log')

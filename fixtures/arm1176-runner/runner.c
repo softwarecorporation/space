@@ -137,9 +137,16 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell };
 enum { dispatch_base = ARM_DISPATCH_CODE, output_base = 0x187000 };
-enum { current_context=0x19c000, set_fill_color=current_context+8, fill_rect=set_fill_color+8 };
-/* svc #0x80; bx lr. All three typed imports share one RX mapping. */
-static const uint32_t draw_code[]={0xef000080,0xe12fff1e,0xef000080,0xe12fff1e,0xef000080,0xe12fff1e};
+enum { current_context=0x19c000 };
+#define DRAW_CALLS(X) \
+    X(uikit,UICurrentContext) X(coregraphics,CGContextSetFillColor) X(coregraphics,CGContextFillRect) \
+    X(coregraphics,CGContextSetLineWidth) X(coregraphics,CGContextBeginPath) X(coregraphics,CGContextMoveToPoint) \
+    X(coregraphics,CGContextAddLineToPoint) X(coregraphics,CGContextClosePath) X(coregraphics,CGContextDrawPath)
+#define DRAW_INDEX(lib,name) name,
+enum draw_op { DRAW_CALLS(DRAW_INDEX) };
+#define DRAW_VENEER(lib,name) 0xef000080,0xe12fff1e,
+static const uint32_t draw_code[]={DRAW_CALLS(DRAW_VENEER)}; /* svc; bx lr */
+#define DRAW_EXPORT(lib,name) {lib,"_" #name,current_context+8*name,rd|ex,0,NULL},
 #define SEND(fn) {libobjc, "_" #fn, dispatch_base+OFF_##fn, rd|ex, 0, NULL}
 static const struct arm_export exports[] = {
     [raw_exit] = {libsystem, "__exit", ARM_RAW_EXIT, rd|ex, sizeof exit_code, exit_code},
@@ -152,9 +159,7 @@ static const struct arm_export exports[] = {
     SEND(objc_msgSend), SEND(objc_msgSendSuper), SEND(objc_msgSend_stret), SEND(objc_msgSendSuper_stret),
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
     {coregraphics, "_CGRectContainsPoint", 0x186000, rd|ex, sizeof point_query, point_query},
-    {uikit,"_UICurrentContext",current_context,rd|ex,0,NULL},
-    {coregraphics,"_CGContextSetFillColor",set_fill_color,rd|ex,0,NULL},
-    {coregraphics,"_CGContextFillRect",fill_rect,rd|ex,0,NULL},
+    DRAW_CALLS(DRAW_EXPORT)
     {libsystem, "_host_page_size", 0x184000, rd|ex, sizeof host_page, host_page},
     {libsystem, "_vm_page_size", 0x185000, rd|wr, 4, &page_geometry[0]},
     {libsystem, "_vm_page_mask", 0x185004, rd|wr, 4, &page_geometry[1]},
@@ -260,7 +265,7 @@ static long window_action(uint32_t self,unsigned op,uint32_t va) {
             work_extent[0]=w; work_extent[1]=h; work_bytes=w*h*4;
             if (!visible_generation) {
                 drawing=(struct work_fill){.half_scale=work_half_scale(logical,w,h),
-                    .logical_w=logical[2],.logical_h=logical[3],.color={0,0,0,1}};
+                    .logical_w=logical[2],.logical_h=logical[3],.color={0,0,0,1},.width=1};
                 if (drawing.half_scale && context_serial!=UINT32_MAX) drawing.context=++context_serial;
             }
         }
@@ -281,22 +286,55 @@ static long window_action(uint32_t self,unsigned op,uint32_t va) {
     return 0;
 }
 
-static void draw_call(uint32_t pc) {
-    if (pc==current_context) { cpu.r[0]=drawing.context; return; }
+static void unsupported_path(void) { puts("ARM unsupported drawing path"); exit(1); }
+
+static void draw_call(enum draw_op op) {
+    if (op==UICurrentContext) { cpu.r[0]=drawing.context; return; }
     if (!visible_generation || !work_bytes || !drawing.context || cpu.r[0]!=drawing.context) {
         puts("ARM drawing context denied"); exit(1);
     }
     float v[4];
-    if (pc==set_fill_color) memcpy(v,span(cpu.r[1],sizeof v,rd),sizeof v);
-    else {
+    unsigned n=0;
+    if (op==CGContextSetFillColor) { memcpy(v,span(cpu.r[1],sizeof v,rd),sizeof v); n=4; }
+    else if (op==CGContextFillRect) {
         /* ARMv6 soft-float PCS: r0=context, r1..r3=x,y,width; height at user sp. */
         memcpy(v,cpu.r+1,12);
         memcpy(v+3,span(cpu.bank_r13[ARM_BANK_USR],4,rd),4);
-    }
-    for (unsigned i=0;i<4;++i) if (!__builtin_isfinite(v[i])) { puts("ARM nonfinite drawing operand"); exit(1); }
-    if (pc==set_fill_color) {
+        n=4;
+    } else if (op==CGContextSetLineWidth) { memcpy(v,cpu.r+1,4); n=1; }
+    else if (op==CGContextMoveToPoint || op==CGContextAddLineToPoint) { memcpy(v,cpu.r+1,8); n=2; }
+    for (unsigned i=0;i<n;++i) if (!__builtin_isfinite(v[i])) { puts("ARM nonfinite drawing operand"); exit(1); }
+    switch (op) {
+    case CGContextSetFillColor:
         for (unsigned i=0;i<4;++i) drawing.color[i]=clipped(v[i],1);
-    } else work_fill_rect((void *)span(SPACE_ARM_WORK_PIXELS,work_bytes,wr),work_extent[0],work_extent[1],&drawing,v);
+        break;
+    case CGContextFillRect:
+        work_fill_rect((void *)span(SPACE_ARM_WORK_PIXELS,work_bytes,wr),work_extent[0],work_extent[1],&drawing,v);
+        break;
+    case CGContextSetLineWidth:
+        if (v[0]<=0 || v[0]>4096) unsupported_path();
+        drawing.width=v[0]; break;
+    case CGContextBeginPath: drawing.path=path_empty; break;
+    case CGContextMoveToPoint: case CGContextAddLineToPoint:
+        if (__builtin_fabs(v[0])>32768 || __builtin_fabs(v[1])>32768) unsupported_path();
+        if (op==CGContextMoveToPoint && drawing.path<=path_move) {
+            drawing.x0=v[0]; drawing.y0=v[1]; drawing.path=path_move;
+        } else if (op==CGContextAddLineToPoint && drawing.path==path_move) {
+            drawing.x1=v[0]; drawing.y1=v[1]; drawing.path=path_line;
+        } else unsupported_path();
+        break;
+    case CGContextClosePath:
+        if (drawing.path==path_line) drawing.path=path_closed;
+        else if (drawing.path==path_move) drawing.path=path_empty;
+        break;
+    case CGContextDrawPath:
+        if (cpu.r[1]!=3) unsupported_path(); /* kCGPathFillStroke */
+        if (drawing.path>=path_line)
+            work_stroke((void *)span(SPACE_ARM_WORK_PIXELS,work_bytes,wr),work_extent[0],work_extent[1],&drawing);
+        drawing.path=path_empty;
+        break;
+    case UICurrentContext: break; /* returned above */
+    }
 }
 
 static int linked_svc(uint32_t pc) {
@@ -329,8 +367,8 @@ static int linked_svc(uint32_t pc) {
         long result=window_seat(cpu.r[0],cpu.r[1],cpu.r[2],pc==VA_uikit_wait);
         if (pc==VA_uikit_wait && result<0) { puts("ARM focused application event source unavailable"); exit(1); }
         cpu.r[0]=result;
-    } else if (pc==current_context || pc==set_fill_color || pc==fill_rect) {
-        draw_call(pc);
+    } else if (contains(pc,4,current_context,sizeof draw_code) && (pc-current_context)%8==0) {
+        draw_call((pc-current_context)/8);
     } else if (pc == VA_mach_message_svc && trap == 31) cpu.r[0] = mach_rpc(cpu.r);
     else return 0;
     arm_set_mode(&cpu,ARM_MODE_USR);

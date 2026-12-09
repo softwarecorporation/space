@@ -20,7 +20,7 @@ The [loader](../../services/darwin-armv6-macho.c) recognizes preferred-address, 
 
 The four Objective-C send entries share one guest method search. `objc_msgSendSuper` starts at the class in `objc_super` and passes the original receiver to the method. For structure results, `objc_msgSend_stret` and `objc_msgSendSuper_stret` preserve the hidden result pointer. Compiled clients check a returned structure containing the original receiver, selector, register argument and stack argument. The super-send clients give the receiver an empty subclass method table so an ordinary send cannot pass in its place.
 
-For unchanged Sudoku, preflight resolves **29 of 108 reference records**, including the `_UIApplicationMain` stub and slot. The first unresolved reference is `_CGContextAddLineToPoint` at `0x5de4` in CoreGraphics. This is binding order, not an observed call. No release code executes and none of its 36 external relocations are applied.
+For unchanged Sudoku, preflight resolves **41 of 108 reference records**, including `_UIApplicationMain` and both the stubs and slots of the six new CoreGraphics path operations. The first unresolved reference is `_CGContextRestoreGState` at `0x5e44` in CoreGraphics. This is binding order, not an observed call. No release code executes and none of its 36 external relocations are applied.
 
 Sudoku's `_putchar` stub (`0x5f94`) and lazy slot (`0x60e8`) name libSystem. The [ARM veneer](putchar.S) passes the low byte of its `int` argument on the guest stack to `write(1, p, 1)`. Only that veneer's syscall site and one-byte stdout call are accepted. The translator reads the byte through the checked ARM bus and writes it through Space's linked Darwin libSystem, with the activation's serial authority. Success returns the unsigned byte; failure returns `EOF` and sets ARM `errno`. This is unbuffered stdout, not a general ARM `write` or `FILE` implementation.
 
@@ -136,10 +136,39 @@ The [fixture](fill-client.S) executes the release's 256 unchanged bytes at
 `[0x2ec4,0x2fc4)`, including its three calls at `0x2f78`, `0x2fa4` and
 `0x2fc0`. Its original constants specify opaque white; the [caller](fill-client.c)
 supplies the rectangle and stand-in receiver with a nil controller. This is not
-Sudoku running, and no cell/path/text rendering or draw callback is implemented.
+Sudoku running; this fill-only fixture returns before the path loop.
 After `check-objc1.py`, run `python3 fixtures/arm1176-runner/check-work-scanout.py
 BUILD/fill.bin TRANSLATOR OUT --fill` to compare the whole framebuffer at 100%
 and 150%, including independently supplied colors and rectangles and cleanup.
+
+### The grid loop in ZBBoardView.drawRect:
+
+`CGContextBeginPath`, `MoveToPoint`, `AddLineToPoint`, `ClosePath`, `SetLineWidth`
+and `DrawPath` operate on the same live drawing context. This profile accepts
+one straight segment with optional close and mode 3 (`kCGPathFillStroke`). A
+segment encloses no area. Its butt-capped stroke uses the default opaque black,
+independent of fill color; retracing it on close does not blend it twice.
+Begin discards the current path. Draw consumes it without resetting the width.
+Each fresh context starts with no path and width one. The adapter accepts
+finite coordinates in ±32768 points and positive widths up to 4096 points.
+It refuses extra segments and unsupported modes. Axis-aligned edges use exact
+pixel coverage and diagonals use 4×4 subpixel sampling, clipped to the loan.
+
+The `GRID` build of [fill-client.S](fill-client.S) copies `[0x2ec4,0x31bc)`
+from the SHA-256-checked release: the complete compiled method, including its
+return and literal pool. Its fixture caller supplies a 90×138-point rectangle
+within the existing instruction budget and a nil controller. The method sends
+`cells` and `count` to nil, fills white, then draws 90 horizontal/vertical pairs;
+the loop condition really is `i < rect.size.width`, not `i < 10`. Only ten
+pairs intersect the white board. The fixture presents via the existing SPDP
+commit. These are original grid instructions, not an application launch or
+rendered cell contents. No puzzle, navigation bar or UIKit callback is supplied.
+
+After `check-objc1.py`, run `check-work-scanout.py` with `BUILD/grid.bin`, the
+translator, a capture directory and `--grid`. Repeat with a different directory
+and `--line` for the reversed, clipped diagonal, independent fill color, zero
+length, repeated close/draw and discarded path. Each invocation compares the
+entire real QEMU scanout at 100% and 150%, including hide, restore and release.
 
 ### Mach initialization: activation rights and page geometry
 
