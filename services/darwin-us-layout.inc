@@ -8,7 +8,7 @@ struct us_layout {
     uint8_t map[36];
     uint16_t table_format, keys;
     uint32_t tables, offsets[2];
-    uint16_t chars[2][128];
+    uint16_t chars[2][128 + 1]; /* 128 indexed keys, then the UTF-16 terminator */
 };
 #define OFF(member) offsetof(struct us_layout, member)
 #define X u"\uffff" /* no display character; never emit a literal NUL */
