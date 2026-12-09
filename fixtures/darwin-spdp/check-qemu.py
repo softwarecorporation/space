@@ -138,6 +138,16 @@ async def check(image, out):
         await exit_status(46)
         print('native minimize: live guest denied query, poll and submit; no key frame published after focus loss')
 
+        work_heap=None
+        for mode, expected_exit in [('attach',58),('aX',-1),('attach',58)]:
+            vm.stdin.write(f'darwinrun --work-surface client {mode}\n'.encode())
+            await exit_status(expected_exit)
+            vm.stdin.write(b'darwinrun client q\n'); await exit_status(-1)
+            remaining=await unallocated()
+            if work_heap is None: work_heap=remaining
+            assert remaining==work_heap, 'work surface frames not reused'
+        print('native work-area: exact attachment, full damage, stale generation and seat denied; last page unmapped on destroy and not inherited, steady heap')
+
         vm.stdin.write(b'comp\n')
         assert b'comp: rendered OK' in await expect(b'space> ')
         occupied = await shot('occupied')

@@ -146,6 +146,20 @@ fn out-damage-phys-y1(ly1: Int) -> Int {
   return (rel * out-scale-num + out-scale-den - 1) / out-scale-den
 }
 
+// Tight physical backing of the logical work area. All four edges use the
+// output transform, not a size scaled independently of its origin.
+fn out-work-px() -> Int { return out-damage-phys-x0(out-work-x) }
+fn out-work-py() -> Int { return out-damage-phys-y0(out-work-y) }
+fn out-work-pw() -> Int { return out-damage-phys-x1(out-work-x + out-work-w) - out-work-px() }
+fn out-work-ph() -> Int { return out-damage-phys-y1(out-work-y + out-work-h) - out-work-py() }
+fn out-work-pixel-bytes() -> Int {
+  if !out-work-area-ready() || out-transform != OUT-TRANSFORM-NORMAL { return 0 }
+  let w = out-work-pw(); let h = out-work-ph()
+  if w <= 0 || w > OUT-MAX-W || h <= COMP-TITLE-BAR-H || h > OUT-MAX-H { return 0 }
+  if out-work-px() + w > fb-width || out-work-py() + h > fb-height || w * h * 4 > OUT-MAX-FB-BYTES { return 0 }
+  return w * h * 4
+}
+
 // Centralized shared-edge calculation for tiled columns so adjacent columns
 // never leave fractional gaps or overlap by 1px.
 fn out-tile-col-x(col: Int, count: Int, avail-w: Int, margin: Int, gap: Int) -> Int {

@@ -25,6 +25,7 @@ for name, off, size in [('send', 0x1580, 28), ('literals', 0x15d4, 8), ('stub', 
                         ('work-area-send',0x15dc,0x1630-0x15dc), ('work-area-literals',0x1890,8),
                         ('work-area-stub',0x4dd4,16),
                         ('window-prefix',0x15dc,0x16a4-0x15dc), ('window-literals',0x1890,32),
+                        ('window-receiver',0x16a4,4),
                         ('window-sends',0x16a8,0x16f8-0x16a8),
                         ('window-selectors',0x6044,32),
                         ('board-bounds',0x275c,0x90), ('board-super-stub',0x4ee4,16),
@@ -223,9 +224,12 @@ run(*pack,'area-short.bin',f'20:{out/"area-short.macho"}',lib,f'45:{a.translator
 boot(out/'area-short.bin',[('darwinrun --display-info area',uheader+'ARM memory denied\ndarwin: process exit 1')],out/'area-short.log')
 
 observer('window-client.c',0x2c00,'-mfpu=vfp','-mfloat-abi=softfp',link=('--defsym=order_sequence=0x2780',))
-run('clang-19','-target','armv6-none-eabi','-c',here/'window-client.S','-o','window.o')
-run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','window.o','-o','window.macho')
-run(*pack,'window.bin',f'20:{out/"window.macho"}',lib,f'45:{a.translator.resolve()}')
+for name,flags in [('window',[]),('work-window',['-DDIRECT_WINDOW'])]:
+    run('clang-19','-target','armv6-none-eabi',*flags,'-c',here/'window-client.S','-o',name+'.o')
+    run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary',name+'.o','-o',name+'.macho')
+    exe=out/(name+'.macho')
+    if flags: assert exe.read_bytes()[0x15dc:0x16f8]==release[0x15dc:0x16f8]
+    run(*pack,name+'.bin',f'20:{exe}',lib,f'45:{a.translator.resolve()}')
 wheader='ARMv6 entry 2400 segments 5 dylibs 4 imports 3 indirect 5 relocations 0\n'
 wresult=wheader+'ARM interpreted _exit\ndarwin: process exit '
 window_denied=wheader+'ARM window presentation denied\ndarwin: process exit 1'
@@ -234,14 +238,24 @@ boot(out/'window.bin',[
     ('darwinrun --display-info window geometry',wresult+'107'),
     ('darwinrun --display-info window full',window_denied),
     ('darwinrun --display-info --surface window full',geometry),
+    ('darwinrun --work-surface window bounded',geometry),
+    ('darwinrun --display-info --work-surface window full',wresult+'107'),
     ('darwinrun --surface window key',window_denied), ('darwinrun --surface window xowner',window_denied),
     ('darwinrun --surface window hidden',window_denied),
     ('darwinrun --surface window bounded',wresult+'109'),
     ('darwinrun window bounded',window_denied), ('darwinrun --modal window bounded',window_denied),
     ('fb scale 3','space: text scale 3'),
     ('darwinrun --display-info window geometry',wresult+'108'),
+    ('darwinrun --display-info --work-surface window full',wresult+'108'),
     ('darwinrun --surface window bounded',geometry),
     ('comp','  comp: rendered OK'), ('darwinrun --surface window bounded',window_denied)],out/'window.log')
+
+boot(out/'work-window.bin',[
+    ('darwinrun --display-info window P',window_denied),
+    ('darwinrun --display-info --surface window P',geometry),
+    ('darwinrun --display-info --work-surface window P',wresult+'110'),
+    ('darwinrun --display-info --work-surface window O',window_denied),
+    *[('darwinrun --display-info --work-surface window '+mode,wheader+'ARM memory denied\ndarwin: process exit 1') for mode in ('T','H','R')]],out/'work-window.log')
 
 run('clang-19','-target','armv6-apple-ios2.0','-marm','-Os','-ffreestanding','-fno-stack-protector',
     '-isysroot',a.iphone_sdk.resolve(),'-c',here/'cell-client.c','-o','cell-client.o')

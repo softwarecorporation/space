@@ -52,18 +52,29 @@ entry:
     ldrb r10,[r10]
     sub sp,sp,#16              // stand-in receiver for the original self+12 store
     mov r0,sp
+#ifdef DIRECT_WINDOW
+    adr r9,observe_original
+    b prefix
+#else
     cmp r10,#'g'
     beq prefix
     cmp r10,#'f'
     beq prefix
     mov r0,#0
     b inspect
+#endif
 .org 0x15dc
 prefix: .incbin "window-prefix.bin"
+#ifdef DIRECT_WINDOW
+    .incbin "window-receiver.bin" // keep 0x25dc..0x26f7 byte-for-byte contiguous
+#else
     b observe_original
+#endif
 order_sends: .incbin "window-sends.bin" // 0x26a8..0x26f7, through _setHidden:NO
+    bx r9
+return_to_c:
     add sp,sp,#96
-    pop {r4,r6,r7,pc}
+    pop {r6,r7,r9,pc}
 observe_original:
     ldr r3,[r7,#-20]
     ldr r0,[r3,#12]
@@ -79,7 +90,8 @@ inspect:
 .ltorg
 .org 0x1780
 order_sequence:
-    push {r4,r6,r7,lr}
+    push {r6,r7,r9,lr}
+    adr r9,return_to_c
     sub sp,sp,#96
     add r7,sp,#88
     mov r3,sp

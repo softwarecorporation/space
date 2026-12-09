@@ -80,11 +80,22 @@ The [pre-SDK UIHardware header](https://github.com/NickThePowerful/iphone-dev/bl
 
 The [separate ARM client](work-area-client.S) executes Sudoku's original `0x25dc..0x262f` instructions, literals and stret stub, stopping before it sends `alloc` to `UIWindow`. The caller passes the result address in r0, the class in r1 and the selector in r2. The client checks both canaries around four binary32 values: `(0,28,1920,1024)` at 100% (exit 105), and `(0,28,1280,664)` on the same output at 150% (exit 106). A result that straddles the ARM stack boundary faults. In the release, the caller zeros only its first rectangle's origin, then sends the query again at `0x2674` and passes that full rectangle to `initWithContentRect:`. The fixture does not execute the second send or create the window.
 
-### UIWindow construction and bounded presentation
+### UIWindow construction and presentation
 
 The [pre-SDK UIWindow](https://github.com/NickThePowerful/iphone-dev/blob/f3ba993a2e2eb80bc51c84fee5bccdf209a60697/include/include/UIKit/UIWindow.h) inherits the 28-byte `UIView` prefix and adds nine four-byte slots (including level and flags). `initWithContentRect:` accepts four binary32 values; the release passes x/y in r2/r3 and width/height at sp/sp+4. The [window fixture](window-client.S) executes the unmodified `0x25dc..0x26a3` instructions, including the second UIHardware send, initializer and store to receiver+12. Its receiver is fixture storage, not a running Sudoku application. The [observer](window-client.c) reads `frame` and zero-origin `bounds` before release: exit 107 at 100%, 108 at 150%. No presentation authority is required for construction.
 
 The release next calls `orderFront:self` at `0x26bc`, `makeKey:self` at `0x26d8` and `_setHidden:NO` at `0x26f4`. The fixture executes those original instructions against the constructed window. Trying to order the full work rectangle front is denied even with `--display-info --surface`: it does not fit the [bounded loan](../../docs/compositor-client-split.md#cpl3-darwin-loans-bounded-pixels-or-a-focused-modal). A separate 64×16 window with `--surface` executes all three sends, then hides, shows again and releases (exit 109). A different receiver cannot hide it; a hidden or unattached receiver cannot become key. A seat, event loop, GSWindow, LayerKit and Sudoku pixels are not implemented by these methods.
+
+`work-window.macho` is the `DIRECT_WINDOW` build of the same fixture. It executes
+all 284 consecutive bytes from the release's `0x25dc..0x26f7` unchanged before
+the observer runs. With `--display-info --work-surface` the original sequence
+can present its actual rectangle. At 1920×1080/100% the logical and physical
+rectangles are `(0,28,1920,1024)`. At 1280×720/150% the logical rectangle
+`(0,28,853,424)` becomes physical `(0,42,1280,636)`. The observer then writes
+five colored marks to its Space loan; these are fixture pixels, not Sudoku.
+After `check-objc1.py`, run `python3 fixtures/arm1176-runner/check-work-scanout.py
+BUILD/work-window.bin TRANSLATOR OUT` to check the marked, hidden, re-shown,
+fresh-receiver and released frames on both actual QEMU outputs.
 
 ### Mach initialization: activation rights and page geometry
 

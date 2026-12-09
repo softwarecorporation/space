@@ -503,6 +503,7 @@ const COMP-ROLE-TEXT = 0
 const COMP-ROLE-UTILITIES = 2
 const COMP-ROLE-TERMINAL = 3
 const COMP-ROLE-SURFACE = 4
+const COMP-ROLE-WORK-SURFACE = 5
 // Borrowed only during synchronous composition, never a client argument.
 var comp-surface-pages: Int = 0
 var comp-surface-width: Int = 0
@@ -688,7 +689,17 @@ fn comp-surface-focused() -> Bool {
   if comp-count != 1 || comp-focused != 0 || comp-launcher-open != 0 { return false }
   let base = comp-win-base(0)
   let flags = load32(base + 20)
-  return load64(base + 40) == COMP-ROLE-SURFACE && (flags & (COMP-WIN-VISIBLE | COMP-WIN-MINIMIZED | COMP-WIN-FOCUSED)) == (COMP-WIN-VISIBLE | COMP-WIN-FOCUSED)
+  let role = load64(base + 40)
+  return (role == COMP-ROLE-SURFACE || role == COMP-ROLE-WORK-SURFACE) && (flags & (COMP-WIN-VISIBLE | COMP-WIN-MINIMIZED | COMP-WIN-FOCUSED)) == (COMP-WIN-VISIBLE | COMP-WIN-FOCUSED)
+}
+
+fn comp-work-surface-open() -> Int {
+  if comp-count != 0 || out-work-pixel-bytes() == 0 { return -1 }
+  // Window records store outer height minus the title band, even when the
+  // renderer uses that band for client content instead of decorating it.
+  let idx = comp-win-create("", out-work-px(), out-work-py(), out-work-pw(), out-work-ph() - COMP-TITLE-BAR-H)
+  if idx >= 0 { comp-win-set-role(idx, COMP-ROLE-WORK-SURFACE) }
+  return idx
 }
 
 // Create a new window. Returns the window index or -1 if the table is full.
@@ -1339,6 +1350,20 @@ fn comp-draw-content-text(base: Int) -> void {
   return
 }
 
+// The frame list is borrowed from the owner during commit only. Both loan
+// layouts use the same page indexing and clipped native pixel operation.
+fn comp-draw-surface(ox: Int, oy: Int) -> void {
+  if comp-surface-pages == 0 { return }
+  let i = 0
+  for y in 0..comp-surface-height {
+    for x in 0..comp-surface-width {
+      let frame = load64(comp-surface-pages + (i >> 10) * 8)
+      fb-put-pixel(ox + x, oy + y, load32(frame + (i & 1023) * 4))
+      i += 1
+    }
+  }
+}
+
 // Draw a window's frame (border + title bar + buttons + content) into the
 // current fb-addr surface, honoring the active render offset and clip. Used
 // for both the opaque direct path and the per-window alpha surface path.
@@ -1350,6 +1375,10 @@ fn comp-render-window-frame(base: Int) -> void {
   let wtitle = load64(base + 24)
   let wflags = load32(base + 20)
   let wfh = wh + COMP-TITLE-BAR-H
+  if load64(base + 40) == COMP-ROLE-WORK-SURFACE {
+    if ww == comp-surface-width && wfh == comp-surface-height { comp-draw-surface(wx, wy) }
+    return
+  }
   fb-fill-rect(wx, wy, ww, COMP-BORDER-W, COMP-COLOR-BORDER)
   fb-fill-rect(wx, wy + wfh - COMP-BORDER-W, ww, COMP-BORDER-W, COMP-COLOR-BORDER)
   fb-fill-rect(wx, wy + COMP-BORDER-W, COMP-BORDER-W, wfh - COMP-BORDER-W * 2, COMP-COLOR-BORDER)
@@ -1390,16 +1419,7 @@ fn comp-render-window-frame(base: Int) -> void {
 
   let role = load64(base + 40)
   if role == COMP-ROLE-SURFACE {
-    if comp-surface-pages != 0 {
-      let i = 0
-      for y in 0..comp-surface-height {
-        for x in 0..comp-surface-width {
-          let frame = load64(comp-surface-pages + (i >> 10) * 8)
-          fb-put-pixel(wx + COMP-BORDER-W + x, wy + COMP-TITLE-BAR-H + y, load32(frame + (i & 1023) * 4))
-          i += 1
-        }
-      }
-    }
+    comp-draw-surface(wx + COMP-BORDER-W, wy + COMP-TITLE-BAR-H)
     return
   } else if role == COMP-ROLE-UTILITIES {
     comp-draw-utilities-content(base)

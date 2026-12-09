@@ -119,6 +119,25 @@ int main(int argc, char **argv) {
         return worker==1 && notify(1)==-13 && call(SPACE_MODAL_POLL,1)==-13 && call(SPACE_MODAL_QUERY,0)==-13 ? 49 : 50;
     }
     if (call2(SPACE_OUTPUT_WORK_AREA,16,0)!=-13) return 51;
+    if (mode=='a') {
+        // Native client, no UIKit and no metadata grant. Attachment must
+        // match the output-owned logical rectangle, not guest-selected size.
+        static int area[4]={0,28,1920,1023};
+        if (call2(SPACE_SURFACE_WINDOW,0,area)!=-22 || call2(SPACE_SURFACE_WINDOW,0,0)!=-14) return 52;
+        area[3]++;
+        long gen=call2(SPACE_SURFACE_WINDOW,0,area);
+        if (gen<=0 || ring[511]!=(unsigned long)gen || !ring[510] || ring[509]!=((1920UL<<16)|1024)) return 53;
+        if (call(SPACE_MODAL_QUERY,0)!=-13 || call(SPACE_MODAL_POLL,gen)!=-13 || notify(gen-1)!=-13) return 54;
+        volatile unsigned *work=(void *)SPACE_WORK_PIXELS;
+        unsigned last=1920*1024-1;
+        if (work[0] || work[last]) return 55;
+        work[0]=0x234567; work[last]=0xe5c90a;
+        if (submit(gen,2,0,(1920u<<16)|1025u)!=-22 || submit(gen,2,0,(1920u<<16)|1024u) || submit(gen,3,0,0)) return 56;
+        if (submit(gen,4,0,0) || notify(gen)!=-13) return 57;
+        if (argv[1][1]=='X') work[last]=0;
+        return 58;
+    }
+    if (mode=='q') { ((volatile unsigned *)SPACE_WORK_PIXELS)[1920*1024-1]=1; return 59; }
     if (mode == 'm' || mode == 'F' || mode == 'R' || mode == 'X' || mode == 'L' || mode == 'W') return full_size(mode);
     if (argv[1][0] == 'U') { modal[780*360-1] = 1; return 34; }
     if (argv[1][0] == 'B') { ring[2] = 8; return 35; }

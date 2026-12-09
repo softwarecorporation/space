@@ -63,10 +63,15 @@ var darwin-launch-pid: Int = 0
 // borrows it only while its generation is live; neither handle leaves CPL0.
 const DARWIN-SURFACE-VA = 0x62000000
 const DARWIN-MODAL-VA = 0x62200000
+const DARWIN-WORK-VA = 0x64000000 // 32 MiB aperture, beyond the file window
 const DARWIN-MODAL-W = 780
 const DARWIN-MODAL-H = 360
 fn darwin-modal-pages() -> Int { return (DARWIN-MODAL-W * DARWIN-MODAL-H * 4 + 4095) / 4096 }
 var darwin-surface-pages: Int = 0 // supervisor frame slots: ring, then pixel frames
+var darwin-small-slots: Int = 0
+var darwin-work-slots: Int = 0
+var darwin-surface-base: Int = 0
+var darwin-work-generation: Int = 0
 var darwin-surface-count: Int = 0
 var darwin-surface-endpoint: Int = 0
 var darwin-surface-cap: Int = -1
@@ -74,7 +79,7 @@ var darwin-seat-cap: Int = -1
 var darwin-surface-live: Int = 0
 var darwin-surface-generation: Int = 0
 var darwin-surface-damaged: Int = 0
-var darwin-window-loan: Int = 0 // deferred compositor attachment; bounded ARM loan only
+var darwin-window-loan: Int = 0 // activation must attach the window before submitting
 var darwin-window-visible: Int = 0
 // Separate from the surface endpoint. The supervisor retains the capability;
 // only the main context of the bound activation may read its 16-byte snapshot.
@@ -914,11 +919,10 @@ fn darwin-surface-close() -> void {
   store64(darwin-surface-endpoint, 0)
   if darwin-window-loan == 0 || darwin-window-visible != 0 { comp-win-close(0); comp-render() }
   darwin-window-visible = 0; darwin-window-loan = 0
-  let base = DARWIN-SURFACE-VA
-  if darwin-surface-count != 1 { base = DARWIN-MODAL-VA }
-  darwin-release-pages(1, darwin-surface-pages + 8, base, darwin-surface-count)
+  darwin-release-pages(1, darwin-surface-pages + 8, darwin-surface-base, darwin-surface-count)
   darwin-release-pages(1, darwin-surface-pages, DARWIN-SURFACE-VA + 4096, 1)
   darwin-surface-count = 0
+  darwin-surface-base = 0; darwin-work-generation = 0; darwin-surface-pages = 0
 }
 
 // A pre-SDK window may attach only to the one granted pixel backing, never to
@@ -927,16 +931,22 @@ fn darwin-window-call(op: Int, arg: Int) -> Int {
   if darwin-window-loan == 0 || darwin-surface-live == 0 || domain-get-current() != darwin-app-domain || domain-user-context() != 0 { return -13 }
   if cap-check(darwin-surface-cap, darwin-surface-endpoint, cap-display() | cap-memory()) == 0 { return -13 }
   if comp-running != 0 || comp-launcher-open != 0 || comp-count != darwin-window-visible { return -13 }
+  if darwin-work-generation != 0 && out-generation-valid(darwin-work-generation) == 0 { return -13 }
   if op == 0 {
     let r = darwin-app-plan + DARWIN-LI-PLAN-SIZE
     if darwin-bundle-copy(arg, r, 16, 1) != 16 { return DARWIN-EFAULT }
-    // No resampler: positive, integral 1:1 content in the loan's actual place.
-    if out-transform != OUT-TRANSFORM-NORMAL || out-scale-num != out-scale-den || !out-work-area-ready() { return -22 }
-    if load32(r) != out-origin-x + 100 + COMP-BORDER-W || load32(r + 4) != out-origin-y + 100 + COMP-TITLE-BAR-H || load32(r + 8) != comp-surface-width || load32(r + 12) != comp-surface-height { return -22 }
-    if darwin-window-visible == 0 {
-      if comp-win-create("", 100, 100, comp-surface-width + 2, comp-surface-height + 1) != 0 { return -13 }
-      comp-win-set-role(0, COMP-ROLE-SURFACE); darwin-window-visible = 1
+    if darwin-work-generation != 0 {
+      if load32(r) != out-work-x || load32(r + 4) != out-work-y || load32(r + 8) != out-work-w || load32(r + 12) != out-work-h { return -22 }
+      if darwin-window-visible == 0 && comp-work-surface-open() != 0 { return -13 }
+    } else {
+      if out-transform != OUT-TRANSFORM-NORMAL || out-scale-num != out-scale-den || !out-work-area-ready() { return -22 }
+      if load32(r) != out-origin-x + 100 + COMP-BORDER-W || load32(r + 4) != out-origin-y + 100 + COMP-TITLE-BAR-H || load32(r + 8) != comp-surface-width || load32(r + 12) != comp-surface-height { return -22 }
+      if darwin-window-visible == 0 {
+        if comp-win-create("", 100, 100, comp-surface-width + 2, comp-surface-height + 1) != 0 { return -13 }
+        comp-win-set-role(0, COMP-ROLE-SURFACE)
+      }
     }
+    darwin-window-visible = 1
     if !comp-surface-focused() { return -13 }
     return darwin-surface-generation
   }
@@ -966,8 +976,9 @@ fn darwin-surface-seat-reset() -> void {
 fn darwin-surface-call(number: Int, gen: Int) -> Int {
   if darwin-surface-live == 0 || domain-get-current() != darwin-app-domain || domain-user-context() != 0 || !comp-surface-focused() { return -13 }
   if cap-check(darwin-surface-cap, darwin-surface-endpoint, cap-display() | cap-memory()) == 0 { return -13 }
+  if darwin-work-generation != 0 && out-generation-valid(darwin-work-generation) == 0 { return -13 }
   if number != 0x3000110 {
-    if darwin-surface-count != darwin-modal-pages() || cap-check(darwin-seat-cap, darwin-surface-endpoint, cap-input()) == 0 { return -13 }
+    if darwin-surface-base != DARWIN-MODAL-VA || cap-check(darwin-seat-cap, darwin-surface-endpoint, cap-input()) == 0 { return -13 }
     if number == 0x3000112 && gen == 0 { return darwin-surface-generation }
   }
   if gen != darwin-surface-generation { return -13 }
@@ -1069,6 +1080,8 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   if alert { args = args + 8 }
   let surface = strncmp(args, "--surface ", 10) == 0
   let modal = strncmp(args, "--modal ", 8) == 0
+  let work = strncmp(args, "--work-surface ", 15) == 0
+  if work { args = args + 15 }
   if surface { args = args + 10 }
   if modal { args = args + 8 }
   let rec = boot-image-record(BOOT-IMAGE-DARWIN-EXEC)
@@ -1099,7 +1112,14 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   // bound for the domain, stack, indices and page tables before allocating.
   let private-size = darwin-private-size()
   let needed = 0x42000 + private-size - DARWIN-PRIVATE-SIZE + darwin-dylib-size
-  if surface || modal { needed = needed + 6 * 4096 }
+  let work-bytes = 0
+  if work { work-bytes = out-work-pixel-bytes() }
+  if surface || modal || work { needed = needed + 6 * 4096 }
+  if work-bytes > 0 {
+    // Frames, directory slots, alignment and one page table per 2 MiB.
+    needed = needed + ((work-bytes + 4095) & -4096) + (2 + work-bytes / 2097152) * 4096
+    if darwin-work-slots == 0 { needed = needed + (1 + OUT-MAX-FB-BYTES / 4096) * 8 }
+  }
   if modal { needed = needed + darwin-modal-pages() * 4096 }
   let queue-abi = memcmp(load64(darwin-provider-rows) + 4092, "GCD2", 4) == 0
   if queue-abi && darwin-queue-page == 0 { needed = needed + 8192 }
@@ -1108,6 +1128,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
     needed = needed + ((load64(darwin-app-plan + 40 + i * 32) + 4095) & -4096)
   }
   if needed > heap-end - heap-next { serial-write-cstr(port, "darwin: insufficient guest memory\n"); return }
+  if work-bytes > 0 && comp-backbuf != 0 && heap-next + needed > comp-backbuf { serial-write-cstr(port, "darwin: insufficient surface memory\n"); return }
   if darwin-app-domain == 0 {
     let path-record = boot-image-record(BOOT-IMAGE-DARWIN-EXEC-PATH)
     let path-source = 0
@@ -1203,13 +1224,12 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   let start = darwin-library-va[idx] + load32(load64(darwin-provider-rows + idx * 16) + 8)
   if darwin-launch-pid == 0x7fffffff { darwin-launch-pid = 0 }
   darwin-launch-pid = darwin-launch-pid + 1
-  if (surface || (modal && source == 0)) && fb-ready != 0 && comp-count == 0 && comp-launcher-open == 0 && comp-running == 0 && darwin-surface-generation < 9223372036854775807 {
+  if (surface || work-bytes > 0 || (modal && source == 0)) && fb-ready != 0 && comp-count == 0 && comp-launcher-open == 0 && comp-running == 0 && darwin-surface-generation < 9223372036854775807 {
     let rights = cap-display() | cap-memory()
     let fits = fb-width >= 100 + DARWIN-MODAL-W + 2 * COMP-BORDER-W && fb-height >= 100 + COMP-TITLE-BAR-H + DARWIN-MODAL-H + COMP-BORDER-W + COMP-TASKBAR-H
     if (realm-grants & rights) == rights && (modal == 0 || ((realm-grants & cap-input()) != 0 && mouse-ready != 0 && fits)) {
       let ring = frame-alloc()
       if darwin-surface-endpoint == 0 {
-        darwin-surface-pages = alloc((1 + darwin-modal-pages()) * 8)
         darwin-surface-endpoint = chan-cross-bind(ring, darwin-app-domain, 8)
         darwin-surface-cap = cap-mint(darwin-surface-endpoint, rights)
       }
@@ -1218,11 +1238,22 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
         comp-surface-width = 64; comp-surface-height = 16
         darwin-surface-count = 1
         let base = DARWIN-SURFACE-VA
+        if work {
+          if darwin-work-slots == 0 { darwin-work-slots = alloc((1 + OUT-MAX-FB-BYTES / 4096) * 8) }
+          darwin-surface-pages = darwin-work-slots
+          comp-surface-width = out-work-pw(); comp-surface-height = out-work-ph()
+          darwin-work-generation = out-generation
+          darwin-surface-count = (work-bytes + 4095) / 4096; base = DARWIN-WORK-VA
+        } else {
+          if darwin-small-slots == 0 { darwin-small-slots = alloc((1 + darwin-modal-pages()) * 8) }
+          darwin-surface-pages = darwin-small-slots
+        }
         if modal {
           comp-surface-width = DARWIN-MODAL-W; comp-surface-height = DARWIN-MODAL-H
           darwin-surface-count = darwin-modal-pages(); base = DARWIN-MODAL-VA
           darwin-surface-seat-reset()
         }
+        darwin-surface-base = base
         for i in 0..darwin-surface-count {
           let page = frame-alloc()
           store64(darwin-surface-pages + 8 + i * 8, page)
@@ -1234,8 +1265,10 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
         store64(ring + 16, 8); store64(ring + 24, 8)
         darwin-surface-generation = darwin-surface-generation + 1
         // Activation metadata outside the fixed eight-word ring, not authority.
+        store64(ring + 4072, comp-surface-width << 16 | comp-surface-height)
+        store64(ring + 4080, darwin-work-generation)
         store64(ring + 4088, darwin-surface-generation)
-        if source != 0 { darwin-window-loan = 1 } else {
+        if source != 0 || work { darwin-window-loan = 1 } else {
           comp-win-create("", 100, 100, comp-surface-width + 2, comp-surface-height + 1)
           comp-win-set-role(0, COMP-ROLE-SURFACE)
         }

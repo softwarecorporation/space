@@ -4,6 +4,8 @@
 #define SPACE_LOAN_RING       0x62001000UL
 #define SPACE_BOUNDED_PIXELS  0x62000000UL
 #define SPACE_MODAL_PIXELS    0x62200000UL
+#define SPACE_WORK_PIXELS     0x64000000UL
+#define SPACE_WORK_LIMIT      0x02000000UL
 #define SPACE_MODAL_WIDTH     780
 #define SPACE_MODAL_HEIGHT    360
 #define SPACE_SURFACE_SUBMIT  0x3000110L
@@ -21,7 +23,15 @@
  * address) -> 0 and four little-endian signed i32 logical values x,y,w,h. */
 #define SPACE_OUTPUT_WORK_AREA 0x3000114L
 
-/* Translated ARM bounded loan only. SHOW(0, pointer to four logical i32)
+/* Deferred window loan. SHOW(0, pointer to four logical i32)
  * attaches the exact backing and returns its generation. KEY(1, generation)
- * and HIDE(2, generation) require the live focused attachment. No seat. */
+ * and HIDE(2, generation) require the live focused attachment. No seat.
+ * Following a successful SHOW, ring u64 slots 509,510,511 report physical
+ * width<<16|height, output generation (zero for bounded), loan generation.
+ * These words describe the mapped backing; they do not authorize a submit. */
 #define SPACE_SURFACE_WINDOW 0x3000115L
+
+/* ARM translator bus ABI, not UIKit pointers: while a work surface is shown,
+ * two read-only u32 pixel extents and exactly w*h*4 bytes of RW/NX XRGB. */
+#define SPACE_ARM_WORK_EXTENT 0x30000000u
+#define SPACE_ARM_WORK_PIXELS 0x31000000u

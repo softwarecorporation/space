@@ -1656,10 +1656,13 @@ and the pointer slot for `SudokuController.board`, resolves `UIHardware` and
 executes the original `fullScreenApplicationContentRect` send. With the display
 metadata grant it reads the compositor's logical work area; without the grant
 the read fails. The [window client](../fixtures/arm1176-runner/window-client.S)
-executes the release's second query and constructs a `UIWindow` with that
-rectangle. The bounded surface grant can present and hide a 64×16 window;
-it cannot present Sudoku's full work area or receive touch input. Execution does not register
-protocols; ordinary launch still refuses `_UIApplicationMain` before
+executes the release's 284-byte sequence that queries the work area, constructs
+the `UIWindow` and shows it. With `--display-info --work-surface`, it presents
+a borderless window at the output's physical scale. The [scanout check](../fixtures/arm1176-runner/check-work-scanout.py)
+uses the fixture's five colored marks to verify the edges, hide, re-show and
+release at 100% and 150%. Those pixels come from the fixture, not Sudoku's
+board renderer. Neither surface grant supplies touch input. Execution does
+not register protocols; ordinary launch still refuses `_UIApplicationMain` before
 entry. A separate [protocol-free cell client](../fixtures/arm1176-runner/cell-client.c)
 executes five original accessors on two receivers, including the `CGRect`
 return, without invoking a coder or drawing a board.

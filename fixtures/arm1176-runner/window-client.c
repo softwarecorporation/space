@@ -1,17 +1,51 @@
 #include <stdint.h>
+#include "../../protocol/darwin-surface-loan.h"
 typedef uintptr_t *id;
 typedef struct { float x,y,w,h; } rect;
 extern id send(id,const char *,...);
 extern void order_sequence(id);
 
+// These are fixture pixels, not content drawn by the release. Mark all four
+// corners (including the final pixel) and one interior point off the cursor.
+static void mark(volatile unsigned *p,unsigned stride,unsigned color) {
+    for (unsigned y=0;y<12;++y) {
+        for (unsigned x=0;x<32;x+=4) { p[x]=p[x+1]=p[x+2]=p[x+3]=color; }
+        p+=stride;
+    }
+}
+
 int observer(id original,unsigned mode,id cls,rect (*get)(id,const char *)) {
     id view=(id)cls[1];
     if (cls[5]!=64 || view[5]!=28 || ((id)cls[0])[1]!=view[0]) return 1;
-    if (mode=='g' || mode=='f') {
-        if (!original || send(original,"class")!=cls) return 2;
+    if (original) {
+        if (send(original,"class")!=cls) return 2;
         rect r=get(original,"frame"), b=get(original,"bounds");
         if (r.x || r.y!=28 || b.x || b.y || r.w!=b.w || r.h!=b.h) return 3;
         if (mode=='f') order_sequence(original);
+        if (mode>='A' && mode<='Z') {
+            const volatile unsigned *extent=(void *)SPACE_ARM_WORK_EXTENT;
+            volatile unsigned *pixels=(void *)SPACE_ARM_WORK_PIXELS;
+            unsigned w=extent[0],h=extent[1];
+            if (mode=='T') pixels[w*h]=1;
+            if (mode=='H') { send(original,"_setHidden:",1); pixels[0]=1; }
+            if (mode=='O') send(send(cls,"alloc"),"makeKey:",original);
+            if (mode=='R') { send(original,"release"); pixels[0]=1; }
+            if (!((w==1920 && h==1024 && r.w==1920 && r.h==1024) ||
+                  (w==1280 && h==636 && r.w==853 && r.h==424)) || pixels[0] || pixels[w*h-1]) return 10;
+            mark(pixels,w,0xff385a); mark(pixels+w-32,w,0xffb838);
+            volatile unsigned *bottom=pixels+(h-12)*w;
+            mark(bottom,w,0x48d892); mark(bottom+w-32,w,0x348cff);
+            mark(pixels+(h/3-6)*w+w/2-16,w,0xd078ff);
+            send(original,"_setHidden:",0); // submit the client-owned backing
+            send(original,"_setHidden:",1);
+            send(original,"_setHidden:",0); // owning receiver keeps pixels while hidden
+            send(original,"release");
+            id next=send(send(cls,"alloc"),"initWithContentRect:",r);
+            order_sequence(next);
+            if (pixels[0] || pixels[w*h-1]) return 11;
+            send(next,"release");
+            return 110;
+        }
         send(original,"release");
         return r.w==1920 && r.h==1024 ? 107 : r.w==1280 && r.h==664 ? 108 : 4;
     }

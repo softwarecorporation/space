@@ -26,6 +26,8 @@ static struct { uint32_t base, length, perm, offset; } regions[max_regions+5];
 static unsigned count, region_limit=max_regions;
 static int process_image;
 static int uikit_mapped;
+static long visible_generation;
+static uint32_t work_extent[2],work_bytes;
 static unsigned char raw[arm_image_limit+1];
 
 static void deny(void) { puts("ARM memory denied"); exit(1); }
@@ -36,6 +38,12 @@ static int contains(uint32_t a, unsigned n, uint32_t start, uint32_t size) {
 
 enum { rd = 1, wr = 2, ex = 4 };
 static unsigned char *span(uint32_t a, unsigned n, unsigned access) {
+    if (visible_generation && work_bytes) {
+        if (access==rd && contains(a,n,SPACE_ARM_WORK_EXTENT,sizeof work_extent))
+            return (unsigned char *)work_extent+(a-SPACE_ARM_WORK_EXTENT);
+        if ((access==rd || access==wr) && contains(a,n,SPACE_ARM_WORK_PIXELS,work_bytes))
+            return (unsigned char *)SPACE_WORK_PIXELS+(a-SPACE_ARM_WORK_PIXELS);
+    }
     if (!process_image && access != ex && contains(a, n, data_base, page)) return data + (a - data_base);
     if (access != ex && contains(a, n, stack_base, page)) return stack + (a - stack_base);
     for (unsigned i = 0; i < count; ++i) {
@@ -193,7 +201,6 @@ static uint32_t mach_rpc(const uint32_t *r) {
 /* A single synchronous activation can lend its backing to one live UIWindow.
  * Neither the loan generation nor its host mappings are ARM pointers. */
 static uint32_t window_owner;
-static long visible_generation;
 static long submit_window(long gen,unsigned opcode,unsigned arg) {
     volatile unsigned long *ring=(void *)SPACE_LOAN_RING;
     unsigned long tail=ring[1];
@@ -214,10 +221,16 @@ static long window_action(uint32_t self,unsigned op,uint32_t va) {
             if ((float)logical[i]!=rect[i]) return -EINVAL;
         }
         long gen=linked_call(SPACE_SURFACE_WINDOW,0,logical);
-        if (gen<=0) return gen;
+        if (gen<=0) return gen ? gen : -EACCES;
+        const volatile unsigned long *ring=(void *)SPACE_LOAN_RING;
+        unsigned long size=ring[509];
+        unsigned w=size>>16, h=size&65535;
+        if (ring[511]!=(unsigned long)gen || size>UINT32_MAX || !w || !h || (unsigned long)w*h>SPACE_WORK_LIMIT/4) return -EINVAL;
+        if (ring[510]) {
+            work_extent[0]=w; work_extent[1]=h; work_bytes=w*h*4;
+        }
         window_owner=self; visible_generation=gen;
-        // Initial content is the zeroed 64x16 backing, not a UIKit drawing.
-        long rc=submit_window(gen,2,(64u<<16)|16u);
+        long rc=submit_window(gen,2,size);
         return rc ? rc : submit_window(gen,3,0);
     }
     if (op>3 || window_owner!=self) return -EACCES;
@@ -226,7 +239,10 @@ static long window_action(uint32_t self,unsigned op,uint32_t va) {
         if (rc) return rc;
         if (op!=1) visible_generation=0;
     } else if (op!=3) return -EACCES;
-    if (op==3) window_owner=0;
+    if (op==3) {
+        if (work_bytes) memset((void *)SPACE_WORK_PIXELS,0,work_bytes);
+        work_bytes=0; window_owner=0;
+    }
     return 0;
 }
 
