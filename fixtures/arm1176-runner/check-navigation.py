@@ -1,6 +1,7 @@
 """Check scanout, capture, and delegate routing in the navigation-client guest."""
 import asyncio
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -60,6 +61,48 @@ async def check(image,out,small):
                         actual=2*actual+(pixel(shown,x,y)=='ffffff')
                     assert actual==mask,(ch,hex(actual),hex(mask))
             # Saturate at the top-left independent of the prior output mode.
+            await hmp('sendkey i'); assert await read(b'\n')==b'i\n'
+            assert await capture('configured')==shown
+            strike=Path(__file__).resolve().parents[2].joinpath('components/font.in').read_text().split('var fb-mono-strike: [Int] = [')[1].split(']')[0]
+            masks=[int(word,16) for word in re.findall(r'0x[0-9a-fA-F]{8}',strike)]
+            def glyphs(img,x,y,label):
+                for i,c in enumerate(label):
+                    for row in range(8):
+                        mask=masks[2*(ord(c)-32)+row//4]>>(8*(row%4))
+                        for col in range(8):
+                            assert (pixel(img,int((x+i*8+col)*s+.99),int((y+row)*s+.99))=='ffffff')==bool(mask&(128>>col)),(label,c,row,col)
+            # The panel is centered in the granted logical work area, not the display.
+            x=(int(width/s)-224)//2; y=(int((height-2*top)/s)-96)//2
+            await move(-width,-height); pos=(0,0)
+            async def pointer(px,py):
+                nonlocal pos
+                dst=(int(px*s),top+int(py*s)); await move(dst[0]-pos[0],dst[1]-pos[1]); pos=dst
+            async def click():
+                await hmp('mouse_button 1'); await hmp('mouse_button 0')
+            async def color(name,px,py,expected):
+                for _ in range(40):
+                    img=await capture(name)
+                    if pixel(img,int(px*s),int(py*s))==expected: return
+                    await asyncio.sleep(.05)
+                raise AssertionError((name,px,py,expected))
+            for key,body,two,tag in [('n','New Game?',True,2),('n','New Game?',True,1),('o','Solved!',False,1),('u','Not Solved',False,1)]:
+                await pointer(25,22) # Keep the compositor cursor off the glyphs under test.
+                await hmp('sendkey '+key); assert await read(b'\n')==key.encode()+b'\n'
+                modal=await capture('alert-'+key)
+                glyphs(modal,x+8,y+8,'Sudoku'); glyphs(modal,x+8,y+32,body)
+                glyphs(modal,x+16,y+68,'Yes' if two else 'OK')
+                if two:
+                    glyphs(modal,x+124,y+68,'No'); assert pixel(modal,int((x+118)*s),int((y+62)*s))=='426981'
+                assert pixel(modal,int((x+10)*s),int((y+62)*s))=='415869'
+                await hmp('sendkey q'); await pointer(25,22); await click() # neither key nor navbar receives it
+                await pointer(x+20,y+70); await hmp('mouse_button 1'); await color('alert-down',x+10,y+62,'236878')
+                await pointer(x+20,y+30); await color('alert-cancel',x+10,y+62,'415869'); await hmp('mouse_button 0')
+                await pointer(x+(120 if tag==2 else 20),y+70); await hmp('mouse_button 1')
+                await color('alert-pressed',x+(118 if tag==2 else 10),y+62,'236878')
+                await hmp('mouse_button 0')
+                if two and tag==1: assert await read(b'\n')==b'N\n'  # original IMP sent newGame
+                await color('dismissed',x+2,y+2,'000000')
+                await hmp('sendkey a'); assert await read(b'\n')==b'a\n'
             await move(-width,-height); await move(int(25*s),top+int(22*s))
             await hmp('mouse_button 1')
             for _ in range(30):
@@ -94,8 +137,9 @@ async def check(image,out,small):
             cleared=await capture('cleared'); assert pixel(cleared,10,100)==pixel(cleared,8,15)=='000000'
             await hmp('sendkey q'); assert b'darwin: process exit 0' in await read(b'space> ')
             await command('darwinrun --display-info --focused-work-surface navigation'); await read(b'\nV\n')
+            await hmp('sendkey n'); assert await read(b'\n')==b'n\n'
             await hmp('sendkey tab'); lost=await read(b'space> ')
-            assert b'launcher opened' in lost and b'event source unavailable' in lost and b'\nL\n' not in lost
+            assert b'launcher opened' in lost and b'event source unavailable' in lost and b'\nL\n' not in lost and b'\nN\n' not in lost
             w.close(); await w.wait_closed()
             print(f'PASS {width}x{height} {s}x: literal titles, drawing order, retained content, down/drag/up, both delegates, clear, quit and focus loss')
     finally:

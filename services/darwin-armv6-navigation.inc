@@ -61,6 +61,7 @@ static void visit(id obj,struct box parent,struct pick *p) {
     for (id child=e->first;child;child=foundation_extra(child)->next) visit(child,b,p);
 }
 static struct box viewport(id win) { struct box b=box(win); b.x=b.y=0; return b; }
+static void paint_sheet(struct box);
 static void repaint(id obj) {
     if (!ui_state.visible) return;
     while (obj && obj!=ui_state.visible) obj=foundation_extra(obj)->parent;
@@ -68,6 +69,7 @@ static void repaint(id obj) {
     struct box b=viewport(obj);
     panel(b,0);
     id root=content(obj,0); if (root) visit(root,b,0);
+    if (ui_state.sheet) paint_sheet(b);
     uikit_raster(obj,0,0,1);
 }
 static void unlink_child(id parent,id child) {

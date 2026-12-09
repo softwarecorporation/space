@@ -1,7 +1,7 @@
 #include "darwin-armv6-objc1.h"
 #include <string.h>
 
-enum { classes = 16, provider_classes = 10, record = 48 };
+enum { classes = 16, provider_classes = 11, record = 48 };
 struct view { const unsigned char *file; const struct arm_section *s[objc_unknown]; };
 struct row { uint32_t cls, meta; const char *name, *super, *root; int parent; uint32_t size, ivars; };
 static uint32_t word(const unsigned char *p) { uint32_t v; memcpy(&v,p,4); return v; }

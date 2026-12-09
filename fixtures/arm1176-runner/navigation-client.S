@@ -14,7 +14,7 @@ section __cstring,__TEXT,0x53ac,names_end-names,0x43ac,2
 section __picsymbolstub4,__TEXT,0x5db4,48,0x4db4,8,0,16
 segment __DATA,2,0x6000,4096,0x5000,4096,7,3
 section __nl_symbol_ptr,__DATA,0x6070,16,0x5070,6,3
-section __const,__DATA,0x6100,32,0x5100,0x200
+section __const,__DATA,0x6100,144,0x5100,0x200
 segment __OBJC,8,0x8000,4096,0x6000,4096,7,3
 .macro ob name,begin,end,type=0
 section \name,__OBJC,\begin+0x2000,\end-\begin,\begin,0x10000000+\type
@@ -43,7 +43,7 @@ library /System/Library/Frameworks/UIKit.framework/UIKit,65536
 library /System/Library/Frameworks/Foundation.framework/Foundation,300<<16
 library /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation,150<<16
 .long 2,24,symbols-image,5,strings-image,end-strings
-.long 11,80,0,0,0,0,0,5,0,0,0,0,0,0,indirect-image,7,relocs-image,2,0,0
+.long 11,80,0,0,0,0,0,5,0,0,0,0,0,0,indirect-image,7,relocs-image,9,0,0
 .long 5,84,1,17
 .zero 60
 .long 0x2400,0
@@ -60,6 +60,8 @@ ldr pc,[ip]
 .ltorg
 .org 0x15dc
 .incbin "navigation-method.bin"
+.org 0x1a48
+.incbin "alert-methods.bin"
 .org 0x2200
 .incbin "observer.bin"
 text_end:
@@ -74,6 +76,8 @@ launch: .asciz "applicationDidFinishLaunching:"
 action: .asciz "navigationBar:buttonClicked:"
 draw: .asciz "drawRect:"
 event: .asciz "handleEvent:"
+callback: .asciz "alertSheet:buttonClicked:"
+vt: .asciz "v8@0:4"
 lt: .asciz "v12@0:4@8"
 at: .asciz "v16@0:4@8i12"
 dt: .asciz "v24@0:4{CGRect={CGPoint=ff}{CGSize=ff}}8"
@@ -90,9 +94,11 @@ refs: .incbin "navigation-pool.bin"
 .long principal+0x1000
 .incbin "navigation-classes.bin"
 .long board+0x1000
+.incbin "alert-classes.bin"
 refs_end:
 .org 0x6044
 sels: .incbin "navigation-sels.bin"
+.incbin "alert-sels.bin"
 sels_end:
 .macro instance m,s,n,size,imp
 .long \m+0x2000,\s+0x1000,\n+0x1000,0,1,\size,0,\imp+0x2000,0,0,0,0
@@ -104,8 +110,9 @@ cls: instance meta,app,principal,28,methods
 bl: instance bm,view,board,28,bmethods
 meta: metaclass app,principal
 bm: metaclass view,board
-methods: .long 0,3,launch+0x1000,lt+0x1000,LAUNCHED,action+0x1000,at+0x1000,CLICK,event+0x1000,et+0x1000,KEY
-bmethods: .long 0,1,draw+0x1000,dt+0x1000,DRAW
+methods: .long 0,5,launch+0x1000,lt+0x1000,LAUNCHED,action+0x1000,at+0x1000,CLICK,event+0x1000,et+0x1000,KEY
+.long 0x5694,lt+0x1000,0x2a48,callback+0x1000,at+0x1000,0x2c44
+bmethods: .long 0,2,draw+0x1000,dt+0x1000,DRAW,0x5644,vt+0x1000,NEW_GAME
 syms: .long 0,0,2,cls+0x2000,bl+0x2000
 mods: .long 7,16,principal+0x1000,syms+0x2000
 info: .long 0,0
@@ -113,7 +120,9 @@ info_end:
 .org 0x7000
 symbols: .long a-strings,0x03000001,0,b-strings,0x01000001,0,c-strings,0x01000001,0,d-strings,0x02000001,0
 .long lit-strings,0x05000001,0
-relocs: .long 0x6100,0x0c000004,0x6110,0x0c000004
+relocs: .irp index,0,1,2,3,4,5,6,7,8
+.long 0x6100+16*\index,0x0c000004
+.endr
 indirect: .long 0,1,2,0,1,2,3
 strings: .byte 0
 a: .asciz "_UIApplicationMain"

@@ -180,7 +180,7 @@ _Static_assert(sizeof rune_locale==3156, "Libc-391.5.22 ARM32 _RuneLocale");
 _Static_assert(sizeof foundation_code<=page && sizeof foundation_ro<=page, "ARM Foundation mapping bounds");
 _Static_assert(sizeof uikit_code<=2*page && sizeof uikit_ro<=page, "ARM UIKit mapping bounds");
 static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_foundation_array,VA_foundation_mutable_array};
-static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view,VA_uikit_hardware,VA_uikit_window,VA_uikit_navbar};
+static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view,VA_uikit_hardware,VA_uikit_window,VA_uikit_navbar,VA_uikit_alert};
 static const struct arm_objc1_provider class_providers[]={
     {foundation_ro,ARM_FOUNDATION_RO,sizeof foundation_ro,class_vas,sizeof class_vas/sizeof class_vas[0]},
     {uikit_ro,ARM_UIKIT_RO,sizeof uikit_ro,uikit_vas,sizeof uikit_vas/sizeof uikit_vas[0]}
@@ -245,6 +245,7 @@ static const struct arm_export exports[] = {
     CLASS_DEP(corefoundation,NSArray,foundation_array), CLASS_DEP(corefoundation,NSMutableArray,foundation_mutable_array),
     CLASS_DEP(uikit,UIApplication,uikit_application), CLASS_DEP(uikit,UIView,uikit_view), CLASS_DEP(uikit,UIWindow,uikit_window),
     CLASS_DEP(uikit,UINavigationBar,uikit_navbar), CLASS_DEP(uikit,UIHardware,uikit_hardware),
+    CLASS_DEP(uikit,UIAlertSheet,uikit_alert),
     SEND(objc_msgSend), SEND(objc_msgSendSuper), SEND(objc_msgSend_stret), SEND(objc_msgSendSuper_stret),
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
     {coregraphics, "_CGRectContainsPoint", 0x186000, rd|ex, sizeof point_query, point_query},
@@ -704,13 +705,13 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         region_limit+=3; /* reserved for these mappings, not extra image sections */
         if (!map(ARM_FOUNDATION_CODE,sizeof foundation_code,rd|ex,foundation_code,&used) ||
             !map(ARM_FOUNDATION_RO,sizeof foundation_ro,rd,foundation_ro,&used) ||
-            !map(ARM_FOUNDATION_STATE,page,rd|wr,NULL,&used)) return 2;
+            !map(ARM_FOUNDATION_STATE,arm_foundation_bytes,rd|wr,NULL,&used)) return 2;
         sends=1; /* The provider itself sends release and dealloc. */
         if (classes==2) {
             region_limit+=3;
             if (!map(ARM_UIKIT_CODE,sizeof uikit_code,rd|ex,uikit_code,&used) ||
                 !map(ARM_UIKIT_RO,sizeof uikit_ro,rd,uikit_ro,&used) ||
-                !map(ARM_UIKIT_STATE,5*4,rd|wr,NULL,&used)) return 2;
+                !map(ARM_UIKIT_STATE,arm_uikit_bytes,rd|wr,NULL,&used)) return 2;
             uikit_mapped=1;
         }
     }

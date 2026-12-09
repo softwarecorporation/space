@@ -24,6 +24,24 @@ void clicked(id self,const char *sel,id bar,int side) {
     require((id)self[5]==bar && send(bar,"superview")==((id)self[4]) && (unsigned)side<2);
     mark(side ? 'L' : 'R');
 }
+void new_game(id board,const char *sel) { mark('N'); }
+void without_seat(id self,const char *sel,id unused) {
+    init_application(self,"initApplication");
+    mark('V'); send(self,"alertEvent:",(id)0); mark('!');
+}
+static void configuration(id self) {
+    id sheet=*(id *)0x8018,array=*(id *)0x801c;
+    require(sheet!=array && sheet[5]==96);
+    id buttons=send(array,"arrayWithObjects:",(id)0x6180,(id)0);
+    id owner=send((id)sheet[1],"alloc");
+    id a=send(send(sheet,"alloc"),"initWithTitle:buttons:defaultButtonIndex:delegate:context:",
+              (id)0x6140,buttons,1,self,owner);
+    require(a && (id)a[7]==self && (id)a[11]==owner && send(owner,"retainCount")== (id)2);
+    send(a,"setBodyText:",owner); require(send(owner,"retainCount")== (id)3);
+    send(a,"setBodyText:",(id)0x6170); require(send(owner,"retainCount")== (id)2);
+    send(a,"dismiss"); require(send(a,"buttonCount")== (id)1 && send(a,"retainCount")== (id)1);
+    send(a,"release"); require(send(owner,"retainCount")== (id)1); send(owner,"release");
+}
 signed char key(id self,const char *sel,const unsigned char *e) {
     unsigned type=*(const unsigned *)(e+8);
     if (type!=10) {
@@ -32,6 +50,11 @@ signed char key(id self,const char *sel,const unsigned char *e) {
     }
     unsigned k=*(const unsigned short *)(e+0x38);
     id bar=(id)self[5];
+    if (k=='i') configuration(self);
+    if (k=='n' || k=='o' || k=='u') {
+        send(self,"alertEvent:",k=='n' ? (id)0 : (k=='o' ? (id)0x6120 : (id)0x6130));
+        id a=(id)self[6]; require(a && send(a,"buttonCount")== (id)(k=='n' ? 2 : 1) && send(a,"retainCount")== (id)2);
+    }
     if (k=='t') {
         send(bar,"disableAnimation"); send(bar,"disableAnimation"); send(bar,"enableAnimation");
         require(!send(bar,"isAnimationEnabled")); send(bar,"enableAnimation"); require(!!send(bar,"isAnimationEnabled"));

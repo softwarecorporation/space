@@ -348,14 +348,14 @@ def main():
             crt = (out/'crt1.text').read_bytes()
             for lo, hi in [(0,0x1c),(0x44,0x120),(0x180,0x194),(0x1bc,0x224)]:
                 assert crt[lo:hi] == release[0x1310+lo:0x1310+hi]
-        first='99/108 references; first unsupported 60f4 _mach_init_routine from /usr/lib/libSystem.B.dylib'
+        first='100/108 references; first unsupported 60f4 _mach_init_routine from /usr/lib/libSystem.B.dylib'
         cases.append(('Sudoku', release, 'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
                       'ARM resolved '+first+'\n'+unsupported))
         wrong_gs=bytearray(release)
         assert wrong_gs[0x77b7]==6  # GraphicsServices ordinal of nlist 164
         wrong_gs[0x77b7]=3          # UIKit is not an alias for GraphicsServices
         cases.append(('misbound-gs',wrong_gs,'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-                      'ARM resolved 97/108 references; first unsupported 5eb4 _GSEventGetLocationInWindow from /System/Library/Frameworks/UIKit.framework/UIKit\n'+unsupported))
+                      'ARM resolved 98/108 references; first unsupported 5eb4 _GSEventGetLocationInWindow from /System/Library/Frameworks/UIKit.framework/UIKit\n'+unsupported))
         # Ask the first stub to import the release's other real nlists. The
         # reported install name must follow the ordinal, not the section or a
         # hardcoded list of UIKit/ObjC names.

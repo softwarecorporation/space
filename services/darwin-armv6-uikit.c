@@ -1,6 +1,7 @@
 /* ARM ObjC1 object layout and bounded window adapter. */
 #include "darwin-armv6-objc1-record.h"
 #include "darwin-armv6-focused-turn.h"
+#include "darwin-armv6-objc1.h"
 
 struct application { const struct cls *isa; unsigned flags, orientation; };
 _Static_assert(sizeof(struct application)==12, "pre-SDK UIApplication instance prefix");
@@ -11,7 +12,10 @@ static signed char ignores(struct application *app,const char *sel) { return !!(
 static void set_ignores(struct application *app,const char *sel,signed char value) {
     app->flags=(app->flags & ~interaction) | (value ? 1u<<interaction_shift : 0);
 }
-extern struct { id app,key,visible,pressed; int button; } ui_state;
+extern struct { id app,key,visible,pressed; int button; id sheet; int sheet_press; } ui_state;
+_Static_assert(sizeof ui_state==arm_uikit_bytes,"ARM UIKit state");
+static void forget_sheet(void);
+static void sheet_event(id,const struct focused_turn *);
 static int navigation_event(id,const struct focused_turn *,int *);
 extern id objc_msgSend(id,const char *,...);
 extern const struct cls foundation_pool, uikit_application;
@@ -57,6 +61,7 @@ static void run_url(id self,const char *sel,id url) {
         struct focused_turn turn;
         if (uikit_wait(window,ticket,&turn)!=1) __builtin_trap();
         if (turn.type==focus_idle) continue;
+        if (ui_state.sheet) { sheet_event(window,&turn); nav_contact=0; continue; }
         struct key_event key;
         const void *event;
         if (turn.type==focus_key) {
@@ -178,7 +183,7 @@ static void front(id self,const char *cmd,id sender) {
 }
 static void key(id self,const char *cmd,id sender) { uikit_window_action(self,1,0); ui_state.key=self; }
 static void hidden(id self,const char *cmd,signed char value) {
-    if (value) { uikit_window_action(self,2,0); ui_state.visible=ui_state.pressed=0; if (ui_state.key==self) ui_state.key=0; } else front(self,cmd,0);
+    if (value) { uikit_window_action(self,2,0); forget_sheet(); ui_state.visible=ui_state.pressed=0; if (ui_state.key==self) ui_state.key=0; } else front(self,cmd,0);
 }
 extern id foundation_dealloc(id,const char *);
 static void set_content(id,const char *,id);
@@ -186,7 +191,7 @@ static id content(id self,const char *sel) { return foundation_extra(self)->firs
 static id window_dealloc(id self,const char *cmd) {
     uikit_window_action(self,3,0);
     if (ui_state.key==self) ui_state.key=0;
-    if (ui_state.visible==self) ui_state.visible=ui_state.pressed=0;
+    if (ui_state.visible==self) { forget_sheet(); ui_state.visible=ui_state.pressed=0; }
     return view_dealloc(self,cmd);
 }
 LIST(window_methods,7,{"setContentView:","v12@0:4@8",(imp)set_content},METHOD("contentView","@",content),
@@ -196,3 +201,4 @@ LIST(window_methods,7,{"setContentView:","v12@0:4@8",(imp)set_content},METHOD("c
 static const struct cls window_meta={&foundation_meta,&view_meta,"UIWindow",0,0x4002,48};
 const struct cls uikit_window={&window_meta,&uikit_view,"UIWindow",0,0x4001,sizeof(struct window),0,&window_methods};
 #include "darwin-armv6-navigation.inc"
+#include "darwin-armv6-alert.inc"

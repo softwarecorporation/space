@@ -1851,19 +1851,21 @@ query its task's special ports and install a live send object in its own
 bootstrap slot. That slot starts empty; Space supplies no bootstrap server.
 The first unresolved reference is still `_mach_init_routine` at `0x60f4`.
 The matching startup routine also requires a clock service and semaphore.
-The unchanged release resolves 99/108 references. Foundation's absolute
+The unchanged release resolves 100/108 references. Foundation's absolute
 pool dependency at `0x6004` is not the class receiver at `0x8000`. A separate
 [SDK guest](../fixtures/arm1176-runner/pool-sdk.m) executes the release's pool
 sends and measures nested deferred releases. All 18 constant-string class
 relocations resolve to the ARM CoreFoundation provider; a [separate client](../fixtures/arm1176-runner/check-cfstring.py)
-reads the original ASCII descriptors and payloads. Five UIKit class dependencies
+reads the original ASCII descriptors and payloads. Six UIKit class dependencies
 and both CoreFoundation-owned `NSObject` dependency words now resolve to zero,
 not to class pointers. `NSObject` requires the ARM Foundation guest provider.
 CoreFoundation's `NSArray` and `NSMutableArray` dependency words at `0x6020`
 and `0x603c` also resolve to zero. The [ARM SDK client](../fixtures/arm1176-runner/array-sdk.m)
 uses the separate connected receivers; it exercises the original alert button array sends,
 mutable insertion, indexed lookup and element ownership. UIKit's `.objc_class_name_UIAlertSheet`
-at `0x601c` also remains unresolved: there is no ARM alert sheet implementation.
+at `0x601c` resolves to zero. The separate class receiver supplies a 96-byte sheet
+with one or two buttons on the focused work window. The [QEMU gate](../fixtures/arm1176-runner/check-navigation.py)
+exercises the original alert and delegate methods in a separate guest, including dismissal and a `newGame` observer.
 The translator exits 2
 **without applying its relocations or starting the ARM application**. An
 [SDK-compiled client](../fixtures/arm1176-runner/ordinal-client.c) instead

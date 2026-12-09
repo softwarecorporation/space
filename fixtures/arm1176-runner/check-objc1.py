@@ -30,7 +30,8 @@ for name, off, size in [('send', 0x1580, 28), ('literals', 0x15d4, 8), ('stub', 
                         ('window-sends',0x16a8,0x16f8-0x16a8),
                         ('navigation-method',0x15dc,0x196c-0x15dc),('navigation-sels',0x6044,0x3c),
                         ('navigation-pool',0x6000,4),('navigation-classes',0x6008,12),
-                        ('navigation-titles',0x5100,32),
+                        ('navigation-titles',0x5100,144),('alert-classes',0x6018,8),('alert-sels',0x6080,40),
+                        ('alert-methods',0x1a48,0x1cf8-0x1a48),
                         ('window-selectors',0x6044,32),
                         ('draw-prefix',0x1ec4,0x1fc4-0x1ec4), ('draw-literals',0x2194,20),
                         ('draw-colors',0x4fa4,32), ('grid-method',0x1ec4,0x21bc-0x1ec4),
@@ -116,7 +117,7 @@ for name, payload, expected in cases:
 (resources/'Sudoku').write_bytes(release)
 bundle_pack.extend(['--bundle-resource','Sudoku'])
 commands.append(('darwinrun check --inspect-objc1 '+guest_dir+'Sudoku',
-                 'ARM ObjC1 unresolved class reference UIAlertSheet\n'+refusal))
+                 'ARM ObjC1 unresolved class reference NSNumber\n'+refusal))
 run(*bundle_pack)
 boot(out/'controls.bin', commands, out/'controls.log')
 
@@ -226,7 +227,7 @@ for label,cls,cf,absent,implemented in [
         ('no-foundation','NSObject',True,True,False), ('array','NSArray',True,False,True),
         ('mutable-array','NSMutableArray',True,False,True), ('no-array-provider','NSArray',True,True,False),
         ('dictionary','NSMutableDictionary',True,False,False),
-        ('alert','UIAlertSheet',False,False,False)]:
+        ('alert','UIAlertSheet',False,False,True),('wrong-alert-owner','UIAlertSheet',True,False,False)]:
     flags=(['-DDEP_CF'] if cf else [])+(['-DABSENT_FOUNDATION'] if absent else [])
     run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK',f'-DDEP_CLASS="{cls}"',
         *flags,'-c',here/'objc1-class.S','-o','dep.o')
@@ -336,12 +337,26 @@ run(sys.executable,here/'check-focused-input.py',out/'pointer.bin',out,'--pointe
 observer('navigation-client.c',0x3200,'-mfpu=vfp','-mfloat-abi=softfp',link=('--defsym=init_application=0x25dc',))
 nav=symbols('observer.elf')
 run('clang-19','-target','armv6-none-eabi',*(f'-D{k}={nav[v]}' for k,v in
-    [('LAUNCHED','observer'),('CLICK','clicked'),('KEY','key'),('DRAW','draw')]),
+    [('LAUNCHED','observer'),('CLICK','clicked'),('KEY','key'),('DRAW','draw'),('NEW_GAME','new_game')]),
     '-c',here/'navigation-client.S','-o','navigation.o')
 run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','navigation.o','-o','navigation.macho')
 assert (out/'navigation.macho').read_bytes()[0x15dc:0x196c]==release[0x15dc:0x196c]
+assert (out/'navigation.macho').read_bytes()[0x1a48:0x1cf8]==release[0x1a48:0x1cf8]
 run(*pack,'navigation.bin',f'20:{out/"navigation.macho"}',lib,f'45:{a.translator.resolve()}')
 run(sys.executable,here/'check-navigation.py',out/'navigation.bin',out)
+denied=bytearray((out/'navigation.macho').read_bytes()); launch_imp=symbols('navigation.o')['methods']+16
+assert struct.unpack_from('<I',denied,launch_imp)==(nav['observer'],)
+struct.pack_into('<I',denied,launch_imp,nav['without_seat']); (out/'no-seat.macho').write_bytes(denied)
+run(*pack,'no-seat.bin',f'20:{out/"no-seat.macho"}',lib,f'45:{a.translator.resolve()}')
+boot(out/'no-seat.bin',[('darwinrun --display-info --work-surface no-seat',
+    'ARMv6 entry 2400 segments 5 dylibs 5 imports 5 indirect 7 relocations 9\nV\nARM exception\ndarwin: process exit 1')],out/'no-seat.log')
+# Remove only the popup send. The configured alert then returns to the caller;
+# it is the normal run loop, not the sheet, that subsequently refuses the seat.
+assert struct.unpack_from('<I',denied,0x1bd8)==(0xeb000c79,)
+struct.pack_into('<I',denied,0x1bd8,0xe1a00000); (out/'config-only.macho').write_bytes(denied)
+run(*pack,'config-only.bin',f'20:{out/"config-only.macho"}',lib,f'45:{a.translator.resolve()}')
+boot(out/'config-only.bin',[('darwinrun --display-info --work-surface config-only',
+    'ARMv6 entry 2400 segments 5 dylibs 5 imports 5 indirect 7 relocations 9\nV\n!\nARM focused application event source unavailable\ndarwin: process exit 1')],out/'config-only.log')
 
 psym=symbols('principal.o')
 principal=(out/'principal.macho').read_bytes()
@@ -551,7 +566,7 @@ for group,tests in [('protocol',[
 
 run(*pack,'release.bin',f'20:{a.sudoku.resolve()}',lib,f'45:{a.translator.resolve()}')
 release_refusal=('ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-    'ARM resolved 99/108 references; first unsupported 60f4 _mach_init_routine from /usr/lib/libSystem.B.dylib\n'
+    'ARM resolved 100/108 references; first unsupported 60f4 _mach_init_routine from /usr/lib/libSystem.B.dylib\n'
     'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')
 boot(out/'release.bin',[(cmd,release_refusal) for cmd in ('darwinrun Sudoku',
     'darwinrun --display-info --focused-work-surface Sudoku')],out/'release.log')

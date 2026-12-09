@@ -2,13 +2,14 @@
 #include <stdint.h>
 #include <stdarg.h>
 #include "darwin-armv6-objc1-record.h"
+#include "darwin-armv6-objc1.h"
 
-enum { objects=16, words=16, pools=4, entries=32 };
+enum { objects=16, words=24, pools=4, entries=32 };
 struct object { const struct cls *isa; uint32_t fields[words-1]; };
 extern id objc_msgSend(id, const char *, ...);
 
 /* Both historical public array classes have a four-byte fragile instance.
- * Store elements outside it, in the same activation-private RW/NX page. */
+ * Store elements outside it, in the same activation-private RW/NX region. */
 enum { array_stores=3, array_capacity=128 };
 struct array_store { id owner; unsigned count; id item[array_capacity]; };
 
@@ -19,8 +20,8 @@ struct state {
     id pending[entries];
     struct array_store arrays[array_stores];
 };
-_Static_assert(sizeof(struct state)<=4096, "ARM object arena");
-extern struct state foundation_state; /* linked at the translator's fresh RW/NX page */
+_Static_assert(sizeof(struct state)==arm_foundation_bytes, "ARM object arena");
+extern struct state foundation_state; /* linked at the translator's fresh RW/NX region */
 #define S (&foundation_state)
 
 static unsigned index_of(id self) {

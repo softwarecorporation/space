@@ -2,6 +2,9 @@
 #define SPACE_DARWIN_ARMV6_OBJC1_H
 #include "darwin-armv6-macho.h"
 
+/* Activation-private RW/NX provider extents, checked against guest C layouts. */
+enum { arm_foundation_bytes=4608, arm_uikit_bytes=28 };
+
 /* Immutable, already connected ARM records from a selected provider. */
 struct arm_objc1_provider {
     const unsigned char *bytes;

@@ -47,6 +47,37 @@ def tables(path, digest, filetype):
     return ids,ext,refs
 
 
+def alert_layout(path):
+    """Read fragile metadata from the already digest-checked owner (never loaded)."""
+    raw=path.read_bytes(); off=28; sections=[]
+    def words(pos,n): return struct.unpack_from(f'<{n}I',raw,pos)
+    for _ in range(words(16,1)[0]):
+        cmd,size=words(off,2)
+        if cmd==1:
+            for i in range(words(off+48,1)[0]):
+                s=off+56+68*i; va,length,file=words(s+32,3)
+                sections.append((va,length,file,raw[s:s+16].rstrip(b'\0'),raw[s+16:s+32].rstrip(b'\0')))
+        off+=size
+    def locate(ptr): return next(file+ptr-va for va,n,file,_,_ in sections if va<=ptr<va+n)
+    def name(ptr):
+        start=locate(ptr); return raw[start:raw.index(0,start)].decode('ascii')
+    [(start,n,file,_,_)]=[s for s in sections if s[3:]==(b'__class',b'__OBJC')]
+    cls,=[words(p,12) for p in range(file,file+n,48) if name(words(p+8,1)[0])=='UIAlertSheet']
+    assert name(cls[1])=='UIView' and cls[5]==96
+    ivars,methods=map(locate,cls[6:8]); fields={}; sends={}
+    for i in range(words(ivars,1)[0]):
+        key,type_,offset=words(ivars+4+i*12,3); fields[name(key)]=(offset,name(type_))
+    assert [fields[k] for k in ('_delegate','_titleLabel','_bodyTextLabel','_context','_defaultButton','_buttons')]==[
+        (28,'@'),(32,'@"UITextLabel"'),(36,'@"UITextLabel"'),(44,'@'),(48,'@"UIPushButton"'),(72,'@"NSMutableArray"')]
+    for i in range(words(methods+4,1)[0]):
+        key,type_,imp=words(methods+8+i*12,3); sends[name(key)]=(name(type_),imp)
+    for key,type_,imp in [('initWithTitle:buttons:defaultButtonIndex:delegate:context:','@28@0:4@8@12i16@20@24',0x3241236c),
+                          ('setBodyText:','v12@0:4@8',0x32412b34),('buttonCount','i8@0:4',0x32413400),
+                          ('popupAlertAnimated:','v12@0:4c8',0x32414dd0),('dismiss','v8@0:4',0x32414e38),
+                          ('_buttonClicked:','v12@0:4@8',0x3241351c)]:
+        assert sends[key]==(type_,imp),key
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('sudoku',type=Path)
@@ -62,6 +93,7 @@ def main():
         [identity],ext,_=tables(a.owner_directory/lib,digest,6)
         assert Path(identity[0]).name==lib
         owners[identity]=ext
+    alert_layout(a.owner_directory/'UIKit')
     assert len(refs)==18 and len({name for _,_,name,_ in refs})==17  # includes the previously bound pool
     print('slot\tundef\tclass\towner\textdef\ttype/sect/desc/value')
     for va,idx,name,identity in refs:
