@@ -31,6 +31,7 @@ for name, off, size in [('send', 0x1580, 28), ('literals', 0x15d4, 8), ('stub', 
                         ('window-selectors',0x6044,32),
                         ('draw-prefix',0x1ec4,0x1fc4-0x1ec4), ('draw-literals',0x2194,20),
                         ('draw-colors',0x4fa4,32), ('grid-method',0x1ec4,0x21bc-0x1ec4),
+                        ('save-call',0x24c0,8), ('matrix-call',0x2518,44), ('restore-call',0x2574,8),
                         ('board-bounds',0x275c,0x90), ('board-super-stub',0x4ee4,16),
                         ('board-strings',0x43ac,0x4974-0x43ac), ('board-ivars',0x6278,28),
                         ('board-method',0x6364,12), ('board-meta',0x6538,48), ('board-class',0x65f8,48),
@@ -316,6 +317,25 @@ boot(out/'grid.bin',[
     *[(launch+m,gh+'ARM unsupported drawing path\ndarwin: process exit 1') for m in ('Z','X','M','A','T')],
     (launch+'I',gh+'ARM nonfinite drawing operand\ndarwin: process exit 1')],out/'grid.log')
 
+observer('gstate-client.c',0x3800,'-mfpu=vfp','-mfloat-abi=softfp',link=tuple('--defsym='+s for s in
+         ('current=0x5ec4','color=0x5e74','fill=0x5e24','line=0x5de4','begin=0x5df4','draw=0x5e14',
+          'move=0x5e34','width=0x5e84','save=0x34b8','set_matrix=0x350c','restore=0x356c',
+          'get_matrix=0x5f00','get_into=0x5f00')))
+run('clang-19','-target','armv6-none-eabi','-DGRID','-DGSTATE','-c',here/'fill-client.S','-o','state.o')
+run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','state.o','-o','state.macho')
+state_image=(out/'state.macho').read_bytes()
+for off,size in [(0x24c0,8),(0x2518,44),(0x2574,8)]:
+    assert state_image[off:off+size]==release[off:off+size]
+run(*pack,'state.bin',f'20:{out/"state.macho"}',lib,f'45:{a.translator.resolve()}')
+sh=fh.replace('6 indirect 6','16 indirect 16')
+launch='darwinrun --display-info --work-surface state '
+success=sh+'ARM interpreted _exit\ndarwin: process exit '
+boot(out/'state.bin',[(launch+'P',success+'113'),(launch+'E',success+'114'),
+    *[(launch+m,sh+'ARM '+why+'\ndarwin: process exit 1') for m,why in (
+      ('U','graphics state stack empty'),('F','graphics state stack full'),('R','graphics state stack empty'),
+      ('H','drawing context denied'),('W','drawing context denied'),('N','nonfinite drawing operand'),('B','memory denied'))],
+    ('fb scale 3','space: text scale 3'),(launch+'P',success+'113')],out/'state.log')
+
 run('clang-19','-target','armv6-apple-ios2.0','-marm','-Os','-ffreestanding','-fno-stack-protector',
     '-isysroot',a.iphone_sdk.resolve(),'-c',here/'cell-client.c','-o','cell-client.o')
 run('llvm-objcopy-19','--dump-section','__TEXT,__text=cell-client.text','cell-client.o')
@@ -368,5 +388,5 @@ for group,tests in [('protocol',[
 run(*pack,'release.bin',f'20:{a.sudoku.resolve()}',lib,f'45:{a.translator.resolve()}')
 boot(out/'release.bin',[('darwinrun Sudoku',
     'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-    'ARM resolved 41/108 references; first unsupported 5e44 _CGContextRestoreGState from /System/Library/Frameworks/CoreGraphics.framework/CoreGraphics\n'
+    'ARM resolved 47/108 references; first unsupported 5e64 _CGContextSelectFont from /System/Library/Frameworks/CoreGraphics.framework/CoreGraphics\n'
     'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')],out/'release.log')

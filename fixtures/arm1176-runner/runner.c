@@ -141,7 +141,9 @@ enum { current_context=0x19c000 };
 #define DRAW_CALLS(X) \
     X(uikit,UICurrentContext) X(coregraphics,CGContextSetFillColor) X(coregraphics,CGContextFillRect) \
     X(coregraphics,CGContextSetLineWidth) X(coregraphics,CGContextBeginPath) X(coregraphics,CGContextMoveToPoint) \
-    X(coregraphics,CGContextAddLineToPoint) X(coregraphics,CGContextClosePath) X(coregraphics,CGContextDrawPath)
+    X(coregraphics,CGContextAddLineToPoint) X(coregraphics,CGContextClosePath) X(coregraphics,CGContextDrawPath) \
+    X(coregraphics,CGContextSaveGState) X(coregraphics,CGContextRestoreGState) \
+    X(coregraphics,CGContextSetTextMatrix) X(coregraphics,CGContextGetTextMatrix)
 #define DRAW_INDEX(lib,name) name,
 enum draw_op { DRAW_CALLS(DRAW_INDEX) };
 #define DRAW_VENEER(lib,name) 0xef000080,0xe12fff1e,
@@ -265,7 +267,8 @@ static long window_action(uint32_t self,unsigned op,uint32_t va) {
             work_extent[0]=w; work_extent[1]=h; work_bytes=w*h*4;
             if (!visible_generation) {
                 drawing=(struct work_fill){.half_scale=work_half_scale(logical,w,h),
-                    .logical_w=logical[2],.logical_h=logical[3],.color={0,0,0,1},.width=1};
+                    .logical_w=logical[2],.logical_h=logical[3],.state={.color={0,0,0,1},.width=1},
+                    .text_matrix={1,0,0,1,0,0}};
                 if (drawing.half_scale && context_serial!=UINT32_MAX) drawing.context=++context_serial;
             }
         }
@@ -290,30 +293,44 @@ static void unsupported_path(void) { puts("ARM unsupported drawing path"); exit(
 
 static void draw_call(enum draw_op op) {
     if (op==UICurrentContext) { cpu.r[0]=drawing.context; return; }
-    if (!visible_generation || !work_bytes || !drawing.context || cpu.r[0]!=drawing.context) {
+    /* GetTextMatrix returns a 24-byte aggregate through a hidden pointer in r0. */
+    uint32_t context=cpu.r[op==CGContextGetTextMatrix ? 1 : 0];
+    if (!visible_generation || !work_bytes || !drawing.context || context!=drawing.context) {
         puts("ARM drawing context denied"); exit(1);
     }
-    float v[4];
+    float v[6];
     unsigned n=0;
-    if (op==CGContextSetFillColor) { memcpy(v,span(cpu.r[1],sizeof v,rd),sizeof v); n=4; }
-    else if (op==CGContextFillRect) {
-        /* ARMv6 soft-float PCS: r0=context, r1..r3=x,y,width; height at user sp. */
+    if (op==CGContextSetFillColor) { memcpy(v,span(cpu.r[1],16,rd),16); n=4; }
+    else if (op==CGContextFillRect || op==CGContextSetTextMatrix) {
+        /* By-value CGRect and CGAffineTransform start in r1..r3 and spill to user sp. */
         memcpy(v,cpu.r+1,12);
-        memcpy(v+3,span(cpu.bank_r13[ARM_BANK_USR],4,rd),4);
-        n=4;
+        n=op==CGContextFillRect ? 4 : 6;
+        unsigned bytes=(n-3)*4;
+        const void *tail=span(cpu.bank_r13[ARM_BANK_USR],bytes,rd);
+        if (n==4) memcpy(v+3,tail,4); else memcpy(v+3,tail,12);
     } else if (op==CGContextSetLineWidth) { memcpy(v,cpu.r+1,4); n=1; }
     else if (op==CGContextMoveToPoint || op==CGContextAddLineToPoint) { memcpy(v,cpu.r+1,8); n=2; }
     for (unsigned i=0;i<n;++i) if (!__builtin_isfinite(v[i])) { puts("ARM nonfinite drawing operand"); exit(1); }
     switch (op) {
     case CGContextSetFillColor:
-        for (unsigned i=0;i<4;++i) drawing.color[i]=clipped(v[i],1);
+        for (unsigned i=0;i<4;++i) drawing.state.color[i]=clipped(v[i],1);
         break;
     case CGContextFillRect:
         work_fill_rect((void *)span(SPACE_ARM_WORK_PIXELS,work_bytes,wr),work_extent[0],work_extent[1],&drawing,v);
         break;
     case CGContextSetLineWidth:
         if (v[0]<=0 || v[0]>4096) unsupported_path();
-        drawing.width=v[0]; break;
+        drawing.state.width=v[0]; break;
+    case CGContextSaveGState:
+        if (drawing.depth==work_save_limit) { puts("ARM graphics state stack full"); exit(1); }
+        drawing.saved[drawing.depth++]=drawing.state; break;
+    case CGContextRestoreGState:
+        if (!drawing.depth) { puts("ARM graphics state stack empty"); exit(1); }
+        drawing.state=drawing.saved[--drawing.depth]; break;
+    case CGContextSetTextMatrix:
+        memcpy(drawing.text_matrix,v,sizeof drawing.text_matrix); break;
+    case CGContextGetTextMatrix:
+        memcpy(span(cpu.r[0],sizeof drawing.text_matrix,wr),drawing.text_matrix,sizeof drawing.text_matrix); break;
     case CGContextBeginPath: drawing.path=path_empty; break;
     case CGContextMoveToPoint: case CGContextAddLineToPoint:
         if (__builtin_fabs(v[0])>32768 || __builtin_fabs(v[1])>32768) unsupported_path();

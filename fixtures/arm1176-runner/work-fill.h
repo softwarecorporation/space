@@ -1,10 +1,17 @@
 /* Window-local UIKit points (top left), device RGB, straight RGBA components.
  * Only the translator calls this after obtaining the live work backing. */
+struct work_gstate {
+    double color[4];
+    double width;
+};
+enum { work_save_limit=8 };
 struct work_fill {
     uint32_t context;
     unsigned half_scale,logical_w,logical_h;
-    double color[4];
-    double width;
+    struct work_gstate state,saved[work_save_limit];
+    unsigned depth;
+    /* The text matrix and current path belong to the context, not the stack. */
+    float text_matrix[6];
     enum { path_empty, path_move, path_line, path_closed } path;
     double x0,y0,x1,y1;
 };
@@ -47,14 +54,14 @@ static void work_rect(uint32_t *pixels,unsigned w,unsigned h,const struct work_f
 
 static void work_fill_rect(uint32_t *pixels,unsigned w,unsigned h,const struct work_fill *f,const float r[4]) {
     double s=f->half_scale*0.5, x=r[0]*s,y=r[1]*s;
-    work_rect(pixels,w,h,f,f->color,x,y,x+r[2]*s,y+r[3]*s);
+    work_rect(pixels,w,h,f,f->state.color,x,y,x+r[2]*s,y+r[3]*s);
 }
 
 /* One straight segment has no fill area. Closing it retraces the same
  * stroke, not a second alpha blend. Stroke color defaults to opaque black. */
 static void work_stroke(uint32_t *pixels,unsigned w,unsigned h,const struct work_fill *f) {
     double s=f->half_scale*0.5, x=f->x0*s,y=f->y0*s, xx=f->x1*s,yy=f->y1*s;
-    double radius=f->width*s*0.5, dx=xx-x,dy=yy-y;
+    double radius=f->state.width*s*0.5, dx=xx-x,dy=yy-y;
     static const double black[]={0,0,0,1};
     if (!dx && !dy) return;
     if (!dx) { work_rect(pixels,w,h,f,black,x-radius,y,xx+radius,yy); return; }

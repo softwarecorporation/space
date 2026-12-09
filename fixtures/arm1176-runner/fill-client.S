@@ -5,7 +5,11 @@
 .text
 #include "macho-macros.inc"
 #ifdef GRID
+#ifdef GSTATE
+.set imports,16
+#else
 .set imports,12
+#endif
 .set sels,4
 #else
 .set imports,6
@@ -88,6 +92,27 @@ entry:
 .org 0x2194
 .incbin "draw-literals.bin"
 #endif
+#ifdef GSTATE
+/* Isolated renderCell: call sites. The caller supplies the r7-relative
+ * frame; the original matrix sequence performs its own argument split. */
+.org 0x24b8
+    push {r7,lr}
+    mov r7,r0
+.incbin "save-call.bin"
+    pop {r7,pc}
+.org 0x250c
+    push {r4,r5,r7,lr}
+    sub sp,sp,#16
+    mov r7,r0
+.incbin "matrix-call.bin"
+    add sp,sp,#16
+    pop {r4,r5,r7,pc}
+.org 0x256c
+    push {r7,lr}
+    mov r7,r0
+.incbin "restore-call.bin"
+    pop {r7,pc}
+#endif
 .org 0x2800
 observer: .incbin "observer.bin"
 /* Indirect veneers at the addresses called by the unaltered release code. */
@@ -108,11 +133,21 @@ veneer 0x4e24,0x6014
 #ifdef GRID
 veneer 0x4e34,0x6028
 #endif
+#ifdef GSTATE
+veneer 0x4e44,0x6030
+veneer 0x4e54,0x6034
+#endif
 veneer 0x4e74,0x6010
 #ifdef GRID
 veneer 0x4e84,0x602c
 #endif
+#ifdef GSTATE
+veneer 0x4e94,0x6038
+#endif
 veneer 0x4ec4,0x600c
+#ifdef GSTATE
+veneer 0x4f00,0x603c  // fixture getter, not a release call site
+#endif
 .org 0x4fa4
 .incbin "draw-colors.bin"
 text_end:
@@ -150,9 +185,18 @@ sym drawpath,5
 sym moveto,5
 sym linewidth,5
 #endif
+#ifdef GSTATE
+sym restore,5
+sym save,5
+sym matrixset,5
+sym matrixget,5
+#endif
 indirect: .long 0,1,2,3,4,5
 #ifdef GRID
 .long 6,7,8,9,10,11
+#endif
+#ifdef GSTATE
+.long 12,13,14,15
 #endif
 strings: .byte 0
 msg: .asciz "_objc_msgSend"
@@ -168,5 +212,11 @@ closepath: .asciz "_CGContextClosePath"
 drawpath: .asciz "_CGContextDrawPath"
 moveto: .asciz "_CGContextMoveToPoint"
 linewidth: .asciz "_CGContextSetLineWidth"
+#endif
+#ifdef GSTATE
+restore: .asciz "_CGContextRestoreGState"
+save: .asciz "_CGContextSaveGState"
+matrixset: .asciz "_CGContextSetTextMatrix"
+matrixget: .asciz "_CGContextGetTextMatrix"
 #endif
 end:
