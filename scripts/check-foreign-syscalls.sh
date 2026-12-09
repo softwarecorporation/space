@@ -2036,6 +2036,24 @@ run_linked carbon-worker-legacy "$carbon_worker" 'darwinrun event\n' "$libsystem
 sed -n '/^space> darwinrun event$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'space> darwinrun event' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
 
+if [[ -n ${EXPAT_DIR:-} ]]; then
+  cp "$readers/xml-event-file-worker.macho" "$bundle/Contents/MacOS/Reader"
+  cmd="darwinrun xml $resources"
+  xml_event=("$libsystem" "$xml_foundation" "$xml_objc" "$xml_parser" --bundle-resource Data)
+  run_linked xml-event-file "$bundle" "$cmd $resources/Data\n$cmd $resources\n$cmd $resources/Absent\n" \
+    "${xml_event[@]}" "30:$BUILD_DIR/carbon.bin" "31:$BUILD_DIR/coreservices.bin"
+  sed -n '/^space> darwinrun xml /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    "space> $cmd $resources/Data" 'XML worker and main: XPath + FSRef + Carbon event parameters: PASS' 'darwin: process exit 0' \
+    "space> $cmd $resources" 'darwin: process exit 10' "space> $cmd $resources/Absent" 'darwin: process exit 11' 'space> halt')
+  for legacy in carbon coreservices; do
+    carbon=carbon; coreservices=coreservices
+    if [[ $legacy == carbon ]]; then carbon=carbon-main-only; else coreservices=coreservices-main-only; fi
+    run_linked "xml-event-file-old-$legacy" "$bundle" "$cmd $resources/Data\n" \
+      "${xml_event[@]}" "30:$BUILD_DIR/$carbon.bin" "31:$BUILD_DIR/$coreservices.bin"
+    sed -n '/^space> darwinrun xml /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "space> $cmd $resources/Data" "$worker_denied" 'space> halt')
+  done
+fi
+
 run_linked key-layout "$SPACE_DIR/fixtures/darwin-key-layout/key-layout.macho" 'darwinrun keys\ndarwinrun keys\n' \
   "$libsystem" "31:$BUILD_DIR/coreservices.bin"
 [ "$(grep -cxF 'Key layout: PASS' "$SERIAL_LOG")" = 2 ]

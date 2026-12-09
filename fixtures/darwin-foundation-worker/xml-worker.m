@@ -15,12 +15,15 @@
 #ifdef XML_AX
 #include <ApplicationServices/ApplicationServices.h>
 #endif
+#ifdef XML_EVENT_FILE
+#include <Carbon/Carbon.h>
+#endif
 #ifdef XML_BZIP2
 #include <bzlib.h>
 #elif defined(XML_XAR)
 #include <xar/xar.h>
 #endif
-#if defined(XML_BZIP2) || defined(XML_XAR)
+#if defined(XML_BZIP2) || defined(XML_XAR) || defined(XML_EVENT_FILE)
 static const char *paths[2];
 #endif
 
@@ -31,6 +34,53 @@ static void meet(atomic_uint *phase) {
     atomic_fetch_add(phase, 1);
     while (atomic_load(phase) != 2) {}
 }
+
+#ifdef XML_EVENT_FILE
+struct evidence { char kind, name[7]; };
+static EventRef events[2];
+static int event_status[2];
+static atomic_uint prepared;
+
+static int make_file_event(int worker, const char *name) {
+    FSRef ref;
+    Boolean directory = worker; // Opposite of the required result until written.
+    OSStatus status = FSPathMakeRef((const UInt8 *)paths[worker], &ref, &directory);
+    if (worker && status == fnfErr) return 11;
+    if (status != noErr) return 8;
+    FSCatalogInfo info;
+    info.nodeFlags = worker ? kFSNodeIsDirectoryMask : 0;
+    if (FSGetCatalogInfo(&ref, kFSCatInfoNodeFlags, &info, NULL, NULL, NULL) != noErr) return 9;
+    int catalog_dir = !!(info.nodeFlags & kFSNodeIsDirectoryMask);
+    if (!!directory != catalog_dir || catalog_dir != !worker) return 10;
+
+    EventRef event = NULL;
+    if (CreateEvent(NULL, 'XFil', 1, 0, kEventAttributeNone, &event) != noErr || !event) return 12;
+    struct evidence data = { .kind = catalog_dir ? 'D' : 'F' };
+    for (size_t i = 0; i < sizeof(data.name) && name[i]; ++i) data.name[i] = name[i];
+    if (SetEventParameter(event, kEventParamDirectObject, 'XRes', sizeof(data), &data) != noErr) {
+        ReleaseEvent(event);
+        return 13;
+    }
+    events[worker] = event;
+    return 0;
+}
+
+static void check_file_event(int worker, const char *name) {
+    static const struct evidence expected[] = {{'D', "main"}, {'F', "worker"}};
+    event_status[worker] = make_file_event(worker, name);
+    meet(&prepared); // Publish even on lookup failure. The peer owns each published reference.
+    EventRef peer = events[!worker];
+    if (!peer) return;
+    struct evidence received = {0};
+    EventParamType type = 0;
+    ByteCount size = 0;
+    OSStatus status = GetEventParameter(peer, kEventParamDirectObject, 'XRes', &type,
+                                        sizeof(received), &size, &received);
+    if (!event_status[worker] && (status != noErr || type != 'XRes' || size != sizeof(received) ||
+                                  memcmp(&received, &expected[!worker], sizeof(received)))) event_status[worker] = 14;
+    ReleaseEvent(peer);
+}
+#endif
 
 #ifdef XML_AX
 static AXValueRef values[2];
@@ -137,12 +187,14 @@ static void check_document(int worker) {
     check_sums(name, worker);
 #elif defined(XML_AX)
     check_rect(worker, node.name.length);
+#elif defined(XML_EVENT_FILE)
+    check_file_event(worker, name);
 #endif
     [doc release];
 }
 
 int main(int argc, char **argv) {
-#if defined(XML_BZIP2) || defined(XML_XAR)
+#if defined(XML_BZIP2) || defined(XML_XAR) || defined(XML_EVENT_FILE)
     if (argc != 3) return 64;
     paths[0] = argv[1]; paths[1] = argv[2];
     int space = 0;
@@ -173,6 +225,10 @@ int main(int argc, char **argv) {
     return puts("XML worker and main: bzip2 streams to distinct XPath results: PASS") < 0 ? 7 : 0;
 #elif defined(XML_XAR)
     return puts("XML worker and main: XAR subdocuments to distinct XPath results: PASS") < 0 ? 7 : 0;
+#elif defined(XML_EVENT_FILE)
+    if (event_status[0]) return event_status[0];
+    if (event_status[1]) return event_status[1];
+    return puts("XML worker and main: XPath + FSRef + Carbon event parameters: PASS") < 0 ? 7 : 0;
 #else
     return puts("XML worker and main selected distinct elements; malformed input returned NSError") < 0 ? 7 : 0;
 #endif

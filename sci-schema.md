@@ -241,8 +241,10 @@ ApplicationServices (28) and CoreGraphics (22) may join the XML graph with
 values; this grants no accessibility or window access. The same graph accepts
 a sized `BZR1` decoder (36) or `XAR1` archive reader (37). The readers use
 their existing private workspaces; neither adds write access to the bundle.
-Each mapped provider
-must independently qualify, including CoreGraphics or CommonCrypto when
+Carbon (30) and CoreServices (31) can join the XML graph with their `EVT1`
+and `CSV1` headers respectively. Events remain process-local; `FSRef` lookup
+still uses the read-only package namespace. Each mapped provider must
+independently qualify, including CoreGraphics or CommonCrypto when
 mapped only as a re-export.
 CoreFoundation also requires `PRV1` libobjc for context-owned defaults returns. These revisions
 add no writable pages. Without `FXW1`, an `XFD2` image remains single-context.

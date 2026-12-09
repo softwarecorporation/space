@@ -116,6 +116,42 @@ and `CFRelease`; ApplicationServices supplies `AXValueCreate`, `AXValueGetTypeID
 out of the client's load commands and ordinals. This is a build-time import
 check; worker admission and execution require the separate Space boot gate.
 
+### XML, FSRefs and private Carbon events
+
+`xml-event-file-worker.macho <directory> <file>` takes two absolute paths.
+Main resolves the directory; the dispatch worker resolves the file. For
+example, with `Data` selected in a packaged `Reader.app`, pass `/Applications`
+and `/Applications/Reader.app/Contents/Resources/Data`. The XML documents are
+still in memory; the fixture checks file kind, not contents.
+
+Each lane requires `FSPathMakeRef` and `FSGetCatalogInfo(kFSCatInfoNodeFlags)`
+to agree on the expected kind. It copies that kind (`D` or `F`) and its XPath
+result (`main` or `worker`) into an eight-byte `XRes` parameter on its own
+`XFil` event. After both lanes report readiness, each reads the other's event,
+checks the parameter type, size and bytes, and releases the event. Neither
+event enters a queue; the client registers no hotkeys. A failed lookup also
+reaches the rendezvous, so a missing worker file cannot strand main there.
+
+On success main prints this line and exits 0:
+
+```text
+XML worker and main: XPath + FSRef + Carbon event parameters: PASS
+```
+
+| Exit | Meaning |
+| --- | --- |
+| 1–7 | Thread identity (1), XML string creation (2), parse (3), XPath count (4), node name (5), malformed-input NSError (6), stdout (7). |
+| 8–10 | Path lookup failed (8), catalog lookup failed (9), or the two APIs disagree or report the wrong kind (10). |
+| 11 | `FSPathMakeRef` returned `fnfErr` for the worker file. Test with a valid directory and an absent or unselected sibling of `Data`; expect no success line. |
+| 12–14 | `CreateEvent` failed (12), setting the parameter failed (13), or reading or validating the peer parameter failed (14). |
+| 64 | Wrong argument count. This variant does not take `--space`. |
+
+The SDK executable imports `FSPathMakeRef` and `FSGetCatalogInfo` from
+CoreServices (ordinal 4), and `CreateEvent`, `SetEventParameter`,
+`GetEventParameter` and `ReleaseEvent` from Carbon (ordinal 5). The only other
+load commands for libraries are libobjc, Foundation and libSystem, in that
+order. `rebuild.sh` checks the actual load commands and dyld binds.
+
 ## Other SDK clients
 
 `main.macho` and `worker.macho` are macOS 10.12 SDK builds of [readers.m](readers.m).
@@ -159,9 +195,9 @@ dictionary release the value, its `dealloc` must have run exactly once.
   `Counted observer main/worker handoff: PASS` and exits 0. This Space-only
   ABI probe is not an application API or a Foundation worker test.
 
-`bash rebuild.sh /path/to/MacOSX10.12.sdk output-dir` verifies all nine Mach-Os
+`bash rebuild.sh /path/to/MacOSX10.12.sdk output-dir` verifies the fixture Mach-Os
 byte for byte with Clang/LLD 19. It checks the bundle and XML workers' load
-commands and the library ordinals of the checksum, AX, CF and geometry functions.
+commands and the library ordinals of the checksum, AX, CF, geometry, Carbon and FSRef functions.
 The dictionary and observer clients use CoreFoundation (29) in addition to
 libSystem, Foundation and libobjc. The XML variant uses `foundation-xml.bin`
 for record 23 with `43:xml.bin`.

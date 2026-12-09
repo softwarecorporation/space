@@ -1060,6 +1060,11 @@ subdocument property containing XML, and query it after closing the archive.
 Passing the same archive twice fails the XPath check. A corrupt table of
 contents fails at open; an unmarked XAR provider refuses the worker before entry.
 
+With Carbon and CoreServices, main and the XML worker exchange the name of
+their XPath result and the kind of their selected `FSRef` in two private
+Carbon events. The worker distinguishes a packaged file from a directory
+and a missing path. Neither context receives a system event or a hotkey.
+
 With `SCW1` Security and worker-capable CoreFoundation, [another SDK guest](../fixtures/darwin-security/)
 shares a SHA-1 transform between main and the worker. Only one execution
 returns a digest; neither context obtains admin rights or a privileged pipe.
