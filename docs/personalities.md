@@ -1671,10 +1671,10 @@ initializing `SUHost`. At `0x51026d6d` the updater sends itself
 `performSelector:withObject:afterDelay:` for `startUpdateCycle`, with nil and
 a zero delay. The send returns at `0x51026d70` with one callback in the guest
 main queue. Nib initialization finishes without calling `startUpdateCycle`.
-Next, AppKit asks NSString for `NSApplicationWillFinishLaunchingNotification`.
-Its byte copy needs 45 bytes; libSystem has just one free 16-byte unit.
-The allocation and the string factory both return nil. AppKit exits 127 with
-the callback still queued; neither the update cycle nor a dialog was observed.
+AppKit posts its exported, immutable `NSApplicationWillFinishLaunchingNotification`
+without allocating a copy. With the original bounded heap, the next failure
+is a 64-byte observer registration for `NSApplicationDidFinishLaunchingNotification`:
+libSystem returns null and Foundation exits 127 before the delegate runs.
 
 The delayed-selector slice accepts zero delay on the main context and a
 compiled app or framework selector. The guest main FIFO owns a copied block

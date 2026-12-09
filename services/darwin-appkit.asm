@@ -23,6 +23,13 @@ string_export 'NSApplicationDidBecomeActiveNotification', 'NSApplicationDidBecom
 align 8, db 0
 terminate_string equ $+8
 string_export 'NSApplicationWillTerminateNotification', 'NSApplicationWillTerminateNotification'
+align 8, db 0
+global will_launch_string, did_launch_string
+will_launch_string equ $+8
+string_export 'NSApplicationWillFinishLaunchingNotification', 'NSApplicationWillFinishLaunchingNotification'
+align 8, db 0
+did_launch_string equ $+8
+string_export 'NSApplicationDidFinishLaunchingNotification', 'NSApplicationDidFinishLaunchingNotification'
 string_exports_finish
 extern image_init_file, image_tiff, image_size, image_retain, image_release
 extern provider_image_size

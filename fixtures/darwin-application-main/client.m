@@ -55,12 +55,14 @@ static const void *expectedTarget, *expectedArgument;
 }
 - (void)applicationWillFinishLaunching:(NSNotification *)notice {
     if (stage != 2 || [notice object] != NSApp || [NSApp delegate] != self ||
+        ![[notice name] isEqualToString:NSApplicationWillFinishLaunchingNotification] ||
         strcmp([[notice name] UTF8String], "NSApplicationWillFinishLaunchingNotification")) exit(9);
     stage = 3;
     puts("launch: will");
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)notice {
     if (stage != 3 || [notice object] != NSApp || [NSApp delegate] != self ||
+        ![[notice name] isEqualToString:NSApplicationDidFinishLaunchingNotification] ||
         strcmp([[notice name] UTF8String], "NSApplicationDidFinishLaunchingNotification")) exit(10);
     puts("launch: did");
     stage = 4;

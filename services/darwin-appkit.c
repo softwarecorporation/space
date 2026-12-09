@@ -314,11 +314,10 @@ static unsigned launch_read(const char *path, unsigned char *bytes)
     return (unsigned)n;
 }
 
-static void post_launch(const void *center, const void *string, const void *app,
-                        const void *delegate, const char *selector, const char *notification)
+static void post_launch(const void *center, const void *app, const void *delegate,
+                        const char *selector, const void *name)
 {
-    const void *name = appkit_send(string, "stringWithUTF8String:", notification);
-    if (!name || appkit_send(app, "delegate") != delegate) appkit_unsupported();
+    if (appkit_send(app, "delegate") != delegate) appkit_unsupported();
     if (action_types(delegate, selector))
         appkit_send(center, "addObserver:selector:name:object:", delegate, selector, name, app);
     appkit_send(center, "postNotificationName:object:", name, app);
@@ -386,11 +385,11 @@ int application_main(int argc, const char **argv)
     const void *delegate = connect_main_nib(app);
     if (appkit_send(app, "delegate") != delegate) appkit_unsupported();
 
+    extern __attribute__((visibility("hidden"))) const char will_launch_string[], did_launch_string[];
     const void *center = appkit_send(lookup("NSNotificationCenter"), "defaultCenter");
-    const void *string = lookup("NSString");
-    if (!center || !string) appkit_unsupported();
-    post_launch(center, string, app, delegate, "applicationWillFinishLaunching:", "NSApplicationWillFinishLaunchingNotification");
-    post_launch(center, string, app, delegate, "applicationDidFinishLaunching:", "NSApplicationDidFinishLaunchingNotification");
+    if (!center) appkit_unsupported();
+    post_launch(center, app, delegate, "applicationWillFinishLaunching:", will_launch_string);
+    post_launch(center, app, delegate, "applicationDidFinishLaunching:", did_launch_string);
     pop(pool);
     /* Startup has returned: the guest main FIFO may now run queued work.
      * This is not a window event loop or a wall-clock timer source. */
