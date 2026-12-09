@@ -23,7 +23,7 @@
 enum { data_base = 0x100000, stack_base = 0x200000, page = arm_vm_page_size, max_regions = 16 };
 static arm_cpu_t cpu;
 static unsigned char image[65536], data[page], stack[page];
-static struct { uint32_t base, length, perm, offset; } regions[max_regions+6];
+static struct { uint32_t base, length, perm, offset; } regions[max_regions+10];
 static unsigned count, region_limit=max_regions;
 static int process_image;
 static int uikit_mapped;
@@ -135,7 +135,7 @@ _Static_assert(sizeof term_code <= page, "termination code must fit one RX page"
 struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size; const void *bytes; };
 #define LIVE(name,fn) {libsystem, name, VA_live_##fn, rd|ex, 0, NULL}
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
-enum { raw_exit, normal_exit, register_exit, error_cell, output_char };
+enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell };
 enum { dispatch_base = ARM_DISPATCH_CODE, output_base = 0x187000 };
 enum { current_context=0x19c000, set_fill_color=current_context+8, fill_rect=set_fill_color+8 };
 /* svc #0x80; bx lr. All three typed imports share one RX mapping. */
@@ -147,6 +147,8 @@ static const struct arm_export exports[] = {
     [register_exit] = {libsystem, "_atexit", VA_term_register, rd|ex, 0, NULL},
     [error_cell] = {libsystem, "_errno", ARM_ERRNO, rd|wr, 4, NULL},
     [output_char] = {libsystem, "_putchar", output_base, rd|ex, sizeof output_code, output_code},
+    [app_main] = {uikit,"_UIApplicationMain",VA_uikit_main,rd|ex,0,NULL},
+    [app_cell] = {uikit,"_UIApp",ARM_UIKIT_STATE,rd|wr,4,NULL},
     SEND(objc_msgSend), SEND(objc_msgSendSuper), SEND(objc_msgSend_stret), SEND(objc_msgSendSuper_stret),
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
     {coregraphics, "_CGRectContainsPoint", 0x186000, rd|ex, sizeof point_query, point_query},
@@ -210,7 +212,7 @@ static uint32_t mach_rpc(const uint32_t *r) {
 /* A single synchronous activation can lend its backing to one live UIWindow.
  * Neither the loan generation nor its host mappings are ARM pointers. */
 static uint32_t window_owner;
-static long window_seat(uint32_t self,uint32_t ticket,uint32_t dest) {
+static long window_seat(uint32_t self,uint32_t ticket,uint32_t dest,int wait) {
     if (!self || self!=window_owner || !visible_generation || !work_bytes) return -EACCES;
     long gen=linked_call(SPACE_SEAT_QUERY,0,NULL);
     if (gen!=visible_generation) return -EACCES;
@@ -218,7 +220,7 @@ static long window_seat(uint32_t self,uint32_t ticket,uint32_t dest) {
     if (!ticket && !dest) return gen;
     if (gen!=ticket) return -EACCES;
     void *out=span(dest,32,wr); /* preflight before consuming a focused event */
-    long rc=linked_call(SPACE_SEAT_POLL,gen,NULL);
+    long rc=linked_call(wait ? SPACE_SEAT_WAIT : SPACE_SEAT_POLL,gen,NULL);
     if (rc!=1) return rc;
     volatile unsigned long *ring=(void *)SPACE_LOAN_RING;
     unsigned long head=ring[0];
@@ -323,8 +325,10 @@ static int linked_svc(uint32_t pc) {
     } else if (uikit_mapped && pc==VA_uikit_window_action) {
         long rc=window_action(cpu.r[0],cpu.r[1],cpu.r[2]);
         if (rc) { puts(rc==-EINVAL ? "ARM window geometry unsupported" : "ARM window presentation denied"); exit(1); }
-    } else if (uikit_mapped && pc==VA_uikit_window_seat) {
-        cpu.r[0]=window_seat(cpu.r[0],cpu.r[1],cpu.r[2]);
+    } else if (uikit_mapped && (pc==VA_uikit_window_seat || pc==VA_uikit_wait)) {
+        long result=window_seat(cpu.r[0],cpu.r[1],cpu.r[2],pc==VA_uikit_wait);
+        if (pc==VA_uikit_wait && result<0) { puts("ARM focused application event source unavailable"); exit(1); }
+        cpu.r[0]=result;
     } else if (pc==current_context || pc==set_fill_color || pc==fill_rect) {
         draw_call(pc);
     } else if (pc == VA_mach_message_svc && trap == 31) cpu.r[0] = mach_rpc(cpu.r);
@@ -444,6 +448,13 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         for (unsigned i=0;i<links.count;++i) write32(NULL,links.patch[i].slot,links.patch[i].value);
         for (unsigned i=0;i<plan.sections;++i) if (plan.section[i].role>=objc_class) regions[i].perm=rd;
     }
+    if ((needed[app_main] || needed[app_cell]) && (!objc || classes!=2)) return 2;
+    if (needed[app_main]) {
+        /* Lifecycle termination needs guest C exit, its state and raw exit.
+         * Do not reserve a second slot for an explicitly imported raw exit. */
+        region_limit+=2+(!needed[raw_exit] && !needed[normal_exit]);
+        needed[normal_exit]=1;
+    }
     if (needed[normal_exit] || needed[register_exit]) {
         if (!map(ARM_TERM_CODE,sizeof term_code,rd|ex,term_code,&used) ||
             !map(ARM_TERM_STATE,page,rd|wr,NULL,&used)) return 2;
@@ -459,16 +470,17 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
             !map(ARM_FOUNDATION_STATE,page,rd|wr,NULL,&used)) return 2;
         sends=1; /* The provider itself sends release and dealloc. */
         if (classes==2) {
-            region_limit+=2;
+            region_limit+=3;
             if (!map(ARM_UIKIT_CODE,sizeof uikit_code,rd|ex,uikit_code,&used) ||
-                !map(ARM_UIKIT_RO,sizeof uikit_ro,rd,uikit_ro,&used)) return 2;
+                !map(ARM_UIKIT_RO,sizeof uikit_ro,rd,uikit_ro,&used) ||
+                !map(ARM_UIKIT_STATE,8,rd|wr,NULL,&used)) return 2;
             uikit_mapped=1;
         }
     }
     for (unsigned i=0; i<export_count; ++i) {
         const struct arm_export *e = &exports[i];
         if (!needed[i]) continue;
-        if (i == normal_exit || i == register_exit) continue;
+        if (i == normal_exit || i == register_exit || i==app_main || i==app_cell) continue;
         if (contains(e->va,4,current_context,sizeof draw_code)) { draw=1; continue; }
         if (contains(e->va,4,dispatch_base,sizeof dispatch)) { sends = 1; continue; }
         if (e->va == ARM_MACH_TASK || contains(e->va,4,ARM_MACH_CODE,sizeof mach_code)) { mach = 1; continue; }
@@ -601,7 +613,10 @@ int main(int argc, char **argv, char **env, char **apple) {
         if (exit_svc && rc == ARM_OK && (cpu.cpsr & ARM_CPSR_MODE_MASK) == ARM_MODE_SVC) {
             puts("ARM interpreted _exit"); return cpu.r[0] & 255;
         }
-        if (process_image && width == 4 && rc == ARM_OK && (cpu.cpsr & ARM_CPSR_MODE_MASK) == ARM_MODE_SVC && linked_svc(pc)) continue;
+        if (process_image && width == 4 && rc == ARM_OK && (cpu.cpsr & ARM_CPSR_MODE_MASK) == ARM_MODE_SVC && linked_svc(pc)) {
+            if (pc==VA_uikit_wait && cpu.r[1] && cpu.r[0]==1) i=0; /* a delivered frame starts the next event turn */
+            continue;
+        }
         if (rc != ARM_OK || (cpu.cpsr & ARM_CPSR_MODE_MASK) != ARM_MODE_USR) {
             puts("ARM exception"); return 1;
         }

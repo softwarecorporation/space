@@ -40,8 +40,10 @@ for name in live term mach foundation uikit; do
     if [[ $name == uikit ]]; then
         unit=../../services/darwin-armv6-uikit; entry=uikit_application
         ro=$(awk '$2=="ARM_UIKIT_RO" {print $3}' "$here/live-layout.h")
-        extra=("--section-start=.rodata=$ro")
-        for symbol in foundation_object foundation_meta foundation_extra foundation_dealloc; do
+        state=$(awk '$2=="ARM_UIKIT_STATE" {print $3}' "$here/live-layout.h")
+        exit_fn=$(awk '$2=="VA_term_exit" {print $3}' "$build/term-symbols.h")
+        extra=("--section-start=.rodata=$ro" "--defsym=ui_state=$state" "--defsym=term_exit=$exit_fn" "--defsym=objc_msgSend=$((dispatch+off))")
+        for symbol in foundation_object foundation_meta foundation_extra foundation_dealloc foundation_pool; do
             va=$(awk -v key="VA_$symbol" '$2==key {print $3}' "$build/foundation-symbols.h")
             extra+=("--defsym=$symbol=$va")
         done

@@ -22,6 +22,7 @@ assert hashlib.sha256(release).hexdigest() == '1e6599a692bf3882d40c321515d730ebc
 for name, off, size in [('send', 0x1580, 28), ('literals', 0x15d4, 8), ('stub', 0x4dc4, 16),
                         ('pool-prefix', 0x1534, 0x1580-0x1534), ('pool-literals', 0x15c8, 12),
                         ('argv-restore',0x159c,8), ('will-terminate',0x1d44,0x1d90-0x1d44),
+                        ('launch-call-return',0x15a4,0x24), ('launch-stub',0x4db4,16),
                         ('work-area-send',0x15dc,0x1630-0x15dc), ('work-area-literals',0x1890,8),
                         ('work-area-stub',0x4dd4,16),
                         ('window-prefix',0x15dc,0x16a4-0x15dc), ('window-literals',0x1890,32),
@@ -186,6 +187,17 @@ assert (out/'seat.macho').read_bytes()[0x1534:0x15a4]==release[0x1534:0x15a4]
 run(*pack,'seat.bin',f'20:{out/"seat.macho"}',lib,f'45:{a.translator.resolve()}')
 run(sys.executable,here/'check-focused-input.py',out/'seat.bin',out)
 
+observer('launch-client.c',0x3200,'-mfpu=vfp','-mfloat-abi=softfp')
+launch=symbols('observer.elf')
+run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DUIKIT_CLIENT','-DSEAT_CLIENT','-DLAUNCH_CLIENT',
+    f'-DSEAT_IMP={launch["event"]}',f'-DTERM_IMP={launch["terminating"]}',f'-DLAUNCH_IMP={launch["launched"]}',
+    f'-DARGS_IMP={launch["observer"]}','-c',here/'objc1-class.S','-o','launch.o')
+run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','launch.o','-o','launch.macho')
+fixture=(out/'launch.macho').read_bytes()
+for lo,hi in [(0x1534,0x15dc),(0x4db4,0x4dd4)]: assert fixture[lo:hi]==release[lo:hi]
+run(*pack,'launch.bin',f'20:{out/"launch.macho"}',lib,f'45:{a.translator.resolve()}')
+run(sys.executable,here/'check-focused-input.py',out/'launch.bin',out,'--launch')
+
 psym=symbols('principal.o')
 principal=(out/'principal.macho').read_bytes()
 bundle_pack=[*pack,'ivar-controls.bin',f'20:{bundle}',lib]
@@ -339,5 +351,5 @@ for group,tests in [('protocol',[
 run(*pack,'release.bin',f'20:{a.sudoku.resolve()}',lib,f'45:{a.translator.resolve()}')
 boot(out/'release.bin',[('darwinrun Sudoku',
     'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-    'ARM resolved 27/108 references; first unsupported 5db4 _UIApplicationMain from /System/Library/Frameworks/UIKit.framework/UIKit\n'
+    'ARM resolved 29/108 references; first unsupported 5de4 _CGContextAddLineToPoint from /System/Library/Frameworks/CoreGraphics.framework/CoreGraphics\n'
     'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')],out/'release.log')

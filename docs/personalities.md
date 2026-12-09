@@ -1653,12 +1653,13 @@ Sudoku` selects the unchanged release, finds entry `0x2310`, six segments, ten
 dylibs, 56 imports, 72 indirect references and 36 relocations. The first stub,
 `___keymgr_dwarf2_register_sections`, now binds to the guest's single-image
 registry. Normal `exit` runs the activation's `atexit` handlers in reverse
-registration order; `_exit` skips them. Twenty-seven of 108 references resolve,
+registration order; `_exit` skips them. Twenty-nine of 108 references resolve,
 including the stub and slot for `putchar`, the four Objective-C send variants
 and the `CGRectContainsPoint` hit test. The translated `putchar` writes one
 byte through the activation's stdout. Neither output nor hit testing grants
 the app input or a surface.
-The first unresolved one is `_UIApplicationMain` at `0x5db4` in UIKit.
+The foreground `_UIApplicationMain` binds. The first unresolved reference is
+`_CGContextAddLineToPoint` at `0x5de4` in CoreGraphics.
 The translator exits 2
 **without applying its relocations or starting the ARM application**. An
 [SDK-compiled client](../fixtures/arm1176-runner/ordinal-client.c) instead
@@ -1693,9 +1694,10 @@ fixture-supplied rectangle. Its original instructions obtain the current
 context, select opaque white and fill the rectangle. The fixture adds colored
 overlays to test clipping and alpha blending. Hiding the window invalidates
 the drawing handle. This does not run the cell loop or draw a Sudoku board.
-Neither surface grant supplies touch input. Execution does
-not register protocols; ordinary launch still refuses `_UIApplicationMain` before
-entry. A separate [protocol-free cell client](../fixtures/arm1176-runner/cell-client.c)
+Neither surface grant supplies touch input. A [foreground launch client](../fixtures/arm1176-runner/launch-client.c)
+executes the original call to `UIApplicationMain`, receives focused key events,
+and invokes its termination hooks on explicit quit. This does not run Sudoku's
+launch callback or register its protocols. A separate [protocol-free cell client](../fixtures/arm1176-runner/cell-client.c)
 executes five original accessors on two receivers, including the `CGRect`
 return, without invoking a coder or drawing a board.
 

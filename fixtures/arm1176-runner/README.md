@@ -20,7 +20,7 @@ The [loader](../../services/darwin-armv6-macho.c) recognizes preferred-address, 
 
 The four Objective-C send entries share one guest method search. `objc_msgSendSuper` starts at the class in `objc_super` and passes the original receiver to the method. For structure results, `objc_msgSend_stret` and `objc_msgSendSuper_stret` preserve the hidden result pointer. Compiled clients check a returned structure containing the original receiver, selector, register argument and stack argument. The super-send clients give the receiver an empty subclass method table so an ordinary send cannot pass in its place.
 
-For unchanged Sudoku, preflight resolves **27 of 108 reference records**: the stubs and slots for `___keymgr_dwarf2_register_sections`, `_atexit`, `_exit`, `_memset`, `_putchar`, `_CGRectContainsPoint`, `_UICurrentContext`, `_CGContextSetFillColor`, `_CGContextFillRect` and the four Objective-C sends, and the `_errno` slot. The first unresolved reference is `_UIApplicationMain` at `0x5db4`, ordinal 3 (`/System/Library/Frameworks/UIKit.framework/UIKit`). This is binding order, not an observed call. No release code executes and none of its 36 external relocations are applied.
+For unchanged Sudoku, preflight resolves **29 of 108 reference records**, including the `_UIApplicationMain` stub and slot. The first unresolved reference is `_CGContextAddLineToPoint` at `0x5de4` in CoreGraphics. This is binding order, not an observed call. No release code executes and none of its 36 external relocations are applied.
 
 Sudoku's `_putchar` stub (`0x5f94`) and lazy slot (`0x60e8`) name libSystem. The [ARM veneer](putchar.S) passes the low byte of its `int` argument on the guest stack to `write(1, p, 1)`. Only that veneer's syscall site and one-byte stdout call are accepted. The translator reads the byte through the checked ARM bus and writes it through Space's linked Darwin libSystem, with the activation's serial authority. Success returns the unsigned byte; failure returns `EOF` and sets ARM `errno`. This is unbuffered stdout, not a general ARM `write` or `FILE` implementation.
 
@@ -69,10 +69,12 @@ instructions, then passes `argc`, `argv` and the principal class in r0–r2
 to a fixture observer, **not** `UIApplicationMain`. QEMU PS/2 keys and motion
 drive an Objective-C method on that principal's instance; `spaceSeatFrame:`
 is a fixture selector, not historical UIKit. The frame is not a `GSEvent`.
-There is no `UIApp` publication, launch notification, general wait/wakeup or
-shutdown service. `_UIApplicationMain` stays unbound. Sudoku's
-`applicationDidFinishLaunching:` sends `initApplication` and its separate
-`applicationWillTerminate` sends `save`; neither is sent by this adapter.
+
+**Foreground UIApplicationMain.** In Apple's [iPhone OS 1.0.2, build 1C28](https://ipsw.me/download/iPhone1,1/1C28), UIKit has the same install name and declared versions as Sudoku (229.0.0, compatibility 1.0.0). Its SHA-256 is `1f94e9c80a0c87a7237c27feb992d3dc2f29a5fb5e4fefa404a54e5725b6de2e`. At `0x323bc0dc..0x323bc114`, `UIApplicationMain` sends `alloc`, sends `_initWithArgc:argv:` with the original arguments, and stores the **initializer's result** in `UIApp`. `_runWithURL:` reaches `runWithURL:` and `performInitializationWithURL:`. The latter checks `respondsToSelector:`, opens a pool and, at `0x323b664c..0x323b6658`, passes the principal receiver and **nil** to `applicationDidFinishLaunching:`. Only the *suspended* branch constructs `UIApplicationDidFinishLaunchingSuspended`; it is not the foreground callback. The registered callback at `0x323baefc` sends `handleEvent:` to `UIApp`.
+
+The [launch fixture](launch-client.c), not Sudoku, contains the unchanged `main` and executes its `bl 0x5db4` through the original UIKit stub. Its initializer returns a replacement instance. It checks the imported `UIApp` cell, nil argument and class, then presents its own key window. The event loop uses the [native WAIT operation](../../protocol/darwin-surface-loan.h); the guest consumes no instructions while idle. Only a delivered frame starts another bounded interpreter turn. The check observes QEMU's halted CPU before each PS/2 input. Foreground keyboard-downs use the borrowed record fields from 1C28 GraphicsServices’ `_GSCreateSyntheticKeyEvent` (`0x3098f630`). An overriding `handleEvent:` receives the real key, with a fresh autorelease pool per turn. Hover without contact generates no finger event. There is no default responder routing, retained CF event, touch delivery, general CF run loop, URL or suspended startup in this profile.
+
+Explicit `terminateWithSuccess` and `terminate` invoke `applicationWillTerminate` on the principal before C `exit(0)` or `exit(1)`, as in UIKit `0x323b71f8..0x323b7318`. The fixture checks the hook and registered `atexit` handler in order. Missing seat and launcher focus loss fail the activation without either callback. Neither focus loss nor bare `_exit` is a system quit request. No Apple framework bytes are packaged or executed.
 
 ### Standalone UIView geometry
 
@@ -88,7 +90,7 @@ The five release modules define four classes and **zero categories**. `ZBCell` a
 
 The [iPhone SDK client](cell-client.c) uses a separate, explicitly protocol-free [fixture](cell-client.S) with the release's `ZBCell` ivar list and five original accessors. It exits 104 after reading `CGRect` at byte 4, checking the integer at 20 and byte at 24 on distinct receivers, and verifying that the byte store preserves adjacent padding. The reader admits only the exact field-labeled 16-byte ARM `CGRect` encoding, `i`, and `c` in addition to object fields. The same client with the original adoption records passes inspection but cannot enter. Neither test invokes a coder.
 
-For an ivar pointing to `int` or `char`, any level of indirection occupies one aligned four-byte slot. Inspection never follows that pointer. In the **unchanged** image, `SudokuController.board` (`^^i`) passes the layout check; after `UIHardware` and `UIWindow`, the first unresolved class reference is `UINavigationBar` (`0x8010`). Ordinary launch resolves **27/108** references and refuses entry at `_UIApplicationMain` (`0x5db4`). Inspection does not bind or run the image.
+For an ivar pointing to `int` or `char`, any level of indirection occupies one aligned four-byte slot. Inspection never follows that pointer. In the **unchanged** image, `SudokuController.board` (`^^i`) passes the layout check; after `UIHardware` and `UIWindow`, the first unresolved class reference is `UINavigationBar` (`0x8010`). Inspection does not bind or run the image.
 
 ### UIHardware before window creation
 

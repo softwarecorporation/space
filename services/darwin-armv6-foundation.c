@@ -37,6 +37,19 @@ static id alloc(id self, const char *cmd) {
 }
 static id identity(id self, const char *cmd) { return self; }
 static id instance_class(id self, const char *cmd) { return (id)self->isa; }
+static signed char responds(id self,const char *cmd,const char *name) {
+    if (!name) return 0;
+    for (const struct cls *c=self->isa;c;c=c->super) {
+        const struct { unsigned next,count; struct method m[]; } *list=c->methods;
+        if (!list) continue;
+        for (unsigned i=0;i<list->count;++i) {
+            const char *a=name,*b=list->m[i].name;
+            while (*a && *a==*b) { ++a; ++b; }
+            if (*a==*b) return 1;
+        }
+    }
+    return 0;
+}
 static id retain(id self, const char *cmd) {
     unsigned *refs=&S->slot[index_of(self)].refs;
     if (*refs==UINT32_MAX) __builtin_trap();
@@ -83,7 +96,8 @@ static id drain(id self, const char *cmd) {
 static id invalid(id self, const char *cmd) { __builtin_trap(); }
 
 LIST(class_methods,2,METHOD("class","#",identity),METHOD("alloc","@",alloc));
-LIST(object_methods,6,METHOD("init","@",identity),METHOD("class","#",instance_class),
+LIST(object_methods,7,METHOD("init","@",identity),METHOD("class","#",instance_class),
+     {"respondsToSelector:","c12@0:4:8",(imp)responds},
      METHOD("retain","@",retain),METHOD("release","v",release),METHOD("dealloc","v",foundation_dealloc),
      METHOD("autorelease","@",autorelease));
 LIST(pool_methods,5,METHOD("init","@",push),METHOD("drain","v",drain),METHOD("release","v",drain),

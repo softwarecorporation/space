@@ -9,6 +9,11 @@ segment __PAGEZERO,0,0,4096,0,0,0,0
 segment __TEXT,3,0x1000,0x5000,0,0x5000,7,5
 section __text,__TEXT,0x2400,text_end-entry,0x1400,0x80000400
 section __cstring,__TEXT,0x5500,strings_end-names,0x4500,2
+#ifdef LAUNCH_CLIENT
+section __picsymbolstub4,__TEXT,0x5db4,32,0x4db4,8,0,16
+segment __DATA,1,0x6000,4096,0x5000,4096,7,3
+section __nl_symbol_ptr,__DATA,0x6070,32,0x5070,6,2
+#else
 section __picsymbolstub4,__TEXT,0x5dc4,16,0x4dc4,8,0,16
 #ifdef SEAT_CLIENT
 segment __DATA,1,0x6000,4096,0x5000,4096,7,3
@@ -17,6 +22,7 @@ section __nl_symbol_ptr,__DATA,0x6074,16,0x5074,6,1
 segment __DATA,2,0x6000,4096,0x5000,4096,7,3
 section __la_symbol_ptr,__DATA,0x6074,4,0x5074,7,1
 section __nl_symbol_ptr,__DATA,0x6078,4,0x5078,6,2
+#endif
 #endif
 segment __OBJC,(7+local_methods),0x8000,4096,0x6000,4096,7,3
 .macro obsec name, begin, end, typ=0
@@ -68,13 +74,19 @@ library /System/Library/Frameworks/Foundation.framework/Foundation,610<<16,300<<
 #else
 .set foundation_cmd,0
 #endif
-#ifdef SEAT_CLIENT
+#ifdef LAUNCH_CLIENT
+.set imports,8
+.set extra_stub,1
+#elif defined(SEAT_CLIENT)
 .set imports,4
 #else
 .set imports,2
 #endif
+#ifndef LAUNCH_CLIENT
+.set extra_stub,0
+#endif
 .long 2,24,symbols-image,imports,strings-image,end-strings
-.long 11,80,0,0,0,0,0,imports,0,0,0,0,0,0,indirect-image,imports+1,0,0,0,0
+.long 11,80,0,0,0,0,0,imports,0,0,0,0,0,0,indirect-image,imports+1+extra_stub,0,0,0,0
 .long 5,84,1,17
 .zero 60
 .long 0x2400,0
@@ -86,7 +98,12 @@ entry:
     ldr r0,[sp]
     add r1,sp,#4
 #endif
+#ifdef LAUNCH_CLIENT
+    bl prefix
+    b done
+#else
     b prefix
+#endif
 .org 0x1534
 prefix: .incbin "pool-prefix.bin"
 #else
@@ -102,7 +119,11 @@ callsite:
 #ifdef UIKIT_CLIENT
     .incbin "argv-restore.bin" // through 0x25a3. Observer, not UIApplicationMain, receives r0..r2.
 #endif
+#ifdef LAUNCH_CLIENT
+    .incbin "launch-call-return.bin"
+#else
     b observe
+#endif
 #ifdef FOUNDATION_CLIENT
 .org 0x15c8
 .incbin "pool-literals.bin"
@@ -169,8 +190,17 @@ probename: .asciz "SaveProbe"
 #ifdef SEAT_CLIENT
 windowname: .asciz "UIWindow"
 hardwarename: .asciz "UIHardware"
+#ifdef LAUNCH_CLIENT
+launchname: .asciz "applicationDidFinishLaunching:"
+eventname: .asciz "handleEvent:"
+argsname: .asciz "_initWithArgc:argv:"
+argstype: .asciz "@16@0:4i8^^c12"
+launchtype: .asciz "v12@0:4@8"
+eventtype: .asciz "c12@0:4^v8"
+#else
 eventname: .asciz "spaceSeatFrame:"
 eventtype: .asciz "i12@0:4^v8"
+#endif
 #endif
 terminatename: .asciz "applicationWillTerminate"
 savename: .asciz "save"
@@ -189,6 +219,10 @@ empty: .byte 0
 .incbin "ivar-strings.bin"
 #endif
 strings_end:
+#ifdef LAUNCH_CLIENT
+.org 0x4db4
+.incbin "launch-stub.bin"
+#endif
 .org 0x4dc4
 .incbin "stub.bin"
 .org 0x5074
@@ -248,6 +282,17 @@ str probename
 .long 0,2,48,0,0,0,0,0,0
 methods: .long 0,(probe_methods-methods-8)/12
 #ifdef SEAT_CLIENT
+#ifdef LAUNCH_CLIENT
+str launchname
+str launchtype
+.long LAUNCH_IMP
+str argsname
+str argstype
+.long ARGS_IMP
+str terminatename
+str voidtype
+.long TERM_IMP
+#endif
 str eventname
 str eventtype
 .long SEAT_IMP
@@ -312,9 +357,15 @@ symbols: .long sendname-strings,0x01010001,0
 #ifdef SEAT_CLIENT
 .long stretname-strings,0x01000001,0, putname-strings,0x02000001,0
 #endif
+#ifdef LAUNCH_CLIENT
+.long mainname-strings,0x03000001,0, globalname-strings,0x03000001,0
+.long supername-strings,0x01000001,0, atname-strings,0x02000001,0
+indirect: .long 4,0,4,0,1,2,3,5,6,7
+#else
 indirect: .long 0,0,1
 #ifdef SEAT_CLIENT
 .long 2,3
+#endif
 #endif
 strings: .byte 0
 sendname: .asciz "_objc_msgSend"
@@ -322,5 +373,11 @@ exitname: .asciz "__exit"
 #ifdef SEAT_CLIENT
 stretname: .asciz "_objc_msgSend_stret"
 putname: .asciz "_putchar"
+#endif
+#ifdef LAUNCH_CLIENT
+mainname: .asciz "_UIApplicationMain"
+globalname: .asciz "_UIApp"
+supername: .asciz "_objc_msgSendSuper"
+atname: .asciz "_atexit"
 #endif
 end:

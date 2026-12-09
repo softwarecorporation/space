@@ -10,8 +10,88 @@ static signed char ignores(struct application *app,const char *sel) { return !!(
 static void set_ignores(struct application *app,const char *sel,signed char value) {
     app->flags=(app->flags & ~interaction) | (value ? 1u<<interaction_shift : 0);
 }
+extern struct { id app,key; } ui_state; /* exported UIApp cell is the first word */
+extern id objc_msgSend(id,const char *,...);
+extern const struct cls foundation_pool, uikit_application;
+extern void term_exit(int) __attribute__((noreturn));
+extern int uikit_window_seat(id,unsigned,void *);
+__attribute__((naked)) int uikit_wait(id window,unsigned ticket,void *frame) {
+    __asm__("svc #0x80\n bx lr");
+}
+static int equal(const char *a,const char *b) {
+    while (*a && *a==*b) { ++a; ++b; }
+    return *a==*b;
+}
+static id init_args(id self,const char *sel,int argc,char **argv) {
+    return objc_msgSend(self,"init");
+}
+static id open_pool(void) {
+    id pool=objc_msgSend(objc_msgSend((id)&foundation_pool,"alloc"),"init");
+    if (!pool) __builtin_trap();
+    return pool;
+}
+static void initialize(id self,const char *sel,id url) {
+    if (url) __builtin_trap();
+    const char *hook="applicationDidFinishLaunching:";
+    if (objc_msgSend(self,"respondsToSelector:",hook)) {
+        id pool=open_pool();
+        objc_msgSend(self,hook,(id)0);
+        objc_msgSend(pool,"release");
+    }
+}
+/* 1C28 _GSCreateSyntheticKeyEvent: the record follows an 8-byte CF prefix.
+ * Borrowed by handleEvent: only; no CF object or retain API is advertised. */
+struct key_event { unsigned prefix[2],type,fields[10],size; unsigned short key,character,unmodified,charset,repeat; };
+_Static_assert(__builtin_offsetof(struct key_event,key)==0x38,"GSEvent keyCode");
+static void run_url(id self,const char *sel,id url) {
+    if (self!=ui_state.app || url) __builtin_trap();
+    objc_msgSend(self,"performInitializationWithURL:",url);
+    id window=ui_state.key;
+    int ticket=uikit_wait(window,0,0);
+    if (ticket<=0) __builtin_trap();
+    for (;;) {
+        unsigned long long f[4];
+        if (uikit_wait(window,ticket,f)!=1) __builtin_trap();
+        if (f[1]<=2) continue; /* no contact: cursor enter, leave or hover */
+        if (f[1]!=4 || f[3]>>32!=1 || (unsigned)f[3]>127) __builtin_trap();
+        unsigned short k=f[3];
+        struct key_event key;
+        __builtin_memset_inline(&key,0,sizeof key);
+        key.type=10; key.size=10; key.key=key.character=key.unmodified=k;
+        id pool=open_pool();
+        objc_msgSend(self,"handleEvent:",&key);
+        objc_msgSend(pool,"release");
+    }
+}
+static void run_foreground(id self,const char *sel,id url) { objc_msgSend(self,"runWithURL:",url); }
+static void run(id self,const char *sel) { objc_msgSend(self,"_runWithURL:",(id)0); }
+static void terminate_status(struct application *self,const char *sel,int status) {
+    if ((id)self!=ui_state.app || (self->flags & (1u<<27))) __builtin_trap();
+    self->flags|=1u<<27;
+    objc_msgSend((id)self,"applicationWillTerminate");
+    term_exit(status);
+}
+static void terminate(id self,const char *sel) { objc_msgSend(self,"_terminateWithStatus:",1); }
+static void success(id self,const char *sel) { objc_msgSend(self,"_terminateWithStatus:",0); }
+static void will_terminate(id self,const char *sel) { }
+int uikit_main(int argc,char **argv,const struct cls *principal) {
+    if (ui_state.app || argc<1 || argc>32 || !argv || argv[argc]) __builtin_trap();
+    for (int i=0;i<argc;++i) if (!argv[i] || equal(argv[i],"--launchURL") || equal(argv[i],"--suspended")) __builtin_trap();
+    const struct cls *c=principal;
+    while (c && c!=&uikit_application) c=c->super;
+    if (!c) __builtin_trap();
+    id app=objc_msgSend(objc_msgSend((id)principal,"alloc"),"_initWithArgc:argv:",argc,argv);
+    if (!app) __builtin_trap();
+    ui_state.app=app;
+    objc_msgSend(app,"_runWithURL:",(id)0);
+    return 0;
+}
 LIST(responder_methods,1,METHOD("nextResponder","@",next));
-LIST(application_methods,3,METHOD("orientation","i",orientation),METHOD("ignoresInteractionEvents","c",ignores),
+LIST(application_methods,12,METHOD("run","v",run),{"_initWithArgc:argv:","@16@0:4i8^^c12",(imp)init_args},
+     {"_runWithURL:","v12@0:4@8",(imp)run_foreground},{"runWithURL:","v12@0:4@8",(imp)run_url},
+     {"performInitializationWithURL:","v12@0:4@8",(imp)initialize},METHOD("terminate","v",terminate),
+     METHOD("terminateWithSuccess","v",success),{"_terminateWithStatus:","v12@0:4i8",(imp)terminate_status},
+     METHOD("applicationWillTerminate","v",will_terminate),METHOD("orientation","i",orientation),METHOD("ignoresInteractionEvents","c",ignores),
      {"setIgnoresInteractionEvents:","v12@0:4c8",(imp)set_ignores});
 static const struct cls responder_meta={&foundation_meta,&foundation_meta,"UIResponder",0,0x4002,48};
 const struct cls uikit_responder={&responder_meta,&foundation_object,"UIResponder",0,0x4001,sizeof(id),0,&responder_methods};
@@ -78,13 +158,14 @@ static void front(id self,const char *cmd,id sender) {
     struct rect r=frame(self,cmd);
     uikit_window_action(self,0,&r);
 }
-static void key(id self,const char *cmd,id sender) { uikit_window_action(self,1,0); }
+static void key(id self,const char *cmd,id sender) { uikit_window_action(self,1,0); ui_state.key=self; }
 static void hidden(id self,const char *cmd,signed char value) {
-    if (value) uikit_window_action(self,2,0); else front(self,cmd,0);
+    if (value) { uikit_window_action(self,2,0); if (ui_state.key==self) ui_state.key=0; } else front(self,cmd,0);
 }
 extern id foundation_dealloc(id,const char *);
 static id window_dealloc(id self,const char *cmd) {
     uikit_window_action(self,3,0);
+    if (ui_state.key==self) ui_state.key=0;
     return foundation_dealloc(self,cmd);
 }
 LIST(window_methods,5,{"initWithContentRect:","@24@0:4" RECT "8",(imp)init_frame},

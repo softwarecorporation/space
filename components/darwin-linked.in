@@ -764,6 +764,16 @@ fn darwin-app-trap(frame: Int) -> Int {
   if number >= 0x3000110 && number <= 0x3000112 {
     rc = darwin-surface-call(number, a)
   }
+  if number == 0x3000116 {
+    rc = -13
+    if darwin-work-generation != 0 { rc = darwin-surface-call(0x3000111, a) }
+    while rc == 0 {
+      // PS/2 is polled on this boot profile. IRQ0 wakes the stopped CPU;
+      // retry the full authority/focus check before touching either queue.
+      sti(); hlt(); cli()
+      rc = darwin-surface-call(0x3000111, a)
+    }
+  }
   if number == 0x3000114 { rc = darwin-output-query(a, b) }
   if number == 0x3000115 { rc = darwin-window-call(a, b) }
   if number == 0x3000113 {
