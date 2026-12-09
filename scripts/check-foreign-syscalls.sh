@@ -1292,6 +1292,34 @@ for mode in atlas cover; do
 done
 echo 'PASS: main-bundle lookups preserve distinct selected resource paths and bytes; omitted names and wrong extensions return nil'
 
+for variant in original alternate truncated duplicate invalid-text missing recycle; do
+  mode=$variant; selection=(--bundle-resource Settings.plist)
+  flag=true; first=north; last=east; close='</dict></plist>'
+  case $variant in
+    alternate) flag=false; first=south; last=west;;
+    truncated) mode=invalid; close='</dict>';;
+    duplicate) mode=invalid; close='<key>rows</key><array/></dict></plist>';;
+    invalid-text) mode=invalid; last='a]]>b';;
+    missing) selection=();;
+  esac
+  {
+    echo '<plist version="1.0"><dict>'
+    if [[ $variant == recycle ]]; then
+      printf '<key>key%s</key><array/>\n' {1..6}
+      printf '<key>key%s</key><string>last</string>\n' {7..12}
+    else
+      printf '%s\n' "<key>enabled</key><$flag/>" '<key>empty</key><array/>' \
+        "<key>rows</key><array><string>$first</string><string>$last</string></array>"
+    fi
+    echo "$close"
+  } > "$bundle/Contents/Resources/Settings.plist"
+  cmd="darwinrun alias plist $mode"
+  run_linked "plist-dictionary-$variant" "$bundle" "$cmd\n$cmd\n" \
+    "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "${selection[@]}"
+  ok=("space> $cmd" 'resource dictionary: PASS' 'darwin: process exit 0')
+  sed -n '/^space> darwinrun alias plist /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${ok[@]}" "${ok[@]}" 'space> halt')
+done
+
 cp "$SPACE_DIR/fixtures/darwin-input-stream/input-stream.macho" "$bundle/Contents/MacOS/Reader"
 for mode in atlas cover; do
   selected=Atlas.bin; other=cover
@@ -2207,6 +2235,14 @@ sed -n '/^space> darwinrun defaults$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
   'space> darwinrun defaults' 'NSUserDefaults: PASS' 'darwin: process exit 0' \
   'space> darwinrun defaults' 'NSUserDefaults: PASS' 'darwin: process exit 0' 'space> halt')
 echo 'PASS: NSUserDefaults shares current-application CFPreferences values and starts empty on relaunch'
+
+run_linked defaults-registered "$SPACE_DIR/fixtures/darwin-user-defaults/registered.macho" \
+  'darwinrun defaults --space\ndarwinrun defaults --space-full\ndarwinrun defaults --space-invalid\ndarwinrun defaults --space\n' \
+  "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+registered_ok=('space> darwinrun defaults --space' 'NSUserDefaults: registration merged, app domains isolated, CF copy survived pool and replacement' 'darwin: process exit 0')
+sed -n '/^space> darwinrun defaults --space$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${registered_ok[@]}" 'space> darwinrun defaults --space-full' 'NSUserDefaults: full store replaced existing key; now adding new key' 'darwin: process exit 127' \
+  'space> darwinrun defaults --space-invalid' 'NSUserDefaults: refusing non-property-list value' 'darwin: process exit 127' "${registered_ok[@]}" 'space> halt')
 
 run_linked defaults-return "$SPACE_DIR/fixtures/darwin-user-defaults/return-lifetime.macho" \
   'darwinrun defaults --space\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"

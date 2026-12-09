@@ -1687,8 +1687,11 @@ no argument. macOS delivers both, including when they observe the same post.
 With the `HEP1` pool, Spectacle's own
 delegate registers `enableStatusItem` and its workspace observers. It then
 finds `Defaults.plist` and sends `initWithContentsOfFile:` to an allocated
-NSDictionary at `0x1000139f3`. That send does not return. This run did not
-reach `registerDefaults:` or draw the accessibility dialog.
+NSDictionary at `0x1000139f3`. The signed app receives the dictionary at
+`0x1000139f6` and returns from `registerDefaults:` at `0x100013a09`,
+including registration of the plist's empty array. It next asks NSWorkspace
+for `frontmostApplication` at `0x1000040a4`; this run exits 127 there before
+drawing the accessibility dialog.
 
 The delayed-selector slice accepts zero delay on the main context and a
 compiled app or framework selector. The guest main FIFO owns a copied block
@@ -1724,6 +1727,19 @@ It compares the key's bytes and length. An absent or duplicate queried key
 returns nil, as does an unsupported value. The returned value follows the
 guest's existing deferred-return ownership rules. There is no localized
 override, binary plist parser, or fallback from a framework to the main bundle.
+
+`-[NSDictionary initWithContentsOfFile:]` opens the caller's guest path through
+libSystem and uses the same 4096-byte XML reader. It accepts at most 16 unique
+keys (up to 1023 ASCII bytes each) and the value types above, including
+`<array/>`. The dictionary copies keys and retains values. Empty arrays reuse
+the immutable empty NSArray; nonempty arrays own their strings. Missing,
+malformed or unsupported input returns nil. The [resource-path SDK gate](../fixtures/darwin-resource-path/)
+changes the contents at one path, registers the decoded defaults, releases the
+dictionary, and reads the values back. Neither reading nor registration grants
+access to unselected files. The [defaults gate](../fixtures/darwin-user-defaults/)
+checks that explicit application values override registered values and that
+removing an explicit value exposes the registered value again. Registration
+lasts for one activation.
 
 [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
 is a dynamically linked ARMv6 executable. With the packaged ARM1176 translator,

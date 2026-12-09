@@ -20,8 +20,10 @@ static int identifier_field(void *ctx, struct text_span key, enum manifest_type 
 
 static uint8_t *data_alloc(size_t length);
 
-/* Read only the exact VFS path for the selected image, never its host files. */
 enum { manifest_buffer_size = 4097 };
+static unsigned read_plist(const char *path, unsigned char bytes[manifest_buffer_size]);
+
+/* Read only the exact VFS path for the selected image, never its host files. */
 static unsigned read_manifest(const char *exe, int main, unsigned char bytes[manifest_buffer_size])
 {
     if (!(*(const uint32_t *)0x4ffffff8 & 1) || *exe!='/') return 0;
@@ -38,6 +40,11 @@ static unsigned read_manifest(const char *exe, int main, unsigned char bytes[man
     char path[1024];
     for (unsigned i=0; i<slash; ++i) path[i]=exe[i];
     do { if (slash==sizeof path) return 0; path[slash++]=*suffix; } while (*suffix++);
+    return read_plist(path,bytes);
+}
+
+static unsigned read_plist(const char *path, unsigned char bytes[manifest_buffer_size])
+{
     int (*open_file)(const char *, int)=libsystem_lookup("_open",sizeof "_open");
     intptr_t (*read_file)(int,void *,size_t)=libsystem_lookup("_read",sizeof "_read");
     int (*close_file)(int)=libsystem_lookup("_close",sizeof "_close");
@@ -332,6 +339,7 @@ uint16_t literal_unit(const struct literal *s, const void *sel, size_t i)
 
 /* These are addresses in the same provider page, not imported GOT slots. */
 extern const char literal_class[] __attribute__((visibility("hidden"))),
+                  empty_array[] __attribute__((visibility("hidden"))),
                   bool_true[] __attribute__((visibility("hidden"))),
                   bool_false[] __attribute__((visibility("hidden")));
 extern const void *retain(const void *value);
@@ -371,7 +379,7 @@ static const void *(*const objc_send)(const void *, const char *, ...) = (void *
 #define FOUNDATION(name) provider_lookup((const char *)0x50002000, name, sizeof(name))
 enum { foundation_and_objc = (1u << 2) | (1u << 3) };
 
-/* The supported Foundation classes all have 40-byte instances. Inspect the
+/* The supported Foundation classes all have at least 40-byte instances. Inspect the
  * isa only within libobjc's allocated arena, not through arbitrary CF refs. */
 static unsigned long foundation_type(const void *obj)
 {
@@ -385,7 +393,23 @@ static unsigned long foundation_type(const void *obj)
     if (isa == FOUNDATION("_OBJC_CLASS_$_NSError")) return error_type();
     if (isa == FOUNDATION("_OBJC_CLASS_$_NSDictionary") ||
         isa == FOUNDATION("_OBJC_CLASS_$_NSMutableDictionary")) return dictionary_type();
+    /* The owned immutable NSArray subclass is private. Recognize its public
+     * superclass only in the selected Foundation image's read-only class data. */
+    uintptr_t off_cls = (uintptr_t)isa - 0x500e0000;
+    unsigned size = *(const uint32_t *)0x50002ff8;
+    if (size >= 4096 + 40 && size <= 65536 && off_cls <= size - 4096 - 40 && !(off_cls & 7) &&
+        ((const void *const *)isa)[1] && ((const void *const *)isa)[1] == FOUNDATION("_OBJC_CLASS_$_NSArray")) return array_tag;
     return 0;
+}
+
+long foundation_array_count(const void *obj)
+{
+    return foundation_type(obj) == array_tag ? (long)objc_send(obj, "count") : 0;
+}
+
+const void *foundation_array_at(const void *obj, unsigned long i)
+{
+    return i < (unsigned long)foundation_array_count(obj) ? objc_send(obj, "objectAtIndex:", i) : NULL;
 }
 
 unsigned long type_non_slot(const void *obj)
@@ -702,9 +726,8 @@ static int simple_http_url(const uint8_t *p, size_t n)
 
 extern const char url_class[] __attribute__((visibility("hidden")));
 
-static const uint8_t *url_source(const void *cls, const void *source, size_t *length)
+static const uint8_t *string_bytes(const void *source, size_t *length)
 {
-    if (cls != url_class) literal_unsupported();
     if (!source || !(*(const uint32_t *)0x4ffffff8 & (1 << 3)) ||
         !(*(const uint32_t *)0x50003ffc & 256)) return NULL;
     uintptr_t (*send)(const void *, const char *, ...) =
@@ -754,7 +777,8 @@ struct objc_url *http_url_create(const void *cls, const void *cmd, const void *s
 {
     (void)cmd;
     size_t n;
-    const uint8_t *bytes = url_source(cls, source, &n);
+    if (cls != url_class) literal_unsupported();
+    const uint8_t *bytes = string_bytes(source, &n);
     return bytes && simple_http_url(bytes, n) ? make_url(bytes, n, NULL, 0) : NULL;
 }
 
@@ -763,7 +787,8 @@ struct objc_url *http_url_create(const void *cls, const void *cmd, const void *s
 static struct objc_url *file_url(const void *cls, const void *source, int directory)
 {
     size_t n;
-    const uint8_t *path = url_source(cls, source, &n);
+    if (cls != url_class) literal_unsupported();
+    const uint8_t *path = string_bytes(source, &n);
     if (!path || path[0] != '/') literal_unsupported(); /* no working-directory URL */
     if (directory < 0) directory = path[n-1] == '/' || bundle_access(path, 1) == 0;
     if (!directory) while (n > 1 && path[n-1] == '/') --n;
@@ -997,8 +1022,9 @@ double date_interval(const struct inline_date *self, const void *sel, const stru
 static int same_string(const struct literal *a, const struct literal *b)
 {
     if (a == b) return 1;
-    if (a->units != b->units) return 0;
-    for (size_t i = 0; i < a->units; ++i)
+    size_t n = literal_length(a, NULL);
+    if (n != literal_length(b, NULL)) return 0;
+    for (size_t i = 0; i < n; ++i)
         if (literal_unit(a, NULL, i) != literal_unit(b, NULL, i)) return 0;
     return 1;
 }
@@ -1021,9 +1047,10 @@ uint8_t url_copy_property(const struct slot *url, const struct literal *key,
     return 1; /* Immortal CFBooleans already satisfy the Copy ownership rule. */
 }
 
-/* A pending preference lives only in this activation. Its key and app are
- * compiler literals (image lifetime); its value has a separate owned retain. */
+/* Both domains are activation-local. Explicit entries own their key, app and
+ * value. Registration is a separate last-write-per-key fallback for current app. */
 enum { pref_tag = 0x50524631 }; /* internal slot, not a CFTypeID */
+enum { registration_tag = 0x52454731 };
 enum { listener_tag = 0x50434831 };
 extern const struct literal current_app_string __attribute__((visibility("hidden")));
 
@@ -1048,21 +1075,43 @@ void prefs_listen(preference_changed *listener)
     unlock_slots();
 }
 
+static int preference_string(const struct literal *s)
+{
+    return s && (s->isa == literal_class || s->isa == owned_class);
+}
+
 static void validate_preference(const struct literal *key, const struct literal *app)
 {
-    if (!key || key->isa != literal_class || !app || app->isa != literal_class) literal_unsupported();
-    wide(key);
-    wide(app);
+    if (!preference_string(key) || !preference_string(app)) literal_unsupported();
+    literal_length(key, NULL);
+    literal_length(app, NULL);
+}
+
+static void own_string(const struct literal *s)
+{
+    if (s->isa == owned_class && !retain_slot((void *)((uintptr_t)s - offsetof(struct slot, string)))) literal_unsupported();
 }
 
 static struct slot *preference_locked(const struct literal *key, const struct literal *app)
 {
     for (unsigned i = 0; i < 64; ++i) {
         struct slot *s = (struct slot *)(uintptr_t)slot_base + i;
-        if (live_slot(s, pref_tag) && same_string(s->pref.key, key) && same_string(s->pref.app, app))
+        if (live_slot(s, app ? pref_tag : registration_tag) && same_string(s->pref.key, key) &&
+            (!app || same_string(s->pref.app, app)))
             return s;
     }
     return NULL;
+}
+
+/* Pin the binding, not an Objective-C object, under the CF pool lock. The
+ * binding keeps the value alive while a reader runs its retain IMP unlocked. */
+static void drop_registration(struct slot *s)
+{
+    if (retire_slot(s)) {
+        release(s->pref.key);
+        release(s->pref.value);
+        recycle_slot(s);
+    }
 }
 
 const void *prefs_copy(const struct literal *key, const struct literal *app)
@@ -1070,6 +1119,14 @@ const void *prefs_copy(const struct literal *key, const struct literal *app)
     validate_preference(key, app);
     lock_slots();
     struct slot *s = preference_locked(key, app);
+    if (!s && same_string(app, &current_app_string) && (s = preference_locked(key, NULL))) {
+        if (!retain_slot(s)) { unlock_slots(); literal_unsupported(); }
+        unlock_slots();
+        const void *copy = retain(s->pref.value);
+        drop_registration(s);
+        if (!copy) literal_unsupported();
+        return copy;
+    }
     const void *copy = s ? s->pref.value : NULL;
     /* The store accepts booleans and immutable or slot-backed CFData. */
     int ok = !copy || immortal_type(copy) ||
@@ -1088,14 +1145,17 @@ void prefs_set(const struct literal *key, const void *value, const struct litera
     lock_slots();
     struct slot *s = preference_locked(key, app);
     const void *old = NULL;
+    struct preference removed = {0};
     struct slot *listener = same_string(app,&current_app_string) ? listener_locked() : NULL;
     preference_changed *changed = listener ? listener->listener : NULL;
     if (changed && worker) { unlock_slots(); literal_unsupported(); }
     if (s) {
         old = s->pref.value;
         s->pref.value = value;
-        if (!value) recycle_slot(s);
+        if (!value) { removed = s->pref; recycle_slot(s); }
     } else if (value && (s = reserve_slot_locked())) {
+        own_string(key);
+        own_string(app);
         s->pref = (struct preference){key, app, value};
         publish_slot(s, pref_tag);
     }
@@ -1103,6 +1163,7 @@ void prefs_set(const struct literal *key, const void *value, const struct litera
     if (value && !s) { release(value); literal_unsupported(); }
     if (old) release(old);
     if (changed && old!=value) changed(key); /* The callback may read or mutate the store. */
+    if (removed.key) { release(removed.key); release(removed.app); }
 }
 
 /* Both APIs address the same activation-local application domain. The store
@@ -1128,11 +1189,17 @@ struct selected_field {
     int found;
 };
 
+static int same_span(struct text_span a, struct text_span b)
+{
+    if (a.n != b.n) return 0;
+    for (unsigned i=0; i<a.n; ++i) if (a.p[i]!=b.p[i]) return 0;
+    return 1;
+}
+
 static int select_field(void *ctx, struct text_span key, enum manifest_type type, struct text_span v)
 {
     struct selected_field *f = ctx;
-    if (key.n != f->key.n) return 1;
-    for (unsigned i=0; i<key.n; ++i) if (key.p[i]!=f->key.p[i]) return 1;
+    if (!same_span(key,f->key)) return 1;
     if (f->found) return 0;
     f->found=1; f->type=type; f->value=v;
     return 1;
@@ -1155,10 +1222,57 @@ static const void *field_object(struct selected_field f)
             !(items[count]=ascii_text(item.p,item.n))) goto done;
         ++count;
     }
-    if (!f.value.n) array=objc_send(FOUNDATION("_OBJC_CLASS_$_NSArray"),"arrayWithObjects:count:",items,(size_t)count);
+    /* A frozen empty NSArray needs no 32-element allocation in the arena. */
+    if (!f.value.n) array=count ? objc_send(FOUNDATION("_OBJC_CLASS_$_NSArray"),"arrayWithObjects:count:",items,(size_t)count) : empty_array;
 done:
     while (count) release(items[--count]);
     return array;
+}
+
+/* Validate the complete document before allocating guest objects. The bound
+ * also fits Foundation's mutable dictionary (which inherits this method). */
+enum { plist_pairs = 16 };
+struct plist_fields { unsigned n; struct selected_field fields[plist_pairs]; };
+
+static int collect_field(void *ctx, struct text_span key, enum manifest_type type, struct text_span value)
+{
+    struct plist_fields *p = ctx;
+    if (p->n == plist_pairs || key.n > max_url_bytes) return 0;
+    for (unsigned i=0; i<p->n; ++i) if (same_span(key,p->fields[i].key)) return 0;
+    p->fields[p->n++] = (struct selected_field){.key=key, .type=type, .value=value};
+    return 1;
+}
+
+const void *plist_dictionary_init(const void *self, const void *cmd, const void *file)
+{
+    (void)cmd;
+    size_t length;
+    const uint8_t *path=string_bytes(file,&length);
+    unsigned char bytes[manifest_buffer_size];
+    struct plist_fields p;
+    p.n=0;
+    if (!path || !(*(const uint32_t *)0x4ffffff8 & 1)) goto fail;
+    for (size_t i=0; i<length; ++i) if (!path[i]) goto fail;
+    unsigned size=read_plist((const char *)path,bytes);
+    if (!manifest_fields((struct text_span){bytes,size},collect_field,&p)) goto fail;
+
+    const void *keys[plist_pairs], *values[plist_pairs], *result=NULL;
+    unsigned count=0;
+    for (; count<p.n; ++count) {
+        struct selected_field *f=&p.fields[count];
+        if (!(keys[count]=ascii_text(f->key.p,f->key.n))) break;
+        if (!(values[count]=field_object(*f))) { release(keys[count]); break; }
+    }
+    if (count==p.n) result=objc_send(self,"initWithObjects:forKeys:count:",values,keys,(size_t)count);
+    else objc_send(self,"release");
+    while (count) {
+        objc_send(values[--count],"release");
+        release(keys[count]);
+    }
+    return result;
+fail:
+    objc_send(self,"release");
+    return NULL;
 }
 
 const void *manifest_lookup(const char *exe, int main, const void *key)
@@ -1208,12 +1322,112 @@ void defaults_remove(const void *self, const void *sel, const struct literal *ke
     defaults_set(self, sel, NULL, key);
 }
 
+/* FND3's concrete immutable NSDictionary has this read-only prefix. Its
+ * public subset lacks key enumeration. Never inspect mutable pair storage:
+ * copyWithZone: snapshots that under Foundation's collection guard. */
+struct registration_pair { const struct literal *key; const void *value; };
+struct registration_dict { const void *isa; size_t count; const struct registration_pair *pairs; };
+enum { registration_limit = 64 };
+
+static int registration_dict_valid(const struct registration_dict *d)
+{
+    if (foundation_type(d) != dictionary_type() || d->isa != FOUNDATION("_OBJC_CLASS_$_NSDictionary") ||
+        d->count > registration_limit || *(const uint32_t *)0x50002ffc != UINT32_C(0x33444e46)) return 0;
+    if (!d->count) return 1;
+    uintptr_t off = (uintptr_t)d->pairs - 0x60010100;
+    size_t span = off < max_data_bytes ? max_data_bytes - off : libsystem_heap2_span(d->pairs);
+    return !((uintptr_t)d->pairs & 15) && d->count <= span / sizeof *d->pairs;
+}
+
+/* Immutable collections already own their children. Only accept a bounded
+ * tree of immutable plist objects: retaining an arbitrary NSObject or a
+ * mutable child would not be a property-list snapshot. */
+static int registration_plist(const void *v, unsigned depth, unsigned *budget)
+{
+    if (!v || !*budget || depth > 8) return 0;
+    --*budget;
+    if (preference_string(v) || v == bool_true || v == bool_false || v == empty_array) return 1;
+    unsigned long t = type_id(v);
+    if (t == number_tag || t == date_tag) return 1;
+    if (t == data_tag) return ((const struct inline_data *)v)->isa == data_class;
+    if (t == array_tag && foundation_type(v) == array_tag) {
+        size_t n = (size_t)objc_send(v, "count");
+        if (n > 32) return 0;
+        for (size_t i = 0; i < n; ++i)
+            if (!registration_plist(objc_send(v, "objectAtIndex:", i), depth + 1, budget)) return 0;
+        return 1;
+    }
+    if (t == dictionary_type() && registration_dict_valid(v)) {
+        const struct registration_dict *d = v;
+        for (size_t i = 0; i < d->count; ++i)
+            if (!preference_string(d->pairs[i].key) || !registration_plist(d->pairs[i].value, depth + 1, budget)) return 0;
+        return 1;
+    }
+    return 0;
+}
+
+void defaults_register(const void *self, const void *sel, const void *dict)
+{
+    (void)self; (void)sel;
+    if (foundation_type(dict) != dictionary_type()) literal_unsupported();
+    const struct registration_dict *d = objc_send(dict, "copyWithZone:", NULL);
+    if (!registration_dict_valid(d)) literal_unsupported();
+    size_t n = d->count;
+    unsigned budget = 256;
+    struct change { struct registration_pair next, old; struct slot *target, *pinned; } changes[registration_limit];
+    for (size_t i = 0; i < n; ++i) {
+        struct registration_pair pair = d->pairs[i];
+        validate_preference(pair.key, &current_app_string);
+        for (size_t j = 0; j < i; ++j) if (same_string(pair.key, changes[j].next.key)) literal_unsupported();
+        if (!registration_plist(pair.value, 0, &budget)) literal_unsupported();
+        const struct literal *str = pair.value;
+        const void *value;
+        if (str->isa == literal_class) {
+            /* Scalar CF Copy results need a CF-owned +1, not a borrowed
+             * untracked application literal. The owned string ABI is ASCII. */
+            if (wide(str) || str->units > max_url_bytes) literal_unsupported();
+            value = ascii_text(str->data, str->units);
+        } else value = retain(pair.value);
+        if (!value) literal_unsupported();
+        own_string(pair.key);
+        changes[i] = (struct change){.next = {pair.key, value}};
+    }
+    objc_send(d, "release");
+    lock_slots();
+    for (size_t i = 0; i < n; ++i) {
+        struct change *c = &changes[i];
+        struct slot *s = preference_locked(c->next.key, NULL);
+        if (s && __atomic_load_n(&s->refs, __ATOMIC_ACQUIRE) == 1) {
+            c->target = s;
+            c->old = (struct registration_pair){s->pref.key, s->pref.value};
+        } else {
+            c->pinned = s;
+            if (!(c->target = reserve_slot_locked())) {
+                while (i) { struct change *saved = &changes[--i]; if (!saved->old.key) recycle_slot(saved->target); }
+                unlock_slots(); literal_unsupported();
+            }
+        }
+    }
+    for (size_t i = 0; i < n; ++i) {
+        struct change *c = &changes[i];
+        if (c->pinned) c->pinned->tag = registration_tag + 1; /* invisible until the last reader drops it */
+        c->target->pref = (struct preference){c->next.key, NULL, c->next.value};
+        publish_slot(c->target, registration_tag);
+    }
+    unlock_slots();
+    for (size_t i = 0; i < n; ++i) {
+        if (changes[i].pinned) drop_registration(changes[i].pinned);
+        if (changes[i].old.key) { release(changes[i].old.key); release(changes[i].old.value); }
+    }
+}
+
 signed char defaults_bool(const void *self, const void *sel, const struct literal *key)
 {
     (void)self; (void)sel;
     validate_preference(key, &current_app_string);
     lock_slots();
     struct slot *s = preference_locked(key, &current_app_string);
+    if (!s) s = preference_locked(key, NULL);
     signed char enabled = s && s->pref.value == bool_true;
     unlock_slots();
     return enabled;

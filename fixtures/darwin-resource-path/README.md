@@ -43,6 +43,17 @@ empty extension; 5 = credits path; 6–8 = omitted, unknown or mismatched
 lookup returned an object; 9 = an earlier result changed; 10–11 = selected
 or credits bytes/EOF/read/close; 12 = output error; 64 = usage.
 
+The SDK client's `plist` modes send `initWithContentsOfFile:` to an allocated
+NSDictionary. Two images select the same `Settings.plist` path with opposite
+Boolean values and different ordered strings. Both register the dictionary
+with NSUserDefaults and release it; the registered Boolean and non-nil empty
+array must remain readable. A retained array must survive the dictionary's
+release, and a retained string must survive the array's release. Other images omit
+the file, truncate the closing tag, or repeat a key. All require nil, not a
+partial dictionary. `recycle` loads and releases twelve dictionaries in one
+process, exceeding the CF string pool's capacity in total without exhausting
+it or the object arena for empty arrays. The gate stages only synthetic data.
+
 ## Rebuild and inspect
 
 From the repository root, with Clang and LLD 19 and the macOS 10.12 SDK:

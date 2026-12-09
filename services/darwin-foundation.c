@@ -1441,14 +1441,27 @@ static const void *publish_string(struct name_string *cached,char *bytes)
     return cached;
 }
 
+static void require_manifest_provider(void)
+{
+    if (!(*(const uint32_t *)0x4ffffff8 & (1u<<7)) || *(const uint32_t *)0x500d0ffc!=UINT32_C(0x32524643) ||
+        *(const uint32_t *)0x500d0ff8<=4096 || *(const uint64_t *)0x500d1018!=UINT64_C(0x313044494c444e42)) foundation_unsupported();
+}
+
+const void *dictionary_init_file(const void *self, const void *cmd, const void *file)
+{
+    require_manifest_provider();
+    if (*(const uint64_t *)0x500d1068!=UINT64_C(0x3130544349444c50)) foundation_unsupported(); /* PLDICT01 */
+    const void *(*init)(const void *,const void *,const void *)=*(const void *(**)(const void *,const void *,const void *))0x500d1070;
+    return init(self,cmd,file);
+}
+
 /* Both selectors use the same validated receiver and provider. A NULL
  * internal key selects the dedicated, launch-owned identifier cache. */
 static const void *bundle_field(const void *bundle, const void *key)
 {
     const struct name_string *exe=executable_path(bundle);
     if (!exe) return NULL;
-    if (!(*(const uint32_t *)0x4ffffff8 & (1u<<7)) || *(const uint32_t *)0x500d0ffc!=UINT32_C(0x32524643) ||
-        *(const uint32_t *)0x500d0ff8<=4096 || *(const uint64_t *)0x500d1018!=UINT64_C(0x313044494c444e42)) foundation_unsupported();
+    require_manifest_provider();
     int main=bundle==main_bundle();
     if (key) {
         if (*(const uint64_t *)0x500d1028!=UINT64_C(0x3130564b4c444e42)) foundation_unsupported();

@@ -1,5 +1,9 @@
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSString.h>
+#import <Foundation/NSDictionary.h>
+#import <Foundation/NSArray.h>
+#import <Foundation/NSUserDefaults.h>
+#import <CoreFoundation/CFNumber.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
@@ -20,7 +24,44 @@ static int reads(NSString *path, const char expected[8]) {
     return close(fd) == 0 && ok;
 }
 
+static int plist(const char *mode) {
+    int alternate = !strcmp(mode, "alternate");
+    NSString *path = [[NSBundle mainBundle] pathForResource:@"Settings" ofType:@"plist"];
+    NSDictionary *d = [[NSDictionary alloc] initWithContentsOfFile:path];
+    if (!strcmp(mode, "recycle")) {
+        // Twelve reads produce more keys and string values than the CF pool,
+        // and more empty arrays than fit as ordinary 32-element allocations.
+        for (unsigned i = 0; i < 12; ++i) {
+            if ([d count] != 12 || ![[d objectForKey:@"key12"] isEqualToString:@"last"]) return 27;
+            [d release];
+            if (i != 11) d = [[NSDictionary alloc] initWithContentsOfFile:path];
+        }
+    } else if (!strcmp(mode, "missing")) {
+        if (path || d || [[NSDictionary alloc] initWithContentsOfFile:@"/Applications/Reader.app/Contents/Resources/Settings.plist"]) return 20;
+    } else if (!strcmp(mode, "invalid")) {
+        if (!path || d) return 21;
+    } else {
+        if (!alternate && strcmp(mode, "original")) return 64;
+        if (!d || [d count] != 3 || [d objectForKey:@"absent"]) return 22;
+        if ([d objectForKey:@"enabled"] != (id)(alternate ? kCFBooleanFalse : kCFBooleanTrue)) return 23;
+        NSArray *empty = [d objectForKey:@"empty"], *rows = [[d objectForKey:@"rows"] retain];
+        if (!empty || [empty count] || [rows count] != 2) return 24;
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        [defaults registerDefaults:d];
+        [d release];
+        NSArray *registered = [defaults objectForKey:@"empty"];
+        if (!registered || [registered count] || !![defaults boolForKey:@"enabled"] == alternate) return 28;
+        NSString *first = [[rows objectAtIndex:0] retain];
+        if (![[rows objectAtIndex:1] isEqualToString:alternate ? @"west" : @"east"]) return 25;
+        [rows release];
+        if (![first isEqualToString:alternate ? @"south" : @"north"]) return 26;
+        [first release];
+    }
+    return puts("resource dictionary: PASS") < 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[1], "plist")) return plist(argv[2]);
     if (argc != 2 && argc != 3) return 64;
     int atlas = !strcmp(argv[1], "atlas");
     if (!atlas && strcmp(argv[1], "cover")) return 64;

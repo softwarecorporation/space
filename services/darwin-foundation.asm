@@ -41,7 +41,7 @@ extern string_from_utf8
 extern provider_image_size, charset_member
 extern charset_from_string, charset_builtin, charset_union, charset_invert, string_trim, string_unit
 global charset_class, mutable_charset_class
-extern dictionary_create, dictionary_empty, dictionary_lookup, dictionary_init_from, dictionary_init
+extern dictionary_create, dictionary_empty, dictionary_lookup, dictionary_init_from, dictionary_init, dictionary_init_file
 extern dictionary_copy, dictionary_retain, dictionary_release
 extern mutable_dict_set, mutable_dict_remove, mutable_dict_subscript
 extern mutable_array_create, mutable_array_add, mutable_array_remove, owned_array_retain, owned_array_release
@@ -675,7 +675,7 @@ encode_int_sel: db 'encodeInteger:forKey:',0
 decode_obj_sel: db 'decodeObjectForKey:',0
 decode_int_sel: db 'decodeIntegerForKey:',0
 alias_type: db 'v32@0:8#16@24',0
-encode_obj_type: db 'v32@0:8@16@24',0
+encode_obj_type equ set_key_type
 encode_int_type: db 'v32@0:8q16@24',0
 decode_int_type: db 'q24@0:8@16',0
 extern json_read, json_write, json_string_bytes_count, json_string_units, json_string_retain, json_string_release, json_info
@@ -963,7 +963,7 @@ name_sel: db 'name',0
 reason_sel: db 'reason',0
 raise_sel: db 'raise',0
 raise_format_sel: db 'raise:format:',0
-raise_format_type: db 'v32@0:8@16@24',0
+raise_format_type equ set_key_type
 align 8, db 0
 error_methods: dd 24, 8
     dq init_error_sel, make_error_type, error_init
@@ -989,11 +989,12 @@ mutable_dict_methods: dd 24, 3
     dq set_key_sel, set_key_type, mutable_dict_set
     dq set_subscript_sel, set_key_type, mutable_dict_subscript
     dq remove_key_sel, set_object_type, mutable_dict_remove
-dict_methods: dd 24, 8
+dict_methods: dd 24, 9
     dq count_sel, length_type, array_count
     dq lookup_sel, lookup_type, dictionary_lookup
     dq subscript_sel, lookup_type, dictionary_lookup
     dq init_dict_sel, lookup_type, dictionary_init_from
+    dq init_file_sel, lookup_type, dictionary_init_file
     dq init_pairs_sel, make_dict_type, dictionary_init
     dq zone_copy_sel, zone_type, dictionary_copy
     dq retain_sel, object_type, dictionary_retain
@@ -1003,6 +1004,7 @@ dict_class_methods: dd 24, 2
     dq make_dict_sel, make_dict_type, dictionary_create
 dict_sel: db 'dictionary',0
 init_dict_sel: db 'initWithDictionary:',0
+init_file_sel: db 'initWithContentsOfFile:',0
 set_key_sel: db 'setObject:forKey:',0
 set_key_type: db 'v32@0:8@16@24',0
 set_subscript_sel: db 'setObject:forKeyedSubscript:',0
@@ -1233,8 +1235,8 @@ xml_methods: dd 24, 5
 xml_init_sel: db 'initWithContentsOfURL:options:error:',0
 xml_string_init_sel: db 'initWithXMLString:options:error:',0
 xml_query_sel: db 'nodesForXPath:error:',0
-xml_init_type: db '@40@0:8@16Q24^@32',0
-xml_query_type: db '@32@0:8@16^@24',0
+xml_init_type equ json_data_type
+xml_query_type equ script_url_type
 
 attributes_sel: db 'attributes',0
 attribute_for_name_sel: db 'attributeForName:',0

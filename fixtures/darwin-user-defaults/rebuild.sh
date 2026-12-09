@@ -44,3 +44,10 @@ for bind in 'libobjc _objc_autoreleasePoolPush' 'libobjc _objc_autoreleasePoolPo
     awk -v bind="$bind" 'NF >= 2 && $(NF-1) " " $NF == bind {found=1} END {exit !found}' "$out/worker-bindings.txt"
 done
 cmp "$out/return-worker.macho" "$here/return-worker.macho"
+
+clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -Os -Wall -Wextra -Werror \
+    -fno-objc-arc -fno-objc-exceptions -fno-objc-convert-messages-to-runtime-calls -fno-stack-protector \
+    -c "$here/registered.m" -o "$out/registered.o"
+ld64.lld-19 -arch x86_64 -pie -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
+    "$out/registered.o" -lobjc -framework Foundation -framework CoreFoundation -lSystem -o "$out/registered.macho"
+cmp "$out/registered.macho" "$here/registered.macho"

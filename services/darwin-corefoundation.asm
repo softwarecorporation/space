@@ -13,7 +13,8 @@ extern number_equal, number_hash
 extern box_object, unbox_object, box_equal, box_retain, box_release
 global value_class, nonretained_class
 extern prefs_copy, prefs_set
-extern defaults_get, defaults_set, defaults_remove, defaults_bool
+extern defaults_get, defaults_set, defaults_remove, defaults_bool, defaults_register
+extern foundation_array_count, foundation_array_at
 extern dictionary_get, create_cstring, retain_non_slot, release_non_slot, type_non_slot
 extern tis_constant_type
 global immortal_type, dictionary_type
@@ -388,7 +389,7 @@ get_array_value:
     je data_invalid                ; all indices are out of range
     call cf_slot_tag
     cmp eax,CF_ARRAY_TYPE_ID
-    jne data_invalid
+    jne foundation_array_at
     mov eax,[rdi+CF_DATA_LEN]
     cmp rsi,rax
     jae data_invalid
@@ -412,7 +413,7 @@ get_array_count:
     je empty_array_count
     call cf_slot_tag
     cmp eax,CF_ARRAY_TYPE_ID
-    jne data_invalid
+    jne foundation_array_count
     mov eax,[rdi+CF_DATA_LEN]
     ret
 
@@ -635,10 +636,11 @@ defaults_class_methods: dd 24, 3
     dq standard_sel, retain_type, standard_defaults
     dq alloc_sel, retain_type, literal_unsupported
     dq alloc_zone_sel, zone_type, literal_unsupported
-defaults_methods: dd 24, 7
+defaults_methods: dd 24, 8
     dq object_key_sel, stream_factory_type, defaults_get
     dq set_key_sel, set_key_type, defaults_set
     dq remove_key_sel, object_void_type, defaults_remove
+    dq register_sel, object_void_type, defaults_register
     dq bool_key_sel, bool_key_type, defaults_bool
     dq retain_sel, retain_type, literal_self
     dq release_sel, release_type, literal_self
@@ -648,6 +650,7 @@ object_key_sel: db 'objectForKey:',0
 set_key_sel: db 'setObject:forKey:',0
 remove_key_sel: db 'removeObjectForKey:',0
 bool_key_sel: db 'boolForKey:',0
+register_sel: db 'registerDefaults:',0
 set_key_type: db 'v32@0:8@16@24',0
 object_void_type: db 'v24@0:8@16',0
 bool_key_type: db 'c24@0:8@16',0
@@ -802,6 +805,9 @@ db 'IDCLASS1'
 ; Body offset 64: NSString's ordinary byte-pointer layout, but instances are
 ; +allocated and counted by libobjc. The launch cache owns the initial +1.
 identifier_class: dq identifier_meta,DARWIN_STRING_CLASS,0,0,identifier_ro
+extern plist_dictionary_init
+db 'PLDICT01'
+dq plist_dictionary_init
 
 section .rodata
 align 8, db 0
@@ -1012,6 +1018,7 @@ stream_read_type: db 'q32@0:8^C16Q24',0
 ; One frozen NSArray for the empty revision. It has the ordinary Foundation
 ; array prefix (isa, count, first element) and never needs a writable slot.
 align 8, db 0
+global empty_array:data hidden
 empty_array: dq empty_array_class, 0, 0
 empty_array_class: dq empty_array_meta, 0x50002810, 0, 0, empty_array_ro
 empty_array_meta: dq DARWIN_ROOT_META, 0x50002838, 0, 0, empty_array_meta_ro

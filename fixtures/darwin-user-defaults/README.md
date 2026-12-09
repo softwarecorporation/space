@@ -31,7 +31,7 @@ bash fixtures/darwin-user-defaults/rebuild.sh \
   .amp/in/orb-backup/defaults-return-fixture/rebuilt
 ```
 
-The script compares all three Mach-Os byte for byte and checks that both
+The script compares all four Mach-Os byte for byte and checks that both
 lifetime fixtures bind the pool push and pop to libobjc. In the linked QEMU harness,
 package `return-lifetime.macho` in record 20 with libSystem (21), Foundation
 (23), libobjc (24) and CoreFoundation (29). Expected transcript per launch:
@@ -106,3 +106,34 @@ darwin: process exit 0
 With the resource omitted, the initializer fails and the client exits 10.
 Exit 11 means the selected node count or name was wrong. Neither result is
 the loader's before-entry refusal on the earlier kernel.
+
+## Registration domain
+
+Package `registered.macho` with the same providers as `return-lifetime.macho`.
+Run `darwinrun defaults --space`, then `--space-full`, `--space-invalid`, and
+`--space` again without rebooting. Expected exits: **0, 127, 127, 0**.
+
+The SDK client registers two keys, mutates and releases the source dictionary,
+and checks explicit-value precedence, removal restoring the fallback, and
+isolation from a named application's CFPreferences. It re-registers one key
+128 times; the other is still an array. A CF Copy of that array remains usable
+after replacement and pool drain. Its final release frees the last CFData
+child's slot (60 available before release, 61 after). Relaunch starts empty.
+With every slot occupied, replacing a Boolean still works; adding a new key
+refuses. The invalid-value mode checks that an NSUserDefaults instance is not
+accepted as a property-list value.
+
+Registration is volatile. Each distinct registered key costs one of the
+activation's 64 shared CF slots, besides the storage for its values. A reader
+pins the old binding while taking ownership outside the slot lock; an
+overlapping writer may need a spare slot. Registration snapshots a mutable
+input dictionary. Values must be immutable within the supported plist subset:
+CF Booleans, numbers, dates, immutable data, literal or owned CF strings,
+and Foundation's owned immutable arrays and dictionaries of those values.
+Registration accepts up to 64 entries, 256 value visits, eight nested levels,
+and 32 array elements; scalar application literals copied to CF-owned strings
+must fit its existing 1023-byte ASCII representation. Unknown classes and
+mutable children refuse, rather than being retained as if immutable. Keys can
+be image literals or owned CF strings (including keys made by the plist reader).
+The existing explicit-write and notification APIs are unchanged; registration
+does not persist a domain or send KVO notifications.

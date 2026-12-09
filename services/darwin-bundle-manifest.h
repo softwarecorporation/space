@@ -30,7 +30,8 @@ static int xml_text(struct text_span *s, const char *end, struct text_span *out)
 {
     *out = (struct text_span){s->p, 0};
     while (s->n && *s->p != '<') {
-        if (*s->p < 32 || *s->p >= 127 || *s->p == '&') return 0;
+        if (*s->p < 32 || *s->p >= 127 || *s->p == '&' ||
+            (s->n >= 3 && s->p[0] == ']' && s->p[1] == ']' && s->p[2] == '>')) return 0;
         ++s->p; --s->n; ++out->n;
     }
     return take_tag(s, end);
@@ -50,7 +51,8 @@ static int manifest_fields(struct text_span s, manifest_field visit, void *ctx)
         if (take_tag(&s, "<string>")) {
             type = manifest_string;
             if (!xml_text(&s, "</string>", &v)) return 0;
-        } else if (take_tag(&s, "<array>")) {
+        } else if (take_tag(&s, "<array/>")) type = manifest_array;
+        else if (take_tag(&s, "<array>")) {
             type = manifest_array;
             v = s;
             struct text_span ignored;
