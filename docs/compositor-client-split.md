@@ -212,7 +212,7 @@ The [x86-64 query](../protocol/darwin-surface-loan.h) takes RAX=`0x3000114`, RDI
 
 ### CPL3 Darwin loans: bounded pixels or a focused modal
 
-`darwinrun --surface`, `--work-surface` and `--modal` request distinct loans
+`darwinrun --surface`, `--work-surface`, `--focused-work-surface` and `--modal` request distinct loans
 **from the shell**; the switch is not passed in guest argv. The
 [activation](../components/darwin-linked.in) requires a root caller, realm
 memory/display rights and an empty, idle compositor. The modal requires a native
@@ -225,11 +225,12 @@ recipient, placement or physical address.
 | --- | --- | --- | ---: | --- |
 | `--surface` | `0x62000000` | 64×16, 1 page | 256 bytes | None |
 | `--work-surface` | `0x64000000` | Current logical work rectangle, backed in physical pixels | pixel width × 4 | None |
+| `--focused-work-surface` | `0x64000000` | Same work backing, with separately authorized focused input | pixel width × 4 | PS/2 while focused |
 | `--modal` | `0x62200000` | 780×360, 275 pages | 3120 bytes | PS/2 |
 
 Pixels are top-down little-endian XRGB8888 (`B,G,R,X` in memory). The guest
 writes the pixels; only the supervisor owns and resolves the physical frame
-list. All three loans additionally map one ring page at `0x62001000`. All mappings
+list. Each loan additionally maps one ring page at `0x62001000`. All mappings
 are initially zeroed, guest RW/NX. Last-page padding is private to the loan
 and never scanned out. Surface 0/pool 0 are pre-attached at byte offset zero.
 
@@ -273,9 +274,9 @@ return a **positive** Darwin errno (13 is access denied, 22 is invalid).
 
 | Call | Argument | Successful result |
 | --- | --- | --- |
-| `0x3000112` QUERY | 0 | Current positive modal generation; safe before touching loan memory. Denied for `--surface` and ungranted launches. |
+| `0x3000112` QUERY | 0 | Current positive focused-seat generation; safe before touching loan memory. Denied for `--surface`, `--work-surface` and ungranted launches. |
 | `0x3000110` SUBMIT | generation | 0 after consuming one valid surface request. |
-| `0x3000111` POLL | generation | 1 after publishing one focused seat frame, 0 if none. Requires modal and a drained ring. |
+| `0x3000111` POLL | generation | 1 after publishing one focused seat frame, 0 if none. Requires a live seat grant and a drained ring. |
 
 The four little-endian u64 ring header words are **head, tail, capacity=8,
 word-size=8**. Head and tail are word indices, either 0 or 4. Data starts at
@@ -291,6 +292,14 @@ Only the app's main execution context may query, submit or poll a display
 loan. A dispatch worker gets `EACCES` before the supervisor touches the ring
 or consumes input. The worker still shares the app's pixel and ring mappings.
 
+The focused work loan requires realm input authority and a ready mouse at
+activation. Owning pixels is not a grant to observe the seat. Each new SHOW
+after hide drains pre-focus input and renews the generation. An old ticket,
+hidden window, launcher focus or ended activation cannot poll. Pointer
+positions are local physical pixels from the work rectangle's top-left,
+without the modal window's title offset. Native chrome and the launcher
+shortcut stay with the compositor; neither is an app termination signal.
+
 * **Surface (object 5).** DAMAGE `[5,2,0,(width<<16)|height]` marks the full
   image exactly once. COMMIT `[5,3,0,0]` requires that damage. While the guest
   is stopped, the compositor draws native chrome and copies only the image
@@ -299,7 +308,8 @@ or consumes input. The worker still shares the app's pixel and ring mappings.
 * **Seat (object 4).** ENTER `[4,0,0,xy]`, LEAVE `[4,1,0,0]`, MOTION
   `[4,2,ticks,xy]`, BUTTON `[4,3,ticks,(state<<32)|1]`, KEYBOARD
   `[4,4,ticks,(1<<32)|key]`. `xy=(x<<32)|y`, in content-local pixels from
-  the top left; native placement in this profile puts `(0,0)` at `(101,128)`.
+  the top left: the modal starts at `(101,128)` and the work seat at the
+  output's physical work origin.
   A button refers to the last local position. Button 1 is left; state 1/0
   means pressed/released. Keys are normalized ASCII/control key-downs, not
   evdev codes or key-up events. No outside position or click is delivered.

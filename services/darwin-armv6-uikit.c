@@ -1,4 +1,4 @@
-/* ARM ObjC1 object layout and bounded window adapter. No event source. */
+/* ARM ObjC1 object layout and bounded window adapter. */
 #include "darwin-armv6-objc1-record.h"
 
 struct application { const struct cls *isa; unsigned flags, orientation; };
@@ -63,6 +63,16 @@ _Static_assert(sizeof(struct window)==64, "pre-SDK UIWindow : UIView");
  * only the translator knows which live receiver, if any, owns the loan. */
 __attribute__((naked)) void uikit_window_action(id self,unsigned op,const struct rect *r) {
     __asm__("svc #0x80\n bx lr");
+}
+/* Private one-frame run-loop input; not UIApplicationMain or a GSEvent. */
+__attribute__((naked)) int uikit_window_seat(id window,unsigned ticket,void *frame) {
+    __asm__("svc #0x80\n bx lr");
+}
+int uikit_dispatch_one(id window,unsigned ticket,void *receiver,void (*deliver)(void *,const unsigned long long *)) {
+    unsigned long long frame[4];
+    int rc=uikit_window_seat(window,ticket,frame);
+    if (rc==1) deliver(receiver,frame);
+    return rc;
 }
 static void front(id self,const char *cmd,id sender) {
     struct rect r=frame(self,cmd);

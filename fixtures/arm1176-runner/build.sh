@@ -58,6 +58,8 @@ for name in live term mach foundation uikit; do
         xxd -i < "$build/$name-ro.bin" > "$build/$name-ro.inc"
     fi
 done
+# Link private adapter tests to this build, without publishing a UIKit import.
+awk '$2=="VA_uikit_window_seat" || $2=="VA_uikit_dispatch_one" {print substr($2,4)" = "$3";"}' "$build/uikit-symbols.h" > "$out/uikit-seat.ld"
 flags=(-target x86_64-apple-macos10.12 -isysroot "$sdk" -I"$build/core/include" -I"$build" -std=c11 -Os
        -ffreestanding -fno-stack-protector -fno-jump-tables)
 clang-19 "${flags[@]}" -fhosted -msse4.1 -fno-math-errno -ffp-contract=off \

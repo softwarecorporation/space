@@ -195,12 +195,14 @@ fn comp-handle-drag(mx: Int, my: Int) -> void {
   return
 }
 
+fn comp-launcher-shortcut(key: Int) -> Bool { return key == 9 || key == 12 }
+
 fn comp-handle-key(port: Int, key: Int) -> Int {
   if comp-launcher-open != 0 {
     comp-launcher-key(port, key)
     return 0
   }
-  if key == 9 || key == 12 {
+  if comp-launcher-shortcut(key) {
     comp-launcher-show(port)
     return 0
   }

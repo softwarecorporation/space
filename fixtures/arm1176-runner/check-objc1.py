@@ -177,6 +177,15 @@ for name, flags, launches in [
     run(*pack,name+'.bin',f'20:{out/(name+".macho")}',lib,f'45:{a.translator.resolve()}')
     boot(out/(name+'.bin'), [('darwinrun class'+arg,answer) for arg,answer in launches], out/(name+'.log'))
 
+observer('seat-client.c',0x3200,'-mfpu=vfp','-mfloat-abi=softfp',link=('-T',a.translator.resolve().with_name('uikit-seat.ld')))
+imp=symbols('observer.elf')['seat_callback']
+run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DUIKIT_CLIENT','-DSEAT_CLIENT',
+    f'-DSEAT_IMP={imp}', '-c',here/'objc1-class.S','-o','seat.o')
+run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','seat.o','-o','seat.macho')
+assert (out/'seat.macho').read_bytes()[0x1534:0x15a4]==release[0x1534:0x15a4]
+run(*pack,'seat.bin',f'20:{out/"seat.macho"}',lib,f'45:{a.translator.resolve()}')
+run(sys.executable,here/'check-focused-input.py',out/'seat.bin',out)
+
 psym=symbols('principal.o')
 principal=(out/'principal.macho').read_bytes()
 bundle_pack=[*pack,'ivar-controls.bin',f'20:{bundle}',lib]

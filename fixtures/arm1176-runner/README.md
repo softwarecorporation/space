@@ -56,7 +56,23 @@ Selecting the release's UIKit install name (compatibility 1.0.0) **and** Foundat
 
 The [principal client](principal-client.c) executes in a **separate Mach-O**. It uses the release instructions through `0x25a3`: the earlier sends create the pool and obtain the class object, and the last two loads restore `argv` and `argc`. At `0x25a4` the fixture branches to its own observer, **not** `UIApplicationMain`. The observer checks all three arguments, allocates and initializes the subclass, checks `isa`, and writes distinct objects into its fields. The fixture attaches Sudoku's original four-entry ivar list and original `applicationWillTerminate` IMP. With the explicit `save` test argument, that IMP loads `_boardView` and sends `save` to it. Only that receiver, not its neighbors, records the call (exit 102). Without the argument the fixture exits 101 and no receiver saw `save`. This is a method test, not a board save, system quit event or proof that the release launched. A request to `run` faults. Missing framework dependencies and malformed, overlapping, unowned or shared ivar lists refuse entry.
 
-**Run-loop boundary.** Constructing an instance does not publish the process's `UIApp`, send a launch notification, or grant a window. Sudoku's `applicationDidFinishLaunching:` at `0x2cf8` messages `initApplication`; its separate no-argument termination hook at `0x2d44` messages `save`. Neither the SDK declarations nor those two IMPs establish the full system notification sequence. Space's [display loan](../../docs/compositor-client-split.md#cpl3-darwin-loans-bounded-pixels-or-a-focused-modal) polls only an authorized, focused modal surface. An empty poll means no input; losing focus or closing the loan is not a UIKit termination request. The translator has no ARM event source with wait/wakeup and shutdown semantics. Its instruction budget is not a run loop. Until launch can supply its notification and enter such a loop, `_UIApplicationMain` stays unbound. Do not send the termination hook because launch code returned or because C `exit` or `_exit` was called.
+**Run-loop boundary.** `--focused-work-surface` gives the visible work window
+a focused seat; plain `--work-surface` never does. The private ARM adapter
+`uikit_window_seat(window,0,NULL)` obtains a positive ticket. With the same
+receiver and ticket it copies one 32-byte SPDP seat frame to checked guest
+memory. `uikit_dispatch_one` calls an ARM callback only on delivery; zero
+means idle, not quit. Hide, stale tickets, focus loss, and returning from
+the activation revoke access. No privileged pointer enters the guest.
+
+The [seat fixture](seat-client.c) runs the release's `0x2534..0x25a3`
+instructions, then passes `argc`, `argv` and the principal class in r0–r2
+to a fixture observer, **not** `UIApplicationMain`. QEMU PS/2 keys and motion
+drive an Objective-C method on that principal's instance; `spaceSeatFrame:`
+is a fixture selector, not historical UIKit. The frame is not a `GSEvent`.
+There is no `UIApp` publication, launch notification, general wait/wakeup or
+shutdown service. `_UIApplicationMain` stays unbound. Sudoku's
+`applicationDidFinishLaunching:` sends `initApplication` and its separate
+`applicationWillTerminate` sends `save`; neither is sent by this adapter.
 
 ### Standalone UIView geometry
 

@@ -10,9 +10,14 @@ segment __TEXT,3,0x1000,0x5000,0,0x5000,7,5
 section __text,__TEXT,0x2400,text_end-entry,0x1400,0x80000400
 section __cstring,__TEXT,0x5500,strings_end-names,0x4500,2
 section __picsymbolstub4,__TEXT,0x5dc4,16,0x4dc4,8,0,16
+#ifdef SEAT_CLIENT
+segment __DATA,1,0x6000,4096,0x5000,4096,7,3
+section __nl_symbol_ptr,__DATA,0x6074,16,0x5074,6,1
+#else
 segment __DATA,2,0x6000,4096,0x5000,4096,7,3
 section __la_symbol_ptr,__DATA,0x6074,4,0x5074,7,1
 section __nl_symbol_ptr,__DATA,0x6078,4,0x5078,6,2
+#endif
 segment __OBJC,(7+local_methods),0x8000,4096,0x6000,4096,7,3
 .macro obsec name, begin, end, typ=0
 section \name,__OBJC,0x8000+\begin-refs,\end-\begin,0x6000+\begin-refs,0x10000000+\typ
@@ -22,9 +27,14 @@ obsec __message_refs,sels,sels_end,5
 obsec __class,cls,meta
 obsec __meta_class,meta,methods
 #ifdef UIKIT_CLIENT
+#ifdef SEAT_CLIENT
+.set local_methods,1
+obsec __inst_meth,methods,ivars
+#else
 .set local_methods,2
 obsec __inst_meth,methods,ivars
 obsec __instance_vars,ivars,syms
+#endif
 #elif !defined(FOUNDATION_CLIENT)
 .set local_methods,1
 obsec __cls_meth,methods,syms
@@ -58,8 +68,13 @@ library /System/Library/Frameworks/Foundation.framework/Foundation,610<<16,300<<
 #else
 .set foundation_cmd,0
 #endif
-.long 2,24,symbols-image,2,strings-image,end-strings
-.long 11,80,0,0,0,0,0,2,0,0,0,0,0,0,indirect-image,3,0,0,0,0
+#ifdef SEAT_CLIENT
+.set imports,4
+#else
+.set imports,2
+#endif
+.long 2,24,symbols-image,imports,strings-image,end-strings
+.long 11,80,0,0,0,0,0,imports,0,0,0,0,0,0,indirect-image,imports+1,0,0,0,0
 .long 5,84,1,17
 .zero 60
 .long 0x2400,0
@@ -151,6 +166,12 @@ initname: .asciz "init"
 appname: .asciz "UIApplication"
 respondername: .asciz "UIResponder"
 probename: .asciz "SaveProbe"
+#ifdef SEAT_CLIENT
+windowname: .asciz "UIWindow"
+hardwarename: .asciz "UIHardware"
+eventname: .asciz "spaceSeatFrame:"
+eventtype: .asciz "i12@0:4^v8"
+#endif
 terminatename: .asciz "applicationWillTerminate"
 savename: .asciz "save"
 voidtype: .asciz "v8@0:4"
@@ -184,6 +205,10 @@ str rootname
 str appname
 str respondername
 str probename
+#ifdef SEAT_CLIENT
+str windowname
+str hardwarename
+#endif
 #endif
 refs_end:
 .org 0x6044
@@ -204,7 +229,11 @@ sels_end:
 cls: child: .long 0x8000+meta-refs
 str appname
 str childname
+#ifdef SEAT_CLIENT
+.long 0,1,12,0,0x8000+methods-refs,0,0,0,0
+#else
 .long 0,1,28,0x8000+ivars-refs,0x8000+methods-refs,0,0,0,0
+#endif
 probe: .long 0x8000+meta-refs+48
 str rootname
 str probename
@@ -217,10 +246,16 @@ str rootname
 str rootname
 str probename
 .long 0,2,48,0,0,0,0,0,0
-methods: .long 0,1
+methods: .long 0,(probe_methods-methods-8)/12
+#ifdef SEAT_CLIENT
+str eventname
+str eventtype
+.long SEAT_IMP
+#else
 str terminatename
 str voidtype
 .long 0x2400+will_terminate-entry
+#endif
 probe_methods: .long 0,1
 str savename
 str voidtype
@@ -274,8 +309,18 @@ info_end:
 .org 0x7000
 symbols: .long sendname-strings,0x01010001,0
 .long exitname-strings,0x02000001,0
+#ifdef SEAT_CLIENT
+.long stretname-strings,0x01000001,0, putname-strings,0x02000001,0
+#endif
 indirect: .long 0,0,1
+#ifdef SEAT_CLIENT
+.long 2,3
+#endif
 strings: .byte 0
 sendname: .asciz "_objc_msgSend"
 exitname: .asciz "__exit"
+#ifdef SEAT_CLIENT
+stretname: .asciz "_objc_msgSend_stret"
+putname: .asciz "_putchar"
+#endif
 end:

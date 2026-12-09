@@ -210,6 +210,25 @@ static uint32_t mach_rpc(const uint32_t *r) {
 /* A single synchronous activation can lend its backing to one live UIWindow.
  * Neither the loan generation nor its host mappings are ARM pointers. */
 static uint32_t window_owner;
+static long window_seat(uint32_t self,uint32_t ticket,uint32_t dest) {
+    if (!self || self!=window_owner || !visible_generation || !work_bytes) return -EACCES;
+    long gen=linked_call(SPACE_SEAT_QUERY,0,NULL);
+    if (gen!=visible_generation) return -EACCES;
+    if (gen>INT32_MAX) return -EOVERFLOW;
+    if (!ticket && !dest) return gen;
+    if (gen!=ticket) return -EACCES;
+    void *out=span(dest,32,wr); /* preflight before consuming a focused event */
+    long rc=linked_call(SPACE_SEAT_POLL,gen,NULL);
+    if (rc!=1) return rc;
+    volatile unsigned long *ring=(void *)SPACE_LOAN_RING;
+    unsigned long head=ring[0];
+    if ((head!=0 && head!=4) || ring[1]!=(head^4) || ring[4+head]!=4 || ring[5+head]>4) return -EINVAL;
+    uint64_t frame[4];
+    for (unsigned i=0;i<4;++i) frame[i]=ring[4+head+i];
+    memcpy(out,frame,sizeof frame); ring[0]=head^4;
+    return 1;
+}
+
 static long submit_window(long gen,unsigned opcode,unsigned arg) {
     volatile unsigned long *ring=(void *)SPACE_LOAN_RING;
     unsigned long tail=ring[1];
@@ -304,6 +323,8 @@ static int linked_svc(uint32_t pc) {
     } else if (uikit_mapped && pc==VA_uikit_window_action) {
         long rc=window_action(cpu.r[0],cpu.r[1],cpu.r[2]);
         if (rc) { puts(rc==-EINVAL ? "ARM window geometry unsupported" : "ARM window presentation denied"); exit(1); }
+    } else if (uikit_mapped && pc==VA_uikit_window_seat) {
+        cpu.r[0]=window_seat(cpu.r[0],cpu.r[1],cpu.r[2]);
     } else if (pc==current_context || pc==set_fill_color || pc==fill_rect) {
         draw_call(pc);
     } else if (pc == VA_mach_message_svc && trap == 31) cpu.r[0] = mach_rpc(cpu.r);

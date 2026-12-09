@@ -9,8 +9,10 @@
 #define SPACE_MODAL_WIDTH     780
 #define SPACE_MODAL_HEIGHT    360
 #define SPACE_SURFACE_SUBMIT  0x3000110L
-#define SPACE_MODAL_POLL      0x3000111L
-#define SPACE_MODAL_QUERY     0x3000112L
+#define SPACE_SEAT_POLL       0x3000111L
+#define SPACE_SEAT_QUERY      0x3000112L
+#define SPACE_MODAL_POLL      SPACE_SEAT_POLL
+#define SPACE_MODAL_QUERY     SPACE_SEAT_QUERY
 /* Main context only; all three calls return -EACCES on a dispatch worker.
  * QUERY(0) -> live generation or -EACCES; never probe an unknown mapping.
  * SUBMIT(generation) -> 0 or -errno. POLL(generation) -> 1: one SEAT frame
@@ -25,7 +27,8 @@
 
 /* Deferred window loan. SHOW(0, pointer to four logical i32)
  * attaches the exact backing and returns its generation. KEY(1, generation)
- * and HIDE(2, generation) require the live focused attachment. No seat.
+ * and HIDE(2, generation) require the live focused attachment. A plain work
+ * loan has no seat. A focused work loan renews its ticket on reattachment.
  * Following a successful SHOW, ring u64 slots 509,510,511 report physical
  * width<<16|height, output generation (zero for bounded), loan generation.
  * These words describe the mapped backing; they do not authorize a submit. */

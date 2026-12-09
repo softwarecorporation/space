@@ -76,6 +76,7 @@ var darwin-surface-count: Int = 0
 var darwin-surface-endpoint: Int = 0
 var darwin-surface-cap: Int = -1
 var darwin-seat-cap: Int = -1
+var darwin-seat-granted: Int = 0 // current activation only, not the cached capability
 var darwin-surface-live: Int = 0
 var darwin-surface-generation: Int = 0
 var darwin-surface-damaged: Int = 0
@@ -915,7 +916,7 @@ fn darwin-release-pages(mapped: Int, pages: Int, base: Int, count: Int) -> void 
 fn darwin-surface-close() -> void {
   let caller = domain-get-current()
   if darwin-surface-live == 0 || (caller != 0 && caller != darwin-app-domain) { return }
-  darwin-surface-live = 0
+  darwin-surface-live = 0; darwin-seat-granted = 0
   store64(darwin-surface-endpoint, 0)
   if darwin-window-loan == 0 || darwin-window-visible != 0 { comp-win-close(0); comp-render() }
   darwin-window-visible = 0; darwin-window-loan = 0
@@ -937,7 +938,18 @@ fn darwin-window-call(op: Int, arg: Int) -> Int {
     if darwin-bundle-copy(arg, r, 16, 1) != 16 { return DARWIN-EFAULT }
     if darwin-work-generation != 0 {
       if load32(r) != out-work-x || load32(r + 4) != out-work-y || load32(r + 8) != out-work-w || load32(r + 12) != out-work-h { return -22 }
-      if darwin-window-visible == 0 && comp-work-surface-open() != 0 { return -13 }
+      if darwin-window-visible == 0 {
+        if darwin-seat-granted != 0 && darwin-surface-generation == 9223372036854775807 { return -13 }
+        if comp-work-surface-open() != 0 { return -13 }
+        if darwin-seat-granted != 0 {
+          // Input queued before this focus must never reach this receiver.
+          darwin-surface-seat-reset()
+          darwin-surface-generation = darwin-surface-generation + 1
+          let ring = load64(darwin-surface-endpoint)
+          store64(ring, 0); store64(ring + 8, 0)
+          store64(ring + 4088, darwin-surface-generation)
+        }
+      }
     } else {
       if out-transform != OUT-TRANSFORM-NORMAL || out-scale-num != out-scale-den || !out-work-area-ready() { return -22 }
       if load32(r) != out-origin-x + 100 + COMP-BORDER-W || load32(r + 4) != out-origin-y + 100 + COMP-TITLE-BAR-H || load32(r + 8) != comp-surface-width || load32(r + 12) != comp-surface-height { return -22 }
@@ -962,7 +974,9 @@ var darwin-seat-pressed-inside: Int = 0
 var darwin-seat-pending: Int = -1
 
 fn darwin-surface-seat-reset() -> void {
-  if domain-get-current() != 0 { return }
+  let caller = domain-get-current()
+  if caller != 0 && (caller != darwin-app-domain || domain-user-context() != 0 || !comp-surface-focused()) { return }
+  if darwin-seat-granted == 0 || cap-check(darwin-seat-cap, darwin-surface-endpoint, cap-input()) == 0 { return }
   // Drain earlier focus's queued PS/2 input without delivering any of it.
   while ps2-kbd-has-data() != 0 || mouse-has-data() != 0 {
     ps2-kbd-getchar(); mouse-poll()
@@ -978,7 +992,8 @@ fn darwin-surface-call(number: Int, gen: Int) -> Int {
   if cap-check(darwin-surface-cap, darwin-surface-endpoint, cap-display() | cap-memory()) == 0 { return -13 }
   if darwin-work-generation != 0 && out-generation-valid(darwin-work-generation) == 0 { return -13 }
   if number != 0x3000110 {
-    if darwin-surface-base != DARWIN-MODAL-VA || cap-check(darwin-seat-cap, darwin-surface-endpoint, cap-input()) == 0 { return -13 }
+    if darwin-seat-granted == 0 || cap-check(darwin-seat-cap, darwin-surface-endpoint, cap-input()) == 0 { return -13 }
+    if darwin-window-loan != 0 && darwin-window-visible == 0 { return -13 }
     if number == 0x3000112 && gen == 0 { return darwin-surface-generation }
   }
   if gen != darwin-surface-generation { return -13 }
@@ -1009,6 +1024,8 @@ fn darwin-surface-call(number: Int, gen: Int) -> Int {
     return chan-page-send-frame(ring, SPDP-OBJ-SEAT, SPDP-SEAT-POINTER-BUTTON, ticks, 1 | (state << 32))
   }
   let key = ps2-kbd-getchar()
+  // The compositor, not a focused work client, owns its launcher shortcut.
+  if darwin-work-generation != 0 && comp-launcher-shortcut(key) { comp-handle-key(com1(), key); comp-render(); return -13 }
   if key >= 0 { return chan-page-send-frame(ring, SPDP-OBJ-SEAT, SPDP-SEAT-KEYBOARD-KEY, ticks, spdp-seat-key(key, 1)) }
   // Consume at most one packet so a press and release never collapse into one.
   while mouse-has-data() != 0 {
@@ -1017,6 +1034,7 @@ fn darwin-surface-call(number: Int, gen: Int) -> Int {
   let win = comp-win-base(0)
   let x = mouse-x - load32(win + 4) - COMP-BORDER-W
   let y = mouse-y - load32(win + 8) - COMP-TITLE-BAR-H
+  if darwin-work-generation != 0 { x = mouse-x - load32(win + 4); y = mouse-y - load32(win + 8) }
   let prev = darwin-seat-position
   let left = mouse-left-pressed()
   let changed = darwin-seat-left != left
@@ -1024,8 +1042,8 @@ fn darwin-surface-call(number: Int, gen: Int) -> Int {
   if x < 0 || x >= comp-surface-width || y < 0 || y >= comp-surface-height {
     darwin-seat-position = -1
     darwin-seat-pressed-inside = 0
-    // Only native title controls may withdraw focus. They never become client events.
-    if changed && left != 0 && comp-win-in-titlebar(0, mouse-x, mouse-y) != 0 {
+    // Native chrome may withdraw focus. Its clicks never become client events.
+    if changed && left != 0 && (darwin-work-generation != 0 || comp-win-in-titlebar(0, mouse-x, mouse-y) != 0) {
       comp-handle-click(mouse-x, mouse-y)
       if !comp-surface-focused() { comp-render(); return -13 }
     }
@@ -1080,8 +1098,9 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   if alert { args = args + 8 }
   let surface = strncmp(args, "--surface ", 10) == 0
   let modal = strncmp(args, "--modal ", 8) == 0
-  let work = strncmp(args, "--work-surface ", 15) == 0
-  if work { args = args + 15 }
+  let focused = strncmp(args, "--focused-work-surface ", 23) == 0
+  let work = focused || strncmp(args, "--work-surface ", 15) == 0
+  if focused { args = args + 23 } else if work { args = args + 15 }
   if surface { args = args + 10 }
   if modal { args = args + 8 }
   let rec = boot-image-record(BOOT-IMAGE-DARWIN-EXEC)
@@ -1227,14 +1246,16 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   if (surface || work-bytes > 0 || (modal && source == 0)) && fb-ready != 0 && comp-count == 0 && comp-launcher-open == 0 && comp-running == 0 && darwin-surface-generation < 9223372036854775807 {
     let rights = cap-display() | cap-memory()
     let fits = fb-width >= 100 + DARWIN-MODAL-W + 2 * COMP-BORDER-W && fb-height >= 100 + COMP-TITLE-BAR-H + DARWIN-MODAL-H + COMP-BORDER-W + COMP-TASKBAR-H
-    if (realm-grants & rights) == rights && (modal == 0 || ((realm-grants & cap-input()) != 0 && mouse-ready != 0 && fits)) {
+    let seat = focused || modal
+    if (realm-grants & rights) == rights && (!seat || ((realm-grants & cap-input()) != 0 && mouse-ready != 0 && (!modal || fits))) {
       let ring = frame-alloc()
       if darwin-surface-endpoint == 0 {
         darwin-surface-endpoint = chan-cross-bind(ring, darwin-app-domain, 8)
         darwin-surface-cap = cap-mint(darwin-surface-endpoint, rights)
       }
-      if modal && darwin-seat-cap < 0 { darwin-seat-cap = cap-mint(darwin-surface-endpoint, cap-input()) }
-      if cap-check(darwin-surface-cap, darwin-surface-endpoint, rights) != 0 && (modal == 0 || cap-check(darwin-seat-cap, darwin-surface-endpoint, cap-input()) != 0) {
+      if seat && darwin-seat-cap < 0 { darwin-seat-cap = cap-mint(darwin-surface-endpoint, cap-input()) }
+      if cap-check(darwin-surface-cap, darwin-surface-endpoint, rights) != 0 && (!seat || cap-check(darwin-seat-cap, darwin-surface-endpoint, cap-input()) != 0) {
+        if seat { darwin-seat-granted = 1 }
         comp-surface-width = 64; comp-surface-height = 16
         darwin-surface-count = 1
         let base = DARWIN-SURFACE-VA
