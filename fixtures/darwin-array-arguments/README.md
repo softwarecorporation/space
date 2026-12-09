@@ -15,6 +15,12 @@ original array stays unchanged. Further checks cover appending to an empty
 array, constructing 16 elements directly and by appending to 15, and editing
 a mutable source without changing the snapshot returned by the append.
 
+`enumerateObjectsUsingBlock:` visits no elements of the empty array. For
+the six-element array it passes each original element and its zero-based
+index, then stops when the fourth callback sets the SDK's `BOOL` flag.
+The four callback autoreleases drain before enumeration returns. A reference
+deferred by the caller remains held until its outer pool drains.
+
 Two cursors traverse the same immutable six-element array, with one starting
 a slot ahead of the other. Each must return the expected objects in order,
 including both occurrences of the repeated probe. Both must keep returning
@@ -46,4 +52,4 @@ llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$out/array-arguments.m
 ```
 
 The rebuild compares the x86_64 PIE byte-for-byte against the fixture
-(18,784 bytes; SHA-256 `b4c4fc8d19f3a9fbf23c368799700bf5be9cfc4c80eb0d1beda884defcf0d9d0`).
+(23,712 bytes; SHA-256 `5fc388836b2dcaa28771ef0250efc9fa46d9d71b86cf525f884eaecae67f1209`).

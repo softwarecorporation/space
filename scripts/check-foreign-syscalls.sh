@@ -802,12 +802,23 @@ if [[ -n ${LIBUNWIND_DIR:-} ]]; then
   grep -A1 -xF 'space> darwinrun sets space-overflow' "$SERIAL_LOG" | grep -qxF 'darwin: process exit 127'
 fi
 
+run_linked string-split "$SPACE_DIR/fixtures/darwin-string-split/split.macho" \
+  'darwinrun split check\ndarwinrun split capacity\ndarwinrun split overflow\ndarwinrun split check\n' \
+  "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+split_ok=('NSString split: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun split check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun split check' "${split_ok[@]}" 'space> darwinrun split capacity' "${split_ok[@]}" \
+  'space> darwinrun split overflow' 'NSString split: 33 parts' 'darwin: process exit 127' \
+  'space> darwinrun split check' "${split_ok[@]}" 'space> halt' '  halting on request')
+
 run_linked array-arguments "$SPACE_DIR/fixtures/darwin-array-arguments/array-arguments.macho" \
-  'darwinrun args check\ndarwinrun args capacity\ndarwinrun args overflow\ndarwinrun args append-overflow\ndarwinrun args mutable-overflow\ndarwinrun args mutation\ndarwinrun args check\n' \
+  'darwinrun args check\ndarwinrun args slice\ndarwinrun args range-overflow\ndarwinrun args capacity\ndarwinrun args overflow\ndarwinrun args append-overflow\ndarwinrun args mutable-overflow\ndarwinrun args mutation\ndarwinrun args check\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 args_ok=('space> darwinrun args check' 'NSArray arguments: PASS' 'darwin: process exit 0')
 sed -n '/^space> darwinrun args check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
-  "${args_ok[@]}" 'space> darwinrun args capacity' 'NSArray arguments: PASS' 'darwin: process exit 0' \
+  "${args_ok[@]}" 'space> darwinrun args slice' 'NSArray slice: PASS' 'darwin: process exit 0' \
+  'space> darwinrun args range-overflow' 'NSArray slice: out of range' 'darwin: process exit 127' \
+  'space> darwinrun args capacity' 'NSArray arguments: PASS' 'darwin: process exit 0' \
   'space> darwinrun args overflow' 'NSArray arguments: constructing 33' 'darwin: process exit 127' \
   'space> darwinrun args append-overflow' 'NSArray arguments: appending to 32' 'darwin: process exit 127' \
   'space> darwinrun args mutable-overflow' 'NSArray arguments: adding to mutable 32' 'darwin: process exit 127' \
@@ -1155,6 +1166,13 @@ sed -n '/^space> darwinrun sets check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - 
   printf '%s\n' 'space> darwinrun sets unsupported' 'darwin: process exit 127'
   echo 'space> darwinrun sets check'; cat "$charset/character-ranges.txt"; printf '%s\n' 'darwin: process exit 0' 'space> halt')
 echo 'PASS: whitespace and newline membership matches macOS before and after a refused selector'
+
+run_linked string-uppercase "$SPACE_DIR/fixtures/darwin-string-uppercase/uppercase.macho" \
+  'darwinrun upper check\ndarwinrun upper unsupported\ndarwinrun upper check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+upper_ok=('space> darwinrun upper check' 'NSString uppercase: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun upper check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${upper_ok[@]}" 'space> darwinrun upper unsupported' 'uppercase: non-ASCII after NUL' \
+  'darwin: process exit 127' "${upper_ok[@]}" 'space> halt')
 
 run_linked mutable-charset "$SPACE_DIR/fixtures/darwin-mutable-character-set/mutable-character-set.macho" \
   'darwinrun sets check\ndarwinrun sets unsupported\ndarwinrun sets check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"

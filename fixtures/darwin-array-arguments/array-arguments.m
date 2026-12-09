@@ -58,6 +58,26 @@ static int check(void) {
     id changed[] = {expected[1], expected[3]};
     if (!matches(mutable, changed, 2) || !matches(snapshot, expected, 3)) return 7;
 
+    NSUInteger visits = 0;
+    NSUInteger *next = &visits;
+    id const *values = expected;
+    NSInteger initialHolds = [extra holds];
+    void (^visit)(id, NSUInteger, BOOL *) = ^(id obj, NSUInteger index, BOOL *stop) {
+        if (*next != index || index >= 4 || obj != values[index] || *stop) {
+            *next = 99; *stop = YES; return;
+        }
+        [[extra retain] autorelease];
+        *stop = ++*next == 4;
+    };
+    [empty enumerateObjectsUsingBlock:visit];
+    if (visits) return 13;
+    @autoreleasepool {
+        [[extra retain] autorelease];
+        [args enumerateObjectsUsingBlock:visit];
+        if (visits != 4 || [extra holds] != initialHolds + 1) return 14;
+    }
+    if ([extra holds] != initialHolds) return 14;
+
     NSEnumerator *first = [args objectEnumerator];
     if ([first nextObject] != expected[0]) return 9;
     NSEnumerator *second = [args objectEnumerator];
@@ -100,6 +120,22 @@ static int check(void) {
 int main(int argc, char **argv) {
     if (argc != 2) return 64;
     if (!strcmp(argv[1], "check")) return check();
+    if (!strcmp(argv[1], "slice")) @autoreleasepool {
+        id values[] = {@"A", @"B", @"C", @"D"};
+        NSMutableArray *a = [NSMutableArray arrayWithObjects:values count:4];
+        NSArray *tail = [a subarrayWithRange:NSMakeRange(1, 2)];
+        NSArray *empty = [a subarrayWithRange:NSMakeRange(4, 0)];
+        if ([a lastObject] != values[3] || !empty || [empty lastObject]) return 15;
+        [a removeObjectAtIndex:1];
+        if (!matches(tail, values + 1, 2) || [tail lastObject] != values[2]) return 16;
+        return puts("NSArray slice: PASS") < 0 ? 8 : 0;
+    }
+    if (!strcmp(argv[1], "range-overflow")) {
+        NSArray *a = @[@"A", @"B"];
+        puts("NSArray slice: out of range");
+        (void)[a subarrayWithRange:NSMakeRange(1, NSUIntegerMax)];
+        return 90;
+    }
     if (!strcmp(argv[1], "mutation")) {
         static const char before[] = "NSArray arguments: reporting mutation\n";
         if (write(STDOUT_FILENO, before, sizeof before - 1) != sizeof before - 1) return 8;

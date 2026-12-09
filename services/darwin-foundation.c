@@ -990,27 +990,74 @@ struct owned_array *array_from_objects(const void *cls, const void *sel, const v
     return result;
 }
 
-static struct owned_array *array_snapshot(const void *source, const void *append)
+struct array_range { size_t start, length; };
+static const void *foundation_borrow(const void *owned);
+
+static struct owned_array *array_snapshot(const void *source, const struct array_range *range, const void *append)
 {
     struct mutable_array *mutable = *(const void *const *)source == mutable_array_class ? (void *)source : NULL;
     if (mutable) collection_enter(&mutable->busy, 0);
     size_t count = foundation_send(source, "count");
-    if (count > array_capacity - (append != NULL)) foundation_unsupported();
+    size_t start = range ? range->start : 0, length = range ? range->length : count;
+    if (start > count || length > count - start || length > array_capacity - (append != NULL))
+        foundation_unsupported();
     struct owned_array *result = foundation_alloc(owned_array_class);
     if (result) {
-        for (size_t i = 0; i < count; ++i)
-            array_store(result, (const void *)foundation_send(source, "objectAtIndex:", i));
+        for (size_t i = 0; i < length; ++i)
+            array_store(result, (const void *)foundation_send(source, "objectAtIndex:", start + i));
     }
     if (mutable) collection_leave(&mutable->busy, 0);
     if (result && append) array_store(result, append);
     return result;
 }
 
+const void *array_subrange(const void *source, const void *sel, struct array_range range)
+{
+    (void)sel;
+    return foundation_borrow(array_snapshot(source, &range, NULL));
+}
+
+const void *array_last(const void *source, const void *sel)
+{
+    (void)sel;
+    size_t count = foundation_send(source, "count");
+    return count ? (const void *)foundation_send(source, "objectAtIndex:", count - 1) : NULL;
+}
+
 struct owned_array *array_appending(const void *source, const void *sel, const void *object)
 {
     (void)sel;
     if (!object) foundation_unsupported();
-    return array_snapshot(source, object);
+    return array_snapshot(source, NULL, object);
+}
+
+struct array_visit_block {
+    const void *isa;
+    unsigned flags, reserved;
+    void (*invoke)(const struct array_visit_block *, const void *, size_t, signed char *);
+};
+
+void array_visit(const void *source, const void *sel, const struct array_visit_block *block)
+{
+    (void)sel;
+    if (!block || !block->invoke) foundation_unsupported();
+    struct mutable_array *mutable = *(const void *const *)source == mutable_array_class ? (void *)source : NULL;
+    if (mutable) collection_enter(&mutable->busy, 0);
+    size_t count = foundation_send(source, "count");
+    void (*pop)(void *) = NULL;
+    void *pool = NULL;
+    if (count) {
+        const char *objc = (const char *)0x50003000;
+        void *(*push)(void) = provider_lookup(objc, "_objc_autoreleasePoolPush", sizeof "_objc_autoreleasePoolPush");
+        pop = provider_lookup(objc, "_objc_autoreleasePoolPop", sizeof "_objc_autoreleasePoolPop");
+        if (!push || !pop) foundation_unsupported();
+        pool = push();
+        signed char stop = 0;
+        for (size_t i = 0; !stop && i < count; ++i)
+            block->invoke(block, (const void *)foundation_send(source, "objectAtIndex:", i), i, &stop);
+    }
+    if (mutable) collection_leave(&mutable->busy, 0);
+    if (pool) pop(pool);
 }
 
 void mutable_array_add(struct owned_array *a, const void *sel, const void *object)
@@ -1056,7 +1103,7 @@ void owned_array_release(struct owned_array *a, const void *sel)
 struct owned_array *array_copy(struct owned_array *a, const void *sel, const void *zone)
 {
     if (zone) foundation_unsupported();
-    return a->isa == owned_array_class ? owned_array_retain(a, sel) : array_snapshot(a, NULL);
+    return a->isa == owned_array_class ? owned_array_retain(a, sel) : array_snapshot(a, NULL, NULL);
 }
 
 extern __attribute__((visibility("hidden"))) const char array_enumerator_class[];
@@ -2488,6 +2535,58 @@ void foundation_assert_method(void *self, void *cmd, void *method, void *object,
 #include "darwin-foundation-json.inc"
 #include "darwin-foundation-keyed.inc"
 #pragma clang attribute pop
+
+const void *string_uppercase(const void *string, const void *cmd)
+{
+    (void)cmd;
+    size_t n;
+    const char *src = utf8(string, &n);
+    if (n > 4095) foundation_unsupported();
+    /* Locale-independent Unicode uppercase, restricted to Basic Latin. */
+    for (size_t i = 0; i < n; ++i) if ((uint8_t)src[i] > 127) foundation_unsupported();
+    char *bytes = guest_malloc(n + 1);
+    if (!bytes) return NULL;
+    for (size_t i = 0; i < n; ++i) {
+        char c = src[i];
+        bytes[i] = c >= 'a' && c <= 'z' ? c - ('a' - 'A') : c;
+    }
+    bytes[n] = 0;
+    return foundation_borrow(owned_string(bytes, n, n));
+}
+
+const void *string_split(const void *string, const char *cmd, const void *separator)
+{
+    size_t n, m;
+    const char *s = utf8(string, &n), *sep = utf8(separator, &m);
+    if (n > 4095 || m > 4095) foundation_unsupported();
+    uint16_t ends[array_capacity];
+    size_t matches = 0;
+    for (size_t i = 0; m && m <= n - i;) {
+        if (equal_bytes(s + i, sep, m)) {
+            if (matches == array_capacity - 1) foundation_unsupported();
+            ends[matches++] = i;
+            i += m;
+        } else ++i;
+    }
+    if (!matches) return foundation_borrow(array_from_objects(array_class, cmd, &string, 1));
+    ends[matches] = n;
+    struct owned_array *a = foundation_alloc(owned_array_class);
+    if (!a) return NULL;
+    for (size_t start = 0; a->count <= matches;) {
+        size_t end = ends[a->count], length = end - start, units = 0;
+        for (size_t i = start; i < end;) units += 1 + (next_scalar(s, end, &i) > 0xffff);
+        char *bytes = guest_malloc(length + 1);
+        if (bytes) {
+            for (size_t i = 0; i < length; ++i) bytes[i] = s[start + i];
+            bytes[length] = 0;
+        }
+        const void *piece = bytes ? owned_string(bytes, length, units) : NULL;
+        if (!piece) { owned_array_release(a, cmd); return NULL; }
+        a->objects[a->count++] = piece; /* transfer the initial reference to the array */
+        start = end + m;
+    }
+    return foundation_borrow(a);
+}
 
 const void *bundle_resource_paths(const void *bundle, const void *cmd, const void *ext, const void *dir)
 {

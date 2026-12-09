@@ -251,7 +251,8 @@ bundle_class_methods:
 extern bundle_for_class, framework_executable_path
 align 8, db 0
 string_methods:
-    dd 24, 12
+    dd 24, 14
+    dq .upper, object_type, string_uppercase
     dq utf8_sel, bytes_type, string_bytes
     dq length_sel, length_type, string_length
     dq description_sel, object_type, string_self
@@ -264,11 +265,15 @@ string_methods:
     dq .append_sel, lookup_type, string_append
     dq .equal_sel, path_bool_type, string_equal
     dq .cstring, .cstring_type, string_get_cstring
+    dq .split, lookup_type, string_split
+.split: db 'componentsSeparatedByString:',0
 .cstring: db 'getCString:maxLength:encoding:',0
 .cstring_type: db 'c40@0:8*16Q24Q32',0
 .append_sel: db 'stringByAppendingString:',0
 .equal_sel: db 'isEqualToString:',0
-extern string_equal, string_get_cstring, string_read_file
+extern string_equal, string_get_cstring, string_read_file, string_split
+.upper: db 'uppercaseString',0
+extern string_uppercase
 align 8, db 0
 string_class_methods:
     dd 24, 2
@@ -502,13 +507,22 @@ owned_array_methods: dd 24, 3
     dq retain_sel, object_type, owned_array_retain
     dq release_sel, void_type, owned_array_release
     dq next_batch_sel, next_batch_type, owned_array_batch
+extern array_visit, array_last, array_subrange
 array_methods:
-    dd 24, 5
+    dd 24, 8
     dq count_sel, length_type, array_count
     dq at_sel, at_type, array_at
     dq enumerate_sel, object_type, array_enumerate
     dq appending_sel, lookup_type, array_appending
     dq zone_copy_sel, zone_type, array_copy
+    dq visit_sel, visit_type, array_visit
+    dq .last_sel, object_type, array_last
+    dq .range_sel, .range_type, array_subrange
+.last_sel: db 'lastObject',0
+.range_sel: db 'subarrayWithRange:',0
+.range_type: db '@32@0:8{_NSRange=QQ}16',0
+visit_sel: db 'enumerateObjectsUsingBlock:',0
+visit_type: db 'v24@0:8@?16',0
 count_sel: db 'count',0
 at_sel: db 'objectAtIndex:',0
 applications_path: db '/Applications',0
