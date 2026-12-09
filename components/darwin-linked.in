@@ -248,6 +248,9 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
         if prefix != 0 && darwin-li-name(name + prefix, len - prefix, "NSLayoutConstraint") != 0 {
           return darwin-provider-symbol(DARWIN-APPKIT, name, len)
         }
+        if prefix != 0 && darwin-li-name(name + prefix, len - prefix, "NSSet NSMutableSet") != 0 {
+          return darwin-provider-symbol(DARWIN-COREFOUNDATION, name, len)
+        }
       }
       // Reuse the owning provider's class and metaclass; the SDK exports
       // NSObject in both libobjc and CoreFoundation.
@@ -333,6 +336,21 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
   let p = lib + 16
   let name-limit = 4096
   let version = 0
+  let set-prefix = darwin-objc-prefix(name, len)
+  let cf-set = 0
+  if idx == DARWIN-COREFOUNDATION && set-prefix != 0 { cf-set = darwin-li-name(name + set-prefix, len - set-prefix, "NSSet NSMutableSet") }
+  if cf-set {
+    let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
+    if memcmp(lib + 0x764, "CFS1", 4) != 0 || memcmp(lib + 4092, "CFR2", 4) != 0 || objc == 0 { return 0 }
+    if (load32(objc + 4092) & (DARWIN-OBJC-WORKER | 128)) != (DARWIN-OBJC-WORKER | 128) || memcmp(objc + 0xfc8, "PRV1", 4) != 0 { return 0 }
+    if darwin-provider-symbol(DARWIN-FOUNDATION, "_OBJC_CLASS_$_NSMutableArray", 28) == 0 { return 0 }
+    if set-prefix == 18 {
+      // Resolve the class row, not an arbitrary file-relative export. Its isa
+      // is the unique metaclass in this contiguous, size-checked CFR2 body.
+      if cf-set == 1 { name = "_OBJC_CLASS_$_NSSet"; len = 19 }
+      else { name = "_OBJC_CLASS_$_NSMutableSet"; len = 26 }
+    }
+  }
   // Class rows stay in the primary directory for libobjc. The loader checked
   // the bounds of the overflow directory when selecting this Foundation image.
   if idx == DARWIN-FOUNDATION && len > 18 && memcmp(name, "_OBJC_METACLASS_$_", 18) == 0 {
@@ -434,6 +452,14 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
         if stderr && load64(lib + off) != DARWIN-STACK-VA + 0xff08 { return 0 }
         memcpy(darwin-app-stack + slot, lib + off, bytes)
         return DARWIN-STACK-VA + slot
+      }
+      if cf-set {
+        if (target & 7) != 0 || target > 4096 - 40 { return 0 }
+        let meta = load64(lib + target)
+        let size = load32(darwin-provider-rows + idx * 16 + 12)
+        if (meta & 7) != 0 || meta < va + 4096 || meta > va + size - 40 { return 0 }
+        if set-prefix == 18 { return meta }
+        return va + target
       }
       if target < 4096 { return va + target }
       // AppKit exports one guest pointer slot in the private object page.

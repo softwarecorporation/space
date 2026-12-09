@@ -1606,8 +1606,16 @@ ASCII string), up to eight aliases, and at most 3,840 input bytes subject to
 available guest memory. It does not implement unrestricted graph decoding,
 NSSecureCoding, or exception-safe reclamation of abandoned coding sessions.
 The unchanged signed executable resolves `NSKeyedArchiver` and
-`NSKeyedUnarchiver` at lookups 345 and 346. It still stops before entry, at
-`NSMutableSet` (349); the callback proof uses the separate SDK client.
+`NSKeyedUnarchiver` at lookups 345 and 346. The callback proof uses the
+separate SDK client.
+
+The [set client](../fixtures/darwin-shortcut-sets/client.m) tests the release's
+bundle-ID lists, member ownership, immutable snapshots and both SDK import
+ordinals. Mixed NSNumber comparisons round to binary64; integer-only pairs
+retain their full precision. The same x86_64 client checks the boundary at
+2⁵³ on Space and macOS 27.2. In the signed release, `NSMutableSet` (349),
+`NSParagraphStyle` (354), `NSScreen` (355), `NSSet` (356) and `NSShadow`
+(357) bind. The first unresolved import is `NSStatusBar` (358), before entry.
 
 [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
 is a dynamically linked ARMv6 executable. With the packaged ARM1176 translator,

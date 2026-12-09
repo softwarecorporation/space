@@ -9,6 +9,7 @@ extern get_data_bytes, get_data_length
 extern date_create, date_seconds, date_interval
 extern number_with_bool, number_with_int, number_with_ulong, number_with_double
 extern number_bool, number_int, number_ulong, number_double, cf_number_get_value
+extern number_equal, number_hash
 extern box_object, unbox_object, box_equal, box_retain, box_release
 global value_class, nonretained_class
 extern prefs_copy, prefs_set
@@ -82,6 +83,7 @@ dd number_get_name-$$, number_get_stub-$$
 dd allocator_name-$$, allocator_ref-$$
 dd identifier_name-$$, identifier_ref-$$, bundle_name-$$, bundle_ref-$$, version_name-$$, version_ref-$$
 dd cf_version_name-$$, 0x10000 + cf_version_initial-$$
+dd set_export-$$, set_class-$$, mutable_set_export-$$, mutable_set_class-$$
 exports_end:
 cf_alias_name: db '_kCFURLIsAliasFileKey',0
 cf_directory_name: db '_kCFURLIsDirectoryKey',0
@@ -89,9 +91,6 @@ alias_name: db '_NSURLIsAliasFileKey',0
 alias_end:
 directory_name: db '_NSURLIsDirectoryKey',0
 directory_end:
-retain_name:  db '_CFRetain',0
-release_name: db '_CFRelease',0
-type_id_name: db '_CFGetTypeID',0
 literal_export: db '___CFConstantStringClassReference',0
 data_create_name: db '_CFDataCreate',0
 data_ptr_name: db '_CFDataGetBytePtr',0
@@ -431,6 +430,16 @@ times 0x664-($-$$) db 0
 db 'UTI1'                       ; recognizes CoreServices' immutable string pair
 align 8, db 0
 literal_class: dq literal_meta, DARWIN_STRING_CLASS, 0, 0, literal_ro
+global set_class:data hidden, mutable_set_class:data hidden
+set_class: dq set_meta, DARWIN_ROOT_CLASS, 0, 0, set_ro
+mutable_set_class: dq mutable_set_meta, set_class, 0, 0, mutable_set_ro
+set_export: db '_OBJC_CLASS_$_NSSet',0
+mutable_set_export: db '_OBJC_CLASS_$_NSMutableSet',0
+retain_name:  db '_CFRetain',0
+release_name: db '_CFRelease',0
+type_id_name: db '_CFGetTypeID',0
+section .rodata
+align 8, db 0
 literal_meta: dq DARWIN_ROOT_META, DARWIN_STRING_META, 0, 0, literal_meta_ro
 owned_class: dq owned_meta, DARWIN_STRING_CLASS, 0, 0, owned_ro
 owned_meta: dq DARWIN_ROOT_META, DARWIN_STRING_META, 0, 0, owned_meta_ro
@@ -480,7 +489,7 @@ cstring_type: db 'c40@0:8*16Q24Q32',0
 byte_length_sel: db 'lengthOfBytesUsingEncoding:',0
 byte_length_type: db 'Q24@0:8Q16',0
 
-section .provider
+section .text
 literal_self:
     mov rax,rdi                 ; a compiler literal lives for the whole launch
     ret
@@ -491,6 +500,7 @@ literal_unsupported:
     ud2
 
 ; Imported C symbols resolve within the provider header page.
+section .provider
 %macro header_entry 1
 %1_stub: jmp %1
 %endmacro
@@ -504,13 +514,15 @@ header_entry url_get_path
 header_entry url_copy_property
 header_entry uuid_create
 header_entry uuid_string
-header_entry literal_length
-header_entry literal_unit
-header_entry literal_utf8
-header_entry literal_get_cstring
-header_entry literal_byte_length
+literal_length_stub equ literal_length
+literal_unit_stub equ literal_unit
+literal_utf8_stub equ literal_utf8
+literal_get_cstring_stub equ literal_get_cstring
+literal_byte_length_stub equ literal_byte_length
 
 ; NSData and CFData share the same instance, bytes and retain count.
+times 0x764-($-$$) db 0
+db 'CFS1'                         ; CF body contains the two set metaclasses
 times 0x768-($-$$) db 0            ; TIS1: Carbon's immutable CFData binds this isa
 data_class: dq data_meta, DARWIN_ROOT_CLASS, 0, 0, data_ro
 data_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, data_meta_ro
@@ -762,6 +774,53 @@ db 'CFR2'
 
 section .rodata
 align 8, db 0
+extern set_create, set_contains, set_add, set_remove, set_all, set_count, set_dealloc, set_init
+set_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, set_meta_ro
+mutable_set_meta: dq DARWIN_ROOT_META, set_meta, 0, 0, mutable_set_meta_ro
+set_ro: dd 0,8,24,0
+    dq 0,set_export+14,set_methods,0,0,0,0
+mutable_set_ro: dd 0,24,24,0
+    dq 0,mutable_set_export+14,mutable_set_methods,0,0,0,0
+set_meta_ro: dd 1,40,40,0
+    dq 0,set_export+14,set_factories,0,0,0,0
+mutable_set_meta_ro: dd 1,40,40,0
+    dq 0,mutable_set_export+14,0,0,0,0,0
+set_factories: dd 24,1
+    dq set_array_sel,stream_factory_type,set_create
+set_methods: dd 24,5
+    dq set_contains_sel,bool_key_type,set_contains
+    dq set_all_sel,retain_type,set_all
+    dq set_count_sel,length_type,set_count
+    dq set_dealloc_sel,release_type,set_dealloc
+    dq set_init_sel,retain_type,set_init
+mutable_set_methods: dd 24,2
+    dq set_add_sel,object_void_type,set_add_imp
+    dq set_remove_sel,object_void_type,set_remove_imp
+set_array_sel: db 'setWithArray:',0
+set_contains_sel: db 'containsObject:',0
+set_all_sel: db 'allObjects',0
+set_count_sel: db 'count',0
+set_dealloc_sel: db 'dealloc',0
+set_init_sel: db 'init',0
+set_add_sel: db 'addObject:',0
+set_remove_sel: db 'removeObject:',0
+section .text
+extern set_invalid_argument
+set_add_imp:
+    test rdx,rdx
+    jnz set_add
+    jmp set_throw_nil
+set_remove_imp:
+    test rdx,rdx
+    jnz set_remove
+set_throw_nil:
+    sub rsp,8
+    call set_invalid_argument
+    add rsp,8
+    mov rdi,rax
+    jmp rdx
+section .rodata
+align 8, db 0
 value_ro: dd 0, 8, 8, 0
     dq 0, value_name, 0, 0, 0, 0, 0
 value_meta_ro: dd 1, 40, 40, 0
@@ -801,7 +860,10 @@ number_class_methods: dd 24, 5
     dq boxed_ulong_sel, boxed_ulong_type, number_with_ulong
     dq boxed_double_sel, at_ref_type, number_with_double
     dq alloc_sel, retain_type, literal_unsupported
-number_methods: dd 24, 7
+number_methods: dd 24, 10
+    dq equal_sel, bool_key_type, number_equal
+    dq equal_number_sel, bool_key_type, number_equal
+    dq hash_sel, length_type, number_hash
     dq bool_sel, stream_available_type, number_bool
     dq int_sel, int_type, number_int
     dq ulong_sel, length_type, number_ulong
@@ -809,6 +871,7 @@ number_methods: dd 24, 7
     dq zone_copy_sel, zone_type, retain
     dq retain_sel, retain_type, retain
     dq release_sel, release_type, release
+equal_number_sel: db 'isEqualToNumber:',0
 boxed_bool_sel: db 'numberWithBool:',0
 boxed_int_sel: db 'numberWithInt:',0
 boxed_ulong_sel: db 'numberWithUnsignedLong:',0

@@ -769,6 +769,18 @@ sed -n '/^space> darwinrun mutable check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp
   'darwin: process exit 127' 'space> darwinrun mutable snapshot' 'darwin: process exit 0' "${mutable_ok[@]}" 'space> halt')
 echo 'PASS: mutable arrays preserve insertion order and duplicates, remove by index, and refuse out-of-range removal'
 
+sets="$SPACE_DIR/fixtures/darwin-shortcut-sets"
+run_linked umbrella-sets "$sets/umbrella.macho" 'darwinrun sets\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+grep -A1 -xF 'Foundation umbrella sets: PASS' "$SERIAL_LOG" | cmp - <(printf 'Foundation umbrella sets: PASS\ndarwin: process exit 0\n')
+if [[ -n ${LIBUNWIND_DIR:-} ]]; then
+  run_linked shortcut-sets "$sets/sets.macho" \
+    'darwinrun sets bundles\ndarwinrun sets ownership\ndarwinrun sets numbers\ndarwinrun sets number-neighbors\ndarwinrun sets nil-add\ndarwinrun sets nil-remove\ndarwinrun sets space-capacity\ndarwinrun sets space-overflow\ndarwinrun sets bundles\n' \
+    "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "44:$BUILD_DIR/unwind.bin"
+  [[ $(grep -cxF 'Foundation sets: PASS' "$SERIAL_LOG") = 8 && $(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG") = 8 ]]
+  [[ $(grep -cxF 'NSInvalidArgumentException' "$SERIAL_LOG") = 2 ]]
+  grep -A1 -xF 'space> darwinrun sets space-overflow' "$SERIAL_LOG" | grep -qxF 'darwin: process exit 127'
+fi
+
 run_linked array-arguments "$SPACE_DIR/fixtures/darwin-array-arguments/array-arguments.macho" \
   'darwinrun args check\ndarwinrun args capacity\ndarwinrun args overflow\ndarwinrun args append-overflow\ndarwinrun args mutable-overflow\ndarwinrun args mutation\ndarwinrun args check\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"

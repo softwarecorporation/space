@@ -488,25 +488,69 @@ unsigned char cf_number_get_value(const struct boxed_number *n, long type, void 
     return exact;
 }
 
-static const struct scalar *number_value(const struct boxed_number *n)
+static const struct scalar *number_scalar(const struct boxed_number *n)
 {
     static const struct scalar zero = {signed_int, .i=0}, one = {signed_int, .i=1};
     if ((const void *)n == bool_true) return &one;
     if ((const void *)n == bool_false) return &zero;
-    const struct scalar *v = boxed_scalar(n);
+    return boxed_scalar(n);
+}
+
+static const struct scalar *number_value(const struct boxed_number *n)
+{
+    const struct scalar *v = number_scalar(n);
     if (!v) literal_unsupported();
     return v;
 }
 
-double number_double(const struct boxed_number *n)
+static double scalar_double(const struct scalar *v)
 {
-    const struct scalar *v = number_value(n);
     switch (v->kind) {
     case signed_int: return v->i;
     case unsigned_long: return (double)v->u;
     case binary64: return v->d;
     }
     literal_unsupported();
+}
+
+double number_double(const struct boxed_number *n)
+{
+    return scalar_double(number_value(n));
+}
+
+signed char number_equal(const struct boxed_number *n, const void *cmd, const struct boxed_number *other)
+{
+    (void)cmd;
+    const struct scalar *a = number_value(n), *b = number_scalar(other);
+    if (!b) return 0;
+    if (a->kind == binary64 || b->kind == binary64) {
+        double x = scalar_double(a), y = scalar_double(b);
+        return x == y || (x != x && y != y);
+    }
+    if (a->kind == b->kind) return a->kind == signed_int ? a->i == b->i : a->u == b->u;
+    if (a->kind == unsigned_long) { const struct scalar *tmp = a; a = b; b = tmp; }
+    return a->i >= 0 && (unsigned long)a->i == b->u;
+}
+
+unsigned long number_hash(const struct boxed_number *n)
+{
+    /* Mixed equality rounds to binary64. Hash both kinds in that domain;
+     * integer-only equality still distinguishes integers with colliding hashes. */
+    double d = __builtin_fabs(number_double(n));
+    unsigned long whole, fraction = 0;
+    if (d < 0x1p52) {
+        whole = (unsigned long)(d + 0.5);
+        double delta = d - (double)whole;
+        fraction = (unsigned long)(__builtin_fabs(delta) * 0x1p64);
+        if (delta < 0) fraction = 0 - fraction;
+    } else if (d < 0x1p64) whole = (unsigned long)d;
+    else if (d < 0x1p116) {
+        /* Low 64 integer bits, without an out-of-range FP-to-integer cast. */
+        uint64_t bits;
+        __builtin_memcpy(&bits, &d, sizeof bits);
+        whole = ((bits & ((1ul << 52) - 1)) | (1ul << 52)) << ((bits >> 52) - 1023 - 52);
+    } else return 0; /* All low bits zero, or non-finite. */
+    return whole * 2654435761ul + fraction;
 }
 
 signed char number_bool(const struct boxed_number *n)
@@ -974,6 +1018,14 @@ void prefs_set(const struct literal *key, const void *value, const struct litera
  * owns its values; unlike CFPreferencesCopyAppValue, objectForKey: is +0. */
 extern const struct literal current_app_string __attribute__((visibility("hidden")));
 
+/* PRV1's unpooled slot is shared by all Objective-C providers. The
+ * displaced object may be an ordinary guest object, not a CFTypeRef. */
+static void defer_objc_return(const void *owned)
+{
+    const void *(*defer)(const void *) = (void *)0x50003fd9;
+    objc_send(defer(owned), "release");
+}
+
 const void *defaults_get(const void *self, const void *sel, const struct literal *key)
 {
     (void)self; (void)sel;
@@ -983,11 +1035,8 @@ const void *defaults_get(const void *self, const void *sel, const struct literal
     if ((*(const uint32_t *)0x4ffffff8 & (1u << 3)) &&
         (*(const uint32_t *)(objc + 4092) & (1u << 14)) &&
         *(const uint32_t *)(objc + 0xfc8) == UINT32_C(0x31565250)) { /* PRV1 */
-        const void *(*defer)(const void *) = (const void *(*)(const void *))(objc + 0xfd9);
-        owned = defer(owned);
-    }
-    /* Old single-context providers return the store's original borrow. */
-    if (owned) release(owned);
+        defer_objc_return(owned);
+    } else if (owned) release(owned); /* Old single-context provider: return the store's borrow. */
     return value;
 }
 
@@ -1136,3 +1185,5 @@ const void *literal_utf8(const struct literal *s, const void *sel)
     unlock_slots();
     return bytes;
 }
+
+#include "darwin-cf-set.inc"
