@@ -6,10 +6,17 @@
 
 typedef struct Context Context;
 typedef struct Value Value;
+typedef struct Handler Handler;
+struct Handler {
+    void *isa;
+    unsigned flags, reserved;
+    void (*invoke)(Handler *, Context *, Value *);
+    const void *descriptor;
+};
 struct Value { void *isa; Context *owner; void *handle; Value *next; };
-struct Context { void *isa; _Atomic(void *) engine; _Atomic(Value *) exception, values; };
-_Static_assert(sizeof(Context) == 32 && sizeof(Value) == 32, "objc.inc instance sizes");
-extern char ctx_class, val_class, sel_alloc[], sel_length[], sel_copy[], sel_release[];
+struct Context { void *isa; _Atomic(void *) engine; _Atomic(Value *) exception, values; Handler *handler; };
+_Static_assert(sizeof(Context) == 40 && sizeof(Value) == 32, "objc.inc instance sizes");
+extern char ctx_class, val_class, sel_alloc[], sel_length[], sel_copy[], sel_release[], sel_set_exception[];
 #define SEND(result, ...) ((result (*)(void *, const char *, ##__VA_ARGS__))0x50003ff0UL)
 extern void *JSGlobalContextCreate(const void *);
 extern void JSGlobalContextRelease(void *);
@@ -21,10 +28,86 @@ extern double JSValueToNumber(void *, const void *, void **);
 extern void *bridge_undefined(void *);
 extern bool bridge_is_undefined(void *, const void *);
 
+static void store_exception(Handler *block, Context *ctx, Value *value) {
+    (void)block;
+    SEND(void, Value *)(ctx, sel_set_exception, value);
+}
+
+/* The stateless default needs no Blocks runtime or allocation for delivery.
+ * Its public block identity is materialized only if a client asks for it. */
+static const struct { size_t reserved, size; const char *signature; } descriptor = {
+    0, sizeof(Handler), "v24@?0@8@16"
+};
+static const Handler builtin = { NULL, (1u << 28) | (1u << 30), 0, store_exception, &descriptor };
+static Handler *public_builtin;
+static atomic_flag handler_lock = ATOMIC_FLAG_INIT;
+static void lock_handlers(void) {
+    while (atomic_flag_test_and_set(&handler_lock)) __builtin_ia32_pause();
+}
+
+#define SYSTEM(symbol) libsystem_lookup(symbol, sizeof(symbol))
+static Handler *copy_handler(Handler *b) {
+    if (!b || b == &builtin) return b;
+    Handler *(*copy)(Handler *) = SYSTEM("__Block_copy");
+    Handler *result;
+    if (!copy || !(result = copy(b))) __builtin_trap();
+    return result;
+}
+static void release_handler(Handler *b) {
+    if (!b || b == &builtin) return;
+    void (*release)(Handler *) = SYSTEM("__Block_release");
+    if (!release) __builtin_trap();
+    release(b);
+}
+
+static Handler *snapshot(Context *self) {
+    lock_handlers();
+    /* Already global or heap: this retain never calls a capture helper. */
+    Handler *b = copy_handler(self->handler);
+    atomic_flag_clear(&handler_lock);
+    return b;
+}
+
+Handler *objc_handler(Context *self) {
+    Handler *b = snapshot(self);
+    if (!b) return NULL;
+    if (b == &builtin) {
+        lock_handlers();
+        if (!public_builtin) {
+            void *(*alloc)(size_t) = SYSTEM("_malloc");
+            void *isa = SYSTEM("__NSConcreteGlobalBlock");
+            if (!isa || !alloc || !(public_builtin = alloc(sizeof *b))) __builtin_trap();
+            *public_builtin = builtin;
+            public_builtin->isa = isa;
+        }
+        b = public_builtin;
+        atomic_flag_clear(&handler_lock);
+        return b;
+    }
+    if (b->isa == SYSTEM("__NSConcreteGlobalBlock")) return b;
+    Handler *(*autorelease)(Handler *) = provider_lookup((const char *)0x50003000,
+        "_objc_autoreleaseReturnValue", sizeof "_objc_autoreleaseReturnValue");
+    if (!autorelease) __builtin_trap();
+    return autorelease(b);
+}
+
+void objc_set_handler(Context *self, const char *cmd, Handler *b) {
+    (void)cmd;
+    Handler *owned = copy_handler(b); /* stack promotion may message captured objects */
+    lock_handlers();
+    Handler *old = self->handler;
+    self->handler = owned;
+    atomic_flag_clear(&handler_lock);
+    release_handler(old);
+}
+
 Context *objc_init(Context *self) {
     static atomic_flag initializing = ATOMIC_FLAG_INIT;
     while (atomic_flag_test_and_set(&initializing)) __builtin_ia32_pause();
-    if (!self->engine) self->engine = JSGlobalContextCreate(NULL);
+    if (!self->engine) {
+        self->handler = (Handler *)&builtin;
+        self->engine = JSGlobalContextCreate(NULL);
+    }
     Context *result = self->engine ? self : NULL;
     atomic_flag_clear(&initializing);
     if (!result) SEND(void)(self, sel_release);
@@ -43,6 +126,15 @@ static Value *wrap(Context *ctx, void *handle) {
     return value;
 }
 
+static void deliver(Context *ctx, void *thrown) {
+    Handler *b = snapshot(ctx);
+    if (!b) return;
+    Value *value = wrap(ctx, thrown);
+    if (!value) __builtin_trap();
+    b->invoke(b, ctx, value);
+    release_handler(b);
+}
+
 Value *objc_evaluate(Context *self, const char *cmd, void *source) {
     (void)cmd;
     char bytes[8192] = {0};
@@ -54,7 +146,7 @@ Value *objc_evaluate(Context *self, const char *cmd, void *source) {
     void *handle = JSEvaluateScript(self->engine, script, NULL, NULL, 1, &thrown);
     JSStringRelease(script);
     if (thrown) {
-        self->exception = wrap(self, thrown);
+        deliver(self, thrown);
         handle = bridge_undefined(self->engine);
     }
     return wrap(self, handle);
@@ -96,6 +188,7 @@ void objc_value_release(Value *self, const char *cmd) {
 }
 
 static void close_context(Context *self) {
+    objc_set_handler(self, NULL, NULL);
     self->exception = NULL;
     JSGlobalContextRelease(atomic_exchange(&self->engine, NULL));
     Value *v = atomic_exchange(&self->values, NULL);
@@ -122,6 +215,6 @@ bool objc_undefined(Value *self) { return bridge_is_undefined(self->owner->engin
 double objc_double(Value *self) {
     void *thrown = NULL;
     double result = JSValueToNumber(self->owner->engine, self->handle, &thrown);
-    if (thrown) self->owner->exception = wrap(self->owner, thrown);
+    if (thrown) deliver(self->owner, thrown);
     return result;
 }

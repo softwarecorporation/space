@@ -247,8 +247,9 @@ The Objective-C client evaluates successive literal strings against the same glo
 reads numerical results, inspects a thrown value through `context.exception`,
 clears it and resumes. The bridge counts UTF-8 bytes before copying a literal;
 it does not use its UTF-16 length as a byte count. One live context is supported;
-JS values are rooted for that context's lifetime. There is no general ARC,
-keyed subscripting, custom exception handler or JS-to-Objective-C callback.
+JS values are rooted for that context's lifetime. A copied `exceptionHandler`
+receives uncaught exceptions after the engine returns and can re-enter evaluation.
+There is no general ARC, keyed subscripting or native callback from inside JS.
 
 The [SDK-linked Objective-C client](../fixtures/darwin-objc/README.md) uses
 two more optional guest RX pages. Record `23` implements Foundation's

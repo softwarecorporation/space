@@ -170,9 +170,19 @@ clear it, releases the context, and still reads 161 from the retained value.
 After releasing that last reference, a new context must see no old global.
 Success prints `JavaScriptCore ObjC worker: PASS` and exits 0.
 
+The worker throw invokes a copied stack Block after its installing frame has
+returned. Main clears the handler while it is running. The invocation must
+keep the captured `Witness` alive, re-enter evaluation on the worker, and
+dispose of the capture on return. A second captured witness is released on
+context teardown. The fresh context's default Block is callable and can be
+reinstalled. `toDouble` on an object whose `valueOf` throws 53 must return NaN:
+nil leaves the old exception alone, a custom handler observes 53 without
+overwriting it, and the restored default stores 53. The client also calls a
+borrowed handler after clearing the property and before its pool drains.
+
 `rebuild-objc-worker.sh` takes the same SDK and output-directory arguments
 as `rebuild-objc.sh` and verifies the exact dylib list and executable bytes
-(18,952 bytes, SHA-256 `fae2ca9c27f0ccba2f07fc215ebe5eb5cb67baf9e86c9891a937411325521b66`).
+(20,168 bytes, SHA-256 `b54915a229f54c2dae389af61fab10af5af7ed443834e716f3fce93aaa294e9c`).
 Package the fixture as record 20 with GCD2 libSystem (21), worker-capable
 counted libobjc (24), and JSC2 (32). JSC1 in an otherwise identical package
 must refuse the global queue bind before guest entry. The C-only worker above

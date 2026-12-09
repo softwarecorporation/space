@@ -46,6 +46,26 @@ static atomic_int stage;
 static void await(int n) { while (atomic_load(&stage) < n) {} }
 static JSValue *saved;
 
+static atomic_int handling, disposed;
+static int conversions;
+@interface Witness : NSObject
+@end
+@implementation Witness
+- (void)dealloc { atomic_fetch_add(&disposed, 1); [super dealloc]; }
+@end
+
+static __attribute__((noinline)) void install_handler(int *main_errno) {
+    Witness *w = [Witness new];
+    context.exceptionHandler = ^(JSContext *ctx, JSValue *v) {
+        if (&errno == main_errno || ctx != context || !number(v, 161)) exit(15);
+        atomic_store(&handling, 1);
+        while (atomic_load(&handling) != 2) {}
+        if (!w || atomic_load(&disposed) || !number([ctx evaluateScript:inner], 17)) exit(16);
+        ctx.exception = v;
+    };
+    [w release];
+}
+
 int main(void) {
     context = [JSContext new];
     if (!context) return 4;
@@ -81,8 +101,17 @@ int main(void) {
         context.exception = nil;
         if (observed && !number(observed, 7)) return 9;
     }
+    install_handler(main_errno);
     atomic_store(&stage, 3);
+    while (!atomic_load(&handling)) {}
+    @autoreleasepool {
+        if (!context.exceptionHandler) return 17;
+        context.exceptionHandler = nil;
+        if (context.exceptionHandler || atomic_load(&disposed)) return 18;
+    }
+    atomic_store(&handling, 2);
     await(4);
+    if (atomic_load(&disposed) != 1) return 19;
     saved = [context.exception retain];
     if (!number(saved, 161)) return 10;
     atomic_store(&stage, 5);
@@ -93,7 +122,34 @@ int main(void) {
     [saved release];
     context = [JSContext new];
     if (!context || !number([context evaluateScript:reset], 42)) return 13;
+    void (^original)(JSContext *, JSValue *) = context.exceptionHandler;
+    JSValue *marker = [context evaluateScript:inner];
+    if (!original) return 20;
+    original(context, marker);
+    if (context.exception != marker) return 21;
+    context.exceptionHandler = nil;
+    NSString *conversion = SCRIPT("({valueOf:function(){throw 53;}})");
+    JSValue *object = [context evaluateScript:conversion];
+    if (!__builtin_isnan([object toDouble]) || context.exception != marker) return 22;
+    @autoreleasepool {
+        context.exceptionHandler = ^(JSContext *ctx, JSValue *v) {
+            if (ctx != context || ctx.exception != marker || !number(v, 53)) exit(25);
+            ++conversions;
+        };
+        void (^borrowed)(JSContext *, JSValue *) = context.exceptionHandler;
+        if (!__builtin_isnan([object toDouble]) || conversions != 1 || context.exception != marker) return 26;
+        context.exceptionHandler = nil;
+        NSString *literal = SCRIPT("53");
+        borrowed(context, [context evaluateScript:literal]);
+        [literal release];
+        if (conversions != 2) return 27;
+    }
+    context.exceptionHandler = original;
+    if (!__builtin_isnan([object toDouble]) || !number(context.exception, 53)) return 23;
+    [conversion release];
+    install_handler(main_errno);
     [context release];
+    if (atomic_load(&disposed) != 2) return 24;
     [reset release]; [fail release]; [workerAdd release];
     [mainAdd release]; [seed release]; [inner release];
     return puts("JavaScriptCore ObjC worker: PASS") < 0 ? 14 : 0;
