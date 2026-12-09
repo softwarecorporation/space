@@ -9,7 +9,7 @@ segment __PAGEZERO,0,0,4096,0,0,0,0
 segment __TEXT,1,0x1000,4096,0,4096,7,5
 section __text,__TEXT,0x1000+entry-image,text_end-entry,entry-image,0x80000400
 segment __DATA,1,0x2000,4096,4096,4096,7,3
-section __nl_symbol_ptr,__DATA,0x2000,24,4096,6
+section __nl_symbol_ptr,__DATA,0x2000,28,4096,6
 segment __LINKEDIT,0,0x3000,4096,8192,end-symbols,7,1
 .long 14,28,12
 .asciz "/usr/lib/dyld"
@@ -19,8 +19,8 @@ dylib:
 .asciz "/usr/lib/libSystem.B.dylib"
 .balign 4
 symcmd:
-.long 2,24,symbols-image,6,strings-image,end-strings
-.long 11,80,0,0,0,0,0,6,0,0,0,0,0,0,indirect-image,6,0,0,0,0
+.long 2,24,symbols-image,7,strings-image,end-strings
+.long 11,80,0,0,0,0,0,7,0,0,0,0,0,0,indirect-image,7,0,0,0,0
 .long 5,84,1,17
 .zero 60
 .long 0x1000+entry-image,0
@@ -34,13 +34,13 @@ check:
 .incbin "stdio-client.text"
 text_end:
 .org 4096
-.zero 24
+.zero 28
 .org 8192
 symbols:
-.irp name,raw,open,read,close,err,put
+.irp name,raw,open,read,close,err,put,report
     .long \name-strings,0x01000001,0
 .endr
-indirect: .long 0,1,2,3,4,5
+indirect: .long 0,1,2,3,4,5,6
 strings: .byte 0
 raw: .asciz "__exit"
 open: .asciz "_fopen"
@@ -48,4 +48,5 @@ read: .asciz "_fread"
 close: .asciz "_fclose"
 err: .asciz "_errno"
 put: .asciz "_putchar"
+report: .asciz "_perror"
 end:

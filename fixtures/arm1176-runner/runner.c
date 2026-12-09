@@ -85,6 +85,24 @@ BUS(16)
 BUS(32)
 #include "resource-stream.h"
 
+/* libc scans a NUL-terminated native string. Snapshot the checked guest
+ * span first: a shared surface is not a stable native C string. */
+static void arm_perror(uint32_t va,uint32_t bytes) {
+    char local[128], *prefix=NULL;
+    if (va) {
+        if (!bytes) deny();
+        const unsigned char *p=span(va,bytes,rd);
+        prefix=bytes<=sizeof local ? local : malloc(bytes);
+        if (!prefix) { write32(NULL,ARM_ERRNO,ENOMEM); return; }
+        memcpy(prefix,p,bytes);
+        if (prefix[bytes-1]) deny();
+    } else if (bytes) deny();
+    errno=(int32_t)read32(NULL,ARM_ERRNO);
+    perror(prefix); /* Space libSystem owns the error messages, stderr and write checks. */
+    write32(NULL,ARM_ERRNO,errno);
+    if (prefix && prefix!=local) free(prefix);
+}
+
 #ifndef SPACE_ARM_TRANSLATOR_V1
 static int read_all(int fd, void *dst, size_t bytes) {
     unsigned char *p = dst;
@@ -127,6 +145,8 @@ static const unsigned char dispatch[] = {
 #include "geometry.inc"
 }, output_code[] = {
 #include "putchar.inc"
+}, perror_code[] = {
+#include "perror.inc"
 }, live_code[] = {
 #include "live.inc"
 }, term_code[] = {
@@ -157,8 +177,9 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 #define LIVE(name,fn) {libsystem, name, VA_live_##fn, rd|ex, 0, NULL}
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
-       stdio_open, stdio_read, stdio_close, malloc_fn, free_fn };
+       stdio_open, stdio_read, stdio_close, malloc_fn, free_fn, perror_fn };
 enum { stdio_base=0x18a000, malloc_va=0x18b000, free_va=malloc_va+8 };
+enum { perror_va=0x18c000 };
 enum { dispatch_base = ARM_DISPATCH_CODE, output_base = 0x187000 };
 enum { current_context=0x19c000 };
 enum { location_va=0x188000 };
@@ -191,6 +212,7 @@ static const struct arm_export exports[] = {
     [stdio_close] = {libsystem,"_fclose",stdio_base+16,rd|ex,sizeof syscall_stub,syscall_stub},
     [malloc_fn] = {libsystem,"_malloc",malloc_va,rd|ex,sizeof syscall_stub,syscall_stub},
     [free_fn] = {libsystem,"_free",free_va,rd|ex,sizeof syscall_stub,syscall_stub},
+    [perror_fn] = {libsystem,"_perror",perror_va,rd|ex,sizeof perror_code,perror_code},
     SEND(objc_msgSend), SEND(objc_msgSendSuper), SEND(objc_msgSend_stret), SEND(objc_msgSendSuper_stret),
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
     {coregraphics, "_CGRectContainsPoint", 0x186000, rd|ex, sizeof point_query, point_query},
@@ -465,6 +487,8 @@ static int linked_svc(uint32_t pc) {
         if (!cpu.r[0]) write32(NULL,ARM_ERRNO,ENOMEM);
     } else if (pc==free_va) {
         if (!heap_release(cpu.r[0])) { puts("ARM invalid free"); exit(1); }
+    } else if (pc==perror_va+OFF_perror_svc) {
+        arm_perror(cpu.r[0],cpu.r[1]);
     } else if (pc==location_va) {
         /* AAPCS: CGPoint is returned indirectly; r1 is the borrowed event. */
         if (!borrowed.value || cpu.r[1]!=borrowed.value || !visible_generation || event_generation!=visible_generation ||
@@ -603,7 +627,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         needed[raw_exit] |= needed[normal_exit];
         needed[error_cell] |= needed[register_exit];
     }
-    needed[error_cell] |= needed[output_char] || needed[malloc_fn];
+    needed[error_cell] |= needed[output_char] || needed[malloc_fn] || needed[perror_fn];
     unsigned libc_slots=needed[decimal]+needed[stdio_open]+needed[stdio_read]+needed[stdio_close];
     if (libc_slots) {
         region_limit+=libc_slots+!needed[error_cell]; /* Imported code plus one shared errno cell. */

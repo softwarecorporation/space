@@ -1,16 +1,34 @@
 /* SDK-compiled ordinary ARM caller. Slots come from stdio-client.S. */
 #include <stdio.h>
 #include <stddef.h>
+#include <errno.h>
 _Static_assert(offsetof(FILE,_flags)==12 && offsetof(FILE,_file)==14,"Darwin ARM FILE prefix");
 struct imports { void (*exit)(int); __typeof__(&fopen) open; __typeof__(&fread) read;
-    __typeof__(&fclose) close; int *err; __typeof__(&putchar) put; };
+    __typeof__(&fclose) close; int *err; __typeof__(&putchar) put; __typeof__(&perror) report; };
 static const struct imports *const api=(void *)0x2000;
 
 int check(int argc,char **argv) {
     if (argc<4) return 100;
     unsigned char buf[64];
+    if (argv[1][0]=='D') {
+        char longer[161], *prefix=argv[2];
+        int code=EAGAIN;
+        if (argv[3][0]=='n') prefix=NULL;
+        if (argv[3][0]=='e') { prefix=argv[3]+1; code=0; }
+        if (argv[3][0]=='u') code=-17;
+        if (argv[3][0]=='l') {
+            for (unsigned i=0;i<sizeof longer-1;++i) longer[i]=argv[2][0];
+            longer[sizeof longer-1]=0; prefix=longer;
+        }
+        if (argv[3][0]=='x') { prefix=(char *)0x200fff; *prefix='X'; } /* no mapped terminator */
+        *api->err=code;
+        api->report(prefix);
+        if (*api->err==code) return 0;
+        return *api->err==EACCES ? 73 : 114;
+    }
     *api->err=71;
     FILE *a=api->open(argv[2],argv[3]);
+    if (argv[1][0]=='P' && !a) { api->report(argc>4 ? argv[4] : NULL); return *api->err; }
     if (argv[1][0]=='O') return a ? (api->close(a),254) : *api->err;
     if (!a || *api->err!=71) return 101;
     if (argv[1][0]=='X') { api->read(a,1,1,a); return 102; }
