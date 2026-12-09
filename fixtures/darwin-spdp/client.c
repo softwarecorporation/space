@@ -110,15 +110,23 @@ int main(int argc, char **argv) {
             call2(SPACE_OUTPUT_WORK_AREA,16,(void *)"read only")!=-14 ||
             call2(SPACE_OUTPUT_WORK_AREA,16,rect+1) || rect[0]!=91 || rect[5]!=92 ||
             rect[1] || rect[2]!=28 || rect[3]!=1920 || rect[4]!=1024) return 48;
+        static int output[12] = { [0]=91, [11]=92 };
+        if (call2(SPACE_OUTPUT_WORK_AREA,39,output+1)!=-22 ||
+            call2(SPACE_OUTPUT_WORK_AREA,40,(void *)"read only")!=-14 ||
+            call2(SPACE_OUTPUT_WORK_AREA,40,output+1) || output[0]!=91 || output[11]!=92 ||
+            output[1] || output[2]!=28 || output[3]!=1920 || output[4]!=1024 ||
+            output[5] || output[6] || output[7]!=1920 || output[8]!=1080 ||
+            output[9]<=0 || output[9]!=output[10]) return 48;
         static _Atomic int worker;
-        int *dest=rect+1;
+        int *dest=output+1;
         dispatch_async(dispatch_get_global_queue(0,0), ^{
-            worker = call2(SPACE_OUTPUT_WORK_AREA,16,dest)==-13 ? 1 : 2;
+            worker = call2(SPACE_OUTPUT_WORK_AREA,16,dest)==-13 &&
+                     call2(SPACE_OUTPUT_WORK_AREA,40,dest)==-13 ? 1 : 2;
         });
         while (!worker) {}
         return worker==1 && notify(1)==-13 && call(SPACE_MODAL_POLL,1)==-13 && call(SPACE_MODAL_QUERY,0)==-13 ? 49 : 50;
     }
-    if (call2(SPACE_OUTPUT_WORK_AREA,16,0)!=-13) return 51;
+    if (call2(SPACE_OUTPUT_WORK_AREA,16,0)!=-13 || call2(SPACE_OUTPUT_WORK_AREA,40,0)!=-13) return 51;
     if (mode=='a') {
         // Native client, no UIKit and no metadata grant. Attachment must
         // match the output-owned logical rectangle, not guest-selected size.

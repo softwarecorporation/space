@@ -21,8 +21,10 @@
  * ticks, x<<32|y; op 3 BUTTON: ticks, state<<32|1 (left); op 4 KEYBOARD:
  * ticks, 1<<32|normalized key. Button position is last ENTER/MOTION. */
 
-/* Independent main-context display metadata grant: (byte count 16, writable
- * address) -> 0 and four little-endian signed i32 logical values x,y,w,h. */
+/* Main-context metadata grant: (byte count, writable destination) -> 0.
+ * 16 bytes: work area x,y,w,h; 40: the same prefix, output x,y,w,h, then
+ * scale numerator and denominator. Rectangles are top-left logical units;
+ * all fields are little-endian signed i32. Neither form grants pixels. */
 #define SPACE_OUTPUT_WORK_AREA 0x3000114L
 
 /* Deferred window loan. SHOW(0, pointer to four logical i32)
