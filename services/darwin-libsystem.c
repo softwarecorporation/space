@@ -306,6 +306,221 @@ void *guest_calloc(size_t count, size_t size)
 #pragma clang section text=".text"
 extern int file_open(const char *, int, int), file_close(int);
 extern intptr_t file_read(int, void *, size_t);
+extern int64_t file_seek(int fd, int64_t offset, int whence);
+extern long bundle_path_at(unsigned index, char *path, size_t capacity);
+
+/* macOS 10.12 x86_64 INODE64 layouts. SPBFILE1 has regular-file data and
+ * absolute names, not the source Mac's metadata. Report guest read/search
+ * modes and actual file lengths; no host ownership, times or allocation. */
+struct tree_stat {
+    int32_t dev;
+    uint16_t mode, links;
+    uint64_t ino;
+    char reserved[80];
+    int64_t size;
+    char tail[40];
+};
+struct tree_entry {
+    struct tree_entry *cycle, *parent, *link;
+    long number;
+    void *pointer;
+    char *accpath, *path;
+    int err, symfd;
+    uint16_t pathlen, namelen;
+    uint64_t ino;
+    int32_t dev;
+    uint16_t links;
+    int16_t level;
+    uint16_t info, flags, instr;
+    struct tree_stat *statp;
+    char name[1];
+};
+typedef int (*tree_compare)(const struct tree_entry **, const struct tree_entry **);
+struct tree_walk {
+    struct tree_entry *cur, *child, **array;
+    int dev;
+    char *path;
+    int rfd, pathlen, items;
+    tree_compare compare;
+    int options;
+    /* Private walk state starts after the SDK struct. */
+    _Alignas(8) unsigned count;
+    unsigned started;
+    int stopped;
+    struct tree_entry sentinel;
+};
+struct tree_node {
+    uint64_t pending; /* one bit per selected file not yet visited under this directory */
+    struct tree_stat stat;
+    struct tree_entry entry;
+};
+_Static_assert(sizeof(struct tree_stat) == 144 && offsetof(struct tree_stat, size) == 96, "Darwin stat64");
+_Static_assert(offsetof(struct tree_entry, info) == 88 && offsetof(struct tree_entry, statp) == 96 &&
+               offsetof(struct tree_entry, name) == 104, "Darwin FTSENT64");
+_Static_assert(offsetof(struct tree_walk, compare) == 56 && offsetof(struct tree_walk, options) == 64,
+               "Darwin FTS64");
+enum { tree_dir = 1, tree_post = 6, tree_file = 8, tree_nostat = 10 };
+
+static struct tree_node *tree_node_of(struct tree_entry *entry)
+{ return (void *)((char *)entry - offsetof(struct tree_node, entry)); }
+
+static struct tree_entry *tree_make(struct tree_entry *parent, const char *path, unsigned len,
+                                     unsigned info, unsigned row)
+{
+    unsigned start = len;
+    while (start && path[start-1] != '/') --start;
+    if (len == 1 && path[0] == '/') start = 0;
+    size_t namelen = len - start;
+    struct tree_node *node = guest_calloc(1, sizeof *node + namelen + len + 1);
+    if (!node) return NULL;
+    struct tree_entry *e = &node->entry;
+    node->pending = UINT64_MAX;
+    e->parent = parent;
+    e->level = parent->level + 1;
+    e->pathlen = len;
+    e->namelen = namelen;
+    char *name = (char *)node + offsetof(struct tree_node, entry.name);
+    copy(name, path + start, namelen);
+    e->accpath = e->path = name + namelen + 1;
+    copy(e->path, path, len);
+    e->instr = 3; /* FTS_NOINSTR */
+    e->info = info;
+    if (info == tree_nostat) { e->err = 2; return e; }
+    e->statp = &node->stat;
+    node->stat.mode = info == tree_dir ? 0040555 : 0100444;
+    node->stat.ino = e->ino = 1u + 1024u * row + len;
+    if (info == tree_file) {
+        node->stat.links = e->links = 1;
+        int fd = file_open(e->path, 0, 0);
+        if (fd < 0) e->err = *errno_slot();
+        else {
+            node->stat.size = file_seek(fd, 0, 2);
+            if (node->stat.size < 0) e->err = *errno_slot();
+            if (file_close(fd) < 0 && !e->err) e->err = *errno_slot();
+        }
+        if (e->err) { e->info = tree_nostat; e->statp = NULL; }
+    }
+    return e;
+}
+
+static int path_prefix(const char *a, const char *b, unsigned n)
+{
+    for (unsigned i = 0; i < n; ++i) if (a[i] != b[i]) return 0;
+    return 1;
+}
+
+struct tree_walk *guest_fts_open(char *const *paths, int options, tree_compare compare)
+{
+    if (!paths || !*paths || !**paths || (options & ~0xcff)) { *errno_slot() = 22; return NULL; }
+    const char *root = *paths;
+    if (options != 0x14 || paths[1] || *root != '/') { *errno_slot() = 45; return NULL; }
+    unsigned len = 0;
+    while (len < 1024 && root[len]) ++len;
+    if (len == 1024) { *errno_slot() = 63; return NULL; }
+    /* The selected namespace has canonical names, not cwd or dot resolution. */
+    for (unsigned i = 1, start = 1; len > 1 && i <= len; ++i) {
+        if (root[i] && root[i] != '/') continue;
+        if (i == start || (i == start+1 && root[start] == '.') ||
+            (i == start+2 && root[start] == '.' && root[start+1] == '.')) {
+            *errno_slot() = 45; return NULL;
+        }
+        start = i+1;
+    }
+    if (len >= 4 && path_prefix(root, "/tmp", 4) && (len == 4 || root[4] == '/')) {
+        *errno_slot() = 45; return NULL;
+    }
+    char row[1024];
+    unsigned count = 0, first = 0, info = len == 1 ? tree_dir : tree_nostat;
+    for (;;) {
+        long size = bundle_path_at(count, row, sizeof row);
+        if (size < 0) return NULL; /* including ENOSYS on older kernels */
+        if (!size) break;
+        if (info == tree_nostat && size > len && path_prefix(row, root, len)) {
+            if (!row[len]) { info = tree_file; first = count; }
+            else if (row[len] == '/') { info = tree_dir; first = count; }
+        }
+        ++count;
+    }
+    struct tree_walk *w = guest_calloc(1, sizeof *w);
+    if (!w) return NULL;
+    w->rfd = -1;
+    w->options = options;
+    w->compare = compare;
+    w->count = count;
+    w->sentinel.level = -1;
+    w->cur = tree_make(&w->sentinel, root, len, info, first);
+    if (!w->cur) { guest_free(w); return NULL; }
+    return w;
+}
+
+/* Select the next sibling using the guest callback. A child's matching rows
+ * are consumed together, regardless of record order. Only the active parent
+ * chain and two comparison entries occupy the bounded private heap. */
+static struct tree_entry *tree_next_child(struct tree_walk *w, struct tree_entry *dir)
+{
+    uint64_t *pending = &tree_node_of(dir)->pending, selected = 0;
+    struct tree_entry *best = NULL;
+    unsigned prefix = dir->pathlen, start = prefix + (prefix != 1);
+    for (unsigned i = 0; i < w->count; ++i) {
+        uint64_t bit = UINT64_C(1) << i;
+        if (!(*pending & bit)) continue;
+        char row[1024];
+        long size = bundle_path_at(i, row, sizeof row);
+        if (size <= 0) { w->stopped = size < 0 ? *errno_slot() : 5; break; }
+        if (size <= start + 1 || !path_prefix(row, dir->path, prefix) ||
+            (prefix != 1 && row[prefix] != '/')) { *pending &= ~bit; continue; }
+        unsigned end = start;
+        while (row[end] && row[end] != '/') ++end;
+        if (best && best->pathlen == end && path_prefix(best->path, row, end)) { selected |= bit; continue; }
+        if (best && !w->compare) continue;
+        struct tree_entry *e = tree_make(dir, row, end, row[end] ? tree_dir : tree_file, i);
+        if (!e) { w->stopped = *errno_slot(); break; }
+        const struct tree_entry *a = e, *b = best;
+        if (best && w->compare(&a, &b) >= 0) guest_free(tree_node_of(e));
+        else {
+            if (best) guest_free(tree_node_of(best));
+            best = e;
+            selected = bit;
+        }
+    }
+    if (w->stopped) { if (best) guest_free(tree_node_of(best)); return NULL; }
+    *pending &= ~selected;
+    return best;
+}
+
+struct tree_entry *guest_fts_read(struct tree_walk *w)
+{
+    if (!w) { *errno_slot() = 22; return NULL; }
+    struct tree_entry *e = w->cur;
+    if (!e || w->stopped) { *errno_slot() = w->stopped; return NULL; }
+    if (w->started) {
+        if (e->info != tree_dir) {
+            w->cur = e->parent;
+            guest_free(tree_node_of(e));
+            e = w->cur;
+            if (e == &w->sentinel) { w->cur = NULL; w->path = NULL; *errno_slot() = 0; return NULL; }
+        }
+        struct tree_entry *child = tree_next_child(w, e);
+        if (w->stopped) { *errno_slot() = w->stopped; return NULL; }
+        if (child) e = child;
+        else e->info = tree_post;
+    }
+    w->started = 1;
+    w->cur = e; w->path = e->path; w->pathlen = e->pathlen + 1;
+    return e;
+}
+
+int guest_fts_close(struct tree_walk *w)
+{
+    if (!w) { *errno_slot() = 22; return -1; }
+    while (w->cur && w->cur != &w->sentinel) {
+        struct tree_entry *e = w->cur;
+        w->cur = e->parent;
+        guest_free(tree_node_of(e));
+    }
+    guest_free(w);
+    return 0;
+}
 
 int guest_mkstemp(char *path)
 {
@@ -469,8 +684,6 @@ size_t guest_fread(void *dst, size_t size, size_t count, struct stream *s)
 int guest_feof(struct stream *s) { return !!(s->flags & end_of_file); }
 int guest_ferror(struct stream *s) { return !!(s->flags & stream_error); }
 int guest_fileno(struct stream *s) { return s->fd; }
-
-extern int64_t file_seek(int fd, int64_t offset, int whence);
 
 int guest_fseek(struct stream *s, int64_t offset, int whence)
 {

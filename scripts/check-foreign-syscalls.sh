@@ -997,6 +997,16 @@ sed -n '/^space> darwinrun chmod /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pri
 echo 'PASS: chmod and lchmod affect new scratch opens, preserve held descriptors and refuse protected paths and modes'
 echo 'PASS: fchown keeps scratch ownership across unlink, refuses transfers, and distinguishes sealed and closed descriptors'
 
+fts_bundle="$BUILD_DIR/Fts.app/Contents"
+mkdir -p "$fts_bundle/MacOS" "$fts_bundle/Resources/folder"
+cp "$SPACE_DIR/fixtures/darwin-fts/fts.macho" "$fts_bundle/MacOS/Probe"
+cp "$search_bundle/Contents/Info.plist" "$fts_bundle/Info.plist"
+printf ZZ > "$fts_bundle/Resources/z"; printf b > "$fts_bundle/Resources/folder/b"; : > "$fts_bundle/Resources/folder/a"
+printf hidden > "$fts_bundle/Resources/not-selected"
+run_linked fts "$BUILD_DIR/Fts.app" 'darwinrun fts\n' "$libsystem" --bundle-resource z --bundle-resource folder/b --bundle-resource folder/a
+sed -n '/^space> darwinrun fts$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun fts' 'fts: sorted selected tree, stat, independent walks and errors PASS' 'darwin: process exit 0' 'space> halt')
+
 run_linked nslog "$SPACE_DIR/fixtures/darwin-nslog/nslog.macho" 'darwinrun log\ndarwinrun log unsupported\ndarwinrun log\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 log_lines=('nslog literal' 'nslog 100%: first | café | from-description | (null) | fifth | stack-six' 'darwin: process exit 0')

@@ -682,21 +682,25 @@ fn darwin-app-trap(frame: Int) -> Int {
     return 1
   }
   let rc = -78
+  let a = load64(frame + 8)
+  let b = load64(frame + 16)
+  let c = load64(frame + 24)
   if number >= 0x3000110 && number <= 0x3000112 {
-    rc = darwin-surface-call(number, load64(frame + 8))
+    rc = darwin-surface-call(number, a)
   }
+  if number == 0x3000104 { rc = darwin-bundle-path-at(a, b, c) }
   if number == 0x3000103 && darwin-arm-source != 0 {
     let size = load64(darwin-arm-source + 16)
     rc = -22
-    if size <= 65536 && load64(frame + 16) == 65536 {
-      rc = darwin-bundle-copy(load64(frame + 8), load64(darwin-arm-source + 8), size, 0)
+    if size <= 65536 && b == 65536 {
+      rc = darwin-bundle-copy(a, load64(darwin-arm-source + 8), size, 0)
       if rc != size { rc = -14 }
     }
   }
   if number == 0x3000102 { rc = domain-user-context() }
   if darwin-worker-bound != 0 && number == 0x3000101 { rc = domain-park-user() }
   if darwin-worker-bound != 0 && number == 0x3000100 {
-    let entry = load64(frame + 8)
+    let entry = a
     let body = darwin-provider-body-va(0)
     rc = -22
     if entry >= body && entry < body + load32(darwin-provider-rows + 12) - 8192 {
@@ -704,18 +708,18 @@ fn darwin-app-trap(frame: Int) -> Int {
     }
   }
   if number == 0x2000000 + DARWIN-SYS-GETPID { rc = darwin-launch-pid }
-  if number == 0x2000005 { rc = darwin-bundle-open(load64(frame + 8), load64(frame + 16), load64(frame + 24)) }
-  if number == 0x2000006 { rc = darwin-bundle-close(load64(frame + 8)) }
+  if number == 0x2000005 { rc = darwin-bundle-open(a, b, c) }
+  if number == 0x2000006 { rc = darwin-bundle-close(a) }
   if number == 0x2000000 + DARWIN-SYS-PIPE { rc = darwin-bundle-pipe(frame) }
-  if number == 0x2000000 + DARWIN-SYS-UNLINK { rc = darwin-bundle-unlink(load64(frame + 8)) }
-  if number == 0x2000000 + DARWIN-SYS-CHMOD { rc = darwin-bundle-chmod(load64(frame + 8), load16(frame + 16)) }
+  if number == 0x2000000 + DARWIN-SYS-UNLINK { rc = darwin-bundle-unlink(a) }
+  if number == 0x2000000 + DARWIN-SYS-CHMOD { rc = darwin-bundle-chmod(a, b & 65535) }
   if number == 0x2000000 + DARWIN-SYS-FCHOWN { rc = darwin-bundle-fchown(load32(frame + 8), load32(frame + 16), load32(frame + 24)) }
-  if number == 0x2000000 + DARWIN-SYS-ACCESS { rc = darwin-bundle-access(load64(frame + 8), load32(frame + 16)) }
-  if number == 0x2000000 + DARWIN-SYS-LSEEK { rc = darwin-bundle-seek(load32(frame + 8), load64(frame + 16), load32(frame + 24)) }
+  if number == 0x2000000 + DARWIN-SYS-ACCESS { rc = darwin-bundle-access(a, b & 0xffffffff) }
+  if number == 0x2000000 + DARWIN-SYS-LSEEK { rc = darwin-bundle-seek(a & 0xffffffff, b, c & 0xffffffff) }
   if number == 0x2000003 {
-    let addr = load64(frame + 16)
-    let n = load64(frame + 24)
-    if load64(frame + 8) != 0 { rc = darwin-bundle-read(load64(frame + 8), addr, n) }
+    let addr = b
+    let n = c
+    if a != 0 { rc = darwin-bundle-read(a, addr, n) }
     else if cap-check(current-cap, root-realm, cap-serial()) == 0 { rc = -13 }
     else if n < 0 || n > 65536 { rc = -22 }
     else if n == 0 { rc = 0 }
@@ -727,9 +731,9 @@ fn darwin-app-trap(frame: Int) -> Int {
     }
   }
   if number == 0x2000004 {
-    let fd = load64(frame + 8)
-    let addr = load64(frame + 16)
-    let length = load64(frame + 24)
+    let fd = a
+    let addr = b
+    let length = c
     if fd != 1 && fd != 2 { rc = darwin-bundle-write(fd, addr, length) }
     else if cap-check(current-cap, root-realm, cap-serial()) == 0 { rc = -13 }
     else if length < 0 || length > 65536 { rc = -22 }

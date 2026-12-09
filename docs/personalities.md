@@ -149,8 +149,17 @@ has one owner and group (both 0); each argument may name that ID or leave it
 unchanged (`(uid_t)-1` or `(gid_t)-1`). A transfer returns `EPERM`, a sealed
 file returns `EROFS`, and a closed descriptor returns `EBADF`. The
 [SDK client](../fixtures/darwin-chmod/) exercises all three refusals. Sparkle's
-updater calls `fchown` and checks `EPERM`; its earlier worker import still
-prevents the release from reaching this call.
+updater calls `fchown` and checks `EPERM`.
+
+Darwin libSystem walks one absolute bundle root with `fts_open`, `fts_read`
+and `fts_close` (`$INODE64`, `FTS_PHYSICAL | FTS_NOCHDIR`). The walk sees only
+the file paths selected at packaging. A private call copies one validated path
+at a time into guest memory; the guest derives directories from those paths,
+orders siblings with the caller's comparator and reads regular-file sizes
+through its existing descriptors. The [SDK client](../fixtures/darwin-fts/fts.c)
+checks preorder and postorder visits, nested siblings, independent walks,
+descriptor exhaustion and missing files. This does not enumerate host files,
+follow links, or include the private `/tmp` namespace.
 
 The [seek client](../fixtures/darwin-seek/README.md) uses `lseek` on those
 same descriptors. A position past EOF is valid and does not extend the file.
@@ -1095,8 +1104,8 @@ AppKit getter on either its header or body page from the worker faults the
 activation. Removing either `MUI1` marker refuses the queue import before entry.
 
 In signed Spectacle 1.2 build 672, Sparkle now binds `_dispatch_get_global_queue`
-at its libSystem ordinal. Binding proceeds through `_ftell` and stops before
-entry at `_fts_close$INODE64`. No Spectacle window is established by this test.
+at its libSystem ordinal. Binding proceeds through `_fts_read$INODE64` and
+stops before entry at `_futimes`. No Spectacle window is established by this test.
 
 Spectacle's executable also calls `dispatch_once`. The provider runs the
 block synchronously, then writes the SDK's completed token (`~0L`). Nested

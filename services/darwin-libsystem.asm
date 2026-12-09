@@ -6,6 +6,7 @@ extern guest_malloc,guest_calloc,guest_free,block_copy,block_release,block_assig
 extern guest_fopen,guest_fread,guest_ferror,guest_feof,guest_fclose
 extern guest_fwrite,guest_fputc,guest_fileno,guest_fseek,guest_ftell,guest_fprintf
 extern guest_mkstemp
+extern guest_fts_open,guest_fts_read,guest_fts_close
 extern guest_strtoull,guest_find_unwind_sections,guest_register_add_image,guest_sprintf_chk
 extern guest_asprintf,guest_dispatch_async,guest_dispatch_main,guest_dispatch_once
 extern guest_dispatch_get_global_queue
@@ -14,6 +15,7 @@ extern provider_image_size
 global global_block_class,stack_block_class,heap_block_class,copy,fill,fatal,errno_slot
 global main_queue,global_queue,current_context,worker_wake,worker_park
 global file_open,file_read,file_write,file_close,file_seek,string_compare
+global bundle_path_at
 db 'SPDYLIB1'
 dd start, (exports_end-exports)/8
 exports:
@@ -55,6 +57,7 @@ dd main_queue_name, main_queue, dispatch_async_name, queue_submit, dispatch_main
 dd dispatch_once_name, run_once, global_queue_name, get_global_queue
 dd hash_create_name, hash_create, hash_search_name, hash_search
 dd mutex_lock_name, mutex_lock, mutex_unlock_name, mutex_unlock
+dd fts_open_name, tree_open, fts_read_name, tree_read, fts_close_name, tree_close
 exports_end:
 rune_name: db '__DefaultRuneLocale',0
 unwind_name: db '__dyld_find_unwind_sections',0
@@ -132,6 +135,9 @@ hash_create_name: db '_hash_create',0
 hash_search_name: db '_hash_search',0
 mutex_lock_name: db '_pthread_mutex_lock',0
 mutex_unlock_name: db '_pthread_mutex_unlock',0
+fts_open_name: db '_fts_open$INODE64',0
+fts_read_name: db '_fts_read$INODE64',0
+fts_close_name: db '_fts_close$INODE64',0
 
 ; Opaque ABI identities, not Objective-C classes with message dispatch.
 align 8, db 0
@@ -172,6 +178,9 @@ hash_create: jmp guest_hash_create
 hash_search: jmp guest_hash_search
 mutex_lock: jmp guest_mutex_lock
 mutex_unlock: jmp guest_mutex_unlock
+tree_open: jmp guest_fts_open
+tree_read: jmp guest_fts_read
+tree_close: jmp guest_fts_close
 
 start:
     mov rax,[rsp]
@@ -270,6 +279,9 @@ file_chmod:
     jmp file_call
 file_fchown:
     mov eax,0x200007b
+    jmp file_call
+bundle_path_at:
+    mov eax,0x3000104
     jmp file_call
 file_read:
     mov eax,0x2000003
@@ -481,6 +493,12 @@ pattern16:
 ; There are no signals. The opaque SDK jmp_buf stays
 ; entirely in user space, as do the restored stack and continuation.
 save_context:
+    jmp save_registers
+resume_context:
+    jmp resume_registers
+
+section .text
+save_registers:
     mov [rdi],rbx
     mov [rdi+8],rbp
     lea rax,[rsp+8]
@@ -495,7 +513,7 @@ save_context:
     fnstcw [rdi+76]
     xor eax,eax
     ret
-resume_context:
+resume_registers:
     mov eax,1
     test esi,esi
     cmovnz eax,esi
