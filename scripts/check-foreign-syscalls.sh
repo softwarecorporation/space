@@ -737,7 +737,7 @@ foundation=("$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc.b
 check_foundation_json() {
   local label=$1 input='' mode
   shift
-  local -a modes=(authored roundtrip encodings numbers malformed space-limits)
+  local -a modes=(authored roundtrip encodings numbers malformed space-limits defaults-read defaults-write defaults-file space-bytes)
   for mode in "${modes[@]}"; do input+="darwinrun json $mode\\n"; done
   run_linked "$label" "$SPACE_DIR/fixtures/darwin-json/client.macho" "$input" "$@"
   sed -n '/^space> darwinrun json authored$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
@@ -745,6 +745,13 @@ check_foundation_json() {
     echo 'space> halt')
 }
 check_foundation_json json "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+check_keyed_coding() {
+  local label=$1 fixture="$SPACE_DIR/fixtures/darwin-keyed-coding"
+  shift
+  run_linked "$label" "$fixture/client.macho" 'darwinrun coding apple\ndarwinrun coding guest\ndarwinrun coding reject\n' "$@"
+  python3 "$fixture/check-transcript.py" "$SERIAL_LOG"
+}
+check_keyed_coding keyed-coding "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 array_client="$SPACE_DIR/fixtures/darwin-array-class/array-class.macho"
 run_linked array-class "$array_client" 'darwinrun array\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 grep -A1 -xF 'CoreFoundation NSArray: PASS' "$SERIAL_LOG" | cmp - <(printf 'CoreFoundation NSArray: PASS\ndarwin: process exit 0\n')
@@ -763,15 +770,17 @@ sed -n '/^space> darwinrun mutable check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp
 echo 'PASS: mutable arrays preserve insertion order and duplicates, remove by index, and refuse out-of-range removal'
 
 run_linked array-arguments "$SPACE_DIR/fixtures/darwin-array-arguments/array-arguments.macho" \
-  'darwinrun args check\ndarwinrun args overflow\ndarwinrun args append-overflow\ndarwinrun args mutation\ndarwinrun args check\n' \
+  'darwinrun args check\ndarwinrun args capacity\ndarwinrun args overflow\ndarwinrun args append-overflow\ndarwinrun args mutable-overflow\ndarwinrun args mutation\ndarwinrun args check\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 args_ok=('space> darwinrun args check' 'NSArray arguments: PASS' 'darwin: process exit 0')
 sed -n '/^space> darwinrun args check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
-  "${args_ok[@]}" 'space> darwinrun args overflow' 'NSArray arguments: constructing 17' 'darwin: process exit 127' \
-  'space> darwinrun args append-overflow' 'NSArray arguments: appending to 16' 'darwin: process exit 127' \
+  "${args_ok[@]}" 'space> darwinrun args capacity' 'NSArray arguments: PASS' 'darwin: process exit 0' \
+  'space> darwinrun args overflow' 'NSArray arguments: constructing 33' 'darwin: process exit 127' \
+  'space> darwinrun args append-overflow' 'NSArray arguments: appending to 32' 'darwin: process exit 127' \
+  'space> darwinrun args mutable-overflow' 'NSArray arguments: adding to mutable 32' 'darwin: process exit 127' \
   'space> darwinrun args mutation' 'NSArray arguments: reporting mutation' 'darwin: process exit 127' \
   "${args_ok[@]}" 'space> halt' '  halting on request')
-echo 'PASS: NSArray copies ordered argument slots and appends independently; constructing or appending a 17th element is refused'
+echo 'PASS: NSArray copies ordered argument slots and appends independently; constructing or appending a 33rd element is refused'
 
 python3 - "$BUILD_DIR" <<'PY'
 from pathlib import Path
@@ -1456,6 +1465,7 @@ if [[ -n ${EXPAT_DIR:-} ]]; then
   xml_fixture="$SPACE_DIR/fixtures/darwin-xml-document"
   xml_records=("$libsystem" "23:$BUILD_DIR/foundation-xml.bin" "24:$BUILD_DIR/libobjc.bin" "29:$BUILD_DIR/corefoundation.bin")
   check_foundation_json json-xml "${xml_records[@]}" "43:$BUILD_DIR/xml.bin"
+  check_keyed_coding keyed-coding-xml "${xml_records[@]}" "43:$BUILD_DIR/xml.bin"
   defaults_fixture="$SPACE_DIR/fixtures/darwin-user-defaults"
   cp "$defaults_fixture/return-worker.macho" "$bundle/Contents/MacOS/Reader"
   cp "$defaults_fixture/Defaults.xml" "$bundle/Contents/Resources/"

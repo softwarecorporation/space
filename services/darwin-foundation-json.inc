@@ -3,7 +3,6 @@
 #define coreJSON_ASSERT(expr) ((void)0)
 #define JSON_MAX_DEPTH 8
 #include "darwin-json/core_json.c"
-#include "darwin-cf-slot.h"
 
 extern __attribute__((visibility("hidden"))) const struct error json_error;
 extern __attribute__((visibility("hidden"))) const char json_class[], error_class[];
@@ -34,11 +33,6 @@ static const void *json_fail(const void **out)
     return NULL;
 }
 
-static void json_free(void *p)
-{
-    if (p) ((void (*)(void *))descriptor_api("_free", sizeof "_free"))(p);
-}
-
 struct sized_string { const void *isa; char *bytes; size_t length, units, refs; };
 _Static_assert(sizeof(struct sized_string) == 40, "length-delimited NSString instance ABI");
 size_t json_string_bytes_count(struct sized_string *s, const void *cmd, size_t encoding)
@@ -51,7 +45,7 @@ void *json_string_retain(struct sized_string *s, const void *cmd) { (void)cmd; e
 void json_string_release(struct sized_string *s, const void *cmd)
 {
     (void)cmd;
-    if (extra_drop_last(&s->refs)) { s->isa = NULL; json_free(s->bytes); }
+    if (extra_drop_last(&s->refs)) { s->isa = NULL; guest_free(s->bytes); }
 }
 
 static unsigned json_hex4(const char *p)
@@ -70,7 +64,7 @@ static unsigned json_utf8_scalar(char *bytes, uint32_t u)
 }
 
 /* The grammar pass already checked every escape and surrogate pair. */
-static const void *json_string(const char *p, size_t n)
+static const void *json_string(const char *p, size_t n, int key, const struct sized_string *previous)
 {
     char *bytes = guest_malloc(n + 1);
     if (!bytes) return NULL;
@@ -99,8 +93,21 @@ static const void *json_string(const char *p, size_t n)
         }
     }
     bytes[j] = 0;
+    if (previous && previous->length == j && equal_bytes(bytes, previous->bytes, j)) {
+        guest_free(bytes);
+        return (void *)foundation_send(previous, "retain");
+    }
+    /* CF stores small ASCII strings entirely inside a reusable slot. Keep
+     * length-delimited strings (including embedded NUL) on the sized path. */
+    if (!key && j < sizeof(((struct inline_string *)0)->bytes) && j == units) {
+        size_t i = 0;
+        while (bytes[i]) ++i;
+        const void *(*create)(const void *, const char *, uint32_t) = CF(CFStringCreateWithCString);
+        const void *text = i == j && create ? create(NULL, bytes, 0x0600 /* ASCII */) : NULL;
+        if (text) { guest_free(bytes); return text; }
+    }
     struct sized_string *s = (void *)foundation_send(sized_string_class, alloc_sel);
-    if (!s) { json_free(bytes); return NULL; }
+    if (!s) { guest_free(bytes); return NULL; }
     s->bytes = bytes; s->length = j; s->units = units;
     return s;
 }
@@ -195,32 +202,43 @@ static const void *json_constant(const char *name, size_t length)
 }
 #define JSON_CONST(name) json_constant("_" #name, sizeof("_" #name))
 
-static const void *json_decode(JSONTypes_t type, const char *p, size_t n)
+static const void *json_decode(JSONTypes_t type, const char *p, size_t n, const struct dictionary *previous)
 {
     switch (type) {
     case JSONNull: return JSON_CONST(kCFNull);
     case JSONTrue: return JSON_CONST(kCFBooleanTrue);
     case JSONFalse: return JSON_CONST(kCFBooleanFalse);
     case JSONNumber: return json_number(p, n);
-    case JSONString: return json_string(p, n);
+    case JSONString: return json_string(p, n, 0, NULL);
     case JSONArray: case JSONObject: break;
     default: return NULL;
     }
-    const void *values[array_capacity], *keys[array_capacity], *result = NULL;
+    /* Same recursion-frame storage for 32 elements or 16 key/value pairs. */
+    const void *values[array_capacity], **keys = values + array_capacity/2, *result = NULL;
+    const struct dictionary *prior = NULL;
     size_t count = 0, start = 0, next = 0;
     JSONPair_t pair; JSONStatus_t status;
     while ((status = JSON_Iterate(p, n, &start, &next, &pair)) == JSONSuccess) {
-        if (count == array_capacity) break;
-        const void *key = pair.key ? json_string(pair.key, pair.keyLength) : NULL;
+        if (count == (type == JSONArray ? array_capacity : array_capacity/2)) break;
+        /* Adjacent records often have the same keys in the same order. The
+         * previous immutable dictionary is still held by this array's decoder. */
+        const struct sized_string *candidate = previous && count < previous->count ? previous->pairs[count].key : NULL;
+        const void *key = pair.key ? json_string(pair.key, pair.keyLength, 1, candidate) : NULL;
         if (pair.key && !key) break;
-        const void *value = json_decode(pair.jsonType, pair.value, pair.valueLength);
+        const void *value = json_decode(pair.jsonType, pair.value, pair.valueLength, pair.jsonType == JSONObject ? prior : NULL);
         if (!value) { foundation_send(key, "release"); break; }
-        keys[count] = key; values[count++] = value;
+        prior = type == JSONArray && pair.jsonType == JSONObject ? value : NULL;
+        if (key) keys[count] = key;
+        values[count++] = value;
     }
     if (status == JSONNotFound) result = type == JSONArray ?
         (void *)array_from_objects(array_class, NULL, values, count) :
         (void *)dictionary_create(dict_class, NULL, values, keys, count);
-    while (count) { --count; foundation_send(keys[count], "release"); foundation_send(values[count], "release"); }
+    while (count) {
+        --count;
+        if (type == JSONObject) foundation_send(keys[count], "release");
+        foundation_send(values[count], "release");
+    }
     return result;
 }
 
@@ -270,7 +288,7 @@ const void *json_read(const void *cls, const void *cmd, const void *data, size_t
     const char *p = json_utf8_data(snapshot, &n, normalized);
     if (JSON_Validate(p, n) != JSONSuccess) return json_fail(error);
     skipSpace(p, &i, n);
-    const void *result = isOpenBracket_(p[i]) ? json_decode(getType(p[i]), p+i, n-i) : NULL;
+    const void *result = isOpenBracket_(p[i]) ? json_decode(getType(p[i]), p+i, n-i, NULL) : NULL;
     return result ? result : json_fail(error);
 }
 

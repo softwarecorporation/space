@@ -106,18 +106,31 @@ int main(int argc, char **argv) {
         objc_enumerationMutation([NSArray arrayWithObjects:NULL count:0]);
         return 90;
     }
-    id objects[17];
-    for (NSUInteger i = 0; i < 17; ++i) objects[i] = @"argument";
+    id objects[33];
+    for (NSUInteger i = 0; i < 33; ++i) objects[i] = i % 2 ? @"odd" : @"even";
+    if (!strcmp(argv[1], "capacity")) {
+        NSArray *shorter = [NSArray arrayWithObjects:objects count:31];
+        if (!matches(shorter,objects,31) || !matches([shorter arrayByAddingObject:objects[31]],objects,32) ||
+            !matches([NSArray arrayWithObjects:objects count:32],objects,32)) return 5;
+        return puts("NSArray arguments: PASS") < 0 ? 8 : 0;
+    }
     if (!strcmp(argv[1], "overflow")) {
-        static const char before[] = "NSArray arguments: constructing 17\n";
+        static const char before[] = "NSArray arguments: constructing 33\n";
         if (write(STDOUT_FILENO, before, sizeof before - 1) != sizeof before - 1) return 8;
-        [NSArray arrayWithObjects:objects count:17];
+        [NSArray arrayWithObjects:objects count:33];
     } else if (!strcmp(argv[1], "append-overflow")) {
-        NSArray *full = [NSArray arrayWithObjects:objects count:16];
-        if (!matches(full, objects, 16)) return 5;
-        static const char before[] = "NSArray arguments: appending to 16\n";
+        NSArray *full = [NSArray arrayWithObjects:objects count:32];
+        if (!matches(full, objects, 32)) return 5;
+        static const char before[] = "NSArray arguments: appending to 32\n";
         if (write(STDOUT_FILENO, before, sizeof before - 1) != sizeof before - 1) return 8;
-        [full arrayByAddingObject:objects[16]];
+        [full arrayByAddingObject:objects[32]];
+    } else if (!strcmp(argv[1], "mutable-overflow")) {
+        NSMutableArray *full = [NSMutableArray array];
+        for (NSUInteger i = 0; i < 32; ++i) [full addObject:objects[i]];
+        if (!matches(full, objects, 32)) return 5;
+        static const char before[] = "NSArray arguments: adding to mutable 32\n";
+        if (write(STDOUT_FILENO, before, sizeof before - 1) != sizeof before - 1) return 8;
+        [full addObject:objects[32]];
     } else return 64;
     return 90; // Even returning nil or a truncated array is not a Space refusal.
 }

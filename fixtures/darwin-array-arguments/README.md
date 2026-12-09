@@ -6,7 +6,7 @@ SDK to exercise the messages Sparkle uses to assemble its argument list
 appcast query results (`-objectEnumerator` and `-nextObject`). Both array class
 references bind to CoreFoundation, as in the [mutable-array fixture](../darwin-mutable-array/README.md).
 
-On macOS run only `./array-arguments.macho check`. Success prints
+On macOS run `./array-arguments.macho check` and `./array-arguments.macho capacity`. Success prints
 `NSArray arguments: PASS` followed by LF and exits 0. It checks six ordered
 slots after overwriting the caller's buffer, including two occurrences of
 one `NSObject` subclass instance. Its `retain`/`release` callbacks record
@@ -25,12 +25,13 @@ The same executable consumes one element with `nextObject`, then reads the
 rest with a compiled `for … in` loop. It also requests two slots at a time
 through `NSFastEnumerationState` and checks the items and mutation counter.
 
+`capacity` constructs 32 alternating elements directly and by appending to 31.
 On Space, `bash scripts/check-foreign-syscalls.sh` also runs `overflow`
-(construct 17), `append-overflow` (append to 16) and `mutation` (explicitly
+(construct 33), `append-overflow` (append to 32), `mutable-overflow` (add to a verified full mutable array) and `mutation` (explicitly
 report a mutation to libobjc). Each mode writes a
 marker immediately before the message and must stop with guest status 127.
 Any return, including nil or a truncated result, exits 90 and fails the gate.
-The 16-element limit is Space policy, not a macOS limit.
+The 32-element limit is Space policy, not a macOS limit.
 
 ## Rebuild from the repository root
 
@@ -45,4 +46,4 @@ llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$out/array-arguments.m
 ```
 
 The rebuild compares the x86_64 PIE byte-for-byte against the fixture
-(18,816 bytes; SHA-256 `62776b4c027eff821406d9a378bf95dbba01c58bf614dca9d10fdc2161992b66`).
+(18,784 bytes; SHA-256 `b4c4fc8d19f3a9fbf23c368799700bf5be9cfc4c80eb0d1beda884defcf0d9d0`).

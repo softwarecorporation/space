@@ -819,7 +819,7 @@ checks independent arrays, duplicate elements in order, one retain per insertion
 and the matching releases on removal and final array release. Static class
 objects can be elements; their class-side `retain` and `release` do not extend
 the lifetime of ordinary instances. Guest arrays inherit `count` and indexed
-reads from `NSArray`, hold up to 16 elements, and have no autorelease pool.
+reads from `NSArray`, hold up to 32 elements, and have no autorelease pool.
 Removing at `count` terminates the client with status 127 rather than raising
 the catchable `NSRangeException` provided by macOS.
 Lookup 75 resolves `NSMutableCharacterSet` at Foundation ordinal 2. To filter
@@ -1359,7 +1359,7 @@ Space now implements that constructor and `-arrayByAddingObject:` without a
 process-specific argument container. The [SDK client](../fixtures/darwin-array-arguments/)
 passed on macOS and Space: clearing the input buffer does not clear the array,
 duplicate objects keep their positions, and appending to a mutable source yields
-an independent result. Space permits up to 16 elements and refuses a 17th at
+an independent result. Space permits up to 32 elements and refuses a 33rd at
 construction or append. Building arguments does not start a helper or grant
 access to its path.
 
@@ -1563,8 +1563,28 @@ signed Spectacle executable binds `NSGraphicsContext` at lookup 343.
 The [Foundation JSON client](../fixtures/darwin-json/) parses shortcut-shaped
 arrays and dictionaries and writes compact or pretty JSON. The same x86_64
 client checks values, escaped strings and error reporting on macOS and Space.
-The signed executable now binds `NSJSONSerialization` at lookup 344. Its next
-missing import is `NSKeyedArchiver` at 345, before application entry.
+In Space, the default-list fixture also encodes and reads back all 18 default
+shortcuts and both strings in each pair, in memory and after closing and
+reopening a guest scratch file. This does not persist preferences between
+activations. Arrays admit 32 entries; a 33rd is refused. The XML
+reader retains its separate 16-result limit.
+The signed executable binds `NSJSONSerialization` at lookup 344.
+
+The [Foundation keyed-coding client](../fixtures/darwin-keyed-coding/) reads a
+shipped Spectacle 0.8.6 `ZKHotKey` binary archive through a registered class
+alias. Guest `initWithCoder:` reads its three fields. The reverse path invokes
+guest `encodeWithCoder:`. Python's plistlib read the resulting archive, and
+Apple's `NSKeyedUnarchiver` on macOS 27.2 decoded all 303 guest-produced bytes
+into the expected object (`Independent`, −17, 4886718345).
+Only a static main-image guest class directly derived from NSObject can receive
+the callback. The provider snapshots NSData and validates the archive before
+class selection. This profile admits one root, eight fields (integer, nil or
+ASCII string), up to eight aliases, and at most 3,840 input bytes subject to
+available guest memory. It does not implement unrestricted graph decoding,
+NSSecureCoding, or exception-safe reclamation of abandoned coding sessions.
+The unchanged signed executable resolves `NSKeyedArchiver` and
+`NSKeyedUnarchiver` at lookups 345 and 346. It still stops before entry, at
+`NSMutableSet` (349); the callback proof uses the separate SDK client.
 
 [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
 is a dynamically linked ARMv6 executable. With the packaged ARM1176 translator,

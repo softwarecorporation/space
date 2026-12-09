@@ -6,6 +6,7 @@
 #include "darwin-libobjc-observer.h"
 #include "darwin-launch-slot.h"
 #include "darwin-compiled-selector.h"
+#include "darwin-cf-slot.h"
 
 extern uintptr_t foundation_send(const void *, const char *, ...);
 extern void foundation_unsupported(void) __attribute__((noreturn));
@@ -311,17 +312,19 @@ struct charset { const void *isa; struct set_data *data; };
 _Static_assert(sizeof(struct charset) == 16 && offsetof(struct set_data, exceptions) == 8,
                "NSCharacterSet ABI and immutable singleton prefixes");
 
-static const uint32_t alphanumeric_ranges[][2] = {
-#include "darwin-alphanumeric.inc"
-};
+#include "darwin-alphanumeric-packed.h"
 
 static int alphanumeric(uint32_t c)
 {
-    size_t lo = 0, hi = sizeof alphanumeric_ranges / sizeof *alphanumeric_ranges;
+    if (c > 0x10ffff) return 0;
+    unsigned plane = c >> 16;
+    size_t lo = alphanumeric_plane[plane], hi = alphanumeric_plane[plane+1];
+    c &= 0xffff;
     while (lo < hi) {
         size_t m = (lo + hi) / 2;
-        if (c < alphanumeric_ranges[m][0]) hi = m;
-        else if (c > alphanumeric_ranges[m][1]) lo = m + 1;
+        uint32_t start = alphanumeric_start[m];
+        if (c < start) hi = m;
+        else if (c - start > alphanumeric_width[alphanumeric_width_index[m]]) lo = m + 1;
         else return 1;
     }
     return 0;
@@ -522,6 +525,11 @@ static void *descriptor_api(const char *name, size_t size)
     void *fn = libsystem_lookup(name, size);
     if (!fn) foundation_unsupported();
     return fn;
+}
+
+static void guest_free(void *p)
+{
+    if (p) ((void (*)(void *))descriptor_api("_free", sizeof "_free"))(p);
 }
 
 static void close_fd(int fd)
@@ -833,17 +841,19 @@ static int extra_drop_last(size_t *count)
     return !old;
 }
 
-enum { array_capacity = 16 };
+/* Inline slots keep indexed access, snapshots and fast enumeration on one ABI.
+ * Bound each array's element storage to 256 bytes in the 4 KiB object arena. */
+enum { array_capacity = 32 };
 struct owned_array {
     const void *isa;
     size_t count;
     const void *objects[array_capacity];
     size_t extra_refs;
 };
-_Static_assert(sizeof(struct owned_array) == 152 && offsetof(struct owned_array, objects) == 16,
+_Static_assert(sizeof(struct owned_array) == 280 && offsetof(struct owned_array, objects) == 16,
                "owned slots and inherited NSArray accessors");
 struct mutable_array { struct owned_array slots; size_t busy; };
-_Static_assert(sizeof(struct mutable_array) == 160, "NSMutableArray allocation");
+_Static_assert(sizeof(struct mutable_array) == 288, "NSMutableArray allocation");
 
 /* Nested readers may call guest code. A conflicting writer must never wait
  * on a reader that might be its own caller. */
@@ -2087,17 +2097,21 @@ static const void *script_diagnostic(enum script_error reason)
     return d;
 }
 
-static const void *script_failure(const void **out, enum script_error reason)
+static const void *foundation_borrow(const void *owned)
 {
-    if (!out) return NULL;
-    const void *dict = (void *)foundation_send(script_diagnostic(reason), "retain");
+    if (!owned) return NULL;
     const char *objc = (const char *)0x50003000;
     if ((*(const uint32_t *)(objc + 4092) & (1u << 14)) &&
         *(const uint32_t *)(objc + 0xfc8) == UINT32_C(0x31565250)) {
         const void *(*defer)(const void *) = (void *)(objc + 0xfd9); /* PRV1 */
-        foundation_send(defer(dict), "release");
-    } else foundation_send(dict, "autorelease");
-    *out = dict;
+        foundation_send(defer(owned), "release");
+    } else foundation_send(owned, "autorelease");
+    return owned;
+}
+
+static const void *script_failure(const void **out, enum script_error reason)
+{
+    if (out) *out = foundation_borrow((void *)foundation_send(script_diagnostic(reason), "retain"));
     return NULL;
 }
 
@@ -2250,6 +2264,7 @@ void foundation_assert_method(void *self, void *cmd, void *method, void *object,
 /* This freestanding adapter shares the fixed RX reservation with XML. */
 #pragma clang attribute push(__attribute__((minsize)), apply_to=function)
 #include "darwin-foundation-json.inc"
+#include "darwin-foundation-keyed.inc"
 #pragma clang attribute pop
 
 #ifdef SPACE_FOUNDATION_XML
@@ -2258,7 +2273,8 @@ void foundation_assert_method(void *self, void *cmd, void *method, void *object,
 extern __attribute__((visibility("hidden"))) const char xml_class[], xml_element_class[], xml_attribute_class[];
 extern __attribute__((visibility("hidden"))) const void *const xml_errors[];
 enum xml_failure { xml_options, xml_read, xml_parse, xml_path, xml_limit };
-enum { xml_capacity = sizeof(((struct xml_tree *)0)->nodes) / sizeof(struct xml_node) };
+enum { xml_capacity = sizeof(((struct xml_tree *)0)->nodes) / sizeof(struct xml_node), xml_array_limit = 16 };
+_Static_assert(xml_array_limit <= array_capacity, "XML results fit the shared array");
 struct xml_element { const void *isa, *name; struct owned_array *attributes; };
 struct xml_attribute { const void *isa; const struct name_string *name, *value; };
 struct xml_storage {
@@ -2422,14 +2438,14 @@ static struct xml_element *xml_cached_element(struct xml_storage *tree, unsigned
     struct xml_element **slot = &tree->elements[index];
     struct xml_element *element = __atomic_load_n(slot, __ATOMIC_ACQUIRE);
     if (element) return element;
-    struct field { const char *source; size_t bytes; } fields[2*array_capacity+1];
+    struct field { const char *source; size_t bytes; } fields[2*xml_array_limit+1];
     fields[0] = (struct field){tree->strings + tree->nodes[index].name, length+1};
     size_t used = 1, size = length+1;
     const char *values = tree->strings + tree->names_size;
     for (unsigned i = 0; i < tree->attr_count; ++i) {
         const struct xml_attr *entry = &tree->attrs[i];
         if (entry->owner != index) continue;
-        if (used == 2*array_capacity+1) return NULL;
+        if (used == 2*xml_array_limit+1) return NULL;
         for (unsigned j = 0; j < 2; ++j) {
             unsigned offset = j ? entry->value : entry->name;
             size_t end = xml_field_end(values, tree->values_size, offset);
@@ -2507,8 +2523,8 @@ struct owned_array *xml_document_query(const struct xml_document *doc, const voi
         matches = next;
     }
 
-    if (__builtin_popcountll(matches) > array_capacity) return xml_fail(error, xml_limit);
-    const void *objects[array_capacity];
+    if (__builtin_popcountll(matches) > xml_array_limit) return xml_fail(error, xml_limit);
+    const void *objects[xml_array_limit];
     size_t count = 0;
     for (unsigned i = 0; i < tree->count; ++i) if (matches & (UINT64_C(1) << i)) {
         struct xml_element *element = xml_cached_element(tree, i, length);

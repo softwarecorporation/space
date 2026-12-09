@@ -12,6 +12,11 @@ string_export 'NSFileOwnerAccountID', 'NSFileOwnerAccountID'
 string_export 'NSFilePosixPermissions', 'NSFilePosixPermissions'
 string_export 'NSFileTypeDirectory', 'NSFileTypeDirectory'
 string_export 'NSFileTypeSymbolicLink', 'NSFileTypeSymbolicLink'
+string_export 'NSLocalizedFailureReasonErrorKey', 'NSLocalizedFailureReason'
+string_export 'NSOSStatusErrorDomain', 'NSOSStatusErrorDomain'
+string_export 'NSPOSIXErrorDomain', 'NSPOSIXErrorDomain'
+string_export 'NSURLErrorFailingURLErrorKey', 'NSErrorFailingURLKey'
+string_export 'NSUnderlyingErrorKey', 'NSUnderlyingError'
 align 8, db 0
 script_number_key:
 string_export 'NSAppleScriptErrorNumber', 'NSAppleScriptErrorNumber'
@@ -88,11 +93,6 @@ dd 0, (exports_end-exports)/8
 %endmacro
 %macro foundation_error_keys 1
     %1 NSLocalizedDescriptionKey, 'NSLocalizedDescription'
-    %1 NSLocalizedFailureReasonErrorKey, 'NSLocalizedFailureReason'
-    %1 NSOSStatusErrorDomain
-    %1 NSPOSIXErrorDomain
-    %1 NSURLErrorFailingURLErrorKey, 'NSErrorFailingURLKey'
-    %1 NSUnderlyingErrorKey, 'NSUnderlyingError'
 %endmacro
 %macro foundation_keys 1
     %1 NSCocoaErrorDomain
@@ -128,6 +128,7 @@ dd mutable_array_export-$$, mutable_array_class-$$, center_export-$$, center_cla
 dd mutable_charset_export-$$, mutable_charset_class-$$, mutable_dict_export-$$, mutable_dict_class-$$
 dd script_export-$$, script_class-$$
 dd json_export-$$, json_class-$$
+dd archiver_export-$$, archiver_class-$$, unarchiver_export-$$, unarchiver_class-$$
 %ifdef SPACE_FOUNDATION_XML
 dd xml_export-$$, xml_class-$$
 dd xml_element_export-$$, xml_element_class-$$, xml_node_export-$$, xml_node_class-$$
@@ -176,6 +177,7 @@ NSFileSize_symbol: db '_'
 NSFileSize_value: db 'NSFileSize',0
 array_name equ array_export + 14
 timer_name equ timer_export + 14
+archiver_export: db '_OBJC_CLASS_$_NSKeyedArchiver',0
 times (DARWIN_STRING_CLASS-0x50002000)-($-$$) db 0
 foundation_class string, 16, string_methods, string_class_methods
 string_export: db '_OBJC_CLASS_$_NSString',0
@@ -345,6 +347,7 @@ json_export: db '_OBJC_CLASS_$_NSJSONSerialization',0
 times 0x500-($-$$) db 0
 foundation_file_keys key_object
 foundation_error_keys key_object
+foundation_class archiver, 24, archiver_methods, archiver_class_methods, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
 foundation_class pipe, 80, pipe_methods, pipe_class_methods
 pipe_export: db '_OBJC_CLASS_$_NSPipe',0
 thread_export: db '_OBJC_CLASS_$_NSThread',0
@@ -356,8 +359,6 @@ NSAssertionHandlerKey_symbol: db '_NSAssertionHandlerKey',0
 NSAssertionHandlerKey_value equ assertion_name
 %ifdef SPACE_FOUNDATION_XML
 timer_export: db '_OBJC_CLASS_$_NSTimer',0
-NSOSStatusErrorDomain_symbol: db '_'
-NSOSStatusErrorDomain_value: db 'NSOSStatusErrorDomain',0
 %else
 paths_export: db '_NSSearchPathForDirectoriesInDomains',0
 %endif
@@ -368,11 +369,6 @@ center_class: dq center_meta, DARWIN_ROOT_CLASS, 0, 0, center_ro
 %exitmacro
 %elifidn %1, NSFileType
 %exitmacro
-%endif
-%ifdef SPACE_FOUNDATION_XML
-%ifidn %1, NSOSStatusErrorDomain
-%exitmacro
-%endif
 %endif
     %defstr %%text %1
     %1 %+ _symbol: db '_'
@@ -420,6 +416,8 @@ NSFileType_value: db 'NSFileType',0
 key_spelling NSCocoaErrorDomain
 %endif
 foundation_error_keys key_spelling
+unarchiver_export: db '_OBJC_CLASS_$_NSKeyedUnarchiver',0
+foundation_class unarchiver, 24, unarchiver_methods, unarchiver_class_methods, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
 %ifdef SPACE_FOUNDATION_XML
 times 0x7b4-($-$$) db 0
 db 'FXW1'                        ; XML Foundation with the worker-capable parser
@@ -440,7 +438,7 @@ times 0x930-($-$$) db 0
 process_class: dq process_meta, DARWIN_ROOT_CLASS, 0, 0, process_ro
 section .rodata
 align 8, db 0
-foundation_class owned_array, 152, owned_array_methods, 0, array_class, array_meta, 24
+foundation_class owned_array, 280, owned_array_methods, 0, array_class, array_meta, 24
 section .rodata
 foundation_class array_enumerator, 32, array_enumerator_methods, 0
 section .rodata
@@ -544,7 +542,7 @@ foundation_class timer, 64, timer_methods, timer_class_methods
 count_name equ count_export + 14
 foundation_class count, 48, count_methods, 0, formatter_class, formatter_meta
 ; These two 40-byte headers replace the formatter's 80-byte method list.
-foundation_class mutable_array, 160, mutable_array_methods, mutable_array_class_methods, array_class, array_meta, 24
+foundation_class mutable_array, 288, mutable_array_methods, mutable_array_class_methods, array_class, array_meta, 24
 foundation_class mutable_dict, 40, mutable_dict_methods, 0, dict_class, dict_meta, 40
 foundation_class download, 16, download_methods, download_class_methods
 section .rodata
@@ -623,9 +621,37 @@ db 'FND3'
 
 section .rodata
 align 8, db 0
+global archiver_class:data hidden, unarchiver_class:data hidden
+extern keyed_archive, keyed_unarchive, keyed_set_class, keyed_encode_object, keyed_encode_integer
+extern keyed_decode_object, keyed_decode_integer
+archiver_name equ archiver_export + 14
+unarchiver_name equ unarchiver_export + 14
+archiver_class_methods: dd 24,1
+    dq archive_sel, lookup_type, keyed_archive
+unarchiver_class_methods: dd 24,2
+    dq unarchive_sel, lookup_type, keyed_unarchive
+    dq alias_sel, alias_type, keyed_set_class
+archiver_methods: dd 24,2
+    dq encode_obj_sel, encode_obj_type, keyed_encode_object
+    dq encode_int_sel, encode_int_type, keyed_encode_integer
+unarchiver_methods: dd 24,2
+    dq decode_obj_sel, lookup_type, keyed_decode_object
+    dq decode_int_sel, decode_int_type, keyed_decode_integer
+archive_sel: db 'archivedDataWithRootObject:',0
+unarchive_sel: db 'unarchiveObjectWithData:',0
+alias_sel: db 'setClass:forClassName:',0
+encode_obj_sel: db 'encodeObject:forKey:',0
+encode_int_sel: db 'encodeInteger:forKey:',0
+decode_obj_sel: db 'decodeObjectForKey:',0
+decode_int_sel: db 'decodeIntegerForKey:',0
+alias_type: db 'v32@0:8#16@24',0
+encode_obj_type: db 'v32@0:8@16@24',0
+encode_int_type: db 'v32@0:8q16@24',0
+decode_int_type: db 'q24@0:8@16',0
 extern json_read, json_write, json_string_bytes_count, json_string_units, json_string_retain, json_string_release, json_info
 global sized_string_class:data hidden, json_class:data hidden, error_class:data hidden, json_error:data hidden
 json_name equ json_export + 14
+align 8, db 0
 json_class_methods: dd 24, 2
     dq json_read_sel, json_data_type, json_read
     dq json_write_sel, json_data_type, json_write

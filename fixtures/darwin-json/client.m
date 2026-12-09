@@ -1,6 +1,8 @@
 #import <Foundation/Foundation.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 static id parse(const char *s, size_t n, NSError **error) {
     return [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:s length:n] options:0 error:error];
@@ -52,6 +54,84 @@ static int authored(void) {
     NSDictionary *d = [[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] objectAtIndex:0];
     return [d count]==2 && [d objectForKey:@"b"] == [NSNull null] &&
         !strcmp([[d objectForKey:@"a"] UTF8String], "\"\\\n\t") ? 0 : 42;
+}
+
+static int defaults(BOOL fromWire, BOOL useFile) {
+    static const struct { NSString *name, *binding; const char *wire; } rows[] = {
+#define ROW(a,b) {@a, @b, "{\"shortcut_name\":\"" a "\",\"shortcut_key_binding\":\"" b "\"}"},
+#include "defaults.inc"
+#undef ROW
+    };
+    enum { count = sizeof rows / sizeof *rows };
+    _Static_assert(count == 18, "release fixture size");
+    NSArray *items;
+    NSError *error = nil;
+    if (fromWire) {
+        char wire[1368];
+        size_t pos = 0;
+        for (unsigned i = 0; i < count; ++i) {
+            wire[pos++] = i ? ',' : '[';
+            size_t n = strlen(rows[i].wire);
+            if (n >= sizeof wire - pos) return 91;
+            memcpy(wire + pos, rows[i].wire, n); pos += n;
+        }
+        wire[pos++] = ']';
+        if (pos != sizeof wire) return 91;
+        items = parse(wire,pos,&error);
+    } else {
+        NSMutableArray *list = [NSMutableArray array];
+        for (unsigned i = 0; i < count; ++i) {
+            NSString *keys[] = {@"shortcut_name", @"shortcut_key_binding"};
+            NSString *values[] = {rows[i].name, rows[i].binding};
+            NSDictionary *row = [[NSDictionary alloc] initWithObjects:values forKeys:keys count:2];
+            [list addObject:row];
+            [row release];
+        }
+        items = list;
+    }
+    if (items.count != count) return 92;
+    NSData *data = [NSJSONSerialization dataWithJSONObject:items options:useFile ? 0 : NSJSONWritingPrettyPrinted error:&error];
+    if (!data || (useFile ? data.length != 1368 : data.length <= 1368)) return 93;
+    if (useFile) {
+        const char path[] = "/tmp/Shortcuts.json";
+        char bytes[3841];
+        size_t size = data.length;
+        int fd = open(path, O_WRONLY|O_CREAT|O_EXCL, 0600);
+        if (fd < 0 || size >= sizeof bytes || write(fd, data.bytes, size) != (ssize_t)size || close(fd)) return 102;
+        for (unsigned i=count; i; --i) [(NSMutableArray *)items removeObjectAtIndex:i-1];
+        fd = open(path, O_RDONLY);
+        if (fd < 0 || read(fd, bytes, sizeof bytes) != (ssize_t)size || close(fd) || unlink(path)) return 103;
+        items = parse(bytes, size, &error);
+    } else if (!fromWire) items = [NSJSONSerialization JSONObjectWithData:data options:0 error:&error];
+    if (items.count != count) return 94;
+    unsigned i = 0;
+    for (NSDictionary *row in items) {
+        NSString *name = [row objectForKey:@"shortcut_name"], *binding = [row objectForKey:@"shortcut_key_binding"];
+        if (row.count != 2 || !name || !binding || i >= count ||
+            strcmp(name.UTF8String,rows[i].name.UTF8String) || strcmp(binding.UTF8String,rows[i].binding.UTF8String)) return 95;
+        ++i;
+    }
+    return i == count ? 0 : 96;
+}
+
+static int space_bytes(void) {
+    UInt8 bytes[3841]; memset(bytes,' ',sizeof bytes); bytes[0]='['; bytes[1]=']';
+    if (CFDataCreate(NULL,bytes,3841)) return 97;
+    CFDataRef full = CFDataCreate(NULL,bytes,3840);
+    if (!full) return 98;
+    NSArray *a = [NSJSONSerialization JSONObjectWithData:(NSData *)full options:0 error:NULL];
+    CFRelease(full);
+    if (!a || a.count) return 99;
+    /* 30 strings require 91 punctuation bytes. 29 * 128 + 37 + 91 = 3840. */
+#define TEXT32 "0123456789abcdef0123456789abcdef"
+    id values[30];
+    for (unsigned i=0; i<29; ++i) values[i]=@TEXT32 TEXT32 TEXT32 TEXT32;
+    values[29]=@TEXT32 "123456";
+    if ([NSJSONSerialization dataWithJSONObject:[NSArray arrayWithObjects:values count:30] options:0 error:NULL]) return 100;
+    values[29]=@TEXT32 "12345";
+#undef TEXT32
+    NSData *output=[NSJSONSerialization dataWithJSONObject:[NSArray arrayWithObjects:values count:30] options:0 error:NULL];
+    return output.length == 3840 ? 0 : 101;
 }
 
 static int numbers(void) {
@@ -119,15 +199,21 @@ static int space_limits(void) {
     if (![NSJSONSerialization dataWithJSONObject:cycle options:0 error:NULL]) return 72;
     if ([NSJSONSerialization dataWithJSONObject:@[@(1.0/0.0)] options:0 error:NULL]) return 73;
     if ([NSJSONSerialization dataWithJSONObject:@"fragment" options:0 error:NULL]) return 74;
-    const char over[]="[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]";
-    if (parse(over,sizeof over-1,NULL)) return 75;
+    char boundary[2*33+1];
+    for (unsigned i=0; i<33; ++i) { boundary[2*i]=i ? ',' : '['; boundary[2*i+1]='0'; }
+    boundary[66]=']'; error=nil;
+    if (parse(boundary,67,&error) || !error || error.code != 3840) return 75;
+    boundary[64]=']';
+    if ([parse(boundary,65,NULL) count] != 32) return 77;
     if (parse("[[[[[[[[[]]]]]]]]]",18,NULL)) return 76;
     return encodings(YES);
 }
 
 int main(int argc,char **argv) {
     if (argc!=2) return 64;
-    int rc = !strcmp(argv[1],"roundtrip") ? roundtrip() : !strcmp(argv[1],"authored") ? authored() :
+    int rc = !strcmp(argv[1],"defaults-read") ? defaults(YES,NO) : !strcmp(argv[1],"defaults-write") ? defaults(NO,NO) :
+        !strcmp(argv[1],"defaults-file") ? defaults(NO,YES) :
+        !strcmp(argv[1],"space-bytes") ? space_bytes() : !strcmp(argv[1],"roundtrip") ? roundtrip() : !strcmp(argv[1],"authored") ? authored() :
         !strcmp(argv[1],"numbers") ? numbers() : !strcmp(argv[1],"malformed") ? malformed() :
         !strcmp(argv[1],"space-limits") ? space_limits() : !strcmp(argv[1],"encodings") ? encodings(NO) : 64;
     if (!rc) puts("Foundation JSON: PASS");
