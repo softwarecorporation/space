@@ -30,6 +30,7 @@ const DARWIN-IOKIT = 14
 const DARWIN-BZIP2 = 15
 const DARWIN-XAR = 16
 const DARWIN-ZLIB = 17
+const DARWIN-SECURITY = 18
 const DARWIN-SYSTEMCONFIGURATION = 19
 const DARWIN-COMMONCRYPTO = 21
 const DARWIN-XML = 22
@@ -108,6 +109,7 @@ fn darwin-sized-worker(idx: Int, page: Int) -> Bool {
   if idx == DARWIN-JAVASCRIPTCORE { return darwin-li-name(page + 4092, 4, "JSC1 JSC2") != 0 }
   if idx == DARWIN-XAR { return memcmp(page + 4092, "XAR1", 4) == 0 }
   if idx == DARWIN-BZIP2 { return memcmp(page + 4092, "BZR1", 4) == 0 }
+  if idx == DARWIN-SECURITY { return memcmp(page + 4092, "SCW1", 4) == 0 }
   return (idx == DARWIN-ZLIB || idx == DARWIN-COMMONCRYPTO) && memcmp(page + 4092, "SUM1", 4) == 0
 }
 
@@ -148,7 +150,7 @@ fn darwin-worker-compatible() -> Bool {
     if idx == DARWIN-FOUNDATION {
       let required = 1 | (1 << DARWIN-FOUNDATION) | (1 << DARWIN-LIBOBJC)
       if memcmp(page + 1972, "FXW1", 4) == 0 {
-        let optional = (1 << DARWIN-COREFOUNDATION) | (1 << DARWIN-QUARTZCORE) | (1 << DARWIN-ZLIB) | (1 << DARWIN-COMMONCRYPTO)
+        let optional = (1 << DARWIN-COREFOUNDATION) | (1 << DARWIN-QUARTZCORE) | (1 << DARWIN-ZLIB) | (1 << DARWIN-COMMONCRYPTO) | (1 << DARWIN-SECURITY)
         required = required | (1 << DARWIN-XML) | (rx & optional)
       }
       else if memcmp(page + 988, "FWP1", 4) != 0 { return false }

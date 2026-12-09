@@ -1039,10 +1039,15 @@ its `SUM1` worker header. An [SDK guest](../fixtures/darwin-foundation-worker/)
 holds two partial hashes live and checks CRC32, Adler32 and SHA-1 for the two
 element names returned by XPath. The plain Foundation graph remains unchanged.
 
+With `SCW1` Security and worker-capable CoreFoundation, [another SDK guest](../fixtures/darwin-security/)
+shares a SHA-1 transform between main and the worker. Only one execution
+returns a digest; neither context obtains admin rights or a privileged pipe.
+All 64 CF slots remain available after both release their objects.
+
 A [bundled framework](../fixtures/darwin-bundle-import/) can submit the work
 and queue a completion on main under the same rule. Verified Spectacle 1.2
 still stops before entry: Sparkle requests `_dispatch_get_global_queue` in an
-activation with 20 mapped providers. AppKit, Security and WebKit still lack
+activation with 20 mapped providers. AppKit and WebKit still lack
 worker admission. Both images bind against their original dependency ordinals.
 
 Spectacle's executable also calls `dispatch_once`. The provider runs the

@@ -1803,6 +1803,21 @@ if [[ -n ${MBEDTLS_DIR:-} ]]; then
     'space> darwinrun authorization' 'Security Authorization: PASS' 'darwin: process exit 0' 'space> halt')
   echo 'PASS: independent no-rights authorization references, admin and execution denied, stale references refused twice'
 
+  if [[ -n ${EXPAT_DIR:-} ]]; then
+    security_worker="$SPACE_DIR/fixtures/darwin-security/security-worker.macho"
+    security_records=("${xml_records[@]}" "43:$BUILD_DIR/xml.bin")
+    run_linked security-worker "$security_worker" 'darwinrun sec --space\n' "${security_records[@]}" "39:$BUILD_DIR/security.bin"
+    sed -n '/^space> darwinrun sec --space$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+      'space> darwinrun sec --space' 'Security worker: XML digest ready' \
+      'Security worker: one SHA-1 result; both admin requests denied, no pipes' \
+      'Security worker: reused all 64 slots: PASS' 'darwin: process exit 0' 'space> halt')
+    cp "$BUILD_DIR/security.bin" "$BUILD_DIR/security-main-only.bin"
+    dd if=/dev/zero of="$BUILD_DIR/security-main-only.bin" bs=1 seek=4092 count=4 conv=notrunc status=none
+    run_linked security-worker-legacy "$security_worker" 'darwinrun sec --space\n' "${security_records[@]}" "39:$BUILD_DIR/security-main-only.bin"
+    sed -n '/^space> darwinrun sec --space$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+      'space> darwinrun sec --space' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+  fi
+
   run_linked shared-cf-slots "$SPACE_DIR/fixtures/darwin-cfdata/slot-reuse.macho" 'darwinrun slots\ndarwinrun slots\n' \
     "${foundation[@]}" "28:$BUILD_DIR/applicationservices.bin" "29:$BUILD_DIR/corefoundation.bin" "39:$BUILD_DIR/security.bin"
   grep -E '^CF/AX/Security|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
@@ -1931,6 +1946,14 @@ PY
     "space> $wrong" 'darwin: process exit 4' \
     "space> $good" 'Security DSA verify: true' 'darwin: process exit 0' 'space> halt')
   echo 'PASS: Sparkle DSA group accepts the signed archive and rejects changed bytes, a single-hash signature and a wrong public key'
+  if [[ -n ${EXPAT_DIR:-} ]]; then
+    cp "$security/verify-group-worker.macho" "$bundle/Contents/MacOS/Reader"
+    run_linked verify-worker "$bundle" "$good\n$content\n" "${security_records[@]}" "39:$BUILD_DIR/security.bin" \
+      --bundle-resource verify-archive.zip --bundle-resource verify-public.pem --bundle-resource verify-signature.der --bundle-resource ChangedZip
+    sed -n '/^space> darwinrun verify /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+      "space> $good" 'Security DSA verify: true' 'darwin: process exit 0' \
+      "space> $content" 'Security DSA verify: false' 'darwin: process exit 0' 'space> halt')
+  fi
 else
   echo 'SKIP: Security digest, authorization, code requirement, signing info, static validity, key import, stream group and verify group execution (set MBEDTLS_DIR); missing-provider refusal tested'
 fi

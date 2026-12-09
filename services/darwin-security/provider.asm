@@ -94,6 +94,11 @@ global alloc_sel, init_pairs_sel
 alloc_sel: db 'alloc',0
 init_pairs_sel: db 'initWithObjects:forKeys:count:',0
 
+extern provider_image_size
+times 4088-($-$$) db 0
+dd provider_image_size
+db 'SCW1'                       ; serialized transform state and unique handle release
+
 section .license progbits alloc noexec nowrite
 db 'Copyright The Mbed TLS Contributors; used under Apache-2.0.', 0
 incbin 'mbedtls/LICENSE.Apache-2.0'

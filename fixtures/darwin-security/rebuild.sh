@@ -4,6 +4,7 @@ sdk=${1:?usage: bash rebuild.sh /path/to/MacOSX10.12.sdk output-directory}
 out=${2:?missing output-directory}
 here=$(dirname "$(realpath "$0")")
 mkdir -p "$out"
+export TMPDIR="$(realpath "$out")"
 
 clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -O2 -Wall -Wextra -Werror -fno-stack-protector -fno-objc-arc \
     -c "$here/digest.m" -o "$out/digest.o"
@@ -18,10 +19,28 @@ ld64.lld-19 -arch x86_64 -pie -platform_version macos 10.12 10.12 -syslibroot "$
     "$out/authorization.o" -framework Security -lSystem -o "$out/authorization.macho"
 cmp "$out/authorization.macho" "$here/authorization.macho"
 
-for client in code-requirement signing-info static-validity stream-group verify-group; do
+clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -Os -Wall -Wextra -Werror \
+    -Wno-deprecated-declarations -fblocks -fno-objc-arc -fno-objc-exceptions \
+    -fno-objc-convert-messages-to-runtime-calls -fno-stack-protector \
+    -c "$here/security-worker.m" -o "$out/security-worker.o"
+ld64.lld-19 -arch x86_64 -pie -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
+    "$out/security-worker.o" -lobjc -framework Foundation -framework CoreFoundation \
+    -framework Security -lSystem -o "$out/security-worker.macho"
+cmp "$out/security-worker.macho" "$here/security-worker.macho"
+llvm-objdump-19 --macho --bind --lazy-bind "$out/security-worker.macho" |
+    awk '$1 == "__DATA" && $(NF-1) == "Security" {print $NF}' | LC_ALL=C sort |
+    cmp - <(printf '%s\n' _AuthorizationCopyRights _AuthorizationCreate _AuthorizationExecuteWithPrivileges \
+        _AuthorizationFree _AuthorizationFreeItemSet _SecDigestTransformCreate _SecTransformExecute \
+        _SecTransformSetAttribute _kSecDigestSHA1 _kSecTransformInputAttributeName)
+
+for client in code-requirement signing-info static-validity stream-group verify-group verify-group-worker; do
+    source=$client; flags=()
+    if [[ $client == verify-group-worker ]]; then
+        source=verify-group; flags=(-DVERIFY_GROUP_WORKER -fblocks -fno-objc-exceptions)
+    fi
     clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -O2 -Wall -Wextra -Werror \
         -fno-stack-protector -fno-objc-arc -fno-objc-convert-messages-to-runtime-calls \
-        -c "$here/$client.m" -o "$out/$client.o"
+        "${flags[@]}" -c "$here/$source.m" -o "$out/$client.o"
     ld64.lld-19 -arch x86_64 -pie -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
         "$out/$client.o" -framework Security -framework CoreFoundation -framework Foundation \
         -lobjc -lSystem -o "$out/$client.macho"

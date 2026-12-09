@@ -21,8 +21,16 @@ Security reserves slots through the same scan lock as CF and AX. A constructor
 publishes its tag and positive count after initializing the payload. CF owns
 final destruction of Security containers, including their retained children;
 Authorization's unique non-CF handles are freed by Security itself.
-The [slot tests](../../fixtures/darwin-cfdata/README.md#shared-slot-lifetime)
-do not establish that concurrent mutations of a transform graph are safe.
+`SCW1` permits this image to run on the XML Foundation dispatch worker with
+worker-capable CoreFoundation and libobjc. Connecting nodes, publishing input,
+claiming a transform for execution and freeing authorization handles use the
+existing slot lock. Hashing, verification, guest callbacks, error construction
+and stream I/O run outside it. Security copies input bytes before decoding or
+hashing them; with `CFW1` it snapshots the shared CFData storage under the same
+lock as mutable append. Callers still own their references throughout a call
+and must coordinate writes made through a borrowed mutable byte pointer.
+The [SDK worker](../../fixtures/darwin-security/README.md#shared-digest-and-independent-authorization-on-a-dispatch-worker)
+checks single execution, rights denial on both contexts and slot reuse.
 Each exported constant is a pointer variable referring to an immutable
 Foundation string (`DARWIN_STRING_CLASS`, byte pointer), as defined in
 `services/darwin-objc-root-layout.inc` and `services/darwin-foundation.asm`.

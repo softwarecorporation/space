@@ -43,20 +43,25 @@ int AuthorizationCopyRights(const struct slot *ref, const struct item_set *right
     return 0;
 }
 
+static int free_handle(struct slot *ref, uint32_t tag, uint32_t flags)
+{
+    int rc = 0;
+    lock_slots();
+    if (!live_slot(ref, tag)) rc = tag == rights_tag ? invalid_set : invalid_ref;
+    else if (flags & ~(uint32_t)destroy_rights) rc = invalid_flags;
+    else recycle_slot(ref); /* unique non-CF reference; no children */
+    unlock_slots();
+    return rc;
+}
+
 int AuthorizationFreeItemSet(struct item_set *items)
 {
-    struct slot *s = (struct slot *)((uintptr_t)items - offsetof(struct slot, rights));
-    if (!live_slot(s, rights_tag)) return invalid_set;
-    recycle_slot(s); /* unique non-CF reference; no children */
-    return 0;
+    return free_handle((void *)((uintptr_t)items - offsetof(struct slot, rights)), rights_tag, 0);
 }
 
 int AuthorizationFree(struct slot *ref, uint32_t flags)
 {
-    if (!live_slot(ref, auth_tag)) return invalid_ref;
-    if (flags & ~(uint32_t)destroy_rights) return invalid_flags;
-    recycle_slot(ref);
-    return 0;
+    return free_handle(ref, auth_tag, flags);
 }
 
 int AuthorizationExecuteWithPrivileges(const struct slot *ref, const char *path,

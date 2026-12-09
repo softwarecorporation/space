@@ -1,5 +1,6 @@
 #include "../darwin-cf-slot.h"
 #include "../darwin-libsystem-lookup.h"
+#include "data-input.h"
 #include "public-key.h"
 
 enum { openssl_format = 1, public_key_item = 2, sec_param = -50, sec_allocate = -108,
@@ -25,10 +26,10 @@ int SecItemImport(const void *data, const void *filename, uint32_t *format, uint
     const void *(*copy)(const void *, const uint8_t *, long) = CF(CFDataCreate);
     if (!type || !size || !bytes || !copy) return sec_unimplemented;
     if (type(data) != data_tag) return sec_param;
-    uint8_t der[2048];
+    uint8_t source[max_data_bytes], der[2048];
     size_t used, block_bytes;
-    long n = size(data);
-    if (n <= 0 || n > 3840 || !decode_dsa_public(bytes(data), (size_t)n, der, sizeof der, &used, &block_bytes))
+    long n = copy_input_bytes(data, source, sizeof source);
+    if (n <= 0 || !decode_dsa_public(source, (size_t)n, der, sizeof der, &used, &block_bytes))
         return sec_decode;
 
     if (out) {

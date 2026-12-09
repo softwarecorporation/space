@@ -233,7 +233,10 @@ and `XFD2`, and requires the same graph plus a worker-capable XML parser
 (`XML2` with `XMW1`). Optional mappings are the 12-export QuartzCore (33) page
 with `QCW1` at offset 4092, the sized `CFR2` CoreFoundation (29) image with
 `CFW1` at offset 4080, and the sized libz (38) and CommonCrypto (42) images
-with `SUM1` at offset 4092. Each mapped provider must independently qualify,
+with `SUM1` at offset 4092. Security (39) may join this graph with `SCW1`
+at offset 4092 and its full RX byte length at offset 4088 (at least two pages).
+Its existing dependencies bring in CoreFoundation, Foundation and libobjc.
+Each mapped provider must independently qualify,
 including CommonCrypto when implicitly mapped as a libSystem re-export.
 CoreFoundation also requires `PRV1` libobjc for context-owned defaults returns. These revisions
 add no writable pages. Without `FXW1`, an `XFD2` image remains single-context.
@@ -693,7 +696,10 @@ queries use immutable tables and caller-owned results. Kinds 38 (libz) and
 42 (CommonCrypto) can participate independently with `SUM1` at offset 4092:
 their checksum functions keep mutable state in registers, on the caller's
 stack or in its digest context. A marked checksum record has at least two pages
-and its u32 at offset 4088 must match the record length. Kind 35 can participate
+and its u32 at offset 4088 must match the record length. Kind 39 (`SCW1`)
+uses the same size check. Within the XML Foundation graph its transform
+groups share CoreFoundation's slot lock; execution consumes the group once
+before reading the stream or verifying a signature. Kind 35 can participate
 with the `IOQ1` queue ABI described above. Kind 31 (CoreServices) permits a
 worker when its six exports are followed by `CSV1` at offset 64. Layout lookup
 uses caller-owned buffers, and file references resolve through the same package

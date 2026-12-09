@@ -34,6 +34,44 @@ an algorithm. Exit 4 means a fresh SHA-1 transform could not be created for
 the input-type check. Exit 5 means it returned a result for a CFString input
 (refusal at set or execution is acceptable). Exit 6 means `puts` failed.
 
+## Shared digest and independent authorization on a dispatch worker
+
+Use `security-worker.macho` with worker-capable Security, XML Foundation and
+its parser, CoreFoundation, counted libobjc, and libSystem. With the fixture
+packaged as `sec`, the guest command is `darwinrun sec --space`. Expected stdout:
+
+```text
+Security worker: XML digest ready
+Security worker: one SHA-1 result; both admin requests denied, no pipes
+Security worker: reused all 64 slots: PASS
+```
+
+Main queries `/input/abc` in an in-memory XML document. It copies the node
+name into CFData, sets that input on a standalone SHA-1 transform, then
+releases the input. Main and a default-priority global dispatch worker each
+own a reference to the same transform. They check their `NSThread` identities
+and rendezvous before either calls `SecTransformExecute` and before either
+releases its reference. Exactly one call must return CFData with the known
+20-byte SHA-1 of `abc`; the other must return NULL. The winner is unspecified.
+
+Each context creates its own authorization reference and receives an allocated
+empty rights set. Both hold those objects at a rendezvous. Each checks that
+its admin request clears the rights output and returns `errAuthorizationDenied`,
+then checks the same status and a cleared pipe for the provider's execution
+denial. The probe supplies an empty tool path and no arguments or interaction
+flag. It requires `--space` and refuses a Foundation with `NSURLSession` before
+calling Authorization Services. Neither launch nor native privilege execution
+is part of this test.
+
+After both callers release their results, transforms, rights and references,
+main holds 64 CFData objects at once and reads each object's distinct byte
+before releasing any of them. This detects even one leaked shared slot without
+probing a freed address. A passing guest exits 0. Exit 1 indicates a thread
+identity mismatch; 2–4 cover XML, digest setup and result; 5–8 cover rights
+and denial; 9 indicates slot reuse failure; 10 indicates stdout failure;
+64 indicates a refused invocation. Use a timeout: an unserviced global queue
+cannot pass the rendezvous.
+
 ## Stream-to-SHA-1 group
 
 `stream-group.macho` takes an absolute resource path and a 40-character
@@ -308,26 +346,30 @@ work=.amp/in/orb-backup/apple-cli
 bash fixtures/darwin-security/rebuild.sh "$work/apple-sdks/MacOSX10.12.sdk" "$work/security-digest"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/digest.macho"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/authorization.macho"
+llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/security-worker.macho"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/code-requirement.macho"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/signing-info.macho"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/static-validity.macho"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/key-import.macho"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/stream-group.macho"
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/verify-group.macho"
+llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/security-digest/verify-group-worker.macho"
 ```
 
-The rebuild compares all eight x86_64 PIEs byte-for-byte against the fixtures:
+The rebuild compares all ten x86_64 PIEs byte-for-byte against the fixtures:
 
 | Binary | Bytes | SHA-256 |
 | --- | ---: | --- |
 | `digest.macho` | 13,632 | `6d3ae3d27d896bd0b2ab06d9b6a50f66309e279cc84b8bcde2856b8777a55439` |
 | `authorization.macho` | 12,880 | `a1cb6999995c577e6abc40b2f1031ff6945930cac90ab57fa18b2eedf9a035de` |
+| `security-worker.macho` | 19,816 | `df770229fde809da0b330d893e7cd4df426807065a7615641e25d5192ea87a33` |
 | `code-requirement.macho` | 18,504 | `775f408ae9a549017b63fa25882e6f03d03bd9a259cccd0f38b6c64c45296f74` |
 | `signing-info.macho` | 18,552 | `b2db60c5fea7f13672c66e2292f49d482de5be843efc34df11dfedd5abede639` |
 | `static-validity.macho` | 13,800 | `3ea097127b0ed82ff50c4185a44f3a7dbe6b9625a9338031cfe698b7f7fe127a` |
 | `key-import.macho` | 13,680 | `fd8667e8d5ac4e4b2458eb1a8b946bb6b0f3fdc58495e534eaa68c1dd07685ad` |
 | `stream-group.macho` | 14,592 | `d549052f2c5d6692668aa415ca116a0ecd56903345422b14b369fdae5400ca03` |
 | `verify-group.macho` | 18,984 | `f01fe721a293e8b1ec601ad551b6de4790841fb86b317f3107e88985e824ac83` |
+| `verify-group-worker.macho` | 19,824 | `b963d4487800af253f1ae756eb15b7560ee9663c52e9085e6e3d27fb0ed0e3cf` |
 
 Digest client's imports:
 

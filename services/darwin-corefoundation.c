@@ -51,7 +51,6 @@ static uint8_t *data_alloc(size_t length)
 extern const char data_class[] __attribute__((visibility("hidden")));
 extern const char mutable_data_class[] __attribute__((visibility("hidden")));
 extern void literal_unsupported(void) __attribute__((noreturn));
-enum { max_data_bytes = 3840 }; /* maximum libSystem heap run, also checked by ref_tag */
 
 struct inline_data *new_data(const void *cls, const uint8_t *bytes, size_t length)
 {
@@ -85,17 +84,6 @@ void data_free(void *bytes)
 {
     void (*deallocate)(void *) = libsystem_lookup("_free", sizeof "_free");
     deallocate(bytes);
-}
-
-static struct slot *data_slot_locked(const struct inline_data *data)
-{
-    struct slot *s = (void *)((uintptr_t)data - offsetof(struct slot, data));
-    return live_slot(s, data_tag) && (unsigned)s->length <= max_data_bytes ? s : NULL;
-}
-
-static uint8_t *data_storage(struct slot *s)
-{
-    return (unsigned)s->length > sizeof s->data.bytes ? s->data.heap : s->data.bytes;
 }
 
 /* CF and Objective-C use these same getters. The returned pointer is borrowed:

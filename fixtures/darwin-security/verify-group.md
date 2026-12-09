@@ -19,6 +19,31 @@ output failed; 64 means invalid arguments. Failures before output print
 neither result marker. This checks a legacy detached signature, not trust or
 the safety of installing an update.
 
+## Global dispatch worker variant
+
+`verify-group-worker.macho` accepts the same arguments. Main submits a Block
+to the default-priority global queue and waits for its exit status. The Block
+requires a non-main `NSThread` distinct from the thread that submitted it;
+an identity mismatch exits 6 without a result marker. Run with a timeout so
+an unserviced queue fails the test.
+
+On every launch the worker runs the original check, including opening the
+files, importing the key, creating and executing the group, checking the
+returned Boolean, releasing resources and draining its own autorelease pool.
+Main never verifies a signature on its behalf. With the executable named
+`verify`, example Space commands and their expected stdout are:
+
+```text
+space> darwinrun verify true /Archive /Key /Sig
+Security DSA verify: true
+space> darwinrun verify false /ChangedZip /Key /Sig
+Security DSA verify: false
+```
+
+Both runs must exit 0. Substitute the actual selected absolute resource paths
+when using a bundle. The SDK imports for streams, item import, group execution
+and Boolean identity have the same library ordinals as in the main-only build.
+
 ## Run on macOS
 
 From the repo root on a Mac capable of running x86_64 binaries:

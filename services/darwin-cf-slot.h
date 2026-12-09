@@ -117,3 +117,16 @@ static inline int live_slot(const struct slot *s, uint32_t tag)
     uintptr_t addr = (uintptr_t)s;
     return addr - slot_base < 4096 && !(addr % sizeof *s) && __atomic_load_n(&s->refs, __ATOMIC_ACQUIRE) > 0 && s->tag == tag;
 }
+
+enum { max_data_bytes = 3840 }; /* maximum libSystem heap run, also checked by ref_tag */
+
+static inline struct slot *data_slot_locked(const struct inline_data *data)
+{
+    struct slot *s = (void *)((uintptr_t)data - offsetof(struct slot, data));
+    return live_slot(s, data_tag) && (unsigned)s->length <= max_data_bytes ? s : NULL;
+}
+
+static inline uint8_t *data_storage(struct slot *s)
+{
+    return (unsigned)s->length > sizeof s->data.bytes ? s->data.heap : s->data.bytes;
+}
