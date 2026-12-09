@@ -24,10 +24,10 @@ objc_msgSend:
     beq .Lsuper
     ldr r5, [r4, #4]            @ objc_method_list.method_count
     add r4, r4, #8
-.Lnext:
     cmp r5, #0
     ble .Lsuper
-    ldr r6, [r4]                @ objc_method.method_name, a guest C string
+.Lnext:
+    ldr r6, [r4], #12           @ method_name; advance to next objc_method
     mov r7, lr
 .Lcompare:
     ldrb r12, [r6], #1
@@ -36,13 +36,12 @@ objc_msgSend:
     bne .Ladvance
     cmp r12, #0
     bne .Lcompare
-    ldr r12, [r4, #8]           @ objc_method.method_imp (ARM or Thumb)
+    ldr r12, [r4, #-4]          @ preceding objc_method.method_imp (ARM or Thumb)
     pop {r4-r8, r10, r11, lr}
     bx r12
 .Ladvance:
-    add r4, r4, #12
-    sub r5, r5, #1
-    b .Lnext
+    subs r5, r5, #1
+    bne .Lnext
 .Lsuper:
     ldr r12, [r10, #16]
     tst r12, #0x4000            @ loader attached a single method list

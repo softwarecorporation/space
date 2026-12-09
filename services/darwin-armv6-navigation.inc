@@ -1,0 +1,182 @@
+/* Foreground, untransformed views. All pointers here are ARM guest pointers. */
+struct navbar {
+    struct view view;
+    id items; float margin; int state; id delegate,right,left,prompt,accessory; unsigned flags;
+};
+_Static_assert(sizeof(struct navbar)==64 && __builtin_offsetof(struct navbar,delegate)==40,"1C28 UINavigationBar");
+extern const struct cls uikit_navbar;
+static int kind(id obj,const struct cls *wanted) {
+    for (const struct cls *c=obj ? *(const struct cls **)obj : 0;c;c=c->super) if (c==wanted) return 1;
+    return 0;
+}
+struct box { int x,y,w,h; };
+static int point(float n) {
+    if (!(n>=0 && n<=32768) || (float)(int)n!=n) __builtin_trap();
+    return (int)n;
+}
+static struct box box(id obj) {
+    struct rect r=frame(obj,0);
+    return (struct box){point(r.x),point(r.y),point(r.width),point(r.height)};
+}
+/* A private, stateless raster operation. Null rectangle queries the scale or
+ * commits the existing authorized work backing; it never acquires a loan. */
+__attribute__((naked)) int uikit_raster(id win,const struct box *b,unsigned rgb,unsigned glyph) {
+    __asm__("svc #0x80\n bx lr");
+}
+static void panel(struct box b,unsigned rgb) { uikit_raster(ui_state.visible,&b,rgb,0); }
+static struct box button(struct box b,int side,int n) {
+    int w=n*8+16;
+    if (b.w<2*(w+8) || b.h<24) __builtin_trap();
+    return (struct box){side ? b.x+6 : b.x+b.w-w-6,b.y+(b.h-24)/2,w,24};
+}
+static int length(const char *s) { int n=0; while (s[n]) ++n; return n; }
+struct pick { int x2,y2,scale,button; id bar; };
+static int inside(struct box b,const struct pick *p) {
+    return p->x2>=b.x*p->scale && p->x2<(b.x+b.w)*p->scale &&
+           p->y2>=b.y*p->scale && p->y2<(b.y+b.h)*p->scale;
+}
+static void visit(id obj,struct box parent,struct pick *p) {
+    struct box b=box(obj);
+    if (b.w>parent.w-b.x || b.h>parent.h-b.y) __builtin_trap(); /* no unsupported partial layers */
+    b.x+=parent.x; b.y+=parent.y;
+    if (p && !inside(b,p)) return;
+    struct instance_extra *e=foundation_extra(obj);
+    if (p) { p->bar=0; p->button=-1; } /* frontmost view wins */
+    if (kind(obj,&uikit_navbar)) {
+        if (p) p->bar=obj;
+        else panel(b,(((struct navbar *)obj)->flags>>11 & 7)==3 ? 0x283744 : 0x536676);
+        for (int side=0;side<2;++side) {
+            int n=length(e->title[side]); if (!n) continue;
+            struct box hit=button(b,side,n);
+            if (p) { if (inside(hit,p)) { p->bar=obj; p->button=side; } continue; }
+            panel(hit,ui_state.pressed==obj && ui_state.button==side ? 0x236878 : 0x415869);
+            struct box ch={hit.x+8,hit.y+8,8,8};
+            for (int i=0;i<n;++i,ch.x+=8) uikit_raster(ui_state.visible,&ch,0xffffff,e->title[side][i]);
+        }
+    } else if (!p && objc_msgSend(obj,"respondsToSelector:","drawRect:")) {
+        /* The current CGContext is window-local. Never dispatch a custom
+         * draw into it under a transform/clip we do not implement. */
+        if (e->parent!=ui_state.visible || b.x || b.y || b.w!=parent.w || b.h!=parent.h) __builtin_trap();
+        objc_msgSend(obj,"drawRect:",bounds(obj,0));
+    }
+    for (id child=e->first;child;child=foundation_extra(child)->next) visit(child,b,p);
+}
+static struct box viewport(id win) { struct box b=box(win); b.x=b.y=0; return b; }
+static void repaint(id obj) {
+    if (!ui_state.visible) return;
+    while (obj && obj!=ui_state.visible) obj=foundation_extra(obj)->parent;
+    if (!obj) return;
+    struct box b=viewport(obj);
+    panel(b,0);
+    id root=content(obj,0); if (root) visit(root,b,0);
+    uikit_raster(obj,0,0,1);
+}
+static void unlink_child(id parent,id child) {
+    id *slot=&foundation_extra(parent)->first;
+    while (*slot!=child && *slot) slot=&foundation_extra(*slot)->next;
+    if (!*slot) __builtin_trap();
+    struct instance_extra *e=foundation_extra(child);
+    *slot=e->next; e->next=e->parent=0;
+    ui_state.pressed=0;
+    objc_msgSend(child,"release");
+}
+static void in_window(id obj,unsigned value) {
+    struct view *v=(struct view *)obj;
+    v->flags=(v->flags&~(1u<<12)) | (value<<12);
+    for (id p=foundation_extra(obj)->first;p;p=foundation_extra(p)->next) in_window(p,value);
+}
+static void attach(id parent,id child,int replace) {
+    if (child && (!kind(child,&uikit_view) || kind(child,&uikit_window))) __builtin_trap();
+    for (id p=parent;p;p=foundation_extra(p)->parent) if (p==child) __builtin_trap();
+    id old=child ? foundation_extra(child)->parent : 0;
+    if (child) objc_msgSend(child,"retain");
+    if (old && old!=parent) objc_msgSend(old,"retain");
+    if (old) unlink_child(old,child);
+    id *slot=&foundation_extra(parent)->first;
+    if (replace && *slot) { in_window(*slot,0); unlink_child(parent,*slot); }
+    while (*slot) slot=&foundation_extra(*slot)->next;
+    if (child) {
+        *slot=child; foundation_extra(child)->parent=parent;
+        in_window(child,kind(parent,&uikit_window) || (((struct view *)parent)->flags&(1u<<12)));
+    }
+    if (old && old!=parent) { repaint(old); objc_msgSend(old,"release"); }
+    repaint(parent);
+}
+static void add_subview(id parent,const char *sel,id child) {
+    if (!child || kind(parent,&uikit_window)) __builtin_trap();
+    attach(parent,child,0);
+}
+static void set_content(id win,const char *sel,id root) {
+    if (root==content(win,0)) return;
+    if (root) {
+        if (!kind(root,&uikit_view) || kind(root,&uikit_window)) __builtin_trap();
+        struct rect r=frame(root,0),w=bounds(win,0); r.width=w.width; r.height=w.height;
+        init_frame(root,0,r);
+        struct view *v=(struct view *)root;
+        v->flags=(v->flags&~(63u<<15)) | (0x12u<<15);
+    }
+    foundation_extra(win)->managed=1; attach(win,root,1);
+}
+static id view_dealloc(id self,const char *sel) {
+    struct instance_extra *e=foundation_extra(self);
+    if (e->parent) __builtin_trap();
+    while (e->first) { in_window(e->first,0); unlink_child(self,e->first); }
+    return foundation_dealloc(self,sel);
+}
+static void titles(id self,const char *sel,id left,id right,signed char back) {
+    if (back) __builtin_trap();
+    struct instance_extra *e=foundation_extra(self);
+    for (int i=0;i<2;++i) {
+        id title=i ? left : right;
+        const char *s=title ? (char *)objc_msgSend(title,"UTF8String") : "";
+        unsigned n=0;
+        if (!s) __builtin_trap();
+        while (s[n]) {
+            if (n+1>=sizeof e->title[i] || (unsigned char)s[n]<32 || (unsigned char)s[n]>126) __builtin_trap();
+            e->title[i][n]=s[n]; ++n;
+        }
+        e->title[i][n]=0;
+    }
+    ui_state.pressed=0; repaint(self);
+}
+static void delegate(struct navbar *bar,const char *sel,id obj) { bar->delegate=obj; }
+static id get_delegate(struct navbar *bar,const char *sel) { return bar->delegate; }
+static void style(struct navbar *bar,const char *sel,int s) {
+    if (s!=0 && s!=3) __builtin_trap();
+    bar->flags=(bar->flags&~(7u<<11)) | ((unsigned)s<<11); repaint((id)bar);
+}
+static void enable(struct navbar *bar,const char *sel) { if (bar->flags&0x7fe) bar->flags-=2; }
+static void disable(struct navbar *bar,const char *sel) { bar->flags=(bar->flags&~0x7feu)|((bar->flags+2)&0x7fe); }
+static signed char enabled(struct navbar *bar,const char *sel) {
+    return !(bar->flags&0x7fe) && foundation_extra((id)bar)->parent && (bar->view.flags&(1u<<12));
+}
+LIST(nav_methods,7,{"showButtonsWithLeftTitle:rightTitle:leftBack:","v20@0:4@8@12c16",(imp)titles},
+    {"setDelegate:","v12@0:4@8",(imp)delegate},METHOD("delegate","@",get_delegate),
+    {"setBarStyle:","v12@0:4i8",(imp)style},METHOD("enableAnimation","v",enable),METHOD("disableAnimation","v",disable),METHOD("isAnimationEnabled","c",enabled));
+static const struct cls nav_meta={&foundation_meta,&view_meta,"UINavigationBar",0,0x4002,48};
+const struct cls uikit_navbar={&nav_meta,&uikit_view,"UINavigationBar",0,0x4001,sizeof(struct navbar),0,&nav_methods};
+static int pointer_event(id win,unsigned op,unsigned long long payload) {
+    if (op==0 || op==2) { ui_state.x=payload>>32; ui_state.y=(unsigned)payload; }
+    else if (op==1) { ui_state.x=-1; }
+    if (op!=3 && !ui_state.pressed) return 1;
+    id root=content(win,0); if (!root || win!=ui_state.visible || win!=ui_state.key) return 0;
+    struct pick p={2*ui_state.x,2*ui_state.y,uikit_raster(win,0,0,0),-1,0};
+    visit(root,viewport(win),&p);
+    id pressed=ui_state.pressed; int side=ui_state.button;
+    int same=pressed && pressed==p.bar && side==p.button;
+    if (op==3 && payload==(1ull<<32|1)) {
+        if (!p.bar) return 0; /* no general board/responder touch routing */
+        ui_state.pressed=p.button>=0 ? p.bar : 0; ui_state.button=p.button;
+    }
+    else if (op==3 && payload!=1) return 0;
+    else if (op==3 || !same) ui_state.pressed=0;
+    if (ui_state.pressed!=pressed) repaint(win);
+    if (op==3 && payload==1 && same && !ignores((struct application *)ui_state.app,0)) {
+        id receiver=((struct navbar *)pressed)->delegate;
+        const char *action="navigationBar:buttonClicked:";
+        if (receiver && objc_msgSend(receiver,"respondsToSelector:",action)) {
+            id pool=open_pool(); objc_msgSend(receiver,action,pressed,side); objc_msgSend(pool,"release");
+        }
+    }
+    return 1;
+}

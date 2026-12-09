@@ -10,7 +10,8 @@ static signed char ignores(struct application *app,const char *sel) { return !!(
 static void set_ignores(struct application *app,const char *sel,signed char value) {
     app->flags=(app->flags & ~interaction) | (value ? 1u<<interaction_shift : 0);
 }
-extern struct { id app,key; } ui_state; /* exported UIApp cell is the first word */
+extern struct { id app,key,visible,pressed; int button,x,y; } ui_state;
+static int pointer_event(id,unsigned,unsigned long long);
 extern id objc_msgSend(id,const char *,...);
 extern const struct cls foundation_pool, uikit_application;
 extern void term_exit(int) __attribute__((noreturn));
@@ -52,7 +53,7 @@ static void run_url(id self,const char *sel,id url) {
     for (;;) {
         unsigned long long f[4];
         if (uikit_wait(window,ticket,f)!=1) __builtin_trap();
-        if (f[1]<=2) continue; /* no contact: cursor enter, leave or hover */
+        if (f[1]<=3 && pointer_event(window,f[1],f[3])) continue;
         if (f[1]!=4 || f[3]>>32!=1 || (unsigned)f[3]>127) __builtin_trap();
         unsigned short k=f[3];
         struct key_event key;
@@ -103,7 +104,7 @@ const struct cls uikit_application={&app_meta,&uikit_responder,"UIApplication",0
 struct view { const struct cls *isa; id layer, tap_info, gesture_info; float charge; int tag; unsigned flags; };
 _Static_assert(sizeof(struct view)==28, "ZBBoardView.controller starts at byte 28");
 struct rect { float x, y, width, height; };
-_Static_assert(sizeof(struct rect)==sizeof(struct instance_extra), "one ARM CGRect");
+_Static_assert(sizeof(struct rect)==sizeof(((struct instance_extra *)0)->words), "one ARM CGRect");
 static id init_frame(id self,const char *cmd,struct rect r) {
     __builtin_memcpy(foundation_extra(self),&r,sizeof r);
     return self;
@@ -119,7 +120,11 @@ static struct rect bounds(id self,const char *cmd) {
     return r;
 }
 #define RECT "{CGRect={CGPoint=ff}{CGSize=ff}}"
-LIST(view_methods,3,{"initWithFrame:","@24@0:4" RECT "8",(imp)init_frame},
+static void add_subview(id,const char *,id);
+static id superview(id self,const char *sel) { return foundation_extra(self)->parent; }
+static id view_dealloc(id,const char *);
+LIST(view_methods,6,{"addSubview:","v12@0:4@8",(imp)add_subview},METHOD("superview","@",superview),
+     METHOD("dealloc","v",view_dealloc),{"initWithFrame:","@24@0:4" RECT "8",(imp)init_frame},
      METHOD("frame",RECT,frame),METHOD("bounds",RECT,bounds));
 static const struct cls view_meta={&foundation_meta,&responder_meta,"UIView",0,0x4002,48};
 const struct cls uikit_view={&view_meta,&uikit_responder,"UIView",0,0x4001,sizeof(struct view),0,&view_methods};
@@ -154,22 +159,31 @@ int uikit_dispatch_one(id window,unsigned ticket,void *receiver,void (*deliver)(
     if (rc==1) deliver(receiver,frame);
     return rc;
 }
+static void repaint(id);
 static void front(id self,const char *cmd,id sender) {
     struct rect r=frame(self,cmd);
     uikit_window_action(self,0,&r);
+    int newly_visible=self!=ui_state.visible;
+    ui_state.visible=self;
+    if (newly_visible && foundation_extra(self)->managed) repaint(self);
 }
 static void key(id self,const char *cmd,id sender) { uikit_window_action(self,1,0); ui_state.key=self; }
 static void hidden(id self,const char *cmd,signed char value) {
-    if (value) { uikit_window_action(self,2,0); if (ui_state.key==self) ui_state.key=0; } else front(self,cmd,0);
+    if (value) { uikit_window_action(self,2,0); ui_state.visible=ui_state.pressed=0; if (ui_state.key==self) ui_state.key=0; } else front(self,cmd,0);
 }
 extern id foundation_dealloc(id,const char *);
+static void set_content(id,const char *,id);
+static id content(id self,const char *sel) { return foundation_extra(self)->first; }
 static id window_dealloc(id self,const char *cmd) {
     uikit_window_action(self,3,0);
     if (ui_state.key==self) ui_state.key=0;
-    return foundation_dealloc(self,cmd);
+    if (ui_state.visible==self) ui_state.visible=ui_state.pressed=0;
+    return view_dealloc(self,cmd);
 }
-LIST(window_methods,5,{"initWithContentRect:","@24@0:4" RECT "8",(imp)init_frame},
+LIST(window_methods,7,{"setContentView:","v12@0:4@8",(imp)set_content},METHOD("contentView","@",content),
+     {"initWithContentRect:","@24@0:4" RECT "8",(imp)init_frame},
      {"orderFront:","v12@0:4@8",(imp)front},{"makeKey:","v12@0:4@8",(imp)key},
      {"_setHidden:","v12@0:4c8",(imp)hidden},METHOD("dealloc","v",window_dealloc));
 static const struct cls window_meta={&foundation_meta,&view_meta,"UIWindow",0,0x4002,48};
 const struct cls uikit_window={&window_meta,&uikit_view,"UIWindow",0,0x4001,sizeof(struct window),0,&window_methods};
+#include "darwin-armv6-navigation.inc"

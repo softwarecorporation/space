@@ -28,7 +28,7 @@ static id alloc(id self, const char *cmd) {
     for (unsigned i=0;i<objects;++i) if (!S->slot[i].refs) {
         id obj=&S->slot[i].object;
         for (unsigned j=0;j<words-1;++j) obj->fields[j]=0;
-        S->slot[i].extra=(struct instance_extra){0};
+        __builtin_memset_inline(&S->slot[i].extra,0,sizeof S->slot[i].extra);
         S->slot[i].refs=1;
         obj->isa=c;
         return obj;

@@ -28,6 +28,9 @@ for name, off, size in [('send', 0x1580, 28), ('literals', 0x15d4, 8), ('stub', 
                         ('window-prefix',0x15dc,0x16a4-0x15dc), ('window-literals',0x1890,32),
                         ('window-receiver',0x16a4,4),
                         ('window-sends',0x16a8,0x16f8-0x16a8),
+                        ('navigation-method',0x15dc,0x196c-0x15dc),('navigation-sels',0x6044,0x3c),
+                        ('navigation-pool',0x6000,4),('navigation-classes',0x6008,12),
+                        ('navigation-left',0x5104,12),('navigation-right',0x5114,12),
                         ('window-selectors',0x6044,32),
                         ('draw-prefix',0x1ec4,0x1fc4-0x1ec4), ('draw-literals',0x2194,20),
                         ('draw-colors',0x4fa4,32), ('grid-method',0x1ec4,0x21bc-0x1ec4),
@@ -113,7 +116,7 @@ for name, payload, expected in cases:
 (resources/'Sudoku').write_bytes(release)
 bundle_pack.extend(['--bundle-resource','Sudoku'])
 commands.append(('darwinrun check --inspect-objc1 '+guest_dir+'Sudoku',
-                 'ARM ObjC1 unresolved class reference UINavigationBar\n'+refusal))
+                 'ARM ObjC1 unresolved class reference UIAlertSheet\n'+refusal))
 run(*bundle_pack)
 boot(out/'controls.bin', commands, out/'controls.log')
 
@@ -199,6 +202,16 @@ fixture=(out/'launch.macho').read_bytes()
 for lo,hi in [(0x1534,0x15dc),(0x4db4,0x4dd4)]: assert fixture[lo:hi]==release[lo:hi]
 run(*pack,'launch.bin',f'20:{out/"launch.macho"}',lib,f'45:{a.translator.resolve()}')
 run(sys.executable,here/'check-focused-input.py',out/'launch.bin',out,'--launch')
+
+observer('navigation-client.c',0x3200,'-mfpu=vfp','-mfloat-abi=softfp',link=('--defsym=init_application=0x25dc',))
+nav=symbols('observer.elf')
+run('clang-19','-target','armv6-none-eabi',*(f'-D{k}={nav[v]}' for k,v in
+    [('LAUNCHED','observer'),('CLICK','clicked'),('KEY','key'),('DRAW','draw'),('UTF8','utf8')]),
+    '-c',here/'navigation-client.S','-o','navigation.o')
+run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','navigation.o','-o','navigation.macho')
+assert (out/'navigation.macho').read_bytes()[0x15dc:0x196c]==release[0x15dc:0x196c]
+run(*pack,'navigation.bin',f'20:{out/"navigation.macho"}',lib,f'45:{a.translator.resolve()}')
+run(sys.executable,here/'check-navigation.py',out/'navigation.bin',out)
 
 psym=symbols('principal.o')
 principal=(out/'principal.macho').read_bytes()

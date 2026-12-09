@@ -23,7 +23,7 @@ cp "$build/msg-send.bin" "$out/msg-send.bin"
 llvm-nm-19 -g --defined-only "$build/msg-send.arm" "$build/putchar.arm" | awk '$2=="T" {print "#define OFF_"$3" 0x"$1}' > "$build/guest-offsets.h"
 # Link guest calls and literal pools before exporting addresses to the x86 runner.
 for name in live term mach foundation uikit; do
-    unit=live-images; entry=${name}_register; extra=()
+    unit=live-images; entry=${name}_register; extra=(); fp=()
     if [[ $name == term ]]; then unit=termination; fi
     if [[ $name == mach ]]; then
         unit=mach-rpc; entry=mach_task
@@ -40,6 +40,7 @@ for name in live term mach foundation uikit; do
     fi
     if [[ $name == uikit ]]; then
         unit=../../services/darwin-armv6-uikit; entry=uikit_application
+        fp=(-mfpu=vfp -mfloat-abi=softfp)
         ro=$(awk '$2=="ARM_UIKIT_RO" {print $3}' "$here/live-layout.h")
         state=$(awk '$2=="ARM_UIKIT_STATE" {print $3}' "$here/live-layout.h")
         exit_fn=$(awk '$2=="VA_term_exit" {print $3}' "$build/term-symbols.h")
@@ -50,7 +51,7 @@ for name in live term mach foundation uikit; do
         done
     fi
     clang-19 -target armv6-none-eabi -marm -Os -ffreestanding -fno-unwind-tables -fno-stack-protector \
-        -c "$here/$unit.c" -o "$build/$name.arm"
+        "${fp[@]}" -c "$here/$unit.c" -o "$build/$name.arm"
     base=$(awk -v key="ARM_${name^^}_CODE" '$2 == key {print $3}' "$here/live-layout.h")
     ld.lld-19 -m armelf -Ttext="$base" -e "$entry" "$build/$name.arm" "${extra[@]}" -o "$build/$name.elf"
     llvm-objcopy-19 -O binary --only-section=.text "$build/$name.elf" "$build/$name.bin"
@@ -65,6 +66,8 @@ done
 awk '$2=="VA_uikit_window_seat" || $2=="VA_uikit_dispatch_one" {print substr($2,4)" = "$3";"}' "$build/uikit-symbols.h" > "$out/uikit-seat.ld"
 flags=(-target x86_64-apple-macos10.12 -isysroot "$sdk" -I"$build/core/include" -I"$build" -std=c11 -Os
        -ffreestanding -fno-stack-protector -fno-jump-tables)
+# Reuse Space's public-domain printable ASCII strike; no private UIKit assets.
+sed -n '/^var fb-mono-strike:/,/]/p' "$here/../../components/font.in" | grep -Eo '0x[0-9A-Fa-f]{8}' | sed 's/$/,/' > "$build/mono.inc"
 clang-19 "${flags[@]}" -fhosted -msse4.1 -fno-math-errno -ffp-contract=off \
     -include "$here/vfp-host.h" -c "$build/core/src/arm/vfp.c" -o "$build/vfp.o"
 clang-19 -target x86_64-apple-macos10.12 -c "$here/linked-traps.S" -o "$build/linked-traps.o"
