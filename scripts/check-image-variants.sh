@@ -56,13 +56,14 @@ boot_image() {
   echo "notes.txt" >&3; wait_log "runapp: app-hd returned" || true
   echo "runapp sum notes.txt" >&3; wait_log "sum: ok" || true
   echo "runapp man" >&3; wait_log "runapp: app-man returned" || true
+  echo "runapp man caps" >&3; wait_log "bit0 serial console" || true
   echo "runapp files" >&3; wait_log "files: cleaned up" || true
   echo "runapp clock" >&3; wait_log "runapp: app-clock returned" || true
   echo "runapp sum" >&3; wait_log "runapp: app-sum returned" || true
   echo "runapp sysinfo" >&3; wait_log "runapp: app-sysinfo returned" || true
   echo "runapp sysmon" >&3; wait_log "sysmon: kernel state" || true; echo "q" >&3; sleep 1;
   echo "runapp bench" >&3; wait_log "bench: score" || true
-  echo "runapp nope" >&3; wait_log "runapp: unknown app" || true; echo "apps" >&3; sleep 1;
+  echo "runapp manx" >&3; wait_log "runapp: unknown app" || true; echo "apps" >&3; sleep 1;
   echo "halt" >&3
   exec 3>&-
   sleep 0.5
@@ -88,6 +89,8 @@ for marker in \
   "sum: notes.txt " \
   " bytes crc32 0x" \
   "man: Space application platform manual, APP-API v1" \
+  "sections: apps, api, caps" \
+  "bit0 serial console   bit1 filesystem read/write" \
   "runapp: app-man returned 0x0000000000000000" \
   "files: wrote files-demo.txt" \
   "files: read-back verified 46 bytes" \

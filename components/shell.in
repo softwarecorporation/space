@@ -213,43 +213,7 @@ fn shell(port: Int) -> void {
       let q = 100 / z
       serial-write-hex(port, q)
       serial-nl(port)
-    } else if line-eq("status") != 0 {
-      serial-write-cstr(port, "  realm object id 0x")
-      serial-write-hex(port, obj-id(root-realm))
-      serial-write-cstr(port, " objects 0x")
-      serial-write-hex(port, obj-counter)
-      serial-write-cstr(port, " caps 0x")
-      serial-write-hex(port, cap-count)
-      serial-nl(port)
-    } else if line-eq("mem") != 0 {
-      let used = heap-next - 0x200000
-      let total = heap-end - 0x200000
-      let free = total - used
-      let pct = 0
-      if total > 0 { pct = (used * 100) / total }
-      serial-write-cstr(port, "  total RAM: ")
-      serial-write-dec-wide(port, total-ram / 1048576)
-      serial-write-cstr(port, " MiB")
-      serial-nl(port)
-      serial-write-cstr(port, "  heap total: ")
-      serial-write-dec-wide(port, total / 1048576)
-      serial-write-cstr(port, " MiB (0x")
-      serial-write-hex(port, total)
-      serial-write-cstr(port, ")")
-      serial-nl(port)
-      serial-write-cstr(port, "  heap used:  ")
-      serial-write-dec-wide(port, used / 1048576)
-      serial-write-cstr(port, " MiB (")
-      serial-write-dec-wide(port, pct)
-      serial-write-cstr(port, "%)")
-      serial-nl(port)
-      serial-write-cstr(port, "  kernel heap unallocated: ")
-      serial-write-dec-wide(port, mem-heap-free())
-      serial-nl(port)
-      serial-write-cstr(port, "  heap free:  ")
-      serial-write-dec-wide(port, free / 1048576)
-      serial-write-cstr(port, " MiB")
-      serial-nl(port)
+    } else if shell-try-report(port, SHELL-REPORT-FULL) {
     } else if line-eq("ticks") != 0 {
       serial-write-cstr(port, "  timer ticks 0x")
       serial-write-hex(port, ticks-now())

@@ -396,22 +396,12 @@ fn shell-try-pipe(port: Int) -> Int {
   return 0
 }
 
-fn shell-try-captured(port: Int, piped: Bool) -> Bool {
-  if line-eq("ls") != 0 {
-    fs-list-path(shell-cwd, port)
-  } else if line-prefix("ls ") >= 0 {
-    fs-list-path(shell-path(line + line-prefix("ls ")), port)
-  } else if line-prefix("cat ") >= 0 || line-prefix("read ") >= 0 {
-    let abuf = alloc(4096)
-    let n = fs-read-file(shell-path(line + next-arg(0)), abuf, 4096)
-    if n >= 0 {
-      let j = 0
-      while j < n { serial-put(port, load8(abuf + j)); j = j + 1 }
-    }
-  } else if line-prefix("stat ") >= 0 {
-    let sb = alloc(64)
-    if fs-stat(shell-path(line + line-prefix("stat ")), sb) == 0 { print-stat(port, sb) }
-  } else if line-eq("status") != 0 {
+const SHELL-REPORT-FULL = 0
+const SHELL-REPORT-PLAIN = 1
+const SHELL-REPORT-PIPE = 2
+
+fn shell-try-report(port: Int, style: Int) -> Bool {
+  if line-eq("status") != 0 {
     serial-write-cstr(port, "  realm object id 0x")
     serial-write-hex(port, obj-id(root-realm))
     serial-write-cstr(port, " objects 0x")
@@ -429,15 +419,20 @@ fn shell-try-captured(port: Int, piped: Bool) -> Bool {
     serial-write-dec-wide(port, total-ram / 1048576)
     serial-write-cstr(port, " MiB")
     serial-nl(port)
-    if !piped {
+    if style != SHELL-REPORT-PIPE {
       serial-write-cstr(port, "  heap total: ")
       serial-write-dec-wide(port, total / 1048576)
       serial-write-cstr(port, " MiB")
+      if style == SHELL-REPORT-FULL {
+        serial-write-cstr(port, " (0x")
+        serial-write-hex(port, total)
+        serial-write-cstr(port, ")")
+      }
       serial-nl(port)
     }
     serial-write-cstr(port, "  heap used:  ")
     serial-write-dec-wide(port, used / 1048576)
-    if piped {
+    if style == SHELL-REPORT-PIPE {
       serial-write-cstr(port, " MiB / ")
       serial-write-dec-wide(port, total / 1048576)
     }
@@ -452,6 +447,30 @@ fn shell-try-captured(port: Int, piped: Bool) -> Bool {
     serial-write-dec-wide(port, free / 1048576)
     serial-write-cstr(port, " MiB")
     serial-nl(port)
+  } else {
+    return false
+  }
+  return true
+}
+
+fn shell-try-captured(port: Int, piped: Bool) -> Bool {
+  let style = SHELL-REPORT-PLAIN
+  if piped { style = SHELL-REPORT-PIPE }
+  if shell-try-report(port, style) { return true }
+  if line-eq("ls") != 0 {
+    fs-list-path(shell-cwd, port)
+  } else if line-prefix("ls ") >= 0 {
+    fs-list-path(shell-path(line + line-prefix("ls ")), port)
+  } else if line-prefix("cat ") >= 0 || line-prefix("read ") >= 0 {
+    let abuf = alloc(4096)
+    let n = fs-read-file(shell-path(line + next-arg(0)), abuf, 4096)
+    if n >= 0 {
+      let j = 0
+      while j < n { serial-put(port, load8(abuf + j)); j = j + 1 }
+    }
+  } else if line-prefix("stat ") >= 0 {
+    let sb = alloc(64)
+    if fs-stat(shell-path(line + line-prefix("stat ")), sb) == 0 { print-stat(port, sb) }
   } else if line-prefix("echo ") >= 0 {
     serial-write-cstr(port, line + line-prefix("echo "))
     serial-nl(port)
@@ -526,72 +545,54 @@ fn shell-try-redir(port: Int) -> Int {
 }
 
 // --- interactive serial shell ------------------------------------------------
+struct ShellApp {
+  String image-name
+  Int kind
+  Int grants
+}
+
+const SHELL-APP-COUNT = 10
+var shell-apps: [ShellApp] = [
+  ShellApp {image-name: "app-calc", kind: BOOT-IMAGE-APP-CALC, grants: SCI-APP-GRANTS},
+  ShellApp {image-name: "app-notes", kind: BOOT-IMAGE-APP-NOTES, grants: SCI-APP-FS-GRANTS},
+  ShellApp {image-name: "app-hd", kind: BOOT-IMAGE-APP-HD, grants: SCI-APP-FS-GRANTS},
+  ShellApp {image-name: "app-sysmon", kind: BOOT-IMAGE-APP-SYSMON, grants: SCI-APP-GRANTS},
+  ShellApp {image-name: "app-bench", kind: BOOT-IMAGE-APP-BENCH, grants: SCI-APP-GRANTS},
+  ShellApp {image-name: "app-files", kind: BOOT-IMAGE-APP-FILES, grants: SCI-APP-FS-GRANTS},
+  ShellApp {image-name: "app-clock", kind: BOOT-IMAGE-APP-CLOCK, grants: SCI-APP-GRANTS},
+  ShellApp {image-name: "app-sum", kind: BOOT-IMAGE-APP-SUM, grants: SCI-APP-FS-GRANTS},
+  ShellApp {image-name: "app-man", kind: BOOT-IMAGE-APP-MAN, grants: SCI-APP-GRANTS},
+  ShellApp {image-name: "app-sysinfo", kind: BOOT-IMAGE-APP-SYSINFO, grants: SCI-APP-GRANTS}]
+
 fn shell-run-app(port: Int, arg: Int) -> void {
-  let app-kind = 0
-  let app-name = 0
-  let app-grants = SCI-APP-GRANTS
-  let app-args = 0
-  if shell-args-match(arg, "calc", 4) != 0 {
-    app-kind = BOOT-IMAGE-APP-CALC
-    app-name = "app-calc"
-    app-args = shell-args-tail(arg, 4)
-  } else if shell-args-match(arg, "notes", 5) != 0 {
-    app-kind = BOOT-IMAGE-APP-NOTES
-    app-name = "app-notes"
-    app-grants = SCI-APP-FS-GRANTS
-    app-args = shell-args-tail(arg, 5)
-  } else if shell-args-match(arg, "hd", 2) != 0 {
-    app-kind = BOOT-IMAGE-APP-HD
-    app-name = "app-hd"
-    app-grants = SCI-APP-FS-GRANTS
-    app-args = shell-args-tail(arg, 2)
-  } else if shell-args-match(arg, "sysmon", 6) != 0 {
-    app-kind = BOOT-IMAGE-APP-SYSMON
-    app-name = "app-sysmon"
-    app-args = shell-args-tail(arg, 6)
-  } else if shell-args-match(arg, "bench", 5) != 0 {
-    app-kind = BOOT-IMAGE-APP-BENCH
-    app-name = "app-bench"
-    app-args = shell-args-tail(arg, 5)
-  } else if shell-args-match(arg, "files", 5) != 0 {
-    app-kind = BOOT-IMAGE-APP-FILES
-    app-name = "app-files"
-    app-grants = SCI-APP-FS-GRANTS
-    app-args = shell-args-tail(arg, 5)
-  } else if shell-args-match(arg, "clock", 5) != 0 {
-    app-kind = BOOT-IMAGE-APP-CLOCK
-    app-name = "app-clock"
-    app-args = shell-args-tail(arg, 5)
-  } else if shell-args-match(arg, "sum", 3) != 0 {
-    app-kind = BOOT-IMAGE-APP-SUM
-    app-name = "app-sum"
-    app-grants = SCI-APP-FS-GRANTS
-    app-args = shell-args-tail(arg, 3)
-  } else if shell-args-match(arg, "man", 3) != 0 {
-    app-kind = BOOT-IMAGE-APP-MAN
-    app-name = "app-man"
-    app-args = shell-args-tail(arg, 3)
-  } else if shell-args-match(arg, "sysinfo", 7) != 0 {
-    app-kind = BOOT-IMAGE-APP-SYSINFO
-    app-name = "app-sysinfo"
-    app-args = shell-args-tail(arg, 7)
-  }
-  if app-kind == 0 {
-    serial-write-cstr(port, "  runapp: unknown app (try: apps)")
-    serial-nl(port)
-  } else {
-    let rc = sci-load-runtime-component(port, boot-image-find(app-kind), app-name, app-grants, 1, app-args)
+  for i in 0..SHELL-APP-COUNT {
+    let app = shell-apps[i]
+    let name: Int = app.image-name
+    // Command names omit the SCI image's "app-" prefix.
+    let len = strlen(name + 4)
+    if shell-args-match(arg, name + 4, len) == 0 { continue }
+    let tail = shell-args-tail(arg, len)
+    let rc = sci-load-runtime-component(port, boot-image-find(app.kind), name, app.grants, 1, tail)
     serial-write-cstr(port, "  runapp: ")
-    serial-write-cstr(port, app-name)
+    serial-write-cstr(port, name)
     serial-write-cstr(port, " returned 0x")
     serial-write-hex(port, rc)
     serial-nl(port)
+    return
   }
+  serial-write-cstr(port, "  runapp: unknown app (try: apps)")
+  serial-nl(port)
   return
 }
 
 fn shell-list-apps(port: Int) -> void {
-  serial-write-cstr(port, "  preinstalled dynamic apps: calc notes hd sysmon bench files clock sum man sysinfo")
+  serial-write-cstr(port, "  preinstalled dynamic apps:")
+  for i in 0..SHELL-APP-COUNT {
+    let app = shell-apps[i]
+    let name: Int = app.image-name
+    serial-put(port, 32)
+    serial-write-cstr(port, name + 4)
+  }
   serial-nl(port)
   serial-write-cstr(port, "  usage: runapp <app> [args]  (runapp man for the platform manual)")
   serial-nl(port)
