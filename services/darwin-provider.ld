@@ -6,6 +6,7 @@ SECTIONS {
     }
     body_file_address = DEFINED(provider_body) ? ALIGN(4096) : .;
     .body (DEFINED(provider_body) ? provider_body : body_file_address) : AT(body_file_address) {
+        *(.string_exports)
         *(.text*) *(.rodata*)
         . = ALIGN(4096);
     }

@@ -4,6 +4,18 @@ bits 64
 section .provider progbits alloc exec nowrite align=16
 default rel
 %include "darwin-objc-root-layout.inc"
+%include "darwin-string-exports.inc"
+string_exports_begin
+string_export 'NSFontAttributeName', 'NSFont'
+string_export 'NSForegroundColorAttributeName', 'NSColor'
+string_export 'NSParagraphStyleAttributeName', 'NSParagraphStyle'
+string_export 'NSShadowAttributeName', 'NSShadow'
+string_export 'NSMenuDidSendActionNotification', 'NSMenuDidSendActionNotification'
+string_export 'NSTextInputContextKeyboardSelectionDidChangeNotification', 'NSTextInputContextKeyboardSelectionDidChangeNotification'
+string_export 'NSWorkspaceApplicationKey', 'NSWorkspaceApplicationKey'
+string_export 'NSWorkspaceDidActivateApplicationNotification', 'NSWorkspaceDidActivateApplicationNotification'
+string_export 'NSWorkspaceDidDeactivateApplicationNotification', 'NSWorkspaceDidDeactivateApplicationNotification'
+string_exports_finish
 extern image_init_file, image_tiff, image_size, image_retain, image_release
 extern provider_image_size
 extern constraint_create, constraint_first, constraint_second, constraint_attr1, constraint_attr2

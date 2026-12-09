@@ -43,6 +43,28 @@ def encode_guest_path(guest_path):
     return encoded
 
 
+def check_string_exports(blob, va):
+    body = blob[4096:]
+    if not body.startswith(b'STR1'):
+        return
+    end, = struct.unpack_from('<I', body, 4)
+    if not 8 < end <= len(body) or end % 8:
+        raise SystemExit('invalid Darwin string directory length')
+    off = 8
+    while off < end:
+        if end - off < 32:
+            raise SystemExit('truncated Darwin string export')
+        slot, isa, text, n, v = struct.unpack_from('<QQQHH', body, off)
+        name = off + 28
+        value = name + n + 1
+        if (not 4 <= n <= 255 or not 0 < v <= 255 or value + v >= end or
+                not body.startswith(b'_NS', name) or body.find(b'\0', name, value) != value - 1 or
+                body.find(b'\0', value, value + v + 1) != value + v or
+                (slot, isa, text) != (va + off + 8, 0x500021b8, va + value)):
+            raise SystemExit('invalid Darwin string export')
+        off = (value + v + 8) & -8
+
+
 def executable_path_record(guest_path):
     return (b'executable_path=' + encode_guest_path(guest_path)).ljust(4096, b'\0')
 
@@ -358,6 +380,8 @@ for spec in args.specs:
         limit = {21: 64 * 1024, 23: 64 * 1024, 24: 64 * 1024, 27: 64 * 1024, 29: 64 * 1024, 32: 256 * 1024, 36: 64 * 1024, 37: 256 * 1024, 38: 64 * 1024, 39: 64 * 1024, 42: 64 * 1024, 43: 128 * 1024, 44: 256 * 1024}.get(kind, 4096)
         if not 4096 <= len(blob) <= limit or len(blob) % 4096 or blob[:8] != b'SPDYLIB1':
             raise SystemExit(f"invalid Darwin user library: {source}")
+        if kind in (23, 27):
+            check_string_exports(blob, 0x500e0000 if kind == 23 else 0x500f0000)
         if kind == 21:
             entry, count, name, target = struct.unpack_from('<4I', blob, 8)
             wide_system = blob[4088:4092] == b'SYS2'

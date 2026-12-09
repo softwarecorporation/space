@@ -3,6 +3,11 @@ bits 64
 section .provider progbits alloc exec nowrite align=16
 default rel
 %include "darwin-objc-root-layout.inc"
+%include "darwin-string-exports.inc"
+string_exports_begin
+string_export 'NSLocalizedRecoveryOptionsErrorKey', 'NSLocalizedRecoveryOptions'
+string_export 'NSLocalizedRecoverySuggestionErrorKey', 'NSLocalizedRecoverySuggestion'
+string_exports_finish
 extern foundation_log
 extern foundation_search_paths
 extern foundation_temporary_directory

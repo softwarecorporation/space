@@ -277,6 +277,15 @@ then disconnects it for at least four ticks before returning. No guest schedules
 chooses a frequency or accesses an I/O port. No audio server or user-selected
 alert sound is implemented. See [the device test](fixtures/darwin-beep/).
 
+Split Foundation and AppKit images can begin their RX body with `STR1` and
+a u32 byte length for immutable NSString exports. Each 8-byte-aligned row
+contains three u64s (slot pointing to the immediately following object, NSString
+class at `0x500021b8`, pointer to the inline value), two u16 byte lengths, then
+the NUL-terminated `_NS…` symbol and value. Lengths exclude NUL. The packager
+and loader check the bounds and pointers; binding returns the slot in the
+owning framework only when Foundation supplies that class. Old images without
+the table still load. A notification name does not register an event source.
+
 CoreFoundation (29) uses 1–16 contiguous RX pages at `0x500d0000` (bit 7).
 Legacy records keep Objective-C metadata and method entry points in the header.
 `CFR2` at offset 4092 permits metadata and methods in the body. The u32 at

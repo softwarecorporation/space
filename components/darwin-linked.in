@@ -257,6 +257,30 @@ fn darwin-extra-version(lib: Int) -> Int {
   return -1
 }
 
+// STR1 rows carry their slot and NSString inline. Check the complete directory
+// before selection (name == 0); never use an image pointer as a kernel address.
+fn darwin-string-export(idx: Int, lib: Int, size: Int, name: Int, len: Int) -> Int {
+  if size == 4096 || memcmp(lib + 4096, "STR1", 4) != 0 { if name == 0 { return 1 }; return 0 }
+  let body = lib + 4096
+  let va = darwin-provider-body-va(idx)
+  let end = load32(body + 4)
+  if end <= 8 || end > size - 4096 || (end & 7) != 0 { return 0 }
+  let off = 8
+  while off < end {
+    if end - off < 32 { return 0 }
+    let row = body + off
+    let n = load16(row + 24); let v = load16(row + 26)
+    let value = off + 29 + n
+    if n < 4 || n > 255 || v == 0 || v > 255 || value + v >= end { return 0 }
+    if memcmp(row + 28, "_NS", 3) != 0 || load8(body + value - 1) != 0 || load8(body + value + v) != 0 { return 0 }
+    if strlen(row + 28) != n || strlen(body + value) != v { return 0 }
+    if load64(row) != va + off + 8 || load64(row + 8) != 0x500021b8 || load64(row + 16) != va + value { return 0 }
+    if name != 0 && n == len && memcmp(name, row + 28, len) == 0 { return va + off }
+    off = (value + v + 8) & -8
+  }
+  if name == 0 { return 1 }; return 0
+}
+
 fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
   let lib = load64(darwin-provider-rows + idx * 16)
   if lib == 0 { return 0 }
@@ -371,6 +395,10 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
     p = p + 8
     i = i + 1
   }
+  if (idx == DARWIN-APPKIT || idx == DARWIN-FOUNDATION) && len > 3 && memcmp(name, "_NS", 3) == 0 {
+    let slot = darwin-string-export(idx, lib, load32(darwin-provider-rows + idx * 16 + 12), name, len)
+    if slot != 0 && darwin-provider-symbol(DARWIN-FOUNDATION, "_OBJC_CLASS_$_NSString", 22) == 0x500021b8 { return slot }
+  }
   return 0
 }
 
@@ -464,6 +492,9 @@ fn darwin-load-provider(idx: Int) -> Int {
   if idx == DARWIN-APPKIT {
     if darwin-li-name(page + 4060, 4, "AKT2 AKT3") == 0 { if size != 4096 { return 0 } }
     else if size < 8192 || load32(page + 4056) != size { return 0 }
+  }
+  if idx == DARWIN-FOUNDATION || idx == DARWIN-APPKIT {
+    if darwin-string-export(idx, page, size, 0, 0) == 0 { return 0 }
   }
   if idx == DARWIN-COREFOUNDATION {
     if memcmp(page + 4092, "CFR2", 4) == 0 {

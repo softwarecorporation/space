@@ -1564,6 +1564,15 @@ sed -n '/^space> darwinrun names$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pri
   'space> darwinrun names' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
 echo 'PASS: AppKit notification names and recycle operation match their NSString values; missing Foundation denies binding'
 
+keys="$SPACE_DIR/fixtures/darwin-text-keys/text-keys.macho"
+run_linked text-keys "$keys" 'darwinrun keys\ndarwinrun keys\n' "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin"
+sed -n '/^space> darwinrun keys$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
+  for _ in 1 2; do printf '%s\n' 'space> darwinrun keys' NSFont NSColor NSParagraphStyle NSShadow 'AppKit text keys: PASS' 'darwin: process exit 0'; done
+  echo 'space> halt')
+run_linked text-keys-no-foundation "$keys" 'darwinrun keys\n' "${appkit_providers[@]}"
+sed -n '/^space> darwinrun keys$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun keys' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+
 run_linked alert "$SPACE_DIR/fixtures/darwin-alert/alert.macho" 'darwinrun alert\ndarwinrun alert\n' \
   "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin"
 grep -E '^AppKit alert text:|^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
