@@ -6,12 +6,17 @@ here=$(dirname "$(realpath "$0")"); root=$(realpath "$here/../..")
 hash=$(sha256sum "$nib"); [[ ${hash%% *} == 05db1252c7787601fbeed032835166ca0a97731317f760587c3509e57efb1e5e ]]
 mkdir -p "$out/providers"; out=$(realpath "$out")
 bash "$here/rebuild.sh" "$sdk" "$out"
+python3 "$here/../darwin-application-main/connected-nib.py" "$nib" header > "$out/expected.h"
+TMPDIR="$out" clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -Os -Wall -Wextra -Werror \
+    -fno-stack-protector -fobjc-arc -fno-objc-exceptions -I"$out" -c "$here/loaded.m" -o "$out/loaded.o"
+ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$sdk" "$out/loaded.o" \
+    -framework AppKit -framework Foundation -lobjc -lSystem -o "$out/loaded.macho"
 clang -std=c11 -Os -fPIC -shared -DSPACE_NIB_MENU_PROJECTION "$root/services/darwin-nib-reader.c" -o "$out/reader.so"
 python3 "$here/check-reader.py" "$out/reader.so" "$nib"
 source "$root/scripts/darwin-providers.sh"; build_darwin_providers "$out/providers"
 p="$out/providers"
-for suite in menu state; do
-    dir=$out; if [[ $suite == state ]]; then dir="$out/state"; fi
+for suite in menu loaded state; do
+    dir=$out; if [[ $suite != menu ]]; then dir="$out/$suite"; fi
     app="$dir/MenuProbe.app/Contents"
     mkdir -p "$app/MacOS" "$app/Resources"
     cp "$here/Info.plist" "$app/Info.plist"; cp "$out/$suite.macho" "$app/MacOS/MenuProbe"
@@ -37,8 +42,11 @@ cases = [('model', model), ('duplicate', [refused]), ('range', [refused]),
 if sys.argv[2] == 'state':
     state = ['menu state: signed tag, disabled and separator suppression, nested ownership and sender identity PASS', exit0]
     archive = ['menu archive: 2 menus, 35 ordered items, 10 separators, 3 negative tags, 1 submenu action, 24 unbound commands', exit0]
-    cases = [('model', state), ('shared', [refused]), ('set-cycle', [refused]), ('insert-cycle', [refused]),
+    shortcuts = ['menu shortcuts: independent defaults, copied keys, replacement and teardown PASS', exit0]
+    cases = [('shortcuts', shortcuts), ('model', state), ('shared', [refused]), ('set-cycle', [refused]), ('insert-cycle', [refused]),
              ('open', [refused]), (path, archive), ('model', state)]
+elif sys.argv[2] == 'loaded':
+    cases = [('launch', ['menu shortcuts: 20 live main-nib outlets preserve individual keys and masks PASS', exit0])] * 2
 commands = ['darwinrun probe ' + arg for arg, _ in cases]
 expected = [line for cmd, (_, result) in zip(commands, cases) for line in ['space> ' + cmd, *result]]
 expected += ['space> halt', '  halting on request']

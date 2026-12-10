@@ -1,6 +1,7 @@
 section .rodata
 extern item_owner, item_target, item_set_target, item_action, item_set_action, item_tag, item_set_tag
 extern item_submenu, item_has_submenu, item_enabled, item_set_enabled, item_is_separator
+extern item_key_mask, item_set_key_mask
 global submenu_action_sel, about_panel_sel
 align 8, db 0
 menu_methods: dd 24, 14
@@ -21,10 +22,13 @@ menu_methods: dd 24, 14
 align 8, db 0
 item_class_methods: dd 24, 1
     dq separator_item_sel, object_types, item_separator
-item_methods: dd 24, 18
+item_methods: dd 24, (item_methods_end-$-8)/24
     dq init_item_sel, item_init_type, item_init_title
     dq title_sel, object_types, get_title
     dq key_equiv_sel, object_types, item_key
+    dq set_key_equiv_sel, setter_types, set_text_at_16
+    dq key_mask_sel, count_type, item_key_mask
+    dq set_key_mask_sel, set_style_type, item_set_key_mask
     dq menu_sel, object_types, item_owner
     dq target_sel, object_types, item_target
     dq set_target_sel, setter_types, item_set_target
@@ -40,6 +44,7 @@ item_methods: dd 24, 18
     dq has_submenu_sel, bool_type, item_has_submenu
     dq parent_item_sel, object_types, item_parent
     dq dealloc_menu_sel, void_type, item_dealloc
+item_methods_end:
 init_title_sel: db 'initWithTitle:',0
 title_sel: db 'title',0
 number_items_sel: db 'numberOfItems',0
@@ -49,6 +54,9 @@ remove_item_sel: db 'removeItemAtIndex:',0
 perform_item_sel: db 'performActionForItemAtIndex:',0
 init_item_sel: db 'initWithTitle:action:keyEquivalent:',0
 key_equiv_sel: db 'keyEquivalent',0
+set_key_equiv_sel: db 'setKeyEquivalent:',0
+key_mask_sel: db 'keyEquivalentModifierMask',0
+set_key_mask_sel: db 'setKeyEquivalentModifierMask:',0
 menu_sel: db 'menu',0
 target_sel: db 'target',0
 set_target_sel: db 'setTarget:',0

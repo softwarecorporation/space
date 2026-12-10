@@ -61,6 +61,20 @@ action target. Dispatch retains its sender through the callback: the fixture
 removes the last menu-owned reference inside a handler, then reads the still
 live sender. Duplicate ownership and invalid indices stop only that launch.
 
+**Key equivalents.** An item copies a replacement key before releasing its old
+one, including on self-assignment. An empty string clears the key. The item
+stores its own `NSEventModifierFlags`; the default is Command, and setting
+zero clears the modifiers without changing the key. The `shortcuts` SDK
+control checks both properties across an autorelease-pool drain and observes
+the real strings' releases on replacement and item teardown.
+
+`loaded.m` calls `NSApplicationMain` on the unmodified archive with SDK test
+classes, not the signed executable. After launch it locates all 20 menu-item
+outlets by identity, writes a distinct key/mask pair to each and reads every
+pair back. This checks state only; it neither registers a hotkey nor handles
+keyboard events. Run the same gate with `ZLIB_DIR` set to the pinned zlib
+checkout to exercise the catalog-enabled AppKit build.
+
 **Detached tree.** The same check boots a second SDK executable (`state.m`).
 It reads the packaged original nib in the guest and inspects the plan through
 two `NSMenu` objects and 35 distinct `NSMenuItem` objects. It compares each

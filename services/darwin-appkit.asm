@@ -447,7 +447,7 @@ alert_methods:
     dq message_sel, object_types, alert_message
     dq info_sel, object_types, alert_info
     dq set_message_sel, setter_types, set_alert_message
-    dq set_info_sel, setter_types, set_alert_info
+    dq set_info_sel, setter_types, set_text_at_16
 init_sel: db 'init',0
 message_sel: db 'messageText',0
 info_sel: db 'informativeText',0
@@ -476,10 +476,10 @@ alert_info:
     ret
 set_alert_message:
     add rdi,8
-    jmp replace_alert_text
-set_alert_info:
+    jmp replace_owned_text
+set_text_at_16:                 ; NSAlert informativeText / NSMenuItem keyEquivalent
     add rdi,16
-replace_alert_text:
+replace_owned_text:
     push rdi                    ; preserve the property slot across guest dispatch
     mov rdi,rdx
     lea rsi,[copy_sel]

@@ -592,6 +592,7 @@ struct item_state {
     const char *action;
     long tag;
     struct menu *submenu;
+    unsigned long key_mask;
     unsigned char enabled, separator;
 };
 struct menu {
@@ -622,6 +623,8 @@ struct menu *item_owner(const struct menu_item *i) { return item_read(i)->menu; 
 const void *item_target(const struct menu_item *i) { return item_read(i)->target; }
 const char *item_action(const struct menu_item *i) { return item_read(i)->action; }
 long item_tag(const struct menu_item *i) { return item_read(i)->tag; }
+unsigned long item_key_mask(const struct menu_item *i) { return item_read(i)->key_mask; }
+void item_set_key_mask(struct menu_item *i,const char *cmd,unsigned long mask) { (void)cmd; item_storage(i)->key_mask=mask; }
 struct menu *item_submenu(const struct menu_item *i) { return item_read(i)->submenu; }
 signed char item_has_submenu(const struct menu_item *i) { return !!item_submenu(i); }
 signed char item_enabled(const struct menu_item *i) { return item_read(i)->enabled; }
@@ -701,6 +704,7 @@ struct menu_item *item_init_title(struct menu_item *i, const char *cmd, const vo
         !(i->key = appkit_send(key, "copy"))) appkit_unsupported();
     struct item_state *s=item_storage(i);
     s->action = action;
+    s->key_mask = 1UL << 20; /* NSEventModifierFlagCommand */
     s->enabled = 1;
     return i;
 }

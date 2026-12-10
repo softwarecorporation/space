@@ -1,6 +1,8 @@
 #import <AppKit/NSMenu.h>
 #import <AppKit/NSMenuItem.h>
+#import <AppKit/NSEvent.h>
 #import <Foundation/NSString.h>
+#import <objc/runtime.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
@@ -18,6 +20,52 @@ static unsigned calls;
 
 static NSMenuItem *newItem(NSString *title) {
     return [[NSMenuItem alloc] initWithTitle:title action:NULL keyEquivalent:@""];
+}
+
+static NSString *source, *snapshot;
+static IMP copyImp, releaseImp;
+static unsigned drops;
+static id copyKey(id self, SEL cmd, NSZone *zone) {
+    return ((id (*)(id,SEL,NSZone *))copyImp)(self == source ? snapshot : self, cmd, zone);
+}
+static void releaseKey(id self, SEL cmd) {
+    if (self == snapshot) ++drops;
+    ((void (*)(id,SEL))(void *)releaseImp)(self, cmd);
+}
+
+static int shortcuts(void) {
+    NSMenuItem *a, *b = newItem(@"Stop");
+    @autoreleasepool {
+        source = [@"x" stringByAppendingString:@""]; snapshot = [@"p" stringByAppendingString:@""];
+        Class cls = object_getClass(source);
+        if (!source || !snapshot || object_getClass(snapshot) != cls) return 19;
+        /* These observers live for this probe's process. Both snapshots are
+         * real owned strings; release still calls the concrete class's IMP. */
+        Method copy = class_getInstanceMethod(cls,@selector(copyWithZone:));
+        Method release = class_getInstanceMethod(cls,@selector(release));
+        copyImp = method_setImplementation(copy,(IMP)copyKey);
+        releaseImp = method_setImplementation(release,(IMP)(void *)releaseKey);
+        if (!copyImp || !releaseImp) return 19;
+        a = [[NSMenuItem alloc] initWithTitle:@"Play" action:NULL keyEquivalent:source];
+        snapshot = [@"s" stringByAppendingString:@""]; b.keyEquivalent = source;
+        source = nil;
+    }
+    if (a.keyEquivalentModifierMask != NSEventModifierFlagCommand || b.keyEquivalentModifierMask != NSEventModifierFlagCommand) return 20;
+    b.keyEquivalentModifierMask = NSEventModifierFlagControl | NSEventModifierFlagOption;
+    if (strcmp(a.keyEquivalent.UTF8String, "p") || strcmp(b.keyEquivalent.UTF8String, "s")) return 21;
+    snapshot = a.keyEquivalent;
+    a.keyEquivalent = a.keyEquivalent;
+    if (strcmp(a.keyEquivalent.UTF8String, "p")) return 22;
+    drops = 0;
+    a.keyEquivalentModifierMask = 0; a.keyEquivalent = @"";
+    if (a.keyEquivalentModifierMask || strcmp(a.keyEquivalent.UTF8String, "") || drops != 1 ||
+        b.keyEquivalentModifierMask != (NSEventModifierFlagControl | NSEventModifierFlagOption)) return 23;
+    snapshot = b.keyEquivalent;
+    [a release]; [b release];
+    if (drops != 2) return 24;
+    snapshot = nil;
+    puts("menu shortcuts: independent defaults, copied keys, replacement and teardown PASS");
+    return 0;
 }
 
 static int model(const char *mode) {
@@ -159,5 +207,8 @@ static int archive(const char *path) {
 
 int main(int argc, const char **argv) {
     if (argc != 2) return 64;
-    @autoreleasepool { return argv[1][0] == '/' ? archive(argv[1]) : model(argv[1]); }
+    @autoreleasepool {
+        if (!strcmp(argv[1], "shortcuts")) return shortcuts();
+        return argv[1][0] == '/' ? archive(argv[1]) : model(argv[1]);
+    }
 }
