@@ -9,6 +9,7 @@
 #include "foundation-symbols.h"
 #include "cfstring-symbols.h"
 #include "uikit-symbols.h"
+#include "protocol-symbols.h"
 #include "guest-offsets.h"
 #include "../../services/darwin-armv6-macho.h"
 #include "../../services/darwin-armv6-objc1.h"
@@ -29,7 +30,7 @@ _Static_assert(page == ARM_STACK_BYTES && ARM_MAIN_PTHREAD + sizeof(struct arm_m
                "pthread state must describe the mapped stack and fit in Mach data");
 static arm_cpu_t cpu;
 static unsigned char image[65536], data[page], stack[page];
-static struct { uint32_t base, length, perm, offset; } regions[max_regions+20];
+static struct { uint32_t base, length, perm, offset; } regions[max_regions+26];
 static unsigned count, region_limit=max_regions;
 static int process_image;
 static int uikit_mapped;
@@ -174,14 +175,22 @@ static const unsigned char dispatch[] = {
 #include "cfstring.inc"
 }, cfstring_ro[] = {
 #include "cfstring-ro.inc"
+}, protocol_code[] = {
+#include "protocol.inc"
+}, protocol_ro[] = {
+#include "protocol-ro.inc"
 };
+_Static_assert(sizeof protocol_code<=page && sizeof protocol_ro<=page,"libobjc provider mapping bounds");
 _Static_assert(sizeof cfstring_code<=page && sizeof cfstring_ro<=page,"ARM CF constant string mapping bounds");
 _Static_assert(sizeof rune_locale==3156, "Libc-391.5.22 ARM32 _RuneLocale");
 _Static_assert(sizeof foundation_code<=page && sizeof foundation_ro<=page, "ARM Foundation mapping bounds");
 _Static_assert(sizeof uikit_code<=2*page && sizeof uikit_ro<=page, "ARM UIKit mapping bounds");
-static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_foundation_array,VA_foundation_mutable_array};
+static const uint32_t protocol_vas[]={VA_objc_object,VA_objc_protocol_class};
+static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_foundation_array,VA_foundation_mutable_array,
+                                   VA_foundation_value,VA_foundation_number,VA_foundation_boxed_number};
 static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view,VA_uikit_hardware,VA_uikit_window,VA_uikit_navbar,VA_uikit_alert};
 static const struct arm_objc1_provider class_providers[]={
+    {protocol_ro,ARM_PROTOCOL_RO,sizeof protocol_ro,protocol_vas,2,VA_objc_protocol_class},
     {foundation_ro,ARM_FOUNDATION_RO,sizeof foundation_ro,class_vas,sizeof class_vas/sizeof class_vas[0]},
     {uikit_ro,ARM_UIKIT_RO,sizeof uikit_ro,uikit_vas,sizeof uikit_vas/sizeof uikit_vas[0]}
 };
@@ -246,6 +255,9 @@ static const struct arm_export exports[] = {
     CLASS_DEP(uikit,UIApplication,uikit_application), CLASS_DEP(uikit,UIView,uikit_view), CLASS_DEP(uikit,UIWindow,uikit_window),
     CLASS_DEP(uikit,UINavigationBar,uikit_navbar), CLASS_DEP(uikit,UIHardware,uikit_hardware),
     CLASS_DEP(uikit,UIAlertSheet,uikit_alert),
+    CLASS_DEP(libobjc,Protocol,objc_protocol_class), CLASS_DEP(foundation,NSNumber,foundation_number),
+    {libobjc,"_class_conformsToProtocol",VA_protocol_class_conforms,rd|ex,0,NULL},
+    {foundation,"_NSProtocolFromString",VA_protocol_from_string,rd|ex,0,NULL},
     SEND(objc_msgSend), SEND(objc_msgSendSuper), SEND(objc_msgSend_stret), SEND(objc_msgSendSuper_stret),
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
     {coregraphics, "_CGRectContainsPoint", 0x186000, rd|ex, sizeof point_query, point_query},
@@ -560,6 +572,7 @@ static unsigned binding(enum provider lib, const struct arm_reference *r, int cl
     for (unsigned i=0; i<export_count; ++i) {
         const struct arm_export *e = &exports[i];
         if (e->lib != lib || strcmp(e->name,r->name)) continue;
+        if (contains(e->va,4,ARM_PROTOCOL_CODE,sizeof protocol_code) && classes<=0) return export_count;
         if (e->required_class) {
             if (r->kind != ARM_EXTERNAL_VANILLA || r->addend) return export_count;
             for (int p=0;p<classes;++p) for (unsigned k=0;k<class_providers[p].count;++k)
@@ -583,12 +596,12 @@ static int map(uint32_t va, unsigned size, unsigned perm, const void *bytes, uns
 }
 
 static int selected_classes(const struct arm_image *plan) {
-    int f=0,u=0;
+    int f=0,u=0,rt=0;
     for (unsigned i=0;i<plan->libraries;++i) {
         enum provider lib=provider(plan->library[i],plan->compatibility[i]);
-        f|=lib==foundation; u|=lib==uikit;
+        f|=lib==foundation; u|=lib==uikit; rt|=lib==libobjc;
     }
-    return u && !f ? -1 : f+u;
+    return u && !f ? -1 : rt ? 1+f+u : 0;
 }
 
 static int connect_classes(const struct arm_image *plan, int classes, enum arm_objc1_use use, struct arm_objc1_links *links) {
@@ -661,6 +674,9 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     if (!objc && classes<0) { puts("ARM UIKit requires Foundation; no entry"); return 2; }
     if (objc && !connect_classes(&plan,classes,arm_objc1_execution,&links)) return 2;
     unsigned used = 0, pointers = 0;
+    /* The validated flat adoption adds exactly three dedicated sections:
+     * adoption list, descriptions and protocol object. These are sealed below. */
+    if (objc && links.registered_protocol) region_limit+=3;
     for (unsigned j=0; j<plan.sections; ++j) {
         const struct arm_section *s = &plan.section[j];
         if (!map(s->va,s->size,s->prot,(s->flags & SECTION_TYPE) == S_ZEROFILL ? NULL : raw+s->offset,&used)) return 2;
@@ -669,7 +685,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         for (unsigned i=0;i<links.count;++i) write32(NULL,links.patch[i].slot,links.patch[i].value);
         for (unsigned i=0;i<plan.sections;++i) if (plan.section[i].role>=objc_class) regions[i].perm=rd;
     }
-    if ((needed[app_main] || needed[app_cell]) && (!objc || classes!=2)) return 2;
+    if ((needed[app_main] || needed[app_cell]) && (!objc || classes!=3)) return 2;
     if (needed[gs_location]) ++region_limit; /* one checked GraphicsServices RX veneer */
     if (needed[default_locale]) ++region_limit;
     if (needed[literal_class]) {
@@ -702,12 +718,18 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         puts("ARM pthread accessors require early CRT initialization; no entry"); return 2;
     }
     if (objc && classes) {
+        region_limit+=3;
+        if (!map(ARM_PROTOCOL_CODE,sizeof protocol_code,rd|ex,protocol_code,&used) ||
+            !map(ARM_PROTOCOL_RO,sizeof protocol_ro,rd,protocol_ro,&used) ||
+            !map(ARM_PROTOCOL_SLOT,4,rd,&links.registered_protocol,&used)) return 2;
+    }
+    if (objc && classes>=2) {
         region_limit+=3; /* reserved for these mappings, not extra image sections */
         if (!map(ARM_FOUNDATION_CODE,sizeof foundation_code,rd|ex,foundation_code,&used) ||
             !map(ARM_FOUNDATION_RO,sizeof foundation_ro,rd,foundation_ro,&used) ||
             !map(ARM_FOUNDATION_STATE,arm_foundation_bytes,rd|wr,NULL,&used)) return 2;
         sends=1; /* The provider itself sends release and dealloc. */
-        if (classes==2) {
+        if (classes==3) {
             region_limit+=3;
             if (!map(ARM_UIKIT_CODE,sizeof uikit_code,rd|ex,uikit_code,&used) ||
                 !map(ARM_UIKIT_RO,sizeof uikit_ro,rd,uikit_ro,&used) ||
@@ -719,6 +741,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         const struct arm_export *e = &exports[i];
         if (!needed[i]) continue;
         if (i == normal_exit || i == register_exit || i==app_main || i==app_cell || e->required_class || i==literal_class) continue;
+        if (contains(e->va,4,ARM_PROTOCOL_CODE,sizeof protocol_code)) continue;
         if (contains(e->va,4,current_context,sizeof draw_code)) { draw=1; continue; }
         if (contains(e->va,4,dispatch_base,sizeof dispatch)) { sends = 1; continue; }
         if (i == cthread_hook || e->va == ARM_MACH_TASK || contains(e->va,4,ARM_MACH_CODE,sizeof mach_code)) { mach = 1; continue; }

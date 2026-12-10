@@ -31,7 +31,7 @@ def tables(path, digest, filetype):
     ext={}
     for i in range(first,first+number):
         name,entry=nlist(i)
-        if name.startswith('.objc_class_name_'):
+        if name.startswith('.objc_class_name_') or name in ('_NSProtocolFromString','_class_conformsToProtocol','_objc_getProtocol'):
             assert name not in ext
             ext[name]=(i,entry)
     refs=[]
@@ -47,7 +47,7 @@ def tables(path, digest, filetype):
     return ids,ext,refs
 
 
-def alert_layout(path):
+def class_record(path, target):
     """Read fragile metadata from the already digest-checked owner (never loaded)."""
     raw=path.read_bytes(); off=28; sections=[]
     def words(pos,n): return struct.unpack_from(f'<{n}I',raw,pos)
@@ -62,20 +62,49 @@ def alert_layout(path):
     def name(ptr):
         start=locate(ptr); return raw[start:raw.index(0,start)].decode('ascii')
     [(start,n,file,_,_)]=[s for s in sections if s[3:]==(b'__class',b'__OBJC')]
-    cls,=[words(p,12) for p in range(file,file+n,48) if name(words(p+8,1)[0])=='UIAlertSheet']
-    assert name(cls[1])=='UIView' and cls[5]==96
-    ivars,methods=map(locate,cls[6:8]); fields={}; sends={}
-    for i in range(words(ivars,1)[0]):
-        key,type_,offset=words(ivars+4+i*12,3); fields[name(key)]=(offset,name(type_))
+    cls,=[words(p,12) for p in range(file,file+n,48) if name(words(p+8,1)[0])==target]
+    fields={}; sends={}; meta=words(locate(cls[0]),12)
+    if cls[6]:
+        ivars=locate(cls[6])
+        for i in range(words(ivars,1)[0]):
+            key,type_,offset=words(ivars+4+i*12,3); fields[name(key)]=(offset,name(type_))
+    for sign,rec in [('-',cls),('+',meta)]:
+        if not rec[7]: continue
+        methods=locate(rec[7])
+        for i in range(words(methods+4,1)[0]):
+            key,type_,imp=words(methods+8+i*12,3); sends[sign+name(key)]=(name(type_),imp)
+    return name(cls[1]) if cls[1] else None,cls[5],fields,sends
+
+
+def alert_layout(path):
+    parent,size,fields,sends=class_record(path,'UIAlertSheet')
+    assert parent=='UIView' and size==96
     assert [fields[k] for k in ('_delegate','_titleLabel','_bodyTextLabel','_context','_defaultButton','_buttons')]==[
         (28,'@'),(32,'@"UITextLabel"'),(36,'@"UITextLabel"'),(44,'@'),(48,'@"UIPushButton"'),(72,'@"NSMutableArray"')]
-    for i in range(words(methods+4,1)[0]):
-        key,type_,imp=words(methods+8+i*12,3); sends[name(key)]=(name(type_),imp)
     for key,type_,imp in [('initWithTitle:buttons:defaultButtonIndex:delegate:context:','@28@0:4@8@12i16@20@24',0x3241236c),
                           ('setBodyText:','v12@0:4@8',0x32412b34),('buttonCount','i8@0:4',0x32413400),
                           ('popupAlertAnimated:','v12@0:4c8',0x32414dd0),('dismiss','v8@0:4',0x32414e38),
                           ('_buttonClicked:','v12@0:4@8',0x3241351c)]:
-        assert sends[key]==(type_,imp),key
+        assert sends['-'+key]==(type_,imp),key
+
+
+def protocol_and_number(directory):
+    objc=directory/'libobjc.A.dylib'; foundation=directory/'Foundation'
+    assert class_record(objc,'Object')[:3]==(None,4,{'isa':(0,'#')})
+    parent,size,fields,sends=class_record(objc,'Protocol'); assert (parent,size)==('Object',20)
+    assert fields['protocol_name']==(4,'*') and {k:v[0] for k,v in fields.items()}=={
+        'protocol_name':4,'protocol_list':8,'instance_methods':12,'class_methods':16}
+    for key,want in [('-name','r*8@0:4'),('-conformsTo:','c12@0:4@8'),('-isEqual:','c12@0:4@8'),
+                     ('-descriptionForInstanceMethod:','^{objc_method_description=:*}12@0:4:8'),
+                     ('-descriptionForClassMethod:','^{objc_method_description=:*}12@0:4:8')]:
+        assert sends[key][0]==want,key
+    for target,parent in [('NSValue','NSObject'),('NSNumber','NSValue'),('NSCFNumber','NSNumber')]:
+        actual,size,fields,sends=class_record(foundation,target)
+        assert (actual,size,fields)==(parent,4,{})
+        if target=='NSNumber':
+            assert sends['+numberWithInt:'][0]=='@12@0:4i8' and sends['+numberWithFloat:'][0]=='@12@0:4f8'
+        if target=='NSCFNumber':
+            assert sends['-intValue'][0]=='i8@0:4' and sends['-floatValue'][0]=='f8@0:4'
 
 
 def main():
@@ -92,8 +121,12 @@ def main():
             ('libobjc.A.dylib','a02e83d24ac4ecea35ff0d94df60647c3b33b8c8c48ade9df3c2581cd28db98d')):
         [identity],ext,_=tables(a.owner_directory/lib,digest,6)
         assert Path(identity[0]).name==lib
+        if lib=='libobjc.A.dylib':
+            assert ext['_class_conformsToProtocol']==(612,(15,1,0,0x30e941c8)) and '_objc_getProtocol' not in ext
+        if lib=='Foundation': assert ext['_NSProtocolFromString']==(5199,(15,1,8,0x308ba6ac))
         owners[identity]=ext
     alert_layout(a.owner_directory/'UIKit')
+    protocol_and_number(a.owner_directory)
     assert len(refs)==18 and len({name for _,_,name,_ in refs})==17  # includes the previously bound pool
     print('slot\tundef\tclass\towner\textdef\ttype/sect/desc/value')
     for va,idx,name,identity in refs:

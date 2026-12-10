@@ -121,3 +121,4 @@ static const struct cls pool_meta={&foundation_meta,&foundation_meta,"NSAutorele
 /* isa, token, three reserved pointers. Fragile subclasses must start after these. */
 const struct cls foundation_pool={&pool_meta,&foundation_object,"NSAutoreleasePool",0,0x4001,5*sizeof(id),0,&pool_methods};
 #include "darwin-armv6-array.inc"
+#include "darwin-armv6-number.inc"

@@ -1851,7 +1851,7 @@ query its task's special ports and install a live send object in its own
 bootstrap slot. That slot starts empty; Space supplies no bootstrap server.
 The first unresolved reference is still `_mach_init_routine` at `0x60f4`.
 The matching startup routine also requires a clock service and semaphore.
-The unchanged release resolves 100/108 references. Foundation's absolute
+The unchanged release resolves 102/108 references. Foundation's absolute
 pool dependency at `0x6004` is not the class receiver at `0x8000`. A separate
 [SDK guest](../fixtures/arm1176-runner/pool-sdk.m) executes the release's pool
 sends and measures nested deferred releases. All 18 constant-string class
@@ -1866,6 +1866,10 @@ mutable insertion, indexed lookup and element ownership. UIKit's `.objc_class_na
 at `0x601c` resolves to zero. The separate class receiver supplies a 96-byte sheet
 with one or two buttons on the focused work window. The [QEMU gate](../fixtures/arm1176-runner/check-navigation.py)
 exercises the original alert and delegate methods in a separate guest, including dismissal and a `newGame` observer.
+Libobjc's `.objc_class_name_Protocol` at `0x6038` and Foundation's `.objc_class_name_NSNumber`
+at `0x6030` bind to zero. The [SDK guest](../fixtures/arm1176-runner/protocol-sdk.m) uses the
+separate receivers. It looks up the original local `NSCoding` record by name, checks direct
+adoption and its required instance method descriptions, and boxes signed integers and floats.
 The translator exits 2
 **without applying its relocations or starting the ARM application**. An
 [SDK-compiled client](../fixtures/arm1176-runner/ordinal-client.c) instead
@@ -1885,8 +1889,8 @@ executes Sudoku's original `bounds` method on two detached views with different
 frames. Their subclass fields remain at offsets 28 and 32. The release's
 `__cat_inst_meth` section at `0x8698` contains `NSCoding` protocol method
 descriptions, not category implementations. Inspection validates those records
-and the pointer slot for `SudokuController.board`, resolves `UIHardware` and
-`UIWindow`, and stops at `UINavigationBar`. A [separate ARM client](../fixtures/arm1176-runner/work-area-client.S)
+and the pointer slot for `SudokuController.board`, resolves `NSNumber`, and
+stops at the `NSBundle` class reference. A [separate ARM client](../fixtures/arm1176-runner/work-area-client.S)
 executes the original `fullScreenApplicationContentRect` send. With the display
 metadata grant it reads the compositor's logical work area; without the grant
 the read fails. The [window client](../fixtures/arm1176-runner/window-client.S)
@@ -1921,7 +1925,7 @@ the current callback's borrowed pointer event. There is no default UIView hit
 testing or multitouch. A [foreground launch client](../fixtures/arm1176-runner/launch-client.c)
 executes the original call to `UIApplicationMain`, receives focused key events,
 and invokes its termination hooks on explicit quit. This does not run Sudoku's
-launch callback or register its protocols. A separate [protocol-free cell client](../fixtures/arm1176-runner/cell-client.c)
+launch callback. A separate [cell client](../fixtures/arm1176-runner/cell-client.c), with and without its local protocol,
 executes five original accessors on two receivers, including the `CGRect`
 return, without invoking a coder or drawing a board.
 

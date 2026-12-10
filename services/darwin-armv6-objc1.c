@@ -1,7 +1,7 @@
 #include "darwin-armv6-objc1.h"
 #include <string.h>
 
-enum { classes = 16, provider_classes = 11, record = 48 };
+enum { classes = 16, provider_classes = 16, record = 48 };
 struct view { const unsigned char *file; const struct arm_section *s[objc_unknown]; };
 struct row { uint32_t cls, meta; const char *name, *super, *root; int parent; uint32_t size, ivars; };
 static uint32_t word(const unsigned char *p) { uint32_t v; memcpy(&v,p,4); return v; }
@@ -215,7 +215,13 @@ int arm_objc1_links(const unsigned char *file, const struct arm_image *a,
     if (unknown) { out->unsupported_section=unknown; return 0; }
     const char *protocol=NULL;
     if (!adoption(&v,rows,first,n,&protocol) || !layouts(&v,rows,first,n,out)) return 0;
-    if (protocol && use!=arm_objc1_inspection) { out->unregistered_protocol=protocol; return 0; }
+    if (protocol && use==arm_objc1_execution) {
+        uint32_t isa=0;
+        for (unsigned i=0;i<count;++i) if (providers[i].protocol_isa) isa=providers[i].protocol_isa;
+        if (!isa) { out->unregistered_protocol=protocol; return 0; }
+        out->registered_protocol=v.s[objc_protocol]->va;
+        if (!patch(out,out->registered_protocol,isa)) return 0;
+    }
     const struct arm_section *info=v.s[objc_image_info];
     if (!info || info->size%8) return 0;
     for (unsigned i=0;i<info->size;i+=8) {

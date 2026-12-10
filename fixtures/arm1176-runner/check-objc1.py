@@ -117,7 +117,7 @@ for name, payload, expected in cases:
 (resources/'Sudoku').write_bytes(release)
 bundle_pack.extend(['--bundle-resource','Sudoku'])
 commands.append(('darwinrun check --inspect-objc1 '+guest_dir+'Sudoku',
-                 'ARM ObjC1 unresolved class reference NSNumber\n'+refusal))
+                 'ARM ObjC1 unresolved class reference NSBundle\n'+refusal))
 run(*bundle_pack)
 boot(out/'controls.bin', commands, out/'controls.log')
 
@@ -519,13 +519,45 @@ run('clang-19','-target','armv6-apple-ios2.0','-marm','-Os','-ffreestanding','-f
     '-isysroot',a.iphone_sdk.resolve(),'-c',here/'cell-client.c','-o','cell-client.o')
 run('llvm-objcopy-19','--dump-section','__TEXT,__text=cell-client.text','cell-client.o')
 cheader='ARMv6 entry 2400 segments 5 dylibs 3 imports 3 indirect 3 relocations 0\n'
-unregistered='ARM ObjC1 protocol NSCoding is not registered; no entry\ndarwin: process exit 2'
 for name,flags,expected in [('cell',[],'ARM interpreted _exit\ndarwin: process exit 104'),
-                            ('adopter',['-DADOPTS_PROTOCOL'],unregistered)]:
+                            ('adopter',['-DADOPTS_PROTOCOL'],'ARM interpreted _exit\ndarwin: process exit 104')]:
     run('clang-19','-target','armv6-none-eabi',*flags,'-c',here/'cell-client.S','-o',name+'.o')
     run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary',name+'.o','-o',name+'.macho')
     run(*pack,name+'.bin',f'20:{out/(name+".macho")}',lib,f'45:{a.translator.resolve()}')
     boot(out/(name+'.bin'),[('darwinrun cell',cheader+expected)],out/(name+'.log'))
+
+# SDK sends and functions against the release's actual adoption/list/descriptions.
+run('clang-19','-target','armv6-apple-ios2.0','-isysroot',a.iphone_sdk.resolve(),'-marm','-ffixed-r9',
+    '-Os','-ffreestanding','-fno-jump-tables','-fno-pic','-fobjc-runtime=macosx-fragile-10.5',
+    '-emit-llvm','-c',here/'protocol-sdk.m','-o','protocol-sdk.bc')
+run('llc-19','-mtriple=armv6-apple-ios2.0-elf','-filetype=obj','protocol-sdk.bc','-o','protocol-sdk.arm')
+run('ld.lld-19','-m','armelf','-Ttext=0x2500','--gc-sections','--section-start=.rodata=0x5d00',
+    f'--section-start={strings}=0x5b00',f'--section-start={sels}=0x8700','--defsym=objc_msgSend=0x2480',
+    '--defsym=class_conformsToProtocol=0x2488','--defsym=NSProtocolFromString=0x2490','-e','observer','protocol-sdk.arm','-o','protocol-sdk.elf')
+for section,label in [('.text','text'),('.rodata','rodata'),(strings,'strings'),(sels,'selectors')]:
+    run('llvm-objcopy-19','--dump-section',section+'=protocol-sdk.'+label,'protocol-sdk.elf')
+run('clang-19','-target','armv6-none-eabi','-DPROTOCOL_SDK','-DADOPTS_PROTOCOL','-c',here/'cell-client.S','-o','protocol-sdk.o')
+run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','protocol-sdk.o','-o','protocol-sdk.macho')
+proto=(out/'protocol-sdk.macho').read_bytes(); assert proto[0x6688:0x66c0]==release[0x6688:0x66c0]
+off=symbols('protocol-sdk.o'); commands=[]; bundle_pack=[*pack,'registration.bin',f'20:{bundle}',lib]
+ph='ARMv6 entry 2400 segments 5 dylibs 4 imports 7 indirect 0 relocations 8\n'
+fault='ARM memory denied\ndarwin: process exit 1'; returned='ARM interpreted _exit\ndarwin: process exit '
+for name,pos,value,expect in [('sdk',0,0,returned+'125'),('sealed-object',off['probe_mode'],1,fault),
+    ('sealed-description',off['probe_mode'],2,fault),('other-name',0x4998,int.from_bytes(b'Wire','little'),returned+'2'),
+    ('forged-isa',0x66ac,0x8628,refusal),('dangling-description',0x66b8,0x869c,refusal)]:
+    changed=bytearray(proto)
+    if pos: struct.pack_into('<I',changed,pos,value)
+    dep_case('protocol-'+name,changed,expect,ph)
+    if name=='other-name':
+        struct.pack_into('<I',changed,off['query_name'],value)
+        dep_case('protocol-renamed-lookup',changed,returned+'125',ph)
+for index,symbol,ordinal,owner in [(2,'_class_conformsToProtocol',3,framework),(3,'_NSProtocolFromString',1,'/usr/lib/libobjc.A.dylib'),
+        (4,'.objc_class_name_Protocol',3,framework),(5,'.objc_class_name_NSNumber',1,'/usr/lib/libobjc.A.dylib')]:
+    changed=bytearray(proto); changed[off['symbols']+12*index+7]=ordinal
+    dep_case('protocol-owner-'+str(index),changed,f'ARM resolved 7/8 references; first unsupported {0x6000+4*index:x} {symbol} from {owner}\n'
+             'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2',ph)
+run(*bundle_pack)
+boot(out/'registration.bin',commands+commands[:1],out/'registration.log')
 
 # Exercise both directions of the ownership edges, separately from executing the cell.
 adopter=(out/'adopter.macho').read_bytes()
@@ -561,12 +593,13 @@ for group,tests in [('protocol',[
         (resources/name).write_bytes(changed)
         bundle_pack.extend(['--bundle-resource',name])
         commands.append(('darwinrun check --inspect-objc1 '+guest_dir+name,expected))
+        if expected!=inspected: commands.append(('darwinrun check '+guest_dir+name,cheader+expected))
     run(*bundle_pack)
     boot(out/(group+'.bin'),commands,out/(group+'.log'))
 
 run(*pack,'release.bin',f'20:{a.sudoku.resolve()}',lib,f'45:{a.translator.resolve()}')
 release_refusal=('ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-    'ARM resolved 100/108 references; first unsupported 60f4 _mach_init_routine from /usr/lib/libSystem.B.dylib\n'
+    'ARM resolved 102/108 references; first unsupported 60f4 _mach_init_routine from /usr/lib/libSystem.B.dylib\n'
     'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')
 boot(out/'release.bin',[(cmd,release_refusal) for cmd in ('darwinrun Sudoku',
     'darwinrun --display-info --focused-work-surface Sudoku')],out/'release.log')
