@@ -13,7 +13,7 @@ struct arm_section { uint32_t va, size, offset, flags, first, stride, prot; enum
 struct arm_reference { uint32_t va, kind, ordinal, addend; const char *name; int literal_isa; };
 struct arm_image {
     uint32_t entry, segments, sections, libraries, imports, refs, indirect;
-    uint32_t header_va, header_size, pagezero_bytes;
+    uint32_t header_va, header_size, pagezero_bytes, dyld_section;
     const char *library[32];
     uint32_t compatibility[32],current[32],timestamp[32];
     struct arm_section section[arm_max_sections];

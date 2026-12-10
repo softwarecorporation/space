@@ -73,21 +73,31 @@ static void work_stroke(uint32_t *pixels,unsigned w,unsigned h,const struct work
     if (!dx) { work_rect(pixels,w,h,f,black,x-radius,y,xx+radius,yy); return; }
     if (!dy) { work_rect(pixels,w,h,f,black,x,y-radius,xx,yy+radius); return; }
 
-    /* Butt-capped diagonal: intersect a conservative strip with each visible
-     * row, then count covered subpixels using projection and line distance. */
+    /* Scan along the major axis so the transverse slope is at most one.
+     * Form the line intercept from endpoint products, not (pixel - endpoint):
+     * a visible subpixel can vanish when subtracted from a distant endpoint.
+     * Finite binary32 points at the supported half-step scales leave even the
+     * squared cross product within binary64. Clip before converting to indices. */
     double xmax=lesser(w,f->logical_w*s), ymax=lesser(h,f->logical_h*s);
     double len2=dx*dx+dy*dy, threshold=radius*radius*len2;
     double top=clipped(lesser(y,yy)-radius,ymax), bottom=clipped(greater(y,yy)+radius,ymax);
     double left=clipped(lesser(x,xx)-radius,xmax),right=clipped(greater(x,xx)+radius,xmax);
-    double slope=dx/dy, reach=__builtin_fabs(slope)*0.5+radius*(1+__builtin_fabs(slope));
-    for (unsigned row=(unsigned)top;row<bottom;++row) {
-        double center=x+(row+0.5-y)*slope;
-        for (unsigned col=(unsigned)greater(left,clipped(center-reach,xmax));col<lesser(right,center+reach);++col) {
+    if (left>=right || top>=bottom) return;
+    int by_col=__builtin_fabs(dx)>__builtin_fabs(dy);
+    double det=x*yy-xx*y, slope=by_col ? dy/dx : dx/dy;
+    double intercept=by_col ? -det/dx : det/dy;
+    double reach=__builtin_fabs(slope)*0.5+radius*(1+__builtin_fabs(slope));
+    for (unsigned a=(unsigned)(by_col ? left : top);a<(by_col ? right : bottom);++a) {
+        double center=(a+0.5)*slope+intercept;
+        double lo=by_col ? top : left, hi=by_col ? bottom : right;
+        for (unsigned b=(unsigned)greater(lo,clipped(center-reach,hi));b<lesser(hi,center+reach);++b) {
+            unsigned row=by_col ? b : a, col=by_col ? a : b;
             unsigned covered=0;
             for (unsigned j=0;j<4;++j) for (unsigned i=0;i<4;++i) {
                 double px=col+(i+0.5)*0.25, py=row+(j+0.5)*0.25;
-                double u=px-x,v=py-y, along=u*dx+v*dy, cross=u*dy-v*dx;
-                covered+=px<xmax && py<ymax && along>=0 && along<len2 && cross*cross<=threshold;
+                double cross=(px*dy-py*dx)-det;
+                covered+=px<xmax && py<ymax && (px-x)*dx+(py-y)*dy>=0 &&
+                         (px-xx)*dx+(py-yy)*dy<0 && cross*cross<=threshold;
             }
             if (covered) {
                 uint32_t *p=pixels+(size_t)row*w+col,rgb=0;

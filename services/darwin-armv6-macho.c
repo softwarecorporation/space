@@ -107,7 +107,13 @@ static int segment(const unsigned char *p, uint32_t n, uint32_t bytes, uint32_t 
         }
         int plain_data = kind == 2 && type == S_REGULAR && !memcmp(s,data_name,16);
         int eh_frame = kind == 1 && r->flags == S_REGULAR && !memcmp(s,eh_name,16);
-        if ((type == S_REGULAR && r != *text && !plain_data && !eh_frame) || type == S_LITERAL_POINTERS ||
+        static const char dyld_name[16]="__dyld";
+        if (kind==2 && r->flags==S_REGULAR && !memcmp(s,dyld_name,16)) {
+            if (a->dyld_section || r->size!=8 || (r->va&3)) return 0;
+            a->dyld_section=a->sections; r->prot=1; continue;
+        }
+        int constants=kind==1 && r->flags==S_REGULAR && !memcmp(s,const_name,16);
+        if ((type == S_REGULAR && r != *text && !plain_data && !eh_frame && !constants) || type == S_LITERAL_POINTERS ||
             (r->flags & ~(SECTION_TYPE | S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS |
                           (plain_data ? S_ATTR_EXT_RELOC : 0)))) a->layout_supported = 0;
     }
@@ -198,22 +204,32 @@ int arm_inspect(const unsigned char *f, uint32_t bytes, struct arm_image *a) {
         if (s[4] != (N_UNDF | N_EXT) || s[5] || s[6] > 1 || !s[7] || s[7] > a->libraries || u32(s+8) ||
             idx >= len || !string(f+str+idx,len-idx,0)) return 0;
     }
-    /* Do not enter an image relying on unprocessed local/export metadata,
-     * hints, or undefined symbols with no supported reference record. */
+    /* Every undefined symbol must have a supported reference record. */
     unsigned char referenced[arm_max_refs] = {0};
-    if (hints || ((seen & ~16u) != 39 && (seen & ~16u) != 47) || undefs > arm_max_refs) a->layout_supported = 0;
+    /* Hints index an owner's export table. We never use those indices: every
+     * pointer is bound eagerly by its full two-level name. Bounds checked above. */
+    if (((seen & ~16u) != 39 && (seen & ~16u) != 47) || undefs > arm_max_refs) a->layout_supported = 0;
     if (first) {
         /* No interposition or runtime symbol lookup. Plain definitions of
          * main-image storage (including REFERENCED_DYNAMICALLY) are already
          * placed by the static linker; they are not undefined library slots. */
-        if (!common_index || u32(dy+12)) a->layout_supported = 0;
-        else for (unsigned i = 0; i < first; ++i) {
+        for (unsigned i = 0; i < first; ++i) {
             const unsigned char *s = f+sym+12*i;
-            const struct arm_section *c = &a->section[common_index-1];
             uint32_t idx = u32(s), va = u32(s+8);
-            if (s[4] != (N_SECT | N_EXT) || s[5] != common_index || (s[6] & ~REFERENCED_DYNAMICALLY) || s[7] ||
-                idx >= len || !string(f+str+idx,len-idx,0) || va < c->va || va-c->va >= c->size) {
-                a->layout_supported = 0; break;
+            int local=i<u32(dy+12);
+            if (!idx || idx>=len) { a->layout_supported=0; break; }
+            unsigned j=0;
+            while (j<len-idx && j<256 && f[str+idx+j]>=32 && f[str+idx+j]<=126) ++j;
+            if (!j || j==len-idx || j==256 || f[str+idx+j]) { a->layout_supported=0; break; }
+            if (!local && s[4]==(N_ABS|N_EXT) && !s[5] && s[6]==REFERENCED_DYNAMICALLY && !s[7] &&
+                va==a->header_va && !strcmp((const char *)f+str+idx,"__mh_execute_header")) continue;
+            if (!s[5] || s[5]>a->sections || s[7]) { a->layout_supported=0; break; }
+            const struct arm_section *c=&a->section[s[5]-1];
+            if (va<c->va || va-c->va>=c->size || (local ?
+                ((s[4]&~N_PEXT)!=N_SECT || s[6]) :
+                (s[4]!=(N_SECT|N_EXT) || (s[6]&~REFERENCED_DYNAMICALLY) ||
+                 (s[5]!=common_index && (c->role!=instructions || s[6]))))) {
+                a->layout_supported=0; break;
             }
         }
     }
@@ -233,6 +249,24 @@ int arm_inspect(const unsigned char *f, uint32_t bytes, struct arm_image *a) {
         }
     }
     if (used != ni) return 0;
+    /* Classic CRT stubs are not rewritten. Authenticate the pointer they
+     * actually load against the stub's indirect nlist (including its owner). */
+    if (a->dyld_section) for (unsigned j=0;j<a->sections;++j) {
+        const struct arm_section *s=&a->section[j];
+        if ((s->flags & SECTION_TYPE)!=S_SYMBOL_STUBS) continue;
+        for (unsigned off=0;off<s->size;off+=s->stride) {
+            const unsigned char *code=f+s->offset+off;
+            uint32_t slot;
+            if (s->stride==12 && u32(code)==0xe59fc000 && u32(code+4)==0xe49cf000) slot=u32(code+8);
+            else if (s->stride==16 && u32(code)==0xe59fc004 && u32(code+4)==0xe08fc00c && u32(code+8)==0xe49cf000)
+                slot=s->va+off+12+u32(code+12);
+            else { a->layout_supported=0; continue; }
+            unsigned k=0;
+            for (;k<ni;++k) if (a->ref[k].va==slot && a->ref[k].kind==S_LAZY_SYMBOL_POINTERS &&
+                u32(f+ind+4*k)==u32(f+ind+4*(s->first+off/s->stride))) break;
+            if (k==ni) a->layout_supported=0;
+        }
+    }
     unsigned literals=0;
     for (unsigned j=0;j<a->sections;++j) if (a->section[j].role==constant_strings) literals+=a->section[j].size/16;
     for (unsigned i=0; i<nr; ++i) {

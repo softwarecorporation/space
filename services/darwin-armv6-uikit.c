@@ -18,6 +18,8 @@ _Static_assert(sizeof ui_state==arm_uikit_bytes,"ARM UIKit state");
 static void forget_sheet(void);
 static void sheet_event(id,const struct focused_turn *);
 static int navigation_event(id,const struct focused_turn *,int *);
+static signed char handle_event(id,const char *,const unsigned *);
+static void clear_contact(id);
 extern id objc_msgSend(id,const char *,...);
 extern const struct cls foundation_pool, uikit_application;
 extern void term_exit(int) __attribute__((noreturn));
@@ -75,6 +77,7 @@ static void run_url(id self,const char *sel,id url) {
         }
         id pool=open_pool();
         objc_msgSend(self,"handleEvent:",event);
+        if (turn.type==focus_up) clear_contact(window);
         if (turn.type!=focus_key) uikit_end_event();
         objc_msgSend(pool,"release");
     }
@@ -103,7 +106,8 @@ int uikit_main(int argc,char **argv,const struct cls *principal) {
     return 0;
 }
 LIST(responder_methods,1,METHOD("nextResponder","@",next));
-LIST(application_methods,12,METHOD("run","v",run),{"_initWithArgc:argv:","@16@0:4i8^^c12",(imp)init_args},
+LIST(application_methods,13,METHOD("run","v",run),{"_initWithArgc:argv:","@16@0:4i8^^c12",(imp)init_args},
+     {"handleEvent:","c12@0:4^{__GSEvent=}8",(imp)handle_event},
      {"_runWithURL:","v12@0:4@8",(imp)run_foreground},{"runWithURL:","v12@0:4@8",(imp)run_url},
      {"performInitializationWithURL:","v12@0:4@8",(imp)initialize},METHOD("terminate","v",terminate),
      METHOD("terminateWithSuccess","v",success),{"_terminateWithStatus:","v12@0:4i8",(imp)terminate_status},
@@ -141,7 +145,13 @@ static struct rect frame(id self,const char *cmd) {
 static void add_subview(id,const char *,id);
 static id superview(id self,const char *sel) { return foundation_extra(self)->parent; }
 static id view_dealloc(id,const char *);
-LIST(view_methods,6,{"addSubview:","v12@0:4@8",(imp)add_subview},METHOD("superview","@",superview),
+static void repaint(id);
+static void invalidate(id self,const char *cmd) { repaint(self); }
+static void invalidate_rect(id self,const char *cmd,struct rect r) {
+    if (r.width>0 && r.height>0) repaint(self);
+}
+LIST(view_methods,8,{"addSubview:","v12@0:4@8",(imp)add_subview},METHOD("superview","@",superview),
+     METHOD("setNeedsDisplay","v",invalidate),{"setNeedsDisplayInRect:","v24@0:4" RECT "8",(imp)invalidate_rect},
      METHOD("dealloc","v",view_dealloc),{"initWithFrame:","@24@0:4" RECT "8",(imp)init_frame},
      METHOD("frame",RECT,frame),METHOD("bounds",RECT,bounds));
 LIST(view_class_methods,1,METHOD("layerClass","#",layer_class));
@@ -177,7 +187,6 @@ int uikit_dispatch_one(id window,unsigned ticket,void *receiver,void (*deliver)(
     if (rc==1) deliver(receiver,frame);
     return rc;
 }
-static void repaint(id);
 static void front(id self,const char *cmd,id sender) {
     struct rect r=frame(self,cmd);
     uikit_window_action(self,0,&r);
@@ -187,13 +196,14 @@ static void front(id self,const char *cmd,id sender) {
 }
 static void key(id self,const char *cmd,id sender) { uikit_window_action(self,1,0); ui_state.key=self; }
 static void hidden(id self,const char *cmd,signed char value) {
-    if (value) { uikit_window_action(self,2,0); forget_sheet(); ui_state.visible=ui_state.pressed=0; if (ui_state.key==self) ui_state.key=0; } else front(self,cmd,0);
+    if (value) { uikit_window_action(self,2,0); clear_contact(self); forget_sheet(); ui_state.visible=ui_state.pressed=0; if (ui_state.key==self) ui_state.key=0; } else front(self,cmd,0);
 }
 extern id foundation_dealloc(id,const char *);
 static void set_content(id,const char *,id);
 static id content(id self,const char *sel) { return foundation_extra(self)->first; }
 static id window_dealloc(id self,const char *cmd) {
     uikit_window_action(self,3,0);
+    clear_contact(self);
     if (ui_state.key==self) ui_state.key=0;
     if (ui_state.visible==self) { forget_sheet(); ui_state.visible=ui_state.pressed=0; }
     return view_dealloc(self,cmd);

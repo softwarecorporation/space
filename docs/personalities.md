@@ -1813,10 +1813,10 @@ removing an explicit value exposes the registered value again. Registration
 lasts for one activation.
 
 [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
-is a dynamically linked ARMv6 executable. With the packaged ARM1176 translator,
-`darwinrun Sudoku` inspects its entry and imports but refuses it before ARM
-execution. It needs historical libSystem, Objective-C and UIKit, among others. Neither
-test opens a window, produces app pixels or delivers input to a view.
+is a dynamically linked ARMv6 executable. With the ARM1176 translator and its two
+original puzzle resources, the [release interaction gate](../fixtures/arm1176-runner/check-sudoku-window.py)
+opens the board, changes a cell and checks the game's result on Space. This covers
+the foreground pre-SDK UIKit profile, not modern iOS applications.
 
 ## Crossing a CPU boundary without a guest OS
 
@@ -1935,10 +1935,13 @@ reads mutated layer geometry through the original `ZBBoardView bounds` method wi
 acquiring any surface. This does not implement LayerKit rendering. The translated
 [CoreSurface guest](../fixtures/arm1176-runner/check-coresurface.py) can allocate, lock,
 write and release private BGRA storage, not present it. Sudoku has no imports from
-CoreSurface. Its next unavailable required image is `/usr/local/arm-apple-darwin/lib/libgcc_s.1.dylib`,
-not either firmware `/usr/lib` image. The translator exits 2
-**without applying its relocations or starting the ARM application**. An
-[SDK-compiled client](../fixtures/arm1176-runner/ordinal-client.c) instead
+CoreSurface. Its mandatory cross-toolchain libgcc has an independent
+[four-helper ARM provider and SDK gate](../fixtures/arm1176-runner/README.md#ordinary-launch),
+not a firmware `/usr/lib` alias. Both launch modes now enter the original CRT and `main`.
+Plain launch is denied display metadata. With a focused work surface the app builds
+81 cells and draws the selected puzzle. The focused seat delivers the press to its
+board view; the original methods edit the cell and check the puzzle. A separate
+[SDK-compiled client](../fixtures/arm1176-runner/ordinal-client.c)
 writes through `errno+1`, reads via the independent `errno` slot, and calls
 an Objective-C method. Changing argv changes its exit status from 40 to 56.
 

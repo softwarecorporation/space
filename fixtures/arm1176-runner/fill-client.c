@@ -21,7 +21,7 @@ int observer(id cls,unsigned mode,id hardware,rect (*get)(id,const char *)) {
     if (mode=='W') begin((id)((unsigned)context+1));
     if (mode=='I') move(context,1,__builtin_nanf(""));
     if (mode=='Z') width(context,-1);
-    if (mode=='X') move(context,32769,0);
+    if (mode=='X') width(context,4097);
     if (mode=='M') draw(context,4);
     if (mode=='A') line(context,0,0);
     if (mode=='T') { move(context,0,0); line(context,1,2); line(context,2,0); }
@@ -51,6 +51,11 @@ int observer(id cls,unsigned mode,id hardware,rect (*get)(id,const char *)) {
         width(context,2); move(context,32,40); line(context,-8,0); closepath(context);
         closepath(context); draw(context,3); draw(context,3); // cannot darken edge twice
         move(context,40,24); line(context,40,24); draw(context,3);
+        const float far=__FLT_MAX__;
+        move(context,far,46); line(context,-far,46); draw(context,3);
+        move(context,46,-far); line(context,46,far); draw(context,3);
+        move(context,far,far); line(context,-far,-far); draw(context,3);
+        move(context,-far,40); line(context,-65536,-1); draw(context,3);
     } else release_draw(receiver,"drawRect:",(rect){0,0,90,138});
 #else
     release_draw(receiver,"drawRect:",(rect){20,12,96,44});

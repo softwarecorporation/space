@@ -597,8 +597,10 @@ for group,tests in [('protocol',[
     run(*bundle_pack)
     boot(out/(group+'.bin'),commands,out/(group+'.log'))
 
-run(*pack,'release.bin',f'20:{a.sudoku.resolve()}',lib,f'45:{a.translator.resolve()}')
-release_refusal=('ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-    'ARM resolved 108/108 references; required library unavailable: /usr/local/arm-apple-darwin/lib/libgcc_s.1.dylib; no entry\ndarwin: process exit 2')
-boot(out/'release.bin',[(cmd,release_refusal) for cmd in ('darwinrun Sudoku',
-    'darwinrun --display-info --focused-work-surface Sudoku')],out/'release.log')
+run(*pack,'release.bin',f'20:{a.sudoku.resolve().parent}',lib,f'45:{a.translator.resolve()}',
+    '--bundle-resource','puzzles/puzzle.txt','--bundle-resource','puzzles/puzzle1.txt')
+release_header='ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
+boot(out/'release.bin',[(cmd,release_header+reason+'\ndarwin: process exit 1') for cmd,reason in (
+    ('darwinrun Sudoku','ARM display metadata denied'),
+    ('darwinrun --display-info --work-surface Sudoku','ARM focused application event source unavailable'))],out/'release.log')
+run(sys.executable,here/'check-sudoku-window.py',out/'release.bin',out/'release-window')

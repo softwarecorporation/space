@@ -180,6 +180,11 @@ def check(image, breakpoint, out, width, height, top, work_height, setup, fixtur
                             x=(col+(i+.5)/4)/scale; y=(row+(j+.5)/4)/scale
                             covered+=abs(y-x-8)<=2**.5 and -8<x+y<=72
                     value=(255*(16-covered)+8)//16
+                    for edge in (row,col):
+                        value=int(value*(1-overlap(edge,45,47))+0.5)
+                    covered=sum(abs((col-row+(i-j)/4)/scale)<=2**.5
+                                for i in range(4) for j in range(4))
+                    value=(value*(16-covered)+8)//16
                 assert blank[start:start+3]==b'\0'*3
                 expected[start:start+3]=bytes([value])*3
     for x,y,w,h,color in spans:

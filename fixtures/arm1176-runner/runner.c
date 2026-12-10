@@ -10,6 +10,8 @@
 #include "foundation-symbols.h"
 #include "layer-symbols.h"
 #include "coresurface-symbols.h"
+#include "libgcc-symbols.h"
+#include "crtlink-symbols.h"
 #include "cfstring-symbols.h"
 #include "uikit-symbols.h"
 #include "protocol-symbols.h"
@@ -32,13 +34,14 @@ enum { data_base = 0x100000, stack_base = ARM_STACK_BASE, page = arm_vm_page_siz
 _Static_assert(page == ARM_STACK_BYTES && ARM_MAIN_PTHREAD + sizeof(struct arm_main_pthread) <= ARM_MACH_TASK + page,
                "pthread state must describe the mapped stack and fit in Mach data");
 static arm_cpu_t cpu;
-static unsigned char image[65536], data[page], stack[page];
 static unsigned char foundation_storage[arm_foundation_bytes];
+static unsigned char image[98304], data[page], stack[page];
+static unsigned image_capacity=65536;
 static uint32_t ool_page[page/4];
 static uint32_t pagezero_bytes;
 static int ool_live;
 enum { prior_region_ceiling=max_regions+26, cs_region_slots=8 };
-static struct region { uint32_t base, length, perm; unsigned char *storage; } regions[prior_region_ceiling+cs_region_slots];
+static struct region { uint32_t base, length, perm; unsigned char *storage; } regions[prior_region_ceiling+cs_region_slots+arm_max_sections+3];
 static unsigned count, region_limit=max_regions,region_ceiling=prior_region_ceiling;
 static int process_image;
 static int uikit_mapped;
@@ -135,9 +138,11 @@ static void hex(char *s, uint32_t x) {
     for (int i = 7; i >= 0; --i, x >>= 4) s[i] = "0123456789abcdef"[x & 15];
 }
 
-enum provider { no_provider, libsystem, libobjc, coregraphics, foundation, uikit, graphicsservices, corefoundation, layerkit, coresurface };
+enum provider { no_provider, libsystem, libobjc, coregraphics, foundation, uikit, graphicsservices, corefoundation, layerkit, coresurface, libgcc };
 static enum provider provider(const struct arm_image *plan,unsigned i) {
     const char *name=plan->library[i]; uint32_t compatibility=plan->compatibility[i];
+    if (compatibility==0x10000 && plan->current[i]>=compatibility &&
+        !strcmp(name,"/usr/local/arm-apple-darwin/lib/libgcc_s.1.dylib")) return libgcc;
     if (compatibility==0x10000 && plan->current[i]==0x10000 && plan->timestamp[i]==1180212669 &&
         !strcmp(name,"/System/Library/Frameworks/CoreSurface.framework/CoreSurface")) return coresurface;
     if (compatibility==0x100 && !strcmp(name,"/System/Library/Frameworks/LayerKit.framework/LayerKit")) return layerkit;
@@ -188,6 +193,12 @@ static const unsigned char dispatch[] = {
 #include "coresurface.inc"
 }, cs_ro[] = {
 #include "coresurface-ro.inc"
+}, gcc_code[] = {
+#include "libgcc.inc"
+}, crt_code[] = {
+#include "crtlink.inc"
+}, crt_ro[] = {
+#include "crtlink-ro.inc"
 }, uikit_code[] = {
 #include "uikit.inc"
 }, uikit_ro[] = {
@@ -208,9 +219,10 @@ _Static_assert(sizeof cfstring_code<=page && sizeof cfstring_ro<=page,"ARM CF co
 _Static_assert(sizeof rune_locale==3156, "Libc-391.5.22 ARM32 _RuneLocale");
 _Static_assert(sizeof foundation_code<=2*page && sizeof foundation_ro<=2*page &&
                ARM_FOUNDATION_STATE+arm_foundation_bytes<=ARM_STACK_BASE, "ARM Foundation mapping bounds");
-_Static_assert(sizeof uikit_code<=2*page && sizeof uikit_ro<=page, "ARM UIKit mapping bounds");
+_Static_assert(ARM_UIKIT_CODE+sizeof uikit_code<=ARM_CFSTRING_CODE && sizeof uikit_ro<=page, "ARM UIKit mapping bounds");
 _Static_assert(sizeof layer_code<=page && sizeof layer_ro<=page,"ARM LayerKit mapping bounds");
 _Static_assert(sizeof cs_code<=page && sizeof cs_ro<=page,"ARM CoreSurface mapping bounds");
+_Static_assert(sizeof gcc_code<=page && sizeof crt_code<=page && sizeof crt_ro<=page,"ARM runtime mappings");
 static const uint32_t layer_vas[]={VA_lk_layer};
 static const uint32_t protocol_vas[]={VA_objc_object,VA_objc_protocol_class};
 static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_foundation_array,VA_foundation_mutable_array,
@@ -290,6 +302,8 @@ static const struct arm_export exports[] = {
     CLASS_DEP(uikit,UIAlertSheet,uikit_alert),
     CLASS_DEP(libobjc,Protocol,objc_protocol_class), CLASS_DEP(foundation,NSNumber,foundation_number),
     CLASS_DEP(layerkit,LKLayer,lk_layer),
+#define GCC(name) {libgcc,"___" #name,VA_gcc_##name,rd|ex,0,NULL}
+    GCC(divsi3), GCC(modsi3), GCC(udivsi3), GCC(umodsi3),
 #define BUFFER(name,fn) {coresurface,"_CoreSurfaceBuffer" #name,VA_cs_##fn,rd|ex,0,NULL}
 #define KEY(name) {coresurface,"_kCoreSurfaceBuffer" #name,VA_key_##name,rd,4,NULL}
     BUFFER(Create,create), BUFFER(GetWidth,width), BUFFER(GetHeight,height), BUFFER(GetBytesPerRow,row),
@@ -542,7 +556,6 @@ static void draw_call(enum draw_op op) {
     }
     case CGContextBeginPath: drawing.path=path_empty; break;
     case CGContextMoveToPoint: case CGContextAddLineToPoint:
-        if (__builtin_fabs(v[0])>32768 || __builtin_fabs(v[1])>32768) unsupported_path();
         if (op==CGContextMoveToPoint && drawing.path<=path_move) {
             drawing.x0=v[0]; drawing.y0=v[1]; drawing.path=path_move;
         } else if (op==CGContextAddLineToPoint && drawing.path==path_move) {
@@ -689,7 +702,7 @@ static int add_region(uint32_t va, unsigned size, unsigned perm, unsigned char *
 }
 
 static int map(uint32_t va, unsigned size, unsigned perm, const void *bytes, unsigned *used) {
-    if (size>sizeof image-*used || !add_region(va,size,perm,image+*used)) return 0;
+    if (size>image_capacity-*used || !add_region(va,size,perm,image+*used)) return 0;
     if (bytes) memcpy(image+*used, bytes, size); else memset(image+*used, 0, size);
     *used += size;
     return 1;
@@ -744,9 +757,10 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
            plan.entry, plan.segments, plan.libraries, plan.imports, plan.indirect, plan.refs-plan.indirect);
     puts(line);
     enum provider libs[32];
-    unsigned missing_library = 0,cs=0,cf=0,sys=0;
+    unsigned missing_library = 0,cs=0,cf=0,sys=0,gcc=0;
     for (unsigned i=0; i<plan.libraries; ++i) {
         libs[i] = provider(&plan,i);
+        gcc |= libs[i]==libgcc;
         cs |= libs[i]==coresurface; cf |= libs[i]==corefoundation; sys |= libs[i]==libsystem;
         if (!libs[i] && !missing_library) missing_library=i+1;
     }
@@ -794,9 +808,21 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     /* The validated flat adoption adds exactly three dedicated sections:
      * adoption list, descriptions and protocol object. These are sealed below. */
     if (objc && links.registered_protocol) region_limit+=3;
+    if (plan.dyld_section) {
+        region_limit+=plan.sections+2; region_ceiling+=plan.sections+2;
+        image_capacity=sizeof image;
+    }
+    const uint32_t dyld_cells[]={VA_crt_lazy,VA_crt_lookup};
     for (unsigned j=0; j<plan.sections; ++j) {
         const struct arm_section *s = &plan.section[j];
-        if (!map(s->va,s->size,s->prot,(s->flags & SECTION_TYPE) == S_ZEROFILL ? NULL : raw+s->offset,&used)) return 2;
+        const void *bytes=(s->flags & SECTION_TYPE)==S_ZEROFILL ? NULL : raw+s->offset;
+        if (!map(s->va,s->size,s->prot,plan.dyld_section==j+1 ? dyld_cells : bytes,&used)) return 2;
+    }
+    if (plan.dyld_section && (!map(ARM_CRTLINK_CODE,sizeof crt_code,rd|ex,crt_code,&used) ||
+        !map(ARM_CRTLINK_RO,sizeof crt_ro,rd,crt_ro,&used))) return 2;
+    if (gcc) {
+        ++region_limit; ++region_ceiling;
+        if (!map(ARM_LIBGCC_CODE,sizeof gcc_code,rd|ex,gcc_code,&used)) return 2;
     }
     if (objc) {
         for (unsigned i=0;i<links.count;++i) write32(NULL,links.patch[i].slot,links.patch[i].value);
@@ -872,7 +898,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         const struct arm_export *e = &exports[i];
         if (!needed[i]) continue;
         if (i == normal_exit || i == register_exit || i==app_main || i==app_cell || e->required_class || i==literal_class) continue;
-        if (e->lib==coresurface || contains(e->va,4,ARM_CORESURFACE_CODE,sizeof cs_code)) continue;
+        if (e->lib==libgcc || e->lib==coresurface || contains(e->va,4,ARM_CORESURFACE_CODE,sizeof cs_code)) continue;
         if (contains(e->va,4,ARM_PROTOCOL_CODE,sizeof protocol_code)) continue;
         if (contains(e->va,4,current_context,sizeof draw_code)) { draw=1; continue; }
         if (contains(e->va,4,dispatch_base,sizeof dispatch)) { sends = 1; continue; }
@@ -943,7 +969,7 @@ static void enter_arm(const arm_bus_t *bus, uint32_t pc, uint32_t sp, uint32_t l
     cpu.r[15] = pc & ~1u; cpu.r[14] = lr; cpu.r[13] = sp;
 }
 
-enum { process_turn_steps = 32768, vector_max_steps = 16384 };
+enum { process_turn_steps = 32768, graphical_turn_steps = 1048576, vector_max_steps = 16384 };
 
 int main(int argc, char **argv, char **env, char **apple) {
     (void)env; (void)apple;
@@ -992,7 +1018,7 @@ int main(int argc, char **argv, char **env, char **apple) {
             uint32_t header[3];
             if (!read_all(fd, header, sizeof header)) return 2;
             uint32_t base = header[0], len = header[1], perm = header[2];
-            if (!base || !len || base >= data_base || len > data_base - base || len > sizeof image - used ||
+            if (!base || !len || base >= data_base || len > data_base - base || len > image_capacity - used ||
                 (perm != rd && perm != (rd | ex))) return 2;
             for (unsigned i = 0; i < count; ++i)
                 if (base < regions[i].base + regions[i].length && regions[i].base < base + len) return 2;
@@ -1005,6 +1031,7 @@ int main(int argc, char **argv, char **env, char **apple) {
     if (close(fd)) return 2;
 #endif
 
+    if (process_image && uikit_mapped) call.budget = graphical_turn_steps;
     const arm_bus_t bus = { .read8 = read8, .read16 = read16, .read32 = read32,
                             .write8 = write8, .write16 = write16, .write32 = write32 };
     enter_arm(&bus, init ? init : call.pc, sp, init || !process_image ? 0xffff0000 : 0);
@@ -1016,11 +1043,20 @@ int main(int argc, char **argv, char **env, char **apple) {
         unsigned exit_svc = process_image && width == 4 && cpu.r[15] == ARM_RAW_EXIT+4 && cpu.r[12] == 1;
         uint32_t pc = cpu.r[15];
         arm_status_t rc = arm_step(&cpu);
+#ifdef SPACE_ARM_EXEC_TRACE
+        if (process_image && (pc==call.pc || (pc<0x100000 && cpu.r[14]==pc+width && cpu.r[15]!=pc+width) ||
+            pc==VA_crt_lookup || pc==VA_uikit_main || !remaining || rc!=ARM_OK)) {
+            char line[112];
+            __builtin___sprintf_chk(line,0,sizeof line,"ARM step %u pc %x next %x lr %x r0 %x r1 %x r2 %x",
+                call.budget-remaining-1,pc,cpu.r[15],cpu.r[14],cpu.r[0],cpu.r[1],cpu.r[2]);
+            puts(line);
+        }
+#endif
         if (exit_svc && rc == ARM_OK && (cpu.cpsr & ARM_CPSR_MODE_MASK) == ARM_MODE_SVC) {
             puts("ARM interpreted _exit"); return cpu.r[0] & 255;
         }
         if (process_image && width == 4 && rc == ARM_OK && (cpu.cpsr & ARM_CPSR_MODE_MASK) == ARM_MODE_SVC && linked_svc(pc)) {
-            if (pc==VA_uikit_wait && cpu.r[1] && cpu.r[0]==1) remaining=process_turn_steps;
+            if (pc==VA_uikit_wait && cpu.r[1] && cpu.r[0]==1) remaining=call.budget;
             continue;
         }
         if (rc != ARM_OK || (cpu.cpsr & ARM_CPSR_MODE_MASK) != ARM_MODE_USR) {

@@ -1,0 +1,44 @@
+"""Exercise the cross-toolchain compiler runtime and classic dyld lookup ABI."""
+import argparse
+from pathlib import Path
+import runpy
+import struct
+import subprocess
+import sys
+
+p=argparse.ArgumentParser(description=__doc__)
+for key in ('iphone-sdk','kernel','libsystem','translator','build-dir'):
+    p.add_argument('--'+key,type=Path,required=True)
+a=p.parse_args(); out=a.build_dir.resolve(); out.mkdir(parents=True,exist_ok=True)
+here=Path(__file__).resolve().parent; scripts=here.parents[1]/'scripts'
+owner='/usr/local/arm-apple-darwin/lib/libgcc_s.1.dylib'
+def run(*cmd): subprocess.run(cmd,cwd=out,check=True)
+run('clang-19','-target','armv6-apple-ios2.0','-marm','-ffixed-r9','-Os','-ffreestanding','-fno-pic',
+    '-fno-stack-protector','-fno-jump-tables','-isysroot',a.iphone_sdk.resolve(),'-emit-llvm','-c',here/'libgcc-sdk.c','-o','observer.bc')
+run('llc-19','-mtriple=armv6-apple-ios2.0-elf','-filetype=obj','observer.bc','-o','observer.o')
+run('ld.lld-19','-m','armelf','-Ttext=0x1900','--section-start=.rodata=0x2800','-e','observer','observer.o','-o','observer.elf')
+run('llvm-objcopy-19','--dump-section','.text=observer.text','--dump-section','.rodata=observer.ro','observer.elf')
+run('clang-19','-target','armv6-none-eabi','-c',here/'libgcc-client.S','-o','client.o')
+exe=out/'runtime'; run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','client.o','-o',exe)
+blob=exe.read_bytes(); boot=runpy.run_path(str(scripts/'check-arm1176-sudoku.py'))['boot']
+header='ARMv6 entry 1800 segments 4 dylibs 2 imports 5 indirect 5 relocations 0\n'
+def check(label,data,cases):
+    exe.write_bytes(data); img=out/(label+'.bin')
+    run(sys.executable,scripts/'pack-sci-image.py',a.kernel.resolve(),img,f'20:{exe}',f'21:{a.libsystem.resolve()}',f'45:{a.translator.resolve()}')
+    boot(img,[('darwinrun runtime'+arg,header+rc) for arg,rc in cases],out/(label+'.log'))
+done='ARM interpreted _exit\ndarwin: process exit 149'; exc='ARM exception\ndarwin: process exit 1'
+deny='ARM memory denied\ndarwin: process exit 1'
+check('runtime',blob,[('',done),(' z',exc),(' l',exc),(' s',deny),(' w',deny)])
+path=blob.index(owner.encode()); lib='/usr/lib/libSystem.B.dylib'
+for label,off,value,remaining,sym,ident in [
+    ('timestamp',path-12,42,None,None,None),('current',path-8,0x20100,None,None,None),
+    ('too-new',path-4,0x20000,1,'___divsi3',owner),('invalid-version-order',path-8,42,1,'___divsi3',owner),
+    ('wrong-owner',0x3000+12+4,0x01000001,4,'___divsi3',lib),
+    ('wrong-path',path+1,int.from_bytes(b'opt/','little'),1,'___divsi3',owner.replace('/usr/','/opt/')),
+    ('unknown-helper',blob.index(b'___divsi3')+3,int.from_bytes(b'xivs','little'),4,'___xivsi3',owner)]:
+    data=bytearray(blob); struct.pack_into('<I',data,off,value)
+    if label=='too-new': struct.pack_into('<I',data,path-8,0x20000)
+    rc=done if remaining is None else (f'ARM resolved {remaining}/5 references; first unsupported 3004 {sym} from {ident}\n'
+        'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')
+    check(label,data,[('',rc)])
+exe.write_bytes(blob)

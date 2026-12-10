@@ -30,7 +30,7 @@ static struct box button(struct box b,int side,int n) {
     return (struct box){side ? b.x+6 : b.x+b.w-w-6,b.y+(b.h-24)/2,w,24};
 }
 static int length(const char *s) { int n=0; while (s[n]) ++n; return n; }
-struct pick { float x,y; int button; id bar; };
+struct pick { float x,y; int button; id bar,view; };
 static int inside(struct box b,const struct pick *p) {
     return p->x>=b.x && p->x<b.x+b.w && p->y>=b.y && p->y<b.y+b.h;
 }
@@ -40,7 +40,7 @@ static void visit(id obj,struct box parent,struct pick *p) {
     b.x+=parent.x; b.y+=parent.y;
     if (p && !inside(b,p)) return;
     struct instance_extra *e=foundation_extra(obj);
-    if (p) { p->bar=0; p->button=-1; } /* frontmost view wins */
+    if (p) { p->view=obj; p->bar=0; p->button=-1; } /* frontmost view wins */
     if (kind(obj,&uikit_navbar)) {
         if (p) p->bar=obj;
         else panel(b,(((struct navbar *)obj)->flags>>11 & 7)==3 ? 0x283744 : 0x536676);
@@ -158,9 +158,22 @@ LIST(nav_methods,7,{"showButtonsWithLeftTitle:rightTitle:leftBack:","v20@0:4@8@1
     {"setBarStyle:","v12@0:4i8",(imp)style},METHOD("enableAnimation","v",enable),METHOD("disableAnimation","v",disable),METHOD("isAnimationEnabled","c",enabled));
 static const struct cls nav_meta={&foundation_meta,&view_meta,"UINavigationBar",0,0x4002,48};
 const struct cls uikit_navbar={&nav_meta,&uikit_view,"UINavigationBar",0,0x4001,sizeof(struct navbar),0,&nav_methods};
+static void clear_contact(id win) {
+    struct window *w=(struct window *)win;
+    id old=w->mouse_down; w->mouse_down=0;
+    if (old) objc_msgSend(old,"release");
+}
+static signed char handle_event(id app,const char *sel,const unsigned *event) {
+    if (!ui_state.key || ui_state.visible!=ui_state.key || ignores((struct application *)app,0)) return 0;
+    id target=((struct window *)ui_state.key)->mouse_down;
+    const char *action=event[2]==focus_down ? "mouseDown:" : event[2]==focus_drag ? "mouseDragged:" : event[2]==focus_up ? "mouseUp:" : 0;
+    if (!target || !action || !objc_msgSend(target,"respondsToSelector:",action)) return 0;
+    objc_msgSend(target,action,event); return 1;
+}
 static int navigation_event(id win,const struct focused_turn *t,int *captured) {
     if (t->type==focus_leave) {
         *captured=0;
+        clear_contact(win);
         if (ui_state.pressed) { ui_state.pressed=0; repaint(win); }
         return 1; /* no synthetic up */
     }
@@ -170,8 +183,12 @@ static int navigation_event(id win,const struct focused_turn *t,int *captured) {
     id root=content(win,0);
     if (root) visit(root,viewport(win),&p);
     if (t->type==focus_down) {
+        clear_contact(win);
         *captured=p.bar!=0;
-        if (!*captured) return 0;
+        if (!*captured) {
+            if (p.view) ((struct window *)win)->mouse_down=objc_msgSend(p.view,"retain");
+            return 0;
+        }
     }
     /* The bar owns the whole contact, even after a drag cancels the click.
      * No caller should observe a borrowed event during redraw or delegation. */

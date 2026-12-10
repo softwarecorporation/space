@@ -35,8 +35,14 @@ xxd -i < "$build/printf.bin" > "$build/printf.inc"
 cp "$build/msg-send.bin" "$out/msg-send.bin"
 llvm-nm-19 -g --defined-only "$build/msg-send.arm" "$build/putchar.arm" "$build/perror.arm" | awk '$2=="T" {print "#define OFF_"$3" 0x"$1}' > "$build/guest-offsets.h"
 # Link guest calls and literal pools before exporting addresses to the x86 runner.
-for name in live term mach foundation layer uikit cfstring protocol coresurface; do
+for name in live term mach foundation layer uikit cfstring protocol coresurface libgcc crtlink; do
     unit=live-images; entry=${name}_register; extra=(); fp=()
+    if [[ $name == libgcc ]]; then unit=../../services/darwin-armv6-libgcc; entry=gcc_udivsi3; fi
+    if [[ $name == crtlink ]]; then
+        unit=../../services/darwin-armv6-crtlink; entry=crt_lookup
+        ro=$(awk '$2=="ARM_CRTLINK_RO" {print $3}' "$here/live-layout.h")
+        extra=("--section-start=.rodata=$ro")
+    fi
     if [[ $name == term ]]; then unit=termination; fi
     if [[ $name == mach ]]; then
         unit=mach-rpc; entry=mach_task
@@ -104,7 +110,7 @@ for name in live term mach foundation layer uikit cfstring protocol coresurface;
     llvm-objcopy-19 -O binary --only-section=.text "$build/$name.elf" "$build/$name.bin"
     xxd -i < "$build/$name.bin" > "$build/$name.inc"
     llvm-nm-19 -g --defined-only "$build/$name.elf" | awk '$2=="T" || $2=="R" {print "#define VA_"$3" 0x"$1}' > "$build/$name-symbols.h"
-    if [[ $name == foundation || $name == layer || $name == uikit || $name == cfstring || $name == protocol || $name == coresurface ]]; then
+    if [[ $name == foundation || $name == layer || $name == uikit || $name == cfstring || $name == protocol || $name == coresurface || $name == crtlink ]]; then
         llvm-objcopy-19 --dump-section .rodata="$build/$name-ro.bin" "$build/$name.elf"
         xxd -i < "$build/$name-ro.bin" > "$build/$name-ro.inc"
     fi
@@ -113,6 +119,7 @@ done
 awk '$2=="VA_uikit_window_seat" || $2=="VA_uikit_dispatch_one" {print substr($2,4)" = "$3";"}' "$build/uikit-symbols.h" > "$out/uikit-seat.ld"
 flags=(-target x86_64-apple-macos10.12 -isysroot "$sdk" -I"$build/core/include" -I"$build" -std=c11 -Os
        -ffreestanding -fno-stack-protector -fno-jump-tables)
+if [[ ${ARM_EXEC_TRACE:-0} == 1 ]]; then flags+=(-DSPACE_ARM_EXEC_TRACE); fi
 # Reuse Space's public-domain printable ASCII strike; no private UIKit assets.
 sed -n '/^var fb-mono-strike:/,/]/p' "$here/../../components/font.in" | grep -Eo '0x[0-9A-Fa-f]{8}' | sed 's/$/,/' > "$build/mono.inc"
 clang-19 "${flags[@]}" -fhosted -msse4.1 -fno-math-errno -ffp-contract=off \

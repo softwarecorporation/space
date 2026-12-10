@@ -348,22 +348,20 @@ def main():
             crt = (out/'crt1.text').read_bytes()
             for lo, hi in [(0,0x1c),(0x44,0x120),(0x180,0x194),(0x1bc,0x224)]:
                 assert crt[lo:hi] == release[0x1310+lo:0x1310+hi]
-        refused='ARM resolved 108/108 references; required library unavailable: /usr/local/arm-apple-darwin/lib/libgcc_s.1.dylib; no entry\ndarwin: process exit 2'
         cases.append(('Sudoku', release, 'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-                      +refused))
+                      'ARM display metadata denied\ndarwin: process exit 1'))
         wrong_gs=bytearray(release)
         assert wrong_gs[0x77b7]==6  # GraphicsServices ordinal of nlist 164
         wrong_gs[0x77b7]=3          # UIKit is not an alias for GraphicsServices
         cases.append(('misbound-gs',wrong_gs,'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
                       'ARM resolved 106/108 references; first unsupported 5eb4 _GSEventGetLocationInWindow from /System/Library/Frameworks/UIKit.framework/UIKit\n'+unsupported))
-        # Ask the first stub to import the release's other real nlists. The
-        # reported install name must follow the ordinal, not the section or a
-        # hardcoded list of UIKit/ObjC names.
+        # A supported import is still wrong when the stub actually jumps via
+        # a different lazy slot. Changing its nlist alone must not enter CRT.
         for label, index in [('gs-ordinal',164),('ui-ordinal',165),('objc-ordinal',182)]:
             changed = bytearray(release)
             struct.pack_into('<I', changed, 31452, index)
             cases.append((label, changed, 'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-                          +refused))
+                          'ARM unsupported image profile; no entry\ndarwin: process exit 2'))
         damaged = bytearray(release)
         # LLVM reports 36 external VANILLA relocations. The last one's target
         # must be writable data even if every preceding import was well formed.
