@@ -4,7 +4,7 @@
 #include "darwin-armv6-objc1-record.h"
 #include "darwin-armv6-objc1.h"
 
-enum { objects=16, words=24, pools=4, entries=32 };
+enum { objects=128, words=24, pools=4, entries=32 };
 struct object { const struct cls *isa; uint32_t fields[words-1]; };
 extern id objc_msgSend(id, const char *, ...);
 
@@ -21,20 +21,24 @@ struct state {
     struct array_store arrays[array_stores];
     union { char path[192]; struct { unsigned count; id key[8],value[8]; } dict; } file[objects];
     id bundle,manager;
+    unsigned first_free;
 };
 _Static_assert(sizeof(struct state)==arm_foundation_bytes, "ARM object arena");
 extern struct state foundation_state; /* linked at the translator's fresh RW/NX region */
 #define S (&foundation_state)
 
-static unsigned index_of(id self) {
-    for (unsigned i=0;i<objects;++i)
-        if (&S->slot[i].object==self && S->slot[i].refs) return i;
-    __builtin_trap();
+static __attribute__((noinline)) unsigned index_of(id self) {
+    uintptr_t offset=(uintptr_t)self-(uintptr_t)S->slot;
+    if (offset>=sizeof S->slot || offset%sizeof S->slot[0]) __builtin_trap();
+    unsigned i=offset/sizeof S->slot[0];
+    if (!S->slot[i].refs) __builtin_trap();
+    return i;
 }
 struct instance_extra *foundation_extra(id self) { return &S->slot[index_of(self)].extra; }
 id foundation_alloc_class(const struct cls *c) {
     if (c->size<sizeof(id) || c->size>sizeof S->slot[0].object) return 0;
-    for (unsigned i=0;i<objects;++i) if (!S->slot[i].refs) {
+    for (unsigned i=S->first_free;i<objects;++i) if (!S->slot[i].refs) {
+        S->first_free=i+1;
         id obj=&S->slot[i].object;
         __builtin_memset_inline(obj->fields,0,sizeof obj->fields);
         __builtin_memset_inline(&S->slot[i].extra,0,sizeof S->slot[i].extra);
@@ -69,7 +73,9 @@ static id retain(id self, const char *cmd) {
 }
 static unsigned retain_count(id self, const char *cmd) { return S->slot[index_of(self)].refs; }
 id foundation_dealloc(id self, const char *cmd) {
-    S->slot[index_of(self)].refs=0;
+    unsigned i=index_of(self);
+    S->slot[i].refs=0;
+    if (i<S->first_free) S->first_free=i;
     self->isa=0;
     return 0;
 }
@@ -78,7 +84,7 @@ id foundation_dealloc(id self, const char *cmd) {
 void foundation_drop_plain(id self,const struct cls *exact) {
     unsigned *refs=&S->slot[index_of(self)].refs;
     if (self->isa!=exact) __builtin_trap();
-    if (!--*refs) self->isa=0;
+    if (*refs==1) foundation_dealloc(self,0); else --*refs;
 }
 static id release(id self, const char *cmd) {
     unsigned *refs=&S->slot[index_of(self)].refs;

@@ -33,11 +33,12 @@ _Static_assert(page == ARM_STACK_BYTES && ARM_MAIN_PTHREAD + sizeof(struct arm_m
                "pthread state must describe the mapped stack and fit in Mach data");
 static arm_cpu_t cpu;
 static unsigned char image[65536], data[page], stack[page];
+static unsigned char foundation_storage[arm_foundation_bytes];
 static uint32_t ool_page[page/4];
 static uint32_t pagezero_bytes;
 static int ool_live;
 enum { prior_region_ceiling=max_regions+26, cs_region_slots=8 };
-static struct { uint32_t base, length, perm, offset; } regions[prior_region_ceiling+cs_region_slots];
+static struct region { uint32_t base, length, perm; unsigned char *storage; } regions[prior_region_ceiling+cs_region_slots];
 static unsigned count, region_limit=max_regions,region_ceiling=prior_region_ceiling;
 static int process_image;
 static int uikit_mapped;
@@ -83,7 +84,7 @@ static unsigned char *span(uint32_t a, unsigned n, unsigned access) {
     if (access != ex && contains(a, n, stack_base, page)) return stack + (a - stack_base);
     for (unsigned i = 0; i < count; ++i) {
         if ((regions[i].perm & access) && contains(a, n, regions[i].base, regions[i].length))
-            return image + regions[i].offset + (a - regions[i].base);
+            return regions[i].storage + (a - regions[i].base);
     }
     deny(); return NULL;
 }
@@ -205,7 +206,8 @@ static const unsigned char dispatch[] = {
 _Static_assert(sizeof protocol_code<=page && sizeof protocol_ro<=page,"libobjc provider mapping bounds");
 _Static_assert(sizeof cfstring_code<=page && sizeof cfstring_ro<=page,"ARM CF constant string mapping bounds");
 _Static_assert(sizeof rune_locale==3156, "Libc-391.5.22 ARM32 _RuneLocale");
-_Static_assert(sizeof foundation_code<=2*page && sizeof foundation_ro<=2*page && arm_foundation_bytes<=2*page, "ARM Foundation mapping bounds");
+_Static_assert(sizeof foundation_code<=2*page && sizeof foundation_ro<=2*page &&
+               ARM_FOUNDATION_STATE+arm_foundation_bytes<=ARM_STACK_BASE, "ARM Foundation mapping bounds");
 _Static_assert(sizeof uikit_code<=2*page && sizeof uikit_ro<=page, "ARM UIKit mapping bounds");
 _Static_assert(sizeof layer_code<=page && sizeof layer_ro<=page,"ARM LayerKit mapping bounds");
 _Static_assert(sizeof cs_code<=page && sizeof cs_ro<=page,"ARM CoreSurface mapping bounds");
@@ -680,10 +682,14 @@ static unsigned binding(enum provider lib, const struct arm_reference *r, int cl
     return export_count;
 }
 
+static int add_region(uint32_t va, unsigned size, unsigned perm, unsigned char *storage) {
+    if (count>=region_limit || count>=region_ceiling) return 0;
+    regions[count++]=(struct region){va,size,perm,storage};
+    return 1;
+}
+
 static int map(uint32_t va, unsigned size, unsigned perm, const void *bytes, unsigned *used) {
-    if (count >= region_limit || count>=region_ceiling || size > sizeof image-*used) return 0;
-    regions[count].base = va; regions[count].length = size;
-    regions[count].perm = perm; regions[count++].offset = *used;
+    if (size>sizeof image-*used || !add_region(va,size,perm,image+*used)) return 0;
     if (bytes) memcpy(image+*used, bytes, size); else memset(image+*used, 0, size);
     *used += size;
     return 1;
@@ -847,7 +853,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         region_limit+=3; /* reserved for these mappings, not extra image sections */
         if (!map(ARM_FOUNDATION_CODE,sizeof foundation_code,rd|ex,foundation_code,&used) ||
             !map(ARM_FOUNDATION_RO,sizeof foundation_ro,rd,foundation_ro,&used) ||
-            !map(ARM_FOUNDATION_STATE,arm_foundation_bytes,rd|wr,NULL,&used)) return 2;
+            !add_region(ARM_FOUNDATION_STATE,sizeof foundation_storage,rd|wr,foundation_storage)) return 2;
         sends=1; /* The provider itself sends release and dealloc. */
         if (classes>=3) {
             region_limit+=2;
@@ -991,8 +997,7 @@ int main(int argc, char **argv, char **env, char **apple) {
             for (unsigned i = 0; i < count; ++i)
                 if (base < regions[i].base + regions[i].length && regions[i].base < base + len) return 2;
             if (!read_all(fd, image + used, len)) return 2;
-            regions[count].base = base; regions[count].length = len;
-            regions[count].perm = perm; regions[count].offset = used;
+            regions[count]=(struct region){base,len,perm,image+used};
             used += len;
         }
         if (read(fd, &trailing, 1) != 0) return 2;

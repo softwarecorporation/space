@@ -19,8 +19,17 @@ int observer(obj child, obj outer, obj result, obj *refs, unsigned mode) {
         return 97; /* raw exit discards the pending queue */
     }
     if (mode==3) {
-        for (unsigned i=0;i<14;++i) if (!send(child,"alloc")) return 7;
+        obj live[126]; /* The outer pool and a already occupy two slots. */
+        for (unsigned i=0;i<126;++i) {
+            live[i]=send(child,"alloc");
+            if (!live[i] || live[i][1]) return 7;
+            live[i][1]=i+1;
+        }
         if (send(child,"alloc")) return 8;
+        for (unsigned i=0;i<126;++i) if (live[i][1]!=i+1) return 7;
+        send(live[80],"release");
+        obj reused=send(child,"alloc");
+        if (reused!=live[80] || reused[1] || live[81][1]!=82) return 9;
         send(a,"release");
         return send(child,"alloc")==a ? 96 : 9;
     }
