@@ -2,7 +2,11 @@
 .arm
 .text
 #include "macho-macros.inc"
-#ifdef CTHREAD_IMPORT
+#ifdef MACH_START_CLIENT
+#define START_API(X) X(mach_task_self_) X(bootstrap_port) X(clock_port) X(clock_sem) X(thread_recycle_port) X(_atfork_child_routine) X(__locale_key) X(vm_page_size) X(vm_page_mask) X(vm_page_shift) X(mach_port_type) X(mig_get_reply_port) X(mach_host_self) X(mach_port_deallocate) X(semaphore_timedwait) X(semaphore_signal) X(semaphore_wait) X(clock_get_time) X(mach_ports_register) X(mach_ports_lookup) X(vm_deallocate) X(pthread_key_create) X(pthread_getspecific) X(pthread_setspecific) X(_cthread_init_routine) X(printf)
+#define PLUS_ONE(name) +1
+.set imports,2 START_API(PLUS_ONE)
+#elif defined(CTHREAD_IMPORT)
 #define PTHREAD_API(X) X(pthread_self) X(pthread_main_np) X(pthread_mach_thread_np) X(pthread_get_stackaddr_np) X(pthread_get_stacksize_np) X(mach_task_self_) X(mach_thread_self) X(mig_get_reply_port) X(mach_reply_port) X(mach_port_type) X(mach_port_deallocate)
 #define PLUS_ONE(name) +1
 .set imports,2 PTHREAD_API(PLUS_ONE)
@@ -47,7 +51,11 @@ entry:
     b hook_count
 #else
 #ifdef HISTORICAL_MACH_HOOK
+#ifdef MACH_BOTH_HOOKS
+    .incbin "crt1.text",0xd8,0x48  // both original double loads and indirect calls
+#else
     .incbin "crt1.text",0xd8,0x24  // both cell loads, null test and conditional blx
+#endif
 #endif
     b published
 #endif
@@ -56,6 +64,9 @@ entry:
     .long 0x7000,0x7004,0x7008,0x7010,0x700c
 #ifdef HISTORICAL_MACH_HOOK
     .long 0x2004                    // crt1.o's VANILLA relocation at 0x1a8
+#ifdef MACH_BOTH_HOOKS
+    .long 0x2000+4*(imports-2)      // __cthread_init_routine in START_API
+#endif
 #elif defined(CTHREAD_PROBE)
     .long 0x1000+local_mach_slot-image
 #ifdef CTHREAD_IMPORT
@@ -67,6 +78,19 @@ entry:
     .space 0x1bc-(.-entry)
     .incbin "crt1.text",0x1bc,0x68
 published:
+#ifdef MACH_START_CLIENT
+    mov r0,#0x2000
+    ldr r1,[sp,#24]
+    ldr r2,[sp,#20]
+    adr r3,start_fmt
+    bic sp,sp,#7
+    bl start_observe
+    mov ip,#0x2000
+    ldr pc,[ip]
+start_fmt: .asciz "startup task %u clock %u sem %u recycle %u key %u\n"
+.balign 4
+start_observe: .incbin "mach-start-client.text"
+#endif
     ldr r0,[sp,#24]
     ldr r1,[sp,#20]
     ldr r2,[sp,#16]
@@ -158,11 +182,15 @@ definition prog_name,0x700c
 #define NLIST(name) .long str_##name-strings; .byte 1,0,0,1; .long 0;
 PTHREAD_API(NLIST)
 #endif
+#ifdef MACH_START_CLIENT
+#define NLIST(name) .long str_##name-strings; .byte 1,0,0,1; .long 0;
+START_API(NLIST)
+#endif
 indirect: .long 4
 #if defined(HISTORICAL_MACH_HOOK) || defined(CTHREAD_IMPORT)
 .long 5
 #endif
-#ifdef CTHREAD_IMPORT
+#if defined(CTHREAD_IMPORT) || defined(MACH_START_CLIENT)
 .set index,6
 .rept imports-2
 .long index
@@ -177,6 +205,10 @@ prog_name: .asciz "___progname"
 exit_name: .asciz "__exit"
 #ifdef HISTORICAL_MACH_HOOK
 import_hook: .asciz "_mach_init_routine"
+#ifdef MACH_START_CLIENT
+#define STRING(name) str_##name: .ascii "_"; .asciz #name;
+START_API(STRING)
+#endif
 #elif defined(CTHREAD_IMPORT)
 import_hook: .asciz "__cthread_init_routine"
 #define STRING(name) str_##name: .ascii "_"; .asciz #name;

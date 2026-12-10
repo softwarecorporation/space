@@ -3,6 +3,7 @@
 #include "vfp.h"
 #include "live-layout.h"
 #include "main-pthread.h"
+#include "mach-start.h"
 #include "live-symbols.h"
 #include "term-symbols.h"
 #include "mach-symbols.h"
@@ -30,6 +31,9 @@ _Static_assert(page == ARM_STACK_BYTES && ARM_MAIN_PTHREAD + sizeof(struct arm_m
                "pthread state must describe the mapped stack and fit in Mach data");
 static arm_cpu_t cpu;
 static unsigned char image[65536], data[page], stack[page];
+static uint32_t ool_page[page/4];
+static uint32_t pagezero_bytes;
+static int ool_live;
 static struct { uint32_t base, length, perm, offset; } regions[max_regions+26];
 static unsigned count, region_limit=max_regions;
 static int process_image;
@@ -56,6 +60,9 @@ static int contains(uint32_t a, unsigned n, uint32_t start, uint32_t size) {
 
 enum { rd = 1, wr = 2, ex = 4 };
 static unsigned char *span(uint32_t a, unsigned n, unsigned access) {
+    if (process_image && a<pagezero_bytes) deny();
+    if (process_image && ool_live && access!=ex && contains(a,n,ARM_PORTS_OOL,page))
+        return (unsigned char *)ool_page+(a-ARM_PORTS_OOL);
     if (access==rd) for (unsigned i=0;i<2;++i)
         if (streams[i].ref && contains(a,n,streams[i].ref,16))
             return (unsigned char *)&streams[i]+(a-streams[i].ref);
@@ -206,7 +213,7 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
        stdio_open, stdio_read, stdio_close, malloc_fn, free_fn, perror_fn, printf_fn, default_locale, cthread_hook,
        pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn,
-       literal_class };
+       mach_start_fn, mach_start_hook, literal_class };
 enum { stdio_base=0x18a000, malloc_va=0x18b000, free_va=malloc_va+8 };
 enum { perror_va=0x18c000 };
 enum { dispatch_base = ARM_DISPATCH_CODE, output_base = ARM_PUTCHAR };
@@ -225,6 +232,7 @@ enum draw_op { DRAW_CALLS(DRAW_INDEX) };
 #define DRAW_VENEER(lib,name) 0xef000080,0xe12fff1e,
 static const uint32_t draw_code[]={DRAW_CALLS(DRAW_VENEER)}; /* svc; bx lr */
 #define DRAW_EXPORT(lib,name) {lib,"_" #name,current_context+8*name,rd|ex,0,NULL},
+#define START_DATA(name,member) {libsystem,name,ARM_MACH_START+offsetof(struct arm_mach_start,member),rd|wr,4,NULL}
 #define SEND(fn) {libobjc, "_" #fn, dispatch_base+OFF_##fn, rd|ex, 0, NULL}
 static const struct arm_export exports[] = {
     [raw_exit] = {libsystem, "__exit", ARM_RAW_EXIT, rd|ex, sizeof exit_code, exit_code},
@@ -250,6 +258,8 @@ static const struct arm_export exports[] = {
     [pthread_thread_fn] = MACH("_pthread_mach_thread_np",pthread_thread),
     [pthread_top_fn] = MACH("_pthread_get_stackaddr_np",stack_top),
     [pthread_size_fn] = MACH("_pthread_get_stacksize_np",stack_size),
+    [mach_start_fn] = MACH("_mach_init",startup),
+    [mach_start_hook] = {libsystem,"_mach_init_routine",ARM_MACH_INIT_CELL,rd|wr,4,NULL},
     [literal_class] = {corefoundation,"___CFConstantStringClassReference",VA_cfstring_class,rd,0,NULL},
     /* 1A543a external absolute zeros. Link owner need not own the guest class. */
     CLASS_DEP(foundation,NSAutoreleasePool,foundation_pool), CLASS_DEP(corefoundation,NSObject,foundation_object),
@@ -263,6 +273,10 @@ static const struct arm_export exports[] = {
     CLASS_DEP(foundation,NSKeyedUnarchiver,fs_unarchive),
     {libobjc,"_class_conformsToProtocol",VA_protocol_class_conforms,rd|ex,0,NULL},
     {foundation,"_NSProtocolFromString",VA_protocol_from_string,rd|ex,0,NULL},
+    START_DATA("_bootstrap_port",bootstrap), START_DATA("_clock_port",clock), START_DATA("_clock_sem",semaphore),
+    START_DATA("_thread_recycle_port",recycle), START_DATA("___locale_key",locale_key), START_DATA("__atfork_child_routine",atfork),
+    MACH("_mach_ports_register",register_ports), MACH("_mach_ports_lookup",lookup_ports), MACH("_vm_deallocate",deallocate_vm),
+    MACH("_pthread_key_create",key_create), MACH("_pthread_setspecific",set_specific), MACH("_pthread_getspecific",get_specific),
     SEND(objc_msgSend), SEND(objc_msgSendSuper), SEND(objc_msgSend_stret), SEND(objc_msgSendSuper_stret),
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
     {coregraphics, "_CGRectContainsPoint", 0x186000, rd|ex, sizeof point_query, point_query},
@@ -277,6 +291,9 @@ static const struct arm_export exports[] = {
     MACH("_mach_reply_port",reply), MACH("_mig_get_reply_port",cached_reply),
     MACH("_pid_for_task",pid), MACH("__host_page_size",page), MACH("_mach_port_deallocate",drop),
     MACH("_task_get_special_port",get_special), MACH("_task_set_special_port",set_special),
+    MACH("_host_get_clock_service",get_clock), MACH("_clock_get_time",clock_time),
+    MACH("_mach_port_allocate",allocate), MACH("_semaphore_create",sem_create), MACH("_semaphore_destroy",sem_destroy),
+    MACH("_semaphore_signal",sem_signal), MACH("_semaphore_wait",sem_wait), MACH("_semaphore_timedwait",sem_timedwait),
     LIVE("___keymgr_dwarf2_register_sections",register),
     LIVE("__keymgr_get_and_lock_processwide_ptr",lock),
     LIVE("__keymgr_get_and_lock_processwide_ptr_2",lock2),
@@ -291,7 +308,7 @@ extern long linked_call(long, long, void *);
 extern long linked_mach_message(void *,long,long,long,long,long,long);
 extern long linked_call3(long,long,long,long);
 
-// The only send objects in the ARM profile live until this activation exits.
+// Only the three self objects can be retained in special/registered slots.
 // Remember their issuer, outside ARM memory. A remembered name is NOT a right.
 static uint32_t issued_send[3]; // current/last name issued by traps 27..29
 static unsigned bootstrap_issuer; // zero: no inherited bootstrap service
@@ -306,6 +323,7 @@ static uint32_t self_right(unsigned trap) {
 }
 
 #include "mach-special.h"
+#include "mach-address.h"
 
 /* The guest and linked messages have identical simple request headers, but
  * the x86_64 MIG page-size reply has an eight-byte vm_size_t. Never pass a
@@ -317,13 +335,15 @@ static uint32_t mach_rpc(const uint32_t *r) {
     if (r[1] != 3 || r[5] || r[6]) return 0x10000002;
     if (size == 24) memcpy(msg,span(r[0],24,rd),24);
     else if (size == 36) memcpy(msg,span(r[0],36,rd),36);
+    else if (size == 40) memcpy(msg,span(r[0],40,rd),40);
     else if (size == 52) memcpy(msg,span(r[0],52,rd),52);
     else return 0x10000002;
-    if (msg[0] != (size == 52 ? 0x80001513u : 0x1513u) || msg[4]) return 0x1000000f;
     unsigned id = msg[5];
-    if ((size == 24 && id != 202) || (size == 52 && id != 3410) ||
-        (size == 36 && id != 3201 && id != 3206 && id != 3409)) return 0x10000002;
-    unsigned bytes = (id == 3206 || id == 3410) ? 44 : 48;
+    if (msg[0] != (id==3419 || id==3410 ? 0x80001513u : 0x1513u) || msg[4]) return 0x1000000f;
+    if ((size == 24 && id != 202 && id != 1000) || (size == 52 && id != 3410) ||
+        (size == 40 && id != 3418 && id != 3419) ||
+        (size == 36 && id != 206 && id != 3201 && id != 3204 && id != 3206 && id != 3409)) return 0x10000002;
+    unsigned bytes = id == 1000 ? 52 : (id == 3206 || id == 3410 || id == 3419) ? 44 : 48;
     if (r[3] < bytes) return 0x10004004;
     void *out = span(r[0],bytes,wr);
     if (id == 3409 || id == 3410) return mach_special(msg,r[4],out);
@@ -333,7 +353,8 @@ static uint32_t mach_rpc(const uint32_t *r) {
     if (msg[1] == 44 && bytes == 48 && msg[5] == 302 && msg[10] == 0) {
         msg[1] = 40;
         msg[10] = msg[11]; msg[11] = msg[12];
-    } else if (msg[1] != 36 && !(id == 3201 && msg[5] == 3301 && msg[1] == 40)) return 0x10004008;
+    } else if (msg[1] != 36 && !(msg[5] == id+100 && msg[1]+8 == bytes &&
+                                  (id == 3201 || id == 3204 || id == 3418 || id == 206 || id == 1000))) return 0x10004008;
     memcpy(out,msg,msg[1]+8);
     return 0;
 }
@@ -552,6 +573,11 @@ static int linked_svc(uint32_t pc) {
     } else if ((pc == VA_mach_task+4 && trap == 28) || (pc == VA_mach_host+4 && trap == 29) ||
         (pc == VA_mach_thread+4 && trap == 27) ||
         (pc == VA_mach_reply+4 && trap == 26)) cpu.r[0] = self_right(trap);
+    else if ((pc==VA_mach_sem_signal+4 && trap==33) || (pc==VA_mach_sem_wait+4 && trap==36) ||
+             (pc==VA_mach_sem_timedwait+4 && trap==38))
+        cpu.r[0]=linked_call3(0x1000000+trap,cpu.r[0],cpu.r[1],cpu.r[2]);
+    else if (pc==VA_mach_ports_register || pc==VA_mach_ports_lookup || pc==VA_mach_vm_drop || pc==VA_mach_guard_page)
+        cpu.r[0]=mach_address_op(pc,cpu.r);
     else if (pc == VA_mach_pid+4 && trap == 46) {
         int pid = -1;
         void *out = span(cpu.r[1],sizeof pid,wr);
@@ -674,6 +700,7 @@ static int connect_classes(const struct arm_image *plan, int classes, enum arm_o
 static int load_process(unsigned size, int argc, char **argv, const char *apple, uint32_t *pc, uint32_t *sp, uint32_t *init) {
     static struct arm_image plan;
     if (!arm_inspect(raw, size, &plan)) { puts("ARM invalid dynamic image"); return 2; }
+    pagezero_bytes=plan.pagezero_bytes;
     char line[576]; /* inspector limits each borrowed name to 255 bytes */
     __builtin___sprintf_chk(line, 0, sizeof line, "ARMv6 entry %x segments %u dylibs %u imports %u indirect %u relocations %u",
            plan.entry, plan.segments, plan.libraries, plan.imports, plan.indirect, plan.refs-plan.indirect);
@@ -756,6 +783,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         needed[error_cell]=1;
     }
     int live = 0, mach = 0, sends = 0, draw = 0;
+    int startup=needed[mach_start_fn] || needed[mach_start_hook];
     if (!needed[cthread_hook] && (needed[pthread_self_fn] || needed[pthread_main_fn] || needed[pthread_thread_fn] ||
         needed[pthread_top_fn] || needed[pthread_size_fn])) {
         puts("ARM pthread accessors require early CRT initialization; no entry"); return 2;
@@ -787,7 +815,8 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         if (contains(e->va,4,ARM_PROTOCOL_CODE,sizeof protocol_code)) continue;
         if (contains(e->va,4,current_context,sizeof draw_code)) { draw=1; continue; }
         if (contains(e->va,4,dispatch_base,sizeof dispatch)) { sends = 1; continue; }
-        if (i == cthread_hook || e->va == ARM_MACH_TASK || contains(e->va,4,ARM_MACH_CODE,sizeof mach_code)) { mach = 1; continue; }
+        if (startup && contains(e->va,4,ARM_PAGE_VARS,sizeof page_geometry)) continue;
+        if (contains(e->va,4,ARM_MACH_TASK,page) || contains(e->va,4,ARM_MACH_CODE,sizeof mach_code)) { mach = 1; continue; }
         if (!e->size) {
             if (!contains(e->va,4,ARM_LIVE_CODE,sizeof live_code)) return 2;
             live = 1;
@@ -799,12 +828,19 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         if (!map(current_context,sizeof draw_code,rd|ex,draw_code,&used)) return 2;
     }
     if (mach) {
-        unsigned bytes = needed[cthread_hook] ? ARM_MAIN_PTHREAD - ARM_MACH_TASK + sizeof(struct arm_main_pthread) : ARM_PTHREAD_HEAD - ARM_MACH_TASK + 4;
+        unsigned bytes=ARM_MACH_START-ARM_MACH_TASK+sizeof(struct arm_mach_start);
         if (!map(ARM_MACH_CODE,sizeof mach_code,rd|ex,mach_code,&used) ||
             !map(ARM_MACH_TASK,bytes,rd|wr,NULL,&used)) return 2;
-        uint32_t task = self_right(28), reply = self_right(26);
-        if (!task || !reply) { puts("ARM Mach startup rights unavailable"); return 2; }
-        write32(NULL,ARM_MACH_TASK,task); write32(NULL,ARM_MACH_REPLY,reply);
+        write32(NULL,ARM_MACH_START+offsetof(struct arm_mach_start,locale_key),UINT32_MAX);
+        if (startup) {
+            ++region_limit;
+            if (!map(ARM_PAGE_VARS,sizeof page_geometry,rd|wr,NULL,&used)) return 2;
+            write32(NULL,ARM_MACH_INIT_CELL,VA_mach_startup);
+        } else {
+            uint32_t task = self_right(28), reply = self_right(26);
+            if (!task || !reply) { puts("ARM Mach startup rights unavailable"); return 2; }
+            write32(NULL,ARM_MACH_TASK,task); write32(NULL,ARM_MACH_REPLY,reply);
+        }
         if (needed[cthread_hook]) write32(NULL,ARM_CTHREAD_HOOK,VA_mach_pthread_init);
     }
     if (live) {

@@ -45,13 +45,8 @@ fn darwin-linked-pipe-io(fd: Int, va: Int, n: Int, writing: Int) -> Int {
   let mask = 7
   if writing != 0 { mask = 5 }
   // Preflight before changing ring state. Physical pages need not be adjacent.
+  if !darwin-buffer-mapped(va, n, mask) { return DARWIN-EFAULT }
   let pos = 0
-  while pos < n {
-    let addr = va + pos
-    if darwin-app-byte(addr) == 0 || (domain-page-flags(darwin-app-domain, addr) & mask) != mask { return DARWIN-EFAULT }
-    pos = pos + min(n - pos, 4096 - (addr & 4095))
-  }
-  pos = 0
   while pos < n {
     let addr = va + pos
     let size = min(n - pos, 4096 - (addr & 4095))

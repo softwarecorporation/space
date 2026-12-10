@@ -33,6 +33,7 @@ static int segment(const unsigned char *p, uint32_t n, uint32_t bytes, uint32_t 
         !fits(off, fs, bytes) || fs > vm || (fs && off < *file_end) || max > 7 || (max & prot) != prot) return 0;
     if (!kind) {
         if (*seen || va || off || fs || ns || max || (flags & ~SG_NORELOC)) return 0;
+        a->pagezero_bytes = vm;
     } else if (kind == 1) {
         if (*seen != 1 || off || fs < headers || prot != 5 || flags) return 0;
         a->header_va = va; a->header_size = headers;

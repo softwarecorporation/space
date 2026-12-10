@@ -5,14 +5,18 @@ package space.kernel
 // the issuer stops at exhaustion instead of reviving an earlier launch's name.
 var mach-owner: Int = 0
 var mach-last-name: Int = 0x10000
-const MACH-TASK-SLOT = 0
-const MACH-HOST-SLOT = 1
-const MACH-MAIN-THREAD-SLOT = 2
+// The three self traps (27..29) index this contiguous group, not guest names.
+const MACH-MAIN-THREAD-SLOT = 0
+const MACH-TASK-SLOT = 1
+const MACH-HOST-SLOT = 2
 const MACH-SYSTEM-CLOCK = 3
-const MACH-FIRST-REPLY = 4
-const MACH-SLOTS = 8
-var mach-names: [Int] = [0, 0, 0, 0, 0, 0, 0, 0]
-var mach-send-refs: [Int] = [0, 0, 0, 0]
+const MACH-FIRST-SEM = 4
+const MACH-FIRST-REPLY = 6
+const MACH-SLOTS = 10
+var mach-names: [Int] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+var mach-send-refs: [Int] = [0, 0, 0, 0, 0, 0]
+// The task owns the object independently of its send name. -1 is a free slot.
+var mach-sem-count: [Int] = [-1, -1]
 
 fn mach-open(domain: Int) -> Bool {
   if domain <= 0 || domain-current != 0 || mach-owner != 0 { return false }
@@ -24,6 +28,7 @@ fn mach-close() -> void {
   mach-owner = 0
   for i in 0..MACH-SLOTS { mach-names[i] = 0 }
   for i in 0..MACH-FIRST-REPLY { mach-send-refs[i] = 0 }
+  for i in 0..2 { mach-sem-count[i] = -1 }
 }
 
 fn mach-new-name(slot: Int) -> Int {

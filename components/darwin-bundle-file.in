@@ -118,7 +118,7 @@ fn darwin-bundle-existing(path: Int) -> Int {
 fn darwin-bundle-volume(path: Int, out: Int) -> Int {
   let entry = darwin-bundle-existing(path)
   if entry < 0 { return entry }
-  if !mach-linked-writable(out, 2168) { return DARWIN-EFAULT }
+  if !darwin-buffer-mapped(out, 2168, 7) { return DARWIN-EFAULT }
   if darwin-bundle-query-tmp == 0 {
     let row = darwin-bundle-first
     let bytes = 0
@@ -251,6 +251,18 @@ fn darwin-bundle-unlink(pathva: Int) -> Int {
   if entry == 1 { return -21 }
   store64(entry, load64(entry) & 0x1ff) // drop the name, retain the held file's mode
   return 0
+}
+
+// Preflight an entire syscall buffer before changing any right, pipe or guest
+// byte. A user PTE is necessary but not sufficient for address translation.
+fn darwin-buffer-mapped(va: Int, length: Int, mask: Int) -> Bool {
+  let off = 0
+  while off < length {
+    let addr = va + off
+    if (domain-page-flags(darwin-app-domain, addr) & mask) != mask || darwin-app-byte(addr) == 0 { return false }
+    off = off + min(length - off, 4096 - (addr & 4095))
+  }
+  return true
 }
 
 fn darwin-bundle-copy(va: Int, data: Int, length: Int, from-guest: Int) -> Int {

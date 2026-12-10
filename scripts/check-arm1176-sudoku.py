@@ -194,13 +194,22 @@ def boot(image, commands, log_path, *, qemu_args=()):
 
         try:
             until(prompt)
-            for command, expected in commands:
+
+            def transact(command):
                 vm.stdin.write(command.encode() + b'\n')
-                reply = until(prompt)
-                wanted = f'{command}\n{expected}\n'.encode() + prompt
-                if reply != wanted:
-                    raise AssertionError(f'{command}: expected {wanted!r}, got {reply!r}; see {log_path}')
-                print(f'PASS {command.rsplit("/", 1)[-1]}: {expected.splitlines()[0]}', flush=True)
+                reply = until(prompt)[:-len(prompt)].decode()
+                if not reply.startswith(command+'\n'):
+                    raise AssertionError(f'unexpected command echo: {reply!r}')
+                return reply[len(command)+1:]
+
+            if callable(commands):
+                commands(transact)
+            else:
+                for command, expected in commands:
+                    reply = transact(command)
+                    if reply != expected+'\n':
+                        raise AssertionError(f'{command}: expected {expected!r}, got {reply!r}; see {log_path}')
+                    print(f'PASS {command.rsplit("/", 1)[-1]}: {expected.splitlines()[0]}', flush=True)
             vm.stdin.write(b'halt\n')
             until(b'halting on request\n')
         finally:

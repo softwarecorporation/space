@@ -262,6 +262,11 @@ Domains are separate page-table trees. Two regimes exist today:
   starting a worker. The protected return frame enables IRQ0; the existing
   timer gate resumes the same context when there is no runnable peer. The
   next activation starts with this flag clear.
+  Bounded counting semaphores and receive rights belong to that activation's
+  Darwin namespace. The ARM adapter copies registered ports into its own guest
+  address space, not a kernel buffer exposed to the guest. A semaphore wait
+  that would park another thread is refused: an ARM thread is not a Space
+  scheduler task. [ARM startup and proof boundary](fixtures/arm1176-runner/README.md#mach-initialization-activation-rights-and-page-geometry).
   The shell can run one packaged
   [macOS console utility](docs/personalities.md#running-a-linked-macos-console-executable)
   and clients of individual Apple framework APIs, including `NSApplication`'s

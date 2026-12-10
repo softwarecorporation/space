@@ -14,6 +14,22 @@ trap host,29
 trap reply,26
 trap thread,27
 trap pid,46
+trap sem_signal,33
+trap sem_wait,36
+trap sem_timedwait,38
+
+// ARM address-space operations are owned by the interpreter's checked bus.
+// These are internal veneers, not new Mach kernel traps.
+.macro local name
+.global mach_\name
+mach_\name:
+    svc #0x80
+    bx lr
+.endm
+local ports_register
+local ports_lookup
+local vm_drop
+local guard_page
 
 .global mach_pthread_self
 mach_pthread_self:

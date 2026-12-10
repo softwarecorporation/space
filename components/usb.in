@@ -400,36 +400,20 @@ fn hid-to-ascii(usage: Int) -> Int {
 }
 
 fn xhci-kbd-report-ascii() -> Int {
-  let mod = load8(xhci-kbd-buf + 0)
-  let k0 = load8(xhci-kbd-buf + 2)
-  let k1 = load8(xhci-kbd-buf + 3)
-  let k2 = load8(xhci-kbd-buf + 4)
-  let k3 = load8(xhci-kbd-buf + 5)
-  let k4 = load8(xhci-kbd-buf + 6)
-  let k5 = load8(xhci-kbd-buf + 7)
+  // The boot-protocol report is one modifier byte, one reserved byte and six usages.
+  let report = load64(xhci-kbd-buf)
+  let keys = (report >> 16) & 0xffffffffffff
   let prev = xhci-kbd-prev
+  xhci-kbd-prev = keys
   let ch = -1
-  if k0 != 0 && k0 != ((prev >> 0) & 0xFF) {
-    ch = hid-to-ascii(k0)
+  for i in 0..6 {
+    let key = (keys >> (8 * i)) & 255
+    if key != 0 && key != ((prev >> (8 * i)) & 255) {
+      ch = hid-to-ascii(key); break
+    }
   }
-  if ch < 0 && k1 != 0 && k1 != ((prev >> 8) & 0xFF) {
-    ch = hid-to-ascii(k1)
-  }
-  if ch < 0 && k2 != 0 && k2 != ((prev >> 16) & 0xFF) {
-    ch = hid-to-ascii(k2)
-  }
-  if ch < 0 && k3 != 0 && k3 != ((prev >> 24) & 0xFF) {
-    ch = hid-to-ascii(k3)
-  }
-  if ch < 0 && k4 != 0 && k4 != ((prev >> 32) & 0xFF) {
-    ch = hid-to-ascii(k4)
-  }
-  if ch < 0 && k5 != 0 && k5 != ((prev >> 40) & 0xFF) {
-    ch = hid-to-ascii(k5)
-  }
-  xhci-kbd-prev = (k0) | (k1 << 8) | (k2 << 16) | (k3 << 24) | (k4 << 32) | (k5 << 40)
   if ch >= 97 && ch <= 122 {
-    if (mod & 0x22) != 0 {
+    if (report & 0x22) != 0 {
       ch = ch - 32
     }
   }

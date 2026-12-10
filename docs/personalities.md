@@ -1901,9 +1901,11 @@ initializes a single guest pthread in r9 with its actual stack, main-thread send
 right and lazy MIG reply cache. It creates no thread. The ARM provider can
 query its task's special ports and install a live send object in its own
 bootstrap slot. That slot starts empty; Space supplies no bootstrap server.
-The first unresolved reference is still `_mach_init_routine` at `0x60f4`.
-The matching startup routine also requires a clock service and semaphore.
-The unchanged release resolves 107/108 references. Foundation's absolute
+The once-only Mach initializer at `0x60f4` now binds. Through the historical
+CRT caller it obtains the task and reply rights, system clock, zero-count
+semaphore, recycle receive right and registered-port snapshot, and initializes
+guest page geometry and the locale TSD key. [Coverage and limits](../fixtures/arm1176-runner/README.md#mach-initialization-activation-rights-and-page-geometry).
+The unchanged release resolves 108/108 references. Foundation's absolute
 pool dependency at `0x6004` is not the class receiver at `0x8000`. A separate
 [SDK guest](../fixtures/arm1176-runner/pool-sdk.m) executes the release's pool
 sends and measures nested deferred releases. All 18 constant-string class
@@ -2179,6 +2181,12 @@ entry returns, even though `darwinrun` reuses the underlying domain.
   grants timer access. Clock RPC 1000 returns Space PIT uptime in seconds and
   nanoseconds, with 10 ms resolution. These are read-only rights; no calendar,
   alarm, control or generic port-transfer service is exposed.
+* Task RPC 3204 allocates from the same four receive slots as `mach_reply_port`.
+  Task RPCs 3418/3419 create and destroy up to two activation-owned counting
+  semaphores. Signal and immediate acquisition update the count. An empty
+  zero-duration timed wait expires; a wait that would block is unsupported.
+  Dropping a send name is not destruction. Teardown reclaims both objects and
+  names. [ARM SDK and CRT controls](../fixtures/arm1176-runner/README.md#mach-initialization-activation-rights-and-page-geometry).
 * These rights give no access to host control, other tasks, the fixture's echo
   channel, or a service registry. No general message queue, transfer of port
   rights, bootstrap port, worker thread port or per-thread MIG cache is implemented.

@@ -941,7 +941,7 @@ fn darwin-output-query(bytes: Int, va: Int) -> Int {
   if darwin-output-owner == 0 || domain-get-current() != darwin-output-owner || domain-user-context() != 0 { return -13 }
   if cap-check(darwin-output-cap, darwin-output-rect, cap-display()) == 0 { return -13 }
   if bytes != 16 && bytes != 40 { return -22 }
-  if !mach-linked-writable(va, bytes) { return DARWIN-EFAULT }
+  if !darwin-buffer-mapped(va, bytes, 7) { return DARWIN-EFAULT }
   if !out-work-area-ready() { return -6 }
   store32(darwin-output-rect, out-work-x); store32(darwin-output-rect + 4, out-work-y)
   store32(darwin-output-rect + 8, out-work-w); store32(darwin-output-rect + 12, out-work-h)
