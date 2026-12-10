@@ -39,6 +39,45 @@ static inline size_t libsystem_heap2_span(const void *p)
     return off < DARWIN_HEAP2_BYTES && libsystem_has_heap2() ? DARWIN_HEAP2_BYTES - off : 0;
 }
 
+#define DARWIN_GHP_PAYLOAD UINT32_C(0x60810000)
+#define DARWIN_GHP_BYTES 32768u
+static inline int libsystem_has_ghp(void)
+{
+    return *(const uint32_t *)0x4fffffc4 == DARWIN_GHP_PAYLOAD;
+}
+
+static inline size_t libsystem_ghp_span(const void *p)
+{
+    uintptr_t off = (uintptr_t)p - DARWIN_GHP_PAYLOAD;
+    return off < DARWIN_GHP_BYTES && libsystem_has_ghp() ? DARWIN_GHP_BYTES - off : 0;
+}
+
+static inline size_t libsystem_overflow_span(const void *p)
+{
+    size_t heap2 = libsystem_heap2_span(p);
+    return heap2 ? heap2 : libsystem_ghp_span(p);
+}
+
+/* Only a loader-published base denotes the separate graphical instance arena. */
+#define DARWIN_INSTANCE_BASE UINT32_C(0x60800000)
+static inline uintptr_t objc_instance_base(void)
+{
+    return *(const uint32_t *)0x4fffffc8 == DARWIN_INSTANCE_BASE ? DARWIN_INSTANCE_BASE : 0x50005000;
+}
+
+/* INS2 publishes the exclusive end (also the first count). INS1 loaders
+ * publish the base alone and leave the new directory word zero. */
+static inline uintptr_t objc_instance_end(void)
+{
+    uint32_t end = *(const uint32_t *)0x4fffffc0;
+    return end ? end : DARWIN_INSTANCE_BASE + 16384u;
+}
+
+static inline unsigned objc_instance_bytes(uintptr_t base)
+{
+    return base == DARWIN_INSTANCE_BASE ? objc_instance_end() - base : 4096u;
+}
+
 static inline int libsystem_has_worker_page(void)
 {
     return *(const uint32_t *)0x50000ffc == UINT32_C(0x32444347); /* GCD2 */

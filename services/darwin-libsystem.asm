@@ -70,7 +70,9 @@ dd mmap_name, file_map, munmap_name, file_unmap
 dd perror_name, print_error, warn_name, warning, warnx_name, warning_text
 dd readlink_name, file_readlink
 dd statfs_name, file_statfs
+dd task_name, main_task
 exports_end:
+task_name: db '_space_main_task_v1',0
 rune_name: db '__DefaultRuneLocale',0
 unwind_name: db '__dyld_find_unwind_sections',0
 add_image_name: db '__dyld_register_func_for_add_image',0
@@ -207,6 +209,8 @@ allocating_format: jmp guest_asprintf
 parse_unsigned: jmp guest_strtoull
 queue_submit: jmp guest_dispatch_async
 queue_run: jmp guest_dispatch_main
+extern guest_main_task
+main_task: jmp guest_main_task
 run_once: jmp guest_dispatch_once
 get_global_queue: jmp guest_dispatch_get_global_queue
 hash_create: jmp guest_hash_create
@@ -629,4 +633,20 @@ resume_registers:
     jmp [rdi+56]
 
 section .gcd_tag progbits alloc noexec nowrite align=1
-db 'HEP1', 'SYS2', 'GCD2'
+db 'GHP1', 'HEP1', 'SYS2', 'GCD2'
+
+section .text
+global task_host_right, task_reply_right, task_message
+task_host_right:
+    mov eax,0x100001d
+    syscall
+    ret
+task_reply_right:
+    mov eax,0x100001a
+    syscall
+    ret
+task_message:
+    mov r10,rcx
+    mov eax,0x100001f
+    syscall
+    ret

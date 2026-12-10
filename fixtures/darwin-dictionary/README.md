@@ -20,8 +20,27 @@ Space runs these controls in both the plain and XML Foundation providers:
 | `immutable` | Try to append an object to the returned array. | 127 |
 
 Each refusal must follow its specific client marker. `check` passes again in
-the same boot. Missing, extra or unknown arguments exit 64. Snapshots use the
-provider's existing 32-element owned-array limit (not a limit on macOS).
+the same boot. Missing, extra or unknown arguments exit 64.
+
+## Graphical collection storage
+
+`large.m` is linked twice from the same object. Only `large-graphical.macho`
+imports AppKit. With the negotiated graphical heap, dictionary snapshots above
+32 elements own a guest malloc buffer, and mutable dictionaries grow their
+pair buffers from 16 up to 128 pairs. Final release frees the buffers. Other
+NSArray constructors, static arrays and XML arrays retain their existing layout
+and limits. The console still rejects the 33rd snapshot element or 17th pair.
+
+`check` constructs the 65-entry case; `maximum` tests 128. Each fills the
+legacy allocator pools, fast-enumerates the keys, checks every index in reverse
+against that enumeration, and inserts and looks up every reverse mapping.
+It removes the entries, releases the dictionaries, drains the pool, rechecks
+both snapshots and observes exactly one deallocation per key after their last
+release. A single 32 KiB allocation must then succeed. `cursor` switches from
+`nextObject` to fast enumeration mid-snapshot. `conflict` attempts to mutate
+the dictionary during a snapshot retain; Space must exit 127. `overflow-keys`
+and `overflow-pairs` reject 129 rather than truncating the request. These limits
+are Space policy, not limits on macOS.
 
 The original lookup tests use `+dictionaryWithObjects:forKeys:count:`. With null
 arrays and count zero, `-count` must return zero and a lookup must return nil.

@@ -8,10 +8,11 @@ var mach-last-name: Int = 0x10000
 const MACH-TASK-SLOT = 0
 const MACH-HOST-SLOT = 1
 const MACH-MAIN-THREAD-SLOT = 2
-const MACH-FIRST-REPLY = 3
-const MACH-SLOTS = 7
-var mach-names: [Int] = [0, 0, 0, 0, 0, 0, 0]
-var mach-send-refs: [Int] = [0, 0, 0]
+const MACH-SYSTEM-CLOCK = 3
+const MACH-FIRST-REPLY = 4
+const MACH-SLOTS = 8
+var mach-names: [Int] = [0, 0, 0, 0, 0, 0, 0, 0]
+var mach-send-refs: [Int] = [0, 0, 0, 0]
 
 fn mach-open(domain: Int) -> Bool {
   if domain <= 0 || domain-current != 0 || mach-owner != 0 { return false }

@@ -192,6 +192,22 @@ the unwind reservation. Bit 13 without bit 12 is invalid. The body has no
 import ordinal or selection bit. The sized provider keeps per-instance
 reference counts on a separate launch-private RW/NX page at `0x50172000`;
 legacy providers do not acquire that mapping. No export resolves to it.
+On an AppKit activation, sized libobjc with feature bit 16 can keep instances
+separate from the 4 KiB metadata page. Each selected Foundation and
+CoreFoundation must advertise `INS1` (offsets `0x60c` and `0x984`). This
+maps 16 KiB at `0x60800000`, followed by a page of counts. If libobjc also
+sets bit 18 and every selected Foundation and CoreFoundation advertises
+`INS2` (offsets `0x608` and `0xc76` respectively), the loader maps 48 KiB
+of instances followed by 12 KiB of counts. The counts end at `0x6080f000`
+exclusive, the beginning of GHP1 metadata. All of these pages are private RW/NX.
+
+The loader publishes two u32s in the read-only launch page: the instance base
+at offset 4040, and the exclusive end (first count) at 4032. One u32 count
+corresponds to each 16-byte instance slot. A zero base selects the original
+4 KiB layout. A split base and a zero end denote an older INS1 loader: newer
+providers use `base + 16384`. INS1-only providers never receive the larger
+layout. Each launch starts with cleared storage; neither the first 32 bytes
+of the split arena nor the counts are syscall buffers.
 Bit 14 requires bit 13 and advertises atomic root reference counts, serialized
 runtime registration and stack-local Objective-C lookup on the GCD2 worker.
 `OWR1` at header offset `0xfd0` identifies the private observer operation at
@@ -207,6 +223,15 @@ owned object or nil. An active autorelease pool takes ownership and the call
 returns nil. Without a pool it replaces the context's single outstanding
 return and gives the previous reference back to the provider to release.
 This entry is not a Mach-O export and does not change explicit autorelease.
+
+Each execution context has its own 16 nested frames and 128 inline deferred
+releases. On activations with the negotiated `GHP1` heap, current libobjc
+can queue up to 1,024 per context, subject to available guest malloc space.
+Beyond 128 it allocates linked chunks of 32 entries as needed. Popping drains
+only entries above that frame's mark, newest first; each empty chunk is freed
+before invoking the release that might enqueue another object. The depth,
+token checks and unpooled return slot do not change. The [SDK control](fixtures/darwin-arc-ownership/graphical-pools.m)
+checks nested main and worker drains, reentry, capacity and heap reclamation.
 
 Foundation (23) keeps its primary directory and
 export targets in the page at `0x50002000`. Class and metaclass imports require
@@ -224,11 +249,13 @@ mapped body start and exclusive end as two u32s at launch-page offsets 4064
 and 4068. If libobjc is selected, its feature mask must include bit 2 (`4`)
 to read this range. The body has no separate import ordinal, selection bit or grant.
 `FRC1` at Foundation header offset `0x920` is an optional provider-to-provider
-record, not a loader grant: four reserved bytes then a guest pointer at `0x928`
-to an immutable instance method list for the `NSObject` category. Paired
-libobjc consults it only on root lookup with Foundation selected, using its
-normal method-list bounds and executable IMP checks. Absent the record, or
-on older libobjc, these category methods are not available.
+record, not a loader grant. The u64 guest pointer at `0x928` names an immutable
+instance method list for the `NSObject` category. The u32 at `0x924`, zero in
+original records, optionally names the class-method list by absolute guest VA.
+FRC1-aware libobjc consults the corresponding list only on root class or
+metaclass lookup with Foundation selected, using its normal list bounds and
+executable IMP checks. Instance-only readers ignore the new word. A zero class
+list means no class category methods; an absent record means neither list.
 The primary export table must fit before the pinned NSString class at offset
 `0x1b8`; the header can also store symbol names between them. An optional
 `FEX1`, `FEX2` or `FEX3` tag at `0x3d0` in an `FND3`
@@ -734,11 +761,24 @@ the loader clears the page on return.
 Kind 29's `kCFBooleanTrue` and `kCFBooleanFalse` exports are pointer variables
 in its RX page. Each points to a distinct immortal object on the same page;
 neither allocation nor a writable mapping is required for the constants.
-`numberWithBool:` returns these objects. Each non-Boolean `NSNumber` uses one
-live CF slot (`0x4e554d31`) for an immutable signed int, unsigned long, or
-binary64 value. Objective-C and CF share its reference count. Pool exhaustion
-returns nil; unsupported numeric conversions stop the guest. Neither the
-singleton identities nor the boxed values grant access outside the guest.
+`numberWithBool:` returns these objects. Integral −16 through 127 can use
+immutable provider objects. Other numbers store the exact signed, unsigned or
+binary64 scalar in a CF slot (`0x4e554d31`) or a private NSNumber subclass
+(24 bytes, rounded to 32 by libobjc). The 48 KiB graphical profile prefers
+the instance arena so boxing numbers does not consume slots needed for CFData
+or preference bindings. The 16 KiB profile tries a CF slot first. CF and
+Objective-C use the same root reference count for an arena object.
+Final release destroys the instance; libobjc does not recycle root addresses
+within an activation. If neither storage form is available the factory returns nil.
+
+This fallback requires libobjc's `RRC1` immutable ownership methods, `PRV1`
+deferred returns and Foundation's `NBR1` at header offset `0x4fc`. With that
+combination public factories defer their initial +1, whether slot- or
+arena-backed. Foundation JSON instead consumes kind 29's `NUMBOX01` Create
+entry (marker at body offset `0x88`, function pointer at `0x90`), and balances
+that owner after collection insertion. Older combinations keep the slot-only
+factory behavior; `INS1` and `FBR1` keep their existing meanings. No new
+mapping or grant accompanies a number.
 The `NSURLIsAliasFileKey` and `NSURLIsDirectoryKey` variables and their
 `kCFURL` counterparts also bind in kind 29. Each NS/CF pair shares one slot
 pointing to an immutable 32-byte CF constant string, not to a Boolean. Looking
@@ -853,6 +893,30 @@ their existing offsets. The normal queue-page teardown clears the entire pool.
 Libobjc may read a heap Block's `isa` or a C class name within the acknowledged
 payload, not treat the whole queue page as a message receiver.
 
+`GHP1` at kind 21 offset 4080 requests a third pool. It requires `HEP1`;
+the packager and loader reject other `GHP` versions. The launch must select
+AppKit and libobjc with bit 17 (recognizes Block and class-name storage in this
+pool). If CoreFoundation is selected, `GHP1` at its offset `0x980` confirms
+that its dictionary-pair reader recognizes the payload. Packaging AppKit alone
+does not qualify. This negotiation is independent of instance-arena placement.
+
+After binding and before entry, the loader maps nine zeroed private RW/NX
+frames at `[0x6080f000,0x60818000)`, beyond the instance and counts pages.
+It publishes the payload base `0x60810000` (u32) at path-page offset 4036;
+zero means absent. The first page is allocator metadata, never a syscall
+buffer. Current libSystem uses `[0x6080f000,0x60810000)` for 2,048 little-endian
+16-bit descriptors, one per 16-byte payload unit. At a run's first unit the
+descriptor holds its length in units (1–2,048); interior and free units hold
+zero. First-fit scans skip live runs; free accepts only an aligned live start.
+Earlier libSystem used 128 one-byte descriptors and 256-byte units. No other
+provider consumes this private map, and each activation starts with cleared
+pages, so both layouts use the same `GHP1` negotiation. The existing libSystem lock covers all three
+pools, in original-pool-first order; no run crosses pools. The new maximum
+single run is 32 KiB. Guest syscall buffers in the eight payload pages use
+the launch's frame slots, not a contiguous physical alias. At teardown the
+loader clears the acknowledgment, unmaps the pages and returns their frames.
+No window, input, file or other authority is conferred by this mapping.
+
 The next private RW/NX page (`0x60011000`) belongs to CoreFoundation. Kind 29's
 `_kCFCoreFoundationVersionNumber` uses `0x10000 + offset` for an aligned eight-byte
 initializer wholly inside the header after its export directory. The binder copies
@@ -906,7 +970,9 @@ In the paired guest providers, CoreFoundation exposes the identifier reader
 at `0x1020` after `BNDLID01` and the keyed lookup at `0x1030` after `BNDLKV01`
 (offsets from the CoreFoundation base). Foundation checks each tag before
 calling its reader. An identifier-only provider cannot serve a keyed lookup.
-Both readers open the selected manifest through the guest file namespace.
+The full-dictionary reader has tag `BNDLDI01` at `0x1098` and its entry at
+`0x10a0`. Like the other readers, it opens only the selected manifest through
+the guest file namespace. Its returned dictionary owns its keys and values.
 
 The record contains 1–64 consecutive entries. The ordinary boot-record limit
 of 2 MiB covers all headers, paths and payloads together, with no inter-entry

@@ -376,6 +376,8 @@ section .provider
 %endmacro
 key_object NSCocoaErrorDomain
 json_export: db '_OBJC_CLASS_$_NSJSONSerialization',0
+times 0x4fc-($-$$) db 0
+db 'NBR1'                       ; JSON consumes Create-rule numbers via NUMBOX01
 times 0x500-($-$$) db 0
 foundation_file_keys key_object
 foundation_error_keys key_object
@@ -394,7 +396,9 @@ timer_export: db '_OBJC_CLASS_$_NSTimer',0
 %else
 paths_export: db '_NSSearchPathForDirectoriesInDomains',0
 %endif
-times 0x610-($-$$) db 0
+times 0x608-($-$$) db 0
+db 'INS2'                       ; honors the loader-published instance end
+db 'INS1'                       ; notification senders may use the split instance arena
 center_class: dq center_meta, DARWIN_ROOT_CLASS, 0, 0, center_ro
 %macro key_spelling 1-2
 %ifidn %1, NSFileSize
@@ -470,13 +474,18 @@ foundation_file_keys key_spelling
 foundation_class json, 56, 0, json_class_methods, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
 times 0x920-($-$$) db 0
 db 'FRC1'                        ; Foundation's instance category on NSObject
-dd 0
+dd root_category_class_methods     ; optional pointer in previously reserved word
 dq root_category_methods
 times 0x930-($-$$) db 0
 process_class: dq process_meta, DARWIN_ROOT_CLASS, 0, 0, process_ro
 section .rodata
 align 8, db 0
-extern delay_perform
+extern delay_perform, delay_cancel
+root_category_class_methods: dd 24,1
+    dq .sel,.type,delay_cancel
+.sel: db 'cancelPreviousPerformRequestsWithTarget:selector:object:',0
+.type: db 'v40@0:8@16:24@32',0
+align 8, db 0
 root_category_methods: dd 24,1
     dq .sel,.type,delay_perform
 .sel: db 'performSelector:withObject:afterDelay:',0
@@ -504,8 +513,9 @@ appending_sel: db 'arrayByAddingObject:',0
 align 8, db 0
 array_class_methods: dd 24, 1
     dq from_objects_sel, from_objects_type, array_from_objects
-extern owned_array_batch
-owned_array_methods: dd 24, 3
+extern owned_array_batch, owned_array_at
+owned_array_methods: dd 24, 4
+    dq at_sel, at_type, owned_array_at
     dq retain_sel, object_type, owned_array_retain
     dq release_sel, void_type, owned_array_release
     dq next_batch_sel, next_batch_type, owned_array_batch
@@ -596,7 +606,7 @@ count_name equ count_export + 14
 foundation_class count, 48, count_methods, 0, formatter_class, formatter_meta
 ; These two 40-byte headers replace the formatter's 80-byte method list.
 foundation_class mutable_array, 296, mutable_array_methods, mutable_array_class_methods, array_class, array_meta, 24
-foundation_class mutable_dict, 40, mutable_dict_methods, 0, dict_class, dict_meta, 40
+foundation_class mutable_dict, 48, mutable_dict_methods, 0, dict_class, dict_meta, 40
 foundation_class download, 16, download_methods, download_class_methods
 section .rodata
 align 8, db 0

@@ -392,11 +392,18 @@ enum { foundation_and_objc = (1u << 2) | (1u << 3) };
  * isa only within libobjc's allocated arena, not through arbitrary CF refs. */
 static unsigned long foundation_type(const void *obj)
 {
-    uintptr_t base = 0x50005000, off = (uintptr_t)obj - base;
-    if (off < 32 || off > 4096 - 40 || (off & 15) ||
+    /* XML Foundation still constructs its owned array views in the shared
+     * metadata page. Root allocations alone move to the new arena. */
+    uintptr_t base = 0x50005000;
+    if ((uintptr_t)obj - base >= 4096) base = objc_instance_base();
+    uintptr_t off = (uintptr_t)obj - base;
+    unsigned capacity = objc_instance_bytes(base);
+    if (off < 32 || off > capacity - 40 || (off & 15) ||
         (*(const uint32_t *)0x4ffffff8 & foundation_and_objc) != foundation_and_objc) return 0;
     unsigned used = __atomic_load_n((uint32_t *)(base + 16), __ATOMIC_RELAXED);
-    if (used > 4096 || off + 40 > used) return 0;
+    if (used > capacity || off + 40 > used) return 0;
+    if (base == DARWIN_INSTANCE_BASE &&
+        !__atomic_load_n((uint32_t *)(base + capacity) + off/16, __ATOMIC_ACQUIRE)) return 0;
     const void *isa = *(const void *const *)obj;
     if (!isa) return 0;
     if (isa == FOUNDATION("_OBJC_CLASS_$_NSError")) return error_type();
@@ -424,6 +431,24 @@ const void *foundation_array_at(const void *obj, unsigned long i)
 /* Immutable provider objects, not entries in the process's writable CF pool.
  * Use the ordinary NSNumber layout so all scalar methods see the same value. */
 extern const char number_class[] __attribute__((visibility("hidden")));
+extern __attribute__((visibility("hidden"))) const char arena_number_class[], arena_number_super[];
+_Static_assert(sizeof(struct boxed_number) == 24, "SpaceArenaNumber class layout");
+
+static int arena_instance(const void *obj, size_t size, const void *cls)
+{
+    uintptr_t off = (uintptr_t)obj - DARWIN_INSTANCE_BASE;
+    if (off < 32 || off > objc_instance_bytes(DARWIN_INSTANCE_BASE) - size || (off & 15) ||
+        objc_instance_base() != DARWIN_INSTANCE_BASE) return 0;
+    uint32_t count = __atomic_load_n((uint32_t *)objc_instance_end() + off/16,
+                                     __ATOMIC_ACQUIRE);
+    return count && count < UINT32_MAX - 2 && *(const void *const *)obj == cls;
+}
+
+static int arena_number(const struct boxed_number *n)
+{
+    return arena_instance(n, sizeof *n, arena_number_class);
+}
+
 enum { first_small_integer = -16 };
 #define BOX(n) {number_class, {signed_int, .i=(n)}}
 #define FOUR(n) BOX(n), BOX((n)+1), BOX((n)+2), BOX((n)+3)
@@ -445,7 +470,7 @@ static int is_small_integer(const void *obj)
 
 unsigned long type_non_slot(const void *obj)
 {
-    if (is_small_integer(obj)) return number_tag;
+    if (is_small_integer(obj) || arena_number(obj)) return number_tag;
     unsigned long type = foundation_type(obj);
     return type ? type : immortal_type(obj);
 }
@@ -453,12 +478,12 @@ unsigned long type_non_slot(const void *obj)
 const void *retain_non_slot(const void *obj)
 {
     if (is_small_integer(obj)) return obj;
-    return foundation_type(obj) ? objc_send(obj, "retain") : immortal_type(obj) ? obj : NULL;
+    return arena_number(obj) || foundation_type(obj) ? objc_send(obj, "retain") : immortal_type(obj) ? obj : NULL;
 }
 
 void release_non_slot(const void *obj)
 {
-    if (foundation_type(obj)) objc_send(obj, "release");
+    if (arena_number(obj) || foundation_type(obj)) objc_send(obj, "release");
 }
 
 const void *dictionary_get(const void *dict, const void *key)
@@ -492,6 +517,16 @@ const void *error_domain(const void *obj)
 }
 
 extern __attribute__((visibility("hidden"))) const char value_class[], nonretained_class[];
+extern __attribute__((visibility("hidden"))) const char arena_box_class[], arena_box_super[];
+static int has_deferred_returns(void);
+static void defer_objc_return(const void *owned);
+
+static void *alloc_scalar(const void *super)
+{
+    void *(*alloc)(const void *, const char *) =
+        provider_lookup((const char *)0x50003000, "_objc_msgSendSuper2", sizeof "_objc_msgSendSuper2");
+    return alloc ? alloc(super, "alloc") : NULL;
+}
 
 struct nonretained_box *box_object(const void *cls, const void *cmd, const void *object)
 {
@@ -499,7 +534,13 @@ struct nonretained_box *box_object(const void *cls, const void *cmd, const void 
     if (cls != value_class) literal_unsupported();
     if (!(*(const uint32_t *)0x4ffffff8 & (1 << 3)) || !(*(const uint32_t *)0x50003ffc & 2048)) return NULL;
     struct slot *s = reserve_slot();
-    if (!s) return NULL;
+    if (!s) {
+        if (objc_instance_base() != DARWIN_INSTANCE_BASE || !has_deferred_returns() ||
+            *(const uint32_t *)0x50003e00 != UINT32_C(0x31435252)) return NULL;
+        struct nonretained_box *box = alloc_scalar(arena_box_super);
+        if (box) { box->object = object; defer_objc_return(box); }
+        return box;
+    }
     s->box = (struct nonretained_box){nonretained_class, object};
     publish_slot(s, nonretained_tag);
     return &s->box;
@@ -513,7 +554,7 @@ static struct slot *box_slot(const struct nonretained_box *box)
 
 const void *unbox_object(const struct nonretained_box *box)
 {
-    if (!box_slot(box)) literal_unsupported();
+    if (!box_slot(box) && !arena_instance(box, sizeof *box, arena_box_class)) literal_unsupported();
     return box->object; /* Return the address, never dereference or message it. */
 }
 
@@ -521,7 +562,7 @@ signed char box_equal(const struct nonretained_box *box, const void *cmd, const 
 {
     (void)cmd;
     const void *object = unbox_object(box);
-    return box_slot(other) && object == other->object;
+    return (box_slot(other) || arena_instance(other, sizeof *other, arena_box_class)) && object == other->object;
 }
 
 const void *box_retain(const struct nonretained_box *box)
@@ -545,7 +586,15 @@ const void *number_with_bool(const void *cls, const void *cmd, signed char b)
     return b ? bool_true : bool_false;
 }
 
-static const struct boxed_number *box_number(const void *cls, struct scalar value)
+static int graphical_numbers(void)
+{
+    /* Pre-NBR1 Foundation explicitly releases the factories' initial +1 in JSON. */
+    return objc_instance_base() == DARWIN_INSTANCE_BASE && has_deferred_returns() &&
+        (*(const uint32_t *)0x4ffffff8 & (1u << 2)) && *(const uint32_t *)0x500024fc == UINT32_C(0x3152424e) &&
+        *(const uint32_t *)0x50003e00 == UINT32_C(0x31435252); /* RRC1 */
+}
+
+const struct boxed_number *create_boxed_number(const void *cls, struct scalar value)
 {
     if (cls != number_class) literal_unsupported();
     if (!(*(const uint32_t *)0x4ffffff8 & (1 << 3)) || !(*(const uint32_t *)0x50003ffc & 512)) return NULL;
@@ -553,11 +602,28 @@ static const struct boxed_number *box_number(const void *cls, struct scalar valu
         return &small_integers[value.i - first_small_integer];
     if (value.kind == unsigned_long && value.u <= last_small_integer)
         return &small_integers[(int)value.u - first_small_integer];
-    struct slot *s = reserve_slot();
-    if (!s) return NULL;
+    /* The large ObjC profile has dedicated storage for boxes. Leave CF
+     * slots available for preference bindings and objects with no other home. */
+    int prefer_arena = objc_instance_end() > DARWIN_INSTANCE_BASE + 16384u && graphical_numbers();
+    struct slot *s = prefer_arena ? NULL : reserve_slot();
+    if (!s) {
+        if (!graphical_numbers()) return NULL;
+        /* NSValue and NSNumber refuse public +alloc. Invoke their root allocator
+         * for our concrete, sized subclass only; its isa and count belong to libobjc. */
+        struct boxed_number *n = alloc_scalar(arena_number_super);
+        if (n) { n->value = value; return n; }
+        if (!prefer_arena || !(s=reserve_slot())) return NULL;
+    }
     s->number = (struct boxed_number){number_class, value};
     publish_slot(s, number_tag);
     return &s->number;
+}
+
+static const struct boxed_number *box_number(const void *cls, struct scalar value)
+{
+    const struct boxed_number *n = create_boxed_number(cls, value);
+    if (n && !is_small_integer(n) && graphical_numbers()) defer_objc_return(n);
+    return n;
 }
 
 const struct boxed_number *number_with_int(const void *cls, const void *cmd, int i)
@@ -587,7 +653,7 @@ const struct boxed_number *number_with_double(const void *cls, const void *cmd, 
 
 static const struct scalar *boxed_scalar(const struct boxed_number *n)
 {
-    if (is_small_integer(n)) return &n->value;
+    if (is_small_integer(n) || arena_number(n)) return &n->value;
     const struct slot *s = (const void *)((uintptr_t)n - offsetof(struct slot, number));
     return live_slot(s, number_tag) && n->isa == number_class ? &n->value : NULL;
 }
@@ -1518,7 +1584,7 @@ static int registration_dict_valid(const struct registration_dict *d)
         d->count > registration_limit || *(const uint32_t *)0x50002ffc != UINT32_C(0x33444e46)) return 0;
     if (!d->count) return 1;
     uintptr_t off = (uintptr_t)d->pairs - 0x60010100;
-    size_t span = off < max_data_bytes ? max_data_bytes - off : libsystem_heap2_span(d->pairs);
+    size_t span = off < max_data_bytes ? max_data_bytes - off : libsystem_overflow_span(d->pairs);
     return !((uintptr_t)d->pairs & 15) && d->count <= span / sizeof *d->pairs;
 }
 

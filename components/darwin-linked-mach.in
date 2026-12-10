@@ -19,8 +19,8 @@ fn mach-linked-writable(va: Int, length: Int) -> Bool {
 }
 
 // Combined legacy mach_msg only: COPY_SEND request, MAKE_SEND_ONCE reply,
-// inline MIG data, no timeouts/notification/transfer. The right used for the
-// receive must be the one named by the request. No Space channel is granted.
+// inline requests, no timeouts or notification. Only SYSTEM_CLOCK returns a
+// send descriptor. Receive must use the named reply port. No channel is granted.
 fn mach-linked-rpc(frame: Int, msg: Int) -> Int {
   let va = load64(frame + 8)
   let size = load64(frame + 24)
@@ -36,17 +36,33 @@ fn mach-linked-rpc(frame: Int, msg: Int) -> Int {
   let id = load32(msg + 20)
   let ret = -303 // MIG_BAD_ID
   let bytes = 36
-  let right-type = 0
-  if dest == MACH-HOST-SLOT && id == 202 {
+  let payload = 0
+  if (dest == MACH-HOST-SLOT && id == 202) || (dest == MACH-SYSTEM-CLOCK && id == 1000) {
     ret = -304 // MIG_BAD_ARGUMENTS
-    if size == 24 { ret = 0; bytes = 44 }
+    if size == 24 {
+      ret = 0; bytes = 44; payload = DARWIN-LINKED-PAGE-SIZE
+      if id == 1000 {
+        let t = time-ticks()
+        payload = ((t / 100) & 0xffffffff) | (((t % 100) * 10000000) << 32)
+      }
+    }
+  }
+  if dest == MACH-HOST-SLOT && id == 206 {
+    ret = -304
+    if size == 36 && load64(msg + 24) == MACH-NATIVE-NDR {
+      ret = 4 // unsupported clock
+      if load32(msg + 32) == 0 {
+        ret = 8 // no timer grant
+        if (realm-grants & cap-timer()) != 0 { bytes = 40 }
+      }
+    }
   }
   if dest == MACH-TASK-SLOT && id == 3201 {
     ret = -304
     if size == 36 && load64(msg + 24) == MACH-NATIVE-NDR {
-      right-type = mach-right-type(load32(msg + 32))
+      payload = mach-right-type(load32(msg + 32))
       ret = 15 // KERN_INVALID_NAME
-      if right-type != 0 { ret = 0; bytes = 40 }
+      if payload != 0 { ret = 0; bytes = 40 }
     }
   }
   if load64(frame + 32) < bytes + 8 { return 0x10004004 }
@@ -55,17 +71,24 @@ fn mach-linked-rpc(frame: Int, msg: Int) -> Int {
     ret = -304
     if size == 36 && load64(msg + 24) == MACH-NATIVE-NDR { ret = mach-drop-send(load32(msg + 32)) }
   }
-  store32(msg, 0x1200)
-  store32(msg + 4, bytes)
+  let bits = 0x1200
+  let body = MACH-NATIVE-NDR
+  if id == 206 && bytes == 40 {
+    // Publish the right only after preflight of the complete reply and trailer.
+    let name = mach-self-name(MACH-SYSTEM-CLOCK)
+    if name == 0 { bytes = 36; ret = 6 } else {
+      store64(domain-syscall-args + DOMAIN-TIMER-IRQ, 1)
+      bits = 0x80001200; body = 1 | (name << 32); ret = 0; payload = 0x110000
+    }
+  }
+  store64(msg, bits | (bytes << 32))
   store32(msg + 8, 0)
   store32(msg + 12, reply)
   store32(msg + 20, id + 100)
-  store64(msg + 24, MACH-NATIVE-NDR)
+  store64(msg + 24, body)
   store32(msg + 32, ret)
-  if bytes == 40 { store32(msg + 36, right-type) }
-  if bytes == 44 { store64(msg + 36, DARWIN-LINKED-PAGE-SIZE) }
-  store32(msg + bytes, 0)
-  store32(msg + bytes + 4, 8)
+  store64(msg + 36, payload)
+  store64(msg + bytes, 8 << 32)
   if darwin-bundle-copy(va, msg, bytes + 8, 0) != bytes + 8 { return 0x10004008 }
   return 0
 }

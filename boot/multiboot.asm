@@ -631,8 +631,11 @@ user_syscall_entry:
     or r11d, 2
     mov rcx, [active_fx]
     cmp qword [rcx + 1928 - 48], 0 ; DOMAIN-CONTEXT.started, relative to kernel FX
+    jne .timer
+    cmp qword [rcx + 1936 - 48], 0 ; DOMAIN-TIMER-IRQ: tick, no worker switch
     je .flags
-    or r11d, 0x200                 ; preempt only after the second context exists
+.timer:
+    or r11d, 0x200
 .flags:
     mov [user_iret + 16], r11
     pop r15

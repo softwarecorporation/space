@@ -4,7 +4,7 @@ static void **property_cell(void **self, ptrdiff_t offset) {
     uint32_t count = atomic_load_explicit(root_count(self), memory_order_acquire);
     if (!count || count == DISPOSED) unsupported();
     const ClassRO *ro = class_metadata(*self);
-    if ((ro->flags & 1) || ro->size < sizeof(void *) || ro->size > ARENA + 4096 - (uintptr_t)self) unsupported();
+    if ((ro->flags & 1) || ro->size < sizeof(void *) || ro->size > instance_span(self)) unsupported();
     if (!offset) return self; /* objc4's object_getClass special case */
     if (offset < (ptrdiff_t)sizeof(void *) || offset % sizeof(void *) ||
         (size_t)offset > ro->size || ro->size - (size_t)offset < sizeof(void *)) unsupported();

@@ -885,9 +885,14 @@ by name. Foundation owns the dictionary; CoreFoundation re-exports its class.
 The same [SDK client](../fixtures/darwin-mutable-dictionary/) on macOS 27.2 and
 Space replaces a value via an equal but distinct string key, keeps separate
 dictionaries independent and retains a copied entry after removal from its
-source. The guest supports 16 distinct mutable keys. `allKeys` returns an
-immutable, enumerable snapshot that retains the original keys, including
-after replacement or release of the dictionary. It promises no key order.
+source. Without the negotiated graphical heap, mutable dictionaries admit 16
+distinct keys and dictionary snapshots admit 32 entries. With `GHP1`, both
+limits are 128. `allKeys` and `allValues` retain their elements independently of
+the source dictionary; neither promises a dictionary order. The [collection
+client](../fixtures/darwin-dictionary/large.m) enumerates 65 keys, builds a
+reverse dictionary and checks each snapshot index against its enumeration
+after removing the entries and releasing the source. This exercises the
+collection operations, not Spectacle's integrated launch.
 Lookup 78 resolves `NSMutableURLRequest` at Foundation ordinal 2. Sparkle
 constructs URL requests and sets `User-Agent`. The same [SDK client](../fixtures/darwin-url-request/)
 on macOS 27.2 and in Space reads the URL, cache policy, fractional timeout
@@ -1497,6 +1502,20 @@ existing activation-private queue page. Both pools share the allocator lock;
 freeing a Block returns its storage to its own pool. The guest gains no new
 mapping or grant. With an older loader or provider the primary limit remains.
 
+The [instance storage control](../fixtures/darwin-objc-root/README.md#graphical-instance-storage)
+checks 48 KiB of instances when the loader and all selected readers support
+`INS2`, 16 KiB with `INS1` readers, and the original 4 KiB layout otherwise.
+The private count table immediately follows the split instance storage; it
+does not become a valid syscall buffer.
+
+An AppKit activation can separately negotiate a 32 KiB general malloc pool
+with [`GHP1`](../sci-schema.md). It does not enlarge the Objective-C object
+arena. The [graphical heap client](../fixtures/darwin-objc-root/graphical-heap.c)
+keeps 20 NUL-terminated file buffers live (24,576 file bytes, largest 5,679),
+checks every byte, frees them, and reuses a single 32 KiB run. A subsequent
+launch starts with fresh zeroed frames even if the previous launch left a
+full run dirty. A missing acknowledgment preserves the legacy pool sizes.
+
 For compiler-generated ARC ownership calls, `objc_retainBlock` copies a stack
 Block through the same libSystem runtime. A heap Block's last release disposes
 its captures, including when a strong ivar is cleared or an autorelease pool
@@ -1650,7 +1669,7 @@ client checks values, escaped strings and error reporting on macOS and Space.
 In Space, the default-list fixture also encodes and reads back all 18 default
 shortcuts and both strings in each pair, in memory and after closing and
 reopening a guest scratch file. This does not persist preferences between
-activations. Arrays admit 32 entries; a 33rd is refused. The XML
+activations. JSON array construction admits 32 entries; a 33rd is refused. The XML
 reader retains its separate 16-result limit.
 The signed executable binds `NSJSONSerialization` at lookup 344.
 
@@ -1709,15 +1728,34 @@ finds `Defaults.plist` and sends `initWithContentsOfFile:` to an allocated
 NSDictionary at `0x1000139f3`. The signed app receives the dictionary at
 `0x1000139f6` and returns from `registerDefaults:` at `0x100013a09`,
 including registration of the plist's empty array. It next asks NSWorkspace
-for `frontmostApplication` at `0x1000040a4`; this run exits 127 there before
-drawing the accessibility dialog.
+for `frontmostApplication` at `0x1000040a4`. AppKit can report the current
+activation only while its surface has seat focus. With the separate graphical
+instance arena the signed app constructs its calculator and a non-nil JSContext.
+The exception handler setter at `0x100014696` returns to the app. Its next
+send, at `0x1000146bc`, assigns the calculation registry as a JS global;
+the exception-handler-only provider exits 127 here, before the dialog.
 
-The delayed-selector slice accepts zero delay on the main context and a
-compiled app or framework selector. The guest main FIFO owns a copied block
-and the block holds both the receiver and argument until delivery. It checks
-the callback's current ABI and sends it normally: void, with zero arguments or
-one object. Positive delays, other run-loop modes and cancellation are not
-implemented. No worker request is redirected to main.
+Delayed performs accept a compiled app or framework selector on main. The
+eight-entry guest main queue shares capacity with ordinary dispatch blocks;
+each request independently retains its target and argument. Zero delay needs
+no clock right. For positive finite delays up to INT32_MAX seconds, libSystem
+acquires an activation-local SYSTEM_CLOCK right through the grant-checked host
+RPC. It adds one 10 ms tick for sampling uncertainty and rounds up the delay.
+At drain, it runs the first ready job in insertion order, skipping future jobs
+and polling the guest clock only when necessary. AppKit enters this drain only
+after both launch notifications. No host clock, alarm or worker redirection is used.
+
+The NSObject class cancellation method removes all pending requests with the
+same target and selector spelling, and an identical or `isEqual:` argument
+(nil matches only nil). A miss does nothing. A snapshot pins the candidate
+blocks across equality calls, so a reentrant submission is not an earlier
+request. Delivery removes the job before sending its current IMP: void, with
+zero arguments or one object. The copied block releases both objects on final
+disposal. The original FRC1 instance-method pointer remains in place; the
+optional class-method pointer occupies its old zero word. Without the new
+libSystem queue entry, zero delay still uses dispatch_async, while positive
+delay and cancellation are unsupported. Other run-loop modes, scheduled NSTimer,
+updates and networking are not part of this slice.
 
 `isEqualToString:` compares the UTF-16 length and code units of the two
 strings. Distinct Foundation and CF representations can compare equal, and
@@ -1733,8 +1771,15 @@ Foundation selects the manifest by the receiver's executable path, independently
 of its signing identity. CoreFoundation reads it through guest file descriptors.
 The [signed-release dialog check](../fixtures/darwin-dialog/README.md#testing-the-signed-release)
 uses an image verified and packaged on macOS. Selecting Sparkle's manifest,
-Spectacle's asset catalog, defaults and scripts alongside its main nib still
-reproduces the allocation failure above; missing resources do not explain it.
+Spectacle's asset catalog, defaults and scripts alongside its main nib does
+not fix allocation failures on the smaller profiles. On the 48 KiB
+graphical profile with cancellable main-queue selectors, Spectacle 1.2 build
+672 opens its own accessibility dialog. The QEMU release check matched its
+labels and artwork. Dragging off Quit and releasing left the dialog open;
+clicking Quit exited with status 0 and cleared its surface. The kernel fits
+the stock Inauguration boot layout (writable data at `0x200000`), without a
+relocated compiler or ARM Mach services. This verifies the dialog, not
+global shortcuts, window management, software updates or AppKit apps in general.
 For `bundleIdentifier`, the reader accepts at most 4096 bytes of the startup
 reader's flat ASCII XML dictionary profile and one nonempty `CFBundleIdentifier`
 string of up to 255 ASCII letters, digits, hyphens or periods. Missing, malformed
@@ -2125,11 +2170,15 @@ entry returns, even though `darwinrun` reuses the underlying domain.
   not the main thread's name. The last drop retires the name; another call on
   main acquires a fresh name. No thread-control operations are exposed.
 * `mach_reply_port` allocates up to four distinct receive rights. Legacy
-  `mach_msg_trap` supports combined inline send/receive only. A host page-size
+  `mach_msg_trap` supports bounded combined send/receive. A host page-size
   request (MIG 202) reports the linked mapper's page size. Task RPC 3201 queries
   the right type in that task's namespace; 3206 drops a send reference. The
   final drop invalidates that name. These requests require a live
   receive right and check guest mappings before writing an SDK-format reply.
+* Host RPC 206 for `SYSTEM_CLOCK` returns one send descriptor when the realm
+  grants timer access. Clock RPC 1000 returns Space PIT uptime in seconds and
+  nanoseconds, with 10 ms resolution. These are read-only rights; no calendar,
+  alarm, control or generic port-transfer service is exposed.
 * These rights give no access to host control, other tasks, the fixture's echo
   channel, or a service registry. No general message queue, transfer of port
   rights, bootstrap port, worker thread port or per-thread MIG cache is implemented.

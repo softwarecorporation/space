@@ -23,28 +23,30 @@ extern size_t image_bytes(const void *ptr);
 #define HEAD ((_Atomic(Record *) *)0x6000fd30UL)
 #define ARENA 0x50005000UL
 
-static void *objc_arena_alloc(unsigned bytes) {
+static void *arena_alloc(uintptr_t base, unsigned capacity, unsigned bytes) {
     unsigned char *lock = darwin_gcd2_acquire(DARWIN_ARENA_LOCK);
-    uint32_t *cursor = (uint32_t *)(ARENA + 16);
+    uint32_t *cursor = (uint32_t *)(base + 16);
     unsigned used = *cursor, end = cursor[1];
     if (!used) used = 32;
-    if (!end) end = 4096;
-    if (used < 32 || used > end || end > 4096 || ((used | end) & 15)) unsupported();
+    if (!end) end = capacity;
+    if (used < 32 || used > end || end > capacity || ((used | end) & 15)) unsupported();
     void *result = NULL;
     if (bytes <= end - used) {
         __atomic_store_n(cursor, (used + bytes + 15) & ~15u, __ATOMIC_RELAXED);
-        result = (void *)(ARENA + used);
+        result = (void *)(base + used);
     }
     darwin_gcd2_release(lock);
     return result;
 }
+
+static void *objc_arena_alloc(unsigned bytes) { return arena_alloc(ARENA, 4096, bytes); }
 
 static size_t readable(const void *ptr) {
     uintptr_t p = (uintptr_t)ptr;
     if (p >= ARENA + 32 && p < ARENA + 4096) return ARENA + 4096 - p;
     /* Caller-owned attributes can be in the launch stack or libSystem heap. */
     if (p >= 0x60000000 && p < 0x60011000) return 0x60011000 - p;
-    size_t overflow = libsystem_heap2_span(ptr);
+    size_t overflow = libsystem_overflow_span(ptr);
     if (overflow) return overflow;
     /* The optional worker stack exists when this call is executing on it.
      * Do not treat the adjacent queue page as caller-provided storage. */
@@ -460,7 +462,7 @@ Class *guest_lookup_class(const char *name) {
     size_t len = length(name, readable(name));
     if (len >= 256) unsupported();
     char local[256];
-    if (arena_address(name) || ((uintptr_t)name >= 0x60010000 && (uintptr_t)name < 0x60011000) || libsystem_heap2_span(name)) {
+    if (arena_address(name) || ((uintptr_t)name >= 0x60010000 && (uintptr_t)name < 0x60011000) || libsystem_overflow_span(name)) {
         copy(local, name, len + 1);
         name = local;
     }
@@ -637,17 +639,28 @@ _Static_assert(sizeof(RootCount) == 4, "one u32 per aligned arena address");
 #define DESTROYING (UINT32_MAX - 1)
 #define DISPOSED UINT32_MAX
 
+static size_t instance_span(const void *p) {
+    uintptr_t base = objc_instance_base(), off = (uintptr_t)p - base;
+    unsigned size = objc_instance_bytes(base);
+    return off >= 32 && off < size ? size - off : 0;
+}
+
+static RootCount *instance_counts(uintptr_t base) {
+    return base == ARENA ? ROOT_COUNTS : (RootCount *)objc_instance_end();
+}
+
 static RootCount *root_count(void *self) {
-    uintptr_t off = (uintptr_t)self - ARENA;
-    if (off < 32 || off >= 4096 || off % 16) unsupported();
-    return &ROOT_COUNTS[off / 16];
+    uintptr_t base = objc_instance_base(), off = (uintptr_t)self - base;
+    if (off < 32 || off >= objc_instance_bytes(base) || off % 16) unsupported();
+    return instance_counts(base) + off / 16;
 }
 
 void *root_alloc(void *cls) {
     if (arena_address(cls) || pair_bss_bytes(cls)) require_registered(cls);
     const ClassRO *ro = class_metadata(cls);
     if ((ro->flags & 1) || ro->size < sizeof(void *) || ro->size < ro->start) unsupported();
-    void **self = objc_arena_alloc(ro->size);
+    uintptr_t base = objc_instance_base();
+    void **self = arena_alloc(base, objc_instance_bytes(base), ro->size);
     if (!self) return NULL;
     RootCount *count = root_count(self);
     if (atomic_load_explicit(count, memory_order_relaxed)) unsupported();
@@ -712,9 +725,9 @@ void *guest_indexed_ivars(void *self) {
         require_registered(isa);
         bytes = ((size_t)ro->size + 7) & ~(size_t)7;
         if (ro->size < sizeof(void *) || ro->start > ro->size) unsupported();
-        if (arena_address(self)) {
+        if (instance_span(self) || arena_address(self)) {
             uint32_t count = atomic_load_explicit(root_count(self), memory_order_acquire);
-            if (!count || count >= DISPOSING || bytes > ARENA + 4096 - (uintptr_t)self) unsupported();
+            if (!count || count >= DISPOSING || bytes > instance_span(self)) unsupported();
         } else if (construction_span(self) < bytes) unsupported();
     }
     return (char *)self + bytes;
@@ -726,7 +739,7 @@ void *guest_construct_instance(Class *cls, Class **storage) {
     const ClassRO *ro = class_metadata(cls);
     if ((ro->flags & 1) || ro->size < sizeof(*storage) || ro->start > ro->size ||
         (uintptr_t)storage % sizeof(*storage)) unsupported();
-    if (arena_address(storage)) {
+    if (instance_span(storage) || arena_address(storage)) {
         /* arclite can supply an already allocated instance. Do not construct
          * over metadata or a framework object sharing the same arena. */
         uint32_t count = atomic_load_explicit(root_count(storage), memory_order_acquire);
@@ -845,10 +858,13 @@ void store_strong(void **location, void *value) {
 
 /* The first 1 KiB of the count page holds the 256 arena counts. The rest
  * belongs to this activation too; main and the GCD2 worker never share a stack. */
-enum { POOL_DEPTH = 16, POOL_OBJECTS = 128 };
+enum { POOL_DEPTH = 16, POOL_OBJECTS = 128, CHUNK_OBJECTS = 32, GRAPHICAL_POOL_LIMIT = 1024 };
+typedef struct PoolChunk { struct PoolChunk *previous; void *objects[CHUNK_OBJECTS]; } PoolChunk;
 typedef struct {
-    uint32_t generation, depth, used;
+    uint32_t generation;
+    uint16_t depth, used;
     struct { uint32_t token, start; } frames[POOL_DEPTH];
+    PoolChunk *spill;
     void *objects[POOL_OBJECTS];
     void *unpooled_return;
 } Pools;
@@ -933,9 +949,11 @@ static Pools *context_pools(void) {
     return &POOLS[i];
 }
 
+static unsigned pool_limit(void) { return libsystem_has_ghp() ? GRAPHICAL_POOL_LIMIT : POOL_OBJECTS; }
+
 void *pool_push(void) {
     Pools *p = context_pools();
-    if (p->depth >= POOL_DEPTH || p->used > POOL_OBJECTS || p->generation >= UINT32_MAX / 2) unsupported();
+    if (p->depth >= POOL_DEPTH || p->used > pool_limit() || p->generation >= UINT32_MAX / 2) unsupported();
     uint32_t token = (++p->generation << 1) | (p != POOLS);
     p->frames[p->depth].token = token;
     p->frames[p->depth++].start = p->used;
@@ -943,8 +961,23 @@ void *pool_push(void) {
 }
 
 static void pool_add(Pools *p, void *object) {
-    if (!p->depth || p->depth > POOL_DEPTH || p->used >= POOL_OBJECTS) unsupported();
-    p->objects[p->used++] = object;
+    if (!p->depth || p->depth > POOL_DEPTH) unsupported();
+    unsigned i = p->used;
+    if (i < POOL_OBJECTS) p->objects[i] = object;
+    else {
+        if (i >= pool_limit()) unsupported();
+        unsigned slot = (i - POOL_OBJECTS) % CHUNK_OBJECTS;
+        if (!slot) {
+            void *(*allocate)(size_t) = libsystem_lookup("_malloc", sizeof "_malloc");
+            if (!allocate || !libsystem_lookup("_free", sizeof "_free")) unsupported();
+            PoolChunk *chunk = allocate(sizeof *chunk);
+            if (!chunk) unsupported();
+            chunk->previous = p->spill;
+            p->spill = chunk;
+        }
+        p->spill->objects[slot] = object;
+    }
+    ++p->used;
 }
 
 void *root_autorelease(void **self) {
@@ -980,11 +1013,23 @@ void pool_pop(void *token) {
     if (!token || !depth || depth > POOL_DEPTH || p->frames[depth - 1].token != (uintptr_t)token) unsupported();
     unsigned start = p->frames[depth - 1].start;
     p->frames[depth - 1].token = 0; /* a release callback cannot recursively pop this frame */
+    unsigned limit = pool_limit();
     for (unsigned drained = 0; ; ++drained) {
-        if (p->depth != depth || p->used < start || p->used > POOL_OBJECTS) unsupported();
+        if (p->depth != depth || p->used < start || p->used > limit) unsupported();
         if (p->used == start) break;
-        if (drained >= POOL_OBJECTS) unsupported();
-        void *object = p->objects[--p->used];
+        if (drained >= limit) unsupported();
+        unsigned i = --p->used;
+        void *object;
+        if (i < POOL_OBJECTS) object = p->objects[i];
+        else {
+            unsigned slot = (i - POOL_OBJECTS) % CHUNK_OBJECTS;
+            PoolChunk *chunk = p->spill;
+            object = chunk->objects[slot];
+            if (!slot) {
+                p->spill = chunk->previous; /* a release IMP may enqueue another object */
+                ((void (*)(void *))libsystem_lookup("_free", sizeof "_free"))(chunk);
+            }
+        }
         arc_release(object);
     }
     --p->depth;
@@ -1015,7 +1060,7 @@ static IvarAccess object_ivar(void *self, const Ivar *v) {
     uint32_t count = atomic_load_explicit(root_count(self), memory_order_acquire);
     if (!count || count >= DISPOSING) unsupported();
     Class *cls = object_class(self);
-    size_t limit = ARENA + 4096 - (uintptr_t)self;
+    size_t limit = instance_span(self);
     for (unsigned depth = 0; cls; cls = superclass(cls)) {
         if (++depth > 64) unsupported();
         require_registered(cls);

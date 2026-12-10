@@ -29,6 +29,14 @@ data, confirms the endpoint integers remain available and checks that −17,
 unsigned 128 and a double still fail to box until a slot is released. That
 capacity is a Space implementation limit, not an SDK guarantee.
 
+`pressure.macho pressure` imports AppKit to select the large graphical arena.
+With one CF slot free, boxing a number leaves that slot available to CFData.
+With every slot occupied, the client boxes 80 distinct wide signed values,
+plus unsigned and fractional dictionary values. After draining the factory
+pool it reads the surviving owners via CF and Objective-C and round-trips the
+JSON numbers. `pressure.macho legacy` expects nil at slot exhaustion with the
+previous Foundation or CoreFoundation in the same graphical launch.
+
 ## macOS and Space results
 
 * `check`: the included Mach-O printed `NSNumber: PASS` and exited **0** on

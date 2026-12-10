@@ -258,12 +258,19 @@ Domains are separate page-table trees. Two regimes exist today:
   values across those contexts without granting accessibility access.
   Both contexts share the activation's page table, grants and teardown. IRQ0
   can switch between guest contexts; it never runs a Block in the kernel.
+  A linked guest with a system-clock send right can receive PIT ticks without
+  starting a worker. The protected return frame enables IRQ0; the existing
+  timer gate resumes the same context when there is no runnable peer. The
+  next activation starts with this flag clear.
   The shell can run one packaged
   [macOS console utility](docs/personalities.md#running-a-linked-macos-console-executable)
   and clients of individual Apple framework APIs, including `NSApplication`'s
   singleton and delegate, and the AXValue wrappers for points, sizes and rectangles.
   Retaining a guest value is local memory management, not an accessibility grant.
   The loader supplies activation-private object memory and a bounded RW/NX heap.
+  For Darwin's split Objective-C instance arena the loader selects a size
+  understood by every selected reader and publishes its bounds read-only.
+  [INS2](sci-schema.md) changes private storage capacity, not process authority.
   LibSystem's default C locale is shared read-only, non-executable guest data;
   SDK character predicates read it directly without a kernel call.
   CoreFoundation reads compiler-emitted string literals in guest memory and owns
@@ -321,8 +328,11 @@ Domains are separate page-table trees. Two regimes exist today:
   Darwin `getpid` identifies a linked guest launch, not its reused memory
   domain or the shell task. It does not create a scheduler task or grant
   access to other launches.
-  libSystem, not the kernel, allocates small buffers and manages copied C Blocks;
-  linking does not supply an AppKit or UIKit window lifecycle or display authority.
+  libSystem, not the kernel, allocates buffers and manages copied C Blocks.
+  The linked personality can loan a negotiated AppKit activation nine zeroed
+  RW/NX pages: one for allocator metadata and eight for general malloc payload.
+  It unmaps and returns the frames on exit. Linking does not supply an AppKit
+  or UIKit window lifecycle or display authority.
 - **Cross-ISA execution** is optional, not a new native kernel interface. The
   [static ARMv6 path](docs/personalities.md#crossing-a-cpu-boundary-without-a-guest-os)
   interprets checked A32 instruction bytes and returns a trap or fault to the

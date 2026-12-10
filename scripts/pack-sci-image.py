@@ -422,6 +422,9 @@ for spec in args.specs:
             heap = blob[4084:4088]
             if heap.startswith(b'HEP') and (heap != b'HEP1' or not marked or not wide_system):
                 raise SystemExit(f"invalid libSystem heap ABI: {source}")
+            graphical_heap = blob[4080:4084]
+            if graphical_heap.startswith(b'GHP') and (graphical_heap != b'GHP1' or heap != b'HEP1'):
+                raise SystemExit(f"invalid libSystem graphical heap ABI: {source}")
             if (marked and (len(blob) < 12288 or len(queues) != 1 or queues[0] >= 4092)
                     or not marked and (queues or wide_system)):
                 raise SystemExit(f"invalid libSystem worker ABI: {source}")

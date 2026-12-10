@@ -49,11 +49,12 @@ static void weak_require_cell(void **location) {
     if (p % sizeof(void *)) unsupported();
     if (p >= 0x60000000 && p < 0x6000fc00) return; /* below argc/argv and private main slots */
     if (p >= 0x61000000 && p < 0x61010000 && ((uintptr_t)__builtin_frame_address(0) >> 16) == 0x6100) return;
-    if (arena_address(location)) {
-        for (unsigned i = (p - ARENA)/16; i >= 2; --i) {
-            uint32_t n = atomic_load_explicit(ROOT_COUNTS + i, memory_order_acquire);
+    if (instance_span(location)) {
+        uintptr_t base = objc_instance_base();
+        for (unsigned i = (p - base)/16; i >= 2; --i) {
+            uintptr_t owner = base + 16*i, off = p - owner;
+            uint32_t n = atomic_load_explicit(instance_counts(base) + i, memory_order_acquire);
             if (!n) continue;
-            uintptr_t owner = ARENA + 16*i, off = p - owner;
             if (n != DISPOSED && off >= sizeof(void *) &&
                 off + sizeof(void *) <= class_metadata(*(void **)owner)->size) return;
             break;

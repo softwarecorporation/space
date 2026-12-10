@@ -183,6 +183,9 @@ static const void *json_number(const char *p, size_t n)
 {
     const void *cls = CF(OBJC_CLASS_$_NSNumber);
     if (!cls) return NULL;
+    const void *(*create)(const void *, struct scalar) = NULL;
+    if (*(const uint32_t *)0x500d0ff8 >= 8192 && *(const uint64_t *)0x500d1088 == UINT64_C(0x3130584f424d554e))
+        create = *(const void *(**)(const void *, struct scalar))0x500d1090;
     int neg = *p == '-'; p += neg; n -= neg;
     uint64_t u = 0;
     size_t i = 0;
@@ -192,8 +195,10 @@ static const void *json_number(const char *p, size_t n)
         u = u*10 + digit; ++i;
     }
     if (i == n) {
-        if (!neg) return (void *)foundation_send(cls, "numberWithUnsignedLong:", u);
-        if (u && u <= 2147483648UL) return (void *)foundation_send(cls, "numberWithInt:", (int)-(int64_t)u);
+        if (!neg) return create ? create(cls, (struct scalar){unsigned_long, .u=u}) :
+            (void *)foundation_send(cls, "numberWithUnsignedLong:", u);
+        if (u && u <= 2147483648UL) return create ? create(cls, (struct scalar){signed_int, .i=(int)-(int64_t)u}) :
+            (void *)foundation_send(cls, "numberWithInt:", (int)-(int64_t)u);
     }
     size_t end = 0, dot = n, first = n;
     for (; end < n && p[end] != 'e' && p[end] != 'E'; ++end) {
@@ -217,7 +222,8 @@ static const void *json_number(const char *p, size_t n)
     }
     if (lo == UINT64_C(0x7ff0000000000000)) return NULL;
     union { uint64_t bits; double d; } result = {.bits=lo | ((uint64_t)neg<<63)};
-    return (void *)foundation_send(cls, "numberWithDouble:", result.d);
+    return create ? create(cls, (struct scalar){binary64, .d=result.d}) :
+        (void *)foundation_send(cls, "numberWithDouble:", result.d);
 }
 
 static const void *json_constant(const char *name, size_t length)
@@ -403,7 +409,7 @@ static int json_encode(struct json_writer *w, const void *obj, unsigned depth)
         if (obj == w->null) return output_bytes(out,"null",4);
         if (obj == w->yes) return output_bytes(out,"true",4);
         if (obj == w->no) return output_bytes(out,"false",5);
-        if (cls && cls == w->number) return output_number(out,obj);
+        if (w->number && (cls == w->number || w->superclass(cls) == w->number)) return output_number(out,obj);
         return json_is_string(w,cls) && output_string(out,obj);
     }
     if (depth == JSON_MAX_DEPTH) return 0;

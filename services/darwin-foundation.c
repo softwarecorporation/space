@@ -334,14 +334,15 @@ _Static_assert(sizeof(struct charset) == 16 && offsetof(struct set_data, excepti
 
 #include "darwin-alphanumeric-packed.h"
 
-static unsigned range_delta(const uint8_t **p)
+static unsigned range_delta(unsigned *p)
 {
-    unsigned value = 0, shift = 0, byte;
+    unsigned value = 0, shift = 0, digit;
     do {
-        byte = *(*p)++;
-        value |= (byte & 127) << shift;
-        shift += 7;
-    } while (byte & 128);
+        unsigned i = (*p)++;
+        digit = alphanumeric_delta[i/2] >> (4*(i%2));
+        value |= (digit & 7) << shift;
+        shift += 3;
+    } while (digit & 8);
     return value;
 }
 
@@ -354,8 +355,7 @@ static int alphanumeric(uint32_t c)
         else lo = m + 1;
     }
     if (!lo) return 0;
-    const uint8_t *p = alphanumeric_delta + alphanumeric_offset[lo-1];
-    const uint8_t *end = alphanumeric_delta + alphanumeric_offset[lo];
+    unsigned p = alphanumeric_offset[lo-1], end = alphanumeric_offset[lo];
     uint32_t start = alphanumeric_start[lo-1];
     for (;;) {
         uint32_t last = start + range_delta(&p);
@@ -835,23 +835,59 @@ struct delay_block {
 static void deliver(const struct delay_block *b)
 {
     send_action(b->target, b->action, b->argument);
+}
+
+static void copy_delay(struct delay_block *b, const struct delay_block *source)
+{
+    (void)source;
+    checked_retain(b->target);
+    checked_retain(b->argument);
+}
+
+static void dispose_delay(const struct delay_block *b)
+{
     foundation_release(b->argument);
     foundation_release(b->target);
+}
+
+static int key_has_equality(const void *);
+static int matches_delay(const struct delay_block *b, const struct delay_block *query)
+{
+    if (b->target != query->target) return 0;
+    const char *a=b->action, *q=query->action;
+    while (*a && *a == *q) { ++a; ++q; }
+    if (*a != *q) return 0;
+    return b->argument == query->argument || (b->argument && query->argument &&
+        key_has_equality(b->argument) && (signed char)foundation_send(b->argument,"isEqual:",query->argument));
+}
+
+static void perform_request(const void *target, const char *action, const void *argument, double delay, int cancel)
+{
+    if (!(*(const uint32_t *)0x4ffffff8 & 1) || !libsystem_has_worker_page() ||
+        libsystem_context() != 0 || !compiled_selector(action, 0)) foundation_unsupported();
+    static const size_t descriptor[] __attribute__((section(".rodata.delay_descriptor"))) =
+        {0, sizeof(struct delay_block), (size_t)copy_delay, (size_t)dispose_delay};
+    struct delay_block block = {.isa=descriptor_api("__NSConcreteStackBlock",sizeof "__NSConcreteStackBlock"),
+        .flags=1u<<25,.invoke=deliver,.descriptor=descriptor,.target=target,.argument=argument,.action=action};
+    typedef int (*match)(const struct delay_block *, const struct delay_block *);
+    void (*task)(const struct delay_block *, double, match) = libsystem_lookup("_space_main_task_v1",sizeof "_space_main_task_v1");
+    if (task) { task(&block,delay,cancel ? matches_delay : NULL); return; }
+    if (cancel || delay != 0) foundation_unsupported();
+    const void *queue=descriptor_api("__dispatch_main_q",sizeof "__dispatch_main_q");
+    void (*submit)(const void *, const struct delay_block *)=descriptor_api("_dispatch_async",sizeof "_dispatch_async");
+    submit(queue,&block);
 }
 
 void delay_perform(const void *target, const char *cmd, const char *action, const void *argument, double delay)
 {
     (void)cmd;
-    if (delay != 0 || !(*(const uint32_t *)0x4ffffff8 & 1) || !libsystem_has_worker_page() ||
-        libsystem_context() != 0 || !compiled_selector(action, 0)) foundation_unsupported();
-    static const size_t descriptor[] = {0, sizeof(struct delay_block)};
-    struct delay_block block = {.isa=descriptor_api("__NSConcreteStackBlock",sizeof "__NSConcreteStackBlock"),
-        .invoke=deliver,.descriptor=descriptor,.target=target,.argument=argument,.action=action};
-    const void *queue=descriptor_api("__dispatch_main_q",sizeof "__dispatch_main_q");
-    void (*submit)(const void *, const struct delay_block *)=descriptor_api("_dispatch_async",sizeof "_dispatch_async");
-    checked_retain(target);
-    checked_retain(argument);
-    submit(queue,&block); /* The one queued copy owns both +1s until delivery. */
+    perform_request(target,action,argument,delay,0);
+}
+
+void delay_cancel(const void *cls, const char *cmd, const void *target, const char *action, const void *argument)
+{
+    (void)cls; (void)cmd;
+    perform_request(target,action,argument,0,1);
 }
 
 void timer_fire(struct selector_timer *t, const void *cmd)
@@ -926,19 +962,31 @@ static int extra_drop_last(size_t *count)
     return !old;
 }
 
-/* Inline slots keep indexed access, snapshots and fast enumeration on one ABI.
- * Bound each array's element storage to 256 bytes in the 4 KiB object arena. */
-enum { array_capacity = 32 };
+/* Only immutable dictionary snapshots may spill. Their final count selects
+ * the representation; XML and all legacy arrays keep their inline ABI. */
+enum { array_capacity = 32, graphical_collection_limit = 128 };
 struct owned_array {
     const void *isa;
     size_t count;
-    const void *objects[array_capacity];
+    union { const void *objects[array_capacity]; const void **spill; };
     size_t extra_refs;
 };
 _Static_assert(sizeof(struct owned_array) == 280 && offsetof(struct owned_array, objects) == 16,
                "owned slots and inherited NSArray accessors");
 struct mutable_array { struct owned_array slots; size_t busy, mutations; };
 _Static_assert(sizeof(struct mutable_array) == 296, "NSMutableArray allocation");
+
+static const void **owned_slots(struct owned_array *a)
+{
+    return a->count > array_capacity ? a->spill : a->objects;
+}
+
+const void *owned_array_at(struct owned_array *a, const void *sel, size_t index)
+{
+    (void)sel;
+    if (index >= a->count) foundation_unsupported();
+    return owned_slots(a)[index];
+}
 
 /* Nested readers may call guest code. A conflicting writer must never wait
  * on a reader that might be its own caller. */
@@ -1098,10 +1146,10 @@ void owned_array_release(struct owned_array *a, const void *sel)
     (void)sel;
     if (a->isa != mutable_array_class && a->isa != owned_array_class) foundation_unsupported();
     if (!extra_drop_last(&a->extra_refs)) return;
-    if (a->count > array_capacity) foundation_unsupported();
-    /* Final release relinquishes elements, not bump-allocated arena storage. */
+    const void **slots = owned_slots(a);
     a->isa = NULL;
-    while (a->count) foundation_release(a->objects[--a->count]);
+    while (a->count) foundation_release(slots[--a->count]);
+    if (slots != a->objects) guest_free(slots);
 }
 
 struct owned_array *array_copy(struct owned_array *a, const void *sel, const void *zone)
@@ -1142,7 +1190,7 @@ const void *array_next(struct array_enumerator *e, const void *sel)
 {
     (void)sel;
     size_t first;
-    return enumerator_claim(e, 1, &first) ? e->array->objects[first] : NULL;
+    return enumerator_claim(e, 1, &first) ? owned_slots(e->array)[first] : NULL;
 }
 
 struct fast_enumeration_state {
@@ -1159,7 +1207,7 @@ size_t owned_array_batch(struct owned_array *a, const void *sel, struct fast_enu
     if (!state || state->state >= a->count) return 0;
     size_t n = a->count - state->state;
     if (n > capacity) n = capacity;
-    state->items = a->objects + state->state;
+    state->items = owned_slots(a) + state->state;
     state->mutations = a->isa == mutable_array_class ? &((struct mutable_array *)a)->mutations : &a->count;
     state->state += n;
     return n;
@@ -1172,7 +1220,8 @@ size_t array_next_batch(struct array_enumerator *e, const void *sel, struct fast
     size_t first, count = enumerator_claim(e, capacity, &first);
     if (!count) return 0;
     if (!state || !objects) foundation_unsupported();
-    for (size_t i = 0; i < count; ++i) objects[i] = e->array->objects[first + i];
+    const void **slots = owned_slots(e->array);
+    for (size_t i = 0; i < count; ++i) objects[i] = slots[first + i];
     state->state = first + count;
     state->items = objects;
     state->mutations = &e->array->count; /* Immutable for the cursor's lifetime. */
@@ -1317,6 +1366,14 @@ struct dictionary { const void *isa; size_t count; struct pair *pairs; size_t ex
 _Static_assert(sizeof(struct dictionary) == 40 && offsetof(struct dictionary, count) == 8,
                "dictionary allocation and inherited count accessor");
 enum { mutable_dict_capacity = 16 };
+struct mutable_dictionary { struct dictionary base; size_t capacity; };
+_Static_assert(sizeof(struct mutable_dictionary) == 48, "NSMutableDictionary allocation");
+
+static void check_collection_limit(size_t count, size_t legacy_limit)
+{
+    if (count > legacy_limit && (count > graphical_collection_limit || !libsystem_has_ghp()))
+        foundation_unsupported();
+}
 
 static void pair_release(struct pair p)
 {
@@ -1331,7 +1388,7 @@ static void dictionary_enter(struct dictionary *d, int writing)
 {
     if (!d || (d->isa != dict_class && d->isa != mutable_dict_class)) foundation_unsupported();
     collection_enter(&d->busy, writing);
-    if ((d->count && !d->pairs) || (d->isa == mutable_dict_class && d->count > mutable_dict_capacity))
+    if ((d->count && !d->pairs) || (d->isa == mutable_dict_class && d->count > ((struct mutable_dictionary *)d)->capacity))
         foundation_unsupported();
 }
 
@@ -1340,14 +1397,21 @@ static void dictionary_leave(struct dictionary *d, int writing)
     collection_leave(&d->busy, writing);
 }
 
-static const void *foundation_borrow(const void *owned);
-
 static const void *dictionary_snapshot(struct dictionary *d, int values)
 {
     dictionary_enter(d, 0);
-    if (d->count > array_capacity) foundation_unsupported();
+    check_collection_limit(d->count, array_capacity);
     struct owned_array *a = foundation_alloc(owned_array_class);
-    if (a) for (size_t i = 0; i < d->count; ++i) array_store(a, values ? d->pairs[i].value : d->pairs[i].key);
+    if (a) {
+        a->count = d->count;
+        if (a->count > array_capacity && !(a->spill = guest_malloc(a->count * sizeof *a->spill)))
+            foundation_unsupported();
+        const void **slots = owned_slots(a);
+        for (size_t i = 0; i < a->count; ++i) {
+            slots[i] = values ? d->pairs[i].value : d->pairs[i].key;
+            checked_retain(slots[i]);
+        }
+    }
     dictionary_leave(d, 0); /* Retains may call back; defer the return outside the guard. */
     return foundation_borrow(a);
 }
@@ -1420,8 +1484,17 @@ static void dictionary_put(struct dictionary *d, const void *object, const void 
     size_t i = dictionary_find(d, key, equal_bytes);
     if (i == d->count) {
         if (d->isa == mutable_dict_class) {
-            if (i >= mutable_dict_capacity) foundation_unsupported();
-            if (!d->pairs && !(d->pairs = dictionary_storage(mutable_dict_capacity))) foundation_unsupported();
+            struct mutable_dictionary *m = (void *)d;
+            if (i == m->capacity) {
+                size_t next = i ? 2 * i : mutable_dict_capacity;
+                check_collection_limit(next, mutable_dict_capacity);
+                struct pair *pairs = dictionary_storage(next);
+                if (!pairs) foundation_unsupported();
+                for (size_t j = 0; j < i; ++j) pairs[j] = d->pairs[j];
+                guest_free(d->pairs);
+                d->pairs = pairs;
+                m->capacity = next;
+            }
         }
         key = (void *)foundation_send(key, "copyWithZone:", NULL);
         if (!key) foundation_unsupported();
@@ -1441,8 +1514,8 @@ struct dictionary *dictionary_init(struct dictionary *dict, const void *sel, con
     (void)sel;
     if (!dict) return NULL;
     dictionary_enter(dict, 1);
-    if (dict->pairs || dict->count || (count && (!objects || !keys)) ||
-        (dict->isa == mutable_dict_class && count > mutable_dict_capacity)) foundation_unsupported();
+    if (dict->pairs || dict->count || (count && (!objects || !keys))) foundation_unsupported();
+    if (dict->isa == mutable_dict_class) check_collection_limit(count, mutable_dict_capacity);
     if (count && dict->isa == dict_class && !(dict->pairs = dictionary_storage(count))) {
         dict->isa = NULL;
         return NULL;
@@ -1674,7 +1747,8 @@ struct dictionary *dictionary_init_from(struct dictionary *d, const void *sel, s
     (void)sel;
     dictionary_enter(d, 1);
     dictionary_enter(source, 0);
-    if (d->pairs || (d->isa == mutable_dict_class && source->count > mutable_dict_capacity)) foundation_unsupported();
+    if (d->pairs) foundation_unsupported();
+    if (d->isa == mutable_dict_class) check_collection_limit(source->count, mutable_dict_capacity);
     if (source->count && d->isa == dict_class && !(d->pairs = dictionary_storage(source->count))) {
         dictionary_leave(source, 0);
         dictionary_leave(d, 1);
@@ -1889,6 +1963,7 @@ void request_set_field(struct request *r, const void *sel, const void *value, co
     size_t i = dictionary_find(r->headers, key, equal_ascii_ci);
     if (i < r->headers->count) key = r->headers->pairs[i].key; /* keep the original spelling */
     if (value) {
+        if (i == r->headers->count && i == mutable_dict_capacity) foundation_unsupported();
         const void *copy = (const void *)foundation_send(value, "copyWithZone:", NULL);
         mutable_dict_set(r->headers, sel, copy, key);
         foundation_release(copy);
@@ -1978,8 +2053,7 @@ static struct center *center_initialize(struct center *c, int permanent)
     if (!candidate) return __atomic_load_n(&c->state, __ATOMIC_ACQUIRE) && permanent ? c : NULL;
     candidate->permanent = permanent;
     if (!__atomic_compare_exchange_n(&c->state, &state, candidate, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-        void (*deallocate)(void *) = descriptor_api("_free", sizeof "_free");
-        deallocate(candidate);
+        guest_free(candidate);
         if (!permanent) foundation_unsupported();
     }
     return c;
@@ -2034,8 +2108,7 @@ static void observation_drop(struct observation *r)
     if (r->weak) observer_runtime()(OBS_FORGET, r->weak);
     foundation_release(r->name);
     if (r->owns_retired_observer) foundation_release(r->observer);
-    void (*deallocate)(void *) = descriptor_api("_free", sizeof "_free");
-    deallocate(r);
+    guest_free(r);
 }
 
 static void observation_snapshot(struct center_state *s, struct observation **snapshot)
@@ -2103,8 +2176,9 @@ static int pin_notification_object(const void *object)
     if (counted != (receiver_types(object, "release") != NULL)) foundation_unsupported();
     if (counted) {
         checked_retain(object);
-    } else if ((uintptr_t)object - 0x50005000 >= 4096) {
-        foundation_unsupported(); /* only legacy launch-arena objects need no release */
+    } else if ((uintptr_t)object - 0x50005000 >= 4096 &&
+               ((uintptr_t)object < DARWIN_INSTANCE_BASE || (uintptr_t)object >= objc_instance_end())) {
+        foundation_unsupported(); /* object_getClass in receiver_types already validated the published range */
     }
     return counted;
 }

@@ -279,11 +279,13 @@ invalid:
     return 0;
 }
 
-/* The cleared private page above the stack has a 256-byte allocation map,
- * then 240 aligned units. A run's first byte holds its length. A scan skips
- * live runs, so adjacent free ranges coalesce without a second list. */
-enum { units = 240, stride = 16 };
+/* Each descriptor at a live run's start counts 16-byte units. Descriptors
+ * inside a run and in free space are zero. Only GHP1 needs wide counts. */
+enum { units = 240, stride = 16, graphical_units = DARWIN_GHP_BYTES / stride };
 #define primary ((unsigned char *)0x60010000ul)
+#define primary_payload ((uintptr_t)(primary + 256))
+#define graphical_runs ((uint16_t *)(DARWIN_GHP_PAYLOAD - 4096))
+_Static_assert(graphical_units * sizeof(*graphical_runs) == 4096, "GHP1 private descriptor page");
 
 /* The last sixteen bytes of the allocation map are not run descriptors. */
 #define allocator_lock (primary + units)
@@ -296,16 +298,28 @@ static void unlock(unsigned char *l) { __atomic_clear(l, __ATOMIC_RELEASE); }
 
 static void *nomem(void) { *errno_slot() = 12; return NULL; }
 
-static void *take_run(unsigned char *run, unsigned capacity, unsigned need)
+static unsigned run_length(uintptr_t payload, unsigned i)
+{
+    return payload == DARWIN_GHP_PAYLOAD ? graphical_runs[i] : ((unsigned char *)(payload - 256))[i];
+}
+
+static void set_run_length(uintptr_t payload, unsigned i, unsigned length)
+{
+    if (payload == DARWIN_GHP_PAYLOAD) graphical_runs[i] = length;
+    else ((unsigned char *)(payload - 256))[i] = length;
+}
+
+static void *take_run(uintptr_t payload, unsigned capacity, unsigned need)
 {
     unsigned available = 0;
     for (unsigned i = 0; i < capacity;) {
-        if (run[i]) { i += run[i]; available = 0; }
+        unsigned length = run_length(payload, i);
+        if (length) { i += length; available = 0; }
         else {
             i++;
             if (++available == need) {
-                run[i - need] = need;
-                return run + 256 + (i - need) * stride;
+                set_run_length(payload, i - need, need);
+                return (void *)(payload + (i - need) * stride);
             }
         }
     }
@@ -314,12 +328,15 @@ static void *take_run(unsigned char *run, unsigned capacity, unsigned need)
 
 void *guest_malloc(size_t n)
 {
-    if (n > units * stride) return nomem();
-    unsigned need = n ? (unsigned)(n + stride - 1) / stride : 1;
+    if (n > DARWIN_GHP_BYTES) return nomem();
+    if (!n) n = 1;
+    unsigned need = (n + stride - 1) / stride;
     lock(allocator_lock);
-    void *p = take_run(primary, units, need);
+    void *p = need <= units ? take_run(primary_payload, units, need) : NULL;
     if (!p && n <= DARWIN_HEAP2_BYTES && libsystem_has_heap2())
-        p = take_run((unsigned char *)(DARWIN_HEAP2_PAYLOAD - 256), DARWIN_HEAP2_BYTES / stride, need);
+        p = take_run(DARWIN_HEAP2_PAYLOAD, DARWIN_HEAP2_BYTES / stride, need);
+    if (!p && libsystem_has_ghp())
+        p = take_run(DARWIN_GHP_PAYLOAD, graphical_units, need);
     unlock(allocator_lock);
     return p ? p : nomem();
 }
@@ -327,16 +344,16 @@ void *guest_malloc(size_t n)
 void guest_free(void *p)
 {
     if (!p) return;
-    unsigned char *run = primary;
-    uintptr_t off = (uintptr_t)p - (uintptr_t)(primary + 256);
-    if (off >= units * stride) {
-        if (!libsystem_heap2_span(p)) fatal();
-        run = (unsigned char *)(DARWIN_HEAP2_PAYLOAD - 256);
-        off = (uintptr_t)p - DARWIN_HEAP2_PAYLOAD;
+    uintptr_t payload = primary_payload;
+    if ((uintptr_t)p - payload >= units * stride) {
+        if (libsystem_heap2_span(p)) payload = DARWIN_HEAP2_PAYLOAD;
+        else if (libsystem_ghp_span(p)) payload = DARWIN_GHP_PAYLOAD;
+        else fatal();
     }
+    uintptr_t off = (uintptr_t)p - payload;
     lock(allocator_lock);
-    if (off % stride || !run[off / stride]) fatal();
-    run[off / stride] = 0;
+    if (off % stride || !run_length(payload, off / stride)) fatal();
+    set_run_length(payload, off / stride, 0);
     unlock(allocator_lock);
 }
 
@@ -990,6 +1007,8 @@ struct queues {
     int worker_errno; /* errno_slot in the ABI veneer */
     unsigned char lock, worker_requested, main_running;
     struct fifo main, worker;
+    uint64_t deadline[queue_slots]; /* main only: 0 dispatch, 1 ready cancellable, >1 PIT deadline */
+    unsigned clock, reply;
 };
 #define queues ((struct queues *)0x61010000ul)
 _Static_assert(sizeof(*queues) <= 0x100, "GCD2 queues overlap the object arena lock");
@@ -1018,7 +1037,27 @@ static __attribute__((noreturn)) void worker_entry(void)
     for (;;) if (!run_one(&queues->worker)) worker_park();
 }
 
-void guest_dispatch_async(const void *queue, struct block *b)
+/* One host reference, reply port and SYSTEM_CLOCK right per activation, acquired
+ * lazily by main. The kernel checks the realm timer grant on host RPC 206. */
+extern unsigned task_host_right(void), task_reply_right(void);
+extern int task_message(unsigned *, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned);
+
+static uint64_t clock_ticks(void)
+{
+    if (!queues->clock) {
+        queues->reply = task_reply_right();
+        unsigned m[13] = {0x1513,0,task_host_right(),queues->reply,0,206,0,1,0};
+        if (!queues->reply || !m[2] || task_message(m,3,36,sizeof m,queues->reply,0,0) ||
+            m[0]!=0x80001200 || m[1]!=40 || m[5]!=306 || m[6]!=1 || !m[7] || m[9]!=0x110000) fatal();
+        queues->clock = m[7];
+    }
+    unsigned m[13] = {0x1513,0,queues->clock,queues->reply,0,1000};
+    if (task_message(m,3,24,sizeof m,queues->reply,0,0) || m[0]!=0x1200 || m[1]!=44 ||
+        m[5]!=1100 || m[8] || m[10]>=1000000000) fatal();
+    return (uint64_t)m[9]*100 + m[10]/10000000;
+}
+
+static void enqueue(const void *queue, struct block *b, uint64_t deadline)
 {
     int worker = queue == global_queue;
     if ((!worker && queue != main_queue) || !b) fatal();
@@ -1026,11 +1065,66 @@ void guest_dispatch_async(const void *queue, struct block *b)
     struct fifo *q = worker ? &queues->worker : &queues->main;
     lock(&queues->lock);
     if (!owned || q->count >= queue_slots) fatal();
-    q->items[(q->head + q->count) % queue_slots] = owned;
+    unsigned i = (q->head + q->count) % queue_slots;
+    q->items[i] = owned;
+    if (!worker) queues->deadline[i] = deadline;
     ++q->count;
     if (worker) __atomic_store_n(&queues->worker_requested, 1, __ATOMIC_RELAXED);
     unlock(&queues->lock);
     if (worker) worker_wake(worker_entry);
+}
+
+void guest_dispatch_async(const void *queue, struct block *b) { enqueue(queue,b,0); }
+
+/* Main uses a compact FIFO (head always zero). A future job may be skipped,
+ * never rotated behind newer ready jobs. Caller owns the removed reference. */
+static struct block *remove_main(unsigned i)
+{
+    struct fifo *q = &queues->main;
+    struct block *b = q->items[i];
+    for (--q->count; i < q->count; ++i) {
+        q->items[i] = q->items[i+1];
+        queues->deadline[i] = queues->deadline[i+1];
+    }
+    return b;
+}
+
+typedef int (*match_fn)(const struct block *, const struct block *);
+void guest_main_task(struct block *b, double delay, match_fn match)
+{
+    if (current_context() || !b || b->isa != stack_block_class) fatal();
+    if (!match) {
+        if (!(delay >= 0 && delay <= INT32_MAX)) fatal();
+        uint64_t due = 1;
+        if (delay > 0) {
+            double ticks = delay * 100;
+            uint64_t whole = (uint64_t)ticks;
+            /* The sampled tick is rounded down. Add its uncertainty before
+             * rounding the requested interval up, never delivering early. */
+            due = clock_ticks() + 1 + whole + (ticks > (double)whole);
+        }
+        enqueue(main_queue,b,due);
+        return;
+    }
+    struct fifo *q = &queues->main;
+    struct block *prior[queue_slots];
+    unsigned n = 0;
+    lock(&queues->lock);
+    for (unsigned i = 0; i < q->count; ++i)
+        if (queues->deadline[i] && q->items[i]->invoke == b->invoke)
+            prior[n++] = block_copy(q->items[i]); /* pin already-owned heap blocks */
+    unlock(&queues->lock);
+    for (unsigned j = 0; j < n; ++j) {
+        if (match(prior[j], b)) {
+            struct block *removed = NULL;
+            lock(&queues->lock);
+            for (unsigned i = 0; i < q->count; ++i)
+                if (q->items[i] == prior[j]) { removed = remove_main(i); break; }
+            unlock(&queues->lock);
+            block_release(removed);
+        }
+        block_release(prior[j]);
+    }
 }
 
 void guest_dispatch_once(long *predicate, struct block *b)
@@ -1054,9 +1148,23 @@ void guest_dispatch_main(void)
     if (current_context() || queues->main_running) fatal();
     queues->main_running = 1;
     for (;;) {
-        if (run_one(&queues->main)) continue;
+        uint64_t now = 0;
+        struct block *b = NULL;
+        lock(&queues->lock);
+        unsigned pending = queues->main.count;
+        for (unsigned i = 0; i < pending; ++i) {
+            if (queues->deadline[i] > 1 && !now) {
+                /* Only main removes. A worker may append while we sample. */
+                unlock(&queues->lock);
+                now = clock_ticks();
+                lock(&queues->lock);
+            }
+            if (queues->deadline[i] <= 1 || queues->deadline[i] <= now) { b = remove_main(i); break; }
+        }
+        unlock(&queues->lock);
+        if (b) { b->invoke(b); block_release(b); continue; }
         /* A main-only guest has no other producer; retain its failure mode. */
-        if (!__atomic_load_n(&queues->worker_requested, __ATOMIC_RELAXED)) fatal();
+        if (!pending && !__atomic_load_n(&queues->worker_requested, __ATOMIC_RELAXED)) fatal();
         __builtin_ia32_pause();
     }
 }

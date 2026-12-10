@@ -171,10 +171,10 @@ def vectors(sections, pcs, slot, stub, provider):
     yield 'svc', vector([Region(0x4000, svc, RX)], 0x4000, 0, 0, 0, 8), 'ARM exception\ndarwin: process exit 1'
 
 
-def boot(image, commands, log_path):
+def boot(image, commands, log_path, *, qemu_args=()):
     prompt = b'space> '
     with subprocess.Popen(['qemu-system-x86_64', '-cpu', 'Nehalem', '-kernel', image, '-m', '512M',
-                           '-display', 'none', '-monitor', 'none', '-serial', 'stdio', '-no-reboot'],
+                           '-display', 'none', '-monitor', 'none', '-serial', 'stdio', '-no-reboot', *qemu_args],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           bufsize=0) as vm, selectors.DefaultSelector() as sel, log_path.open('wb') as log:
         sel.register(vm.stdout, selectors.EVENT_READ)

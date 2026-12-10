@@ -609,7 +609,9 @@ copied_data:
     mov rdx,rcx
     jmp new_data                ; inherited factories preserve the receiver class
 
-times 0x988-($-$$) db 0
+times 0x980-($-$$) db 0
+db 'GHP1'                       ; dictionary pairs may live in the graphical heap
+db 'INS1'                       ; recognizes Foundation objects in the split instance arena
 db 'TIS1'                       ; EVT5 Carbon constant string, source and NSData
 db 'LSL1'                       ; CF owns list slots and the immutable empty snapshot
 dq empty_array
@@ -727,7 +729,8 @@ since_ref_type: db 'd16@0:8',0
 since_date_type: db 'd24@0:8@16',0
 at_ref_type: db '@24@0:8d16',0
 section .provider
-times 0xc7a-($-$$) db 0
+times 0xc76-($-$$) db 0
+db 'INS2'                       ; honors the loader-published instance end
 date_type:
     mov eax,CF_DATE_TYPE_ID
     ret
@@ -818,7 +821,9 @@ dq plist_dictionary_init
 extern bundle_paths_copy
 db 'BNDLRS01'
 dq bundle_paths_copy
-times 0x98-($-$$) db 0
+extern create_boxed_number
+db 'NUMBOX01'
+dq create_boxed_number           ; JSON owns its decoded children until collection insertion
 extern bundle_dictionary_copy
 db 'BNDLDI01'
 dq bundle_dictionary_copy
@@ -907,6 +912,26 @@ nonretained_factory_sel: db 'valueWithNonretainedObject:',0
 equal_sel: db 'isEqual:',0
 equal_value_sel: db 'isEqualToValue:',0
 hash_sel: db 'hash',0
+align 8, db 0
+global arena_box_class, arena_box_super
+arena_box_super: dq arena_box_class, value_meta
+arena_box_class: dq arena_box_meta, nonretained_class, 0, 0, arena_box_ro
+arena_box_meta: dq DARWIN_ROOT_META, nonretained_meta, 0, 0, arena_box_meta_ro
+arena_box_ro: dd 0, 16, 16, 0
+    dq 0,arena_box_name,DARWIN_IMMUTABLE_METHODS,0,0,0,0
+arena_box_meta_ro: dd 1, 40, 40, 0
+    dq 0,arena_box_name,0,0,0,0,0
+arena_box_name: db 'SpaceArenaNonretainedValue',0
+align 8, db 0
+global arena_number_class, arena_number_super
+arena_number_super: dq arena_number_class, value_meta
+arena_number_class: dq arena_number_meta, number_class, 0, 0, arena_number_ro
+arena_number_meta: dq DARWIN_ROOT_META, number_meta, 0, 0, arena_number_meta_ro
+arena_number_ro: dd 0, 8, 24, 0
+    dq 0,arena_number_name,DARWIN_IMMUTABLE_METHODS,0,0,0,0
+arena_number_meta_ro: dd 1, 40, 40, 0
+    dq 0,arena_number_name,0,0,0,0,0
+arena_number_name: db 'SpaceArenaNumber',0
 align 8, db 0
 number_ro: dd 0, 8, 8, 0
     dq 0, number_name, number_methods, 0, 0, 0, 0

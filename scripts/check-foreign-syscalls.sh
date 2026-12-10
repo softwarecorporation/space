@@ -124,6 +124,8 @@ run_fixture linux linux-unix-stream-elf localstream 'local-stream: exit 42' stre
 
 source "$SCRIPT_DIR/darwin-providers.sh"
 build_darwin_providers "$BUILD_DIR"
+python3 "$SPACE_DIR/fixtures/darwin-objc-root/check-graphical.py" \
+  "$KERNEL_BIN" "$BUILD_DIR" "$BUILD_DIR/objc-graphical-arena"
 
 # This is an SDK-linked BSD utility, not an assembly syscall fixture. Its
 # optimized paper-tape loop uses SSE4.1, hence the explicit guest CPU.
@@ -646,7 +648,7 @@ blocks="$SPACE_DIR/fixtures/darwin-blocks/blocks.macho"
 linked_cpu=Nehalem,+rdrand run_linked heap-pressure "$blocks" 'darwinrun blocks pressure\ndarwinrun blocks pressure\n' "$libsystem"
 grep '^darwin: process exit' "$SERIAL_LOG" | cmp - <(printf 'darwin: process exit %s\n' 0 0)
 cp "$BUILD_DIR/libsystem.bin" "$BUILD_DIR/no-hep.bin"
-dd if=/dev/zero of="$BUILD_DIR/no-hep.bin" bs=1 seek=4084 count=4 conv=notrunc status=none
+dd if=/dev/zero of="$BUILD_DIR/no-hep.bin" bs=1 seek=4080 count=8 conv=notrunc status=none
 linked_cpu=Nehalem,+rdrand run_linked heap-legacy "$blocks" 'darwinrun blocks legacy\n' "21:$BUILD_DIR/no-hep.bin"
 grep -qxF 'darwin: process exit 0' "$SERIAL_LOG"
 printf HEP2 | dd of="$BUILD_DIR/no-hep.bin" bs=1 seek=4084 conv=notrunc status=none
@@ -2184,8 +2186,31 @@ check_dictionary() {
   echo "PASS: $label key snapshots, pool ownership, guarded mutation and neighboring selector refusal"
 }
 check_dictionary dictionary "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+
+check_large_dictionary() {
+  local label=$1
+  shift
+  local fixture="$SPACE_DIR/fixtures/darwin-dictionary" pass='large snapshots: enumeration, indexed order, reverse lookup and last release PASS'
+  run_linked "$label" "$fixture/large-graphical.macho" \
+    'darwinrun large check\ndarwinrun large maximum\ndarwinrun large cursor\ndarwinrun large conflict\ndarwinrun large overflow-keys\ndarwinrun large overflow-pairs\n' \
+    "$@" "27:$BUILD_DIR/appkit.bin"
+  sed -n '/^space> darwinrun large check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun large check' "$pass" 'darwin: process exit 0' \
+    'space> darwinrun large maximum' "$pass" 'darwin: process exit 0' \
+    'space> darwinrun large cursor' 'large snapshot: mixed cursor PASS' 'darwin: process exit 0' \
+    'space> darwinrun large conflict' 'mutation during large snapshot' 'darwin: process exit 127' \
+    'space> darwinrun large overflow-keys' 'requesting out-of-profile snapshot' 'darwin: process exit 127' \
+    'space> darwinrun large overflow-pairs' 'adding out-of-profile pair' 'darwin: process exit 127' 'space> halt')
+}
+check_large_dictionary large-dictionary "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+run_linked legacy-collections "$SPACE_DIR/fixtures/darwin-dictionary/large-console.macho" \
+  'darwinrun large legacy-keys\ndarwinrun large legacy-pairs\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "27:$BUILD_DIR/appkit.bin"
+sed -n '/^space> darwinrun large legacy-keys$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun large legacy-keys' 'requesting out-of-profile snapshot' 'darwin: process exit 127' \
+  'space> darwinrun large legacy-pairs' 'adding out-of-profile pair' 'darwin: process exit 127' 'space> halt')
 if [[ -n ${EXPAT_DIR:-} ]]; then
   check_dictionary dictionary-xml "${xml_records[@]}" "$xml_parser"
+  check_large_dictionary large-dictionary-xml "${xml_records[@]}" "$xml_parser"
 fi
 
 # The older mutable fixture's historically named 'unsupported' mode sends allKeys without a pool.
@@ -2267,6 +2292,11 @@ run_linked cf-number-long "$SPACE_DIR/fixtures/darwin-number/cf-long.macho" \
 sed -n '/^space> darwinrun number check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'space> darwinrun number check' 'CFNumber long: exact and fractional PASS' 'darwin: process exit 0' \
   'space> darwinrun number controls' 'CFNumber long: overflow and refusal PASS' 'darwin: process exit 0' 'space> halt')
+
+run_linked number-pressure "$SPACE_DIR/fixtures/darwin-number/pressure.macho" \
+  'darwinrun number pressure\ndarwinrun number pressure\n' "${foundation[@]}" "27:$BUILD_DIR/appkit.bin" "29:$BUILD_DIR/corefoundation.bin"
+number_pressure=('space> darwinrun number pressure' '80 signed boxes, unsigned and double dictionary, JSON and final CF slot: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun number pressure$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${number_pressure[@]}" "${number_pressure[@]}" 'space> halt')
 
 run_linked file-url "$SPACE_DIR/fixtures/darwin-file-url/client.macho" \
   'darwinrun file-url check\ndarwinrun file-url relative\ndarwinrun file-url check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"

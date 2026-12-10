@@ -10,3 +10,9 @@ clang-19 "${cflags[@]}" -fno-objc-arc -c "$here/ownership.m" -o "$out/ownership.
 ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
     "$out/ownership.o" "$out/producer.o" -lobjc -lSystem -o "$out/ownership.macho"
 cmp "$here/ownership.macho" "$out/ownership.macho"
+
+clang-19 "${cflags[@]}" -fno-objc-arc -fno-objc-convert-messages-to-runtime-calls \
+    -c "$here/graphical-pools.m" -o "$out/graphical-pools.o"
+ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
+    "$out/graphical-pools.o" -lobjc -needed_framework AppKit -lSystem -o "$out/graphical-pools.macho"
+cmp "$here/graphical-pools.macho" "$out/graphical-pools.macho"

@@ -132,6 +132,10 @@ static const void *menu_text(const unsigned char *bytes,struct nib_plan_text t)
     extern __attribute__((visibility("hidden"))) const char empty_text[];
     if (!t.len) return empty_text;
     char buf[256];
+    if (objc_instance_end() > DARWIN_INSTANCE_BASE + 16384u) {
+        const void *string=provider_lookup((const char *)0x50002000,"_OBJC_CLASS_$_NSString",sizeof "_OBJC_CLASS_$_NSString");
+        return appkit_send(projected_string(string,launch_text(bytes,t,buf)),"retain");
+    }
     const void *(*create)(const void *,const char *,uint32_t)=CF(CFStringCreateWithCString);
     const void *s=create ? create(NULL,launch_text(bytes,t,buf),0x0600) : NULL;
     if (!s) appkit_unsupported();

@@ -100,10 +100,28 @@ python3 fixtures/darwin-dialog/check-modal.py "$SIGNED_KERNEL_IMAGE" "$out/relea
     "$SPECTACLE_APP/Contents/Resources/Assets.car"
 ```
 
-Prepare the image on macOS with `scripts/pack-sci-image.py --verify-developer-id`,
-the original `20:Spectacle.app` bundle and the Darwin provider records. Select
-`--framework-info`, `--bundle-resource Assets.car` and the defaults and other
-bundle files needed at startup. Keep the release files outside the repository.
+Prepare the image on macOS so the packager can verify the original app and
+its bundled Sparkle framework with `codesign`. Use the kernel built with
+upstream Inauguration and the full Darwin provider set from
+`scripts/darwin-providers.sh`, including JavaScriptCore, XML, zlib, bzip2,
+Security, CommonCrypto and unwind. With those `kind:path` records in the Bash
+array `darwin_providers`, select the release's startup files as follows:
+
+```bash
+resources="$SPECTACLE_APP/Contents/Resources"
+selection=(--framework-info)
+for file in Assets.car Defaults.plist dsa_public.pem Base.lproj/SpectaclePreferencesWindow.nib; do
+    selection+=(--bundle-resource "$file")
+done
+for file in "$resources/Window Position Calculations/"*.js; do
+    selection+=(--bundle-resource "${file#"$resources/"}")
+done
+python3 scripts/pack-sci-image.py "$kernel" "$SIGNED_KERNEL_IMAGE" \
+    --verify-developer-id "${selection[@]}" "20:$SPECTACLE_APP" "${darwin_providers[@]}"
+```
+
+The packager includes the main nib and app Info.plist itself. Keep the release
+files outside the repository.
 The test pins the executable, nested Sparkle binary and catalog to build 672
 and requires the packager's verified-framework flag. It launches `darwinrun
 --modal Spectacle`; the probe cannot stand in for the executable. Passing

@@ -150,6 +150,8 @@ LIB_MASK equ LIB_BASE-8       ; loader's read-only bitmap of present RX pages
 BODY_BEGIN equ LIB_BASE-32    ; loader-published RX metadata range, empty on older images
 BODY_END equ LIB_BASE-28
 OBJECTS_BASE equ LIB_BASE+4096*5 ; slot five is private RW/NX, never in LIB_MASK
+INSTANCE_BASE equ 0x60800000
+INSTANCE_END equ LIB_BASE-64    ; INS2 exclusive end and first count
 
 objc_alloc:
     lea rsi,[rel root_alloc_name] ; respect the receiver's +alloc override
@@ -316,16 +318,25 @@ own_method:
     ; An additional static root method, shared by reflection and super sends.
     ; Keep the existing root class and public header layout unchanged.
     cmp r12,DARWIN_ROOT_CLASS
-    jne .base
+    jne .maybe_meta
     lea r13,[rel root_auto_method]
     call match_method
     test r11,r11
     jnz .found
+    jmp .category
+.maybe_meta:
+    cmp r12,DARWIN_ROOT_META
+    jne .base
+.category:
     test byte [abs 0x4ffffff8],4    ; Foundation selected in this activation
     jz .base
     cmp dword [abs 0x50002920],'FRC1'
     jne .base
     mov rax,[abs 0x50002928]       ; immutable Foundation NSObject category
+    cmp r12,DARWIN_ROOT_META
+    jne .lookup
+    mov eax,[abs 0x50002924]       ; optional class list (zero in original FRC1)
+.lookup:
     call method_list_lookup        ; normal method_t bounds and executable IMP checks
     test r11,r11
     jnz .found
@@ -732,8 +743,15 @@ ownership_isa:
     jb .heap
     lea rcx,[rax-0x61010300]       ; HEP1 payload only, never queue metadata
     cmp rcx,2048
-    jae .receiver
+    jae .graphical
     cmp dword [abs 0x4fffffcc],0x61010300
+    jne .receiver
+    jmp .heap
+.graphical:
+    lea rcx,[rax-0x60810000]
+    cmp rcx,32768
+    jae .receiver
+    cmp dword [abs 0x4fffffc4],0x60810000
     jne .receiver
 .heap:
     test al,7
@@ -754,6 +772,29 @@ receiver_span:
     jnz unsupported
     call stack_span             ; includes the compiler's stack-local objc_super
     jnz .done
+    cmp rax,INSTANCE_BASE
+    jb .legacy
+    mov r11d,[abs INSTANCE_END]
+    test r11d,r11d
+    jnz .have_end
+    mov r11d,INSTANCE_BASE+16384 ; INS1 loader (base without an end)
+.have_end:
+    cmp rax,r11
+    jae .legacy
+    cmp dword [abs LIB_BASE-56],INSTANCE_BASE
+    jne unsupported
+    lea rcx,[rax-INSTANCE_BASE]
+    test cl,15
+    jnz unsupported
+    cmp ecx,32
+    jb unsupported
+    shr ecx,4
+    cmp dword [r11+rcx*4],0
+    je unsupported
+    mov ecx,r11d
+    sub rcx,rax
+    ret
+.legacy:
     cmp rax,OBJECTS_BASE
     jb image_span
     cmp rax,OBJECTS_BASE+4096
@@ -1211,7 +1252,7 @@ times 0xff0-($-$$) db 0
 times 4088-($-$$) db 0
 extern provider_image_size
 dd provider_image_size
-dd 4095 | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15) ; bit 15: ACX1 class discovery
+dd 4095 | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15) | (1 << 16) | (1 << 17) | (1 << 18) ; ACX1, INS1, GHP1, INS2
 
 section .text
 global effective_imp

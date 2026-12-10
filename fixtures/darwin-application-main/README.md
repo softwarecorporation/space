@@ -24,9 +24,20 @@ competing main dispatch block, and a second zero-delay selector. The target
 and argument outlive their autorelease pool, then deallocate after the first
 callback. The dispatch block verifies both deallocations. Only the final
 selector exits successfully, after both launch notifications and the competing
-block. `darwinrun alias positive` must exit 127 rather than submit a timed
-callback. `darwinrun alias scalar` must print `scalar queued` and then exit
+block. `darwinrun alias positive` returns 16 after accepting an independent
+request; it does not enter the drain. Without a timer grant it exits 127.
+`darwinrun alias scalar` must print `scalar queued` and then exit
 127 rather than call an IMP expecting a double with an object argument.
+
+`bash fixtures/darwin-application-main/check-delayed.sh "$SDK" "$KERNEL_BIN" "$PROVIDERS" "$OUT"`
+builds a second SDK client and boots both probes. The second measures 50 ms
+and 150 ms callbacks against separate Mach SYSTEM_CLOCK reads; the later job
+is submitted first. An hour-long request precedes ordinary ready work and is
+canceled from a zero-delay callback. The client cancels multiple requests using
+an equal but distinct argument, tests misses and checks both object lifetimes.
+Supply a pre-change provider directory as argument 5 for mixed profiles. A sixth
+argument tests a kernel built with just `cap-timer()` removed from `realm-grants`
+in `run-supervisor`: it must refuse positive delay but still deliver zero delay.
 
 The optional third argument to `rebuild.sh` selects an archive variant; all
 use the same executable:

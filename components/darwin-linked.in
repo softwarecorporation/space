@@ -14,6 +14,10 @@ const DARWIN-APP-SPAN = 0x2000000
 const DARWIN-LIB-VA = 0x50000000
 const DARWIN-RUNE-VA = 0x50121000
 const DARWIN-OBJC-COUNTS-VA = 0x50172000 // after all 15 reserved libobjc RX body pages
+const DARWIN-INSTANCE-VA = 0x60800000 // outside the XML heap, before the worker stack
+const DARWIN-MALLOC-VA = 0x60810000 // page before payload holds allocator metadata
+const DARWIN-MALLOC-BYTES = 32768
+var darwin-malloc-pages: Int = 0 // supervisor frame slots; empty between launches
 const DARWIN-PATH-VA = 0x4ffff000 // read-only page immediately before libSystem
 const DARWIN-COREGRAPHICS = 1
 const DARWIN-FOUNDATION = 2
@@ -523,6 +527,7 @@ fn darwin-load-provider(idx: Int) -> Int {
     else if queues != 0 || extended { return 0 }
     let heap = load32(page + 4084)
     if (heap & 0xffffff) == 0x504548 && (!extended || heap != 0x31504548) { return 0 } // HEP1 requires SYS2/GCD2
+    if memcmp(page + 4080, "GHP", 3) == 0 && memcmp(page + 4080, "GHP1HEP1", 8) != 0 { return 0 }
   }
   if idx == DARWIN-LIBOBJC {
     let required = 4096
@@ -537,8 +542,8 @@ fn darwin-load-provider(idx: Int) -> Int {
     if size != required { return 0 }
   }
   if idx == DARWIN-FOUNDATION {
-    let layout = load32(page + 4092)
     let required = 4096
+    let layout = load32(page + 4092)
     if layout == 0x32444e46 { required = 8192 } // FND2
     if layout == 0x33444e46 { // FND3
       required = load32(page + 4088)
@@ -786,6 +791,7 @@ fn darwin-staged-byte(pages: Int, offset: Int) -> Int {
 }
 
 fn darwin-app-byte(va: Int) -> Int {
+  if darwin-malloc-pages != 0 && va >= DARWIN-MALLOC-VA && va < DARWIN-MALLOC-VA + DARWIN-MALLOC-BYTES { return darwin-staged-byte(darwin-malloc-pages + 8, va - DARWIN-MALLOC-VA) }
   if darwin-file-pages != 0 && va >= DARWIN-FILE-VA && va < DARWIN-FILE-VA + DARWIN-FILE-SPAN { return darwin-staged-byte(darwin-file-pages, va - DARWIN-FILE-VA) }
   if darwin-worker-stack != 0 && va >= DARWIN-WORKER-VA && va < DARWIN-WORKER-VA + DARWIN-STACK-SIZE { return darwin-worker-stack + (va - DARWIN-WORKER-VA) }
   let queue = DARWIN-WORKER-VA + DARWIN-STACK-SIZE
@@ -797,6 +803,9 @@ fn darwin-app-byte(va: Int) -> Int {
   }
   if va >= DARWIN-STACK-VA && va < DARWIN-STACK-VA + darwin-private-bytes { return darwin-app-stack + (va - DARWIN-STACK-VA) }
   if va >= DARWIN-XML-HEAP-VA && va < DARWIN-XML-HEAP-VA + darwin-xml-private-bytes { return darwin-app-stack + darwin-private-bytes + (va - DARWIN-XML-HEAP-VA) }
+  if va >= DARWIN-INSTANCE-VA + 32 && va < load32(darwin-app-path + 4032) {
+    return darwin-app-stack + darwin-private-bytes + darwin-xml-private-bytes + 4096 + (va - DARWIN-INSTANCE-VA)
+  }
   if va >= DARWIN-PATH-VA && va < DARWIN-LIB-VA { return darwin-app-path + (va - DARWIN-PATH-VA) }
   if va >= DARWIN-LIB-VA && va < DARWIN-STACK-VA {
     for idx in 0..DARWIN-PROVIDER-COUNT {
@@ -1156,6 +1165,10 @@ fn darwin-surface-call(number: Int, gen: Int) -> Int {
 
 fn darwin-app-finish(mapped: Int) -> void {
   darwin-worker-bound = 0
+  if darwin-malloc-pages != 0 {
+    store32(darwin-app-path + 4036, 0)
+    darwin-release-pages(mapped, darwin-malloc-pages, DARWIN-MALLOC-VA - 4096, 1 + DARWIN-MALLOC-BYTES / 4096)
+  }
   if darwin-file-pages != 0 { darwin-release-pages(mapped, darwin-file-pages, DARWIN-FILE-VA, DARWIN-FILE-SPAN / 4096) }
   if darwin-worker-stack != 0 { cpu-mem-fill64(darwin-worker-stack, 0, DARWIN-STACK-SIZE / 8) }
   if darwin-queue-page != 0 { cpu-mem-fill64(darwin-queue-page, 0, 512) }
@@ -1177,10 +1190,39 @@ fn darwin-map-library-data(domain: Int, idx: Int, owners: Int) -> void {
   domain-map-user-data(domain, DARWIN-LIB-VA + idx * 4096, page)
 }
 
+fn darwin-instance-capacity() -> Int {
+  let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
+  if objc == 0 || load64(darwin-provider-rows + DARWIN-APPKIT * 16) == 0 { return 0 }
+  let flags = load32(objc + 4092)
+  let foundation = load64(darwin-provider-rows + DARWIN-FOUNDATION * 16)
+  let cf = load64(darwin-provider-rows + DARWIN-COREFOUNDATION * 16)
+  if (flags & 65536) == 0 || (foundation != 0 && memcmp(foundation + 0x60c, "INS1", 4) != 0) || (cf != 0 && memcmp(cf + 0x984, "INS1", 4) != 0) { return 0 }
+  if (flags & 262144) == 0 || (foundation != 0 && memcmp(foundation + 0x608, "INS2", 4) != 0) || (cf != 0 && memcmp(cf + 0xc76, "INS2", 4) != 0) { return 16384 }
+  // One count page per four instance pages; never overlap GHP1's metadata page.
+  return (DARWIN-MALLOC-VA - 4096 - DARWIN-INSTANCE-VA) / (5 * 4096) * (4 * 4096)
+}
+
 fn darwin-private-size() -> Int {
   let bytes = darwin-private-bytes + darwin-xml-private-bytes
-  if load32(darwin-provider-rows + DARWIN-LIBOBJC * 16 + 12) > 8192 { return bytes + 4096 }
+  if load32(darwin-provider-rows + DARWIN-LIBOBJC * 16 + 12) > 8192 {
+    let capacity = darwin-instance-capacity()
+    bytes = bytes + 4096 + capacity + capacity / 4
+  }
   return bytes
+}
+
+fn darwin-map-private(va: Int, phys: Int, bytes: Int) -> void {
+  for i in 0..(bytes / 4096) { domain-map-user-data(darwin-app-domain, va + i * 4096, phys + i * 4096) }
+}
+
+fn darwin-graphical-malloc() -> Bool {
+  if load64(darwin-provider-rows + DARWIN-APPKIT * 16) == 0 { return false }
+  let system = load64(darwin-provider-rows)
+  if memcmp(system + 4080, "GHP1", 4) != 0 { return false }
+  let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
+  if objc == 0 || (load32(objc + 4092) & 131072) == 0 { return false }
+  let cf = load64(darwin-provider-rows + DARWIN-COREFOUNDATION * 16)
+  return cf == 0 || memcmp(cf + 0x980, "GHP1", 4) == 0
 }
 
 fn darwin-linked-command(port: Int, args: Int) -> void {
@@ -1224,6 +1266,9 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   // bound for the domain, stack, indices and page tables before allocating.
   let private-size = darwin-private-size()
   let needed = 0x42000 + private-size - DARWIN-PRIVATE-SIZE
+  let graphical-malloc = darwin-graphical-malloc()
+  if graphical-malloc { needed = needed + DARWIN-MALLOC-BYTES + 3 * 4096 } // metadata, directory and page table
+  if private-size > darwin-private-bytes + darwin-xml-private-bytes + 4096 { needed = needed + 4096 } // separate instance page table
   if darwin-dylib-ordinal != 0 {
     for i in 1..load64(darwin-dylib-plan) {
       needed = needed + ((load64(darwin-dylib-plan + 40 + i * 32) + 4095) & -4096)
@@ -1276,10 +1321,17 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
       store32(darwin-app-path + 4072, darwin-dylib-category-slot)
     }
     domain-map-user-readonly(domain, DARWIN-PATH-VA, darwin-app-path)
-    for i in 0..(darwin-private-bytes / 4096) { domain-map-user-data(domain, DARWIN-STACK-VA + i * 4096, darwin-app-stack + i * 4096) }
-    for i in 0..(darwin-xml-private-bytes / 4096) { domain-map-user-data(domain, DARWIN-XML-HEAP-VA + i * 4096, darwin-app-stack + darwin-private-bytes + i * 4096) }
-    if private-size > darwin-private-bytes + darwin-xml-private-bytes {
-      domain-map-user-data(domain, DARWIN-OBJC-COUNTS-VA, darwin-app-stack + private-size - 4096)
+    darwin-map-private(DARWIN-STACK-VA, darwin-app-stack, darwin-private-bytes)
+    darwin-map-private(DARWIN-XML-HEAP-VA, darwin-app-stack + darwin-private-bytes, darwin-xml-private-bytes)
+    let runtime-offset = darwin-private-bytes + darwin-xml-private-bytes
+    if private-size > runtime-offset {
+      domain-map-user-data(domain, DARWIN-OBJC-COUNTS-VA, darwin-app-stack + runtime-offset)
+      let extra = private-size - runtime-offset - 4096
+      if extra != 0 {
+        darwin-map-private(DARWIN-INSTANCE-VA, darwin-app-stack + runtime-offset + 4096, extra)
+        store32(darwin-app-path + 4032, DARWIN-INSTANCE-VA + darwin-instance-capacity())
+        store32(darwin-app-path + 4040, DARWIN-INSTANCE-VA)
+      }
     }
     for idx in 0..DARWIN-PROVIDER-COUNT {
       let row = darwin-provider-rows + idx * 16
@@ -1332,10 +1384,20 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   if darwin-worker-bound != 0 && darwin-worker-stack == 0 {
     darwin-worker-stack = (alloc(DARWIN-STACK-SIZE + 4095) + 4095) & -4096
     cpu-mem-fill64(darwin-worker-stack, 0, DARWIN-STACK-SIZE / 8)
-    for i in 0..(DARWIN-STACK-SIZE / 4096) { domain-map-user-data(darwin-app-domain, DARWIN-WORKER-VA + i * 4096, darwin-worker-stack + i * 4096) }
+    darwin-map-private(DARWIN-WORKER-VA, darwin-worker-stack, DARWIN-STACK-SIZE)
   }
   if darwin-dylib-ordinal != 0 { darwin-map-pages(darwin-dylib-plan, darwin-dylib-pages, 1) }
   darwin-map-pages(darwin-app-plan, darwin-app-pages, 0)
+  if graphical-malloc {
+    let count = 1 + DARWIN-MALLOC-BYTES / 4096
+    if darwin-malloc-pages == 0 { darwin-malloc-pages = alloc(count * 8) }
+    for i in 0..count {
+      let page = frame-alloc()
+      store64(darwin-malloc-pages + i * 8, page)
+      domain-map-user-data(darwin-app-domain, DARWIN-MALLOC-VA - 4096 + i * 4096, page)
+    }
+    store32(darwin-app-path + 4036, DARWIN-MALLOC-VA)
+  }
   if (realm-grants & cap-serial()) != 0 && darwin-app-serial < 0 { darwin-app-serial = cap-mint(root-realm, cap-serial()) }
   if (realm-grants & cap-serial()) != 0 { domain-set-cap(darwin-app-domain, darwin-app-serial) }
   let idx = 0
