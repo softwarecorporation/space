@@ -846,6 +846,8 @@ static void enter_arm(const arm_bus_t *bus, uint32_t pc, uint32_t sp, uint32_t l
     cpu.r[15] = pc & ~1u; cpu.r[14] = lr; cpu.r[13] = sp;
 }
 
+enum { process_turn_steps = 32768, vector_max_steps = 16384 };
+
 int main(int argc, char **argv, char **env, char **apple) {
     (void)env; (void)apple;
     struct { uint32_t count, pc, r0, r1, r2, budget, result; } call = {0};
@@ -856,7 +858,7 @@ int main(int argc, char **argv, char **env, char **apple) {
     __asm__ volatile("syscall; jnc 1f; negq %%rax; 1:" : "+a"(bytes) : "D"(raw), "S"((long)arm_image_limit) : "rcx", "r11", "cc", "memory");
     if (bytes < 28 || bytes > arm_image_limit) { puts("ARM selected image unavailable"); return 2; }
     process_image = 1;
-    call.budget = 16384;
+    call.budget = process_turn_steps;
     select_flat_bundle(apple ? apple[0] : NULL);
     if (load_process(bytes, argc, argv, apple ? apple[0] : NULL, &call.pc, &sp, &init)) return 2;
 #else
@@ -868,7 +870,7 @@ int main(int argc, char **argv, char **env, char **apple) {
     if (inspect && call.count != MH_MAGIC) return 2;
     if (call.count == MH_MAGIC) {
         process_image = 1;
-        call.budget = 16384;
+        call.budget = process_turn_steps;
         unsigned size = 4;
         memcpy(raw, &call.count, 4);
         while (size < sizeof raw) {
@@ -886,7 +888,7 @@ int main(int argc, char **argv, char **env, char **apple) {
         if (load_process(size, 1, argv+1, NULL, &call.pc, &sp, &init)) return 2;
     } else {
         if (!read_all(fd, &call.pc, sizeof call-4) || !call.count || call.count > max_regions ||
-            !call.budget || call.budget > 16384 || (call.result & 3) || call.result > page - 4 ||
+            !call.budget || call.budget > vector_max_steps || (call.result & 3) || call.result > page - 4 ||
             !read_all(fd, data, page)) return 2;
         uint32_t used = 0;
         for (; count < call.count; ++count) {
@@ -911,7 +913,7 @@ int main(int argc, char **argv, char **env, char **apple) {
                             .write8 = write8, .write16 = write16, .write32 = write32 };
     enter_arm(&bus, init ? init : call.pc, sp, init || !process_image ? 0xffff0000 : 0);
     cpu.r[0] = call.r0; cpu.r[1] = call.r1; cpu.r[2] = call.r2;
-    for (unsigned i = 0; i < call.budget; ++i) {
+    for (unsigned remaining = call.budget; remaining--;) {
         unsigned width = cpu.cpsr & ARM_CPSR_T ? 2 : 4;
         if (cpu.r[15] % width) deny();
         span(cpu.r[15], width, ex);
@@ -922,7 +924,7 @@ int main(int argc, char **argv, char **env, char **apple) {
             puts("ARM interpreted _exit"); return cpu.r[0] & 255;
         }
         if (process_image && width == 4 && rc == ARM_OK && (cpu.cpsr & ARM_CPSR_MODE_MASK) == ARM_MODE_SVC && linked_svc(pc)) {
-            if (pc==VA_uikit_wait && cpu.r[1] && cpu.r[0]==1) i=0; /* a delivered frame starts the next event turn */
+            if (pc==VA_uikit_wait && cpu.r[1] && cpu.r[0]==1) remaining=process_turn_steps;
             continue;
         }
         if (rc != ARM_OK || (cpu.cpsr & ARM_CPSR_MODE_MASK) != ARM_MODE_USR) {

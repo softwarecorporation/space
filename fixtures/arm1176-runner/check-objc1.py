@@ -281,11 +281,11 @@ blob=(out/'array.macho').read_bytes(); offsets=symbols('array.o')
 commands=[]; bundle_pack=[*pack,'arrays.bin',f'20:{bundle}',lib]
 hdr='ARMv6 entry 2400 segments 5 dylibs 4 imports 5 indirect 3 relocations 6\n'
 for mode,(label,code) in enumerate([('alert-buttons',121),('array-ownership',122),('nil-item',1),('array-range',1),
-                                    ('immutable-add',1),('backing-full',1),('board-count',123)]):
+                                    ('immutable-add',1),('backing-full',1),('board-count',123),('board-loop',124)]):
     changed=bytearray(blob); struct.pack_into('<I',changed,offsets['mode'],mode)
     dep_case(label,changed,pool_exception if code==1 else f'ARM interpreted _exit\ndarwin: process exit {code}',hdr)
-changed=bytearray(blob); struct.pack_into('<I',changed,offsets['mode'],7)
-dep_case('board-loop',changed,'ARM budget exhausted\ndarwin: process exit 1',hdr)
+changed=bytearray(blob); struct.pack_into('<I',changed,offsets['mode'],8)
+dep_case('nonreturning-turn',changed,'ARM budget exhausted\ndarwin: process exit 1',hdr)
 for i,cls in enumerate(('NSArray','NSMutableArray')):
     changed=bytearray(blob); struct.pack_into('<I',changed,offsets['pool_symbol']+12*i+4,0x03000001)
     dep_case('wrong-owner-'+cls,changed,f'ARM resolved 8/9 references; first unsupported {0x6004+4*i:x} '

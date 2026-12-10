@@ -35,6 +35,7 @@ int observer(Class child,NSAutoreleasePool *pool,const volatile unsigned *deps,C
         for (unsigned i=0;i<81;++i) [a addObject:i==80 ? ok : (i&1 ? no : yes)];
         return [a count]==81 && [a objectAtIndex:80]==ok ? 124 : 13;
     }
+    if (mode==8) for (;;) __asm__ volatile("nop");
     NSObject *item=[[child alloc] init];
     [a addObject:item]; [a addObject:item];
     NSArray *copy=[[array alloc] initWithArray:a];
