@@ -232,16 +232,18 @@ mutable_charset_name equ mutable_charset_export + 14
 section .rodata
 align 8, db 0
 bundle_methods:
-    dd 24, 6
+    dd 24, 7
     dq path_sel, object_type, executable_path
     dq resource_sel, resource_type, bundle_resource_path
     dq .list_sel, resource_type, bundle_resource_paths
     dq .image_sel, lookup_type, bundle_image
     dq bundle_identifier_sel, object_type, bundle_identifier
     dq bundle_info_sel, lookup_type, bundle_lookup
+    dq .info, object_type, bundle_dictionary
+.info: db 'infoDictionary',0
 .image_sel: db 'imageForResource:',0
 .list_sel: db 'pathsForResourcesOfType:inDirectory:',0
-extern bundle_identifier, bundle_lookup
+extern bundle_identifier, bundle_lookup, bundle_dictionary
 extern bundle_image, string_append
 align 8, db 0
 bundle_class_methods:

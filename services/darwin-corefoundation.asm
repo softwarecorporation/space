@@ -818,6 +818,10 @@ dq plist_dictionary_init
 extern bundle_paths_copy
 db 'BNDLRS01'
 dq bundle_paths_copy
+times 0x98-($-$$) db 0
+extern bundle_dictionary_copy
+db 'BNDLDI01'
+dq bundle_dictionary_copy
 
 section .rodata
 align 8, db 0

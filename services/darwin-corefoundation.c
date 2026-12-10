@@ -1349,12 +1349,23 @@ static int select_field(void *ctx, struct text_span key, enum manifest_type type
     return 1;
 }
 
-static const void *field_object(struct selected_field f)
+typedef const void *(*take_manifest_string)(char *,size_t,size_t);
+static const void *field_text(struct text_span text,take_manifest_string take)
+{
+    if (text.n>max_url_bytes) return NULL;
+    if (!take) return ascii_text(text.p,text.n);
+    char *copy=(char *)data_alloc(text.n+1);
+    if (!copy) return NULL;
+    for (unsigned i=0;i<text.n;++i) copy[i]=text.p[i];
+    copy[text.n]=0;
+    return take(copy,text.n,text.n); /* manifest_fields admits printable ASCII */
+}
+
+static const void *field_object(struct selected_field f,take_manifest_string take)
 {
     if (f.type == manifest_true) return bool_true;
     if (f.type == manifest_false) return bool_false;
-    if (f.type == manifest_string)
-        return f.value.n <= max_url_bytes ? ascii_text(f.value.p, f.value.n) : NULL;
+    if (f.type == manifest_string) return field_text(f.value,take);
 
     /* NSArray retains each string. Release our temporary owners even if a
      * later element exceeds the count, string or guest allocation bound. */
@@ -1362,61 +1373,77 @@ static const void *field_object(struct selected_field f)
     unsigned count=0;
     struct text_span item;
     while (take_tag(&f.value,"<string>")) {
-        if (count==32 || !xml_text(&f.value,"</string>",&item) || item.n>max_url_bytes ||
-            !(items[count]=ascii_text(item.p,item.n))) goto done;
+        if (count==32 || !xml_text(&f.value,"</string>",&item) || !(items[count]=field_text(item,take))) goto done;
         ++count;
     }
     /* A frozen empty NSArray needs no 32-element allocation in the arena. */
     if (!f.value.n) array=count ? objc_send(FOUNDATION("_OBJC_CLASS_$_NSArray"),"arrayWithObjects:count:",items,(size_t)count) : empty_array;
 done:
-    while (count) release(items[--count]);
+    while (count) objc_send(items[--count],"release");
     return array;
 }
 
 /* Validate the complete document before allocating guest objects. The bound
  * also fits Foundation's mutable dictionary (which inherits this method). */
-enum { plist_pairs = 16 };
-struct plist_fields { unsigned n; struct selected_field fields[plist_pairs]; };
+enum { plist_pairs = 32 };
+struct plist_fields { unsigned n,limit; struct selected_field fields[plist_pairs]; };
 
 static int collect_field(void *ctx, struct text_span key, enum manifest_type type, struct text_span value)
 {
     struct plist_fields *p = ctx;
-    if (p->n == plist_pairs || key.n > max_url_bytes) return 0;
+    if (p->n == p->limit || key.n > max_url_bytes) return 0;
     for (unsigned i=0; i<p->n; ++i) if (same_span(key,p->fields[i].key)) return 0;
     p->fields[p->n++] = (struct selected_field){.key=key, .type=type, .value=value};
     return 1;
 }
 
-const void *plist_dictionary_init(const void *self, const void *cmd, const void *file)
+static const void *decode_dictionary(const void *self,struct text_span bytes,unsigned limit,take_manifest_string take)
 {
-    (void)cmd;
-    size_t length;
-    const uint8_t *path=string_bytes(file,&length);
-    unsigned char bytes[manifest_buffer_size];
     struct plist_fields p;
-    p.n=0;
-    if (!path || !(*(const uint32_t *)0x4ffffff8 & 1)) goto fail;
-    for (size_t i=0; i<length; ++i) if (!path[i]) goto fail;
-    unsigned size=read_plist((const char *)path,bytes);
-    if (!manifest_fields((struct text_span){bytes,size},collect_field,&p)) goto fail;
+    p.n=0; p.limit=limit;
+    if (!self || !manifest_fields(bytes,collect_field,&p)) goto fail;
 
     const void *keys[plist_pairs], *values[plist_pairs], *result=NULL;
     unsigned count=0;
     for (; count<p.n; ++count) {
         struct selected_field *f=&p.fields[count];
-        if (!(keys[count]=ascii_text(f->key.p,f->key.n))) break;
-        if (!(values[count]=field_object(*f))) { release(keys[count]); break; }
+        if (!(keys[count]=field_text(f->key,take))) break;
+        if (!(values[count]=field_object(*f,take))) { objc_send(keys[count],"release"); break; }
     }
     if (count==p.n) result=objc_send(self,"initWithObjects:forKeys:count:",values,keys,(size_t)count);
     else objc_send(self,"release");
     while (count) {
         objc_send(values[--count],"release");
-        release(keys[count]);
+        objc_send(keys[count],"release");
     }
     return result;
 fail:
     objc_send(self,"release");
     return NULL;
+}
+
+const void *plist_dictionary_init(const void *self,const void *cmd,const void *file)
+{
+    (void)cmd;
+    size_t length;
+    const uint8_t *path=string_bytes(file,&length);
+    unsigned char bytes[manifest_buffer_size];
+    unsigned n=0;
+    if (path && (*(const uint32_t *)0x4ffffff8 & 1)) {
+        size_t i=0; while (i<length && path[i]) ++i;
+        if (i==length) n=read_plist((const char *)path,bytes);
+    }
+    return decode_dictionary(self,(struct text_span){bytes,n},16,NULL);
+}
+
+const void *bundle_dictionary_copy(const char *exe,int main,const void *ext,const void *dir,take_manifest_string take)
+{
+    (void)ext; (void)dir;
+    unsigned char bytes[manifest_buffer_size];
+    unsigned n=read_manifest(exe,main,bytes);
+    if (!n) return NULL;
+    const void *dict=objc_send(FOUNDATION("_OBJC_CLASS_$_NSDictionary"),"alloc");
+    return decode_dictionary(dict,(struct text_span){bytes,n},plist_pairs,take);
 }
 
 const void *manifest_lookup(const char *exe, int main, const void *key)
@@ -1437,7 +1464,7 @@ const void *manifest_lookup(const char *exe, int main, const void *key)
     if (!f.key.p) return NULL;
     unsigned char bytes[manifest_buffer_size];
     unsigned size=read_manifest(exe,main,bytes);
-    const void *v=manifest_fields((struct text_span){bytes,size},select_field,&f) && f.found ? field_object(f) : NULL;
+    const void *v=manifest_fields((struct text_span){bytes,size},select_field,&f) && f.found ? field_object(f,NULL) : NULL;
     defer_objc_return(v==bool_true || v==bool_false ? NULL : v);
     return v;
 }

@@ -2592,14 +2592,25 @@ const void *string_split(const void *string, const char *cmd, const void *separa
     return foundation_borrow(a);
 }
 
-const void *bundle_resource_paths(const void *bundle, const void *cmd, const void *ext, const void *dir)
+static __attribute__((noinline)) const void *bundle_collection(const void *bundle,uintptr_t entry,uint64_t tag,
+                                                                const void *ext,const void *dir)
 {
-    (void)cmd;
     require_manifest_provider();
-    if (*(const uint64_t *)0x500d1078 != UINT64_C(0x313053524c444e42)) foundation_unsupported(); /* BNDLRS01 */
+    if (*(const uint64_t *)entry != tag) foundation_unsupported();
     typedef const void *list_fn(const char *, int, const void *, const void *, __typeof__(&owned_string));
     const struct name_string *exe = executable_path(bundle);
-    return foundation_borrow((*(list_fn **)0x500d1080)(exe ? exe->bytes : NULL, bundle == main_bundle(), ext, dir, owned_string));
+    return foundation_borrow((*(list_fn **)(entry+8))(exe ? exe->bytes : NULL,bundle==main_bundle(),ext,dir,owned_string));
+}
+
+const void *bundle_resource_paths(const void *bundle,const void *cmd,const void *ext,const void *dir)
+{
+    (void)cmd;
+    return bundle_collection(bundle,0x500d1078,UINT64_C(0x313053524c444e42),ext,dir); /* BNDLRS01 */
+}
+
+const void *bundle_dictionary(const void *bundle)
+{
+    return bundle_collection(bundle,0x500d1098,UINT64_C(0x313049444c444e42),NULL,NULL); /* BNDLDI01 */
 }
 
 signed char string_get_cstring(const void *self, const char *cmd, char *dest, size_t capacity, size_t encoding)

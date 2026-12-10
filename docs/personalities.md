@@ -1747,6 +1747,13 @@ returns nil, as does an unsupported value. The returned value follows the
 guest's existing deferred-return ownership rules. There is no localized
 override, binary plist parser, or fallback from a framework to the main bundle.
 
+`-[NSBundle infoDictionary]` returns an immutable snapshot of the same selected
+manifest. It admits at most 32 unique keys and fails the whole read on any
+unsupported value. The [class-bundle SDK client](../fixtures/darwin-class-bundle/)
+retains distinct app and framework dictionaries across a pool drain and checks
+selection, malformed and oversized inputs. The file initializer below keeps
+its separate 16-key limit.
+
 `-[NSDictionary initWithContentsOfFile:]` opens the caller's guest path through
 libSystem and uses the same 4096-byte XML reader. It accepts at most 16 unique
 keys (up to 1023 ASCII bytes each) and the value types above, including

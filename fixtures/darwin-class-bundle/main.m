@@ -1,6 +1,7 @@
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSArray.h>
+#import <Foundation/NSDictionary.h>
 #import <CoreFoundation/CFNumber.h>
 #import <CoreFoundation/CFString.h>
 #import <objc/runtime.h>
@@ -71,6 +72,21 @@ int main(int argc, char **argv) {
         NSBundle *fw = [NSBundle bundleForClass:child];
         NSString *key = [NSString stringWithUTF8String:"SUDefaultsDomain"];
         if (!key || !fw || fw == main) return 12;
+        NSDictionary *host, *plugin;
+        @autoreleasepool {
+            host = [[main infoDictionary] retain];
+            plugin = [[fw infoDictionary] retain];
+        }
+        if (!strcmp(argv[2], "selected")) {
+            NSArray *rows = [host objectForKey:@"Items"];
+            if ([host count] != 7 || !matches([host objectForKey:key], "actual.main.domain") ||
+                [host objectForKey:@"PluginOnly"] || [rows count] != 2 || !matches([rows objectAtIndex:1], "second")) return 26;
+        } else if (host) return 27; /* Unselected or contains an unrepresentable value. */
+        if (!strcmp(argv[2], "omitted") || !strcmp(argv[2], "wrong-type") || !strcmp(argv[2], "truncated")) {
+            if (plugin) return 28;
+        } else if (!matches([plugin objectForKey:key], "actual.plugin.domain") ||
+                   [plugin objectForKey:@"Enabled"] != (id)kCFBooleanFalse || [plugin objectForKey:@"Items"]) return 29;
+        [host release]; [plugin release];
         if (!strcmp(argv[2], "not-selected")) {
             if ([main objectForInfoDictionaryKey:key]) return 13;
         } else {

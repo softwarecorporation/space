@@ -12,7 +12,8 @@ shutil.copyfile(src / 'client.macho', c / 'MacOS/ImageClasses')
 main = {'CFBundleExecutable': 'ImageClasses', 'NSMainNibFile': 'Stub'}
 framework = {'CFBundleExecutable': 'Markers', 'CFBundleIdentifier': 'net.other.plugin'}
 main.update(SUDefaultsDomain='actual.main.domain', Enabled=True, Items=['first', 'second'], Empty='')
-main.update(Oversized='x' * 1024, TooMany=['x'] * 33)
+if case != 'selected':
+    main.update(Oversized='x' * 1024, TooMany=['x'] * 33)
 framework.update(SUDefaultsDomain='actual.plugin.domain', Enabled=False, PluginOnly='present')
 if case != 'missing-key':
     main['CFBundleIdentifier'] = 'org.example.host'
