@@ -348,7 +348,7 @@ def main():
             crt = (out/'crt1.text').read_bytes()
             for lo, hi in [(0,0x1c),(0x44,0x120),(0x180,0x194),(0x1bc,0x224)]:
                 assert crt[lo:hi] == release[0x1310+lo:0x1310+hi]
-        refused='ARM resolved 108/108 references; required library unavailable: /System/Library/Frameworks/CoreSurface.framework/CoreSurface; no entry\ndarwin: process exit 2'
+        refused='ARM resolved 108/108 references; required library unavailable: /usr/local/arm-apple-darwin/lib/libgcc_s.1.dylib; no entry\ndarwin: process exit 2'
         cases.append(('Sudoku', release, 'ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
                       +refused))
         wrong_gs=bytearray(release)

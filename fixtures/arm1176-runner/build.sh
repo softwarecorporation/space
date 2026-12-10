@@ -35,7 +35,7 @@ xxd -i < "$build/printf.bin" > "$build/printf.inc"
 cp "$build/msg-send.bin" "$out/msg-send.bin"
 llvm-nm-19 -g --defined-only "$build/msg-send.arm" "$build/putchar.arm" "$build/perror.arm" | awk '$2=="T" {print "#define OFF_"$3" 0x"$1}' > "$build/guest-offsets.h"
 # Link guest calls and literal pools before exporting addresses to the x86 runner.
-for name in live term mach foundation layer uikit cfstring protocol; do
+for name in live term mach foundation layer uikit cfstring protocol coresurface; do
     unit=live-images; entry=${name}_register; extra=(); fp=()
     if [[ $name == term ]]; then unit=termination; fi
     if [[ $name == mach ]]; then
@@ -83,6 +83,14 @@ for name in live term mach foundation layer uikit cfstring protocol; do
         ro=$(awk '$2=="ARM_CFSTRING_RO" {print $3}' "$here/live-layout.h")
         extra=("--section-start=.rodata=$ro")
     fi
+    if [[ $name == coresurface ]]; then
+        unit=../../services/darwin-armv6-coresurface; entry=cs_create
+        layout() { awk -v key="$1" '$2==key {print $3}' "$here/live-layout.h"; }
+        extra=("--section-start=.rodata=$(layout ARM_CORESURFACE_RO)" "--defsym=cs_slot=$(layout ARM_CORESURFACE_STATE)"
+               "--defsym=guest_malloc=$(layout ARM_MALLOC)" "--defsym=guest_free=$(layout ARM_FREE)"
+               "--defsym=foundation_integer_fields=$(awk '$2=="VA_foundation_integer_fields" {print $3}' "$build/foundation-symbols.h")"
+               "--defsym=cfstring_class=$(awk '$2=="VA_cfstring_class" {print $3}' "$build/cfstring-symbols.h")")
+    fi
     if [[ $name == protocol ]]; then
         unit=../../services/darwin-armv6-protocol; entry=objc_protocol_class
         ro=$(awk '$2=="ARM_PROTOCOL_RO" {print $3}' "$here/live-layout.h")
@@ -96,7 +104,7 @@ for name in live term mach foundation layer uikit cfstring protocol; do
     llvm-objcopy-19 -O binary --only-section=.text "$build/$name.elf" "$build/$name.bin"
     xxd -i < "$build/$name.bin" > "$build/$name.inc"
     llvm-nm-19 -g --defined-only "$build/$name.elf" | awk '$2=="T" || $2=="R" {print "#define VA_"$3" 0x"$1}' > "$build/$name-symbols.h"
-    if [[ $name == foundation || $name == layer || $name == uikit || $name == cfstring || $name == protocol ]]; then
+    if [[ $name == foundation || $name == layer || $name == uikit || $name == cfstring || $name == protocol || $name == coresurface ]]; then
         llvm-objcopy-19 --dump-section .rodata="$build/$name-ro.bin" "$build/$name.elf"
         xxd -i < "$build/$name-ro.bin" > "$build/$name-ro.inc"
     fi

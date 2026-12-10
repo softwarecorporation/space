@@ -15,7 +15,7 @@ struct arm_image {
     uint32_t entry, segments, sections, libraries, imports, refs, indirect;
     uint32_t header_va, header_size, pagezero_bytes;
     const char *library[32];
-    uint32_t compatibility[32];
+    uint32_t compatibility[32],current[32],timestamp[32];
     struct arm_section section[arm_max_sections];
     struct arm_reference ref[arm_max_refs];
     int layout_supported; /* Image semantics; provider and import checks are separate. */

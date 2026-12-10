@@ -1932,8 +1932,11 @@ ownership. Archive and unarchive sends refuse; they do not write or invent a boa
 Sudoku requires LayerKit but imports no symbols from it. Space's ARM UIKit now
 creates a detached `LKLayer` for a frame-initialized view. A [separate SDK guest](../fixtures/arm1176-runner/check-layerkit.py)
 reads mutated layer geometry through the original `ZBBoardView bounds` method without
-acquiring any surface. This does not implement LayerKit rendering. The next mandatory
-library without a provider is CoreSurface. The translator exits 2
+acquiring any surface. This does not implement LayerKit rendering. The translated
+[CoreSurface guest](../fixtures/arm1176-runner/check-coresurface.py) can allocate, lock,
+write and release private BGRA storage, not present it. Sudoku has no imports from
+CoreSurface. Its next unavailable required image is `/usr/local/arm-apple-darwin/lib/libgcc_s.1.dylib`,
+not either firmware `/usr/lib` image. The translator exits 2
 **without applying its relocations or starting the ARM application**. An
 [SDK-compiled client](../fixtures/arm1176-runner/ordinal-client.c) instead
 writes through `errno+1`, reads via the independent `errno` slot, and calls

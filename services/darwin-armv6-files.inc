@@ -146,3 +146,22 @@ FS_CLASS(fs_mutable_dict,"NSMutableDictionary",fs_dict,fs_dict_meta,4,0,&mutable
 FS_CLASS(fs_coder,"NSCoder",foundation_object,foundation_meta,4,0,0);
 FS_CLASS(fs_archive,"NSKeyedArchiver",fs_coder,fs_coder_meta,72,&archive_methods,0);
 FS_CLASS(fs_unarchive,"NSKeyedUnarchiver",fs_coder,fs_coder_meta,72,&unarchive_methods,0);
+
+/* Read an exact set of integer properties without invoking client overrides.
+ * An unfamiliar descriptor field must not silently change allocation semantics. */
+int foundation_integer_fields(id d,const char *const *names,unsigned *out,unsigned n) {
+    if (!d || (d->isa!=&fs_dict && d->isa!=&fs_mutable_dict) || dict_count(d,0)!=n) return 0;
+    __typeof__(DICT(d)) store=DICT(d); unsigned seen=0;
+    for (unsigned i=0;i<n;++i) {
+        const char *key=path_bytes(store->key[i],0); unsigned j=0;
+        while (j<n && ((seen&(1u<<j)) || !equal(names[j],key))) ++j;
+        if (j==n) return 0;
+        seen |= 1u<<j;
+        id v=store->value[i];
+        if (!v || v->isa!=&foundation_boxed_number) return 0;
+        const unsigned *w=foundation_extra(v)->words;
+        if (w[0]) return 0;
+        out[j]=w[1];
+    }
+    return 1;
+}

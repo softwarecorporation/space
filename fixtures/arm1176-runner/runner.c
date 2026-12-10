@@ -9,6 +9,7 @@
 #include "mach-symbols.h"
 #include "foundation-symbols.h"
 #include "layer-symbols.h"
+#include "coresurface-symbols.h"
 #include "cfstring-symbols.h"
 #include "uikit-symbols.h"
 #include "protocol-symbols.h"
@@ -35,8 +36,9 @@ static unsigned char image[65536], data[page], stack[page];
 static uint32_t ool_page[page/4];
 static uint32_t pagezero_bytes;
 static int ool_live;
-static struct { uint32_t base, length, perm, offset; } regions[max_regions+26];
-static unsigned count, region_limit=max_regions;
+enum { prior_region_ceiling=max_regions+26, cs_region_slots=8 };
+static struct { uint32_t base, length, perm, offset; } regions[prior_region_ceiling+cs_region_slots];
+static unsigned count, region_limit=max_regions,region_ceiling=prior_region_ceiling;
 static int process_image;
 static int uikit_mapped;
 static long visible_generation;
@@ -132,8 +134,11 @@ static void hex(char *s, uint32_t x) {
     for (int i = 7; i >= 0; --i, x >>= 4) s[i] = "0123456789abcdef"[x & 15];
 }
 
-enum provider { no_provider, libsystem, libobjc, coregraphics, foundation, uikit, graphicsservices, corefoundation, layerkit };
-static enum provider provider(const char *name, uint32_t compatibility) {
+enum provider { no_provider, libsystem, libobjc, coregraphics, foundation, uikit, graphicsservices, corefoundation, layerkit, coresurface };
+static enum provider provider(const struct arm_image *plan,unsigned i) {
+    const char *name=plan->library[i]; uint32_t compatibility=plan->compatibility[i];
+    if (compatibility==0x10000 && plan->current[i]==0x10000 && plan->timestamp[i]==1180212669 &&
+        !strcmp(name,"/System/Library/Frameworks/CoreSurface.framework/CoreSurface")) return coresurface;
     if (compatibility==0x100 && !strcmp(name,"/System/Library/Frameworks/LayerKit.framework/LayerKit")) return layerkit;
     if (compatibility==(150u<<16) && !strcmp(name,"/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")) return corefoundation;
     if (compatibility==(1u<<16) && !strcmp(name,"/System/Library/Frameworks/GraphicsServices.framework/GraphicsServices")) return graphicsservices;
@@ -178,6 +183,10 @@ static const unsigned char dispatch[] = {
 #include "layer.inc"
 }, layer_ro[] = {
 #include "layer-ro.inc"
+}, cs_code[] = {
+#include "coresurface.inc"
+}, cs_ro[] = {
+#include "coresurface-ro.inc"
 }, uikit_code[] = {
 #include "uikit.inc"
 }, uikit_ro[] = {
@@ -199,6 +208,7 @@ _Static_assert(sizeof rune_locale==3156, "Libc-391.5.22 ARM32 _RuneLocale");
 _Static_assert(sizeof foundation_code<=2*page && sizeof foundation_ro<=2*page && arm_foundation_bytes<=2*page, "ARM Foundation mapping bounds");
 _Static_assert(sizeof uikit_code<=2*page && sizeof uikit_ro<=page, "ARM UIKit mapping bounds");
 _Static_assert(sizeof layer_code<=page && sizeof layer_ro<=page,"ARM LayerKit mapping bounds");
+_Static_assert(sizeof cs_code<=page && sizeof cs_ro<=page,"ARM CoreSurface mapping bounds");
 static const uint32_t layer_vas[]={VA_lk_layer};
 static const uint32_t protocol_vas[]={VA_objc_object,VA_objc_protocol_class};
 static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_foundation_array,VA_foundation_mutable_array,
@@ -223,7 +233,7 @@ enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, 
        stdio_open, stdio_read, stdio_close, malloc_fn, free_fn, perror_fn, printf_fn, default_locale, cthread_hook,
        pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn,
        mach_start_fn, mach_start_hook, literal_class };
-enum { stdio_base=0x18a000, malloc_va=0x18b000, free_va=malloc_va+8 };
+enum { stdio_base=0x18a000, malloc_va=ARM_MALLOC, free_va=ARM_FREE };
 enum { perror_va=0x18c000 };
 enum { dispatch_base = ARM_DISPATCH_CODE, output_base = ARM_PUTCHAR };
 enum { current_context=0x19c000 };
@@ -278,6 +288,14 @@ static const struct arm_export exports[] = {
     CLASS_DEP(uikit,UIAlertSheet,uikit_alert),
     CLASS_DEP(libobjc,Protocol,objc_protocol_class), CLASS_DEP(foundation,NSNumber,foundation_number),
     CLASS_DEP(layerkit,LKLayer,lk_layer),
+#define BUFFER(name,fn) {coresurface,"_CoreSurfaceBuffer" #name,VA_cs_##fn,rd|ex,0,NULL}
+#define KEY(name) {coresurface,"_kCoreSurfaceBuffer" #name,VA_key_##name,rd,4,NULL}
+    BUFFER(Create,create), BUFFER(GetWidth,width), BUFFER(GetHeight,height), BUFFER(GetBytesPerRow,row),
+    BUFFER(GetPixelFormatType,format), BUFFER(GetAllocSize,size), BUFFER(GetBaseAddress,base),
+    BUFFER(Lock,lock), BUFFER(Unlock,unlock),
+    KEY(Width), KEY(Height), KEY(Pitch), KEY(PixelFormat), KEY(AllocSize), KEY(Global), KEY(MemoryRegion),
+    {corefoundation,"_CFRelease",VA_cs_release,rd|ex,0,NULL},
+    {corefoundation,"_CFRetain",VA_cs_retain,rd|ex,0,NULL},
     CLASS_DEP(foundation,NSBundle,fs_bundle), CLASS_DEP(foundation,NSFileManager,fs_manager),
     CLASS_DEP(corefoundation,NSMutableDictionary,fs_mutable_dict), CLASS_DEP(foundation,NSKeyedArchiver,fs_archive),
     CLASS_DEP(foundation,NSKeyedUnarchiver,fs_unarchive),
@@ -313,6 +331,7 @@ static const struct arm_export exports[] = {
     LIVE("_getsectdatafromheader",section),
 };
 enum { export_count = sizeof exports / sizeof exports[0] };
+_Static_assert(export_count<=UINT8_MAX,"binding indices include the refusal sentinel");
 
 extern long linked_call(long, long, void *);
 extern long linked_mach_message(void *,long,long,long,long,long,long);
@@ -642,10 +661,11 @@ static int linked_svc(uint32_t pc) {
 /* Resolve in the nlist's declared library only. A VANILLA long contains an
  * implicit addend. Keep data references inside the exported object and do not
  * admit interior function entries or call stubs naming data. */
-static unsigned binding(enum provider lib, const struct arm_reference *r, int classes) {
+static unsigned binding(enum provider lib, const struct arm_reference *r, int classes,int cs) {
     for (unsigned i=0; i<export_count; ++i) {
         const struct arm_export *e = &exports[i];
         if (e->lib != lib || strcmp(e->name,r->name)) continue;
+        if (!cs && contains(e->va,4,ARM_CORESURFACE_CODE,sizeof cs_code)) return export_count;
         if (contains(e->va,4,ARM_PROTOCOL_CODE,sizeof protocol_code) && classes<=0) return export_count;
         if (e->required_class) {
             if (r->kind != ARM_EXTERNAL_VANILLA || r->addend) return export_count;
@@ -661,7 +681,7 @@ static unsigned binding(enum provider lib, const struct arm_reference *r, int cl
 }
 
 static int map(uint32_t va, unsigned size, unsigned perm, const void *bytes, unsigned *used) {
-    if (count >= region_limit || count>=sizeof regions/sizeof regions[0] || size > sizeof image-*used) return 0;
+    if (count >= region_limit || count>=region_ceiling || size > sizeof image-*used) return 0;
     regions[count].base = va; regions[count].length = size;
     regions[count].perm = perm; regions[count++].offset = *used;
     if (bytes) memcpy(image+*used, bytes, size); else memset(image+*used, 0, size);
@@ -672,7 +692,7 @@ static int map(uint32_t va, unsigned size, unsigned perm, const void *bytes, uns
 static int selected_classes(const struct arm_image *plan) {
     int f=0,u=0,l=0,rt=0;
     for (unsigned i=0;i<plan->libraries;++i) {
-        enum provider lib=provider(plan->library[i],plan->compatibility[i]);
+        enum provider lib=provider(plan,i);
         f|=lib==foundation; u|=lib==uikit; l|=lib==layerkit; rt|=lib==libobjc;
     }
     if (l && (!f || !rt)) return -2;
@@ -718,13 +738,17 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
            plan.entry, plan.segments, plan.libraries, plan.imports, plan.indirect, plan.refs-plan.indirect);
     puts(line);
     enum provider libs[32];
-    unsigned missing_library = 0;
+    unsigned missing_library = 0,cs=0,cf=0,sys=0;
     for (unsigned i=0; i<plan.libraries; ++i) {
-        libs[i] = provider(plan.library[i], plan.compatibility[i]);
+        libs[i] = provider(&plan,i);
+        cs |= libs[i]==coresurface; cf |= libs[i]==corefoundation; sys |= libs[i]==libsystem;
         if (!libs[i] && !missing_library) missing_library=i+1;
     }
     int objc = 0, runtime = 0, classes=selected_classes(&plan);
     for (unsigned j=0;j<plan.sections;++j) objc |= plan.section[j].role >= objc_class;
+    if (cs && (!objc || classes<2 || !cf || !sys)) {
+        puts("ARM CoreSurface requires the ObjC1 dictionary, CF and heap providers; no entry"); return 2;
+    }
     for (unsigned j=0;j<plan.libraries;++j) {
         runtime |= libs[j] == libobjc;
         if (libs[j]==layerkit && (!objc || classes<3)) {
@@ -735,7 +759,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     unsigned resolved = 0, first = plan.refs;
     for (unsigned i=0; i<plan.refs; ++i) {
         const struct arm_reference *r = &plan.ref[i];
-        target[i] = binding(libs[r->ordinal-1],r,objc && runtime ? classes : 0);
+        target[i] = binding(libs[r->ordinal-1],r,objc && runtime ? classes : 0,cs);
         if (target[i] != export_count) {
             ++resolved;
             if (r->kind != S_SYMBOL_STUBS) needed[target[i]] = 1;
@@ -775,7 +799,15 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     if ((needed[app_main] || needed[app_cell]) && (!objc || classes!=4)) return 2;
     if (needed[gs_location]) ++region_limit; /* one checked GraphicsServices RX veneer */
     if (needed[default_locale]) ++region_limit;
-    if (needed[literal_class]) {
+    if (cs) {
+        region_ceiling+=cs_region_slots; /* provider, CF strings and heap veneers/cell only */
+        region_limit+=3+!needed[malloc_fn]+!needed[free_fn]+!needed[error_cell];
+        if (!map(ARM_CORESURFACE_CODE,sizeof cs_code,rd|ex,cs_code,&used) ||
+            !map(ARM_CORESURFACE_RO,sizeof cs_ro,rd,cs_ro,&used) ||
+            !map(ARM_CORESURFACE_STATE,64,rd|wr,NULL,&used)) return 2;
+        needed[malloc_fn]=needed[free_fn]=needed[error_cell]=1;
+    }
+    if (needed[literal_class] || cs) {
         region_limit+=2;
         if (!map(ARM_CFSTRING_CODE,sizeof cfstring_code,rd|ex,cfstring_code,&used) ||
             !map(ARM_CFSTRING_RO,sizeof cfstring_ro,rd,cfstring_ro,&used)) return 2;
@@ -834,6 +866,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         const struct arm_export *e = &exports[i];
         if (!needed[i]) continue;
         if (i == normal_exit || i == register_exit || i==app_main || i==app_cell || e->required_class || i==literal_class) continue;
+        if (e->lib==coresurface || contains(e->va,4,ARM_CORESURFACE_CODE,sizeof cs_code)) continue;
         if (contains(e->va,4,ARM_PROTOCOL_CODE,sizeof protocol_code)) continue;
         if (contains(e->va,4,current_context,sizeof draw_code)) { draw=1; continue; }
         if (contains(e->va,4,dispatch_base,sizeof dispatch)) { sends = 1; continue; }

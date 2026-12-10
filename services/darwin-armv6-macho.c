@@ -158,6 +158,8 @@ int arm_inspect(const unsigned char *f, uint32_t bytes, struct arm_image *a) {
             break;
         case LC_LOAD_DYLIB:
             if (n <= 24 || u32(p+8) != 24 || !string(p+24,n-24,1) || a->libraries >= 32) return 0;
+            a->timestamp[a->libraries] = u32(p+12);
+            a->current[a->libraries] = u32(p+16);
             a->compatibility[a->libraries] = u32(p+20);
             a->library[a->libraries++] = (const char *)p+24;
             break;
