@@ -1851,7 +1851,7 @@ query its task's special ports and install a live send object in its own
 bootstrap slot. That slot starts empty; Space supplies no bootstrap server.
 The first unresolved reference is still `_mach_init_routine` at `0x60f4`.
 The matching startup routine also requires a clock service and semaphore.
-The unchanged release resolves 102/108 references. Foundation's absolute
+The unchanged release resolves 107/108 references. Foundation's absolute
 pool dependency at `0x6004` is not the class receiver at `0x8000`. A separate
 [SDK guest](../fixtures/arm1176-runner/pool-sdk.m) executes the release's pool
 sends and measures nested deferred releases. All 18 constant-string class
@@ -1870,7 +1870,13 @@ Libobjc's `.objc_class_name_Protocol` at `0x6038` and Foundation's `.objc_class_
 at `0x6030` bind to zero. The [SDK guest](../fixtures/arm1176-runner/protocol-sdk.m) uses the
 separate receivers. It looks up the original local `NSCoding` record by name, checks direct
 adoption and its required instance method descriptions, and boxes signed integers and floats.
-The translator exits 2
+All five remaining class dependencies now resolve. Four belong to Foundation;
+`NSMutableDictionary` belongs to CoreFoundation. A [separate SDK executable](../fixtures/arm1176-runner/check-foundation-files.py)
+executes the release's `gameDataExists` and `pathToDataFile` IMPs, selecting or withholding
+`game.dat` changes the result. It enumerates selected puzzle names and exercises dictionary
+ownership. Archive and unarchive sends refuse; they do not write or invent a board.
+The unchanged release still requires LayerKit via `LC_LOAD_DYLIB`. Space has no such
+ARM provider, even though no reference record names it. The translator exits 2
 **without applying its relocations or starting the ARM application**. An
 [SDK-compiled client](../fixtures/arm1176-runner/ordinal-client.c) instead
 writes through `errno+1`, reads via the independent `errno` slot, and calls
@@ -1889,8 +1895,8 @@ executes Sudoku's original `bounds` method on two detached views with different
 frames. Their subclass fields remain at offsets 28 and 32. The release's
 `__cat_inst_meth` section at `0x8698` contains `NSCoding` protocol method
 descriptions, not category implementations. Inspection validates those records
-and the pointer slot for `SudokuController.board`, resolves `NSNumber`, and
-stops at the `NSBundle` class reference. A [separate ARM client](../fixtures/arm1176-runner/work-area-client.S)
+and the pointer slot for `SudokuController.board`, and now connects all release class
+references in inspection mode. A [separate ARM client](../fixtures/arm1176-runner/work-area-client.S)
 executes the original `fullScreenApplicationContentRect` send. With the display
 metadata grant it reads the compositor's logical work area; without the grant
 the read fails. The [window client](../fixtures/arm1176-runner/window-client.S)

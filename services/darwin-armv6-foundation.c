@@ -19,6 +19,8 @@ struct state {
     unsigned depth, count;
     id pending[entries];
     struct array_store arrays[array_stores];
+    union { char path[192]; struct { unsigned count; id key[8],value[8]; } dict; } file[objects];
+    id bundle,manager;
 };
 _Static_assert(sizeof(struct state)==arm_foundation_bytes, "ARM object arena");
 extern struct state foundation_state; /* linked at the translator's fresh RW/NX region */
@@ -37,6 +39,7 @@ static id alloc(id self, const char *cmd) {
         id obj=&S->slot[i].object;
         for (unsigned j=0;j<words-1;++j) obj->fields[j]=0;
         __builtin_memset_inline(&S->slot[i].extra,0,sizeof S->slot[i].extra);
+        S->file[i].dict.count=0; /* empty dictionary or empty path when reusing a slot */
         S->slot[i].refs=1;
         obj->isa=c;
         return obj;
@@ -122,3 +125,4 @@ static const struct cls pool_meta={&foundation_meta,&foundation_meta,"NSAutorele
 const struct cls foundation_pool={&pool_meta,&foundation_object,"NSAutoreleasePool",0,0x4001,5*sizeof(id),0,&pool_methods};
 #include "darwin-armv6-array.inc"
 #include "darwin-armv6-number.inc"
+#include "darwin-armv6-files.inc"

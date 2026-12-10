@@ -183,11 +183,13 @@ static const unsigned char dispatch[] = {
 _Static_assert(sizeof protocol_code<=page && sizeof protocol_ro<=page,"libobjc provider mapping bounds");
 _Static_assert(sizeof cfstring_code<=page && sizeof cfstring_ro<=page,"ARM CF constant string mapping bounds");
 _Static_assert(sizeof rune_locale==3156, "Libc-391.5.22 ARM32 _RuneLocale");
-_Static_assert(sizeof foundation_code<=page && sizeof foundation_ro<=page, "ARM Foundation mapping bounds");
+_Static_assert(sizeof foundation_code<=2*page && sizeof foundation_ro<=2*page && arm_foundation_bytes<=2*page, "ARM Foundation mapping bounds");
 _Static_assert(sizeof uikit_code<=2*page && sizeof uikit_ro<=page, "ARM UIKit mapping bounds");
 static const uint32_t protocol_vas[]={VA_objc_object,VA_objc_protocol_class};
 static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_foundation_array,VA_foundation_mutable_array,
-                                   VA_foundation_value,VA_foundation_number,VA_foundation_boxed_number};
+                                   VA_foundation_value,VA_foundation_number,VA_foundation_boxed_number,
+                                   VA_fs_string,VA_fs_path,VA_fs_bundle,VA_fs_manager,VA_fs_enum,VA_fs_directory,
+                                   VA_fs_dict,VA_fs_mutable_dict,VA_fs_coder,VA_fs_archive,VA_fs_unarchive};
 static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view,VA_uikit_hardware,VA_uikit_window,VA_uikit_navbar,VA_uikit_alert};
 static const struct arm_objc1_provider class_providers[]={
     {protocol_ro,ARM_PROTOCOL_RO,sizeof protocol_ro,protocol_vas,2,VA_objc_protocol_class},
@@ -256,6 +258,9 @@ static const struct arm_export exports[] = {
     CLASS_DEP(uikit,UINavigationBar,uikit_navbar), CLASS_DEP(uikit,UIHardware,uikit_hardware),
     CLASS_DEP(uikit,UIAlertSheet,uikit_alert),
     CLASS_DEP(libobjc,Protocol,objc_protocol_class), CLASS_DEP(foundation,NSNumber,foundation_number),
+    CLASS_DEP(foundation,NSBundle,fs_bundle), CLASS_DEP(foundation,NSFileManager,fs_manager),
+    CLASS_DEP(corefoundation,NSMutableDictionary,fs_mutable_dict), CLASS_DEP(foundation,NSKeyedArchiver,fs_archive),
+    CLASS_DEP(foundation,NSKeyedUnarchiver,fs_unarchive),
     {libobjc,"_class_conformsToProtocol",VA_protocol_class_conforms,rd|ex,0,NULL},
     {foundation,"_NSProtocolFromString",VA_protocol_from_string,rd|ex,0,NULL},
     SEND(objc_msgSend), SEND(objc_msgSendSuper), SEND(objc_msgSend_stret), SEND(objc_msgSendSuper_stret),
@@ -284,6 +289,7 @@ enum { export_count = sizeof exports / sizeof exports[0] };
 
 extern long linked_call(long, long, void *);
 extern long linked_mach_message(void *,long,long,long,long,long,long);
+extern long linked_call3(long,long,long,long);
 
 // The only send objects in the ARM profile live until this activation exits.
 // Remember their issuer, outside ARM memory. A remembered name is NOT a right.
@@ -507,6 +513,34 @@ static void draw_call(enum draw_op op) {
 
 #include "work-raster.h"
 
+/* The path comes from record 25, not argv or ARM memory. Expose only a flat
+ * /Applications/X.app/Y activation and its own selected record-26 rows. */
+static char selected_root[1024];
+static void select_flat_bundle(const char *apple) {
+    const char prefix[]="executable_path=/Applications/";
+    if (!apple || strncmp(apple,prefix,sizeof prefix-1)) return;
+    const char *first=apple+sizeof prefix-1,*slash=first;
+    while (*slash && *slash!='/') ++slash;
+    if (slash-first<=4 || memcmp(slash-4,".app",4) || !*slash || !slash[1]) return;
+    for(const char *c=slash+1;*c;++c) if(*c=='/') return;
+    unsigned n=slash-(apple+16); if(n>=sizeof selected_root) return;
+    for(unsigned i=0;i<n;++i) selected_root[i]=apple[16+i]; selected_root[n]=0;
+}
+static uint32_t selected_name(int32_t i,uint32_t dest,uint32_t cap) {
+    if (!*selected_root) return 0;
+    char row[1024]; const char *s=selected_root; unsigned n=strlen(s)+1;
+    if(i!=-1) {
+        if(i<0 || i>64) deny();
+        long rc=linked_call3(0x3000104,i,(long)row,sizeof row);
+        if(rc<0) { puts("ARM selected bundle listing unavailable"); exit(1); }
+        if(!rc) return 0;
+        if(rc>sizeof row || row[rc-1] || rc<=n || memcmp(row,s,n-1) || row[n-1]!='/') deny();
+        s=row; n=rc;
+    }
+    if(n>cap) { puts("ARM selected path exceeds guest capacity"); exit(1); }
+    memcpy(span(dest,n,wr),s,n); return n;
+}
+
 static int linked_svc(uint32_t pc) {
     uint32_t saved = cpu.spsr[ARM_BANK_SVC];
     uint32_t trap = 0u-cpu.r[12];
@@ -524,6 +558,10 @@ static int linked_svc(uint32_t pc) {
         long rc = linked_call(0x100002e,cpu.r[0],&pid);
         if (rc < 0) { puts("ARM linked Mach traps unavailable"); exit(2); }
         memcpy(out,&pid,sizeof pid); cpu.r[0] = rc;
+    } else if (pc==VA_fs_selected_name) {
+        cpu.r[0]=selected_name(cpu.r[0],cpu.r[1],cpu.r[2]);
+    } else if (pc==VA_fs_unsupported_archive) {
+        puts("ARM keyed archive persistence unsupported"); exit(1);
     } else if (uikit_mapped && pc == VA_uikit_work_area) {
         int32_t logical[4]; float rect[4];
         void *out = span(cpu.r[0],sizeof rect,wr);
@@ -644,7 +682,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     unsigned missing_library = 0;
     for (unsigned i=0; i<plan.libraries; ++i) {
         libs[i] = provider(plan.library[i], plan.compatibility[i]);
-        if (!libs[i]) missing_library = 1;
+        if (!libs[i] && !missing_library) missing_library=i+1;
     }
     int objc = 0, runtime = 0, classes=selected_classes(&plan);
     for (unsigned j=0;j<plan.sections;++j) objc |= plan.section[j].role >= objc_class;
@@ -666,7 +704,12 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         puts(line);
         puts("ARM unsupported dynamic bindings; no entry"); return 2;
     }
-    if (missing_library || !plan.layout_supported || !plan.refs) {
+    if (missing_library) {
+        __builtin___sprintf_chk(line,0,sizeof line,"ARM resolved %u/%u references; required library unavailable: %s; no entry",
+                               resolved,plan.refs,plan.library[missing_library-1]);
+        puts(line); return 2;
+    }
+    if (!plan.layout_supported || !plan.refs) {
         puts("ARM unsupported image profile; no entry"); return 2;
     }
     static struct arm_objc1_links links;
@@ -814,6 +857,7 @@ int main(int argc, char **argv, char **env, char **apple) {
     if (bytes < 28 || bytes > arm_image_limit) { puts("ARM selected image unavailable"); return 2; }
     process_image = 1;
     call.budget = 16384;
+    select_flat_bundle(apple ? apple[0] : NULL);
     if (load_process(bytes, argc, argv, apple ? apple[0] : NULL, &call.pc, &sp, &init)) return 2;
 #else
     int inspect = argc == 3 && !strcmp(argv[1],"--inspect-objc1");

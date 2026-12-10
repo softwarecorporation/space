@@ -107,6 +107,20 @@ def protocol_and_number(directory):
             assert sends['-intValue'][0]=='i8@0:4' and sends['-floatValue'][0]=='f8@0:4'
 
 
+def file_classes(directory):
+    for cls,parent,size,methods in [
+            ('NSBundle','NSObject',36,{'+mainBundle':'@8@0:4','-bundlePath':'@8@0:4','-pathForResource:ofType:':'@16@0:4@8@12'}),
+            ('NSFileManager','NSObject',4,{'+defaultManager':'@8@0:4','-fileExistsAtPath:':'c12@0:4@8','-enumeratorAtPath:':'@12@0:4@8'}),
+            ('NSEnumerator','NSObject',4,{}),('NSDirectoryEnumerator','NSEnumerator',4,{'-nextObject':'@8@0:4'}),
+            ('NSString','NSObject',4,{}),('NSDictionary','NSObject',4,{}),('NSMutableDictionary','NSDictionary',4,{}),
+            ('NSCoder','NSObject',4,{}),('NSKeyedArchiver','NSCoder',72,{'+archiveRootObject:toFile:':'c16@0:4@8@12'}),
+            ('NSKeyedUnarchiver','NSCoder',72,{'+unarchiveObjectWithFile:':'@12@0:4@8'})]:
+        dylib='CoreFoundation' if cls in ('NSDictionary','NSMutableDictionary') else 'Foundation'
+        sup,n,_,sends=class_record(directory/dylib,cls)
+        assert (sup,n)==(parent,size),cls
+        for sel,t in methods.items(): assert sends[sel][0]==t,(cls,sel)
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('sudoku',type=Path)
@@ -127,6 +141,7 @@ def main():
         owners[identity]=ext
     alert_layout(a.owner_directory/'UIKit')
     protocol_and_number(a.owner_directory)
+    file_classes(a.owner_directory)
     assert len(refs)==18 and len({name for _,_,name,_ in refs})==17  # includes the previously bound pool
     print('slot\tundef\tclass\towner\textdef\ttype/sect/desc/value')
     for va,idx,name,identity in refs:

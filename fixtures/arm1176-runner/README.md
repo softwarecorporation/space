@@ -20,18 +20,22 @@ The [loader](../../services/darwin-armv6-macho.c) recognizes preferred-address, 
 
 The four Objective-C send entries share one guest method search. `objc_msgSendSuper` starts at the class in `objc_super` and passes the original receiver to the method. For structure results, `objc_msgSend_stret` and `objc_msgSendSuper_stret` preserve the hidden result pointer. Compiled clients check a returned structure containing the original receiver, selector, register argument and stack argument. The super-send clients give the receiver an empty subclass method table so an ordinary send cannot pass in its place.
 
-For unchanged Sudoku, preflight resolves **102 of 108 reference records**. The first unresolved reference is libSystem's `_mach_init_routine` at `0x60f4`. This is binding order, not an observed call. No release code executes and none of its 36 external relocations are applied.
+For unchanged Sudoku, preflight resolves **107 of 108 reference records**. The first unresolved reference is libSystem's `_mach_init_routine` at `0x60f4`. This is binding order, not an observed call. No release code executes and none of its 36 external relocations are applied. Required library admission is separate: LayerKit, CoreSurface and the toolchain libgcc install name are also required, even though no reference record uses their ordinals.
 
 The [offline owner check](check-class-owners.py) matches each import ordinal to an exact 1A543a dylib ID and its external definition table. All 18 class dependency slots (including the already supported pool) name `N_ABS | N_EXT` symbols with value zero. A zero is not an Objective-C receiver. The binder accepts a zero-addend external long relocation only when the corresponding guest class is in the selected provider tables; `__cls_refs` is connected separately. No mapping or new permission is needed for an absolute zero.
 
-| Owner in Sudoku | Bound class dependencies | Verified zero, no guest implementation |
-|---|---|---|
-| UIKit | UIApplication, UINavigationBar, UIWindow, UIHardware, UIView, UIAlertSheet | — |
-| CoreFoundation | NSObject (two slots), NSArray, NSMutableArray; guest implementations in Foundation | NSMutableDictionary |
-| Foundation | NSAutoreleasePool, NSNumber | NSKeyedArchiver, NSKeyedUnarchiver, NSFileManager, NSBundle |
-| libobjc.A.dylib | Protocol | — |
+| Owner in Sudoku | Bound class dependencies |
+|---|---|
+| UIKit | UIApplication, UINavigationBar, UIWindow, UIHardware, UIView, UIAlertSheet |
+| CoreFoundation | NSObject (two slots), NSArray, NSMutableArray, NSMutableDictionary; guest implementations in Foundation |
+| Foundation | NSAutoreleasePool, NSNumber, NSKeyedArchiver, NSKeyedUnarchiver, NSFileManager, NSBundle |
+| libobjc.A.dylib | Protocol |
 
 The [SDK clients](check-objc1.py) read the zero slot, then send `class`, `alloc`, `retain` and `retainCount` through the independent connected receiver. The existing UIKit geometry, navigation and event clients exercise the limited provider methods; this does not establish a full UIKit implementation. No new entry is made for UIResponder, which the guest implements but Sudoku does not import as a dependency.
+
+**Selected bundle files.** `mainBundle.bundlePath` uses the flat `.app` path from the activation, not `argv[0]`. Top-level resource lookup, existence and directory enumeration see only the selected SPBFILE1 rows and their implied directories. The guest uses the existing path-at trap; it cannot open a host directory. Paths are bounded to 191 printable ASCII bytes. Enumeration of a directory of files preserves selection order; nested traversal is not implemented. The dictionary copies string keys (up to eight), retains values, balances replacement and removal, and releases remaining entries at teardown. The keyed archive classes have their `NSCoder` parent and 72-byte instance layouts. Their file APIs explicitly stop the guest; neither forged success nor synthesized save data is available.
+
+The [SDK gate](check-foundation-files.py) extracts the unchanged `gameDataExists` and `pathToDataFile` IMPs (`0x527c..0x53ab`), selector and class refs, send stub and CFSTRs into a separate guest. Selecting `game.dat` changes the observed predicate from false to true without changing its code. Reordering two selected original puzzle files changes enumeration order. The [SDK driver](files-sdk.m) also verifies dictionary ownership and archive refusal. This is not a board launch.
 
 **Alert sheets.** The [owner check](check-class-owners.py) reads the 1A543a `UIAlertSheet : UIView` class, its 96-byte layout and its method signatures from UIKit. The link word at `0x601c` is zero; the receiver at `0x8018` is a class. The sheet assigns its delegate at byte 28, retains its context at byte 44, and retains the title, body and one or two button labels separately. No label, button object or dim window is fabricated in a fragile ivar.
 
@@ -39,7 +43,7 @@ Configuration does not present anything. `popupAlertAnimated:` immediately draws
 
 **Arrays.** On 1A543a, CoreFoundation's `NSArray` and `NSMutableArray` have four-byte public instances. Space keeps their elements in the Foundation RW/NX region, not inside the fragile object. Each nonempty array leases one of three stores of 128 guest references. Insertion retains each occurrence; deallocation releases each occurrence and returns the store. Only the mutable subclass implements `addObject:`. `initWithArray:` copies the references, not the backing. A factory result is autoreleased through the current guest pool.
 
-The [SDK client](array-sdk.m) executes Sudoku's two original argument sequences and sends (`0x2ab0..0x2acb`, `0x2b5c..0x2b6f`) on the connected array receiver. It reads back the original Yes/No and OK CFSTRs in order, then drains the pool. This tests buttons, not `UIAlertSheet`. Another client appends to an 80-element array and reads indices 79 and 80. This does **not** run `initCells`: 81 individual `addObject:` sends in one activation hit the existing instruction budget, and the object arena still admits only 16 live allocations, not 81 cell instances. There is no archiver, dictionary or new heap here.
+The [SDK client](array-sdk.m) executes Sudoku's two original argument sequences and sends (`0x2ab0..0x2acb`, `0x2b5c..0x2b6f`) on the connected array receiver. It reads back the original Yes/No and OK CFSTRs in order, then drains the pool. This tests buttons, not `UIAlertSheet`. Another client appends to an 80-element array and reads indices 79 and 80. This does **not** run `initCells`: 81 individual `addObject:` sends in one activation hit the existing instruction budget, and the object arena still admits only 16 live allocations, not 81 cell instances.
 
 **Constant strings.** The [loader](../../services/darwin-armv6-macho.c) accepts a zero-addend external long relocation at the `isa` of each 16-byte record in `__DATA,__const` or `__DATA,__cfstring`. Each record must describe `0x7c8` ASCII with a bounded length and trailing NUL in a read-only C-string section. After binding, descriptors and class/method tables are read-only and non-executable; only [guest methods](../../services/darwin-armv6-cfstring.c) are executable. The [SDK check](check-cfstring.py) reads a compiler-emitted literal and, in a separate executable, the 18 original Sudoku records and their bytes. Neither UTF-16 nor mutable strings are supported by this ARM profile.
 
@@ -141,7 +145,7 @@ The [SDK client](protocol-sdk.m) looks up the release's `NSCoding` through Found
 
 The [cell client](cell-client.c) runs [with and without the release adoption records](cell-client.S). Both exit 104 after reading `CGRect` at byte 4, checking the integer at 20 and byte at 24 on distinct receivers, and verifying that the byte store preserves adjacent padding. Neither test invokes a coder.
 
-For an ivar pointing to `int` or `char`, any level of indirection occupies one aligned four-byte slot. Inspection never follows that pointer. In the **unchanged** image, `SudokuController.board` (`^^i`) passes the layout check and the `NSNumber` class reference at `0x8024` resolves. The next missing class reference is `NSBundle` at `0x8030`. Inspection does not bind or run the image.
+For an ivar pointing to `int` or `char`, any level of indirection occupies one aligned four-byte slot. Inspection never follows that pointer. In the **unchanged** image, `SudokuController.board` (`^^i`) passes the layout check and all class references resolve. Inspection does not bind or run the image.
 
 ### Attached content and navigation buttons
 

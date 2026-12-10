@@ -117,7 +117,7 @@ for name, payload, expected in cases:
 (resources/'Sudoku').write_bytes(release)
 bundle_pack.extend(['--bundle-resource','Sudoku'])
 commands.append(('darwinrun check --inspect-objc1 '+guest_dir+'Sudoku',
-                 'ARM ObjC1 unresolved class reference NSBundle\n'+refusal))
+                 'ARM ObjC1 class graph validated; inspection only\ndarwin: process exit 0'))
 run(*bundle_pack)
 boot(out/'controls.bin', commands, out/'controls.log')
 
@@ -180,7 +180,7 @@ for mode, name, expected in [(1,'no-pool',fheader+pool_exception),(2,'pool-full'
 path = fexe.index(b'/System/Library/Frameworks/Foundation.framework/Foundation\0')
 assert struct.unpack_from('<I',fexe,path-4)==(300<<16,)
 for name, offset, value, expected in [
-        ('incompatible-foundation',path-4,301<<16,'ARM unsupported image profile; no entry\ndarwin: process exit 2'),
+        ('incompatible-foundation',path-4,301<<16,'ARM resolved 3/3 references; required library unavailable: /System/Library/Frameworks/Foundation.framework/Foundation; no entry\ndarwin: process exit 2'),
         ('short-subclass',fsym['child']+20,0,refusal)]:
     changed = bytearray(fexe)
     struct.pack_into('<I',changed,offset,value)
@@ -226,7 +226,7 @@ for label,cls,cf,absent,implemented in [
         ('navbar','UINavigationBar',False,False,True), ('hardware','UIHardware',False,False,True),
         ('no-foundation','NSObject',True,True,False), ('array','NSArray',True,False,True),
         ('mutable-array','NSMutableArray',True,False,True), ('no-array-provider','NSArray',True,True,False),
-        ('dictionary','NSMutableDictionary',True,False,False),
+        ('dictionary','NSMutableDictionary',True,False,True),
         ('alert','UIAlertSheet',False,False,True),('wrong-alert-owner','UIAlertSheet',True,False,False)]:
     flags=(['-DDEP_CF'] if cf else [])+(['-DABSENT_FOUNDATION'] if absent else [])
     run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK',f'-DDEP_CLASS="{cls}"',
@@ -599,7 +599,7 @@ for group,tests in [('protocol',[
 
 run(*pack,'release.bin',f'20:{a.sudoku.resolve()}',lib,f'45:{a.translator.resolve()}')
 release_refusal=('ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-    'ARM resolved 102/108 references; first unsupported 60f4 _mach_init_routine from /usr/lib/libSystem.B.dylib\n'
+    'ARM resolved 107/108 references; first unsupported 60f4 _mach_init_routine from /usr/lib/libSystem.B.dylib\n'
     'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')
 boot(out/'release.bin',[(cmd,release_refusal) for cmd in ('darwinrun Sudoku',
     'darwinrun --display-info --focused-work-surface Sudoku')],out/'release.log')

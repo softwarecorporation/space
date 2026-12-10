@@ -86,7 +86,7 @@ def check(args,out,boot):
         wrong_cf[0x77e7]=2          # Foundation owns the pool dependency, not these literals
         exe.write_bytes(wrong_cf)
         launch('release-owner',[('darwinrun literal','ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-            'ARM resolved 84/108 references; first unsupported 60f4 _mach_init_routine from /usr/lib/libSystem.B.dylib\n'
+            'ARM resolved 89/108 references; first unsupported 60f4 _mach_init_routine from /usr/lib/libSystem.B.dylib\n'
             'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
 
     for name,section,objects,text in clients:

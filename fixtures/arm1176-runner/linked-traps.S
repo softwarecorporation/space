@@ -11,6 +11,18 @@ _linked_call:
     negq %rax
 1:  ret
 
+// Three arguments; a pointer, if any, belongs to the linked translator.
+.globl _linked_call3
+_linked_call3:
+    movq %rdi,%rax
+    movq %rsi,%rdi
+    movq %rdx,%rsi
+    movq %rcx,%rdx
+    syscall
+    jnc 1f
+    negq %rax
+1:  ret
+
 .globl _linked_mach_message
 _linked_mach_message:
     movq %rcx,%r10
