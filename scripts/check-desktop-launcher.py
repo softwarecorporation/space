@@ -52,6 +52,9 @@ fn main()->Int{{heap[8+24]=9;heap[8+64+24]=42;heap[8+128+24]=7;comp-win-close({c
 for decoder in ('mouse', 'input'):
     decoder_text = (root/f'components/{decoder}.in').read_text()
     functions = []
+    if decoder == 'mouse':
+        begin = decoder_text.index('var ps2-set1-ascii:')
+        functions.append(decoder_text[begin:decoder_text.index('\n\n', begin)])
     for name in ('ps2-scancode-ascii', 'ps2-kbd-getchar'):
         begin = decoder_text.index('fn '+name+'(')
         functions.append(decoder_text[begin:decoder_text.index('\n}', begin)+2])

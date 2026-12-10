@@ -239,68 +239,23 @@ fn ps2-kbd-has-data() -> Int {
   return 0
 }
 
+// Eight consecutive codes per row. Preserve the existing unmapped-key result.
+var ps2-set1-ascii: [Int] = [
+  -1, 27, 49, 50, 51, 52, 53, 54,
+  55, 56, 57, 48, 45, 61, 8, 9,
+  113, 119, 101, 114, 116, 121, 117, 105,
+  111, 112, 91, 93, 10, -1, 97, 115,
+  100, 102, 103, 104, 106, 107, 108, 59,
+  39, 96, -1, 92, 122, 120, 99, 118,
+  98, 110, 109, 44, 46, 47, -1, -1,
+  -1, 32, -1, -1, -1, -1, -1, -1,
+  -1, -1, -1, -1, -1, -1, -1, 132,
+  128, 128, -1, 129, -1, 130, -1, 133,
+  131, 129]
+
 fn ps2-scancode-ascii(sc: Int) -> Int {
-  if sc == 0x01 { return 27 }
-  if sc == 0x0E { return 8 }
-  if sc == 0x0F { return 9 }
-  if sc == 0x1C { return 10 }
-  if sc == 0x39 { return 32 }
-  if sc == 0x48 { return 128 }
-  if sc == 0x4B { return 129 }
-  if sc == 0x4D { return 130 }
-  if sc == 0x50 { return 131 }
-  if sc == 0x47 { return 132 }
-  if sc == 0x4F { return 133 }
-  if sc == 0x49 { return 128 }
-  if sc == 0x51 { return 129 }
-  if sc == 0x02 { return 49 }
-  if sc == 0x03 { return 50 }
-  if sc == 0x04 { return 51 }
-  if sc == 0x05 { return 52 }
-  if sc == 0x06 { return 53 }
-  if sc == 0x07 { return 54 }
-  if sc == 0x08 { return 55 }
-  if sc == 0x09 { return 56 }
-  if sc == 0x0A { return 57 }
-  if sc == 0x0B { return 48 }
-  if sc == 0x10 { return 113 }
-  if sc == 0x11 { return 119 }
-  if sc == 0x12 { return 101 }
-  if sc == 0x13 { return 114 }
-  if sc == 0x14 { return 116 }
-  if sc == 0x15 { return 121 }
-  if sc == 0x16 { return 117 }
-  if sc == 0x17 { return 105 }
-  if sc == 0x18 { return 111 }
-  if sc == 0x19 { return 112 }
-  if sc == 0x1E { return 97 }
-  if sc == 0x1F { return 115 }
-  if sc == 0x20 { return 100 }
-  if sc == 0x21 { return 102 }
-  if sc == 0x22 { return 103 }
-  if sc == 0x23 { return 104 }
-  if sc == 0x24 { return 106 }
-  if sc == 0x25 { return 107 }
-  if sc == 0x26 { return 108 }
-  if sc == 0x2C { return 122 }
-  if sc == 0x2D { return 120 }
-  if sc == 0x2E { return 99 }
-  if sc == 0x2F { return 118 }
-  if sc == 0x30 { return 98 }
-  if sc == 0x31 { return 110 }
-  if sc == 0x32 { return 109 }
-  if sc == 0x0C { return 45 }
-  if sc == 0x0D { return 61 }
-  if sc == 0x1A { return 91 }
-  if sc == 0x1B { return 93 }
-  if sc == 0x27 { return 59 }
-  if sc == 0x28 { return 39 }
-  if sc == 0x29 { return 96 }
-  if sc == 0x2B { return 92 }
-  if sc == 0x33 { return 44 }
-  if sc == 0x34 { return 46 }
-  if sc == 0x35 { return 47 }
-  return -1
+  if sc < 0 || sc >= 82 { return -1 }
+  return ps2-set1-ascii[sc]
 }
 
 fn ps2-kbd-getchar() -> Int {
