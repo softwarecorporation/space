@@ -36,6 +36,12 @@ int main(void) {
     CFPropertyListRef enabled = CFPreferencesCopyAppValue(CFSTR("enabled"), app);
     if (enabled != kCFBooleanTrue) return 9;
     CFRelease(enabled);
+    [defaults setBool:NO forKey:@"enabled"];
+    if ([defaults boolForKey:@"enabled"] || [defaults objectForKey:@"enabled"] != (id)kCFBooleanFalse) return 11;
+    [defaults setBool:YES forKey:@"enabled"];
+    enabled = CFPreferencesCopyAppValue(CFSTR("enabled"), app);
+    if (enabled != kCFBooleanTrue) return 12;
+    CFRelease(enabled);
     /* Leave enabled set. A second Space launch must still start empty. */
     return puts("NSUserDefaults: PASS") < 0 ? 10 : 0;
 }

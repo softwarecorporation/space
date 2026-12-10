@@ -1467,6 +1467,12 @@ void defaults_set(const void *self, const void *sel, const void *value, const st
     prefs_set(key, value, &current_app_string);
 }
 
+void defaults_set_bool(const void *self, const void *sel, signed char enabled, const struct literal *key)
+{
+    (void)self; (void)sel;
+    prefs_set(key, enabled ? bool_true : bool_false, &current_app_string);
+}
+
 void defaults_remove(const void *self, const void *sel, const struct literal *key)
 {
     defaults_set(self, sel, NULL, key);
