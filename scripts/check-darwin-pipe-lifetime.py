@@ -53,6 +53,9 @@ fn darwin-app-byte(va:Int)->Int{if va>=24576 && va<32768{return va;}return 0;}
 fn domain-page-flags(domain:Int,va:Int)->Int{if va<28672{return 7;}return 5;}
 fn min(a:Int,b:Int)->Int{if a<b{return a;}return b;}
 '''
+bundle = (root / 'components/darwin-bundle-file.in').read_text()
+start = bundle.index('fn darwin-buffer-mapped(')
+source += bundle[start:bundle.index('\n}', start) + 2] + '\n'
 source += (root / 'components/darwin-linked-pipe.in').read_text().split('\n', 1)[1]
 vfs = (root / 'components/vfs.in').read_text()
 record_start = vfs.index("struct VfsStreamPair {")
