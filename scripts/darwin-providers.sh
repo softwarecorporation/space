@@ -30,9 +30,9 @@ build_darwin_providers() {
       appkit) base=0x50004000; opt=-Oz; body=(-Wl,--defsym,provider_body=0x500f0000); limit=65536
         if [[ -n ${ZLIB_DIR:-} ]]; then
           defines+=(-DSPACE_APPKIT_CATALOG=1)
-          # Keep the immutable ABI and its methods, not unused freestanding helpers.
+          # Optimize the catalog build against the methods reachable from the ABI header.
           image="$out/appkit.elf"
-          body+=(-ffunction-sections -fdata-sections -Wl,--oformat,elf64-x86-64,--gc-sections,--undefined=app_class)
+          body+=(-flto -ffunction-sections -fdata-sections -Wl,--oformat,elf64-x86-64,--gc-sections,--undefined=app_class)
         fi
         python3 "$services/../scripts/pack-ttf-asset.py" tabular-advances "$services/../assets/fonts/SpaceSans.ttf" -o "$out/tabular-advances.bin" || return ;;
       corefoundation) base=0x500d0000; opt=-Oz; limit=65536
