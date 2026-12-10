@@ -599,6 +599,6 @@ for group,tests in [('protocol',[
 
 run(*pack,'release.bin',f'20:{a.sudoku.resolve()}',lib,f'45:{a.translator.resolve()}')
 release_refusal=('ARMv6 entry 2310 segments 6 dylibs 10 imports 56 indirect 72 relocations 36\n'
-    'ARM resolved 108/108 references; required library unavailable: /System/Library/Frameworks/LayerKit.framework/LayerKit; no entry\ndarwin: process exit 2')
+    'ARM resolved 108/108 references; required library unavailable: /System/Library/Frameworks/CoreSurface.framework/CoreSurface; no entry\ndarwin: process exit 2')
 boot(out/'release.bin',[(cmd,release_refusal) for cmd in ('darwinrun Sudoku',
     'darwinrun --display-info --focused-work-surface Sudoku')],out/'release.log')

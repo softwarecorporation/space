@@ -32,12 +32,11 @@ static unsigned index_of(id self) {
     __builtin_trap();
 }
 struct instance_extra *foundation_extra(id self) { return &S->slot[index_of(self)].extra; }
-static id alloc(id self, const char *cmd) {
-    const struct cls *c=(const struct cls *)self;
+id foundation_alloc_class(const struct cls *c) {
     if (c->size<sizeof(id) || c->size>sizeof S->slot[0].object) return 0;
     for (unsigned i=0;i<objects;++i) if (!S->slot[i].refs) {
         id obj=&S->slot[i].object;
-        for (unsigned j=0;j<words-1;++j) obj->fields[j]=0;
+        __builtin_memset_inline(obj->fields,0,sizeof obj->fields);
         __builtin_memset_inline(&S->slot[i].extra,0,sizeof S->slot[i].extra);
         S->file[i].dict.count=0; /* empty dictionary or empty path when reusing a slot */
         S->slot[i].refs=1;
@@ -46,6 +45,7 @@ static id alloc(id self, const char *cmd) {
     }
     return 0;
 }
+static id alloc(id self,const char *cmd) { return foundation_alloc_class((const struct cls *)self); }
 static id identity(id self, const char *cmd) { return self; }
 static id instance_class(id self, const char *cmd) { return (id)self->isa; }
 static signed char responds(id self,const char *cmd,const char *name) {
@@ -72,6 +72,13 @@ id foundation_dealloc(id self, const char *cmd) {
     S->slot[index_of(self)].refs=0;
     self->isa=0;
     return 0;
+}
+/* Only for a sealed provider class with NSObject's plain -dealloc. Never
+ * skip subclass dispatch on the general -release path. */
+void foundation_drop_plain(id self,const struct cls *exact) {
+    unsigned *refs=&S->slot[index_of(self)].refs;
+    if (self->isa!=exact) __builtin_trap();
+    if (!--*refs) self->isa=0;
 }
 static id release(id self, const char *cmd) {
     unsigned *refs=&S->slot[index_of(self)].refs;

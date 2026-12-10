@@ -1,5 +1,6 @@
 /* ARM ObjC1 object layout and bounded window adapter. */
 #include "darwin-armv6-objc1-record.h"
+#include "darwin-armv6-layer.h"
 #include "darwin-armv6-focused-turn.h"
 #include "darwin-armv6-objc1.h"
 
@@ -113,25 +114,28 @@ const struct cls uikit_responder={&responder_meta,&foundation_object,"UIResponde
 static const struct cls app_meta={&foundation_meta,&responder_meta,"UIApplication",0,0x4002,48};
 const struct cls uikit_application={&app_meta,&uikit_responder,"UIApplication",0,0x4001,sizeof(struct application),0,&application_methods};
 
-/* Pre-SDK UIView has no inline rectangle. Keep the untransformed frame in
- * provider storage; _layer stays nil because there is no LayerKit object. */
+/* 1A543a -_createLayerWithFrame: assigns the delegate and stores the
+ * retained layer at byte 4. No compositor resource belongs to this object. */
 struct view { const struct cls *isa; id layer, tap_info, gesture_info; float charge; int tag; unsigned flags; };
 _Static_assert(sizeof(struct view)==28, "ZBBoardView.controller starts at byte 28");
-struct rect { float x, y, width, height; };
-_Static_assert(sizeof(struct rect)==sizeof(((struct instance_extra *)0)->words), "one ARM CGRect");
+static id layer_class(id cls,const char *cmd) { return (id)&lk_layer; }
 static id init_frame(id self,const char *cmd,struct rect r) {
-    __builtin_memcpy(foundation_extra(self),&r,sizeof r);
+    struct view *v=(struct view *)self;
+    if (!v->layer) {
+        id cls=objc_msgSend((id)v->isa,"layerClass");
+        if (cls!=(id)&lk_layer) __builtin_trap(); /* custom layer types not implemented */
+        v->layer=lk_new_view_layer(self);
+    }
+    lk_set_frame(v->layer,0,r);
     return self;
 }
-static struct rect frame(id self,const char *cmd) {
-    struct rect r;
-    __builtin_memcpy(&r,foundation_extra(self),sizeof r);
-    return r;
-}
 static struct rect bounds(id self,const char *cmd) {
-    struct rect r=frame(self,cmd);
-    r.x=r.y=0;
-    return r;
+    id l=((struct view *)self)->layer;
+    return l ? lk_bounds(l,0) : (struct rect){0};
+}
+static struct rect frame(id self,const char *cmd) {
+    id l=((struct view *)self)->layer;
+    return l ? lk_frame(l,0) : (struct rect){0};
 }
 #define RECT "{CGRect={CGPoint=ff}{CGSize=ff}}"
 static void add_subview(id,const char *,id);
@@ -140,7 +144,8 @@ static id view_dealloc(id,const char *);
 LIST(view_methods,6,{"addSubview:","v12@0:4@8",(imp)add_subview},METHOD("superview","@",superview),
      METHOD("dealloc","v",view_dealloc),{"initWithFrame:","@24@0:4" RECT "8",(imp)init_frame},
      METHOD("frame",RECT,frame),METHOD("bounds",RECT,bounds));
-static const struct cls view_meta={&foundation_meta,&responder_meta,"UIView",0,0x4002,48};
+LIST(view_class_methods,1,METHOD("layerClass","#",layer_class));
+static const struct cls view_meta={&foundation_meta,&responder_meta,"UIView",0,0x4002,48,0,&view_class_methods};
 const struct cls uikit_view={&view_meta,&uikit_responder,"UIView",0,0x4001,sizeof(struct view),0,&view_methods};
 
 /* Struct-return IMP: the translator recognizes only this linked ARM SVC site.
@@ -158,8 +163,7 @@ struct window {
     unsigned flags;
 };
 _Static_assert(sizeof(struct window)==64, "pre-SDK UIWindow : UIView");
-/* No fake GSWindow or layer. Geometry lives outside the fragile instance;
- * only the translator knows which live receiver, if any, owns the loan. */
+/* Only the translator knows which live receiver, if any, owns the loan. */
 __attribute__((naked)) void uikit_window_action(id self,unsigned op,const struct rect *r) {
     __asm__("svc #0x80\n bx lr");
 }

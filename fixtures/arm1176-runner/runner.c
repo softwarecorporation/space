@@ -8,6 +8,7 @@
 #include "term-symbols.h"
 #include "mach-symbols.h"
 #include "foundation-symbols.h"
+#include "layer-symbols.h"
 #include "cfstring-symbols.h"
 #include "uikit-symbols.h"
 #include "protocol-symbols.h"
@@ -131,8 +132,9 @@ static void hex(char *s, uint32_t x) {
     for (int i = 7; i >= 0; --i, x >>= 4) s[i] = "0123456789abcdef"[x & 15];
 }
 
-enum provider { no_provider, libsystem, libobjc, coregraphics, foundation, uikit, graphicsservices, corefoundation };
+enum provider { no_provider, libsystem, libobjc, coregraphics, foundation, uikit, graphicsservices, corefoundation, layerkit };
 static enum provider provider(const char *name, uint32_t compatibility) {
+    if (compatibility==0x100 && !strcmp(name,"/System/Library/Frameworks/LayerKit.framework/LayerKit")) return layerkit;
     if (compatibility==(150u<<16) && !strcmp(name,"/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")) return corefoundation;
     if (compatibility==(1u<<16) && !strcmp(name,"/System/Library/Frameworks/GraphicsServices.framework/GraphicsServices")) return graphicsservices;
     if (compatibility == (1u<<16) && !strcmp(name,"/System/Library/Frameworks/UIKit.framework/UIKit")) return uikit;
@@ -172,6 +174,10 @@ static const unsigned char dispatch[] = {
 #include "foundation.inc"
 }, foundation_ro[] = {
 #include "foundation-ro.inc"
+}, layer_code[] = {
+#include "layer.inc"
+}, layer_ro[] = {
+#include "layer-ro.inc"
 }, uikit_code[] = {
 #include "uikit.inc"
 }, uikit_ro[] = {
@@ -192,6 +198,8 @@ _Static_assert(sizeof cfstring_code<=page && sizeof cfstring_ro<=page,"ARM CF co
 _Static_assert(sizeof rune_locale==3156, "Libc-391.5.22 ARM32 _RuneLocale");
 _Static_assert(sizeof foundation_code<=2*page && sizeof foundation_ro<=2*page && arm_foundation_bytes<=2*page, "ARM Foundation mapping bounds");
 _Static_assert(sizeof uikit_code<=2*page && sizeof uikit_ro<=page, "ARM UIKit mapping bounds");
+_Static_assert(sizeof layer_code<=page && sizeof layer_ro<=page,"ARM LayerKit mapping bounds");
+static const uint32_t layer_vas[]={VA_lk_layer};
 static const uint32_t protocol_vas[]={VA_objc_object,VA_objc_protocol_class};
 static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_foundation_array,VA_foundation_mutable_array,
                                    VA_foundation_value,VA_foundation_number,VA_foundation_boxed_number,
@@ -201,6 +209,7 @@ static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_ui
 static const struct arm_objc1_provider class_providers[]={
     {protocol_ro,ARM_PROTOCOL_RO,sizeof protocol_ro,protocol_vas,2,VA_objc_protocol_class},
     {foundation_ro,ARM_FOUNDATION_RO,sizeof foundation_ro,class_vas,sizeof class_vas/sizeof class_vas[0]},
+    {layer_ro,ARM_LAYER_RO,sizeof layer_ro,layer_vas,1},
     {uikit_ro,ARM_UIKIT_RO,sizeof uikit_ro,uikit_vas,sizeof uikit_vas/sizeof uikit_vas[0]}
 };
 _Static_assert(sizeof mach_code <= page, "Mach veneers must fit one RX page");
@@ -268,6 +277,7 @@ static const struct arm_export exports[] = {
     CLASS_DEP(uikit,UINavigationBar,uikit_navbar), CLASS_DEP(uikit,UIHardware,uikit_hardware),
     CLASS_DEP(uikit,UIAlertSheet,uikit_alert),
     CLASS_DEP(libobjc,Protocol,objc_protocol_class), CLASS_DEP(foundation,NSNumber,foundation_number),
+    CLASS_DEP(layerkit,LKLayer,lk_layer),
     CLASS_DEP(foundation,NSBundle,fs_bundle), CLASS_DEP(foundation,NSFileManager,fs_manager),
     CLASS_DEP(corefoundation,NSMutableDictionary,fs_mutable_dict), CLASS_DEP(foundation,NSKeyedArchiver,fs_archive),
     CLASS_DEP(foundation,NSKeyedUnarchiver,fs_unarchive),
@@ -660,15 +670,17 @@ static int map(uint32_t va, unsigned size, unsigned perm, const void *bytes, uns
 }
 
 static int selected_classes(const struct arm_image *plan) {
-    int f=0,u=0,rt=0;
+    int f=0,u=0,l=0,rt=0;
     for (unsigned i=0;i<plan->libraries;++i) {
         enum provider lib=provider(plan->library[i],plan->compatibility[i]);
-        f|=lib==foundation; u|=lib==uikit; rt|=lib==libobjc;
+        f|=lib==foundation; u|=lib==uikit; l|=lib==layerkit; rt|=lib==libobjc;
     }
-    return u && !f ? -1 : rt ? 1+f+u : 0;
+    if (l && (!f || !rt)) return -2;
+    return u && !f ? -1 : rt ? 1+f+(l||u)+u : 0;
 }
 
 static int connect_classes(const struct arm_image *plan, int classes, enum arm_objc1_use use, struct arm_objc1_links *links) {
+    if (classes==-2) { puts("ARM LayerKit requires Foundation and libobjc; no entry"); return 0; }
     if (classes<0) { puts("ARM UIKit requires Foundation; no entry"); return 0; }
     if (arm_objc1_links(raw,plan,class_providers,classes,use,links)) return 1;
     if (links->owner && links->missing) {
@@ -713,7 +725,12 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     }
     int objc = 0, runtime = 0, classes=selected_classes(&plan);
     for (unsigned j=0;j<plan.sections;++j) objc |= plan.section[j].role >= objc_class;
-    for (unsigned j=0;j<plan.libraries;++j) runtime |= libs[j] == libobjc;
+    for (unsigned j=0;j<plan.libraries;++j) {
+        runtime |= libs[j] == libobjc;
+        if (libs[j]==layerkit && (!objc || classes<3)) {
+            puts("ARM LayerKit requires an ObjC1 client with Foundation and libobjc; no entry"); return 2;
+        }
+    }
     unsigned char target[arm_max_refs], needed[export_count] = {0};
     unsigned resolved = 0, first = plan.refs;
     for (unsigned i=0; i<plan.refs; ++i) {
@@ -755,7 +772,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         for (unsigned i=0;i<links.count;++i) write32(NULL,links.patch[i].slot,links.patch[i].value);
         for (unsigned i=0;i<plan.sections;++i) if (plan.section[i].role>=objc_class) regions[i].perm=rd;
     }
-    if ((needed[app_main] || needed[app_cell]) && (!objc || classes!=3)) return 2;
+    if ((needed[app_main] || needed[app_cell]) && (!objc || classes!=4)) return 2;
     if (needed[gs_location]) ++region_limit; /* one checked GraphicsServices RX veneer */
     if (needed[default_locale]) ++region_limit;
     if (needed[literal_class]) {
@@ -800,7 +817,12 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
             !map(ARM_FOUNDATION_RO,sizeof foundation_ro,rd,foundation_ro,&used) ||
             !map(ARM_FOUNDATION_STATE,arm_foundation_bytes,rd|wr,NULL,&used)) return 2;
         sends=1; /* The provider itself sends release and dealloc. */
-        if (classes==3) {
+        if (classes>=3) {
+            region_limit+=2;
+            if (!map(ARM_LAYER_CODE,sizeof layer_code,rd|ex,layer_code,&used) ||
+                !map(ARM_LAYER_RO,sizeof layer_ro,rd,layer_ro,&used)) return 2;
+        }
+        if (classes==4) {
             region_limit+=3;
             if (!map(ARM_UIKIT_CODE,sizeof uikit_code,rd|ex,uikit_code,&used) ||
                 !map(ARM_UIKIT_RO,sizeof uikit_ro,rd,uikit_ro,&used) ||

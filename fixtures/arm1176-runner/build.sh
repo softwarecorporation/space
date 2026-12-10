@@ -35,7 +35,7 @@ xxd -i < "$build/printf.bin" > "$build/printf.inc"
 cp "$build/msg-send.bin" "$out/msg-send.bin"
 llvm-nm-19 -g --defined-only "$build/msg-send.arm" "$build/putchar.arm" "$build/perror.arm" | awk '$2=="T" {print "#define OFF_"$3" 0x"$1}' > "$build/guest-offsets.h"
 # Link guest calls and literal pools before exporting addresses to the x86 runner.
-for name in live term mach foundation uikit cfstring protocol; do
+for name in live term mach foundation layer uikit cfstring protocol; do
     unit=live-images; entry=${name}_register; extra=(); fp=()
     if [[ $name == term ]]; then unit=termination; fi
     if [[ $name == mach ]]; then
@@ -52,6 +52,16 @@ for name in live term mach foundation uikit cfstring protocol; do
         off=$(awk '$2=="OFF_objc_msgSend" {print $3}' "$build/guest-offsets.h")
         extra=("--section-start=.rodata=$ro" "--defsym=foundation_state=$state" "--defsym=objc_msgSend=$((dispatch+off))")
     fi
+    if [[ $name == layer ]]; then
+        unit=../../services/darwin-armv6-layer; entry=lk_layer
+        fp=(-mfpu=vfp -mfloat-abi=softfp)
+        ro=$(awk '$2=="ARM_LAYER_RO" {print $3}' "$here/live-layout.h")
+        extra=("--section-start=.rodata=$ro")
+        for symbol in foundation_object foundation_meta foundation_alloc_class foundation_drop_plain; do
+            va=$(awk -v key="VA_$symbol" '$2==key {print $3}' "$build/foundation-symbols.h")
+            extra+=("--defsym=$symbol=$va")
+        done
+    fi
     if [[ $name == uikit ]]; then
         unit=../../services/darwin-armv6-uikit; entry=uikit_application
         fp=(-mfpu=vfp -mfloat-abi=softfp)
@@ -61,6 +71,10 @@ for name in live term mach foundation uikit cfstring protocol; do
         extra=("--section-start=.rodata=$ro" "--defsym=ui_state=$state" "--defsym=term_exit=$exit_fn" "--defsym=objc_msgSend=$((dispatch+off))")
         for symbol in foundation_object foundation_meta foundation_extra foundation_dealloc foundation_pool; do
             va=$(awk -v key="VA_$symbol" '$2==key {print $3}' "$build/foundation-symbols.h")
+            extra+=("--defsym=$symbol=$va")
+        done
+        for symbol in lk_layer lk_new_view_layer lk_drop_view_layer lk_frame lk_set_frame lk_bounds; do
+            va=$(awk -v key="VA_$symbol" '$2==key {print $3}' "$build/layer-symbols.h")
             extra+=("--defsym=$symbol=$va")
         done
     fi
@@ -82,7 +96,7 @@ for name in live term mach foundation uikit cfstring protocol; do
     llvm-objcopy-19 -O binary --only-section=.text "$build/$name.elf" "$build/$name.bin"
     xxd -i < "$build/$name.bin" > "$build/$name.inc"
     llvm-nm-19 -g --defined-only "$build/$name.elf" | awk '$2=="T" || $2=="R" {print "#define VA_"$3" 0x"$1}' > "$build/$name-symbols.h"
-    if [[ $name == foundation || $name == uikit || $name == cfstring || $name == protocol ]]; then
+    if [[ $name == foundation || $name == layer || $name == uikit || $name == cfstring || $name == protocol ]]; then
         llvm-objcopy-19 --dump-section .rodata="$build/$name-ro.bin" "$build/$name.elf"
         xxd -i < "$build/$name-ro.bin" > "$build/$name-ro.inc"
     fi

@@ -27,6 +27,8 @@
 #define ARM_PROTOCOL_CODE    0x1a4000
 #define ARM_PROTOCOL_RO      0x1a5000
 #define ARM_PROTOCOL_SLOT    0x1a6000
+#define ARM_LAYER_CODE       0x1ab000
+#define ARM_LAYER_RO         0x1ac000
 #define ARM_DISPATCH_CODE    0x181000
 #define ARM_RAW_EXIT    0x180000
 #define ARM_ERRNO       0x183000

@@ -18,6 +18,7 @@ objc_msgSend:
     mov lr, r1                  @ return address is already saved
 .Lsearch:
     mov r11, #20                @ 16 image metaclasses, UIApplication/UIResponder/NSObject, root class
+    ldrb r8, [lr]               @ most rejected selectors differ in their first byte
 .Llist:
     ldr r4, [r10, #28]          @ direct on-disk list or connected single list
     cmp r4, #0
@@ -28,17 +29,25 @@ objc_msgSend:
     ble .Lsuper
 .Lnext:
     ldr r6, [r4], #12           @ method_name; advance to next objc_method
-    mov r7, lr
+    ldrb r12, [r6], #1
+    cmp r12, r8
+    bne .Ladvance
+    cmp r12, #0
+    beq .Lfound
+    add r7, lr, #1
 .Lcompare:
     ldrb r12, [r6], #1
     ldrb r8, [r7], #1
     cmp r12, r8
-    bne .Ladvance
+    bne .Lreload
     cmp r12, #0
     bne .Lcompare
+.Lfound:
     ldr r12, [r4, #-4]          @ preceding objc_method.method_imp (ARM or Thumb)
     pop {r4-r8, r10, r11, lr}
     bx r12
+.Lreload:
+    ldrb r8, [lr]
 .Ladvance:
     subs r5, r5, #1
     bne .Lnext

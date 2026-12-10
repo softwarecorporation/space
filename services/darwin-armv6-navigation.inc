@@ -122,6 +122,8 @@ static id view_dealloc(id self,const char *sel) {
     struct instance_extra *e=foundation_extra(self);
     if (e->parent) __builtin_trap();
     while (e->first) { in_window(e->first,0); unlink_child(self,e->first); }
+    id l=((struct view *)self)->layer;
+    if (l) lk_drop_view_layer(l);
     return foundation_dealloc(self,sel);
 }
 static void titles(id self,const char *sel,id left,id right,signed char back) {
