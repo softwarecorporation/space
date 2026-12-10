@@ -101,7 +101,11 @@ def run(image, out, mode, car=None):
                 print(f'{mode}: refused modal and closed loan.'); return
             def opened(name='open'):
                 if b'darwin: process exit' in (s:=logfile.read_bytes()[mark:]): raise AssertionError(s)
-                img=shot(name); return img if pixel(img,0,0)==bytes.fromhex('f4f1eb') else None
+                img=shot(name)
+                paper=bytes.fromhex('f4f1eb')
+                # QMP can capture the top of the catalog before its final scanlines.
+                if car and pixel(img,779,359)!=paper: return None
+                return img if pixel(img,0,0)==paper else None
             img=wait(opened,'committed modal')
             paper,ink=bytes.fromhex('f4f1eb'),bytes.fromhex('252b31')
             texts=([(80,84,'Review the draft before closing.')] if mode=='sdk' else [
