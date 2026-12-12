@@ -147,6 +147,9 @@ app_properties: dd 16, 1
     dq delegate_sel, app_delegate_attrs
 menu_properties: dd 16, 1
     dq delegate_sel, menu_delegate_attrs
+win_properties: dd 16, 1
+    dq delegate_sel, win_delegate_attrs
+win_delegate_attrs: db 'T@"<NSWindowDelegate>",W',0
 app_delegate_attrs: db 'T@"<NSApplicationDelegate>"',0
 menu_delegate_attrs: db 'T@"<NSMenuDelegate>",W',0
 section .provider
@@ -287,8 +290,8 @@ instance_methods:
 send_action_sel: db 'sendAction:to:from:',0
 send_action_type: db 'c40@0:8:16@24@32',0
 section .provider
-appkit_class win, responder_class, responder_meta, 64, win_methods, 0
-appkit_class menu, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 56, menu_methods, 0, 8, menu_properties
+appkit_class win, responder_class, responder_meta, 80, win_methods, 0, 8, win_properties
+appkit_class menu, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 64, menu_methods, 0, 8, menu_properties
 section .rodata
 class_methods:
     dd 24, 1

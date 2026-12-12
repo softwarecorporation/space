@@ -28,6 +28,13 @@ static int nib_fields(struct nib_reader *r, unsigned ref, unsigned count)
     return nib_span(r, ref, 13, &d) && d.n == count;
 }
 
+static int nib_archive_fields(struct nib_reader *r,unsigned archive,unsigned top)
+{
+    struct nib_span font;
+    return nib_fields(r,archive,4) && (nib_fields(r,top,1) || (nib_fields(r,top,2) &&
+        nib_span(r,nib_field(r,top,"IB.systemFontUpdateVersion"),1,&font)));
+}
+
 static int nib_instance_fields(struct nib_reader *r, unsigned ref, unsigned count)
 {
     return nib_fields(r, ref, count) && nib_fields(r, nib_descriptor(r, ref), 2);
@@ -51,10 +58,7 @@ static int nib_launch_shape(struct nib_reader *r, unsigned archive, struct nib_s
 {
     unsigned top = nib_field(r, archive, "$top"), data = nib_resolve(r, nib_field(r, top, "IB.objectdata"));
     unsigned array = nib_resolve(r, nib_field(r, data, "NSConnections"));
-    struct nib_span font_version;
-    if (owner == delegate || links.n != 1 || !nib_fields(r, archive, 4) ||
-        !(nib_fields(r, top, 1) || (nib_fields(r, top, 2) &&
-            nib_span(r, nib_field(r, top, "IB.systemFontUpdateVersion"), 1, &font_version))) ||
+    if (owner == delegate || links.n != 1 || !nib_archive_fields(r,archive,top) ||
         !nib_instance_fields(r, array, 2) || !nib_instance_fields(r, nib_ref(r, r->objects, owner), 2) ||
         !nib_instance_fields(r, nib_ref(r, r->objects, delegate), 2) ||
         !nib_instance_fields(r, nib_resolve(r, nib_ref(r, links, 0)), 4)) return 0;
@@ -895,7 +899,7 @@ static int plan_link(struct plan_reader *p,struct darwin_nib_plan *q,unsigned ui
         } else if (p->kind[src]==nib_popup) {
             if (!nib_equal(s,"menu") || p->kind[dst]!=nib_menu ||
                 p->kind[q->objects[p->slot[dst]-1].parent]==nib_popup_cell) return 0;
-        } else if (src==q->owner || p->kind[src]==nib_menu) {
+        } else if (src==q->owner || p->kind[src]==nib_menu || p->kind[src]==nib_window_template) {
             if (!nib_equal(s,"delegate") || p->kind[dst]!=nib_custom || dst==q->owner) return 0;
             if (src==q->owner) q->delegate=dst;
         } else if (p->kind[src]!=nib_custom) return 0;
@@ -1298,12 +1302,11 @@ static int plan_metadata(struct plan_reader *p,unsigned data)
 static int plan_archive(struct plan_reader *p,const unsigned char *bytes,unsigned size,int nested,
                         unsigned *owner,struct nib_span *links,unsigned *obj)
 {
-    struct nib_reader *r=&p->r; struct nib_span font;
+    struct nib_reader *r=&p->r;
     if (!nib_connections(bytes,size,r,owner,links,!nested) || r->objects.n>plan_rows) return 0;
     unsigned archive=nib_be(bytes+size-16,8),top=nib_field(r,archive,"$top"),data=instance_uid(r,top,"IB.objectdata");
     *obj=nib_ref(r,r->objects,data);
-    return nib_fields(r,archive,4) && (nib_fields(r,top,1) || (nib_fields(r,top,2) &&
-        nib_span(r,nib_field(r,top,"IB.systemFontUpdateVersion"),1,&font))) && plan_graph(p,data,nested) && plan_metadata(p,data) &&
+    return nib_archive_fields(r,archive,top) && plan_graph(p,data,nested) && plan_metadata(p,data) &&
         (!nested || plan_empty(r,*obj,"NSVisibleWindows")) && plan_empty(r,*obj,"NSAccessibilityConnectors") &&
         plan_empty(r,*obj,"NSAccessibilityOidsKeys") && plan_empty(r,*obj,"NSAccessibilityOidsValues");
 }

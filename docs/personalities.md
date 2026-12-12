@@ -90,8 +90,16 @@ The reader distinguishes `NSVisibleWindows` from string-only drag types.
 It records startup visibility on owned window templates and rejects duplicate
 or non-window members. Sloth requests window 6. The modal projector refuses
 startup-visible windows before guest initialization because it cannot yet
-present a nonmodal window. The original archive now passes object validation
-and stops at window delegate connector 292. Sloth still exits 127 in QEMU.
+present a nonmodal window. The original archive passes object validation
+and window delegate connector 292. The reader next rejects connector 293,
+which requests initial focus for search field 61. Sloth still exits 127 in QEMU.
+
+Window and menu delegates use independent weak references. The connected
+SDK guest reads the window delegate in `awakeFromNib`, clears it without
+changing the application or menu delegate, and replaces it with a temporary
+object. When the guest releases that object, `window.delegate` returns nil.
+Duplicate connections and targets without `NSWindowDelegate` conformance
+fail before initialization. Installing the outlet does not send window events.
 
 Sloth's [disclosure button](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/resources/MainMenu.xib#L925-L936)
 uses a 13×13 triangle and a Boolean `values.disclosure` binding. In QEMU the

@@ -602,15 +602,19 @@ struct item_state {
     unsigned char enabled, separator;
     signed char check;
 };
+struct delegate_slot {
+    unsigned char delegate_lock, subscribed;
+    const void *delegate; /* OWR1 token when subscribed; otherwise nil, Class or explicit opt-out */
+};
 struct menu {
     const void *isa, *title;
     struct menu_item **items;
     unsigned long count;
     struct menu_item *parent_item; /* non-owning, even when the parent item is detached */
-    unsigned char autoenables, delegate_lock, subscribed;
-    const void *delegate; /* OWR1 token when subscribed; otherwise nil, Class or explicit opt-out */
+    unsigned char autoenables;
+    struct delegate_slot slot;
 };
-_Static_assert(sizeof(struct menu) == 56 && sizeof(struct menu_item) == 32, "menu method ABI");
+_Static_assert(sizeof(struct menu) == 64 && sizeof(struct menu_item) == 32, "menu method ABI");
 enum { menu_capacity = 64 };
 
 static struct item_state *item_storage(struct menu_item *i)
@@ -674,7 +678,7 @@ static observer_call *appkit_weak_runtime(void)
     return (observer_call *)0x50003fd4;
 }
 
-static void lock_delegate(struct menu *m)
+static void lock_delegate(struct delegate_slot *m)
 {
     while (__atomic_test_and_set(&m->delegate_lock, __ATOMIC_ACQUIRE)) __builtin_ia32_pause();
 }
@@ -689,9 +693,8 @@ static const void *weak_token(const void *value)
     return !abi || ((bool_send)(void *)appkit_send)(value, "allowsWeakReference") ? runtime(OBS_REGISTER, value) : NULL;
 }
 
-void menu_set_delegate(struct menu *m, const char *cmd, const void *value)
+static void set_delegate(struct delegate_slot *m, const void *value)
 {
-    (void)cmd;
     const void *token = weak_token(value);
     lock_delegate(m);
     const void *old = m->subscribed ? m->delegate : NULL;
@@ -701,9 +704,8 @@ void menu_set_delegate(struct menu *m, const char *cmd, const void *value)
     if (old) appkit_weak_runtime()(OBS_FORGET, old);
 }
 
-const void *menu_delegate(struct menu *m, const char *cmd)
+static const void *get_delegate(struct delegate_slot *m)
 {
-    (void)cmd;
     lock_delegate(m);
     const void *value = m->delegate;
     int subscribed = m->subscribed;
@@ -711,6 +713,14 @@ const void *menu_delegate(struct menu *m, const char *cmd)
     __atomic_clear(&m->delegate_lock, __ATOMIC_RELEASE);
     return subscribed && value ? appkit_send(value, "autorelease") : value;
 }
+
+void menu_set_delegate(struct menu *m, const char *cmd, const void *value)
+{
+    (void)cmd;
+    set_delegate(&m->slot,value);
+}
+
+const void *menu_delegate(struct menu *m) { return get_delegate(&m->slot); }
 
 struct menu *menu_init_title(struct menu *m, const char *cmd, const void *title)
 {
@@ -1110,7 +1120,17 @@ struct view_rect { double x, y, w, h; };
 struct projected_content { const void *isa; struct view_rect frame; const void *subviews; unsigned long uid; };
 struct projected_window {
     const void *isa; struct view_rect frame; const void *title; struct projected_content *content; unsigned long uid;
+    struct delegate_slot slot;
 };
+
+void window_set_delegate(struct projected_window *win, const char *cmd, const void *value)
+{
+    (void)cmd;
+    set_delegate(&win->slot,value);
+}
+
+const void *window_delegate(struct projected_window *win) { return get_delegate(&win->slot); }
+
 struct projected_control {
     const void *isa; struct view_rect frame; struct projected_content *parent;
     union { const void *value; unsigned long box_type, progress_style; };
@@ -1140,7 +1160,7 @@ struct projected_search {
 };
 _Static_assert(sizeof(struct projected_search)==112,"NSSearchField storage");
 _Static_assert(sizeof(struct button_cell)==64 && sizeof(struct projected_button)<=88 &&
-    sizeof(struct projected_control)==64 && sizeof(struct projected_window)==64 &&
+    sizeof(struct projected_control)==64 && sizeof(struct projected_window)==80 &&
     sizeof(struct projected_content)==56, "projected window method layout");
 
 static struct view_rect projected_rect(struct nib_rect r) { return (struct view_rect){r.x,r.y,r.w,r.h}; }
@@ -1417,6 +1437,7 @@ void projected_click(struct projected_control *button)
 
 void projected_window_dealloc(struct projected_window *win)
 {
+    set_delegate(&win->slot,NULL);
     appkit_send(win->content,"release"); appkit_send(win->title,"release");
     appkit_super_dealloc(win,win_class);
 }

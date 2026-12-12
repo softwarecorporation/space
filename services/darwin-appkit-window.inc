@@ -47,7 +47,10 @@ stop_modal_sel: db 'stopModalWithCode:',0
 extern window_graphics
 window_gc_sel: db 'graphicsContext',0
 align 8, db 0
-win_methods: dd 24, 7
+extern window_delegate, window_set_delegate
+win_methods: dd 24, (.end-$-8)/24
+    dq delegate_sel, object_types, window_delegate
+    dq set_sel, setter_types, window_set_delegate
     dq window_gc_sel, object_types, window_graphics
     dq init_rect_sel, init_rect_type, window_init_rect
     dq frame_sel, frame_types, frame
@@ -55,6 +58,7 @@ win_methods: dd 24, 7
     dq content_view_sel, object_types, projected_word48
     dq archive_id_sel, count_type, projected_word56
     dq dealloc_menu_sel, void_type, projected_window_dealloc
+.end:
 content_methods: dd 24, 5
     dq add_subview_sel, setter_types, content_add
     dq subviews_sel, object_types, projected_word40

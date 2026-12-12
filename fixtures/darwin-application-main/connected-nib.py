@@ -98,6 +98,15 @@ if mode.startswith('menu-text'):
         data=data.replace(pair,pair[:2]+b'\x00X')
     sys.stdout.buffer.write(data)
     sys.exit()
+if mode.endswith('window-delegate'):
+    link={'$class':uid(12),'NSSource':uid(147),'NSLabel':add('delegate'),
+          'NSDestination':uid(268 if mode=='wrong-window-delegate' else 9)}
+    for _ in range(2 if mode=='duplicate-window-delegate' else 1):
+        ref=add(link.copy())
+        o[7]['NS.objects'].append(ref)
+        o[325]['NS.objects'].append(ref); o[326]['NS.objects'].append(add(ref.data))
+    plistlib.dump(a,sys.stdout.buffer,fmt=plistlib.FMT_BINARY)
+    sys.exit()
 if binding or mode in ('defaults','bad-defaults','duplicate-defaults','disclosure','bad-disclosure'):
     # Sloth MainMenu.nib UID 839, class record 840. Only the outlet is synthetic.
     cls=add({'$classname':'NSUserDefaultsController',

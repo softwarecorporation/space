@@ -39,7 +39,7 @@ static BOOL actionPresent(NSMenuItem *item) {
 - (void)checkForUpdates:(id)sender { received=sender; }
 @end
 
-@interface SpectacleAppDelegate : NSObject <NSApplicationDelegate,NSMenuDelegate>
+@interface SpectacleAppDelegate : NSObject <NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate>
 @property(strong,nonatomic) NSWindow *accessiblityAccessDialogWindow;
 @property(strong,nonatomic) NSMenu *statusItemMenu;
 #ifdef DEFAULTS
@@ -118,6 +118,21 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #define ROUTE_CHECK(sel, dst, m, i) if ([m itemAtIndex:i].target!=ROUTE_TARGET(dst,m,i) || !ACTION_IS([m itemAtIndex:i],sel)) exit(13);
     MENU_ROUTES(ROUTE_CHECK)
     NSArray *children=self.accessiblityAccessDialogWindow.contentView.subviews;
+#ifdef WINDOW_DELEGATE
+    NSWindow *window=self.accessiblityAccessDialogWindow;
+    if (window.delegate!=self) exit(75);
+    window.delegate=nil;
+    if (window.delegate || NSApp.delegate!=self || menu.delegate!=self) exit(76);
+    @autoreleasepool {
+        SpectacleAppDelegate *temporary=[[SpectacleAppDelegate alloc] init];
+        window.delegate=temporary;
+        if (window.delegate!=temporary) exit(77);
+    }
+    if (window.delegate) exit(78);
+    window.delegate=self;
+    if (window.delegate!=self) exit(79);
+    puts("connected: window delegate cleared on release and restored independently");
+#endif
 #ifdef POPUPS
     if (children.count!=7) exit(26);
     NSPopUpButton *empty=[children objectAtIndex:5], *popup=[children objectAtIndex:6];
@@ -247,7 +262,11 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #endif
     puts("connected: awake verified shared defaults, 25 outlets and 27 actions");
 #else
+#ifdef WINDOW_DELEGATE
+    puts("connected: awake verified 25 outlets and 27 actions");
+#else
     puts("connected: awake verified 24 outlets and 27 actions");
+#endif
 #endif
 }
 - (void)applicationWillFinishLaunching:(NSNotification *)n { if (n.object!=NSApp || stage!=1) exit(15); stage=2; }
