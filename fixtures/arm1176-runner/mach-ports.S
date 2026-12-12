@@ -30,6 +30,7 @@ local ports_register
 local ports_lookup
 local vm_drop
 local guard_page
+local clock_delay
 
 .global mach_pthread_self
 mach_pthread_self:

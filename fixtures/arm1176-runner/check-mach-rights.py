@@ -56,7 +56,7 @@ boot(out/'ports.bin', [('darwinrun ports', good+'81'), ('darwinrun ports', good+
 
 exe = client('clock','mach-clock-client.c','-DCLOCK_CLIENT')
 clock_entry = 0x101c + struct.unpack_from('<I',exe.read_bytes(),20)[0]
-clock_header = f'ARMv6 entry {clock_entry:x} segments 4 dylibs 1 imports 9 indirect 9 relocations 0\n'
+clock_header = f'ARMv6 entry {clock_entry:x} segments 4 dylibs 1 imports 10 indirect 10 relocations 0\n'
 
 
 def check_clock(transact):
@@ -77,6 +77,16 @@ def check_clock(transact):
         assert live and live!=name and before <= s1*100+n1//10000000 < s2*100+n2//10000000 <= ticks(), reply
         name = live
     assert transact('darwinrun clock rx') == clock_header+'ARM memory denied\ndarwin: process exit 1\n'
+    for _ in range(2):
+        before=ticks()
+        reply=transact('darwinrun clock sleep')
+        after=ticks()
+        m=re.fullmatch(re.escape(clock_header) + r'clock (\d+): (\d+) (\d+) -> (\d+) (\d+)\n'
+                       r'ARM interpreted _exit\ndarwin: process exit 94\n',reply)
+        assert m,reply
+        _,s1,n1,s2,n2=map(int,m.groups())
+        elapsed=(s2-s1)*100+(n2-n1)//10000000
+        assert 501 <= elapsed <= after-before, (elapsed,before,after)
 
 
 # QEMU advances its PIT from instructions, not host load. Even with no RPCs

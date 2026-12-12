@@ -120,6 +120,20 @@ int mach_set_special(word task, word which, word port) {
 
 #define START ((struct arm_mach_start *)ARM_MACH_START)
 extern word mach_task(void), mach_host(void);
+extern word mach_clock_delay(word,word,word);
+
+word mach_sleep(word seconds) {
+    if (!seconds) return 0;
+    word task=*(word *)ARM_MACH_TASK, clock, host=mach_host();
+    if (!host) return seconds;
+    int rc=mach_get_clock(host,0,&clock);
+    mach_drop(task,host);
+    if (rc) return seconds;
+    word left=mach_clock_delay(clock,mach_cached_reply(),seconds);
+    mach_drop(task,clock);
+    return left;
+}
+
 extern int mach_ports_register(word,const word *,word,word), mach_ports_lookup(word,word **,word *,word);
 extern int mach_vm_drop(word,word,word,word), mach_guard_page(word,word,word,word);
 int mach_register_ports(word task,const word *names,word n) { return mach_ports_register(task,names,n,mach_cached_reply()); }

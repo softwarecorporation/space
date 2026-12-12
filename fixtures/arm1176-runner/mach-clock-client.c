@@ -1,6 +1,7 @@
 #include <mach/mach.h>
 #include <mach/clock.h>
 #include <mach/mig.h>
+#include <unistd.h>
 
 struct imports {
     void (*raw_exit)(int);
@@ -12,14 +13,16 @@ struct imports {
     __typeof__(&host_get_clock_service) get;
     __typeof__(&clock_get_time) read;
     int (*print)(const char *, ...);
+    __typeof__(&sleep) delay;
 };
 
 int check(struct imports *api, const char *fmt, unsigned argc, char **argv) {
     mach_port_t task=*api->task, host=api->host(), reply=api->reply(), clock=33, copy=44;
     mach_timespec_t a={123,456}, b={789,321};
     mach_port_type_t type=0;
+    if (api->delay(0)) return 8;
     if (argc>1 && argv[1][0]=='d')
-        return api->get(host,SYSTEM_CLOCK,&clock)==KERN_NO_ACCESS && clock==33 ? 96 : 1;
+        return api->get(host,SYSTEM_CLOCK,&clock)==KERN_NO_ACCESS && clock==33 && api->delay(5)==5 ? 96 : 1;
     if (api->get(reply,SYSTEM_CLOCK,&clock)!=MACH_SEND_INVALID_DEST ||
         api->get(task,SYSTEM_CLOCK,&clock)!=MIG_BAD_ID ||
         api->get(host,CALENDAR_CLOCK,&clock)!=KERN_INVALID_ARGUMENT || clock!=33) return 2;
@@ -34,6 +37,12 @@ int check(struct imports *api, const char *fmt, unsigned argc, char **argv) {
     if (api->read(host,&a)!=MIG_BAD_ID || api->read(reply,&a)!=MACH_SEND_INVALID_DEST ||
         a.tv_sec!=123 || a.tv_nsec!=456 || api->drop(task,clock) || api->read(copy,&a)) return 5;
     if (argc>1 && argv[1][0]=='r') api->read(copy,(mach_timespec_t *)api->read);
+    if (argc>1 && argv[1][0]=='s') {
+        if (api->delay(~0u)!=~0u || api->delay(5) || api->delay(6)!=6 || api->read(copy,&b)) return 9;
+        if (api->drop(task,copy) || api->type(task,clock,&type)!=KERN_INVALID_NAME) return 10;
+        api->print(fmt,clock,a.tv_sec,a.tv_nsec,b.tv_sec,b.tv_nsec);
+        return 94;
+    }
     // No Mach calls between samples. IRQ0 must keep ticking in user execution.
     for (volatile unsigned i=0;i<800;++i) {}
     if (api->read(copy,&b) || (unsigned)a.tv_nsec>=1000000000u || (unsigned)b.tv_nsec>=1000000000u ||

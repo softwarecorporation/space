@@ -365,6 +365,7 @@ static const struct arm_export exports[] = {
     MACH("_pid_for_task",pid), MACH("__host_page_size",page), MACH("_mach_port_deallocate",drop),
     MACH("_task_get_special_port",get_special), MACH("_task_set_special_port",set_special),
     MACH("_host_get_clock_service",get_clock), MACH("_clock_get_time",clock_time),
+    MACH("_sleep",sleep),
     MACH("_mach_port_allocate",allocate), MACH("_semaphore_create",sem_create), MACH("_semaphore_destroy",sem_destroy),
     MACH("_semaphore_signal",sem_signal), MACH("_semaphore_wait",sem_wait), MACH("_semaphore_timedwait",sem_timedwait),
     LIVE("___keymgr_dwarf2_register_sections",register),
@@ -432,6 +433,25 @@ static uint32_t mach_rpc(const uint32_t *r) {
                                   (id == 3201 || id == 3204 || id == 3418 || id == 206 || id == 1000))) return 0x10004008;
     memcpy(out,msg,msg[1]+8);
     return 0;
+}
+
+/* Poll in the translator so the ARM instruction budget is independent of
+ * emulator speed. Both the delay and stalled-clock work are launch bounded. */
+static unsigned clock_delay(unsigned clock,unsigned reply,unsigned seconds) {
+    static unsigned available=10;
+    if (!seconds || seconds>available) return seconds;
+    available-=seconds;
+    unsigned start=0,elapsed=0;
+    for (unsigned i=0;i<1000000;++i) {
+        unsigned m[13]={0x1513,0,clock,reply,0,1000};
+        if (linked_mach_message(m,3,24,sizeof m,reply,0,0) || m[1]!=44 || m[5]!=1100 || m[8]) break;
+        unsigned now=m[9]*100+m[10]/10000000;
+        if (!i) start=now;
+        elapsed=now-start;
+        if (elapsed>seconds*100) return 0; /* first sample can be mid-tick */
+        __builtin_ia32_pause();
+    }
+    return seconds-(elapsed ? (elapsed-1)/100 : 0);
 }
 
 /* A single synchronous activation can lend its backing to one live UIWindow.
@@ -656,6 +676,7 @@ static int linked_svc(uint32_t pc) {
     else if ((pc==VA_mach_sem_signal+4 && trap==33) || (pc==VA_mach_sem_wait+4 && trap==36) ||
              (pc==VA_mach_sem_timedwait+4 && trap==38))
         cpu.r[0]=linked_call3(0x1000000+trap,cpu.r[0],cpu.r[1],cpu.r[2]);
+    else if (pc==VA_mach_clock_delay) cpu.r[0]=clock_delay(cpu.r[0],cpu.r[1],cpu.r[2]);
     else if (pc==VA_mach_ports_register || pc==VA_mach_ports_lookup || pc==VA_mach_vm_drop || pc==VA_mach_guard_page)
         cpu.r[0]=mach_address_op(pc,cpu.r);
     else if (pc == VA_mach_pid+4 && trap == 46) {

@@ -7,7 +7,7 @@
 #elif defined(SEM_CLIENT)
 .set count,15
 #elif defined(CLOCK_CLIENT)
-.set count,9
+.set count,10
 #elif defined(REQUIRE_MACH_INIT)
 .set count,6
 #else
@@ -89,6 +89,7 @@ undef get_special
 #else
 undef clock_time
 undef print
+undef sleep_fn
 #endif
 #else
 undef query
@@ -117,7 +118,7 @@ undef init
 #endif
 indirect: .long 0,1,2,3,4
 #ifdef CLOCK_CLIENT
-.long 5,6,7,8
+.long 5,6,7,8,9
 #elif defined(SEM_CLIENT)
 .long 5,6,7,8,9,10,11,12,13,14
 #endif
@@ -144,6 +145,9 @@ drop: .asciz "_mach_port_deallocate"
 get_clock: .asciz "_host_get_clock_service"
 clock_time: .asciz "_clock_get_time"
 print: .asciz "_printf"
+#ifdef CLOCK_CLIENT
+sleep_fn: .asciz "_sleep"
+#endif
 #endif
 #ifdef SEM_CLIENT
 create: .asciz "_semaphore_create"
