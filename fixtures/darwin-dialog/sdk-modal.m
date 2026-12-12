@@ -19,6 +19,10 @@
     label.stringValue = @"Review the draft before closing.";
     [window.contentView addSubview:label];
     [label release];
+    label = [[NSTextField alloc] initWithFrame:NSMakeRect(80,224,33,11)];
+    label.stringValue = @"Wilderness walk";
+    [window.contentView addSubview:label];
+    [label release];
     finish = [[NSButton alloc] initWithFrame:NSMakeRect(390,115,150,32)];
     finish.title = @"Finish review";
     finish.target = self;

@@ -116,27 +116,37 @@ static void fill_box(struct area r,int y0,int y1,uint32_t color)
         for (int x=hi(0,r.x); x<lo(mw,r.x+r.w); ++x) canvas[y*mw+x]=color;
 }
 
-/* Tighten the side bearings of the 8-row strike rather than shrinking an
- * authored string to fit. Text is always clipped to the original control. */
-static int draw_text(const char *s,struct area r,int x,int y,int y0,int y1,int paint)
+/* Blend over the actual client pixel (including pressed buttons or earlier
+ * siblings). The strike's advances, unlike ink bounds, include side bearings. */
+static uint32_t text_color(uint32_t bg,unsigned a)
 {
-    int start=x;
-    for (size_t i=0;s[i];++i) {
-        unsigned ch=(unsigned char)s[i];
-        if (i>=255 || ch<32 || ch>126) appkit_unsupported();
-        const unsigned char *g=(const void *)&modal_strike[(ch-32)*2];
-        int l=8,rr=-1;
-        for (int j=0;j<8;++j) for (int k=0;k<8;++k) if (g[j] & (128>>k)) {
-            l=lo(l,k); rr=hi(rr,k);
-        }
-        if (paint) for (int j=0;j<8;++j) for (int k=l;k<=rr;++k) {
-            int px=x+k-l,py=y+j;
-            if ((g[j] & (128>>k)) && px>=hi(0,r.x) && px<lo(mw,r.x+r.w) &&
-                py>=hi(r.y,y0) && py<lo(r.y+r.h,y1)) canvas[py*mw+px]=ink;
-        }
-        x+=rr<0 ? 4 : rr-l+2;
+    uint32_t color=0;
+    for (unsigned shift=0;shift<24;shift+=8) {
+        unsigned b=(bg>>shift)&255, f=(ink>>shift)&255;
+        color|=((b*(3-a)+f*a+1)/3)<<shift;
     }
-    return x-start;
+    return color;
+}
+
+static void draw_text(const char *s,struct area r,int x,int y0,int y1)
+{
+    int y=r.y+(r.h-strike_height)/2, left=hi(0,r.x),right=lo(mw,r.x+r.w);
+    y0=hi(y0,r.y); y1=lo(y1,r.y+r.h);
+    for (;*s;++s) {
+        const struct strike_glyph *g=&glyphs[*s-32];
+        for (int j=0;j<g->h;++j) {
+            int py=y+g->y+j;
+            if (py<y0 || py>=y1) continue;
+            for (int k=0;k<g->w;++k) {
+                int px=x+g->x+k;
+                if (px<left || px>=right) continue;
+                unsigned p=j*g->w+k, a=(coverage[g->offset+p/4]>>(2*(p%4)))&3;
+                uint32_t *dst=&canvas[py*mw+px];
+                if (a) *dst=text_color(*dst,a);
+            }
+        }
+        x+=g->advance;
+    }
 }
 
 static void paint_control(struct projected_control *c,int focus,int down,int y0,int y1)
@@ -145,15 +155,20 @@ static void paint_control(struct projected_control *c,int focus,int down,int y0,
     size_t n=(size_t)appkit_send(c->value,"lengthOfBytesUsingEncoding:",4UL);
     const char *s=appkit_send(c->value,"UTF8String");
     if (!s || n>255 || s[n]) appkit_unsupported();
-    for (size_t i=0; i<n; ++i) if (!s[i]) appkit_unsupported();
+    int width=0;
+    for (size_t i=0; i<n; ++i) {
+        unsigned ch=(unsigned char)s[i];
+        if (ch<32 || ch>126) appkit_unsupported();
+        width+=glyphs[ch-32].advance;
+    }
     int x=r.x;
     if (c->isa==button_class) {
         fill_box(r,y0,y1,focus ? focused_edge : edge);
         int border=focus ? 2 : 1;
         fill_box((struct area){r.x+border,r.y+border,r.w-2*border,r.h-2*border},y0,y1,down ? pressed_face : face);
-        x+=hi(1,(r.w-draw_text(s,r,0,0,0,0,0))/2);
+        x+=hi(1,(r.w-width)/2);
     } else if (c->isa!=field_class) appkit_unsupported();
-    draw_text(s,r,x,r.y+(r.h-8)/2,y0,y1,1);
+    draw_text(s,r,x,y0,y1);
 }
 
 #ifdef SPACE_APPKIT_CATALOG

@@ -1781,8 +1781,10 @@ uses an image verified and packaged on macOS. Selecting Sparkle's manifest,
 Spectacle's asset catalog, defaults and scripts alongside its main nib does
 not fix allocation failures on the smaller profiles. On the 48 KiB
 graphical profile with cancellable main-queue selectors, Spectacle 1.2 build
-672 opens its own accessibility dialog. The QEMU release check matched its
-labels and artwork. Dragging off Quit and releasing left the dialog open;
+672 opens its own accessibility dialog. The QEMU release check matched both
+labels and button titles against independent Geist Regular masks and checked
+the artwork against the app's catalog. The modal renderer supports printable
+ASCII at 14 px. Dragging off Quit and releasing left the dialog open;
 clicking Quit exited with status 0 and cleared its surface. The kernel fits
 the stock Inauguration boot layout (writable data at `0x200000`), without a
 relocated compiler or ARM Mach services. This verifies the dialog, not

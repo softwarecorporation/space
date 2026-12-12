@@ -58,10 +58,23 @@ still exits 127 before lifecycle callbacks.
 focused seat input. `[NSApp runModalForWindow:win]` discovers the loan before
 touching its mappings, draws the children in sibling order, and submits full
 damage and commit. Geometry flips once from bottom-left Cocoa coordinates to
-top-left pixels. Buttons and labels use the Space bitmap strike; their frame,
-text, target and action come from the objects. This is not Apple's typography
-or Aqua. The compositor, not the AppKit provider, positions/decorates the
-native window; it does not use the archived window's screen origin.
+top-left pixels. Buttons and labels draw their actual strings in 14 px
+[Geist Regular](../../assets/fonts/Geist-Regular.ttf) ([OFL](../../assets/fonts/Geist-OFL.txt)). The provider stores
+95 printable ASCII glyphs, proportional advances, bearings and two-bit
+grayscale coverage in its existing RX pages. It blends into the guest canvas
+and clips to each control; it never scales a string to fit. The frame, text,
+target and action still come from the objects. This is a single modal UI
+strike, not Apple's typography, arbitrary font sizes or shaping. The
+compositor positions the native window, not the AppKit provider.
+
+Normal builds and tests use checked-in data and do not require a host font
+renderer. To regenerate the provider strike and the independent whole-control
+test masks, use Pillow 11.3.0 with FreeType 2.13.3 from the repository root:
+
+```sh
+python3 scripts/make-appkit-strike.py assets/fonts/Geist-Regular.ttf > services/darwin-appkit-strike.h
+python3 fixtures/darwin-dialog/text_reference.py assets/fonts/Geist-Regular.ttf
+```
 
 The guest reads the selected unmodified catalog through ordinary file I/O.
 The bounded image-cell renderer implements centered, unscaled placement with
@@ -72,7 +85,7 @@ without enough disjoint top or bottom scanlines, a missing/unsupported image,
 or an unavailable decoder refuses presentation. A 64×16 `--surface` loan is
 not upgraded to an input grant. Nothing reads keys or clicks from stdin.
 
-The [QEMU check](check-modal.py) compares both labels' glyphs and 195,000
+The [QEMU check](check-modal.py) compares both labels, both button titles and 195,000
 composited image pixels with independent references. Tab moves the focus
 border. Pressing Quit changes its appearance; dragging out and releasing
 does not activate it. A press and release on Quit dispatches its archived
@@ -82,7 +95,9 @@ Projection is not Spectacle startup or execution of its delegate.
 
 [`sdk-modal.m`](sdk-modal.m) exercises the same provider without private APIs,
 release resources or libz. This independent macOS SDK guest creates its own
-window, label and button. Tab then Space calls its `finishReview:` action,
+window, two labels and a button. The second label is shorter and narrower
+than its string; the check verifies the clipped glyphs and that no ink lands
+outside the authored frame. Tab then Space calls its `finishReview:` action,
 which checks sender identity and `NSApp.modalWindow` and stops the modal with
 code 23. The guest checks that result before terminating. Inspect PPMs and
 serial logs in `$out/sdk-live` and `$out/catalog-live`. Omit the final catalog

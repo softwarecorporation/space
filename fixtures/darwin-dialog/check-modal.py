@@ -6,9 +6,9 @@ import re
 import socket
 import struct
 import subprocess
-import sys
 import time
 import zlib
+from text_reference import references
 
 
 def wait(check, description):
@@ -21,25 +21,13 @@ def wait(check, description):
     raise AssertionError('Timed out: ' + description)
 
 
-def render_text(s):
-    # Compare the scanout against the canonical Space strike, not provider data.
-    src = (Path(__file__).resolve().parents[2] / 'components/font.in').read_text()
-    table = src.split('var fb-mono-strike: [Int] = [', 1)[1].split(']', 1)[0]
-    strike = b''.join(int(v, 16).to_bytes(4, 'little') for v in re.findall(r'0x[\da-fA-F]+', table))
-    columns = []
-    for ch in s.encode():
-        glyph = strike[8*(ch-32):8*(ch-31)]
-        cols = [bytes(bool(row & (128 >> x)) for row in glyph) for x in range(8)]
-        if any(glyph):
-            while not any(cols[0]): cols.pop(0)
-            while not any(cols[-1]): cols.pop()
-            columns.extend(cols + [bytes(8)])
-        else:
-            columns.extend([bytes(8)]*4)
-    return columns
+def composite_catalog(raw,x,y,under):
+    if not raw or y<90: return under
+    i=((y-90)*780+x)*4; b,g,r,a=raw[i:i+4]
+    return bytes(min(255,v+(p*(255-a)+127)//255) for v,p in zip((r,g,b),under))
 
 
-def run(image, out, mode, car=None):
+def run(image, out, mode, car=None, scale=1):
     release = mode == 'release'
     if release:
         # A probe using Spectacle's nib can produce the same pixels. Pin the
@@ -90,6 +78,9 @@ def run(image, out, mode, car=None):
                 assert f'darwin: process exit {n}\n'.encode() in data,data
                 return data
             mark=0
+            if scale==1.5:
+                cmd('fb scale 3')
+                wait(lambda: b'text scale 3' in logfile.read_bytes()[mark:] and logfile.read_bytes().endswith(b'space> '),'150% output')
             arg='Spectacle' if release else 'sdk' if mode=='sdk' else 'dialog modal'
             if not release:
                 for grant in ('','--surface '):
@@ -108,16 +99,11 @@ def run(image, out, mode, car=None):
                 return img if pixel(img,0,0)==paper else None
             img=wait(opened,'committed modal')
             paper,ink=bytes.fromhex('f4f1eb'),bytes.fromhex('252b31')
-            texts=([(80,84,'Review the draft before closing.')] if mode=='sdk' else [
-                (129,26,'Spectacle would like to control your windows using accessibility features.'),
-                (129,52,'Grant access to this application in System Preferences.')])
-            for x,y,s in texts:
-                for dx,col in enumerate(render_text(s)):
-                    for dy,c in enumerate(col): assert pixel(img,x+dx,y+dy)==(ink if c else paper),(s,dx,dy)
+            raw=None
             if car:
                 # Independent release oracle: locate the gzip member by the known
                 # decoded SHA, not by the provider's BOM traversal or draw routine.
-                blob=car.read_bytes(); raw=None
+                blob=car.read_bytes()
                 for match in re.finditer(b'\x1f\x8b\x08',blob):
                     try: b=zlib.decompress(blob[match.start():],31)
                     except zlib.error: continue
@@ -125,9 +111,21 @@ def run(image, out, mode, car=None):
                 assert raw and len(raw)==780*654*4
                 for y in range(110,360):
                     for x in range(780):
-                        i=((y-90)*780+x)*4; b,g,r,a=raw[i:i+4]
-                        rgb=bytes(min(255,v+(p*(255-a)+127)//255) for v,p in zip((r,g,b),paper))
-                        assert pixel(img,x,y)==rgb,(x,y,'catalog pixel')
+                        assert pixel(img,x,y)==composite_catalog(raw,x,y,paper),(x,y,'catalog pixel')
+            for x,y,w,h,title,button,mask in references(mode=='sdk'):
+                bg=bytes.fromhex('fbfbfa') if button else paper
+                palette=[bytes((b*(3-a)+f*a+1)//3 for b,f in zip(bg,ink)) for a in range(4)]
+                assert set(mask)=={0,1,2,3},title
+                for dy in range(h):
+                    for dx in range(w):
+                        rgb=palette[mask[dy*w+dx]]
+                        if button and (dx in (0,w-1) or dy in (0,h-1)): rgb=bytes.fromhex('858d94')
+                        assert pixel(img,x+dx,y+dy)==composite_catalog(raw,x+dx,y+dy,rgb),(title,dx,dy)
+            if mode=='sdk':
+                # The short, narrow field must not paint below or beyond its frame.
+                for y in range(120,141):
+                    for x in range(76,200):
+                        if not (80<=x<113 and 125<=y<136): assert pixel(img,x,y)==paper,('clip',x,y)
             # No implicit default button. Tab places focus, not action.
             hmp('sendkey ret'); hmp('sendkey tab')
             bx,by=(390,213) if mode=='sdk' else (213,77)
@@ -161,4 +159,10 @@ def run(image, out, mode, car=None):
 
 
 if __name__=='__main__':
-    run(Path(sys.argv[1]).resolve(),Path(sys.argv[2]).resolve(),sys.argv[3],Path(sys.argv[4]) if len(sys.argv)>4 else None)
+    import argparse
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('image',type=Path); parser.add_argument('out',type=Path)
+    parser.add_argument('mode'); parser.add_argument('car',type=Path,nargs='?')
+    parser.add_argument('--scale',type=float,choices=(1,1.5),default=1)
+    args=parser.parse_args()
+    run(args.image.resolve(),args.out.resolve(),args.mode,args.car,args.scale)

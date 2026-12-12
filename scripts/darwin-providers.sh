@@ -33,6 +33,7 @@ build_darwin_providers() {
           # Optimize the catalog build against the methods reachable from the ABI header.
           image="$out/appkit.elf"
           body+=(-flto -ffunction-sections -fdata-sections -Wl,--oformat,elf64-x86-64,--gc-sections,--undefined=app_class)
+          body+=(-Wl,-plugin-opt=-enable-machine-outliner=always)
         fi
         python3 "$services/../scripts/pack-ttf-asset.py" tabular-advances "$services/../assets/fonts/SpaceSans.ttf" -o "$out/tabular-advances.bin" || return ;;
       corefoundation) base=0x500d0000; opt=-Oz; limit=65536
