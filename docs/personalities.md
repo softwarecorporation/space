@@ -181,10 +181,11 @@ the file manager's result and gives it to the panel. Both values survive
 an autorelease pool drain. These values grant no access to files. With a
 modal loan, `runModal` offers the image's single main `.app` only when its
 directory exists in the guest filesystem. Tab and Return select that bundle;
-the returned `URLs[0].path` survives a pool drain. Cancel returns zero and
-no URL. The QEMU gate checks both missing and display-only loans (exit 127),
-keyboard selection, cleared scanout, fresh focus on relaunch and pointer
-cancellation. This does not enumerate host applications, select multiple
+`URL` and `URLs[0]` identify the same guest file URL after a pool drain.
+Escape and the Cancel button return zero with no selection, even when the
+bundle has keyboard focus. The QEMU gate checks both missing and display-only
+loans (exit 127), selection, cleared scanout and fresh focus on relaunch.
+This does not enumerate host applications, select multiple
 files, launch the chosen application or implement Sloth's startup window.
 
 Sloth creates mutable strings at `0x100008304` and `0x100009061`. The

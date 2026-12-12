@@ -29,6 +29,10 @@ void open_panel_dealloc(struct open_panel *p)
 }
 
 const void *open_panel_urls(struct open_panel *p) { return p->urls; }
+const void *open_panel_url(struct open_panel *p)
+{
+    return p->urls ? appkit_send(p->urls,"objectAtIndex:",0UL) : NULL;
+}
 
 static struct projected_control *panel_control(struct projected_content *view,const void *cls,
                                                struct view_rect frame,const void *value)

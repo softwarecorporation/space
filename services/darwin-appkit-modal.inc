@@ -526,7 +526,8 @@ static long modal_loop(const void *app,struct projected_window *w,struct project
             else appkit_unsupported();
         } else if (op==4 && (v>>32)==1) {
             unsigned key=v;
-            if (key=='\t') m.focus=next_control(&m,0);
+            if (choice && key==27) stop_modal(app,NULL,0);
+            else if (key=='\t') m.focus=next_control(&m,0);
             else if (m.focus && m.focus->isa==search_class) {
                 edited=search_edit(m.focus,key);
                 if (key=='\r' || key=='\n' || (edited && !search_whole((struct projected_search *)m.focus))) activate=m.focus;

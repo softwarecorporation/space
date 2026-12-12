@@ -113,6 +113,13 @@ def run(image, out, mode, car=None, scale=1):
                 assert pixel(shot('closed'),0,0)==bytes.fromhex('0b0909')
                 cmd('darwinrun --modal '+arg)
                 assert pixel(wait(opened,'panel relaunch'),36,148)==edge
+                hmp('sendkey tab')
+                wait(lambda: pixel(shot('focused'),36,148)==focus,'focus before Escape')
+                hmp('sendkey esc')
+                assert b'NSOpenPanel: cancelled without selection\n' in status(0)
+                assert pixel(shot('closed'),0,0)==bytes.fromhex('0b0909')
+                cmd('darwinrun --modal '+arg)
+                assert pixel(wait(opened,'panel after Escape'),36,148)==edge
                 for dx,dy in [(-90,-45),(-90,-64)]:
                     hmp(f'mouse_move {dx} {dy}'); time.sleep(.08)
                 hmp('mouse_button 1')
@@ -120,7 +127,7 @@ def run(image, out, mode, car=None, scale=1):
                 hmp('mouse_button 0')
                 assert b'NSOpenPanel: cancelled without selection\n' in status(0)
                 assert pixel(shot('closed'),0,0)==bytes.fromhex('0b0909')
-                print('panel: loan denial, focused selection, relaunch and pointer cancel passed.')
+                print('panel: loan denial, focused selection, Escape, relaunch and pointer cancel passed.')
                 return
             raw=None
             if car:

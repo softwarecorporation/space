@@ -8,7 +8,7 @@ extern const char openMeta[] asm("_OBJC_METACLASS_$_NSOpenPanel");
 
 static int defaults(NSOpenPanel *panel) {
     return panel.canChooseFiles && !panel.canChooseDirectories && !panel.allowsMultipleSelection &&
-        !panel.allowedFileTypes && !panel.directoryURL;
+        !panel.allowedFileTypes && !panel.directoryURL && !panel.URL && !panel.URLs.count;
 }
 
 int main(int argc, char **argv) {
@@ -70,12 +70,12 @@ int main(int argc, char **argv) {
             if (!strcmp(argv[1], "choose")) {
                 NSInteger response;
                 @autoreleasepool { response = [panel runModal]; }
-                if (other.URLs.count) return 13;
+                if (other.URLs.count || other.URL) return 13;
                 if (response == NSModalResponseOK) {
-                    if (panel.URLs.count != 1 || !panel.URLs[0].isFileURL ||
+                    if (panel.URLs.count != 1 || panel.URL != panel.URLs[0] || !panel.URL.isFileURL ||
                         ![panel.URLs[0].path isEqualToString:@"/Applications/Panel.app"]) return 14;
                     puts("NSOpenPanel: selected /Applications/Panel.app");
-                } else if (response == NSModalResponseCancel && !panel.URLs.count) {
+                } else if (response == NSModalResponseCancel && !panel.URLs.count && !panel.URL) {
                     puts("NSOpenPanel: cancelled without selection");
                 } else return 15;
             }
