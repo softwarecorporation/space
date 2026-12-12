@@ -131,9 +131,15 @@ Sloth 2.9's [window source](https://github.com/sveinbjornt/Sloth/blob/2.9/resour
 identifies view 274 as a spinner hidden when stopped. The connected SDK
 guest receives the actual subview through a typed setter and checks its
 initial spinning style, frame and subview order. Space does not animate it
-or write Sloth's direct `progressIndicator` ivar. The first unrecognized
-class descriptor is `_NSManagedProxy` (row 591). The original guest exits
-127 before delegate initialization.
+or write Sloth's direct `progressIndicator` ivar.
+
+The SDK reader projects the tree controller's `children` key and the
+`treeController` and `content` outlets in both directions. Its private
+`_NSManagedProxy` has no editor identity. The connected guest rejects the
+controller before initialization. Sloth also binds `sortDescriptors` and
+`contentArray` to the controller and `arrangedObjects` to the outline.
+Space does not evaluate those bindings. The first unrecognized descriptor
+is `NSIBHelpConnector` (row 788). Sloth exits 127 before initialization.
 
 The [process client](../fixtures/darwin-self-process/self-process.c) launches
 under an alias. `proc_name` and `proc_pidpath` read the packaged image name

@@ -163,6 +163,20 @@ int main(void)
         ++data;
     }
     if (data!=1) return 41;
+    n=load("/Applications/Plan.app/Contents/Resources/Tree.nib");
+    if (!n || !darwin_nib_startup_plan(archive,n,&plan) || plan.object_count!=55 || plan.link_count!=53) return 45;
+    unsigned tree=0, outlets=0;
+    for (unsigned i=0;i<plan.object_count;++i) {
+        struct nib_plan_object o=plan.objects[i];
+        if (o.kind==nib_tree && o.parent==plan.owner && equals(o.key,"children")) tree=o.uid;
+    }
+    for (unsigned i=0;i<plan.link_count;++i) {
+        struct nib_plan_link l=plan.links[i];
+        if (l.kind!=nib_outlet) continue;
+        if (l.source==plan.delegate && l.destination==tree && equals(l.label,"treeController")) outlets|=1;
+        if (l.source==tree && l.destination==plan.delegate && equals(l.label,"content")) outlets|=2;
+    }
+    if (!tree || outlets!=3) return 46;
     n=load("/Applications/Plan.app/Contents/Resources/Reusable.nib");
     if (!n || !darwin_nib_startup_plan(archive,n,&plan) || plan.object_count!=62 ||
         plan.link_count!=51 || updater()!=old || view(nib_outline,clip,0,0,0,848,445)!=outline) return 42;

@@ -19,6 +19,6 @@ python3 "$root/scripts/pack-sci-image.py" "$kernel" "$out/plan-guest.bin" "20:$o
     --bundle-resource Switches.nib --bundle-resource BadSwitch.nib --bundle-resource Gray.nib \
     --bundle-resource Search.nib --bundle-resource BadSearch.nib --bundle-resource Boxes.nib \
     --bundle-resource Scroll.nib --bundle-resource BadScroll.nib --bundle-resource Column.nib \
-    --bundle-resource Reusable.nib --bundle-resource BadReusable.nib \
+    --bundle-resource Reusable.nib --bundle-resource BadReusable.nib --bundle-resource Tree.nib \
     --bundle-resource Return.nib --bundle-resource Invalid.nib --bundle-resource Popups.nib --bundle-resource Dense.nib
 python3 "$here/check-serial.py" "$out"

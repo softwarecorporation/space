@@ -145,6 +145,13 @@ changes both the label and the path of the text binding to `objectValue.title`.
 The SDK probe requires rejection without changing the caller's plan. This
 preflight does not create a cell or send any binding messages.
 
+`Tree.nib` adds a root-owned `NSTreeController` and two outlets to the
+original graph (55 objects, 53 links). Its three declared keys must be
+distinct identifiers. Its children key is a single identifier, not a path.
+The empty `_NSManagedProxy` belongs to one controller and cannot serve as
+an outlet endpoint. The SDK probe checks both outlet directions. The launch
+test refuses this graph because AppKit cannot yet create the controller.
+
 `Popups.nib` extends the Return graph to 65 objects and 56 links. The class
 swapper names a custom `NSPopUpButton` subclass with an empty menu and index
 −1. The ordinary popup's cell owns a different menu. Its selected item must

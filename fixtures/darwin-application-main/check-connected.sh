@@ -23,7 +23,7 @@ for client in capture stock popup-client outlet-client progress-client; do
 done
 if grep -aEq 'submenuAction:|orderFrontStandardAboutPanel:' "$out/stock"; then echo 'stock client references provider selector' >&2; exit 1; fi
 if grep -aq 'setMenu:' "$out/outlet-client"; then echo 'outlet client references menu setter' >&2; exit 1; fi
-for mode in connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup scroll bad-progress progress; do
+for mode in connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup scroll tree bad-progress progress; do
     run="$out/$mode"; app="$run/LaunchProbe.app/Contents"; mkdir -p "$app/MacOS" "$app/Resources"
     startup="$app/Resources/Startup.nib"
     case $mode in
@@ -31,6 +31,7 @@ for mode in connected remapped provider-links bad-action wrong-type missing-clas
         popup-outlet) client=outlet-client; cp "$out/PopupOutlet.nib" "$startup";;
         swapped-popup) client=popup-client; cp "$out/Popups.nib" "$startup";;
         scroll) client=capture; cp "$out/Scroll.nib" "$startup";;
+        tree) client=capture; cp "$out/Tree.nib" "$startup";;
         *) client=capture; if [[ $mode == provider-links ]]; then client=stock; fi
            if [[ $mode == progress || $mode == bad-progress ]]; then client=progress-client; fi
            python3 "$here/connected-nib.py" "$nib" "$mode" > "$startup";;

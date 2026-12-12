@@ -34,7 +34,7 @@ plan.argtypes = [c.c_char_p,c.c_uint,c.POINTER(Plan)]
 classes = ['NSCustomObject','NSMenu','NSMenuItem','NSWindowTemplate','NSView','NSTextField','NSButton',
            'NSImageView','NSTextFieldCell','NSButtonCell','NSImageCell','NSSearchField','NSSearchFieldCell','NSBox',
            'NSPopUpButton','NSClassSwapper','NSPopUpButtonCell','NSScrollView','NSClipView','NSOutlineView',
-           'NSTableHeaderView','NSScroller','NSTableColumn']
+           'NSTableHeaderView','NSScroller','NSTableColumn','NSProgressIndicator','NSTreeController']
 
 
 def run(blob, valid):
@@ -65,6 +65,9 @@ def run(blob, valid):
             ordinal = members(p,'NSTableColumns').index(x.uid)
             assert text(x.value) == value(get(v,'NSHeaderCell'),'NSContents')
             assert text(x.key) == value(v,'NSIdentifier')
+        if x.kind == 25:
+            assert x.parent == owner and text(x.key) == value(v,'NSTreeContentChildrenKey')
+            assert not (x.value.len or x.on.len or x.mixed.len)
         if x.kind in (6,7,8,12,14,15,16,18,19,20,21,22):
             child = v['NSSuperview'].data if x.kind==21 else x.uid
             ordinal = members(p,'NSSubviews').index(child)
@@ -642,6 +645,71 @@ for desc,fn in {**nested_bad,**reusable_bad}.items():
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='unsupported matching path' and len(sys.argv)>3: (Path(sys.argv[3])/'BadReusable.nib').write_bytes(blob)
 
+# Sloth rows 585–593 and 654 on the original graph. Only the controller
+# and the two reciprocal outlets have OIDs; the proxy stays private.
+a=plistlib.loads(raw); o=a['$objects']
+proxy_class=descriptor('_NSManagedProxy'); proxy=add({'$class':proxy_class})
+tree_class=descriptor('NSTreeController','NSObjectController','NSController')
+declared=collection(U(55),add('name'),add('image'),add('displayname'))
+children_key=add('children')
+tree=add({'$class':tree_class,'_NSManagedProxy':proxy,'NSDeclaredKeys':declared,
+          'NSTreeContentChildrenKey':children_key,'NSSelectsInsertedObjects':True,
+          'NSAvoidsEmptySelection':True,'NSPreservesSelection':True})
+tree_out=add({'$class':U(12),'NSSource':U(9),'NSDestination':tree,'NSLabel':add('treeController')})
+content_out=add({'$class':U(12),'NSSource':tree,'NSDestination':U(9),'NSLabel':add('content')})
+o[318]['NS.objects'].append(tree); o[324]['NS.objects'].append(U(2))
+o[7]['NS.objects'].extend([tree_out,content_out])
+for uid in (tree,tree_out,content_out):
+    o[325]['NS.objects'].append(uid); o[326]['NS.objects'].append(add(uid.data))
+tree_blob=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+q=run(tree_blob,True); assert (q.n,q.m)==(55,53)
+if len(sys.argv)>3: (Path(sys.argv[3])/'Tree.nib').write_bytes(tree_blob)
+o[children_key.data]='subitems'
+o[declared.data]['NS.objects'].reverse()
+reverse_uids(a)
+run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),True)
+
+def shared_proxy(o):
+    second=add(dict(o[tree.data],NSDeclaredKeys=collection(U(55),*o[declared.data]['NS.objects'])))
+    o[318]['NS.objects'].append(second); o[324]['NS.objects'].append(U(2))
+    o[325]['NS.objects'].append(second); o[326]['NS.objects'].append(add(second.data))
+
+def live_binding(o):
+    link=add({'$class':descriptor('NSNibBindingConnector','NSNibConnector'),'NSSource':tree,'NSDestination':U(9),
+              'NSNibBindingConnectorVersion':2,'NSBinding':add('contentArray'),'NSKeyPath':o[content_out.data]['NSLabel'],
+              'NSLabel':add('contentArray: content')})
+    o[7]['NS.objects'].append(link)
+    o[325]['NS.objects'].append(link); o[326]['NS.objects'].append(add(link.data))
+
+tree_bad = {
+    'wrong tree owner': lambda o: o[324]['NS.objects'].__setitem__(-1,U(9)),
+    'wrong tree chain': lambda o: o[tree_class.data]['$classes'].remove('NSObjectController'),
+    'wrong proxy chain': lambda o: o[proxy_class.data]['$classes'].insert(1,'NSController'),
+    'nonempty proxy': lambda o: o[proxy.data].update(NSContent=U(9)),
+    'missing proxy': lambda o: o[tree.data].pop('_NSManagedProxy'),
+    'shared proxy': shared_proxy,
+    'proxy destination': lambda o: o[tree_out.data].update(NSDestination=proxy),
+    'proxy source': lambda o: o[content_out.data].update(NSSource=proxy),
+    'wrong content outlet': lambda o: o.__setitem__(o[content_out.data]['NSLabel'].data,'items'),
+    'content targets owner': lambda o: o[content_out.data].update(NSDestination=U(2)),
+    'content targets view': lambda o: o[content_out.data].update(NSDestination=U(152)),
+    'children key path': lambda o: o.__setitem__(children_key.data,'self.children'),
+    'empty children key': lambda o: o.__setitem__(children_key.data,''),
+    'short key list': lambda o: o[declared.data]['NS.objects'].pop(),
+    'long key list': lambda o: o[declared.data]['NS.objects'].append(children_key),
+    'duplicate key text': lambda o: o.__setitem__(o[declared.data]['NS.objects'][2].data,'name'),
+    'declared key path': lambda o: o.__setitem__(o[declared.data]['NS.objects'][1].data,'self.image'),
+    'declared selector': lambda o: o.__setitem__(o[declared.data]['NS.objects'][0].data,'name:'),
+    'live tree binding': live_binding,
+}
+for flag in ('NSSelectsInsertedObjects','NSAvoidsEmptySelection','NSPreservesSelection'):
+    tree_bad['false '+flag]=lambda o,k=flag: o[tree.data].__setitem__(k,False)
+    tree_bad['missing '+flag]=lambda o,k=flag: o[tree.data].pop(k)
+for desc,fn in tree_bad.items():
+    a=plistlib.loads(tree_blob); o=a['$objects']; fn(o)
+    try: run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),False)
+    except AssertionError as e: raise AssertionError(desc) from e
+
 # Both popup shapes on the Return graph. The cell owns the menu; the selected
 # item is a reference into its ordered children, not a second ownership edge.
 a=plistlib.loads(returned); o=a['$objects']
@@ -845,4 +913,4 @@ for desc, fn in bad.items():
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='wrong cell' and len(sys.argv)>3: (Path(sys.argv[3])/'Invalid.nib').write_bytes(b)
 if len(sys.argv)>3: (Path(sys.argv[3])/'Permuted.nib').write_bytes(permuted)
-print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return, eight shared-source switches, search field, two separators, scroll hierarchy, outline column and two popups projected; reusable cell and custom gray metadata validated; {len(bad)+len(key_bad)+len(switch_bad)+len(search_bad)+len(box_bad)+len(scroll_bad)+len(column_bad)+len(nested_bad)+len(reusable_bad)+len(popup_bad)+len(gray_bad)} malformed and 5 expanded refusals left output untouched')
+print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return, eight shared-source switches, search field, two separators, scroll hierarchy, outline column, tree controller and two popups projected; reusable cell and custom gray metadata validated; {len(bad)+len(key_bad)+len(switch_bad)+len(search_bad)+len(box_bad)+len(scroll_bad)+len(column_bad)+len(nested_bad)+len(reusable_bad)+len(tree_bad)+len(popup_bad)+len(gray_bad)} malformed and 5 expanded refusals left output untouched')
