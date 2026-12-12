@@ -35,6 +35,14 @@ work. On Space, `private` must exit 127 when it tries to create another queue.
 Run the same sequence with plain Foundation and with XML Foundation plus
 the XML2 parser. Both provide the class and share the libSystem FIFO.
 
+## Private serial queues
+
+`serial.macho` checks that `dispatch_once_f` forwards the original context
+once, that two queues have distinct identities, and that nested synchronous
+work finishes before each caller returns. It releases both queues. The
+Space-only `recursive` case exits 127 on synchronous self-submission. Do not
+run that case on macOS, where it can deadlock.
+
 ## Once callbacks
 
 On macOS (Intel or Rosetta), run `./dispatch-main.macho once` twice. Each

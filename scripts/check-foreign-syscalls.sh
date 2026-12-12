@@ -536,6 +536,14 @@ sed -n '/^space> darwinrun queue leave$/,/^space> halt$/p' "$SERIAL_LOG" | cmp -
   echo 'space> halt')
 echo 'PASS: main queue defers copied blocks in FIFO order, including nested submission; no pending work survives exit'
 
+run_linked serial-sync "$SPACE_DIR/fixtures/darwin-dispatch-main/serial.macho" \
+  'darwinrun serial\ndarwinrun serial recursive\ndarwinrun serial\n' "$libsystem"
+serial_ok=('space> darwinrun serial' 'serial sync: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun serial$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${serial_ok[@]}" 'space> darwinrun serial recursive' 'recursive sync' 'darwin: process exit 127' \
+  "${serial_ok[@]}" 'space> halt')
+echo 'PASS: dispatch_once_f initializes one serial queue; nested sync succeeds only on another queue'
+
 worker="$SPACE_DIR/fixtures/darwin-dispatch-worker"
 python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/worker.bin" \
   "20:$worker/dispatch-worker.macho" "$libsystem"

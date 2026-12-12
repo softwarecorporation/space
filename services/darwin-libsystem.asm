@@ -62,6 +62,7 @@ dd block_release_name, release_block, assign_name, assign_block, dispose_name, d
 dd malloc_name, allocate, calloc_name, allocate_zeroed, free_name, deallocate
 dd main_queue_name, main_queue, dispatch_async_name, queue_submit, dispatch_main_name, queue_run
 dd dispatch_once_name, run_once, global_queue_name, get_global_queue
+dd once_f_name, run_once_f, serial_name, serial_create, sync_name, serial_sync, release_name, serial_release
 dd hash_create_name, hash_create, hash_search_name, hash_search
 dd mutex_lock_name, mutex_lock, mutex_unlock_name, mutex_unlock
 dd fts_open_name, tree_open, fts_read_name, tree_read, fts_close_name, tree_close
@@ -152,6 +153,10 @@ dispatch_async_name: db '_dispatch_async',0
 dispatch_main_name: db '_dispatch_main',0
 dispatch_once_name: db '_dispatch_once',0
 global_queue_name: db '_dispatch_get_global_queue',0
+once_f_name: db '_dispatch_once_f',0
+serial_name: db '_dispatch_queue_create',0
+sync_name: db '_dispatch_sync',0
+release_name: db '_dispatch_release',0
 hash_create_name: db '_hash_create',0
 hash_search_name: db '_hash_search',0
 mutex_lock_name: db '_pthread_mutex_lock',0
@@ -234,6 +239,11 @@ queue_run: jmp guest_dispatch_main
 extern guest_main_task
 main_task: jmp guest_main_task
 run_once: jmp guest_dispatch_once
+extern guest_dispatch_once_f, guest_serial_create, guest_serial_sync, guest_serial_release
+run_once_f: jmp guest_dispatch_once_f
+serial_create: jmp guest_serial_create
+serial_sync: jmp guest_serial_sync
+serial_release: jmp guest_serial_release
 get_global_queue: jmp guest_dispatch_get_global_queue
 hash_create: jmp guest_hash_create
 hash_search: jmp guest_hash_search

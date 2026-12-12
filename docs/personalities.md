@@ -44,7 +44,8 @@ Sparkle binds `_CFBundleCopyInfoDictionaryInDirectory`, `_NSClassFromString`,
 `NSOperationQueue`, then `NSViewController`. With plain Foundation, binding
 stops at `NSXMLDocument`. With XML Foundation, XML2, guest libunwind and
 QEMU `Nehalem,+rdrand`, Sparkle binds `_asl_new`, `_asl_open`, `_asl_send`
-and `_asl_set`. Its next unresolved import is `_dispatch_queue_create`.
+and `_asl_set`. It also binds `_dispatch_queue_create` and `_dispatch_sync`.
+The next unresolved framework import is `_dlsym`, before app entry.
 
 The [ASL client](../fixtures/darwin-nslog/asl.c) checks the diagnostic path
 used by Sparkle. Guest libSystem copies fields into the activation heap and
@@ -1219,6 +1220,13 @@ with pending work leaves nothing to run in the next launch. This single-thread
 subset holds eight pending Blocks. Overflow, unsupported queues, unsupported
 Block ownership helpers, and waiting for work on an empty queue terminate the
 activation when no worker has started. There is no worker pool or AppKit event-loop integration.
+
+Sparkle creates an anonymous serial queue for logging. The [serial client](../fixtures/darwin-dispatch-main/serial.c)
+uses `dispatch_once_f` to create one and runs synchronous Blocks on the
+caller's guest stack. Submissions take tickets in order. Recursing into the
+same queue terminates that activation instead of hanging. Private queues do
+not support async work, and `dispatch_sync` does not target the main or global
+queue. Creating a serial queue never authorizes a worker.
 
 The default global queue (priority and flags both zero) runs on a second CPL3
 stack in the same domain with libSystem alone or with worker-capable libobjc.

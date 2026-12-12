@@ -1147,17 +1147,64 @@ void guest_main_task(struct block *b, double delay, match_fn match)
     }
 }
 
-void guest_dispatch_once(long *predicate, struct block *b)
+/* A private serial queue executes synchronous submissions on the caller's
+ * stack. It never requests a worker or enters the main dispatch loop. */
+struct serial_queue { unsigned next, serving, owner; char label[]; };
+
+struct serial_queue *guest_serial_create(const char *label, const void *attributes)
+{
+    if (attributes) return NULL;
+    size_t n = label ? length(label) + 1 : 0;
+    struct serial_queue *q = guest_calloc(1, sizeof *q + n);
+    if (q && n) copy(q->label, label, n);
+    return q;
+}
+
+void guest_serial_sync(struct serial_queue *q, struct block *b)
+{
+    if (!q || (void *)q == main_queue || (void *)q == global_queue || !b || !b->invoke) fatal();
+    unsigned owner = 1 + current_context();
+    if (__atomic_load_n(&q->owner, __ATOMIC_RELAXED) == owner) fatal();
+    unsigned ticket = __atomic_fetch_add(&q->next, 1, __ATOMIC_RELAXED);
+    while (__atomic_load_n(&q->serving, __ATOMIC_ACQUIRE) != ticket) __builtin_ia32_pause();
+    __atomic_store_n(&q->owner, owner, __ATOMIC_RELAXED);
+    b->invoke(b);
+    __atomic_store_n(&q->owner, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&q->serving, ticket + 1, __ATOMIC_RELEASE);
+}
+
+void guest_serial_release(struct serial_queue *q)
+{
+    if ((void *)q == main_queue || (void *)q == global_queue) return;
+    if (!q || __atomic_load_n(&q->next, __ATOMIC_RELAXED) != __atomic_load_n(&q->serving, __ATOMIC_ACQUIRE)) fatal();
+    guest_free(q);
+}
+
+static int begin_once(long *predicate)
 {
     if (!predicate) fatal();
-    if (__atomic_load_n(predicate, __ATOMIC_ACQUIRE) == ~0L) return;
+    if (__atomic_load_n(predicate, __ATOMIC_ACQUIRE) == ~0L) return 0;
     long owner = 1 + current_context(), expected = 0;
     if (!__atomic_compare_exchange_n(predicate, &expected, owner, 0, __ATOMIC_ACQUIRE, __ATOMIC_ACQUIRE)) {
-        if (expected == ~0L) return;
+        if (expected == ~0L) return 0;
         if (expected != 3 - owner) fatal(); /* recursion or invalid token */
         while (__atomic_load_n(predicate, __ATOMIC_ACQUIRE) != ~0L) __builtin_ia32_pause();
-        return;
+        return 0;
     }
+    return 1;
+}
+
+void guest_dispatch_once_f(long *predicate, void *context, void (*invoke)(void *))
+{
+    if (!begin_once(predicate)) return;
+    if (!invoke) fatal();
+    invoke(context);
+    __atomic_store_n(predicate, ~0L, __ATOMIC_RELEASE);
+}
+
+void guest_dispatch_once(long *predicate, struct block *b)
+{
+    if (!begin_once(predicate)) return;
     if (!b || !b->invoke) fatal();
     b->invoke(b);
     __atomic_store_n(predicate, ~0L, __ATOMIC_RELEASE);
