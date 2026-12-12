@@ -451,9 +451,14 @@ static const char plan_chains[] =
 
 /* One dictionary schema per chain. ? = optional field. i/r/b/d/s are raw
  * plist scalars; L is a raw UID list. Remaining codes constrain keyed UIDs. */
-#define PLAN_CONTROL "oNSCell SNSFrame bNSAllowsLogicalLayoutDirection oNSNextResponder oNSSuperview iNSvFlags 0NSNibTouchBar bNSEnabled "
-#define SEARCH_BUTTON "iNSCellFlags iNSCellFlags2 SNSKeyEquivalent iNSPeriodicDelay iNSPeriodicInterval oNSTarget iNSButtonFlags iNSButtonFlags2 SNSAction "
-#define SCROLL_CHILD "oNSSuperview oNSNextResponder iNSvFlags 0NSNibTouchBar "
+/* Store shared prefixes once in the fixed-size AppKit image. */
+static const char shared_fields[] =
+    "oNSCell SNSFrame bNSAllowsLogicalLayoutDirection oNSNextResponder oNSSuperview iNSvFlags 0NSNibTouchBar bNSEnabled\n"
+    "iNSCellFlags iNSCellFlags2 SNSKeyEquivalent iNSPeriodicDelay iNSPeriodicInterval oNSTarget iNSButtonFlags iNSButtonFlags2 SNSAction\n"
+    "oNSSuperview oNSNextResponder iNSvFlags 0NSNibTouchBar\n";
+#define PLAN_CONTROL "\1"
+#define SEARCH_BUTTON "\2"
+#define SCROLL_CHILD "\3"
 #define CLIP_FIELDS SCROLL_CHILD "SNSFrame aNSSubviews oNSNextKeyView oNSDocView bNSAutomaticallyAdjustsContentInsets"
 static const char plan_fields[] =
     "SNSClassName\n"
@@ -698,7 +703,16 @@ static int plan_dictionary(struct plan_reader *p,unsigned u,int nested)
     if (nested && p->kind[u]==nib_text) schema=PLAN_CONTROL "SNSAntiCompressionPriority iNSTextFieldAlignmentRectInsetsVersion\n";
 #undef PLAN_CONTROL
     if (nested && p->kind[u]==nib_image_cell) schema="iNSAlign bNSAnimates iNSCellFlags iNSCellFlags2 iNSScale iNSStyle\n";
-    while (*schema!='\n') {
+    const char *suffix=0;
+    if (*schema>=1 && *schema<=3) {
+        suffix=schema+1;
+        schema=plan_line(shared_fields,*schema);
+    }
+    for (;;) {
+        if (*schema=='\n') {
+            if (!suffix) break;
+            schema=suffix; suffix=0;
+        }
         int optional=*schema=='?'; schema+=optional;
         char type=*schema++; unsigned n=0,found=0;
         while (schema[n]!=' ' && schema[n]!='\n') ++n;
