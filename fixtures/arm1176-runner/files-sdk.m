@@ -1,3 +1,4 @@
+#import <Foundation/NSArray.h>
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSCharacterSet.h>
 #import <Foundation/NSData.h>
@@ -25,6 +26,36 @@ int observer(unsigned mode) {
     if (mode=='A') { [r[6] archiveRootObject:probe toFile:[probe pathToDataFile]]; return 3; }
     if (mode=='U') { [r[4] unarchiveObjectWithFile:[probe pathToDataFile]]; return 4; }
     int result=0;
+    if (mode=='W' || mode=='Z') {
+        NSString *name=[r[7] stringWithCString:"moves.plist" encoding:NSASCIIStringEncoding];
+        NSString *path=[[bundle bundlePath] stringByAppendingPathComponent:name];
+        Class array=[[name componentsSeparatedByString:board] class];
+        NSArray *moves=[array arrayWithContentsOfFile:path];
+        if (mode=='W') {
+            if ([moves count]!=2 || !eq([[moves objectAtIndex:0] UTF8String],"e4") ||
+                !eq([[moves lastObject] UTF8String],"Nf6")) return 49;
+        } else if (moves) return 50;
+        [probe release]; [pool drain]; return 146;
+    }
+    if (mode=='V') {
+        NSString *sep=[r[7] stringWithCString:"éé" encoding:NSUTF8StringEncoding];
+        // Five leading characters yield two non-overlapping matches and one remainder.
+        NSString *line=[r[7] stringWithCString:"éééééboardéé" encoding:NSUTF8StringEncoding];
+        NSArray *parts=[line componentsSeparatedByString:sep];
+        if ([parts count]!=4 || !eq([[parts objectAtIndex:0] UTF8String],"") ||
+            !eq([[parts objectAtIndex:1] UTF8String],"") || !eq([[parts objectAtIndex:2] UTF8String],"éboard") ||
+            !eq([[parts lastObject] UTF8String],"")) return 46;
+        NSMutableString *text=[r[8] stringWithCapacity:32];
+        [text appendString:board]; [text appendString:sep]; [text appendString:game];
+        NSString *empty=[r[7] stringWithCString:"" encoding:NSUTF8StringEncoding];
+        NSArray *split=[[text componentsSeparatedByString:sep] retain];
+        NSArray *whole=[[text componentsSeparatedByString:empty] retain];
+        [text setString:empty]; [pool drain];
+        if ([split count]!=2 || !eq([[split objectAtIndex:0] UTF8String],"board") ||
+            !eq([[split lastObject] UTF8String],"game.dat")) return 47;
+        if ([whole count]!=1 || !eq([[whole lastObject] UTF8String],"boardéégame.dat")) return 48;
+        [whole release]; [split release]; [probe release]; return 145;
+    }
     if (mode=='Y') {
         unsigned char src[257], dst[4]={0,1,0,42};
         src[0]=9; src[1]=0; src[2]=255; src[3]=7;

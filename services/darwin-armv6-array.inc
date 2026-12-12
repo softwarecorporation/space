@@ -34,6 +34,30 @@ static id array_at(id self,const char *cmd,unsigned index) {
     if (!a || index>=a->count) __builtin_trap();
     return a->item[index];
 }
+static id array_last(id self,const char *cmd) {
+    struct array_store *a=array_storage(self,0);
+    return a && a->count ? a->item[a->count-1] : 0;
+}
+struct array_cursor { const struct cls *isa; id owner; unsigned index; };
+static id cursor_next(struct array_cursor *cursor,const char *cmd) {
+    struct array_store *a=array_storage(cursor->owner,0);
+    return a && cursor->index<a->count ? a->item[cursor->index++] : 0;
+}
+static id cursor_drop(struct array_cursor *cursor,const char *cmd) {
+    objc_msgSend(cursor->owner,"release");
+    return foundation_dealloc((id)cursor,cmd);
+}
+extern const struct cls fs_enum;
+static const struct cls fs_enum_meta;
+LIST(cursor_methods,2,METHOD("nextObject","@",cursor_next),METHOD("dealloc","v",cursor_drop));
+static const struct cls cursor_meta={&foundation_meta,&fs_enum_meta,"SpaceArrayEnumerator",0,0x4002,48};
+static const struct cls cursor_class={&cursor_meta,&fs_enum,"SpaceArrayEnumerator",0,0x4001,sizeof(struct array_cursor),0,&cursor_methods};
+static id array_enumerator(id self,const char *cmd) {
+    struct array_cursor *cursor=(struct array_cursor *)foundation_alloc_class(&cursor_class);
+    if (!cursor) return 0;
+    cursor->owner=objc_msgSend(self,"retain");
+    return autorelease((id)cursor,0);
+}
 static void array_remove(id self,const char *cmd,unsigned index) {
     struct array_store *a=array_storage(self,0);
     if (!a || index>=a->count) __builtin_trap();
@@ -43,7 +67,7 @@ static void array_remove(id self,const char *cmd,unsigned index) {
     a->item[a->count]=0;
     objc_msgSend(old,"release");
 }
-static id array_dealloc(id self,const char *cmd) {
+static void array_clear(id self,const char *cmd) {
     struct array_store *a=array_storage(self,0);
     if (a) {
         unsigned n=a->count;
@@ -54,6 +78,9 @@ static id array_dealloc(id self,const char *cmd) {
         }
         a->owner=0;
     }
+}
+static id array_dealloc(id self,const char *cmd) {
+    array_clear(self,cmd);
     return foundation_dealloc(self,cmd);
 }
 static id array_objects(id cls,const char *cmd,id value,...) {
@@ -75,10 +102,14 @@ static id array_copy_init(id self,const char *cmd,id other) {
     for (unsigned i=0;i<n;++i) array_append(self,cmd,objc_msgSend(other,"objectAtIndex:",i));
     return self;
 }
-LIST(array_class_methods,1,{"arrayWithObjects:","@12@0:4@8",(imp)array_objects});
-LIST(array_methods,4,METHOD("count","I",array_count),{"objectAtIndex:","@12@0:4I8",(imp)array_at},
+static id array_from_file(id,const char *,id);
+LIST(array_class_methods,2,{"arrayWithObjects:","@12@0:4@8",(imp)array_objects},
+     {"arrayWithContentsOfFile:","@12@0:4@8",(imp)array_from_file});
+LIST(array_methods,6,METHOD("count","I",array_count),{"objectAtIndex:","@12@0:4I8",(imp)array_at},
+     METHOD("lastObject","@",array_last),METHOD("objectEnumerator","@",array_enumerator),
      METHOD("dealloc","v",array_dealloc),{"initWithArray:","@12@0:4@8",(imp)array_copy_init});
-LIST(mutable_methods,2,{"addObject:","v12@0:4@8",(imp)array_append},
+LIST(mutable_methods,3,{"addObject:","v12@0:4@8",(imp)array_append},
+     METHOD("removeAllObjects","v",array_clear),
      {"removeObjectAtIndex:","v12@0:4I8",(imp)array_remove});
 static const struct cls array_meta={&foundation_meta,&foundation_meta,"NSArray",0,0x4002,48,0,&array_class_methods};
 const struct cls foundation_array={&array_meta,&foundation_object,"NSArray",0,0x4001,sizeof(id),0,&array_methods};

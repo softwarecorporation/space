@@ -1,5 +1,6 @@
 #import <Foundation/NSArray.h>
 #import <Foundation/NSAutoreleasePool.h>
+#import <Foundation/NSEnumerator.h>
 
 extern NSArray *original_pair(Class,SEL), *original_one(Class,SEL);
 
@@ -12,11 +13,15 @@ int observer(Class child,NSAutoreleasePool *pool,const volatile unsigned *deps,C
         NSArray *one=original_one(array,@selector(arrayWithObjects:));
         if ([pair count]!=2 || [one count]!=1 || [pair objectAtIndex:0]!=yes || [pair objectAtIndex:1]!=no ||
             [one objectAtIndex:0]!=ok || [pair class]!=array || [one class]!=array) return 2;
+        NSEnumerator *first=[[pair objectEnumerator] retain], *second=[pair objectEnumerator];
+        if ([first nextObject]!=yes || [second nextObject]!=yes || [pair lastObject]!=no) return 14;
         [pool drain];
+        if ([first nextObject]!=no || [first nextObject] || [first nextObject]) return 15;
+        [first release];
         return 121;
     }
     NSMutableArray *a=[[mutable alloc] init];
-    if (!a || [a class]!=mutable || [a count]) return 3;
+    if (!a || [a class]!=mutable || [a count] || [a lastObject]) return 3;
     if (mode==2) { [a addObject:(id)deps[0]]; return 4; } // bound absolute zero
     if (mode==3) { [a addObject:ok]; [a objectAtIndex:1]; return 5; }
     if (mode==4) { [(NSMutableArray *)[[array alloc] init] addObject:yes]; return 6; }
@@ -42,6 +47,10 @@ int observer(Class child,NSAutoreleasePool *pool,const volatile unsigned *deps,C
     [a addObject:no];
     if ([copy count]!=2 || [a count]!=3 || [a objectAtIndex:2]!=no || [copy objectAtIndex:1]!=item ||
         [item retainCount]!=5) return 9;
+    [a removeAllObjects]; [a removeAllObjects];
+    if ([a count] || [a lastObject] || [item retainCount]!=3 || [copy lastObject]!=item) return 16;
+    [a addObject:item];
+    if ([a lastObject]!=item || [item retainCount]!=4) return 17;
     [a release]; [copy release];
     if ([item retainCount]!=1) return 10;
     NSArray *temp=[array arrayWithObjects:item,no,item,nil];

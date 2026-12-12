@@ -25,7 +25,8 @@ static struct string_range first_member(const struct literal *s,const char *cmd,
         if (objc_msgSend(set,"characterIsMember:",s->bytes[i])) return (struct string_range){i,1};
     return (struct string_range){0x7fffffff,0};
 }
-LIST(methods,10,METHOD("length","I",length),{"characterAtIndex:","S12@0:4I8",(imp)character},
+LIST(methods,11,METHOD("length","I",length),{"characterAtIndex:","S12@0:4I8",(imp)character},
+     METHOD("cString","r*",utf8),
      {"rangeOfCharacterFromSet:","{_NSRange=II}12@0:4@8",(imp)first_member},
      METHOD("description","@",identity),
      METHOD("UTF8String","*",utf8),{"cStringUsingEncoding:","*12@0:4I8",(imp)encoded},

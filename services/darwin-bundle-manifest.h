@@ -37,13 +37,18 @@ static int xml_text(struct text_span *s, const char *end, struct text_span *out)
     return take_tag(s, end);
 }
 
+static int plist_start(struct text_span *s)
+{
+    take_tag(s, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+    take_tag(s, "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">");
+    return take_tag(s, "<plist version=\"1.0\">");
+}
+
 enum manifest_type { manifest_string, manifest_array, manifest_true, manifest_false };
 typedef int (*manifest_field)(void *, struct text_span, enum manifest_type, struct text_span);
 static int manifest_fields(struct text_span s, manifest_field visit, void *ctx)
 {
-    take_tag(&s, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
-    take_tag(&s, "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">");
-    if (!take_tag(&s, "<plist version=\"1.0\">") || !take_tag(&s, "<dict>")) return 0;
+    if (!plist_start(&s) || !take_tag(&s, "<dict>")) return 0;
     while (take_tag(&s, "<key>")) {
         struct text_span key, v = {0};
         enum manifest_type type;

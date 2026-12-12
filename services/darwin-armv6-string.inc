@@ -46,17 +46,41 @@ static const char *encoded_string(id self,const char *cmd,unsigned encoding) {
     unsigned bytes;
     return scan_string((const unsigned char *)p,encoding,UINT32_MAX,&bytes)<0 ? 0 : p;
 }
+static id copy_bytes(id cls,const unsigned char *p,unsigned bytes) {
+    id s=alloc(cls,0); if (!s) return 0;
+    char *out=path_bytes(s,0);
+    for (unsigned i=0;i<bytes;++i) out[i]=p[i];
+    out[bytes]=0;
+    return s;
+}
 static id copy_cstring(id cls,const unsigned char *p,unsigned encoding) {
     unsigned bytes;
     if (scan_string(p,encoding,UINT32_MAX,&bytes)<0) return 0;
-    id s=alloc(cls,0); if (!s) return 0;
-    char *out=path_bytes(s,0);
-    for (unsigned i=0;i<=bytes;++i) out[i]=p[i];
-    return s;
+    return copy_bytes(cls,p,bytes);
 }
+extern const struct cls fs_string;
 id foundation_copy_utf8(const char *p) {
-    extern const struct cls fs_string;
     return copy_cstring((id)&fs_string,(const unsigned char *)p,4);
+}
+static id components(id self,const char *cmd,id separator) {
+    const char *sep=bytes_of(separator),*start=path_bytes(self,0);
+    unsigned width,bytes;
+    if (scan_string((const unsigned char *)sep,4,UINT32_MAX,&width)<0 ||
+        scan_string((const unsigned char *)start,4,UINT32_MAX,&bytes)<0) __builtin_trap();
+    id result=alloc((id)&foundation_array,0);
+    if (!result) return 0;
+    /* A validated UTF-8 delimiter cannot start inside a continuation byte. */
+    const char *end=start+bytes;
+    for (;;) {
+        const char *p=start;
+        while (p<end && (!width || !prefix(p,sep))) ++p;
+        id part=copy_bytes((id)&fs_string,(const unsigned char *)start,p-start);
+        if (!part) { release(result,0); return 0; }
+        array_append(result,0,part);
+        release(part,0);
+        if (p==end) return autorelease(result,0);
+        start=p+width;
+    }
 }
 static id from_cstring(id cls,const char *cmd,const unsigned char *p,unsigned encoding) {
     id s=copy_cstring(cls,p,encoding);
@@ -135,7 +159,9 @@ LIST(charset_methods,2,{"characterIsMember:","c12@0:4S8",(imp)scalar_member},
      {"longCharacterIsMember:","c12@0:4L8",(imp)scalar_member});
 LIST(string_class,2,METHOD("defaultCStringEncoding","I",default_encoding),
      {"stringWithCString:encoding:","@16@0:4*8I12",(imp)from_cstring});
-LIST(string_methods,6,METHOD("UTF8String","*",path_bytes),METHOD("length","I",string_length),
+LIST(string_methods,8,METHOD("UTF8String","*",path_bytes),METHOD("length","I",string_length),
+     METHOD("cString","r*",path_bytes),
+     {"componentsSeparatedByString:","@12@0:4@8",(imp)components},
      {"rangeOfCharacterFromSet:","{_NSRange=II}12@0:4@8",(imp)first_member},
      METHOD("description","@",identity),{"characterAtIndex:","S12@0:4I8",(imp)string_character},
      {"cStringUsingEncoding:","*12@0:4I8",(imp)encoded_string});

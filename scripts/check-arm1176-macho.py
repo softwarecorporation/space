@@ -213,7 +213,7 @@ def ordinary_launches(root, out, args, cases, common, boot):
         chess=(args.chess/'Chess').read_bytes()
         assert hashlib.sha256(chess).hexdigest() == '1fd9899cd022ef72ea9f07f860099762a9f1bf1a9492cae7cc890408e5697ecd'
         header='ARMv6 entry 1d50 segments 6 dylibs 11 imports 64 indirect 74 relocations 155\n'
-        def startup(pid, error, move, select):
+        def startup(pid, error, move, select, board, failure):
             return (header+'Creating board...\nCreating controller...\nLaunching chess engine...\n'
                     f'Reading gnuchess pid from {pid}\nmaking pipes...\nforking...\n'
                     f'/Applications/Chess.app/gnuchess: {error}\nChild process id: 2\ngnuchess started\n'
@@ -221,16 +221,18 @@ def ordinary_launches(root, out, args, cases, common, boot):
                     'starting engine thread\nengineThread started\nWaiting for move (0) from gnuchess...\n'
                     'Closing fds\nWaiting for gnuchess (2) to shutdown...\n'
                     'Waiting for move (0) from gnuchess...\nCreated ChessView\n'
-                    'ARM exception\ndarwin: process exit 1')
+                    'Checking saved boards...\n'
+                    f'Loaded array from {board}. Has 0 items\nNo moves in file: {board}\n'
+                    f'>>>>>>>>> newGame\n{failure}\ndarwin: process exit 1')
         launch='darwinrun --display-info --work-surface Chess'
         check('ordinary-chess',args.chess,[
             ('darwinrun Chess',header+'ARM display metadata denied\ndarwin: process exit 1'),
-            (launch,startup('(null)','File does not exist','(null)','(null)'))]*2)
+            (launch,startup('(null)','File does not exist','(null)','(null)','(null)','ARM exception'))]*2)
         bundle='/Applications/Chess.app/'
         assert hashlib.sha256((args.chess/'gnuchess').read_bytes()).hexdigest()=='a214648b431d6cabff866fec875736577c96f5c17c79163d1fc138cac9dcff84'
         check('ordinary-chess-resources',args.chess,[(launch,startup(bundle+'gnuchess.pid','Permission denied',
-              bundle+'move.wav',bundle+'select.wav'))]*2,
-              resources=('gnuchess','gnuchess.pid','move.wav','select.wav','pieceglow.png'))
+              bundle+'move.wav',bundle+'select.wav',bundle+'board.plist','ARM memory denied'))]*2,
+              resources=('gnuchess','gnuchess.pid','move.wav','select.wav','pieceglow.png','board.plist'))
         # Keep malformed controls separate from the original bundle. The static
         # argv vector must never point to code; the cells must fit before rect.
         cells=chess.index(b'[8[8@"ChessCell"]]')

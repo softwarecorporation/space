@@ -47,8 +47,15 @@ def check(label,resources,cases):
 check('selected',[one,two,'board'],[('E',done+'133'),('F',done+'135'),('M',done+'131'),('B',done+'134'),('D',done+'132'),
                                   ('Y',done+'142'),('H',done+'144'),('A',refuse)])
 check('reordered',[two,one,'game.dat'],[('R',done+'133'),('P',done+'130'),('N',done+'134'),('I',done+'143'),('U',refuse)])
-check('empty',[],[('M',done+'131'),('N',done+'134'),('K',done+'136'),('S',done+'138'),('L',done+'139'),('C',done+'140'),('T',done+'141')])
+check('empty',[],[('M',done+'131'),('N',done+'134'),('K',done+'136'),('S',done+'138'),('L',done+'139'),('C',done+'140'),
+                  ('T',done+'141'),('V',done+'145')])
 check('extension',['board.board'],[('X',done+'137'),('N',done+'134')])
+valid=plistlib.dumps(['e4','Nf6'])
+for label,payload in [('moves',valid),('trailing',valid+b'x'),('nested',plistlib.dumps(['e4',[]])),
+                      ('truncated',valid[:-10]),('oversize',valid.ljust(1025,b' '))]:
+    (app/'moves.plist').write_bytes(payload)
+    check(label,['moves.plist'],[('W' if label=='moves' else 'Z',done+'146')]*2)
+check('unselected',[],[('Z',done+'146')])
 # The predicate must actually call each original IMP, not an SDK replacement.
 for label,offset in [('predicate',0x427c),('path',0x4318)]:
     blob=bytearray(original); struct.pack_into('<I',blob,offset,0xe7f000f0); exe.write_bytes(blob)

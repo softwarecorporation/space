@@ -34,6 +34,33 @@ const struct cls fs_data={&data_meta,&foundation_object,"NSData",0,0x4001,sizeof
 extern unsigned fs_open(const char *,const char *);
 extern unsigned fs_read(char *,unsigned,unsigned,unsigned);
 extern int fs_close(unsigned);
+#include "darwin-bundle-manifest.h"
+static id array_from_file(id cls,const char *cmd,id path) {
+    const char *name=bytes_of(path);
+    if (!name) return 0;
+    unsigned stream=fs_open(name,"rb");
+    if (!stream) return 0;
+    unsigned char bytes[1025];
+    struct text_span s={bytes,fs_read((char *)bytes,1,sizeof bytes,stream)};
+    if (fs_close(stream) || s.n==sizeof bytes || !plist_start(&s)) return 0;
+    id result=alloc(cls,0);
+    if (!result) return 0;
+    if (take_tag(&s,"<array>")) {
+        while (take_tag(&s,"<string>")) {
+            struct text_span value;
+            if (!xml_text(&s,"</string>",&value) || value.n>=string_bytes) goto invalid;
+            id item=copy_bytes((id)&fs_string,value.p,value.n);
+            if (!item) goto invalid;
+            array_append(result,0,item);
+            release(item,0);
+        }
+        if (!take_tag(&s,"</array>")) goto invalid;
+    } else if (!take_tag(&s,"<array/>")) goto invalid;
+    if (!take_tag(&s,"</plist>") || !take_tag(&s,"") || s.n) goto invalid;
+    return autorelease(result,0);
+invalid:
+    return release(result,0);
+}
 static id open_handle(id cls,const char *cmd,id path) {
     const char *name=bytes_of(path);
     if (!name) return 0;
