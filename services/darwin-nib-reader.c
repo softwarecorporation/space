@@ -424,7 +424,7 @@ int darwin_nib_window(const unsigned char *bytes, unsigned size, const char *out
 #ifdef SPACE_NIB_STARTUP_PLAN
 #include "darwin-nib-plan.h"
 
-enum { plan_rows=1536, pk_data=nib_column+1, pk_array, pk_mut_array, pk_set,
+enum { plan_rows=1536, pk_data=nib_progress+1, pk_array, pk_mut_array, pk_set,
        pk_outlet, pk_action, pk_local, pk_resource, pk_font, pk_button_source, pk_icc, pk_gray, pk_color,
        pk_dictionary, pk_corner, pk_header_cell, pk_sort, pk_nib, pk_pan, pk_cell_view, pk_binding,
        pk_submit, pk_cancel, pk_box_title, pk_header_clip, pk_reuse_map,
@@ -442,7 +442,7 @@ static const char plan_chains[] =
     "NSPopUpButtonCell NSMenuItemCell NSButtonCell NSActionCell NSCell\n"
     "NSScrollView NSView NSResponder\nNSClipView NSView NSResponder\n"
     "NSOutlineView NSTableView NSControl NSView NSResponder\nNSTableHeaderView NSView NSResponder\n"
-    "NSScroller NSControl NSView NSResponder\nNSTableColumn\nNSIBObjectData\nNSArray\n"
+    "NSScroller NSControl NSView NSResponder\nNSTableColumn\nNSProgressIndicator NSView NSResponder\nNSIBObjectData\nNSArray\n"
     "NSMutableArray NSArray\nNSMutableSet NSSet\nNSNibOutletConnector NSNibConnector\n"
     "NSNibControlConnector NSNibConnector\nNSLocalizableString NSString\nNSCustomResource\nNSFont\nNSButtonImageSource\n"
     "NSMutableData NSData\nNSColorSpace\nNSColor\nNSMutableDictionary NSDictionary\n_NSCornerView NSView NSResponder\n"
@@ -498,6 +498,7 @@ static const char plan_fields[] =
     SCROLL_CHILD "SNSFrame SNSAction ?iNSsFlags bNSAllowsLogicalLayoutDirection oNSControlTarget oNSTarget SNSControlAction\n"
     "oNSTableView oNSDataCell tNSHeaderCell rNSMaxWidth iNSResizingMask bNSIsResizeable "
         "qNSSortDescriptorPrototype rNSWidth rNSMinWidth SNSIdentifier\n"
+    SCROLL_CHILD "SNSFrame iNSpiFlags SNSHuggingPriority rNSMaxValue bNSViewIsLayerTreeHost\n"
     "oNSRoot aNSConnections aNSObjectsKeys aNSObjectsValues aNSOidsKeys aNSOidsValues mNSVisibleWindows "
         "aNSAccessibilityConnectors aNSAccessibilityOidsKeys aNSAccessibilityOidsValues\n"
     "LNS.objects\nLNS.objects\nLNS.objects\n"
@@ -639,7 +640,7 @@ static int plan_enqueue(struct plan_reader *p,unsigned uid)
     if (p->visit[uid]==plan_unseen) p->visit[uid]=plan_pending;
     return 1;
 }
-static int plan_owned(unsigned k) { return (k>=nib_custom && k<=nib_column) || k==pk_cell_view; }
+static int plan_owned(unsigned k) { return (k>=nib_custom && k<=nib_progress) || k==pk_cell_view; }
 static int plan_value(struct plan_reader *p,unsigned ref,char type)
 {
     struct nib_reader *r=&p->r; struct nib_span s; struct nib_plan_text text;
@@ -869,7 +870,7 @@ static int plan_children(struct plan_reader *p,unsigned obj,struct nib_plan_obje
         if (u>=p->r.objects.n || !p->slot[u]) return 0;
         struct nib_plan_object *c=&q->objects[p->slot[u]-1];
         int subview=(c->kind>=nib_text && c->kind<=nib_image) || c->kind==nib_search ||
-            c->kind==nib_separator || c->kind==nib_popup || c->kind==nib_popup_subclass || c->kind==nib_scroll;
+            c->kind==nib_separator || c->kind==nib_popup || c->kind==nib_popup_subclass || c->kind==nib_scroll || c->kind==nib_progress;
         if (c->parent!=parent->uid || c->ordinal!=NIB_BAD ||
             (parent->kind==nib_view ? !subview : c->kind!=nib_item)) return 0;
         c->ordinal=i;
@@ -975,7 +976,7 @@ static int plan_scroll(struct plan_reader *p,struct darwin_nib_plan *q,unsigned 
         instance_uid(r,nib_ref(r,r->objects,docs[1]),"NSTableView")==docs[0] && plan_empty(r,outline,"NSSubviews");
 }
 
-static double column_width(struct nib_reader *r,unsigned obj,const char *field)
+static double plan_real(struct nib_reader *r,unsigned obj,const char *field)
 {
     struct nib_span s;
     if (!nib_span(r,nib_field(r,obj,field),2,&s)) return 0;
@@ -1029,7 +1030,7 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
     case nib_column: {
         unsigned cell=instance_uid(r,obj,"NSDataCell"), sort=instance_ref(r,obj,"NSSortDescriptorPrototype");
         struct nib_plan_text key;
-        double min=column_width(r,obj,"NSMinWidth"), width=column_width(r,obj,"NSWidth"), max=column_width(r,obj,"NSMaxWidth");
+        double min=plan_real(r,obj,"NSMinWidth"), width=plan_real(r,obj,"NSWidth"), max=plan_real(r,obj,"NSMaxWidth");
         return pk==nib_outline && instance_uid(r,obj,"NSTableView")==parent &&
             cell<r->objects.n && p->kind[cell]==nib_text_cell && q->objects[p->slot[cell]-1].parent==u &&
             min>0 && min<=width && width<=max && max<=32767 &&
@@ -1072,6 +1073,11 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
             plan_string_field(r,obj,"NSAction",&action) && nib_equal(plan_slice(r,action),"submenuAction:") &&
             plan_link(p,q,0,nib_inline_action,u,sub,action);
     }
+    case nib_progress:
+        /* Indeterminate spinner hidden while stopped. Do not infer other flag layouts. */
+        return pk==nib_view && visual_parent(r,obj,parent) && plan_int_is(r,obj,"NSpiFlags",0x700e) &&
+            plan_real(r,obj,"NSMaxValue")==100 && plan_bool(r,obj,"NSViewIsLayerTreeHost") &&
+            nib_geometry(r,instance_ref(r,obj,"NSFrame"),0,&o->frame);
     case nib_separator: {
         int type;
         return pk==nib_view && instance_uid(r,obj,"NSSuperview")==parent && instance_uid(r,obj,"NSNextResponder")==parent &&

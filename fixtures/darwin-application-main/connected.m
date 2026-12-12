@@ -28,6 +28,9 @@ static BOOL actionPresent(NSMenuItem *item) {
 @interface SpectacleAppDelegate : NSObject <NSApplicationDelegate,NSMenuDelegate>
 @property(strong,nonatomic) NSWindow *accessiblityAccessDialogWindow;
 @property(strong,nonatomic) NSMenu *statusItemMenu;
+#ifdef PROGRESS
+@property(strong,nonatomic) NSProgressIndicator *progressIndicator;
+#endif
 #define PROPERTY(key, menu, i) @property(strong,nonatomic) NSMenuItem *key;
 OUTLETS(PROPERTY)
 @end
@@ -38,6 +41,12 @@ static unsigned stage;
     if (_accessiblityAccessDialogWindow || !w) exit(7);
     _accessiblityAccessDialogWindow=w; puts("connected: window setter");
 }
+#ifdef PROGRESS
+- (void)setProgressIndicator:(NSProgressIndicator *)indicator {
+    if (_progressIndicator || object_getClass(indicator)!=NSProgressIndicator.class) exit(35);
+    _progressIndicator=indicator; puts("connected: progress setter");
+}
+#endif
 - (BOOL)badAction:(id)sender { (void)sender; exit(8); }
 #define CALLBACK(sel) - (void)sel:(id)sender { received=sender; }
 ACTIONS(CALLBACK)
@@ -84,13 +93,31 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     popup.target=self; popup.action=@selector(popupChanged:);
     puts("connected: awake verified empty popup and Write selection");
 #endif
+#elif defined(PROGRESS)
+    NSProgressIndicator *indicator=self.progressIndicator;
+    if (!indicator || children.count!=6 || [children objectAtIndex:5]!=indicator ||
+        strcmp(class_getName(object_getClass([children objectAtIndex:4])),"NSImageView")) exit(36);
+    NSView *content=self.accessiblityAccessDialogWindow.contentView;
+    if (indicator.style!=NSProgressIndicatorSpinningStyle || indicator.superview!=content ||
+        [content hitTest:NSMakePoint(700,20)]!=[children objectAtIndex:4]) exit(40);
+    NSRect frame=indicator.frame;
+    if (frame.origin.x!=697 || frame.origin.y!=15 || frame.size.width!=32 || frame.size.height!=32) exit(37);
+    indicator.style=NSProgressIndicatorBarStyle;
+    if (indicator.style!=NSProgressIndicatorBarStyle || indicator.superview!=content) exit(38);
+    indicator.style=NSProgressIndicatorSpinningStyle;
+    if (indicator.style!=NSProgressIndicatorSpinningStyle) exit(39);
 #else
     if (children.count!=5) exit(14);
 #endif
     NSButton *prefs=[children objectAtIndex:2], *quit=[children objectAtIndex:3];
     if (prefs.target!=self || [prefs.cell target]!=self || prefs.action!=@selector(openSystemPreferences:) ||
         quit.target!=NSApp || quit.action!=@selector(terminate:)) exit(14);
-    stage=1; puts("connected: awake verified 24 outlets and 27 actions");
+    stage=1;
+#ifdef PROGRESS
+    puts("connected: awake verified progress frame, order, style, 25 outlets and 27 actions");
+#else
+    puts("connected: awake verified 24 outlets and 27 actions");
+#endif
 }
 - (void)applicationWillFinishLaunching:(NSNotification *)n { if (n.object!=NSApp || stage!=1) exit(15); stage=2; }
 - (void)applicationDidFinishLaunching:(NSNotification *)n {

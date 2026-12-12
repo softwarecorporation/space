@@ -162,7 +162,8 @@ appkit_class app, responder_class, responder_meta, 16, instance_methods, class_m
 progress_export: db '_OBJC_CLASS_$_NSProgressIndicator',0
 progress_meta_export: db '_OBJC_METACLASS_$_NSProgressIndicator',0
 progress_name equ progress_export+14
-appkit_class progress, view_class, view_meta, VIEW_SIZE+8, progress_methods, 0, VIEW_SIZE
+global progress_class:data hidden
+appkit_class progress, view_class, view_meta, 64, progress_methods, 0, VIEW_SIZE
 section .rodata
 align 8, db 0
 constraint_methods:
@@ -182,26 +183,23 @@ constraint_class_methods:
     dd 24, 1
     dq constraint_factory_sel, constraint_factory_type, constraint_create
 progress_methods:
-    dd 24, 2
-    dq style_sel, count_type, view_style
+    dd 24, 4
+    dq superview_sel, object_types, projected_word40
+    dq archive_id_sel, count_type, projected_word56
+    dq style_sel, count_type, projected_word48
     dq set_style_sel, set_style_type, progress_set_style
 style_sel: db 'style',0
 set_style_sel: db 'setStyle:',0
 set_style_type: db 'v24@0:8Q16',0
 section .text
-view_style:
-    mov rax,[rdi+VIEW_SIZE]
-    ret
 box_set_type:
     cmp rdx,4                   ; NSBoxPrimary through NSBoxCustom
-    ja appkit_unsupported
-    mov [rdi+48],rdx
-    ret
+    jmp store_view_style
 progress_set_style:
     cmp rdx,1                   ; NSProgressIndicatorStyle: bar or spinning
 store_view_style:
     ja appkit_unsupported
-    mov [rdi+VIEW_SIZE],rdx
+    mov [rdi+48],rdx
     ret
 section .provider
 defaults_export: db '_OBJC_CLASS_$_NSUserDefaultsController',0

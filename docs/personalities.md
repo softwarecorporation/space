@@ -125,8 +125,14 @@ startup archive. Neither the two outlets nor the two `objectValue` bindings
 become startup connections. The scroll view's optional single-touch pan
 recognizer must target its own scroll view with `_panWithGestureRecognizer:`.
 This check installs no input handler. AppKit does not yet instantiate the
-reusable cell or evaluate its bindings. The first unrecognized class
-descriptor is `NSProgressIndicator` (row 276). The original guest exits
+reusable cell or evaluate its bindings.
+
+Sloth 2.9's [window source](https://github.com/sveinbjornt/Sloth/blob/2.9/resources/MainMenu.xib)
+identifies view 274 as a spinner hidden when stopped. The connected SDK
+guest receives the actual subview through a typed setter and checks its
+initial spinning style, frame and subview order. Space does not animate it
+or write Sloth's direct `progressIndicator` ivar. The first unrecognized
+class descriptor is `_NSManagedProxy` (row 591). The original guest exits
 127 before delegate initialization.
 
 The [process client](../fixtures/darwin-self-process/self-process.c) launches

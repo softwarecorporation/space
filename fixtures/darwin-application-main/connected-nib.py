@@ -27,6 +27,25 @@ if mode=='header':
     assert (len(props),len(actions),len(routes))==(20,22,24)
     for key,vals in [('OUTLETS',props),('ACTIONS',actions),('MENU_ROUTES',routes)]: print('#define '+key+'(X) '+' '.join(vals))
     sys.exit()
+if mode in ('progress','bad-progress'):
+    # Sloth MainMenu.nib UID 274 and outlet 577, reparented to the dialog.
+    def add(value):
+        o.append(value)
+        return uid(len(o)-1)
+    cls=add({'$classname':'NSProgressIndicator',
+             '$classes':['NSProgressIndicator','NSView','NSResponder','NSObject']})
+    view=add({'$class':cls,'NSFrame':add('{{697, 15}, {32, 32}}'),'NSpiFlags':28686,
+              'NSHuggingPriority':add('{750, 750}'),'NSMaxValue':100.0,'NSNextResponder':uid(152),
+              'NSViewIsLayerTreeHost':True,'NSSuperview':uid(152),'NSNibTouchBar':uid(0),'NSvFlags':289})
+    outlet=add({'$class':uid(12),'NSSource':uid(9),'NSDestination':view,'NSLabel':add('progressIndicator')})
+    o[153]['NS.objects'].append(view)  # Above the image, despite being owned first.
+    o[318]['NS.objects'].insert(0,view); o[324]['NS.objects'].insert(0,uid(152))
+    o[7]['NS.objects'].append(outlet)
+    for ref in (view,outlet):
+        o[325]['NS.objects'].append(ref); o[326]['NS.objects'].append(add(ref.data))
+    if mode=='bad-progress': o[view.data]['NSpiFlags'] ^= 1
+    sys.stdout.buffer.write(plistlib.dumps(a,fmt=plistlib.FMT_BINARY))
+    sys.exit()
 if mode=='bad-action': o[o[301]['NSLabel'].data]='badAction:'
 elif mode=='missing-method': o[o[301]['NSLabel'].data]='checkForUpdates:'  # on the updater, not the target delegate
 elif mode=='unknown-action': o[o[301]['NSLabel'].data]='noSuchArchiveAction:'

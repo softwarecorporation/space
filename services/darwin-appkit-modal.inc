@@ -182,6 +182,7 @@ void search_dealloc(struct projected_search *s)
 
 static void paint_control(struct projected_control *c,int focus,int down,int y0,int y1)
 {
+    if (c->isa==progress_class) return; /* Only hidden-when-stopped indicators are admitted. */
     struct area r=device_rect(c->frame);
     if (c->isa==box_class) {
         if (c->box_type!=2) appkit_unsupported();

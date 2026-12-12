@@ -1083,7 +1083,7 @@ void app_terminate(const void *app, const char *cmd, const void *sender)
 }
 
 extern __attribute__((visibility("hidden"))) const char win_class[], content_class[], control_class[],
-    field_class[], button_class[], image_view_class[], acell_class[], bcell_class[], box_class[];
+    field_class[], button_class[], image_view_class[], acell_class[], bcell_class[], box_class[], progress_class[];
 struct view_rect { double x, y, w, h; };
 struct projected_content { const void *isa; struct view_rect frame; const void *subviews; unsigned long uid; };
 struct projected_window {
@@ -1091,7 +1091,7 @@ struct projected_window {
 };
 struct projected_control {
     const void *isa; struct view_rect frame; struct projected_content *parent;
-    union { const void *value; unsigned long box_type; };
+    union { const void *value; unsigned long box_type, progress_style; };
     unsigned long uid;
 };
 struct projected_field { struct projected_control control; const struct text_run *run; };
@@ -1288,12 +1288,14 @@ static struct projected_window *materialize_window(const void *app, const struct
         case nib_search_field: cls=search_class; break;
         case nib_image_view: cls=image_view_class; break;
         case nib_box: cls=box_class; break;
+        case nib_spinner: cls=progress_class; break;
         case nib_popup_button: cls=popup_class; break;
         default: appkit_unsupported();
         }
         struct projected_control *c = new_instance(cls);
         c->frame = projected_rect(src->frame); c->uid = src->uid; c->parent = view;
         if (cls==box_class) c->box_type=2;
+        else if (cls==progress_class) c->progress_style=1;
         else c->value = projected_string(string,src->value);
         if (src->target) {
             if (src->kind!=nib_button) appkit_unsupported();
@@ -1336,7 +1338,7 @@ void *projected_hit_test(struct projected_content *view, const char *cmd, struct
     size_t n = (size_t)appkit_send(view->subviews,"count");
     while (n) {
         struct projected_control *c = appkit_send(view->subviews,"objectAtIndex:",--n);
-        if (inside(c->frame,p)) return c;
+        if (c->isa!=progress_class && inside(c->frame,p)) return c;
     }
     return view;
 }

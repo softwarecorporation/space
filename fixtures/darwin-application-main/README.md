@@ -72,6 +72,14 @@ The suite also renumbers the UIDs and reverses the ownership/connection tables.
 A bad action ABI, incompatible outlet, missing class, or absent target method
 must exit 127 without reaching the delegate initializer or window setter.
 
+`progress` inserts the NSProgressIndicator shape from Sloth MainMenu.nib UID
+274 above the dialog's image view. Its typed `progressIndicator` setter
+must receive that same subview before `awakeFromNib`, which checks the frame,
+both styles and that a hit passes through the stopped spinner to the image.
+`bad-progress` changes only
+`NSpiFlags` from 28686 to 28687 and must exit 127 before delegate initialization.
+Neither run needs Sloth, animation, or modal presentation.
+
 The popup checks use three synthetic extensions of the Return-key archive.
 `popups` verifies two distinct standard controls, an empty menu and a
 non-first selection before launch. After launch, the client dispatches Read
