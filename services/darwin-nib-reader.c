@@ -480,11 +480,19 @@ static const char shared_fields[] =
     "oCell SFrame bAllowsLogicalLayoutDirection oNextResponder oSuperview ivFlags 0NibTouchBar bEnabled\n"
     "iCellFlags iCellFlags2 SKeyEquivalent iPeriodicDelay iPeriodicInterval oTarget iButtonFlags iButtonFlags2 SAction\n"
     "oSuperview oNextResponder ivFlags 0NibTouchBar\n"
-    "TContents oControlView FSupport iCellFlags iCellFlags2\n";
+    "TContents oControlView FSupport iCellFlags iCellFlags2\n"
+    "iCellFlags FSupport CBackgroundColor CTextColor TContents iCellFlags2\n"
+    "oSource oDestination SLabel\n"
+    "SFrame aSubviews 0NextResponder ivFlags 0NibTouchBar\n"
+    "iAlign bAnimates iCellFlags iCellFlags2 iScale iStyle\n";
 #define PLAN_CONTROL "\1"
 #define SEARCH_BUTTON "\2"
 #define SCROLL_CHILD "\3"
 #define CONTROL_CELL "\4"
+#define TITLE_CELL "\5"
+#define CONNECTOR "\6"
+#define ROW_VIEW "\7"
+#define IMAGE_CELL "\10"
 #define CLIP_FIELDS SCROLL_CHILD "SFrame aSubviews oNextKeyView oDocView bAutomaticallyAdjustsContentInsets"
 static const char plan_fields[] =
     "SClassName\n"
@@ -500,7 +508,7 @@ static const char plan_fields[] =
     CONTROL_CELL "CBackgroundColor CTextColor ?bCharacterPickerEnabled\n"
     CONTROL_CELL "SAlternateContents AAlternateImage "
         "iButtonFlags iButtonFlags2 KKeyEquivalent iPeriodicDelay iPeriodicInterval\n"
-    "RContents iAlign bAnimates iCellFlags iCellFlags2 iScale iStyle\n"
+    IMAGE_CELL "RContents\n"
     PLAN_CONTROL "bViewIsLayerTreeHost iTextFieldAlignmentRectInsetsVersion\n"
     CONTROL_CELL "CBackgroundColor CTextColor "
         "iTextBezelStyle dSearchFieldFlags bAutomaticTextCompletionStored iMaximumRecents SPlaceholderString "
@@ -530,13 +538,13 @@ static const char plan_fields[] =
     "oRoot aConnections aObjectsKeys aObjectsValues aOidsKeys aOidsValues mVisibleWindows "
         "aAccessibilityConnectors aAccessibilityOidsKeys aAccessibilityOidsValues\n"
     "L.objects\nL.objects\nL.objects\n"
-    "oSource oDestination SLabel\noSource oDestination SLabel\n"
+    CONNECTOR "\n" CONNECTOR "\n"
     "s.string SDev SKey\nSClassName SResourceName\nSName rSize ifFlags\n"
     "SImageName\np.data\n9ID zModel IICC\n"
     "iColorSpace ?SCatalogName ?SColorName ?CColor ?dWhite ?dComponents ?GCustomColorSpace\n"
     "L.keys L.objects\n"
     SCROLL_CHILD "SFrameSize\n"
-    "iCellFlags FSupport CBackgroundColor CTextColor TContents iCellFlags2\n"
+    TITLE_CELL "\n"
     "SSelector bAscending SKey\n"
     "aNibFileSoundBlobs 0NibFileImages bNibFileIsKeyed bNibFileUseParentBundle "
         "XNibFileData aNibFileImageBlobs 0NibFileSounds\n"
@@ -544,12 +552,14 @@ static const char plan_fields[] =
         "1PanGestureRecognizer.numberOfTouchesRequired zPanGestureRecognizer.buttonMask\n"
     "\n" /* The private managed proxy contains only its class reference. */
     "oDestination SFile SMarker\n"
-    "SFrame aSubviews 0NextResponder ivFlags 0NibTouchBar SReuseIdentifierKey\n"
-    "oSource oDestination SLabel iNibBindingConnectorVersion SKeyPath SBinding ?OOptions\n"
+    ROW_VIEW "SReuseIdentifierKey\n"
+    CONNECTOR "iNibBindingConnectorVersion SKeyPath SBinding ?OOptions\n"
     "e.keys f.objects\n"
     SEARCH_BUTTON "SContents\n" SEARCH_BUTTON "aAccessibilityOverriddenAttributes\n"
-    "iCellFlags FSupport CBackgroundColor CTextColor TContents iCellFlags2\n"
+    TITLE_CELL "\n"
     CLIP_FIELDS "\nL.keys L.objects\n";
+#undef TITLE_CELL
+#undef CONNECTOR
 #undef CLIP_FIELDS
 #undef CONTROL_CELL
 #undef SCROLL_CHILD
@@ -557,6 +567,7 @@ static const char plan_fields[] =
 
 struct plan_reader {
     struct nib_reader r;
+    unsigned short prototype, image, text, picture;
     unsigned char kind[plan_rows];
     /* Classification, traversal and ownership never need each other's scratch. */
     union {
@@ -565,7 +576,7 @@ struct plan_reader {
         unsigned char slot[plan_rows];
     };
 };
-_Static_assert(sizeof(struct plan_reader)<=sizeof(struct nib_reader)+3072,"guest reader scratch budget");
+_Static_assert(sizeof(struct plan_reader)<=3120,"guest reader scratch budget");
 _Static_assert(nib_plan_objects<=255 && plan_rows<=65536,"one-byte slots and two-byte UIDs");
 static int plan_text(struct nib_reader *r,unsigned ref,struct nib_plan_text *out)
 {
@@ -600,6 +611,12 @@ int darwin_nib_title_utf8(const unsigned char *bytes,unsigned units,char out[256
     return 1;
 }
 
+static int plan_list(struct nib_reader *r,unsigned obj,const char *field,struct nib_span *list)
+{
+    unsigned a=instance_ref(r,obj,field);
+    return nib_span(r,nib_field(r,a,"NS.objects"),10,list);
+}
+
 static int plan_classify(struct plan_reader *p,int nested)
 {
     struct nib_reader *r=&p->r;
@@ -631,7 +648,16 @@ static int plan_classify(struct plan_reader *p,int nested)
             if (k!=nib_custom && k!=nib_image && k!=nib_text && k!=nib_image_cell && k!=nib_text_cell &&
                 k!=pk_cell_view && k!=pk_binding && k!=pk_font && (k<pk_data || k>pk_outlet) &&
                 (k<pk_icc || k>pk_color)) return 0;
-        } else if (k==pk_cell_view) return 0;
+        }
+        if (k==pk_cell_view) {
+            struct nib_span views;
+            unsigned root=nib_ref(r,r->objects,u);
+            if (p->prototype || !plan_list(r,root,"NSSubviews",&views) || views.n!=2) return 0;
+            p->prototype=u;
+            p->image=nib_uid(r,nib_ref(r,views,0));
+            p->text=nib_uid(r,nib_ref(r,views,1));
+            p->picture=instance_uid(r,nib_ref(r,r->objects,p->image),"NSCell");
+        }
         if (k==pk_nib) ++nibs;
         if (k==nib_defaults && ++defaults>1) return 0;
     }
@@ -662,6 +688,9 @@ static int plan_classify(struct plan_reader *p,int nested)
         p->kind[map]=pk_reuse_map;
         ++maps;
     }
+    if (p->prototype && (p->image>=r->objects.n || p->kind[p->image]!=nib_image ||
+        p->text>=r->objects.n || p->kind[p->text]!=nib_text ||
+        p->picture>=r->objects.n || p->kind[p->picture]!=nib_image_cell)) return 0;
     return maps==nibs && nibs==blobs;
 }
 enum { plan_unseen, plan_pending, plan_done };
@@ -738,18 +767,21 @@ static int plan_dictionary(struct plan_reader *p,unsigned u,int nested)
     if (!nib_span(r,obj,13,&d) || d.n>32 || !plan_enqueue(p,instance_uid(r,obj,"$class"))) return 0;
     struct nib_span values={d.p+d.n*r->ref_width,d.n};
     unsigned used=0; const char *schema=plan_line(plan_fields,p->kind[u]);
-    if (nested && p->kind[u]==nib_image) schema=PLAN_CONTROL "SHuggingPriority bEditable mDragTypes 0PlaceholderImage aSubviews\n";
-    if (nested && p->kind[u]==nib_text) schema=PLAN_CONTROL "SAntiCompressionPriority iTextFieldAlignmentRectInsetsVersion\n";
+    if (!nested && u==p->prototype) schema=ROW_VIEW "\n";
+    if (u==p->image) schema=PLAN_CONTROL "SHuggingPriority bEditable mDragTypes 0PlaceholderImage aSubviews\n";
+    if (u==p->text) schema=PLAN_CONTROL "SAntiCompressionPriority iTextFieldAlignmentRectInsetsVersion\n";
 #undef PLAN_CONTROL
-    if (nested && p->kind[u]==nib_image_cell) schema="iAlign bAnimates iCellFlags iCellFlags2 iScale iStyle\n";
+    if (u==p->picture) schema=IMAGE_CELL "\n";
+#undef IMAGE_CELL
+#undef ROW_VIEW
     const char *suffix=0;
-    if (*schema>=1 && *schema<=4) {
+    if (*schema>=1 && *schema<=8) {
         suffix=schema+1;
         schema=plan_line(shared_fields,*schema);
     }
     for (;;) {
         if (*schema=='\n') {
-            if (!suffix) break;
+            if (!suffix || *suffix=='\n') break;
             schema=suffix; suffix=0;
         }
         int optional=*schema=='?'; schema+=optional;
@@ -793,11 +825,6 @@ static int plan_graph(struct plan_reader *p,unsigned data,int nested)
     return 1;
 }
 
-static int plan_list(struct nib_reader *r,unsigned obj,const char *field,struct nib_span *list)
-{
-    unsigned a=instance_ref(r,obj,field);
-    return nib_span(r,nib_field(r,a,"NS.objects"),10,list);
-}
 static unsigned plan_member(struct nib_reader *r,struct nib_span a,unsigned i)
 {
     return nib_uid(r,nib_ref(r,a,i));
@@ -1295,56 +1322,68 @@ static int plan_archive(struct plan_reader *p,const unsigned char *bytes,unsigne
         plan_empty(r,*obj,"NSAccessibilityOidsKeys") && plan_empty(r,*obj,"NSAccessibilityOidsValues");
 }
 
-/* The template has its own UID namespace. Borrow the unfilled startup plan
- * for ownership checks; no template object or binding becomes a launch link. */
-static int plan_template(struct nib_span bytes,struct nib_span identifier,struct darwin_nib_plan *q)
+/* Both archives describe the same editor roles in independent UID spaces.
+ * Retire the prototype only after ownership and OID validation. */
+static int plan_prototype(struct plan_reader *p,struct darwin_nib_plan *q,struct nib_span links,unsigned parent)
 {
-    struct plan_reader p={0}; struct nib_reader *r=&p.r; struct nib_span links,views,key;
-    unsigned data,cell=0,image=0,text=0,app=0;
-    if (!plan_archive(&p,bytes.p,bytes.n,1,&q->owner,&links,&data) || links.n!=4 ||
-        !plan_ownership(&p,data,q) || q->object_count!=7 || !plan_oids(&p,data,links,q) ||
-        !nib_string(r,instance_ref(r,nib_ref(r,r->objects,q->owner),"NSClassName"),"NSObject")) return 0;
-    for (unsigned i=1;i<q->object_count;++i) {
-        struct nib_plan_object *o=&q->objects[i];
-        if (o->kind==pk_cell_view) cell=o->uid;
-        if (o->kind==nib_image) image=o->uid;
-        if (o->kind==nib_text) text=o->uid;
-        if (o->kind==nib_custom) app=o->uid;
-    }
+    struct nib_reader *r=&p->r;
+    unsigned cell=p->prototype,image=p->image,text=p->text;
     unsigned root=nib_ref(r,r->objects,cell);
     struct nib_rect frame;
-    if (!cell || !image || !text || !app || q->objects[p.slot[cell]-1].parent!=q->owner ||
-        q->objects[p.slot[app]-1].parent!=q->owner ||
-        !nib_string(r,instance_ref(r,nib_ref(r,r->objects,app),"NSClassName"),"NSApplication") ||
-        !nib_geometry(r,instance_ref(r,root,"NSFrame"),0,&frame) ||
-        !nib_span(r,instance_ref(r,root,"NSReuseIdentifierKey"),5,&key) ||
-        !plan_word(key,(const char *)identifier.p,identifier.n) ||
-        !plan_list(r,root,"NSSubviews",&views) || views.n!=2 || plan_member(r,views,0)!=image || plan_member(r,views,1)!=text) return 0;
+    if (!cell || !parent || q->objects[p->slot[cell]-1].parent!=parent ||
+        !nib_geometry(r,instance_ref(r,root,"NSFrame"),0,&frame)) return 0;
+    p->kind[cell]=0;
     for (unsigned i=0;i<2;++i) {
         unsigned u=i ? text : image, obj=nib_ref(r,r->objects,u), c=instance_uid(r,obj,"NSCell");
-        if (q->objects[p.slot[u]-1].parent!=cell || !visual_parent(r,obj,cell) ||
+        if (q->objects[p->slot[u]-1].parent!=cell || !visual_parent(r,obj,cell) ||
             !nib_geometry(r,instance_ref(r,obj,"NSFrame"),0,&frame) || c>=r->objects.n ||
-            p.kind[c]!=(i ? nib_text_cell : nib_image_cell) || q->objects[p.slot[c]-1].parent!=u ||
+            p->kind[c]!=(i ? nib_text_cell : nib_image_cell) || q->objects[p->slot[c]-1].parent!=u ||
             (i ? instance_uid(r,nib_ref(r,r->objects,c),"NSControlView")!=text : !plan_empty(r,obj,"NSSubviews"))) return 0;
+        p->kind[u]=p->kind[c]=0;
     }
-    unsigned seen=0;
+    unsigned seen=0,count=0;
     for (unsigned i=0;i<links.n;++i) {
         unsigned u=plan_member(r,links,i), obj=nib_ref(r,r->objects,u);
         unsigned src=instance_uid(r,obj,"NSSource"),dst=instance_uid(r,obj,"NSDestination"),label=instance_ref(r,obj,"NSLabel");
-        if (p.kind[u]==pk_outlet && src==cell) {
+        if (src!=cell && dst!=cell) continue;
+        if (p->kind[u]==pk_outlet && src==cell) {
             if (dst==image && nib_string(r,label,"imageView")) seen|=1;
             if (dst==text && nib_string(r,label,"textField")) seen|=2;
-        } else if (p.kind[u]==pk_binding && dst==cell && plan_int_is(r,obj,"NSNibBindingConnectorVersion",2) &&
+        } else if (p->kind[u]==pk_binding && dst==cell && nib_field(r,obj,"NSOptions")==NIB_BAD && plan_int_is(r,obj,"NSNibBindingConnectorVersion",2) &&
                    nib_string(r,instance_ref(r,obj,"NSBinding"),"value")) {
             unsigned path=instance_ref(r,obj,"NSKeyPath");
             if (src==image && nib_string(r,path,"objectValue.image") && nib_string(r,label,"value: objectValue.image")) seen|=4;
             if (src==text && nib_string(r,path,"objectValue.displayname") && nib_string(r,label,"value: objectValue.displayname")) seen|=8;
         }
+        p->kind[u]=0;
+        ++count;
     }
-    return seen==15 && r->fuel;
+    if (count!=4 || seen!=15 || !r->fuel) return 0;
+    unsigned live=0;
+    for (unsigned i=0;i<q->object_count;++i) {
+        unsigned u=q->objects[i].uid;
+        if (!p->kind[u]) p->slot[u]=0;
+        else { q->objects[live]=q->objects[i]; p->slot[u]=++live; }
+    }
+    q->object_count=live;
+    return 1;
 }
 
-static int plan_reuse(struct plan_reader *p,unsigned outline,struct darwin_nib_plan *q)
+static int plan_template(struct nib_span bytes,struct nib_span identifier,struct darwin_nib_plan *q)
+{
+    struct plan_reader p={0}; struct nib_reader *r=&p.r; struct nib_span links,key;
+    unsigned data;
+    if (!plan_archive(&p,bytes.p,bytes.n,1,&q->owner,&links,&data) || links.n!=4 ||
+        !plan_ownership(&p,data,q) || q->object_count!=7 || !plan_oids(&p,data,links,q) ||
+        !plan_prototype(&p,q,links,q->owner)) return 0;
+    unsigned root=nib_ref(r,r->objects,p.prototype),app=q->objects[1].uid;
+    return q->objects[1].parent==q->owner && p.kind[app]==nib_custom &&
+        nib_string(r,instance_ref(r,nib_ref(r,r->objects,q->owner),"NSClassName"),"NSObject") &&
+        nib_string(r,instance_ref(r,nib_ref(r,r->objects,app),"NSClassName"),"NSApplication") &&
+        nib_span(r,instance_ref(r,root,"NSReuseIdentifierKey"),5,&key) && plan_word(key,(const char *)identifier.p,identifier.n);
+}
+
+static int plan_reuse(struct plan_reader *p,unsigned outline,struct darwin_nib_plan *q,unsigned *column)
 {
     struct nib_reader *r=&p->r; struct nib_span keys,values,columns,bytes,identifier;
     unsigned map=instance_ref(r,outline,"NSTableViewArchivedReusableViewsKey");
@@ -1352,7 +1391,8 @@ static int plan_reuse(struct plan_reader *p,unsigned outline,struct darwin_nib_p
     if (!plan_list(r,outline,"NSTableColumns",&columns) || columns.n!=1 ||
         !nib_span(r,nib_field(r,map,"NS.keys"),10,&keys) || keys.n!=1 ||
         !nib_span(r,nib_field(r,map,"NS.objects"),10,&values) || values.n!=1) return 0;
-    unsigned col=nib_resolve(r,nib_ref(r,columns,0)), u=plan_member(r,values,0),obj=nib_ref(r,r->objects,u);
+    *column=plan_member(r,columns,0);
+    unsigned col=nib_ref(r,r->objects,*column), u=plan_member(r,values,0),obj=nib_ref(r,r->objects,u);
     return u<r->objects.n && p->kind[u]==pk_nib && instance_uid(r,col,"NSIdentifier")==plan_member(r,keys,0) &&
         nib_span(r,instance_ref(r,col,"NSIdentifier"),5,&identifier) && plan_bool(r,obj,"NSNibFileIsKeyed") &&
         plan_bool(r,obj,"NSNibFileUseParentBundle") && plan_empty(r,obj,"NSNibFileImageBlobs") &&
@@ -1362,12 +1402,13 @@ static int plan_reuse(struct plan_reader *p,unsigned outline,struct darwin_nib_p
 
 int darwin_nib_startup_plan(const unsigned char *bytes,unsigned size,struct darwin_nib_plan *out)
 {
-    struct plan_reader p={0}; struct darwin_nib_plan q={0}; struct nib_span links; unsigned obj,owner;
+    struct plan_reader p={0}; struct darwin_nib_plan q={0}; struct nib_span links; unsigned obj,owner,column=0;
     if (!out || !plan_archive(&p,bytes,size,0,&owner,&links,&obj)) return 0;
     for (unsigned u=1;u<p.r.objects.n;++u) if (p.kind[u]==nib_outline &&
-        !plan_reuse(&p,nib_ref(&p.r,p.r.objects,u),&q)) return 0;
+        !plan_reuse(&p,nib_ref(&p.r,p.r.objects,u),&q,&column)) return 0;
     q.owner=owner;
     if (!plan_ownership(&p,obj,&q) || !plan_oids(&p,obj,links,&q)) return 0;
+    if (p.prototype && !plan_prototype(&p,&q,links,column)) return 0;
     for (unsigned i=0;i<q.object_count;++i) if (!plan_object(&p,&q,&q.objects[i])) return 0;
     unsigned char has_return[nib_plan_objects]={0};
     for (unsigned i=0;i<q.object_count;++i) {
@@ -1382,6 +1423,7 @@ int darwin_nib_startup_plan(const unsigned char *bytes,unsigned size,struct darw
         unsigned u=plan_member(&p.r,links,i),c=nib_ref(&p.r,p.r.objects,u);
         struct nib_plan_text label;
         if (u>=p.r.objects.n) return 0;
+        if (!p.kind[u]) continue;
         if (p.kind[u]==pk_binding) {
             struct nib_reader *r=&p.r;
             unsigned src=instance_uid(r,c,"NSSource"), dst=instance_uid(r,c,"NSDestination");

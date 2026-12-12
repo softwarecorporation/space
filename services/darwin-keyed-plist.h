@@ -10,7 +10,8 @@ struct nib_span {
 
 struct nib_reader {
     const unsigned char *bytes;
-    unsigned table, count, offset_width, ref_width, ordered, fuel;
+    unsigned table, count, fuel;
+    unsigned char offset_width, ref_width, ordered;
     struct nib_span objects;
 };
 

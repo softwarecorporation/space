@@ -37,7 +37,7 @@ classes = ['NSCustomObject','NSMenu','NSMenuItem','NSWindowTemplate','NSView','N
            'NSTableHeaderView','NSScroller','NSTableColumn','NSProgressIndicator','NSTreeController']
 
 
-def run(blob, valid):
+def run(blob, valid, editor_only=()):
     q = Plan(); c.memset(c.byref(q),0xa5,c.sizeof(q)); before = bytes(q)
     assert bool(plan(blob,len(blob),q)) == valid
     if not valid:
@@ -53,6 +53,7 @@ def run(blob, valid):
     def value(d,k):
         v = get(d,k); return v['NS.string'] if isinstance(v,dict) else v
     owner = data['NSRoot'].data; parents = dict(zip(members(data,'NSObjectsKeys'),members(data,'NSObjectsValues')))
+    for uid in editor_only: parents.pop(uid,None)
     parents[owner] = 0
     assert q.owner == owner and q.n == len(parents)
     assert {x.uid:x.parent for x in q.objects[:q.n]} == parents
@@ -100,6 +101,7 @@ def run(blob, valid):
         if x.kind == 14: assert not (x.value.len or x.key.len or x.on.len or x.mixed.len)
         if 'NSAction' in v and x.kind!=22: expected.append((0,3,x.uid,v['NSTarget'].data,value(v,'NSAction')))
     for uid in members(data,'NSConnections'):
+        if uid in editor_only: continue
         v = o[uid]; outlet = get(v,'$class')['$classname']=='NSNibOutletConnector'
         expected.append((uid,1 if outlet else 2,v['NSSource'].data,v['NSDestination'].data,value(v,'NSLabel')))
     actual = [(l.uid,l.kind,l.source,l.destination,text(l.label)) for l in q.links[:q.m]]
@@ -566,13 +568,6 @@ nested=plistlib.dumps({'$version':100000,'$archiver':'NSKeyedArchiver','$objects
                       '$top':{'IB.objectdata':ib,'IB.systemFontUpdateVersion':1}},fmt=plistlib.FMT_BINARY)
 
 a=plistlib.loads(column_blob); o=a['$objects']
-payload=add(nested); blobs=collection(descriptor('NSArray'))
-nib=add({'$class':descriptor('NSNib'),'NSNibFileData':payload,'NSNibFileIsKeyed':True,
-         'NSNibFileUseParentBundle':True,'NSNibFileImages':U(0),'NSNibFileSounds':U(0),
-         'NSNibFileImageBlobs':blobs,'NSNibFileSoundBlobs':blobs})
-templates=add({'$class':descriptor('NSMutableDictionary','NSDictionary'),
-               'NS.keys':[o[column.data]['NSIdentifier']],'NS.objects':[nib]})
-o[outline.data]['NSTableViewArchivedReusableViewsKey']=templates
 pan_action=add('_panWithGestureRecognizer:')
 pan=add({'$class':descriptor('NSPanGestureRecognizer','NSGestureRecognizer'),
          'NSGestureRecognizer.allowedTouchTypes':1,'NSGestureRecognizer.target':scroll,
@@ -580,6 +575,14 @@ pan=add({'$class':descriptor('NSPanGestureRecognizer','NSGestureRecognizer'),
          'NSPanGestureRecognizer.buttonMask':0})
 gestures=collection(descriptor('NSArray'),pan)
 o[scroll.data]['NSGestureRecognizers']=gestures
+without_map=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+payload=add(nested); blobs=collection(descriptor('NSArray'))
+nib=add({'$class':descriptor('NSNib'),'NSNibFileData':payload,'NSNibFileIsKeyed':True,
+         'NSNibFileUseParentBundle':True,'NSNibFileImages':U(0),'NSNibFileSounds':U(0),
+         'NSNibFileImageBlobs':blobs,'NSNibFileSoundBlobs':blobs})
+templates=add({'$class':descriptor('NSMutableDictionary','NSDictionary'),
+               'NS.keys':[o[column.data]['NSIdentifier']],'NS.objects':[nib]})
+o[outline.data]['NSTableViewArchivedReusableViewsKey']=templates
 reusable=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
 q=run(reusable,True); assert (q.n,q.m)==(62,51)
 if len(sys.argv)>3: (Path(sys.argv[3])/'Reusable.nib').write_bytes(reusable)
@@ -644,6 +647,53 @@ for desc,fn in {**nested_bad,**reusable_bad}.items():
     try: run(blob,False)
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='unsupported matching path' and len(sys.argv)>3: (Path(sys.argv[3])/'BadReusable.nib').write_bytes(blob)
+
+# The editor also stores the same row under the column, with its own OIDs
+# but no reuse identifier. Copy only its reachable subgraph into outer UIDs.
+for source in (without_map,reusable):
+    a=plistlib.loads(source); o=a['$objects']; inner=plistlib.loads(nested)['$objects']
+    del inner[row.data]['NSReuseIdentifierKey']
+    copied={U(0):U(0)}
+    def copy_row(v):
+        if isinstance(v,U):
+            if v not in copied:
+                copied[v]=add(None)
+                o[copied[v].data]=copy_row(inner[v.data])
+            return copied[v]
+        if isinstance(v,list): return list(map(copy_row,v))
+        if isinstance(v,dict): return {k:copy_row(w) for k,w in v.items()}
+        return v
+
+    views=copy_row([row,image,picture,label,caption])
+    links=copy_row(inner[connections.data]['NS.objects'])
+    o[318]['NS.objects'].extend(views)
+    o[324]['NS.objects'].extend([column,copied[row],copied[image],copied[row],copied[label]])
+    o[7]['NS.objects'].extend(links)
+    for uid in views+links:
+        o[325]['NS.objects'].append(uid); o[326]['NS.objects'].append(add(uid.data))
+    prototype=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+    if source==without_map:
+        run(prototype,False)
+        continue
+    private={uid.data for uid in views+links}
+    q=run(prototype,True,private); assert (q.n,q.m)==(62,51)
+    if len(sys.argv)>3: (Path(sys.argv[3])/'Prototype.nib').write_bytes(prototype)
+    reverse_uids(a)
+    run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),True,{len(o)-u for u in private})
+
+prototype_bad = {
+    'reversed prototype views': lambda o: o[copied[children].data]['NS.objects'].reverse(),
+    'prototype binding options': lambda o: o[copied[text_link].data].update(NSOptions=U(0)),
+    'wrong prototype owner': lambda o: o[324]['NS.objects'].__setitem__(-5,outline),
+    'wrong prototype outlet': lambda o: o[copied[image_out].data].update(NSDestination=copied[label]),
+    'wrong prototype binding': lambda o: o[copied[text_link].data].update(NSNibBindingConnectorVersion=1),
+    'shared live control': lambda o: o[153]['NS.objects'].append(copied[image]),
+    'malformed prototype child': lambda o: o[copied[label].data].update(NSSuperview=copied[image]),
+}
+for desc,fn in prototype_bad.items():
+    a=plistlib.loads(prototype); fn(a['$objects'])
+    try: run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),False)
+    except AssertionError as e: raise AssertionError(desc) from e
 
 # Sloth rows 585–593 and 654 on the original graph. Only the controller
 # and the two reciprocal outlets have OIDs; the proxy stays private.
@@ -913,4 +963,4 @@ for desc, fn in bad.items():
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='wrong cell' and len(sys.argv)>3: (Path(sys.argv[3])/'Invalid.nib').write_bytes(b)
 if len(sys.argv)>3: (Path(sys.argv[3])/'Permuted.nib').write_bytes(permuted)
-print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return, eight shared-source switches, search field, two separators, scroll hierarchy, outline column, tree controller and two popups projected; reusable cell and custom gray metadata validated; {len(bad)+len(key_bad)+len(switch_bad)+len(search_bad)+len(box_bad)+len(scroll_bad)+len(column_bad)+len(nested_bad)+len(reusable_bad)+len(tree_bad)+len(popup_bad)+len(gray_bad)} malformed and 5 expanded refusals left output untouched')
+print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return, eight shared-source switches, search field, two separators, scroll hierarchy, outline column, tree controller and two popups projected; reusable cell, editor prototype and custom gray metadata validated; {len(bad)+len(key_bad)+len(switch_bad)+len(search_bad)+len(box_bad)+len(scroll_bad)+len(column_bad)+len(nested_bad)+len(reusable_bad)+1+len(prototype_bad)+len(tree_bad)+len(popup_bad)+len(gray_bad)} malformed and 5 expanded refusals left output untouched')

@@ -49,7 +49,8 @@ their editor identifiers are validated but not carried into the materializer.
 
 This profile is a preflight of **startup identities and connections**, not a
 general `NSKeyedUnarchiver`. Limits are 1,536 keyed rows, 208 objects, 192 links,
-printable ASCII, bounded integer geometry, and the profiled class/field shapes.
+bounded integer geometry and the profiled class/field shapes. Text is printable
+ASCII except for UTF-16BE menu item titles and the supported key equivalents.
 `Dense.nib` fills both identity and link tables, reverses archive UIDs and
 checks a connection beyond slot 127 in QEMU. The host oracle checks every
 endpoint and rejects one extra object or link without publishing a partial
@@ -144,6 +145,14 @@ bindings. The outer plan still has 62 objects and 51 links. `BadReusable.nib`
 changes both the label and the path of the text binding to `objectValue.title`.
 The SDK probe requires rejection without changing the caller's plan. This
 preflight does not create a cell or send any binding messages.
+
+`Prototype.nib` adds the editor's copy of the same row to the outer archive.
+The column owns this copy, which has no reuse identifier. Both copies require
+an image followed by a text field, their cells, two outlets and two value
+bindings. The outer five objects and four connections must have valid editor
+IDs. They do not appear in the 62 live objects or 51 launch links. The host
+checks both UID orders and rejects a prototype shared with a live window,
+a missing reuse map, and mismatched ownership, views or connections.
 
 `Tree.nib` adds a root-owned `NSTreeController` and two outlets to the
 original graph (55 objects, 53 links). Its three declared keys must be

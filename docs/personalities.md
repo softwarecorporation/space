@@ -185,11 +185,19 @@ characters and the 255-byte UTF-8 limit. The [SDK guest](../fixtures/darwin-appl
 reads back `東京`, `Check for Updates…`, `Space 🚀` and Backspace after
 AppKit copies the strings. This tests string ownership, not glyph drawing.
 
-Sloth still exits 127 before initialization. The reader now stops at the
-outer `NSTableCellView` (UID 621). Unlike the separately archived reusable
-cell, it has no reuse identifier. Its image and text outlets (620 and 646)
-and bindings (898 and 866) belong to the main graph. Accepting its class
-alone would leave those connections unresolved.
+Sloth stores a second `NSTableCellView` (UID 621) under table column 198.
+The reader validates both copies, including the outer image and text outlets
+(620 and 646) and value bindings (898 and 866). Only the embedded template
+has a reuse identifier. A focused reader check on the original archive
+removed five editor objects from 204 owned identities after validating their
+ownership and editor IDs. The [SDK probe](../fixtures/darwin-nib-plan/README.md)
+checks the resulting live plan in QEMU. Neither check instantiates table rows.
+
+Sloth still exits 127 before initialization. Its archive now passes class
+classification. Full dictionary validation first rejects the window template
+(UID 6): `NSUserInterfaceItemIdentifier` is `SlothWindow`, where the current
+profile requires nil. That window also requests a style mask, transparent
+title bar, frame autosave and tabbing mode.
 
 The [process client](../fixtures/darwin-self-process/self-process.c) launches
 under an alias. `proc_name` and `proc_pidpath` read the packaged image name
