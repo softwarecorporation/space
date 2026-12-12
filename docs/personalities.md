@@ -60,8 +60,9 @@ Foundation supplies `_NSHomeDirectory`. AppKit supplies both legacy pasteboard
 type names and all six `NSImageName` constants imported by Sloth. The
 [SDK client](../fixtures/darwin-text-keys/) checks them as immutable NSString
 dictionary keys. These names provide neither clipboard access nor system image
-artwork. CoreFoundation supplies `_NSURLVolumeNameKey`. Sloth next needs
-`_NSWorkspaceDidMountNotification` before application entry.
+artwork. CoreFoundation supplies `_NSURLVolumeNameKey`. AppKit also supplies
+the workspace mount, rename and unmount notification names. Sloth next needs
+`_OBJC_CLASS_$_NSAttributedString` before application entry.
 
 The [Foundation keys client](../fixtures/darwin-foundation-keys/) checks the
 quoted strings for Sloth's `thom`, `lock` and `ulck` icon codes. This conversion
@@ -535,13 +536,13 @@ enters libSystem's existing main dispatch loop. This can deliver queued work;
 it is not an AppKit event loop, a window server or authority over other apps.
 
 The [AppKit SDK client](../fixtures/darwin-app-notifications/) reads the
-did-become-active, will-terminate and workspace will-power-off notification
-names, plus `NSWorkspaceRecycleOperation`. The three names match their SDK
+did-become-active and will-terminate names, plus the workspace power-off,
+mount, volume rename and unmount names. All six names match their SDK
 symbols; the recycle operation contains `recycle`, as measured on macOS 27.2.
 The client sends `length` and `UTF8String` to each object. These imports need
 the packaged Foundation NSString provider; the singleton and delegate still
 work without it. Reading the constants does not recycle files, register an
-observer or deliver a power event.
+observer or deliver power or volume events.
 
 The [alert client](../fixtures/darwin-alert/) allocates two `NSAlert` objects.
 Both text properties start as empty NSStrings. Each setter copies the new

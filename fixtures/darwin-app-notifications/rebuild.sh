@@ -16,6 +16,9 @@ llvm-objdump-19 --macho --bind "$out/app-notifications.macho" | awk '
         seen["_NSApplicationWillTerminateNotification"] = 0
         seen["_NSWorkspaceRecycleOperation"] = 0
         seen["_NSWorkspaceWillPowerOffNotification"] = 0
+        seen["_NSWorkspaceDidMountNotification"] = 0
+        seen["_NSWorkspaceDidRenameVolumeNotification"] = 0
+        seen["_NSWorkspaceDidUnmountNotification"] = 0
     }
     $7 in seen {
         seen[$7]++

@@ -38,6 +38,9 @@ string_export 'NSImageNameFolder', 'NSFolder'
 string_export 'NSImageNameNetwork', 'NSNetwork'
 string_export 'NSImageNamePreferencesGeneral', 'NSPreferencesGeneral'
 string_export 'NSImageNameSmartBadgeTemplate', 'NSSmartBadgeTemplate'
+string_export 'NSWorkspaceDidMountNotification', 'NSWorkspaceDidMountNotification'
+string_export 'NSWorkspaceDidRenameVolumeNotification', 'NSWorkspaceDidRenameVolumeNotification'
+string_export 'NSWorkspaceDidUnmountNotification', 'NSWorkspaceDidUnmountNotification'
 string_exports_finish
 extern image_init_file, image_tiff, image_size, image_retain, image_release
 extern provider_image_size

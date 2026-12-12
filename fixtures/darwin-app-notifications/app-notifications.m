@@ -18,6 +18,9 @@ int main(void) {
         { &NSWorkspaceRecycleOperation, "recycle", 7, 8 },
 #pragma clang diagnostic pop
         { &NSWorkspaceWillPowerOffNotification, "NSWorkspaceWillPowerOffNotification", 35, 10 },
+        { &NSWorkspaceDidMountNotification, "NSWorkspaceDidMountNotification", 31, 12 },
+        { &NSWorkspaceDidRenameVolumeNotification, "NSWorkspaceDidRenameVolumeNotification", 38, 14 },
+        { &NSWorkspaceDidUnmountNotification, "NSWorkspaceDidUnmountNotification", 33, 16 },
     };
     enum { count = sizeof cases / sizeof cases[0] };
     NSString *initial[count];
