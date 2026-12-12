@@ -114,12 +114,20 @@ the field instead of its cell. The guest checks rejection before publication.
 (74 objects, 51 links). Their shared title cell has no control view and never
 becomes a binding endpoint. The host also checks reversed UIDs, invalid box
 types, nonempty subviews, wrong title classes and detached title cells.
+`Popups.nib` extends the Return graph to 65 objects and 56 links. The class
+swapper names a custom `NSPopUpButton` subclass with an empty menu and index
+−1. The ordinary popup's cell owns a different menu. Its selected item must
+belong to that menu and be the only item with `NSState=1`. The plan marks it
+with `nib_plan_checked`. Every item, including the disabled separator, targets
+the owning cell with `_popUpItemAction:`. These inline links do not install
+submenus. AppKit rejects the new kinds until it can construct the cell and
+resolve the actual subclass; the reader never substitutes `NSButton`.
 `Gray.nib` extends the switch graph with a custom gray fallback modeled on
 Sloth rows 69–74. The host generates a synthetic 4,456-byte, five-entry
 envelope without copying profile data. It checks both UID orders, size limits,
 exact tag-table fit and malformed variants. The plan still has 70 objects
 and 51 links. These graphs do not establish support for Sloth's complete nib.
-The SDK Mach-O checks original, permuted, Return-key, switch, search, separator, custom gray,
-1,536-row and malformed resources inside QEMU;
+The SDK Mach-O checks original, permuted, Return-key, switch, search,
+separator, popup, custom gray, 1,536-row and malformed resources inside QEMU;
 `$out/plan-serial.log` records the result. It uses libSystem only and does not
 run Spectacle, resolve `SUUpdater`, or prove `NSApplicationMain` startup.

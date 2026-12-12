@@ -424,7 +424,7 @@ int darwin_nib_window(const unsigned char *bytes, unsigned size, const char *out
 #ifdef SPACE_NIB_STARTUP_PLAN
 #include "darwin-nib-plan.h"
 
-enum { plan_rows=1536, pk_data=nib_separator+1, pk_array, pk_mut_array, pk_set,
+enum { plan_rows=1536, pk_data=nib_popup_cell+1, pk_array, pk_mut_array, pk_set,
        pk_outlet, pk_action, pk_local, pk_resource, pk_font, pk_button_source, pk_icc, pk_gray, pk_color,
        pk_dictionary, pk_submit, pk_cancel, pk_box_title,
        pk_string, pk_integer, pk_descriptor, pk_nil, pk_return };
@@ -437,7 +437,8 @@ static const char plan_chains[] =
     "NSImageView NSControl NSView NSResponder\nNSTextFieldCell NSActionCell NSCell\n"
     "NSButtonCell NSActionCell NSCell\nNSImageCell NSCell\n"
     "NSSearchField NSTextField NSControl NSView NSResponder\nNSSearchFieldCell NSTextFieldCell NSActionCell NSCell\n"
-    "NSBox NSView NSResponder\nNSIBObjectData\nNSArray\n"
+    "NSBox NSView NSResponder\nNSPopUpButton NSButton NSControl NSView NSResponder\nNSClassSwapper\n"
+    "NSPopUpButtonCell NSMenuItemCell NSButtonCell NSActionCell NSCell\nNSIBObjectData\nNSArray\n"
     "NSMutableArray NSArray\nNSMutableSet NSSet\nNSNibOutletConnector NSNibConnector\n"
     "NSNibControlConnector NSNibConnector\nNSLocalizableString NSString\nNSCustomResource\nNSFont\nNSButtonImageSource\n"
     "NSMutableData NSData\nNSColorSpace\nNSColor\nNSMutableDictionary NSDictionary\n";
@@ -449,7 +450,8 @@ static const char plan_chains[] =
 static const char plan_fields[] =
     "SNSClassName\n"
     "TNSTitle aNSMenuItems\n"
-    "oNSMenu TNSTitle SNSKeyEquiv RNSOnImage RNSMixedImage iNSMnemonicLoc ?iNSTag ?bNSIsSeparator ?bNSIsDisabled ?oNSSubmenu ?oNSTarget ?SNSAction\n"
+    "oNSMenu TNSTitle SNSKeyEquiv RNSOnImage RNSMixedImage iNSMnemonicLoc ?iNSTag ?bNSIsSeparator ?bNSIsDisabled "
+        "?oNSSubmenu ?oNSTarget ?SNSAction ?iNSState ?iNSKeyEquivModMask\n"
     "SNSWindowClass oNSWindowView SNSWindowRect SNSWindowTitle 0NSViewClass 0NSUserInterfaceItemIdentifier "
         "SNSMaxFullScreenContentSize SNSMaxSize SNSMinFullScreenContentSize SNSMinSize SNSScreenRect "
         "iNSWTFlags iNSWindowBacking SNSWindowContentMaxSize SNSWindowContentMinSize bNSWindowIsRestorable\n"
@@ -466,6 +468,11 @@ static const char plan_fields[] =
         "BNSCancelButtonCell BNSSearchButtonCell\n"
     "SNSOffsets iNSBoxType bNSTransparent SNSFrame oNSSuperview iNSvFlags iNSBorderType oNSNextResponder "
         "iNSTitlePosition HNSTitleCell aNSSubviews 0NSNibTouchBar SNSHuggingPriority\n"
+    PLAN_CONTROL "aNSSubviews\n"
+    PLAN_CONTROL "aNSSubviews SNSClassName SNSOriginalClassName\n"
+    "oNSControlView oNSMenu MNSMenuItem ?iNSSelectedIndex FNSSupport SNSAlternateContents FNSAlternateImage SNSKeyEquivalent "
+        "iNSCellFlags iNSCellFlags2 iNSButtonFlags iNSButtonFlags2 iNSPeriodicDelay iNSPeriodicInterval iNSPreferredEdge "
+        "iNSArrowPosition bNSAltersState bNSUsesItemFromMenu bNSMenuItemRespectAlignment\n"
     "oNSRoot aNSConnections aNSObjectsKeys aNSObjectsValues aNSOidsKeys aNSOidsValues mNSVisibleWindows "
         "aNSAccessibilityConnectors aNSAccessibilityOidsKeys aNSAccessibilityOidsValues\n"
     "LNS.objects\nLNS.objects\nLNS.objects\n"
@@ -574,7 +581,7 @@ static int plan_enqueue(struct plan_reader *p,unsigned uid)
     if (p->visit[uid]==plan_unseen) p->visit[uid]=plan_pending;
     return 1;
 }
-static int plan_owned(unsigned k) { return k>=nib_custom && k<=nib_separator; }
+static int plan_owned(unsigned k) { return k>=nib_custom && k<=nib_popup_cell; }
 static int plan_value(struct plan_reader *p,unsigned ref,char type)
 {
     struct nib_reader *r=&p->r; struct nib_span s; struct nib_plan_text text;
@@ -603,6 +610,7 @@ static int plan_value(struct plan_reader *p,unsigned ref,char type)
     unsigned k=p->kind[u];
     switch (type) {
     case '0': return !u;
+    case 'M': return !u || k==nib_item;
     case 'o': return plan_owned(k);
     case 'a': return k==pk_mut_array || k==pk_array;
     case 'm': return k==pk_set;
@@ -785,7 +793,8 @@ static int plan_children(struct plan_reader *p,unsigned obj,struct nib_plan_obje
         unsigned u=plan_member(&p->r,list,i);
         if (u>=p->r.objects.n || !p->slot[u]) return 0;
         struct nib_plan_object *c=&q->objects[p->slot[u]-1];
-        int subview=(c->kind>=nib_text && c->kind<=nib_image) || c->kind==nib_search || c->kind==nib_separator;
+        int subview=(c->kind>=nib_text && c->kind<=nib_image) || c->kind==nib_search ||
+            c->kind==nib_separator || c->kind==nib_popup || c->kind==nib_popup_subclass;
         if (c->parent!=parent->uid || c->ordinal!=NIB_BAD ||
             (parent->kind==nib_view ? !subview : c->kind!=nib_item)) return 0;
         c->ordinal=i;
@@ -822,6 +831,12 @@ static int plan_link(struct plan_reader *p,struct darwin_nib_plan *q,unsigned ui
     q->links[q->link_count++]=(struct nib_plan_link){uid,kind,src,dst,label}; return 1;
 }
 
+static int plan_int_is(struct nib_reader *r,unsigned obj,const char *key,int expected)
+{
+    int value;
+    return plan_int(r,nib_field(r,obj,key),&value) && value==expected;
+}
+
 static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct nib_plan_object *o)
 {
     struct nib_reader *r=&p->r; unsigned u=o->uid, obj=nib_ref(r,r->objects,u);
@@ -842,7 +857,8 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
         return pk==nib_window_template && instance_uid(r,par,"NSWindowView")==u &&
             nib_geometry(r,instance_ref(r,obj,"NSFrameSize"),1,&o->frame) && plan_children(p,obj,o,"NSSubviews",q);
     case nib_menu:
-        return (parent==q->owner || (pk==nib_item && instance_uid(r,par,"NSSubmenu")==u)) &&
+        return (parent==q->owner || (pk==nib_item && instance_uid(r,par,"NSSubmenu")==u) ||
+            (pk==nib_popup_cell && instance_uid(r,par,"NSMenu")==u)) &&
             plan_string_field(r,obj,"NSTitle",&o->value) && plan_children(p,obj,o,"NSMenuItems",q);
     case nib_item: {
         if (pk!=nib_menu || instance_uid(r,obj,"NSMenu")!=parent || !plan_string_field(r,obj,"NSTitle",&o->value) ||
@@ -853,8 +869,22 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
         if (plan_bool(r,obj,"NSIsDisabled")) o->flags|=nib_plan_disabled;
         if (plan_bool(r,obj,"NSIsSeparator")) o->flags|=nib_plan_separator;
         unsigned sub=instance_uid(r,obj,"NSSubmenu"), target=instance_uid(r,obj,"NSTarget");
-        if (sub==NIB_BAD) return target==NIB_BAD && nib_field(r,obj,"NSAction")==NIB_BAD;
         struct nib_plan_text action;
+        unsigned owner=q->objects[p->slot[parent]-1].parent;
+        if (p->kind[owner]==nib_popup_cell) {
+            int selected=instance_uid(r,nib_ref(r,r->objects,owner),"NSMenuItem")==u;
+            if (selected) {
+                if (o->flags || !plan_int_is(r,obj,"NSState",1)) return 0;
+                o->flags|=nib_plan_checked;
+            } else if (nib_field(r,obj,"NSState")!=NIB_BAD) return 0;
+            if (o->flags&nib_plan_separator) {
+                if (!(o->flags&nib_plan_disabled) || nib_field(r,obj,"NSKeyEquivModMask")!=NIB_BAD) return 0;
+            } else if (!plan_int_is(r,obj,"NSKeyEquivModMask",1048576)) return 0;
+            return !o->key.len && sub==NIB_BAD && target==owner && plan_string_field(r,obj,"NSAction",&action) &&
+                nib_equal(plan_slice(r,action),"_popUpItemAction:") && plan_link(p,q,0,nib_inline_action,u,owner,action);
+        }
+        if (nib_field(r,obj,"NSState")!=NIB_BAD || nib_field(r,obj,"NSKeyEquivModMask")!=NIB_BAD) return 0;
+        if (sub==NIB_BAD) return target==NIB_BAD && nib_field(r,obj,"NSAction")==NIB_BAD;
         return sub==target && p->kind[sub]==nib_menu && q->objects[p->slot[sub]-1].parent==u &&
             plan_string_field(r,obj,"NSAction",&action) && nib_equal(plan_slice(r,action),"submenuAction:") &&
             plan_link(p,q,0,nib_inline_action,u,sub,action);
@@ -865,11 +895,36 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
             plan_int(r,nib_field(r,obj,"NSBoxType"),&type) && type==2 && !plan_bool(r,obj,"NSTransparent") &&
             plan_empty(r,obj,"NSSubviews") && nib_geometry(r,instance_ref(r,obj,"NSFrame"),0,&o->frame);
     }
-    case nib_text: case nib_button_view: case nib_image: case nib_search: {
+    case nib_popup_cell: {
+        unsigned menu=instance_uid(r,obj,"NSMenu"), selected=instance_uid(r,obj,"NSMenuItem");
+        /* The M schema already required a nil or item UID. nib_uid maps nil to NIB_BAD. */
+        if ((pk!=nib_popup && pk!=nib_popup_subclass) || instance_uid(r,par,"NSCell")!=u ||
+            instance_uid(r,obj,"NSControlView")!=parent || menu>=r->objects.n ||
+            p->kind[menu]!=nib_menu ||
+            q->objects[p->slot[menu]-1].parent!=u) return 0;
+        if (selected!=NIB_BAD) {
+            if (q->objects[p->slot[selected]-1].parent!=menu || nib_field(r,obj,"NSSelectedIndex")!=NIB_BAD) return 0;
+        } else if (!plan_int_is(r,obj,"NSSelectedIndex",-1) || !plan_empty(r,nib_ref(r,r->objects,menu),"NSMenuItems")) return 0;
+        return plan_int_is(r,obj,"NSCellFlags",selected!=NIB_BAD ? (int)0x84400040 : 0x04400040) &&
+            plan_int_is(r,obj,"NSCellFlags2",0x20800) && plan_int_is(r,obj,"NSButtonFlags",0x06824000) &&
+            plan_int_is(r,obj,"NSPeriodicDelay",400) && plan_int_is(r,obj,"NSPeriodicInterval",75) &&
+            plan_int_is(r,obj,"NSButtonFlags2",129) && plan_int_is(r,obj,"NSPreferredEdge",1) &&
+            plan_int_is(r,obj,"NSArrowPosition",2) && plan_bool(r,obj,"NSAltersState") &&
+            plan_bool(r,obj,"NSUsesItemFromMenu") && plan_bool(r,obj,"NSMenuItemRespectAlignment") &&
+            nib_string(r,instance_ref(r,obj,"NSKeyEquivalent"),"") && nib_string(r,instance_ref(r,obj,"NSAlternateContents"),"");
+    }
+    case nib_text: case nib_button_view: case nib_image: case nib_search: case nib_popup: case nib_popup_subclass: {
         unsigned cell=instance_uid(r,obj,"NSCell");
+        unsigned expected=o->kind==nib_search ? nib_search_cell : o->kind+nib_text_cell-nib_text;
+        if (o->kind==nib_popup || o->kind==nib_popup_subclass) {
+            if (!plan_empty(r,obj,"NSSubviews")) return 0;
+            if (o->kind==nib_popup_subclass && (!nib_string(r,instance_ref(r,obj,"NSOriginalClassName"),"NSPopUpButton") ||
+                !plan_string_field(r,obj,"NSClassName",&o->class_name) || !plan_identifier(plan_slice(r,o->class_name)))) return 0;
+            expected=nib_popup_cell;
+        }
         if (!plan_bool(r,obj,"NSEnabled")) o->flags|=nib_plan_disabled;
         return cell<r->objects.n && pk==nib_view && instance_uid(r,obj,"NSSuperview")==parent && instance_uid(r,obj,"NSNextResponder")==parent &&
-            p->kind[cell]==(o->kind==nib_search ? nib_search_cell : o->kind+nib_text_cell-nib_text) && q->objects[p->slot[cell]-1].parent==u &&
+            p->kind[cell]==expected && q->objects[p->slot[cell]-1].parent==u &&
             nib_geometry(r,instance_ref(r,obj,"NSFrame"),0,&o->frame);
     }
     case nib_search_cell: {

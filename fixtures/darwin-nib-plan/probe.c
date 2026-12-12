@@ -96,6 +96,33 @@ int main(void)
         else return 25;
     }
     if (vertical!=1 || horizontal!=1) return 26;
+    n=load("/Applications/Plan.app/Contents/Resources/Popups.nib");
+    if (!n || !darwin_nib_startup_plan(archive,n,&plan) || plan.object_count!=65 || plan.link_count!=56) return 27;
+    unsigned popup=0,custom=0,cell=0,menu=0,actions=0,selected=0;
+    for (unsigned i=0;i<plan.object_count;++i) {
+        struct nib_plan_object o=plan.objects[i];
+        if (o.kind==nib_popup) popup=o.uid;
+        if (o.kind==nib_popup_subclass && equals(o.class_name,"VolumesPopUpButton")) custom=o.uid;
+    }
+    if (!popup || !custom || popup==custom) return 28;
+    for (unsigned i=0;i<plan.object_count;++i)
+        if (plan.objects[i].kind==nib_popup_cell && plan.objects[i].parent==popup) cell=plan.objects[i].uid;
+    for (unsigned i=0;i<plan.object_count;++i)
+        if (plan.objects[i].kind==nib_menu && plan.objects[i].parent==cell) menu=plan.objects[i].uid;
+    if (!cell || !menu) return 29;
+    for (unsigned i=0;i<plan.object_count;++i) {
+        struct nib_plan_object o=plan.objects[i];
+        if (o.parent!=menu) continue;
+        if (o.flags&nib_plan_checked) {
+            if (o.ordinal || !equals(o.value,"Any")) return 30;
+            ++selected;
+        }
+        for (unsigned j=0;j<plan.link_count;++j) {
+            struct nib_plan_link l=plan.links[j];
+            if (l.source==o.uid && l.destination==cell && l.kind==nib_inline_action && equals(l.label,"_popUpItemAction:")) ++actions;
+        }
+    }
+    if (selected!=1 || actions!=5) return 31;
     n=load("/Applications/Plan.app/Contents/Resources/BadSearch.nib");
     memset(&plan,0x5a,sizeof plan);
     if (!n || darwin_nib_startup_plan(archive,n,&plan)) return 21;
@@ -108,6 +135,7 @@ int main(void)
     memset(&plan,0x5a,sizeof plan);
     if (!n || darwin_nib_startup_plan(archive,n,&plan)) return 4;
     for (unsigned i=0;i<sizeof plan;++i) if (((unsigned char *)&plan)[i]!=0x5a) return 5;
+    puts("nib popups: custom class preserved; five private item actions target the cell; Any selected");
     puts("nib boxes: vertical and horizontal separator frames in subview order; shared title not projected");
     puts("nib search: contents and placeholder projected; wrong private target rejected before output");
     puts("nib preflight: original and remapped updater identities; 8 switches, 2 checked; custom gray accepted; wrong cell and state rejected before output");

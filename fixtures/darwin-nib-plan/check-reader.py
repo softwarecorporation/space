@@ -32,7 +32,8 @@ class Plan(c.Structure):
 lib = c.CDLL(sys.argv[1]); plan = lib.darwin_nib_startup_plan
 plan.argtypes = [c.c_char_p,c.c_uint,c.POINTER(Plan)]
 classes = ['NSCustomObject','NSMenu','NSMenuItem','NSWindowTemplate','NSView','NSTextField','NSButton',
-           'NSImageView','NSTextFieldCell','NSButtonCell','NSImageCell','NSSearchField','NSSearchFieldCell','NSBox']
+           'NSImageView','NSTextFieldCell','NSButtonCell','NSImageCell','NSSearchField','NSSearchFieldCell','NSBox',
+           'NSPopUpButton','NSClassSwapper','NSPopUpButtonCell']
 
 
 def run(blob, valid):
@@ -59,10 +60,14 @@ def run(blob, valid):
         v = o[x.uid]; cls = get(v,'$class')['$classname']; assert cls == classes[x.kind-1]
         p = o[x.parent]; ordinal = 0xffffffff
         if x.kind == 3: ordinal = members(p,'NSMenuItems').index(x.uid)
-        if x.kind in (6,7,8,12,14): ordinal = members(p,'NSSubviews').index(x.uid)
+        if x.kind in (6,7,8,12,14,15,16): ordinal = members(p,'NSSubviews').index(x.uid)
         assert ordinal == x.ordinal
-        assert text(x.cls) == (value(v,'NSClassName') if x.kind==1 else value(v,'NSWindowClass') if x.kind==4 else '')
+        assert text(x.cls) == (value(v,'NSClassName') if x.kind in (1,16) else value(v,'NSWindowClass') if x.kind==4 else '')
         flags = int(v.get('NSIsDisabled',False) or not v.get('NSEnabled',True)) + 2*int(v.get('NSIsSeparator',False))
+        if x.kind==3 and 'NSMenuItem' in o[parents[x.parent]]:
+            selected = o[parents[x.parent]]['NSMenuItem'].data == x.uid
+            assert v.get('NSState',0) == int(selected)
+            if selected: flags |= 8
         if x.kind==10 and 'NSImageName' in get(v,'NSAlternateImage'):
             assert value(get(v,'NSAlternateImage'),'NSImageName')=='NSSwitch'
             flags = {67108864:4, -2080374784:12}[v['NSCellFlags']]
@@ -73,7 +78,7 @@ def run(blob, valid):
             assert text(x.key) == value(v,'NSKeyEquiv')
             assert text(x.on) == value(get(v,'NSOnImage'),'NSResourceName')
             assert text(x.mixed) == value(get(v,'NSMixedImage'),'NSResourceName')
-        if x.kind in (4,5,6,7,8,12,14):
+        if x.kind in (4,5,6,7,8,12,14,15,16):
             field = 'NSWindowRect' if x.kind==4 else 'NSFrameSize' if x.kind==5 else 'NSFrame'
             geom = list(map(int,re.findall(r'-?\d+',value(v,field))))
             assert list(x.frame) == ([0,0]+geom if len(geom)==2 else geom)
@@ -351,6 +356,90 @@ for desc,fn in box_bad.items():
     try: run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),False)
     except AssertionError as e: raise AssertionError(desc) from e
 
+# Both popup shapes on the Return graph. The cell owns the menu; the selected
+# item is a reference into its ordered children, not a second ownership edge.
+a=plistlib.loads(returned); o=a['$objects']
+popup_class=add({'$classname':'NSPopUpButton','$classes':['NSPopUpButton',*o[192]['$classes']]})
+swap_class=add({'$classname':'NSClassSwapper','$classes':['NSClassSwapper','NSObject']})
+cell_class=add({'$classname':'NSPopUpButtonCell','$classes':['NSPopUpButtonCell','NSMenuItemCell',*o[191]['$classes']]})
+action=add('_popUpItemAction:')
+
+def popup_object(parent, record):
+    uid=add(record)
+    o[318]['NS.objects'].append(uid); o[324]['NS.objects'].append(parent)
+    o[325]['NS.objects'].append(uid); o[326]['NS.objects'].append(add(uid.data))
+    return uid
+
+for swapped in (True,False):
+    control=dict(o[182],NSAllowsLogicalLayoutDirection=False,NSSubviews=add({'$class':U(55),'NS.objects':[]}),
+                 NSFrame=add('{{20, 90}, {95, 22}}' if swapped else '{{130, 90}, {99, 22}}'))
+    del control['NSHuggingPriority']
+    control['$class']=swap_class if swapped else popup_class
+    if swapped: control.update(NSClassName=add('VolumesPopUpButton'),NSOriginalClassName=add('NSPopUpButton'))
+    view=popup_object(U(152),control)
+    o[153]['NS.objects'].append(view)
+    cell=dict(o[185],NSControlView=view,NSPreferredEdge=1,NSArrowPosition=2,NSAltersState=True,
+              NSUsesItemFromMenu=True,NSMenuItemRespectAlignment=True,NSButtonFlags=109199360,
+              NSCellFlags=71303232 if swapped else -2076180416,NSCellFlags2=133120)
+    del cell['NSContents']
+    cell['$class']=cell_class
+    control['NSCell']=popup_object(view,cell)
+    items=[]
+    cell['NSMenu']=popup_object(control['NSCell'],dict(o[14],NSTitle=U(37),NSMenuItems=add({'$class':U(55),'NS.objects':items})))
+    if swapped:
+        cell.update(NSMenuItem=U(0),NSSelectedIndex=-1)
+        empty_view,empty_cell,empty_menu=view,control['NSCell'],cell['NSMenu']
+        continue
+    for title in ('Any','','Read','Write','Read/Write'):
+        item=dict(o[36],NSMenu=cell['NSMenu'],NSTarget=control['NSCell'],NSAction=action)
+        if title:
+            del item['NSIsSeparator'],item['NSIsDisabled']
+            item.update(NSTitle=add(title),NSKeyEquivModMask=1048576)
+        items.append(popup_object(cell['NSMenu'],item))
+    cell['NSMenuItem']=items[0]
+    o[items[0].data]['NSState']=1
+
+popups=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+q=run(popups,True); assert q.n==65 and q.m==56
+if len(sys.argv)>3: (Path(sys.argv[3])/'Popups.nib').write_bytes(popups)
+reverse_uids(a)
+run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),True)
+
+selected,separator,other=items[0].data,items[1].data,items[2].data
+filled=control['NSCell'].data
+popup_bad = {
+    'wrong popup superclass': lambda o: o[popup_class.data]['$classes'].remove('NSButton'),
+    'wrong popup cell chain': lambda o: o[cell_class.data]['$classes'].remove('NSMenuItemCell'),
+    'wrong original class': lambda o: o.__setitem__(o[empty_view.data]['NSOriginalClassName'].data,'NSButton'),
+    'invalid swapped class': lambda o: o.__setitem__(o[empty_view.data]['NSClassName'].data,'Bad Class'),
+    'nested popup view': lambda o: o[control['NSSubviews'].data]['NS.objects'].append(empty_view),
+    'shared popup cell': lambda o: o[view.data].update(NSCell=empty_cell),
+    'wrong popup control': lambda o: o[filled].update(NSControlView=empty_view),
+    'shared popup menu': lambda o: o[filled].update(NSMenu=empty_menu),
+    'foreign item menu': lambda o: o[other].update(NSMenu=empty_menu),
+    'empty popup selects foreign item': lambda o: o[empty_cell.data].update(NSMenuItem=items[0]),
+    'foreign selection': lambda o: o[filled].update(NSMenuItem=U(36)),
+    'selection disagrees with state': lambda o: o[filled].update(NSMenuItem=items[2]),
+    'missing selected state': lambda o: o[selected].pop('NSState'),
+    'invalid selected state': lambda o: o[selected].update(NSState=-1),
+    'duplicate selected state': lambda o: o[other].update(NSState=1),
+    'empty popup index': lambda o: o[empty_cell.data].update(NSSelectedIndex=0),
+    'inconsistent popup index': lambda o: o[filled].update(NSSelectedIndex=2),
+    'wrong popup action': lambda o: o.__setitem__(action.data,'submenuAction:'),
+    'foreign cell target': lambda o: o[other].update(NSTarget=empty_cell),
+    'separator missing action': lambda o: o[separator].pop('NSAction'),
+    'wrong modifier mask': lambda o: o[other].update(NSKeyEquivModMask=1),
+    'unknown popup button flags': lambda o: o[filled].update(NSButtonFlags=109199361),
+    'unknown popup button flags 2': lambda o: o[filled].update(NSButtonFlags2=0),
+    'unknown popup cell flags': lambda o: o[filled].update(NSCellFlags=-2076180415),
+    'unknown popup cell flags 2': lambda o: o[empty_cell.data].update(NSCellFlags2=0),
+    'popup ignores menu': lambda o: o[filled].update(NSUsesItemFromMenu=False),
+}
+for desc,fn in popup_bad.items():
+    a=plistlib.loads(popups); fn(a['$objects'])
+    try: run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),False)
+    except AssertionError as e: raise AssertionError(desc) from e
+
 # Sloth rows 69–74: synthesize only the ICC envelope, never the archived payload.
 def gray_profile(size=4456, tags=5):
     data=bytearray(size)
@@ -452,4 +541,4 @@ for desc, fn in bad.items():
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='wrong cell' and len(sys.argv)>3: (Path(sys.argv[3])/'Invalid.nib').write_bytes(b)
 if len(sys.argv)>3: (Path(sys.argv[3])/'Permuted.nib').write_bytes(permuted)
-print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return, eight shared-source switches, search field and two separators projected; custom gray metadata validated; {len(bad)+len(key_bad)+len(switch_bad)+len(search_bad)+len(box_bad)+len(gray_bad)} malformed and 5 expanded refusals left output untouched')
+print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return, eight shared-source switches, search field, two separators and two popups projected; custom gray metadata validated; {len(bad)+len(key_bad)+len(switch_bad)+len(search_bad)+len(box_bad)+len(popup_bad)+len(gray_bad)} malformed and 5 expanded refusals left output untouched')

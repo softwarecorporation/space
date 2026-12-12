@@ -94,8 +94,15 @@ A separate SDK launch in QEMU restored the text and placeholder and sent
 the field's action to the delegate. The reader accepts `NSBox` separators
 (class row 107) with empty subviews and a shared title cell. AppKit draws
 each rule along the long axis of its frame and skips it during Tab traversal.
+The startup plan distinguishes the empty `VolumesPopUpButton` from the
+access-mode popup. It preserves the selected item and all five private
+actions on the latter's cell. This is archive validation only: AppKit still
+refuses these controls before initialization. The original nib also connects
+the access-mode popup to a separate submenu and binds its selected value to
+user defaults. Those connections cannot be inferred from the item titles.
+
 On Sloth's original archive the first unrecognized class is now
-`NSPopUpButtonCell` (row 145). The archive also declares
+`NSTableHeaderView` (row 193). The archive also declares
 203 owned children and 163 connectors,
 including 25 bindings and 26 help connectors. The [startup profile](../fixtures/darwin-nib-plan/)
 accepts 80 objects and 80 links and cannot materialize the visible outline
