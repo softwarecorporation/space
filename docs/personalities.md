@@ -122,10 +122,12 @@ Sloth's outline stores an `NSNib` under the `children` column identifier.
 The reader accepted the original 8,765-byte cell archive (row 222) in
 isolation. The SDK guest checks the same structure inside a synthetic
 startup archive. Neither the two outlets nor the two `objectValue` bindings
-become startup connections. AppKit does not yet instantiate the reusable
-cell or evaluate its bindings. The first unrecognized class descriptor is
-`NSPanGestureRecognizer` (row 242). The original guest exits 127 before
-delegate initialization.
+become startup connections. The scroll view's optional single-touch pan
+recognizer must target its own scroll view with `_panWithGestureRecognizer:`.
+This check installs no input handler. AppKit does not yet instantiate the
+reusable cell or evaluate its bindings. The first unrecognized class
+descriptor is `NSProgressIndicator` (row 276). The original guest exits
+127 before delegate initialization.
 
 The [process client](../fixtures/darwin-self-process/self-process.c) launches
 under an alias. `proc_name` and `proc_pidpath` read the packaged image name

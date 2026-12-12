@@ -570,6 +570,13 @@ nib=add({'$class':descriptor('NSNib'),'NSNibFileData':payload,'NSNibFileIsKeyed'
 templates=add({'$class':descriptor('NSMutableDictionary','NSDictionary'),
                'NS.keys':[o[column.data]['NSIdentifier']],'NS.objects':[nib]})
 o[outline.data]['NSTableViewArchivedReusableViewsKey']=templates
+pan_action=add('_panWithGestureRecognizer:')
+pan=add({'$class':descriptor('NSPanGestureRecognizer','NSGestureRecognizer'),
+         'NSGestureRecognizer.allowedTouchTypes':1,'NSGestureRecognizer.target':scroll,
+         'NSGestureRecognizer.action':pan_action,'NSPanGestureRecognizer.numberOfTouchesRequired':1,
+         'NSPanGestureRecognizer.buttonMask':0})
+gestures=collection(descriptor('NSArray'),pan)
+o[scroll.data]['NSGestureRecognizers']=gestures
 reusable=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
 q=run(reusable,True); assert (q.n,q.m)==(62,51)
 if len(sys.argv)>3: (Path(sys.argv[3])/'Reusable.nib').write_bytes(reusable)
@@ -609,6 +616,12 @@ def wrong_path(o):
 
 nested_bad['unsupported matching path']=wrong_path
 reusable_bad = {
+    'duplicate gesture': lambda o: o[gestures.data]['NS.objects'].append(pan),
+    'wrong gesture target': lambda o: o[pan.data].update({'NSGestureRecognizer.target':outline}),
+    'wrong gesture selector': lambda o: o.__setitem__(pan_action.data,'terminate:'),
+    'wrong touch types': lambda o: o[pan.data].update({'NSGestureRecognizer.allowedTouchTypes':2}),
+    'wrong touch count': lambda o: o[pan.data].update({'NSPanGestureRecognizer.numberOfTouchesRequired':2}),
+    'wrong button mask': lambda o: o[pan.data].update({'NSPanGestureRecognizer.buttonMask':1}),
     'wrong dictionary key': lambda o: o[templates.data].update({'NS.keys':[sort_key]}),
     'unkeyed template': lambda o: o[nib.data].update(NSNibFileIsKeyed=False),
     'external bundle': lambda o: o[nib.data].update(NSNibFileUseParentBundle=False),

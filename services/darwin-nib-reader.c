@@ -426,7 +426,7 @@ int darwin_nib_window(const unsigned char *bytes, unsigned size, const char *out
 
 enum { plan_rows=1536, pk_data=nib_column+1, pk_array, pk_mut_array, pk_set,
        pk_outlet, pk_action, pk_local, pk_resource, pk_font, pk_button_source, pk_icc, pk_gray, pk_color,
-       pk_dictionary, pk_corner, pk_header_cell, pk_sort, pk_nib, pk_cell_view, pk_binding,
+       pk_dictionary, pk_corner, pk_header_cell, pk_sort, pk_nib, pk_pan, pk_cell_view, pk_binding,
        pk_submit, pk_cancel, pk_box_title, pk_header_clip, pk_reuse_map,
        pk_string, pk_integer, pk_descriptor, pk_nil, pk_return, pk_bytes };
 
@@ -447,7 +447,7 @@ static const char plan_chains[] =
     "NSNibControlConnector NSNibConnector\nNSLocalizableString NSString\nNSCustomResource\nNSFont\nNSButtonImageSource\n"
     "NSMutableData NSData\nNSColorSpace\nNSColor\nNSMutableDictionary NSDictionary\n_NSCornerView NSView NSResponder\n"
     "NSTableHeaderCell NSTextFieldCell NSActionCell NSCell\nNSSortDescriptor\n"
-    "NSNib\nNSTableCellView NSView NSResponder\nNSNibBindingConnector NSNibConnector\n";
+    "NSNib\nNSPanGestureRecognizer NSGestureRecognizer\nNSTableCellView NSView NSResponder\nNSNibBindingConnector NSNibConnector\n";
 
 /* One dictionary schema per chain. ? = optional field. i/r/b/d/s are raw
  * plist scalars; L is a raw UID list. Remaining codes constrain keyed UIDs. */
@@ -482,7 +482,7 @@ static const char plan_fields[] =
         "iNSCellFlags iNSCellFlags2 iNSButtonFlags iNSButtonFlags2 iNSPeriodicDelay iNSPeriodicInterval iNSPreferredEdge "
         "iNSArrowPosition bNSAltersState bNSUsesItemFromMenu bNSMenuItemRespectAlignment\n"
     SCROLL_CHILD "SNSFrame aNSSubviews oNSNextKeyView oNSContentView hNSHeaderClipView cNSCornerView "
-        "oNSHScroller oNSVScroller iNSsFlags dNSScrollAmts rNSMagnification rNSMaxMagnification rNSMinMagnification bNSViewIsLayerTreeHost\n"
+        "oNSHScroller oNSVScroller iNSsFlags dNSScrollAmts rNSMagnification rNSMaxMagnification rNSMinMagnification bNSViewIsLayerTreeHost ?aNSGestureRecognizers\n"
     CLIP_FIELDS " SNSBounds iNScvFlags bNSViewIsLayerTreeHost\n"
     SCROLL_CHILD "SNSFrameSize aNSSubviews oNSHeaderView cNSCornerView iNSTvFlags bNSViewIsLayerTreeHost "
         "bNSControlAllowsExpansionToolTips iNSColumnAutoresizingStyle bNSAllowsLogicalLayoutDirection "
@@ -506,6 +506,8 @@ static const char plan_fields[] =
     "SNSSelector bNSAscending SNSKey\n"
     "aNSNibFileSoundBlobs 0NSNibFileImages bNSNibFileIsKeyed bNSNibFileUseParentBundle "
         "XNSNibFileData aNSNibFileImageBlobs 0NSNibFileSounds\n"
+    "1NSGestureRecognizer.allowedTouchTypes SNSGestureRecognizer.action oNSGestureRecognizer.target "
+        "1NSPanGestureRecognizer.numberOfTouchesRequired zNSPanGestureRecognizer.buttonMask\n"
     "SNSFrame aNSSubviews 0NSNextResponder iNSvFlags 0NSNibTouchBar SNSReuseIdentifierKey\n"
     "oNSSource oNSDestination SNSLabel iNSNibBindingConnectorVersion SNSKeyPath SNSBinding\n"
     SEARCH_BUTTON "SNSContents\n" SEARCH_BUTTON "aNSAccessibilityOverriddenAttributes\n"
@@ -643,7 +645,7 @@ static int plan_value(struct plan_reader *p,unsigned ref,char type)
     case 'r': return nib_span(r,ref,2,&s) && (s.n==4 || s.n==8);
     case 'b': return marker==8 || marker==9;
     case 'd': return nib_span(r,ref,4,&s) && s.n && s.n<=64;
-    case '9': case 'z': return nib_span(r,ref,1,&s) && nib_be(s.p,s.n)==(type=='9' ? 9u : 0u);
+    case '9': case '1': case 'z': return nib_span(r,ref,1,&s) && nib_be(s.p,s.n)==(type=='z' ? 0u : (unsigned)(type-'0'));
     case 'p':
         /* Opaque gray display metadata. No ICC tag is dereferenced or executed. */
         return nib_span(r,ref,4,&s) && s.n>=132 && s.n<=65536 && nib_be(s.p,4)==s.n &&
@@ -912,6 +914,13 @@ static int plan_scroll(struct plan_reader *p,struct darwin_nib_plan *q,unsigned 
     struct nib_reader *r=&p->r;
     struct nib_span children;
     if (!plan_list(r,obj,"NSSubviews",&children) || children.n!=5) return 0;
+    if (nib_field(r,obj,"NSGestureRecognizers")!=NIB_BAD) {
+        struct nib_span gestures;
+        if (!plan_list(r,obj,"NSGestureRecognizers",&gestures) || gestures.n!=1) return 0;
+        unsigned u=plan_member(r,gestures,0),pan=nib_ref(r,r->objects,u);
+        if (u>=r->objects.n || p->kind[u]!=pk_pan || instance_uid(r,pan,"NSGestureRecognizer.target")!=uid ||
+            !nib_string(r,instance_ref(r,pan,"NSGestureRecognizer.action"),"_panWithGestureRecognizer:")) return 0;
+    }
     unsigned content=instance_uid(r,obj,"NSContentView"),clip=instance_uid(r,obj,"NSHeaderClipView");
     unsigned corner=instance_uid(r,obj,"NSCornerView");
     unsigned views[]={content,clip,instance_uid(r,obj,"NSHScroller"),corner,instance_uid(r,obj,"NSVScroller")};
