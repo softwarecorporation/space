@@ -28,6 +28,7 @@ static SEL launch_selector(const char *s,Class action_target)
     unsigned n=0; while (s[n]) ++n;
     const char *fallback=same_type(s,nib_delegate_sel) ? nib_delegate_sel : same_type(s,nib_terminate_sel) ? nib_terminate_sel : NULL;
     if (action_target==menu_class && same_type(s,submenu_action_sel)) fallback=submenu_action_sel;
+    if (action_target==popup_cell_class && same_type(s,popup_action_sel)) return popup_action_sel;
     if (action_target==app_class && same_type(s,about_panel_sel)) fallback=about_panel_sel;
     return compiled_selector_or(s,n,fallback);
 }
@@ -101,6 +102,8 @@ static void preflight_main(const unsigned char *bytes,unsigned size,struct main_
         case nib_button_cell: cls=bcell_class; break;
         case nib_search: cls=search_class; break;
         case nib_search_cell: cls=search_cell_class; break;
+        case nib_popup: cls=popup_class; break;
+        case nib_popup_cell: cls=popup_cell_class; break;
         case nib_separator: cls=box_class; break;
         case nib_text: cls=field_class; break;
         case nib_image: cls=image_view_class; break;
@@ -175,14 +178,14 @@ static __attribute__((noinline)) void build_window(const void *app,const unsigne
                 continue;
             }
             if (cell->kind!=nib_button_cell && cell->kind!=nib_text_cell &&
-                cell->kind!=nib_image_cell && cell->kind!=nib_search_cell) continue;
+                cell->kind!=nib_image_cell && cell->kind!=nib_search_cell && cell->kind!=nib_popup_cell) continue;
             const struct nib_plan_object *view=&p->objects[nib_index(g,cell->parent)];
             if (view->parent!=model.content) continue;
             if (view->ordinal>=nib_window_children || (view->flags&nib_plan_disabled)) appkit_unsupported();
             struct nib_control *row=&model.controls[view->ordinal];
             row->uid=view->uid; row->cell=cell->uid; row->frame=view->frame;
             row->kind=view->kind==nib_button_view ? nib_button : view->kind==nib_text ? nib_text_field :
-                view->kind==nib_search ? nib_search_field : nib_image_view;
+                view->kind==nib_search ? nib_search_field : view->kind==nib_popup ? nib_popup_button : nib_image_view;
             launch_text(bytes,cell->value,row->value);
             ++model.count;
         }
@@ -195,7 +198,7 @@ static __attribute__((noinline)) void build_window(const void *app,const unsigne
                 unsigned index=nib_index(g,model.controls[k].cell);
                 g->objects[index]=search_cell(c);
                 ((struct projected_search *)c)->placeholder=menu_text(bytes,p->objects[index].key);
-            } else if (model.controls[k].kind==nib_button) {
+            } else if (model.controls[k].kind==nib_button || model.controls[k].kind==nib_popup_button) {
                 unsigned index=nib_index(g,model.controls[k].cell);
                 struct button_cell *cell=button_cell(c);
                 g->objects[index]=cell;
@@ -268,18 +271,30 @@ static const void *connect_main_nib(const void *app)
         for (unsigned j=0;j<i;++j) if (g.objects[i]==g.objects[j] &&
             g.classes[i]!=app_class && g.classes[i]!=fm_class) appkit_unsupported();
         /* An outlet setter can replace a cell before awakeFromNib. */
-        if (p->objects[i].kind==nib_button_cell) appkit_send(g.objects[i],"retain");
+        if (p->objects[i].kind==nib_button_cell || p->objects[i].kind==nib_popup_cell) appkit_send(g.objects[i],"retain");
     }
     /* Ordinal, never object enumeration order, determines menu ordering. */
     for (unsigned n=0;n<p->object_count;++n) for (unsigned i=0;i<p->object_count;++i) {
         const struct nib_plan_object *o=&p->objects[i];
         if (o->kind==nib_item && o->ordinal==n) menu_add(nib_instance(&g,o->parent),NULL,g.objects[i]);
     }
+    for (unsigned i=0;i<p->object_count;++i) {
+        const struct nib_plan_object *o=&p->objects[i];
+        if (o->kind!=nib_menu) continue;
+        const struct nib_plan_object *owner=&p->objects[nib_index(&g,o->parent)];
+        if (owner->kind!=nib_popup_cell) continue;
+        struct popup *popup=nib_instance(&g,owner->parent);
+        popup_set_menu(popup,NULL,g.objects[i]);
+        for (unsigned j=0;j<p->object_count;++j) {
+            const struct nib_plan_object *item=&p->objects[j];
+            if (item->parent==o->uid && (item->flags&nib_plan_checked)) popup_select(popup,NULL,g.objects[j]);
+        }
+    }
     for (unsigned i=0;i<p->link_count;++i) {
         const struct nib_plan_link *l=&p->links[i];
         if (l->kind==nib_outlet) continue;
         void *src=nib_instance(&g,l->source), *dst=nib_instance(&g,l->destination);
-        if (l->kind==nib_inline_action) item_set_submenu(src,NULL,dst);
+        if (l->kind==nib_inline_action && g.classes[nib_index(&g,l->destination)]==menu_class) item_set_submenu(src,NULL,dst);
         appkit_send(src,"setTarget:",dst);
         appkit_send(src,"setAction:",g.selectors[i]);
     }
@@ -295,7 +310,8 @@ static const void *connect_main_nib(const void *app)
         const struct nib_plan_object *o=&p->objects[i];
         /* The activation owns top-level objects. Menus own their items;
          * submenu items own their child menus. Projection owns its subtree. */
-        if (o->kind==nib_button_cell || o->kind==nib_item || (o->kind==nib_menu && o->parent!=p->owner)) appkit_send(g.objects[i],"release");
+        if (o->kind==nib_button_cell || o->kind==nib_popup_cell || o->kind==nib_item ||
+            (o->kind==nib_menu && o->parent!=p->owner)) appkit_send(g.objects[i],"release");
     }
     return nib_instance(&g,p->delegate);
 }

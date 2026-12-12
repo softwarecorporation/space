@@ -41,6 +41,21 @@ static unsigned stage;
 - (BOOL)badAction:(id)sender { (void)sender; exit(8); }
 #define CALLBACK(sel) - (void)sel:(id)sender { received=sender; }
 ACTIONS(CALLBACK)
+#ifdef POPUPS
+static id popupSender;
+- (void)popupChanged:(id)sender {
+    if (popupSender || !sender) exit(25);
+    popupSender=sender;
+}
+static BOOL standardPopup(NSPopUpButton *button) {
+    return object_getClass(button)==NSPopUpButton.class &&
+        object_getClass(button.cell)==NSPopUpButtonCell.class && button.cell.controlView==button;
+}
+static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
+    return button.indexOfSelectedItem==index && button.selectedItem==[button.menu itemAtIndex:index] &&
+        [button.selectedItem.title isEqualToString:title];
+}
+#endif
 - (void)awakeFromNib {
     NSMenu *menu=self.statusItemMenu, *sub=[menu itemAtIndex:3].submenu;
     if (!updater || NSApp.delegate!=self || menu.delegate!=self || menu.numberOfItems!=33 ||
@@ -51,14 +66,43 @@ ACTIONS(CALLBACK)
 #define ROUTE_CHECK(sel, dst, m, i) if ([m itemAtIndex:i].target!=dst || !ACTION_IS([m itemAtIndex:i],sel)) exit(13);
     MENU_ROUTES(ROUTE_CHECK)
     NSArray *children=self.accessiblityAccessDialogWindow.contentView.subviews;
+#ifdef POPUPS
+    if (children.count!=7) exit(26);
+    NSPopUpButton *empty=[children objectAtIndex:5], *popup=[children objectAtIndex:6];
+    if (!standardPopup(empty) || !standardPopup(popup) || !empty.menu || empty.menu.numberOfItems ||
+        empty.numberOfItems || empty.selectedItem || empty.indexOfSelectedItem!=-1 ||
+        popup.numberOfItems!=5 || popup.menu.numberOfItems!=5 || !selected(popup,3,@"Write") ||
+        ![popup.menu itemAtIndex:1].isSeparatorItem) exit(27);
+    popup.target=self; popup.action=@selector(popupChanged:);
+    puts("connected: awake verified empty popup and Write selection");
+#else
+    if (children.count!=5) exit(14);
+#endif
     NSButton *prefs=[children objectAtIndex:2], *quit=[children objectAtIndex:3];
-    if (children.count!=5 || prefs.target!=self || [prefs.cell target]!=self || prefs.action!=@selector(openSystemPreferences:) ||
+    if (prefs.target!=self || [prefs.cell target]!=self || prefs.action!=@selector(openSystemPreferences:) ||
         quit.target!=NSApp || quit.action!=@selector(terminate:)) exit(14);
     stage=1; puts("connected: awake verified 24 outlets and 27 actions");
 }
 - (void)applicationWillFinishLaunching:(NSNotification *)n { if (n.object!=NSApp || stage!=1) exit(15); stage=2; }
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
     if (n.object!=NSApp || stage!=2) exit(16);
+#ifdef POPUPS
+    NSPopUpButton *popup=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:6];
+    if (popupSender) exit(28);
+    [popup.menu performActionForItemAtIndex:2];
+    if (popupSender!=popup || !selected(popup,2,@"Read")) exit(29);
+    popupSender=nil;
+    [popup.menu performActionForItemAtIndex:1];
+    if (popupSender || !selected(popup,2,@"Read")) exit(30);
+    NSMenu *old=popup.menu;
+    NSMenuItem *read=popup.selectedItem, *write=[old itemAtIndex:3];
+    if (read.target!=popup.cell || write.target!=popup.cell) exit(31);
+    [old removeItemAtIndex:2];
+    if (popup.selectedItem || read.target || read.action) exit(32);
+    popup.menu=nil;
+    if (write.target || write.action || write.menu!=old) exit(33);
+    puts("connected: popup sent Read and ignored separator");
+#endif
     NSMenu *m=self.statusItemMenu, *sub=[m itemAtIndex:3].submenu;
 #ifdef PROVIDER_LINKS
     if (mode) {

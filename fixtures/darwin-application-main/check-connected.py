@@ -22,9 +22,11 @@ finally:
 text=data.decode(errors='replace'); actual=text[text.find('space> darwinrun'):].splitlines()
 print('\n'.join(actual))
 result=['darwin: process exit 127']
-if mode in ('connected','remapped','provider-links') or present:
-    result=['connected: init','connected: window setter',
-        'connected: awake verified 24 outlets and 27 actions']
+if mode in ('connected','remapped','provider-links','popups') or present:
+    result=['connected: init','connected: window setter']
+    if mode=='popups': result+=['connected: awake verified empty popup and Write selection']
+    result+=['connected: awake verified 24 outlets and 27 actions']
+    if mode=='popups': result+=['connected: popup sent Read and ignored separator']
     if present: result+=['connected: dispatching unbacked presentation','darwin: process exit 127']
     else:
         result+=['connected: did dispatched app, updater and cell actions without presenting' if mode=='provider-links' else

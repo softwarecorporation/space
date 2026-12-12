@@ -1,6 +1,5 @@
-extern __attribute__((visibility("hidden"))) const char popup_class[], empty_text[];
 struct popup {
-    unsigned char button[88];
+    union { struct projected_button button; unsigned char base[88]; };
     unsigned char menu_assigned, reserved[79];
     struct menu *menu;
     struct menu_item *selection;
@@ -29,6 +28,17 @@ void popup_select(struct popup *p,const char *cmd,struct menu_item *item)
     p->selection=appkit_send(item,"retain");
     appkit_send(old,"release");
 }
+static void popup_retarget(struct projected_button *button,struct button_cell *next)
+{
+    struct menu *menu=((struct popup *)button)->menu;
+    if (!menu) return;
+    for (unsigned long i=0;i<menu->count;i++) {
+        struct item_state *s=menu->items[i]->state;
+        if (s->action!=popup_action_sel || s->target!=button->cell) continue;
+        s->target=next;
+        if (!next) s->action=NULL;
+    }
+}
 void popup_set_menu(struct popup *p,const char *cmd,struct menu *menu)
 {
     p->menu_assigned=1;
@@ -38,9 +48,17 @@ void popup_set_menu(struct popup *p,const char *cmd,struct menu *menu)
         if (!menu->items || appkit_send(menu,"retain")!=menu) appkit_unsupported();
     }
     struct menu *old=p->menu;
+    popup_retarget(&p->button,NULL);
     p->menu=menu;
     popup_select(p,cmd,popup_at(p,cmd,0));
     appkit_send(old,"release");
+}
+void popup_item_action(struct button_cell *cell,const char *cmd,struct menu_item *item)
+{
+    struct popup *p=(struct popup *)cell->owner;
+    if (!p || !item || !p->menu || item_owner(item)!=p->menu || !item_enabled(item) || item_is_separator(item)) return;
+    popup_select(p,cmd,item);
+    projected_click(cell->owner);
 }
 void popup_select_index(struct popup *p,const char *cmd,long index)
 {
@@ -98,7 +116,6 @@ void popup_remove_all(struct popup *p,const char *cmd)
 }
 void popup_dealloc(struct popup *p)
 {
-    appkit_send(p->selection,"release");
-    appkit_send(p->menu,"release");
+    popup_set_menu(p,NULL,NULL);
     appkit_super_dealloc(p,popup_class);
 }

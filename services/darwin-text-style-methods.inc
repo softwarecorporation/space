@@ -29,6 +29,8 @@ style_export sort
 style_export text_cell
 style_export search_cell
 style_export search
+style_export menu_item_cell
+style_export popup_cell
 style_exports_end:
 
 %macro style_names 2

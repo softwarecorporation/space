@@ -1,10 +1,28 @@
 section .rodata
+style_names menu_item_cell, 'NSMenuItemCell'
+appkit_class menu_item_cell, bcell_class, bcell_meta, 120, 0, 0, 120
+section .rodata
+style_names popup_cell, 'NSPopUpButtonCell'
+appkit_class popup_cell, menu_item_cell_class, menu_item_cell_meta, 120, popup_cell_methods, 0, 120
+section .rodata
+global popup_action_sel
+extern popup_item_action
+popup_action_sel: db '_popUpItemAction:',0
+align 8, db 0
+popup_cell_methods: dd 24,1
+    dq popup_action_sel, setter_types, popup_item_action
 style_names popup, 'NSPopUpButton'
-appkit_class popup, button_class, button_meta, 184, popup_methods, 0, 168
+appkit_class popup, button_class, button_meta, 184, popup_methods, popup_class_methods, 168
 section .rodata
 extern popup_menu, popup_set_menu, popup_at, popup_count, popup_add, popup_remove_all, popup_dealloc
 extern popup_selected, popup_index, popup_title, popup_select, popup_select_index
 align 8, db 0
+popup_class_methods: dd 24,1
+    dq cell_class_sel, class_type, popup_cell_class_get
+section .text
+popup_cell_class_get: lea rax,[popup_cell_class]
+    ret
+section .rodata
 popup_methods: dd 24,(.end-$-8)/24
     dq menu_sel, object_types, popup_menu
     dq status_set_menu_sel, setter_types, popup_set_menu

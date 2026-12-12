@@ -120,8 +120,9 @@ swapper names a custom `NSPopUpButton` subclass with an empty menu and index
 belong to that menu and be the only item with `NSState=1`. The plan marks it
 with `nib_plan_checked`. Every item, including the disabled separator, targets
 the owning cell with `_popUpItemAction:`. These inline links do not install
-submenus. AppKit rejects the new kinds until it can construct the cell and
-resolve the actual subclass; the reader never substitutes `NSButton`.
+submenus. `StandardPopups.nib` uses two standard controls and selects Write
+at index 3. The [activation test](../darwin-application-main/) exercises this
+variant and verifies that AppKit refuses the unresolved custom control.
 `Gray.nib` extends the switch graph with a custom gray fallback modeled on
 Sloth rows 69–74. The host generates a synthetic 4,456-byte, five-entry
 envelope without copying profile data. It checks both UID orders, size limits,

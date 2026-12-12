@@ -584,7 +584,7 @@ void constraint_set_priority(struct constraint *c, const void *cmd, float value)
     if (bits > 0 && bits <= __builtin_bit_cast(uint32_t, 1000.0f)) c->priority = value;
 }
 
-extern __attribute__((visibility("hidden"))) const char menu_class[], item_class[];
+extern __attribute__((visibility("hidden"))) const char menu_class[], item_class[], popup_action_sel[];
 struct menu_item {
     const void *isa, *title, *key;
     struct item_state *state;
@@ -785,6 +785,10 @@ void menu_remove(struct menu *m, const char *cmd, unsigned long index)
     while (index < m->count) { m->items[index] = m->items[index+1]; ++index; }
     m->items[index] = NULL;
     i->state->menu = NULL;
+    if (i->state->action==popup_action_sel) {
+        i->state->action=NULL;
+        i->state->target=NULL;
+    }
     appkit_send(i, "release");
 }
 
@@ -1100,6 +1104,7 @@ struct button_cell {
 };
 struct projected_button { struct projected_control control; struct button_cell *cell; unsigned chosen; };
 extern __attribute__((visibility("hidden"))) const char search_class[], search_cell_class[], empty_text[];
+extern __attribute__((visibility("hidden"))) const char popup_class[], popup_cell_class[];
 struct projected_search {
     union { struct projected_field field; char base[88]; };
     struct button_cell *cell;
@@ -1124,7 +1129,7 @@ struct button_cell *button_cell(struct projected_button *button)
 {
     if (libsystem_context()!=0) appkit_unsupported();
     if (!button->chosen) {
-        button->cell=new_instance(bcell_class);
+        button->cell=new_instance(button->control.isa==popup_class ? popup_cell_class : bcell_class);
         button->cell->owner=&button->control;
         button->chosen=1;
     }
@@ -1165,14 +1170,16 @@ void button_set_state(struct projected_button *button,const char *cmd,long state
     cell_set_state(button_cell(button),cmd,state);
 }
 
+static void popup_retarget(struct projected_button *button,struct button_cell *next);
 void button_set_cell(struct projected_button *button, const char *cmd, struct button_cell *cell)
 {
     (void)cmd;
     if (libsystem_context()!=0) appkit_unsupported();
-    if (cell) require_instance_class(cell,bcell_class);
+    if (cell) require_instance_class(cell,button->control.isa==popup_class ? popup_cell_class : bcell_class);
     if (cell && cell->owner && cell->owner!=&button->control) appkit_unsupported();
     if (cell && appkit_send(cell,"retain")!=cell) appkit_unsupported();
     struct button_cell *old=button->cell;
+    if (old && old->isa==popup_cell_class) popup_retarget(button,cell);
     if (old) old->owner=NULL;
     button->chosen=1; button->cell=cell;
     if (cell) cell->owner=&button->control;
@@ -1211,7 +1218,8 @@ struct button_cell *search_cell(struct projected_search *search)
 static struct button_cell *action_cell(struct projected_control *control)
 {
     struct button_cell *cell=appkit_send(control,"cell");
-    if (cell && (cell->owner!=control || (cell->isa!=bcell_class && cell->isa!=search_cell_class))) appkit_unsupported();
+    if (cell && (cell->owner!=control || (cell->isa!=bcell_class && cell->isa!=search_cell_class &&
+        cell->isa!=popup_cell_class))) appkit_unsupported();
     return cell;
 }
 
@@ -1271,6 +1279,7 @@ static struct projected_window *materialize_window(const void *app, const struct
         case nib_search_field: cls=search_class; break;
         case nib_image_view: cls=image_view_class; break;
         case nib_box: cls=box_class; break;
+        case nib_popup_button: cls=popup_class; break;
         default: appkit_unsupported();
         }
         struct projected_control *c = new_instance(cls);
@@ -1418,6 +1427,7 @@ int running_pid(const void *self)
 }
 
 #include "darwin-defaults-observation.inc"
+#include "darwin-popup.inc"
 #include "darwin-appkit-nib.inc"
 #pragma clang attribute pop
 #pragma clang attribute push(__attribute__((noinline)), apply_to=function)
@@ -1441,7 +1451,6 @@ static void appkit_replace(const void **slot,const void *v,const char *ownership
 #include "darwin-tracking.inc"
 #include "darwin-open-panel.inc"
 #include "darwin-pasteboard.inc"
-#include "darwin-popup.inc"
 
 /* Only ASCII byte offsets can be used directly as Cocoa UTF-16 positions. */
 static const char *foundation_ascii(const void *value,size_t *length)

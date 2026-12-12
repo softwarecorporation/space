@@ -360,7 +360,6 @@ for desc,fn in box_bad.items():
 # item is a reference into its ordered children, not a second ownership edge.
 a=plistlib.loads(returned); o=a['$objects']
 popup_class=add({'$classname':'NSPopUpButton','$classes':['NSPopUpButton',*o[192]['$classes']]})
-swap_class=add({'$classname':'NSClassSwapper','$classes':['NSClassSwapper','NSObject']})
 cell_class=add({'$classname':'NSPopUpButtonCell','$classes':['NSPopUpButtonCell','NSMenuItemCell',*o[191]['$classes']]})
 action=add('_popUpItemAction:')
 
@@ -374,8 +373,7 @@ for swapped in (True,False):
     control=dict(o[182],NSAllowsLogicalLayoutDirection=False,NSSubviews=add({'$class':U(55),'NS.objects':[]}),
                  NSFrame=add('{{20, 90}, {95, 22}}' if swapped else '{{130, 90}, {99, 22}}'))
     del control['NSHuggingPriority']
-    control['$class']=swap_class if swapped else popup_class
-    if swapped: control.update(NSClassName=add('VolumesPopUpButton'),NSOriginalClassName=add('NSPopUpButton'))
+    control['$class']=popup_class
     view=popup_object(U(152),control)
     o[153]['NS.objects'].append(view)
     cell=dict(o[185],NSControlView=view,NSPreferredEdge=1,NSArrowPosition=2,NSAltersState=True,
@@ -396,9 +394,17 @@ for swapped in (True,False):
             del item['NSIsSeparator'],item['NSIsDisabled']
             item.update(NSTitle=add(title),NSKeyEquivModMask=1048576)
         items.append(popup_object(cell['NSMenu'],item))
-    cell['NSMenuItem']=items[0]
-    o[items[0].data]['NSState']=1
+    cell['NSMenuItem']=items[3]
+    o[items[3].data]['NSState']=1
 
+# Start away from index zero so that choosing the first item cannot pass activation.
+standard=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+run(standard,True)
+if len(sys.argv)>3: (Path(sys.argv[3])/'StandardPopups.nib').write_bytes(standard)
+swap_class=add({'$classname':'NSClassSwapper','$classes':['NSClassSwapper','NSObject']})
+o[empty_view.data].update({'$class':swap_class,'NSClassName':add('VolumesPopUpButton'),'NSOriginalClassName':add('NSPopUpButton')})
+cell['NSMenuItem']=items[0]
+o[items[0].data]['NSState']=o[items[3].data].pop('NSState')
 popups=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
 q=run(popups,True); assert q.n==65 and q.m==56
 if len(sys.argv)>3: (Path(sys.argv[3])/'Popups.nib').write_bytes(popups)

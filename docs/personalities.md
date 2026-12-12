@@ -95,9 +95,11 @@ the field's action to the delegate. The reader accepts `NSBox` separators
 (class row 107) with empty subviews and a shared title cell. AppKit draws
 each rule along the long axis of its frame and skips it during Tab traversal.
 The startup plan distinguishes the empty `VolumesPopUpButton` from the
-access-mode popup. It preserves the selected item and all five private
-actions on the latter's cell. This is archive validation only: AppKit still
-refuses these controls before initialization. The original nib also connects
+access-mode popup. AppKit builds standard `NSPopUpButton` instances with
+their own cells and ordered menus. In the connected SDK guest, `awakeFromNib`
+observed Write selected at index 3. Dispatching Read changed the selection
+and sent the popup to the delegate. A disabled separator sent nothing.
+The custom class swapper still fails before initialization. The original nib also connects
 the access-mode popup to a separate submenu and binds its selected value to
 user defaults. Those connections cannot be inferred from the item titles.
 
