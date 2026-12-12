@@ -72,6 +72,14 @@ The suite also renumbers the UIDs and reverses the ownership/connection tables.
 A bad action ABI, incompatible outlet, missing class, or absent target method
 must exit 127 without reaching the delegate initializer or window setter.
 
+`lock` replaces the Preferences control with the 20×20 image-only button
+profile from Sloth cell 94. The guest checks that clicking preserves both
+on and off states. Pass Spectacle's `Assets.car` as the sixth argument with
+catalog-enabled providers and `zlib.bin` to exercise the modal window too.
+QEMU checks denied loans, the lock glyph, keyboard and pointer delivery,
+Quit and focus reset after relaunch. The dialog background comes from the
+fixture's catalog. This does not launch Sloth or authenticate a user.
+
 `progress` inserts the NSProgressIndicator shape from Sloth MainMenu.nib UID
 274 above the dialog's image view. Its typed `progressIndicator` setter
 must receive that same subview before `awakeFromNib`, which checks the frame,

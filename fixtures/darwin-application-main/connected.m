@@ -18,6 +18,9 @@ static BOOL boundState(NSButton *button, NSMenuItem *item, NSInteger state) {
     return button.state==state && button.cell.state==state && item.state==state;
 }
 #endif
+#ifdef LOCK_IMAGE
+static BOOL presentLock;
+#endif
 #ifdef PROVIDER_LINKS
 static const char *mode;
 /* No @selector reference to the two provider methods in this Mach-O. Verify
@@ -164,6 +167,9 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     if (prefs.target!=self || [prefs.cell target]!=self || prefs.action!=@selector(openSystemPreferences:) ||
         quit.target!=NSApp || quit.action!=@selector(terminate:)) exit(14);
     stage=1;
+#ifdef LOCK_IMAGE
+    if (prefs.title.length || prefs.state!=NSOnState || prefs.cell.state!=NSOnState) exit(66);
+#endif
 #ifdef PROGRESS
     if (![prefs.title isEqualToString:@"Refresh"] || ![prefs.keyEquivalent isEqualToString:@"\r"]) exit(43);
     puts("connected: awake verified progress frame, order, style, 25 outlets and 27 actions");
@@ -231,6 +237,12 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 - (void)applicationWillFinishLaunching:(NSNotification *)n { if (n.object!=NSApp || stage!=1) exit(15); stage=2; }
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
     if (n.object!=NSApp || stage!=2) exit(16);
+#ifdef LOCK_IMAGE
+    if (presentLock) {
+        [NSApp runModalForWindow:self.accessiblityAccessDialogWindow];
+        exit(67);
+    }
+#endif
 #if defined(POPUPS) && !defined(MENU_OUTLET)
     NSPopUpButton *popup=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:6];
     if (popupSender) exit(28);
@@ -291,6 +303,11 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     [sub performActionForItemAtIndex:0]; if (received!=[sub itemAtIndex:0]) exit(18);
     NSButton *prefs=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:2];
     [prefs performClick:nil]; if (received!=prefs) exit(19);
+#ifdef LOCK_IMAGE
+    if (prefs.state!=NSOnState) exit(68);
+    prefs.state=NSOffState; received=nil;
+    [prefs performClick:nil]; if (prefs.state!=NSOffState || received!=prefs) exit(69);
+#endif
 #ifdef PROVIDER_LINKS
     puts("connected: did dispatched app, updater and cell actions without presenting");
 #else
@@ -298,7 +315,13 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #endif
     [m performActionForItemAtIndex:m.numberOfItems-1]; exit(20);
 }
-- (void)applicationWillTerminate:(NSNotification *)n { if (n.object!=NSApp) exit(21); puts("connected: Quit reached termination"); }
+- (void)applicationWillTerminate:(NSNotification *)n {
+    if (n.object!=NSApp) exit(21);
+#ifdef LOCK_IMAGE
+    if (presentLock && received!=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:2]) exit(70);
+#endif
+    puts("connected: Quit reached termination");
+}
 @end
 #ifndef PROVIDER_LINKS
 static void capture(id target, SEL cmd, NSMenuItem *item) {
@@ -307,6 +330,9 @@ static void capture(id target, SEL cmd, NSMenuItem *item) {
 }
 #endif
 int main(int argc,const char **argv) {
+#ifdef LOCK_IMAGE
+    presentLock=argc>1 && !strcmp(argv[1],"lock");
+#endif
 #ifdef PROVIDER_LINKS
     mode=argc>1 ? argv[1] : NULL;
 #else

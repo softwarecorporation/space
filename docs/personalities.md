@@ -90,9 +90,16 @@ The reader distinguishes `NSVisibleWindows` from string-only drag types.
 It records startup visibility on owned window templates and rejects duplicate
 or non-window members. Sloth requests window 6. The modal projector refuses
 startup-visible windows before guest initialization because it cannot yet
-present a nonmodal window. In the original archive, the host reader now
-reaches the image-only lock button (cell 94). Its state and image flags differ
-from the titled momentary buttons. Sloth still exits 127 in QEMU.
+present a nonmodal window. The host reader now reaches disclosure cell 255
+in the original archive. Sloth still exits 127 in QEMU.
+
+Sloth's [lock button](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/resources/MainMenu.xib#L713-L723)
+is momentary. The connected SDK guest restores its initial on state, draws
+a Space glyph for `NSLockLockedTemplate` and dispatches the original button
+as sender. A click does not toggle the cell or grant authorization. Sloth's
+own replacement images and authentication flow are separate and unverified.
+The reader also accepts text cells without `NSCharacterPickerEnabled` (cell
+119) and still requires a Boolean when the field is present.
 
 The startup reader recognizes the cancel button's accessibility description
 dictionary (class row 88) and the search cell and field (rows 90–91).

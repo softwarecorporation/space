@@ -241,6 +241,13 @@ static void paint_control(struct projected_control *c,int focus,int down,int y0,
             fill_box(r,y0,y1,focus ? focused_edge : edge);
             int border=focus ? 2 : 1;
             fill_box((struct area){r.x+border,r.y+border,r.w-2*border,r.h-2*border},y0,y1,down ? pressed_face : face);
+            if (cell && cell->lock_image) {
+                static const unsigned short lock[]={0xf0,0x1f8,0x39c,0x30c,0x30c,0x7fe,0xfff,0xf9f,0xf9f,0xf9f,0xfff,0x7fe};
+                if (r.w<16 || r.h<16) appkit_unsupported();
+                for (int j=0;j<12;++j) for (int i=0;i<12;++i) if (lock[j]&(1<<i))
+                    fill_box((struct area){x+(r.w-12)/2+i,r.y+(r.h-12)/2+j,1,1},y0,y1,ink);
+                return;
+            }
             x+=hi(1,(r.w-width)/2);
         }
     } else if (c->isa!=field_class) appkit_unsupported();

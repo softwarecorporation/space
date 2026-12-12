@@ -184,11 +184,12 @@ static __attribute__((noinline)) void build_window(const void *app,const unsigne
                 unsigned index=nib_index(g,model.controls[k].cell);
                 g->objects[index]=search_cell(c);
                 ((struct projected_search *)c)->placeholder=menu_text(bytes,p->objects[index].key);
-            } else if (model.controls[k].kind==nib_button || model.controls[k].kind==nib_popup_button) {
+            } else if (p->objects[view].kind==nib_button_view || model.controls[k].kind==nib_popup_button) {
                 unsigned index=nib_index(g,model.controls[k].cell);
                 struct button_cell *cell=button_cell(c);
                 g->objects[index]=cell;
                 cell->is_switch=!!(p->objects[index].flags&nib_plan_switch);
+                cell->lock_image=model.controls[k].kind==nib_lock_button;
                 cell->checked=!!(p->objects[index].flags&nib_plan_checked);
                 if (p->objects[index].key.len) cell->key=menu_text(bytes,p->objects[index].key);
             }

@@ -1165,7 +1165,6 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
             if (pk==nib_column) return instance_uid(r,par,"NSDataCell")==u &&
                 instance_uid(r,obj,"NSControlView")==instance_uid(r,par,"NSTableView") &&
                 plan_string_field(r,obj,"NSContents",&o->value);
-            if (nib_field(r,obj,"NSCharacterPickerEnabled")==NIB_BAD) return 0;
         }
         if (pk+nib_text_cell-nib_text!=o->kind || instance_uid(r,par,"NSCell")!=u) return 0;
         if (o->kind==nib_image_cell) return plan_image_name(r,obj,"NSContents",&o->value);
@@ -1181,12 +1180,18 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
             !plan_int(r,nib_field(r,obj,"NSCellFlags"),&cell) ||
             !plan_int(r,nib_field(r,obj,"NSCellFlags2"),&cell2)) return 0;
         if (nib_field(r,obj,"NSNormalImage")!=NIB_BAD) {
-            /* Momentary image buttons still dispatch by title/key and action.
-             * Keep the resource name, never treat it as a path or an image. */
-            if (alt!=NIB_BAD || !o->value.len || cell2!=0x08000000 ||
+            if (alt!=NIB_BAD ||
                 nib_field(r,par,"NSHuggingPriority")==NIB_BAD ||
                 !nib_string(r,instance_ref(r,obj,"NSAlternateContents"),"") ||
                 !plan_image_name(r,obj,"NSNormalImage",&o->on_image)) return 0;
+            if (!o->value.len) {
+                if (key.n || (unsigned)button!=0x86404000 || button2!=70 || cell2!=0x08000800 ||
+                    (cell&0x7fffffff)!=0x04000040 || !nib_equal(plan_slice(r,o->on_image),"NSLockLockedTemplate")) return 0;
+                /* Momentary: the archived state neither toggles nor authorizes anything. */
+                o->flags=nib_plan_lock_image | (cell<0 ? nib_plan_checked : 0);
+                return 1;
+            }
+            if (cell2!=0x08000000) return 0;
             if (button2==1) return (unsigned)button==0x86b84020 && cell==0x04000000;
             return button2==129 && (button&0x7fffffff)==0x06b84020 && cell==0x24000000;
         }
@@ -1507,6 +1512,7 @@ int darwin_nib_project_window(const unsigned char *bytes,const struct darwin_nib
             if (cell->parent!=v->uid) continue;
             if (c->cell) return 0;
             c->cell=cell->uid;
+            if (cell->flags&nib_plan_lock_image) c->kind=nib_lock_button;
             window_text(bytes,cell->value,c->value);
         }
         if (!c->cell) return 0;

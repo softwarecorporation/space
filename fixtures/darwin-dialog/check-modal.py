@@ -85,7 +85,7 @@ def run(image, out, mode, car=None, scale=1):
             if scale==1.5:
                 cmd('fb scale 3')
                 wait(lambda: b'text scale 3' in logfile.read_bytes()[mark:] and logfile.read_bytes().endswith(b'space> '),'150% output')
-            arg={'release':'Spectacle','sdk':'sdk','panel':'panel choose'}.get(mode,'dialog modal')
+            arg={'release':'Spectacle','sdk':'sdk','panel':'panel choose','lock':'launch lock'}.get(mode,'dialog modal')
             if not release:
                 for grant in ('','--surface '):
                     cmd('darwinrun '+grant+arg); status(127)
@@ -103,6 +103,33 @@ def run(image, out, mode, car=None, scale=1):
                 return img if pixel(img,0,0)==paper else None
             img=wait(opened,'committed modal')
             paper,ink=bytes.fromhex('f4f1eb'),bytes.fromhex('252b31')
+            if mode=='lock':
+                edge,focus,face=map(bytes.fromhex,('858d94','2466a1','fbfbfa'))
+                assert pixel(img,309,83)==edge and pixel(img,319,87)==ink
+                assert pixel(img,319,90)==face and pixel(img,315,95)==ink
+                hmp('sendkey tab')
+                wait(lambda: pixel(shot('focused'),309,83)==focus,'lock focus')
+                hmp('sendkey spc'); hmp('sendkey tab')
+                wait(lambda: pixel(shot('quit'),425,77)==focus,'Quit focus')
+                hmp('sendkey ret')
+                assert b'connected: Quit reached termination' in status(0)
+                assert pixel(shot('closed'),0,0)==bytes.fromhex('0b0909')
+                cmd('darwinrun --modal '+arg)
+                frame=wait(lambda: opened('relaunch'),'lock relaunch')
+                assert pixel(frame,309,83)==pixel(frame,425,77)==edge
+                # The frontmost image view starts at y=90, above its first opaque row.
+                move(101+319-960,128+86-540)
+                hmp('mouse_button 1')
+                wait(lambda: pixel(shot('pressed'),312,86)==bytes.fromhex('d3e3ef'),'pressed lock')
+                hmp('mouse_button 0')
+                wait(lambda: pixel(shot('released'),312,86)==face,'released lock')
+                hmp('sendkey tab')
+                wait(lambda: pixel(shot('quit'),425,77)==focus,'Quit after pointer action')
+                hmp('sendkey ret')
+                assert b'connected: Quit reached termination' in status(0)
+                assert pixel(shot('closed'),0,0)==bytes.fromhex('0b0909')
+                print('lock: glyph, keyboard and pointer actions, Quit and focus reset on relaunch passed.')
+                return
             if mode=='panel':
                 edge,focus=bytes.fromhex('858d94'),bytes.fromhex('2466a1')
                 assert pixel(img,36,148)==edge

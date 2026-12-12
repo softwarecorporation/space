@@ -45,6 +45,19 @@ def reorder(indices):
         return v
     a['$objects']=[remap(o[i]) for i in indices]
     a['$top']=remap(a['$top'])
+if mode in ('lock','bad-lock','bad-lock-state','bad-picker'):
+    del o[157]['NSCharacterPickerEnabled']
+    if mode=='bad-picker': o[157]['NSCharacterPickerEnabled']=1
+    o[183]='{{309, 257}, {20, 20}}'
+    o[186]['NS.string']=''
+    del o[185]['NSAlternateImage']
+    image='NSUnknownTemplate' if mode=='bad-lock' else 'NSLockLockedTemplate'
+    o[185].update(NSNormalImage=add(dict(o[210],NSResourceName=add(image))),
+                  NSButtonFlags=-2042609664,NSButtonFlags2=70,
+                  NSCellFlags=-2080374720,NSCellFlags2=134219776)
+    if mode=='bad-lock-state': o[185]['NSCellFlags'] ^= 64
+    plistlib.dump(a,sys.stdout.buffer,fmt=plistlib.FMT_BINARY)
+    sys.exit()
 if mode in ('nil-target','null-destination','integer-destination'):
     item=o[o[14]['NSMenuItems'].data]['NS.objects'][5]
     link,=[l for l in links if l['NSSource']==item]
