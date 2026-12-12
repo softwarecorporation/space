@@ -79,6 +79,7 @@ fn darwin-tmp-directory(pathva: Int, mode: Int, remove: Int) -> Int {
   if row == 0 { return DARWIN-ENOENT }
   if row == 1 { return -1 }
   if (load64(row) & DARWIN-TMP-DIR) == 0 { return DARWIN-ENOTDIR }
+  if darwin-cwd-size == n + 1 && memcmp(darwin-bundle-query + 1024, row + 16, n) == 0 { return -16 } // EBUSY
   for i in 0..DARWIN-TMP-COUNT {
     let child = darwin-tmp-rows + i * DARWIN-TMP-ROW
     if (load64(child) & DARWIN-TMP-LINKED) != 0 && load32(child + 8) > n + 1 && load8(child + 16 + n) == 47 && memcmp(child + 16, row + 16, n) == 0 { return -66 } // ENOTEMPTY

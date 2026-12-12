@@ -7,6 +7,43 @@ import "darwin-file-map.in"
 import "darwin-linked-mach.in"
 import "darwin-arm.in"
 
+// Four-byte provider signatures, read as little-endian words.
+const DARWIN-TAG-ACX1 = 0x31584341
+const DARWIN-TAG-AKT4 = 0x34544b41
+const DARWIN-TAG-AXE1 = 0x31455841
+const DARWIN-TAG-CAR1 = 0x31524143
+const DARWIN-TAG-CFR2 = 0x32524643
+const DARWIN-TAG-CFS1 = 0x31534643
+const DARWIN-TAG-CFS2 = 0x32534643
+const DARWIN-TAG-CFW1 = 0x31574643
+const DARWIN-TAG-CSV6 = 0x36565343
+const DARWIN-TAG-EHW1 = 0x31574845
+const DARWIN-TAG-EVT5 = 0x35545645
+const DARWIN-TAG-FND3 = 0x33444e46
+const DARWIN-TAG-FWP1 = 0x31505746
+const DARWIN-TAG-FXW1 = 0x31575846
+const DARWIN-TAG-GCD2 = 0x32444347
+const DARWIN-TAG-GHP1 = 0x31504847
+const DARWIN-TAG-HOT1 = 0x31544f48
+const DARWIN-TAG-INS1 = 0x31534e49
+const DARWIN-TAG-INS2 = 0x32534e49
+const DARWIN-TAG-IOQ1 = 0x31514f49
+const DARWIN-TAG-JSC2 = 0x3243534a
+const DARWIN-TAG-LSL1 = 0x314c534c
+const DARWIN-TAG-MDI1 = 0x3149444d
+const DARWIN-TAG-OWR1 = 0x3152574f
+const DARWIN-TAG-PRV1 = 0x31565250
+const DARWIN-TAG-SCK1 = 0x314b4353
+const DARWIN-TAG-STR1 = 0x31525453
+const DARWIN-TAG-SYS2 = 0x32535953
+const DARWIN-TAG-TIS1 = 0x31534954
+const DARWIN-TAG-UNW2 = 0x32574e55
+const DARWIN-TAG-UTI1 = 0x31495455
+const DARWIN-TAG-XFD2 = 0x32444658
+const DARWIN-TAG-XML1 = 0x314c4d58
+const DARWIN-TAG-XML2 = 0x324c4d58
+const DARWIN-TAG-XMW1 = 0x31574d58
+
 // One synchronous activation. The domain and its page tables are reused;
 // application frames are private to a launch and are retired on every exit.
 const DARWIN-APP-BASE = 0x100000000
@@ -117,7 +154,7 @@ fn darwin-provider-body-va(idx: Int, page: Int) -> Int {
     return 0x50120000
   }
   if idx == DARWIN-APPKIT {
-    if memcmp(page + 4060, "AKT4", 4) == 0 { return 0x50182000 }
+    if load32(page + 4060) == DARWIN-TAG-AKT4 { return 0x50182000 }
     return 0x500f0000
   }
   if idx == DARWIN-CARBON { return 0x50181000 } // after the reserved libSystem RX body
@@ -173,27 +210,27 @@ fn darwin-worker-compatible() -> Bool {
     if (rx & (1 << idx)) == 0 { continue }
     let page = load64(darwin-provider-rows + idx * 16)
     // JSC1 covers the C API only. The libobjc row independently requires its worker ABI.
-    if idx == DARWIN-JAVASCRIPTCORE && (rx & (1 << DARWIN-LIBOBJC)) != 0 && memcmp(page + 4092, "JSC2", 4) != 0 { return false }
+    if idx == DARWIN-JAVASCRIPTCORE && (rx & (1 << DARWIN-LIBOBJC)) != 0 && load32(page + 4092) != DARWIN-TAG-JSC2 { return false }
     if darwin-sized-worker(idx, page) || darwin-header-worker(idx, page) { continue }
     if idx == DARWIN-FOUNDATION {
       let required = 1 | (1 << DARWIN-FOUNDATION) | (1 << DARWIN-LIBOBJC)
-      if memcmp(page + 1972, "FXW1", 4) == 0 {
+      if load32(page + 1972) == DARWIN-TAG-FXW1 {
         required = required | (1 << DARWIN-XML)
         if (rx & required) != required { return false }
       }
-      else if memcmp(page + 988, "FWP1", 4) != 0 || rx != required { return false }
+      else if load32(page + 988) != DARWIN-TAG-FWP1 || rx != required { return false }
       let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
-      if objc == 0 || (load32(objc + 4092) & 0x7fff) != 0x7fff || memcmp(objc + 0xfd0, "OWR1", 4) != 0 { return false }
+      if objc == 0 || (load32(objc + 4092) & 0x7fff) != 0x7fff || load32(objc + 0xfd0) != DARWIN-TAG-OWR1 { return false }
     }
     else if idx == DARWIN-COREFOUNDATION {
-      if (rx & (1 << DARWIN-XML)) == 0 || memcmp(page + 4080, "CFW1", 4) != 0 { return false }
+      if (rx & (1 << DARWIN-XML)) == 0 || load32(page + 4080) != DARWIN-TAG-CFW1 { return false }
       let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
-      if objc == 0 || memcmp(objc + 4040, "PRV1", 4) != 0 { return false }
+      if objc == 0 || load32(objc + 4040) != DARWIN-TAG-PRV1 { return false }
     }
     else if idx == DARWIN-LIBOBJC { if (load32(page + 4092) & DARWIN-OBJC-WORKER) == 0 { return false } }
-    else if idx == DARWIN-XML { if memcmp(page + 4092, "XML2", 4) != 0 || memcmp(page + 4084, "XMW1", 4) != 0 { return false } }
+    else if idx == DARWIN-XML { if load32(page + 4092) != DARWIN-TAG-XML2 || load32(page + 4084) != DARWIN-TAG-XMW1 { return false } }
     else if idx == DARWIN-UNWIND {
-      if (rx & (1 << DARWIN-LIBOBJC)) == 0 || memcmp(page + 4092, "UNW2", 4) != 0 || memcmp(page + 4084, "EHW1", 4) != 0 { return false }
+      if (rx & (1 << DARWIN-LIBOBJC)) == 0 || load32(page + 4092) != DARWIN-TAG-UNW2 || load32(page + 4084) != DARWIN-TAG-EHW1 { return false }
     } else { return false }
   }
   return true
@@ -239,7 +276,7 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
       if idx == 0 && unwind { return darwin-provider-symbol(DARWIN-UNWIND, name, len) }
       if idx == DARWIN-LIBOBJC && ((len > 6 && memcmp(name, "_objc_", 6) == 0) || darwin-li-name(name, len, "___objc_personality_v0") != 0) {
         let engine = load64(darwin-provider-rows + DARWIN-UNWIND * 16)
-        if engine == 0 || memcmp(engine + 4092, "UNW2", 4) != 0 { return 0 }
+        if engine == 0 || load32(engine + 4092) != DARWIN-TAG-UNW2 { return 0 }
         if (load32(load64(row) + 4092) & DARWIN-OBJC-EHTYPE) == 0 { return 0 }
         if darwin-provider-symbol(0, "_malloc", 7) == 0 || darwin-provider-symbol(0, "_free", 5) == 0 { return 0 }
         return darwin-provider-symbol(DARWIN-UNWIND, name, len)
@@ -278,7 +315,7 @@ fn darwin-extra-version(lib: Int) -> Int {
 // STR1 rows carry their slot and NSString inline. Check the complete directory
 // before selection (name == 0); never use an image pointer as a kernel address.
 fn darwin-string-export(idx: Int, lib: Int, size: Int, name: Int, len: Int) -> Int {
-  if size == 4096 || memcmp(lib + 4096, "STR1", 4) != 0 { if name == 0 { return 1 }; return 0 }
+  if size == 4096 || load32(lib + 4096) != DARWIN-TAG-STR1 { if name == 0 { return 1 }; return 0 }
   let body = lib + 4096
   let va = darwin-provider-body-va(idx, lib)
   let end = load32(body + 4)
@@ -302,7 +339,7 @@ fn darwin-string-export(idx: Int, lib: Int, size: Int, name: Int, len: Int) -> I
 // ACX1 extends AppKit's full first page with class-only exports in its RX body.
 // Both offsets in each row are body-relative, never guest pointers.
 fn darwin-appkit-classes(lib: Int, size: Int, name: Int, len: Int) -> Int {
-  if memcmp(lib + 4064, "ACX1", 4) != 0 { if name == 0 { return 1 }; return 0 }
+  if load32(lib + 4064) != DARWIN-TAG-ACX1 { if name == 0 { return 1 }; return 0 }
   let body = lib + 4096; let span = size - 4096
   let pos = load32(lib + 4068); let count = load32(lib + 4072)
   if count == 0 || count > 128 || (pos & 7) != 0 || pos + count * 8 > span { return 0 }
@@ -341,14 +378,14 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
   if idx == DARWIN-COREFOUNDATION && class-prefix != 0 {
     cf-body = darwin-li-name(name + class-prefix, len - class-prefix, "NSSet NSMutableSet NSMutableString NSInputStream")
     // Earlier stream providers have their own primary metaclass export.
-    if cf-body == 8 && memcmp(lib + 0x764, "CFS2", 4) != 0 { cf-body = 0 }
+    if cf-body == 8 && load32(lib + 0x764) != DARWIN-TAG-CFS2 { cf-body = 0 }
   }
   if cf-body {
     let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
-    if memcmp(lib + 4092, "CFR2", 4) != 0 || objc == 0 { return 0 }
-    if memcmp(lib + 0x764, "CFS2", 4) != 0 && (cf-body >= 4 || memcmp(lib + 0x764, "CFS1", 4) != 0) { return 0 }
+    if load32(lib + 4092) != DARWIN-TAG-CFR2 || objc == 0 { return 0 }
+    if load32(lib + 0x764) != DARWIN-TAG-CFS2 && (cf-body >= 4 || load32(lib + 0x764) != DARWIN-TAG-CFS1) { return 0 }
     if cf-body != 8 {
-      if (load32(objc + 4092) & (DARWIN-OBJC-WORKER | 128)) != (DARWIN-OBJC-WORKER | 128) || memcmp(objc + 0xfc8, "PRV1", 4) != 0 { return 0 }
+      if (load32(objc + 4092) & (DARWIN-OBJC-WORKER | 128)) != (DARWIN-OBJC-WORKER | 128) || load32(objc + 0xfc8) != DARWIN-TAG-PRV1 { return 0 }
       if cf-body == 4 {
         if darwin-provider-symbol(DARWIN-FOUNDATION, "_OBJC_CLASS_$_NSString", 22) != 0x500021b8 { return 0 }
       } else if darwin-provider-symbol(DARWIN-FOUNDATION, "_OBJC_CLASS_$_NSMutableArray", 28) == 0 { return 0 }
@@ -386,23 +423,23 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
       let n = len - prefix
       let cf = load64(darwin-provider-rows + DARWIN-COREFOUNDATION * 16)
       if idx == DARWIN-CARBON && darwin-li-name(name, len, "_TISCopyCurrentKeyboardLayoutInputSource _TISCopyCurrentASCIICapableKeyboardLayoutInputSource _TISGetInputSourceProperty _kTISPropertyUnicodeKeyLayoutData") != 0 {
-        if memcmp(lib + 192, "EVT5", 4) != 0 || cf == 0 || memcmp(cf + 0x988, "TIS1", 4) != 0 { return 0 }
+        if load32(lib + 192) != DARWIN-TAG-EVT5 || cf == 0 || load32(cf + 0x988) != DARWIN-TAG-TIS1 { return 0 }
       }
       // The FSRef-only worker needs no CF object contract.
       if idx == DARWIN-CORESERVICES {
         if darwin-li-name(name, len, "_LSCopyKindStringForURL") != 0 && cf == 0 { return 0 }
         if darwin-li-name(name, len, "_MDItemCreateWithURL _MDItemCopyAttributes _MDItemGetTypeID _kMDItemContentType _kUTTypeApplicationBundle") != 0 {
-          if primary != 24 || memcmp(lib + 208, "CSV6", 4) != 0 || cf == 0 || memcmp(cf + 0x63e, "MDI1", 4) != 0 { return 0 }
+          if primary != 24 || load32(lib + 208) != DARWIN-TAG-CSV6 || cf == 0 || load32(cf + 0x63e) != DARWIN-TAG-MDI1 { return 0 }
         }
         if darwin-li-name(name, len, "_kUTTypeApplication _kUTTypeBundle") != 0 {
-          if cf == 0 || memcmp(cf + 0x664, "UTI1", 4) != 0 { return 0 }
+          if cf == 0 || load32(cf + 0x664) != DARWIN-TAG-UTI1 { return 0 }
         }
         if darwin-li-name(name, len, "_kLSSharedFileListSessionLoginItems _LSSharedFileListCreate _LSSharedFileListCopySnapshot _LSSharedFileListGetTypeID _LSSharedFileListGetSeedValue _kLSSharedFileListItemLast _LSSharedFileListInsertItemURL _LSSharedFileListItemRemove _LSSharedFileListItemResolve") != 0 {
-          if cf == 0 || memcmp(cf + 0x98c, "LSL1", 4) != 0 { return 0 }
+          if cf == 0 || load32(cf + 0x98c) != DARWIN-TAG-LSL1 { return 0 }
         }
       }
       if idx == DARWIN-APPLICATIONSERVICES && darwin-li-name(name, len, "_AXUIElementCreateApplication") != 0 {
-        if cf == 0 || memcmp(cf + 4084, "AXE1", 4) != 0 { return 0 }
+        if cf == 0 || load32(cf + 4084) != DARWIN-TAG-AXE1 { return 0 }
       }
       // AppKit's trailing in-page pointer slots require the Foundation NSString class.
       if idx == DARWIN-APPKIT && target >= 0xfe0 && target < 4096 && load64(darwin-provider-rows + DARWIN-FOUNDATION * 16) == 0 { return 0 }
@@ -506,7 +543,7 @@ fn darwin-load-provider(idx: Int) -> Int {
   let page = load64(record + 8)
   let size = load64(record + 16)
   let limit = darwin-library-pages[idx] * 4096
-  if idx == DARWIN-APPKIT && size >= 4096 && memcmp(page + 4060, "AKT4", 4) == 0 {
+  if idx == DARWIN-APPKIT && size >= 4096 && load32(page + 4060) == DARWIN-TAG-AKT4 {
     limit = (DOMAIN-MAIN-TEXT-LIMIT - darwin-library-pages[DARWIN-WEBKIT]) * 4096
   }
   if size < 4096 || size > limit || (size & 4095) != 0 { return 0 }
@@ -521,13 +558,13 @@ fn darwin-load-provider(idx: Int) -> Int {
     let count = load32(page + 12)
     let off = load32(page + 16)
     let locale = load32(page + 20)
-    let extended = memcmp(page + 4088, "SYS2", 4) == 0
+    let extended = load32(page + 4088) == DARWIN-TAG-SYS2
     if extended != (size > 12288) { return 0 }
     if count != 0 && (locale == 4096 || locale == 8192 || extended) {
       if size != locale + 4096 || off < 16 + count * 8 || off > 4076 || memcmp(page + off, "__DefaultRuneLocale", 20) != 0 { return 0 }
       if memcmp(page + locale, "RuneMagA", 8) != 0 { return 0 }
     } else if size != 4096 { return 0 }
-    let marked = memcmp(page + 4092, "GCD2", 4) == 0
+    let marked = load32(page + 4092) == DARWIN-TAG-GCD2
     let queues = 0
     for i in 0..count {
       let row = page + 16 + i * 8
@@ -557,20 +594,20 @@ fn darwin-load-provider(idx: Int) -> Int {
   }
   if idx == DARWIN-FOUNDATION {
     let layout = load32(page + 4092)
-    if layout == 0x33444e46 { // FND3
+    if layout == DARWIN-TAG-FND3 { // FND3
       if !sized { return 0 }
     } else if layout == 0x32444e46 {
       if size != 8192 { return 0 }
     } else if size != 4096 { return 0 }
     let version = darwin-extra-version(page)
     if version < 0 { return 0 }
-    if memcmp(page + 988, "FWP1", 4) == 0 && version < 2 { return 0 }
-    if memcmp(page + 1972, "FXW1", 4) == 0 && (version != 3 || memcmp(page + 988, "XFD2", 4) != 0) { return 0 }
+    if load32(page + 988) == DARWIN-TAG-FWP1 && version < 2 { return 0 }
+    if load32(page + 1972) == DARWIN-TAG-FXW1 && (version != 3 || load32(page + 988) != DARWIN-TAG-XFD2) { return 0 }
     if version != 0 {
       let pos = load32(page + 980)
       let extra = load32(page + 984)
       let primary = load32(page + 12)
-      if layout != 0x33444e46 || (pos & 7) != 0 || extra == 0 || extra > 128 - primary { return 0 }
+      if layout != DARWIN-TAG-FND3 || (pos & 7) != 0 || extra == 0 || extra > 128 - primary { return 0 }
       if version == 3 {
         if pos < 4096 || pos + extra * 8 > size { return 0 }
       } else if pos < 16 + primary * 8 || pos + extra * 8 > 4088 { return 0 }
@@ -598,21 +635,21 @@ fn darwin-load-provider(idx: Int) -> Int {
     if darwin-string-export(idx, page, size, 0, 0) == 0 { return 0 }
   }
   if idx == DARWIN-COREFOUNDATION {
-    if memcmp(page + 4092, "CFR2", 4) == 0 {
+    if load32(page + 4092) == DARWIN-TAG-CFR2 {
       if !sized { return 0 }
-    } else if memcmp(page + 4080, "CFW1", 4) == 0 { return 0 }
+    } else if load32(page + 4080) == DARWIN-TAG-CFW1 { return 0 }
   }
   if idx == DARWIN-CARBON {
-    if (memcmp(page + 0x128, "HOT1", 4) == 0) != (size == 8192) { return 0 }
+    if (load32(page + 0x128) == DARWIN-TAG-HOT1) != (size == 8192) { return 0 }
     if size == 8192 && load32(page + 12) != 22 { return 0 }
   }
   if idx == DARWIN-XML {
     if !sized || load32(page + 12) != 1 { return 0 }
     let off = load32(page + 16)
     if off > 4068 || load32(page + 20) >= 4088 { return 0 }
-    if memcmp(page + 4092, "XML1", 4) == 0 {
+    if load32(page + 4092) == DARWIN-TAG-XML1 {
       if memcmp(page + off, "_space_xml_parse_v1", 20) != 0 { return 0 }
-    } else if memcmp(page + 4092, "XML2", 4) != 0 || memcmp(page + off, "_space_xml_parse_v2", 20) != 0 { return 0 }
+    } else if load32(page + 4092) != DARWIN-TAG-XML2 || memcmp(page + off, "_space_xml_parse_v2", 20) != 0 { return 0 }
   }
   store64(row, page)
   store32(row + 12, size)
@@ -689,9 +726,9 @@ fn darwin-omit-unused(image: Int, idx: Int) -> Void {
   let page = load64(row)
   if page == 0 || load32(page + 8) != 0 { return }
   if idx == DARWIN-SYSTEMCONFIGURATION {
-    if memcmp(page + 4092, "SCK1", 4) != 0 { return }
+    if load32(page + 4092) != DARWIN-TAG-SCK1 { return }
   } else if idx == DARWIN-IOKIT {
-    if load32(page + 12) != 3 || memcmp(page + 40, "IOQ1", 4) != 0 { return }
+    if load32(page + 12) != 3 || load32(page + 40) != DARWIN-TAG-IOQ1 { return }
   } else { return }
   if darwin-imports-ordinal(image, darwin-app-plan, load8(row + 8)) || darwin-imports-ordinal(darwin-dylib-image, darwin-dylib-plan, load8(row + 9)) { return }
   store64(row, 0); store32(row + 12, 0) // preserve both load-command ordinals
@@ -770,7 +807,7 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
   }
   // AppKit can read a catalog when the package supplies libz, without adding
   // an import ordinal to the client. Other AppKit operations need no codec.
-  if load32(appkit + 12) > 4096 && memcmp(load64(appkit) + 4052, "CAR1", 4) == 0 { darwin-load-provider(DARWIN-ZLIB) }
+  if load32(appkit + 12) > 4096 && load32(load64(appkit) + 4052) == DARWIN-TAG-CAR1 { darwin-load-provider(DARWIN-ZLIB) }
   if load64(appkit) != 0 || (cf != 0 && objc != 0) {
     darwin-load-provider(DARWIN-FOUNDATION)
   }
@@ -785,7 +822,7 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
   if foundation != 0 && darwin-load-provider(DARWIN-LIBOBJC) != 0 {
     objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
     let features = load32(objc + 4092)
-    if memcmp(foundation + 4092, "FND3", 4) == 0 && (features & 4) == 0 {
+    if load32(foundation + 4092) == DARWIN-TAG-FND3 && (features & 4) == 0 {
       serial-write-cstr(port, "darwin: libobjc cannot read Foundation body metadata\n"); return 0
     }
     if cf == 0 && (features & 512) != 0 && darwin-load-provider(DARWIN-COREFOUNDATION) != 0 {
@@ -913,6 +950,7 @@ fn darwin-app-trap(frame: Int) -> Int {
   if number == 0x2000000 + DARWIN-SYS-GETPID { rc = darwin-launch-pid }
   if number == 0x2000005 { rc = darwin-bundle-open(a, b, c) }
   if number == 0x2000006 { rc = darwin-bundle-close(a) }
+  if number == 0x2000000 + DARWIN-SYS-CHDIR { rc = darwin-bundle-chdir(a) }
   if number == 0x2000000 + DARWIN-SYS-MKDIR { rc = darwin-tmp-directory(a, b, 0) }
   if number == 0x2000000 + DARWIN-SYS-RMDIR { rc = darwin-tmp-directory(a, 0, 1) }
   if number == 0x2000000 + DARWIN-SYS-PIPE { rc = darwin-bundle-pipe(frame) }
@@ -1228,8 +1266,8 @@ fn darwin-instance-capacity() -> Int {
   let flags = load32(objc + 4092)
   let foundation = load64(darwin-provider-rows + DARWIN-FOUNDATION * 16)
   let cf = load64(darwin-provider-rows + DARWIN-COREFOUNDATION * 16)
-  if (flags & 65536) == 0 || (foundation != 0 && memcmp(foundation + 0x60c, "INS1", 4) != 0) || (cf != 0 && memcmp(cf + 0x984, "INS1", 4) != 0) { return 0 }
-  if (flags & 262144) == 0 || (foundation != 0 && memcmp(foundation + 0x608, "INS2", 4) != 0) || (cf != 0 && memcmp(cf + 0xc76, "INS2", 4) != 0) { return 16384 }
+  if (flags & 65536) == 0 || (foundation != 0 && load32(foundation + 0x60c) != DARWIN-TAG-INS1) || (cf != 0 && load32(cf + 0x984) != DARWIN-TAG-INS1) { return 0 }
+  if (flags & 262144) == 0 || (foundation != 0 && load32(foundation + 0x608) != DARWIN-TAG-INS2) || (cf != 0 && load32(cf + 0xc76) != DARWIN-TAG-INS2) { return 16384 }
   // One count page per four instance pages; never overlap GHP1's metadata page.
   return (DARWIN-MALLOC-VA - 4096 - DARWIN-INSTANCE-VA) / (5 * 4096) * (4 * 4096)
 }
@@ -1250,11 +1288,11 @@ fn darwin-map-private(va: Int, phys: Int, bytes: Int) -> void {
 fn darwin-graphical-malloc() -> Bool {
   if load64(darwin-provider-rows + DARWIN-APPKIT * 16) == 0 { return false }
   let system = load64(darwin-provider-rows)
-  if memcmp(system + 4080, "GHP1", 4) != 0 { return false }
+  if load32(system + 4080) != DARWIN-TAG-GHP1 { return false }
   let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
   if objc == 0 || (load32(objc + 4092) & 131072) == 0 { return false }
   let cf = load64(darwin-provider-rows + DARWIN-COREFOUNDATION * 16)
-  return cf == 0 || memcmp(cf + 0x980, "GHP1", 4) == 0
+  return cf == 0 || load32(cf + 0x980) == DARWIN-TAG-GHP1
 }
 
 fn darwin-linked-command(port: Int, args: Int) -> void {
@@ -1315,7 +1353,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
     if darwin-work-slots == 0 { needed = needed + (1 + OUT-MAX-FB-BYTES / 4096) * 8 }
   }
   if modal { needed = needed + darwin-modal-pages() * 4096 }
-  let queue-abi = memcmp(load64(darwin-provider-rows) + 4092, "GCD2", 4) == 0
+  let queue-abi = load32(load64(darwin-provider-rows) + 4092) == DARWIN-TAG-GCD2
   if queue-abi && darwin-queue-page == 0 { needed = needed + 8192 }
   if queue-abi && darwin-worker-stack == 0 { needed = needed + DARWIN-STACK-SIZE + 4096 }
   for i in 0..count {
@@ -1383,9 +1421,9 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
           else { domain-map-user-code(domain, addr, page + i * 4096) }
         }
         let slot = 0
-        if idx == DARWIN-FOUNDATION && memcmp(page + 4092, "FND3", 4) == 0 { slot = darwin-app-path + 4064 }
+        if idx == DARWIN-FOUNDATION && load32(page + 4092) == DARWIN-TAG-FND3 { slot = darwin-app-path + 4064 }
         if idx == DARWIN-APPKIT && load32(row + 12) > 4096 { slot = darwin-app-path + 4056 }
-        if idx == DARWIN-COREFOUNDATION && memcmp(page + 4092, "CFR2", 4) == 0 { slot = darwin-app-path + 4048 }
+        if idx == DARWIN-COREFOUNDATION && load32(page + 4092) == DARWIN-TAG-CFR2 { slot = darwin-app-path + 4048 }
         if slot != 0 {
           let body = darwin-provider-body-va(idx, page)
           store32(slot, body)

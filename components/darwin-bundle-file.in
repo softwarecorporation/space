@@ -8,6 +8,7 @@ import "../services/time.in"
 var darwin-bundle-first: Int = 0
 var darwin-bundle-end: Int = 0
 var darwin-bundle-query: Int = 0 // one bounded copy for this synchronous activation
+var darwin-cwd-size: Int = 0 // directory prefix (including slash) in the second half of the query allocation
 var darwin-bundle-query-tmp: Int = 0 // scratch root length, zero for read-only paths
 var darwin-bundle-files: [Int] = [0, 0]
 var darwin-bundle-offsets: [Int] = [0, 0]
@@ -22,6 +23,7 @@ fn darwin-bundle-prepare(rec: Int) -> Int {
   darwin-bundle-files[0] = 0
   darwin-bundle-files[1] = 0
   darwin-tmp-reset()
+  darwin-cwd-size = 0
   darwin-bundle-first = 0
   darwin-bundle-end = 0
   if rec == 0 { return 1 }
@@ -73,8 +75,8 @@ fn darwin-bundle-prepare(rec: Int) -> Int {
 
 fn darwin-bundle-copy-string(va: Int, limit: Int) -> Int {
   if darwin-bundle-query == 0 {
-    if heap-end - heap-next < 1024 { return DARWIN-ENOMEM }
-    darwin-bundle-query = alloc(1024)
+    if heap-end - heap-next < 2048 { return DARWIN-ENOMEM }
+    darwin-bundle-query = alloc(2048)
   }
   let copied = darwin-bundle-copy(va, darwin-bundle-query, limit, 1)
   for i in 0..copied { if load8(darwin-bundle-query + i) == 0 { return i } }
@@ -85,8 +87,32 @@ fn darwin-bundle-copy-string(va: Int, limit: Int) -> Int {
 fn darwin-bundle-copy-path(pathva: Int) -> Int {
   let pos = darwin-bundle-copy-string(pathva, 1024)
   if pos == 0 { return DARWIN-ENOENT }
-  if pos > 0 { darwin-bundle-query-tmp = darwin-tmp-root-length(darwin-bundle-query, pos) }
+  if pos < 0 { return pos }
+  let q = darwin-bundle-query
+  if darwin-cwd-size != 0 && load8(q) != 47 {
+    if pos + darwin-cwd-size >= 1024 { return DARWIN-ENAMETOOLONG }
+    memmove(q + darwin-cwd-size, q, pos + 1)
+    memcpy(q, q + 1024, darwin-cwd-size)
+    pos = pos + darwin-cwd-size
+  }
+  darwin-bundle-query-tmp = darwin-tmp-root-length(q, pos)
   return pos
+}
+
+fn darwin-bundle-chdir(path: Int) -> Int {
+  let n = darwin-bundle-copy-path(path)
+  let entry = darwin-bundle-lookup(n, 0)
+  if entry < 0 { return entry }
+  if entry == 0 { return DARWIN-ENOENT }
+  if entry != 1 {
+    if darwin-bundle-query-tmp == 0 || (load64(entry) & DARWIN-TMP-DIR) == 0 { return DARWIN-ENOTDIR }
+    if (load64(entry) & 0x40) == 0 { return DARWIN-EACCES }
+  }
+  let cwd = darwin-bundle-query + 1024
+  memcpy(cwd, darwin-bundle-query, n)
+  if load8(cwd + n - 1) != 47 { store8(cwd + n, 47); n = n + 1 }
+  darwin-cwd-size = n
+  return 0
 }
 
 // A row, 1 for an implicit directory, 0 for a creatable missing scratch child,

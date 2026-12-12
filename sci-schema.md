@@ -1000,6 +1000,11 @@ directories without allocating a descriptor; it cannot list directories,
 execute file contents or authorize a write. The record is neither a guest
 mapping nor a VFS mount.
 
+Linked Darwin `chdir` stores an activation-local path prefix. After a successful
+change, relative paths use that prefix before the normal guest lookup and
+permission checks. The combined path, including NUL, must fit in 1024 bytes.
+Absolute paths ignore the prefix. Launch and teardown clear it.
+
 The linked Darwin `statfs` adapter reports the sealed namespace as read-only,
 counting selected payload bytes and distinct guest files and directories. On
 `/tmp`, one allocation block is one file slot. An unlinked but open file

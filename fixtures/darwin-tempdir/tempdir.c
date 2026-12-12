@@ -23,6 +23,7 @@ int main(int argc, char **argv) {
         return puts("tempdir: no RNG") < 0;
     }
     if (argc != 1) return 2;
+    if (mkdir("relative", 0700) != -1 || errno != EROFS) return 16;
 
     memcpy(second, pattern, sizeof(pattern));
     if (mkdtemp(first) != first || mkdtemp(second) != second || !strcmp(first, second)) return 3;
@@ -37,10 +38,15 @@ int main(int argc, char **argv) {
     if (rmdir(first) != -1 || errno != ENOTEMPTY) return 7;
     if (unlink(first) != -1 || errno != EISDIR) return 8;
     if (rmdir(child) != -1 || errno != ENOTDIR) return 9;
-    fd = open(child, O_RDONLY);
+    if (chdir("/tmp") || chdir(first + 5)) return 17;
+    if (chdir("file") != -1 || errno != ENOTDIR) return 18;
+    if (chdir("missing") != -1 || errno != ENOENT) return 19;
+    if (chdir("..") != -1) return 20;
+    fd = open("file", O_RDONLY);
     char data[2];
     if (fd < 0 || read(fd, data, 2) != 2 || memcmp(data, "ok", 2) || close(fd)) return 10;
-    if (unlink(child) || rmdir(first) || rmdir(second)) return 11;
+    if (unlink("file") || rmdir(first) != -1 || errno != EBUSY) return 21;
+    if (chdir("/") || rmdir(first) || rmdir(second)) return 11;
     struct stat st;
     if (stat(first, &st) != -1 || errno != ENOENT ||
         stat(second, &st) != -1 || errno != ENOENT) return 12;
@@ -50,6 +56,8 @@ int main(int argc, char **argv) {
     if (mkdtemp(sealed) || errno != EROFS) return 14;
 
     /* A second launch must not see the previous activation's directory. */
-    if (mkdir("/tmp/tempdir-reset", 0700)) return 15;
+    if (mkdir("/tmp/tempdir-reset", 0600)) return 15;
+    if (chdir("/tmp/tempdir-reset") != -1 || errno != EACCES) return 22;
+    if (chdir("/tmp")) return 23;
     return puts("tempdir: PASS") < 0;
 }

@@ -85,7 +85,9 @@ dd asl_open_name, asl_open, asl_new_name, asl_new, asl_set_name, asl_set, asl_ge
 dd asl_send_name, asl_send, asl_release_name, asl_release, asl_close_name, asl_release, asl_free_name, asl_release
 dd os_log_create_name, os_log_create, os_log_internal_name, os_log_internal, os_release_name, os_release
 dd checked_bounded_format_name, checked_bounded_format
+dd chdir_name, file_chdir
 exports_end:
+chdir_name: db '_chdir',0
 task_name: db '_space_main_task_v1',0
 rune_name: db '__DefaultRuneLocale',0
 unwind_name: db '__dyld_find_unwind_sections',0
@@ -375,6 +377,9 @@ file_pipe:
     mov [rdi+4],edx
     xor eax,eax
     ret
+file_chdir:
+    mov eax,0x200000c
+    jmp file_call
 file_mkdir:
     mov eax,0x2000088
     jmp file_call
@@ -472,7 +477,10 @@ getchar_body:
     ret
 
 section .provider
-putchar:
+putchar: jmp putchar_body
+puts: jmp puts_body
+section .text
+putchar_body:
     push rdi
     mov rsi,rsp
     mov edx,1
@@ -486,7 +494,7 @@ putchar:
     movzx eax,dil
     ret
 
-puts:
+puts_body:
     mov rsi,rdi
     call length
     mov rdx,rax
@@ -497,7 +505,8 @@ puts:
     cmp rax,rdx
     jne failed
     mov edi,10
-    jmp putchar
+    jmp putchar_body
+section .provider
 failed:
     mov eax,-1
     ret

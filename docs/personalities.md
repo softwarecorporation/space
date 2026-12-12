@@ -70,7 +70,8 @@ superclass and metaclass bind at `0x100029908` and `0x100029930`. Foundation
 imports `NSRegularExpression` (`0x100029498`), `NSScanner` (`0x100029538`)
 and `NSSortDescriptor` (`0x100029598`) resolve through the selected AppKit
 image. Sloth's checked `%s` formatting call at `0x10000a5a1` now binds to
-libSystem. Binding next stops at `_chdir` (`0x100021210`), before entry.
+libSystem, as does `_chdir` (`0x100021210`). Binding next stops at `_fcntl`,
+before entry.
 
 The [sort descriptor client](../fixtures/darwin-sort-descriptor/client.m)
 compares dictionary values by key and calls a guest-defined selector. It
@@ -325,6 +326,13 @@ files named `probe` in both, then checks exclusive creation after normal and ter
 `mkdir` with mode 0700. The [directory client](../fixtures/darwin-tempdir/)
 checks creation, nested file I/O, `rmdir` on empty and nonempty directories,
 activation reset, and failure without entropy. No host directory is created.
+
+Linked `chdir` selects an existing guest directory for relative file operations.
+The directory client changes into a private subdirectory, checks that failed
+changes leave it selected, reads and unlinks a relative file, and verifies the
+selection resets at relaunch. Removing the selected directory returns `EBUSY`.
+Scratch paths still reject `.` and `..`. This does not change Space's own
+working directory or expose the host filesystem.
 
 `chmod` and `lchmod` change the nine permission bits on a named scratch file or directory.
 Both use the same Darwin syscall because neither guest namespace contains
