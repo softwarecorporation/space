@@ -235,6 +235,7 @@ for label,cls,cf,absent,implemented in [
         ('wrong-loupe-owner','UITextLoupe',True,False,False),
         ('wrong-keyboard-owner','UIKeyboard',True,False,False),
         ('wrong-progress-owner','UIProgressIndicator',True,False,False),
+        ('wrong-thread-owner','NSThread',False,False,False),
         ('control','UIControl',False,False,True),('image-view','UIImageView',False,False,True),
         ('wrong-image-view-owner','UIImageView',True,False,False),
         ('image','UIImage',False,False,True),('wrong-image-owner','UIImage',True,False,False),
@@ -324,6 +325,15 @@ run(*pack,'progress.bin',f'20:{out/"progress.macho"}',lib,f'45:{a.translator.res
 progress_header=transform_header.replace('imports 3 indirect 3','imports 4 indirect 4')
 boot(out/'progress.bin',[('darwinrun progress',progress_header+'ARM interpreted _exit\ndarwin: process exit 149')]*2,
      out/'progress.log')
+
+sdk_observer('thread-sdk','--defsym=state=0x6008')
+work=symbols('thread-sdk.elf')['work']
+run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK',f'-DTHREAD_IMP={work}',
+    '-DDEP_CLASS="NSThread"','-c',here/'objc1-class.S','-o','thread.o')
+run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','thread.o','-o','thread.macho')
+run(*pack,'thread.bin',f'20:{out/"thread.macho"}',lib,f'45:{a.translator.resolve()}')
+boot(out/'thread.bin',[('darwinrun thread',sdk_header+'ARM interpreted _exit\ndarwin: process exit 150')]*2,
+     out/'thread.log')
 
 sdk_observer('loupe-sdk')
 for name,flags,status in [('loupe',[],141),('loupe-override',['-DLOUPE_OVERRIDE'],142)]:

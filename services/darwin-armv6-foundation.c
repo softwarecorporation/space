@@ -1,4 +1,4 @@
-/* Single-threaded ARM ObjC1 provider. Only this guest code owns object and pool state. */
+/* ARM ObjC1 provider. Only this guest code owns object and pool state. */
 #include <stdint.h>
 #include <stdarg.h>
 #include "darwin-armv6-objc1-record.h"
@@ -14,17 +14,22 @@ extern id objc_msgSend(id, const char *, ...);
 enum { array_stores=3, array_capacity=128 };
 struct array_store { id owner; unsigned count; id item[array_capacity]; };
 
+struct pool_stack {
+    struct { id pool; unsigned mark; } frame[pools];
+    unsigned depth, count;
+    id pending[entries];
+};
 struct state {
     struct object small[objects];
     struct large_object large[large_objects];
     struct { uint32_t refs; struct instance_extra extra; } slot[objects+large_objects];
-    struct { id pool; unsigned mark; } frame[pools];
-    unsigned depth, count;
-    id pending[entries];
+    struct pool_stack pool[2];
     struct array_store arrays[array_stores];
     union { char path[256]; struct { unsigned count; id key[8],value[8]; } dict; } file[objects+large_objects];
     id bundle,manager;
     unsigned first_free;
+    id main_thread,worker;
+    unsigned multithreaded;
 };
 _Static_assert(sizeof(struct state)==arm_foundation_bytes, "ARM object arena");
 extern struct state foundation_state; /* linked at the translator's fresh RW/NX region */
@@ -108,33 +113,40 @@ static id release(id self, const char *cmd) {
     --*refs;
     return 0;
 }
+__attribute__((naked)) unsigned foundation_on_worker(void) { __asm__("svc #0x80\n bx lr"); }
+static struct pool_stack *current_pool(void) {
+    return &S->pool[S->worker && foundation_on_worker()];
+}
 static id autorelease(id self, const char *cmd) {
     index_of(self);
-    if (!S->depth || S->count>=entries) __builtin_trap();
-    S->pending[S->count++]=self;
+    struct pool_stack *p=current_pool();
+    if (!p->depth || p->count>=entries) __builtin_trap();
+    p->pending[p->count++]=self;
     return self;
 }
 static id push(id self, const char *cmd) {
     index_of(self);
-    if (S->depth>=pools) __builtin_trap();
-    for (unsigned i=0;i<S->depth;++i) if (S->frame[i].pool==self) __builtin_trap();
+    struct pool_stack *p=current_pool();
+    if (p->depth>=pools) __builtin_trap();
+    for (unsigned i=0;i<p->depth;++i) if (p->frame[i].pool==self) __builtin_trap();
     /* 1A543a keeps the opaque pool token at self+4. Guest address only. */
-    self->fields[0]=(uintptr_t)&S->frame[S->depth];
-    S->frame[S->depth].pool=self;
-    S->frame[S->depth++].mark=S->count;
+    self->fields[0]=(uintptr_t)&p->frame[p->depth];
+    p->frame[p->depth].pool=self;
+    p->frame[p->depth++].mark=p->count;
     return self;
 }
 static id drain(id self, const char *cmd) {
-    if (!S->depth || S->depth>pools) __builtin_trap();
-    unsigned frame=S->depth-1, mark=S->frame[frame].mark;
-    if (S->frame[frame].pool!=self || self->fields[0]!=(uintptr_t)&S->frame[frame] ||
-        S->count>entries || mark>S->count) __builtin_trap();
-    S->frame[frame].pool=0; /* deny recursive drain of this frame */
-    while (S->count>mark) {
-        objc_msgSend(S->pending[--S->count],"release");
-        if (S->depth!=frame+1 || S->count>entries) __builtin_trap();
+    struct pool_stack *p=current_pool();
+    if (!p->depth || p->depth>pools) __builtin_trap();
+    unsigned frame=p->depth-1, mark=p->frame[frame].mark;
+    if (p->frame[frame].pool!=self || self->fields[0]!=(uintptr_t)&p->frame[frame] ||
+        p->count>entries || mark>p->count) __builtin_trap();
+    p->frame[frame].pool=0; /* deny recursive drain of this frame */
+    while (p->count>mark) {
+        objc_msgSend(p->pending[--p->count],"release");
+        if (p->depth!=frame+1 || p->count>entries) __builtin_trap();
     }
-    --S->depth;
+    --p->depth;
     return foundation_dealloc(self,cmd);
 }
 static id invalid(id self, const char *cmd) { __builtin_trap(); }
@@ -175,6 +187,7 @@ const struct cls foundation_object={&foundation_meta,0,"NSObject",0,0x4001,sizeo
 static const struct cls pool_meta={&foundation_meta,&foundation_meta,"NSAutoreleasePool",0,0x4002,48};
 /* isa, token, three reserved pointers. Fragile subclasses must start after these. */
 const struct cls foundation_pool={&pool_meta,&foundation_object,"NSAutoreleasePool",0,0x4001,5*sizeof(id),0,&pool_methods};
+#include "darwin-armv6-thread.inc"
 #include "darwin-armv6-array.inc"
 #include "darwin-armv6-number.inc"
 #include "darwin-armv6-files.inc"

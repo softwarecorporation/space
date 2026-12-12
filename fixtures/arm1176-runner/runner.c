@@ -40,6 +40,8 @@ enum { data_base = 0x100000, stack_base = ARM_STACK_BASE, page = arm_vm_page_siz
 _Static_assert(page == ARM_STACK_BYTES && ARM_MAIN_PTHREAD + sizeof(struct arm_main_pthread) <= ARM_MACH_TASK + page,
                "pthread state must describe the mapped stack and fit in Mach data");
 static arm_cpu_t cpu;
+static int worker_live, on_worker;
+static unsigned char worker_stack[page];
 static unsigned char foundation_storage[arm_foundation_bytes];
 static unsigned char image[98304], data[page], stack[page];
 static unsigned image_capacity=65536;
@@ -97,9 +99,10 @@ static unsigned char *span(uint32_t a, unsigned n, unsigned access) {
         if (streams[i].ref && contains(a,n,streams[i].ref,16))
             return (unsigned char *)&streams[i]+(a-streams[i].ref);
     /* Pointer GSEvent is opaque apart from the historical type word. */
-    if (child_state!=child_running && borrowed.value && access==rd && contains(a,n,borrowed.value+8,4))
+    if (worker_live && access!=ex && contains(a,n,ARM_WORKER_STACK,page)) return worker_stack+(a-ARM_WORKER_STACK);
+    if (!on_worker && child_state!=child_running && borrowed.value && access==rd && contains(a,n,borrowed.value+8,4))
         return (unsigned char *)&borrowed.type+(a-borrowed.value-8);
-    if (child_state!=child_running && visible_generation && work_bytes) {
+    if (!on_worker && child_state!=child_running && visible_generation && work_bytes) {
         if (access==rd && contains(a,n,SPACE_ARM_WORK_EXTENT,sizeof work_extent))
             return (unsigned char *)work_extent+(a-SPACE_ARM_WORK_EXTENT);
         if ((access==rd || access==wr) && contains(a,n,SPACE_ARM_WORK_PIXELS,work_bytes))
@@ -285,7 +288,7 @@ static const uint32_t protocol_vas[]={VA_objc_object,VA_objc_protocol_class};
 static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_foundation_array,VA_foundation_mutable_array,
                                    VA_foundation_value,VA_foundation_number,VA_foundation_boxed_number,
                                    VA_fs_string,VA_fs_mutable_string,VA_fs_charset,VA_fs_bundle,VA_fs_manager,VA_fs_enum,VA_fs_directory,
-                                   VA_fs_dict,VA_fs_mutable_dict,VA_fs_coder,VA_fs_archive,VA_fs_unarchive};
+                                   VA_fs_dict,VA_fs_mutable_dict,VA_fs_coder,VA_fs_archive,VA_fs_unarchive,VA_foundation_thread};
 static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view,VA_uikit_hardware,VA_uikit_window,
                                    VA_uikit_navbar,VA_uikit_alert,VA_uikit_animation,VA_uikit_transform,VA_uikit_keyboard_impl,
                                    VA_uikit_loupe,VA_uikit_scroller,VA_uikit_text_view,VA_uikit_keyboard,
@@ -423,6 +426,7 @@ static const struct arm_export exports[] = {
     CLASS_DEP(foundation,NSBundle,fs_bundle), CLASS_DEP(foundation,NSFileManager,fs_manager),
     CLASS_DEP(foundation,NSString,fs_string), CLASS_DEP(foundation,NSMutableString,fs_mutable_string),
     CLASS_DEP(foundation,NSCharacterSet,fs_charset),
+    CLASS_DEP(foundation,NSThread,foundation_thread),
     CLASS_DEP(corefoundation,NSMutableDictionary,fs_mutable_dict), CLASS_DEP(foundation,NSKeyedArchiver,fs_archive),
     CLASS_DEP(foundation,NSKeyedUnarchiver,fs_unarchive),
     {libobjc,"_class_conformsToProtocol",VA_protocol_class_conforms,rd|ex,0,NULL},
@@ -582,7 +586,7 @@ static long window_seat(uint32_t self,uint32_t ticket,uint32_t dest,int wait) {
     if (gen!=ticket) return -EACCES;
     if (borrowed.value) return -EBUSY;
     void *out=span(dest,wait ? sizeof(struct focused_turn) : 32,wr);
-    int timed=wait && cpu.r[3]==SPACE_WAIT_ONE_TICK;
+    int timed=wait && (worker_live || cpu.r[3]==SPACE_WAIT_ONE_TICK);
     long rc=linked_call3(wait ? SPACE_SEAT_WAIT : SPACE_SEAT_POLL,gen,timed,0);
     if (timed && !rc) {
         struct focused_turn idle={.type=focus_idle};
@@ -783,11 +787,21 @@ static uint32_t selected_name(int32_t i,uint32_t dest,uint32_t cap) {
 #include "guest-child.h"
 #include "guest-pty.h"
 #include "bundle-png.h"
+#include "guest-thread.h"
 static int exec_guest(int vector);
 
 static int linked_svc(uint32_t pc) {
     uint32_t saved = cpu.spsr[ARM_BANK_SVC];
     uint32_t trap = 0u-cpu.r[12];
+    if (pc==VA_foundation_spawn || pc==VA_foundation_finish || pc==VA_foundation_on_worker) {
+        arm_set_mode(&cpu,ARM_MODE_USR);
+        cpu.cpsr=saved; cpu.r[15]=pc+4;
+        if (pc==VA_foundation_on_worker) cpu.r[0]=on_worker;
+        else if (pc==VA_foundation_spawn) start_worker();
+        else finish_worker();
+        return 1;
+    }
+    if (on_worker && pc!=VA_log_submit && pc!=output_base+OFF_putchar_write_svc) return 0;
     if (pc==exports[process_exec].va || pc==exports[process_execve].va) {
         arm_set_mode(&cpu,ARM_MODE_USR);
         cpu.cpsr=saved; cpu.r[15]=pc+4;
@@ -800,7 +814,8 @@ static int linked_svc(uint32_t pc) {
         cpu.cpsr=saved; cpu.r[15]=pc+4;
         uint32_t name=cpu.r[1];
         cpu.r[1]=0;
-        if (pc==exports[process_pty].va) cpu.r[0]=fork_terminal(cpu.r[0],name,cpu.r[2],cpu.r[3]);
+        if (worker_live) cpu.r[0]=stream_failure(EAGAIN,UINT32_MAX);
+        else if (pc==exports[process_pty].va) cpu.r[0]=fork_terminal(cpu.r[0],name,cpu.r[2],cpu.r[3]);
         else {
             cpu.r[0]=pty.output[0] ? stream_failure(EAGAIN,UINT32_MAX) : fork_guest();
             if (!cpu.r[0]) inherit_descriptors();
@@ -1342,6 +1357,8 @@ int main(int argc, char **argv, char **env, char **apple) {
     enter_arm(&bus, init ? init : call.pc, sp, init || !process_image ? 0xffff0000 : 0);
     cpu.r[0] = call.r0; cpu.r[1] = call.r1; cpu.r[2] = call.r2;
     for (unsigned remaining = call.budget; remaining--;) {
+        if (worker_live && !quantum && cpu.r[15]<data_base) switch_thread();
+        if (quantum) --quantum;
         unsigned width = cpu.cpsr & ARM_CPSR_T ? 2 : 4;
         if (cpu.r[15] % width) deny();
         span(cpu.r[15], width, ex);
@@ -1369,7 +1386,10 @@ int main(int argc, char **argv, char **env, char **apple) {
             puts("ARM interpreted _exit"); return cpu.r[0] & 255;
         }
         if (process_image && width == 4 && rc == ARM_OK && (cpu.cpsr & ARM_CPSR_MODE_MASK) == ARM_MODE_SVC && linked_svc(pc)) {
-            if (pc==VA_uikit_wait && cpu.r[1] && cpu.r[0]==1) remaining=call.budget;
+            if (pc==VA_uikit_wait && cpu.r[1] && cpu.r[0]==1) {
+                remaining=call.budget;
+                if (worker_live) switch_thread();
+            }
             continue;
         }
         if (rc != ARM_OK || (cpu.cpsr & ARM_CPSR_MODE_MASK) != ARM_MODE_USR) {

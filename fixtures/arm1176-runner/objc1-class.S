@@ -28,7 +28,9 @@ segment __DATA,4,0x6000,4096,0x5000,4096,7,3
 section __data,__DATA,0x6004,8,0x5004,0x200
 #else
 segment __DATA,(2+pool_deps),0x6000,4096,0x5000,4096,7,3
-#ifdef POOL_SDK
+#ifdef THREAD_IMP
+section __data,__DATA,0x6004,32,0x5004,0x200 // dependency followed by seven shared words
+#elif defined(POOL_SDK)
 section __data,__DATA,0x6004,4,0x5004,0x200
 #endif
 #endif
@@ -56,7 +58,7 @@ obsec __inst_meth,methods,ivars
 obsec __inst_meth,methods,ivars
 obsec __instance_vars,ivars,syms
 #endif
-#elif defined(LOUPE_OVERRIDE)
+#elif defined(LOUPE_OVERRIDE) || defined(THREAD_IMP)
 .set local_methods,1
 obsec __inst_meth,methods,syms
 #elif !defined(FOUNDATION_CLIENT)
@@ -98,7 +100,7 @@ library /System/Library/Frameworks/GraphicsServices.framework/GraphicsServices,1
 #else
 .set gs_cmd,0
 #endif
-#ifdef DEP_CLASS
+#if defined(DEP_CLASS) && !defined(THREAD_IMP)
 .set dep_cmd,1
 #ifdef DEP_CF
 library /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation,410<<16,150<<16
@@ -284,6 +286,9 @@ depclass: .asciz DEP_CLASS
 #ifdef LOUPE_OVERRIDE
 drawname: .asciz "drawRect:"
 drawtype: .asciz "v24@0:4{CGRect={CGPoint=ff}{CGSize=ff}}8"
+#elif defined(THREAD_IMP)
+workname: .asciz "work:"
+worktype: .asciz "v12@0:4@8"
 #endif
 #ifdef ARRAY_SDK
 mutablename: .asciz "NSMutableArray"
@@ -495,12 +500,23 @@ syms: .long 0,0,1,0x8000+child-refs
 cls: child: .long 0x8000+meta-refs
 str rootname
 str childname
+#ifdef THREAD_IMP
+.long 0,1,8,0,0x8000+methods-refs,0,0,0,0
+#else
 .long 0,1,8,0,0,0,0,0,0
+#endif
 meta: str rootname
 str rootname
 str childname
 .long 0,2,48,0,0,0,0,0,0
-methods: syms: .long 0,0,1,0x8000+child-refs
+methods:
+#ifdef THREAD_IMP
+.long 0,1
+str workname
+str worktype
+.long THREAD_IMP
+#endif
+syms: .long 0,0,1,0x8000+child-refs
 #endif
 #else
 refs: str rootname

@@ -189,7 +189,17 @@ def main():
         if lib=='Foundation':
             assert ext['_NSProtocolFromString']==(5199,(15,1,8,0x308ba6ac))
             assert ext['.objc_class_name_NSCharacterSet']==(5411,(3,0,0,0))
+            assert ext['.objc_class_name_NSThread']==(5398,(3,0,0,0))
+            parent,size,fields,sends=class_record(a.owner_directory/lib,'NSThread')
+            assert (parent,size)==('NSObject',52)
+            assert fields=={'_private':(4,'@'),'_bytes':(8,'[44C]')}
+            assert sends['+detachNewThreadSelector:toTarget:withObject:'][0]=='v20@0:4:8@12@16'
+            for key in ('+currentThread','+mainThread'):
+                assert sends[key][0]=='@8@0:4',key
+            for key in ('+isMultiThreaded','+isMainThread','-isMainThread','-isExecuting','-isFinished'):
+                assert sends[key][0]=='c8@0:4',key
         if lib=='UIKit':
+            assert '.objc_class_name_NSThread' not in ext
             for name in ('UIAnimator','UIAnimation','UITransformAnimation','UIKeyboardImpl','UIKeyboard','UITextLoupe','UIScroller','UITextView',
                          'UIControl','UIImageView','UIImage','UIProgressIndicator'):
                 assert ext['.objc_class_name_'+name][1]==(3,0,0,0)
