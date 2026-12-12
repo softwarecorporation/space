@@ -178,6 +178,18 @@ int main(void)
         if (l.source==tree && l.destination==plan.delegate && equals(l.label,"content")) outlets|=2;
     }
     if (!tree || outlets!=3) return 46;
+    n=load("/Applications/Plan.app/Contents/Resources/BoundTree.nib");
+    if (!n || !darwin_nib_startup_plan(archive,n,&plan) || plan.object_count!=61 || plan.link_count!=54) return 60;
+    unsigned bound=0;
+    for (unsigned i=0;i<plan.object_count;++i) {
+        const struct nib_plan_object *o=&plan.objects[i];
+        if (o->kind!=nib_tree) continue;
+        struct nib_tree_bindings b=o->tree;
+        if (b.model!=plan.delegate || b.outline!=outline || !equals(o->key,"children") ||
+            !b.sort || !b.content || !b.arranged || b.sort==b.content || b.sort==b.arranged || b.content==b.arranged) return 61;
+        ++bound;
+    }
+    if (bound!=1) return 62;
     n=load("/Applications/Plan.app/Contents/Resources/Reusable.nib");
     if (!n || !darwin_nib_startup_plan(archive,n,&plan) || plan.object_count!=62 ||
         plan.link_count!=51 || updater()!=old || view(nib_outline,clip,0,0,0,848,445)!=outline) return 42;

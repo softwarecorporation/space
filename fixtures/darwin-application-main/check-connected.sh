@@ -38,7 +38,7 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
             initial-first-responder wrong-initial-first-responder cell-initial-first-responder duplicate-initial-first-responder \
             wrong-search-delegate duplicate-search-delegate bad-abi-search-delegate \
             wrong-search-menu-template submenu-search-menu-template duplicate-search-menu-template \
-            connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup scroll tree \
+            connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup scroll tree bound-tree \
             popup-binding popup-binding-view popup-binding-label duplicate-popup-binding \
             bad-progress bad-help duplicate-help duplicate-button-help cell-button-help progress defaults bad-defaults duplicate-defaults \
             nil-target null-destination integer-destination visible disclosure bad-disclosure cell-disclosure setter-disclosure \
@@ -56,6 +56,7 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
         swapped-popup) client=popup-client; cp "$out/Popups.nib" "$startup";;
         scroll) client=capture; cp "$out/Scroll.nib" "$startup";;
         tree) client=capture; cp "$out/Tree.nib" "$startup";;
+        bound-tree) client=capture; cp "$out/BoundTree.nib" "$startup";;
         visible) client=capture; cp "$out/Visible.nib" "$startup";;
         *initial-first-responder|*search-delegate|*search-menu-template)
             client=responder-client

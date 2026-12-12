@@ -107,6 +107,8 @@ def run(blob, valid, editor_only=()):
     for uid in members(data,'NSConnections'):
         if uid in editor_only: continue
         v = o[uid]; outlet = get(v,'$class')['$classname']=='NSNibOutletConnector'
+        if get(v,'$class')['$classname']=='NSNibBindingConnector':
+            continue  # Checked on the tree, not in the action/outlet list.
         if get(v,'$class')['$classname']=='NSIBHelpConnector':
             target, = (x for x in q.objects[:q.n] if x.uid==v['NSDestination'].data)
             assert text(target.mixed)==value(v,'NSMarker')
@@ -782,20 +784,22 @@ for desc,fn in prototype_bad.items():
 
 # Sloth rows 585–593 and 654 on the original graph. Only the controller
 # and the two reciprocal outlets have OIDs; the proxy stays private.
+def add_tree():
+    proxy_class=descriptor('_NSManagedProxy'); proxy=add({'$class':proxy_class})
+    tree_class=descriptor('NSTreeController','NSObjectController','NSController')
+    declared=collection(U(55),add('name'),add('image'),add('displayname'))
+    children_key=add('children')
+    tree=add({'$class':tree_class,'_NSManagedProxy':proxy,'NSDeclaredKeys':declared,
+              'NSTreeContentChildrenKey':children_key,'NSSelectsInsertedObjects':True,
+              'NSAvoidsEmptySelection':True,'NSPreservesSelection':True})
+    o[318]['NS.objects'].append(tree); o[324]['NS.objects'].append(U(2))
+    o[325]['NS.objects'].append(tree); o[326]['NS.objects'].append(add(tree.data))
+    tree_out=U(scroll_outlet(U(9),tree,'treeController'))
+    content_out=U(scroll_outlet(tree,U(9),'content'))
+    return tree,tree_out,content_out,proxy_class,proxy,tree_class,declared,children_key
+
 a=plistlib.loads(raw); o=a['$objects']
-proxy_class=descriptor('_NSManagedProxy'); proxy=add({'$class':proxy_class})
-tree_class=descriptor('NSTreeController','NSObjectController','NSController')
-declared=collection(U(55),add('name'),add('image'),add('displayname'))
-children_key=add('children')
-tree=add({'$class':tree_class,'_NSManagedProxy':proxy,'NSDeclaredKeys':declared,
-          'NSTreeContentChildrenKey':children_key,'NSSelectsInsertedObjects':True,
-          'NSAvoidsEmptySelection':True,'NSPreservesSelection':True})
-tree_out=add({'$class':U(12),'NSSource':U(9),'NSDestination':tree,'NSLabel':add('treeController')})
-content_out=add({'$class':U(12),'NSSource':tree,'NSDestination':U(9),'NSLabel':add('content')})
-o[318]['NS.objects'].append(tree); o[324]['NS.objects'].append(U(2))
-o[7]['NS.objects'].extend([tree_out,content_out])
-for uid in (tree,tree_out,content_out):
-    o[325]['NS.objects'].append(uid); o[326]['NS.objects'].append(add(uid.data))
+tree,tree_out,content_out,proxy_class,proxy,tree_class,declared,children_key=add_tree()
 tree_blob=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
 q=run(tree_blob,True); assert (q.n,q.m)==(55,53)
 if len(sys.argv)>3: (Path(sys.argv[3])/'Tree.nib').write_bytes(tree_blob)
@@ -844,6 +848,39 @@ for desc,fn in tree_bad.items():
     a=plistlib.loads(tree_blob); o=a['$objects']; fn(o)
     try: run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),False)
     except AssertionError as e: raise AssertionError(desc) from e
+
+# Bind the same model through both tree getters and the outline's content.
+a=plistlib.loads(scrolled); o=a['$objects']
+tree=add_tree()[0]
+outline_out=scroll_outlet(U(9),outline,'outlineView')
+connector=descriptor('NSNibBindingConnector','NSNibConnector')
+def tree_binding(src,dst,name,path):
+    uid=scroll_outlet(src,dst,name+': '+path)
+    o[uid].update({'$class':connector,'NSNibBindingConnectorVersion':2,'NSBinding':add(name),'NSKeyPath':add(path)})
+    return uid
+
+sort=tree_binding(tree,U(9),'sortDescriptors','self.sortDescriptors')
+content=tree_binding(tree,U(9),'contentArray','content')
+arranged=tree_binding(outline,tree,'content','arrangedObjects')
+bound=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+if len(sys.argv)>3: (Path(sys.argv[3])/'BoundTree.nib').write_bytes(bound)
+for reverse in (False,True):
+    if reverse:
+        o[7]['NS.objects'].reverse()
+        reverse_uids(a)
+    q=run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),True)
+    controller,=(x for x in q.objects[:q.n] if x.kind==25)
+    expected=[9,outline.data,sort,content,arranged]
+    assert list((c.c_ushort*5).from_buffer(controller.frame))==[len(o)-i if reverse else i for i in expected]
+bad_bindings=((sort,'NSDestination',U(2)),(sort,'NSDestination',U(268)),(sort,'NSNibBindingConnectorVersion',1),
+              (content,'NSKeyPath',o[sort]['NSKeyPath']),(content,'NSLabel',o[sort]['NSLabel']),
+              (arranged,'NSSource',clip),(arranged,'NSDestination',U(9)),(outline_out,'NSDestination',clip))
+for uid,field,value in bad_bindings:
+    a=plistlib.loads(bound); a['$objects'][uid][field]=value
+    run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),False)
+a=plistlib.loads(bound); o=a['$objects']
+tree_binding(tree,U(9),'contentArray','content')
+run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),False)
 
 # Both popup shapes on the Return graph. The cell owns the menu; the selected
 # item is a reference into its ordered children, not a second ownership edge.
@@ -1102,4 +1139,4 @@ for desc, fn in bad.items():
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='wrong cell' and len(sys.argv)>3: (Path(sys.argv[3])/'Invalid.nib').write_bytes(b)
 if len(sys.argv)>3: (Path(sys.argv[3])/'Permuted.nib').write_bytes(permuted)
-print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return, eight shared-source switches, search field, two separators, scroll hierarchy and outlets, outline column, tree controller and two popups with custom delegate projected; reusable cell, editor prototype and custom gray metadata validated; {len(bad)+len(key_bad)+len(switch_bad)+len(search_bad)+len(box_bad)+len(scroll_bad)+scroll_refusals+len(column_bad)+len(nested_bad)+len(reusable_bad)+1+len(prototype_bad)+len(tree_bad)+len(popup_bad)+len(delegate_bad)+len(gray_bad)} malformed and 5 expanded refusals left output untouched')
+print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return, eight shared-source switches, search field, two separators, scroll hierarchy and outlets, outline column, tree bindings and two popups with custom delegate projected; reusable cell, editor prototype and custom gray metadata validated; {len(bad)+len(key_bad)+len(switch_bad)+len(search_bad)+len(box_bad)+len(scroll_bad)+scroll_refusals+len(column_bad)+len(nested_bad)+len(reusable_bad)+1+len(prototype_bad)+len(tree_bad)+len(bad_bindings)+1+len(popup_bad)+len(delegate_bad)+len(gray_bad)} malformed and 5 expanded refusals left output untouched')

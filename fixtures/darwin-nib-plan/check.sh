@@ -20,5 +20,5 @@ python3 "$root/scripts/pack-sci-image.py" "$kernel" "$out/plan-guest.bin" "20:$o
     --bundle-resource Search.nib --bundle-resource BadSearch.nib --bundle-resource Boxes.nib \
     --bundle-resource Scroll.nib --bundle-resource BadScroll.nib --bundle-resource Column.nib \
     --bundle-resource Reusable.nib --bundle-resource Prototype.nib --bundle-resource BadReusable.nib --bundle-resource Tree.nib \
-    --bundle-resource Return.nib --bundle-resource Invalid.nib --bundle-resource Popups.nib --bundle-resource Dense.nib
+    --bundle-resource BoundTree.nib --bundle-resource Return.nib --bundle-resource Invalid.nib --bundle-resource Popups.nib --bundle-resource Dense.nib
 python3 "$here/check-serial.py" "$out"

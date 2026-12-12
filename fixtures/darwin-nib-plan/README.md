@@ -173,6 +173,14 @@ The empty `_NSManagedProxy` belongs to one controller and cannot serve as
 an outlet endpoint. The SDK probe checks both outlet directions. The launch
 test refuses this graph because AppKit cannot yet create the controller.
 
+`BoundTree.nib` combines the scroll hierarchy with the tree and its model.
+The SDK probe checks the model and outline identities and three distinct
+binding connectors. The host also reverses connector order and remaps UIDs.
+It rejects a partial graph, duplicate binding, split model, wrong outlet,
+wrong connector version or inconsistent label and key path. The tree keeps
+the binding IDs separate from actions. The launch test still requires refusal
+before initialization, so accepting the archive cannot silently drop bindings.
+
 `Popups.nib` extends the Return graph to 65 objects and 56 links. The class
 swapper names a custom `NSPopUpButton` subclass with an empty menu and index
 −1. The ordinary popup's cell owns a different menu. Its selected item must

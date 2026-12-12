@@ -1418,6 +1418,52 @@ static int plan_reuse(struct plan_reader *p,unsigned outline,struct darwin_nib_p
         plan_template(bytes,identifier,q);
 }
 
+static int plan_tree_binding(struct plan_reader *p,struct darwin_nib_plan *q,unsigned uid,unsigned c,unsigned src,unsigned dst)
+{
+    struct nib_reader *r=&p->r;
+    if (nib_field(r,c,"NSOptions")!=NIB_BAD) return 0;
+    unsigned binding=instance_ref(r,c,"NSBinding");
+    struct nib_tree_bindings *b;
+    unsigned short *link;
+    const char *path,*label;
+    if (p->kind[src]==nib_outline && p->kind[dst]==nib_tree) {
+        if (!nib_string(r,binding,"content")) return 0;
+        b=&q->objects[p->slot[dst]-1].tree;
+        b->outline=src; link=&b->arranged;
+        path="arrangedObjects"; label="content: arrangedObjects";
+    } else if (p->kind[src]==nib_tree && p->kind[dst]==nib_custom && dst!=q->owner) {
+        b=&q->objects[p->slot[src]-1].tree;
+        if (b->model && b->model!=dst) return 0;
+        b->model=dst;
+        if (nib_string(r,binding,"sortDescriptors")) {
+            link=&b->sort; path="self.sortDescriptors"; label="sortDescriptors: self.sortDescriptors";
+        } else if (nib_string(r,binding,"contentArray")) {
+            link=&b->content; path="content"; label="contentArray: content";
+        } else return 0;
+    } else return 0;
+    if (*link || !nib_string(r,instance_ref(r,c,"NSKeyPath"),path) ||
+        !nib_string(r,instance_ref(r,c,"NSLabel"),label)) return 0;
+    *link=uid;
+    return 1;
+}
+
+static int plan_tree_outlets(struct nib_reader *r,const struct darwin_nib_plan *q,const struct nib_plan_object *tree)
+{
+    const struct nib_tree_bindings *b=&tree->tree;
+    if (!b->model && !b->outline) return 1;
+    if (!b->sort || !b->content || !b->arranged) return 0;
+    unsigned found=0;
+    for (unsigned i=0;i<q->link_count;++i) {
+        const struct nib_plan_link *l=&q->links[i];
+        if (l->kind!=nib_outlet) continue;
+        struct nib_span s=plan_slice(r,l->label);
+        if (l->source==tree->uid && l->destination==b->model && nib_equal(s,"content")) found|=1;
+        if (l->source==b->model && l->destination==tree->uid && nib_equal(s,"treeController")) found|=2;
+        if (l->source==b->model && l->destination==b->outline && nib_equal(s,"outlineView")) found|=4;
+    }
+    return found==7;
+}
+
 int darwin_nib_startup_plan(const unsigned char *bytes,unsigned size,struct darwin_nib_plan *out)
 {
     struct plan_reader p={0}; struct darwin_nib_plan q={0}; struct nib_span links; unsigned obj,owner,column=0;
@@ -1445,8 +1491,12 @@ int darwin_nib_startup_plan(const unsigned char *bytes,unsigned size,struct darw
         if (p.kind[u]==pk_binding) {
             struct nib_reader *r=&p.r;
             unsigned src=instance_uid(r,c,"NSSource"), dst=instance_uid(r,c,"NSDestination");
-            if (src>=r->objects.n || dst>=r->objects.n || !p.slot[src] || p.kind[dst]!=nib_defaults ||
+            if (src>=r->objects.n || dst>=r->objects.n || !p.slot[src] || !p.slot[dst] ||
                 !plan_int_is(r,c,"NSNibBindingConnectorVersion",2)) return 0;
+            if (p.kind[dst]!=nib_defaults) {
+                if (!plan_tree_binding(&p,&q,u,c,src,dst)) return 0;
+                continue;
+            }
             struct nib_plan_object *source=&q.objects[p.slot[src]-1];
             unsigned obj=nib_object(r,src);
             struct nib_plan_text *key;
@@ -1487,6 +1537,8 @@ int darwin_nib_startup_plan(const unsigned char *bytes,unsigned size,struct darw
         if (!plan_string_field(&p.r,c,"NSLabel",&label) || !plan_link(&p,&q,u,p.kind[u]==pk_outlet?nib_outlet:nib_action,
             instance_uid(&p.r,c,"NSSource"),instance_uid(&p.r,c,"NSDestination"),label)) return 0;
     }
+    for (unsigned i=0;i<q.object_count;++i)
+        if (q.objects[i].kind==nib_tree && !plan_tree_outlets(&p.r,&q,&q.objects[i])) return 0;
     if (!p.r.fuel || !q.delegate) return 0;
     *out=q; return 1;
 }

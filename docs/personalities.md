@@ -96,9 +96,10 @@ field 61's delegate and `searchMenuTemplate` connectors (600 and 601).
 The reader also accepts the custom popup delegate (610), header menu (614),
 outline data source, delegate and menu (616–619), and the menu action that
 clicks the disclosure button (765). The original archive passes all 26 help
-connectors, popup binding 838 and menu binding 845. The next refusal is
-tree controller binding 849 (`sortDescriptors: self.sortDescriptors`).
-Sloth still exits 127 in QEMU.
+connectors, popup binding 838 and menu binding 845. In QEMU a separate SDK
+probe read the unmodified 65,697-byte `MainMenu.nib` and produced the full
+startup plan: 199 objects and 130 outlet/action links. Sloth itself still
+exits 127 before showing its window. A plan does not create the controls.
 
 The search field retains a top-level `NSMenu` as its template. The SDK
 guest checks menu identity, clears the outlet, installs a temporary menu
@@ -213,10 +214,12 @@ or write Sloth's direct `progressIndicator` ivar.
 
 The SDK reader projects the tree controller's `children` key and the
 `treeController` and `content` outlets in both directions. Its private
-`_NSManagedProxy` has no editor identity. The connected guest rejects the
-controller before initialization. Sloth also binds `sortDescriptors` and
-`contentArray` to the controller and `arrangedObjects` to the outline.
-Space does not evaluate those bindings.
+`_NSManagedProxy` has no editor identity. The reader checks that tree 586
+gets both `self.sortDescriptors` (849) and `content` (853) from controller
+288 and that outline 186 gets `arrangedObjects` (889) from that tree.
+It matches the three outlets by endpoint and name, independent of UID order.
+The connected guest still refuses the controller before initialization.
+AppKit cannot yet evaluate those bindings or present the outline.
 
 Sloth's 15 menu control connectors without `NSDestination` request responder
 dispatch. The reader preserves a nil target for these menu actions. Explicit
