@@ -7,7 +7,8 @@ extern guest_fopen,guest_fread,guest_ferror,guest_feof,guest_fclose
 extern guest_fwrite,guest_fputc,guest_fileno,guest_fseek,guest_ftell,guest_fprintf
 extern guest_printf
 extern guest_init_diagnostics,guest_perror,guest_warn,guest_warnx
-extern guest_mkstemp
+extern guest_mkstemp, guest_mkdtemp
+global file_mkdir
 extern guest_statfs
 extern guest_fts_open,guest_fts_read,guest_fts_close
 extern guest_strtoull,guest_find_unwind_sections,guest_register_add_image,guest_sprintf_chk
@@ -34,6 +35,7 @@ dd puts_name, puts, binder_name, unbound
 dd path_name, executable_path
 dd open_name, file_open, read_name, file_read, close_name, file_close
 dd mkstemp_name, make_temp_file
+dd mkdtemp_name, make_temp_dir, mkdir_name, file_mkdir, rmdir_name, file_rmdir
 dd write_name, file_write, unlink_name, file_unlink
 dd chmod_name, file_chmod, lchmod_name, file_chmod ; neither guest namespace contains symlinks
 dd fchown_name, file_fchown
@@ -93,6 +95,9 @@ binder_name: db 'dyld_stub_binder',0
 path_name: db '__NSGetExecutablePath',0
 open_name: db '_open',0
 mkstemp_name: db '_mkstemp',0
+mkdtemp_name: db '_mkdtemp',0
+mkdir_name: db '_mkdir',0
+rmdir_name: db '_rmdir',0
 read_name: db '_read',0
 write_name: db '_write',0
 unlink_name: db '_unlink',0
@@ -219,6 +224,7 @@ assign_block: jmp block_assign
 dispose_block: jmp block_dispose
 open_stream: jmp guest_fopen
 make_temp_file: jmp guest_mkstemp
+make_temp_dir: jmp guest_mkdtemp
 read_items: jmp guest_fread
 stream_error: jmp guest_ferror
 stream_eof: jmp guest_feof
@@ -345,6 +351,12 @@ file_pipe:
     mov [rdi+4],edx
     xor eax,eax
     ret
+file_mkdir:
+    mov eax,0x2000088
+    jmp file_call
+file_rmdir:
+    mov eax,0x2000089
+    jmp file_call
 file_open:
     mov eax,0x2000005
     jmp file_call

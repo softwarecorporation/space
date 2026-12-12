@@ -645,7 +645,9 @@ int guest_fts_close(struct tree_walk *w)
     return 0;
 }
 
-int guest_mkstemp(char *path)
+extern int file_mkdir(const char *, int);
+
+static int make_temp(char *path, int directory)
 {
     static const char alphabet[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     size_t len = 0;
@@ -666,11 +668,14 @@ int guest_mkstemp(char *path)
             word >>= 6;
             --left;
         }
-        int fd = file_open(path, 0xa02, 0600); /* O_RDWR | O_CREAT | O_EXCL */
-        if (fd >= 0 || *errno_slot() != 17 || start == len) return fd;
+        int result = directory ? file_mkdir(path, 0700) : file_open(path, 0xa02, 0600); /* O_RDWR | O_CREAT | O_EXCL */
+        if (result >= 0 || *errno_slot() != 17 || start == len) return result;
     }
-    return -1; /* EEXIST from the final exclusive open */
+    return -1; /* EEXIST from the final exclusive creation */
 }
+
+int guest_mkstemp(char *path) { return make_temp(path, 0); }
+char *guest_mkdtemp(char *path) { return make_temp(path, 1) == 0 ? path : NULL; }
 
 /* Darwin strhash.h exposes these layouts, including the bucket chains. */
 struct hash_node { char *key; void *data; struct hash_node *next; };

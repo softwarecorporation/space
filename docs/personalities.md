@@ -45,7 +45,7 @@ Sparkle binds `_CFBundleCopyInfoDictionaryInDirectory`, `_NSClassFromString`,
 stops at `NSXMLDocument`. With XML Foundation, XML2, guest libunwind and
 QEMU `Nehalem,+rdrand`, Sparkle binds `_asl_new`, `_asl_open`, `_asl_send`
 and `_asl_set`. It also binds `_dispatch_queue_create` and `_dispatch_sync`.
-It binds `_dlsym` and `_isatty` next. `_mkdtemp` remains unresolved before
+It binds `_dlsym`, `_isatty` and `_mkdtemp` next. `_rewind` remains unresolved before
 app entry. Binding the lookup function does not mean Sparkle's optional
 CoreFoundation symbols exist.
 
@@ -191,15 +191,22 @@ storage grant is added. This does not implement
 
 `NSTemporaryDirectory` checks for write and search access to `/tmp/` and
 returns its guest NSString. This directory is private to one linked Darwin
-activation. Its four RAM-backed files hold up to 4 KiB each and share the two
-open descriptors with packaged files. Only direct children (1–255 name bytes)
-are supported. Opens enforce owner read/write bits. An unlinked file remains
+activation. Four RAM-backed rows hold directories or files of up to 4 KiB.
+Files share two open descriptors with packaged files. Paths below `/tmp/`
+have a total budget of 255 bytes, including separators. Directory traversal
+requires owner search permission and changing a child name requires parent
+write permission. Opens enforce owner read/write bits. An unlinked file remains
 usable through its original descriptor; recreating its name creates a distinct
-file. There are no executable files, subdirectories, host paths or disk writes
+file. There are no executable files, directory descriptors, host paths or disk writes
 in `/tmp`. The [SDK client](../fixtures/darwin-search-dirs/) leaves a named
 file on exit, then checks exclusive creation after normal and terminated runs.
 
-`chmod` and `lchmod` change the nine permission bits on a named scratch file.
+`mkdtemp` shares the guest `mkstemp` name generator and uses exclusive
+`mkdir` with mode 0700. The [directory client](../fixtures/darwin-tempdir/)
+checks creation, nested file I/O, `rmdir` on empty and nonempty directories,
+activation reset, and failure without entropy. No host directory is created.
+
+`chmod` and `lchmod` change the nine permission bits on a named scratch file or directory.
 Both use the same Darwin syscall because neither guest namespace contains
 symlinks. Subsequent opens check the owner's bits; existing descriptors keep
 their access. Execute bits do not enable execution. The personality rejects

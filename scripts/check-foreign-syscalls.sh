@@ -2276,6 +2276,19 @@ sed -n '/^space> darwinrun data no-rng$/,/^space> halt$/p' "$SERIAL_LOG" | cmp -
   'space> darwinrun data no-rng' 'NSMutableData: mkstemp EIO' 'darwin: process exit 0' 'space> halt')
 echo 'PASS: mkstemp on mutable bytes creates independent temporary files, rejects bundle writes and fails with EIO without entropy'
 
+tempdir_bundle="$BUILD_DIR/Tempdir.app"
+mkdir -p "$tempdir_bundle/Contents/MacOS"
+cp "$SPACE_DIR/fixtures/darwin-tempdir/tempdir.macho" "$tempdir_bundle/Contents/MacOS/tempdir"
+printf '%s\n' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>tempdir</string></dict></plist>' > "$tempdir_bundle/Contents/Info.plist"
+linked_cpu=Nehalem,+rdrand run_linked tempdir "$tempdir_bundle" 'darwinrun tempdir\ndarwinrun tempdir\n' "$libsystem"
+sed -n '/^space> darwinrun tempdir$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun tempdir' 'tempdir: PASS' 'darwin: process exit 0' \
+  'space> darwinrun tempdir' 'tempdir: PASS' 'darwin: process exit 0' 'space> halt')
+linked_cpu=Nehalem,-rdrand run_linked tempdir-no-rng "$tempdir_bundle" 'darwinrun tempdir n\n' "$libsystem"
+sed -n '/^space> darwinrun tempdir n$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun tempdir n' 'tempdir: no RNG' 'darwin: process exit 0' 'space> halt')
+echo 'PASS: private temporary directories support nested files, reject invalid removals and reset between launches'
+
 run_linked nsdate "$SPACE_DIR/fixtures/darwin-nsdate/nsdate.macho" \
   'darwinrun date check\ndarwinrun date unsupported\ndarwinrun date check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 date_lines=(-63114076800 63113904000 'NSDate: PASS' 'darwin: process exit 0')

@@ -2,9 +2,10 @@ package space.kernel
 
 // Kernel-private backing for one synchronous linked activation. A live row
 // uses the same length/path/data layout as a borrowed bundle entry. Its first
-// word holds a link bit above the nine permission bits; open descriptors pin
+// word holds link and directory bits above the permissions; open descriptors pin
 // the row even after unlink. There are no other principals in this namespace.
 const DARWIN-TMP-LINKED = 0x1000
+const DARWIN-TMP-DIR = 0x2000
 const DARWIN-TMP-COUNT = 4
 const DARWIN-TMP-CAPACITY = 4096
 const DARWIN-TMP-TIMES = 4376 // after 16 header + 264 path bytes + 4096 data
@@ -21,18 +22,62 @@ fn darwin-tmp-reserved(path: Int, n: Int) -> Int {
   return 0
 }
 
-// 1: directory, 0: valid but absent child, negative: not creatable.
-fn darwin-tmp-lookup(path: Int, n: Int) -> Int {
-  if n <= 5 { return 1 }
-  for i in 5..n { if load8(path + i) == 47 { return DARWIN-ENOENT } }
-  if (n == 6 && load8(path + 5) == 46) || (n == 7 && load16(path + 5) == 0x2e2e) { return DARWIN-ENOENT }
-  if n - 5 > 255 { return DARWIN-ENAMETOOLONG }
+fn darwin-tmp-find(path: Int, n: Int) -> Int {
   if darwin-tmp-rows != 0 {
     for i in 0..DARWIN-TMP-COUNT {
       let row = darwin-tmp-rows + i * DARWIN-TMP-ROW
       if (load64(row) & DARWIN-TMP-LINKED) != 0 && load32(row + 8) == n + 1 && memcmp(row + 16, path, n) == 0 { return row }
     }
   }
+  return 0
+}
+
+// All rows share the original path budget. Check search permission at each
+// prefix, and parent write permission only for a namespace change.
+fn darwin-tmp-lookup(path: Int, n: Int, change: Int) -> Int {
+  if n <= 5 { return 1 }
+  if n - 5 > 255 { return DARWIN-ENAMETOOLONG }
+  let start = 5
+  let parent = 1
+  for i in 5..(n + 1) {
+    if i == n || load8(path + i) == 47 {
+      if i == start || (i - start == 1 && load8(path + start) == 46) || (i - start == 2 && load16(path + start) == 0x2e2e) { return DARWIN-ENOENT }
+      let row = darwin-tmp-find(path, i)
+      if i == n {
+        if parent != 1 && (change == 1 || (change != 0 && row == 0)) && (load64(parent) & 0x80) == 0 { return DARWIN-EACCES }
+        return row
+      }
+      if row == 0 { return DARWIN-ENOENT }
+      if (load64(row) & DARWIN-TMP-DIR) == 0 { return DARWIN-ENOTDIR }
+      if (load64(row) & 0x40) == 0 { return DARWIN-EACCES }
+      parent = row
+      start = i + 1
+    }
+  }
+  return DARWIN-ENOENT
+}
+
+fn darwin-tmp-directory(pathva: Int, mode: Int, remove: Int) -> Int {
+  let n = darwin-bundle-copy-path(pathva)
+  if n < 0 { return n }
+  if darwin-bundle-query-tmp == 0 { return -30 }
+  let row = darwin-tmp-lookup(darwin-bundle-query, n, 1)
+  if row < 0 { return row }
+  if remove == 0 {
+    if row != 0 { return DARWIN-EEXIST }
+    row = darwin-tmp-create(darwin-bundle-query, n, mode)
+    if row < 0 { return row }
+    store64(row, load64(row) | DARWIN-TMP-DIR)
+    return 0
+  }
+  if row == 0 { return DARWIN-ENOENT }
+  if row == 1 { return -1 }
+  if (load64(row) & DARWIN-TMP-DIR) == 0 { return DARWIN-ENOTDIR }
+  for i in 0..DARWIN-TMP-COUNT {
+    let child = darwin-tmp-rows + i * DARWIN-TMP-ROW
+    if (load64(child) & DARWIN-TMP-LINKED) != 0 && load32(child + 8) > n + 1 && load8(child + 16 + n) == 47 && memcmp(child + 16, row + 16, n) == 0 { return -66 } // ENOTEMPTY
+  }
+  store64(row, 0)
   return 0
 }
 

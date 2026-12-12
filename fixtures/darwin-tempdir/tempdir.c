@@ -1,0 +1,55 @@
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static const char pattern[] = "/tmp/prefixXXXXXX";
+
+static int private_dir(const char *path) {
+    struct stat st;
+    return strlen(path) == sizeof(pattern) - 1 &&
+           !memcmp(path, pattern, sizeof(pattern) - 1 - 6) &&
+           stat(path, &st) == 0 && S_ISDIR(st.st_mode) && (st.st_mode & 07777) == 0700;
+}
+
+int main(int argc, char **argv) {
+    char first[sizeof(pattern)], second[sizeof(pattern)];
+    memcpy(first, pattern, sizeof(pattern));
+    if (argc == 2 && !strcmp(argv[1], "n")) {
+        if (mkdtemp(first) || errno != EIO) return 1;
+        return puts("tempdir: no RNG") < 0;
+    }
+    if (argc != 1) return 2;
+
+    memcpy(second, pattern, sizeof(pattern));
+    if (mkdtemp(first) != first || mkdtemp(second) != second || !strcmp(first, second)) return 3;
+    if (!private_dir(first) || !private_dir(second)) return 4;
+    if (mkdir(first, 0700) != -1 || errno != EEXIST) return 5;
+
+    char child[sizeof(pattern) - 1 + sizeof("/file")];
+    memcpy(child, first, sizeof(pattern) - 1);
+    memcpy(child + sizeof(pattern) - 1, "/file", sizeof("/file"));
+    int fd = open(child, O_CREAT | O_EXCL | O_WRONLY, 0600);
+    if (fd < 0 || write(fd, "ok", 2) != 2 || close(fd)) return 6;
+    if (rmdir(first) != -1 || errno != ENOTEMPTY) return 7;
+    if (unlink(first) != -1 || errno != EISDIR) return 8;
+    if (rmdir(child) != -1 || errno != ENOTDIR) return 9;
+    fd = open(child, O_RDONLY);
+    char data[2];
+    if (fd < 0 || read(fd, data, 2) != 2 || memcmp(data, "ok", 2) || close(fd)) return 10;
+    if (unlink(child) || rmdir(first) || rmdir(second)) return 11;
+    struct stat st;
+    if (stat(first, &st) != -1 || errno != ENOENT ||
+        stat(second, &st) != -1 || errno != ENOENT) return 12;
+
+    if (mkdir("/tmp/../escape", 0700) != -1) return 13;
+    char sealed[] = "/Applications/Tempdir.app/Contents/MacOS/prefixXXXXXX";
+    if (mkdtemp(sealed) || errno != EROFS) return 14;
+
+    /* A second launch must not see the previous activation's directory. */
+    if (mkdir("/tmp/tempdir-reset", 0700)) return 15;
+    return puts("tempdir: PASS") < 0;
+}
