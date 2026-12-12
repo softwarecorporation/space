@@ -22,6 +22,7 @@ struct imports {
     __typeof__(&forkpty) forkpty;
     __typeof__(&ioctl) ioctl;
     __typeof__(&perror) report;
+    __typeof__(&execlp) execlp;
 };
 static const struct imports *const api=(void *)0x3000;
 static volatile int *const global=(void *)0x30a0;
@@ -29,6 +30,31 @@ static volatile int *const global=(void *)0x30a0;
 int check(int argc,char **argv,void *code,void (*handler)(int)) {
     int fd[2];
     unsigned char data[]={42,0,254}, buf[4];
+    if (argc==4) {
+        int master=-1,status=-1;
+        if (api->execlp(argv[1],argv[1],NULL)!=-1 || *api->err!=ENOTSUP) return 180;
+        pid_t child=api->forkpty(&master,NULL,NULL,NULL);
+        if (child<0) return 181;
+        if (!child) {
+            if (api->close(2)) return 182;
+            if (api->execlp(argv[2],argv[1],NULL)!=-1 || *api->err!=ENOENT) return 183;
+            if (api->execlp(argv[3],argv[1],NULL)!=-1 || *api->err!=ENOEXEC) return 184;
+            if (argv[2][0]=='B') {
+                /* Both halves fit independently but not in the same turn. */
+                unsigned fuel=9216;
+                __asm__ volatile("1: subs %0,%0,#1; bne 1b" : "+r"(fuel) :: "cc");
+            }
+            api->execlp(argv[1],argv[0],argv[1],argv[2],argv[3],NULL);
+            return 185;
+        }
+        if (*api->err!=ENOTSUP || api->write(master,data,1)!=1) return 186;
+        if (api->read(master,buf,2)!=2 || buf[0]!=43 || buf[1]!=argv[3][0]) return 187;
+        if (api->wait(&status)!=child || status!=(37<<8) || api->close(master)) return 188;
+        child=api->forkpty(&master,NULL,NULL,NULL);
+        if (!child) { api->exit(19); }
+        if (child<0 || api->wait(&status)!=child || status!=(19<<8) || api->close(master)) return 189;
+        return 0;
+    }
     if (api->close(3)!=-1 || *api->err!=EBADF) return 117;
     if (api->read(4,buf,1)!=-1 || *api->err!=EBADF) return 118;
     if (api->pipe(fd)) return 101;

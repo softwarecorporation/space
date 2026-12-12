@@ -1,0 +1,112 @@
+/* One leaf exec per forkpty child. A bare name searches the flat bundle
+ * root only. Never pass a guest-supplied path to native file operations. */
+static int selected_executable(char row[1024]) {
+    char name[1024];
+    int error=resource_path(cpu.r[0],name);
+    if (error) return error;
+    unsigned root=strlen(selected_root);
+    if (!root) return ENOENT;
+    for (unsigned i=0;i<64;++i) {
+        long n=linked_call3(0x3000104,i,(long)row,1024);
+        if (!n) break;
+        if (n<0) return -n;
+        if (n>1024 || row[n-1] || n<=root+1 || memcmp(row,selected_root,root) || row[root]!='/') return EIO;
+        const char *leaf=row+root+1;
+        while (*leaf && *leaf!='/') ++leaf;
+        if (!*leaf && !strcmp(name,name[0]=='/' ? row : row+root+1)) return 0;
+    }
+    return ENOENT;
+}
+
+/* Stage the Darwin stack after the suspended parent, before destroying any
+ * guest strings. r0 is file, r1-r3 and then [sp,...] are the argument list. */
+static int exec_stack(const char *path,uint32_t *sp) {
+    if (raw+sizeof raw-snapshot_end<page) return ENOMEM;
+    unsigned char *next=snapshot_end;
+    memset(next,0,page);
+    uint32_t frame[37]={0};
+    unsigned top=page,argc=0;
+    for (;;++argc) {
+        uint32_t arg=argc<3 ? cpu.r[argc+1] : read32(NULL,cpu.r[13]+4*(argc-3));
+        if (!arg) break;
+        if (argc==32) return E2BIG;
+        unsigned n=0;
+        do {
+            if (n==top) return E2BIG;
+        } while (read8(NULL,arg+n++));
+        top-=n;
+        memcpy(next+top,span(arg,n,rd),n);
+        frame[argc+1]=stack_base+top;
+    }
+    if (!argc) return EINVAL;
+    frame[0]=argc;
+    const char prefix[]="executable_path=";
+    unsigned bytes=(argc+5)*4,len=sizeof prefix+strlen(path);
+    if (bytes+len>top) return E2BIG;
+    top-=len;
+    memcpy(next+top,prefix,sizeof prefix-1);
+    memcpy(next+top+sizeof prefix-1,path,strlen(path)+1);
+    frame[argc+3]=stack_base+top;
+    top=(top-bytes)&~7u;
+    memcpy(next+top,frame,bytes);
+    *sp=stack_base+top;
+    return 0;
+}
+
+static int exec_guest(void) {
+    if (child_state!=child_running || !pty.output[0] || replacement_count) return ENOTSUP;
+    char path[1024];
+    uint32_t sp;
+    int error=selected_executable(path);
+    if (!error) error=exec_stack(path,&sp);
+    if (error) return error;
+
+    static unsigned char file[16384+1];
+    FILE *stream=fopen(path,"rb");
+    if (!stream) return errno;
+    size_t bytes=fread(file,1,sizeof file,stream);
+    if (ferror(stream)) error=errno ? errno : EIO;
+    if (fclose(stream) && !error) error=errno;
+    if (error) return error;
+    if (bytes==sizeof file) return EFBIG;
+    if (!arm_inspect(file,bytes,&plan) || !plan.layout_supported || plan.dyld_section ||
+        plan.libraries!=1 || provider(&plan,0)!=libsystem || plan.sections>=max_regions) return ENOEXEC;
+
+    unsigned count=plan.sections;
+    for (unsigned i=0;i<count;++i) {
+        const struct arm_section *s=&plan.section[i];
+        if (s->role>=constant_strings || (s->flags & SECTION_TYPE)==S_ZEROFILL) return ENOEXEC;
+        replacement[i]=(struct region){s->va,s->size,s->prot,file+s->offset};
+    }
+    static uint32_t child_errno;
+    child_errno=0;
+    replacement[count++]=(struct region){ARM_ERRNO,4,rd|wr,(unsigned char *)&child_errno};
+    unsigned char mapped[export_count]={[error_cell]=1};
+    for (unsigned i=0;i<plan.refs;++i) {
+        const struct arm_reference *r=&plan.ref[i];
+        unsigned k=binding(libsystem,r,0,0);
+        if (k!=raw_exit && k!=error_cell && k!=error_fn && k!=fd_read && k!=fd_write &&
+            k!=fd_close && k!=terminal_ioctl && k!=output_char) return ENOEXEC;
+        if (r->kind==S_SYMBOL_STUBS) continue;
+        const struct arm_export *e=&exports[k];
+        if (!mapped[k]) {
+            if (count==max_regions) return ENOEXEC;
+            replacement[count++]=(struct region){e->va,e->size,e->perm,(unsigned char *)e->bytes};
+            mapped[k]=1;
+        }
+        unsigned j=0;
+        while (j<plan.sections && !contains(r->va,4,replacement[j].base,replacement[j].length)) ++j;
+        if (j==plan.sections || !(replacement[j].perm & wr)) return ENOEXEC;
+        uint32_t value=e->va+r->addend;
+        memcpy(replacement[j].storage+(r->va-replacement[j].base),&value,4);
+    }
+    if (!mapped[raw_exit]) return ENOEXEC;
+
+    /* Publish only after all imports and arguments validate. The interpreter
+     * loop retains its remaining fuel and the PTY retains its open ends. */
+    memcpy(stack,snapshot_end,page);
+    replacement_count=count;
+    if (child_handler!=1) child_handler=0;
+    enter_arm(cpu.bus,plan.entry,sp,0);
+    return 0;
+}

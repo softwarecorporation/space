@@ -48,6 +48,10 @@ static unsigned count, region_limit=max_regions,region_ceiling=prior_region_ceil
 static int process_image;
 static int uikit_mapped;
 static enum { no_child, child_running, child_waiting, child_exited } child_state;
+/* A replaced child has private file-backed sections, not a writable
+ * overlay on the original executable. Only stack and CPU need switching. */
+static struct region replacement[max_regions];
+static unsigned replacement_count;
 static long visible_generation;
 static uint32_t work_extent[2],work_bytes;
 static struct work_fill drawing;
@@ -70,6 +74,14 @@ static int contains(uint32_t a, unsigned n, uint32_t start, uint32_t size) {
 
 enum { rd = 1, wr = 2, ex = 4 };
 static unsigned char *span(uint32_t a, unsigned n, unsigned access) {
+    if (child_state==child_running && replacement_count) {
+        if (access!=ex && contains(a,n,stack_base,page)) return stack+(a-stack_base);
+        for (unsigned i=0;i<replacement_count;++i) {
+            struct region *r=&replacement[i];
+            if ((r->perm & access) && contains(a,n,r->base,r->length)) return r->storage+(a-r->base);
+        }
+        deny();
+    }
     if (process_image && a<pagezero_bytes) deny();
     if (child_state!=child_running && process_image && ool_live && access!=ex && contains(a,n,ARM_PORTS_OOL,page))
         return (unsigned char *)ool_page+(a-ARM_PORTS_OOL);
@@ -266,7 +278,7 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
        stdio_open, stdio_read, stdio_close, fd_pipe, fd_read, fd_write, fd_close, fd_fcntl, path_stat,
-       process_fork, process_wait, process_signal, process_pty, terminal_ioctl,
+       process_fork, process_wait, process_signal, process_pty, process_exec, terminal_ioctl,
        malloc_fn, free_fn, perror_fn, printf_fn, default_locale, cthread_hook,
        pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn,
        mach_start_fn, mach_start_hook, literal_class, log_fn, error_fn };
@@ -317,6 +329,7 @@ static const struct arm_export exports[] = {
     [process_wait] = {libsystem,"_wait",stdio_base+80,rd|ex,sizeof syscall_stub,syscall_stub},
     [process_signal] = {libsystem,"_signal",stdio_base+88,rd|ex,sizeof syscall_stub,syscall_stub},
     [process_pty] = {libsystem,"_forkpty",stdio_base+128,rd|ex,sizeof fork_code,fork_code},
+    [process_exec] = {libsystem,"_execlp",stdio_base+224,rd|ex,sizeof syscall_stub,syscall_stub},
     [terminal_ioctl] = {libsystem,"_ioctl",stdio_base+72,rd|ex,sizeof syscall_stub,syscall_stub},
     [malloc_fn] = {libsystem,"_malloc",malloc_va,rd|ex,sizeof syscall_stub,syscall_stub},
     [free_fn] = {libsystem,"_free",free_va,rd|ex,sizeof syscall_stub,syscall_stub},
@@ -691,10 +704,18 @@ static uint32_t selected_name(int32_t i,uint32_t dest,uint32_t cap) {
 
 #include "guest-child.h"
 #include "guest-pty.h"
+static int exec_guest(void);
 
 static int linked_svc(uint32_t pc) {
     uint32_t saved = cpu.spsr[ARM_BANK_SVC];
     uint32_t trap = 0u-cpu.r[12];
+    if (pc==exports[process_exec].va) {
+        arm_set_mode(&cpu,ARM_MODE_USR);
+        cpu.cpsr=saved; cpu.r[15]=pc+4;
+        int error=exec_guest();
+        if (error) cpu.r[0]=stream_failure(error,UINT32_MAX);
+        return 1;
+    }
     if (pc==exports[process_fork].va || pc==exports[process_pty].va) {
         arm_set_mode(&cpu,ARM_MODE_USR);
         cpu.cpsr=saved; cpu.r[15]=pc+4;
@@ -862,8 +883,8 @@ static int connect_classes(const struct arm_image *plan, int classes, enum arm_o
     return 0;
 }
 
+static struct arm_image plan; /* Borrowed only during load or child replacement. */
 static int load_process(unsigned size, int argc, char **argv, const char *apple, uint32_t *pc, uint32_t *sp, uint32_t *init) {
-    static struct arm_image plan;
     if (!arm_inspect(raw, size, &plan)) { puts("ARM invalid dynamic image"); return 2; }
     pagezero_bytes=plan.pagezero_bytes;
     char line[576]; /* inspector limits each borrowed name to 255 bytes */
@@ -1108,6 +1129,8 @@ static void enter_arm(const arm_bus_t *bus, uint32_t pc, uint32_t sp, uint32_t l
     if (pc & 1) cpu.cpsr |= ARM_CPSR_T;
     cpu.r[15] = pc & ~1u; cpu.r[14] = lr; cpu.r[13] = sp;
 }
+
+#include "guest-exec.h"
 
 enum { process_turn_steps = 32768, graphical_turn_steps = 1048576, vector_max_steps = 16384 };
 

@@ -1866,11 +1866,15 @@ Neither requires an Apple kernel. Their results differ because the apps need dif
 | Original release | What the app does on Space | Limit |
 | --- | --- | --- |
 | [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip) | Opens its board, reports “Not Solved” for an incomplete board and “Solved!” for a solution entered by tapping. Confirming **New Game** loads the second bundled puzzle. Cancelling keeps the edits. | The [gameplay check](../fixtures/arm1176-runner/check-sudoku-window.py) uses a focused foreground surface. It does not establish save and restore across launches. |
-| [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | Reaches the loader; 64 of 73 external references bind, including `forkpty` and the `UITransformAnimation` descriptor. | The first missing import is libSystem `execlp`. No app code executes, window opens, or shell starts. |
+| [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | Reaches the loader; 66 of 73 external references bind, including `forkpty` and `execlp`. | The first missing class is UIKit's `UIKeyboardImpl`. No app code executes, window opens, or shell starts. |
 
 MobileTerminal needs more than drawing. Its launch code creates DeviceRGB colors for text and background, sets up a text view and keyboard, and requests a pseudoterminal for a child process. The [color client](../fixtures/arm1176-runner/color-client.c) exercises color ownership separately. It needs no window, seat, or host terminal. A working MobileTerminal session would need focused keyboard input, child output appearing in its view, and child termination with session cleanup. A higher binding count alone demonstrates none of those behaviors.
 
 The [ARM pipe client](../fixtures/arm1176-runner/pipe-client.c) exchanges binary data with one interpreted `forkpty` child through two launch-owned Darwin pipes. The child runs until it needs input or exits. Parent and child share one instruction budget. This raw terminal supports window-size queries and hangup, without line editing or job control. MobileTerminal still needs an authorized guest image for `execlp`. Its child looks for `/bin/login` and falls back to `/bin/sh`. Neither path names a host executable.
+
+The child can replace itself once with a selected ARM Mach-O at the bundle root.
+The [replacement test](../fixtures/arm1176-runner/exec-child.S) checks guest arguments
+and terminal output. The parent resumes with its own memory and can reap the child.
 
 [Reproduce the ARM release checks](../fixtures/arm1176-runner/README.md#reproduce).
 

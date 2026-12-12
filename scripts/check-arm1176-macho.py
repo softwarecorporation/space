@@ -98,9 +98,26 @@ def ordinary_launches(root, out, args, cases, common, boot):
     if args.iphone_sdk:
         client = out/'pipe.macho'
         entry = 0x1000+28+struct.unpack_from('<I',client.read_bytes(),20)[0]
-        header = f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 13 indirect 13 relocations 0\n'
+        header = f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 14 indirect 14 relocations 0\n'
         complete = ('darwinrun pipe',header+'ARM interpreted _exit\ndarwin: process exit 0')
         check('ordinary-pipe',client,[complete,('darwinrun pipe R',header+'ARM memory denied\ndarwin: process exit 1'),complete])
+        app=out/'Exec.app'
+        app.mkdir(exist_ok=True)
+        (app/'Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable':'pipe'}))
+        shutil.copyfile(client,app/'pipe')
+        subprocess.run(['clang-19','-target','armv6-none-eabi','-c',root/'fixtures/arm1176-runner/exec-child.S','-o',out/'child.o'],check=True)
+        subprocess.run(['ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary',out/'child.o','-o',app/'child'],check=True)
+        shutil.copyfile(app/'child',app/'unselected')
+        (app/'bad').write_bytes(b'not a Mach-O')
+        (app/'unknown').write_bytes((app/'child').read_bytes().replace(b'_write',b'_other'))
+        image=out/'ordinary-exec.bin'
+        subprocess.run([sys.executable,root/'scripts/pack-sci-image.py',args.kernel,image,f'20:{app}',
+                        f'21:{args.libsystem}',f'45:{args.translator}','--bundle-resource','child',
+                        '--bundle-resource','bad','--bundle-resource','unknown'],check=True)
+        boot(image,[('darwinrun pipe child unselected bad',complete[1]),
+                    ('darwinrun pipe /Applications/Exec.app/child /bin/sh unknown',complete[1]),
+                    ('darwinrun pipe child Budget bad',header+'ARM budget exhausted\ndarwin: process exit 1'),
+                    ('darwinrun pipe child ../child bad',complete[1])],out/'ordinary-exec.log')
         client = out/'rune.macho'
         rune = client.read_bytes()
         entry = 0x1000+28+struct.unpack_from('<I',rune,20)[0]
@@ -170,7 +187,7 @@ def ordinary_launches(root, out, args, cases, common, boot):
         assert hashlib.sha256((args.mobileterminal/'Terminal').read_bytes()).hexdigest() == '34e91d5e4412cb96cd6bf5eafd149315ffeb8ed8f31808a3a73dd46ca8cb14ba'
         check('ordinary-mobileterminal',args.mobileterminal,[('darwinrun Terminal',
               'ARMv6 entry 1b70 segments 6 dylibs 9 imports 43 indirect 51 relocations 24\n'
-              'ARM resolved 64/73 references; first unsupported 3f48 _execlp from /usr/lib/libSystem.B.dylib\n'
+              'ARM resolved 66/73 references; first unsupported 404c .objc_class_name_UIKeyboardImpl from /System/Library/Frameworks/UIKit.framework/UIKit\n'
               'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
 
 

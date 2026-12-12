@@ -81,6 +81,7 @@ static uint32_t fork_guest(void) {
 }
 
 static void reapable_child(unsigned status) {
+    replacement_count=0;
     cpu.r[1]=child_handler;
     child_status=status;
     child_state=child_handler==1 ? no_child : child_exited; /* SIG_IGN */

@@ -24,7 +24,7 @@ Unchanged Sudoku resolves **108 of 108 reference records**, including the 36 ext
 
 The [MobileTerminal v85 release](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) uses two non-lazy pointers to globals in its own `__common` section. The loader preserves them only when each address matches the defined symbol inside that section. They do not request library exports. The [Mach-O gate](../../scripts/check-arm1176-macho.py) checks the release executable's SHA-256 before packaging it.
 
-Space binds **64 of 73 external reference records**, then refuses entry at libSystem `_execlp`. Each `_stat`, `_sleep`, `_wait` and `_signal` stub counts separately from its lazy pointer. These are binding records, not unique functions or a percentage of the app that works.
+Space binds **66 of 73 external reference records**, then refuses entry at UIKit's `.objc_class_name_UIKeyboardImpl`. Each `_execlp`, `_stat`, `_sleep`, `_wait` and `_signal` stub counts separately from its lazy pointer. These are binding records, not unique functions or a percentage of the app that works.
 
 MobileTerminal's keyboard code creates a `UITransformAnimation` for its target. The guest descriptor retains that target and stores two independent six-float transforms. The [SDK client](transform-sdk.m) checks the ARM argument layout, both endpoints and target lifetimes across two instances. `UIAnimator` and playback remain unavailable. Binding the descriptor does not display a keyboard.
 
@@ -36,7 +36,9 @@ The [clock check](check-mach-rights.py) brackets both direct and `forkpty` child
 
 MobileTerminal tests `/bin/login` and `/bin/sh` for existence. The [resource client](check-resource-stdio.py) verifies that both are absent and that `stat` can inspect a selected resource with both stream slots occupied. Only libSystem 94.0.0 with timestamp 1180124525 gets the 96-byte ARM32 layout reconstructed from [historical XNU](https://github.com/apple-oss-distributions/xnu/blob/985ec876e7691957695ae644b4b72a6dc07dde7d/bsd/sys/stat.h#L178-L205). The app tests only the return value, so its calls alone cannot prove that layout. Later ARM SDKs use the same symbol for a 108-byte record. The loader refuses an unknown version rather than guessing the size.
 
-MobileTerminal reads its descriptor flags and requests `O_NONBLOCK`. The SDK client exercises that `fcntl` sequence on a pipe. `F_GETFL` reports the endpoint direction and nonblocking mode. `F_SETFL` rejects blocking mode and unsupported status flags with `EINVAL`. `F_SETFD` and `F_GETFD` track `FD_CLOEXEC` separately for each endpoint and clear it on close. There is no guest image replacement yet.
+MobileTerminal reads its descriptor flags and requests `O_NONBLOCK`. The SDK client exercises that `fcntl` sequence on a pipe. `F_GETFL` reports the endpoint direction and nonblocking mode. `F_SETFL` rejects blocking mode and unsupported status flags with `EINVAL`. `F_SETFD` and `F_GETFD` track `FD_CLOEXEC` separately for each endpoint and clear it on close.
+
+`execlp` accepts one replacement per `forkpty` child. A bare name selects only a packaged file directly under the flat bundle root. The [loader](guest-exec.h) checks a 16 KiB ARM image, a small libSystem import set and up to 32 arguments in one stack page before switching images. The child keeps its terminal and remaining instruction budget. It cannot search the host or start a system shell.
 
 The [ARM pipe client](pipe-client.c) forks a child that writes binary data to an inherited pipe and calls `_exit(37)`. The parent checks the bytes, its unchanged stack, data and errno, and the PID and encoded status returned by `wait`. Waiting again gives `ECHILD`. A second child is reaped with `wait(NULL)`. The client also checks EOF, broken pipes and cleanup across normal and denied launches.
 
