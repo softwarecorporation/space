@@ -461,6 +461,12 @@ run_linked memory "$SPACE_DIR/fixtures/darwin-memory/memory.macho" \
 [ "$(grep -F 'darwin: process exit' "$SERIAL_LOG")" = "$(printf 'darwin: process exit %s\n' 0 127 0)" ]
 echo 'PASS: macOS memory operations; oversized fortified fill terminates the guest, relaunch succeeds'
 
+run_linked lookup "$SPACE_DIR/fixtures/darwin-lookup/lookup.macho" 'darwinrun lookup\ndarwinrun lookup\n' "$libsystem"
+grep -E '^(Darwin guest lookup|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'Darwin guest lookup: PASS' 'darwin: process exit 0' \
+  'Darwin guest lookup: PASS' 'darwin: process exit 0')
+echo 'PASS: Darwin guest identities and network-order service labels survive relaunch'
+
 run_linked sprintf-check "$SPACE_DIR/fixtures/darwin-sprintf-check/sprintf-check.macho" \
   'darwinrun format check\ndarwinrun format overflow\ndarwinrun format oversize\ndarwinrun format check\n' "$libsystem"
 sed -n '/^space> darwinrun format check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \

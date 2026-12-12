@@ -71,7 +71,17 @@ imports `NSRegularExpression` (`0x100029498`), `NSScanner` (`0x100029538`)
 and `NSSortDescriptor` (`0x100029598`) resolve through the selected AppKit
 image. Sloth's checked `%s` formatting call at `0x10000a5a1` now binds to
 libSystem, as do `_chdir`, `_fcntl`, `_getcwd` and `_getfsstat$INODE64`.
-Binding next stops at `_getpwuid`, before entry.
+The identity and service lookups now bind too. Binding next stops at `_kill`,
+before entry.
+
+The [lookup client](../fixtures/darwin-lookup/lookup.c) checks the synthetic
+owner of guest files: UID and GID 0 both name `guest`, with home `/Users/guest`.
+Unknown IDs have no account record. The BSD name helpers can return unsigned
+decimal labels instead. These IDs confer no Space or host authority.
+Sloth supplies a network-order port at `0x100003b13` and reads one back at
+`0x100003bbf`. The guest matches exact service names and protocols for SSH,
+SMTP, DNS (`domain`), HTTP, NTP, HTTPS and mDNS. Unknown combinations return
+NULL. This is a local label table, not a socket or name-resolution service.
 
 Sloth counts mounts at `0x10000446c` and requests the records at `0x10000448e`.
 The [volume client](../fixtures/darwin-statfs/statfs.c) exercises both calls

@@ -1123,6 +1123,7 @@ extern const char main_queue[] __attribute__((visibility("hidden"))),
                   global_queue[] __attribute__((visibility("hidden")));
 extern void worker_wake(void (*entry)(void)), worker_park(void);
 extern int current_context(void);
+#include "darwin-libsystem-names.inc"
 
 /* Static, process-private x86_64 PTHREAD_MUTEX_INITIALIZER. The opaque
  * bytes belong to libSystem; no host pthread object crosses the guest ABI. */

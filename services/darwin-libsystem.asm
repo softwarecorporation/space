@@ -23,6 +23,7 @@ global main_queue,global_queue,current_context,worker_wake,worker_park
 global file_open,file_read,file_write,file_close,file_seek,string_compare
 global bundle_path_at,bundle_volume
 global stderr_initial,length
+provider_header:
 db 'SPDYLIB1'
 dd start, (exports_end-exports)/8
 exports:
@@ -89,7 +90,28 @@ dd chdir_name, file_chdir
 dd fcntl_name, file_fcntl
 dd getcwd_name, getcwd_entry
 dd getfsstat_name, getfsstat_entry
+%macro lookup_export 1
+    dd %1_name, %1_entry
+%endmacro
+lookup_export getpwuid
+lookup_export getuid
+lookup_export user_from_uid
+lookup_export group_from_gid
+lookup_export getservbyname
+lookup_export getservbyport
 exports_end:
+%macro lookup_function 1
+    extern guest_%1
+    %defstr %%name %1
+    %1_name: db '_',%%name,0
+    %1_entry: jmp guest_%1
+%endmacro
+lookup_function getpwuid
+lookup_function getuid
+lookup_function user_from_uid
+lookup_function group_from_gid
+lookup_function getservbyname
+lookup_function getservbyport
 getfsstat_name: db '_getfsstat$INODE64',0
 getcwd_name: db '_getcwd',0
 fcntl_name: db '_fcntl',0
@@ -299,7 +321,9 @@ tree_open: jmp guest_fts_open
 tree_read: jmp guest_fts_read
 tree_close: jmp guest_fts_close
 
-start:
+start: jmp start_body
+section .text
+start_body:
     mov rdi,[rsp+16]            ; argv[0], before the program can replace it
     call guest_init_diagnostics
     mov rax,[rsp]
@@ -309,6 +333,8 @@ start:
     lea rcx,[rdx+8]
     call rax
     mov edi,eax
+    jmp exit
+section .provider
 exit:
     mov eax,0x2000001
     syscall
@@ -317,8 +343,11 @@ unbound:
 
 ; A read-only launch parameter page precedes this library. The loader has
 ; checked the path terminator. bufsize is an in/out uint32_t, not a size_t.
-executable_path:
-    lea r8,[rel $$-4096+16]     ; skip "executable_path="
+executable_path: jmp path_body
+errno_slot: jmp context_errno
+section .text
+path_body:
+    lea r8,[rel provider_header-4096+16]     ; skip "executable_path="
     cmp byte [r8],'/'
     jne failed                  ; older package without path metadata
     xor ecx,ecx
@@ -338,8 +367,6 @@ executable_path:
     mov eax,-1
     ret
 
-errno_slot: jmp context_errno
-section .text
 ; A legacy activation has no context selector (CF set) and keeps its errno
 ; at the original launch-stack address. The GCD2 worker has its own slot.
 current_context:
@@ -360,7 +387,6 @@ context_errno:
     mov eax,0x61010000
 .return:
     ret
-section .provider
 worker_wake:
     mov eax,0x3000100
     jmp worker_call
@@ -370,12 +396,12 @@ worker_call:
     syscall
     jc fatal
     ret
+section .provider
 process_wait: jmp waitpid_body
-process_id:
-    mov eax,0x2000014
-    jmp file_call
 query_sysctl: jmp guest_sysctlbyname
-file_pipe:
+file_pipe: jmp pipe_body
+section .text
+pipe_body:
     mov eax,0x200002a
     syscall
     jc file_call.error
@@ -383,73 +409,45 @@ file_pipe:
     mov [rdi+4],edx
     xor eax,eax
     ret
-file_chdir:
-    mov eax,0x200000c
-    jmp file_call
-file_fcntl:
-    mov eax,0x200005c
-    jmp file_call
+section .provider
 extern guest_getcwd
 getcwd_entry: jmp guest_getcwd
 extern guest_getfsstat
 getfsstat_entry: jmp guest_getfsstat
-file_mkdir:
-    mov eax,0x2000088
-    jmp file_call
-file_rmdir:
-    mov eax,0x2000089
-    jmp file_call
-file_open:
-    mov eax,0x2000005
-    jmp file_call
-file_close:
-    mov eax,0x2000006
-    jmp file_call
-file_seek:
-    mov eax,0x20000c7
-    jmp file_call
-file_write:
-    mov eax,0x2000004
-    jmp file_call
 file_readlink: jmp readlink_body
 file_statfs: jmp guest_statfs
-file_unlink:
-    mov eax,0x200000a
+; Only the entry jump belongs in the export page. BSD argument 4 uses r10.
+%macro bsd_call 2
+    section .provider
+    %1: jmp %%body
+    section .text
+%%body:
+    mov r10,rcx
+    mov eax,0x2000000 + %2
     jmp file_call
-file_chmod:
-    mov eax,0x200000f
-    jmp file_call
-file_fchown:
-    mov eax,0x200007b
-    jmp file_call
-file_times:
-    mov eax,0x200008b           ; SYS_futimes
-    jmp file_call
-path_stat:
-    mov eax,0x2000152           ; SYS_stat64
-    jmp file_call
-file_stat:
-    mov eax,0x2000153           ; SYS_fstat64
-    jmp file_call
-file_getxattr:
-    mov r10,rcx                 ; C size argument -> BSD syscall argument 4
-    mov eax,0x20000ea           ; SYS_getxattr
-    jmp file_call
-file_removexattr:
-    mov eax,0x20000ee           ; SYS_removexattr
-    jmp file_call
-file_map:
-    mov r10,rcx                 ; MAP flags in syscall argument 4
-    mov eax,0x20000c5
-    jmp file_call
-file_unmap:
-    mov eax,0x2000049
-    jmp file_call
+%endmacro
+bsd_call process_id, 20
+bsd_call file_chdir, 12
+bsd_call file_fcntl, 92
+bsd_call file_mkdir, 136
+bsd_call file_rmdir, 137
+bsd_call file_open, 5
+bsd_call file_close, 6
+bsd_call file_seek, 199
+bsd_call file_write, 4
+bsd_call file_read, 3
+bsd_call file_unlink, 10
+bsd_call file_chmod, 15
+bsd_call file_fchown, 123
+bsd_call file_times, 139
+bsd_call path_stat, 338
+bsd_call file_stat, 339
+bsd_call file_getxattr, 234
+bsd_call file_removexattr, 238
+bsd_call file_map, 197
+bsd_call file_unmap, 73
 bundle_path_at:
     mov eax,0x3000104
-    jmp file_call
-file_read:
-    mov eax,0x2000003
 file_call:
     syscall
     jnc .return
@@ -462,6 +460,7 @@ file_call:
 .return:
     ret
 
+section .provider
 getchar: jmp getchar_body
 section .text
 waitpid_body:

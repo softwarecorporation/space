@@ -900,6 +900,10 @@ Within the queue page, offsets `[0x200,0x280)` describe 128 additional
 16-byte units (one length byte at each run start); the full
 payload is `[0x300,0xb00)`. LibSystem owns these ranges and uses its primary
 pool lock for both. No allocation spans pools; exhaustion still sets `ENOMEM`.
+LibSystem reserves `[0xb00,0xc00)` for main's borrowed account, numeric ID
+and service lookup results, and `[0xc00,0xd00)` for the worker's. User and
+group labels are separate because callers can hold both at once. A service
+query may replace the same context's previous service result.
 The queue, worker errno, ObjC/metadata locks, thread slot and catch head keep
 their existing offsets. The normal queue-page teardown clears the entire pool.
 Libobjc may read a heap Block's `isa` or a C class name within the acknowledged
