@@ -236,6 +236,7 @@ static __attribute__((noinline)) void stage_main(const void *app,struct main_nib
             if (!item) appkit_unsupported();
             item->state->tag=o->tag; item->state->separator=!!(o->flags&nib_plan_separator);
             item->state->enabled=!(o->flags&nib_plan_disabled);
+            if (o->tooltip.len) item->state->tooltip=menu_text(bytes,o->tooltip);
             g->objects[i]=item;
         } else if (o->kind==nib_window_template) build_window(app,bytes,g,i);
     }

@@ -27,7 +27,7 @@ if mode=='header':
     assert (len(props),len(actions),len(routes))==(20,22,24)
     for key,vals in [('OUTLETS',props),('ACTIONS',actions),('MENU_ROUTES',routes)]: print('#define '+key+'(X) '+' '.join(vals))
     sys.exit()
-if mode in ('progress','bad-progress'):
+if mode in ('progress','bad-progress','bad-help','duplicate-help'):
     # Sloth MainMenu.nib UID 274 and outlet 577, reparented to the dialog.
     def add(value):
         o.append(value)
@@ -43,6 +43,12 @@ if mode in ('progress','bad-progress'):
     o[7]['NS.objects'].append(outlet)
     for ref in (view,outlet):
         o[325]['NS.objects'].append(ref); o[326]['NS.objects'].append(add(ref.data))
+    help_class=add({'$classname':'NSIBHelpConnector','$classes':['NSIBHelpConnector','NSObject']})
+    help_key=add('ExternalHelp' if mode=='bad-help' else 'NSToolTipHelpKey')
+    for destination,marker in [(20,'Applications'),(20 if mode=='duplicate-help' else 32,'Home')]:
+        link=add({'$class':help_class,'NSDestination':uid(destination),'NSFile':help_key,'NSMarker':add(marker)})
+        o[7]['NS.objects'].append(link)
+        o[325]['NS.objects'].append(link); o[326]['NS.objects'].append(add(link.data))
     if mode=='bad-progress': o[view.data]['NSpiFlags'] ^= 1
     sys.stdout.buffer.write(plistlib.dumps(a,fmt=plistlib.FMT_BINARY))
     sys.exit()

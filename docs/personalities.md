@@ -138,8 +138,14 @@ The SDK reader projects the tree controller's `children` key and the
 `_NSManagedProxy` has no editor identity. The connected guest rejects the
 controller before initialization. Sloth also binds `sortDescriptors` and
 `contentArray` to the controller and `arrangedObjects` to the outline.
-Space does not evaluate those bindings. The first unrecognized descriptor
-is `NSIBHelpConnector` (row 788). Sloth exits 127 before initialization.
+Space does not evaluate those bindings.
+
+AppKit restores menu item `toolTip` strings from `NSIBHelpConnector`
+records before `awakeFromNib`. The SDK guest clears one tooltip and checks
+that the other survives. This covers the shape of nine of Sloth's 26 help
+connectors. The other 17 target controls and remain unsupported. Space does
+not display hover bubbles. The first unrecognized archive descriptor is
+`NSUserDefaultsController` (row 840). Sloth exits 127 before initialization.
 
 The [process client](../fixtures/darwin-self-process/self-process.c) launches
 under an alias. `proc_name` and `proc_pidpath` read the packaged image name

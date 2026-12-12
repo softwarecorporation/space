@@ -426,7 +426,7 @@ int darwin_nib_window(const unsigned char *bytes, unsigned size, const char *out
 
 enum { plan_rows=1536, pk_data=nib_tree+1, pk_array, pk_mut_array, pk_set,
        pk_outlet, pk_action, pk_local, pk_resource, pk_font, pk_button_source, pk_icc, pk_gray, pk_color,
-       pk_dictionary, pk_corner, pk_header_cell, pk_sort, pk_nib, pk_pan, pk_proxy, pk_cell_view, pk_binding,
+       pk_dictionary, pk_corner, pk_header_cell, pk_sort, pk_nib, pk_pan, pk_proxy, pk_help, pk_cell_view, pk_binding,
        pk_submit, pk_cancel, pk_box_title, pk_header_clip, pk_reuse_map,
        pk_string, pk_integer, pk_descriptor, pk_nil, pk_return, pk_bytes };
 
@@ -448,7 +448,8 @@ static const char plan_chains[] =
     "NSNibControlConnector NSNibConnector\nNSLocalizableString NSString\nNSCustomResource\nNSFont\nNSButtonImageSource\n"
     "NSMutableData NSData\nNSColorSpace\nNSColor\nNSMutableDictionary NSDictionary\n_NSCornerView NSView NSResponder\n"
     "NSTableHeaderCell NSTextFieldCell NSActionCell NSCell\nNSSortDescriptor\n"
-    "NSNib\nNSPanGestureRecognizer NSGestureRecognizer\n_NSManagedProxy\nNSTableCellView NSView NSResponder\nNSNibBindingConnector NSNibConnector\n";
+    "NSNib\nNSPanGestureRecognizer NSGestureRecognizer\n_NSManagedProxy\nNSIBHelpConnector\n"
+    "NSTableCellView NSView NSResponder\nNSNibBindingConnector NSNibConnector\n";
 
 /* One dictionary schema per chain. ? = optional field. i/r/b/d/s are raw
  * plist scalars; L is a raw UID list. Remaining codes constrain keyed UIDs. */
@@ -517,6 +518,7 @@ static const char plan_fields[] =
     "1NSGestureRecognizer.allowedTouchTypes SNSGestureRecognizer.action oNSGestureRecognizer.target "
         "1NSPanGestureRecognizer.numberOfTouchesRequired zNSPanGestureRecognizer.buttonMask\n"
     "\n" /* The private managed proxy contains only its class reference. */
+    "oNSDestination SNSFile SNSMarker\n"
     "SNSFrame aNSSubviews 0NSNextResponder iNSvFlags 0NSNibTouchBar SNSReuseIdentifierKey\n"
     "oNSSource oNSDestination SNSLabel iNSNibBindingConnectorVersion SNSKeyPath SNSBinding\n"
     SEARCH_BUTTON "SNSContents\n" SEARCH_BUTTON "aNSAccessibilityOverriddenAttributes\n"
@@ -854,7 +856,7 @@ static int plan_oids(struct plan_reader *p,unsigned data,struct nib_span links,s
         unsigned u=plan_member(r,keys,i),v=plan_member(r,values,i);
         if (u>=r->objects.n || v>=r->objects.n || (listed[u/8]&(1u<<(u%8))) || p->kind[v]!=pk_integer ||
             !plan_int(r,nib_ref(r,r->objects,v),&ids[i]) || ids[i]<=0 ||
-            (!p->slot[u] && p->kind[u]!=pk_outlet && p->kind[u]!=pk_action && p->kind[u]!=pk_binding)) return 0;
+            (!p->slot[u] && p->kind[u]!=pk_outlet && p->kind[u]!=pk_action && p->kind[u]!=pk_binding && p->kind[u]!=pk_help)) return 0;
         listed[u/8]|=1u<<(u%8);
         for (unsigned j=0;j<i;++j) if (ids[j]==ids[i]) return 0;
     }
@@ -1338,7 +1340,16 @@ int darwin_nib_startup_plan(const unsigned char *bytes,unsigned size,struct darw
     for (unsigned i=0;i<links.n;++i) {
         unsigned u=plan_member(&p.r,links,i),c=nib_ref(&p.r,p.r.objects,u);
         struct nib_plan_text label;
-        if (u>=p.r.objects.n || !plan_string_field(&p.r,c,"NSLabel",&label) || !plan_link(&p,&q,u,p.kind[u]==pk_outlet?nib_outlet:nib_action,
+        if (u>=p.r.objects.n) return 0;
+        if (p.kind[u]==pk_help) {
+            unsigned dst=instance_uid(&p.r,c,"NSDestination");
+            if (dst>=p.r.objects.n || p.kind[dst]!=nib_item ||
+                !nib_string(&p.r,instance_ref(&p.r,c,"NSFile"),"NSToolTipHelpKey")) return 0;
+            struct nib_plan_text *tip=&q.objects[p.slot[dst]-1].tooltip;
+            if (tip->len || !plan_string_field(&p.r,c,"NSMarker",tip) || !tip->len) return 0;
+            continue;
+        }
+        if (!plan_string_field(&p.r,c,"NSLabel",&label) || !plan_link(&p,&q,u,p.kind[u]==pk_outlet?nib_outlet:nib_action,
             instance_uid(&p.r,c,"NSSource"),instance_uid(&p.r,c,"NSDestination"),label)) return 0;
     }
     if (!p.r.fuel || !q.delegate) return 0;

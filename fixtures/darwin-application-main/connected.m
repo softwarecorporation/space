@@ -94,6 +94,10 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     puts("connected: awake verified empty popup and Write selection");
 #endif
 #elif defined(PROGRESS)
+    if (![[menu itemAtIndex:0].toolTip isEqualToString:@"Applications"] ||
+        ![[menu itemAtIndex:1].toolTip isEqualToString:@"Home"] || [menu itemAtIndex:2].toolTip) exit(41);
+    [menu itemAtIndex:0].toolTip=nil;
+    if ([menu itemAtIndex:0].toolTip || ![[menu itemAtIndex:1].toolTip isEqualToString:@"Home"]) exit(42);
     NSProgressIndicator *indicator=self.progressIndicator;
     if (!indicator || children.count!=6 || [children objectAtIndex:5]!=indicator ||
         strcmp(class_getName(object_getClass([children objectAtIndex:4])),"NSImageView")) exit(36);
