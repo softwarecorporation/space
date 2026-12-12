@@ -18,8 +18,8 @@ static BOOL boundState(NSButton *button, NSMenuItem *item, NSInteger state) {
     return button.state==state && button.cell.state==state && item.state==state;
 }
 #endif
-#ifdef LOCK_IMAGE
-static BOOL presentLock;
+#if defined(LOCK_IMAGE) || defined(DISCLOSURE)
+static BOOL presentButton;
 #endif
 #ifdef PROVIDER_LINKS
 static const char *mode;
@@ -73,6 +73,17 @@ static unsigned stage;
 - (BOOL)badAction:(id)sender { (void)sender; exit(8); }
 #define CALLBACK(sel) - (void)sel:(id)sender { received=sender; }
 ACTIONS(CALLBACK)
+#ifdef DISCLOSURE
+static unsigned clicks;
+- (void)disclosureChanged:(NSButton *)sender {
+    BOOL expanded=++clicks==1;
+    if (sender!=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:2] ||
+        sender.state!=expanded || sender.cell.state!=expanded ||
+        [[NSUserDefaults standardUserDefaults] objectForKey:@"disclosure"]!=
+            (__bridge id)(expanded ? kCFBooleanTrue : kCFBooleanFalse)) exit(71);
+    received=sender;
+}
+#endif
 #ifdef POPUPS
 #ifndef MENU_OUTLET
 static id popupSender;
@@ -164,7 +175,12 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     if (children.count!=5) exit(14);
 #endif
     NSButton *prefs=[children objectAtIndex:2], *quit=[children objectAtIndex:3];
-    if (prefs.target!=self || [prefs.cell target]!=self || prefs.action!=@selector(openSystemPreferences:) ||
+#ifdef DISCLOSURE
+    if (prefs.action!=@selector(disclosureChanged:) || prefs.title.length || prefs.state!=NSOffState) exit(72);
+#else
+    if (prefs.action!=@selector(openSystemPreferences:)) exit(14);
+#endif
+    if (prefs.target!=self || [prefs.cell target]!=self ||
         quit.target!=NSApp || quit.action!=@selector(terminate:)) exit(14);
     stage=1;
 #ifdef LOCK_IMAGE
@@ -237,8 +253,8 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 - (void)applicationWillFinishLaunching:(NSNotification *)n { if (n.object!=NSApp || stage!=1) exit(15); stage=2; }
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
     if (n.object!=NSApp || stage!=2) exit(16);
-#ifdef LOCK_IMAGE
-    if (presentLock) {
+#if defined(LOCK_IMAGE) || defined(DISCLOSURE)
+    if (presentButton) {
         [NSApp runModalForWindow:self.accessiblityAccessDialogWindow];
         exit(67);
     }
@@ -303,6 +319,10 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     [sub performActionForItemAtIndex:0]; if (received!=[sub itemAtIndex:0]) exit(18);
     NSButton *prefs=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:2];
     [prefs performClick:nil]; if (received!=prefs) exit(19);
+#ifdef DISCLOSURE
+    [prefs performClick:nil];
+    if (clicks!=2) exit(73);
+#endif
 #ifdef LOCK_IMAGE
     if (prefs.state!=NSOnState) exit(68);
     prefs.state=NSOffState; received=nil;
@@ -317,8 +337,11 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 }
 - (void)applicationWillTerminate:(NSNotification *)n {
     if (n.object!=NSApp) exit(21);
-#ifdef LOCK_IMAGE
-    if (presentLock && received!=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:2]) exit(70);
+#if defined(LOCK_IMAGE) || defined(DISCLOSURE)
+    if (presentButton && received!=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:2]) exit(70);
+#endif
+#ifdef DISCLOSURE
+    if (clicks!=2) exit(74);
 #endif
     puts("connected: Quit reached termination");
 }
@@ -330,8 +353,11 @@ static void capture(id target, SEL cmd, NSMenuItem *item) {
 }
 #endif
 int main(int argc,const char **argv) {
-#ifdef LOCK_IMAGE
-    presentLock=argc>1 && !strcmp(argv[1],"lock");
+#if defined(LOCK_IMAGE) || defined(DISCLOSURE)
+    presentButton=argc>1 && !strcmp(argv[1],"modal");
+#endif
+#ifdef DISCLOSURE
+    [[NSUserDefaults standardUserDefaults] setObject:(__bridge id)kCFBooleanFalse forKey:@"disclosure"];
 #endif
 #ifdef PROVIDER_LINKS
     mode=argc>1 ? argv[1] : NULL;

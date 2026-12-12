@@ -189,7 +189,7 @@ static __attribute__((noinline)) void build_window(const void *app,const unsigne
                 struct button_cell *cell=button_cell(c);
                 g->objects[index]=cell;
                 cell->is_switch=!!(p->objects[index].flags&nib_plan_switch);
-                cell->lock_image=model.controls[k].kind==nib_lock_button;
+                cell->appearance=model.controls[k].kind;
                 cell->checked=!!(p->objects[index].flags&nib_plan_checked);
                 if (p->objects[index].key.len) cell->key=menu_text(bytes,p->objects[index].key);
             }

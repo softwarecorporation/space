@@ -8,7 +8,7 @@ python3 "$here/connected-nib.py" "$nib" header > "$out/expected.h"
 clang-19 -std=c11 -Os -Wall -Wextra -Werror -DSPACE_NIB_STARTUP_PLAN -I"$root/services" \
     -fPIC -shared "$root/services/darwin-nib-reader.c" -o "$out/reader.so"
 python3 "$here/../darwin-nib-plan/check-reader.py" "$out/reader.so" "$nib" "$out"
-for client in capture stock lock-client nil-target-client menu-text-client popup-client outlet-client progress-client defaults-client binding-client; do
+for client in capture stock lock-client disclosure-client nil-target-client menu-text-client popup-client outlet-client progress-client defaults-client binding-client; do
     flags=(); frameworks=()
     case $client in
         stock) flags=(-DPROVIDER_LINKS);;
@@ -18,8 +18,9 @@ for client in capture stock lock-client nil-target-client menu-text-client popup
         popup-client) flags=(-DPOPUPS);;
         outlet-client) flags=(-DPOPUPS -DMENU_OUTLET);;
         progress-client) flags=(-DPROGRESS);;
-        defaults-client|binding-client)
+        defaults-client|binding-client|disclosure-client)
             flags=(-DDEFAULTS); frameworks=(-framework CoreFoundation)
+            if [[ $client == disclosure-client ]]; then flags+=(-DDISCLOSURE); fi
             if [[ $client == binding-client ]]; then flags+=(-DBINDING); fi;;
     esac
     clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -Os -Wall -Wextra -Werror -fobjc-arc -fno-stack-protector \
@@ -30,7 +31,7 @@ done
 if grep -aEq 'submenuAction:|orderFrontStandardAboutPanel:' "$out/stock"; then echo 'stock client references provider selector' >&2; exit 1; fi
 if grep -aq 'setMenu:' "$out/outlet-client"; then echo 'outlet client references menu setter' >&2; exit 1; fi
 for mode in connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup scroll tree bad-progress bad-help duplicate-help progress defaults bad-defaults duplicate-defaults \
-            nil-target null-destination integer-destination visible lock bad-lock bad-lock-state bad-picker \
+            nil-target null-destination integer-destination visible disclosure bad-disclosure lock bad-lock bad-lock-state bad-picker \
             menu-text menu-text-surrogate menu-text-overlong menu-text-control menu-text-key-control menu-text-backspace \
             binding duplicate-binding binding-path binding-label binding-target binding-push \
             duplicate-menu-binding separator-binding binding-mask binding-options binding-options-true \
@@ -47,6 +48,7 @@ for mode in connected remapped provider-links bad-action wrong-type missing-clas
         *binding*) client=binding-client; python3 "$here/connected-nib.py" "$nib" "$mode" "$out/Switches.nib" > "$startup";;
         *) client=capture; if [[ $mode == provider-links ]]; then client=stock; fi
            if [[ $mode == *lock* || $mode == bad-picker ]]; then client=lock-client; fi
+           if [[ $mode == *disclosure ]]; then client=disclosure-client; fi
            if [[ $mode == nil-target || $mode == *-destination ]]; then client=nil-target-client; fi
            if [[ $mode == menu-text* ]]; then client=menu-text-client; fi
            if [[ $mode == progress || $mode == bad-progress || $mode == *-help ]]; then client=progress-client; fi
@@ -57,10 +59,10 @@ for mode in connected remapped provider-links bad-action wrong-type missing-clas
     images=("20:$run/LaunchProbe.app" "21:$p/libsystem.bin" "23:$p/foundation.bin" "24:$p/libobjc.bin" "27:$p/appkit.bin" "29:$p/corefoundation.bin")
     python3 "$root/scripts/pack-sci-image.py" "$kernel" "$run/guest.bin" "${images[@]}"
     python3 "$here/check-connected.py" "$run" "$mode"
-    if [[ $mode == lock && -n ${6:-} ]]; then
+    if [[ ( $mode == lock || $mode == disclosure ) && -n ${6:-} ]]; then
         cp "$6" "$app/Resources/Assets.car"
         python3 "$root/scripts/pack-sci-image.py" --bundle-resource Assets.car "$kernel" "$run/modal.bin" "${images[@]}" "38:$p/zlib.bin"
-        python3 "$here/../darwin-dialog/check-modal.py" "$run/modal.bin" "$run/modal" lock
+        python3 "$here/../darwin-dialog/check-modal.py" "$run/modal.bin" "$run/modal" "$mode"
     fi
     if [[ $mode == provider-links ]]; then
         for action in about submenu; do python3 "$here/check-connected.py" "$run" "$action"; done

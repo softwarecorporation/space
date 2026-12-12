@@ -1122,7 +1122,7 @@ static uint32_t field_ink(const struct projected_field *field);
 struct button_cell {
     const void *isa; struct projected_control *owner; const char *selector; const void *key;
     const void *action_name; unsigned long target_uid; const void *target; unsigned subscribed;
-    unsigned char is_switch, checked, lock_image;
+    unsigned char is_switch, checked, appearance;
 };
 struct projected_button {
     struct projected_control control;
@@ -1318,7 +1318,7 @@ static struct projected_window *materialize_window(const void *app, const struct
         const struct nib_control *src = &source->controls[i];
         const void *cls;
         switch (src->kind) {
-        case nib_button: case nib_lock_button: cls=button_class; break;
+        case nib_button: case nib_lock_button: case nib_disclosure_button: cls=button_class; break;
         case nib_text_field: cls=field_class; break;
         case nib_search_field: cls=search_class; break;
         case nib_image_view: cls=image_view_class; break;

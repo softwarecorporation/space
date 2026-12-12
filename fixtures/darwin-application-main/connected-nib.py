@@ -98,7 +98,7 @@ if mode.startswith('menu-text'):
         data=data.replace(pair,pair[:2]+b'\x00X')
     sys.stdout.buffer.write(data)
     sys.exit()
-if binding or mode in ('defaults','bad-defaults','duplicate-defaults'):
+if binding or mode in ('defaults','bad-defaults','duplicate-defaults','disclosure','bad-disclosure'):
     # Sloth MainMenu.nib UID 839, class record 840. Only the outlet is synthetic.
     cls=add({'$classname':'NSUserDefaultsController',
              '$classes':['NSUserDefaultsController','NSController','NSObject']})
@@ -109,6 +109,18 @@ if binding or mode in ('defaults','bad-defaults','duplicate-defaults'):
     for ref in controllers:
         o[318]['NS.objects'].append(ref); o[324]['NS.objects'].append(d['NSRoot'])
     connectors=[outlet]
+    if mode in ('disclosure','bad-disclosure'):
+        o[183]='{{313, 283}, {13, 13}}'
+        o[186]['NS.string']=''
+        del o[185]['NSAlternateImage']
+        o[185].update(NSButtonFlags=-1199030272,NSButtonFlags2=133,NSCellFlags=-2080374784,NSCellFlags2=0)
+        if mode=='bad-disclosure': o[185]['NSButtonFlags2']=129
+        o[302]='disclosureChanged:'
+        cls=add({'$classname':'NSNibBindingConnector',
+                 '$classes':['NSNibBindingConnector','NSNibConnector','NSObject']})
+        connectors.append(add({'$class':cls,'NSNibBindingConnectorVersion':2,'NSBinding':add('value'),
+                               'NSKeyPath':add('values.disclosure'),'NSLabel':add('value: values.disclosure'),
+                               'NSSource':uid(182),'NSDestination':controller}))
     if binding:
         # Sloth MainMenu.nib UID 907. The archived switch starts off.
         switch=o[153]['NS.objects'][10]

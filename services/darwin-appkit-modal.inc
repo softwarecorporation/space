@@ -226,7 +226,7 @@ static void paint_control(struct projected_control *c,int focus,int down,int y0,
     }
     if (c->isa==button_class) {
         const struct button_cell *cell=((struct projected_button *)c)->cell;
-        if (cell && cell->is_switch) {
+        if (cell && cell->is_switch && cell->appearance!=nib_disclosure_button) {
             int y=r.y+(r.h-16)/2;
             if (r.w<16 || r.h<16) appkit_unsupported();
             fill_box((struct area){x,y,16,16},y0,y1,focus ? focused_edge : edge);
@@ -238,14 +238,22 @@ static void paint_control(struct projected_control *c,int focus,int down,int y0,
             }
             x+=22;
         } else {
-            fill_box(r,y0,y1,focus ? focused_edge : edge);
-            int border=focus ? 2 : 1;
-            fill_box((struct area){r.x+border,r.y+border,r.w-2*border,r.h-2*border},y0,y1,down ? pressed_face : face);
-            if (cell && cell->lock_image) {
-                static const unsigned short lock[]={0xf0,0x1f8,0x39c,0x30c,0x30c,0x7fe,0xfff,0xf9f,0xf9f,0xf9f,0xfff,0x7fe};
-                if (r.w<16 || r.h<16) appkit_unsupported();
-                for (int j=0;j<12;++j) for (int i=0;i<12;++i) if (lock[j]&(1<<i))
-                    fill_box((struct area){x+(r.w-12)/2+i,r.y+(r.h-12)/2+j,1,1},y0,y1,ink);
+            int disclosure=cell && cell->appearance==nib_disclosure_button;
+            if (!disclosure) {
+                fill_box(r,y0,y1,focus ? focused_edge : edge);
+                int border=focus ? 2 : 1;
+                fill_box((struct area){r.x+border,r.y+border,r.w-2*border,r.h-2*border},y0,y1,down ? pressed_face : face);
+            }
+            if (disclosure || (cell && cell->appearance==nib_lock_button)) {
+                static const unsigned short icons[][12]={
+                    {0xf0,0x1f8,0x39c,0x30c,0x30c,0x7fe,0xfff,0xf9f,0xf9f,0xf9f,0xfff,0x7fe},
+                    {0,8,24,56,120,248,504,248,120,56,24,8},
+                    {0,0,0,0xffe,0x7fc,0x3f8,0x1f0,0xe0,0x40}
+                };
+                const unsigned short *icon=icons[disclosure ? 1+!!cell_state(cell) : 0];
+                if (r.w<12 || r.h<12) appkit_unsupported();
+                for (int j=0;j<12;++j) for (int i=0;i<12;++i) if (icon[j]&(1<<i))
+                    fill_box((struct area){x+(r.w-12)/2+i,r.y+(r.h-12)/2+j,1,1},y0,y1,disclosure && focus && !down ? focused_edge : ink);
                 return;
             }
             x+=hi(1,(r.w-width)/2);

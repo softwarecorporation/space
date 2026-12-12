@@ -85,7 +85,7 @@ def run(image, out, mode, car=None, scale=1):
             if scale==1.5:
                 cmd('fb scale 3')
                 wait(lambda: b'text scale 3' in logfile.read_bytes()[mark:] and logfile.read_bytes().endswith(b'space> '),'150% output')
-            arg={'release':'Spectacle','sdk':'sdk','panel':'panel choose','lock':'launch lock'}.get(mode,'dialog modal')
+            arg={'release':'Spectacle','sdk':'sdk','panel':'panel choose','lock':'launch modal','disclosure':'launch modal'}.get(mode,'dialog modal')
             if not release:
                 for grant in ('','--surface '):
                     cmd('darwinrun '+grant+arg); status(127)
@@ -103,6 +103,33 @@ def run(image, out, mode, car=None, scale=1):
                 return img if pixel(img,0,0)==paper else None
             img=wait(opened,'committed modal')
             paper,ink=bytes.fromhex('f4f1eb'),bytes.fromhex('252b31')
+            if mode=='disclosure':
+                focus=bytes.fromhex('2466a1')
+                def triangle(frame,color,expanded):
+                    return (pixel(frame,316,65),pixel(frame,324,67))==((paper,color) if expanded else (color,paper))
+                assert triangle(img,ink,False)
+                hmp('sendkey tab')
+                wait(lambda: triangle(shot('focused'),focus,False),'focused disclosure')
+                hmp('sendkey spc')
+                wait(lambda: triangle(shot('expanded'),focus,True),'expanded disclosure')
+                move(101+319-960,128+70-540)
+                hmp('mouse_button 1')
+                wait(lambda: triangle(shot('pressed'),ink,True),'pressed disclosure')
+                hmp('mouse_button 0')
+                wait(lambda: triangle(shot('collapsed'),focus,False),'collapsed disclosure')
+                hmp('sendkey tab')
+                wait(lambda: pixel(shot('quit'),425,77)==focus,'Quit focus')
+                hmp('sendkey ret')
+                assert b'connected: Quit reached termination' in status(0)
+                assert pixel(shot('closed'),0,0)==bytes.fromhex('0b0909')
+                cmd('darwinrun --modal '+arg)
+                assert triangle(wait(lambda: opened('relaunch'),'disclosure relaunch'),ink,False)
+                hmp('sendkey tab'); hmp('sendkey spc')
+                wait(lambda: triangle(shot('expanded'),focus,True),'relaunch expansion')
+                hmp('sendkey spc'); hmp('sendkey tab'); hmp('sendkey ret')
+                assert b'connected: Quit reached termination' in status(0)
+                print('disclosure: focused keyboard and pointer toggles, defaults, Quit and relaunch passed.')
+                return
             if mode=='lock':
                 edge,focus,face=map(bytes.fromhex,('858d94','2466a1','fbfbfa'))
                 assert pixel(img,309,83)==edge and pixel(img,319,87)==ink

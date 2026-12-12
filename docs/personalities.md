@@ -90,8 +90,16 @@ The reader distinguishes `NSVisibleWindows` from string-only drag types.
 It records startup visibility on owned window templates and rejects duplicate
 or non-window members. Sloth requests window 6. The modal projector refuses
 startup-visible windows before guest initialization because it cannot yet
-present a nonmodal window. The host reader now reaches disclosure cell 255
-in the original archive. Sloth still exits 127 in QEMU.
+present a nonmodal window. The original archive now passes object validation
+and stops at window delegate connector 292. Sloth still exits 127 in QEMU.
+
+Sloth's [disclosure button](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/resources/MainMenu.xib#L925-L936)
+uses a 13×13 triangle and a Boolean `values.disclosure` binding. In QEMU the
+connected SDK guest seeds false over the archived on state. Space expands
+the focused triangle on Spacebar and collapses it on pointer release. The
+guest checks the sender, button, cell and updated preference inside both
+callbacks, then quits and relaunches. The app owns outline expansion. The
+test exercises the control without claiming to render Sloth's process tree.
 
 Sloth's [lock button](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/resources/MainMenu.xib#L713-L723)
 is momentary. The connected SDK guest restores its initial on state, draws
@@ -204,7 +212,7 @@ Sloth's two search options (connectors 859 and 869) use a one-entry
 checks that changing the Case Sensitive preference updates the checkmark
 state without overriding manual enablement. True, integer zero, other keys
 and extra values fail before initialization. This profile does not cover
-popup selection, disclosure controls or arbitrary binding options.
+popup selection or arbitrary binding options.
 
 The reader recognizes all 49 class descriptors in Sloth's 1,299-row archive
 and now accepts its five UTF-16BE menu item titles and shared Backspace
