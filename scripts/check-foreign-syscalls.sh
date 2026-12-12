@@ -1895,7 +1895,7 @@ grep -E '^(NSOpenPanel|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s
   'NSOpenPanel configuration and ownership: PASS' 'darwin: process exit 0' \
   'NSOpenPanel: trying runModal without a loan' 'darwin: process exit 127' \
   'NSOpenPanel configuration and ownership: PASS' 'darwin: process exit 0')
-echo 'PASS: NSOpenPanel owns its configuration and refuses unsupported modal selection'
+echo 'PASS: NSOpenPanel owns its configuration and refuses unconfigured selection'
 
 panel_bundle="$BUILD_DIR/Panel.app"
 mkdir -p "$panel_bundle/Contents/"{MacOS,Resources}
@@ -1907,6 +1907,7 @@ run_linked panel-applications "$panel_bundle" 'darwinrun panel applications\n' \
 grep -E '^(NSOpenPanel|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'NSOpenPanel: local Applications URL and bundle filter' \
   'NSOpenPanel configuration and ownership: PASS' 'darwin: process exit 0')
+python3 "$SPACE_DIR/fixtures/darwin-dialog/check-modal.py" "$BUILD_DIR/linked.bin" "$BUILD_DIR/panel-live" panel
 
 run_linked pasteboard "$SPACE_DIR/fixtures/darwin-pasteboard/pasteboard.macho" \
   'darwinrun pasteboard\ndarwinrun pasteboard\n' \

@@ -12,7 +12,8 @@ static int defaults(NSOpenPanel *panel) {
 }
 
 int main(int argc, char **argv) {
-    if (argc > 2 || (argc == 2 && strcmp(argv[1], "modal") && strcmp(argv[1], "applications"))) return 64;
+    if (argc > 2 || (argc == 2 && strcmp(argv[1], "modal") && strcmp(argv[1], "applications") &&
+                     strcmp(argv[1], "choose"))) return 64;
     @autoreleasepool {
         Class cls = NSOpenPanel.class;
         if (!cls || cls != objc_getClass("NSOpenPanel") || object_getClass(cls) != (Class)openMeta ||
@@ -66,6 +67,18 @@ int main(int argc, char **argv) {
                 ![panel.allowedFileTypes[0] isEqualToString:@"com.apple.application-bundle"] ||
                 !defaults(other)) return 12;
             puts("NSOpenPanel: local Applications URL and bundle filter");
+            if (!strcmp(argv[1], "choose")) {
+                NSInteger response;
+                @autoreleasepool { response = [panel runModal]; }
+                if (other.URLs.count) return 13;
+                if (response == NSModalResponseOK) {
+                    if (panel.URLs.count != 1 || !panel.URLs[0].isFileURL ||
+                        ![panel.URLs[0].path isEqualToString:@"/Applications/Panel.app"]) return 14;
+                    puts("NSOpenPanel: selected /Applications/Panel.app");
+                } else if (response == NSModalResponseCancel && !panel.URLs.count) {
+                    puts("NSOpenPanel: cancelled without selection");
+                } else return 15;
+            }
         }
     }
     return puts("NSOpenPanel configuration and ownership: PASS") < 0;

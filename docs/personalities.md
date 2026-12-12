@@ -146,9 +146,14 @@ The [panel client](../fixtures/darwin-open-panel/client.m) checks the
 selection options. The bundled client follows Sloth's setup: it sets the
 application-bundle filter, obtains the local Applications URL by indexing
 the file manager's result and gives it to the panel. Both values survive
-an autorelease pool drain. These values grant no access to files. `runModal`
-exits 127 even with a window loan: a file chooser still needs a selection
-service. The QEMU gate checks refusal without a loan and clean relaunch.
+an autorelease pool drain. These values grant no access to files. With a
+modal loan, `runModal` offers the image's single main `.app` only when its
+directory exists in the guest filesystem. Tab and Return select that bundle;
+the returned `URLs[0].path` survives a pool drain. Cancel returns zero and
+no URL. The QEMU gate checks both missing and display-only loans (exit 127),
+keyboard selection, cleared scanout, fresh focus on relaunch and pointer
+cancellation. This does not enumerate host applications, select multiple
+files, launch the chosen application or implement Sloth's startup window.
 
 Sloth creates mutable strings at `0x100008304` and `0x100009061`. The
 [SDK client](../fixtures/darwin-mutable-string/client.m) builds a permission

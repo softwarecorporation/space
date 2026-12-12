@@ -12,13 +12,9 @@ static void *foundation_export(const char *name, size_t n)
     return symbol;
 }
 
-struct projected_window *window_init_rect(struct projected_window *w, const char *cmd, struct view_rect r,
-                                          unsigned long style, unsigned long backing, signed char defer)
+static struct projected_window *window_content_init(struct projected_window *w,struct view_rect r)
 {
-    (void)cmd;
-    if (w->isa != win_class || w->content || style || backing != 2 || defer ||
-        !__builtin_isfinite(r.x) || !__builtin_isfinite(r.y) || !(r.w>0 && r.w<=32767 && r.h>0 && r.h<=32767))
-        appkit_unsupported();
+    if (w->content) appkit_unsupported();
     w->content = new_instance(content_class);
     w->frame = r;
     w->content->frame = (struct view_rect){0,0,r.w,r.h};
@@ -27,6 +23,16 @@ struct projected_window *window_init_rect(struct projected_window *w, const char
                                        "arrayWithObjects:count:",NULL,0UL);
     if (!w->content->subviews) appkit_unsupported();
     return w;
+}
+
+struct projected_window *window_init_rect(struct projected_window *w, const char *cmd, struct view_rect r,
+                                          unsigned long style, unsigned long backing, signed char defer)
+{
+    (void)cmd;
+    if (w->isa != win_class || style || backing != 2 || defer ||
+        !__builtin_isfinite(r.x) || !__builtin_isfinite(r.y) || !(r.w>0 && r.w<=32767 && r.h>0 && r.h<=32767))
+        appkit_unsupported();
+    return window_content_init(w,r);
 }
 
 void content_add(struct projected_content *v, const char *cmd, struct projected_control *c)
@@ -347,11 +353,10 @@ static struct projected_control *next_button(const struct modal *m)
     return first;
 }
 
-long run_modal(const void *app,const char *cmd,struct projected_window *w)
+static long modal_loop(const void *app,struct projected_window *w,struct projected_control *choice)
 {
-    (void)cmd;
     struct darwin_launch_slot *slot=modal_slot(app);
-    if (!w || w->isa!=win_class || !w->content || slot->value || w->content->frame.x || w->content->frame.y ||
+    if (!w->content || slot->value || w->content->frame.x || w->content->frame.y ||
         w->content->frame.w!=mw || w->content->frame.h!=mh || w->frame.w!=mw || w->frame.h!=mh ||
         appkit_send(w->title,"lengthOfBytesUsingEncoding:",4UL)) appkit_unsupported();
     long gen=modal_call(SPACE_MODAL_QUERY,0);
@@ -382,9 +387,17 @@ long run_modal(const void *app,const char *cmd,struct projected_window *w)
             if ((unsigned)v=='\t') m.focus=next_button(&m);
             if ((unsigned)v==' ' || (unsigned)v=='\r' || (unsigned)v=='\n') activate=m.focus;
         } else appkit_unsupported();
-        if (activate) appkit_send(activate,"performClick:",app);
+        if (activate && choice) stop_modal(app,NULL,activate==choice);
+        else if (activate) appkit_send(activate,"performClick:",app);
         if (!m.stopped && (before!=(m.pressed==m.hit ? m.pressed : NULL) || m.focus!=old_focus || activate)) present(&m,gen);
     }
     modal_send(gen,4,0); graphics_detach(&m); slot->value=NULL; appkit_send(w,"release");
     return m.code;
+}
+
+long run_modal(const void *app,const char *cmd,struct projected_window *w)
+{
+    (void)cmd;
+    if (!w || w->isa!=win_class) appkit_unsupported();
+    return modal_loop(app,w,NULL);
 }

@@ -347,19 +347,24 @@ const void *app_ownership(const void *self, const char *cmd)
     return send_super(super, cmd);
 }
 
-static struct text_span map_main_archive(void)
+static unsigned main_bundle_length(char path[1024])
 {
     int (*exe_path)(char *, uint32_t *) = LIBC(_NSGetExecutablePath);
-    char path[1024], nib[256];
-    uint32_t cap = sizeof path;
+    uint32_t cap = 1024;
     if (!exe_path || exe_path(path, &cap) || *path != '/') appkit_unsupported();
     unsigned slash = 0, i = 0;
-    for (; i < sizeof path && path[i]; ++i) if (path[i] == '/') slash = i;
-    if (i == sizeof path || i == slash + 1) appkit_unsupported();
+    for (; i < 1024 && path[i]; ++i) if (path[i] == '/') slash = i;
+    if (i == 1024 || i == slash + 1) appkit_unsupported();
     static const char suffix[] = "/Contents/MacOS";
     if (slash < sizeof suffix - 1 || !text_equal((struct text_span){(unsigned char *)path + slash -
         (sizeof suffix - 1), sizeof suffix - 1}, suffix)) appkit_unsupported();
-    unsigned contents = slash - 5; /* Keep /Contents/ and replace MacOS and its executable. */
+    return slash - (sizeof suffix - 1);
+}
+
+static struct text_span map_main_archive(void)
+{
+    char path[1024], nib[256];
+    unsigned contents = main_bundle_length(path) + sizeof "/Contents/" - 1;
     path_add(path, contents, "Info.plist");
     struct text_span manifest = launch_map(path, 24576);
     main_nib_name(manifest, nib);

@@ -81,7 +81,7 @@ def run(image, out, mode, car=None, scale=1):
             if scale==1.5:
                 cmd('fb scale 3')
                 wait(lambda: b'text scale 3' in logfile.read_bytes()[mark:] and logfile.read_bytes().endswith(b'space> '),'150% output')
-            arg='Spectacle' if release else 'sdk' if mode=='sdk' else 'dialog modal'
+            arg={'release':'Spectacle','sdk':'sdk','panel':'panel choose'}.get(mode,'dialog modal')
             if not release:
                 for grant in ('','--surface '):
                     cmd('darwinrun '+grant+arg); status(127)
@@ -99,6 +99,25 @@ def run(image, out, mode, car=None, scale=1):
                 return img if pixel(img,0,0)==paper else None
             img=wait(opened,'committed modal')
             paper,ink=bytes.fromhex('f4f1eb'),bytes.fromhex('252b31')
+            if mode=='panel':
+                edge,focus=bytes.fromhex('858d94'),bytes.fromhex('2466a1')
+                assert pixel(img,36,148)==edge
+                hmp('sendkey ret'); hmp('sendkey tab')
+                wait(lambda: pixel(shot('focused'),36,148)==focus,'application focus')
+                hmp('sendkey ret')
+                assert b'NSOpenPanel: selected /Applications/Panel.app\n' in status(0)
+                assert pixel(shot('closed'),0,0)==bytes.fromhex('0b0909')
+                cmd('darwinrun --modal '+arg)
+                assert pixel(wait(opened,'panel relaunch'),36,148)==edge
+                for dx,dy in [(-90,-45),(-90,-64)]:
+                    hmp(f'mouse_move {dx} {dy}'); time.sleep(.08)
+                hmp('mouse_button 1')
+                wait(lambda: pixel(shot('pressed'),620,300)==bytes.fromhex('d3e3ef'),'pressed Cancel')
+                hmp('mouse_button 0')
+                assert b'NSOpenPanel: cancelled without selection\n' in status(0)
+                assert pixel(shot('closed'),0,0)==bytes.fromhex('0b0909')
+                print('panel: loan denial, focused selection, relaunch and pointer cancel passed.')
+                return
             raw=None
             if car:
                 # Independent release oracle: locate the gzip member by the known

@@ -6,9 +6,10 @@ appkit_class panel, win_class, win_meta, 64, 0, 0, 64
 section .rodata
 appkit_class save_panel, panel_class, panel_meta, 80, save_panel_methods, save_panel_factories, 64
 section .rodata
-appkit_class open_panel, save_panel_class, save_panel_meta, 88, open_panel_methods, open_panel_factories, 80
+appkit_class open_panel, save_panel_class, save_panel_meta, 96, open_panel_methods, open_panel_factories, 80
 section .rodata
 extern panel_create, save_panel_dealloc, open_panel_init
+extern open_panel_run, open_panel_urls, open_panel_dealloc
 extern panel_types, panel_set_types, panel_directory, panel_set_directory
 extern panel_files, panel_set_files, panel_directories, panel_set_directories, panel_multiple, panel_set_multiple
 align 8, db 0
@@ -36,6 +37,9 @@ save_panel_methods: dd 24,(.end-$-8)/24
 align 8, db 0
 open_panel_methods: dd 24,(.end-$-8)/24
     dq init_sel, object_types, open_panel_init
+    dq save_panel_methods.modal, integer_type, open_panel_run
+    dq .urls, object_types, open_panel_urls
+    dq dealloc_menu_sel, void_type, open_panel_dealloc
     dq .files, bool_type, panel_files
     dq .set_files, set_enabled_type, panel_set_files
     dq .directories, bool_type, panel_directories
@@ -43,6 +47,7 @@ open_panel_methods: dd 24,(.end-$-8)/24
     dq .multiple, bool_type, panel_multiple
     dq .set_multiple, set_enabled_type, panel_set_multiple
 .end:
+.urls: db 'URLs',0
 .files: db 'canChooseFiles',0
 .set_files: db 'setCanChooseFiles:',0
 .directories: db 'canChooseDirectories',0
