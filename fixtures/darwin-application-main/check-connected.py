@@ -26,7 +26,7 @@ if mode=='denied-menu': result.insert(0,'connected: denied direct ivar access')
 binding=mode in ('binding','binding-options')
 volume=mode in ('volume-popup','popup-delegate')
 tree=mode in ('tree-binding','outline-binding')
-if mode in ('connected','direct-menu','remapped','provider-links','nil-target','lock','disclosure','window-delegate','initial-first-responder','menu-text','popups','popup-binding','popup-outlet','progress','defaults','scroll','column','scroll-menu','scroll-outlets') or binding or present or volume or tree:
+if mode in ('connected','direct-menu','remapped','provider-links','nil-target','workspace-commands','lock','disclosure','window-delegate','initial-first-responder','menu-text','popups','popup-binding','popup-outlet','progress','defaults','scroll','column','scroll-menu','scroll-outlets') or binding or present or volume or tree:
     result=['connected: init','connected: window setter']
     if mode=='direct-menu': result+=['connected: awake verified direct NSMenu ivar and inherited access']
     if mode in ('scroll','column','scroll-menu','scroll-outlets','outline-binding'): result+=['connected: awake verified scroll frames, five ordered children, outline and header links']
@@ -62,6 +62,9 @@ if mode in ('connected','direct-menu','remapped','provider-links','nil-target','
     elif mode=='popup-delegate': result+=['connected: awake verified 25 outlets and 27 actions']
     elif mode=='scroll-menu': result+=['connected: awake verified 26 outlets and 27 actions']
     elif mode=='scroll-outlets': result+=['connected: awake verified 28 outlets and 27 actions']
+    elif mode=='workspace-commands':
+        result+=['connected: awake verified Hide Others and Show All disabled and disconnected',
+                 'connected: Hide Others and Show All ignored, Preferences delivered']
     elif mode=='nil-target':
         result+=['connected: awake verified 24 outlets and 28 actions',
                  'connected: nil-target arrangeInFront: returned NO and menu delivered nothing',

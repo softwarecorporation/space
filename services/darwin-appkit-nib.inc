@@ -182,6 +182,14 @@ static void preflight_main(const unsigned char *bytes,unsigned size,struct main_
         } else {
             if (src!=item_class && l->destination!=p->owner && l->destination!=p->delegate) appkit_unsupported();
             const char *name=launch_text(bytes,l->label,key);
+            /* A window loan covers this activation only. Keep the standard
+             * workspace commands visible but disconnected, never retargeted. */
+            if (l->kind==nib_action && src==item_class && dst==app_class && l->destination==p->owner &&
+                (same_type(name,"hideOtherApplications:") || same_type(name,"unhideAllApplications:"))) {
+                if (p->objects[nib_index(g,l->source)].menu_defaults_key.len) appkit_unsupported();
+                g->selectors[i]=NULL;
+                continue;
+            }
             SEL sel=dst ? launch_selector(name,dst) : responder_selector(name);
             if (!sel || (dst && !launch_method(dst,sel,1))) appkit_unsupported();
             g->selectors[i]=sel;
@@ -456,6 +464,13 @@ static const void *connect_main_nib(const void *app)
         const struct nib_plan_link *l=&p->links[i];
         if (l->kind==nib_outlet) continue;
         void *src=nib_instance(&g,l->source), *dst=l->destination ? nib_instance(&g,l->destination) : NULL;
+        if (!g.selectors[i]) {
+            struct item_state *state=item_storage(src);
+            state->enabled=0;
+            state->target=NULL;
+            state->action=NULL;
+            continue;
+        }
         if (l->kind==nib_inline_action && g.classes[nib_index(&g,l->destination)]==menu_class) item_set_submenu(src,NULL,dst);
         appkit_send(src,"setTarget:",dst);
         appkit_send(src,"setAction:",g.selectors[i]);

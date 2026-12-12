@@ -83,6 +83,20 @@ if mode in ('lock','bad-lock','bad-lock-state','bad-picker'):
     if mode=='bad-lock-state': o[185]['NSCellFlags'] ^= 64
     plistlib.dump(a,sys.stdout.buffer,fmt=plistlib.FMT_BINARY)
     sys.exit()
+if mode in ('workspace-commands','wrong-workspace-commands'):
+    items=o[o[14]['NSMenuItems'].data]['NS.objects']
+    for index,title,selector in ((2,'Hide Others','hideOtherApplications:'),(4,'Show All','unhideAllApplications:')):
+        entry=o[items[index].data]
+        assert entry['NSIsSeparator'] and entry['NSIsDisabled']
+        del entry['NSIsSeparator'],entry['NSIsDisabled']
+        entry['NSTitle']=add(title)
+        destination=9 if mode=='wrong-workspace-commands' and index==2 else 2
+        ref=add({'$class':o[301]['$class'],'NSSource':items[index],
+                 'NSDestination':uid(destination),'NSLabel':add(selector)})
+        o[7]['NS.objects'].append(ref)
+        o[325]['NS.objects'].append(ref); o[326]['NS.objects'].append(add(ref.data))
+    plistlib.dump(a,sys.stdout.buffer,fmt=plistlib.FMT_BINARY)
+    sys.exit()
 if mode in ('nil-target','app-destination','null-destination','integer-destination'):
     items=o[o[14]['NSMenuItems'].data]['NS.objects']
     item=items[5]

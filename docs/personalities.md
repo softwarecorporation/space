@@ -261,11 +261,13 @@ Outline 186 accepts controller 288 as both `dataSource` and `delegate`.
 Each connection checks its own protocol and uses an independent weak slot.
 Replacing one and releasing its target clears only that slot in the SDK
 guest. Bound rows still come from the tree, not data-source callbacks.
-Sloth passes all 45 outlets, 20 inline actions and the first nine control
-actions, including `hide:` and `terminate:`. Preflight stops at connector
-677: item 326 targets `NSApplication` with `hideOtherApplications:`. The
-guest's own window loan grants no authority over other applications.
-No Sloth initializer or outlet write has run.
+Sloth passes preflight for all 130 links. The window loan grants no
+authority over other applications, so AppKit leaves Hide Others and Show
+All disabled with neither a target nor an action. This applies only to
+menu commands addressed to the application owner. The SDK guest checks
+both commands, normal Preferences delivery and refusal of a misdirected
+connector. In QEMU Sloth enters its own volume setup code. Its 128-record
+`statfs` buffer exceeds the 64 KiB main stack before `getfsstat` can run.
 
 Sloth's 15 menu control connectors without `NSDestination` request responder
 dispatch. The reader preserves a nil target for these menu actions. Explicit

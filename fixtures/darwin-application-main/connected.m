@@ -664,6 +664,13 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     puts("connected: awake verified 25 outlets and 27 actions");
 #elif defined(NIL_TARGET)
     puts("connected: awake verified 24 outlets and 28 actions");
+#elif defined(WORKSPACE_COMMANDS)
+    for (NSInteger i=2;i<=4;i+=2) {
+        NSMenuItem *item=[menu itemAtIndex:i];
+        if (![item.title isEqualToString:(i==2 ? @"Hide Others" : @"Show All")] ||
+            item.isSeparatorItem || item.enabled || item.action || item.target) exit(161);
+    }
+    puts("connected: awake verified Hide Others and Show All disabled and disconnected");
 #else
     puts("connected: awake verified 24 outlets and 27 actions");
 #endif
@@ -729,6 +736,15 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #endif
     for (NSInteger i=0;i<m.numberOfItems-1;++i) {
         NSMenuItem *item=[m itemAtIndex:i];
+#ifdef WORKSPACE_COMMANDS
+        if (i==2 || i==4) {
+            received=nil;
+            [m performActionForItemAtIndex:i];
+            if (received || item.enabled || item.action || item.target || NSApp.delegate!=self) exit(162);
+            continue;
+        }
+        if (i==5 && (!item.enabled || !item.action || item.target!=self)) exit(163);
+#endif
 #ifdef NIL_TARGET
         if (i==2) {
             received=nil;
@@ -755,6 +771,9 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #endif
         received=nil; [m performActionForItemAtIndex:i]; if (received!=item) exit(17);
     }
+#ifdef WORKSPACE_COMMANDS
+    puts("connected: Hide Others and Show All ignored, Preferences delivered");
+#endif
 #ifdef NIL_TARGET
     NSMenuItem *preferences=[m itemAtIndex:5];
     received=nil;

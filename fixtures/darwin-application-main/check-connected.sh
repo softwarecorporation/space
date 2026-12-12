@@ -9,6 +9,7 @@ clang-19 -std=c11 -Os -Wall -Wextra -Werror -DSPACE_NIB_STARTUP_PLAN -I"$root/se
     -fPIC -shared "$root/services/darwin-nib-reader.c" -o "$out/reader.so"
 python3 "$here/../darwin-nib-plan/check-reader.py" "$out/reader.so" "$nib" "$out"
 for client in capture stock direct-menu-client denied-menu-client wrong-menu-client \
+              workspace-commands-client \
               scroll-outlets-client missing-outline-delegate-client missing-outline-data-source-client \
               lock-client disclosure-client window-client responder-client bad-search-client nil-target-client menu-text-client popup-client volume-client popup-delegate-client popup-binding-client outlet-client progress-client defaults-client binding-client scroll-client column-client scroll-menu-client tree-client bound-tree-client bad-tree-client; do
     flags=(); frameworks=()
@@ -32,6 +33,7 @@ for client in capture stock direct-menu-client denied-menu-client wrong-menu-cli
         bound-tree-client) flags=(-DTREE_BINDING -DSCROLL -fblocks);;
         bad-tree-client) flags=(-DTREE_BINDING -DBAD_TREE_ABI -fblocks);;
         nil-target-client) flags=(-DNIL_TARGET);;
+        workspace-commands-client) flags=(-DWORKSPACE_COMMANDS);;
         menu-text-client) flags=(-DMENU_TEXT);;
         popup-client) flags=(-DPOPUPS);;
         volume-client) flags=(-DPOPUPS -DVOLUME_POPUP);;
@@ -53,6 +55,9 @@ methods=$(llvm-objdump-19 --macho --section=__TEXT,__objc_methname "$out/nil-tar
 if [[ $methods != *showPreferencesWindow:* || $methods == *arrangeInFront:* ]]; then
     echo 'expected compiled Preferences but archive-only arrangeInFront: in nil-target client' >&2; exit 1
 fi
+if grep -aEq 'hideOtherApplications:|unhideAllApplications:' "$out/workspace-commands-client"; then
+    echo 'expected archive-only workspace selectors' >&2; exit 1
+fi
 if grep -aEq 'submenuAction:|orderFrontStandardAboutPanel:' "$out/stock"; then echo 'stock client references provider selector' >&2; exit 1; fi
 if grep -aq 'setMenu:' "$out/outlet-client"; then echo 'outlet client references menu setter' >&2; exit 1; fi
 if grep -aq 'setStatusItemMenu:' "$out"/{direct,denied,wrong}-menu-client; then echo 'direct ivar client references status menu setter' >&2; exit 1; fi
@@ -67,6 +72,7 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
             volume-popup popup-delegate tree-binding outline-binding bad-abi-tree-binding \
             popup-binding popup-binding-view popup-binding-label duplicate-popup-binding \
             bad-progress bad-help duplicate-help duplicate-button-help cell-button-help progress defaults bad-defaults duplicate-defaults \
+            workspace-commands wrong-workspace-commands \
             nil-target app-destination null-destination integer-destination visible disclosure bad-disclosure cell-disclosure setter-disclosure \
             lock bad-lock bad-lock-state bad-picker \
             menu-text menu-text-surrogate menu-text-overlong menu-text-control menu-text-key-control menu-text-backspace \
@@ -105,6 +111,7 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
            if [[ $mode == *disclosure ]]; then client=disclosure-client; fi
            if [[ $mode == *window-delegate ]]; then client=window-client; fi
            if [[ $mode == nil-target || $mode == *-destination ]]; then client=nil-target-client; fi
+           if [[ $mode == *workspace-commands ]]; then client=workspace-commands-client; fi
            if [[ $mode == menu-text* ]]; then client=menu-text-client; fi
            if [[ $mode == progress || $mode == bad-progress || $mode == *-help ]]; then client=progress-client; fi
            if [[ $mode == *defaults ]]; then client=defaults-client; fi
