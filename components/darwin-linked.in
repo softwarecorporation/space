@@ -102,7 +102,8 @@ var darwin-library-va: [Int] = [
   0x50000000, 0x50001000, 0x50002000, 0x50003000, 0x50004000, 0x50005000,
   0x50006000, 0x500d0000, 0x50008000, 0x50009000, 0x5000a000, 0x5000b000,
   0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000, 0x500be000, 0x500bf000, 0x500c0000, 0x50100000, 0x50123000]
-var darwin-library-pages: [Int] = [16,1,17,16,16,0,1,16,0,2,0,1,64,1,1,16,64,16,16,1,1,16,32,64]
+// AppKit's separate header leaves 16 body pages before XML at 0x50100000.
+var darwin-library-pages: [Int] = [16,1,17,16,17,0,1,16,0,2,0,1,64,1,1,16,64,16,16,1,1,16,32,64]
 
 fn darwin-provider-body-va(idx: Int) -> Int {
   // Keep the adjacent Foundation, libobjc, AppKit and private instance pages intact.

@@ -304,9 +304,10 @@ add no writable pages. Without `FXW1`, an `XFD2` image remains single-context.
 
 AppKit (27) keeps its export table and exported classes at `0x50004000`.
 `AKT2` or `AKT3` at header offset 4060 selects a split image: the u32 at 4056 must equal
-the complete 2–16 page record length. Without the marker, only the historical
-single page is valid. The body maps RX at `0x500f0000`, leaving the adjoining
-instance page RW/NX. Libobjc feature bit 5 (`32`) permits reads of method
+the complete 2–17 page record length. Without the marker, only the historical
+single page is valid. The body maps RX at `0x500f0000` and ends at or before
+the XML base `0x50100000` (exclusive). The separate instance page remains
+RW/NX. Libobjc feature bit 5 (`32`) permits reads of method
 metadata and IMPs inside the mapped AppKit body. The two u32s at launch-page
 offsets 4056 and 4060 give its start and exclusive end, zero if absent.
 An optional `CAR1` at AppKit header offset 4052 requests packaged libz (38)

@@ -1,5 +1,5 @@
 /* Share the provider lookup and launch-slot walks across callers: the AppKit
- * image (including its optional catalog decoder) has a 64 KiB ceiling. */
+ * body (including its optional catalog decoder) has a 64 KiB ceiling. */
 #pragma clang attribute push(__attribute__((minsize)), apply_to=function)
 #pragma clang attribute push(__attribute__((noinline)), apply_to=function)
 #include "darwin-libsystem-lookup.h"

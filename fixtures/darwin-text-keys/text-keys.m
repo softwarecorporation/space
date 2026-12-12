@@ -1,4 +1,5 @@
 #import <AppKit/NSAttributedString.h>
+#import <AppKit/NSImage.h>
 #import <AppKit/NSPasteboard.h>
 #import <Foundation/NSDictionary.h>
 #import <objc/runtime.h>
@@ -6,13 +7,17 @@
 #include <string.h>
 
 int main(void) {
-    NSString *volatile *slots[] = {
+    NSString *const volatile *slots[] = {
         &NSFontAttributeName, &NSForegroundColorAttributeName,
         &NSParagraphStyleAttributeName, &NSShadowAttributeName,
-        &NSFilenamesPboardType, &NSStringPboardType
+        &NSFilenamesPboardType, &NSStringPboardType,
+        &NSImageNameActionTemplate, &NSImageNameCaution, &NSImageNameFolder,
+        &NSImageNameNetwork, &NSImageNamePreferencesGeneral, &NSImageNameSmartBadgeTemplate
     };
     const char *bytes[] = {"NSFont", "NSColor", "NSParagraphStyle", "NSShadow",
-                           "NSFilenamesPboardType", "NSStringPboardType"};
+                           "NSFilenamesPboardType", "NSStringPboardType",
+                           "NSActionTemplate", "NSCaution", "NSFolder", "NSNetwork",
+                           "NSPreferencesGeneral", "NSSmartBadgeTemplate"};
     enum { count = sizeof slots / sizeof slots[0] };
     NSString *keys[count];
     // No Foundation import ordinal: the keys must bind only if their backing

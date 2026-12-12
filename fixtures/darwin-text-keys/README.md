@@ -1,4 +1,4 @@
-# AppKit's attributed-string keys and legacy pasteboard types
+# AppKit text keys, pasteboard types and image names
 
 Spectacle 1.2's `SpectacleShortcutRecorder.m` sets four entries in the
 dictionary used by `_drawString:inRect:`. The 10.12 SDK declares the four
@@ -15,11 +15,17 @@ pointer slot and its immutable string for the lifetime of the provider mapping.
 Reading a slot does not transfer ownership. These names provide neither an
 `NSPasteboard` implementation nor access to a clipboard.
 
+Sloth also imports six `NSImageName` constants from `AppKit/NSImage.h`.
+Reading the corresponding NSStrings on macOS gave `NSActionTemplate`,
+`NSCaution`, `NSFolder`, `NSNetwork`, `NSPreferencesGeneral` and
+`NSSmartBadgeTemplate`. These constants identify images. They do not load
+or draw system artwork.
+
 `bash rebuild.sh "$SDK" "$OUT"` builds an SDK client with no Foundation load
 command. Package its Mach-O with libSystem, libobjc, AppKit and Foundation,
 then run `darwinrun keys` twice. Each launch must print `NSFont`, `NSColor`,
 `NSParagraphStyle`, `NSShadow`, then `AppKit text keys: PASS`, and exit 0.
-It checks the six slots and values are distinct, exercises NSString retain,
+It checks the twelve slots and values are distinct, exercises NSString retain,
 copy, release and UTF-8 access, and uses separately constructed equal strings
 to look up and remove keys from a real mutable dictionary. Without Foundation,
 these strong imports must be refused before entry. No font, color, shadow,

@@ -32,6 +32,12 @@ did_launch_string equ $+8
 string_export 'NSApplicationDidFinishLaunchingNotification', 'NSApplicationDidFinishLaunchingNotification'
 string_export 'NSFilenamesPboardType', 'NSFilenamesPboardType'
 string_export 'NSStringPboardType', 'NSStringPboardType'
+string_export 'NSImageNameActionTemplate', 'NSActionTemplate'
+string_export 'NSImageNameCaution', 'NSCaution'
+string_export 'NSImageNameFolder', 'NSFolder'
+string_export 'NSImageNameNetwork', 'NSNetwork'
+string_export 'NSImageNamePreferencesGeneral', 'NSPreferencesGeneral'
+string_export 'NSImageNameSmartBadgeTemplate', 'NSSmartBadgeTemplate'
 string_exports_finish
 extern image_init_file, image_tiff, image_size, image_retain, image_release
 extern provider_image_size
