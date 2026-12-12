@@ -87,6 +87,26 @@ def animation_layout(path):
         assert sends['-set'+name+'Transform:'][0]=='v32@0:4{CGAffineTransform=ffffff}8'
 
 
+def text_view_layout(path):
+    parent,size,fields,sends=class_record(path,'UIScroller')
+    assert (parent,size)==('UIView',328)
+    assert [fields[k][0] for k in ('_scrollerFlags','_leftRubberBandWidth','_rightRubberBandWidth',
+        '_topRubberBandHeight','_bottomRubberBandHeight','_bottomBufferHeight')]==[48,80,84,88,92,96]
+    assert sends['-setAllowsRubberBanding:']==('v12@0:4c8',0x323ca0e0)
+    assert sends['-setRubberBand:forEdges:']==('v16@0:4f8i12',0x323ca670)
+    assert sends['-setFrame:']==('v24@0:4{CGRect={CGPoint=ff}{CGSize=ff}}8',0x323c998c)
+    parent,size,fields,sends=class_record(path,'UITextView')
+    assert (parent,size)==('UIScroller',404)
+    assert [fields['m_'+key][0] for key in ('webView','textFont','textSize','marginTop','editable','scrollOnMouseUp')]==[
+        328,344,348,352,400,401]
+    for key,signature,imp in [('initWithFrame:','@24@0:4{CGRect={CGPoint=ff}{CGSize=ff}}8',0x3242c490),
+                              ('commonInit','v8@0:4',0x3242c840),('setText:','v12@0:4@8',0x3242d008),
+                              ('text','@8@0:4',0x3242f024),('setTextFont:','v12@0:4@8',0x3242d31c),
+                              ('setTextSize:','v12@0:4f8',0x3242d39c),('textSize','f8@0:4',0x3242d394),
+                              ('setEditable:','v12@0:4c8',0x3242d454),('isEditable','c8@0:4',0x3242d448)]:
+        assert sends['-'+key]==(signature,imp),key
+
+
 def alert_layout(path):
     parent,size,fields,sends=class_record(path,'UIAlertSheet')
     assert parent=='UIView' and size==96
@@ -150,9 +170,10 @@ def main():
             assert ext['_class_conformsToProtocol']==(612,(15,1,0,0x30e941c8)) and '_objc_getProtocol' not in ext
         if lib=='Foundation': assert ext['_NSProtocolFromString']==(5199,(15,1,8,0x308ba6ac))
         if lib=='UIKit':
-            for name in ('UIAnimation','UITransformAnimation','UIKeyboardImpl','UITextLoupe'):
+            for name in ('UIAnimation','UITransformAnimation','UIKeyboardImpl','UITextLoupe','UIScroller','UITextView'):
                 assert ext['.objc_class_name_'+name][1]==(3,0,0,0)
             animation_layout(a.owner_directory/lib)
+            text_view_layout(a.owner_directory/lib)
             parent,size,fields,sends=class_record(a.owner_directory/lib,'UITextLoupe')
             assert (parent,size)==('UIView',300)
             assert [fields['m_'+key][0] for key in ('webView','points','index','yOffset','firstUpdate','topConstrained')]==[

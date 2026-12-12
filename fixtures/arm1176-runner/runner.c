@@ -264,7 +264,7 @@ static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_fo
                                    VA_fs_dict,VA_fs_mutable_dict,VA_fs_coder,VA_fs_archive,VA_fs_unarchive};
 static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view,VA_uikit_hardware,VA_uikit_window,
                                    VA_uikit_navbar,VA_uikit_alert,VA_uikit_animation,VA_uikit_transform,VA_uikit_keyboard_impl,
-                                   VA_uikit_loupe};
+                                   VA_uikit_loupe,VA_uikit_scroller,VA_uikit_text_view};
 static const struct arm_objc1_provider class_providers[]={
     {protocol_ro,ARM_PROTOCOL_RO,sizeof protocol_ro,protocol_vas,2,VA_objc_protocol_class},
     {foundation_ro,ARM_FOUNDATION_RO,sizeof foundation_ro,class_vas,sizeof class_vas/sizeof class_vas[0]},
@@ -357,6 +357,7 @@ static const struct arm_export exports[] = {
     CLASS_DEP(uikit,UIAlertSheet,uikit_alert),
     CLASS_DEP(uikit,UIAnimation,uikit_animation), CLASS_DEP(uikit,UITransformAnimation,uikit_transform),
     CLASS_DEP(uikit,UIKeyboardImpl,uikit_keyboard_impl), CLASS_DEP(uikit,UITextLoupe,uikit_loupe),
+    CLASS_DEP(uikit,UIScroller,uikit_scroller), CLASS_DEP(uikit,UITextView,uikit_text_view),
     CLASS_DEP(libobjc,Protocol,objc_protocol_class), CLASS_DEP(foundation,NSNumber,foundation_number),
     CLASS_DEP(layerkit,LKLayer,lk_layer),
 #define GCC(name) {libgcc,"___" #name,VA_gcc_##name,rd|ex,0,NULL}
@@ -953,6 +954,10 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     if (plan.dyld_section) {
         region_limit+=plan.sections+2; region_ceiling+=plan.sections+2;
         image_capacity=sizeof image;
+    } else if (objc) {
+        /* A validated fragile subclass can have both methods and ivars. The
+         * reader permits just one ivar section; reserve its sealed mapping. */
+        for (unsigned j=0;j<plan.sections;++j) if (plan.section[j].role==objc_ivars) ++region_limit;
     }
     const uint32_t dyld_cells[]={VA_crt_lazy,VA_crt_lookup};
     for (unsigned j=0; j<plan.sections; ++j) {

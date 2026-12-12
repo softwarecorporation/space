@@ -47,7 +47,7 @@ obsec __cls_refs,refs,refs_end,5
 obsec __message_refs,sels,sels_end,5
 obsec __class,cls,meta
 obsec __meta_class,meta,methods
-#ifdef UIKIT_CLIENT
+#if defined(UIKIT_CLIENT) || defined(SHELL_VIEW)
 #ifdef SEAT_CLIENT
 .set local_methods,1
 obsec __inst_meth,methods,ivars
@@ -226,6 +226,10 @@ done:
 #ifdef LOUPE_OVERRIDE
 mode: .long 1
 draw: .incbin "loupe-draw.bin"
+#elif defined(SHELL_VIEW)
+mode: .long 1
+.org 0x1700
+.incbin "shell-leaves.bin"
 #else
 mode: .long 0
 #endif
@@ -275,6 +279,8 @@ drawtype: .asciz "v24@0:4{CGRect={CGPoint=ff}{CGSize=ff}}8"
 #endif
 #ifdef ARRAY_SDK
 mutablename: .asciz "NSMutableArray"
+#elif defined(TEXT_VIEW)
+mutablename: .asciz "NSMutableString"
 #endif
 #endif
 poolname: .asciz "NSAutoreleasePool"
@@ -319,6 +325,10 @@ empty: .byte 0
 .org 0x4600
 .incbin "sdk-strings.bin"
 #endif
+#ifdef SHELL_VIEW
+.org 0x4a00
+.incbin "shell-strings.bin"
+#endif
 strings_end:
 #ifdef LAUNCH_CLIENT
 .org 0x4db4
@@ -341,7 +351,7 @@ refs: str poolname
 str childname
 #ifdef DEP_CLASS
 str depclass
-#ifdef ARRAY_SDK
+#if defined(ARRAY_SDK) || defined(TEXT_VIEW)
 str mutablename
 #endif
 #else
@@ -426,6 +436,18 @@ str voidtype
 .long 0x2400+save_probe-entry
 ivars: .incbin "app-ivars.bin"
 syms: .long 0,0,2,0x8000+child-refs,0x8000+probe-refs
+#elif defined(SHELL_VIEW)
+cls: child: .long 0x8000+meta-refs
+str depclass
+str childname
+.long 0,1,420,0x8000+ivars-refs,0x8000+methods-refs,0,0,0,0
+meta: str rootname
+str depclass
+str childname
+.long 0,2,48,0,0,0,0,0,0
+methods: .incbin "shell-methods.bin"
+ivars: .incbin "shell-ivars.bin"
+syms: .long 0,0,1,0x8000+child-refs
 #elif defined(LOUPE_OVERRIDE)
 // Isolate the original category IMP as a subclass override, not a category loader.
 cls: child: .long 0x8000+meta-refs

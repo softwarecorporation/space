@@ -6,7 +6,7 @@
 
 enum { objects=128, large_objects=2, words=24, pools=4, entries=32 };
 struct object { const struct cls *isa; uint32_t fields[words-1]; };
-struct large_object { struct object prefix; uint32_t tail[75-words]; };
+struct large_object { struct object prefix; uint32_t tail[105-words]; };
 extern id objc_msgSend(id, const char *, ...);
 
 /* Both historical public array classes have a four-byte fragile instance.

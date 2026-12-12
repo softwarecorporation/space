@@ -1,7 +1,7 @@
 #include "darwin-armv6-objc1.h"
 #include <string.h>
 
-enum { classes = 16, provider_classes = 32, record = 48 };
+enum { classes = 16, provider_classes = 34, record = 48 };
 struct view { const unsigned char *file; const struct arm_section *s[objc_unknown]; };
 struct row { uint32_t cls, meta; const char *name, *super, *root; int parent; uint32_t size, ivars; };
 static uint32_t word(const unsigned char *p) { uint32_t v; memcpy(&v,p,4); return v; }
@@ -85,7 +85,7 @@ static unsigned ivar_width(const char *type) {
         return (!strcmp(type,"i") || !strcmp(type,"c")) ? 4 : 0;
     }
     if (!strcmp(type,"i")) return 4;
-    if (!strcmp(type,"c")) return 1;
+    if (!strcmp(type,"c") || !strcmp(type,"B")) return 1; /* signed char or C99 _Bool */
     if (!strcmp(type,"{CGRect=\"origin\"{CGPoint=\"x\"f\"y\"f}\"size\"{CGSize=\"width\"f\"height\"f}}")) return 16;
     if (*type!='@') return 0;
     if (type[1]) {

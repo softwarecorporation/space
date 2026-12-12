@@ -10,8 +10,6 @@ struct loupe {
 };
 _Static_assert(sizeof(struct loupe)==300 && __builtin_offsetof(struct loupe,index)==288 &&
                __builtin_offsetof(struct loupe,top_constrained)==297,"UITextLoupe : UIView");
-extern id foundation_alloc_large(const struct cls *);
-static id loupe_alloc(id cls,const char *cmd) { return foundation_alloc_large((const struct cls *)cls); }
 static void loupe_clear(struct loupe *self,const char *cmd) {
     /* CGPointZero and binary64 -1, without changing the circular index. */
     for (unsigned i=0;i<16;i++) self->points[i]=(struct loupe_point){0,0,0,0xbff00000};
@@ -39,9 +37,8 @@ static id loupe_dealloc(struct loupe *self,const char *cmd) {
     objc_msgSend(self->web_view,"release");
     return view_dealloc((id)self,cmd);
 }
-LIST(loupe_class_methods,1,METHOD("alloc","@",loupe_alloc));
 LIST(loupe_methods,5,{"initWithFrame:","@24@0:4" RECT "8",(imp)loupe_init},
      METHOD("clearPoints","v",loupe_clear),{"setTopConstrained:","v12@0:4c8",(imp)loupe_constrain},
      {"setWebView:","v12@0:4@8",(imp)loupe_source},METHOD("dealloc","v",loupe_dealloc));
-static const struct cls loupe_meta={&foundation_meta,&view_meta,"UITextLoupe",0,0x4002,48,0,&loupe_class_methods};
+static const struct cls loupe_meta={&foundation_meta,&view_meta,"UITextLoupe",0,0x4002,48,0,&large_view_methods};
 const struct cls uikit_loupe={&loupe_meta,&uikit_view,"UITextLoupe",0,0x4001,sizeof(struct loupe),0,&loupe_methods};

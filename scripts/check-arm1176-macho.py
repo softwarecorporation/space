@@ -188,6 +188,13 @@ def ordinary_launches(root, out, args, cases, common, boot):
         assert hashlib.sha256(terminal).hexdigest() == '34e91d5e4412cb96cd6bf5eafd149315ffeb8ed8f31808a3a73dd46ca8cb14ba'
         # v85 __OBJC file offsets are VA-0x2000; __TEXT strings are VA-0x1000.
         def literal(va): return terminal[va-0x1000:].split(b'\0',1)[0]
+        _,parent,child,_,_,size,ivars,methods=struct.unpack_from('<8I',terminal,0x4400)
+        assert (literal(child),literal(parent),size,ivars,methods)==(b'ShellView',b'UITextView',420,0x6460,0x6220)
+        assert struct.unpack_from('<I',terminal,0x4460)==(5,)
+        assert [struct.unpack_from('<I',terminal,0x446c+i*12)[0] for i in range(5)]==[404,408,409,412,416]
+        assert [literal(v) for v in struct.unpack_from('<3I',terminal,0x40e4)]==[
+            b'setText:',b'setTextSize:',b'setTextFont:']
+        assert [literal(v) for v in struct.unpack_from('<2I',terminal,0x40f8)]==[b'setEditable:',b'setAllowsRubberBanding:']
         category,cls,methods=struct.unpack_from('<3I',terminal,0x44e0)
         assert (literal(category),literal(cls),methods)==(b'black',b'UITextLoupe',0x64a0)
         next_list,count,sel,encoding,imp=struct.unpack_from('<5I',terminal,0x44a0)
@@ -201,7 +208,7 @@ def ordinary_launches(root, out, args, cases, common, boot):
             assert (literal(sel),literal(encoding),imp)==(name,b'c8@0:4',entry)
         check('ordinary-mobileterminal',args.mobileterminal,[('darwinrun Terminal',
               'ARMv6 entry 1b70 segments 6 dylibs 9 imports 43 indirect 51 relocations 24\n'
-              'ARM resolved 68/73 references; first unsupported 4044 .objc_class_name_UITextView from /System/Library/Frameworks/UIKit.framework/UIKit\n'
+              'ARM resolved 69/73 references; first unsupported 4040 .objc_class_name_UIKeyboard from /System/Library/Frameworks/UIKit.framework/UIKit\n'
               'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
 
 

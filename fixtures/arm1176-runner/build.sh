@@ -90,7 +90,7 @@ for name in live term mach foundation layer uikit cfstring protocol coresurface 
         state=$(awk '$2=="ARM_UIKIT_STATE" {print $3}' "$here/live-layout.h")
         exit_fn=$(awk '$2=="VA_term_exit" {print $3}' "$build/term-symbols.h")
         extra=("--section-start=.rodata=$ro" "--defsym=ui_state=$state" "--defsym=term_exit=$exit_fn" "--defsym=objc_msgSend=$((dispatch+off))")
-        for symbol in foundation_object foundation_meta foundation_extra foundation_dealloc foundation_pool foundation_alloc_large; do
+        for symbol in foundation_object foundation_meta foundation_extra foundation_dealloc foundation_pool foundation_alloc_large foundation_copy_utf8; do
             va=$(awk -v key="VA_$symbol" '$2==key {print $3}' "$build/foundation-symbols.h")
             extra+=("--defsym=$symbol=$va")
         done

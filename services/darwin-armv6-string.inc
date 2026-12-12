@@ -33,13 +33,21 @@ static const char *encoded_string(id self,const char *cmd,unsigned encoding) {
     unsigned bytes;
     return scan_string((const unsigned char *)p,encoding,UINT32_MAX,&bytes)<0 ? 0 : p;
 }
-static id from_cstring(id cls,const char *cmd,const unsigned char *p,unsigned encoding) {
+static id copy_cstring(id cls,const unsigned char *p,unsigned encoding) {
     unsigned bytes;
     if (scan_string(p,encoding,UINT32_MAX,&bytes)<0) return 0;
     id s=alloc(cls,0); if (!s) return 0;
     char *out=path_bytes(s,0);
     for (unsigned i=0;i<=bytes;++i) out[i]=p[i];
-    return autorelease(s,0);
+    return s;
+}
+id foundation_copy_utf8(const char *p) {
+    extern const struct cls fs_string;
+    return copy_cstring((id)&fs_string,(const unsigned char *)p,4);
+}
+static id from_cstring(id cls,const char *cmd,const unsigned char *p,unsigned encoding) {
+    id s=copy_cstring(cls,p,encoding);
+    return s ? autorelease(s,0) : 0;
 }
 static unsigned string_length(id self,const char *cmd) {
     unsigned bytes;

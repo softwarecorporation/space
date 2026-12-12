@@ -14,7 +14,7 @@ root = here.parents[1]
 p = argparse.ArgumentParser(description=__doc__)
 for name in ('iphone-sdk', 'kernel', 'libsystem', 'runner', 'translator', 'sudoku', 'build-dir'):
     p.add_argument('--'+name, type=Path, required=True)
-p.add_argument('--mobileterminal',type=Path,help='also send drawRect: to the v85 loupe override from Terminal.app')
+p.add_argument('--mobileterminal',type=Path,help='also execute isolated loupe and ShellView methods from v85 Terminal.app')
 a = p.parse_args()
 out = a.build_dir.resolve()
 out.mkdir(parents=True, exist_ok=True)
@@ -232,6 +232,7 @@ for label,cls,cf,absent,implemented in [
         ('mutable-array','NSMutableArray',True,False,True), ('no-array-provider','NSArray',True,True,False),
         ('dictionary','NSMutableDictionary',True,False,True),
         ('wrong-loupe-owner','UITextLoupe',True,False,False),
+        ('scroller','UIScroller',False,False,True),('wrong-text-owner','UITextView',True,False,False),
         ('alert','UIAlertSheet',False,False,True),('wrong-alert-owner','UIAlertSheet',True,False,False)]:
     flags=(['-DDEP_CF'] if cf else [])+(['-DABSENT_FOUNDATION'] if absent else [])
     run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK',f'-DDEP_CLASS="{cls}"',
@@ -305,6 +306,46 @@ for name,flags,status in [('loupe',[],141),('loupe-override',['-DLOUPE_OVERRIDE'
         (out/'loupe-trap.macho').write_bytes(probe)
         run(*pack,'loupe-trap.bin',f'20:{out/"loupe-trap.macho"}',lib,f'45:{a.translator.resolve()}')
         boot(out/'loupe-trap.bin',[('darwinrun loupe-trap',transform_header+pool_exception)],out/'loupe-trap.log')
+
+sdk_observer('textview-sdk')
+text_cases=[('textview',[],143)]
+if a.mobileterminal:
+    # Relocate only strings and leaf IMP addresses from the digest-checked v85
+    # above. Keep all five fragile offsets, including both C99 bool fields.
+    names=bytearray(); leaves=bytearray()
+    def shell_name(va):
+        start=0x5a00+len(names)
+        names.extend(terminal[va-0x1000:terminal.index(0,va-0x1000)+1])
+        return start
+    ivars=bytearray(terminal[0x4460:0x44a0])
+    for pos in range(4,len(ivars),12):
+        key,encoding=struct.unpack_from('<2I',ivars,pos)
+        struct.pack_into('<2I',ivars,pos,shell_name(key),shell_name(encoding))
+    methods=bytearray(struct.pack('<2I',0,4))
+    for pos,expected in [(0x4264,0x2088),(0x4270,0x2068),(0x42a0,0x1ebc),(0x42ac,0x1e9c)]:
+        key,encoding,imp=struct.unpack_from('<3I',terminal,pos)
+        assert imp==expected
+        methods.extend(struct.pack('<3I',shell_name(key),shell_name(encoding),0x2700+len(leaves)))
+        leaves.extend(terminal[imp-0x1000:imp-0x1000+32])
+    for suffix,data in [('strings',names),('leaves',leaves),('methods',methods),('ivars',ivars)]:
+        (out/f'shell-{suffix}.bin').write_bytes(data)
+    text_cases.append(('shellview',['-DSHELL_VIEW'],144))
+for name,flags,status in text_cases:
+    run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK','-DTEXT_VIEW','-DDEP_CLASS="UITextView"',
+        *flags,'-c',here/'objc1-class.S','-o',name+'.o')
+    run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary',name+'.o','-o',name+'.macho')
+    run(*pack,name+'.bin',f'20:{out/(name+".macho")}',lib,f'45:{a.translator.resolve()}')
+    boot(out/(name+'.bin'),[('darwinrun '+name,transform_header+f'ARM interpreted _exit\ndarwin: process exit {status}')]*2,
+         out/(name+'.log'))
+    if flags:
+        # The two one-byte bools may share a word but not a byte.
+        changed=bytearray((out/'shellview.macho').read_bytes())
+        offset=symbols('shellview.o')['ivars']+36
+        assert struct.unpack_from('<I',changed,offset)==(409,)
+        struct.pack_into('<I',changed,offset,408)
+        (out/'shell-overlap.macho').write_bytes(changed)
+        run(*pack,'shell-overlap.bin',f'20:{out/"shell-overlap.macho"}',lib,f'45:{a.translator.resolve()}')
+        boot(out/'shell-overlap.bin',[('darwinrun overlap',transform_header+refusal)],out/'shell-overlap.log')
 
 # Preserve both nil-terminated sends from -[Sudoku alertEvent:] and the four
 # consecutive CFSTR descriptors at their original addresses. No alert class.
