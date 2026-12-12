@@ -54,6 +54,9 @@ static void graphics_detach(struct modal *m) {
     s->current=NULL;
     for (unsigned i=0;i<s->depth;++i) s->saved[i]=NULL;
     appkit_send(m->context,"release");
+    m->context=NULL;
+    m->depth=0;
+    m->fill=0;
 }
 
 signed char graphics_screen(const void *context) { graphics_live(context); return 1; }

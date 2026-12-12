@@ -107,12 +107,15 @@ window, two labels and a button. The second label is shorter and narrower
 than its string; the check verifies the clipped glyphs and that no ink lands
 outside the authored frame. Tab then Space calls its `finishReview:` action,
 which checks sender identity and `NSApp.modalWindow` and stops the modal with
-code 23. On relaunch the guest assigns a mutable Return key equivalent,
+code 23. A second launch hides the window instead of stopping the modal.
+The driver checks the aborted result, clean exit and cleared scanout.
+On the next launch the guest assigns a mutable Return key equivalent,
 changes the source string and verifies the copy through both button and cell.
-The second launch also adds a two-state `NSButtonTypeSwitch`. The guest
-checks that writes through button and cell agree. Tab and Space check it;
-clicking the label unchecks it. Both callbacks verify the new state before
-Return activates the separate default button. On the third launch, Tab
+This launch also adds a two-state `NSButtonTypeSwitch`. Tab and Space check
+it. The callback hides and restores the window twice idempotently, checking
+that the same modal regains a new graphics context. The driver checks that
+the switch stays checked without focus, then clicks its label to uncheck it.
+Return activates the separate default button. On the fourth launch, Tab
 skips the vertical `NSBox` separator and focuses `NSSearchField`. The test
 checks both separator frames and the surrounding pixels for a single centered
 rule. Typing `a bc` and Backspace updates the visible

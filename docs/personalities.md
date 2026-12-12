@@ -261,9 +261,11 @@ Outline 186 accepts controller 288 as both `dataSource` and `delegate`.
 Each connection checks its own protocol and uses an independent weak slot.
 Replacing one and releasing its target clears only that slot in the SDK
 guest. Bound rows still come from the tree, not data-source callbacks.
-Sloth passes all 45 outlets, 20 inline actions and the first seven control
-actions. Preflight stops at connector 673: item 323 explicitly targets
-`NSApplication` with `hide:`. No Sloth initializer or outlet write has run.
+Sloth passes all 45 outlets, 20 inline actions and the first nine control
+actions, including `hide:` and `terminate:`. Preflight stops at connector
+677: item 326 targets `NSApplication` with `hideOtherApplications:`. The
+guest's own window loan grants no authority over other applications.
+No Sloth initializer or outlet write has run.
 
 Sloth's 15 menu control connectors without `NSDestination` request responder
 dispatch. The reader preserves a nil target for these menu actions. Explicit
@@ -2280,6 +2282,15 @@ button. Otherwise each edit sends the action immediately, without a timer.
 Clicking the clear control sends an empty string. The field and its
 `NSSearchFieldCell` share one weak target and checked selector. Input still
 requires the focused modal loan. There is no selection, IME or history menu.
+
+During a modal callback, `NSApplication hide:` withdraws the focused window
+through the existing surface loan, clears focus and detaches the graphics
+context. `unhide:` in the same callback checks the renewed generation and
+repaints the same controls with a new context. Repeating either operation
+does not change the result. If a callback leaves the window hidden without
+stopping the loop, Space returns `NSModalResponseAbort` instead of polling
+a withdrawn seat. This is limited to one live modal, without background
+reactivation or control over another application.
 
 The modal loop only dispatches Return equivalents, not arbitrary shortcuts.
 This does not exercise Sloth's startup, multiple attributed runs,

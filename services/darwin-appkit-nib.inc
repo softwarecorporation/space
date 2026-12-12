@@ -52,6 +52,9 @@ static SEL launch_selector(const char *s,Class action_target)
     if (action_target==menu_class && same_type(s,submenu_action_sel)) fallback=submenu_action_sel;
     if (action_target==popup_cell_class && same_type(s,popup_action_sel)) return popup_action_sel;
     if (action_target==app_class && same_type(s,about_panel_sel)) fallback=about_panel_sel;
+    extern const char app_hide_sel[],app_unhide_sel[];
+    if (action_target==app_class && same_type(s,app_hide_sel)) fallback=app_hide_sel;
+    if (action_target==app_class && same_type(s,app_unhide_sel)) fallback=app_unhide_sel;
     return compiled_selector_or(s,n,fallback);
 }
 static void nib_copy(void *dst,const void *src,size_t n)

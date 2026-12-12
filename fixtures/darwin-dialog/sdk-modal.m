@@ -1,6 +1,8 @@
 #import <AppKit/AppKit.h>
 #include <stdio.h>
 
+static BOOL hideOnFinish;
+
 /* An ordinary SDK application: no Space-private selectors, mappings, nib
  * projection, synthetic events or hardcoded calls to performClick:. */
 @interface Review : NSObject {
@@ -89,8 +91,9 @@
     }
     [window.contentView addSubview:finish];
     puts("SDK window ready");
-    if ([NSApp runModalForWindow:window] != 23 || NSApp.modalWindow) return;
-    puts("SDK modal returned 23");
+    NSInteger response = [NSApp runModalForWindow:window];
+    if (response != (hideOnFinish ? NSModalResponseAbort : 23) || NSApp.modalWindow) return;
+    puts(hideOnFinish ? "SDK hidden modal aborted" : "SDK modal returned 23");
     [search release];
     [notify release];
     [finish release];
@@ -99,7 +102,29 @@
 }
 - (void)changeNotification:(NSButton *)sender {
     if (sender != notify || NSApp.modalWindow != window || sender.state != sender.cell.state ||
-        sender.state != (changes == 0 ? NSOnState : NSOffState)) [NSApp stopModalWithCode:99];
+        sender.state != (changes == 0 ? NSOnState : NSOffState)) {
+        [NSApp stopModalWithCode:99];
+        return;
+    }
+    if (changes == 0) {
+        NSGraphicsContext *original = [window.graphicsContext retain];
+        BOOL valid = original && !NSApp.hidden;
+        for (int i = 0; i < 2; ++i) {
+            [NSApp hide:nil];
+            if (!NSApp.hidden || window.graphicsContext || NSApp.modalWindow != window) valid = NO;
+        }
+        [NSApp unhide:nil];
+        NSGraphicsContext *restored = window.graphicsContext;
+        if (NSApp.hidden || !restored || restored == original || NSApp.modalWindow != window) valid = NO;
+        [NSApp unhide:nil];
+        if (NSApp.hidden || window.graphicsContext != restored || NSApp.modalWindow != window ||
+            sender.state != NSOnState || sender.cell.state != NSOnState) valid = NO;
+        [original release];
+        if (!valid) {
+            [NSApp stopModalWithCode:99];
+            return;
+        }
+    }
     ++changes;
     puts(sender.state ? "SDK notification on" : "SDK notification off");
 }
@@ -117,13 +142,14 @@
     if (notify && (changes != 2 || notify.state != NSOffState)) return;
     if (search && (changes != 2 || ![search.stringValue isEqualToString:@""])) return;
     puts("SDK finishReview: original sender and modal window");
-    [NSApp stopModalWithCode:23];
+    if (hideOnFinish) [NSApp hide:sender];
+    else [NSApp stopModalWithCode:23];
 }
 @end
 
 int main(int argc, char **argv) {
-    (void)argv;
+    hideOnFinish = argc == 2 && argv[1][0] == 'h';
     [NSApplication sharedApplication];
-    [[Review new] openWithDefault:argc == 2 search:argc == 3];
+    [[Review new] openWithDefault:argc == 2 && !hideOnFinish search:argc == 3];
     return 94;
 }

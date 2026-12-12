@@ -372,7 +372,7 @@ struct selection { void *current, *saved[graphics_levels]; unsigned depth; };
 static struct selection *graphics_selection(int);
 void *window_graphics(const void *);
 
-static void present(struct modal *m,long gen)
+static void present(struct modal *m)
 {
     struct selection *selection=graphics_selection(1);
     void *previous=selection->current;
@@ -413,7 +413,7 @@ static void present(struct modal *m,long gen)
     selection->current=previous;
     m->fill=previous_fill;
     m->painting=0;
-    modal_commit(gen);
+    modal_commit(m->generation);
 }
 
 static struct darwin_launch_slot *main_slot(const void *key)
@@ -434,6 +434,33 @@ void *modal_window(const void *app)
 {
     const struct modal *m=modal_slot(app)->value;
     return m ? m->w : NULL;
+}
+
+signed char app_hidden(const void *app)
+{
+    const struct modal *m=modal_slot(app)->value;
+    return m && !m->generation;
+}
+
+void app_hide(const void *app)
+{
+    struct modal *m=(void *)modal_slot(app)->value;
+    if (!m || m->painting) appkit_unsupported();
+    if (!m->generation) return;
+    if (modal_call2(SPACE_SURFACE_WINDOW,2,m->generation)) appkit_unsupported();
+    m->generation=0;
+    m->focus=m->pressed=m->hit=NULL;
+    graphics_detach(m);
+}
+
+void app_unhide(const void *app)
+{
+    struct modal *m=(void *)modal_slot(app)->value;
+    if (!m || m->generation) return;
+    long gen=modal_call(SPACE_SURFACE_WINDOW,0);
+    if (gen<=0 || wire[511]!=(unsigned long)gen) appkit_unsupported();
+    m->generation=gen;
+    present(m);
 }
 
 void stop_modal(const void *app,const char *cmd,long code)
@@ -523,9 +550,10 @@ static long modal_loop(const void *app,struct projected_window *w,struct project
     struct modal m={.w=w,.generation=gen,.focus=w->initial};
     if (appkit_send(w,"retain")!=w) appkit_unsupported();
     slot->value=&m;
-    present(&m,gen);
+    present(&m);
     struct projected_control *pointed=NULL;
-    while (!m.stopped) {
+    while (!m.stopped && m.generation) {
+        gen=m.generation;
         long rc=modal_call(SPACE_MODAL_POLL,gen);
         if (!rc) continue;
         if (rc!=1) appkit_unsupported();
@@ -574,15 +602,25 @@ static long modal_loop(const void *app,struct projected_window *w,struct project
         } else appkit_unsupported();
         if (edited) appkit_send(default_center(),"postNotificationName:object:",text_change_string,m.focus);
         if (m.stopped) break;
-        if (activate && choice) stop_modal(app,NULL,activate==choice);
-        else if (activate) appkit_send(activate,"performClick:",app);
-        if (!m.stopped && (edited || before!=(m.pressed==m.hit ? m.pressed : NULL) || m.focus!=old_focus || activate)) present(&m,gen);
+        if (activate && gen==m.generation) {
+            if (choice) stop_modal(app,NULL,activate==choice);
+            else appkit_send(activate,"performClick:",app);
+        }
+        /* A callback can withdraw and reattach the window. Never carry a
+         * pointer hit or input ticket across that focus boundary. */
+        if (gen!=m.generation) {
+            pointed=NULL;
+            continue;
+        }
+        if (!m.stopped && (edited || before!=(m.pressed==m.hit ? m.pressed : NULL) || m.focus!=old_focus || activate)) present(&m);
     }
-    if (choice) {
-        if (modal_call2(SPACE_SURFACE_WINDOW,2,gen)) appkit_unsupported();
-    } else modal_send(gen,4,0);
-    graphics_detach(&m); slot->value=NULL; appkit_send(w,"release");
-    return m.code;
+    if (m.generation) {
+        if (choice) app_hide(app);
+        else { modal_send(m.generation,4,0); graphics_detach(&m); }
+    }
+    slot->value=NULL; appkit_send(w,"release");
+    /* Without a visible seat the synchronous modal cannot wait for input. */
+    return m.stopped ? m.code : -1001; /* NSModalResponseAbort */
 }
 
 long run_modal(const void *app,const char *cmd,struct projected_window *w)

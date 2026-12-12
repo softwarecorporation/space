@@ -280,8 +280,9 @@ appkit_class view, responder_class, responder_meta, VIEW_SIZE, view_methods, 0
 
 section .rodata
 align 8, db 0
+extern app_hide, app_unhide, app_hidden
 instance_methods:
-    dd 24, 11                   ; method_t {name, types, imp}
+    dd 24, (.end-$-8)/24
     dq delegate_sel, object_types, delegate
     dq set_sel, setter_types, set_delegate
     dq send_action_sel, send_action_type, app_send_action
@@ -293,6 +294,14 @@ instance_methods:
     dq stop_modal_sel, index_void_type, stop_modal
     dq modal_window_sel, object_types, modal_window
     dq run_modal_sel, run_modal_type, run_modal
+    dq app_hide_sel, setter_types, app_hide
+    dq app_unhide_sel, setter_types, app_unhide
+    dq .hidden, bool_type, app_hidden
+.end:
+.hidden: db 'isHidden',0
+global app_hide_sel, app_unhide_sel
+app_hide_sel: db 'hide:',0
+app_unhide_sel: db 'unhide:',0
 send_action_sel: db 'sendAction:to:from:',0
 send_action_type: db 'c40@0:8:16@24@32',0
 section .provider
