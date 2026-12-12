@@ -102,13 +102,6 @@ id foundation_dealloc(id self, const char *cmd) {
     self->isa=0;
     return 0;
 }
-/* Only for a sealed provider class with NSObject's plain -dealloc. Never
- * skip subclass dispatch on the general -release path. */
-void foundation_drop_plain(id self,const struct cls *exact) {
-    unsigned *refs=&S->slot[index_of(self)].refs;
-    if (self->isa!=exact) __builtin_trap();
-    if (*refs==1) foundation_dealloc(self,0); else --*refs;
-}
 static id release(id self, const char *cmd) {
     unsigned *refs=&S->slot[index_of(self)].refs;
     if (*refs==1) return objc_msgSend(self,"dealloc");

@@ -17,10 +17,29 @@ id lk_new_view_layer(id delegate) {
     if (!l) __builtin_trap();
     init(l,0); l->delegate=delegate; return (id)l;
 }
-extern void foundation_drop_plain(id,const struct cls *);
+extern id objc_msgSend(id,const char *,...);
+extern id foundation_dealloc(id,const char *);
+extern struct buffer *cs_retain(struct buffer *);
+extern void cs_release(struct buffer *);
+extern unsigned cs_width(struct buffer *);
+struct buffer *lk_contents(id obj,const char *sel) { return ((struct layer *)obj)->contents; }
+void lk_set_surface(id obj,struct buffer *surface) {
+    struct layer *l=(struct layer *)obj;
+    if (surface==l->contents) return;
+    /* Reject CF keys and stale buffers. Only the selected CoreSurface provider
+     * can validate and retain an activation-local pixel allocation. */
+    if (surface && !cs_width(surface)) __builtin_trap();
+    struct buffer *old=l->contents;
+    l->contents=surface ? cs_retain(surface) : 0;
+    if (old) cs_release(old);
+}
+static id layer_dealloc(id obj,const char *sel) {
+    lk_set_surface(obj,0);
+    return foundation_dealloc(obj,sel);
+}
 void lk_drop_view_layer(id obj) {
     ((struct layer *)obj)->delegate=0;
-    foundation_drop_plain(obj,&lk_layer);
+    objc_msgSend(obj,"release");
 }
 struct rect lk_frame(id obj,const char *sel) {
     struct layer *l=(struct layer *)obj;
@@ -43,7 +62,8 @@ static void set_bounds(id obj,const char *sel,struct rect r) {
 static void set_delegate(id obj,const char *sel,id delegate) { ((struct layer *)obj)->delegate=delegate; }
 static id delegate(struct layer *l,const char *sel) { return l->delegate; }
 #define LK_RECT "{CGRect={CGPoint=ff}{CGSize=ff}}"
-LIST(methods,7,METHOD("init","@",init),METHOD("frame",LK_RECT,lk_frame),{"setFrame:","v24@0:4" LK_RECT "8",(imp)lk_set_frame},
+LIST(methods,9,METHOD("dealloc","v",layer_dealloc),METHOD("contents","@",lk_contents),
+    METHOD("init","@",init),METHOD("frame",LK_RECT,lk_frame),{"setFrame:","v24@0:4" LK_RECT "8",(imp)lk_set_frame},
     METHOD("delegate","@",delegate),{"setDelegate:","v12@0:4@8",(imp)set_delegate},
     METHOD("bounds",LK_RECT,lk_bounds),{"setBounds:","v24@0:4" LK_RECT "8",(imp)set_bounds});
 static const struct cls meta={&foundation_meta,&foundation_meta,"LKLayer",0,0x4002,48};

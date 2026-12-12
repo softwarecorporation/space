@@ -1,5 +1,6 @@
 #include <CoreFoundation/CFDictionary.h>
 #include <CoreFoundation/CFString.h>
+#include <CoreGraphics/CGGeometry.h>
 #include "../../protocol/darwin-surface-loan.h"
 
 typedef void *Buffer;
@@ -12,6 +13,55 @@ typedef struct {
     CFStringRef const *keys[7];
     __typeof__(&CFRetain) retain; __typeof__(&CFRelease) release;
 } imports;
+
+/* The test-owned source is not UIImage. The provider must accept actual
+ * guest storage via -coreSurfaceBuffer and dispatch -size with stret. */
+static int image_view(const imports *a,void *const *cls,void *dict,Buffer b,unsigned mode) {
+    struct source { void *isa; Buffer buffer; CGSize size; };
+    struct source *src=a->send(cls[5],"alloc");
+    src->buffer=b; src->size=(CGSize){a->width(b),a->height(b)};
+    if (((void **)cls[3])[1]!=cls[4] || ((unsigned *)cls[4])[5]!=52 || ((unsigned *)cls[3])[5]!=52) return 20;
+    void *control=a->send(cls[4],"alloc");
+    if (!a->send(control,"shouldTrack")) return 21;
+    a->send(control,"setEnabled:",0);
+    if (a->send(control,"shouldTrack")) return 22;
+    a->send(control,"release");
+    void *v=a->send(a->send(cls[3],"alloc"),"initWithFrame:",(CGRect){{0,408},{320,8}});
+    volatile float *layer=((void **)v)[1];
+    if (!layer || layer[3]!=412 || layer[4]!=320 || layer[5]!=8 || a->send(v,"shouldTrack")) return 23;
+    a->send(v,"setRequiresDisplayOnTracking:",1); a->send(v,"setHighlighted:",1);
+    if (!a->send(v,"isHighlighted") || (((unsigned *)v)[12]&24)!=24) return 24;
+    a->send(v,"setHighlighted:",0);
+    if (a->send(v,"isHighlighted") || (((unsigned *)v)[12]&24)!=8) return 25;
+    if (mode=='F') src->buffer=(void *)*a->keys[0];
+    if (mode=='S') a->release(b);
+    if (mode=='N') src->buffer=0;
+    a->send(v,"setImage:",src);
+    if (mode!='I') return 26;
+    if (a->send(v,"imageRef")!=b || a->send((void *)layer,"contents")!=b || !(((unsigned *)v)[6]&(1u<<27)) ||
+        layer[2]!=2.5f || layer[3]!=409.5f || layer[4]!=5 || layer[5]!=3) return 27;
+    a->send(v,"setImage:",src);
+    void *other=a->send(a->send(cls[3],"alloc"),"init");
+    a->send(other,"setImage:",src);
+    a->base(b)[20]=37; a->release(b);
+    a->send(v,"setImage:",0);
+    if (a->send(v,"imageRef") || (((unsigned *)v)[6]&(1u<<27)) || layer[4] || layer[5] ||
+        a->base(a->send(other,"imageRef"))[20]!=37) return 28;
+    src->buffer=a->create(dict);
+    if (!src->buffer || a->create(dict)) return 29;
+    void *third=a->send(a->send(cls[3],"alloc"),"initWithImage:",src);
+    a->send(other,"setImage:",src);
+    a->release(src->buffer); a->send(src,"release");
+    if (!third || a->send(third,"imageRef")!=a->send(other,"imageRef")) return 30;
+    void *held=a->send(((void **)other)[1],"retain");
+    a->send(third,"release"); a->send(other,"release"); a->send(v,"release");
+    if (a->send(held,"delegate") || a->width(a->send(held,"contents"))!=5) return 32;
+    a->send(held,"release");
+    Buffer one=a->create(dict),two=a->create(dict);
+    if (!one || !two || one==two) return 31;
+    a->release(one); a->release(two);
+    return 147;
+}
 
 int observer(unsigned mode) {
     const imports *a=(const imports *)0x6000; void *const *cls=(void *const *)0x8000;
@@ -44,6 +94,7 @@ int observer(unsigned mode) {
     }
     if (!b || !pool || a->width(b)!=5 || a->height(b)!=3 || a->pitch(b)!=24 ||
         a->format(b)!=0x42475241 || a->size(b)!=72 || a->width(0) || a->base(0)) return 2;
+    if (mode=='I' || mode=='F' || mode=='S' || mode=='N') return image_view(a,cls,dict,b,mode);
     if (mode=='c') {
         Buffer other=a->create(dict);
         if (!other || other==b || a->base(other)==a->base(b) || a->create(dict)) return 10;

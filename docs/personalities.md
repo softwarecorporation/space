@@ -1904,7 +1904,7 @@ Neither requires an Apple kernel. Their results differ because the apps need dif
 | Original release | What the app does on Space | Limit |
 | --- | --- | --- |
 | [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip) | Opens its board, reports “Not Solved” for an incomplete board and “Solved!” for a solution entered by tapping. Confirming **New Game** loads the second bundled puzzle. Cancelling keeps the edits. | The [gameplay check](../fixtures/arm1176-runner/check-sudoku-window.py) uses a focused foreground surface. It does not establish save and restore across launches. |
-| [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | Reaches the loader; 70 of 73 external references bind, including `forkpty`, `execlp`, `UIKeyboardImpl`, `UITextLoupe`, `UITextView` and `UIKeyboard`. | The first missing class is UIKit's `UIImageView`. No app code executes, window opens, or shell starts. |
+| [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | Reaches the loader; 71 of 73 external references bind, including `forkpty`, `execlp`, `UIKeyboardImpl`, `UITextLoupe`, `UITextView`, `UIKeyboard` and `UIImageView`. The isolated image-view client exercises retained CoreSurface buffers. | The first missing class is UIKit's `UIImage`. File-backed images remain unsupported. No app code executes, window opens, or shell starts. |
 
 The [keyboard view client](../fixtures/arm1176-runner/keyboard-view-sdk.m)
 checks frame changes, active keyboard lifetime and return-key state shared

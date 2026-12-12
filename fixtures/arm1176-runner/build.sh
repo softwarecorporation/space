@@ -40,7 +40,7 @@ xxd -i < "$build/printf.bin" > "$build/printf.inc"
 cp "$build/msg-send.bin" "$out/msg-send.bin"
 llvm-nm-19 -g --defined-only "$build/msg-send.arm" "$build/putchar.arm" "$build/perror.arm" | awk '$2=="T" {print "#define OFF_"$3" 0x"$1}' > "$build/guest-offsets.h"
 # Link guest calls and literal pools before exporting addresses to the x86 runner.
-for name in live term mach foundation layer uikit cfstring protocol coresurface libgcc crtlink color log; do
+for name in live term mach foundation cfstring coresurface layer uikit protocol libgcc crtlink color log; do
     unit=live-images; entry=${name}_register; extra=(); fp=()
     if [[ $name == log ]]; then
         unit=../../services/darwin-armv6-log; entry=NSLog
@@ -77,8 +77,12 @@ for name in live term mach foundation layer uikit cfstring protocol coresurface 
         unit=../../services/darwin-armv6-layer; entry=lk_layer
         fp=(-mfpu=vfp -mfloat-abi=softfp)
         ro=$(awk '$2=="ARM_LAYER_RO" {print $3}' "$here/live-layout.h")
-        extra=("--section-start=.rodata=$ro")
-        for symbol in foundation_object foundation_meta foundation_alloc_class foundation_drop_plain; do
+        extra=("--section-start=.rodata=$ro" "--defsym=objc_msgSend=$((dispatch+off))")
+        for symbol in cs_retain cs_release cs_width; do
+            va=$(awk -v key="VA_$symbol" '$2==key {print $3}' "$build/coresurface-symbols.h")
+            extra+=("--defsym=$symbol=$va")
+        done
+        for symbol in foundation_object foundation_meta foundation_alloc_class foundation_dealloc; do
             va=$(awk -v key="VA_$symbol" '$2==key {print $3}' "$build/foundation-symbols.h")
             extra+=("--defsym=$symbol=$va")
         done
@@ -90,11 +94,13 @@ for name in live term mach foundation layer uikit cfstring protocol coresurface 
         state=$(awk '$2=="ARM_UIKIT_STATE" {print $3}' "$here/live-layout.h")
         exit_fn=$(awk '$2=="VA_term_exit" {print $3}' "$build/term-symbols.h")
         extra=("--section-start=.rodata=$ro" "--defsym=ui_state=$state" "--defsym=term_exit=$exit_fn" "--defsym=objc_msgSend=$((dispatch+off))")
+        stret=$(awk '$2=="OFF_objc_msgSend_stret" {print $3}' "$build/guest-offsets.h")
+        extra+=("--defsym=objc_msgSend_stret=$((dispatch+stret))")
         for symbol in foundation_object foundation_meta foundation_extra foundation_dealloc foundation_pool foundation_alloc_large foundation_copy_utf8; do
             va=$(awk -v key="VA_$symbol" '$2==key {print $3}' "$build/foundation-symbols.h")
             extra+=("--defsym=$symbol=$va")
         done
-        for symbol in lk_layer lk_new_view_layer lk_drop_view_layer lk_frame lk_set_frame lk_bounds; do
+        for symbol in lk_layer lk_new_view_layer lk_drop_view_layer lk_frame lk_set_frame lk_bounds lk_set_surface lk_contents; do
             va=$(awk -v key="VA_$symbol" '$2==key {print $3}' "$build/layer-symbols.h")
             extra+=("--defsym=$symbol=$va")
         done

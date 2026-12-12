@@ -78,7 +78,7 @@ run('clang-19','-target','armv6-none-eabi','-c',here/'coresurface-client.S','-o'
 exe=out/'buffer'; run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','client.o','-o',exe)
 blob=exe.read_bytes(); header='ARMv6 entry 2400 segments 5 dylibs 5 imports 20 indirect 20 relocations 0\n'
 boot=runpy.run_path(str(scripts/'check-arm1176-sudoku.py'))['boot']
-def check(label,image,cases):
+def check(label,image,cases,header=header):
     exe.write_bytes(image); img=out/(label+'.bin')
     run(sys.executable,scripts/'pack-sci-image.py',a.kernel.resolve(),img,f'20:{exe}',f'21:{a.libsystem.resolve()}',f'45:{a.translator.resolve()}')
     boot(img,[(cmd,header+result) for cmd,result in cases],out/(label+'.log'))
@@ -93,4 +93,10 @@ for label,off,expected in [('wrong-owner',0x6000+2*12+7,'19/20 references; first
         ('wrong-version',blob.index(owner.encode())-8,'2/20 references; first unsupported 6008 _CoreSurfaceBufferCreate from '+owner)]:
     b=bytearray(blob); b[off]^=1
     check(label,b,[(plain,'ARM resolved '+expected+'\nARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
+exe.write_bytes(blob)
+run('clang-19','-target','armv6-none-eabi','-DIMAGE_VIEW','-c',here/'coresurface-client.S','-o','image-view.o')
+run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','image-view.o','-o','image-view.macho')
+fault='ARM exception\ndarwin: process exit 1'
+check('image-view',(out/'image-view.macho').read_bytes(),[(plain+' I',done+'147'),
+      *((plain+' '+mode,fault) for mode in 'FSN'),(plain+' I',done+'147')],header.replace('dylibs 5','dylibs 6'))
 exe.write_bytes(blob)

@@ -188,6 +188,11 @@ def ordinary_launches(root, out, args, cases, common, boot):
         assert hashlib.sha256(terminal).hexdigest() == '34e91d5e4412cb96cd6bf5eafd149315ffeb8ed8f31808a3a73dd46ca8cb14ba'
         # v85 __OBJC file offsets are VA-0x2000; __TEXT strings are VA-0x1000.
         def literal(va): return terminal[va-0x1000:].split(b'\0',1)[0]
+        # Two file-backed images, two views (init and initWithFrame:), then
+        # the setImage: sends at 0x3064 and 0x3078 share one selector cell.
+        cells=struct.unpack_from('<6I',terminal,0x2570)
+        assert [literal(struct.unpack_from('<I',terminal,cell-0x2000)[0]) for cell in cells]==[
+            b'UIImage',b'initWithContentsOfFile:',b'UIImageView',b'init',b'initWithFrame:',b'setImage:']
         _,parent,child,_,_,size,ivars,methods=struct.unpack_from('<8I',terminal,0x43c0)
         assert (literal(child),literal(parent),size,ivars,methods)==(b'ShellKeyboard',b'UIKeyboard',40,0x6440,0x61c0)
         count,key,encoding,offset=struct.unpack_from('<4I',terminal,0x4440)
@@ -216,7 +221,7 @@ def ordinary_launches(root, out, args, cases, common, boot):
             assert (literal(sel),literal(encoding),imp)==(name,b'c8@0:4',entry)
         check('ordinary-mobileterminal',args.mobileterminal,[('darwinrun Terminal',
               'ARMv6 entry 1b70 segments 6 dylibs 9 imports 43 indirect 51 relocations 24\n'
-              'ARM resolved 70/73 references; first unsupported 402c .objc_class_name_UIImageView from /System/Library/Frameworks/UIKit.framework/UIKit\n'
+              'ARM resolved 71/73 references; first unsupported 4028 .objc_class_name_UIImage from /System/Library/Frameworks/UIKit.framework/UIKit\n'
               'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
 
 

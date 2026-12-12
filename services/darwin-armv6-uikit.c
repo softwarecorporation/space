@@ -146,6 +146,10 @@ static const struct cls app_meta={&foundation_meta,&responder_meta,"UIApplicatio
 const struct cls uikit_application={&app_meta,&uikit_responder,"UIApplication",0,0x4001,sizeof(struct application),0,&application_methods};
 
 static id layer_class(id cls,const char *cmd) { return (id)&lk_layer; }
+static signed char view_enabled(struct view *v,const char *cmd) { return !(v->flags&1); }
+static void view_enable(struct view *v,const char *cmd,signed char value) {
+    v->flags=(v->flags&~1u)|!value;
+}
 static id init_frame(id self,const char *cmd,struct rect r) {
     struct view *v=(struct view *)self;
     if (!v->layer) {
@@ -173,7 +177,8 @@ static void invalidate(id self,const char *cmd) { repaint(self); }
 static void invalidate_rect(id self,const char *cmd,struct rect r) {
     if (r.width>0 && r.height>0) repaint(self);
 }
-LIST(view_methods,8,{"addSubview:","v12@0:4@8",(imp)add_subview},METHOD("superview","@",superview),
+LIST(view_methods,10,{"addSubview:","v12@0:4@8",(imp)add_subview},METHOD("superview","@",superview),
+     METHOD("isEnabled","c",view_enabled),{"setEnabled:","v12@0:4c8",(imp)view_enable},
      METHOD("setNeedsDisplay","v",invalidate),{"setNeedsDisplayInRect:","v24@0:4" RECT "8",(imp)invalidate_rect},
      METHOD("dealloc","v",view_dealloc),{"initWithFrame:","@24@0:4" RECT "8",(imp)init_frame},
      METHOD("frame",RECT,frame),METHOD("bounds",RECT,bounds));
@@ -241,6 +246,7 @@ const struct cls uikit_window={&window_meta,&uikit_view,"UIWindow",0,0x4001,size
 #include "darwin-armv6-alert.inc"
 #include "darwin-armv6-animation.inc"
 #include "darwin-armv6-keyboard.inc"
+#include "darwin-armv6-imageview.inc"
 extern id foundation_alloc_large(const struct cls *);
 static id large_view_alloc(id cls,const char *cmd) { return foundation_alloc_large((const struct cls *)cls); }
 LIST(large_view_methods,1,METHOD("alloc","@",large_view_alloc));

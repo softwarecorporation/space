@@ -233,6 +233,8 @@ for label,cls,cf,absent,implemented in [
         ('dictionary','NSMutableDictionary',True,False,True),
         ('wrong-loupe-owner','UITextLoupe',True,False,False),
         ('wrong-keyboard-owner','UIKeyboard',True,False,False),
+        ('control','UIControl',False,False,True),('image-view','UIImageView',False,False,True),
+        ('wrong-image-view-owner','UIImageView',True,False,False),
         ('scroller','UIScroller',False,False,True),('wrong-text-owner','UITextView',True,False,False),
         ('alert','UIAlertSheet',False,False,True),('wrong-alert-owner','UIAlertSheet',True,False,False)]:
     flags=(['-DDEP_CF'] if cf else [])+(['-DABSENT_FOUNDATION'] if absent else [])

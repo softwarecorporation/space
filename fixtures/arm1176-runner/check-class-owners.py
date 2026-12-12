@@ -170,8 +170,21 @@ def main():
             assert ext['_class_conformsToProtocol']==(612,(15,1,0,0x30e941c8)) and '_objc_getProtocol' not in ext
         if lib=='Foundation': assert ext['_NSProtocolFromString']==(5199,(15,1,8,0x308ba6ac))
         if lib=='UIKit':
-            for name in ('UIAnimation','UITransformAnimation','UIKeyboardImpl','UIKeyboard','UITextLoupe','UIScroller','UITextView'):
+            for name in ('UIAnimation','UITransformAnimation','UIKeyboardImpl','UIKeyboard','UITextLoupe','UIScroller','UITextView',
+                         'UIControl','UIImageView'):
                 assert ext['.objc_class_name_'+name][1]==(3,0,0,0)
+            parent,size,fields,sends=class_record(a.owner_directory/lib,'UIControl')
+            assert (parent,size)==('UIView',52)
+            assert [fields[k][0] for k in ('_targetActions','_previousPoint','_downTime','_controlFlags')]==[28,32,40,48]
+            assert sends['-shouldTrack']==('c8@0:4',0x323ef0fc)
+            assert sends['-setHighlighted:']==('v12@0:4c8',0x323ef044)
+            assert sends['-setRequiresDisplayOnTracking:']==('v12@0:4c8',0x323ef02c)
+            parent,size,fields,sends=class_record(a.owner_directory/lib,'UIImageView')
+            assert (parent,size,fields)==('UIControl',52,{})
+            assert sends['-initWithImage:']==('@12@0:4@8',0x3240d500)
+            assert sends['-setImage:']==('v12@0:4@8',0x3240d580)
+            assert sends['-shouldTrack']==('c8@0:4',0x3240d5c0)
+            assert sends['-imageRef']==('^{CGImage=}8@0:4',0x3240d650)
             animation_layout(a.owner_directory/lib)
             text_view_layout(a.owner_directory/lib)
             parent,size,fields,sends=class_record(a.owner_directory/lib,'UITextLoupe')
