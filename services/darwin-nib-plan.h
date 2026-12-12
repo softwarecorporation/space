@@ -42,4 +42,7 @@ struct darwin_nib_plan {
 int darwin_nib_startup_plan(const unsigned char *bytes, unsigned size, struct darwin_nib_plan *out);
 /* Also normalizes the compact two-object delegate archive. */
 int darwin_nib_main_plan(const unsigned char *bytes, unsigned size, struct darwin_nib_plan *out);
+/* Only for a validated plan and its original, still mapped bytes. */
+int darwin_nib_project_window(const unsigned char *bytes,const struct darwin_nib_plan *plan,
+                              unsigned uid,struct nib_window *out);
 #endif

@@ -169,38 +169,8 @@ static __attribute__((noinline)) void build_window(const void *app,const unsigne
     for (unsigned j=0;j<p->link_count;++j) {
         const struct nib_plan_link *l=&p->links[j];
         if (l->kind!=nib_outlet || l->source!=p->delegate || l->destination!=uid) continue;
-        /* The plan already verified both ownership and subview order. Avoid
-         * reinterpreting the archive with the detached outlet reader. */
-        struct nib_window model={.window=uid,.frame=p->objects[i].frame};
-        launch_text(bytes,p->objects[i].value,model.title);
-        for (unsigned k=0;k<p->object_count;++k) {
-            const struct nib_plan_object *view=&p->objects[k];
-            if (view->parent==uid && view->kind==nib_view) {
-                model.content=view->uid; model.bounds=view->frame;
-            }
-        }
-        if (!model.content) appkit_unsupported();
-        for (unsigned k=0;k<p->object_count;++k) {
-            const struct nib_plan_object *cell=&p->objects[k];
-            if ((cell->kind==nib_separator || cell->kind==nib_progress) && cell->parent==model.content) {
-                if (cell->ordinal>=nib_window_children) appkit_unsupported();
-                struct nib_control *row=&model.controls[cell->ordinal];
-                row->uid=cell->uid; row->kind=cell->kind==nib_separator ? nib_box : nib_spinner; row->frame=cell->frame;
-                ++model.count;
-                continue;
-            }
-            if (cell->kind!=nib_button_cell && cell->kind!=nib_text_cell &&
-                cell->kind!=nib_image_cell && cell->kind!=nib_search_cell && cell->kind!=nib_popup_cell) continue;
-            const struct nib_plan_object *view=&p->objects[nib_index(g,cell->parent)];
-            if (view->parent!=model.content) continue;
-            if (view->ordinal>=nib_window_children || (view->flags&nib_plan_disabled)) appkit_unsupported();
-            struct nib_control *row=&model.controls[view->ordinal];
-            row->uid=view->uid; row->cell=cell->uid; row->frame=view->frame;
-            row->kind=view->kind==nib_button_view ? nib_button : view->kind==nib_text ? nib_text_field :
-                view->kind==nib_search ? nib_search_field : view->kind==nib_popup ? nib_popup_button : nib_image_view;
-            launch_text(bytes,cell->value,row->value);
-            ++model.count;
-        }
+        struct nib_window model;
+        if (!darwin_nib_project_window(bytes,p,uid,&model)) appkit_unsupported();
         struct projected_window *w=materialize_window(app,&model);
         g->objects[i]=w; g->objects[nib_index(g,model.content)]=w->content;
         for (unsigned k=0;k<model.count;++k) {

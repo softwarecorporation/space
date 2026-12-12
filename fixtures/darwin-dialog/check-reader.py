@@ -31,18 +31,32 @@ def decode(blob):
 
 orig = decode(raw)
 assert orig and orig.window == 147 and orig.controls[3].uid == 193
-for mode in ('renumber','duplicate','wrong-cell','wrong-parent','wrong-control','invalid-frame','wrong-image','duplicate-action','wrong-target'):
+for mode in ('renumber','orphan','duplicate','wrong-cell','wrong-parent','wrong-control','invalid-frame','wrong-image','duplicate-action','wrong-target'):
     a = plistlib.loads(raw); o = a['$objects']
     if mode == 'renumber':
         def remap(v):
-            if isinstance(v, UID): return UID(len(o)-v.data) if v.data else v
+            if isinstance(v, UID): return UID(positions[v.data])
             if isinstance(v, dict): return {k: remap(value) for k,value in v.items()}
             if isinstance(v, list): return list(map(remap,v))
             return v
         o[196]['NS.string'] = 'Finish Review'; o[194] = '{{401, 270}, {126, 27}}'
-        # Change order and number of children, not just IDs.
+        # Remove both labels from the visual, ownership and editor tables.
         o[153]['NS.objects'] = [UID(193),UID(199),UID(182)]
-        a['$top'] = remap(a['$top']); a['$objects'] = [o[0], *map(remap,reversed(o[1:]))]
+        for keys,values in ((318,324),(325,326)):
+            for u in (154,157,174,176):
+                i=o[keys]['NS.objects'].index(UID(u))
+                o[keys]['NS.objects'].pop(i); o[values]['NS.objects'].pop(i)
+        live={0}
+        def visit(v):
+            if isinstance(v,UID) and v.data not in live:
+                live.add(v.data); visit(o[v.data])
+            elif isinstance(v,(list,dict)):
+                for item in v.values() if isinstance(v,dict) else v: visit(item)
+        visit(a['$top'])
+        order=[0,*sorted(live-{0},reverse=True)]
+        positions={old:new for new,old in enumerate(order)}
+        a['$top'] = remap(a['$top']); a['$objects'] = [remap(o[i]) for i in order]
+    elif mode == 'orphan': o[153]['NS.objects'] = [UID(193),UID(199),UID(182)]
     elif mode == 'duplicate': o[153]['NS.objects'].append(UID(193))
     elif mode == 'wrong-cell': o[193]['NSCell'] = UID(185)
     elif mode == 'wrong-parent': o[193]['NSSuperview'] = UID(147)
@@ -58,4 +72,4 @@ for mode in ('renumber','duplicate','wrong-cell','wrong-parent','wrong-control',
         assert q.uid != 193 and q.value == b'Finish Review' and q.frame.x == 401 and q.frame.h == 27
         assert q.target == w.owner and q.action == b'terminate:'
     else: assert w is None, mode
-print('PASS: renumbered, reordered, resized and retitled dialog; eight malformed graphs refused')
+print('PASS: renumbered, reordered, resized and retitled dialog; nine malformed graphs refused')

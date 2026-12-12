@@ -88,8 +88,10 @@ tag-table bounds without applying color conversion.
 
 The startup reader recognizes the cancel button's accessibility description
 dictionary (class row 88) and the search cell and field (rows 90–91).
-AppKit now builds the window from the validated ownership and subview order
-instead of parsing the archive again through the detached outlet reader.
+AppKit and the detached dialog probe build windows from the same validated
+ownership and subview order. Removing a view from `NSSubviews` but leaving
+it in the ownership table now fails both paths. The detached probe still
+binds only application actions and keeps delegate targets unresolved.
 A separate SDK launch in QEMU restored the text and placeholder and sent
 the field's action to the delegate. The reader accepts `NSBox` separators
 (class row 107) with empty subviews and a shared title cell. AppKit draws

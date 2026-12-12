@@ -18,8 +18,10 @@ The script verifies the nib digest, builds the SDK client and providers, uses
 the ordinary bundle packager, and checks the complete serial transcript.
 `$out/dialog-serial.log` records the guest results. A separate reader check
 renumbers the object table, changes the order and number of children, and
-changes the Quit title and frame. It also rejects eight broken relationships
-or values. Neither check rewrites the original nib.
+changes the Quit title and frame. It also rejects nine broken relationships
+or values. Removing labels requires removing their ownership and editor
+entries too: the detached projection uses the same startup plan as a live
+launch. Neither check rewrites the original nib.
 
 The selected connector is `SpectacleAppDelegate.accessiblityAccessDialogWindow`
 (the archived spelling). The window template is UID 147; its content view is
