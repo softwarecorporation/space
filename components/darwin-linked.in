@@ -83,6 +83,9 @@ const DARWIN-PROVIDER-COUNT = 24
 const DARWIN-XML-HEAP-VA = 0x60652000
 const DARWIN-STACK-VA = 0x60000000
 const DARWIN-STACK-SIZE = 65536
+// Grow the main stack down to 512 KiB without moving argv, provider slots,
+// the heap or the worker's separate 64 KiB stack and queue page.
+const DARWIN-STACK-EXTRA = 0x70000
 const DARWIN-WORKER-VA = 0x61000000
 var darwin-worker-stack: Int = 0
 var darwin-queue-page: Int = 0
@@ -866,7 +869,7 @@ fn darwin-app-byte(va: Int) -> Int {
     if offset < load64(darwin-dylib-plan + 40) { return darwin-dylib-image + offset }
     return darwin-staged-byte(darwin-dylib-pages, offset)
   }
-  if va >= DARWIN-STACK-VA && va < DARWIN-STACK-VA + darwin-private-bytes { return darwin-app-stack + (va - DARWIN-STACK-VA) }
+  if va >= DARWIN-STACK-VA - DARWIN-STACK-EXTRA && va < DARWIN-STACK-VA + darwin-private-bytes { return darwin-app-stack + (va - DARWIN-STACK-VA) }
   if va >= DARWIN-XML-HEAP-VA && va < DARWIN-XML-HEAP-VA + darwin-xml-private-bytes { return darwin-app-stack + darwin-private-bytes + (va - DARWIN-XML-HEAP-VA) }
   if va >= DARWIN-INSTANCE-VA + 32 && va < load32(darwin-app-path + 4032) {
     return darwin-app-stack + darwin-private-bytes + darwin-xml-private-bytes + 4096 + (va - DARWIN-INSTANCE-VA)
@@ -1252,7 +1255,7 @@ fn darwin-app-finish(mapped: Int) -> void {
   if darwin-queue-page != 0 { cpu-mem-fill64(darwin-queue-page, 0, 512) }
   darwin-release-pages(mapped, darwin-app-pages, DARWIN-APP-BASE, 8192)
   if darwin-dylib-ordinal != 0 { darwin-release-pages(mapped, darwin-dylib-pages, DARWIN-DYLIB-VA, DARWIN-DYLIB-LIMIT / 4096) }
-  cpu-mem-fill64(darwin-app-stack, 0, darwin-private-size() / 8)
+  cpu-mem-fill64(darwin-app-stack - DARWIN-STACK-EXTRA, 0, (darwin-private-size() + DARWIN-STACK-EXTRA) / 8)
   store64(darwin-app-path + 4080, 0)
   let rx = load64(darwin-app-path + 4088)
   for idx in 0..DARWIN-PROVIDER-COUNT {
@@ -1343,7 +1346,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   // frame-alloc panics on exhaustion. Budget rounded payloads plus an upper
   // bound for the domain, stack, indices and page tables before allocating.
   let private-size = darwin-private-size()
-  let needed = 0x42000 + private-size - DARWIN-PRIVATE-SIZE
+  let needed = 0x42000 + private-size - DARWIN-PRIVATE-SIZE + DARWIN-STACK-EXTRA + 4096 // lower stack page table
   let graphical-malloc = darwin-graphical-malloc()
   if graphical-malloc { needed = needed + DARWIN-MALLOC-BYTES + 3 * 4096 } // metadata, directory and page table
   if private-size > darwin-private-bytes + darwin-xml-private-bytes + 4096 { needed = needed + 4096 } // separate instance page table
@@ -1381,7 +1384,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
     darwin-app-domain = domain
     darwin-app-pages = alloc(8192 * 8)
     cpu-mem-fill64(darwin-app-pages, 0, 8192)
-    darwin-app-stack = (alloc(private-size + 4095) + 4095) & -4096
+    darwin-app-stack = ((alloc(private-size + DARWIN-STACK-EXTRA + 4095) + 4095) & -4096) + DARWIN-STACK-EXTRA
     domain-map-user-support(domain)
     // Copy only the path; the loader owns the guest image directory at the end.
     darwin-app-path = frame-alloc()
@@ -1399,7 +1402,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
       store32(darwin-app-path + 4072, darwin-dylib-category-slot)
     }
     domain-map-user-readonly(domain, DARWIN-PATH-VA, darwin-app-path)
-    darwin-map-private(DARWIN-STACK-VA, darwin-app-stack, darwin-private-bytes)
+    darwin-map-private(DARWIN-STACK-VA - DARWIN-STACK-EXTRA, darwin-app-stack - DARWIN-STACK-EXTRA, darwin-private-bytes + DARWIN-STACK-EXTRA)
     darwin-map-private(DARWIN-XML-HEAP-VA, darwin-app-stack + darwin-private-bytes, darwin-xml-private-bytes)
     let runtime-offset = darwin-private-bytes + darwin-xml-private-bytes
     if private-size > runtime-offset {
@@ -1445,7 +1448,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
     darwin-map-library-data(domain, 8, 192)  // ApplicationServices or CoreFoundation
     darwin-map-library-data(domain, 10, 512) // Carbon
   }
-  cpu-mem-fill64(darwin-app-stack, 0, private-size / 8)
+  cpu-mem-fill64(darwin-app-stack - DARWIN-STACK-EXTRA, 0, (private-size + DARWIN-STACK-EXTRA) / 8)
   let sp = darwin-app-arguments(args, load64(darwin-app-plan + 8))
   if sp == 0 { serial-write-cstr(port, "darwin: expected 1 to 32 arguments\n"); return }
   let scratch = darwin-app-plan + DARWIN-LI-PLAN-SIZE

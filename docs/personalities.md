@@ -266,8 +266,16 @@ authority over other applications, so AppKit leaves Hide Others and Show
 All disabled with neither a target nor an action. This applies only to
 menu commands addressed to the application owner. The SDK guest checks
 both commands, normal Preferences delivery and refusal of a misdirected
-connector. In QEMU Sloth enters its own volume setup code. Its 128-record
-`statfs` buffer exceeds the 64 KiB main stack before `getfsstat` can run.
+connector. In QEMU Sloth returns from its own mounted-filesystem scan with
+a 128-record `statfs` buffer. It next requests fast enumeration of the
+volume dictionary before displaying a window.
+
+The linked main stack grows down from `0x60010000` to `0x5ff90000`
+(512 KiB, user RW/NX). The loader clears it on entry and return without
+moving argv or the private heap. The worker keeps its separate 64 KiB
+stack. Libobjc still limits stack spelling and weak-slot checks to the
+original upper 64 KiB. The [SDK volume probe](../fixtures/darwin-statfs/)
+checks short and full writes and an untouched final record on the stack.
 
 Sloth's 15 menu control connectors without `NSDestination` request responder
 dispatch. The reader preserves a nil target for these menu actions. Explicit
@@ -975,7 +983,7 @@ call `NSApplicationMain` with a compact delegate nib and the complete Spectacle
 UTF-8 XML manifest and selected nib. It closes each descriptor after mapping,
 unmaps the archive before custom initialization and maps it again to recheck
 bindings before calling setters. The nib can span up to 1 MiB without using
-the guest's 64 KiB stack for the file. CoreFoundation can read an ASCII
+the guest's main stack for the file. CoreFoundation can read an ASCII
 bundle identifier alongside UTF-8 metadata, but its inline plist strings
 still reject non-ASCII values rather than treating bytes as UTF-16 units.
 AppKit links the read-only nib reader directly. It checks the classes,
