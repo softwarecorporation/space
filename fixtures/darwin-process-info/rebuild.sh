@@ -18,3 +18,9 @@ clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -std=c11 -fblocks -Os 
 ld64.lld-19 -arch x86_64 -pie -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
     "$out/waitpid.o" -lSystem -o "$out/waitpid.macho"
 cmp "$out/waitpid.macho" "$here/waitpid.macho"
+
+clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -std=c11 -fblocks -Os -Wall -Wextra -Werror \
+    -Wno-deprecated-declarations -fno-stack-protector -c "$here/process-name.c" -o "$out/process-name.o"
+ld64.lld-19 -arch x86_64 -pie -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
+    "$out/process-name.o" -framework CoreFoundation -framework ApplicationServices -lSystem -o "$out/process-name.macho"
+cmp "$out/process-name.macho" "$here/process-name.macho"

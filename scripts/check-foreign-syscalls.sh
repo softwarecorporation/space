@@ -1347,6 +1347,14 @@ awk '/^NSProcessInfo: PASS pid=[1-9][0-9]*$/ { ids[$3]++; n++ } END { exit !(n =
 [ "$(grep -cxF 'darwin: process exit 0' "$SERIAL_LOG")" = 2 ]
 echo 'PASS: Foundation and getpid agree on distinct launch IDs; selector lookup distinguishes class and instance methods'
 
+axproviders=("$libsystem" "28:$BUILD_DIR/applicationservices.bin" "29:$BUILD_DIR/corefoundation.bin")
+for exe in process-name.macho Renamed; do
+  cp "$SPACE_DIR/fixtures/darwin-process-info/process-name.macho" "$BUILD_DIR/$exe"
+  run_linked "name-$exe" "$BUILD_DIR/$exe" "darwinrun alias $exe\n" "${axproviders[@]}" "22:$BUILD_DIR/coregraphics.bin"
+  grep -qxF 'darwin: process exit 0' "$SERIAL_LOG"
+done
+echo 'PASS: Process Manager copies the selected executable name, rejects foreign PIDs and releases owned strings'
+
 run_linked waitpid "$SPACE_DIR/fixtures/darwin-process-info/waitpid.macho" 'darwinrun waitpid\ndarwinrun waitpid\n' "$libsystem"
 wait_ok=('space> darwinrun waitpid' 'waitpid: no children with live GCD worker: PASS' 'darwin: process exit 0')
 sed -n '/^space> darwinrun waitpid$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${wait_ok[@]}" "${wait_ok[@]}" 'space> halt')
@@ -2191,7 +2199,6 @@ done
 echo 'PASS: NSApplicationMain connects the delegate before launch and refuses unsupported live graphs before init'
 
 axvalue="$SPACE_DIR/fixtures/darwin-axvalue/axvalue.macho"
-axproviders=("$libsystem" "28:$BUILD_DIR/applicationservices.bin" "29:$BUILD_DIR/corefoundation.bin")
 run_linked axvalue-missing-coregraphics "$axvalue" 'darwinrun axvalue\n' "${axproviders[@]}"
 sed -n '/^space> darwinrun axvalue$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'space> darwinrun axvalue' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')

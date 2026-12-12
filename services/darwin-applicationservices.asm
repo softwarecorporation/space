@@ -1,17 +1,19 @@
 ; Process-local AX values and application references. A reference identifies
 ; a pid; it carries no authority to inspect or change the target's windows.
 bits 64
-org 0x50006000
 default rel
+section .provider progbits alloc exec nowrite align=16
 %include "darwin-objc-root-layout.inc"
 db 'SPDYLIB1'
-dd 0, 10
+dd 0, (exports_end-exports)/8
+exports:
 dd create_name-$$, create-$$, type_id_name-$$, type_id-$$
 dd type_name-$$, ax_slot_type-$$, get_name-$$, get_value-$$
 dd element_create_name-$$, element_create-$$, element_type_name-$$, element_type-$$
 dd element_pid_name-$$, element_pid-$$, trusted_name-$$, trusted-$$
 dd attribute_copy_name-$$, attribute_copy-$$, attribute_set_name-$$, attribute_set-$$
-create_name:  db '_AXValueCreate',0
+dd process_name-$$, process-$$, copy_name-$$, copy_process-$$
+exports_end:
 times 0x71-($-$$) db 0
 type_name:    db '_AXValueGetType',0
 get_name:     db '_AXValueGetValue',0
@@ -220,5 +222,12 @@ attribute_request:
     mov eax,-25211               ; kAXErrorAPIDisabled
     ret
 
-times 4092-($-$$) db 0
+create_name: db '_AXValueCreate',0
+process_name: db '_GetProcessForPID',0
+copy_name: db '_CopyProcessName',0
+extern GetProcessForPID, CopyProcessName
+process: jmp GetProcessForPID
+copy_process: jmp CopyProcessName
+
+section .provider_tag progbits alloc noexec nowrite align=1
 db 'AXW1'                       ; shared slot reservation and immutable AX payloads

@@ -53,8 +53,12 @@ framework import records and completes Sparkle's 5,564 pointer rebases.
 Framework rebase streams allow 8,192 actions. Executable rebases and all
 bind streams retain the 4,096 limit. Sparkle now resolves its legacy log
 calls and leaves the optional `NSURLSession` and `NSURLSessionConfiguration`
-class references nil. The framework finishes binding. The loader then stops
-on the Sloth executable's `_CopyProcessName` import before entry.
+class references nil. The framework finishes binding. Sloth resolves
+`_CopyProcessName` and stops at `_LSCopyApplicationURLsForURL` before entry.
+The [Process Manager client](../fixtures/darwin-process-info/process-name.c)
+checks `GetProcessForPID` and `CopyProcessName` independently. Only the
+current activation is visible. Its name is the ASCII executable basename,
+not a localized bundle name. A serial number grants no AX access.
 Binding the lookup function does not mean Sparkle's optional
 CoreFoundation symbols exist.
 

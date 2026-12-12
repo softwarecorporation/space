@@ -8,6 +8,8 @@ SECTIONS {
     .body (DEFINED(provider_body) ? provider_body : body_file_address) : AT(body_file_address) {
         *(.string_exports)
         *(.text*) *(.rodata*)
+        . = DEFINED(provider_tag) ? ABSOLUTE(provider_tag) : .;
+        *(.provider_tag)
         . = ALIGN(4096);
     }
     ASSERT(SIZEOF(.header) <= 4096, "provider ABI outside first page")

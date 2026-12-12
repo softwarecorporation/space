@@ -20,6 +20,16 @@ The test does not assume consecutive PIDs or query the operating system version.
 | `NSProcessInfo` | `init` | YES: inherited from `NSObject` |
 | `NSObject` | `processIdentifier` | NO: implemented on the subclass, not its parent |
 
+## Process Manager identity
+
+Pack `process-name.macho` with libSystem, CoreGraphics, ApplicationServices
+and CoreFoundation. Run `darwinrun alias process-name.macho`. Rename the
+packed input to `Renamed`, repack and run `darwinrun alias Renamed`. Both
+runs must exit 0. The client alternates between `kCurrentProcess` and the
+serial number returned for `getpid()` across 100 copy/release cycles. It
+rejects unrelated identifiers and null arguments and checks the name against
+the expected basename supplied as the argument, independently of `argv[0]`.
+
 ## Waiting in a childless activation
 
 `waitpid.macho` is a C client linked only to libSystem. It starts a GCD worker
