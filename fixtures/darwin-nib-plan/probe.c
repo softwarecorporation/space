@@ -19,6 +19,15 @@ static int equals(struct nib_plan_text t,const char *s)
 {
     return t.len==strlen(s) && !memcmp(archive+t.off,s,t.len);
 }
+static unsigned view(unsigned kind,unsigned parent,unsigned ordinal,int x,int y,int w,int h)
+{
+    for (unsigned i=0;i<plan.object_count;++i) {
+        struct nib_plan_object o=plan.objects[i];
+        if (o.kind==kind && o.parent==parent && o.ordinal==ordinal && o.frame.x==x &&
+            o.frame.y==y && o.frame.w==w && o.frame.h==h) return o.uid;
+    }
+    return 0;
+}
 static unsigned updater(void)
 {
     for (unsigned i=0;i<plan.link_count;++i) {
@@ -127,6 +136,16 @@ int main(void)
         }
     }
     if (selected!=1 || actions!=5) return 31;
+    n=load("/Applications/Plan.app/Contents/Resources/Scroll.nib");
+    if (!n || !darwin_nib_startup_plan(archive,n,&plan) || plan.object_count!=60 || plan.link_count!=51) return 33;
+    unsigned scroll=view(nib_scroll,152,5,22,81,850,469);
+    unsigned clip=view(nib_clip,scroll,0,1,0,848,468);
+    if (!scroll || !clip || !view(nib_outline,clip,0,0,0,848,445) || !view(nib_header,scroll,1,0,0,848,17) ||
+        !view(nib_scroller,scroll,2,1,119,223,15) || !view(nib_scroller,scroll,4,224,17,15,102)) return 34;
+    n=load("/Applications/Plan.app/Contents/Resources/BadScroll.nib");
+    memset(&plan,0x5a,sizeof plan);
+    if (!n || darwin_nib_startup_plan(archive,n,&plan)) return 35;
+    for (unsigned i=0;i<sizeof plan;++i) if (((unsigned char *)&plan)[i]!=0x5a) return 36;
     n=load("/Applications/Plan.app/Contents/Resources/BadSearch.nib");
     memset(&plan,0x5a,sizeof plan);
     if (!n || darwin_nib_startup_plan(archive,n,&plan)) return 21;

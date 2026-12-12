@@ -424,9 +424,9 @@ int darwin_nib_window(const unsigned char *bytes, unsigned size, const char *out
 #ifdef SPACE_NIB_STARTUP_PLAN
 #include "darwin-nib-plan.h"
 
-enum { plan_rows=1536, pk_data=nib_popup_cell+1, pk_array, pk_mut_array, pk_set,
+enum { plan_rows=1536, pk_data=nib_scroller+1, pk_array, pk_mut_array, pk_set,
        pk_outlet, pk_action, pk_local, pk_resource, pk_font, pk_button_source, pk_icc, pk_gray, pk_color,
-       pk_dictionary, pk_submit, pk_cancel, pk_box_title,
+       pk_dictionary, pk_corner, pk_submit, pk_cancel, pk_box_title, pk_header_clip,
        pk_string, pk_integer, pk_descriptor, pk_nil, pk_return };
 
 /* Each line is a complete archived chain (NSObject terminator implicit).
@@ -438,15 +438,20 @@ static const char plan_chains[] =
     "NSButtonCell NSActionCell NSCell\nNSImageCell NSCell\n"
     "NSSearchField NSTextField NSControl NSView NSResponder\nNSSearchFieldCell NSTextFieldCell NSActionCell NSCell\n"
     "NSBox NSView NSResponder\nNSPopUpButton NSButton NSControl NSView NSResponder\nNSClassSwapper\n"
-    "NSPopUpButtonCell NSMenuItemCell NSButtonCell NSActionCell NSCell\nNSIBObjectData\nNSArray\n"
+    "NSPopUpButtonCell NSMenuItemCell NSButtonCell NSActionCell NSCell\n"
+    "NSScrollView NSView NSResponder\nNSClipView NSView NSResponder\n"
+    "NSOutlineView NSTableView NSControl NSView NSResponder\nNSTableHeaderView NSView NSResponder\n"
+    "NSScroller NSControl NSView NSResponder\nNSIBObjectData\nNSArray\n"
     "NSMutableArray NSArray\nNSMutableSet NSSet\nNSNibOutletConnector NSNibConnector\n"
     "NSNibControlConnector NSNibConnector\nNSLocalizableString NSString\nNSCustomResource\nNSFont\nNSButtonImageSource\n"
-    "NSMutableData NSData\nNSColorSpace\nNSColor\nNSMutableDictionary NSDictionary\n";
+    "NSMutableData NSData\nNSColorSpace\nNSColor\nNSMutableDictionary NSDictionary\n_NSCornerView NSView NSResponder\n";
 
 /* One dictionary schema per chain. ? = optional field. i/r/b/d/s are raw
  * plist scalars; L is a raw UID list. Remaining codes constrain keyed UIDs. */
 #define PLAN_CONTROL "oNSCell SNSFrame bNSAllowsLogicalLayoutDirection oNSNextResponder oNSSuperview iNSvFlags 0NSNibTouchBar bNSEnabled "
 #define SEARCH_BUTTON "iNSCellFlags iNSCellFlags2 SNSKeyEquivalent iNSPeriodicDelay iNSPeriodicInterval oNSTarget iNSButtonFlags iNSButtonFlags2 SNSAction "
+#define SCROLL_CHILD "oNSSuperview oNSNextResponder iNSvFlags 0NSNibTouchBar "
+#define CLIP_FIELDS SCROLL_CHILD "SNSFrame aNSSubviews oNSNextKeyView oNSDocView bNSAutomaticallyAdjustsContentInsets"
 static const char plan_fields[] =
     "SNSClassName\n"
     "TNSTitle aNSMenuItems\n"
@@ -473,6 +478,16 @@ static const char plan_fields[] =
     "oNSControlView oNSMenu MNSMenuItem ?iNSSelectedIndex FNSSupport SNSAlternateContents FNSAlternateImage SNSKeyEquivalent "
         "iNSCellFlags iNSCellFlags2 iNSButtonFlags iNSButtonFlags2 iNSPeriodicDelay iNSPeriodicInterval iNSPreferredEdge "
         "iNSArrowPosition bNSAltersState bNSUsesItemFromMenu bNSMenuItemRespectAlignment\n"
+    SCROLL_CHILD "SNSFrame aNSSubviews oNSNextKeyView oNSContentView hNSHeaderClipView cNSCornerView "
+        "oNSHScroller oNSVScroller iNSsFlags dNSScrollAmts rNSMagnification rNSMaxMagnification rNSMinMagnification bNSViewIsLayerTreeHost\n"
+    CLIP_FIELDS " SNSBounds iNScvFlags bNSViewIsLayerTreeHost\n"
+    SCROLL_CHILD "SNSFrameSize aNSSubviews oNSHeaderView cNSCornerView iNSTvFlags bNSViewIsLayerTreeHost "
+        "bNSControlAllowsExpansionToolTips iNSColumnAutoresizingStyle bNSAllowsLogicalLayoutDirection "
+        "iNSDraggingSourceMaskForNonLocal iNSTableViewDraggingDestinationStyle rNSIntercellSpacingHeight "
+        "rNSRowHeight iNSDraggingSourceMaskForLocal rNSIntercellSpacingWidth iNSTableViewGroupRowStyle "
+        "bNSAllowsTypeSelect bNSOutineViewStronglyReferencesItems\n"
+    "hNSSuperview hNSNextResponder iNSvFlags 0NSNibTouchBar SNSFrameSize SNSReuseIdentifierKey oNSTableView\n"
+    SCROLL_CHILD "SNSFrame SNSAction ?iNSsFlags bNSAllowsLogicalLayoutDirection oNSControlTarget oNSTarget SNSControlAction\n"
     "oNSRoot aNSConnections aNSObjectsKeys aNSObjectsValues aNSOidsKeys aNSOidsValues mNSVisibleWindows "
         "aNSAccessibilityConnectors aNSAccessibilityOidsKeys aNSAccessibilityOidsValues\n"
     "LNS.objects\nLNS.objects\nLNS.objects\n"
@@ -481,8 +496,12 @@ static const char plan_fields[] =
     "SNSImageName\npNS.data\n9NSID zNSModel INSICC\n"
     "iNSColorSpace ?SNSCatalogName ?SNSColorName ?CNSColor ?dNSWhite ?dNSComponents ?GNSCustomColorSpace\n"
     "LNS.keys LNS.objects\n"
+    SCROLL_CHILD "SNSFrameSize\n"
     SEARCH_BUTTON "SNSContents\n" SEARCH_BUTTON "aNSAccessibilityOverriddenAttributes\n"
-    "iNSCellFlags FNSSupport CNSBackgroundColor CNSTextColor TNSContents iNSCellFlags2\n";
+    "iNSCellFlags FNSSupport CNSBackgroundColor CNSTextColor TNSContents iNSCellFlags2\n"
+    CLIP_FIELDS "\n";
+#undef CLIP_FIELDS
+#undef SCROLL_CHILD
 #undef SEARCH_BUTTON
 #undef PLAN_CONTROL
 
@@ -514,7 +533,7 @@ static unsigned plan_descriptor(struct nib_reader *r,unsigned ref)
     struct nib_span name,chain;
     if (!nib_fields(r,ref,2) || !nib_span(r,nib_field(r,ref,"$classname"),5,&name) ||
         !nib_span(r,nib_field(r,ref,"$classes"),10,&chain)) return 0;
-    for (unsigned k=nib_custom;k<=pk_dictionary;++k) {
+    for (unsigned k=nib_custom;k<=pk_corner;++k) {
         const char *p=plan_line(plan_chains,k); unsigned i=0;
         for (;;) {
             unsigned n=0; while (p[n]!=' ' && p[n]!='\n') ++n;
@@ -572,6 +591,11 @@ static int plan_classify(struct plan_reader *p)
         unsigned v=instance_uid(r,nib_ref(r,r->objects,u),"NSTitleCell");
         if (v>=r->objects.n || (p->kind[v]!=nib_text_cell && p->kind[v]!=pk_box_title)) return 0;
         p->kind[v]=pk_box_title;
+    } else if (p->kind[u]==nib_scroll) {
+        /* The header clip is a private visual parent, not an editor object. */
+        unsigned clip=instance_uid(r,nib_ref(r,r->objects,u),"NSHeaderClipView");
+        if (clip>=r->objects.n || p->kind[clip]!=nib_clip) return 0;
+        p->kind[clip]=pk_header_clip;
     }
     return 1;
 }
@@ -582,7 +606,7 @@ static int plan_enqueue(struct plan_reader *p,unsigned uid)
     if (p->visit[uid]==plan_unseen) p->visit[uid]=plan_pending;
     return 1;
 }
-static int plan_owned(unsigned k) { return k>=nib_custom && k<=nib_popup_cell; }
+static int plan_owned(unsigned k) { return k>=nib_custom && k<=nib_scroller; }
 static int plan_value(struct plan_reader *p,unsigned ref,char type)
 {
     struct nib_reader *r=&p->r; struct nib_span s; struct nib_plan_text text;
@@ -626,6 +650,8 @@ static int plan_value(struct plan_reader *p,unsigned ref,char type)
     case 'I': return k==pk_icc;
     case 'B': return k==pk_submit || k==pk_cancel;
     case 'H': return k==pk_box_title;
+    case 'h': return k==pk_header_clip;
+    case 'c': return k==pk_corner;
     }
     return 0;
 }
@@ -666,7 +692,7 @@ static int plan_graph(struct plan_reader *p,unsigned data)
         for (unsigned u=0;u<rows;++u) if (p->visit[u]==plan_pending) {
             p->visit[u]=plan_done;
             ++reached;
-            if (p->kind[u]<=pk_box_title && !plan_dictionary(p,u)) return 0;
+            if (p->kind[u]<=pk_header_clip && !plan_dictionary(p,u)) return 0;
         }
     } while (before!=reached);
     if (reached!=rows) return 0; /* closed profile, no detached rows */
@@ -793,7 +819,7 @@ static int plan_children(struct plan_reader *p,unsigned obj,struct nib_plan_obje
         if (u>=p->r.objects.n || !p->slot[u]) return 0;
         struct nib_plan_object *c=&q->objects[p->slot[u]-1];
         int subview=(c->kind>=nib_text && c->kind<=nib_image) || c->kind==nib_search ||
-            c->kind==nib_separator || c->kind==nib_popup || c->kind==nib_popup_subclass;
+            c->kind==nib_separator || c->kind==nib_popup || c->kind==nib_popup_subclass || c->kind==nib_scroll;
         if (c->parent!=parent->uid || c->ordinal!=NIB_BAD ||
             (parent->kind==nib_view ? !subview : c->kind!=nib_item)) return 0;
         c->ordinal=i;
@@ -839,6 +865,59 @@ static int plan_int_is(struct nib_reader *r,unsigned obj,const char *key,int exp
     return plan_int(r,nib_field(r,obj,key),&value) && value==expected;
 }
 
+static int visual_parent(struct nib_reader *r,unsigned obj,unsigned parent)
+{
+    return instance_uid(r,obj,"NSSuperview")==parent && instance_uid(r,obj,"NSNextResponder")==parent;
+}
+
+/* A scroll view owns both scrollers and the header, but the private header
+ * clip occupies the header's position in NSSubviews. Neither private view
+ * gets a slot, an outlet or an action. */
+static int plan_scroll(struct plan_reader *p,struct darwin_nib_plan *q,unsigned obj,unsigned uid)
+{
+    struct nib_reader *r=&p->r;
+    struct nib_span children;
+    if (!plan_list(r,obj,"NSSubviews",&children) || children.n!=5) return 0;
+    unsigned content=instance_uid(r,obj,"NSContentView"),clip=instance_uid(r,obj,"NSHeaderClipView");
+    unsigned corner=instance_uid(r,obj,"NSCornerView");
+    unsigned views[]={content,clip,instance_uid(r,obj,"NSHScroller"),corner,instance_uid(r,obj,"NSVScroller")};
+    const unsigned char kinds[]={nib_clip,pk_header_clip,nib_scroller,pk_corner,nib_scroller};
+    if (instance_uid(r,obj,"NSNextKeyView")!=content) return 0;
+    unsigned docs[2];
+    for (unsigned i=0;i<5;++i) {
+        unsigned v=views[i];
+        if (v>=r->objects.n || p->kind[v]!=kinds[i] || plan_member(r,children,i)!=v) return 0;
+        unsigned child=nib_ref(r,r->objects,v);
+        if (!visual_parent(r,child,uid)) return 0;
+        if (p->slot[v]) {
+            struct nib_plan_object *part=&q->objects[p->slot[v]-1];
+            if (part->parent!=uid || part->ordinal!=NIB_BAD) return 0;
+            part->ordinal=i;
+        }
+        struct nib_rect bounds;
+        if (i==3) {
+            if (!nib_geometry(r,instance_ref(r,child,"NSFrameSize"),1,&bounds)) return 0;
+        } else if (i<2) {
+            struct nib_span list;
+            unsigned doc=instance_uid(r,child,"NSDocView");
+            if (doc>=r->objects.n || p->kind[doc]!=(i ? nib_header : nib_outline) ||
+                !plan_list(r,child,"NSSubviews",&list) || list.n!=1 || plan_member(r,list,0)!=doc ||
+                instance_uid(r,child,"NSNextKeyView")!=doc || !visual_parent(r,nib_ref(r,r->objects,doc),v) ||
+                !nib_geometry(r,instance_ref(r,child,i ? "NSFrame" : "NSBounds"),0,&bounds)) return 0;
+            struct nib_plan_object *part=&q->objects[p->slot[doc]-1];
+            if (part->parent!=(i ? uid : content) || part->ordinal!=NIB_BAD) return 0;
+            part->ordinal=i;
+            docs[i]=doc;
+        } else if ((i==2 ? !plan_int_is(r,child,"NSsFlags",1) : nib_field(r,child,"NSsFlags")!=NIB_BAD) ||
+                   instance_uid(r,child,"NSControlTarget")!=uid || instance_uid(r,child,"NSTarget")!=uid ||
+                   !nib_string(r,instance_ref(r,child,"NSControlAction"),"_doScroller:") ||
+                   !nib_string(r,instance_ref(r,child,"NSAction"),"_doScroller:")) return 0;
+    }
+    unsigned outline=nib_ref(r,r->objects,docs[0]);
+    return instance_uid(r,outline,"NSHeaderView")==docs[1] && instance_uid(r,outline,"NSCornerView")==corner &&
+        instance_uid(r,nib_ref(r,r->objects,docs[1]),"NSTableView")==docs[0] && plan_empty(r,outline,"NSSubviews");
+}
+
 static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct nib_plan_object *o)
 {
     struct nib_reader *r=&p->r; unsigned u=o->uid, obj=nib_ref(r,r->objects,u);
@@ -858,6 +937,14 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
     case nib_view:
         return pk==nib_window_template && instance_uid(r,par,"NSWindowView")==u &&
             nib_geometry(r,instance_ref(r,obj,"NSFrameSize"),1,&o->frame) && plan_children(p,obj,o,"NSSubviews",q);
+    case nib_scroll:
+        return pk==nib_view && visual_parent(r,obj,parent) &&
+            nib_geometry(r,instance_ref(r,obj,"NSFrame"),0,&o->frame) && plan_scroll(p,q,obj,u);
+    case nib_clip: case nib_scroller:
+        return pk==nib_scroll && nib_geometry(r,instance_ref(r,obj,"NSFrame"),0,&o->frame);
+    case nib_outline: case nib_header:
+        return pk==(o->kind==nib_outline ? nib_clip : nib_scroll) &&
+            nib_geometry(r,instance_ref(r,obj,"NSFrameSize"),1,&o->frame);
     case nib_menu:
         return (parent==q->owner || (pk==nib_item && instance_uid(r,par,"NSSubmenu")==u) ||
             (pk==nib_popup_cell && instance_uid(r,par,"NSMenu")==u)) &&
@@ -1039,7 +1126,7 @@ int darwin_nib_startup_plan(const unsigned char *bytes,unsigned size,struct darw
     unsigned char has_return[nib_plan_objects]={0};
     for (unsigned i=0;i<q.object_count;++i) {
         struct nib_plan_object *o=&q.objects[i]; unsigned k=p.kind[o->parent];
-        if ((k==nib_view || k==nib_menu) && o->ordinal==NIB_BAD) return 0;
+        if ((k==nib_view || k==nib_menu || k==nib_scroll || k==nib_clip) && o->ordinal==NIB_BAD) return 0;
         if (o->kind==nib_button_cell && o->key.len==1 && bytes[o->key.off]=='\r') {
             unsigned view=q.objects[p.slot[o->parent]-1].parent;
             if (has_return[p.slot[view]-1]++) return 0;

@@ -110,11 +110,13 @@ The [startup profile](../fixtures/darwin-nib-plan/) fits 208 objects and
 including 25 bindings and 26 help connectors. The SDK probe exercises the
 capacity with ordinary outlets, not those binding and help semantics.
 
-The first unrecognized class in Sloth is `NSTableHeaderView` (row 193).
-Scroll view 182 owns header 189, but the header's visual parent is clip
-190, which has no independent editor identity. The header and outline 186
-also reference each other. Space does not yet materialize that hierarchy.
-The guest exits 127 before delegate initialization.
+Sloth's scroll view 182 owns header 189, but the header's visual parent is
+clip 190, which has no independent editor identity. The reader checks that
+layout, both scroller targets and the reciprocal header and outline references
+in a synthetic empty-outline archive. The connected guest refuses this graph
+before initialization because AppKit cannot yet create the views. Sloth's
+first unrecognized class is `NSTableHeaderCell` (row 206). The original
+guest exits 127 before delegate initialization.
 
 The [process client](../fixtures/darwin-self-process/self-process.c) launches
 under an alias. `proc_name` and `proc_pidpath` read the packaged image name

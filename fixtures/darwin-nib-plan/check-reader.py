@@ -33,7 +33,8 @@ lib = c.CDLL(sys.argv[1]); plan = lib.darwin_nib_startup_plan
 plan.argtypes = [c.c_char_p,c.c_uint,c.POINTER(Plan)]
 classes = ['NSCustomObject','NSMenu','NSMenuItem','NSWindowTemplate','NSView','NSTextField','NSButton',
            'NSImageView','NSTextFieldCell','NSButtonCell','NSImageCell','NSSearchField','NSSearchFieldCell','NSBox',
-           'NSPopUpButton','NSClassSwapper','NSPopUpButtonCell']
+           'NSPopUpButton','NSClassSwapper','NSPopUpButtonCell','NSScrollView','NSClipView','NSOutlineView',
+           'NSTableHeaderView','NSScroller']
 
 
 def run(blob, valid):
@@ -60,7 +61,9 @@ def run(blob, valid):
         v = o[x.uid]; cls = get(v,'$class')['$classname']; assert cls == classes[x.kind-1]
         p = o[x.parent]; ordinal = 0xffffffff
         if x.kind == 3: ordinal = members(p,'NSMenuItems').index(x.uid)
-        if x.kind in (6,7,8,12,14,15,16): ordinal = members(p,'NSSubviews').index(x.uid)
+        if x.kind in (6,7,8,12,14,15,16,18,19,20,21,22):
+            child = v['NSSuperview'].data if x.kind==21 else x.uid
+            ordinal = members(p,'NSSubviews').index(child)
         assert ordinal == x.ordinal
         assert text(x.cls) == (value(v,'NSClassName') if x.kind in (1,16) else value(v,'NSWindowClass') if x.kind==4 else '')
         flags = int(v.get('NSIsDisabled',False) or not v.get('NSEnabled',True)) + 2*int(v.get('NSIsSeparator',False))
@@ -78,8 +81,8 @@ def run(blob, valid):
             assert text(x.key) == value(v,'NSKeyEquiv')
             assert text(x.on) == value(get(v,'NSOnImage'),'NSResourceName')
             assert text(x.mixed) == value(get(v,'NSMixedImage'),'NSResourceName')
-        if x.kind in (4,5,6,7,8,12,14,15,16):
-            field = 'NSWindowRect' if x.kind==4 else 'NSFrameSize' if x.kind==5 else 'NSFrame'
+        if x.kind in (4,5,6,7,8,12,14,15,16,18,19,20,21,22):
+            field = 'NSWindowRect' if x.kind==4 else 'NSFrameSize' if 'NSFrameSize' in v else 'NSFrame'
             geom = list(map(int,re.findall(r'-?\d+',value(v,field))))
             assert list(x.frame) == ([0,0]+geom if len(geom)==2 else geom)
         if x.kind == 4: assert text(x.value) == value(v,'NSWindowTitle')
@@ -88,7 +91,7 @@ def run(blob, valid):
         if x.kind == 11: assert text(x.value) == value(get(v,'NSContents'),'NSResourceName')
         if x.kind == 13: assert text(x.key) == value(v,'NSPlaceholderString')
         if x.kind == 14: assert not (x.value.len or x.key.len or x.on.len or x.mixed.len)
-        if 'NSAction' in v: expected.append((0,3,x.uid,v['NSTarget'].data,value(v,'NSAction')))
+        if 'NSAction' in v and x.kind!=22: expected.append((0,3,x.uid,v['NSTarget'].data,value(v,'NSAction')))
     for uid in members(data,'NSConnections'):
         v = o[uid]; outlet = get(v,'$class')['$classname']=='NSNibOutletConnector'
         expected.append((uid,1 if outlet else 2,v['NSSource'].data,v['NSDestination'].data,value(v,'NSLabel')))
@@ -374,6 +377,83 @@ for desc,fn in box_bad.items():
     try: run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),False)
     except AssertionError as e: raise AssertionError(desc) from e
 
+# Sloth rows 182–243 without gestures or table data. The header clip and
+# corner have visual positions but no editor identities or OIDs.
+a=plistlib.loads(returned); o=a['$objects']
+scroll,clip,outline,header,aux,corner,hbar,vbar=[add({}) for _ in range(8)]
+def scroll_class(name,*bases):
+    return add({'$classname':name,'$classes':[name,*bases,*o[215]['$classes']]})
+
+def scroll_view(uid,cls,parent,frame,flags=256,**fields):
+    geometry='NSFrame' if frame.startswith('{{') else 'NSFrameSize'
+    o[uid.data].update({'$class':cls,geometry:add(frame),'NSvFlags':flags,'NSNibTouchBar':U(0),
+                        'NSSuperview':parent,'NSNextResponder':parent,**fields})
+
+def subviews(*children):
+    return add({'$class':U(55),'NS.objects':list(children)})
+
+visual=subviews(clip,aux,hbar,corner,vbar)
+scroll_view(scroll,scroll_class('NSScrollView'),U(152),'{{22, 81}, {850, 469}}',274,
+            NSContentView=clip,NSHScroller=hbar,NSVScroller=vbar,NSHeaderClipView=aux,NSCornerView=corner,
+            NSNextKeyView=clip,NSSubviews=visual,NSsFlags=133682,NSViewIsLayerTreeHost=True,
+            NSMaxMagnification=4.0,NSMinMagnification=0.25,NSMagnification=1.0,
+            NSScrollAmts=b'A \0\0A \0\0A\x98\0\0A\x98\0\0')
+clip_class=scroll_class('NSClipView')
+scroll_view(clip,clip_class,scroll,'{{1, 0}, {848, 468}}',NSBounds=add('{{0, -23}, {848, 468}}'),
+            NSDocView=outline,NSNextKeyView=outline,NSSubviews=subviews(outline),NScvFlags=2,
+            NSViewIsLayerTreeHost=True,NSAutomaticallyAdjustsContentInsets=True)
+scroll_view(outline,scroll_class('NSOutlineView','NSTableView','NSControl'),clip,'{848, 445}',
+            NSSubviews=subviews(),NSHeaderView=header,NSCornerView=corner,NSControlAllowsExpansionToolTips=True,
+            NSColumnAutoresizingStyle=1,NSAllowsLogicalLayoutDirection=False,NSDraggingSourceMaskForNonLocal=0,
+            NSTableViewDraggingDestinationStyle=0,NSViewIsLayerTreeHost=True,NSIntercellSpacingHeight=2.0,
+            NSRowHeight=17.0,NSTvFlags=-624918528,NSDraggingSourceMaskForLocal=-1,NSIntercellSpacingWidth=3.0,
+            NSTableViewGroupRowStyle=1,NSAllowsTypeSelect=True,NSOutineViewStronglyReferencesItems=True)
+scroll_view(header,scroll_class('NSTableHeaderView'),aux,'{848, 17}',NSTableView=outline,
+            NSReuseIdentifierKey=add('processes'))
+scroll_view(aux,clip_class,scroll,'{{1, 0}, {848, 23}}',NSDocView=header,NSNextKeyView=header,
+            NSSubviews=subviews(header),NSAutomaticallyAdjustsContentInsets=True)
+scroll_view(corner,scroll_class('_NSCornerView'),scroll,'{15, 20}',-2147483392)
+bar_class=scroll_class('NSScroller','NSControl'); selector=add('_doScroller:')
+for bar,frame in ((hbar,'{{1, 119}, {223, 15}}'),(vbar,'{{224, 17}, {15, 102}}')):
+    scroll_view(bar,bar_class,scroll,frame,-2147483392,NSAllowsLogicalLayoutDirection=False,
+                NSControlTarget=scroll,NSTarget=scroll,NSAction=selector,NSControlAction=selector)
+o[hbar.data]['NSsFlags']=1
+o[153]['NS.objects'].append(scroll)
+for uid,parent in ((scroll,U(152)),(clip,scroll),(outline,clip),(header,scroll),(hbar,scroll),(vbar,scroll)):
+    o[318]['NS.objects'].append(uid); o[324]['NS.objects'].append(parent)
+    o[325]['NS.objects'].append(uid); o[326]['NS.objects'].append(add(uid.data))
+scrolled=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+q=run(scrolled,True); assert q.n==60 and q.m==51
+if len(sys.argv)>3: (Path(sys.argv[3])/'Scroll.nib').write_bytes(scrolled)
+reverse_uids(a)
+run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),True)
+
+scroll_bad = {
+    'wrong header table': lambda o: o[header.data].update(NSTableView=clip),
+    'wrong outline header': lambda o: o[outline.data].update(NSHeaderView=aux),
+    'wrong outline corner': lambda o: o[outline.data].update(NSCornerView=header),
+    'wrong clip document': lambda o: o[clip.data].update(NSDocView=header),
+    'wrong header document': lambda o: o[aux.data].update(NSDocView=outline),
+    'wrong header superview': lambda o: o[header.data].update(NSSuperview=scroll),
+    'wrong corner responder': lambda o: o[corner.data].update(NSNextResponder=clip),
+    'wrong header owner': lambda o: o[324]['NS.objects'].__setitem__(o[318]['NS.objects'].index(header),clip),
+    'wrong outline owner': lambda o: o[324]['NS.objects'].__setitem__(o[318]['NS.objects'].index(outline),scroll),
+    'duplicate visual child': lambda o: o[visual.data]['NS.objects'].append(aux),
+    'duplicate scroller': lambda o: o[visual.data]['NS.objects'].__setitem__(4,hbar),
+    'aliased clips': lambda o: o[scroll.data].update(NSHeaderClipView=clip),
+    'aliased scrollers': lambda o: o[scroll.data].update(NSVScroller=hbar),
+    'wrong scroller target': lambda o: o[hbar.data].update(NSTarget=clip),
+    'wrong control target': lambda o: o[vbar.data].update(NSControlTarget=clip),
+    'wrong control action': lambda o: o[hbar.data].update(NSControlAction=U(270)),
+    'wrong scroller action': lambda o: o.__setitem__(selector.data,'scroll:'),
+    'wrong scroller chain': lambda o: o[bar_class.data]['$classes'].remove('NSControl'),
+}
+for desc,fn in scroll_bad.items():
+    a=plistlib.loads(scrolled); fn(a['$objects']); blob=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+    try: run(blob,False)
+    except AssertionError as e: raise AssertionError(desc) from e
+    if desc=='wrong header table' and len(sys.argv)>3: (Path(sys.argv[3])/'BadScroll.nib').write_bytes(blob)
+
 # Both popup shapes on the Return graph. The cell owns the menu; the selected
 # item is a reference into its ordered children, not a second ownership edge.
 a=plistlib.loads(returned); o=a['$objects']
@@ -577,4 +657,4 @@ for desc, fn in bad.items():
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='wrong cell' and len(sys.argv)>3: (Path(sys.argv[3])/'Invalid.nib').write_bytes(b)
 if len(sys.argv)>3: (Path(sys.argv[3])/'Permuted.nib').write_bytes(permuted)
-print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return, eight shared-source switches, search field, two separators and two popups projected; custom gray metadata validated; {len(bad)+len(key_bad)+len(switch_bad)+len(search_bad)+len(box_bad)+len(popup_bad)+len(gray_bad)} malformed and 5 expanded refusals left output untouched')
+print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return, eight shared-source switches, search field, two separators, scroll hierarchy and two popups projected; custom gray metadata validated; {len(bad)+len(key_bad)+len(switch_bad)+len(search_bad)+len(box_bad)+len(scroll_bad)+len(popup_bad)+len(gray_bad)} malformed and 5 expanded refusals left output untouched')

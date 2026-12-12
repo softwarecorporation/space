@@ -121,6 +121,14 @@ the field instead of its cell. The guest checks rejection before publication.
 (74 objects, 51 links). Their shared title cell has no control view and never
 becomes a binding endpoint. The host also checks reversed UIDs, invalid box
 types, nonempty subviews, wrong title classes and detached title cells.
+`Scroll.nib` adds a scroll view, content clip, empty outline, header and
+two scrollers (60 objects, 51 links). The header inherits the private
+header clip's visual ordinal, but its editor parent is the scroll view.
+The private clip and corner never become outlet endpoints. The SDK probe
+checks all six frames, owners and positions. `BadScroll.nib` points the
+header at the wrong table and must leave the entire output untouched.
+AppKit rejects the valid graph before guest initialization until it can
+create these views. No scroller action is sent during preflight.
 `Popups.nib` extends the Return graph to 65 objects and 56 links. The class
 swapper names a custom `NSPopUpButton` subclass with an empty menu and index
 −1. The ordinary popup's cell owns a different menu. Its selected item must
