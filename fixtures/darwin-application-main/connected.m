@@ -45,6 +45,47 @@ static BOOL actionPresent(NSMenuItem *item) {
 - (void)checkForUpdates:(id)sender { received=sender; }
 @end
 
+#if defined(POPUPS) && !defined(MENU_OUTLET) && !defined(DEFAULTS)
+/* Model an SDK with opaque popup storage. The 10.12 headers otherwise bake
+ * in all 184 bytes, so no slide would be needed. Link the real AppKit class. */
+__attribute__((objc_runtime_name("NSPopUpButton")))
+@interface OpaquePopup : NSObject @end
+
+@interface OffsetPopup : OpaquePopup
+@property(nonatomic) NSUInteger firstValue;
+@end
+@implementation OffsetPopup @end
+
+@interface OffsetPopupChild : OffsetPopup
+@property(nonatomic) NSUInteger secondValue;
+@end
+@implementation OffsetPopupChild @end
+
+static void checkPopupOffsets(void) {
+    /* The SDK emits offsets 8 and 16. Both must move past the provider's popup. */
+    size_t base=class_getInstanceSize(NSPopUpButton.class);
+    Ivar first=class_getInstanceVariable(OffsetPopup.class,"_firstValue");
+    Ivar second=class_getInstanceVariable(OffsetPopupChild.class,"_secondValue");
+    if (base<=sizeof(id) || !first || !second || (size_t)ivar_getOffset(first)!=base ||
+        class_getInstanceSize(OffsetPopup.class)!=base+sizeof(NSUInteger) ||
+        (size_t)ivar_getOffset(second)!=base+sizeof(NSUInteger) ||
+        class_getInstanceSize(OffsetPopupChild.class)!=base+2*sizeof(NSUInteger)) exit(120);
+
+    OffsetPopupChild *child=[OffsetPopupChild new];
+    NSPopUpButton *popup=(id)child;
+    [popup addItemWithTitle:@"First"];
+    [popup addItemWithTitle:@"Second"];
+    NSCell *cell=popup.cell;
+    NSMenu *menu=popup.menu;
+    child.firstValue=17;
+    child.secondValue=29;
+    [popup selectItemAtIndex:1];
+    if (child.firstValue!=17 || child.secondValue!=29 || popup.cell!=cell || cell.controlView!=popup ||
+        popup.menu!=menu || popup.numberOfItems!=2 || popup.selectedItem!=[menu itemAtIndex:1] ||
+        popup.indexOfSelectedItem!=1) exit(121);
+}
+#endif
+
 @interface SpectacleAppDelegate : NSObject <NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate>
 @property(strong,nonatomic) NSWindow *accessiblityAccessDialogWindow;
 @property(strong,nonatomic) NSMenu *statusItemMenu;
@@ -197,6 +238,9 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     if (popup.menu!=sub || popup.numberOfItems!=2 || popup.selectedItem!=[sub itemAtIndex:0]) exit(34);
     puts("connected: awake verified shared submenu and replacement selection");
 #else
+#ifndef DEFAULTS
+    checkPopupOffsets();
+#endif
     if (![empty.toolTip isEqualToString:@"No options"] || ![popup.toolTip isEqualToString:@"Access mode"]) exit(101);
     empty.toolTip=@"Unavailable";
     if (![empty.toolTip isEqualToString:@"Unavailable"] || ![popup.toolTip isEqualToString:@"Access mode"]) exit(102);

@@ -177,12 +177,14 @@ selection matches a stored title against the current menu. With no default,
 the archived selection survives without writing it back. Dispatch through
 the cell stores the chosen title before calling the delegate. This does not
 install an observer or intercept actions owned by a replacement submenu.
-The unresolved
-`VolumesPopUpButton` class swapper still fails before initialization.
-The x86-64 release declares its delegate at offset 8. Space's `NSPopUpButton`
-occupies 184 bytes, so the runtime must reconcile inherited storage and
-ivar offsets before dispatching the subclass's `initWithCoder:`. Substituting
-the base class would skip the guest's volume discovery and menu setup.
+The x86-64 release declares its `VolumesPopUpButton` delegate at offset 8.
+Space's `NSPopUpButton` occupies 184 bytes. For main-image Objective-C
+subclasses, libobjc now grows the layout superclass-first and moves writable
+`__objc_ivar` offsets before allocation or reflection. It accepts ordered,
+nonoverlapping fields aligned up to eight bytes. The SDK guest checks two
+generations of synthesized accessors against live popup selection and cell
+ownership. The class swapper still fails before initialization: the guest
+needs `initWithCoder:` to run its own volume discovery and menu setup.
 
 The [startup profile](../fixtures/darwin-nib-plan/) fits 208 objects and
 192 links. Sloth has 203 children plus the owner and 163 connectors,

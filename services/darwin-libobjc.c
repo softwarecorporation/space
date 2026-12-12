@@ -369,7 +369,7 @@ Protocol **guest_copy_protocols(void *cls, unsigned *count) {
 }
 
 typedef struct {
-    const int32_t *offset;
+    int32_t *offset;
     const char *name, *type;
     uint32_t alignment, size;
 } Ivar;
@@ -412,7 +412,7 @@ static int arena_address(const void *p) { return (uintptr_t)p - ARENA < 4096; }
 /* pair_region calls this during dispatch, with the IMP's arguments still in
  * registers. The loader already checked command sizes, nonoverlapping section
  * extents, segment membership, and zerofill contents before guest entry. */
-__attribute__((preserve_all, force_align_arg_pointer)) size_t pair_bss_bytes(const void *address) {
+static inline __attribute__((always_inline)) size_t data_span(const void *address, const char *name, size_t len, unsigned flags) {
     const uintptr_t main = UINT64_C(0x100000000);
     if ((uintptr_t)address - main >= 0x2000000) return 0;
     const char *p = (const char *)(main + 32);
@@ -425,10 +425,14 @@ __attribute__((preserve_all, force_align_arg_pointer)) size_t pair_bss_bytes(con
         const struct section64 *s = (const void *)(seg + 1);
         for (unsigned j = 0; j < seg->sections; ++j, ++s) {
             size_t span = remaining_in((struct objc_image_range){s->va, s->size}, address);
-            if (span && s->flags == 1 && image_prefix(s->name, "__bss", sizeof "__bss")) return span;
+            if (span && s->flags == flags && image_prefix(s->name, name, len)) return span;
         }
     }
     return 0;
+}
+
+__attribute__((preserve_all, force_align_arg_pointer)) size_t pair_bss_bytes(const void *address) {
+    return data_span(address, "__bss", sizeof "__bss", 1);
 }
 
 static const char *pair_name(Class *cls) {
@@ -483,6 +487,8 @@ static int caller_buffer(Class *cls) {
     return 1;
 }
 
+static const ClassRO *realize_locked(Class *cls, unsigned depth);
+
 static Class *make_pair_locked(Class *parent, const char *name, size_t extra, Class *cls, Class *meta) {
     if (!name || extra > 4096) return NULL;
     size_t len = length(name, readable(name));
@@ -502,7 +508,7 @@ static Class *make_pair_locked(Class *parent, const char *name, size_t extra, Cl
     uint32_t start = 0, size = sizeof(void *), meta_size = sizeof(Class);
     uint32_t header_bytes = sizeof(Class);
     if (parent) {
-        const ClassRO *ro = class_metadata(parent);
+        const ClassRO *ro = realize_locked(parent, 0);
         if (ro->flags & 1) return NULL;
         if (arena_address(parent) || pair_bss_bytes(parent)) {
             unsigned n = 0;
@@ -570,10 +576,6 @@ void guest_register_pair(Class *cls) {
     unsupported();
 }
 
-size_t instance_size(void *cls) {
-    return cls ? ((size_t)class_metadata(cls)->size + 7) & ~(size_t)7 : 0;
-}
-
 int is_meta(void *cls) { return cls && (class_metadata(cls)->flags & 1); }
 
 const char *ivar_layout(void *cls) {
@@ -594,12 +596,56 @@ static const IvarList *checked_ivars(const ClassRO *ro) {
     return list;
 }
 
+/* A framework superclass can grow after the client was compiled. Clang's
+ * generated accessors load the offset cells directly, so changing just the
+ * allocation size or the reflection API would still overwrite base state. */
+static const ClassRO *realize_locked(Class *cls, unsigned depth) {
+    if (depth >= 64) unsupported();
+    const ClassRO *ro = class_metadata(cls);
+    if ((uintptr_t)cls < UINT64_C(0x100000000) || (ro->flags & 1) || !cls->parent) return ro;
+    uint32_t inherited = realize_locked(cls->parent, depth + 1)->size;
+    if (inherited <= ro->start) return ro;
+    if ((ro->flags & 64) || ro->start < 8 || ro->size < ro->start ||
+        data_span(cls, "__objc_data", sizeof "__objc_data", 0) < sizeof *cls ||
+        data_span(ro, "__objc_const", sizeof "__objc_const", 0) < sizeof *ro) unsupported();
+    size_t slide = ((size_t)inherited - ro->start + 7) & ~(size_t)7;
+    if (slide + ro->size > INT32_MAX) unsupported();
+    const IvarList *list = checked_ivars(ro);
+    uint32_t end = ro->start;
+    if (list) for (unsigned i = 0; i < list->count; ++i) {
+        const Ivar *v = &list->rows[i];
+        if ((uintptr_t)v->offset % 4 || data_span(v->offset, "__objc_ivar", sizeof "__objc_ivar", 0) < 4 ||
+            (v->alignment > 3 && v->alignment != UINT32_MAX) || !v->size) unsupported();
+        uint32_t off = *v->offset;
+        unsigned align = v->alignment == UINT32_MAX ? 8 : 1u << v->alignment;
+        if (off < end || off % align || off > ro->size || v->size > ro->size - off) unsupported();
+        end = off + v->size;
+    }
+    if (list) for (unsigned i = 0; i < list->count; ++i) *list->rows[i].offset += slide;
+    ClassRO *layout = (ClassRO *)ro;
+    layout->size += slide;
+    layout->start += slide;
+    return ro;
+}
+
+static const ClassRO *instance_layout(Class *cls) {
+    if ((uintptr_t)cls < UINT64_C(0x100000000)) return class_metadata(cls);
+    unsigned char *lock = darwin_gcd2_acquire(DARWIN_METADATA_LOCK);
+    const ClassRO *ro = realize_locked(cls, 0);
+    darwin_gcd2_release(lock);
+    return ro;
+}
+
+size_t instance_size(void *cls) {
+    return cls ? ((size_t)instance_layout(cls)->size + 7) & ~(size_t)7 : 0;
+}
+
 const Ivar *ivar_lookup(void *cls, const char *name) {
     if (!cls || !name) return NULL;
     size_t len = length(name, readable(name));
     for (unsigned depth = 0; cls; cls = superclass(cls)) {
         if (++depth > 64) unsupported();
-        const IvarList *list = checked_ivars(class_metadata(cls));
+        const IvarList *list = checked_ivars(instance_layout(cls));
         if (!list) continue;
         for (unsigned i = 0; i < list->count; ++i) {
             const Ivar *v = &list->rows[i];
@@ -657,7 +703,7 @@ static RootCount *root_count(void *self) {
 
 void *root_alloc(void *cls) {
     if (arena_address(cls) || pair_bss_bytes(cls)) require_registered(cls);
-    const ClassRO *ro = class_metadata(cls);
+    const ClassRO *ro = instance_layout(cls);
     if ((ro->flags & 1) || ro->size < sizeof(void *) || ro->size < ro->start) unsupported();
     uintptr_t base = objc_instance_base();
     void **self = arena_alloc(base, objc_instance_bytes(base), ro->size);
@@ -746,7 +792,7 @@ void *guest_indexed_ivars(void *self) {
 void *guest_construct_instance(Class *cls, Class **storage) {
     if (!cls || !storage) return NULL;
     require_registered(cls);
-    const ClassRO *ro = class_metadata(cls);
+    const ClassRO *ro = instance_layout(cls);
     if ((ro->flags & 1) || ro->size < sizeof(*storage) || ro->start > ro->size ||
         (uintptr_t)storage % sizeof(*storage)) unsupported();
     if (instance_span(storage) || arena_address(storage)) {
@@ -1082,7 +1128,7 @@ static IvarAccess object_ivar(void *self, const Ivar *v) {
         uintptr_t delta = (uintptr_t)v - (uintptr_t)list->rows;
         if (delta % sizeof(*v) || delta / sizeof(*v) >= list->count) continue;
 
-        /* No ivar sliding/Swift realization, scalar access or writes to isa. */
+        /* Only realized, non-overlapping object slots, never isa. */
         Class *parent = superclass(cls);
         if (parent && class_metadata(parent)->size > ro->start) unsupported();
         size_t start = ((size_t)ro->start + 7) & ~(size_t)7;
