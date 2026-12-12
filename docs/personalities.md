@@ -24,11 +24,19 @@ For a bundle the packager reads `CFBundleExecutable` from the Mac or iPhone
 bundle declaring `NSMainNibFile`, that one compiled nib file. To include
 another file, pass `--bundle-resource` with its path relative to the Mac
 bundle's `Contents/Resources` or the flat iPhone bundle root. The packager
-also follows one direct `@rpath/` dependency under `@executable_path/../Frameworks`.
+also follows one direct `@rpath/` dependency under `@executable_path/../Frameworks`
+or `@loader_path/../Frameworks`. These resolve to the same directory only because
+the main executable owns the run path. Multiple run paths are ambiguous. Space
+does not apply this rule to a nested library's dependencies.
 To include that framework's own manifest, pass `--framework-info` to
 `pack-sci-image.py`. The guest cannot read it from the signed executable alone.
 The packager does not scan siblings or search host libraries. These boot
 records are neither SCI modules nor kernel exports.
+
+For [Sloth 2.9](https://github.com/sveinbjornt/Sloth/releases/tag/2.9), the
+second spelling selects the 454,720-byte Sparkle framework. QEMU still refuses
+the original executable before entry at its first library, Cocoa. Selecting
+Sparkle does not establish that the guest can load or run it.
 
 The personality maps a thin x86_64 macOS PIE at its preferred address, resolves
 classic dyld bindings in private frames, then installs the final text/data page

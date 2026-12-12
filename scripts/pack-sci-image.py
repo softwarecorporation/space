@@ -21,7 +21,7 @@ BUNDLE_DYLIB_LIMIT = 512 * 1024
 LC_LOAD_DYLIB = 0xc
 LC_ID_DYLIB = 0xd
 LC_RPATH = 0x8000001c
-FRAMEWORKS_RPATH = b'@executable_path/../Frameworks'
+FRAMEWORKS_RPATHS = (b'@executable_path/../Frameworks', b'@loader_path/../Frameworks')
 DEVELOPER_ID = ('=anchor apple generic and anchor trusted and '
                 'certificate 1[field.1.2.840.113635.100.6.2.6] exists and '
                 'certificate leaf[field.1.2.840.113635.100.6.1.13] exists')
@@ -224,9 +224,9 @@ def bundle_dylib(bundle, executable, blob, verified, info_guest_root):
         # Leave malformed executables to the guest; never use a partial table to select files.
         return None
     deps = [name for name in paths[LC_LOAD_DYLIB] if name.startswith(b'@rpath/')]
-    if not deps or FRAMEWORKS_RPATH not in paths[LC_RPATH]:
+    if not deps or not any(path in FRAMEWORKS_RPATHS for path in paths[LC_RPATH]):
         return None
-    if len(deps) != 1 or paths[LC_RPATH] != [FRAMEWORKS_RPATH]:
+    if len(deps) != 1 or len(paths[LC_RPATH]) != 1:
         raise SystemExit('ambiguous bundle dylib dependency or run path')
     dependency, = deps
     if len(dependency) >= 1024:

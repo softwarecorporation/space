@@ -184,6 +184,15 @@ class BundleDylib(unittest.TestCase):
         self.dylib.symlink_to('Versions/A/Local')
         self.assertEqual(self.pack()[34], self.library)
 
+    def test_main_loader_path(self):
+        loader = path_command(0x8000001c, b'@loader_path/../Frameworks')
+        self.exe.write_bytes(image(2, self.load, loader))
+        self.assertEqual(self.pack()[34], self.library)
+        self.exe.write_bytes(image(2, self.load, loader, self.rpath))
+        self.pack(reject='ambiguous')
+        self.exe.write_bytes(image(2, self.load, path_command(0x8000001c, b'@loader_path/../../Frameworks')))
+        self.assertNotIn(34, self.pack())
+
     def test_framework_info_requires_selected_version_and_explicit_grant(self):
         self.pack('--framework-info', reject='physical versioned framework')
         name = b'@rpath/Local.framework/Versions/A/Local'
