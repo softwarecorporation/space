@@ -78,7 +78,10 @@ AppKit reads past the UTF-8 copyright string and maps the 65,697-byte
 `MainMenu.nib`. QEMU now passes the startup reader's 1,536-row check
 with Sloth's 1,299 keyed rows and reaches class and string validation.
 The reader accepts row 29's Return key equivalent only on a button cell.
-Row 39 describes `NSButtonImageSource`, the first unsupported class. The archive
+Row 39 describes `NSButtonImageSource`. Eight cells share its `NSSwitch`
+source, but only Directories and Regular Files start checked. The reader
+now recognizes that profile. The search field's color metadata still needs
+`NSMutableData` and `NSColorSpace` (rows 72 and 73). The archive
 also declares 203 owned children and 163 connectors,
 including 25 bindings and 26 help connectors. The [startup profile](../fixtures/darwin-nib-plan/)
 accepts 80 objects and 80 links and cannot materialize the visible outline
@@ -1939,7 +1942,9 @@ opaque RGB or grayscale foreground. Assigning plain text clears the old run.
 The [SDK modal](../fixtures/darwin-dialog/sdk-modal.m) exercises both paths
 with keyboard dismissal. On relaunch, it assigns Return to `Finish review`
 and mutates the original string. Both button and cell retain the copied value.
-Return invokes the guest's action before Tab; Space still requires focus.
+Tab focuses the checkbox. Space checks it and a click on its label unchecks
+it. Both actions change the cell before calling the guest's selector. Return
+invokes `Finish review` even while the checkbox has focus.
 The modal loop only dispatches Return equivalents, not arbitrary shortcuts.
 This does not exercise Sloth's startup, multiple attributed runs,
 translucent ink, font changes or paragraph layout.

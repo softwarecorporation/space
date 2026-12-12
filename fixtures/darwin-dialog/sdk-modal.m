@@ -6,8 +6,11 @@
 @interface Review : NSObject {
     NSWindow *window;
     NSButton *finish;
+    NSButton *notify;
+    NSInteger changes;
 }
 - (void)openWithDefault:(BOOL)useDefault;
+- (void)changeNotification:(NSButton *)sender;
 - (void)finishReview:(id)sender;
 @end
 
@@ -47,18 +50,36 @@
         }
         if (![finish.keyEquivalent isEqualToString:@"\r"] ||
             ![[(NSButtonCell *)finish.cell keyEquivalent] isEqualToString:@"\r"]) return;
+        notify = [[NSButton alloc] initWithFrame:NSMakeRect(80,166,220,24)];
+        [notify setButtonType:NSButtonTypeSwitch];
+        notify.title = @"Notify the author";
+        notify.target = self;
+        notify.action = @selector(changeNotification:);
+        notify.state = NSOnState;
+        if (notify.cell.state != NSOnState) return;
+        notify.cell.state = NSOffState;
+        if (notify.state != NSOffState) return;
+        [window.contentView addSubview:notify];
         puts("SDK Return assigned to Finish review");
     }
     [window.contentView addSubview:finish];
     puts("SDK window ready");
     if ([NSApp runModalForWindow:window] != 23 || NSApp.modalWindow) return;
     puts("SDK modal returned 23");
+    [notify release];
     [finish release];
     [window release];
     [NSApp terminate:nil];
 }
+- (void)changeNotification:(NSButton *)sender {
+    if (sender != notify || NSApp.modalWindow != window || sender.state != sender.cell.state ||
+        sender.state != (changes == 0 ? NSOnState : NSOffState)) [NSApp stopModalWithCode:99];
+    ++changes;
+    puts(sender.state ? "SDK notification on" : "SDK notification off");
+}
 - (void)finishReview:(id)sender {
     if (sender != finish || finish.target != self || NSApp.modalWindow != window) return;
+    if (notify && (changes != 2 || notify.state != NSOffState)) return;
     puts("SDK finishReview: original sender and modal window");
     [NSApp stopModalWithCode:23];
 }

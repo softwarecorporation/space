@@ -1106,6 +1106,7 @@ static uint32_t field_ink(const struct projected_field *field);
 struct button_cell {
     const void *isa; struct projected_control *owner; const char *selector; const void *key;
     const void *action_name; unsigned long target_uid; const void *target; unsigned subscribed;
+    unsigned char is_switch, checked;
 };
 struct projected_button { struct projected_control control; struct button_cell *cell; unsigned chosen; };
 _Static_assert(sizeof(struct button_cell)==64 && sizeof(struct projected_button)<=88 &&
@@ -1130,6 +1131,40 @@ struct button_cell *button_cell(struct projected_button *button)
         button->chosen=1;
     }
     return button->cell;
+}
+
+void cell_set_type(struct button_cell *cell,const char *cmd,unsigned long type)
+{
+    (void)cmd;
+    enum { momentary_light=0, switch_button=3, momentary_push_in=7 };
+    if (libsystem_context()!=0 || !cell || (type!=switch_button && type!=momentary_light && type!=momentary_push_in))
+        appkit_unsupported();
+    cell->is_switch=type==switch_button;
+}
+
+void button_set_type(struct projected_button *button,const char *cmd,unsigned long type)
+{
+    cell_set_type(button_cell(button),cmd,type);
+}
+
+long cell_state(struct button_cell *cell)
+{
+    if (libsystem_context()!=0) appkit_unsupported();
+    return cell ? cell->checked : 0;
+}
+
+long button_state(struct projected_button *button) { return cell_state(button_cell(button)); }
+
+void cell_set_state(struct button_cell *cell,const char *cmd,long state)
+{
+    (void)cmd;
+    if (libsystem_context()!=0 || !cell || (state!=0 && state!=1)) appkit_unsupported();
+    cell->checked=state;
+}
+
+void button_set_state(struct projected_button *button,const char *cmd,long state)
+{
+    cell_set_state(button_cell(button),cmd,state);
 }
 
 void button_set_cell(struct projected_button *button, const char *cmd, struct button_cell *cell)
@@ -1283,6 +1318,7 @@ void projected_click(struct projected_control *button)
 {
     struct button_cell *cell=button_cell((struct projected_button *)button);
     const char *action=cell_action(cell);
+    if (cell && cell->is_switch) cell->checked^=1;
     if (!action) return;
     const void *app = appkit_send(app_class,"sharedApplication");
     const char *objc=(const char *)0x50003000;

@@ -163,6 +163,8 @@ static __attribute__((noinline)) void build_window(const void *app,const unsigne
                 unsigned index=nib_index(g,model.controls[k].cell);
                 struct button_cell *cell=button_cell(c);
                 g->objects[index]=cell;
+                cell->is_switch=!!(p->objects[index].flags&nib_plan_switch);
+                cell->checked=!!(p->objects[index].flags&nib_plan_checked);
                 if (p->objects[index].key.len) cell->key=menu_text(bytes,p->objects[index].key);
             }
         }

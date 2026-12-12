@@ -107,7 +107,10 @@ outside the authored frame. Tab then Space calls its `finishReview:` action,
 which checks sender identity and `NSApp.modalWindow` and stops the modal with
 code 23. On relaunch the guest assigns a mutable Return key equivalent,
 changes the source string and verifies the copy through both button and cell.
-Return now calls the same action without Tab. The guest checks the modal
+The second launch also adds a two-state `NSButtonTypeSwitch`. The guest
+checks that writes through button and cell agree. Tab and Space check it;
+clicking the label unchecks it. Both callbacks verify the new state before
+Return activates the separate default button. The guest checks the modal
 result before terminating. Inspect PPMs and
 serial logs in `$out/sdk-live` and `$out/catalog-live`. Omit the final catalog
 argument for the SDK-only positive presentation and missing-image checks.

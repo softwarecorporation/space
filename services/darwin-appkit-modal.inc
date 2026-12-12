@@ -169,10 +169,24 @@ static void paint_control(struct projected_control *c,int focus,int down,int y0,
     }
     int x=r.x;
     if (c->isa==button_class) {
-        fill_box(r,y0,y1,focus ? focused_edge : edge);
-        int border=focus ? 2 : 1;
-        fill_box((struct area){r.x+border,r.y+border,r.w-2*border,r.h-2*border},y0,y1,down ? pressed_face : face);
-        x+=hi(1,(r.w-width)/2);
+        const struct button_cell *cell=((struct projected_button *)c)->cell;
+        if (cell && cell->is_switch) {
+            int y=r.y+(r.h-16)/2;
+            if (r.w<16 || r.h<16) appkit_unsupported();
+            fill_box((struct area){x,y,16,16},y0,y1,focus ? focused_edge : edge);
+            fill_box((struct area){x+1,y+1,14,14},y0,y1,down ? pressed_face : face);
+            if (cell->checked) {
+                fill_box((struct area){x+2,y+2,12,12},y0,y1,focused_edge);
+                for (int i=0;i<9;++i)
+                    fill_box((struct area){x+3+i,y+7+(i<3 ? i : 6-i),2,2},y0,y1,face);
+            }
+            x+=22;
+        } else {
+            fill_box(r,y0,y1,focus ? focused_edge : edge);
+            int border=focus ? 2 : 1;
+            fill_box((struct area){r.x+border,r.y+border,r.w-2*border,r.h-2*border},y0,y1,down ? pressed_face : face);
+            x+=hi(1,(r.w-width)/2);
+        }
     } else if (c->isa!=field_class) appkit_unsupported();
     draw_text(s,r,x,y0,y1,c->isa==field_class ? field_ink((struct projected_field *)c) : ink);
 }

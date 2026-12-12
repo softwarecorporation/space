@@ -64,6 +64,10 @@ def run(image, out, mode, car=None, scale=1):
                     assert 'event' in row,row
             qmp('qmp_capabilities')
             def hmp(cmd): qmp('human-monitor-command', **{'command-line':cmd})
+            def move(dx,dy):
+                while dx or dy:
+                    x=max(-95,min(95,dx)); y=max(-95,min(95,dy)); hmp(f'mouse_move {x} {y}'); dx-=x; dy-=y
+                    time.sleep(.035)
             def shot(name):
                 p=out/(name+'.ppm'); qmp('screendump', filename=str(p)); hdr,size,vmax,img=p.read_bytes().split(b'\n',3)
                 assert (hdr,size,vmax)==(b'P6',b'1920 1080',b'255'); return img
@@ -156,17 +160,25 @@ def run(image, out, mode, car=None, scale=1):
                 assert b'SDK finishReview: original sender and modal window\nSDK modal returned 23\n' in s,s
                 assert pixel(shot('closed'),0,0)==bytes.fromhex('0b0909')
                 cmd('darwinrun --modal sdk default')
-                assert pixel(wait(lambda: opened('default'),'Return button'),bx,by)==bytes.fromhex('858d94')
+                frame=wait(lambda: opened('default'),'Return button')
+                edge,focus,face=map(bytes.fromhex,('858d94','2466a1','fbfbfa'))
+                assert pixel(frame,bx,by)==pixel(frame,80,174)==edge and pixel(frame,83,177)==face
+                hmp('sendkey tab')
+                wait(lambda: pixel(shot('switch-focus'),80,174)==focus,'checkbox focus')
+                hmp('sendkey spc')
+                wait(lambda: pixel(shot('checked'),83,177)==focus,'checked')
+                move(101+148-960,128+182-540)
+                hmp('mouse_button 1')
+                wait(lambda: pixel(shot('pressed'),81,175)==bytes.fromhex('d3e3ef'),'pressed checkbox label')
+                hmp('mouse_button 0')
+                wait(lambda: pixel(shot('unchecked'),83,177)==face,'unchecked')
                 hmp('sendkey ret')
                 s=status(0)
                 assert b'SDK Return assigned to Finish review\n' in s,s
+                assert b'SDK notification on\nSDK notification off\nSDK finishReview:' in s,s
                 assert b'SDK finishReview: original sender and modal window\nSDK modal returned 23\n' in s,s
             else:
                 # Center starts at 960,540. Row y=81 is above the image view.
-                def move(dx,dy):
-                    while dx or dy:
-                        x=max(-95,min(95,dx)); y=max(-95,min(95,dy)); hmp(f'mouse_move {x} {y}'); dx-=x; dy-=y
-                        time.sleep(.035)
                 move(601-960,209-540); hmp('mouse_button 1')
                 wait(lambda: pixel(shot('pressed'),430,81)==bytes.fromhex('d3e3ef'),'pressed Quit')
                 move(0,36); hmp('mouse_button 0'); time.sleep(.15)

@@ -5,6 +5,7 @@ extern window_init_rect, content_add, control_set_value, button_set_action, butt
 extern field_set_plain, field_set_run, field_run, field_dealloc
 extern button_cell, button_set_cell, button_target, button_target_uid, button_dealloc
 extern button_key, button_set_key, cell_key, cell_set_key
+extern button_state, button_set_state, button_set_type, cell_state, cell_set_state, cell_set_type
 extern cell_action, cell_set_action, cell_target, cell_set_target, cell_dealloc
 extern run_modal, stop_modal, modal_window
 global win_class, content_class, control_class, field_class, button_class, image_view_class
@@ -70,7 +71,10 @@ field_methods: dd 24, 5
     dq set_run_sel, setter_types, field_set_run
     dq run_sel, object_types, field_run
     dq dealloc_menu_sel, void_type, field_dealloc
-button_methods: dd 24, 13
+button_methods: dd 24, 16
+    dq button_type_sel, set_style_type, button_set_type
+    dq button_state_sel, integer_type, button_state
+    dq set_button_state_sel, index_void_type, button_set_state
     dq key_equiv_sel, object_types, button_key
     dq set_key_equiv_sel, setter_types, button_set_key
     dq cell_sel, object_types, button_cell
@@ -86,7 +90,10 @@ button_methods: dd 24, 13
     dq perform_click_sel, setter_types, projected_click
 button_class_methods: dd 24, 1
     dq cell_class_sel, class_type, button_cell_class
-bcell_methods: dd 24, 2
+bcell_methods: dd 24, 5
+    dq button_type_sel, set_style_type, cell_set_type
+    dq button_state_sel, integer_type, cell_state
+    dq set_button_state_sel, index_void_type, cell_set_state
     dq key_equiv_sel, object_types, cell_key
     dq set_key_equiv_sel, setter_types, cell_set_key
 cell_methods: dd 24, 1
@@ -103,6 +110,9 @@ acell_properties: dd 16,2
     dq target_sel, target_attrs
     dq action_sel, action_attrs
 cell_sel: db 'cell',0
+button_type_sel: db 'setButtonType:',0
+button_state_sel: db 'state',0
+set_button_state_sel: db 'setState:',0
 set_cell_sel: db 'setCell:',0
 control_view_sel: db 'controlView',0
 cell_class_sel: db 'cellClass',0
