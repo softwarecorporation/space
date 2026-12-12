@@ -2,6 +2,9 @@
 #include <stdio.h>
 #include <stddef.h>
 #include <errno.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include <sys/wait.h>
 _Static_assert(offsetof(FILE,_flags)==12 && offsetof(FILE,_file)==14,"Darwin ARM FILE prefix");
@@ -9,12 +12,28 @@ struct imports { void (*exit)(int); __typeof__(&fopen) open; __typeof__(&fread) 
     __typeof__(&fclose) close; int *err; __typeof__(&putchar) put; __typeof__(&perror) report;
     int (*stat)(const char *,void *); __typeof__(&fork) fork;
     __typeof__(&wait) wait; __typeof__(&printf) print;
-    FILE *files; __typeof__(&fprintf) format; __typeof__(&fflush) flush; };
+    FILE *files; __typeof__(&fprintf) format; __typeof__(&fflush) flush;
+    __typeof__(&strerror) describe; __typeof__(&abort) abort; };
 static const struct imports *const api=(void *)0x2000;
 
 int check(int argc,char **argv) {
     if (argc<4) return 100;
     unsigned char buf[64];
+    if (argv[1][0]=='A') {
+        if (argv[2][0]=='p') api->abort();
+        int status;
+        pid_t child=api->fork();
+        if (!child) api->abort();
+        if (child<0 || api->wait(&status)!=child || !WIFSIGNALED(status) || WTERMSIG(status)!=SIGABRT) return 130;
+        return 0;
+    }
+    if (argv[1][0]=='E') {
+        int code=argv[3][0]=='n' ? -17 : argv[3][0]=='z' ? 0 : ENOENT;
+        *api->err=71;
+        char *text=api->describe(code);
+        if (!text || *api->err!=(code<0 ? EINVAL : 71)) return 131;
+        return api->print(argv[2],text)<0 ? 132 : 0;
+    }
     if (argv[1][0]=='F') {
         FILE *out=api->files+1,*err=api->files+2;
         if (out->_file!=1 || err->_file!=2 || !(err->_flags&__SWR)) return 125;

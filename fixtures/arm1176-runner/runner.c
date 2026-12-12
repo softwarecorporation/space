@@ -21,6 +21,7 @@
 #include "guest-offsets.h"
 #include "../../services/darwin-armv6-macho.h"
 #include "../../services/darwin-armv6-objc1.h"
+#include "../../services/darwin-libsystem-errors.h"
 #include "../../protocol/darwin-surface-loan.h"
 #include <mach-o/loader.h>
 #include <errno.h>
@@ -304,11 +305,13 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
        stdio_open, stdio_read, stdio_close, fd_pipe, fd_read, fd_write, fd_close, fd_fcntl, path_stat,
-       process_fork, process_wait, process_waitpid, process_signal, process_kill, process_pty, process_exec, process_execve, fd_dup2, terminal_ioctl,
+       process_fork, process_wait, process_waitpid, process_signal, process_kill, process_pty, process_exec, process_execve, fd_dup2, strerror_fn, abort_fn, terminal_ioctl,
        malloc_fn, free_fn, perror_fn, printf_fn, fprintf_fn, fflush_fn, standard_files, default_locale, mask_fn, lower_fn, cthread_hook,
        pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn,
        mach_start_fn, mach_start_hook, literal_class, log_fn, error_fn };
 enum { stdio_base=0x18a000, malloc_va=ARM_MALLOC, free_va=ARM_FREE };
+enum { error_text_va=stdio_base+384, error_text_size=128 };
+_Static_assert(error_text_va+error_text_size<=ARM_STDIO,"error text overlaps standard streams");
 enum { perror_va=0x18c000 };
 enum { dispatch_base = ARM_DISPATCH_CODE, output_base = ARM_PUTCHAR };
 enum { current_context=0x19c000 };
@@ -362,6 +365,8 @@ static const struct arm_export exports[] = {
     [fd_dup2] = {libsystem,"_dup2",stdio_base+240,rd|ex,sizeof syscall_stub,syscall_stub},
     [process_signal] = {libsystem,"_signal",stdio_base+88,rd|ex,sizeof syscall_stub,syscall_stub},
     [process_kill] = {libsystem,"_kill",stdio_base+264,rd|ex,sizeof fork_code,fork_code},
+    [strerror_fn] = {libsystem,"_strerror",stdio_base+296,rd|ex,sizeof syscall_stub,syscall_stub},
+    [abort_fn] = {libsystem,"_abort",stdio_base+304,rd|ex,sizeof syscall_stub,syscall_stub},
     [process_pty] = {libsystem,"_forkpty",stdio_base+128,rd|ex,sizeof fork_code,fork_code},
     [process_exec] = {libsystem,"_execlp",stdio_base+224,rd|ex,sizeof syscall_stub,syscall_stub},
     [process_execve] = {libsystem,"_execve",stdio_base+248,rd|ex,sizeof syscall_stub,syscall_stub},
@@ -808,6 +813,21 @@ static int linked_svc(uint32_t pc) {
     else if (pc==exports[process_waitpid].va) cpu.r[0]=wait_guest(cpu.r[0],cpu.r[1],cpu.r[2]);
     else if (pc==exports[process_signal].va) cpu.r[0]=signal_guest(cpu.r[0],cpu.r[1]);
     else if (pc==exports[process_kill].va) cpu.r[0]=kill_guest(cpu.r[0],cpu.r[1]);
+    else if (pc==exports[strerror_fn].va) {
+        unsigned code=cpu.r[0];
+        char *text=(char *)span(error_text_va,error_text_size,wr);
+        if (code>106) {
+            __builtin___sprintf_chk(text,0,error_text_size,"Unknown error: %d",(int32_t)code);
+            write32(NULL,ARM_ERRNO,EINVAL);
+        } else {
+            const char *msg=darwin_errors;
+            while (code--) msg+=strlen(msg)+1;
+            size_t bytes=strlen(msg)+1;
+            if (bytes>error_text_size) deny();
+            memcpy(text,msg,bytes);
+        }
+        cpu.r[0]=error_text_va;
+    }
     else if (pc==exports[path_stat].va) cpu.r[0]=resource_stat(cpu.r[0],cpu.r[1]);
     else if (pc==exports[fflush_fn].va) {
         /* Unbuffered writes complete before returning. NULL flushes all outputs. */
@@ -997,9 +1017,13 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         const struct arm_reference *r = &plan.ref[i];
         target[i] = binding(libs[r->ordinal-1],r,objc && runtime ? classes : 0,cs);
         if (target[i]==standard_files && plan.current[r->ordinal-1]!=(94u<<16)) target[i]=export_count;
-        /* Later ARM SDKs also spell the incompatible 108-byte record _stat. */
-        if (target[i]==path_stat && (plan.current[r->ordinal-1]!=(94u<<16) || plan.timestamp[r->ordinal-1]!=1180124525))
-            target[i]=export_count;
+        if (target[i]==path_stat) {
+            /* Early ARM stat places mode at +8. Later ARM SDKs also spell
+             * the incompatible 108-byte record _stat. */
+            uint32_t stamp=plan.timestamp[r->ordinal-1];
+            if (plan.current[r->ordinal-1]!=(94u<<16) || (stamp!=1180124525 && stamp!=1191998025))
+                target[i]=export_count;
+        }
         if (target[i] != export_count) {
             ++resolved;
             if (r->kind != S_SYMBOL_STUBS) needed[target[i]] = 1;
@@ -1101,6 +1125,10 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     needed[error_cell] |= needed[output_char] || needed[malloc_fn] || needed[perror_fn];
     unsigned libc_slots=needed[error_fn]+needed[decimal]+needed[fprintf_fn]+needed[fflush_fn]+needed[standard_files];
     for (unsigned i=stdio_open;i<=terminal_ioctl;++i) libc_slots+=needed[i];
+    if (needed[strerror_fn]) {
+        ++region_limit;
+        if (!map(error_text_va,error_text_size,rd|wr,NULL,&used)) return 2;
+    }
     if (libc_slots) {
         region_limit+=libc_slots+!needed[error_cell]; /* Imported code plus one shared errno cell. */
         needed[error_cell]=1;
@@ -1323,8 +1351,13 @@ int main(int argc, char **argv, char **env, char **apple) {
             puts(line);
         }
 #endif
-        if (exit_svc && rc == ARM_OK && (cpu.cpsr & ARM_CPSR_MODE_MASK) == ARM_MODE_SVC) {
-            if (child_state==child_running) { finish_child(cpu.r[0]); continue; }
+        unsigned abort_svc = process_image && width == 4 && pc == exports[abort_fn].va;
+        if ((exit_svc || abort_svc) && rc == ARM_OK && (cpu.cpsr & ARM_CPSR_MODE_MASK) == ARM_MODE_SVC) {
+            if (child_state==child_running) {
+                finish_child(abort_svc ? SIGABRT : (cpu.r[0]&255)<<8);
+                continue;
+            }
+            if (abort_svc) { puts("ARM interpreted SIGABRT"); return 128+SIGABRT; }
             puts("ARM interpreted _exit"); return cpu.r[0] & 255;
         }
         if (process_image && width == 4 && rc == ARM_OK && (cpu.cpsr & ARM_CPSR_MODE_MASK) == ARM_MODE_SVC && linked_svc(pc)) {

@@ -63,11 +63,11 @@ static void resume_parent(void) {
     }
 }
 
-static void finish_child(unsigned code) {
+static void finish_child(unsigned status) {
     if (pty.output[0]) close_slave();
     if (guest_state(raw,0)!=snapshot_end) deny();
     resume_parent();
-    reapable_child((code&255)<<8);
+    reapable_child(status);
 }
 
 static int slave_open(uint32_t fd) {

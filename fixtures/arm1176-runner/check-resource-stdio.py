@@ -44,15 +44,18 @@ def main():
     boot=runpy.run_path(str(scripts/'check-arm1176-sudoku.py'))['boot']
     prefix='/Applications/Stream.app/'
     entry=0x1000+28+struct.unpack_from('<I',(app/'stream').read_bytes(),20)[0]
-    header=f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 14 indirect 14 relocations 0\n'
+    header=f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 16 indirect 16 relocations 0\n'
     end='ARM interpreted _exit\ndarwin: process exit '
     original=(app/'stream').read_bytes()
     stamp=struct.pack('<I',1180124525)
     assert original.count(stamp)==1
     (app/'stream').write_bytes(original.replace(stamp,bytes(4)))
     run(*pack)
-    boot(image,[('darwinrun stream',header+'ARM resolved 13/14 references; first unsupported 201c _stat from /usr/lib/libSystem.B.dylib\n'
+    boot(image,[('darwinrun stream',header+'ARM resolved 15/16 references; first unsupported 201c _stat from /usr/lib/libSystem.B.dylib\n'
                  'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')],out/'unknown-stat.log')
+    (app/'stream').write_bytes(original.replace(stamp,struct.pack('<I',1191998025)))
+    run(*pack,'--bundle-resource','first','--bundle-resource','second')
+    boot(image,[(f'darwinrun stream S {prefix}first r {prefix}second',header+end+'0')],out/'early-stat.log')
     (app/'stream').write_bytes(original)
     run(*pack)  # Same app and paths with no kind 26: no access.
     boot(image,[('darwinrun stream '+op+' '+prefix+'first r',header+end+'2') for op in ('O','T')],out/'no-selection.log')
@@ -66,6 +69,11 @@ def main():
         record+=struct.pack('<8sII',b'SPBFILE1',len(path),len(data))+path+data
     assert rows[26]==record
     cases=[(f'S {prefix}first r {prefix}second',end+'0')]
+    cases.extend([('E %s z','Undefined error: 0'+end+'0'),
+                  ('E %s n','Unknown error: -17'+end+'0'),
+                  ('E %s e','No such file or directory'+end+'0'),
+                  ('A child x',end+'0'),
+                  ('A parent x','ARM interpreted SIGABRT\ndarwin: process exit 134')])
     cases.append(('F %s:%d:%x%c word','word:-23:ab\nword'+end+'0'))
     cases.append((f'C {prefix}first /bin/login /bin/sh','/bin/login\n/bin/sh: No such file or directory\n'+end+'0'))
     for path in (prefix+'unselected',prefix+'absent','/bin/login','/bin/sh','/tmp/test'):
