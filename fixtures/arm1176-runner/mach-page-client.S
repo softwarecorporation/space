@@ -7,7 +7,7 @@
 #elif defined(SEM_CLIENT)
 .set count,15
 #elif defined(CLOCK_CLIENT)
-.set count,10
+.set count,13
 #elif defined(REQUIRE_MACH_INIT)
 .set count,6
 #else
@@ -90,6 +90,9 @@ undef get_special
 undef clock_time
 undef print
 undef sleep_fn
+undef terminal_fn
+undef wait_fn
+undef close_fn
 #endif
 #else
 undef query
@@ -118,7 +121,7 @@ undef init
 #endif
 indirect: .long 0,1,2,3,4
 #ifdef CLOCK_CLIENT
-.long 5,6,7,8,9
+.long 5,6,7,8,9,10,11,12
 #elif defined(SEM_CLIENT)
 .long 5,6,7,8,9,10,11,12,13,14
 #endif
@@ -147,6 +150,9 @@ clock_time: .asciz "_clock_get_time"
 print: .asciz "_printf"
 #ifdef CLOCK_CLIENT
 sleep_fn: .asciz "_sleep"
+terminal_fn: .asciz "_forkpty"
+wait_fn: .asciz "_wait"
+close_fn: .asciz "_close"
 #endif
 #endif
 #ifdef SEM_CLIENT

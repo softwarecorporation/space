@@ -56,7 +56,7 @@ boot(out/'ports.bin', [('darwinrun ports', good+'81'), ('darwinrun ports', good+
 
 exe = client('clock','mach-clock-client.c','-DCLOCK_CLIENT')
 clock_entry = 0x101c + struct.unpack_from('<I',exe.read_bytes(),20)[0]
-clock_header = f'ARMv6 entry {clock_entry:x} segments 4 dylibs 1 imports 10 indirect 10 relocations 0\n'
+clock_header = f'ARMv6 entry {clock_entry:x} segments 4 dylibs 1 imports 13 indirect 13 relocations 0\n'
 
 
 def check_clock(transact):
@@ -87,6 +87,9 @@ def check_clock(transact):
         _,s1,n1,s2,n2=map(int,m.groups())
         elapsed=(s2-s1)*100+(n2-n1)//10000000
         assert 501 <= elapsed <= after-before, (elapsed,before,after)
+        before=ticks()
+        assert transact('darwinrun clock child') == clock_header+'ARM interpreted _exit\ndarwin: process exit 98\n'
+        assert ticks()-before >= 501
 
 
 # QEMU advances its PIT from instructions, not host load. Even with no RPCs
@@ -94,7 +97,8 @@ def check_clock(transact):
 boot(out/'clock.bin',check_clock,out/'clock.log',qemu_args=('-icount','shift=5,sleep=off'))
 if a.no_timer_kernel:
     pack('no-timer',exe,a.no_timer_kernel)
-    boot(out/'no-timer.bin',[('darwinrun clock denied',clock_header+'ARM interpreted _exit\ndarwin: process exit 96')],out/'no-timer.log')
+    boot(out/'no-timer.bin',[(f'darwinrun clock {arg}',clock_header+f'ARM interpreted _exit\ndarwin: process exit {code}')
+                             for arg,code in [('denied',96),('cdenied',97)]],out/'no-timer.log')
 
 exe = client('sem','mach-sem-client.c','-DSEM_CLIENT')
 sem_entry = 0x101c + struct.unpack_from('<I',exe.read_bytes(),20)[0]

@@ -124,14 +124,7 @@ extern word mach_clock_delay(word,word,word);
 
 word mach_sleep(word seconds) {
     if (!seconds) return 0;
-    word task=*(word *)ARM_MACH_TASK, clock, host=mach_host();
-    if (!host) return seconds;
-    int rc=mach_get_clock(host,0,&clock);
-    mach_drop(task,host);
-    if (rc) return seconds;
-    word left=mach_clock_delay(clock,mach_cached_reply(),seconds);
-    mach_drop(task,clock);
-    return left;
+    return mach_clock_delay(*(word *)ARM_MACH_TASK,mach_cached_reply(),seconds);
 }
 
 extern int mach_ports_register(word,const word *,word,word), mach_ports_lookup(word,word **,word *,word);

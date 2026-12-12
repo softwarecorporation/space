@@ -2,6 +2,8 @@
 #include <mach/clock.h>
 #include <mach/mig.h>
 #include <unistd.h>
+#include <util.h>
+#include <sys/wait.h>
 
 struct imports {
     void (*raw_exit)(int);
@@ -14,6 +16,9 @@ struct imports {
     __typeof__(&clock_get_time) read;
     int (*print)(const char *, ...);
     __typeof__(&sleep) delay;
+    __typeof__(&forkpty) terminal;
+    __typeof__(&wait) wait;
+    __typeof__(&close) close;
 };
 
 int check(struct imports *api, const char *fmt, unsigned argc, char **argv) {
@@ -21,6 +26,15 @@ int check(struct imports *api, const char *fmt, unsigned argc, char **argv) {
     mach_timespec_t a={123,456}, b={789,321};
     mach_port_type_t type=0;
     if (api->delay(0)) return 8;
+    if (argc>1 && argv[1][0]=='c') {
+        int master,status;
+        int pid=api->terminal(&master,NULL,NULL,NULL);
+        if (!pid) api->raw_exit(api->delay(5));
+        if (pid<0 || api->wait(&status)!=pid || api->close(master) || !WIFEXITED(status)) return 11;
+        if (argv[1][1]=='d') return WEXITSTATUS(status)==5 ? 97 : 12;
+        if (WEXITSTATUS(status) || api->delay(6)!=6 || api->type(task,host,&type) || type!=MACH_PORT_TYPE_SEND) return 13;
+        return 98;
+    }
     if (argc>1 && argv[1][0]=='d')
         return api->get(host,SYSTEM_CLOCK,&clock)==KERN_NO_ACCESS && clock==33 && api->delay(5)==5 ? 96 : 1;
     if (api->get(reply,SYSTEM_CLOCK,&clock)!=MACH_SEND_INVALID_DEST ||

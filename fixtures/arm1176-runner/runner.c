@@ -452,11 +452,21 @@ static uint32_t mach_rpc(const uint32_t *r) {
     return 0;
 }
 
-/* Poll in the translator so the ARM instruction budget is independent of
- * emulator speed. Both the delay and stalled-clock work are launch bounded. */
-static unsigned clock_delay(unsigned clock,unsigned reply,unsigned seconds) {
+/* A child may sleep without acquiring general Mach messaging or a name it
+ * could use to release one of the parent's rights. */
+static unsigned clock_delay(unsigned task,unsigned reply,unsigned seconds) {
     static unsigned available=10;
     if (!seconds || seconds>available) return seconds;
+    unsigned type;
+    if (task_rpc(3201,task,reply,task,&type) || type!=0x10000) return seconds;
+    unsigned host=self_right(29);
+    if (!host) return seconds;
+    unsigned request[12]={0x1513,0,host,reply,0,206,0,1,0};
+    long rc=linked_mach_message(request,3,36,sizeof request,reply,0,0);
+    task_rpc(3206,task,reply,host,NULL);
+    if (rc || request[0]!=0x80001200 || request[1]!=40 || request[2] || request[3]!=reply ||
+        request[5]!=306 || request[6]!=1 || request[9]>>16!=17) return seconds;
+    unsigned clock=request[7];
     available-=seconds;
     unsigned start=0,elapsed=0;
     for (unsigned i=0;i<1000000;++i) {
@@ -465,9 +475,11 @@ static unsigned clock_delay(unsigned clock,unsigned reply,unsigned seconds) {
         unsigned now=m[9]*100+m[10]/10000000;
         if (!i) start=now;
         elapsed=now-start;
-        if (elapsed>seconds*100) return 0; /* first sample can be mid-tick */
+        if (elapsed>seconds*100) break; /* first sample can be mid-tick */
         __builtin_ia32_pause();
     }
+    task_rpc(3206,task,reply,clock,NULL);
+    if (elapsed>seconds*100) return 0;
     return seconds-(elapsed ? (elapsed-1)/100 : 0);
 }
 
@@ -710,7 +722,8 @@ static int linked_svc(uint32_t pc) {
     } else if (pc==perror_va+OFF_perror_svc) {
         int terminal=child_state==child_running && pty.output[0];
         arm_perror(cpu.r[0],cpu.r[1],terminal ? (slave_open(2) ? pty.output[1] : -1) : STDERR_FILENO);
-    } else if (child_state==child_running) return 0;
+    } else if (pc==VA_mach_clock_delay) cpu.r[0]=clock_delay(cpu.r[0],cpu.r[1],cpu.r[2]);
+    else if (child_state==child_running) return 0;
     else if (pc==VA_log_submit && cpu.r[1]<=512) {
         unsigned len=cpu.r[1];
         if (!len) { puts("ARM unsupported log format"); exit(1); }
@@ -721,7 +734,6 @@ static int linked_svc(uint32_t pc) {
     else if ((pc==VA_mach_sem_signal+4 && trap==33) || (pc==VA_mach_sem_wait+4 && trap==36) ||
              (pc==VA_mach_sem_timedwait+4 && trap==38))
         cpu.r[0]=linked_call3(0x1000000+trap,cpu.r[0],cpu.r[1],cpu.r[2]);
-    else if (pc==VA_mach_clock_delay) cpu.r[0]=clock_delay(cpu.r[0],cpu.r[1],cpu.r[2]);
     else if (pc==VA_mach_ports_register || pc==VA_mach_ports_lookup || pc==VA_mach_vm_drop || pc==VA_mach_guard_page)
         cpu.r[0]=mach_address_op(pc,cpu.r);
     else if (pc == VA_mach_pid+4 && trap == 46) {
