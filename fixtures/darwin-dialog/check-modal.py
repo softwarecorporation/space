@@ -98,8 +98,8 @@ def run(image, out, mode, car=None, scale=1):
                 if b'darwin: process exit' in (s:=logfile.read_bytes()[mark:]): raise AssertionError(s)
                 img=shot(name)
                 paper=bytes.fromhex('f4f1eb')
-                # QMP can capture the top of the catalog before its final scanlines.
-                if car and pixel(img,779,359)!=paper: return None
+                # QMP can capture any modal mid-scanout, before its controls appear.
+                if pixel(img,779,359)!=paper: return None
                 return img if pixel(img,0,0)==paper else None
             img=wait(opened,'committed modal')
             paper,ink=bytes.fromhex('f4f1eb'),bytes.fromhex('252b31')
