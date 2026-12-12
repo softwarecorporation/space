@@ -52,10 +52,26 @@ int main(void)
         ++returns;
     }
     if (returns!=1) return 9;
+    n=load("/Applications/Plan.app/Contents/Resources/Switches.nib");
+    if (!n || !darwin_nib_startup_plan(archive,n,&plan) || plan.object_count!=70 || plan.link_count!=51) return 10;
+    unsigned switches=0,checked=0;
+    for (unsigned i=0;i<plan.object_count;++i) {
+        struct nib_plan_object o=plan.objects[i];
+        if (!(o.flags & (nib_plan_switch | nib_plan_checked))) continue;
+        if (o.kind!=nib_button_cell || o.key.len || o.value.off>(unsigned)n || o.value.len>(unsigned)n-o.value.off) return 11;
+        int on=equals(o.value,"Directories") || equals(o.value,"Regular Files");
+        if (o.flags!=(unsigned)(nib_plan_switch | (on ? nib_plan_checked : 0))) return 12;
+        ++switches; checked+=on;
+    }
+    if (switches!=8 || checked!=2) return 13;
+    n=load("/Applications/Plan.app/Contents/Resources/BadSwitch.nib");
+    memset(&plan,0x5a,sizeof plan);
+    if (!n || darwin_nib_startup_plan(archive,n,&plan)) return 14;
+    for (unsigned i=0;i<sizeof plan;++i) if (((unsigned char *)&plan)[i]!=0x5a) return 15;
     n=load("/Applications/Plan.app/Contents/Resources/Invalid.nib");
     memset(&plan,0x5a,sizeof plan);
     if (!n || darwin_nib_startup_plan(archive,n,&plan)) return 4;
     for (unsigned i=0;i<sizeof plan;++i) if (((unsigned char *)&plan)[i]!=0x5a) return 5;
-    puts("nib preflight: original and remapped updater identities; wrong cell rejected before output");
+    puts("nib preflight: original and remapped updater identities; 8 switches, 2 checked; wrong cell and state rejected before output");
     return 0;
 }

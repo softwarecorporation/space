@@ -10,7 +10,8 @@ enum nib_plan_kind {
     nib_custom=1, nib_menu, nib_item, nib_window_template, nib_view,
     nib_text, nib_button_view, nib_image, nib_text_cell, nib_button_cell, nib_image_cell
 };
-enum { nib_plan_disabled=1, nib_plan_separator=2 };
+enum { nib_plan_disabled=1, nib_plan_separator=2,
+       nib_plan_switch=4, nib_plan_checked=8 }; /* both on nib_button_cell only */
 struct nib_plan_object {
     unsigned uid, parent, kind, ordinal; /* ordinal in NSMenuItems/NSSubviews */
     unsigned flags; int tag;

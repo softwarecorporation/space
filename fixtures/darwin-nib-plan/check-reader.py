@@ -62,7 +62,11 @@ def run(blob, valid):
         if x.kind in (6,7,8): ordinal = members(p,'NSSubviews').index(x.uid)
         assert ordinal == x.ordinal
         assert text(x.cls) == (value(v,'NSClassName') if x.kind==1 else value(v,'NSWindowClass') if x.kind==4 else '')
-        assert x.flags == int(v.get('NSIsDisabled',False) or not v.get('NSEnabled',True)) + 2*int(v.get('NSIsSeparator',False))
+        flags = int(v.get('NSIsDisabled',False) or not v.get('NSEnabled',True)) + 2*int(v.get('NSIsSeparator',False))
+        if x.kind==10 and 'NSImageName' in get(v,'NSAlternateImage'):
+            assert value(get(v,'NSAlternateImage'),'NSImageName')=='NSSwitch'
+            flags = {67108864:4, -2080374784:12}[v['NSCellFlags']]
+        assert x.flags == flags
         assert x.tag == v.get('NSTag',0)
         if x.kind in (2,3): assert text(x.value) == value(v,'NSTitle')
         if x.kind == 3:
@@ -201,6 +205,60 @@ for desc,fn in key_bad.items():
     try: run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),False)
     except AssertionError as e: raise AssertionError(desc) from e
 
+# Recreate the eight cells sharing Sloth's image source (UID 37), without
+# taking a dependency on Sloth or replacing the two existing push buttons.
+a=plistlib.loads(returned); o=a['$objects']; source=len(o)
+o.extend([{'$class':U(source+2),'NSImageName':U(source+1)},'NSSwitch',
+          {'$classname':'NSButtonImageSource','$classes':['NSButtonImageSource','NSObject']}])
+titles=['Home Folder Only','Unix Sockets','Directories','IP Sockets',
+        'Regular Files','Applications Only','Pipes','Devices']
+cells=[]
+for title in titles:
+    view=len(o); cell=view+1; cells.append(cell)
+    control=dict(o[182],NSAllowsLogicalLayoutDirection=False,NSCell=U(cell))
+    del control['NSHuggingPriority']
+    checked=title in ('Directories','Regular Files')
+    button=dict(o[185],NSControlView=U(view),NSContents=U(view+2),NSAlternateImage=U(source),
+                NSButtonFlags=1211650304,NSButtonFlags2=2,NSCellFlags2=131072,
+                NSCellFlags=-2080374784 if checked else 67108864)
+    o.extend([control,button,title,view,cell])
+    o[153]['NS.objects'].append(U(view))
+    o[318]['NS.objects'].extend([U(view),U(cell)]); o[324]['NS.objects'].extend([U(152),U(view)])
+    o[325]['NS.objects'].extend([U(view),U(cell)]); o[326]['NS.objects'].extend([U(view+3),U(view+4)])
+switches=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+assert run(switches,True).n==70
+if len(sys.argv)>3: (Path(sys.argv[3])/'Switches.nib').write_bytes(switches)
+reverse_uids(a)
+run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),True)
+
+first=cells[0]
+switch_bad = {
+    'unknown image': lambda o: o.__setitem__(source+1,'NSRadioButton'),
+    'wrong image class': lambda o: o[source+2].update({'$classname':'NSImage'}),
+    'wrong image chain': lambda o: o[source+2]['$classes'].insert(1,'NSImage'),
+    'missing image name': lambda o: o[source].pop('NSImageName'),
+    'extra image field': lambda o: o[source].update(NSName=U(source+1)),
+    'inline image name': lambda o: o[source].update(NSImageName='NSSwitch'),
+    'image as support font': lambda o: o[first].update(NSSupport=U(source)),
+    'font as switch image': lambda o: o[first].update(NSAlternateImage=U(190)),
+    'switch image on push button': lambda o: o[185].update(NSAlternateImage=U(source)),
+    'missing push priority': lambda o: o[182].pop('NSHuggingPriority'),
+    'checked push button': lambda o: o[185].update(NSCellFlags=-2080374784),
+    'switch alternate title': lambda o: o[first].update(NSAlternateContents=o[first]['NSContents']),
+    'switch key': lambda o: o[first].update(NSKeyEquivalent=o[first]['NSContents']),
+    'unknown button flags': lambda o: o[first].update(NSButtonFlags=1211650305),
+    'unknown button flags 2': lambda o: o[first].update(NSButtonFlags2=129),
+    'unknown cell flags 2': lambda o: o[first].update(NSCellFlags2=0),
+    'unknown off state': lambda o: o[first].update(NSCellFlags=0),
+    'unknown on state': lambda o: o[cells[2]].update(NSCellFlags=-2080374783),
+    'wide state': lambda o: o[first].update(NSCellFlags=(1<<32)+67108864),
+}
+for desc,fn in switch_bad.items():
+    a=plistlib.loads(switches); fn(a['$objects']); blob=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+    try: run(blob,False)
+    except AssertionError as e: raise AssertionError(desc) from e
+    if desc=='unknown on state' and len(sys.argv)>3: (Path(sys.argv[3])/'BadSwitch.nib').write_bytes(blob)
+
 bad = {
     'missing parent': lambda o: o[324]['NS.objects'].pop(),
     'cycle': lambda o: o[324]['NS.objects'].__setitem__(2,U(9)),
@@ -239,4 +297,4 @@ for desc, fn in bad.items():
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='wrong cell' and len(sys.argv)>3: (Path(sys.argv[3])/'Invalid.nib').write_bytes(b)
 if len(sys.argv)>3: (Path(sys.argv[3])/'Permuted.nib').write_bytes(permuted)
-print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return cell projected; {len(bad)+len(key_bad)} malformed and 5 expanded refusals left output untouched')
+print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return and eight shared-source switches projected; {len(bad)+len(key_bad)+len(switch_bad)} malformed and 5 expanded refusals left output untouched')

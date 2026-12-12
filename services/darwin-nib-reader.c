@@ -425,7 +425,7 @@ int darwin_nib_window(const unsigned char *bytes, unsigned size, const char *out
 #include "darwin-nib-plan.h"
 
 enum { plan_rows=1536, pk_data=nib_image_cell+1, pk_array, pk_mut_array, pk_set,
-       pk_outlet, pk_action, pk_local, pk_resource, pk_font, pk_color,
+       pk_outlet, pk_action, pk_local, pk_resource, pk_font, pk_button_source, pk_color,
        pk_string, pk_integer, pk_descriptor, pk_nil, pk_return };
 
 /* Each line is a complete archived chain (NSObject terminator implicit).
@@ -436,11 +436,11 @@ static const char plan_chains[] =
     "NSImageView NSControl NSView NSResponder\nNSTextFieldCell NSActionCell NSCell\n"
     "NSButtonCell NSActionCell NSCell\nNSImageCell NSCell\nNSIBObjectData\nNSArray\n"
     "NSMutableArray NSArray\nNSMutableSet NSSet\nNSNibOutletConnector NSNibConnector\n"
-    "NSNibControlConnector NSNibConnector\nNSLocalizableString NSString\nNSCustomResource\nNSFont\nNSColor\n";
+    "NSNibControlConnector NSNibConnector\nNSLocalizableString NSString\nNSCustomResource\nNSFont\nNSButtonImageSource\nNSColor\n";
 
 /* One dictionary schema per chain. ? = optional field. i/r/b/d/s are raw
  * plist scalars; L is a raw UID list. Remaining codes constrain keyed UIDs. */
-#define PLAN_CONTROL "oNSCell SNSFrame bNSAllowsLogicalLayoutDirection SNSHuggingPriority oNSNextResponder oNSSuperview iNSvFlags 0NSNibTouchBar bNSEnabled"
+#define PLAN_CONTROL "oNSCell SNSFrame bNSAllowsLogicalLayoutDirection oNSNextResponder oNSSuperview iNSvFlags 0NSNibTouchBar bNSEnabled "
 static const char plan_fields[] =
     "SNSClassName\n"
     "TNSTitle aNSMenuItems\n"
@@ -449,9 +449,10 @@ static const char plan_fields[] =
         "SNSMaxFullScreenContentSize SNSMaxSize SNSMinFullScreenContentSize SNSMinSize SNSScreenRect "
         "iNSWTFlags iNSWindowBacking SNSWindowContentMaxSize SNSWindowContentMinSize bNSWindowIsRestorable\n"
     "aNSSubviews SNSFrameSize 0NSNextResponder 0NSNibTouchBar iNSvFlags\n"
-    PLAN_CONTROL " iNSTextFieldAlignmentRectInsetsVersion\n" PLAN_CONTROL "\n" PLAN_CONTROL " bNSEditable mNSDragTypes\n"
+    PLAN_CONTROL "SNSHuggingPriority iNSTextFieldAlignmentRectInsetsVersion\n"
+    PLAN_CONTROL "?SNSHuggingPriority\n" PLAN_CONTROL "SNSHuggingPriority bNSEditable mNSDragTypes\n"
     "TNSContents oNSControlView FNSSupport iNSCellFlags iNSCellFlags2 CNSBackgroundColor CNSTextColor bNSCharacterPickerEnabled\n"
-    "TNSContents oNSControlView FNSSupport iNSCellFlags iNSCellFlags2 SNSAlternateContents FNSAlternateImage "
+    "TNSContents oNSControlView FNSSupport iNSCellFlags iNSCellFlags2 SNSAlternateContents ANSAlternateImage "
         "iNSButtonFlags iNSButtonFlags2 KNSKeyEquivalent iNSPeriodicDelay iNSPeriodicInterval\n"
     "RNSContents iNSAlign bNSAnimates iNSCellFlags iNSCellFlags2 iNSScale iNSStyle\n"
     "oNSRoot aNSConnections aNSObjectsKeys aNSObjectsValues aNSOidsKeys aNSOidsValues mNSVisibleWindows "
@@ -459,7 +460,7 @@ static const char plan_fields[] =
     "LNS.objects\nLNS.objects\nLNS.objects\n"
     "oNSSource oNSDestination SNSLabel\noNSSource oNSDestination SNSLabel\n"
     "sNS.string SNSDev SNSKey\nSNSClassName SNSResourceName\nSNSName rNSSize iNSfFlags\n"
-    "iNSColorSpace ?SNSCatalogName ?SNSColorName ?CNSColor ?dNSWhite\n";
+    "SNSImageName\niNSColorSpace ?SNSCatalogName ?SNSColorName ?CNSColor ?dNSWhite\n";
 #undef PLAN_CONTROL
 
 struct plan_reader {
@@ -572,6 +573,7 @@ static int plan_value(struct plan_reader *p,unsigned ref,char type)
     case 'S': return k==pk_string;
     case 'K': return k==pk_string || k==pk_return;
     case 'F': return k==pk_font;
+    case 'A': return k==pk_font || k==pk_button_source;
     case 'R': return k==pk_resource;
     case 'C': return k==pk_color;
     }
@@ -829,6 +831,20 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
         struct nib_span key;
         if (!nib_span(r,instance_ref(r,obj,"NSKeyEquivalent"),5,&key)) return 0;
         o->key=(struct nib_plan_text){(unsigned)(key.p-r->bytes),key.n};
+        unsigned alt=instance_uid(r,obj,"NSAlternateImage");
+        int button,button2,cell,cell2;
+        if (alt>=r->objects.n || !plan_int(r,nib_field(r,obj,"NSButtonFlags"),&button) ||
+            !plan_int(r,nib_field(r,obj,"NSButtonFlags2"),&button2) ||
+            !plan_int(r,nib_field(r,obj,"NSCellFlags"),&cell) ||
+            !plan_int(r,nib_field(r,obj,"NSCellFlags2"),&cell2)) return 0;
+        if (p->kind[alt]==pk_font)
+            return (unsigned)button==0x86824000 && button2==129 && cell==0x04000000 && cell2==0x08000000 &&
+                nib_field(r,par,"NSHuggingPriority")!=NIB_BAD;
+        /* Sloth's switches omit hugging priority. Only bit 31 varies (on). */
+        if (button!=0x48385100 || button2!=2 || (cell&0x7fffffff)!=0x04000000 || cell2!=0x20000 ||
+            key.n || !nib_string(r,instance_ref(r,obj,"NSAlternateContents"),"") ||
+            !nib_string(r,instance_ref(r,nib_ref(r,r->objects,alt),"NSImageName"),"NSSwitch")) return 0;
+        o->flags=nib_plan_switch | (cell<0 ? nib_plan_checked : 0);
         return 1;
     }
     return 0;

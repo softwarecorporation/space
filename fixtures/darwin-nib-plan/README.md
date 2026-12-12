@@ -53,6 +53,16 @@ printable ASCII, bounded integer geometry, and the profiled class/field shapes.
 The only control character allowed is a single Return in a button cell's
 `NSKeyEquivalent`. Each window may have at most one such button. Reusing the
 same string as ordinary text, a menu shortcut or drag metadata is invalid.
+
+Sloth's switch cells share an `NSButtonImageSource → NSObject` auxiliary
+record through `NSAlternateImage`. Its sole payload is `NSImageName` pointing
+to `NSSwitch`. The button flags must be `0x48385100, 2`, cell flags
+`0x04000000` (off) or `0x84000000` (on), and `NSCellFlags2` `0x20000`.
+Both key and alternate title must be empty. Only these controls may omit
+`NSHuggingPriority`. The **cell**, not the control or shared source, carries
+`nib_plan_switch` and, if on, `nib_plan_checked`. Spectacle push buttons
+retain their font alternate and separate flag profile.
+
 Nonempty visible-window/accessibility lists, unfamiliar classes/fields,
 bindings, parent cycles, missing/duplicate memberships and ambiguous connectors
 are refused. Style metadata (e.g. fonts, grays, hugging priorities and drag
@@ -75,6 +85,10 @@ the same scratch bytes for classification, traversal and ownership. It rejects
 Malformed copies cover ownership cycles, duplicates, unsupported reachable
 classes/fields, invalid endpoint classes, broken cell/view/submenu relations,
 and corrupt auxiliary records. They must all leave a sentinel plan untouched.
-The SDK Mach-O checks original, permuted, Return-key, 1,536-row and malformed resources inside QEMU;
+`Switches.nib` adds eight Sloth-style controls to Spectacle's Return-key
+graph. Directories and Regular Files are checked. The host tests both UID
+orders; `BadSwitch.nib` changes a non-state bit in a checked cell. These
+derived graphs do not establish support for Sloth's complete main nib.
+The SDK Mach-O checks original, permuted, Return-key, switch, 1,536-row and malformed resources inside QEMU;
 `$out/plan-serial.log` records the result. It uses libSystem only and does not
 run Spectacle, resolve `SUUpdater`, or prove `NSApplicationMain` startup.
