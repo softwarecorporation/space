@@ -74,8 +74,8 @@ segment __LINKEDIT,0,0x9000,4096,0x7000,end-symbols,7,1
 .long 14,28,12
 .asciz "/usr/lib/dyld"
 .balign 4
-.macro library path, current=0x10000, compat=0x10000
-1: .long 12,2f-1b,24,0,\current,\compat
+.macro library path, current=0x10000, compat=0x10000, stamp=0
+1: .long 12,2f-1b,24,\stamp,\current,\compat
 .asciz "\path"
 .zero (1b-.) & 3
 2:
@@ -100,7 +100,15 @@ library /System/Library/Frameworks/GraphicsServices.framework/GraphicsServices,1
 #else
 .set gs_cmd,0
 #endif
-#if defined(DEP_CLASS) && !defined(THREAD_IMP)
+#ifdef QUEUE_SDK
+// Preserve Chess's Celestial ordinal 8 without loading UIKit.
+.set dep_cmd,5
+library /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation,410<<16,150<<16,1192063256
+library /System/Library/Frameworks/CoreGraphics.framework/CoreGraphics,257<<16,64<<16,1192063463
+library /System/Library/Frameworks/GraphicsServices.framework/GraphicsServices,14<<16,1<<16,1192063591
+library /usr/local/arm-apple-darwin/lib/libgcc_s.1.dylib,1<<16,1<<16,1197381907
+library /System/Library/Frameworks/Celestial.framework/Celestial,1<<16,1<<16,1192063670
+#elif defined(DEP_CLASS) && !defined(THREAD_IMP)
 .set dep_cmd,1
 #ifdef DEP_CF
 library /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation,410<<16,150<<16

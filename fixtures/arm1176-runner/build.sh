@@ -49,7 +49,7 @@ done
 cp "$build/msg-send.bin" "$out/msg-send.bin"
 llvm-nm-19 -g --defined-only "$build/msg-send.arm" "$build/putchar.arm" "$build/perror.arm" | awk '$2=="T" {print "#define OFF_"$3" 0x"$1}' > "$build/guest-offsets.h"
 # Link guest calls and literal pools before exporting addresses to the x86 runner.
-for name in live term mach foundation cfstring coresurface layer color uikit protocol libgcc armfp crtlink log; do
+for name in live term mach foundation cfstring coresurface layer color uikit protocol libgcc armfp crtlink log celestial; do
     unit=live-images; entry=${name}_register; extra=(); fp=()
     if [[ $name == log ]]; then
         unit=../../services/darwin-armv6-log; entry=NSLog
@@ -88,6 +88,15 @@ for name in live term mach foundation cfstring coresurface layer color uikit pro
         extra=("--section-start=.rodata=$ro" "--defsym=foundation_state=$state" "--defsym=objc_msgSend=$((dispatch+off))")
         stream=$(awk '$2=="ARM_STREAM_CODE" {print $3}' "$here/live-layout.h")
         extra+=("--defsym=fs_open=$stream" "--defsym=fs_read=$((stream+8))" "--defsym=fs_close=$((stream+16))")
+    fi
+    if [[ $name == celestial ]]; then
+        unit=../../services/darwin-armv6-celestial; entry=av_queue
+        ro=$(awk '$2=="ARM_CELESTIAL_RO" {print $3}' "$here/live-layout.h")
+        extra=("--section-start=.rodata=$ro" "--defsym=objc_msgSend=$((dispatch+off))")
+        for symbol in foundation_object foundation_meta foundation_mutable_array foundation_dealloc foundation_on_worker; do
+            va=$(awk -v key="VA_$symbol" '$2==key {print $3}' "$build/foundation-symbols.h")
+            extra+=("--defsym=$symbol=$va")
+        done
     fi
     if [[ $name == layer ]]; then
         unit=../../services/darwin-armv6-layer; entry=lk_layer
@@ -151,7 +160,7 @@ for name in live term mach foundation cfstring coresurface layer color uikit pro
     llvm-objcopy-19 -O binary --only-section=.text "$build/$name.elf" "$build/$name.bin"
     xxd -i < "$build/$name.bin" > "$build/$name.inc"
     llvm-nm-19 -g --defined-only "$build/$name.elf" | awk '$2=="T" || $2=="R" {print "#define VA_"$3" 0x"$1}' > "$build/$name-symbols.h"
-    if [[ $name == foundation || $name == layer || $name == uikit || $name == cfstring || $name == protocol || $name == coresurface || $name == crtlink || $name == log ]]; then
+    if [[ $name == foundation || $name == layer || $name == uikit || $name == cfstring || $name == protocol || $name == coresurface || $name == crtlink || $name == log || $name == celestial ]]; then
         llvm-objcopy-19 --dump-section .rodata="$build/$name-ro.bin" "$build/$name.elf"
         xxd -i < "$build/$name-ro.bin" > "$build/$name-ro.inc"
     fi

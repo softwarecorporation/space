@@ -170,11 +170,29 @@ def file_classes(directory):
         for sel,t in methods.items(): assert sends[sel][0]==t,(cls,sel)
 
 
+def queue_layout(path):
+    [identity],ext,_=tables(path,'62776431b40b73f006086b8ffb739c78775d39436be9afa28dc2e0fa3e8134db',6)
+    # This firmware predates Chess's LC_LOAD_DYLIB timestamp (1192063670).
+    assert identity==('/System/Library/Frameworks/Celestial.framework/Celestial',1180212755,1<<16,1<<16)
+    assert ext['.objc_class_name_AVQueue']==(2595,(3,0,0,0))
+    parent,size,fields,sends=class_record(path,'AVQueue')
+    assert (parent,size)==('NSObject',20)
+    assert fields=={'_mutex':(4,'@"NSRecursiveLock"'),'_items':(8,'@"NSMutableArray"'),
+                    '_reserved':(12,'^v'),'_flags':(16,'I')}
+    for sel,encoding in {'+avQueue':'@8@0:4','-init':'@8@0:4','-itemCount':'I8@0:4',
+                         '-itemAtIndex:':'@12@0:4I8','-indexOfItem:':'I12@0:4@8','-itemAfterItem:':'@12@0:4@8',
+                         '-appendItem:error:':'c16@0:4@8^@12','-removeItem:':'c12@0:4@8',
+                         '-removeItemAtIndex:':'c12@0:4I8','-removeAllItems':'v8@0:4'}.items():
+        assert sends[sel][0]==encoding,sel
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('sudoku',type=Path)
     p.add_argument('owner_directory',type=Path,help='UIKit, Foundation, CoreFoundation and libobjc.A.dylib')
+    p.add_argument('--celestial',type=Path,help='also check AVQueue against the original 1A543a Celestial dylib')
     a=p.parse_args()
+    if a.celestial: queue_layout(a.celestial)
     _,_,refs=tables(a.sudoku,'1e6599a692bf3882d40c321515d730ebca98e37cba80489ad44ffaffddf3624c',2)
     owners={}
     for lib,digest in (

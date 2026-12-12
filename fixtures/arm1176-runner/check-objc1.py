@@ -274,6 +274,22 @@ for label,cls,cf,absent,implemented in [
 run(*bundle_pack)
 boot(out/'class-deps.bin',commands,out/'class-deps.log')
 
+sdk_observer('queue-sdk')
+run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK','-DQUEUE_SDK','-DDEP_CLASS="AVQueue"',
+    '-c',here/'objc1-class.S','-o','queue.o')
+run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','queue.o','-o','queue.macho')
+blob=bytearray((out/'queue.macho').read_bytes())
+ordinal=symbols('queue.o')['pool_symbol']+7
+assert blob[ordinal]==8
+commands=[]; bundle_pack=[*pack,'queue.bin',f'20:{bundle}',lib]
+hdr=sdk_header.replace('dylibs 3','dylibs 8')
+dep_case('queue',blob,'ARM interpreted _exit\ndarwin: process exit 151',hdr)
+blob[ordinal]=3  # Foundation instead of Celestial, same class ref and load commands
+dep_case('wrong-queue-owner',blob,f'ARM resolved 3/4 references; first unsupported 6004 .objc_class_name_AVQueue from {framework}\n'
+         'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2',hdr)
+run(*bundle_pack)
+boot(out/'queue.bin',commands+commands[:1],out/'queue.log')
+
 sdk_observer('transform-sdk')
 run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK','-DANIMATOR','-DDEP_CLASS="UITransformAnimation"',
     '-c',here/'objc1-class.S','-o','transform.o')

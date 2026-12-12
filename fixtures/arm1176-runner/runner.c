@@ -8,6 +8,7 @@
 #include "term-symbols.h"
 #include "mach-symbols.h"
 #include "foundation-symbols.h"
+#include "celestial-symbols.h"
 #include "layer-symbols.h"
 #include "coresurface-symbols.h"
 #include "color-symbols.h"
@@ -49,7 +50,7 @@ static uint32_t ool_page[page/4];
 static uint32_t pagezero_bytes;
 static int ool_live;
 enum { prior_region_ceiling=max_regions+26, cs_region_slots=8, color_region_slots=4, log_region_slots=3 };
-static struct region { uint32_t base, length, perm; unsigned char *storage; } regions[prior_region_ceiling+cs_region_slots+color_region_slots+log_region_slots+arm_max_sections+5];
+static struct region { uint32_t base, length, perm; unsigned char *storage; } regions[prior_region_ceiling+cs_region_slots+color_region_slots+log_region_slots+arm_max_sections+5+2];
 static unsigned count, region_limit=max_regions,region_ceiling=prior_region_ceiling;
 static int process_image;
 static int uikit_mapped;
@@ -168,7 +169,7 @@ static void hex(char *s, uint32_t x) {
     for (int i = 7; i >= 0; --i, x >>= 4) s[i] = "0123456789abcdef"[x & 15];
 }
 
-enum provider { no_provider, libsystem, libobjc, coregraphics, foundation, uikit, graphicsservices, corefoundation, layerkit, coresurface, libgcc, armfp };
+enum provider { no_provider, libsystem, libobjc, coregraphics, foundation, uikit, graphicsservices, corefoundation, layerkit, coresurface, libgcc, armfp, celestial };
 static enum provider provider(const struct arm_image *plan,unsigned i) {
     const char *name=plan->library[i]; uint32_t compatibility=plan->compatibility[i];
     if (!compatibility && !plan->current[i] && plan->timestamp[i]==1185779324 &&
@@ -181,6 +182,8 @@ static enum provider provider(const struct arm_image *plan,unsigned i) {
     if (compatibility==0x10000 && plan->current[i]==0x10000 && plan->timestamp[i]==1180212669 &&
         !strcmp(name,"/System/Library/Frameworks/CoreSurface.framework/CoreSurface")) return coresurface;
     if (compatibility==0x100 && !strcmp(name,"/System/Library/Frameworks/LayerKit.framework/LayerKit")) return layerkit;
+    if (compatibility==0x10000 && plan->current[i]==compatibility &&
+        !strcmp(name,"/System/Library/Frameworks/Celestial.framework/Celestial")) return celestial;
     if (compatibility==(150u<<16) && !strcmp(name,"/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")) return corefoundation;
     if (compatibility==(1u<<16) && !strcmp(name,"/System/Library/Frameworks/GraphicsServices.framework/GraphicsServices")) return graphicsservices;
     if (compatibility == (1u<<16) && !strcmp(name,"/System/Library/Frameworks/UIKit.framework/UIKit")) return uikit;
@@ -236,6 +239,10 @@ static const unsigned char dispatch[] = {
 #include "foundation.inc"
 }, foundation_ro[] = {
 #include "foundation-ro.inc"
+}, celestial_code[] = {
+#include "celestial.inc"
+}, celestial_ro[] = {
+#include "celestial-ro.inc"
 }, layer_code[] = {
 #include "layer.inc"
 }, layer_ro[] = {
@@ -277,12 +284,14 @@ _Static_assert(ARM_UIKIT_STATE+arm_uikit_bytes<=ARM_CFSTRING_CODE && ARM_UIKIT_C
                ARM_LOG_RO+sizeof log_ro<=ARM_UIKIT_RO && ARM_UIKIT_RO+sizeof uikit_ro<=ARM_ARMFP_CODE &&
                sizeof uikit_ro<=2*page, "ARM UIKit mapping bounds");
 _Static_assert(sizeof layer_code<=page && sizeof layer_ro<=page,"ARM LayerKit mapping bounds");
+_Static_assert(sizeof celestial_code<=page && sizeof celestial_ro<=page,"ARM Celestial mapping bounds");
 _Static_assert(sizeof cs_code<=page && sizeof cs_ro<=page,"ARM CoreSurface mapping bounds");
 _Static_assert(sizeof color_code<=page,"ARM CoreGraphics color mapping bounds");
 _Static_assert(sizeof log_code<=page && sizeof log_ro<=page,"ARM log mapping bounds");
 _Static_assert(sizeof gcc_code<=page && sizeof crt_code<=page && sizeof crt_ro<=page,"ARM runtime mappings");
 _Static_assert(ARM_ARMFP_CODE+sizeof armfp_code<=ARM_CATEGORY_RO && ARM_CATEGORY_RO+page<=ARM_FOUNDATION_RO,"ARM runtime bounds");
 static const uint32_t layer_vas[]={VA_lk_layer};
+static const uint32_t celestial_vas[]={VA_av_queue};
 static const uint32_t protocol_vas[]={VA_objc_object,VA_objc_protocol_class};
 /* SpaceBundleString is a private concrete return type, not an importable class. */
 static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_foundation_array,VA_foundation_mutable_array,
@@ -294,12 +303,15 @@ static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_ui
                                    VA_uikit_navbar,VA_uikit_alert,VA_uikit_animation,VA_uikit_transform,VA_uikit_keyboard_impl,
                                    VA_uikit_loupe,VA_uikit_scroller,VA_uikit_text_view,VA_uikit_keyboard,
                                    VA_uikit_control,VA_uikit_image_view,VA_uikit_image,VA_uikit_animator,VA_uikit_progress};
+enum { runtime_classes=1, foundation_classes=2, layer_classes=4, ui_classes=8, audio_classes=16 };
 static const struct arm_objc1_provider class_providers[]={
     {protocol_ro,ARM_PROTOCOL_RO,sizeof protocol_ro,protocol_vas,2,VA_objc_protocol_class},
     {foundation_ro,ARM_FOUNDATION_RO,sizeof foundation_ro,class_vas,sizeof class_vas/sizeof class_vas[0]},
     {layer_ro,ARM_LAYER_RO,sizeof layer_ro,layer_vas,1},
-    {uikit_ro,ARM_UIKIT_RO,sizeof uikit_ro,uikit_vas,sizeof uikit_vas/sizeof uikit_vas[0]}
+    {uikit_ro,ARM_UIKIT_RO,sizeof uikit_ro,uikit_vas,sizeof uikit_vas/sizeof uikit_vas[0]},
+    {celestial_ro,ARM_CELESTIAL_RO,sizeof celestial_ro,celestial_vas,1}
 };
+enum { class_groups=sizeof class_providers/sizeof class_providers[0] };
 _Static_assert(sizeof mach_code <= page, "Mach veneers must fit one RX page");
 _Static_assert(sizeof live_code <= page, "live-image code must fit one RX page");
 _Static_assert(sizeof term_code <= page, "termination code must fit one RX page");
@@ -412,6 +424,7 @@ static const struct arm_export exports[] = {
     CLASS_DEP(uikit,UIImage,uikit_image),
     CLASS_DEP(libobjc,Protocol,objc_protocol_class), CLASS_DEP(foundation,NSNumber,foundation_number),
     CLASS_DEP(layerkit,LKLayer,lk_layer),
+    CLASS_DEP(celestial,AVQueue,av_queue),
 #define GCC(name) {libgcc,"___" #name,VA_gcc_##name,rd|ex,0,NULL}
     GCC(divsi3), GCC(modsi3), GCC(udivsi3), GCC(umodsi3),
     {armfp,"___floatunsidf",VA_armfp_floatunsidf,rd|ex,0,NULL},
@@ -948,7 +961,8 @@ static unsigned binding(enum provider lib, const struct arm_reference *r, int cl
         if (contains(e->va,4,ARM_PROTOCOL_CODE,sizeof protocol_code) && classes<=0) return export_count;
         if (e->required_class) {
             if (r->kind != ARM_EXTERNAL_VANILLA || r->addend) return export_count;
-            for (int p=0;p<classes;++p) for (unsigned k=0;k<class_providers[p].count;++k)
+            if (classes<=0) return export_count;
+            for (int p=0;p<class_groups;++p) if (classes & (1<<p)) for (unsigned k=0;k<class_providers[p].count;++k)
                 if (class_providers[p].class_va[k]==e->required_class) return i;
             return export_count;
         }
@@ -973,19 +987,27 @@ static int map(uint32_t va, unsigned size, unsigned perm, const void *bytes, uns
 }
 
 static int selected_classes(const struct arm_image *plan) {
-    int f=0,u=0,l=0,rt=0;
+    int f=0,u=0,l=0,rt=0,audio=0;
     for (unsigned i=0;i<plan->libraries;++i) {
         enum provider lib=provider(plan,i);
         f|=lib==foundation; u|=lib==uikit; l|=lib==layerkit; rt|=lib==libobjc;
+        audio|=lib==celestial;
     }
     if (l && (!f || !rt)) return -2;
-    return u && !f ? -1 : rt ? 1+f+(l||u)+u : 0;
+    if (u && !f) return -1;
+    if (audio && (!f || !rt)) return -3;
+    return rt ? runtime_classes | (f ? foundation_classes : 0) | (l||u ? layer_classes : 0) |
+                (u ? ui_classes : 0) | (audio ? audio_classes : 0) : 0;
 }
 
 static int connect_classes(const struct arm_image *plan, int classes, enum arm_objc1_use use, struct arm_objc1_links *links) {
+    if (classes==-3) { puts("ARM Celestial requires Foundation and libobjc; no entry"); return 0; }
     if (classes==-2) { puts("ARM LayerKit requires Foundation and libobjc; no entry"); return 0; }
     if (classes<0) { puts("ARM UIKit requires Foundation; no entry"); return 0; }
-    if (arm_objc1_links(raw,plan,class_providers,classes,use,links)) return 1;
+    struct arm_objc1_provider selected[class_groups];
+    unsigned n=0;
+    for (int i=0;i<class_groups;++i) if (classes & (1<<i)) selected[n++]=class_providers[i];
+    if (arm_objc1_links(raw,plan,selected,n,use,links)) return 1;
     if (links->owner && links->missing) {
         char line[576];
         __builtin___sprintf_chk(line,0,sizeof line,"ARM ObjC1 class %s requires superclass %s",links->owner,links->missing);
@@ -1031,12 +1053,15 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     }
     int objc = 0, runtime = 0, classes=selected_classes(&plan);
     for (unsigned j=0;j<plan.sections;++j) objc |= plan.section[j].role >= objc_class;
-    if (cs && (!objc || classes<2 || !cf || !sys)) {
+    if (cs && (!objc || classes<0 || !(classes & foundation_classes) || !cf || !sys)) {
         puts("ARM CoreSurface requires the ObjC1 dictionary, CF and heap providers; no entry"); return 2;
     }
     for (unsigned j=0;j<plan.libraries;++j) {
         runtime |= libs[j] == libobjc;
-        if (libs[j]==layerkit && (!objc || classes<3)) {
+        if (libs[j]==celestial && (!objc || classes<0)) {
+            puts("ARM Celestial requires an ObjC1 client with Foundation and libobjc; no entry"); return 2;
+        }
+        if (libs[j]==layerkit && (!objc || classes<0 || !(classes & layer_classes))) {
             puts("ARM LayerKit requires an ObjC1 client with Foundation and libobjc; no entry"); return 2;
         }
     }
@@ -1112,13 +1137,13 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         for (unsigned i=0;i<links.count;++i) write32(NULL,links.patch[i].slot,links.patch[i].value);
         for (unsigned i=0;i<plan.sections;++i) if (plan.section[i].role>=objc_class) regions[i].perm=rd;
     }
-    if ((needed[app_main] || needed[app_cell]) && (!objc || classes!=4)) return 2;
+    if ((needed[app_main] || needed[app_cell]) && (!objc || !(classes & ui_classes))) return 2;
     if (needed[gs_location]) ++region_limit; /* one checked GraphicsServices RX veneer */
     needed[default_locale] |= needed[mask_fn] || needed[lower_fn];
     region_limit+=needed[mask_fn]+needed[lower_fn];
     if (needed[default_locale]) ++region_limit;
     /* UIKit's text defaults own DeviceRGB colors even without client CG imports. */
-    if (colors || (objc && classes==4)) {
+    if (colors || (objc && (classes & ui_classes))) {
         colors=1;
         region_ceiling+=color_region_slots;
         ++region_limit;
@@ -1184,18 +1209,23 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
             !map(ARM_PROTOCOL_RO,sizeof protocol_ro,rd,protocol_ro,&used) ||
             !map(ARM_PROTOCOL_SLOT,4,rd,&links.registered_protocol,&used)) return 2;
     }
-    if (objc && classes>=2) {
+    if (objc && (classes & foundation_classes)) {
         region_limit+=3; /* reserved for these mappings, not extra image sections */
         if (!map(ARM_FOUNDATION_CODE,sizeof foundation_code,rd|ex,foundation_code,&used) ||
             !map(ARM_FOUNDATION_RO,sizeof foundation_ro,rd,foundation_ro,&used) ||
             !add_region(ARM_FOUNDATION_STATE,sizeof foundation_storage,rd|wr,foundation_storage)) return 2;
         sends=1; /* The provider itself sends release and dealloc. */
-        if (classes>=3) {
+        if (classes & audio_classes) {
+            region_limit+=2; region_ceiling+=2;
+            if (!map(ARM_CELESTIAL_CODE,sizeof celestial_code,rd|ex,celestial_code,&used) ||
+                !map(ARM_CELESTIAL_RO,sizeof celestial_ro,rd,celestial_ro,&used)) return 2;
+        }
+        if (classes & layer_classes) {
             region_limit+=2;
             if (!map(ARM_LAYER_CODE,sizeof layer_code,rd|ex,layer_code,&used) ||
                 !map(ARM_LAYER_RO,sizeof layer_ro,rd,layer_ro,&used)) return 2;
         }
-        if (classes==4) {
+        if (classes & ui_classes) {
             region_limit+=3;
             if (!map(ARM_UIKIT_CODE,sizeof uikit_code,rd|ex,uikit_code,&used) ||
                 !map(ARM_UIKIT_RO,sizeof uikit_ro,rd,uikit_ro,&used) ||
