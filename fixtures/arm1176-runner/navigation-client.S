@@ -71,6 +71,7 @@ principal: .asciz "NavProbe"
 board: .asciz "ContentProbe"
 app: .asciz "UIApplication"
 view: .asciz "UIView"
+gear: .asciz "UIProgressIndicator"
 root: .asciz "NSObject"
 launch: .asciz "applicationDidFinishLaunching:"
 action: .asciz "navigationBar:buttonClicked:"
@@ -95,6 +96,7 @@ refs: .incbin "navigation-pool.bin"
 .incbin "navigation-classes.bin"
 .long board+0x1000
 .incbin "alert-classes.bin"
+.long gear+0x1000
 refs_end:
 .org 0x6044
 sels: .incbin "navigation-sels.bin"
@@ -106,7 +108,7 @@ sels_end:
 .macro metaclass s,n
 .long root+0x1000,\s+0x1000,\n+0x1000,0,2,48,0,0,0,0,0,0
 .endm
-cls: instance meta,app,principal,28,methods
+cls: instance meta,app,principal,32,methods
 bl: instance bm,view,board,28,bmethods
 meta: metaclass app,principal
 bm: metaclass view,board

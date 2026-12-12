@@ -283,7 +283,7 @@ return a **positive** Darwin errno (13 is access denied, 22 is invalid).
 | `0x3000112` QUERY | 0 | Current positive focused-seat generation; safe before touching loan memory. Denied for `--surface`, `--work-surface` and ungranted launches. |
 | `0x3000110` SUBMIT | generation | 0 after consuming one valid surface request. |
 | `0x3000111` POLL | generation | 1 after publishing one focused seat frame, 0 if none. Requires a live seat grant and a drained ring. |
-| `0x3000116` WAIT | generation | Focused work loan only. Same frame as POLL; an empty queue sleeps until a PIT tick, then checks ownership and focus again. No empty result or timeout is a quit signal. |
+| `0x3000116` WAIT | generation, mode | Focused work loan only. Same frame as POLL. Mode 0 sleeps across empty polls. Mode 1 sleeps once and returns 0 without writing a frame if the queue is still empty. Both recheck ownership and focus after every wake. |
 
 The four little-endian u64 ring header words are **head, tail, capacity=8,
 word-size=8**. Head and tail are word indices, either 0 or 4. Data starts at

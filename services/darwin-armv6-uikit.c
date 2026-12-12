@@ -42,7 +42,9 @@ extern struct {
     id active_keyboard;
     id heartbeat_view;
     const char *heartbeat_selector;
+    id indicators;
 } ui_state;
+static void advance_indicators(id);
 _Static_assert(sizeof ui_state==arm_uikit_bytes,"ARM UIKit state");
 static void forget_sheet(void);
 static void sheet_event(id,const struct focused_turn *);
@@ -53,7 +55,7 @@ extern id objc_msgSend(id,const char *,...);
 extern const struct cls foundation_pool, uikit_application;
 extern void term_exit(int) __attribute__((noreturn));
 extern int uikit_window_seat(id,unsigned,void *);
-__attribute__((naked)) int uikit_wait(id window,unsigned ticket,void *frame) {
+__attribute__((naked)) int uikit_wait(id window,unsigned ticket,void *frame,int timed) {
     __asm__("svc #0x80\n bx lr");
 }
 __attribute__((naked)) void uikit_end_event(void) { __asm__("svc #0x80\n bx lr"); }
@@ -100,17 +102,18 @@ static void run_url(id self,const char *sel,id url) {
     if (self!=ui_state.app || url) __builtin_trap();
     objc_msgSend(self,"performInitializationWithURL:",url);
     id window=ui_state.key;
-    int ticket=uikit_wait(window,0,0);
+    int ticket=uikit_wait(window,0,0,0);
     if (ticket<=0) __builtin_trap();
     int nav_contact=0;
     for (;;) {
+        if (ui_state.indicators) advance_indicators(window);
         if (ui_state.heartbeat_view) {
             id pool=open_pool();
             objc_msgSend(ui_state.heartbeat_view,ui_state.heartbeat_selector,(id)0);
             objc_msgSend(pool,"release");
         }
         struct focused_turn turn;
-        if (uikit_wait(window,ticket,&turn)!=1) __builtin_trap();
+        if (uikit_wait(window,ticket,&turn,ui_state.indicators!=0)!=1) __builtin_trap();
         if (turn.type==focus_idle) continue;
         if (ui_state.sheet) { sheet_event(window,&turn); nav_contact=0; continue; }
         struct key_event key;
@@ -349,6 +352,7 @@ const struct cls uikit_window={&window_meta,&uikit_view,"UIWindow",0,0x4001,size
 #include "darwin-armv6-navigation.inc"
 #include "darwin-armv6-alert.inc"
 #include "darwin-armv6-animation.inc"
+#include "darwin-armv6-progress.inc"
 #include "darwin-armv6-keyboard.inc"
 #include "darwin-armv6-imageview.inc"
 extern id foundation_alloc_large(const struct cls *);

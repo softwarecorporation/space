@@ -33,7 +33,7 @@ section __data,__DATA,0x6004,4,0x5004,0x200
 #endif
 #endif
 section __la_symbol_ptr,__DATA,0x6074,4,0x5074,7,1
-section __nl_symbol_ptr,__DATA,0x6078,4,0x5078,6,2
+section __nl_symbol_ptr,__DATA,0x6078,4*(imports-1),0x5078,6,2
 #ifdef ARRAY_SDK
 section __const,__DATA,0x6150,64,0x5150,0x200
 #endif
@@ -117,6 +117,8 @@ library /System/Library/Frameworks/UIKit.framework/UIKit,229<<16,1<<16
 .set extra_stub,1
 #elif defined(SEAT_CLIENT)
 .set imports,4
+#elif defined(PROGRESS_SDK)
+.set imports,3
 #else
 .set imports,2
 #endif
@@ -258,6 +260,12 @@ save_probe:
     bx lr
 .org 0x2200
 #else
+#ifdef PROGRESS_SDK
+.org 0x17f0
+    ldr ip,[pc]               // objc_msgSend_stret: preserve r0 through r3
+    ldr pc,[ip]
+    .long 0x607c
+#endif
 .org 0x1800
 #endif
 observer: .incbin "observer.bin"
@@ -532,6 +540,9 @@ symbols: .long sendname-strings,0x01010001,0
 .long exitname-strings,0x02000001,0
 #ifdef POOL_SDK
 pool_symbol: .long dependency_name-strings,((2+foundation_cmd+dep_cmd)<<24)|1,0
+#ifdef PROGRESS_SDK
+.long stretname-strings,0x01000001,0
+#endif
 #ifdef ARRAY_SDK
 .long mutable_dep-strings,0x04000001,0,literal_dep-strings,0x04000001,0
 #endif
@@ -564,6 +575,8 @@ indirect: .long 4,0,4,0,1,2,3,5,6,7
 indirect: .long 0,0,1
 #ifdef SEAT_CLIENT
 .long 2,3
+#elif defined(PROGRESS_SDK)
+.long 3
 #endif
 #endif
 strings: .byte 0
@@ -581,8 +594,10 @@ dependency_name: .ascii ".objc_class_name_"
 dependency_name: .asciz ".objc_class_name_NSAutoreleasePool"
 #endif
 #endif
-#ifdef SEAT_CLIENT
+#if defined(SEAT_CLIENT) || defined(PROGRESS_SDK)
 stretname: .asciz "_objc_msgSend_stret"
+#endif
+#ifdef SEAT_CLIENT
 putname: .asciz "_putchar"
 #endif
 #ifdef LAUNCH_CLIENT

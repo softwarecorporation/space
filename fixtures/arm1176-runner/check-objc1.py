@@ -151,13 +151,13 @@ assert symbols('foundation.o')['child'] != symbols('moved-class.o')['child']
 # records and link the compiler's objc_msgSend calls to the original Mach-O stub.
 strings='__TEXT,__cstring,cstring_literals'
 sels='__OBJC,__message_refs,literal_pointers,no_dead_strip'
-def sdk_observer(name):
+def sdk_observer(name,*link_flags):
     run('clang-19','-target','armv6-apple-ios2.0','-isysroot',a.iphone_sdk.resolve(),'-marm','-ffixed-r9',
         '-Os','-ffreestanding','-fno-pic','-fobjc-runtime=macosx-fragile-10.5','-emit-llvm','-c',here/(name+'.m'),'-o',name+'.bc')
     # Keep Darwin's four-byte alignment (double at r3 + [sp], not [sp] + [sp+4]).
     run('llc-19','-mtriple=armv6-apple-ios2.0-elf','-target-abi=apcs-gnu','-filetype=obj',name+'.bc','-o',name+'.arm')
     run('ld.lld-19','-m','armelf','-Ttext=0x2800','--gc-sections',f'--section-start={strings}=0x5600','--section-start=.rodata=0x5a00',
-        f'--section-start={sels}=0x8050','--defsym=objc_msgSend=0x5dc4','-e','observer',name+'.arm','-o',name+'.elf')
+        f'--section-start={sels}=0x8050','--defsym=objc_msgSend=0x5dc4',*link_flags,'-e','observer',name+'.arm','-o',name+'.elf')
     run('llvm-objcopy-19','--dump-section','.text=observer.bin','--dump-section',strings+'=sdk-strings.bin',
         '--dump-section',sels+'=sdk-selectors.bin',name+'.elf')
 
@@ -234,6 +234,7 @@ for label,cls,cf,absent,implemented in [
         ('dictionary','NSMutableDictionary',True,False,True),
         ('wrong-loupe-owner','UITextLoupe',True,False,False),
         ('wrong-keyboard-owner','UIKeyboard',True,False,False),
+        ('wrong-progress-owner','UIProgressIndicator',True,False,False),
         ('control','UIControl',False,False,True),('image-view','UIImageView',False,False,True),
         ('wrong-image-view-owner','UIImageView',True,False,False),
         ('image','UIImage',False,False,True),('wrong-image-owner','UIImage',True,False,False),
@@ -314,6 +315,15 @@ run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','keyboard.o','-o','k
 run(*pack,'keyboard.bin',f'20:{out/"keyboard.macho"}',lib,f'45:{a.translator.resolve()}')
 boot(out/'keyboard.bin',[('darwinrun keyboard',transform_header+'ARM interpreted _exit\ndarwin: process exit 140')]*2,
      out/'keyboard.log')
+
+sdk_observer('progress-sdk','--defsym=objc_msgSend_stret=0x27f0')
+run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK','-DPROGRESS_SDK',
+    '-DDEP_CLASS="UIProgressIndicator"','-c',here/'objc1-class.S','-o','progress.o')
+run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','progress.o','-o','progress.macho')
+run(*pack,'progress.bin',f'20:{out/"progress.macho"}',lib,f'45:{a.translator.resolve()}')
+progress_header=transform_header.replace('imports 3 indirect 3','imports 4 indirect 4')
+boot(out/'progress.bin',[('darwinrun progress',progress_header+'ARM interpreted _exit\ndarwin: process exit 149')]*2,
+     out/'progress.log')
 
 sdk_observer('loupe-sdk')
 for name,flags,status in [('loupe',[],141),('loupe-override',['-DLOUPE_OVERRIDE'],142)]:

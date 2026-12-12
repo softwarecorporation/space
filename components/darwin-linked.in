@@ -863,6 +863,8 @@ fn darwin-app-trap(frame: Int) -> Int {
       // retry the full authority/focus check before touching either queue.
       sti(); hlt(); cli()
       rc = darwin-surface-call(0x3000111, a)
+      // A timed caller can resume on an empty tick, only after revalidation.
+      if b == 1 { break }
     }
   }
   if number == 0x3000114 { rc = darwin-output-query(a, b) }

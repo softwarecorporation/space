@@ -50,6 +50,15 @@ signed char key(id self,const char *sel,const unsigned char *e) {
     }
     unsigned k=*(const unsigned short *)(e+0x38);
     id bar=(id)self[5];
+    if (k=='p') {
+        id gear=send(send(*(id *)0x8020,"alloc"),"initWithFrame:",(struct rect){120,80.6f,41.4f,41.4f});
+        send(gear,"setStyle:",5);
+        send((id)self[4],"addSubview:",gear);
+        send(gear,"startAnimation");
+        self[7]=(unsigned)gear;
+        send(gear,"release");
+    }
+    if (k=='s') send((id)self[7],"stopAnimation");
     if (k=='i') configuration(self);
     if (k=='n' || k=='o' || k=='u') {
         send(self,"alertEvent:",k=='n' ? (id)0 : (k=='o' ? (id)0x6120 : (id)0x6130));

@@ -5,17 +5,27 @@ struct navbar {
 };
 _Static_assert(sizeof(struct navbar)==64 && __builtin_offsetof(struct navbar,delegate)==40,"1C28 UINavigationBar");
 extern const struct cls uikit_navbar;
+extern const struct cls uikit_progress;
 static int kind(id obj,const struct cls *wanted) {
     for (const struct cls *c=obj ? *(const struct cls **)obj : 0;c;c=c->super) if (c==wanted) return 1;
     return 0;
 }
 struct box { int x,y,w,h; };
+static void paint_progress(id,struct box);
 static int point(float n) {
     if (!(n>=0 && n<=32768) || (float)(int)n!=n) __builtin_trap();
     return (int)n;
 }
 static struct box box(id obj) {
     struct rect r=frame(obj,0);
+    if (kind(obj,&uikit_progress)) {
+        float *values[]={&r.x,&r.y,&r.width,&r.height};
+        for (int i=0;i<4;i++) {
+            float n=*values[i];
+            if (!(n>=0 && n<=32768)) __builtin_trap();
+            *values[i]=(int)(n+.5f);
+        }
+    }
     return (struct box){point(r.x),point(r.y),point(r.width),point(r.height)};
 }
 /* A private, stateless raster operation. Null rectangle queries the scale or
@@ -56,6 +66,8 @@ static void visit(id obj,struct box parent,struct pick *p) {
             struct box label={hit.x+6,hit.y+3,hit.w-12,18};
             uikit_raster(ui_state.visible,&label,0xffffff,(unsigned)e->title[side]);
         }
+    } else if (!p && kind(obj,&uikit_progress)) {
+        paint_progress(obj,b);
     } else if (!p && kind(obj,&uikit_text_view)) {
         paint_text(obj,b);
     } else if (!p && objc_msgSend(obj,"respondsToSelector:","drawRect:")) {

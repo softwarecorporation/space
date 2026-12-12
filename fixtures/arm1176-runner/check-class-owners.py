@@ -191,8 +191,17 @@ def main():
             assert ext['.objc_class_name_NSCharacterSet']==(5411,(3,0,0,0))
         if lib=='UIKit':
             for name in ('UIAnimator','UIAnimation','UITransformAnimation','UIKeyboardImpl','UIKeyboard','UITextLoupe','UIScroller','UITextView',
-                         'UIControl','UIImageView','UIImage'):
+                         'UIControl','UIImageView','UIImage','UIProgressIndicator'):
                 assert ext['.objc_class_name_'+name][1]==(3,0,0,0)
+            parent,size,fields,sends=class_record(a.owner_directory/lib,'UIProgressIndicator')
+            assert (parent,size)==('UIView',36)
+            assert fields=={'_duration':(28,'f'),'_progressIndicatorFlags':(32,'{?="style"b3"animating"b1"reserved"b28}')}
+            assert sends['+size']==('{CGSize=ff}8@0:4',0x3240dabc)
+            assert sends['+defaultSizeForStyle:']==('{CGSize=ff}12@0:4i8',0x3240da88)
+            assert sends['-setStyle:']==('v12@0:4i8',0x3240daf8)
+            assert sends['-startAnimation']==('v8@0:4',0x3240dba8)
+            assert sends['-stopAnimation']==('v8@0:4',0x3240dd14)
+            assert sends['-setAnimationDuration:']==('v12@0:4f8',0x3240dd54)
             parent,size,fields,sends=class_record(a.owner_directory/lib,'UIControl')
             assert (parent,size)==('UIView',52)
             assert [fields[k][0] for k in ('_targetActions','_previousPoint','_downTime','_controlFlags')]==[28,32,40,48]

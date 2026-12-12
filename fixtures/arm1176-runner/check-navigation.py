@@ -58,6 +58,17 @@ async def check(image,out,small):
             # Saturate at the top-left independent of the prior output mode.
             await hmp('sendkey i'); assert await read(b'\n')==b'i\n'
             assert await capture('configured')==shown
+            await hmp('sendkey p'); assert await read(b'\n')==b'p\n'
+            first=await capture('progress')
+            def ring(img):
+                return [pixel(img,int(x*s),int(y*s)) for x,y in [(140,83),(158,101),(140,119),(122,101)]]
+            assert len(set(ring(first)))==4,ring(first)
+            for _ in range(12):
+                await asyncio.sleep(.1)
+                if ring(await capture('advanced'))!=ring(first): break
+            else: raise AssertionError('stationary progress indicator')
+            await hmp('sendkey s'); assert await read(b'\n')==b's\n'
+            assert await capture('stopped')==shown
             # The panel is centered in the granted logical work area, not the display.
             x=(int(width/s)-224)//2; y=(int((height-2*top)/s)-96)//2
             await move(-width,-height); pos=(0,0)
@@ -124,6 +135,7 @@ async def check(image,out,small):
             cleared=await capture('cleared'); assert pixel(cleared,10,100)==pixel(cleared,8,15)=='000000'
             await hmp('sendkey q'); assert b'darwin: process exit 0' in await read(b'space> ')
             await command('darwinrun --display-info --focused-work-surface navigation'); await read(b'\nV\n')
+            await hmp('sendkey p'); assert await read(b'\n')==b'p\n'
             await hmp('sendkey n'); assert await read(b'\n')==b'n\n'
             await hmp('sendkey tab'); lost=await read(b'space> ')
             assert b'launcher opened' in lost and b'event source unavailable' in lost and b'\nL\n' not in lost and b'\nN\n' not in lost

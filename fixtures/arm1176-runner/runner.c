@@ -269,8 +269,8 @@ _Static_assert(sizeof cfstring_code<=page && sizeof cfstring_ro<=page,"ARM CF co
 _Static_assert(sizeof rune_locale==3156, "Libc-391.5.22 ARM32 _RuneLocale");
 _Static_assert(ARM_FOUNDATION_CODE+sizeof foundation_code<=ARM_LAYER_CODE &&
                ARM_FOUNDATION_RO+sizeof foundation_ro<=ARM_FOUNDATION_STATE &&
-               ARM_FOUNDATION_STATE+arm_foundation_bytes<=ARM_STACK_BASE, "ARM Foundation mapping bounds");
-_Static_assert(ARM_UIKIT_STATE+arm_uikit_bytes<=ARM_UIKIT_CODE && ARM_UIKIT_CODE+sizeof uikit_code<=ARM_CFSTRING_CODE &&
+               ARM_FOUNDATION_STATE+arm_foundation_bytes<=ARM_UIKIT_CODE, "ARM Foundation mapping bounds");
+_Static_assert(ARM_UIKIT_STATE+arm_uikit_bytes<=ARM_CFSTRING_CODE && ARM_UIKIT_CODE+sizeof uikit_code<=ARM_STACK_BASE &&
                ARM_LOG_RO+sizeof log_ro<=ARM_UIKIT_RO && ARM_UIKIT_RO+sizeof uikit_ro<=ARM_ARMFP_CODE &&
                sizeof uikit_ro<=2*page, "ARM UIKit mapping bounds");
 _Static_assert(sizeof layer_code<=page && sizeof layer_ro<=page,"ARM LayerKit mapping bounds");
@@ -289,7 +289,7 @@ static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_fo
 static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view,VA_uikit_hardware,VA_uikit_window,
                                    VA_uikit_navbar,VA_uikit_alert,VA_uikit_animation,VA_uikit_transform,VA_uikit_keyboard_impl,
                                    VA_uikit_loupe,VA_uikit_scroller,VA_uikit_text_view,VA_uikit_keyboard,
-                                   VA_uikit_control,VA_uikit_image_view,VA_uikit_image,VA_uikit_animator};
+                                   VA_uikit_control,VA_uikit_image_view,VA_uikit_image,VA_uikit_animator,VA_uikit_progress};
 static const struct arm_objc1_provider class_providers[]={
     {protocol_ro,ARM_PROTOCOL_RO,sizeof protocol_ro,protocol_vas,2,VA_objc_protocol_class},
     {foundation_ro,ARM_FOUNDATION_RO,sizeof foundation_ro,class_vas,sizeof class_vas/sizeof class_vas[0]},
@@ -400,6 +400,7 @@ static const struct arm_export exports[] = {
     CLASS_DEP(uikit,UIAlertSheet,uikit_alert),
     CLASS_DEP(uikit,UIAnimation,uikit_animation), CLASS_DEP(uikit,UITransformAnimation,uikit_transform),
     CLASS_DEP(uikit,UIAnimator,uikit_animator),
+    CLASS_DEP(uikit,UIProgressIndicator,uikit_progress),
     CLASS_DEP(uikit,UIKeyboardImpl,uikit_keyboard_impl), CLASS_DEP(uikit,UITextLoupe,uikit_loupe),
     CLASS_DEP(uikit,UIScroller,uikit_scroller), CLASS_DEP(uikit,UITextView,uikit_text_view),
     CLASS_DEP(uikit,UIKeyboard,uikit_keyboard),
@@ -581,7 +582,13 @@ static long window_seat(uint32_t self,uint32_t ticket,uint32_t dest,int wait) {
     if (gen!=ticket) return -EACCES;
     if (borrowed.value) return -EBUSY;
     void *out=span(dest,wait ? sizeof(struct focused_turn) : 32,wr);
-    long rc=linked_call(wait ? SPACE_SEAT_WAIT : SPACE_SEAT_POLL,gen,NULL);
+    int timed=wait && cpu.r[3]==SPACE_WAIT_ONE_TICK;
+    long rc=linked_call3(wait ? SPACE_SEAT_WAIT : SPACE_SEAT_POLL,gen,timed,0);
+    if (timed && !rc) {
+        struct focused_turn idle={.type=focus_idle};
+        memcpy(out,&idle,sizeof idle);
+        return 1;
+    }
     if (rc!=1) return rc;
     volatile unsigned long *ring=(void *)SPACE_LOAN_RING;
     unsigned long head=ring[0];
