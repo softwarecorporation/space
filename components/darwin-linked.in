@@ -249,23 +249,19 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
       if idx == DARWIN-APPLICATIONSERVICES { return darwin-provider-symbol(DARWIN-COREGRAPHICS, name, len) }
       // Older apps bind this class in AppKit; the 10.12 SDK names Foundation.
       // Both refer to the same view constraint when AppKit is selected.
+      if prefix == 0 { return 0 }
+      let owner = DARWIN-COREFOUNDATION
       if idx == DARWIN-FOUNDATION {
-        if prefix != 0 && darwin-li-name(name + prefix, len - prefix, "NSLayoutConstraint") != 0 {
-          return darwin-provider-symbol(DARWIN-APPKIT, name, len)
-        }
-        if prefix != 0 && darwin-li-name(name + prefix, len - prefix, "NSSet NSMutableSet") != 0 {
-          return darwin-provider-symbol(DARWIN-COREFOUNDATION, name, len)
-        }
-      }
-      // Reuse the owning provider's class and metaclass; the SDK exports
-      // NSObject in both libobjc and CoreFoundation.
-      if idx == DARWIN-COREFOUNDATION && prefix != 0 {
-        if darwin-li-name(name + prefix, len - prefix, "NSObject") != 0 { return darwin-provider-symbol(DARWIN-LIBOBJC, name, len) }
-        if darwin-li-name(name + prefix, len - prefix, "NSArray NSMutableArray NSDictionary NSMutableDictionary NSException NSInvocation NSMethodSignature NSTimer") != 0 {
-          return darwin-provider-symbol(DARWIN-FOUNDATION, name, len)
-        }
-      }
-      return 0
+        let kind = darwin-li-name(name + prefix, len - prefix, "NSLayoutConstraint NSSet NSMutableSet")
+        if kind == 0 { return 0 }
+        if kind == 1 { owner = DARWIN-APPKIT }
+      } else if idx == DARWIN-COREFOUNDATION {
+        let kind = darwin-li-name(name + prefix, len - prefix, "NSObject NSArray NSMutableArray NSDictionary NSMutableDictionary NSException NSInvocation NSMethodSignature NSTimer")
+        if kind == 0 { return 0 }
+        owner = DARWIN-FOUNDATION
+        if kind == 1 { owner = DARWIN-LIBOBJC }
+      } else { return 0 }
+      return darwin-provider-symbol(owner, name, len)
     }
   }
   return -1
@@ -378,13 +374,12 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
       let prefix = darwin-objc-prefix(name, len)
       let cls = name + prefix
       let n = len - prefix
+      let cf = load64(darwin-provider-rows + DARWIN-COREFOUNDATION * 16)
       if idx == DARWIN-CARBON && darwin-li-name(name, len, "_TISCopyCurrentKeyboardLayoutInputSource _TISCopyCurrentASCIICapableKeyboardLayoutInputSource _TISGetInputSourceProperty _kTISPropertyUnicodeKeyLayoutData") != 0 {
-        let cf = load64(darwin-provider-rows + DARWIN-COREFOUNDATION * 16)
         if memcmp(lib + 192, "EVT5", 4) != 0 || cf == 0 || memcmp(cf + 0x988, "TIS1", 4) != 0 { return 0 }
       }
       // The FSRef-only worker needs neither CF object contract.
       if idx == DARWIN-CORESERVICES {
-        let cf = load64(darwin-provider-rows + DARWIN-COREFOUNDATION * 16)
         if darwin-li-name(name, len, "_kUTTypeApplication _kUTTypeBundle") != 0 {
           if cf == 0 || memcmp(cf + 0x664, "UTI1", 4) != 0 { return 0 }
         }
@@ -393,7 +388,6 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
         }
       }
       if idx == DARWIN-APPLICATIONSERVICES && darwin-li-name(name, len, "_AXUIElementCreateApplication") != 0 {
-        let cf = load64(darwin-provider-rows + DARWIN-COREFOUNDATION * 16)
         if cf == 0 || memcmp(cf + 4084, "AXE1", 4) != 0 { return 0 }
       }
       // AppKit's trailing in-page pointer slots require the Foundation NSString class.
@@ -412,9 +406,10 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
         }
         if prefix != 0 {
           if objc == 0 { return 0 }
-          if darwin-li-name(cls, n, "NSData NSMutableData") != 0 && (features & 8) == 0 { return 0 }
-          if darwin-li-name(cls, n, "NSDate") != 0 && (features & 16) == 0 { return 0 }
-          if darwin-li-name(cls, n, "NSURL") != 0 && (features & 256) == 0 { return 0 }
+          let kind = darwin-li-name(cls, n, "NSData NSMutableData NSDate NSURL")
+          if (kind & 3) != 0 && (features & 8) == 0 { return 0 }
+          if kind == 4 && (features & 16) == 0 { return 0 }
+          if kind == 8 && (features & 256) == 0 { return 0 }
         }
       }
       if idx == DARWIN-FOUNDATION {
@@ -631,6 +626,11 @@ var darwin-library-kinds: [Int] = [BOOT-IMAGE-DARWIN-LIBSYSTEM, BOOT-IMAGE-DARWI
   BOOT-IMAGE-DARWIN-IOKIT, BOOT-IMAGE-DARWIN-BZIP2, BOOT-IMAGE-DARWIN-XAR, BOOT-IMAGE-DARWIN-ZLIB, BOOT-IMAGE-DARWIN-SECURITY,
   BOOT-IMAGE-DARWIN-SYSTEMCONFIGURATION, BOOT-IMAGE-DARWIN-WEBKIT, BOOT-IMAGE-DARWIN-COMMONCRYPTO, BOOT-IMAGE-DARWIN-XML, BOOT-IMAGE-DARWIN-UNWIND]
 
+fn darwin-library-error(port: Int, message: Int, name: Int) -> Int {
+  serial-write-cstr(port, message); serial-write-cstr(port, name); serial-nl(port)
+  return 0
+}
+
 // Import ordinals are local to the image; both binders share provider identity.
 fn darwin-select-system(port: Int, name: Int, ordinal: Int, importer: Int) -> Int {
   let idx = 0
@@ -642,8 +642,7 @@ fn darwin-select-system(port: Int, name: Int, ordinal: Int, importer: Int) -> In
   let row = darwin-provider-rows + idx * 16
   if load8(row + 8 + importer) != 0 { serial-write-cstr(port, "darwin: duplicate library\n"); return 0 }
   if darwin-load-provider(idx) == 0 {
-    serial-write-cstr(port, "darwin: missing or invalid provider: ")
-    serial-write-cstr(port, name); serial-nl(port); return 0
+    return darwin-library-error(port, "darwin: missing or invalid provider: ", name)
   }
   store8(row + 8 + importer, ordinal)
   if idx == DARWIN-JAVASCRIPTCORE { darwin-private-bytes = max(darwin-private-bytes, DARWIN-PRIVATE-SIZE + 262144) }
@@ -693,6 +692,7 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
   // Packages without the re-export still serve ordinary libSystem imports.
   darwin-load-provider(DARWIN-COMMONCRYPTO)
   darwin-load-provider(DARWIN-UNWIND)
+  let cocoa = 0
   let ordinal = 0
   let p = image + 32
   let end = p + load32(image + 20)
@@ -703,6 +703,15 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
       let selected = darwin-select-system(port, name, ordinal, 0)
       if selected == 0 { return 0 }
       if selected < 0 {
+        // A dependency-only Cocoa umbrella consumes its own ordinal. Never
+        // alias it to AppKit or search other providers for Cocoa symbols.
+        if str-eq(name, "/System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa") != 0 {
+          if cocoa == 0 && load32(p + 20) == 65536 && !darwin-imports-ordinal(image, darwin-app-plan, ordinal) {
+            cocoa = ordinal
+            p = p + load32(p + 4)
+            continue
+          }
+        }
         if load32(p + 4) >= 32 && memcmp(name, "@rpath/", 7) == 0 {
           let rec = boot-image-record(BOOT-IMAGE-DARWIN-BUNDLE-DYLIB)
           if rec != 0 && darwin-dylib-ordinal == 0 && darwin-frameworks-runpath(image) != 0 {
@@ -711,13 +720,14 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
             if rc == -1 { return 0 }
           }
         }
-        serial-write-cstr(port, "darwin: cannot bind library ")
-        serial-write-cstr(port, name)
-        serial-nl(port)
-        return 0
+        return darwin-library-error(port, "darwin: cannot bind library ", name)
       }
     }
     p = p + load32(p + 4)
+  }
+  let appkit = darwin-provider-rows + DARWIN-APPKIT * 16
+  if cocoa != 0 && load8(appkit + 8) == 0 {
+    return darwin-library-error(port, "darwin: missing runtime dependency: ", darwin-library-names[DARWIN-APPKIT])
   }
   // AXValue-only packages need no CoreGraphics page. If packaged, its
   // header also serves imports through the ApplicationServices umbrella.
@@ -731,21 +741,20 @@ fn darwin-select-providers(port: Int, image: Int) -> Int {
   }
   for idx in 2..8 {
     if (deps & (1 << idx)) != 0 && darwin-load-provider(idx) == 0 {
-      serial-write-cstr(port, "darwin: missing runtime dependency: "); serial-write-cstr(port, darwin-library-names[idx]); serial-nl(port); return 0
+      return darwin-library-error(port, "darwin: missing runtime dependency: ", darwin-library-names[idx])
     }
   }
   // AppKit strings and CoreFoundation's re-exported classes share the Foundation page.
   // Do not pull an Objective-C runtime into C-only CoreFoundation packages.
   let cf = load64(darwin-provider-rows + DARWIN-COREFOUNDATION * 16)
   let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
-  let appkit = darwin-provider-rows + DARWIN-APPKIT * 16
   if load32(appkit + 12) > 4096 && (load32(objc + 4092) & 32) == 0 {
     serial-write-cstr(port, "darwin: libobjc cannot read AppKit body metadata\n"); return 0
   }
   // AppKit can read a catalog when the package supplies libz, without adding
   // an import ordinal to the client. Other AppKit operations need no codec.
   if load32(appkit + 12) > 4096 && memcmp(load64(appkit) + 4052, "CAR1", 4) == 0 { darwin-load-provider(DARWIN-ZLIB) }
-  if load64(darwin-provider-rows + DARWIN-APPKIT * 16) != 0 || (cf != 0 && objc != 0) {
+  if load64(appkit) != 0 || (cf != 0 && objc != 0) {
     darwin-load-provider(DARWIN-FOUNDATION)
   }
   // Foundation functions that send messages need libobjc; NSInsetRect does not.

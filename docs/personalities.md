@@ -34,9 +34,17 @@ The packager does not scan siblings or search host libraries. These boot
 records are neither SCI modules nor kernel exports.
 
 For [Sloth 2.9](https://github.com/sveinbjornt/Sloth/releases/tag/2.9), the
-second spelling selects the 454,720-byte Sparkle framework. QEMU still refuses
-the original executable before entry at its first library, Cocoa. Selecting
-Sparkle does not establish that the guest can load or run it.
+second spelling selects the 454,720-byte Sparkle framework. The release passes
+`--verify-developer-id` on macOS. In QEMU, with the required system providers
+packaged, Sloth passes Cocoa selection but stops before entry at
+`@rpath/Sparkle.framework/Versions/A/Sparkle`.
+
+The main executable may declare Cocoa once at compatibility version 1.0.0
+if it imports nothing from that ordinal and directly links a validated AppKit
+provider. Cocoa keeps its own ordinal. Space does not redirect Cocoa imports
+to AppKit or implement Core Data. `check-foreign-syscalls.sh` boots a launch
+probe with the unused dependency through its application callbacks and exit,
+then checks that directing live imports to Cocoa fails before entry.
 
 The personality maps a thin x86_64 macOS PIE at its preferred address, resolves
 classic dyld bindings in private frames, then installs the final text/data page

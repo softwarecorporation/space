@@ -2064,13 +2064,35 @@ launch_app="$BUILD_DIR/LaunchProbe.app"
 mkdir -p "$launch_app/Contents/"{MacOS,Resources/Base.lproj}
 cp "$launch_fixture/application-main.macho" "$launch_app/Contents/MacOS/LaunchProbe"
 cp "$launch_fixture/Info.plist" "$launch_app/Contents/Info.plist"
-for variant in basic renumbered other-object other-outlet; do
+for variant in basic renumbered other-object other-outlet cocoa cocoa-import; do
   args=(); [[ $variant == basic ]] || args+=("$variant")
+  if [[ $variant == cocoa* ]]; then
+    args=()
+    # Keep the ordinal numbers. Foundation is unused here; AppKit owns live imports.
+    python3 - "$launch_fixture/application-main.macho" "$launch_app/Contents/MacOS/LaunchProbe" "$variant" <<'PY'
+from pathlib import Path
+import struct, sys
+src, dst, mode = sys.argv[1:]
+image = bytearray(Path(src).read_bytes())
+owner = b'Foundation' if mode == 'cocoa' else b'AppKit'
+p = 32
+for _ in range(struct.unpack_from('<I', image, 16)[0]):
+    cmd, size = struct.unpack_from('<II', image, p)
+    if cmd == 12 and image[p+24:p+size].rstrip(b'\0').endswith(b'/' + owner):
+        struct.pack_into('<II', image, p+16, 23<<16, 1<<16)
+        image[p+24:p+size] = b'/System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa'.ljust(size-24, b'\0')
+        break
+    p += size
+else: raise AssertionError(owner)
+Path(dst).write_bytes(image)
+PY
+  fi
   python3 "$launch_fixture/make-nib.py" "${args[@]}" > "$launch_app/Contents/Resources/Base.lproj/Startup.nib"
   run_linked "launch-$variant" "$launch_app" 'darwinrun launch\n' "$libsystem" \
     "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit.bin" "29:$BUILD_DIR/corefoundation.bin"
   case $variant in
-    basic|renumbered) expected=('launch: init' 'launch: awake' 'launch: will' 'launch: did' 'darwin: process exit 0');;
+    basic|renumbered|cocoa) expected=('launch: init' 'launch: awake' 'launch: will' 'launch: did' 'darwin: process exit 0');;
+    cocoa-import) expected=('darwin: cannot bind library /System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa');;
     *) expected=('darwin: process exit 127');;
   esac
   sed -n '/^space> darwinrun launch$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
