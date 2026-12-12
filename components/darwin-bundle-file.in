@@ -4,11 +4,11 @@ import "darwin-tmp.in"
 import "darwin-linked-pipe.in"
 import "../services/time.in"
 
-// Two descriptors shared between immutable SPBFILE1 and private /tmp rows.
+// Two descriptors shared between immutable SPBFILE1 and private scratch rows.
 var darwin-bundle-first: Int = 0
 var darwin-bundle-end: Int = 0
 var darwin-bundle-query: Int = 0 // one bounded copy for this synchronous activation
-var darwin-bundle-query-tmp: Int = 0 // namespace of the last successful path copy
+var darwin-bundle-query-tmp: Int = 0 // scratch root length, zero for read-only paths
 var darwin-bundle-files: [Int] = [0, 0]
 var darwin-bundle-offsets: [Int] = [0, 0]
 var darwin-bundle-modes: [Int] = [0, 0]
@@ -42,7 +42,8 @@ fn darwin-bundle-prepare(rec: Int) -> Int {
     if 16 + path-size + data-size > end - entry { return 0 }
     let path = entry + 16
     if load8(path) != 47 || load8(path + path-size - 1) != 0 { return 0 }
-    if darwin-tmp-reserved(path, path-size - 1) != 0 { return 0 }
+    // Packages cannot supply the home, its parent or other user identities.
+    if darwin-path-under(path, path-size - 1, "/tmp", 4) || darwin-path-under(path, path-size - 1, "/Users", 6) { return 0 }
     let start = 1
     for i in 1..path-size {
       let c = load8(path + i)
@@ -84,16 +85,17 @@ fn darwin-bundle-copy-string(va: Int, limit: Int) -> Int {
 fn darwin-bundle-copy-path(pathva: Int) -> Int {
   let pos = darwin-bundle-copy-string(pathva, 1024)
   if pos == 0 { return DARWIN-ENOENT }
-  if pos > 0 { darwin-bundle-query-tmp = darwin-tmp-reserved(darwin-bundle-query, pos) }
+  if pos > 0 { darwin-bundle-query-tmp = darwin-tmp-root-length(darwin-bundle-query, pos) }
   return pos
 }
 
-// A file row, 1 for a directory, 0 for a creatable missing child of /tmp,
+// A row, 1 for an implicit directory, 0 for a creatable missing scratch child,
 // or a negative errno. The path is the checked, activation-owned copy.
 fn darwin-bundle-lookup(pos: Int, change: Int) -> Int {
   if pos < 0 { return pos }
   if darwin-bundle-query-tmp != 0 { return darwin-tmp-lookup(darwin-bundle-query, pos, change) }
   if pos == 1 && load8(darwin-bundle-query) == 47 { return 1 }
+  if pos <= 7 && darwin-path-under(darwin-bundle-query, pos, "/Users", 6) { return 1 }
   let entry = darwin-bundle-first
   while entry < darwin-bundle-end {
     if pos < load32(entry + 8) && memcmp(darwin-bundle-query, entry + 16, pos) == 0 {
@@ -221,7 +223,7 @@ fn darwin-bundle-chmod(pathva: Int, permissions: Int) -> Int {
   let entry = darwin-bundle-existing(pathva)
   if entry < 0 { return entry }
   if darwin-bundle-query-tmp == 0 { return -30 } // EROFS: includes bundle directories
-  if entry == 1 { return -1 } // EPERM: /tmp itself is not guest-owned
+  if entry == 1 { return -1 } // EPERM: scratch roots have fixed permissions
   if (permissions & 0xe00) != 0 { return -45 } // ENOTSUP: set-id and sticky bits
   store64(entry, (load64(entry) & DARWIN-TMP-DIR) | DARWIN-TMP-LINKED | (permissions & 0x1ff))
   return 0

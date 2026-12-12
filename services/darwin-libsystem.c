@@ -587,7 +587,8 @@ struct tree_walk *guest_fts_open(char *const *paths, int options, tree_compare c
         }
         start = i+1;
     }
-    if (len >= 4 && path_prefix(root, "/tmp", 4) && (len == 4 || root[4] == '/')) {
+    if ((len >= 4 && path_prefix(root, "/tmp", 4) && (len == 4 || root[4] == '/')) ||
+        (len >= 6 && path_prefix(root, "/Users", 6) && (len == 6 || root[6] == '/'))) {
         *errno_slot() = 45; return NULL;
     }
     char row[1024];

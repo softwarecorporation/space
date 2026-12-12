@@ -16,8 +16,9 @@ ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$sdk" 
 llvm-objdump-19 --macho --bind --lazy-bind "$image" > "$out/bindings.txt"
 grep -Eq ' Foundation +_NSSearchPathForDirectoriesInDomains$' "$out/bindings.txt"
 grep -Eq ' Foundation +_NSTemporaryDirectory$' "$out/bindings.txt"
+grep -Eq ' Foundation +_NSHomeDirectory$' "$out/bindings.txt"
 grep -Eq ' libobjc +_objc_msgSend$' "$out/bindings.txt"
-for symbol in open read write lseek close unlink; do
+for symbol in open read write lseek close unlink rmdir; do
     grep -Eq " libSystem +_${symbol}$" "$out/bindings.txt"
 done
 cmp "$image" "$here/search-dirs.macho"

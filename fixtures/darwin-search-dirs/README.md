@@ -43,6 +43,12 @@ one descriptor remains open and recreates its name with owner-read permission.
 The original descriptor still reads `B`; the replacement contains `Z` and
 cannot be reopened for truncation. The client leaves the replacement linked.
 
+`NSHomeDirectory()` supplies `/Users/guest`. The client checks that the
+directory exists and is writable but cannot be removed. It creates another
+`probe` there and reads `H` from it while the temporary file still reads `Z`.
+Traversal, other users and names that merely start with `guest` must fail.
+Neither file persists beyond the current activation.
+
 With the additional argument `bounds`, the client runs those same checks, prints
 `index at count`, then calls `[apps objectAtIndex:[apps count]]`. Space must stop
 the guest with status 127; the client itself returns 6 if the send returns.

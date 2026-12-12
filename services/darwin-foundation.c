@@ -248,7 +248,7 @@ const void *foundation_string_from_class(const void *cls)
 const void *foundation_search_paths(unsigned long directory, unsigned long domains, char expand_tilde)
 {
     enum { applications = 1, all_applications = 100, local_domain = 2 };
-    (void)expand_tilde; /* This namespace exposes no home-relative paths. */
+    (void)expand_tilde; /* The only search result is a local, absolute path. */
     if ((domains & local_domain) && (directory == applications || directory == all_applications)) {
         if (!bundle_access(applications_path, 1)) return local_paths;
     }
@@ -2756,10 +2756,10 @@ const void *manager_directory(const void *self, const char *cmd, unsigned long d
 {
     enum { applications = 1, library = 5, application_support = 14, user_domain = 1, local_domain = 2 };
     (void)self; (void)cmd; (void)appropriate; /* relevant only for item replacement, not supported */
-    (void)create; /* No mkdir authority: existing directories need no write; missing ones stay absent. */
+    (void)create; /* This lookup does not provision missing directories. */
     const struct error *failure = &directory_missing_error;
     if (domain == user_domain && (directory == application_support || directory == library || directory == applications))
-        goto failed; /* The activation has no user home. */
+        goto failed; /* The guest home starts without standard subdirectories. */
     if (domain != local_domain || directory != applications) goto unsupported;
     if (foundation_search_paths(directory, domain, 0) == empty_paths) goto failed;
 

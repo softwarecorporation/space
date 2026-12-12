@@ -16,9 +16,14 @@ fn darwin-tmp-reset() -> void {
   if darwin-tmp-rows != 0 { memset(darwin-tmp-rows, 0, DARWIN-TMP-COUNT * DARWIN-TMP-ROW) }
 }
 
-fn darwin-tmp-reserved(path: Int, n: Int) -> Int {
-  if n < 4 || memcmp(path, "/tmp", 4) != 0 { return 0 }
-  if n == 4 || load8(path + 4) == 47 { return 1 }
+fn darwin-path-under(path: Int, n: Int, root: Int, width: Int) -> Bool {
+  return n >= width && memcmp(path, root, width) == 0 && (n == width || load8(path + width) == 47)
+}
+
+// Both implicit roots share the activation's quota. Rows retain absolute names.
+fn darwin-tmp-root-length(path: Int, n: Int) -> Int {
+  if darwin-path-under(path, n, "/tmp", 4) { return 4 }
+  if darwin-path-under(path, n, "/Users/guest", 12) { return 12 }
   return 0
 }
 
@@ -32,14 +37,15 @@ fn darwin-tmp-find(path: Int, n: Int) -> Int {
   return 0
 }
 
-// All rows share the original path budget. Check search permission at each
-// prefix, and parent write permission only for a namespace change.
+// Keep /tmp's 255-byte suffix limit and fit the full path plus NUL in 264 bytes.
+// Check search at each prefix and parent write only for a namespace change.
 fn darwin-tmp-lookup(path: Int, n: Int, change: Int) -> Int {
-  if n <= 5 { return 1 }
-  if n - 5 > 255 { return DARWIN-ENAMETOOLONG }
-  let start = 5
+  let first = darwin-bundle-query-tmp + 1
+  if n <= first { return 1 }
+  if n - first > 255 || n >= 264 { return DARWIN-ENAMETOOLONG }
+  let start = first
   let parent = 1
-  for i in 5..(n + 1) {
+  for i in first..(n + 1) {
     if i == n || load8(path + i) == 47 {
       if i == start || (i - start == 1 && load8(path + start) == 46) || (i - start == 2 && load16(path + start) == 0x2e2e) { return DARWIN-ENOENT }
       let row = darwin-tmp-find(path, i)

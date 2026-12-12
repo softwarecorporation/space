@@ -44,6 +44,33 @@ static int check_temporary_directory(void) {
     return puts(directory) < 0;
 }
 
+static int check_home_directory(void) {
+    NSString *home = NSHomeDirectory();
+    const char *directory = [home UTF8String];
+    if (!directory || strcmp(directory, "/Users/guest")) return 27;
+    NSFileManager *manager = [NSFileManager defaultManager];
+    if (![manager fileExistsAtPath:home] || ![manager isWritableFileAtPath:home] ||
+        rmdir(directory) != -1) return 28;
+
+    char path[sizeof("/Users/guest/probe")];
+    memcpy(path, directory, sizeof("/Users/guest") - 1);
+    memcpy(path + sizeof("/Users/guest") - 1, "/probe", sizeof("/probe"));
+    const int create = O_RDWR | O_CREAT | O_EXCL;
+    if (open("/Users/guest/../../tmp/escaped", create, 0600) != -1 ||
+        open("/Users/other/probe", create, 0600) != -1 ||
+        open("/Users/guest2/probe", create, 0600) != -1) return 29;
+
+    // /tmp/probe already contains Z. Both names must survive until exit.
+    int fd = open(path, create, 0600);
+    if (fd < 0 || write(fd, "H", 1) != 1 || close(fd)) return 30;
+    fd = open(path, O_RDONLY);
+    int tmp = open("/tmp/probe", O_RDONLY);
+    char byte;
+    if (fd < 0 || tmp < 0 || read(fd, &byte, 1) != 1 || byte != 'H' ||
+        read(tmp, &byte, 1) != 1 || byte != 'Z' || close(fd) || close(tmp)) return 31;
+    return puts(directory) < 0;
+}
+
 static int cocoa_error(NSError *error, NSInteger code) {
     Class cls = object_getClass(error);
     while (cls && cls != [NSError class]) cls = class_getSuperclass(cls);
@@ -118,6 +145,8 @@ int main(int argc, char **argv) {
     } else if (fd >= 0) return 5;
 
     int status = check_temporary_directory();
+    if (status) return status;
+    status = check_home_directory();
     if (status) return status;
     if (argc == 3) {
         puts("index at count");

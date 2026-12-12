@@ -1123,10 +1123,10 @@ check_search_dirs() {
   shift 3
   local -a path_line=()
   if [[ $mode = selected ]]; then path_line=(/Applications); fi
-  local -a success=("space> darwinrun dirs $mode" "${path_line[@]}" /tmp/ 'search directories ok' 'darwin: process exit 0')
+  local -a success=("space> darwinrun dirs $mode" "${path_line[@]}" /tmp/ /Users/guest 'search directories ok' 'darwin: process exit 0')
   run_linked "$label" "$image" "darwinrun dirs $mode\ndarwinrun dirs $mode bounds\ndarwinrun dirs $mode\n" "${foundation[@]}" "$@"
   sed -n '/^space> darwinrun dirs /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
-    "${success[@]}" "space> darwinrun dirs $mode bounds" "${path_line[@]}" /tmp/ 'index at count' 'darwin: process exit 127' \
+    "${success[@]}" "space> darwinrun dirs $mode bounds" "${path_line[@]}" /tmp/ /Users/guest 'index at count' 'darwin: process exit 127' \
     "${success[@]}" 'space> halt')
 }
 check_search_dirs search-standalone "$search_client" empty
@@ -1135,6 +1135,7 @@ check_search_dirs search-selected "$search_bundle" selected "29:$BUILD_DIR/coref
 echo 'PASS: empty user caches; local /Applications leads to a readable selected resource only; indexing at count stops the guest'
 echo 'PASS: NSFileManager returns an existing local application directory URL; missing user directories report NSError even with create:YES'
 echo 'PASS: /tmp/ supports independent file offsets and unlink, denies traversal, and starts empty after normal and bounds exits'
+echo 'PASS: /Users/guest isolates probe from /tmp, rejects root removal, traversal and other users, and resets on exit'
 
 chmod_bundle="$BUILD_DIR/Mode.app"
 mkdir -p "$chmod_bundle/Contents/MacOS" "$chmod_bundle/Contents/Resources"

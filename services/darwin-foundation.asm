@@ -112,6 +112,7 @@ dd class_lookup_export-$$, class_lookup_stub-$$
 dd class_string_export-$$, foundation_string_from_class_stub-$$
 dd selector_string_export-$$, foundation_string_from_selector_stub-$$
 dd temp_export-$$, foundation_temporary_directory_stub-$$
+dd home_export-$$, home_directory-$$
 dd hfs_export-$$, hfs_stub-$$
 dd assertion_export-$$, assertion_class-$$, task_export-$$, task_class-$$
 dd formatter_export-$$, formatter_class-$$, timer_export-$$, timer_class-$$
@@ -176,7 +177,6 @@ hfs_export: db '_NSFileTypeForHFSTypeCode',0
 array_name equ array_export + 14
 timer_name equ timer_export + 14
 archiver_export: db '_OBJC_CLASS_$_NSKeyedArchiver',0
-class_lookup_stub: jmp foundation_class_from_string
 times (DARWIN_STRING_CLASS-0x50002000)-($-$$) db 0
 foundation_class string, 16, string_methods, string_class_methods
 string_export: db '_OBJC_CLASS_$_NSString',0
@@ -193,8 +193,8 @@ section .provider
 ; live in the body; class headers and primary names stay in the first page.
 foundation_class signature, 16, signature_methods, signature_class_methods
 foundation_class invocation, 40, invocation_methods, invocation_class_methods
-signature_export: db '_OBJC_CLASS_$_NSMethodSignature',0
-process_export: db '_OBJC_CLASS_$_NSProcessInfo',0
+json_export: db '_OBJC_CLASS_$_NSJSONSerialization',0
+exception_export: db '_OBJC_CLASS_$_NSException',0
 process_name equ process_export + 14
 signature_name equ signature_export + 14
 %ifdef SPACE_FOUNDATION_XML
@@ -222,7 +222,8 @@ foundation_class task, 144, task_methods, 0
 foundation_class mutable_charset, 16, mutable_charset_methods, 0, charset_class, charset_meta, 16
 mutable_dict_export: db '_OBJC_CLASS_$_NSMutableDictionary',0
 mutable_dict_name equ mutable_dict_export + 14
-mutable_charset_export: db '_OBJC_CLASS_$_NSMutableCharacterSet',0
+task_export: db '_OBJC_CLASS_$_NSTask',0
+home_export: db '_NSHomeDirectory',0
 mutable_charset_name equ mutable_charset_export + 14
 section .rodata
 align 8, db 0
@@ -367,7 +368,7 @@ section .rodata
 align 8, db 0
 NSCocoaErrorDomain_object: dq string_class, NSCocoaErrorDomain_symbol+1
 section .provider
-json_export: db '_OBJC_CLASS_$_NSJSONSerialization',0
+mutable_charset_export: db '_OBJC_CLASS_$_NSMutableCharacterSet',0
 times 0x4fc-($-$$) db 0
 db 'NBR1'                       ; JSON consumes Create-rule numbers via NUMBOX01
 class_lookup_export: db '_NSClassFromString',0
@@ -376,12 +377,12 @@ times 0x518-($-$$) db 0
 foundation_class archiver, 24, archiver_methods, archiver_class_methods, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
 foundation_class pipe, 80, pipe_methods, pipe_class_methods
 pipe_export: db '_OBJC_CLASS_$_NSPipe',0
-thread_export: db '_OBJC_CLASS_$_NSThread',0
+dict_export: db '_OBJC_CLASS_$_NSDictionary',0
 thread_name equ thread_export + 14
 pipe_name equ pipe_export + 14
-times 0x5be-($-$$) db 0
 inset_name: db '_NSInsetRect',0
 timer_export: db '_OBJC_CLASS_$_NSTimer',0
+class_lookup_stub: jmp foundation_class_from_string
 align 8, db 0
 zero_rect: dq 0, 0, 0, 0
 times 0x608-($-$$) db 0
@@ -467,7 +468,7 @@ times 0x810-($-$$) db 0
 foundation_class array, 24, array_methods, array_class_methods
 foundation_class mutable_request, 56, mutable_request_methods, 0, request_class, request_meta, 56
 foundation_class script, 40, script_methods, 0, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
-script_export: db '_OBJC_CLASS_$_NSAppleScript',0
+signature_export: db '_OBJC_CLASS_$_NSMethodSignature',0
 script_name equ script_export + 14
 foundation_class json, 56, 0, json_class_methods, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
 times 0x920-($-$$) db 0
@@ -537,7 +538,9 @@ count_sel: db 'count',0
 at_sel: db 'objectAtIndex:',0
 applications_path: db '/Applications',0
 temp_path: db '/tmp/',0
+home_path: db '/Users/guest',0
 align 8, db 0
+home_string: dq string_class, home_path
 temp_string: dq string_class, temp_path
 applications_string: dq string_class, applications_path
 empty_paths: dq owned_array_class, 0, 0
@@ -558,7 +561,7 @@ assertion_export: db '_OBJC_CLASS_$_NSAssertionHandler',0
 assertion_name equ assertion_export + 14
 mutable_request_export: db '_OBJC_CLASS_$_NSMutableURLRequest',0
 mutable_request_name equ mutable_request_export + 14
-task_export: db '_OBJC_CLASS_$_NSTask',0
+thread_export: db '_OBJC_CLASS_$_NSThread',0
 task_name equ task_export + 14
 times 0x9c8-($-$$) db 0
 foundation_class assertion, 16, assertion_methods, assertion_class_methods
@@ -632,9 +635,13 @@ byte_count_string_stub:
     mov rsi,rdx
     jmp byte_count_string
 section .provider
+; The activation supplies this home independently of any files inside it.
+home_directory:
+    lea rax,[home_string]
+    ret
 times 0xc78-($-$$) db 0
 foundation_class charset, 16, charset_methods, charset_class_methods
-dict_export: db '_OBJC_CLASS_$_NSDictionary',0
+process_export: db '_OBJC_CLASS_$_NSProcessInfo',0
 count_export: db '_OBJC_CLASS_$_NSByteCountFormatter',0
 dict_name equ dict_export + 14
 foundation_class dict, 40, dict_methods, dict_class_methods
@@ -642,7 +649,7 @@ error_export: db '_OBJC_CLASS_$_NSError',0
 formatter_export: db '_OBJC_CLASS_$_NSFormatter',0
 error_name equ error_export + 14
 foundation_class error, 40, error_methods, error_class_methods
-exception_export: db '_OBJC_CLASS_$_NSException',0
+script_export: db '_OBJC_CLASS_$_NSAppleScript',0
 download_export: db '_OBJC_CLASS_$_NSURLDownload',0
 download_name equ download_export + 14
 exception_name equ exception_export + 14

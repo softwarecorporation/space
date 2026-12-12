@@ -56,8 +56,9 @@ calls and leaves the optional `NSURLSession` and `NSURLSessionConfiguration`
 class references nil. The framework finishes binding. Sloth resolves
 `_CopyProcessName`, `_LSCopyApplicationURLsForURL`, `_LSCopyKindStringForURL`,
 `_MDItemCopyAttributes`, `_MDItemCreateWithURL` and `_NSFileTypeForHFSTypeCode`.
-AppKit now supplies both legacy pasteboard type names. The next unresolved
-import is `_NSHomeDirectory`, before application entry. The [SDK client](../fixtures/darwin-text-keys/)
+AppKit supplies both legacy pasteboard type names. Foundation supplies
+`_NSHomeDirectory`. Sloth next needs `_NSImageNameActionTemplate` before
+application entry. The [SDK client](../fixtures/darwin-text-keys/)
 checks the filename and string types as immutable NSString dictionary keys.
 They grant no clipboard access and do not implement `NSPasteboard`.
 
@@ -235,16 +236,18 @@ storage grant is added. This does not implement
 `NSBundle` resource search, nib decoding, or a writable data container.
 
 `NSTemporaryDirectory` checks for write and search access to `/tmp/` and
-returns its guest NSString. This directory is private to one linked Darwin
-activation. Four RAM-backed rows hold directories or files of up to 4 KiB.
-Files share two open descriptors with packaged files. Paths below `/tmp/`
-have a total budget of 255 bytes, including separators. Directory traversal
+returns its guest NSString. `NSHomeDirectory` returns `/Users/guest`. The
+Darwin personality assigns both roots to one linked activation, reserves
+`/Users` against package entries and exposes no other accounts. The roots
+share four RAM-backed rows for directories or files of up to 4 KiB each.
+Files share two open descriptors with packaged files. Relative paths have
+255 bytes below `/tmp/` and 250 below `/Users/guest/`, including separators. Directory traversal
 requires owner search permission and changing a child name requires parent
 write permission. Opens enforce owner read/write bits. An unlinked file remains
 usable through its original descriptor; recreating its name creates a distinct
 file. There are no executable files, directory descriptors, host paths or disk writes
-in `/tmp`. The [SDK client](../fixtures/darwin-search-dirs/) leaves a named
-file on exit, then checks exclusive creation after normal and terminated runs.
+in either root. The [SDK client](../fixtures/darwin-search-dirs/) leaves distinct
+files named `probe` in both, then checks exclusive creation after normal and terminated runs.
 
 `mkdtemp` shares the guest `mkstemp` name generator and uses exclusive
 `mkdir` with mode 0700. The [directory client](../fixtures/darwin-tempdir/)
@@ -569,7 +572,7 @@ conversions and bodies larger than 4095 UTF-8 bytes stop the guest with status
 [`NSSearchPathForDirectoriesInDomains`](../fixtures/darwin-search-dirs/) searches the activation's read-only
 namespace. A local `NSApplicationDirectory` or `NSAllApplicationsDirectory`
 search returns `/Applications` only when Darwin `access` finds that directory.
-No home or cache directory is provided; the result for a user cache search
+The home starts without a cache directory; the result for a user cache search
 is an empty NSArray, not nil or a writable host path. Both results are
 immutable guest objects supporting `count` and `objectAtIndex:`. An invalid
 index stops the guest with status 127; Objective-C range exceptions and
@@ -577,7 +580,7 @@ general-purpose Foundation collections are not implemented by this subset.
 
 `NSFileManager`'s single-directory URL lookup uses the same search check for
 local applications and the selected CoreFoundation `NSURL` implementation.
-With no user home, user Library and Application Support return nil and, if
+User Library and Application Support lookups return nil and, if
 requested, an `NSError` (`NSCocoaErrorDomain`, `NSFileNoSuchFileError`).
 `create:YES` does not grant a writable parent or substitute `/tmp`. Other
 directory/domain combinations outside this slice return an unsupported-error
@@ -712,7 +715,7 @@ valid directory returns `wPrErr`: no name, contents or output FSRef is written.
 These name-based FSRefs do not identify mutable scratch files in `/tmp`.
 Only default copy options are supported. `FSFindFolder` returns a local
 Applications reference only if `/Applications` is a directory in the selected
-namespace. There is no user home or Trash. Looking up the user Trash returns
+namespace. The private home has no Trash. Looking up the user Trash returns
 `fnfErr`; requesting its creation returns `wPrErr` and leaves the reference
 unchanged. Other domain/type combinations return `paramErr`.
 
