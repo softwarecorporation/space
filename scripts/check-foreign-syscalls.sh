@@ -1841,6 +1841,14 @@ grep -E '^(NSPasteboard|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%
   'NSPasteboard activation-local snapshots: PASS' 'darwin: process exit 0')
 echo 'PASS: NSPasteboard snapshots strings and filename lists without crossing launches'
 
+run_linked popup "$SPACE_DIR/fixtures/darwin-popup/popup.macho" \
+  'darwinrun popup\ndarwinrun popup\n' \
+  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
+grep -E '^(NSPopUpButton|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'NSPopUpButton subclass, selection and menu ownership: PASS' 'darwin: process exit 0' \
+  'NSPopUpButton subclass, selection and menu ownership: PASS' 'darwin: process exit 0')
+echo 'PASS: NSPopUpButton subclass selects and detaches real menu items'
+
 run_linked styles "$SPACE_DIR/fixtures/darwin-text-style/client.macho" \
   'darwinrun styles paragraph\ndarwinrun styles shadow\ndarwinrun styles ownership\ndarwinrun styles recorder\ndarwinrun styles set\ndarwinrun styles recorder\ndarwinrun styles attributed\ndarwinrun styles bad-index\ndarwinrun styles attributed\n' \
   "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"

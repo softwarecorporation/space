@@ -1,0 +1,27 @@
+section .rodata
+style_names popup, 'NSPopUpButton'
+appkit_class popup, button_class, button_meta, 184, popup_methods, 0, 168
+section .rodata
+extern popup_menu, popup_at, popup_count, popup_add, popup_remove_all, popup_dealloc
+extern popup_selected, popup_index, popup_title, popup_select, popup_select_index
+align 8, db 0
+popup_methods: dd 24,(.end-$-8)/24
+    dq menu_sel, object_types, popup_menu
+    dq item_at_sel, index_object_type, popup_at
+    dq number_items_sel, integer_type, popup_count
+    dq .add, setter_types, popup_add
+    dq remove_all_sel, void_type, popup_remove_all
+    dq .selected, object_types, popup_selected
+    dq .index, integer_type, popup_index
+    dq .title, object_types, popup_title
+    dq .select, setter_types, popup_select
+    dq .select_index, index_void_type, popup_select_index
+    dq dealloc_menu_sel, void_type, popup_dealloc
+.end:
+.add: db 'addItemWithTitle:',0
+.selected: db 'selectedItem',0
+.index: db 'indexOfSelectedItem',0
+.title: db 'titleOfSelectedItem',0
+.select: db 'selectItem:',0
+.select_index: db 'selectItemAtIndex:',0
+remove_all_sel: db 'removeAllItems',0

@@ -761,6 +761,7 @@ font_glyph_count equ ($-font_metrics)/2-1
 %include "darwin-tracking-methods.inc"
 %include "darwin-open-panel-methods.inc"
 %include "darwin-pasteboard-methods.inc"
+%include "darwin-popup-methods.inc"
 
 section .rodata
 style_names host, 'NSHost'

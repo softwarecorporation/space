@@ -1007,10 +1007,15 @@ void fm_dealloc(struct fm_instance *self, const char *cmd)
     appkit_super_dealloc(self,fm_class);
 }
 
+void menu_remove_all(struct menu *m, const char *cmd)
+{
+    while (m->count) menu_remove(m, cmd, m->count-1);
+}
+
 void menu_dealloc(struct menu *m, const char *cmd)
 {
     menu_set_delegate(m, cmd, NULL);
-    while (m->count) menu_remove(m, cmd, m->count-1);
+    menu_remove_all(m, cmd);
     if (m->items) {
         void (*deallocate)(void *) = LIBC(free);
         if (!deallocate) appkit_unsupported();
@@ -1359,6 +1364,7 @@ static void appkit_replace(const void **slot,const void *v,const char *ownership
 #include "darwin-tracking.inc"
 #include "darwin-open-panel.inc"
 #include "darwin-pasteboard.inc"
+#include "darwin-popup.inc"
 
 /* Preserve the SDK's NSResponder slot and NSViewController subclass boundary.
  * Programmatic subclasses load their own view. Base loadView requires a nib. */

@@ -4,7 +4,8 @@ extern item_submenu, item_has_submenu, item_enabled, item_set_enabled, item_is_s
 extern item_key_mask, item_set_key_mask
 global submenu_action_sel, about_panel_sel
 align 8, db 0
-menu_methods: dd 24, 14
+extern menu_remove_all
+menu_methods: dd 24, 15
     dq delegate_sel, object_types, menu_delegate
     dq set_sel, setter_types, menu_set_delegate
     dq init_title_sel, get_key_type, menu_init_title
@@ -16,6 +17,7 @@ menu_methods: dd 24, 14
     dq item_at_sel, index_object_type, menu_at
     dq add_item_sel, setter_types, menu_add
     dq remove_item_sel, index_void_type, menu_remove
+    dq remove_all_sel, void_type, menu_remove_all
     dq perform_item_sel, index_void_type, menu_perform
     dq submenu_action_sel, setter_types, appkit_unsupported ; no menu tracking backend
     dq dealloc_menu_sel, void_type, menu_dealloc

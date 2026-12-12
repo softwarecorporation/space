@@ -65,12 +65,19 @@ the workspace mount, rename and unmount notification names. With AppKit
 selected, Sloth resolves Foundation's `NSAttributedString` and `NSHost`
 class references at `0x100029510` and `0x1000294a8`. CoreFoundation supplies
 `NSMutableString` at `0x100029520`. AppKit resolves `NSOpenPanel` at
-`0x100029500` and `NSPasteboard` at `0x100029588`. Binding next stops at
-the `NSPopUpButton` superclass (`0x100029908`), before application entry.
+`0x100029500` and `NSPasteboard` at `0x100029588`. The `NSPopUpButton`
+superclass and metaclass bind at `0x100029908` and `0x100029930`. Binding
+next stops at Foundation's `NSRegularExpression` (`0x100029498`), before
+application entry.
+
+The [popup subclass](../fixtures/darwin-popup/client.m) adds items to an
+`NSMenu`, selects by identity and index, then clears the menu and verifies
+that a retained item has detached. This covers the selection model only.
+The compositor does not yet display a pop-up menu for this control.
 
 Sloth requests `generalPasteboard` at `0x1000106a9`. Space keeps this board
 private to the activation. The [SDK client](../fixtures/darwin-pasteboard/client.m)
-declares up to 32 types with a nil owner, writes strings and arrays of strings,
+declares two types with a nil owner, writes strings and arrays of strings,
 then mutates the originals. The board keeps immutable snapshots through a pool
 drain. Clearing or redeclaring the board advances its change count. A second
 launch starts empty even when the previous guest left data behind. Promised
