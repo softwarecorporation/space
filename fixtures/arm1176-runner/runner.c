@@ -47,6 +47,7 @@ static struct region { uint32_t base, length, perm; unsigned char *storage; } re
 static unsigned count, region_limit=max_regions,region_ceiling=prior_region_ceiling;
 static int process_image;
 static int uikit_mapped;
+static enum { no_child, child_running, child_exited } child_state;
 static long visible_generation;
 static uint32_t work_extent[2],work_bytes;
 static struct work_fill drawing;
@@ -76,9 +77,9 @@ static unsigned char *span(uint32_t a, unsigned n, unsigned access) {
         if (streams[i].ref && contains(a,n,streams[i].ref,16))
             return (unsigned char *)&streams[i]+(a-streams[i].ref);
     /* Pointer GSEvent is opaque apart from the historical type word. */
-    if (borrowed.value && access==rd && contains(a,n,borrowed.value+8,4))
+    if (child_state!=child_running && borrowed.value && access==rd && contains(a,n,borrowed.value+8,4))
         return (unsigned char *)&borrowed.type+(a-borrowed.value-8);
-    if (visible_generation && work_bytes) {
+    if (child_state!=child_running && visible_generation && work_bytes) {
         if (access==rd && contains(a,n,SPACE_ARM_WORK_EXTENT,sizeof work_extent))
             return (unsigned char *)work_extent+(a-SPACE_ARM_WORK_EXTENT);
         if ((access==rd || access==wr) && contains(a,n,SPACE_ARM_WORK_PIXELS,work_bytes))

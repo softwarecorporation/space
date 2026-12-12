@@ -1,7 +1,6 @@
 /* One child runs to _exit before the parent resumes. Both spend the same
  * instruction budget. The loader has copied every live section by this point,
  * so its raw file buffer can hold the suspended parent's writable bytes. */
-static enum { no_child, child_running, child_exited } child_state;
 static unsigned child_pid, child_status;
 static uint32_t child_handler, parent_handler;
 
@@ -57,7 +56,7 @@ static int parent_state(int saving) {
 
 static uint32_t fork_guest(void) {
     if (child_state!=no_child) return stream_failure(EAGAIN,UINT32_MAX);
-    if (visible_generation || ool_live || streams[0].ref || streams[1].ref)
+    if (ool_live || streams[0].ref || streams[1].ref)
         return stream_failure(ENOTSUP,UINT32_MAX);
     cpu.excl_valid=0;
     if (!parent_state(1)) return stream_failure(ENOMEM,UINT32_MAX);

@@ -268,6 +268,12 @@ surface; show restores the same receiver's pixels. Final release clears the
 backing before another receiver can claim it. The activation supervisor closes
 the record and unmaps/frees all loan frames on destroy, normal exit or fault.
 
+An interpreted ARM `fork` leaves the window attached to the suspended parent.
+While the child runs, the translator excludes the work extent, pixels and
+borrowed pointer event from its bus and rejects window and input traps.
+The parent resumes with the same backing after child exit. This is enforced
+by the interpreter within one activation, not by separate page tables.
+
 **Guest ABI.** Execute x86-64 `syscall` with the number in RAX, argument in
 RDI. Success clears carry and returns the value in RAX. Errors set carry and
 return a **positive** Darwin errno (13 is access denied, 22 is invalid).

@@ -110,7 +110,7 @@ def check(image, breakpoint, out, width, height, top, work_height, setup, fixtur
                 qmp('qmp_capabilities'); qmp('stop'); debug.connect(str(out/'debug'))
                 bp = f'1,{breakpoint:x},1'
                 assert rsp('Z'+bp)==b'OK'
-                client={'window':'window P','fill':'fill P','grid':'grid P','line':'grid C',
+                client={'window':'window F','fill':'fill P','grid':'grid P','line':'grid C',
                         'board':'text P','board-values':'text V','text':'text T'}[fixture]
                 vm.stdin.write(f'darwinrun --display-info --work-surface {client}\n'.encode())
                 # Stop *before* these calls: first key, explicit hide, re-show,

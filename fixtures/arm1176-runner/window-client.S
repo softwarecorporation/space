@@ -14,7 +14,7 @@ section __cstring,__TEXT,0x53ac,names_end-names,0x43ac,2
 section __picsymbolstub4,__TEXT,0x5dc4,32,0x4dc4,8,0,16
 segment __DATA,2,0x6000,4096,0x5000,4096,7,3
 section __la_symbol_ptr,__DATA,0x6074,8,0x5074,7,2
-section __nl_symbol_ptr,__DATA,0x607c,4,0x507c,6,4
+section __nl_symbol_ptr,__DATA,0x607c,12,0x507c,6,4
 segment __OBJC,7,0x8000,4096,0x6000,4096,7,3
 .macro ob name,va,len,type=0
 section \name,__OBJC,\va,\len,\va-0x2000,0x10000000+\type
@@ -40,8 +40,8 @@ library /usr/lib/libobjc.A.dylib,65536
 library /usr/lib/libSystem.B.dylib,65536
 library /System/Library/Frameworks/UIKit.framework/UIKit,65536
 library /System/Library/Frameworks/Foundation.framework/Foundation,300<<16
-.long 2,24,symbols-image,3,strings-image,end-strings
-.long 11,80,0,0,0,0,0,3,0,0,0,0,0,0,indirect-image,5,0,0,0,0
+.long 2,24,symbols-image,5,strings-image,end-strings
+.long 11,80,0,0,0,0,0,5,0,0,0,0,0,0,indirect-image,7,0,0,0,0
 .long 5,84,1,17
 .zero 60
 .long 0x2400,0
@@ -113,7 +113,7 @@ names_end:
 .incbin "stub.bin"
 .incbin "work-area-stub.bin"
 .org 0x5074
-.long 0,0,0
+.long 0,0,0,0,0
 .org 0x6008
 .long 0x54a4,0x5498
 .org 0x6044
@@ -126,9 +126,12 @@ names_end:
 .long 0,0
 .org 0x7000
 symbols: .long msg-strings,0x01000001,0,stret-strings,0x01000001,0,raw-strings,0x02000001,0
-indirect: .long 0,1,0,1,2
+.long fork_fn-strings,0x02000001,0,wait_fn-strings,0x02000001,0
+indirect: .long 0,1,0,1,2,3,4
 strings: .byte 0
 msg: .asciz "_objc_msgSend"
 stret: .asciz "_objc_msgSend_stret"
 raw: .asciz "__exit"
+fork_fn: .asciz "_fork"
+wait_fn: .asciz "_wait"
 end:

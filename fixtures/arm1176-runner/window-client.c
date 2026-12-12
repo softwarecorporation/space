@@ -36,6 +36,18 @@ int observer(id original,unsigned mode,id cls,rect (*get)(id,const char *)) {
             volatile unsigned *bottom=pixels+(h-12)*w;
             mark(bottom,w,0x48d892); mark(bottom+w-32,w,0x348cff);
             mark(pixels+(h/3-6)*w+w/2-16,w,0xd078ff);
+            if (mode=='F' || mode=='W' || mode=='E') {
+                const struct { void (*exit)(int); int (*fork)(void); int (*wait)(int *); } *api=(void *)0x607c;
+                int pid=api->fork(),status;
+                if (pid<0) return 12;
+                if (!pid) {
+                    if (mode=='W') pixels[0]=0;
+                    if (mode=='E') (void)extent[1];
+                    api->exit(39);
+                }
+                if (api->wait(&status)!=pid || status!=(39<<8) || extent[0]!=w ||
+                    pixels[0]!=0xff385a || pixels[w*h-1]!=0x348cff) return 13;
+            }
             send(original,"_setHidden:",0); // submit the client-owned backing
             send(original,"_setHidden:",1);
             send(original,"_setHidden:",0); // owning receiver keeps pixels while hidden

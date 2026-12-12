@@ -413,7 +413,7 @@ for name,flags in [('window',[]),('work-window',['-DDIRECT_WINDOW'])]:
     exe=out/(name+'.macho')
     if flags: assert exe.read_bytes()[0x15dc:0x16f8]==release[0x15dc:0x16f8]
     run(*pack,name+'.bin',f'20:{exe}',lib,f'45:{a.translator.resolve()}')
-wheader='ARMv6 entry 2400 segments 5 dylibs 4 imports 3 indirect 5 relocations 0\n'
+wheader='ARMv6 entry 2400 segments 5 dylibs 4 imports 5 indirect 7 relocations 0\n'
 wresult=wheader+'ARM interpreted _exit\ndarwin: process exit '
 window_denied=wheader+'ARM window presentation denied\ndarwin: process exit 1'
 geometry=wheader+'ARM window geometry unsupported\ndarwin: process exit 1'
@@ -438,7 +438,8 @@ boot(out/'work-window.bin',[
     ('darwinrun --display-info --surface window P',geometry),
     ('darwinrun --display-info --work-surface window P',wresult+'110'),
     ('darwinrun --display-info --work-surface window O',window_denied),
-    *[('darwinrun --display-info --work-surface window '+mode,wheader+'ARM memory denied\ndarwin: process exit 1') for mode in ('T','H','R')]],out/'work-window.log')
+    *[('darwinrun --display-info --work-surface window '+mode,wheader+'ARM memory denied\ndarwin: process exit 1') for mode in ('T','H','R','W','E')],
+    ('darwinrun --display-info --focused-work-surface window F',wresult+'110')],out/'work-window.log')
 
 observer('fill-client.c',0x3800,'-mfpu=vfp','-mfloat-abi=softfp',
          link=('--defsym=current=0x5ec4','--defsym=color=0x5e74','--defsym=fill=0x5e24','--defsym=release_draw=0x2ec4'))

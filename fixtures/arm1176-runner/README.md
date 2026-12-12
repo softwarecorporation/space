@@ -40,7 +40,7 @@ The [ARM pipe client](pipe-client.c) forks a child that writes binary data to an
 
 For writable regions larger than one page, the snapshot stores a marker instead of copying each all-zero page. Restoration clears those pages even if the child wrote to them. This lets a sparsely occupied Foundation arena fit alongside the interpreter state. The SDK check forks with a live mutable string, appends to it and drains the pool in the child, then verifies the original string, ownership and further mutation in the parent.
 
-This is child-first execution within one interpreter activation. The translator reuses the 64 KiB input buffer after loading to save registers, stack, heap and writable regions. It refuses snapshots that do not fit, live surface loans, out-of-line port mappings and open bundle streams. One child may be outstanding. It can read inherited pipes, write to pipes or standard output/error, and inspect selected file metadata. The [stream client](stdio-client.c) checks a selected file and both missing shell paths in the child, emits `printf` and `perror` diagnostics, and verifies the parent's original stat buffer and errno after exit. Unsupported child traps or memory faults terminate the activation. Parent and child share the instruction budget. This is neither a separate hardware domain nor a concurrent pseudoterminal session.
+This is child-first execution within one interpreter activation. The translator reuses the 64 KiB input buffer after loading to save registers, stack, heap and writable regions. It refuses snapshots that do not fit, out-of-line port mappings and open bundle streams. A visible window stays with the suspended parent. One child may be outstanding. It can read inherited pipes, write to pipes or standard output/error, and inspect selected file metadata. The [stream client](stdio-client.c) checks a selected file and both missing shell paths in the child, emits `printf` and `perror` diagnostics, and verifies the parent's original stat buffer and errno after exit. Unsupported child traps or memory faults terminate the activation. Parent and child share the instruction budget. This is neither a separate hardware domain nor a concurrent pseudoterminal session.
 
 The single guest thread's `__error()` returns the address of its existing writable `errno` cell. The [conversion client](atoi-client.S) compares the two addresses, writes through the accessor and reads the direct import after valid, invalid and overflowing conversions.
 
@@ -214,6 +214,9 @@ can present its actual rectangle. At 1920×1080/100% the logical and physical
 rectangles are `(0,28,1920,1024)`. At 1280×720/150% the logical rectangle
 `(0,28,853,424)` becomes physical `(0,42,1280,636)`. The observer then writes
 five colored marks to its Space loan; these are fixture pixels, not Sudoku.
+Mode `F` forks before submission and checks the child's exit status and both
+corner pixels after `wait`. Child pixel writes (`W`) and extent reads (`E`)
+fault the activation. The focused relaunch must still pass after both faults.
 After `check-objc1.py`, run `python3 fixtures/arm1176-runner/check-work-scanout.py
 BUILD/work-window.bin TRANSLATOR OUT` to check the marked, hidden, re-shown,
 fresh-receiver and released frames on both actual QEMU outputs.
