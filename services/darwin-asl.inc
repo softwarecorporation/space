@@ -77,3 +77,53 @@ int guest_asl_send(const struct asl_object *client, const struct asl_object *msg
     return guest_fprintf(*stderr_slot, "%s [%s:%s] %s\n", sender ? sender : program_name,
                          facility ? facility : "user", level, msg->message) < 0 ? -1 : 0;
 }
+
+/* The 10.11 SPI passes ordinary varargs, not a packed os_log_impl buffer.
+ * Only explicitly public objects may reach the diagnostic stream. */
+enum { log_handle = 0x4c4f47 };
+struct asl_object *guest_os_log_create(void *dso, const char *subsystem, const char *category)
+{
+    (void)dso;
+    if (!subsystem || !category) return NULL;
+    struct asl_object *log = guest_asl_open(category, subsystem, 0);
+    if (log) log->type = log_handle;
+    return log;
+}
+
+void guest_os_release(struct asl_object *log)
+{
+    if (log && log->type != log_handle) fatal();
+    guest_asl_release(log);
+}
+
+void guest_os_log_internal(void *dso, const struct asl_object *log, unsigned char type, const char *fmt, ...)
+{
+    (void)dso;
+    if (!log || type == 1 || type == 2) return;
+    if (log->type != log_handle || !fmt) fatal();
+    const char *level = type == 0 ? "5" : type == 0x10 ? "3" : type == 0x11 ? "2" : NULL;
+    if (!level) fatal();
+    const char *text = fmt;
+    if (!string_compare(fmt, "%{public}@")) {
+        va_list args;
+        va_start(args, fmt);
+        const void *object = va_arg(args, const void *);
+        va_end(args);
+        text = "(null)";
+        if (object) {
+            if (!(*(const uint32_t *)0x4ffffff8 & (1u << 3))) fatal();
+            const void *(*send)(const void *, const char *) = provider_lookup(
+                (const char *)0x50003000, "_objc_msgSend", sizeof "_objc_msgSend");
+            if (!send) fatal();
+            extern const char log_description[] __attribute__((visibility("hidden"))),
+                              log_utf8[] __attribute__((visibility("hidden")));
+            text = send(send(object, log_description), log_utf8);
+            if (!text) fatal();
+        }
+    } else if (!string_compare(fmt, "%{private}@") || !string_compare(fmt, "%@")) {
+        text = "<private>";
+    } else {
+        for (const char *p = fmt; *p; ++p) if (*p == '%') fatal();
+    }
+    guest_fprintf(*stderr_slot, "%s [%s:%s] %s\n", log->sender, log->facility, level, text);
+}

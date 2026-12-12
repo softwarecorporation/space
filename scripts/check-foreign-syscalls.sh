@@ -1204,6 +1204,14 @@ sed -n '/^space> darwinrun asl$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(print
   "${asl_lines[@]}" "${asl_lines[@]}" 'space> halt')
 echo 'PASS: guest ASL copies values, filters debug messages and releases records across launches'
 
+run_linked oslog "$SPACE_DIR/fixtures/darwin-nslog/oslog.macho" 'darwinrun log\ndarwinrun log unsupported\ndarwinrun log\n' \
+  "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+oslog_lines=('Updater [org.example:3] 100% ready' 'Updater [org.example:5] <private>' 'Updater [org.example:2] failed' 'darwin: process exit 0')
+sed -n '/^space> darwinrun log$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun log' "${oslog_lines[@]}" 'space> darwinrun log unsupported' 'darwin: process exit 127' \
+  'space> darwinrun log' "${oslog_lines[@]}" 'space> halt')
+echo 'PASS: legacy os_log copies tags, formats public objects and withholds private and debug messages'
+
 run_linked assertion-handler "$SPACE_DIR/fixtures/darwin-assertion-handler/assertion-handler.macho" \
   'darwinrun assert function-pass\ndarwinrun assert function-fail\ndarwinrun assert method-pass\ndarwinrun assert method-fail\ndarwinrun assert function-pass\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"

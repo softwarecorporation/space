@@ -36,3 +36,9 @@ clang-19 -target x86_64-apple-macos10.11 -isysroot "$sdk" -Os -Wall -Wextra -Wer
 ld64.lld-19 -arch x86_64 -platform_version macos 10.11 10.12 -syslibroot "$sdk" \
     "$out/asl.o" -lSystem -o "$out/asl.macho"
 cmp "$out/asl.macho" "$here/asl.macho"
+
+clang-19 -target x86_64-apple-macos10.11 -isysroot "$sdk" -Os -Wall -Wextra -Werror \
+    -fno-stack-protector -c "$here/oslog.m" -o "$out/oslog.o"
+ld64.lld-19 -arch x86_64 -platform_version macos 10.11 10.12 -syslibroot "$sdk" \
+    "$out/oslog.o" -lobjc -framework CoreFoundation -framework Foundation -lSystem -o "$out/oslog.macho"
+cmp "$out/oslog.macho" "$here/oslog.macho"

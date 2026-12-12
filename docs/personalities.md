@@ -51,9 +51,9 @@ whitespace, `%%`, partial assignment and input exhaustion. Other conversions
 stop with `EINVAL`. With the current guest libxar, the loader accepts all 293
 framework import records and completes Sparkle's 5,564 pointer rebases.
 Framework rebase streams allow 8,192 actions. Executable rebases and all
-bind streams retain the 4,096 limit. The loader then refuses the unresolved
-lazy call to `__os_log_create` before entry. A missing weak function cannot
-serve as a callable target.
+bind streams retain the 4,096 limit. Sparkle now resolves its legacy log
+calls. The next regular bind is blocked by the missing optional
+`NSURLSession` class in `__objc_classrefs`.
 Binding the lookup function does not mean Sparkle's optional
 CoreFoundation symbols exist.
 
@@ -72,6 +72,12 @@ The [ASL client](../fixtures/darwin-nslog/asl.c) checks the diagnostic path
 used by Sparkle. Guest libSystem copies fields into the activation heap and
 writes accepted messages to guest stderr. There is no log daemon, persistent
 store, remote control or host logging service.
+
+The [legacy log client](../fixtures/darwin-nslog/oslog.m) uses the 10.11
+`_os_log_create` and `_os_log_internal` ABI. The guest copies the subsystem
+and category and formats a single `%{public}@` through Objective-C. It redacts
+`%@` and `%{private}@`, filters debug and info, and rejects unsupported
+conversions before writing. This does not implement packed `_os_log_impl`.
 
 For a bundled library, `LC_DATA_IN_CODE` describes inline data, not fixups.
 The loader checks that the table occupies a disjoint range of `__LINKEDIT`
