@@ -86,9 +86,10 @@ payloads with Sloth's 4,456-byte ICC profile in a supported graph. QEMU
 checked a synthetic equivalent. The reader checks the profile header and
 tag-table bounds without applying color conversion.
 
-The cancel button's accessibility dictionary (`NSMutableDictionary`, row
-88) and `NSSearchFieldCell` and `NSSearchField` (rows 90–91) remain
-unsupported. The archive also declares 203 owned children and 163 connectors,
+AppKit can create a search field through the SDK, but the startup reader
+cannot yet decode the cancel button's accessibility dictionary
+(`NSMutableDictionary`, row 88) or restore the search cell and field
+(rows 90–91). The archive also declares 203 owned children and 163 connectors,
 including 25 bindings and 26 help connectors. The [startup profile](../fixtures/darwin-nib-plan/)
 accepts 80 objects and 80 links and cannot materialize the visible outline
 view. The guest exits 127 before delegate initialization.
@@ -1951,6 +1952,16 @@ and mutates the original string. Both button and cell retain the copied value.
 Tab focuses the checkbox. Space checks it and a click on its label unchecks
 it. Both actions change the cell before calling the guest's selector. Return
 invokes `Finish review` even while the checkbox has focus.
+
+On a third launch `NSSearchField` takes focus through Tab or a click. It
+accepts up to 255 printable ASCII bytes, with Backspace at the end. The
+field scrolls to keep the caret visible. With `sendsWholeSearchString`
+enabled, Return sends the field's action instead of activating the default
+button. Otherwise each edit sends the action immediately, without a timer.
+Clicking the clear control sends an empty string. The field and its
+`NSSearchFieldCell` share one weak target and checked selector. Input still
+requires the focused modal loan. There is no selection, IME or history menu.
+
 The modal loop only dispatches Return equivalents, not arbitrary shortcuts.
 This does not exercise Sloth's startup, multiple attributed runs,
 translucent ink, font changes or paragraph layout.

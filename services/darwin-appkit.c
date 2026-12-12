@@ -1109,6 +1109,14 @@ struct button_cell {
     unsigned char is_switch, checked;
 };
 struct projected_button { struct projected_control control; struct button_cell *cell; unsigned chosen; };
+extern __attribute__((visibility("hidden"))) const char search_class[], search_cell_class[], empty_text[];
+struct projected_search {
+    union { struct projected_field field; char base[88]; };
+    struct button_cell *cell;
+    const void *placeholder;
+    signed char whole;
+};
+_Static_assert(sizeof(struct projected_search)==112,"NSSearchField storage");
 _Static_assert(sizeof(struct button_cell)==64 && sizeof(struct projected_button)<=88 &&
     sizeof(struct projected_control)==64 && sizeof(struct projected_window)==64 &&
     sizeof(struct projected_content)==56, "projected window method layout");
@@ -1200,7 +1208,24 @@ const void *cell_target(struct button_cell *cell)
     return appkit_send(appkit_weak_runtime()(OBS_LOAD_RETAINED,cell->target),"autorelease");
 }
 
-const void *button_target(struct projected_button *button) { return cell_target(button_cell(button)); }
+struct button_cell *search_cell(struct projected_search *search)
+{
+    if (libsystem_context()!=0) appkit_unsupported();
+    if (!search->cell) {
+        search->cell=new_instance(search_cell_class);
+        search->cell->owner=&search->field.control;
+    }
+    return search->cell;
+}
+
+static struct button_cell *action_cell(struct projected_control *control)
+{
+    struct button_cell *cell=appkit_send(control,"cell");
+    if (cell && (cell->owner!=control || (cell->isa!=bcell_class && cell->isa!=search_cell_class))) appkit_unsupported();
+    return cell;
+}
+
+const void *control_target(struct projected_control *control) { return cell_target(action_cell(control)); }
 unsigned long button_target_uid(struct projected_button *button)
 {
     struct button_cell *cell=button_cell(button); return cell ? cell->target_uid : 0;
@@ -1312,11 +1337,11 @@ const char *cell_action(struct button_cell *cell)
     return sel;
 }
 
-const char *projected_action(struct projected_button *button) { return cell_action(button_cell(button)); }
+const char *projected_action(struct projected_control *control) { return cell_action(action_cell(control)); }
 
 void projected_click(struct projected_control *button)
 {
-    struct button_cell *cell=button_cell((struct projected_button *)button);
+    struct button_cell *cell=action_cell(button);
     const char *action=cell_action(cell);
     if (cell && cell->is_switch) cell->checked^=1;
     if (!action) return;

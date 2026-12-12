@@ -38,7 +38,7 @@ struct projected_window *window_init_rect(struct projected_window *w, const char
 void content_add(struct projected_content *v, const char *cmd, struct projected_control *c)
 {
     (void)cmd;
-    if (!c || (c->isa!=button_class && c->isa!=field_class) || c->parent ||
+    if (!c || (c->isa!=button_class && c->isa!=field_class && c->isa!=search_class) || c->parent ||
         (size_t)appkit_send(v->subviews,"count")>=nib_window_children) appkit_unsupported();
     const void *next=appkit_send(v->subviews,"arrayByAddingObject:",c);
     if (!next) appkit_unsupported();
@@ -53,9 +53,9 @@ void control_set_value(struct projected_control *c,const char *cmd,const void *v
     appkit_send(c->value,"release"); c->value=copy;
 }
 
-void button_set_target(struct projected_button *button,const char *cmd,const void *target)
+void control_set_target(struct projected_control *control,const char *cmd,const void *target)
 {
-    struct button_cell *cell=button_cell(button);
+    struct button_cell *cell=action_cell(control);
     if (cell) cell_set_target(cell,cmd,target);
     else if (target) appkit_unsupported();
 }
@@ -68,9 +68,9 @@ void cell_set_action(struct button_cell *c,const char *cmd,const char *sel)
     appkit_send(c->action_name,"release"); c->action_name=NULL; c->selector=sel;
 }
 
-void button_set_action(struct projected_button *button,const char *cmd,const char *sel)
+void control_set_action(struct projected_control *control,const char *cmd,const char *sel)
 {
-    struct button_cell *cell=button_cell(button);
+    struct button_cell *cell=action_cell(control);
     if (cell) cell_set_action(cell,cmd,sel);
     else if (sel) appkit_unsupported();
 }
@@ -155,11 +155,38 @@ static void draw_text(const char *s,struct area r,int x,int y0,int y1,uint32_t f
     }
 }
 
+const void *search_value(struct projected_search *s) { return s->field.control.value ?: empty_text; }
+const void *search_placeholder(struct projected_search *s) { return s->placeholder; }
+signed char search_whole(struct projected_search *s) { return s->whole; }
+void search_set_whole(struct projected_search *s,const char *cmd,signed char whole)
+{
+    (void)cmd;
+    s->whole=!!whole;
+}
+
+void search_set_placeholder(struct projected_search *s,const char *cmd,const void *value)
+{
+    (void)cmd;
+    const void *copy=appkit_send(value,"copy");
+    if (value && !copy) appkit_unsupported();
+    appkit_send(s->placeholder,"release"); s->placeholder=copy;
+}
+
+void search_dealloc(struct projected_search *s)
+{
+    if (s->cell) s->cell->owner=NULL;
+    appkit_send(s->cell,"release"); appkit_send(s->placeholder,"release");
+    appkit_super_dealloc(s,search_class);
+}
+
 static void paint_control(struct projected_control *c,int focus,int down,int y0,int y1)
 {
     struct area r=device_rect(c->frame);
-    size_t n=(size_t)appkit_send(c->value,"lengthOfBytesUsingEncoding:",4UL);
-    const char *s=appkit_send(c->value,"UTF8String");
+    const void *value=c->value;
+    int placeholder=c->isa==search_class && !appkit_send(value,"length");
+    if (placeholder) value=((struct projected_search *)c)->placeholder ?: empty_text;
+    size_t n=(size_t)appkit_send(value,"lengthOfBytesUsingEncoding:",4UL);
+    const char *s=appkit_send(value,"UTF8String");
     if (!s || n>255 || s[n]) appkit_unsupported();
     int width=0;
     for (size_t i=0; i<n; ++i) {
@@ -168,6 +195,24 @@ static void paint_control(struct projected_control *c,int focus,int down,int y0,
         width+=glyphs[ch-32].advance;
     }
     int x=r.x;
+    if (c->isa==search_class) {
+        if (r.w<48 || r.h<20) appkit_unsupported();
+        fill_box(r,y0,y1,focus ? focused_edge : edge);
+        int b=focus ? 2 : 1, cy=r.y+r.h/2;
+        fill_box((struct area){x+b,r.y+b,r.w-2*b,r.h-2*b},y0,y1,face);
+        if (!placeholder) {
+            int cx=x+r.w-16;
+            for (int i=-4;i<=4;++i) {
+                fill_box((struct area){cx+i,cy+i,2,1},y0,y1,down ? focused_edge : ink);
+                fill_box((struct area){cx+i,cy-i,2,1},y0,y1,down ? focused_edge : ink);
+            }
+        }
+        r.x+=8; r.w-=36;
+        x=r.x+(focus && !placeholder ? lo(0,r.w-width-1) : 0);
+        draw_text(s,r,x,y0,y1,placeholder ? 0x676f76 : ink);
+        if (focus) fill_box((struct area){placeholder ? x : x+width,cy-8,1,16},y0,y1,focused_edge);
+        return;
+    }
     if (c->isa==button_class) {
         const struct button_cell *cell=((struct projected_button *)c)->cell;
         if (cell && cell->is_switch) {
@@ -380,14 +425,14 @@ void button_set_key(struct projected_button *button,const char *cmd,const void *
     cell_set_key(cell,cmd,key);
 }
 
-static struct projected_control *next_button(const struct modal *m,int use_return)
+static struct projected_control *next_control(const struct modal *m,int use_return)
 {
     const void *rows=m->w->content->subviews;
     size_t n=(size_t)appkit_send(rows,"count");
     struct projected_control *first=NULL; int next=!m->focus;
     for (size_t i=0;i<n;++i) {
         struct projected_control *c=appkit_send(rows,"objectAtIndex:",i);
-        if (c->isa!=button_class) continue;
+        if (c->isa!=button_class && (use_return || c->isa!=search_class)) continue;
         if (use_return) {
             struct button_cell *cell=((struct projected_button *)c)->cell;
             if (!cell || !cell->key || (size_t)appkit_send(cell->key,"lengthOfBytesUsingEncoding:",4UL)!=1) continue;
@@ -402,6 +447,25 @@ static struct projected_control *next_button(const struct modal *m,int use_retur
     return use_return ? m->focus : first;
 }
 
+static int search_edit(struct projected_control *c,unsigned key)
+{
+    const void *value=search_value((struct projected_search *)c);
+    size_t n=(size_t)appkit_send(value,"lengthOfBytesUsingEncoding:",4UL);
+    const char *s=appkit_send(value,"UTF8String");
+    char text[256];
+    if (!s || n>=sizeof text) appkit_unsupported();
+    for (size_t i=0;i<n;++i) text[i]=s[i];
+    if (key==8 || key==127) {
+        if (!n) return 0;
+        --n;
+    } else if (key>=32 && key<=126 && n<sizeof text-1) text[n++]=key;
+    else return 0;
+    text[n]=0;
+    const void *string=foundation_export("_OBJC_CLASS_$_NSString",sizeof "_OBJC_CLASS_$_NSString");
+    appkit_send(c,"setStringValue:",projected_string(string,text));
+    return 1;
+}
+
 static long modal_loop(const void *app,struct projected_window *w,struct projected_control *choice)
 {
     struct darwin_launch_slot *slot=modal_slot(app);
@@ -414,6 +478,7 @@ static long modal_loop(const void *app,struct projected_window *w,struct project
     if (appkit_send(w,"retain")!=w) appkit_unsupported();
     slot->value=&m;
     present(&m,gen);
+    struct projected_control *pointed=NULL;
     while (!m.stopped) {
         long rc=modal_call(SPACE_MODAL_POLL,gen);
         if (!rc) continue;
@@ -422,24 +487,47 @@ static long modal_loop(const void *app,struct projected_window *w,struct project
         if ((head!=0 && head!=4) || wire[1]!=(head^4) || wire[4+head]!=4) appkit_unsupported();
         uint64_t op=wire[5+head],v=wire[7+head]; wire[0]=head^4;
         struct projected_control *before=m.pressed==m.hit ? m.pressed : NULL,*old_focus=m.focus,*activate=NULL;
+        int edited=0;
         if (op==0 || op==2) {
             unsigned x=v>>32,y=(unsigned)v;
             if (x>=mw || y>=mh) appkit_unsupported();
             struct projected_control *hit=projected_hit_test(w->content,NULL,(struct view_point){x,mh-1-y});
-            m.hit=hit && hit->isa==button_class ? hit : NULL;
-        } else if (op==1) { m.hit=NULL; m.pressed=NULL; }
+            pointed=hit && (hit->isa==button_class || hit->isa==search_class) ? hit : NULL;
+            m.hit=pointed;
+            if (m.hit && m.hit->isa==search_class) {
+                /* The whole field takes focus. Only its clear affordance tracks a press. */
+                struct area r=device_rect(m.hit->frame);
+                if ((int)x<r.x+r.w-26 || (int)x>=r.x+r.w-6 ||
+                    (int)y<r.y+r.h/2-10 || (int)y>=r.y+r.h/2+10) m.hit=NULL;
+            }
+        } else if (op==1) { pointed=m.hit=m.pressed=NULL; }
         else if (op==3 && (unsigned)v==1) {
-            if ((v>>32)==1) { m.pressed=m.hit; if (m.hit) m.focus=m.hit; }
-            else if (!(v>>32)) { if (m.hit==m.pressed) activate=m.hit; m.pressed=NULL; }
+            if ((v>>32)==1) {
+                if (pointed) m.focus=pointed;
+                m.pressed=m.hit;
+                if (m.hit && m.hit->isa==search_class && !appkit_send(m.hit->value,"length")) m.pressed=NULL;
+            } else if (!(v>>32)) {
+                if (m.hit && m.hit==m.pressed) {
+                    if (m.hit->isa==button_class) activate=m.hit;
+                    else if (appkit_send(m.hit->value,"length")) {
+                        appkit_send(m.hit,"setStringValue:",empty_text); activate=m.hit;
+                    }
+                }
+                m.pressed=NULL;
+            }
             else appkit_unsupported();
         } else if (op==4 && (v>>32)==1) {
-            if ((unsigned)v=='\t') m.focus=next_button(&m,0);
-            if ((unsigned)v==' ') activate=m.focus;
-            if ((unsigned)v=='\r' || (unsigned)v=='\n') activate=next_button(&m,1);
+            unsigned key=v;
+            if (key=='\t') m.focus=next_control(&m,0);
+            else if (m.focus && m.focus->isa==search_class) {
+                edited=search_edit(m.focus,key);
+                if (key=='\r' || key=='\n' || (edited && !search_whole((struct projected_search *)m.focus))) activate=m.focus;
+            } else if (key==' ') activate=m.focus;
+            else if (key=='\r' || key=='\n') activate=next_control(&m,1);
         } else appkit_unsupported();
         if (activate && choice) stop_modal(app,NULL,activate==choice);
         else if (activate) appkit_send(activate,"performClick:",app);
-        if (!m.stopped && (before!=(m.pressed==m.hit ? m.pressed : NULL) || m.focus!=old_focus || activate)) present(&m,gen);
+        if (!m.stopped && (edited || before!=(m.pressed==m.hit ? m.pressed : NULL) || m.focus!=old_focus || activate)) present(&m,gen);
     }
     modal_send(gen,4,0); graphics_detach(&m); slot->value=NULL; appkit_send(w,"release");
     return m.code;

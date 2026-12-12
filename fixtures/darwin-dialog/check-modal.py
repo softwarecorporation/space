@@ -177,6 +177,38 @@ def run(image, out, mode, car=None, scale=1):
                 assert b'SDK Return assigned to Finish review\n' in s,s
                 assert b'SDK notification on\nSDK notification off\nSDK finishReview:' in s,s
                 assert b'SDK finishReview: original sender and modal window\nSDK modal returned 23\n' in s,s
+                assert pixel(shot('closed'),0,0)==bytes.fromhex('0b0909')
+                cmd('darwinrun --modal sdk search now')
+                frame=wait(lambda: opened('search'),'search relaunch')
+                assert pixel(frame,80,162)==pixel(frame,bx,by)==edge,'stale focus on relaunch'
+                # The loan resets focus and button tracking, not the PS/2 position.
+                move(364-148,178-182)
+                def search_text():
+                    frame=shot('search')
+                    if pixel(frame,80,162)!=focus: return None
+                    return b''.join(pixel(frame,x,y) for y in range(166,190) for x in range(88,300))
+                hmp('sendkey tab')
+                placeholder=wait(search_text,'search focus')
+                for key in ('a','spc','b','c','backspace'):
+                    hmp('sendkey '+key); time.sleep(.12)
+                wait(lambda: (text:=search_text()) and text!=placeholder,'visible search edit')
+                assert b'SDK filter:' not in logfile.read_bytes()[mark:],'action before Return'
+                hmp('sendkey ret')
+                wait(lambda: b'SDK filter: a b\n' in logfile.read_bytes()[mark:],'submitted search')
+                hmp('mouse_button 1'); move(-52,0); hmp('mouse_button 0')
+                hmp('mouse_button 1'); move(52,0); hmp('mouse_button 0')
+                time.sleep(.12)
+                assert b'SDK filter: empty' not in logfile.read_bytes()[mark:],'drag cleared search'
+                hmp('mouse_button 1'); time.sleep(.1); hmp('mouse_button 0')
+                wait(lambda: b'SDK filter: empty\n' in logfile.read_bytes()[mark:],'clear action')
+                wait(lambda: search_text()==placeholder,'restored search placeholder')
+                hmp('sendkey tab')
+                wait(lambda: pixel(shot('search'),bx,by)==focus,'Finish focus after search')
+                hmp('sendkey spc')
+                s=status(0)
+                assert re.findall(rb'^SDK .*$',s,re.M)==[
+                    b'SDK window ready',b'SDK filter: a b',b'SDK filter: empty',
+                    b'SDK finishReview: original sender and modal window',b'SDK modal returned 23'],s
             else:
                 # Center starts at 960,540. Row y=81 is above the image view.
                 move(601-960,209-540); hmp('mouse_button 1')

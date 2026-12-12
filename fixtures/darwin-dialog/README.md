@@ -110,13 +110,18 @@ changes the source string and verifies the copy through both button and cell.
 The second launch also adds a two-state `NSButtonTypeSwitch`. The guest
 checks that writes through button and cell agree. Tab and Space check it;
 clicking the label unchecks it. Both callbacks verify the new state before
-Return activates the separate default button. The guest checks the modal
-result before terminating. Inspect PPMs and
+Return activates the separate default button. On the third launch, Tab
+focuses `NSSearchField`. Typing `a bc` and Backspace updates the visible
+text without sending an action. Return submits `a b` to `filter:` even
+though Finish review has a Return equivalent. Dragging onto or off the
+clear button leaves the text intact. Clicking it sends an empty value and
+restores the placeholder. Tab and Space finish the review. The guest checks
+the sender, both values and the modal result before exiting. Inspect PPMs and
 serial logs in `$out/sdk-live` and `$out/catalog-live`. Omit the final catalog
 argument for the SDK-only positive presentation and missing-image checks.
 
 The profile supports one synchronous main-thread modal, not a general AppKit
-event loop, editable text, nested windows or configurable image-cell scaling.
+event loop, general text editing, nested windows or configurable image-cell scaling.
 
 ## Testing the signed release
 

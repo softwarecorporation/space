@@ -7,15 +7,17 @@
     NSWindow *window;
     NSButton *finish;
     NSButton *notify;
+    NSSearchField *search;
     NSInteger changes;
 }
-- (void)openWithDefault:(BOOL)useDefault;
+- (void)openWithDefault:(BOOL)useDefault search:(BOOL)useSearch;
 - (void)changeNotification:(NSButton *)sender;
+- (void)filter:(NSSearchField *)sender;
 - (void)finishReview:(id)sender;
 @end
 
 @implementation Review
-- (void)openWithDefault:(BOOL)useDefault {
+- (void)openWithDefault:(BOOL)useDefault search:(BOOL)useSearch {
     window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,780,360)
         styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
     NSTextField *label = [[NSTextField alloc] initWithFrame:NSMakeRect(80,260,420,24)];
@@ -30,7 +32,7 @@
     if (![label.stringValue isEqualToString:@"Review the draft before closing."]) return;
     [window.contentView addSubview:label];
     [label release];
-    label = [[NSTextField alloc] initWithFrame:NSMakeRect(80,224,33,11)];
+    label = [[NSTextField alloc] initWithFrame:useSearch ? NSMakeRect(80,216,300,24) : NSMakeRect(80,224,33,11)];
     label.attributedStringValue=[[window.contentView.subviews objectAtIndex:0] attributedStringValue];
     label.stringValue = @"Wilderness walk";
     if (![label.attributedStringValue.string isEqualToString:label.stringValue] ||
@@ -61,11 +63,25 @@
         if (notify.state != NSOffState) return;
         [window.contentView addSubview:notify];
         puts("SDK Return assigned to Finish review");
+    } else if (useSearch) {
+        search = [[NSSearchField alloc] initWithFrame:NSMakeRect(80,166,300,32)];
+        search.placeholderString = @"Search Filter";
+        search.sendsWholeSearchString = YES;
+        search.target = self;
+        search.action = @selector(filter:);
+        finish.keyEquivalent = @"\r";
+        @autoreleasepool {
+            if (![search.stringValue isEqualToString:@""] || !search.sendsWholeSearchString ||
+                ![search.placeholderString isEqualToString:@"Search Filter"] ||
+                search.cell.controlView != search || search.cell.target != self) return;
+        }
+        [window.contentView addSubview:search];
     }
     [window.contentView addSubview:finish];
     puts("SDK window ready");
     if ([NSApp runModalForWindow:window] != 23 || NSApp.modalWindow) return;
     puts("SDK modal returned 23");
+    [search release];
     [notify release];
     [finish release];
     [window release];
@@ -77,9 +93,19 @@
     ++changes;
     puts(sender.state ? "SDK notification on" : "SDK notification off");
 }
+- (void)filter:(NSSearchField *)sender {
+    if (sender != search || sender.target != self || NSApp.modalWindow != window ||
+        changes >= 2 || ![sender.stringValue isEqualToString:(changes ? @"" : @"a b")]) {
+        [NSApp stopModalWithCode:99];
+        return;
+    }
+    puts(changes ? "SDK filter: empty" : "SDK filter: a b");
+    ++changes;
+}
 - (void)finishReview:(id)sender {
     if (sender != finish || finish.target != self || NSApp.modalWindow != window) return;
     if (notify && (changes != 2 || notify.state != NSOffState)) return;
+    if (search && (changes != 2 || ![search.stringValue isEqualToString:@""])) return;
     puts("SDK finishReview: original sender and modal window");
     [NSApp stopModalWithCode:23];
 }
@@ -88,6 +114,6 @@
 int main(int argc, char **argv) {
     (void)argv;
     [NSApplication sharedApplication];
-    [[Review new] openWithDefault:argc == 2];
+    [[Review new] openWithDefault:argc == 2 search:argc == 3];
     return 94;
 }

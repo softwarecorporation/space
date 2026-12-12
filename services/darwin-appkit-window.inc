@@ -1,9 +1,9 @@
 ; Nib projection and public constructors share the same window/control classes.
 extern app_new_projected_window, projected_action, projected_click, projected_hit_test
 extern projected_window_dealloc, projected_content_dealloc, projected_control_dealloc
-extern window_init_rect, content_add, control_set_value, button_set_action, button_set_target
+extern window_init_rect, content_add, control_set_value, control_set_action, control_set_target
 extern field_set_plain, field_set_run, field_run, field_dealloc
-extern button_cell, button_set_cell, button_target, button_target_uid, button_dealloc
+extern button_cell, button_set_cell, control_target, button_target_uid, button_dealloc
 extern button_key, button_set_key, cell_key, cell_set_key
 extern button_state, button_set_state, button_set_type, cell_state, cell_set_state, cell_set_type
 extern cell_action, cell_set_action, cell_target, cell_set_target, cell_dealloc
@@ -81,11 +81,11 @@ button_methods: dd 24, 16
     dq set_cell_sel, setter_types, button_set_cell
     dq dealloc_menu_sel, void_type, button_dealloc
     dq set_title_sel, setter_types, control_set_value
-    dq set_target_sel, setter_types, button_set_target
-    dq set_action_sel, set_sel_type, button_set_action
+    dq set_target_sel, setter_types, control_set_target
+    dq set_action_sel, set_sel_type, control_set_action
     dq title_sel, object_types, projected_word48
     dq action_sel, sel_type, projected_action
-    dq target_sel, object_types, button_target
+    dq target_sel, object_types, control_target
     dq target_id_sel, count_type, button_target_uid
     dq perform_click_sel, setter_types, projected_click
 button_class_methods: dd 24, 1

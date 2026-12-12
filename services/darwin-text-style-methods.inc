@@ -26,6 +26,9 @@ style_export expression
 style_export checking
 style_export scanner
 style_export sort
+style_export text_cell
+style_export search_cell
+style_export search
 style_exports_end:
 
 %macro style_names 2
@@ -34,6 +37,36 @@ style_exports_end:
 %1_name equ %1_export+14
 global %1_class:data hidden
 %endmacro
+style_names text_cell, 'NSTextFieldCell'
+appkit_class text_cell, acell_class, acell_meta, 64, 0, 0, 64
+section .rodata
+style_names search_cell, 'NSSearchFieldCell'
+appkit_class search_cell, text_cell_class, text_cell_meta, 64, 0, 0, 64
+section .rodata
+style_names search, 'NSSearchField'
+appkit_class search, field_class, field_meta, 112, search_methods, 0, 88
+section .rodata
+extern search_placeholder, search_set_placeholder, search_whole, search_set_whole
+extern search_value, search_dealloc, search_cell
+align 8, db 0
+search_methods: dd 24,(.end-$-8)/24
+    dq .placeholder, object_types, search_placeholder
+    dq .set_placeholder, setter_types, search_set_placeholder
+    dq .whole, bool_type, search_whole
+    dq .set_whole, set_enabled_type, search_set_whole
+    dq string_value_sel, object_types, search_value
+    dq cell_sel, object_types, search_cell
+    dq set_target_sel, setter_types, control_set_target
+    dq set_action_sel, set_sel_type, control_set_action
+    dq action_sel, sel_type, projected_action
+    dq target_sel, object_types, control_target
+    dq perform_click_sel, setter_types, projected_click
+    dq dealloc_menu_sel, void_type, search_dealloc
+.end:
+.placeholder: db 'placeholderString',0
+.set_placeholder: db 'setPlaceholderString:',0
+.whole: db 'sendsWholeSearchString',0
+.set_whole: db 'setSendsWholeSearchString:',0
 style_names paragraph, 'NSParagraphStyle'
 style_names mutable_paragraph, 'NSMutableParagraphStyle'
 style_names shadow, 'NSShadow'
