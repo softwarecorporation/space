@@ -215,7 +215,11 @@ application-bundle filter, obtains the local Applications URL by indexing
 the file manager's result and gives it to the panel. Both values survive
 an autorelease pool drain. These values grant no access to files. With a
 modal loan, `runModal` offers the image's single main `.app` only when its
-directory exists in the guest filesystem. Tab and Return select that bundle;
+directory exists in the guest filesystem. The picker accepts no filter, or
+a list containing `app` or `com.apple.application-bundle`. It compares these
+names literally, without a type-conformance database. With a `txt` filter,
+the picker shows no matching applications and Tab focuses only Cancel.
+With a match, Tab and Return select that bundle;
 `URL` and `URLs[0]` identify the same guest file URL after a pool drain.
 Escape and the Cancel button return zero with no selection, even when the
 bundle has keyboard focus. The QEMU gate checks both missing and display-only

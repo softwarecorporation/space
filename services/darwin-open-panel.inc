@@ -49,12 +49,22 @@ long open_panel_run(struct open_panel *p)
 {
     const void *string=foundation_export("_OBJC_CLASS_$_NSString",sizeof "_OBJC_CLASS_$_NSString");
     const void *types=p->save.types,*dir=p->save.directory;
-    if (!p->files || p->directories || p->multiple || (size_t)appkit_send(types,"count")!=1 ||
-        !(signed char)(uintptr_t)appkit_send(appkit_send(types,"objectAtIndex:",0UL),"isEqualToString:",
-            projected_string(string,"com.apple.application-bundle")) ||
+    if (!p->files || p->directories || p->multiple ||
         !(signed char)(uintptr_t)appkit_send(dir,"isFileURL") ||
         !(signed char)(uintptr_t)appkit_send(appkit_send(dir,"path"),"isEqualToString:",
             projected_string(string,"/Applications"))) appkit_unsupported();
+
+    int matches=!types;
+    if (types) {
+        const void *extension=projected_string(string,"app");
+        const void *uti=projected_string(string,"com.apple.application-bundle");
+        size_t count=(size_t)appkit_send(types,"count");
+        for (size_t i=0;i<count && !matches;++i) {
+            const void *type=appkit_send(types,"objectAtIndex:",i);
+            matches=(signed char)(uintptr_t)appkit_send(type,"isEqualToString:",extension) ||
+                (signed char)(uintptr_t)appkit_send(type,"isEqualToString:",uti);
+        }
+    }
 
     /* The image carries one main bundle. Require its selected filesystem rows,
      * not just an executable path record, before offering it as a choice. */
@@ -79,8 +89,9 @@ long open_panel_run(struct open_panel *p)
     window_content_init(w,(struct view_rect){0,0,mw,mh});
     panel_control(w->content,field_class,(struct view_rect){36,272,708,36},projected_string(string,"Choose an application"));
     panel_control(w->content,field_class,(struct view_rect){36,228,708,32},appkit_send(dir,"path"));
-    struct projected_control *choice=panel_control(w->content,button_class,(struct view_rect){36,164,708,48},
-        projected_string(string,path+start));
+    /* Only buttons can activate. With no match, Tab goes directly to Cancel. */
+    struct projected_control *choice=panel_control(w->content,matches ? button_class : field_class,
+        (struct view_rect){36,164,708,48},projected_string(string,matches ? path+start : "No matching applications"));
     panel_control(w->content,button_class,(struct view_rect){612,36,132,40},projected_string(string,"Cancel"));
     long result=modal_loop((const void *)0x50005000,w,choice);
     appkit_send(w->content,"release"); w->content=NULL;

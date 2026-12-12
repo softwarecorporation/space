@@ -127,7 +127,19 @@ def run(image, out, mode, car=None, scale=1):
                 hmp('mouse_button 0')
                 assert b'NSOpenPanel: cancelled without selection\n' in status(0)
                 assert pixel(shot('closed'),0,0)==bytes.fromhex('0b0909')
-                print('panel: loan denial, focused selection, Escape, relaunch and pointer cancel passed.')
+                for mode_arg in ('extension','unfiltered','excluded'):
+                    cmd('darwinrun --modal panel '+mode_arg)
+                    img=wait(lambda: opened(mode_arg),mode_arg)
+                    excluded=mode_arg=='excluded'
+                    assert pixel(img,36,148)==(paper if excluded else edge)
+                    hmp('sendkey tab')
+                    x,y=(612,284) if excluded else (36,148)
+                    wait(lambda: pixel(shot(mode_arg+'-focus'),x,y)==focus,mode_arg+' focus')
+                    hmp('sendkey ret')
+                    expected=b'cancelled without selection' if excluded else b'selected /Applications/Panel.app'
+                    assert b'NSOpenPanel: '+expected+b'\n' in status(0)
+                    assert pixel(shot('closed'),0,0)==bytes.fromhex('0b0909')
+                print('panel: loan denial, application filters, focused selection, Escape, relaunch and pointer cancel passed.')
                 return
             raw=None
             if car:
