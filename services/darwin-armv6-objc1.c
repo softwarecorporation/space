@@ -57,7 +57,8 @@ static int adoption(const struct view *v, const struct row *rows, unsigned first
             ++owners;
         }
     }
-    if (!owners) return !proto && !descs;
+    if (!owners) return !proto && (!!descs == !!v->s[objc_category]);
+    if (v->s[objc_category]) return 0; /* same section cannot also hold IMPs */
     if (owners!=1 || !proto || !descs || proto->size!=20 || list->size!=16 || descs->size<4) return 0;
     const unsigned char *l=v->file+list->offset, *p=v->file+proto->offset, *d=v->file+descs->offset;
     if (word(l) || word(l+4)!=1 || word(l+8)!=proto->va || word(l+12)) return 0;
@@ -159,6 +160,52 @@ static int provider_rows(const struct arm_objc1_provider *p, struct row *rows, u
     return 1;
 }
 
+/* Old toolchains align 48-byte class records and 28-byte categories separately.
+ * Require all inter-record gaps to be zero; never treat padding as a record. */
+static int padding(const struct view *v, enum arm_role role, unsigned offset, uint32_t va) {
+    const struct arm_section *s=v->s[role];
+    if (!s || va<s->va+offset || va>=s->va+s->size) return 0;
+    for (;offset<va-s->va;++offset) if (v->file[s->offset+offset]) return 0;
+    return 1;
+}
+
+/* One instance-only category per selected provider class. Preserve the
+ * original list after the overrides so unchanged selectors still dispatch. */
+static int attach(const struct view *v, const unsigned char *c, const struct row *rows, unsigned first,
+                  const struct arm_objc1_provider *providers, unsigned count, struct arm_objc1_links *out) {
+    const char *name=str(v,word(c)), *target=str(v,word(c+4));
+    uint32_t va=word(c+8);
+    if (!name || !*name || !target || !va || word(c+12) || word(c+16) || word(c+20)!=28 || word(c+24) ||
+        !methods(v,va,objc_cat_imeth) || out->categories>=sizeof out->category/sizeof *out->category) return 0;
+    int index=lookup(rows,first,target);
+    if (index<0) return 0;
+    uint32_t cls=rows[index].cls;
+    for (unsigned i=0;i<out->categories;++i) if (out->category[i].cls==cls) return 0;
+    const struct arm_objc1_provider *p=providers;
+    while (count && (unsigned)index>=p->count) { index-=p->count; ++p; --count; }
+    if (!count) return 0;
+    const unsigned char *list=at(v,objc_cat_imeth,va,8);
+    unsigned added=word(list+4), prior=0;
+    uint32_t original=word(p->bytes+(cls-p->base)+28);
+    const unsigned char *old=NULL;
+    if (original) {
+        unsigned off=original-p->base;
+        if (off>p->size-8) return 0;
+        old=p->bytes+off; prior=word(old+4);
+        if (word(old) || prior>(p->size-off-8)/12) return 0;
+    }
+    uint32_t total=added+prior, bytes=8+12*total;
+    if (!added || total>128 || bytes>sizeof out->lists-out->list_bytes) return 0;
+    unsigned char *dst=out->lists+out->list_bytes;
+    memcpy(dst+4,&total,4);
+    memcpy(dst+8,list+8,12*added);
+    if (prior) memcpy(dst+8+12*added,old+8,12*prior);
+    out->category[out->categories].cls=cls;
+    out->category[out->categories++].offset=out->list_bytes;
+    out->list_bytes+=bytes;
+    return 8+12*added;
+}
+
 int arm_objc1_links(const unsigned char *file, const struct arm_image *a,
                     const struct arm_objc1_provider *providers, unsigned count,
                     enum arm_objc1_use use, struct arm_objc1_links *out) {
@@ -168,7 +215,7 @@ int arm_objc1_links(const unsigned char *file, const struct arm_image *a,
     uint32_t unknown=0;
     for (unsigned i=0;i<a->sections;++i) {
         const struct arm_section *s=&a->section[i];
-        if (s->role==ordinary) continue;
+        if (s->role==ordinary || s->role==common_storage) continue;
         objc |= s->role>=objc_class;
         if (s->role==objc_unknown) { if (!unknown) unknown=s->va; continue; }
         if (v.s[s->role]) return 0;
@@ -176,7 +223,15 @@ int arm_objc1_links(const unsigned char *file, const struct arm_image *a,
     }
     if (!objc) return 1;
     const struct arm_section *cls=v.s[objc_class], *meta=v.s[objc_meta], *mods=v.s[objc_modules];
-    if (!cls || !meta || !mods || cls->size%record || cls->size!=meta->size || cls->size/record>classes || mods->size%16) return 0;
+    if (!cls || !meta || !mods || cls->size!=meta->size || mods->size%16) return 0;
+    unsigned stride=record;
+    if (cls->size%record && v.s[objc_category]) stride=64;
+    if (cls->size<record || (cls->size-record)%stride || (cls->size-record)/stride>=classes) return 0;
+    unsigned local=1+(cls->size-record)/stride, cat_bytes=0, method_bytes=0;
+    for (unsigned i=1;i<local;++i) {
+        unsigned off=(i-1)*stride+record;
+        if (!padding(&v,objc_class,off,cls->va+i*stride) || !padding(&v,objc_meta,off,meta->va+i*stride)) return 0;
+    }
     unsigned first=0;
     for (unsigned j=0;j<count;++j) {
         if (!provider_rows(providers+j,rows,first)) return 0;
@@ -190,15 +245,25 @@ int arm_objc1_links(const unsigned char *file, const struct arm_image *a,
         if (!va) continue;
         const unsigned char *sym=at(&v,objc_symbols,va,12);
         if (!sym || (va&3) || word(sym) || word(sym+4)) return 0;
-        unsigned defs=word(sym+8); /* low uint16 class count, high uint16 category count (must be zero) */
-        if (defs>classes-(n-first) || !at(&v,objc_symbols,va,12+4*defs)) return 0;
+        unsigned defs=word(sym+8)&65535, cats=word(sym+8)>>16;
+        if (defs>local-(n-first) || !at(&v,objc_symbols,va,12+4*(defs+cats))) return 0;
+        for (unsigned j=0;j<cats;++j) {
+            uint32_t addr=word(sym+12+4*(defs+j));
+            const unsigned char *c=at(&v,objc_category,addr,28);
+            if (!c || (addr&3) || !padding(&v,objc_category,cat_bytes,addr) ||
+                !padding(&v,objc_cat_imeth,method_bytes,word(c+8))) return 0;
+            unsigned bytes=attach(&v,c,rows,first,providers,count,out);
+            if (!bytes) return 0;
+            cat_bytes=addr-v.s[objc_category]->va+28;
+            method_bytes=word(c+8)-v.s[objc_cat_imeth]->va+bytes;
+        }
         for (unsigned j=0;j<defs;++j) {
             uint32_t ca=word(sym+12+4*j);
             const unsigned char *c=at(&v,objc_class,ca,record);
-            if (!c || (ca-cls->va)%record) return 0;
+            if (!c || (ca-cls->va)%stride) return 0;
             uint32_t ma=word(c);
             const unsigned char *mc=at(&v,objc_meta,ma,record);
-            if (!mc || (ma-meta->va)%record || word(mc+20)!=record || word(c+16)!=1 || word(mc+16)!=2) return 0;
+            if (!mc || (ma-meta->va)%stride || word(mc+20)!=record || word(c+16)!=1 || word(mc+16)!=2) return 0;
             const char *name=str(&v,word(c+8)), *mn=str(&v,word(mc+8)), *root=str(&v,word(mc));
             if (!name || !*name || !mn || strcmp(name,mn) || !root || !*root || lookup(rows,n,name)>=0) return 0;
             const char *super=word(c+4)?str(&v,word(c+4)):NULL;
@@ -206,7 +271,9 @@ int arm_objc1_links(const unsigned char *file, const struct arm_image *a,
             rows[n++]=(struct row){ca,ma,name,super,root,-1,word(c+20),word(c+24)};
         }
     }
-    if (n==first || n-first!=cls->size/record) return 0;
+    if (n-first!=local) return 0;
+    if (v.s[objc_category] && (!v.s[objc_cat_imeth] || cat_bytes!=v.s[objc_category]->size ||
+                               method_bytes!=v.s[objc_cat_imeth]->size)) return 0;
     for (unsigned i=first;i<n;++i) if (rows[i].super) {
         rows[i].parent=lookup(rows,n,rows[i].super);
         if (rows[i].parent<0) { out->owner=rows[i].name; out->missing=rows[i].super; return 0; }
@@ -223,8 +290,8 @@ int arm_objc1_links(const unsigned char *file, const struct arm_image *a,
         if (!patch(out,out->registered_protocol,isa)) return 0;
     }
     const struct arm_section *info=v.s[objc_image_info];
-    if (!info || info->size%8) return 0;
-    for (unsigned i=0;i<info->size;i+=8) {
+    if (info ? info->size%8 : !out->categories) return 0;
+    for (unsigned i=0;info && i<info->size;i+=8) {
         const unsigned char *p=file+info->offset+i;
         if (word(p) || (word(p+4)&~64u)) return 0;
     }

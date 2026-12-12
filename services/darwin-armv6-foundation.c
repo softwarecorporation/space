@@ -139,8 +139,31 @@ static id drain(id self, const char *cmd) {
 }
 static id invalid(id self, const char *cmd) { __builtin_trap(); }
 
+/* Default -description uses the guest class name and guest identity only. */
+id foundation_copy_utf8(const char *);
+static id object_description(id self,const char *cmd) {
+    char text[sizeof S->file[0].path];
+    const char *name=self->isa->name;
+    unsigned n=0;
+    text[n++]='<';
+    while (*name) {
+        if (n>=sizeof text-14) return 0;
+        text[n++]=*name++;
+    }
+    text[n++]=':'; text[n++]=' '; text[n++]='0'; text[n++]='x';
+    unsigned start=n;
+    for (int shift=28;shift>=0;shift-=4) {
+        unsigned digit=((uintptr_t)self>>shift)&15;
+        if (digit || !shift || n!=start) text[n++]="0123456789abcdef"[digit];
+    }
+    text[n++]='>'; text[n]=0;
+    id result=foundation_copy_utf8(text);
+    return result ? autorelease(result,cmd) : 0;
+}
+
 LIST(class_methods,2,METHOD("class","#",identity),METHOD("alloc","@",alloc));
-LIST(object_methods,8,METHOD("init","@",identity),METHOD("class","#",instance_class),
+LIST(object_methods,9,METHOD("init","@",identity),METHOD("class","#",instance_class),
+     METHOD("description","@",object_description),
      {"respondsToSelector:","c12@0:4:8",(imp)responds},
      METHOD("retain","@",retain),METHOD("retainCount","I",retain_count),
      METHOD("release","v",release),METHOD("dealloc","v",foundation_dealloc),

@@ -19,6 +19,11 @@ struct arm_objc1_links {
     const char *owner, *missing; /* Bounded strings borrowed from file, for refusal. */
     const char *ivar, *ivar_type, *unregistered_protocol;
     uint32_t unsupported_section, registered_protocol;
+    /* Instance categories prepend methods to an activation-local copy of
+     * each target's list. Offsets below are bytes into the sealed page. */
+    unsigned categories, list_bytes;
+    struct { uint32_t cls, offset; } category[16];
+    unsigned char lists[arm_vm_page_size];
 };
 enum arm_objc1_use { arm_objc1_execution, arm_objc1_inspection };
 /* Input must be the exact bytes validated by arm_inspect. No mutation on inspection. */

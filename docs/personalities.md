@@ -1928,14 +1928,17 @@ Neither requires an Apple kernel. Their results differ because the apps need dif
 | Original release | What the app does on Space | Limit |
 | --- | --- | --- |
 | [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip) | Opens its board, reports “Not Solved” for an incomplete board and “Solved!” for a solution entered by tapping. Confirming **New Game** loads the second bundled puzzle. Cancelling keeps the edits. | The [gameplay check](../fixtures/arm1176-runner/check-sudoku-window.py) uses a focused foreground surface. It does not establish save and restore across launches. |
-| [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | All 73 external reference records bind, including `forkpty`, `execlp`, `UIKeyboard`, `UIImageView`, `UIImage` and `UIAnimator`. | The required `libarmfp.dylib` has no provider. The loader refuses entry before any app code, window or shell starts. |
+| [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | All 73 external records bind. With a focused work surface and display information, the original app enters `applicationDidFinishLaunching:`, loads both PNGs and initializes `ShellView`. | The send of `setTextColor:` at `0x3150` traps before a terminal appears or a child starts. Plain launch stops at the display metadata request. |
 
 The [animator client](../fixtures/arm1176-runner/transform-sdk.m) exercises
 the ARM Darwin half-second argument, retained animation descriptors, clock
 sampling and removal. It does not drive display frames. The firmware
-`libgcc_s_v6.1.dylib` uses four verified arithmetic helpers. MobileTerminal
-imports no symbols directly from library ordinal 9, but the required load
-command still needs a compatible provider.
+`libgcc_s_v6.1.dylib` uses four verified arithmetic helpers. A separate
+[ARM provider](../services/darwin-armv6-armfp.c) implements unsigned conversions
+to float and double for `libarmfp.dylib`. MobileTerminal imports no symbols
+from this library, but changing its timestamp still prevents entry. The
+[conversion client](../fixtures/arm1176-runner/armfp-sdk.c) checks the result
+bits through `UINT_MAX`, including rounding ties.
 
 The [image client](../fixtures/arm1176-runner/image-sdk.m) loads the original
 `Default.png` and `vanish.png` from selected bundle rows. The CPL3 translator
@@ -1963,9 +1966,10 @@ This does not establish category registration, magnification or live rendering.
 
 The [keyboard client](../fixtures/arm1176-runner/keyboard-sdk.m) checks a shared
 keyboard's capitalization and correction preferences, and retains an old instance
-across replacement. These objects belong to the activation. MobileTerminal's
-`disableAutoCaps` category still needs ObjC1 category dispatch. The preference
-methods alone do not deliver input or display a keyboard.
+across replacement. The loader prepends instance methods from one category per
+provider class to a private, read-only method list. A [separate observer](../fixtures/arm1176-runner/category-client.c)
+exercises MobileTerminal's two `disableAutoCaps` overrides and the provider's
+original `retainCount`. These methods do not deliver input or display a keyboard.
 
 MobileTerminal needs more than drawing. Its launch code creates DeviceRGB colors for text and background, sets up a text view and keyboard, and requests a pseudoterminal for a child process. The [color client](../fixtures/arm1176-runner/color-client.c) exercises color ownership separately. It needs no window, seat, or host terminal. A working MobileTerminal session would need focused keyboard input, child output appearing in its view, and child termination with session cleanup. A higher binding count alone demonstrates none of those behaviors.
 

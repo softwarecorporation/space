@@ -41,7 +41,7 @@ xxd -i < "$build/printf.bin" > "$build/printf.inc"
 cp "$build/msg-send.bin" "$out/msg-send.bin"
 llvm-nm-19 -g --defined-only "$build/msg-send.arm" "$build/putchar.arm" "$build/perror.arm" | awk '$2=="T" {print "#define OFF_"$3" 0x"$1}' > "$build/guest-offsets.h"
 # Link guest calls and literal pools before exporting addresses to the x86 runner.
-for name in live term mach foundation cfstring coresurface layer uikit protocol libgcc crtlink color log; do
+for name in live term mach foundation cfstring coresurface layer uikit protocol libgcc armfp crtlink color log; do
     unit=live-images; entry=${name}_register; extra=(); fp=()
     if [[ $name == log ]]; then
         unit=../../services/darwin-armv6-log; entry=NSLog
@@ -54,6 +54,10 @@ for name in live term mach foundation cfstring coresurface layer uikit protocol 
                "--defsym=guest_free=$(awk '$2=="ARM_FREE" {print $3}' "$here/live-layout.h")")
     fi
     if [[ $name == libgcc ]]; then unit=../../services/darwin-armv6-libgcc; entry=gcc_udivsi3; fi
+    if [[ $name == armfp ]]; then
+        unit=../../services/darwin-armv6-armfp; entry=armfp_floatunsidf
+        fp=(-mfpu=vfp -mfloat-abi=softfp)
+    fi
     if [[ $name == crtlink ]]; then
         unit=../../services/darwin-armv6-crtlink; entry=crt_lookup
         ro=$(awk '$2=="ARM_CRTLINK_RO" {print $3}' "$here/live-layout.h")

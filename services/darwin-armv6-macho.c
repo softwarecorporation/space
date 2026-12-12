@@ -72,7 +72,7 @@ static int segment(const unsigned char *p, uint32_t n, uint32_t bytes, uint32_t 
         if (kind == 4) {
             static const char fields[][16] = {"__class", "__meta_class", "__cls_refs", "__message_refs",
                 "__inst_meth", "__cls_meth", "__module_info", "__symbols", "__image_info", "__instance_vars",
-                "__cat_inst_meth", "__protocol"};
+                "__cat_inst_meth", "__protocol", "__category"};
             unsigned k = 0;
             while (k < sizeof fields/sizeof fields[0] && memcmp(s,fields[k],16)) ++k;
             r->role = (enum arm_role)(objc_class+k);
@@ -273,7 +273,9 @@ int arm_inspect(const unsigned char *f, uint32_t bytes, struct arm_image *a) {
         for (unsigned off=0;off<s->size;off+=s->stride) {
             const unsigned char *code=f+s->offset+off;
             uint32_t slot;
-            if (s->stride==12 && u32(code)==0xe59fc000 && u32(code+4)==0xe49cf000) slot=u32(code+8);
+            /* ldr pc,[ip] or ldr pc,[ip],#0: both read exactly the named slot. */
+            if (s->stride==12 && u32(code)==0xe59fc000 &&
+                (u32(code+4)==0xe49cf000 || u32(code+4)==0xe59cf000)) slot=u32(code+8);
             else if (s->stride==16 && u32(code)==0xe59fc004 && u32(code+4)==0xe08fc00c && u32(code+8)==0xe49cf000)
                 slot=s->va+off+12+u32(code+12);
             else { a->layout_supported=0; continue; }

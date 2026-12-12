@@ -12,6 +12,7 @@
 #include "coresurface-symbols.h"
 #include "color-symbols.h"
 #include "libgcc-symbols.h"
+#include "armfp-symbols.h"
 #include "crtlink-symbols.h"
 #include "cfstring-symbols.h"
 #include "uikit-symbols.h"
@@ -43,7 +44,7 @@ static uint32_t ool_page[page/4];
 static uint32_t pagezero_bytes;
 static int ool_live;
 enum { prior_region_ceiling=max_regions+26, cs_region_slots=8, color_region_slots=4, log_region_slots=3 };
-static struct region { uint32_t base, length, perm; unsigned char *storage; } regions[prior_region_ceiling+cs_region_slots+color_region_slots+log_region_slots+arm_max_sections+3];
+static struct region { uint32_t base, length, perm; unsigned char *storage; } regions[prior_region_ceiling+cs_region_slots+color_region_slots+log_region_slots+arm_max_sections+5];
 static unsigned count, region_limit=max_regions,region_ceiling=prior_region_ceiling;
 static int process_image;
 static int uikit_mapped;
@@ -161,9 +162,11 @@ static void hex(char *s, uint32_t x) {
     for (int i = 7; i >= 0; --i, x >>= 4) s[i] = "0123456789abcdef"[x & 15];
 }
 
-enum provider { no_provider, libsystem, libobjc, coregraphics, foundation, uikit, graphicsservices, corefoundation, layerkit, coresurface, libgcc };
+enum provider { no_provider, libsystem, libobjc, coregraphics, foundation, uikit, graphicsservices, corefoundation, layerkit, coresurface, libgcc, armfp };
 static enum provider provider(const struct arm_image *plan,unsigned i) {
     const char *name=plan->library[i]; uint32_t compatibility=plan->compatibility[i];
+    if (!compatibility && !plan->current[i] && plan->timestamp[i]==1185779324 &&
+        !strcmp(name,"libarmfp.dylib")) return armfp;
     if (compatibility==0x10000 && plan->current[i]>=compatibility &&
         !strcmp(name,"/usr/local/arm-apple-darwin/lib/libgcc_s.1.dylib")) return libgcc;
     /* 1A543a external definitions 126..129 have the same word ABI. */
@@ -231,6 +234,8 @@ static const unsigned char dispatch[] = {
 #include "coresurface-ro.inc"
 }, gcc_code[] = {
 #include "libgcc.inc"
+}, armfp_code[] = {
+#include "armfp.inc"
 }, crt_code[] = {
 #include "crtlink.inc"
 }, crt_ro[] = {
@@ -257,13 +262,14 @@ _Static_assert(ARM_FOUNDATION_CODE+sizeof foundation_code<=ARM_FOUNDATION_RO &&
                ARM_FOUNDATION_RO+sizeof foundation_ro<=ARM_LAYER_CODE &&
                ARM_FOUNDATION_STATE+arm_foundation_bytes<=ARM_STACK_BASE, "ARM Foundation mapping bounds");
 _Static_assert(ARM_UIKIT_STATE+arm_uikit_bytes<=ARM_UIKIT_CODE && ARM_UIKIT_CODE+sizeof uikit_code<=ARM_CFSTRING_CODE &&
-               ARM_LOG_RO+sizeof log_ro<=ARM_UIKIT_RO && ARM_UIKIT_RO+sizeof uikit_ro<=ARM_FOUNDATION_STATE &&
+               ARM_LOG_RO+sizeof log_ro<=ARM_UIKIT_RO && ARM_UIKIT_RO+sizeof uikit_ro<=ARM_ARMFP_CODE &&
                sizeof uikit_ro<=2*page, "ARM UIKit mapping bounds");
 _Static_assert(sizeof layer_code<=page && sizeof layer_ro<=page,"ARM LayerKit mapping bounds");
 _Static_assert(sizeof cs_code<=page && sizeof cs_ro<=page,"ARM CoreSurface mapping bounds");
 _Static_assert(sizeof color_code<=page,"ARM CoreGraphics color mapping bounds");
 _Static_assert(sizeof log_code<=page && sizeof log_ro<=page,"ARM log mapping bounds");
 _Static_assert(sizeof gcc_code<=page && sizeof crt_code<=page && sizeof crt_ro<=page,"ARM runtime mappings");
+_Static_assert(ARM_ARMFP_CODE+sizeof armfp_code<=ARM_CATEGORY_RO && ARM_CATEGORY_RO+page<=ARM_FOUNDATION_STATE,"ARM runtime bounds");
 static const uint32_t layer_vas[]={VA_lk_layer};
 static const uint32_t protocol_vas[]={VA_objc_object,VA_objc_protocol_class};
 /* SpaceBundleString is a private concrete return type, not an importable class. */
@@ -376,6 +382,8 @@ static const struct arm_export exports[] = {
     CLASS_DEP(layerkit,LKLayer,lk_layer),
 #define GCC(name) {libgcc,"___" #name,VA_gcc_##name,rd|ex,0,NULL}
     GCC(divsi3), GCC(modsi3), GCC(udivsi3), GCC(umodsi3),
+    {armfp,"___floatunsidf",VA_armfp_floatunsidf,rd|ex,0,NULL},
+    {armfp,"___floatunsisf",VA_armfp_floatunsisf,rd|ex,0,NULL},
 #define BUFFER(name,fn) {coresurface,"_CoreSurfaceBuffer" #name,VA_cs_##fn,rd|ex,0,NULL}
 #define KEY(name) {coresurface,"_kCoreSurfaceBuffer" #name,VA_key_##name,rd,4,NULL}
     BUFFER(Create,create), BUFFER(GetWidth,width), BUFFER(GetHeight,height), BUFFER(GetBytesPerRow,row),
@@ -930,10 +938,11 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
            plan.entry, plan.segments, plan.libraries, plan.imports, plan.indirect, plan.relocations);
     puts(line);
     enum provider libs[32];
-    unsigned missing_library = 0,cs=0,cf=0,sys=0,gcc=0;
+    unsigned missing_library = 0,cs=0,cf=0,sys=0,gcc=0,fp=0;
     for (unsigned i=0; i<plan.libraries; ++i) {
         libs[i] = provider(&plan,i);
         gcc |= libs[i]==libgcc;
+        fp |= libs[i]==armfp;
         cs |= libs[i]==coresurface; cf |= libs[i]==corefoundation; sys |= libs[i]==libsystem;
         if (!libs[i] && !missing_library) missing_library=i+1;
     }
@@ -1004,6 +1013,10 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     if (gcc) {
         ++region_limit; ++region_ceiling;
         if (!map(ARM_LIBGCC_CODE,sizeof gcc_code,rd|ex,gcc_code,&used)) return 2;
+    }
+    if (fp) {
+        ++region_limit; ++region_ceiling;
+        if (!map(ARM_ARMFP_CODE,sizeof armfp_code,rd|ex,armfp_code,&used)) return 2;
     }
     if (objc) {
         for (unsigned i=0;i<links.count;++i) write32(NULL,links.patch[i].slot,links.patch[i].value);
@@ -1092,11 +1105,21 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
             uikit_mapped=1;
         }
     }
+    if (links.categories) {
+        ++region_limit; ++region_ceiling;
+        if (!map(ARM_CATEGORY_RO,links.list_bytes,rd,links.lists,&used)) return 2;
+        /* Redirect only the selected provider's private class copy. Neither
+         * the class nor its merged list is ever guest-writable. */
+        for (unsigned i=0;i<links.categories;++i) {
+            uint32_t list=ARM_CATEGORY_RO+links.category[i].offset;
+            memcpy(span(links.category[i].cls+28,4,rd),&list,4);
+        }
+    }
     for (unsigned i=0; i<export_count; ++i) {
         const struct arm_export *e = &exports[i];
         if (!needed[i]) continue;
         if (i == normal_exit || i == register_exit || i==app_main || i==app_cell || e->required_class || i==literal_class) continue;
-        if (e->lib==libgcc || e->lib==coresurface || contains(e->va,4,ARM_CORESURFACE_CODE,sizeof cs_code)) continue;
+        if (e->lib==libgcc || e->lib==armfp || e->lib==coresurface || contains(e->va,4,ARM_CORESURFACE_CODE,sizeof cs_code)) continue;
         if (contains(e->va,4,ARM_COLOR_CODE,sizeof color_code)) continue;
         if (contains(e->va,4,ARM_PROTOCOL_CODE,sizeof protocol_code)) continue;
         if (contains(e->va,4,current_context,sizeof draw_code)) { draw=1; continue; }

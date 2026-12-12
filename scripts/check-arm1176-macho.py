@@ -230,10 +230,42 @@ def ordinary_launches(root, out, args, cases, common, boot):
         for i,(name,entry) in enumerate(((b'autoCorrectionPreference',0x1e50),(b'autoCapitalizationPreference',0x1e2c))):
             sel,encoding,imp=struct.unpack_from('<3I',terminal,0x44c8+12*i)
             assert (literal(sel),literal(encoding),imp)==(name,b'c8@0:4',entry)
-        check('ordinary-mobileterminal',args.mobileterminal,[('darwinrun Terminal',
-              'ARMv6 entry 1b70 segments 6 dylibs 9 imports 43 indirect 51 relocations 24\n'
-              'ARM resolved 73/73 references; required library unavailable: libarmfp.dylib; no entry\n'
-              'darwin: process exit 2')],resources=('Default.png','vanish.png'))
+        header='ARMv6 entry 1b70 segments 6 dylibs 9 imports 43 indirect 51 relocations 24\n'
+        assert literal(0x3ad4)==b'setTextColor:'
+        check('ordinary-mobileterminal',args.mobileterminal,[
+            ('darwinrun Terminal',header+'ARM display metadata denied\ndarwin: process exit 1'),
+            ('darwinrun --display-info --focused-work-surface Terminal',
+             header+'<UIImage: 0x1c03c0>\nARM exception\ndarwin: process exit 1')],
+            resources=('Default.png','vanish.png'))
+        # Keep the no-direct-import dependency check separate from the original.
+        path=terminal.index(b'libarmfp.dylib\0')
+        assert struct.unpack_from('<6I',terminal,path-24)==(12,40,24,1185779324,0,0)
+        graph='ARM unsupported ObjC1 class graph; no entry'
+        for label,offset,value,error in [
+            ('armfp-required',path-12,0,'ARM resolved 73/73 references; required library unavailable: libarmfp.dylib; no entry'),
+            ('wrong-lazy-slot',0x2ed8,0x405c,'ARM unsupported image profile; no entry'),
+            ('class-padding',0x43b0,1,graph), ('category-size',0x44f4,20,graph),
+            ('category-duplicate',0x4504,0x3844,graph), ('category-imp',0x44d0,0x6000,graph),
+            ('category-class-method',0x450c,0x64c0,graph)]:
+            changed=bytearray(terminal)
+            struct.pack_into('<I',changed,offset,value)
+            exe=out/(label+'.macho'); exe.write_bytes(changed)
+            check(label,exe,[('darwinrun control',header+error+'\ndarwin: process exit 2')])
+        # Only the observer copy changes entry code and redirects a class ref.
+        subprocess.run(['clang-19','-target','armv6-none-eabi','-marm','-ffixed-r9','-Os','-ffreestanding',
+                        '-c',root/'fixtures/arm1176-runner/category-client.c','-o','category.o'],cwd=out,check=True)
+        subprocess.run(['ld.lld-19','-m','armelf','-Ttext=0x1b70','--section-start=.rodata=0x1c70',
+                        '--oformat=binary','category.o','-o','category.code'],cwd=out,check=True)
+        code=(out/'category.code').read_bytes()
+        assert len(code)<=0x1e2c-0x1b70
+        observer=bytearray(terminal)
+        observer[0xb70:0xb70+len(code)]=code
+        struct.pack_into('<I',observer,0x4000,0x3824)
+        exe=out/'categories.macho'; exe.write_bytes(observer)
+        check('categories',exe,[('darwinrun categories',header+'ARM interpreted _exit\ndarwin: process exit 151')])
+        struct.pack_into('<I',observer,0xe50,0xe7f000f0)  # UDF at the second override
+        exe=out/'category-trap.macho'; exe.write_bytes(observer)
+        check('category-trap',exe,[('darwinrun categories',header+'ARM exception\ndarwin: process exit 1')])
 
 
 def main():

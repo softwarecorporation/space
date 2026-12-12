@@ -14,16 +14,19 @@ a=p.parse_args(); out=a.build_dir.resolve(); out.mkdir(parents=True,exist_ok=Tru
 here=Path(__file__).resolve().parent; scripts=here.parents[1]/'scripts'
 owner='/usr/local/arm-apple-darwin/lib/libgcc_s.1.dylib'
 def run(*cmd): subprocess.run(cmd,cwd=out,check=True)
-run('clang-19','-target','armv6-apple-ios2.0','-marm','-ffixed-r9','-Os','-ffreestanding','-fno-pic',
-    '-fno-stack-protector','-fno-jump-tables','-isysroot',a.iphone_sdk.resolve(),'-emit-llvm','-c',here/'libgcc-sdk.c','-o','observer.bc')
-run('llc-19','-mtriple=armv6-apple-ios2.0-elf','-filetype=obj','observer.bc','-o','observer.o')
-run('ld.lld-19','-m','armelf','-Ttext=0x1900','--section-start=.rodata=0x2800','-e','observer','observer.o','-o','observer.elf')
-run('llvm-objcopy-19','--dump-section','.text=observer.text','--dump-section','.rodata=observer.ro','observer.elf')
-run('clang-19','-target','armv6-none-eabi','-c',here/'libgcc-client.S','-o','client.o')
-exe=out/'runtime'; run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','client.o','-o',exe)
-blob=exe.read_bytes(); boot=runpy.run_path(str(scripts/'check-arm1176-sudoku.py'))['boot']
-header='ARMv6 entry 1800 segments 4 dylibs 2 imports 5 indirect 5 relocations 0\n'
-def check(label,data,cases):
+def build(source,*flags):
+    run('clang-19','-target','armv6-apple-ios2.0','-marm','-ffixed-r9','-Os','-ffreestanding','-fno-pic',
+        '-fno-stack-protector','-fno-jump-tables','-isysroot',a.iphone_sdk.resolve(),'-emit-llvm','-c',here/source,'-o','observer.bc')
+    run('llc-19','-mtriple=armv6-apple-ios2.0-elf','-filetype=obj','observer.bc','-o','observer.o')
+    run('ld.lld-19','-m','armelf','-Ttext=0x1900','--section-start=.rodata=0x2800','-e','observer','observer.o','-o','observer.elf')
+    run('llvm-objcopy-19','--dump-section','.text=observer.text','--dump-section','.rodata=observer.ro','observer.elf')
+    run('clang-19','-target','armv6-none-eabi',*flags,'-c',here/'libgcc-client.S','-o','client.o')
+    run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','client.o','-o',exe)
+    return exe.read_bytes()
+exe=out/'runtime'; boot=runpy.run_path(str(scripts/'check-arm1176-sudoku.py'))['boot']
+blob=build('libgcc-sdk.c')
+def check(label,data,cases,imports=5):
+    header=f'ARMv6 entry 1800 segments 4 dylibs 2 imports {imports} indirect {imports} relocations 0\n'
     exe.write_bytes(data); img=out/(label+'.bin')
     run(sys.executable,scripts/'pack-sci-image.py',a.kernel.resolve(),img,f'20:{exe}',f'21:{a.libsystem.resolve()}',f'45:{a.translator.resolve()}')
     boot(img,[('darwinrun runtime'+arg,header+rc) for arg,rc in cases],out/(label+'.log'))
@@ -56,4 +59,15 @@ for label,off,value,remaining,sym,ident in [
     rc=done if remaining is None else (f'ARM resolved {remaining}/5 references; first unsupported 3004 {sym} from {ident}\n'
         'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')
     check(label,data,[('',rc)])
+fp=build('armfp-sdk.c','-DARMFP')
+check('armfp',fp,[('','ARM interpreted _exit\ndarwin: process exit 150'),(' w',deny)],3)
+ident='libarmfp.dylib'; path=fp.index(ident.encode()); sym=fp.index(b'___floatunsidf')
+for label,off,remaining,name,library in [
+    ('stamp',path-12,1,'___floatunsidf',ident),('current',path-8,1,'___floatunsidf',ident),
+    ('compatibility',path-4,1,'___floatunsidf',ident),('path',path,1,'___floatunsidf','mibarmfp.dylib'),
+    ('owner',0x3000+12+7,2,'___floatunsidf',lib),('helper',sym+3,2,'___gloatunsidf',ident)]:
+    data=bytearray(fp); data[off]^=3 if label=='owner' else 1
+    rc=(f'ARM resolved {remaining}/3 references; first unsupported 3004 {name} from {library}\n'
+        'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')
+    check('armfp-'+label,data,[('',rc)],3)
 exe.write_bytes(blob)
