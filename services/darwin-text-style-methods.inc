@@ -31,6 +31,9 @@ style_export search_cell
 style_export search
 style_export menu_item_cell
 style_export popup_cell
+style_export object_controller
+style_export tree_controller
+style_export tree_node
 style_exports_end:
 
 %macro style_names 2

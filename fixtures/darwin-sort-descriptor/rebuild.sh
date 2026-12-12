@@ -13,6 +13,10 @@ llvm-objdump-19 --macho --bind "$out/sort-descriptor.macho" | awk '
         if ($(NF-1)!="Foundation") bad=1
         seen[$NF]=1
     }
+    $NF ~ /^_OBJC_CLASS_\$_NSTree(Controller|Node)$/ {
+        if ($(NF-1)!="AppKit") bad=1
+        seen[$NF]=1
+    }
     $NF == "__NSConcreteStackBlock" {stack=1}
-    END {exit bad || length(seen)!=2 || !stack}'
+    END {exit bad || length(seen)!=4 || !stack}'
 cmp "$out/sort-descriptor.macho" "$here/sort-descriptor.macho"

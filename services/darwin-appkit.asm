@@ -788,6 +788,7 @@ font_glyph_count equ ($-font_metrics)/2-1
 %include "darwin-regex-methods.inc"
 %include "darwin-scanner-methods.inc"
 %include "darwin-sort-methods.inc"
+%include "darwin-tree-methods.inc"
 
 section .rodata
 style_names host, 'NSHost'

@@ -1887,10 +1887,13 @@ grep -E '^(NSScanner|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s\n
 echo 'PASS: Foundation integer scans clamp overflow and preserve the cursor on failure'
 
 run_linked sort-descriptor "$SPACE_DIR/fixtures/darwin-sort-descriptor/sort-descriptor.macho" \
-  'darwinrun sort-descriptor\ndarwinrun sort-descriptor\n' \
+  'darwinrun sort-descriptor\ndarwinrun sort-descriptor tree\ndarwinrun sort-descriptor tree invalid\ndarwinrun sort-descriptor tree\ndarwinrun sort-descriptor\n' \
   "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
-grep -E '^(NSSortDescriptor|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+grep -E '^(NSSortDescriptor|NSTreeController|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'NSSortDescriptor keys, selectors and comparators: PASS' 'darwin: process exit 0' \
+  'NSTreeController: sorted levels, original models and detached leaf: PASS' 'darwin: process exit 0' \
+  'NSTreeController: invalid children' 'darwin: process exit 127' \
+  'NSTreeController: sorted levels, original models and detached leaf: PASS' 'darwin: process exit 0' \
   'NSSortDescriptor keys, selectors and comparators: PASS' 'darwin: process exit 0')
 echo 'PASS: Foundation sort descriptors preserve captured comparators and dispatch selectors'
 

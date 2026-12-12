@@ -218,8 +218,10 @@ The SDK reader projects the tree controller's `children` key and the
 gets both `self.sortDescriptors` (849) and `content` (853) from controller
 288 and that outline 186 gets `arrangedObjects` (889) from that tree.
 It matches the three outlets by endpoint and name, independent of UID order.
-The connected guest still refuses the controller before initialization.
-AppKit cannot yet evaluate those bindings or present the outline.
+An execution trace of the unmodified Sloth guest reaches `preflight_main`
+and stops at object index 114 (tree 586). Programmatic tree arrangement
+works, but AppKit cannot yet connect the archived model getters or present
+the outline. It refuses that graph before running guest initializers.
 
 Sloth's 15 menu control connectors without `NSDestination` request responder
 dispatch. The reader preserves a nil target for these menu actions. Explicit
@@ -347,6 +349,17 @@ also reverses a captured comparator and uses it after releasing the original
 descriptor and draining its autorelease pool. Keys can be nil, `self` or a
 direct dictionary key. General key paths and localized string ordering remain
 unsupported. A descriptor alone does not sort a table view.
+
+The same SDK guest builds an `NSTreeController` with a direct dictionary
+key for children. `arrangedObjects` returns a root whose `NSTreeNode`
+children retain the original models. Each sibling list sorts independently
+using the guest's descriptors, leaving the source arrays unchanged. Replacing
+content, the children key or descriptors refreshes an existing arrangement.
+For in-place changes the caller must send `rearrangeObjects`. The guest
+checks that clearing the sort restores input order and a retained leaf keeps
+its model but loses its parent after teardown. The provider accepts up to
+32 siblings per array and eight levels below the root, subject to the guest
+arena. Invalid child collections stop the guest; the next launch starts fresh.
 
 Sloth uses `firstMatchInString:options:range:` at `0x1000056b5` as a Boolean
 test. The [guest client](../fixtures/darwin-regex/client.m) also checks the
