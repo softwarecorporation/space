@@ -6,6 +6,9 @@ extern void color(id,const float *),fill(id,rect),release_draw(id,const char *,r
 #ifdef GRID
 extern void width(id,float),begin(id),move(id,float,float),line(id,float,float),closepath(id),draw(id,unsigned);
 extern void stroke(id),fillpath(id),eofill(id);
+#else
+extern id rgb(void),create(id,const float *);
+extern void setobject(id,id),dropcolor(id),dropspace(id);
 #endif
 
 int observer(id cls,unsigned mode,id hardware,rect (*get)(id,const char *)) {
@@ -65,7 +68,11 @@ int observer(id cls,unsigned mode,id hardware,rect (*get)(id,const char *)) {
     } else release_draw(receiver,"drawRect:",(rect){0,0,90,138});
 #else
     release_draw(receiver,"drawRect:",(rect){20,12,96,44});
-    color(context,(float[]){1,0.25,0,0.5});
+    id space=rgb(), paint=create(space,(float[]){1,0.25,0,0.5});
+    if (!paint) return 6;
+    dropspace(space);
+    setobject(context,mode=='U' ? 0 : paint);
+    dropcolor(paint);
     fill(context,(rect){40,20,32,16});
     color(context,(float[]){0,0.5,1,1});
     fill(context,(rect){-6,-4,18,14});

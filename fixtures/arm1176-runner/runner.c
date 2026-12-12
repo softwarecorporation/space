@@ -319,6 +319,7 @@ static const unsigned char fork_code[]={
     X(coregraphics,CGContextStrokePath) X(coregraphics,CGContextFillPath) X(coregraphics,CGContextEOFillPath)
 #define DRAW_INDEX(lib,name) name,
 enum draw_op { DRAW_CALLS(DRAW_INDEX) };
+_Static_assert(ARM_SET_FILL_COLOR==current_context+8*CGContextSetFillColor,"ARM color provider draw veneer");
 #define DRAW_VENEER(lib,name) 0xef000080,0xe12fff1e,
 static const uint32_t draw_code[]={DRAW_CALLS(DRAW_VENEER)}; /* svc; bx lr */
 #define DRAW_EXPORT(lib,name) {lib,"_" #name,current_context+8*name,rd|ex,0,NULL},
@@ -411,6 +412,7 @@ static const struct arm_export exports[] = {
     COLOR(Create), COLOR(GetComponents), COLOR(GetNumberOfComponents), COLOR(GetAlpha), COLOR(GetColorSpace),
     COLOR(Retain), COLOR(Release),
 #undef COLOR
+    {coregraphics,"_CGContextSetFillColorWithColor",VA_CGContextSetFillColorWithColor,rd|ex,0,NULL},
     DRAW_CALLS(DRAW_EXPORT)
     {libsystem, "_host_page_size", 0x184000, rd|ex, sizeof host_page, host_page},
     {libsystem, "_vm_page_size", 0x185000, rd|wr, 4, &page_geometry[0]},
@@ -1122,6 +1124,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         if (!needed[i]) continue;
         if (i == normal_exit || i == register_exit || i==app_main || i==app_cell || e->required_class || i==literal_class) continue;
         if (e->lib==libgcc || e->lib==armfp || e->lib==coresurface || contains(e->va,4,ARM_CORESURFACE_CODE,sizeof cs_code)) continue;
+        if (e->va==VA_CGContextSetFillColorWithColor) draw=1;
         if (contains(e->va,4,ARM_COLOR_CODE,sizeof color_code)) continue;
         if (contains(e->va,4,ARM_PROTOCOL_CODE,sizeof protocol_code)) continue;
         if (contains(e->va,4,current_context,sizeof draw_code)) { draw=1; continue; }

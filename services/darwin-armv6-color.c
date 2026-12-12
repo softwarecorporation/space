@@ -51,3 +51,8 @@ unsigned CGColorGetNumberOfComponents(const struct rgb_color *color) { return co
 const float *CGColorGetComponents(const struct rgb_color *color) { return color ? color->rgba : 0; }
 float CGColorGetAlpha(const struct rgb_color *color) { return color ? color->rgba[3] : 0; }
 struct rgb_space *CGColorGetColorSpace(const struct rgb_color *color) { return color ? color->space : 0; }
+
+extern void CGContextSetFillColor(void *, const float *);
+void CGContextSetFillColorWithColor(void *context, const struct rgb_color *color) {
+    CGContextSetFillColor(context,CGColorGetComponents(color));
+}

@@ -273,8 +273,12 @@ There is one window-local, top-left coordinate system, not a view hierarchy or
 a stack of contexts. The adapter recognizes the existing output half-step scales
 (50–200%) by matching both logical and outward-rounded backing extents.
 
-`CGContextSetFillColor` reads four binary32 DeviceRGB components (R,G,B,A)
-through the bounded ARM bus. `CGContextFillRect` takes context in r0, x/y/width
+`CGContextSetFillColorWithColor` takes the components of a guest DeviceRGB
+object and calls `CGContextSetFillColor` through the same ARM veneer used for
+raw components. The context copies four binary32 values (R,G,B,A) through the
+bounded ARM bus. The fill client releases the color before drawing a translucent
+orange rectangle and checks that a null color cannot draw.
+`CGContextFillRect` takes context in r0, x/y/width
 in r1/r2/r3, and height at the **user** stack pointer. It clips to logical and
 physical bounds and blends by alpha and pixel coverage into XRGB backing. This
 changes owned pixels only: presentation still requires the existing SPDP commit.

@@ -18,7 +18,7 @@
 #endif
 .set sels,4
 #else
-.set imports,6
+.set imports,11
 .set sels,1
 #endif
 #ifndef CELL_TEXT
@@ -201,6 +201,13 @@ veneer 0x4e94,0x6038
 veneer 0x4ea4,0x6044
 #endif
 veneer 0x4ec4,0x600c
+#ifndef GRID
+veneer 0x4f00,0x6018
+veneer 0x4f10,0x601c
+veneer 0x4f20,0x6020
+veneer 0x4f30,0x6024
+veneer 0x4f40,0x6028
+#endif
 #ifdef GSTATE
 veneer 0x4f00,0x603c  // fixture getter, not a release call site
 #endif
@@ -256,6 +263,13 @@ sym raw,2
 sym current,3
 sym color,5
 sym fill,5
+#ifndef GRID
+sym rgb,5
+sym create,5
+sym setobject,5
+sym dropcolor,5
+sym dropspace,5
+#endif
 #ifdef GRID
 sym addline,5
 sym beginpath,5
@@ -280,6 +294,9 @@ sym selectfont,5
 sym showtext,5
 #endif
 indirect: .long 0,1,2,3,4,5
+#ifndef GRID
+.long 6,7,8,9,10
+#endif
 #ifdef GRID
 .long 6,7,8,9,10,11
 #ifndef GSTATE
@@ -299,6 +316,13 @@ raw: .asciz "__exit"
 current: .asciz "_UICurrentContext"
 color: .asciz "_CGContextSetFillColor"
 fill: .asciz "_CGContextFillRect"
+#ifndef GRID
+rgb: .asciz "_CGColorSpaceCreateDeviceRGB"
+create: .asciz "_CGColorCreate"
+setobject: .asciz "_CGContextSetFillColorWithColor"
+dropcolor: .asciz "_CGColorRelease"
+dropspace: .asciz "_CGColorSpaceRelease"
+#endif
 #ifdef GRID
 addline: .asciz "_CGContextAddLineToPoint"
 beginpath: .asciz "_CGContextBeginPath"

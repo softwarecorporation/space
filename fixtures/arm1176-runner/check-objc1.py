@@ -577,12 +577,16 @@ boot(out/'work-window.bin',[
     ('darwinrun --display-info --focused-work-surface window F',wresult+'110')],out/'work-window.log')
 
 observer('fill-client.c',0x3800,'-mfpu=vfp','-mfloat-abi=softfp',
-         link=('--defsym=current=0x5ec4','--defsym=color=0x5e74','--defsym=fill=0x5e24','--defsym=release_draw=0x2ec4'))
+         link=tuple('--defsym='+s for s in ('current=0x5ec4','color=0x5e74','fill=0x5e24','release_draw=0x2ec4',
+             'rgb=0x5f00','create=0x5f10','setobject=0x5f20','dropcolor=0x5f30','dropspace=0x5f40')))
 run('clang-19','-target','armv6-none-eabi','-c',here/'fill-client.S','-o','fill.o')
 run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','fill.o','-o','fill.macho')
 assert (out/'fill.macho').read_bytes()[0x1ec4:0x1fc4]==release[0x1ec4:0x1fc4]
 run(*pack,'fill.bin',f'20:{out/"fill.macho"}',lib,f'45:{a.translator.resolve()}')
-fh='ARMv6 entry 2400 segments 5 dylibs 5 imports 6 indirect 6 relocations 0\n'
+def draw_header(imports):
+    return f'ARMv6 entry 2400 segments 5 dylibs 5 imports {imports} indirect {imports} relocations 0\n'
+
+fh=draw_header(11)
 fd=fh+'ARM drawing context denied\ndarwin: process exit 1'
 launch='darwinrun --display-info --work-surface fill '
 boot(out/'fill.bin',[
@@ -593,6 +597,7 @@ boot(out/'fill.bin',[
     (launch+'P',fh+'ARM interpreted _exit\ndarwin: process exit 112'),
     *[(launch+mode,fd) for mode in ('W','H','S','R')],
     (launch+'B',fh+'ARM memory denied\ndarwin: process exit 1'),
+    (launch+'U',fh+'ARM memory denied\ndarwin: process exit 1'),
     (launch+'I',fh+'ARM nonfinite drawing operand\ndarwin: process exit 1')],out/'fill.log')
 
 observer('fill-client.c',0x3800,'-DGRID','-mfpu=vfp','-mfloat-abi=softfp',link=tuple('--defsym='+s for s in
@@ -602,7 +607,7 @@ run('clang-19','-target','armv6-none-eabi','-DGRID','-c',here/'fill-client.S','-
 run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','grid.o','-o','grid.macho')
 assert (out/'grid.macho').read_bytes()[0x1ec4:0x21bc]==release[0x1ec4:0x21bc]
 run(*pack,'grid.bin',f'20:{out/"grid.macho"}',lib,f'45:{a.translator.resolve()}')
-gh=fh.replace('6 indirect 6','15 indirect 15')
+gh=draw_header(15)
 launch='darwinrun --display-info --work-surface grid '
 boot(out/'grid.bin',[
     ('darwinrun --surface grid L',gh+'ARM drawing context denied\ndarwin: process exit 1'),
@@ -622,7 +627,7 @@ state_image=(out/'state.macho').read_bytes()
 for off,size in [(0x24c0,8),(0x2518,44),(0x2574,8)]:
     assert state_image[off:off+size]==release[off:off+size]
 run(*pack,'state.bin',f'20:{out/"state.macho"}',lib,f'45:{a.translator.resolve()}')
-sh=fh.replace('6 indirect 6','16 indirect 16')
+sh=draw_header(16)
 launch='darwinrun --display-info --work-surface state '
 success=sh+'ARM interpreted _exit\ndarwin: process exit '
 boot(out/'state.bin',[(launch+'P',success+'113'),(launch+'E',success+'114'),
@@ -640,7 +645,7 @@ text_image=(out/'text.macho').read_bytes()
 for lo,hi in [(0x1ec4,0x21bc),(0x237c,0x26a0),(0x28ec,0x2954),(0x2a0c,0x2aec),(0x4780,0x4786),(0x4fa4,0x4ff4)]:
     assert text_image[lo:hi]==release[lo:hi]
 run(*pack,'text.bin',f'20:{out/"text.macho"}',lib,f'45:{a.translator.resolve()}')
-th=fh.replace('6 indirect 6','18 indirect 18')
+th=draw_header(18)
 launch='darwinrun --display-info --work-surface text '
 ok=th+'ARM interpreted _exit\ndarwin: process exit 112'
 boot(out/'text.bin',[(launch+'P',ok),(launch+'V',ok),(launch+'T',ok),
