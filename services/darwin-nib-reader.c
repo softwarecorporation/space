@@ -425,7 +425,7 @@ int darwin_nib_window(const unsigned char *bytes, unsigned size, const char *out
 #include "darwin-nib-plan.h"
 
 enum { plan_rows=1536, pk_data=nib_image_cell+1, pk_array, pk_mut_array, pk_set,
-       pk_outlet, pk_action, pk_local, pk_resource, pk_font, pk_button_source, pk_color,
+       pk_outlet, pk_action, pk_local, pk_resource, pk_font, pk_button_source, pk_icc, pk_gray, pk_color,
        pk_string, pk_integer, pk_descriptor, pk_nil, pk_return };
 
 /* Each line is a complete archived chain (NSObject terminator implicit).
@@ -436,7 +436,8 @@ static const char plan_chains[] =
     "NSImageView NSControl NSView NSResponder\nNSTextFieldCell NSActionCell NSCell\n"
     "NSButtonCell NSActionCell NSCell\nNSImageCell NSCell\nNSIBObjectData\nNSArray\n"
     "NSMutableArray NSArray\nNSMutableSet NSSet\nNSNibOutletConnector NSNibConnector\n"
-    "NSNibControlConnector NSNibConnector\nNSLocalizableString NSString\nNSCustomResource\nNSFont\nNSButtonImageSource\nNSColor\n";
+    "NSNibControlConnector NSNibConnector\nNSLocalizableString NSString\nNSCustomResource\nNSFont\nNSButtonImageSource\n"
+    "NSMutableData NSData\nNSColorSpace\nNSColor\n";
 
 /* One dictionary schema per chain. ? = optional field. i/r/b/d/s are raw
  * plist scalars; L is a raw UID list. Remaining codes constrain keyed UIDs. */
@@ -460,7 +461,8 @@ static const char plan_fields[] =
     "LNS.objects\nLNS.objects\nLNS.objects\n"
     "oNSSource oNSDestination SNSLabel\noNSSource oNSDestination SNSLabel\n"
     "sNS.string SNSDev SNSKey\nSNSClassName SNSResourceName\nSNSName rNSSize iNSfFlags\n"
-    "SNSImageName\niNSColorSpace ?SNSCatalogName ?SNSColorName ?CNSColor ?dNSWhite\n";
+    "SNSImageName\npNS.data\n9NSID zNSModel INSICC\n"
+    "iNSColorSpace ?SNSCatalogName ?SNSColorName ?CNSColor ?dNSWhite ?dNSComponents ?GNSCustomColorSpace\n";
 #undef PLAN_CONTROL
 
 struct plan_reader {
@@ -553,7 +555,13 @@ static int plan_value(struct plan_reader *p,unsigned ref,char type)
     case 'i': return nib_span(r,ref,1,&s);
     case 'r': return nib_span(r,ref,2,&s) && (s.n==4 || s.n==8);
     case 'b': return marker==8 || marker==9;
-    case 'd': return nib_span(r,ref,4,&s) && s.n<=64;
+    case 'd': return nib_span(r,ref,4,&s) && s.n && s.n<=64;
+    case '9': case 'z': return nib_span(r,ref,1,&s) && nib_be(s.p,s.n)==(type=='9' ? 9u : 0u);
+    case 'p':
+        /* Opaque gray display metadata. No ICC tag is dereferenced or executed. */
+        return nib_span(r,ref,4,&s) && s.n>=132 && s.n<=65536 && nib_be(s.p,4)==s.n &&
+            nib_equal((struct nib_span){s.p+12,12},"mntrGRAYXYZ ") &&
+            nib_equal((struct nib_span){s.p+36,4},"acsp") && nib_be(s.p+128,4)<=(s.n-132)/12;
     case 's': return plan_text(r,ref,&text);
     case 'L':
         if (!nib_span(r,ref,10,&s) || s.n>plan_rows) return 0;
@@ -576,6 +584,8 @@ static int plan_value(struct plan_reader *p,unsigned ref,char type)
     case 'A': return k==pk_font || k==pk_button_source;
     case 'R': return k==pk_resource;
     case 'C': return k==pk_color;
+    case 'G': return k==pk_gray;
+    case 'I': return k==pk_icc;
     }
     return 0;
 }
@@ -869,7 +879,9 @@ static int plan_metadata(struct plan_reader *p,unsigned data)
             int space;
             if (!plan_int(r,nib_field(r,obj,"NSColorSpace"),&space)) return 0;
             if (space==3) {
-                if (!nib_fields(r,obj,3) || nib_field(r,obj,"NSWhite")==NIB_BAD) return 0;
+                if (nib_field(r,obj,"NSWhite")==NIB_BAD) return 0;
+                if (!nib_fields(r,obj,3) && (!nib_fields(r,obj,5) || nib_field(r,obj,"NSComponents")==NIB_BAD ||
+                    nib_field(r,obj,"NSCustomColorSpace")==NIB_BAD)) return 0;
             } else {
                 int fallback; unsigned c=instance_ref(r,obj,"NSColor");
                 if (space!=6 || !nib_fields(r,obj,5) || !plan_int(r,nib_field(r,c,"NSColorSpace"),&fallback) || fallback!=3 ||

@@ -63,6 +63,16 @@ Both key and alternate title must be empty. Only these controls may omit
 `nib_plan_switch` and, if on, `nib_plan_checked`. Spectacle push buttons
 retain their font alternate and separate flag profile.
 
+A gray `NSColor` (space 3) retains `NSWhite` and may carry **both**
+`NSComponents` (1–64 bytes of data) and `NSCustomColorSpace`. The latter
+references `NSColorSpace → NSObject` with `NSID` 9, `NSModel` 0 and `NSICC`
+pointing to `NSMutableData → NSData → NSObject`. Its `NS.data` must contain
+132–65,536 bytes. The big-endian length at offset 0 must equal the data size,
+bytes 12–23 must be `mntrGRAYXYZ ` (including the space), and bytes 36–39
+must be `acsp`. The big-endian count at offset 128 must leave room for that
+many 12-byte tag entries after byte 131. This checks the envelope only, not
+tag contents or color conversion.
+
 Nonempty visible-window/accessibility lists, unfamiliar classes/fields,
 bindings, parent cycles, missing/duplicate memberships and ambiguous connectors
 are refused. Style metadata (e.g. fonts, grays, hugging priorities and drag
@@ -87,8 +97,13 @@ classes/fields, invalid endpoint classes, broken cell/view/submenu relations,
 and corrupt auxiliary records. They must all leave a sentinel plan untouched.
 `Switches.nib` adds eight Sloth-style controls to Spectacle's Return-key
 graph. Directories and Regular Files are checked. The host tests both UID
-orders; `BadSwitch.nib` changes a non-state bit in a checked cell. These
-derived graphs do not establish support for Sloth's complete main nib.
-The SDK Mach-O checks original, permuted, Return-key, switch, 1,536-row and malformed resources inside QEMU;
+orders; `BadSwitch.nib` changes a non-state bit in a checked cell.
+`Gray.nib` extends the switch graph with a custom gray fallback modeled on
+Sloth rows 69–74. The host generates a synthetic 4,456-byte, five-entry
+envelope without copying profile data. It checks both UID orders, size limits,
+exact tag-table fit and malformed variants. The plan still has 70 objects
+and 51 links. These graphs do not establish support for Sloth's complete nib.
+The SDK Mach-O checks original, permuted, Return-key, switch, custom gray,
+1,536-row and malformed resources inside QEMU;
 `$out/plan-serial.log` records the result. It uses libSystem only and does not
 run Spectacle, resolve `SUUpdater`, or prove `NSApplicationMain` startup.

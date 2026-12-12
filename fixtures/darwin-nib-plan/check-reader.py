@@ -259,6 +259,69 @@ for desc,fn in switch_bad.items():
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='unknown on state' and len(sys.argv)>3: (Path(sys.argv[3])/'BadSwitch.nib').write_bytes(blob)
 
+# Sloth rows 69–74: synthesize only the ICC envelope, never the archived payload.
+def gray_profile(size=4456, tags=5):
+    data=bytearray(size)
+    data[:4]=size.to_bytes(4,'big')
+    data[12:24]=b'mntrGRAYXYZ '
+    data[36:40]=b'acsp'
+    data[128:132]=tags.to_bytes(4,'big')
+    return bytes(data)
+
+a=plistlib.loads(switches); o=a['$objects']; space=len(o); icc=space+1
+o[167].update(NSWhite=b'1\0',NSComponents=b'1 1',NSCustomColorSpace=U(space))
+o.extend([{'$class':U(space+3),'NSID':9,'NSModel':0,'NSICC':U(icc)},
+          {'$class':U(space+2),'NS.data':gray_profile()},
+          {'$classname':'NSMutableData','$classes':['NSMutableData','NSData','NSObject']},
+          {'$classname':'NSColorSpace','$classes':['NSColorSpace','NSObject']}])
+gray=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+assert run(gray,True).n==70
+if len(sys.argv)>3: (Path(sys.argv[3])/'Gray.nib').write_bytes(gray)
+reverse_uids(a)
+run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),True)
+for size,tags,width in ((132,0,1),(144,1,3),(65536,0,64)):
+    a=plistlib.loads(gray); o=a['$objects']
+    o[icc]['NS.data']=gray_profile(size,tags); o[167]['NSComponents']=b'1'*width
+    run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),True)
+
+gray_bad = {
+    'space alone': lambda o: o[167].pop('NSComponents'),
+    'components alone': lambda o: o[171].update(NSComponents=b'1 1'),
+    'missing white': lambda o: o[167].pop('NSWhite'),
+    'empty components': lambda o: o[167].update(NSComponents=b''),
+    'long components': lambda o: o[167].update(NSComponents=b'1'*65),
+    'text components': lambda o: o[167].update(NSComponents='1 1'),
+    'catalog components': lambda o: o[164].update(NSComponents=b'1 1',NSCustomColorSpace=U(space)),
+    'data as color space': lambda o: o[171].update(NSComponents=b'1 1',NSCustomColorSpace=U(icc)),
+    'unsupported ID': lambda o: o[space].update(NSID=10),
+    'wide ID': lambda o: o[space].update(NSID=(1<<32)+9),
+    'unsupported model': lambda o: o[space].update(NSModel=1),
+    'missing model': lambda o: o[space].pop('NSModel'),
+    'wrong space chain': lambda o: o[space+3]['$classes'].insert(1,'NSColor'),
+    'wrong data chain': lambda o: o[space+2]['$classes'].remove('NSData'),
+    'immutable data': lambda o: o[space+2].update({'$classname':'NSData','$classes':['NSData','NSObject']}),
+    'extra data field': lambda o: o[icc].update(NSLength=4456),
+    'missing profile': lambda o: o[icc].pop('NS.data'),
+    'text profile': lambda o: o[icc].update({'NS.data':'x'*132}),
+}
+profiles = {
+    'short profile': (131).to_bytes(4,'big')+gray_profile(132,0)[4:-1],
+    'oversize profile': gray_profile(65537),
+    'short declared length': gray_profile()+b'\0',
+    'long declared length': gray_profile()[:-1],
+    'short tag table': gray_profile(143,1),
+    'overflowing tag count': gray_profile(144,1<<30),
+}
+for offset in (12,16,23,36):
+    data=bytearray(gray_profile()); data[offset]^=1
+    profiles[f'ICC signature byte {offset}']=bytes(data)
+for desc,data in profiles.items():
+    gray_bad[desc]=lambda o,v=data: o[icc].update({'NS.data':v})
+for desc,fn in gray_bad.items():
+    a=plistlib.loads(gray); fn(a['$objects'])
+    try: run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),False)
+    except AssertionError as e: raise AssertionError(desc) from e
+
 bad = {
     'missing parent': lambda o: o[324]['NS.objects'].pop(),
     'cycle': lambda o: o[324]['NS.objects'].__setitem__(2,U(9)),
@@ -297,4 +360,4 @@ for desc, fn in bad.items():
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='wrong cell' and len(sys.argv)>3: (Path(sys.argv[3])/'Invalid.nib').write_bytes(b)
 if len(sys.argv)>3: (Path(sys.argv[3])/'Permuted.nib').write_bytes(permuted)
-print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return and eight shared-source switches projected; {len(bad)+len(key_bad)+len(switch_bad)} malformed and 5 expanded refusals left output untouched')
+print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return and eight shared-source switches projected; custom gray metadata validated; {len(bad)+len(key_bad)+len(switch_bad)+len(gray_bad)} malformed and 5 expanded refusals left output untouched')

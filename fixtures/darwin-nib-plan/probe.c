@@ -64,6 +64,9 @@ int main(void)
         ++switches; checked+=on;
     }
     if (switches!=8 || checked!=2) return 13;
+    n=load("/Applications/Plan.app/Contents/Resources/Gray.nib");
+    if (!n || !darwin_nib_startup_plan(archive,n,&plan) || plan.object_count!=70 ||
+        plan.link_count!=51 || updater()!=old) return 16;
     n=load("/Applications/Plan.app/Contents/Resources/BadSwitch.nib");
     memset(&plan,0x5a,sizeof plan);
     if (!n || darwin_nib_startup_plan(archive,n,&plan)) return 14;
@@ -72,6 +75,6 @@ int main(void)
     memset(&plan,0x5a,sizeof plan);
     if (!n || darwin_nib_startup_plan(archive,n,&plan)) return 4;
     for (unsigned i=0;i<sizeof plan;++i) if (((unsigned char *)&plan)[i]!=0x5a) return 5;
-    puts("nib preflight: original and remapped updater identities; 8 switches, 2 checked; wrong cell and state rejected before output");
+    puts("nib preflight: original and remapped updater identities; 8 switches, 2 checked; custom gray accepted; wrong cell and state rejected before output");
     return 0;
 }

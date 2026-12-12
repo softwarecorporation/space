@@ -80,9 +80,15 @@ with Sloth's 1,299 keyed rows and reaches class and string validation.
 The reader accepts row 29's Return key equivalent only on a button cell.
 Row 39 describes `NSButtonImageSource`. Eight cells share its `NSSwitch`
 source, but only Directories and Regular Files start checked. The reader
-now recognizes that profile. The search field's color metadata still needs
-`NSMutableData` and `NSColorSpace` (rows 72 and 73). The archive
-also declares 203 owned children and 163 connectors,
+recognizes that profile and the `NSMutableData` and `NSColorSpace` records
+for the search field's gray colors. The host reader accepted all four gray
+payloads with Sloth's 4,456-byte ICC profile in a supported graph. QEMU
+checked a synthetic equivalent. The reader checks the profile header and
+tag-table bounds without applying color conversion.
+
+The cancel button's accessibility dictionary (`NSMutableDictionary`, row
+88) and `NSSearchFieldCell` and `NSSearchField` (rows 90–91) remain
+unsupported. The archive also declares 203 owned children and 163 connectors,
 including 25 bindings and 26 help connectors. The [startup profile](../fixtures/darwin-nib-plan/)
 accepts 80 objects and 80 links and cannot materialize the visible outline
 view. The guest exits 127 before delegate initialization.
