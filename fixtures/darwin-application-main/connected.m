@@ -7,6 +7,11 @@
 #include "expected.h"
 
 static id updater, received;
+#ifdef BINDING
+static BOOL switchState(NSButton *button, NSInteger state) {
+    return button.state==state && button.cell.state==state;
+}
+#endif
 #ifdef PROVIDER_LINKS
 static const char *mode;
 /* No @selector reference to the two provider methods in this Mach-O. Verify
@@ -119,6 +124,8 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     if (indicator.style!=NSProgressIndicatorBarStyle || indicator.superview!=content) exit(38);
     indicator.style=NSProgressIndicatorSpinningStyle;
     if (indicator.style!=NSProgressIndicatorSpinningStyle) exit(39);
+#elif defined(BINDING)
+    if (children.count!=13) exit(48);
 #else
     if (children.count!=5) exit(14);
 #endif
@@ -136,10 +143,28 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     id values=controller.values;
     NSString *key=@"SpaceNibEnabled";
     if (!values || [defaults objectForKey:key] || [values valueForKey:key]) exit(45);
+#ifdef BINDING
+    NSButton *button=[children objectAtIndex:10];
+    NSString *bound=@"showApplicationsOnly";
+    if (![button.title isEqualToString:@"Applications Only"] || !switchState(button,NSOnState) ||
+        [values valueForKey:bound]!=(__bridge id)kCFBooleanTrue) exit(49);
+#endif
     [values setValue:(__bridge id)kCFBooleanTrue forKey:key];
     if ([defaults objectForKey:key]!=(__bridge id)kCFBooleanTrue || ![defaults boolForKey:key]) exit(46);
     [defaults setObject:(__bridge id)kCFBooleanFalse forKey:key];
     if ([values valueForKey:key]!=(__bridge id)kCFBooleanFalse || controller.hasUnappliedChanges) exit(47);
+#ifdef BINDING
+    if (!switchState(button,NSOnState) || ![defaults boolForKey:bound]) exit(50);
+    [defaults setObject:(__bridge id)kCFBooleanFalse forKey:bound];
+    if (!switchState(button,NSOffState)) exit(51);
+    [values setValue:(__bridge id)kCFBooleanTrue forKey:bound];
+    if (!switchState(button,NSOnState) || ![defaults boolForKey:bound]) exit(52);
+    [defaults setObject:(__bridge id)kCFBooleanTrue forKey:key];
+    [button performClick:nil];
+    if (!switchState(button,NSOffState) || [defaults objectForKey:bound]!=(__bridge id)kCFBooleanFalse ||
+        [values valueForKey:bound]!=(__bridge id)kCFBooleanFalse || ![defaults boolForKey:key]) exit(53);
+    puts("connected: awake verified seeded switch, defaults and proxy updates, isolated click writeback");
+#endif
     puts("connected: awake verified shared defaults, 25 outlets and 27 actions");
 #else
     puts("connected: awake verified 24 outlets and 27 actions");
@@ -204,6 +229,9 @@ int main(int argc,const char **argv) {
 #else
     if (!class_replaceMethod([NSMenu class],@selector(submenuAction:),(IMP)(void *)capture,"v24@0:8@16") ||
         !class_replaceMethod([NSApplication class],@selector(orderFrontStandardAboutPanel:),(IMP)(void *)capture,"v24@0:8@16")) return 24;
+#endif
+#ifdef BINDING
+    [[NSUserDefaults standardUserDefaults] setObject:(__bridge id)kCFBooleanTrue forKey:@"showApplicationsOnly"];
 #endif
     return NSApplicationMain(argc,argv);
 }

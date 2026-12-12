@@ -1102,7 +1102,12 @@ struct button_cell {
     const void *action_name; unsigned long target_uid; const void *target; unsigned subscribed;
     unsigned char is_switch, checked;
 };
-struct projected_button { struct projected_control control; struct button_cell *cell; unsigned chosen; };
+struct projected_button {
+    struct projected_control control;
+    struct button_cell *cell;
+    unsigned chosen;
+    const void *defaults_key;
+};
 extern __attribute__((visibility("hidden"))) const char search_class[], search_cell_class[], empty_text[];
 extern __attribute__((visibility("hidden"))) const char popup_class[], popup_cell_class[];
 struct projected_search {
@@ -1159,9 +1164,16 @@ void button_set_type(struct projected_button *button,const char *cmd,unsigned lo
     cell_set_type(button_cell(button),cmd,type);
 }
 
-long cell_state(struct button_cell *cell)
+static const void *switch_key(const struct button_cell *cell)
+{
+    return cell && cell->owner && cell->owner->isa==button_class ? ((struct projected_button *)cell->owner)->defaults_key : NULL;
+}
+
+long cell_state(const struct button_cell *cell)
 {
     if (libsystem_context()!=0) appkit_unsupported();
+    const void *key=switch_key(cell);
+    if (key) return (unsigned char)(uintptr_t)appkit_send(standard_defaults(),"boolForKey:",key);
     return cell ? cell->checked : 0;
 }
 
@@ -1241,6 +1253,7 @@ unsigned long button_target_uid(struct projected_button *button)
 void button_dealloc(struct projected_button *button)
 {
     button_set_cell(button,NULL,NULL);
+    appkit_send(button->defaults_key,"release");
     appkit_super_dealloc(button,button_class);
 }
 
@@ -1362,7 +1375,11 @@ void projected_click(struct projected_control *button)
 {
     struct button_cell *cell=action_cell(button);
     const char *action=cell_action(cell);
-    if (cell && cell->is_switch) cell->checked^=1;
+    if (cell && cell->is_switch) {
+        const void *key=switch_key(cell);
+        if (key) appkit_send(standard_defaults(),"setBool:forKey:",!cell_state(cell),key);
+        else cell->checked^=1;
+    }
     if (!action) return;
     const void *app = appkit_send(app_class,"sharedApplication");
     const char *objc=(const char *)0x50003000;

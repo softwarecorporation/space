@@ -137,6 +137,15 @@ static void preflight_main(const unsigned char *bytes,unsigned size,struct main_
     }
 }
 
+static const void *archive_cf_string(const unsigned char *bytes,struct nib_plan_text t)
+{
+    char buf[256];
+    const void *(*create)(const void *,const char *,uint32_t)=CF(CFStringCreateWithCString);
+    const void *s=create ? create(NULL,launch_text(bytes,t,buf),0x0600) : NULL;
+    if (!s) appkit_unsupported();
+    return s;
+}
+
 static const void *menu_text(const unsigned char *bytes,struct nib_plan_text t)
 {
     extern __attribute__((visibility("hidden"))) const char empty_text[];
@@ -146,10 +155,7 @@ static const void *menu_text(const unsigned char *bytes,struct nib_plan_text t)
         const void *string=provider_lookup((const char *)0x50002000,"_OBJC_CLASS_$_NSString",sizeof "_OBJC_CLASS_$_NSString");
         return appkit_send(projected_string(string,launch_text(bytes,t,buf)),"retain");
     }
-    const void *(*create)(const void *,const char *,uint32_t)=CF(CFStringCreateWithCString);
-    const void *s=create ? create(NULL,launch_text(bytes,t,buf),0x0600) : NULL;
-    if (!s) appkit_unsupported();
-    return s;
+    return archive_cf_string(bytes,t);
 }
 
 static __attribute__((noinline)) void build_window(const void *app,const unsigned char *bytes,
@@ -196,7 +202,10 @@ static __attribute__((noinline)) void build_window(const void *app,const unsigne
         g->objects[i]=w; g->objects[nib_index(g,model.content)]=w->content;
         for (unsigned k=0;k<model.count;++k) {
             void *c=appkit_send(w->content->subviews,"objectAtIndex:",(size_t)k);
-            g->objects[nib_index(g,model.controls[k].uid)]=c;
+            unsigned view=nib_index(g,model.controls[k].uid);
+            g->objects[view]=c;
+            if (p->objects[view].kind==nib_button_view && p->objects[view].key.len)
+                ((struct projected_button *)c)->defaults_key=archive_cf_string(bytes,p->objects[view].key);
             if (model.controls[k].kind==nib_search_field) {
                 unsigned index=nib_index(g,model.controls[k].cell);
                 g->objects[index]=search_cell(c);

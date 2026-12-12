@@ -22,14 +22,16 @@ finally:
 text=data.decode(errors='replace'); actual=text[text.find('space> darwinrun'):].splitlines()
 print('\n'.join(actual))
 result=['darwin: process exit 127']
-if mode in ('connected','remapped','provider-links','popups','popup-outlet','progress','defaults') or present:
+if mode in ('connected','remapped','provider-links','popups','popup-outlet','progress','defaults','binding') or present:
     result=['connected: init','connected: window setter']
     if mode=='popup-outlet': result+=['connected: awake verified shared submenu and replacement selection']
     if mode=='popups': result+=['connected: awake verified empty popup and Write selection']
     if mode=='progress':
         result+=['connected: progress setter','connected: awake verified progress frame, order, style, 25 outlets and 27 actions']
-    elif mode=='defaults':
-        result+=['connected: defaults setter','connected: awake verified shared defaults, 25 outlets and 27 actions']
+    elif mode in ('defaults','binding'):
+        result+=['connected: defaults setter']
+        if mode=='binding': result+=['connected: awake verified seeded switch, defaults and proxy updates, isolated click writeback']
+        result+=['connected: awake verified shared defaults, 25 outlets and 27 actions']
     else: result+=['connected: awake verified 24 outlets and 27 actions']
     if mode=='popups': result+=['connected: popup sent Read and ignored separator']
     if present: result+=['connected: dispatching unbacked presentation','darwin: process exit 127']

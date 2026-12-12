@@ -5,7 +5,10 @@ from pathlib import Path
 
 raw=Path(sys.argv[1]).read_bytes()
 assert hashlib.sha256(raw).hexdigest()=='05db1252c7787601fbeed032835166ca0a97731317f760587c3509e57efb1e5e'
-mode=sys.argv[2]; a=plistlib.loads(raw); o=a['$objects']; uid=plistlib.UID
+mode=sys.argv[2]
+binding=mode in ('binding','duplicate-binding','binding-path','binding-label','binding-target','binding-push')
+if binding: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's Switches.nib
+a=plistlib.loads(raw); o=a['$objects']; uid=plistlib.UID
 d=o[a['$top']['IB.objectdata'].data]
 links=[o[u.data] for u in o[d['NSConnections'].data]['NS.objects']]
 if mode in ('connected','provider-links'):
@@ -30,7 +33,7 @@ if mode=='header':
 def add(value):
     o.append(value)
     return uid(len(o)-1)
-if mode in ('defaults','bad-defaults','duplicate-defaults'):
+if binding or mode in ('defaults','bad-defaults','duplicate-defaults'):
     # Sloth MainMenu.nib UID 839, class record 840. Only the outlet is synthetic.
     cls=add({'$classname':'NSUserDefaultsController',
              '$classes':['NSUserDefaultsController','NSController','NSObject']})
@@ -40,8 +43,24 @@ if mode in ('defaults','bad-defaults','duplicate-defaults'):
     if mode=='duplicate-defaults': controllers.append(add(o[controller.data].copy()))
     for ref in controllers:
         o[318]['NS.objects'].append(ref); o[324]['NS.objects'].append(d['NSRoot'])
-    o[7]['NS.objects'].append(outlet)
-    for ref in (*controllers,outlet):
+    connectors=[outlet]
+    if binding:
+        # Sloth MainMenu.nib UID 907. The archived switch starts off.
+        switch=o[153]['NS.objects'][10]
+        cell=o[o[switch.data]['NSCell'].data]
+        assert o[cell['NSContents'].data]=='Applications Only' and cell['NSCellFlags']==67108864
+        cls=add({'$classname':'NSNibBindingConnector',
+                 '$classes':['NSNibBindingConnector','NSNibConnector','NSObject']})
+        path='values.showApplicationsOnly' if mode!='binding-path' else 'values.showApplicationsOnly.extra'
+        label='value: '+path if mode!='binding-label' else 'value: values.showDirectories'
+        link={'$class':cls,'NSNibBindingConnectorVersion':2,'NSBinding':add('value'),
+              'NSKeyPath':add(path),'NSLabel':add(label),
+              'NSSource':uid(182) if mode=='binding-push' else switch,
+              'NSDestination':uid(9) if mode=='binding-target' else controller}
+        connectors.append(add(link))
+        if mode=='duplicate-binding': connectors.append(add(link.copy()))
+    o[7]['NS.objects'].extend(connectors)
+    for ref in (*controllers,*connectors):
         o[325]['NS.objects'].append(ref); o[326]['NS.objects'].append(add(ref.data))
     sys.stdout.buffer.write(plistlib.dumps(a,fmt=plistlib.FMT_BINARY))
     sys.exit()

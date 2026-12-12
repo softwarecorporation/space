@@ -229,7 +229,7 @@ static void paint_control(struct projected_control *c,int focus,int down,int y0,
             if (r.w<16 || r.h<16) appkit_unsupported();
             fill_box((struct area){x,y,16,16},y0,y1,focus ? focused_edge : edge);
             fill_box((struct area){x+1,y+1,14,14},y0,y1,down ? pressed_face : face);
-            if (cell->checked) {
+            if (cell_state(cell)) {
                 fill_box((struct area){x+2,y+2,12,12},y0,y1,focused_edge);
                 for (int i=0;i<9;++i)
                     fill_box((struct area){x+3+i,y+7+(i<3 ? i : 6-i),2,2},y0,y1,face);

@@ -457,10 +457,12 @@ static const char plan_chains[] =
 static const char shared_fields[] =
     "oNSCell SNSFrame bNSAllowsLogicalLayoutDirection oNSNextResponder oNSSuperview iNSvFlags 0NSNibTouchBar bNSEnabled\n"
     "iNSCellFlags iNSCellFlags2 SNSKeyEquivalent iNSPeriodicDelay iNSPeriodicInterval oNSTarget iNSButtonFlags iNSButtonFlags2 SNSAction\n"
-    "oNSSuperview oNSNextResponder iNSvFlags 0NSNibTouchBar\n";
+    "oNSSuperview oNSNextResponder iNSvFlags 0NSNibTouchBar\n"
+    "TNSContents oNSControlView FNSSupport iNSCellFlags iNSCellFlags2\n";
 #define PLAN_CONTROL "\1"
 #define SEARCH_BUTTON "\2"
 #define SCROLL_CHILD "\3"
+#define CONTROL_CELL "\4"
 #define CLIP_FIELDS SCROLL_CHILD "SNSFrame aNSSubviews oNSNextKeyView oNSDocView bNSAutomaticallyAdjustsContentInsets"
 static const char plan_fields[] =
     "SNSClassName\n"
@@ -473,12 +475,12 @@ static const char plan_fields[] =
     "aNSSubviews SNSFrameSize 0NSNextResponder 0NSNibTouchBar iNSvFlags\n"
     PLAN_CONTROL "SNSHuggingPriority iNSTextFieldAlignmentRectInsetsVersion\n"
     PLAN_CONTROL "?SNSHuggingPriority\n" PLAN_CONTROL "SNSHuggingPriority bNSEditable mNSDragTypes\n"
-    "TNSContents oNSControlView FNSSupport iNSCellFlags iNSCellFlags2 CNSBackgroundColor CNSTextColor ?bNSCharacterPickerEnabled\n"
-    "TNSContents oNSControlView FNSSupport iNSCellFlags iNSCellFlags2 SNSAlternateContents ANSAlternateImage "
+    CONTROL_CELL "CNSBackgroundColor CNSTextColor ?bNSCharacterPickerEnabled\n"
+    CONTROL_CELL "SNSAlternateContents ANSAlternateImage "
         "iNSButtonFlags iNSButtonFlags2 KNSKeyEquivalent iNSPeriodicDelay iNSPeriodicInterval\n"
     "RNSContents iNSAlign bNSAnimates iNSCellFlags iNSCellFlags2 iNSScale iNSStyle\n"
     PLAN_CONTROL "bNSViewIsLayerTreeHost iNSTextFieldAlignmentRectInsetsVersion\n"
-    "TNSContents oNSControlView FNSSupport iNSCellFlags iNSCellFlags2 CNSBackgroundColor CNSTextColor "
+    CONTROL_CELL "CNSBackgroundColor CNSTextColor "
         "iNSTextBezelStyle dNSSearchFieldFlags bNSAutomaticTextCompletionStored iNSMaximumRecents SNSPlaceholderString "
         "BNSCancelButtonCell BNSSearchButtonCell\n"
     "SNSOffsets iNSBoxType bNSTransparent SNSFrame oNSSuperview iNSvFlags iNSBorderType oNSNextResponder "
@@ -526,6 +528,7 @@ static const char plan_fields[] =
     "iNSCellFlags FNSSupport CNSBackgroundColor CNSTextColor TNSContents iNSCellFlags2\n"
     CLIP_FIELDS "\nLNS.keys LNS.objects\n";
 #undef CLIP_FIELDS
+#undef CONTROL_CELL
 #undef SCROLL_CHILD
 #undef SEARCH_BUTTON
 
@@ -607,7 +610,7 @@ static int plan_classify(struct plan_reader *p,int nested)
             if (k!=nib_custom && k!=nib_image && k!=nib_text && k!=nib_image_cell && k!=nib_text_cell &&
                 k!=pk_cell_view && k!=pk_binding && k!=pk_font && (k<pk_data || k>pk_outlet) &&
                 (k<pk_icc || k>pk_color)) return 0;
-        } else if (k==pk_cell_view || k==pk_binding) return 0;
+        } else if (k==pk_cell_view) return 0;
         if (k==pk_nib) ++nibs;
         if (k==nib_defaults && ++defaults>1) return 0;
     }
@@ -718,7 +721,7 @@ static int plan_dictionary(struct plan_reader *p,unsigned u,int nested)
 #undef PLAN_CONTROL
     if (nested && p->kind[u]==nib_image_cell) schema="iNSAlign bNSAnimates iNSCellFlags iNSCellFlags2 iNSScale iNSStyle\n";
     const char *suffix=0;
-    if (*schema>=1 && *schema<=3) {
+    if (*schema>=1 && *schema<=4) {
         suffix=schema+1;
         schema=plan_line(shared_fields,*schema);
     }
@@ -1344,6 +1347,22 @@ int darwin_nib_startup_plan(const unsigned char *bytes,unsigned size,struct darw
         unsigned u=plan_member(&p.r,links,i),c=nib_ref(&p.r,p.r.objects,u);
         struct nib_plan_text label;
         if (u>=p.r.objects.n) return 0;
+        if (p.kind[u]==pk_binding) {
+            struct nib_reader *r=&p.r;
+            unsigned src=instance_uid(r,c,"NSSource"), dst=instance_uid(r,c,"NSDestination");
+            if (src>=r->objects.n || dst>=r->objects.n || p.kind[src]!=nib_button_view || p.kind[dst]!=nib_defaults ||
+                !plan_int_is(r,c,"NSNibBindingConnectorVersion",2) || !nib_string(r,instance_ref(r,c,"NSBinding"),"value")) return 0;
+            unsigned cell=instance_uid(r,nib_ref(r,r->objects,src),"NSCell");
+            struct nib_plan_text *key=&q.objects[p.slot[src]-1].key;
+            struct nib_span path,name;
+            if (cell>=r->objects.n || !p.slot[cell] || !(q.objects[p.slot[cell]-1].flags&nib_plan_switch) || key->len ||
+                !nib_span(r,instance_ref(r,c,"NSKeyPath"),5,&path) || path.n<=7 ||
+                !nib_span(r,instance_ref(r,c,"NSLabel"),5,&name) || name.n!=path.n+7 ||
+                !plan_word((struct nib_span){name.p,14},"value: values.",14) ||
+                !plan_word(path,(const char *)name.p+7,path.n) || !plan_identifier((struct nib_span){path.p+7,path.n-7})) return 0;
+            *key=(struct nib_plan_text){(unsigned)(path.p+7-bytes),path.n-7};
+            continue;
+        }
         if (p.kind[u]==pk_help) {
             unsigned dst=instance_uid(&p.r,c,"NSDestination");
             if (dst>=p.r.objects.n || p.kind[dst]!=nib_item ||

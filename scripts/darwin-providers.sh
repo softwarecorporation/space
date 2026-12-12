@@ -30,9 +30,9 @@ build_darwin_providers() {
         defines=(-DSPACE_NIB_WINDOW_PROJECTION=1 -DSPACE_NIB_STARTUP_PLAN=1)
         body+=("$services/darwin-nib-reader.c" "$services/darwin-nib-memory.c")
         if [[ -n ${ZLIB_DIR:-} ]]; then defines+=(-DSPACE_APPKIT_CATALOG=1); fi
-        # Keep both variants within the same RX reservation.
+        # Keep the archive walkers out of line in both fixed-size RX variants.
         image="$out/appkit.elf"
-        body+=(-flto -ffunction-sections -fdata-sections -Wl,--oformat,elf64-x86-64,--gc-sections,--undefined=app_class)
+        body+=(-flto -fno-inline-functions -ffunction-sections -fdata-sections -Wl,--oformat,elf64-x86-64,--gc-sections,--undefined=app_class)
         body+=(-mtune=nehalem -fno-jump-tables -Wl,-plugin-opt=-enable-machine-outliner=always,-plugin-opt=-enable-ipra)
         python3 "$services/../scripts/pack-ttf-asset.py" tabular-advances "$services/../assets/fonts/SpaceSans.ttf" -o "$out/tabular-advances.bin" || return ;;
       corefoundation) base=0x500d0000; opt=-Oz; limit=65536

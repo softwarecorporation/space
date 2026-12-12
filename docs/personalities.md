@@ -151,7 +151,20 @@ AppKit resolves one root-owned `NSUserDefaultsController` with
 as `sharedUserDefaultsController`. The connected SDK guest checks identity
 through a typed outlet and writes through both `values` and the standard
 defaults store. A false flag or duplicate controller fails before delegate
-initialization. This does not connect Sloth's 20 `values.*` bindings. The
+initialization.
+
+Eight of Sloth's 20 defaults bindings use the same switch pattern as
+connector 907, `value: values.showApplicationsOnly`. For these version 2
+connectors, AppKit copies the key before unmapping the archive. The button,
+cell and painter read the current Boolean when asked. A click writes the
+new value before target/action dispatch, even when there is no action.
+The SDK guest starts with an unchecked archive and a true preference, changes
+it through both defaults interfaces, then calls `performClick:` and checks
+the stored result and an unrelated key. It rejects duplicate bindings,
+nested paths, inconsistent labels, wrong destinations and push buttons.
+
+This is read-through state, not automatic redraw on defaults changes.
+Menu items, popup selection and binding options remain unsupported. The
 first unrecognized descriptor is `NSDictionary` (row 865), used for the
 `NSConditionallySetsEnabled = false` binding option. Sloth exits 127 before
 initialization.
@@ -2074,8 +2087,11 @@ give the body-relative table offset and row count (1–128); each row holds
 body-relative symbol and class-object offsets. Only ObjC2 class and metaclass
 symbols with matching metadata are accepted. Libobjc feature bit 15 enables
 body class discovery; older runtimes cannot bind these additional classes.
-The primary export rows, main-only execution policy and 64 KiB limit do not
-change.
+The primary export rows and main-only execution policy do not change.
+The packager allows 17 pages for legacy AppKit images and 31 pages
+(124 KiB including the header) for `AKT4`. The latter maps its body at
+`0x50182000`. The current builder shares repeated nib field lists and keeps
+archive walkers out of line to fit the same reservation with catalog support.
 
 The [graphics-context SDK client](../fixtures/darwin-graphics-context/) paints
 clipped rectangles on the window that holds the modal loan. During painting,
