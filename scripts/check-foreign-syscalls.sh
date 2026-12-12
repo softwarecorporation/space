@@ -1824,6 +1824,15 @@ grep -E '^(NSHost:|NSHost numeric addresses:|darwin: process exit)' "$SERIAL_LOG
   'NSHost numeric addresses: PASS' 'darwin: process exit 0')
 echo 'PASS: Foundation NSHost preserves numeric addresses without reverse lookup'
 
+run_linked open-panel "$SPACE_DIR/fixtures/darwin-open-panel/open-panel.macho" \
+  'darwinrun open-panel\ndarwinrun open-panel modal\ndarwinrun open-panel\n' \
+  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
+grep -E '^(NSOpenPanel|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'NSOpenPanel configuration and ownership: PASS' 'darwin: process exit 0' \
+  'NSOpenPanel: trying runModal without a loan' 'darwin: process exit 127' \
+  'NSOpenPanel configuration and ownership: PASS' 'darwin: process exit 0')
+echo 'PASS: NSOpenPanel owns its configuration and refuses unsupported modal selection'
+
 run_linked styles "$SPACE_DIR/fixtures/darwin-text-style/client.macho" \
   'darwinrun styles paragraph\ndarwinrun styles shadow\ndarwinrun styles ownership\ndarwinrun styles recorder\ndarwinrun styles set\ndarwinrun styles recorder\ndarwinrun styles attributed\ndarwinrun styles bad-index\ndarwinrun styles attributed\n' \
   "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"

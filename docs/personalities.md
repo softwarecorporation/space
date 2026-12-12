@@ -64,8 +64,16 @@ artwork. CoreFoundation supplies `_NSURLVolumeNameKey`. AppKit also supplies
 the workspace mount, rename and unmount notification names. With AppKit
 selected, Sloth resolves Foundation's `NSAttributedString` and `NSHost`
 class references at `0x100029510` and `0x1000294a8`. CoreFoundation supplies
-`NSMutableString` at `0x100029520`. Binding now stops at AppKit's `NSOpenPanel`
-(`0x100029500`), before application entry.
+`NSMutableString` at `0x100029520`. AppKit resolves `NSOpenPanel` at
+`0x100029500`. Binding next stops at `NSPasteboard` (`0x100029588`),
+before application entry.
+
+The [panel client](../fixtures/darwin-open-panel/client.m) checks the
+`NSOpenPanel → NSSavePanel → NSPanel → NSWindow` hierarchy and independent
+selection options. A panel copies its file types and directory URL across
+an autorelease pool drain. These values grant no access to files. `runModal`
+exits 127 even with a window loan: a file chooser still needs a selection
+service. The QEMU gate checks refusal without a loan and clean relaunch.
 
 Sloth creates mutable strings at `0x100008304` and `0x100009061`. The
 [SDK client](../fixtures/darwin-mutable-string/client.m) builds a permission

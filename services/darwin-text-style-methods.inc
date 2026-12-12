@@ -2,8 +2,8 @@ section .rodata
 align 8, db 0
 style_exports:
 %macro style_export 1
-    dd %1_export-0x500f0000, %1_class-0x500f0000
-    dd %1_meta_export-0x500f0000, %1_meta-0x500f0000
+    dd %1_export-APPKIT_BODY, %1_class-APPKIT_BODY
+    dd %1_meta_export-APPKIT_BODY, %1_meta-APPKIT_BODY
 %endmacro
 style_export paragraph
 style_export mutable_paragraph
@@ -17,6 +17,9 @@ style_export box
 style_export vc
 style_export attributed
 style_export host
+style_export panel
+style_export save_panel
+style_export open_panel
 style_exports_end:
 
 %macro style_names 2

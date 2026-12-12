@@ -1,0 +1,59 @@
+#import <AppKit/NSOpenPanel.h>
+#import <Foundation/Foundation.h>
+#import <objc/runtime.h>
+#include <stdio.h>
+#include <string.h>
+
+extern const char openMeta[] asm("_OBJC_METACLASS_$_NSOpenPanel");
+
+static int defaults(NSOpenPanel *panel) {
+    return panel.canChooseFiles && !panel.canChooseDirectories && !panel.allowsMultipleSelection &&
+        !panel.allowedFileTypes && !panel.directoryURL;
+}
+
+int main(int argc, char **argv) {
+    if (argc > 2 || (argc == 2 && strcmp(argv[1], "modal"))) return 64;
+    @autoreleasepool {
+        Class cls = NSOpenPanel.class;
+        if (!cls || cls != objc_getClass("NSOpenPanel") || object_getClass(cls) != (Class)openMeta ||
+            objc_getMetaClass("NSOpenPanel") != (Class)openMeta ||
+            class_getSuperclass(cls) != NSSavePanel.class || class_getSuperclass(NSSavePanel.class) != NSPanel.class ||
+            class_getSuperclass(NSPanel.class) != NSWindow.class) return 1;
+
+        NSOpenPanel *panel = [NSOpenPanel openPanel];
+        if (object_getClass(panel) != cls || ![panel isKindOfClass:NSWindow.class]) return 2;
+        if (argc == 2) {
+            puts("NSOpenPanel: trying runModal without a loan");
+            (void)[panel runModal];
+            return 90; // Even cancellation would be a fabricated response.
+        }
+
+        NSOpenPanel *other = [NSOpenPanel openPanel];
+        if (panel == other || !defaults(panel) || !defaults(other)) return 3;
+        panel.canChooseFiles = NO;
+        panel.canChooseDirectories = YES;
+        if (panel.canChooseFiles || !panel.canChooseDirectories || panel.allowsMultipleSelection) return 4;
+        panel.allowsMultipleSelection = YES;
+        @autoreleasepool {
+            NSMutableArray *types = [NSMutableArray array];
+            [types addObject:[NSString stringWithUTF8String:"txt"]];
+            panel.allowedFileTypes = types;
+            [types addObject:@"png"];
+            if (types.count != 2) return 5;
+            panel.directoryURL = [NSURL fileURLWithPath:@"/tmp" isDirectory:YES];
+        }
+        if (panel.canChooseFiles || !panel.canChooseDirectories || !panel.allowsMultipleSelection || !defaults(other)) return 6;
+        NSArray *saved = panel.allowedFileTypes;
+        if (saved.count != 1 || ![[saved objectAtIndex:0] isEqualToString:@"txt"]) return 7;
+        if (!panel.directoryURL.isFileURL || ![panel.directoryURL.path isEqualToString:@"/tmp"]) return 8;
+
+        panel.allowedFileTypes = nil;
+        if (panel.allowedFileTypes || !panel.directoryURL) return 9;
+        panel.directoryURL = nil;
+        panel.canChooseFiles = YES;
+        panel.canChooseDirectories = NO;
+        panel.allowsMultipleSelection = NO;
+        if (!defaults(panel)) return 10;
+    }
+    return puts("NSOpenPanel configuration and ownership: PASS") < 0;
+}

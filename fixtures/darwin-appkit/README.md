@@ -34,7 +34,7 @@ returns the indicated status:
 ## Provider boundary
 
 [darwin-appkit.asm](../../services/darwin-appkit.asm) keeps its RX header
-at `0x50004000` and its RX body at `0x500f0000`. Its `SPDYLIB1` header has no startup entry. It exports the
+at `0x50004000` and its `AKT4` RX body at `0x50182000`. Its `SPDYLIB1` header has no startup entry. It exports the
 `NSApplication` class and metaclass as well as `NSResponder` and `NSView`.
 `NSApplication` inherits from `NSResponder`, which inherits from libobjc's
 `NSObject`. The instance methods `-delegate` and `-setDelegate:` and the

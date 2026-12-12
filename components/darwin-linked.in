@@ -102,10 +102,10 @@ var darwin-library-va: [Int] = [
   0x50000000, 0x50001000, 0x50002000, 0x50003000, 0x50004000, 0x50005000,
   0x50006000, 0x500d0000, 0x50008000, 0x50009000, 0x5000a000, 0x5000b000,
   0x5000c000, 0x5004c000, 0x5004d000, 0x5004e000, 0x5005e000, 0x5009e000, 0x500ae000, 0x500be000, 0x500bf000, 0x500c0000, 0x50100000, 0x50123000]
-// AppKit's separate header leaves 16 body pages before XML at 0x50100000.
+// Legacy AppKit bodies end before XML at 0x50100000.
 var darwin-library-pages: [Int] = [16,1,17,16,17,0,1,16,0,2,0,1,64,1,1,16,64,16,16,1,1,16,32,64]
 
-fn darwin-provider-body-va(idx: Int) -> Int {
+fn darwin-provider-body-va(idx: Int, page: Int) -> Int {
   // Keep the adjacent Foundation, libobjc, AppKit and private instance pages intact.
   if idx == 0 {
     if load32(darwin-provider-rows + 12) > 12288 { return DARWIN-OBJC-COUNTS-VA + 4096 }
@@ -116,7 +116,10 @@ fn darwin-provider-body-va(idx: Int) -> Int {
     if load32(darwin-provider-rows + idx * 16 + 12) > 8192 { return 0x50163000 }
     return 0x50120000
   }
-  if idx == DARWIN-APPKIT { return 0x500f0000 }
+  if idx == DARWIN-APPKIT {
+    if memcmp(page + 4060, "AKT4", 4) == 0 { return 0x50182000 }
+    return 0x500f0000
+  }
   if idx == DARWIN-CARBON { return 0x50181000 } // after the reserved libSystem RX body
   return darwin-library-va[idx] + 4096
 }
@@ -277,7 +280,7 @@ fn darwin-extra-version(lib: Int) -> Int {
 fn darwin-string-export(idx: Int, lib: Int, size: Int, name: Int, len: Int) -> Int {
   if size == 4096 || memcmp(lib + 4096, "STR1", 4) != 0 { if name == 0 { return 1 }; return 0 }
   let body = lib + 4096
-  let va = darwin-provider-body-va(idx)
+  let va = darwin-provider-body-va(idx, lib)
   let end = load32(body + 4)
   if end <= 8 || end > size - 4096 || (end & 7) != 0 { return 0 }
   let off = 8
@@ -313,7 +316,7 @@ fn darwin-appkit-classes(lib: Int, size: Int, name: Int, len: Int) -> Int {
     if n == limit || prefix == 0 { return 0 }
     // A bounded offset alone could name an IMP, a metaclass in place of a
     // class, or another class. Check the immutable ObjC2 identity as well.
-    let va = darwin-provider-body-va(DARWIN-APPKIT)
+    let va = darwin-provider-body-va(DARWIN-APPKIT, lib)
     let ro = load64(body + target + 32) - va
     if ro < 0 || ro > span - 72 || (ro & 7) != 0 { return 0 }
     if (load32(body + ro) & 1) != (prefix == 18) { return 0 }
@@ -404,7 +407,7 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
       // AppKit's trailing in-page pointer slots require the Foundation NSString class.
       if idx == DARWIN-APPKIT && target >= 0xfe0 && target < 4096 && load64(darwin-provider-rows + DARWIN-FOUNDATION * 16) == 0 { return 0 }
       if idx == DARWIN-APPKIT {
-        if darwin-li-name(name, len, "_NSBeep") != 0 && memcmp(lib + 4060, "AKT3", 4) != 0 { return 0 }
+        if darwin-li-name(name, len, "_NSBeep") != 0 && darwin-li-name(lib + 4060, 4, "AKT3 AKT4") == 0 { return 0 }
         if prefix != 0 && darwin-li-name(cls, n, "NSWorkspace") != 0 {
           if (features & 2) == 0 { return 0 }
           if darwin-provider-symbol(DARWIN-FOUNDATION, "_OBJC_CLASS_$_NSNotificationCenter", 34) == 0 { return 0 }
@@ -503,6 +506,9 @@ fn darwin-load-provider(idx: Int) -> Int {
   let page = load64(record + 8)
   let size = load64(record + 16)
   let limit = darwin-library-pages[idx] * 4096
+  if idx == DARWIN-APPKIT && size >= 4096 && memcmp(page + 4060, "AKT4", 4) == 0 {
+    limit = (DOMAIN-MAIN-TEXT-LIMIT - darwin-library-pages[DARWIN-WEBKIT]) * 4096
+  }
   if size < 4096 || size > limit || (size & 4095) != 0 { return 0 }
   if memcmp(page, "SPDYLIB1", 8) != 0 || load32(page + 8) >= 4096 || load32(page + 12) > 128 { return 0 }
   let sized = size >= 8192 && load32(page + 4088) == size
@@ -584,7 +590,7 @@ fn darwin-load-provider(idx: Int) -> Int {
     }
   }
   if idx == DARWIN-APPKIT {
-    if darwin-li-name(page + 4060, 4, "AKT2 AKT3") == 0 { if size != 4096 { return 0 } }
+    if darwin-li-name(page + 4060, 4, "AKT2 AKT3 AKT4") == 0 { if size != 4096 { return 0 } }
     else if size < 8192 || load32(page + 4056) != size { return 0 }
     if darwin-appkit-classes(page, size, 0, 0) == 0 { return 0 }
   }
@@ -838,7 +844,7 @@ fn darwin-app-byte(va: Int) -> Int {
           end = end - 4096
           if va >= DARWIN-RUNE-VA && va < DARWIN-RUNE-VA + 4096 { return load64(row) + end + (va - DARWIN-RUNE-VA) }
         }
-        let body = va - darwin-provider-body-va(idx)
+        let body = va - darwin-provider-body-va(idx, load64(row))
         if body >= 0 && body + 4096 < end { return load64(row) + 4096 + body }
       }
     }
@@ -898,7 +904,7 @@ fn darwin-app-trap(frame: Int) -> Int {
   if darwin-worker-bound != 0 && number == 0x3000101 { rc = domain-park-user() }
   if darwin-worker-bound != 0 && number == 0x3000100 {
     let entry = a
-    let body = darwin-provider-body-va(0)
+    let body = darwin-provider-body-va(0, load64(darwin-provider-rows))
     rc = -22
     if entry >= body && entry < body + load32(darwin-provider-rows + 12) - 8192 {
       rc = domain-wake-user(entry, DARWIN-WORKER-VA + DARWIN-STACK-SIZE - 8, darwin-main-text, darwin-main-text-count)
@@ -1368,7 +1374,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
         if main-only && darwin-main-text == 0 { darwin-main-text = alloc(8 * DOMAIN-MAIN-TEXT-LIMIT) }
         for i in 0..(load32(row + 12) / 4096) {
           let addr = va
-          if i != 0 { addr = darwin-provider-body-va(idx) + (i - 1) * 4096 }
+          if i != 0 { addr = darwin-provider-body-va(idx, page) + (i - 1) * 4096 }
           if main-only {
             store64(darwin-main-text + 8 * darwin-main-text-count, addr)
             darwin-main-text-count = darwin-main-text-count + 1
@@ -1381,7 +1387,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
         if idx == DARWIN-APPKIT && load32(row + 12) > 4096 { slot = darwin-app-path + 4056 }
         if idx == DARWIN-COREFOUNDATION && memcmp(page + 4092, "CFR2", 4) == 0 { slot = darwin-app-path + 4048 }
         if slot != 0 {
-          let body = darwin-provider-body-va(idx)
+          let body = darwin-provider-body-va(idx, page)
           store32(slot, body)
           store32(slot + 4, body + load32(row + 12) - 4096)
         }

@@ -1357,6 +1357,7 @@ static void appkit_replace(const void **slot,const void *v,const char *ownership
 
 #include "darwin-status.inc"
 #include "darwin-tracking.inc"
+#include "darwin-open-panel.inc"
 
 /* Preserve the SDK's NSResponder slot and NSViewController subclass boundary.
  * Programmatic subclasses load their own view. Base loadView requires a nib. */

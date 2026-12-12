@@ -403,11 +403,12 @@ for spec in args.specs:
         if not blob.startswith(b'SPARMv1\0') or macho_paths(blob[8:], 2) is None:
             raise SystemExit(f'expected SPARMv1 x86_64 Mach-O translator: {source}')
     elif kind in (21, 22, 23, 24, 27, 28, 29, 30, 31, 32, 33, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44):
-        limit = {21: 64 * 1024, 23: 17 * 4096, 24: 64 * 1024, 27: 17 * 4096, 29: 64 * 1024, 30: 8192, 32: 256 * 1024, 36: 64 * 1024, 37: 256 * 1024, 38: 64 * 1024, 39: 64 * 1024, 42: 64 * 1024, 43: 128 * 1024, 44: 256 * 1024}.get(kind, 4096)
+        extended_appkit = kind == 27 and blob[4060:4064] == b'AKT4'
+        limit = {21: 64 * 1024, 23: 17 * 4096, 24: 64 * 1024, 27: (31 if extended_appkit else 17) * 4096, 29: 64 * 1024, 30: 8192, 32: 256 * 1024, 36: 64 * 1024, 37: 256 * 1024, 38: 64 * 1024, 39: 64 * 1024, 42: 64 * 1024, 43: 128 * 1024, 44: 256 * 1024}.get(kind, 4096)
         if not 4096 <= len(blob) <= limit or len(blob) % 4096 or blob[:8] != b'SPDYLIB1':
             raise SystemExit(f"invalid Darwin user library: {source}")
-        if kind in (23, 27):
-            check_string_exports(blob, 0x500e0000 if kind == 23 else 0x500f0000)
+        if kind == 23:
+            check_string_exports(blob, 0x500e0000)
         if kind == 21:
             entry, count, name, target = struct.unpack_from('<4I', blob, 8)
             wide_system = blob[4088:4092] == b'SYS2'
@@ -470,7 +471,9 @@ for spec in args.specs:
             if len(blob) != required or (sized_objc and required < 12288):
                 raise SystemExit(f"wrong libobjc image size: {source}")
         if kind == 27:
-            split = blob[4060:4064] in (b'AKT2', b'AKT3')
+            body_va = 0x50182000 if extended_appkit else 0x500f0000
+            check_string_exports(blob, body_va)
+            split = extended_appkit or blob[4060:4064] in (b'AKT2', b'AKT3')
             required = struct.unpack_from('<I', blob, 4056)[0] if split else 4096
             if len(blob) != required or (split and required < 8192):
                 raise SystemExit(f"wrong AppKit image size: {source}")
@@ -486,10 +489,10 @@ for spec in args.specs:
                     if (end < 0 or not prefix or
                             target % 8 or target + 40 > len(body)):
                         raise SystemExit('invalid AppKit class export')
-                    ro = struct.unpack_from('<Q', body, target + 32)[0] - 0x500f0000
+                    ro = struct.unpack_from('<Q', body, target + 32)[0] - body_va
                     if not 0 <= ro <= len(body) - 72 or ro % 8 or body[ro] & 1 != (len(prefix) == 18):
                         raise SystemExit('invalid AppKit class metadata')
-                    cname = struct.unpack_from('<Q', body, ro + 24)[0] - 0x500f0000
+                    cname = struct.unpack_from('<Q', body, ro + 24)[0] - body_va
                     if cname < 0 or not body.startswith(body[name + len(prefix):end + 1], cname):
                         raise SystemExit('mismatched AppKit class name')
         if kind == 29:
