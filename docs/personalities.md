@@ -154,10 +154,14 @@ and `scanHexInt:` on copied ASCII strings. Successful scans clamp overflow;
 failed scans leave both cursor and output unchanged. Skipping uses the default
 ASCII whitespace set. Neither class requests host services.
 
-The [popup subclass](../fixtures/darwin-popup/client.m) adds items to an
-`NSMenu`, selects by identity and index, then clears the menu and verifies
-that a retained item has detached. This covers the selection model only.
-The compositor does not yet display a pop-up menu for this control.
+The [popup subclass](../fixtures/darwin-popup/client.m) shares a populated
+submenu with its parent menu, as Sloth's Access Mode outlet requires.
+`setMenu:` retains the menu without moving its items. Replacing it selects
+the first item; assigning the same menu preserves the selection. Explicit
+`nil` clears the menu. The SDK guest checks title lookup, an `itemArray`
+snapshot across removal, and the original parent relationship after the
+popup switches menus. This exercises public methods, not archive activation
+or interactive menu tracking.
 
 Sloth requests `generalPasteboard` at `0x1000106a9`. Space keeps this board
 private to the activation. The [SDK client](../fixtures/darwin-pasteboard/client.m)

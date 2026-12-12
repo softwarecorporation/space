@@ -2,11 +2,12 @@ section .rodata
 style_names popup, 'NSPopUpButton'
 appkit_class popup, button_class, button_meta, 184, popup_methods, 0, 168
 section .rodata
-extern popup_menu, popup_at, popup_count, popup_add, popup_remove_all, popup_dealloc
+extern popup_menu, popup_set_menu, popup_at, popup_count, popup_add, popup_remove_all, popup_dealloc
 extern popup_selected, popup_index, popup_title, popup_select, popup_select_index
 align 8, db 0
 popup_methods: dd 24,(.end-$-8)/24
     dq menu_sel, object_types, popup_menu
+    dq status_set_menu_sel, setter_types, popup_set_menu
     dq item_at_sel, index_object_type, popup_at
     dq number_items_sel, integer_type, popup_count
     dq .add, setter_types, popup_add

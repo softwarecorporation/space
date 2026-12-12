@@ -4,8 +4,8 @@ extern item_submenu, item_has_submenu, item_enabled, item_set_enabled, item_is_s
 extern item_key_mask, item_set_key_mask
 global submenu_action_sel, about_panel_sel
 align 8, db 0
-extern menu_remove_all
-menu_methods: dd 24, 15
+extern menu_remove_all, menu_add_title, menu_find_title, menu_array
+menu_methods: dd 24, (.end-$-8)/24
     dq delegate_sel, object_types, menu_delegate
     dq set_sel, setter_types, menu_set_delegate
     dq init_title_sel, get_key_type, menu_init_title
@@ -16,11 +16,18 @@ menu_methods: dd 24, 15
     dq number_items_sel, integer_type, menu_count
     dq item_at_sel, index_object_type, menu_at
     dq add_item_sel, setter_types, menu_add
+    dq .add_title, item_init_type, menu_add_title
+    dq .find_title, get_key_type, menu_find_title
+    dq .array, object_types, menu_array
     dq remove_item_sel, index_void_type, menu_remove
     dq remove_all_sel, void_type, menu_remove_all
     dq perform_item_sel, index_void_type, menu_perform
     dq submenu_action_sel, setter_types, appkit_unsupported ; no menu tracking backend
     dq dealloc_menu_sel, void_type, menu_dealloc
+.end:
+.add_title: db 'addItemWithTitle:action:keyEquivalent:',0
+.find_title: db 'itemWithTitle:',0
+.array: db 'itemArray',0
 align 8, db 0
 item_class_methods: dd 24, 1
     dq separator_item_sel, object_types, item_separator

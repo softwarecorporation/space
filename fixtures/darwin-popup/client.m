@@ -46,6 +46,46 @@ int main(void) {
         if (button.selectedItem != first || button.indexOfSelectedItem != 0 ||
             ![button.titleOfSelectedItem isEqualToString:@"First"]) return 8;
 
+        [menu retain];
+        [button selectItemAtIndex:1];
+        if (button.selectedItem != second || button.indexOfSelectedItem != 1) return 10;
+        NSMenu *replacement = [[NSMenu alloc] initWithTitle:@"Access Mode"];
+        NSMenuItem *third = [replacement addItemWithTitle:@"Third" action:NULL keyEquivalent:@""];
+        NSMenuItem *fourth = [replacement addItemWithTitle:@"Fourth" action:@selector(removeAllItems) keyEquivalent:@"f"];
+        if ([replacement itemWithTitle:[NSString stringWithUTF8String:"Fourth"]] != fourth ||
+            [replacement itemWithTitle:@"missing"] || !fourth.action || ![fourth.keyEquivalent isEqualToString:@"f"]) return 16;
+        button.menu = replacement;
+        [replacement release];
+        if (button.menu != replacement || button.numberOfItems != 2 ||
+            [button itemAtIndex:0] != third || [button itemAtIndex:1] != fourth ||
+            button.selectedItem != third || button.indexOfSelectedItem != 0 ||
+            ![button.titleOfSelectedItem isEqualToString:@"Third"]) return 11;
+        if (menu.numberOfItems != 2 || [menu itemAtIndex:0] != first ||
+            [menu itemAtIndex:1] != second || first.menu != menu || second.menu != menu) return 12;
+        [button selectItem:fourth];
+        button.menu = replacement;
+        if (button.selectedItem != fourth || button.indexOfSelectedItem != 1 ||
+            ![button.titleOfSelectedItem isEqualToString:@"Fourth"]) return 13;
+        [button selectItem:first];
+        if (button.selectedItem != fourth || button.indexOfSelectedItem != 1) return 14;
+        [button selectItemAtIndex:-1];
+        if (button.selectedItem || button.indexOfSelectedItem != -1 ||
+            button.titleOfSelectedItem || button.numberOfItems != 2) return 15;
+
+        NSMenu *root = [[NSMenu alloc] initWithTitle:@"View"];
+        NSMenuItem *parent = [root addItemWithTitle:@"Access Mode" action:NULL keyEquivalent:@""];
+        parent.submenu = replacement;
+        NSArray *snapshot = replacement.itemArray;
+        button.menu = nil;
+        if (button.menu || !empty(button) || parent.submenu != replacement || replacement.supermenu != root) return 17;
+        button.menu = parent.submenu;
+        if (button.selectedItem != third || replacement.supermenu != root) return 18;
+        [replacement removeItemAtIndex:0];
+        if (button.selectedItem || snapshot.count != 2 || [snapshot objectAtIndex:0] != third || third.menu) return 19;
+        button.menu = menu;
+        if (parent.submenu != replacement || replacement.numberOfItems != 1 || fourth.menu != replacement) return 20;
+        [root release];
+        [menu release];
         [first retain];
         [button removeAllItems];
         if (!empty(button) || menu.numberOfItems || first.menu) return 9;
