@@ -412,6 +412,12 @@ Apple's [Libc-391.5.22 header](https://github.com/apple-oss-distributions/Libc/b
 
 With `--iphone-sdk`, `check-arm1176-macho.py` boots an [SDK-typed client](rune-client.c) that checks the legacy fields and every cached word. Its non-lazy import and `ARM_RELOC_VANILLA` reference to byte 3155 identify the same object. A read at byte 3156, a write and a fetch are denied. A one-past relocation, lazy data binding or libobjc ordinal refuses entry. This is a read-only default table, not mutable locale selection.
 
+The [guest routines](rune.c) for `__maskrune` and `__tolower` use the same
+read-only table even when the app imports only a function. The mask preserves
+the requested bits, including a digit's numeric value. Negative inputs and
+values above 255 have no classification and lowercase to themselves. The SDK
+client checks EOF and `0x141` to distinguish this from truncation to a byte.
+
 ### Early ARM main pthread
 
 Sudoku's four non-lazy libSystem slots are `0x60ec` (`__cthread_init_routine`), `0x60f0` (`_errno`), `0x60f4` (`_mach_init_routine`) and `0x60f8` (`__DefaultRuneLocale`). Binding order is not call order. The [toolchain CRT](https://github.com/NickThePowerful/iphone-dev/blob/f3ba993a2e2eb80bc51c84fee5bccdf209a60697/csu/crt.c#L164-L180) calls the Mach hook first. At `0x240c` the release loads the address of the cthread import slot from `0x24bc`, reads the address of the provider variable, then reads its value. A zero value skips the call; a nonzero value is called at `0x242c`. Neither case permits an unresolved **address of the variable**. Next are keymgr at `0x2430`, dyld initializer and terminator lookups, then a zero store to `errno` at `0x2474`.

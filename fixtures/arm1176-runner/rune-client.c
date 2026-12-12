@@ -7,7 +7,8 @@ enum { legacy_size = offsetof(_RuneLocale, __variable_len) + sizeof(_DefaultRune
 _Static_assert(offsetof(_RuneLocale, __runetype) == 52 && offsetof(_RuneLocale, __maplower) == 1076 &&
                offsetof(_RuneLocale, __mapupper) == 2100 && legacy_size == 3156, "ARM32 rune layout");
 
-int check(__typeof__(&_DefaultRuneLocale) p, volatile unsigned char *last, const unsigned char *arg) {
+struct calls { __typeof__(&__maskrune) mask; __typeof__(&__tolower) lower; };
+int check(__typeof__(&_DefaultRuneLocale) p, volatile unsigned char *last, const unsigned char *arg, const struct calls *f) {
     const unsigned char *bytes = (const unsigned char *)p;
     if (last != bytes + legacy_size - 1 || *last) return 1;
     if (arg && arg[0] == '!') {
@@ -29,6 +30,9 @@ int check(__typeof__(&_DefaultRuneLocale) p, volatile unsigned char *last, const
     for (unsigned i=0; i<256; ++i) h=(h^p->__maplower[i])*16777619u;
     for (unsigned i=0; i<256; ++i) h=(h^p->__mapupper[i])*16777619u;
     if (h != 0xd25377b2u) return 6;
+    if (f->mask('7',_CTYPE_D|15)!=(_CTYPE_D|7) || f->mask('A',_CTYPE_D) ||
+        f->mask(-1,~0u) || f->mask(0x141,~0u)) return 7;
+    if (f->lower('Q')!='q' || f->lower('z')!='z' || f->lower(-1)!=-1 || f->lower(0x141)!=0x141) return 8;
     unsigned c=arg ? *arg : 'A';
-    return p->__runetype[c] & _CTYPE_D ? p->__runetype[c] & 255 : p->__maplower[c];
+    return f->mask(c,_CTYPE_D) ? f->mask(c,255) : f->lower(c);
 }

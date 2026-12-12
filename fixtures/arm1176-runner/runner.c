@@ -194,6 +194,10 @@ static const unsigned char dispatch[] = {
 #include "memset.inc"
 }, decimal_code[] = {
 #include "atoi.inc"
+}, mask_code[] = {
+#include "maskrune.inc"
+}, lower_code[] = {
+#include "lower.inc"
 }, error_code[] = {
 #include "error.inc"
 }, host_page[] = {
@@ -297,7 +301,7 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
        stdio_open, stdio_read, stdio_close, fd_pipe, fd_read, fd_write, fd_close, fd_fcntl, path_stat,
        process_fork, process_wait, process_signal, process_pty, process_exec, terminal_ioctl,
-       malloc_fn, free_fn, perror_fn, printf_fn, default_locale, cthread_hook,
+       malloc_fn, free_fn, perror_fn, printf_fn, default_locale, mask_fn, lower_fn, cthread_hook,
        pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn,
        mach_start_fn, mach_start_hook, literal_class, log_fn, error_fn };
 enum { stdio_base=0x18a000, malloc_va=ARM_MALLOC, free_va=ARM_FREE };
@@ -354,7 +358,9 @@ static const struct arm_export exports[] = {
     [free_fn] = {libsystem,"_free",free_va,rd|ex,sizeof syscall_stub,syscall_stub},
     [perror_fn] = {libsystem,"_perror",perror_va,rd|ex,sizeof perror_code,perror_code},
     [printf_fn] = {libsystem,"_printf",0x18d000,rd|ex,sizeof printf_code,printf_code},
-    [default_locale] = {libsystem,"__DefaultRuneLocale",0x18e000,rd,sizeof rune_locale,rune_locale},
+    [default_locale] = {libsystem,"__DefaultRuneLocale",ARM_RUNE_LOCALE,rd,sizeof rune_locale,rune_locale},
+    [mask_fn] = {libsystem,"___maskrune",0x18f100,rd|ex,sizeof mask_code,mask_code},
+    [lower_fn] = {libsystem,"___tolower",0x18f200,rd|ex,sizeof lower_code,lower_code},
     [cthread_hook] = {libsystem,"__cthread_init_routine",ARM_CTHREAD_HOOK,rd|wr,4,NULL},
     [pthread_self_fn] = MACH("_pthread_self",pthread_self),
     [pthread_main_fn] = MACH("_pthread_main_np",main_np),
@@ -1026,6 +1032,8 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     }
     if ((needed[app_main] || needed[app_cell]) && (!objc || classes!=4)) return 2;
     if (needed[gs_location]) ++region_limit; /* one checked GraphicsServices RX veneer */
+    needed[default_locale] |= needed[mask_fn] || needed[lower_fn];
+    region_limit+=needed[mask_fn]+needed[lower_fn];
     if (needed[default_locale]) ++region_limit;
     /* UIKit's text defaults own DeviceRGB colors even without client CG imports. */
     if (colors || (objc && classes==4)) {

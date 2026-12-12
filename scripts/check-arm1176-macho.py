@@ -145,15 +145,15 @@ def ordinary_launches(root, out, args, cases, common, boot):
         client = out/'rune.macho'
         rune = client.read_bytes()
         entry = 0x1000+28+struct.unpack_from('<I',rune,20)[0]
-        header = f'ARMv6 entry {entry:x} segments 4 dylibs 2 imports 2 indirect 2 relocations 1\n'
+        header = f'ARMv6 entry {entry:x} segments 4 dylibs 2 imports 4 indirect 4 relocations 1\n'
         commands = [('darwinrun rune'+arg, header+f'ARM interpreted _exit\ndarwin: process exit {status}')
                     for arg,status in [('',97),(' 7',7),(' Z',122)]]
         check('ordinary-rune',client,commands + [('darwinrun rune '+arg,header+'ARM memory denied\ndarwin: process exit 1')
               for arg in ('!w','!x','!b')] + commands[:1])
         for name,off,word,detail in [
-                ('ordinal',8192+12+4,0x02000001,'1/3 references; first unsupported 2004 __DefaultRuneLocale from /usr/lib/libobjc.A.dylib'),
-                ('outside',4104,3156,'2/3 references; first unsupported 2008 __DefaultRuneLocale from /usr/lib/libSystem.B.dylib'),
-                ('lazy',rune.index(b'__nl_symbol_ptr')+56,7,'2/3 references; first unsupported 2004 __DefaultRuneLocale from /usr/lib/libSystem.B.dylib')]:
+                ('ordinal',8192+12+4,0x02000001,'3/5 references; first unsupported 2004 __DefaultRuneLocale from /usr/lib/libobjc.A.dylib'),
+                ('outside',4112,3156,'4/5 references; first unsupported 2010 __DefaultRuneLocale from /usr/lib/libSystem.B.dylib'),
+                ('lazy',rune.index(b'__nl_symbol_ptr')+56,7,'4/5 references; first unsupported 2004 __DefaultRuneLocale from /usr/lib/libSystem.B.dylib')]:
             changed = bytearray(rune)
             struct.pack_into('<I',changed,off,word)
             bad = out/f'rune-{name}.macho'; bad.write_bytes(changed)
@@ -207,6 +207,13 @@ def ordinary_launches(root, out, args, cases, common, boot):
         if label in ('missing-import', 'entry-in-header', 'misbound-ordinal', 'Sudoku'):
             selected = args.sudoku.parent if label == 'Sudoku' else out/'Arm.app/Contents/Resources'/label
             check('ordinary-'+label, selected, [(f'darwinrun {label}', expected)]*2)
+    if args.chess:
+        chess=(args.chess/'Chess').read_bytes()
+        assert hashlib.sha256(chess).hexdigest() == '1fd9899cd022ef72ea9f07f860099762a9f1bf1a9492cae7cc890408e5697ecd'
+        expected=('ARMv6 entry 1d50 segments 6 dylibs 11 imports 64 indirect 74 relocations 155\n'
+                  'ARM resolved 202/229 references; first unsupported aed8 _dup2 from /usr/lib/libSystem.B.dylib\n'
+                  'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')
+        check('ordinary-chess',args.chess,[('darwinrun Chess',expected)]*2)
     if args.mobileterminal:
         terminal=(args.mobileterminal/'Terminal').read_bytes()
         assert hashlib.sha256(terminal).hexdigest() == '34e91d5e4412cb96cd6bf5eafd149315ffeb8ed8f31808a3a73dd46ca8cb14ba'
@@ -324,6 +331,7 @@ def main():
     parser.add_argument('--legacy-crt', type=Path, help='also execute the archived iphone-dev csu/crt1.o startup prefix')
     parser.add_argument('--sudoku', type=Path, help='unchanged Sudoku.app/Sudoku in its original flat bundle (not redistributed)')
     parser.add_argument('--mobileterminal', type=Path, help='check binding of the original MobileTerminal v85 Terminal.app bundle')
+    parser.add_argument('--chess', type=Path, help='check binding of the original iPhone Chess r23 Chess.app bundle')
     args = parser.parse_args()
     if args.cf_owner and not args.iphone_sdk:
         parser.error('--cf-owner requires --iphone-sdk')

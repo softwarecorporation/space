@@ -1963,13 +1963,14 @@ lasts for one activation.
 
 ## ARMv6 iPhone app coverage
 
-Space loads both ARMv6 binaries through the same user-mode translator on x86_64.
-Neither requires an Apple kernel. Their results differ because the apps need different framework and process services.
+Space checks these ARMv6 binaries through the same user-mode translator on x86_64.
+It runs without an Apple kernel and refuses entry when required imports are missing.
 
 | Original release | What the app does on Space | Limit |
 | --- | --- | --- |
 | [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip) | Opens its board, reports “Not Solved” for an incomplete board and “Solved!” for a solution entered by tapping. Confirming **New Game** loads the second bundled puzzle. Cancelling keeps the edits. | The [gameplay check](../fixtures/arm1176-runner/check-sudoku-window.py) uses a focused foreground surface. It does not establish save and restore across launches. |
 | [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | With display information, a focused work surface and a selected ARM shell, the original app shows the prompt, accepts keyboard commands, displays child output and reaps the child on exit. | The test shell supports `echo` and `exit`. The raw PTY has no local echo. The plain-text buffer holds 255 UTF-8 bytes. There is no on-screen keyboard or WebKit. |
+| [iPhone Chess r23](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-chess/Chess-r23.zip) | The [release check](../scripts/check-arm1176-macho.py) with `--chess Chess.app` inspects the 88,884-byte executable and resolves 202 of 229 references, including the DeviceRGB fill and rune calls. | The first missing import is `_dup2`. The loader refuses entry. Neither the board nor its separate engine runs. |
 
 The [animator client](../fixtures/arm1176-runner/transform-sdk.m) exercises
 the ARM Darwin half-second argument, retained animation descriptors, clock

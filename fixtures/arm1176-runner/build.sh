@@ -15,8 +15,12 @@ xxd -i < "$build/rune.bin" > "$build/rune.inc"
 python3 "$here/export-faces.py" > "$build/faces.inc"
 clang-19 -target armv6-none-eabi -marm -ffixed-r9 -mfpu=vfp -mfloat-abi=softfp -Os -ffreestanding -ffunction-sections \
     -c "$here/../../services/darwin-armv6-geometry.c" -o "$build/geometry.arm"
-for name in rect_contains_point make_translation; do
-    llvm-objcopy-19 -O binary --only-section=".text.$name" "$build/geometry.arm" "$build/$name.bin"
+clang-19 -target armv6-none-eabi -marm -ffixed-r9 -Os -ffreestanding -ffunction-sections \
+    -c "$here/rune.c" -o "$build/rune.arm"
+for name in rect_contains_point make_translation maskrune lower; do
+    unit=geometry
+    if [[ $name == maskrune || $name == lower ]]; then unit=rune; fi
+    llvm-objcopy-19 -O binary --only-section=".text.$name" "$build/$unit.arm" "$build/$name.bin"
     xxd -i < "$build/$name.bin" > "$build/$name.inc"
 done
 for name in memset msg-send host-page-size putchar atoi perror error fork; do
