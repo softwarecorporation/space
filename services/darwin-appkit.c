@@ -262,6 +262,7 @@ static const struct nib_codec *nib_codec(void)
     return codec;
 }
 
+#define SPACE_MANIFEST_UTF8
 #include "darwin-bundle-manifest.h"
 struct nib_names { char *name; unsigned principal, nib; };
 
@@ -298,21 +299,28 @@ static __attribute__((noinline)) unsigned path_add(char path[1024], unsigned at,
     return at;
 }
 
-enum { launch_file_limit = 24576 };
-static unsigned launch_read(const char *path, unsigned char *bytes)
+static struct text_span launch_map(const char *path, unsigned limit)
 {
     int (*open_file)(const char *, int) = LIBC(open);
     int (*close_file)(int) = LIBC(close);
     int *(*error)(void) = LIBC(__error);
-    struct file f = {.read = LIBC(read), .seek = LIBC(lseek)};
-    if (!open_file || !close_file || !f.seek || !f.read || !error) appkit_unsupported();
-    f.fd = open_file(path, 0);
-    if (f.fd < 0 && *error() == 2) return 0;
-    if (f.fd < 0) appkit_unsupported();
-    int64_t n = f.seek(f.fd, 0, 2);
-    int ok = n > 0 && n <= launch_file_limit && f.seek(f.fd, 0, 0) == 0 && read_exact(&f, bytes, n);
-    if (close_file(f.fd) || !ok) appkit_unsupported();
-    return (unsigned)n;
+    int64_t (*seek)(int, int64_t, int) = LIBC(lseek);
+    void *(*map)(void *, size_t, int, int, int, int64_t) = LIBC(mmap);
+    if (!open_file || !close_file || !seek || !map || !error) appkit_unsupported();
+    int fd = open_file(path, 0);
+    if (fd < 0 && *error() == 2) return (struct text_span){0};
+    if (fd < 0) appkit_unsupported();
+    int64_t n = seek(fd, 0, 2);
+    /* PROT_READ | MAP_PRIVATE: the descriptor may close before decoding. */
+    void *p = n > 0 && n <= limit ? map(NULL, n, 1, 2, fd, 0) : (void *)-1;
+    if (close_file(fd) || p == (void *)-1) appkit_unsupported();
+    return (struct text_span){p, (unsigned)n};
+}
+
+static void launch_unmap(struct text_span file)
+{
+    int (*unmap)(const void *, size_t) = LIBC(munmap);
+    if (!unmap || unmap(file.p, file.n)) appkit_unsupported();
 }
 
 static void post_launch(const void *center, const void *app, const void *delegate,
@@ -339,7 +347,7 @@ const void *app_ownership(const void *self, const char *cmd)
     return send_super(super, cmd);
 }
 
-static unsigned read_main_archive(unsigned char bytes[launch_file_limit])
+static struct text_span map_main_archive(void)
 {
     int (*exe_path)(char *, uint32_t *) = LIBC(_NSGetExecutablePath);
     char path[1024], nib[256];
@@ -353,17 +361,20 @@ static unsigned read_main_archive(unsigned char bytes[launch_file_limit])
         (sizeof suffix - 1), sizeof suffix - 1}, suffix)) appkit_unsupported();
     unsigned contents = slash - 5; /* Keep /Contents/ and replace MacOS and its executable. */
     path_add(path, contents, "Info.plist");
-    unsigned n = launch_read(path, bytes);
-    main_nib_name((struct text_span){bytes, n}, nib);
+    struct text_span manifest = launch_map(path, 24576);
+    main_nib_name(manifest, nib);
+    launch_unmap(manifest);
     unsigned resources = path_add(path, contents, "Resources/");
     path_add(path, path_add(path, resources, nib), ".nib");
-    n = launch_read(path, bytes);
-    if (!n) {
+    enum { archive_limit = 1024 * 1024 };
+    struct text_span archive = launch_map(path, archive_limit);
+    if (!archive.p) {
         unsigned base = path_add(path, resources, "Base.lproj/");
         path_add(path, path_add(path, base, nib), ".nib");
-        n = launch_read(path, bytes);
+        archive = launch_map(path, archive_limit);
     }
-    return n;
+    if (!archive.p) appkit_unsupported();
+    return archive;
 }
 
 static const void *connect_main_nib(const void *app);
@@ -1176,9 +1187,10 @@ static const void *projected_string(const void *string, const char *text)
 
 static __attribute__((noinline)) int read_projected_window(const char *outlet, struct nib_window *window)
 {
-    unsigned char bytes[launch_file_limit];
-    unsigned n = read_main_archive(bytes);
-    return nib_codec()->window(bytes,n,outlet,window);
+    struct text_span archive = map_main_archive();
+    int ok = nib_codec()->window(archive.p,archive.n,outlet,window);
+    launch_unmap(archive);
+    return ok;
 }
 
 /* This private entry projects one delegate outlet, without installing a

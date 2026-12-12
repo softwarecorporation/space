@@ -5,6 +5,7 @@
   <key>CFBundleExecutable</key><string>LaunchProbe</string>
   <key>CFBundleIdentifier</key><string>org.space.LaunchProbe</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <key>NSHumanReadableCopyright</key><string>© 東京 🌐</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSMainNibFile</key><string>Startup</string>
 </dict>

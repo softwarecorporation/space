@@ -1,4 +1,4 @@
-"""Index every 32nd range; pack base-8 continuation digits two per byte."""
+"""Index every 128th range; pack base-8 continuation digits two per byte."""
 from pathlib import Path
 import re
 import sys
@@ -19,7 +19,7 @@ for i, line in enumerate(Path(sys.argv[1]).read_text().splitlines()):
     lo, hi = (int(value, 16) for value in row.groups())
     if not last < lo <= hi <= 0x10ffff:
         raise ValueError(line)
-    if i % 32 == 0:
+    if i % 128 == 0:
         starts.append(lo)
         offsets.append(len(digits))
     else:

@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef SPACE_MANIFEST_UTF8
+#include "darwin-utf8.h"
+#endif
+
 /* The supported Info.plist profile is a complete, bounded XML dictionary of
  * strings, booleans and arrays of strings. No entity/DTD expansion, nested
  * key search, directory traversal or reliance on NUL termination. */
@@ -30,6 +34,15 @@ static int xml_text(struct text_span *s, const char *end, struct text_span *out)
 {
     *out = (struct text_span){s->p, 0};
     while (s->n && *s->p != '<') {
+#ifdef SPACE_MANIFEST_UTF8
+        if (*s->p >= 128) {
+            size_t n = 0;
+            uint32_t c = decode_scalar((const char *)s->p, s->n, &n);
+            if (c == UINT32_MAX || c == 0xfffe || c == 0xffff) return 0;
+            s->p += n; s->n -= n; out->n += n;
+            continue;
+        }
+#endif
         if (*s->p < 32 || *s->p >= 127 || *s->p == '&' ||
             (s->n >= 3 && s->p[0] == ']' && s->p[1] == ']' && s->p[2] == '>')) return 0;
         ++s->p; --s->n; ++out->n;

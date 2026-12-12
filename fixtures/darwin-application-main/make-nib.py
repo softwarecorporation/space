@@ -17,7 +17,10 @@ objects = ["$null", {"$class": u(9), "NSRoot": u(2), "NSConnections": u(4)},
            descriptor("NSIBObjectData"), descriptor("NSCustomObject"), descriptor("NSArray"),
            descriptor("NSNibOutletConnector", "NSNibConnector")]
 top = {"IB.objectdata": u(1)}
-if sys.argv[1:] == ["other-object"]:
+if sys.argv[1:] == ["large"]:
+    # Put the offset table past the entire guest stack without changing the live graph.
+    objects.append(b'x' * 65536)
+elif sys.argv[1:] == ["other-object"]:
     # The second child is a live menu, not an unused string in the UID table.
     objects[1].update(NSObjectsKeys=u(13), NSObjectsValues=u(14))
     objects.extend([{"$class": u(11), "NS.objects": [u(6), u(15)]},
@@ -44,6 +47,6 @@ elif sys.argv[1:] == ["renumbered"]:
     top = renumber(top)
     objects = [objects[0], *[renumber(o) for o in reversed(objects[1:])]]
 elif sys.argv[1:]:
-    sys.exit("usage: make-nib.py [renumbered|other-object|other-outlet]")
+    sys.exit("usage: make-nib.py [large|renumbered|other-object|other-outlet]")
 plistlib.dump({"$version": 100000, "$archiver": "NSKeyedArchiver", "$objects": objects,
                "$top": top}, sys.stdout.buffer, fmt=plistlib.FMT_BINARY)

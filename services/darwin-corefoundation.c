@@ -3,6 +3,7 @@
 #include "darwin-fsref.h"
 #include "darwin-libsystem-lookup.h"
 #include "darwin-random.h"
+#define SPACE_MANIFEST_UTF8
 #include "darwin-bundle-manifest.h"
 #include "darwin-fts.h"
 
@@ -1454,12 +1455,14 @@ typedef const void *(*take_manifest_string)(char *,size_t,size_t);
 static const void *field_text(struct text_span text,take_manifest_string take)
 {
     if (text.n>max_url_bytes) return NULL;
+    /* The inline string representation has a single byte/unit count. */
+    for (unsigned i=0;i<text.n;++i) if (text.p[i]>=128) return NULL;
     if (!take) return ascii_text(text.p,text.n);
     char *copy=(char *)data_alloc(text.n+1);
     if (!copy) return NULL;
     for (unsigned i=0;i<text.n;++i) copy[i]=text.p[i];
     copy[text.n]=0;
-    return take(copy,text.n,text.n); /* manifest_fields admits printable ASCII */
+    return take(copy,text.n,text.n);
 }
 
 static const void *field_object(struct selected_field f,take_manifest_string take)

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-sdk=${1:?usage: bash rebuild.sh MacOSX10.12.sdk output-directory [renumbered|other-object|other-outlet]}
+sdk=${1:?usage: bash rebuild.sh MacOSX10.12.sdk output-directory [large|renumbered|other-object|other-outlet]}
 out=${2:?missing output-directory}
 here=$(dirname "$(realpath "$0")")
 app="$out/LaunchProbe.app/Contents"

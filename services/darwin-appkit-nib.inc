@@ -168,7 +168,9 @@ static __attribute__((noinline)) void build_window(const void *app,const unsigne
 
 static __attribute__((noinline)) void stage_main(const void *app,struct main_nib *g)
 {
-    unsigned char bytes[launch_file_limit]; unsigned size=read_main_archive(bytes);
+    struct text_span archive=map_main_archive();
+    const unsigned char *bytes=archive.p;
+    unsigned size=archive.n;
     struct darwin_nib_plan *p=&g->plan;
     if (!nib_codec()->main_plan(bytes,size,p)) appkit_unsupported();
     preflight_main(bytes,size,g);
@@ -189,14 +191,16 @@ static __attribute__((noinline)) void stage_main(const void *app,struct main_nib
             g->objects[i]=item;
         } else if (o->kind==nib_window_template) build_window(app,bytes,size,g,i);
     }
+    launch_unmap(archive);
 }
 
 static __attribute__((noinline)) void recheck_main(struct main_nib *g)
 {
     /* Bundle resources are immutable in this activation. Setters must use
      * current method/property metadata even if a custom initializer edited it. */
-    unsigned char bytes[launch_file_limit]; unsigned size=read_main_archive(bytes);
-    preflight_main(bytes,size,g);
+    struct text_span archive=map_main_archive();
+    preflight_main(archive.p,archive.n,g);
+    launch_unmap(archive);
 }
 
 static const void *connect_main_nib(const void *app)
@@ -205,8 +209,7 @@ static const void *connect_main_nib(const void *app)
     for (unsigned i=0;i<nib_plan_objects;++i) g.objects[i]=NULL;
     stage_main(app,&g);
     const struct darwin_nib_plan *p=&g.plan;
-    /* The 24 KiB archive and detached window model are off the guest stack
-     * before application initializers, outlet setters or lifecycle callbacks. */
+    /* No archive mapping survives into custom initializers or outlet setters. */
     for (unsigned i=0;i<p->object_count;++i) {
         if (p->objects[i].kind!=nib_custom) continue;
         Class cls=g.classes[i];

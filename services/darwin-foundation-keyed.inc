@@ -269,8 +269,8 @@ static const void *kc_callback(const void *cls,const void *obj,struct kc_record 
         const void *allocated=(void *)foundation_send(cls,alloc_sel);
         if (allocated && object_class && object_class(allocated)==cls) result=(void *)foundation_send(allocated,sel,coder);
     }
-    coder->record=NULL; foundation_send(coder,"release");
-    if (!obj && r->failed && result) foundation_send(result,"release");
+    coder->record=NULL; foundation_release(coder);
+    if (!obj && r->failed && result) foundation_release(result);
     return r->failed ? NULL : result;
 }
 const void *keyed_archive(const void *self,const void *cmd,const void *obj)
@@ -305,7 +305,7 @@ const void *keyed_unarchive(const void *self,const void *cmd,const void *data)
     for (unsigned i=0;i<3+kc_fields;++i) session->decoded[i]=NULL;
     const void *cls=kc_parse(r,bytes,n) ? kc_resolve(r->name) : NULL;
     const void *result=kc_guest_name(cls) ? kc_callback(cls,NULL,r) : NULL;
-    for (unsigned i=0;i<3+kc_fields;++i) if (session->decoded[i]) foundation_send(session->decoded[i],"release");
+    for (unsigned i=0;i<3+kc_fields;++i) if (session->decoded[i]) foundation_release(session->decoded[i]);
     guest_free(session);
     return foundation_borrow(result);
 }

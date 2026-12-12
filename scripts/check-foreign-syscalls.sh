@@ -1897,6 +1897,17 @@ grep -E '^(NSOpenPanel|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s
   'NSOpenPanel configuration and ownership: PASS' 'darwin: process exit 0')
 echo 'PASS: NSOpenPanel owns its configuration and refuses unsupported modal selection'
 
+panel_bundle="$BUILD_DIR/Panel.app"
+mkdir -p "$panel_bundle/Contents/"{MacOS,Resources}
+cp "$SPACE_DIR/fixtures/darwin-open-panel/open-panel.macho" "$panel_bundle/Contents/MacOS/Probe"
+cp "$search_bundle/Contents/Info.plist" "$panel_bundle/Contents/Info.plist"
+printf S > "$panel_bundle/Contents/Resources/Marker"
+run_linked panel-applications "$panel_bundle" 'darwinrun panel applications\n' \
+  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin" --bundle-resource Marker
+grep -E '^(NSOpenPanel|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'NSOpenPanel: local Applications URL and bundle filter' \
+  'NSOpenPanel configuration and ownership: PASS' 'darwin: process exit 0')
+
 run_linked pasteboard "$SPACE_DIR/fixtures/darwin-pasteboard/pasteboard.macho" \
   'darwinrun pasteboard\ndarwinrun pasteboard\n' \
   "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
@@ -2296,7 +2307,7 @@ launch_app="$BUILD_DIR/LaunchProbe.app"
 mkdir -p "$launch_app/Contents/"{MacOS,Resources/Base.lproj}
 cp "$launch_fixture/application-main.macho" "$launch_app/Contents/MacOS/LaunchProbe"
 cp "$launch_fixture/Info.plist" "$launch_app/Contents/Info.plist"
-for variant in basic renumbered other-object other-outlet cocoa cocoa-import; do
+for variant in basic large renumbered other-object other-outlet cocoa cocoa-import; do
   args=(); [[ $variant == basic ]] || args+=("$variant")
   if [[ $variant == cocoa* ]]; then
     args=()
@@ -2323,12 +2334,26 @@ PY
   run_linked "launch-$variant" "$launch_app" 'darwinrun launch\n' "$libsystem" \
     "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc.bin" "27:$BUILD_DIR/appkit.bin" "29:$BUILD_DIR/corefoundation.bin"
   case $variant in
-    basic|renumbered|cocoa) expected=('launch: init' 'launch: awake' 'launch: will' 'launch: did' 'darwin: process exit 0');;
+    basic|large|renumbered|cocoa) expected=('launch: init' 'launch: awake' 'launch: will' 'launch: did' 'darwin: process exit 0');;
     cocoa-import) expected=('darwin: cannot bind library /System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa');;
     *) expected=('darwin: process exit 127');;
   esac
   sed -n '/^space> darwinrun launch$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
     'space> darwinrun launch' "${expected[@]}" 'space> halt')
+  if [[ $variant == basic ]]; then
+    # Corrupt a string after packaging so guest validation is exercised independently.
+    python3 - "$BUILD_DIR/linked.bin" <<'PY'
+from pathlib import Path
+import sys
+image = Path(sys.argv[1])
+data = image.read_bytes()
+assert data.count('© 東京 🌐'.encode()) == 1
+image.write_bytes(data.replace('© 東京 🌐'.encode(), '© 東京 '.encode() + b'\xf0\x80\x80\x80'))
+PY
+    run_packed launch-invalid-utf8 "$BUILD_DIR/linked.bin" 'darwinrun launch\n'
+    sed -n '/^space> darwinrun launch$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+      'space> darwinrun launch' 'darwin: process exit 127' 'space> halt')
+  fi
 done
 echo 'PASS: NSApplicationMain connects the delegate before launch and refuses unsupported live graphs before init'
 

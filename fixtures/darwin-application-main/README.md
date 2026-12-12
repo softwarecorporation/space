@@ -44,15 +44,18 @@ use the same executable:
 
 | Variant | Expected result |
 | --- | --- |
+| `large` | Same delegate launch with the binary plist offset table beyond byte 65,536. |
 | `renumbered` | Same launch with different UIDs, explicit child/owner arrays, and an unreferenced row. |
 | `other-object` | A second owned object is a menu. Exit 127 before `launch: init`. |
 | `other-outlet` | A second live outlet requires `mainMenu`. Exit 127 before `launch: init`. |
 
 This generated archive exercises the **delegate-only** profile. Startup accepts
 a cold `NSApplication` main-context launch and a root or `Base.lproj` nib
-resource. Each file is limited to 24 KiB. The Info.plist reader accepts plain ASCII XML
-with string, boolean and string-array values, not binary plists or arbitrary
-XML. This probe does not exercise windows, input or event-loop execution.
+resource. AppKit maps Info.plist (up to 24 KiB) and the nib (up to 1 MiB)
+read-only through guest file descriptors. The XML profile accepts UTF-8
+strings, booleans and string arrays. The nib name remains a single ASCII
+component. The serial gate corrupts a four-byte scalar after packaging and
+checks refusal before `init`. This probe does not exercise windows or input.
 
 ## Full main-nib connections
 

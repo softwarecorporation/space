@@ -8,6 +8,7 @@
 #include "darwin-compiled-selector.h"
 #include "darwin-cf-slot.h"
 #include "darwin-string-equality.h"
+#include "darwin-utf8.h"
 
 extern uintptr_t foundation_send(const void *, const char *, ...);
 extern void foundation_unsupported(void) __attribute__((noreturn));
@@ -18,6 +19,7 @@ extern __attribute__((visibility("hidden"))) const uintptr_t empty_paths[], loca
 extern __attribute__((visibility("hidden"))) const uint8_t applications_path[], temp_path[];
 extern __attribute__((visibility("hidden"))) const char string_class[], alloc_sel[];
 extern __attribute__((visibility("hidden"))) const char utf8_sel[], byte_length_sel[], description_sel[];
+extern __attribute__((visibility("hidden"))) const char init_error_sel[], exception_init_sel[], script_source_init_sel[];
 
 /* Share the fixed selector send across constructors in the bounded provider. */
 static __attribute__((noinline)) void *foundation_alloc(const void *cls)
@@ -267,26 +269,6 @@ static const char *utf8(const void *string, size_t *length)
     const char *bytes = (const char *)foundation_send(string, utf8_sel);
     if (!bytes) foundation_unsupported();
     return bytes;
-}
-
-/* Length-delimited: U+0000 is a scalar, not an end marker. Never replace bad
- * bytes, accept overlong encodings, or split a surrogate pair during trim. */
-static uint32_t decode_scalar(const char *bytes, size_t n, size_t *i)
-{
-    uint32_t c = (uint8_t)bytes[(*i)++];
-    if (c < 0x80) return c;
-    if (c < 0xc2 || c > 0xf4) return UINT32_MAX;
-    unsigned tails = c < 0xe0 ? 1 : c < 0xf0 ? 2 : 3;
-    if (tails > n - *i) return UINT32_MAX;
-    c &= 0x3f >> tails;
-    for (unsigned j = 0; j < tails; ++j) {
-        uint8_t b = bytes[(*i)++];
-        if ((b & 0xc0) != 0x80) return UINT32_MAX;
-        c = (c << 6) | (b & 0x3f);
-    }
-    if ((tails == 2 && c < 0x800) || (tails == 3 && c < 0x10000) ||
-        (c >= 0xd800 && c <= 0xdfff) || c > 0x10ffff) return UINT32_MAX;
-    return c;
 }
 
 static uint32_t next_scalar(const char *bytes, size_t n, size_t *i)
@@ -2365,7 +2347,7 @@ const void *error_create(const void *cls, const void *sel, const void *domain, i
 {
     (void)sel;
     void *object = foundation_alloc(cls);
-    return (void *)foundation_send(object, "initWithDomain:code:userInfo:", domain, code, info);
+    return (void *)foundation_send(object, init_error_sel, domain, code, info);
 }
 
 struct error *error_retain(struct error *error, const void *sel)
@@ -2413,7 +2395,7 @@ const void *script_copy(struct script *s, const void *sel, const void *zone)
     (void)sel;
     if (zone) foundation_unsupported();
     const void *copy = foundation_alloc(s->isa);
-    return (void *)foundation_send(copy, "initWithSource:", s->source);
+    return (void *)foundation_send(copy, script_source_init_sel, s->source);
 }
 
 void script_dealloc(struct script *s, const char *sel)
@@ -2533,7 +2515,7 @@ const void *exception_create(const void *cls, const void *sel, const void *name,
 {
     (void)sel;
     void *object = foundation_alloc(cls);
-    return (void *)foundation_send(object, "initWithName:reason:userInfo:", name, reason, info);
+    return (void *)foundation_send(object, exception_init_sel, name, reason, info);
 }
 
 void exception_raise(const struct exception *e, const void *sel)
@@ -2751,32 +2733,43 @@ extern __attribute__((visibility("hidden"))) const struct error file_read_error,
 extern __attribute__((visibility("hidden"))) const struct error directory_missing_error,
     directory_unsupported_error, directory_capacity_error;
 
+static const void *application_url(const void **error)
+{
+    /* NSURL is owned by the selected CoreFoundation image. */
+    if (!(*(const uint32_t *)0x4ffffff8 & (1u << 7)) || (*(const uint32_t *)0x50003ffc & 384) != 384) return NULL;
+    const void *cls = cf_lookup("_OBJC_CLASS_$_NSURL", sizeof "_OBJC_CLASS_$_NSURL");
+    static const char selector[] = "fileURLWithPath:isDirectory:";
+    if (!cls || !receiver_types(cls, selector)) return NULL;
+    const void *url = (void *)foundation_send(cls, selector, applications_string, 1);
+    if (!url && error) *error = &directory_capacity_error;
+    return foundation_borrow(url);
+}
+
 const void *manager_directory(const void *self, const char *cmd, unsigned long directory, unsigned long domain,
                               const void *appropriate, signed char create, const void **error)
 {
     enum { applications = 1, library = 5, application_support = 14, user_domain = 1, local_domain = 2 };
     (void)self; (void)cmd; (void)appropriate; /* relevant only for item replacement, not supported */
     (void)create; /* This lookup does not provision missing directories. */
-    const struct error *failure = &directory_missing_error;
-    if (domain == user_domain && (directory == application_support || directory == library || directory == applications))
-        goto failed; /* The guest home starts without standard subdirectories. */
-    if (domain != local_domain || directory != applications) goto unsupported;
-    if (foundation_search_paths(directory, domain, 0) == empty_paths) goto failed;
+    const void *cause = &directory_unsupported_error;
+    const void *url = NULL;
+    if (domain == local_domain && directory == applications) {
+        if (foundation_search_paths(directory, domain, 0) == empty_paths) cause = &directory_missing_error;
+        else url = application_url(&cause);
+    } else if (domain == user_domain && (directory == application_support || directory == library || directory == applications)) {
+        cause = &directory_missing_error;
+    }
+    if (!url && error) *error = cause;
+    return url;
+}
 
-    /* NSURL is owned by the selected CoreFoundation image. */
-    if (!(*(const uint32_t *)0x4ffffff8 & (1u << 7)) || (*(const uint32_t *)0x50003ffc & 384) != 384) goto unsupported;
-    const void *cls = cf_lookup("_OBJC_CLASS_$_NSURL", sizeof "_OBJC_CLASS_$_NSURL");
-    static const char selector[] = "fileURLWithPath:isDirectory:";
-    if (!cls || !receiver_types(cls, selector)) goto unsupported;
-    const void *url = (void *)foundation_send(cls, selector, applications_string, 1);
-    if (url) return foundation_borrow(url);
-    failure = &directory_capacity_error;
-    goto failed;
-unsupported:
-    failure = &directory_unsupported_error;
-failed:
-    if (error) *error = failure;
-    return NULL;
+const void *manager_directories(const void *self, const char *cmd, unsigned long directory, unsigned long domains)
+{
+    (void)self;
+    if (foundation_search_paths(directory, domains, 0) == empty_paths) return empty_paths;
+    const void *url = application_url(NULL);
+    if (!url) return NULL;
+    return foundation_borrow(array_from_objects(array_class, cmd, &url, 1));
 }
 
 const void *string_read_file(const void *cls, const char *cmd, const void *path, size_t encoding, const void **error)

@@ -34,6 +34,13 @@ user Application Support lookup must return nil and an NSError with the Cocoa
 domain, missing-file code and a nonempty description. User Library also fails
 when passed a null error pointer. Combining user and local domains is refused.
 
+The client also retains the `URLsForDirectory:inDomains:` result for local
+applications across an autorelease pool drain. Without selected resources it
+must be a non-nil empty array. With the marker it must contain one URL. The
+client retains `urls[0]` (`objectAtIndexedSubscript:`), releases the array,
+then checks that the file URL spells `file:///Applications/` and its path
+matches the single-directory lookup before releasing the URL.
+
 In all three images the client checks that `NSTemporaryDirectory()` returns
 `/tmp/` and uses those bytes to form the name `probe`. It creates the file
 exclusively, rejects a duplicate create, writes `AB`, and reads from two

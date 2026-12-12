@@ -12,7 +12,7 @@ static int defaults(NSOpenPanel *panel) {
 }
 
 int main(int argc, char **argv) {
-    if (argc > 2 || (argc == 2 && strcmp(argv[1], "modal"))) return 64;
+    if (argc > 2 || (argc == 2 && strcmp(argv[1], "modal") && strcmp(argv[1], "applications"))) return 64;
     @autoreleasepool {
         Class cls = NSOpenPanel.class;
         if (!cls || cls != objc_getClass("NSOpenPanel") || object_getClass(cls) != (Class)openMeta ||
@@ -22,7 +22,7 @@ int main(int argc, char **argv) {
 
         NSOpenPanel *panel = [NSOpenPanel openPanel];
         if (object_getClass(panel) != cls || ![panel isKindOfClass:NSWindow.class]) return 2;
-        if (argc == 2) {
+        if (argc == 2 && !strcmp(argv[1], "modal")) {
             puts("NSOpenPanel: trying runModal without a loan");
             (void)[panel runModal];
             return 90; // Even cancellation would be a fabricated response.
@@ -54,6 +54,19 @@ int main(int argc, char **argv) {
         panel.canChooseDirectories = NO;
         panel.allowsMultipleSelection = NO;
         if (!defaults(panel)) return 10;
+        if (argc == 2) {
+            @autoreleasepool {
+                panel.allowedFileTypes = @[@"com.apple.application-bundle"];
+                NSArray *urls = [[NSFileManager defaultManager] URLsForDirectory:NSApplicationDirectory
+                                                                       inDomains:NSLocalDomainMask];
+                if (urls.count != 1) return 11;
+                panel.directoryURL = urls[0];
+            }
+            if (![panel.directoryURL.path isEqualToString:@"/Applications"] ||
+                ![panel.allowedFileTypes[0] isEqualToString:@"com.apple.application-bundle"] ||
+                !defaults(other)) return 12;
+            puts("NSOpenPanel: local Applications URL and bundle filter");
+        }
     }
     return puts("NSOpenPanel configuration and ownership: PASS") < 0;
 }

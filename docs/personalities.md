@@ -74,8 +74,13 @@ libSystem, as do `_chdir`, `_fcntl`, `_getcwd` and `_getfsstat$INODE64`.
 The identity, service and process imports bind too. With the optimized
 Objective-C setters, QEMU executes the original entry at `0x10000ac1e`
 and follows the jump through `0x100015da2` into `NSApplicationMain`.
-AppKit exits 127 while parsing the bundle's Info.plist. Its copyright
-string contains a UTF-8 © before `NSMainNibFile`. No window opens yet.
+AppKit reads past the UTF-8 copyright string and maps the 65,697-byte
+`MainMenu.nib`. QEMU traces the refusal at the startup reader's 512-row
+limit: Sloth has 1,299 keyed rows. Raising that limit alone cannot launch
+the window. The archive also declares 203 owned children and 163 connectors,
+including 25 bindings and 26 help connectors. The [startup profile](../fixtures/darwin-nib-plan/)
+accepts 80 objects and 80 links and cannot materialize the visible outline
+view. The guest exits 127 before delegate initialization.
 
 The [process client](../fixtures/darwin-self-process/self-process.c) launches
 under an alias. `proc_name` and `proc_pidpath` read the packaged image name
@@ -138,7 +143,9 @@ data, arbitrary property lists and sharing with other apps remain unsupported.
 
 The [panel client](../fixtures/darwin-open-panel/client.m) checks the
 `NSOpenPanel → NSSavePanel → NSPanel → NSWindow` hierarchy and independent
-selection options. A panel copies its file types and directory URL across
+selection options. The bundled client follows Sloth's setup: it sets the
+application-bundle filter, obtains the local Applications URL by indexing
+the file manager's result and gives it to the panel. Both values survive
 an autorelease pool drain. These values grant no access to files. `runModal`
 exits 127 even with a window loan: a file chooser still needs a selection
 service. The QEMU gate checks refusal without a loan and clean relaunch.
@@ -636,7 +643,14 @@ The test writes and restores `NSApp`, leaves both pointers occupied, and
 launches again to check that the new process starts with neither value.
 All three methods execute in guest user mode. The [SDK launch probes](../fixtures/darwin-application-main/)
 call `NSApplicationMain` with a compact delegate nib and the complete Spectacle
-1.2 main nib. AppKit opens the bundle's Info.plist and selected nib, checks the
+1.2 main nib. AppKit uses private, read-only guest file mappings for the
+UTF-8 XML manifest and selected nib. It closes each descriptor after mapping,
+unmaps the archive before custom initialization and maps it again to recheck
+bindings before calling setters. The nib can span up to 1 MiB without using
+the guest's 64 KiB stack for the file. CoreFoundation can read an ASCII
+bundle identifier alongside UTF-8 metadata, but its inline plist strings
+still reject non-ASCII values rather than treating bytes as UTF-16 units.
+AppKit checks the
 classes, writable typed properties and target method ABIs, connects the graph,
 sends `awakeFromNib` and posts both launch notifications. The private `NIBDATA1`
 table in CoreFoundation's existing RX body supplies only archive decoding;
@@ -691,8 +705,13 @@ immutable guest objects supporting `count` and `objectAtIndex:`. An invalid
 index stops the guest with status 127; Objective-C range exceptions and
 general-purpose Foundation collections are not implemented by this subset.
 
-`NSFileManager`'s single-directory URL lookup uses the same search check for
-local applications and the selected CoreFoundation `NSURL` implementation.
+`NSFileManager` uses the same search check and selected CoreFoundation `NSURL`
+implementation for both directory APIs. Sloth's `URLsForDirectory:inDomains:`
+request for local applications returns an empty array if the directory is
+absent. Otherwise `objectAtIndexedSubscript:` retrieves its file URL with
+the same bounds checks as `objectAtIndex:`. The [SDK client](../fixtures/darwin-search-dirs/)
+keeps the array across a pool drain, then the URL across array release.
+For the single-directory method, the following error rules apply.
 User Library and Application Support lookups return nil and, if
 requested, an `NSError` (`NSCocoaErrorDomain`, `NSFileNoSuchFileError`).
 `create:YES` does not grant a writable parent or substitute `/tmp`. Other

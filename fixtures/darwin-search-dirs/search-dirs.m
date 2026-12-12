@@ -78,6 +78,24 @@ static int cocoa_error(NSError *error, NSInteger code) {
            [[error domain] isEqualToString:NSCocoaErrorDomain] && [[error localizedDescription] length];
 }
 
+static int check_directory_urls(int selected, NSString *application_path) {
+    NSArray<NSURL *> *urls;
+    @autoreleasepool {
+        urls = [[[NSFileManager defaultManager] URLsForDirectory:NSApplicationDirectory
+                                                      inDomains:NSLocalDomainMask] retain];
+    }
+    if (!urls || [urls count] != (NSUInteger)selected) return 32;
+    NSURL *url = selected ? [urls[0] retain] : nil;
+    [urls release];
+    if (selected) {
+        const char *absolute = [[url absoluteString] UTF8String];
+        if (![url isFileURL] || !absolute || strcmp(absolute, "file:///Applications/") ||
+            ![[url path] isEqualToString:application_path]) return 33;
+        [url release];
+    }
+    return 0;
+}
+
 static int check_directory_url(int selected, NSString **application_path) {
     NSFileManager *manager = [NSFileManager defaultManager];
     for (int create = 0; create <= 1; ++create) {
@@ -127,6 +145,8 @@ int main(int argc, char **argv) {
     char child[sizeof("/Applications") - 1 + sizeof(leaf)] = "/Applications";
     NSString *url_path = nil;
     int url_status = check_directory_url(bundled, &url_path);
+    if (url_status) return url_status;
+    url_status = check_directory_urls(bundled, url_path);
     if (url_status) return url_status;
     if (bundled) {
         NSString *path = [apps objectAtIndex:0];

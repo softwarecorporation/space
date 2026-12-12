@@ -80,7 +80,7 @@ extern handle_open, handle_close, handle_write, handle_retain, handle_release
 extern pipe_create, pipe_init, pipe_reader, pipe_writer, pipe_retain, pipe_release
 global pipe_class, handle_class
 global stdin_object:data hidden, stdout_object:data hidden, stderr_object:data hidden
-extern manager_access, manager_directory
+extern manager_access, manager_directory, manager_directories
 extern process_identifier
 extern bundle_resource_path, bundle_resource_paths
 extern signature_create, invocation_create, invocation_set_target, invocation_set_selector
@@ -96,6 +96,7 @@ global empty_paths, local_paths, applications_path, applications_string
 global temp_path, temp_string
 global string_class, alloc_sel
 global utf8_sel, byte_length_sel, description_sel
+global init_error_sel, exception_init_sel, script_source_init_sel
 foundation_header:
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
@@ -513,16 +514,18 @@ align 8, db 0
 array_class_methods: dd 24, 1
     dq from_objects_sel, from_objects_type, array_from_objects
 extern owned_array_batch, owned_array_at
-owned_array_methods: dd 24, 4
+owned_array_methods: dd 24, 5
     dq at_sel, at_type, owned_array_at
+    dq indexed_sel, at_type, owned_array_at
     dq retain_sel, object_type, owned_array_retain
     dq release_sel, void_type, owned_array_release
     dq next_batch_sel, next_batch_type, owned_array_batch
 extern array_visit, array_last, array_subrange
 array_methods:
-    dd 24, 8
+    dd 24, 9
     dq count_sel, length_type, array_count
     dq at_sel, at_type, array_at
+    dq indexed_sel, at_type, array_at
     dq enumerate_sel, object_type, array_enumerate
     dq appending_sel, lookup_type, array_appending
     dq zone_copy_sel, zone_type, array_copy
@@ -536,6 +539,7 @@ visit_sel: db 'enumerateObjectsUsingBlock:',0
 visit_type: db 'v24@0:8@?16',0
 count_sel: db 'count',0
 at_sel: db 'objectAtIndex:',0
+indexed_sel: db 'objectAtIndexedSubscript:',0
 applications_path: db '/Applications',0
 temp_path: db '/tmp/',0
 home_path: db '/Users/guest',0
@@ -946,12 +950,15 @@ align 8, db 0
 manager_object: dq manager_class
 manager_class_methods: dd 24, 1
     dq default_manager_sel, object_type, default_manager
-manager_methods: dd 24, 5
+manager_methods: dd 24, 6
     dq exists_sel, path_bool_type, manager_exists
     dq writable_sel, path_bool_type, manager_writable
     dq directory_sel, directory_type, manager_directory
+    dq directories_sel, directories_type, manager_directories
     dq retain_sel, object_type, string_self
     dq release_sel, void_type, string_self
+directories_sel: db 'URLsForDirectory:inDomains:',0
+directories_type: db '@32@0:8Q16Q24',0
 directory_sel: db 'URLForDirectory:inDomain:appropriateForURL:create:error:',0
 directory_type: db '@52@0:8Q16Q24@32c40^@44',0
 default_manager_sel: db 'defaultManager',0
