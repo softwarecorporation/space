@@ -312,8 +312,9 @@ the complete 2–17 page record length. Without the marker, only the historical
 single page is valid. The body maps RX at `0x500f0000` and ends at or before
 the XML base `0x50100000` (exclusive). `AKT4` keeps the size field and
 `AKT3` alert contract but places the RX body after Carbon at `0x50182000`,
-even for small builds. The record spans 2–31 pages including the header,
-leaving one of the 32 main-only text slots for WebKit. `STR1` pointers and
+even for small builds. The record spans 2–39 pages including the header,
+leaving one of the 40 main-only text slots for WebKit. The body ends at or
+before `0x501a8000` (exclusive). `STR1` pointers and
 `ACX1` class metadata must match the revision's body address. The separate
 instance page remains RW/NX. Libobjc feature bit 5 (`32`) permits reads of method
 metadata and IMPs inside the mapped AppKit body. The two u32s at launch-page

@@ -1086,12 +1086,28 @@ if [[ -n ${EXPAT_DIR:-} ]]; then
   transition_records=("$libsystem" "$xml_foundation" "$xml_objc" "$xml_parser")
   web="$SPACE_DIR/fixtures/darwin-webview/xml-worker.macho"
   web_ok=('space> darwinrun web' 'WebView delegates and frame + XML worker XPath: PASS' 'darwin: process exit 0')
-  run_linked xml-ui-worker "$web" 'darwinrun web\ndarwinrun web webkit\ndarwinrun web appkit-header\ndarwinrun web appkit-body\ndarwinrun web\n' \
-    "${transition_records[@]}" "27:$BUILD_DIR/appkit.bin" "41:$BUILD_DIR/webkit.bin"
-  sed -n '/^space> darwinrun web$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
-    "${web_ok[@]}" 'space> darwinrun web webkit' 'XML worker: calling WebView.frameLoadDelegate' 'darwin: process exit -1' \
-    'space> darwinrun web appkit-header' 'XML worker: calling NSView.frame' 'darwin: process exit -1' \
-    'space> darwinrun web appkit-body' 'XML worker: calling NSProgressIndicator.style' 'darwin: process exit -1' "${web_ok[@]}" 'space> halt')
+  python3 - "$BUILD_DIR" <<'PY'
+from pathlib import Path
+import struct, sys
+out = Path(sys.argv[1])
+original = (out / 'appkit.bin').read_bytes()
+assert original[4060:4064] == b'AKT4' and len(original) <= 39 * 4096
+for pages in (39, 40):
+    image = bytearray(original.ljust(pages * 4096, b'\0'))
+    struct.pack_into('<I', image, 4056, len(image))
+    (out / f'appkit-{pages}.bin').write_bytes(image)
+PY
+  for suffix in '' -39; do
+    run_linked "xml-ui-worker$suffix" "$web" 'darwinrun web\ndarwinrun web webkit\ndarwinrun web appkit-header\ndarwinrun web appkit-body\ndarwinrun web\n' \
+      "${transition_records[@]}" "27:$BUILD_DIR/appkit$suffix.bin" "41:$BUILD_DIR/webkit.bin"
+    sed -n '/^space> darwinrun web$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+      "${web_ok[@]}" 'space> darwinrun web webkit' 'XML worker: calling WebView.frameLoadDelegate' 'darwin: process exit -1' \
+      'space> darwinrun web appkit-header' 'XML worker: calling NSView.frame' 'darwin: process exit -1' \
+      'space> darwinrun web appkit-body' 'XML worker: calling NSProgressIndicator.style' 'darwin: process exit -1' "${web_ok[@]}" 'space> halt')
+  done
+  if python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/linked.bin" \
+    "27:$BUILD_DIR/appkit-40.bin" 2>"$BUILD_DIR/appkit-error.log"; then exit 1; fi
+  grep -qxF "invalid Darwin user library: $BUILD_DIR/appkit-40.bin" "$BUILD_DIR/appkit-error.log"
   for provider in appkit webkit; do
     appkit=appkit; webkit=webkit; offset=4048
     if [[ $provider == appkit ]]; then appkit=appkit-legacy; else webkit=webkit-legacy; offset=4092; fi

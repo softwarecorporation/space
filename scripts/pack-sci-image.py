@@ -404,7 +404,7 @@ for spec in args.specs:
             raise SystemExit(f'expected SPARMv1 x86_64 Mach-O translator: {source}')
     elif kind in (21, 22, 23, 24, 27, 28, 29, 30, 31, 32, 33, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44):
         extended_appkit = kind == 27 and blob[4060:4064] == b'AKT4'
-        limit = {21: 64 * 1024, 23: 17 * 4096, 24: 64 * 1024, 27: (31 if extended_appkit else 17) * 4096, 29: 64 * 1024, 30: 8192, 32: 256 * 1024, 36: 64 * 1024, 37: 256 * 1024, 38: 64 * 1024, 39: 64 * 1024, 42: 64 * 1024, 43: 128 * 1024, 44: 256 * 1024}.get(kind, 4096)
+        limit = {21: 64 * 1024, 23: 17 * 4096, 24: 64 * 1024, 27: (39 if extended_appkit else 17) * 4096, 29: 64 * 1024, 30: 8192, 32: 256 * 1024, 36: 64 * 1024, 37: 256 * 1024, 38: 64 * 1024, 39: 64 * 1024, 42: 64 * 1024, 43: 128 * 1024, 44: 256 * 1024}.get(kind, 4096)
         if not 4096 <= len(blob) <= limit or len(blob) % 4096 or blob[:8] != b'SPDYLIB1':
             raise SystemExit(f"invalid Darwin user library: {source}")
         if kind == 23:

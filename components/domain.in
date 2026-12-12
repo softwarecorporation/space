@@ -201,7 +201,7 @@ const DOMAIN-FRAMES = 1584   // two 160-byte GPR + CPL3 IRET frames
 const DOMAIN-CONTEXT = 1904 // current index, runnable, wake token, started
 const DOMAIN-TIMER-IRQ = 1936 // service IRQ0 on return even without a worker
 const DOMAIN-MAIN-TEXT = 1944 // count followed by kernel PTE addresses
-const DOMAIN-MAIN-TEXT-LIMIT = 32
+const DOMAIN-MAIN-TEXT-LIMIT = 40
 
 fn domain-user-context() -> Int { return load64(domain-syscall-args + DOMAIN-CONTEXT) }
 

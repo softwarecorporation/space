@@ -68,7 +68,7 @@ int main(int argc, char **argv) {
     assert(!chdir(argv[1]));
     int fd = open("appkit.bin", O_RDONLY);
     struct stat st;
-    assert(fd >= 0 && !fstat(fd, &st) && st.st_size > 4096 && st.st_size <= 31 * 4096);
+    assert(fd >= 0 && !fstat(fd, &st) && st.st_size > 4096 && st.st_size <= 39 * 4096);
     map(0x50004000, 4096, fd, 0);
     assert(!memcmp((void *)0x50004fdc, "AKT4", 4));
     map(0x50182000, st.st_size - 4096, fd, 4096);

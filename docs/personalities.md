@@ -2237,10 +2237,11 @@ body-relative symbol and class-object offsets. Only ObjC2 class and metaclass
 symbols with matching metadata are accepted. Libobjc feature bit 15 enables
 body class discovery; older runtimes cannot bind these additional classes.
 The primary export rows and main-only execution policy do not change.
-The packager allows 17 pages for legacy AppKit images and 31 pages
-(124 KiB including the header) for `AKT4`. The latter maps its body at
-`0x50182000`. The current builder shares repeated nib field lists and keeps
-archive walkers out of line to fit the same reservation with catalog support.
+The packager allows 17 pages for legacy AppKit images and 39 pages
+(156 KiB including the header) for `AKT4`. The latter maps its body at
+`0x50182000`. The loader reserves the remaining main-only slot for WebKit.
+At the limit, the XML worker test checks that WebKit and both AppKit regions
+remain non-executable on the worker and that the next launch succeeds.
 
 The [graphics-context SDK client](../fixtures/darwin-graphics-context/) paints
 clipped rectangles on the window that holds the modal loan. During painting,
