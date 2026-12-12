@@ -401,6 +401,18 @@ for swapped in (True,False):
 standard=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
 run(standard,True)
 if len(sys.argv)>3: (Path(sys.argv[3])/'StandardPopups.nib').write_bytes(standard)
+# Sloth connects a populated popup to a separate submenu after decoding its cell.
+outlet=add({'$class':U(12),'NSSource':view,'NSDestination':U(43),'NSLabel':add('menu')})
+o[7]['NS.objects'].append(outlet)
+o[325]['NS.objects'].append(outlet); o[326]['NS.objects'].append(add(outlet.data))
+linked=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+q=run(linked,True); assert q.n==65 and q.m==57
+if len(sys.argv)>3: (Path(sys.argv[3])/'PopupOutlet.nib').write_bytes(linked)
+for change in (dict(NSLabel=U(11)),dict(NSDestination=items[0]),dict(NSDestination=empty_menu)):
+    bad_link=plistlib.loads(linked)
+    bad_link['$objects'][outlet.data].update(change)
+    run(plistlib.dumps(bad_link,fmt=plistlib.FMT_BINARY),False)
+a=plistlib.loads(standard); o=a['$objects']; cell=o[control['NSCell'].data]
 swap_class=add({'$classname':'NSClassSwapper','$classes':['NSClassSwapper','NSObject']})
 o[empty_view.data].update({'$class':swap_class,'NSClassName':add('VolumesPopUpButton'),'NSOriginalClassName':add('NSPopUpButton')})
 cell['NSMenuItem']=items[0]

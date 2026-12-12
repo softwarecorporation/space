@@ -72,12 +72,16 @@ The suite also renumbers the UIDs and reverses the ownership/connection tables.
 A bad action ABI, incompatible outlet, missing class, or absent target method
 must exit 127 without reaching the delegate initializer or window setter.
 
-The popup client uses two synthetic extensions of the Return-key archive.
+The popup checks use three synthetic extensions of the Return-key archive.
 `popups` verifies two distinct standard controls, an empty menu and a
 non-first selection before launch. After launch, the client dispatches Read
 through the menu, checks that the control sends itself, then tries the disabled
 separator. Removing an item and replacing the menu clear the private cell
-targets without detaching the remaining items. `swapped-popup` requires the
+targets without detaching the remaining items. `popup-outlet` connects the
+populated control to an existing submenu. The client has no `setMenu:`
+selector of its own. It verifies submenu identity, parent and selection in
+`awakeFromNib`, then dispatches an action through the shared submenu.
+`swapped-popup` requires the
 missing `VolumesPopUpButton` subclass and must fail before `init`. These are
 guest method calls, not pointer tracking or a launch of Sloth.
 

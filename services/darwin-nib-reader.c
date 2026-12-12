@@ -807,11 +807,14 @@ static int plan_link(struct plan_reader *p,struct darwin_nib_plan *q,unsigned ui
     if (src>=p->r.objects.n || dst>=p->r.objects.n || !p->slot[src] || !p->slot[dst] || q->link_count>=nib_plan_links) return 0;
     struct nib_span s=plan_slice(&p->r,label);
     if (kind==nib_outlet) {
-        if (!plan_identifier(s) || (p->kind[src]!=nib_custom && p->kind[src]!=nib_menu)) return 0;
-        if (src==q->owner || p->kind[src]==nib_menu) {
+        if (!plan_identifier(s)) return 0;
+        if (p->kind[src]==nib_popup) {
+            if (!nib_equal(s,"menu") || p->kind[dst]!=nib_menu ||
+                p->kind[q->objects[p->slot[dst]-1].parent]==nib_popup_cell) return 0;
+        } else if (src==q->owner || p->kind[src]==nib_menu) {
             if (!nib_equal(s,"delegate") || p->kind[dst]!=nib_custom || dst==q->owner) return 0;
             if (src==q->owner) q->delegate=dst;
-        }
+        } else if (p->kind[src]!=nib_custom) return 0;
     } else {
         if (!nib_selector(s) || s.p[s.n-1]!=':') return 0;
         for (unsigned j=0;j+1<s.n;++j) if (s.p[j]==':') return 0;

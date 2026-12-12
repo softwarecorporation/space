@@ -99,9 +99,11 @@ access-mode popup. AppKit builds standard `NSPopUpButton` instances with
 their own cells and ordered menus. In the connected SDK guest, `awakeFromNib`
 observed Write selected at index 3. Dispatching Read changed the selection
 and sent the popup to the delegate. A disabled separator sent nothing.
-The custom class swapper still fails before initialization. The original nib also connects
-the access-mode popup to a separate submenu and binds its selected value to
-user defaults. Those connections cannot be inferred from the item titles.
+Sloth's access-mode popup also has a `menu` outlet to a separate submenu.
+The guest setter replaces the cell's initial menu before `awakeFromNib`,
+preserving the submenu's original parent and actions. This does not apply
+the separate `selectedValue` binding to user defaults. The unresolved
+`VolumesPopUpButton` class swapper still fails before initialization.
 
 On Sloth's original archive the first unrecognized class is now
 `NSTableHeaderView` (row 193). The archive also declares

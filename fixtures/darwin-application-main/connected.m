@@ -42,19 +42,23 @@ static unsigned stage;
 #define CALLBACK(sel) - (void)sel:(id)sender { received=sender; }
 ACTIONS(CALLBACK)
 #ifdef POPUPS
+#ifndef MENU_OUTLET
 static id popupSender;
 - (void)popupChanged:(id)sender {
     if (popupSender || !sender) exit(25);
     popupSender=sender;
 }
+#endif
 static BOOL standardPopup(NSPopUpButton *button) {
     return object_getClass(button)==NSPopUpButton.class &&
         object_getClass(button.cell)==NSPopUpButtonCell.class && button.cell.controlView==button;
 }
+#ifndef MENU_OUTLET
 static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     return button.indexOfSelectedItem==index && button.selectedItem==[button.menu itemAtIndex:index] &&
         [button.selectedItem.title isEqualToString:title];
 }
+#endif
 #endif
 - (void)awakeFromNib {
     NSMenu *menu=self.statusItemMenu, *sub=[menu itemAtIndex:3].submenu;
@@ -70,11 +74,16 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     if (children.count!=7) exit(26);
     NSPopUpButton *empty=[children objectAtIndex:5], *popup=[children objectAtIndex:6];
     if (!standardPopup(empty) || !standardPopup(popup) || !empty.menu || empty.menu.numberOfItems ||
-        empty.numberOfItems || empty.selectedItem || empty.indexOfSelectedItem!=-1 ||
-        popup.numberOfItems!=5 || popup.menu.numberOfItems!=5 || !selected(popup,3,@"Write") ||
+        empty.numberOfItems || empty.selectedItem || empty.indexOfSelectedItem!=-1) exit(27);
+#ifdef MENU_OUTLET
+    if (popup.menu!=sub || popup.numberOfItems!=2 || popup.selectedItem!=[sub itemAtIndex:0]) exit(34);
+    puts("connected: awake verified shared submenu and replacement selection");
+#else
+    if (popup.numberOfItems!=5 || popup.menu.numberOfItems!=5 || !selected(popup,3,@"Write") ||
         ![popup.menu itemAtIndex:1].isSeparatorItem) exit(27);
     popup.target=self; popup.action=@selector(popupChanged:);
     puts("connected: awake verified empty popup and Write selection");
+#endif
 #else
     if (children.count!=5) exit(14);
 #endif
@@ -86,7 +95,7 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 - (void)applicationWillFinishLaunching:(NSNotification *)n { if (n.object!=NSApp || stage!=1) exit(15); stage=2; }
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
     if (n.object!=NSApp || stage!=2) exit(16);
-#ifdef POPUPS
+#if defined(POPUPS) && !defined(MENU_OUTLET)
     NSPopUpButton *popup=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:6];
     if (popupSender) exit(28);
     [popup.menu performActionForItemAtIndex:2];

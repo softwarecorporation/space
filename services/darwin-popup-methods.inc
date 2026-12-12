@@ -12,7 +12,11 @@ align 8, db 0
 popup_cell_methods: dd 24,1
     dq popup_action_sel, setter_types, popup_item_action
 style_names popup, 'NSPopUpButton'
-appkit_class popup, button_class, button_meta, 184, popup_methods, popup_class_methods, 168
+align 8, db 0
+popup_properties: dd 16,1
+    dq menu_sel, .attrs
+.attrs: db 'T@"NSMenu",&',0
+appkit_class popup, button_class, button_meta, 184, popup_methods, popup_class_methods, 168, popup_properties
 section .rodata
 extern popup_menu, popup_set_menu, popup_at, popup_count, popup_add, popup_remove_all, popup_dealloc
 extern popup_selected, popup_index, popup_title, popup_select, popup_select_index

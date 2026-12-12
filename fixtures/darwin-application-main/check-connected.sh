@@ -8,11 +8,12 @@ python3 "$here/connected-nib.py" "$nib" header > "$out/expected.h"
 clang-19 -std=c11 -Os -Wall -Wextra -Werror -DSPACE_NIB_STARTUP_PLAN -I"$root/services" \
     -fPIC -shared "$root/services/darwin-nib-reader.c" -o "$out/reader.so"
 python3 "$here/../darwin-nib-plan/check-reader.py" "$out/reader.so" "$nib" "$out"
-for client in capture stock popup-client; do
+for client in capture stock popup-client outlet-client; do
     flags=()
     case $client in
         stock) flags=(-DPROVIDER_LINKS);;
         popup-client) flags=(-DPOPUPS);;
+        outlet-client) flags=(-DPOPUPS -DMENU_OUTLET);;
     esac
     clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -Os -Wall -Wextra -Werror -fobjc-arc -fno-stack-protector \
         -I"$out" "${flags[@]}" -c "$here/connected.m" -o "$out/$client.o"
@@ -20,11 +21,13 @@ for client in capture stock popup-client; do
         -framework AppKit -framework Foundation -lobjc -lSystem -o "$out/$client"
 done
 if grep -aEq 'submenuAction:|orderFrontStandardAboutPanel:' "$out/stock"; then echo 'stock client references provider selector' >&2; exit 1; fi
-for mode in connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups swapped-popup; do
+if grep -aq 'setMenu:' "$out/outlet-client"; then echo 'outlet client references menu setter' >&2; exit 1; fi
+for mode in connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup; do
     run="$out/$mode"; app="$run/LaunchProbe.app/Contents"; mkdir -p "$app/MacOS" "$app/Resources"
     startup="$app/Resources/Startup.nib"
     case $mode in
         popups) client=popup-client; cp "$out/StandardPopups.nib" "$startup";;
+        popup-outlet) client=outlet-client; cp "$out/PopupOutlet.nib" "$startup";;
         swapped-popup) client=popup-client; cp "$out/Popups.nib" "$startup";;
         *) client=capture; if [[ $mode == provider-links ]]; then client=stock; fi
            python3 "$here/connected-nib.py" "$nib" "$mode" > "$startup";;
