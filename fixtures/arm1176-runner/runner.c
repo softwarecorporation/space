@@ -108,7 +108,7 @@ BUS(32)
 
 /* libc scans a NUL-terminated native string. Snapshot the checked guest
  * span first: a shared surface is not a stable native C string. */
-static void arm_perror(uint32_t va,uint32_t bytes) {
+static void arm_perror(uint32_t va,uint32_t bytes,int fd) {
     char local[128], *prefix=NULL;
     if (va) {
         if (!bytes) deny();
@@ -119,7 +119,12 @@ static void arm_perror(uint32_t va,uint32_t bytes) {
         if (prefix[bytes-1]) deny();
     } else if (bytes) deny();
     errno=(int32_t)read32(NULL,ARM_ERRNO);
-    perror(prefix); /* Space libSystem owns the error messages, stderr and write checks. */
+    /* No guest switch can occur inside this synchronous libSystem call. */
+    FILE *original=stderr;
+    FILE slave={._flags=__SNBF|__SWR,._file=fd};
+    if (fd!=STDERR_FILENO) stderr=&slave;
+    perror(prefix);
+    stderr=original;
     write32(NULL,ARM_ERRNO,errno);
     if (prefix && prefix!=local) free(prefix);
 }
@@ -703,8 +708,8 @@ static int linked_svc(uint32_t pc) {
         cpu.r[0] = rc < 0 ? errno : rc;
         saved = rc < 0 ? saved | ARM_CPSR_C : saved & ~ARM_CPSR_C;
     } else if (pc==perror_va+OFF_perror_svc) {
-        if (child_state==child_running && pty.output[0]) return 0;
-        arm_perror(cpu.r[0],cpu.r[1]);
+        int terminal=child_state==child_running && pty.output[0];
+        arm_perror(cpu.r[0],cpu.r[1],terminal ? (slave_open(2) ? pty.output[1] : -1) : STDERR_FILENO);
     } else if (child_state==child_running) return 0;
     else if (pc==VA_log_submit && cpu.r[1]<=512) {
         unsigned len=cpu.r[1];

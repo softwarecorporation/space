@@ -6,6 +6,7 @@
 #include <signal.h>
 #include <sys/ioctl.h>
 #include <util.h>
+#include <stdio.h>
 
 struct imports {
     __typeof__(&_exit) exit;
@@ -20,6 +21,7 @@ struct imports {
     __typeof__(&signal) signal;
     __typeof__(&forkpty) forkpty;
     __typeof__(&ioctl) ioctl;
+    __typeof__(&perror) report;
 };
 static const struct imports *const api=(void *)0x3000;
 static volatile int *const global=(void *)0x30a0;
@@ -120,6 +122,11 @@ int check(int argc,char **argv,void *code,void (*handler)(int)) {
             if (api->write(2,buf,1)!=1) return 150;
         }
         if (api->close(0) || api->read(0,buf,1)!=-1 || *api->err!=EBADF) return 168;
+        *api->err=ENOENT;
+        api->report(NULL);
+        if (*api->err!=ENOENT || api->close(2)) return 169;
+        api->report(NULL);
+        if (*api->err!=EBADF) return 170;
         api->exit(29);
     }
     if (master<5 || api->ioctl(master,TIOCGWINSZ,&observed) || observed.ws_xpixel!=320 || observed.ws_ypixel!=210) return 151;
@@ -130,7 +137,9 @@ int check(int argc,char **argv,void *code,void (*handler)(int)) {
     if (api->read(master,buf,4)!=1 || buf[0]!=42) return 153;
     if (api->read(master,buf,1)!=-1 || *api->err!=EAGAIN) return 154;
     if (api->write(master,data+1,1)!=1 || api->read(master,buf,4)!=1 || buf[0]!=85) return 155;
-    if (api->write(master,data+2,1)!=1 || api->read(master,buf,4)!=1 || buf[0]!=171) return 156;
+    if (api->write(master,data+2,1)!=1 || api->read(master,buf,1)!=1 || buf[0]!=171) return 156;
+    unsigned char message[32];
+    if (api->read(master,message,sizeof message)!=26 || message[0]!='N' || message[24]!='y' || message[25]!='\n') return 171;
     if (global[2]!=child || global[1]!=(29<<8) || api->read(master,buf,1)!=0 || api->close(master)) return 157;
     if (api->signal(SIGCHLD,SIG_DFL)!=handler) return 158;
     child=api->forkpty(&master,NULL,NULL,NULL);

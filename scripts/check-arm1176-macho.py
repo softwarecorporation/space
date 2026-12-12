@@ -98,7 +98,7 @@ def ordinary_launches(root, out, args, cases, common, boot):
     if args.iphone_sdk:
         client = out/'pipe.macho'
         entry = 0x1000+28+struct.unpack_from('<I',client.read_bytes(),20)[0]
-        header = f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 12 indirect 12 relocations 0\n'
+        header = f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 13 indirect 13 relocations 0\n'
         complete = ('darwinrun pipe',header+'ARM interpreted _exit\ndarwin: process exit 0')
         check('ordinary-pipe',client,[complete,('darwinrun pipe R',header+'ARM memory denied\ndarwin: process exit 1'),complete])
         client = out/'rune.macho'

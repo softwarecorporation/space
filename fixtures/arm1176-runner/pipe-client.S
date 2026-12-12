@@ -9,7 +9,7 @@ segment __PAGEZERO,0,0,4096,0,0,0,0
 segment __TEXT,1,0x1000,8192,0,8192,7,5
 section __text,__TEXT,0x1000+entry-image,text_end-entry,entry-image,0x80000400
 segment __DATA,2,0x3000,4096,8192,4096,7,3
-section __nl_symbol_ptr,__DATA,0x3000,48,8192,6
+section __nl_symbol_ptr,__DATA,0x3000,52,8192,6
 section __data,__DATA,0x30a0,12,0x20a0,0
 segment __LINKEDIT,0,0x4000,4096,12288,end-symbols,7,1
 .long 14,28,12
@@ -20,8 +20,8 @@ dylib:
 .asciz "/usr/lib/libSystem.B.dylib"
 .balign 4
 symcmd:
-.long 2,24,symbols-image,12,strings-image,end-strings
-.long 11,80,0,0,0,0,0,12,0,0,0,0,0,0,indirect-image,12,0,0,0,0
+.long 2,24,symbols-image,13,strings-image,end-strings
+.long 11,80,0,0,0,0,0,13,0,0,0,0,0,0,indirect-image,13,0,0,0,0
 .long 5,84,1,17
 .zero 60
 .long 0x1000+entry-image,0
@@ -46,13 +46,13 @@ check:
 .incbin "pipe-client.text"
 text_end:
 .org 8192
-.zero 48
+.zero 52
 .org 12288
 symbols:
-.irp name,raw,pipe,read,write,close,err,fcntl,fork,wait,signal,pty,ioctl
+.irp name,raw,pipe,read,write,close,err,fcntl,fork,wait,signal,pty,ioctl,report
     .long \name-strings,0x01000001,0
 .endr
-indirect: .long 0,1,2,3,4,5,6,7,8,9,10,11
+indirect: .long 0,1,2,3,4,5,6,7,8,9,10,11,12
 strings: .byte 0
 raw: .asciz "__exit"
 pipe: .asciz "_pipe"
@@ -66,4 +66,5 @@ wait: .asciz "_wait"
 signal: .asciz "_signal"
 pty: .asciz "_forkpty"
 ioctl: .asciz "_ioctl"
+report: .asciz "_perror"
 end:
