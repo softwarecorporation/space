@@ -861,6 +861,22 @@ static int matches_delay(const struct delay_block *b, const struct delay_block *
         key_has_equality(b->argument) && (signed char)foundation_send(b->argument,"isEqual:",query->argument));
 }
 
+static void submit_main(const void *block)
+{
+    const void *queue=descriptor_api("__dispatch_main_q",sizeof "__dispatch_main_q");
+    void (*submit)(const void *, const void *)=descriptor_api("_dispatch_async",sizeof "_dispatch_async");
+    submit(queue,block);
+}
+
+#ifndef SPACE_FOUNDATION_XML
+void operation_submit(const void *self, const char *cmd, const void *block)
+{
+    (void)self; (void)cmd;
+    if (!(*(const uint32_t *)0x4ffffff8 & 1) || !libsystem_has_worker_page()) foundation_unsupported();
+    submit_main(block);
+}
+#endif
+
 static void perform_request(const void *target, const char *action, const void *argument, double delay, int cancel)
 {
     if (!(*(const uint32_t *)0x4ffffff8 & 1) || !libsystem_has_worker_page() ||
@@ -873,9 +889,7 @@ static void perform_request(const void *target, const char *action, const void *
     void (*task)(const struct delay_block *, double, match) = libsystem_lookup("_space_main_task_v1",sizeof "_space_main_task_v1");
     if (task) { task(&block,delay,cancel ? matches_delay : NULL); return; }
     if (cancel || delay != 0) foundation_unsupported();
-    const void *queue=descriptor_api("__dispatch_main_q",sizeof "__dispatch_main_q");
-    void (*submit)(const void *, const struct delay_block *)=descriptor_api("_dispatch_async",sizeof "_dispatch_async");
-    submit(queue,&block);
+    submit_main(&block);
 }
 
 void delay_perform(const void *target, const char *cmd, const char *action, const void *argument, double delay)

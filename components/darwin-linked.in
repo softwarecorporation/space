@@ -547,7 +547,7 @@ fn darwin-load-provider(idx: Int) -> Int {
     } else if size != 4096 { return 0 }
     let version = darwin-extra-version(page)
     if version < 0 { return 0 }
-    if memcmp(page + 988, "FWP1", 4) == 0 && version != 2 { return 0 }
+    if memcmp(page + 988, "FWP1", 4) == 0 && version < 2 { return 0 }
     if memcmp(page + 1972, "FXW1", 4) == 0 && (version != 3 || memcmp(page + 988, "XFD2", 4) != 0) { return 0 }
     if version != 0 {
       let pos = load32(page + 980)

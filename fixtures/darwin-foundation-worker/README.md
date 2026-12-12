@@ -18,7 +18,7 @@ darwin: process exit 0
 ```
 
 `FWP1` admits **only** the mapped graph of worker-capable libSystem (21),
-ordinary plain Foundation (23, `FEX2` with `FWP1`), and counted libobjc
+ordinary plain Foundation (23, `FEX3` or legacy `FEX2` with `FWP1`), and counted libobjc
 (24, feature bits `0x7fff` and observer ABI `OWR1`). Record 20 is the SDK
 client. The packager also generates executable-path metadata (25).
 The client has no CoreFoundation load command or bind. Clearing `FWP1`,

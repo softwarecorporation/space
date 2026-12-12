@@ -22,6 +22,18 @@ For a relaunch check, run `dispatch-main.macho leave` first. It prints only
 would exit 11 if invoked. The next no-argument launch must still produce the
 four lines above and exit 0. Every output line ends in LF.
 
+## Foundation main operations
+
+`operations.macho` links plain Foundation, libobjc and libSystem. `mainQueue`
+returns the same object across calls. A pair of stack blocks captures different
+values. A direct dispatch between them must run second, and the operation
+submitted by the first block must run last. Only then does the client print
+`main operations: PASS` and exit 0.
+
+`leave` exits before dispatch starts. The next launch must not inherit that
+work. On Space, `private` must exit 127 when it tries to create another queue.
+The XML Foundation variant does not export this class.
+
 ## Once callbacks
 
 On macOS (Intel or Rosetta), run `./dispatch-main.macho once` twice. Each

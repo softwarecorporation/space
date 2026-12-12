@@ -21,12 +21,11 @@ build_darwin_providers() {
         body+=(-I"$out")
         if [[ $name == foundation-xml ]]; then
           src="$services/darwin-foundation"; defines=(-DSPACE_FOUNDATION_XML=1)
-          image="$out/foundation-xml.elf"
-          # Favor compact branches for the guest CPU, without changing the ISA
-          # baseline, method addresses in the header, or the RX reservation.
-          body+=(-mtune=nehalem -fno-jump-tables -Wl,-plugin-opt=-enable-machine-outliner=always)
-          body+=(-flto -ffunction-sections -fdata-sections -Wl,--oformat,elf64-x86-64,--gc-sections,--undefined=string_class)
-        fi ;;
+        fi
+        image="$out/$name.elf"
+        # Keep plain Foundation below the extended CoreFoundation mapping boundary.
+        body+=(-mtune=nehalem -fno-jump-tables -Wl,-plugin-opt=-enable-machine-outliner=always)
+        body+=(-flto -ffunction-sections -fdata-sections -Wl,--oformat,elf64-x86-64,--gc-sections,--undefined=string_class) ;;
       appkit) base=0x50004000; opt=-Oz; body=(-Wl,--defsym,provider_body=0x500f0000); limit=65536
         if [[ -n ${ZLIB_DIR:-} ]]; then defines+=(-DSPACE_APPKIT_CATALOG=1); fi
         # Keep both variants within the same RX reservation.

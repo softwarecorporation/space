@@ -441,7 +441,7 @@ for spec in args.specs:
             if len(blob) != required or (marker == b'FND3' and required < 8192):
                 raise SystemExit(f"wrong Foundation image size: {source}")
             tag = blob[0x3d0:0x3d4]
-            if foundation_xml == b'FWP1' and tag != b'FEX2':
+            if foundation_xml == b'FWP1' and tag not in (b'FEX2', b'FEX3'):
                 raise SystemExit(f"invalid plain Foundation worker layout: {source}")
             if blob[1972:1976] == b'FXW1' and (foundation_xml != b'XFD2' or tag != b'FEX3'):
                 raise SystemExit(f"invalid XML Foundation worker layout: {source}")

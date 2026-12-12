@@ -134,6 +134,9 @@ dd archiver_export-$$, archiver_class-$$, unarchiver_export-$$, unarchiver_class
 %ifdef SPACE_FOUNDATION_XML
 dd xml_export-$$, xml_class-$$
 dd xml_element_export-$$, xml_element_class-$$, xml_node_export-$$, xml_node_class-$$
+%else
+dd operation_queue_export-$$, operation_queue_class-$$
+dd operation_queue_meta_export-$$, operation_queue_meta-$$
 %endif
 exports_end:
 
@@ -172,9 +175,6 @@ align 8, db 0
 section .provider
 %endmacro
 ; The shared NSString ABI does not move when XML classes are selected.
-%ifndef SPACE_FOUNDATION_XML
-array_export: db '_OBJC_CLASS_$_NSArray',0
-%endif
 class_lookup_export: db '_NSClassFromString',0
 array_name equ array_export + 14
 timer_name equ timer_export + 14
@@ -209,13 +209,11 @@ class_string_export: db '_NSStringFromClass',0
 ; there for objc_getClass. Only static metaclass imports need this continuation.
 times 0x3d0-($-$$) db 0
 %define body_offset(sym) (sym - 0x500e0000 + 4096)
-%ifdef SPACE_FOUNDATION_XML
 db 'FEX3'
 dd body_offset(extra_exports), (extra_exports_end-extra_exports)/8
+%ifdef SPACE_FOUNDATION_XML
 db 'XFD2'                        ; attribute-aware XML2 parser required
 %else
-db 'FEX2'
-dd extra_exports-$$, (extra_exports_end-extra_exports)/8
 db 'FWP1'                        ; plain Foundation, counted two-context ABI
 %endif
 times 0x3e0-($-$$) db 0         ; retain the following Foundation header layout
@@ -418,9 +416,34 @@ xml_element_export: db '_OBJC_CLASS_$_NSXMLElement',0
 xml_element_name equ xml_element_export + 14
 xml_node_name equ xml_node_export + 14
 xml_name equ xml_export + 14
+%else
+operation_queue_export: db '_OBJC_CLASS_$_NSOperationQueue',0
+operation_queue_meta_export: db '_OBJC_METACLASS_$_NSOperationQueue',0
+operation_queue_name equ operation_queue_export + 14
+foundation_class operation_queue, 8, operation_methods, operation_factories
 section .rodata
 align 8, db 0
+extern operation_submit
+operation_main: dq operation_queue_class
+operation_factories: dd 24, 2
+    dq .main, object_type, operation_main_queue
+    dq alloc_sel, object_type, foundation_unsupported
+.main: db 'mainQueue',0
+align 8, db 0
+operation_methods: dd 24, 3
+    dq .add, visit_type, operation_submit
+    dq retain_sel, object_type, string_self
+    dq release_sel, void_type, string_self
+.add: db 'addOperationWithBlock:',0
+section .text
+operation_main_queue:
+    lea rax,[operation_main]
+    ret
+section .provider
+times 0x6ea-($-$$) db 0         ; NSArray name ends at the former directory boundary
 %endif
+section .rodata
+align 8, db 0
 %macro meta_rows 1-*
 %rep %0
     dd body_offset(%1 %+ _meta_export), %1 %+ _meta-foundation_header
@@ -433,8 +456,8 @@ meta_rows bundle, pipe, array, process, assertion, task, string, thread, formatt
 meta_rows dict, timer, charset, error, exception, handle, manager, download
 extra_exports_end:
 section .provider
-%ifdef SPACE_FOUNDATION_XML
 array_export: db '_OBJC_CLASS_$_NSArray',0
+%ifdef SPACE_FOUNDATION_XML
 charset_export: db '_OBJC_CLASS_$_NSCharacterSet',0
 xml_node_export: db '_OBJC_CLASS_$_NSXMLNode',0
 %else

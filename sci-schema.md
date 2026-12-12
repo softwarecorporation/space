@@ -271,7 +271,10 @@ the extra directory to address the entire contiguous **file**, not guest virtual
 memory. The loader and packager check the `_OBJC_METACLASS_$_` prefix, a
 nonempty class name terminated within 256 bytes, and room for an aligned
 40-byte target in the header. Primary names still address the header only.
-In plain Foundation, `FWP1` at offset 988 requires `FEX2` and `FND3`. It
+In plain Foundation, `FWP1` at offset 988 requires `FND3` and either `FEX2`
+or `FEX3`. Current plain builds use `FEX3` so the main operation queue's
+class and metaclass fit in the first page. Older loaders reject this combination.
+The worker marker
 allows binding the global dispatch queue only when the mapped libraries are
 libSystem (`GCD2`), Foundation and libobjc (feature bits 0–14 and `OWR1`).
 An implicitly mapped library also counts. Older plain images lack `FWP1`;

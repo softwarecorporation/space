@@ -950,6 +950,14 @@ run_linked foundation-keys "$SPACE_DIR/fixtures/darwin-foundation-keys/foundatio
 grep -A1 -xF 'Foundation keys: PASS' "$SERIAL_LOG" | cmp - <(printf 'Foundation keys: PASS\ndarwin: process exit 0\n')
 echo 'PASS: Foundation keys and CoreFoundation URL resource keys have stable string values across Objective-C and CF calls'
 
+operations="$SPACE_DIR/fixtures/darwin-dispatch-main/operations.macho"
+run_linked operations "$operations" 'darwinrun ops leave\ndarwinrun ops\ndarwinrun ops private\ndarwinrun ops\n' "${foundation[@]}"
+ops_ok=('space> darwinrun ops' 'main operations: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun ops leave$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun ops leave' 'darwin: process exit 0' "${ops_ok[@]}" \
+  'space> darwinrun ops private' 'allocating private queue' 'darwin: process exit 127' "${ops_ok[@]}" 'space> halt')
+echo 'PASS: Foundation main operations share dispatch FIFO, refuse private queues and discard work on exit'
+
 readers="$SPACE_DIR/fixtures/darwin-foundation-worker"
 reader_records=("${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin")
 check_observer_retirement() {
@@ -1633,7 +1641,7 @@ if [[ -n ${EXPAT_DIR:-} ]]; then
   cp "$xml_fixture/"*.xml "$bundle/Contents/Resources/"
   cp "$xml_fixture/Feed #1.xml" "$bundle/Contents/Resources/Omitted.xml"
   check_observer_retirement xml-retire "${xml_records[@]}" "43:$BUILD_DIR/xml.bin"
-  # Same static metaclass import as the plain Foundation test, now through FEX3.
+  # The XML variant uses the same body directory as plain Foundation.
   run_linked xml-array-class "$array_client" 'darwinrun array\n' "${xml_records[@]}" "43:$BUILD_DIR/xml.bin"
   grep -A1 -xF 'CoreFoundation NSArray: PASS' "$SERIAL_LOG" | cmp - <(printf 'CoreFoundation NSArray: PASS\ndarwin: process exit 0\n')
   run_linked missing-xml "$bundle" 'darwinrun xml check\n' "${xml_records[@]}"

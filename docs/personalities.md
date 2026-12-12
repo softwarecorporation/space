@@ -40,9 +40,9 @@ second spelling selects the 454,720-byte Sparkle framework. The release passes
 `--verify-developer-id` on macOS. In QEMU the verified Sparkle image passes
 inspection, including its two run paths and a 16-byte jump table in `__text`.
 Sparkle binds `_CFBundleCopyInfoDictionaryInDirectory`, `_NSClassFromString`,
-`_NSFileModificationDate`, `_NSZeroRect` and AppKit's `NSBox`. Its next
-unresolved strong import is Foundation's `NSOperationQueue`. Binding stops
-before app entry.
+`_NSFileModificationDate`, `_NSZeroRect`, AppKit's `NSBox` and Foundation's
+`NSOperationQueue`. Its next unresolved strong import is `NSViewController`.
+Binding stops before app entry.
 
 For a bundled library, `LC_DATA_IN_CODE` describes inline data, not fixups.
 The loader checks that the table occupies a disjoint range of `__LINKEDIT`
@@ -1021,7 +1021,8 @@ unscheduled timers. Sparkle references the scheduled factory, which Space
 refuses; no run loop delivers timed callbacks yet. The class and metaclass
 binds require libobjc's checked method-signature lookup. Existing Foundation
 exports keep their addresses; the `NSFormatter`, `NSByteCountFormatter`, and
-`NSDictionary` metaclass names now require FEX2 directory lookup.
+`NSDictionary` metaclass names use the extra directory (`FEX3` in current
+images, `FEX2` in older plain images).
 
 Signed Sparkle resolves `NSURL` (lookup 90), `NSURLDownload` (91),
 `NSURLRequest` (92), and `NSUserDefaults` (93, CoreFoundation ordinal 13).
@@ -1188,6 +1189,13 @@ The same Mach-O passed on macOS and in Space. Sparkle also selects Foundation
 and other providers outside this two-library contract.
 The verified framework still refuses this import before guest entry.
 Without verified packaging the guest refuses the framework.
+
+Plain Foundation's `+[NSOperationQueue mainQueue]` returns a single immutable
+queue object. `addOperationWithBlock:` submits to the activation's existing
+libSystem main queue. The [SDK client](../fixtures/darwin-dispatch-main/operations.m)
+checks deferred execution, ordering with direct dispatch, nested submissions
+and cleanup across launches. Private queues and `NSOperation` objects are
+unsupported. XML Foundation reserves that header space for parser classes.
 
 Sparkle passes the main queue to `dispatch_async`. Guest libSystem copies
 each submitted Block and runs it in submission order when a client enters
