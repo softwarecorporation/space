@@ -51,6 +51,16 @@ int main(int argc, char **argv)
     int bundle = open(argv[1], O_RDONLY), pinned = open("/tmp/pin", O_CREAT | O_EXCL | O_RDWR, 0);
     if (bundle < 0 || pinned < 0 || !sealed(argv[1], 5, 6) || !scratch("/tmp/pin", 3)) return 6;
     if (unlink("/tmp/pin") || !scratch("/tmp", 3) || close(bundle)) return 7;
+    struct statfs mounts[3];
+    if (getfsstat(NULL, 0, MNT_NOWAIT) != 3) return 15;
+    memset(mounts, 0xa5, sizeof mounts);
+    if (getfsstat(mounts, 2 * sizeof v - 1, MNT_WAIT) != 1 ||
+        strcmp(mounts[0].f_mntonname, "/") || mounts[0].f_blocks != 5 ||
+        !(mounts[0].f_flags & MNT_RDONLY) || mounts[1].f_bsize != 0xa5a5a5a5) return 16;
+    if (getfsstat(mounts, sizeof mounts, MNT_NOWAIT) != 3 ||
+        strcmp(mounts[1].f_mntonname, "/tmp") || strcmp(mounts[2].f_mntonname, "/Users/guest") ||
+        mounts[1].f_bfree != 3 || mounts[2].f_bfree != 3) return 17;
+    if (getfsstat((struct statfs *)1, sizeof v, MNT_NOWAIT) != -1 || errno != EFAULT) return 18;
     if (statfs("/tmp/pin", &v) != -1 || errno != ENOENT) return 8;
     char name[] = "/tmp/a";
     for (unsigned i = 0; i < 3; ++i, ++name[5]) {

@@ -951,6 +951,7 @@ fn darwin-app-trap(frame: Int) -> Int {
   if number == 0x2000005 { rc = darwin-bundle-open(a, b, c) }
   if number == 0x2000006 { rc = darwin-bundle-close(a) }
   if number == 0x2000000 + DARWIN-SYS-CHDIR { rc = darwin-bundle-chdir(a) }
+  if number == 0x2000000 + DARWIN-SYS-GETCWD { rc = darwin-bundle-getcwd(a, b) }
   if number == 0x2000000 + DARWIN-SYS-MKDIR { rc = darwin-tmp-directory(a, b, 0) }
   if number == 0x2000000 + DARWIN-SYS-RMDIR { rc = darwin-tmp-directory(a, 0, 1) }
   if number == 0x2000000 + DARWIN-SYS-PIPE { rc = darwin-bundle-pipe(frame) }

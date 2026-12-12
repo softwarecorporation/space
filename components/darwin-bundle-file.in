@@ -8,7 +8,7 @@ import "../services/time.in"
 var darwin-bundle-first: Int = 0
 var darwin-bundle-end: Int = 0
 var darwin-bundle-query: Int = 0 // one bounded copy for this synchronous activation
-var darwin-cwd-size: Int = 0 // directory prefix (including slash) in the second half of the query allocation
+var darwin-cwd-size: Int = 0 // bytes including NUL in the second half of the query allocation; 0 denotes root
 var darwin-bundle-query-tmp: Int = 0 // scratch root length, zero for read-only paths
 var darwin-bundle-files: [Int] = [0, 0]
 var darwin-bundle-offsets: [Int] = [0, 0]
@@ -89,11 +89,13 @@ fn darwin-bundle-copy-path(pathva: Int) -> Int {
   if pos == 0 { return DARWIN-ENOENT }
   if pos < 0 { return pos }
   let q = darwin-bundle-query
-  if darwin-cwd-size != 0 && load8(q) != 47 {
-    if pos + darwin-cwd-size >= 1024 { return DARWIN-ENAMETOOLONG }
-    memmove(q + darwin-cwd-size, q, pos + 1)
-    memcpy(q, q + 1024, darwin-cwd-size)
-    pos = pos + darwin-cwd-size
+  if load8(q) != 47 {
+    let prefix = max(1, darwin-cwd-size)
+    if pos + prefix >= 1024 { return DARWIN-ENAMETOOLONG }
+    memmove(q + prefix, q, pos + 1)
+    memcpy(q, q + 1024, prefix - 1)
+    store8(q + prefix - 1, 47)
+    pos = pos + prefix
   }
   darwin-bundle-query-tmp = darwin-tmp-root-length(q, pos)
   return pos
@@ -108,10 +110,22 @@ fn darwin-bundle-chdir(path: Int) -> Int {
     if darwin-bundle-query-tmp == 0 || (load64(entry) & DARWIN-TMP-DIR) == 0 { return DARWIN-ENOTDIR }
     if (load64(entry) & 0x40) == 0 { return DARWIN-EACCES }
   }
-  let cwd = darwin-bundle-query + 1024
-  memcpy(cwd, darwin-bundle-query, n)
-  if load8(cwd + n - 1) != 47 { store8(cwd + n, 47); n = n + 1 }
-  darwin-cwd-size = n
+  if load8(darwin-bundle-query + n - 1) == 47 { n = n - 1 }
+  darwin-cwd-size = 0
+  if n != 0 {
+    memcpy(darwin-bundle-query + 1024, darwin-bundle-query, n)
+    store8(darwin-bundle-query + 1024 + n, 0)
+    darwin-cwd-size = n + 1
+  }
+  return 0
+}
+
+fn darwin-bundle-getcwd(dest: Int, capacity: Int) -> Int {
+  let n = max(2, darwin-cwd-size)
+  if capacity < n { return DARWIN-ERANGE }
+  if !darwin-buffer-mapped(dest, n, 7) { return DARWIN-EFAULT }
+  if darwin-cwd-size == 0 { darwin-bundle-copy(dest, "/", 2, 0) }
+  else { darwin-bundle-copy(dest, darwin-bundle-query + 1024, n, 0) }
   return 0
 }
 

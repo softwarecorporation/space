@@ -1,6 +1,7 @@
 #import <Foundation/NSData.h>
 #import <Foundation/NSFileHandle.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -24,6 +25,12 @@ int main(int argc, char **argv) {
     int s = [br fileDescriptor], t = [bw fileDescriptor];
     if (r < 0 || w < 0 || s < 0 || t < 0 || r == w || s == t ||
         r == s || r == t || w == s || w == t) return 3;
+    if (fcntl(r, F_GETOWN, 0) != 0 || fcntl(w, F_GETOWN, 0) != 0) return 15;
+    if (fcntl(r, F_GETFL) != (O_RDONLY | O_NONBLOCK) ||
+        fcntl(w, F_GETFL) != (O_WRONLY | O_NONBLOCK)) return 16;
+    if (fcntl(r, F_SETFD, FD_CLOEXEC) || fcntl(r, F_GETFD) != FD_CLOEXEC ||
+        fcntl(w, F_GETFD) != 0) return 17;
+    if (fcntl(r, F_SETFL, 0) != -1 || errno != EINVAL) return 18;
 
     static const unsigned char left[] = {0x61, 0x00, 0xff, 0x62};
     static const unsigned char right[] = {0xbe, 0x00, 0xef};
@@ -39,6 +46,7 @@ int main(int argc, char **argv) {
     if (read(r, buf, 1) != 0) return 7;
     [ar closeFile];
     if (!closed_reader(r)) return 8;
+    if (fcntl(r, F_GETOWN, 0) != -1 || errno != EBADF) return 19;
 
     NSPipe *c = [NSPipe pipe];
     NSFileHandle *cr = [c fileHandleForReading], *cw = [c fileHandleForWriting];
@@ -46,6 +54,7 @@ int main(int argc, char **argv) {
         cr == ar || cr == aw || cw == ar || cw == aw) return 9;
     int u = [cr fileDescriptor], v = [cw fileDescriptor];
     if (!((u == r && v == w) || (u == w && v == r))) return 10;
+    if (fcntl(u, F_GETFD) || fcntl(v, F_GETFD)) return 20;
     [ar closeFile];
     [aw closeFile];
     [cw writeData:one];

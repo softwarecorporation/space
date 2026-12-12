@@ -33,11 +33,14 @@ fn darwin-bundle-pipe(frame: Int) -> Int {
 
 const DARWIN-F-GETFL = 3
 const DARWIN-F-SETFL = 4
+const DARWIN-F-GETOWN = 5
 const DARWIN-O-NONBLOCK = 4
 
 fn darwin-linked-pipe-fcntl(fd: Int, cmd: Int, arg: Int) -> Int {
   let backing = darwin-linked-pipe-backing(fd)
   if backing == 0 { return DARWIN-EBADF }
+  // These nonblocking rings never register a SIGIO/SIGURG recipient.
+  if cmd == DARWIN-F-GETOWN { return 0 }
   if cmd == DARWIN-F-GETFL {
     if darwin-pipe-end(backing) == 0 { return DARWIN-O-RDONLY | DARWIN-O-NONBLOCK }
     return DARWIN-O-WRONLY | DARWIN-O-NONBLOCK

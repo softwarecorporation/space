@@ -443,6 +443,18 @@ void *guest_calloc(size_t count, size_t size)
 extern int file_open(const char *, int, int), file_close(int);
 extern intptr_t file_read(int, void *, size_t);
 extern int64_t file_seek(int fd, int64_t offset, int whence);
+extern int file_getcwd(char *, size_t);
+
+char *guest_getcwd(char *dst, size_t size)
+{
+    if (dst && !size) { *errno_slot() = 22; return NULL; }
+    if (!dst && !size) size = 1024;
+    char *path = dst ? dst : guest_malloc(size);
+    if (!path) return NULL;
+    if (file_getcwd(path, size) == 0) return path;
+    if (!dst) guest_free(path);
+    return NULL;
+}
 
 /* Linked stdio is a raw serial stream without terminal discipline. A
  * zero-distance SEEK_CUR distinguishes live files and streams from bad fds. */
@@ -460,7 +472,9 @@ struct guest_volume {
     uint64_t blocks, bfree, bavail, files, ffree;
     uint8_t identity[16];
     uint32_t flags;
-    uint8_t rest[2100];
+    uint32_t subtype;
+    char type_name[16], mount_point[1024], source[1024];
+    uint32_t reserved[8];
 };
 _Static_assert(sizeof(struct guest_volume) == 2168 && offsetof(struct guest_volume, flags) == 64,
                "Darwin x86_64 INODE64 statfs");
@@ -503,6 +517,25 @@ int guest_statfs(const char *path, struct guest_volume *out)
     out->files = files;
     out->flags = flags;
     return 0;
+}
+
+int guest_getfsstat(struct guest_volume *out, int bytes, int flags)
+{
+    /* All three guest roots are memory-backed. Both scratch views share quota. */
+    static const char roots[][13] = { "/", "/tmp", "/Users/guest" };
+    int count = sizeof roots / sizeof roots[0];
+    if (bytes < 0 || (flags != 0 && flags != 1 && flags != 2 && flags != 4)) {
+        *errno_slot() = 22;
+        return -1;
+    }
+    if (!out) return count;
+    int slots = bytes / sizeof *out;
+    if (slots < count) count = slots;
+    for (int i = 0; i < count; ++i) {
+        if (guest_statfs(roots[i], &out[i])) return -1;
+        copy(out[i].mount_point, roots[i], sizeof roots[i]);
+    }
+    return count;
 }
 
 /* macOS 10.12 x86_64 INODE64 layouts. SPBFILE1 has regular-file data and

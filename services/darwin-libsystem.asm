@@ -86,7 +86,13 @@ dd asl_send_name, asl_send, asl_release_name, asl_release, asl_close_name, asl_r
 dd os_log_create_name, os_log_create, os_log_internal_name, os_log_internal, os_release_name, os_release
 dd checked_bounded_format_name, checked_bounded_format
 dd chdir_name, file_chdir
+dd fcntl_name, file_fcntl
+dd getcwd_name, getcwd_entry
+dd getfsstat_name, getfsstat_entry
 exports_end:
+getfsstat_name: db '_getfsstat$INODE64',0
+getcwd_name: db '_getcwd',0
+fcntl_name: db '_fcntl',0
 chdir_name: db '_chdir',0
 task_name: db '_space_main_task_v1',0
 rune_name: db '__DefaultRuneLocale',0
@@ -380,6 +386,13 @@ file_pipe:
 file_chdir:
     mov eax,0x200000c
     jmp file_call
+file_fcntl:
+    mov eax,0x200005c
+    jmp file_call
+extern guest_getcwd
+getcwd_entry: jmp guest_getcwd
+extern guest_getfsstat
+getfsstat_entry: jmp guest_getfsstat
 file_mkdir:
     mov eax,0x2000088
     jmp file_call
@@ -523,7 +536,9 @@ length:
 .done:
     ret
 
-move:
+move: jmp move_body
+section .text
+move_body:
     mov rcx,rdi
     sub rcx,rsi
     cmp rcx,rdx
@@ -536,6 +551,7 @@ move:
     test rdx,rdx
     jnz .back
     ret
+section .provider
 copy:
     mov rax,rdi
     mov rcx,rdx
@@ -560,7 +576,13 @@ fill:
     mov rax,r8
     ret
 
-compare:
+compare: jmp compare_body
+section .text
+global file_getcwd
+file_getcwd:
+    mov eax,0x20000c0
+    jmp file_call
+compare_body:
     xor eax,eax
     mov rcx,rdx
     repe cmpsb                  ; zero count leaves ZF set from xor
@@ -571,9 +593,13 @@ compare:
 .equal:
     ret
 
-string_compare:
+section .provider
+string_compare: jmp string_body
+bounded_string_compare: jmp bounded_string_body
+section .text
+string_body:
     mov rdx,-1
-bounded_string_compare:
+bounded_string_body:
     xor eax,eax
     test rdx,rdx
     jz .done
@@ -593,6 +619,7 @@ bounded_string_compare:
 
 ; Clear fractional significand bits without assuming SSE4.1 or changing the
 ; caller's rounding mode. Increment a negative magnitude before truncation.
+section .provider
 floor_double:
     jmp floor_body
 

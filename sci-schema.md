@@ -1003,7 +1003,9 @@ mapping nor a VFS mount.
 Linked Darwin `chdir` stores an activation-local path prefix. After a successful
 change, relative paths use that prefix before the normal guest lookup and
 permission checks. The combined path, including NUL, must fit in 1024 bytes.
-Absolute paths ignore the prefix. Launch and teardown clear it.
+Absolute paths ignore the prefix. Launch and teardown reset it to `/`.
+The linked `getcwd` trap checks the destination length and writable guest
+mapping before copying the terminated path. Allocation belongs to libSystem.
 
 The linked Darwin `statfs` adapter reports the sealed namespace as read-only,
 counting selected payload bytes and distinct guest files and directories. On

@@ -70,8 +70,14 @@ superclass and metaclass bind at `0x100029908` and `0x100029930`. Foundation
 imports `NSRegularExpression` (`0x100029498`), `NSScanner` (`0x100029538`)
 and `NSSortDescriptor` (`0x100029598`) resolve through the selected AppKit
 image. Sloth's checked `%s` formatting call at `0x10000a5a1` now binds to
-libSystem, as does `_chdir` (`0x100021210`). Binding next stops at `_fcntl`,
-before entry.
+libSystem, as do `_chdir`, `_fcntl`, `_getcwd` and `_getfsstat$INODE64`.
+Binding next stops at `_getpwuid`, before entry.
+
+Sloth counts mounts at `0x10000446c` and requests the records at `0x10000448e`.
+The [volume client](../fixtures/darwin-statfs/statfs.c) exercises both calls
+in QEMU. The guest sees a sealed `/` and two writable roots, `/tmp` and
+`/Users/guest`, sharing a single quota. A short buffer receives only whole
+records. The query never enumerates the host's mounts.
 
 The [sort descriptor client](../fixtures/darwin-sort-descriptor/client.m)
 compares dictionary values by key and calls a guest-defined selector. It
@@ -330,7 +336,10 @@ activation reset, and failure without entropy. No host directory is created.
 Linked `chdir` selects an existing guest directory for relative file operations.
 The directory client changes into a private subdirectory, checks that failed
 changes leave it selected, reads and unlinks a relative file, and verifies the
-selection resets at relaunch. Removing the selected directory returns `EBUSY`.
+selection resets to `/` at relaunch. `getcwd` copies the path into a caller
+buffer or allocates an independent guest snapshot for `getcwd(NULL, 0)` as
+used at `0x10000a5c9` in Sloth. A short buffer returns `ERANGE`.
+Removing the selected directory returns `EBUSY`.
 Scratch paths still reject `.` and `..`. This does not change Space's own
 working directory or expose the host filesystem.
 
@@ -1118,15 +1127,18 @@ exactly. Other destination types and number formatting are unsupported.
 Lookup 82 resolves CoreFoundation's `NSObject`
 to the same class and metaclass used by libobjc, without a second root object.
 Lookup 83 resolves Foundation's `NSPipe`. The [SDK pipe client](../fixtures/darwin-pipe-foundation/)
-ran unchanged on macOS 27.2 and Space: two pipes delivered distinct binary
-payloads through `writeData:` and POSIX `read`, and each reader reached EOF
-only after the writer closed and its queued bytes were drained. Guest libSystem
+checks two pipes in QEMU. They deliver distinct binary
+payloads through `writeData:` and POSIX `read`, and each reader reaches EOF
+only after the writer closes and the reader drains the queued bytes. Guest libSystem
 matches [Darwin's x86-64 pipe ABI](https://github.com/apple-oss-distributions/xnu/blob/main/libsyscall/custom/__pipe.s):
 the trap returns two descriptors in registers; user code writes the `int[2]`.
 Each activation can own up to four pipes backed by the existing 4 KiB rings.
 There is no blocking scheduler or `SIGPIPE` delivery here: an empty live pipe
 or full ring returns `EAGAIN`; writing after the last reader closes returns
-`EPIPE`. No descriptors pass to a child process.
+`EPIPE`. No descriptors pass to a child process. Linked `fcntl` checks pipe
+ownership before returning status or changing close-on-exec flags. Sloth
+queries `F_GETOWN` at `0x10000a6bd`. A live pipe has no signal recipient;
+a closed descriptor returns `EBADF`. Regular-file `fcntl` is not implemented.
 
 Lookup 84 resolves Foundation's `NSProcessInfo` at ordinal 2. The [SDK client](../fixtures/darwin-process-info/)
 reads the same positive PID through `processIdentifier` and `getpid()` within

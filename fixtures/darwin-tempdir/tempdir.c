@@ -23,6 +23,8 @@ int main(int argc, char **argv) {
         return puts("tempdir: no RNG") < 0;
     }
     if (argc != 1) return 2;
+    char cwd[sizeof(pattern)];
+    if (getcwd(cwd, 2) != cwd || strcmp(cwd, "/")) return 24;
     if (mkdir("relative", 0700) != -1 || errno != EROFS) return 16;
 
     memcpy(second, pattern, sizeof(pattern));
@@ -42,11 +44,17 @@ int main(int argc, char **argv) {
     if (chdir("file") != -1 || errno != ENOTDIR) return 18;
     if (chdir("missing") != -1 || errno != ENOENT) return 19;
     if (chdir("..") != -1) return 20;
+    if (getcwd(cwd, sizeof cwd - 1) || errno != ERANGE) return 25;
+    if (getcwd(cwd, sizeof cwd) != cwd || strcmp(cwd, first)) return 26;
+    char *saved = getcwd(NULL, 0);
+    if (!saved || strcmp(saved, first)) return 27;
     fd = open("file", O_RDONLY);
     char data[2];
     if (fd < 0 || read(fd, data, 2) != 2 || memcmp(data, "ok", 2) || close(fd)) return 10;
     if (unlink("file") || rmdir(first) != -1 || errno != EBUSY) return 21;
     if (chdir("/") || rmdir(first) || rmdir(second)) return 11;
+    if (strcmp(saved, first)) return 28;
+    free(saved);
     struct stat st;
     if (stat(first, &st) != -1 || errno != ENOENT ||
         stat(second, &st) != -1 || errno != ENOENT) return 12;
