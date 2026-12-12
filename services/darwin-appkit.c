@@ -248,20 +248,6 @@ static __attribute__((noinline)) int read_exact(const struct file *f, uint8_t *p
     return 1;
 }
 
-struct nib_codec {
-    uint64_t tag;
-    __typeof__(darwin_nib_window) *window;
-    __typeof__(darwin_nib_startup_plan) *main_plan;
-};
-
-static const struct nib_codec *nib_codec(void)
-{
-    const struct nib_codec *codec=(const void *)0x500d1000;
-    if (!(*(const uint32_t *)0x4ffffff8 & (1u<<7)) || *(const uint32_t *)0x500d0ff8 <= 4096 ||
-        *(const uint32_t *)0x500d0ffc != UINT32_C(0x32524643) || codec->tag!=UINT64_C(0x314154414442494e)) appkit_unsupported();
-    return codec;
-}
-
 #define SPACE_MANIFEST_UTF8
 #include "darwin-bundle-manifest.h"
 struct nib_names { char *name; unsigned principal, nib; };
@@ -363,6 +349,9 @@ static unsigned main_bundle_length(char path[1024])
 
 static struct text_span map_main_archive(void)
 {
+    /* Menu values may need CoreFoundation even when the nib has no CF imports. */
+    if (!(*(const uint32_t *)0x4ffffff8 & (1u<<7)) || *(const uint32_t *)0x500d0ff8<=4096 ||
+        *(const uint32_t *)0x500d0ffc!=UINT32_C(0x32524643)) appkit_unsupported();
     char path[1024], nib[256];
     unsigned contents = main_bundle_length(path) + sizeof "/Contents/" - 1;
     path_add(path, contents, "Info.plist");
@@ -1254,7 +1243,7 @@ static const void *projected_string(const void *string, const char *text)
 static __attribute__((noinline)) int read_projected_window(const char *outlet, struct nib_window *window)
 {
     struct text_span archive = map_main_archive();
-    int ok = nib_codec()->window(archive.p,archive.n,outlet,window);
+    int ok = darwin_nib_window(archive.p,archive.n,outlet,window);
     launch_unmap(archive);
     return ok;
 }

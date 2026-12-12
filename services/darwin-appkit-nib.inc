@@ -151,7 +151,7 @@ static __attribute__((noinline)) void build_window(const void *app,const unsigne
     for (unsigned j=0;j<p->link_count;++j) {
         const struct nib_plan_link *l=&p->links[j]; char key[256];
         if (l->kind!=nib_outlet || l->source!=p->delegate || l->destination!=uid) continue;
-        if (!nib_codec()->window(bytes,size,launch_text(bytes,l->label,key),&model) || model.window!=uid) appkit_unsupported();
+        if (!darwin_nib_window(bytes,size,launch_text(bytes,l->label,key),&model) || model.window!=uid) appkit_unsupported();
         /* Apply only preflighted actions, after construction. */
         for (unsigned k=0;k<model.count;++k) model.controls[k].target=0;
         struct projected_window *w=materialize_window(app,&model);
@@ -179,7 +179,7 @@ static __attribute__((noinline)) void stage_main(const void *app,struct main_nib
     const unsigned char *bytes=archive.p;
     unsigned size=archive.n;
     struct darwin_nib_plan *p=&g->plan;
-    if (!nib_codec()->main_plan(bytes,size,p)) appkit_unsupported();
+    if (!darwin_nib_main_plan(bytes,size,p)) appkit_unsupported();
     preflight_main(bytes,size,g);
     for (unsigned i=0;i<p->object_count;++i) {
         const struct nib_plan_object *o=&p->objects[i]; Class cls=g->classes[i];

@@ -667,11 +667,11 @@ bindings before calling setters. The nib can span up to 1 MiB without using
 the guest's 64 KiB stack for the file. CoreFoundation can read an ASCII
 bundle identifier alongside UTF-8 metadata, but its inline plist strings
 still reject non-ASCII values rather than treating bytes as UTF-16 units.
-AppKit checks the
-classes, writable typed properties and target method ABIs, connects the graph,
-sends `awakeFromNib` and posts both launch notifications. The private `NIBDATA1`
-table in CoreFoundation's existing RX body supplies only archive decoding;
-AppKit owns object construction, singleton identity, connection and lifecycle.
+AppKit links the read-only nib reader directly. It checks the classes,
+writable typed properties and target method ABIs, connects the graph,
+sends `awakeFromNib` and posts both launch notifications. The launch still
+requires CoreFoundation for menu values. Its retired `NIBDATA1` slot is
+zeroed so older AppKit images refuse it and bundle exports keep their offsets.
 When both launch notifications return, AppKit drains the startup pool and
 enters libSystem's existing main dispatch loop. This can deliver queued work;
 it is not an AppKit event loop, a window server or authority over other apps.

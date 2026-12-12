@@ -33,4 +33,6 @@ struct darwin_nib_plan {
  * without changing out. Availability of every class, outlet write and target
  * selector must be checked by AppKit before activating application objects. */
 int darwin_nib_startup_plan(const unsigned char *bytes, unsigned size, struct darwin_nib_plan *out);
+/* Also normalizes the compact two-object delegate archive. */
+int darwin_nib_main_plan(const unsigned char *bytes, unsigned size, struct darwin_nib_plan *out);
 #endif
