@@ -1,23 +1,31 @@
 /* Guest strings own NUL-terminated UTF-8 in their object slot. NSString
  * indices count UTF-16 units, including both halves of a surrogate pair. */
 enum { string_bytes=sizeof S->file[0].path };
+static int next_scalar(const unsigned char *p,unsigned encoding,unsigned *offset) {
+    unsigned i=*offset;
+    if (i>=string_bytes) return -1;
+    unsigned c=p[i++];
+    if (c>=128) {
+        if (encoding==1 || c<0xc2 || c>0xf4) return -1;
+        unsigned tail=c<0xe0 ? 1 : c<0xf0 ? 2 : 3;
+        c&=0x3f>>tail;
+        for (unsigned j=0;j<tail;++j) {
+            if (i>=string_bytes || (p[i]&0xc0)!=0x80) return -1;
+            c=(c<<6)|(p[i++]&63);
+        }
+        if ((tail==2 && c<0x800) || (tail==3 && c<0x10000) ||
+            (c>=0xd800 && c<=0xdfff) || c>0x10ffff) return -1;
+    }
+    *offset=i;
+    return c;
+}
 static int scan_string(const unsigned char *p,unsigned encoding,unsigned index,unsigned *bytes) {
     if (!p || (encoding!=1 && encoding!=4)) return -1;
     unsigned i=0,n=0;
     while (i<string_bytes) {
-        unsigned c=p[i++];
+        int c=next_scalar(p,encoding,&i);
+        if (c<0) return -1;
         if (!c) { *bytes=i-1; return index==UINT32_MAX ? (int)n : -1; }
-        if (c>=128) {
-            if (encoding==1 || c<0xc2 || c>0xf4) return -1;
-            unsigned tail=c<0xe0 ? 1 : c<0xf0 ? 2 : 3;
-            c&=0x3f>>tail;
-            for (unsigned j=0;j<tail;++j) {
-                if (i>=string_bytes || (p[i]&0xc0)!=0x80) return -1;
-                c=(c<<6)|(p[i++]&63);
-            }
-            if ((tail==2 && c<0x800) || (tail==3 && c<0x10000) ||
-                (c>=0xd800 && c<=0xdfff) || c>0x10ffff) return -1;
-        }
         if (c>=0x10000) {
             c-=0x10000;
             if (index==n++) return 0xd800+(c>>10);
@@ -76,9 +84,54 @@ static void change_string(id self,const char *cmd,id other) {
     for (unsigned i=0;i<bytes;++i) out[offset+i]=p[i];
     out[offset+bytes]=0;
 }
+struct scalar_range { unsigned first,last; };
+static const struct scalar_range digits[]={
+#include "darwin-decimal.inc"
+}, punctuation[]={
+#include "darwin-punctuation.inc"
+};
+extern const struct cls fs_charset;
+static id predefined_set(id cls,const char *cmd) {
+    id set=alloc((id)&fs_charset,0);
+    if (!set) return 0;
+    foundation_extra(set)->words[0]=equal(cmd,"decimalDigitCharacterSet") ? 1 : 2;
+    return autorelease(set,0);
+}
+static signed char scalar_member(id set,const char *cmd,unsigned c) {
+    if (!set || set->isa!=&fs_charset) __builtin_trap();
+    unsigned kind=foundation_extra(set)->words[0];
+    if (kind!=1 && kind!=2) __builtin_trap();
+    const struct scalar_range *ranges=kind==1 ? digits : punctuation;
+    unsigned lo=0,hi=(kind==1 ? sizeof digits : sizeof punctuation)/sizeof *ranges;
+    while (lo<hi) {
+        unsigned mid=(lo+hi)/2;
+        if (c<ranges[mid].first) hi=mid;
+        else if (c>ranges[mid].last) lo=mid+1;
+        else return 1;
+    }
+    return 0;
+}
+struct string_range { unsigned location,length; };
+static struct string_range first_member(id self,const char *cmd,id set) {
+    const unsigned char *p=(const unsigned char *)path_bytes(self,0);
+    unsigned offset=0,location=0;
+    for (;;) {
+        int c=next_scalar(p,4,&offset);
+        if (c<0) __builtin_trap();
+        if (!c) return (struct string_range){INT32_MAX,0};
+        unsigned width=c>=0x10000 ? 2 : 1;
+        if (scalar_member(set,0,c)) return (struct string_range){location,width};
+        location+=width;
+    }
+}
+LIST(charset_class,2,METHOD("decimalDigitCharacterSet","@",predefined_set),
+     METHOD("punctuationCharacterSet","@",predefined_set));
+LIST(charset_methods,2,{"characterIsMember:","c12@0:4S8",(imp)scalar_member},
+     {"longCharacterIsMember:","c12@0:4L8",(imp)scalar_member});
 LIST(string_class,2,METHOD("defaultCStringEncoding","I",default_encoding),
      {"stringWithCString:encoding:","@16@0:4*8I12",(imp)from_cstring});
-LIST(string_methods,5,METHOD("UTF8String","*",path_bytes),METHOD("length","I",string_length),
+LIST(string_methods,6,METHOD("UTF8String","*",path_bytes),METHOD("length","I",string_length),
+     {"rangeOfCharacterFromSet:","{_NSRange=II}12@0:4@8",(imp)first_member},
      METHOD("description","@",identity),{"characterAtIndex:","S12@0:4I8",(imp)string_character},
      {"cStringUsingEncoding:","*12@0:4I8",(imp)encoded_string});
 LIST(mutable_string_class,1,{"stringWithCapacity:","@12@0:4I8",(imp)with_capacity});

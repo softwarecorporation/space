@@ -1976,7 +1976,13 @@ It runs without an Apple kernel and refuses entry when required imports are miss
 | --- | --- | --- |
 | [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip) | Opens its board, reports “Not Solved” for an incomplete board and “Solved!” for a solution entered by tapping. Confirming **New Game** loads the second bundled puzzle. Cancelling keeps the edits. | The [gameplay check](../fixtures/arm1176-runner/check-sudoku-window.py) uses a focused foreground surface. It does not establish save and restore across launches. |
 | [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | With display information, a focused work surface and a selected ARM shell, the original app shows the prompt, accepts keyboard commands, displays child output and reaps the child on exit. | The test shell supports `echo` and `exit`. The raw PTY has no local echo. The plain-text buffer holds 255 UTF-8 bytes. There is no on-screen keyboard or WebKit. |
-| [iPhone Chess r23](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-chess/Chess-r23.zip) | The [release check](../scripts/check-arm1176-macho.py) with `--chess Chess.app` inspects the 88,884-byte executable and resolves 221 of 229 references, including `kill`, early ARM `stat`, `strerror` and `abort`. | The loader refuses entry at Foundation's `NSCharacterSet` class reference. The 261,296-byte `gnuchess` engine also exceeds the child loader's 16 KiB limit. |
+| [iPhone Chess r23](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-chess/Chess-r23.zip) | The [release check](../scripts/check-arm1176-macho.py) with `--chess Chess.app` inspects the 88,884-byte executable and resolves 222 of 229 references, including early ARM `stat`, `strerror`, `abort` and `NSCharacterSet`. | The loader refuses entry at UIKit's `UIProgressIndicator` class reference. The 261,296-byte `gnuchess` engine also exceeds the child loader's 16 KiB limit. |
+
+The [ARM SDK client](../fixtures/arm1176-runner/files-sdk.m) checks decimal and
+punctuation membership, first matches, empty strings and misses. Searches on
+guest strings return UTF-16 ranges, including a two-unit digit after an emoji.
+Sealed ASCII literals also support the search. The [range tables](../fixtures/darwin-character-set/)
+come from macOS 27.2, while the class ABI follows iPhone OS 1A543a.
 
 The [animator client](../fixtures/arm1176-runner/transform-sdk.m) exercises
 the ARM Darwin half-second argument, retained animation descriptors, clock

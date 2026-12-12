@@ -1,4 +1,5 @@
 #import <Foundation/NSBundle.h>
+#import <Foundation/NSCharacterSet.h>
 #import <Foundation/NSFileManager.h>
 #import <Foundation/NSKeyedArchiver.h>
 #import <Foundation/NSDictionary.h>
@@ -14,7 +15,7 @@
 static int eq(const char *a,const char *b) { if(!a || !b) return 0; while (*a && *a==*b) { ++a; ++b; } return *a==*b; }
 int observer(unsigned mode) {
     Class *r=(Class *)0x8028; volatile unsigned *deps=(volatile unsigned *)0x6004;
-    for(unsigned i=0;i<7;++i) if(deps[i] || !r[2+i]) return 1;
+    for(unsigned i=0;i<8;++i) if(deps[i] || !r[2+i]) return 1;
     NSAutoreleasePool *pool=[[r[0] alloc] init]; FilesProbe *probe=[[r[1] alloc] init];
     NSString *puzzles=(id)0x61f0,*board=(id)0x6200,*game=(id)0x6210;
     NSBundle *bundle=[r[2] mainBundle]; NSFileManager *fm=[r[3] defaultManager];
@@ -22,10 +23,33 @@ int observer(unsigned mode) {
     if (mode=='A') { [r[6] archiveRootObject:probe toFile:[probe pathToDataFile]]; return 3; }
     if (mode=='U') { [r[4] unarchiveObjectWithFile:[probe pathToDataFile]]; return 4; }
     int result=0;
+    if (mode=='T') {
+        NSCharacterSet *digits=[r[9] decimalDigitCharacterSet], *punct=[r[9] punctuationCharacterSet];
+        if (![digits characterIsMember:'0'] || ![digits characterIsMember:'9'] ||
+            [digits characterIsMember:'/'] || [digits characterIsMember:':'] || [digits characterIsMember:'e']) return 28;
+        if (![punct characterIsMember:'!'] || ![punct characterIsMember:'_'] || ![punct characterIsMember:'-'] ||
+            [punct characterIsMember:'$'] || [punct characterIsMember:'+'] || [punct characterIsMember:'2']) return 29;
+        NSString *moves=[r[7] stringWithCString:"Ne4+!?5" encoding:NSASCIIStringEncoding];
+        NSRange range=[moves rangeOfCharacterFromSet:digits];
+        if (range.location!=2 || range.length!=1) return 30;
+        range=[moves rangeOfCharacterFromSet:punct];
+        if (range.location!=4 || range.length!=1) return 31;
+        range=[board rangeOfCharacterFromSet:digits];
+        if (range.location!=NSNotFound || range.length) return 32;
+        NSString *empty=[r[7] stringWithCString:"" encoding:NSASCIIStringEncoding];
+        range=[empty rangeOfCharacterFromSet:punct];
+        if (!empty || range.location!=NSNotFound || range.length) return 33;
+        NSString *unicode=[r[7] stringWithCString:"\U0001f600\U0001d7d9\u2014" encoding:NSUTF8StringEncoding];
+        range=[unicode rangeOfCharacterFromSet:digits];
+        if (![digits longCharacterIsMember:0x1d7d9] || range.location!=2 || range.length!=2) return 34;
+        range=[unicode rangeOfCharacterFromSet:punct];
+        if (range.location!=4 || range.length!=1) return 35;
+        [probe release]; [pool drain]; return 141;
+    }
     if (mode=='C') {
         NSMutableString *line=[r[8] stringWithCapacity:32];
         [line appendString:board];
-        pid_t pid=(*(__typeof__(&fork) *)0x6020)();
+        pid_t pid=(*(__typeof__(&fork) *)0x6024)();
         if (pid<0) return 23;
         if (!pid) {
             [line appendString:game];
@@ -34,7 +58,7 @@ int observer(unsigned mode) {
             (*(__typeof__(&_exit) *)0x6000)(31);
         }
         int status;
-        if ((*(__typeof__(&wait) *)0x6024)(&status)!=pid || !WIFEXITED(status) || WEXITSTATUS(status)!=31) return 25;
+        if ((*(__typeof__(&wait) *)0x6028)(&status)!=pid || !WIFEXITED(status) || WEXITSTATUS(status)!=31) return 25;
         if (!eq([line UTF8String],"board") || [line retainCount]!=1) return 26;
         [line appendString:board];
         if (!eq([line UTF8String],"boardboard")) return 27;

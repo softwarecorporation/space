@@ -18,7 +18,15 @@ static const unsigned char *encoded(const struct literal *s,const char *cmd,unsi
 static id identity(id self,const char *cmd) { return self; }
 static void release(id self,const char *cmd) {}
 static const struct cls *class_of(const struct literal *s,const char *cmd) { return s->isa; }
-LIST(methods,9,METHOD("length","I",length),{"characterAtIndex:","S12@0:4I8",(imp)character},
+extern signed char objc_msgSend(id,const char *,unsigned short);
+struct string_range { unsigned location,length; };
+static struct string_range first_member(const struct literal *s,const char *cmd,id set) {
+    for (unsigned i=0;i<s->length;++i)
+        if (objc_msgSend(set,"characterIsMember:",s->bytes[i])) return (struct string_range){i,1};
+    return (struct string_range){0x7fffffff,0};
+}
+LIST(methods,10,METHOD("length","I",length),{"characterAtIndex:","S12@0:4I8",(imp)character},
+     {"rangeOfCharacterFromSet:","{_NSRange=II}12@0:4@8",(imp)first_member},
      METHOD("description","@",identity),
      METHOD("UTF8String","*",utf8),{"cStringUsingEncoding:","*12@0:4I8",(imp)encoded},
      METHOD("class","#",class_of),METHOD("retain","@",identity),METHOD("release","v",release),

@@ -132,6 +132,7 @@ LIST(unarchive_methods,1,{"unarchiveObjectWithFile:","@12@0:4@8",(imp)fs_unsuppo
     static const struct cls var##_meta={&foundation_meta,&meta_parent,label,0,0x4002,48,0,cm}; \
     const struct cls var={&var##_meta,&parent,label,0,0x4001,size,0,im}
 FS_CLASS(fs_string,"NSString",foundation_object,foundation_meta,4,&string_class,&string_methods);
+FS_CLASS(fs_charset,"NSCharacterSet",foundation_object,foundation_meta,4,&charset_class,&charset_methods);
 FS_CLASS(fs_mutable_string,"NSMutableString",fs_string,fs_string_meta,4,&mutable_string_class,&mutable_string_methods);
 FS_CLASS(fs_path,"SpaceBundleString",fs_string,fs_string_meta,4,0,&path_methods);
 FS_CLASS(fs_bundle,"NSBundle",foundation_object,foundation_meta,36,&bundle_class,&bundle_methods);

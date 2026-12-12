@@ -1,9 +1,13 @@
 #import <Foundation/NSCharacterSet.h>
 #include <stdio.h>
+#include <string.h>
 
 // Emit inclusive ranges from the public Foundation API, including supplementary planes.
-int main(void) {
+int main(int argc, char **argv) {
     NSCharacterSet *set = [NSCharacterSet alphanumericCharacterSet];
+    if (argc == 2 && !strcmp(argv[1], "decimal")) set = [NSCharacterSet decimalDigitCharacterSet];
+    else if (argc == 2 && !strcmp(argv[1], "punctuation")) set = [NSCharacterSet punctuationCharacterSet];
+    else if (argc != 1) return 1;
     if (!set) return 1;
     unsigned start = 0;
     int inside = 0;

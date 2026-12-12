@@ -13,6 +13,8 @@ The guest's [alphanumeric ranges](../../services/darwin-alphanumeric.inc) are th
 ```sh
 xcrun clang -framework Foundation fixtures/darwin-character-set/dump-alphanumeric.m -o "$TMPDIR/dump-alphanumeric"
 "$TMPDIR/dump-alphanumeric" | cmp - services/darwin-alphanumeric.inc
+"$TMPDIR/dump-alphanumeric" decimal | cmp - services/darwin-decimal.inc
+"$TMPDIR/dump-alphanumeric" punctuation | cmp - services/darwin-punctuation.inc
 ```
 
-Building and running Space uses the checked-in table; it does not require macOS.
+The ARM Foundation provider uses the decimal and punctuation tables from that same macOS build. Its ObjC1 layout and method encodings come from iPhone OS 1A543a. The Unicode repertoire can include characters added since that firmware. Building and running Space uses the checked-in tables and does not require macOS.

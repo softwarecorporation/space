@@ -267,8 +267,8 @@ static const unsigned char dispatch[] = {
 _Static_assert(sizeof protocol_code<=page && sizeof protocol_ro<=page,"libobjc provider mapping bounds");
 _Static_assert(sizeof cfstring_code<=page && sizeof cfstring_ro<=page,"ARM CF constant string mapping bounds");
 _Static_assert(sizeof rune_locale==3156, "Libc-391.5.22 ARM32 _RuneLocale");
-_Static_assert(ARM_FOUNDATION_CODE+sizeof foundation_code<=ARM_FOUNDATION_RO &&
-               ARM_FOUNDATION_RO+sizeof foundation_ro<=ARM_LAYER_CODE &&
+_Static_assert(ARM_FOUNDATION_CODE+sizeof foundation_code<=ARM_LAYER_CODE &&
+               ARM_FOUNDATION_RO+sizeof foundation_ro<=ARM_FOUNDATION_STATE &&
                ARM_FOUNDATION_STATE+arm_foundation_bytes<=ARM_STACK_BASE, "ARM Foundation mapping bounds");
 _Static_assert(ARM_UIKIT_STATE+arm_uikit_bytes<=ARM_UIKIT_CODE && ARM_UIKIT_CODE+sizeof uikit_code<=ARM_CFSTRING_CODE &&
                ARM_LOG_RO+sizeof log_ro<=ARM_UIKIT_RO && ARM_UIKIT_RO+sizeof uikit_ro<=ARM_ARMFP_CODE &&
@@ -278,13 +278,13 @@ _Static_assert(sizeof cs_code<=page && sizeof cs_ro<=page,"ARM CoreSurface mappi
 _Static_assert(sizeof color_code<=page,"ARM CoreGraphics color mapping bounds");
 _Static_assert(sizeof log_code<=page && sizeof log_ro<=page,"ARM log mapping bounds");
 _Static_assert(sizeof gcc_code<=page && sizeof crt_code<=page && sizeof crt_ro<=page,"ARM runtime mappings");
-_Static_assert(ARM_ARMFP_CODE+sizeof armfp_code<=ARM_CATEGORY_RO && ARM_CATEGORY_RO+page<=ARM_FOUNDATION_STATE,"ARM runtime bounds");
+_Static_assert(ARM_ARMFP_CODE+sizeof armfp_code<=ARM_CATEGORY_RO && ARM_CATEGORY_RO+page<=ARM_FOUNDATION_RO,"ARM runtime bounds");
 static const uint32_t layer_vas[]={VA_lk_layer};
 static const uint32_t protocol_vas[]={VA_objc_object,VA_objc_protocol_class};
 /* SpaceBundleString is a private concrete return type, not an importable class. */
 static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_foundation_array,VA_foundation_mutable_array,
                                    VA_foundation_value,VA_foundation_number,VA_foundation_boxed_number,
-                                   VA_fs_string,VA_fs_mutable_string,VA_fs_bundle,VA_fs_manager,VA_fs_enum,VA_fs_directory,
+                                   VA_fs_string,VA_fs_mutable_string,VA_fs_charset,VA_fs_bundle,VA_fs_manager,VA_fs_enum,VA_fs_directory,
                                    VA_fs_dict,VA_fs_mutable_dict,VA_fs_coder,VA_fs_archive,VA_fs_unarchive};
 static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view,VA_uikit_hardware,VA_uikit_window,
                                    VA_uikit_navbar,VA_uikit_alert,VA_uikit_animation,VA_uikit_transform,VA_uikit_keyboard_impl,
@@ -421,6 +421,7 @@ static const struct arm_export exports[] = {
     {corefoundation,"_CFRetain",VA_cs_retain,rd|ex,0,NULL},
     CLASS_DEP(foundation,NSBundle,fs_bundle), CLASS_DEP(foundation,NSFileManager,fs_manager),
     CLASS_DEP(foundation,NSString,fs_string), CLASS_DEP(foundation,NSMutableString,fs_mutable_string),
+    CLASS_DEP(foundation,NSCharacterSet,fs_charset),
     CLASS_DEP(corefoundation,NSMutableDictionary,fs_mutable_dict), CLASS_DEP(foundation,NSKeyedArchiver,fs_archive),
     CLASS_DEP(foundation,NSKeyedUnarchiver,fs_unarchive),
     {libobjc,"_class_conformsToProtocol",VA_protocol_class_conforms,rd|ex,0,NULL},

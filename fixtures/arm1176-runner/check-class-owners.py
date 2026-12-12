@@ -158,7 +158,10 @@ def file_classes(directory):
             ('NSBundle','NSObject',36,{'+mainBundle':'@8@0:4','-bundlePath':'@8@0:4','-pathForResource:ofType:':'@16@0:4@8@12'}),
             ('NSFileManager','NSObject',4,{'+defaultManager':'@8@0:4','-fileExistsAtPath:':'c12@0:4@8','-enumeratorAtPath:':'@12@0:4@8'}),
             ('NSEnumerator','NSObject',4,{}),('NSDirectoryEnumerator','NSEnumerator',4,{'-nextObject':'@8@0:4'}),
-            ('NSString','NSObject',4,{}),('NSDictionary','NSObject',4,{}),('NSMutableDictionary','NSDictionary',4,{}),
+            ('NSString','NSObject',4,{'-rangeOfCharacterFromSet:':'{_NSRange=II}12@0:4@8'}),
+            ('NSCharacterSet','NSObject',4,{'+decimalDigitCharacterSet':'@8@0:4','+punctuationCharacterSet':'@8@0:4',
+                                           '-characterIsMember:':'c12@0:4S8','-longCharacterIsMember:':'c12@0:4L8'}),
+            ('NSDictionary','NSObject',4,{}),('NSMutableDictionary','NSDictionary',4,{}),
             ('NSCoder','NSObject',4,{}),('NSKeyedArchiver','NSCoder',72,{'+archiveRootObject:toFile:':'c16@0:4@8@12'}),
             ('NSKeyedUnarchiver','NSCoder',72,{'+unarchiveObjectWithFile:':'@12@0:4@8'})]:
         dylib='CoreFoundation' if cls in ('NSDictionary','NSMutableDictionary') else 'Foundation'
@@ -183,7 +186,9 @@ def main():
         assert Path(identity[0]).name==lib
         if lib=='libobjc.A.dylib':
             assert ext['_class_conformsToProtocol']==(612,(15,1,0,0x30e941c8)) and '_objc_getProtocol' not in ext
-        if lib=='Foundation': assert ext['_NSProtocolFromString']==(5199,(15,1,8,0x308ba6ac))
+        if lib=='Foundation':
+            assert ext['_NSProtocolFromString']==(5199,(15,1,8,0x308ba6ac))
+            assert ext['.objc_class_name_NSCharacterSet']==(5411,(3,0,0,0))
         if lib=='UIKit':
             for name in ('UIAnimator','UIAnimation','UITransformAnimation','UIKeyboardImpl','UIKeyboard','UITextLoupe','UIScroller','UITextView',
                          'UIControl','UIImageView','UIImage'):

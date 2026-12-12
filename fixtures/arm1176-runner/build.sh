@@ -126,7 +126,7 @@ for name in live term mach foundation cfstring coresurface layer color uikit pro
     if [[ $name == cfstring ]]; then
         unit=../../services/darwin-armv6-cfstring; entry=cfstring_class
         ro=$(awk '$2=="ARM_CFSTRING_RO" {print $3}' "$here/live-layout.h")
-        extra=("--section-start=.rodata=$ro")
+        extra=("--section-start=.rodata=$ro" "--defsym=objc_msgSend=$((dispatch+off))")
     fi
     if [[ $name == coresurface ]]; then
         unit=../../services/darwin-armv6-coresurface; entry=cs_create
