@@ -6,6 +6,7 @@
 #define SPACE_MANIFEST_UTF8
 #include "darwin-bundle-manifest.h"
 #include "darwin-fts.h"
+#include "darwin-statfs.h"
 
 static int identifier_field(void *ctx, struct text_span key, enum manifest_type type, struct text_span v)
 {
@@ -527,17 +528,27 @@ const void *dictionary_get(const void *dict, const void *key)
     return key && foundation_type(dict) == dictionary_type() ? objc_send(dict, "objectForKey:", key) : NULL;
 }
 
+static const void *new_error(const void *domain, long code)
+{
+    unsigned providers = *(const uint32_t *)0x4ffffff8;
+    if ((providers & foundation_and_objc) != foundation_and_objc) return NULL;
+    if (!domain) {
+        const void *const *cocoa = FOUNDATION("_NSCocoaErrorDomain");
+        if (!cocoa) return NULL;
+        domain = *cocoa;
+    }
+    const void *cls = FOUNDATION("_OBJC_CLASS_$_NSError");
+    if (!cls) return NULL;
+    const void *obj = objc_send(cls, "alloc");
+    return objc_send(obj, "initWithDomain:code:userInfo:", domain, code, NULL);
+}
+
 const void *error_create(const void *allocator, const void *domain, long code, const void *info)
 {
     if (allocator || info) return NULL;
     const struct slot *owner = (const void *)((uintptr_t)domain - offsetof(struct slot, string));
     if (domain != &osstatus_string && (!live_slot(owner, string_tag) || owner->string.isa != owned_class)) return NULL;
-    unsigned providers = *(const uint32_t *)0x4ffffff8;
-    if ((providers & foundation_and_objc) != foundation_and_objc) return NULL;
-    const void *cls = FOUNDATION("_OBJC_CLASS_$_NSError");
-    if (!cls) return NULL;
-    const void *obj = objc_send(cls, "alloc");
-    return objc_send(obj, "initWithDomain:code:userInfo:", domain, code, NULL);
+    return new_error(domain, code);
 }
 
 long error_code(const void *obj)
@@ -1191,7 +1202,56 @@ static int same_string(const struct literal *a, const struct literal *b)
 }
 
 extern const struct literal alias_string __attribute__((visibility("hidden"))),
+                            volume_string __attribute__((visibility("hidden"))),
                             directory_string __attribute__((visibility("hidden")));
+
+static const void *volume_name(const uint8_t *path, long *code)
+{
+    int (*stat_path)(const char *, struct guest_volume *) = SYSTEM(statfs$INODE64);
+    int (*mounts)(struct guest_volume *, int, int) = SYSTEM(getfsstat$INODE64);
+    struct guest_volume rows[guest_mount_count];
+    if (!stat_path || !mounts) return NULL;
+    /* Check the object itself before considering any mount prefix. */
+    if (stat_path((const char *)path, rows)) {
+        int *(*error_slot)(void) = SYSTEM(__error);
+        if (error_slot && *error_slot() == 2) *code = 260; /* NSFileReadNoSuchFileError */
+        return NULL;
+    }
+    if (mounts(rows, sizeof rows, 2) != guest_mount_count) return NULL;
+    const char *best = NULL;
+    size_t length = 0;
+    for (int i = 0; i < guest_mount_count; ++i) {
+        const char *root = rows[i].mount_point;
+        size_t n = 0;
+        while (root[n] && root[n] == path[n]) ++n;
+        if (!root[n] && n > length && (n == 1 || !path[n] || path[n] == '/')) {
+            best = root;
+            length = n;
+        }
+    }
+    if (!best) return NULL;
+    size_t start = length;
+    while (start && best[start - 1] != '/') --start;
+    if (length == 1) start = 0;
+    return ascii_text((const uint8_t *)best + start, length - start);
+}
+
+signed char url_resource_value(const struct objc_url *url, const char *cmd, const void **value,
+                               const struct literal *key, const void **error)
+{
+    (void)cmd;
+    if (!value || !has_deferred_returns()) return 0;
+    *value = NULL;
+    long code = 3328; /* NSFeatureUnsupportedError */
+    uint8_t path[max_url_bytes + 1];
+    if (string_key(key) && same_string(key, &volume_string) && url_get_path(url, 0, path, sizeof path)) {
+        code = 256; /* NSFileReadUnknownError */
+        *value = volume_name(path, &code);
+        if (*value) { defer_objc_return(*value); return 1; }
+    }
+    if (error && (*error = new_error(NULL, code))) defer_objc_return(*error);
+    return 0;
+}
 
 uint8_t url_copy_property(const struct slot *url, const struct literal *key,
                           const void **value, void **error)

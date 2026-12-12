@@ -2,6 +2,8 @@
 #import <Foundation/NSString.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSURL.h>
+#import <Foundation/NSError.h>
+#import <Foundation/FoundationErrors.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
@@ -53,11 +55,29 @@ int main(int argc, char **argv) {
         }
         if (volumes.count != 3) return 7;
         NSString *paths[] = {@"/", @"/tmp", @"/Users/guest"};
+        NSString *names[] = {@"/", @"tmp", @"guest"};
         for (NSUInteger i = 0; i < volumes.count; ++i) {
             NSURL *url = volumes[i];
             if (!url.isFileURL || ![url.path isEqualToString:paths[i]]) return 8;
+            NSString *name = nil;
+            @autoreleasepool {
+                if (![url getResourceValue:&name forKey:NSURLVolumeNameKey error:NULL]) return 31;
+                [name retain];
+            }
+            if (![name isEqualToString:names[i]]) return 32;
+            [name release];
         }
         [volumes release];
+        @autoreleasepool {
+            NSString *name = nil;
+            NSError *error = nil;
+            NSURL *file = [NSURL fileURLWithPath:data ? first : second];
+            if (![file getResourceValue:&name forKey:NSURLVolumeNameKey error:&error] ||
+                ![name isEqualToString:@"/"] || error) return 33;
+            NSURL *missing = [NSURL fileURLWithPath:data ? second : first];
+            if ([missing getResourceValue:&name forKey:NSURLVolumeNameKey error:&error] ||
+                name || error.code != NSFileReadNoSuchFileError) return 34;
+        }
         if ([manager mountedVolumeURLsIncludingResourceValuesForKeys:nil
                 options:NSVolumeEnumerationProduceFileReferenceURLs]) return 9;
     }

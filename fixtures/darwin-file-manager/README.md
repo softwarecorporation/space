@@ -33,6 +33,11 @@ drain, checks the file URLs for `/`, `/tmp` and `/Users/guest`, then asks
 for unsupported file-reference URLs. Exits 7, 8 and 9 mean a wrong count,
 wrong URL or unexpected file-reference result, respectively.
 
+`getResourceValue:forKey:error:` must return `/`, `tmp` and `guest` for
+those roots. Exits 31–32 mean a failed lookup or a wrong name after a pool
+drain. Exit 33 means the selected file did not resolve to `/`. Exit 34
+means the omitted sibling did not clear the output and report Cocoa error 260.
+
 | Selected | Guest commands, in order | Expected exits |
 | --- | --- | --- |
 | `Data` | `darwinrun manager data`, `darwinrun manager omitted`, `darwinrun manager data` | 0, 2, 0 |
@@ -95,6 +100,6 @@ llvm-objdump-19 --macho --section=__TEXT,__objc_methname "$work/file-manager-reb
 ```
 
 The script compares the rebuilt bytes with the fixture (SHA-256
-`cca2e8b1ad31dc405a0c41038d6d9b48bf09b0f2d4b5bc115e24707cf956c3de`). The
+`23ba8122ea16a73d956c7e0ef52c7deb45d861765b6ad3ca3aa08a5d6c9aed4c`). The
 client binds `NSFileManager` from Foundation, Objective-C string constants
 from CoreFoundation, `_objc_msgSend` from libobjc and POSIX calls from libSystem.

@@ -33,7 +33,7 @@ extern provider_image_size
 global input_stream_class, url_class, number_class
 global literal_unsupported, literal_class, owned_class, retain, release, bool_true, bool_false
 global data_class, mutable_data_class, data_ptr, date_class, type_id
-global alias_string, directory_string
+global alias_string, directory_string, volume_string
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
 exports:
@@ -1060,13 +1060,18 @@ url_ro: dd 0, 8, 24, 0
     dq 0, url_name, url_methods, 0, 0, 0, 0
 url_meta_ro: dd 1, 40, 40, 0
     dq 0, url_name, url_class_methods, 0, 0, 0, 0
-url_methods: dd 24, 6
+extern url_resource_value
+url_methods: dd 24, 7
     dq absolute_sel, retain_type, url_absolute_string
     dq is_file_url_sel, stream_available_type, url_is_file
     dq path_sel, retain_type, file_url_path
+    dq .resource, .resource_type, url_resource_value
     dq zone_copy_sel, zone_type, retain
     dq retain_sel, retain_type, retain
     dq release_sel, release_type, release
+.resource: db 'getResourceValue:forKey:error:',0
+.resource_type: db 'c40@0:8o^@16@24o^@32',0
+align 8, db 0
 url_class_methods: dd 24, 4
     dq url_factory_sel, stream_factory_type, http_url_create
     dq file_url_sel, stream_factory_type, file_url_create

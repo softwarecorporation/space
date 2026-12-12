@@ -744,6 +744,14 @@ NSString that both Objective-C and the CFString API can read. The corresponding
 `kCFURL` exports refer to the same guest objects. Reading the volume name key
 does not query a mounted volume.
 
+For `NSURLVolumeNameKey`, `getResourceValue:forKey:error:` first checks the
+file URL with guest `statfs`. It then finds the longest matching mount at a
+path boundary and returns its final component, or `/` for the sealed root.
+The result is autoreleased. An omitted resource produces a nil value and
+`NSFileReadNoSuchFileError` even when its parent is visible. Other keys
+are unsupported by this method. This does not extend the separate sealed
+`FSRef` lookup to scratch files or cache resource values.
+
 The [NSLog SDK client](../fixtures/darwin-nslog/) writes message bodies to
 guest stderr. Foundation accepts literal text, `%%` and `%@`. It sends
 `description` to non-nil objects and formats nil as `(null)`. Unsupported
