@@ -301,7 +301,7 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
        stdio_open, stdio_read, stdio_close, fd_pipe, fd_read, fd_write, fd_close, fd_fcntl, path_stat,
-       process_fork, process_wait, process_waitpid, process_signal, process_pty, process_exec, fd_dup2, terminal_ioctl,
+       process_fork, process_wait, process_waitpid, process_signal, process_pty, process_exec, process_execve, fd_dup2, terminal_ioctl,
        malloc_fn, free_fn, perror_fn, printf_fn, default_locale, mask_fn, lower_fn, cthread_hook,
        pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn,
        mach_start_fn, mach_start_hook, literal_class, log_fn, error_fn };
@@ -356,6 +356,7 @@ static const struct arm_export exports[] = {
     [process_signal] = {libsystem,"_signal",stdio_base+88,rd|ex,sizeof syscall_stub,syscall_stub},
     [process_pty] = {libsystem,"_forkpty",stdio_base+128,rd|ex,sizeof fork_code,fork_code},
     [process_exec] = {libsystem,"_execlp",stdio_base+224,rd|ex,sizeof syscall_stub,syscall_stub},
+    [process_execve] = {libsystem,"_execve",stdio_base+248,rd|ex,sizeof syscall_stub,syscall_stub},
     [terminal_ioctl] = {libsystem,"_ioctl",stdio_base+72,rd|ex,sizeof syscall_stub,syscall_stub},
     [malloc_fn] = {libsystem,"_malloc",malloc_va,rd|ex,sizeof syscall_stub,syscall_stub},
     [free_fn] = {libsystem,"_free",free_va,rd|ex,sizeof syscall_stub,syscall_stub},
@@ -758,15 +759,15 @@ static uint32_t selected_name(int32_t i,uint32_t dest,uint32_t cap) {
 #include "guest-child.h"
 #include "guest-pty.h"
 #include "bundle-png.h"
-static int exec_guest(void);
+static int exec_guest(int vector);
 
 static int linked_svc(uint32_t pc) {
     uint32_t saved = cpu.spsr[ARM_BANK_SVC];
     uint32_t trap = 0u-cpu.r[12];
-    if (pc==exports[process_exec].va) {
+    if (pc==exports[process_exec].va || pc==exports[process_execve].va) {
         arm_set_mode(&cpu,ARM_MODE_USR);
         cpu.cpsr=saved; cpu.r[15]=pc+4;
-        int error=exec_guest();
+        int error=exec_guest(pc==exports[process_execve].va);
         if (error) cpu.r[0]=stream_failure(error,UINT32_MAX);
         return 1;
     }

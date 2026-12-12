@@ -26,13 +26,34 @@ struct imports {
     int (*early_stat)(const char *,unsigned *);
     __typeof__(&dup2) dup;
     __typeof__(&waitpid) waitpid;
+    __typeof__(&execve) execve;
 };
-static const struct imports *const api=(void *)0x3000;
-static volatile int *const global=(void *)0x30a0;
+static const struct imports *const api=(void *)0x4000;
+static volatile int *const global=(void *)0x40a0;
 
 int check(int argc,char **argv,void *code,void (*handler)(int)) {
     int fd[2];
     unsigned char data[]={42,0,254}, buf[4];
+    if (argc==5) {
+        int input[2],status=-1;
+        /* The child probes the original output writer (6) after exec. */
+        if (api->pipe(fd) || fd[1]!=6 || api->pipe(input)) return 212;
+        if (api->fcntl(fd[1],F_SETFD,FD_CLOEXEC) || api->write(input[1],data,1)!=1) return 213;
+        pid_t child=api->fork();
+        if (child<0) return 214;
+        if (!child) {
+            char *env[]={argv[4][0]=='X' ? argv[4] : NULL,NULL};
+            if (api->dup(input[0],0) || api->dup(fd[1],1)!=1 || api->close(2)) return 215;
+            if (api->execve(argv[2],argv+1,env)!=-1 || *api->err!=ENOENT) return 216;
+            if (api->execve(argv[3],argv+1,env)!=-1 || *api->err!=ENOEXEC) return 217;
+            api->execve(argv[1],argv+1,env);
+            return 218;
+        }
+        if (api->waitpid(child,&status,0)!=child || status!=(37<<8)) return 219;
+        if (api->read(fd[0],buf,sizeof buf)!=2 || buf[0]!=43 || buf[1]!=argv[4][0]) return 220;
+        if (api->close(input[0]) || api->close(input[1]) || api->close(fd[0]) || api->close(fd[1])) return 221;
+        return 0;
+    }
     if (argc==6) {
         int master=-1,status=-1;
         unsigned record[24];
@@ -52,7 +73,7 @@ int check(int argc,char **argv,void *code,void (*handler)(int)) {
         }
         int active=argv[4][0]=='o';
         if (active) {
-            const char *prefix=(void *)0x30ac,*suffix=prefix+7,*reply=suffix+14;
+            const char *prefix=(void *)0x40ac,*suffix=prefix+7,*reply=suffix+14;
             char text[64];
             if (api->read(master,text,sizeof text)!=2 || text[0]!='$' || text[1]!=' ') return 196;
             if (api->write(master,prefix,7)!=7 || api->write(master,argv[5],4)!=4) return 197;

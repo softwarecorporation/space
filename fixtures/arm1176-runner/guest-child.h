@@ -9,17 +9,21 @@ static unsigned char *snapshot_end;
  * The translator's private streams (3,4) never enter this table. */
 enum { child_fd_count=13 };
 static int child_fd[child_fd_count];
+static unsigned child_cloexec;
 
 static void inherit_descriptors(void) {
+    child_cloexec=0;
     for (int i=0;i<child_fd_count;++i) {
-        child_fd[i]=-1;
-        if (i==1 || i==2 || (i>=5 && linked_call3(0x200005c,i,F_GETFD,0)>=0)) child_fd[i]=i;
+        long flags=i>=5 ? linked_call3(0x200005c,i,F_GETFD,0) : (i==1 || i==2 ? 0 : -1);
+        child_fd[i]=flags<0 ? -1 : i;
+        if (flags>=0 && (flags&FD_CLOEXEC)) child_cloexec|=1u<<i;
     }
 }
 
 static uint32_t duplicate_child_fd(unsigned old,unsigned dest) {
     if (old>=child_fd_count || child_fd[old]<0 || dest>=child_fd_count || dest==3 || dest==4)
         return stream_failure(EBADF,UINT32_MAX);
+    if (old!=dest) child_cloexec&=~(1u<<dest);
     child_fd[dest]=child_fd[old];
     return dest;
 }

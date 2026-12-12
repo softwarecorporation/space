@@ -1970,7 +1970,7 @@ It runs without an Apple kernel and refuses entry when required imports are miss
 | --- | --- | --- |
 | [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip) | Opens its board, reports “Not Solved” for an incomplete board and “Solved!” for a solution entered by tapping. Confirming **New Game** loads the second bundled puzzle. Cancelling keeps the edits. | The [gameplay check](../fixtures/arm1176-runner/check-sudoku-window.py) uses a focused foreground surface. It does not establish save and restore across launches. |
 | [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | With display information, a focused work surface and a selected ARM shell, the original app shows the prompt, accepts keyboard commands, displays child output and reaps the child on exit. | The test shell supports `echo` and `exit`. The raw PTY has no local echo. The plain-text buffer holds 255 UTF-8 bytes. There is no on-screen keyboard or WebKit. |
-| [iPhone Chess r23](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-chess/Chess-r23.zip) | The [release check](../scripts/check-arm1176-macho.py) with `--chess Chess.app` inspects the 88,884-byte executable and resolves 206 of 229 references, including `dup2` and `waitpid`. | The first missing import is `_execve`. The loader refuses entry. Neither the board nor its separate engine runs. |
+| [iPhone Chess r23](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-chess/Chess-r23.zip) | The [release check](../scripts/check-arm1176-macho.py) with `--chess Chess.app` inspects the 88,884-byte executable and resolves 208 of 229 references, including `dup2`, `waitpid` and `execve`. | The first missing import is `_fprintf`. The loader refuses entry. The 261,296-byte `gnuchess` engine also exceeds the child loader's 16 KiB limit. |
 
 The [animator client](../fixtures/arm1176-runner/transform-sdk.m) exercises
 the ARM Darwin half-second argument, retained animation descriptors, clock
@@ -2033,9 +2033,10 @@ and `exit`, not POSIX shell syntax. It writes a prompt and waits for input
 under MobileTerminal. The separate pipe client verifies split commands,
 unknown-command diagnostics and the exit status observed by the parent.
 
-The child can replace itself once with a selected ARM Mach-O at the bundle root.
-The [replacement test](../fixtures/arm1176-runner/exec-child.S) checks guest arguments
-and terminal output. The parent resumes with its own memory and can reap the child.
+A child can replace itself once with a selected ARM Mach-O at the bundle root.
+The [replacement test](../fixtures/arm1176-runner/exec-child.S) exercises `execlp`
+with a terminal and `execve` with redirected pipes. The parent resumes with its own
+memory and can reap the child. Neither call starts a host process.
 
 [Reproduce the ARM release checks](../fixtures/arm1176-runner/README.md#reproduce).
 

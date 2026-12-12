@@ -42,20 +42,46 @@ shell:
     ldr r0,[sp]
     cmp r0,#4
     bne fail
-    ldr r0,[sp,#16]            // first argument spilled to the caller's stack
+    ldr r0,[sp,#16]            // argv[3], spilled for execlp
     ldrb r6,[r0]
+    ldr r1,[sp,#20]            // argv terminator
+    cmp r1,#0
+    bne fail
+    ldr r1,[sp,#24]            // empty env or one copy of the final X=1 word
+    cmp r6,#'X'
+    bne check_null
+    cmp r1,#0
+    beq fail
+compare_env:
+    ldrb r2,[r0],#1
+    ldrb r3,[r1],#1
+    cmp r2,r3
+    bne fail
+    cmp r2,#0
+    bne compare_env
+    ldr r1,[sp,#28]
+check_null:
+    cmp r1,#0
+    bne fail
     mov r0,#9216               // 18,432 steps; exec must not refill the turn
 1:  subs r0,r0,#1
     bne 1b
     sub sp,sp,#8
-    mov r0,#2                  // closed slave stderr stays closed
+    mov r0,#2                  // closed stderr stays closed
     mov r1,sp
     mov r2,#1
     ldr ip,[r4,#8]
     blx ip
     cmn r0,#1
     bne fail
-    mov r0,#0                  // suspend and resume via the master
+    mov r0,#6                  // CLOEXEC writer gone, dup2 alias on stdout survives
+    mov r1,sp
+    mov r2,#1
+    ldr ip,[r4,#8]
+    blx ip
+    cmn r0,#1
+    bne fail
+    mov r0,#0                  // inherited pipe or PTY slave
     mov r1,sp
     mov r2,#1
     ldr ip,[r4,#4]

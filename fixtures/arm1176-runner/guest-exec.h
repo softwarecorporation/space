@@ -1,8 +1,9 @@
-/* One leaf exec per forkpty child. A bare name searches the flat bundle
+/* One leaf exec per child. A bare name searches the flat bundle
  * root only. Never pass a guest-supplied path to native file operations. */
 static int selected_executable(const char *name,char row[1024]) {
-    if (child_state!=child_running || !pty.output[0] || replacement_count) return ENOENT;
+    if (child_state!=child_running || replacement_count) return ENOENT;
     int shell=!strcmp(name,"/bin/sh");
+    if (shell && !pty.output[0]) return ENOENT;
     unsigned root=strlen(selected_root);
     if (!root) return ENOENT;
     for (unsigned i=0;i<64;++i) {
@@ -22,47 +23,53 @@ static int selected_executable(const char *name,char row[1024]) {
 }
 
 /* Stage the Darwin stack after the suspended parent, before destroying any
- * guest strings. r0 is file, r1-r3 and then [sp,...] are the argument list. */
-static int exec_stack(const char *path,uint32_t *sp) {
+ * guest strings. execlp passes varargs, execve passes two ARM pointer lists. */
+static int exec_stack(const char *path,uint32_t *sp,int vector) {
     if (raw+sizeof raw-snapshot_end<page) return ENOMEM;
     unsigned char *next=snapshot_end;
     memset(next,0,page);
     uint32_t frame[37]={0};
-    unsigned top=page,argc=0;
-    for (;;++argc) {
-        uint32_t arg=argc<3 ? cpu.r[argc+1] : read32(NULL,cpu.r[13]+4*(argc-3));
+    unsigned top=page,used=1;
+    for (unsigned list=1;list<=2;++list) {
+      for (unsigned i=0;;++i) {
+        uint32_t arg;
+        if (vector) arg=cpu.r[list] ? read32(NULL,cpu.r[list]+4*i) : 0;
+        else if (list==2) break;
+        else arg=i<3 ? cpu.r[i+1] : read32(NULL,cpu.r[13]+4*(i-3));
         if (!arg) break;
-        if (argc==32) return E2BIG;
+        if (used-list==32) return E2BIG;
         unsigned n=0;
         do {
             if (n==top) return E2BIG;
         } while (read8(NULL,arg+n++));
         top-=n;
         memcpy(next+top,span(arg,n,rd),n);
-        frame[argc+1]=stack_base+top;
+        frame[used++]=stack_base+top;
+      }
+      if (list==1) frame[0]=used-1;
+      ++used; /* NULL terminator */
     }
-    if (!argc) return EINVAL;
-    frame[0]=argc;
+    if (!frame[0]) return EINVAL;
     const char prefix[]="executable_path=";
-    unsigned bytes=(argc+5)*4,len=sizeof prefix+strlen(path);
+    unsigned bytes=(used+2)*4,len=sizeof prefix+strlen(path);
     if (bytes+len>top) return E2BIG;
     top-=len;
     memcpy(next+top,prefix,sizeof prefix-1);
     memcpy(next+top+sizeof prefix-1,path,strlen(path)+1);
-    frame[argc+3]=stack_base+top;
+    frame[used]=stack_base+top;
     top=(top-bytes)&~7u;
     memcpy(next+top,frame,bytes);
     *sp=stack_base+top;
     return 0;
 }
 
-static int exec_guest(void) {
-    if (child_state!=child_running || !pty.output[0] || replacement_count) return ENOTSUP;
+static int exec_guest(int vector) {
+    if (child_state!=child_running || (!vector && !pty.output[0]) || replacement_count) return ENOTSUP;
     char name[1024],path[1024];
     uint32_t sp;
     int error=resource_path(cpu.r[0],name);
     if (!error) error=selected_executable(name,path);
-    if (!error) error=exec_stack(name[0]=='/' ? name : path,&sp);
+    if (!error) error=exec_stack(name[0]=='/' ? name : path,&sp,vector);
     if (error) return error;
 
     static unsigned char file[16384+1];
@@ -107,7 +114,9 @@ static int exec_guest(void) {
     if (!mapped[raw_exit]) return ENOEXEC;
 
     /* Publish only after all imports and arguments validate. The interpreter
-     * loop retains its remaining fuel and the PTY retains its open ends. */
+     * loop retains its remaining fuel. Never close the parent's backing fd. */
+    if (!pty.output[0]) for (unsigned i=0;i<child_fd_count;++i)
+        if (child_cloexec & (1u<<i)) child_fd[i]=-1;
     memcpy(stack,snapshot_end,page);
     replacement_count=count;
     if (child_handler!=1) child_handler=0;
