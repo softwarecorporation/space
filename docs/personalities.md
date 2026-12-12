@@ -1973,7 +1973,7 @@ It runs without an Apple kernel and refuses entry when required imports are miss
 | --- | --- | --- |
 | [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip) | Opens its board, reports “Not Solved” for an incomplete board and “Solved!” for a solution entered by tapping. Confirming **New Game** loads the second bundled puzzle. Cancelling keeps the edits. | The [gameplay check](../fixtures/arm1176-runner/check-sudoku-window.py) uses a focused foreground surface. It does not establish save and restore across launches. |
 | [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | With display information, a focused work surface and a selected ARM shell, the original app shows the prompt, accepts keyboard commands, displays child output and reaps the child on exit. | The test shell supports `echo` and `exit`. The raw PTY has no local echo. The plain-text buffer holds 255 UTF-8 bytes. There is no on-screen keyboard or WebKit. |
-| [iPhone Chess r23](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-chess/Chess-r23.zip) | The [release check](../scripts/check-arm1176-macho.py) with `--chess Chess.app` inspects the 88,884-byte executable and resolves 213 of 229 references, including the early Darwin `__sF` stream array, `fprintf` and `fflush`. | The first missing import is `_kill`. The loader refuses entry. The 261,296-byte `gnuchess` engine also exceeds the child loader's 16 KiB limit. |
+| [iPhone Chess r23](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-chess/Chess-r23.zip) | The [release check](../scripts/check-arm1176-macho.py) with `--chess Chess.app` inspects the 88,884-byte executable and resolves 215 of 229 references, including `__sF`, `fprintf`, `fflush` and `kill`. | The loader refuses entry at `_stat`: this release's libSystem identity falls outside the verified early ARM record layout. The 261,296-byte `gnuchess` engine also exceeds the child loader's 16 KiB limit. |
 
 The [animator client](../fixtures/arm1176-runner/transform-sdk.m) exercises
 the ARM Darwin half-second argument, retained animation descriptors, clock
@@ -2026,7 +2026,13 @@ The original app's `SIGCHLD` handler calls `wait` and exits 1. A separate
 [control](../scripts/check-arm1176-macho.py) returns the child's changed
 status of 37 through the parent.
 
-The [ARM pipe client](../fixtures/arm1176-runner/pipe-client.c) exchanges binary data with one interpreted `forkpty` child through two launch-owned Darwin pipes. The child runs until it needs input or exits. Parent and child share one instruction budget. This raw terminal supports window-size queries and hangup, without line editing or job control.
+The [ARM pipe client](../fixtures/arm1176-runner/pipe-client.c) exchanges binary data with one interpreted `forkpty` child through two launch-owned Darwin pipes. The child runs until it needs input or exits. Parent and child share one instruction budget. This raw terminal supports window-size queries and hangup, without line editing or process groups.
+
+The parent can use `kill` to probe its suspended PTY child, stop or resume it,
+or terminate it with `SIGHUP`, `SIGTERM` or `SIGKILL`. A stopped child cannot
+consume input: master writes return `EAGAIN`. `waitpid` reports the latest
+stop or continuation once with `WUNTRACED` or `WCONTINUED`, without reaping.
+Only termination delivers `SIGCHLD`. Guest PIDs never select host processes.
 
 MobileTerminal's child looks for `/bin/login` and falls back to `/bin/sh`.
 Only a running PTY child can resolve `/bin/sh`, and only when the packager

@@ -27,6 +27,7 @@ struct imports {
     __typeof__(&dup2) dup;
     __typeof__(&waitpid) waitpid;
     __typeof__(&execve) execve;
+    __typeof__(&kill) kill;
 };
 static const struct imports *const api=(void *)0x4000;
 static volatile int *const global=(void *)0x40a0;
@@ -227,12 +228,29 @@ int check(int argc,char **argv,void *code,void (*handler)(int)) {
     if (flags!=(O_RDWR|O_NONBLOCK) || api->fcntl(master,F_SETFL,flags|O_NONBLOCK)) return 152;
     if (api->read(master,buf,4)!=1 || buf[0]!=42) return 153;
     if (api->read(master,buf,1)!=-1 || *api->err!=EAGAIN) return 154;
+    if (api->kill(child+1,SIGKILL)!=-1 || *api->err!=ESRCH || api->kill(child,0)) return 222;
+    if (api->kill(-1,SIGTERM)!=-1 || *api->err!=ENOTSUP || api->kill(child,-1)!=-1 || *api->err!=EINVAL) return 223;
+    if (api->kill(child,SIGSTOP) || api->write(master,data,1)!=-1 || *api->err!=EAGAIN) return 224;
+    if (api->waitpid(child,&status,WNOHANG) || api->waitpid(child,&status,WUNTRACED)!=child ||
+        !WIFSTOPPED(status) || WSTOPSIG(status)!=SIGSTOP) return 225;
+    if (api->kill(child,SIGSTOP) || api->waitpid(child,&status,WNOHANG|WUNTRACED)) return 226;
+    if (api->kill(child,SIGCONT) || api->waitpid(child,&status,WCONTINUED)!=child ||
+        !WIFCONTINUED(status) || api->waitpid(child,&status,WCONTINUED|WNOHANG)) return 227;
     if (api->write(master,data+1,1)!=1 || api->read(master,buf,4)!=1 || buf[0]!=85) return 155;
     if (api->write(master,data+2,1)!=1 || api->read(master,buf,1)!=1 || buf[0]!=171) return 156;
     unsigned char message[32];
     if (api->read(master,message,sizeof message)!=26 || message[0]!='N' || message[24]!='y' || message[25]!='\n') return 171;
     if (global[2]!=child || global[1]!=(29<<8) || api->read(master,buf,1)!=0 || api->close(master)) return 157;
+    child=api->forkpty(&master,NULL,NULL,NULL);
+    if (!child) { api->read(0,buf,1); return 228; }
+    if (child<0 || api->kill(child,SIGTERM) || global[2]!=child || global[1]!=SIGTERM ||
+        api->read(master,buf,1)!=0 || api->close(master)) return 229;
     if (api->signal(SIGCHLD,SIG_DFL)!=handler) return 158;
+    child=api->forkpty(&master,NULL,NULL,NULL);
+    if (!child) { api->read(0,buf,1); return 230; }
+    if (child<0 || api->kill(child,SIGSTOP) || api->kill(child,SIGKILL) ||
+        api->waitpid(child,&status,0)!=child || !WIFSIGNALED(status) || WTERMSIG(status)!=SIGKILL) return 231;
+    if (api->kill(child,0)!=-1 || *api->err!=ESRCH || api->close(master)) return 232;
     child=api->forkpty(&master,NULL,NULL,NULL);
     if (!child) { api->read(0,buf,1); return 159; }
     if (child<0 || api->close(master) || api->wait(&status)!=child || !WIFSIGNALED(status) || WTERMSIG(status)!=SIGHUP) return 160;

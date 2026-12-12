@@ -27,6 +27,7 @@
 #include <fcntl.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
@@ -303,7 +304,7 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
        stdio_open, stdio_read, stdio_close, fd_pipe, fd_read, fd_write, fd_close, fd_fcntl, path_stat,
-       process_fork, process_wait, process_waitpid, process_signal, process_pty, process_exec, process_execve, fd_dup2, terminal_ioctl,
+       process_fork, process_wait, process_waitpid, process_signal, process_kill, process_pty, process_exec, process_execve, fd_dup2, terminal_ioctl,
        malloc_fn, free_fn, perror_fn, printf_fn, fprintf_fn, fflush_fn, standard_files, default_locale, mask_fn, lower_fn, cthread_hook,
        pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn,
        mach_start_fn, mach_start_hook, literal_class, log_fn, error_fn };
@@ -360,6 +361,7 @@ static const struct arm_export exports[] = {
     [process_waitpid] = {libsystem,"_waitpid",stdio_base+232,rd|ex,sizeof syscall_stub,syscall_stub},
     [fd_dup2] = {libsystem,"_dup2",stdio_base+240,rd|ex,sizeof syscall_stub,syscall_stub},
     [process_signal] = {libsystem,"_signal",stdio_base+88,rd|ex,sizeof syscall_stub,syscall_stub},
+    [process_kill] = {libsystem,"_kill",stdio_base+264,rd|ex,sizeof fork_code,fork_code},
     [process_pty] = {libsystem,"_forkpty",stdio_base+128,rd|ex,sizeof fork_code,fork_code},
     [process_exec] = {libsystem,"_execlp",stdio_base+224,rd|ex,sizeof syscall_stub,syscall_stub},
     [process_execve] = {libsystem,"_execve",stdio_base+248,rd|ex,sizeof syscall_stub,syscall_stub},
@@ -805,6 +807,7 @@ static int linked_svc(uint32_t pc) {
     else if (pc==exports[process_wait].va) cpu.r[0]=wait_guest(-1,cpu.r[0],0);
     else if (pc==exports[process_waitpid].va) cpu.r[0]=wait_guest(cpu.r[0],cpu.r[1],cpu.r[2]);
     else if (pc==exports[process_signal].va) cpu.r[0]=signal_guest(cpu.r[0],cpu.r[1]);
+    else if (pc==exports[process_kill].va) cpu.r[0]=kill_guest(cpu.r[0],cpu.r[1]);
     else if (pc==exports[path_stat].va) cpu.r[0]=resource_stat(cpu.r[0],cpu.r[1]);
     else if (pc==exports[fflush_fn].va) {
         /* Unbuffered writes complete before returning. NULL flushes all outputs. */

@@ -9,7 +9,7 @@ segment __PAGEZERO,0,0,4096,0,0,0,0
 segment __TEXT,1,0x1000,12288,0,12288,7,5
 section __text,__TEXT,0x1000+entry-image,text_end-entry,entry-image,0x80000400
 segment __DATA,2,0x4000,4096,12288,4096,7,3
-section __nl_symbol_ptr,__DATA,0x4000,72,12288,6
+section __nl_symbol_ptr,__DATA,0x4000,76,12288,6
 section __data,__DATA,0x40a0,data_end-data_start,0x30a0,0
 segment __LINKEDIT,0,0x5000,4096,16384,end-symbols,7,1
 .long 14,28,12
@@ -20,8 +20,8 @@ dylib:
 .asciz "/usr/lib/libSystem.B.dylib"
 .balign 4
 symcmd:
-.long 2,24,symbols-image,18,strings-image,end-strings
-.long 11,80,0,0,0,0,0,18,0,0,0,0,0,0,indirect-image,18,0,0,0,0
+.long 2,24,symbols-image,19,strings-image,end-strings
+.long 11,80,0,0,0,0,0,19,0,0,0,0,0,0,indirect-image,19,0,0,0,0
 .long 5,84,1,17
 .zero 60
 .long 0x1000+entry-image,0
@@ -55,10 +55,10 @@ data_start:
 data_end:
 .org 16384
 symbols:
-.irp name,raw,pipe,read,write,close,err,fcntl,fork,wait,signal,pty,ioctl,report,exec,stat,dup,waitpid,execve
+.irp name,raw,pipe,read,write,close,err,fcntl,fork,wait,signal,pty,ioctl,report,exec,stat,dup,waitpid,execve,kill
     .long \name-strings,0x01000001,0
 .endr
-indirect: .long 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17
+indirect: .long 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18
 strings: .byte 0
 raw: .asciz "__exit"
 pipe: .asciz "_pipe"
@@ -78,4 +78,5 @@ stat: .asciz "_stat"
 dup: .asciz "_dup2"
 waitpid: .asciz "_waitpid"
 execve: .asciz "_execve"
+kill: .asciz "_kill"
 end:

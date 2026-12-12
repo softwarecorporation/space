@@ -112,7 +112,7 @@ def ordinary_launches(root, out, args, cases, common, boot):
     if args.iphone_sdk:
         client = out/'pipe.macho'
         entry = 0x1000+28+struct.unpack_from('<I',client.read_bytes(),20)[0]
-        header = f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 18 indirect 18 relocations 0\n'
+        header = f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 19 indirect 19 relocations 0\n'
         complete = ('darwinrun pipe',header+'ARM interpreted _exit\ndarwin: process exit 0')
         check('ordinary-pipe',client,[complete,('darwinrun pipe R',header+'ARM memory denied\ndarwin: process exit 1'),complete])
         app=out/'Exec.app'
@@ -213,7 +213,7 @@ def ordinary_launches(root, out, args, cases, common, boot):
         chess=(args.chess/'Chess').read_bytes()
         assert hashlib.sha256(chess).hexdigest() == '1fd9899cd022ef72ea9f07f860099762a9f1bf1a9492cae7cc890408e5697ecd'
         expected=('ARMv6 entry 1d50 segments 6 dylibs 11 imports 64 indirect 74 relocations 155\n'
-                  'ARM resolved 213/229 references; first unsupported af28 _kill from /usr/lib/libSystem.B.dylib\n'
+                  'ARM resolved 215/229 references; first unsupported af68 _stat from /usr/lib/libSystem.B.dylib\n'
                   'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')
         check('ordinary-chess',args.chess,[('darwinrun Chess',expected)]*2)
     if args.mobileterminal:

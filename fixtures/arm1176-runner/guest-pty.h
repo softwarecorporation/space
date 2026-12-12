@@ -12,6 +12,27 @@ static void close_slave(void) {
     pty.input[0]=pty.input[1]=pty.output[1]=0;
 }
 
+/* Only the suspended PTY child is live while its parent executes. Never
+ * interpret a guest PID as a host process or an ambient process group. */
+static uint32_t kill_guest(int pid,unsigned sig) {
+    cpu.r[1]=0; /* The fork veneer delivers SIGCHLD only on termination. */
+    if (sig>=NSIG) return stream_failure(EINVAL,UINT32_MAX);
+    if (pid<=0) return stream_failure(ENOTSUP,UINT32_MAX);
+    if (child_state!=child_waiting || (unsigned)pid!=child_pid) return stream_failure(ESRCH,UINT32_MAX);
+    if (!sig) return 0;
+    if (sig==SIGSTOP || sig==SIGCONT) {
+        if (child_stopped!=(sig==SIGSTOP)) {
+            child_stopped=sig==SIGSTOP;
+            child_status=(sig<<8)|0x7f; /* Darwin WIFSTOPPED / WIFCONTINUED */
+        }
+        return 0;
+    }
+    if (sig!=SIGTERM && sig!=SIGKILL && sig!=SIGHUP) return stream_failure(ENOTSUP,UINT32_MAX);
+    close_slave();
+    reapable_child(sig);
+    return 0;
+}
+
 static uint32_t fork_terminal(uint32_t master,uint32_t name,uint32_t attrs,uint32_t size) {
     if (pty.output[0] || child_state!=no_child) return stream_failure(EAGAIN,UINT32_MAX);
     if (name || attrs) return stream_failure(ENOTSUP,UINT32_MAX);
@@ -110,6 +131,7 @@ static void descriptor_call(unsigned op) {
     } else if (master && fd==(unsigned)master) {
         if (op==fd_write) {
             if (child_state!=child_waiting) { cpu.r[0]=stream_failure(EIO,UINT32_MAX); return; }
+            if (child_stopped) { cpu.r[0]=stream_failure(EAGAIN,UINT32_MAX); return; }
             /* Reserve the suspended parent before committing any input. */
             unsigned char *end=save_outgoing();
             if (!end) { cpu.r[0]=stream_failure(ENOMEM,UINT32_MAX); return; }

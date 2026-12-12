@@ -1,6 +1,7 @@
 /* Parent and child share one instruction budget. After loading, raw holds
  * the suspended context and, during a switch, the outgoing context too. */
 static unsigned child_pid, child_status;
+static int child_stopped;
 static uint32_t child_handler;
 static unsigned char *snapshot_end;
 
@@ -104,6 +105,8 @@ static uint32_t fork_guest(void) {
     snapshot_end=guest_state(raw,1);
     if (!snapshot_end) return stream_failure(ENOMEM,UINT32_MAX);
     ++child_pid;
+    child_status=0;
+    child_stopped=0;
     child_state=child_running;
     return 0;
 }
@@ -116,9 +119,15 @@ static void reapable_child(unsigned status) {
 }
 
 static uint32_t wait_guest(int pid,uint32_t status,unsigned options) {
-    if (options & ~WNOHANG) return stream_failure(EINVAL,UINT32_MAX);
+    if (options & ~(WNOHANG|WUNTRACED|WCONTINUED)) return stream_failure(EINVAL,UINT32_MAX);
     if (pid!= -1 && (pid<=0 || (unsigned)pid!=child_pid)) return stream_failure(ECHILD,UINT32_MAX);
-    if (child_state==child_waiting) return options & WNOHANG ? 0 : stream_failure(EAGAIN,UINT32_MAX);
+    if (child_state==child_waiting) {
+        if (!child_status || !(options & (child_stopped ? WUNTRACED : WCONTINUED)))
+            return options & WNOHANG ? 0 : stream_failure(EAGAIN,UINT32_MAX);
+        if (status) write32(NULL,status,child_status);
+        child_status=0;
+        return child_pid;
+    }
     if (child_state!=child_exited) return stream_failure(ECHILD,UINT32_MAX);
     if (status) write32(NULL,status,child_status);
     child_state=no_child;
