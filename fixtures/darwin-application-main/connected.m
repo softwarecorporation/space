@@ -18,8 +18,8 @@ static BOOL boundState(NSButton *button, NSMenuItem *item, NSInteger state) {
     return button.state==state && button.cell.state==state && item.state==state;
 }
 #endif
-#if defined(LOCK_IMAGE) || defined(DISCLOSURE)
-static BOOL presentButton;
+#if defined(LOCK_IMAGE) || defined(DISCLOSURE) || defined(INITIAL_FIRST_RESPONDER)
+static BOOL presentModal;
 #endif
 #ifdef PROVIDER_LINKS
 static const char *mode;
@@ -186,6 +186,22 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     if (indicator.style!=NSProgressIndicatorSpinningStyle) exit(39);
 #elif defined(BINDING)
     if (children.count!=13) exit(48);
+#elif defined(INITIAL_FIRST_RESPONDER)
+    if (children.count!=6) exit(80);
+    NSWindow *window=self.accessiblityAccessDialogWindow;
+    NSSearchField *search=[children objectAtIndex:5];
+    if (object_getClass(search)!=NSSearchField.class || window.initialFirstResponder!=search ||
+        search.superview!=window.contentView || search.cell.controlView!=search ||
+        ![search.stringValue isEqualToString:@"needle"]) exit(81);
+    NSRect frame=search.frame;
+    if (frame.origin.x!=24 || frame.origin.y!=273 || frame.size.width!=151 || frame.size.height!=22 ||
+        [window.contentView hitTest:NSMakePoint(99,284)]!=search) exit(82);
+    if (!presentModal) {
+        window.initialFirstResponder=nil;
+        if (window.initialFirstResponder || search.superview!=window.contentView) exit(83);
+        window.initialFirstResponder=search;
+        if (window.initialFirstResponder!=search) exit(84);
+    } else search.sendsWholeSearchString=YES;
 #else
     if (children.count!=5) exit(14);
 #endif
@@ -261,6 +277,8 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     }
 #endif
     puts("connected: awake verified shared defaults, 25 outlets and 27 actions");
+#elif defined(INITIAL_FIRST_RESPONDER)
+    puts("connected: awake verified search as initial first responder, 25 outlets and 27 actions");
 #else
 #ifdef WINDOW_DELEGATE
     puts("connected: awake verified 25 outlets and 27 actions");
@@ -272,8 +290,8 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 - (void)applicationWillFinishLaunching:(NSNotification *)n { if (n.object!=NSApp || stage!=1) exit(15); stage=2; }
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
     if (n.object!=NSApp || stage!=2) exit(16);
-#if defined(LOCK_IMAGE) || defined(DISCLOSURE)
-    if (presentButton) {
+#if defined(LOCK_IMAGE) || defined(DISCLOSURE) || defined(INITIAL_FIRST_RESPONDER)
+    if (presentModal) {
         [NSApp runModalForWindow:self.accessiblityAccessDialogWindow];
         exit(67);
     }
@@ -357,7 +375,14 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 - (void)applicationWillTerminate:(NSNotification *)n {
     if (n.object!=NSApp) exit(21);
 #if defined(LOCK_IMAGE) || defined(DISCLOSURE)
-    if (presentButton && received!=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:2]) exit(70);
+    if (presentModal && received!=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:2]) exit(70);
+#elif defined(INITIAL_FIRST_RESPONDER)
+    if (presentModal) {
+        NSWindow *window=self.accessiblityAccessDialogWindow;
+        NSSearchField *search=[window.contentView.subviews objectAtIndex:5];
+        if (window.initialFirstResponder!=search || ![search.stringValue isEqualToString:@"needlea"]) exit(85);
+        puts("connected: initial search edited to needlea");
+    }
 #endif
 #ifdef DISCLOSURE
     if (clicks!=2) exit(74);
@@ -372,8 +397,8 @@ static void capture(id target, SEL cmd, NSMenuItem *item) {
 }
 #endif
 int main(int argc,const char **argv) {
-#if defined(LOCK_IMAGE) || defined(DISCLOSURE)
-    presentButton=argc>1 && !strcmp(argv[1],"modal");
+#if defined(LOCK_IMAGE) || defined(DISCLOSURE) || defined(INITIAL_FIRST_RESPONDER)
+    presentModal=argc>1 && !strcmp(argv[1],"modal");
 #endif
 #ifdef DISCLOSURE
     [[NSUserDefaults standardUserDefaults] setObject:(__bridge id)kCFBooleanFalse forKey:@"disclosure"];

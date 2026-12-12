@@ -11,6 +11,8 @@ options=mode in ('binding-options','binding-options-true','binding-options-zero'
 menu_binding=options or mode in ('binding','duplicate-menu-binding','separator-binding','binding-mask')
 binding=menu_binding or mode in ('duplicate-binding','binding-path','binding-label','binding-target','binding-push')
 if binding: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's Switches.nib
+initial=mode.endswith('initial-first-responder')
+if initial: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's Search.nib
 a=plistlib.loads(raw); o=a['$objects']; uid=plistlib.UID
 d=o[a['$top']['IB.objectdata'].data]
 links=[o[u.data] for u in o[d['NSConnections'].data]['NS.objects']]
@@ -98,13 +100,32 @@ if mode.startswith('menu-text'):
         data=data.replace(pair,pair[:2]+b'\x00X')
     sys.stdout.buffer.write(data)
     sys.exit()
-if mode.endswith('window-delegate'):
-    link={'$class':uid(12),'NSSource':uid(147),'NSLabel':add('delegate'),
-          'NSDestination':uid(268 if mode=='wrong-window-delegate' else 9)}
-    for _ in range(2 if mode=='duplicate-window-delegate' else 1):
+if initial or mode.endswith('window-delegate'):
+    if initial:
+        children=o[153]['NS.objects']
+        field=children[-1]
+        view=o[field.data]
+        assert o[view['$class'].data]['$classname']=='NSSearchField'
+        # Search.nib's eight parser-only switches share the Preferences frame.
+        source=o[o[children[5].data]['NSCell'].data]['NSAlternateImage']
+        assert o[o[source.data]['NSImageName'].data]=='NSSwitch'
+        del children[5:-1]
+        for table in (318,324,325,326):
+            del o[table]['NS.objects'][-18:-2]
+        # Keep all 22 rows above the image (top 90) and left of the buttons.
+        o[view['NSFrame'].data]='{{24, 273}, {151, 22}}'
+        label='initialFirstResponder'
+        destination={'wrong-initial-first-responder':uid(9),
+                     'cell-initial-first-responder':view['NSCell']}.get(mode,field)
+    else:
+        label='delegate'
+        destination=uid(268 if mode=='wrong-window-delegate' else 9)
+    link={'$class':uid(12),'NSSource':uid(147),'NSLabel':add(label),'NSDestination':destination}
+    for _ in range(2 if mode.startswith('duplicate-') else 1):
         ref=add(link.copy())
         o[7]['NS.objects'].append(ref)
         o[325]['NS.objects'].append(ref); o[326]['NS.objects'].append(add(ref.data))
+    if initial: reorder([*range(source.data),*range(field.data,len(o))])
     plistlib.dump(a,sys.stdout.buffer,fmt=plistlib.FMT_BINARY)
     sys.exit()
 if binding or mode in ('defaults','bad-defaults','duplicate-defaults','disclosure','bad-disclosure'):

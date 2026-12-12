@@ -8,12 +8,13 @@ python3 "$here/connected-nib.py" "$nib" header > "$out/expected.h"
 clang-19 -std=c11 -Os -Wall -Wextra -Werror -DSPACE_NIB_STARTUP_PLAN -I"$root/services" \
     -fPIC -shared "$root/services/darwin-nib-reader.c" -o "$out/reader.so"
 python3 "$here/../darwin-nib-plan/check-reader.py" "$out/reader.so" "$nib" "$out"
-for client in capture stock lock-client disclosure-client window-client nil-target-client menu-text-client popup-client outlet-client progress-client defaults-client binding-client; do
+for client in capture stock lock-client disclosure-client window-client responder-client nil-target-client menu-text-client popup-client outlet-client progress-client defaults-client binding-client; do
     flags=(); frameworks=()
     case $client in
         stock) flags=(-DPROVIDER_LINKS);;
         lock-client) flags=(-DLOCK_IMAGE);;
         window-client) flags=(-DWINDOW_DELEGATE);;
+        responder-client) flags=(-DINITIAL_FIRST_RESPONDER);;
         nil-target-client) flags=(-DNIL_TARGET);;
         menu-text-client) flags=(-DMENU_TEXT);;
         popup-client) flags=(-DPOPUPS);;
@@ -32,6 +33,7 @@ done
 if grep -aEq 'submenuAction:|orderFrontStandardAboutPanel:' "$out/stock"; then echo 'stock client references provider selector' >&2; exit 1; fi
 if grep -aq 'setMenu:' "$out/outlet-client"; then echo 'outlet client references menu setter' >&2; exit 1; fi
 for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
+            initial-first-responder wrong-initial-first-responder cell-initial-first-responder duplicate-initial-first-responder \
             connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup scroll tree bad-progress bad-help duplicate-help progress defaults bad-defaults duplicate-defaults \
             nil-target null-destination integer-destination visible disclosure bad-disclosure lock bad-lock bad-lock-state bad-picker \
             menu-text menu-text-surrogate menu-text-overlong menu-text-control menu-text-key-control menu-text-backspace \
@@ -47,6 +49,7 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
         scroll) client=capture; cp "$out/Scroll.nib" "$startup";;
         tree) client=capture; cp "$out/Tree.nib" "$startup";;
         visible) client=capture; cp "$out/Visible.nib" "$startup";;
+        *initial-first-responder) client=responder-client; python3 "$here/connected-nib.py" "$nib" "$mode" "$out/Search.nib" > "$startup";;
         *binding*) client=binding-client; python3 "$here/connected-nib.py" "$nib" "$mode" "$out/Switches.nib" > "$startup";;
         *) client=capture; if [[ $mode == provider-links ]]; then client=stock; fi
            if [[ $mode == *lock* || $mode == bad-picker ]]; then client=lock-client; fi
@@ -62,7 +65,7 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
     images=("20:$run/LaunchProbe.app" "21:$p/libsystem.bin" "23:$p/foundation.bin" "24:$p/libobjc.bin" "27:$p/appkit.bin" "29:$p/corefoundation.bin")
     python3 "$root/scripts/pack-sci-image.py" "$kernel" "$run/guest.bin" "${images[@]}"
     python3 "$here/check-connected.py" "$run" "$mode"
-    if [[ ( $mode == lock || $mode == disclosure ) && -n ${6:-} ]]; then
+    if [[ ( $mode == lock || $mode == disclosure || $mode == initial-first-responder ) && -n ${6:-} ]]; then
         cp "$6" "$app/Resources/Assets.car"
         python3 "$root/scripts/pack-sci-image.py" --bundle-resource Assets.car "$kernel" "$run/modal.bin" "${images[@]}" "38:$p/zlib.bin"
         python3 "$here/../darwin-dialog/check-modal.py" "$run/modal.bin" "$run/modal" "$mode"

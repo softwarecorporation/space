@@ -90,9 +90,20 @@ The reader distinguishes `NSVisibleWindows` from string-only drag types.
 It records startup visibility on owned window templates and rejects duplicate
 or non-window members. Sloth requests window 6. The modal projector refuses
 startup-visible windows before guest initialization because it cannot yet
-present a nonmodal window. The original archive passes object validation
-and window delegate connector 292. The reader next rejects connector 293,
-which requests initial focus for search field 61. Sloth still exits 127 in QEMU.
+present a nonmodal window. The original archive passes object validation,
+window delegate connector 292 and initial focus connector 293. The reader
+next rejects search field 61's delegate outlet (600). Sloth still exits 127
+in QEMU.
+
+`NSWindow.initialFirstResponder` can select an enabled search field in the
+window's own content view. The view owns the field. The window records the
+selection without retaining it and uses it only after acquiring the modal
+input loan. Tab changes live focus without changing this initial selection.
+The [connected SDK guest](../fixtures/darwin-application-main/connected.m)
+checks clearing and restoring the outlet. On two launches, QEMU types `a`
+before any Tab or click, follows focus to Quit, and checks that the guest
+reads `needlea` at termination. The separate SDK dialog without an initial
+selection still waits for Tab. Neither test implements a general responder chain.
 
 Window and menu delegates use independent weak references. The connected
 SDK guest reads the window delegate in `awakeFromNib`, clears it without

@@ -28,6 +28,8 @@ static SEL launch_selector(const char *s,Class action_target)
     unsigned n=0; while (s[n]) ++n;
     const char *fallback=same_type(s,nib_delegate_sel) ? nib_delegate_sel : same_type(s,nib_terminate_sel) ? nib_terminate_sel : NULL;
     if (!action_target && same_type(s,"setMenu:")) fallback="setMenu:";
+    extern const char set_initial_sel[];
+    if (!action_target && same_type(s,set_initial_sel)) fallback=set_initial_sel;
     if (action_target==menu_class && same_type(s,submenu_action_sel)) fallback=submenu_action_sel;
     if (action_target==popup_cell_class && same_type(s,popup_action_sel)) return popup_action_sel;
     if (action_target==app_class && same_type(s,about_panel_sel)) fallback=about_panel_sel;
@@ -124,14 +126,13 @@ static void preflight_main(const unsigned char *bytes,unsigned size,struct main_
         Class src=g->classes[nib_index(g,l->source)];
         Class dst=l->destination ? g->classes[nib_index(g,l->destination)] : NULL;
         if (!src || (l->destination && !dst)) appkit_unsupported();
-        launch_text(bytes,l->label,key);
         if (l->kind==nib_outlet) {
             struct nib_setter w;
             if (!archive_name(bytes,size,l->label,key,max_key) || binding(l,src,dst,key,NULL,0,&w).status!=nib_bind_ok) appkit_unsupported();
             g->selectors[i]=w.selector;
         } else {
             if (src!=item_class && l->destination!=p->owner && l->destination!=p->delegate) appkit_unsupported();
-            SEL sel=launch_selector(key,dst);
+            SEL sel=launch_selector(launch_text(bytes,l->label,key),dst);
             if (!sel || (dst && !launch_method(dst,sel,1))) appkit_unsupported();
             g->selectors[i]=sel;
         }

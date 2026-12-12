@@ -500,7 +500,7 @@ static long modal_loop(const void *app,struct projected_window *w,struct project
         appkit_send(w->title,"lengthOfBytesUsingEncoding:",4UL)) appkit_unsupported();
     long gen=modal_call(choice ? SPACE_SURFACE_WINDOW : SPACE_MODAL_QUERY,0);
     if (gen<=0 || wire[511]!=(unsigned long)gen) appkit_unsupported();
-    struct modal m={.w=w,.generation=gen};
+    struct modal m={.w=w,.generation=gen,.focus=w->initial};
     if (appkit_send(w,"retain")!=w) appkit_unsupported();
     slot->value=&m;
     present(&m,gen);

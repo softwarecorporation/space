@@ -46,9 +46,15 @@ modal_window_sel: db 'modalWindow',0
 stop_modal_sel: db 'stopModalWithCode:',0
 extern window_graphics
 window_gc_sel: db 'graphicsContext',0
+initial_sel: db 'initialFirstResponder',0
+global set_initial_sel
+set_initial_sel: db 'setInitialFirstResponder:',0
 align 8, db 0
 extern window_delegate, window_set_delegate
+extern window_initial, window_set_initial
 win_methods: dd 24, (.end-$-8)/24
+    dq initial_sel, object_types, window_initial
+    dq set_initial_sel, setter_types, window_set_initial
     dq delegate_sel, object_types, window_delegate
     dq set_sel, setter_types, window_set_delegate
     dq window_gc_sel, object_types, window_graphics

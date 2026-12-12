@@ -1115,12 +1115,13 @@ void app_terminate(const void *app, const char *cmd, const void *sender)
 }
 
 extern __attribute__((visibility("hidden"))) const char win_class[], content_class[], control_class[],
-    field_class[], button_class[], image_view_class[], acell_class[], bcell_class[], box_class[], progress_class[];
+    field_class[], button_class[], image_view_class[], acell_class[], bcell_class[], box_class[], progress_class[], search_class[];
 struct view_rect { double x, y, w, h; };
 struct projected_content { const void *isa; struct view_rect frame; const void *subviews; unsigned long uid; };
 struct projected_window {
     const void *isa; struct view_rect frame; const void *title; struct projected_content *content; unsigned long uid;
     struct delegate_slot slot;
+    struct projected_control *initial;
 };
 
 void window_set_delegate(struct projected_window *win, const char *cmd, const void *value)
@@ -1136,6 +1137,16 @@ struct projected_control {
     union { const void *value; unsigned long box_type, progress_style; };
     unsigned long uid;
 };
+
+struct projected_control *window_initial(struct projected_window *win) { return win->initial; }
+
+void window_set_initial(struct projected_window *win,const char *cmd,struct projected_control *field)
+{
+    (void)cmd;
+    if (field && (field->isa!=search_class || !win->content || field->parent!=win->content)) appkit_unsupported();
+    win->initial=field;
+}
+
 struct projected_field { struct projected_control control; const struct text_run *run; };
 _Static_assert(sizeof(struct projected_field)<=88,"NSTextField storage");
 static uint32_t field_ink(const struct projected_field *field);
@@ -1150,7 +1161,7 @@ struct projected_button {
     unsigned chosen;
     const void *defaults_key;
 };
-extern __attribute__((visibility("hidden"))) const char search_class[], search_cell_class[], empty_text[];
+extern __attribute__((visibility("hidden"))) const char search_cell_class[], empty_text[];
 extern __attribute__((visibility("hidden"))) const char popup_class[], popup_cell_class[];
 struct projected_search {
     union { struct projected_field field; char base[88]; };
@@ -1160,7 +1171,7 @@ struct projected_search {
 };
 _Static_assert(sizeof(struct projected_search)==112,"NSSearchField storage");
 _Static_assert(sizeof(struct button_cell)==64 && sizeof(struct projected_button)<=88 &&
-    sizeof(struct projected_control)==64 && sizeof(struct projected_window)==80 &&
+    sizeof(struct projected_control)==64 && sizeof(struct projected_window)==88 &&
     sizeof(struct projected_content)==56, "projected window method layout");
 
 static struct view_rect projected_rect(struct nib_rect r) { return (struct view_rect){r.x,r.y,r.w,r.h}; }

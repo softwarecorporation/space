@@ -1,5 +1,22 @@
 #include "darwin-keyed-plist.h"
 
+static unsigned nib_object(struct nib_reader *r,unsigned uid)
+{
+    return nib_ref(r, r->objects, uid);
+}
+
+static unsigned instance_ref(struct nib_reader *r, unsigned obj, const char *field)
+{
+    return nib_resolve(r, nib_field(r, obj, field));
+}
+
+static int nib_array(struct nib_reader *r,unsigned array,struct nib_span *list)
+{
+    unsigned desc=nib_descriptor(r,array);
+    return (nib_class(r,desc,"NSArray",0) || nib_class(r,desc,"NSMutableArray","NSArray")) &&
+        nib_span(r,nib_field(r,array,"NS.objects"),10,list);
+}
+
 static int nib_connections(const unsigned char *bytes, unsigned size, struct nib_reader *r,
                            unsigned *owner, struct nib_span *connections, int application_owner)
 {
@@ -7,17 +24,14 @@ static int nib_connections(const unsigned char *bytes, unsigned size, struct nib
     unsigned archive;
     if (!keyed_envelope(bytes, size, r, &archive)) return 0;
     unsigned top = nib_field(r, archive, "$top");
-    unsigned data = nib_resolve(r, nib_field(r, top, "IB.objectdata"));
+    unsigned data = instance_ref(r,top,"IB.objectdata");
     if (!nib_class(r, nib_descriptor(r, data), "NSIBObjectData", 0)) return 0;
     unsigned root_uid = nib_uid(r, nib_field(r, data, "NSRoot"));
-    unsigned root = nib_ref(r, r->objects, root_uid);
+    unsigned root = nib_object(r,root_uid);
     if (!nib_class(r, nib_descriptor(r, root), "NSCustomObject", 0) ||
-        !nib_span(r, nib_resolve(r, nib_field(r, root, "NSClassName")), 5, &owner_name) ||
+        !nib_span(r, instance_ref(r,root,"NSClassName"), 5, &owner_name) ||
         !owner_name.n || (application_owner && !nib_equal(owner_name, "NSApplication"))) return 0;
-    unsigned array = nib_resolve(r, nib_field(r, data, "NSConnections"));
-    unsigned desc = nib_descriptor(r, array);
-    if ((!nib_class(r, desc, "NSMutableArray", "NSArray") && !nib_class(r, desc, "NSArray", 0)) ||
-        !nib_span(r, nib_field(r, array, "NS.objects"), 10, connections) || connections->n > 512) return 0;
+    if (!nib_array(r,instance_ref(r,data,"NSConnections"),connections) || connections->n > 512) return 0;
     *owner = root_uid;
     return 1;
 }
@@ -42,11 +56,9 @@ static int nib_instance_fields(struct nib_reader *r, unsigned ref, unsigned coun
 
 static int nib_ownership_array(struct nib_reader *r, unsigned data, const char *key, unsigned uid)
 {
-    unsigned array = nib_resolve(r, nib_field(r, data, key)), desc = nib_descriptor(r, array);
+    unsigned array = instance_ref(r,data,key);
     struct nib_span list;
-    return nib_instance_fields(r, array, 2) &&
-        (nib_class(r, desc, "NSArray", 0) || nib_class(r, desc, "NSMutableArray", "NSArray")) &&
-        nib_span(r, nib_field(r, array, "NS.objects"), 10, &list) && list.n == 1 &&
+    return nib_instance_fields(r, array, 2) && nib_array(r,array,&list) && list.n == 1 &&
         nib_uid(r, nib_ref(r, list, 0)) == uid;
 }
 
@@ -56,11 +68,11 @@ static int nib_ownership_array(struct nib_reader *r, unsigned data, const char *
 static int nib_launch_shape(struct nib_reader *r, unsigned archive, struct nib_span links,
                             unsigned owner, unsigned delegate)
 {
-    unsigned top = nib_field(r, archive, "$top"), data = nib_resolve(r, nib_field(r, top, "IB.objectdata"));
-    unsigned array = nib_resolve(r, nib_field(r, data, "NSConnections"));
+    unsigned top = nib_field(r, archive, "$top"), data = instance_ref(r,top,"IB.objectdata");
+    unsigned array = instance_ref(r,data,"NSConnections");
     if (owner == delegate || links.n != 1 || !nib_archive_fields(r,archive,top) ||
-        !nib_instance_fields(r, array, 2) || !nib_instance_fields(r, nib_ref(r, r->objects, owner), 2) ||
-        !nib_instance_fields(r, nib_ref(r, r->objects, delegate), 2) ||
+        !nib_instance_fields(r, array, 2) || !nib_instance_fields(r, nib_object(r,owner), 2) ||
+        !nib_instance_fields(r, nib_object(r,delegate), 2) ||
         !nib_instance_fields(r, nib_resolve(r, nib_ref(r, links, 0)), 4)) return 0;
     return nib_instance_fields(r, data, 3) || (nib_instance_fields(r, data, 5) &&
         nib_ownership_array(r, data, "NSObjectsKeys", delegate) &&
@@ -81,13 +93,13 @@ static unsigned nib_read_delegate(const unsigned char *bytes, unsigned size, cha
         if (nib_class(&r, desc, "NSNibControlConnector", "NSNibConnector")) continue;
         if (!nib_class(&r, desc, "NSNibOutletConnector", "NSNibConnector")) return 0;
         unsigned src = nib_uid(&r, nib_field(&r, c, "NSSource"));
-        if (nib_ref(&r, r.objects, src) == NIB_BAD) return 0;
+        if (nib_object(&r,src) == NIB_BAD) return 0;
         if (src != root_uid) continue;
         struct nib_span label;
         if (!nib_span(&r, nib_resolve(&r, nib_field(&r, c, "NSLabel")), 5, &label)) return 0;
         if (!nib_equal(label, "delegate")) continue;
         delegate_uid = nib_uid(&r, nib_field(&r, c, "NSDestination"));
-        unsigned dest = nib_ref(&r, r.objects, delegate_uid);
+        unsigned dest = nib_object(&r,delegate_uid);
         if (found.p || !nib_class(&r, nib_descriptor(&r, dest), "NSCustomObject", 0) ||
             !nib_span(&r, nib_resolve(&r, nib_field(&r, dest, "NSClassName")), 5, &found)) return 0;
     }
@@ -124,7 +136,7 @@ int darwin_nib_delegate(const unsigned char *bytes, unsigned size, char *name, u
 static unsigned nib_endpoint(struct nib_reader *r, unsigned connector, const char *field)
 {
     unsigned uid = nib_uid(r, nib_field(r, connector, field));
-    unsigned instance = nib_ref(r, r->objects, uid);
+    unsigned instance = nib_object(r,uid);
     struct nib_span name;
     if (!nib_span(r, nib_field(r, nib_descriptor(r, instance), "$classname"), 5, &name) || !name.n)
         return NIB_BAD;
@@ -231,15 +243,13 @@ int darwin_nib_menu_command(const unsigned char *bytes, unsigned size, const cha
         if (menu) return 0;
         menu = nib_uid(&r, nib_field(&r, c, "NSDestination"));
     }
-    unsigned m = nib_ref(&r, r.objects, menu);
+    unsigned m = nib_object(&r,menu);
     if (!menu || !nib_class(&r, nib_descriptor(&r, m), "NSMenu", 0)) return 0;
-    unsigned array = nib_resolve(&r, nib_field(&r, m, "NSMenuItems")), desc = nib_descriptor(&r, array);
-    if ((!nib_class(&r, desc, "NSArray", 0) && !nib_class(&r, desc, "NSMutableArray", "NSArray")) ||
-        !nib_span(&r, nib_field(&r, array, "NS.objects"), 10, &rows) || rows.n > 64) return 0;
+    if (!nib_array(&r,instance_ref(&r,m,"NSMenuItems"),&rows) || rows.n > 64) return 0;
     unsigned members[64];
     for (unsigned i = 0; i < rows.n; ++i) {
         members[i] = nib_uid(&r, nib_ref(&r, rows, i));
-        unsigned item = nib_ref(&r, r.objects, members[i]);
+        unsigned item = nib_object(&r,members[i]);
         if (!nib_class(&r, nib_descriptor(&r, item), "NSMenuItem", 0) ||
             nib_uid(&r, nib_field(&r, item, "NSMenu")) != menu) return 0;
         for (unsigned k = 0; k < i; ++k) if (members[k] == members[i]) return 0;
@@ -264,7 +274,7 @@ int darwin_nib_menu_command(const unsigned char *bytes, unsigned size, const cha
         label = sel;
     }
     if (!selected || (target != owner && target != delegate)) return 0;
-    unsigned item = nib_ref(&r, r.objects, selected);
+    unsigned item = nib_object(&r,selected);
     struct nib_span key, fields;
     if (!nib_span(&r, item, 13, &fields)) return 0;
     for (unsigned j = 0; j < fields.n; ++j) {
@@ -292,11 +302,6 @@ int darwin_nib_menu_command(const unsigned char *bytes, unsigned size, const cha
 static unsigned instance_uid(struct nib_reader *r, unsigned obj, const char *field)
 {
     return nib_uid(r, nib_field(r, obj, field));
-}
-
-static unsigned instance_ref(struct nib_reader *r, unsigned obj, const char *field)
-{
-    return nib_resolve(r, nib_field(r, obj, field));
 }
 
 /* Scan a bounded integer rect or size in NSArchiver's printed geometry.
@@ -542,7 +547,7 @@ static int plan_classify(struct plan_reader *p,int nested)
     unsigned blobs=0,nibs=0,maps=0,defaults=0;
     p->kind[0]=pk_nil;
     for (unsigned u=1;u<r->objects.n;++u) {
-        unsigned obj=nib_ref(r,r->objects,u);
+        unsigned obj=nib_object(r,u);
         if (obj==NIB_BAD) return 0;
         unsigned marker=r->bytes[nib_offset(r,obj)]>>4;
         struct nib_plan_text text; struct nib_span s;
@@ -560,7 +565,7 @@ static int plan_classify(struct plan_reader *p,int nested)
         }
     }
     for (unsigned u=1;u<r->objects.n;++u) if (!p->kind[u]) {
-        unsigned desc=instance_uid(r,nib_ref(r,r->objects,u),"$class");
+        unsigned desc=instance_uid(r,nib_object(r,u),"$class");
         if (desc==NIB_BAD || !(p->kind[u]=p->desc_kind[desc])) return 0;
         unsigned k=p->kind[u];
         if (nested) {
@@ -570,12 +575,12 @@ static int plan_classify(struct plan_reader *p,int nested)
         }
         if (k==pk_cell_view) {
             struct nib_span views;
-            unsigned root=nib_ref(r,r->objects,u);
+            unsigned root=nib_object(r,u);
             if (p->prototype || !plan_list(r,root,"NSSubviews",&views) || views.n!=2) return 0;
             p->prototype=u;
             p->image=nib_uid(r,nib_ref(r,views,0));
             p->text=nib_uid(r,nib_ref(r,views,1));
-            p->picture=instance_uid(r,nib_ref(r,r->objects,p->image),"NSCell");
+            p->picture=instance_uid(r,nib_object(r,p->image),"NSCell");
         }
         if (k==pk_nib) ++nibs;
         if (k==nib_defaults && ++defaults>1) return 0;
@@ -583,24 +588,24 @@ static int plan_classify(struct plan_reader *p,int nested)
     /* Internal buttons are values of one search cell, never owned controls
      * or endpoints. Reject aliases before following their back references. */
     for (unsigned u=1;u<r->objects.n;++u) if (p->kind[u]==nib_search_cell) {
-        unsigned obj=nib_ref(r,r->objects,u);
+        unsigned obj=nib_object(r,u);
         for (unsigned k=pk_submit;k<=pk_cancel;++k) {
             unsigned v=instance_uid(r,obj,k==pk_submit ? "NSSearchButtonCell" : "NSCancelButtonCell");
-            if (v>=r->objects.n || p->kind[v]!=nib_button_cell || instance_uid(r,nib_ref(r,r->objects,v),"NSTarget")!=u) return 0;
+            if (v>=r->objects.n || p->kind[v]!=nib_button_cell || instance_uid(r,nib_object(r,v),"NSTarget")!=u) return 0;
             p->kind[v]=k;
         }
     } else if (p->kind[u]==nib_separator) {
         /* Separators may share an unowned title cell. It has no control view. */
-        unsigned v=instance_uid(r,nib_ref(r,r->objects,u),"NSTitleCell");
+        unsigned v=instance_uid(r,nib_object(r,u),"NSTitleCell");
         if (v>=r->objects.n || (p->kind[v]!=nib_text_cell && p->kind[v]!=pk_box_title)) return 0;
         p->kind[v]=pk_box_title;
     } else if (p->kind[u]==nib_scroll) {
         /* The header clip is a private visual parent, not an editor object. */
-        unsigned clip=instance_uid(r,nib_ref(r,r->objects,u),"NSHeaderClipView");
+        unsigned clip=instance_uid(r,nib_object(r,u),"NSHeaderClipView");
         if (clip>=r->objects.n || p->kind[clip]!=nib_clip) return 0;
         p->kind[clip]=pk_header_clip;
     } else if (p->kind[u]==nib_outline) {
-        unsigned obj=nib_ref(r,r->objects,u);
+        unsigned obj=nib_object(r,u);
         if (nib_field(r,obj,"NSTableViewArchivedReusableViewsKey")==NIB_BAD) continue;
         unsigned map=instance_uid(r,obj,"NSTableViewArchivedReusableViewsKey");
         if (map>=r->objects.n || p->kind[map]!=pk_dictionary) return 0;
@@ -646,7 +651,7 @@ static int plan_value(struct plan_reader *p,unsigned ref,char type)
         if (!nib_span(r,ref,10,&s) || s.n!=1) return 0;
         unsigned item=nib_uid(r,nib_ref(r,s,0));
         return plan_enqueue(p,item) && (type=='f' ? p->kind[item]==pk_false :
-            nib_string(r,nib_ref(r,r->objects,item),"NSConditionallySetsEnabled"));
+            nib_string(r,nib_object(r,item),"NSConditionallySetsEnabled"));
     }
     case 'L':
         if (!nib_span(r,ref,10,&s) || s.n>plan_rows) return 0;
@@ -663,11 +668,11 @@ static int plan_value(struct plan_reader *p,unsigned ref,char type)
     unsigned k=p->kind[u];
     switch (type) {
     case '0': return !u;
-    case 'Z': return k==pk_string && nib_string(r,nib_ref(r,r->objects,u),"$null");
+    case 'Z': return k==pk_string && nib_string(r,nib_object(r,u),"$null");
     case 'N': return !u || k==pk_string;
     case 'M': return !u || k==nib_item;
     case 'm': /* Drag types, even if a set is referenced by several fields. */
-        if (k!=pk_set || !nib_span(r,nib_field(r,nib_ref(r,r->objects,u),"NS.objects"),10,&s) || s.n>plan_rows) return 0;
+        if (k!=pk_set || !nib_span(r,nib_field(r,nib_object(r,u),"NS.objects"),10,&s) || s.n>plan_rows) return 0;
         for (unsigned i=0;i<s.n;++i) {
             unsigned v=nib_uid(r,nib_ref(r,s,i));
             if (v>=r->objects.n || p->kind[v]!=pk_string) return 0;
@@ -692,7 +697,7 @@ static int plan_value(struct plan_reader *p,unsigned ref,char type)
 }
 static int plan_dictionary(struct plan_reader *p,unsigned u,int nested)
 {
-    struct nib_reader *r=&p->r; unsigned obj=nib_ref(r,r->objects,u);
+    struct nib_reader *r=&p->r; unsigned obj=nib_object(r,u);
     struct nib_span d;
     if (!nib_span(r,obj,13,&d) || d.n>32 || !plan_enqueue(p,instance_uid(r,obj,"$class"))) return 0;
     struct nib_span values={d.p+d.n*r->ref_width,d.n};
@@ -852,7 +857,7 @@ static int plan_oids(struct plan_reader *p,unsigned data,struct nib_span links,s
     for (unsigned i=0;i<keys.n;++i) {
         unsigned u=plan_member(r,keys,i),v=plan_member(r,values,i);
         if (u>=r->objects.n || v>=r->objects.n || (listed[u/8]&(1u<<(u%8))) || p->kind[v]!=pk_integer ||
-            !plan_int(r,nib_ref(r,r->objects,v),&ids[i]) || ids[i]<=0 ||
+            !plan_int(r,nib_object(r,v),&ids[i]) || ids[i]<=0 ||
             (!p->slot[u] && p->kind[u]!=pk_outlet && p->kind[u]!=pk_action && p->kind[u]!=pk_binding && p->kind[u]!=pk_help)) return 0;
         listed[u/8]|=1u<<(u%8);
         for (unsigned j=0;j<i;++j) if (ids[j]==ids[i]) return 0;
@@ -899,6 +904,10 @@ static int plan_link(struct plan_reader *p,struct darwin_nib_plan *q,unsigned ui
         } else if (p->kind[src]==nib_popup) {
             if (!nib_equal(s,"menu") || p->kind[dst]!=nib_menu ||
                 p->kind[q->objects[p->slot[dst]-1].parent]==nib_popup_cell) return 0;
+        } else if (p->kind[src]==nib_window_template && nib_equal(s,"initialFirstResponder")) {
+            const struct nib_plan_object *field=&q->objects[p->slot[dst]-1];
+            if (field->kind!=nib_search || (field->flags&nib_plan_disabled) ||
+                q->objects[p->slot[field->parent]-1].parent!=src) return 0;
         } else if (src==q->owner || p->kind[src]==nib_menu || p->kind[src]==nib_window_template) {
             if (!nib_equal(s,"delegate") || p->kind[dst]!=nib_custom || dst==q->owner) return 0;
             if (src==q->owner) q->delegate=dst;
@@ -944,7 +953,7 @@ static int plan_scroll(struct plan_reader *p,struct darwin_nib_plan *q,unsigned 
     if (nib_field(r,obj,"NSGestureRecognizers")!=NIB_BAD) {
         struct nib_span gestures;
         if (!plan_list(r,obj,"NSGestureRecognizers",&gestures) || gestures.n!=1) return 0;
-        unsigned u=plan_member(r,gestures,0),pan=nib_ref(r,r->objects,u);
+        unsigned u=plan_member(r,gestures,0),pan=nib_object(r,u);
         if (u>=r->objects.n || p->kind[u]!=pk_pan || instance_uid(r,pan,"NSGestureRecognizer.target")!=uid ||
             !nib_string(r,instance_ref(r,pan,"NSGestureRecognizer.action"),"_panWithGestureRecognizer:")) return 0;
     }
@@ -957,7 +966,7 @@ static int plan_scroll(struct plan_reader *p,struct darwin_nib_plan *q,unsigned 
     for (unsigned i=0;i<5;++i) {
         unsigned v=views[i];
         if (v>=r->objects.n || p->kind[v]!=kinds[i] || plan_member(r,children,i)!=v) return 0;
-        unsigned child=nib_ref(r,r->objects,v);
+        unsigned child=nib_object(r,v);
         if (!visual_parent(r,child,uid)) return 0;
         if (p->slot[v]) {
             struct nib_plan_object *part=&q->objects[p->slot[v]-1];
@@ -972,7 +981,7 @@ static int plan_scroll(struct plan_reader *p,struct darwin_nib_plan *q,unsigned 
             unsigned doc=instance_uid(r,child,"NSDocView");
             if (doc>=r->objects.n || p->kind[doc]!=(i ? nib_header : nib_outline) ||
                 !plan_list(r,child,"NSSubviews",&list) || list.n!=1 || plan_member(r,list,0)!=doc ||
-                instance_uid(r,child,"NSNextKeyView")!=doc || !visual_parent(r,nib_ref(r,r->objects,doc),v) ||
+                instance_uid(r,child,"NSNextKeyView")!=doc || !visual_parent(r,nib_object(r,doc),v) ||
                 !nib_geometry(r,instance_ref(r,child,i ? "NSFrame" : "NSBounds"),0,&bounds)) return 0;
             struct nib_plan_object *part=&q->objects[p->slot[doc]-1];
             if (part->parent!=(i ? uid : content) || part->ordinal!=NIB_BAD) return 0;
@@ -983,9 +992,9 @@ static int plan_scroll(struct plan_reader *p,struct darwin_nib_plan *q,unsigned 
                    !nib_string(r,instance_ref(r,child,"NSControlAction"),"_doScroller:") ||
                    !nib_string(r,instance_ref(r,child,"NSAction"),"_doScroller:")) return 0;
     }
-    unsigned outline=nib_ref(r,r->objects,docs[0]);
+    unsigned outline=nib_object(r,docs[0]);
     return instance_uid(r,outline,"NSHeaderView")==docs[1] && instance_uid(r,outline,"NSCornerView")==corner &&
-        instance_uid(r,nib_ref(r,r->objects,docs[1]),"NSTableView")==docs[0] && plan_empty(r,outline,"NSSubviews");
+        instance_uid(r,nib_object(r,docs[1]),"NSTableView")==docs[0] && plan_empty(r,outline,"NSSubviews");
 }
 
 static double plan_real(struct nib_reader *r,unsigned obj,const char *field)
@@ -1003,8 +1012,8 @@ static double plan_real(struct nib_reader *r,unsigned obj,const char *field)
 
 static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct nib_plan_object *o)
 {
-    struct nib_reader *r=&p->r; unsigned u=o->uid, obj=nib_ref(r,r->objects,u);
-    unsigned parent=o->parent,pk=p->kind[parent], par=nib_ref(r,r->objects,parent);
+    struct nib_reader *r=&p->r; unsigned u=o->uid, obj=nib_object(r,u);
+    unsigned parent=o->parent,pk=p->kind[parent], par=nib_object(r,parent);
     switch (o->kind) {
     case nib_custom:
         return (u==q->owner || parent==q->owner) && plan_string_field(r,obj,"NSClassName",&o->class_name) &&
@@ -1091,7 +1100,7 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
         unsigned owner=q->objects[p->slot[parent]-1].parent;
         o->key_mask=1<<20; /* Command is the NSMenuItem default. */
         if (p->kind[owner]==nib_popup_cell) {
-            int selected=instance_uid(r,nib_ref(r,r->objects,owner),"NSMenuItem")==u;
+            int selected=instance_uid(r,nib_object(r,owner),"NSMenuItem")==u;
             if (selected) {
                 if ((o->flags & (nib_plan_disabled|nib_plan_separator)) || !plan_int_is(r,obj,"NSState",1)) return 0;
                 o->flags|=nib_plan_checked;
@@ -1133,7 +1142,7 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
             q->objects[p->slot[menu]-1].parent!=u) return 0;
         if (selected!=NIB_BAD) {
             if (q->objects[p->slot[selected]-1].parent!=menu || nib_field(r,obj,"NSSelectedIndex")!=NIB_BAD) return 0;
-        } else if (!plan_int_is(r,obj,"NSSelectedIndex",-1) || !plan_empty(r,nib_ref(r,r->objects,menu),"NSMenuItems")) return 0;
+        } else if (!plan_int_is(r,obj,"NSSelectedIndex",-1) || !plan_empty(r,nib_object(r,menu),"NSMenuItems")) return 0;
         return plan_int_is(r,obj,"NSCellFlags",selected!=NIB_BAD ? (int)0x84400040 : 0x04400040) &&
             plan_int_is(r,obj,"NSCellFlags2",0x20800) && plan_int_is(r,obj,"NSButtonFlags",0x06824000) &&
             plan_int_is(r,obj,"NSPeriodicDelay",400) && plan_int_is(r,obj,"NSPeriodicInterval",75) &&
@@ -1153,7 +1162,7 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
             expected=nib_popup_cell;
         }
         if (!plan_bool(r,obj,"NSEnabled")) o->flags|=nib_plan_disabled;
-        return cell<r->objects.n && pk==nib_view && instance_uid(r,obj,"NSSuperview")==parent && instance_uid(r,obj,"NSNextResponder")==parent &&
+        return cell<r->objects.n && pk==nib_view && visual_parent(r,obj,parent) &&
             p->kind[cell]==expected && q->objects[p->slot[cell]-1].parent==u &&
             nib_geometry(r,instance_ref(r,obj,"NSFrame"),0,&o->frame);
     }
@@ -1212,7 +1221,7 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
         /* Sloth's switches omit hugging priority. Only bit 31 varies (on). */
         if (button!=0x48385100 || button2!=2 || (cell&0x7fffffff)!=0x04000000 || cell2!=0x20000 ||
             key.n || !nib_string(r,instance_ref(r,obj,"NSAlternateContents"),"") ||
-            !nib_string(r,instance_ref(r,nib_ref(r,r->objects,alt),"NSImageName"),"NSSwitch")) return 0;
+            !nib_string(r,instance_ref(r,nib_object(r,alt),"NSImageName"),"NSSwitch")) return 0;
         o->flags=nib_plan_switch | (cell<0 ? nib_plan_checked : 0);
         return 1;
     }
@@ -1232,7 +1241,7 @@ static int plan_accessibility_description(struct plan_reader *p,unsigned obj)
         int type;
         if (nib_string(r,key,"AXDescription") && p->kind[v]==pk_string) seen|=1;
         if (nib_string(r,key,"NSAccessibilityEncodedAttributesValueType") &&
-            plan_int(r,nib_ref(r,r->objects,v),&type) && type==1) seen|=2;
+            plan_int(r,nib_object(r,v),&type) && type==1) seen|=2;
     }
     return seen==3;
 }
@@ -1266,7 +1275,7 @@ static int plan_metadata(struct plan_reader *p,unsigned data)
 {
     struct nib_reader *r=&p->r;
     for (unsigned u=1;u<r->objects.n;++u) {
-        unsigned obj=nib_ref(r,r->objects,u);
+        unsigned obj=nib_object(r,u);
         if (p->kind[u]==pk_data && u!=data) return 0;
         if (p->kind[u]==pk_dictionary) {
             if (!plan_accessibility_description(p,obj)) return 0;
@@ -1305,7 +1314,7 @@ static int plan_archive(struct plan_reader *p,const unsigned char *bytes,unsigne
     struct nib_reader *r=&p->r;
     if (!nib_connections(bytes,size,r,owner,links,!nested) || r->objects.n>plan_rows) return 0;
     unsigned archive=nib_be(bytes+size-16,8),top=nib_field(r,archive,"$top"),data=instance_uid(r,top,"IB.objectdata");
-    *obj=nib_ref(r,r->objects,data);
+    *obj=nib_object(r,data);
     return nib_archive_fields(r,archive,top) && plan_graph(p,data,nested) && plan_metadata(p,data) &&
         (!nested || plan_empty(r,*obj,"NSVisibleWindows")) && plan_empty(r,*obj,"NSAccessibilityConnectors") &&
         plan_empty(r,*obj,"NSAccessibilityOidsKeys") && plan_empty(r,*obj,"NSAccessibilityOidsValues");
@@ -1317,22 +1326,22 @@ static int plan_prototype(struct plan_reader *p,struct darwin_nib_plan *q,struct
 {
     struct nib_reader *r=&p->r;
     unsigned cell=p->prototype,image=p->image,text=p->text;
-    unsigned root=nib_ref(r,r->objects,cell);
+    unsigned root=nib_object(r,cell);
     struct nib_rect frame;
     if (!cell || !parent || q->objects[p->slot[cell]-1].parent!=parent ||
         !nib_geometry(r,instance_ref(r,root,"NSFrame"),0,&frame)) return 0;
     p->kind[cell]=0;
     for (unsigned i=0;i<2;++i) {
-        unsigned u=i ? text : image, obj=nib_ref(r,r->objects,u), c=instance_uid(r,obj,"NSCell");
+        unsigned u=i ? text : image, obj=nib_object(r,u), c=instance_uid(r,obj,"NSCell");
         if (q->objects[p->slot[u]-1].parent!=cell || !visual_parent(r,obj,cell) ||
             !nib_geometry(r,instance_ref(r,obj,"NSFrame"),0,&frame) || c>=r->objects.n ||
             p->kind[c]!=(i ? nib_text_cell : nib_image_cell) || q->objects[p->slot[c]-1].parent!=u ||
-            (i ? instance_uid(r,nib_ref(r,r->objects,c),"NSControlView")!=text : !plan_empty(r,obj,"NSSubviews"))) return 0;
+            (i ? instance_uid(r,nib_object(r,c),"NSControlView")!=text : !plan_empty(r,obj,"NSSubviews"))) return 0;
         p->kind[u]=p->kind[c]=0;
     }
     unsigned seen=0,count=0;
     for (unsigned i=0;i<links.n;++i) {
-        unsigned u=plan_member(r,links,i), obj=nib_ref(r,r->objects,u);
+        unsigned u=plan_member(r,links,i), obj=nib_object(r,u);
         unsigned src=instance_uid(r,obj,"NSSource"),dst=instance_uid(r,obj,"NSDestination"),label=instance_ref(r,obj,"NSLabel");
         if (src!=cell && dst!=cell) continue;
         if (p->kind[u]==pk_outlet && src==cell) {
@@ -1365,10 +1374,10 @@ static int plan_template(struct nib_span bytes,struct nib_span identifier,struct
     if (!plan_archive(&p,bytes.p,bytes.n,1,&q->owner,&links,&data) || links.n!=4 ||
         !plan_ownership(&p,data,q) || q->object_count!=7 || !plan_oids(&p,data,links,q) ||
         !plan_prototype(&p,q,links,q->owner)) return 0;
-    unsigned root=nib_ref(r,r->objects,p.prototype),app=q->objects[1].uid;
+    unsigned root=nib_object(r,p.prototype),app=q->objects[1].uid;
     return q->objects[1].parent==q->owner && p.kind[app]==nib_custom &&
-        nib_string(r,instance_ref(r,nib_ref(r,r->objects,q->owner),"NSClassName"),"NSObject") &&
-        nib_string(r,instance_ref(r,nib_ref(r,r->objects,app),"NSClassName"),"NSApplication") &&
+        nib_string(r,instance_ref(r,nib_object(r,q->owner),"NSClassName"),"NSObject") &&
+        nib_string(r,instance_ref(r,nib_object(r,app),"NSClassName"),"NSApplication") &&
         nib_span(r,instance_ref(r,root,"NSReuseIdentifierKey"),5,&key) && plan_word(key,(const char *)identifier.p,identifier.n);
 }
 
@@ -1381,7 +1390,7 @@ static int plan_reuse(struct plan_reader *p,unsigned outline,struct darwin_nib_p
         !nib_span(r,nib_field(r,map,"NS.keys"),10,&keys) || keys.n!=1 ||
         !nib_span(r,nib_field(r,map,"NS.objects"),10,&values) || values.n!=1) return 0;
     *column=plan_member(r,columns,0);
-    unsigned col=nib_ref(r,r->objects,*column), u=plan_member(r,values,0),obj=nib_ref(r,r->objects,u);
+    unsigned col=nib_object(r,*column), u=plan_member(r,values,0),obj=nib_object(r,u);
     return u<r->objects.n && p->kind[u]==pk_nib && instance_uid(r,col,"NSIdentifier")==plan_member(r,keys,0) &&
         nib_span(r,instance_ref(r,col,"NSIdentifier"),5,&identifier) && plan_bool(r,obj,"NSNibFileIsKeyed") &&
         plan_bool(r,obj,"NSNibFileUseParentBundle") && plan_empty(r,obj,"NSNibFileImageBlobs") &&
@@ -1394,7 +1403,7 @@ int darwin_nib_startup_plan(const unsigned char *bytes,unsigned size,struct darw
     struct plan_reader p={0}; struct darwin_nib_plan q={0}; struct nib_span links; unsigned obj,owner,column=0;
     if (!out || !plan_archive(&p,bytes,size,0,&owner,&links,&obj)) return 0;
     for (unsigned u=1;u<p.r.objects.n;++u) if (p.kind[u]==nib_outline &&
-        !plan_reuse(&p,nib_ref(&p.r,p.r.objects,u),&q,&column)) return 0;
+        !plan_reuse(&p,nib_object(&p.r,u),&q,&column)) return 0;
     q.owner=owner;
     if (!plan_ownership(&p,obj,&q) || !plan_oids(&p,obj,links,&q)) return 0;
     if (p.prototype && !plan_prototype(&p,&q,links,column)) return 0;
@@ -1409,7 +1418,7 @@ int darwin_nib_startup_plan(const unsigned char *bytes,unsigned size,struct darw
         }
     }
     for (unsigned i=0;i<links.n;++i) {
-        unsigned u=plan_member(&p.r,links,i),c=nib_ref(&p.r,p.r.objects,u);
+        unsigned u=plan_member(&p.r,links,i),c=nib_object(&p.r,u);
         struct nib_plan_text label;
         if (u>=p.r.objects.n) return 0;
         if (!p.kind[u]) continue;
@@ -1419,7 +1428,7 @@ int darwin_nib_startup_plan(const unsigned char *bytes,unsigned size,struct darw
             if (src>=r->objects.n || dst>=r->objects.n || !p.slot[src] || p.kind[dst]!=nib_defaults ||
                 !plan_int_is(r,c,"NSNibBindingConnectorVersion",2) || !nib_string(r,instance_ref(r,c,"NSBinding"),"value")) return 0;
             struct nib_plan_object *source=&q.objects[p.slot[src]-1];
-            unsigned obj=nib_ref(r,r->objects,src);
+            unsigned obj=nib_object(r,src);
             struct nib_plan_text *key;
             if (source->kind==nib_button_view) {
                 if (nib_field(r,c,"NSOptions")!=NIB_BAD) return 0;
@@ -1460,8 +1469,8 @@ int darwin_nib_main_plan(const unsigned char *bytes,unsigned size,struct darwin_
     struct nib_reader r; struct nib_span links; unsigned owner;
     if (!q || !nib_connections(bytes,size,&r,&owner,&links,1)) return 0;
     if (links.n!=1) return darwin_nib_startup_plan(bytes,size,q);
-    unsigned uid=plan_member(&r,links,0), c=nib_ref(&r,r.objects,uid);
-    unsigned delegate=instance_uid(&r,c,"NSDestination"), dest=nib_ref(&r,r.objects,delegate);
+    unsigned uid=plan_member(&r,links,0), c=nib_object(&r,uid);
+    unsigned delegate=instance_uid(&r,c,"NSDestination"), dest=nib_object(&r,delegate);
     if (!nib_launch_shape(&r,nib_be(bytes+size-16,8),links,owner,delegate))
         return darwin_nib_startup_plan(bytes,size,q);
     struct nib_plan_text app,name,label;
@@ -1469,7 +1478,7 @@ int darwin_nib_main_plan(const unsigned char *bytes,unsigned size,struct darwin_
         instance_uid(&r,c,"NSSource")!=owner || !plan_text(&r,instance_ref(&r,c,"NSLabel"),&label) ||
         !nib_equal(plan_slice(&r,label),"delegate") || !nib_class(&r,nib_descriptor(&r,dest),"NSCustomObject",0) ||
         !plan_text(&r,instance_ref(&r,dest,"NSClassName"),&name) || !plan_identifier(plan_slice(&r,name)) ||
-        !plan_text(&r,instance_ref(&r,nib_ref(&r,r.objects,owner),"NSClassName"),&app)) return 0;
+        !plan_text(&r,instance_ref(&r,nib_object(&r,owner),"NSClassName"),&app)) return 0;
     q->owner=owner; q->delegate=delegate; q->object_count=2; q->link_count=1;
     q->objects[0]=(struct nib_plan_object){.uid=owner,.kind=nib_custom,.class_name=app};
     q->objects[1]=(struct nib_plan_object){.uid=delegate,.parent=owner,.kind=nib_custom,.class_name=name};

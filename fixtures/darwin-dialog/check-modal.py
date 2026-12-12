@@ -45,17 +45,18 @@ def run(image, out, mode, car=None, scale=1):
                 assert expected.pop(kind) == (flags, hashlib.sha256(blob[start:start+size]).hexdigest()), 'wrong release image or provenance'
         assert not expected and car and hashlib.sha256(car.read_bytes()).hexdigest() == '9d31655d6fdc663f27af0945c815d47a46b86b78635d9c7cac80d204fb68eec5'
     out.mkdir(parents=True, exist_ok=True)
-    path = out/'qmp.sock'
-    path.unlink(missing_ok=True)
     logfile = out/'serial.log'
-    with logfile.open('wb') as log:
+    sock,guest=socket.socketpair()
+    with guest, logfile.open('wb') as log:
         vm = subprocess.Popen(['qemu-system-x86_64', '-kernel', str(image), '-cpu','Nehalem,+rdrand' if release else 'Nehalem', '-m','512M',
             '-display','none','-vga','std','-no-reboot','-serial','stdio',
-            '-qmp',f'unix:{path},server=on,wait=off'], stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT)
+            '-chardev',f'socket,id=qmp,fd={guest.fileno()}','-mon','chardev=qmp,mode=control'],
+            pass_fds=(guest.fileno(),), stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT)
     try:
-        wait(lambda: b'space> ' in logfile.read_bytes(), 'boot')
-        with socket.socket(socket.AF_UNIX) as sock:
-            sock.settimeout(10); sock.connect(str(path)); io=sock.makefile('rwb',buffering=0); io.readline()
+        sock.settimeout(10)
+        with sock, sock.makefile('rwb',buffering=0) as io:
+            wait(lambda: b'space> ' in logfile.read_bytes(), 'boot')
+            io.readline()
             def qmp(command, **args):
                 io.write(json.dumps({'execute':command,'arguments':args}).encode()+b'\n')
                 while True:
@@ -85,7 +86,8 @@ def run(image, out, mode, car=None, scale=1):
             if scale==1.5:
                 cmd('fb scale 3')
                 wait(lambda: b'text scale 3' in logfile.read_bytes()[mark:] and logfile.read_bytes().endswith(b'space> '),'150% output')
-            arg={'release':'Spectacle','sdk':'sdk','panel':'panel choose','lock':'launch modal','disclosure':'launch modal'}.get(mode,'dialog modal')
+            arg={'release':'Spectacle','sdk':'sdk','panel':'panel choose','lock':'launch modal','disclosure':'launch modal',
+                 'initial-first-responder':'launch modal'}.get(mode,'dialog modal')
             if not release:
                 for grant in ('','--surface '):
                     cmd('darwinrun '+grant+arg); status(127)
@@ -103,6 +105,30 @@ def run(image, out, mode, car=None, scale=1):
                 return img if pixel(img,0,0)==paper else None
             img=wait(opened,'committed modal')
             paper,ink=bytes.fromhex('f4f1eb'),bytes.fromhex('252b31')
+            if mode=='initial-first-responder':
+                edge,focus=map(bytes.fromhex,('858d94','2466a1'))
+                def borders(frame):
+                    return pixel(frame,24,65),pixel(frame,213,77),pixel(frame,425,77)
+                def caret(frame):
+                    # Exclude the search border and clear button from the text run.
+                    return next((x for x in range(32,147) if pixel(frame,x,76)==focus),0)
+                for name in ('open','relaunch'):
+                    if name=='relaunch':
+                        cmd('darwinrun --modal '+arg)
+                        img=wait(lambda: opened(name),'search relaunch')
+                    assert borders(img)==(focus,edge,edge) and pixel(img,174,86)==focus
+                    start=caret(img)
+                    assert start>32,'missing caret after archived text'
+                    hmp('sendkey a')
+                    wait(lambda: caret(shot(name+'-edit'))>start,'search edit before Tab')
+                    for target,expected in [('prefs',(edge,focus,edge)),('quit',(edge,edge,focus))]:
+                        hmp('sendkey tab')
+                        wait(lambda: borders(shot(name+'-'+target))==expected,target+' focus')
+                    hmp('sendkey spc')
+                    assert b'connected: initial search edited to needlea\nconnected: Quit reached termination\n' in status(0)
+                    assert pixel(shot(name+'-closed'),0,0)==bytes.fromhex('0b0909')
+                print('initial-first-responder: search focus and edit before Tab, keyboard Quit and relaunch passed.')
+                return
             if mode=='disclosure':
                 focus=bytes.fromhex('2466a1')
                 def triangle(frame,color,expanded):
@@ -341,7 +367,7 @@ def run(image, out, mode, car=None, scale=1):
                 hmp('sendkey ret'); status(127)
             print(f'{mode}: glyphs, focus, original target/action, exit and cleared scanout passed.')
     finally:
-        vm.kill(); vm.wait(); path.unlink(missing_ok=True)
+        vm.kill(); vm.wait()
 
 
 if __name__=='__main__':
