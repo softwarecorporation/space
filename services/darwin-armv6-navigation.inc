@@ -57,7 +57,10 @@ static void visit(id obj,struct box parent,struct pick *p) {
     if (p) { p->view=obj; p->bar=0; p->button=-1; } /* frontmost view wins */
     if (kind(obj,&uikit_navbar)) {
         if (p) p->bar=obj;
-        else panel(b,(((struct navbar *)obj)->flags>>11 & 7)==3 ? 0x283744 : 0x536676);
+        else {
+            unsigned style=(((struct navbar *)obj)->flags>>11)&7;
+            panel(b,style==5 ? 0x202428 : style==3 ? 0x283744 : 0x536676);
+        }
         for (int side=0;side<2;++side) {
             int n=length(e->title[side]); if (!n) continue;
             struct box hit=button(b,side,n);
@@ -162,10 +165,13 @@ static void titles(id self,const char *sel,id left,id right,signed char back) {
     }
     ui_state.pressed=0; repaint(self);
 }
+static void plain_titles(id self,const char *sel,id left,id right) {
+    titles(self,sel,left,right,0);
+}
 static void delegate(struct navbar *bar,const char *sel,id obj) { bar->delegate=obj; }
 static id get_delegate(struct navbar *bar,const char *sel) { return bar->delegate; }
 static void style(struct navbar *bar,const char *sel,int s) {
-    if (s!=0 && s!=3) __builtin_trap();
+    if (s!=0 && s!=3 && s!=5) __builtin_trap();
     bar->flags=(bar->flags&~(7u<<11)) | ((unsigned)s<<11); repaint((id)bar);
 }
 static void enable(struct navbar *bar,const char *sel) { if (bar->flags&0x7fe) bar->flags-=2; }
@@ -173,7 +179,8 @@ static void disable(struct navbar *bar,const char *sel) { bar->flags=(bar->flags
 static signed char enabled(struct navbar *bar,const char *sel) {
     return !(bar->flags&0x7fe) && foundation_extra((id)bar)->parent && (bar->view.flags&(1u<<12));
 }
-LIST(nav_methods,7,{"showButtonsWithLeftTitle:rightTitle:leftBack:","v20@0:4@8@12c16",(imp)titles},
+LIST(nav_methods,8,{"showButtonsWithLeftTitle:rightTitle:leftBack:","v20@0:4@8@12c16",(imp)titles},
+    {"showButtonsWithLeftTitle:rightTitle:","v16@0:4@8@12",(imp)plain_titles},
     {"setDelegate:","v12@0:4@8",(imp)delegate},METHOD("delegate","@",get_delegate),
     {"setBarStyle:","v12@0:4i8",(imp)style},METHOD("enableAnimation","v",enable),METHOD("disableAnimation","v",disable),METHOD("isAnimationEnabled","c",enabled));
 static const struct cls nav_meta={&foundation_meta,&view_meta,"UINavigationBar",0,0x4002,48};

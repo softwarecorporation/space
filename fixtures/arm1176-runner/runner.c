@@ -44,7 +44,7 @@ static arm_cpu_t cpu;
 static int worker_live, on_worker;
 static unsigned char worker_stack[page];
 static unsigned char foundation_storage[arm_foundation_bytes];
-static unsigned char image[98304], data[page], stack[page];
+static unsigned char image[128*1024], data[page], stack[page];
 static unsigned image_capacity=65536;
 static uint32_t ool_page[page/4];
 static uint32_t pagezero_bytes;
@@ -179,8 +179,14 @@ static enum provider provider(const struct arm_image *plan,unsigned i) {
     /* 1A543a external definitions 126..129 have the same word ABI. */
     if (compatibility==0x10000 && plan->current[i]==compatibility && plan->timestamp[i]==1180212261 &&
         !strcmp(name,"/usr/lib/libgcc_s_v6.1.dylib")) return libgcc;
-    if (compatibility==0x10000 && plan->current[i]==0x10000 && plan->timestamp[i]==1180212669 &&
-        !strcmp(name,"/System/Library/Frameworks/CoreSurface.framework/CoreSurface")) return coresurface;
+    if (compatibility==0x10000 && plan->current[i]==compatibility &&
+        !strcmp(name,"/System/Library/Frameworks/CoreSurface.framework/CoreSurface")) {
+        if (plan->timestamp[i]==1180212669) return coresurface;
+        /* The later 1.0 build is verified as a transitive dependency only. */
+        if (plan->timestamp[i]!=1192063562) return no_provider;
+        for (unsigned j=0;j<plan->refs;++j) if (plan->ref[j].ordinal==i+1) return no_provider;
+        return coresurface;
+    }
     if (compatibility==0x100 && !strcmp(name,"/System/Library/Frameworks/LayerKit.framework/LayerKit")) return layerkit;
     if (compatibility==0x10000 && plan->current[i]==compatibility &&
         !strcmp(name,"/System/Library/Frameworks/Celestial.framework/Celestial")) return celestial;
@@ -291,7 +297,7 @@ _Static_assert(sizeof log_code<=page && sizeof log_ro<=page,"ARM log mapping bou
 _Static_assert(sizeof gcc_code<=page && sizeof crt_code<=page && sizeof crt_ro<=page,"ARM runtime mappings");
 _Static_assert(ARM_ARMFP_CODE+sizeof armfp_code<=ARM_CATEGORY_RO && ARM_CATEGORY_RO+page<=ARM_FOUNDATION_RO,"ARM runtime bounds");
 static const uint32_t layer_vas[]={VA_lk_layer};
-static const uint32_t celestial_vas[]={VA_av_queue,VA_av_item};
+static const uint32_t celestial_vas[]={VA_av_queue,VA_av_item,VA_av_controller};
 static const uint32_t protocol_vas[]={VA_objc_object,VA_objc_protocol_class};
 /* SpaceBundleString is a private concrete return type, not an importable class. */
 static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_foundation_array,VA_foundation_mutable_array,
@@ -430,6 +436,7 @@ static const struct arm_export exports[] = {
     CLASS_DEP(libobjc,Protocol,objc_protocol_class), CLASS_DEP(foundation,NSNumber,foundation_number),
     CLASS_DEP(layerkit,LKLayer,lk_layer),
     CLASS_DEP(celestial,AVQueue,av_queue), CLASS_DEP(celestial,AVItem,av_item),
+    CLASS_DEP(celestial,AVController,av_controller),
 #define GCC(name) {libgcc,"___" #name,VA_gcc_##name,rd|ex,0,NULL}
     GCC(divsi3), GCC(modsi3), GCC(udivsi3), GCC(umodsi3),
     {armfp,"___floatunsidf",VA_armfp_floatunsidf,rd|ex,0,NULL},
@@ -979,7 +986,7 @@ static unsigned binding(enum provider lib, const struct arm_reference *r, int cl
 }
 
 static int add_region(uint32_t va, unsigned size, unsigned perm, unsigned char *storage) {
-    if (count>=region_limit || count>=region_ceiling) return 0;
+    if (count>=region_limit || count>=region_ceiling || count>=sizeof regions/sizeof regions[0]) return 0;
     regions[count++]=(struct region){va,size,perm,storage};
     return 1;
 }
@@ -1192,6 +1199,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     }
     if (libc_slots) {
         region_limit+=libc_slots+!needed[error_cell]; /* Imported code plus one shared errno cell. */
+        if (plan.dyld_section) region_ceiling+=libc_slots;
         needed[error_cell]=1;
     }
     int live = 0, mach = 0, sends = 0, draw = 0;

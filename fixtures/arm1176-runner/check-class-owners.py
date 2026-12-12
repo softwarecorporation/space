@@ -193,13 +193,21 @@ def celestial_layout(path):
                          '-initWithPath:error:':'@16@0:4@8^@12','-setPath:error:':'c16@0:4@8^@12',
                          '-path':'@8@0:4','-volume':'f8@0:4','-setVolume:':'v12@0:4f8'}.items():
         assert sends[sel][0]==encoding,sel
+    assert ext['.objc_class_name_AVController']==(2536,(3,0,0,0))
+    parent,size,fields,sends=class_record(path,'AVController')
+    assert (parent,size)==('NSObject',8)
+    assert list(fields)==['_priv'] and fields['_priv'][0]==4 and fields['_priv'][1].startswith('^{AVControllerPrivate=')
+    for sel,encoding in {'-init':'@8@0:4','-dealloc':'v8@0:4','-delegate':'@8@0:4','-setDelegate:':'v12@0:4@8',
+                         '-currentItem':'@8@0:4','-setCurrentItem:':'v12@0:4@8','-currentTime':'d8@0:4',
+                         '-setCurrentTime:':'v16@0:4d8','-play:':'c12@0:4^@8','-pause':'v8@0:4'}.items():
+        assert sends[sel][0]==encoding,sel
 
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('sudoku',type=Path)
     p.add_argument('owner_directory',type=Path,help='UIKit, Foundation, CoreFoundation and libobjc.A.dylib')
-    p.add_argument('--celestial',type=Path,help='also check AVQueue and AVItem against the original 1A543a Celestial dylib')
+    p.add_argument('--celestial',type=Path,help='also check AVQueue, AVItem and AVController against the original 1A543a Celestial dylib')
     a=p.parse_args()
     if a.celestial: celestial_layout(a.celestial)
     _,_,refs=tables(a.sudoku,'1e6599a692bf3882d40c321515d730ebca98e37cba80489ad44ffaffddf3624c',2)

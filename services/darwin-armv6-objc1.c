@@ -83,21 +83,37 @@ static unsigned ivar_width(const char *type) {
     if (*type=='^') {
         /* Only the pointer occupies instance storage, regardless of depth. */
         do { ++type; } while (*type=='^');
-        return (!strcmp(type,"i") || !strcmp(type,"c")) ? 4 : 0;
+        return (!strcmp(type,"i") || !strcmp(type,"c") || !strcmp(type,"{CGColor=}") ||
+                !strcmp(type,"{CGImage=}")) ? 4 : 0;
     }
     if (!strcmp(type,"i")) return 4;
-    if (!strcmp(type,"c") || !strcmp(type,"B")) return 1; /* signed char or C99 _Bool */
+    if (!strcmp(type,"c") || !strcmp(type,"C") || !strcmp(type,"B")) return 1;
     if (!strcmp(type,"{CGRect=\"origin\"{CGPoint=\"x\"f\"y\"f}\"size\"{CGSize=\"width\"f\"height\"f}}")) return 16;
-    if (*type!='@') return 0;
-    if (type[1]) {
-        unsigned len=strlen(type);
-        if (len<4 || type[1]!='"' || type[len-1]!='"') return 0;
-        for (unsigned j=2;j<len-1;++j) {
-            char c=type[j];
+    /* Inline arrays contain guest object pointers, not the objects themselves. */
+    unsigned width=4,depth=0;
+    while (*type=='[') {
+        ++type; ++depth;
+        if (*type<'1' || *type>'9') return 0;
+        unsigned count=0;
+        while (*type>='0' && *type<='9') {
+            unsigned digit=*type++-'0';
+            if (count>(UINT32_MAX-digit)/10) return 0;
+            count=count*10+digit;
+        }
+        if (count>UINT32_MAX/width) return 0;
+        width*=count;
+    }
+    if (*type++!='@') return 0;
+    if (*type=='"') {
+        if (*++type=='"') return 0;
+        while (*type!='"') {
+            char c=*type++;
             if (!(c=='_' || (c>='a' && c<='z') || (c>='A' && c<='Z') || (c>='0' && c<='9'))) return 0;
         }
+        ++type;
     }
-    return 4;
+    while (depth--) if (*type++!=']') return 0;
+    return *type ? 0 : width;
 }
 
 /* Fragile offsets are not fixups. The parent owns every byte before start. */

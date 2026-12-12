@@ -40,5 +40,5 @@ static id loupe_dealloc(struct loupe *self,const char *cmd) {
 LIST(loupe_methods,5,{"initWithFrame:","@24@0:4" RECT "8",(imp)loupe_init},
      METHOD("clearPoints","v",loupe_clear),{"setTopConstrained:","v12@0:4c8",(imp)loupe_constrain},
      {"setWebView:","v12@0:4@8",(imp)loupe_source},METHOD("dealloc","v",loupe_dealloc));
-static const struct cls loupe_meta={&foundation_meta,&view_meta,"UITextLoupe",0,0x4002,48,0,&large_view_methods};
+static const struct cls loupe_meta={&foundation_meta,&view_meta,"UITextLoupe",0,0x4002,48};
 const struct cls uikit_loupe={&loupe_meta,&uikit_view,"UITextLoupe",0,0x4001,sizeof(struct loupe),0,&loupe_methods};

@@ -122,7 +122,7 @@ for name in live term mach foundation cfstring coresurface layer color uikit pro
         extra=("--section-start=.rodata=$ro" "--defsym=ui_state=$state" "--defsym=term_exit=$exit_fn" "--defsym=objc_msgSend=$((dispatch+off))")
         stret=$(awk '$2=="OFF_objc_msgSend_stret" {print $3}' "$build/guest-offsets.h")
         extra+=("--defsym=objc_msgSend_stret=$((dispatch+stret))")
-        for symbol in foundation_object foundation_meta foundation_extra foundation_dealloc foundation_pool foundation_alloc_large foundation_copy_utf8 foundation_mutable_array foundation_run_main foundation_main_pending; do
+        for symbol in foundation_object foundation_meta foundation_extra foundation_dealloc foundation_pool foundation_copy_utf8 foundation_mutable_array foundation_run_main foundation_main_pending; do
             va=$(awk -v key="VA_$symbol" '$2==key {print $3}' "$build/foundation-symbols.h")
             extra+=("--defsym=$symbol=$va")
         done

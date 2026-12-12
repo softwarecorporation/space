@@ -130,3 +130,53 @@ LIST(item_methods,8,METHOD("init","@",empty_item),METHOD("dealloc","v",drop_item
      METHOD("volume","f",volume),{"setVolume:","v12@0:4f8",(imp)set_volume});
 static const struct cls item_meta={&foundation_meta,&foundation_meta,"AVItem",0,0x4002,48,0,&item_factories};
 const struct cls av_item={&item_meta,&foundation_object,"AVItem",0,0x4001,sizeof(struct item),0,&item_methods};
+
+/* The guest can select and seek an item without an audio output. The clock
+ * stays stopped: no decoder or playback service is selected in this profile. */
+struct controller_state { id delegate,current; double seconds; } __attribute__((packed,aligned(4)));
+struct controller { const struct cls *isa; struct controller_state *priv; };
+_Static_assert(sizeof(struct controller)==8 && sizeof(struct controller_state)<=sizeof(struct instance_extra),
+               "AVController layout");
+static struct controller_state *control(struct controller *c) {
+    if (foundation_on_worker() || !c->priv || c->priv!=(void *)foundation_extra((id)c)) __builtin_trap();
+    return c->priv;
+}
+static id controller_init(struct controller *c,const char *cmd) {
+    if (foundation_on_worker() || c->priv) __builtin_trap();
+    c->priv=(void *)foundation_extra((id)c);
+    return (id)c;
+}
+static id delegate(struct controller *c,const char *cmd) { return control(c)->delegate; }
+static void set_delegate(struct controller *c,const char *cmd,id target) { control(c)->delegate=target; }
+static id current(struct controller *c,const char *cmd) { return control(c)->current; }
+static void set_current(struct controller *c,const char *cmd,id item) {
+    struct controller_state *p=control(c);
+    if (item==p->current) return;
+    id old=p->current;
+    p->current=objc_msgSend(item,"retain");
+    p->seconds=0;
+    objc_msgSend(old,"release");
+}
+static double position(struct controller *c,const char *cmd) { return control(c)->seconds; }
+static void seek(struct controller *c,const char *cmd,double seconds) {
+    struct controller_state *p=control(c);
+    if (!p->current || !__builtin_isfinite(seconds) || seconds<0) __builtin_trap();
+    p->seconds=seconds;
+}
+static signed char play(struct controller *c,const char *cmd,id *error) {
+    control(c);
+    if (error) __builtin_trap(); /* Cannot supply an NSError for unavailable output. */
+    return 0;
+}
+static void pause_controller(struct controller *c,const char *cmd) { control(c); }
+static id drop_controller(struct controller *c,const char *cmd) {
+    if (c->priv) set_current(c,cmd,0);
+    return foundation_dealloc((id)c,cmd);
+}
+LIST(controller_methods,10,METHOD("init","@",controller_init),METHOD("dealloc","v",drop_controller),
+     METHOD("delegate","@",delegate),{"setDelegate:","v12@0:4@8",(imp)set_delegate},
+     METHOD("currentItem","@",current),{"setCurrentItem:","v12@0:4@8",(imp)set_current},
+     METHOD("currentTime","d",position),{"setCurrentTime:","v16@0:4d8",(imp)seek},
+     {"play:","c12@0:4^@8",(imp)play},METHOD("pause","v",pause_controller));
+static const struct cls controller_meta={&foundation_meta,&foundation_meta,"AVController",0,0x4002,48};
+const struct cls av_controller={&controller_meta,&foundation_object,"AVController",0,0x4001,sizeof(struct controller),0,&controller_methods};

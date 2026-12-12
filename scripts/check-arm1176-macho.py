@@ -212,10 +212,23 @@ def ordinary_launches(root, out, args, cases, common, boot):
     if args.chess:
         chess=(args.chess/'Chess').read_bytes()
         assert hashlib.sha256(chess).hexdigest() == '1fd9899cd022ef72ea9f07f860099762a9f1bf1a9492cae7cc890408e5697ecd'
-        expected=('ARMv6 entry 1d50 segments 6 dylibs 11 imports 64 indirect 74 relocations 155\n'
-                  'ARM resolved 228/229 references; first unsupported b0dc .objc_class_name_AVController from /System/Library/Frameworks/Celestial.framework/Celestial\n'
-                  'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')
-        check('ordinary-chess',args.chess,[('darwinrun Chess',expected)]*2)
+        header='ARMv6 entry 1d50 segments 6 dylibs 11 imports 64 indirect 74 relocations 155\n'
+        startup=('Creating board...\nCreating controller...\nLaunching chess engine...\n'
+                 'Reading gnuchess pid from (null)\nmaking pipes...\nforking...\n'
+                 '/Applications/Chess.app/gnuchess: File does not exist\nARM exception\ndarwin: process exit 1')
+        check('ordinary-chess',args.chess,[
+            ('darwinrun Chess',header+'ARM display metadata denied\ndarwin: process exit 1'),
+            ('darwinrun --display-info --work-surface Chess',header+startup)]*2)
+        # Keep malformed controls separate from the original bundle. The static
+        # argv vector must never point to code; the cells must fit before rect.
+        cells=chess.index(b'[8[8@"ChessCell"]]')
+        assert struct.unpack_from('<4I',chess,0xa740)==(0xa9c0,0xa9cc,0,0)
+        for label,offset,value,reason in [
+                ('code-vector',0xa740,struct.pack('<I',0x1d50),'ARM unsupported image profile; no entry'),
+                ('array-overlap',cells+1,b'9','ARM unsupported ObjC1 class graph; no entry')]:
+            altered=bytearray(chess); altered[offset:offset+len(value)]=value
+            path=out/(label+'.macho'); path.write_bytes(altered)
+            check(label,path,[('darwinrun Chess',header+reason+'\ndarwin: process exit 2')])
     if args.mobileterminal:
         terminal=(args.mobileterminal/'Terminal').read_bytes()
         assert hashlib.sha256(terminal).hexdigest() == '34e91d5e4412cb96cd6bf5eafd149315ffeb8ed8f31808a3a73dd46ca8cb14ba'

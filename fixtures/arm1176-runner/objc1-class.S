@@ -306,6 +306,8 @@ mutablename: .asciz "NSMutableString"
 implname: .asciz "UIKeyboardImpl"
 #elif defined(ANIMATOR)
 animatorname: .asciz "UIAnimator"
+#elif defined(CONTROLLER_SDK)
+itemname: .asciz "AVItem"
 #elif defined(FILE_IMAGE) || defined(ITEM_SDK)
 bundlename: .asciz "NSBundle"
 stringname: .asciz "NSString"
@@ -398,6 +400,8 @@ str mutablename
 str implname
 #elif defined(ANIMATOR)
 str animatorname
+#elif defined(CONTROLLER_SDK)
+str itemname
 #elif defined(FILE_IMAGE) || defined(ITEM_SDK)
 str bundlename
 str stringname

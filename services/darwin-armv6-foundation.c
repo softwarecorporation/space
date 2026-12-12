@@ -61,18 +61,15 @@ static id install(unsigned i,id obj,const struct cls *c) {
     obj->isa=c;
     return obj;
 }
-/* Opt-in for providers with a large fragile layout. Do not consume either
- * reserve on behalf of a small object or widen ordinary +alloc. */
-id foundation_alloc_large(const struct cls *c) {
-    if (c->size<=sizeof(struct object) || c->size>sizeof(struct large_object)) return 0;
-    for (unsigned i=0;i<large_objects;i++) if (!S->slot[objects+i].refs) {
-        __builtin_memset_inline(&S->large[i],0,sizeof S->large[i]);
-        return install(objects+i,&S->large[i].prefix,c);
-    }
-    return 0;
-}
 id foundation_alloc_class(const struct cls *c) {
-    if (c->size<sizeof(id) || c->size>sizeof(struct object)) return 0;
+    if (c->size<sizeof(id) || c->size>sizeof(struct large_object)) return 0;
+    if (c->size>sizeof(struct object)) {
+        for (unsigned i=0;i<large_objects;i++) if (!S->slot[objects+i].refs) {
+            __builtin_memset_inline(&S->large[i],0,sizeof S->large[i]);
+            return install(objects+i,&S->large[i].prefix,c);
+        }
+        return 0;
+    }
     for (unsigned i=S->first_free;i<objects;++i) if (!S->slot[i].refs) {
         S->first_free=i+1;
         id obj=&S->small[i];

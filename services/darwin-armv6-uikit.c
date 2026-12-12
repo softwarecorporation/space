@@ -358,9 +358,6 @@ const struct cls uikit_window={&window_meta,&uikit_view,"UIWindow",0,0x4001,size
 #include "darwin-armv6-progress.inc"
 #include "darwin-armv6-keyboard.inc"
 #include "darwin-armv6-imageview.inc"
-extern id foundation_alloc_large(const struct cls *);
-static id large_view_alloc(id cls,const char *cmd) { return foundation_alloc_large((const struct cls *)cls); }
-LIST(large_view_methods,1,METHOD("alloc","@",large_view_alloc));
 #include "darwin-armv6-loupe.inc"
 #include "darwin-armv6-textview.inc"
 

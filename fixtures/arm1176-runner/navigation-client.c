@@ -67,7 +67,8 @@ signed char key(id self,const char *sel,const unsigned char *e) {
     if (k=='t') {
         send(bar,"disableAnimation"); send(bar,"disableAnimation"); send(bar,"enableAnimation");
         require(!send(bar,"isAnimationEnabled")); send(bar,"enableAnimation"); require(!!send(bar,"isAnimationEnabled"));
-        send(bar,"showButtonsWithLeftTitle:rightTitle:leftBack:",(id)0x6110,(id)0x6100,0);
+        send(bar,"setBarStyle:",5);
+        send(bar,"showButtonsWithLeftTitle:rightTitle:",(id)0x6110,(id)0x6100);
     }
     if (k=='c') { send((id)self[3],"setContentView:",(id)0); require(!send((id)self[3],"contentView")); }
     if (k=='q') send(self,"terminateWithSuccess");

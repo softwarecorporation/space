@@ -17,9 +17,28 @@ static int string(const unsigned char *p, uint32_t n, int padded) {
     return 1;
 }
 
+/* Mixed __DATA,__const may interleave CF objects with statically linked
+ * C string vectors. Only data pointers into immutable __cstring qualify. */
+static int string_vector(const unsigned char *file,const struct arm_image *a,const unsigned char *p) {
+    if (!u32(p) || u32(p+12)) return 0;
+    for (unsigned k=0;k<3;++k) {
+        uint32_t va=u32(p+4*k);
+        if (!va) return !u32(p+8);
+        unsigned i=0;
+        for (;i<a->sections;++i) {
+            const struct arm_section *s=&a->section[i];
+            uint32_t off=va-s->va;
+            if (s->role==cstrings && s->flags==S_CSTRING_LITERALS && off<s->size &&
+                string(file+s->offset+off,s->size-off,0)) break;
+        }
+        if (i==a->sections) return 0;
+    }
+    return 1;
+}
+
 static int segment(const unsigned char *p, uint32_t n, uint32_t bytes, uint32_t headers,
                    uint32_t *seen, uint32_t *vm_end, uint32_t *file_end, uint32_t *link,
-                   const struct arm_section **text, struct arm_image *a) {
+                   const struct arm_section **text, struct arm_image *a,const unsigned char *file,unsigned *vectors) {
     static const char names[][16] = {"__PAGEZERO", "__TEXT", "__DATA", "__DATA__", "__OBJC", "__LINKEDIT"};
     static const char text_name[16] = "__text";
     unsigned kind = 0;
@@ -102,7 +121,12 @@ static int segment(const unsigned char *p, uint32_t n, uint32_t bytes, uint32_t 
         static const char const_name[16] = "__const", cf_name[16] = "__cfstring";
         if (kind == 2 && r->flags == S_ATTR_EXT_RELOC && !(r->va & 3) && !(r->size % 16) &&
             (!memcmp(s,const_name,16) || !memcmp(s,cf_name,16))) {
-            r->role = constant_strings; /* admit only if every record has a checked isa relocation */
+            r->role = constant_strings;
+            if (!memcmp(s,const_name,16)) {
+                for (unsigned off=0;off<r->size;off+=16) {
+                    if (string_vector(file,a,file+r->offset+off)) ++*vectors;
+                }
+            }
             continue;
         }
         int plain_data = kind == 2 && type == S_REGULAR && !memcmp(s,data_name,16);
@@ -155,6 +179,7 @@ int arm_inspect(const unsigned char *f, uint32_t bytes, struct arm_image *a) {
     const unsigned char *sy = NULL, *dy = NULL, *state = NULL, *hints = NULL;
     const struct arm_section *text = NULL;
     uint32_t seen = 0, lastva = 0, lastoff = 0, link = 0, pos = 28, hdr = 28+u32(f+20);
+    unsigned vectors=0;
     int dyld = 0, uuid = 0;
     for (unsigned i = 0; i < u32(f+16); ++i) {
         if (!fits(pos,8,hdr)) return 0;
@@ -163,7 +188,7 @@ int arm_inspect(const unsigned char *f, uint32_t bytes, struct arm_image *a) {
         if (n < 8 || (n&3) || !fits(pos,n,hdr)) return 0;
         switch (u32(p)) {
         case LC_SEGMENT:
-            if (!segment(p,n,bytes,hdr,&seen,&lastva,&lastoff,&link,&text,a)) return 0;
+            if (!segment(p,n,bytes,hdr,&seen,&lastva,&lastoff,&link,&text,a,f,&vectors)) return 0;
             break;
         case LC_LOAD_DYLIB:
             if (n <= 24 || u32(p+8) != 24 || !string(p+24,n-24,1) || a->libraries >= 32) return 0;
@@ -220,10 +245,16 @@ int arm_inspect(const unsigned char *f, uint32_t bytes, struct arm_image *a) {
             const unsigned char *s = f+sym+12*i;
             uint32_t idx = u32(s), va = u32(s+8);
             int local=i<u32(dy+12);
+            /* Local STABS describe source locations, not runtime addresses.
+             * End markers can have no name and point one past the text. */
+            int debug=local && (s[4]&N_STAB);
+            if (debug && s[5]<=a->sections && (!idx || (idx<len && !f[str+idx]))) continue;
             if (!idx || idx>=len) { a->layout_supported=0; break; }
             unsigned j=0;
             while (j<len-idx && j<256 && f[str+idx+j]>=32 && f[str+idx+j]<=126) ++j;
             if (!j || j==len-idx || j==256 || f[str+idx+j]) { a->layout_supported=0; break; }
+            if (debug && s[5]<=a->sections) continue;
+            if (local && s[4]==N_ABS && !s[5] && s[6]==N_NO_DEAD_STRIP && !s[7] && !va) continue;
             if (!local && s[4]==(N_ABS|N_EXT) && !s[5] && s[6]==REFERENCED_DYNAMICALLY && !s[7] &&
                 va==a->header_va && !strcmp((const char *)f+str+idx,"__mh_execute_header")) continue;
             if (!s[5] || s[5]>a->sections || s[7]) { a->layout_supported=0; break; }
@@ -313,7 +344,7 @@ int arm_inspect(const unsigned char *f, uint32_t bytes, struct arm_image *a) {
             --literals; /* duplicate relocation targets were rejected above */
         }
     }
-    if (literals) a->layout_supported=0;
+    if (literals!=vectors) a->layout_supported=0;
     for (unsigned i=0; i<undefs && i<arm_max_refs; ++i) if (!referenced[i]) a->layout_supported = 0;
     return 1;
 }

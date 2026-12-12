@@ -322,6 +322,26 @@ for label,mode,owner,expected in [
         '--bundle-resource','move.wav','--bundle-resource','select.wav')
     boot(out/(label+'.bin'),[('darwinrun item',hdr+expected)]*2,out/(label+'.log'))
 
+sdk_observer('controller-sdk')
+run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK','-DQUEUE_SDK','-DCONTROLLER_SDK',
+    '-DDEP_CLASS="AVController"','-c',here/'objc1-class.S','-o','controller.o')
+run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','controller.o','-o','controller.macho')
+offsets=symbols('controller.o')
+commands=[]; bundle_pack=[*pack,'controller.bin',f'20:{bundle}',lib]
+for label,mode,owner,expected in [
+        ('controller',0,8,'ARM interpreted _exit\ndarwin: process exit 154'),
+        ('controller-negative-time',1,8,pool_exception),
+        ('controller-error',2,8,pool_exception),
+        ('wrong-controller-owner',0,3,f'ARM resolved 3/4 references; first unsupported 6004 .objc_class_name_AVController from {framework}\n'
+         'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')]:
+    blob=bytearray((out/'controller.macho').read_bytes())
+    assert blob[offsets['pool_symbol']+7]==8
+    blob[offsets['pool_symbol']+7]=owner
+    struct.pack_into('<I',blob,offsets['mode'],mode)
+    dep_case(label,blob,expected,hdr)
+run(*bundle_pack)
+boot(out/'controller.bin',commands+commands[:1],out/'controller.log')
+
 sdk_observer('transform-sdk')
 run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK','-DANIMATOR','-DDEP_CLASS="UITransformAnimation"',
     '-c',here/'objc1-class.S','-o','transform.o')

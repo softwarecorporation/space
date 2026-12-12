@@ -115,6 +115,7 @@ async def check(image,out,small):
             await hmp('mouse_button 1'); await hmp('mouse_button 0'); assert await read(b'\n')==b'R\n'
             await hmp('sendkey t'); assert await read(b'\n')==b't\n'
             swapped=await capture('swapped')
+            assert pixel(swapped,int(160*s),int(20*s))=='202428'
             assert pixel(swapped,int(54*s),int(15*s))=='415869' and pixel(shown,int(54*s),int(15*s))=='283744'
             await move(int(54*s)-int(280*s),0); await hmp('mouse_button 1'); await hmp('mouse_button 0')
             assert await read(b'\n')==b'L\n'  # follows the new button bounds, not a fixed zone

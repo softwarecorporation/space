@@ -54,7 +54,7 @@ LIST(scroller_methods,7,{"initWithFrame:","@24@0:4" RECT "8",(imp)scroller_init}
      {"setFrame:","v24@0:4" RECT "8",(imp)scroller_frame},
      {"setRubberBand:forEdges:","v16@0:4f8i12",(imp)rubber_edges},
      {"setAllowsRubberBanding:","v12@0:4c8",(imp)rubber_vertical});
-static const struct cls scroller_meta={&foundation_meta,&view_meta,"UIScroller",0,0x4002,48,0,&large_view_methods};
+static const struct cls scroller_meta={&foundation_meta,&view_meta,"UIScroller",0,0x4002,48};
 const struct cls uikit_scroller={&scroller_meta,&uikit_view,"UIScroller",0,0x4001,sizeof(struct scroller),0,&scroller_methods};
 
 extern id foundation_copy_utf8(const char *);
