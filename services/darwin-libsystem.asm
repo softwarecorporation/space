@@ -99,6 +99,10 @@ lookup_export user_from_uid
 lookup_export group_from_gid
 lookup_export getservbyname
 lookup_export getservbyport
+lookup_export kill
+lookup_export proc_name
+lookup_export proc_pidpath
+lookup_export sysctl
 exports_end:
 %macro lookup_function 1
     extern guest_%1
@@ -112,6 +116,10 @@ lookup_function user_from_uid
 lookup_function group_from_gid
 lookup_function getservbyname
 lookup_function getservbyport
+lookup_function kill
+lookup_function proc_name
+lookup_function proc_pidpath
+lookup_function sysctl
 getfsstat_name: db '_getfsstat$INODE64',0
 getcwd_name: db '_getcwd',0
 fcntl_name: db '_fcntl',0
@@ -324,7 +332,8 @@ tree_close: jmp guest_fts_close
 start: jmp start_body
 section .text
 start_body:
-    mov rdi,[rsp+16]            ; argv[0], before the program can replace it
+    mov edi,[rsp+8]
+    lea rsi,[rsp+16]
     call guest_init_diagnostics
     mov rax,[rsp]
     mov edi,[rsp+8]
@@ -335,6 +344,8 @@ start_body:
     mov edi,eax
     jmp exit
 section .provider
+global process_id, guest_exit
+guest_exit:
 exit:
     mov eax,0x2000001
     syscall
@@ -518,14 +529,23 @@ puts_body:
     jne failed
     mov edi,10
     jmp putchar_body
-section .provider
 failed:
     mov eax,-1
     ret
 
 ; Ordinary Darwin AMD64 calls: all addresses are interpreted by the guest
 ; CPU under the caller's own page tables. No syscall or host pointer mapping.
-length:
+section .provider
+length: jmp length_body
+move: jmp move_body
+copy: jmp copy_body
+zero: jmp zero_body
+checked_fill: jmp checked_fill_body
+fatal: jmp fatal_body
+fill: jmp fill_body
+compare: jmp compare_body
+section .text
+length_body:
     xor eax,eax
 .scan:
     cmp byte [rdi+rax],0
@@ -535,13 +555,11 @@ length:
 .done:
     ret
 
-move: jmp move_body
-section .text
 move_body:
     mov rcx,rdi
     sub rcx,rsi
     cmp rcx,rdx
-    jae copy                    ; destination not inside source, or length zero
+    jae copy_body               ; destination not inside source, or length zero
     mov rax,rdi
 .back:
     dec rdx
@@ -550,24 +568,23 @@ move_body:
     test rdx,rdx
     jnz .back
     ret
-section .provider
-copy:
+copy_body:
     mov rax,rdi
     mov rcx,rdx
     rep movsb
     ret
 
-zero:
+zero_body:
     mov rdx,rsi
     xor esi,esi
-    jmp fill
-checked_fill:
+    jmp fill_body
+checked_fill_body:
     cmp rdx,rcx                 ; requested byte count vs compiler's object size
-    jbe fill
-fatal:
+    jbe fill_body
+fatal_body:
     mov edi,127
     jmp exit                    ; terminate this activation before any write
-fill:
+fill_body:
     mov r8,rdi
     mov eax,esi
     mov rcx,rdx
@@ -575,8 +592,6 @@ fill:
     mov rax,r8
     ret
 
-compare: jmp compare_body
-section .text
 global file_getcwd
 file_getcwd:
     mov eax,0x20000c0

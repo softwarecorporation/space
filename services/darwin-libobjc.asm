@@ -58,6 +58,8 @@ dd push_name-$$, push_entry-$$, pop_name-$$, pop_entry-$$
 dd retain_auto_name-$$, retain_auto_entry-$$, required_name-$$, required_entry-$$
 dd property_load_name-$$, property_load_entry-$$, property_store_name-$$, property_store_entry-$$
 dd property_copy_name-$$, property_copy_entry-$$
+dd property_atomic_name-$$, property_atomic_entry-$$
+dd property_atomic_copy_name-$$, property_atomic_copy_entry-$$
 dd attribute_list_name-$$, attribute_list_entry-$$
 exports_end:
 initialize_pair_name: db '_objc_initializeClassPair',0
@@ -66,8 +68,6 @@ extern guest_indexed_ivars
 indexed_name: db '_object_getIndexedIvars',0
 indexed_entry: jmp guest_indexed_ivars
 extern guest_get_ivar, guest_set_ivar
-get_ivar_name: db '_object_getIvar',0
-get_ivar_entry: jmp guest_get_ivar
 align 8, db 0
 eh_id: dq eh_address_point, eh_id_name + 13, 0
 get_protocol_export: db '_objc_getProtocol',0
@@ -1203,15 +1203,22 @@ cf_receiver_span:
 
 section .provider
 extern guest_property_load, guest_property_store, guest_property_store_nonatomic_copy
+extern guest_property_store_atomic, guest_property_store_atomic_copy
 property_load_name: db '_objc_getProperty',0
 property_store_name: db '_objc_setProperty',0
 property_copy_name: db '_objc_setProperty_nonatomic_copy',0
+property_atomic_name: db '_objc_setProperty_atomic',0
+property_atomic_copy_name: db '_objc_setProperty_atomic_copy',0
 property_load_entry: jmp guest_property_load
 property_store_entry: jmp guest_property_store
 property_copy_entry: jmp guest_property_store_nonatomic_copy
+property_atomic_entry: jmp guest_property_store_atomic
+property_atomic_copy_entry: jmp guest_property_store_atomic_copy
 extern guest_copy_attribute_list
 attribute_list_name: db '_property_copyAttributeList',0
 attribute_list_entry: jmp guest_copy_attribute_list
+get_ivar_name: db '_object_getIvar',0
+get_ivar_entry: jmp guest_get_ivar
 set_ivar_name: db '_object_setIvar',0
 set_ivar_entry: jmp guest_set_ivar
 

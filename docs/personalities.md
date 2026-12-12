@@ -71,8 +71,20 @@ imports `NSRegularExpression` (`0x100029498`), `NSScanner` (`0x100029538`)
 and `NSSortDescriptor` (`0x100029598`) resolve through the selected AppKit
 image. Sloth's checked `%s` formatting call at `0x10000a5a1` now binds to
 libSystem, as do `_chdir`, `_fcntl`, `_getcwd` and `_getfsstat$INODE64`.
-The identity and service lookups now bind too. Binding next stops at `_kill`,
-before entry.
+The identity, service and process imports bind too. With the optimized
+Objective-C setters, QEMU executes the original entry at `0x10000ac1e`
+and follows the jump through `0x100015da2` into `NSApplicationMain`.
+AppKit exits 127 while parsing the bundle's Info.plist. Its copyright
+string contains a UTF-8 © before `NSMainNibFile`. No window opens yet.
+
+The [process client](../fixtures/darwin-self-process/self-process.c) launches
+under an alias. `proc_name` and `proc_pidpath` read the packaged image name
+and path, while `sysctl` returns the original argv separately. `KERN_PROC_PID`
+reports only this activation's PID, command and guest UID in the macOS 10.12
+x86_64 layout. Other fields are zero. `kill(pid, 0)` checks this PID and
+`kill(pid, SIGKILL)` ends only this activation with status 137. The QEMU
+test rejects a foreign PID and launches the app again with different arguments.
+There is no host process enumeration, group signaling or general signal delivery.
 
 The [lookup client](../fixtures/darwin-lookup/lookup.c) checks the synthetic
 owner of guest files: UID and GID 0 both name `guest`, with home `/Users/guest`.
@@ -561,8 +573,9 @@ The [SDK client](../fixtures/darwin-add-property/) changes its input buffers,
 checks the inherited metadata, fills the arena and starts a fresh activation.
 
 Compiler-generated accessors use a separate ABI: `objc_getProperty`,
-`objc_setProperty` and `objc_setProperty_nonatomic_copy` operate on a declared
-object ivar of a counted guest instance. An atomic getter retains its result
+`objc_setProperty`, `objc_setProperty_atomic`, `objc_setProperty_atomic_copy`
+and `objc_setProperty_nonatomic_copy` operate on a declared object ivar of a
+counted guest instance. An atomic getter retains its result
 before unlocking and autoreleases it in the caller's pool. Copy setters call
 the guest's copy method outside the lock. The [accessor client](../fixtures/darwin-property-accessors/)
 checks copy failure, inherited ivars and replacement while a worker holds the

@@ -83,3 +83,11 @@ void guest_property_store(void **self, const char *cmd, ptrdiff_t offset, void *
 void guest_property_store_nonatomic_copy(void **self, const char *cmd, void *value, ptrdiff_t offset) {
     guest_property_store(self, cmd, offset, value, 0, 1);
 }
+
+void guest_property_store_atomic(void **self, const char *cmd, void *value, ptrdiff_t offset) {
+    guest_property_store(self, cmd, offset, value, 1, 0);
+}
+
+void guest_property_store_atomic_copy(void **self, const char *cmd, void *value, ptrdiff_t offset) {
+    guest_property_store(self, cmd, offset, value, 1, 1);
+}

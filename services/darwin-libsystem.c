@@ -870,8 +870,12 @@ extern const char stderr_initial[32] __attribute__((visibility("hidden")));
 extern size_t length(const char *);
 #define stderr_slot ((struct stream **)0x6000ff00)
 
-void guest_init_diagnostics(const char *arg0)
+#include "darwin-libsystem-process.inc"
+
+void guest_init_diagnostics(int argc, const char *const *argv)
 {
+    save_launch_arguments(argc, argv);
+    const char *arg0 = argv[0];
     /* The binder installs this initializer on an explicit ___stderrp import.
      * A program that imports only diagnostics needs the same writable FILE. */
     if (!*stderr_slot) copy(stderr_slot, stderr_initial, sizeof stderr_initial);

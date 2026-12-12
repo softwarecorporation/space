@@ -11,7 +11,7 @@ extern void objc_setProperty(id, SEL, ptrdiff_t, id, BOOL, signed char);
 extern id objc_retainAutoreleasedReturnValue(id);
 
 @implementation Derived
-@synthesize local = _local;
+@synthesize local = _local, owned = _owned, frozen = _frozen;
 @end
 
 static Derived *holder;
@@ -108,6 +108,29 @@ static int exercise(ptrdiff_t offset) {
     return 0;
 }
 
+static int optimized(void) {
+    Value *source = [Value new]; source->number = 42;
+    holder.owned = source;
+    holder.owned = source;
+    holder.frozen = source;
+    source->number = 73;
+    [source release];
+    if (deaths || copies != 1 || bad) return 32;
+    @autoreleasepool {
+        Value *owned = holder.owned;
+        Value *frozen = holder.frozen;
+        if (owned != source || owned->number != 73 || !frozen ||
+            frozen == source || frozen->number != 42) return 33;
+    }
+    if (deaths) return 34;
+    holder.owned = nil;
+    if (holder->_owned || deaths != 1) return 35;
+    holder.frozen = nil;
+    if (holder->_frozen || deaths != 2 || copies != 1 || bad) return 36;
+    puts("modern atomic retain preserves identity, copy freezes value, clearing releases both");
+    return 0;
+}
+
 static int worker(void) {
     Value *v = [Value new]; v->number = 93;
     holder.kept = v;
@@ -168,6 +191,7 @@ int main(int argc, char **argv) {
     int rc;
     switch (argc == 1 ? 'g' : argv[1][0]) {
     case 'g': rc = exercise(offset); break;
+    case 'o': rc = optimized(); break;
     case 'w': rc = worker(); break;
     case 'p': rc = contend(); break;
     case 'f': {

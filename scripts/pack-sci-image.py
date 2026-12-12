@@ -413,7 +413,7 @@ for spec in args.specs:
             entry, count, name, target = struct.unpack_from('<4I', blob, 8)
             wide_system = blob[4088:4092] == b'SYS2'
             rune = count != 0 and (wide_system or target in (4096, 8192))
-            if (wide_system != (len(blob) > 12288) or entry >= 4096 or count > 128 or len(blob) != (target + 4096 if rune else 4096) or
+            if (wide_system != (len(blob) > 12288) or entry >= 4096 or count > (160 if wide_system else 128) or len(blob) != (target + 4096 if rune else 4096) or
                     rune and (not 16 + count * 8 <= name <= 4076 or
                               blob[name:name+20] != b'__DefaultRuneLocale\0' or blob[target:target+8] != b'RuneMagA')):
                 raise SystemExit(f"invalid libSystem startup or rune locale: {source}")

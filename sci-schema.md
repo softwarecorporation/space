@@ -173,6 +173,10 @@ of the last page: 4096 or 8192. In the three-page format, the intervening
 code page maps RX at `0x50122000`; function exports still point inside the
 header, not at arbitrary offsets in that page.
 Records with 4–16 pages carry `SYS2` at header offset 4088 followed by `GCD2`.
+Only these libSystem records may declare up to 160 primary exports. Older
+libSystem headers retain the 128-row limit. The locale name must still follow
+the complete directory in the first page. The packager and loader both reject
+a 161-row directory before startup.
 Their 2–14 intervening code pages map RX at `0x50173000`, after libobjc's
 count page and clear of the unwinder. The first export still locates the last
 page by file offset. Both loader and packager reject a size/marker mismatch.
@@ -904,6 +908,11 @@ LibSystem reserves `[0xb00,0xc00)` for main's borrowed account, numeric ID
 and service lookup results, and `[0xc00,0xd00)` for the worker's. User and
 group labels are separate because callers can hold both at once. A service
 query may replace the same context's previous service result.
+Before calling main, libSystem saves the argument count, byte count (both u32)
+and up to 256 bytes of NUL-terminated argument strings in `[0xd00,0xe08)`.
+This guest-writable snapshot serves `KERN_PROCARGS` and `KERN_PROCARGS2` only.
+It cannot select an image or identify an authorized process. The executable
+path comes from the separate read-only launch page.
 The queue, worker errno, ObjC/metadata locks, thread slot and catch head keep
 their existing offsets. The normal queue-page teardown clears the entire pool.
 Libobjc may read a heap Block's `isa` or a C class name within the acknowledged

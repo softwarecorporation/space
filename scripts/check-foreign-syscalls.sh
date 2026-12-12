@@ -467,6 +467,39 @@ grep -E '^(Darwin guest lookup|darwin: process exit)' "$SERIAL_LOG" | cmp - <(pr
   'Darwin guest lookup: PASS' 'darwin: process exit 0')
 echo 'PASS: Darwin guest identities and network-order service labels survive relaunch'
 
+process="$BUILD_DIR/Process.app"
+mkdir -p "$process/Contents/MacOS"
+printf '%s\n' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Process</string></dict></plist>' > "$process/Contents/Info.plist"
+cp "$SPACE_DIR/fixtures/darwin-self-process/self-process.macho" "$process/Contents/MacOS/Process"
+run_linked self-process "$process" 'darwinrun alias check first\ndarwinrun alias terminate\ndarwinrun alias check another\n' "$libsystem"
+sed -n '/^space> darwinrun alias check first$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun alias check first' 'Darwin self process: PASS' 'darwin: process exit 0' \
+  'space> darwinrun alias terminate' 'darwin: process exit 137' \
+  'space> darwinrun alias check another' 'Darwin self process: PASS' 'darwin: process exit 0' 'space> halt')
+echo 'PASS: Darwin self process queries, foreign PID refusal, termination and relaunch'
+
+# Relocate the locale name past the enlarged directory so the row limit alone rejects it.
+python3 - "$BUILD_DIR" <<'PY'
+from pathlib import Path
+import struct, sys
+d = Path(sys.argv[1])
+lib = (d / 'libsystem.bin').read_bytes()
+image = (d / 'linked.bin').read_bytes()
+assert image.count(lib) == 1 and lib[4088:4092] == b'SYS2'
+bad = bytearray(lib)
+struct.pack_into('<II', bad, 12, 161, 1600)
+bad[1600:1620] = b'__DefaultRuneLocale\0'
+(d / 'too-many-exports.bin').write_bytes(bad)
+(d / 'linked.bin').write_bytes(image.replace(lib, bad))
+PY
+if python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/rejected.bin" \
+    "21:$BUILD_DIR/too-many-exports.bin" 2>"$BUILD_DIR/libsystem-error.log"; then exit 1; fi
+grep -qxF "invalid libSystem startup or rune locale: $BUILD_DIR/too-many-exports.bin" "$BUILD_DIR/libsystem-error.log"
+run_packed oversized-system "$BUILD_DIR/linked.bin" 'darwinrun alias check\n'
+sed -n '/^space> darwinrun alias check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun alias check' 'darwin: invalid user library' 'space> halt')
+echo 'PASS: packager and guest reject oversized SYS2 directories before entry'
+
 run_linked sprintf-check "$SPACE_DIR/fixtures/darwin-sprintf-check/sprintf-check.macho" \
   'darwinrun format check\ndarwinrun format overflow\ndarwinrun format oversize\ndarwinrun format check\n' "$libsystem"
 sed -n '/^space> darwinrun format check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \

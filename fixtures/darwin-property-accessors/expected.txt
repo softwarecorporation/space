@@ -1,6 +1,9 @@
 space> darwinrun prop good
 inherited atomic borrow, claim, copy, nil copy, identity copy, mutable copy and teardown
 darwin: process exit 0
+space> darwinrun prop optimized
+modern atomic retain preserves identity, copy freezes value, clearing releases both
+darwin: process exit 0
 space> darwinrun prop worker
 worker's atomic borrow survives main replacement and dies at worker pool pop
 darwin: process exit 0

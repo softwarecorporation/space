@@ -547,7 +547,9 @@ fn darwin-load-provider(idx: Int) -> Int {
     limit = (DOMAIN-MAIN-TEXT-LIMIT - darwin-library-pages[DARWIN-WEBKIT]) * 4096
   }
   if size < 4096 || size > limit || (size & 4095) != 0 { return 0 }
-  if memcmp(page, "SPDYLIB1", 8) != 0 || load32(page + 8) >= 4096 || load32(page + 12) > 128 { return 0 }
+  let exports = 128
+  if idx == 0 && load32(page + 4088) == DARWIN-TAG-SYS2 { exports = 160 }
+  if memcmp(page, "SPDYLIB1", 8) != 0 || load32(page + 8) >= 4096 || load32(page + 12) > exports { return 0 }
   let sized = size >= 8192 && load32(page + 4088) == size
   if darwin-sized-worker(idx, page) && !sized { return 0 }
   if idx == DARWIN-UNWIND {
