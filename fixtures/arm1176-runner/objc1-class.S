@@ -283,6 +283,10 @@ mutablename: .asciz "NSMutableArray"
 mutablename: .asciz "NSMutableString"
 #elif defined(KEYBOARD_VIEW)
 implname: .asciz "UIKeyboardImpl"
+#elif defined(FILE_IMAGE)
+bundlename: .asciz "NSBundle"
+stringname: .asciz "NSString"
+imagename: .asciz "UIImageView"
 #endif
 #endif
 poolname: .asciz "NSAutoreleasePool"
@@ -327,6 +331,10 @@ empty: .byte 0
 .org 0x4600
 .incbin "sdk-strings.bin"
 #endif
+#ifdef FILE_IMAGE
+.org 0x4a00
+.incbin "image-names.bin"
+#endif
 #ifdef SHELL_SIZE
 .org 0x4a00
 .incbin "shell-strings.bin"
@@ -357,6 +365,10 @@ str depclass
 str mutablename
 #elif defined(KEYBOARD_VIEW)
 str implname
+#elif defined(FILE_IMAGE)
+str bundlename
+str stringname
+str imagename
 #endif
 #else
 str rootname

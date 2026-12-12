@@ -7,7 +7,8 @@ pin=e2da92f6c8a97bf5a2dec72fc3378e46fc721fc5
 mkdir -p "$out"
 build=$(mktemp -d "$out/build.XXXXXX")
 trap 'rm -rf -- "$build"' EXIT
-git -C "$src" archive "$pin" LICENSE core/include core/src/mmu.c core/src/arm/{arm_interp,vfp}.c | tar -x -C "$build"
+git -C "$src" archive "$pin" LICENSE core/include core/src/mmu.c core/src/arm/{arm_interp,vfp}.c \
+    app/Sources/VMFirmware{Formats.h,Inflate.c} | tar -x -C "$build"
 export TMPDIR=$build
 "${NASM:-nasm}" -DARMV6 -f bin "$here/../../services/darwin-rune-locale.asm" -o "$build/rune.bin"
 xxd -i < "$build/rune.bin" > "$build/rune.inc"
@@ -100,7 +101,7 @@ for name in live term mach foundation cfstring coresurface layer uikit protocol 
             va=$(awk -v key="VA_$symbol" '$2==key {print $3}' "$build/foundation-symbols.h")
             extra+=("--defsym=$symbol=$va")
         done
-        for symbol in lk_layer lk_new_view_layer lk_drop_view_layer lk_frame lk_set_frame lk_bounds lk_set_surface lk_contents; do
+        for symbol in lk_layer lk_new_view_layer lk_drop_view_layer lk_frame lk_set_frame lk_bounds lk_set_surface lk_contents lk_png_ref; do
             va=$(awk -v key="VA_$symbol" '$2==key {print $3}' "$build/layer-symbols.h")
             extra+=("--defsym=$symbol=$va")
         done
@@ -144,6 +145,7 @@ if [[ ${ARM_EXEC_TRACE:-0} == 1 ]]; then flags+=(-DSPACE_ARM_EXEC_TRACE); fi
 clang-19 "${flags[@]}" -fhosted -msse4.1 -fno-math-errno -ffp-contract=off \
     -include "$here/vfp-host.h" -c "$build/core/src/arm/vfp.c" -o "$build/vfp.o"
 clang-19 -target x86_64-apple-macos10.12 -c "$here/linked-traps.S" -o "$build/linked-traps.o"
+clang-19 "${flags[@]}" -mno-stack-arg-probe -c "$build/app/Sources/VMFirmwareInflate.c" -o "$build/inflate.o"
 for unit in "$build/core/src/mmu.c" "$build/core/src/arm/arm_interp.c" "$here/../../services/darwin-armv6-macho.c" "$here/../../services/darwin-armv6-objc1.c" "$here/runner.c"; do
     clang-19 "${flags[@]}" -c "$unit" -o "$build/$(basename "$unit" .c).o"
 done

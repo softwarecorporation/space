@@ -155,7 +155,7 @@ def sdk_observer(name):
     run('clang-19','-target','armv6-apple-ios2.0','-isysroot',a.iphone_sdk.resolve(),'-marm','-ffixed-r9',
         '-Os','-ffreestanding','-fno-pic','-fobjc-runtime=macosx-fragile-10.5','-emit-llvm','-c',here/(name+'.m'),'-o',name+'.bc')
     run('llc-19','-mtriple=armv6-apple-ios2.0-elf','-filetype=obj',name+'.bc','-o',name+'.arm')
-    run('ld.lld-19','-m','armelf','-Ttext=0x2800','--gc-sections',f'--section-start={strings}=0x5600',
+    run('ld.lld-19','-m','armelf','-Ttext=0x2800','--gc-sections',f'--section-start={strings}=0x5600','--section-start=.rodata=0x5a00',
         f'--section-start={sels}=0x8050','--defsym=objc_msgSend=0x5dc4','-e','observer',name+'.arm','-o',name+'.elf')
     run('llvm-objcopy-19','--dump-section','.text=observer.bin','--dump-section',strings+'=sdk-strings.bin',
         '--dump-section',sels+'=sdk-selectors.bin',name+'.elf')
@@ -235,6 +235,7 @@ for label,cls,cf,absent,implemented in [
         ('wrong-keyboard-owner','UIKeyboard',True,False,False),
         ('control','UIControl',False,False,True),('image-view','UIImageView',False,False,True),
         ('wrong-image-view-owner','UIImageView',True,False,False),
+        ('image','UIImage',False,False,True),('wrong-image-owner','UIImage',True,False,False),
         ('scroller','UIScroller',False,False,True),('wrong-text-owner','UITextView',True,False,False),
         ('alert','UIAlertSheet',False,False,True),('wrong-alert-owner','UIAlertSheet',True,False,False)]:
     flags=(['-DDEP_CF'] if cf else [])+(['-DABSENT_FOUNDATION'] if absent else [])
@@ -277,6 +278,32 @@ run(*pack,'transform.bin',f'20:{out/"transform.macho"}',lib,f'45:{a.translator.r
 transform_header=sdk_header.replace('dylibs 3','dylibs 4')
 boot(out/'transform.bin',[('darwinrun transform',transform_header+'ARM interpreted _exit\ndarwin: process exit 139')]*2,
      out/'transform.log')
+
+if a.mobileterminal:
+    sdk_observer('image-sdk')
+    run('llvm-objcopy-19','--dump-section','.rodata=image-names.bin','image-sdk.elf')
+    run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK','-DFILE_IMAGE','-DDEP_CLASS="UIImage"',
+        '-c',here/'objc1-class.S','-o','image.o')
+    app=out/'Image.app'; app.mkdir(exist_ok=True)
+    (app/'Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable':'image'}))
+    run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','image.o','-o',app/'image')
+    for name,digest in [('Default.png','194502416499152a3c2396fea172ab057b27321902373ac689c1bab1fb5388dd'),
+                        ('vanish.png','be36ed81abdb7d53083e1c197d56d95dba99b8d8e06b7b569ec95a4774dc0aea')]:
+        png=(a.mobileterminal/name).read_bytes()
+        assert hashlib.sha256(png).hexdigest()==digest
+        (app/name).write_bytes(png)
+    (app/'hidden.png').write_bytes(png)
+    (app/'short.png').write_bytes(png[:-1])
+    bad=bytearray(png); bad[29]^=1
+    (app/'bad.png').write_bytes(bad)
+    blob=bytearray((app/'image').read_bytes())
+    for mode,label in enumerate(('image','image-write','image-replaced','image-dropped')):
+        struct.pack_into('<I',blob,symbols('image.o')['mode'],mode)
+        (app/'image').write_bytes(blob)
+        run(*pack,label+'.bin',f'20:{app}',lib,f'45:{a.translator.resolve()}',
+            *(arg for name in ('bad.png','short.png','Default.png','vanish.png') for arg in ('--bundle-resource',name)))
+        expected='ARM memory denied\ndarwin: process exit 1' if mode else 'ARM interpreted _exit\ndarwin: process exit 148'
+        boot(out/(label+'.bin'),[('darwinrun image',transform_header+expected)]*(1 if mode else 2),out/(label+'.log'))
 
 sdk_observer('keyboard-sdk')
 run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK','-DDEP_CLASS="UIKeyboardImpl"',

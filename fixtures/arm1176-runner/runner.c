@@ -71,6 +71,8 @@ static int contains(uint32_t a, unsigned n, uint32_t start, uint32_t size) {
     return n <= size && a >= start && a - start <= size - n;
 }
 #include "guest-heap.h"
+#include "../../services/darwin-armv6-raster.h"
+static unsigned char *png_span(uint32_t,unsigned);
 
 enum { rd = 1, wr = 2, ex = 4 };
 static unsigned char *span(uint32_t a, unsigned n, unsigned access) {
@@ -83,6 +85,8 @@ static unsigned char *span(uint32_t a, unsigned n, unsigned access) {
         deny();
     }
     if (process_image && a<pagezero_bytes) deny();
+    if (process_image && child_state!=child_running && access==rd && a>=png_base && a<png_base+2*png_stride)
+        return png_span(a,n);
     if (child_state!=child_running && process_image && ool_live && access!=ex && contains(a,n,ARM_PORTS_OOL,page))
         return (unsigned char *)ool_page+(a-ARM_PORTS_OOL);
     if (child_state!=child_running && access==rd) for (unsigned i=0;i<2;++i)
@@ -249,7 +253,7 @@ _Static_assert(sizeof rune_locale==3156, "Libc-391.5.22 ARM32 _RuneLocale");
 _Static_assert(ARM_FOUNDATION_CODE+sizeof foundation_code<=ARM_FOUNDATION_RO &&
                ARM_FOUNDATION_RO+sizeof foundation_ro<=ARM_LAYER_CODE &&
                ARM_FOUNDATION_STATE+arm_foundation_bytes<=ARM_STACK_BASE, "ARM Foundation mapping bounds");
-_Static_assert(ARM_UIKIT_CODE+sizeof uikit_code<=ARM_CFSTRING_CODE &&
+_Static_assert(ARM_UIKIT_STATE+arm_uikit_bytes<=ARM_UIKIT_CODE && ARM_UIKIT_CODE+sizeof uikit_code<=ARM_CFSTRING_CODE &&
                ARM_LOG_RO+sizeof log_ro<=ARM_UIKIT_RO && ARM_UIKIT_RO+sizeof uikit_ro<=ARM_FOUNDATION_STATE &&
                sizeof uikit_ro<=2*page, "ARM UIKit mapping bounds");
 _Static_assert(sizeof layer_code<=page && sizeof layer_ro<=page,"ARM LayerKit mapping bounds");
@@ -267,7 +271,7 @@ static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_fo
 static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view,VA_uikit_hardware,VA_uikit_window,
                                    VA_uikit_navbar,VA_uikit_alert,VA_uikit_animation,VA_uikit_transform,VA_uikit_keyboard_impl,
                                    VA_uikit_loupe,VA_uikit_scroller,VA_uikit_text_view,VA_uikit_keyboard,
-                                   VA_uikit_control,VA_uikit_image_view};
+                                   VA_uikit_control,VA_uikit_image_view,VA_uikit_image};
 static const struct arm_objc1_provider class_providers[]={
     {protocol_ro,ARM_PROTOCOL_RO,sizeof protocol_ro,protocol_vas,2,VA_objc_protocol_class},
     {foundation_ro,ARM_FOUNDATION_RO,sizeof foundation_ro,class_vas,sizeof class_vas/sizeof class_vas[0]},
@@ -363,6 +367,7 @@ static const struct arm_export exports[] = {
     CLASS_DEP(uikit,UIScroller,uikit_scroller), CLASS_DEP(uikit,UITextView,uikit_text_view),
     CLASS_DEP(uikit,UIKeyboard,uikit_keyboard),
     CLASS_DEP(uikit,UIControl,uikit_control), CLASS_DEP(uikit,UIImageView,uikit_image_view),
+    CLASS_DEP(uikit,UIImage,uikit_image),
     CLASS_DEP(libobjc,Protocol,objc_protocol_class), CLASS_DEP(foundation,NSNumber,foundation_number),
     CLASS_DEP(layerkit,LKLayer,lk_layer),
 #define GCC(name) {libgcc,"___" #name,VA_gcc_##name,rd|ex,0,NULL}
@@ -713,6 +718,7 @@ static uint32_t selected_name(int32_t i,uint32_t dest,uint32_t cap) {
 
 #include "guest-child.h"
 #include "guest-pty.h"
+#include "bundle-png.h"
 static int exec_guest(void);
 
 static int linked_svc(uint32_t pc) {
@@ -756,6 +762,8 @@ static int linked_svc(uint32_t pc) {
         arm_perror(cpu.r[0],cpu.r[1],terminal ? (slave_open(2) ? pty.output[1] : -1) : STDERR_FILENO);
     } else if (pc==VA_mach_clock_delay) cpu.r[0]=clock_delay(cpu.r[0],cpu.r[1],cpu.r[2]);
     else if (child_state==child_running) return 0;
+    else if (pc==VA_uikit_png_open) cpu.r[0]=png_open(cpu.r[0]);
+    else if (pc==VA_lk_png_ref) cpu.r[0]=png_ref(cpu.r[0],cpu.r[1]);
     else if (pc==VA_log_submit && cpu.r[1]<=512) {
         unsigned len=cpu.r[1];
         if (!len) { puts("ARM unsupported log format"); exit(1); }

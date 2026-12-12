@@ -20,12 +20,14 @@ def ordinary_launches(root, out, args, cases, common, boot):
     native.write_bytes(versioned[8:])
     result = lambda n: f'{common}\nARM interpreted _exit\ndarwin: process exit {n}'
 
-    def check(label, selected, commands, translator=True, kernel=args.kernel):
+    def check(label, selected, commands, translator=True, kernel=args.kernel, resources=()):
         image = out / (label + '.bin')
         cmd = [sys.executable, root/'scripts/pack-sci-image.py', kernel, image,
                f'20:{selected}', f'21:{args.libsystem}']
         if translator:
             cmd.append(f'45:{args.translator}')
+        for resource in resources:
+            cmd.extend(['--bundle-resource',resource])
         subprocess.run(cmd, check=True)
         # Check the ordinary image really selects ARM, not a native runner
         # with a similarly named resource. Flat iPhone bundles use Info.plist.
@@ -33,8 +35,11 @@ def ordinary_launches(root, out, args, cases, common, boot):
         table = struct.unpack_from('<Q', blob, 0xf00)[0] - 0x100000
         rows = [(kind, addr-0x100000, size) for kind, addr, size, _ in
                 struct.iter_unpack('<4Q', blob[table+16:])]
-        assert sorted(k for k, _, _ in rows) == ([20, 21, 25, 45] if translator else [20, 21, 25])
+        assert sorted(k for k, _, _ in rows) == [20,21,25]+([26] if resources else [])+([45] if translator else [])
         for kind, off, size in rows:
+            if kind == 26:
+                for name in resources:
+                    assert (selected/name).read_bytes() in blob[off:off+size]
             if kind == 20:
                 binary = selected
                 if selected.is_dir():
@@ -221,8 +226,8 @@ def ordinary_launches(root, out, args, cases, common, boot):
             assert (literal(sel),literal(encoding),imp)==(name,b'c8@0:4',entry)
         check('ordinary-mobileterminal',args.mobileterminal,[('darwinrun Terminal',
               'ARMv6 entry 1b70 segments 6 dylibs 9 imports 43 indirect 51 relocations 24\n'
-              'ARM resolved 71/73 references; first unsupported 4028 .objc_class_name_UIImage from /System/Library/Frameworks/UIKit.framework/UIKit\n'
-              'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
+              'ARM resolved 72/73 references; first unsupported 4014 .objc_class_name_UIAnimator from /System/Library/Frameworks/UIKit.framework/UIKit\n'
+              'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')],resources=('Default.png','vanish.png'))
 
 
 def main():

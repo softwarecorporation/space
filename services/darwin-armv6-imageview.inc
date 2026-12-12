@@ -28,13 +28,43 @@ static const struct cls control_meta={&foundation_meta,&view_meta,"UIControl",0,
 const struct cls uikit_control={&control_meta,&uikit_view,"UIControl",0,0x4001,sizeof(struct control),0,&control_methods};
 
 struct image_size { float width,height; };
+struct file_image { const struct cls *isa; unsigned *ref,flags; };
+_Static_assert(sizeof(struct file_image)==12,"UIImage");
+extern struct buffer *lk_png_ref(struct buffer *,unsigned);
+__attribute__((naked)) unsigned *uikit_png_open(const char *path) {
+    __asm__("svc #0x80\n bx lr");
+}
+static id image_file(struct file_image *img,const char *cmd,id path) {
+    if (img->ref) __builtin_trap();
+    img->ref=uikit_png_open((const char *)objc_msgSend(path,"UTF8String"));
+    if (img->ref) return (id)img;
+    objc_msgSend((id)img,"release");
+    return 0;
+}
+static id image_drop(struct file_image *img,const char *cmd) {
+    if (img->ref) lk_png_ref((struct buffer *)img->ref,0);
+    return foundation_dealloc((id)img,cmd);
+}
+/* 1A543a splits these getters on _imageFlags.isCoreSurfaceBuffer. File
+ * initializers leave the flag clear, even for images attached to a layer. */
+static unsigned *image_pixels(struct file_image *img,const char *cmd) { return img->flags&32 ? 0 : img->ref; }
+static unsigned *image_surface(struct file_image *img,const char *cmd) { return img->flags&32 ? img->ref : 0; }
+static struct image_size image_dimensions(struct file_image *img,const char *cmd) {
+    return img->ref ? (struct image_size){img->ref[0],img->ref[1]} : (struct image_size){0};
+}
+LIST(image_methods,5,{"initWithContentsOfFile:","@12@0:4@8",(imp)image_file},
+     METHOD("dealloc","v",image_drop),METHOD("size","{CGSize=ff}",image_dimensions),
+     METHOD("imageRef","^{CGImage=}",image_pixels),METHOD("coreSurfaceBuffer","^{__CoreSurfaceBuffer=}",image_surface));
+static const struct cls image_meta={&foundation_meta,&foundation_meta,"UIImage",0,0x4002,48};
+const struct cls uikit_image={&image_meta,&foundation_object,"UIImage",0,0x4001,sizeof(struct file_image),0,&image_methods};
 extern struct image_size objc_msgSend_stret(id,const char *);
 static id image_view_init(id self,const char *cmd) { return init_frame(self,cmd,(struct rect){0}); }
 static struct buffer *image_ref(struct view *v,const char *cmd) { return lk_contents(v->layer,cmd); }
 static void set_image(struct view *v,const char *cmd,id source) {
-    /* UIView(UIImageViewImplementation) 0x3240d7f8. Only CoreSurface
-     * contents are supported, never an unchecked CGImage pointer. */
+    /* UIView(UIImageViewImplementation) 0x3240d7f8. LayerKit validates
+     * the selected backing and holds it independently of the wrapper. */
     struct buffer *b=(struct buffer *)objc_msgSend(source,"coreSurfaceBuffer");
+    if (source && !b) b=(struct buffer *)objc_msgSend(source,"imageRef");
     if (source && !b) __builtin_trap();
     lk_set_surface(v->layer,b);
     v->flags=(v->flags&~(1u<<27))|(b ? 1u<<27 : 0);

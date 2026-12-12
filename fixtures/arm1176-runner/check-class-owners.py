@@ -171,7 +171,7 @@ def main():
         if lib=='Foundation': assert ext['_NSProtocolFromString']==(5199,(15,1,8,0x308ba6ac))
         if lib=='UIKit':
             for name in ('UIAnimation','UITransformAnimation','UIKeyboardImpl','UIKeyboard','UITextLoupe','UIScroller','UITextView',
-                         'UIControl','UIImageView'):
+                         'UIControl','UIImageView','UIImage'):
                 assert ext['.objc_class_name_'+name][1]==(3,0,0,0)
             parent,size,fields,sends=class_record(a.owner_directory/lib,'UIControl')
             assert (parent,size)==('UIView',52)
@@ -185,6 +185,14 @@ def main():
             assert sends['-setImage:']==('v12@0:4@8',0x3240d580)
             assert sends['-shouldTrack']==('c8@0:4',0x3240d5c0)
             assert sends['-imageRef']==('^{CGImage=}8@0:4',0x3240d650)
+            parent,size,fields,sends=class_record(a.owner_directory/lib,'UIImage')
+            assert (parent,size)==('NSObject',12)
+            assert fields['_imageRef']==(4,'^v') and fields['_imageFlags'][0]==8
+            assert sends['-initWithContentsOfFile:']==('@12@0:4@8',0x323bbe74)
+            assert sends['-imageRef']==('^{CGImage=}8@0:4',0x323bc0c0)
+            assert sends['-coreSurfaceBuffer']==('^{__CoreSurfaceBuffer=}8@0:4',0x323bc0d4)
+            assert sends['-size']==('{CGSize=ff}8@0:4',0x323bd2b8)
+            assert sends['-dealloc']==('v8@0:4',0x323bc04c)
             animation_layout(a.owner_directory/lib)
             text_view_layout(a.owner_directory/lib)
             parent,size,fields,sends=class_record(a.owner_directory/lib,'UITextLoupe')
