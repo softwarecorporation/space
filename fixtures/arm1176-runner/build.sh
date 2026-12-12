@@ -86,6 +86,8 @@ for name in live term mach foundation cfstring coresurface layer color uikit pro
         dispatch=$(awk '$2=="ARM_DISPATCH_CODE" {print $3}' "$here/live-layout.h")
         off=$(awk '$2=="OFF_objc_msgSend" {print $3}' "$build/guest-offsets.h")
         extra=("--section-start=.rodata=$ro" "--defsym=foundation_state=$state" "--defsym=objc_msgSend=$((dispatch+off))")
+        stream=$(awk '$2=="ARM_STREAM_CODE" {print $3}' "$here/live-layout.h")
+        extra+=("--defsym=fs_open=$stream" "--defsym=fs_read=$((stream+8))" "--defsym=fs_close=$((stream+16))")
     fi
     if [[ $name == layer ]]; then
         unit=../../services/darwin-armv6-layer; entry=lk_layer

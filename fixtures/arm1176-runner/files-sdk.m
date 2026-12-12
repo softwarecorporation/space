@@ -1,5 +1,7 @@
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSCharacterSet.h>
+#import <Foundation/NSData.h>
+#import <Foundation/NSFileHandle.h>
 #import <Foundation/NSFileManager.h>
 #import <Foundation/NSKeyedArchiver.h>
 #import <Foundation/NSDictionary.h>
@@ -15,7 +17,7 @@
 static int eq(const char *a,const char *b) { if(!a || !b) return 0; while (*a && *a==*b) { ++a; ++b; } return *a==*b; }
 int observer(unsigned mode) {
     Class *r=(Class *)0x8028; volatile unsigned *deps=(volatile unsigned *)0x6004;
-    for(unsigned i=0;i<8;++i) if(deps[i] || !r[2+i]) return 1;
+    for(unsigned i=0;i<10;++i) if(deps[i] || !r[2+i]) return 1;
     NSAutoreleasePool *pool=[[r[0] alloc] init]; FilesProbe *probe=[[r[1] alloc] init];
     NSString *puzzles=(id)0x61f0,*board=(id)0x6200,*game=(id)0x6210;
     NSBundle *bundle=[r[2] mainBundle]; NSFileManager *fm=[r[3] defaultManager];
@@ -23,6 +25,43 @@ int observer(unsigned mode) {
     if (mode=='A') { [r[6] archiveRootObject:probe toFile:[probe pathToDataFile]]; return 3; }
     if (mode=='U') { [r[4] unarchiveObjectWithFile:[probe pathToDataFile]]; return 4; }
     int result=0;
+    if (mode=='Y') {
+        unsigned char src[257], dst[4]={0,1,0,42};
+        src[0]=9; src[1]=0; src[2]=255; src[3]=7;
+        NSData *data=[[r[10] dataWithBytes:src length:4] retain], *empty=[r[10] data];
+        src[0]=0; src[2]=0;
+        if (!empty || [empty length] || [data length]!=4 || [r[10] dataWithBytes:src length:257]) return 36;
+        [pool drain];
+        const unsigned char *bytes=[data bytes];
+        if (!bytes || bytes[0]!=9 || bytes[1] || bytes[2]!=255 || bytes[3]!=7) return 37;
+        [data getBytes:dst length:3];
+        if (dst[0]!=9 || dst[1] || dst[2]!=255 || dst[3]!=42) return 38;
+        [data release]; [probe release]; return 142;
+    }
+    if (mode=='H' || mode=='I') {
+        NSString *path=[[bundle bundlePath] stringByAppendingPathComponent:board];
+        if (!eq([path UTF8String],"/Applications/Files.app/board")) return 39;
+        NSFileHandle *file=[r[11] fileHandleForReadingAtPath:path];
+        if (mode=='I') {
+            if (file) return 40;
+            [probe release]; [pool drain]; return 143;
+        }
+        NSData *head=[file readDataOfLength:2], *zero=[file readDataOfLength:0];
+        NSData *tail=[file readDataOfLength:16], *eof=[file readDataOfLength:1];
+        if (!zero || [zero length] || !eof || [eof length]) return 41;
+        const unsigned char *a=[head bytes], *b=[tail bytes];
+        if ([head length]!=2 || !a || a[0]!=1 || a[1] || [tail length]!=3 || !b ||
+            b[0]!=255 || b[1]!=3 || b[2]!=4) return 42;
+        // Fill both stream slots. Explicit close frees one before pool drainage.
+        if (![r[11] fileHandleForReadingAtPath:path]) return 43;
+        [file closeFile];
+        if (![r[11] fileHandleForReadingAtPath:path]) return 44;
+        [path retain]; [pool drain]; pool=[[r[0] alloc] init];
+        // Neither remaining handle was closed explicitly. Both slots must be reusable.
+        file=[r[11] fileHandleForReadingAtPath:path];
+        if (![r[11] fileHandleForReadingAtPath:path] || [[file readDataOfLength:1] length]!=1) return 45;
+        [path release]; [probe release]; [pool drain]; return 144;
+    }
     if (mode=='T') {
         NSCharacterSet *digits=[r[9] decimalDigitCharacterSet], *punct=[r[9] punctuationCharacterSet];
         if (![digits characterIsMember:'0'] || ![digits characterIsMember:'9'] ||
@@ -49,7 +88,7 @@ int observer(unsigned mode) {
     if (mode=='C') {
         NSMutableString *line=[r[8] stringWithCapacity:32];
         [line appendString:board];
-        pid_t pid=(*(__typeof__(&fork) *)0x6024)();
+        pid_t pid=(*(__typeof__(&fork) *)0x602c)();
         if (pid<0) return 23;
         if (!pid) {
             [line appendString:game];
@@ -58,7 +97,7 @@ int observer(unsigned mode) {
             (*(__typeof__(&_exit) *)0x6000)(31);
         }
         int status;
-        if ((*(__typeof__(&wait) *)0x6028)(&status)!=pid || !WIFEXITED(status) || WEXITSTATUS(status)!=31) return 25;
+        if ((*(__typeof__(&wait) *)0x6030)(&status)!=pid || !WIFEXITED(status) || WEXITSTATUS(status)!=31) return 25;
         if (!eq([line UTF8String],"board") || [line retainCount]!=1) return 26;
         [line appendString:board];
         if (!eq([line UTF8String],"boardboard")) return 27;

@@ -36,16 +36,17 @@ for _,start,end in pieces: assert original[start:end]==release[start:end]
 (app/'Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable':'files'}))
 one,two='puzzles/puzzle.txt','puzzles/puzzle1.txt'
 for path in (one,two): (app/path).write_bytes((a.sudoku.parent/path).read_bytes())
-(app/'board').write_text('test marker'); (app/'game.dat').write_bytes(b'not an archive')
+(app/'board').write_bytes(b'\x01\x00\xff\x03\x04'); (app/'game.dat').write_bytes(b'not an archive')
 (app/'board.board').write_bytes(b'extension control')
-header='ARMv6 entry 2400 segments 5 dylibs 4 imports 14 indirect 1 relocations 16\n'
+header='ARMv6 entry 2400 segments 5 dylibs 4 imports 16 indirect 1 relocations 18\n'
 done='ARM interpreted _exit\ndarwin: process exit '; refuse='ARM keyed archive persistence unsupported\ndarwin: process exit 1'
 def check(label,resources,cases):
     image=out/(label+'.bin'); run(sys.executable,scripts/'pack-sci-image.py',a.kernel.resolve(),image,f'20:{app}',
         f'21:{a.libsystem.resolve()}',f'45:{a.translator.resolve()}',*(arg for name in resources for arg in ('--bundle-resource',name)))
     boot(image,[('darwinrun files '+mode,header+result) for mode,result in cases],out/(label+'.log'))
-check('selected',[one,two,'board'],[('E',done+'133'),('F',done+'135'),('M',done+'131'),('B',done+'134'),('D',done+'132'),('A',refuse)])
-check('reordered',[two,one,'game.dat'],[('R',done+'133'),('P',done+'130'),('N',done+'134'),('U',refuse)])
+check('selected',[one,two,'board'],[('E',done+'133'),('F',done+'135'),('M',done+'131'),('B',done+'134'),('D',done+'132'),
+                                  ('Y',done+'142'),('H',done+'144'),('A',refuse)])
+check('reordered',[two,one,'game.dat'],[('R',done+'133'),('P',done+'130'),('N',done+'134'),('I',done+'143'),('U',refuse)])
 check('empty',[],[('M',done+'131'),('N',done+'134'),('K',done+'136'),('S',done+'138'),('L',done+'139'),('C',done+'140'),('T',done+'141')])
 check('extension',['board.board'],[('X',done+'137'),('N',done+'134')])
 # The predicate must actually call each original IMP, not an SDK replacement.
@@ -54,10 +55,10 @@ for label,offset in [('predicate',0x427c),('path',0x4318)]:
     check('trap-'+label,[],[('M','ARM exception\ndarwin: process exit 1')])
 # The same receivers remain in __cls_refs; move only one absolute dependency to another owner.
 for i,name in enumerate(('NSBundle','NSFileManager','NSKeyedUnarchiver','NSMutableDictionary','NSKeyedArchiver',
-                         'NSString','NSMutableString','NSCharacterSet')):
+                         'NSString','NSMutableString','NSCharacterSet','NSData','NSFileHandle')):
     blob=bytearray(original); pos=0x7000+12*(2+i)+7
     owner,wrong=('Foundation', 'CoreFoundation') if i!=3 else ('CoreFoundation','Foundation')
     assert blob[pos]==(3 if owner=='Foundation' else 4); blob[pos]=7-blob[pos]; exe.write_bytes(blob)
-    check('wrong-'+name,[],[('D',f'ARM resolved 16/17 references; first unsupported {0x6004+4*i:x} .objc_class_name_{name} from '
+    check('wrong-'+name,[],[('D',f'ARM resolved 18/19 references; first unsupported {0x6004+4*i:x} .objc_class_name_{name} from '
         f'/System/Library/Frameworks/{wrong}.framework/{wrong}\nARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
 exe.write_bytes(original)

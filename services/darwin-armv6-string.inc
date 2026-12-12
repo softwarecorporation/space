@@ -23,6 +23,11 @@ static int scan_string(const unsigned char *p,unsigned encoding,unsigned index,u
     if (!p || (encoding!=1 && encoding!=4)) return -1;
     unsigned i=0,n=0;
     while (i<string_bytes) {
+        if (p[i] && p[i]<128) {
+            if (index==n++) return p[i];
+            ++i;
+            continue;
+        }
         int c=next_scalar(p,encoding,&i);
         if (c<0) return -1;
         if (!c) { *bytes=i-1; return index==UINT32_MAX ? (int)n : -1; }

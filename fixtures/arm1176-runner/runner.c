@@ -288,7 +288,8 @@ static const uint32_t protocol_vas[]={VA_objc_object,VA_objc_protocol_class};
 static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_foundation_array,VA_foundation_mutable_array,
                                    VA_foundation_value,VA_foundation_number,VA_foundation_boxed_number,
                                    VA_fs_string,VA_fs_mutable_string,VA_fs_charset,VA_fs_bundle,VA_fs_manager,VA_fs_enum,VA_fs_directory,
-                                   VA_fs_dict,VA_fs_mutable_dict,VA_fs_coder,VA_fs_archive,VA_fs_unarchive,VA_foundation_thread};
+                                   VA_fs_dict,VA_fs_mutable_dict,VA_fs_coder,VA_fs_archive,VA_fs_unarchive,VA_foundation_thread,
+                                   VA_fs_data,VA_fs_handle};
 static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view,VA_uikit_hardware,VA_uikit_window,
                                    VA_uikit_navbar,VA_uikit_alert,VA_uikit_animation,VA_uikit_transform,VA_uikit_keyboard_impl,
                                    VA_uikit_loupe,VA_uikit_scroller,VA_uikit_text_view,VA_uikit_keyboard,
@@ -312,7 +313,7 @@ enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, 
        malloc_fn, free_fn, perror_fn, printf_fn, fprintf_fn, fflush_fn, standard_files, default_locale, mask_fn, lower_fn, cthread_hook,
        pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn,
        mach_start_fn, mach_start_hook, literal_class, log_fn, error_fn };
-enum { stdio_base=0x18a000, malloc_va=ARM_MALLOC, free_va=ARM_FREE };
+enum { stdio_base=ARM_STREAM_CODE, malloc_va=ARM_MALLOC, free_va=ARM_FREE };
 enum { error_text_va=stdio_base+384, error_text_size=128 };
 _Static_assert(error_text_va+error_text_size<=ARM_STDIO,"error text overlaps standard streams");
 enum { perror_va=0x18c000 };
@@ -427,6 +428,7 @@ static const struct arm_export exports[] = {
     CLASS_DEP(foundation,NSString,fs_string), CLASS_DEP(foundation,NSMutableString,fs_mutable_string),
     CLASS_DEP(foundation,NSCharacterSet,fs_charset),
     CLASS_DEP(foundation,NSThread,foundation_thread),
+    CLASS_DEP(foundation,NSData,fs_data), CLASS_DEP(foundation,NSFileHandle,fs_handle),
     CLASS_DEP(corefoundation,NSMutableDictionary,fs_mutable_dict), CLASS_DEP(foundation,NSKeyedArchiver,fs_archive),
     CLASS_DEP(foundation,NSKeyedUnarchiver,fs_unarchive),
     {libobjc,"_class_conformsToProtocol",VA_protocol_class_conforms,rd|ex,0,NULL},
@@ -1050,6 +1052,8 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         if (target[i] != export_count) {
             ++resolved;
             if (r->kind != S_SYMBOL_STUBS) needed[target[i]] = 1;
+            if (exports[target[i]].required_class==VA_fs_handle)
+                needed[stdio_open]=needed[stdio_read]=needed[stdio_close]=1;
             colors |= contains(exports[target[i]].va,4,ARM_COLOR_CODE,sizeof color_code);
         } else if (first == plan.refs) first = i;
     }

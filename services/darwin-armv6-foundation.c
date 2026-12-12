@@ -191,3 +191,4 @@ const struct cls foundation_pool={&pool_meta,&foundation_object,"NSAutoreleasePo
 #include "darwin-armv6-array.inc"
 #include "darwin-armv6-number.inc"
 #include "darwin-armv6-files.inc"
+#include "darwin-armv6-data.inc"

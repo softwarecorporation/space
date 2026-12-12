@@ -189,6 +189,16 @@ def main():
         if lib=='Foundation':
             assert ext['_NSProtocolFromString']==(5199,(15,1,8,0x308ba6ac))
             assert ext['.objc_class_name_NSCharacterSet']==(5411,(3,0,0,0))
+            for name,index in [('NSData',5250),('NSFileHandle',5259)]:
+                assert ext['.objc_class_name_'+name]==(index,(3,0,0,0))
+                parent,size,fields,sends=class_record(a.owner_directory/lib,name)
+                assert (parent,size,fields)==('NSObject',4,{})
+                if name=='NSData':
+                    assert sends['+dataWithBytes:length:'][0]=='@16@0:4r^v8I12'
+                    assert sends['-bytes'][0]=='r^v8@0:4'
+                else:
+                    assert sends['+fileHandleForReadingAtPath:'][0]=='@12@0:4@8'
+                    assert sends['-readDataOfLength:'][0]=='@12@0:4I8'
             assert ext['.objc_class_name_NSThread']==(5398,(3,0,0,0))
             parent,size,fields,sends=class_record(a.owner_directory/lib,'NSThread')
             assert (parent,size)==('NSObject',52)
