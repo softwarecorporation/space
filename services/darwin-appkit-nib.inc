@@ -121,8 +121,9 @@ static void preflight_main(const unsigned char *bytes,unsigned size,struct main_
     launch_method(delegate,"applicationDidFinishLaunching:",1);
     for (unsigned i=0;i<p->link_count;++i) {
         const struct nib_plan_link *l=&p->links[i]; char key[256];
-        Class src=g->classes[nib_index(g,l->source)],dst=g->classes[nib_index(g,l->destination)];
-        if (!src || !dst) appkit_unsupported();
+        Class src=g->classes[nib_index(g,l->source)];
+        Class dst=l->destination ? g->classes[nib_index(g,l->destination)] : NULL;
+        if (!src || (l->destination && !dst)) appkit_unsupported();
         launch_text(bytes,l->label,key);
         if (l->kind==nib_outlet) {
             struct nib_setter w;
@@ -131,7 +132,7 @@ static void preflight_main(const unsigned char *bytes,unsigned size,struct main_
         } else {
             if (src!=item_class && l->destination!=p->owner && l->destination!=p->delegate) appkit_unsupported();
             SEL sel=launch_selector(key,dst);
-            if (!sel || !launch_method(dst,sel,1)) appkit_unsupported();
+            if (!sel || (dst && !launch_method(dst,sel,1))) appkit_unsupported();
             g->selectors[i]=sel;
         }
     }
@@ -291,7 +292,7 @@ static const void *connect_main_nib(const void *app)
     for (unsigned i=0;i<p->link_count;++i) {
         const struct nib_plan_link *l=&p->links[i];
         if (l->kind==nib_outlet) continue;
-        void *src=nib_instance(&g,l->source), *dst=nib_instance(&g,l->destination);
+        void *src=nib_instance(&g,l->source), *dst=l->destination ? nib_instance(&g,l->destination) : NULL;
         if (l->kind==nib_inline_action && g.classes[nib_index(&g,l->destination)]==menu_class) item_set_submenu(src,NULL,dst);
         appkit_send(src,"setTarget:",dst);
         appkit_send(src,"setAction:",g.selectors[i]);

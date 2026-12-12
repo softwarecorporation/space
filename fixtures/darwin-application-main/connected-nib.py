@@ -45,6 +45,16 @@ def reorder(indices):
         return v
     a['$objects']=[remap(o[i]) for i in indices]
     a['$top']=remap(a['$top'])
+if mode in ('nil-target','null-destination','integer-destination'):
+    item=o[o[14]['NSMenuItems'].data]['NS.objects'][5]
+    link,=[l for l in links if l['NSSource']==item]
+    assert o[link['$class'].data]['$classname']=='NSNibControlConnector'
+    assert o[link['NSLabel'].data]=='showPreferencesWindow:' and link['NSDestination']==uid(9)
+    del link['NSDestination']
+    if mode=='null-destination': link['NSDestination']=uid(0)
+    if mode=='integer-destination': link['NSDestination']=9
+    sys.stdout.buffer.write(plistlib.dumps(a,fmt=plistlib.FMT_BINARY))
+    sys.exit()
 if mode.startswith('menu-text'):
     # Keep the original action routes. Like Sloth, use direct NSString UIDs,
     # not Spectacle's localized wrappers or its shared empty key string.

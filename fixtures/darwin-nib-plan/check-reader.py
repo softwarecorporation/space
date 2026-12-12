@@ -106,13 +106,16 @@ def run(blob, valid, editor_only=()):
     for uid in members(data,'NSConnections'):
         if uid in editor_only: continue
         v = o[uid]; outlet = get(v,'$class')['$classname']=='NSNibOutletConnector'
-        expected.append((uid,1 if outlet else 2,v['NSSource'].data,v['NSDestination'].data,value(v,'NSLabel')))
+        expected.append((uid,1 if outlet else 2,v['NSSource'].data,v.get('NSDestination',U(0)).data,value(v,'NSLabel')))
     actual = [(l.uid,l.kind,l.source,l.destination,text(l.label)) for l in q.links[:q.m]]
     assert sorted(actual)==sorted(expected) and q.delegate==next(d for _,k,s,d,t in expected if k==1 and s==owner and t=='delegate')
     return q
 
 
 base = run(raw,True); assert base.n==54 and base.m==51
+responder = plistlib.loads(raw)
+del responder['$objects'][264]['NSDestination']
+run(plistlib.dumps(responder,fmt=plistlib.FMT_BINARY),True)
 a = plistlib.loads(raw); o = a['$objects']
 
 # Report the identity-bearing records, not just a count of NSDictionarys.
@@ -986,6 +989,9 @@ bad = {
         '$classname':'NSPopUpButton','$classes':['NSPopUpButton','NSButton','NSControl','NSView','NSResponder','NSObject']}),
     'invalid superclass': lambda o: o[191]['$classes'].__setitem__(1,'NSUnknown'),
     'out-of-range UID': lambda o: o[267].update(NSDestination=U(9999)),
+    'explicit null action target': lambda o: o[264].update(NSDestination=U(0)),
+    'missing button target': lambda o: o[309].pop('NSDestination'),
+    'missing outlet target': lambda o: o[146].pop('NSDestination'),
     'inert action target': lambda o: o[267].update(NSDestination=U(205)),
     'two actions on button and cell': lambda o: o[309].update(NSSource=U(182)),
     'duplicate outlet': lambda o: o[222].update(NSLabel=o[146]['NSLabel']),

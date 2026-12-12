@@ -96,7 +96,12 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
         !ACTION_IS([menu itemAtIndex:3],submenuAction)) exit(11);
 #define OUTLET_CHECK(key, m, i) if (self.key!=[m itemAtIndex:i]) exit(12);
     OUTLETS(OUTLET_CHECK)
-#define ROUTE_CHECK(sel, dst, m, i) if ([m itemAtIndex:i].target!=dst || !ACTION_IS([m itemAtIndex:i],sel)) exit(13);
+#ifdef NIL_TARGET
+#define ROUTE_TARGET(dst, m, i) ((m)==menu && (i)==5 ? nil : (dst))
+#else
+#define ROUTE_TARGET(dst, m, i) (dst)
+#endif
+#define ROUTE_CHECK(sel, dst, m, i) if ([m itemAtIndex:i].target!=ROUTE_TARGET(dst,m,i) || !ACTION_IS([m itemAtIndex:i],sel)) exit(13);
     MENU_ROUTES(ROUTE_CHECK)
     NSArray *children=self.accessiblityAccessDialogWindow.contentView.subviews;
 #ifdef POPUPS
@@ -258,6 +263,17 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #endif
         received=nil; [m performActionForItemAtIndex:i]; if (received!=item) exit(17);
     }
+#ifdef NIL_TARGET
+    NSMenuItem *preferences=[m itemAtIndex:5];
+    received=nil;
+    NSApp.delegate=nil;
+    [m performActionForItemAtIndex:5];
+    if (NSApp.delegate || received || preferences.target) exit(61);
+    NSApp.delegate=self;
+    [m performActionForItemAtIndex:5];
+    if (received!=preferences || preferences.target) exit(62);
+    puts("connected: nil-target preferences ignored without delegate and delivered after restore");
+#endif
 #ifdef MENU_TEXT
     if (!matchesUTF8([m itemAtIndex:0].title,"東京") ||
         !matchesUTF8([m itemAtIndex:1].title,"Check for Updates…") ||

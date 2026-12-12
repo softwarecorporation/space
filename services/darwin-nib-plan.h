@@ -27,7 +27,7 @@ struct nib_plan_object {
 };
 enum nib_plan_link_kind { nib_outlet=1, nib_action, nib_inline_action };
 struct nib_plan_link {
-    unsigned short uid, kind, source, destination; /* uid=0 only for inline action */
+    unsigned short uid, kind, source, destination; /* uid=0 for inline action; destination=0 for responder menu action */
     struct nib_plan_text label;
 };
 enum { nib_plan_objects=208, nib_plan_links=192 };

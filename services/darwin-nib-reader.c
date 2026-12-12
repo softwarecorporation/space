@@ -453,7 +453,7 @@ static const char plan_fields[] =
     "oRoot aConnections aObjectsKeys aObjectsValues aOidsKeys aOidsValues mVisibleWindows "
         "aAccessibilityConnectors aAccessibilityOidsKeys aAccessibilityOidsValues\n"
     "L.objects\nL.objects\nL.objects\n"
-    CONNECTOR "\n" CONNECTOR "\n"
+    CONNECTOR "\n" "oSource ?oDestination SLabel\n"
     "s.string SDev SKey\nSClassName SResourceName\nSName rSize ifFlags\n"
     "SImageName\np.data\n9ID zModel IICC\n"
     "iColorSpace ?SCatalogName ?SColorName ?CColor ?dWhite ?dComponents ?GCustomColorSpace ?dRGB\n"
@@ -868,7 +868,9 @@ static int plan_children(struct plan_reader *p,unsigned obj,struct nib_plan_obje
 static int plan_link(struct plan_reader *p,struct darwin_nib_plan *q,unsigned uid,unsigned kind,
                      unsigned src,unsigned dst,struct nib_plan_text label)
 {
-    if (src>=p->r.objects.n || dst>=p->r.objects.n || !p->slot[src] || !p->slot[dst] || q->link_count>=nib_plan_links) return 0;
+    if (src>=p->r.objects.n || !p->slot[src] || q->link_count>=nib_plan_links) return 0;
+    if (kind==nib_action && dst==NIB_BAD && p->kind[src]==nib_item) dst=0;
+    else if (dst>=p->r.objects.n || !p->slot[dst]) return 0;
     struct nib_span s=plan_slice(&p->r,label);
     if (kind==nib_outlet) {
         if (!plan_identifier(s)) return 0;
@@ -886,7 +888,7 @@ static int plan_link(struct plan_reader *p,struct darwin_nib_plan *q,unsigned ui
         for (unsigned j=0;j+1<s.n;++j) if (s.p[j]==':') return 0;
         if (kind==nib_action && ((p->kind[src]!=nib_item && p->kind[src]!=nib_button_view &&
             p->kind[src]!=nib_button_cell && p->kind[src]!=nib_search) ||
-            p->kind[dst]!=nib_custom)) return 0;
+            (dst && p->kind[dst]!=nib_custom))) return 0;
     }
     unsigned control=p->kind[src]==nib_button_cell ? q->objects[p->slot[src]-1].parent : src;
     for (unsigned i=0;i<q->link_count;++i) {

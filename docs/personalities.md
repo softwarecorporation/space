@@ -142,6 +142,14 @@ controller before initialization. Sloth also binds `sortDescriptors` and
 `contentArray` to the controller and `arrangedObjects` to the outline.
 Space does not evaluate those bindings.
 
+Sloth's 15 menu control connectors without `NSDestination` request responder
+dispatch. The reader preserves a nil target for these menu actions. Explicit
+null UIDs, missing outlet destinations and missing button targets fail validation.
+The connected SDK guest performs Preferences with the delegate installed,
+removed and restored. AppKit looks up the action on the application and then
+its current delegate at the time of the click. It does not yet walk a key
+window's view hierarchy or supply missing selectors such as `performZoom:`.
+
 AppKit restores menu item `toolTip` strings from `NSIBHelpConnector`
 records before `awakeFromNib`. The SDK guest clears one tooltip and checks
 that the other survives. This covers the shape of nine of Sloth's 26 help
