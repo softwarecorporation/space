@@ -23,6 +23,20 @@ static const char *class_types(Class cls, SEL sel);
 extern __attribute__((visibility("hidden"))) const char tree_controller_class[];
 static void tree_bind_model(void *controller,const void *model);
 
+/* Standard menu commands can be archived without a selector in the Mach-O.
+ * A stable name is not an implementation: sendAction: still needs a responder. */
+static SEL responder_selector(const char *name)
+{
+    static const char *const commands[]={
+        nib_terminate_sel,"arrangeInFront:","performMiniaturize:","performClose:","performZoom:",
+        "runPageLayout:","print:","copy:","cut:","paste:","delete:","selectAll:","undo:","redo:"
+    };
+    unsigned n=0; while (name[n]) ++n;
+    for (unsigned i=0;i<sizeof commands/sizeof *commands;++i)
+        if (same_type(name,commands[i])) return compiled_selector_or(name,n,commands[i]);
+    return compiled_selector(name,n);
+}
+
 static SEL launch_selector(const char *s,Class action_target)
 {
     /* Provider methods have stable SEL spellings even in a client that does
@@ -164,7 +178,8 @@ static void preflight_main(const unsigned char *bytes,unsigned size,struct main_
             g->selectors[i]=w.selector;
         } else {
             if (src!=item_class && l->destination!=p->owner && l->destination!=p->delegate) appkit_unsupported();
-            SEL sel=launch_selector(launch_text(bytes,l->label,key),dst);
+            const char *name=launch_text(bytes,l->label,key);
+            SEL sel=dst ? launch_selector(name,dst) : responder_selector(name);
             if (!sel || (dst && !launch_method(dst,sel,1))) appkit_unsupported();
             g->selectors[i]=sel;
         }

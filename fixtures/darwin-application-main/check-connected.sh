@@ -49,6 +49,10 @@ for client in capture stock direct-menu-client denied-menu-client wrong-menu-cli
     ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$sdk" "$out/$client.o" \
         -framework AppKit -framework Foundation "${frameworks[@]}" -lobjc -lSystem -o "$out/$client"
 done
+methods=$(llvm-objdump-19 --macho --section=__TEXT,__objc_methname "$out/nil-target-client")
+if [[ $methods != *showPreferencesWindow:* || $methods == *arrangeInFront:* ]]; then
+    echo 'expected compiled Preferences but archive-only arrangeInFront: in nil-target client' >&2; exit 1
+fi
 if grep -aEq 'submenuAction:|orderFrontStandardAboutPanel:' "$out/stock"; then echo 'stock client references provider selector' >&2; exit 1; fi
 if grep -aq 'setMenu:' "$out/outlet-client"; then echo 'outlet client references menu setter' >&2; exit 1; fi
 if grep -aq 'setStatusItemMenu:' "$out"/{direct,denied,wrong}-menu-client; then echo 'direct ivar client references status menu setter' >&2; exit 1; fi
@@ -63,7 +67,7 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
             volume-popup popup-delegate tree-binding outline-binding bad-abi-tree-binding \
             popup-binding popup-binding-view popup-binding-label duplicate-popup-binding \
             bad-progress bad-help duplicate-help duplicate-button-help cell-button-help progress defaults bad-defaults duplicate-defaults \
-            nil-target null-destination integer-destination visible disclosure bad-disclosure cell-disclosure setter-disclosure \
+            nil-target app-destination null-destination integer-destination visible disclosure bad-disclosure cell-disclosure setter-disclosure \
             lock bad-lock bad-lock-state bad-picker \
             menu-text menu-text-surrogate menu-text-overlong menu-text-control menu-text-key-control menu-text-backspace \
             binding duplicate-binding binding-path binding-label binding-target binding-push \

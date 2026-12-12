@@ -62,9 +62,12 @@ if mode in ('connected','direct-menu','remapped','provider-links','nil-target','
     elif mode=='popup-delegate': result+=['connected: awake verified 25 outlets and 27 actions']
     elif mode=='scroll-menu': result+=['connected: awake verified 26 outlets and 27 actions']
     elif mode=='scroll-outlets': result+=['connected: awake verified 28 outlets and 27 actions']
+    elif mode=='nil-target':
+        result+=['connected: awake verified 24 outlets and 28 actions',
+                 'connected: nil-target arrangeInFront: returned NO and menu delivered nothing',
+                 'connected: nil-target preferences ignored without delegate and delivered after restore']
     else: result+=['connected: awake verified 24 outlets and 27 actions']
     if volume: result+=['connected: VolumesPopUpButton decoded and awoke with original cell and menu']
-    if mode=='nil-target': result+=['connected: nil-target preferences ignored without delegate and delivered after restore']
     if mode=='menu-text': result+=['connected: verified UTF-8 menu titles and Backspace key equivalent']
     if mode=='popups' or volume: result+=['connected: popup sent Read and ignored separator']
     if mode=='popup-binding': result+=['connected: popup wrote Read before dispatch, separator preserved Read']

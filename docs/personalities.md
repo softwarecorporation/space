@@ -261,17 +261,21 @@ Outline 186 accepts controller 288 as both `dataSource` and `delegate`.
 Each connection checks its own protocol and uses an independent weak slot.
 Replacing one and releasing its target clears only that slot in the SDK
 guest. Bound rows still come from the tree, not data-source callbacks.
-Sloth now passes all 45 outlets and 20 inline actions. Preflight stops at the first
-responder action, `arrangeInFront:` on item 509 (connector 658), before
-any Sloth initializer or outlet write.
+Sloth passes all 45 outlets, 20 inline actions and the first seven control
+actions. Preflight stops at connector 673: item 323 explicitly targets
+`NSApplication` with `hide:`. No Sloth initializer or outlet write has run.
 
 Sloth's 15 menu control connectors without `NSDestination` request responder
 dispatch. The reader preserves a nil target for these menu actions. Explicit
 null UIDs, missing outlet destinations and missing button targets fail validation.
 The connected SDK guest performs Preferences with the delegate installed,
 removed and restored. AppKit looks up the action on the application and then
-its current delegate at the time of the click. It does not yet walk a key
-window's view hierarchy or supply missing selectors such as `performZoom:`.
+its current delegate at the time of the click. For nil targets only, AppKit
+can supply stable names for standard window, printing and editing commands
+absent from the executable. This does not install handlers. The SDK guest
+checks that `arrangeInFront:` returns NO without a responder and delivers
+nothing. The same command explicitly targeting the application fails before
+initialization. Dispatch does not yet walk a key window's view hierarchy.
 
 AppKit restores `toolTip` strings for menu items, buttons, standard popups
 and search fields before `awakeFromNib`. The SDK guest replaces and clears

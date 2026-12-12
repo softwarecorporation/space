@@ -304,6 +304,13 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #define OUTLET_CHECK(key, m, i) if (self.key!=[m itemAtIndex:i]) exit(12);
     OUTLETS(OUTLET_CHECK)
 #ifdef NIL_TARGET
+    NSMenuItem *arrange=[menu itemAtIndex:2];
+    // Guest SELs point at name bytes. sel_getName is unavailable and
+    // NSStringFromSelector only accepts compiled method names.
+    SEL action=arrange.action;
+    const char *name;
+    memcpy(&name,&action,sizeof name);
+    if (!arrange.enabled || arrange.isSeparatorItem || arrange.target || !name || strcmp(name,"arrangeInFront:")) exit(158);
 #define ROUTE_TARGET(dst, m, i) ((m)==menu && (i)==5 ? nil : (dst))
 #else
 #define ROUTE_TARGET(dst, m, i) (dst)
@@ -655,6 +662,8 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     puts("connected: awake verified 26 outlets and 27 actions");
 #elif defined(WINDOW_DELEGATE) || defined(POPUP_DELEGATE)
     puts("connected: awake verified 25 outlets and 27 actions");
+#elif defined(NIL_TARGET)
+    puts("connected: awake verified 24 outlets and 28 actions");
 #else
     puts("connected: awake verified 24 outlets and 27 actions");
 #endif
@@ -720,6 +729,16 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #endif
     for (NSInteger i=0;i<m.numberOfItems-1;++i) {
         NSMenuItem *item=[m itemAtIndex:i];
+#ifdef NIL_TARGET
+        if (i==2) {
+            received=nil;
+            if (!item.action || item.target || [NSApp sendAction:item.action to:item.target from:item] || received) exit(159);
+            [m performActionForItemAtIndex:i];
+            if (received || item.target || NSApp.delegate!=self) exit(160);
+            puts("connected: nil-target arrangeInFront: returned NO and menu delivered nothing");
+            continue;
+        }
+#endif
         if (!item.action || !item.enabled) continue;
 #ifdef DISCLOSURE
         if (i==2) {

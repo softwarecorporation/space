@@ -83,14 +83,24 @@ if mode in ('lock','bad-lock','bad-lock-state','bad-picker'):
     if mode=='bad-lock-state': o[185]['NSCellFlags'] ^= 64
     plistlib.dump(a,sys.stdout.buffer,fmt=plistlib.FMT_BINARY)
     sys.exit()
-if mode in ('nil-target','null-destination','integer-destination'):
-    item=o[o[14]['NSMenuItems'].data]['NS.objects'][5]
+if mode in ('nil-target','app-destination','null-destination','integer-destination'):
+    items=o[o[14]['NSMenuItems'].data]['NS.objects']
+    item=items[5]
     link,=[l for l in links if l['NSSource']==item]
     assert o[link['$class'].data]['$classname']=='NSNibControlConnector'
     assert o[link['NSLabel'].data]=='showPreferencesWindow:' and link['NSDestination']==uid(9)
     del link['NSDestination']
     if mode=='null-destination': link['NSDestination']=uid(0)
     if mode=='integer-destination': link['NSDestination']=9
+    if mode in ('nil-target','app-destination'):
+        entry=o[items[2].data]
+        del entry['NSIsSeparator'],entry['NSIsDisabled']
+        entry['NSTitle']=add('Bring All to Front')
+        arrange=dict(link,NSSource=items[2],NSLabel=add('arrangeInFront:'))
+        if mode=='app-destination': arrange['NSDestination']=uid(2)
+        ref=add(arrange)
+        o[7]['NS.objects'].append(ref)
+        o[325]['NS.objects'].append(ref); o[326]['NS.objects'].append(add(ref.data))
     sys.stdout.buffer.write(plistlib.dumps(a,fmt=plistlib.FMT_BINARY))
     sys.exit()
 if mode.startswith('menu-text'):
