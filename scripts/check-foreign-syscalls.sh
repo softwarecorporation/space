@@ -1810,15 +1810,18 @@ grep -E '^NSGradient:|^(draw|bad-index)$|^darwin: process exit' "$SERIAL_LOG" | 
 echo 'PASS: gradient stops survive a pool drain; drawing without a context refuses'
 
 run_linked styles "$SPACE_DIR/fixtures/darwin-text-style/client.macho" \
-  'darwinrun styles paragraph\ndarwinrun styles shadow\ndarwinrun styles ownership\ndarwinrun styles recorder\ndarwinrun styles set\ndarwinrun styles recorder\n' \
+  'darwinrun styles paragraph\ndarwinrun styles shadow\ndarwinrun styles ownership\ndarwinrun styles recorder\ndarwinrun styles set\ndarwinrun styles recorder\ndarwinrun styles attributed\ndarwinrun styles bad-index\ndarwinrun styles attributed\n' \
   "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
-grep -E '^(paragraph:|shadow:|ownership:|recorder:|set shadow$|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+grep -E '^(paragraph:|shadow:|ownership:|recorder:|attributed:|invalid attribute index$|set shadow$|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'paragraph: independent mutable copies and immutable snapshot PASS' 'darwin: process exit 0' \
   'shadow: offset, blur and color survive source release and pool drain PASS' 'darwin: process exit 0' \
   'ownership: setter copies; replacement and deallocation release PASS' 'darwin: process exit 0' \
   'recorder: attributes own centered tail truncation and white offset shadow PASS' 'darwin: process exit 0' \
   'set shadow' 'darwin: process exit 127' \
-  'recorder: attributes own centered tail truncation and white offset shadow PASS' 'darwin: process exit 0')
+  'recorder: attributes own centered tail truncation and white offset shadow PASS' 'darwin: process exit 0' \
+  'attributed: copied color and effective range PASS' 'darwin: process exit 0' \
+  'invalid attribute index' 'darwin: process exit 127' \
+  'attributed: copied color and effective range PASS' 'darwin: process exit 0')
 echo 'PASS: recorder style and shadow values survive owner release; applying the shadow still refuses'
 
 # An in-bounds metaclass is still not an instance-class export. Corrupt the

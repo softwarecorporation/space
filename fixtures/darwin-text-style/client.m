@@ -98,9 +98,39 @@ static int recorder(void) {
     [attrs release]; puts("recorder: attributes own centered tail truncation and white offset shadow PASS"); return 0;
 }
 
+static int attributed(int bad) {
+    if (objc_getClass("NSAttributedString")!=NSAttributedString.class) return 40;
+    NSAttributedString *snapshot;
+    @autoreleasepool {
+        NSMutableDictionary *attrs=[NSMutableDictionary new];
+        attrs[NSForegroundColorAttributeName]=NSColor.redColor;
+        NSAttributedString *value=[[NSAttributedString alloc] initWithString:@"path" attributes:attrs];
+        attrs[NSForegroundColorAttributeName]=NSColor.controlTextColor;
+        NSColor *control=attrs[NSForegroundColorAttributeName];
+        if (!control || control.whiteComponent!=0 || control.alphaComponent!=1) return 41;
+        snapshot=[value copy];
+        [attrs release]; [value release];
+    }
+    if (!snapshot || snapshot.length!=4 || ![snapshot.string isEqualToString:@"path"]) return 42;
+    NSRange range=NSMakeRange(5,7);
+    if (bad) puts("invalid attribute index");
+    NSDictionary *attrs=[snapshot attributesAtIndex:bad ? 4 : 3 effectiveRange:&range];
+    NSColor *color=attrs[NSForegroundColorAttributeName];
+    if (range.location || range.length!=4 || attrs.count!=1 || !color || color.redComponent!=1 ||
+        color.greenComponent || color.blueComponent || color.alphaComponent!=1) return 43;
+    [snapshot release];
+    NSString *text=[NSString stringWithUTF8String:"a\xf0\x9f\x8d\x8e"];
+    NSAttributedString *plain=[[NSAttributedString alloc] initWithString:text attributes:nil];
+    NSDictionary *empty=[plain attributesAtIndex:2 effectiveRange:&range];
+    if (!empty || empty.count || plain.length!=3 || range.location || range.length!=3) return 44;
+    [plain release]; puts("attributed: copied color and effective range PASS"); return 0;
+}
+
 int main(int argc,char **argv) {
     @autoreleasepool {
         if (argc!=2) return 64;
+        if (!strcmp(argv[1],"attributed")) return attributed(0);
+        if (!strcmp(argv[1],"bad-index")) return attributed(1);
         if (!strcmp(argv[1],"paragraph")) return paragraph();
         if (!strcmp(argv[1],"shadow")) return check_shadow();
         if (!strcmp(argv[1],"ownership")) return ownership();

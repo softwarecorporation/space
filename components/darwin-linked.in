@@ -243,14 +243,14 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
       }
       if idx == 0 { return darwin-provider-symbol(DARWIN-COMMONCRYPTO, name, len) }
       if idx == DARWIN-APPLICATIONSERVICES { return darwin-provider-symbol(DARWIN-COREGRAPHICS, name, len) }
-      // Older apps bind this class in AppKit; the 10.12 SDK names Foundation.
-      // Both refer to the same view constraint when AppKit is selected.
+      // These Foundation imports share AppKit's class identities only when
+      // AppKit is already selected. The two set classes live in CoreFoundation.
       if prefix == 0 { return 0 }
       let owner = DARWIN-COREFOUNDATION
       if idx == DARWIN-FOUNDATION {
-        let kind = darwin-li-name(name + prefix, len - prefix, "NSLayoutConstraint NSSet NSMutableSet")
+        let kind = darwin-li-name(name + prefix, len - prefix, "NSLayoutConstraint NSAttributedString NSSet NSMutableSet")
         if kind == 0 { return 0 }
-        if kind == 1 { owner = DARWIN-APPKIT }
+        if (kind & 3) != 0 { owner = DARWIN-APPKIT }
       } else if idx == DARWIN-COREFOUNDATION {
         let kind = darwin-li-name(name + prefix, len - prefix, "NSObject NSArray NSMutableArray NSDictionary NSMutableDictionary NSException NSInvocation NSMethodSignature NSTimer")
         if kind == 0 { return 0 }

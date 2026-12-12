@@ -61,8 +61,11 @@ type names and all six `NSImageName` constants imported by Sloth. The
 [SDK client](../fixtures/darwin-text-keys/) checks them as immutable NSString
 dictionary keys. These names provide neither clipboard access nor system image
 artwork. CoreFoundation supplies `_NSURLVolumeNameKey`. AppKit also supplies
-the workspace mount, rename and unmount notification names. Sloth next needs
-`_OBJC_CLASS_$_NSAttributedString` before application entry.
+the workspace mount, rename and unmount notification names. With AppKit
+selected, Sloth resolves Foundation's `NSAttributedString` class reference
+at `0x100029510`. The next unresolved class is `NSHost` at `0x1000294a8`,
+before application entry. Sloth sends `hostWithAddress:` then `name` in
+the code starting at `0x100003565` and `0x1000035fa`.
 
 The [Foundation keys client](../fixtures/darwin-foundation-keys/) checks the
 quoted strings for Sloth's `thom`, `lock` and `ulck` icon codes. This conversion
@@ -1785,6 +1788,14 @@ mutable paragraph copy owns its alignment and line-break mode; copying one
 produces an immutable snapshot. An `NSShadow` copies its color and carries
 its own offset and blur radius. These are values, not rendering: `-[NSShadow
 set]` still refuses the activation. This client does not launch Spectacle.
+
+The same client checks Sloth's single-run `NSAttributedString` construction.
+The loader resolves that Foundation import through the selected AppKit class
+directory, as it does for `NSLayoutConstraint`. This does not select AppKit
+for a Foundation-only client. The immutable value copies its string and
+attributes, and reports one effective range in UTF-16 units. `redColor` is
+calibrated RGB and `controlTextColor` is black in the fixed light appearance.
+The provider does not yet set attributed text on a field or paint its color.
 
 The [screen client](../fixtures/darwin-screen/) reads Space's full and usable
 output bounds in AppKit's bottom-left coordinates. At 1.5× the same 1920×1080

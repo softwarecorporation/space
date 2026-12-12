@@ -15,6 +15,7 @@ style_export tracking
 style_export running_app
 style_export box
 style_export vc
+style_export attributed
 style_exports_end:
 
 %macro style_names 2
@@ -32,6 +33,32 @@ appkit_class mutable_paragraph, paragraph_class, paragraph_meta, 96, mutable_met
 section .rodata
 appkit_class shadow, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 80, shadow_methods, 0
 section .rodata
+
+style_names attributed, 'NSAttributedString'
+appkit_class attributed, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, attributed_methods, 0
+section .rodata
+global text_run_class:data hidden
+text_run_name: db 'SpaceTextRun',0
+appkit_class text_run, attributed_class, attributed_meta, 24, text_run_methods, 0
+section .rodata
+extern attributed_init, text_run_string, text_run_length, text_run_attributes, text_run_copy, text_run_dealloc
+align 8, db 0
+attributed_methods: dd 24,2
+    dq init_sel, object_types, appkit_unsupported
+    dq .init, gr_init_type, attributed_init
+.init: db 'initWithString:attributes:',0
+align 8, db 0
+text_run_methods: dd 24,(.end-$-8)/24
+    dq .string, object_types, text_run_string
+    dq .length, count_type, text_run_length
+    dq .attributes, .attributes_type, text_run_attributes
+    dq copy_zone_sel, zone_type, text_run_copy
+    dq dealloc_menu_sel, void_type, text_run_dealloc
+.end:
+.string: db 'string',0
+.length: db 'length',0
+.attributes: db 'attributesAtIndex:effectiveRange:',0
+.attributes_type: db '@32@0:8Q16^{_NSRange=QQ}24',0
 
 extern para_default, para_init, para_copy, para_snapshot, para_mutable_copy, para_mutable_zone
 extern para_align, para_wrap, para_set_align, para_set_wrap

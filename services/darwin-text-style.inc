@@ -73,3 +73,41 @@ void shadow_dealloc(struct text_shadow *s) {
     appkit_send(s->color,"release");
     appkit_super_dealloc(s,shadow_class);
 }
+
+/* NSAttributedString has no SDK ivars. Only the private concrete subclass
+ * owns storage, and one immutable dictionary covers the whole UTF-16 range. */
+struct text_run { const void *isa, *string, *attributes; };
+_Static_assert(sizeof(struct text_run)==24, "SpaceTextRun metadata");
+extern __attribute__((visibility("hidden"))) const char attributed_class[], text_run_class[];
+
+struct text_run *attributed_init(const void *const *self, const char *cmd,
+                                 const void *string, const void *attributes) {
+    (void)cmd;
+    if (*self!=attributed_class || !string) appkit_unsupported();
+    struct text_run *run=appkit_send(text_run_class,"alloc");
+    appkit_send(self,"release");
+    if (!run) return NULL;
+    run->string=appkit_send(string,"copy");
+    if (attributes) run->attributes=appkit_send(attributes,"copy");
+    else {
+        const void *dict=foundation_export("_OBJC_CLASS_$_NSDictionary",sizeof "_OBJC_CLASS_$_NSDictionary");
+        run->attributes=appkit_send(appkit_send(dict,"alloc"),"initWithObjects:forKeys:count:",NULL,NULL,0UL);
+    }
+    if (!run->string || !run->attributes) { appkit_send(run,"release"); return NULL; }
+    return run;
+}
+const void *text_run_string(const struct text_run *run) { return run->string; }
+size_t text_run_length(const struct text_run *run) { return (size_t)appkit_send(run->string,"length"); }
+const void *text_run_attributes(const struct text_run *run, const char *cmd, size_t index, size_t *range) {
+    (void)cmd;
+    size_t length=text_run_length(run);
+    if (index>=length) appkit_unsupported();
+    if (range) { range[0]=0; range[1]=length; }
+    return run->attributes;
+}
+void *text_run_copy(const struct text_run *run) { return appkit_send(run,"retain"); }
+void text_run_dealloc(struct text_run *run) {
+    appkit_send(run->string,"release");
+    appkit_send(run->attributes,"release");
+    appkit_super_dealloc(run,text_run_class);
+}
