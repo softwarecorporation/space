@@ -212,7 +212,7 @@ section .rodata
 appkit_class values, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, values_methods, 0
 section .rodata
 align 8, db 0
-global defaults_object, defaults_class
+global defaults_object, defaults_class, shared_controller
 extern defaults_observe, defaults_unobserve, defaults_unobserve_context
 defaults_object: dq defaults_class
 values_object: dq values_class

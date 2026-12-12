@@ -424,7 +424,7 @@ int darwin_nib_window(const unsigned char *bytes, unsigned size, const char *out
 #ifdef SPACE_NIB_STARTUP_PLAN
 #include "darwin-nib-plan.h"
 
-enum { plan_rows=1536, pk_data=nib_tree+1, pk_array, pk_mut_array, pk_set,
+enum { plan_rows=1536, pk_data=nib_defaults+1, pk_array, pk_mut_array, pk_set,
        pk_outlet, pk_action, pk_local, pk_resource, pk_font, pk_button_source, pk_icc, pk_gray, pk_color,
        pk_dictionary, pk_corner, pk_header_cell, pk_sort, pk_nib, pk_pan, pk_proxy, pk_help, pk_cell_view, pk_binding,
        pk_submit, pk_cancel, pk_box_title, pk_header_clip, pk_reuse_map,
@@ -443,7 +443,7 @@ static const char plan_chains[] =
     "NSScrollView NSView NSResponder\nNSClipView NSView NSResponder\n"
     "NSOutlineView NSTableView NSControl NSView NSResponder\nNSTableHeaderView NSView NSResponder\n"
     "NSScroller NSControl NSView NSResponder\nNSTableColumn\nNSProgressIndicator NSView NSResponder\n"
-    "NSTreeController NSObjectController NSController\nNSIBObjectData\nNSArray\n"
+    "NSTreeController NSObjectController NSController\nNSUserDefaultsController NSController\nNSIBObjectData\nNSArray\n"
     "NSMutableArray NSArray\nNSMutableSet NSSet\nNSNibOutletConnector NSNibConnector\n"
     "NSNibControlConnector NSNibConnector\nNSLocalizableString NSString\nNSCustomResource\nNSFont\nNSButtonImageSource\n"
     "NSMutableData NSData\nNSColorSpace\nNSColor\nNSMutableDictionary NSDictionary\n_NSCornerView NSView NSResponder\n"
@@ -502,6 +502,7 @@ static const char plan_fields[] =
         "qNSSortDescriptorPrototype rNSWidth rNSMinWidth SNSIdentifier\n"
     SCROLL_CHILD "SNSFrame iNSpiFlags SNSHuggingPriority rNSMaxValue bNSViewIsLayerTreeHost\n"
     "YNSSelectsInsertedObjects P_NSManagedProxy YNSAvoidsEmptySelection aNSDeclaredKeys SNSTreeContentChildrenKey YNSPreservesSelection\n"
+    "YNSSharedInstance\n"
     "oNSRoot aNSConnections aNSObjectsKeys aNSObjectsValues aNSOidsKeys aNSOidsValues mNSVisibleWindows "
         "aNSAccessibilityConnectors aNSAccessibilityOidsKeys aNSAccessibilityOidsValues\n"
     "LNS.objects\nLNS.objects\nLNS.objects\n"
@@ -581,7 +582,7 @@ static int plan_text(struct nib_reader *r,unsigned ref,struct nib_plan_text *out
 static int plan_classify(struct plan_reader *p,int nested)
 {
     struct nib_reader *r=&p->r;
-    unsigned blobs=0,nibs=0,maps=0;
+    unsigned blobs=0,nibs=0,maps=0,defaults=0;
     p->kind[0]=pk_nil;
     for (unsigned u=1;u<r->objects.n;++u) {
         unsigned obj=nib_ref(r,r->objects,u);
@@ -608,6 +609,7 @@ static int plan_classify(struct plan_reader *p,int nested)
                 (k<pk_icc || k>pk_color)) return 0;
         } else if (k==pk_cell_view || k==pk_binding) return 0;
         if (k==pk_nib) ++nibs;
+        if (k==nib_defaults && ++defaults>1) return 0;
     }
     /* Internal buttons are values of one search cell, never owned controls
      * or endpoints. Reject aliases before following their back references. */
@@ -645,7 +647,7 @@ static int plan_enqueue(struct plan_reader *p,unsigned uid)
     if (p->visit[uid]==plan_unseen) p->visit[uid]=plan_pending;
     return 1;
 }
-static int plan_owned(unsigned k) { return (k>=nib_custom && k<=nib_tree) || k==pk_cell_view; }
+static int plan_owned(unsigned k) { return (k>=nib_custom && k<=nib_defaults) || k==pk_cell_view; }
 static int plan_value(struct plan_reader *p,unsigned ref,char type)
 {
     struct nib_reader *r=&p->r; struct nib_span s; struct nib_plan_text text;
@@ -1010,6 +1012,7 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
     case nib_custom:
         return (u==q->owner || parent==q->owner) && plan_string_field(r,obj,"NSClassName",&o->class_name) &&
                plan_identifier(plan_slice(r,o->class_name));
+    case nib_defaults: return parent==q->owner;
     case nib_tree: {
         struct nib_span keys,names[3];
         if (parent!=q->owner || !plan_list(r,obj,"NSDeclaredKeys",&keys) || keys.n!=3 ||

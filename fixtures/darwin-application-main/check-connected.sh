@@ -8,22 +8,23 @@ python3 "$here/connected-nib.py" "$nib" header > "$out/expected.h"
 clang-19 -std=c11 -Os -Wall -Wextra -Werror -DSPACE_NIB_STARTUP_PLAN -I"$root/services" \
     -fPIC -shared "$root/services/darwin-nib-reader.c" -o "$out/reader.so"
 python3 "$here/../darwin-nib-plan/check-reader.py" "$out/reader.so" "$nib" "$out"
-for client in capture stock popup-client outlet-client progress-client; do
-    flags=()
+for client in capture stock popup-client outlet-client progress-client defaults-client; do
+    flags=(); frameworks=()
     case $client in
         stock) flags=(-DPROVIDER_LINKS);;
         popup-client) flags=(-DPOPUPS);;
         outlet-client) flags=(-DPOPUPS -DMENU_OUTLET);;
         progress-client) flags=(-DPROGRESS);;
+        defaults-client) flags=(-DDEFAULTS); frameworks=(-framework CoreFoundation);;
     esac
     clang-19 -target x86_64-apple-macos10.12 -isysroot "$sdk" -Os -Wall -Wextra -Werror -fobjc-arc -fno-stack-protector \
         -I"$out" "${flags[@]}" -c "$here/connected.m" -o "$out/$client.o"
     ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$sdk" "$out/$client.o" \
-        -framework AppKit -framework Foundation -lobjc -lSystem -o "$out/$client"
+        -framework AppKit -framework Foundation "${frameworks[@]}" -lobjc -lSystem -o "$out/$client"
 done
 if grep -aEq 'submenuAction:|orderFrontStandardAboutPanel:' "$out/stock"; then echo 'stock client references provider selector' >&2; exit 1; fi
 if grep -aq 'setMenu:' "$out/outlet-client"; then echo 'outlet client references menu setter' >&2; exit 1; fi
-for mode in connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup scroll tree bad-progress bad-help duplicate-help progress; do
+for mode in connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup scroll tree bad-progress bad-help duplicate-help progress defaults bad-defaults duplicate-defaults; do
     run="$out/$mode"; app="$run/LaunchProbe.app/Contents"; mkdir -p "$app/MacOS" "$app/Resources"
     startup="$app/Resources/Startup.nib"
     case $mode in
@@ -34,6 +35,7 @@ for mode in connected remapped provider-links bad-action wrong-type missing-clas
         tree) client=capture; cp "$out/Tree.nib" "$startup";;
         *) client=capture; if [[ $mode == provider-links ]]; then client=stock; fi
            if [[ $mode == progress || $mode == bad-progress || $mode == *-help ]]; then client=progress-client; fi
+           if [[ $mode == *defaults ]]; then client=defaults-client; fi
            python3 "$here/connected-nib.py" "$nib" "$mode" > "$startup";;
     esac
     cp "$here/Info.plist" "$app/Info.plist"; cp "$out/$client" "$app/MacOS/LaunchProbe"

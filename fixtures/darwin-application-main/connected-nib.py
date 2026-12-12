@@ -27,11 +27,26 @@ if mode=='header':
     assert (len(props),len(actions),len(routes))==(20,22,24)
     for key,vals in [('OUTLETS',props),('ACTIONS',actions),('MENU_ROUTES',routes)]: print('#define '+key+'(X) '+' '.join(vals))
     sys.exit()
+def add(value):
+    o.append(value)
+    return uid(len(o)-1)
+if mode in ('defaults','bad-defaults','duplicate-defaults'):
+    # Sloth MainMenu.nib UID 839, class record 840. Only the outlet is synthetic.
+    cls=add({'$classname':'NSUserDefaultsController',
+             '$classes':['NSUserDefaultsController','NSController','NSObject']})
+    controller=add({'$class':cls,'NSSharedInstance':mode!='bad-defaults'})
+    outlet=add({'$class':uid(12),'NSSource':uid(9),'NSDestination':controller,'NSLabel':add('defaultsController')})
+    controllers=[controller]
+    if mode=='duplicate-defaults': controllers.append(add(o[controller.data].copy()))
+    for ref in controllers:
+        o[318]['NS.objects'].append(ref); o[324]['NS.objects'].append(d['NSRoot'])
+    o[7]['NS.objects'].append(outlet)
+    for ref in (*controllers,outlet):
+        o[325]['NS.objects'].append(ref); o[326]['NS.objects'].append(add(ref.data))
+    sys.stdout.buffer.write(plistlib.dumps(a,fmt=plistlib.FMT_BINARY))
+    sys.exit()
 if mode in ('progress','bad-progress','bad-help','duplicate-help'):
     # Sloth MainMenu.nib UID 274 and outlet 577, reparented to the dialog.
-    def add(value):
-        o.append(value)
-        return uid(len(o)-1)
     cls=add({'$classname':'NSProgressIndicator',
              '$classes':['NSProgressIndicator','NSView','NSResponder','NSObject']})
     view=add({'$class':cls,'NSFrame':add('{{697, 15}, {32, 32}}'),'NSpiFlags':28686,

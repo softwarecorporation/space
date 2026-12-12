@@ -107,6 +107,7 @@ static void preflight_main(const unsigned char *bytes,unsigned size,struct main_
         case nib_popup_cell: cls=popup_cell_class; break;
         case nib_separator: cls=box_class; break;
         case nib_progress: cls=progress_class; break;
+        case nib_defaults: cls=defaults_class; break;
         case nib_text: cls=field_class; break;
         case nib_image: cls=image_view_class; break;
         case nib_image_cell: case nib_text_cell: break; /* projected values only; never bindable endpoints */
@@ -238,6 +239,9 @@ static __attribute__((noinline)) void stage_main(const void *app,struct main_nib
             item->state->enabled=!(o->flags&nib_plan_disabled);
             if (o->tooltip.len) item->state->tooltip=menu_text(bytes,o->tooltip);
             g->objects[i]=item;
+        } else if (o->kind==nib_defaults) {
+            extern __attribute__((visibility("hidden"))) void *shared_controller(void);
+            g->objects[i]=shared_controller();
         } else if (o->kind==nib_window_template) build_window(app,bytes,g,i);
     }
     launch_unmap(archive);

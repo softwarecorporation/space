@@ -143,9 +143,18 @@ Space does not evaluate those bindings.
 AppKit restores menu item `toolTip` strings from `NSIBHelpConnector`
 records before `awakeFromNib`. The SDK guest clears one tooltip and checks
 that the other survives. This covers the shape of nine of Sloth's 26 help
-connectors. The other 17 target controls and remain unsupported. Space does
-not display hover bubbles. The first unrecognized archive descriptor is
-`NSUserDefaultsController` (row 840). Sloth exits 127 before initialization.
+connectors. The other 17 target controls remain unsupported. Space does
+not display hover bubbles.
+
+AppKit resolves one root-owned `NSUserDefaultsController` with
+`NSSharedInstance = true` (Sloth object 839) through the same provider check
+as `sharedUserDefaultsController`. The connected SDK guest checks identity
+through a typed outlet and writes through both `values` and the standard
+defaults store. A false flag or duplicate controller fails before delegate
+initialization. This does not connect Sloth's 20 `values.*` bindings. The
+first unrecognized descriptor is `NSDictionary` (row 865), used for the
+`NSConditionallySetsEnabled = false` binding option. Sloth exits 127 before
+initialization.
 
 The [process client](../fixtures/darwin-self-process/self-process.c) launches
 under an alias. `proc_name` and `proc_pidpath` read the packaged image name

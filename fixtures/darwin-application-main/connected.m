@@ -28,6 +28,9 @@ static BOOL actionPresent(NSMenuItem *item) {
 @interface SpectacleAppDelegate : NSObject <NSApplicationDelegate,NSMenuDelegate>
 @property(strong,nonatomic) NSWindow *accessiblityAccessDialogWindow;
 @property(strong,nonatomic) NSMenu *statusItemMenu;
+#ifdef DEFAULTS
+@property(strong,nonatomic) NSUserDefaultsController *defaultsController;
+#endif
 #ifdef PROGRESS
 @property(strong,nonatomic) NSProgressIndicator *progressIndicator;
 #endif
@@ -41,6 +44,12 @@ static unsigned stage;
     if (_accessiblityAccessDialogWindow || !w) exit(7);
     _accessiblityAccessDialogWindow=w; puts("connected: window setter");
 }
+#ifdef DEFAULTS
+- (void)setDefaultsController:(NSUserDefaultsController *)controller {
+    if (_defaultsController || !controller || object_getClass(controller)!=NSUserDefaultsController.class) exit(43);
+    _defaultsController=controller; puts("connected: defaults setter");
+}
+#endif
 #ifdef PROGRESS
 - (void)setProgressIndicator:(NSProgressIndicator *)indicator {
     if (_progressIndicator || object_getClass(indicator)!=NSProgressIndicator.class) exit(35);
@@ -119,6 +128,19 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     stage=1;
 #ifdef PROGRESS
     puts("connected: awake verified progress frame, order, style, 25 outlets and 27 actions");
+#elif defined(DEFAULTS)
+    NSUserDefaultsController *controller=self.defaultsController;
+    NSUserDefaults *defaults=[NSUserDefaults standardUserDefaults];
+    if (!controller || controller!=[NSUserDefaultsController sharedUserDefaultsController] ||
+        !defaults || controller.defaults!=defaults || !controller.appliesImmediately) exit(44);
+    id values=controller.values;
+    NSString *key=@"SpaceNibEnabled";
+    if (!values || [defaults objectForKey:key] || [values valueForKey:key]) exit(45);
+    [values setValue:(__bridge id)kCFBooleanTrue forKey:key];
+    if ([defaults objectForKey:key]!=(__bridge id)kCFBooleanTrue || ![defaults boolForKey:key]) exit(46);
+    [defaults setObject:(__bridge id)kCFBooleanFalse forKey:key];
+    if ([values valueForKey:key]!=(__bridge id)kCFBooleanFalse || controller.hasUnappliedChanges) exit(47);
+    puts("connected: awake verified shared defaults, 25 outlets and 27 actions");
 #else
     puts("connected: awake verified 24 outlets and 27 actions");
 #endif
