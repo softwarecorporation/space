@@ -93,9 +93,11 @@ startup-visible windows before guest initialization because it cannot yet
 present a nonmodal window. The original archive passes object validation,
 window delegate connector 292, initial focus connector 293 and search
 field 61's delegate and `searchMenuTemplate` connectors (600 and 601).
-The next refusal is connector 610, the delegate of Sloth's custom
-`VolumesPopUpButton`. Sloth still exits 127 in QEMU. Instantiating a stock
-popup instead would skip the guest's volume discovery and menu setup.
+The reader also accepts the custom popup delegate (610), header menu (614),
+outline data source, delegate and menu (616–619), and the menu action that
+clicks the disclosure button (765). The next refusal is help connector 791:
+it attaches a tooltip to button 92 rather than a menu item. Sloth still
+exits 127 in QEMU.
 
 The search field retains a top-level `NSMenu` as its template. The SDK
 guest checks menu identity, clears the outlet, installs a temporary menu
@@ -133,7 +135,10 @@ fail before initialization. Installing the outlet does not send window events.
 
 Sloth's [disclosure button](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/resources/MainMenu.xib#L925-L936)
 uses a 13×13 triangle and a Boolean `values.disclosure` binding. In QEMU the
-connected SDK guest seeds false over the archived on state. Space expands
+connected SDK guest seeds false over the archived on state. A menu item
+sends `performClick:` to the button, which updates the preference before
+calling the guest delegate with the button as sender. A direct click then
+restores the original state. In separate modal runs, Space expands
 the focused triangle on Spacebar and collapses it on pointer release. The
 guest checks the sender, button, cell and updated preference inside both
 callbacks, then quits and relaunches. The app owns outline expansion. The
@@ -167,6 +172,10 @@ The guest setter replaces the cell's initial menu before `awakeFromNib`,
 preserving the submenu's original parent and actions. This does not apply
 the separate `selectedValue` binding to user defaults. The unresolved
 `VolumesPopUpButton` class swapper still fails before initialization.
+The x86-64 release declares its delegate at offset 8. Space's `NSPopUpButton`
+occupies 184 bytes, so the runtime must reconcile inherited storage and
+ivar offsets before dispatching the subclass's `initWithCoder:`. Substituting
+the base class would skip the guest's volume discovery and menu setup.
 
 The [startup profile](../fixtures/darwin-nib-plan/) fits 208 objects and
 192 links. Sloth has 203 children plus the owner and 163 connectors,

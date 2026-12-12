@@ -505,6 +505,45 @@ for desc,fn in scroll_bad.items():
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='wrong header table' and len(sys.argv)>3: (Path(sys.argv[3])/'BadScroll.nib').write_bytes(blob)
 
+# The outline's inline delegate and data source remain null. Only the
+# connectors wire the controller and the two independently owned menus.
+a=plistlib.loads(scrolled); o=a['$objects']
+def scroll_outlet(source,target,label):
+    link=add({'$class':U(12),'NSSource':source,'NSDestination':target,'NSLabel':add(label)})
+    o[7]['NS.objects'].append(link)
+    o[325]['NS.objects'].append(link); o[326]['NS.objects'].append(add(link.data))
+    return link.data
+
+scroll_links=[(header,U(43),'menu'),(outline,U(14),'menu'),
+              (outline,U(9),'delegate'),(outline,U(9),'dataSource')]
+scroll_ids=[scroll_outlet(*spec) for spec in scroll_links]
+wired_scroll=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+for reverse in (False,True):
+    if reverse: reverse_uids(a)
+    blob=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+    q=run(blob,True); assert (q.n,q.m)==(60,55)
+    remap=lambda u: len(o)-u if reverse else u
+    expected={remap(uid):(1,remap(src.data),remap(dst.data),label.encode())
+              for uid,(src,dst,label) in zip(scroll_ids,scroll_links)}
+    assert {l.uid:(l.kind,l.source,l.destination,blob[l.label.off:l.label.off+l.label.len])
+            for l in q.links[:q.m] if l.source in (remap(header.data),remap(outline.data))}==expected
+if len(sys.argv)>3: (Path(sys.argv[3])/'ScrollOutlets.nib').write_bytes(wired_scroll)
+
+scroll_refusals=0
+for uid,(src,dst,label) in zip(scroll_ids,scroll_links):
+    mutations={
+        'duplicate': lambda link: scroll_outlet(src,dst,label),
+        'wrong source': lambda link: link.update(NSSource=scroll if label=='menu' else header),
+        'wrong target': lambda link: link.update(NSDestination=U(9) if label=='menu' else U(14)),
+        'wrong label': lambda link: o.__setitem__(link['NSLabel'].data,'other'),
+        'owner target': lambda link: link.update(NSDestination=U(2)),
+    }
+    for desc,fn in mutations.items():
+        a=plistlib.loads(wired_scroll); o=a['$objects']; fn(o[uid])
+        try: run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),False)
+        except AssertionError as e: raise AssertionError((src,label,desc)) from e
+        scroll_refusals+=1
+
 # Sloth rows 197–215. Only the column and data cell have editor identities.
 # The cell's control is the outline, not its owner.
 a=plistlib.loads(scrolled); o=a['$objects']
@@ -861,6 +900,7 @@ for change in (dict(NSLabel=U(11)),dict(NSDestination=items[0]),dict(NSDestinati
 a=plistlib.loads(standard); o=a['$objects']; cell=o[control['NSCell'].data]
 swap_class=add({'$classname':'NSClassSwapper','$classes':['NSClassSwapper','NSObject']})
 o[empty_view.data].update({'$class':swap_class,'NSClassName':add('VolumesPopUpButton'),'NSOriginalClassName':add('NSPopUpButton')})
+swapped_popups=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
 cell['NSMenuItem']=items[0]
 o[items[0].data]['NSState']=o[items[3].data].pop('NSState')
 popups=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
@@ -901,6 +941,38 @@ popup_bad = {
 }
 for desc,fn in popup_bad.items():
     a=plistlib.loads(popups); fn(a['$objects'])
+    try: run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),False)
+    except AssertionError as e: raise AssertionError(desc) from e
+
+# Sloth's custom popup has a delegate outlet. Keep Write selected in the
+# separate stock popup so the connected SDK probe can change it to Read.
+a=plistlib.loads(swapped_popups); o=a['$objects']
+def popup_delegate():
+    link=add({'$class':U(12),'NSSource':empty_view,'NSDestination':U(9),'NSLabel':U(11)})
+    o[7]['NS.objects'].append(link)
+    o[325]['NS.objects'].append(link); o[326]['NS.objects'].append(add(link.data))
+    return link
+
+delegate_link=popup_delegate()
+delegated=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+for reverse in (False,True):
+    if reverse: reverse_uids(a)
+    blob=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+    q=run(blob,True); assert (q.n,q.m)==(65,57)
+    link,source,target=[len(o)-u if reverse else u for u in (delegate_link.data,empty_view.data,9)]
+    assert [(l.kind,l.source,l.destination,blob[l.label.off:l.label.off+l.label.len])
+            for l in q.links[:q.m] if l.uid==link]==[(1,source,target,b'delegate')]
+if len(sys.argv)>3: (Path(sys.argv[3])/'PopupDelegate.nib').write_bytes(delegated)
+
+delegate_bad = {
+    'popup delegate targets owner': lambda link: link.update(NSDestination=U(2)),
+    'popup delegate targets view': lambda link: link.update(NSDestination=U(152)),
+    'wrong popup delegate label': lambda link: link.update(NSLabel=add('dataSource')),
+    'duplicate popup delegate': lambda link: popup_delegate(),
+    'stock popup delegate': lambda link: link.update(NSSource=view),
+}
+for desc,fn in delegate_bad.items():
+    a=plistlib.loads(delegated); o=a['$objects']; fn(o[delegate_link.data])
     try: run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),False)
     except AssertionError as e: raise AssertionError(desc) from e
 
@@ -1020,4 +1092,4 @@ for desc, fn in bad.items():
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='wrong cell' and len(sys.argv)>3: (Path(sys.argv[3])/'Invalid.nib').write_bytes(b)
 if len(sys.argv)>3: (Path(sys.argv[3])/'Permuted.nib').write_bytes(permuted)
-print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return, eight shared-source switches, search field, two separators, scroll hierarchy, outline column, tree controller and two popups projected; reusable cell, editor prototype and custom gray metadata validated; {len(bad)+len(key_bad)+len(switch_bad)+len(search_bad)+len(box_bad)+len(scroll_bad)+len(column_bad)+len(nested_bad)+len(reusable_bad)+1+len(prototype_bad)+len(tree_bad)+len(popup_bad)+len(gray_bad)} malformed and 5 expanded refusals left output untouched')
+print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return, eight shared-source switches, search field, two separators, scroll hierarchy and outlets, outline column, tree controller and two popups with custom delegate projected; reusable cell, editor prototype and custom gray metadata validated; {len(bad)+len(key_bad)+len(switch_bad)+len(search_bad)+len(box_bad)+len(scroll_bad)+scroll_refusals+len(column_bad)+len(nested_bad)+len(reusable_bad)+1+len(prototype_bad)+len(tree_bad)+len(popup_bad)+len(delegate_bad)+len(gray_bad)} malformed and 5 expanded refusals left output untouched')

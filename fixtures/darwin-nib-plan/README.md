@@ -138,6 +138,10 @@ checks all six frames, owners and positions. `BadScroll.nib` points the
 header at the wrong table and must leave the entire output untouched.
 AppKit rejects the valid graph before guest initialization until it can
 create these views. No scroller action is sent during preflight.
+`ScrollOutlets.nib` connects the header to a submenu, the outline to a
+top-level menu, and its delegate and data source to the controller. The
+host checks all four endpoints in both UID orders and rejects duplicate
+outlets, incorrect labels, owners and mismatched endpoints.
 `Column.nib` adds one `NSTableColumn` and its data cell (62 objects,
 51 links). The header cell supplies the title and the column supplies the
 identifier. Neither the header cell nor the ascending `compare:` sort
@@ -178,6 +182,8 @@ the owning cell with `_popUpItemAction:`. These inline links do not install
 submenus. `StandardPopups.nib` uses two standard controls and selects Write
 at index 3. The [activation test](../darwin-application-main/) exercises this
 variant and verifies that AppKit refuses the unresolved custom control.
+`PopupDelegate.nib` connects the custom control's delegate to the controller.
+The host checks both UID orders and rejects the same outlet on a stock popup.
 `Gray.nib` extends the switch graph with a custom gray fallback modeled on
 Sloth rows 69–74. The host generates a synthetic 4,456-byte, five-entry
 envelope without copying profile data. It checks both UID orders, size limits,

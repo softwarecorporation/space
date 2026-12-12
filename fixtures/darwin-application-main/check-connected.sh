@@ -38,7 +38,8 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
             wrong-search-delegate duplicate-search-delegate bad-abi-search-delegate \
             wrong-search-menu-template submenu-search-menu-template duplicate-search-menu-template \
             connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup scroll tree bad-progress bad-help duplicate-help progress defaults bad-defaults duplicate-defaults \
-            nil-target null-destination integer-destination visible disclosure bad-disclosure lock bad-lock bad-lock-state bad-picker \
+            nil-target null-destination integer-destination visible disclosure bad-disclosure cell-disclosure setter-disclosure \
+            lock bad-lock bad-lock-state bad-picker \
             menu-text menu-text-surrogate menu-text-overlong menu-text-control menu-text-key-control menu-text-backspace \
             binding duplicate-binding binding-path binding-label binding-target binding-push \
             duplicate-menu-binding separator-binding binding-mask binding-options binding-options-true \

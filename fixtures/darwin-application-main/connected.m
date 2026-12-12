@@ -319,7 +319,11 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
         puts("connected: Case Sensitive follows defaults without changing manual enablement");
     }
 #endif
+#ifdef DISCLOSURE
+    puts("connected: awake verified shared defaults, 25 outlets and 28 actions");
+#else
     puts("connected: awake verified shared defaults, 25 outlets and 27 actions");
+#endif
 #elif defined(INITIAL_FIRST_RESPONDER)
     puts("connected: awake verified initial search responder, template ownership, restored delegate and silent setter, 27 outlets and 27 actions");
 #else
@@ -367,6 +371,16 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     for (NSInteger i=0;i<m.numberOfItems-1;++i) {
         NSMenuItem *item=[m itemAtIndex:i];
         if (!item.action || !item.enabled) continue;
+#ifdef DISCLOSURE
+        if (i==2) {
+            if (item.target!=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:2] ||
+                !ACTION_IS(item,performClick)) exit(97);
+            [m performActionForItemAtIndex:i];
+            if (received!=item.target || clicks!=1) exit(98);
+            puts("connected: menu activated disclosure through performClick:");
+            continue;
+        }
+#endif
 #ifdef PROVIDER_LINKS
         if (i==0 || i==3) continue; /* presentation is tested in separate activations */
 #endif
@@ -400,7 +414,6 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     NSButton *prefs=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:2];
     [prefs performClick:nil]; if (received!=prefs) exit(19);
 #ifdef DISCLOSURE
-    [prefs performClick:nil];
     if (clicks!=2) exit(73);
 #endif
 #ifdef LOCK_IMAGE

@@ -90,6 +90,12 @@ changing its neighbor. `bad-progress` changes `NSpiFlags` from 28686 to 28687,
 item two markers. Each must exit 127 before delegate initialization. These
 runs need no Sloth executable, animation, or modal presentation.
 
+`disclosure` routes a menu item through `performClick:` to the bound button.
+The guest checks the button is the callback sender and observes the new
+default before a direct click reverses it. `cell-disclosure` targets the
+cell instead, and `setter-disclosure` requests `setTarget:`. Both must fail
+before `init` even though the setter also takes one object argument.
+
 The popup checks use three synthetic extensions of the Return-key archive.
 `popups` verifies two distinct standard controls, an empty menu and a
 non-first selection before launch. After launch, the client dispatches Read

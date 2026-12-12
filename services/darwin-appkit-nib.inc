@@ -30,6 +30,7 @@ static SEL launch_selector(const char *s,Class action_target)
     extern const char set_initial_sel[], set_search_menu_sel[];
     if (!action_target && same_type(s,set_initial_sel)) fallback=set_initial_sel;
     if (!action_target && same_type(s,set_search_menu_sel)) fallback=set_search_menu_sel;
+    if (action_target==button_class && same_type(s,"performClick:")) fallback="performClick:";
     if (action_target==menu_class && same_type(s,submenu_action_sel)) fallback=submenu_action_sel;
     if (action_target==popup_cell_class && same_type(s,popup_action_sel)) return popup_action_sel;
     if (action_target==app_class && same_type(s,about_panel_sel)) fallback=about_panel_sel;

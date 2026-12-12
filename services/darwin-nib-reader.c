@@ -912,25 +912,32 @@ static int plan_link(struct plan_reader *p,struct darwin_nib_plan *q,unsigned ui
         if (!plan_identifier(s)) return 0;
         if (p->kind[src]==nib_tree) {
             if (!nib_equal(s,"content") || p->kind[dst]!=nib_custom || dst==q->owner) return 0;
-        } else if (p->kind[src]==nib_popup) {
-            if (!nib_equal(s,"menu") || p->kind[dst]!=nib_menu ||
+        } else if ((p->kind[src]==nib_popup || p->kind[src]==nib_header || p->kind[src]==nib_outline) && nib_equal(s,"menu")) {
+            if (p->kind[dst]!=nib_menu ||
                 p->kind[q->objects[p->slot[dst]-1].parent]==nib_popup_cell) return 0;
+        } else if (p->kind[src]==nib_outline) {
+            if ((!nib_equal(s,"delegate") && !nib_equal(s,"dataSource")) ||
+                p->kind[dst]!=nib_custom || dst==q->owner) return 0;
         } else if (p->kind[src]==nib_search && nib_equal(s,"searchMenuTemplate")) {
             if (p->kind[dst]!=nib_menu || q->objects[p->slot[dst]-1].parent!=q->owner) return 0;
         } else if (p->kind[src]==nib_window_template && nib_equal(s,"initialFirstResponder")) {
             const struct nib_plan_object *field=&q->objects[p->slot[dst]-1];
             if (field->kind!=nib_search || (field->flags&nib_plan_disabled) ||
                 q->objects[p->slot[field->parent]-1].parent!=src) return 0;
-        } else if (src==q->owner || p->kind[src]==nib_menu || p->kind[src]==nib_window_template || p->kind[src]==nib_search) {
+        } else if (src==q->owner || p->kind[src]==nib_menu || p->kind[src]==nib_window_template ||
+                   p->kind[src]==nib_search || p->kind[src]==nib_popup_subclass) {
             if (!nib_equal(s,"delegate") || p->kind[dst]!=nib_custom || dst==q->owner) return 0;
             if (src==q->owner) q->delegate=dst;
         } else if (p->kind[src]!=nib_custom) return 0;
     } else {
         if (!nib_selector(s) || s.p[s.n-1]!=':') return 0;
         for (unsigned j=0;j+1<s.n;++j) if (s.p[j]==':') return 0;
-        if (kind==nib_action && ((p->kind[src]!=nib_item && p->kind[src]!=nib_button_view &&
-            p->kind[src]!=nib_button_cell && p->kind[src]!=nib_search) ||
-            (dst && p->kind[dst]!=nib_custom))) return 0;
+        if (kind==nib_action) {
+            if (p->kind[src]!=nib_item && p->kind[src]!=nib_button_view &&
+                p->kind[src]!=nib_button_cell && p->kind[src]!=nib_search) return 0;
+            if (dst && p->kind[dst]!=nib_custom && !(p->kind[src]==nib_item &&
+                p->kind[dst]==nib_button_view && nib_equal(s,"performClick:"))) return 0;
+        }
     }
     unsigned control=p->kind[src]==nib_button_cell ? q->objects[p->slot[src]-1].parent : src;
     for (unsigned i=0;i<q->link_count;++i) {

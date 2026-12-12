@@ -139,7 +139,7 @@ if initial or mode.endswith('window-delegate'):
     if initial: reorder([*range(source.data),*range(field.data,len(o))])
     plistlib.dump(a,sys.stdout.buffer,fmt=plistlib.FMT_BINARY)
     sys.exit()
-if binding or mode in ('defaults','bad-defaults','duplicate-defaults','disclosure','bad-disclosure'):
+if binding or mode in ('defaults','bad-defaults','duplicate-defaults') or mode.endswith('disclosure'):
     # Sloth MainMenu.nib UID 839, class record 840. Only the outlet is synthetic.
     cls=add({'$classname':'NSUserDefaultsController',
              '$classes':['NSUserDefaultsController','NSController','NSObject']})
@@ -150,13 +150,21 @@ if binding or mode in ('defaults','bad-defaults','duplicate-defaults','disclosur
     for ref in controllers:
         o[318]['NS.objects'].append(ref); o[324]['NS.objects'].append(d['NSRoot'])
     connectors=[outlet]
-    if mode in ('disclosure','bad-disclosure'):
+    if mode.endswith('disclosure'):
         o[183]='{{313, 283}, {13, 13}}'
         o[186]['NS.string']=''
         del o[185]['NSAlternateImage']
         o[185].update(NSButtonFlags=-1199030272,NSButtonFlags2=133,NSCellFlags=-2080374784,NSCellFlags2=0)
         if mode=='bad-disclosure': o[185]['NSButtonFlags2']=129
         o[302]='disclosureChanged:'
+        # Like Sloth's View menu, send performClick: to the button, not its cell.
+        item=o[o[14]['NSMenuItems'].data]['NS.objects'][2]
+        entry=o[item.data]
+        del entry['NSIsSeparator'],entry['NSIsDisabled']
+        entry['NSTitle']=add('Toggle disclosure')
+        connectors.append(add({'$class':o[301]['$class'],'NSSource':item,
+                               'NSDestination':uid(185 if mode=='cell-disclosure' else 182),
+                               'NSLabel':add('setTarget:' if mode=='setter-disclosure' else 'performClick:')}))
         cls=add({'$classname':'NSNibBindingConnector',
                  '$classes':['NSNibBindingConnector','NSNibConnector','NSObject']})
         connectors.append(add({'$class':cls,'NSNibBindingConnectorVersion':2,'NSBinding':add('value'),

@@ -40,7 +40,10 @@ if mode in ('connected','remapped','provider-links','nil-target','lock','disclos
             result+=['connected: awake verified seeded switch, defaults and proxy updates, isolated click writeback',
                      'connected: awake verified Command-7, disabled menu ignored and isolated menu writeback']
         if mode=='binding-options': result+=['connected: Case Sensitive follows defaults without changing manual enablement']
-        result+=['connected: awake verified shared defaults, 25 outlets and 27 actions']
+        if mode=='disclosure':
+            result+=['connected: awake verified shared defaults, 25 outlets and 28 actions',
+                     'connected: menu activated disclosure through performClick:']
+        else: result+=['connected: awake verified shared defaults, 25 outlets and 27 actions']
     else: result+=['connected: awake verified 24 outlets and 27 actions']
     if mode=='nil-target': result+=['connected: nil-target preferences ignored without delegate and delivered after restore']
     if mode=='menu-text': result+=['connected: verified UTF-8 menu titles and Backspace key equivalent']
