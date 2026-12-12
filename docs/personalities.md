@@ -1795,7 +1795,11 @@ directory, as it does for `NSLayoutConstraint`. This does not select AppKit
 for a Foundation-only client. The immutable value copies its string and
 attributes, and reports one effective range in UTF-16 units. `redColor` is
 calibrated RGB and `controlTextColor` is black in the fixed light appearance.
-The provider does not yet set attributed text on a field or paint its color.
+`NSTextField` copies a single run, projects its `stringValue` and paints an
+opaque RGB or grayscale foreground. Assigning plain text clears the old run.
+The [SDK modal](../fixtures/darwin-dialog/sdk-modal.m) exercises both paths
+with keyboard dismissal. It does not exercise Sloth's startup, multiple runs,
+translucent ink, font changes or paragraph layout.
 
 The [screen client](../fixtures/darwin-screen/) reads Space's full and usable
 output bounds in AppKit's bottom-left coordinates. At 1.5× the same 1920×1080

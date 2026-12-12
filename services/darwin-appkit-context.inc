@@ -88,8 +88,8 @@ void graphics_pop(void) {
 
 void graphics_set_fill(const struct color_value *v) {
     struct modal *m=graphics_live(graphics_current());
-    if (v->model!=device_rgb || v->a!=1) appkit_unsupported();
-    m->fill=((uint32_t)(255*v->r+.5)<<16)|((uint32_t)(255*v->g+.5)<<8)|(uint32_t)(255*v->b+.5);
+    if (v->model!=device_rgb) appkit_unsupported();
+    m->fill=opaque_rgb(v);
 }
 void graphics_fill_rect(const void *cls,const char *cmd,struct view_rect r) {
     (void)cls; (void)cmd;

@@ -114,7 +114,8 @@ def run(image, out, mode, car=None, scale=1):
                         assert pixel(img,x,y)==composite_catalog(raw,x,y,paper),(x,y,'catalog pixel')
             for x,y,w,h,title,button,mask in references(mode=='sdk'):
                 bg=bytes.fromhex('fbfbfa') if button else paper
-                palette=[bytes((b*(3-a)+f*a+1)//3 for b,f in zip(bg,ink)) for a in range(4)]
+                foreground=bytes.fromhex('336699') if mode=='sdk' and y==76 else ink
+                palette=[bytes((b*(3-a)+f*a+1)//3 for b,f in zip(bg,foreground)) for a in range(4)]
                 assert set(mask)=={0,1,2,3},title
                 for dy in range(h):
                     for dx in range(w):

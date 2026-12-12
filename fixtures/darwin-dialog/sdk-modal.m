@@ -16,11 +16,22 @@
     window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,780,360)
         styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
     NSTextField *label = [[NSTextField alloc] initWithFrame:NSMakeRect(80,260,420,24)];
-    label.stringValue = @"Review the draft before closing.";
+    @autoreleasepool {
+        NSMutableDictionary *attributes=[NSMutableDictionary new];
+        attributes[NSForegroundColorAttributeName]=[NSColor colorWithCalibratedRed:.2 green:.4 blue:.6 alpha:1];
+        NSAttributedString *run=[[NSAttributedString alloc] initWithString:@"Review the draft before closing." attributes:attributes];
+        label.attributedStringValue=run;
+        [run release]; [attributes release];
+        label.attributedStringValue=label.attributedStringValue;
+    }
+    if (![label.stringValue isEqualToString:@"Review the draft before closing."]) return;
     [window.contentView addSubview:label];
     [label release];
     label = [[NSTextField alloc] initWithFrame:NSMakeRect(80,224,33,11)];
+    label.attributedStringValue=[[window.contentView.subviews objectAtIndex:0] attributedStringValue];
     label.stringValue = @"Wilderness walk";
+    if (![label.attributedStringValue.string isEqualToString:label.stringValue] ||
+        [label.attributedStringValue attributesAtIndex:0 effectiveRange:NULL].count) return;
     [window.contentView addSubview:label];
     [label release];
     finish = [[NSButton alloc] initWithFrame:NSMakeRect(390,115,150,32)];

@@ -2,6 +2,7 @@
 extern app_new_projected_window, projected_action, projected_click, projected_hit_test
 extern projected_window_dealloc, projected_content_dealloc, projected_control_dealloc
 extern window_init_rect, content_add, control_set_value, button_set_action, button_set_target
+extern field_set_plain, field_set_run, field_run, field_dealloc
 extern button_cell, button_set_cell, button_target, button_target_uid, button_dealloc
 extern cell_action, cell_set_action, cell_target, cell_set_target, cell_dealloc
 extern run_modal, stop_modal, modal_window
@@ -35,6 +36,8 @@ init_rect_type: db '@68@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16Q48Q56c64',0
 add_subview_sel: db 'addSubview:',0
 set_title_sel: db 'setTitle:',0
 set_value_sel: db 'setStringValue:',0
+set_run_sel: db 'setAttributedStringValue:',0
+run_sel: db 'attributedStringValue',0
 run_modal_sel: db 'runModalForWindow:',0
 run_modal_type: db 'q24@0:8@16',0
 modal_window_sel: db 'modalWindow',0
@@ -60,9 +63,12 @@ control_methods: dd 24, 3
     dq superview_sel, object_types, projected_word40
     dq archive_id_sel, count_type, projected_word56
     dq dealloc_menu_sel, void_type, projected_control_dealloc
-field_methods: dd 24, 2
-    dq set_value_sel, setter_types, control_set_value
+field_methods: dd 24, 5
+    dq set_value_sel, setter_types, field_set_plain
     dq string_value_sel, object_types, projected_word48
+    dq set_run_sel, setter_types, field_set_run
+    dq run_sel, object_types, field_run
+    dq dealloc_menu_sel, void_type, field_dealloc
 button_methods: dd 24, 11
     dq cell_sel, object_types, button_cell
     dq set_cell_sel, setter_types, button_set_cell

@@ -7,6 +7,9 @@ default rel
 %include "darwin-string-exports.inc"
 string_exports_begin
 string_export 'NSFontAttributeName', 'NSFont'
+global foreground_key:data hidden
+align 8, db 0
+foreground_key:
 string_export 'NSForegroundColorAttributeName', 'NSColor'
 string_export 'NSParagraphStyleAttributeName', 'NSParagraphStyle'
 string_export 'NSShadowAttributeName', 'NSShadow'

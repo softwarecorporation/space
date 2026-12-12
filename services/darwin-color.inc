@@ -26,6 +26,10 @@ static __attribute__((noinline)) struct color_value *color_make(enum color_model
 void *color_black(void) { return color_make(calibrated_white,0,0,0,1); }
 void *color_white(void) { return color_make(calibrated_white,1,1,1,1); }
 void *color_red_value(void) { return color_make(calibrated_rgb,1,0,0,1); }
+static uint32_t opaque_rgb(const struct color_value *v) {
+    if (v->isa!=color_value_class || v->model==named_frame || v->a!=1) appkit_unsupported();
+    return ((uint32_t)(255*v->r+.5)<<16)|((uint32_t)(255*v->g+.5)<<8)|(uint32_t)(255*v->b+.5);
+}
 void *color_frame(void) { return color_make(named_frame,0,0,0,1); }
 void *color_gray(const void *cls, const char *cmd, double w, double a) {
     (void)cls; (void)cmd; return color_make(calibrated_white,w,w,w,a);

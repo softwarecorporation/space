@@ -67,6 +67,12 @@ target and action still come from the objects. This is a single modal UI
 strike, not Apple's typography, arbitrary font sizes or shaping. The
 compositor positions the native window, not the AppKit provider.
 
+The [SDK modal](sdk-modal.m) sets a single attributed run, assigns it back
+to the same field and drains the source pool before presentation. The pixel
+check expects `#336699` at full coverage and checks both intermediate shades.
+The narrow second field receives the same run and then plain text. Its
+clipped glyphs must use the default ink, with no leftover foreground.
+
 Normal builds and tests use checked-in data and do not require a host font
 renderer. To regenerate the provider strike and the independent whole-control
 test masks, use Pillow 11.3.0 with FreeType 2.13.3 from the repository root:

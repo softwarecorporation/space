@@ -995,6 +995,9 @@ struct projected_control {
     const void *isa; struct view_rect frame; struct projected_content *parent;
     const void *value; unsigned long uid;
 };
+struct projected_field { struct projected_control control; const struct text_run *run; };
+_Static_assert(sizeof(struct projected_field)<=88,"NSTextField storage");
+static uint32_t field_ink(const struct projected_field *field);
 struct button_cell {
     const void *isa; struct projected_control *owner; const char *selector; const void *reserved;
     const void *action_name; unsigned long target_uid; const void *target; unsigned subscribed;

@@ -111,3 +111,29 @@ void text_run_dealloc(struct text_run *run) {
     appkit_send(run->attributes,"release");
     appkit_super_dealloc(run,text_run_class);
 }
+
+void field_set_plain(struct projected_field *field,const char *cmd,const void *value) {
+    control_set_value(&field->control,cmd,value);
+    appkit_send(field->run,"release"); field->run=NULL;
+}
+void field_set_run(struct projected_field *field,const char *cmd,const void *value) {
+    const struct text_run *copy=appkit_send(value,"copy");
+    if (!copy || copy->isa!=text_run_class) appkit_unsupported();
+    field_set_plain(field,cmd,copy->string);
+    field->run=copy;
+}
+const struct text_run *field_run(struct projected_field *field) {
+    if (!field->run && field->control.value)
+        field->run=appkit_send(appkit_send(attributed_class,"alloc"),"initWithString:attributes:",field->control.value,NULL);
+    return field->run;
+}
+void field_dealloc(struct projected_field *field) {
+    appkit_send(field->run,"release");
+    appkit_super_dealloc(field,field_class);
+}
+static uint32_t field_ink(const struct projected_field *field) {
+    extern __attribute__((visibility("hidden"))) const void *const foreground_key;
+    if (!field->run) return ink;
+    const struct color_value *color=appkit_send(field->run->attributes,"objectForKey:",foreground_key);
+    return color ? opaque_rgb(color) : ink;
+}

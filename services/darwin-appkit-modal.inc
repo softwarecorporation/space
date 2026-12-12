@@ -118,17 +118,17 @@ static void fill_box(struct area r,int y0,int y1,uint32_t color)
 
 /* Blend over the actual client pixel (including pressed buttons or earlier
  * siblings). The strike's advances, unlike ink bounds, include side bearings. */
-static uint32_t text_color(uint32_t bg,unsigned a)
+static uint32_t text_color(uint32_t bg,unsigned a,uint32_t foreground)
 {
     uint32_t color=0;
     for (unsigned shift=0;shift<24;shift+=8) {
-        unsigned b=(bg>>shift)&255, f=(ink>>shift)&255;
+        unsigned b=(bg>>shift)&255, f=(foreground>>shift)&255;
         color|=((b*(3-a)+f*a+1)/3)<<shift;
     }
     return color;
 }
 
-static void draw_text(const char *s,struct area r,int x,int y0,int y1)
+static void draw_text(const char *s,struct area r,int x,int y0,int y1,uint32_t foreground)
 {
     int y=r.y+(r.h-strike_height)/2, left=hi(0,r.x),right=lo(mw,r.x+r.w);
     y0=hi(y0,r.y); y1=lo(y1,r.y+r.h);
@@ -142,7 +142,7 @@ static void draw_text(const char *s,struct area r,int x,int y0,int y1)
                 if (px<left || px>=right) continue;
                 unsigned p=j*g->w+k, a=(coverage[g->offset+p/4]>>(2*(p%4)))&3;
                 uint32_t *dst=&canvas[py*mw+px];
-                if (a) *dst=text_color(*dst,a);
+                if (a) *dst=text_color(*dst,a,foreground);
             }
         }
         x+=g->advance;
@@ -168,7 +168,7 @@ static void paint_control(struct projected_control *c,int focus,int down,int y0,
         fill_box((struct area){r.x+border,r.y+border,r.w-2*border,r.h-2*border},y0,y1,down ? pressed_face : face);
         x+=hi(1,(r.w-width)/2);
     } else if (c->isa!=field_class) appkit_unsupported();
-    draw_text(s,r,x,y0,y1);
+    draw_text(s,r,x,y0,y1,c->isa==field_class ? field_ink((struct projected_field *)c) : ink);
 }
 
 #ifdef SPACE_APPKIT_CATALOG
