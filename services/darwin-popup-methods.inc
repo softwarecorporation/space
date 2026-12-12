@@ -28,6 +28,7 @@ popup_cell_class_get: lea rax,[popup_cell_class]
     ret
 section .rodata
 popup_methods: dd 24,(.end-$-8)/24
+    dq .decode, get_key_type, popup_decode
     dq menu_sel, object_types, popup_menu
     dq status_set_menu_sel, setter_types, popup_set_menu
     dq item_at_sel, index_object_type, popup_at
@@ -41,6 +42,7 @@ popup_methods: dd 24,(.end-$-8)/24
     dq .select_index, index_void_type, popup_select_index
     dq dealloc_menu_sel, void_type, popup_dealloc
 .end:
+.decode: db 'initWithCoder:',0
 .add: db 'addItemWithTitle:',0
 .selected: db 'selectedItem',0
 .index: db 'indexOfSelectedItem',0
@@ -48,3 +50,14 @@ popup_methods: dd 24,(.end-$-8)/24
 .select: db 'selectItem:',0
 .select_index: db 'selectItemAtIndex:',0
 remove_all_sel: db 'removeAllItems',0
+
+extern popup_decode, popup_decode_key
+style_names popup_coder, 'SpacePopupDecoder'
+appkit_class popup_coder, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 40, popup_coder_methods, 0
+section .rodata
+align 8, db 0
+popup_coder_methods: dd 24,2
+    dq .decode, get_key_type, popup_decode_key
+    dq .keyed, bool_type, immediate
+.decode: db 'decodeObjectForKey:',0
+.keyed: db 'allowsKeyedCoding',0

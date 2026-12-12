@@ -8,7 +8,7 @@ python3 "$here/connected-nib.py" "$nib" header > "$out/expected.h"
 clang-19 -std=c11 -Os -Wall -Wextra -Werror -DSPACE_NIB_STARTUP_PLAN -I"$root/services" \
     -fPIC -shared "$root/services/darwin-nib-reader.c" -o "$out/reader.so"
 python3 "$here/../darwin-nib-plan/check-reader.py" "$out/reader.so" "$nib" "$out"
-for client in capture stock lock-client disclosure-client window-client responder-client bad-search-client nil-target-client menu-text-client popup-client popup-binding-client outlet-client progress-client defaults-client binding-client tree-client bad-tree-client; do
+for client in capture stock lock-client disclosure-client window-client responder-client bad-search-client nil-target-client menu-text-client popup-client volume-client popup-delegate-client popup-binding-client outlet-client progress-client defaults-client binding-client tree-client bad-tree-client; do
     flags=(); frameworks=()
     case $client in
         stock) flags=(-DPROVIDER_LINKS);;
@@ -21,6 +21,8 @@ for client in capture stock lock-client disclosure-client window-client responde
         nil-target-client) flags=(-DNIL_TARGET);;
         menu-text-client) flags=(-DMENU_TEXT);;
         popup-client) flags=(-DPOPUPS);;
+        volume-client) flags=(-DPOPUPS -DVOLUME_POPUP);;
+        popup-delegate-client) flags=(-DPOPUPS -DVOLUME_POPUP -DPOPUP_DELEGATE);;
         outlet-client) flags=(-DPOPUPS -DMENU_OUTLET);;
         progress-client) flags=(-DPROGRESS);;
         defaults-client|binding-client|disclosure-client|popup-binding-client)
@@ -41,7 +43,7 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
             wrong-search-delegate duplicate-search-delegate bad-abi-search-delegate \
             wrong-search-menu-template submenu-search-menu-template duplicate-search-menu-template \
             connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup scroll tree bound-tree \
-            tree-binding bad-abi-tree-binding \
+            volume-popup popup-delegate tree-binding bad-abi-tree-binding \
             popup-binding popup-binding-view popup-binding-label duplicate-popup-binding \
             bad-progress bad-help duplicate-help duplicate-button-help cell-button-help progress defaults bad-defaults duplicate-defaults \
             nil-target null-destination integer-destination visible disclosure bad-disclosure cell-disclosure setter-disclosure \
@@ -57,6 +59,8 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
         *popup-binding*) client=popup-binding-client; python3 "$here/connected-nib.py" "$nib" "$mode" "$out/StandardPopups.nib" > "$startup";;
         popup-outlet) client=outlet-client; cp "$out/PopupOutlet.nib" "$startup";;
         swapped-popup) client=popup-client; cp "$out/Popups.nib" "$startup";;
+        volume-popup) client=volume-client; cp "$out/Popups.nib" "$startup";;
+        popup-delegate) client=popup-delegate-client; cp "$out/PopupDelegate.nib" "$startup";;
         scroll) client=capture; cp "$out/Scroll.nib" "$startup";;
         tree) client=capture; cp "$out/Tree.nib" "$startup";;
         bound-tree) client=capture; cp "$out/BoundTree.nib" "$startup";;

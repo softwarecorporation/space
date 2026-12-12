@@ -45,7 +45,45 @@ static BOOL actionPresent(NSMenuItem *item) {
 - (void)checkForUpdates:(id)sender { received=sender; }
 @end
 
-#if defined(POPUPS) && !defined(MENU_OUTLET) && !defined(DEFAULTS)
+#ifdef VOLUME_POPUP
+@protocol VolumesPopUpButtonDelegate
+- (void)volumeSelectionChanged:(NSString *)path;
+@end
+@interface VolumesPopUpButton : NSPopUpButton
+@property(nonatomic,weak) id<VolumesPopUpButtonDelegate> delegate;
+@end
+static VolumesPopUpButton *decodedPopup;
+static NSMenu *decodedMenu;
+static NSCell *decodedCell;
+static BOOL popupAwake;
+@implementation VolumesPopUpButton
+- (instancetype)initWithCoder:(NSCoder *)coder {
+    self=[super initWithCoder:coder];
+    if (!coder.allowsKeyedCoding || [coder decodeObjectForKey:@"NSCell"]!=self.cell ||
+        decodedPopup || object_getClass(self)!=VolumesPopUpButton.class || _delegate ||
+        object_getClass(self.cell)!=NSPopUpButtonCell.class || self.cell.controlView!=self ||
+        !self.menu || self.menu.numberOfItems || self.selectedItem || self.indexOfSelectedItem!=-1) exit(122);
+    decodedPopup=self;
+    decodedCell=self.cell;
+    decodedMenu=self.menu;
+    return self;
+}
+- (void)setDelegate:(id<VolumesPopUpButtonDelegate>)delegate {
+    if (self!=decodedPopup || _delegate || !delegate || popupAwake) exit(123);
+    _delegate=delegate;
+}
+- (void)awakeFromNib {
+    if (popupAwake || self!=decodedPopup || self.cell!=decodedCell || self.menu!=decodedMenu ||
+        self.cell.controlView!=self) exit(124);
+#ifdef POPUP_DELEGATE
+    if (!_delegate || (id)_delegate!=NSApp.delegate) exit(125);
+#else
+    if (_delegate || ![self.toolTip isEqualToString:@"Select volume"]) exit(125);
+#endif
+    popupAwake=YES;
+}
+@end
+#elif defined(POPUPS) && !defined(MENU_OUTLET) && !defined(DEFAULTS)
 /* Model an SDK with opaque popup storage. The 10.12 headers otherwise bake
  * in all 184 bytes, so no slide would be needed. Link the real AppKit class. */
 __attribute__((objc_runtime_name("NSPopUpButton")))
@@ -86,7 +124,11 @@ static void checkPopupOffsets(void) {
 }
 #endif
 
-@interface SpectacleAppDelegate : NSObject <NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate>
+@interface SpectacleAppDelegate : NSObject <NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate
+#ifdef VOLUME_POPUP
+    ,VolumesPopUpButtonDelegate
+#endif
+>
 @property(strong,nonatomic) NSWindow *accessiblityAccessDialogWindow;
 @property(strong,nonatomic) NSMenu *statusItemMenu;
 #ifdef TREE_BINDING
@@ -103,6 +145,9 @@ OUTLETS(PROPERTY)
 @end
 static unsigned stage;
 @implementation SpectacleAppDelegate
+#ifdef VOLUME_POPUP
+- (void)volumeSelectionChanged:(NSString *)path { (void)path; exit(127); }
+#endif
 #ifdef TREE_BINDING
 static NSArray *rows, *orders;
 static unsigned comparisons;
@@ -232,12 +277,18 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #ifdef POPUPS
     if (children.count!=7) exit(26);
     NSPopUpButton *empty=[children objectAtIndex:5], *popup=[children objectAtIndex:6];
-    if (!standardPopup(empty) || !standardPopup(popup) || !empty.menu || empty.menu.numberOfItems ||
+#ifdef VOLUME_POPUP
+    if (empty!=decodedPopup || empty.menu!=decodedMenu || empty.cell!=decodedCell) exit(126);
+#else
+    if (!standardPopup(empty)) exit(27);
+#endif
+    if (!standardPopup(popup) || !empty.menu || empty.menu.numberOfItems ||
         empty.numberOfItems || empty.selectedItem || empty.indexOfSelectedItem!=-1) exit(27);
 #ifdef MENU_OUTLET
     if (popup.menu!=sub || popup.numberOfItems!=2 || popup.selectedItem!=[sub itemAtIndex:0]) exit(34);
     puts("connected: awake verified shared submenu and replacement selection");
 #else
+#ifndef VOLUME_POPUP
 #ifndef DEFAULTS
     checkPopupOffsets();
 #endif
@@ -250,10 +301,16 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     if (empty.toolTip || ![popup.toolTip isEqualToString:@"Permissions"]) exit(104);
     popup.toolTip=nil;
     if (empty.toolTip || popup.toolTip) exit(105);
-    if (popup.numberOfItems!=5 || popup.menu.numberOfItems!=5 || !selected(popup,3,@"Write") ||
-        ![popup.menu itemAtIndex:1].isSeparatorItem) exit(27);
+#endif
+    if (popup.numberOfItems!=5 || popup.menu.numberOfItems!=5 || ![popup.menu itemAtIndex:1].isSeparatorItem) exit(27);
     popup.target=self; popup.action=@selector(popupChanged:);
+#if defined(VOLUME_POPUP) && !defined(POPUP_DELEGATE)
+    if (!selected(popup,0,@"Any")) exit(27);
+    puts("connected: awake verified empty popup and Any selection");
+#else
+    if (!selected(popup,3,@"Write")) exit(27);
     puts("connected: awake verified empty popup and Write selection");
+#endif
 #endif
 #elif defined(PROGRESS)
     if (menu.autoenablesItems || !sub.autoenablesItems) exit(44);
@@ -446,14 +503,21 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     if (!treeOrder(tree,rows[1],rows[0]) || !comparisons) exit(117);
     puts("connected: awake verified nested tree identity, replaced content and sorted by name length");
 #else
-#ifdef WINDOW_DELEGATE
+#if defined(WINDOW_DELEGATE) || defined(POPUP_DELEGATE)
     puts("connected: awake verified 25 outlets and 27 actions");
 #else
     puts("connected: awake verified 24 outlets and 27 actions");
 #endif
 #endif
 }
-- (void)applicationWillFinishLaunching:(NSNotification *)n { if (n.object!=NSApp || stage!=1) exit(15); stage=2; }
+- (void)applicationWillFinishLaunching:(NSNotification *)n {
+    if (n.object!=NSApp || stage!=1) exit(15);
+#ifdef VOLUME_POPUP
+    if (!popupAwake) exit(124);
+    puts("connected: VolumesPopUpButton decoded and awoke with original cell and menu");
+#endif
+    stage=2;
+}
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
     if (n.object!=NSApp || stage!=2) exit(16);
 #ifdef TREE_BINDING

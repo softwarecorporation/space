@@ -183,8 +183,15 @@ subclasses, libobjc now grows the layout superclass-first and moves writable
 `__objc_ivar` offsets before allocation or reflection. It accepts ordered,
 nonoverlapping fields aligned up to eight bytes. The SDK guest checks two
 generations of synthesized accessors against live popup selection and cell
-ownership. The class swapper still fails before initialization: the guest
-needs `initWithCoder:` to run its own volume discovery and menu setup.
+ownership.
+
+For a popup class swapper, AppKit checks the main-image subclass and
+initializer ABI, unmaps the archive and calls the guest's `initWithCoder:`.
+The private keyed decoder exposes `NSCell` during that call. The superclass
+attaches the cell, menu and selection to the original receiver. The SDK
+guest verifies their identities through `awakeFromNib` and receives its
+weak, protocol-typed delegate through the setter. This does not exercise
+Sloth's volume discovery or workspace notifications.
 
 The [startup profile](../fixtures/darwin-nib-plan/) fits 208 objects and
 192 links. Sloth has 203 children plus the owner and 163 connectors,
@@ -226,9 +233,9 @@ reads the controller. Replacing either array updates the arrangement on the
 next read. This is a one-way binding, without KVO or writeback. A Boolean
 getter in place of an array getter fails before the guest's `init`.
 
-In QEMU the unmodified Sloth executable now passes the tree class check.
-`preflight_main` stops at object index 161 (custom popup 135), before any
-guest initializer or binding runs. The outline still requires live views.
+In QEMU the unmodified Sloth executable now passes the tree and custom
+popup class checks. `preflight_main` stops at object index 177 (scroll
+view 182), before any guest initializer or binding runs.
 
 Sloth's 15 menu control connectors without `NSDestination` request responder
 dispatch. The reader preserves a nil target for these menu actions. Explicit

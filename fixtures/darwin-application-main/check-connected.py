@@ -23,11 +23,13 @@ text=data.decode(errors='replace'); actual=text[text.find('space> darwinrun'):].
 print('\n'.join(actual))
 result=['darwin: process exit 127']
 binding=mode in ('binding','binding-options')
-if mode in ('connected','remapped','provider-links','nil-target','lock','disclosure','window-delegate','initial-first-responder','menu-text','popups','popup-binding','popup-outlet','progress','defaults','tree-binding') or binding or present:
+volume=mode in ('volume-popup','popup-delegate')
+if mode in ('connected','remapped','provider-links','nil-target','lock','disclosure','window-delegate','initial-first-responder','menu-text','popups','popup-binding','popup-outlet','progress','defaults','tree-binding') or binding or present or volume:
     result=['connected: init','connected: window setter']
     if mode in ('defaults','disclosure','popup-binding') or binding: result+=['connected: defaults setter']
     if mode=='popup-outlet': result+=['connected: awake verified shared submenu and replacement selection']
-    if mode in ('popups','popup-binding'): result+=['connected: awake verified empty popup and Write selection']
+    if mode=='volume-popup': result+=['connected: awake verified empty popup and Any selection']
+    if mode in ('popups','popup-binding','popup-delegate'): result+=['connected: awake verified empty popup and Write selection']
     if mode=='window-delegate':
         result+=['connected: init','connected: window delegate cleared on release and restored independently',
                  'connected: awake verified 25 outlets and 27 actions']
@@ -48,10 +50,12 @@ if mode in ('connected','remapped','provider-links','nil-target','lock','disclos
             result+=['connected: awake verified shared defaults, 25 outlets and 28 actions',
                      'connected: menu activated disclosure through performClick:']
         else: result+=['connected: awake verified shared defaults, 25 outlets and 27 actions']
+    elif mode=='popup-delegate': result+=['connected: awake verified 25 outlets and 27 actions']
     else: result+=['connected: awake verified 24 outlets and 27 actions']
+    if volume: result+=['connected: VolumesPopUpButton decoded and awoke with original cell and menu']
     if mode=='nil-target': result+=['connected: nil-target preferences ignored without delegate and delivered after restore']
     if mode=='menu-text': result+=['connected: verified UTF-8 menu titles and Backspace key equivalent']
-    if mode=='popups': result+=['connected: popup sent Read and ignored separator']
+    if mode=='popups' or volume: result+=['connected: popup sent Read and ignored separator']
     if mode=='popup-binding': result+=['connected: popup wrote Read before dispatch, separator preserved Read']
     if present: result+=['connected: dispatching unbacked presentation','darwin: process exit 127']
     else:

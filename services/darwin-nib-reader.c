@@ -1607,7 +1607,7 @@ int darwin_nib_project_window(const unsigned char *bytes,const struct darwin_nib
         case nib_button_view: c->kind=nib_button; break;
         case nib_image: c->kind=nib_image_view; break;
         case nib_search: c->kind=nib_search_field; break;
-        case nib_popup: c->kind=nib_popup_button; break;
+        case nib_popup: case nib_popup_subclass: c->kind=nib_popup_button; break;
         default: return 0;
         }
         for (unsigned j=0;j<p->object_count;++j) {

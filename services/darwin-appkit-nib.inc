@@ -88,7 +88,7 @@ static void preflight_main(const unsigned char *bytes,unsigned size,struct main_
     for (unsigned i=0;i<p->object_count;++i) {
         const struct nib_plan_object *o=&p->objects[i]; Class cls=NULL;
         switch (o->kind) {
-        case nib_custom: {
+        case nib_popup_subclass: case nib_custom: {
             char name[256];
             if (!archive_name(bytes,size,o->class_name,name,255)) appkit_unsupported();
             cls=objc_lookUpClass(name);
@@ -97,6 +97,11 @@ static void preflight_main(const unsigned char *bytes,unsigned size,struct main_
              * selected main executable or its inspected guest dylib. */
             uintptr_t dylib=*(const uint32_t *)0x4fffffec;
             if (!cls || (addr<UINT64_C(0x100000000) && (!dylib || addr-dylib>=524288) && cls!=app_class && cls!=fm_class)) appkit_unsupported();
+            if (o->kind==nib_popup_subclass) {
+                const char *abi=class_types(cls,"initWithCoder:");
+                if (addr<UINT64_C(0x100000000) || !inherits(cls,popup_class,OBJC_FN(class_getSuperclass,Class,Class)) ||
+                    !abi || !same_type(abi,"@24@0:8@16")) appkit_unsupported();
+            }
             if ((o->uid==p->owner && cls!=app_class) || (o->uid==p->delegate && (cls==app_class || cls==fm_class))) appkit_unsupported();
             break;
         }
@@ -176,6 +181,56 @@ static const void *menu_text(const unsigned char *bytes,struct nib_plan_text t)
     return archive_cf_string(bytes,t);
 }
 
+extern __attribute__((visibility("hidden"))) const char popup_coder_class[];
+struct popup_coder {
+    Class isa;
+    struct popup *receiver;
+    struct button_cell *cell;
+    struct menu *menu;
+    struct menu_item *selection;
+};
+const void *popup_decode_key(struct popup_coder *coder,SEL cmd,const void *key)
+{
+    (void)cmd;
+    const char *name=appkit_send(key,"UTF8String");
+    if (!coder->cell || !name || !same_type(name,"NSCell")) appkit_unsupported();
+    return coder->cell;
+}
+void *popup_decode(struct popup *popup,SEL cmd,struct popup_coder *coder)
+{
+    (void)cmd;
+    require_instance_class(coder,popup_coder_class);
+    if (coder->receiver!=popup || !coder->cell || !coder->menu) appkit_unsupported();
+    coder->receiver=NULL;
+    button_set_cell(&popup->button,NULL,coder->cell);
+    popup_set_menu(popup,NULL,coder->menu);
+    popup_select(popup,NULL,coder->selection);
+    return popup;
+}
+static void decode_popup(struct main_nib *g,unsigned index,unsigned menu)
+{
+    const struct darwin_nib_plan *p=&g->plan;
+    Class cls=g->classes[index];
+    struct popup_coder *coder=new_instance(popup_coder_class);
+    coder->cell=new_instance(popup_cell_class);
+    coder->menu=g->objects[menu];
+    for (unsigned j=0;j<p->object_count;++j) {
+        const struct nib_plan_object *item=&p->objects[j];
+        if (item->parent==p->objects[menu].uid && (item->flags&nib_plan_checked)) coder->selection=g->objects[j];
+    }
+    struct popup *popup=appkit_send(cls,"alloc");
+    require_instance_class(popup,cls);
+    popup->button.control.frame=projected_rect(p->objects[index].frame);
+    coder->receiver=popup;
+    if (appkit_send(popup,"initWithCoder:",coder)!=popup || coder->receiver || popup->button.cell!=coder->cell)
+        appkit_unsupported();
+    require_instance_class(popup,cls);
+    g->objects[index]=popup;
+    appkit_send(coder->cell,"release");
+    coder->cell=NULL; coder->menu=NULL; coder->selection=NULL;
+    appkit_send(coder,"release");
+}
+
 static __attribute__((noinline)) void build_window(const void *app,const unsigned char *bytes,
                                                     struct main_nib *g,unsigned i)
 {
@@ -186,7 +241,13 @@ static __attribute__((noinline)) void build_window(const void *app,const unsigne
         if (l->kind!=nib_outlet || l->source!=p->delegate || l->destination!=uid) continue;
         struct nib_window model;
         if (!darwin_nib_project_window(bytes,p,uid,&model)) appkit_unsupported();
-        struct projected_window *w=materialize_window(app,&model);
+        struct projected_control *decoded[nib_window_children];
+        for (unsigned k=0;k<model.count;++k) {
+            unsigned slot=nib_index(g,model.controls[k].uid);
+            decoded[k]=g->objects[slot];
+            if (p->objects[slot].kind==nib_popup_subclass && !decoded[k]) appkit_unsupported();
+        }
+        struct projected_window *w=materialize_window(app,&model,decoded);
         g->objects[i]=w; g->objects[nib_index(g,model.content)]=w->content;
         for (unsigned k=0;k<model.count;++k) {
             void *c=appkit_send(w->content->subviews,"objectAtIndex:",(size_t)k);
@@ -256,8 +317,28 @@ static __attribute__((noinline)) void stage_main(const void *app,struct main_nib
         } else if (o->kind==nib_defaults) {
             extern __attribute__((visibility("hidden"))) void *shared_controller(void);
             g->objects[i]=shared_controller();
-        } else if (o->kind==nib_window_template) build_window(app,bytes,g,i);
+        }
     }
+    /* Assemble menus before subclass initializers inspect or alter them. */
+    for (unsigned n=0;n<p->object_count;++n) for (unsigned i=0;i<p->object_count;++i) {
+        const struct nib_plan_object *o=&p->objects[i];
+        if (o->kind==nib_item && o->ordinal==n) menu_add(nib_instance(g,o->parent),NULL,g->objects[i]);
+    }
+    for (unsigned i=0;i<p->object_count;++i) {
+        const struct nib_plan_object *o=&p->objects[i];
+        if (o->kind!=nib_menu) continue;
+        const struct nib_plan_object *owner=&p->objects[nib_index(g,o->parent)];
+        if (owner->kind!=nib_popup_cell) continue;
+        unsigned view=nib_index(g,owner->parent);
+        if (p->objects[view].kind!=nib_popup_subclass) continue;
+        launch_unmap(archive);
+        decode_popup(g,view,i);
+        archive=map_main_archive();
+        if (!archive.p || archive.n!=size) appkit_unsupported();
+        preflight_main(archive.p,archive.n,g);
+    }
+    for (unsigned i=0;i<p->object_count;++i)
+        if (p->objects[i].kind==nib_window_template) build_window(app,archive.p,g,i);
     launch_unmap(archive);
 }
 
@@ -294,16 +375,11 @@ static const void *connect_main_nib(const void *app)
         /* An outlet setter can replace a cell before awakeFromNib. */
         if (p->objects[i].kind==nib_button_cell || p->objects[i].kind==nib_popup_cell) appkit_send(g.objects[i],"retain");
     }
-    /* Ordinal, never object enumeration order, determines menu ordering. */
-    for (unsigned n=0;n<p->object_count;++n) for (unsigned i=0;i<p->object_count;++i) {
-        const struct nib_plan_object *o=&p->objects[i];
-        if (o->kind==nib_item && o->ordinal==n) menu_add(nib_instance(&g,o->parent),NULL,g.objects[i]);
-    }
     for (unsigned i=0;i<p->object_count;++i) {
         const struct nib_plan_object *o=&p->objects[i];
         if (o->kind!=nib_menu) continue;
         const struct nib_plan_object *owner=&p->objects[nib_index(&g,o->parent)];
-        if (owner->kind!=nib_popup_cell) continue;
+        if (owner->kind!=nib_popup_cell || p->objects[nib_index(&g,owner->parent)].kind==nib_popup_subclass) continue;
         struct popup *popup=nib_instance(&g,owner->parent);
         popup_set_menu(popup,NULL,g.objects[i]);
         for (unsigned j=0;j<p->object_count;++j) {

@@ -1355,7 +1355,8 @@ static __attribute__((noinline)) int read_projected_window(const char *outlet, s
 
 /* This private entry projects one delegate outlet, without installing a
  * delegate, key window, pretending to connect that outlet, or launching. */
-static struct projected_window *materialize_window(const void *app, const struct nib_window *source)
+static struct projected_window *materialize_window(const void *app, const struct nib_window *source,
+                                                    struct projected_control **decoded)
 {
     struct projected_window *win = new_instance(win_class);
     struct projected_content *view = new_instance(content_class);
@@ -1376,7 +1377,7 @@ static struct projected_window *materialize_window(const void *app, const struct
         case nib_popup_button: cls=popup_class; break;
         default: appkit_unsupported();
         }
-        struct projected_control *c = new_instance(cls);
+        struct projected_control *c = decoded && decoded[i] ? decoded[i] : new_instance(cls);
         c->frame = projected_rect(src->frame); c->uid = src->uid; c->parent = view;
         if (cls==box_class) c->box_type=2;
         else if (cls==progress_class) c->progress_style=1;
@@ -1402,7 +1403,7 @@ struct projected_window *app_new_projected_window(const void *app, const char *c
         (*(const uint32_t *)0x50003ffc & 0xa2) != 0xa2 || libsystem_context() != 0) appkit_unsupported();
     struct nib_window model;
     const char *key=appkit_send(outlet,"UTF8String");
-    return key && read_projected_window(key,&model) ? materialize_window(app,&model) : NULL;
+    return key && read_projected_window(key,&model) ? materialize_window(app,&model,NULL) : NULL;
 }
 
 struct view_point { double x,y; };

@@ -125,8 +125,15 @@ setting Any changes the selection without dispatch, and selecting Read
 updates `stringForKey:` before the delegate runs. The separator leaves Read
 unchanged. A view source, mismatched label or duplicate binding must fail
 before `init`. `swapped-popup` requires the missing `VolumesPopUpButton`
-subclass and must also fail before `init`. These are
-guest method calls, not pointer tracking or a launch of Sloth.
+subclass and must also fail before `init`.
+
+`volume-popup` supplies the guest subclass for the same archive. Its
+initializer decodes `NSCell`, checks the cell owner and empty menu, and
+checks them again at `awakeFromNib` alongside the Select volume tooltip.
+`popup-delegate` connects a weak protocol-typed delegate before awakening.
+The adjacent standard popup starts on Any and Write respectively. Both
+guests select Read and quit. These are guest method calls, not pointer
+tracking or a launch of Sloth.
 
 The test defines its own delegate and updater. The capture client replaces
 `-[NSMenu submenuAction:]` and `-[NSApplication orderFrontStandardAboutPanel:]`
