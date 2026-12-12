@@ -1809,6 +1809,13 @@ grep -E '^NSGradient:|^(draw|bad-index)$|^darwin: process exit' "$SERIAL_LOG" | 
   'NSGradient: stop ownership and premultiplied samples PASS' 'darwin: process exit 0')
 echo 'PASS: gradient stops survive a pool drain; drawing without a context refuses'
 
+run_linked host "$SPACE_DIR/fixtures/darwin-host/host.macho" 'darwinrun host\ndarwinrun host\n' \
+  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
+grep -E '^(NSHost:|NSHost numeric addresses:|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'NSHost numeric addresses: PASS' 'darwin: process exit 0' \
+  'NSHost numeric addresses: PASS' 'darwin: process exit 0')
+echo 'PASS: Foundation NSHost preserves numeric addresses without reverse lookup'
+
 run_linked styles "$SPACE_DIR/fixtures/darwin-text-style/client.macho" \
   'darwinrun styles paragraph\ndarwinrun styles shadow\ndarwinrun styles ownership\ndarwinrun styles recorder\ndarwinrun styles set\ndarwinrun styles recorder\ndarwinrun styles attributed\ndarwinrun styles bad-index\ndarwinrun styles attributed\n' \
   "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"

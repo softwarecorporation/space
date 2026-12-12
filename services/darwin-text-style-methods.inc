@@ -16,6 +16,7 @@ style_export running_app
 style_export box
 style_export vc
 style_export attributed
+style_export host
 style_exports_end:
 
 %macro style_names 2

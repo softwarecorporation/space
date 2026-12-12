@@ -760,6 +760,23 @@ font_glyph_count equ ($-font_metrics)/2-1
 %include "darwin-tracking-methods.inc"
 
 section .rodata
+style_names host, 'NSHost'
+appkit_class host, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 32, host_methods, host_factories
+section .rodata
+extern host_create, host_address, host_name_unresolved, host_dealloc
+align 8, db 0
+host_factories: dd 24,1
+    dq .address, get_key_type, host_create
+.address: db 'hostWithAddress:',0
+align 8, db 0
+host_methods: dd 24,4
+    dq init_sel, object_types, appkit_unsupported
+    dq .address, object_types, host_address
+    dq .name, object_types, host_name_unresolved
+    dq dealloc_menu_sel, void_type, host_dealloc
+.address: db 'address',0
+.name: db 'name',0
+
 style_names vc, 'NSViewController'
 appkit_class vc, responder_class, responder_meta, 104, vc_methods, 0, 16
 section .rodata

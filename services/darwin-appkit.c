@@ -807,6 +807,91 @@ static void appkit_super_dealloc(const void *self, const void *cls)
     send_super(super, "dealloc");
 }
 
+/* Foundation umbrella class in the ACX1 directory. Preserve the SDK's two
+ * array slots; the reserved slot owns the sole numeric address. */
+extern __attribute__((visibility("hidden"))) const char host_class[];
+struct numeric_host { const void *isa, *names, *addresses, *address; };
+_Static_assert(sizeof(struct numeric_host) == 32, "10.12 NSHost layout");
+
+static int ipv4_literal(const char *p, const char *end)
+{
+    for (int part = 0; part < 4; ++part) {
+        if (part && (p == end || *p++ != '.')) return 0;
+        const char *start = p;
+        unsigned value = 0;
+        while (p < end && *p >= '0' && *p <= '9') {
+            value = value * 10 + (*p++ - '0');
+            if (value > 255 || (p - start > 1 && *start == '0')) return 0;
+        }
+        if (start == p) return 0;
+    }
+    return p == end;
+}
+
+/* A single :: elides at least one word. A dotted tail occupies two words.
+ * No scope identifiers, brackets, ports, names or implicit C-string end. */
+static int numeric_address(const char *p, const char *end)
+{
+    unsigned words = 0, compressed = 0;
+    if (*p == ':') {
+        if (++p == end || *p++ != ':') return 0;
+        compressed = 1;
+    }
+    while (p < end) {
+        const char *start = p;
+        while (p < end && *p != ':' && *p != '.') {
+            unsigned c = (unsigned char)*p++;
+            if (p - start > 4 || (c - '0' > 9 && (c | 32) - 'a' > 5)) return 0;
+        }
+        if (p == start) return 0;
+        if (p < end && *p == '.') {
+            if (!ipv4_literal(start, end)) return 0;
+            if (!words && !compressed) return 1;
+            words += 2;
+            break;
+        }
+        ++words;
+        if (p == end) break;
+        if (++p == end) return 0;
+        if (*p == ':') {
+            if (compressed) return 0;
+            compressed = 1;
+            ++p;
+        }
+    }
+    return compressed ? words < 8 : words == 8;
+}
+
+void *host_create(const void *cls, const char *cmd, const void *input)
+{
+    (void)cmd;
+    if (cls != host_class) appkit_unsupported();
+    if (!input) return NULL;
+    const void *address = appkit_send(input, "copy");
+    size_t n = (size_t)appkit_send(address, "lengthOfBytesUsingEncoding:", 4UL);
+    if (n && n <= 45) {
+        const char *bytes = appkit_send(address, "UTF8String");
+        if (bytes && numeric_address(bytes, bytes + n)) {
+            struct numeric_host *host = appkit_send(cls, "alloc");
+            if (host) {
+                host->address = address;
+                return appkit_send(host, "autorelease");
+            }
+        }
+    }
+    appkit_send(address, "release");
+    return NULL;
+}
+
+const void *host_address(const struct numeric_host *host) { return host->address; }
+const void *host_name_unresolved(void) { return NULL; } /* No reverse resolver. */
+
+void host_dealloc(struct numeric_host *host)
+{
+    appkit_send(host->address, "release");
+    appkit_super_dealloc(host, host_class);
+}
+
 extern __attribute__((visibility("hidden"))) const char wc_class[];
 void wc_dealloc(struct window_controller *self, const char *cmd)
 {

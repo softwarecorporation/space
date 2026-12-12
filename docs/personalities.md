@@ -62,10 +62,15 @@ type names and all six `NSImageName` constants imported by Sloth. The
 dictionary keys. These names provide neither clipboard access nor system image
 artwork. CoreFoundation supplies `_NSURLVolumeNameKey`. AppKit also supplies
 the workspace mount, rename and unmount notification names. With AppKit
-selected, Sloth resolves Foundation's `NSAttributedString` class reference
-at `0x100029510`. The next unresolved class is `NSHost` at `0x1000294a8`,
-before application entry. Sloth sends `hostWithAddress:` then `name` in
-the code starting at `0x100003565` and `0x1000035fa`.
+selected, Sloth resolves Foundation's `NSAttributedString` and `NSHost`
+class references at `0x100029510` and `0x1000294a8`. Binding now stops
+at `NSMutableString` (`0x100029520`), before application entry.
+
+Sloth's code at `0x100003565` and `0x1000035fa` sends `hostWithAddress:`
+then `name`. The [SDK client](../fixtures/darwin-host/client.m) exercises
+these calls independently. `NSHost` copies a numeric IPv4 or IPv6 address
+and preserves its spelling across pool drain. `name` returns nil because
+Space has no reverse resolver here. The provider makes no network requests.
 
 The [Foundation keys client](../fixtures/darwin-foundation-keys/) checks the
 quoted strings for Sloth's `thom`, `lock` and `ulck` icon codes. This conversion
