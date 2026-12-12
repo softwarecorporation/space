@@ -156,7 +156,8 @@ def run(image, out, mode, car=None, scale=1):
                 hmp('sendkey tab')
                 wait(lambda: borders(shot('preferences-focus'))==(focus,edge),'Preferences focus')
                 hmp('sendkey ret')
-                status(127)
+                response=status(127)
+                assert b'There was a problem obtaining the path for the specified preference pane: Security.prefPane\n' in response,response
                 assert pixel(shot('preferences-closed'),0,0)==bytes.fromhex('0b0909')
                 # A fresh loan must not inherit Quit focus from the pointer or keyboard.
                 for key in ('spc','ret'):

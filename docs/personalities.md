@@ -1789,7 +1789,8 @@ labels and button titles against independent Geist Regular masks and checked
 the artwork against the app's catalog. The modal renderer supports printable
 ASCII at 14 px. Dragging off Quit and releasing left the dialog open;
 clicking Quit exited with status 0 and cleared its surface. Confirming Open
-System Preferences with Return exited 127 and cleared the surface. Two more
+System Preferences with Return reached Spectacle's own missing `Security.prefPane`
+diagnostic, then exited 127 and cleared the surface. Two more
 launches started with neutral focus and accepted keyboard Quit. The kernel fits
 the stock Inauguration boot layout (writable data at `0x200000`), without a
 relocated compiler or ARM Mach services. This verifies the dialog, not

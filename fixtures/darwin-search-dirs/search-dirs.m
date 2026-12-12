@@ -89,6 +89,9 @@ int main(int argc, char **argv) {
     NSArray *apps = NSSearchPathForDirectoriesInDomains(NSApplicationDirectory, NSLocalDomainMask, YES);
     NSArray *userApps = NSSearchPathForDirectoriesInDomains(NSApplicationDirectory, NSUserDomainMask, NO);
     NSArray *allApps = NSSearchPathForDirectoriesInDomains(NSAllApplicationsDirectory, NSAllDomainsMask, NO);
+    if ([caches retain] != caches || [apps retain] != apps) return 26;
+    [apps release];
+    [caches release];
     if (!caches || [caches count] != 0) return 1;
     if (!apps || [apps count] != (NSUInteger)bundled) return 2;
     if (!userApps || [userApps count] || !allApps || [allApps count] != (NSUInteger)bundled) return 7;

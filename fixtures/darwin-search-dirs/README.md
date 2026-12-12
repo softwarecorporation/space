@@ -3,6 +3,9 @@
 `search-dirs.macho` asks `NSSearchPathForDirectoriesInDomains` for user
 caches and local applications with `expandTilde:YES`. It calls `count`,
 `objectAtIndex:` and `UTF8String` through the SDK's Objective-C interfaces.
+It retains and releases both results before reading them. The two static
+arrays live in read-only provider memory, so neither needs a writable reference
+count. Dynamically allocated arrays still track ownership.
 
 `scripts/check-foreign-syscalls.sh` packages the same executable three ways:
 

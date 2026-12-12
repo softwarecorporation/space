@@ -1136,6 +1136,8 @@ void mutable_array_remove(struct owned_array *a, const void *sel, size_t index)
 struct owned_array *owned_array_retain(struct owned_array *a, const void *sel)
 {
     (void)sel;
+    /* The sealed search results have inline elements but no writable refcount. */
+    if ((const void *)a == empty_paths || (const void *)a == local_paths) return a;
     if (a->isa != mutable_array_class && a->isa != owned_array_class) foundation_unsupported();
     extra_retain(&a->extra_refs);
     return a;
@@ -1144,6 +1146,7 @@ struct owned_array *owned_array_retain(struct owned_array *a, const void *sel)
 void owned_array_release(struct owned_array *a, const void *sel)
 {
     (void)sel;
+    if ((const void *)a == empty_paths || (const void *)a == local_paths) return;
     if (a->isa != mutable_array_class && a->isa != owned_array_class) foundation_unsupported();
     if (!extra_drop_last(&a->extra_refs)) return;
     const void **slots = owned_slots(a);

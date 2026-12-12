@@ -542,8 +542,8 @@ temp_path: db '/tmp/',0
 align 8, db 0
 temp_string: dq string_class, temp_path
 applications_string: dq string_class, applications_path
-empty_paths: dq array_class, 0, 0
-local_paths: dq array_class, 1, applications_string
+empty_paths: dq owned_array_class, 0, 0
+local_paths: dq owned_array_class, 1, applications_string
 section .text
 array_count:
     mov rax,[rdi+8]
