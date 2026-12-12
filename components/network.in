@@ -299,135 +299,18 @@ fn build-udp-to-impl(payload: Int, plen-in: Int, rip: Int, rport: Int, lport: In
   return 14 + iplen
 }
 
-// Ethernet+IPv4+TCP SYN (no options/payload). rip packed as 0xAABBCCDD.
 fn build-tcp-syn-impl(rip: Int, rport: Int) -> Int {
-  let p = nic-tx-buf
-  for i in 0..6 { store8(p + i, load8(gw-mac + i)) }
-  net-store-mac-impl(p + 6)
-  store8(p + 12, 0x08); store8(p + 13, 0x00)
-  let ip = p + 14
-  let iplen = 44
-  store8(ip + 0, 0x45); store8(ip + 1, 0x00)
-  store8(ip + 2, (iplen >> 8) & 0xFF); store8(ip + 3, iplen & 0xFF)
-  store8(ip + 4, 0x00); store8(ip + 5, 0x00)
-  store8(ip + 6, 0x40); store8(ip + 7, 0x00)
-  store8(ip + 8, 0x40); store8(ip + 9, 0x06)
-  store8(ip + 12, 10); store8(ip + 13, 0)
-  store8(ip + 14, 2); store8(ip + 15, 15)
-  store8(ip + 16, (rip >> 24) & 0xFF)
-  store8(ip + 17, (rip >> 16) & 0xFF)
-  store8(ip + 18, (rip >> 8) & 0xFF)
-  store8(ip + 19, rip & 0xFF)
-  store8(ip + 10, 0x00); store8(ip + 11, 0x00)
-  let csum = ip-checksum-impl(ip, 20)
-  store8(ip + 10, (csum >> 8) & 0xFF); store8(ip + 11, csum & 0xFF)
-  let tcp = ip + 20
-  store8(tcp + 0, 0x30); store8(tcp + 1, 0x39)
-  store8(tcp + 2, (rport >> 8) & 0xFF); store8(tcp + 3, rport & 0xFF)
-  store8(tcp + 4, (tcp-isn >> 24) & 0xFF)
-  store8(tcp + 5, (tcp-isn >> 16) & 0xFF)
-  store8(tcp + 6, (tcp-isn >> 8) & 0xFF)
-  store8(tcp + 7, tcp-isn & 0xFF)
-  store8(tcp + 8, 0x00); store8(tcp + 9, 0x00)
-  store8(tcp + 10, 0x00); store8(tcp + 11, 0x00)
-  store8(tcp + 12, 0x60)
-  store8(tcp + 13, 0x02)
-  store8(tcp + 14, 0xFF); store8(tcp + 15, 0xFF)
-  store8(tcp + 16, 0x00); store8(tcp + 17, 0x00)
-  store8(tcp + 18, 0x00); store8(tcp + 19, 0x00)
-  store8(tcp + 20, 0x02); store8(tcp + 21, 0x04)
-  store8(tcp + 22, 0x05); store8(tcp + 23, 0xB4)
-  let tcsum = tcp-checksum-impl(ip, 24)
-  store8(tcp + 16, (tcsum >> 8) & 0xFF); store8(tcp + 17, tcsum & 0xFF)
-  return 58
+  return build-tcp-frame-impl(rip, rport, tcp-isn, 0, 0x02, 0, 0)
 }
 
-// Ethernet+IPv4+TCP ACK (no options/payload). seq/ack are host Ints.
 fn build-tcp-ack-impl(rip: Int, rport: Int, seq: Int, ack: Int) -> Int {
-  let p = nic-tx-buf
-  for i in 0..6 { store8(p + i, load8(gw-mac + i)) }
-  net-store-mac-impl(p + 6)
-  store8(p + 12, 0x08); store8(p + 13, 0x00)
-  let ip = p + 14
-  let iplen = 40
-  store8(ip + 0, 0x45); store8(ip + 1, 0x00)
-  store8(ip + 2, (iplen >> 8) & 0xFF); store8(ip + 3, iplen & 0xFF)
-  store8(ip + 4, 0x00); store8(ip + 5, 0x00)
-  store8(ip + 6, 0x40); store8(ip + 7, 0x00)
-  store8(ip + 8, 0x40); store8(ip + 9, 0x06)
-  store8(ip + 12, 10); store8(ip + 13, 0)
-  store8(ip + 14, 2); store8(ip + 15, 15)
-  store8(ip + 16, (rip >> 24) & 0xFF)
-  store8(ip + 17, (rip >> 16) & 0xFF)
-  store8(ip + 18, (rip >> 8) & 0xFF)
-  store8(ip + 19, rip & 0xFF)
-  store8(ip + 10, 0x00); store8(ip + 11, 0x00)
-  let csum = ip-checksum-impl(ip, 20)
-  store8(ip + 10, (csum >> 8) & 0xFF); store8(ip + 11, csum & 0xFF)
-  let tcp = ip + 20
-  store8(tcp + 0, 0x30); store8(tcp + 1, 0x39)
-  store8(tcp + 2, (rport >> 8) & 0xFF); store8(tcp + 3, rport & 0xFF)
-  store8(tcp + 4, (seq >> 24) & 0xFF)
-  store8(tcp + 5, (seq >> 16) & 0xFF)
-  store8(tcp + 6, (seq >> 8) & 0xFF)
-  store8(tcp + 7, seq & 0xFF)
-  store8(tcp + 8, (ack >> 24) & 0xFF)
-  store8(tcp + 9, (ack >> 16) & 0xFF)
-  store8(tcp + 10, (ack >> 8) & 0xFF)
-  store8(tcp + 11, ack & 0xFF)
-  store8(tcp + 12, 0x50)
-  store8(tcp + 13, 0x10)
-  store8(tcp + 14, (tcp-recv-wnd >> 8) & 0xFF); store8(tcp + 15, tcp-recv-wnd & 0xFF)
-  store8(tcp + 16, 0x00); store8(tcp + 17, 0x00)
-  store8(tcp + 18, 0x00); store8(tcp + 19, 0x00)
-  let tcsum = tcp-checksum-impl(ip, 20)
-  store8(tcp + 16, (tcsum >> 8) & 0xFF); store8(tcp + 17, tcsum & 0xFF)
-  return 54
+  return build-tcp-frame-impl(rip, rport, seq, ack, 0x10, 0, 0)
 }
 
 fn build-tcp-fin-impl(rip: Int, rport: Int, seq: Int, ack: Int) -> Int {
-  let p = nic-tx-buf
-  for i in 0..6 { store8(p + i, load8(gw-mac + i)) }
-  net-store-mac-impl(p + 6)
-  store8(p + 12, 0x08); store8(p + 13, 0x00)
-  let ip = p + 14
-  let iplen = 40
-  store8(ip + 0, 0x45); store8(ip + 1, 0x00)
-  store8(ip + 2, (iplen >> 8) & 0xFF); store8(ip + 3, iplen & 0xFF)
-  store8(ip + 4, 0x00); store8(ip + 5, 0x00)
-  store8(ip + 6, 0x40); store8(ip + 7, 0x00)
-  store8(ip + 8, 0x40); store8(ip + 9, 0x06)
-  store8(ip + 12, 10); store8(ip + 13, 0)
-  store8(ip + 14, 2); store8(ip + 15, 15)
-  store8(ip + 16, (rip >> 24) & 0xFF)
-  store8(ip + 17, (rip >> 16) & 0xFF)
-  store8(ip + 18, (rip >> 8) & 0xFF)
-  store8(ip + 19, rip & 0xFF)
-  store8(ip + 10, 0x00); store8(ip + 11, 0x00)
-  let csum = ip-checksum-impl(ip, 20)
-  store8(ip + 10, (csum >> 8) & 0xFF); store8(ip + 11, csum & 0xFF)
-  let tcp = ip + 20
-  store8(tcp + 0, 0x30); store8(tcp + 1, 0x39)
-  store8(tcp + 2, (rport >> 8) & 0xFF); store8(tcp + 3, rport & 0xFF)
-  store8(tcp + 4, (seq >> 24) & 0xFF)
-  store8(tcp + 5, (seq >> 16) & 0xFF)
-  store8(tcp + 6, (seq >> 8) & 0xFF)
-  store8(tcp + 7, seq & 0xFF)
-  store8(tcp + 8, (ack >> 24) & 0xFF)
-  store8(tcp + 9, (ack >> 16) & 0xFF)
-  store8(tcp + 10, (ack >> 8) & 0xFF)
-  store8(tcp + 11, ack & 0xFF)
-  store8(tcp + 12, 0x50)
-  store8(tcp + 13, 0x11)
-  store8(tcp + 14, (tcp-recv-wnd >> 8) & 0xFF); store8(tcp + 15, tcp-recv-wnd & 0xFF)
-  store8(tcp + 16, 0x00); store8(tcp + 17, 0x00)
-  store8(tcp + 18, 0x00); store8(tcp + 19, 0x00)
-  let tcsum = tcp-checksum-impl(ip, 20)
-  store8(tcp + 16, (tcsum >> 8) & 0xFF); store8(tcp + 17, tcsum & 0xFF)
-  return 54
+  return build-tcp-frame-impl(rip, rport, seq, ack, 0x11, 0, 0)
 }
 
-// Ethernet+IPv4+TCP PSH+ACK with payload. IP total = 20+20+plen.
 fn build-tcp-data-impl(rip: Int, rport: Int, seq: Int, ack: Int, payload: Int, plen: Int) -> Int {
   if plen < 0 {
     plen = 0
@@ -435,12 +318,23 @@ fn build-tcp-data-impl(rip: Int, rport: Int, seq: Int, ack: Int, payload: Int, p
   if plen > 1460 {
     plen = 1460
   }
+  return build-tcp-frame-impl(rip, rport, seq, ack, 0x18, payload, plen)
+}
+
+// Ethernet+IPv4+TCP. Only SYN carries the four-byte MSS option (1460).
+fn build-tcp-frame-impl(rip: Int, rport: Int, seq: Int, ack: Int, flags: Int, payload: Int, plen: Int) -> Int {
+  let header = 20
+  let wnd = tcp-recv-wnd
+  if flags == 0x02 {
+    header = 24
+    wnd = 0xFFFF
+  }
   let p = nic-tx-buf
   for i in 0..6 { store8(p + i, load8(gw-mac + i)) }
   net-store-mac-impl(p + 6)
   store8(p + 12, 0x08); store8(p + 13, 0x00)
   let ip = p + 14
-  let iplen = 40 + plen
+  let iplen = 20 + header + plen
   store8(ip + 0, 0x45); store8(ip + 1, 0x00)
   store8(ip + 2, (iplen >> 8) & 0xFF); store8(ip + 3, iplen & 0xFF)
   store8(ip + 4, 0x00); store8(ip + 5, 0x00)
@@ -466,15 +360,19 @@ fn build-tcp-data-impl(rip: Int, rport: Int, seq: Int, ack: Int, payload: Int, p
   store8(tcp + 9, (ack >> 16) & 0xFF)
   store8(tcp + 10, (ack >> 8) & 0xFF)
   store8(tcp + 11, ack & 0xFF)
-  store8(tcp + 12, 0x50)
-  store8(tcp + 13, 0x18)
-  store8(tcp + 14, (tcp-recv-wnd >> 8) & 0xFF); store8(tcp + 15, tcp-recv-wnd & 0xFF)
+  store8(tcp + 12, (header >> 2) << 4)
+  store8(tcp + 13, flags)
+  store8(tcp + 14, (wnd >> 8) & 0xFF); store8(tcp + 15, wnd & 0xFF)
   store8(tcp + 16, 0x00); store8(tcp + 17, 0x00)
   store8(tcp + 18, 0x00); store8(tcp + 19, 0x00)
-  for i in 0..plen {
-    store8(tcp + 20 + i, load8(payload + i))
+  if flags == 0x02 {
+    store8(tcp + 20, 0x02); store8(tcp + 21, 0x04)
+    store8(tcp + 22, 0x05); store8(tcp + 23, 0xB4)
   }
-  let tcsum = tcp-checksum-impl(ip, 20 + plen)
+  for i in 0..plen {
+    store8(tcp + header + i, load8(payload + i))
+  }
+  let tcsum = tcp-checksum-impl(ip, header + plen)
   store8(tcp + 16, (tcsum >> 8) & 0xFF); store8(tcp + 17, tcsum & 0xFF)
   return 14 + iplen
 }
