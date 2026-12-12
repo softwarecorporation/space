@@ -680,7 +680,15 @@ static int linked_svc(uint32_t pc) {
         return 1;
     } else if (pc==exports[process_wait].va) cpu.r[0]=wait_guest(cpu.r[0]);
     else if (pc==exports[process_signal].va) cpu.r[0]=signal_guest(cpu.r[0],cpu.r[1]);
-    else if (child_state==child_running) {
+    else if (pc==exports[path_stat].va) cpu.r[0]=resource_stat(cpu.r[0],cpu.r[1]);
+    else if (pc == output_base+OFF_putchar_write_svc && cpu.r[12] == 4 && cpu.r[0] == 1 && cpu.r[2] == 1) {
+        unsigned char byte = read8(NULL,cpu.r[1]);
+        ssize_t rc = write(STDOUT_FILENO,&byte,1);
+        cpu.r[0] = rc < 0 ? errno : rc;
+        saved = rc < 0 ? saved | ARM_CPSR_C : saved & ~ARM_CPSR_C;
+    } else if (pc==perror_va+OFF_perror_svc) {
+        arm_perror(cpu.r[0],cpu.r[1]);
+    } else if (child_state==child_running) {
         if (pc==exports[fd_write].va) cpu.r[0]=stream_call(fd_write,cpu.r);
         else if (pc==exports[fd_read].va && cpu.r[0]>=5) cpu.r[0]=stream_call(fd_read,cpu.r);
         else return 0;
@@ -688,11 +696,6 @@ static int linked_svc(uint32_t pc) {
         unsigned len=cpu.r[1];
         if (!len) { puts("ARM unsupported log format"); exit(1); }
         if (write(STDERR_FILENO,span(cpu.r[0],len,rd),len)!=len) exit(1);
-    } else if (pc == output_base+OFF_putchar_write_svc && cpu.r[12] == 4 && cpu.r[0] == 1 && cpu.r[2] == 1) {
-        unsigned char byte = read8(NULL,cpu.r[1]);
-        ssize_t rc = write(STDOUT_FILENO,&byte,1);
-        cpu.r[0] = rc < 0 ? errno : rc;
-        saved = rc < 0 ? saved | ARM_CPSR_C : saved & ~ARM_CPSR_C;
     } else if ((pc == VA_mach_task+4 && trap == 28) || (pc == VA_mach_host+4 && trap == 29) ||
         (pc == VA_mach_thread+4 && trap == 27) ||
         (pc == VA_mach_reply+4 && trap == 26)) cpu.r[0] = self_right(trap);
@@ -730,15 +733,13 @@ static int linked_svc(uint32_t pc) {
         cpu.r[0]=result;
     } else if (uikit_mapped && pc==VA_uikit_end_event) {
         borrowed.value=0;
-    } else if (contains(pc,4,stdio_base,(path_stat-stdio_open+1)*sizeof syscall_stub) && (pc-stdio_base)%8==0) {
+    } else if (contains(pc,4,stdio_base,(fd_fcntl-stdio_open+1)*sizeof syscall_stub) && (pc-stdio_base)%8==0) {
         cpu.r[0]=stream_call(stdio_open+(pc-stdio_base)/8,cpu.r);
     } else if (pc==malloc_va) {
         cpu.r[0]=heap_alloc(cpu.r[0]);
         if (!cpu.r[0]) write32(NULL,ARM_ERRNO,ENOMEM);
     } else if (pc==free_va) {
         if (!heap_release(cpu.r[0])) { puts("ARM invalid free"); exit(1); }
-    } else if (pc==perror_va+OFF_perror_svc) {
-        arm_perror(cpu.r[0],cpu.r[1]);
     } else if (pc==location_va) {
         /* AAPCS: CGPoint is returned indirectly; r1 is the borrowed event. */
         if (!borrowed.value || cpu.r[1]!=borrowed.value || !visible_generation || event_generation!=visible_generation ||

@@ -54,7 +54,6 @@ static uint32_t stream_open(uint32_t path_va,uint32_t mode_va) {
 }
 
 static uint32_t stream_call(unsigned op,const uint32_t r[4]) {
-    if (op==path_stat) return resource_stat(r[0],r[1]);
     if (op==stdio_open) return stream_open(r[0],r[1]);
     if (op==fd_pipe) {
         int pair[2];

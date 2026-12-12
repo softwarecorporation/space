@@ -2,10 +2,13 @@
 #include <stdio.h>
 #include <stddef.h>
 #include <errno.h>
+#include <unistd.h>
+#include <sys/wait.h>
 _Static_assert(offsetof(FILE,_flags)==12 && offsetof(FILE,_file)==14,"Darwin ARM FILE prefix");
 struct imports { void (*exit)(int); __typeof__(&fopen) open; __typeof__(&fread) read;
     __typeof__(&fclose) close; int *err; __typeof__(&putchar) put; __typeof__(&perror) report;
-    int (*stat)(const char *,void *); };
+    int (*stat)(const char *,void *); __typeof__(&fork) fork;
+    __typeof__(&wait) wait; __typeof__(&printf) print; };
 static const struct imports *const api=(void *)0x2000;
 
 int check(int argc,char **argv) {
@@ -30,6 +33,23 @@ int check(int argc,char **argv) {
     *api->err=71;
     unsigned record[25];
     for (unsigned i=0;i<25;++i) record[i]=73;
+    if (argv[1][0]=='C' && argc==5) {
+        pid_t child=api->fork();
+        if (child<0) return 119;
+        if (!child) {
+            if (api->stat(argv[2],record) || record[12]!=7 || record[24]!=73) return 120;
+            if (api->stat(argv[3],record)!=-1 || *api->err!=ENOENT) return 121;
+            if (api->stat(argv[4],record)!=-1 || *api->err!=ENOENT) return 122;
+            char format[]={'%','s','\n',0};
+            if (api->print(format,argv[3])!=11) return 123;
+            api->report(argv[4]);
+            api->exit(17);
+        }
+        int status;
+        if (*api->err!=71 || record[12]!=73 || api->wait(&status)!=child ||
+            !WIFEXITED(status) || WEXITSTATUS(status)!=17) return 124;
+        return 0;
+    }
     if (argv[1][0]=='T') {
         if (api->stat(argv[2],argv[3][0]=='x' ? (void *)0x200fff : record)!=-1) return 116;
         for (unsigned i=0;i<25;++i) if (record[i]!=73) return 117;
