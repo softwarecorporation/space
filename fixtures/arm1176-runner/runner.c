@@ -259,6 +259,7 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
        stdio_open, stdio_read, stdio_close, fd_pipe, fd_read, fd_write, fd_close, fd_fcntl, path_stat,
+       process_fork, process_wait,
        malloc_fn, free_fn, perror_fn, printf_fn, default_locale, cthread_hook,
        pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn,
        mach_start_fn, mach_start_hook, literal_class, log_fn, error_fn };
@@ -302,6 +303,8 @@ static const struct arm_export exports[] = {
     [fd_close] = {libsystem,"_close",stdio_base+48,rd|ex,sizeof syscall_stub,syscall_stub},
     [fd_fcntl] = {libsystem,"_fcntl",stdio_base+56,rd|ex,sizeof syscall_stub,syscall_stub},
     [path_stat] = {libsystem,"_stat",stdio_base+64,rd|ex,sizeof syscall_stub,syscall_stub},
+    [process_fork] = {libsystem,"_fork",stdio_base+72,rd|ex,sizeof syscall_stub,syscall_stub},
+    [process_wait] = {libsystem,"_wait",stdio_base+80,rd|ex,sizeof syscall_stub,syscall_stub},
     [malloc_fn] = {libsystem,"_malloc",malloc_va,rd|ex,sizeof syscall_stub,syscall_stub},
     [free_fn] = {libsystem,"_free",free_va,rd|ex,sizeof syscall_stub,syscall_stub},
     [perror_fn] = {libsystem,"_perror",perror_va,rd|ex,sizeof perror_code,perror_code},
@@ -660,10 +663,22 @@ static uint32_t selected_name(int32_t i,uint32_t dest,uint32_t cap) {
     memcpy(span(dest,n,wr),s,n); return n;
 }
 
+#include "guest-child.h"
+
 static int linked_svc(uint32_t pc) {
     uint32_t saved = cpu.spsr[ARM_BANK_SVC];
     uint32_t trap = 0u-cpu.r[12];
-    if (pc==VA_log_submit && cpu.r[1]<=512) {
+    if (pc==exports[process_fork].va) {
+        arm_set_mode(&cpu,ARM_MODE_USR);
+        cpu.cpsr=saved; cpu.r[15]=pc+4;
+        cpu.r[0]=fork_guest();
+        return 1;
+    } else if (pc==exports[process_wait].va) cpu.r[0]=wait_guest(cpu.r[0]);
+    else if (child_state==child_running) {
+        if (pc==exports[fd_write].va) cpu.r[0]=stream_call(fd_write,cpu.r);
+        else if (pc==exports[fd_read].va && cpu.r[0]>=5) cpu.r[0]=stream_call(fd_read,cpu.r);
+        else return 0;
+    } else if (pc==VA_log_submit && cpu.r[1]<=512) {
         unsigned len=cpu.r[1];
         if (!len) { puts("ARM unsupported log format"); exit(1); }
         if (write(STDERR_FILENO,span(cpu.r[0],len,rd),len)!=len) exit(1);
@@ -930,7 +945,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     needed[output_char] |= needed[printf_fn];
     needed[error_cell] |= needed[output_char] || needed[malloc_fn] || needed[perror_fn];
     unsigned libc_slots=needed[error_fn]+needed[decimal];
-    for (unsigned i=stdio_open;i<=path_stat;++i) libc_slots+=needed[i];
+    for (unsigned i=stdio_open;i<=process_wait;++i) libc_slots+=needed[i];
     if (libc_slots) {
         region_limit+=libc_slots+!needed[error_cell]; /* Imported code plus one shared errno cell. */
         needed[error_cell]=1;
@@ -1138,6 +1153,7 @@ int main(int argc, char **argv, char **env, char **apple) {
         }
 #endif
         if (exit_svc && rc == ARM_OK && (cpu.cpsr & ARM_CPSR_MODE_MASK) == ARM_MODE_SVC) {
+            if (child_state==child_running) { finish_child(cpu.r[0]); continue; }
             puts("ARM interpreted _exit"); return cpu.r[0] & 255;
         }
         if (process_image && width == 4 && rc == ARM_OK && (cpu.cpsr & ARM_CPSR_MODE_MASK) == ARM_MODE_SVC && linked_svc(pc)) {

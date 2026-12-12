@@ -2,6 +2,7 @@
 #include <unistd.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/wait.h>
 
 struct imports {
     __typeof__(&_exit) exit;
@@ -11,8 +12,11 @@ struct imports {
     __typeof__(&close) close;
     int *err;
     __typeof__(&fcntl) fcntl;
+    __typeof__(&fork) fork;
+    __typeof__(&wait) wait;
 };
 static const struct imports *const api=(void *)0x2000;
+static volatile int *const global=(void *)0x20a0;
 
 int check(int argc,char **argv,void *code) {
     int fd[2];
@@ -30,6 +34,35 @@ int check(int argc,char **argv,void *code) {
     if (api->write(fd[0],data,1)!=-1 || *api->err!=EBADF) return 103;
     *api->err=0;
     if (api->read(fd[1],buf,1)!=-1 || *api->err!=EBADF) return 104;
+
+    int status=-1;
+    if (api->wait(&status)!=-1 || *api->err!=ECHILD) return 124;
+    volatile int local=11;
+    *global=22;
+    *api->err=0;
+    pid_t child=api->fork();
+    if (child<0) return 125;
+    if (!child) {
+        if (local!=11 || *global!=22) return 126;
+        local=33;
+        *global=44;
+        if (api->fork()!=-1 || *api->err!=EAGAIN) return 127;
+        *api->err=EINVAL;
+        buf[0]=0;
+        buf[1]=253;
+        if (api->write(fd[1],buf,2)!=2) return 128;
+        api->exit(37);
+    }
+    if (local!=11 || *global!=22 || *api->err!=0) return 129;
+    if (api->read(fd[0],buf,sizeof buf)!=2 || buf[0]!=0 || buf[1]!=253) return 130;
+    if (api->wait(&status)!=child || !WIFEXITED(status) || WEXITSTATUS(status)!=37) return 131;
+    if (api->wait(&status)!=-1 || *api->err!=ECHILD) return 132;
+
+    child=api->fork();
+    if (child<0) return 133;
+    if (!child) api->exit(0);
+    if (api->wait(NULL)!=child) return 134;
+
     if (api->write(fd[1],data,sizeof data)!=sizeof data) return 105;
     if (argc>1 && argv[1][0]=='R') {
         api->read(fd[0],code,1); /* Must stop at the read-only entry point. */
