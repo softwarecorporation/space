@@ -24,6 +24,8 @@ struct imports {
     __typeof__(&perror) report;
     __typeof__(&execlp) execlp;
     int (*early_stat)(const char *,unsigned *);
+    __typeof__(&dup2) dup;
+    __typeof__(&waitpid) waitpid;
 };
 static const struct imports *const api=(void *)0x3000;
 static volatile int *const global=(void *)0x30a0;
@@ -104,6 +106,8 @@ int check(int argc,char **argv,void *code,void (*handler)(int)) {
     if (api->wait(&status)!=-1 || *api->err!=ECHILD) return 124;
     volatile int local=11;
     *global=22;
+    if (api->dup(fd[1],1)!=-1 || *api->err!=ENOTSUP) return 202;
+    if (api->write(fd[1],data,1)!=1) return 203;
     *api->err=0;
     pid_t child=api->fork();
     if (child<0) return 125;
@@ -112,15 +116,22 @@ int check(int argc,char **argv,void *code,void (*handler)(int)) {
         local=33;
         *global=44;
         if (api->fork()!=-1 || *api->err!=EAGAIN) return 127;
+        if (api->dup(fd[0],0) || api->dup(fd[1],1)!=1 || api->dup(1,2)!=2) return 204;
+        if (api->close(fd[0]) || api->close(fd[1]) || api->close(1)) return 205;
+        if (api->dup(fd[1],2)!=-1 || *api->err!=EBADF || api->dup(2,2)!=2) return 206;
+        if (api->dup(3,2)!=-1 || api->dup(2,4)!=-1 || api->dup(2,13)!=-1) return 207;
+        if (api->read(0,buf,1)!=1 || buf[0]!=42 || api->write(1,buf,1)!=-1) return 208;
         *api->err=EINVAL;
         buf[0]=0;
         buf[1]=253;
-        if (api->write(fd[1],buf,2)!=2) return 128;
+        if (api->write(2,buf,2)!=2) return 128;
         api->exit(37);
     }
     if (local!=11 || *global!=22 || *api->err!=0) return 129;
     if (api->read(fd[0],buf,sizeof buf)!=2 || buf[0]!=0 || buf[1]!=253) return 130;
-    if (api->wait(&status)!=child || !WIFEXITED(status) || WEXITSTATUS(status)!=37) return 131;
+    if (api->waitpid(child+1,&status,0)!=-1 || *api->err!=ECHILD || status!=-1) return 209;
+    if (api->waitpid(child,&status,~0)!=-1 || *api->err!=EINVAL || status!=-1) return 210;
+    if (api->waitpid(child,&status,WNOHANG)!=child || !WIFEXITED(status) || WEXITSTATUS(status)!=37) return 131;
     if (api->wait(&status)!=-1 || *api->err!=ECHILD) return 132;
 
     child=api->fork();
@@ -187,6 +198,8 @@ int check(int argc,char **argv,void *code,void (*handler)(int)) {
         api->exit(29);
     }
     if (master<5 || api->ioctl(master,TIOCGWINSZ,&observed) || observed.ws_xpixel!=320 || observed.ws_ypixel!=210) return 151;
+    status=17;
+    if (api->waitpid(-1,&status,WNOHANG) || status!=17) return 211;
     if (api->wait(NULL)!=-1 || *api->err!=EAGAIN || api->fork()!=-1 || *api->err!=EAGAIN) return 162;
     if (api->close(master+1)!=-1 || *api->err!=EBADF) return 163;
     flags=api->fcntl(master,F_GETFL);

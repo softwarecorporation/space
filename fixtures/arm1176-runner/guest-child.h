@@ -4,6 +4,26 @@ static unsigned child_pid, child_status;
 static uint32_t child_handler;
 static unsigned char *snapshot_end;
 
+/* A plain fork runs to completion before the parent resumes. Its descriptors
+ * borrow the parent's open endpoints, so a child close only drops an alias.
+ * The translator's private streams (3,4) never enter this table. */
+enum { child_fd_count=13 };
+static int child_fd[child_fd_count];
+
+static void inherit_descriptors(void) {
+    for (int i=0;i<child_fd_count;++i) {
+        child_fd[i]=-1;
+        if (i==1 || i==2 || (i>=5 && linked_call3(0x200005c,i,F_GETFD,0)>=0)) child_fd[i]=i;
+    }
+}
+
+static uint32_t duplicate_child_fd(unsigned old,unsigned dest) {
+    if (old>=child_fd_count || child_fd[old]<0 || dest>=child_fd_count || dest==3 || dest==4)
+        return stream_failure(EBADF,UINT32_MAX);
+    child_fd[dest]=child_fd[old];
+    return dest;
+}
+
 static uint32_t signal_guest(unsigned number,uint32_t handler) {
     if (number!=20 || handler==UINT32_MAX) return stream_failure(EINVAL,UINT32_MAX);
     if (handler>1) {
@@ -91,8 +111,10 @@ static void reapable_child(unsigned status) {
     child_state=child_handler==1 ? no_child : child_exited; /* SIG_IGN */
 }
 
-static uint32_t wait_guest(uint32_t status) {
-    if (child_state==child_waiting) return stream_failure(EAGAIN,UINT32_MAX);
+static uint32_t wait_guest(int pid,uint32_t status,unsigned options) {
+    if (options & ~WNOHANG) return stream_failure(EINVAL,UINT32_MAX);
+    if (pid!= -1 && (pid<=0 || (unsigned)pid!=child_pid)) return stream_failure(ECHILD,UINT32_MAX);
+    if (child_state==child_waiting) return options & WNOHANG ? 0 : stream_failure(EAGAIN,UINT32_MAX);
     if (child_state!=child_exited) return stream_failure(ECHILD,UINT32_MAX);
     if (status) write32(NULL,status,child_status);
     child_state=no_child;

@@ -29,6 +29,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include "work-fill.h"
 #include "work-text.h"
@@ -300,7 +301,7 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
        stdio_open, stdio_read, stdio_close, fd_pipe, fd_read, fd_write, fd_close, fd_fcntl, path_stat,
-       process_fork, process_wait, process_signal, process_pty, process_exec, terminal_ioctl,
+       process_fork, process_wait, process_waitpid, process_signal, process_pty, process_exec, fd_dup2, terminal_ioctl,
        malloc_fn, free_fn, perror_fn, printf_fn, default_locale, mask_fn, lower_fn, cthread_hook,
        pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn,
        mach_start_fn, mach_start_hook, literal_class, log_fn, error_fn };
@@ -350,6 +351,8 @@ static const struct arm_export exports[] = {
     [path_stat] = {libsystem,"_stat",stdio_base+64,rd|ex,sizeof syscall_stub,syscall_stub},
     [process_fork] = {libsystem,"_fork",stdio_base+96,rd|ex,sizeof fork_code,fork_code},
     [process_wait] = {libsystem,"_wait",stdio_base+80,rd|ex,sizeof syscall_stub,syscall_stub},
+    [process_waitpid] = {libsystem,"_waitpid",stdio_base+232,rd|ex,sizeof syscall_stub,syscall_stub},
+    [fd_dup2] = {libsystem,"_dup2",stdio_base+240,rd|ex,sizeof syscall_stub,syscall_stub},
     [process_signal] = {libsystem,"_signal",stdio_base+88,rd|ex,sizeof syscall_stub,syscall_stub},
     [process_pty] = {libsystem,"_forkpty",stdio_base+128,rd|ex,sizeof fork_code,fork_code},
     [process_exec] = {libsystem,"_execlp",stdio_base+224,rd|ex,sizeof syscall_stub,syscall_stub},
@@ -773,29 +776,33 @@ static int linked_svc(uint32_t pc) {
         uint32_t name=cpu.r[1];
         cpu.r[1]=0;
         if (pc==exports[process_pty].va) cpu.r[0]=fork_terminal(cpu.r[0],name,cpu.r[2],cpu.r[3]);
-        else cpu.r[0]=pty.output[0] ? stream_failure(EAGAIN,UINT32_MAX) : fork_guest();
+        else {
+            cpu.r[0]=pty.output[0] ? stream_failure(EAGAIN,UINT32_MAX) : fork_guest();
+            if (!cpu.r[0]) inherit_descriptors();
+        }
         return 1;
     }
     for (unsigned op=fd_read;op<=fd_fcntl;++op) if (pc==exports[op].va) {
-        if (child_state==child_running && !pty.output[0] && op!=fd_write && !(op==fd_read && cpu.r[0]>=5)) return 0;
+        if (child_state==child_running && !pty.output[0] && op==fd_fcntl) return 0;
         arm_set_mode(&cpu,ARM_MODE_USR);
         cpu.cpsr=saved; cpu.r[15]=pc+4;
         descriptor_call(op);
         return 1;
     }
     if (pc==exports[terminal_ioctl].va) cpu.r[0]=terminal_size(cpu.r[0],cpu.r[1],cpu.r[2]);
-    else if (pc==exports[process_wait].va) cpu.r[0]=wait_guest(cpu.r[0]);
+    else if (pc==exports[fd_dup2].va) cpu.r[0]=child_state==child_running && !pty.output[0] ?
+        duplicate_child_fd(cpu.r[0],cpu.r[1]) : stream_failure(ENOTSUP,UINT32_MAX);
+    else if (pc==exports[process_wait].va) cpu.r[0]=wait_guest(-1,cpu.r[0],0);
+    else if (pc==exports[process_waitpid].va) cpu.r[0]=wait_guest(cpu.r[0],cpu.r[1],cpu.r[2]);
     else if (pc==exports[process_signal].va) cpu.r[0]=signal_guest(cpu.r[0],cpu.r[1]);
     else if (pc==exports[path_stat].va) cpu.r[0]=resource_stat(cpu.r[0],cpu.r[1]);
     else if (pc == output_base+OFF_putchar_write_svc && cpu.r[12] == 4 && cpu.r[0] == 1 && cpu.r[2] == 1) {
         unsigned char byte = read8(NULL,cpu.r[1]);
-        int terminal=child_state==child_running && pty.output[0];
-        ssize_t rc = write(terminal ? (slave_open(1) ? pty.output[1] : -1) : STDOUT_FILENO,&byte,1);
+        ssize_t rc = write(output_fd(STDOUT_FILENO),&byte,1);
         cpu.r[0] = rc < 0 ? errno : rc;
         saved = rc < 0 ? saved | ARM_CPSR_C : saved & ~ARM_CPSR_C;
     } else if (pc==perror_va+OFF_perror_svc) {
-        int terminal=child_state==child_running && pty.output[0];
-        arm_perror(cpu.r[0],cpu.r[1],terminal ? (slave_open(2) ? pty.output[1] : -1) : STDERR_FILENO);
+        arm_perror(cpu.r[0],cpu.r[1],output_fd(STDERR_FILENO));
     } else if (pc==VA_mach_clock_delay) cpu.r[0]=clock_delay(cpu.r[0],cpu.r[1],cpu.r[2]);
     else if (child_state==child_running) return 0;
     else if (pc==VA_uikit_png_open) cpu.r[0]=png_open(cpu.r[0]);

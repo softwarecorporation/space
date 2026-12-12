@@ -53,6 +53,12 @@ static int slave_open(uint32_t fd) {
     return fd<3 && (pty.open_stdio & (1u<<fd));
 }
 
+static int output_fd(unsigned fd) {
+    if (child_state!=child_running) return fd;
+    if (pty.output[0]) return slave_open(fd) ? pty.output[1] : -1;
+    return child_fd[fd];
+}
+
 static uint32_t terminal_size(uint32_t fd,uint32_t request,uint32_t dest) {
     if (!pty.output[0] || (child_state==child_running ? !slave_open(fd) : fd!=(unsigned)pty.output[0]))
         return stream_failure(EBADF,UINT32_MAX);
@@ -68,7 +74,15 @@ static void descriptor_call(unsigned op) {
     if (op==fd_write || op==fd_close) cpu.r[1]=0; /* No SIGCHLD by default. */
     uint32_t args[]={fd,buf,n,0};
     int master=pty.output[0];
-    if (master && child_state==child_running) {
+    if (!master && child_state==child_running) {
+        if (fd>=child_fd_count || child_fd[fd]<0) goto bad_fd;
+        if (op==fd_close) {
+            child_fd[fd]=-1;
+            cpu.r[0]=0;
+            return;
+        }
+        args[0]=child_fd[fd];
+    } else if (master && child_state==child_running) {
         if (!slave_open(fd)) goto bad_fd;
         if (op==fd_close) {
             pty.open_stdio&=~(1u<<fd);
