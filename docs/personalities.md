@@ -75,9 +75,11 @@ The identity, service and process imports bind too. With the optimized
 Objective-C setters, QEMU executes the original entry at `0x10000ac1e`
 and follows the jump through `0x100015da2` into `NSApplicationMain`.
 AppKit reads past the UTF-8 copyright string and maps the 65,697-byte
-`MainMenu.nib`. QEMU traces the refusal at the startup reader's 512-row
-limit: Sloth has 1,299 keyed rows. Raising that limit alone cannot launch
-the window. The archive also declares 203 owned children and 163 connectors,
+`MainMenu.nib`. QEMU now passes the startup reader's 1,536-row check
+with Sloth's 1,299 keyed rows and reaches class and string validation.
+Row 29 contains a Return key equivalent outside the printable text profile.
+Row 39 describes `NSButtonImageSource`, an unsupported class. The archive
+also declares 203 owned children and 163 connectors,
 including 25 bindings and 26 help connectors. The [startup profile](../fixtures/darwin-nib-plan/)
 accepts 80 objects and 80 links and cannot materialize the visible outline
 view. The guest exits 127 before delegate initialization.

@@ -130,14 +130,44 @@ if len(sys.argv)>4: Path(sys.argv[4]).write_text('\n'.join(report)+'\n')
 for k in (318,324,325,326,19,46,153,7): o[k]['NS.objects'].reverse()
 o[10]='RenamedController'; o[269]='AlternateUpdater'; o[270]='fetchUpdates:'; o[196]['NS.string']='Close This Window'
 o[155]='{{12, 311}, {412, 19}}'
-def remap(v):
-    if isinstance(v,U): return U(len(o)-v.data) if v.data else v
-    if isinstance(v,list): return list(map(remap,v))
-    if isinstance(v,dict): return {k:remap(w) for k,w in v.items()}
-    return v
-a['$top']=remap(a['$top']); a['$objects']=[o[0],*map(remap,reversed(o[1:]))]
+def reverse_uids(archive):
+    objects=archive['$objects']
+    def remap(v):
+        if isinstance(v,U): return U(len(objects)-v.data) if v.data else v
+        if isinstance(v,list): return list(map(remap,v))
+        if isinstance(v,dict): return {k:remap(w) for k,w in v.items()}
+        return v
+    archive['$top']=remap(archive['$top'])
+    archive['$objects']=[objects[0],*map(remap,reversed(objects[1:]))]
+reverse_uids(a)
 permuted=plistlib.dumps(a,fmt=plistlib.FMT_BINARY); alt=run(permuted,True)
 assert alt.owner != base.owner and alt.delegate != base.delegate
+
+# Grow only the reachable drag-type metadata. Reverse all UIDs too, so the
+# root, descriptors, objects and connectors exercise the top of the table.
+for rows in (513,1299,1536,1537):
+    a=plistlib.loads(raw); o=a['$objects']; types=o[200]['NS.objects']
+    for uid in range(len(o),rows):
+        types.append(U(uid)); o.append(f't{uid}')
+    expanded=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+    if rows>1536:
+        run(expanded,False)
+        continue
+    assert run(expanded,True).n==54
+    reverse_uids(a)
+    high=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+    q=run(high,True)
+    assert q.owner==rows-base.owner and q.n==54 and q.m==51
+    if rows==1536:
+        if len(sys.argv)>3: (Path(sys.argv[3])/'Expanded.nib').write_bytes(high)
+        for src in (7,325):  # duplicate high connector or OID key
+            broken=plistlib.loads(high)
+            entries=broken['$objects'][rows-src]['NS.objects']; entries[1]=entries[0]
+            run(plistlib.dumps(broken,fmt=plistlib.FMT_BINARY),False)
+        refs=a['$objects'][rows-200]['NS.objects']
+        for invalid in (U(rows),refs[-2]):  # out of range or detached row
+            refs[-1]=invalid
+            run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),False)
 
 # A different graph size: one additional delegate-owned outlet requirement,
 # with its object parented to File's Owner, and matching editor identities.
@@ -187,4 +217,4 @@ for desc, fn in bad.items():
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='wrong cell' and len(sys.argv)>3: (Path(sys.argv[3])/'Invalid.nib').write_bytes(b)
 if len(sys.argv)>3: (Path(sys.argv[3])/'Permuted.nib').write_bytes(permuted)
-print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib in original and permuted graphs; {len(bad)} refusals left output untouched')
+print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; {len(bad)} malformed and 5 expanded refusals left output untouched')

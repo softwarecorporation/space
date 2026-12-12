@@ -4,7 +4,7 @@
 #include <string.h>
 #include <unistd.h>
 
-static unsigned char archive[24576];
+static unsigned char archive[36864];
 static struct darwin_nib_plan plan;
 
 static int load(const char *path)
@@ -39,6 +39,9 @@ int main(void)
     unsigned old=updater(); if (!old) return 2;
     n=load("/Applications/Plan.app/Contents/Resources/Permuted.nib");
     if (!n || !darwin_nib_startup_plan(archive,n,&plan) || !updater() || updater()==old) return 3;
+    n=load("/Applications/Plan.app/Contents/Resources/Expanded.nib");
+    if (!n || !darwin_nib_startup_plan(archive,n,&plan) || plan.object_count!=54 ||
+        plan.link_count!=51 || updater()!=1536-old) return 6;
     n=load("/Applications/Plan.app/Contents/Resources/Invalid.nib");
     memset(&plan,0x5a,sizeof plan);
     if (!n || darwin_nib_startup_plan(archive,n,&plan)) return 4;

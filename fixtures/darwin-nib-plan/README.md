@@ -48,7 +48,7 @@ contract. `NSOidsKeys/Values` must form a bijection over objects and connectors;
 their editor identifiers are validated but not carried into the materializer.
 
 This profile is a preflight of **startup identities and connections**, not a
-general `NSKeyedUnarchiver`. Limits are 512 keyed rows, 80 objects, 80 links,
+general `NSKeyedUnarchiver`. Limits are 1,536 keyed rows, 80 objects, 80 links,
 printable ASCII, bounded integer geometry, and the profiled class/field shapes.
 Nonempty visible-window/accessibility lists, unfamiliar classes/fields,
 bindings, parent cycles, missing/duplicate memberships and ambiguous connectors
@@ -65,9 +65,13 @@ The host oracle compares every planned UID, parent, menu/view order, concrete
 custom class, title/key/image name, geometry and connector against `plistlib`.
 It repeats this after permuting every non-nil UID, reversing membership and
 connection tables, and changing class names, a frame, a title and a selector.
+Reachable drag-type strings expand the graph to 513, 1,299 and 1,536 rows in
+both UID orders without changing the 54 objects or 51 links. The reader reuses
+the same scratch bytes for classification, traversal and ownership. It rejects
+1,537 rows, detached rows, invalid UIDs and duplicate high connector/OID keys.
 Malformed copies cover ownership cycles, duplicates, unsupported reachable
 classes/fields, invalid endpoint classes, broken cell/view/submenu relations,
 and corrupt auxiliary records. They must all leave a sentinel plan untouched.
-The SDK Mach-O reads original, permuted and malformed resources inside QEMU;
+The SDK Mach-O checks original, permuted, 1,536-row and malformed resources inside QEMU;
 `$out/plan-serial.log` records the result. It uses libSystem only and does not
 run Spectacle, resolve `SUUpdater`, or prove `NSApplicationMain` startup.

@@ -424,7 +424,7 @@ int darwin_nib_window(const unsigned char *bytes, unsigned size, const char *out
 #ifdef SPACE_NIB_STARTUP_PLAN
 #include "darwin-nib-plan.h"
 
-enum { plan_rows=512, pk_data=nib_image_cell+1, pk_array, pk_mut_array, pk_set,
+enum { plan_rows=1536, pk_data=nib_image_cell+1, pk_array, pk_mut_array, pk_set,
        pk_outlet, pk_action, pk_local, pk_resource, pk_font, pk_color,
        pk_string, pk_integer, pk_descriptor, pk_nil };
 
@@ -464,9 +464,15 @@ static const char plan_fields[] =
 
 struct plan_reader {
     struct nib_reader r;
-    unsigned char kind[plan_rows], desc_kind[plan_rows], seen[plan_rows], slot[plan_rows];
-    unsigned short queue[plan_rows]; unsigned queued;
+    unsigned char kind[plan_rows];
+    /* Classification, traversal and ownership never need each other's scratch. */
+    union {
+        unsigned char desc_kind[plan_rows];
+        unsigned char visit[plan_rows];
+        unsigned char slot[plan_rows];
+    };
 };
+_Static_assert(sizeof(struct plan_reader)<=sizeof(struct nib_reader)+3072,"guest reader scratch budget");
 static const char *plan_line(const char *p,unsigned n)
 {
     while (--n) { while (*p!='\n') ++p; ++p; }
@@ -528,10 +534,11 @@ static int plan_classify(struct plan_reader *p)
     }
     return 1;
 }
+enum { plan_unseen, plan_pending, plan_done };
 static int plan_enqueue(struct plan_reader *p,unsigned uid)
 {
     if (uid>=p->r.objects.n) return 0;
-    if (!p->seen[uid]) { p->seen[uid]=1; p->queue[p->queued++]=uid; }
+    if (p->visit[uid]==plan_unseen) p->visit[uid]=plan_pending;
     return 1;
 }
 static int plan_owned(unsigned k) { return k>=nib_custom && k<=nib_image_cell; }
@@ -593,12 +600,24 @@ static int plan_dictionary(struct plan_reader *p,unsigned u)
 }
 static int plan_graph(struct plan_reader *p,unsigned data)
 {
-    if (!plan_classify(p) || !plan_enqueue(p,data)) return 0;
-    for (unsigned i=0;i<p->queued;++i) {
-        unsigned u=p->queue[i];
-        if (p->kind[u]<=pk_color && !plan_dictionary(p,u)) return 0;
-    }
-    return p->queued==p->r.objects.n; /* closed profile, no detached rows */
+    if (!plan_classify(p)) return 0;
+    unsigned rows=p->r.objects.n;
+    for (unsigned u=0;u<rows;++u) p->visit[u]=plan_unseen;
+    if (!plan_enqueue(p,data)) return 0;
+    /* Backward edges may need another sweep. Each productive sweep consumes
+     * at least one row, and no dictionary is parsed twice, even in cycles. */
+    unsigned reached=0, before;
+    do {
+        before=reached;
+        for (unsigned u=0;u<rows;++u) if (p->visit[u]==plan_pending) {
+            p->visit[u]=plan_done;
+            ++reached;
+            if (p->kind[u]<=pk_color && !plan_dictionary(p,u)) return 0;
+        }
+    } while (before!=reached);
+    if (reached!=rows) return 0; /* closed profile, no detached rows */
+    for (unsigned u=0;u<rows;++u) p->slot[u]=0;
+    return 1;
 }
 
 static int plan_list(struct nib_reader *r,unsigned obj,const char *field,struct nib_span *list)
@@ -686,21 +705,29 @@ static int plan_ownership(struct plan_reader *p,unsigned data,struct darwin_nib_
 static int plan_oids(struct plan_reader *p,unsigned data,struct nib_span links,struct darwin_nib_plan *q)
 {
     struct nib_reader *r=&p->r; struct nib_span keys,values;
-    unsigned char seen[plan_rows]={0}; int ids[nib_plan_objects+nib_plan_links];
+    /* Borrow the high bit until each OID key is matched exactly once. */
+    enum { listed=128 };
+    _Static_assert(nib_plan_objects<listed,"one-based slots must leave a mark bit");
+    int ids[nib_plan_objects+nib_plan_links];
     if (links.n>nib_plan_links || !plan_list(r,data,"NSOidsKeys",&keys) ||
         !plan_list(r,data,"NSOidsValues",&values) || keys.n!=q->object_count+links.n || keys.n!=values.n) return 0;
     for (unsigned i=0;i<keys.n;++i) {
         unsigned u=plan_member(r,keys,i),v=plan_member(r,values,i);
-        if (u>=r->objects.n || v>=r->objects.n || seen[u]++ || p->kind[v]!=pk_integer ||
+        if (u>=r->objects.n || v>=r->objects.n || (p->slot[u]&listed) || p->kind[v]!=pk_integer ||
             !plan_int(r,nib_ref(r,r->objects,v),&ids[i]) || ids[i]<=0 ||
             (!p->slot[u] && p->kind[u]!=pk_outlet && p->kind[u]!=pk_action)) return 0;
+        p->slot[u]|=listed;
         for (unsigned j=0;j<i;++j) if (ids[j]==ids[i]) return 0;
     }
-    for (unsigned i=0;i<q->object_count;++i) if (!seen[q->objects[i].uid]) return 0;
+    for (unsigned i=0;i<q->object_count;++i) {
+        unsigned u=q->objects[i].uid;
+        if (!(p->slot[u]&listed)) return 0;
+        p->slot[u]&=~listed;
+    }
     for (unsigned i=0;i<links.n;++i) {
         unsigned u=plan_member(r,links,i);
-        if (u>=r->objects.n || (p->kind[u]!=pk_outlet && p->kind[u]!=pk_action) || seen[u]!=1) return 0;
-        seen[u]=2;
+        if (u>=r->objects.n || p->slot[u]!=listed) return 0;
+        p->slot[u]=0;
     }
     return 1;
 }
