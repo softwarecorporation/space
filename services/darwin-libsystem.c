@@ -269,13 +269,15 @@ static unsigned digit(unsigned char c)
     return c >= 'a' && c <= 'z' ? (unsigned)(c - 'a' + 10) : 36;
 }
 
+static int ascii_space(char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
+
 /* The guest starts in the C locale. No-conversion sets EINVAL on Darwin. */
 uint64_t guest_strtoull(const char *s, char **end, int base)
 {
     const char *p = s;
     if (end) *end = (char *)s;
     if (base && (base < 2 || base > 36)) goto invalid;
-    while (*p == ' ' || (*p >= '\t' && *p <= '\r')) ++p;
+    while (ascii_space(*p)) ++p;
     int negative = *p == '-';
     if (negative || *p == '+') ++p;
     if ((base == 16 || !base) && p[0] == '0' && (p[1] == 'x' || p[1] == 'X') && digit(p[2]) < 16) {
@@ -298,6 +300,42 @@ uint64_t guest_strtoull(const char *s, char **end, int base)
 invalid:
     *errno_slot() = 22;
     return 0;
+}
+
+int guest_sscanf(const char *input, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int assigned = 0;
+    while (*fmt) {
+        char c = *fmt++;
+        if (ascii_space(c)) {
+            while (ascii_space(*input)) ++input;
+            continue;
+        }
+        if (c != '%' || *fmt == '%') {
+            if (c == '%') ++fmt;
+            if (!*input) goto exhausted;
+            if (*input != c) break;
+            ++input;
+            continue;
+        }
+        if (*fmt++ != 'd') { *errno_slot() = 22; break; }
+        while (ascii_space(*input)) ++input;
+        if (!*input) goto exhausted;
+        const char *digits = input + (*input == '+' || *input == '-');
+        if (digit(*digits) >= 10) break;
+        char *end;
+        uint64_t value = guest_strtoull(input, &end, 10);
+        *va_arg(ap, int *) = (int)value;
+        input = end;
+        ++assigned;
+    }
+    va_end(ap);
+    return assigned;
+exhausted:
+    va_end(ap);
+    return assigned ? assigned : -1;
 }
 
 /* Each descriptor at a live run's start counts 16-byte units. Descriptors

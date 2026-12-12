@@ -69,6 +69,10 @@ static int check_positions(FILE *stream, FILE *other) {
 
 int main(int argc, char **argv) {
     if (argc != 2 || argv[1][0] != '/') return 1;
+    int a = 0, b = 0, c = 0;
+    if (sscanf(" 10.08.12beta", "%d.%d.%d", &a, &b, &c) != 3 || a != 10 || b != 8 || c != 12) return 29;
+    if (sscanf("-2%\t+7.x", "%d%% %d.%d", &a, &b, &c) != 2 || a != -2 || b != 7 || c != 12) return 30;
+    if (sscanf(" \n", "%d", &a) != EOF || sscanf("x", "%d", &a) || a != -2) return 31;
     for (int pass = 0; pass < 2; ++pass) {
         FILE *stream = fopen(argv[1], "rb");
         if (!stream) return 2;

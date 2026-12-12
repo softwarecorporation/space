@@ -45,8 +45,11 @@ Sparkle binds `_CFBundleCopyInfoDictionaryInDirectory`, `_NSClassFromString`,
 stops at `NSXMLDocument`. With XML Foundation, XML2, guest libunwind and
 QEMU `Nehalem,+rdrand`, Sparkle binds `_asl_new`, `_asl_open`, `_asl_send`
 and `_asl_set`. It also binds `_dispatch_queue_create` and `_dispatch_sync`.
-It binds `_dlsym`, `_isatty`, `_mkdtemp` and `_rewind` next. Sparkle's
-`_sscanf` import for `%d.%d.%d` remains unresolved before app entry.
+It binds `_dlsym`, `_isatty`, `_mkdtemp`, `_rewind` and `_sscanf` next.
+The [stdio client](../fixtures/darwin-stdio/stdio.c) checks `%d.%d.%d`, signs,
+whitespace, `%%`, partial assignment and input exhaustion. Other conversions
+stop with `EINVAL`. With the current guest libxar, the loader accepts all 293
+framework import records but rejects the 5,564 pointer rebases before entry.
 Binding the lookup function does not mean Sparkle's optional
 CoreFoundation symbols exist.
 

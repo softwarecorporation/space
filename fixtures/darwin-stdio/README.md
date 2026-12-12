@@ -55,8 +55,8 @@ bash fixtures/darwin-stdio/rebuild.sh "$work/apple-sdks/MacOSX10.12.sdk" "$work/
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/stdio-rebuild/stdio.macho"
 ```
 
-The script checks byte identity against the included 13,048-byte x86_64 PIE
-(SHA-256 `42027b971f86877f0b1c130ec48f8501fff3df729fe7ed4f7ca8083c07267b2e`).
+The script checks byte identity against the included 13,096-byte x86_64 PIE
+(SHA-256 `7df7ef33f200ab0395aad9a51dd975c9f98e09f5ff12e11f6b9fbbfec604a78a`).
 The only dylib is `/usr/lib/libSystem.B.dylib`: lazy imports `_fopen`,
 `_fread`, `_ferror`, `_feof`, `_fclose`, `_puts`, `_ftell`, `_fseek`,
-`_fseeko`, `_fputc`, `_rewind`, `___error` (errno); regular bind `dyld_stub_binder`.
+`_fseeko`, `_fputc`, `_rewind`, `_sscanf`, `___error` (errno); regular bind `dyld_stub_binder`.
