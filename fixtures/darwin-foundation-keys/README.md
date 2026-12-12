@@ -1,6 +1,6 @@
 # Foundation error domains, user-info keys, file attributes and URL resource keys
 
-[foundation-keys.m](foundation-keys.m) reads seventeen `NSString` pointer slots
+[foundation-keys.m](foundation-keys.m) reads eighteen `NSString` pointer slots
 declared in the macOS 10.12 SDK's `NSError.h`, `NSFileManager.h`, `NSURLError.h` and `NSURL.h`.
 It requires non-nil, pairwise-distinct objects, then checks each object's
 `-length` and complete NUL-terminated `-UTF8String`. All expected values are
@@ -25,15 +25,17 @@ ASCII, so their UTF-8 byte counts equal their UTF-16 lengths.
 | `NSUnderlyingErrorKey` | `NSUnderlyingError` | 17 |
 | `NSURLIsAliasFileKey` | `NSURLIsAliasFileKey` | 19 |
 | `NSURLIsDirectoryKey` | `NSURLIsDirectoryKey` | 19 |
+| `NSURLVolumeNameKey` | `NSURLVolumeNameKey` | 18 |
 
 For each URL key the client checks `-lengthOfBytesUsingEncoding:NSUTF8StringEncoding`
-and reads its counterpart declared in `CFURL.h`: `kCFURLIsAliasFileKey` or
-`kCFURLIsDirectoryKey`. It calls `CFRetain` and `CFRelease` on both the bridged
+and reads its counterpart declared in `CFURL.h`: `kCFURLIsAliasFileKey`,
+`kCFURLIsDirectoryKey` or `kCFURLVolumeNameKey`. It calls `CFRetain` and
+`CFRelease` on both the bridged
 NSString and the CFString, then uses `CFStringGetCString` to copy each value
-and compare its bytes, including the terminator, with the expected text. Alias
-and directory must be distinct in both APIs; matching NS and CF names need
+and compare its bytes, including the terminator, with the expected text. All
+three keys must be distinct in both APIs; matching NS and CF names need
 equal contents, not identical object addresses. After those calls, the client
-rereads all nineteen slots through volatile-qualified pointers and checks
+rereads all twenty-one slots through volatile-qualified pointers and checks
 that none changed. It does not create errors or query file properties.
 
 The client also calls `NSFileTypeForHFSTypeCode` from `NSHFSFileTypes.h`.
@@ -68,20 +70,20 @@ llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$out/foundation-keys.m
 sha256sum "$out/foundation-keys.macho"
 ```
 
-The script checks that all four URL-key imports bind to CoreFoundation at
+The script checks that all six URL-key imports bind to CoreFoundation at
 ordinal 2 and the HFS function binds lazily to Foundation, then compares
 the rebuilt x86-64 executable byte-for-byte with
-[foundation-keys.macho](foundation-keys.macho) (14,360 bytes; SHA-256
-`3ffc232e55faedffda8ba36075ed31f27935d5a954656f8a7f6307e0866ac54c`).
+[foundation-keys.macho](foundation-keys.macho) (14,480 bytes; SHA-256
+`65c5787409961cfebfc08aefa71dbba24d7b667728606c520cdd94cd1d14dd0d`).
 
 | Ordinal | Library | Non-lazy binds | Lazy binds |
 | --- | --- | --- | --- |
 | 1 | Foundation | First fifteen symbols above and `_NSZeroRect` via `__got` | `_NSFileTypeForHFSTypeCode` |
-| 2 | CoreFoundation | `_NSURLIsAliasFileKey`, `_kCFURLIsAliasFileKey`, `_NSURLIsDirectoryKey`, `_kCFURLIsDirectoryKey` | `_CFStringGetCString`, `_CFRelease`, `_CFRetain` |
+| 2 | CoreFoundation | `_NSURLIsAliasFileKey`, `_kCFURLIsAliasFileKey`, `_NSURLIsDirectoryKey`, `_kCFURLIsDirectoryKey`, `_NSURLVolumeNameKey`, `_kCFURLVolumeNameKey` | `_CFStringGetCString`, `_CFRelease`, `_CFRetain` |
 | 3 | libobjc | `_objc_msgSend` | — |
 | 4 | libSystem | `dyld_stub_binder` | `_puts`, `_strcmp` |
 
-All nineteen string imports bind in `__DATA,__const` as pointers with zero
+All twenty-one string imports bind in `__DATA,__const` as pointers with zero
 addend. Each resolves to the address of the exported slot, not the object
 itself. Although `NSURL.h` belongs to Foundation, the 10.12 SDK exports the
-two `NSURL` symbols from CoreFoundation, which the fixture links explicitly.
+three `NSURL` symbols from CoreFoundation, which the fixture links explicitly.

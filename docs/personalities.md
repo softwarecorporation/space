@@ -60,7 +60,8 @@ Foundation supplies `_NSHomeDirectory`. AppKit supplies both legacy pasteboard
 type names and all six `NSImageName` constants imported by Sloth. The
 [SDK client](../fixtures/darwin-text-keys/) checks them as immutable NSString
 dictionary keys. These names provide neither clipboard access nor system image
-artwork. Sloth next needs `_NSURLVolumeNameKey` before application entry.
+artwork. CoreFoundation supplies `_NSURLVolumeNameKey`. Sloth next needs
+`_NSWorkspaceDidMountNotification` before application entry.
 
 The [Foundation keys client](../fixtures/darwin-foundation-keys/) checks the
 quoted strings for Sloth's `thom`, `lock` and `ulck` icon codes. This conversion
@@ -558,10 +559,11 @@ Reading `NSFileModificationDate` provides a dictionary key, not a timestamp.
 Reading these constants does not inspect a file, change its permissions or
 construct an NSError.
 
-The same client reads `NSURLIsAliasFileKey` and `NSURLIsDirectoryKey` from
+The same client reads `NSURLIsAliasFileKey`, `NSURLIsDirectoryKey` and `NSURLVolumeNameKey` from
 CoreFoundation (their provider in the macOS 10.12 SDK). Each is an immutable
 NSString that both Objective-C and the CFString API can read. The corresponding
-`kCFURL` exports refer to the same guest objects.
+`kCFURL` exports refer to the same guest objects. Reading the volume name key
+does not query a mounted volume.
 
 The [NSLog SDK client](../fixtures/darwin-nslog/) writes message bodies to
 guest stderr. Foundation accepts literal text, `%%` and `%@`. It sends

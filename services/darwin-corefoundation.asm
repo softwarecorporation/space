@@ -87,14 +87,17 @@ dd identifier_name-$$, identifier_ref-$$, bundle_name-$$, bundle_ref-$$, version
 dd cf_version_name-$$, 0x10000 + cf_version_initial-$$
 dd set_export-$$, set_class-$$, mutable_set_export-$$, mutable_set_class-$$
 dd bundle_copy_name-$$, bundle_copy_stub-$$
+dd volume_name-$$, volume_ref-$$, cf_volume_name-$$, volume_ref-$$
 exports_end:
+; Export names must fit the first page. Pack them around the fixed class,
+; constant and protocol addresses; private singletons live in the RX body.
 cf_alias_name: db '_kCFURLIsAliasFileKey',0
 cf_directory_name: db '_kCFURLIsDirectoryKey',0
 alias_name: db '_NSURLIsAliasFileKey',0
 alias_end:
 directory_name: db '_NSURLIsDirectoryKey',0
 directory_end:
-literal_export: db '___CFConstantStringClassReference',0
+stream_read_name: db '_CFReadStreamRead',0
 extern bundle_copy_info
 bundle_copy_stub: jmp bundle_copy_info
 data_ptr_name: db '_CFDataGetBytePtr',0
@@ -119,7 +122,7 @@ user_end:
 host_name: db '_kCFPreferencesAnyHost',0
 host_end:
 allocator_name: db '_kCFAllocatorDefault',0
-identifier_name: db '_kCFBundleIdentifierKey',0
+dictionary_type_name: db '_CFDictionaryGetTypeID',0
 bundle_name: db '_kCFBundleNameKey',0
 version_name: db '_kCFBundleVersionKey',0
 
@@ -141,7 +144,12 @@ directory_string: dq literal_class, 0x7c8, directory_name+1, directory_end-direc
 identifier_string: dq literal_class, 0x7c8, identifier_text, 18
 bundle_string: dq literal_class, 0x7c8, bundle_text, 12
 version_string: dq literal_class, 0x7c8, version_text, 15
+volume_string: dq literal_class, 0x7c8, volume_name+1, volume_end-volume_name-2
 immortal_strings_end:
+defaults_object: dq defaults_class
+null_object: dq null_class
+past: dq date_class, -63114076800.0
+future: dq date_class, 63113904000.0
 identifier_text: db 'CFBundleIdentifier',0
 bundle_text: db 'CFBundleName',0
 version_text: db 'CFBundleVersion',0
@@ -402,7 +410,8 @@ get_uuid_bytes:
 section .provider
 array_at:
     jmp get_array_value
-dictionary_type_name: db '_CFDictionaryGetTypeID',0
+exception_type_export: db '_OBJC_EHTYPE_$_'
+exception_type_name: db 'NSException',0
 section .text
 get_array_value:
     lea rax,[rel empty_array]
@@ -438,11 +447,11 @@ get_array_count:
     mov eax,[rdi+CF_DATA_LEN]
     ret
 
-section .provider
 data_invalid:
     xor eax,eax
     ret
 
+section .provider
 data_type_id:
     mov eax,CF_DATA_TYPE_ID
     ret
@@ -574,12 +583,11 @@ data_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, data_meta_ro
 null_class: dq null_meta, DARWIN_ROOT_CLASS, 0, 0, null_ro
 null_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, null_meta_ro
 null_ref: dq null_object
-null_object: dq null_class
 null_type:
     mov eax,0x43464e31              ; process-local CFNull type ID, not CFBoolean
     ret
 uuid_string_name: db '_CFUUIDCreateString',0
-uuid_create_name: db '_CFUUIDCreate',0
+url_create_name: db '_CFURLCreateFromFSRef',0
 section .rodata
 align 8, db 0
 data_ro: dd 0, 8, 40, 0
@@ -617,7 +625,7 @@ times 0x918-($-$$) db 0            ; original NSData export names and following 
 data_export: db '_OBJC_CLASS_$_'
 data_name: db 'NSData',0
 data_meta_export: db '_OBJC_METACLASS_$_NSData',0
-cf_version_name: db '_kCFCoreFoundationVersionNumber',0
+literal_export: db '___CFConstantStringClassReference',0
 align 8, db 0
 cf_version_initial: dq 1348.28      ; CoreFoundation.tbd current-version in the 10.12 SDK
 section .rodata
@@ -637,7 +645,7 @@ copied_data:
     jmp new_data                ; inherited factories preserve the receiver class
 
 section .provider
-data_create_name: db '_CFDataCreate',0
+error_code_name: db '_CFErrorGetCode',0
 times 0x980-($-$$) db 0
 db 'GHP1'                       ; dictionary pairs may live in the graphical heap
 db 'INS1'                       ; recognizes Foundation objects in the split instance arena
@@ -650,14 +658,14 @@ date_class: dq date_meta, DARWIN_ROOT_CLASS, 0, 0, date_ro
 date_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, date_meta_ro
 defaults_class: dq defaults_meta, DARWIN_ROOT_CLASS, 0, 0, defaults_ro
 defaults_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, defaults_meta_ro
-defaults_object: dq defaults_class
+volume_ref: dq volume_string
 app_scope_ref: dq current_app_string
 app_scope_name: db '_kCFPreferencesCurrentApplication',0
 app_scope_end:
 defaults_export: db '_OBJC_CLASS_$_'
 defaults_name: db 'NSUserDefaults',0
 defaults_meta_export: db '_OBJC_METACLASS_$_NSUserDefaults',0
-url_create_name: db '_CFURLCreateFromFSRef',0
+identifier_name: db '_kCFBundleIdentifierKey',0
 section .rodata
 align 8, db 0
 current_app_string: dq literal_class, 0x7c8, app_scope_name+1, app_scope_end-app_scope_name-2
@@ -721,9 +729,11 @@ value_name: db 'NSValue',0
 url_path_name: db '_CFURLGetFileSystemRepresentation',0
 align 8, db 0
 exception_type: dq DARWIN_EH_ADDRESS_POINT, exception_type_name, DARWIN_EXCEPTION_CLASS
-times 0xb60-($-$$) db 0            ; preserve NSDate singleton and export addresses
-past: dq date_class, -63114076800.0
-future: dq date_class, 63113904000.0
+times 0xb60-($-$$) db 0
+volume_name: db '_NSURLVolumeNameKey',0
+volume_end:
+mutable_data_export: db '_OBJC_CLASS_$_'
+mutable_data_name: db 'NSMutableData',0
 date_export: db '_OBJC_CLASS_$_'
 date_name: db 'NSDate',0
 date_meta_export: db '_OBJC_METACLASS_$_NSDate',0
@@ -734,7 +744,6 @@ date_type_name: db '_CFDateGetTypeID',0
 ; space for its displaced names/trampolines; keep class and constant identities.
 property_name: db '_CFURLCopyResourcePropertyForKey',0
 error_create_name: db '_CFErrorCreate',0
-error_code_name: db '_CFErrorGetCode',0
 error_domain_name: db '_CFErrorGetDomain',0
 error_type_name: db '_CFErrorGetTypeID',0
 osstatus_name: db '_kCFErrorDomainOSStatus',0
@@ -789,7 +798,7 @@ input_stream_name: db 'NSInputStream',0
 input_stream_meta_export: db '_OBJC_METACLASS_$_NSInputStream',0
 stream_open_name: db '_CFReadStreamOpen',0
 stream_close_name: db '_CFReadStreamClose',0
-stream_read_name: db '_CFReadStreamRead',0
+cf_volume_name: db '_kCFURLVolumeNameKey',0
 stream_status_name: db '_CFReadStreamGetStatus',0
 stream_available_name: db '_CFReadStreamHasBytesAvailable',0
 stream_error_name: db '_CFReadStreamGetError',0
@@ -810,8 +819,7 @@ input_stream_class: dq input_stream_meta, stream_class, 0, 0, input_stream_ro
 input_stream_meta: dq DARWIN_ROOT_META, stream_meta, 0, 0, input_stream_meta_ro
 mutable_data_class: dq mutable_data_meta, data_class, 0, 0, mutable_data_ro
 mutable_data_meta: dq DARWIN_ROOT_META, data_meta, 0, 0, mutable_data_meta_ro
-mutable_data_export: db '_OBJC_CLASS_$_'
-mutable_data_name: db 'NSMutableData',0
+cf_version_name: db '_kCFCoreFoundationVersionNumber',0
 mutable_data_meta_export: db '_OBJC_METACLASS_$_NSMutableData',0
 align 8, db 0
 url_class: dq url_meta, DARWIN_ROOT_CLASS, 0, 0, url_ro
@@ -824,8 +832,8 @@ null_name: db 'NSNull',0
 null_meta_export: db '_OBJC_METACLASS_$_NSNull',0
 null_type_name: db '_CFNullGetTypeID',0
 null_constant_name: db '_kCFNull',0
-exception_type_export: db '_OBJC_EHTYPE_$_'
-exception_type_name: db 'NSException',0
+data_create_name: db '_CFDataCreate',0
+uuid_create_name: db '_CFUUIDCreate',0
 times 4080-($-$$) db 0
 db 'CFW1'                       ; XML Foundation worker, requires PRV1 libobjc
 db 'AXE1'                       ; retain/release recognize AX application references

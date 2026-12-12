@@ -38,6 +38,7 @@ int main(void) {
         KEY_TEXT(NSUnderlyingErrorKey, "NSUnderlyingError"),
         URL_KEY(NSURLIsAliasFileKey, kCFURLIsAliasFileKey),
         URL_KEY(NSURLIsDirectoryKey, kCFURLIsDirectoryKey),
+        URL_KEY(NSURLVolumeNameKey, kCFURLVolumeNameKey),
 #undef URL_KEY
 #undef KEY
 #undef KEY_TEXT
