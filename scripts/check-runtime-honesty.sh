@@ -112,9 +112,14 @@ def main() -> int:
         check(f"{name} is a network.in global", f"var {name}: Int" in network)
     check("sock table allows 16 sockets", "const SOCK-MAX = 16" in netstack)
     syn = fn_body(network, "build-tcp-syn-impl") or ""
+    frame = fn_body(network, "build-tcp-frame-impl") or ""
     check(
         "SYN sequence number is taken from tcp-isn",
-        "(tcp-isn >> 24)" in syn and "tcp-isn & 0xFF" in syn,
+        "build-tcp-frame-impl(rip, rport, tcp-isn, 0, 0x02, 0, 0)" in syn
+        and "store8(tcp + 4, (seq >> 24) & 0xFF)" in frame
+        and "store8(tcp + 5, (seq >> 16) & 0xFF)" in frame
+        and "store8(tcp + 6, (seq >> 8) & 0xFF)" in frame
+        and "store8(tcp + 7, seq & 0xFF)" in frame,
     )
     connect = fn_body(netstack, "sock-connect") or ""
     check(
