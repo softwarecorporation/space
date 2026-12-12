@@ -12,10 +12,15 @@ export TMPDIR=$build
 "${NASM:-nasm}" -DARMV6 -f bin "$here/../../services/darwin-rune-locale.asm" -o "$build/rune.bin"
 xxd -i < "$build/rune.bin" > "$build/rune.inc"
 python3 "$here/export-faces.py" > "$build/faces.inc"
-for name in memset msg-send host-page-size geometry putchar atoi perror; do
+clang-19 -target armv6-none-eabi -marm -ffixed-r9 -mfpu=vfp -mfloat-abi=softfp -Os -ffreestanding -ffunction-sections \
+    -c "$here/../../services/darwin-armv6-geometry.c" -o "$build/geometry.arm"
+for name in rect_contains_point make_translation; do
+    llvm-objcopy-19 -O binary --only-section=".text.$name" "$build/geometry.arm" "$build/$name.bin"
+    xxd -i < "$build/$name.bin" > "$build/$name.inc"
+done
+for name in memset msg-send host-page-size putchar atoi perror; do
     unit="$here/$name.S"
     if [[ $name == msg-send ]]; then unit="$here/../../services/darwin-armv6-msgsend.S"; fi
-    if [[ $name == geometry ]]; then unit="$here/../../services/darwin-armv6-geometry.c"; fi
     if [[ $name == host-page-size || $name == atoi ]]; then unit="$here/$name.c"; fi
     clang-19 -target armv6-none-eabi -marm -ffixed-r9 -mfpu=vfp -mfloat-abi=softfp -Os -ffreestanding -c "$unit" -o "$build/$name.arm"
     llvm-objcopy-19 -O binary --only-section=.text "$build/$name.arm" "$build/$name.bin"
@@ -35,8 +40,13 @@ xxd -i < "$build/printf.bin" > "$build/printf.inc"
 cp "$build/msg-send.bin" "$out/msg-send.bin"
 llvm-nm-19 -g --defined-only "$build/msg-send.arm" "$build/putchar.arm" "$build/perror.arm" | awk '$2=="T" {print "#define OFF_"$3" 0x"$1}' > "$build/guest-offsets.h"
 # Link guest calls and literal pools before exporting addresses to the x86 runner.
-for name in live term mach foundation layer uikit cfstring protocol coresurface libgcc crtlink; do
+for name in live term mach foundation layer uikit cfstring protocol coresurface libgcc crtlink color; do
     unit=live-images; entry=${name}_register; extra=(); fp=()
+    if [[ $name == color ]]; then
+        unit=../../services/darwin-armv6-color; entry=CGColorCreate
+        extra=("--defsym=guest_malloc=$(awk '$2=="ARM_MALLOC" {print $3}' "$here/live-layout.h")"
+               "--defsym=guest_free=$(awk '$2=="ARM_FREE" {print $3}' "$here/live-layout.h")")
+    fi
     if [[ $name == libgcc ]]; then unit=../../services/darwin-armv6-libgcc; entry=gcc_udivsi3; fi
     if [[ $name == crtlink ]]; then
         unit=../../services/darwin-armv6-crtlink; entry=crt_lookup

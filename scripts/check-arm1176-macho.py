@@ -36,7 +36,9 @@ def ordinary_launches(root, out, args, cases, common, boot):
         assert sorted(k for k, _, _ in rows) == ([20, 21, 25, 45] if translator else [20, 21, 25])
         for kind, off, size in rows:
             if kind == 20:
-                binary = args.sudoku if selected.is_dir() else selected
+                binary = selected
+                if selected.is_dir():
+                    binary = selected / plistlib.loads((selected/'Info.plist').read_bytes())['CFBundleExecutable']
                 assert blob[off:off+size] == binary.read_bytes()
             if kind == 45:
                 assert blob[off:off+size] == versioned
@@ -88,6 +90,11 @@ def ordinary_launches(root, out, args, cases, common, boot):
     for arg in ('5 edge','x nil'):
         commands.append(('darwinrun atoi '+arg,header+'ARM memory denied\ndarwin: process exit 1'))
     check('ordinary-atoi',client,commands)
+    client = out/'color.macho'
+    entry = 0x1000+28+struct.unpack_from('<I',client.read_bytes(),20)[0]
+    header = f'ARMv6 entry {entry:x} segments 4 dylibs 2 imports 12 indirect 12 relocations 0\n'
+    check('ordinary-color',client,[('darwinrun color'+arg,header+f'ARM interpreted _exit\ndarwin: process exit {status}')
+                                  for arg,status in [('',91),(' A B',93)]])
     if args.iphone_sdk:
         client = out/'rune.macho'
         rune = client.read_bytes()
@@ -112,7 +119,7 @@ def ordinary_launches(root, out, args, cases, common, boot):
                   ('darwinrun point A B',expected.replace('process exit 91','process exit 93'))])
             wrong = out/'atoi-ordinal.macho'
             wrong.write_bytes((out/'point.macho').read_bytes().replace(b'_CGRectContainsPoint',b'_atoi'.ljust(20,b'\0')))
-            check('ordinary-atoi-ordinal',wrong,[('darwinrun wrong',expected.split('\n')[0]+'\nARM resolved 1/2 references; '
+            check('ordinary-atoi-ordinal',wrong,[('darwinrun wrong',expected.split('\n')[0]+'\nARM resolved 2/3 references; '
                   'first unsupported 2004 _atoi from /System/Library/Frameworks/CoreGraphics.framework/CoreGraphics\n'
                   'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
         if label == 'mach-page':
@@ -154,6 +161,13 @@ def ordinary_launches(root, out, args, cases, common, boot):
         if label in ('missing-import', 'entry-in-header', 'misbound-ordinal', 'Sudoku'):
             selected = args.sudoku.parent if label == 'Sudoku' else out/'Arm.app/Contents/Resources'/label
             check('ordinary-'+label, selected, [(f'darwinrun {label}', expected)]*2)
+    if args.mobileterminal:
+        assert hashlib.sha256((args.mobileterminal/'Terminal').read_bytes()).hexdigest() == '34e91d5e4412cb96cd6bf5eafd149315ffeb8ed8f31808a3a73dd46ca8cb14ba'
+        check('ordinary-mobileterminal',args.mobileterminal,[('darwinrun Terminal',
+              'ARMv6 entry 1b70 segments 6 dylibs 9 imports 43 indirect 51 relocations 24\n'
+              'ARM resolved 41/73 references; first unsupported 3f30 _NSLog from '
+              '/System/Library/Frameworks/Foundation.framework/Foundation\n'
+              'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
 
 
 def main():
@@ -161,10 +175,11 @@ def main():
     for name in ('runner', 'translator', 'kernel', 'libsystem', 'build-dir'):
         parser.add_argument('--' + name, required=True, type=Path)
     parser.add_argument('--no-serial-kernel', type=Path, help='also test EOF/EACCES on a kernel whose realm omits the serial grant')
-    parser.add_argument('--iphone-sdk', type=Path, help='compile the Mach page and termination clients against these iPhoneOS SDK headers')
+    parser.add_argument('--iphone-sdk', type=Path, help='compile SDK clients against these iPhoneOS headers')
     parser.add_argument('--cf-owner', type=Path, help='verify the 1A543a ramdisk CoreFoundation export offline; never package it')
     parser.add_argument('--legacy-crt', type=Path, help='also execute the archived iphone-dev csu/crt1.o startup prefix')
     parser.add_argument('--sudoku', type=Path, help='unchanged Sudoku.app/Sudoku in its original flat bundle (not redistributed)')
+    parser.add_argument('--mobileterminal', type=Path, help='check binding of the original MobileTerminal v85 Terminal.app bundle')
     args = parser.parse_args()
     if args.cf_owner and not args.iphone_sdk:
         parser.error('--cf-owner requires --iphone-sdk')
@@ -191,13 +206,14 @@ def main():
                                ('ordinal-client','super-stret',['-DORDINAL_CLIENT','-DSUPER_CLIENT','-DSTRET_CLIENT']),
                                *crt_clients,
                                ('point-client','point',[]),
+                               ('color-client','color',[]),
                                *([('rune-client','rune',[])] if args.iphone_sdk else []),
                                ('mach-page-client','mach-page',[]), ('mach-page-client','mach-hook',['-DREQUIRE_MACH_INIT']),
                                ('termination-client','termination',[]),
                                ('termination-client','termination-thumb',['-DTHUMB_CLIENT']),
                                ('live-client','live-frame',['-DEH_FRAME']), ('live-client','live-bare',[]),
                                ('live-client','live-remove',['-DREMOVE_HOOK'])]:
-        sdk = ['-DIPHONE_SDK','-isysroot',args.iphone_sdk.resolve()] if args.iphone_sdk and client in ('termination-client','mach-page-client','point-client','rune-client') else []
+        sdk = ['-DIPHONE_SDK','-isysroot',args.iphone_sdk.resolve()] if args.iphone_sdk and client in ('termination-client','mach-page-client','point-client','color-client','rune-client') else []
         mode = '-mthumb' if '-DTHUMB_CLIENT' in flags else '-marm'
         obj = out/(exe+'.client.o')
         run('clang-19', '-target', 'armv6-apple-ios2.0', mode, '-O1', '-ffreestanding',
@@ -207,13 +223,14 @@ def main():
         if client == 'crt-common': wrapper = 'crt-common.S'
         if client == 'mach-page-client': wrapper = 'mach-page-client.S'
         if client == 'point-client': wrapper = 'point-client.S'
+        if client == 'color-client': wrapper = 'color-client.S'
         if client == 'rune-client': wrapper = 'rune-client.S'
         if client == 'termination-client':
             wrapper = 'termination-client.S'
             symbols = subprocess.check_output(['llvm-nm-19','--defined-only',obj], text=True)
             offsets = re.findall(r'^([0-9a-f]+) T _(\w+)$', symbols, re.M)
             (out/'termination-offsets.inc').write_text(''.join(f'.set off_{name},0x{addr}\n' for addr,name in offsets))
-        if client in ('termination-client','rune-client'):
+        if client in ('termination-client','rune-client','color-client'):
             # No unlinked imports or fixups may be lost when copying Clang's text.
             listing = subprocess.check_output(['llvm-objdump-19','--macho','--reloc',obj], text=True)
             assert 'Relocation information' not in listing, listing
@@ -238,13 +255,13 @@ def main():
     cases = [('compiled', original, common + '\nARM interpreted _exit\ndarwin: process exit 67')]
     point = (out/'point.macho').read_bytes()
     entry = 0x1000+28+struct.unpack_from('<I',point,20)[0]
-    point_header = f'ARMv6 entry {entry:x} segments 4 dylibs 2 imports 2 indirect 2 relocations 0\n'
+    point_header = f'ARMv6 entry {entry:x} segments 4 dylibs 2 imports 3 indirect 3 relocations 0\n'
     cases.append(('point-client',point,point_header+'ARM interpreted _exit\ndarwin: process exit 91'))
     wrong = bytearray(point)
     wrong[8192+12+7] = 1  # bind the point query to libSystem instead of CoreGraphics
-    cases.append(('point-ordinal',wrong,point_header+'ARM resolved 1/2 references; first unsupported 2004 _CGRectContainsPoint from '+lib+'\n'+unsupported))
+    cases.append(('point-ordinal',wrong,point_header+'ARM resolved 2/3 references; first unsupported 2004 _CGRectContainsPoint from '+lib+'\n'+unsupported))
     cases.append(('putchar-ordinal',point.replace(b'_CGRectContainsPoint', b'_putchar'.ljust(len('_CGRectContainsPoint'), b'\0')),
-                  point_header+'ARM resolved 1/2 references; first unsupported 2004 _putchar from '
+                  point_header+'ARM resolved 2/3 references; first unsupported 2004 _putchar from '
                   '/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics\n'+unsupported))
     for label,n,reply in [('mach-page',5,'ARM interpreted _exit\ndarwin: process exit 71'),
                           ('mach-hook',6,'ARM interpreted _exit\ndarwin: process exit 71')]:
@@ -255,6 +272,11 @@ def main():
         payload = (out/(label+'.macho')).read_bytes()
         entry = 0x1000+28+struct.unpack_from('<I',payload,20)[0]
         header = f'ARMv6 entry {entry:x} segments 5 dylibs 1 imports 1 indirect 1 relocations 0'
+        if label == 'common-pointer':
+            header = f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 1 indirect 2 relocations 0'
+            changed = bytearray(payload)
+            struct.pack_into('<I',changed,4100,0x7004)  # valid neighbor, wrong definition
+            cases.append(('mismatched-common-pointer',changed,denied))
         cases.append((label,payload,header+'\nARM interpreted _exit\ndarwin: process exit 51'))
         if label == 'crt-common':
             segment = payload.index(b'__DATA__')-8
@@ -272,11 +294,6 @@ def main():
         entry = 0x1000+28+struct.unpack_from('<I',termination,20)[0]
         cases.append((label, termination, f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 5 indirect 5 relocations 0'
                       '\nARM interpreted _exit\ndarwin: process exit 231'))
-        if label == 'common-pointer':
-            header = f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 1 indirect 2 relocations 0'
-            changed = bytearray(payload)
-            struct.pack_into('<I',changed,4100,0x7004)  # valid neighbor, wrong definition
-            cases.append(('mismatched-common-pointer',changed,denied))
     # exit without an explicit _exit or atexit import still terminates normally.
     cases.append(('empty-exit',original.replace(b'__exit\0',b'_exit\0\0'),cases[0][2]))
     for label, status in [('live-frame',91), ('live-bare',61)]:

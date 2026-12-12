@@ -10,6 +10,7 @@
 #include "foundation-symbols.h"
 #include "layer-symbols.h"
 #include "coresurface-symbols.h"
+#include "color-symbols.h"
 #include "libgcc-symbols.h"
 #include "crtlink-symbols.h"
 #include "cfstring-symbols.h"
@@ -40,8 +41,8 @@ static unsigned image_capacity=65536;
 static uint32_t ool_page[page/4];
 static uint32_t pagezero_bytes;
 static int ool_live;
-enum { prior_region_ceiling=max_regions+26, cs_region_slots=8 };
-static struct region { uint32_t base, length, perm; unsigned char *storage; } regions[prior_region_ceiling+cs_region_slots+arm_max_sections+3];
+enum { prior_region_ceiling=max_regions+26, cs_region_slots=8, color_region_slots=4 };
+static struct region { uint32_t base, length, perm; unsigned char *storage; } regions[prior_region_ceiling+cs_region_slots+color_region_slots+arm_max_sections+3];
 static unsigned count, region_limit=max_regions,region_ceiling=prior_region_ceiling;
 static int process_image;
 static int uikit_mapped;
@@ -168,7 +169,11 @@ static const unsigned char dispatch[] = {
 }, host_page[] = {
 #include "host-page-size.inc"
 }, point_query[] = {
-#include "geometry.inc"
+#include "rect_contains_point.inc"
+}, color_code[] = {
+#include "color.inc"
+}, translation[] = {
+#include "make_translation.inc"
 }, output_code[] = {
 #include "putchar.inc"
 }, perror_code[] = {
@@ -222,6 +227,7 @@ _Static_assert(sizeof foundation_code<=2*page && sizeof foundation_ro<=2*page &&
 _Static_assert(ARM_UIKIT_CODE+sizeof uikit_code<=ARM_CFSTRING_CODE && sizeof uikit_ro<=page, "ARM UIKit mapping bounds");
 _Static_assert(sizeof layer_code<=page && sizeof layer_ro<=page,"ARM LayerKit mapping bounds");
 _Static_assert(sizeof cs_code<=page && sizeof cs_ro<=page,"ARM CoreSurface mapping bounds");
+_Static_assert(sizeof color_code<=page,"ARM CoreGraphics color mapping bounds");
 _Static_assert(sizeof gcc_code<=page && sizeof crt_code<=page && sizeof crt_ro<=page,"ARM runtime mappings");
 static const uint32_t layer_vas[]={VA_lk_layer};
 static const uint32_t protocol_vas[]={VA_objc_object,VA_objc_protocol_class};
@@ -325,6 +331,12 @@ static const struct arm_export exports[] = {
     SEND(objc_msgSend), SEND(objc_msgSendSuper), SEND(objc_msgSend_stret), SEND(objc_msgSendSuper_stret),
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
     {coregraphics, "_CGRectContainsPoint", 0x186000, rd|ex, sizeof point_query, point_query},
+    {coregraphics, "_CGAffineTransformMakeTranslation", 0x186800, rd|ex, sizeof translation, translation},
+#define COLOR(name) {coregraphics,"_CGColor" #name,VA_CGColor##name,rd|ex,0,NULL}
+    COLOR(SpaceCreateDeviceRGB), COLOR(SpaceGetNumberOfComponents), COLOR(SpaceRetain), COLOR(SpaceRelease),
+    COLOR(Create), COLOR(GetComponents), COLOR(GetNumberOfComponents), COLOR(GetAlpha), COLOR(GetColorSpace),
+    COLOR(Retain), COLOR(Release),
+#undef COLOR
     DRAW_CALLS(DRAW_EXPORT)
     {libsystem, "_host_page_size", 0x184000, rd|ex, sizeof host_page, host_page},
     {libsystem, "_vm_page_size", 0x185000, rd|wr, 4, &page_geometry[0]},
@@ -779,13 +791,14 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         }
     }
     unsigned char target[arm_max_refs], needed[export_count] = {0};
-    unsigned resolved = 0, first = plan.refs;
+    unsigned resolved = 0, first = plan.refs, colors = 0;
     for (unsigned i=0; i<plan.refs; ++i) {
         const struct arm_reference *r = &plan.ref[i];
         target[i] = binding(libs[r->ordinal-1],r,objc && runtime ? classes : 0,cs);
         if (target[i] != export_count) {
             ++resolved;
             if (r->kind != S_SYMBOL_STUBS) needed[target[i]] = 1;
+            colors |= contains(exports[target[i]].va,4,ARM_COLOR_CODE,sizeof color_code);
         } else if (first == plan.refs) first = i;
     }
     if (first != plan.refs) {
@@ -834,12 +847,20 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     if ((needed[app_main] || needed[app_cell]) && (!objc || classes!=4)) return 2;
     if (needed[gs_location]) ++region_limit; /* one checked GraphicsServices RX veneer */
     if (needed[default_locale]) ++region_limit;
+    if (colors) {
+        region_ceiling+=color_region_slots;
+        ++region_limit;
+        if (!map(ARM_COLOR_CODE,sizeof color_code,rd|ex,color_code,&used)) return 2;
+    }
     if (cs) {
         region_ceiling+=cs_region_slots; /* provider, CF strings and heap veneers/cell only */
-        region_limit+=3+!needed[malloc_fn]+!needed[free_fn]+!needed[error_cell];
+        region_limit+=3;
         if (!map(ARM_CORESURFACE_CODE,sizeof cs_code,rd|ex,cs_code,&used) ||
             !map(ARM_CORESURFACE_RO,sizeof cs_ro,rd,cs_ro,&used) ||
             !map(ARM_CORESURFACE_STATE,64,rd|wr,NULL,&used)) return 2;
+    }
+    if (cs || colors) {
+        region_limit+=!needed[malloc_fn]+!needed[free_fn]+!needed[error_cell];
         needed[malloc_fn]=needed[free_fn]=needed[error_cell]=1;
     }
     if (needed[literal_class] || cs) {
@@ -902,6 +923,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         if (!needed[i]) continue;
         if (i == normal_exit || i == register_exit || i==app_main || i==app_cell || e->required_class || i==literal_class) continue;
         if (e->lib==libgcc || e->lib==coresurface || contains(e->va,4,ARM_CORESURFACE_CODE,sizeof cs_code)) continue;
+        if (contains(e->va,4,ARM_COLOR_CODE,sizeof color_code)) continue;
         if (contains(e->va,4,ARM_PROTOCOL_CODE,sizeof protocol_code)) continue;
         if (contains(e->va,4,current_context,sizeof draw_code)) { draw=1; continue; }
         if (contains(e->va,4,dispatch_base,sizeof dispatch)) { sends = 1; continue; }
@@ -943,6 +965,10 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     for (unsigned j=0; j<plan.refs; ++j) {
         if (plan.ref[j].kind == S_SYMBOL_STUBS) continue; /* never patch instructions */
         write32(NULL, plan.ref[j].va, exports[target[j]].va + plan.ref[j].addend); ++pointers;
+        if (plan.ref[j].literal_isa && !read32(NULL,plan.ref[j].va+12)) {
+            /* The zero length word itself is a NUL in the sealed descriptor. */
+            write32(NULL,plan.ref[j].va+8,plan.ref[j].va+12);
+        }
     }
     for (unsigned j=0;j<plan.sections;++j) if (plan.section[j].role==constant_strings) regions[j].perm=rd;
     if (!pointers || argc < 1 || argc > 32) return 2;
@@ -968,10 +994,6 @@ static void enter_arm(const arm_bus_t *bus, uint32_t pc, uint32_t sp, uint32_t l
     arm_set_mode(&cpu, ARM_MODE_USR);
     cpu.cp15.cpacr |= (3u << ARM_CPACR_CP10_SHIFT) | (3u << ARM_CPACR_CP11_SHIFT);
     cpu.vfp_fpexc = ARM_FPEXC_EN;
-        if (plan.ref[j].literal_isa && !read32(NULL,plan.ref[j].va+12)) {
-            /* The zero length word itself is a NUL in the sealed descriptor. */
-            write32(NULL,plan.ref[j].va+8,plan.ref[j].va+12);
-        }
     if (pc & 1) cpu.cpsr |= ARM_CPSR_T;
     cpu.r[15] = pc & ~1u; cpu.r[14] = lr; cpu.r[13] = sp;
 }

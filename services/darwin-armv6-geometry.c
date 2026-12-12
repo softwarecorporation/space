@@ -11,3 +11,9 @@ static inline int contains(float origin, float extent, float value) {
 _Bool rect_contains_point(struct rect rect, struct point point) {
     return contains(rect.origin.x, rect.width, point.x) && contains(rect.origin.y, rect.height, point.y);
 }
+
+struct transform { float a, b, c, d, tx, ty; };
+
+struct transform make_translation(float tx, float ty) {
+    return (struct transform){1, 0, 0, 1, tx, ty};
+}
