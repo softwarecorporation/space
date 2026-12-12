@@ -113,10 +113,13 @@ capacity with ordinary outlets, not those binding and help semantics.
 Sloth's scroll view 182 owns header 189, but the header's visual parent is
 clip 190, which has no independent editor identity. The reader checks that
 layout, both scroller targets and the reciprocal header and outline references
-in a synthetic empty-outline archive. The connected guest refuses this graph
-before initialization because AppKit cannot yet create the views. Sloth's
-first unrecognized class is `NSTableHeaderCell` (row 206). The original
-guest exits 127 before delegate initialization.
+in a synthetic empty-outline archive. The SDK probe also reads a single
+column's identifier and title. The column owns its data cell, whose control
+is the outline. The connected guest refuses the scroll graph before
+initialization because AppKit cannot yet create the views. The first
+unrecognized class descriptor in Sloth is `NSNib` (row 225), used for a
+reusable table cell archive. The original guest exits 127 before delegate
+initialization.
 
 The [process client](../fixtures/darwin-self-process/self-process.c) launches
 under an alias. `proc_name` and `proc_pidpath` read the packaged image name

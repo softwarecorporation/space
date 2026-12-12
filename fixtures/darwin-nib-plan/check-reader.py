@@ -34,7 +34,7 @@ plan.argtypes = [c.c_char_p,c.c_uint,c.POINTER(Plan)]
 classes = ['NSCustomObject','NSMenu','NSMenuItem','NSWindowTemplate','NSView','NSTextField','NSButton',
            'NSImageView','NSTextFieldCell','NSButtonCell','NSImageCell','NSSearchField','NSSearchFieldCell','NSBox',
            'NSPopUpButton','NSClassSwapper','NSPopUpButtonCell','NSScrollView','NSClipView','NSOutlineView',
-           'NSTableHeaderView','NSScroller']
+           'NSTableHeaderView','NSScroller','NSTableColumn']
 
 
 def run(blob, valid):
@@ -61,6 +61,10 @@ def run(blob, valid):
         v = o[x.uid]; cls = get(v,'$class')['$classname']; assert cls == classes[x.kind-1]
         p = o[x.parent]; ordinal = 0xffffffff
         if x.kind == 3: ordinal = members(p,'NSMenuItems').index(x.uid)
+        if x.kind == 23:
+            ordinal = members(p,'NSTableColumns').index(x.uid)
+            assert text(x.value) == value(get(v,'NSHeaderCell'),'NSContents')
+            assert text(x.key) == value(v,'NSIdentifier')
         if x.kind in (6,7,8,12,14,15,16,18,19,20,21,22):
             child = v['NSSuperview'].data if x.kind==21 else x.uid
             ordinal = members(p,'NSSubviews').index(child)
@@ -454,6 +458,54 @@ for desc,fn in scroll_bad.items():
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='wrong header table' and len(sys.argv)>3: (Path(sys.argv[3])/'BadScroll.nib').write_bytes(blob)
 
+# Sloth rows 197–215. Only the column and data cell have editor identities.
+# The cell's control is the outline, not its owner.
+a=plistlib.loads(scrolled); o=a['$objects']
+header_cell=add({'$class':add({'$classname':'NSTableHeaderCell','$classes':['NSTableHeaderCell',*o[172]['$classes']]}),
+                 'NSCellFlags':612368448,'NSCellFlags2':268437504,'NSSupport':U(180),
+                 'NSBackgroundColor':U(164),'NSTextColor':U(169),'NSContents':add('Processes')})
+data_cell=add({'$class':U(172),'NSControlView':outline,'NSCellFlags':874512449,'NSCellFlags2':268437504,
+               'NSSupport':U(190),'NSBackgroundColor':U(164),'NSTextColor':U(169),'NSContents':add('Text Cell')})
+sort_key=add('name'); sort_selector=add('compare:')
+sort=add({'$class':add({'$classname':'NSSortDescriptor','$classes':['NSSortDescriptor','NSObject']}),
+          'NSAscending':True,'NSKey':sort_key,'NSSelector':sort_selector})
+column=add({'$class':add({'$classname':'NSTableColumn','$classes':['NSTableColumn','NSObject']}),
+            'NSTableView':outline,'NSHeaderCell':header_cell,'NSDataCell':data_cell,'NSIdentifier':add('children'),
+            'NSSortDescriptorPrototype':sort,'NSIsResizeable':True,'NSResizingMask':1,
+            'NSMinWidth':40.0,'NSWidth':845.0,'NSMaxWidth':10000.0})
+columns=add({'$class':U(55),'NS.objects':[column]})
+o[outline.data]['NSTableColumns']=columns
+for uid,parent in ((column,outline),(data_cell,column)):
+    o[318]['NS.objects'].append(uid); o[324]['NS.objects'].append(parent)
+    o[325]['NS.objects'].append(uid); o[326]['NS.objects'].append(add(uid.data))
+column_blob=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+q=run(column_blob,True); assert q.n==62 and q.m==51
+if len(sys.argv)>3: (Path(sys.argv[3])/'Column.nib').write_bytes(column_blob)
+o[sort_key.data]='children'  # A sort key may match the column identifier.
+o[column.data].update(NSWidth=40.0)
+reverse_uids(a)
+run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),True)
+
+column_bad = {
+    'duplicate column': lambda o: o[columns.data]['NS.objects'].append(column),
+    'wrong column owner': lambda o: o[324]['NS.objects'].__setitem__(o[318]['NS.objects'].index(column),clip),
+    'wrong data cell owner': lambda o: o[324]['NS.objects'].__setitem__(o[318]['NS.objects'].index(data_cell),outline),
+    'wrong column table': lambda o: o[column.data].update(NSTableView=header),
+    'wrong data cell control': lambda o: o[data_cell.data].update(NSControlView=column),
+    'wrong sort selector': lambda o: o.__setitem__(sort_selector.data,'sort:'),
+    'selector as sort key': lambda o: o.__setitem__(sort_key.data,'children:'),
+    'missing sort key': lambda o: o.__setitem__(sort_key.data,''),
+    'nonfinite width': lambda o: o[column.data].update(NSWidth=float('nan')),
+    'unbounded maximum': lambda o: o[column.data].update(NSMaxWidth=float('inf')),
+    'negative minimum width': lambda o: o[column.data].update(NSMinWidth=-1.0),
+    'below minimum width': lambda o: o[column.data].update(NSWidth=39.0),
+    'above maximum width': lambda o: o[column.data].update(NSMaxWidth=844.0),
+}
+for desc,fn in column_bad.items():
+    a=plistlib.loads(column_blob); fn(a['$objects'])
+    try: run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),False)
+    except AssertionError as e: raise AssertionError(desc) from e
+
 # Both popup shapes on the Return graph. The cell owns the menu; the selected
 # item is a reference into its ordered children, not a second ownership edge.
 a=plistlib.loads(returned); o=a['$objects']
@@ -657,4 +709,4 @@ for desc, fn in bad.items():
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='wrong cell' and len(sys.argv)>3: (Path(sys.argv[3])/'Invalid.nib').write_bytes(b)
 if len(sys.argv)>3: (Path(sys.argv[3])/'Permuted.nib').write_bytes(permuted)
-print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return, eight shared-source switches, search field, two separators, scroll hierarchy and two popups projected; custom gray metadata validated; {len(bad)+len(key_bad)+len(switch_bad)+len(search_bad)+len(box_bad)+len(scroll_bad)+len(popup_bad)+len(gray_bad)} malformed and 5 expanded refusals left output untouched')
+print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return, eight shared-source switches, search field, two separators, scroll hierarchy, outline column and two popups projected; custom gray metadata validated; {len(bad)+len(key_bad)+len(switch_bad)+len(search_bad)+len(box_bad)+len(scroll_bad)+len(column_bad)+len(popup_bad)+len(gray_bad)} malformed and 5 expanded refusals left output untouched')

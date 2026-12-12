@@ -10,7 +10,7 @@ enum nib_plan_kind {
     nib_custom=1, nib_menu, nib_item, nib_window_template, nib_view,
     nib_text, nib_button_view, nib_image, nib_text_cell, nib_button_cell, nib_image_cell,
     nib_search, nib_search_cell, nib_separator, nib_popup, nib_popup_subclass, nib_popup_cell,
-    nib_scroll, nib_clip, nib_outline, nib_header, nib_scroller
+    nib_scroll, nib_clip, nib_outline, nib_header, nib_scroller, nib_column
 };
 enum { nib_plan_disabled=1, nib_plan_separator=2,
        nib_plan_switch=4, nib_plan_checked=8 }; /* checked switch or selected popup item */

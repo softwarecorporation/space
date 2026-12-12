@@ -129,6 +129,12 @@ checks all six frames, owners and positions. `BadScroll.nib` points the
 header at the wrong table and must leave the entire output untouched.
 AppKit rejects the valid graph before guest initialization until it can
 create these views. No scroller action is sent during preflight.
+`Column.nib` adds one `NSTableColumn` and its data cell (62 objects,
+51 links). The header cell supplies the title and the column supplies the
+identifier. Neither the header cell nor the ascending `compare:` sort
+prototype is a binding endpoint. The reader checks positive, ordered
+widths up to 32,767 and a single identifier as the sort key. No comparison
+runs while the archive is mapped. Nested reusable views remain unsupported.
 `Popups.nib` extends the Return graph to 65 objects and 56 links. The class
 swapper names a custom `NSPopUpButton` subclass with an empty menu and index
 −1. The ordinary popup's cell owns a different menu. Its selected item must

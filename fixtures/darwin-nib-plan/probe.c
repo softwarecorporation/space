@@ -142,6 +142,27 @@ int main(void)
     unsigned clip=view(nib_clip,scroll,0,1,0,848,468);
     if (!scroll || !clip || !view(nib_outline,clip,0,0,0,848,445) || !view(nib_header,scroll,1,0,0,848,17) ||
         !view(nib_scroller,scroll,2,1,119,223,15) || !view(nib_scroller,scroll,4,224,17,15,102)) return 34;
+    n=load("/Applications/Plan.app/Contents/Resources/Column.nib");
+    if (!n || !darwin_nib_startup_plan(archive,n,&plan) || plan.object_count!=62 || plan.link_count!=51) return 37;
+    unsigned outline=view(nib_outline,clip,0,0,0,848,445),column=0,data=0;
+    for (unsigned i=0;i<plan.object_count;++i) {
+        struct nib_plan_object o=plan.objects[i];
+        if (o.kind!=nib_column) continue;
+        if (!outline || column || o.parent!=outline || o.ordinal || o.flags ||
+            o.value.off>(unsigned)n || o.value.len>(unsigned)n-o.value.off ||
+            o.key.off>(unsigned)n || o.key.len>(unsigned)n-o.key.off ||
+            !equals(o.value,"Processes") || !equals(o.key,"children")) return 38;
+        column=o.uid;
+    }
+    if (!column) return 39;
+    for (unsigned i=0;i<plan.object_count;++i) {
+        struct nib_plan_object o=plan.objects[i];
+        if (o.parent!=column) continue;
+        if (o.kind!=nib_text_cell || o.ordinal!=~0u || o.value.off>(unsigned)n ||
+            o.value.len>(unsigned)n-o.value.off || !equals(o.value,"Text Cell")) return 40;
+        ++data;
+    }
+    if (data!=1) return 41;
     n=load("/Applications/Plan.app/Contents/Resources/BadScroll.nib");
     memset(&plan,0x5a,sizeof plan);
     if (!n || darwin_nib_startup_plan(archive,n,&plan)) return 35;
