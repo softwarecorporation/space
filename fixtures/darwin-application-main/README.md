@@ -100,6 +100,12 @@ default before a direct click reverses it. `cell-disclosure` targets the
 cell instead, and `setter-disclosure` requests `setTarget:`. Both must fail
 before `init` even though the setter also takes one object argument.
 
+`tree-binding` connects a tree controller to the delegate's two array getters.
+At `awakeFromNib` the guest checks a nested file's identity, replaces the
+process list and sorts it with its own comparator. After launch it removes
+the sort and checks that the original array order returns. `bad-abi-tree-binding`
+uses the same archive with a Boolean sort getter and must stop before `init`.
+
 The popup checks extend the Return-key archive.
 `popups` verifies two distinct standard controls, an empty menu and a
 non-first selection before launch. After launch, the client dispatches Read

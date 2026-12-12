@@ -48,6 +48,9 @@ static BOOL actionPresent(NSMenuItem *item) {
 @interface SpectacleAppDelegate : NSObject <NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate>
 @property(strong,nonatomic) NSWindow *accessiblityAccessDialogWindow;
 @property(strong,nonatomic) NSMenu *statusItemMenu;
+#ifdef TREE_BINDING
+@property(strong,nonatomic) NSTreeController *treeController;
+#endif
 #ifdef DEFAULTS
 @property(strong,nonatomic) NSUserDefaultsController *defaultsController;
 #endif
@@ -59,7 +62,32 @@ OUTLETS(PROPERTY)
 @end
 static unsigned stage;
 @implementation SpectacleAppDelegate
-- (id)init { self=[super init]; if (self) puts("connected: init"); return self; }
+#ifdef TREE_BINDING
+static NSArray *rows, *orders;
+static unsigned comparisons;
+- (NSArray *)content { return rows; }
+#ifdef BAD_TREE_ABI
+- (BOOL)sortDescriptors { exit(112); }
+#else
+- (NSArray *)sortDescriptors { return orders; }
+#endif
+static BOOL treeOrder(NSTreeController *tree, id first, id second) {
+    NSTreeNode *root=tree.arrangedObjects;
+    return root.childNodes.count==2 && root.childNodes[0].representedObject==first &&
+        root.childNodes[1].representedObject==second;
+}
+#endif
+- (id)init {
+    self=[super init];
+    if (self) {
+        puts("connected: init");
+#ifdef TREE_BINDING
+        rows=@[@{@"name":@"parent", @"children":@[@{@"name":@"leaf"}]}];
+        orders=[NSMutableArray array];
+#endif
+    }
+    return self;
+}
 - (void)setAccessiblityAccessDialogWindow:(NSWindow *)w {
     if (_accessiblityAccessDialogWindow || !w) exit(7);
     _accessiblityAccessDialogWindow=w; puts("connected: window setter");
@@ -355,6 +383,24 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #endif
 #elif defined(INITIAL_FIRST_RESPONDER)
     puts("connected: awake verified initial search responder, template ownership, restored delegate and silent setter, 27 outlets and 27 actions");
+#elif defined(TREE_BINDING)
+    NSTreeController *tree=self.treeController;
+    if (object_getClass(tree)!=NSTreeController.class || ![tree.childrenKeyPath isEqualToString:@"children"]) exit(113);
+    NSTreeNode *root=tree.arrangedObjects;
+    if (root.childNodes.count!=1 || root.childNodes[0].representedObject!=rows[0] ||
+        root.childNodes[0].childNodes.count!=1) exit(114);
+    NSTreeNode *leaf=root.childNodes[0].childNodes[0];
+    if (!leaf.isLeaf || leaf.representedObject!=rows[0][@"children"][0]) exit(115);
+    // Change only the delegate getters' backing arrays, never the controller.
+    rows=@[@{@"name":@"alpha"}, @{@"name":@"z"}];
+    if (!treeOrder(tree,rows[0],rows[1])) exit(116);
+    orders=@[[NSSortDescriptor sortDescriptorWithKey:@"name" ascending:YES comparator:^NSComparisonResult(id a,id b) {
+        ++comparisons;
+        NSUInteger left=[a length], right=[b length];
+        return (left>right)-(left<right);
+    }]];
+    if (!treeOrder(tree,rows[1],rows[0]) || !comparisons) exit(117);
+    puts("connected: awake verified nested tree identity, replaced content and sorted by name length");
 #else
 #ifdef WINDOW_DELEGATE
     puts("connected: awake verified 25 outlets and 27 actions");
@@ -366,6 +412,12 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 - (void)applicationWillFinishLaunching:(NSNotification *)n { if (n.object!=NSApp || stage!=1) exit(15); stage=2; }
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
     if (n.object!=NSApp || stage!=2) exit(16);
+#ifdef TREE_BINDING
+    if (!treeOrder(self.treeController,rows[1],rows[0])) exit(118);
+    orders=[NSMutableArray array];
+    if (!treeOrder(self.treeController,rows[0],rows[1])) exit(119);
+    puts("connected: did restored source order through tree binding");
+#endif
 #if defined(LOCK_IMAGE) || defined(DISCLOSURE) || defined(INITIAL_FIRST_RESPONDER)
     if (presentModal) {
         [NSApp runModalForWindow:self.accessiblityAccessDialogWindow];

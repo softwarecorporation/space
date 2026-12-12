@@ -1,5 +1,5 @@
 /* An arrangement owns its nodes, not copies of the guest's model objects. */
-extern __attribute__((visibility("hidden"))) const char tree_controller_class[],tree_node_class[];
+extern __attribute__((visibility("hidden"))) const char tree_node_class[];
 struct tree_node {
     const void *isa, *proxy, *model, *reserved[2], *children;
     struct tree_node *parent;
@@ -9,7 +9,8 @@ struct tree_controller {
     const void *isa, *content, *reserved[18];
     const void *key, *sort;
     struct tree_node *root;
-    unsigned long building, padding[8];
+    const void *model;
+    unsigned long building, padding[7];
 };
 _Static_assert(sizeof(struct tree_controller)==256 && sizeof(struct tree_node)==64,"10.12 tree instance sizes");
 
@@ -72,31 +73,66 @@ static struct tree_node *tree_build(struct tree_controller *t,struct tree_node *
     return n;
 }
 
-const void *tree_content(struct tree_controller *t) { return t->content; }
+static void tree_bind_model(void *controller,const void *model)
+{
+    /* Both top-level objects live for the activation. Avoid a retain cycle
+     * through the model's strong treeController outlet. */
+    struct tree_controller *t=controller;
+    t->model=model;
+}
+static void tree_copy_sort(struct tree_controller *t,const void *sort)
+{
+    size_t count=tree_count(sort);
+    for (size_t i=0;i<count;i++) require_instance_class(appkit_send(sort,"objectAtIndex:",i),sort_class);
+    appkit_replace(&t->sort,sort,"copy");
+}
+static void tree_refresh(struct tree_controller *t,int force)
+{
+    if (!t->model && !force) return;
+    if (t->building) appkit_unsupported();
+    t->building=1;
+    if (t->model) {
+        const void *content=appkit_send(t->model,"content");
+        tree_count(content);
+        if (content!=t->content) {
+            appkit_replace(&t->content,content,"retain");
+            force=1;
+        }
+        const void *sort=appkit_send(t->model,"sortDescriptors");
+        size_t count=tree_count(sort);
+        int changed=count!=(size_t)appkit_send(t->sort,"count");
+        for (size_t i=0;!changed && i<count;i++)
+            changed=appkit_send(sort,"objectAtIndex:",i)!=appkit_send(t->sort,"objectAtIndex:",i);
+        if (changed) {
+            tree_copy_sort(t,sort);
+            force=1;
+        }
+    }
+    if (force) {
+        struct tree_node *old=t->root;
+        t->root=tree_build(t,NULL,NULL,0);
+        appkit_send(old,"release");
+    }
+    t->building=0;
+}
+const void *tree_content(struct tree_controller *t) { tree_refresh(t,0); return t->content; }
 const void *tree_key(struct tree_controller *t) { return t->key; }
 const void *tree_sort(struct tree_controller *t)
 {
+    tree_refresh(t,0);
     if (!t->sort) t->sort=projected_array(NULL,0);
     return t->sort;
 }
-void tree_rearrange(struct tree_controller *t)
-{
-    if (t->building) appkit_unsupported();
-    t->building=1;
-    struct tree_node *old=t->root;
-    t->root=tree_build(t,NULL,NULL,0);
-    t->building=0;
-    appkit_send(old,"release");
-}
+void tree_rearrange(struct tree_controller *t) { tree_refresh(t,1); }
 struct tree_node *tree_arranged(struct tree_controller *t)
 {
-    if (!t->root) tree_rearrange(t);
+    tree_refresh(t,!t->root);
     return t->root;
 }
 void tree_set_content(struct tree_controller *t,const char *cmd,const void *content)
 {
     (void)cmd;
-    if (t->building) appkit_unsupported();
+    if (t->building || t->model) appkit_unsupported();
     tree_count(content);
     appkit_replace(&t->content,content,"retain");
     if (t->root) tree_rearrange(t);
@@ -117,10 +153,8 @@ void tree_set_key(struct tree_controller *t,const char *cmd,const void *key)
 void tree_set_sort(struct tree_controller *t,const char *cmd,const void *sort)
 {
     (void)cmd;
-    if (t->building) appkit_unsupported();
-    size_t count=tree_count(sort);
-    for (size_t i=0;i<count;i++) require_instance_class(appkit_send(sort,"objectAtIndex:",i),sort_class);
-    appkit_replace(&t->sort,sort,"copy");
+    if (t->building || t->model) appkit_unsupported();
+    tree_copy_sort(t,sort);
     if (t->root) tree_rearrange(t);
 }
 void tree_dealloc(struct tree_controller *t)

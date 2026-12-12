@@ -849,18 +849,24 @@ for desc,fn in tree_bad.items():
     try: run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),False)
     except AssertionError as e: raise AssertionError(desc) from e
 
-# Bind the same model through both tree getters and the outline's content.
-a=plistlib.loads(scrolled); o=a['$objects']
-tree=add_tree()[0]
-outline_out=scroll_outlet(U(9),outline,'outlineView')
-connector=descriptor('NSNibBindingConnector','NSNibConnector')
 def tree_binding(src,dst,name,path):
     uid=scroll_outlet(src,dst,name+': '+path)
     o[uid].update({'$class':connector,'NSNibBindingConnectorVersion':2,'NSBinding':add(name),'NSKeyPath':add(path)})
     return uid
 
-sort=tree_binding(tree,U(9),'sortDescriptors','self.sortDescriptors')
-content=tree_binding(tree,U(9),'contentArray','content')
+for source in (raw,scrolled):
+    a=plistlib.loads(source); o=a['$objects']
+    tree=add_tree()[0]
+    connector=descriptor('NSNibBindingConnector','NSNibConnector')
+    sort=tree_binding(tree,U(9),'sortDescriptors','self.sortDescriptors')
+    content=tree_binding(tree,U(9),'contentArray','content')
+    if source==raw:
+        model=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+        run(model,True)
+        if len(sys.argv)>3: (Path(sys.argv[3])/'TreeModel.nib').write_bytes(model)
+
+outline_out=scroll_outlet(U(9),outline,'outlineView')
+run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),False)
 arranged=tree_binding(outline,tree,'content','arrangedObjects')
 bound=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
 if len(sys.argv)>3: (Path(sys.argv[3])/'BoundTree.nib').write_bytes(bound)

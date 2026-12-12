@@ -1451,7 +1451,7 @@ static int plan_tree_outlets(struct nib_reader *r,const struct darwin_nib_plan *
 {
     const struct nib_tree_bindings *b=&tree->tree;
     if (!b->model && !b->outline) return 1;
-    if (!b->sort || !b->content || !b->arranged) return 0;
+    if (!b->sort || !b->content) return 0;
     unsigned found=0;
     for (unsigned i=0;i<q->link_count;++i) {
         const struct nib_plan_link *l=&q->links[i];
@@ -1459,9 +1459,12 @@ static int plan_tree_outlets(struct nib_reader *r,const struct darwin_nib_plan *
         struct nib_span s=plan_slice(r,l->label);
         if (l->source==tree->uid && l->destination==b->model && nib_equal(s,"content")) found|=1;
         if (l->source==b->model && l->destination==tree->uid && nib_equal(s,"treeController")) found|=2;
-        if (l->source==b->model && l->destination==b->outline && nib_equal(s,"outlineView")) found|=4;
+        if (l->source==b->model && nib_equal(s,"outlineView")) {
+            if (l->destination!=b->outline) return 0;
+            found|=4;
+        }
     }
-    return found==7;
+    return found==(b->arranged ? 7 : 3);
 }
 
 int darwin_nib_startup_plan(const unsigned char *bytes,unsigned size,struct darwin_nib_plan *out)

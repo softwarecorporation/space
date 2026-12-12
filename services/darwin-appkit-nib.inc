@@ -19,6 +19,8 @@ static void *nib_objc(const char *symbol,size_t n)
 #define class_getSuperclass(...) OBJC_FN(class_getSuperclass,Class,Class)(__VA_ARGS__)
 #define class_conformsToProtocol(...) OBJC_FN(class_conformsToProtocol,signed char,Class,Protocol *)(__VA_ARGS__)
 static const char *class_types(Class cls, SEL sel);
+extern __attribute__((visibility("hidden"))) const char tree_controller_class[];
+static void tree_bind_model(void *controller,const void *model);
 
 static SEL launch_selector(const char *s,Class action_target)
 {
@@ -110,6 +112,10 @@ static void preflight_main(const unsigned char *bytes,unsigned size,struct main_
         case nib_popup_cell: cls=popup_cell_class; break;
         case nib_separator: cls=box_class; break;
         case nib_progress: cls=progress_class; break;
+        case nib_tree:
+            if (!o->tree.model) appkit_unsupported();
+            cls=tree_controller_class;
+            break;
         case nib_defaults: cls=defaults_class; break;
         case nib_text: cls=field_class; break;
         case nib_image: cls=image_view_class; break;
@@ -128,6 +134,13 @@ static void preflight_main(const unsigned char *bytes,unsigned size,struct main_
         Class dst=l->destination ? g->classes[nib_index(g,l->destination)] : NULL;
         if (!src || (l->destination && !dst)) appkit_unsupported();
         if (l->kind==nib_outlet) {
+            /* The reader matched this reciprocal content outlet to both
+             * bindings. The destination supplies the arrays, not the rows. */
+            if (src==tree_controller_class) {
+                const char *content=class_types(dst,"content"), *sort=class_types(dst,"sortDescriptors");
+                if (!content || !sort || !same_type(content,"@16@0:8") || !same_type(sort,"@16@0:8")) appkit_unsupported();
+                continue;
+            }
             struct nib_setter w;
             if (!archive_name(bytes,size,l->label,key,max_key) || binding(l,src,dst,key,NULL,0,&w).status!=nib_bind_ok) appkit_unsupported();
             g->selectors[i]=w.selector;
@@ -237,6 +250,9 @@ static __attribute__((noinline)) void stage_main(const void *app,struct main_nib
             if (o->tooltip.len) item->state->tooltip=menu_text(bytes,o->tooltip);
             if (o->menu_defaults_key.len) item->state->defaults_key=archive_cf_string(bytes,o->menu_defaults_key);
             g->objects[i]=item;
+        } else if (o->kind==nib_tree) {
+            g->objects[i]=new_instance(cls);
+            appkit_send(g->objects[i],"setChildrenKeyPath:",projected_string(launch_text(bytes,o->key,(char[256]){0})));
         } else if (o->kind==nib_defaults) {
             extern __attribute__((visibility("hidden"))) void *shared_controller(void);
             g->objects[i]=shared_controller();
@@ -305,7 +321,10 @@ static const void *connect_main_nib(const void *app)
     }
     for (unsigned i=0;i<p->link_count;++i) {
         const struct nib_plan_link *l=&p->links[i];
-        if (l->kind==nib_outlet) appkit_send(nib_instance(&g,l->source),g.selectors[i],nib_instance(&g,l->destination));
+        if (l->kind!=nib_outlet) continue;
+        unsigned src=nib_index(&g,l->source);
+        if (g.classes[src]==tree_controller_class) tree_bind_model(g.objects[src],nib_instance(&g,l->destination));
+        else appkit_send(g.objects[src],g.selectors[i],nib_instance(&g,l->destination));
     }
     for (unsigned i=0;i<p->object_count;++i) if (g.awake[i]) {
         unsigned j=0; while (j<i && g.objects[j]!=g.objects[i]) ++j;

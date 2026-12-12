@@ -218,10 +218,15 @@ The SDK reader projects the tree controller's `children` key and the
 gets both `self.sortDescriptors` (849) and `content` (853) from controller
 288 and that outline 186 gets `arrangedObjects` (889) from that tree.
 It matches the three outlets by endpoint and name, independent of UID order.
-An execution trace of the unmodified Sloth guest reaches `preflight_main`
-and stops at object index 114 (tree 586). Programmatic tree arrangement
-works, but AppKit cannot yet connect the archived model getters or present
-the outline. It refuses that graph before running guest initializers.
+The connected SDK guest receives the tree through a typed outlet. Its
+`content` and `sortDescriptors` getters supply the arrays when the guest
+reads the controller. Replacing either array updates the arrangement on the
+next read. This is a one-way binding, without KVO or writeback. A Boolean
+getter in place of an array getter fails before the guest's `init`.
+
+In QEMU the unmodified Sloth executable now passes the tree class check.
+`preflight_main` stops at object index 161 (custom popup 135), before any
+guest initializer or binding runs. The outline still requires live views.
 
 Sloth's 15 menu control connectors without `NSDestination` request responder
 dispatch. The reader preserves a nil target for these menu actions. Explicit

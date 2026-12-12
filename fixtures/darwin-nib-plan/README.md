@@ -171,7 +171,13 @@ original graph (55 objects, 53 links). Its three declared keys must be
 distinct identifiers. Its children key is a single identifier, not a path.
 The empty `_NSManagedProxy` belongs to one controller and cannot serve as
 an outlet endpoint. The SDK probe checks both outlet directions. The launch
-test refuses this graph because AppKit cannot yet create the controller.
+test refuses this graph because the reciprocal outlet alone does not say
+which arrays the model supplies.
+
+`TreeModel.nib` adds `contentArray: content` and `sortDescriptors:
+self.sortDescriptors` on that same model. The connected guest reads the
+result through its typed tree outlet. An outline is optional, but a model
+with an `outlineView` outlet must also bind that outline to the tree.
 
 `BoundTree.nib` combines the scroll hierarchy with the tree and its model.
 The SDK probe checks the model and outline identities and three distinct
