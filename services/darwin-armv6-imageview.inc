@@ -55,7 +55,16 @@ static struct image_size image_dimensions(struct file_image *img,const char *cmd
 LIST(image_methods,5,{"initWithContentsOfFile:","@12@0:4@8",(imp)image_file},
      METHOD("dealloc","v",image_drop),METHOD("size","{CGSize=ff}",image_dimensions),
      METHOD("imageRef","^{CGImage=}",image_pixels),METHOD("coreSurfaceBuffer","^{__CoreSurfaceBuffer=}",image_surface));
-static const struct cls image_meta={&foundation_meta,&foundation_meta,"UIImage",0,0x4002,48};
+extern const struct cls fs_bundle;
+static id application_image(id cls,const char *cmd,id name) {
+    id bundle=objc_msgSend((id)&fs_bundle,"mainBundle");
+    id path=objc_msgSend(bundle,"pathForResource:ofType:",name,(id)0);
+    if (!path) return 0;
+    id image=objc_msgSend(objc_msgSend(cls,"alloc"),"initWithContentsOfFile:",path);
+    return objc_msgSend(image,"autorelease");
+}
+LIST(image_class,1,{"applicationImageNamed:","@12@0:4@8",(imp)application_image});
+static const struct cls image_meta={&foundation_meta,&foundation_meta,"UIImage",0,0x4002,48,0,&image_class};
 const struct cls uikit_image={&image_meta,&foundation_object,"UIImage",0,0x4001,sizeof(struct file_image),0,&image_methods};
 extern struct image_size objc_msgSend_stret(id,const char *);
 static id image_view_init(id self,const char *cmd) { return init_frame(self,cmd,(struct rect){0}); }

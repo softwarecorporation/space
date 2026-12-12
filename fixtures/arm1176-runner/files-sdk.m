@@ -163,8 +163,12 @@ int observer(unsigned mode) {
         if (!e) return 10;
         NSString *one=[e nextObject];
         if(mode=='F') {
+            NSString *existing=[dir stringByAppendingPathComponent:one];
+            NSString *missing=[dir stringByAppendingPathComponent:puzzles];
+            if ([fm createFileAtPath:existing contents:0 attributes:0] ||
+                [fm createFileAtPath:missing contents:0 attributes:0] || [fm fileExistsAtPath:missing]) return 11;
             if (![fm fileExistsAtPath:dir] || [fm fileExistsAtPath:board] ||
-                ![fm fileExistsAtPath:[dir stringByAppendingPathComponent:one]]) return 11;
+                ![fm fileExistsAtPath:existing]) return 11;
             result=135;
         } else {
             NSString *two=[e nextObject];

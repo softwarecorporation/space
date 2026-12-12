@@ -14,7 +14,8 @@ static void switch_thread(void) {
 }
 
 static void start_worker(void) {
-    if (worker_live || child_state!=no_child) deny();
+    /* A completed child has only wait status left, no runnable context. */
+    if (worker_live || (child_state!=no_child && child_state!=child_exited)) deny();
     memset(worker_stack,0,sizeof worker_stack);
     cpu.excl_valid=0;
     memcpy(thread_cpu[0],&cpu,sizeof thread_cpu[0]);

@@ -57,6 +57,8 @@ static int kind(const char *p) {
     return 0;
 }
 static signed char exists(id self,const char *cmd,id path) { return kind(bytes_of(path))!=0; }
+/* The selected namespace is read-only, including replacement of existing files. */
+static signed char create_file(id self,const char *cmd,id path,id contents,id attributes) { return 0; }
 static id resource(id self,const char *cmd,id name,id ext) {
     id root=bundle_path(self,0); if (!root || !name) return 0;
     const char *a=bytes_of(name),*b=ext?bytes_of(ext):"";
@@ -120,7 +122,8 @@ LIST(path_methods,1,{"stringByAppendingPathComponent:","@12@0:4@8",(imp)append_p
 LIST(bundle_class,1,METHOD("mainBundle","@",main_bundle));
 LIST(bundle_methods,2,METHOD("bundlePath","@",bundle_path),{"pathForResource:ofType:","@16@0:4@8@12",(imp)resource});
 LIST(manager_class,1,METHOD("defaultManager","@",manager));
-LIST(manager_methods,2,{"fileExistsAtPath:","c12@0:4@8",(imp)exists},{"enumeratorAtPath:","@12@0:4@8",(imp)enumerate});
+LIST(manager_methods,3,{"fileExistsAtPath:","c12@0:4@8",(imp)exists},{"enumeratorAtPath:","@12@0:4@8",(imp)enumerate},
+     {"createFileAtPath:contents:attributes:","c20@0:4@8@12@16",(imp)create_file});
 LIST(enum_methods,1,METHOD("nextObject","@",next_file));
 LIST(dict_class,1,METHOD("dictionary","@",dictionary));
 LIST(dict_methods,4,METHOD("count","I",dict_count),{"valueForKey:","@12@0:4@8",(imp)dict_get},

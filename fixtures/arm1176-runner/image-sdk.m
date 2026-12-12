@@ -6,6 +6,7 @@
 /* 1A543a signatures. Inspect the translator's private raster representation
  * only in the fixture; no public CoreGraphics functions are implied. */
 @interface UIImage : NSObject
++ (id)applicationImageNamed:(NSString *)name;
 - (id)initWithContentsOfFile:(NSString *)path;
 - (volatile unsigned *)imageRef;
 - (void *)coreSurfaceBuffer;
@@ -56,6 +57,11 @@ int observer(Class child,NSAutoreleasePool *pool,const volatile unsigned *depend
     if (mode==3) return q[2];
     UIImage *again=[[cls alloc] initWithContentsOfFile:path];
     if (!again) return 12;
-    [again release]; [copy release]; [pool drain];
+    [again release]; [copy release];
+    if ([cls applicationImageNamed:STR("hidden.png")] || [cls applicationImageNamed:STR("../Default.png")] ||
+        [cls applicationImageNamed:STR("bad.png")]) return 13;
+    UIImage *named=[cls applicationImageNamed:STR("vanish.png")];
+    if (!named || [named imageRef][2]!=0x65000000 || [named retainCount]!=1) return 14;
+    [pool drain];
     return 148;
 }

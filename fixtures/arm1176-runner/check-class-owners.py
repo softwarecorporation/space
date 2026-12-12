@@ -156,7 +156,8 @@ def protocol_and_number(directory):
 def file_classes(directory):
     for cls,parent,size,methods in [
             ('NSBundle','NSObject',36,{'+mainBundle':'@8@0:4','-bundlePath':'@8@0:4','-pathForResource:ofType:':'@16@0:4@8@12'}),
-            ('NSFileManager','NSObject',4,{'+defaultManager':'@8@0:4','-fileExistsAtPath:':'c12@0:4@8','-enumeratorAtPath:':'@12@0:4@8'}),
+            ('NSFileManager','NSObject',4,{'+defaultManager':'@8@0:4','-fileExistsAtPath:':'c12@0:4@8','-enumeratorAtPath:':'@12@0:4@8',
+                                          '-createFileAtPath:contents:attributes:':'c20@0:4@8@12@16'}),
             ('NSEnumerator','NSObject',4,{}),('NSDirectoryEnumerator','NSEnumerator',4,{'-nextObject':'@8@0:4'}),
             ('NSString','NSObject',4,{'-rangeOfCharacterFromSet:':'{_NSRange=II}12@0:4@8'}),
             ('NSCharacterSet','NSObject',4,{'+decimalDigitCharacterSet':'@8@0:4','+punctuationCharacterSet':'@8@0:4',
@@ -272,6 +273,7 @@ def main():
             parent,size,fields,sends=class_record(a.owner_directory/lib,'UIImage')
             assert (parent,size)==('NSObject',12)
             assert fields['_imageRef']==(4,'^v') and fields['_imageFlags'][0]==8
+            assert sends['+applicationImageNamed:']==('@12@0:4@8',0x323bbdbc)
             assert sends['-initWithContentsOfFile:']==('@12@0:4@8',0x323bbe74)
             assert sends['-imageRef']==('^{CGImage=}8@0:4',0x323bc0c0)
             assert sends['-coreSurfaceBuffer']==('^{__CoreSurfaceBuffer=}8@0:4',0x323bc0d4)
