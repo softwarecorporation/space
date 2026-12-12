@@ -48,3 +48,5 @@
 #define ARM_RAW_EXIT    0x180000
 #define ARM_ERRNO       0x183000
 #define ARM_PUTCHAR     0x187000
+#define ARM_STDIO       0x18a200
+#define ARM_FILE_BYTES  88

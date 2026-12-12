@@ -219,6 +219,8 @@ static const unsigned char dispatch[] = {
 #include "perror.inc"
 }, printf_code[] = {
 #include "printf.inc"
+}, fprintf_code[] = {
+#include "fprintf.inc"
 }, live_code[] = {
 #include "live.inc"
 }, term_code[] = {
@@ -302,7 +304,7 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
        stdio_open, stdio_read, stdio_close, fd_pipe, fd_read, fd_write, fd_close, fd_fcntl, path_stat,
        process_fork, process_wait, process_waitpid, process_signal, process_pty, process_exec, process_execve, fd_dup2, terminal_ioctl,
-       malloc_fn, free_fn, perror_fn, printf_fn, default_locale, mask_fn, lower_fn, cthread_hook,
+       malloc_fn, free_fn, perror_fn, printf_fn, fprintf_fn, fflush_fn, standard_files, default_locale, mask_fn, lower_fn, cthread_hook,
        pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn,
        mach_start_fn, mach_start_hook, literal_class, log_fn, error_fn };
 enum { stdio_base=0x18a000, malloc_va=ARM_MALLOC, free_va=ARM_FREE };
@@ -311,6 +313,10 @@ enum { dispatch_base = ARM_DISPATCH_CODE, output_base = ARM_PUTCHAR };
 enum { current_context=0x19c000 };
 enum { location_va=0x188000 };
 static const uint32_t syscall_stub[]={0xef000080,0xe12fff1e}; /* svc; bx lr */
+/* Early Darwin's __sF is an array, not three translator FILE pointers. */
+static const unsigned char standard_stdio[3][ARM_FILE_BYTES]={
+    {[12]=__SNBF|__SRD}, {[12]=__SNBF|__SWR,[14]=1}, {[12]=__SNBF|__SWR,[14]=2}
+};
 static const unsigned char fork_code[]={
 #include "fork.inc"
 };
@@ -362,6 +368,9 @@ static const struct arm_export exports[] = {
     [free_fn] = {libsystem,"_free",free_va,rd|ex,sizeof syscall_stub,syscall_stub},
     [perror_fn] = {libsystem,"_perror",perror_va,rd|ex,sizeof perror_code,perror_code},
     [printf_fn] = {libsystem,"_printf",0x18d000,rd|ex,sizeof printf_code,printf_code},
+    [fprintf_fn] = {libsystem,"_fprintf",0x18d800,rd|ex,sizeof fprintf_code,fprintf_code},
+    [fflush_fn] = {libsystem,"_fflush",stdio_base+256,rd|ex,sizeof syscall_stub,syscall_stub},
+    [standard_files] = {libsystem,"___sF",ARM_STDIO,rd,sizeof standard_stdio,standard_stdio},
     [default_locale] = {libsystem,"__DefaultRuneLocale",ARM_RUNE_LOCALE,rd,sizeof rune_locale,rune_locale},
     [mask_fn] = {libsystem,"___maskrune",0x18f100,rd|ex,sizeof mask_code,mask_code},
     [lower_fn] = {libsystem,"___tolower",0x18f200,rd|ex,sizeof lower_code,lower_code},
@@ -797,9 +806,15 @@ static int linked_svc(uint32_t pc) {
     else if (pc==exports[process_waitpid].va) cpu.r[0]=wait_guest(cpu.r[0],cpu.r[1],cpu.r[2]);
     else if (pc==exports[process_signal].va) cpu.r[0]=signal_guest(cpu.r[0],cpu.r[1]);
     else if (pc==exports[path_stat].va) cpu.r[0]=resource_stat(cpu.r[0],cpu.r[1]);
-    else if (pc == output_base+OFF_putchar_write_svc && cpu.r[12] == 4 && cpu.r[0] == 1 && cpu.r[2] == 1) {
+    else if (pc==exports[fflush_fn].va) {
+        /* Unbuffered writes complete before returning. NULL flushes all outputs. */
+        uint32_t file=cpu.r[0];
+        cpu.r[0]=!file || file==ARM_STDIO+ARM_FILE_BYTES || file==ARM_STDIO+2*ARM_FILE_BYTES ?
+            0 : stream_failure(EBADF,UINT32_MAX);
+    } else if (pc == output_base+OFF_putchar_write_svc && cpu.r[12] == 4 &&
+               (cpu.r[0]==1 || cpu.r[0]==2) && cpu.r[2] == 1) {
         unsigned char byte = read8(NULL,cpu.r[1]);
-        ssize_t rc = write(output_fd(STDOUT_FILENO),&byte,1);
+        ssize_t rc = write(output_fd(cpu.r[0]),&byte,1);
         cpu.r[0] = rc < 0 ? errno : rc;
         saved = rc < 0 ? saved | ARM_CPSR_C : saved & ~ARM_CPSR_C;
     } else if (pc==perror_va+OFF_perror_svc) {
@@ -978,6 +993,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     for (unsigned i=0; i<plan.refs; ++i) {
         const struct arm_reference *r = &plan.ref[i];
         target[i] = binding(libs[r->ordinal-1],r,objc && runtime ? classes : 0,cs);
+        if (target[i]==standard_files && plan.current[r->ordinal-1]!=(94u<<16)) target[i]=export_count;
         /* Later ARM SDKs also spell the incompatible 108-byte record _stat. */
         if (target[i]==path_stat && (plan.current[r->ordinal-1]!=(94u<<16) || plan.timestamp[r->ordinal-1]!=1180124525))
             target[i]=export_count;
@@ -1078,9 +1094,9 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         needed[raw_exit] |= needed[normal_exit];
         needed[error_cell] |= needed[register_exit];
     }
-    needed[output_char] |= needed[printf_fn];
+    needed[output_char] |= needed[printf_fn] || needed[fprintf_fn];
     needed[error_cell] |= needed[output_char] || needed[malloc_fn] || needed[perror_fn];
-    unsigned libc_slots=needed[error_fn]+needed[decimal];
+    unsigned libc_slots=needed[error_fn]+needed[decimal]+needed[fprintf_fn]+needed[fflush_fn]+needed[standard_files];
     for (unsigned i=stdio_open;i<=terminal_ioctl;++i) libc_slots+=needed[i];
     if (libc_slots) {
         region_limit+=libc_slots+!needed[error_cell]; /* Imported code plus one shared errno cell. */

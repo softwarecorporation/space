@@ -1,10 +1,19 @@
 /* Runs in the interpreted iPhone process. Its ABI, va_list, strings and
- * temporaries are ARM's; putchar is the existing grant-checked stdout path. */
+ * temporaries are ARM's; both streams use the grant-checked byte writer. */
 #include <stdarg.h>
 #include "live-layout.h"
 
+#ifdef STREAM_FORMAT
+int arm_fprintf(unsigned stream,const char *fmt, ...) {
+    if (stream!=ARM_STDIO+ARM_FILE_BYTES && stream!=ARM_STDIO+2*ARM_FILE_BYTES) {
+        *(int *)ARM_ERRNO=9; return -1; /* EBADF */
+    }
+    int fd=stream==ARM_STDIO+ARM_FILE_BYTES ? 1 : 2;
+#else
 int arm_printf(const char *fmt, ...) {
-    int (*const put)(int)=(void *)ARM_PUTCHAR;
+    int fd=1;
+#endif
+    int (*const put)(int,int)=(void *)(ARM_PUTCHAR+4);
     for (const char *p=fmt; *p; ++p) if (*p=='%') {
         switch (*++p) {
         case '%': case 'd': case 'i': case 'u': case 'x': case 'X': case 's': case 'c': break;
@@ -20,7 +29,7 @@ int arm_printf(const char *fmt, ...) {
             c=*fmt++;
             if (c=='s') {
                 const unsigned char *p=(const unsigned char *)va_arg(args,const char *);
-                while (*p) { if (put(*p++)<0) goto failure; ++count; }
+                while (*p) { if (put(*p++,fd)<0) goto failure; ++count; }
                 continue;
             }
             if (c=='c') c=(unsigned char)va_arg(args,int);
@@ -41,11 +50,11 @@ int arm_printf(const char *fmt, ...) {
                 } while (value);
                 if (negative) digits[n++]='-';
                 count+=n;
-                while (n) if (put(digits[--n])<0) goto failure;
+                while (n) if (put(digits[--n],fd)<0) goto failure;
                 continue;
             }
         }
-        if (put(c)<0) goto failure;
+        if (put(c,fd)<0) goto failure;
         ++count;
     }
     va_end(args);

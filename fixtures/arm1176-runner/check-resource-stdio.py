@@ -44,14 +44,14 @@ def main():
     boot=runpy.run_path(str(scripts/'check-arm1176-sudoku.py'))['boot']
     prefix='/Applications/Stream.app/'
     entry=0x1000+28+struct.unpack_from('<I',(app/'stream').read_bytes(),20)[0]
-    header=f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 11 indirect 11 relocations 0\n'
+    header=f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 14 indirect 14 relocations 0\n'
     end='ARM interpreted _exit\ndarwin: process exit '
     original=(app/'stream').read_bytes()
     stamp=struct.pack('<I',1180124525)
     assert original.count(stamp)==1
     (app/'stream').write_bytes(original.replace(stamp,bytes(4)))
     run(*pack)
-    boot(image,[('darwinrun stream',header+'ARM resolved 10/11 references; first unsupported 201c _stat from /usr/lib/libSystem.B.dylib\n'
+    boot(image,[('darwinrun stream',header+'ARM resolved 13/14 references; first unsupported 201c _stat from /usr/lib/libSystem.B.dylib\n'
                  'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')],out/'unknown-stat.log')
     (app/'stream').write_bytes(original)
     run(*pack)  # Same app and paths with no kind 26: no access.
@@ -66,6 +66,7 @@ def main():
         record+=struct.pack('<8sII',b'SPBFILE1',len(path),len(data))+path+data
     assert rows[26]==record
     cases=[(f'S {prefix}first r {prefix}second',end+'0')]
+    cases.append(('F %s:%d:%x%c word','word:-23:ab\nword'+end+'0'))
     cases.append((f'C {prefix}first /bin/login /bin/sh','/bin/login\n/bin/sh: No such file or directory\n'+end+'0'))
     for path in (prefix+'unselected',prefix+'absent','/bin/login','/bin/sh','/tmp/test'):
         cases.append((f'T {path} r',end+'2'))
@@ -92,7 +93,7 @@ def main():
         refused=out/'refused.bin'
         run(*pack[:2],args.no_serial_kernel.resolve(),refused,*pack[4:])
         boot(refused,[('darwinrun stream '+cmd,'darwin: process exit 73') for cmd in
-                      ('D unknown u','D unused n','D unused e')],out/'refused.log')
+                      ('D unknown u','D unused n','D unused e','F %s:%d:%x%c word')],out/'refused.log')
 
 
 if __name__=='__main__': main()

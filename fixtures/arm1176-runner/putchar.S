@@ -3,9 +3,11 @@
 .arm
 .text
 // Darwin A32: int putchar(int). Keep one guest byte alive across write(1,p,1).
+    mov r1,#1
+    // Internal formatter entry: r1 is stdout or stderr.
     push {r0,r1}
+    mov r0,r1
     mov r1,sp
-    mov r0,#1
     mov r2,#1
     mov ip,#4
 .global putchar_write_svc

@@ -8,12 +8,23 @@ _Static_assert(offsetof(FILE,_flags)==12 && offsetof(FILE,_file)==14,"Darwin ARM
 struct imports { void (*exit)(int); __typeof__(&fopen) open; __typeof__(&fread) read;
     __typeof__(&fclose) close; int *err; __typeof__(&putchar) put; __typeof__(&perror) report;
     int (*stat)(const char *,void *); __typeof__(&fork) fork;
-    __typeof__(&wait) wait; __typeof__(&printf) print; };
+    __typeof__(&wait) wait; __typeof__(&printf) print;
+    FILE *files; __typeof__(&fprintf) format; __typeof__(&fflush) flush; };
 static const struct imports *const api=(void *)0x2000;
 
 int check(int argc,char **argv) {
     if (argc<4) return 100;
     unsigned char buf[64];
+    if (argv[1][0]=='F') {
+        FILE *out=api->files+1,*err=api->files+2;
+        if (out->_file!=1 || err->_file!=2 || !(err->_flags&__SWR)) return 125;
+        if (api->format(api->files,argv[2])!=-1 || *api->err!=EBADF) return 126;
+        if (api->flush(api->files)!=-1 || *api->err!=EBADF) return 127;
+        int n=api->format(err,argv[2],argv[3],-23,0xab,'\n');
+        if (n<0) return *api->err==EACCES ? 73 : 128;
+        if (n!=12 || api->flush(err) || api->format(out,argv[3])!=4 || api->flush(NULL)) return 129;
+        return 0;
+    }
     if (argv[1][0]=='D') {
         char longer[161], *prefix=argv[2];
         int code=EAGAIN;
