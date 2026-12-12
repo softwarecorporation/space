@@ -8,13 +8,14 @@ python3 "$here/connected-nib.py" "$nib" header > "$out/expected.h"
 clang-19 -std=c11 -Os -Wall -Wextra -Werror -DSPACE_NIB_STARTUP_PLAN -I"$root/services" \
     -fPIC -shared "$root/services/darwin-nib-reader.c" -o "$out/reader.so"
 python3 "$here/../darwin-nib-plan/check-reader.py" "$out/reader.so" "$nib" "$out"
-for client in capture stock lock-client disclosure-client window-client responder-client nil-target-client menu-text-client popup-client outlet-client progress-client defaults-client binding-client; do
+for client in capture stock lock-client disclosure-client window-client responder-client bad-search-client nil-target-client menu-text-client popup-client outlet-client progress-client defaults-client binding-client; do
     flags=(); frameworks=()
     case $client in
         stock) flags=(-DPROVIDER_LINKS);;
         lock-client) flags=(-DLOCK_IMAGE);;
         window-client) flags=(-DWINDOW_DELEGATE);;
         responder-client) flags=(-DINITIAL_FIRST_RESPONDER);;
+        bad-search-client) flags=(-DINITIAL_FIRST_RESPONDER -DBAD_SEARCH_ABI);;
         nil-target-client) flags=(-DNIL_TARGET);;
         menu-text-client) flags=(-DMENU_TEXT);;
         popup-client) flags=(-DPOPUPS);;
@@ -34,6 +35,7 @@ if grep -aEq 'submenuAction:|orderFrontStandardAboutPanel:' "$out/stock"; then e
 if grep -aq 'setMenu:' "$out/outlet-client"; then echo 'outlet client references menu setter' >&2; exit 1; fi
 for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
             initial-first-responder wrong-initial-first-responder cell-initial-first-responder duplicate-initial-first-responder \
+            wrong-search-delegate duplicate-search-delegate bad-abi-search-delegate \
             connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup scroll tree bad-progress bad-help duplicate-help progress defaults bad-defaults duplicate-defaults \
             nil-target null-destination integer-destination visible disclosure bad-disclosure lock bad-lock bad-lock-state bad-picker \
             menu-text menu-text-surrogate menu-text-overlong menu-text-control menu-text-key-control menu-text-backspace \
@@ -49,7 +51,10 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
         scroll) client=capture; cp "$out/Scroll.nib" "$startup";;
         tree) client=capture; cp "$out/Tree.nib" "$startup";;
         visible) client=capture; cp "$out/Visible.nib" "$startup";;
-        *initial-first-responder) client=responder-client; python3 "$here/connected-nib.py" "$nib" "$mode" "$out/Search.nib" > "$startup";;
+        *initial-first-responder|*search-delegate)
+            client=responder-client
+            if [[ $mode == bad-abi-search-delegate ]]; then client=bad-search-client; fi
+            python3 "$here/connected-nib.py" "$nib" "$mode" "$out/Search.nib" > "$startup";;
         *binding*) client=binding-client; python3 "$here/connected-nib.py" "$nib" "$mode" "$out/Switches.nib" > "$startup";;
         *) client=capture; if [[ $mode == provider-links ]]; then client=stock; fi
            if [[ $mode == *lock* || $mode == bad-picker ]]; then client=lock-client; fi

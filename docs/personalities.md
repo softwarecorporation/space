@@ -91,9 +91,20 @@ It records startup visibility on owned window templates and rejects duplicate
 or non-window members. Sloth requests window 6. The modal projector refuses
 startup-visible windows before guest initialization because it cannot yet
 present a nonmodal window. The original archive passes object validation,
-window delegate connector 292 and initial focus connector 293. The reader
-next rejects search field 61's delegate outlet (600). Sloth still exits 127
-in QEMU.
+window delegate connector 292, initial focus connector 293 and search
+field 61's delegate connector 600. The reader next rejects the field's
+`searchMenuTemplate` outlet (601). Sloth still exits 127 in QEMU.
+
+`NSSearchField` holds its delegate weakly. The startup binder checks the
+`controlTextDidChange:` method signature before initialization. Like
+[Sloth's controller](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/source/SlothController.m#L662),
+the delegate need not declare protocol conformance. This exception applies
+only to the search delegate. Edits and nonempty pointer clears post
+`NSControlTextDidChangeNotification` through the guest's default center
+with the field as sender. Programmatic assignments stay silent. The SDK
+guest checks one callback per typed edit even in whole-string action mode,
+after clearing and restoring the delegate. There is no field editor in
+`userInfo`, and this does not run Sloth's delayed filtering timer.
 
 `NSWindow.initialFirstResponder` can select an enabled search field in the
 window's own content view. The view owns the field. The window records the

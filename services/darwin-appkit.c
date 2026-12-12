@@ -309,13 +309,26 @@ static void launch_unmap(struct text_span file)
     if (!unmap || unmap(file.p, file.n)) appkit_unsupported();
 }
 
-static void post_launch(const void *center, const void *app, const void *delegate,
-                        const char *selector, const void *name)
+static const void *default_center(void)
 {
-    if (appkit_send(app, "delegate") != delegate) appkit_unsupported();
-    if (action_types(delegate, selector))
-        appkit_send(center, "addObserver:selector:name:object:", delegate, selector, name, app);
-    appkit_send(center, "postNotificationName:object:", name, app);
+    const void *cls=provider_lookup((const char *)0x50002000,
+        "_OBJC_CLASS_$_NSNotificationCenter",sizeof "_OBJC_CLASS_$_NSNotificationCenter");
+    const void *center=appkit_send(cls,"defaultCenter");
+    if (!center) appkit_unsupported();
+    return center;
+}
+
+static void observe_delegate(const void *sender,const void *delegate,const char *selector,const void *name)
+{
+    if (action_types(delegate,selector))
+        appkit_send(default_center(),"addObserver:selector:name:object:",delegate,selector,name,sender);
+}
+
+static void post_application(const void *app,const void *delegate,const char *selector,const void *name)
+{
+    if (appkit_send(app,"delegate")!=delegate) appkit_unsupported();
+    observe_delegate(app,delegate,selector,name);
+    appkit_send(default_center(),"postNotificationName:object:",name,app);
 }
 
 extern __attribute__((visibility("hidden"))) const char app_class[];
@@ -381,21 +394,17 @@ int application_main(int argc, const char **argv)
     if ((*(const uint32_t *)0x4ffffff8 & deps) != deps || libsystem_context() != 0 ||
         (*(const uint32_t *)0x50003ffc & 0xa2) != 0xa2 || *(const uintptr_t *)0x50005018) appkit_unsupported();
     const char *objc = (const char *)0x50003000;
-    const void *(*lookup)(const char *) = provider_lookup(objc, "_objc_getClass", sizeof "_objc_getClass");
     void *(*push)(void)=provider_lookup(objc,"_objc_autoreleasePoolPush",sizeof "_objc_autoreleasePoolPush");
     void (*pop)(void *)=provider_lookup(objc,"_objc_autoreleasePoolPop",sizeof "_objc_autoreleasePoolPop");
-    if (!lookup || !push || !pop) appkit_unsupported();
+    if (!push || !pop) appkit_unsupported();
     void *pool=push();
     const void *app = appkit_send(app_class, "sharedApplication");
     if (!app || appkit_send(app, "delegate")) appkit_unsupported();
     const void *delegate = connect_main_nib(app);
-    if (appkit_send(app, "delegate") != delegate) appkit_unsupported();
 
     extern __attribute__((visibility("hidden"))) const char will_launch_string[], did_launch_string[];
-    const void *center = appkit_send(lookup("NSNotificationCenter"), "defaultCenter");
-    if (!center) appkit_unsupported();
-    post_launch(center, app, delegate, "applicationWillFinishLaunching:", will_launch_string);
-    post_launch(center, app, delegate, "applicationDidFinishLaunching:", did_launch_string);
+    post_application(app, delegate, "applicationWillFinishLaunching:", will_launch_string);
+    post_application(app, delegate, "applicationDidFinishLaunching:", did_launch_string);
     pop(pool);
     /* Startup has returned: the guest main FIFO may now run queued work.
      * This is not a window event loop or a wall-clock timer source. */
@@ -1101,15 +1110,10 @@ void app_terminate(const void *app, const char *cmd, const void *sender)
         if (reply == 0) { termination->value = NULL; return; } /* NSTerminateCancel */
         if (reply != 1) appkit_unsupported(); /* No deferred reply loop yet. */
     }
-    const void *cls = provider_lookup((const char *)0x50002000,
-        "_OBJC_CLASS_$_NSNotificationCenter", sizeof "_OBJC_CLASS_$_NSNotificationCenter");
-    const void *center = appkit_send(cls, "defaultCenter");
     void (*finish)(int) = LIBC(exit);
-    if (!center || !finish) appkit_unsupported();
+    if (!finish) appkit_unsupported();
     delegate = appkit_send(app, "delegate"); /* The policy callback can replace it. */
-    if (action_types(delegate, "applicationWillTerminate:"))
-        appkit_send(center, "addObserver:selector:name:object:", delegate, "applicationWillTerminate:", terminate_string, app);
-    appkit_send(center, "postNotificationName:object:", terminate_string, app);
+    post_application(app,delegate,"applicationWillTerminate:",terminate_string);
     finish(0);
     appkit_unsupported();
 }
@@ -1168,8 +1172,9 @@ struct projected_search {
     struct button_cell *cell;
     const void *placeholder;
     signed char whole;
+    struct delegate_slot slot;
 };
-_Static_assert(sizeof(struct projected_search)==112,"NSSearchField storage");
+_Static_assert(sizeof(struct projected_search)==128,"NSSearchField storage");
 _Static_assert(sizeof(struct button_cell)==64 && sizeof(struct projected_button)<=88 &&
     sizeof(struct projected_control)==64 && sizeof(struct projected_window)==88 &&
     sizeof(struct projected_content)==56, "projected window method layout");

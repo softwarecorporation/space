@@ -18,8 +18,7 @@ static void *nib_objc(const char *symbol,size_t n)
 #define property_getAttributes(...) OBJC_FN(property_getAttributes,const char *,objc_property_t)(__VA_ARGS__)
 #define class_getSuperclass(...) OBJC_FN(class_getSuperclass,Class,Class)(__VA_ARGS__)
 #define class_conformsToProtocol(...) OBJC_FN(class_conformsToProtocol,signed char,Class,Protocol *)(__VA_ARGS__)
-#define class_getInstanceMethod(...) OBJC_FN(class_getInstanceMethod,Method,Class,SEL)(__VA_ARGS__)
-#define method_getTypeEncoding(...) OBJC_FN(method_getTypeEncoding,const char *,Method)(__VA_ARGS__)
+static const char *class_types(Class cls, SEL sel);
 
 static SEL launch_selector(const char *s,Class action_target)
 {

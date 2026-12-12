@@ -33,6 +33,7 @@ build_darwin_providers() {
         # Keep the archive walkers out of line in both fixed-size RX variants.
         image="$out/appkit.elf"
         body+=(-flto -fno-inline-functions -ffunction-sections -fdata-sections -Wl,--oformat,elf64-x86-64,--gc-sections,--undefined=app_class)
+        body+=(-Wl,-plugin-opt=-enable-lto-internalization=false)
         body+=(-mtune=nehalem -fno-jump-tables -Wl,-plugin-opt=-enable-machine-outliner=always,-plugin-opt=-enable-ipra)
         python3 "$services/../scripts/pack-ttf-asset.py" tabular-advances "$services/../assets/fonts/SpaceSans.ttf" -o "$out/tabular-advances.bin" || return ;;
       corefoundation) base=0x500d0000; opt=-Oz; limit=65536

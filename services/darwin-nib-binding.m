@@ -61,6 +61,18 @@ static enum nib_bind_status property_type(Class cls, const char *key, Class valu
     objc_property_t property = class_getProperty(cls, key);
     const char *p = property ? property_getAttributes(property) : NULL;
     if (!p || strncmp(p, "T@\"", 3)) return nib_bind_untyped_property;
+    /* NSControl declares the edit callback on an NSObject category. A
+     * controller need not explicitly adopt the search field protocol. */
+    if (!strcmp(p,"T@\"<NSSearchFieldDelegate>\",W") && !strcmp(key,"delegate") && cls==objc_lookUpClass("NSSearchField")) {
+#ifdef SPACE_NIB_PROVIDER
+        const char *abi=class_types(value,text_change_sel);
+#else
+        Method callback=class_getInstanceMethod(value,@selector(controlTextDidChange:));
+        const char *abi=callback ? method_getTypeEncoding(callback) : NULL;
+#endif
+        if (!abi) return nib_bind_missing_method;
+        return !strcmp(abi,"v24@0:8@16") ? nib_bind_ok : nib_bind_bad_signature;
+    }
     p += 3;
     unsigned n = 0;
     while (n <= max_class && p[n] && p[n] != '"') ++n;
@@ -141,9 +153,14 @@ static struct nib_bind_result binding(const struct nib_plan_link *link, Class re
     for (unsigned i = 0; i < 2; ++i) {
         SEL sel = find_selector(names, sections, spelling + 1 - i);
         if (!sel) return r;
+#ifdef SPACE_NIB_PROVIDER
+        const char *abi=class_types(receiver,sel);
+        if (!abi) continue;
+#else
         Method method = class_getInstanceMethod(receiver, sel);
         if (!method) continue;
         const char *abi = method_getTypeEncoding(method);
+#endif
         r.status = nib_bind_bad_signature;
         if (!abi || strcmp(abi, "v24@0:8@16")) return r;
         r.status = property_type(receiver, key, value);

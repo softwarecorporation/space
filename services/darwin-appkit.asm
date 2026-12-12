@@ -44,6 +44,10 @@ string_export 'NSImageNameSmartBadgeTemplate', 'NSSmartBadgeTemplate'
 string_export 'NSWorkspaceDidMountNotification', 'NSWorkspaceDidMountNotification'
 string_export 'NSWorkspaceDidRenameVolumeNotification', 'NSWorkspaceDidRenameVolumeNotification'
 string_export 'NSWorkspaceDidUnmountNotification', 'NSWorkspaceDidUnmountNotification'
+align 8, db 0
+global text_change_string
+text_change_string equ $+8
+string_export 'NSControlTextDidChangeNotification', 'NSControlTextDidChangeNotification'
 string_exports_finish
 extern image_init_file, image_tiff, image_size, image_retain, image_release
 extern provider_image_size

@@ -908,7 +908,7 @@ static int plan_link(struct plan_reader *p,struct darwin_nib_plan *q,unsigned ui
             const struct nib_plan_object *field=&q->objects[p->slot[dst]-1];
             if (field->kind!=nib_search || (field->flags&nib_plan_disabled) ||
                 q->objects[p->slot[field->parent]-1].parent!=src) return 0;
-        } else if (src==q->owner || p->kind[src]==nib_menu || p->kind[src]==nib_window_template) {
+        } else if (src==q->owner || p->kind[src]==nib_menu || p->kind[src]==nib_window_template || p->kind[src]==nib_search) {
             if (!nib_equal(s,"delegate") || p->kind[dst]!=nib_custom || dst==q->owner) return 0;
             if (src==q->owner) q->delegate=dst;
         } else if (p->kind[src]!=nib_custom) return 0;

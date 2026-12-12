@@ -11,7 +11,7 @@ options=mode in ('binding-options','binding-options-true','binding-options-zero'
 menu_binding=options or mode in ('binding','duplicate-menu-binding','separator-binding','binding-mask')
 binding=menu_binding or mode in ('duplicate-binding','binding-path','binding-label','binding-target','binding-push')
 if binding: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's Switches.nib
-initial=mode.endswith('initial-first-responder')
+initial=mode.endswith(('initial-first-responder','search-delegate'))
 if initial: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's Search.nib
 a=plistlib.loads(raw); o=a['$objects']; uid=plistlib.UID
 d=o[a['$top']['IB.objectdata'].data]
@@ -121,8 +121,14 @@ if initial or mode.endswith('window-delegate'):
         label='delegate'
         destination=uid(268 if mode=='wrong-window-delegate' else 9)
     link={'$class':uid(12),'NSSource':uid(147),'NSLabel':add(label),'NSDestination':destination}
-    for _ in range(2 if mode.startswith('duplicate-') else 1):
-        ref=add(link.copy())
+    outlets=[link]
+    if initial:
+        outlets.append({'$class':uid(12),'NSSource':field,'NSLabel':add('delegate'),
+                        'NSDestination':uid(268 if mode=='wrong-search-delegate' else 9)})
+    if mode.startswith('duplicate-'):
+        outlets.append(outlets[-1 if mode=='duplicate-search-delegate' else 0].copy())
+    for outlet in outlets:
+        ref=add(outlet)
         o[7]['NS.objects'].append(ref)
         o[325]['NS.objects'].append(ref); o[326]['NS.objects'].append(add(ref.data))
     if initial: reorder([*range(source.data),*range(field.data,len(o))])

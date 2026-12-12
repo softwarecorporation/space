@@ -175,8 +175,24 @@ void search_set_placeholder(struct projected_search *s,const char *cmd,const voi
     appkit_send(s->placeholder,"release"); s->placeholder=copy;
 }
 
+extern __attribute__((visibility("hidden"))) const char text_change_string[];
+static const char text_change_sel[]="controlTextDidChange:";
+
+const void *search_delegate(struct projected_search *s) { return get_delegate(&s->slot); }
+
+void search_set_delegate(struct projected_search *s,const char *cmd,const void *value)
+{
+    (void)cmd;
+    const void *old=search_delegate(s);
+    if (old && old==value) return;
+    if (old) appkit_send(default_center(),"removeObserver:name:object:",old,text_change_string,s);
+    set_delegate(&s->slot,value);
+    observe_delegate(s,value,text_change_sel,text_change_string);
+}
+
 void search_dealloc(struct projected_search *s)
 {
+    search_set_delegate(s,NULL,NULL);
     if (s->cell) s->cell->owner=NULL;
     appkit_send(s->cell,"release"); appkit_send(s->placeholder,"release");
     appkit_super_dealloc(s,search_class);
@@ -536,7 +552,7 @@ static long modal_loop(const void *app,struct projected_window *w,struct project
                 if (m.hit && m.hit==m.pressed) {
                     if (m.hit->isa==button_class) activate=m.hit;
                     else if (appkit_send(m.hit->value,"length")) {
-                        appkit_send(m.hit,"setStringValue:",empty_text); activate=m.hit;
+                        appkit_send(m.hit,"setStringValue:",empty_text); activate=m.hit; edited=1;
                     }
                 }
                 m.pressed=NULL;
@@ -552,6 +568,8 @@ static long modal_loop(const void *app,struct projected_window *w,struct project
             } else if (key==' ') activate=m.focus;
             else if (key=='\r' || key=='\n') activate=next_control(&m,1);
         } else appkit_unsupported();
+        if (edited) appkit_send(default_center(),"postNotificationName:object:",text_change_string,m.focus);
+        if (m.stopped) break;
         if (activate && choice) stop_modal(app,NULL,activate==choice);
         else if (activate) appkit_send(activate,"performClick:",app);
         if (!m.stopped && (edited || before!=(m.pressed==m.hit ? m.pressed : NULL) || m.focus!=old_focus || activate)) present(&m,gen);

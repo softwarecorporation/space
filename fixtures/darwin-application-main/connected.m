@@ -73,6 +73,24 @@ static unsigned stage;
 - (BOOL)badAction:(id)sender { (void)sender; exit(8); }
 #define CALLBACK(sel) - (void)sel:(id)sender { received=sender; }
 ACTIONS(CALLBACK)
+#ifdef INITIAL_FIRST_RESPONDER
+static unsigned edits;
+#ifdef BAD_SEARCH_ABI
+/* Deliberately violate NSObject(NSControlSubclassNotifications) for this probe. */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wmismatched-return-types"
+- (BOOL)controlTextDidChange:(NSNotification *)note { (void)note; exit(86); }
+#pragma clang diagnostic pop
+#else
+- (void)controlTextDidChange:(NSNotification *)note {
+    NSSearchField *search=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:5];
+    if (!presentModal || stage!=2 || ++edits!=1 || note.object!=search ||
+        ![note.name isEqualToString:NSControlTextDidChangeNotification] ||
+        !search.sendsWholeSearchString || ![search.stringValue isEqualToString:@"needlea"]) exit(86);
+    puts("connected: search delegate received needlea");
+}
+#endif
+#endif
 #ifdef DISCLOSURE
 static unsigned clicks;
 - (void)disclosureChanged:(NSButton *)sender {
@@ -196,6 +214,16 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     NSRect frame=search.frame;
     if (frame.origin.x!=24 || frame.origin.y!=273 || frame.size.width!=151 || frame.size.height!=22 ||
         [window.contentView hitTest:NSMakePoint(99,284)]!=search) exit(82);
+    if (search.delegate!=(id)self) exit(87);
+    search.delegate=nil;
+    if (search.delegate || NSApp.delegate!=self || menu.delegate!=self) exit(88);
+    search.delegate=(id)self;
+    search.delegate=(id)self;
+    if (search.delegate!=(id)self) exit(89);
+    search.stringValue=@"programmatic";
+    if (![search.stringValue isEqualToString:@"programmatic"] || edits) exit(90);
+    search.stringValue=@"needle";
+    if (![search.stringValue isEqualToString:@"needle"] || edits) exit(91);
     if (!presentModal) {
         window.initialFirstResponder=nil;
         if (window.initialFirstResponder || search.superview!=window.contentView) exit(83);
@@ -278,7 +306,7 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #endif
     puts("connected: awake verified shared defaults, 25 outlets and 27 actions");
 #elif defined(INITIAL_FIRST_RESPONDER)
-    puts("connected: awake verified search as initial first responder, 25 outlets and 27 actions");
+    puts("connected: awake verified initial search responder, restored delegate and silent setter, 26 outlets and 27 actions");
 #else
 #ifdef WINDOW_DELEGATE
     puts("connected: awake verified 25 outlets and 27 actions");
@@ -377,6 +405,7 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #if defined(LOCK_IMAGE) || defined(DISCLOSURE)
     if (presentModal && received!=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:2]) exit(70);
 #elif defined(INITIAL_FIRST_RESPONDER)
+    if (edits!=(presentModal ? 1u : 0u)) exit(92);
     if (presentModal) {
         NSWindow *window=self.accessiblityAccessDialogWindow;
         NSSearchField *search=[window.contentView.subviews objectAtIndex:5];

@@ -119,13 +119,18 @@ def run(image, out, mode, car=None, scale=1):
                     assert borders(img)==(focus,edge,edge) and pixel(img,174,86)==focus
                     start=caret(img)
                     assert start>32,'missing caret after archived text'
+                    callback=b'connected: search delegate received needlea\n'
+                    assert callback not in logfile.read_bytes()[mark:]
                     hmp('sendkey a')
                     wait(lambda: caret(shot(name+'-edit'))>start,'search edit before Tab')
+                    wait(lambda: callback in logfile.read_bytes()[mark:],'search delegate before Tab')
                     for target,expected in [('prefs',(edge,focus,edge)),('quit',(edge,edge,focus))]:
                         hmp('sendkey tab')
                         wait(lambda: borders(shot(name+'-'+target))==expected,target+' focus')
                     hmp('sendkey spc')
-                    assert b'connected: initial search edited to needlea\nconnected: Quit reached termination\n' in status(0)
+                    data=status(0)
+                    assert data.count(callback)==1
+                    assert b'connected: initial search edited to needlea\nconnected: Quit reached termination\n' in data
                     assert pixel(shot(name+'-closed'),0,0)==bytes.fromhex('0b0909')
                 print('initial-first-responder: search focus and edit before Tab, keyboard Quit and relaunch passed.')
                 return
