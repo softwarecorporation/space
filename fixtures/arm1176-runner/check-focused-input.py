@@ -91,10 +91,11 @@ async def check(image, out, launch=False, pointer=None):
                     for key in ([keys] if keys=='tab' else keys):
                         await halted()
                         await qmp('human-monitor-command',**{'command-line':'sendkey '+key})
-                        if key!='tab': assert await read(b'\n')==key.encode()+b'\n'
+                        if key!='tab': assert await read(b'\n')==key.upper().encode()+b'\n'
                     end=await read(b'space> ')
                     if keys in ('krsz','kx'):
-                        assert end==f'T\nA\nARM interpreted _exit\ndarwin: process exit {int(keys=="kx")}\nspace> '.encode(),end
+                        child='E' if keys=='krsz' else 'H'
+                        assert end==f'{child}\nT\nA\nARM interpreted _exit\ndarwin: process exit {int(keys=="kx")}\nspace> '.encode(),end
                     else:
                         assert b'ARM focused application event source unavailable\ndarwin: process exit 1' in end and b'T\n' not in end and b'A\n' not in end,end
                         assert (b'launcher opened' in end)==(keys=='tab'),end

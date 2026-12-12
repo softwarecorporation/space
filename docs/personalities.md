@@ -2018,9 +2018,12 @@ receives real left press, drag and release events in its principal's `handleEven
 The GraphicsServices getter returns the window-local position in points only for
 the current callback's borrowed pointer event. There is no default UIView hit
 testing or multitouch. A [foreground launch client](../fixtures/arm1176-runner/launch-client.c)
-executes the original call to `UIApplicationMain`, receives focused key events,
-and invokes its termination hooks on explicit quit. This does not run Sudoku's
-launch callback. A separate [cell client](../fixtures/arm1176-runner/cell-client.c), with and without its local protocol,
+executes the original call to `UIApplicationMain` and forwards focused PS/2 keys
+to a `forkpty` child. The child converts lowercase input to uppercase. The parent
+reads those replies from the master and reports them on serial. The QEMU check
+distinguishes normal child exit from hangup, then checks the app's termination
+hooks. This exercises a fixture, not MobileTerminal's text view or a shell.
+A separate [cell client](../fixtures/arm1176-runner/cell-client.c), with and without its local protocol,
 executes five original accessors on two receivers, including the `CGRect`
 return, without invoking a coder or drawing a board.
 

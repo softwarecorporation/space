@@ -16,7 +16,7 @@ section __cstring,__TEXT,0x5500,strings_end-names,0x4500,2
 #ifdef LAUNCH_CLIENT
 section __picsymbolstub4,__TEXT,0x5db4,32,0x4db4,8,0,16
 segment __DATA,1,0x6000,4096,0x5000,4096,7,3
-section __nl_symbol_ptr,__DATA,0x6070,32+4*gs_cmd,0x5070,6,2
+section __nl_symbol_ptr,__DATA,0x6070,4*imports,0x5070,6,2
 #else
 section __picsymbolstub4,__TEXT,0x5dc4,16,0x4dc4,8,0,16
 #ifdef SEAT_CLIENT
@@ -106,7 +106,11 @@ library /System/Library/Frameworks/UIKit.framework/UIKit,229<<16,1<<16
 .set dep_cmd,0
 #endif
 #ifdef LAUNCH_CLIENT
-.set imports,8+gs_cmd
+#ifdef EVENT_CLIENT
+.set imports,9
+#else
+.set imports,13
+#endif
 .set extra_stub,1
 #elif defined(SEAT_CLIENT)
 .set imports,4
@@ -363,7 +367,11 @@ cls: child: .long 0x8000+meta-refs
 str appname
 str childname
 #ifdef SEAT_CLIENT
-.long 0,1,12+16*gs_cmd,0,0x8000+methods-refs,0,0,0,0
+#ifdef LAUNCH_CLIENT
+.long 0,1,28,0,0x8000+methods-refs,0,0,0,0
+#else
+.long 0,1,12,0,0x8000+methods-refs,0,0,0,0
+#endif
 #else
 .long 0,1,28,0x8000+ivars-refs,0x8000+methods-refs,0,0,0,0
 #endif
@@ -472,10 +480,16 @@ pool_reloc: .long 0x6004,0x0c000002
 .long supername-strings,0x01000001,0, atname-strings,0x02000001,0
 #ifdef EVENT_CLIENT
 .long locationname-strings,0x05000001,0
+#else
+.irp fn,forkpty,read,write,close,wait
+.long \fn\()name-strings,0x02000001,0
+.endr
 #endif
 indirect: .long 4,0,4,0,1,2,3,5,6,7
 #ifdef EVENT_CLIENT
 .long 8
+#else
+.long 8,9,10,11,12
 #endif
 #else
 indirect: .long 0,0,1
@@ -510,5 +524,9 @@ atname: .asciz "_atexit"
 #endif
 #ifdef EVENT_CLIENT
 locationname: .asciz "_GSEventGetLocationInWindow"
+#elif defined(LAUNCH_CLIENT)
+.irp fn,forkpty,read,write,close,wait
+\fn\()name: .asciz "_\fn"
+.endr
 #endif
 end:
