@@ -28,13 +28,11 @@ build_darwin_providers() {
           body+=(-flto -ffunction-sections -fdata-sections -Wl,--oformat,elf64-x86-64,--gc-sections,--undefined=string_class)
         fi ;;
       appkit) base=0x50004000; opt=-Oz; body=(-Wl,--defsym,provider_body=0x500f0000); limit=65536
-        if [[ -n ${ZLIB_DIR:-} ]]; then
-          defines+=(-DSPACE_APPKIT_CATALOG=1)
-          # Optimize the catalog build against the methods reachable from the ABI header.
-          image="$out/appkit.elf"
-          body+=(-flto -ffunction-sections -fdata-sections -Wl,--oformat,elf64-x86-64,--gc-sections,--undefined=app_class)
-          body+=(-Wl,-plugin-opt=-enable-machine-outliner=always)
-        fi
+        if [[ -n ${ZLIB_DIR:-} ]]; then defines+=(-DSPACE_APPKIT_CATALOG=1); fi
+        # Keep both variants within the same RX reservation.
+        image="$out/appkit.elf"
+        body+=(-flto -ffunction-sections -fdata-sections -Wl,--oformat,elf64-x86-64,--gc-sections,--undefined=app_class)
+        body+=(-mtune=nehalem -Wl,-plugin-opt=-enable-machine-outliner=always)
         python3 "$services/../scripts/pack-ttf-asset.py" tabular-advances "$services/../assets/fonts/SpaceSans.ttf" -o "$out/tabular-advances.bin" || return ;;
       corefoundation) base=0x500d0000; opt=-Oz; limit=65536
         defines=(-DSPACE_NIB_WINDOW_PROJECTION=1 -DSPACE_NIB_STARTUP_PLAN=1)

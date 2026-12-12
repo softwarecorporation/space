@@ -51,6 +51,7 @@ global menu_class, item_class, terminate_string, empty_text
 global app_class
 global appkit_unsupported
 global view_class, constraint_class, workspace_class
+global init_window_sel, init_nib_owner_sel, init_item_sel, init_title_sel, font_factory_sel
 APP_INSTANCE equ 0x50005000     ; isa, then a non-retaining delegate pointer
 APP_GLOBAL equ APP_INSTANCE+24  ; after libobjc's cursor, before its arena at +32
 VIEW_FRAME equ 8                ; isa only in the bounded NSResponder base
@@ -166,17 +167,21 @@ constraint_class_methods:
     dq constraint_factory_sel, constraint_factory_type, constraint_create
 progress_methods:
     dd 24, 2
-    dq style_sel, count_type, progress_style
+    dq style_sel, count_type, view_style
     dq set_style_sel, set_style_type, progress_set_style
 style_sel: db 'style',0
 set_style_sel: db 'setStyle:',0
 set_style_type: db 'v24@0:8Q16',0
 section .text
-progress_style:
+view_style:
     mov rax,[rdi+VIEW_SIZE]
     ret
+box_set_type:
+    cmp rdx,4                   ; NSBoxPrimary through NSBoxCustom
+    jmp store_view_style
 progress_set_style:
     cmp rdx,1                   ; NSProgressIndicatorStyle: bar or spinning
+store_view_style:
     ja appkit_unsupported
     mov [rdi+VIEW_SIZE],rdx
     ret
@@ -739,6 +744,16 @@ font_glyph_count equ ($-font_metrics)/2-1
 %include "darwin-tracking-methods.inc"
 
 section .rodata
+style_names box, 'NSBox'
+appkit_class box, view_class, view_meta, VIEW_SIZE+8, box_methods, 0, VIEW_SIZE
+section .rodata
+align 8, db 0
+box_methods: dd 24, 2
+    dq .type, count_type, view_style
+    dq .set_type, set_style_type, box_set_type
+.type: db 'boxType',0
+.set_type: db 'setBoxType:',0
+
 style_names running_app, 'NSRunningApplication'
 appkit_class running_app, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 136, running_methods, running_factories
 section .rodata

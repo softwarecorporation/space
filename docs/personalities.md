@@ -40,8 +40,9 @@ second spelling selects the 454,720-byte Sparkle framework. The release passes
 `--verify-developer-id` on macOS. In QEMU the verified Sparkle image passes
 inspection, including its two run paths and a 16-byte jump table in `__text`.
 Sparkle binds `_CFBundleCopyInfoDictionaryInDirectory`, `_NSClassFromString`,
-`_NSFileModificationDate` and `_NSZeroRect`. Its next unresolved strong import
-is AppKit's `NSBox`. Binding stops before app entry.
+`_NSFileModificationDate`, `_NSZeroRect` and AppKit's `NSBox`. Its next
+unresolved strong import is Foundation's `NSOperationQueue`. Binding stops
+before app entry.
 
 For a bundled library, `LC_DATA_IN_CODE` describes inline data, not fixups.
 The loader checks that the table occupies a disjoint range of `__LINKEDIT`
@@ -984,11 +985,13 @@ activation's GCD worker shares its PID. The [CPU query client](../fixtures/darwi
 reads the activation's single x86 CPU and baseline SSE capabilities through
 `sysctlbyname`. No host model, clock frequency or physical RAM size is exposed.
 
-Lookup 85 resolves AppKit's `NSProgressIndicator` at ordinal 1. The
-[SDK client](../fixtures/darwin-progress-indicator/) passed unchanged on macOS
-and Space: two detached indicators retain independent frames and styles when
-one switches from bar to spinning and back. Space refuses `startAnimation:`;
-style selection does not attach a view, draw a spinner or schedule animation.
+Lookup 85 resolves AppKit's `NSProgressIndicator` at ordinal 1. The original
+[SDK client](../fixtures/darwin-progress-indicator/) checked independent indicator
+frames and styles on macOS and Space. On Space the extended client also checks
+two detached `NSBox` views. Each keeps its own `boxType` across frame changes.
+Space accepts the five SDK box types and refuses out-of-range values and
+`startAnimation:`. The client does not attach a content view, draw a separator
+or schedule animation.
 
 Signed Sparkle resolves `NSString` at lookup 86 and Foundation's `NSTask` at
 lookup 87 (ordinal 2). The [unlaunched task client](../fixtures/darwin-task/)

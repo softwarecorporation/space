@@ -12,6 +12,8 @@
 /* The immediate controller forwards to the selected current-application store.
  * Its accessor owns no values and doesn't acquire a preferences service. */
 extern void appkit_unsupported(void) __attribute__((noreturn, visibility("hidden")));
+extern __attribute__((visibility("hidden"))) const char init_window_sel[], init_nib_owner_sel[],
+    init_item_sel[], init_title_sel[], font_factory_sel[];
 
 const void *standard_defaults(void)
 {
@@ -127,13 +129,13 @@ struct window_controller *wc_init_window(struct window_controller *self, const v
 void *wc_init(struct window_controller *self, const void *cmd)
 {
     (void)cmd;
-    return appkit_send(self, "initWithWindow:", NULL);
+    return appkit_send(self, init_window_sel, NULL);
 }
 
 void *wc_init_name(struct window_controller *self, const void *cmd, const void *name)
 {
     (void)cmd;
-    return appkit_send(self, "initWithWindowNibName:owner:", name, self);
+    return appkit_send(self, init_nib_owner_sel, name, self);
 }
 
 struct window_controller *wc_init_name_owner(struct window_controller *self, const void *cmd,
@@ -141,7 +143,7 @@ struct window_controller *wc_init_name_owner(struct window_controller *self, con
 {
     (void)cmd;
     if (!name || !owner) appkit_unsupported();
-    self = appkit_send(self, "initWithWindow:", NULL);
+    self = appkit_send(self, init_window_sel, NULL);
     if (self) {
         self->name = appkit_send(name, "copy");
         if (!self->name) appkit_unsupported();
@@ -909,7 +911,7 @@ const void *fm_resize(const void *self, const char *cmd, const struct fm_font *f
     fm_require_font(font);
     if (size == font->size || !__builtin_isfinite(size) || size <= 0) return font;
     const void *(*send)(const void *,const char *,double,double) = (void *)appkit_send;
-    const void *result = send(font_class,"monospacedDigitSystemFontOfSize:weight:",size,0.0);
+    const void *result = send(font_class,font_factory_sel,size,0.0);
     return result ? result : font;
 }
 

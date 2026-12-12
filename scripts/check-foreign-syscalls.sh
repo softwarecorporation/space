@@ -1907,10 +1907,11 @@ sed -n '/^space> darwinrun workspace check$/,/^space> halt$/p' "$SERIAL_LOG" | c
 echo 'PASS: NSWorkspace refuses a runtime without shared object-page slot support before entry'
 
 run_linked progress-indicator "$SPACE_DIR/fixtures/darwin-progress-indicator/progress-indicator.macho" \
-  'darwinrun progress check\ndarwinrun progress animate\ndarwinrun progress check\n' "${appkit_providers[@]}"
+  'darwinrun progress check\ndarwinrun progress animate\ndarwinrun progress invalid-box\ndarwinrun progress check\n' "${appkit_providers[@]}"
 progress_ok=('space> darwinrun progress check' 'NSProgressIndicator: PASS' 'darwin: process exit 0')
 sed -n '/^space> darwinrun progress check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   "${progress_ok[@]}" 'space> darwinrun progress animate' 'NSProgressIndicator: testing startAnimation:' \
+  'darwin: process exit 127' 'space> darwinrun progress invalid-box' 'NSBox: testing invalid type' \
   'darwin: process exit 127' "${progress_ok[@]}" 'space> halt')
 echo 'PASS: progress indicators retain independent frames and styles; animation refused, then check succeeds again'
 

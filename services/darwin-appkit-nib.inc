@@ -176,11 +176,11 @@ static __attribute__((noinline)) void stage_main(const void *app,struct main_nib
         const struct nib_plan_object *o=&p->objects[i]; Class cls=g->classes[i];
         if (o->kind==nib_menu) {
             const void *title=menu_text(bytes,o->value);
-            g->objects[i]=appkit_send(appkit_send(cls,"alloc"),"initWithTitle:",title);
+            g->objects[i]=appkit_send(appkit_send(cls,"alloc"),init_title_sel,title);
             appkit_send(title,"release");
         } else if (o->kind==nib_item) {
             const void *title=menu_text(bytes,o->value), *key=menu_text(bytes,o->key);
-            struct menu_item *item=appkit_send(appkit_send(cls,"alloc"),"initWithTitle:action:keyEquivalent:",
+            struct menu_item *item=appkit_send(appkit_send(cls,"alloc"),init_item_sel,
                 title,NULL,key);
             appkit_send(title,"release"); appkit_send(key,"release");
             if (!item) appkit_unsupported();
