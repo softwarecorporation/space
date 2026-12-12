@@ -116,10 +116,16 @@ layout, both scroller targets and the reciprocal header and outline references
 in a synthetic empty-outline archive. The SDK probe also reads a single
 column's identifier and title. The column owns its data cell, whose control
 is the outline. The connected guest refuses the scroll graph before
-initialization because AppKit cannot yet create the views. The first
-unrecognized class descriptor in Sloth is `NSNib` (row 225), used for a
-reusable table cell archive. The original guest exits 127 before delegate
-initialization.
+initialization because AppKit cannot yet create the views.
+
+Sloth's outline stores an `NSNib` under the `children` column identifier.
+The reader accepted the original 8,765-byte cell archive (row 222) in
+isolation. The SDK guest checks the same structure inside a synthetic
+startup archive. Neither the two outlets nor the two `objectValue` bindings
+become startup connections. AppKit does not yet instantiate the reusable
+cell or evaluate its bindings. The first unrecognized class descriptor is
+`NSPanGestureRecognizer` (row 242). The original guest exits 127 before
+delegate initialization.
 
 The [process client](../fixtures/darwin-self-process/self-process.c) launches
 under an alias. `proc_name` and `proc_pidpath` read the packaged image name

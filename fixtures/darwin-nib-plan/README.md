@@ -134,7 +134,17 @@ create these views. No scroller action is sent during preflight.
 identifier. Neither the header cell nor the ascending `compare:` sort
 prototype is a binding endpoint. The reader checks positive, ordered
 widths up to 32,767 and a single identifier as the sort key. No comparison
-runs while the archive is mapped. Nested reusable views remain unsupported.
+runs while the archive is mapped.
+
+`Reusable.nib` adds one keyed cell template (at most 64 KiB) to that column.
+The nested reader has an independent UID table and cannot load another nib.
+It checks the `NSObject` owner, application placeholder, cell identifier,
+image and text subviews, their cells, two outlets and two version-2 value
+bindings. The outer plan still has 62 objects and 51 links. `BadReusable.nib`
+changes both the label and the path of the text binding to `objectValue.title`.
+The SDK probe requires rejection without changing the caller's plan. This
+preflight does not create a cell or send any binding messages.
+
 `Popups.nib` extends the Return graph to 65 objects and 56 links. The class
 swapper names a custom `NSPopUpButton` subclass with an empty menu and index
 −1. The ordinary popup's cell owns a different menu. Its selected item must

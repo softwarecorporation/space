@@ -506,6 +506,129 @@ for desc,fn in column_bad.items():
     try: run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),False)
     except AssertionError as e: raise AssertionError(desc) from e
 
+# Sloth rows 220–225: the reusable cell is a separate keyed archive, not
+# additional objects or connections in the startup graph. Build it from scratch.
+o=['$null']
+def descriptor(name,*bases):
+    return add({'$classname':name,'$classes':[name,*bases,'NSObject']})
+
+ib,root,app,row,image,label=[add({}) for _ in range(6)]
+array=descriptor('NSArray'); mutable=descriptor('NSMutableArray','NSArray'); sets=descriptor('NSMutableSet','NSSet')
+def collection(cls,*refs):
+    return add({'$class':cls,'NS.objects':list(refs)})
+
+custom=descriptor('NSCustomObject')
+o[root.data]={'$class':custom,'NSClassName':add('NSObject')}
+o[app.data]={'$class':custom,'NSClassName':add('NSApplication')}
+children=collection(mutable,image,label); reuse_id=add('children')
+o[row.data]={'$class':descriptor('NSTableCellView','NSView','NSResponder'),'NSSubviews':children,
+             'NSFrame':add('{{0, 0}, {845, 17}}'),'NSReuseIdentifierKey':reuse_id,
+             'NSNextResponder':U(0),'NSNibTouchBar':U(0),'NSvFlags':274}
+control={'NSSuperview':row,'NSNextResponder':row,'NSNibTouchBar':U(0),'NSEnabled':True,
+         'NSAllowsLogicalLayoutDirection':False}
+picture=add({'$class':descriptor('NSImageCell','NSCell'),'NSCellFlags':0,'NSCellFlags2':33554432,
+             'NSAlign':0,'NSStyle':0,'NSScale':0,'NSAnimates':False})
+o[image.data]={'$class':descriptor('NSImageView','NSControl','NSView','NSResponder'),**control,
+               'NSFrame':add('{{2, 0}, {17, 17}}'),'NSCell':picture,'NSSubviews':collection(mutable),
+               'NSDragTypes':collection(sets,add('public.png')),'NSHuggingPriority':add('{251, 251}'),
+               'NSvFlags':300,'NSEditable':True,'NSPlaceholderImage':U(0)}
+font=add({'$class':descriptor('NSFont'),'NSName':add('Helvetica'),'NSSize':13.0,'NSfFlags':1044})
+color=descriptor('NSColor')
+caption=add({'$class':descriptor('NSTextFieldCell','NSActionCell','NSCell'),'NSControlView':label,
+             'NSCellFlags':67108928,'NSCellFlags2':272635904,'NSSupport':font,'NSContents':add(''),
+             'NSBackgroundColor':add({'$class':color,'NSColorSpace':3,'NSWhite':b'1\0'}),
+             'NSTextColor':add({'$class':color,'NSColorSpace':3,'NSWhite':b'0\0'})})
+o[label.data]={'$class':descriptor('NSTextField','NSControl','NSView','NSResponder'),**control,
+               'NSFrame':add('{{24, 0}, {821, 17}}'),'NSCell':caption,'NSvFlags':266,
+               'NSAntiCompressionPriority':add('{250, 750}'),'NSTextFieldAlignmentRectInsetsVersion':2}
+outlet_class=descriptor('NSNibOutletConnector','NSNibConnector')
+binding_class=descriptor('NSNibBindingConnector','NSNibConnector'); binding=add('value')
+def value_binding(source,path):
+    return add({'$class':binding_class,'NSSource':source,'NSDestination':row,'NSNibBindingConnectorVersion':2,
+                'NSBinding':binding,'NSKeyPath':add(path),'NSLabel':add('value: '+path)})
+
+image_out=add({'$class':outlet_class,'NSSource':row,'NSDestination':image,'NSLabel':add('imageView')})
+text_out=add({'$class':outlet_class,'NSSource':row,'NSDestination':label,'NSLabel':add('textField')})
+text_link=value_binding(label,'objectValue.displayname'); image_link=value_binding(image,'objectValue.image')
+connections=collection(mutable,image_out,text_out,text_link,image_link)
+keys=collection(array,row,image,picture,label,caption,app); parents=collection(array,root,row,image,row,label,root)
+oid_keys=collection(array,root,*o[keys.data]['NS.objects'],*o[connections.data]['NS.objects'])
+oid_values=collection(array,*(add(i+1) for i in range(len(o[oid_keys.data]['NS.objects']))))
+visible=collection(sets); accessibility=collection(mutable); empty=collection(array)
+o[ib.data]={'$class':descriptor('NSIBObjectData'),'NSRoot':root,'NSConnections':connections,
+            'NSObjectsKeys':keys,'NSObjectsValues':parents,'NSOidsKeys':oid_keys,'NSOidsValues':oid_values,
+            'NSVisibleWindows':visible,'NSAccessibilityConnectors':accessibility,
+            'NSAccessibilityOidsKeys':empty,'NSAccessibilityOidsValues':empty}
+nested=plistlib.dumps({'$version':100000,'$archiver':'NSKeyedArchiver','$objects':o,
+                      '$top':{'IB.objectdata':ib,'IB.systemFontUpdateVersion':1}},fmt=plistlib.FMT_BINARY)
+
+a=plistlib.loads(column_blob); o=a['$objects']
+payload=add(nested); blobs=collection(descriptor('NSArray'))
+nib=add({'$class':descriptor('NSNib'),'NSNibFileData':payload,'NSNibFileIsKeyed':True,
+         'NSNibFileUseParentBundle':True,'NSNibFileImages':U(0),'NSNibFileSounds':U(0),
+         'NSNibFileImageBlobs':blobs,'NSNibFileSoundBlobs':blobs})
+templates=add({'$class':descriptor('NSMutableDictionary','NSDictionary'),
+               'NS.keys':[o[column.data]['NSIdentifier']],'NS.objects':[nib]})
+o[outline.data]['NSTableViewArchivedReusableViewsKey']=templates
+reusable=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+q=run(reusable,True); assert (q.n,q.m)==(62,51)
+if len(sys.argv)>3: (Path(sys.argv[3])/'Reusable.nib').write_bytes(reusable)
+inner=plistlib.loads(nested); reverse_uids(inner)
+o[payload.data]=plistlib.dumps(inner,fmt=plistlib.FMT_BINARY); reverse_uids(a)
+run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),True)
+
+def extra_connector(o):
+    extra=U(len(o)); o.append(dict(o[image_out.data]))
+    o[connections.data]['NS.objects'].append(extra)
+    o[oid_keys.data]['NS.objects'].append(extra)
+    o[oid_values.data]['NS.objects'].append(U(len(o))); o.append(12)
+
+nested_bad = {
+    'wrong row owner': lambda o: o[parents.data]['NS.objects'].__setitem__(0,app),
+    'wrong image cell owner': lambda o: o[parents.data]['NS.objects'].__setitem__(2,row),
+    'duplicate nested OID': lambda o: o.__setitem__(o[oid_values.data]['NS.objects'][1].data,1),
+    'wrong nested OID key': lambda o: o[oid_keys.data]['NS.objects'].__setitem__(-1,row),
+    'visible nested window': lambda o: o[visible.data]['NS.objects'].append(row),
+    'nested accessibility': lambda o: o[accessibility.data]['NS.objects'].append(text_out),
+    'duplicate row subview': lambda o: o[children.data]['NS.objects'].__setitem__(1,image),
+    'wrong label superview': lambda o: o[label.data].update(NSSuperview=image),
+    'wrong text cell control': lambda o: o[caption.data].update(NSControlView=image),
+    'wrong reuse identifier': lambda o: o.__setitem__(reuse_id.data,'siblings'),
+    'wrong outlet destination': lambda o: o[image_out.data].update(NSDestination=label),
+    'wrong binding source': lambda o: o[image_link.data].update(NSSource=label),
+    'wrong binding destination': lambda o: o[text_link.data].update(NSDestination=root),
+    'wrong binding version': lambda o: o[text_link.data].update(NSNibBindingConnectorVersion=1),
+    'wrong binding name': lambda o: o.__setitem__(binding.data,'title'),
+    'wrong binding label': lambda o: o.__setitem__(o[text_link.data]['NSLabel'].data,'value: objectValue.image'),
+    'wrong image key path': lambda o: o.__setitem__(o[image_link.data]['NSKeyPath'].data,'objectValue.icon'),
+    'unexpected connector': extra_connector,
+}
+def wrong_path(o):
+    link=o[text_link.data]
+    o[link['NSKeyPath'].data]='objectValue.title'; o[link['NSLabel'].data]='value: objectValue.title'
+
+nested_bad['unsupported matching path']=wrong_path
+reusable_bad = {
+    'wrong dictionary key': lambda o: o[templates.data].update({'NS.keys':[sort_key]}),
+    'unkeyed template': lambda o: o[nib.data].update(NSNibFileIsKeyed=False),
+    'external bundle': lambda o: o[nib.data].update(NSNibFileUseParentBundle=False),
+    'unexpected images': lambda o: o[nib.data].update(NSNibFileImages=blobs),
+    'unexpected sounds': lambda o: o[nib.data].update(NSNibFileSounds=blobs),
+    'unexpected blobs': lambda o: o[blobs.data]['NS.objects'].append(payload),
+    'truncated archive': lambda o: o.__setitem__(payload.data,nested[:-1]),
+    'non-data archive': lambda o: o.__setitem__(payload.data,'bplist00'),
+}
+for desc,fn in {**nested_bad,**reusable_bad}.items():
+    a=plistlib.loads(reusable); o=a['$objects']
+    if desc in nested_bad:
+        inner=plistlib.loads(nested); fn(inner['$objects'])
+        o[payload.data]=plistlib.dumps(inner,fmt=plistlib.FMT_BINARY)
+    else: fn(o)
+    blob=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+    try: run(blob,False)
+    except AssertionError as e: raise AssertionError(desc) from e
+    if desc=='unsupported matching path' and len(sys.argv)>3: (Path(sys.argv[3])/'BadReusable.nib').write_bytes(blob)
+
 # Both popup shapes on the Return graph. The cell owns the menu; the selected
 # item is a reference into its ordered children, not a second ownership edge.
 a=plistlib.loads(returned); o=a['$objects']
@@ -709,4 +832,4 @@ for desc, fn in bad.items():
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='wrong cell' and len(sys.argv)>3: (Path(sys.argv[3])/'Invalid.nib').write_bytes(b)
 if len(sys.argv)>3: (Path(sys.argv[3])/'Permuted.nib').write_bytes(permuted)
-print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return, eight shared-source switches, search field, two separators, scroll hierarchy, outline column and two popups projected; custom gray metadata validated; {len(bad)+len(key_bad)+len(switch_bad)+len(search_bad)+len(box_bad)+len(scroll_bad)+len(column_bad)+len(popup_bad)+len(gray_bad)} malformed and 5 expanded refusals left output untouched')
+print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return, eight shared-source switches, search field, two separators, scroll hierarchy, outline column and two popups projected; reusable cell and custom gray metadata validated; {len(bad)+len(key_bad)+len(switch_bad)+len(search_bad)+len(box_bad)+len(scroll_bad)+len(column_bad)+len(nested_bad)+len(reusable_bad)+len(popup_bad)+len(gray_bad)} malformed and 5 expanded refusals left output untouched')
