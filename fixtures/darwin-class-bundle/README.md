@@ -13,6 +13,11 @@ packaged `OnlyMain.txt`. Passing an incorrect expected path must yield exit 7;
 the next launch with the real path must print `class bundle: PASS` and exit 0.
 These cases do not cover provider classes or runtime-created classes.
 
+`directory PATH EXPECTED_ID` copies the Info.plist dictionary from a guest
+directory URL, drains the pool, checks the identifier and releases the copy.
+`nil` expects no dictionary. The gate alternates app and framework directories
+and checks omitted, unselected and malformed manifests.
+
 The `ids EXPECTED_MAIN EXPECTED_FRAMEWORK` mode reads both `bundleIdentifier`
 values (`nil` means no identifier). The gate renames the containing bundle,
 uses identifiers unrelated to either executable name, and stages manifests

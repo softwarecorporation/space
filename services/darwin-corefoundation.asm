@@ -85,6 +85,7 @@ dd allocator_name-$$, allocator_ref-$$
 dd identifier_name-$$, identifier_ref-$$, bundle_name-$$, bundle_ref-$$, version_name-$$, version_ref-$$
 dd cf_version_name-$$, 0x10000 + cf_version_initial-$$
 dd set_export-$$, set_class-$$, mutable_set_export-$$, mutable_set_class-$$
+dd bundle_copy_name-$$, bundle_copy_stub-$$
 exports_end:
 cf_alias_name: db '_kCFURLIsAliasFileKey',0
 cf_directory_name: db '_kCFURLIsDirectoryKey',0
@@ -93,7 +94,8 @@ alias_end:
 directory_name: db '_NSURLIsDirectoryKey',0
 directory_end:
 literal_export: db '___CFConstantStringClassReference',0
-data_create_name: db '_CFDataCreate',0
+extern bundle_copy_info
+bundle_copy_stub: jmp bundle_copy_info
 data_ptr_name: db '_CFDataGetBytePtr',0
 data_len_name: db '_CFDataGetLength',0
 data_type_id_name: db '_CFDataGetTypeID',0
@@ -600,7 +602,7 @@ data_sel: db 'data',0
 alloc_sel: db 'alloc',0
 with_bytes_sel: db 'dataWithBytes:length:',0
 with_bytes_type: db '@32@0:8r^v16Q24',0
-section .provider
+section .text
 empty_data:
     xor edx,edx
     xor ecx,ecx
@@ -609,6 +611,8 @@ copied_data:
     mov rdx,rcx
     jmp new_data                ; inherited factories preserve the receiver class
 
+section .provider
+data_create_name: db '_CFDataCreate',0
 times 0x980-($-$$) db 0
 db 'GHP1'                       ; dictionary pairs may live in the graphical heap
 db 'INS1'                       ; recognizes Foundation objects in the split instance arena
@@ -670,7 +674,7 @@ date_meta_ro: dd 1, 40, 40, 0
     dq 0, date_name, date_class_methods, 0, 0, 0, 0
 date_methods: dd 24, 5
     dq since_ref_sel, since_ref_type, date_seconds_stub
-    dq since_date_sel, since_date_type, date_interval_stub
+    dq since_date_sel, since_date_type, date_interval
     dq zone_copy_sel, zone_type, retain
     dq retain_sel, retain_type, retain
     dq release_sel, release_type, release
@@ -734,6 +738,7 @@ db 'INS2'                       ; honors the loader-published instance end
 date_type:
     mov eax,CF_DATE_TYPE_ID
     ret
+section .text
 get_past:
     lea rax,[rel past]
     ret
@@ -745,9 +750,11 @@ date_at_ref:
     cmp rdi,rax
     jne literal_unsupported
     xor edi,edi                 ; CFDateCreate(NULL, seconds in XMM0)
+    jmp date_create
+section .provider
 header_entry date_create
 header_entry date_seconds
-header_entry date_interval
+bundle_copy_name: db '_CFBundleCopyInfoDictionaryInDirectory',0
 
 stream_export: db '_OBJC_CLASS_$_'
 stream_name: db 'NSStream',0

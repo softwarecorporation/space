@@ -1512,6 +1512,31 @@ const void *bundle_dictionary_copy(const char *exe,int main,const void *ext,cons
     return decode_dictionary(dict,(struct text_span){bytes,n},plist_pairs,take);
 }
 
+const void *bundle_copy_info(const void *url)
+{
+    const unsigned required = foundation_and_objc | 1u;
+    if ((*(const uint32_t *)0x4ffffff8 & required) != required || !has_deferred_returns()) return NULL;
+    char path[1024];
+    if (!url_get_path(url, 0, (uint8_t *)path, sizeof path) || path[0] != '/') return NULL;
+    unsigned end = 1;
+    while (path[end]) ++end;
+    if (path[end-1] == '/') --end;
+
+    /* Resolve only guest-visible app, versioned framework and flat layouts. */
+    unsigned char bytes[manifest_buffer_size];
+    const char *layouts[] = {"/Contents/Info.plist", "/Resources/Info.plist", "/Info.plist"};
+    for (unsigned i=0; i<3; ++i) {
+        unsigned at=end;
+        const char *suffix=layouts[i];
+        do { if (at == sizeof path) return NULL; path[at++]=*suffix; } while (*suffix++);
+        unsigned n=read_plist(path,bytes);
+        if (!n) continue;
+        const void *dict=objc_send(FOUNDATION("_OBJC_CLASS_$_NSDictionary"),"alloc");
+        return decode_dictionary(dict,(struct text_span){bytes,n},plist_pairs,NULL);
+    }
+    return NULL;
+}
+
 const void *manifest_lookup(const char *exe, int main, const void *key)
 {
     if (!has_deferred_returns() || !(*(const uint32_t *)0x50003ffc & 256) ||

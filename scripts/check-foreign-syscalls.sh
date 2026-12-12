@@ -2034,6 +2034,17 @@ for mode in selected omitted not-selected missing-key wrong-type truncated; do
   ok=("space> $cmd" 'scoped bundle identifiers: PASS' 'darwin: process exit 0'
       "space> $info" 'scoped typed Info.plist values: PASS' 'darwin: process exit 0')
   sed -n '/^space> darwinrun renamed /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${ok[@]}" "${ok[@]}" 'space> halt')
+  if [[ $mode != missing-key ]]; then
+    root="/Applications/Metadata-$mode.app"
+    directory="darwinrun renamed directory $root/Contents/Frameworks/Markers.framework/Versions/A $framework_id"
+    host="darwinrun renamed directory $root nil"
+    if [[ $mode == selected ]]; then host="darwinrun renamed directory $root org.example.host"; fi
+    run_linked "bundle-directory-$mode" "$id_app" "$directory\n$host\n$directory\n" \
+      "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "${selection[@]}"
+    sed -n '/^space> darwinrun renamed /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+      "space> $directory" 'darwin: process exit 0' "space> $host" 'darwin: process exit 0' \
+      "space> $directory" 'darwin: process exit 0' 'space> halt')
+  fi
   if [[ $mode == selected ]]; then
     copy='darwinrun renamed copy'
     run_linked bundle-identifier-copy "$id_app" "$copy good\n$copy unrelated\n$copy good\n" \

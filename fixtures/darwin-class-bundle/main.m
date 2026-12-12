@@ -2,6 +2,8 @@
 #import <Foundation/NSString.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSDictionary.h>
+#import <Foundation/NSURL.h>
+#import <CoreFoundation/CFBundle.h>
 #import <CoreFoundation/CFNumber.h>
 #import <CoreFoundation/CFString.h>
 #import <objc/runtime.h>
@@ -43,6 +45,18 @@ int main(int argc, char **argv) {
     Class marker = objc_getClass("FrameworkMarker"), child = objc_getClass("FrameworkChild");
     if (!app || !appChild || !marker || !child) return 1;
     NSBundle *main = [NSBundle mainBundle];
+    if (argc == 4 && !strcmp(argv[1], "directory")) {
+        CFDictionaryRef info;
+        @autoreleasepool {
+            NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:argv[2]] isDirectory:YES];
+            info = CFBundleCopyInfoDictionaryInDirectory((CFURLRef)url);
+        }
+        if (!strcmp(argv[3], "nil")) return info ? 30 : 0;
+        if (!info || CFGetTypeID(info) != CFDictionaryGetTypeID()) return 31;
+        if (!matches(CFDictionaryGetValue(info, kCFBundleIdentifierKey), argv[3])) return 32;
+        CFRelease(info);
+        return 0;
+    }
     if (argc == 3 && !strcmp(argv[1], "copy")) {
         AppMarker *holder = [AppMarker new];
         NSString *a = [main bundleIdentifier], *b = [[NSBundle bundleForClass:child] bundleIdentifier];

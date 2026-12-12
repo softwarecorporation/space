@@ -39,8 +39,8 @@ For [Sloth 2.9](https://github.com/sveinbjornt/Sloth/releases/tag/2.9), the
 second spelling selects the 454,720-byte Sparkle framework. The release passes
 `--verify-developer-id` on macOS. In QEMU the verified Sparkle image passes
 inspection, including its two run paths and a 16-byte jump table in `__text`.
-Its first unresolved strong import is CoreFoundation's
-`_CFBundleCopyInfoDictionaryInDirectory`. Binding stops before app entry.
+Sparkle now binds `_CFBundleCopyInfoDictionaryInDirectory`. Its next unresolved
+strong import is `_NSClassFromString`. Binding stops before app entry.
 
 For a bundled library, `LC_DATA_IN_CODE` describes inline data, not fixups.
 The loader checks that the table occupies a disjoint range of `__LINKEDIT`
@@ -1825,6 +1825,11 @@ For `bundleIdentifier`, the reader accepts at most 4096 bytes of the startup
 reader's flat ASCII XML dictionary profile and one nonempty `CFBundleIdentifier`
 string of up to 255 ASCII letters, digits, hyphens or periods. Missing, malformed
 and unsupported manifests yield nil.
+
+`CFBundleCopyInfoDictionaryInDirectory` takes an absolute guest file URL. It
+tries `Contents/Info.plist`, `Resources/Info.plist` and then `Info.plist`
+relative to that directory. It can only read files exposed to the activation.
+The caller owns the decoded dictionary and releases it with `CFRelease`.
 
 Keyed lookup validates the entire selected manifest and returns a Boolean, an
 immutable ASCII string of up to 1023 bytes, or an array of up to 32 such strings.
