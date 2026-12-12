@@ -417,22 +417,25 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
         if needs != 0 && (objc == 0 || (needs >= 4 && (features & 2) == 0)) { return 0 }
         if prefix != 0 {
           if objc == 0 { return 0 }
-          if darwin-li-name(cls, n, "NSXMLDocument NSXMLElement NSXMLNode") != 0 && darwin-xml-private-bytes == 0 { return 0 }
+          let kind = darwin-li-name(cls, n, "NSXMLDocument NSXMLElement NSXMLNode NSThread NSPipe NSProcessInfo NSInvocation NSMethodSignature NSNotificationCenter NSTimer")
+          if (kind & 7) != 0 && darwin-xml-private-bytes == 0 { return 0 }
           // The current-thread cache shares the downward-growing name slots with +alloc.
-          if darwin-li-name(cls, n, "NSThread") != 0 && (features & 2) == 0 { return 0 }
+          if kind == 8 && (features & 2) == 0 { return 0 }
           // Older libSystem images have file I/O but cannot create pipe endpoints.
-          if darwin-li-name(cls, n, "NSPipe") != 0 && darwin-provider-symbol(0, "_pipe", 5) == 0 { return 0 }
-          if darwin-li-name(cls, n, "NSProcessInfo") != 0 {
+          if kind == 16 && darwin-provider-symbol(0, "_pipe", 5) == 0 { return 0 }
+          if kind == 32 {
             if (features & 1024) == 0 || darwin-provider-symbol(0, "_getpid", 7) == 0 { return 0 }
           }
-          if darwin-li-name(cls, n, "NSInvocation NSMethodSignature NSNotificationCenter NSTimer") != 0 && (features & 128) == 0 { return 0 }
+          if kind >= 64 && (features & 128) == 0 { return 0 }
         }
       }
-      if idx == 0 && darwin-li-name(name, len, "__DefaultRuneLocale") != 0 {
+      let special = 0
+      if idx == 0 { special = darwin-li-name(name, len, "__DefaultRuneLocale ___stack_chk_guard ___stderrp") }
+      if special == 1 {
         if i == 0 && target >= 4096 && target == load32(darwin-provider-rows + 12) - 4096 { return DARWIN-RUNE-VA }
         return 0
       }
-      if idx == 0 && darwin-li-name(name, len, "___stack_chk_guard") != 0 {
+      if special == 2 {
         if target != 0xfffffff0 { return 0 }
         let guard = darwin-app-path + 4080
         if load64(guard) == 0 {
@@ -441,7 +444,7 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
         }
         return DARWIN-PATH-VA + 4080
       }
-      let stderr = idx == 0 && darwin-li-name(name, len, "___stderrp") != 0
+      let stderr = special == 4
       let cf-version = idx == DARWIN-COREFOUNDATION && darwin-li-name(name, len, "_kCFCoreFoundationVersionNumber") != 0
       if stderr || cf-version {
         // Both images bind before entry. Only the initializer is provider-selected.
@@ -491,11 +494,10 @@ fn darwin-load-provider(idx: Int) -> Int {
   let limit = darwin-library-pages[idx] * 4096
   if size < 4096 || size > limit || (size & 4095) != 0 { return 0 }
   if memcmp(page, "SPDYLIB1", 8) != 0 || load32(page + 8) >= 4096 || load32(page + 12) > 128 { return 0 }
-  if darwin-sized-worker(idx, page) {
-    if size < 8192 || load32(page + 4088) != size { return 0 }
-  }
+  let sized = size >= 8192 && load32(page + 4088) == size
+  if darwin-sized-worker(idx, page) && !sized { return 0 }
   if idx == DARWIN-UNWIND {
-    if size < 8192 || load32(page + 4088) != size || darwin-li-name(page + 4092, 4, "UNW1 UNW2") == 0 { return 0 }
+    if !sized || darwin-li-name(page + 4092, 4, "UNW1 UNW2") == 0 { return 0 }
     if darwin-provider-symbol(0, "__dyld_find_unwind_sections", 27) == 0 { return 0 }
   }
   if idx == 0 {
@@ -537,14 +539,12 @@ fn darwin-load-provider(idx: Int) -> Int {
     if size != required { return 0 }
   }
   if idx == DARWIN-FOUNDATION {
-    let required = 4096
     let layout = load32(page + 4092)
-    if layout == 0x32444e46 { required = 8192 } // FND2
     if layout == 0x33444e46 { // FND3
-      required = load32(page + 4088)
-      if required < 8192 { return 0 }
-    }
-    if size != required { return 0 }
+      if !sized { return 0 }
+    } else if layout == 0x32444e46 {
+      if size != 8192 { return 0 }
+    } else if size != 4096 { return 0 }
     let version = darwin-extra-version(page)
     if version < 0 { return 0 }
     if memcmp(page + 988, "FWP1", 4) == 0 && version != 2 { return 0 }
@@ -582,7 +582,7 @@ fn darwin-load-provider(idx: Int) -> Int {
   }
   if idx == DARWIN-COREFOUNDATION {
     if memcmp(page + 4092, "CFR2", 4) == 0 {
-      if size < 8192 || load32(page + 4088) != size { return 0 }
+      if !sized { return 0 }
     } else if memcmp(page + 4080, "CFW1", 4) == 0 { return 0 }
   }
   if idx == DARWIN-CARBON {
@@ -590,7 +590,7 @@ fn darwin-load-provider(idx: Int) -> Int {
     if size == 8192 && load32(page + 12) != 22 { return 0 }
   }
   if idx == DARWIN-XML {
-    if size < 8192 || load32(page + 4088) != size || load32(page + 12) != 1 { return 0 }
+    if !sized || load32(page + 12) != 1 { return 0 }
     let off = load32(page + 16)
     if off > 4068 || load32(page + 20) >= 4088 { return 0 }
     if memcmp(page + 4092, "XML1", 4) == 0 {

@@ -26,8 +26,10 @@ another file, pass `--bundle-resource` with its path relative to the Mac
 bundle's `Contents/Resources` or the flat iPhone bundle root. The packager
 also follows one direct `@rpath/` dependency under `@executable_path/../Frameworks`
 or `@loader_path/../Frameworks`. These resolve to the same directory only because
-the main executable owns the run path. Multiple run paths are ambiguous. Space
-does not apply this rule to a nested library's dependencies.
+the main executable owns the run path. Multiple executable run paths are
+ambiguous. A bundled library may carry multiple well-formed `LC_RPATH`
+commands, but Space never searches them. Its dependencies must resolve to
+known system providers by absolute install name.
 To include that framework's own manifest, pass `--framework-info` to
 `pack-sci-image.py`. The guest cannot read it from the signed executable alone.
 The packager does not scan siblings or search host libraries. These boot
@@ -35,9 +37,17 @@ records are neither SCI modules nor kernel exports.
 
 For [Sloth 2.9](https://github.com/sveinbjornt/Sloth/releases/tag/2.9), the
 second spelling selects the 454,720-byte Sparkle framework. The release passes
-`--verify-developer-id` on macOS. In QEMU, with the required system providers
-packaged, Sloth passes Cocoa selection but stops before entry at
-`@rpath/Sparkle.framework/Versions/A/Sparkle`.
+`--verify-developer-id` on macOS. In QEMU the verified Sparkle image passes
+inspection, including its two run paths and a 16-byte jump table in `__text`.
+Its first unresolved strong import is CoreFoundation's
+`_CFBundleCopyInfoDictionaryInDirectory`. Binding stops before app entry.
+
+For a bundled library, `LC_DATA_IN_CODE` describes inline data, not fixups.
+The loader checks that the table occupies a disjoint range of `__LINKEDIT`
+and contains whole eight-byte records of known kinds. Their nonempty ranges
+must be ordered, disjoint and inside `__text`. The RectProbe regression runs
+twice with a literal at the end of `__text`, then rejects an extra byte that
+would overlap the first stub. Signed frameworks still require verification.
 
 The main executable may declare Cocoa once at compatibility version 1.0.0
 if it imports nothing from that ordinal and directly links a validated AppKit

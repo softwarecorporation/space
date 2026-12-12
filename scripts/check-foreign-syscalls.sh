@@ -180,6 +180,40 @@ check_rect() {
 }
 check_rect bundled-got "$rect"
 echo 'PASS: bundled framework reads CGRectNull and calls CGRectIsNull through its own bound stub twice; missing provider refused'
+# Use header padding for two nested run paths and the spare byte between
+# __text and __stubs for a literal. Neither changes the executable code.
+metadata="$BUILD_DIR/RectMetadata.app"
+mkdir -p "$metadata"
+cp -R "$rect/." "$metadata/"
+metadata_lib="$metadata/Contents/Frameworks/RectCheck.framework/Versions/A/RectCheck"
+python3 - "$metadata_lib" <<'PY'
+from pathlib import Path
+import struct, sys
+path = Path(sys.argv[1])
+b = bytearray(path.read_bytes())
+count, size = struct.unpack_from('<II', b, 16)
+assert (count, size) == (14, 1304)
+assert struct.unpack_from('<QQ', b, 136) == (5440, 147)
+assert struct.unpack_from('<II', b, 1320) == (0x29, 16)
+for name in (b'@executable_path/../Frameworks', b'@loader_path/Frameworks'):
+    length = (12 + len(name) + 8) & ~7
+    struct.pack_into('<III', b, 32 + size, 0x8000001c, length, 12)
+    b[44+size:44+size+len(name)] = name
+    size += length
+struct.pack_into('<II', b, 16, count+2, size)
+struct.pack_into('<Q', b, 144, 148)
+struct.pack_into('<II', b, 1328, len(b), 8)
+b.extend(struct.pack('<IHH', 5587, 1, 1))
+for field in (840, 856):  # __LINKEDIT vmsize and filesize
+    struct.pack_into('<Q', b, field, len(b)-16384)
+path.write_bytes(b)
+PY
+check_rect nested-runpaths "$metadata"
+# Extend the literal one byte into the adjacent stub.
+printf '\002' | dd of="$metadata_lib" bs=1 seek=$(( $(wc -c < "$metadata_lib") - 4 )) conv=notrunc status=none
+run_linked bad-data-range "$metadata" 'darwinrun probe\n' "$libsystem" "22:$BUILD_DIR/coregraphics.bin"
+grep -qxF 'darwin: cannot bind library @rpath/RectCheck.framework/Versions/A/RectCheck' "$SERIAL_LOG"
+if grep -qF 'darwin: process exit' "$SERIAL_LOG"; then exit 1; fi
 # Older linkers advertised RWX as a maximum. RX initial text is supported;
 # asking for the same write bit in the initial mapping must refuse entry.
 rect_prot="$BUILD_DIR/RectProtections.app"
