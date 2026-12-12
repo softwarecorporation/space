@@ -227,6 +227,8 @@ static __attribute__((noinline)) void stage_main(const void *app,struct main_nib
             appkit_send(title,"release"); appkit_send(key,"release");
             if (!item) appkit_unsupported();
             item->state->tag=o->tag; item->state->separator=!!(o->flags&nib_plan_separator);
+            item->state->key_mask=o->key_mask;
+            item->state->check=!!(o->flags&nib_plan_checked);
             item->state->enabled=!(o->flags&nib_plan_disabled);
             if (o->tooltip.len) item->state->tooltip=menu_text(bytes,o->tooltip);
             if (o->menu_defaults_key.len) item->state->defaults_key=archive_cf_string(bytes,o->menu_defaults_key);

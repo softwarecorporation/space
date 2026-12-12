@@ -16,12 +16,16 @@ enum nib_plan_kind {
     nib_defaults
 };
 enum { nib_plan_disabled=1, nib_plan_separator=2,
-       nib_plan_switch=4, nib_plan_checked=8, nib_plan_wide_title=16, nib_plan_manual_menu=32 };
+       nib_plan_switch=4, nib_plan_checked=8, nib_plan_wide_title=16, nib_plan_manual_menu=32,
+       nib_plan_visible=64 };
 struct nib_plan_object {
     unsigned short uid, parent, kind, flags;
     unsigned ordinal; /* ordinal in NSMenuItems/NSSubviews */
     int tag;
-    union { struct nib_rect frame; struct nib_plan_text menu_defaults_key; };
+    union {
+        struct nib_rect frame;
+        struct { struct nib_plan_text menu_defaults_key; int key_mask; };
+    };
     union { struct nib_plan_text class_name, tooltip; }; /* Menu items have no custom class. */
     struct nib_plan_text value, key, on_image, mixed_image;
 };

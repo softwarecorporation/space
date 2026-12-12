@@ -86,6 +86,14 @@ payloads with Sloth's 4,456-byte ICC profile in a supported graph. QEMU
 checked a synthetic equivalent. The reader checks the profile header and
 tag-table bounds without applying color conversion.
 
+The reader distinguishes `NSVisibleWindows` from string-only drag types.
+It records startup visibility on owned window templates and rejects duplicate
+or non-window members. Sloth requests window 6. The modal projector refuses
+startup-visible windows before guest initialization because it cannot yet
+present a nonmodal window. In the original archive, the host reader now
+reaches the image-only lock button (cell 94). Its state and image flags differ
+from the titled momentary buttons. Sloth still exits 127 in QEMU.
+
 The startup reader recognizes the cancel button's accessibility description
 dictionary (class row 88) and the search cell and field (rows 90–91).
 AppKit and the detached dialog probe build windows from the same validated
@@ -178,8 +186,11 @@ connector 907 with the shape of 845 and checks that the checkbox and menu
 item see each other's writes. `performActionForItemAtIndex:` toggles the
 preference even without a selector. Disabled items do nothing. The reader
 rejects separator bindings and unexpected modifier masks. The guest reads
-Command-7 as metadata; this does not register a keyboard shortcut or draw a
-menu. State reads do not trigger automatic redraw on defaults changes.
+Command-7, Command-Option and Command-Shift as metadata. This does not
+register shortcuts or draw a menu. Unbound menu items restore archived
+checkmarks and accept off, on and mixed states. Popup selection moves the
+checkmark from Write to Read in the guest. Bound items still read the live
+preference and do not redraw automatically when defaults change.
 
 Sloth's two search options (connectors 859 and 869) use a one-entry
 `NSDictionary` with `NSConditionallySetsEnabled = false`. The SDK guest

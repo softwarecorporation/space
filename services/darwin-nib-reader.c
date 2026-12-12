@@ -450,7 +450,7 @@ static const char plan_fields[] =
     SCROLL_CHILD "SFrame ipiFlags SHuggingPriority rMaxValue bViewIsLayerTreeHost\n"
     "YSelectsInsertedObjects P_NSManagedProxy YAvoidsEmptySelection aDeclaredKeys STreeContentChildrenKey YPreservesSelection\n"
     "YSharedInstance\n"
-    "oRoot aConnections aObjectsKeys aObjectsValues aOidsKeys aOidsValues mVisibleWindows "
+    "oRoot aConnections aObjectsKeys aObjectsValues aOidsKeys aOidsValues VVisibleWindows "
         "aAccessibilityConnectors aAccessibilityOidsKeys aAccessibilityOidsValues\n"
     "L.objects\nL.objects\nL.objects\n"
     CONNECTOR "\n" "oSource ?oDestination SLabel\n"
@@ -662,6 +662,13 @@ static int plan_value(struct plan_reader *p,unsigned ref,char type)
     case 'Z': return k==pk_string && nib_string(r,nib_ref(r,r->objects,u),"$null");
     case 'N': return !u || k==pk_string;
     case 'M': return !u || k==nib_item;
+    case 'm': /* Drag types, even if a set is referenced by several fields. */
+        if (k!=pk_set || !nib_span(r,nib_field(r,nib_ref(r,r->objects,u),"NS.objects"),10,&s) || s.n>plan_rows) return 0;
+        for (unsigned i=0;i<s.n;++i) {
+            unsigned v=nib_uid(r,nib_ref(r,s,i));
+            if (v>=r->objects.n || p->kind[v]!=pk_string) return 0;
+        }
+        return 1;
     case 'o': return plan_owned(k);
     case 'a': return k==pk_mut_array || k==pk_array;
     case 'U': if (k==pk_wide) return 1; /* fall through */
@@ -672,7 +679,7 @@ static int plan_value(struct plan_reader *p,unsigned ref,char type)
     case 'B': return k==pk_submit || k==pk_cancel;
     }
     static const unsigned char exact[] = {
-        ['m']=pk_set, ['S']=pk_string, ['F']=pk_font, ['R']=pk_resource,
+        ['V']=pk_set, ['S']=pk_string, ['F']=pk_font, ['R']=pk_resource,
         ['C']=pk_color, ['G']=pk_gray, ['I']=pk_icc, ['H']=pk_box_title,
         ['h']=pk_header_clip, ['c']=pk_corner, ['t']=pk_header_cell, ['q']=pk_sort,
         ['D']=pk_reuse_map, ['X']=pk_bytes, ['P']=pk_proxy, ['O']=pk_options
@@ -811,6 +818,15 @@ static int plan_ownership(struct plan_reader *p,unsigned data,struct darwin_nib_
         q->objects[i]=(struct nib_plan_object){.uid=uid,.parent=parent,.kind=p->kind[uid],.ordinal=NIB_BAD};
     }
     q->object_count=keys.n+1;
+    struct nib_span visible;
+    if (!plan_list(r,data,"NSVisibleWindows",&visible) || visible.n>q->object_count) return 0;
+    for (unsigned i=0;i<visible.n;++i) {
+        unsigned u=plan_member(r,visible,i);
+        if (u>=r->objects.n || !p->slot[u] || p->kind[u]!=nib_window_template) return 0;
+        struct nib_plan_object *window=&q->objects[p->slot[u]-1];
+        if (window->flags&nib_plan_visible) return 0;
+        window->flags|=nib_plan_visible;
+    }
     for (unsigned u=1;u<r->objects.n;++u) {
         if (plan_owned(p->kind[u]) && !p->slot[u]) return 0;
         unsigned v=u;
@@ -1069,6 +1085,7 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
         unsigned sub=instance_uid(r,obj,"NSSubmenu"), target=instance_uid(r,obj,"NSTarget");
         struct nib_plan_text action;
         unsigned owner=q->objects[p->slot[parent]-1].parent;
+        o->key_mask=1<<20; /* Command is the NSMenuItem default. */
         if (p->kind[owner]==nib_popup_cell) {
             int selected=instance_uid(r,nib_ref(r,r->objects,owner),"NSMenuItem")==u;
             if (selected) {
@@ -1081,8 +1098,12 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
             return !o->key.len && sub==NIB_BAD && target==owner && plan_string_field(r,obj,"NSAction",&action) &&
                 nib_equal(plan_slice(r,action),"_popUpItemAction:") && plan_link(p,q,0,nib_inline_action,u,owner,action);
         }
-        if (nib_field(r,obj,"NSState")!=NIB_BAD || (nib_field(r,obj,"NSKeyEquivModMask")!=NIB_BAD &&
-            !plan_int_is(r,obj,"NSKeyEquivModMask",1048576))) return 0;
+        unsigned mask=nib_field(r,obj,"NSKeyEquivModMask");
+        if (mask!=NIB_BAD && (!plan_int(r,mask,&o->key_mask) || (o->key_mask & ~0x1e0000))) return 0;
+        if (nib_field(r,obj,"NSState")!=NIB_BAD) {
+            if ((o->flags&nib_plan_separator) || !plan_int_is(r,obj,"NSState",1)) return 0;
+            o->flags|=nib_plan_checked;
+        }
         if (sub==NIB_BAD) return target==NIB_BAD && nib_field(r,obj,"NSAction")==NIB_BAD;
         return sub==target && p->kind[sub]==nib_menu && q->objects[p->slot[sub]-1].parent==u &&
             plan_string_field(r,obj,"NSAction",&action) && nib_equal(plan_slice(r,action),"submenuAction:") &&
@@ -1244,13 +1265,6 @@ static int plan_metadata(struct plan_reader *p,unsigned data)
                 unsigned v=plan_member(r,items,0);
                 if (v>=r->objects.n || p->kind[v]!=pk_dictionary) return 0;
             }
-        } else if (p->kind[u]==pk_set) {
-            struct nib_span items;
-            if (!nib_span(r,nib_field(r,obj,"NS.objects"),10,&items)) return 0;
-            for (unsigned j=0;j<items.n;++j) {
-                unsigned v=plan_member(r,items,j);
-                if (v>=r->objects.n || p->kind[v]!=pk_string) return 0;
-            }
         } else if (p->kind[u]==pk_color) {
             int space;
             if (!plan_int(r,nib_field(r,obj,"NSColorSpace"),&space)) return 0;
@@ -1279,7 +1293,7 @@ static int plan_archive(struct plan_reader *p,const unsigned char *bytes,unsigne
     *obj=nib_ref(r,r->objects,data);
     return nib_fields(r,archive,4) && (nib_fields(r,top,1) || (nib_fields(r,top,2) &&
         nib_span(r,nib_field(r,top,"IB.systemFontUpdateVersion"),1,&font))) && plan_graph(p,data,nested) && plan_metadata(p,data) &&
-        plan_empty(r,*obj,"NSVisibleWindows") && plan_empty(r,*obj,"NSAccessibilityConnectors") &&
+        (!nested || plan_empty(r,*obj,"NSVisibleWindows")) && plan_empty(r,*obj,"NSAccessibilityConnectors") &&
         plan_empty(r,*obj,"NSAccessibilityOidsKeys") && plan_empty(r,*obj,"NSAccessibilityOidsValues");
 }
 
@@ -1463,6 +1477,7 @@ int darwin_nib_project_window(const unsigned char *bytes,const struct darwin_nib
     for (unsigned i=0;i<p->object_count;++i) {
         const struct nib_plan_object *o=&p->objects[i];
         if (o->uid==uid && o->kind==nib_window_template) {
+            if (o->flags&nib_plan_visible) return 0; /* Detached dialogs cannot fulfill startup presentation. */
             out->frame=o->frame;
             window_text(bytes,o->value,out->title);
         }

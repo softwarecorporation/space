@@ -241,6 +241,7 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     if (popupSender || !selected(popup,2,@"Read")) exit(30);
     NSMenu *old=popup.menu;
     NSMenuItem *read=popup.selectedItem, *write=[old itemAtIndex:3];
+    if (read.state!=NSOnState || write.state!=NSOffState) exit(63);
     if (read.target!=popup.cell || write.target!=popup.cell) exit(31);
     [old removeItemAtIndex:2];
     if (popup.selectedItem || read.target || read.action) exit(32);
@@ -278,7 +279,13 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     if (!matchesUTF8([m itemAtIndex:0].title,"東京") ||
         !matchesUTF8([m itemAtIndex:1].title,"Check for Updates…") ||
         !matchesUTF8([m itemAtIndex:5].title,"Space 🚀") ||
+        [m itemAtIndex:1].keyEquivalentModifierMask!=(NSEventModifierFlagCommand|NSEventModifierFlagShift) ||
+        [m itemAtIndex:5].keyEquivalentModifierMask!=(NSEventModifierFlagCommand|NSEventModifierFlagOption) ||
         !matchesUTF8([m itemAtIndex:5].keyEquivalent,"\b")) exit(60);
+    NSMenuItem *checked=[m itemAtIndex:5];
+    if (checked.state!=NSOnState) exit(64);
+    checked.state=NSMixedState;
+    if (checked.state!=NSMixedState || [m itemAtIndex:1].state!=NSOffState) exit(65);
     puts("connected: verified UTF-8 menu titles and Backspace key equivalent");
 #endif
     [sub performActionForItemAtIndex:0]; if (received!=[sub itemAtIndex:0]) exit(18);

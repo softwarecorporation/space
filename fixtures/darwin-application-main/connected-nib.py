@@ -73,6 +73,9 @@ if mode.startswith('menu-text'):
         removed.update(o[slot][field].data for field in ('NSKey','NSDev'))
         o[slot]=text
     items[5]['NSKeyEquiv']=add(key)
+    items[5]['NSKeyEquivModMask']=0x180000
+    items[5]['NSState']=1
+    items[1]['NSKeyEquivModMask']=0x120000
     reorder([i for i in range(len(o)) if i not in removed])
     data=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
     if mode=='menu-text-surrogate':

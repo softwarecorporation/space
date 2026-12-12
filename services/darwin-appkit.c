@@ -600,6 +600,7 @@ struct item_state {
     unsigned long key_mask;
     const void *tooltip, *represented, *defaults_key;
     unsigned char enabled, separator;
+    signed char check;
 };
 struct menu {
     const void *isa, *title;
@@ -635,8 +636,15 @@ static void toggle_default(const void *key)
 }
 long item_check_state(const struct menu_item *i)
 {
-    const void *key=item_read(i)->defaults_key;
-    return key ? bound_bool(key) : 0;
+    const struct item_state *s=item_read(i);
+    return s->defaults_key ? bound_bool(s->defaults_key) : s->check;
+}
+void item_set_state(struct menu_item *i,const char *cmd,long value)
+{
+    (void)cmd;
+    struct item_state *s=item_storage(i);
+    if (value < -1 || value > 1 || s->defaults_key || s->separator) appkit_unsupported();
+    s->check=value;
 }
 struct menu *item_owner(const struct menu_item *i) { return item_read(i)->menu; }
 const void *item_target(const struct menu_item *i) { return item_read(i)->target; }

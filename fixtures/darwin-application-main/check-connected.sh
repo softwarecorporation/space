@@ -29,7 +29,7 @@ done
 if grep -aEq 'submenuAction:|orderFrontStandardAboutPanel:' "$out/stock"; then echo 'stock client references provider selector' >&2; exit 1; fi
 if grep -aq 'setMenu:' "$out/outlet-client"; then echo 'outlet client references menu setter' >&2; exit 1; fi
 for mode in connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup scroll tree bad-progress bad-help duplicate-help progress defaults bad-defaults duplicate-defaults \
-            nil-target null-destination integer-destination \
+            nil-target null-destination integer-destination visible \
             menu-text menu-text-surrogate menu-text-overlong menu-text-control menu-text-key-control menu-text-backspace \
             binding duplicate-binding binding-path binding-label binding-target binding-push \
             duplicate-menu-binding separator-binding binding-mask binding-options binding-options-true \
@@ -42,6 +42,7 @@ for mode in connected remapped provider-links bad-action wrong-type missing-clas
         swapped-popup) client=popup-client; cp "$out/Popups.nib" "$startup";;
         scroll) client=capture; cp "$out/Scroll.nib" "$startup";;
         tree) client=capture; cp "$out/Tree.nib" "$startup";;
+        visible) client=capture; cp "$out/Visible.nib" "$startup";;
         *binding*) client=binding-client; python3 "$here/connected-nib.py" "$nib" "$mode" "$out/Switches.nib" > "$startup";;
         *) client=capture; if [[ $mode == provider-links ]]; then client=stock; fi
            if [[ $mode == nil-target || $mode == *-destination ]]; then client=nil-target-client; fi

@@ -26,6 +26,8 @@ void popup_select(struct popup *p,const char *cmd,struct menu_item *item)
     if (item && (!p->menu || item_owner(item)!=p->menu)) return;
     struct menu_item *old=p->selection;
     p->selection=appkit_send(item,"retain");
+    if (old) old->state->check=0;
+    if (item) item->state->check=1;
     appkit_send(old,"release");
 }
 static void popup_retarget(struct projected_button *button,struct button_cell *next)

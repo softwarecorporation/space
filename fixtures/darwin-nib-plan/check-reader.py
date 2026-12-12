@@ -76,6 +76,7 @@ def run(blob, valid, editor_only=()):
         assert text(x.cls) == (value(v,'NSClassName') if x.kind in (1,16) else value(v,'NSWindowClass') if x.kind==4 else '')
         flags = int(v.get('NSIsDisabled',False) or not v.get('NSEnabled',True)) + 2*int(v.get('NSIsSeparator',False))
         if x.kind==2 and v.get('NSNoAutoenable'): flags |= 32
+        if x.kind==4 and x.uid in members(data,'NSVisibleWindows'): flags |= 64
         if x.kind==3 and 'NSMenuItem' in o[parents[x.parent]]:
             selected = o[parents[x.parent]]['NSMenuItem'].data == x.uid
             assert v.get('NSState',0) == int(selected)
@@ -116,6 +117,11 @@ base = run(raw,True); assert base.n==54 and base.m==51
 responder = plistlib.loads(raw)
 del responder['$objects'][264]['NSDestination']
 run(plistlib.dumps(responder,fmt=plistlib.FMT_BINARY),True)
+visible = plistlib.loads(raw)
+visible['$objects'][5]['NS.objects'].append(U(147))
+startup = plistlib.dumps(visible,fmt=plistlib.FMT_BINARY)
+run(startup,True)
+if len(sys.argv)>3: (Path(sys.argv[3])/'Visible.nib').write_bytes(startup)
 a = plistlib.loads(raw); o = a['$objects']
 
 # Report the identity-bearing records, not just a count of NSDictionarys.
@@ -990,6 +996,8 @@ bad = {
     'invalid superclass': lambda o: o[191]['$classes'].__setitem__(1,'NSUnknown'),
     'out-of-range UID': lambda o: o[267].update(NSDestination=U(9999)),
     'explicit null action target': lambda o: o[264].update(NSDestination=U(0)),
+    'invalid menu checkmark': lambda o: o[32].update(NSState=2),
+    'wide command mask': lambda o: o[32].update(NSKeyEquivModMask=(1<<32)+1048576),
     'missing button target': lambda o: o[309].pop('NSDestination'),
     'missing outlet target': lambda o: o[146].pop('NSDestination'),
     'inert action target': lambda o: o[267].update(NSDestination=U(205)),
@@ -997,7 +1005,8 @@ bad = {
     'duplicate outlet': lambda o: o[222].update(NSLabel=o[146]['NSLabel']),
     'malformed action': lambda o: o.__setitem__(270,'not an action'),
     'unhandled required field': lambda o: o[182].update(NSBinding=U(9)),
-    'unsupported visibility': lambda o: o[5]['NS.objects'].append(U(147)),
+    'visible content view': lambda o: o[5]['NS.objects'].append(U(152)),
+    'duplicate visible window': lambda o: o[5]['NS.objects'].extend([U(147),U(147)]),
     'unsupported accessibility': lambda o: o[431]['NS.objects'].append(U(8)),
     'non-string drag type': lambda o: o[200]['NS.objects'].append(U(2)),
     'color cycle': lambda o: o[164].update(NSColor=U(164)),
