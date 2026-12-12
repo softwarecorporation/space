@@ -14,7 +14,7 @@
 #ifdef GSTATE
 .set imports,16
 #else
-.set imports,12
+.set imports,15
 #endif
 .set sels,4
 #else
@@ -204,6 +204,11 @@ veneer 0x4ec4,0x600c
 #ifdef GSTATE
 veneer 0x4f00,0x603c  // fixture getter, not a release call site
 #endif
+#if defined(GRID) && !defined(GSTATE)
+veneer 0x4f00,0x6030
+veneer 0x4f10,0x6034
+veneer 0x4f20,0x6038
+#endif
 .org 0x4fa4
 .incbin "draw-colors.bin"
 #ifdef CELL_TEXT
@@ -258,6 +263,11 @@ sym closepath,5
 sym drawpath,5
 sym moveto,5
 sym linewidth,5
+#ifndef GSTATE
+sym strokeonly,5
+sym fillonly,5
+sym eofillonly,5
+#endif
 #endif
 #ifdef GSTATE
 sym restore,5
@@ -272,6 +282,9 @@ sym showtext,5
 indirect: .long 0,1,2,3,4,5
 #ifdef GRID
 .long 6,7,8,9,10,11
+#ifndef GSTATE
+.long 12,13,14
+#endif
 #endif
 #ifdef GSTATE
 .long 12,13,14,15
@@ -293,6 +306,11 @@ closepath: .asciz "_CGContextClosePath"
 drawpath: .asciz "_CGContextDrawPath"
 moveto: .asciz "_CGContextMoveToPoint"
 linewidth: .asciz "_CGContextSetLineWidth"
+#ifndef GSTATE
+strokeonly: .asciz "_CGContextStrokePath"
+fillonly: .asciz "_CGContextFillPath"
+eofillonly: .asciz "_CGContextEOFillPath"
+#endif
 #endif
 #ifdef GSTATE
 restore: .asciz "_CGContextRestoreGState"

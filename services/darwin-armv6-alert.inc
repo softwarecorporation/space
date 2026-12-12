@@ -38,12 +38,10 @@ static struct box sheet_button(struct box b,unsigned count,int i) {
 static void sheet_line(id text,struct box b) {
     if (!text) return;
     const char *str=(const char *)objc_msgSend(text,"UTF8String");
-    struct box ch={b.x+8,b.y+8,8,8};
     if (!str) __builtin_trap();
-    for (;*str;++str,ch.x+=8) {
-        if (*str<32 || *str>126 || ch.x+8>b.x+b.w-8) __builtin_trap();
-        uikit_raster(ui_state.visible,&ch,0xffffff,*str);
-    }
+    struct box label={b.x+8,b.y+3,b.w-16,18};
+    for (int i=0;str[i];++i) if (i>=label.w/8) __builtin_trap();
+    uikit_raster(ui_state.visible,&label,0xffffff,(unsigned)str);
 }
 static void paint_sheet(struct box view) {
     struct box b=sheet_box(view);

@@ -11,7 +11,7 @@ git -C "$src" archive "$pin" LICENSE core/include core/src/mmu.c core/src/arm/{a
 export TMPDIR=$build
 "${NASM:-nasm}" -DARMV6 -f bin "$here/../../services/darwin-rune-locale.asm" -o "$build/rune.bin"
 xxd -i < "$build/rune.bin" > "$build/rune.inc"
-python3 "$here/export-strikes.py" "$here/../../components/font.in" > "$build/strikes.inc"
+python3 "$here/export-faces.py" > "$build/faces.inc"
 for name in memset msg-send host-page-size geometry putchar atoi perror; do
     unit="$here/$name.S"
     if [[ $name == msg-send ]]; then unit="$here/../../services/darwin-armv6-msgsend.S"; fi
@@ -120,8 +120,6 @@ awk '$2=="VA_uikit_window_seat" || $2=="VA_uikit_dispatch_one" {print substr($2,
 flags=(-target x86_64-apple-macos10.12 -isysroot "$sdk" -I"$build/core/include" -I"$build" -std=c11 -Os
        -ffreestanding -fno-stack-protector -fno-jump-tables)
 if [[ ${ARM_EXEC_TRACE:-0} == 1 ]]; then flags+=(-DSPACE_ARM_EXEC_TRACE); fi
-# Reuse Space's public-domain printable ASCII strike; no private UIKit assets.
-sed -n '/^var fb-mono-strike:/,/]/p' "$here/../../components/font.in" | grep -Eo '0x[0-9A-Fa-f]{8}' | sed 's/$/,/' > "$build/mono.inc"
 clang-19 "${flags[@]}" -fhosted -msse4.1 -fno-math-errno -ffp-contract=off \
     -include "$here/vfp-host.h" -c "$build/core/src/arm/vfp.c" -o "$build/vfp.o"
 clang-19 -target x86_64-apple-macos10.12 -c "$here/linked-traps.S" -o "$build/linked-traps.o"

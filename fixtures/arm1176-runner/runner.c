@@ -259,7 +259,8 @@ static const uint32_t syscall_stub[]={0xef000080,0xe12fff1e}; /* svc; bx lr */
     X(coregraphics,CGContextAddLineToPoint) X(coregraphics,CGContextClosePath) X(coregraphics,CGContextDrawPath) \
     X(coregraphics,CGContextSaveGState) X(coregraphics,CGContextRestoreGState) \
     X(coregraphics,CGContextSetTextMatrix) X(coregraphics,CGContextGetTextMatrix) \
-    X(coregraphics,CGContextSelectFont) X(coregraphics,CGContextShowTextAtPoint)
+    X(coregraphics,CGContextSelectFont) X(coregraphics,CGContextShowTextAtPoint) \
+    X(coregraphics,CGContextStrokePath) X(coregraphics,CGContextFillPath) X(coregraphics,CGContextEOFillPath)
 #define DRAW_INDEX(lib,name) name,
 enum draw_op { DRAW_CALLS(DRAW_INDEX) };
 #define DRAW_VENEER(lib,name) 0xef000080,0xe12fff1e,
@@ -566,9 +567,11 @@ static void draw_call(enum draw_op op) {
         if (drawing.path==path_line) drawing.path=path_closed;
         else if (drawing.path==path_move) drawing.path=path_empty;
         break;
-    case CGContextDrawPath:
-        if (cpu.r[1]!=3) unsupported_path(); /* kCGPathFillStroke */
-        if (drawing.path>=path_line)
+    case CGContextDrawPath: case CGContextStrokePath: case CGContextFillPath: case CGContextEOFillPath:
+        /* A single segment encloses no area under either fill rule. Modes
+         * 2..4 include a stroke. All drawing modes consume the current path. */
+        if (op==CGContextDrawPath && cpu.r[1]>4) unsupported_path();
+        if (drawing.path>=path_line && (op==CGContextStrokePath || (op==CGContextDrawPath && cpu.r[1]>=2)))
             work_stroke((void *)span(SPACE_ARM_WORK_PIXELS,work_bytes,wr),work_extent[0],work_extent[1],&drawing);
         drawing.path=path_empty;
         break;

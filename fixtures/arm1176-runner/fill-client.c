@@ -5,6 +5,7 @@ extern id current(void);
 extern void color(id,const float *),fill(id,rect),release_draw(id,const char *,rect);
 #ifdef GRID
 extern void width(id,float),begin(id),move(id,float,float),line(id,float,float),closepath(id),draw(id,unsigned);
+extern void stroke(id),fillpath(id),eofill(id);
 #endif
 
 int observer(id cls,unsigned mode,id hardware,rect (*get)(id,const char *)) {
@@ -22,7 +23,7 @@ int observer(id cls,unsigned mode,id hardware,rect (*get)(id,const char *)) {
     if (mode=='I') move(context,1,__builtin_nanf(""));
     if (mode=='Z') width(context,-1);
     if (mode=='X') width(context,4097);
-    if (mode=='M') draw(context,4);
+    if (mode=='M') draw(context,5);
     if (mode=='A') line(context,0,0);
     if (mode=='T') { move(context,0,0); line(context,1,2); line(context,2,0); }
 #endif
@@ -48,12 +49,17 @@ int observer(id cls,unsigned mode,id hardware,rect (*get)(id,const char *)) {
         color(context,(float[]){1,0,0,1}); // independent of the black stroke
         begin(context); move(context,4,4); line(context,40,4);
         begin(context); // discard the pending segment
+        for (unsigned m=0;m<4;++m) {
+            move(context,3,6+m*3); line(context,40,6+m*3);
+            if (m<2) draw(context,m); else if (m==2) fillpath(context); else eofill(context);
+            stroke(context); // each fill must consume the area-less segment
+        }
         width(context,2); move(context,32,40); line(context,-8,0); closepath(context);
-        closepath(context); draw(context,3); draw(context,3); // cannot darken edge twice
+        closepath(context); draw(context,2); stroke(context); // cannot darken edge twice
         move(context,40,24); line(context,40,24); draw(context,3);
         const float far=__FLT_MAX__;
-        move(context,far,46); line(context,-far,46); draw(context,3);
-        move(context,46,-far); line(context,46,far); draw(context,3);
+        move(context,far,46); line(context,-far,46); stroke(context);
+        move(context,46,-far); line(context,46,far); draw(context,4);
         move(context,far,far); line(context,-far,-far); draw(context,3);
         move(context,-far,40); line(context,-65536,-1); draw(context,3);
     } else release_draw(receiver,"drawRect:",(rect){0,0,90,138});

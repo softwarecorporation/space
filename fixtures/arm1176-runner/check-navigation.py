@@ -1,7 +1,7 @@
 """Check scanout, capture, and delegate routing in the navigation-client guest."""
 import asyncio
 import json
-import re
+import runpy
 import sys
 from pathlib import Path
 
@@ -51,26 +51,13 @@ async def check(image,out,small):
             shown=await capture('shown');
             assert pixel(shown,10,100)=='ef7835' and pixel(shown,int(160*s),int(20*s))=='283744'
             assert pixel(shown,10,20)!='ef7835' and pixel(shown,int(320*s),1)=='000000'
-            # Validate the title glyphs in order, not just rectangles. Use
-            # the independent hand-transcribed center rows of N/e/w and C/h/e/c/k.
-            for start,text,rows in [(14,'New',[0x7e,0x66,0x6b]),(266,'Check',[0x60,0x66,0x66,0x60,0x6c])]:
-                for i,(ch,mask) in enumerate(zip(text,rows)):
-                    actual=0
-                    for bit in range(8):
-                        x=int((start+8*i+bit)*s+.99); y=int(23*s+.99)
-                        actual=2*actual+(pixel(shown,x,y)=='ffffff')
-                    assert actual==mask,(ch,hex(actual),hex(mask))
+            matches=runpy.run_path(str(Path(__file__).with_name('check-work-scanout.py')))['label_matches']
+            def glyphs(img,x,y,w,label,bg):
+                assert matches(img,width,s,x,y+top/s,w,label,bg),label
+            glyphs(shown,12,15,28,'New','415869'); glyphs(shown,264,15,44,'Check','415869')
             # Saturate at the top-left independent of the prior output mode.
             await hmp('sendkey i'); assert await read(b'\n')==b'i\n'
             assert await capture('configured')==shown
-            strike=Path(__file__).resolve().parents[2].joinpath('components/font.in').read_text().split('var fb-mono-strike: [Int] = [')[1].split(']')[0]
-            masks=[int(word,16) for word in re.findall(r'0x[0-9a-fA-F]{8}',strike)]
-            def glyphs(img,x,y,label):
-                for i,c in enumerate(label):
-                    for row in range(8):
-                        mask=masks[2*(ord(c)-32)+row//4]>>(8*(row%4))
-                        for col in range(8):
-                            assert (pixel(img,int((x+i*8+col)*s+.99),int((y+row)*s+.99))=='ffffff')==bool(mask&(128>>col)),(label,c,row,col)
             # The panel is centered in the granted logical work area, not the display.
             x=(int(width/s)-224)//2; y=(int((height-2*top)/s)-96)//2
             await move(-width,-height); pos=(0,0)
@@ -89,10 +76,10 @@ async def check(image,out,small):
                 await pointer(25,22) # Keep the compositor cursor off the glyphs under test.
                 await hmp('sendkey '+key); assert await read(b'\n')==key.encode()+b'\n'
                 modal=await capture('alert-'+key)
-                glyphs(modal,x+8,y+8,'Sudoku'); glyphs(modal,x+8,y+32,body)
-                glyphs(modal,x+16,y+68,'Yes' if two else 'OK')
+                glyphs(modal,x+8,y+3,208,'Sudoku','263644'); glyphs(modal,x+8,y+27,208,body,'263644')
+                glyphs(modal,x+16,y+63,84 if two else 192,'Yes' if two else 'OK','415869')
                 if two:
-                    glyphs(modal,x+124,y+68,'No'); assert pixel(modal,int((x+118)*s),int((y+62)*s))=='426981'
+                    glyphs(modal,x+124,y+63,84,'No','426981'); assert pixel(modal,int((x+118)*s),int((y+62)*s))=='426981'
                 assert pixel(modal,int((x+10)*s),int((y+62)*s))=='415869'
                 await hmp('sendkey q'); await pointer(25,22); await click() # neither key nor navbar receives it
                 await pointer(x+20,y+70); await hmp('mouse_button 1'); await color('alert-down',x+10,y+62,'236878')

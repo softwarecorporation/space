@@ -167,7 +167,7 @@ The separate [navigation client](navigation-client.S) executes the release's ent
 
 In [1C28 UIKit](https://ipsw.me/download/iPhone1,1/1C28), `setContentView:` at `0x323c3c70` replaces the first subview, sets its size to window bounds and its autoresizing mask to `0x12`. The ARM adapter retains attached children outside their fragile ivars and releases them on replacement or destruction. The [64-byte UINavigationBar](https://github.com/NickThePowerful/iphone-dev/blob/f3ba993a2e2eb80bc51c84fee5bccdf209a60697/include/include/UIKit/UINavigationBar.h) has an assigned delegate at byte 40. The title send at `0x2794` passes the two objects in r2/r3 and a stacked `BOOL` (`v20@0:4@8@12c16`). The framework's `_navBarButtonPressed:` at `0x323da438` sends the bar and signed index to the delegate: left 1, right 0. `enableAnimation` decrements a nonzero disable count; it does not initiate an animation.
 
-The [guest adapter](../../services/darwin-armv6-navigation.inc) lays out both buttons, draws their actual caller-supplied printable titles over window-local root content, and hit-tests surface-local SPDP coordinates at output scale. It uses Space's existing mono strike and work backing, not a stock UIKit skin or another window. No new native trap, grant or input reader is involved. This profile supports wholly contained, integral, untransformed views, full-window root drawing, up to 23 printable ASCII bytes per title, styles 0/3 and `leftBack:NO`. It does not implement a navigation stack, animated transitions, general responder or touch routing, or UIKit button objects. The [QEMU check](check-navigation.py) tests titles, changed widths, pressed pixels, cancellation, both real delegate sends and teardown at 100% and 150%. Without a seat the bar can paint but cannot receive a click.
+The [guest adapter](../../services/darwin-armv6-navigation.inc) lays out both buttons, draws their caller-supplied printable titles over window-local root content, and hit-tests surface-local SPDP coordinates at output scale. Buttons and alert sheets use the same Geist Regular glyphs as CoreGraphics without changing the application's graphics state or pen. No new native trap, grant or input reader is involved. This profile supports wholly contained, integral, untransformed views, full-window root drawing, up to 23 printable ASCII bytes per button title, styles 0/3 and `leftBack:NO`. It does not implement a navigation stack, animated transitions, general responder or touch routing, or UIKit button objects. The [QEMU check](check-navigation.py) tests titles, changed widths, pressed pixels, cancellation, both real delegate sends and teardown at 100% and 150%. Without a seat the bar can paint but cannot receive a click.
 
 ### UIHardware before window creation
 
@@ -222,7 +222,9 @@ and 150%, including independently supplied colors and rectangles and cleanup.
 
 `CGContextBeginPath`, `MoveToPoint`, `AddLineToPoint`, `ClosePath`, `SetLineWidth`
 and `DrawPath` operate on the same live drawing context. This profile accepts
-one straight segment with optional close and mode 3 (`kCGPathFillStroke`). A
+one straight segment with optional close. `CGContextDrawPath` accepts all five
+Quartz drawing modes. `CGContextStrokePath`, `CGContextFillPath` and
+`CGContextEOFillPath` also consume the path. With either fill rule a lone
 segment encloses no area. Its butt-capped stroke uses the default opaque black,
 independent of fill color; retracing it on close does not blend it twice.
 Begin discards the current path. Draw consumes it without resetting the width.
@@ -267,10 +269,13 @@ unchanged by both pops.
 
 ### Counted text in the live work surface
 
-`CGContextSelectFont` maps `Arial` to Space UI Sans and `Courier` to Space Term Mono.
-The two Space family names also select their faces directly. The build exports the
-95 printable ASCII glyphs and advances from each [licensed strike](../../components/font.in).
-Both share an eight-unit em and a seven-unit baseline. The profile accepts MacRoman
+`CGContextSelectFont` maps `Arial` and `Space UI Sans` to [Geist Regular](../../assets/fonts/Geist-Regular.ttf),
+and `Courier` and `Space Term Mono` to [Geist Mono Regular](../../assets/fonts/GeistMono-Regular.ttf).
+Each face covers 95 printable ASCII characters at 64 samples per em, with its own
+bearings and original TrueType advances. Regenerate `sans.z` and `mono.z` with
+`python3 fixtures/arm1176-runner/export-faces.py --bake` (Pillow 11.3.0 wheel,
+FreeType 2.13.3); normal builds need only Python's standard library. Both fonts
+use the [SIL Open Font License](../../assets/fonts/Geist-OFL.txt). The profile accepts MacRoman
 encoding, sizes greater than zero through 128 points, and names up to 31 bytes.
 An uncovered byte uses the display-text fallback box. No host font lookup occurs.
 

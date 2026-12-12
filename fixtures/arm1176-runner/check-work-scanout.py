@@ -4,6 +4,7 @@ Usage: python3 check-work-scanout.py work-window.bin arm1176-v1.translator outpu
 For the drawRect: fixture use fill.bin and append --fill.
 """
 import hashlib
+from functools import cache
 import json
 import math
 import re
@@ -15,30 +16,44 @@ import sys
 import time
 from pathlib import Path
 
-def text_run(image, width, top, scale, logical, family, string, origin, unit, reflect, ink, opacity):
-    """Forward-project set bits from the source asset, integrating exact rectangle areas."""
+@cache
+def strike(family):
     here=Path(__file__).resolve().parent
-    glyphs=list(runpy.run_path(str(here/'export-strikes.py'))['glyphs'](
-        (here/'../../components/font.in').read_text(), family))
+    return [(8*adv/1000, left, ascent, w, rows, 8/64) for adv,left,ascent,w,h,rows in
+            runpy.run_path(str(here/'export-faces.py'))['glyphs'](family)]
+
+def text_run(image, width, top, scale, logical, family, string, origin, unit, reflect, ink, opacity, offset=(0,0)):
+    """Project each set bit forward and count device sample centers inside its footprint."""
     x,y=origin
     for ch in string:
-        advance,rows=glyphs[ch-32] if 32<=ch<=126 else (6, bytes([252,132,132,180,132,132,252,0]))
+        advance,left,ascent,w,rows,pitch=(strike(family)[ch-32] if 32<=ch<=126 else
+            (4.8 if family=='mono' else 6,0,7,8,[[r] for r in (252,132,132,180,132,132,252,0)],1))
         areas={}
         for r,bits in enumerate(rows):
-            for c in range(8):
-                if not bits & (128>>c): continue
-                l,h=sorted(((x+c*unit*reflect)*scale,(x+(c+1)*unit*reflect)*scale))
-                t=(y+(r-7)*unit)*scale; b=t+unit*scale
-                l,h=max(0,l),min(logical[0]*scale,h); t,b=max(0,t),min(logical[1]*scale,b)
-                if l>=h or t>=b: continue
-                for j in range(math.floor(t),math.ceil(b)):
-                    for i in range(math.floor(l),math.ceil(h)):
-                        a=(min(b,j+1)-max(t,j))*(min(h,i+1)-max(l,i))
-                        pos=3*((j+top)*width+i); areas[pos]=areas.get(pos,0)+a
+            for c in range(w):
+                if not bits[c//8] & (128>>(c%8)): continue
+                l,h=[(x+(left+k)*unit*pitch*reflect)*scale*4-.5 for k in (c,c+1)]
+                lo,hi=(math.ceil(l),math.ceil(h)) if reflect>0 else (math.floor(h)+1,math.floor(l)+1)
+                t,b=[math.ceil((y+(k-ascent)*unit*pitch)*scale*4-.5) for k in (r,r+1)]
+                for j in range(max(0,t),min(int(logical[1]*scale*4),b)):
+                    for i in range(max(0,lo),min(int(logical[0]*scale*4),hi)):
+                        pos=3*((j//4+top-offset[1])*width+i//4-offset[0]); areas[pos]=areas.get(pos,0)+1/16
         for pos,area in areas.items():
             alpha=area*opacity
-            image[pos:pos+3]=bytes([int(ink*alpha+image[pos]*(1-alpha)+0.5)])*3
+            image[pos:pos+3]=bytes(int(ink*alpha+v*(1-alpha)+0.5) for v in image[pos:pos+3])
         x+=advance*unit*reflect
+
+def label_matches(img,width,scale,x,y,box_width,label,bg):
+    """Compare the whole control label to the face projected onto its actual background."""
+    import struct
+    x0,y0=int(x*scale),int(y*scale)
+    w,h=math.ceil((x+box_width)*scale)-x0,math.ceil((y+18)*scale)-y0
+    ems=sum(strike('sans')[ord(c)-32][0] for c in label)/8
+    size=struct.unpack('f',struct.pack('f',min(13,(box_width-2)/ems)))[0]
+    buf=bytearray(bytes.fromhex(bg)*w*h)
+    text_run(buf,w,0,scale,(x+box_width,y+18),'sans',label.encode(),
+             (x+1,y+13),size/8,1,255,1,(x0,y0))
+    return all(buf[r*w*3:(r+1)*w*3]==img[3*((r+y0)*width+x0):3*((r+y0)*width+x0+w)] for r in range(h))
 
 def check(image, breakpoint, out, width, height, top, work_height, setup, fixture):
     board=fixture in ('board','board-values')

@@ -461,12 +461,12 @@ boot(out/'fill.bin',[
 
 observer('fill-client.c',0x3800,'-DGRID','-mfpu=vfp','-mfloat-abi=softfp',link=tuple('--defsym='+s for s in
          ('current=0x5ec4','color=0x5e74','fill=0x5e24','release_draw=0x2ec4','line=0x5de4','begin=0x5df4',
-          'closepath=0x5e04','draw=0x5e14','move=0x5e34','width=0x5e84')))
+          'closepath=0x5e04','draw=0x5e14','move=0x5e34','width=0x5e84','stroke=0x5f00','fillpath=0x5f10','eofill=0x5f20')))
 run('clang-19','-target','armv6-none-eabi','-DGRID','-c',here/'fill-client.S','-o','grid.o')
 run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','grid.o','-o','grid.macho')
 assert (out/'grid.macho').read_bytes()[0x1ec4:0x21bc]==release[0x1ec4:0x21bc]
 run(*pack,'grid.bin',f'20:{out/"grid.macho"}',lib,f'45:{a.translator.resolve()}')
-gh=fh.replace('6 indirect 6','12 indirect 12')
+gh=fh.replace('6 indirect 6','15 indirect 15')
 launch='darwinrun --display-info --work-surface grid '
 boot(out/'grid.bin',[
     ('darwinrun --surface grid L',gh+'ARM drawing context denied\ndarwin: process exit 1'),

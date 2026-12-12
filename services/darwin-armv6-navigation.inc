@@ -20,7 +20,7 @@ static struct box box(id obj) {
 }
 /* A private, stateless raster operation. Null rectangle queries the scale or
  * commits the existing authorized work backing; it never acquires a loan. */
-__attribute__((naked)) int uikit_raster(id win,const struct box *b,unsigned rgb,unsigned glyph) {
+__attribute__((naked)) int uikit_raster(id win,const struct box *b,unsigned rgb,unsigned label) {
     __asm__("svc #0x80\n bx lr");
 }
 static void panel(struct box b,unsigned rgb) { uikit_raster(ui_state.visible,&b,rgb,0); }
@@ -49,8 +49,8 @@ static void visit(id obj,struct box parent,struct pick *p) {
             struct box hit=button(b,side,n);
             if (p) { if (inside(hit,p)) { p->bar=obj; p->button=side; } continue; }
             panel(hit,ui_state.pressed==obj && ui_state.button==side ? 0x236878 : 0x415869);
-            struct box ch={hit.x+8,hit.y+8,8,8};
-            for (int i=0;i<n;++i,ch.x+=8) uikit_raster(ui_state.visible,&ch,0xffffff,e->title[side][i]);
+            struct box label={hit.x+6,hit.y+3,hit.w-12,18};
+            uikit_raster(ui_state.visible,&label,0xffffff,(unsigned)e->title[side]);
         }
     } else if (!p && objc_msgSend(obj,"respondsToSelector:","drawRect:")) {
         /* The current CGContext is window-local. Never dispatch a custom

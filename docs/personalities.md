@@ -1920,9 +1920,9 @@ CoreFoundation's `NSArray` and `NSMutableArray` dependency words at `0x6020`
 and `0x603c` also resolve to zero. The [ARM SDK client](../fixtures/arm1176-runner/array-sdk.m)
 uses the separate connected receivers; it exercises the original alert button array sends,
 mutable insertion, indexed lookup and element ownership. UIKit's `.objc_class_name_UIAlertSheet`
-at `0x601c` resolves to zero. The separate class receiver supplies a 96-byte sheet
-with one or two buttons on the focused work window. The [QEMU gate](../fixtures/arm1176-runner/check-navigation.py)
-exercises the original alert and delegate methods in a separate guest, including dismissal and a `newGame` observer.
+at `0x601c` resolves to zero. The connected 96-byte sheet at the separate class reference
+supports one or two buttons on the focused work window. The [QEMU gate](../fixtures/arm1176-runner/check-navigation.py)
+checks original alert and delegate methods in a separate guest, including actual scanout, dismissal and a `newGame` observer.
 Libobjc's `.objc_class_name_Protocol` at `0x6038` and Foundation's `.objc_class_name_NSNumber`
 at `0x6030` bind to zero. The [SDK guest](../fixtures/arm1176-runner/protocol-sdk.m) uses the
 separate receivers. It looks up the original local `NSCoding` record by name, checks direct
@@ -1986,8 +1986,9 @@ executes three original `renderCell:` call sites. Nested restores recover fill
 and line width without rolling back the current path, text matrix or pixels.
 The [text client](../fixtures/arm1176-runner/text-client.c) supplies four cells
 to the release's `drawRect:`. The original `renderCell:` selects Arial and draws
-the nonzero values into the window. The adapter uses Space UI Sans metrics and
-glyphs for Arial. Changing just the values changes which cells contain ink. The
+the nonzero values into the window. The adapter maps Arial to Geist Regular and
+Courier to Geist Mono Regular, retaining each face's bearings and advances.
+Changing just the values changes which cells contain ink. The
 scanout check compares both sets of cells at 100% and 150%. This is a separate
 instruction fixture, not a screen from the full release.
 Only a focused work loan carries seat input. A [pointer client](../fixtures/arm1176-runner/event-client.c)

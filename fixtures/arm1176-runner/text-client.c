@@ -33,13 +33,13 @@ int observer(id cls,unsigned mode,id hardware,rect (*get)(id,const char *)) {
         set_matrix(c,(matrix){1,0,0,-1,100,100});
         save(c); font(c,"Courier",16,1);
         show(c,32,20,"Wi",2);
-        matrix m=get_matrix(c); if (m.x!=64 || m.y!=20) return 1;
+        matrix m=get_matrix(c); if (m.x!=(float)(32+16*(600+600)/1000.) || m.y!=20) return 1;
         restore(c);
         show(c,-2,6,"Wi \0A",5); /* embedded zero is a missing glyph, not a terminator */
-        m=get_matrix(c); if (m.x!=-2+8+3+3+6+6 || m.y!=6) return 2;
+        m=get_matrix(c); if (m.x!=(float)(-2+8*(945+244+250+668)/1000.+6) || m.y!=6) return 2;
         set_matrix(c,(matrix){-2,0,0,-1,0,0});
         show(c,area.w+3,area.h+2,"A",1);
-        m=get_matrix(c); if (m.x!=area.w+3-12 || m.y!=area.h+2) return 3;
+        m=get_matrix(c); if (m.x!=area.w+3-16*668/1000.f || m.y!=area.h+2) return 3;
         show(c,21,22,(void *)0,0); m=get_matrix(c); if (m.x!=21 || m.y!=22) return 4;
     } else {
         /* The fixture supplies the collection and cell frames. The release's
@@ -50,7 +50,7 @@ int observer(id cls,unsigned mode,id hardware,rect (*get)(id,const char *)) {
         if (mode=='V') { cells[0].value=8; cells[1].value=2; cells[2].value=4; cells[3].value=0; }
         struct board b={isa,4,{cells,cells+1,cells+2,cells+3},0,0}; b.controller=&b;
         release_draw(&b,"drawRect:",(rect){0,0,81,192});
-        matrix m=get_matrix(c); if (m.x!=(mode=='V'?54:72) || m.y!=(mode=='V'?125:157)) return 5;
+        matrix m=get_matrix(c); if (m.x!=(mode=='V'?48+8*615/1000.f:66+8*593/1000.f) || m.y!=(mode=='V'?125:157)) return 5;
     }
     send(win,"_setHidden:",0); send(win,"_setHidden:",1); send(win,"_setHidden:",0);
     send(win,"release");
