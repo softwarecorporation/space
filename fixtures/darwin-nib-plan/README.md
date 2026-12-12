@@ -136,8 +136,9 @@ header clip's visual ordinal, but its editor parent is the scroll view.
 The private clip and corner never become outlet endpoints. The SDK probe
 checks all six frames, owners and positions. `BadScroll.nib` points the
 header at the wrong table and must leave the entire output untouched.
-AppKit rejects the valid graph before guest initialization until it can
-create these views. No scroller action is sent during preflight.
+AppKit materializes these views, including the private clip and corner,
+without giving the private views outlet identities. No scroller action is
+sent during preflight.
 `ScrollOutlets.nib` connects the header to a submenu, the outline to a
 top-level menu, and its delegate and data source to the controller. The
 host checks all four endpoints in both UID orders and rejects duplicate
@@ -184,8 +185,8 @@ The SDK probe checks the model and outline identities and three distinct
 binding connectors. The host also reverses connector order and remaps UIDs.
 It rejects a partial graph, duplicate binding, split model, wrong outlet,
 wrong connector version or inconsistent label and key path. The tree keeps
-the binding IDs separate from actions. The launch test still requires refusal
-before initialization, so accepting the archive cannot silently drop bindings.
+the binding IDs separate from actions. The connected SDK guest exercises
+the binding, while a client missing its setters fails before initialization.
 
 `Popups.nib` extends the Return graph to 65 objects and 56 links. The class
 swapper names a custom `NSPopUpButton` subclass with an empty menu and index

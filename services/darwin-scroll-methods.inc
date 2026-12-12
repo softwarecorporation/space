@@ -1,0 +1,85 @@
+section .rodata
+style_names scroll, 'NSScrollView'
+appkit_class scroll, view_class, view_meta, 96, scroll_methods, 0, VIEW_SIZE
+section .rodata
+style_names clip, 'NSClipView'
+appkit_class clip, view_class, view_meta, 128, clip_methods, 0, VIEW_SIZE
+section .rodata
+style_names corner, '_NSCornerView'
+appkit_class corner, view_class, view_meta, 48, corner_methods, 0, VIEW_SIZE
+section .rodata
+style_names scroller, 'NSScroller'
+appkit_class scroller, control_class, control_meta, 88, scroller_methods, 0, 88
+section .rodata
+style_names table, 'NSTableView'
+appkit_class table, control_class, control_meta, 88, table_methods, 0, 88
+section .rodata
+style_names outline, 'NSOutlineView'
+appkit_class outline, table_class, table_meta, 96, outline_methods, 0, 88
+section .rodata
+style_names table_header, 'NSTableHeaderView'
+appkit_class table_header, view_class, view_meta, 48, header_methods, 0, VIEW_SIZE
+section .rodata
+extern scroll_content, scroll_document, scroll_horizontal, scroll_vertical, scroll_dealloc
+extern clip_document, clip_bounds, enclosing_scroll, table_header, header_table, scroll_children
+document_sel: db 'documentView',0
+enclosing_sel: db 'enclosingScrollView',0
+align 8, db 0
+scroll_methods: dd 24,7
+    dq superview_sel, object_types, projected_word40
+    dq subviews_sel, object_types, scroll_children
+    dq content_view_sel, object_types, scroll_content
+    dq document_sel, object_types, scroll_document
+    dq .horizontal, object_types, scroll_horizontal
+    dq .vertical, object_types, scroll_vertical
+    dq dealloc_menu_sel, void_type, scroll_dealloc
+.horizontal: db 'horizontalScroller',0
+.vertical: db 'verticalScroller',0
+align 8, db 0
+clip_methods: dd 24,6
+    dq superview_sel, object_types, projected_word40
+    dq subviews_sel, object_types, scroll_children
+    dq document_sel, object_types, clip_document
+    dq bounds_sel, frame_types, clip_bounds
+    dq enclosing_sel, object_types, projected_word40
+    dq dealloc_menu_sel, void_type, scroll_dealloc
+corner_methods: dd 24,1
+    dq superview_sel, object_types, projected_word40
+scroller_methods: dd 24,2
+    dq enclosing_sel, object_types, projected_word40
+    dq target_sel, object_types, projected_word40
+table_methods: dd 24,2
+    dq enclosing_sel, object_types, enclosing_scroll
+    dq .header, object_types, table_header
+.header: db 'headerView',0
+align 8, db 0
+header_methods: dd 24,3
+    dq superview_sel, object_types, projected_word40
+    dq enclosing_sel, object_types, enclosing_scroll
+    dq .table, object_types, header_table
+.table: db 'tableView',0
+
+extern outline_rows, outline_item, outline_row, outline_level, outline_expandable
+extern outline_expanded, outline_expand, outline_collapse, outline_dealloc
+align 8, db 0
+outline_methods: dd 24,(.end-$-8)/24
+    dq .rows, integer_type, outline_rows
+    dq .item, index_object_type, outline_item
+    dq .row, run_modal_type, outline_row
+    dq .level, .level_type, outline_level
+    dq .expandable, .test_type, outline_expandable
+    dq .expanded, .test_type, outline_expanded
+    dq .expand, setter_types, outline_expand
+    dq .collapse, setter_types, outline_collapse
+    dq dealloc_menu_sel, void_type, outline_dealloc
+.end:
+.rows: db 'numberOfRows',0
+.item: db 'itemAtRow:',0
+.row: db 'rowForItem:',0
+.level: db 'levelForRow:',0
+.expandable: db 'isExpandable:',0
+.expanded: db 'isItemExpanded:',0
+.expand: db 'expandItem:',0
+.collapse: db 'collapseItem:',0
+.level_type: db 'q24@0:8q16',0
+.test_type: db 'c24@0:8@16',0

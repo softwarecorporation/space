@@ -24,8 +24,10 @@ print('\n'.join(actual))
 result=['darwin: process exit 127']
 binding=mode in ('binding','binding-options')
 volume=mode in ('volume-popup','popup-delegate')
-if mode in ('connected','remapped','provider-links','nil-target','lock','disclosure','window-delegate','initial-first-responder','menu-text','popups','popup-binding','popup-outlet','progress','defaults','tree-binding') or binding or present or volume:
+tree=mode in ('tree-binding','outline-binding')
+if mode in ('connected','remapped','provider-links','nil-target','lock','disclosure','window-delegate','initial-first-responder','menu-text','popups','popup-binding','popup-outlet','progress','defaults','scroll') or binding or present or volume or tree:
     result=['connected: init','connected: window setter']
+    if mode in ('scroll','outline-binding'): result+=['connected: awake verified scroll frames, five ordered children, outline and header links']
     if mode in ('defaults','disclosure','popup-binding') or binding: result+=['connected: defaults setter']
     if mode=='popup-outlet': result+=['connected: awake verified shared submenu and replacement selection']
     if mode=='volume-popup': result+=['connected: awake verified empty popup and Any selection']
@@ -37,7 +39,8 @@ if mode in ('connected','remapped','provider-links','nil-target','lock','disclos
         result+=['connected: awake verified initial search responder, template ownership, restored delegate and silent setter, 27 outlets and 27 actions']
     elif mode=='progress':
         result+=['connected: progress setter','connected: awake verified progress frame, order, style, 25 outlets and 27 actions']
-    elif mode=='tree-binding':
+    elif tree:
+        if mode=='outline-binding': result+=['connected: awake verified bound outline expansion, collapse, sorted rows and stale item refusal']
         result+=['connected: awake verified nested tree identity, replaced content and sorted by name length',
                  'connected: did restored source order through tree binding']
     elif mode in ('defaults','disclosure','popup-binding') or binding:

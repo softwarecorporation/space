@@ -1375,6 +1375,11 @@ static struct projected_window *materialize_window(const void *app, const struct
         case nib_box: cls=box_class; break;
         case nib_spinner: cls=progress_class; break;
         case nib_popup_button: cls=popup_class; break;
+        case nib_scroll_view:
+            if (!decoded || !decoded[i]) appkit_unsupported();
+            children[i]=decoded[i];
+            children[i]->parent=view;
+            continue;
         default: appkit_unsupported();
         }
         struct projected_control *c = decoded && decoded[i] ? decoded[i] : new_instance(cls);
@@ -1589,6 +1594,7 @@ static const char *foundation_ascii(const void *value,size_t *length)
 #include "darwin-foundation-scanner.inc"
 #include "darwin-sort-descriptor.inc"
 #include "darwin-tree.inc"
+#include "darwin-outline.inc"
 
 /* Preserve the SDK's NSResponder slot and NSViewController subclass boundary.
  * Programmatic subclasses load their own view. Base loadView requires a nib. */

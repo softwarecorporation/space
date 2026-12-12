@@ -34,6 +34,12 @@ style_export popup_cell
 style_export object_controller
 style_export tree_controller
 style_export tree_node
+style_export scroll
+style_export clip
+style_export table
+style_export outline
+style_export table_header
+style_export scroller
 style_exports_end:
 
 %macro style_names 2

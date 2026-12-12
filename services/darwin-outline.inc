@@ -1,0 +1,83 @@
+/* The validated graph has one outline per tree. Expansion belongs to this
+ * arrangement's nodes, never the guest dictionaries. A rebuild starts closed. */
+struct outline_cursor {
+    const void *item;
+    long row, next, level;
+};
+static struct tree_node *outline_walk(struct tree_node *parent,struct outline_cursor *cursor,long level)
+{
+    size_t count=(size_t)appkit_send(parent->children,"count");
+    for (size_t i=0;i<count;++i) {
+        struct tree_node *child=appkit_send(parent->children,"objectAtIndex:",i);
+        if (child==cursor->item || cursor->row==cursor->next) {
+            cursor->level=level;
+            return child;
+        }
+        ++cursor->next;
+        if (child->flags) {
+            struct tree_node *found=outline_walk(child,cursor,level+1);
+            if (found) return found;
+        }
+    }
+    return NULL;
+}
+static struct tree_node *outline_find(struct outline_view *v,struct outline_cursor *cursor)
+{
+    return v->tree ? outline_walk(tree_arranged(v->tree),cursor,0) : NULL;
+}
+long outline_rows(struct outline_view *v)
+{
+    struct outline_cursor c={.row=-1};
+    outline_find(v,&c);
+    return c.next;
+}
+struct tree_node *outline_item(struct outline_view *v,SEL cmd,long row)
+{
+    (void)cmd;
+    return outline_find(v,&(struct outline_cursor){.row=row});
+}
+long outline_level(struct outline_view *v,SEL cmd,long row)
+{
+    (void)cmd;
+    struct outline_cursor c={.row=row};
+    return outline_find(v,&c) ? c.level : -1;
+}
+long outline_row(struct outline_view *v,SEL cmd,const void *item)
+{
+    (void)cmd;
+    struct outline_cursor c={.row=-1,.item=item};
+    return outline_find(v,&c) ? c.next : -1;
+}
+static struct tree_node *outline_member(struct outline_view *v,const void *item)
+{
+    return outline_find(v,&(struct outline_cursor){.row=-1,.item=item});
+}
+signed char outline_expandable(struct outline_view *v,SEL cmd,const void *item)
+{
+    (void)cmd;
+    struct tree_node *n=outline_member(v,item);
+    return n && !node_leaf(n);
+}
+signed char outline_expanded(struct outline_view *v,SEL cmd,const void *item)
+{
+    (void)cmd;
+    struct tree_node *n=outline_member(v,item);
+    return n && n->flags;
+}
+void outline_expand(struct outline_view *v,SEL cmd,const void *item)
+{
+    (void)cmd;
+    struct tree_node *n=outline_member(v,item);
+    if (n && !node_leaf(n)) n->flags=1;
+}
+void outline_collapse(struct outline_view *v,SEL cmd,const void *item)
+{
+    (void)cmd;
+    struct tree_node *n=outline_member(v,item);
+    if (n) n->flags=0;
+}
+void outline_dealloc(struct outline_view *v)
+{
+    appkit_send(v->tree,"release");
+    appkit_super_dealloc(v,outline_class);
+}

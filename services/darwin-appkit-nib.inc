@@ -65,6 +65,7 @@ static unsigned nib_index(const struct main_nib *g,unsigned uid)
     return i;
 }
 static void *nib_instance(const struct main_nib *g,unsigned uid) { return g->objects[nib_index(g,uid)]; }
+#include "darwin-scroll.inc"
 static char *launch_text(const unsigned char *bytes,struct nib_plan_text t,char buf[256])
 {
     if (t.len>=256) appkit_unsupported();
@@ -117,6 +118,11 @@ static void preflight_main(const unsigned char *bytes,unsigned size,struct main_
         case nib_popup_cell: cls=popup_cell_class; break;
         case nib_separator: cls=box_class; break;
         case nib_progress: cls=progress_class; break;
+        case nib_scroll: cls=scroll_class; break;
+        case nib_clip: cls=clip_class; break;
+        case nib_scroller: cls=scroller_class; break;
+        case nib_outline: cls=outline_class; break;
+        case nib_header: cls=table_header_class; break;
         case nib_tree:
             if (!o->tree.model) appkit_unsupported();
             cls=tree_controller_class;
@@ -244,6 +250,7 @@ static __attribute__((noinline)) void build_window(const void *app,const unsigne
         struct projected_control *decoded[nib_window_children];
         for (unsigned k=0;k<model.count;++k) {
             unsigned slot=nib_index(g,model.controls[k].uid);
+            if (p->objects[slot].kind==nib_scroll) build_scroll(g,slot);
             decoded[k]=g->objects[slot];
             if (p->objects[slot].kind==nib_popup_subclass && !decoded[k]) appkit_unsupported();
         }
@@ -253,6 +260,7 @@ static __attribute__((noinline)) void build_window(const void *app,const unsigne
             void *c=appkit_send(w->content->subviews,"objectAtIndex:",(size_t)k);
             unsigned view=nib_index(g,model.controls[k].uid);
             g->objects[view]=c;
+            if (p->objects[view].kind==nib_scroll) continue;
             if (p->objects[view].control_tooltip.len)
                 ((struct projected_control *)c)->tooltip=menu_text(bytes,p->objects[view].control_tooltip);
             if (p->objects[view].key.len)
@@ -399,7 +407,14 @@ static const void *connect_main_nib(const void *app)
         const struct nib_plan_link *l=&p->links[i];
         if (l->kind!=nib_outlet) continue;
         unsigned src=nib_index(&g,l->source);
-        if (g.classes[src]==tree_controller_class) tree_bind_model(g.objects[src],nib_instance(&g,l->destination));
+        if (g.classes[src]==tree_controller_class) {
+            tree_bind_model(g.objects[src],nib_instance(&g,l->destination));
+            unsigned uid=p->objects[src].tree.outline;
+            if (uid) {
+                struct outline_view *view=nib_instance(&g,uid);
+                view->tree=appkit_send(g.objects[src],"retain");
+            }
+        }
         else appkit_send(g.objects[src],g.selectors[i],nib_instance(&g,l->destination));
     }
     for (unsigned i=0;i<p->object_count;++i) if (g.awake[i]) {

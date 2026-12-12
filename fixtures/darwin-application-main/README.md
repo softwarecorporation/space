@@ -106,6 +106,13 @@ process list and sorts it with its own comparator. After launch it removes
 the sort and checks that the original array order returns. `bad-abi-tree-binding`
 uses the same archive with a Boolean sort getter and must stop before `init`.
 
+`scroll` checks the eight frames and visual parents, both clips' documents,
+the five ordered children and the reciprocal outline and header links.
+`outline-binding` also expands and collapses the parent, checks the leaf's
+level and row, and rejects stale items after replacement and sorting.
+`bound-tree` uses the same archive without the typed setters and must fail
+before `init`.
+
 The popup checks extend the Return-key archive. `popups` also builds two
 subclasses against an opaque declaration of the real `NSPopUpButton`.
 Offsets 8 and 16 must move to 184 and 192. The guest checks reflection,

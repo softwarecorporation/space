@@ -8,7 +8,7 @@ python3 "$here/connected-nib.py" "$nib" header > "$out/expected.h"
 clang-19 -std=c11 -Os -Wall -Wextra -Werror -DSPACE_NIB_STARTUP_PLAN -I"$root/services" \
     -fPIC -shared "$root/services/darwin-nib-reader.c" -o "$out/reader.so"
 python3 "$here/../darwin-nib-plan/check-reader.py" "$out/reader.so" "$nib" "$out"
-for client in capture stock lock-client disclosure-client window-client responder-client bad-search-client nil-target-client menu-text-client popup-client volume-client popup-delegate-client popup-binding-client outlet-client progress-client defaults-client binding-client tree-client bad-tree-client; do
+for client in capture stock lock-client disclosure-client window-client responder-client bad-search-client nil-target-client menu-text-client popup-client volume-client popup-delegate-client popup-binding-client outlet-client progress-client defaults-client binding-client scroll-client tree-client bound-tree-client bad-tree-client; do
     flags=(); frameworks=()
     case $client in
         stock) flags=(-DPROVIDER_LINKS);;
@@ -16,7 +16,9 @@ for client in capture stock lock-client disclosure-client window-client responde
         window-client) flags=(-DWINDOW_DELEGATE);;
         responder-client) flags=(-DINITIAL_FIRST_RESPONDER);;
         bad-search-client) flags=(-DINITIAL_FIRST_RESPONDER -DBAD_SEARCH_ABI);;
+        scroll-client) flags=(-DSCROLL);;
         tree-client) flags=(-DTREE_BINDING -fblocks);;
+        bound-tree-client) flags=(-DTREE_BINDING -DSCROLL -fblocks);;
         bad-tree-client) flags=(-DTREE_BINDING -DBAD_TREE_ABI -fblocks);;
         nil-target-client) flags=(-DNIL_TARGET);;
         menu-text-client) flags=(-DMENU_TEXT);;
@@ -43,7 +45,7 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
             wrong-search-delegate duplicate-search-delegate bad-abi-search-delegate \
             wrong-search-menu-template submenu-search-menu-template duplicate-search-menu-template \
             connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup scroll tree bound-tree \
-            volume-popup popup-delegate tree-binding bad-abi-tree-binding \
+            volume-popup popup-delegate tree-binding outline-binding bad-abi-tree-binding \
             popup-binding popup-binding-view popup-binding-label duplicate-popup-binding \
             bad-progress bad-help duplicate-help duplicate-button-help cell-button-help progress defaults bad-defaults duplicate-defaults \
             nil-target null-destination integer-destination visible disclosure bad-disclosure cell-disclosure setter-disclosure \
@@ -61,9 +63,10 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
         swapped-popup) client=popup-client; cp "$out/Popups.nib" "$startup";;
         volume-popup) client=volume-client; cp "$out/Popups.nib" "$startup";;
         popup-delegate) client=popup-delegate-client; cp "$out/PopupDelegate.nib" "$startup";;
-        scroll) client=capture; cp "$out/Scroll.nib" "$startup";;
+        scroll) client=scroll-client; cp "$out/Scroll.nib" "$startup";;
         tree) client=capture; cp "$out/Tree.nib" "$startup";;
         bound-tree) client=capture; cp "$out/BoundTree.nib" "$startup";;
+        outline-binding) client=bound-tree-client; cp "$out/BoundTree.nib" "$startup";;
         tree-binding) client=tree-client; cp "$out/TreeModel.nib" "$startup";;
         bad-abi-tree-binding) client=bad-tree-client; cp "$out/TreeModel.nib" "$startup";;
         visible) client=capture; cp "$out/Visible.nib" "$startup";;

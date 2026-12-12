@@ -979,6 +979,7 @@ static int plan_scroll(struct plan_reader *p,struct darwin_nib_plan *q,unsigned 
     }
     unsigned content=instance_uid(r,obj,"NSContentView"),clip=instance_uid(r,obj,"NSHeaderClipView");
     unsigned corner=instance_uid(r,obj,"NSCornerView");
+    struct nib_plan_object *scroll=&q->objects[p->slot[uid]-1];
     unsigned views[]={content,clip,instance_uid(r,obj,"NSHScroller"),corner,instance_uid(r,obj,"NSVScroller")};
     const unsigned char kinds[]={nib_clip,pk_header_clip,nib_scroller,pk_corner,nib_scroller};
     if (instance_uid(r,obj,"NSNextKeyView")!=content) return 0;
@@ -996,6 +997,8 @@ static int plan_scroll(struct plan_reader *p,struct darwin_nib_plan *q,unsigned 
         struct nib_rect bounds;
         if (i==3) {
             if (!nib_geometry(r,instance_ref(r,child,"NSFrameSize"),1,&bounds)) return 0;
+            scroll->corner_width=bounds.w;
+            scroll->corner_height=bounds.h;
         } else if (i<2) {
             struct nib_span list;
             unsigned doc=instance_uid(r,child,"NSDocView");
@@ -1003,6 +1006,8 @@ static int plan_scroll(struct plan_reader *p,struct darwin_nib_plan *q,unsigned 
                 !plan_list(r,child,"NSSubviews",&list) || list.n!=1 || plan_member(r,list,0)!=doc ||
                 instance_uid(r,child,"NSNextKeyView")!=doc || !visual_parent(r,nib_object(r,doc),v) ||
                 !nib_geometry(r,instance_ref(r,child,i ? "NSFrame" : "NSBounds"),0,&bounds)) return 0;
+            if (i) scroll->header_clip=bounds;
+            else q->objects[p->slot[content]-1].clip_bounds=bounds;
             struct nib_plan_object *part=&q->objects[p->slot[doc]-1];
             if (part->parent!=(i ? uid : content) || part->ordinal!=NIB_BAD) return 0;
             part->ordinal=i;
@@ -1601,6 +1606,7 @@ int darwin_nib_project_window(const unsigned char *bytes,const struct darwin_nib
         struct nib_control *c=&out->controls[v->ordinal];
         c->uid=v->uid; c->frame=v->frame; ++out->count;
         switch (v->kind) {
+        case nib_scroll: c->kind=nib_scroll_view; continue;
         case nib_progress: c->kind=nib_spinner; continue;
         case nib_separator: c->kind=nib_box; continue;
         case nib_text: c->kind=nib_text_field; break;

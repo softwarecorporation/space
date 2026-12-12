@@ -203,8 +203,10 @@ clip 190, which has no independent editor identity. The reader checks that
 layout, both scroller targets and the reciprocal header and outline references
 in a synthetic empty-outline archive. The SDK probe also reads a single
 column's identifier and title. The column owns its data cell, whose control
-is the outline. The connected guest refuses the scroll graph before
-initialization because AppKit cannot yet create the views.
+is the outline. AppKit builds the five visual children in archived order,
+including the private header clip and corner. The two clips own the outline
+and header. Their parent links resolve the reciprocal table and header
+queries without retaining siblings. This does not yet route wheel events.
 
 Sloth's outline stores an `NSNib` under the `children` column identifier.
 The reader accepted the original 8,765-byte cell archive (row 222) in
@@ -233,9 +235,13 @@ reads the controller. Replacing either array updates the arrangement on the
 next read. This is a one-way binding, without KVO or writeback. A Boolean
 getter in place of an array getter fails before the guest's `init`.
 
-In QEMU the unmodified Sloth executable now passes the tree and custom
-popup class checks. `preflight_main` stops at object index 177 (scroll
-view 182), before any guest initializer or binding runs.
+The bound outline enumerates the arranged nodes in depth-first order.
+Expansion belongs to the current arrangement. Replacing content or sorting
+rebuilds it, so old nodes no longer have row numbers. The SDK guest expands
+and collapses a parent, checks the child's level and identity, then checks
+both sorted and restored row order. This exercises the object graph, not
+rendered rows. In QEMU the unmodified Sloth executable reaches object index
+180 (`NSTableColumn`) in `preflight_main`, before any initializer runs.
 
 Sloth's 15 menu control connectors without `NSDestination` request responder
 dispatch. The reader preserves a nil target for these menu actions. Explicit

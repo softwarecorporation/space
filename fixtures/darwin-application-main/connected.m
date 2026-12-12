@@ -7,6 +7,13 @@
 #include "expected.h"
 
 static id updater, received;
+#ifdef SCROLL
+static BOOL childFrame(NSView *view, NSView *parent, CGFloat x, CGFloat y, CGFloat width, CGFloat height) {
+    NSRect frame=view.frame;
+    return view.superview==parent && frame.origin.x==x && frame.origin.y==y &&
+        frame.size.width==width && frame.size.height==height;
+}
+#endif
 #ifdef PROGRESS
 static BOOL originalMenuToolTips(NSMenu *menu) {
     return [[menu itemAtIndex:0].toolTip isEqualToString:@"Applications"] &&
@@ -133,6 +140,9 @@ static void checkPopupOffsets(void) {
 @property(strong,nonatomic) NSMenu *statusItemMenu;
 #ifdef TREE_BINDING
 @property(strong,nonatomic) NSTreeController *treeController;
+#ifdef SCROLL
+@property(strong,nonatomic) NSOutlineView *outlineView;
+#endif
 #endif
 #ifdef DEFAULTS
 @property(strong,nonatomic) NSUserDefaultsController *defaultsController;
@@ -157,10 +167,22 @@ static unsigned comparisons;
 #else
 - (NSArray *)sortDescriptors { return orders; }
 #endif
-static BOOL treeOrder(NSTreeController *tree, id first, id second) {
-    NSTreeNode *root=tree.arrangedObjects;
-    return root.childNodes.count==2 && root.childNodes[0].representedObject==first &&
-        root.childNodes[1].representedObject==second;
+#ifdef SCROLL
+static BOOL outlineRow(NSOutlineView *view, NSInteger row, NSTreeNode *node, NSInteger level) {
+    return [view itemAtRow:row]==node && [view rowForItem:node]==row && [view levelForRow:row]==level;
+}
+#endif
+static BOOL treeOrder(SpectacleAppDelegate *delegate, id first, id second) {
+#ifdef SCROLL
+    NSOutlineView *view=delegate.outlineView;
+    if (view.numberOfRows!=2) return NO;
+#endif
+    NSTreeNode *root=delegate.treeController.arrangedObjects;
+    if (root.childNodes.count!=2) return NO;
+#ifdef SCROLL
+    if (!outlineRow(view,0,root.childNodes[0],0) || !outlineRow(view,1,root.childNodes[1],0)) return NO;
+#endif
+    return root.childNodes[0].representedObject==first && root.childNodes[1].representedObject==second;
 }
 #endif
 - (id)init {
@@ -347,6 +369,26 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     if (indicator.style!=NSProgressIndicatorSpinningStyle) exit(39);
 #elif defined(BINDING)
     if (children.count!=13) exit(48);
+#elif defined(SCROLL)
+    if (children.count!=6) exit(128);
+    NSScrollView *scroll=[children objectAtIndex:5];
+    NSArray *parts=scroll.subviews;
+    if (!childFrame(scroll,self.accessiblityAccessDialogWindow.contentView,22,81,850,469) || parts.count!=5) exit(129);
+    NSClipView *clip=[parts objectAtIndex:0], *headerClip=[parts objectAtIndex:1];
+    NSScroller *horizontal=[parts objectAtIndex:2], *vertical=[parts objectAtIndex:4];
+    NSView *corner=[parts objectAtIndex:3];
+    if (scroll.contentView!=clip || !childFrame(clip,scroll,1,0,848,468) ||
+        !childFrame(headerClip,scroll,1,0,848,23) || !childFrame(corner,scroll,0,0,15,20)) exit(130);
+    if (scroll.horizontalScroller!=horizontal || scroll.verticalScroller!=vertical ||
+        !childFrame(horizontal,scroll,1,119,223,15) || !childFrame(vertical,scroll,224,17,15,102)) exit(131);
+    if (clip.subviews.count!=1 || headerClip.subviews.count!=1) exit(132);
+    NSOutlineView *outline=[clip.subviews objectAtIndex:0];
+    NSTableHeaderView *header=[headerClip.subviews objectAtIndex:0];
+    if (scroll.documentView!=outline || clip.documentView!=outline || outline.enclosingScrollView!=scroll ||
+        !childFrame(outline,clip,0,0,848,445)) exit(133);
+    if (headerClip.documentView!=header || outline.headerView!=header || header.tableView!=outline ||
+        !childFrame(header,headerClip,0,0,848,17)) exit(134);
+    puts("connected: awake verified scroll frames, five ordered children, outline and header links");
 #elif defined(INITIAL_FIRST_RESPONDER)
     if (children.count!=6) exit(80);
     NSWindow *window=self.accessiblityAccessDialogWindow;
@@ -492,15 +534,35 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
         root.childNodes[0].childNodes.count!=1) exit(114);
     NSTreeNode *leaf=root.childNodes[0].childNodes[0];
     if (!leaf.isLeaf || leaf.representedObject!=rows[0][@"children"][0]) exit(115);
+#ifdef SCROLL
+    NSTreeNode *parent=root.childNodes[0];
+    if (self.outlineView!=outline || outline.numberOfRows!=1 || !outlineRow(outline,0,parent,0) ||
+        ![outline isExpandable:parent] || [outline isItemExpanded:parent] || [outline rowForItem:leaf]!=-1) exit(135);
+    [outline expandItem:parent];
+    if (outline.numberOfRows!=2 || ![outline isItemExpanded:parent] || !outlineRow(outline,0,parent,0) ||
+        !outlineRow(outline,1,leaf,1) || [outline isExpandable:leaf] || leaf.representedObject!=rows[0][@"children"][0]) exit(136);
+    [outline collapseItem:parent];
+    if (outline.numberOfRows!=1 || [outline isItemExpanded:parent] || [outline rowForItem:leaf]!=-1) exit(137);
+    [outline expandItem:parent];
+    if (!outlineRow(outline,1,leaf,1)) exit(138);
+#endif
     // Change only the delegate getters' backing arrays, never the controller.
     rows=@[@{@"name":@"alpha"}, @{@"name":@"z"}];
-    if (!treeOrder(tree,rows[0],rows[1])) exit(116);
+    if (!treeOrder(self,rows[0],rows[1])) exit(116);
+#ifdef SCROLL
+    if ([outline rowForItem:parent]!=-1 || [outline rowForItem:leaf]!=-1) exit(139);
+    NSTreeNode *unsorted=[outline itemAtRow:0];
+#endif
     orders=@[[NSSortDescriptor sortDescriptorWithKey:@"name" ascending:YES comparator:^NSComparisonResult(id a,id b) {
         ++comparisons;
         NSUInteger left=[a length], right=[b length];
         return (left>right)-(left<right);
     }]];
-    if (!treeOrder(tree,rows[1],rows[0]) || !comparisons) exit(117);
+    if (!treeOrder(self,rows[1],rows[0]) || !comparisons) exit(117);
+#ifdef SCROLL
+    if ([outline rowForItem:unsorted]!=-1) exit(140);
+    puts("connected: awake verified bound outline expansion, collapse, sorted rows and stale item refusal");
+#endif
     puts("connected: awake verified nested tree identity, replaced content and sorted by name length");
 #else
 #if defined(WINDOW_DELEGATE) || defined(POPUP_DELEGATE)
@@ -521,9 +583,9 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
     if (n.object!=NSApp || stage!=2) exit(16);
 #ifdef TREE_BINDING
-    if (!treeOrder(self.treeController,rows[1],rows[0])) exit(118);
+    if (!treeOrder(self,rows[1],rows[0])) exit(118);
     orders=[NSMutableArray array];
-    if (!treeOrder(self.treeController,rows[0],rows[1])) exit(119);
+    if (!treeOrder(self,rows[0],rows[1])) exit(119);
     puts("connected: did restored source order through tree binding");
 #endif
 #if defined(LOCK_IMAGE) || defined(DISCLOSURE) || defined(INITIAL_FIRST_RESPONDER)
