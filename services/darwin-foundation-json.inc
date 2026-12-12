@@ -123,7 +123,7 @@ static const void *json_string(const char *p, size_t n, int key, const struct si
     bytes[j] = 0;
     if (previous && previous->length == j && equal_bytes(bytes, previous->bytes, j)) {
         guest_free(bytes);
-        return (void *)foundation_send(previous, "retain");
+        return foundation_retain(previous);
     }
     /* CF stores small ASCII strings entirely inside a reusable slot. Keep
      * length-delimited strings (including embedded NUL) on the sized path. */
@@ -428,7 +428,7 @@ static int json_encode(struct json_writer *w, const void *obj, unsigned depth)
     struct mutable_array *a = cls == mutable_array_class ? (void *)obj : NULL;
     if (dict) dictionary_enter(d,0);
     if (a) collection_enter(&a->busy,0);
-    size_t n = dict ? d->count : foundation_send(obj,"count");
+    size_t n = dict ? d->count : array_count(obj);
     int ok = output_bytes(out,dict ? "{" : "[",1);
     for (size_t i = 0; ok && i < n; ++i) {
         ok = (!i || output_bytes(out,",",1)) && indent(out,depth+1);
@@ -438,7 +438,7 @@ static int json_encode(struct json_writer *w, const void *obj, unsigned depth)
                  output_bytes(out,": ",1+out->pretty);
         }
         if (ok) ok = json_encode(w,dict ? d->pairs[i].value :
-            (const void *)foundation_send(obj,"objectAtIndex:",i),depth+1);
+            array_object(obj,i),depth+1);
     }
     if (dict) dictionary_leave(d,0);
     if (a) collection_leave(&a->busy,0);

@@ -8,6 +8,7 @@
 #include "darwin-libsystem-lookup.h"
 #include "darwin-random.h"
 #include "darwin-fts.h"
+#include "darwin-statfs.h"
 
 extern void *copy(void *, const void *, size_t), *fill(void *, int, size_t);
 extern void fatal(void) __attribute__((noreturn));
@@ -467,18 +468,6 @@ int guest_isatty(int fd)
 extern long bundle_path_at(unsigned index, char *path, size_t capacity);
 extern long bundle_volume(const char *path, void *out);
 
-struct guest_volume {
-    uint32_t bsize, iosize;
-    uint64_t blocks, bfree, bavail, files, ffree;
-    uint8_t identity[16];
-    uint32_t flags;
-    uint32_t subtype;
-    char type_name[16], mount_point[1024], source[1024];
-    uint32_t reserved[8];
-};
-_Static_assert(sizeof(struct guest_volume) == 2168 && offsetof(struct guest_volume, flags) == 64,
-               "Darwin x86_64 INODE64 statfs");
-
 int guest_statfs(const char *path, struct guest_volume *out)
 {
     long snapshot = bundle_volume(path, out); /* checks path and the whole output range */
@@ -523,7 +512,8 @@ int guest_getfsstat(struct guest_volume *out, int bytes, int flags)
 {
     /* All three guest roots are memory-backed. Both scratch views share quota. */
     static const char roots[][13] = { "/", "/tmp", "/Users/guest" };
-    int count = sizeof roots / sizeof roots[0];
+    _Static_assert(sizeof roots / sizeof roots[0] == guest_mount_count, "guest volume table");
+    int count = guest_mount_count;
     if (bytes < 0 || (flags != 0 && flags != 1 && flags != 2 && flags != 4)) {
         *errno_slot() = 22;
         return -1;

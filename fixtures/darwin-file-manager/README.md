@@ -2,8 +2,8 @@
 
 `file-manager.macho {data|omitted} [relative]` is an x86_64 macOS 10.12 SDK
 client. The first argument names the **only** selected resource (`Data` or
-`Omitted`). `relative` changes just the paths, so the same executable and
-assertions can run against a disposable tree on macOS.
+`Omitted`). `relative` uses a disposable tree on macOS and skips the
+Space-specific mount checks.
 
 | Path queried | `fileExistsAtPath:` | `isWritableFileAtPath:` |
 | --- | --- | --- |
@@ -26,6 +26,12 @@ Inauguration compiler. The gate packages `Reader.app` twice. `Data` and
 `Omitted` both exist under `Contents/Resources` on the packaging host; only
 one is passed via `--bundle-resource` per image. The client checks absolute
 paths under `/Applications/Reader.app/Contents/Resources` and `/tmp`.
+
+The guest requests mounted URLs with `NSURLVolumeNameKey` and
+`NSVolumeEnumerationSkipHiddenVolumes`. It retains the result across a pool
+drain, checks the file URLs for `/`, `/tmp` and `/Users/guest`, then asks
+for unsupported file-reference URLs. Exits 7, 8 and 9 mean a wrong count,
+wrong URL or unexpected file-reference result, respectively.
 
 | Selected | Guest commands, in order | Expected exits |
 | --- | --- | --- |
@@ -89,6 +95,6 @@ llvm-objdump-19 --macho --section=__TEXT,__objc_methname "$work/file-manager-reb
 ```
 
 The script compares the rebuilt bytes with the fixture (SHA-256
-`19616c7687c6607452e34f142ee2fdecd9dbb97ba41a8c473113a563702781d6`). The
+`cca2e8b1ad31dc405a0c41038d6d9b48bf09b0f2d4b5bc115e24707cf956c3de`). The
 client binds `NSFileManager` from Foundation, Objective-C string constants
 from CoreFoundation, `_objc_msgSend` from libobjc and POSIX calls from libSystem.

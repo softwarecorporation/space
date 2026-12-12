@@ -136,6 +136,13 @@ in QEMU. The guest sees a sealed `/` and two writable roots, `/tmp` and
 `/Users/guest`, sharing a single quota. A short buffer receives only whole
 records. The query never enumerates the host's mounts.
 
+Sloth requests mounted URLs at `0x100004f62`. `NSFileManager` reads those
+same guest records through `getfsstat`, skips non-browsable mounts when
+requested and constructs directory URLs through CoreFoundation. Resource
+keys are prefetch hints. File-reference URLs remain unsupported. The
+[file manager client](../fixtures/darwin-file-manager/) verifies all three
+paths after draining its autorelease pool. No mount lookup grants file access.
+
 The [sort descriptor client](../fixtures/darwin-sort-descriptor/client.m)
 compares dictionary values by key and calls a guest-defined selector. It
 also reverses a captured comparator and uses it after releasing the original

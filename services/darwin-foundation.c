@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "darwin-fsref.h"
+#include "darwin-statfs.h"
 #include "darwin-libsystem-lookup.h"
 #include "darwin-libobjc-observer.h"
 #include "darwin-launch-slot.h"
@@ -27,9 +28,20 @@ static __attribute__((noinline)) void *foundation_alloc(const void *cls)
     return (void *)foundation_send(cls, alloc_sel);
 }
 
+extern __attribute__((visibility("hidden"))) const char zone_copy_sel[], release_sel[], retain_sel[], count_sel[], at_sel[];
+static __attribute__((noinline)) void *foundation_copy(const void *object)
+{
+    return (void *)foundation_send(object, zone_copy_sel, NULL);
+}
+
 static __attribute__((noinline)) void foundation_release(const void *object)
 {
-    foundation_send(object, "release");
+    foundation_send(object, release_sel);
+}
+
+static __attribute__((noinline)) void *foundation_retain(const void *object)
+{
+    return (void *)foundation_send(object, retain_sel);
 }
 
 struct signature { const void *isa; size_t nargs; };
@@ -724,7 +736,7 @@ _Static_assert(sizeof(struct selector_timer) == 64, "NSTimer instance size");
 
 static void checked_retain(const void *object)
 {
-    if (foundation_send(object, "retain") != (uintptr_t)object) foundation_unsupported();
+    if (foundation_retain(object) != object) foundation_unsupported();
 }
 
 struct selector_timer *timer_create_unscheduled(const void *cls, const void *cmd, double interval,
@@ -1050,18 +1062,28 @@ struct owned_array *array_from_objects(const void *cls, const void *sel, const v
 struct array_range { size_t start, length; };
 static const void *foundation_borrow(const void *owned);
 
+static __attribute__((noinline)) size_t array_count(const void *source)
+{
+    return foundation_send(source, count_sel);
+}
+
+static __attribute__((noinline)) const void *array_object(const void *source, size_t index)
+{
+    return (const void *)foundation_send(source, at_sel, index);
+}
+
 static struct owned_array *array_snapshot(const void *source, const struct array_range *range, const void *append)
 {
     struct mutable_array *mutable = *(const void *const *)source == mutable_array_class ? (void *)source : NULL;
     if (mutable) collection_enter(&mutable->busy, 0);
-    size_t count = foundation_send(source, "count");
+    size_t count = array_count(source);
     size_t start = range ? range->start : 0, length = range ? range->length : count;
     if (start > count || length > count - start || length > array_capacity - (append != NULL))
         foundation_unsupported();
     struct owned_array *result = foundation_alloc(owned_array_class);
     if (result) {
         for (size_t i = 0; i < length; ++i)
-            array_store(result, (const void *)foundation_send(source, "objectAtIndex:", start + i));
+            array_store(result, array_object(source, start + i));
     }
     if (mutable) collection_leave(&mutable->busy, 0);
     if (result && append) array_store(result, append);
@@ -1077,8 +1099,8 @@ const void *array_subrange(const void *source, const void *sel, struct array_ran
 const void *array_last(const void *source, const void *sel)
 {
     (void)sel;
-    size_t count = foundation_send(source, "count");
-    return count ? (const void *)foundation_send(source, "objectAtIndex:", count - 1) : NULL;
+    size_t count = array_count(source);
+    return count ? array_object(source, count - 1) : NULL;
 }
 
 struct owned_array *array_appending(const void *source, const void *sel, const void *object)
@@ -1100,7 +1122,7 @@ void array_visit(const void *source, const void *sel, const struct array_visit_b
     if (!block || !block->invoke) foundation_unsupported();
     struct mutable_array *mutable = *(const void *const *)source == mutable_array_class ? (void *)source : NULL;
     if (mutable) collection_enter(&mutable->busy, 0);
-    size_t count = foundation_send(source, "count");
+    size_t count = array_count(source);
     void (*pop)(void *) = NULL;
     void *pool = NULL;
     if (count) {
@@ -1111,7 +1133,7 @@ void array_visit(const void *source, const void *sel, const struct array_visit_b
         pool = push();
         signed char stop = 0;
         for (size_t i = 0; !stop && i < count; ++i)
-            block->invoke(block, (const void *)foundation_send(source, "objectAtIndex:", i), i, &stop);
+            block->invoke(block, array_object(source, i), i, &stop);
     }
     if (mutable) collection_leave(&mutable->busy, 0);
     if (pool) pop(pool);
@@ -1136,7 +1158,7 @@ void mutable_array_remove(struct owned_array *a, const void *sel, size_t index)
     a->objects[index] = NULL;
     ++((struct mutable_array *)a)->mutations;
     collection_leave(&((struct mutable_array *)a)->busy, 1);
-    foundation_send(object, "release");
+    foundation_release(object);
 }
 
 struct owned_array *owned_array_retain(struct owned_array *a, const void *sel)
@@ -1278,8 +1300,7 @@ static void task_value_drop(struct task_value *v)
 {
     if (!v || !extra_drop_last(&v->extra_refs)) return;
     foundation_release(v->object);
-    void (*deallocate)(void *) = descriptor_api("_free", sizeof "_free");
-    deallocate(v);
+    guest_free(v);
 }
 
 static void task_replace(struct task *t, unsigned i, const void *value)
@@ -1293,7 +1314,7 @@ static void task_replace(struct task *t, unsigned i, const void *value)
             if (isa != pipe_class && isa != handle_class) foundation_unsupported();
             checked_retain(value);
         } else {
-            value = (const void *)foundation_send(value, "copyWithZone:", NULL);
+            value = foundation_copy(value);
             if (!value) foundation_unsupported();
         }
         next = guest_malloc(sizeof *next);
@@ -1505,7 +1526,7 @@ static void dictionary_put(struct dictionary *d, const void *object, const void 
                 m->capacity = next;
             }
         }
-        key = (void *)foundation_send(key, "copyWithZone:", NULL);
+        key = foundation_copy(key);
         if (!key) foundation_unsupported();
         checked_retain(object);
         d->pairs[d->count++] = (struct pair){key, object};
@@ -1870,7 +1891,7 @@ struct request *request_init(struct request *r, const void *sel, const void *url
     request_check(r);
     collection_enter(&r->busy, 1);
     if (r->url || !url) foundation_unsupported();
-    r->url = (const void *)foundation_send(url, "copyWithZone:", NULL);
+    r->url = foundation_copy(url);
     if (!r->url) foundation_unsupported();
     r->policy = policy;
     r->timeout = timeout;
@@ -1973,7 +1994,7 @@ void request_set_field(struct request *r, const void *sel, const void *value, co
     if (i < r->headers->count) key = r->headers->pairs[i].key; /* keep the original spelling */
     if (value) {
         if (i == r->headers->count && i == mutable_dict_capacity) foundation_unsupported();
-        const void *copy = (const void *)foundation_send(value, "copyWithZone:", NULL);
+        const void *copy = foundation_copy(value);
         mutable_dict_set(r->headers, sel, copy, key);
         foundation_release(copy);
     } else if (i < r->headers->count) mutable_dict_remove(r->headers, sel, key);
@@ -2138,9 +2159,7 @@ void center_release(struct center *c, const void *sel)
     if (s->permanent || !extra_drop_last(&s->extra_refs)) return;
     c->isa = NULL;
     for (size_t i = 0; i < observer_limit; ++i) observation_drop(s->registrations[i]);
-    void (*deallocate)(void *) = libsystem_lookup("_free", sizeof "_free");
-    if (!deallocate) foundation_unsupported();
-    deallocate(s);
+    guest_free(s);
 }
 
 static int same_name(const void *a, const void *b)
@@ -2159,7 +2178,7 @@ void center_add(struct center *c, const void *sel, const void *observer, const c
     struct center_state *s = center_state(c);
     if (!observer || !selector) foundation_unsupported();
     action_takes_object(observer, selector);
-    if (name && !(name = (const void *)foundation_send(name, "copyWithZone:", NULL))) foundation_unsupported();
+    if (name && !(name = foundation_copy(name))) foundation_unsupported();
     struct observation *r = guest_malloc(sizeof *r);
     if (!r) foundation_unsupported();
     *r = (struct observation){.observer=observer, .name=name, .sender=sender, .selector=selector};
@@ -2266,7 +2285,7 @@ static struct notice *new_notice(struct center_state *s, const void *name, const
         state_unlock(&s->lock);
         if (!n && !(n = foundation_alloc(notification_class))) foundation_unsupported();
         size_t owns_sender = pin_notification_object(sender);
-        if (!(name = (const void *)foundation_send(name, "copyWithZone:", NULL))) foundation_unsupported();
+        if (!(name = foundation_copy(name))) foundation_unsupported();
         if (info) checked_retain(info);
         state_lock(&s->lock);
         *n = (struct notice){notification_class, name, sender, info, 1, owns_sender};
@@ -2336,9 +2355,9 @@ struct error *error_init(struct error *error, const void *sel, const void *domai
 {
     (void)sel;
     if (!domain) foundation_unsupported();
-    error->domain = (void *)foundation_send(domain, "copyWithZone:", NULL);
+    error->domain = foundation_copy(domain);
     error->code = code;
-    error->info = info ? (void *)foundation_send(info, "copyWithZone:", NULL)
+    error->info = info ? foundation_copy(info)
                        : dictionary_create(dict_class, NULL, NULL, NULL, 0);
     return error->domain && error->info ? error : NULL;
 }
@@ -2384,7 +2403,7 @@ struct script *script_init(struct script *s, const void *sel, const void *source
 {
     (void)sel;
     if (s->source) foundation_unsupported();
-    s->source = (void *)foundation_send(source, "copyWithZone:", NULL);
+    s->source = foundation_copy(source);
     if (s->source) return s;
     foundation_release(s);
     return NULL;
@@ -2424,8 +2443,7 @@ static const void *script_diagnostic(enum script_error reason)
         void *expected = NULL;
         if (__atomic_compare_exchange_n(slot, &expected, fresh, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) cache = fresh;
         else {
-            void (*drop)(void *) = descriptor_api("_free", sizeof "_free");
-            drop(fresh);
+            guest_free(fresh);
             cache = expected;
         }
     }
@@ -2434,10 +2452,10 @@ static const void *script_diagnostic(enum script_error reason)
     const char *message;
     int code = 0;
     switch (reason) {
-    case no_osa: code = -1762; message = "No AppleScript scripting component is available."; break; /* errOSACantOpenComponent */
-    case missing_file: code = -43; message = "The script file was not found."; break; /* fnfErr */
-    case unsupported_url: message = "Expected an absolute file URL."; break;
-    case inaccessible_file: message = "The script file is inaccessible."; break;
+    case no_osa: code = -1762; message = "AppleScript unavailable."; break; /* errOSACantOpenComponent */
+    case missing_file: code = -43; message = "Script not found."; break; /* fnfErr */
+    case unsupported_url: message = "Use an absolute file URL."; break;
+    case inaccessible_file: message = "Cannot read script."; break;
     default: foundation_unsupported();
     }
     const void *keys[] = {script_message_key, script_number_key};
@@ -2467,7 +2485,7 @@ static const void *foundation_borrow(const void *owned)
 
 static const void *script_failure(const void **out, enum script_error reason)
 {
-    if (out) *out = foundation_borrow((void *)foundation_send(script_diagnostic(reason), "retain"));
+    if (out) *out = foundation_borrow(foundation_retain(script_diagnostic(reason)));
     return NULL;
 }
 
@@ -2504,9 +2522,9 @@ struct exception *exception_init(struct exception *e, const void *sel, const voi
 {
     (void)sel;
     if (!name) foundation_unsupported();
-    e->name = (void *)foundation_send(name, "copyWithZone:", NULL);
-    e->reason = (void *)foundation_send(reason, "copyWithZone:", NULL);
-    e->info = (void *)foundation_send(info, "retain");
+    e->name = foundation_copy(name);
+    e->reason = foundation_copy(reason);
+    e->info = foundation_retain(info);
     return e->name && (!reason || e->reason) && (!info || e->info) ? e : NULL;
 }
 
@@ -2733,14 +2751,14 @@ extern __attribute__((visibility("hidden"))) const struct error file_read_error,
 extern __attribute__((visibility("hidden"))) const struct error directory_missing_error,
     directory_unsupported_error, directory_capacity_error;
 
-static const void *application_url(const void **error)
+static const void *directory_url(const void *path, const void **error)
 {
     /* NSURL is owned by the selected CoreFoundation image. */
     if (!(*(const uint32_t *)0x4ffffff8 & (1u << 7)) || (*(const uint32_t *)0x50003ffc & 384) != 384) return NULL;
     const void *cls = cf_lookup("_OBJC_CLASS_$_NSURL", sizeof "_OBJC_CLASS_$_NSURL");
     static const char selector[] = "fileURLWithPath:isDirectory:";
     if (!cls || !receiver_types(cls, selector)) return NULL;
-    const void *url = (void *)foundation_send(cls, selector, applications_string, 1);
+    const void *url = (void *)foundation_send(cls, selector, path, 1);
     if (!url && error) *error = &directory_capacity_error;
     return foundation_borrow(url);
 }
@@ -2755,7 +2773,7 @@ const void *manager_directory(const void *self, const char *cmd, unsigned long d
     const void *url = NULL;
     if (domain == local_domain && directory == applications) {
         if (foundation_search_paths(directory, domain, 0) == empty_paths) cause = &directory_missing_error;
-        else url = application_url(&cause);
+        else url = directory_url(applications_string, &cause);
     } else if (domain == user_domain && (directory == application_support || directory == library || directory == applications)) {
         cause = &directory_missing_error;
     }
@@ -2767,9 +2785,29 @@ const void *manager_directories(const void *self, const char *cmd, unsigned long
 {
     (void)self;
     if (foundation_search_paths(directory, domains, 0) == empty_paths) return empty_paths;
-    const void *url = application_url(NULL);
+    const void *url = directory_url(applications_string, NULL);
     if (!url) return NULL;
     return foundation_borrow(array_from_objects(array_class, cmd, &url, 1));
+}
+
+const void *manager_volumes(const void *self, const char *cmd, const void *keys, unsigned long options)
+{
+    (void)self; (void)keys; /* Resource keys are optional prefetch hints. */
+    enum { skip_hidden = 2, dont_browse = 0x100000, nowait = 2 };
+    if (options & ~(unsigned long)skip_hidden) return NULL;
+    int (*mounts)(struct guest_volume *, int, int) = descriptor_api("_getfsstat$INODE64", sizeof "_getfsstat$INODE64");
+    struct guest_volume rows[guest_mount_count];
+    const void *urls[guest_mount_count];
+    size_t n = 0;
+    if (mounts(rows, sizeof rows, nowait) != guest_mount_count) return NULL;
+    for (int i = 0; i < guest_mount_count; ++i) {
+        if ((options & skip_hidden) && (rows[i].flags & dont_browse)) continue;
+        struct name_string path = {string_class, rows[i].mount_point};
+        urls[n] = directory_url(&path, NULL);
+        if (!urls[n]) return NULL;
+        ++n;
+    }
+    return foundation_borrow(array_from_objects(array_class, cmd, urls, n));
 }
 
 const void *string_read_file(const void *cls, const char *cmd, const void *path, size_t encoding, const void **error)
@@ -2862,11 +2900,8 @@ void xml_document_release(struct xml_document *doc, const void *cmd)
 {
     (void)cmd;
     if (!extra_drop_last(&doc->extra_refs)) return;
-    if (doc->data) {
-        void (*deallocate)(void *) = descriptor_api("_free", sizeof "_free");
-        deallocate(doc->data);
-        doc->data = NULL;
-    }
+    guest_free(doc->data);
+    doc->data = NULL;
     doc->isa = NULL;
 }
 
@@ -3046,7 +3081,7 @@ static struct xml_element *xml_cached_element(struct xml_storage *tree, unsigned
         }
     }
     darwin_gcd2_release(lock);
-    if (text) ((void (*)(void *))descriptor_api("_free", sizeof "_free"))(text);
+    guest_free(text);
     return element;
 }
 

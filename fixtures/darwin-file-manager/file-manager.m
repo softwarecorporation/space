@@ -1,5 +1,7 @@
 #import <Foundation/NSFileManager.h>
 #import <Foundation/NSString.h>
+#import <Foundation/NSArray.h>
+#import <Foundation/NSURL.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
@@ -42,6 +44,23 @@ int main(int argc, char **argv) {
     if (!matches(manager, RESOURCE(""), YES, NO)) return 4;
     if (!matches(manager, RESOURCE("/Absent"), NO, NO)) return 5;
     if (!matches(manager, relative ? @"tmp" : @"/tmp", YES, YES)) return 6;
+
+    if (!relative) {
+        NSArray<NSURL *> *volumes;
+        @autoreleasepool {
+            volumes = [[manager mountedVolumeURLsIncludingResourceValuesForKeys:@[NSURLVolumeNameKey]
+                options:NSVolumeEnumerationSkipHiddenVolumes] retain];
+        }
+        if (volumes.count != 3) return 7;
+        NSString *paths[] = {@"/", @"/tmp", @"/Users/guest"};
+        for (NSUInteger i = 0; i < volumes.count; ++i) {
+            NSURL *url = volumes[i];
+            if (!url.isFileURL || ![url.path isEqualToString:paths[i]]) return 8;
+        }
+        [volumes release];
+        if ([manager mountedVolumeURLsIncludingResourceValuesForKeys:nil
+                options:NSVolumeEnumerationProduceFileReferenceURLs]) return 9;
+    }
 
     NSString *scratch = relative ? @"tmp/fm-probe" : @"/tmp/fm-probe";
     int result = check_tmp(manager, scratch, 0600, YES);

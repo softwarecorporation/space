@@ -80,7 +80,7 @@ extern handle_open, handle_close, handle_write, handle_retain, handle_release
 extern pipe_create, pipe_init, pipe_reader, pipe_writer, pipe_retain, pipe_release
 global pipe_class, handle_class
 global stdin_object:data hidden, stdout_object:data hidden, stderr_object:data hidden
-extern manager_access, manager_directory, manager_directories
+extern manager_access, manager_directory, manager_directories, manager_volumes
 extern process_identifier
 extern bundle_resource_path, bundle_resource_paths
 extern signature_create, invocation_create, invocation_set_target, invocation_set_selector
@@ -290,6 +290,7 @@ utf8_sel: db 'UTF8String',0
 length_sel: db 'length',0
 description_sel: db 'description',0
 byte_length_sel: db 'lengthOfBytesUsingEncoding:',0
+global zone_copy_sel:data hidden, release_sel:data hidden, retain_sel:data hidden, count_sel:data hidden, at_sel:data hidden
 zone_copy_sel: db 'copyWithZone:',0
 release_sel: db 'release',0
 unit_sel: db 'characterAtIndex:',0
@@ -746,7 +747,7 @@ static_error_methods: dd 24, 5
     dq release_sel, void_type, string_self
 json_error: dq static_error_class, json_message, 3840, NSCocoaErrorDomain_object, 0
 json_message: dq string_class, json_message_bytes
-json_message_bytes: db 'Invalid, unsupported or oversized JSON input.',0
+json_message_bytes: db 'Cannot process JSON.',0
 %macro file_error 3
 align 8, db 0
 global %1:data hidden
@@ -761,7 +762,7 @@ file_error file_capacity_error, 263, 'Not enough memory.'
 global directory_capacity_error:data hidden
 directory_capacity_error equ file_capacity_error
 file_error directory_missing_error, 4, 'Directory not found.'
-file_error directory_unsupported_error, 3328, 'Unsupported directory URL request.'
+file_error directory_unsupported_error, 3328, 'Unsupported directory.'
 align 8, db 0
 script_methods: dd 24, 9
     dq script_source_init_sel, lookup_type, script_init
@@ -950,13 +951,16 @@ align 8, db 0
 manager_object: dq manager_class
 manager_class_methods: dd 24, 1
     dq default_manager_sel, object_type, default_manager
-manager_methods: dd 24, 6
+manager_methods: dd 24, 7
     dq exists_sel, path_bool_type, manager_exists
     dq writable_sel, path_bool_type, manager_writable
     dq directory_sel, directory_type, manager_directory
     dq directories_sel, directories_type, manager_directories
+    dq .volumes, .volumes_type, manager_volumes
     dq retain_sel, object_type, string_self
     dq release_sel, void_type, string_self
+.volumes: db 'mountedVolumeURLsIncludingResourceValuesForKeys:options:',0
+.volumes_type: db '@32@0:8@16Q24',0
 directories_sel: db 'URLsForDirectory:inDomains:',0
 directories_type: db '@32@0:8Q16Q24',0
 directory_sel: db 'URLForDirectory:inDomain:appropriateForURL:create:error:',0
@@ -1334,8 +1338,8 @@ align 8, db 0
 xml_failure xml_options, 1, 'Unsupported XML URL or options.'
 xml_failure xml_read, 2, 'XML read failed (4096 B limit).'
 xml_failure xml_parse, 3, 'Invalid or unsupported XML.'
-xml_failure xml_path, 4, 'Expected an absolute child path.'
-xml_failure xml_limit, 5, 'XML result exceeds guest limits.'
+xml_failure xml_path, 4, 'Use an absolute child path.'
+xml_failure xml_limit, 5, 'XML result too large.'
 align 8, db 0
 xml_errors: dq xml_options, xml_read, xml_parse, xml_path, xml_limit
 %endif
