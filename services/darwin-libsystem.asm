@@ -27,6 +27,8 @@ exports:
 dd rune_name, provider_image_size
 dd unwind_name, find_unwind_sections
 dd add_image_name, register_add_image
+dd dlsym_name, lookup_symbol
+dd isatty_name, terminal_check
 dd exit_name, exit, getchar_name, getchar, putchar_name, putchar
 dd puts_name, puts, binder_name, unbound
 dd path_name, executable_path
@@ -81,6 +83,8 @@ task_name: db '_space_main_task_v1',0
 rune_name: db '__DefaultRuneLocale',0
 unwind_name: db '__dyld_find_unwind_sections',0
 add_image_name: db '__dyld_register_func_for_add_image',0
+dlsym_name: db '_dlsym',0
+isatty_name: db '_isatty',0
 exit_name: db '_exit',0
 getchar_name: db '_getchar',0
 putchar_name: db '_putchar',0
@@ -230,6 +234,10 @@ print_error: jmp guest_perror
 warning: jmp guest_warn
 warning_text: jmp guest_warnx
 find_unwind_sections: jmp guest_find_unwind_sections ; export offsets stay in the header
+extern guest_dlsym
+lookup_symbol: jmp guest_dlsym
+extern guest_isatty
+terminal_check: jmp guest_isatty
 register_add_image: jmp guest_register_add_image
 checked_format: jmp guest_sprintf_chk
 allocating_format: jmp guest_asprintf

@@ -19,6 +19,27 @@ extern const char global_block_class[] __attribute__((visibility("hidden"))),
 struct unwind_sections { uintptr_t header, dwarf, dwarf_size, compact, compact_size; };
 extern int string_compare(const char *, const char *);
 
+/* RTLD_DEFAULT may probe public C functions in an already mapped image.
+ * Never turn a header walk into access to loader-only entries or worker APIs. */
+void *guest_dlsym(const void *handle, const char *name)
+{
+    if (handle != (void *)-2 || !name) return NULL;
+    if (!string_compare(name, "strlen")) return libsystem_lookup("_strlen", sizeof "_strlen");
+    if (!string_compare(name, "strcmp")) return libsystem_lookup("_strcmp", sizeof "_strcmp");
+    if (!(*(const uint32_t *)0x4ffffff8 & (1u << 7))) return NULL;
+#define PUBLIC_CF(symbol) if (!string_compare(name, #symbol)) return CF(symbol)
+    PUBLIC_CF(CFGetTypeID);
+    PUBLIC_CF(CFRelease);
+    PUBLIC_CF(CFRetain);
+    PUBLIC_CF(CFDictionaryGetValue);
+    PUBLIC_CF(CFStringGetCString);
+    PUBLIC_CF(CFDataGetTypeID);
+    PUBLIC_CF(CFDataCreate);
+    PUBLIC_CF(CFDataGetLength);
+#undef PUBLIC_CF
+    return NULL;
+}
+
 /* Darwin reports the CPU family and baseline subtype here, not the Mach-O
  * header's CPU_TYPE_X86_64 / CPU_SUBTYPE_X86_64_ALL. The activation runs on
  * one CPU and preserves SSE state; no Mac model or x86_64h ABI is promised. */
@@ -368,6 +389,15 @@ void *guest_calloc(size_t count, size_t size)
 extern int file_open(const char *, int, int), file_close(int);
 extern intptr_t file_read(int, void *, size_t);
 extern int64_t file_seek(int fd, int64_t offset, int whence);
+
+/* Linked stdio is a raw serial stream without terminal discipline. A
+ * zero-distance SEEK_CUR distinguishes live files and streams from bad fds. */
+int guest_isatty(int fd)
+{
+    if (file_seek(fd, 0, 1) >= 0 || *errno_slot() == 29 /* ESPIPE */)
+        *errno_slot() = 25; /* ENOTTY */
+    return 0;
+}
 extern long bundle_path_at(unsigned index, char *path, size_t capacity);
 extern long bundle_volume(const char *path, void *out);
 

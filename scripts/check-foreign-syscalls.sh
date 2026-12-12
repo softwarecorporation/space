@@ -2463,6 +2463,16 @@ run_linked exception-class-mismatch "$SPACE_DIR/fixtures/darwin-exception/except
 sed -n '/^space> darwinrun exception match$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'space> darwinrun exception match' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
 
+for probe in probes probes-cf; do
+  # Package CoreFoundation in both cases. Only probes-cf imports it.
+  run_linked "$probe" "$SPACE_DIR/fixtures/darwin-probes/$probe.macho" \
+    "darwinrun $probe\ndarwinrun $probe\n" "$libsystem" "29:$BUILD_DIR/corefoundation.bin"
+  sed -n "/^space> darwinrun $probe\$/,/^space> halt\$/p" "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    "space> darwinrun $probe" 'guest probes: PASS' 'darwin: process exit 0' \
+    "space> darwinrun $probe" 'guest probes: PASS' 'darwin: process exit 0' 'space> halt')
+done
+echo 'PASS: guest dlsym respects mapped providers; isatty distinguishes streams from closed descriptors'
+
 uuid="$SPACE_DIR/fixtures/darwin-uuid/uuid.macho"
 linked_cpu=Nehalem,+rdrand run_linked uuid "$uuid" 'darwinrun uuid\ndarwinrun uuid\n' \
   "$libsystem" "29:$BUILD_DIR/corefoundation.bin"

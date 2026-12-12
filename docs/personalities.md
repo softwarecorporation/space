@@ -45,7 +45,20 @@ Sparkle binds `_CFBundleCopyInfoDictionaryInDirectory`, `_NSClassFromString`,
 stops at `NSXMLDocument`. With XML Foundation, XML2, guest libunwind and
 QEMU `Nehalem,+rdrand`, Sparkle binds `_asl_new`, `_asl_open`, `_asl_send`
 and `_asl_set`. It also binds `_dispatch_queue_create` and `_dispatch_sync`.
-The next unresolved framework import is `_dlsym`, before app entry.
+It binds `_dlsym` and `_isatty` next. `_mkdtemp` remains unresolved before
+app entry. Binding the lookup function does not mean Sparkle's optional
+CoreFoundation symbols exist.
+
+The [guest probes](../fixtures/darwin-probes/probes.c) call `dlsym` with
+`RTLD_DEFAULT` and unprefixed names. The guest can resolve `strlen`, `strcmp`
+and eight public CoreFoundation functions for types, ownership, data, string
+conversion and dictionary lookup. Packaging CoreFoundation without mapping it
+does not expose these functions. Other handles, private names and worker
+entry points return NULL. There is no host lookup, `dlopen` or `dlerror`.
+Linked serial streams, pipes and files have no terminal discipline: `isatty`
+reports `ENOTTY` for live descriptors and `EBADF` for invalid ones. Rebuild
+both clients with `bash fixtures/darwin-probes/rebuild.sh SDK OUTPUT` using
+the [macOS 10.12 SDK](../fixtures/darwin-cli/README.md#rebuild-and-check).
 
 The [ASL client](../fixtures/darwin-nslog/asl.c) checks the diagnostic path
 used by Sparkle. Guest libSystem copies fields into the activation heap and
