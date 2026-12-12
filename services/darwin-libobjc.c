@@ -655,12 +655,16 @@ const Ivar *ivar_lookup(void *cls, const char *name) {
     return NULL;
 }
 
-const char *ivar_name(const Ivar *v) {
+static const char *ivar_field(const Ivar *v, int type) {
     if (!v) return NULL;
     if ((uintptr_t)v % 8 || image_bytes(v) < sizeof(*v)) unsupported();
-    if (v->name) length(v->name, image_bytes(v->name));
-    return v->name;
+    const char *s = type ? v->type : v->name;
+    if (s) length(s, image_bytes(s));
+    return s;
 }
+
+const char *ivar_name(const Ivar *v) { return ivar_field(v, 0); }
+const char *ivar_type(const Ivar *v) { return ivar_field(v, 1); }
 
 ptrdiff_t ivar_offset(const Ivar *v) {
     if (!v) return 0;

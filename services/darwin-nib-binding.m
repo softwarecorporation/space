@@ -56,6 +56,7 @@ static SEL find_selector(const struct nib_method_names *names, unsigned sections
 /* The x86_64 setter's @ argument alone says nothing about NSMenu versus
  * NSMenuItem. Require a writable property of a named class and/or one named
  * protocol. Unknown modifiers, unconstrained id and custom setters fail closed. */
+static enum nib_bind_status object_type(const char *p, Class value, int property);
 static enum nib_bind_status property_type(Class cls, const char *key, Class value)
 {
     objc_property_t property = class_getProperty(cls, key);
@@ -73,7 +74,11 @@ static enum nib_bind_status property_type(Class cls, const char *key, Class valu
         if (!abi) return nib_bind_missing_method;
         return !strcmp(abi,"v24@0:8@16") ? nib_bind_ok : nib_bind_bad_signature;
     }
-    p += 3;
+    return object_type(p+3,value,1);
+}
+
+static enum nib_bind_status object_type(const char *p, Class value, int property)
+{
     unsigned n = 0;
     while (n <= max_class && p[n] && p[n] != '"') ++n;
     if (!n || n > max_class || p[n] != '"') return nib_bind_untyped_property;
@@ -92,6 +97,7 @@ static enum nib_bind_status property_type(Class cls, const char *key, Class valu
     Class required = Nil;
     if (base && (!identifier(type, base) || !(required = objc_lookUpClass(type)))) return nib_bind_untyped_property;
     p += n + 1;
+    if (!property && *p) return nib_bind_untyped_property;
     unsigned flags = 0;
     while (*p) {
         if (*p++ != ',') return nib_bind_untyped_property;
@@ -125,15 +131,21 @@ static unsigned object_slot(const struct darwin_nib_plan *plan, unsigned uid)
     return nib_plan_objects;
 }
 
-#ifndef SPACE_NIB_PROVIDER
 static enum nib_bind_status direct_policy_signature(Class receiver)
 {
+#ifdef SPACE_NIB_PROVIDER
+    Class meta=OBJC_FN(object_getClass,Class,Class)(receiver);
+    const char *abi=class_types(meta,"accessInstanceVariablesDirectly");
+    if (!abi) return nib_bind_no_direct_policy;
+#else
     Method method = class_getInstanceMethod(object_getClass(receiver), @selector(accessInstanceVariablesDirectly));
     if (!method) return nib_bind_no_direct_policy;
     const char *abi = method_getTypeEncoding(method);
+#endif
     return abi && !strcmp(abi, "c16@0:8") ? nib_bind_ok : nib_bind_bad_signature;
 }
 
+#ifndef SPACE_NIB_PROVIDER
 int darwin_nib_query_direct_policy(Class receiver)
 {
     if (!receiver || direct_policy_signature(receiver) != nib_bind_ok) return -1;
@@ -152,11 +164,14 @@ static struct nib_bind_result binding(const struct nib_plan_link *link, Class re
     spelling[n + 4] = ':';
     for (unsigned i = 0; i < 2; ++i) {
         SEL sel = find_selector(names, sections, spelling + 1 - i);
-        if (!sel) return r;
 #ifdef SPACE_NIB_PROVIDER
-        const char *abi=class_types(receiver,sel);
+        /* An absent compiled spelling isn't proof of an absent method. Only
+         * the reflection lookup can borrow our bounded stack spelling. */
+        const char *abi=class_types(receiver,sel ? sel : spelling+1-i);
         if (!abi) continue;
+        if (!sel) return r;
 #else
+        if (!sel) return r;
         Method method = class_getInstanceMethod(receiver, sel);
         if (!method) continue;
         const char *abi = method_getTypeEncoding(method);
@@ -169,9 +184,8 @@ static struct nib_bind_result binding(const struct nib_plan_link *link, Class re
         return r;
     }
 #ifdef SPACE_NIB_PROVIDER
-    /* Startup never writes an ivar, irrespective of the diagnostic candidate. */
-    return r;
-#else
+    if ((uintptr_t)receiver<UINT64_C(0x100000000) || class_getProperty(receiver,key)) return r;
+#endif
     r.status = direct_policy_signature(receiver);
     if (r.status != nib_bind_ok) return r;
 
@@ -184,15 +198,19 @@ static struct nib_bind_result binding(const struct nib_plan_link *link, Class re
     for (unsigned i = 0; i < 4; ++i) {
         r.candidate = class_getInstanceVariable(receiver, candidates[i]);
         if (r.candidate) {
+#ifdef SPACE_NIB_PROVIDER
+            const char *type=OBJC_FN(ivar_getTypeEncoding,const char *,Ivar)(r.candidate);
+            r.status=type && type[0]=='@' && type[1]=='"' ? object_type(type+2,value,0) : nib_bind_untyped_property;
+#else
             /* Neither a property of the same name nor an aligned offset
              * proves the candidate's declared object type. */
             r.status = nib_bind_ivar_unwritable;
+#endif
             return r;
         }
     }
     r.status = nib_bind_no_ivar;
     return r;
-#endif
 }
 
 #ifndef SPACE_NIB_PROVIDER

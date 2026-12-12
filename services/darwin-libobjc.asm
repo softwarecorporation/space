@@ -5,7 +5,7 @@ default rel
 section .provider progbits alloc exec nowrite align=16
 extern guest_add_property, guest_get_property, guest_property_name, guest_property_attrs
 extern guest_add_protocol, guest_conforms, guest_copy_protocols
-extern instance_size, ivar_lookup, ivar_layout, is_meta, ivar_name, ivar_offset
+extern instance_size, ivar_lookup, ivar_layout, is_meta, ivar_name, ivar_type, ivar_offset
 extern store_strong
 extern root_observe, weak_check_edit
 extern guest_allocate_pair, guest_register_pair, guest_lookup_class, guest_pair_name
@@ -61,8 +61,10 @@ dd property_copy_name-$$, property_copy_entry-$$
 dd property_atomic_name-$$, property_atomic_entry-$$
 dd property_atomic_copy_name-$$, property_atomic_copy_entry-$$
 dd attribute_list_name-$$, attribute_list_entry-$$
+dd ivar_type_export-$$, ivar_type_entry-$$
 exports_end:
-initialize_pair_name: db '_objc_initializeClassPair',0
+; Grow the export table without moving existing entry points.
+times 0x262-($-$$) db 0
 initialize_pair_entry: jmp guest_initialize_pair
 extern guest_indexed_ivars
 indexed_name: db '_object_getIndexedIvars',0
@@ -930,6 +932,7 @@ image_span:
 ; length including NUL; refuse empty, overlong and unterminated names.
 name_length:
     call image_span
+bounded_name_length:             ; RCX is the validated, nonzero readable span
     xor r10d,r10d
 .byte:
     cmp byte [rax+r10],0
@@ -1221,6 +1224,9 @@ get_ivar_name: db '_object_getIvar',0
 get_ivar_entry: jmp guest_get_ivar
 set_ivar_name: db '_object_setIvar',0
 set_ivar_entry: jmp guest_set_ivar
+initialize_pair_name: db '_objc_initializeClassPair',0
+ivar_type_export: db '_ivar_getTypeEncoding',0
+ivar_type_entry: jmp ivar_type
 
 times (DARWIN_IMMUTABLE_METHODS-8-0x50003000)-($-$$) db 0
 db 'RRC1',0,0,0,0

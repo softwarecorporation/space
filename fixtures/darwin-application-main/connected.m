@@ -136,8 +136,22 @@ static void checkPopupOffsets(void) {
     ,VolumesPopUpButtonDelegate
 #endif
 >
+#ifdef DIRECT_MENU
+{
+#ifdef WRONG_MENU_TYPE
+    NSWindow *_statusItemMenu;
+#else
+    NSMenu *_statusItemMenu;
+#endif
+}
+#define STATUS_MENU ((NSMenu *)_statusItemMenu)
+#else
+#define STATUS_MENU self.statusItemMenu
+#endif
 @property(strong,nonatomic) NSWindow *accessiblityAccessDialogWindow;
+#ifndef DIRECT_MENU
 @property(strong,nonatomic) NSMenu *statusItemMenu;
+#endif
 #ifdef TREE_BINDING
 @property(strong,nonatomic) NSTreeController *treeController;
 #ifdef SCROLL
@@ -155,6 +169,12 @@ OUTLETS(PROPERTY)
 @end
 static unsigned stage;
 @implementation SpectacleAppDelegate
+#ifdef DENY_DIRECT_MENU
++ (BOOL)accessInstanceVariablesDirectly {
+    puts("connected: denied direct ivar access");
+    return NO;
+}
+#endif
 #ifdef VOLUME_POPUP
 - (void)volumeSelectionChanged:(NSString *)path { (void)path; exit(127); }
 #endif
@@ -267,7 +287,11 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #endif
 #endif
 - (void)awakeFromNib {
-    NSMenu *menu=self.statusItemMenu, *sub=[menu itemAtIndex:3].submenu;
+    NSMenu *menu=STATUS_MENU, *sub=[menu itemAtIndex:3].submenu;
+#ifdef DIRECT_MENU
+    if (![SpectacleAppDelegate accessInstanceVariablesDirectly] || object_getClass(menu)!=NSMenu.class) exit(146);
+    puts("connected: awake verified direct NSMenu ivar and inherited access");
+#endif
     if (!updater || NSApp.delegate!=self || menu.delegate!=self || menu.numberOfItems!=33 ||
         sub.numberOfItems!=2 || sub.supermenu!=menu || [menu itemAtIndex:3].target!=sub ||
         !ACTION_IS([menu itemAtIndex:3],submenuAction)) exit(11);
@@ -636,7 +660,7 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     puts("connected: popup sent Read and ignored separator");
 #endif
 #endif
-    NSMenu *m=self.statusItemMenu, *sub=[m itemAtIndex:3].submenu;
+    NSMenu *m=STATUS_MENU, *sub=[m itemAtIndex:3].submenu;
 #ifdef PROVIDER_LINKS
     if (mode) {
         puts("connected: dispatching unbacked presentation");

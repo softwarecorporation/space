@@ -48,8 +48,10 @@ executes `+accessInstanceVariablesDirectly` if the winning class method has
 the correct `BOOL` ABI. It distinguishes YES, NO and missing/incompatible
 policy. This is deliberately outside preflight: application code can have side
 effects. A positive result does not supply an ivar type or ownership barrier.
-The current libobjc exports `object_setIvar` but lacks `ivar_getTypeEncoding`.
-The diagnostic probe never treats a candidate as permission to write.
+The diagnostic probe never writes a candidate. In main-nib activation only,
+AppKit checks `ivar_getTypeEncoding` against the destination class, queries
+the policy outside archive mapping and uses `object_setIvar` for ownership.
+The connected SDK guest tests inherited YES, overridden NO and wrong type.
 
 ## Evidence and remaining gates
 

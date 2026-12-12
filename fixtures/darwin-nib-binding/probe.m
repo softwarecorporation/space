@@ -157,12 +157,12 @@ int main(void)
     plan.links[1].source = 23;
     if (!refused(nib_bind_ivar_unwritable, 9, "_isHidden")) return 10;
     plan.links[1].source = 13;
-    if (!refused(nib_bind_no_direct_policy, 9, NULL)) return 11;
+    if (!refused(nib_bind_no_ivar, 9, NULL)) return 11;
     plan.links[1].label = (struct nib_plan_text){~0u, 10};
     if (!refused(nib_bind_bad_plan, 9, NULL)) return 12;
     plan.objects[3] = object(23, "UnloadedRequiredClass");
     if (!refused(nib_bind_missing_class, 23, NULL)) return 13;
-    if (policyCalls || darwin_nib_query_direct_policy([Letter class]) != -1 ||
+    if (policyCalls || darwin_nib_query_direct_policy([Letter class]) != 1 ||
         darwin_nib_query_direct_policy([ClosedRack class]) != 0 || darwin_nib_query_direct_policy([UpperRack class]) != 1 ||
         policyCalls != 2) return 15;
     puts("binding: incompatible, untyped, absent and direct routes refused; staged output and objects unchanged");

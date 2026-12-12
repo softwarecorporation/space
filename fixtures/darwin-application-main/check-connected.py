@@ -22,11 +22,13 @@ finally:
 text=data.decode(errors='replace'); actual=text[text.find('space> darwinrun'):].splitlines()
 print('\n'.join(actual))
 result=['darwin: process exit 127']
+if mode=='denied-menu': result.insert(0,'connected: denied direct ivar access')
 binding=mode in ('binding','binding-options')
 volume=mode in ('volume-popup','popup-delegate')
 tree=mode in ('tree-binding','outline-binding')
-if mode in ('connected','remapped','provider-links','nil-target','lock','disclosure','window-delegate','initial-first-responder','menu-text','popups','popup-binding','popup-outlet','progress','defaults','scroll','column') or binding or present or volume or tree:
+if mode in ('connected','direct-menu','remapped','provider-links','nil-target','lock','disclosure','window-delegate','initial-first-responder','menu-text','popups','popup-binding','popup-outlet','progress','defaults','scroll','column') or binding or present or volume or tree:
     result=['connected: init','connected: window setter']
+    if mode=='direct-menu': result+=['connected: awake verified direct NSMenu ivar and inherited access']
     if mode in ('scroll','column','outline-binding'): result+=['connected: awake verified scroll frames, five ordered children, outline and header links']
     if mode=='column': result+=['connected: awake verified column identity, lookup, title, widths and ascending name sort prototype']
     if mode in ('defaults','disclosure','popup-binding') or binding: result+=['connected: defaults setter']

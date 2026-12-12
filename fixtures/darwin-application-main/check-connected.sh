@@ -8,10 +8,14 @@ python3 "$here/connected-nib.py" "$nib" header > "$out/expected.h"
 clang-19 -std=c11 -Os -Wall -Wextra -Werror -DSPACE_NIB_STARTUP_PLAN -I"$root/services" \
     -fPIC -shared "$root/services/darwin-nib-reader.c" -o "$out/reader.so"
 python3 "$here/../darwin-nib-plan/check-reader.py" "$out/reader.so" "$nib" "$out"
-for client in capture stock lock-client disclosure-client window-client responder-client bad-search-client nil-target-client menu-text-client popup-client volume-client popup-delegate-client popup-binding-client outlet-client progress-client defaults-client binding-client scroll-client column-client tree-client bound-tree-client bad-tree-client; do
+for client in capture stock direct-menu-client denied-menu-client wrong-menu-client \
+              lock-client disclosure-client window-client responder-client bad-search-client nil-target-client menu-text-client popup-client volume-client popup-delegate-client popup-binding-client outlet-client progress-client defaults-client binding-client scroll-client column-client tree-client bound-tree-client bad-tree-client; do
     flags=(); frameworks=()
     case $client in
         stock) flags=(-DPROVIDER_LINKS);;
+        direct-menu-client) flags=(-DDIRECT_MENU);;
+        denied-menu-client) flags=(-DDIRECT_MENU -DDENY_DIRECT_MENU);;
+        wrong-menu-client) flags=(-DDIRECT_MENU -DWRONG_MENU_TYPE);;
         lock-client) flags=(-DLOCK_IMAGE);;
         window-client) flags=(-DWINDOW_DELEGATE);;
         responder-client) flags=(-DINITIAL_FIRST_RESPONDER);;
@@ -41,7 +45,9 @@ for client in capture stock lock-client disclosure-client window-client responde
 done
 if grep -aEq 'submenuAction:|orderFrontStandardAboutPanel:' "$out/stock"; then echo 'stock client references provider selector' >&2; exit 1; fi
 if grep -aq 'setMenu:' "$out/outlet-client"; then echo 'outlet client references menu setter' >&2; exit 1; fi
+if grep -aq 'setStatusItemMenu:' "$out"/{direct,denied,wrong}-menu-client; then echo 'direct ivar client references status menu setter' >&2; exit 1; fi
 for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
+            direct-menu denied-menu wrong-menu \
             initial-first-responder wrong-initial-first-responder cell-initial-first-responder duplicate-initial-first-responder \
             wrong-search-delegate duplicate-search-delegate bad-abi-search-delegate \
             wrong-search-menu-template submenu-search-menu-template duplicate-search-menu-template \
@@ -58,6 +64,7 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
     run="$out/$mode"; app="$run/LaunchProbe.app/Contents"; mkdir -p "$app/MacOS" "$app/Resources"
     startup="$app/Resources/Startup.nib"
     case $mode in
+        direct-menu|denied-menu|wrong-menu) client="$mode-client"; cp "$nib" "$startup";;
         popups) client=popup-client; python3 "$here/connected-nib.py" "$nib" "$mode" "$out/StandardPopups.nib" > "$startup";;
         *popup-binding*) client=popup-binding-client; python3 "$here/connected-nib.py" "$nib" "$mode" "$out/StandardPopups.nib" > "$startup";;
         popup-outlet) client=outlet-client; cp "$out/PopupOutlet.nib" "$startup";;

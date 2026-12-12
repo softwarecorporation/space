@@ -244,12 +244,18 @@ rendered rows. A single archived `NSTableColumn` supplies the title,
 identifier, width limits and ascending sort prototype. The outline owns
 the column array and clears the column's table reference on release.
 
+AppKit checks both setter spellings before considering a guest ivar without
+a property. A temporary spelling can probe method metadata but cannot be
+sent as a selector. The first matching ivar must declare a compatible object
+type. AppKit queries `+accessInstanceVariablesDirectly` outside the archive
+mapping before initialization and again before connecting objects. The SDK
+guest reads its `NSMenu` back in `awakeFromNib`; a policy veto or an
+`NSWindow` declaration stops startup before delegate initialization.
+
 In QEMU the unmodified Sloth executable passes the class checks for all
-199 objects. Outlet preflight stops at connector 528, `accessModeSubmenu`
-from controller 288 to menu 442. Sloth uses a direct `NSMenu *` ivar here.
-The startup binder requires a verified setter and refuses this connection
-before initialization. The runtime's `object_setIvar` ownership checks alone
-do not establish the declared outlet type or the class's direct-access policy.
+199 objects and the direct `accessModeSubmenu` type check at connector 528.
+Preflight stops at connector 614, the `menu` outlet from table header 189
+to menu 392. No Sloth initializer or outlet write has run at this point.
 
 Sloth's 15 menu control connectors without `NSDestination` request responder
 dispatch. The reader preserves a nil target for these menu actions. Explicit

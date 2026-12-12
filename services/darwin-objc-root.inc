@@ -8,7 +8,7 @@ section .text
 root_signature:
     push rbx
     mov rsi,rdx
-    call method_types
+    call selector_types
     test rax,rax
     jz .done
     mov rbx,rax
@@ -23,11 +23,23 @@ root_signature:
     pop rbx
     ret
 
-section .provider
-; Guest C ABI: const char *method_types(Class first, SEL selector). Borrow the
-; winning method's validated type string without sending any messages.
+; Private C reflection may compare a temporary stack spelling. It never
+; publishes the pointer as a SEL or sends a message with it.
 method_types:
+    test rdi,rdi
+    jz nil_result
+    mov rax,rsi
+    call stack_span
+    jz selector_types
+    call bounded_name_length
+    call measured_method
+    jmp selector_types.result
+
+section .provider
+; SEL-based reflection still requires an image name.
+selector_types:
     call instance_method
+.result:
     test rax,rax
     jz .done
     mov rax,[rax+8]              ; type string of the winning method_t
@@ -50,14 +62,15 @@ instance_method:
     jz nil_result
     test rsi,rsi
     jz nil_result
+    mov rax,rsi
+    call name_length
+measured_method:
     push rbx
     push r12
     push r13
     push r14
     push r15
     mov r12,rdi                  ; search the class's instance methods, not its isa
-    mov rax,rsi
-    call name_length
     mov ebx,r10d
     call lookup_method
     xor eax,eax
@@ -77,7 +90,7 @@ root_instances_sel: db 'instancesRespondToSelector:',0
 root_instances_type: db 'c24@0:8:16',0  ; Darwin x86_64 BOOL is signed char
 align 8, db 0
 root_class_methods:
-    dd 24, 7
+    dd 24, 8
     dq root_alloc_name, root_method_type, root_alloc
     dq root_new_name, root_method_type, root_new
     dq root_class_sel, root_class_type, root_init  ; +class returns self
@@ -86,6 +99,12 @@ root_class_methods:
     ; Static class objects live for the activation. Instances do not inherit these.
     dq class_retain_sel, root_method_type, root_init
     dq class_release_sel, class_release_type, root_init
+    dq .access, .bool_type, .allow_direct
+.access: db 'accessInstanceVariablesDirectly',0
+.bool_type: db 'c16@0:8',0
+.allow_direct:
+    mov eax,1
+    ret
 
 section .provider
 times (DARWIN_ROOT_CLASS-0x50003000)-($-$$) db 0

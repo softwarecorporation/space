@@ -15,6 +15,7 @@ static void *nib_objc(const char *symbol,size_t n)
 #define objc_lookUpClass(...) OBJC_FN(objc_lookUpClass,Class,const char *)(__VA_ARGS__)
 #define objc_getProtocol(...) OBJC_FN(objc_getProtocol,Protocol *,const char *)(__VA_ARGS__)
 #define class_getProperty(...) OBJC_FN(class_getProperty,objc_property_t,Class,const char *)(__VA_ARGS__)
+#define class_getInstanceVariable(...) OBJC_FN(class_getInstanceVariable,Ivar,Class,const char *)(__VA_ARGS__)
 #define property_getAttributes(...) OBJC_FN(property_getAttributes,const char *,objc_property_t)(__VA_ARGS__)
 #define class_getSuperclass(...) OBJC_FN(class_getSuperclass,Class,Class)(__VA_ARGS__)
 #define class_conformsToProtocol(...) OBJC_FN(class_conformsToProtocol,signed char,Class,Protocol *)(__VA_ARGS__)
@@ -56,6 +57,7 @@ struct main_nib {
     Class classes[nib_plan_objects];
     void *objects[nib_plan_objects];
     SEL selectors[nib_plan_links];
+    Ivar ivars[nib_plan_links];
     unsigned char awake[nib_plan_objects];
 };
 static unsigned nib_index(const struct main_nib *g,unsigned uid)
@@ -153,8 +155,11 @@ static void preflight_main(const unsigned char *bytes,unsigned size,struct main_
                 if (!content || !sort || !same_type(content,"@16@0:8") || !same_type(sort,"@16@0:8")) appkit_unsupported();
                 continue;
             }
-            struct nib_setter w;
-            if (!archive_name(bytes,size,l->label,key,max_key) || binding(l,src,dst,key,NULL,0,&w).status!=nib_bind_ok) appkit_unsupported();
+            struct nib_setter w={0};
+            if (!archive_name(bytes,size,l->label,key,max_key)) appkit_unsupported();
+            struct nib_bind_result result=binding(l,src,dst,key,NULL,0,&w);
+            if (result.status!=nib_bind_ok) appkit_unsupported();
+            g->ivars[i]=result.candidate;
             g->selectors[i]=w.selector;
         } else {
             if (src!=item_class && l->destination!=p->owner && l->destination!=p->delegate) appkit_unsupported();
@@ -162,6 +167,17 @@ static void preflight_main(const unsigned char *bytes,unsigned size,struct main_
             if (!sel || (dst && !launch_method(dst,sel,1))) appkit_unsupported();
             g->selectors[i]=sel;
         }
+    }
+}
+
+static void check_direct_access(const struct main_nib *g)
+{
+    for (unsigned i=0;i<g->plan.link_count;++i) {
+        const struct nib_plan_link *l=&g->plan.links[i];
+        if (l->kind!=nib_outlet) continue;
+        Class cls=g->classes[nib_index(g,l->source)];
+        if (cls!=tree_controller_class && g->ivars[i] &&
+            !(signed char)(uintptr_t)appkit_send(cls,"accessInstanceVariablesDirectly")) appkit_unsupported();
     }
 }
 
@@ -293,6 +309,11 @@ static __attribute__((noinline)) void stage_main(const void *app,struct main_nib
     struct darwin_nib_plan *p=&g->plan;
     if (!darwin_nib_main_plan(bytes,size,p)) appkit_unsupported();
     preflight_main(bytes,size,g);
+    launch_unmap(archive);
+    check_direct_access(g);
+    archive=map_main_archive();
+    if (!archive.p || archive.n!=size) appkit_unsupported();
+    bytes=archive.p;
     for (unsigned i=0;i<p->object_count;++i) {
         const struct nib_plan_object *o=&p->objects[i]; Class cls=g->classes[i];
         if (o->kind==nib_menu) {
@@ -390,6 +411,7 @@ static const void *connect_main_nib(const void *app)
         else g.objects[i]=appkit_send(appkit_send(cls,"alloc"),"init");
     }
     recheck_main(&g);
+    check_direct_access(&g);
     /* A custom initializer may substitute an instance. Nothing is connected
      * until all actual classes and identities agree with the preflight. */
     for (unsigned i=0;i<p->object_count;++i) if (g.classes[i]) {
@@ -431,6 +453,7 @@ static const void *connect_main_nib(const void *app)
                 view->tree=appkit_send(g.objects[src],"retain");
             }
         }
+        else if (g.ivars[i]) OBJC_FN(object_setIvar,void,void *,Ivar,void *)(g.objects[src],g.ivars[i],nib_instance(&g,l->destination));
         else appkit_send(g.objects[src],g.selectors[i],nib_instance(&g,l->destination));
     }
     for (unsigned i=0;i<p->object_count;++i) if (g.awake[i]) {
