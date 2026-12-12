@@ -170,7 +170,7 @@ def main():
             assert ext['_class_conformsToProtocol']==(612,(15,1,0,0x30e941c8)) and '_objc_getProtocol' not in ext
         if lib=='Foundation': assert ext['_NSProtocolFromString']==(5199,(15,1,8,0x308ba6ac))
         if lib=='UIKit':
-            for name in ('UIAnimation','UITransformAnimation','UIKeyboardImpl','UITextLoupe','UIScroller','UITextView'):
+            for name in ('UIAnimation','UITransformAnimation','UIKeyboardImpl','UIKeyboard','UITextLoupe','UIScroller','UITextView'):
                 assert ext['.objc_class_name_'+name][1]==(3,0,0,0)
             animation_layout(a.owner_directory/lib)
             text_view_layout(a.owner_directory/lib)
@@ -183,8 +183,19 @@ def main():
                                       ('clearPoints','v8@0:4',0x32496e10),
                                       ('drawRect:','v24@0:4{CGRect={CGPoint=ff}{CGSize=ff}}8',0x32496e5c)]:
                 assert sends['-'+key]==(signature,imp),key
+            parent,size,fields,sends=class_record(a.owner_directory/lib,'UIKeyboard')
+            assert (parent,size)==('UIView',36)
+            assert fields=={'m_snapshot':(28,'@"UIImage"'),'m_defaultTextTraits':(32,'@"UITextTraits"')}
+            assert sends['+activeKeyboard']==('@8@0:4',0x3249d330)
+            assert sends['-initWithFrame:']==('@24@0:4{CGRect={CGPoint=ff}{CGSize=ff}}8',0x3249d190)
+            assert sends['-setFrame:']==('v24@0:4{CGRect={CGPoint=ff}{CGSize=ff}}8',0x3249d5a0)
+            assert sends['-returnKeyEnabled']==('c8@0:4',0x3249db44)
+            assert sends['-setReturnKeyEnabled:']==('v12@0:4c8',0x3249db90)
             parent,size,fields,sends=class_record(a.owner_directory/lib,'UIKeyboardImpl')
             assert (parent,size)==('UIView',196)
+            assert fields['m_returnKeyEnabled']==(188,'c')
+            assert sends['-returnKeyEnabled']==('c8@0:4',0x3249b49c)
+            assert sends['-setReturnKeyEnabled:']==('v12@0:4c8',0x3249b4a4)
             assert sends['+sharedInstance'][0]=='@8@0:4' and sends['+releaseSharedInstance'][0]=='v8@0:4'
             for offset,sel in enumerate(('autoCapitalizationPreference','autoCorrectionPreference'),175):
                 assert fields['m_'+sel]==(offset,'c') and sends['-'+sel][0]=='c8@0:4'

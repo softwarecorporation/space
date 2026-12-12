@@ -24,9 +24,12 @@ struct keyboard {
     struct view view;
     unsigned char reserved[175-sizeof(struct view)];
     signed char caps, correction;
-    unsigned char tail[19];
+    unsigned char reserved2[11];
+    signed char return_enabled;
+    unsigned char tail[7];
 };
-_Static_assert(sizeof(struct keyboard)==196, "UIKeyboardImpl : UIView");
+_Static_assert(sizeof(struct keyboard)==196 && __builtin_offsetof(struct keyboard,return_enabled)==188,
+               "UIKeyboardImpl : UIView");
 struct keyboard_slot { struct keyboard object; unsigned refs; };
 enum { keyboard_capacity=2 };
 extern struct {
@@ -36,6 +39,7 @@ extern struct {
     int sheet_press;
     id shared_keyboard;
     struct keyboard_slot keyboards[keyboard_capacity];
+    id active_keyboard;
 } ui_state;
 _Static_assert(sizeof ui_state==arm_uikit_bytes,"ARM UIKit state");
 static void forget_sheet(void);

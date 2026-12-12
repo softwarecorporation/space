@@ -20,7 +20,7 @@
 #define ARM_FOUNDATION_RO    0x1aa000
 #define ARM_FOUNDATION_STATE 0x1c0000
 #define ARM_UIKIT_CODE       0x19f000
-#define ARM_UIKIT_RO         0x19b000
+#define ARM_UIKIT_RO         0x1b6000
 #define ARM_UIKIT_STATE      0x19d000
 #define ARM_CFSTRING_CODE    0x1a2000
 #define ARM_CFSTRING_RO      0x1a3000

@@ -249,7 +249,9 @@ _Static_assert(sizeof rune_locale==3156, "Libc-391.5.22 ARM32 _RuneLocale");
 _Static_assert(ARM_FOUNDATION_CODE+sizeof foundation_code<=ARM_FOUNDATION_RO &&
                ARM_FOUNDATION_RO+sizeof foundation_ro<=ARM_LAYER_CODE &&
                ARM_FOUNDATION_STATE+arm_foundation_bytes<=ARM_STACK_BASE, "ARM Foundation mapping bounds");
-_Static_assert(ARM_UIKIT_CODE+sizeof uikit_code<=ARM_CFSTRING_CODE && sizeof uikit_ro<=page, "ARM UIKit mapping bounds");
+_Static_assert(ARM_UIKIT_CODE+sizeof uikit_code<=ARM_CFSTRING_CODE &&
+               ARM_LOG_RO+sizeof log_ro<=ARM_UIKIT_RO && ARM_UIKIT_RO+sizeof uikit_ro<=ARM_FOUNDATION_STATE &&
+               sizeof uikit_ro<=2*page, "ARM UIKit mapping bounds");
 _Static_assert(sizeof layer_code<=page && sizeof layer_ro<=page,"ARM LayerKit mapping bounds");
 _Static_assert(sizeof cs_code<=page && sizeof cs_ro<=page,"ARM CoreSurface mapping bounds");
 _Static_assert(sizeof color_code<=page,"ARM CoreGraphics color mapping bounds");
@@ -264,7 +266,7 @@ static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_fo
                                    VA_fs_dict,VA_fs_mutable_dict,VA_fs_coder,VA_fs_archive,VA_fs_unarchive};
 static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view,VA_uikit_hardware,VA_uikit_window,
                                    VA_uikit_navbar,VA_uikit_alert,VA_uikit_animation,VA_uikit_transform,VA_uikit_keyboard_impl,
-                                   VA_uikit_loupe,VA_uikit_scroller,VA_uikit_text_view};
+                                   VA_uikit_loupe,VA_uikit_scroller,VA_uikit_text_view,VA_uikit_keyboard};
 static const struct arm_objc1_provider class_providers[]={
     {protocol_ro,ARM_PROTOCOL_RO,sizeof protocol_ro,protocol_vas,2,VA_objc_protocol_class},
     {foundation_ro,ARM_FOUNDATION_RO,sizeof foundation_ro,class_vas,sizeof class_vas/sizeof class_vas[0]},
@@ -358,6 +360,7 @@ static const struct arm_export exports[] = {
     CLASS_DEP(uikit,UIAnimation,uikit_animation), CLASS_DEP(uikit,UITransformAnimation,uikit_transform),
     CLASS_DEP(uikit,UIKeyboardImpl,uikit_keyboard_impl), CLASS_DEP(uikit,UITextLoupe,uikit_loupe),
     CLASS_DEP(uikit,UIScroller,uikit_scroller), CLASS_DEP(uikit,UITextView,uikit_text_view),
+    CLASS_DEP(uikit,UIKeyboard,uikit_keyboard),
     CLASS_DEP(libobjc,Protocol,objc_protocol_class), CLASS_DEP(foundation,NSNumber,foundation_number),
     CLASS_DEP(layerkit,LKLayer,lk_layer),
 #define GCC(name) {libgcc,"___" #name,VA_gcc_##name,rd|ex,0,NULL}

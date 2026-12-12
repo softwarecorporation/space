@@ -24,7 +24,11 @@ Unchanged Sudoku resolves **108 of 108 reference records**, including the 36 ext
 
 The [MobileTerminal v85 release](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) uses two non-lazy pointers to globals in its own `__common` section. The loader preserves them only when each address matches the defined symbol inside that section. They do not request library exports. The [Mach-O gate](../../scripts/check-arm1176-macho.py) checks the release executable's SHA-256 before packaging it.
 
-Space binds **69 of 73 external reference records**, then refuses entry at UIKit's `.objc_class_name_UIKeyboard` (`0x4040`). Each `_execlp`, `_stat`, `_sleep`, `_wait` and `_signal` stub counts separately from its lazy pointer. These are binding records, not unique functions or a percentage of the app that works.
+Space binds **70 of 73 external reference records**, then refuses entry at UIKit's `.objc_class_name_UIImageView` (`0x402c`). Each `_execlp`, `_stat`, `_sleep`, `_wait` and `_signal` stub counts separately from its lazy pointer. These are binding records, not unique functions or a percentage of the app that works.
+
+MobileTerminal allocates `ShellKeyboard : UIKeyboard` at `0x334c` and sends `initWithFrame:` at `0x3398` with `(0,240,320,480)`. The [SDK guest](keyboard-view-sdk.m) checks this frame on the detached layer, resizing, the first keyboard's non-owning `activeKeyboard` identity and its removal at deallocation (exit 145). The 36-byte `UIKeyboard : UIView` and the 196-byte `UIKeyboardImpl : UIView` are separate [1A543a classes](check-class-owners.py). Two views share the return-key setting through the current implementation's byte at +188. UIKit's activation-private state holds the active pointer; the expanded read-only class records map at `0x1b6000`, separate from the current graphics context at `0x19c000`.
+
+The subclass test relocates the release's `_kbOut` ivar record and executes its unchanged `kbOut` instructions (`0x2b00..0x2b27`) before and after the observer sets byte +36 (exit 146). It does not run the app's show/hide animations. The subsequent `setTapDelegate:` and `startHeartbeat:inRunLoopMode:` sends, attached keyboard activation, artwork and input remain unsupported.
 
 The [detached text view](../../services/darwin-armv6-textview.inc) follows [1A543a UIKit](check-class-owners.py): `UITextView` (404 bytes) inherits from `UIScroller` (328), then `UIView` (28). It updates layer geometry, edge rubber-band widths, editability and text size. It copies plain text and font names into bounded guest strings (255 UTF-8 bytes each). There is no WebKit document, selection, input loop or text rendering.
 
@@ -448,6 +452,6 @@ python3 scripts/pack-sci-image.py "$out/kernel.bin" "$out/sudoku.bin" \
 python3 fixtures/arm1176-runner/check-sudoku-window.py "$out/sudoku.bin" "$out/play" --solve
 ```
 
-To reproduce MobileTerminal's pre-entry refusal, add `--mobileterminal /path/to/Terminal.app` to the `check-arm1176-macho.py` command above. Pass the same option to `check-objc1.py` for the isolated loupe override, its trap control and the `ShellView` methods. Supply the extracted v85 bundle, not a rebuilt executable. The checks require no firmware or host shell access for the app.
+To reproduce MobileTerminal's pre-entry refusal, add `--mobileterminal /path/to/Terminal.app` to the `check-arm1176-macho.py` command above. Pass the same option to `check-objc1.py` for the isolated loupe override, its trap control and the `ShellView` and `ShellKeyboard` methods. Supply the extracted v85 bundle, not a rebuilt executable. The checks require no firmware or host shell access for the app.
 
 Pass `--iphone-sdk "$IPHONE_SDK"` to `check-arm1176-macho.py` to compile the termination clients against the SDK's `stdlib.h` and `unistd.h` (verified with iPhoneOS 9.3 headers and an ARMv6 iOS 2.0 target). Without that option the same functions use freestanding declarations. No Apple runtime is linked into the translator. Neither the original app nor a snapshot of its code or data is redistributed here.

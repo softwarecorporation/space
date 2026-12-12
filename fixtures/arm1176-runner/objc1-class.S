@@ -47,7 +47,7 @@ obsec __cls_refs,refs,refs_end,5
 obsec __message_refs,sels,sels_end,5
 obsec __class,cls,meta
 obsec __meta_class,meta,methods
-#if defined(UIKIT_CLIENT) || defined(SHELL_VIEW)
+#if defined(UIKIT_CLIENT) || defined(SHELL_SIZE)
 #ifdef SEAT_CLIENT
 .set local_methods,1
 obsec __inst_meth,methods,ivars
@@ -226,7 +226,7 @@ done:
 #ifdef LOUPE_OVERRIDE
 mode: .long 1
 draw: .incbin "loupe-draw.bin"
-#elif defined(SHELL_VIEW)
+#elif defined(SHELL_SIZE)
 mode: .long 1
 .org 0x1700
 .incbin "shell-leaves.bin"
@@ -281,6 +281,8 @@ drawtype: .asciz "v24@0:4{CGRect={CGPoint=ff}{CGSize=ff}}8"
 mutablename: .asciz "NSMutableArray"
 #elif defined(TEXT_VIEW)
 mutablename: .asciz "NSMutableString"
+#elif defined(KEYBOARD_VIEW)
+implname: .asciz "UIKeyboardImpl"
 #endif
 #endif
 poolname: .asciz "NSAutoreleasePool"
@@ -325,7 +327,7 @@ empty: .byte 0
 .org 0x4600
 .incbin "sdk-strings.bin"
 #endif
-#ifdef SHELL_VIEW
+#ifdef SHELL_SIZE
 .org 0x4a00
 .incbin "shell-strings.bin"
 #endif
@@ -353,6 +355,8 @@ str childname
 str depclass
 #if defined(ARRAY_SDK) || defined(TEXT_VIEW)
 str mutablename
+#elif defined(KEYBOARD_VIEW)
+str implname
 #endif
 #else
 str rootname
@@ -436,11 +440,11 @@ str voidtype
 .long 0x2400+save_probe-entry
 ivars: .incbin "app-ivars.bin"
 syms: .long 0,0,2,0x8000+child-refs,0x8000+probe-refs
-#elif defined(SHELL_VIEW)
+#elif defined(SHELL_SIZE)
 cls: child: .long 0x8000+meta-refs
 str depclass
 str childname
-.long 0,1,420,0x8000+ivars-refs,0x8000+methods-refs,0,0,0,0
+.long 0,1,SHELL_SIZE,0x8000+ivars-refs,0x8000+methods-refs,0,0,0,0
 meta: str rootname
 str depclass
 str childname

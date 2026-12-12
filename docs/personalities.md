@@ -1891,7 +1891,12 @@ Neither requires an Apple kernel. Their results differ because the apps need dif
 | Original release | What the app does on Space | Limit |
 | --- | --- | --- |
 | [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip) | Opens its board, reports “Not Solved” for an incomplete board and “Solved!” for a solution entered by tapping. Confirming **New Game** loads the second bundled puzzle. Cancelling keeps the edits. | The [gameplay check](../fixtures/arm1176-runner/check-sudoku-window.py) uses a focused foreground surface. It does not establish save and restore across launches. |
-| [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | Reaches the loader; 69 of 73 external references bind, including `forkpty`, `execlp`, `UIKeyboardImpl`, `UITextLoupe` and `UITextView`. | The first missing class is UIKit's `UIKeyboard`. No app code executes, window opens, or shell starts. |
+| [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | Reaches the loader; 70 of 73 external references bind, including `forkpty`, `execlp`, `UIKeyboardImpl`, `UITextLoupe`, `UITextView` and `UIKeyboard`. | The first missing class is UIKit's `UIImageView`. No app code executes, window opens, or shell starts. |
+
+The [keyboard view client](../fixtures/arm1176-runner/keyboard-view-sdk.m)
+checks frame changes, active keyboard lifetime and return-key state shared
+with `UIKeyboardImpl`. An isolated guest executes the original `ShellKeyboard`
+getter for `_kbOut`. This does not show a keyboard or deliver taps.
 
 The [text view client](../fixtures/arm1176-runner/textview-sdk.m) checks
 detached text storage, editing flags and scrolling geometry. An isolated guest
