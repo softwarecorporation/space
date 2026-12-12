@@ -24,7 +24,9 @@ Unchanged Sudoku resolves **108 of 108 reference records**, including the 36 ext
 
 The [MobileTerminal v85 release](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) uses two non-lazy pointers to globals in its own `__common` section. The loader preserves them only when each address matches the defined symbol inside that section. They do not request library exports. The [Mach-O gate](../../scripts/check-arm1176-macho.py) checks the release executable's SHA-256 before packaging it.
 
-Space binds **45 of 73 external reference records**, then refuses entry at libSystem `_execlp`. These are binding records, not unique functions or a percentage of the app that works.
+Space binds **49 of 73 external reference records**, then refuses entry at libSystem `_execlp`. These are binding records, not unique functions or a percentage of the app that works.
+
+The [ARM pipe client](pipe-client.c) uses `pipe`, `read`, `write` and `close` through Space's linked Darwin libSystem. The translator checks the ARM buffer before moving bytes. Descriptors 3 and 4 stay private to bundle streams. The client drains binary data after closing the writer, checks EOF and broken pipes, then leaves four pipes open. The next launch attempts a read into code and the third repeats the original transfer. All three use one boot to check cleanup on normal and denied exits. These unidirectional pipes do not create a child process or a pseudoterminal.
 
 The single guest thread's `__error()` returns the address of its existing writable `errno` cell. The [conversion client](atoi-client.S) compares the two addresses, writes through the accessor and reads the direct import after valid, invalid and overflowing conversions.
 

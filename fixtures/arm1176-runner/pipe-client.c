@@ -1,0 +1,46 @@
+/* SDK-compiled ordinary ARM caller. Slots come from pipe-client.S. */
+#include <unistd.h>
+#include <errno.h>
+
+struct imports {
+    __typeof__(&_exit) exit;
+    __typeof__(&pipe) pipe;
+    __typeof__(&read) read;
+    __typeof__(&write) write;
+    __typeof__(&close) close;
+    int *err;
+};
+static const struct imports *const api=(void *)0x2000;
+
+int check(int argc,char **argv,void *code) {
+    int fd[2];
+    unsigned char data[]={42,0,254}, buf[4];
+    if (api->close(3)!=-1 || *api->err!=EBADF) return 117;
+    if (api->read(4,buf,1)!=-1 || *api->err!=EBADF) return 118;
+    if (api->pipe(fd)) return 101;
+    if (api->read(fd[0],buf,1)!=-1 || *api->err!=EAGAIN) return 102;
+    if (api->write(fd[0],data,1)!=-1 || *api->err!=EBADF) return 103;
+    *api->err=0;
+    if (api->read(fd[1],buf,1)!=-1 || *api->err!=EBADF) return 104;
+    if (api->write(fd[1],data,sizeof data)!=sizeof data) return 105;
+    if (argc>1 && argv[1][0]=='R') {
+        api->read(fd[0],code,1); /* Must stop at the read-only entry point. */
+        return 106;
+    }
+    if (api->read(fd[0],buf,1)!=1 || buf[0]!=42) return 107;
+    if (api->close(fd[1])) return 108;
+    if (api->read(fd[0],buf,sizeof buf)!=2 || buf[0]!=0 || buf[1]!=254) return 109;
+    if (api->read(fd[0],buf,1)!=0 || api->close(fd[0])) return 110;
+    *api->err=0;
+    if (api->close(fd[0])!=-1 || *api->err!=EBADF) return 111;
+
+    if (api->pipe(fd) || api->close(fd[0])) return 112;
+    if (api->write(fd[1],data,1)!=-1 || *api->err!=EPIPE) return 113;
+    if (api->close(fd[1])) return 114;
+
+    /* Leave all eight endpoints live for process teardown. */
+    for (int i=0;i<4;++i)
+        if (api->pipe(fd)) return 115;
+    if (api->pipe(fd)!=-1 || *api->err!=EMFILE) return 116;
+    return 0;
+}

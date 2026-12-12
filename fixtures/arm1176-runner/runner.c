@@ -104,7 +104,6 @@ static void write##bits(void *ctx, uint32_t a, uint##bits##_t v) { \
 BUS(8)
 BUS(16)
 BUS(32)
-#include "resource-stream.h"
 
 /* libc scans a NUL-terminated native string. Snapshot the checked guest
  * span first: a shared surface is not a stable native C string. */
@@ -258,10 +257,12 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 #define LIVE(name,fn) {libsystem, name, VA_live_##fn, rd|ex, 0, NULL}
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
-       stdio_open, stdio_read, stdio_close, malloc_fn, free_fn, perror_fn, printf_fn, default_locale, cthread_hook,
+       stdio_open, stdio_read, stdio_close, fd_pipe, fd_read, fd_write, fd_close,
+       malloc_fn, free_fn, perror_fn, printf_fn, default_locale, cthread_hook,
        pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn,
        mach_start_fn, mach_start_hook, literal_class, log_fn, error_fn };
 enum { stdio_base=0x18a000, malloc_va=ARM_MALLOC, free_va=ARM_FREE };
+#include "resource-stream.h"
 enum { perror_va=0x18c000 };
 enum { dispatch_base = ARM_DISPATCH_CODE, output_base = ARM_PUTCHAR };
 enum { current_context=0x19c000 };
@@ -295,6 +296,10 @@ static const struct arm_export exports[] = {
     [stdio_open] = {libsystem,"_fopen",stdio_base,rd|ex,sizeof syscall_stub,syscall_stub},
     [stdio_read] = {libsystem,"_fread",stdio_base+8,rd|ex,sizeof syscall_stub,syscall_stub},
     [stdio_close] = {libsystem,"_fclose",stdio_base+16,rd|ex,sizeof syscall_stub,syscall_stub},
+    [fd_pipe] = {libsystem,"_pipe",stdio_base+24,rd|ex,sizeof syscall_stub,syscall_stub},
+    [fd_read] = {libsystem,"_read",stdio_base+32,rd|ex,sizeof syscall_stub,syscall_stub},
+    [fd_write] = {libsystem,"_write",stdio_base+40,rd|ex,sizeof syscall_stub,syscall_stub},
+    [fd_close] = {libsystem,"_close",stdio_base+48,rd|ex,sizeof syscall_stub,syscall_stub},
     [malloc_fn] = {libsystem,"_malloc",malloc_va,rd|ex,sizeof syscall_stub,syscall_stub},
     [free_fn] = {libsystem,"_free",free_va,rd|ex,sizeof syscall_stub,syscall_stub},
     [perror_fn] = {libsystem,"_perror",perror_va,rd|ex,sizeof perror_code,perror_code},
@@ -679,8 +684,8 @@ static int linked_svc(uint32_t pc) {
         cpu.r[0]=result;
     } else if (uikit_mapped && pc==VA_uikit_end_event) {
         borrowed.value=0;
-    } else if (contains(pc,4,stdio_base,3*sizeof syscall_stub) && (pc-stdio_base)%8==0) {
-        cpu.r[0]=stream_call((pc-stdio_base)/8,cpu.r);
+    } else if (contains(pc,4,stdio_base,(fd_close-stdio_open+1)*sizeof syscall_stub) && (pc-stdio_base)%8==0) {
+        cpu.r[0]=stream_call(stdio_open+(pc-stdio_base)/8,cpu.r);
     } else if (pc==malloc_va) {
         cpu.r[0]=heap_alloc(cpu.r[0]);
         if (!cpu.r[0]) write32(NULL,ARM_ERRNO,ENOMEM);
@@ -897,6 +902,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     needed[output_char] |= needed[printf_fn];
     needed[error_cell] |= needed[output_char] || needed[malloc_fn] || needed[perror_fn];
     unsigned libc_slots=needed[error_fn]+needed[decimal]+needed[stdio_open]+needed[stdio_read]+needed[stdio_close];
+    libc_slots+=needed[fd_pipe]+needed[fd_read]+needed[fd_write]+needed[fd_close];
     if (libc_slots) {
         region_limit+=libc_slots+!needed[error_cell]; /* Imported code plus one shared errno cell. */
         needed[error_cell]=1;

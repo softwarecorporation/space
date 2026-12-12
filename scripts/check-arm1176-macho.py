@@ -96,6 +96,11 @@ def ordinary_launches(root, out, args, cases, common, boot):
     check('ordinary-color',client,[('darwinrun color'+arg,header+f'ARM interpreted _exit\ndarwin: process exit {status}')
                                   for arg,status in [('',91),(' A B',93)]])
     if args.iphone_sdk:
+        client = out/'pipe.macho'
+        entry = 0x1000+28+struct.unpack_from('<I',client.read_bytes(),20)[0]
+        header = f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 6 indirect 6 relocations 0\n'
+        complete = ('darwinrun pipe',header+'ARM interpreted _exit\ndarwin: process exit 0')
+        check('ordinary-pipe',client,[complete,('darwinrun pipe R',header+'ARM memory denied\ndarwin: process exit 1'),complete])
         client = out/'rune.macho'
         rune = client.read_bytes()
         entry = 0x1000+28+struct.unpack_from('<I',rune,20)[0]
@@ -165,7 +170,7 @@ def ordinary_launches(root, out, args, cases, common, boot):
         assert hashlib.sha256((args.mobileterminal/'Terminal').read_bytes()).hexdigest() == '34e91d5e4412cb96cd6bf5eafd149315ffeb8ed8f31808a3a73dd46ca8cb14ba'
         check('ordinary-mobileterminal',args.mobileterminal,[('darwinrun Terminal',
               'ARMv6 entry 1b70 segments 6 dylibs 9 imports 43 indirect 51 relocations 24\n'
-              'ARM resolved 45/73 references; first unsupported 3f48 _execlp from /usr/lib/libSystem.B.dylib\n'
+              'ARM resolved 49/73 references; first unsupported 3f48 _execlp from /usr/lib/libSystem.B.dylib\n'
               'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
 
 
@@ -206,13 +211,13 @@ def main():
                                *crt_clients,
                                ('point-client','point',[]),
                                ('color-client','color',[]),
-                               *([('rune-client','rune',[])] if args.iphone_sdk else []),
+                               *([('rune-client','rune',[]),('pipe-client','pipe',[])] if args.iphone_sdk else []),
                                ('mach-page-client','mach-page',[]), ('mach-page-client','mach-hook',['-DREQUIRE_MACH_INIT']),
                                ('termination-client','termination',[]),
                                ('termination-client','termination-thumb',['-DTHUMB_CLIENT']),
                                ('live-client','live-frame',['-DEH_FRAME']), ('live-client','live-bare',[]),
                                ('live-client','live-remove',['-DREMOVE_HOOK'])]:
-        sdk = ['-DIPHONE_SDK','-isysroot',args.iphone_sdk.resolve()] if args.iphone_sdk and client in ('termination-client','mach-page-client','point-client','color-client','rune-client') else []
+        sdk = ['-DIPHONE_SDK','-isysroot',args.iphone_sdk.resolve()] if args.iphone_sdk and client in ('termination-client','mach-page-client','point-client','color-client','rune-client','pipe-client') else []
         mode = '-mthumb' if '-DTHUMB_CLIENT' in flags else '-marm'
         obj = out/(exe+'.client.o')
         run('clang-19', '-target', 'armv6-apple-ios2.0', mode, '-O1', '-ffreestanding',
@@ -221,15 +226,13 @@ def main():
         wrapper = 'live-client.S' if client == 'live-client' else 'dynamic-exit.S'
         if client == 'crt-common': wrapper = 'crt-common.S'
         if client == 'mach-page-client': wrapper = 'mach-page-client.S'
-        if client == 'point-client': wrapper = 'point-client.S'
-        if client == 'color-client': wrapper = 'color-client.S'
-        if client == 'rune-client': wrapper = 'rune-client.S'
+        if client in ('point-client','color-client','rune-client','pipe-client'): wrapper = client+'.S'
         if client == 'termination-client':
             wrapper = 'termination-client.S'
             symbols = subprocess.check_output(['llvm-nm-19','--defined-only',obj], text=True)
             offsets = re.findall(r'^([0-9a-f]+) T _(\w+)$', symbols, re.M)
             (out/'termination-offsets.inc').write_text(''.join(f'.set off_{name},0x{addr}\n' for addr,name in offsets))
-        if client in ('termination-client','rune-client','color-client'):
+        if client in ('termination-client','rune-client','color-client','pipe-client'):
             # No unlinked imports or fixups may be lost when copying Clang's text.
             listing = subprocess.check_output(['llvm-objdump-19','--macho','--reloc',obj], text=True)
             assert 'Relocation information' not in listing, listing

@@ -30,12 +30,33 @@ static uint32_t stream_open(uint32_t path_va,uint32_t mode_va) {
 }
 
 static uint32_t stream_call(unsigned op,const uint32_t r[4]) {
-    if (op==0) return stream_open(r[0],r[1]);
-    uint32_t ref=op==1 ? r[3] : r[0];
+    if (op==stdio_open) return stream_open(r[0],r[1]);
+    if (op==fd_pipe) {
+        int pair[2];
+        void *out=span(r[0],sizeof pair,wr);
+        if (pipe(pair)<0) return stream_failure(errno,UINT32_MAX);
+        memcpy(out,pair,sizeof pair);
+        return 0;
+    }
+    if (op>=fd_read) {
+        int fd=(int)r[0];
+        /* Slots 3 and 4 belong to the translator's private bundle streams. */
+        if (fd<5 && !(op==fd_write && (fd==1 || fd==2)) && !(op==fd_read && fd==0))
+            return stream_failure(EBADF,UINT32_MAX);
+        ssize_t rc;
+        if (op==fd_close) rc=close(fd);
+        else {
+            if (r[2]>65536) return stream_failure(EINVAL,UINT32_MAX);
+            void *buf=r[2] ? span(r[1],r[2],op==fd_read ? wr : rd) : NULL;
+            rc=op==fd_read ? read(fd,buf,r[2]) : write(fd,buf,r[2]);
+        }
+        return rc<0 ? stream_failure(errno,UINT32_MAX) : (uint32_t)rc;
+    }
+    uint32_t ref=op==stdio_read ? r[3] : r[0];
     struct stream_view *s=NULL;
     for (unsigned i=0;ref && i<2;++i) if (streams[i].ref==ref) s=&streams[i];
-    if (!s) return stream_failure(EBADF,op==1 ? 0 : UINT32_MAX);
-    if (op==2) {
+    if (!s) return stream_failure(EBADF,op==stdio_read ? 0 : UINT32_MAX);
+    if (op==stdio_close) {
         int rc=fclose(s->file);
         s->ref=0; s->file=NULL;
         return rc ? stream_failure(errno,UINT32_MAX) : 0;
