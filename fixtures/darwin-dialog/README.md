@@ -108,7 +108,7 @@ event loop, editable text, nested windows or configurable image-cell scaling.
 
 ## Testing the signed release
 
-Run the same scanout and pointer test on the original app using `release`:
+Run the scanout, pointer and keyboard checks on the original app using `release`:
 
 ```sh
 python3 fixtures/darwin-dialog/check-modal.py "$SIGNED_KERNEL_IMAGE" "$out/release" release \
@@ -140,6 +140,14 @@ files outside the repository.
 The test pins the executable, nested Sparkle binary and catalog to build 672
 and requires the packager's verified-framework flag. It launches `darwinrun
 --modal Spectacle`; the probe cannot stand in for the executable. Passing
-requires both archived labels and the catalog image on screen, followed by a
-pointer click on Quit that exits the process and clears its surface. An early
-exit fails even when a fixture using the identical nib passes.
+requires both archived labels, both button titles and the catalog image on
+screen. Dragging off Quit and releasing must leave the dialog open. Clicking
+Quit must exit the process and clear its surface.
+
+The check then relaunches Spectacle twice in the same VM without moving the
+pointer. Each dialog must start with neither button focused. Two Tab presses
+move focus first to Open System Preferences and then to Quit Spectacle. The
+check compares both borders after each press, then confirms Quit with Space
+on one launch and Return on the other. Each launch must exit with status 0,
+return to the shell and clear the surface. This does not open System
+Preferences or grant accessibility access.

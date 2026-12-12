@@ -146,6 +146,22 @@ def run(image, out, mode, car=None, scale=1):
                 assert b'darwin: process exit' not in logfile.read_bytes()[mark:]
                 move(0,-36); hmp('mouse_button 1'); time.sleep(.1); hmp('mouse_button 0'); status(0)
             assert pixel(shot('closed'),0,0)==bytes.fromhex('0b0909')
+            if release:
+                edge,focus=bytes.fromhex('858d94'),bytes.fromhex('2466a1')
+                def borders(frame):
+                    return pixel(frame,213,77),pixel(frame,425,77)
+                # A fresh loan must not inherit Quit focus from the pointer or keyboard.
+                for key in ('spc','ret'):
+                    cmd('darwinrun --modal '+arg)
+                    frame=wait(lambda: opened(key+'-relaunch'),'signed relaunch')
+                    assert borders(frame)==(edge,edge),'stale focus on relaunch'
+                    for name,expected in (('prefs',(focus,edge)),('quit',(edge,focus))):
+                        hmp('sendkey tab')
+                        wait(lambda: borders(shot(key+'-'+name))==expected,name+' focus')
+                    assert b'darwin: process exit' not in logfile.read_bytes()[mark:]
+                    hmp('sendkey '+key); status(0)
+                    assert pixel(shot(key+'-closed'),0,0)==bytes.fromhex('0b0909')
+                print('release: signed relaunch, focus reset and keyboard Quit via Space and Return passed.')
             if mode=='catalog':
                 # Same archive, fresh loan. A real confirmation on the unbound
                 # Preferences target must not fall through to the app or Quit.
