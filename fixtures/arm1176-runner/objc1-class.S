@@ -283,6 +283,8 @@ mutablename: .asciz "NSMutableArray"
 mutablename: .asciz "NSMutableString"
 #elif defined(KEYBOARD_VIEW)
 implname: .asciz "UIKeyboardImpl"
+#elif defined(ANIMATOR)
+animatorname: .asciz "UIAnimator"
 #elif defined(FILE_IMAGE)
 bundlename: .asciz "NSBundle"
 stringname: .asciz "NSString"
@@ -365,6 +367,8 @@ str depclass
 str mutablename
 #elif defined(KEYBOARD_VIEW)
 str implname
+#elif defined(ANIMATOR)
+str animatorname
 #elif defined(FILE_IMAGE)
 str bundlename
 str stringname

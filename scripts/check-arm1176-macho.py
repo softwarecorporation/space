@@ -193,6 +193,12 @@ def ordinary_launches(root, out, args, cases, common, boot):
         assert hashlib.sha256(terminal).hexdigest() == '34e91d5e4412cb96cd6bf5eafd149315ffeb8ed8f31808a3a73dd46ca8cb14ba'
         # v85 __OBJC file offsets are VA-0x2000; __TEXT strings are VA-0x1000.
         def literal(va): return terminal[va-0x1000:].split(b'\0',1)[0]
+        # Both keyboard paths use a fresh animator, not +sharedAnimator.
+        for pool in (0x1694,0x1a54):
+            cells=struct.unpack_from('<8I',terminal,pool)
+            assert [literal(struct.unpack_from('<I',terminal,cell-0x2000)[0]) for cell in cells]==[
+                b'UITransformAnimation',b'alloc',b'initWithTarget:',b'setStartTransform:',b'setEndTransform:',
+                b'UIAnimator',b'init',b'addAnimation:withDuration:start:']
         # Two file-backed images, two views (init and initWithFrame:), then
         # the setImage: sends at 0x3064 and 0x3078 share one selector cell.
         cells=struct.unpack_from('<6I',terminal,0x2570)
@@ -226,8 +232,8 @@ def ordinary_launches(root, out, args, cases, common, boot):
             assert (literal(sel),literal(encoding),imp)==(name,b'c8@0:4',entry)
         check('ordinary-mobileterminal',args.mobileterminal,[('darwinrun Terminal',
               'ARMv6 entry 1b70 segments 6 dylibs 9 imports 43 indirect 51 relocations 24\n'
-              'ARM resolved 72/73 references; first unsupported 4014 .objc_class_name_UIAnimator from /System/Library/Frameworks/UIKit.framework/UIKit\n'
-              'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')],resources=('Default.png','vanish.png'))
+              'ARM resolved 73/73 references; required library unavailable: libarmfp.dylib; no entry\n'
+              'darwin: process exit 2')],resources=('Default.png','vanish.png'))
 
 
 def main():

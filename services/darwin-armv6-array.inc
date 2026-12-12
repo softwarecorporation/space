@@ -34,6 +34,15 @@ static id array_at(id self,const char *cmd,unsigned index) {
     if (!a || index>=a->count) __builtin_trap();
     return a->item[index];
 }
+static void array_remove(id self,const char *cmd,unsigned index) {
+    struct array_store *a=array_storage(self,0);
+    if (!a || index>=a->count) __builtin_trap();
+    id old=a->item[index];
+    --a->count;
+    for (unsigned i=index;i<a->count;++i) a->item[i]=a->item[i+1];
+    a->item[a->count]=0;
+    objc_msgSend(old,"release");
+}
 static id array_dealloc(id self,const char *cmd) {
     struct array_store *a=array_storage(self,0);
     if (a) {
@@ -69,7 +78,8 @@ static id array_copy_init(id self,const char *cmd,id other) {
 LIST(array_class_methods,1,{"arrayWithObjects:","@12@0:4@8",(imp)array_objects});
 LIST(array_methods,4,METHOD("count","I",array_count),{"objectAtIndex:","@12@0:4I8",(imp)array_at},
      METHOD("dealloc","v",array_dealloc),{"initWithArray:","@12@0:4@8",(imp)array_copy_init});
-LIST(mutable_methods,1,{"addObject:","v12@0:4@8",(imp)array_append});
+LIST(mutable_methods,2,{"addObject:","v12@0:4@8",(imp)array_append},
+     {"removeObjectAtIndex:","v12@0:4I8",(imp)array_remove});
 static const struct cls array_meta={&foundation_meta,&foundation_meta,"NSArray",0,0x4002,48,0,&array_class_methods};
 const struct cls foundation_array={&array_meta,&foundation_object,"NSArray",0,0x4001,sizeof(id),0,&array_methods};
 static const struct cls mutable_meta={&foundation_meta,&array_meta,"NSMutableArray",0,0x4002,48};

@@ -31,7 +31,8 @@ def tables(path, digest, filetype):
     ext={}
     for i in range(first,first+number):
         name,entry=nlist(i)
-        if name.startswith('.objc_class_name_') or name in ('_NSProtocolFromString','_class_conformsToProtocol','_objc_getProtocol'):
+        if name.startswith('.objc_class_name_') or name in ('_NSProtocolFromString','_class_conformsToProtocol','_objc_getProtocol',
+                                                            '___udivsi3','___divsi3','___umodsi3','___modsi3'):
             assert name not in ext
             ext[name]=(i,entry)
     refs=[]
@@ -77,7 +78,15 @@ def class_record(path, target):
 
 
 def animation_layout(path):
+    parent,size,fields,sends=class_record(path,'UIAnimator')
+    assert (parent,size)==('NSObject',32)
+    assert [fields[k][0] for k in ('_animations','_lastUpdateTime','_lcdHeartbeat','_tvHeartbeat','_lcdCount','_tvCount')]==[4,8,16,20,24,28]
+    assert sends['-addAnimation:withDuration:start:']==('v24@0:4@8d12c20',0x323fbd08)
+    assert sends['-startAnimation:']==('v12@0:4@8',0x323fc008)
+    assert sends['-stopAnimation:']==('v12@0:4@8',0x323fc04c)
+    assert sends['-fractionForAnimation:']==('f12@0:4@8',0x323fc270)
     parent,size,fields,sends=class_record(path,'UIAnimation')
+    assert [fields[k][0] for k in ('_startTime','_duration','_state')]==[20,28,36]
     assert (parent,size,fields['_target'])==('NSObject',40,(4,'@'))
     assert sends['-initWithTarget:'][0]=='@12@0:4@8' and sends['-target'][0]=='@8@0:4'
     parent,size,fields,sends=class_record(path,'UITransformAnimation')
@@ -170,7 +179,7 @@ def main():
             assert ext['_class_conformsToProtocol']==(612,(15,1,0,0x30e941c8)) and '_objc_getProtocol' not in ext
         if lib=='Foundation': assert ext['_NSProtocolFromString']==(5199,(15,1,8,0x308ba6ac))
         if lib=='UIKit':
-            for name in ('UIAnimation','UITransformAnimation','UIKeyboardImpl','UIKeyboard','UITextLoupe','UIScroller','UITextView',
+            for name in ('UIAnimator','UIAnimation','UITransformAnimation','UIKeyboardImpl','UIKeyboard','UITextLoupe','UIScroller','UITextView',
                          'UIControl','UIImageView','UIImage'):
                 assert ext['.objc_class_name_'+name][1]==(3,0,0,0)
             parent,size,fields,sends=class_record(a.owner_directory/lib,'UIControl')

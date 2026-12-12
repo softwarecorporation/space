@@ -166,6 +166,9 @@ static enum provider provider(const struct arm_image *plan,unsigned i) {
     const char *name=plan->library[i]; uint32_t compatibility=plan->compatibility[i];
     if (compatibility==0x10000 && plan->current[i]>=compatibility &&
         !strcmp(name,"/usr/local/arm-apple-darwin/lib/libgcc_s.1.dylib")) return libgcc;
+    /* 1A543a external definitions 126..129 have the same word ABI. */
+    if (compatibility==0x10000 && plan->current[i]==compatibility && plan->timestamp[i]==1180212261 &&
+        !strcmp(name,"/usr/lib/libgcc_s_v6.1.dylib")) return libgcc;
     if (compatibility==0x10000 && plan->current[i]==0x10000 && plan->timestamp[i]==1180212669 &&
         !strcmp(name,"/System/Library/Frameworks/CoreSurface.framework/CoreSurface")) return coresurface;
     if (compatibility==0x100 && !strcmp(name,"/System/Library/Frameworks/LayerKit.framework/LayerKit")) return layerkit;
@@ -271,7 +274,7 @@ static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_fo
 static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view,VA_uikit_hardware,VA_uikit_window,
                                    VA_uikit_navbar,VA_uikit_alert,VA_uikit_animation,VA_uikit_transform,VA_uikit_keyboard_impl,
                                    VA_uikit_loupe,VA_uikit_scroller,VA_uikit_text_view,VA_uikit_keyboard,
-                                   VA_uikit_control,VA_uikit_image_view,VA_uikit_image};
+                                   VA_uikit_control,VA_uikit_image_view,VA_uikit_image,VA_uikit_animator};
 static const struct arm_objc1_provider class_providers[]={
     {protocol_ro,ARM_PROTOCOL_RO,sizeof protocol_ro,protocol_vas,2,VA_objc_protocol_class},
     {foundation_ro,ARM_FOUNDATION_RO,sizeof foundation_ro,class_vas,sizeof class_vas/sizeof class_vas[0]},
@@ -363,6 +366,7 @@ static const struct arm_export exports[] = {
     CLASS_DEP(uikit,UINavigationBar,uikit_navbar), CLASS_DEP(uikit,UIHardware,uikit_hardware),
     CLASS_DEP(uikit,UIAlertSheet,uikit_alert),
     CLASS_DEP(uikit,UIAnimation,uikit_animation), CLASS_DEP(uikit,UITransformAnimation,uikit_transform),
+    CLASS_DEP(uikit,UIAnimator,uikit_animator),
     CLASS_DEP(uikit,UIKeyboardImpl,uikit_keyboard_impl), CLASS_DEP(uikit,UITextLoupe,uikit_loupe),
     CLASS_DEP(uikit,UIScroller,uikit_scroller), CLASS_DEP(uikit,UITextView,uikit_text_view),
     CLASS_DEP(uikit,UIKeyboard,uikit_keyboard),
@@ -483,19 +487,35 @@ static uint32_t mach_rpc(const uint32_t *r) {
 
 /* A child may sleep without acquiring general Mach messaging or a name it
  * could use to release one of the parent's rights. */
-static unsigned clock_delay(unsigned task,unsigned reply,unsigned seconds) {
-    static unsigned available=10;
-    if (!seconds || seconds>available) return seconds;
+static unsigned system_clock(unsigned task,unsigned reply) {
     unsigned type;
-    if (task_rpc(3201,task,reply,task,&type) || type!=0x10000) return seconds;
+    if (task_rpc(3201,task,reply,task,&type) || type!=0x10000) return 0;
     unsigned host=self_right(29);
-    if (!host) return seconds;
+    if (!host) return 0;
     unsigned request[12]={0x1513,0,host,reply,0,206,0,1,0};
     long rc=linked_mach_message(request,3,36,sizeof request,reply,0,0);
     task_rpc(3206,task,reply,host,NULL);
     if (rc || request[0]!=0x80001200 || request[1]!=40 || request[2] || request[3]!=reply ||
-        request[5]!=306 || request[6]!=1 || request[9]>>16!=17) return seconds;
-    unsigned clock=request[7];
+        request[5]!=306 || request[6]!=1 || request[9]>>16!=17) return 0;
+    return request[7];
+}
+static unsigned animation_ticks(void) {
+    static unsigned task,reply;
+    if (!task) task=self_right(28);
+    if (!reply) reply=self_right(26);
+    unsigned clock=system_clock(task,reply);
+    if (!clock) deny();
+    unsigned m[13]={0x1513,0,clock,reply,0,1000};
+    long rc=linked_mach_message(m,3,24,sizeof m,reply,0,0);
+    task_rpc(3206,task,reply,clock,NULL);
+    if (rc || m[1]!=44 || m[5]!=1100 || m[8]) deny();
+    return m[9]*100+m[10]/10000000;
+}
+static unsigned clock_delay(unsigned task,unsigned reply,unsigned seconds) {
+    static unsigned available=10;
+    if (!seconds || seconds>available) return seconds;
+    unsigned clock=system_clock(task,reply);
+    if (!clock) return seconds;
     available-=seconds;
     unsigned start=0,elapsed=0;
     for (unsigned i=0;i<1000000;++i) {
@@ -763,6 +783,7 @@ static int linked_svc(uint32_t pc) {
     } else if (pc==VA_mach_clock_delay) cpu.r[0]=clock_delay(cpu.r[0],cpu.r[1],cpu.r[2]);
     else if (child_state==child_running) return 0;
     else if (pc==VA_uikit_png_open) cpu.r[0]=png_open(cpu.r[0]);
+    else if (pc==VA_uikit_clock_ticks) cpu.r[0]=animation_ticks();
     else if (pc==VA_lk_png_ref) cpu.r[0]=png_ref(cpu.r[0],cpu.r[1]);
     else if (pc==VA_log_submit && cpu.r[1]<=512) {
         unsigned len=cpu.r[1];

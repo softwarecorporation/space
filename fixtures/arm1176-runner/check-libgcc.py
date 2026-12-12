@@ -9,6 +9,7 @@ import sys
 p=argparse.ArgumentParser(description=__doc__)
 for key in ('iphone-sdk','kernel','libsystem','translator','build-dir'):
     p.add_argument('--'+key,type=Path,required=True)
+p.add_argument('--v6-owner',type=Path,help='offline 1A543a libgcc_s_v6.1.dylib reference')
 a=p.parse_args(); out=a.build_dir.resolve(); out.mkdir(parents=True,exist_ok=True)
 here=Path(__file__).resolve().parent; scripts=here.parents[1]/'scripts'
 owner='/usr/local/arm-apple-darwin/lib/libgcc_s.1.dylib'
@@ -30,6 +31,20 @@ done='ARM interpreted _exit\ndarwin: process exit 149'; exc='ARM exception\ndarw
 deny='ARM memory denied\ndarwin: process exit 1'
 check('runtime',blob,[('',done),(' z',exc),(' l',exc),(' s',deny),(' w',deny)])
 path=blob.index(owner.encode()); lib='/usr/lib/libSystem.B.dylib'
+v6='/usr/lib/libgcc_s_v6.1.dylib'
+if a.v6_owner:
+    tables=runpy.run_path(str(here/'check-class-owners.py'))['tables']
+    ids,ext,_=tables(a.v6_owner,'fedbfa52ce9d8ecbb673d0c3fe05364b9a8a225980a77bdfbab12e1f3efc4d69',6)
+    assert ids==[(v6,1180212261,65536,65536)]
+    for index,name in enumerate(('___udivsi3','___divsi3','___umodsi3','___modsi3'),126):
+        assert ext[name][0]==index and ext[name][1][:3]==(15,1,0)
+data=bytearray(blob)
+data[path:path+len(owner)]=v6.encode().ljust(len(owner),b'\0')
+struct.pack_into('<I',data,path-12,1180212261)
+check('v6-runtime',data,[('',done),(' z',exc),(' w',deny)])
+data[path-12]^=1
+check('v6-wrong-build',data,[('',f'ARM resolved 1/5 references; first unsupported 3004 ___divsi3 from {v6}\n'
+                            'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
 for label,off,value,remaining,sym,ident in [
     ('timestamp',path-12,42,None,None,None),('current',path-8,0x20100,None,None,None),
     ('too-new',path-4,0x20000,1,'___divsi3',owner),('invalid-version-order',path-8,42,1,'___divsi3',owner),

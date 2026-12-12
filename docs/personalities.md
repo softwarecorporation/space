@@ -1924,7 +1924,14 @@ Neither requires an Apple kernel. Their results differ because the apps need dif
 | Original release | What the app does on Space | Limit |
 | --- | --- | --- |
 | [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip) | Opens its board, reports “Not Solved” for an incomplete board and “Solved!” for a solution entered by tapping. Confirming **New Game** loads the second bundled puzzle. Cancelling keeps the edits. | The [gameplay check](../fixtures/arm1176-runner/check-sudoku-window.py) uses a focused foreground surface. It does not establish save and restore across launches. |
-| [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | Reaches the loader; 72 of 73 external references bind, including `forkpty`, `execlp`, `UIKeyboardImpl`, `UITextLoupe`, `UITextView`, `UIKeyboard`, `UIImageView` and `UIImage`. | UIKit's `UIAnimator` remains unresolved. No app code executes, window opens, or shell starts. |
+| [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | All 73 external reference records bind, including `forkpty`, `execlp`, `UIKeyboard`, `UIImageView`, `UIImage` and `UIAnimator`. | The required `libarmfp.dylib` has no provider. The loader refuses entry before any app code, window or shell starts. |
+
+The [animator client](../fixtures/arm1176-runner/transform-sdk.m) exercises
+the ARM Darwin half-second argument, retained animation descriptors, clock
+sampling and removal. It does not drive display frames. The firmware
+`libgcc_s_v6.1.dylib` uses four verified arithmetic helpers. MobileTerminal
+imports no symbols directly from library ordinal 9, but the required load
+command still needs a compatible provider.
 
 The [image client](../fixtures/arm1176-runner/image-sdk.m) loads the original
 `Default.png` and `vanish.png` from selected bundle rows. The CPL3 translator

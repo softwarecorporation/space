@@ -154,7 +154,8 @@ sels='__OBJC,__message_refs,literal_pointers,no_dead_strip'
 def sdk_observer(name):
     run('clang-19','-target','armv6-apple-ios2.0','-isysroot',a.iphone_sdk.resolve(),'-marm','-ffixed-r9',
         '-Os','-ffreestanding','-fno-pic','-fobjc-runtime=macosx-fragile-10.5','-emit-llvm','-c',here/(name+'.m'),'-o',name+'.bc')
-    run('llc-19','-mtriple=armv6-apple-ios2.0-elf','-filetype=obj',name+'.bc','-o',name+'.arm')
+    # Keep Darwin's four-byte alignment (double at r3 + [sp], not [sp] + [sp+4]).
+    run('llc-19','-mtriple=armv6-apple-ios2.0-elf','-target-abi=apcs-gnu','-filetype=obj',name+'.bc','-o',name+'.arm')
     run('ld.lld-19','-m','armelf','-Ttext=0x2800','--gc-sections',f'--section-start={strings}=0x5600','--section-start=.rodata=0x5a00',
         f'--section-start={sels}=0x8050','--defsym=objc_msgSend=0x5dc4','-e','observer',name+'.arm','-o',name+'.elf')
     run('llvm-objcopy-19','--dump-section','.text=observer.bin','--dump-section',strings+'=sdk-strings.bin',
@@ -236,6 +237,7 @@ for label,cls,cf,absent,implemented in [
         ('control','UIControl',False,False,True),('image-view','UIImageView',False,False,True),
         ('wrong-image-view-owner','UIImageView',True,False,False),
         ('image','UIImage',False,False,True),('wrong-image-owner','UIImage',True,False,False),
+        ('animator','UIAnimator',False,False,True),('wrong-animator-owner','UIAnimator',True,False,False),
         ('scroller','UIScroller',False,False,True),('wrong-text-owner','UITextView',True,False,False),
         ('alert','UIAlertSheet',False,False,True),('wrong-alert-owner','UIAlertSheet',True,False,False)]:
     flags=(['-DDEP_CF'] if cf else [])+(['-DABSENT_FOUNDATION'] if absent else [])
@@ -271,7 +273,7 @@ run(*bundle_pack)
 boot(out/'class-deps.bin',commands,out/'class-deps.log')
 
 sdk_observer('transform-sdk')
-run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK','-DDEP_CLASS="UITransformAnimation"',
+run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK','-DANIMATOR','-DDEP_CLASS="UITransformAnimation"',
     '-c',here/'objc1-class.S','-o','transform.o')
 run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','transform.o','-o','transform.macho')
 run(*pack,'transform.bin',f'20:{out/"transform.macho"}',lib,f'45:{a.translator.resolve()}')
