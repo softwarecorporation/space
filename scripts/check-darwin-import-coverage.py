@@ -249,6 +249,40 @@ def check_rebase(bind, frames, seen, dylib, segment, offset, target, accepted, *
     assert frames[:] == expected, (dylib, segment, offset, target, 'wrong staging bytes')
 
 
+def check_rebase_limit(bind, seen, dylib, limit):
+    # One run exactly fills the budget. An additional valid slot must fail
+    # because of the cumulative action count, not the segment boundary.
+    base = 0 if dylib else VA
+    first = 0 if dylib else 1
+    info = 32 + (first + 3) * 72
+    data = limit * 8 + PAGE
+    image = C.create_string_buffer(2 * PAGE + data)
+    plan = C.create_string_buffer(336)
+    pack('<II', image, 16, first + 4, info + 48 - 32)
+    pack('<Q', plan, 0, 3)
+    pack('<Q', plan, 16, C.addressof(image) + info)
+    if first:
+        pack('<II', image, 32, 0x19, 72)
+    for i, (off, size) in enumerate(((0, PAGE), (PAGE, data), (PAGE + data, PAGE))):
+        at = 32 + (first + i) * 72
+        pack('<II', image, at, 0x19, 72)
+        pack('<Q', image, at + 24, base + off)
+        pack('<4Q', plan, 32 + i * 32, base + off, size, off, size)
+        pack('<I', plan, 288 + 4 * i, 3 if i == 1 else 1)
+    with mmap.mmap(-1, data, flags=mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS | 0x40) as buf:
+        phys = C.addressof(C.c_char.from_buffer(buf))
+        pages = (C.c_uint64 * (data // PAGE + 1))(0, *range(phys, phys + data, PAGE))
+        for extra in (False, True):
+            ops = bytes([0x11, 0x21 + first, 0, 0x60]) + uleb(limit) + (b'\x51' if extra else b'') + b'\0'
+            pack('<4I', image, info, 0x80000022, 48, PAGE + data, len(ops))
+            image[PAGE + data:PAGE + data + len(ops)] = ops
+            buf[:] = struct.pack('<Q', base + 8) * (data // 8)
+            rc = bind(C.addressof(image), len(image), C.addressof(plan), C.addressof(pages), C.addressof(seen) + 1)
+            assert rc == (-8 if extra else 0), (dylib, limit, extra, rc)
+            assert buf[:limit * 8] == struct.pack('<Q', (DYLIB_VA if dylib else base) + 8) * limit
+            assert buf[limit * 8:] == struct.pack('<Q', base + 8) * (PAGE // 8)
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--in', dest='compiler', type=Path, required=True)
 args = parser.parse_args()
@@ -301,6 +335,7 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
     seen = (C.c_ubyte * (512 * 32 + 2))()
     C.memset(seen, 0xda, C.sizeof(seen))  # reused, not cleared by the caller
     for dylib in (False, True):
+        check_rebase_limit(bind, seen, dylib, 8192 if dylib else 4096)
         for mode, options in (('paired', {}), ('missing-strong', {}), ('wrong-indirect', {}),
                               ('paired', {'pointer_kind': 7}), ('paired', {'unresolved': True}),
                               ('paired', {'bad_addend': 16}), ('paired', {'wrong_ordinal': True})):

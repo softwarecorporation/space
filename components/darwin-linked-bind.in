@@ -135,6 +135,10 @@ fn darwin-fixup-stream(image: Int, p: Int, end: Int, mode: Int, plan: Int, pages
   let weak = 0
   let addend = 0
   let actions = 0
+  // Framework rebases visit local pointers without searching the import table.
+  // Keep the lower work bound for binds and the executable profile.
+  let action-limit = 4096
+  if mode == 0 && importer == 1 { action-limit = 8192 }
   let complete = 0
   while p < end {
     let byte = load8(p)
@@ -222,7 +226,7 @@ fn darwin-fixup-stream(image: Int, p: Int, end: Int, mode: Int, plan: Int, pages
           skip = packed >> 3
           p = p + (packed & 7)
         } else { return -8 }
-        if pointer == 0 || record == 0 || times < 1 || times > 4096 - actions { return -8 }
+        if pointer == 0 || record == 0 || times < 1 || times > action-limit - actions { return -8 }
         let stub = 0
         let idx = -1
         let mixed = false

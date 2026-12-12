@@ -49,7 +49,11 @@ It binds `_dlsym`, `_isatty`, `_mkdtemp`, `_rewind` and `_sscanf` next.
 The [stdio client](../fixtures/darwin-stdio/stdio.c) checks `%d.%d.%d`, signs,
 whitespace, `%%`, partial assignment and input exhaustion. Other conversions
 stop with `EINVAL`. With the current guest libxar, the loader accepts all 293
-framework import records but rejects the 5,564 pointer rebases before entry.
+framework import records and completes Sparkle's 5,564 pointer rebases.
+Framework rebase streams allow 8,192 actions. Executable rebases and all
+bind streams retain the 4,096 limit. The loader then refuses the unresolved
+lazy call to `__os_log_create` before entry. A missing weak function cannot
+serve as a callable target.
 Binding the lookup function does not mean Sparkle's optional
 CoreFoundation symbols exist.
 
