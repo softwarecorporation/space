@@ -170,7 +170,7 @@ def ordinary_launches(root, out, args, cases, common, boot):
         assert hashlib.sha256((args.mobileterminal/'Terminal').read_bytes()).hexdigest() == '34e91d5e4412cb96cd6bf5eafd149315ffeb8ed8f31808a3a73dd46ca8cb14ba'
         check('ordinary-mobileterminal',args.mobileterminal,[('darwinrun Terminal',
               'ARMv6 entry 1b70 segments 6 dylibs 9 imports 43 indirect 51 relocations 24\n'
-              'ARM resolved 51/73 references; first unsupported 3f48 _execlp from /usr/lib/libSystem.B.dylib\n'
+              'ARM resolved 53/73 references; first unsupported 3f48 _execlp from /usr/lib/libSystem.B.dylib\n'
               'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
 
 

@@ -66,6 +66,7 @@ dd hash_create_name, hash_create, hash_search_name, hash_search
 dd mutex_lock_name, mutex_lock, mutex_unlock_name, mutex_unlock
 dd fts_open_name, tree_open, fts_read_name, tree_read, fts_close_name, tree_close
 dd futimes_name, file_times, fstat_name, file_stat
+dd stat_name, path_stat
 dd getxattr_name, file_getxattr, removexattr_name, file_removexattr
 dd mmap_name, file_map, munmap_name, file_unmap
 dd perror_name, print_error, warn_name, warning, warnx_name, warning_text
@@ -158,6 +159,7 @@ fts_read_name: db '_fts_read$INODE64',0
 fts_close_name: db '_fts_close$INODE64',0
 futimes_name: db '_futimes',0
 fstat_name: db '_fstat$INODE64',0
+stat_name: db '_stat$INODE64',0
 getxattr_name: db '_getxattr',0
 removexattr_name: db '_removexattr',0
 mmap_name: db '_mmap',0
@@ -333,6 +335,9 @@ file_fchown:
     jmp file_call
 file_times:
     mov eax,0x200008b           ; SYS_futimes
+    jmp file_call
+path_stat:
+    mov eax,0x2000152           ; SYS_stat64
     jmp file_call
 file_stat:
     mov eax,0x2000153           ; SYS_fstat64

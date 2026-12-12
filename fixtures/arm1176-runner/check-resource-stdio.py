@@ -44,10 +44,18 @@ def main():
     boot=runpy.run_path(str(scripts/'check-arm1176-sudoku.py'))['boot']
     prefix='/Applications/Stream.app/'
     entry=0x1000+28+struct.unpack_from('<I',(app/'stream').read_bytes(),20)[0]
-    header=f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 7 indirect 7 relocations 0\n'
+    header=f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 8 indirect 8 relocations 0\n'
     end='ARM interpreted _exit\ndarwin: process exit '
+    original=(app/'stream').read_bytes()
+    stamp=struct.pack('<I',1180124525)
+    assert original.count(stamp)==1
+    (app/'stream').write_bytes(original.replace(stamp,bytes(4)))
+    run(*pack)
+    boot(image,[('darwinrun stream',header+'ARM resolved 7/8 references; first unsupported 201c _stat from /usr/lib/libSystem.B.dylib\n'
+                 'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')],out/'unknown-stat.log')
+    (app/'stream').write_bytes(original)
     run(*pack)  # Same app and paths with no kind 26: no access.
-    boot(image,[('darwinrun stream O '+prefix+'first r',header+end+'2')],out/'no-selection.log')
+    boot(image,[('darwinrun stream '+op+' '+prefix+'first r',header+end+'2') for op in ('O','T')],out/'no-selection.log')
     run(*pack,*(arg for name in files for arg in ('--bundle-resource',name)))
     blob=image.read_bytes(); table=struct.unpack_from('<Q',blob,0xf00)[0]-0x100000
     rows={k:blob[p-0x100000:p-0x100000+n] for k,p,n,_ in struct.iter_unpack('<4Q',blob[table+16:])}
@@ -58,6 +66,11 @@ def main():
         record+=struct.pack('<8sII',b'SPBFILE1',len(path),len(data))+path+data
     assert rows[26]==record
     cases=[(f'S {prefix}first r {prefix}second',end+'0')]
+    for path in (prefix+'unselected',prefix+'absent','/bin/login','/bin/sh','/tmp/test'):
+        cases.append((f'T {path} r',end+'2'))
+    cases.append(('T /Applications r',end+'2'))
+    cases.append((f'T {prefix[:-1]} r',end+'45'))
+    cases.append((f'T {prefix}first x','ARM memory denied\ndarwin: process exit 1'))
     cases.extend([(f'P {prefix}missing r puzzle%s','puzzle%s: No such file or directory\n'+end+'2'),
                   (f'P {prefix}first w', 'Read-only file system\n'+end+'30'),
                   ('D unused n','Resource temporarily unavailable\n'+end+'0'),

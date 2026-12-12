@@ -308,9 +308,9 @@ fn darwin-bundle-futimes(fd: Int, timeva: Int) -> Int {
   return 0
 }
 
-fn darwin-bundle-fstat64(fd: Int, statva: Int) -> Int {
-  let entry = darwin-bundle-fd-entry(fd)
+fn darwin-bundle-stat64(entry: Int, statva: Int) -> Int {
   if entry < 0 { return entry }
+  if entry == 1 { return -45 } // ENOTSUP: implicit directories have no file row
   let buf = darwin-bundle-query
   memset(buf, 0, 144) // macOS 10.12 x86_64 INODE64; no underlying host metadata
   let mode = 0x124 // 0444

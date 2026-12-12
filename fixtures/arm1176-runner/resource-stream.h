@@ -5,6 +5,31 @@ static uint32_t stream_failure(int err,uint32_t result) {
     return result;
 }
 
+static int resource_path(uint32_t va,char *path) {
+    for (unsigned i=0;i<1024;++i) {
+        if (!(path[i]=read8(NULL,va+i))) return i ? 0 : ENOENT;
+    }
+    return ENAMETOOLONG;
+}
+
+static uint32_t resource_stat(uint32_t va,uint32_t dest) {
+    char path[1024];
+    int error=resource_path(va,path);
+    if (error) return stream_failure(error,UINT32_MAX);
+    if (strncmp(path,"/Applications/",14)) return stream_failure(ENOENT,UINT32_MAX);
+    /* Sealed resources have zero times and ownership. Convert INODE64 to
+     * the early ARM32 record without exposing a translator pointer. */
+    uint32_t native[36],arm[24]={0};
+    long rc=linked_call(0x2000152,(long)path,native);
+    if (rc<0) return stream_failure(-rc,UINT32_MAX);
+    if (native[3]) return stream_failure(EOVERFLOW,UINT32_MAX);
+    arm[1]=native[2]; /* inode */
+    arm[2]=native[1]; /* mode and link count */
+    arm[12]=native[24]; arm[13]=native[25]; /* off_t */
+    memcpy(span(dest,sizeof arm,wr),arm,sizeof arm);
+    return 0;
+}
+
 static uint32_t stream_open(uint32_t path_va,uint32_t mode_va) {
     char mode[4],path[1024];
     unsigned i=0;
@@ -14,9 +39,8 @@ static uint32_t stream_open(uint32_t path_va,uint32_t mode_va) {
     if (*suffix && strcmp(suffix,"b") && strcmp(suffix,"+") && strcmp(suffix,"b+") && strcmp(suffix,"+b"))
         return stream_failure(EINVAL,0);
     if (mode[0]!='r' || (i>1 && mode[1]!='b') || i>2) return stream_failure(EROFS,0);
-    for (i=0;i<sizeof path;++i) if (!(path[i]=read8(NULL,path_va+i))) break;
-    if (i==sizeof path) return stream_failure(ENAMETOOLONG,0);
-    if (!i) return stream_failure(ENOENT,0);
+    int error=resource_path(path_va,path);
+    if (error) return stream_failure(error,0);
     if (strncmp(path,"/Applications/",14)) return stream_failure(EACCES,0); /* never enter /tmp */
     if (!next_stream) return stream_failure(EOVERFLOW,0);
     for (i=0;i<2;++i) if (!streams[i].ref) {
@@ -30,6 +54,7 @@ static uint32_t stream_open(uint32_t path_va,uint32_t mode_va) {
 }
 
 static uint32_t stream_call(unsigned op,const uint32_t r[4]) {
+    if (op==path_stat) return resource_stat(r[0],r[1]);
     if (op==stdio_open) return stream_open(r[0],r[1]);
     if (op==fd_pipe) {
         int pair[2];

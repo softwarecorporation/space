@@ -24,7 +24,9 @@ Unchanged Sudoku resolves **108 of 108 reference records**, including the 36 ext
 
 The [MobileTerminal v85 release](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) uses two non-lazy pointers to globals in its own `__common` section. The loader preserves them only when each address matches the defined symbol inside that section. They do not request library exports. The [Mach-O gate](../../scripts/check-arm1176-macho.py) checks the release executable's SHA-256 before packaging it.
 
-Space binds **51 of 73 external reference records**, then refuses entry at libSystem `_execlp`. These are binding records, not unique functions or a percentage of the app that works.
+Space binds **53 of 73 external reference records**, then refuses entry at libSystem `_execlp`. The `_stat` stub and lazy pointer count separately. These are binding records, not unique functions or a percentage of the app that works.
+
+MobileTerminal tests `/bin/login` and `/bin/sh` for existence. The [resource client](check-resource-stdio.py) verifies that both are absent and that `stat` can inspect a selected resource with both stream slots occupied. Only libSystem 94.0.0 with timestamp 1180124525 gets the 96-byte ARM32 layout reconstructed from [historical XNU](https://github.com/apple-oss-distributions/xnu/blob/985ec876e7691957695ae644b4b72a6dc07dde7d/bsd/sys/stat.h#L178-L205). The app tests only the return value, so its calls alone cannot prove that layout. Later ARM SDKs use the same symbol for a 108-byte record. The loader refuses an unknown version rather than guessing the size.
 
 MobileTerminal reads its descriptor flags and requests `O_NONBLOCK`. The SDK client exercises that `fcntl` sequence on a pipe. `F_GETFL` reports the endpoint direction and nonblocking mode. `F_SETFL` rejects blocking mode and unsupported status flags with `EINVAL`. `F_SETFD` and `F_GETFD` track `FD_CLOEXEC` separately for each endpoint and clear it on close. There is no guest image replacement yet.
 

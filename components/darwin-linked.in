@@ -890,7 +890,8 @@ fn darwin-app-trap(frame: Int) -> Int {
   if number == 0x2000000 + DARWIN-SYS-MMAP { rc = darwin-file-map(frame) }
   if number == 0x2000000 + DARWIN-SYS-MUNMAP { rc = darwin-file-unmap(a, b) }
   if number == 0x200008b { rc = darwin-bundle-futimes(a & 0xffffffff, b) }
-  if number == 0x2000153 { rc = darwin-bundle-fstat64(a & 0xffffffff, b) }
+  if number == 0x2000152 { rc = darwin-bundle-stat64(darwin-bundle-existing(a), b) }
+  if number == 0x2000153 { rc = darwin-bundle-stat64(darwin-bundle-fd-entry(a & 0xffffffff), b) }
   if number == 0x20000ea { rc = darwin-bundle-xattr(a, b, load32(frame + 48), load32(frame + 40), 0) }
   if number == 0x20000ee { rc = darwin-bundle-xattr(a, b, c & 0xffffffff, 0, 1) }
   if number == 0x2000000 + DARWIN-SYS-UNLINK { rc = darwin-bundle-unlink(a) }

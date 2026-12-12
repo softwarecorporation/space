@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -21,6 +22,15 @@ static int matches(int fd, const struct timeval pair[2]) {
            s.st_mtimespec.tv_sec == pair[1].tv_sec && s.st_mtimespec.tv_nsec == pair[1].tv_usec * 1000L;
 }
 
+static int path_matches(const char *path, int fd) {
+    struct stat p, s;
+    return stat(path, &p) == 0 && fstat(fd, &s) == 0 &&
+           p.st_dev == s.st_dev && p.st_ino == s.st_ino && p.st_mode == s.st_mode &&
+           p.st_nlink == s.st_nlink && p.st_size == s.st_size &&
+           p.st_atimespec.tv_sec == s.st_atimespec.tv_sec && p.st_atimespec.tv_nsec == s.st_atimespec.tv_nsec &&
+           p.st_mtimespec.tv_sec == s.st_mtimespec.tv_sec && p.st_mtimespec.tv_nsec == s.st_mtimespec.tv_nsec;
+}
+
 /* Arguments: one packaged read-only resource and its VM's expected UTC epoch
  * (date +%s immediately before launching QEMU, or the configured RTC base).
  * Run twice: exclusive creation must still succeed on the second launch. */
@@ -36,7 +46,8 @@ int main(int argc, char **argv) {
     int sealed = open(argv[1], O_RDONLY | O_SYMLINK);
     if (sealed < 0 || futimes(sealed, NULL) != -1 || errno != EROFS ||
         futimes(sealed, pair) != -1 || errno != EROFS || !matches(sealed, zero) ||
-        fstat(sealed, &s) || s.st_mode != (S_IFREG | 0444) || s.st_nlink != 1 || close(sealed)) return 3;
+        fstat(sealed, &s) || s.st_mode != (S_IFREG | 0444) || s.st_nlink != 1 ||
+        !path_matches(argv[1], sealed) || close(sealed)) return 3;
 
     const char *path = "/tmp/file-times";
     int fd = open(path, O_RDWR | O_CREAT | O_EXCL, 0600);
@@ -44,6 +55,7 @@ int main(int argc, char **argv) {
     int other = open(path, O_RDONLY | O_SYMLINK);
     if (fd < 0 || other < 0 || !matches(fd, zero) || write(fd, "x", 1) != 1 ||
         futimes(other, pair) || !matches(fd, pair) || !matches(other, pair)) return 4;
+    if (!path_matches(path, fd)) return 15;
 
     struct timeval bad[2] = {{111, 0}, {222, 1000000}};
     if (futimes(fd, bad) != -1 || errno != EINVAL || !matches(other, pair)) return 5;
@@ -56,12 +68,16 @@ int main(int argc, char **argv) {
 
     if (unlink(path) || fstat(other, &s) || s.st_mode != (S_IFREG | 0600) ||
         s.st_size != 1 || s.st_nlink != 0 || !matches(other, pair) || close(fd)) return 8;
+    memset(&s, 0xa5, sizeof s);
+    if (stat(path, &s) != -1 || errno != ENOENT) return 16;
+    for (size_t i = 0; i < sizeof s; ++i)
+        if (((unsigned char *)&s)[i] != 0xa5) return 17;
     fd = other; /* Sparkle's O_RDONLY | O_SYMLINK descriptor, still valid after unlink. */
     int replacement = open(path, O_RDWR | O_CREAT | O_EXCL, 0600);
     if (replacement < 0 || !matches(replacement, zero) || futimes(fd, NULL) || fstat(fd, &s) ||
         s.st_atimespec.tv_sec < epoch - 2 || s.st_atimespec.tv_sec > epoch + 120 ||
         s.st_atimespec.tv_sec != s.st_mtimespec.tv_sec || s.st_atimespec.tv_nsec ||
-        s.st_mtimespec.tv_nsec || !matches(replacement, zero)) return 9;
+        s.st_mtimespec.tv_nsec || !matches(replacement, zero) || !path_matches(path, replacement)) return 9;
     if (close(fd) || futimes(fd, NULL) != -1 || errno != EBADF ||
         fstat(fd, &s) != -1 || errno != EBADF) return 10;
     fd = open("/tmp/reused-row", O_RDWR | O_CREAT | O_EXCL, 0600);

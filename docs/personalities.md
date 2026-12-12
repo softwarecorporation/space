@@ -1303,9 +1303,12 @@ stream. The [SDK client](../fixtures/darwin-diagnostics/) checks the C-locale
 messages for all 107 Sierra errno values, formatted prefixes and the new
 program name on relaunch. No host logging service or new grant is involved.
 
-The [macOS SDK file-times client](../fixtures/darwin-file-times/) reads back
-both timestamps through `fstat` on a second descriptor. A scratch file keeps
-its times after unlink while a descriptor still holds it. `futimes(fd, NULL)`
+The [macOS SDK file-times client](../fixtures/darwin-file-times/) compares
+`stat(path)` and `fstat(fd)` for sealed resources and private scratch files.
+Both use the same 144-byte INODE64 record without opening another descriptor.
+Implicit directories return `ENOTSUP`. After unlink, the old path returns
+`ENOENT` without writing the record, while open descriptors retain the old
+file's timestamps even if the name is reused. `futimes(fd, NULL)`
 samples Space's wall clock once for both fields; an invalid timeval pair leaves
 both unchanged. Sealed resources allow read-only `O_SYMLINK` opens on regular
 files, but reject timestamp changes with `EROFS`. Neither namespace has symlinks.
@@ -1829,7 +1832,7 @@ Neither requires an Apple kernel. Their results differ because the apps need dif
 | Original release | What the app does on Space | Limit |
 | --- | --- | --- |
 | [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip) | Opens its board, reports “Not Solved” for an incomplete board and “Solved!” for a solution entered by tapping. Confirming **New Game** loads the second bundled puzzle. Cancelling keeps the edits. | The [gameplay check](../fixtures/arm1176-runner/check-sudoku-window.py) uses a focused foreground surface. It does not establish save and restore across launches. |
-| [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | Reaches the loader; 51 of 73 external references bind, including `read`, `write` and `fcntl`. | The first missing import is libSystem `execlp`. No app code executes, window opens, or shell starts. |
+| [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | Reaches the loader; 53 of 73 external references bind, including `read`, `write`, `fcntl` and `stat`. | The first missing import is libSystem `execlp`. No app code executes, window opens, or shell starts. |
 
 MobileTerminal needs more than drawing. Its launch code creates DeviceRGB colors for text and background, sets up a text view and keyboard, and requests a pseudoterminal for a child process. The [color client](../fixtures/arm1176-runner/color-client.c) exercises color ownership separately. It needs no window, seat, or host terminal. A working MobileTerminal session would need focused keyboard input, child output appearing in its view, and child termination with session cleanup. A higher binding count alone demonstrates none of those behaviors.
 

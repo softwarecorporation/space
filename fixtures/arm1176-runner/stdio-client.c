@@ -4,7 +4,8 @@
 #include <errno.h>
 _Static_assert(offsetof(FILE,_flags)==12 && offsetof(FILE,_file)==14,"Darwin ARM FILE prefix");
 struct imports { void (*exit)(int); __typeof__(&fopen) open; __typeof__(&fread) read;
-    __typeof__(&fclose) close; int *err; __typeof__(&putchar) put; __typeof__(&perror) report; };
+    __typeof__(&fclose) close; int *err; __typeof__(&putchar) put; __typeof__(&perror) report;
+    int (*stat)(const char *,void *); };
 static const struct imports *const api=(void *)0x2000;
 
 int check(int argc,char **argv) {
@@ -27,6 +28,13 @@ int check(int argc,char **argv) {
         return *api->err==EACCES ? 73 : 114;
     }
     *api->err=71;
+    unsigned record[25];
+    for (unsigned i=0;i<25;++i) record[i]=73;
+    if (argv[1][0]=='T') {
+        if (api->stat(argv[2],argv[3][0]=='x' ? (void *)0x200fff : record)!=-1) return 116;
+        for (unsigned i=0;i<25;++i) if (record[i]!=73) return 117;
+        return *api->err;
+    }
     FILE *a=api->open(argv[2],argv[3]);
     if (argv[1][0]=='P' && !a) { api->report(argc>4 ? argv[4] : NULL); return *api->err; }
     if (argv[1][0]=='O') return a ? (api->close(a),254) : *api->err;
@@ -44,6 +52,8 @@ int check(int argc,char **argv) {
     if (argc!=5) return 104;
     FILE *b=api->open(argv[2],argv[3]);
     if (!b || a==b || a->_file==b->_file || api->open(argv[2],argv[3]) || *api->err!=24) return 105;
+    if (api->stat(argv[2],record) || *api->err!=EMFILE || !record[1] || record[2]!=0x18124 ||
+        record[12]!=7 || record[13] || record[23] || record[24]!=73) return 118;
     if (api->read(NULL,0,1024,a) || api->read(buf,1,2,a)!=2 || buf[0]!=0 || buf[1]!=42) return 106;
     if (api->read(buf,1,1,b)!=1 || buf[0]!=0) return 107;
     buf[5]=73;

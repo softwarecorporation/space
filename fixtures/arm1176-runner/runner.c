@@ -257,7 +257,7 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 #define LIVE(name,fn) {libsystem, name, VA_live_##fn, rd|ex, 0, NULL}
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
-       stdio_open, stdio_read, stdio_close, fd_pipe, fd_read, fd_write, fd_close, fd_fcntl,
+       stdio_open, stdio_read, stdio_close, fd_pipe, fd_read, fd_write, fd_close, fd_fcntl, path_stat,
        malloc_fn, free_fn, perror_fn, printf_fn, default_locale, cthread_hook,
        pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn,
        mach_start_fn, mach_start_hook, literal_class, log_fn, error_fn };
@@ -300,6 +300,7 @@ static const struct arm_export exports[] = {
     [fd_write] = {libsystem,"_write",stdio_base+40,rd|ex,sizeof syscall_stub,syscall_stub},
     [fd_close] = {libsystem,"_close",stdio_base+48,rd|ex,sizeof syscall_stub,syscall_stub},
     [fd_fcntl] = {libsystem,"_fcntl",stdio_base+56,rd|ex,sizeof syscall_stub,syscall_stub},
+    [path_stat] = {libsystem,"_stat",stdio_base+64,rd|ex,sizeof syscall_stub,syscall_stub},
     [malloc_fn] = {libsystem,"_malloc",malloc_va,rd|ex,sizeof syscall_stub,syscall_stub},
     [free_fn] = {libsystem,"_free",free_va,rd|ex,sizeof syscall_stub,syscall_stub},
     [perror_fn] = {libsystem,"_perror",perror_va,rd|ex,sizeof perror_code,perror_code},
@@ -685,7 +686,7 @@ static int linked_svc(uint32_t pc) {
         cpu.r[0]=result;
     } else if (uikit_mapped && pc==VA_uikit_end_event) {
         borrowed.value=0;
-    } else if (contains(pc,4,stdio_base,(fd_fcntl-stdio_open+1)*sizeof syscall_stub) && (pc-stdio_base)%8==0) {
+    } else if (contains(pc,4,stdio_base,(path_stat-stdio_open+1)*sizeof syscall_stub) && (pc-stdio_base)%8==0) {
         cpu.r[0]=stream_call(stdio_open+(pc-stdio_base)/8,cpu.r);
     } else if (pc==malloc_va) {
         cpu.r[0]=heap_alloc(cpu.r[0]);
@@ -815,6 +816,9 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     for (unsigned i=0; i<plan.refs; ++i) {
         const struct arm_reference *r = &plan.ref[i];
         target[i] = binding(libs[r->ordinal-1],r,objc && runtime ? classes : 0,cs);
+        /* Later ARM SDKs also spell the incompatible 108-byte record _stat. */
+        if (target[i]==path_stat && (plan.current[r->ordinal-1]!=(94u<<16) || plan.timestamp[r->ordinal-1]!=1180124525))
+            target[i]=export_count;
         if (target[i] != export_count) {
             ++resolved;
             if (r->kind != S_SYMBOL_STUBS) needed[target[i]] = 1;
@@ -903,7 +907,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     needed[output_char] |= needed[printf_fn];
     needed[error_cell] |= needed[output_char] || needed[malloc_fn] || needed[perror_fn];
     unsigned libc_slots=needed[error_fn]+needed[decimal];
-    for (unsigned i=stdio_open;i<=fd_fcntl;++i) libc_slots+=needed[i];
+    for (unsigned i=stdio_open;i<=path_stat;++i) libc_slots+=needed[i];
     if (libc_slots) {
         region_limit+=libc_slots+!needed[error_cell]; /* Imported code plus one shared errno cell. */
         needed[error_cell]=1;
