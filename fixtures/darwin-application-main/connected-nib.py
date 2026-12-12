@@ -11,7 +11,7 @@ options=mode in ('binding-options','binding-options-true','binding-options-zero'
 menu_binding=options or mode in ('binding','duplicate-menu-binding','separator-binding','binding-mask')
 binding=menu_binding or mode in ('duplicate-binding','binding-path','binding-label','binding-target','binding-push')
 if binding: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's Switches.nib
-initial=mode.endswith(('initial-first-responder','search-delegate'))
+initial=mode.endswith(('initial-first-responder','search-delegate','search-menu-template'))
 if initial: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's Search.nib
 a=plistlib.loads(raw); o=a['$objects']; uid=plistlib.UID
 d=o[a['$top']['IB.objectdata'].data]
@@ -125,8 +125,13 @@ if initial or mode.endswith('window-delegate'):
     if initial:
         outlets.append({'$class':uid(12),'NSSource':field,'NSLabel':add('delegate'),
                         'NSDestination':uid(268 if mode=='wrong-search-delegate' else 9)})
+        # The status menu belongs to File's Owner; its submenu belongs to item 38.
+        template={'wrong-search-menu-template':uid(9),'submenu-search-menu-template':uid(43)}.get(mode,uid(14))
+        outlets.append({'$class':uid(12),'NSSource':field,'NSLabel':add('searchMenuTemplate'),
+                        'NSDestination':template})
     if mode.startswith('duplicate-'):
-        outlets.append(outlets[-1 if mode=='duplicate-search-delegate' else 0].copy())
+        index={'duplicate-search-delegate':1,'duplicate-search-menu-template':2}.get(mode,0)
+        outlets.append(outlets[index].copy())
     for outlet in outlets:
         ref=add(outlet)
         o[7]['NS.objects'].append(ref)

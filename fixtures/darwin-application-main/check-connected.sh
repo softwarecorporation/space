@@ -36,6 +36,7 @@ if grep -aq 'setMenu:' "$out/outlet-client"; then echo 'outlet client references
 for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
             initial-first-responder wrong-initial-first-responder cell-initial-first-responder duplicate-initial-first-responder \
             wrong-search-delegate duplicate-search-delegate bad-abi-search-delegate \
+            wrong-search-menu-template submenu-search-menu-template duplicate-search-menu-template \
             connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup scroll tree bad-progress bad-help duplicate-help progress defaults bad-defaults duplicate-defaults \
             nil-target null-destination integer-destination visible disclosure bad-disclosure lock bad-lock bad-lock-state bad-picker \
             menu-text menu-text-surrogate menu-text-overlong menu-text-control menu-text-key-control menu-text-backspace \
@@ -51,7 +52,7 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
         scroll) client=capture; cp "$out/Scroll.nib" "$startup";;
         tree) client=capture; cp "$out/Tree.nib" "$startup";;
         visible) client=capture; cp "$out/Visible.nib" "$startup";;
-        *initial-first-responder|*search-delegate)
+        *initial-first-responder|*search-delegate|*search-menu-template)
             client=responder-client
             if [[ $mode == bad-abi-search-delegate ]]; then client=bad-search-client; fi
             python3 "$here/connected-nib.py" "$nib" "$mode" "$out/Search.nib" > "$startup";;

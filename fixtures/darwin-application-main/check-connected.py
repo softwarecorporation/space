@@ -31,7 +31,7 @@ if mode in ('connected','remapped','provider-links','nil-target','lock','disclos
         result+=['connected: init','connected: window delegate cleared on release and restored independently',
                  'connected: awake verified 25 outlets and 27 actions']
     elif mode=='initial-first-responder':
-        result+=['connected: awake verified initial search responder, restored delegate and silent setter, 26 outlets and 27 actions']
+        result+=['connected: awake verified initial search responder, template ownership, restored delegate and silent setter, 27 outlets and 27 actions']
     elif mode=='progress':
         result+=['connected: progress setter','connected: awake verified progress frame, order, style, 25 outlets and 27 actions']
     elif mode in ('defaults','disclosure') or binding:

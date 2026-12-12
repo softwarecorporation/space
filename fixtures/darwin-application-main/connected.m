@@ -214,6 +214,21 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     NSRect frame=search.frame;
     if (frame.origin.x!=24 || frame.origin.y!=273 || frame.size.width!=151 || frame.size.height!=22 ||
         [window.contentView hitTest:NSMakePoint(99,284)]!=search) exit(82);
+    if (search.searchMenuTemplate!=menu) exit(93);
+    search.searchMenuTemplate=nil;
+    if (search.searchMenuTemplate || self.statusItemMenu!=menu) exit(94);
+    static __weak NSMenu *temporaryMenu;
+    @autoreleasepool {
+        NSMenu *replacement=[[NSMenu alloc] initWithTitle:@"Search"];
+        temporaryMenu=replacement;
+        search.searchMenuTemplate=replacement;
+    }
+    @autoreleasepool {
+        if (!temporaryMenu || search.searchMenuTemplate!=temporaryMenu) exit(95);
+        search.searchMenuTemplate=menu;
+    }
+    if (temporaryMenu || search.searchMenuTemplate!=menu || menu.delegate!=self ||
+        [menu itemAtIndex:3].submenu!=sub || sub.supermenu!=menu) exit(96);
     if (search.delegate!=(id)self) exit(87);
     search.delegate=nil;
     if (search.delegate || NSApp.delegate!=self || menu.delegate!=self) exit(88);
@@ -306,7 +321,7 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #endif
     puts("connected: awake verified shared defaults, 25 outlets and 27 actions");
 #elif defined(INITIAL_FIRST_RESPONDER)
-    puts("connected: awake verified initial search responder, restored delegate and silent setter, 26 outlets and 27 actions");
+    puts("connected: awake verified initial search responder, template ownership, restored delegate and silent setter, 27 outlets and 27 actions");
 #else
 #ifdef WINDOW_DELEGATE
     puts("connected: awake verified 25 outlets and 27 actions");

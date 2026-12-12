@@ -46,16 +46,23 @@ style_names search_cell, 'NSSearchFieldCell'
 appkit_class search_cell, text_cell_class, text_cell_meta, 64, 0, 0, 64
 section .rodata
 style_names search, 'NSSearchField'
-appkit_class search, field_class, field_meta, 128, search_methods, 0, 88, search_properties
+appkit_class search, field_class, field_meta, 136, search_methods, 0, 88, search_properties
 section .rodata
 extern search_placeholder, search_set_placeholder, search_whole, search_set_whole
 extern search_value, search_dealloc, search_cell
 extern search_delegate, search_set_delegate
+extern search_menu, search_set_menu
+global set_search_menu_sel
+set_search_menu_sel: db 'setSearchMenuTemplate:',0
+search_menu_sel: db 'searchMenuTemplate',0
 search_delegate_attrs: db 'T@"<NSSearchFieldDelegate>",W',0
 align 8, db 0
-search_properties: dd 16,1
+search_properties: dd 16,2
     dq delegate_sel, search_delegate_attrs
+    dq search_menu_sel, popup_properties.attrs
 search_methods: dd 24,(.end-$-8)/24
+    dq search_menu_sel, object_types, search_menu
+    dq set_search_menu_sel, setter_types, search_set_menu
     dq delegate_sel, object_types, search_delegate
     dq set_sel, setter_types, search_set_delegate
     dq .placeholder, object_types, search_placeholder

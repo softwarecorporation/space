@@ -92,8 +92,16 @@ or non-window members. Sloth requests window 6. The modal projector refuses
 startup-visible windows before guest initialization because it cannot yet
 present a nonmodal window. The original archive passes object validation,
 window delegate connector 292, initial focus connector 293 and search
-field 61's delegate connector 600. The reader next rejects the field's
-`searchMenuTemplate` outlet (601). Sloth still exits 127 in QEMU.
+field 61's delegate and `searchMenuTemplate` connectors (600 and 601).
+The next refusal is connector 610, the delegate of Sloth's custom
+`VolumesPopUpButton`. Sloth still exits 127 in QEMU. Instantiating a stock
+popup instead would skip the guest's volume discovery and menu setup.
+
+The search field retains a top-level `NSMenu` as its template. The SDK
+guest checks menu identity, clears the outlet, installs a temporary menu
+and verifies that replacing it releases the last strong reference. Duplicate
+outlets, non-menu targets and submenus fail preflight. This covers ownership
+only. Space does not yet present the search field's contextual menu.
 
 `NSSearchField` holds its delegate weakly. The startup binder checks the
 `controlTextDidChange:` method signature before initialization. Like

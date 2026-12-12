@@ -27,8 +27,9 @@ static SEL launch_selector(const char *s,Class action_target)
     unsigned n=0; while (s[n]) ++n;
     const char *fallback=same_type(s,nib_delegate_sel) ? nib_delegate_sel : same_type(s,nib_terminate_sel) ? nib_terminate_sel : NULL;
     if (!action_target && same_type(s,"setMenu:")) fallback="setMenu:";
-    extern const char set_initial_sel[];
+    extern const char set_initial_sel[], set_search_menu_sel[];
     if (!action_target && same_type(s,set_initial_sel)) fallback=set_initial_sel;
+    if (!action_target && same_type(s,set_search_menu_sel)) fallback=set_search_menu_sel;
     if (action_target==menu_class && same_type(s,submenu_action_sel)) fallback=submenu_action_sel;
     if (action_target==popup_cell_class && same_type(s,popup_action_sel)) return popup_action_sel;
     if (action_target==app_class && same_type(s,about_panel_sel)) fallback=about_panel_sel;

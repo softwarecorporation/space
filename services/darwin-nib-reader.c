@@ -1,5 +1,15 @@
 #include "darwin-keyed-plist.h"
 
+#ifdef SPACE_NIB_STARTUP_PLAN
+#include "darwin-nib-plan.h"
+enum { plan_rows=1536, pk_data=nib_defaults+1, pk_array, pk_mut_array, pk_set,
+       pk_outlet, pk_action, pk_local, pk_resource, pk_font, pk_button_source, pk_icc, pk_gray, pk_color,
+       pk_dictionary, pk_corner, pk_header_cell, pk_sort, pk_nib, pk_pan, pk_proxy, pk_help, pk_cell_view, pk_binding,
+       pk_options, pk_submit, pk_cancel, pk_box_title, pk_header_clip, pk_reuse_map,
+       pk_string, pk_integer, pk_descriptor, pk_nil, pk_return, pk_bytes, pk_false, pk_wide, pk_backspace };
+static unsigned plan_descriptor(struct nib_reader *r,unsigned ref);
+#endif
+
 static unsigned nib_object(struct nib_reader *r,unsigned uid)
 {
     return nib_ref(r, r->objects, uid);
@@ -13,8 +23,13 @@ static unsigned instance_ref(struct nib_reader *r, unsigned obj, const char *fie
 static int nib_array(struct nib_reader *r,unsigned array,struct nib_span *list)
 {
     unsigned desc=nib_descriptor(r,array);
-    return (nib_class(r,desc,"NSArray",0) || nib_class(r,desc,"NSMutableArray","NSArray")) &&
-        nib_span(r,nib_field(r,array,"NS.objects"),10,list);
+#ifdef SPACE_NIB_STARTUP_PLAN
+    unsigned kind=plan_descriptor(r,desc);
+    if (kind!=pk_array && kind!=pk_mut_array) return 0;
+#else
+    if (!nib_class(r,desc,"NSArray",0) && !nib_class(r,desc,"NSMutableArray","NSArray")) return 0;
+#endif
+    return nib_span(r,nib_field(r,array,"NS.objects"),10,list);
 }
 
 static int nib_connections(const unsigned char *bytes, unsigned size, struct nib_reader *r,
@@ -25,11 +40,16 @@ static int nib_connections(const unsigned char *bytes, unsigned size, struct nib
     if (!keyed_envelope(bytes, size, r, &archive)) return 0;
     unsigned top = nib_field(r, archive, "$top");
     unsigned data = instance_ref(r,top,"IB.objectdata");
-    if (!nib_class(r, nib_descriptor(r, data), "NSIBObjectData", 0)) return 0;
     unsigned root_uid = nib_uid(r, nib_field(r, data, "NSRoot"));
     unsigned root = nib_object(r,root_uid);
-    if (!nib_class(r, nib_descriptor(r, root), "NSCustomObject", 0) ||
-        !nib_span(r, instance_ref(r,root,"NSClassName"), 5, &owner_name) ||
+#ifdef SPACE_NIB_STARTUP_PLAN
+    if (plan_descriptor(r,nib_descriptor(r,data))!=pk_data ||
+        plan_descriptor(r,nib_descriptor(r,root))!=nib_custom) return 0;
+#else
+    if (!nib_class(r,nib_descriptor(r,data),"NSIBObjectData",0) ||
+        !nib_class(r,nib_descriptor(r,root),"NSCustomObject",0)) return 0;
+#endif
+    if (!nib_span(r, instance_ref(r,root,"NSClassName"), 5, &owner_name) ||
         !owner_name.n || (application_owner && !nib_equal(owner_name, "NSApplication"))) return 0;
     if (!nib_array(r,instance_ref(r,data,"NSConnections"),connections) || connections->n > 512) return 0;
     *owner = root_uid;
@@ -297,7 +317,6 @@ int darwin_nib_menu_command(const unsigned char *bytes, unsigned size, const cha
 #endif
 
 #ifdef SPACE_NIB_STARTUP_PLAN
-#include "darwin-nib-window.h"
 
 static unsigned instance_uid(struct nib_reader *r, unsigned obj, const char *field)
 {
@@ -330,14 +349,6 @@ static int nib_geometry(struct nib_reader *r, unsigned ref, int size_only, struc
     *rect = (struct nib_rect){n[0], n[1], n[2], n[3]};
     return i == s.n && rect->w && rect->h;
 }
-
-#include "darwin-nib-plan.h"
-
-enum { plan_rows=1536, pk_data=nib_defaults+1, pk_array, pk_mut_array, pk_set,
-       pk_outlet, pk_action, pk_local, pk_resource, pk_font, pk_button_source, pk_icc, pk_gray, pk_color,
-       pk_dictionary, pk_corner, pk_header_cell, pk_sort, pk_nib, pk_pan, pk_proxy, pk_help, pk_cell_view, pk_binding,
-       pk_options, pk_submit, pk_cancel, pk_box_title, pk_header_clip, pk_reuse_map,
-       pk_string, pk_integer, pk_descriptor, pk_nil, pk_return, pk_bytes, pk_false, pk_wide, pk_backspace };
 
 /* A trailing control byte selects a shared superclass chain. All chains
  * end in NSObject. Packed strings avoid RX pointer relocations. */
@@ -904,6 +915,8 @@ static int plan_link(struct plan_reader *p,struct darwin_nib_plan *q,unsigned ui
         } else if (p->kind[src]==nib_popup) {
             if (!nib_equal(s,"menu") || p->kind[dst]!=nib_menu ||
                 p->kind[q->objects[p->slot[dst]-1].parent]==nib_popup_cell) return 0;
+        } else if (p->kind[src]==nib_search && nib_equal(s,"searchMenuTemplate")) {
+            if (p->kind[dst]!=nib_menu || q->objects[p->slot[dst]-1].parent!=q->owner) return 0;
         } else if (p->kind[src]==nib_window_template && nib_equal(s,"initialFirstResponder")) {
             const struct nib_plan_object *field=&q->objects[p->slot[dst]-1];
             if (field->kind!=nib_search || (field->flags&nib_plan_disabled) ||
@@ -1474,9 +1487,9 @@ int darwin_nib_main_plan(const unsigned char *bytes,unsigned size,struct darwin_
     if (!nib_launch_shape(&r,nib_be(bytes+size-16,8),links,owner,delegate))
         return darwin_nib_startup_plan(bytes,size,q);
     struct nib_plan_text app,name,label;
-    if (!nib_class(&r,nib_descriptor(&r,c),"NSNibOutletConnector","NSNibConnector") ||
+    if (plan_descriptor(&r,nib_descriptor(&r,c))!=pk_outlet ||
         instance_uid(&r,c,"NSSource")!=owner || !plan_text(&r,instance_ref(&r,c,"NSLabel"),&label) ||
-        !nib_equal(plan_slice(&r,label),"delegate") || !nib_class(&r,nib_descriptor(&r,dest),"NSCustomObject",0) ||
+        !nib_equal(plan_slice(&r,label),"delegate") || plan_descriptor(&r,nib_descriptor(&r,dest))!=nib_custom ||
         !plan_text(&r,instance_ref(&r,dest,"NSClassName"),&name) || !plan_identifier(plan_slice(&r,name)) ||
         !plan_text(&r,instance_ref(&r,nib_object(&r,owner),"NSClassName"),&app)) return 0;
     q->owner=owner; q->delegate=delegate; q->object_count=2; q->link_count=1;

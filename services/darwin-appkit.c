@@ -1173,8 +1173,9 @@ struct projected_search {
     const void *placeholder;
     signed char whole;
     struct delegate_slot slot;
+    struct menu *menu_template;
 };
-_Static_assert(sizeof(struct projected_search)==128,"NSSearchField storage");
+_Static_assert(sizeof(struct projected_search)==136,"NSSearchField storage");
 _Static_assert(sizeof(struct button_cell)==64 && sizeof(struct projected_button)<=88 &&
     sizeof(struct projected_control)==64 && sizeof(struct projected_window)==88 &&
     sizeof(struct projected_content)==56, "projected window method layout");

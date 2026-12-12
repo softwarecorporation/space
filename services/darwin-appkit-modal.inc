@@ -160,6 +160,17 @@ static void draw_text(const char *s,struct area r,int x,int y0,int y1,uint32_t f
 
 const void *search_value(struct projected_search *s) { return s->field.control.value ?: empty_text; }
 const void *search_placeholder(struct projected_search *s) { return s->placeholder; }
+struct menu *search_menu(struct projected_search *s) { return s->menu_template; }
+void search_set_menu(struct projected_search *s,const char *cmd,struct menu *menu)
+{
+    (void)cmd;
+    if (menu) require_instance_class(menu,menu_class);
+    appkit_send(menu,"retain");
+    struct menu *old=s->menu_template;
+    s->menu_template=menu;
+    appkit_send(old,"release");
+}
+
 signed char search_whole(struct projected_search *s) { return s->whole; }
 void search_set_whole(struct projected_search *s,const char *cmd,signed char whole)
 {
@@ -193,6 +204,7 @@ void search_set_delegate(struct projected_search *s,const char *cmd,const void *
 void search_dealloc(struct projected_search *s)
 {
     search_set_delegate(s,NULL,NULL);
+    appkit_send(s->menu_template,"release");
     if (s->cell) s->cell->owner=NULL;
     appkit_send(s->cell,"release"); appkit_send(s->placeholder,"release");
     appkit_super_dealloc(s,search_class);
