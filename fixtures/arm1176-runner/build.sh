@@ -40,8 +40,13 @@ xxd -i < "$build/printf.bin" > "$build/printf.inc"
 cp "$build/msg-send.bin" "$out/msg-send.bin"
 llvm-nm-19 -g --defined-only "$build/msg-send.arm" "$build/putchar.arm" "$build/perror.arm" | awk '$2=="T" {print "#define OFF_"$3" 0x"$1}' > "$build/guest-offsets.h"
 # Link guest calls and literal pools before exporting addresses to the x86 runner.
-for name in live term mach foundation layer uikit cfstring protocol coresurface libgcc crtlink color; do
+for name in live term mach foundation layer uikit cfstring protocol coresurface libgcc crtlink color log; do
     unit=live-images; entry=${name}_register; extra=(); fp=()
+    if [[ $name == log ]]; then
+        unit=../../services/darwin-armv6-log; entry=NSLog
+        ro=$(awk '$2=="ARM_LOG_RO" {print $3}' "$here/live-layout.h")
+        extra=("--section-start=.rodata=$ro" "--defsym=objc_msgSend=$((dispatch+off))")
+    fi
     if [[ $name == color ]]; then
         unit=../../services/darwin-armv6-color; entry=CGColorCreate
         extra=("--defsym=guest_malloc=$(awk '$2=="ARM_MALLOC" {print $3}' "$here/live-layout.h")"
@@ -120,7 +125,7 @@ for name in live term mach foundation layer uikit cfstring protocol coresurface 
     llvm-objcopy-19 -O binary --only-section=.text "$build/$name.elf" "$build/$name.bin"
     xxd -i < "$build/$name.bin" > "$build/$name.inc"
     llvm-nm-19 -g --defined-only "$build/$name.elf" | awk '$2=="T" || $2=="R" {print "#define VA_"$3" 0x"$1}' > "$build/$name-symbols.h"
-    if [[ $name == foundation || $name == layer || $name == uikit || $name == cfstring || $name == protocol || $name == coresurface || $name == crtlink ]]; then
+    if [[ $name == foundation || $name == layer || $name == uikit || $name == cfstring || $name == protocol || $name == coresurface || $name == crtlink || $name == log ]]; then
         llvm-objcopy-19 --dump-section .rodata="$build/$name-ro.bin" "$build/$name.elf"
         xxd -i < "$build/$name-ro.bin" > "$build/$name-ro.inc"
     fi

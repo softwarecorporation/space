@@ -16,6 +16,7 @@
 #include "cfstring-symbols.h"
 #include "uikit-symbols.h"
 #include "protocol-symbols.h"
+#include "log-symbols.h"
 #include "guest-offsets.h"
 #include "../../services/darwin-armv6-macho.h"
 #include "../../services/darwin-armv6-objc1.h"
@@ -41,8 +42,8 @@ static unsigned image_capacity=65536;
 static uint32_t ool_page[page/4];
 static uint32_t pagezero_bytes;
 static int ool_live;
-enum { prior_region_ceiling=max_regions+26, cs_region_slots=8, color_region_slots=4 };
-static struct region { uint32_t base, length, perm; unsigned char *storage; } regions[prior_region_ceiling+cs_region_slots+color_region_slots+arm_max_sections+3];
+enum { prior_region_ceiling=max_regions+26, cs_region_slots=8, color_region_slots=4, log_region_slots=3 };
+static struct region { uint32_t base, length, perm; unsigned char *storage; } regions[prior_region_ceiling+cs_region_slots+color_region_slots+log_region_slots+arm_max_sections+3];
 static unsigned count, region_limit=max_regions,region_ceiling=prior_region_ceiling;
 static int process_image;
 static int uikit_mapped;
@@ -172,6 +173,10 @@ static const unsigned char dispatch[] = {
 #include "rect_contains_point.inc"
 }, color_code[] = {
 #include "color.inc"
+}, log_code[] = {
+#include "log.inc"
+}, log_ro[] = {
+#include "log-ro.inc"
 }, translation[] = {
 #include "make_translation.inc"
 }, output_code[] = {
@@ -228,6 +233,7 @@ _Static_assert(ARM_UIKIT_CODE+sizeof uikit_code<=ARM_CFSTRING_CODE && sizeof uik
 _Static_assert(sizeof layer_code<=page && sizeof layer_ro<=page,"ARM LayerKit mapping bounds");
 _Static_assert(sizeof cs_code<=page && sizeof cs_ro<=page,"ARM CoreSurface mapping bounds");
 _Static_assert(sizeof color_code<=page,"ARM CoreGraphics color mapping bounds");
+_Static_assert(sizeof log_code<=page && sizeof log_ro<=page,"ARM log mapping bounds");
 _Static_assert(sizeof gcc_code<=page && sizeof crt_code<=page && sizeof crt_ro<=page,"ARM runtime mappings");
 static const uint32_t layer_vas[]={VA_lk_layer};
 static const uint32_t protocol_vas[]={VA_objc_object,VA_objc_protocol_class};
@@ -252,7 +258,7 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
        stdio_open, stdio_read, stdio_close, malloc_fn, free_fn, perror_fn, printf_fn, default_locale, cthread_hook,
        pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn,
-       mach_start_fn, mach_start_hook, literal_class };
+       mach_start_fn, mach_start_hook, literal_class, log_fn };
 enum { stdio_base=0x18a000, malloc_va=ARM_MALLOC, free_va=ARM_FREE };
 enum { perror_va=0x18c000 };
 enum { dispatch_base = ARM_DISPATCH_CODE, output_base = ARM_PUTCHAR };
@@ -301,6 +307,7 @@ static const struct arm_export exports[] = {
     [mach_start_fn] = MACH("_mach_init",startup),
     [mach_start_hook] = {libsystem,"_mach_init_routine",ARM_MACH_INIT_CELL,rd|wr,4,NULL},
     [literal_class] = {corefoundation,"___CFConstantStringClassReference",VA_cfstring_class,rd,0,NULL},
+    [log_fn] = {foundation,"_NSLog",VA_NSLog,rd|ex,0,NULL},
     /* 1A543a external absolute zeros. Link owner need not own the guest class. */
     CLASS_DEP(foundation,NSAutoreleasePool,foundation_pool), CLASS_DEP(corefoundation,NSObject,foundation_object),
     CLASS_DEP(corefoundation,NSArray,foundation_array), CLASS_DEP(corefoundation,NSMutableArray,foundation_mutable_array),
@@ -624,7 +631,11 @@ static uint32_t selected_name(int32_t i,uint32_t dest,uint32_t cap) {
 static int linked_svc(uint32_t pc) {
     uint32_t saved = cpu.spsr[ARM_BANK_SVC];
     uint32_t trap = 0u-cpu.r[12];
-    if (pc == output_base+OFF_putchar_write_svc && cpu.r[12] == 4 && cpu.r[0] == 1 && cpu.r[2] == 1) {
+    if (pc==VA_log_submit && cpu.r[1]<=512) {
+        unsigned len=cpu.r[1];
+        if (!len) { puts("ARM unsupported log format"); exit(1); }
+        if (write(STDERR_FILENO,span(cpu.r[0],len,rd),len)!=len) exit(1);
+    } else if (pc == output_base+OFF_putchar_write_svc && cpu.r[12] == 4 && cpu.r[0] == 1 && cpu.r[2] == 1) {
         unsigned char byte = read8(NULL,cpu.r[1]);
         ssize_t rc = write(STDOUT_FILENO,&byte,1);
         cpu.r[0] = rc < 0 ? errno : rc;
@@ -888,6 +899,14 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         needed[error_cell]=1;
     }
     int live = 0, mach = 0, sends = 0, draw = 0;
+    if (needed[log_fn]) {
+        region_limit+=log_region_slots;
+        region_ceiling+=log_region_slots;
+        if (!map(ARM_LOG_CODE,sizeof log_code,rd|ex,log_code,&used) ||
+            !map(ARM_LOG_RO,sizeof log_ro,rd,log_ro,&used)) return 2;
+        sends=1;
+        needed[log_fn]=0;
+    }
     int startup=needed[mach_start_fn] || needed[mach_start_hook];
     if (!needed[cthread_hook] && (needed[pthread_self_fn] || needed[pthread_main_fn] || needed[pthread_thread_fn] ||
         needed[pthread_top_fn] || needed[pthread_size_fn])) {

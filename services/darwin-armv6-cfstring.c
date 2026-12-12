@@ -18,7 +18,8 @@ static const unsigned char *encoded(const struct literal *s,const char *cmd,unsi
 static id identity(id self,const char *cmd) { return self; }
 static void release(id self,const char *cmd) {}
 static const struct cls *class_of(const struct literal *s,const char *cmd) { return s->isa; }
-LIST(methods,8,METHOD("length","I",length),{"characterAtIndex:","S12@0:4I8",(imp)character},
+LIST(methods,9,METHOD("length","I",length),{"characterAtIndex:","S12@0:4I8",(imp)character},
+     METHOD("description","@",identity),
      METHOD("UTF8String","*",utf8),{"cStringUsingEncoding:","*12@0:4I8",(imp)encoded},
      METHOD("class","#",class_of),METHOD("retain","@",identity),METHOD("release","v",release),
      METHOD("autorelease","@",identity));

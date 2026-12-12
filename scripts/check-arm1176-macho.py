@@ -165,8 +165,7 @@ def ordinary_launches(root, out, args, cases, common, boot):
         assert hashlib.sha256((args.mobileterminal/'Terminal').read_bytes()).hexdigest() == '34e91d5e4412cb96cd6bf5eafd149315ffeb8ed8f31808a3a73dd46ca8cb14ba'
         check('ordinary-mobileterminal',args.mobileterminal,[('darwinrun Terminal',
               'ARMv6 entry 1b70 segments 6 dylibs 9 imports 43 indirect 51 relocations 24\n'
-              'ARM resolved 41/73 references; first unsupported 3f30 _NSLog from '
-              '/System/Library/Frameworks/Foundation.framework/Foundation\n'
+              'ARM resolved 43/73 references; first unsupported 3f3c ___error from /usr/lib/libSystem.B.dylib\n'
               'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
 
 
@@ -403,6 +402,7 @@ def main():
         boot(combined,[*commands,commands[0]],out/(label+'-serial.log'))
     ordinary_launches(root, out, args, cases, common, boot)
     if args.iphone_sdk:
+        runpy.run_path(str(src/'check-log.py'))['check'](args,out/'log',boot)
         runpy.run_path(str(src/'check-cfstring.py'))['check'](args,out/'cfstring',boot)
         runpy.run_path(str(src/'check-heap.py'))['check'](args,out/'heap',boot)
         subprocess.run([sys.executable,src/'check-resource-stdio.py','--iphone-sdk',args.iphone_sdk,
