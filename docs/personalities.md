@@ -39,9 +39,9 @@ For [Sloth 2.9](https://github.com/sveinbjornt/Sloth/releases/tag/2.9), the
 second spelling selects the 454,720-byte Sparkle framework. The release passes
 `--verify-developer-id` on macOS. In QEMU the verified Sparkle image passes
 inspection, including its two run paths and a 16-byte jump table in `__text`.
-Sparkle binds `_CFBundleCopyInfoDictionaryInDirectory` and `_NSClassFromString`.
-Its next unresolved strong import is `_NSFileModificationDate`. Binding stops
-before app entry.
+Sparkle binds `_CFBundleCopyInfoDictionaryInDirectory`, `_NSClassFromString`,
+`_NSFileModificationDate` and `_NSZeroRect`. Its next unresolved strong import
+is AppKit's `NSBox`. Binding stops before app entry.
 
 For a bundled library, `LC_DATA_IN_CODE` describes inline data, not fixups.
 The loader checks that the table occupies a disjoint range of `__LINKEDIT`
@@ -472,9 +472,12 @@ does not change either alert. `runModal` remains an unsupported selector
 (guest exit 127), not a simulated button press. No window is created.
 
 The [Foundation keys client](../fixtures/darwin-foundation-keys/) reads
-three error domains, four NSError userInfo keys and seven file attribute keys
-and values as distinct, immutable NSStrings. Their text matches macOS 27.2:
+three error domains, four NSError userInfo keys and eight file attribute keys
+and values as distinct, immutable NSStrings. It also checks all 32 bytes of
+`NSZeroRect` as a direct aggregate, not a pointer slot. The strings use the
+Foundation values rather than assuming each symbol spells its value:
 for example, `NSURLErrorFailingURLErrorKey` contains `NSErrorFailingURLKey`.
+Reading `NSFileModificationDate` provides a dictionary key, not a timestamp.
 Reading these constants does not inspect a file, change its permissions or
 construct an NSError.
 

@@ -8,8 +8,10 @@ string_exports_begin
 string_export 'NSLocalizedRecoveryOptionsErrorKey', 'NSLocalizedRecoveryOptions'
 string_export 'NSLocalizedRecoverySuggestionErrorKey', 'NSLocalizedRecoverySuggestion'
 string_export 'NSFileGroupOwnerAccountID', 'NSFileGroupOwnerAccountID'
+string_export 'NSFileModificationDate', 'NSFileModificationDate'
 string_export 'NSFileOwnerAccountID', 'NSFileOwnerAccountID'
 string_export 'NSFilePosixPermissions', 'NSFilePosixPermissions'
+string_export 'NSFileSize', 'NSFileSize'
 string_export 'NSFileTypeDirectory', 'NSFileTypeDirectory'
 string_export 'NSFileTypeSymbolicLink', 'NSFileTypeSymbolicLink'
 string_export 'NSLocalizedFailureReasonErrorKey', 'NSLocalizedFailureReason'
@@ -89,16 +91,12 @@ global utf8_sel, byte_length_sel, description_sel
 foundation_header:
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
-%macro foundation_file_keys 1
-    %1 NSFileSize
-    %1 NSFileType
-%endmacro
 %macro foundation_error_keys 1
     %1 NSLocalizedDescriptionKey, 'NSLocalizedDescription'
 %endmacro
 %macro foundation_keys 1
     %1 NSCocoaErrorDomain
-    foundation_file_keys %1
+    %1 NSFileType
     foundation_error_keys %1
 %endmacro
 %macro key_export 1-2
@@ -106,6 +104,7 @@ dd 0, (exports_end-exports)/8
 %endmacro
 exports:
 dd inset_name-$$, inset-$$
+dd zero_rect_name-$$, zero_rect-$$
 dd log_name-$$, foundation_log_stub-$$
 dd bundle_export-$$, bundle_class-$$, pipe_export-$$, pipe_class-$$
 dd string_export-$$, string_class-$$, thread_export-$$, thread_class-$$
@@ -176,8 +175,7 @@ section .provider
 %ifndef SPACE_FOUNDATION_XML
 array_export: db '_OBJC_CLASS_$_NSArray',0
 %endif
-NSFileSize_symbol: db '_'
-NSFileSize_value: db 'NSFileSize',0
+class_lookup_export: db '_NSClassFromString',0
 array_name equ array_export + 14
 timer_name equ timer_export + 14
 archiver_export: db '_OBJC_CLASS_$_NSKeyedArchiver',0
@@ -380,8 +378,8 @@ key_object NSCocoaErrorDomain
 json_export: db '_OBJC_CLASS_$_NSJSONSerialization',0
 times 0x4fc-($-$$) db 0
 db 'NBR1'                       ; JSON consumes Create-rule numbers via NUMBOX01
-times 0x500-($-$$) db 0
-foundation_file_keys key_object
+times 0x508-($-$$) db 0
+key_object NSFileType
 foundation_error_keys key_object
 foundation_class archiver, 24, archiver_methods, archiver_class_methods, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
 foundation_class pipe, 80, pipe_methods, pipe_class_methods
@@ -391,23 +389,14 @@ thread_name equ thread_export + 14
 pipe_name equ pipe_export + 14
 times 0x5be-($-$$) db 0
 inset_name: db '_NSInsetRect',0
-NSAssertionHandlerKey_symbol: db '_NSAssertionHandlerKey',0
-NSAssertionHandlerKey_value equ assertion_name
-%ifdef SPACE_FOUNDATION_XML
 timer_export: db '_OBJC_CLASS_$_NSTimer',0
-%else
-paths_export: db '_NSSearchPathForDirectoriesInDomains',0
-%endif
+align 8, db 0
+zero_rect: dq 0, 0, 0, 0
 times 0x608-($-$$) db 0
 db 'INS2'                       ; honors the loader-published instance end
 db 'INS1'                       ; notification senders may use the split instance arena
 center_class: dq center_meta, DARWIN_ROOT_CLASS, 0, 0, center_ro
 %macro key_spelling 1-2
-%ifidn %1, NSFileSize
-%exitmacro
-%elifidn %1, NSFileType
-%exitmacro
-%endif
     %defstr %%text %1
     %1 %+ _symbol: db '_'
 %if %0 == 2
@@ -448,15 +437,16 @@ section .provider
 array_export: db '_OBJC_CLASS_$_NSArray',0
 charset_export: db '_OBJC_CLASS_$_NSCharacterSet',0
 xml_node_export: db '_OBJC_CLASS_$_NSXMLNode',0
-NSFileType_symbol: db '_'
-NSFileType_value: db 'NSFileType',0
 %else
 key_spelling NSCocoaErrorDomain
 %endif
+key_spelling NSFileType
 foundation_error_keys key_spelling
 unarchiver_export: db '_OBJC_CLASS_$_NSKeyedUnarchiver',0
 foundation_class unarchiver, 24, unarchiver_methods, unarchiver_class_methods, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
-class_lookup_export: db '_NSClassFromString',0
+NSAssertionHandlerKey_symbol: db '_NSAssertionHandlerKey',0
+NSAssertionHandlerKey_value equ assertion_name
+zero_rect_name: db '_NSZeroRect',0
 section .rodata
 bundle_identifier_sel: db 'bundleIdentifier',0
 bundle_info_sel: db 'objectForInfoDictionaryKey:',0
@@ -476,7 +466,6 @@ foundation_class mutable_request, 56, mutable_request_methods, 0, request_class,
 foundation_class script, 40, script_methods, 0, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
 script_export: db '_OBJC_CLASS_$_NSAppleScript',0
 script_name equ script_export + 14
-foundation_file_keys key_spelling
 foundation_class json, 56, 0, json_class_methods, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
 times 0x920-($-$$) db 0
 db 'FRC1'                        ; Foundation's instance category on NSObject
@@ -657,11 +646,7 @@ download_name equ download_export + 14
 exception_name equ exception_export + 14
 foundation_class exception, 40, exception_methods, exception_class_methods
 handle_export: db '_OBJC_CLASS_$_NSFileHandle',0
-%ifdef SPACE_FOUNDATION_XML
 paths_export: db '_NSSearchPathForDirectoriesInDomains',0
-%else
-charset_export: db '_OBJC_CLASS_$_NSCharacterSet',0
-%endif
 charset_name equ charset_export + 14
 handle_name equ handle_export + 14
 times 0xea0-($-$$) db 0
@@ -671,9 +656,7 @@ manager_name equ manager_export + 14
 %ifdef SPACE_FOUNDATION_XML
 center_export: db '_OBJC_CLASS_$_NSNotificationCenter',0
 %else
-timer_export: db '_OBJC_CLASS_$_NSTimer',0
-NSFileType_symbol: db '_'
-NSFileType_value: db 'NSFileType',0
+charset_export: db '_OBJC_CLASS_$_NSCharacterSet',0
 %endif
 times 0xf30-($-$$) db 0
 foundation_class manager, 8, manager_methods, manager_class_methods
@@ -1339,11 +1322,11 @@ align 8, db 0
 %%string: dq string_class, %%bytes
 %%bytes: db %3,0
 %endmacro
-xml_failure xml_options, 1, 'Expected a file URL and supported XML options.'
-xml_failure xml_read, 2, 'Cannot read XML file (4096 byte limit).'
-xml_failure xml_parse, 3, 'Invalid, unsupported or oversized XML document.'
-xml_failure xml_path, 4, 'Expected a bounded absolute child-name path.'
-xml_failure xml_limit, 5, 'XML result exceeds the guest collection or allocation limit.'
+xml_failure xml_options, 1, 'Unsupported XML URL or options.'
+xml_failure xml_read, 2, 'XML read failed (4096 B limit).'
+xml_failure xml_parse, 3, 'Invalid or unsupported XML.'
+xml_failure xml_path, 4, 'Expected an absolute child path.'
+xml_failure xml_limit, 5, 'XML result exceeds guest limits.'
 align 8, db 0
 xml_errors: dq xml_options, xml_read, xml_parse, xml_path, xml_limit
 %endif

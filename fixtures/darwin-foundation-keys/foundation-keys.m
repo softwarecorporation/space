@@ -1,6 +1,7 @@
 #include <CoreFoundation/CFURL.h>
 #import <Foundation/NSError.h>
 #import <Foundation/NSFileManager.h>
+#import <Foundation/NSGeometry.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSURL.h>
 #import <Foundation/NSURLError.h>
@@ -8,6 +9,8 @@
 #include <string.h>
 
 int main(void) {
+    const NSRect zero = {{0, 0}, {0, 0}};
+    if (memcmp(&NSZeroRect, &zero, sizeof zero)) return 10;
     const struct {
         NSString *const volatile *slot;
         const char *name;
@@ -19,6 +22,7 @@ int main(void) {
 #define URL_KEY(symbol, cf_symbol) { &symbol, #symbol, sizeof(#symbol) - 1, &cf_symbol }
         KEY(NSCocoaErrorDomain),
         KEY(NSFileGroupOwnerAccountID),
+        KEY(NSFileModificationDate),
         KEY(NSFileOwnerAccountID),
         KEY(NSFilePosixPermissions),
         KEY(NSFileSize),
