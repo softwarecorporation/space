@@ -247,6 +247,7 @@ static __attribute__((noinline)) void stage_main(const void *app,struct main_nib
             item->state->tag=o->tag; item->state->separator=!!(o->flags&nib_plan_separator);
             item->state->enabled=!(o->flags&nib_plan_disabled);
             if (o->tooltip.len) item->state->tooltip=menu_text(bytes,o->tooltip);
+            if (o->menu_defaults_key.len) item->state->defaults_key=archive_cf_string(bytes,o->menu_defaults_key);
             g->objects[i]=item;
         } else if (o->kind==nib_defaults) {
             extern __attribute__((visibility("hidden"))) void *shared_controller(void);

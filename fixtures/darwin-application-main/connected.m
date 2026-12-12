@@ -8,8 +8,8 @@
 
 static id updater, received;
 #ifdef BINDING
-static BOOL switchState(NSButton *button, NSInteger state) {
-    return button.state==state && button.cell.state==state;
+static BOOL boundState(NSButton *button, NSMenuItem *item, NSInteger state) {
+    return button.state==state && button.cell.state==state && item.state==state;
 }
 #endif
 #ifdef PROVIDER_LINKS
@@ -145,8 +145,11 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     if (!values || [defaults objectForKey:key] || [values valueForKey:key]) exit(45);
 #ifdef BINDING
     NSButton *button=[children objectAtIndex:10];
+    NSMenuItem *item=[menu itemAtIndex:2];
     NSString *bound=@"showApplicationsOnly";
-    if (![button.title isEqualToString:@"Applications Only"] || !switchState(button,NSOnState) ||
+    if (!item.enabled || item.isSeparatorItem || item.action || ![item.title isEqualToString:@"Applications Only"] ||
+        ![item.keyEquivalent isEqualToString:@"7"] || item.keyEquivalentModifierMask!=NSEventModifierFlagCommand) exit(54);
+    if (![button.title isEqualToString:@"Applications Only"] || !boundState(button,item,NSOnState) ||
         [values valueForKey:bound]!=(__bridge id)kCFBooleanTrue) exit(49);
 #endif
     [values setValue:(__bridge id)kCFBooleanTrue forKey:key];
@@ -154,16 +157,27 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     [defaults setObject:(__bridge id)kCFBooleanFalse forKey:key];
     if ([values valueForKey:key]!=(__bridge id)kCFBooleanFalse || controller.hasUnappliedChanges) exit(47);
 #ifdef BINDING
-    if (!switchState(button,NSOnState) || ![defaults boolForKey:bound]) exit(50);
+    if (!boundState(button,item,NSOnState) || ![defaults boolForKey:bound]) exit(50);
     [defaults setObject:(__bridge id)kCFBooleanFalse forKey:bound];
-    if (!switchState(button,NSOffState)) exit(51);
+    if (!boundState(button,item,NSOffState)) exit(51);
     [values setValue:(__bridge id)kCFBooleanTrue forKey:bound];
-    if (!switchState(button,NSOnState) || ![defaults boolForKey:bound]) exit(52);
+    if (!boundState(button,item,NSOnState) || ![defaults boolForKey:bound]) exit(52);
     [defaults setObject:(__bridge id)kCFBooleanTrue forKey:key];
     [button performClick:nil];
-    if (!switchState(button,NSOffState) || [defaults objectForKey:bound]!=(__bridge id)kCFBooleanFalse ||
+    if (!boundState(button,item,NSOffState) || [defaults objectForKey:bound]!=(__bridge id)kCFBooleanFalse ||
         [values valueForKey:bound]!=(__bridge id)kCFBooleanFalse || ![defaults boolForKey:key]) exit(53);
     puts("connected: awake verified seeded switch, defaults and proxy updates, isolated click writeback");
+    menu.autoenablesItems=NO;
+    item.enabled=NO;
+    [menu performActionForItemAtIndex:2];
+    if (item.enabled || !boundState(button,item,NSOffState) || [defaults objectForKey:bound]!=(__bridge id)kCFBooleanFalse ||
+        [values valueForKey:bound]!=(__bridge id)kCFBooleanFalse || ![defaults boolForKey:key]) exit(55);
+    [defaults setObject:(__bridge id)kCFBooleanFalse forKey:key];
+    item.enabled=YES;
+    [menu performActionForItemAtIndex:2];
+    if (!item.enabled || item.action || !boundState(button,item,NSOnState) || [defaults objectForKey:bound]!=(__bridge id)kCFBooleanTrue ||
+        [values valueForKey:bound]!=(__bridge id)kCFBooleanTrue || [defaults objectForKey:key]!=(__bridge id)kCFBooleanFalse) exit(56);
+    puts("connected: awake verified Command-7, disabled menu ignored and isolated menu writeback");
 #endif
     puts("connected: awake verified shared defaults, 25 outlets and 27 actions");
 #else

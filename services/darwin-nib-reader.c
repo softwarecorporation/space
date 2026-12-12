@@ -1101,7 +1101,8 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
             return !o->key.len && sub==NIB_BAD && target==owner && plan_string_field(r,obj,"NSAction",&action) &&
                 nib_equal(plan_slice(r,action),"_popUpItemAction:") && plan_link(p,q,0,nib_inline_action,u,owner,action);
         }
-        if (nib_field(r,obj,"NSState")!=NIB_BAD || nib_field(r,obj,"NSKeyEquivModMask")!=NIB_BAD) return 0;
+        if (nib_field(r,obj,"NSState")!=NIB_BAD || (nib_field(r,obj,"NSKeyEquivModMask")!=NIB_BAD &&
+            !plan_int_is(r,obj,"NSKeyEquivModMask",1048576))) return 0;
         if (sub==NIB_BAD) return target==NIB_BAD && nib_field(r,obj,"NSAction")==NIB_BAD;
         return sub==target && p->kind[sub]==nib_menu && q->objects[p->slot[sub]-1].parent==u &&
             plan_string_field(r,obj,"NSAction",&action) && nib_equal(plan_slice(r,action),"submenuAction:") &&
@@ -1355,12 +1356,20 @@ int darwin_nib_startup_plan(const unsigned char *bytes,unsigned size,struct darw
         if (p.kind[u]==pk_binding) {
             struct nib_reader *r=&p.r;
             unsigned src=instance_uid(r,c,"NSSource"), dst=instance_uid(r,c,"NSDestination");
-            if (src>=r->objects.n || dst>=r->objects.n || p.kind[src]!=nib_button_view || p.kind[dst]!=nib_defaults ||
+            if (src>=r->objects.n || dst>=r->objects.n || !p.slot[src] || p.kind[dst]!=nib_defaults ||
                 !plan_int_is(r,c,"NSNibBindingConnectorVersion",2) || !nib_string(r,instance_ref(r,c,"NSBinding"),"value")) return 0;
-            unsigned cell=instance_uid(r,nib_ref(r,r->objects,src),"NSCell");
-            struct nib_plan_text *key=&q.objects[p.slot[src]-1].key;
+            struct nib_plan_object *source=&q.objects[p.slot[src]-1];
+            unsigned obj=nib_ref(r,r->objects,src);
+            struct nib_plan_text *key;
+            if (source->kind==nib_button_view) {
+                unsigned cell=instance_uid(r,obj,"NSCell");
+                if (cell>=r->objects.n || !p.slot[cell] || !(q.objects[p.slot[cell]-1].flags&nib_plan_switch)) return 0;
+                key=&source->key;
+            } else if (source->kind==nib_item && !(source->flags&nib_plan_separator) && nib_field(r,obj,"NSTarget")==NIB_BAD) {
+                key=&source->menu_defaults_key;
+            } else return 0;
             struct nib_span path,name;
-            if (cell>=r->objects.n || !p.slot[cell] || !(q.objects[p.slot[cell]-1].flags&nib_plan_switch) || key->len ||
+            if (key->len ||
                 !nib_span(r,instance_ref(r,c,"NSKeyPath"),5,&path) || path.n<=7 ||
                 !nib_span(r,instance_ref(r,c,"NSLabel"),5,&name) || name.n!=path.n+7 ||
                 !plan_word((struct nib_span){name.p,14},"value: values.",14) ||

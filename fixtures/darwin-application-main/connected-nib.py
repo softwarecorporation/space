@@ -6,7 +6,8 @@ from pathlib import Path
 raw=Path(sys.argv[1]).read_bytes()
 assert hashlib.sha256(raw).hexdigest()=='05db1252c7787601fbeed032835166ca0a97731317f760587c3509e57efb1e5e'
 mode=sys.argv[2]
-binding=mode in ('binding','duplicate-binding','binding-path','binding-label','binding-target','binding-push')
+menu_binding=mode in ('binding','duplicate-menu-binding','separator-binding','binding-mask')
+binding=menu_binding or mode in ('duplicate-binding','binding-path','binding-label','binding-target','binding-push')
 if binding: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's Switches.nib
 a=plistlib.loads(raw); o=a['$objects']; uid=plistlib.UID
 d=o[a['$top']['IB.objectdata'].data]
@@ -59,6 +60,19 @@ if binding or mode in ('defaults','bad-defaults','duplicate-defaults'):
               'NSDestination':uid(9) if mode=='binding-target' else controller}
         connectors.append(add(link))
         if mode=='duplicate-binding': connectors.append(add(link.copy()))
+        if menu_binding:
+            # Sloth UID 845. Reuse a separator slot to preserve all action positions.
+            item=o[o[14]['NSMenuItems'].data]['NS.objects'][2]
+            entry=o[item.data]
+            assert entry['NSIsSeparator'] and entry['NSIsDisabled']
+            if mode!='separator-binding':
+                del entry['NSIsSeparator'],entry['NSIsDisabled']
+                entry['NSTitle']=cell['NSContents']
+                entry['NSKeyEquiv']=add('7')
+                entry['NSKeyEquivModMask']=1048576 if mode!='binding-mask' else 1048577
+            menu_link=dict(link,NSSource=item)
+            connectors.append(add(menu_link))
+            if mode=='duplicate-menu-binding': connectors.append(add(menu_link.copy()))
     o[7]['NS.objects'].extend(connectors)
     for ref in (*controllers,*connectors):
         o[325]['NS.objects'].append(ref); o[326]['NS.objects'].append(add(ref.data))

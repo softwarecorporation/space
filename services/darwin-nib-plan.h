@@ -19,7 +19,7 @@ struct nib_plan_object {
     unsigned short uid, parent, kind, flags;
     unsigned ordinal; /* ordinal in NSMenuItems/NSSubviews */
     int tag;
-    struct nib_rect frame;
+    union { struct nib_rect frame; struct nib_plan_text menu_defaults_key; };
     union { struct nib_plan_text class_name, tooltip; }; /* Menu items have no custom class. */
     struct nib_plan_text value, key, on_image, mixed_image;
 };

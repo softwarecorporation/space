@@ -163,8 +163,15 @@ it through both defaults interfaces, then calls `performClick:` and checks
 the stored result and an unrelated key. It rejects duplicate bindings,
 nested paths, inconsistent labels, wrong destinations and push buttons.
 
-This is read-through state, not automatic redraw on defaults changes.
-Menu items, popup selection and binding options remain unsupported. The
+Eight matching menu items share those preferences. The SDK guest pairs
+connector 907 with the shape of 845 and checks that the checkbox and menu
+item see each other's writes. `performActionForItemAtIndex:` toggles the
+preference even without a selector. Disabled items do nothing. The reader
+rejects separator bindings and unexpected modifier masks. The guest reads
+Command-7 as metadata; this does not register a keyboard shortcut or draw a
+menu. State reads do not trigger automatic redraw on defaults changes.
+
+Popup selection and binding options remain unsupported. The
 first unrecognized descriptor is `NSDictionary` (row 865), used for the
 `NSConditionallySetsEnabled = false` binding option. Sloth exits 127 before
 initialization.

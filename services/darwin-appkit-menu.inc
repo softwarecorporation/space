@@ -1,7 +1,7 @@
 section .rodata
 extern item_owner, item_target, item_set_target, item_action, item_set_action, item_tag, item_set_tag
 extern item_submenu, item_has_submenu, item_enabled, item_set_enabled, item_is_separator
-extern item_key_mask, item_set_key_mask
+extern item_key_mask, item_set_key_mask, item_check_state
 extern item_tooltip, item_set_tooltip
 extern item_represented, item_set_represented
 global submenu_action_sel, about_panel_sel
@@ -51,6 +51,7 @@ item_methods: dd 24, (item_methods_end-$-8)/24
     dq set_action_sel, set_sel_type, item_set_action
     dq tag_sel, integer_type, item_tag
     dq set_tag_sel, index_void_type, item_set_tag
+    dq button_state_sel, integer_type, item_check_state
     dq enabled_sel, bool_type, item_enabled
     dq set_enabled_sel, set_enabled_type, item_set_enabled
     dq is_separator_sel, bool_type, item_is_separator

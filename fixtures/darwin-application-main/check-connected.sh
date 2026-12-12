@@ -27,7 +27,8 @@ done
 if grep -aEq 'submenuAction:|orderFrontStandardAboutPanel:' "$out/stock"; then echo 'stock client references provider selector' >&2; exit 1; fi
 if grep -aq 'setMenu:' "$out/outlet-client"; then echo 'outlet client references menu setter' >&2; exit 1; fi
 for mode in connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup scroll tree bad-progress bad-help duplicate-help progress defaults bad-defaults duplicate-defaults \
-            binding duplicate-binding binding-path binding-label binding-target binding-push; do
+            binding duplicate-binding binding-path binding-label binding-target binding-push \
+            duplicate-menu-binding separator-binding binding-mask; do
     run="$out/$mode"; app="$run/LaunchProbe.app/Contents"; mkdir -p "$app/MacOS" "$app/Resources"
     startup="$app/Resources/Startup.nib"
     case $mode in

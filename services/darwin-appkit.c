@@ -598,7 +598,7 @@ struct item_state {
     long tag;
     struct menu *submenu;
     unsigned long key_mask;
-    const void *tooltip, *represented;
+    const void *tooltip, *represented, *defaults_key;
     unsigned char enabled, separator;
 };
 struct menu {
@@ -624,6 +624,19 @@ static const struct item_state *item_read(const struct menu_item *i)
 {
     static const struct item_state zero={0};
     return i->state ? i->state : &zero;
+}
+static long bound_bool(const void *key)
+{
+    return (unsigned char)(uintptr_t)appkit_send(standard_defaults(),"boolForKey:",key);
+}
+static void toggle_default(const void *key)
+{
+    appkit_send(standard_defaults(),"setBool:forKey:",!bound_bool(key),key);
+}
+long item_check_state(const struct menu_item *i)
+{
+    const void *key=item_read(i)->defaults_key;
+    return key ? bound_bool(key) : 0;
 }
 struct menu *item_owner(const struct menu_item *i) { return item_read(i)->menu; }
 const void *item_target(const struct menu_item *i) { return item_read(i)->target; }
@@ -798,11 +811,11 @@ void menu_perform(struct menu *m, const char *cmd, unsigned long index)
     if (index >= m->count) appkit_unsupported();
     struct menu_item *i = m->items[index];
     struct item_state *s=i->state;
-    if (!s->action || !s->enabled || s->separator) return;
-    const void *app = appkit_send(app_class, "sharedApplication");
-    /* An action may remove its sender from the menu while handling the send. */
+    if (!s->enabled || s->separator || (!s->action && !s->defaults_key)) return;
+    /* A preference observer or action can remove its sender from the menu. */
     if (appkit_send(i, "retain") != i) appkit_unsupported();
-    appkit_send(app, "sendAction:to:from:", s->action, s->target, i);
+    if (s->defaults_key) toggle_default(s->defaults_key);
+    if (s->action) appkit_send(appkit_send(app_class,"sharedApplication"), "sendAction:to:from:", s->action, s->target, i);
     appkit_send(i, "release");
 }
 
@@ -1039,6 +1052,7 @@ void item_dealloc(struct menu_item *i, const char *cmd)
     appkit_send(i->key, "release");
     if (i->state) {
         appkit_send(i->state->tooltip,"release");
+        appkit_send(i->state->defaults_key,"release");
         appkit_send(i->state->represented,"release");
         void (*deallocate)(void *)=LIBC(free);
         if (!deallocate) appkit_unsupported();
@@ -1173,7 +1187,7 @@ long cell_state(const struct button_cell *cell)
 {
     if (libsystem_context()!=0) appkit_unsupported();
     const void *key=switch_key(cell);
-    if (key) return (unsigned char)(uintptr_t)appkit_send(standard_defaults(),"boolForKey:",key);
+    if (key) return bound_bool(key);
     return cell ? cell->checked : 0;
 }
 
@@ -1377,7 +1391,7 @@ void projected_click(struct projected_control *button)
     const char *action=cell_action(cell);
     if (cell && cell->is_switch) {
         const void *key=switch_key(cell);
-        if (key) appkit_send(standard_defaults(),"setBool:forKey:",!cell_state(cell),key);
+        if (key) toggle_default(key);
         else cell->checked^=1;
     }
     if (!action) return;
