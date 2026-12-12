@@ -1,4 +1,18 @@
-# Foundation `NSLog`
+# Darwin diagnostics
+
+## Apple System Log
+
+`asl.macho` uses the 10.12 SDK with a 10.11 deployment target. The client
+changes the input buffers after setting the sender and message, replaces a
+value with its own borrowed pointer, and sends levels 3, 7 and 4. Only the
+first and last reach guest stderr under the default Notice filter. The test
+also cycles through 512 message allocations and releases before exit.
+
+Space supports `Sender`, `Facility`, `Message` and numeric `Level` (0–7).
+The single diagnostic sink emits one copy even with `ASL_OPT_STDERR`.
+Queries and arbitrary fields are unsupported.
+
+## Foundation `NSLog`
 
 `nslog.macho` is an x86_64 macOS 10.12 SDK client. With no arguments after
 `argv[0]`, Space should exit 0 and emit these two UTF-8 lines, each followed by LF:

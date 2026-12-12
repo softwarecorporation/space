@@ -758,6 +758,8 @@ void guest_init_diagnostics(const char *arg0)
     program_name = name;
 }
 
+#include "darwin-asl.inc"
+
 static void write_error(struct stream *s, int code)
 {
     if ((unsigned)code > 106) { guest_fprintf(s, "Unknown error: %d\n", code); return; }

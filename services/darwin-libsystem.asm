@@ -73,6 +73,8 @@ dd perror_name, print_error, warn_name, warning, warnx_name, warning_text
 dd readlink_name, file_readlink
 dd statfs_name, file_statfs
 dd task_name, main_task
+dd asl_open_name, asl_open, asl_new_name, asl_new, asl_set_name, asl_set, asl_get_name, asl_get
+dd asl_send_name, asl_send, asl_release_name, asl_release, asl_close_name, asl_release, asl_free_name, asl_release
 exports_end:
 task_name: db '_space_main_task_v1',0
 rune_name: db '__DefaultRuneLocale',0
@@ -169,6 +171,14 @@ warn_name: db '_warn',0
 warnx_name: db '_warnx',0
 readlink_name: db '_readlink',0
 statfs_name: db '_statfs$INODE64',0
+asl_open_name: db '_asl_open',0
+asl_new_name: db '_asl_new',0
+asl_set_name: db '_asl_set',0
+asl_get_name: db '_asl_get',0
+asl_send_name: db '_asl_send',0
+asl_release_name: db '_asl_release',0
+asl_close_name: db '_asl_close',0
+asl_free_name: db '_asl_free',0
 
 ; Opaque ABI identities, not Objective-C classes with message dispatch.
 align 8, db 0
@@ -187,6 +197,13 @@ stderr_initial: dq 0x6000ff08, 0, 0
 allocate: jmp guest_malloc
 allocate_zeroed: jmp guest_calloc
 deallocate: jmp guest_free
+extern guest_asl_open, guest_asl_new, guest_asl_set, guest_asl_get, guest_asl_send, guest_asl_release
+asl_open: jmp guest_asl_open
+asl_new: jmp guest_asl_new
+asl_set: jmp guest_asl_set
+asl_get: jmp guest_asl_get
+asl_send: jmp guest_asl_send
+asl_release: jmp guest_asl_release
 copy_block: jmp block_copy
 release_block: jmp block_release
 assign_block: jmp block_assign

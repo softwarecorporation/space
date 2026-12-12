@@ -1190,6 +1190,12 @@ sed -n '/^space> darwinrun log$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(print
   'space> darwinrun log' "${log_lines[@]}" 'space> halt')
 echo 'PASS: NSLog formats UTF-8 and object descriptions; unsupported conversion writes no partial line'
 
+run_linked asl "$SPACE_DIR/fixtures/darwin-nslog/asl.macho" 'darwinrun asl\ndarwinrun asl\n' "$libsystem"
+asl_lines=('space> darwinrun asl' 'Updater [org.example:3] 100% ready' 'Worker [org.example:4] retry' 'darwin: process exit 0')
+sed -n '/^space> darwinrun asl$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${asl_lines[@]}" "${asl_lines[@]}" 'space> halt')
+echo 'PASS: guest ASL copies values, filters debug messages and releases records across launches'
+
 run_linked assertion-handler "$SPACE_DIR/fixtures/darwin-assertion-handler/assertion-handler.macho" \
   'darwinrun assert function-pass\ndarwinrun assert function-fail\ndarwinrun assert method-pass\ndarwinrun assert method-fail\ndarwinrun assert function-pass\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"

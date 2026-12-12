@@ -43,8 +43,13 @@ Sparkle binds `_CFBundleCopyInfoDictionaryInDirectory`, `_NSClassFromString`,
 `_NSFileModificationDate`, `_NSZeroRect`, AppKit's `NSBox` and Foundation's
 `NSOperationQueue`, then `NSViewController`. With plain Foundation, binding
 stops at `NSXMLDocument`. With XML Foundation, XML2, guest libunwind and
-QEMU `Nehalem,+rdrand`, Sparkle reaches `_asl_new` before app entry. The
-framework also imports `_asl_open`, `_asl_send` and `_asl_set`.
+QEMU `Nehalem,+rdrand`, Sparkle binds `_asl_new`, `_asl_open`, `_asl_send`
+and `_asl_set`. Its next unresolved import is `_dispatch_queue_create`.
+
+The [ASL client](../fixtures/darwin-nslog/asl.c) checks the diagnostic path
+used by Sparkle. Guest libSystem copies fields into the activation heap and
+writes accepted messages to guest stderr. There is no log daemon, persistent
+store, remote control or host logging service.
 
 For a bundled library, `LC_DATA_IN_CODE` describes inline data, not fixups.
 The loader checks that the table occupies a disjoint range of `__LINKEDIT`

@@ -30,3 +30,9 @@ llvm-objdump-19 --macho -d "$image" > "$out/disassembly.txt"
 test "$(grep -Fc 'symbol stub for: _NSLog' "$out/disassembly.txt")" = 3
 grep -A1 'Objc cfstring ref: @"stack-six"' "$out/disassembly.txt" | grep -Eq 'movq[[:space:]]+%rax, \(%rsp\)'
 cmp "$image" "$here/nslog.macho"
+
+clang-19 -target x86_64-apple-macos10.11 -isysroot "$sdk" -Os -Wall -Wextra -Werror \
+    -fno-stack-protector -c "$here/asl.c" -o "$out/asl.o"
+ld64.lld-19 -arch x86_64 -platform_version macos 10.11 10.12 -syslibroot "$sdk" \
+    "$out/asl.o" -lSystem -o "$out/asl.macho"
+cmp "$out/asl.macho" "$here/asl.macho"
