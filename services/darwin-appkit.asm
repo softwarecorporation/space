@@ -194,7 +194,9 @@ view_style:
     ret
 box_set_type:
     cmp rdx,4                   ; NSBoxPrimary through NSBoxCustom
-    jmp store_view_style
+    ja appkit_unsupported
+    mov [rdi+48],rdx
+    ret
 progress_set_style:
     cmp rdx,1                   ; NSProgressIndicatorStyle: bar or spinning
 store_view_style:
@@ -805,11 +807,13 @@ vc_methods: dd 24, (.end-$-8)/24
 
 section .rodata
 style_names box, 'NSBox'
-appkit_class box, view_class, view_meta, VIEW_SIZE+8, box_methods, 0, VIEW_SIZE
+appkit_class box, view_class, view_meta, 64, box_methods, 0, VIEW_SIZE
 section .rodata
 align 8, db 0
-box_methods: dd 24, 2
-    dq .type, count_type, view_style
+box_methods: dd 24, 4
+    dq superview_sel, object_types, projected_word40
+    dq archive_id_sel, count_type, projected_word56
+    dq .type, count_type, projected_word48
     dq .set_type, set_style_type, box_set_type
 .type: db 'boxType',0
 .set_type: db 'setBoxType:',0

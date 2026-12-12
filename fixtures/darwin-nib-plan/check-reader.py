@@ -32,7 +32,7 @@ class Plan(c.Structure):
 lib = c.CDLL(sys.argv[1]); plan = lib.darwin_nib_startup_plan
 plan.argtypes = [c.c_char_p,c.c_uint,c.POINTER(Plan)]
 classes = ['NSCustomObject','NSMenu','NSMenuItem','NSWindowTemplate','NSView','NSTextField','NSButton',
-           'NSImageView','NSTextFieldCell','NSButtonCell','NSImageCell','NSSearchField','NSSearchFieldCell']
+           'NSImageView','NSTextFieldCell','NSButtonCell','NSImageCell','NSSearchField','NSSearchFieldCell','NSBox']
 
 
 def run(blob, valid):
@@ -59,7 +59,7 @@ def run(blob, valid):
         v = o[x.uid]; cls = get(v,'$class')['$classname']; assert cls == classes[x.kind-1]
         p = o[x.parent]; ordinal = 0xffffffff
         if x.kind == 3: ordinal = members(p,'NSMenuItems').index(x.uid)
-        if x.kind in (6,7,8,12): ordinal = members(p,'NSSubviews').index(x.uid)
+        if x.kind in (6,7,8,12,14): ordinal = members(p,'NSSubviews').index(x.uid)
         assert ordinal == x.ordinal
         assert text(x.cls) == (value(v,'NSClassName') if x.kind==1 else value(v,'NSWindowClass') if x.kind==4 else '')
         flags = int(v.get('NSIsDisabled',False) or not v.get('NSEnabled',True)) + 2*int(v.get('NSIsSeparator',False))
@@ -73,7 +73,7 @@ def run(blob, valid):
             assert text(x.key) == value(v,'NSKeyEquiv')
             assert text(x.on) == value(get(v,'NSOnImage'),'NSResourceName')
             assert text(x.mixed) == value(get(v,'NSMixedImage'),'NSResourceName')
-        if x.kind in (4,5,6,7,8,12):
+        if x.kind in (4,5,6,7,8,12,14):
             field = 'NSWindowRect' if x.kind==4 else 'NSFrameSize' if x.kind==5 else 'NSFrame'
             geom = list(map(int,re.findall(r'-?\d+',value(v,field))))
             assert list(x.frame) == ([0,0]+geom if len(geom)==2 else geom)
@@ -82,6 +82,7 @@ def run(blob, valid):
         if x.kind == 10: assert text(x.key) == value(v,'NSKeyEquivalent')
         if x.kind == 11: assert text(x.value) == value(get(v,'NSContents'),'NSResourceName')
         if x.kind == 13: assert text(x.key) == value(v,'NSPlaceholderString')
+        if x.kind == 14: assert not (x.value.len or x.key.len or x.on.len or x.mixed.len)
         if 'NSAction' in v: expected.append((0,3,x.uid,v['NSTarget'].data,value(v,'NSAction')))
     for uid in members(data,'NSConnections'):
         v = o[uid]; outlet = get(v,'$class')['$classname']=='NSNibOutletConnector'
@@ -318,6 +319,38 @@ for desc,fn in search_bad.items():
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='wrong search target' and len(sys.argv)>3: (Path(sys.argv[3])/'BadSearch.nib').write_bytes(blob)
 
+# Sloth rows 97–107. Both separators share one private title cell; only
+# the boxes enter the view hierarchy, ownership table and OID map.
+a=plistlib.loads(searched); o=a['$objects']
+box_class=add({'$classname':'NSBox','$classes':['NSBox',*o[215]['$classes']]})
+offsets=add('{5, 5}')
+title_cell=add({'$class':U(172),'NSCellFlags':67108864,'NSCellFlags2':134217728,'NSSupport':U(180),
+                'NSBackgroundColor':U(164),'NSTextColor':U(169),'NSContents':add('Title')})
+for frame,priority in (('{{408, 160}, {5, 48}}','{750, 250}'),('{{120, 180}, {151, 5}}','{250, 750}')):
+    children=add({'$class':U(55),'NS.objects':[]})
+    box=add({'$class':box_class,'NSBoxType':2,'NSBorderType':3,'NSTransparent':False,'NSvFlags':268,
+             'NSTitlePosition':2,'NSTitleCell':title_cell,'NSOffsets':offsets,'NSHuggingPriority':add(priority),
+             'NSFrame':add(frame),'NSSubviews':children,'NSSuperview':U(152),'NSNextResponder':U(152),'NSNibTouchBar':U(0)})
+    o[153]['NS.objects'].append(box)
+    o[318]['NS.objects'].append(box); o[324]['NS.objects'].append(U(152))
+    o[325]['NS.objects'].append(box); o[326]['NS.objects'].append(add(box.data))
+boxes=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+q=run(boxes,True); assert q.n==74 and q.m==51
+if len(sys.argv)>3: (Path(sys.argv[3])/'Boxes.nib').write_bytes(boxes)
+reverse_uids(a)
+run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),True)
+
+box_bad = {
+    'wrong box type': lambda o: o[box.data].update(NSBoxType=0),
+    'nonempty separator': lambda o: o[children.data]['NS.objects'].append(U(field)),
+    'wrong title class': lambda o: o[title_cell.data].update({'$class':U(191)}),
+    'orphaned title': lambda o: o.append(o[title_cell.data].copy()),
+}
+for desc,fn in box_bad.items():
+    a=plistlib.loads(boxes); fn(a['$objects'])
+    try: run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),False)
+    except AssertionError as e: raise AssertionError(desc) from e
+
 # Sloth rows 69–74: synthesize only the ICC envelope, never the archived payload.
 def gray_profile(size=4456, tags=5):
     data=bytearray(size)
@@ -419,4 +452,4 @@ for desc, fn in bad.items():
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='wrong cell' and len(sys.argv)>3: (Path(sys.argv[3])/'Invalid.nib').write_bytes(b)
 if len(sys.argv)>3: (Path(sys.argv[3])/'Permuted.nib').write_bytes(permuted)
-print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return, eight shared-source switches and search field projected; custom gray metadata validated; {len(bad)+len(key_bad)+len(switch_bad)+len(search_bad)+len(gray_bad)} malformed and 5 expanded refusals left output untouched')
+print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return, eight shared-source switches, search field and two separators projected; custom gray metadata validated; {len(bad)+len(key_bad)+len(switch_bad)+len(search_bad)+len(box_bad)+len(gray_bad)} malformed and 5 expanded refusals left output untouched')

@@ -185,7 +185,7 @@ static struct nib_bind_result resolve_classes(const unsigned char *bytes, unsign
 {
     static const char *const kinds[] = {NULL, NULL, "NSMenu", "NSMenuItem", NULL, "NSView",
         "NSTextField", "NSButton", "NSImageView", "NSTextFieldCell", "NSButtonCell", "NSImageCell",
-        "NSSearchField", "NSSearchFieldCell"};
+        "NSSearchField", "NSSearchFieldCell", "NSBox"};
     struct nib_bind_result bad = {nib_bind_bad_plan, 0, NULL};
     if (!bytes || !plan || !names || !sections || sections > 4 || !plan->object_count ||
         plan->object_count > nib_plan_objects || plan->link_count > nib_plan_links) return bad;

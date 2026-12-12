@@ -3,7 +3,7 @@
 
 /* Detached projection. UIDs refer to the supplied archive, not ObjC pointers.
  * A named image is a resource reference, not decoded pixel data. */
-enum { nib_text_field = 1, nib_button, nib_image_view, nib_search_field, nib_window_children = 16 };
+enum { nib_text_field = 1, nib_button, nib_image_view, nib_search_field, nib_box, nib_window_children = 16 };
 struct nib_rect { int x, y, w, h; };
 struct nib_control {
     unsigned uid, cell, kind, target;

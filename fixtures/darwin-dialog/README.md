@@ -111,11 +111,14 @@ The second launch also adds a two-state `NSButtonTypeSwitch`. The guest
 checks that writes through button and cell agree. Tab and Space check it;
 clicking the label unchecks it. Both callbacks verify the new state before
 Return activates the separate default button. On the third launch, Tab
-focuses `NSSearchField`. Typing `a bc` and Backspace updates the visible
+skips the vertical `NSBox` separator and focuses `NSSearchField`. The test
+checks both separator frames and the surrounding pixels for a single centered
+rule. Typing `a bc` and Backspace updates the visible
 text without sending an action. Return submits `a b` to `filter:` even
 though Finish review has a Return equivalent. Dragging onto or off the
 clear button leaves the text intact. Clicking it sends an empty value and
-restores the placeholder. Tab and Space finish the review. The guest checks
+restores the placeholder. Tab skips the horizontal separator and Space
+finishes the review. The guest checks
 the sender, both values and the modal result before exiting. Inspect PPMs and
 serial logs in `$out/sdk-live` and `$out/catalog-live`. Omit the final catalog
 argument for the SDK-only positive presentation and missing-image checks.

@@ -83,6 +83,19 @@ int main(void)
         }
     }
     if (!field || field!=control) return 20;
+    n=load("/Applications/Plan.app/Contents/Resources/Boxes.nib");
+    if (!n || !darwin_nib_startup_plan(archive,n,&plan) || plan.object_count!=74 || plan.link_count!=51) return 23;
+    unsigned vertical=0,horizontal=0;
+    for (unsigned i=0;i<plan.object_count;++i) {
+        struct nib_plan_object o=plan.objects[i];
+        if (o.kind!=nib_separator) continue;
+        if (o.parent!=152 || o.flags || o.tag || o.class_name.len || o.value.len || o.key.len ||
+            o.on_image.len || o.mixed_image.len) return 24;
+        if (o.ordinal==14 && o.frame.x==408 && o.frame.y==160 && o.frame.w==5 && o.frame.h==48) ++vertical;
+        else if (o.ordinal==15 && o.frame.x==120 && o.frame.y==180 && o.frame.w==151 && o.frame.h==5) ++horizontal;
+        else return 25;
+    }
+    if (vertical!=1 || horizontal!=1) return 26;
     n=load("/Applications/Plan.app/Contents/Resources/BadSearch.nib");
     memset(&plan,0x5a,sizeof plan);
     if (!n || darwin_nib_startup_plan(archive,n,&plan)) return 21;
@@ -95,6 +108,7 @@ int main(void)
     memset(&plan,0x5a,sizeof plan);
     if (!n || darwin_nib_startup_plan(archive,n,&plan)) return 4;
     for (unsigned i=0;i<sizeof plan;++i) if (((unsigned char *)&plan)[i]!=0x5a) return 5;
+    puts("nib boxes: vertical and horizontal separator frames in subview order; shared title not projected");
     puts("nib search: contents and placeholder projected; wrong private target rejected before output");
     puts("nib preflight: original and remapped updater identities; 8 switches, 2 checked; custom gray accepted; wrong cell and state rejected before output");
     return 0;

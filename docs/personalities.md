@@ -91,8 +91,11 @@ dictionary (class row 88) and the search cell and field (rows 90–91).
 AppKit now builds the window from the validated ownership and subview order
 instead of parsing the archive again through the detached outlet reader.
 A separate SDK launch in QEMU restored the text and placeholder and sent
-the field's action to the delegate. On Sloth's original archive the first
-unrecognized class is now `NSBox` (row 107). The archive also declares
+the field's action to the delegate. The reader accepts `NSBox` separators
+(class row 107) with empty subviews and a shared title cell. AppKit draws
+each rule along the long axis of its frame and skips it during Tab traversal.
+On Sloth's original archive the first unrecognized class is now
+`NSPopUpButtonCell` (row 145). The archive also declares
 203 owned children and 163 connectors,
 including 25 bindings and 26 help connectors. The [startup profile](../fixtures/darwin-nib-plan/)
 accepts 80 objects and 80 links and cannot materialize the visible outline

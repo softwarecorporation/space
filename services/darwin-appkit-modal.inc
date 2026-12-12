@@ -38,7 +38,8 @@ struct projected_window *window_init_rect(struct projected_window *w, const char
 void content_add(struct projected_content *v, const char *cmd, struct projected_control *c)
 {
     (void)cmd;
-    if (!c || (c->isa!=button_class && c->isa!=field_class && c->isa!=search_class) || c->parent ||
+    if (!c || (c->isa!=button_class && c->isa!=field_class && c->isa!=search_class &&
+        !(c->isa==box_class && c->box_type==2)) || c->parent ||
         (size_t)appkit_send(v->subviews,"count")>=nib_window_children) appkit_unsupported();
     const void *next=appkit_send(v->subviews,"arrayByAddingObject:",c);
     if (!next) appkit_unsupported();
@@ -182,6 +183,13 @@ void search_dealloc(struct projected_search *s)
 static void paint_control(struct projected_control *c,int focus,int down,int y0,int y1)
 {
     struct area r=device_rect(c->frame);
+    if (c->isa==box_class) {
+        if (c->box_type!=2) appkit_unsupported();
+        if (r.w<r.h) { r.x+=r.w/2; r.w=1; }
+        else { r.y+=r.h/2; r.h=1; }
+        fill_box(r,y0,y1,edge);
+        return;
+    }
     const void *value=c->value;
     int placeholder=c->isa==search_class && !appkit_send(value,"length");
     if (placeholder) value=((struct projected_search *)c)->placeholder ?: empty_text;

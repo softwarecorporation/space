@@ -424,9 +424,9 @@ int darwin_nib_window(const unsigned char *bytes, unsigned size, const char *out
 #ifdef SPACE_NIB_STARTUP_PLAN
 #include "darwin-nib-plan.h"
 
-enum { plan_rows=1536, pk_data=nib_search_cell+1, pk_array, pk_mut_array, pk_set,
+enum { plan_rows=1536, pk_data=nib_separator+1, pk_array, pk_mut_array, pk_set,
        pk_outlet, pk_action, pk_local, pk_resource, pk_font, pk_button_source, pk_icc, pk_gray, pk_color,
-       pk_dictionary, pk_submit, pk_cancel,
+       pk_dictionary, pk_submit, pk_cancel, pk_box_title,
        pk_string, pk_integer, pk_descriptor, pk_nil, pk_return };
 
 /* Each line is a complete archived chain (NSObject terminator implicit).
@@ -437,7 +437,7 @@ static const char plan_chains[] =
     "NSImageView NSControl NSView NSResponder\nNSTextFieldCell NSActionCell NSCell\n"
     "NSButtonCell NSActionCell NSCell\nNSImageCell NSCell\n"
     "NSSearchField NSTextField NSControl NSView NSResponder\nNSSearchFieldCell NSTextFieldCell NSActionCell NSCell\n"
-    "NSIBObjectData\nNSArray\n"
+    "NSBox NSView NSResponder\nNSIBObjectData\nNSArray\n"
     "NSMutableArray NSArray\nNSMutableSet NSSet\nNSNibOutletConnector NSNibConnector\n"
     "NSNibControlConnector NSNibConnector\nNSLocalizableString NSString\nNSCustomResource\nNSFont\nNSButtonImageSource\n"
     "NSMutableData NSData\nNSColorSpace\nNSColor\nNSMutableDictionary NSDictionary\n";
@@ -464,6 +464,8 @@ static const char plan_fields[] =
     "TNSContents oNSControlView FNSSupport iNSCellFlags iNSCellFlags2 CNSBackgroundColor CNSTextColor "
         "iNSTextBezelStyle dNSSearchFieldFlags bNSAutomaticTextCompletionStored iNSMaximumRecents SNSPlaceholderString "
         "BNSCancelButtonCell BNSSearchButtonCell\n"
+    "SNSOffsets iNSBoxType bNSTransparent SNSFrame oNSSuperview iNSvFlags iNSBorderType oNSNextResponder "
+        "iNSTitlePosition HNSTitleCell aNSSubviews 0NSNibTouchBar SNSHuggingPriority\n"
     "oNSRoot aNSConnections aNSObjectsKeys aNSObjectsValues aNSOidsKeys aNSOidsValues mNSVisibleWindows "
         "aNSAccessibilityConnectors aNSAccessibilityOidsKeys aNSAccessibilityOidsValues\n"
     "LNS.objects\nLNS.objects\nLNS.objects\n"
@@ -472,7 +474,8 @@ static const char plan_fields[] =
     "SNSImageName\npNS.data\n9NSID zNSModel INSICC\n"
     "iNSColorSpace ?SNSCatalogName ?SNSColorName ?CNSColor ?dNSWhite ?dNSComponents ?GNSCustomColorSpace\n"
     "LNS.keys LNS.objects\n"
-    SEARCH_BUTTON "SNSContents\n" SEARCH_BUTTON "aNSAccessibilityOverriddenAttributes\n";
+    SEARCH_BUTTON "SNSContents\n" SEARCH_BUTTON "aNSAccessibilityOverriddenAttributes\n"
+    "iNSCellFlags FNSSupport CNSBackgroundColor CNSTextColor TNSContents iNSCellFlags2\n";
 #undef SEARCH_BUTTON
 #undef PLAN_CONTROL
 
@@ -556,6 +559,11 @@ static int plan_classify(struct plan_reader *p)
             if (v>=r->objects.n || p->kind[v]!=nib_button_cell || instance_uid(r,nib_ref(r,r->objects,v),"NSTarget")!=u) return 0;
             p->kind[v]=k;
         }
+    } else if (p->kind[u]==nib_separator) {
+        /* Separators may share an unowned title cell. It has no control view. */
+        unsigned v=instance_uid(r,nib_ref(r,r->objects,u),"NSTitleCell");
+        if (v>=r->objects.n || (p->kind[v]!=nib_text_cell && p->kind[v]!=pk_box_title)) return 0;
+        p->kind[v]=pk_box_title;
     }
     return 1;
 }
@@ -566,7 +574,7 @@ static int plan_enqueue(struct plan_reader *p,unsigned uid)
     if (p->visit[uid]==plan_unseen) p->visit[uid]=plan_pending;
     return 1;
 }
-static int plan_owned(unsigned k) { return k>=nib_custom && k<=nib_search_cell; }
+static int plan_owned(unsigned k) { return k>=nib_custom && k<=nib_separator; }
 static int plan_value(struct plan_reader *p,unsigned ref,char type)
 {
     struct nib_reader *r=&p->r; struct nib_span s; struct nib_plan_text text;
@@ -608,6 +616,7 @@ static int plan_value(struct plan_reader *p,unsigned ref,char type)
     case 'G': return k==pk_gray;
     case 'I': return k==pk_icc;
     case 'B': return k==pk_submit || k==pk_cancel;
+    case 'H': return k==pk_box_title;
     }
     return 0;
 }
@@ -648,7 +657,7 @@ static int plan_graph(struct plan_reader *p,unsigned data)
         for (unsigned u=0;u<rows;++u) if (p->visit[u]==plan_pending) {
             p->visit[u]=plan_done;
             ++reached;
-            if (p->kind[u]<=pk_cancel && !plan_dictionary(p,u)) return 0;
+            if (p->kind[u]<=pk_box_title && !plan_dictionary(p,u)) return 0;
         }
     } while (before!=reached);
     if (reached!=rows) return 0; /* closed profile, no detached rows */
@@ -776,8 +785,9 @@ static int plan_children(struct plan_reader *p,unsigned obj,struct nib_plan_obje
         unsigned u=plan_member(&p->r,list,i);
         if (u>=p->r.objects.n || !p->slot[u]) return 0;
         struct nib_plan_object *c=&q->objects[p->slot[u]-1];
+        int subview=(c->kind>=nib_text && c->kind<=nib_image) || c->kind==nib_search || c->kind==nib_separator;
         if (c->parent!=parent->uid || c->ordinal!=NIB_BAD ||
-            (parent->kind==nib_view ? (c->kind!=nib_search && (c->kind<nib_text || c->kind>nib_image)) : c->kind!=nib_item)) return 0;
+            (parent->kind==nib_view ? !subview : c->kind!=nib_item)) return 0;
         c->ordinal=i;
     }
     return 1;
@@ -848,6 +858,12 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
         return sub==target && p->kind[sub]==nib_menu && q->objects[p->slot[sub]-1].parent==u &&
             plan_string_field(r,obj,"NSAction",&action) && nib_equal(plan_slice(r,action),"submenuAction:") &&
             plan_link(p,q,0,nib_inline_action,u,sub,action);
+    }
+    case nib_separator: {
+        int type;
+        return pk==nib_view && instance_uid(r,obj,"NSSuperview")==parent && instance_uid(r,obj,"NSNextResponder")==parent &&
+            plan_int(r,nib_field(r,obj,"NSBoxType"),&type) && type==2 && !plan_bool(r,obj,"NSTransparent") &&
+            plan_empty(r,obj,"NSSubviews") && nib_geometry(r,instance_ref(r,obj,"NSFrame"),0,&o->frame);
     }
     case nib_text: case nib_button_view: case nib_image: case nib_search: {
         unsigned cell=instance_uid(r,obj,"NSCell");

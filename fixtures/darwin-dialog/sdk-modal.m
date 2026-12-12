@@ -64,6 +64,11 @@
         [window.contentView addSubview:notify];
         puts("SDK Return assigned to Finish review");
     } else if (useSearch) {
+        NSBox *vertical = [[NSBox alloc] initWithFrame:NSMakeRect(383,166,5,74)];
+        vertical.boxType = NSBoxSeparator;
+        [window.contentView addSubview:vertical];
+        if (vertical.boxType != NSBoxSeparator || vertical.superview != window.contentView) return;
+        [vertical release];
         search = [[NSSearchField alloc] initWithFrame:NSMakeRect(80,166,300,32)];
         search.placeholderString = @"Search Filter";
         search.sendsWholeSearchString = YES;
@@ -76,6 +81,11 @@
                 search.cell.controlView != search || search.cell.target != self) return;
         }
         [window.contentView addSubview:search];
+        NSBox *horizontal = [[NSBox alloc] initWithFrame:NSMakeRect(80,154,300,5)];
+        horizontal.boxType = NSBoxSeparator;
+        [window.contentView addSubview:horizontal];
+        if (horizontal.boxType != NSBoxSeparator || horizontal.superview != window.contentView) return;
+        [horizontal release];
     }
     [window.contentView addSubview:finish];
     puts("SDK window ready");

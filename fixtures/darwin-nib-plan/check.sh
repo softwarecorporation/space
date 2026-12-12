@@ -17,6 +17,6 @@ ld64.lld-19 -dead_strip -arch x86_64 -platform_version macos 10.12 10.12 -syslib
 python3 "$root/scripts/pack-sci-image.py" "$kernel" "$out/plan-guest.bin" "20:$out/Plan.app" "21:$system" \
     --bundle-resource Original.nib --bundle-resource Permuted.nib --bundle-resource Expanded.nib \
     --bundle-resource Switches.nib --bundle-resource BadSwitch.nib --bundle-resource Gray.nib \
-    --bundle-resource Search.nib --bundle-resource BadSearch.nib \
+    --bundle-resource Search.nib --bundle-resource BadSearch.nib --bundle-resource Boxes.nib \
     --bundle-resource Return.nib --bundle-resource Invalid.nib
 python3 "$here/check-serial.py" "$out"

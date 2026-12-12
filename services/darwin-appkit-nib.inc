@@ -101,6 +101,7 @@ static void preflight_main(const unsigned char *bytes,unsigned size,struct main_
         case nib_button_cell: cls=bcell_class; break;
         case nib_search: cls=search_class; break;
         case nib_search_cell: cls=search_cell_class; break;
+        case nib_separator: cls=box_class; break;
         case nib_text: cls=field_class; break;
         case nib_image: cls=image_view_class; break;
         case nib_image_cell: case nib_text_cell: break; /* projected values only; never bindable endpoints */
@@ -166,6 +167,13 @@ static __attribute__((noinline)) void build_window(const void *app,const unsigne
         if (!model.content) appkit_unsupported();
         for (unsigned k=0;k<p->object_count;++k) {
             const struct nib_plan_object *cell=&p->objects[k];
+            if (cell->kind==nib_separator && cell->parent==model.content) {
+                if (cell->ordinal>=nib_window_children) appkit_unsupported();
+                struct nib_control *row=&model.controls[cell->ordinal];
+                row->uid=cell->uid; row->kind=nib_box; row->frame=cell->frame;
+                ++model.count;
+                continue;
+            }
             if (cell->kind!=nib_button_cell && cell->kind!=nib_text_cell &&
                 cell->kind!=nib_image_cell && cell->kind!=nib_search_cell) continue;
             const struct nib_plan_object *view=&p->objects[nib_index(g,cell->parent)];

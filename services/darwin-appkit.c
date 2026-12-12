@@ -1079,7 +1079,7 @@ void app_terminate(const void *app, const char *cmd, const void *sender)
 }
 
 extern __attribute__((visibility("hidden"))) const char win_class[], content_class[], control_class[],
-    field_class[], button_class[], image_view_class[], acell_class[], bcell_class[];
+    field_class[], button_class[], image_view_class[], acell_class[], bcell_class[], box_class[];
 struct view_rect { double x, y, w, h; };
 struct projected_content { const void *isa; struct view_rect frame; const void *subviews; unsigned long uid; };
 struct projected_window {
@@ -1087,7 +1087,8 @@ struct projected_window {
 };
 struct projected_control {
     const void *isa; struct view_rect frame; struct projected_content *parent;
-    const void *value; unsigned long uid;
+    union { const void *value; unsigned long box_type; };
+    unsigned long uid;
 };
 struct projected_field { struct projected_control control; const struct text_run *run; };
 _Static_assert(sizeof(struct projected_field)<=88,"NSTextField storage");
@@ -1263,10 +1264,19 @@ static struct projected_window *materialize_window(const void *app, const struct
     struct projected_control *children[nib_window_children];
     for (unsigned i=0; i<source->count; ++i) {
         const struct nib_control *src = &source->controls[i];
-        struct projected_control *c = new_instance(src->kind == nib_button ? button_class :
-            src->kind == nib_text_field ? field_class : src->kind == nib_search_field ? search_class : image_view_class);
+        const void *cls;
+        switch (src->kind) {
+        case nib_button: cls=button_class; break;
+        case nib_text_field: cls=field_class; break;
+        case nib_search_field: cls=search_class; break;
+        case nib_image_view: cls=image_view_class; break;
+        case nib_box: cls=box_class; break;
+        default: appkit_unsupported();
+        }
+        struct projected_control *c = new_instance(cls);
         c->frame = projected_rect(src->frame); c->uid = src->uid; c->parent = view;
-        c->value = projected_string(string,src->value);
+        if (cls==box_class) c->box_type=2;
+        else c->value = projected_string(string,src->value);
         if (src->target) {
             if (src->kind!=nib_button) appkit_unsupported();
             struct button_cell *cell=button_cell((struct projected_button *)c);

@@ -110,12 +110,16 @@ orders; `BadSwitch.nib` changes a non-state bit in a checked cell.
 `Search.nib` adds a field and cell to that graph, bringing it to 72 objects
 and still 51 links. `BadSearch.nib` redirects the internal search button to
 the field instead of its cell. The guest checks rejection before publication.
+`Boxes.nib` adds two `NSBoxSeparator` views in the last two subview slots
+(74 objects, 51 links). Their shared title cell has no control view and never
+becomes a binding endpoint. The host also checks reversed UIDs, invalid box
+types, nonempty subviews, wrong title classes and detached title cells.
 `Gray.nib` extends the switch graph with a custom gray fallback modeled on
 Sloth rows 69–74. The host generates a synthetic 4,456-byte, five-entry
 envelope without copying profile data. It checks both UID orders, size limits,
 exact tag-table fit and malformed variants. The plan still has 70 objects
 and 51 links. These graphs do not establish support for Sloth's complete nib.
-The SDK Mach-O checks original, permuted, Return-key, switch, custom gray,
+The SDK Mach-O checks original, permuted, Return-key, switch, search, separator, custom gray,
 1,536-row and malformed resources inside QEMU;
 `$out/plan-serial.log` records the result. It uses libSystem only and does not
 run Spectacle, resolve `SUUpdater`, or prove `NSApplicationMain` startup.

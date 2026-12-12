@@ -181,6 +181,15 @@ def run(image, out, mode, car=None, scale=1):
                 cmd('darwinrun --modal sdk search now')
                 frame=wait(lambda: opened('search'),'search relaunch')
                 assert pixel(frame,80,162)==pixel(frame,bx,by)==edge,'stale focus on relaunch'
+                # Check each separator's full frame plus one pixel beyond every edge.
+                for y in range(119,195):
+                    for x in range(382,389):
+                        expected=edge if x==385 and 120<=y<194 else paper
+                        assert pixel(frame,x,y)==expected,('vertical separator',x,y)
+                for y in range(200,207):
+                    for x in range(79,381):
+                        expected=edge if y==203 and 80<=x<380 else paper
+                        assert pixel(frame,x,y)==expected,('horizontal separator',x,y)
                 # The loan resets focus and button tracking, not the PS/2 position.
                 move(364-148,178-182)
                 def search_text():
