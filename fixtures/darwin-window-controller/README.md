@@ -1,4 +1,14 @@
-# NSWindowController before nib loading
+# AppKit controllers before nib loading
+
+`view-controller.macho check` exercises a programmatic `NSViewController`
+subclass. The first read calls `loadView` and `viewDidLoad`, and a read inside
+the callback returns the same view. A second controller keeps that view alive
+after the first controller releases it. Only replacement and final release
+retire the two views. The client prints `NSViewController: PASS` and exits 0.
+On Space `nib` requests the unsupported default loader and exits 127. Run
+`check` again to verify that the next activation starts cleanly.
+
+## NSWindowController
 
 This x86_64 SDK client exercises the `initWithWindowNibName:owner:` **super
 send** used by Sparkle's `SUWindowController`. It does not run Sparkle or

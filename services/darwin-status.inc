@@ -34,15 +34,10 @@ signed char status_highlight(const struct status_item *i) { return i->flags!=0; 
 void status_set_highlight(struct status_item *i,const char *cmd,signed char h) { (void)cmd; i->flags=h!=0; }
 void status_set_visible(const void *i,const char *cmd,signed char v) { (void)i; (void)cmd; if (v) appkit_unsupported(); }
 
-static void status_replace(const void **slot,const void *v,const char *ownership) {
-    const void *next=appkit_send(v,ownership);
-    if (v && !next) appkit_unsupported();
-    const void *old=*slot; *slot=next; appkit_send(old,"release");
-}
 #define STATUS_PROPERTY(field,ownership) \
 const void *status_##field(const struct status_item *i) { return i->field; } \
 void status_set_##field(struct status_item *i,const char *cmd,const void *v) \
-{ (void)cmd; status_replace(&i->field,v,ownership); }
+{ (void)cmd; appkit_replace(&i->field,v,ownership); }
 STATUS_PROPERTY(image,"retain")
 STATUS_PROPERTY(menu,"retain")
 STATUS_PROPERTY(tip,"copy")

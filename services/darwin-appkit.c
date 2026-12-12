@@ -39,7 +39,7 @@ void defaults_proxy_set(const void *self, const void *cmd, const void *value, co
 }
 
 typedef void *(*object_send)(const void *, const char *, ...);
-static object_send const appkit_send = (object_send)0x50003ff0;
+extern __attribute__((visibility("hidden"))) void *appkit_send(const void *, const char *, ...);
 
 static const char *action_types(const void *target, const char *selector)
 {
@@ -1260,6 +1260,46 @@ int running_pid(const void *self)
 #include "darwin-text-style.inc"
 #include "darwin-appkit-context.inc"
 #include "darwin-screen.inc"
+
+static void appkit_replace(const void **slot,const void *v,const char *ownership) {
+    const void *next=appkit_send(v,ownership);
+    if (v && !next) appkit_unsupported();
+    const void *old=*slot; *slot=next; appkit_send(old,"release");
+}
+
 #include "darwin-status.inc"
 #include "darwin-tracking.inc"
+
+/* Preserve the SDK's NSResponder slot and NSViewController subclass boundary.
+ * Programmatic subclasses load their own view. Base loadView requires a nib. */
+extern __attribute__((visibility("hidden"))) const char vc_class[];
+struct view_controller {
+    const void *isa, *next, *name, *bundle, *represented, *title, *view, *reserved[5];
+    unsigned flags;
+};
+_Static_assert(sizeof(struct view_controller)==104, "10.12 NSViewController layout");
+signed char vc_loaded(const struct view_controller *c) { return c->view!=NULL; }
+void vc_set_view(struct view_controller *c,const char *cmd,const void *view)
+{
+    (void)cmd;
+    appkit_replace(&c->view,view,"retain");
+}
+void vc_did_load(void) {}
+const void *vc_view(struct view_controller *c)
+{
+    if (!c->view) {
+        if (c->flags) appkit_unsupported();
+        c->flags=1;
+        appkit_send(c,"loadView");
+        if (!c->view) appkit_unsupported();
+        appkit_send(c,"viewDidLoad");
+        c->flags=0;
+    }
+    return c->view;
+}
+void vc_dealloc(struct view_controller *c)
+{
+    appkit_send(c->view,"release");
+    appkit_super_dealloc(c,vc_class);
+}
 #pragma clang attribute pop

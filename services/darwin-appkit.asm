@@ -50,6 +50,8 @@ extern item_init_title, item_dealloc, app_terminate
 global menu_class, item_class, terminate_string, empty_text
 global app_class
 global appkit_unsupported
+global appkit_send
+appkit_send equ 0x50003ff0      ; direct calls to the fixed guest libobjc trampoline
 global view_class, constraint_class, workspace_class
 global init_window_sel, init_nib_owner_sel, init_item_sel, init_title_sel, font_factory_sel
 APP_INSTANCE equ 0x50005000     ; isa, then a non-retaining delegate pointer
@@ -742,6 +744,26 @@ font_glyph_count equ ($-font_metrics)/2-1
 %include "darwin-screen-methods.inc"
 %include "darwin-status-methods.inc"
 %include "darwin-tracking-methods.inc"
+
+section .rodata
+style_names vc, 'NSViewController'
+appkit_class vc, responder_class, responder_meta, 104, vc_methods, 0, 16
+section .rodata
+extern vc_view, vc_set_view, vc_loaded, vc_dealloc, vc_did_load
+align 8, db 0
+vc_methods: dd 24, (.end-$-8)/24
+    dq .view, object_types, vc_view
+    dq .set, setter_types, vc_set_view
+    dq .loaded, bool_type, vc_loaded
+    dq .load, void_type, appkit_unsupported
+    dq .did, void_type, vc_did_load
+    dq dealloc_menu_sel, void_type, vc_dealloc
+.end:
+.view: db 'view',0
+.set: db 'setView:',0
+.loaded: db 'isViewLoaded',0
+.load: db 'loadView',0
+.did: db 'viewDidLoad',0
 
 section .rodata
 style_names box, 'NSBox'

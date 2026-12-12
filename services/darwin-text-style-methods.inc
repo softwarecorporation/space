@@ -14,6 +14,7 @@ style_export status_item
 style_export tracking
 style_export running_app
 style_export box
+style_export vc
 style_exports_end:
 
 %macro style_names 2

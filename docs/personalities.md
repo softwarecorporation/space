@@ -41,8 +41,9 @@ second spelling selects the 454,720-byte Sparkle framework. The release passes
 inspection, including its two run paths and a 16-byte jump table in `__text`.
 Sparkle binds `_CFBundleCopyInfoDictionaryInDirectory`, `_NSClassFromString`,
 `_NSFileModificationDate`, `_NSZeroRect`, AppKit's `NSBox` and Foundation's
-`NSOperationQueue`. Its next unresolved strong import is `NSViewController`.
-Binding stops before app entry.
+`NSOperationQueue`, then `NSViewController`. With plain Foundation, binding
+stops at `NSXMLDocument` before app entry. The XML variant supplies that class
+but lacks `NSOperationQueue`.
 
 For a bundled library, `LC_DATA_IN_CODE` describes inline data, not fixups.
 The loader checks that the table occupies a disjoint range of `__LINKEDIT`
@@ -1048,6 +1049,12 @@ retrieves, replaces and removes entries using separate boxes of the same
 object on Space and macOS 27.2. Neither the box nor the dictionary retains
 the referent. Boxes use the activation's existing 64-slot pool; Space does
 not implement autorelease pools or arbitrary `valueWithBytes:objCType:`.
+The [programmatic view controller](../fixtures/darwin-window-controller/view-controller.m)
+loads a view on first access and runs `viewDidLoad` after the subclass sets
+the view. `isViewLoaded` does not trigger loading. Controllers retain their
+views independently and release them on replacement or final release. The
+default nib loader remains unavailable. These views have no window or seat.
+
 Lookup 96 resolves `NSWindowController` at AppKit ordinal 1. The
 [window-controller SDK client](../fixtures/darwin-window-controller/) makes
 the same `initWithWindowNibName:owner:` super call as Sparkle. Named controllers

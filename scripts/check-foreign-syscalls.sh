@@ -1895,6 +1895,15 @@ sed -n '/^space> darwinrun window check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s
   'darwin: process exit 127' "${window_ok[@]}" 'space> halt' '  halting on request')
 echo 'PASS: nil-window and lazy nib controllers preserve independent state; forcing the missing nib stops only that launch'
 
+run_linked view-controller "$SPACE_DIR/fixtures/darwin-window-controller/view-controller.macho" \
+  'darwinrun vc check\ndarwinrun vc nib\ndarwinrun vc check\n' \
+  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
+vc_ok=('space> darwinrun vc check' 'NSViewController: PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun vc check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${vc_ok[@]}" 'space> darwinrun vc nib' 'requesting default nib' \
+  'darwin: process exit 127' "${vc_ok[@]}" 'space> halt' '  halting on request')
+echo 'PASS: lazy view callbacks, shared view ownership and clean relaunch after unavailable nib'
+
 run_linked workspace "$SPACE_DIR/fixtures/darwin-workspace/workspace.macho" \
   'darwinrun workspace check\ndarwinrun workspace open\ndarwinrun workspace reenter\ndarwinrun workspace check\n' \
   "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
