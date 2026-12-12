@@ -22,6 +22,10 @@ The four Objective-C send entries share one guest method search. `objc_msgSendSu
 
 Unchanged Sudoku resolves **108 of 108 reference records**, including the 36 external relocations. Both launch modes execute the CRT at `0x2310`, call the original `main` at `0x2534` and enter `UIApplicationMain`. Plain launch stops at the display-metadata request. With both original puzzle resources selected, `darwinrun --display-info --focused-work-surface Sudoku` opens the board. The [release gate](check-sudoku-window.py) boots x86_64 Space, clicks an empty cell, checks the game's “Not Solved” response, dismisses it and revokes focus. No game logic or Apple runtime is linked into the test. `ARM_EXEC_TRACE=1` enables an instruction trace with the same limits.
 
+The [MobileTerminal v85 release](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) uses two non-lazy pointers to globals in its own `__common` section. The loader preserves them only when each address matches the defined symbol inside that section. They do not request library exports. The [Mach-O gate](../../scripts/check-arm1176-macho.py) checks the release executable's SHA-256 before packaging it. Space binds **41 of 73 external reference records**, then refuses entry at Foundation `_NSLog`. These are binding records, not unique functions or a percentage of the app that works.
+
+At `0x2f20` the release calls `CGColorSpaceCreateDeviceRGB`. At `0x313c` and `0x3164` it passes the space and two different stack arrays to `CGColorCreate`. The [ARM provider](../../services/darwin-armv6-color.c) copies each four-float RGBA value and retains its color space. The final `CGColorRelease` releases that reference. Both object types use the existing 4 KiB guest heap. The [SDK client](color-client.c) changes the caller's array, releases its space, and reads the color and its borrowed space after repeated allocations. The [geometry client](point-client.c) independently checks all six floats of a translation. Neither client acquires a display grant. This profile does not implement other color spaces, color management, general CF ownership, or the app's `UITextView`.
+
 **Cross-toolchain libgcc.** Ordinal 9 is mandatory despite having no direct Sudoku references. Its install name is `/usr/local/arm-apple-darwin/lib/libgcc_s.1.dylib`, timestamp 1195628330, compatibility/current 1.0.0. The [historical ARM Darwin toolchain](https://github.com/NickThePowerful/iphone-dev/blob/f3ba993a2e2eb80bc51c84fee5bccdf209a60697/llvm-gcc-4.2-iphone/gcc/config/arm/t-darwin#L1-L4) builds the four word-sized signed/unsigned quotient/remainder helpers. Space maps its [independent ARM implementation](../../services/darwin-armv6-libgcc.c) RX, with no syscall or guest write grant. It is not a full libgcc, either firmware `/usr/lib` image, or an alias to libSystem. The [SDK guest](check-libgcc.py) actually calls the helpers; the original app does not. Division by zero traps rather than returning a fabricated result.
 
 [cctools](https://github.com/apple-oss-distributions/cctools/blob/878eed75d31257235bfcabda5357130eaa63f41e/ld/dylibs.c#L88-L104) stamped the ID at link time. [dyld-97.1](https://github.com/apple-oss-distributions/dyld/blob/038de1519d13a9bd83d8580aa41d84031a754a04/src/ImageLoader.cpp#L615-L645) compared compatibility versions; a changed timestamp invalidated **prebinding**, not the dependency. Space uses exact owner lookup, no prebound addresses, and supports only this declared compatibility line. A later recorded current version does not raise the minimum. Unknown imports, a newer compatibility minimum or an inconsistent current version refuse entry.
@@ -389,5 +393,16 @@ python3 fixtures/arm1176-runner/check-objc1.py --iphone-sdk "$IPHONE_SDK" --sudo
   --runner "$out/runner.macho" --translator "$out/arm1176-v1.translator" --kernel "$out/kernel.bin" \
   --libsystem "$out/libsystem.bin" --build-dir "$out/objc1"
 ```
+
+To exercise the original Sudoku window, select the two puzzle files in this order. The first board starts with a blank cell. **New Game** advances to the other file.
+
+```sh
+python3 scripts/pack-sci-image.py "$out/kernel.bin" "$out/sudoku.bin" \
+  "20:$SUDOKU_APP" "21:$out/libsystem.bin" "45:$out/arm1176-v1.translator" \
+  --bundle-resource puzzles/puzzle.txt --bundle-resource puzzles/puzzle1.txt
+python3 fixtures/arm1176-runner/check-sudoku-window.py "$out/sudoku.bin" "$out/play" --solve
+```
+
+To reproduce MobileTerminal's pre-entry refusal, add `--mobileterminal /path/to/Terminal.app` to the `check-arm1176-macho.py` command above. Supply the extracted v85 bundle, not a rebuilt executable. The check requires no firmware or host shell access for the app.
 
 Pass `--iphone-sdk "$IPHONE_SDK"` to `check-arm1176-macho.py` to compile the termination clients against the SDK's `stdlib.h` and `unistd.h` (verified with iPhoneOS 9.3 headers and an ARMv6 iOS 2.0 target). Without that option the same functions use freestanding declarations. No Apple runtime is linked into the translator. Neither the original app nor a snapshot of its code or data is redistributed here.

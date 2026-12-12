@@ -7,6 +7,10 @@ it does not provide a general Linux, macOS, or Windows process environment.
 **Progress + milestones:** [`personalities-roadmap.md`](personalities-roadmap.md)
 Verify: `bash scripts/check-personalities.sh`.
 
+For original iPhone binaries, see [ARMv6 app coverage](#armv6-iphone-app-coverage).
+An import bound by the loader, a function called by a test client, and a visible
+result produced by the original app are three different observations.
+
 ## Running a linked macOS console executable
 
 Boot with `bash scripts/boot.sh --no-gui --no-disk --darwin fixtures/darwin-cli/ppt.macho`.
@@ -1815,11 +1819,19 @@ checks that explicit application values override registered values and that
 removing an explicit value exposes the registered value again. Registration
 lasts for one activation.
 
-[iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip)
-is a dynamically linked ARMv6 executable. With the ARM1176 translator and its two
-original puzzle resources, the [release interaction gate](../fixtures/arm1176-runner/check-sudoku-window.py)
-opens the board, changes a cell and checks the game's result on Space. This covers
-the foreground pre-SDK UIKit profile, not modern iOS applications.
+## ARMv6 iPhone app coverage
+
+Space loads both ARMv6 binaries through the same user-mode translator on x86_64.
+Neither requires an Apple kernel. Their results differ because the apps need different framework and process services.
+
+| Original release | What the app does on Space | Limit |
+| --- | --- | --- |
+| [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip) | Opens its board, reports “Not Solved” for an incomplete board and “Solved!” for a solution entered by tapping. Confirming **New Game** loads the second bundled puzzle. Cancelling keeps the edits. | The [gameplay check](../fixtures/arm1176-runner/check-sudoku-window.py) uses a focused foreground surface. It does not establish save and restore across launches. |
+| [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | Reaches the loader; 41 of 73 external references bind. | The first missing import is Foundation `NSLog`. No app code executes, window opens, or shell starts. |
+
+MobileTerminal needs more than drawing. Its launch code creates DeviceRGB colors for text and background, sets up a text view and keyboard, and requests a pseudoterminal for a child process. The [color client](../fixtures/arm1176-runner/color-client.c) exercises color ownership separately. It needs no window, seat, or host terminal. A working MobileTerminal session would need focused keyboard input, child output appearing in its view, and child termination with session cleanup. A higher binding count alone demonstrates none of those behaviors.
+
+[Reproduce the ARM release checks](../fixtures/arm1176-runner/README.md#reproduce).
 
 ## Crossing a CPU boundary without a guest OS
 
