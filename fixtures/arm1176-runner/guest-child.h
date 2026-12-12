@@ -1,8 +1,8 @@
-/* One child runs to _exit before the parent resumes. Both spend the same
- * instruction budget. The loader has copied every live section by this point,
- * so its raw file buffer can hold the suspended parent's writable bytes. */
+/* Parent and child share one instruction budget. After loading, raw holds
+ * the suspended context and, during a switch, the outgoing context too. */
 static unsigned child_pid, child_status;
-static uint32_t child_handler, parent_handler;
+static uint32_t child_handler;
+static unsigned char *snapshot_end;
 
 static uint32_t signal_guest(unsigned number,uint32_t handler) {
     if (number!=20 || handler==UINT32_MAX) return stream_failure(EINVAL,UINT32_MAX);
@@ -21,10 +21,11 @@ static unsigned char *transfer_state(unsigned char *p,void *state,unsigned bytes
     return p+bytes;
 }
 
-static int parent_state(int saving) {
+static unsigned char *guest_state(unsigned char *p,int saving) {
     /* The pinned ARM core keeps architectural state before its derived
      * translation caches. Neither the mappings nor the bus change here. */
-    unsigned char *p=transfer_state(raw,&cpu,offsetof(arm_cpu_t,tlb),saving);
+    p=transfer_state(p,&cpu,offsetof(arm_cpu_t,tlb),saving);
+    if (p) p=transfer_state(p,&child_handler,sizeof child_handler,saving);
     if (p) p=transfer_state(p,stack,sizeof stack,saving);
     if (p) p=transfer_state(p,data,sizeof data,saving);
     if (p) p=transfer_state(p,heap_runs,sizeof heap_runs,saving);
@@ -51,7 +52,18 @@ static int parent_state(int saving) {
             if (!p) return 0;
         }
     }
-    return p!=NULL;
+    return p;
+}
+
+static unsigned char *save_outgoing(void) {
+    cpu.excl_valid=0;
+    return guest_state(snapshot_end,1);
+}
+
+static void switch_guest(unsigned char *end) {
+    if (guest_state(raw,0)!=snapshot_end) deny();
+    (memmove)(raw,snapshot_end,end-snapshot_end); /* Linked libSystem exports plain memmove. */
+    snapshot_end=raw+(end-snapshot_end);
 }
 
 static uint32_t fork_guest(void) {
@@ -59,24 +71,23 @@ static uint32_t fork_guest(void) {
     if (ool_live || streams[0].ref || streams[1].ref)
         return stream_failure(ENOTSUP,UINT32_MAX);
     cpu.excl_valid=0;
-    if (!parent_state(1)) return stream_failure(ENOMEM,UINT32_MAX);
     if (!child_pid) child_pid=1; /* PID 1 is the activation-local parent. */
+    cpu.r[0]=child_pid+1;
+    snapshot_end=guest_state(raw,1);
+    if (!snapshot_end) return stream_failure(ENOMEM,UINT32_MAX);
     ++child_pid;
-    parent_handler=child_handler;
     child_state=child_running;
     return 0;
 }
 
-static void finish_child(unsigned code) {
-    if (!parent_state(0)) deny();
-    cpu.r[0]=child_pid;
-    child_handler=parent_handler;
+static void reapable_child(unsigned status) {
     cpu.r[1]=child_handler;
-    child_status=(code&255)<<8;
+    child_status=status;
     child_state=child_handler==1 ? no_child : child_exited; /* SIG_IGN */
 }
 
 static uint32_t wait_guest(uint32_t status) {
+    if (child_state==child_waiting) return stream_failure(EAGAIN,UINT32_MAX);
     if (child_state!=child_exited) return stream_failure(ECHILD,UINT32_MAX);
     if (status) write32(NULL,status,child_status);
     child_state=no_child;

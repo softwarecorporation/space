@@ -47,7 +47,7 @@ static struct region { uint32_t base, length, perm; unsigned char *storage; } re
 static unsigned count, region_limit=max_regions,region_ceiling=prior_region_ceiling;
 static int process_image;
 static int uikit_mapped;
-static enum { no_child, child_running, child_exited } child_state;
+static enum { no_child, child_running, child_waiting, child_exited } child_state;
 static long visible_generation;
 static uint32_t work_extent[2],work_bytes;
 static struct work_fill drawing;
@@ -71,9 +71,9 @@ static int contains(uint32_t a, unsigned n, uint32_t start, uint32_t size) {
 enum { rd = 1, wr = 2, ex = 4 };
 static unsigned char *span(uint32_t a, unsigned n, unsigned access) {
     if (process_image && a<pagezero_bytes) deny();
-    if (process_image && ool_live && access!=ex && contains(a,n,ARM_PORTS_OOL,page))
+    if (child_state!=child_running && process_image && ool_live && access!=ex && contains(a,n,ARM_PORTS_OOL,page))
         return (unsigned char *)ool_page+(a-ARM_PORTS_OOL);
-    if (access==rd) for (unsigned i=0;i<2;++i)
+    if (child_state!=child_running && access==rd) for (unsigned i=0;i<2;++i)
         if (streams[i].ref && contains(a,n,streams[i].ref,16))
             return (unsigned char *)&streams[i]+(a-streams[i].ref);
     /* Pointer GSEvent is opaque apart from the historical type word. */
@@ -260,7 +260,7 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
        stdio_open, stdio_read, stdio_close, fd_pipe, fd_read, fd_write, fd_close, fd_fcntl, path_stat,
-       process_fork, process_wait, process_signal,
+       process_fork, process_wait, process_signal, process_pty, terminal_ioctl,
        malloc_fn, free_fn, perror_fn, printf_fn, default_locale, cthread_hook,
        pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn,
        mach_start_fn, mach_start_hook, literal_class, log_fn, error_fn };
@@ -303,13 +303,15 @@ static const struct arm_export exports[] = {
     [stdio_close] = {libsystem,"_fclose",stdio_base+16,rd|ex,sizeof syscall_stub,syscall_stub},
     [fd_pipe] = {libsystem,"_pipe",stdio_base+24,rd|ex,sizeof syscall_stub,syscall_stub},
     [fd_read] = {libsystem,"_read",stdio_base+32,rd|ex,sizeof syscall_stub,syscall_stub},
-    [fd_write] = {libsystem,"_write",stdio_base+40,rd|ex,sizeof syscall_stub,syscall_stub},
-    [fd_close] = {libsystem,"_close",stdio_base+48,rd|ex,sizeof syscall_stub,syscall_stub},
+    [fd_write] = {libsystem,"_write",stdio_base+160,rd|ex,sizeof fork_code,fork_code},
+    [fd_close] = {libsystem,"_close",stdio_base+192,rd|ex,sizeof fork_code,fork_code},
     [fd_fcntl] = {libsystem,"_fcntl",stdio_base+56,rd|ex,sizeof syscall_stub,syscall_stub},
     [path_stat] = {libsystem,"_stat",stdio_base+64,rd|ex,sizeof syscall_stub,syscall_stub},
     [process_fork] = {libsystem,"_fork",stdio_base+96,rd|ex,sizeof fork_code,fork_code},
     [process_wait] = {libsystem,"_wait",stdio_base+80,rd|ex,sizeof syscall_stub,syscall_stub},
     [process_signal] = {libsystem,"_signal",stdio_base+88,rd|ex,sizeof syscall_stub,syscall_stub},
+    [process_pty] = {libsystem,"_forkpty",stdio_base+128,rd|ex,sizeof fork_code,fork_code},
+    [terminal_ioctl] = {libsystem,"_ioctl",stdio_base+72,rd|ex,sizeof syscall_stub,syscall_stub},
     [malloc_fn] = {libsystem,"_malloc",malloc_va,rd|ex,sizeof syscall_stub,syscall_stub},
     [free_fn] = {libsystem,"_free",free_va,rd|ex,sizeof syscall_stub,syscall_stub},
     [perror_fn] = {libsystem,"_perror",perror_va,rd|ex,sizeof perror_code,perror_code},
@@ -669,31 +671,42 @@ static uint32_t selected_name(int32_t i,uint32_t dest,uint32_t cap) {
 }
 
 #include "guest-child.h"
+#include "guest-pty.h"
 
 static int linked_svc(uint32_t pc) {
     uint32_t saved = cpu.spsr[ARM_BANK_SVC];
     uint32_t trap = 0u-cpu.r[12];
-    if (pc==exports[process_fork].va) {
+    if (pc==exports[process_fork].va || pc==exports[process_pty].va) {
         arm_set_mode(&cpu,ARM_MODE_USR);
         cpu.cpsr=saved; cpu.r[15]=pc+4;
+        uint32_t name=cpu.r[1];
         cpu.r[1]=0;
-        cpu.r[0]=fork_guest();
+        if (pc==exports[process_pty].va) cpu.r[0]=fork_terminal(cpu.r[0],name,cpu.r[2],cpu.r[3]);
+        else cpu.r[0]=pty.output[0] ? stream_failure(EAGAIN,UINT32_MAX) : fork_guest();
         return 1;
-    } else if (pc==exports[process_wait].va) cpu.r[0]=wait_guest(cpu.r[0]);
+    }
+    for (unsigned op=fd_read;op<=fd_fcntl;++op) if (pc==exports[op].va) {
+        if (child_state==child_running && !pty.output[0] && op!=fd_write && !(op==fd_read && cpu.r[0]>=5)) return 0;
+        arm_set_mode(&cpu,ARM_MODE_USR);
+        cpu.cpsr=saved; cpu.r[15]=pc+4;
+        descriptor_call(op);
+        return 1;
+    }
+    if (pc==exports[terminal_ioctl].va) cpu.r[0]=terminal_size(cpu.r[0],cpu.r[1],cpu.r[2]);
+    else if (pc==exports[process_wait].va) cpu.r[0]=wait_guest(cpu.r[0]);
     else if (pc==exports[process_signal].va) cpu.r[0]=signal_guest(cpu.r[0],cpu.r[1]);
     else if (pc==exports[path_stat].va) cpu.r[0]=resource_stat(cpu.r[0],cpu.r[1]);
     else if (pc == output_base+OFF_putchar_write_svc && cpu.r[12] == 4 && cpu.r[0] == 1 && cpu.r[2] == 1) {
         unsigned char byte = read8(NULL,cpu.r[1]);
-        ssize_t rc = write(STDOUT_FILENO,&byte,1);
+        int terminal=child_state==child_running && pty.output[0];
+        ssize_t rc = write(terminal ? (slave_open(1) ? pty.output[1] : -1) : STDOUT_FILENO,&byte,1);
         cpu.r[0] = rc < 0 ? errno : rc;
         saved = rc < 0 ? saved | ARM_CPSR_C : saved & ~ARM_CPSR_C;
     } else if (pc==perror_va+OFF_perror_svc) {
+        if (child_state==child_running && pty.output[0]) return 0;
         arm_perror(cpu.r[0],cpu.r[1]);
-    } else if (child_state==child_running) {
-        if (pc==exports[fd_write].va) cpu.r[0]=stream_call(fd_write,cpu.r);
-        else if (pc==exports[fd_read].va && cpu.r[0]>=5) cpu.r[0]=stream_call(fd_read,cpu.r);
-        else return 0;
-    } else if (pc==VA_log_submit && cpu.r[1]<=512) {
+    } else if (child_state==child_running) return 0;
+    else if (pc==VA_log_submit && cpu.r[1]<=512) {
         unsigned len=cpu.r[1];
         if (!len) { puts("ARM unsupported log format"); exit(1); }
         if (write(STDERR_FILENO,span(cpu.r[0],len,rd),len)!=len) exit(1);
@@ -734,7 +747,7 @@ static int linked_svc(uint32_t pc) {
         cpu.r[0]=result;
     } else if (uikit_mapped && pc==VA_uikit_end_event) {
         borrowed.value=0;
-    } else if (contains(pc,4,stdio_base,(fd_fcntl-stdio_open+1)*sizeof syscall_stub) && (pc-stdio_base)%8==0) {
+    } else if (contains(pc,4,stdio_base,(fd_pipe-stdio_open+1)*sizeof syscall_stub) && (pc-stdio_base)%8==0) {
         cpu.r[0]=stream_call(stdio_open+(pc-stdio_base)/8,cpu.r);
     } else if (pc==malloc_va) {
         cpu.r[0]=heap_alloc(cpu.r[0]);
@@ -953,7 +966,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     needed[output_char] |= needed[printf_fn];
     needed[error_cell] |= needed[output_char] || needed[malloc_fn] || needed[perror_fn];
     unsigned libc_slots=needed[error_fn]+needed[decimal];
-    for (unsigned i=stdio_open;i<=process_signal;++i) libc_slots+=needed[i];
+    for (unsigned i=stdio_open;i<=terminal_ioctl;++i) libc_slots+=needed[i];
     if (libc_slots) {
         region_limit+=libc_slots+!needed[error_cell]; /* Imported code plus one shared errno cell. */
         needed[error_cell]=1;

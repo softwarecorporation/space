@@ -4,6 +4,8 @@
 #include <fcntl.h>
 #include <sys/wait.h>
 #include <signal.h>
+#include <sys/ioctl.h>
+#include <util.h>
 
 struct imports {
     __typeof__(&_exit) exit;
@@ -16,9 +18,11 @@ struct imports {
     __typeof__(&fork) fork;
     __typeof__(&wait) wait;
     __typeof__(&signal) signal;
+    __typeof__(&forkpty) forkpty;
+    __typeof__(&ioctl) ioctl;
 };
-static const struct imports *const api=(void *)0x2000;
-static volatile int *const global=(void *)0x20a0;
+static const struct imports *const api=(void *)0x3000;
+static volatile int *const global=(void *)0x30a0;
 
 int check(int argc,char **argv,void *code,void (*handler)(int)) {
     int fd[2];
@@ -99,9 +103,46 @@ int check(int argc,char **argv,void *code,void (*handler)(int)) {
     if (api->write(fd[1],data,1)!=-1 || *api->err!=EPIPE) return 113;
     if (api->close(fd[1])) return 114;
 
+    int master=-1;
+    struct winsize size={15,41,320,210},observed;
+    if (api->forkpty(&master,(char *)buf,NULL,&size)!=-1 || *api->err!=ENOTSUP || master!=-1) return 161;
+    if (api->signal(SIGCHLD,handler)!=SIG_DFL) return 145;
+    child=api->forkpty(&master,NULL,NULL,&size);
+    if (child<0) return 146;
+    if (!child) {
+        if (master!=-1 || api->ioctl(0,TIOCGWINSZ,&observed) || observed.ws_row!=15 || observed.ws_col!=41) return 147;
+        if (api->write(1,data,1)!=1) return 148;
+        if (api->close(1) || api->write(1,data,1)!=-1 || *api->err!=EBADF) return 166;
+        for (unsigned i=0;i<2;++i) {
+            if (api->read(0,buf,1)!=1) return 149;
+            if (api->ioctl(1,TIOCGWINSZ,&observed)!=-1 || *api->err!=EBADF) return 167;
+            buf[0]^=0x55;
+            if (api->write(2,buf,1)!=1) return 150;
+        }
+        if (api->close(0) || api->read(0,buf,1)!=-1 || *api->err!=EBADF) return 168;
+        api->exit(29);
+    }
+    if (master<5 || api->ioctl(master,TIOCGWINSZ,&observed) || observed.ws_xpixel!=320 || observed.ws_ypixel!=210) return 151;
+    if (api->wait(NULL)!=-1 || *api->err!=EAGAIN || api->fork()!=-1 || *api->err!=EAGAIN) return 162;
+    if (api->close(master+1)!=-1 || *api->err!=EBADF) return 163;
+    flags=api->fcntl(master,F_GETFL);
+    if (flags!=(O_RDWR|O_NONBLOCK) || api->fcntl(master,F_SETFL,flags|O_NONBLOCK)) return 152;
+    if (api->read(master,buf,4)!=1 || buf[0]!=42) return 153;
+    if (api->read(master,buf,1)!=-1 || *api->err!=EAGAIN) return 154;
+    if (api->write(master,data+1,1)!=1 || api->read(master,buf,4)!=1 || buf[0]!=85) return 155;
+    if (api->write(master,data+2,1)!=1 || api->read(master,buf,4)!=1 || buf[0]!=171) return 156;
+    if (global[2]!=child || global[1]!=(29<<8) || api->read(master,buf,1)!=0 || api->close(master)) return 157;
+    if (api->signal(SIGCHLD,SIG_DFL)!=handler) return 158;
+    child=api->forkpty(&master,NULL,NULL,NULL);
+    if (!child) { api->read(0,buf,1); return 159; }
+    if (child<0 || api->close(master) || api->wait(&status)!=child || !WIFSIGNALED(status) || WTERMSIG(status)!=SIGHUP) return 160;
+
     /* Leave all eight endpoints live for process teardown. */
-    for (int i=0;i<4;++i)
+    for (int i=0;i<3;++i)
         if (api->pipe(fd)) return 115;
+    master=-1;
+    if (api->forkpty(&master,NULL,NULL,NULL)!=-1 || *api->err!=EMFILE || master!=-1) return 164;
+    if (api->pipe(fd)) return 165; /* The failed second pipe must release the first. */
     if (api->pipe(fd)!=-1 || *api->err!=EMFILE) return 116;
     return 0;
 }

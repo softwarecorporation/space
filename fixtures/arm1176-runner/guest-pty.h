@@ -1,0 +1,123 @@
+/* One raw terminal, backed by two activation-owned Darwin pipes. Only the
+ * output reader is published, as the parent's bidirectional master. */
+static struct {
+    int input[2],output[2];
+    unsigned open_stdio;
+    uint32_t pending_master;
+    uint16_t size[4];
+} pty;
+
+static void close_slave(void) {
+    close(pty.input[0]); close(pty.input[1]); close(pty.output[1]);
+    pty.input[0]=pty.input[1]=pty.output[1]=0;
+}
+
+static uint32_t fork_terminal(uint32_t master,uint32_t name,uint32_t attrs,uint32_t size) {
+    if (pty.output[0] || child_state!=no_child) return stream_failure(EAGAIN,UINT32_MAX);
+    if (name || attrs) return stream_failure(ENOTSUP,UINT32_MAX);
+    if (size) memcpy(pty.size,span(size,sizeof pty.size,rd),sizeof pty.size);
+    else memset(pty.size,0,sizeof pty.size);
+    span(master,sizeof(int),wr);
+    if (pipe(pty.input)<0) return stream_failure(errno,UINT32_MAX);
+    if (pipe(pty.output)<0) {
+        int error=errno;
+        close(pty.input[0]); close(pty.input[1]);
+        return stream_failure(error,UINT32_MAX);
+    }
+    uint32_t result=fork_guest();
+    if (result) {
+        close_slave(); close(pty.output[0]); pty.output[0]=0;
+    } else {
+        pty.pending_master=master;
+        pty.open_stdio=7;
+    }
+    return result;
+}
+
+static void resume_parent(void) {
+    child_state=child_waiting;
+    if (pty.pending_master) {
+        write32(NULL,pty.pending_master,pty.output[0]);
+        pty.pending_master=0;
+    }
+}
+
+static void finish_child(unsigned code) {
+    if (pty.output[0]) close_slave();
+    if (guest_state(raw,0)!=snapshot_end) deny();
+    resume_parent();
+    reapable_child((code&255)<<8);
+}
+
+static int slave_open(uint32_t fd) {
+    return fd<3 && (pty.open_stdio & (1u<<fd));
+}
+
+static uint32_t terminal_size(uint32_t fd,uint32_t request,uint32_t dest) {
+    if (!pty.output[0] || (child_state==child_running ? !slave_open(fd) : fd!=(unsigned)pty.output[0]))
+        return stream_failure(EBADF,UINT32_MAX);
+    if (request!=0x40087468) return stream_failure(ENOTTY,UINT32_MAX); /* Darwin TIOCGWINSZ */
+    memcpy(span(dest,sizeof pty.size,wr),pty.size,sizeof pty.size);
+    return 0;
+}
+
+/* Enter in user mode, with the PC already past svc. An empty slave read
+ * resumes the parent. Its next successful write retries that exact read. */
+static void descriptor_call(unsigned op) {
+    uint32_t fd=cpu.r[0],buf=cpu.r[1],n=cpu.r[2];
+    if (op==fd_write || op==fd_close) cpu.r[1]=0; /* No SIGCHLD by default. */
+    uint32_t args[]={fd,buf,n,0};
+    int master=pty.output[0];
+    if (master && child_state==child_running) {
+        if (!slave_open(fd)) goto bad_fd;
+        if (op==fd_close) {
+            pty.open_stdio&=~(1u<<fd);
+            cpu.r[0]=0;
+            return;
+        }
+        if (op==fd_read && !fd) {
+            if (n>65536) { cpu.r[0]=stream_failure(EINVAL,UINT32_MAX); return; }
+            ssize_t rc=n ? read(pty.input[0],span(buf,n,wr),n) : 0;
+            if (rc<0 && errno==EAGAIN) {
+                cpu.r[15]-=4;
+                unsigned char *end=save_outgoing();
+                if (!end) {
+                    cpu.r[15]+=4;
+                    cpu.r[0]=stream_failure(ENOMEM,UINT32_MAX);
+                    return;
+                }
+                switch_guest(end);
+                resume_parent();
+            } else cpu.r[0]=rc<0 ? stream_failure(errno,UINT32_MAX) : (uint32_t)rc;
+            return;
+        }
+        if (op!=fd_write || (fd!=1 && fd!=2)) goto bad_fd;
+        args[0]=pty.output[1];
+    } else if (master && fd==(unsigned)master) {
+        if (op==fd_write) {
+            if (child_state!=child_waiting) { cpu.r[0]=stream_failure(EIO,UINT32_MAX); return; }
+            /* Reserve the suspended parent before committing any input. */
+            unsigned char *end=save_outgoing();
+            if (!end) { cpu.r[0]=stream_failure(ENOMEM,UINT32_MAX); return; }
+            args[0]=pty.input[1];
+            cpu.r[0]=stream_call(op,args);
+            if (cpu.r[0] && cpu.r[0]!=UINT32_MAX) {
+                memcpy(snapshot_end+offsetof(arm_cpu_t,r),&cpu.r[0],sizeof cpu.r[0]);
+                switch_guest(end);
+                child_state=child_running;
+            }
+            return;
+        }
+        if (op==fd_close) {
+            if (child_state==child_waiting) { close_slave(); reapable_child(1); /* SIGHUP */ }
+            pty.output[0]=0;
+        }
+        if (op==fd_fcntl && buf==F_GETFL) { cpu.r[0]=O_RDWR|O_NONBLOCK; return; }
+        if (op==fd_fcntl && buf==F_SETFL) args[2]&=~O_ACCMODE;
+    } else if (master && fd>=5 && (fd==(unsigned)pty.input[0] || fd==(unsigned)pty.input[1] ||
+                                   fd==(unsigned)pty.output[1])) goto bad_fd;
+    cpu.r[0]=stream_call(op,args);
+    return;
+bad_fd:
+    cpu.r[0]=stream_failure(EBADF,UINT32_MAX);
+}
