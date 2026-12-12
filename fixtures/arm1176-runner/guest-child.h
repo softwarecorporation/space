@@ -27,6 +27,10 @@ static unsigned char *guest_state(unsigned char *p,int saving) {
     p=transfer_state(p,&cpu,offsetof(arm_cpu_t,tlb),saving);
     if (p) p=transfer_state(p,&child_handler,sizeof child_handler,saving);
     if (p) p=transfer_state(p,stack,sizeof stack,saving);
+    /* Exec owns separate file-backed sections and errno. Only the CPU,
+     * handler and stack still overlap; never copy the parent's arenas into
+     * the sleeping replacement, or restore them on its next read. */
+    if (replacement_count && child_state==(saving ? child_running : child_waiting)) return p;
     if (p) p=transfer_state(p,data,sizeof data,saving);
     if (p) p=transfer_state(p,heap_runs,sizeof heap_runs,saving);
     for (unsigned i=0;p && i<count;++i) if (regions[i].perm & wr) {

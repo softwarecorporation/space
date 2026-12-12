@@ -1946,7 +1946,7 @@ Neither requires an Apple kernel. Their results differ because the apps need dif
 | Original release | What the app does on Space | Limit |
 | --- | --- | --- |
 | [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip) | Opens its board, reports “Not Solved” for an incomplete board and “Solved!” for a solution entered by tapping. Confirming **New Game** loads the second bundled puzzle. Cancelling keeps the edits. | The [gameplay check](../fixtures/arm1176-runner/check-sudoku-window.py) uses a focused foreground surface. It does not establish save and restore across launches. |
-| [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | With a focused work surface and display information, the original app loads both PNGs, configures `ShellView`, starts a `forkpty` child and reaps it through `SIGCHLD` and `wait`. | The child finds neither `/bin/login` nor `/bin/sh`. The app exits 1 before presenting an interactive terminal. Plain launch still denies display metadata. |
+| [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | With a focused work surface, display information and a selected ARM interpreter, the original app loads both PNGs, configures `ShellView` and starts the interpreter through `forkpty` and `execlp`. | The parent stops at `-[ShellKeyboard setTapDelegate:]` before interactive display. Without the interpreter, it reaps the child and exits 1. Plain launch still denies display metadata. |
 
 The [animator client](../fixtures/arm1176-runner/transform-sdk.m) exercises
 the ARM Darwin half-second argument, retained animation descriptors, clock
@@ -1991,7 +1991,15 @@ original `retainCount`. These methods do not deliver input or display a keyboard
 
 The [text view client](../fixtures/arm1176-runner/textview-sdk.m) checks DeviceRGB ownership through replacement and destruction, layer opacity and scroller flags. These are view properties, not rendered text. The [launch check](../scripts/check-arm1176-macho.py) also runs a separate control that changes the child's exit code to 37 and returns the status observed by the parent. This distinguishes a real wait from an unrelated failure. A working terminal still requires focused keyboard input, visible child output and session cleanup.
 
-The [ARM pipe client](../fixtures/arm1176-runner/pipe-client.c) exchanges binary data with one interpreted `forkpty` child through two launch-owned Darwin pipes. The child runs until it needs input or exits. Parent and child share one instruction budget. This raw terminal supports window-size queries and hangup, without line editing or job control. MobileTerminal still needs an authorized guest image for `execlp`. Its child looks for `/bin/login` and falls back to `/bin/sh`. Neither path names a host executable.
+The [ARM pipe client](../fixtures/arm1176-runner/pipe-client.c) exchanges binary data with one interpreted `forkpty` child through two launch-owned Darwin pipes. The child runs until it needs input or exits. Parent and child share one instruction budget. This raw terminal supports window-size queries and hangup, without line editing or job control.
+
+MobileTerminal's child looks for `/bin/login` and falls back to `/bin/sh`.
+Only a running PTY child can resolve `/bin/sh`, and only when the packager
+selects `Guest/bin/sh` in the current bundle. No host paths participate.
+The [test interpreter](../fixtures/arm1176-runner/shell.c) supports `echo`
+and `exit`, not POSIX shell syntax. It writes a prompt and waits for input
+under MobileTerminal. The separate pipe client verifies split commands,
+unknown-command diagnostics and the exit status observed by the parent.
 
 The child can replace itself once with a selected ARM Mach-O at the bundle root.
 The [replacement test](../fixtures/arm1176-runner/exec-child.S) checks guest arguments

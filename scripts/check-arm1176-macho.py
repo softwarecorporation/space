@@ -103,7 +103,7 @@ def ordinary_launches(root, out, args, cases, common, boot):
     if args.iphone_sdk:
         client = out/'pipe.macho'
         entry = 0x1000+28+struct.unpack_from('<I',client.read_bytes(),20)[0]
-        header = f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 14 indirect 14 relocations 0\n'
+        header = f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 15 indirect 15 relocations 0\n'
         complete = ('darwinrun pipe',header+'ARM interpreted _exit\ndarwin: process exit 0')
         check('ordinary-pipe',client,[complete,('darwinrun pipe R',header+'ARM memory denied\ndarwin: process exit 1'),complete])
         app=out/'Exec.app'
@@ -123,6 +123,16 @@ def ordinary_launches(root, out, args, cases, common, boot):
                     ('darwinrun pipe /Applications/Exec.app/child /bin/sh unknown',complete[1]),
                     ('darwinrun pipe child Budget bad',header+'ARM budget exhausted\ndarwin: process exit 1'),
                     ('darwinrun pipe child ../child bad',complete[1])],out/'ordinary-exec.log')
+        shell=app/'Guest/bin/sh'
+        shell.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(out/'sh',shell)
+        shutil.copyfile(shell,app/'decoy')
+        invoke='darwinrun pipe /bin/sh sh /bin/login '
+        check('shell-unselected',app,[(invoke+'missing none',complete[1])],resources=('decoy',))
+        check('shell-selected',app,[(invoke+'ok '+word,complete[1]) for word in ('fish','1234')],
+              resources=('Guest/bin/sh',))
+        shutil.copyfile(app/'unknown',shell)
+        check('shell-refused',app,[(invoke+'bad none',complete[1])],resources=('Guest/bin/sh',))
         client = out/'rune.macho'
         rune = client.read_bytes()
         entry = 0x1000+28+struct.unpack_from('<I',rune,20)[0]
@@ -254,6 +264,14 @@ def ordinary_launches(root, out, args, cases, common, boot):
         struct.pack_into('<I',changed,0x1e08,0xe5dd0001)  # parent: ldrb r0,[sp,#1]
         (control/'Terminal').write_bytes(changed)
         check('mobileterminal-wait',control,[(launch,logged+'37')],resources=('Default.png','vanish.png'))
+        selected=out/'Terminal.app'
+        (selected/'Guest/bin').mkdir(parents=True,exist_ok=True)
+        for name in ('Info.plist','Default.png','vanish.png','Terminal'):
+            shutil.copyfile(args.mobileterminal/name,selected/name)
+        shutil.copyfile(out/'sh',selected/'Guest/bin/sh')
+        assert literal(0x3b48)==b'setTapDelegate:'
+        resumed=header+'<UIImage: 0x1c03c0>\nChild process: 2\nmaster fd: 7\nARM exception\ndarwin: process exit 1'
+        check('mobileterminal-shell',selected,[(launch,resumed)],resources=('Default.png','vanish.png','Guest/bin/sh'))
         # Keep the no-direct-import dependency check separate from the original.
         path=terminal.index(b'libarmfp.dylib\0')
         assert struct.unpack_from('<6I',terminal,path-24)==(12,40,24,1185779324,0,0)
@@ -308,6 +326,12 @@ def main():
     (app / 'Contents/Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': 'arm'}))
     shutil.copyfile(args.runner, app / 'Contents/MacOS/arm')
     run = lambda *cmd: subprocess.run(cmd, check=True, cwd=out)
+    if args.iphone_sdk or args.mobileterminal:
+        run('clang-19','-target','armv6-none-eabi','-marm','-ffixed-r9','-Os','-ffreestanding',
+            '-fno-stack-protector','-c',src/'shell.c','-o','shell.o')
+        run('ld.lld-19','-m','armelf','-T',src/'shell.ld','--oformat=binary','shell.o','-o','shell.text')
+        run('clang-19','-target','armv6-none-eabi','-DGUEST_SHELL','-c',src/'exec-child.S','-o','sh.o')
+        run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','sh.o','-o','sh')
     crt_clients = [('crt-common','crt-common',[]), ('crt-common','common-pointer',['-DCOMMON_POINTER'])]
     if args.legacy_crt:
         assert hashlib.sha256(args.legacy_crt.read_bytes()).hexdigest() == '12875045f6878ff0f3998f87d990f3fe25d82b677ee2dfacedb621b3c5b8a7ba'

@@ -26,6 +26,14 @@ symcmd:
 .zero 60
 .long 0x1000+entry-image,0
 entry:
+#ifdef GUEST_SHELL
+    bl shell
+    mov r1,#0x2000
+    ldr pc,[r1]
+.org 1024
+shell:
+.incbin "shell.text"
+#else
     mov r4,#0x2000
     ldr r5,[r4,#12]
     ldr r0,[r5]
@@ -69,7 +77,9 @@ entry:
 fail:
     mov r0,#1
     ldr pc,[r4]
+#endif
 text_end:
+.org 4096
 .org 8192
 symbols:
 .irp name,raw,read,write,err

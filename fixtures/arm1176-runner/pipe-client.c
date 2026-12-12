@@ -23,6 +23,7 @@ struct imports {
     __typeof__(&ioctl) ioctl;
     __typeof__(&perror) report;
     __typeof__(&execlp) execlp;
+    int (*early_stat)(const char *,unsigned *);
 };
 static const struct imports *const api=(void *)0x3000;
 static volatile int *const global=(void *)0x30a0;
@@ -30,6 +31,36 @@ static volatile int *const global=(void *)0x30a0;
 int check(int argc,char **argv,void *code,void (*handler)(int)) {
     int fd[2];
     unsigned char data[]={42,0,254}, buf[4];
+    if (argc==6) {
+        int master=-1,status=-1;
+        unsigned record[24];
+        if (api->early_stat(argv[1],record)!=-1 || *api->err!=ENOENT) return 190;
+        pid_t child=api->forkpty(&master,NULL,NULL,NULL);
+        if (child<0) return 191;
+        if (!child) {
+            for (int j=2;j<=3;++j) {
+                if (api->early_stat(argv[j],record)!=-1 || *api->err!=ENOENT) return 192;
+                if (api->execlp(argv[j],argv[2],NULL)!=-1 || *api->err!=ENOENT) return 193;
+            }
+            int missing=argv[4][0]=='m';
+            int rc=api->early_stat(argv[1],record);
+            if (missing ? rc!=-1 || *api->err!=ENOENT : rc || !(record[2]&0111) || record[12]!=8284) return 194;
+            if (api->execlp(argv[1],argv[2],NULL)!=-1 || *api->err!=(missing ? ENOENT : ENOEXEC)) return 195;
+            return 0;
+        }
+        int active=argv[4][0]=='o';
+        if (active) {
+            const char *prefix=(void *)0x30ac,*suffix=prefix+7,*reply=suffix+14;
+            char text[64];
+            if (api->read(master,text,sizeof text)!=2 || text[0]!='$' || text[1]!=' ') return 196;
+            if (api->write(master,prefix,7)!=7 || api->write(master,argv[5],4)!=4) return 197;
+            if (api->read(master,text,sizeof text)!=-1 || *api->err!=EAGAIN) return 198;
+            if (api->write(master,suffix,14)!=14 || api->read(master,text,sizeof text)!=26) return 199;
+            for (unsigned i=0;i<26;++i) if (text[i]!=(i<4 ? argv[5][i] : reply[i-4])) return 200;
+        }
+        if (api->wait(&status)!=child || status!=(active ? 43<<8 : 0) || api->close(master)) return 201;
+        return 0;
+    }
     if (argc==4) {
         int master=-1,status=-1;
         if (api->execlp(argv[1],argv[1],NULL)!=-1 || *api->err!=ENOTSUP) return 180;

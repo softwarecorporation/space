@@ -1,9 +1,8 @@
 /* One leaf exec per forkpty child. A bare name searches the flat bundle
  * root only. Never pass a guest-supplied path to native file operations. */
-static int selected_executable(char row[1024]) {
-    char name[1024];
-    int error=resource_path(cpu.r[0],name);
-    if (error) return error;
+static int selected_executable(const char *name,char row[1024]) {
+    if (child_state!=child_running || !pty.output[0] || replacement_count) return ENOENT;
+    int shell=!strcmp(name,"/bin/sh");
     unsigned root=strlen(selected_root);
     if (!root) return ENOENT;
     for (unsigned i=0;i<64;++i) {
@@ -12,6 +11,10 @@ static int selected_executable(char row[1024]) {
         if (n<0) return -n;
         if (n>1024 || row[n-1] || n<=root+1 || memcmp(row,selected_root,root) || row[root]!='/') return EIO;
         const char *leaf=row+root+1;
+        if (shell) {
+            if (!strcmp(leaf,"Guest/bin/sh")) return 0;
+            continue;
+        }
         while (*leaf && *leaf!='/') ++leaf;
         if (!*leaf && !strcmp(name,name[0]=='/' ? row : row+root+1)) return 0;
     }
@@ -55,10 +58,11 @@ static int exec_stack(const char *path,uint32_t *sp) {
 
 static int exec_guest(void) {
     if (child_state!=child_running || !pty.output[0] || replacement_count) return ENOTSUP;
-    char path[1024];
+    char name[1024],path[1024];
     uint32_t sp;
-    int error=selected_executable(path);
-    if (!error) error=exec_stack(path,&sp);
+    int error=resource_path(cpu.r[0],name);
+    if (!error) error=selected_executable(name,path);
+    if (!error) error=exec_stack(name[0]=='/' ? name : path,&sp);
     if (error) return error;
 
     static unsigned char file[16384+1];

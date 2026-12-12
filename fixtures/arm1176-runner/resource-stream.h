@@ -12,10 +12,14 @@ static int resource_path(uint32_t va,char *path) {
     return ENAMETOOLONG;
 }
 
+static int selected_executable(const char *name,char row[1024]);
+
 static uint32_t resource_stat(uint32_t va,uint32_t dest) {
     char path[1024];
     int error=resource_path(va,path);
     if (error) return stream_failure(error,UINT32_MAX);
+    int shell=!strcmp(path,"/bin/sh");
+    if (shell && (error=selected_executable("/bin/sh",path))) return stream_failure(error,UINT32_MAX);
     if (strncmp(path,"/Applications/",14)) return stream_failure(ENOENT,UINT32_MAX);
     /* Sealed resources have zero times and ownership. Convert INODE64 to
      * the early ARM32 record without exposing a translator pointer. */
@@ -25,6 +29,7 @@ static uint32_t resource_stat(uint32_t va,uint32_t dest) {
     if (native[3]) return stream_failure(EOVERFLOW,UINT32_MAX);
     arm[1]=native[2]; /* inode */
     arm[2]=native[1]; /* mode and link count */
+    if (shell) arm[2]|=0111;
     arm[12]=native[24]; arm[13]=native[25]; /* off_t */
     memcpy(span(dest,sizeof arm,wr),arm,sizeof arm);
     return 0;
