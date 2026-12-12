@@ -114,6 +114,25 @@ int main(void) {
         first.representedObject = nil;
         if (first.representedObject || !first.toolTip) return 30;
         [first release];
+
+        @autoreleasepool {
+            NSArray *roots = [NSFileManager.defaultManager mountedVolumeURLsIncludingResourceValuesForKeys:
+                @[NSURLVolumeNameKey] options:NSVolumeEnumerationSkipHiddenVolumes];
+            for (NSURL *url in roots) {
+                NSString *name = nil;
+                if (![url getResourceValue:&name forKey:NSURLVolumeNameKey error:NULL]) return 31;
+                NSMenuItem *item = [menu addItemWithTitle:name action:NULL keyEquivalent:@""];
+                item.toolTip = url.path;
+                item.representedObject = url;
+            }
+        }
+        if (button.numberOfItems != 3) return 32;
+        for (NSMenuItem *item in menu.itemArray) {
+            if ([item.toolTip isEqualToString:@"/Users/guest"]) [button selectItem:item];
+        }
+        NSURL *selected = button.selectedItem.representedObject;
+        if (![button.titleOfSelectedItem isEqualToString:@"guest"] || !selected.isFileURL ||
+            ![selected.path isEqualToString:@"/Users/guest"]) return 33;
         [button release];
     }
     return puts("NSPopUpButton subclass, selection and menu ownership: PASS") < 0;

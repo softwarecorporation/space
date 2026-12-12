@@ -183,6 +183,8 @@ across pool drain and selection changes, and clears it on assignment of nil.
 `representedObject` retains the original object independently. The guest
 mutates the source string, checks that only the represented value changes,
 then removes the item and clears its represented object without losing the tooltip.
+It also populates the menu from guest mount URLs, drains the pool, selects
+`/Users/guest` by tooltip and checks both the `guest` title and retained URL.
 This does not display a hover tooltip or decode a custom class with `initWithCoder:`.
 
 Sloth requests `generalPasteboard` at `0x1000106a9`. Space keeps this board
