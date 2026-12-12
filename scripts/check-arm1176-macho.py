@@ -270,8 +270,10 @@ def ordinary_launches(root, out, args, cases, common, boot):
             shutil.copyfile(args.mobileterminal/name,selected/name)
         shutil.copyfile(out/'sh',selected/'Guest/bin/sh')
         assert literal(0x3b48)==b'setTapDelegate:'
-        resumed=header+'<UIImage: 0x1c03c0>\nChild process: 2\nmaster fd: 7\nARM exception\ndarwin: process exit 1'
-        check('mobileterminal-shell',selected,[(launch,resumed)],resources=('Default.png','vanish.png','Guest/bin/sh'))
+        resumed=header+'<UIImage: 0x1c03c0>\nChild process: 2\nmaster fd: 7\nARM focused application event source unavailable\ndarwin: process exit 1'
+        image=check('mobileterminal-shell',selected,[('darwinrun --display-info --work-surface Terminal',resumed)],
+                    resources=('Default.png','vanish.png','Guest/bin/sh'))
+        subprocess.run([sys.executable,root/'fixtures/arm1176-runner/check-focused-input.py',image,out,'--terminal'],check=True)
         # Keep the no-direct-import dependency check separate from the original.
         path=terminal.index(b'libarmfp.dylib\0')
         assert struct.unpack_from('<6I',terminal,path-24)==(12,40,24,1185779324,0,0)

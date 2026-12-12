@@ -1,6 +1,7 @@
 """Exercise the focused seat with real QEMU PS/2 input, not a serial event stub."""
 import asyncio
 import json
+import runpy
 import struct
 import sys
 from pathlib import Path
@@ -51,13 +52,57 @@ async def check_pointer(case,vm,read,qmp):
     if mode=='T': assert b'launcher opened' in end,end
 
 
-async def check(image, out, launch=False, pointer=None):
+async def check_terminal(vm,read,qmp,out):
+    project=runpy.run_path(str(Path(__file__).with_name('check-work-scanout.py')))['text_run']
+    vm.stdin.write(b'fb mode 640 480\n')
+    assert b'640x480' in await read(b'space> ')
+    async def keys(word):
+        for c in word:
+            key={' ':'spc','\n':'ret'}.get(c,c)
+            assert not await qmp('human-monitor-command',**{'command-line':'sendkey '+key+' 30'})
+            await asyncio.sleep(.075)
+    async def screen(name,lines):
+        path=out/(name+'.ppm')
+        # Project the release's green foreground independently of the guest.
+        expected=bytearray(640*18*len(lines)*3)
+        for channel,ink in enumerate((26,230,26)):
+            plane=bytearray(len(expected))
+            for i,line in enumerate(lines):
+                project(plane,640,0,1,(640,18*len(lines)),'sans',line,(5,13+i*18),13/8,1,ink,1)
+            expected[channel::3]=plane[channel::3]
+        for _ in range(60):
+            await qmp('screendump',filename=str(path))
+            pixels=path.read_bytes().split(b'\n',3)[3]
+            if pixels[28*640*3:28*640*3+len(expected)]==expected: return
+            await asyncio.sleep(.08)
+        raise AssertionError(f'Missing terminal output {lines!r} in {path}')
+    for attempt in range(2):
+        vm.stdin.write(b'darwinrun --display-info --focused-work-surface Terminal\n')
+        await read(b'Child process: 2\nmaster fd: 7\n')
+        await screen(f'prompt-{attempt}',[b'$ ',b''])
+        if attempt:
+            await keys('test\n')
+            await screen('unknown',[b'$ test: not found',b'$ '])
+            await qmp('human-monitor-command',**{'command-line':'sendkey tab'})
+            assert b'event source unavailable' in await read(b'space> ')
+        else:
+            await keys('echo fish\n')
+            await screen('output',[b'$ fish',b'$ '])
+            await keys('echo sky\n')
+            await screen('second',[b'$ fish',b'$ sky',b'$ '])
+            await keys('exit 43\n')
+            # v85 reaps the child but its SIGCHLD handler always exits 1.
+            assert await read(b'space> ')==b'ARM interpreted _exit\ndarwin: process exit 1\nspace> '
+    print('PASS MobileTerminal: guest PTY output, child exit, clean relaunch and focus revocation')
+
+
+async def check(image, out, launch=False, pointer=None, terminal=False):
     sock=out/'seat.sock'
     vm=await asyncio.create_subprocess_exec('qemu-system-x86_64','-kernel',str(image),'-cpu','Nehalem',
         '-m','512M','-display','none','-vga','std','-serial','stdio','-no-reboot',
         '-qmp','unix:seat.sock,server=on,wait=off',cwd=out,
         stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE)
-    name=f'pointer-{pointer[0]}-{pointer[1]}.log' if pointer else 'launch.log' if launch else 'seat.log'
+    name='terminal.log' if terminal else f'pointer-{pointer[0]}-{pointer[1]}.log' if pointer else 'launch.log' if launch else 'seat.log'
     with (out/name).open('wb') as log:
         async def read(end):
             data=await asyncio.wait_for(vm.stdout.readuntil(end),30)
@@ -73,6 +118,9 @@ async def check(image, out, launch=False, pointer=None):
                     if 'return' in reply: return reply['return']
                     assert 'event' in reply,reply
             await qmp('qmp_capabilities')
+            if terminal:
+                await check_terminal(vm,read,qmp,out)
+                writer.close(); await writer.wait_closed(); return
             if pointer:
                 await check_pointer(pointer,vm,read,qmp)
                 print(f'PASS focused pointer {pointer}')
@@ -127,4 +175,5 @@ if __name__=='__main__':
     image,out=map(lambda s:Path(s).resolve(),sys.argv[1:3])
     if sys.argv[3:]==['--pointer']:
         for case in [('P',1),('P',1.5),*((m,1) for m in 'IDNFSHBKT')]: asyncio.run(check(image,out,pointer=case))
+    elif sys.argv[3:]==['--terminal']: asyncio.run(check(image,out,terminal=True))
     else: asyncio.run(check(image,out,sys.argv[3:]==['--launch']))

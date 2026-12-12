@@ -31,12 +31,16 @@ static struct box button(struct box b,int side,int n) {
 }
 static int length(const char *s) { int n=0; while (s[n]) ++n; return n; }
 struct pick { float x,y; int button; id bar,view; };
+extern const struct cls uikit_text_view;
+static void paint_text(id,struct box);
 static int inside(struct box b,const struct pick *p) {
     return p->x>=b.x && p->x<b.x+b.w && p->y>=b.y && p->y<b.y+b.h;
 }
 static void visit(id obj,struct box parent,struct pick *p) {
     struct box b=box(obj);
-    if (b.w>parent.w-b.x || b.h>parent.h-b.y) __builtin_trap(); /* no unsupported partial layers */
+    if (b.x>=parent.w || b.y>=parent.h) return;
+    if (b.w>parent.w-b.x) b.w=parent.w-b.x;
+    if (b.h>parent.h-b.y) b.h=parent.h-b.y;
     b.x+=parent.x; b.y+=parent.y;
     if (p && !inside(b,p)) return;
     struct instance_extra *e=foundation_extra(obj);
@@ -52,10 +56,12 @@ static void visit(id obj,struct box parent,struct pick *p) {
             struct box label={hit.x+6,hit.y+3,hit.w-12,18};
             uikit_raster(ui_state.visible,&label,0xffffff,(unsigned)e->title[side]);
         }
+    } else if (!p && kind(obj,&uikit_text_view)) {
+        paint_text(obj,b);
     } else if (!p && objc_msgSend(obj,"respondsToSelector:","drawRect:")) {
         /* The current CGContext is window-local. Never dispatch a custom
          * draw into it under a transform/clip we do not implement. */
-        if (e->parent!=ui_state.visible || b.x || b.y || b.w!=parent.w || b.h!=parent.h) __builtin_trap();
+        if (e->parent!=ui_state.visible || b.x || b.y || box(obj).w!=parent.w || box(obj).h!=parent.h) __builtin_trap();
         objc_msgSend(obj,"drawRect:",bounds(obj,0));
     }
     for (id child=e->first;child;child=foundation_extra(child)->next) visit(child,b,p);
@@ -123,6 +129,7 @@ static id view_dealloc(id self,const char *sel) {
     if (e->parent) __builtin_trap();
     while (e->first) { in_window(e->first,0); unlink_child(self,e->first); }
     CGColorRelease(e->background);
+    forget_view((struct view *)self);
     id l=((struct view *)self)->layer;
     if (l) lk_drop_view_layer(l);
     return foundation_dealloc(self,sel);
@@ -166,6 +173,22 @@ static void clear_contact(id win) {
 }
 static signed char handle_event(id app,const char *sel,const unsigned *event) {
     if (!ui_state.key || ui_state.visible!=ui_state.key || ignores((struct application *)app,0)) return 0;
+    if (event[2]==focus_key) {
+        id target=((struct window *)ui_state.key)->responder;
+        if (!kind(target,&uikit_text_view) || !objc_msgSend(target,"isEditable")) return 0;
+        id root=target;
+        while (root && root!=ui_state.key) root=foundation_extra(root)->parent;
+        if (!root) return 0;
+        unsigned c=((const struct key_event *)event)->character;
+        if (!c || c>127) return 0;
+        char bytes[2]={(char)c,0};
+        extern id foundation_copy_utf8(const char *);
+        id text=foundation_copy_utf8(bytes);
+        if (!text) __builtin_trap();
+        objc_msgSend(objc_msgSend(target,"_webView"),"insertText:",text);
+        objc_msgSend(text,"release");
+        return 1;
+    }
     id target=((struct window *)ui_state.key)->mouse_down;
     const char *action=event[2]==focus_down ? "mouseDown:" : event[2]==focus_drag ? "mouseDragged:" : event[2]==focus_up ? "mouseUp:" : 0;
     if (!target || !action || !objc_msgSend(target,"respondsToSelector:",action)) return 0;

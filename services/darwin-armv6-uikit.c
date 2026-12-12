@@ -40,6 +40,8 @@ extern struct {
     id shared_keyboard;
     struct keyboard_slot keyboards[keyboard_capacity];
     id active_keyboard;
+    id heartbeat_view;
+    const char *heartbeat_selector;
 } ui_state;
 _Static_assert(sizeof ui_state==arm_uikit_bytes,"ARM UIKit state");
 static void forget_sheet(void);
@@ -79,6 +81,20 @@ static void initialize(id self,const char *sel,id url) {
 /* 1C28 _GSCreateSyntheticKeyEvent: the record follows an 8-byte CF prefix.
  * Borrowed by handleEvent: only; no CF object or retain API is advertised. */
 struct key_event { unsigned prefix[2],type,fields[10],size; unsigned short key,character,unmodified,charset,repeat; };
+/* One default-mode subscription. The view unregisters on destruction. */
+static void start_heartbeat(id view,const char *cmd,const char *selector,id mode) {
+    if (mode || !selector || !objc_msgSend(view,"respondsToSelector:",selector)) __builtin_trap();
+    if (ui_state.heartbeat_view && (ui_state.heartbeat_view!=view ||
+        !equal(ui_state.heartbeat_selector,selector))) __builtin_trap();
+    ui_state.heartbeat_view=view;
+    ui_state.heartbeat_selector=selector;
+}
+static void stop_heartbeat(id view,const char *cmd,const char *selector) {
+    if (view==ui_state.heartbeat_view && selector && equal(ui_state.heartbeat_selector,selector)) {
+        ui_state.heartbeat_view=0;
+        ui_state.heartbeat_selector=0;
+    }
+}
 _Static_assert(__builtin_offsetof(struct key_event,key)==0x38,"GSEvent keyCode");
 static void run_url(id self,const char *sel,id url) {
     if (self!=ui_state.app || url) __builtin_trap();
@@ -88,6 +104,11 @@ static void run_url(id self,const char *sel,id url) {
     if (ticket<=0) __builtin_trap();
     int nav_contact=0;
     for (;;) {
+        if (ui_state.heartbeat_view) {
+            id pool=open_pool();
+            objc_msgSend(ui_state.heartbeat_view,ui_state.heartbeat_selector,(id)0);
+            objc_msgSend(pool,"release");
+        }
         struct focused_turn turn;
         if (uikit_wait(window,ticket,&turn)!=1) __builtin_trap();
         if (turn.type==focus_idle) continue;
@@ -208,7 +229,49 @@ static void invalidate(id self,const char *cmd) { repaint(self); }
 static void invalidate_rect(id self,const char *cmd,struct rect r) {
     if (r.width>0 && r.height>0) repaint(self);
 }
-LIST(view_methods,14,{"addSubview:","v12@0:4@8",(imp)add_subview},METHOD("superview","@",superview),
+struct affine { float a,b,c,d,tx,ty; };
+static struct affine view_transform(struct view *v,const char *cmd) {
+    float *t=foundation_extra(v->layer)->translation;
+    return (struct affine){1,0,0,1,t[0],t[1]};
+}
+static void set_transform(struct view *v,const char *cmd,struct affine value) {
+    if (value.a!=1 || value.b!=0 || value.c!=0 || value.d!=1) __builtin_trap();
+    float *t=foundation_extra(v->layer)->translation;
+    struct rect r=lk_frame(v->layer,0);
+    r.x+=value.tx-t[0]; r.y+=value.ty-t[1];
+    t[0]=value.tx; t[1]=value.ty;
+    lk_set_frame(v->layer,0,r);
+    repaint((id)v);
+}
+/* UIView owns the helper. Both references in its fragile prefix are borrowed. */
+struct tap_info { const struct cls *isa; id delegate,view; unsigned tracking[10]; };
+static const struct cls tap_meta={&foundation_meta,&foundation_meta,"UIViewTapInfo",0,0x4002,48};
+static const struct cls tap_class={&tap_meta,&foundation_object,"UIViewTapInfo",0,0x4001,sizeof(struct tap_info)};
+static id tap_delegate(struct view *v,const char *cmd) {
+    return v->tap_info ? ((struct tap_info *)v->tap_info)->delegate : 0;
+}
+static void set_tap_delegate(struct view *v,const char *cmd,id delegate) {
+    if (!delegate) {
+        objc_msgSend(v->tap_info,"release");
+        v->tap_info=0;
+        return;
+    }
+    if (!v->tap_info) v->tap_info=objc_msgSend((id)&tap_class,"alloc");
+    struct tap_info *info=(struct tap_info *)v->tap_info;
+    if (!info) __builtin_trap();
+    info->delegate=delegate;
+    info->view=(id)v;
+}
+static void forget_view(struct view *view) {
+    if (view->tap_info) set_tap_delegate(view,0,0);
+    stop_heartbeat((id)view,0,ui_state.heartbeat_selector);
+}
+LIST(view_methods,20,{"addSubview:","v12@0:4@8",(imp)add_subview},METHOD("superview","@",superview),
+     METHOD("transform","{CGAffineTransform=ffffff}",view_transform),
+     {"setTransform:","v32@0:4{CGAffineTransform=ffffff}8",(imp)set_transform},
+     {"startHeartbeat:inRunLoopMode:","v16@0:4:8@12",(imp)start_heartbeat},
+     {"stopHeartbeat:","v12@0:4:8",(imp)stop_heartbeat},
+     METHOD("tapDelegate","@",tap_delegate),{"setTapDelegate:","v12@0:4@8",(imp)set_tap_delegate},
      METHOD("backgroundColor","^{CGColor=}",background),{"setBackgroundColor:","v12@0:4^{CGColor=}8",(imp)set_background},
      METHOD("isOpaque","c",view_opaque),{"setOpaque:","v12@0:4c8",(imp)set_view_opaque},
      METHOD("isEnabled","c",view_enabled),{"setEnabled:","v12@0:4c8",(imp)view_enable},
@@ -255,9 +318,17 @@ static void front(id self,const char *cmd,id sender) {
     ui_state.visible=self;
     if (newly_visible && foundation_extra(self)->managed) repaint(self);
 }
-static void key(id self,const char *cmd,id sender) { uikit_window_action(self,1,0); ui_state.key=self; }
+static void key(id self,const char *cmd,id sender) {
+    uikit_window_action(self,1,0);
+    if (ui_state.key && ui_state.key!=self) ((struct window *)ui_state.key)->responder=0;
+    ui_state.key=self;
+}
 static void hidden(id self,const char *cmd,signed char value) {
-    if (value) { uikit_window_action(self,2,0); clear_contact(self); forget_sheet(); ui_state.visible=ui_state.pressed=0; if (ui_state.key==self) ui_state.key=0; } else front(self,cmd,0);
+    if (!value) { front(self,cmd,0); return; }
+    uikit_window_action(self,2,0);
+    ((struct window *)self)->responder=0;
+    clear_contact(self); forget_sheet(); ui_state.visible=ui_state.pressed=0;
+    if (ui_state.key==self) ui_state.key=0;
 }
 extern id foundation_dealloc(id,const char *);
 static void set_content(id,const char *,id);
@@ -285,3 +356,37 @@ static id large_view_alloc(id cls,const char *cmd) { return foundation_alloc_lar
 LIST(large_view_methods,1,METHOD("alloc","@",large_view_alloc));
 #include "darwin-armv6-loupe.inc"
 #include "darwin-armv6-textview.inc"
+
+static unsigned text_rgb(struct rgb_color *color) {
+    const float *rgb=CGColorGetComponents(color);
+    unsigned value=0;
+    for (int i=0;i<3;++i) {
+        float c=rgb[i];
+        value=value*256+(c>=1 ? 255 : c>0 ? (unsigned)(c*255+.5f) : 0);
+    }
+    return value;
+}
+static void paint_text(id obj,struct box b) {
+    struct text_view *v=(struct text_view *)obj;
+    struct rgb_color *bg=background(obj,0);
+    if (bg && CGColorGetAlpha(bg)==1) panel(b,text_rgb(bg));
+    const char *s=text_bytes(v);
+    if (!s || b.w<10 || b.h<18) return;
+    unsigned ink=text_rgb(v->color);
+    int lines=1;
+    for (const char *p=s;*p;++p) if (*p=='\n' || (*p=='\r' && p[1]!='\n')) ++lines;
+    struct box row={b.x+4,b.y,b.w-8,18};
+    while (*s) {
+        char label[256]; unsigned n=0;
+        while (*s && *s!='\r' && *s!='\n' && n<sizeof label-1) {
+            unsigned char c=*s++;
+            label[n++]=c>=32 && c<=126 ? c : '?';
+        }
+        if (*s=='\r') ++s;
+        if (*s=='\n') ++s;
+        if (18*lines-- > b.h) continue;
+        label[n]=0;
+        if (n) uikit_raster(ui_state.visible,&row,ink,(unsigned)label);
+        row.y+=18;
+    }
+}

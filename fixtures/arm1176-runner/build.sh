@@ -94,7 +94,7 @@ for name in live term mach foundation cfstring coresurface layer color uikit pro
     fi
     if [[ $name == uikit ]]; then
         unit=../../services/darwin-armv6-uikit; entry=uikit_application
-        fp=(-mfpu=vfp -mfloat-abi=softfp)
+        fp=(-mfpu=vfp -mfloat-abi=softfp -Oz)
         ro=$(awk '$2=="ARM_UIKIT_RO" {print $3}' "$here/live-layout.h")
         state=$(awk '$2=="ARM_UIKIT_STATE" {print $3}' "$here/live-layout.h")
         exit_fn=$(awk '$2=="VA_term_exit" {print $3}' "$build/term-symbols.h")

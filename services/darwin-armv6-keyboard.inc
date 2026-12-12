@@ -32,6 +32,7 @@ static void keyboard_release(id self,const char *cmd) {
     struct keyboard_slot *slot=keyboard_slot(self);
     if (!--slot->refs) {
         if (ui_state.shared_keyboard==self) __builtin_trap();
+        forget_view(&slot->object.view);
         if (slot->object.view.layer) lk_drop_view_layer(slot->object.view.layer);
         slot->object.view.isa=0;
     }

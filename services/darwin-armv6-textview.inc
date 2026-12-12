@@ -1,5 +1,5 @@
-/* 1A543a fragile layouts. Keep WebKit pointers vacant: this provider owns
- * detached plain text, not a web frame or a DOM selection. */
+/* 1A543a fragile layouts. The web_view slot owns a guest plain-text editor,
+ * not WebKit. Frame, bridge and DOM pointers remain vacant. */
 struct scroller {
     struct view view;
     float content_width,content_height;
@@ -65,14 +65,99 @@ static void replace_string(id *slot,id value,const char *fallback) {
     *slot=copy;
     objc_msgSend(old,"release");
 }
+static id plain_text(id self,const char *cmd) { return foundation_extra(self)->plain_text; }
+struct text_editor {
+    const struct cls *isa;
+    struct text_view *owner; /* non-owning; cleared before releasing the editor */
+    unsigned first,last;     /* half-open byte range in the owned UTF-8 copy */
+};
+struct text_range { unsigned location,length; };
+static id text_editor_get(struct text_view *v,const char *cmd) { return v->web_view; }
+static id editor_self(id self,const char *cmd) { return self; }
+static const char *text_bytes(struct text_view *v) {
+    return (const char *)objc_msgSend(plain_text((id)v,0),"UTF8String");
+}
+/* Foundation already validated the stored string. Clamp UTF-16 positions
+ * past EOF to EOF and positions inside a surrogate pair to its start. */
+static unsigned text_offset(const char *s,unsigned units) {
+    unsigned i=0;
+    while (units && s[i]) {
+        unsigned c=(unsigned char)s[i];
+        if (c>=240 && units==1) break;
+        units-=1+(c>=240);
+        i+=c<128 ? 1 : c<224 ? 2 : c<240 ? 3 : 4;
+    }
+    return i;
+}
+static void text_select(struct text_view *v,const char *cmd,struct text_range range) {
+    struct text_editor *e=(struct text_editor *)v->web_view;
+    const char *s=text_bytes(v);
+    e->first=text_offset(s,range.location);
+    e->last=e->first+text_offset(s+e->first,range.length);
+}
+static void editor_end(struct text_editor *e,const char *cmd,id sender) {
+    if (e->owner) e->first=e->last=text_offset(text_bytes(e->owner),~0u);
+}
 static void set_plain_text(id self,const char *cmd,id value) {
     replace_string(&foundation_extra(self)->plain_text,value,"");
+    editor_end((struct text_editor *)((struct text_view *)self)->web_view,0,0);
+    repaint(self);
 }
-static id plain_text(id self,const char *cmd) { return foundation_extra(self)->plain_text; }
+static signed char text_should_insert(id self,const char *cmd,id editor,id text,id range,int action) {
+    return 1;
+}
+static void editor_insert(struct text_editor *e,const char *cmd,id value) {
+    struct text_view *v=e->owner;
+    if (!v || !v->editable || !value) return;
+    /* Typed input has no DOM range. The client can consume it instead of
+     * editing locally (e.g. send it to a PTY and wait for the echo). */
+    if (!objc_msgSend((id)v,"webView:shouldInsertText:replacingDOMRange:givenAction:",
+                      (id)e,value,(id)0,0) || e->owner!=v || !v->editable) return;
+    const char *added=(const char *)objc_msgSend(value,"UTF8String");
+    if (!added) return;
+    const char *old=text_bytes(v);
+    char result[256];
+    unsigned i=e->first;
+    for (unsigned j=0;j<i;++j) result[j]=old[j];
+    while (*added) {
+        if (i==sizeof result-1) return; /* reject oversized edits atomically */
+        result[i++]=*added++;
+    }
+    unsigned caret=i;
+    for (unsigned j=e->last;old[j];++j) {
+        if (i==sizeof result-1) return;
+        result[i++]=old[j];
+    }
+    result[i]=0;
+    id copy=foundation_copy_utf8(result);
+    if (!copy) return;
+    id *slot=&foundation_extra((id)v)->plain_text, previous=*slot;
+    *slot=copy;
+    e->first=e->last=caret;
+    objc_msgSend(previous,"release");
+    repaint((id)v);
+}
+LIST(editor_methods,3,METHOD("webView","@",editor_self),
+     {"moveToEndOfDocument:","v12@0:4@8",(imp)editor_end},
+     {"insertText:","v12@0:4@8",(imp)editor_insert});
+static const struct cls editor_meta={&foundation_meta,&foundation_meta,"SpaceTextEditor",0,0x4002,48};
+static const struct cls editor_class={&editor_meta,&foundation_object,"SpaceTextEditor",0,0x4001,sizeof(struct text_editor),0,&editor_methods};
+static void text_scroll(struct text_view *v,const char *cmd,signed char animated) {
+    /* The bounded renderer presents the tail; no animated web scrolling. */
+    repaint((id)v);
+}
+static signed char text_first(struct text_view *v,const char *cmd) {
+    return ui_state.key && ((struct window *)ui_state.key)->responder==(id)v;
+}
+static signed char text_resign(struct text_view *v,const char *cmd) {
+    if (text_first(v,0)) ((struct window *)ui_state.key)->responder=0;
+    return 1;
+}
 static void text_font(struct text_view *v,const char *cmd,id value) { replace_string(&v->font,value,"Helvetica"); }
 static void text_size_set(struct text_view *v,const char *cmd,float size) { v->size=size>0 ? size : 12; }
 static float text_size_get(struct text_view *v,const char *cmd) { return v->size; }
 static void text_edit(struct text_view *v,const char *cmd,signed char enabled) {
+    if (!enabled) text_resign(v,0);
     if (enabled!=v->editable) v->editable=v->scroll_on_mouse_up=enabled;
 }
 static signed char text_editable(struct text_view *v,const char *cmd) { return v->editable; }
@@ -105,17 +190,38 @@ static id text_init(struct text_view *v,const char *cmd,struct rect frame) {
     v->margin=8;
     v->size=24;
     v->editable=1;
+    v->web_view=objc_msgSend((id)&editor_class,"alloc");
+    if (!v->web_view) __builtin_trap();
+    ((struct text_editor *)v->web_view)->owner=v;
     text_font(v,0,0);
     set_plain_text((id)v,0,0);
     return (id)v;
 }
 static id text_dealloc(struct text_view *v,const char *cmd) {
+    text_resign(v,0);
+    if (v->web_view) {
+        ((struct text_editor *)v->web_view)->owner=0;
+        objc_msgSend(v->web_view,"release");
+    }
     CGColorRelease(v->color);
     objc_msgSend(v->font,"release");
     objc_msgSend(plain_text((id)v,0),"release");
     return view_dealloc((id)v,cmd);
 }
-LIST(text_view_methods,11,{"initWithFrame:","@24@0:4" RECT "8",(imp)text_init},
+/* A client may request focus before installing the window content. Key
+ * delivery independently verifies membership in the visible key window. */
+static signed char text_become(struct text_view *v,const char *cmd) {
+    if (!v->editable || !ui_state.key) return 0;
+    ((struct window *)ui_state.key)->responder=(id)v;
+    return 1;
+}
+LIST(text_view_methods,18,{"initWithFrame:","@24@0:4" RECT "8",(imp)text_init},
+     METHOD("becomeFirstResponder","c",text_become),
+     METHOD("isFirstResponder","c",text_first),METHOD("resignFirstResponder","c",text_resign),
+     METHOD("_webView","@",text_editor_get),
+     {"webView:shouldInsertText:replacingDOMRange:givenAction:","c24@0:4@8@12@16i20",(imp)text_should_insert},
+     {"setSelectionRange:","v16@0:4{_NSRange=II}8",(imp)text_select},
+     {"scrollToMakeCaretVisible:","v12@0:4c8",(imp)text_scroll},
      METHOD("textColor","^{CGColor=}",text_color),{"setTextColor:","v12@0:4^{CGColor=}8",(imp)set_text_color},
      {"setText:","v12@0:4@8",(imp)set_plain_text},METHOD("text","@",plain_text),
      {"setTextFont:","v12@0:4@8",(imp)text_font},{"setTextSize:","v12@0:4f8",(imp)text_size_set},

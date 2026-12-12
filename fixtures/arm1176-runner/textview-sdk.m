@@ -16,7 +16,16 @@
 - (BOOL)isOpaque;
 - (void)setOpaque:(BOOL)value;
 @end
+@interface PlainEditor : NSObject
+- (PlainEditor *)webView;
+- (void)moveToEndOfDocument:(id)sender;
+- (void)insertText:(NSString *)value;
+@end
 @interface UITextView : UIScroller
+- (PlainEditor *)_webView;
+- (BOOL)becomeFirstResponder;
+- (void)setSelectionRange:(NSRange)range;
+- (void)scrollToMakeCaretVisible:(BOOL)animated;
 - (CGColorRef)textColor;
 - (void)setTextColor:(CGColorRef)color;
 - (NSString *)text;
@@ -101,8 +110,34 @@ int observer(Class child,NSAutoreleasePool *pool,const volatile unsigned *depend
     }
     [v setText:nil]; [v setTextFont:nil];
     if ([[v text] length] || [((NSString **)v)[86] length]!=9 || [font retainCount]!=1 || [text retainCount]!=1) return 13;
+    PlainEditor *editor=[[v _webView] retain];
+    if (!editor || [editor webView]!=editor || [v becomeFirstResponder]) return 24;
+    [v setEditable:NO]; [editor insertText:text];
+    if ([[v text] length] || [v becomeFirstResponder]) return 25;
+    [v setEditable:YES]; [v setText:source];
+    [v setSelectionRange:(NSRange){1,1}];
+    [editor insertText:text]; /* aéaé -> aaéaé */
+    if ([[v text] length]!=5 || [[v text] characterAtIndex:1]!='a' || [[v text] characterAtIndex:2]!=233) return 26;
+    [[editor webView] moveToEndOfDocument:v];
+    if (shell) [v stopCapture];
+    [editor insertText:text];
+    if (shell) [v startCapture];
+    [v setSelectionRange:(NSRange){9999999,1}]; [v scrollToMakeCaretVisible:YES];
+    [editor insertText:text];
+    if ([[v text] length]!=9 || [[v text] characterAtIndex:8]!=233) return 27;
+    [v setSelectionRange:(NSRange){2,~0u}]; [editor insertText:text];
+    if ([[v text] length]!=4 || [[v text] characterAtIndex:3]!=233) return 28;
+    NSMutableString *full=[refs[3] stringWithCString:input encoding:NSUTF8StringEncoding];
+    for (unsigned i=1;i<21;++i) [full appendString:text];
+    [full appendString:full]; [full appendString:full]; /* 252 UTF-8 bytes */
+    [v setText:full];
+    [editor insertText:text]; [editor insertText:text];
+    if ([[v text] length]!=170 || [[v text] characterAtIndex:169]!=233) return 29;
     [v setText:source]; [pool drain];
     if ([[v text] length]!=4) return 14;
-    [v release]; [s release]; [text release]; [font release];
+    [v release];
+    if ([editor retainCount]!=1) return 30;
+    [editor insertText:text]; /* retained editor cannot write through a dead owner */
+    [editor release]; [s release]; [text release]; [font release];
     return shell ? 144 : 143;
 }

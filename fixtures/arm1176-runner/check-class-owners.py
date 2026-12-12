@@ -219,6 +219,14 @@ def main():
                                       ('clearPoints','v8@0:4',0x32496e10),
                                       ('drawRect:','v24@0:4{CGRect={CGPoint=ff}{CGSize=ff}}8',0x32496e5c)]:
                 assert sends['-'+key]==(signature,imp),key
+            parent,size,fields,sends=class_record(a.owner_directory/lib,'UIView')
+            assert size==28 and fields['_tapInfo']==(8,'@"UIViewTapInfo"')
+            assert sends['-setTapDelegate:']==('v12@0:4@8',0x323c3ee4)
+            assert sends['-tapDelegate']==('@8@0:4',0x323c3f84)
+            assert sends['-startHeartbeat:inRunLoopMode:']==('v16@0:4:8@12',0x323c3fd4)
+            assert sends['-stopHeartbeat:']==('v12@0:4:8',0x323c4018)
+            parent,size,fields,sends=class_record(a.owner_directory/lib,'UIViewTapInfo')
+            assert (parent,size,fields['_delegate'],fields['_view'])==('NSObject',52,(4,'@'),(8,'@"UIView"'))
             parent,size,fields,sends=class_record(a.owner_directory/lib,'UIKeyboard')
             assert (parent,size)==('UIView',36)
             assert fields=={'m_snapshot':(28,'@"UIImage"'),'m_defaultTextTraits':(32,'@"UITextTraits"')}

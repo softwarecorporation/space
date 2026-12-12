@@ -8,7 +8,6 @@ struct animation {
     double start_time, duration;
     unsigned state;
 } __attribute__((packed,aligned(4)));
-struct affine { float a,b,c,d,tx,ty; };
 struct transform_animation { struct animation base; struct affine start,end; };
 _Static_assert(sizeof(struct animation)==40 && sizeof(struct transform_animation)==88,
                "UITransformAnimation : UIAnimation");
