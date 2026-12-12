@@ -297,6 +297,7 @@ view_methods:
     dd 24, (.end-$-8)/24
     dq init_frame_sel, init_frame_types, store_frame
     dq frame_sel, frame_types, frame
+    dq bounds_sel, frame_types, view_bounds
     dq set_frame_sel, set_frame_types, store_frame
     dq origin_sel, origin_types, set_origin
     dq size_sel, size_types, set_size
@@ -320,22 +321,6 @@ delegate:
 set_delegate:
     mov [rdi+8], rdx            ; Darwin x86_64: self, _cmd, delegate
     ret
-
-; Test IEEE binary64 as bits. Nonfinite values fail even with guest FP
-; exceptions unmasked; negative subnormals are not rounded to zero. Both
-; signs of zero are valid extents. Validate the whole argument before storing.
-%macro require_coordinate 2 ; GPR with raw bits, nonnegative required
-    mov rax,%1
-    add rax,rax                 ; sign -> CF, exponent -> top 11 bits
-%if %2
-    jz %%valid
-    jc invalid_geometry
-%endif
-    shr rax,53
-    cmp eax,0x7ff
-    je invalid_geometry
-%%valid:
-%endmacro
 
 appkit_class font, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 16, font_methods, font_class_methods
 image_export: db '_OBJC_CLASS_$_NSImage',0
@@ -399,15 +384,39 @@ store_frame: jmp store_frame_body       ; WebKit calls this fixed header entry
 %include "darwin-color-methods.inc"
 %include "darwin-event-methods.inc"
 section .text
+; Test IEEE binary64 as bits even with guest FP exceptions unmasked.
+; Carry returns true for a valid pair. Unsigned encodings above -0.0
+; include every negative nonzero size, even negative subnormals.
+valid_size:
+    mov rax,0x8000000000000000
+    cmp r10,rax
+    ja .negative
+    cmp r11,rax
+    ja .negative
+    lea rax,[r10+r10]
+    lea rcx,[r11+r11]
+    jmp finite_pair
+.negative:                       ; ja implies carry clear
+    ret
+valid_origin:
+    lea rax,[r8+r8]
+    lea rcx,[r9+r9]
+finite_pair:
+    ; Doubling removed the signs. Only the larger exponent needs checking.
+    cmp rax,rcx
+    cmovb rax,rcx
+    shr rax,53
+    cmp eax,0x7ff
+    ret
 store_frame_body:                ; NSRect by value: on stack above return PC
     mov r8, [rsp+8]
     mov r9, [rsp+16]
     mov r10,[rsp+24]
     mov r11,[rsp+32]
-    require_coordinate r8, 0
-    require_coordinate r9, 0
-    require_coordinate r10, 1
-    require_coordinate r11, 1
+    call valid_origin
+    jnc invalid_geometry
+    call valid_size
+    jnc invalid_geometry
     mov [rdi+VIEW_FRAME],r8
     mov [rdi+VIEW_FRAME+8],r9
     mov [rdi+VIEW_FRAME+16],r10
@@ -418,6 +427,7 @@ store_frame_body:                ; NSRect by value: on stack above return PC
 section .provider               ; keep the frame getter in the worker-denied header
 frame:                          ; stret: RDI destination, RSI self, RDX _cmd
     movups xmm0,[rsi+VIEW_FRAME]
+frame_with_origin:
     movups xmm1,[rsi+VIEW_FRAME+16]
     movups [rdi],xmm0
     movups [rdi+16],xmm1
@@ -426,22 +436,26 @@ frame:                          ; stret: RDI destination, RSI self, RDX _cmd
 gradient_meta_export: db '_OBJC_METACLASS_$_NSGradient',0
 
 section .text
+view_bounds:                    ; untransformed views have a local zero origin
+    xorps xmm0,xmm0
+    jmp frame_with_origin
+bounds_sel: db 'bounds',0
 ; CGPoint and CGSize each occupy the low doubles in XMM0 and XMM1.
 set_origin:
     movq r8,xmm0
     movq r9,xmm1
-    require_coordinate r8, 0
-    require_coordinate r9, 0
+    call valid_origin
+    jnc invalid_geometry
     mov [rdi+VIEW_FRAME],r8
     mov [rdi+VIEW_FRAME+8],r9
     ret
 set_size:
-    movq r8,xmm0
-    movq r9,xmm1
-    require_coordinate r8, 1
-    require_coordinate r9, 1
-    mov [rdi+VIEW_FRAME+16],r8
-    mov [rdi+VIEW_FRAME+24],r9
+    movq r10,xmm0
+    movq r11,xmm1
+    call valid_size
+    jnc invalid_geometry
+    mov [rdi+VIEW_FRAME+16],r10
+    mov [rdi+VIEW_FRAME+24],r11
     ret
 invalid_geometry:
     xor eax,eax                 ; initializer returns nil; setters leave frame intact

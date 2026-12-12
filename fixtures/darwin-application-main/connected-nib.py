@@ -131,6 +131,14 @@ if binding or mode in ('defaults','bad-defaults','duplicate-defaults'):
     sys.stdout.buffer.write(plistlib.dumps(a,fmt=plistlib.FMT_BINARY))
     sys.exit()
 if mode in ('progress','bad-progress','bad-help','duplicate-help'):
+    # Reuse the private maximum-size row for the shared window name.
+    name=o[147].pop('NSWindowContentMaxSize')
+    o[name.data]='ActivityWindow'
+    o[147].update(NSUserInterfaceItemIdentifier=name,NSFrameAutosaveName=name,NSWindowStyleMask=15,
+                  NSTitlebarAppearsTransparent=True,NSWindowTabbingMode=2,NSWindowIsRestorable=False)
+    o[152]['NSViewIsLayerTreeHost']=True
+    o[14]['NSName']=add('_NSMainMenu')
+    del o[154]['NSHuggingPriority']
     # Sloth MainMenu.nib UID 274 and outlet 577, reparented to the dialog.
     cls=add({'$classname':'NSProgressIndicator',
              '$classes':['NSProgressIndicator','NSView','NSResponder','NSObject']})

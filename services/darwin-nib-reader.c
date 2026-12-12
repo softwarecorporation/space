@@ -484,7 +484,8 @@ static const char shared_fields[] =
     "iCellFlags FSupport CBackgroundColor CTextColor TContents iCellFlags2\n"
     "oSource oDestination SLabel\n"
     "SFrame aSubviews 0NextResponder ivFlags 0NibTouchBar\n"
-    "iAlign bAnimates iCellFlags iCellFlags2 iScale iStyle\n";
+    "iAlign bAnimates iCellFlags iCellFlags2 iScale iStyle\n"
+    "oSuperview oNextResponder ivFlags 0NibTouchBar SFrame aSubviews oNextKeyView oDocView bAutomaticallyAdjustsContentInsets\n";
 #define PLAN_CONTROL "\1"
 #define SEARCH_BUTTON "\2"
 #define SCROLL_CHILD "\3"
@@ -493,17 +494,18 @@ static const char shared_fields[] =
 #define CONNECTOR "\6"
 #define ROW_VIEW "\7"
 #define IMAGE_CELL "\10"
-#define CLIP_FIELDS SCROLL_CHILD "SFrame aSubviews oNextKeyView oDocView bAutomaticallyAdjustsContentInsets"
+#define CLIP_FIELDS "\11"
 static const char plan_fields[] =
     "SClassName\n"
-    "TTitle aMenuItems\n"
+    "TTitle aMenuItems ?SName\n"
     "oMenu UTitle EKeyEquiv ROnImage RMixedImage iMnemonicLoc ?iTag ?bIsSeparator ?bIsDisabled "
         "?oSubmenu ?oTarget ?SAction ?iState ?iKeyEquivModMask\n"
-    "SWindowClass oWindowView SWindowRect SWindowTitle 0ViewClass 0UserInterfaceItemIdentifier "
+    "SWindowClass oWindowView SWindowRect SWindowTitle 0ViewClass NUserInterfaceItemIdentifier "
         "SMaxFullScreenContentSize SMaxSize SMinFullScreenContentSize SMinSize SScreenRect "
-        "iWTFlags iWindowBacking SWindowContentMaxSize SWindowContentMinSize bWindowIsRestorable\n"
-    "aSubviews SFrameSize 0NextResponder 0NibTouchBar ivFlags\n"
-    PLAN_CONTROL "SHuggingPriority iTextFieldAlignmentRectInsetsVersion\n"
+        "iWTFlags 2WindowBacking ?SWindowContentMaxSize SWindowContentMinSize bWindowIsRestorable "
+        "?SFrameAutosaveName ?wWindowStyleMask ?YTitlebarAppearsTransparent ?2WindowTabbingMode\n"
+    "aSubviews SFrameSize 0NextResponder 0NibTouchBar ivFlags ?YViewIsLayerTreeHost\n"
+    PLAN_CONTROL "?SHuggingPriority iTextFieldAlignmentRectInsetsVersion\n"
     PLAN_CONTROL "?SHuggingPriority\n" PLAN_CONTROL "SHuggingPriority bEditable mDragTypes\n"
     CONTROL_CELL "CBackgroundColor CTextColor ?bCharacterPickerEnabled\n"
     CONTROL_CELL "SAlternateContents AAlternateImage "
@@ -522,7 +524,7 @@ static const char plan_fields[] =
         "iArrowPosition bAltersState bUsesItemFromMenu bMenuItemRespectAlignment\n"
     SCROLL_CHILD "SFrame aSubviews oNextKeyView oContentView hHeaderClipView cCornerView "
         "oHScroller oVScroller isFlags dScrollAmts rMagnification rMaxMagnification rMinMagnification bViewIsLayerTreeHost ?aGestureRecognizers\n"
-    CLIP_FIELDS " SBounds icvFlags bViewIsLayerTreeHost\n"
+    CLIP_FIELDS "SBounds icvFlags bViewIsLayerTreeHost\n"
     SCROLL_CHILD "SFrameSize aSubviews oHeaderView cCornerView iTvFlags bViewIsLayerTreeHost "
         "bControlAllowsExpansionToolTips iColumnAutoresizingStyle bAllowsLogicalLayoutDirection "
         "iDraggingSourceMaskForNonLocal iTableViewDraggingDestinationStyle rIntercellSpacingHeight "
@@ -712,7 +714,9 @@ static int plan_value(struct plan_reader *p,unsigned ref,char type)
     case 'b': return marker==8 || marker==9;
     case 'Y': return marker==9;
     case 'd': return nib_span(r,ref,4,&s) && s.n && s.n<=64;
-    case '9': case '1': case 'z': return nib_span(r,ref,1,&s) && nib_be(s.p,s.n)==(type=='z' ? 0u : (unsigned)(type-'0'));
+    case 'w': /* titled, closable, miniaturizable and resizable */
+    case '9': case '1': case '2': case 'z':
+        return nib_span(r,ref,1,&s) && nib_be(s.p,s.n)==(type=='w' ? 15u : type=='z' ? 0u : (unsigned)(type-'0'));
     case 'p':
         /* Opaque gray display metadata. No ICC tag is dereferenced or executed. */
         return nib_span(r,ref,4,&s) && s.n>=132 && s.n<=65536 && nib_be(s.p,4)==s.n &&
@@ -742,6 +746,7 @@ static int plan_value(struct plan_reader *p,unsigned ref,char type)
     unsigned k=p->kind[u];
     switch (type) {
     case '0': return !u;
+    case 'N': return !u || k==pk_string;
     case 'M': return !u || k==nib_item;
     case 'o': return plan_owned(k);
     case 'a': return k==pk_mut_array || k==pk_array;
@@ -775,7 +780,7 @@ static int plan_dictionary(struct plan_reader *p,unsigned u,int nested)
 #undef IMAGE_CELL
 #undef ROW_VIEW
     const char *suffix=0;
-    if (*schema>=1 && *schema<=8) {
+    if (*schema>=1 && *schema<=9) {
         suffix=schema+1;
         schema=plan_line(shared_fields,*schema);
     }

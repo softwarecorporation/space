@@ -193,11 +193,20 @@ removed five editor objects from 204 owned identities after validating their
 ownership and editor IDs. The [SDK probe](../fixtures/darwin-nib-plan/README.md)
 checks the resulting live plan in QEMU. Neither check instantiates table rows.
 
-Sloth still exits 127 before initialization. Its archive now passes class
-classification. Full dictionary validation first rejects the window template
-(UID 6): `NSUserInterfaceItemIdentifier` is `SlothWindow`, where the current
-profile requires nil. That window also requests a style mask, transparent
-title bar, frame autosave and tabbing mode.
+The reader accepts Sloth's buffered window template (UID 6) and content
+view (UID 12). A window identifier can be nil or a string UID. The reader
+checks the optional autosave name, style mask 15, transparent title bar,
+tabbing mode 2 and layer-host flag as archive metadata. Space does not
+persist the frame, draw title-bar effects or group windows into tabs.
+The [SDK progress guest](../fixtures/darwin-application-main/connected.m)
+uses `contentView.bounds` to center a 32×32 indicator at (374, 164) in a
+780×360 view, then verifies that the indicator's local origin stays zero.
+It also checks that invalid geometry leaves the entire frame unchanged.
+
+Sloth still exits 127 before initialization. The first rejected dictionary
+is now its Refresh button (UID 14). It has an empty `NSSubviews` array
+and its cell (UID 19) names `NSRefreshTemplate` via `NSNormalImage`.
+Passing the window schema does not instantiate Sloth's 27 content children.
 
 The [process client](../fixtures/darwin-self-process/self-process.c) launches
 under an alias. `proc_name` and `proc_pidpath` read the packaged image name

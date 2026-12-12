@@ -126,6 +126,21 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
         [content hitTest:NSMakePoint(700,20)]!=[children objectAtIndex:4]) exit(40);
     NSRect frame=indicator.frame;
     if (frame.origin.x!=697 || frame.origin.y!=15 || frame.size.width!=32 || frame.size.height!=32) exit(37);
+    NSRect bounds=content.bounds, local=indicator.bounds;
+    if (bounds.origin.x || bounds.origin.y || bounds.size.width!=780 || bounds.size.height!=360 ||
+        local.origin.x || local.origin.y || local.size.width!=32 || local.size.height!=32) exit(37);
+    [indicator setFrameOrigin:NSMakePoint((bounds.size.width-local.size.width)/2,
+                                          (bounds.size.height-local.size.height)/2)];
+    frame=indicator.frame;
+    if (frame.origin.x!=374 || frame.origin.y!=164 || indicator.bounds.origin.x || indicator.bounds.origin.y) exit(37);
+    [indicator setFrameSize:NSMakeSize(17,-0x1p-1074)];
+    [indicator setFrameOrigin:NSMakePoint(-__builtin_inf(),12)];
+    [indicator setFrame:NSMakeRect(1,2,__builtin_nan(""),4)];
+    frame=indicator.frame;
+    if (frame.origin.x!=374 || frame.origin.y!=164 || frame.size.width!=32 || frame.size.height!=32) exit(37);
+    [indicator setFrameSize:NSMakeSize(-0.0,15)];
+    local=indicator.bounds;
+    if (local.size.width!=0 || local.size.height!=15) exit(37);
     indicator.style=NSProgressIndicatorBarStyle;
     if (indicator.style!=NSProgressIndicatorBarStyle || indicator.superview!=content) exit(38);
     indicator.style=NSProgressIndicatorSpinningStyle;
