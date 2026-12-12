@@ -50,10 +50,20 @@ static int full_size(char mode) {
             long query = call(SPACE_MODAL_QUERY, 0);
             long poll = call(SPACE_MODAL_POLL, gen);
             long flush = notify(gen);
-            result = query == -13 && poll == -13 && flush == -13 ? 1 : 2;
+            result = query == -13 && poll == -13 && flush == -13 &&
+                call2(SPACE_SURFACE_WINDOW, 2, (void *)gen) == -13 && call(SPACE_SURFACE_WINDOW, 0) == -13 ? 1 : 2;
         });
         while (!result) {}
-        return result == 1 && call(SPACE_MODAL_QUERY, 0) == gen && !submit(gen, 4, 0, 0) ? 0 : 47;
+        if (result != 1 || call(SPACE_MODAL_QUERY, 0) != gen || call(SPACE_SURFACE_WINDOW, 0) != gen ||
+            call2(SPACE_SURFACE_WINDOW, 2, (void *)(gen-1)) != -13 ||
+            call2(SPACE_SURFACE_WINDOW, 2, (void *)gen)) return 47;
+        if (call(SPACE_MODAL_QUERY, 0) != -13 || call(SPACE_MODAL_POLL, gen) != -13 || notify(gen) != -13 ||
+            call2(SPACE_SURFACE_WINDOW, 0, (void *)ring) != -22) return 60;
+        long next = call(SPACE_SURFACE_WINDOW, 0);
+        if (next <= gen || ring[511] != (unsigned long)next || call(SPACE_MODAL_QUERY, 0) != next ||
+            call(SPACE_MODAL_POLL, gen) != -13 || notify(gen) != -13 ||
+            call2(SPACE_SURFACE_WINDOW, 2, (void *)gen) != -13) return 61;
+        return !submit(next, 4, 0, 0) && call(SPACE_SURFACE_WINDOW, 0) == -13 ? 0 : 62;
     }
     for (unsigned i = 0; i < w*h; i++) if (modal[i] != 0) return 21;
     for (unsigned y = 0; y < h; y++) for (unsigned x = 0; x < w; x++) {

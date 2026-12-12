@@ -286,8 +286,13 @@ With a match, Tab and Return select that bundle;
 Escape and the Cancel button return zero with no selection, even when the
 bundle has keyboard focus. The QEMU gate checks both missing and display-only
 loans (exit 127), selection, cleared scanout and fresh focus on relaunch.
-This does not enumerate host applications, select multiple
-files, launch the chosen application or implement Sloth's startup window.
+It also reopens the same panel in one activation. With multiple selection
+enabled the only available result is still one guest bundle. After changing
+the filter to `txt`, the guest cancels and verifies that the panel cleared
+its selection while a retained copy of the previous result remains valid.
+The panel [hides its backing](compositor-client-split.md#cpl3-darwin-loans-bounded-pixels-or-a-focused-modal)
+between runs. It cannot enumerate host applications, select several files,
+launch the chosen application or implement Sloth's startup window.
 
 Sloth creates mutable strings at `0x100008304` and `0x100009061`. The
 [SDK client](../fixtures/darwin-mutable-string/client.m) builds a permission

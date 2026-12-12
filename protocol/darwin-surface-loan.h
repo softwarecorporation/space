@@ -32,7 +32,9 @@
 /* Deferred window loan. SHOW(0, pointer to four logical i32)
  * attaches the exact backing and returns its generation. KEY(1, generation)
  * and HIDE(2, generation) require the live focused attachment. A plain work
- * loan has no seat. A focused work loan renews its ticket on reattachment.
+ * loan has no seat. A fixed modal starts visible and takes SHOW(0, NULL)
+ * only. HIDE keeps the backing mapped but withdraws input and presentation.
+ * Reattaching a focused work or modal loan renews its ticket. DESTROY is final.
  * Following a successful SHOW, ring u64 slots 509,510,511 report physical
  * width<<16|height, output generation (zero for bounded), loan generation.
  * These words describe the mapped backing; they do not authorize a submit. */

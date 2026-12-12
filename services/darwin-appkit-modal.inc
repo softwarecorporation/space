@@ -81,12 +81,14 @@ enum { mw=SPACE_MODAL_WIDTH, mh=SPACE_MODAL_HEIGHT, paper=0xf4f1eb, ink=0x252b31
 static uint32_t *const canvas=(void *)SPACE_MODAL_PIXELS;
 static volatile uint64_t *const wire=(void *)SPACE_LOAN_RING;
 
-static long modal_call(long nr, long gen)
+static long modal_call2(long nr, long op, long arg)
 {
     long result; unsigned char err;
-    __asm__ volatile("syscall; setc %1" : "=a"(result),"=qm"(err) : "a"(nr),"D"(gen) : "rcx","r11","memory","cc");
+    __asm__ volatile("syscall; setc %1" : "=a"(result),"=qm"(err) : "a"(nr),"D"(op),"S"(arg) : "rcx","r11","memory","cc");
     return err ? -result : result;
 }
+
+static long modal_call(long nr, long gen) { return modal_call2(nr,gen,0); }
 
 static void modal_send(long gen,int op,unsigned rect)
 {
@@ -481,7 +483,7 @@ static long modal_loop(const void *app,struct projected_window *w,struct project
     if (!w->content || slot->value || w->content->frame.x || w->content->frame.y ||
         w->content->frame.w!=mw || w->content->frame.h!=mh || w->frame.w!=mw || w->frame.h!=mh ||
         appkit_send(w->title,"lengthOfBytesUsingEncoding:",4UL)) appkit_unsupported();
-    long gen=modal_call(SPACE_MODAL_QUERY,0);
+    long gen=modal_call(choice ? SPACE_SURFACE_WINDOW : SPACE_MODAL_QUERY,0);
     if (gen<=0 || wire[511]!=(unsigned long)gen) appkit_unsupported();
     struct modal m={.w=w,.generation=gen};
     if (appkit_send(w,"retain")!=w) appkit_unsupported();
@@ -539,7 +541,10 @@ static long modal_loop(const void *app,struct projected_window *w,struct project
         else if (activate) appkit_send(activate,"performClick:",app);
         if (!m.stopped && (edited || before!=(m.pressed==m.hit ? m.pressed : NULL) || m.focus!=old_focus || activate)) present(&m,gen);
     }
-    modal_send(gen,4,0); graphics_detach(&m); slot->value=NULL; appkit_send(w,"release");
+    if (choice) {
+        if (modal_call2(SPACE_SURFACE_WINDOW,2,gen)) appkit_unsupported();
+    } else modal_send(gen,4,0);
+    graphics_detach(&m); slot->value=NULL; appkit_send(w,"release");
     return m.code;
 }
 

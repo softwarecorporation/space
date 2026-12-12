@@ -234,6 +234,15 @@ list. Each loan additionally maps one ring page at `0x62001000`. All mappings
 are initially zeroed, guest RW/NX. Last-page padding is private to the loan
 and never scanned out. Surface 0/pool 0 are pre-attached at byte offset zero.
 
+**Reopening a modal.** The fixed modal starts visible. The main context can
+hide it with `HIDE(2, generation)` and show the same backing again with
+`SHOW(0, NULL)` on `0x3000115`. The guest cannot change its geometry.
+Hiding clears the window and pending damage. While hidden the guest keeps
+its private pages, but cannot query the seat, poll input or present. Showing
+an already visible modal returns the current generation. Reattaching after
+a hide discards queued input, resets the ring indices and issues a fresh
+generation, just like a focused work surface. `DESTROY` remains final.
+
 **Translated ARM window.** `--surface` maps the bounded loan into the x86-64
 translator, not the ARM bus. It does not create visible chrome at startup.
 The main-context operation `0x3000115` can attach the backing only at its

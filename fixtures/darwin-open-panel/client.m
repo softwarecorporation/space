@@ -14,7 +14,8 @@ static int defaults(NSOpenPanel *panel) {
 int main(int argc, char **argv) {
     if (argc > 2 || (argc == 2 && strcmp(argv[1], "modal") && strcmp(argv[1], "applications") &&
                      strcmp(argv[1], "choose") && strcmp(argv[1], "extension") &&
-                     strcmp(argv[1], "unfiltered") && strcmp(argv[1], "excluded"))) return 64;
+                     strcmp(argv[1], "unfiltered") && strcmp(argv[1], "excluded") &&
+                     strcmp(argv[1], "reuse"))) return 64;
     @autoreleasepool {
         Class cls = NSOpenPanel.class;
         if (!cls || cls != objc_getClass("NSOpenPanel") || object_getClass(cls) != (Class)openMeta ||
@@ -72,6 +73,8 @@ int main(int argc, char **argv) {
                 if (!strcmp(argv[1], "extension")) panel.allowedFileTypes = @[@"txt", @"app"];
                 if (!strcmp(argv[1], "unfiltered")) panel.allowedFileTypes = nil;
                 if (!strcmp(argv[1], "excluded")) panel.allowedFileTypes = @[@"txt"];
+                BOOL reuse = !strcmp(argv[1], "reuse");
+                if (reuse) panel.allowsMultipleSelection = YES;
                 NSInteger response;
                 @autoreleasepool { response = [panel runModal]; }
                 if (other.URLs.count || other.URL) return 13;
@@ -80,6 +83,16 @@ int main(int argc, char **argv) {
                     if (panel.URLs.count != 1 || panel.URL != panel.URLs[0] || !panel.URL.isFileURL ||
                         ![panel.URLs[0].path isEqualToString:@"/Applications/Panel.app"]) return 14;
                     puts("NSOpenPanel: selected /Applications/Panel.app");
+                    if (reuse) {
+                        NSArray<NSURL *> *selection = [panel.URLs retain];
+                        panel.allowedFileTypes = @[@"txt"];
+                        @autoreleasepool { response = [panel runModal]; }
+                        if (response != NSModalResponseCancel || panel.URL || panel.URLs.count ||
+                            !panel.allowsMultipleSelection || !defaults(other) ||
+                            ![selection[0].path isEqualToString:@"/Applications/Panel.app"]) return 17;
+                        [selection release];
+                        puts("NSOpenPanel: reuse cleared selection and preserved snapshot");
+                    }
                 } else if (response == NSModalResponseCancel && !panel.URLs.count && !panel.URL) {
                     puts("NSOpenPanel: cancelled without selection");
                 } else return 15;

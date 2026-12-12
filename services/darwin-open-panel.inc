@@ -49,7 +49,9 @@ long open_panel_run(struct open_panel *p)
 {
     const void *string=foundation_export("_OBJC_CLASS_$_NSString",sizeof "_OBJC_CLASS_$_NSString");
     const void *types=p->save.types,*dir=p->save.directory;
-    if (!p->files || p->directories || p->multiple ||
+    /* Multiple selection permits a singleton. The guest image exposes at
+     * most one application, so both modes have the same possible results. */
+    if (!p->files || p->directories ||
         !(signed char)(uintptr_t)appkit_send(dir,"isFileURL") ||
         !(signed char)(uintptr_t)appkit_send(appkit_send(dir,"path"),"isEqualToString:",
             projected_string(string,"/Applications"))) appkit_unsupported();

@@ -127,7 +127,7 @@ def run(image, out, mode, car=None, scale=1):
                 hmp('mouse_button 0')
                 assert b'NSOpenPanel: cancelled without selection\n' in status(0)
                 assert pixel(shot('closed'),0,0)==bytes.fromhex('0b0909')
-                for mode_arg in ('extension','unfiltered','excluded'):
+                for mode_arg in ('extension','unfiltered','excluded','reuse'):
                     cmd('darwinrun --modal panel '+mode_arg)
                     img=wait(lambda: opened(mode_arg),mode_arg)
                     excluded=mode_arg=='excluded'
@@ -137,9 +137,17 @@ def run(image, out, mode, car=None, scale=1):
                     wait(lambda: pixel(shot(mode_arg+'-focus'),x,y)==focus,mode_arg+' focus')
                     hmp('sendkey ret')
                     expected=b'cancelled without selection' if excluded else b'selected /Applications/Panel.app'
+                    if mode_arg=='reuse':
+                        wait(lambda: b'NSOpenPanel: '+expected+b'\n' in logfile.read_bytes()[mark:], 'first selection')
+                        wait(lambda: (img:=opened('reused')) and pixel(img,36,148)==paper and
+                             pixel(img,612,284)==edge, 'reopened with only Cancel')
+                        hmp('sendkey tab')
+                        wait(lambda: pixel(shot('reused-focus'),612,284)==focus,'fresh Cancel focus')
+                        hmp('sendkey ret')
+                        expected=b'reuse cleared selection and preserved snapshot'
                     assert b'NSOpenPanel: '+expected+b'\n' in status(0)
                     assert pixel(shot('closed'),0,0)==bytes.fromhex('0b0909')
-                print('panel: loan denial, application filters, focused selection, Escape, relaunch and pointer cancel passed.')
+                print('panel: loan denial, application filters, focused selection, reuse, Escape, relaunch and pointer cancel passed.')
                 return
             raw=None
             if car:
