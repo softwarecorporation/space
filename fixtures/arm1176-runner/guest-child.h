@@ -3,6 +3,18 @@
  * so its raw file buffer can hold the suspended parent's writable bytes. */
 static enum { no_child, child_running, child_exited } child_state;
 static unsigned child_pid, child_status;
+static uint32_t child_handler, parent_handler;
+
+static uint32_t signal_guest(unsigned number,uint32_t handler) {
+    if (number!=20 || handler==UINT32_MAX) return stream_failure(EINVAL,UINT32_MAX);
+    if (handler>1) {
+        if ((handler&3)==2) return stream_failure(EINVAL,UINT32_MAX);
+        span(handler&~1u,handler&1 ? 2 : 4,ex);
+    }
+    uint32_t previous=child_handler;
+    child_handler=handler;
+    return previous;
+}
 
 static unsigned char *transfer_state(unsigned char *p,void *state,unsigned bytes,int saving) {
     if (bytes>sizeof raw-(unsigned)(p-raw)) return NULL;
@@ -30,6 +42,7 @@ static uint32_t fork_guest(void) {
     if (!parent_state(1)) return stream_failure(ENOMEM,UINT32_MAX);
     if (!child_pid) child_pid=1; /* PID 1 is the activation-local parent. */
     ++child_pid;
+    parent_handler=child_handler;
     child_state=child_running;
     return 0;
 }
@@ -37,8 +50,10 @@ static uint32_t fork_guest(void) {
 static void finish_child(unsigned code) {
     if (!parent_state(0)) deny();
     cpu.r[0]=child_pid;
+    child_handler=parent_handler;
+    cpu.r[1]=child_handler;
     child_status=(code&255)<<8;
-    child_state=child_exited;
+    child_state=child_handler==1 ? no_child : child_exited; /* SIG_IGN */
 }
 
 static uint32_t wait_guest(uint32_t status) {

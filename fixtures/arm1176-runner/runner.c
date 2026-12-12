@@ -259,7 +259,7 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 #define MACH(name,fn) {libsystem, name, VA_mach_##fn, rd|ex, 0, NULL}
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
        stdio_open, stdio_read, stdio_close, fd_pipe, fd_read, fd_write, fd_close, fd_fcntl, path_stat,
-       process_fork, process_wait,
+       process_fork, process_wait, process_signal,
        malloc_fn, free_fn, perror_fn, printf_fn, default_locale, cthread_hook,
        pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn,
        mach_start_fn, mach_start_hook, literal_class, log_fn, error_fn };
@@ -269,6 +269,9 @@ enum { dispatch_base = ARM_DISPATCH_CODE, output_base = ARM_PUTCHAR };
 enum { current_context=0x19c000 };
 enum { location_va=0x188000 };
 static const uint32_t syscall_stub[]={0xef000080,0xe12fff1e}; /* svc; bx lr */
+static const unsigned char fork_code[]={
+#include "fork.inc"
+};
 #define DRAW_CALLS(X) \
     X(uikit,UICurrentContext) X(coregraphics,CGContextSetFillColor) X(coregraphics,CGContextFillRect) \
     X(coregraphics,CGContextSetLineWidth) X(coregraphics,CGContextBeginPath) X(coregraphics,CGContextMoveToPoint) \
@@ -303,8 +306,9 @@ static const struct arm_export exports[] = {
     [fd_close] = {libsystem,"_close",stdio_base+48,rd|ex,sizeof syscall_stub,syscall_stub},
     [fd_fcntl] = {libsystem,"_fcntl",stdio_base+56,rd|ex,sizeof syscall_stub,syscall_stub},
     [path_stat] = {libsystem,"_stat",stdio_base+64,rd|ex,sizeof syscall_stub,syscall_stub},
-    [process_fork] = {libsystem,"_fork",stdio_base+72,rd|ex,sizeof syscall_stub,syscall_stub},
+    [process_fork] = {libsystem,"_fork",stdio_base+96,rd|ex,sizeof fork_code,fork_code},
     [process_wait] = {libsystem,"_wait",stdio_base+80,rd|ex,sizeof syscall_stub,syscall_stub},
+    [process_signal] = {libsystem,"_signal",stdio_base+88,rd|ex,sizeof syscall_stub,syscall_stub},
     [malloc_fn] = {libsystem,"_malloc",malloc_va,rd|ex,sizeof syscall_stub,syscall_stub},
     [free_fn] = {libsystem,"_free",free_va,rd|ex,sizeof syscall_stub,syscall_stub},
     [perror_fn] = {libsystem,"_perror",perror_va,rd|ex,sizeof perror_code,perror_code},
@@ -671,9 +675,11 @@ static int linked_svc(uint32_t pc) {
     if (pc==exports[process_fork].va) {
         arm_set_mode(&cpu,ARM_MODE_USR);
         cpu.cpsr=saved; cpu.r[15]=pc+4;
+        cpu.r[1]=0;
         cpu.r[0]=fork_guest();
         return 1;
     } else if (pc==exports[process_wait].va) cpu.r[0]=wait_guest(cpu.r[0]);
+    else if (pc==exports[process_signal].va) cpu.r[0]=signal_guest(cpu.r[0],cpu.r[1]);
     else if (child_state==child_running) {
         if (pc==exports[fd_write].va) cpu.r[0]=stream_call(fd_write,cpu.r);
         else if (pc==exports[fd_read].va && cpu.r[0]>=5) cpu.r[0]=stream_call(fd_read,cpu.r);
@@ -945,7 +951,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     needed[output_char] |= needed[printf_fn];
     needed[error_cell] |= needed[output_char] || needed[malloc_fn] || needed[perror_fn];
     unsigned libc_slots=needed[error_fn]+needed[decimal];
-    for (unsigned i=stdio_open;i<=process_wait;++i) libc_slots+=needed[i];
+    for (unsigned i=stdio_open;i<=process_signal;++i) libc_slots+=needed[i];
     if (libc_slots) {
         region_limit+=libc_slots+!needed[error_cell]; /* Imported code plus one shared errno cell. */
         needed[error_cell]=1;

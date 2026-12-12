@@ -18,7 +18,7 @@ for name in rect_contains_point make_translation; do
     llvm-objcopy-19 -O binary --only-section=".text.$name" "$build/geometry.arm" "$build/$name.bin"
     xxd -i < "$build/$name.bin" > "$build/$name.inc"
 done
-for name in memset msg-send host-page-size putchar atoi perror error; do
+for name in memset msg-send host-page-size putchar atoi perror error fork; do
     unit="$here/$name.S"
     if [[ $name == msg-send ]]; then unit="$here/../../services/darwin-armv6-msgsend.S"; fi
     if [[ $name == host-page-size || $name == atoi || $name == error ]]; then unit="$here/$name.c"; fi

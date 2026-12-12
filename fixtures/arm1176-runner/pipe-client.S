@@ -9,8 +9,8 @@ segment __PAGEZERO,0,0,4096,0,0,0,0
 segment __TEXT,1,0x1000,4096,0,4096,7,5
 section __text,__TEXT,0x1000+entry-image,text_end-entry,entry-image,0x80000400
 segment __DATA,2,0x2000,4096,4096,4096,7,3
-section __nl_symbol_ptr,__DATA,0x2000,36,4096,6
-section __data,__DATA,0x20a0,4,0x10a0,0
+section __nl_symbol_ptr,__DATA,0x2000,40,4096,6
+section __data,__DATA,0x20a0,12,0x10a0,0
 segment __LINKEDIT,0,0x3000,4096,8192,end-symbols,7,1
 .long 14,28,12
 .asciz "/usr/lib/dyld"
@@ -20,8 +20,8 @@ dylib:
 .asciz "/usr/lib/libSystem.B.dylib"
 .balign 4
 symcmd:
-.long 2,24,symbols-image,9,strings-image,end-strings
-.long 11,80,0,0,0,0,0,9,0,0,0,0,0,0,indirect-image,9,0,0,0,0
+.long 2,24,symbols-image,10,strings-image,end-strings
+.long 11,80,0,0,0,0,0,10,0,0,0,0,0,0,indirect-image,10,0,0,0,0
 .long 5,84,1,17
 .zero 60
 .long 0x1000+entry-image,0
@@ -29,20 +29,30 @@ entry:
     ldr r0,[sp]
     add r1,sp,#4
     adr r2,entry
+    adr r3,on_child
     bl check
     mov r1,#0x2000
     ldr pc,[r1]
+on_child:
+    push {r4,lr}
+    mov r4,#0x2000
+    str r0,[r4,#0xa0]
+    add r0,r4,#0xa4
+    ldr ip,[r4,#32]
+    blx ip
+    str r0,[r4,#0xa8]
+    pop {r4,pc}
 check:
 .incbin "pipe-client.text"
 text_end:
 .org 4096
-.zero 36
+.zero 40
 .org 8192
 symbols:
-.irp name,raw,pipe,read,write,close,err,fcntl,fork,wait
+.irp name,raw,pipe,read,write,close,err,fcntl,fork,wait,signal
     .long \name-strings,0x01000001,0
 .endr
-indirect: .long 0,1,2,3,4,5,6,7,8
+indirect: .long 0,1,2,3,4,5,6,7,8,9
 strings: .byte 0
 raw: .asciz "__exit"
 pipe: .asciz "_pipe"
@@ -53,4 +63,5 @@ err: .asciz "_errno"
 fcntl: .asciz "_fcntl"
 fork: .asciz "_fork"
 wait: .asciz "_wait"
+signal: .asciz "_signal"
 end:

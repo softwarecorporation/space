@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/wait.h>
+#include <signal.h>
 
 struct imports {
     __typeof__(&_exit) exit;
@@ -14,11 +15,12 @@ struct imports {
     __typeof__(&fcntl) fcntl;
     __typeof__(&fork) fork;
     __typeof__(&wait) wait;
+    __typeof__(&signal) signal;
 };
 static const struct imports *const api=(void *)0x2000;
 static volatile int *const global=(void *)0x20a0;
 
-int check(int argc,char **argv,void *code) {
+int check(int argc,char **argv,void *code,void (*handler)(int)) {
     int fd[2];
     unsigned char data[]={42,0,254}, buf[4];
     if (api->close(3)!=-1 || *api->err!=EBADF) return 117;
@@ -62,6 +64,23 @@ int check(int argc,char **argv,void *code) {
     if (child<0) return 133;
     if (!child) api->exit(0);
     if (api->wait(NULL)!=child) return 134;
+
+    if (api->signal(SIGINT,handler)!=SIG_ERR || *api->err!=EINVAL) return 135;
+    if (api->signal(SIGCHLD,handler)!=SIG_DFL) return 136;
+    child=api->fork();
+    if (child<0) return 137;
+    if (!child) {
+        if (api->signal(SIGCHLD,SIG_DFL)!=handler) return 138;
+        api->exit(43);
+    }
+    if (global[0]!=SIGCHLD || global[1]!=(43<<8) || global[2]!=child) return 139;
+    if (api->wait(NULL)!=-1 || *api->err!=ECHILD) return 140;
+    if (api->signal(SIGCHLD,SIG_IGN)!=handler) return 141;
+    child=api->fork();
+    if (child<0) return 142;
+    if (!child) api->exit(19);
+    if (api->wait(NULL)!=-1 || *api->err!=ECHILD) return 143;
+    if (api->signal(SIGCHLD,SIG_DFL)!=SIG_IGN) return 144;
 
     if (api->write(fd[1],data,sizeof data)!=sizeof data) return 105;
     if (argc>1 && argv[1][0]=='R') {
