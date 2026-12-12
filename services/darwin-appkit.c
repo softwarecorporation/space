@@ -1104,7 +1104,7 @@ struct projected_field { struct projected_control control; const struct text_run
 _Static_assert(sizeof(struct projected_field)<=88,"NSTextField storage");
 static uint32_t field_ink(const struct projected_field *field);
 struct button_cell {
-    const void *isa; struct projected_control *owner; const char *selector; const void *reserved;
+    const void *isa; struct projected_control *owner; const char *selector; const void *key;
     const void *action_name; unsigned long target_uid; const void *target; unsigned subscribed;
 };
 struct projected_button { struct projected_control control; struct button_cell *cell; unsigned chosen; };
@@ -1180,6 +1180,7 @@ void button_dealloc(struct projected_button *button)
 void cell_dealloc(struct button_cell *cell)
 {
     cell_set_target(cell,NULL,NULL); appkit_send(cell->action_name,"release");
+    appkit_send(cell->key,"release");
     appkit_super_dealloc(cell,acell_class);
 }
 

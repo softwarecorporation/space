@@ -4,6 +4,7 @@ extern projected_window_dealloc, projected_content_dealloc, projected_control_de
 extern window_init_rect, content_add, control_set_value, button_set_action, button_set_target
 extern field_set_plain, field_set_run, field_run, field_dealloc
 extern button_cell, button_set_cell, button_target, button_target_uid, button_dealloc
+extern button_key, button_set_key, cell_key, cell_set_key
 extern cell_action, cell_set_action, cell_target, cell_set_target, cell_dealloc
 extern run_modal, stop_modal, modal_window
 global win_class, content_class, control_class, field_class, button_class, image_view_class
@@ -69,7 +70,9 @@ field_methods: dd 24, 5
     dq set_run_sel, setter_types, field_set_run
     dq run_sel, object_types, field_run
     dq dealloc_menu_sel, void_type, field_dealloc
-button_methods: dd 24, 11
+button_methods: dd 24, 13
+    dq key_equiv_sel, object_types, button_key
+    dq set_key_equiv_sel, setter_types, button_set_key
     dq cell_sel, object_types, button_cell
     dq set_cell_sel, setter_types, button_set_cell
     dq dealloc_menu_sel, void_type, button_dealloc
@@ -83,6 +86,9 @@ button_methods: dd 24, 11
     dq perform_click_sel, setter_types, projected_click
 button_class_methods: dd 24, 1
     dq cell_class_sel, class_type, button_cell_class
+bcell_methods: dd 24, 2
+    dq key_equiv_sel, object_types, cell_key
+    dq set_key_equiv_sel, setter_types, cell_set_key
 cell_methods: dd 24, 1
     dq control_view_sel, object_types, cell_control_view
 acell_methods: dd 24, 5

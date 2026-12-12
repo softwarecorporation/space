@@ -179,6 +179,28 @@ o[318]['NS.objects'].append(U(n)); o[324]['NS.objects'].append(U(2)); o[7]['NS.o
 o[325]['NS.objects'].extend([U(n),U(n+2)]); o[326]['NS.objects'].extend([U(n+4),U(n+5)])
 larger=run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),True); assert larger.n==55 and larger.m==52
 
+# Keep the original shared empty string intact. Only the second button gets Return.
+a=plistlib.loads(raw); o=a['$objects']; key=U(len(o))
+o.append('\r'); o[195]['NSKeyEquivalent']=key
+returned=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+q=run(returned,True)
+assert {x.uid:returned[x.key.off:x.key.off+x.key.len] for x in q.objects[:q.n] if x.kind==10} == {185:b'',195:b'\r'}
+if len(sys.argv)>3: (Path(sys.argv[3])/'Return.nib').write_bytes(returned)
+
+key_bad = {
+    'window title': lambda o: o[147].update(NSWindowTitle=key),
+    'alternate contents': lambda o: o[195].update(NSAlternateContents=key),
+    'drag type': lambda o: o[200]['NS.objects'].append(key),
+    'menu equivalent': lambda o: o[36].update(NSKeyEquiv=key),
+    'two Return buttons in one window': lambda o: o[185].update(NSKeyEquivalent=key),
+}
+for control in ('\0','\t','\n','\x1b','\x7f','\r\n','x\r'):
+    key_bad[repr(control)]=lambda o,v=control: o.__setitem__(key.data,v)
+for desc,fn in key_bad.items():
+    a=plistlib.loads(returned); fn(a['$objects'])
+    try: run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),False)
+    except AssertionError as e: raise AssertionError(desc) from e
+
 bad = {
     'missing parent': lambda o: o[324]['NS.objects'].pop(),
     'cycle': lambda o: o[324]['NS.objects'].__setitem__(2,U(9)),
@@ -217,4 +239,4 @@ for desc, fn in bad.items():
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='wrong cell' and len(sys.argv)>3: (Path(sys.argv[3])/'Invalid.nib').write_bytes(b)
 if len(sys.argv)>3: (Path(sys.argv[3])/'Permuted.nib').write_bytes(permuted)
-print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; {len(bad)} malformed and 5 expanded refusals left output untouched')
+print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return cell projected; {len(bad)+len(key_bad)} malformed and 5 expanded refusals left output untouched')

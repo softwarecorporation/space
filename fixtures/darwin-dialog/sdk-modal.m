@@ -7,12 +7,12 @@
     NSWindow *window;
     NSButton *finish;
 }
-- (void)open;
+- (void)openWithDefault:(BOOL)useDefault;
 - (void)finishReview:(id)sender;
 @end
 
 @implementation Review
-- (void)open {
+- (void)openWithDefault:(BOOL)useDefault {
     window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,780,360)
         styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
     NSTextField *label = [[NSTextField alloc] initWithFrame:NSMakeRect(80,260,420,24)];
@@ -38,6 +38,17 @@
     finish.title = @"Finish review";
     finish.target = self;
     finish.action = @selector(finishReview:);
+    if (useDefault) {
+        @autoreleasepool {
+            NSMutableString *key = [NSMutableString string];
+            [key appendString:@"\r"];
+            finish.keyEquivalent = key;
+            [key appendString:@"x"];
+        }
+        if (![finish.keyEquivalent isEqualToString:@"\r"] ||
+            ![[(NSButtonCell *)finish.cell keyEquivalent] isEqualToString:@"\r"]) return;
+        puts("SDK Return assigned to Finish review");
+    }
     [window.contentView addSubview:finish];
     puts("SDK window ready");
     if ([NSApp runModalForWindow:window] != 23 || NSApp.modalWindow) return;
@@ -53,8 +64,9 @@
 }
 @end
 
-int main(void) {
+int main(int argc, char **argv) {
+    (void)argv;
     [NSApplication sharedApplication];
-    [[Review new] open];
+    [[Review new] openWithDefault:argc == 2];
     return 94;
 }

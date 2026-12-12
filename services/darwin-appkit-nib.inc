@@ -159,7 +159,12 @@ static __attribute__((noinline)) void build_window(const void *app,const unsigne
         for (unsigned k=0;k<model.count;++k) {
             void *c=appkit_send(w->content->subviews,"objectAtIndex:",(size_t)k);
             g->objects[nib_index(g,model.controls[k].uid)]=c;
-            if (model.controls[k].kind==nib_button) g->objects[nib_index(g,model.controls[k].cell)]=button_cell(c);
+            if (model.controls[k].kind==nib_button) {
+                unsigned index=nib_index(g,model.controls[k].cell);
+                struct button_cell *cell=button_cell(c);
+                g->objects[index]=cell;
+                if (p->objects[index].key.len) cell->key=menu_text(bytes,p->objects[index].key);
+            }
         }
         return;
     }

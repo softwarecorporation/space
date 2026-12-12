@@ -551,7 +551,7 @@ bcell_name equ bcell_export+14
 global acell_class, bcell_class
 appkit_class cell, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 32, cell_methods, 0
 appkit_class acell, cell_class, cell_meta, 64, acell_methods, 0, 32, acell_properties
-appkit_class bcell, acell_class, acell_meta, 120, 0, 0, 64
+appkit_class bcell, acell_class, acell_meta, 120, bcell_methods, 0, 64
 section .rodata
 font_size_sel: db 'systemFontSize',0
 font_factory_sel: db 'monospacedDigitSystemFontOfSize:weight:',0

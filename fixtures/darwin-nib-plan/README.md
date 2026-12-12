@@ -50,6 +50,9 @@ their editor identifiers are validated but not carried into the materializer.
 This profile is a preflight of **startup identities and connections**, not a
 general `NSKeyedUnarchiver`. Limits are 1,536 keyed rows, 80 objects, 80 links,
 printable ASCII, bounded integer geometry, and the profiled class/field shapes.
+The only control character allowed is a single Return in a button cell's
+`NSKeyEquivalent`. Each window may have at most one such button. Reusing the
+same string as ordinary text, a menu shortcut or drag metadata is invalid.
 Nonempty visible-window/accessibility lists, unfamiliar classes/fields,
 bindings, parent cycles, missing/duplicate memberships and ambiguous connectors
 are refused. Style metadata (e.g. fonts, grays, hugging priorities and drag
@@ -72,6 +75,6 @@ the same scratch bytes for classification, traversal and ownership. It rejects
 Malformed copies cover ownership cycles, duplicates, unsupported reachable
 classes/fields, invalid endpoint classes, broken cell/view/submenu relations,
 and corrupt auxiliary records. They must all leave a sentinel plan untouched.
-The SDK Mach-O checks original, permuted, 1,536-row and malformed resources inside QEMU;
+The SDK Mach-O checks original, permuted, Return-key, 1,536-row and malformed resources inside QEMU;
 `$out/plan-serial.log` records the result. It uses libSystem only and does not
 run Spectacle, resolve `SUUpdater`, or prove `NSApplicationMain` startup.

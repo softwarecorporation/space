@@ -426,7 +426,7 @@ int darwin_nib_window(const unsigned char *bytes, unsigned size, const char *out
 
 enum { plan_rows=1536, pk_data=nib_image_cell+1, pk_array, pk_mut_array, pk_set,
        pk_outlet, pk_action, pk_local, pk_resource, pk_font, pk_color,
-       pk_string, pk_integer, pk_descriptor, pk_nil };
+       pk_string, pk_integer, pk_descriptor, pk_nil, pk_return };
 
 /* Each line is a complete archived chain (NSObject terminator implicit).
  * Packed strings have no relocatable pointer table in the RX provider. */
@@ -452,7 +452,7 @@ static const char plan_fields[] =
     PLAN_CONTROL " iNSTextFieldAlignmentRectInsetsVersion\n" PLAN_CONTROL "\n" PLAN_CONTROL " bNSEditable mNSDragTypes\n"
     "TNSContents oNSControlView FNSSupport iNSCellFlags iNSCellFlags2 CNSBackgroundColor CNSTextColor bNSCharacterPickerEnabled\n"
     "TNSContents oNSControlView FNSSupport iNSCellFlags iNSCellFlags2 SNSAlternateContents FNSAlternateImage "
-        "iNSButtonFlags iNSButtonFlags2 SNSKeyEquivalent iNSPeriodicDelay iNSPeriodicInterval\n"
+        "iNSButtonFlags iNSButtonFlags2 KNSKeyEquivalent iNSPeriodicDelay iNSPeriodicInterval\n"
     "RNSContents iNSAlign bNSAnimates iNSCellFlags iNSCellFlags2 iNSScale iNSStyle\n"
     "oNSRoot aNSConnections aNSObjectsKeys aNSObjectsValues aNSOidsKeys aNSOidsValues mNSVisibleWindows "
         "aNSAccessibilityConnectors aNSAccessibilityOidsKeys aNSAccessibilityOidsValues\n"
@@ -521,6 +521,7 @@ static int plan_classify(struct plan_reader *p)
         unsigned marker=r->bytes[nib_offset(r,obj)]>>4;
         struct nib_plan_text text; struct nib_span s;
         if (marker==5 && plan_text(r,obj,&text)) p->kind[u]=pk_string;
+        else if (marker==5 && nib_string(r,obj,"\r")) p->kind[u]=pk_return;
         else if (marker==1 && nib_span(r,obj,1,&s)) p->kind[u]=pk_integer;
         else if (marker!=13) return 0;
         else if (nib_field(r,obj,"$classname")!=NIB_BAD) {
@@ -569,6 +570,7 @@ static int plan_value(struct plan_reader *p,unsigned ref,char type)
     case 'm': return k==pk_set;
     case 'T': return k==pk_local || k==pk_string;
     case 'S': return k==pk_string;
+    case 'K': return k==pk_string || k==pk_return;
     case 'F': return k==pk_font;
     case 'R': return k==pk_resource;
     case 'C': return k==pk_color;
@@ -822,8 +824,12 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
     case nib_text_cell: case nib_button_cell: case nib_image_cell:
         if (pk+nib_text_cell-nib_text!=o->kind || instance_uid(r,par,"NSCell")!=u) return 0;
         if (o->kind==nib_image_cell) return plan_image_name(r,obj,"NSContents",&o->value);
-        return instance_uid(r,obj,"NSControlView")==parent && plan_string_field(r,obj,"NSContents",&o->value) &&
-            (o->kind!=nib_button_cell || plan_string_field(r,obj,"NSKeyEquivalent",&o->key));
+        if (instance_uid(r,obj,"NSControlView")!=parent || !plan_string_field(r,obj,"NSContents",&o->value)) return 0;
+        if (o->kind!=nib_button_cell) return 1;
+        struct nib_span key;
+        if (!nib_span(r,instance_ref(r,obj,"NSKeyEquivalent"),5,&key)) return 0;
+        o->key=(struct nib_plan_text){(unsigned)(key.p-r->bytes),key.n};
+        return 1;
     }
     return 0;
 }
@@ -870,9 +876,14 @@ int darwin_nib_startup_plan(const unsigned char *bytes,unsigned size,struct darw
         !plan_empty(&p.r,obj,"NSAccessibilityOidsKeys") || !plan_empty(&p.r,obj,"NSAccessibilityOidsValues") ||
         !plan_ownership(&p,obj,&q) || !plan_oids(&p,obj,links,&q)) return 0;
     for (unsigned i=0;i<q.object_count;++i) if (!plan_object(&p,&q,&q.objects[i])) return 0;
+    unsigned char has_return[nib_plan_objects]={0};
     for (unsigned i=0;i<q.object_count;++i) {
         struct nib_plan_object *o=&q.objects[i]; unsigned k=p.kind[o->parent];
         if ((k==nib_view || k==nib_menu) && o->ordinal==NIB_BAD) return 0;
+        if (o->kind==nib_button_cell && o->key.len==1 && bytes[o->key.off]=='\r') {
+            unsigned view=q.objects[p.slot[o->parent]-1].parent;
+            if (has_return[p.slot[view]-1]++) return 0;
+        }
     }
     for (unsigned i=0;i<links.n;++i) {
         unsigned u=plan_member(&p.r,links,i),c=nib_ref(&p.r,p.r.objects,u);

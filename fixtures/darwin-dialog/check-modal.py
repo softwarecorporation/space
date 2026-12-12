@@ -154,6 +154,13 @@ def run(image, out, mode, car=None, scale=1):
                 hmp('sendkey spc')
                 s=status(0)
                 assert b'SDK finishReview: original sender and modal window\nSDK modal returned 23\n' in s,s
+                assert pixel(shot('closed'),0,0)==bytes.fromhex('0b0909')
+                cmd('darwinrun --modal sdk default')
+                assert pixel(wait(lambda: opened('default'),'Return button'),bx,by)==bytes.fromhex('858d94')
+                hmp('sendkey ret')
+                s=status(0)
+                assert b'SDK Return assigned to Finish review\n' in s,s
+                assert b'SDK finishReview: original sender and modal window\nSDK modal returned 23\n' in s,s
             else:
                 # Center starts at 960,540. Row y=81 is above the image view.
                 def move(dx,dy):

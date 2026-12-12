@@ -42,6 +42,16 @@ int main(void)
     n=load("/Applications/Plan.app/Contents/Resources/Expanded.nib");
     if (!n || !darwin_nib_startup_plan(archive,n,&plan) || plan.object_count!=54 ||
         plan.link_count!=51 || updater()!=1536-old) return 6;
+    n=load("/Applications/Plan.app/Contents/Resources/Return.nib");
+    if (!n || !darwin_nib_startup_plan(archive,n,&plan) || plan.object_count!=54 || plan.link_count!=51) return 7;
+    unsigned returns=0;
+    for (unsigned i=0;i<plan.object_count;++i) {
+        struct nib_plan_object o=plan.objects[i];
+        if (o.kind!=nib_button_cell || !o.key.len) continue;
+        if (o.uid!=195 || o.parent!=193 || o.key.off>=(unsigned)n || !equals(o.key,"\r")) return 8;
+        ++returns;
+    }
+    if (returns!=1) return 9;
     n=load("/Applications/Plan.app/Contents/Resources/Invalid.nib");
     memset(&plan,0x5a,sizeof plan);
     if (!n || darwin_nib_startup_plan(archive,n,&plan)) return 4;

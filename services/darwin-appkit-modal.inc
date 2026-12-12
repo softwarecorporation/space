@@ -338,7 +338,35 @@ void stop_modal(const void *app,const char *cmd,long code)
     m->code=code; m->stopped=1;
 }
 
-static struct projected_control *next_button(const struct modal *m)
+const void *cell_key(struct button_cell *cell)
+{
+    extern __attribute__((visibility("hidden"))) const char empty_text[];
+    return cell->key ? cell->key : empty_text;
+}
+
+void cell_set_key(struct button_cell *cell,const char *cmd,const void *key)
+{
+    (void)cmd;
+    if (libsystem_context()!=0) appkit_unsupported();
+    const void *copy=appkit_send(key,"copy");
+    if (!copy) appkit_unsupported();
+    appkit_send(cell->key,"release"); cell->key=copy;
+}
+
+const void *button_key(struct projected_button *button)
+{
+    struct button_cell *cell=button_cell(button);
+    return cell ? cell_key(cell) : NULL;
+}
+
+void button_set_key(struct projected_button *button,const char *cmd,const void *key)
+{
+    struct button_cell *cell=button_cell(button);
+    if (!cell) appkit_unsupported();
+    cell_set_key(cell,cmd,key);
+}
+
+static struct projected_control *next_button(const struct modal *m,int use_return)
 {
     const void *rows=m->w->content->subviews;
     size_t n=(size_t)appkit_send(rows,"count");
@@ -346,11 +374,18 @@ static struct projected_control *next_button(const struct modal *m)
     for (size_t i=0;i<n;++i) {
         struct projected_control *c=appkit_send(rows,"objectAtIndex:",i);
         if (c->isa!=button_class) continue;
+        if (use_return) {
+            struct button_cell *cell=((struct projected_button *)c)->cell;
+            if (!cell || !cell->key || (size_t)appkit_send(cell->key,"lengthOfBytesUsingEncoding:",4UL)!=1) continue;
+            const char *key=appkit_send(cell->key,"UTF8String");
+            if (key && *key=='\r') return c;
+            continue;
+        }
         if (next) return c;
         if (!first) first=c;
         if (c==m->focus) next=1;
     }
-    return first;
+    return use_return ? m->focus : first;
 }
 
 static long modal_loop(const void *app,struct projected_window *w,struct projected_control *choice)
@@ -384,8 +419,9 @@ static long modal_loop(const void *app,struct projected_window *w,struct project
             else if (!(v>>32)) { if (m.hit==m.pressed) activate=m.hit; m.pressed=NULL; }
             else appkit_unsupported();
         } else if (op==4 && (v>>32)==1) {
-            if ((unsigned)v=='\t') m.focus=next_button(&m);
-            if ((unsigned)v==' ' || (unsigned)v=='\r' || (unsigned)v=='\n') activate=m.focus;
+            if ((unsigned)v=='\t') m.focus=next_button(&m,0);
+            if ((unsigned)v==' ') activate=m.focus;
+            if ((unsigned)v=='\r' || (unsigned)v=='\n') activate=next_button(&m,1);
         } else appkit_unsupported();
         if (activate && choice) stop_modal(app,NULL,activate==choice);
         else if (activate) appkit_send(activate,"performClick:",app);
