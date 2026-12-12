@@ -266,9 +266,7 @@ fn darwin-sys-close(fd: Int) -> Int {
     rc = vfs-close(fd)
   }
   if rc == 0 && fd >= 0 && fd < VFS-MAX-FDS {
-    if (darwin-fd-cloexec & (1 << fd)) != 0 {
-      darwin-fd-cloexec = darwin-fd-cloexec ^ (1 << fd)
-    }
+    darwin-fd-cloexec = darwin-fd-cloexec & (-1 - (1 << fd))
   }
   return rc
 }
@@ -481,9 +479,7 @@ fn darwin-sys-dup2(oldfd: Int, newfd: Int) -> Int {
   store64(nbase + 24, load64(obase + 24))
   store64(vfs-fd-table + VFS-MAX-FDS * 32 + newfd * 8, record)
   // Clear close-on-exec for the new fd.
-  if (darwin-fd-cloexec & (1 << newfd)) != 0 {
-    darwin-fd-cloexec = darwin-fd-cloexec ^ (1 << newfd)
-  }
+  darwin-fd-cloexec = darwin-fd-cloexec & (-1 - (1 << newfd))
   return newfd
 }
 
@@ -493,19 +489,11 @@ fn darwin-sys-fcntl(fd: Int, cmd: Int, arg: Int) -> Int {
     return DARWIN-EBADF
   }
   if cmd == DARWIN-F-GETFD {
-    if (darwin-fd-cloexec & (1 << fd)) != 0 {
-      return 1
-    }
-    return 0
+    return (darwin-fd-cloexec >> fd) & DARWIN-FD-CLOEXEC
   }
   if cmd == DARWIN-F-SETFD {
-    if (arg & DARWIN-FD-CLOEXEC) != 0 {
-      darwin-fd-cloexec = darwin-fd-cloexec | (1 << fd)
-    } else {
-      if (darwin-fd-cloexec & (1 << fd)) != 0 {
-        darwin-fd-cloexec = darwin-fd-cloexec ^ (1 << fd)
-      }
-    }
+    let cleared = darwin-fd-cloexec & (-1 - (1 << fd))
+    darwin-fd-cloexec = cleared | ((arg & DARWIN-FD-CLOEXEC) << fd)
     return 0
   }
   return DARWIN-ENOSYS
@@ -590,46 +578,20 @@ fn darwin-sys-dup(fd: Int) -> Int {
   if vfs-fd-valid(fd) == 0 {
     return DARWIN-EBADF
   }
+  let nfd = vfs-fd-alloc()
+  if nfd < 0 {
+    return DARWIN-ENOSYS
+  }
   if fd < 3 {
-    let nfd = vfs-fd-alloc()
-    if nfd < 0 {
-      return DARWIN-ENOSYS
-    }
     let nbase = vfs-fd-table + nfd * 32
     store64(nbase + 0, 0)
     store64(nbase + 8, 0)
     store64(nbase + 16, load64(vfs-fd-table + fd * 32 + 16))
     store64(nbase + 24, 0)
-    if (darwin-fd-cloexec & (1 << nfd)) != 0 {
-      darwin-fd-cloexec = darwin-fd-cloexec ^ (1 << nfd)
-    }
+    darwin-fd-cloexec = darwin-fd-cloexec & (-1 - (1 << nfd))
     return nfd
   }
-  let base = vfs-fd-table + fd * 32
-  let path = load64(base + 0)
-  let nfd = vfs-fd-alloc()
-  if nfd < 0 {
-    return DARWIN-ENOSYS
-  }
-  let record = 0
-  if darwin-fd-is-pipe(fd) == 0 {
-    record = vfs-fd-open-file(fd)
-    if record == 0 { return DARWIN-ENOMEM }
-    store64(record + 8, load64(record + 8) + 1)
-  }
-  let nbase = vfs-fd-table + nfd * 32
-  store64(nbase + 0, path)
-  store64(nbase + 8, load64(base + 8))
-  store64(nbase + 16, load64(base + 16))
-  store64(nbase + 24, load64(base + 24))
-  store64(vfs-fd-table + VFS-MAX-FDS * 32 + nfd * 8, record)
-  if (darwin-fd-cloexec & (1 << nfd)) != 0 {
-    darwin-fd-cloexec = darwin-fd-cloexec ^ (1 << nfd)
-  }
-  if darwin-fd-is-pipe(fd) != 0 {
-    darwin-pipe-retain(darwin-pipe-slot(fd), darwin-pipe-end(fd))
-  }
-  return nfd
+  return darwin-sys-dup2(fd, nfd)
 }
 
 fn darwin-sys-fork() -> Int {
