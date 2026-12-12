@@ -17,9 +17,19 @@ struct outline_view {
     struct projected_control control;
     unsigned char reserved[16];
     struct tree_controller *tree;
+    const void *columns;
 };
 _Static_assert(sizeof(struct scroll_part)==48 && sizeof(struct scroll_container)==96 &&
-    sizeof(struct scroll_clip)==128 && sizeof(struct outline_view)==96,"scroll view layout");
+    sizeof(struct scroll_clip)==128 && sizeof(struct outline_view)==104,"scroll view layout");
+
+extern __attribute__((visibility("hidden"))) const char table_column_class[],sort_class[];
+struct table_column {
+    Class isa;
+    struct outline_view *owner;
+    const void *identifier, *title, *sort;
+    double min, width, max;
+};
+_Static_assert(sizeof(struct table_column)==64,"table column layout");
 
 const void *scroll_children(struct scroll_container *v) { return v->children; }
 struct view_rect clip_bounds(struct scroll_clip *v) { return v->bounds; }

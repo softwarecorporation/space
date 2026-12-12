@@ -184,8 +184,8 @@ static struct nib_bind_result binding(const struct nib_plan_link *link, Class re
     for (unsigned i = 0; i < 4; ++i) {
         r.candidate = class_getInstanceVariable(receiver, candidates[i]);
         if (r.candidate) {
-            /* No ivar_getTypeEncoding/object_setIvar in this provider. Neither
-             * a property of the same name nor an aligned offset proves a safe store. */
+            /* Neither a property of the same name nor an aligned offset
+             * proves the candidate's declared object type. */
             r.status = nib_bind_ivar_unwritable;
             return r;
         }

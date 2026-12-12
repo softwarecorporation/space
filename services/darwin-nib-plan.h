@@ -28,16 +28,17 @@ struct nib_plan_object {
     int tag;
     union {
         struct nib_rect frame;
+        struct { double min_width, width; };
         struct nib_tree_bindings tree;
         struct { struct nib_plan_text menu_defaults_key; int key_mask; };
     };
     union { struct nib_plan_text class_name, tooltip; }; /* Menu items have no custom class. */
     union {
-        struct { struct nib_plan_text value, key, on_image; };
+        struct { struct nib_plan_text value, key; union { struct nib_plan_text on_image, sort_key; }; };
         struct { struct nib_rect header_clip; int corner_width, corner_height; };
         struct nib_rect clip_bounds;
     };
-    union { struct nib_plan_text mixed_image, control_tooltip; }; /* A control can also have a custom class. */
+    union { struct nib_plan_text mixed_image, control_tooltip; double max_width; };
 };
 enum nib_plan_link_kind { nib_outlet=1, nib_action, nib_inline_action };
 struct nib_plan_link {

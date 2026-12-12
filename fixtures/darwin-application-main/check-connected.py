@@ -25,9 +25,10 @@ result=['darwin: process exit 127']
 binding=mode in ('binding','binding-options')
 volume=mode in ('volume-popup','popup-delegate')
 tree=mode in ('tree-binding','outline-binding')
-if mode in ('connected','remapped','provider-links','nil-target','lock','disclosure','window-delegate','initial-first-responder','menu-text','popups','popup-binding','popup-outlet','progress','defaults','scroll') or binding or present or volume or tree:
+if mode in ('connected','remapped','provider-links','nil-target','lock','disclosure','window-delegate','initial-first-responder','menu-text','popups','popup-binding','popup-outlet','progress','defaults','scroll','column') or binding or present or volume or tree:
     result=['connected: init','connected: window setter']
-    if mode in ('scroll','outline-binding'): result+=['connected: awake verified scroll frames, five ordered children, outline and header links']
+    if mode in ('scroll','column','outline-binding'): result+=['connected: awake verified scroll frames, five ordered children, outline and header links']
+    if mode=='column': result+=['connected: awake verified column identity, lookup, title, widths and ascending name sort prototype']
     if mode in ('defaults','disclosure','popup-binding') or binding: result+=['connected: defaults setter']
     if mode=='popup-outlet': result+=['connected: awake verified shared submenu and replacement selection']
     if mode=='volume-popup': result+=['connected: awake verified empty popup and Any selection']

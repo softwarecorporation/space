@@ -15,7 +15,7 @@ style_names table, 'NSTableView'
 appkit_class table, control_class, control_meta, 88, table_methods, 0, 88
 section .rodata
 style_names outline, 'NSOutlineView'
-appkit_class outline, table_class, table_meta, 96, outline_methods, 0, 88
+appkit_class outline, table_class, table_meta, 104, outline_methods, 0, 88
 section .rodata
 style_names table_header, 'NSTableHeaderView'
 appkit_class table_header, view_class, view_meta, 48, header_methods, 0, VIEW_SIZE
@@ -61,8 +61,13 @@ header_methods: dd 24,3
 
 extern outline_rows, outline_item, outline_row, outline_level, outline_expandable
 extern outline_expanded, outline_expand, outline_collapse, outline_dealloc
+extern outline_columns, outline_column_count, outline_column, outline_column_index
 align 8, db 0
 outline_methods: dd 24,(.end-$-8)/24
+    dq .columns, object_types, outline_columns
+    dq .count, integer_type, outline_column_count
+    dq .column, get_key_type, outline_column
+    dq .index, run_modal_type, outline_column_index
     dq .rows, integer_type, outline_rows
     dq .item, index_object_type, outline_item
     dq .row, run_modal_type, outline_row
@@ -73,6 +78,10 @@ outline_methods: dd 24,(.end-$-8)/24
     dq .collapse, setter_types, outline_collapse
     dq dealloc_menu_sel, void_type, outline_dealloc
 .end:
+.columns: db 'tableColumns',0
+.count: db 'numberOfColumns',0
+.column: db 'tableColumnWithIdentifier:',0
+.index: db 'columnWithIdentifier:',0
 .rows: db 'numberOfRows',0
 .item: db 'itemAtRow:',0
 .row: db 'rowForItem:',0
@@ -83,3 +92,25 @@ outline_methods: dd 24,(.end-$-8)/24
 .collapse: db 'collapseItem:',0
 .level_type: db 'q24@0:8q16',0
 .test_type: db 'c24@0:8@16',0
+
+style_names table_column, 'NSTableColumn'
+appkit_class table_column, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 64, column_methods, 0
+section .rodata
+extern column_owner, column_identifier, column_title, column_sort, column_min, column_width, column_max, column_dealloc
+align 8, db 0
+column_methods: dd 24,(.end-$-8)/24
+    dq header_methods.table, object_types, column_owner
+    dq .identifier, object_types, column_identifier
+    dq title_sel, object_types, column_title
+    dq .sort, object_types, column_sort
+    dq .min, .size_type, column_min
+    dq .width, .size_type, column_width
+    dq .max, .size_type, column_max
+    dq dealloc_menu_sel, void_type, column_dealloc
+.end:
+.identifier: db 'identifier',0
+.sort: db 'sortDescriptorPrototype',0
+.min: db 'minWidth',0
+.width: db 'width',0
+.max: db 'maxWidth',0
+.size_type: db 'd16@0:8',0

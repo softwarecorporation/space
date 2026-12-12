@@ -40,6 +40,7 @@ style_export table
 style_export outline
 style_export table_header
 style_export scroller
+style_export table_column
 style_exports_end:
 
 %macro style_names 2

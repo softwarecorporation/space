@@ -389,6 +389,19 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     if (headerClip.documentView!=header || outline.headerView!=header || header.tableView!=outline ||
         !childFrame(header,headerClip,0,0,848,17)) exit(134);
     puts("connected: awake verified scroll frames, five ordered children, outline and header links");
+#ifdef COLUMN
+    NSArray *columns=outline.tableColumns;
+    if (columns.count!=1 || outline.numberOfColumns!=1) exit(141);
+    NSTableColumn *column=[columns objectAtIndex:0];
+    if (column.tableView!=outline || ![column.identifier isEqualToString:@"children"] ||
+        ![column.title isEqualToString:@"Processes"]) exit(142);
+    if ([outline tableColumnWithIdentifier:@"children"]!=column || [outline columnWithIdentifier:@"children"]!=0 ||
+        [outline tableColumnWithIdentifier:@"name"] || [outline columnWithIdentifier:@"name"]!=-1) exit(143);
+    if (column.minWidth!=40 || column.maxWidth!=10000 || column.width!=845) exit(144);
+    NSSortDescriptor *prototype=column.sortDescriptorPrototype;
+    if (![prototype.key isEqualToString:@"name"] || !prototype.ascending) exit(145);
+    puts("connected: awake verified column identity, lookup, title, widths and ascending name sort prototype");
+#endif
 #elif defined(INITIAL_FIRST_RESPONDER)
     if (children.count!=6) exit(80);
     NSWindow *window=self.accessiblityAccessDialogWindow;

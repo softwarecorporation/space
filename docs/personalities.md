@@ -240,8 +240,16 @@ Expansion belongs to the current arrangement. Replacing content or sorting
 rebuilds it, so old nodes no longer have row numbers. The SDK guest expands
 and collapses a parent, checks the child's level and identity, then checks
 both sorted and restored row order. This exercises the object graph, not
-rendered rows. In QEMU the unmodified Sloth executable reaches object index
-180 (`NSTableColumn`) in `preflight_main`, before any initializer runs.
+rendered rows. A single archived `NSTableColumn` supplies the title,
+identifier, width limits and ascending sort prototype. The outline owns
+the column array and clears the column's table reference on release.
+
+In QEMU the unmodified Sloth executable passes the class checks for all
+199 objects. Outlet preflight stops at connector 528, `accessModeSubmenu`
+from controller 288 to menu 442. Sloth uses a direct `NSMenu *` ivar here.
+The startup binder requires a verified setter and refuses this connection
+before initialization. The runtime's `object_setIvar` ownership checks alone
+do not establish the declared outlet type or the class's direct-access policy.
 
 Sloth's 15 menu control connectors without `NSDestination` request responder
 dispatch. The reader preserves a nil target for these menu actions. Explicit

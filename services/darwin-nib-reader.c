@@ -1086,16 +1086,17 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
     }
     case nib_column: {
         unsigned cell=instance_uid(r,obj,"NSDataCell"), sort=instance_ref(r,obj,"NSSortDescriptorPrototype");
-        struct nib_plan_text key;
-        double min=plan_real(r,obj,"NSMinWidth"), width=plan_real(r,obj,"NSWidth"), max=plan_real(r,obj,"NSMaxWidth");
+        o->min_width=plan_real(r,obj,"NSMinWidth");
+        o->width=plan_real(r,obj,"NSWidth");
+        o->max_width=plan_real(r,obj,"NSMaxWidth");
         return pk==nib_outline && instance_uid(r,obj,"NSTableView")==parent &&
             cell<r->objects.n && p->kind[cell]==nib_text_cell && q->objects[p->slot[cell]-1].parent==u &&
-            min>0 && min<=width && width<=max && max<=32767 &&
+            o->min_width>0 && o->min_width<=o->width && o->width<=o->max_width && o->max_width<=32767 &&
             plan_int_is(r,obj,"NSResizingMask",1) && plan_bool(r,obj,"NSIsResizeable") &&
             plan_string_field(r,obj,"NSIdentifier",&o->key) && o->key.len &&
             plan_string_field(r,instance_ref(r,obj,"NSHeaderCell"),"NSContents",&o->value) &&
             plan_bool(r,sort,"NSAscending") && nib_string(r,instance_ref(r,sort,"NSSelector"),"compare:") &&
-            plan_string_field(r,sort,"NSKey",&key) && plan_identifier(plan_slice(r,key));
+            plan_string_field(r,sort,"NSKey",&o->sort_key) && plan_identifier(plan_slice(r,o->sort_key));
     }
     case nib_menu:
         if (plan_bool(r,obj,"NSNoAutoenable")) o->flags|=nib_plan_manual_menu;

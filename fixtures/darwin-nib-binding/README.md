@@ -48,7 +48,8 @@ executes `+accessInstanceVariablesDirectly` if the winning class method has
 the correct `BOOL` ABI. It distinguishes YES, NO and missing/incompatible
 policy. This is deliberately outside preflight: application code can have side
 effects. A positive result does not supply an ivar type or ownership barrier.
-The current libobjc exports neither `ivar_getTypeEncoding` nor `object_setIvar`.
+The current libobjc exports `object_setIvar` but lacks `ivar_getTypeEncoding`.
+The diagnostic probe never treats a candidate as permission to write.
 
 ## Evidence and remaining gates
 

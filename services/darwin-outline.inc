@@ -76,8 +76,44 @@ void outline_collapse(struct outline_view *v,SEL cmd,const void *item)
     struct tree_node *n=outline_member(v,item);
     if (n) n->flags=0;
 }
+const void *outline_columns(struct outline_view *v)
+{
+    if (!v->columns) v->columns=projected_array(NULL,0);
+    return v->columns;
+}
+long outline_column_count(struct outline_view *v) { return (long)appkit_send(v->columns,"count"); }
+struct table_column *outline_column(struct outline_view *v,SEL cmd,const void *identifier)
+{
+    (void)cmd;
+    if (!outline_column_count(v)) return NULL;
+    struct table_column *c=appkit_send(v->columns,"objectAtIndex:",0UL);
+    return (signed char)(uintptr_t)appkit_send(c->identifier,"isEqualToString:",identifier) ? c : NULL;
+}
+long outline_column_index(struct outline_view *v,SEL cmd,const void *identifier)
+{
+    return outline_column(v,cmd,identifier) ? 0 : -1;
+}
+void *column_owner(struct table_column *c) { return c->owner; }
+const void *column_identifier(struct table_column *c) { return c->identifier; }
+const void *column_title(struct table_column *c) { return c->title; }
+const void *column_sort(struct table_column *c) { return c->sort; }
+double column_min(struct table_column *c) { return c->min; }
+double column_width(struct table_column *c) { return c->width; }
+double column_max(struct table_column *c) { return c->max; }
+void column_dealloc(struct table_column *c)
+{
+    appkit_send(c->identifier,"release");
+    appkit_send(c->title,"release");
+    appkit_send(c->sort,"release");
+    appkit_super_dealloc(c,table_column_class);
+}
 void outline_dealloc(struct outline_view *v)
 {
+    if (outline_column_count(v)) {
+        struct table_column *c=appkit_send(v->columns,"objectAtIndex:",0UL);
+        c->owner=NULL;
+    }
+    appkit_send(v->columns,"release");
     appkit_send(v->tree,"release");
     appkit_super_dealloc(v,outline_class);
 }

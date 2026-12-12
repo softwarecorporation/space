@@ -113,6 +113,11 @@ level and row, and rejects stale items after replacement and sorting.
 `bound-tree` uses the same archive without the typed setters and must fail
 before `init`.
 
+`column` looks up the outline's `children` column by identifier and index.
+It checks the reverse table link, `Processes` title, widths (40 minimum,
+845 current, 10000 maximum), and ascending `name` sort prototype. Looking
+up the sort key as a column identifier must return nil and index −1.
+
 The popup checks extend the Return-key archive. `popups` also builds two
 subclasses against an opaque declaration of the real `NSPopUpButton`.
 Offsets 8 and 16 must move to 184 and 192. The guest checks reflection,

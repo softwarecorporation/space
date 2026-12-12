@@ -123,6 +123,7 @@ static void preflight_main(const unsigned char *bytes,unsigned size,struct main_
         case nib_scroller: cls=scroller_class; break;
         case nib_outline: cls=outline_class; break;
         case nib_header: cls=table_header_class; break;
+        case nib_column: cls=table_column_class; break;
         case nib_tree:
             if (!o->tree.model) appkit_unsupported();
             cls=tree_controller_class;
@@ -347,6 +348,21 @@ static __attribute__((noinline)) void stage_main(const void *app,struct main_nib
     }
     for (unsigned i=0;i<p->object_count;++i)
         if (p->objects[i].kind==nib_window_template) build_window(app,archive.p,g,i);
+    for (unsigned i=0;i<p->object_count;++i) {
+        const struct nib_plan_object *o=&p->objects[i];
+        if (o->kind!=nib_column) continue;
+        struct outline_view *view=nib_instance(g,o->parent);
+        struct table_column *column=g->objects[i]=new_instance(table_column_class);
+        column->owner=view;
+        column->identifier=menu_text(archive.p,o->key);
+        column->title=menu_text(archive.p,o->value);
+        column->min=o->min_width; column->width=o->width; column->max=o->max_width;
+        const void *key=menu_text(archive.p,o->sort_key);
+        column->sort=appkit_send(appkit_send(sort_class,"alloc"),"initWithKey:ascending:selector:",key,1,"compare:");
+        appkit_send(key,"release");
+        view->columns=projected_array(&column,1);
+        appkit_send(column,"release");
+    }
     launch_unmap(archive);
 }
 
