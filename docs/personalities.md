@@ -95,9 +95,9 @@ window delegate connector 292, initial focus connector 293 and search
 field 61's delegate and `searchMenuTemplate` connectors (600 and 601).
 The reader also accepts the custom popup delegate (610), header menu (614),
 outline data source, delegate and menu (616–619), and the menu action that
-clicks the disclosure button (765). The next refusal is help connector 791:
-it attaches a tooltip to button 92 rather than a menu item. Sloth still
-exits 127 in QEMU.
+clicks the disclosure button (765). The original archive passes all 26 help
+connectors. The next refusal is binding 838: popup cell 163 binds its
+`selectedValue` to `values.accessMode`. Sloth still exits 127 in QEMU.
 
 The search field retains a top-level `NSMenu` as its template. The SDK
 guest checks menu identity, clears the outlet, installs a temporary menu
@@ -220,11 +220,12 @@ removed and restored. AppKit looks up the action on the application and then
 its current delegate at the time of the click. It does not yet walk a key
 window's view hierarchy or supply missing selectors such as `performZoom:`.
 
-AppKit restores menu item `toolTip` strings from `NSIBHelpConnector`
-records before `awakeFromNib`. The SDK guest clears one tooltip and checks
-that the other survives. This covers the shape of nine of Sloth's 26 help
-connectors. The other 17 target controls remain unsupported. Space does
-not display hover bubbles.
+AppKit restores `toolTip` strings for menu items, buttons, standard popups
+and search fields before `awakeFromNib`. The SDK guest replaces and clears
+tips independently of neighboring controls, menu items and the search menu.
+The reader preserves both the custom popup's class and its tooltip in either
+UID order. That check does not instantiate the subclass. Space does not
+display hover bubbles.
 
 AppKit resolves one root-owned `NSUserDefaultsController` with
 `NSSharedInstance = true` (Sloth object 839) through the same provider check

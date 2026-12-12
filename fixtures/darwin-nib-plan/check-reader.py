@@ -107,6 +107,10 @@ def run(blob, valid, editor_only=()):
     for uid in members(data,'NSConnections'):
         if uid in editor_only: continue
         v = o[uid]; outlet = get(v,'$class')['$classname']=='NSNibOutletConnector'
+        if get(v,'$class')['$classname']=='NSIBHelpConnector':
+            target, = (x for x in q.objects[:q.n] if x.uid==v['NSDestination'].data)
+            assert text(target.mixed)==value(v,'NSMarker')
+            continue
         expected.append((uid,1 if outlet else 2,v['NSSource'].data,v.get('NSDestination',U(0)).data,value(v,'NSLabel')))
     actual = [(l.uid,l.kind,l.source,l.destination,text(l.label)) for l in q.links[:q.m]]
     assert sorted(actual)==sorted(expected) and q.delegate==next(d for _,k,s,d,t in expected if k==1 and s==owner and t=='delegate')
@@ -901,6 +905,12 @@ a=plistlib.loads(standard); o=a['$objects']; cell=o[control['NSCell'].data]
 swap_class=add({'$classname':'NSClassSwapper','$classes':['NSClassSwapper','NSObject']})
 o[empty_view.data].update({'$class':swap_class,'NSClassName':add('VolumesPopUpButton'),'NSOriginalClassName':add('NSPopUpButton')})
 swapped_popups=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+# The custom class and its tooltip must survive together in either UID order.
+help_class=add({'$classname':'NSIBHelpConnector','$classes':['NSIBHelpConnector','NSObject']})
+tip=add({'$class':help_class,'NSDestination':empty_view,'NSFile':add('NSToolTipHelpKey'),
+         'NSMarker':add('Select volume')})
+o[7]['NS.objects'].append(tip)
+o[325]['NS.objects'].append(tip); o[326]['NS.objects'].append(add(tip.data))
 cell['NSMenuItem']=items[0]
 o[items[0].data]['NSState']=o[items[3].data].pop('NSState')
 popups=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)

@@ -180,6 +180,8 @@ static __attribute__((noinline)) void build_window(const void *app,const unsigne
             void *c=appkit_send(w->content->subviews,"objectAtIndex:",(size_t)k);
             unsigned view=nib_index(g,model.controls[k].uid);
             g->objects[view]=c;
+            if (p->objects[view].control_tooltip.len)
+                ((struct projected_control *)c)->tooltip=menu_text(bytes,p->objects[view].control_tooltip);
             if (p->objects[view].kind==nib_button_view && p->objects[view].key.len)
                 ((struct projected_button *)c)->defaults_key=archive_cf_string(bytes,p->objects[view].key);
             if (model.controls[k].kind==nib_search_field) {

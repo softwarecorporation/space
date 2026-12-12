@@ -1139,7 +1139,8 @@ const void *window_delegate(struct projected_window *win) { return get_delegate(
 struct projected_control {
     const void *isa; struct view_rect frame; struct projected_content *parent;
     union { const void *value; unsigned long box_type, progress_style; };
-    unsigned long uid;
+    unsigned uid, cell_chosen;
+    const void *tooltip;
 };
 
 struct projected_control *window_initial(struct projected_window *win) { return win->initial; }
@@ -1162,7 +1163,6 @@ struct button_cell {
 struct projected_button {
     struct projected_control control;
     struct button_cell *cell;
-    unsigned chosen;
     const void *defaults_key;
 };
 extern __attribute__((visibility("hidden"))) const char search_cell_class[], empty_text[];
@@ -1173,11 +1173,11 @@ struct projected_search {
     const void *placeholder;
     signed char whole;
     struct delegate_slot slot;
-    struct menu *menu_template;
+    const void *menu_template;
 };
 _Static_assert(sizeof(struct projected_search)==136,"NSSearchField storage");
 _Static_assert(sizeof(struct button_cell)==64 && sizeof(struct projected_button)<=88 &&
-    sizeof(struct projected_control)==64 && sizeof(struct projected_window)==88 &&
+    sizeof(struct projected_control)==72 && sizeof(struct projected_window)==88 &&
     sizeof(struct projected_content)==56, "projected window method layout");
 
 static struct view_rect projected_rect(struct nib_rect r) { return (struct view_rect){r.x,r.y,r.w,r.h}; }
@@ -1201,10 +1201,10 @@ static const void *button_cell_type(const struct projected_button *button)
 struct button_cell *button_cell(struct projected_button *button)
 {
     if (libsystem_context()!=0) appkit_unsupported();
-    if (!button->chosen) {
+    if (!button->control.cell_chosen) {
         button->cell=new_instance(button_cell_type(button));
         button->cell->owner=&button->control;
-        button->chosen=1;
+        button->control.cell_chosen=1;
     }
     return button->cell;
 }
@@ -1261,7 +1261,7 @@ void button_set_cell(struct projected_button *button, const char *cmd, struct bu
     struct button_cell *old=button->cell;
     if (old && old->isa==popup_cell_class) popup_retarget(button,cell);
     if (old) old->owner=NULL;
-    button->chosen=1; button->cell=cell;
+    button->control.cell_chosen=1; button->cell=cell;
     if (cell) cell->owner=&button->control;
     appkit_send(old,"release");
 }
@@ -1471,6 +1471,7 @@ void projected_content_dealloc(struct projected_content *view)
 
 void projected_control_dealloc(struct projected_control *c)
 {
+    appkit_send(c->tooltip,"release");
     appkit_send(c->value,"release"); appkit_super_dealloc(c,control_class);
 }
 
@@ -1486,6 +1487,7 @@ static void *appkit_borrow(void *p) {
 
 static const char nib_delegate_sel[]="setDelegate:", nib_terminate_sel[]="terminate:";
 extern __attribute__((visibility("hidden"))) const char submenu_action_sel[], about_panel_sel[];
+static void appkit_replace(const void **slot,const void *v,const char *ownership);
 #include "darwin-appkit-modal.inc"
 
 extern __attribute__((visibility("hidden"))) const char current_running_app[];
@@ -1533,6 +1535,13 @@ static void appkit_replace(const void **slot,const void *v,const char *ownership
     const void *next=appkit_send(v,ownership);
     if (v && !next) appkit_unsupported();
     const void *old=*slot; *slot=next; appkit_send(old,"release");
+}
+
+const void *control_tooltip(const struct projected_control *control) { return control->tooltip; }
+void control_set_tooltip(struct projected_control *control,const char *cmd,const void *value)
+{
+    (void)cmd;
+    appkit_replace(&control->tooltip,value,"copy");
 }
 
 const void *item_tooltip(const struct menu_item *i) { return item_read(i)->tooltip; }

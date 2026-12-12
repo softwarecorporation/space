@@ -160,15 +160,12 @@ static void draw_text(const char *s,struct area r,int x,int y0,int y1,uint32_t f
 
 const void *search_value(struct projected_search *s) { return s->field.control.value ?: empty_text; }
 const void *search_placeholder(struct projected_search *s) { return s->placeholder; }
-struct menu *search_menu(struct projected_search *s) { return s->menu_template; }
+const void *search_menu(struct projected_search *s) { return s->menu_template; }
 void search_set_menu(struct projected_search *s,const char *cmd,struct menu *menu)
 {
     (void)cmd;
     if (menu) require_instance_class(menu,menu_class);
-    appkit_send(menu,"retain");
-    struct menu *old=s->menu_template;
-    s->menu_template=menu;
-    appkit_send(old,"release");
+    appkit_replace(&s->menu_template,menu,"retain");
 }
 
 signed char search_whole(struct projected_search *s) { return s->whole; }
@@ -181,9 +178,7 @@ void search_set_whole(struct projected_search *s,const char *cmd,signed char who
 void search_set_placeholder(struct projected_search *s,const char *cmd,const void *value)
 {
     (void)cmd;
-    const void *copy=appkit_send(value,"copy");
-    if (value && !copy) appkit_unsupported();
-    appkit_send(s->placeholder,"release"); s->placeholder=copy;
+    appkit_replace(&s->placeholder,value,"copy");
 }
 
 extern __attribute__((visibility("hidden"))) const char text_change_string[];

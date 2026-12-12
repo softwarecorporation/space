@@ -27,7 +27,8 @@ struct nib_plan_object {
         struct { struct nib_plan_text menu_defaults_key; int key_mask; };
     };
     union { struct nib_plan_text class_name, tooltip; }; /* Menu items have no custom class. */
-    struct nib_plan_text value, key, on_image, mixed_image;
+    struct nib_plan_text value, key, on_image;
+    union { struct nib_plan_text mixed_image, control_tooltip; }; /* A control can also have a custom class. */
 };
 enum nib_plan_link_kind { nib_outlet=1, nib_action, nib_inline_action };
 struct nib_plan_link {

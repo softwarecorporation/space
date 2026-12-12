@@ -13,6 +13,7 @@ binding=menu_binding or mode in ('duplicate-binding','binding-path','binding-lab
 if binding: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's Switches.nib
 initial=mode.endswith(('initial-first-responder','search-delegate','search-menu-template'))
 if initial: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's Search.nib
+if mode=='popups': raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's StandardPopups.nib
 a=plistlib.loads(raw); o=a['$objects']; uid=plistlib.UID
 d=o[a['$top']['IB.objectdata'].data]
 links=[o[u.data] for u in o[d['NSConnections'].data]['NS.objects']]
@@ -38,6 +39,13 @@ if mode=='header':
 def add(value):
     o.append(value)
     return uid(len(o)-1)
+def tooltips(entries):
+    help_class=add({'$classname':'NSIBHelpConnector','$classes':['NSIBHelpConnector','NSObject']})
+    help_key=add('ExternalHelp' if mode=='bad-help' else 'NSToolTipHelpKey')
+    for destination,marker in entries:
+        link=add({'$class':help_class,'NSDestination':destination,'NSFile':help_key,'NSMarker':add(marker)})
+        o[7]['NS.objects'].append(link)
+        o[325]['NS.objects'].append(link); o[326]['NS.objects'].append(add(link.data))
 def reorder(indices):
     positions={old:new for new,old in enumerate(indices)}
     def remap(v):
@@ -136,7 +144,9 @@ if initial or mode.endswith('window-delegate'):
         ref=add(outlet)
         o[7]['NS.objects'].append(ref)
         o[325]['NS.objects'].append(ref); o[326]['NS.objects'].append(add(ref.data))
-    if initial: reorder([*range(source.data),*range(field.data,len(o))])
+    if initial:
+        tooltips([(field,'Search Filter')])
+        reorder([*range(source.data),*range(field.data,len(o))])
     plistlib.dump(a,sys.stdout.buffer,fmt=plistlib.FMT_BINARY)
     sys.exit()
 if binding or mode in ('defaults','bad-defaults','duplicate-defaults') or mode.endswith('disclosure'):
@@ -217,7 +227,13 @@ if binding or mode in ('defaults','bad-defaults','duplicate-defaults') or mode.e
         o[325]['NS.objects'].append(ref); o[326]['NS.objects'].append(add(ref.data))
     sys.stdout.buffer.write(plistlib.dumps(a,fmt=plistlib.FMT_BINARY))
     sys.exit()
-if mode in ('progress','bad-progress','bad-help','duplicate-help'):
+if mode=='popups':
+    empty,popup=o[153]['NS.objects'][5:]
+    assert all(o[o[v.data]['$class'].data]['$classname']=='NSPopUpButton' for v in (empty,popup))
+    tooltips([(empty,'No options'),(popup,'Access mode')])
+    sys.stdout.buffer.write(plistlib.dumps(a,fmt=plistlib.FMT_BINARY))
+    sys.exit()
+if mode in ('progress','bad-progress','bad-help','duplicate-help','duplicate-button-help','cell-button-help'):
     # Reuse the private maximum-size row for the shared window name.
     name=o[147].pop('NSWindowContentMaxSize')
     o[name.data]='ActivityWindow'
@@ -246,12 +262,9 @@ if mode in ('progress','bad-progress','bad-help','duplicate-help'):
     o[7]['NS.objects'].append(outlet)
     for ref in (view,outlet):
         o[325]['NS.objects'].append(ref); o[326]['NS.objects'].append(add(ref.data))
-    help_class=add({'$classname':'NSIBHelpConnector','$classes':['NSIBHelpConnector','NSObject']})
-    help_key=add('ExternalHelp' if mode=='bad-help' else 'NSToolTipHelpKey')
-    for destination,marker in [(20,'Applications'),(20 if mode=='duplicate-help' else 32,'Home')]:
-        link=add({'$class':help_class,'NSDestination':uid(destination),'NSFile':help_key,'NSMarker':add(marker)})
-        o[7]['NS.objects'].append(link)
-        o[325]['NS.objects'].append(link); o[326]['NS.objects'].append(add(link.data))
+    home={'duplicate-help':20,'duplicate-button-help':182}.get(mode,32)
+    button=185 if mode=='cell-button-help' else 182
+    tooltips([(uid(20),'Applications'),(uid(home),'Home'),(uid(button),'Refresh list')])
     if mode=='bad-progress': o[view.data]['NSpiFlags'] ^= 1
     sys.stdout.buffer.write(plistlib.dumps(a,fmt=plistlib.FMT_BINARY))
     sys.exit()

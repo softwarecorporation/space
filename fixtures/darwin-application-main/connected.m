@@ -7,6 +7,12 @@
 #include "expected.h"
 
 static id updater, received;
+#ifdef PROGRESS
+static BOOL originalMenuToolTips(NSMenu *menu) {
+    return [[menu itemAtIndex:0].toolTip isEqualToString:@"Applications"] &&
+           [[menu itemAtIndex:1].toolTip isEqualToString:@"Home"] && ![menu itemAtIndex:2].toolTip;
+}
+#endif
 #ifdef MENU_TEXT
 static BOOL matchesUTF8(NSString *value, const char *expected) {
     const char *bytes=value.UTF8String;
@@ -160,6 +166,15 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     if (popup.menu!=sub || popup.numberOfItems!=2 || popup.selectedItem!=[sub itemAtIndex:0]) exit(34);
     puts("connected: awake verified shared submenu and replacement selection");
 #else
+    if (![empty.toolTip isEqualToString:@"No options"] || ![popup.toolTip isEqualToString:@"Access mode"]) exit(101);
+    empty.toolTip=@"Unavailable";
+    if (![empty.toolTip isEqualToString:@"Unavailable"] || ![popup.toolTip isEqualToString:@"Access mode"]) exit(102);
+    popup.toolTip=@"Permissions";
+    if (![empty.toolTip isEqualToString:@"Unavailable"] || ![popup.toolTip isEqualToString:@"Permissions"]) exit(103);
+    empty.toolTip=nil;
+    if (empty.toolTip || ![popup.toolTip isEqualToString:@"Permissions"]) exit(104);
+    popup.toolTip=nil;
+    if (empty.toolTip || popup.toolTip) exit(105);
     if (popup.numberOfItems!=5 || popup.menu.numberOfItems!=5 || !selected(popup,3,@"Write") ||
         ![popup.menu itemAtIndex:1].isSeparatorItem) exit(27);
     popup.target=self; popup.action=@selector(popupChanged:);
@@ -171,10 +186,6 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     first.enabled=NO;
     if (first.enabled) exit(44);
     first.enabled=YES;
-    if (![[menu itemAtIndex:0].toolTip isEqualToString:@"Applications"] ||
-        ![[menu itemAtIndex:1].toolTip isEqualToString:@"Home"] || [menu itemAtIndex:2].toolTip) exit(41);
-    [menu itemAtIndex:0].toolTip=nil;
-    if ([menu itemAtIndex:0].toolTip || ![[menu itemAtIndex:1].toolTip isEqualToString:@"Home"]) exit(42);
     NSProgressIndicator *indicator=self.progressIndicator;
     if (!indicator || children.count!=6 || [children objectAtIndex:5]!=indicator ||
         strcmp(class_getName(object_getClass([children objectAtIndex:4])),"NSImageView")) exit(36);
@@ -214,7 +225,9 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     NSRect frame=search.frame;
     if (frame.origin.x!=24 || frame.origin.y!=273 || frame.size.width!=151 || frame.size.height!=22 ||
         [window.contentView hitTest:NSMakePoint(99,284)]!=search) exit(82);
-    if (search.searchMenuTemplate!=menu) exit(93);
+    if (![search.toolTip isEqualToString:@"Search Filter"]) exit(106);
+    search.toolTip=nil;
+    if (search.toolTip || search.searchMenuTemplate!=menu) exit(93);
     search.searchMenuTemplate=nil;
     if (search.searchMenuTemplate || self.statusItemMenu!=menu) exit(94);
     static __weak NSMenu *temporaryMenu;
@@ -262,6 +275,13 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #endif
 #ifdef PROGRESS
     if (![prefs.title isEqualToString:@"Refresh"] || ![prefs.keyEquivalent isEqualToString:@"\r"]) exit(43);
+    if (![prefs.toolTip isEqualToString:@"Refresh list"] || !originalMenuToolTips(menu)) exit(41);
+    prefs.toolTip=@"Reload";
+    if (![prefs.toolTip isEqualToString:@"Reload"] || !originalMenuToolTips(menu)) exit(99);
+    prefs.toolTip=nil;
+    if (prefs.toolTip || !originalMenuToolTips(menu)) exit(100);
+    first.toolTip=nil;
+    if (first.toolTip || ![[menu itemAtIndex:1].toolTip isEqualToString:@"Home"]) exit(42);
     puts("connected: awake verified progress frame, order, style, 25 outlets and 27 actions");
 #elif defined(DEFAULTS)
     NSUserDefaultsController *controller=self.defaultsController;

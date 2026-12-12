@@ -37,7 +37,8 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
             initial-first-responder wrong-initial-first-responder cell-initial-first-responder duplicate-initial-first-responder \
             wrong-search-delegate duplicate-search-delegate bad-abi-search-delegate \
             wrong-search-menu-template submenu-search-menu-template duplicate-search-menu-template \
-            connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup scroll tree bad-progress bad-help duplicate-help progress defaults bad-defaults duplicate-defaults \
+            connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup scroll tree \
+            bad-progress bad-help duplicate-help duplicate-button-help cell-button-help progress defaults bad-defaults duplicate-defaults \
             nil-target null-destination integer-destination visible disclosure bad-disclosure cell-disclosure setter-disclosure \
             lock bad-lock bad-lock-state bad-picker \
             menu-text menu-text-surrogate menu-text-overlong menu-text-control menu-text-key-control menu-text-backspace \
@@ -47,7 +48,7 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
     run="$out/$mode"; app="$run/LaunchProbe.app/Contents"; mkdir -p "$app/MacOS" "$app/Resources"
     startup="$app/Resources/Startup.nib"
     case $mode in
-        popups) client=popup-client; cp "$out/StandardPopups.nib" "$startup";;
+        popups) client=popup-client; python3 "$here/connected-nib.py" "$nib" "$mode" "$out/StandardPopups.nib" > "$startup";;
         popup-outlet) client=outlet-client; cp "$out/PopupOutlet.nib" "$startup";;
         swapped-popup) client=popup-client; cp "$out/Popups.nib" "$startup";;
         scroll) client=capture; cp "$out/Scroll.nib" "$startup";;

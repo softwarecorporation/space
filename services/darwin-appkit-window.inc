@@ -71,9 +71,12 @@ content_methods: dd 24, 5
     dq hit_test_sel, hit_test_type, projected_hit_test
     dq archive_id_sel, count_type, projected_word48
     dq dealloc_menu_sel, void_type, projected_content_dealloc
-control_methods: dd 24, 3
+extern control_tooltip, control_set_tooltip
+control_methods: dd 24, 5
+    dq item_methods.tooltip, object_types, control_tooltip
+    dq item_methods.set_tooltip, setter_types, control_set_tooltip
     dq superview_sel, object_types, projected_word40
-    dq archive_id_sel, count_type, projected_word56
+    dq archive_id_sel, count_type, control_uid
     dq dealloc_menu_sel, void_type, projected_control_dealloc
 field_methods: dd 24, 5
     dq set_value_sel, setter_types, field_set_plain
@@ -139,6 +142,8 @@ projected_word40: mov rax,[rdi+40]
 projected_word48: mov rax,[rdi+48]
     ret
 projected_word56: mov rax,[rdi+56]
+    ret
+control_uid: mov eax,[rdi+56]
     ret
 button_cell_class: lea rax,[bcell_class]
     ret

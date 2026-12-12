@@ -84,10 +84,14 @@ fixture's catalog. This does not launch Sloth or authenticate a user.
 274 above the dialog's image view. Its typed `progressIndicator` setter
 must receive that same subview before `awakeFromNib`, which checks the frame,
 both styles and that a hit passes through the stopped spinner to the image.
-The same guest reads two archived menu item tooltips and clears one without
-changing its neighbor. `bad-progress` changes `NSpiFlags` from 28686 to 28687,
-`bad-help` requests an external help file, and `duplicate-help` gives one
-item two markers. Each must exit 127 before delegate initialization. These
+The same guest replaces and clears the Refresh button's tooltip without
+changing either menu item tip. `popups` checks independent tips on the empty
+and populated controls. `initial-first-responder` clears the search field's
+tip without changing its menu template. `bad-progress` changes `NSpiFlags`
+from 28686 to 28687, `bad-help` requests an external help file, `duplicate-help`
+and `duplicate-button-help` give one destination two markers, and
+`cell-button-help` targets a cell instead of its view. Each invalid archive
+must exit 127 before delegate initialization. These
 runs need no Sloth executable, animation, or modal presentation.
 
 `disclosure` routes a menu item through `performClick:` to the bound button.

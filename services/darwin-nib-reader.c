@@ -1469,9 +1469,13 @@ int darwin_nib_startup_plan(const unsigned char *bytes,unsigned size,struct darw
         }
         if (p.kind[u]==pk_help) {
             unsigned dst=instance_uid(&p.r,c,"NSDestination");
-            if (dst>=p.r.objects.n || p.kind[dst]!=nib_item ||
+            if (dst>=p.r.objects.n ||
                 !nib_string(&p.r,instance_ref(&p.r,c,"NSFile"),"NSToolTipHelpKey")) return 0;
-            struct nib_plan_text *tip=&q.objects[p.slot[dst]-1].tooltip;
+            unsigned kind=p.kind[dst];
+            if (kind!=nib_item && kind!=nib_button_view && kind!=nib_popup &&
+                kind!=nib_popup_subclass && kind!=nib_search) return 0;
+            struct nib_plan_object *target=&q.objects[p.slot[dst]-1];
+            struct nib_plan_text *tip=kind==nib_item ? &target->tooltip : &target->control_tooltip;
             if (tip->len || !plan_string_field(&p.r,c,"NSMarker",tip) || !tip->len) return 0;
             continue;
         }
