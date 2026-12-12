@@ -58,9 +58,17 @@ plan. A separate UID bitmap tracks editor identities so all eight bits of an
 ownership slot remain available. UIDs fit in 16 bits; archive byte offsets,
 signed tags and geometry retain their full width.
 
-The only control character allowed is a single Return in a button cell's
-`NSKeyEquivalent`. Each window may have at most one such button. Reusing the
-same string as ordinary text, a menu shortcut or drag metadata is invalid.
+A button cell's `NSKeyEquivalent` may contain a single Return. Each window
+may have at most one such button. A menu item's `NSKeyEquiv` may instead
+contain Backspace. Neither control character is valid in ordinary text.
+
+`Return.nib` pairs Return with a momentary button's `NSNormalImage`. The
+guest checks `NSRefreshTemplate` in the cell's `on_image` slice. The image
+must be a named `NSImage` resource and cannot coexist with `NSAlternateImage`.
+No lookup or drawing follows from that name. The reader also checks RGB
+metadata as three space-separated decimals from 0 through 1 and a final NUL.
+The outline accepts typed grid and background colors and an explicit `$null`
+string for each absent delegate or data source. Live receivers are refused.
 
 Sloth's switch cells share an `NSButtonImageSource → NSObject` auxiliary
 record through `NSAlternateImage`. Its sole payload is `NSImageName` pointing

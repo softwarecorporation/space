@@ -75,11 +75,14 @@ def run(blob, valid, editor_only=()):
         assert ordinal == x.ordinal
         assert text(x.cls) == (value(v,'NSClassName') if x.kind in (1,16) else value(v,'NSWindowClass') if x.kind==4 else '')
         flags = int(v.get('NSIsDisabled',False) or not v.get('NSEnabled',True)) + 2*int(v.get('NSIsSeparator',False))
+        if x.kind==2 and v.get('NSNoAutoenable'): flags |= 32
         if x.kind==3 and 'NSMenuItem' in o[parents[x.parent]]:
             selected = o[parents[x.parent]]['NSMenuItem'].data == x.uid
             assert v.get('NSState',0) == int(selected)
             if selected: flags |= 8
-        if x.kind==10 and 'NSImageName' in get(v,'NSAlternateImage'):
+        if x.kind==10 and 'NSNormalImage' in v:
+            assert text(x.on) == value(get(v,'NSNormalImage'),'NSResourceName')
+        elif x.kind==10 and 'NSImageName' in get(v,'NSAlternateImage'):
             assert value(get(v,'NSAlternateImage'),'NSImageName')=='NSSwitch'
             flags = {67108864:4, -2080374784:12}[v['NSCellFlags']]
         assert x.flags == flags
@@ -226,7 +229,22 @@ o.append('\r'); o[195]['NSKeyEquivalent']=key
 returned=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
 q=run(returned,True)
 assert {x.uid:returned[x.key.off:x.key.off+x.key.len] for x in q.objects[:q.n] if x.kind==10} == {185:b'',195:b'\r'}
-if len(sys.argv)>3: (Path(sys.argv[3])/'Return.nib').write_bytes(returned)
+# Give the Return button a normal image, keeping the original shared font
+# reachable through the first button. Exercise a non-gray RGB triple too.
+del o[195]['NSAlternateImage']
+o[195].update(NSButtonFlags=-2034745312,NSButtonFlags2=1,NSNormalImage=U(len(o)))
+o.extend([dict(o[210],NSResourceName=U(len(o)+1)),'NSRefreshTemplate'])
+o[193]['NSSubviews']=U(len(o)); o.append({'$class':U(55),'NS.objects':[]})
+o[36]['NSImage']=o[195]['NSNormalImage']
+o[14]['NSNoAutoenable']=True
+o[43]['NSNoAutoenable']=False
+o[157]['NSTextColor']=U(len(o)); o.append({'$class':U(168),'NSColorSpace':1,'NSRGB':b'0 0.75 1.0\0'})
+imaged=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+run(imaged,True)
+if len(sys.argv)>3: (Path(sys.argv[3])/'Return.nib').write_bytes(imaged)
+for flags in (-2034745312,0x06b84020):
+    o[195].update(NSButtonFlags=flags,NSButtonFlags2=129,NSCellFlags=0x24000000)
+    run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),True)
 
 key_bad = {
     'window title': lambda o: o[147].update(NSWindowTitle=key),
@@ -234,11 +252,21 @@ key_bad = {
     'drag type': lambda o: o[200]['NS.objects'].append(key),
     'menu equivalent': lambda o: o[36].update(NSKeyEquiv=key),
     'two Return buttons in one window': lambda o: o[185].update(NSKeyEquivalent=key),
+    'alternate and normal image': lambda o: o[195].update(NSAlternateImage=U(190)),
+    'image is a font': lambda o: o[36].update(NSImage=U(190)),
+    'integer autoenable flag': lambda o: o[14].update(NSNoAutoenable=1),
+    'invalid image class': lambda o: o[-4].update(NSClassName=U(149)),
+    'empty image name': lambda o: o.__setitem__(-3,''),
+    'nonempty button': lambda o: o[-2]['NS.objects'].append(U(154)),
+    'checked image push button': lambda o: o[195].update(NSCellFlags=-2080374784),
+    'gray plus RGB': lambda o: o[-1].update(NSWhite=b'1\0'),
 }
+for rgb in (b'0 1 0',b'0 1 0\0x',b'0. 1 0\0',b'0 1.1 0\0',b'0 1\0',b'0 1 0 1\0',b'0 nan 0\0'):
+    key_bad[repr(rgb)]=lambda o,v=rgb: o[-1].update(NSRGB=v)
 for control in ('\0','\t','\n','\x1b','\x7f','\r\n','x\r'):
     key_bad[repr(control)]=lambda o,v=control: o.__setitem__(key.data,v)
 for desc,fn in key_bad.items():
-    a=plistlib.loads(returned); fn(a['$objects'])
+    a=plistlib.loads(imaged); fn(a['$objects'])
     try: run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),False)
     except AssertionError as e: raise AssertionError(desc) from e
 
@@ -411,7 +439,9 @@ clip_class=scroll_class('NSClipView')
 scroll_view(clip,clip_class,scroll,'{{1, 0}, {848, 468}}',NSBounds=add('{{0, -23}, {848, 468}}'),
             NSDocView=outline,NSNextKeyView=outline,NSSubviews=subviews(outline),NScvFlags=2,
             NSViewIsLayerTreeHost=True,NSAutomaticallyAdjustsContentInsets=True)
+null_source=add('$null')
 scroll_view(outline,scroll_class('NSOutlineView','NSTableView','NSControl'),clip,'{848, 445}',
+            NSDelegate=null_source,NSDataSource=null_source,NSBackgroundColor=U(164),NSGridColor=U(169),
             NSSubviews=subviews(),NSHeaderView=header,NSCornerView=corner,NSControlAllowsExpansionToolTips=True,
             NSColumnAutoresizingStyle=1,NSAllowsLogicalLayoutDirection=False,NSDraggingSourceMaskForNonLocal=0,
             NSTableViewDraggingDestinationStyle=0,NSViewIsLayerTreeHost=True,NSIntercellSpacingHeight=2.0,
@@ -438,6 +468,9 @@ reverse_uids(a)
 run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),True)
 
 scroll_bad = {
+    'live outline delegate': lambda o: o[outline.data].update(NSDelegate=U(9)),
+    'named data source': lambda o: o[outline.data].update(NSDataSource=U(149)),
+    'grid color is a font': lambda o: o[outline.data].update(NSGridColor=U(190)),
     'wrong header table': lambda o: o[header.data].update(NSTableView=clip),
     'wrong outline header': lambda o: o[outline.data].update(NSHeaderView=aux),
     'wrong outline corner': lambda o: o[outline.data].update(NSCornerView=header),

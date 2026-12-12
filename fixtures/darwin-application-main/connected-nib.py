@@ -138,7 +138,15 @@ if mode in ('progress','bad-progress','bad-help','duplicate-help'):
                   NSTitlebarAppearsTransparent=True,NSWindowTabbingMode=2,NSWindowIsRestorable=False)
     o[152]['NSViewIsLayerTreeHost']=True
     o[14]['NSName']=add('_NSMainMenu')
+    o[14]['NSNoAutoenable']=True
     del o[154]['NSHuggingPriority']
+    o[157]['NSTextColor']=add({'$class':uid(168),'NSColorSpace':1,'NSRGB':b'0.2411947514 0.2411947514 0.2411947514\0'})
+    # Preserve the button's existing cell-to-delegate action route.
+    o[182]['NSSubviews']=add({'$class':uid(55),'NS.objects':[]})
+    o[186]['NS.string']='Refresh'
+    del o[185]['NSAlternateImage']
+    o[185].update(NSNormalImage=add(dict(o[210],NSResourceName=add('NSRefreshTemplate'))),
+                  NSButtonFlags=-2034745312,NSButtonFlags2=1,NSKeyEquivalent=add('\r'))
     # Sloth MainMenu.nib UID 274 and outlet 577, reparented to the dialog.
     cls=add({'$classname':'NSProgressIndicator',
              '$classes':['NSProgressIndicator','NSView','NSResponder','NSObject']})

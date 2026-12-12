@@ -61,7 +61,8 @@ int main(void)
     for (unsigned i=0;i<plan.object_count;++i) {
         struct nib_plan_object o=plan.objects[i];
         if (o.kind!=nib_button_cell || !o.key.len) continue;
-        if (o.uid!=195 || o.parent!=193 || o.key.off>=(unsigned)n || !equals(o.key,"\r")) return 8;
+        if (o.uid!=195 || o.parent!=193 || o.key.off>=(unsigned)n || !equals(o.key,"\r") ||
+            !equals(o.on_image,"NSRefreshTemplate")) return 8;
         ++returns;
     }
     if (returns!=1) return 9;

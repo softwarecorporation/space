@@ -114,6 +114,11 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     puts("connected: awake verified empty popup and Write selection");
 #endif
 #elif defined(PROGRESS)
+    if (menu.autoenablesItems || !sub.autoenablesItems) exit(44);
+    NSMenuItem *first=[menu itemAtIndex:0];
+    first.enabled=NO;
+    if (first.enabled) exit(44);
+    first.enabled=YES;
     if (![[menu itemAtIndex:0].toolTip isEqualToString:@"Applications"] ||
         ![[menu itemAtIndex:1].toolTip isEqualToString:@"Home"] || [menu itemAtIndex:2].toolTip) exit(41);
     [menu itemAtIndex:0].toolTip=nil;
@@ -155,6 +160,7 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
         quit.target!=NSApp || quit.action!=@selector(terminate:)) exit(14);
     stage=1;
 #ifdef PROGRESS
+    if (![prefs.title isEqualToString:@"Refresh"] || ![prefs.keyEquivalent isEqualToString:@"\r"]) exit(43);
     puts("connected: awake verified progress frame, order, style, 25 outlets and 27 actions");
 #elif defined(DEFAULTS)
     NSUserDefaultsController *controller=self.defaultsController;

@@ -16,7 +16,7 @@ enum nib_plan_kind {
     nib_defaults
 };
 enum { nib_plan_disabled=1, nib_plan_separator=2,
-       nib_plan_switch=4, nib_plan_checked=8, nib_plan_wide_title=16 };
+       nib_plan_switch=4, nib_plan_checked=8, nib_plan_wide_title=16, nib_plan_manual_menu=32 };
 struct nib_plan_object {
     unsigned short uid, parent, kind, flags;
     unsigned ordinal; /* ordinal in NSMenuItems/NSSubviews */

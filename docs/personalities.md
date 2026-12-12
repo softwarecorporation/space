@@ -205,10 +205,19 @@ uses `contentView.bounds` to center a 32×32 indicator at (374, 164) in a
 780×360 view, then verifies that the indicator's local origin stays zero.
 It also checks that invalid geometry leaves the entire frame unchanged.
 
+The reader accepts the empty subviews and named image on Sloth's Refresh
+button (UIDs 14 and 19). The SDK guest reads the title and Return key and
+dispatches the button to its own delegate. The plan retains the resource
+name, not pixels. Sloth's RGB text color and the outline's explicit `$null`
+data source and delegate are metadata, not live callbacks. The search
+context menu's `NSNoAutoenable` setting controls manual enablement before
+`awakeFromNib`, independently of other menus.
+
 Sloth still exits 127 before initialization. The first rejected dictionary
-is now its Refresh button (UID 14). It has an empty `NSSubviews` array
-and its cell (UID 19) names `NSRefreshTemplate` via `NSNormalImage`.
-Passing the window schema does not instantiate Sloth's 27 content children.
+is connector 658: `arrangeInFront:` has no `NSDestination`. Fifteen actions
+need first-responder routing. Substituting the application or delegate would
+give them a target the archive never specified. The image-only lock button
+and the 27-child window also need runtime support.
 
 The [process client](../fixtures/darwin-self-process/self-process.c) launches
 under an alias. `proc_name` and `proc_pidpath` read the packaged image name

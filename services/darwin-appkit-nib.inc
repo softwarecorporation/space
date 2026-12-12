@@ -209,8 +209,11 @@ static __attribute__((noinline)) void stage_main(const void *app,struct main_nib
         const struct nib_plan_object *o=&p->objects[i]; Class cls=g->classes[i];
         if (o->kind==nib_menu) {
             const void *title=menu_text(bytes,o->value);
-            g->objects[i]=appkit_send(appkit_send(cls,"alloc"),init_title_sel,title);
+            struct menu *menu=appkit_send(appkit_send(cls,"alloc"),init_title_sel,title);
             appkit_send(title,"release");
+            if (!menu) appkit_unsupported();
+            menu->autoenables=!(o->flags&nib_plan_manual_menu);
+            g->objects[i]=menu;
         } else if (o->kind==nib_item) {
             const void *title, *key=menu_text(bytes,o->key);
             if (o->flags&nib_plan_wide_title) {

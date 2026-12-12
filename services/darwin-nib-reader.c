@@ -409,18 +409,18 @@ static const char shared_fields[] =
 #define CLIP_FIELDS "\11"
 static const char plan_fields[] =
     "SClassName\n"
-    "TTitle aMenuItems ?SName\n"
+    "TTitle aMenuItems ?SName ?bNoAutoenable\n"
     "oMenu UTitle EKeyEquiv ROnImage RMixedImage iMnemonicLoc ?iTag ?bIsSeparator ?bIsDisabled "
-        "?oSubmenu ?oTarget ?SAction ?iState ?iKeyEquivModMask\n"
+        "?oSubmenu ?oTarget ?SAction ?iState ?iKeyEquivModMask ?RImage\n"
     "SWindowClass oWindowView SWindowRect SWindowTitle 0ViewClass NUserInterfaceItemIdentifier "
         "SMaxFullScreenContentSize SMaxSize SMinFullScreenContentSize SMinSize SScreenRect "
         "iWTFlags 2WindowBacking ?SWindowContentMaxSize SWindowContentMinSize bWindowIsRestorable "
         "?SFrameAutosaveName ?wWindowStyleMask ?YTitlebarAppearsTransparent ?2WindowTabbingMode\n"
     "aSubviews SFrameSize 0NextResponder 0NibTouchBar ivFlags ?YViewIsLayerTreeHost\n"
     PLAN_CONTROL "?SHuggingPriority iTextFieldAlignmentRectInsetsVersion\n"
-    PLAN_CONTROL "?SHuggingPriority\n" PLAN_CONTROL "SHuggingPriority bEditable mDragTypes\n"
+    PLAN_CONTROL "?SHuggingPriority ?aSubviews\n" PLAN_CONTROL "SHuggingPriority bEditable mDragTypes\n"
     CONTROL_CELL "CBackgroundColor CTextColor ?bCharacterPickerEnabled\n"
-    CONTROL_CELL "SAlternateContents AAlternateImage "
+    CONTROL_CELL "SAlternateContents ?AAlternateImage ?RNormalImage "
         "iButtonFlags iButtonFlags2 KKeyEquivalent iPeriodicDelay iPeriodicInterval\n"
     IMAGE_CELL "RContents\n"
     PLAN_CONTROL "bViewIsLayerTreeHost iTextFieldAlignmentRectInsetsVersion\n"
@@ -441,7 +441,8 @@ static const char plan_fields[] =
         "bControlAllowsExpansionToolTips iColumnAutoresizingStyle bAllowsLogicalLayoutDirection "
         "iDraggingSourceMaskForNonLocal iTableViewDraggingDestinationStyle rIntercellSpacingHeight "
         "rRowHeight iDraggingSourceMaskForLocal rIntercellSpacingWidth iTableViewGroupRowStyle "
-        "bAllowsTypeSelect bOutineViewStronglyReferencesItems ?aTableColumns ?DTableViewArchivedReusableViewsKey\n"
+        "bAllowsTypeSelect bOutineViewStronglyReferencesItems ?aTableColumns ?DTableViewArchivedReusableViewsKey "
+        "?CBackgroundColor ?CGridColor ?ZDelegate ?ZDataSource\n"
     "hSuperview hNextResponder ivFlags 0NibTouchBar SFrameSize SReuseIdentifierKey oTableView\n"
     SCROLL_CHILD "SFrame SAction ?isFlags bAllowsLogicalLayoutDirection oControlTarget oTarget SControlAction\n"
     "oTableView oDataCell tHeaderCell rMaxWidth iResizingMask bIsResizeable "
@@ -455,7 +456,7 @@ static const char plan_fields[] =
     CONNECTOR "\n" CONNECTOR "\n"
     "s.string SDev SKey\nSClassName SResourceName\nSName rSize ifFlags\n"
     "SImageName\np.data\n9ID zModel IICC\n"
-    "iColorSpace ?SCatalogName ?SColorName ?CColor ?dWhite ?dComponents ?GCustomColorSpace\n"
+    "iColorSpace ?SCatalogName ?SColorName ?CColor ?dWhite ?dComponents ?GCustomColorSpace ?dRGB\n"
     "L.keys L.objects\n"
     SCROLL_CHILD "SFrameSize\n"
     TITLE_CELL "\n"
@@ -658,6 +659,7 @@ static int plan_value(struct plan_reader *p,unsigned ref,char type)
     unsigned k=p->kind[u];
     switch (type) {
     case '0': return !u;
+    case 'Z': return k==pk_string && nib_string(r,nib_ref(r,r->objects,u),"$null");
     case 'N': return !u || k==pk_string;
     case 'M': return !u || k==nib_item;
     case 'o': return plan_owned(k);
@@ -1040,11 +1042,14 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
             plan_string_field(r,sort,"NSKey",&key) && plan_identifier(plan_slice(r,key));
     }
     case nib_menu:
+        if (plan_bool(r,obj,"NSNoAutoenable")) o->flags|=nib_plan_manual_menu;
         return (parent==q->owner || (pk==nib_item && instance_uid(r,par,"NSSubmenu")==u) ||
             (pk==nib_popup_cell && instance_uid(r,par,"NSMenu")==u)) &&
             plan_string_field(r,obj,"NSTitle",&o->value) && plan_children(p,obj,o,"NSMenuItems",q);
     case nib_item: {
         struct nib_span key,title;
+        struct nib_plan_text image;
+        if (nib_field(r,obj,"NSImage")!=NIB_BAD && !plan_image_name(r,obj,"NSImage",&image)) return 0;
         if (pk!=nib_menu || instance_uid(r,obj,"NSMenu")!=parent ||
             !nib_span(r,instance_ref(r,obj,"NSKeyEquiv"),5,&key) || !plan_image_name(r,obj,"NSOnImage",&o->on_image) ||
             !plan_image_name(r,obj,"NSMixedImage",&o->mixed_image)) return 0;
@@ -1113,6 +1118,7 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
     case nib_text: case nib_button_view: case nib_image: case nib_search: case nib_popup: case nib_popup_subclass: {
         unsigned cell=instance_uid(r,obj,"NSCell");
         unsigned expected=o->kind==nib_search ? nib_search_cell : o->kind+nib_text_cell-nib_text;
+        if (o->kind==nib_button_view && nib_field(r,obj,"NSSubviews")!=NIB_BAD && !plan_empty(r,obj,"NSSubviews")) return 0;
         if (o->kind==nib_popup || o->kind==nib_popup_subclass) {
             if (!plan_empty(r,obj,"NSSubviews")) return 0;
             if (o->kind==nib_popup_subclass && (!nib_string(r,instance_ref(r,obj,"NSOriginalClassName"),"NSPopUpButton") ||
@@ -1147,10 +1153,21 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
         o->key=(struct nib_plan_text){(unsigned)(key.p-r->bytes),key.n};
         unsigned alt=instance_uid(r,obj,"NSAlternateImage");
         int button,button2,cell,cell2;
-        if (alt>=r->objects.n || !plan_int(r,nib_field(r,obj,"NSButtonFlags"),&button) ||
+        if (!plan_int(r,nib_field(r,obj,"NSButtonFlags"),&button) ||
             !plan_int(r,nib_field(r,obj,"NSButtonFlags2"),&button2) ||
             !plan_int(r,nib_field(r,obj,"NSCellFlags"),&cell) ||
             !plan_int(r,nib_field(r,obj,"NSCellFlags2"),&cell2)) return 0;
+        if (nib_field(r,obj,"NSNormalImage")!=NIB_BAD) {
+            /* Momentary image buttons still dispatch by title/key and action.
+             * Keep the resource name, never treat it as a path or an image. */
+            if (alt!=NIB_BAD || !o->value.len || cell2!=0x08000000 ||
+                nib_field(r,par,"NSHuggingPriority")==NIB_BAD ||
+                !nib_string(r,instance_ref(r,obj,"NSAlternateContents"),"") ||
+                !plan_image_name(r,obj,"NSNormalImage",&o->on_image)) return 0;
+            if (button2==1) return (unsigned)button==0x86b84020 && cell==0x04000000;
+            return button2==129 && (button&0x7fffffff)==0x06b84020 && cell==0x24000000;
+        }
+        if (alt>=r->objects.n) return 0;
         if (p->kind[alt]==pk_font)
             return (unsigned)button==0x86824000 && button2==129 && cell==0x04000000 && cell2==0x08000000 &&
                 nib_field(r,par,"NSHuggingPriority")!=NIB_BAD;
@@ -1180,6 +1197,29 @@ static int plan_accessibility_description(struct plan_reader *p,unsigned obj)
             plan_int(r,nib_ref(r,r->objects,v),&type) && type==1) seen|=2;
     }
     return seen==3;
+}
+
+/* NSCalibratedRGBColorSpace: three unit decimals separated by spaces,
+ * terminated inside the data record. No alpha or color conversion here. */
+static int plan_rgb(struct nib_reader *r,unsigned obj)
+{
+    struct nib_span s;
+    if (!nib_fields(r,obj,3) || !nib_span(r,nib_field(r,obj,"NSRGB"),4,&s)) return 0;
+    unsigned i=0;
+    for (unsigned channel=0;channel<3;++channel) {
+        if (i>=s.n || (s.p[i]!='0' && s.p[i]!='1')) return 0;
+        unsigned whole=s.p[i++];
+        if (i<s.n && s.p[i]=='.') {
+            unsigned start=++i;
+            while (i<s.n && s.p[i]>='0' && s.p[i]<='9') {
+                if (whole=='1' && s.p[i]!='0') return 0;
+                ++i;
+            }
+            if (i==start) return 0;
+        }
+        if (i>=s.n || s.p[i++]!=(channel==2 ? 0 : ' ')) return 0;
+    }
+    return i==s.n;
 }
 
 /* Auxiliary objects are values, not user instances. Don't let a collection
@@ -1212,7 +1252,9 @@ static int plan_metadata(struct plan_reader *p,unsigned data)
         } else if (p->kind[u]==pk_color) {
             int space;
             if (!plan_int(r,nib_field(r,obj,"NSColorSpace"),&space)) return 0;
-            if (space==3) {
+            if (space==1) {
+                if (!plan_rgb(r,obj)) return 0;
+            } else if (space==3) {
                 if (nib_field(r,obj,"NSWhite")==NIB_BAD) return 0;
                 if (!nib_fields(r,obj,3) && (!nib_fields(r,obj,5) || nib_field(r,obj,"NSComponents")==NIB_BAD ||
                     nib_field(r,obj,"NSCustomColorSpace")==NIB_BAD)) return 0;
