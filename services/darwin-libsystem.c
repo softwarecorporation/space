@@ -711,17 +711,35 @@ int guest_asprintf(char **out, const char *fmt, ...)
     return n;
 }
 
-int guest_fprintf(struct stream *s, const char *fmt, ...)
+static int stream_vprintf(struct stream *s, const char *fmt, va_list ap)
 {
     if (!can_write(s)) return -1;
     char local[128], *result;
-    va_list ap;
-    va_start(ap, fmt);
     int n = format_result(&result, local, sizeof local, fmt, ap);
-    va_end(ap);
     if (n < 0) { s->flags |= stream_error; return -1; }
     if (guest_fwrite(result, 1, (size_t)n, s) != (size_t)n) n = -1;
     if (result != local) guest_free(result);
+    return n;
+}
+
+int guest_fprintf(struct stream *s, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int n = stream_vprintf(s, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
+int guest_printf(const char *fmt, ...)
+{
+    struct stream out;
+    out.flags = unbuffered | writing;
+    out.fd = 1;
+    va_list ap;
+    va_start(ap, fmt);
+    int n = stream_vprintf(&out, fmt, ap);
+    va_end(ap);
     return n;
 }
 

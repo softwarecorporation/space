@@ -50,6 +50,9 @@ Use only trusted test programs: there is no preemption or general fault recovery
 utility](../fixtures/darwin-cli/README.md) twice in Space. It compares the actual
 paper tape for `A B` and stdin bytes `00 ff`, exit status and the resumed shell.
 QEMU needs an SSE4.1-capable guest CPU for this binary (the check uses Nehalem).
+The same gate runs a macOS cross-build of unmodified BSD `echo`. Its `_printf`
+import uses the guest libSystem formatter and writes to descriptor 1; no
+shell command, host libc or additional kernel grant implements the utility.
 
 The [ArithmeticProbe bundle](../fixtures/darwin-bundle-dylib/README.md) calls
 a position-independent function in a separately linked Mach-O dylib. Space

@@ -11,8 +11,10 @@ cflags=(-O2 -std=gnu89 -include stdlib.h -Wno-deprecated-non-prototype -Wno-pare
 clang-19 "${cflags[@]}" "$here/ppt.c" -o "$out/ppt-native"
 python3 "$here/check-output.py" "$out/ppt-native"
 
-clang-19 "${cflags[@]}" -target x86_64-apple-macos10.12 -isysroot "$sdk" \
-    -c "$here/ppt.c" -o "$out/ppt.o"
-ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 \
-    -syslibroot "$sdk" -lSystem "$out/ppt.o" -o "$out/ppt.macho"
-cmp "$out/ppt.macho" "$here/ppt.macho"
+for utility in ppt echo; do
+    clang-19 "${cflags[@]}" -target x86_64-apple-macos10.12 -isysroot "$sdk" \
+        -c "$here/$utility.c" -o "$out/$utility.o"
+    ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 \
+        -syslibroot "$sdk" -lSystem "$out/$utility.o" -o "$out/$utility.macho"
+    cmp "$out/$utility.macho" "$here/$utility.macho"
+done

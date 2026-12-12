@@ -413,6 +413,14 @@ if not log.endswith(expected):
 print('PASS: macOS ppt: argv, binary stdin, EOF, exit 0 twice, shell resumes')
 PY
 
+run_linked echo "$SPACE_DIR/fixtures/darwin-cli/echo.macho" \
+  'darwinrun echo one %x three\ndarwinrun echo -n uno dos\ndarwinrun echo\n' "$libsystem"
+sed -n '/^space> darwinrun echo one %x three$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun echo one %x three' 'one %x three' 'darwin: process exit 0' \
+  'space> darwinrun echo -n uno dos' 'uno dosdarwin: process exit 0' \
+  'space> darwinrun echo' '' 'darwin: process exit 0' 'space> halt')
+echo 'PASS: BSD echo preserves literal arguments, spaces and newline suppression'
+
 run_linked memory "$SPACE_DIR/fixtures/darwin-memory/memory.macho" \
   'darwinrun memory\ndarwinrun memory overflow\ndarwinrun memory\n' "$libsystem"
 [ "$(grep -cxF 'Darwin memory: PASS' "$SERIAL_LOG")" = 2 ]

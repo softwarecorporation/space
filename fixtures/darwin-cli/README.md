@@ -1,4 +1,4 @@
-# `ppt`: BSD paper tape for the Darwin loader
+# BSD console utilities for the Darwin loader
 
 `ppt.macho` is a normally linked x86_64 macOS executable built from
 [4.4BSD-Lite2 `ppt.c`](https://github.com/sergev/4.4BSD-Lite2/blob/50587b00e922225c62f1706266587f435898126d/usr/src/games/ppt/ppt.c).
@@ -6,6 +6,8 @@ It is a cross-build, not an Apple-distributed executable. The included `ppt.c`
 is byte-for-byte upstream, including its BSD redistribution conditions and
 disclaimer. This product includes software developed by the University of
 California, Berkeley and its contributors. Keep `ppt.c` with the binary.
+
+`echo.macho` comes from the same [4.4BSD-Lite2 release](https://github.com/sergev/4.4BSD-Lite2/blob/50587b00e922225c62f1706266587f435898126d/usr/src/bin/echo/echo.c). Keep the unmodified `echo.c` and its license with the executable. The gate runs the SDK-linked utility, not a shell builtin: `echo one %x three` writes the percent sign literally, `echo -n uno dos` omits the newline, and `echo` writes just a newline. Each invocation exits zero. This exercises Darwin `_printf` through Space's unbuffered stdout and the same bounded format conversions as `_fprintf`; it does not imply full libc formatting or locale support.
 
 ## Rebuild and check
 
