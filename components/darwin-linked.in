@@ -886,6 +886,7 @@ fn darwin-app-trap(frame: Int) -> Int {
   if number == 0x2000005 { rc = darwin-bundle-open(a, b, c) }
   if number == 0x2000006 { rc = darwin-bundle-close(a) }
   if number == 0x2000000 + DARWIN-SYS-PIPE { rc = darwin-bundle-pipe(frame) }
+  if number == 0x2000000 + DARWIN-SYS-FCNTL { rc = darwin-linked-pipe-fcntl(a & 0xffffffff, b & 0xffffffff, c & 0xffffffff) }
   if number == 0x2000000 + DARWIN-SYS-MMAP { rc = darwin-file-map(frame) }
   if number == 0x2000000 + DARWIN-SYS-MUNMAP { rc = darwin-file-unmap(a, b) }
   if number == 0x200008b { rc = darwin-bundle-futimes(a & 0xffffffff, b) }

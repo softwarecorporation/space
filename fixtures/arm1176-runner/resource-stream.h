@@ -43,6 +43,10 @@ static uint32_t stream_call(unsigned op,const uint32_t r[4]) {
         /* Slots 3 and 4 belong to the translator's private bundle streams. */
         if (fd<5 && !(op==fd_write && (fd==1 || fd==2)) && !(op==fd_read && fd==0))
             return stream_failure(EBADF,UINT32_MAX);
+        if (op==fd_fcntl) {
+            long result=linked_call3(0x200005c,fd,r[1],r[2]);
+            return result<0 ? stream_failure(-result,UINT32_MAX) : (uint32_t)result;
+        }
         ssize_t rc;
         if (op==fd_close) rc=close(fd);
         else {

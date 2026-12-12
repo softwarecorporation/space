@@ -31,6 +31,25 @@ fn darwin-bundle-pipe(frame: Int) -> Int {
   return -24 // EMFILE
 }
 
+const DARWIN-F-GETFL = 3
+const DARWIN-F-SETFL = 4
+const DARWIN-O-NONBLOCK = 4
+
+fn darwin-linked-pipe-fcntl(fd: Int, cmd: Int, arg: Int) -> Int {
+  let backing = darwin-linked-pipe-backing(fd)
+  if backing == 0 { return DARWIN-EBADF }
+  if cmd == DARWIN-F-GETFL {
+    if darwin-pipe-end(backing) == 0 { return DARWIN-O-RDONLY | DARWIN-O-NONBLOCK }
+    return DARWIN-O-WRONLY | DARWIN-O-NONBLOCK
+  }
+  if cmd == DARWIN-F-SETFL {
+    // Linked pipes cannot sleep. Accept the existing mode, never promise blocking.
+    if (arg & -4) != DARWIN-O-NONBLOCK { return DARWIN-EINVAL }
+    return 0
+  }
+  return darwin-sys-fcntl(backing, cmd, arg)
+}
+
 fn darwin-linked-pipe-close(fd: Int) -> Int {
   let backing = darwin-linked-pipe-backing(fd)
   if backing == 0 { return DARWIN-EBADF }

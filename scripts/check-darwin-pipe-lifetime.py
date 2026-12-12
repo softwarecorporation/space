@@ -19,7 +19,7 @@ text = (root / 'components/darwin.in').read_text()
 names = ['darwin-pipe-table-init', 'darwin-fd-is-pipe', 'darwin-pipe-slot',
          'darwin-pipe-end', 'darwin-pipe-release', 'darwin-sys-close',
          'darwin-pipe-write', 'darwin-pipe-read', 'darwin-sys-dup',
-         'darwin-sys-dup2', 'darwin-sys-pipe', 'darwin-sys-lseek']
+         'darwin-sys-dup2', 'darwin-sys-pipe', 'darwin-sys-lseek', 'darwin-sys-fcntl']
 if 'fn darwin-pipe-retain(' in text:
     names.append('darwin-pipe-retain')
 functions = []
@@ -101,11 +101,17 @@ fn linked-pipe-lifetime(frame:Int)->Int{
  // Hold an unrelated descriptor whose number collides with the first guest fd.
  let foreign=vfs-fd-table+5*32;store64(foreign,111);
  if darwin-linked-pipe-close(5)!=DARWIN-EBADF{return 20;}
+ if darwin-linked-pipe-fcntl(5,DARWIN-F-SETFD,1)!=DARWIN-EBADF{return 40;}
  let used=0;
  for pass in 0..3{
   for i in 0..4{
    let r=darwin-bundle-pipe(frame);let w=load64(frame+24);
    if r!=5+2*i || w!=r+1{return 21;}
+   if darwin-linked-pipe-fcntl(r,DARWIN-F-GETFD,0)!=0{return 41;}
+   if darwin-linked-pipe-fcntl(r,DARWIN-F-SETFD,1)!=0{return 42;}
+   if darwin-sys-fcntl(5,DARWIN-F-GETFD,0)!=0{return 43;}
+   if darwin-linked-pipe-fcntl(w,DARWIN-F-SETFL,12)!=DARWIN-EINVAL{return 44;}
+   if darwin-linked-pipe-fcntl(w,DARWIN-F-GETFL,0)!=5{return 45;}
    if darwin-linked-pipe-io(r,24576,1,0)!=DARWIN-EAGAIN{return 22;}
    store8(24576,99);
    if darwin-linked-pipe-io(w,24576,1,1)!=1{return 23;}

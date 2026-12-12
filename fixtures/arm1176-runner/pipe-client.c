@@ -1,6 +1,7 @@
 /* SDK-compiled ordinary ARM caller. Slots come from pipe-client.S. */
 #include <unistd.h>
 #include <errno.h>
+#include <fcntl.h>
 
 struct imports {
     __typeof__(&_exit) exit;
@@ -9,6 +10,7 @@ struct imports {
     __typeof__(&write) write;
     __typeof__(&close) close;
     int *err;
+    __typeof__(&fcntl) fcntl;
 };
 static const struct imports *const api=(void *)0x2000;
 
@@ -18,6 +20,12 @@ int check(int argc,char **argv,void *code) {
     if (api->close(3)!=-1 || *api->err!=EBADF) return 117;
     if (api->read(4,buf,1)!=-1 || *api->err!=EBADF) return 118;
     if (api->pipe(fd)) return 101;
+    int flags=api->fcntl(fd[0],F_GETFL,0);
+    if (flags!=(O_RDONLY|O_NONBLOCK) || api->fcntl(fd[1],F_GETFL)!=(O_WRONLY|O_NONBLOCK)) return 119;
+    if (api->fcntl(fd[0],F_SETFL,flags|O_NONBLOCK)) return 120;
+    if (api->fcntl(fd[0],F_SETFL,0)!=-1 || *api->err!=EINVAL) return 121;
+    if (api->fcntl(fd[0],F_SETFD,FD_CLOEXEC) || api->fcntl(fd[0],F_GETFD)!=FD_CLOEXEC ||
+        api->fcntl(fd[1],F_GETFD)!=0) return 122;
     if (api->read(fd[0],buf,1)!=-1 || *api->err!=EAGAIN) return 102;
     if (api->write(fd[0],data,1)!=-1 || *api->err!=EBADF) return 103;
     *api->err=0;
@@ -34,7 +42,8 @@ int check(int argc,char **argv,void *code) {
     *api->err=0;
     if (api->close(fd[0])!=-1 || *api->err!=EBADF) return 111;
 
-    if (api->pipe(fd) || api->close(fd[0])) return 112;
+    if (api->fcntl(fd[0],F_GETFD)!=-1 || *api->err!=EBADF) return 123;
+    if (api->pipe(fd) || api->fcntl(fd[0],F_GETFD)!=0 || api->close(fd[0])) return 112;
     if (api->write(fd[1],data,1)!=-1 || *api->err!=EPIPE) return 113;
     if (api->close(fd[1])) return 114;
 
