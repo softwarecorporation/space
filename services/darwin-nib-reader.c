@@ -453,80 +453,81 @@ static const char plan_chains[] =
 
 /* One dictionary schema per chain. ? = optional field. i/r/b/d/s are raw
  * plist scalars; L is a raw UID list. Remaining codes constrain keyed UIDs. */
-/* Store shared prefixes once in the fixed-size AppKit image. */
+/* Store shared prefixes once in the fixed-size AppKit image. Field names
+ * imply the mandatory NS prefix except for private names starting with _. */
 static const char shared_fields[] =
-    "oNSCell SNSFrame bNSAllowsLogicalLayoutDirection oNSNextResponder oNSSuperview iNSvFlags 0NSNibTouchBar bNSEnabled\n"
-    "iNSCellFlags iNSCellFlags2 SNSKeyEquivalent iNSPeriodicDelay iNSPeriodicInterval oNSTarget iNSButtonFlags iNSButtonFlags2 SNSAction\n"
-    "oNSSuperview oNSNextResponder iNSvFlags 0NSNibTouchBar\n"
-    "TNSContents oNSControlView FNSSupport iNSCellFlags iNSCellFlags2\n";
+    "oCell SFrame bAllowsLogicalLayoutDirection oNextResponder oSuperview ivFlags 0NibTouchBar bEnabled\n"
+    "iCellFlags iCellFlags2 SKeyEquivalent iPeriodicDelay iPeriodicInterval oTarget iButtonFlags iButtonFlags2 SAction\n"
+    "oSuperview oNextResponder ivFlags 0NibTouchBar\n"
+    "TContents oControlView FSupport iCellFlags iCellFlags2\n";
 #define PLAN_CONTROL "\1"
 #define SEARCH_BUTTON "\2"
 #define SCROLL_CHILD "\3"
 #define CONTROL_CELL "\4"
-#define CLIP_FIELDS SCROLL_CHILD "SNSFrame aNSSubviews oNSNextKeyView oNSDocView bNSAutomaticallyAdjustsContentInsets"
+#define CLIP_FIELDS SCROLL_CHILD "SFrame aSubviews oNextKeyView oDocView bAutomaticallyAdjustsContentInsets"
 static const char plan_fields[] =
-    "SNSClassName\n"
-    "TNSTitle aNSMenuItems\n"
-    "oNSMenu TNSTitle SNSKeyEquiv RNSOnImage RNSMixedImage iNSMnemonicLoc ?iNSTag ?bNSIsSeparator ?bNSIsDisabled "
-        "?oNSSubmenu ?oNSTarget ?SNSAction ?iNSState ?iNSKeyEquivModMask\n"
-    "SNSWindowClass oNSWindowView SNSWindowRect SNSWindowTitle 0NSViewClass 0NSUserInterfaceItemIdentifier "
-        "SNSMaxFullScreenContentSize SNSMaxSize SNSMinFullScreenContentSize SNSMinSize SNSScreenRect "
-        "iNSWTFlags iNSWindowBacking SNSWindowContentMaxSize SNSWindowContentMinSize bNSWindowIsRestorable\n"
-    "aNSSubviews SNSFrameSize 0NSNextResponder 0NSNibTouchBar iNSvFlags\n"
-    PLAN_CONTROL "SNSHuggingPriority iNSTextFieldAlignmentRectInsetsVersion\n"
-    PLAN_CONTROL "?SNSHuggingPriority\n" PLAN_CONTROL "SNSHuggingPriority bNSEditable mNSDragTypes\n"
-    CONTROL_CELL "CNSBackgroundColor CNSTextColor ?bNSCharacterPickerEnabled\n"
-    CONTROL_CELL "SNSAlternateContents ANSAlternateImage "
-        "iNSButtonFlags iNSButtonFlags2 KNSKeyEquivalent iNSPeriodicDelay iNSPeriodicInterval\n"
-    "RNSContents iNSAlign bNSAnimates iNSCellFlags iNSCellFlags2 iNSScale iNSStyle\n"
-    PLAN_CONTROL "bNSViewIsLayerTreeHost iNSTextFieldAlignmentRectInsetsVersion\n"
-    CONTROL_CELL "CNSBackgroundColor CNSTextColor "
-        "iNSTextBezelStyle dNSSearchFieldFlags bNSAutomaticTextCompletionStored iNSMaximumRecents SNSPlaceholderString "
-        "BNSCancelButtonCell BNSSearchButtonCell\n"
-    "SNSOffsets iNSBoxType bNSTransparent SNSFrame oNSSuperview iNSvFlags iNSBorderType oNSNextResponder "
-        "iNSTitlePosition HNSTitleCell aNSSubviews 0NSNibTouchBar SNSHuggingPriority\n"
-    PLAN_CONTROL "aNSSubviews\n"
-    PLAN_CONTROL "aNSSubviews SNSClassName SNSOriginalClassName\n"
-    "oNSControlView oNSMenu MNSMenuItem ?iNSSelectedIndex FNSSupport SNSAlternateContents FNSAlternateImage SNSKeyEquivalent "
-        "iNSCellFlags iNSCellFlags2 iNSButtonFlags iNSButtonFlags2 iNSPeriodicDelay iNSPeriodicInterval iNSPreferredEdge "
-        "iNSArrowPosition bNSAltersState bNSUsesItemFromMenu bNSMenuItemRespectAlignment\n"
-    SCROLL_CHILD "SNSFrame aNSSubviews oNSNextKeyView oNSContentView hNSHeaderClipView cNSCornerView "
-        "oNSHScroller oNSVScroller iNSsFlags dNSScrollAmts rNSMagnification rNSMaxMagnification rNSMinMagnification bNSViewIsLayerTreeHost ?aNSGestureRecognizers\n"
-    CLIP_FIELDS " SNSBounds iNScvFlags bNSViewIsLayerTreeHost\n"
-    SCROLL_CHILD "SNSFrameSize aNSSubviews oNSHeaderView cNSCornerView iNSTvFlags bNSViewIsLayerTreeHost "
-        "bNSControlAllowsExpansionToolTips iNSColumnAutoresizingStyle bNSAllowsLogicalLayoutDirection "
-        "iNSDraggingSourceMaskForNonLocal iNSTableViewDraggingDestinationStyle rNSIntercellSpacingHeight "
-        "rNSRowHeight iNSDraggingSourceMaskForLocal rNSIntercellSpacingWidth iNSTableViewGroupRowStyle "
-        "bNSAllowsTypeSelect bNSOutineViewStronglyReferencesItems ?aNSTableColumns ?DNSTableViewArchivedReusableViewsKey\n"
-    "hNSSuperview hNSNextResponder iNSvFlags 0NSNibTouchBar SNSFrameSize SNSReuseIdentifierKey oNSTableView\n"
-    SCROLL_CHILD "SNSFrame SNSAction ?iNSsFlags bNSAllowsLogicalLayoutDirection oNSControlTarget oNSTarget SNSControlAction\n"
-    "oNSTableView oNSDataCell tNSHeaderCell rNSMaxWidth iNSResizingMask bNSIsResizeable "
-        "qNSSortDescriptorPrototype rNSWidth rNSMinWidth SNSIdentifier\n"
-    SCROLL_CHILD "SNSFrame iNSpiFlags SNSHuggingPriority rNSMaxValue bNSViewIsLayerTreeHost\n"
-    "YNSSelectsInsertedObjects P_NSManagedProxy YNSAvoidsEmptySelection aNSDeclaredKeys SNSTreeContentChildrenKey YNSPreservesSelection\n"
-    "YNSSharedInstance\n"
-    "oNSRoot aNSConnections aNSObjectsKeys aNSObjectsValues aNSOidsKeys aNSOidsValues mNSVisibleWindows "
-        "aNSAccessibilityConnectors aNSAccessibilityOidsKeys aNSAccessibilityOidsValues\n"
-    "LNS.objects\nLNS.objects\nLNS.objects\n"
-    "oNSSource oNSDestination SNSLabel\noNSSource oNSDestination SNSLabel\n"
-    "sNS.string SNSDev SNSKey\nSNSClassName SNSResourceName\nSNSName rNSSize iNSfFlags\n"
-    "SNSImageName\npNS.data\n9NSID zNSModel INSICC\n"
-    "iNSColorSpace ?SNSCatalogName ?SNSColorName ?CNSColor ?dNSWhite ?dNSComponents ?GNSCustomColorSpace\n"
-    "LNS.keys LNS.objects\n"
-    SCROLL_CHILD "SNSFrameSize\n"
-    "iNSCellFlags FNSSupport CNSBackgroundColor CNSTextColor TNSContents iNSCellFlags2\n"
-    "SNSSelector bNSAscending SNSKey\n"
-    "aNSNibFileSoundBlobs 0NSNibFileImages bNSNibFileIsKeyed bNSNibFileUseParentBundle "
-        "XNSNibFileData aNSNibFileImageBlobs 0NSNibFileSounds\n"
-    "1NSGestureRecognizer.allowedTouchTypes SNSGestureRecognizer.action oNSGestureRecognizer.target "
-        "1NSPanGestureRecognizer.numberOfTouchesRequired zNSPanGestureRecognizer.buttonMask\n"
+    "SClassName\n"
+    "TTitle aMenuItems\n"
+    "oMenu TTitle SKeyEquiv ROnImage RMixedImage iMnemonicLoc ?iTag ?bIsSeparator ?bIsDisabled "
+        "?oSubmenu ?oTarget ?SAction ?iState ?iKeyEquivModMask\n"
+    "SWindowClass oWindowView SWindowRect SWindowTitle 0ViewClass 0UserInterfaceItemIdentifier "
+        "SMaxFullScreenContentSize SMaxSize SMinFullScreenContentSize SMinSize SScreenRect "
+        "iWTFlags iWindowBacking SWindowContentMaxSize SWindowContentMinSize bWindowIsRestorable\n"
+    "aSubviews SFrameSize 0NextResponder 0NibTouchBar ivFlags\n"
+    PLAN_CONTROL "SHuggingPriority iTextFieldAlignmentRectInsetsVersion\n"
+    PLAN_CONTROL "?SHuggingPriority\n" PLAN_CONTROL "SHuggingPriority bEditable mDragTypes\n"
+    CONTROL_CELL "CBackgroundColor CTextColor ?bCharacterPickerEnabled\n"
+    CONTROL_CELL "SAlternateContents AAlternateImage "
+        "iButtonFlags iButtonFlags2 KKeyEquivalent iPeriodicDelay iPeriodicInterval\n"
+    "RContents iAlign bAnimates iCellFlags iCellFlags2 iScale iStyle\n"
+    PLAN_CONTROL "bViewIsLayerTreeHost iTextFieldAlignmentRectInsetsVersion\n"
+    CONTROL_CELL "CBackgroundColor CTextColor "
+        "iTextBezelStyle dSearchFieldFlags bAutomaticTextCompletionStored iMaximumRecents SPlaceholderString "
+        "BCancelButtonCell BSearchButtonCell\n"
+    "SOffsets iBoxType bTransparent SFrame oSuperview ivFlags iBorderType oNextResponder "
+        "iTitlePosition HTitleCell aSubviews 0NibTouchBar SHuggingPriority\n"
+    PLAN_CONTROL "aSubviews\n"
+    PLAN_CONTROL "aSubviews SClassName SOriginalClassName\n"
+    "oControlView oMenu MMenuItem ?iSelectedIndex FSupport SAlternateContents FAlternateImage SKeyEquivalent "
+        "iCellFlags iCellFlags2 iButtonFlags iButtonFlags2 iPeriodicDelay iPeriodicInterval iPreferredEdge "
+        "iArrowPosition bAltersState bUsesItemFromMenu bMenuItemRespectAlignment\n"
+    SCROLL_CHILD "SFrame aSubviews oNextKeyView oContentView hHeaderClipView cCornerView "
+        "oHScroller oVScroller isFlags dScrollAmts rMagnification rMaxMagnification rMinMagnification bViewIsLayerTreeHost ?aGestureRecognizers\n"
+    CLIP_FIELDS " SBounds icvFlags bViewIsLayerTreeHost\n"
+    SCROLL_CHILD "SFrameSize aSubviews oHeaderView cCornerView iTvFlags bViewIsLayerTreeHost "
+        "bControlAllowsExpansionToolTips iColumnAutoresizingStyle bAllowsLogicalLayoutDirection "
+        "iDraggingSourceMaskForNonLocal iTableViewDraggingDestinationStyle rIntercellSpacingHeight "
+        "rRowHeight iDraggingSourceMaskForLocal rIntercellSpacingWidth iTableViewGroupRowStyle "
+        "bAllowsTypeSelect bOutineViewStronglyReferencesItems ?aTableColumns ?DTableViewArchivedReusableViewsKey\n"
+    "hSuperview hNextResponder ivFlags 0NibTouchBar SFrameSize SReuseIdentifierKey oTableView\n"
+    SCROLL_CHILD "SFrame SAction ?isFlags bAllowsLogicalLayoutDirection oControlTarget oTarget SControlAction\n"
+    "oTableView oDataCell tHeaderCell rMaxWidth iResizingMask bIsResizeable "
+        "qSortDescriptorPrototype rWidth rMinWidth SIdentifier\n"
+    SCROLL_CHILD "SFrame ipiFlags SHuggingPriority rMaxValue bViewIsLayerTreeHost\n"
+    "YSelectsInsertedObjects P_NSManagedProxy YAvoidsEmptySelection aDeclaredKeys STreeContentChildrenKey YPreservesSelection\n"
+    "YSharedInstance\n"
+    "oRoot aConnections aObjectsKeys aObjectsValues aOidsKeys aOidsValues mVisibleWindows "
+        "aAccessibilityConnectors aAccessibilityOidsKeys aAccessibilityOidsValues\n"
+    "L.objects\nL.objects\nL.objects\n"
+    "oSource oDestination SLabel\noSource oDestination SLabel\n"
+    "s.string SDev SKey\nSClassName SResourceName\nSName rSize ifFlags\n"
+    "SImageName\np.data\n9ID zModel IICC\n"
+    "iColorSpace ?SCatalogName ?SColorName ?CColor ?dWhite ?dComponents ?GCustomColorSpace\n"
+    "L.keys L.objects\n"
+    SCROLL_CHILD "SFrameSize\n"
+    "iCellFlags FSupport CBackgroundColor CTextColor TContents iCellFlags2\n"
+    "SSelector bAscending SKey\n"
+    "aNibFileSoundBlobs 0NibFileImages bNibFileIsKeyed bNibFileUseParentBundle "
+        "XNibFileData aNibFileImageBlobs 0NibFileSounds\n"
+    "1GestureRecognizer.allowedTouchTypes SGestureRecognizer.action oGestureRecognizer.target "
+        "1PanGestureRecognizer.numberOfTouchesRequired zPanGestureRecognizer.buttonMask\n"
     "\n" /* The private managed proxy contains only its class reference. */
-    "oNSDestination SNSFile SNSMarker\n"
-    "SNSFrame aNSSubviews 0NSNextResponder iNSvFlags 0NSNibTouchBar SNSReuseIdentifierKey\n"
-    "oNSSource oNSDestination SNSLabel iNSNibBindingConnectorVersion SNSKeyPath SNSBinding\n"
-    SEARCH_BUTTON "SNSContents\n" SEARCH_BUTTON "aNSAccessibilityOverriddenAttributes\n"
-    "iNSCellFlags FNSSupport CNSBackgroundColor CNSTextColor TNSContents iNSCellFlags2\n"
-    CLIP_FIELDS "\nLNS.keys LNS.objects\n";
+    "oDestination SFile SMarker\n"
+    "SFrame aSubviews 0NextResponder ivFlags 0NibTouchBar SReuseIdentifierKey\n"
+    "oSource oDestination SLabel iNibBindingConnectorVersion SKeyPath SBinding\n"
+    SEARCH_BUTTON "SContents\n" SEARCH_BUTTON "aAccessibilityOverriddenAttributes\n"
+    "iCellFlags FSupport CBackgroundColor CTextColor TContents iCellFlags2\n"
+    CLIP_FIELDS "\nL.keys L.objects\n";
 #undef CLIP_FIELDS
 #undef CONTROL_CELL
 #undef SCROLL_CHILD
@@ -716,10 +717,10 @@ static int plan_dictionary(struct plan_reader *p,unsigned u,int nested)
     if (!nib_span(r,obj,13,&d) || d.n>32 || !plan_enqueue(p,instance_uid(r,obj,"$class"))) return 0;
     struct nib_span values={d.p+d.n*r->ref_width,d.n};
     unsigned used=0; const char *schema=plan_line(plan_fields,p->kind[u]);
-    if (nested && p->kind[u]==nib_image) schema=PLAN_CONTROL "SNSHuggingPriority bNSEditable mNSDragTypes 0NSPlaceholderImage aNSSubviews\n";
-    if (nested && p->kind[u]==nib_text) schema=PLAN_CONTROL "SNSAntiCompressionPriority iNSTextFieldAlignmentRectInsetsVersion\n";
+    if (nested && p->kind[u]==nib_image) schema=PLAN_CONTROL "SHuggingPriority bEditable mDragTypes 0PlaceholderImage aSubviews\n";
+    if (nested && p->kind[u]==nib_text) schema=PLAN_CONTROL "SAntiCompressionPriority iTextFieldAlignmentRectInsetsVersion\n";
 #undef PLAN_CONTROL
-    if (nested && p->kind[u]==nib_image_cell) schema="iNSAlign bNSAnimates iNSCellFlags iNSCellFlags2 iNSScale iNSStyle\n";
+    if (nested && p->kind[u]==nib_image_cell) schema="iAlign bAnimates iCellFlags iCellFlags2 iScale iStyle\n";
     const char *suffix=0;
     if (*schema>=1 && *schema<=4) {
         suffix=schema+1;
@@ -736,6 +737,10 @@ static int plan_dictionary(struct plan_reader *p,unsigned u,int nested)
         for (unsigned j=0;j<d.n;++j) {
             struct nib_span key;
             if (!nib_span(r,nib_ref(r,d,j),5,&key)) return 0;
+            if (*schema!='_') {
+                if (key.n<2 || key.p[0]!='N' || key.p[1]!='S') continue;
+                key.p+=2; key.n-=2;
+            }
             if (!plan_word(key,schema,n)) continue;
             if (found++ || !plan_value(p,nib_ref(r,values,j),type)) return 0;
             ++used;
