@@ -30,6 +30,8 @@ string_export 'NSApplicationWillFinishLaunchingNotification', 'NSApplicationWill
 align 8, db 0
 did_launch_string equ $+8
 string_export 'NSApplicationDidFinishLaunchingNotification', 'NSApplicationDidFinishLaunchingNotification'
+string_export 'NSFilenamesPboardType', 'NSFilenamesPboardType'
+string_export 'NSStringPboardType', 'NSStringPboardType'
 string_exports_finish
 extern image_init_file, image_tiff, image_size, image_retain, image_release
 extern provider_image_size
@@ -560,7 +562,7 @@ font_methods: dd 24,6
     dq retain_sel, object_types, font_self
     dq release_sel, void_type, font_self
     dq copy_zone_sel, zone_type, font_self
-factory_type: db '@32@0:8d16d24',0
+factory_type equ cc_gray_type           ; @32@0:8d16d24
 count_type: db 'Q16@0:8',0
 advance_type: db '{CGSize=dd}20@0:8I16',0
 void_type: db 'v16@0:8',0
@@ -709,7 +711,7 @@ image_methods: dd 24,7
 .template: db 'isTemplate',0
 .set_template: db 'setTemplate:',0
 image_file_sel: db 'initWithContentsOfFile:',0
-image_file_type: db '@24@0:8@16',0
+image_file_type equ get_key_type        ; @24@0:8@16
 tiff_sel: db 'TIFFRepresentation',0
 image_size_sel: db 'size',0
 image_size_type: db '{CGSize=dd}16@0:8',0
@@ -728,7 +730,7 @@ wc_methods: dd 24,9
 init_window_sel: db 'initWithWindow:',0
 init_nib_sel: db 'initWithWindowNibName:',0
 init_nib_owner_sel: db 'initWithWindowNibName:owner:',0
-init_nib_owner_type: db '@32@0:8@16@24',0
+init_nib_owner_type equ gr_init_type    ; @32@0:8@16@24
 window_sel: db 'window',0
 loaded_sel: db 'isWindowLoaded',0
 nib_name_sel: db 'windowNibName',0

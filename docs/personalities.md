@@ -56,7 +56,10 @@ calls and leaves the optional `NSURLSession` and `NSURLSessionConfiguration`
 class references nil. The framework finishes binding. Sloth resolves
 `_CopyProcessName`, `_LSCopyApplicationURLsForURL`, `_LSCopyKindStringForURL`,
 `_MDItemCopyAttributes`, `_MDItemCreateWithURL` and `_NSFileTypeForHFSTypeCode`.
-The next unresolved import is `_NSFilenamesPboardType`, before application entry.
+AppKit now supplies both legacy pasteboard type names. The next unresolved
+import is `_NSHomeDirectory`, before application entry. The [SDK client](../fixtures/darwin-text-keys/)
+checks the filename and string types as immutable NSString dictionary keys.
+They grant no clipboard access and do not implement `NSPasteboard`.
 
 The [Foundation keys client](../fixtures/darwin-foundation-keys/) checks the
 quoted strings for Sloth's `thom`, `lock` and `ulck` icon codes. This conversion
