@@ -950,13 +950,17 @@ run_linked foundation-keys "$SPACE_DIR/fixtures/darwin-foundation-keys/foundatio
 grep -A1 -xF 'Foundation keys: PASS' "$SERIAL_LOG" | cmp - <(printf 'Foundation keys: PASS\ndarwin: process exit 0\n')
 echo 'PASS: Foundation keys and CoreFoundation URL resource keys have stable string values across Objective-C and CF calls'
 
-operations="$SPACE_DIR/fixtures/darwin-dispatch-main/operations.macho"
-run_linked operations "$operations" 'darwinrun ops leave\ndarwinrun ops\ndarwinrun ops private\ndarwinrun ops\n' "${foundation[@]}"
-ops_ok=('space> darwinrun ops' 'main operations: PASS' 'darwin: process exit 0')
-sed -n '/^space> darwinrun ops leave$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
-  'space> darwinrun ops leave' 'darwin: process exit 0' "${ops_ok[@]}" \
-  'space> darwinrun ops private' 'allocating private queue' 'darwin: process exit 127' "${ops_ok[@]}" 'space> halt')
-echo 'PASS: Foundation main operations share dispatch FIFO, refuse private queues and discard work on exit'
+check_main_operations() {
+  local label=$1; shift
+  run_linked "$label" "$SPACE_DIR/fixtures/darwin-dispatch-main/operations.macho" \
+    'darwinrun ops leave\ndarwinrun ops\ndarwinrun ops private\ndarwinrun ops\n' "$@"
+  local ops_ok=('space> darwinrun ops' 'main operations: PASS' 'darwin: process exit 0')
+  sed -n '/^space> darwinrun ops leave$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun ops leave' 'darwin: process exit 0' "${ops_ok[@]}" \
+    'space> darwinrun ops private' 'allocating private queue' 'darwin: process exit 127' "${ops_ok[@]}" 'space> halt')
+  echo "PASS: $label share dispatch FIFO, refuse private queues and discard work on exit"
+}
+check_main_operations operations "${foundation[@]}"
 
 readers="$SPACE_DIR/fixtures/darwin-foundation-worker"
 reader_records=("${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin")
@@ -1626,6 +1630,7 @@ fi
 if [[ -n ${EXPAT_DIR:-} ]]; then
   xml_fixture="$SPACE_DIR/fixtures/darwin-xml-document"
   xml_records=("$libsystem" "23:$BUILD_DIR/foundation-xml.bin" "24:$BUILD_DIR/libobjc.bin" "29:$BUILD_DIR/corefoundation.bin")
+  check_main_operations xml-operations "${xml_records[@]}" "43:$BUILD_DIR/xml.bin"
   check_foundation_json json-xml "${xml_records[@]}" "43:$BUILD_DIR/xml.bin"
   check_keyed_coding keyed-coding-xml "${xml_records[@]}" "43:$BUILD_DIR/xml.bin"
   defaults_fixture="$SPACE_DIR/fixtures/darwin-user-defaults"

@@ -26,6 +26,13 @@ align 8, db 0
 script_message_key:
 string_export 'NSAppleScriptErrorMessage', 'NSAppleScriptErrorMessage'
 string_export 'NSKeyValueChangeKindKey', 'kind'
+string_export 'NSFileType', 'NSFileType'
+align 8, db 0
+NSLocalizedDescriptionKey_object equ $+8
+string_export 'NSLocalizedDescriptionKey', 'NSLocalizedDescription'
+align 8, db 0
+NSAssertionHandlerKey_object equ $+8
+string_export 'NSAssertionHandlerKey', 'NSAssertionHandler'
 string_exports_finish
 global script_class:data hidden, script_number_key:data hidden, script_message_key:data hidden
 extern script_init, script_init_url, script_copy, script_dealloc, script_run, script_event
@@ -91,17 +98,6 @@ global utf8_sel, byte_length_sel, description_sel
 foundation_header:
 db 'SPDYLIB1'
 dd 0, (exports_end-exports)/8
-%macro foundation_error_keys 1
-    %1 NSLocalizedDescriptionKey, 'NSLocalizedDescription'
-%endmacro
-%macro foundation_keys 1
-    %1 NSCocoaErrorDomain
-    %1 NSFileType
-    foundation_error_keys %1
-%endmacro
-%macro key_export 1-2
-    dd %1 %+ _symbol-$$, %1 %+ _slot-$$
-%endmacro
 exports:
 dd inset_name-$$, inset-$$
 dd zero_rect_name-$$, zero_rect-$$
@@ -122,8 +118,7 @@ dd charset_export-$$, charset_class-$$, dict_export-$$, dict_class-$$
 dd error_export-$$, error_class-$$, exception_export-$$, exception_class-$$
 dd handle_export-$$, handle_class-$$, manager_export-$$, manager_class-$$
 dd download_export-$$, download_class-$$
-foundation_keys key_export
-key_export NSAssertionHandlerKey
+dd NSCocoaErrorDomain_symbol-$$, NSCocoaErrorDomain_slot-$$
 dd signature_export-$$, signature_class-$$, request_export-$$, request_class-$$
 dd invocation_export-$$, invocation_class-$$, mutable_request_export-$$, mutable_request_class-$$
 dd mutable_array_export-$$, mutable_array_class-$$, center_export-$$, center_class-$$
@@ -131,11 +126,11 @@ dd mutable_charset_export-$$, mutable_charset_class-$$, mutable_dict_export-$$, 
 dd script_export-$$, script_class-$$
 dd json_export-$$, json_class-$$
 dd archiver_export-$$, archiver_class-$$, unarchiver_export-$$, unarchiver_class-$$
+dd operation_queue_export-$$, operation_queue_class-$$
 %ifdef SPACE_FOUNDATION_XML
 dd xml_export-$$, xml_class-$$
 dd xml_element_export-$$, xml_element_class-$$, xml_node_export-$$, xml_node_class-$$
 %else
-dd operation_queue_export-$$, operation_queue_class-$$
 dd operation_queue_meta_export-$$, operation_queue_meta-$$
 %endif
 exports_end:
@@ -365,20 +360,17 @@ string_length:
 ; Keep pointer slots and objects naturally aligned without padding each name.
 section .provider
 times 0x4d0-($-$$) db 0
-%macro key_object 1-2
-    %1 %+ _slot: dq %1 %+ _object
+NSCocoaErrorDomain_slot: dq NSCocoaErrorDomain_object
 section .rodata
-    align 8, db 0
-    %1 %+ _object: dq string_class, %1 %+ _value
+align 8, db 0
+NSCocoaErrorDomain_object: dq string_class, NSCocoaErrorDomain_symbol+1
 section .provider
-%endmacro
-key_object NSCocoaErrorDomain
 json_export: db '_OBJC_CLASS_$_NSJSONSerialization',0
 times 0x4fc-($-$$) db 0
 db 'NBR1'                       ; JSON consumes Create-rule numbers via NUMBOX01
 times 0x508-($-$$) db 0
-key_object NSFileType
-foundation_error_keys key_object
+zero_rect_name: db '_NSZeroRect',0
+times 0x518-($-$$) db 0
 foundation_class archiver, 24, archiver_methods, archiver_class_methods, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
 foundation_class pipe, 80, pipe_methods, pipe_class_methods
 pipe_export: db '_OBJC_CLASS_$_NSPipe',0
@@ -394,18 +386,6 @@ times 0x608-($-$$) db 0
 db 'INS2'                       ; honors the loader-published instance end
 db 'INS1'                       ; notification senders may use the split instance arena
 center_class: dq center_meta, DARWIN_ROOT_CLASS, 0, 0, center_ro
-%macro key_spelling 1-2
-    %defstr %%text %1
-    %1 %+ _symbol: db '_'
-%if %0 == 2
-    db %%text, 0
-section .rodata
-    %1 %+ _value: db %2, 0
-section .provider
-%else
-    %1 %+ _value: db %%text, 0
-%endif
-%endmacro
 ; FEX3 moves the directory too. Offset pairs address the file, not the
 ; discontiguous guest mapping. All exported class targets stay in page one.
 %ifdef SPACE_FOUNDATION_XML
@@ -417,10 +397,12 @@ xml_element_name equ xml_element_export + 14
 xml_node_name equ xml_node_export + 14
 xml_name equ xml_export + 14
 %else
-operation_queue_export: db '_OBJC_CLASS_$_NSOperationQueue',0
 operation_queue_meta_export: db '_OBJC_METACLASS_$_NSOperationQueue',0
-operation_queue_name equ operation_queue_export + 14
+times 0x680-($-$$) db 0
 foundation_class operation_queue, 8, operation_methods, operation_factories
+times 0x6ea-($-$$) db 0         ; NSArray name ends at the former directory boundary
+%endif
+operation_queue_name equ operation_queue_export + 14
 section .rodata
 align 8, db 0
 extern operation_submit
@@ -439,9 +421,6 @@ section .text
 operation_main_queue:
     lea rax,[operation_main]
     ret
-section .provider
-times 0x6ea-($-$$) db 0         ; NSArray name ends at the former directory boundary
-%endif
 section .rodata
 align 8, db 0
 %macro meta_rows 1-*
@@ -460,16 +439,14 @@ array_export: db '_OBJC_CLASS_$_NSArray',0
 %ifdef SPACE_FOUNDATION_XML
 charset_export: db '_OBJC_CLASS_$_NSCharacterSet',0
 xml_node_export: db '_OBJC_CLASS_$_NSXMLNode',0
+foundation_class operation_queue, 8, operation_methods, operation_factories, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
 %else
-key_spelling NSCocoaErrorDomain
+NSCocoaErrorDomain_symbol: db '_NSCocoaErrorDomain',0
 %endif
-key_spelling NSFileType
-foundation_error_keys key_spelling
+times 0x740-($-$$) db 0
 unarchiver_export: db '_OBJC_CLASS_$_NSKeyedUnarchiver',0
 foundation_class unarchiver, 24, unarchiver_methods, unarchiver_class_methods, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
-NSAssertionHandlerKey_symbol: db '_NSAssertionHandlerKey',0
-NSAssertionHandlerKey_value equ assertion_name
-zero_rect_name: db '_NSZeroRect',0
+operation_queue_export: db '_OBJC_CLASS_$_NSOperationQueue',0
 section .rodata
 bundle_identifier_sel: db 'bundleIdentifier',0
 bundle_info_sel: db 'objectForInfoDictionaryKey:',0
@@ -610,7 +587,7 @@ body_entry foundation_string_from_selector
 body_entry foundation_temporary_directory
 %ifdef SPACE_FOUNDATION_XML
 class_string_export: db '_NSStringFromClass',0
-key_spelling NSCocoaErrorDomain
+NSCocoaErrorDomain_symbol: db '_NSCocoaErrorDomain',0
 %else
 center_export: db '_OBJC_CLASS_$_NSNotificationCenter',0
 %endif
@@ -652,7 +629,6 @@ byte_count_string_stub:
     mov rsi,rdx
     jmp byte_count_string
 section .provider
-key_object NSAssertionHandlerKey
 times 0xc78-($-$$) db 0
 foundation_class charset, 16, charset_methods, charset_class_methods
 dict_export: db '_OBJC_CLASS_$_NSDictionary',0
@@ -744,23 +720,23 @@ sized_string_methods: dd 24, 5
     dq zone_copy_sel, zone_type, json_string_retain
     dq retain_sel, object_type, json_string_retain
     dq release_sel, void_type, json_string_release
-foundation_class json_error_type, 40, json_error_methods, 0, error_class, error_meta, 40
+foundation_class static_error, 40, static_error_methods, 0, error_class, error_meta, 40
 section .rodata
-json_error_type_name: db 'SpaceJSONError',0
+static_error_name: db 'SpaceStaticError',0
 align 8, db 0
-json_error_methods: dd 24, 5
+static_error_methods: dd 24, 5
     dq message_sel, object_type, exception_get_name
     dq info_sel, object_type, json_info
     dq zone_copy_sel, zone_type, string_self
     dq retain_sel, object_type, string_self
     dq release_sel, void_type, string_self
-json_error: dq json_error_type_class, json_message, 3840, NSCocoaErrorDomain_object, 0
+json_error: dq static_error_class, json_message, 3840, NSCocoaErrorDomain_object, 0
 json_message: dq string_class, json_message_bytes
 json_message_bytes: db 'Invalid, unsupported or oversized JSON input.',0
 %macro file_error 3
 align 8, db 0
 global %1:data hidden
-%1: dq json_error_type_class, %%description, %2, NSCocoaErrorDomain_object, 0
+%1: dq static_error_class, %%description, %2, NSCocoaErrorDomain_object, 0
 %%description: dq string_class, %%text
 %%text: db %3,0
 %endmacro
@@ -1329,19 +1305,12 @@ section .rodata
 
 ; Immutable failures can still report domain, code and a description when the
 ; object arena is full. The reserved pointer stores the description NSString.
-foundation_class xml_error, 40, xml_error_methods, 0, error_class, error_meta, 40
-section .rodata
 xml_error_name: db 'SpaceXMLDocumentError',0
 align 8, db 0
-xml_error_methods: dd 24, 4
-    dq message_sel, object_type, exception_get_name
-    dq zone_copy_sel, zone_type, string_self
-    dq retain_sel, object_type, string_self
-    dq release_sel, void_type, string_self
 xml_error_domain: dq string_class, xml_error_name
 %macro xml_failure 3
 align 8, db 0
-%1: dq xml_error_class, %%string, %2, xml_error_domain, 0
+%1: dq static_error_class, %%string, %2, xml_error_domain, 0
 %%string: dq string_class, %%bytes
 %%bytes: db %3,0
 %endmacro

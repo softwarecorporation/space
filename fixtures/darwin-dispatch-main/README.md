@@ -32,7 +32,8 @@ submitted by the first block must run last. Only then does the client print
 
 `leave` exits before dispatch starts. The next launch must not inherit that
 work. On Space, `private` must exit 127 when it tries to create another queue.
-The XML Foundation variant does not export this class.
+Run the same sequence with plain Foundation and with XML Foundation plus
+the XML2 parser. Both provide the class and share the libSystem FIFO.
 
 ## Once callbacks
 

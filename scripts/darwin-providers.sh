@@ -24,7 +24,7 @@ build_darwin_providers() {
         fi
         image="$out/$name.elf"
         # Keep plain Foundation below the extended CoreFoundation mapping boundary.
-        body+=(-mtune=nehalem -fno-jump-tables -Wl,-plugin-opt=-enable-machine-outliner=always)
+        body+=(-mtune=nehalem -fno-jump-tables -Wl,-plugin-opt=-enable-machine-outliner=always,-plugin-opt=-enable-ipra)
         body+=(-flto -ffunction-sections -fdata-sections -Wl,--oformat,elf64-x86-64,--gc-sections,--undefined=string_class) ;;
       appkit) base=0x50004000; opt=-Oz; body=(-Wl,--defsym,provider_body=0x500f0000); limit=65536
         if [[ -n ${ZLIB_DIR:-} ]]; then defines+=(-DSPACE_APPKIT_CATALOG=1); fi

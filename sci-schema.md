@@ -274,8 +274,10 @@ nonempty class name terminated within 256 bytes, and room for an aligned
 In plain Foundation, `FWP1` at offset 988 requires `FND3` and either `FEX2`
 or `FEX3`. Current plain builds use `FEX3` so the main operation queue's
 class and metaclass fit in the first page. Older loaders reject this combination.
-The worker marker
-allows binding the global dispatch queue only when the mapped libraries are
+XML Foundation exports the same class with its metaclass in the RX body,
+without a separate metaclass import. Both variants use `STR1` for `NSFileType`,
+`NSLocalizedDescriptionKey` and `NSAssertionHandlerKey`.
+The worker marker allows binding the global dispatch queue only when the mapped libraries are
 libSystem (`GCD2`), Foundation and libobjc (feature bits 0–14 and `OWR1`).
 An implicitly mapped library also counts. Older plain images lack `FWP1`;
 XML images use this field for their parser dependency instead. XML Foundation

@@ -42,8 +42,9 @@ inspection, including its two run paths and a 16-byte jump table in `__text`.
 Sparkle binds `_CFBundleCopyInfoDictionaryInDirectory`, `_NSClassFromString`,
 `_NSFileModificationDate`, `_NSZeroRect`, AppKit's `NSBox` and Foundation's
 `NSOperationQueue`, then `NSViewController`. With plain Foundation, binding
-stops at `NSXMLDocument` before app entry. The XML variant supplies that class
-but lacks `NSOperationQueue`.
+stops at `NSXMLDocument`. With XML Foundation, XML2, guest libunwind and
+QEMU `Nehalem,+rdrand`, Sparkle reaches `_asl_new` before app entry. The
+framework also imports `_asl_open`, `_asl_send` and `_asl_set`.
 
 For a bundled library, `LC_DATA_IN_CODE` describes inline data, not fixups.
 The loader checks that the table occupies a disjoint range of `__LINKEDIT`
@@ -1197,12 +1198,12 @@ and other providers outside this two-library contract.
 The verified framework still refuses this import before guest entry.
 Without verified packaging the guest refuses the framework.
 
-Plain Foundation's `+[NSOperationQueue mainQueue]` returns a single immutable
+In both Foundation variants `+[NSOperationQueue mainQueue]` returns a single immutable
 queue object. `addOperationWithBlock:` submits to the activation's existing
 libSystem main queue. The [SDK client](../fixtures/darwin-dispatch-main/operations.m)
 checks deferred execution, ordering with direct dispatch, nested submissions
 and cleanup across launches. Private queues and `NSOperation` objects are
-unsupported. XML Foundation reserves that header space for parser classes.
+unsupported. Only plain Foundation exports the separate metaclass symbol.
 
 Sparkle passes the main queue to `dispatch_async`. Guest libSystem copies
 each submitted Block and runs it in submission order when a client enters

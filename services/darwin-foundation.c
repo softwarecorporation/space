@@ -868,14 +868,12 @@ static void submit_main(const void *block)
     submit(queue,block);
 }
 
-#ifndef SPACE_FOUNDATION_XML
 void operation_submit(const void *self, const char *cmd, const void *block)
 {
     (void)self; (void)cmd;
     if (!(*(const uint32_t *)0x4ffffff8 & 1) || !libsystem_has_worker_page()) foundation_unsupported();
     submit_main(block);
 }
-#endif
 
 static void perform_request(const void *target, const char *action, const void *argument, double delay, int cancel)
 {
