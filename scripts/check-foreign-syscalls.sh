@@ -1880,7 +1880,7 @@ echo 'PASS: Foundation sort descriptors preserve captured comparators and dispat
 
 run_linked open-panel "$SPACE_DIR/fixtures/darwin-open-panel/open-panel.macho" \
   'darwinrun open-panel\ndarwinrun open-panel modal\ndarwinrun open-panel\n' \
-  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
+  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin" "31:$BUILD_DIR/coreservices.bin"
 grep -E '^(NSOpenPanel|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'NSOpenPanel configuration and ownership: PASS' 'darwin: process exit 0' \
   'NSOpenPanel: trying runModal without a loan' 'darwin: process exit 127' \
@@ -1893,7 +1893,7 @@ cp "$SPACE_DIR/fixtures/darwin-open-panel/open-panel.macho" "$panel_bundle/Conte
 cp "$search_bundle/Contents/Info.plist" "$panel_bundle/Contents/Info.plist"
 printf S > "$panel_bundle/Contents/Resources/Marker"
 run_linked panel-applications "$panel_bundle" 'darwinrun panel applications\n' \
-  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin" --bundle-resource Marker
+  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin" "31:$BUILD_DIR/coreservices.bin" --bundle-resource Marker
 grep -E '^(NSOpenPanel|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'NSOpenPanel: local Applications URL and bundle filter' \
   'NSOpenPanel configuration and ownership: PASS' 'darwin: process exit 0')

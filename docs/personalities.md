@@ -388,9 +388,11 @@ data, arbitrary property lists and sharing with other apps remain unsupported.
 
 The [panel client](../fixtures/darwin-open-panel/client.m) checks the
 `NSOpenPanel → NSSavePanel → NSPanel → NSWindow` hierarchy and independent
-selection options. The bundled client follows Sloth's setup: it sets the
-application-bundle filter, obtains the local Applications URL by indexing
-the file manager's result and gives it to the panel. Both values survive
+selection options. Like Sloth, the bundled client imports
+`kUTTypeApplicationBundle` from CoreServices for the filter, obtains the
+local Applications URL by indexing the file manager's result and gives it
+to the panel. The rebuild checks the symbol's provider because AppKit also
+re-exports it. Both values survive
 an autorelease pool drain. These values grant no access to files. With a
 modal loan, `runModal` offers the image's single main `.app` only when its
 directory exists in the guest filesystem. The picker accepts no filter, or

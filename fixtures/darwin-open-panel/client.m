@@ -1,5 +1,6 @@
 #import <AppKit/NSOpenPanel.h>
 #import <Foundation/Foundation.h>
+#import <CoreServices/CoreServices.h>
 #import <objc/runtime.h>
 #include <stdio.h>
 #include <string.h>
@@ -59,7 +60,7 @@ int main(int argc, char **argv) {
         if (!defaults(panel)) return 10;
         if (argc == 2) {
             @autoreleasepool {
-                panel.allowedFileTypes = @[@"com.apple.application-bundle"];
+                panel.allowedFileTypes = @[(NSString *)kUTTypeApplicationBundle];
                 NSArray *urls = [[NSFileManager defaultManager] URLsForDirectory:NSApplicationDirectory
                                                                        inDomains:NSLocalDomainMask];
                 if (urls.count != 1) return 11;
