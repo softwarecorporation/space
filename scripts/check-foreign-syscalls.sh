@@ -1824,6 +1824,22 @@ grep -E '^(NSHost:|NSHost numeric addresses:|darwin: process exit)' "$SERIAL_LOG
   'NSHost numeric addresses: PASS' 'darwin: process exit 0')
 echo 'PASS: Foundation NSHost preserves numeric addresses without reverse lookup'
 
+"${CLANG:-clang}" -std=c11 -Wall -Wextra -Werror "$SPACE_DIR/fixtures/darwin-regex/check-engine.c" -o "$BUILD_DIR/check-regex"
+"$BUILD_DIR/check-regex"
+run_linked regex "$SPACE_DIR/fixtures/darwin-regex/regex.macho" 'darwinrun regex\ndarwinrun regex\n' \
+  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
+grep -E '^(NSRegularExpression|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'NSRegularExpression ranges, ownership and errors: PASS' 'darwin: process exit 0' \
+  'NSRegularExpression ranges, ownership and errors: PASS' 'darwin: process exit 0')
+echo 'PASS: Foundation regex results retain their patterns and return bounded ranges'
+
+run_linked scanner "$SPACE_DIR/fixtures/darwin-scanner/scanner.macho" 'darwinrun scanner\ndarwinrun scanner\n' \
+  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
+grep -E '^(NSScanner|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'NSScanner integers and ownership: PASS' 'darwin: process exit 0' \
+  'NSScanner integers and ownership: PASS' 'darwin: process exit 0')
+echo 'PASS: Foundation integer scans clamp overflow and preserve the cursor on failure'
+
 run_linked open-panel "$SPACE_DIR/fixtures/darwin-open-panel/open-panel.macho" \
   'darwinrun open-panel\ndarwinrun open-panel modal\ndarwinrun open-panel\n' \
   "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"

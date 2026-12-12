@@ -22,6 +22,9 @@ style_export save_panel
 style_export open_panel
 style_export pasteboard
 style_export popup
+style_export expression
+style_export checking
+style_export scanner
 style_exports_end:
 
 %macro style_names 2

@@ -66,9 +66,25 @@ selected, Sloth resolves Foundation's `NSAttributedString` and `NSHost`
 class references at `0x100029510` and `0x1000294a8`. CoreFoundation supplies
 `NSMutableString` at `0x100029520`. AppKit resolves `NSOpenPanel` at
 `0x100029500` and `NSPasteboard` at `0x100029588`. The `NSPopUpButton`
-superclass and metaclass bind at `0x100029908` and `0x100029930`. Binding
-next stops at Foundation's `NSRegularExpression` (`0x100029498`), before
-application entry.
+superclass and metaclass bind at `0x100029908` and `0x100029930`. Foundation
+imports `NSRegularExpression` (`0x100029498`) and `NSScanner` (`0x100029538`)
+resolve through the selected AppKit image. Binding next stops at
+`NSSortDescriptor` (`0x100029598`), before application entry.
+
+Sloth uses `firstMatchInString:options:range:` at `0x1000056b5` as a Boolean
+test. The [guest client](../fixtures/darwin-regex/client.m) also checks the
+whole-match range, mutable pattern snapshots, retained results and malformed
+patterns. The [engine tests](../fixtures/darwin-regex/check-engine.c) exercise
+the IPv4, IPv6 and digit expressions separately. The matcher supports ASCII,
+case folding, grouping, alternation, ranges and greedy repetition. It rejects
+unsupported patterns with an error. Unsupported input or exhausted matching
+budgets stop the guest rather than reporting a false negative. This is not
+ICU: Unicode matching and capture subranges are unavailable.
+
+The [scanner client](../fixtures/darwin-scanner/client.m) exercises `scanInt:`
+and `scanHexInt:` on copied ASCII strings. Successful scans clamp overflow;
+failed scans leave both cursor and output unchanged. Skipping uses the default
+ASCII whitespace set. Neither class requests host services.
 
 The [popup subclass](../fixtures/darwin-popup/client.m) adds items to an
 `NSMenu`, selects by identity and index, then clears the menu and verifies

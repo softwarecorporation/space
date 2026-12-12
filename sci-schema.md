@@ -412,9 +412,11 @@ to the root class. It searches the receiving class's instance methods and its
 superclasses without invoking the method. An absent method returns `NO`;
 querying support for `operatingSystemVersion` does not invent a macOS version.
 Sparkle binds `NSLayoutConstraint` in AppKit; a macOS 10.12 SDK client binds
-it in Foundation. A missing Foundation export for that class or metaclass may
-resolve to the already selected AppKit provider (27). No extra provider is
-selected, and the constraint object conveys no display or window authority.
+it in Foundation. A missing Foundation class or metaclass export may resolve
+to the already selected AppKit provider (27) for `NSLayoutConstraint`,
+`NSAttributedString`, `NSHost`, `NSRegularExpression`, `NSTextCheckingResult`
+and `NSScanner`. No extra provider is selected. These bindings do not grant
+display or window authority.
 CommonCrypto (42, bit 21) maps up to 64 KiB RX at `0x500c0000` when packaged.
 The SDK re-exports `/usr/lib/system/libcommonCrypto.dylib` from libSystem.
 After a miss in libSystem, the loader checks this provider's export table using

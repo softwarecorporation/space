@@ -251,9 +251,9 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
       if prefix == 0 { return 0 }
       let owner = DARWIN-COREFOUNDATION
       if idx == DARWIN-FOUNDATION {
-        let kind = darwin-li-name(name + prefix, len - prefix, "NSLayoutConstraint NSAttributedString NSHost NSSet NSMutableSet NSMutableString")
+        let kind = darwin-li-name(name + prefix, len - prefix, "NSLayoutConstraint NSAttributedString NSHost NSRegularExpression NSTextCheckingResult NSScanner NSSet NSMutableSet NSMutableString")
         if kind == 0 { return 0 }
-        if (kind & 7) != 0 { owner = DARWIN-APPKIT }
+        if (kind & 63) != 0 { owner = DARWIN-APPKIT }
       } else if idx == DARWIN-COREFOUNDATION {
         let kind = darwin-li-name(name + prefix, len - prefix, "NSObject NSArray NSMutableArray NSDictionary NSMutableDictionary NSException NSInvocation NSMethodSignature NSTimer")
         if kind == 0 { return 0 }

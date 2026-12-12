@@ -1,5 +1,4 @@
-/* Share the provider lookup and launch-slot walks across callers: the AppKit
- * body (including its optional catalog decoder) has a 64 KiB ceiling. */
+/* Share the provider lookup and launch-slot walks across callers. */
 #pragma clang attribute push(__attribute__((minsize)), apply_to=function)
 #pragma clang attribute push(__attribute__((noinline)), apply_to=function)
 #include "darwin-libsystem-lookup.h"
@@ -1365,6 +1364,19 @@ static void appkit_replace(const void **slot,const void *v,const char *ownership
 #include "darwin-open-panel.inc"
 #include "darwin-pasteboard.inc"
 #include "darwin-popup.inc"
+
+/* Only ASCII byte offsets can be used directly as Cocoa UTF-16 positions. */
+static const char *foundation_ascii(const void *value,size_t *length)
+{
+    *length=(size_t)appkit_send(value,"lengthOfBytesUsingEncoding:",4UL);
+    const char *bytes=appkit_send(value,"UTF8String");
+    if (!bytes) return NULL;
+    for (size_t i=0;i<*length;i++) if (!bytes[i] || (unsigned char)bytes[i]>127) return NULL;
+    return bytes;
+}
+
+#include "darwin-foundation-regex.inc"
+#include "darwin-foundation-scanner.inc"
 
 /* Preserve the SDK's NSResponder slot and NSViewController subclass boundary.
  * Programmatic subclasses load their own view. Base loadView requires a nib. */
