@@ -35,6 +35,9 @@ static int checkNames(Class probe, SEL mix) {
     NSString *firstProbe = NSStringFromClass(probe);
     NSString *firstMixer = NSStringFromClass(mixer);
     NSString *firstRoot = NSStringFromClass(root);
+    if (NSClassFromString(firstProbe) != probe || NSClassFromString(firstMixer) != mixer ||
+        NSClassFromString(firstRoot) != root || NSClassFromString(@"SelectorProbe\0suffix") ||
+        NSClassFromString(@"SelectorMissing") || NSClassFromString(@"")) return 12;
     NSString *firstSeed = NSStringFromSelector(@selector(probeSeed));
     NSString *firstMix = NSStringFromSelector(mix);
     for (int i = 0; i < 256; ++i) {

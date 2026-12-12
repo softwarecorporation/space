@@ -413,8 +413,8 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
         }
       }
       if idx == DARWIN-FOUNDATION {
-        let needs = darwin-li-name(name, len, "_NSLog _NSSelectorFromString _NSStringFromClass _NSStringFromSelector")
-        if needs != 0 && (objc == 0 || (needs >= 4 && (features & 2) == 0)) { return 0 }
+        let needs = darwin-li-name(name, len, "_NSLog _NSSelectorFromString _NSClassFromString _NSStringFromClass _NSStringFromSelector")
+        if needs != 0 && (objc == 0 || (needs >= 8 && (features & 2) == 0)) { return 0 }
         if prefix != 0 {
           if objc == 0 { return 0 }
           let kind = darwin-li-name(cls, n, "NSXMLDocument NSXMLElement NSXMLNode NSThread NSPipe NSProcessInfo NSInvocation NSMethodSignature NSNotificationCenter NSTimer")

@@ -14,6 +14,9 @@ send to each class must print that class's marker. This checks public lookup
 and dispatch, not rewriting of raw selector references in the framework.
 These two modes can also run against native macOS without the allocation test.
 
+`NSClassFromString` must recover the original class from each of the three
+class names below. Empty, unknown and embedded-NUL names must return nil.
+
 The client saves five strings: `NSStringFromClass` for `SelectorProbe`,
 `SelectorMixer`, and `NSObject`, and `NSStringFromSelector` for `probeSeed`
 and `probeMix:`. It queries all five another 256 times in one process, checking

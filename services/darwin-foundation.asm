@@ -31,6 +31,7 @@ extern foundation_log
 extern foundation_search_paths
 extern foundation_temporary_directory
 extern foundation_selector
+extern foundation_class_from_string
 extern foundation_string_from_class
 extern foundation_string_from_selector
 extern foundation_assert_function, foundation_assert_method
@@ -111,6 +112,7 @@ dd string_export-$$, string_class-$$, thread_export-$$, thread_class-$$
 dd paths_export-$$, foundation_search_paths_stub-$$
 dd array_export-$$, array_class-$$, process_export-$$, process_class-$$
 dd selector_export-$$, foundation_selector_stub-$$
+dd class_lookup_export-$$, class_lookup_stub-$$
 dd class_string_export-$$, foundation_string_from_class_stub-$$
 dd selector_string_export-$$, foundation_string_from_selector_stub-$$
 dd temp_export-$$, foundation_temporary_directory_stub-$$
@@ -179,7 +181,7 @@ NSFileSize_value: db 'NSFileSize',0
 array_name equ array_export + 14
 timer_name equ timer_export + 14
 archiver_export: db '_OBJC_CLASS_$_NSKeyedArchiver',0
-bundle_identifier_sel: db 'bundleIdentifier',0   ; spare bytes before fixed NSString ABI
+class_lookup_stub: jmp foundation_class_from_string
 times (DARWIN_STRING_CLASS-0x50002000)-($-$$) db 0
 foundation_class string, 16, string_methods, string_class_methods
 string_export: db '_OBJC_CLASS_$_NSString',0
@@ -454,8 +456,12 @@ key_spelling NSCocoaErrorDomain
 foundation_error_keys key_spelling
 unarchiver_export: db '_OBJC_CLASS_$_NSKeyedUnarchiver',0
 foundation_class unarchiver, 24, unarchiver_methods, unarchiver_class_methods, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
+class_lookup_export: db '_NSClassFromString',0
+section .rodata
+bundle_identifier_sel: db 'bundleIdentifier',0
 bundle_info_sel: db 'objectForInfoDictionaryKey:',0
 bundle_class_sel: db 'bundleForClass:',0
+section .provider
 %ifdef SPACE_FOUNDATION_XML
 times 0x7b4-($-$$) db 0
 db 'FXW1'                        ; XML Foundation with the worker-capable parser
@@ -744,7 +750,7 @@ json_error_methods: dd 24, 5
     dq release_sel, void_type, string_self
 json_error: dq json_error_type_class, json_message, 3840, NSCocoaErrorDomain_object, 0
 json_message: dq string_class, json_message_bytes
-json_message_bytes: db 'Invalid JSON, unsupported value or option, or Foundation capacity exceeded.',0
+json_message_bytes: db 'Invalid, unsupported or oversized JSON input.',0
 %macro file_error 3
 align 8, db 0
 global %1:data hidden
@@ -752,13 +758,14 @@ global %1:data hidden
 %%description: dq string_class, %%text
 %%text: db %3,0
 %endmacro
-file_error file_read_error, 256, 'Could not read the file.'
+file_error file_read_error, 256, 'File read failed.'
 file_error file_missing_error, 260, 'File not found.'
-file_error file_encoding_error, 261, 'Could not decode the file using the requested encoding.'
-file_error file_capacity_error, 263, 'The file does not fit in memory.'
+file_error file_encoding_error, 261, 'File decoding failed.'
+file_error file_capacity_error, 263, 'Not enough memory.'
+global directory_capacity_error:data hidden
+directory_capacity_error equ file_capacity_error
 file_error directory_missing_error, 4, 'Directory not found.'
-file_error directory_unsupported_error, 3328, 'Directory URL lookup is not supported for this request.'
-file_error directory_capacity_error, 263, 'Not enough memory for the directory URL.'
+file_error directory_unsupported_error, 3328, 'Unsupported directory URL request.'
 align 8, db 0
 script_methods: dd 24, 9
     dq script_source_init_sel, lookup_type, script_init

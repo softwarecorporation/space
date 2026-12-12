@@ -39,8 +39,9 @@ For [Sloth 2.9](https://github.com/sveinbjornt/Sloth/releases/tag/2.9), the
 second spelling selects the 454,720-byte Sparkle framework. The release passes
 `--verify-developer-id` on macOS. In QEMU the verified Sparkle image passes
 inspection, including its two run paths and a 16-byte jump table in `__text`.
-Sparkle now binds `_CFBundleCopyInfoDictionaryInDirectory`. Its next unresolved
-strong import is `_NSClassFromString`. Binding stops before app entry.
+Sparkle binds `_CFBundleCopyInfoDictionaryInDirectory` and `_NSClassFromString`.
+Its next unresolved strong import is `_NSFileModificationDate`. Binding stops
+before app entry.
 
 For a bundled library, `LC_DATA_IN_CODE` describes inline data, not fixups.
 The loader checks that the table occupies a disjoint range of `__LINKEDIT`
@@ -517,8 +518,10 @@ new names or call the method.
 Guest libobjc's `sel_getUid` uses the same lookup without loading Foundation.
 It accepts a C string and returns the compiled selector, or null for a null name.
 
-The same client reads `NSStringFromClass` for classes in its executable,
-framework and libobjc. `NSStringFromSelector` accepts a selector entry from
+The same client round-trips `NSStringFromClass` through `NSClassFromString`
+for classes in its executable, framework and libobjc. Lookup uses the guest
+class registry. Empty names, names over 255 UTF-8 bytes, embedded NULs and
+unknown classes yield nil. `NSStringFromSelector` accepts a selector entry from
 either Mach image, not a C string with the same spelling. Both return NSString
 objects that borrow read-only name bytes. Repeating a query consumes no more
 object space, and the strings remain usable when ordinary `+alloc` returns nil.

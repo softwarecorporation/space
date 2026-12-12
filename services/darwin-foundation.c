@@ -2538,6 +2538,25 @@ const char *foundation_selector(const void *string)
     return selector_name(query, n);
 }
 
+const void *foundation_class_from_string(const void *string)
+{
+    if (!string) return NULL;
+    size_t n;
+    const char *query = utf8(string, &n);
+    if (!n || n > 255) return NULL;
+    /* libobjc accepts a terminated guest name, not an NSString prefix. */
+    char name[256];
+    for (size_t i=0; i<n; ++i) {
+        if (!query[i]) return NULL;
+        name[i] = query[i];
+    }
+    name[n] = 0;
+    const void *(*lookup)(const char *) = provider_lookup((const char *)0x50003000,
+        "_objc_lookUpClass", sizeof "_objc_lookUpClass");
+    if (!lookup) foundation_unsupported();
+    return lookup(name);
+}
+
 const void *foundation_string_from_selector(const char *sel)
 {
     return name_string(selector_name(sel, 0));
