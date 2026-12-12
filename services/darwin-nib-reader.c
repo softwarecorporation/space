@@ -497,6 +497,7 @@ struct plan_reader {
     };
 };
 _Static_assert(sizeof(struct plan_reader)<=sizeof(struct nib_reader)+3072,"guest reader scratch budget");
+_Static_assert(nib_plan_objects<=255 && plan_rows<=65536,"one-byte slots and two-byte UIDs");
 static const char *plan_line(const char *p,unsigned n)
 {
     while (--n) { while (*p!='\n') ++p; ++p; }
@@ -758,29 +759,27 @@ static int plan_ownership(struct plan_reader *p,unsigned data,struct darwin_nib_
 static int plan_oids(struct plan_reader *p,unsigned data,struct nib_span links,struct darwin_nib_plan *q)
 {
     struct nib_reader *r=&p->r; struct nib_span keys,values;
-    /* Borrow the high bit until each OID key is matched exactly once. */
-    enum { listed=128 };
-    _Static_assert(nib_plan_objects<listed,"one-based slots must leave a mark bit");
+    /* Keep the full slot byte for object indices. OID keys are archive UIDs. */
+    unsigned char listed[(plan_rows+7)/8]={0};
     int ids[nib_plan_objects+nib_plan_links];
     if (links.n>nib_plan_links || !plan_list(r,data,"NSOidsKeys",&keys) ||
         !plan_list(r,data,"NSOidsValues",&values) || keys.n!=q->object_count+links.n || keys.n!=values.n) return 0;
     for (unsigned i=0;i<keys.n;++i) {
         unsigned u=plan_member(r,keys,i),v=plan_member(r,values,i);
-        if (u>=r->objects.n || v>=r->objects.n || (p->slot[u]&listed) || p->kind[v]!=pk_integer ||
+        if (u>=r->objects.n || v>=r->objects.n || (listed[u/8]&(1u<<(u%8))) || p->kind[v]!=pk_integer ||
             !plan_int(r,nib_ref(r,r->objects,v),&ids[i]) || ids[i]<=0 ||
             (!p->slot[u] && p->kind[u]!=pk_outlet && p->kind[u]!=pk_action)) return 0;
-        p->slot[u]|=listed;
+        listed[u/8]|=1u<<(u%8);
         for (unsigned j=0;j<i;++j) if (ids[j]==ids[i]) return 0;
     }
     for (unsigned i=0;i<q->object_count;++i) {
         unsigned u=q->objects[i].uid;
-        if (!(p->slot[u]&listed)) return 0;
-        p->slot[u]&=~listed;
+        if (!(listed[u/8]&(1u<<(u%8)))) return 0;
     }
     for (unsigned i=0;i<links.n;++i) {
         unsigned u=plan_member(r,links,i);
-        if (u>=r->objects.n || p->slot[u]!=listed) return 0;
-        p->slot[u]=0;
+        if (u>=r->objects.n || p->slot[u] || !(listed[u/8]&(1u<<(u%8)))) return 0;
+        listed[u/8]&=~(1u<<(u%8));
     }
     return 1;
 }

@@ -4,7 +4,7 @@
 #include <string.h>
 #include <unistd.h>
 
-static unsigned char archive[36864];
+static unsigned char archive[40960];
 static struct darwin_nib_plan plan;
 
 static int load(const char *path)
@@ -42,6 +42,10 @@ int main(void)
     n=load("/Applications/Plan.app/Contents/Resources/Expanded.nib");
     if (!n || !darwin_nib_startup_plan(archive,n,&plan) || plan.object_count!=54 ||
         plan.link_count!=51 || updater()!=1536-old) return 6;
+    n=load("/Applications/Plan.app/Contents/Resources/Dense.nib");
+    if (!n || !darwin_nib_startup_plan(archive,n,&plan) || plan.object_count!=208 ||
+        plan.link_count!=192 || plan.links[191].destination!=plan.objects[194].uid ||
+        !equals(plan.links[191].label,"outlet140")) return 32;
     n=load("/Applications/Plan.app/Contents/Resources/Return.nib");
     if (!n || !darwin_nib_startup_plan(archive,n,&plan) || plan.object_count!=54 || plan.link_count!=51) return 7;
     unsigned returns=0;

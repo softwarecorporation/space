@@ -105,12 +105,16 @@ preserving the submenu's original parent and actions. This does not apply
 the separate `selectedValue` binding to user defaults. The unresolved
 `VolumesPopUpButton` class swapper still fails before initialization.
 
-On Sloth's original archive the first unrecognized class is now
-`NSTableHeaderView` (row 193). The archive also declares
-203 owned children and 163 connectors,
-including 25 bindings and 26 help connectors. The [startup profile](../fixtures/darwin-nib-plan/)
-accepts 80 objects and 80 links and cannot materialize the visible outline
-view. The guest exits 127 before delegate initialization.
+The [startup profile](../fixtures/darwin-nib-plan/) fits 208 objects and
+192 links. Sloth has 203 children plus the owner and 163 connectors,
+including 25 bindings and 26 help connectors. The SDK probe exercises the
+capacity with ordinary outlets, not those binding and help semantics.
+
+The first unrecognized class in Sloth is `NSTableHeaderView` (row 193).
+Scroll view 182 owns header 189, but the header's visual parent is clip
+190, which has no independent editor identity. The header and outline 186
+also reference each other. Space does not yet materialize that hierarchy.
+The guest exits 127 before delegate initialization.
 
 The [process client](../fixtures/darwin-self-process/self-process.c) launches
 under an alias. `proc_name` and `proc_pidpath` read the packaged image name

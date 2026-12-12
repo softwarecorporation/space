@@ -14,17 +14,18 @@ enum nib_plan_kind {
 enum { nib_plan_disabled=1, nib_plan_separator=2,
        nib_plan_switch=4, nib_plan_checked=8 }; /* checked switch or selected popup item */
 struct nib_plan_object {
-    unsigned uid, parent, kind, ordinal; /* ordinal in NSMenuItems/NSSubviews */
-    unsigned flags; int tag;
+    unsigned short uid, parent, kind, flags;
+    unsigned ordinal; /* ordinal in NSMenuItems/NSSubviews */
+    int tag;
     struct nib_rect frame;
     struct nib_plan_text class_name, value, key, on_image, mixed_image;
 };
 enum nib_plan_link_kind { nib_outlet=1, nib_action, nib_inline_action };
 struct nib_plan_link {
-    unsigned uid, kind, source, destination; /* uid=0 only for inline action */
+    unsigned short uid, kind, source, destination; /* uid=0 only for inline action */
     struct nib_plan_text label;
 };
-enum { nib_plan_objects=80, nib_plan_links=80 };
+enum { nib_plan_objects=208, nib_plan_links=192 };
 struct darwin_nib_plan {
     unsigned owner, delegate, object_count, link_count;
     struct nib_plan_object objects[nib_plan_objects];

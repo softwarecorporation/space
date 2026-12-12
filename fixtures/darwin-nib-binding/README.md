@@ -26,7 +26,7 @@ Use this only in one activation with stable metadata. Supply the complete set
 of applicable `__TEXT,__objc_methname` sections; this fixture uses linker
 section boundaries for its one SDK image. The guest has no `sel_registerName`.
 Missing or ambiguous spellings are not usable selectors. Neither an archive
-string nor a generated C string is a selector. The bounds are 80 objects, 80
+string nor a generated C string is a selector. The bounds are 208 objects, 192
 links, four name sections totalling 256 KiB, 120-byte ASCII keys, 255-byte type
 names and 64 superclass steps. The binder is downstream of the archive parser,
 not a validator for arbitrary pointers or a replacement for the loader.

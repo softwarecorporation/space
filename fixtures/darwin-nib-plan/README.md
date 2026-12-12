@@ -48,8 +48,15 @@ contract. `NSOidsKeys/Values` must form a bijection over objects and connectors;
 their editor identifiers are validated but not carried into the materializer.
 
 This profile is a preflight of **startup identities and connections**, not a
-general `NSKeyedUnarchiver`. Limits are 1,536 keyed rows, 80 objects, 80 links,
+general `NSKeyedUnarchiver`. Limits are 1,536 keyed rows, 208 objects, 192 links,
 printable ASCII, bounded integer geometry, and the profiled class/field shapes.
+`Dense.nib` fills both identity and link tables, reverses archive UIDs and
+checks a connection beyond slot 127 in QEMU. The host oracle checks every
+endpoint and rejects one extra object or link without publishing a partial
+plan. A separate UID bitmap tracks editor identities so all eight bits of an
+ownership slot remain available. UIDs fit in 16 bits; archive byte offsets,
+signed tags and geometry retain their full width.
+
 The only control character allowed is a single Return in a button cell's
 `NSKeyEquivalent`. Each window may have at most one such button. Reusing the
 same string as ordinary text, a menu shortcut or drag metadata is invalid.

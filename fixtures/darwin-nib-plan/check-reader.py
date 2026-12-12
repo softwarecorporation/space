@@ -17,16 +17,16 @@ class Text(c.Structure):
 
 
 class Obj(c.Structure):
-    _fields_ = [(k, c.c_uint) for k in ('uid','parent','kind','ordinal','flags')] + [
+    _fields_ = [(k, c.c_ushort) for k in ('uid','parent','kind','flags')] + [('ordinal', c.c_uint),
         ('tag', c.c_int), ('frame', c.c_int*4)] + [(k,Text) for k in ('cls','value','key','on','mixed')]
 
 
 class Link(c.Structure):
-    _fields_ = [(k, c.c_uint) for k in ('uid','kind','source','destination')] + [('label', Text)]
+    _fields_ = [(k, c.c_ushort) for k in ('uid','kind','source','destination')] + [('label', Text)]
 
 
 class Plan(c.Structure):
-    _fields_ = [(k,c.c_uint) for k in ('owner','delegate','n','m')] + [('objects',Obj*80),('links',Link*80)]
+    _fields_ = [(k,c.c_uint) for k in ('owner','delegate','n','m')] + [('objects',Obj*208),('links',Link*192)]
 
 
 lib = c.CDLL(sys.argv[1]); plan = lib.darwin_nib_startup_plan
@@ -189,6 +189,24 @@ o.extend([{'$class':o[9]['$class'],'NSClassName':U(n+1)}, 'PreferencesController
 o[318]['NS.objects'].append(U(n)); o[324]['NS.objects'].append(U(2)); o[7]['NS.objects'].append(U(n+2))
 o[325]['NS.objects'].extend([U(n),U(n+2)]); o[326]['NS.objects'].extend([U(n+4),U(n+5)])
 larger=run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),True); assert larger.n==55 and larger.m==52
+
+# Cross slot 127 with independent identities, not just more metadata rows.
+for objects,links in ((204,164),(208,192),(209,192),(208,193)):
+    a=plistlib.loads(raw); o=a['$objects']
+    for i in range(objects-base.n):
+        uid=U(len(o)); o.append(dict(o[9]))
+        o[318]['NS.objects'].append(uid); o[324]['NS.objects'].append(U(2))
+        o[325]['NS.objects'].append(uid); o[326]['NS.objects'].append(U(len(o))); o.append(10000+i)
+        if i<links-base.m:
+            link=U(len(o)); o.extend([{'$class':o[8]['$class'],'NSSource':U(9),'NSLabel':U(len(o)+1),
+                                      'NSDestination':uid},f'outlet{i}',20000+i])
+            o[7]['NS.objects'].append(link); o[325]['NS.objects'].append(link); o[326]['NS.objects'].append(U(link.data+2))
+    reverse_uids(a)
+    blob=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+    q=run(blob,objects<=208 and links<=192)
+    if q:
+        assert (q.n,q.m)==(objects,links)
+        if objects==208 and len(sys.argv)>3: (Path(sys.argv[3])/'Dense.nib').write_bytes(blob)
 
 # Keep the original shared empty string intact. Only the second button gets Return.
 a=plistlib.loads(raw); o=a['$objects']; key=U(len(o))
