@@ -424,8 +424,9 @@ int darwin_nib_window(const unsigned char *bytes, unsigned size, const char *out
 #ifdef SPACE_NIB_STARTUP_PLAN
 #include "darwin-nib-plan.h"
 
-enum { plan_rows=1536, pk_data=nib_image_cell+1, pk_array, pk_mut_array, pk_set,
+enum { plan_rows=1536, pk_data=nib_search_cell+1, pk_array, pk_mut_array, pk_set,
        pk_outlet, pk_action, pk_local, pk_resource, pk_font, pk_button_source, pk_icc, pk_gray, pk_color,
+       pk_dictionary, pk_submit, pk_cancel,
        pk_string, pk_integer, pk_descriptor, pk_nil, pk_return };
 
 /* Each line is a complete archived chain (NSObject terminator implicit).
@@ -434,14 +435,17 @@ static const char plan_chains[] =
     "NSCustomObject\nNSMenu\nNSMenuItem\nNSWindowTemplate\nNSView NSResponder\n"
     "NSTextField NSControl NSView NSResponder\nNSButton NSControl NSView NSResponder\n"
     "NSImageView NSControl NSView NSResponder\nNSTextFieldCell NSActionCell NSCell\n"
-    "NSButtonCell NSActionCell NSCell\nNSImageCell NSCell\nNSIBObjectData\nNSArray\n"
+    "NSButtonCell NSActionCell NSCell\nNSImageCell NSCell\n"
+    "NSSearchField NSTextField NSControl NSView NSResponder\nNSSearchFieldCell NSTextFieldCell NSActionCell NSCell\n"
+    "NSIBObjectData\nNSArray\n"
     "NSMutableArray NSArray\nNSMutableSet NSSet\nNSNibOutletConnector NSNibConnector\n"
     "NSNibControlConnector NSNibConnector\nNSLocalizableString NSString\nNSCustomResource\nNSFont\nNSButtonImageSource\n"
-    "NSMutableData NSData\nNSColorSpace\nNSColor\n";
+    "NSMutableData NSData\nNSColorSpace\nNSColor\nNSMutableDictionary NSDictionary\n";
 
 /* One dictionary schema per chain. ? = optional field. i/r/b/d/s are raw
  * plist scalars; L is a raw UID list. Remaining codes constrain keyed UIDs. */
 #define PLAN_CONTROL "oNSCell SNSFrame bNSAllowsLogicalLayoutDirection oNSNextResponder oNSSuperview iNSvFlags 0NSNibTouchBar bNSEnabled "
+#define SEARCH_BUTTON "iNSCellFlags iNSCellFlags2 SNSKeyEquivalent iNSPeriodicDelay iNSPeriodicInterval oNSTarget iNSButtonFlags iNSButtonFlags2 SNSAction "
 static const char plan_fields[] =
     "SNSClassName\n"
     "TNSTitle aNSMenuItems\n"
@@ -456,13 +460,20 @@ static const char plan_fields[] =
     "TNSContents oNSControlView FNSSupport iNSCellFlags iNSCellFlags2 SNSAlternateContents ANSAlternateImage "
         "iNSButtonFlags iNSButtonFlags2 KNSKeyEquivalent iNSPeriodicDelay iNSPeriodicInterval\n"
     "RNSContents iNSAlign bNSAnimates iNSCellFlags iNSCellFlags2 iNSScale iNSStyle\n"
+    PLAN_CONTROL "bNSViewIsLayerTreeHost iNSTextFieldAlignmentRectInsetsVersion\n"
+    "TNSContents oNSControlView FNSSupport iNSCellFlags iNSCellFlags2 CNSBackgroundColor CNSTextColor "
+        "iNSTextBezelStyle dNSSearchFieldFlags bNSAutomaticTextCompletionStored iNSMaximumRecents SNSPlaceholderString "
+        "BNSCancelButtonCell BNSSearchButtonCell\n"
     "oNSRoot aNSConnections aNSObjectsKeys aNSObjectsValues aNSOidsKeys aNSOidsValues mNSVisibleWindows "
         "aNSAccessibilityConnectors aNSAccessibilityOidsKeys aNSAccessibilityOidsValues\n"
     "LNS.objects\nLNS.objects\nLNS.objects\n"
     "oNSSource oNSDestination SNSLabel\noNSSource oNSDestination SNSLabel\n"
     "sNS.string SNSDev SNSKey\nSNSClassName SNSResourceName\nSNSName rNSSize iNSfFlags\n"
     "SNSImageName\npNS.data\n9NSID zNSModel INSICC\n"
-    "iNSColorSpace ?SNSCatalogName ?SNSColorName ?CNSColor ?dNSWhite ?dNSComponents ?GNSCustomColorSpace\n";
+    "iNSColorSpace ?SNSCatalogName ?SNSColorName ?CNSColor ?dNSWhite ?dNSComponents ?GNSCustomColorSpace\n"
+    "LNS.keys LNS.objects\n"
+    SEARCH_BUTTON "SNSContents\n" SEARCH_BUTTON "aNSAccessibilityOverriddenAttributes\n";
+#undef SEARCH_BUTTON
 #undef PLAN_CONTROL
 
 struct plan_reader {
@@ -492,7 +503,7 @@ static unsigned plan_descriptor(struct nib_reader *r,unsigned ref)
     struct nib_span name,chain;
     if (!nib_fields(r,ref,2) || !nib_span(r,nib_field(r,ref,"$classname"),5,&name) ||
         !nib_span(r,nib_field(r,ref,"$classes"),10,&chain)) return 0;
-    for (unsigned k=nib_custom;k<=pk_color;++k) {
+    for (unsigned k=nib_custom;k<=pk_dictionary;++k) {
         const char *p=plan_line(plan_chains,k); unsigned i=0;
         for (;;) {
             unsigned n=0; while (p[n]!=' ' && p[n]!='\n') ++n;
@@ -536,6 +547,16 @@ static int plan_classify(struct plan_reader *p)
         unsigned desc=instance_uid(r,nib_ref(r,r->objects,u),"$class");
         if (desc==NIB_BAD || !(p->kind[u]=p->desc_kind[desc])) return 0;
     }
+    /* Internal buttons are values of one search cell, never owned controls
+     * or endpoints. Reject aliases before following their back references. */
+    for (unsigned u=1;u<r->objects.n;++u) if (p->kind[u]==nib_search_cell) {
+        unsigned obj=nib_ref(r,r->objects,u);
+        for (unsigned k=pk_submit;k<=pk_cancel;++k) {
+            unsigned v=instance_uid(r,obj,k==pk_submit ? "NSSearchButtonCell" : "NSCancelButtonCell");
+            if (v>=r->objects.n || p->kind[v]!=nib_button_cell || instance_uid(r,nib_ref(r,r->objects,v),"NSTarget")!=u) return 0;
+            p->kind[v]=k;
+        }
+    }
     return 1;
 }
 enum { plan_unseen, plan_pending, plan_done };
@@ -545,7 +566,7 @@ static int plan_enqueue(struct plan_reader *p,unsigned uid)
     if (p->visit[uid]==plan_unseen) p->visit[uid]=plan_pending;
     return 1;
 }
-static int plan_owned(unsigned k) { return k>=nib_custom && k<=nib_image_cell; }
+static int plan_owned(unsigned k) { return k>=nib_custom && k<=nib_search_cell; }
 static int plan_value(struct plan_reader *p,unsigned ref,char type)
 {
     struct nib_reader *r=&p->r; struct nib_span s; struct nib_plan_text text;
@@ -586,6 +607,7 @@ static int plan_value(struct plan_reader *p,unsigned ref,char type)
     case 'C': return k==pk_color;
     case 'G': return k==pk_gray;
     case 'I': return k==pk_icc;
+    case 'B': return k==pk_submit || k==pk_cancel;
     }
     return 0;
 }
@@ -626,7 +648,7 @@ static int plan_graph(struct plan_reader *p,unsigned data)
         for (unsigned u=0;u<rows;++u) if (p->visit[u]==plan_pending) {
             p->visit[u]=plan_done;
             ++reached;
-            if (p->kind[u]<=pk_color && !plan_dictionary(p,u)) return 0;
+            if (p->kind[u]<=pk_cancel && !plan_dictionary(p,u)) return 0;
         }
     } while (before!=reached);
     if (reached!=rows) return 0; /* closed profile, no detached rows */
@@ -755,7 +777,7 @@ static int plan_children(struct plan_reader *p,unsigned obj,struct nib_plan_obje
         if (u>=p->r.objects.n || !p->slot[u]) return 0;
         struct nib_plan_object *c=&q->objects[p->slot[u]-1];
         if (c->parent!=parent->uid || c->ordinal!=NIB_BAD ||
-            (parent->kind==nib_view ? (c->kind<nib_text || c->kind>nib_image) : c->kind!=nib_item)) return 0;
+            (parent->kind==nib_view ? (c->kind!=nib_search && (c->kind<nib_text || c->kind>nib_image)) : c->kind!=nib_item)) return 0;
         c->ordinal=i;
     }
     return 1;
@@ -774,7 +796,8 @@ static int plan_link(struct plan_reader *p,struct darwin_nib_plan *q,unsigned ui
     } else {
         if (!nib_selector(s) || s.p[s.n-1]!=':') return 0;
         for (unsigned j=0;j+1<s.n;++j) if (s.p[j]==':') return 0;
-        if (kind==nib_action && ((p->kind[src]!=nib_item && p->kind[src]!=nib_button_view && p->kind[src]!=nib_button_cell) ||
+        if (kind==nib_action && ((p->kind[src]!=nib_item && p->kind[src]!=nib_button_view &&
+            p->kind[src]!=nib_button_cell && p->kind[src]!=nib_search) ||
             p->kind[dst]!=nib_custom)) return 0;
     }
     unsigned control=p->kind[src]==nib_button_cell ? q->objects[p->slot[src]-1].parent : src;
@@ -826,12 +849,18 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
             plan_string_field(r,obj,"NSAction",&action) && nib_equal(plan_slice(r,action),"submenuAction:") &&
             plan_link(p,q,0,nib_inline_action,u,sub,action);
     }
-    case nib_text: case nib_button_view: case nib_image: {
+    case nib_text: case nib_button_view: case nib_image: case nib_search: {
         unsigned cell=instance_uid(r,obj,"NSCell");
         if (!plan_bool(r,obj,"NSEnabled")) o->flags|=nib_plan_disabled;
         return cell<r->objects.n && pk==nib_view && instance_uid(r,obj,"NSSuperview")==parent && instance_uid(r,obj,"NSNextResponder")==parent &&
-            p->kind[cell]==o->kind+nib_text_cell-nib_text && q->objects[p->slot[cell]-1].parent==u &&
+            p->kind[cell]==(o->kind==nib_search ? nib_search_cell : o->kind+nib_text_cell-nib_text) && q->objects[p->slot[cell]-1].parent==u &&
             nib_geometry(r,instance_ref(r,obj,"NSFrame"),0,&o->frame);
+    }
+    case nib_search_cell: {
+        struct nib_span flags;
+        return pk==nib_search && instance_uid(r,par,"NSCell")==u && instance_uid(r,obj,"NSControlView")==parent &&
+            nib_span(r,nib_field(r,obj,"NSSearchFieldFlags"),4,&flags) && flags.n==4 && nib_be(flags.p,4)==0x06000000 &&
+            plan_string_field(r,obj,"NSContents",&o->value) && plan_string_field(r,obj,"NSPlaceholderString",&o->key);
     }
     case nib_text_cell: case nib_button_cell: case nib_image_cell:
         if (pk+nib_text_cell-nib_text!=o->kind || instance_uid(r,par,"NSCell")!=u) return 0;
@@ -860,6 +889,24 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
     return 0;
 }
 
+static int plan_accessibility_description(struct plan_reader *p,unsigned obj)
+{
+    struct nib_reader *r=&p->r;
+    struct nib_span keys,values;
+    if (!nib_span(r,nib_field(r,obj,"NS.keys"),10,&keys) || keys.n!=2 ||
+        !nib_span(r,nib_field(r,obj,"NS.objects"),10,&values) || values.n!=2) return 0;
+    unsigned seen=0;
+    for (unsigned i=0;i<2;++i) {
+        unsigned key=nib_resolve(r,nib_ref(r,keys,i)), v=plan_member(r,values,i);
+        if (v>=r->objects.n) return 0;
+        int type;
+        if (nib_string(r,key,"AXDescription") && p->kind[v]==pk_string) seen|=1;
+        if (nib_string(r,key,"NSAccessibilityEncodedAttributesValueType") &&
+            plan_int(r,nib_ref(r,r->objects,v),&type) && type==1) seen|=2;
+    }
+    return seen==3;
+}
+
 /* Auxiliary objects are values, not user instances. Don't let a collection
  * or color fallback sneak another live object or cycle into the graph. */
 static int plan_metadata(struct plan_reader *p,unsigned data)
@@ -868,7 +915,19 @@ static int plan_metadata(struct plan_reader *p,unsigned data)
     for (unsigned u=1;u<r->objects.n;++u) {
         unsigned obj=nib_ref(r,r->objects,u);
         if (p->kind[u]==pk_data && u!=data) return 0;
-        if (p->kind[u]==pk_set) {
+        if (p->kind[u]==pk_dictionary) {
+            if (!plan_accessibility_description(p,obj)) return 0;
+        } else if (p->kind[u]==pk_submit || p->kind[u]==pk_cancel) {
+            int cancel=p->kind[u]==pk_cancel;
+            if (!nib_string(r,instance_ref(r,obj,"NSKeyEquivalent"),"") ||
+                !nib_string(r,instance_ref(r,obj,"NSAction"),cancel ? "_searchFieldCancel:" : "_searchFieldSearch:")) return 0;
+            if (cancel) {
+                struct nib_span items;
+                if (!plan_list(r,obj,"NSAccessibilityOverriddenAttributes",&items) || items.n!=1) return 0;
+                unsigned v=plan_member(r,items,0);
+                if (v>=r->objects.n || p->kind[v]!=pk_dictionary) return 0;
+            }
+        } else if (p->kind[u]==pk_set) {
             struct nib_span items;
             if (!nib_span(r,nib_field(r,obj,"NS.objects"),10,&items)) return 0;
             for (unsigned j=0;j<items.n;++j) {

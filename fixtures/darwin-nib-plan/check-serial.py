@@ -18,6 +18,7 @@ finally:
     vm.terminate(); vm.wait(timeout=10); (out/'plan-serial.log').write_bytes(data)
 text=data.decode(errors='replace'); print(text)
 if text[text.find('space> darwinrun'):].splitlines()!=['space> darwinrun probe',
+        'nib search: contents and placeholder projected; wrong private target rejected before output',
         'nib preflight: original and remapped updater identities; 8 switches, 2 checked; custom gray accepted; wrong cell and state rejected before output',
         'darwin: process exit 0','space> halt','  halting on request']:
     sys.exit('unexpected guest transcript')

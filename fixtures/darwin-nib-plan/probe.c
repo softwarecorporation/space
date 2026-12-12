@@ -67,6 +67,26 @@ int main(void)
     n=load("/Applications/Plan.app/Contents/Resources/Gray.nib");
     if (!n || !darwin_nib_startup_plan(archive,n,&plan) || plan.object_count!=70 ||
         plan.link_count!=51 || updater()!=old) return 16;
+    n=load("/Applications/Plan.app/Contents/Resources/Search.nib");
+    if (!n || !darwin_nib_startup_plan(archive,n,&plan) || plan.object_count!=72 || plan.link_count!=51) return 17;
+    unsigned field=0,control=0;
+    for (unsigned i=0;i<plan.object_count;++i) {
+        struct nib_plan_object o=plan.objects[i];
+        if (o.kind==nib_search) {
+            if (field || o.parent!=152 || o.ordinal!=13 || o.frame.w!=151 || o.frame.h!=22) return 18;
+            field=o.uid;
+        } else if (o.kind==nib_search_cell) {
+            if (control || o.value.off>(unsigned)n || o.value.len>(unsigned)n-o.value.off ||
+                o.key.off>(unsigned)n || o.key.len>(unsigned)n-o.key.off ||
+                !equals(o.value,"needle") || !equals(o.key,"Search Filter")) return 19;
+            control=o.parent;
+        }
+    }
+    if (!field || field!=control) return 20;
+    n=load("/Applications/Plan.app/Contents/Resources/BadSearch.nib");
+    memset(&plan,0x5a,sizeof plan);
+    if (!n || darwin_nib_startup_plan(archive,n,&plan)) return 21;
+    for (unsigned i=0;i<sizeof plan;++i) if (((unsigned char *)&plan)[i]!=0x5a) return 22;
     n=load("/Applications/Plan.app/Contents/Resources/BadSwitch.nib");
     memset(&plan,0x5a,sizeof plan);
     if (!n || darwin_nib_startup_plan(archive,n,&plan)) return 14;
@@ -75,6 +95,7 @@ int main(void)
     memset(&plan,0x5a,sizeof plan);
     if (!n || darwin_nib_startup_plan(archive,n,&plan)) return 4;
     for (unsigned i=0;i<sizeof plan;++i) if (((unsigned char *)&plan)[i]!=0x5a) return 5;
+    puts("nib search: contents and placeholder projected; wrong private target rejected before output");
     puts("nib preflight: original and remapped updater identities; 8 switches, 2 checked; custom gray accepted; wrong cell and state rejected before output");
     return 0;
 }

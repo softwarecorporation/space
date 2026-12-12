@@ -99,6 +99,8 @@ static void preflight_main(const unsigned char *bytes,unsigned size,struct main_
         case nib_view: cls=content_class; break;
         case nib_button_view: cls=button_class; break;
         case nib_button_cell: cls=bcell_class; break;
+        case nib_search: cls=search_class; break;
+        case nib_search_cell: cls=search_cell_class; break;
         case nib_text: cls=field_class; break;
         case nib_image: cls=image_view_class; break;
         case nib_image_cell: case nib_text_cell: break; /* projected values only; never bindable endpoints */
@@ -120,6 +122,7 @@ static void preflight_main(const unsigned char *bytes,unsigned size,struct main_
             if (!archive_name(bytes,size,l->label,key,max_key) || binding(l,src,dst,key,NULL,0,&w).status!=nib_bind_ok) appkit_unsupported();
             g->selectors[i]=w.selector;
         } else {
+            if (src!=item_class && l->destination!=p->owner && l->destination!=p->delegate) appkit_unsupported();
             SEL sel=launch_selector(key,dst);
             if (!sel || !launch_method(dst,sel,1)) appkit_unsupported();
             g->selectors[i]=sel;
@@ -142,24 +145,49 @@ static const void *menu_text(const unsigned char *bytes,struct nib_plan_text t)
     return s;
 }
 
-static __attribute__((noinline)) void build_window(const void *app,const unsigned char *bytes,unsigned size,
+static __attribute__((noinline)) void build_window(const void *app,const unsigned char *bytes,
                                                     struct main_nib *g,unsigned i)
 {
-    struct nib_window model;
     const struct darwin_nib_plan *p=&g->plan;
     unsigned uid=p->objects[i].uid;
     for (unsigned j=0;j<p->link_count;++j) {
-        const struct nib_plan_link *l=&p->links[j]; char key[256];
+        const struct nib_plan_link *l=&p->links[j];
         if (l->kind!=nib_outlet || l->source!=p->delegate || l->destination!=uid) continue;
-        if (!darwin_nib_window(bytes,size,launch_text(bytes,l->label,key),&model) || model.window!=uid) appkit_unsupported();
-        /* Apply only preflighted actions, after construction. */
-        for (unsigned k=0;k<model.count;++k) model.controls[k].target=0;
+        /* The plan already verified both ownership and subview order. Avoid
+         * reinterpreting the archive with the detached outlet reader. */
+        struct nib_window model={.window=uid,.frame=p->objects[i].frame};
+        launch_text(bytes,p->objects[i].value,model.title);
+        for (unsigned k=0;k<p->object_count;++k) {
+            const struct nib_plan_object *view=&p->objects[k];
+            if (view->parent==uid && view->kind==nib_view) {
+                model.content=view->uid; model.bounds=view->frame;
+            }
+        }
+        if (!model.content) appkit_unsupported();
+        for (unsigned k=0;k<p->object_count;++k) {
+            const struct nib_plan_object *cell=&p->objects[k];
+            if (cell->kind!=nib_button_cell && cell->kind!=nib_text_cell &&
+                cell->kind!=nib_image_cell && cell->kind!=nib_search_cell) continue;
+            const struct nib_plan_object *view=&p->objects[nib_index(g,cell->parent)];
+            if (view->parent!=model.content) continue;
+            if (view->ordinal>=nib_window_children || (view->flags&nib_plan_disabled)) appkit_unsupported();
+            struct nib_control *row=&model.controls[view->ordinal];
+            row->uid=view->uid; row->cell=cell->uid; row->frame=view->frame;
+            row->kind=view->kind==nib_button_view ? nib_button : view->kind==nib_text ? nib_text_field :
+                view->kind==nib_search ? nib_search_field : nib_image_view;
+            launch_text(bytes,cell->value,row->value);
+            ++model.count;
+        }
         struct projected_window *w=materialize_window(app,&model);
         g->objects[i]=w; g->objects[nib_index(g,model.content)]=w->content;
         for (unsigned k=0;k<model.count;++k) {
             void *c=appkit_send(w->content->subviews,"objectAtIndex:",(size_t)k);
             g->objects[nib_index(g,model.controls[k].uid)]=c;
-            if (model.controls[k].kind==nib_button) {
+            if (model.controls[k].kind==nib_search_field) {
+                unsigned index=nib_index(g,model.controls[k].cell);
+                g->objects[index]=search_cell(c);
+                ((struct projected_search *)c)->placeholder=menu_text(bytes,p->objects[index].key);
+            } else if (model.controls[k].kind==nib_button) {
                 unsigned index=nib_index(g,model.controls[k].cell);
                 struct button_cell *cell=button_cell(c);
                 g->objects[index]=cell;
@@ -196,7 +224,7 @@ static __attribute__((noinline)) void stage_main(const void *app,struct main_nib
             item->state->tag=o->tag; item->state->separator=!!(o->flags&nib_plan_separator);
             item->state->enabled=!(o->flags&nib_plan_disabled);
             g->objects[i]=item;
-        } else if (o->kind==nib_window_template) build_window(app,bytes,size,g,i);
+        } else if (o->kind==nib_window_template) build_window(app,bytes,g,i);
     }
     launch_unmap(archive);
 }

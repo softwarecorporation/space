@@ -59,9 +59,18 @@ record through `NSAlternateImage`. Its sole payload is `NSImageName` pointing
 to `NSSwitch`. The button flags must be `0x48385100, 2`, cell flags
 `0x04000000` (off) or `0x84000000` (on), and `NSCellFlags2` `0x20000`.
 Both key and alternate title must be empty. Only these controls may omit
-`NSHuggingPriority`. The **cell**, not the control or shared source, carries
+`NSHuggingPriority` among buttons. The **cell**, not the control or shared source, carries
 `nib_plan_switch` and, if on, `nib_plan_checked`. Spectacle push buttons
 retain their font alternate and separate flag profile.
+
+`NSSearchField` and `NSSearchFieldCell` have separate owned identities.
+The cell's `value` holds the initial text and `key` holds its placeholder.
+The supported search flags are the four bytes `06 00 00 00`. The internal
+search and cancel buttons must target that same cell and name their respective
+private selectors. Neither is a dispatchable link. The cancel button's
+accessibility override must pair `AXDescription` with a string and
+`NSAccessibilityEncodedAttributesValueType` with integer 1. Reading this
+metadata grants no accessibility authority.
 
 A gray `NSColor` (space 3) retains `NSWhite` and may carry **both**
 `NSComponents` (1–64 bytes of data) and `NSCustomColorSpace`. The latter
@@ -98,6 +107,9 @@ and corrupt auxiliary records. They must all leave a sentinel plan untouched.
 `Switches.nib` adds eight Sloth-style controls to Spectacle's Return-key
 graph. Directories and Regular Files are checked. The host tests both UID
 orders; `BadSwitch.nib` changes a non-state bit in a checked cell.
+`Search.nib` adds a field and cell to that graph, bringing it to 72 objects
+and still 51 links. `BadSearch.nib` redirects the internal search button to
+the field instead of its cell. The guest checks rejection before publication.
 `Gray.nib` extends the switch graph with a custom gray fallback modeled on
 Sloth rows 69–74. The host generates a synthetic 4,456-byte, five-entry
 envelope without copying profile data. It checks both UID orders, size limits,

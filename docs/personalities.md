@@ -86,10 +86,14 @@ payloads with Sloth's 4,456-byte ICC profile in a supported graph. QEMU
 checked a synthetic equivalent. The reader checks the profile header and
 tag-table bounds without applying color conversion.
 
-AppKit can create a search field through the SDK, but the startup reader
-cannot yet decode the cancel button's accessibility dictionary
-(`NSMutableDictionary`, row 88) or restore the search cell and field
-(rows 90–91). The archive also declares 203 owned children and 163 connectors,
+The startup reader recognizes the cancel button's accessibility description
+dictionary (class row 88) and the search cell and field (rows 90–91).
+AppKit now builds the window from the validated ownership and subview order
+instead of parsing the archive again through the detached outlet reader.
+A separate SDK launch in QEMU restored the text and placeholder and sent
+the field's action to the delegate. On Sloth's original archive the first
+unrecognized class is now `NSBox` (row 107). The archive also declares
+203 owned children and 163 connectors,
 including 25 bindings and 26 help connectors. The [startup profile](../fixtures/darwin-nib-plan/)
 accepts 80 objects and 80 links and cannot materialize the visible outline
 view. The guest exits 127 before delegate initialization.

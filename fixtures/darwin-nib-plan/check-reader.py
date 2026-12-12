@@ -32,7 +32,7 @@ class Plan(c.Structure):
 lib = c.CDLL(sys.argv[1]); plan = lib.darwin_nib_startup_plan
 plan.argtypes = [c.c_char_p,c.c_uint,c.POINTER(Plan)]
 classes = ['NSCustomObject','NSMenu','NSMenuItem','NSWindowTemplate','NSView','NSTextField','NSButton',
-           'NSImageView','NSTextFieldCell','NSButtonCell','NSImageCell']
+           'NSImageView','NSTextFieldCell','NSButtonCell','NSImageCell','NSSearchField','NSSearchFieldCell']
 
 
 def run(blob, valid):
@@ -59,7 +59,7 @@ def run(blob, valid):
         v = o[x.uid]; cls = get(v,'$class')['$classname']; assert cls == classes[x.kind-1]
         p = o[x.parent]; ordinal = 0xffffffff
         if x.kind == 3: ordinal = members(p,'NSMenuItems').index(x.uid)
-        if x.kind in (6,7,8): ordinal = members(p,'NSSubviews').index(x.uid)
+        if x.kind in (6,7,8,12): ordinal = members(p,'NSSubviews').index(x.uid)
         assert ordinal == x.ordinal
         assert text(x.cls) == (value(v,'NSClassName') if x.kind==1 else value(v,'NSWindowClass') if x.kind==4 else '')
         flags = int(v.get('NSIsDisabled',False) or not v.get('NSEnabled',True)) + 2*int(v.get('NSIsSeparator',False))
@@ -73,14 +73,15 @@ def run(blob, valid):
             assert text(x.key) == value(v,'NSKeyEquiv')
             assert text(x.on) == value(get(v,'NSOnImage'),'NSResourceName')
             assert text(x.mixed) == value(get(v,'NSMixedImage'),'NSResourceName')
-        if x.kind in (4,5,6,7,8):
+        if x.kind in (4,5,6,7,8,12):
             field = 'NSWindowRect' if x.kind==4 else 'NSFrameSize' if x.kind==5 else 'NSFrame'
             geom = list(map(int,re.findall(r'-?\d+',value(v,field))))
             assert list(x.frame) == ([0,0]+geom if len(geom)==2 else geom)
         if x.kind == 4: assert text(x.value) == value(v,'NSWindowTitle')
-        if x.kind in (9,10): assert text(x.value) == value(v,'NSContents')
+        if x.kind in (9,10,13): assert text(x.value) == value(v,'NSContents')
         if x.kind == 10: assert text(x.key) == value(v,'NSKeyEquivalent')
         if x.kind == 11: assert text(x.value) == value(get(v,'NSContents'),'NSResourceName')
+        if x.kind == 13: assert text(x.key) == value(v,'NSPlaceholderString')
         if 'NSAction' in v: expected.append((0,3,x.uid,v['NSTarget'].data,value(v,'NSAction')))
     for uid in members(data,'NSConnections'):
         v = o[uid]; outlet = get(v,'$class')['$classname']=='NSNibOutletConnector'
@@ -259,6 +260,64 @@ for desc,fn in switch_bad.items():
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='unknown on state' and len(sys.argv)>3: (Path(sys.argv[3])/'BadSwitch.nib').write_bytes(blob)
 
+# Sloth rows 61, 63, 78, 81–83. Only the field and its cell have editor
+# identities. The two private button actions must not become plan links.
+a=plistlib.loads(switches); o=a['$objects']
+def add(record):
+    o.append(record)
+    return U(len(o)-1)
+
+field,search=len(o),len(o)+1
+o.extend([{},{}])
+o[field].update({'$class':add({'$classname':'NSSearchField','$classes':['NSSearchField',*o[173]['$classes']]}),
+                 'NSCell':U(search),'NSFrame':add('{{120, 200}, {151, 22}}'),'NSAllowsLogicalLayoutDirection':False,
+                 'NSNextResponder':U(152),'NSViewIsLayerTreeHost':True,'NSSuperview':U(152),'NSNibTouchBar':U(0),
+                 'NSvFlags':265,'NSEnabled':True,'NSTextFieldAlignmentRectInsetsVersion':2})
+attrs=add({'$class':add({'$classname':'NSMutableDictionary','$classes':['NSMutableDictionary','NSDictionary','NSObject']}),
+           'NS.keys':[add('NSAccessibilityEncodedAttributesValueType'),add('AXDescription')],
+           'NS.objects':[add(1),add('cancel')]})
+private={'$class':U(191),'NSKeyEquivalent':U(37),'NSPeriodicDelay':400,'NSPeriodicInterval':75,
+         'NSTarget':U(search),'NSButtonFlags2':0,'NSButtonFlags':138428416,'NSCellFlags2':0}
+go=add(dict(private,NSCellFlags=0,NSContents=add('search'),NSAction=add('_searchFieldSearch:')))
+cancel=add(dict(private,NSCellFlags=-2147483648,NSAction=add('_searchFieldCancel:'),
+                NSAccessibilityOverriddenAttributes=add({'$class':U(55),'NS.objects':[attrs]})))
+o[search].update({'$class':add({'$classname':'NSSearchFieldCell','$classes':['NSSearchFieldCell',*o[172]['$classes']]}),
+                  'NSCancelButtonCell':cancel,'NSSearchButtonCell':go,'NSCellFlags':342884417,'NSCellFlags2':1088,
+                  'NSTextBezelStyle':1,'NSSearchFieldFlags':b'\x06\0\0\0','NSControlView':U(field),
+                  'NSContents':add('needle'),'NSPlaceholderString':add('Search Filter'),'NSTextColor':U(169),
+                  'NSSupport':U(180),'NSAutomaticTextCompletionStored':True,'NSMaximumRecents':255,'NSBackgroundColor':U(164)})
+o[153]['NS.objects'].append(U(field))
+o[318]['NS.objects'].extend([U(field),U(search)]); o[324]['NS.objects'].extend([U(152),U(field)])
+o[325]['NS.objects'].extend([U(field),U(search)]); o[326]['NS.objects'].extend([add(field),add(search)])
+searched=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+q=run(searched,True); assert q.n==72 and q.m==51
+if len(sys.argv)>3: (Path(sys.argv[3])/'Search.nib').write_bytes(searched)
+o[o[search]['NSContents'].data]=''
+reverse_uids(a)
+run(plistlib.dumps(a,fmt=plistlib.FMT_BINARY),True)
+
+search_bad = {
+    'wrong search target': lambda o: o[go.data].update(NSTarget=U(field)),
+    'wrong cancel target': lambda o: o[cancel.data].update(NSTarget=U(157)),
+    'wrong search selector': lambda o: o.__setitem__(o[go.data]['NSAction'].data,'_searchFieldCancel:'),
+    'wrong cancel selector': lambda o: o.__setitem__(o[cancel.data]['NSAction'].data,'_searchFieldSearch:'),
+    'short search flags': lambda o: o[search].update(NSSearchFieldFlags=b'\x06'),
+    'unknown search flags': lambda o: o[search].update(NSSearchFieldFlags=b'\x06\0\0\x01'),
+    'integer search flags': lambda o: o[search].update(NSSearchFieldFlags=6),
+    'wrong accessibility key': lambda o: o.__setitem__(o[attrs.data]['NS.keys'][1].data,'AXTitle'),
+    'wrong accessibility type': lambda o: o.__setitem__(o[attrs.data]['NS.objects'][0].data,2),
+    'text accessibility type': lambda o: o.__setitem__(o[attrs.data]['NS.objects'][0].data,'1'),
+    'numeric description': lambda o: o.__setitem__(o[attrs.data]['NS.objects'][1].data,1),
+    'swapped accessibility values': lambda o: o[attrs.data]['NS.objects'].reverse(),
+    'wrong search cell': lambda o: o[field].update(NSCell=U(157)),
+    'wrong search control': lambda o: o[search].update(NSControlView=U(154)),
+}
+for desc,fn in search_bad.items():
+    a=plistlib.loads(searched); fn(a['$objects']); blob=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+    try: run(blob,False)
+    except AssertionError as e: raise AssertionError(desc) from e
+    if desc=='wrong search target' and len(sys.argv)>3: (Path(sys.argv[3])/'BadSearch.nib').write_bytes(blob)
+
 # Sloth rows 69–74: synthesize only the ICC envelope, never the archived payload.
 def gray_profile(size=4456, tags=5):
     data=bytearray(size)
@@ -360,4 +419,4 @@ for desc, fn in bad.items():
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='wrong cell' and len(sys.argv)>3: (Path(sys.argv[3])/'Invalid.nib').write_bytes(b)
 if len(sys.argv)>3: (Path(sys.argv[3])/'Permuted.nib').write_bytes(permuted)
-print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return and eight shared-source switches projected; custom gray metadata validated; {len(bad)+len(key_bad)+len(switch_bad)+len(gray_bad)} malformed and 5 expanded refusals left output untouched')
+print(f'PASS: all 54 identities, 50 connectors and inline action match plistlib through 1536 rows in both UID orders; Return, eight shared-source switches and search field projected; custom gray metadata validated; {len(bad)+len(key_bad)+len(switch_bad)+len(search_bad)+len(gray_bad)} malformed and 5 expanded refusals left output untouched')

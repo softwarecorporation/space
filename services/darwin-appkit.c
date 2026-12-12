@@ -1264,7 +1264,7 @@ static struct projected_window *materialize_window(const void *app, const struct
     for (unsigned i=0; i<source->count; ++i) {
         const struct nib_control *src = &source->controls[i];
         struct projected_control *c = new_instance(src->kind == nib_button ? button_class :
-            src->kind == nib_text_field ? field_class : image_view_class);
+            src->kind == nib_text_field ? field_class : src->kind == nib_search_field ? search_class : image_view_class);
         c->frame = projected_rect(src->frame); c->uid = src->uid; c->parent = view;
         c->value = projected_string(string,src->value);
         if (src->target) {

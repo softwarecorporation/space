@@ -184,7 +184,8 @@ static struct nib_bind_result resolve_classes(const unsigned char *bytes, unsign
     Class *classes)
 {
     static const char *const kinds[] = {NULL, NULL, "NSMenu", "NSMenuItem", NULL, "NSView",
-        "NSTextField", "NSButton", "NSImageView", "NSTextFieldCell", "NSButtonCell", "NSImageCell"};
+        "NSTextField", "NSButton", "NSImageView", "NSTextFieldCell", "NSButtonCell", "NSImageCell",
+        "NSSearchField", "NSSearchFieldCell"};
     struct nib_bind_result bad = {nib_bind_bad_plan, 0, NULL};
     if (!bytes || !plan || !names || !sections || sections > 4 || !plan->object_count ||
         plan->object_count > nib_plan_objects || plan->link_count > nib_plan_links) return bad;
@@ -261,7 +262,7 @@ struct nib_bind_result darwin_nib_preflight_actions(const unsigned char *bytes, 
             if (source->kind == nib_button_cell) {
                 sender = object_slot(plan, source->parent);
                 if (sender == nib_plan_objects || plan->objects[sender].kind != nib_button_view) return bad;
-            } else if (source->kind != nib_item && source->kind != nib_button_view) return bad;
+            } else if (source->kind != nib_item && source->kind != nib_button_view && source->kind != nib_search) return bad;
         } else return bad;
         for (unsigned j = 0; j < staged.count; ++j)
             if (staged.bindings[j].sender == plan->objects[sender].uid ||
