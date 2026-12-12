@@ -3,7 +3,37 @@ struct thread { const struct cls *isa; id private,target,arg; const char *select
 _Static_assert(sizeof(struct thread)==52,"NSThread");
 extern const struct cls foundation_thread;
 __attribute__((naked)) void foundation_spawn(void) { __asm__("svc #0x80\n bx lr"); }
+__attribute__((naked)) void foundation_yield(void) { __asm__("svc #0x80\n bx lr"); }
 __attribute__((naked,noreturn)) void foundation_finish(void) { __asm__("svc #0x80\n udf #0"); }
+static void perform_main(id target,const char *cmd,const char *selector,id arg,signed char wait) {
+    if (!selector || !responds(target,0,selector)) __builtin_trap();
+    if (wait && !foundation_on_worker()) {
+        objc_msgSend(target,selector,arg);
+        return;
+    }
+    struct main_call call={objc_msgSend(target,"retain"),objc_msgSend(arg,"retain"),selector};
+    unsigned ticket=S->posted;
+    if (ticket-S->completed>=main_capacity) __builtin_trap();
+    S->pending[ticket%main_capacity]=call;
+    S->posted=ticket+1;
+    /* Only the worker waits. Main may finish other calls before it resumes. */
+    while (wait && ticket-S->completed<main_capacity) foundation_yield();
+}
+void foundation_run_main(void) {
+    if (S->posted==S->completed) return;
+    if (foundation_on_worker()) __builtin_trap();
+    unsigned end=S->posted;
+    do {
+        struct main_call call=S->pending[S->completed%main_capacity];
+        id pool=push(alloc((id)&foundation_pool,0),0);
+        objc_msgSend(call.target,call.selector,call.arg);
+        objc_msgSend(call.arg,"release");
+        objc_msgSend(call.target,"release");
+        drain(pool,0);
+        ++S->completed;
+    } while (S->completed!=end);
+}
+int foundation_main_pending(void) { return S->posted!=S->completed; }
 enum { executing=1, finished=2 };
 static id main_thread(id cls,const char *cmd) {
     if (!S->main_thread) {

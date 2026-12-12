@@ -98,6 +98,8 @@ static void stop_heartbeat(id view,const char *cmd,const char *selector) {
     }
 }
 _Static_assert(__builtin_offsetof(struct key_event,key)==0x38,"GSEvent keyCode");
+extern void foundation_run_main(void);
+extern int foundation_main_pending(void);
 static void run_url(id self,const char *sel,id url) {
     if (self!=ui_state.app || url) __builtin_trap();
     objc_msgSend(self,"performInitializationWithURL:",url);
@@ -106,6 +108,7 @@ static void run_url(id self,const char *sel,id url) {
     if (ticket<=0) __builtin_trap();
     int nav_contact=0;
     for (;;) {
+        foundation_run_main();
         if (ui_state.indicators) advance_indicators(window);
         if (ui_state.heartbeat_view) {
             id pool=open_pool();
@@ -113,7 +116,7 @@ static void run_url(id self,const char *sel,id url) {
             objc_msgSend(pool,"release");
         }
         struct focused_turn turn;
-        if (uikit_wait(window,ticket,&turn,ui_state.indicators!=0)!=1) __builtin_trap();
+        if (uikit_wait(window,ticket,&turn,ui_state.indicators!=0 || foundation_main_pending())!=1) __builtin_trap();
         if (turn.type==focus_idle) continue;
         if (ui_state.sheet) { sheet_event(window,&turn); nav_contact=0; continue; }
         struct key_event key;

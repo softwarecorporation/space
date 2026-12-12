@@ -136,6 +136,7 @@ async def check(image, out, launch=False, pointer=None, terminal=False):
                 for loan,keys in [('work-surface',''),('focused-work-surface','krsz'),('focused-work-surface','kx'),('focused-work-surface','tab')]:
                     vm.stdin.write(f'darwinrun --display-info --{loan} launch A\n'.encode())
                     await read(b'\nL\n')
+                    if keys: assert await read(b'\n')==b'D\n'
                     for key in ([keys] if keys=='tab' else keys):
                         await halted()
                         await qmp('human-monitor-command',**{'command-line':'sendkey '+key})

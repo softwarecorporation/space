@@ -27,6 +27,11 @@ id observer(id self,const char *cmd,int argc,char **argv) {
     return sup(super_call,cmd,argc,argv);
 }
 void launched(id self,const char *cmd,id arg) {
+    if (arg==self) {
+        require(self==published() && ((struct session *)(self+3))->pid>0);
+        mark('D');
+        return;
+    }
     require(self==published() && !arg && send(self,"class")==refs[1]);
     int (*atexit_fn)(void (*)(void))=*(void **)0x608c;
     require(!atexit_fn(drained));
@@ -35,6 +40,9 @@ void launched(id self,const char *cmd,id arg) {
     id win=send(send(refs[6],"alloc"),"initWithContentRect:",r);
     send(win,"orderFront:",self); send(win,"makeKey:",self);
     struct session *session=(void *)(self+3);
+    /* The input gate waits for D before sending a key. Only the first main
+     * turn can deliver it, after the PTY is ready and before WAIT sleeps. */
+    send(self,"performSelectorOnMainThread:withObject:waitUntilDone:",cmd,self,0);
     session->pid=terminal->forkpty(&session->master,0,0,0);
     require(session->pid>=0);
     if (!session->pid) {

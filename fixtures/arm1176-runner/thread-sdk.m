@@ -4,8 +4,9 @@
 @interface CheckChild : NSObject
 - (void)work:(id)object;
 @end
+extern void foundation_run_main(void);
 
-/* Shared guest __DATA. Neither spin loop calls back into Foundation. */
+/* Shared guest __DATA. The initial handshake uses plain loads and stores. */
 extern volatile struct {
     Class thread, pool;
     CheckChild *target;
@@ -33,10 +34,17 @@ int observer(Class child, NSAutoreleasePool *outer, const volatile unsigned *dep
     /* Enqueue while the worker's pool is open: a shared pool stack drains this too early. */
     NSObject *probe=[[[[child alloc] init] retain] autorelease];
     state.phase=2;
-    for (unsigned i=0; i<8192 && state.phase==2; ++i) {}
-    if (state.phase!=3) return 4;
+    for (unsigned i=0; i<8192 && state.phase<5; ++i) foundation_run_main();
+    if (state.phase!=5) return 4;
     for (unsigned i=0; i<512 && ![worker isFinished]; ++i) {}
     if (![worker isFinished] || [worker isExecuting] || ![thread isMultiThreaded]) return 5;
+    if ([state.target retainCount]!=1 || [state.argument retainCount]!=1) return 8;
+    [state.target performSelectorOnMainThread:@selector(work:) withObject:nil waitUntilDone:NO];
+    if (state.phase!=5 || [state.target retainCount]!=2) return 9;
+    foundation_run_main();
+    if (state.phase!=6 || [state.target retainCount]!=1) return 10;
+    [state.target performSelectorOnMainThread:@selector(work:) withObject:state.argument waitUntilDone:YES];
+    if (state.phase!=7) return 11;
     if ([probe retainCount]!=2) return 6;
     [outer drain];
     if ([probe retainCount]!=1) return 7;
@@ -46,7 +54,13 @@ int observer(Class child, NSAutoreleasePool *outer, const volatile unsigned *dep
 
 /* -[CheckChild work:] in the fixture's fragile method list. */
 void work(CheckChild *self, SEL cmd, id object) {
-    if (self!=state.target || object!=state.argument || !cmd) return;
+    if (self!=state.target || !cmd) return;
+    if ([state.thread currentThread]==state.main) {
+        if ((state.phase==2 || state.phase==5) && !object) ++state.phase;
+        else if ((state.phase==3 || state.phase==6) && object==state.argument) ++state.phase;
+        return;
+    }
+    if (object!=state.argument) return;
     const void *sent=@selector(work:), *received=cmd;
     const char *actual=received, *expected=sent;
     for (unsigned i=0; i<sizeof("work:"); ++i) if (actual[i]!=expected[i]) return;
@@ -66,5 +80,7 @@ void work(CheckChild *self, SEL cmd, id object) {
     [pool drain];
     if ([probe retainCount]!=1) return;
     [probe release];
-    state.phase=3;
+    [self performSelectorOnMainThread:@selector(work:) withObject:nil waitUntilDone:NO];
+    [self performSelectorOnMainThread:@selector(work:) withObject:object waitUntilDone:YES];
+    if (state.phase==4 && [thread currentThread]==worker) state.phase=5;
 }

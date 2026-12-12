@@ -795,10 +795,14 @@ static int exec_guest(int vector);
 static int linked_svc(uint32_t pc) {
     uint32_t saved = cpu.spsr[ARM_BANK_SVC];
     uint32_t trap = 0u-cpu.r[12];
-    if (pc==VA_foundation_spawn || pc==VA_foundation_finish || pc==VA_foundation_on_worker) {
+    if (pc==VA_foundation_spawn || pc==VA_foundation_finish || pc==VA_foundation_on_worker || pc==VA_foundation_yield) {
         arm_set_mode(&cpu,ARM_MODE_USR);
         cpu.cpsr=saved; cpu.r[15]=pc+4;
         if (pc==VA_foundation_on_worker) cpu.r[0]=on_worker;
+        else if (pc==VA_foundation_yield) {
+            if (!on_worker) deny();
+            switch_thread();
+        }
         else if (pc==VA_foundation_spawn) start_worker();
         else finish_worker();
         return 1;

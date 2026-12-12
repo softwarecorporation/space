@@ -326,7 +326,7 @@ progress_header=transform_header.replace('imports 3 indirect 3','imports 4 indir
 boot(out/'progress.bin',[('darwinrun progress',progress_header+'ARM interpreted _exit\ndarwin: process exit 149')]*2,
      out/'progress.log')
 
-sdk_observer('thread-sdk','--defsym=state=0x6008')
+sdk_observer('thread-sdk','--defsym=state=0x6008','-T',a.translator.resolve().with_name('uikit-seat.ld'))
 work=symbols('thread-sdk.elf')['work']
 run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK',f'-DTHREAD_IMP={work}',
     '-DDEP_CLASS="NSThread"','-c',here/'objc1-class.S','-o','thread.o')

@@ -19,6 +19,8 @@ struct pool_stack {
     unsigned depth, count;
     id pending[entries];
 };
+struct main_call { id target,arg; const char *selector; };
+enum { main_capacity=4 };
 struct state {
     struct object small[objects];
     struct large_object large[large_objects];
@@ -30,6 +32,8 @@ struct state {
     unsigned first_free;
     id main_thread,worker;
     unsigned multithreaded;
+    struct main_call pending[main_capacity];
+    unsigned posted,completed;
 };
 _Static_assert(sizeof(struct state)==arm_foundation_bytes, "ARM object arena");
 extern struct state foundation_state; /* linked at the translator's fresh RW/NX region */
@@ -173,8 +177,10 @@ static id object_description(id self,const char *cmd) {
     return result ? autorelease(result,cmd) : 0;
 }
 
+static void perform_main(id,const char *,const char *,id,signed char);
 LIST(class_methods,2,METHOD("class","#",identity),METHOD("alloc","@",alloc));
-LIST(object_methods,9,METHOD("init","@",identity),METHOD("class","#",instance_class),
+LIST(object_methods,10,METHOD("init","@",identity),METHOD("class","#",instance_class),
+     {"performSelectorOnMainThread:withObject:waitUntilDone:","v20@0:4:8@12c16",(imp)perform_main},
      METHOD("description","@",object_description),
      {"respondsToSelector:","c12@0:4:8",(imp)responds},
      METHOD("retain","@",retain),METHOD("retainCount","I",retain_count),
