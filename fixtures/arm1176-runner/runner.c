@@ -291,7 +291,7 @@ _Static_assert(sizeof log_code<=page && sizeof log_ro<=page,"ARM log mapping bou
 _Static_assert(sizeof gcc_code<=page && sizeof crt_code<=page && sizeof crt_ro<=page,"ARM runtime mappings");
 _Static_assert(ARM_ARMFP_CODE+sizeof armfp_code<=ARM_CATEGORY_RO && ARM_CATEGORY_RO+page<=ARM_FOUNDATION_RO,"ARM runtime bounds");
 static const uint32_t layer_vas[]={VA_lk_layer};
-static const uint32_t celestial_vas[]={VA_av_queue};
+static const uint32_t celestial_vas[]={VA_av_queue,VA_av_item};
 static const uint32_t protocol_vas[]={VA_objc_object,VA_objc_protocol_class};
 /* SpaceBundleString is a private concrete return type, not an importable class. */
 static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_foundation_array,VA_foundation_mutable_array,
@@ -304,14 +304,19 @@ static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_ui
                                    VA_uikit_loupe,VA_uikit_scroller,VA_uikit_text_view,VA_uikit_keyboard,
                                    VA_uikit_control,VA_uikit_image_view,VA_uikit_image,VA_uikit_animator,VA_uikit_progress};
 enum { runtime_classes=1, foundation_classes=2, layer_classes=4, ui_classes=8, audio_classes=16 };
+#define CLASS_COUNT(vas) (sizeof(vas)/sizeof((vas)[0]))
 static const struct arm_objc1_provider class_providers[]={
-    {protocol_ro,ARM_PROTOCOL_RO,sizeof protocol_ro,protocol_vas,2,VA_objc_protocol_class},
-    {foundation_ro,ARM_FOUNDATION_RO,sizeof foundation_ro,class_vas,sizeof class_vas/sizeof class_vas[0]},
-    {layer_ro,ARM_LAYER_RO,sizeof layer_ro,layer_vas,1},
-    {uikit_ro,ARM_UIKIT_RO,sizeof uikit_ro,uikit_vas,sizeof uikit_vas/sizeof uikit_vas[0]},
-    {celestial_ro,ARM_CELESTIAL_RO,sizeof celestial_ro,celestial_vas,1}
+    {protocol_ro,ARM_PROTOCOL_RO,sizeof protocol_ro,protocol_vas,CLASS_COUNT(protocol_vas),VA_objc_protocol_class},
+    {foundation_ro,ARM_FOUNDATION_RO,sizeof foundation_ro,class_vas,CLASS_COUNT(class_vas)},
+    {layer_ro,ARM_LAYER_RO,sizeof layer_ro,layer_vas,CLASS_COUNT(layer_vas)},
+    {uikit_ro,ARM_UIKIT_RO,sizeof uikit_ro,uikit_vas,CLASS_COUNT(uikit_vas)},
+    {celestial_ro,ARM_CELESTIAL_RO,sizeof celestial_ro,celestial_vas,CLASS_COUNT(celestial_vas)}
 };
 enum { class_groups=sizeof class_providers/sizeof class_providers[0] };
+_Static_assert(class_groups==5 && CLASS_COUNT(protocol_vas)+CLASS_COUNT(class_vas)+CLASS_COUNT(layer_vas)+
+               CLASS_COUNT(uikit_vas)+CLASS_COUNT(celestial_vas)<=arm_objc1_provider_capacity,
+               "all selected ObjC1 providers must fit the class linker");
+#undef CLASS_COUNT
 _Static_assert(sizeof mach_code <= page, "Mach veneers must fit one RX page");
 _Static_assert(sizeof live_code <= page, "live-image code must fit one RX page");
 _Static_assert(sizeof term_code <= page, "termination code must fit one RX page");
@@ -424,7 +429,7 @@ static const struct arm_export exports[] = {
     CLASS_DEP(uikit,UIImage,uikit_image),
     CLASS_DEP(libobjc,Protocol,objc_protocol_class), CLASS_DEP(foundation,NSNumber,foundation_number),
     CLASS_DEP(layerkit,LKLayer,lk_layer),
-    CLASS_DEP(celestial,AVQueue,av_queue),
+    CLASS_DEP(celestial,AVQueue,av_queue), CLASS_DEP(celestial,AVItem,av_item),
 #define GCC(name) {libgcc,"___" #name,VA_gcc_##name,rd|ex,0,NULL}
     GCC(divsi3), GCC(modsi3), GCC(udivsi3), GCC(umodsi3),
     {armfp,"___floatunsidf",VA_armfp_floatunsidf,rd|ex,0,NULL},

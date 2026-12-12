@@ -290,6 +290,38 @@ dep_case('wrong-queue-owner',blob,f'ARM resolved 3/4 references; first unsupport
 run(*bundle_pack)
 boot(out/'queue.bin',commands+commands[:1],out/'queue.log')
 
+sdk_observer('item-sdk')
+run('llvm-objcopy-19','--dump-section','.rodata=item-names.bin','item-sdk.elf')
+run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK','-DQUEUE_SDK','-DITEM_SDK',
+    '-DDEP_CLASS="AVItem"','-c',here/'objc1-class.S','-o','item.o')
+run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','item.o','-o','item.macho')
+app=out/'Item.app'; app.mkdir(exist_ok=True)
+(app/'Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable':'item'}))
+for name in ('move.wav','select.wav'):
+    (app/name).write_bytes(b'path metadata only')
+offsets=symbols('item.o')
+# Separate the bundle/queue and path-replacement probes within the non-UI turn budget.
+for label,mode,owner,expected in [
+        ('item',0,8,'ARM interpreted _exit\ndarwin: process exit 152'),
+        ('item-uikit',0,8,'ARM interpreted _exit\ndarwin: process exit 152'),
+        ('item-replace',2,8,'ARM interpreted _exit\ndarwin: process exit 153'),
+        ('item-volume',1,8,pool_exception),
+        ('wrong-item-owner',0,3,f'ARM resolved 3/4 references; first unsupported 6004 .objc_class_name_AVItem from {framework}\n'
+         'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')]:
+    blob=bytearray((out/'item.macho').read_bytes())
+    if label=='item-uikit':
+        # Select all five class providers, keeping Celestial at ordinal 8.
+        old=b'/System/Library/Frameworks/GraphicsServices.framework/GraphicsServices\0'
+        start=blob.index(old)
+        blob[start:start+len(old)]=b'/System/Library/Frameworks/UIKit.framework/UIKit'.ljust(len(old),b'\0')
+    assert blob[offsets['pool_symbol']+7]==8
+    blob[offsets['pool_symbol']+7]=owner
+    struct.pack_into('<I',blob,offsets['mode'],mode)
+    (app/'item').write_bytes(blob)
+    run(*pack,label+'.bin',f'20:{app}',lib,f'45:{a.translator.resolve()}',
+        '--bundle-resource','move.wav','--bundle-resource','select.wav')
+    boot(out/(label+'.bin'),[('darwinrun item',hdr+expected)]*2,out/(label+'.log'))
+
 sdk_observer('transform-sdk')
 run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK','-DANIMATOR','-DDEP_CLASS="UITransformAnimation"',
     '-c',here/'objc1-class.S','-o','transform.o')

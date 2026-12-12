@@ -91,9 +91,10 @@ for name in live term mach foundation cfstring coresurface layer color uikit pro
     fi
     if [[ $name == celestial ]]; then
         unit=../../services/darwin-armv6-celestial; entry=av_queue
+        fp=(-mfpu=vfp -mfloat-abi=softfp)
         ro=$(awk '$2=="ARM_CELESTIAL_RO" {print $3}' "$here/live-layout.h")
         extra=("--section-start=.rodata=$ro" "--defsym=objc_msgSend=$((dispatch+off))")
-        for symbol in foundation_object foundation_meta foundation_mutable_array foundation_dealloc foundation_on_worker; do
+        for symbol in foundation_object foundation_meta foundation_mutable_array foundation_dealloc foundation_on_worker foundation_extra foundation_copy_utf8; do
             va=$(awk -v key="VA_$symbol" '$2==key {print $3}' "$build/foundation-symbols.h")
             extra+=("--defsym=$symbol=$va")
         done

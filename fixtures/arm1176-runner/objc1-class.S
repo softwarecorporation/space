@@ -306,10 +306,14 @@ mutablename: .asciz "NSMutableString"
 implname: .asciz "UIKeyboardImpl"
 #elif defined(ANIMATOR)
 animatorname: .asciz "UIAnimator"
-#elif defined(FILE_IMAGE)
+#elif defined(FILE_IMAGE) || defined(ITEM_SDK)
 bundlename: .asciz "NSBundle"
 stringname: .asciz "NSString"
+#ifdef ITEM_SDK
+queuename: .asciz "AVQueue"
+#else
 imagename: .asciz "UIImageView"
+#endif
 #endif
 #endif
 poolname: .asciz "NSAutoreleasePool"
@@ -358,6 +362,10 @@ empty: .byte 0
 .org 0x4a00
 .incbin "image-names.bin"
 #endif
+#ifdef ITEM_SDK
+.org 0x4a00
+.incbin "item-names.bin"
+#endif
 #ifdef SHELL_SIZE
 .org 0x4a00
 .incbin "shell-strings.bin"
@@ -390,10 +398,14 @@ str mutablename
 str implname
 #elif defined(ANIMATOR)
 str animatorname
-#elif defined(FILE_IMAGE)
+#elif defined(FILE_IMAGE) || defined(ITEM_SDK)
 str bundlename
 str stringname
+#ifdef ITEM_SDK
+str queuename
+#else
 str imagename
+#endif
 #endif
 #else
 str rootname

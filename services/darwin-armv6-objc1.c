@@ -1,7 +1,7 @@
 #include "darwin-armv6-objc1.h"
 #include <string.h>
 
-enum { classes = 16, provider_classes = 45, record = 48 };
+enum { classes = 16, record = 48 };
 struct view { const unsigned char *file; const struct arm_section *s[objc_unknown]; };
 struct row { uint32_t cls, meta; const char *name, *super, *root; int parent; uint32_t size, ivars; };
 static uint32_t word(const unsigned char *p) { uint32_t v; memcpy(&v,p,4); return v; }
@@ -141,7 +141,7 @@ static int layouts(const struct view *v, const struct row *rows, unsigned first,
 /* Trusted provider roots precede their children. Resolve names and instance sizes
  * from the very ARM class records that message dispatch will dereference. */
 static int provider_rows(const struct arm_objc1_provider *p, struct row *rows, unsigned first) {
-    if (p->count>provider_classes-first || p->size<record) return 0;
+    if (p->count>arm_objc1_provider_capacity-first || p->size<record) return 0;
     for (unsigned i=0;i<p->count;++i) {
         uint32_t ca=p->class_va[i];
         if (ca-p->base>p->size-record) return 0;
@@ -209,7 +209,7 @@ static int attach(const struct view *v, const unsigned char *c, const struct row
 int arm_objc1_links(const unsigned char *file, const struct arm_image *a,
                     const struct arm_objc1_provider *providers, unsigned count,
                     enum arm_objc1_use use, struct arm_objc1_links *out) {
-    struct view v={.file=file}; struct row rows[classes+provider_classes];
+    struct view v={.file=file}; struct row rows[classes+arm_objc1_provider_capacity];
     memset(out,0,sizeof *out);
     int objc=0;
     uint32_t unknown=0;

@@ -6,6 +6,7 @@
 enum { arm_foundation_bytes=59304, arm_uikit_bytes=448 };
 
 /* Immutable, already connected ARM records from a selected provider. */
+enum { arm_objc1_provider_capacity=46 };
 struct arm_objc1_provider {
     const unsigned char *bytes;
     uint32_t base, size;

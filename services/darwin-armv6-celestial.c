@@ -66,3 +66,67 @@ LIST(methods,10,METHOD("init","@",init),METHOD("dealloc","v",drop),METHOD("itemC
      METHOD("removeAllItems","v",clear));
 static const struct cls queue_meta={&foundation_meta,&foundation_meta,"AVQueue",0,0x4002,48,0,&factories};
 const struct cls av_queue={&queue_meta,&foundation_object,"AVQueue",0,0x4001,sizeof(struct queue),0,&methods};
+
+/* The fragile item only owns a pointer. Use its zeroed, activation-private
+ * Foundation slot for the 60-byte AVItemPrivate, never the subclass tail. */
+struct item_private { id owner,path; unsigned reserved[3]; float volume; unsigned tail[9]; };
+struct item { const struct cls *isa; struct item_private *priv; };
+_Static_assert(sizeof(struct item)==8 && sizeof(struct item_private)==60 &&
+               __builtin_offsetof(struct item_private,volume)==20 &&
+               sizeof(struct item_private)<=sizeof(struct instance_extra),"AVItem layout");
+extern id foundation_copy_utf8(const char *);
+
+static struct item_private *state(struct item *item) {
+    if (foundation_on_worker() || !item->priv || item->priv!=(void *)foundation_extra((id)item)) __builtin_trap();
+    return item->priv;
+}
+static signed char set_path(struct item *item,const char *cmd,id path,id *error) {
+    struct item_private *p=state(item);
+    id copy=path ? foundation_copy_utf8((const char *)objc_msgSend(path,"UTF8String")) : 0;
+    if (path && !copy) {
+        if (error) __builtin_trap(); /* No NSError provider. */
+        return 0;
+    }
+    id old=p->path;
+    p->path=copy;
+    objc_msgSend(old,"release");
+    if (error) *error=0;
+    return 1;
+}
+static id item_init(struct item *item,const char *cmd,id *error) {
+    if (foundation_on_worker() || item->priv) __builtin_trap();
+    item->priv=(void *)foundation_extra((id)item);
+    item->priv->volume=1.0f;
+    if (error) *error=0;
+    return (id)item;
+}
+static id empty_item(struct item *item,const char *cmd) { return item_init(item,cmd,0); }
+static id init_path(struct item *item,const char *cmd,id path,id *error) {
+    item_init(item,cmd,error);
+    if (set_path(item,cmd,path,error)) return (id)item;
+    objc_msgSend((id)item,"release");
+    return 0;
+}
+static id make_path(id cls,const char *cmd,id path,id *error) {
+    id item=objc_msgSend(objc_msgSend(cls,"alloc"),"initWithPath:error:",path,error);
+    return objc_msgSend(item,"autorelease");
+}
+static id get_path(struct item *item,const char *cmd) {
+    return objc_msgSend(objc_msgSend(state(item)->path,"retain"),"autorelease");
+}
+static float volume(struct item *item,const char *cmd) { return state(item)->volume; }
+static void set_volume(struct item *item,const char *cmd,float value) {
+    if (!(value>=0 && value<=1)) __builtin_trap();
+    state(item)->volume=value;
+}
+static id drop_item(struct item *item,const char *cmd) {
+    if (item->priv) objc_msgSend(state(item)->path,"release");
+    return foundation_dealloc((id)item,cmd);
+}
+LIST(item_factories,2,METHOD("avItem","@",make),{"avItemWithPath:error:","@16@0:4@8^@12",(imp)make_path});
+LIST(item_methods,8,METHOD("init","@",empty_item),METHOD("dealloc","v",drop_item),
+     {"initWithError:","@12@0:4^@8",(imp)item_init},{"initWithPath:error:","@16@0:4@8^@12",(imp)init_path},
+     METHOD("path","@",get_path),{"setPath:error:","c16@0:4@8^@12",(imp)set_path},
+     METHOD("volume","f",volume),{"setVolume:","v12@0:4f8",(imp)set_volume});
+static const struct cls item_meta={&foundation_meta,&foundation_meta,"AVItem",0,0x4002,48,0,&item_factories};
+const struct cls av_item={&item_meta,&foundation_object,"AVItem",0,0x4001,sizeof(struct item),0,&item_methods};
