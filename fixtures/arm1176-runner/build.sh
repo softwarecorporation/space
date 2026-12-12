@@ -18,10 +18,10 @@ for name in rect_contains_point make_translation; do
     llvm-objcopy-19 -O binary --only-section=".text.$name" "$build/geometry.arm" "$build/$name.bin"
     xxd -i < "$build/$name.bin" > "$build/$name.inc"
 done
-for name in memset msg-send host-page-size putchar atoi perror; do
+for name in memset msg-send host-page-size putchar atoi perror error; do
     unit="$here/$name.S"
     if [[ $name == msg-send ]]; then unit="$here/../../services/darwin-armv6-msgsend.S"; fi
-    if [[ $name == host-page-size || $name == atoi ]]; then unit="$here/$name.c"; fi
+    if [[ $name == host-page-size || $name == atoi || $name == error ]]; then unit="$here/$name.c"; fi
     clang-19 -target armv6-none-eabi -marm -ffixed-r9 -mfpu=vfp -mfloat-abi=softfp -Os -ffreestanding -c "$unit" -o "$build/$name.arm"
     llvm-objcopy-19 -O binary --only-section=.text "$build/$name.arm" "$build/$name.bin"
     xxd -i < "$build/$name.bin" > "$build/$name.inc"

@@ -12,8 +12,8 @@ section __text,__TEXT,0x1000+code-image,stub-code,code-image,0x80000400
 section __symbol_stub4,__TEXT,0x1000+stub-image,12,stub-image,8,0,12
 segment __DATA,3,0x2000,4096,4096,4096,7,3
 section __la_symbol_ptr,__DATA,0x2000,4,4096,7,1
-section __nl_symbol_ptr,__DATA,0x2004,12,4100,6,2
-section __data,__DATA,0x2010,2,4112,0
+section __nl_symbol_ptr,__DATA,0x2004,16,4100,6,2
+section __data,__DATA,0x2014,2,4116,0
 segment __LINKEDIT,0,0x3000,4096,8192,end-symbols,7,1
 .long 14,28,12
 .asciz "/usr/lib/dyld"
@@ -23,8 +23,8 @@ dylib:
 .asciz "/usr/lib/libSystem.B.dylib"
 .balign 4
 symcmd:
-.long 2,24,symbols-image,4,strings-image,end-strings
-.long 11,80,0,0,0,0,0,4,0,0,0,0,0,0,indirect-image,5,0,0,0,0
+.long 2,24,symbols-image,5,strings-image,end-strings
+.long 11,80,0,0,0,0,0,5,0,0,0,0,0,0,indirect-image,6,0,0,0,0
 .long 5,84,1,17
 .zero 60
 .long 0x1000+code-image,0
@@ -32,8 +32,13 @@ code:
     mov r6,#0x2000
     ldr r7,[r6,#8]  // errno cell
     ldr r8,[r6,#12] // putchar
-    mov r0,#73
-    str r0,[r7]
+    ldr r3,[r6,#16]
+    blx r3
+    cmp r0,r7
+    movne r0,#1
+    ldrne pc,[r6,#4]
+    mov r1,#73
+    str r1,[r0]
     ldr r1,[sp]
     cmp r1,#1
     adreq r0,spaced
@@ -45,7 +50,7 @@ code:
     cmp r1,#'e' // edge: final mapped byte comes from argv[1]
     moveq r1,r0
     ldrbeq r1,[r1]
-    addeq r0,r6,#16
+    addeq r0,r6,#20
     strbeq r1,[r0,#1]
     movne r0,#0 // nil
 call:
@@ -81,16 +86,18 @@ stub:
     ldr pc,[ip]
     .long 0x2000
 .org 4096
-.zero 16
+.zero 20
 .ascii "4x"
 .org 8192
 symbols:
 .long decname-strings,0x01010001,0,raw-strings,0x01000001,0
 .long err-strings,0x01000001,0,out-strings,0x01000001,0
-indirect: .long 0,0,1,2,3
+.long accessor-strings,0x01000001,0
+indirect: .long 0,0,1,2,3,4
 strings: .byte 0
 decname: .asciz "_atoi"
 raw: .asciz "__exit"
 err: .asciz "_errno"
 out: .asciz "_putchar"
+accessor: .asciz "___error"
 end:

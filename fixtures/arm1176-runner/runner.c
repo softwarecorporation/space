@@ -167,6 +167,8 @@ static const unsigned char dispatch[] = {
 #include "memset.inc"
 }, decimal_code[] = {
 #include "atoi.inc"
+}, error_code[] = {
+#include "error.inc"
 }, host_page[] = {
 #include "host-page-size.inc"
 }, point_query[] = {
@@ -258,7 +260,7 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
        stdio_open, stdio_read, stdio_close, malloc_fn, free_fn, perror_fn, printf_fn, default_locale, cthread_hook,
        pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn,
-       mach_start_fn, mach_start_hook, literal_class, log_fn };
+       mach_start_fn, mach_start_hook, literal_class, log_fn, error_fn };
 enum { stdio_base=0x18a000, malloc_va=ARM_MALLOC, free_va=ARM_FREE };
 enum { perror_va=0x18c000 };
 enum { dispatch_base = ARM_DISPATCH_CODE, output_base = ARM_PUTCHAR };
@@ -308,6 +310,7 @@ static const struct arm_export exports[] = {
     [mach_start_hook] = {libsystem,"_mach_init_routine",ARM_MACH_INIT_CELL,rd|wr,4,NULL},
     [literal_class] = {corefoundation,"___CFConstantStringClassReference",VA_cfstring_class,rd,0,NULL},
     [log_fn] = {foundation,"_NSLog",VA_NSLog,rd|ex,0,NULL},
+    [error_fn] = {libsystem,"___error",0x18f000,rd|ex,sizeof error_code,error_code},
     /* 1A543a external absolute zeros. Link owner need not own the guest class. */
     CLASS_DEP(foundation,NSAutoreleasePool,foundation_pool), CLASS_DEP(corefoundation,NSObject,foundation_object),
     CLASS_DEP(corefoundation,NSArray,foundation_array), CLASS_DEP(corefoundation,NSMutableArray,foundation_mutable_array),
@@ -893,7 +896,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     }
     needed[output_char] |= needed[printf_fn];
     needed[error_cell] |= needed[output_char] || needed[malloc_fn] || needed[perror_fn];
-    unsigned libc_slots=needed[decimal]+needed[stdio_open]+needed[stdio_read]+needed[stdio_close];
+    unsigned libc_slots=needed[error_fn]+needed[decimal]+needed[stdio_open]+needed[stdio_read]+needed[stdio_close];
     if (libc_slots) {
         region_limit+=libc_slots+!needed[error_cell]; /* Imported code plus one shared errno cell. */
         needed[error_cell]=1;
