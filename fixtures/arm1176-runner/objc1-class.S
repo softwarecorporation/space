@@ -56,6 +56,9 @@ obsec __inst_meth,methods,ivars
 obsec __inst_meth,methods,ivars
 obsec __instance_vars,ivars,syms
 #endif
+#elif defined(LOUPE_OVERRIDE)
+.set local_methods,1
+obsec __inst_meth,methods,syms
 #elif !defined(FOUNDATION_CLIENT)
 .set local_methods,1
 obsec __cls_meth,methods,syms
@@ -220,7 +223,12 @@ done:
     ldr pc,[ip]
 .ltorg
 #ifdef FOUNDATION_CLIENT
+#ifdef LOUPE_OVERRIDE
+mode: .long 1
+draw: .incbin "loupe-draw.bin"
+#else
 mode: .long 0
+#endif
 #ifdef ARRAY_SDK
 // Only the argument setup and send are original. Return before UIAlertSheet.
 .org 0x1aa8
@@ -261,6 +269,10 @@ names:
 rootname: .asciz "NSObject"
 #ifdef DEP_CLASS
 depclass: .asciz DEP_CLASS
+#ifdef LOUPE_OVERRIDE
+drawname: .asciz "drawRect:"
+drawtype: .asciz "v24@0:4{CGRect={CGPoint=ff}{CGSize=ff}}8"
+#endif
 #ifdef ARRAY_SDK
 mutablename: .asciz "NSMutableArray"
 #endif
@@ -414,6 +426,21 @@ str voidtype
 .long 0x2400+save_probe-entry
 ivars: .incbin "app-ivars.bin"
 syms: .long 0,0,2,0x8000+child-refs,0x8000+probe-refs
+#elif defined(LOUPE_OVERRIDE)
+// Isolate the original category IMP as a subclass override, not a category loader.
+cls: child: .long 0x8000+meta-refs
+str depclass
+str childname
+.long 0,1,300,0,0x8000+methods-refs,0,0,0,0
+meta: str rootname
+str depclass
+str childname
+.long 0,2,48,0,0,0,0,0,0
+methods: .long 0,1
+str drawname
+str drawtype
+.long 0x2400+draw-entry
+syms: .long 0,0,1,0x8000+child-refs
 #else
 cls: child: .long 0x8000+meta-refs
 str rootname

@@ -4,8 +4,9 @@
 #include "darwin-armv6-objc1-record.h"
 #include "darwin-armv6-objc1.h"
 
-enum { objects=128, words=24, pools=4, entries=32 };
+enum { objects=128, large_objects=2, words=24, pools=4, entries=32 };
 struct object { const struct cls *isa; uint32_t fields[words-1]; };
+struct large_object { struct object prefix; uint32_t tail[75-words]; };
 extern id objc_msgSend(id, const char *, ...);
 
 /* Both historical public array classes have a four-byte fragile instance.
@@ -14,12 +15,14 @@ enum { array_stores=3, array_capacity=128 };
 struct array_store { id owner; unsigned count; id item[array_capacity]; };
 
 struct state {
-    struct { struct object object; uint32_t refs; struct instance_extra extra; } slot[objects];
+    struct object small[objects];
+    struct large_object large[large_objects];
+    struct { uint32_t refs; struct instance_extra extra; } slot[objects+large_objects];
     struct { id pool; unsigned mark; } frame[pools];
     unsigned depth, count;
     id pending[entries];
     struct array_store arrays[array_stores];
-    union { char path[256]; struct { unsigned count; id key[8],value[8]; } dict; } file[objects];
+    union { char path[256]; struct { unsigned count; id key[8],value[8]; } dict; } file[objects+large_objects];
     id bundle,manager;
     unsigned first_free;
 };
@@ -28,24 +31,44 @@ extern struct state foundation_state; /* linked at the translator's fresh RW/NX 
 #define S (&foundation_state)
 
 static __attribute__((noinline)) unsigned index_of(id self) {
-    uintptr_t offset=(uintptr_t)self-(uintptr_t)S->slot;
-    if (offset>=sizeof S->slot || offset%sizeof S->slot[0]) __builtin_trap();
-    unsigned i=offset/sizeof S->slot[0];
+    uintptr_t offset=(uintptr_t)self-(uintptr_t)S->small;
+    unsigned i;
+    if (offset<sizeof S->small) {
+        if (offset%sizeof S->small[0]) __builtin_trap();
+        i=offset/sizeof S->small[0];
+    } else {
+        offset=(uintptr_t)self-(uintptr_t)S->large;
+        if (offset>=sizeof S->large || offset%sizeof S->large[0]) __builtin_trap();
+        i=objects+offset/sizeof S->large[0];
+    }
     if (!S->slot[i].refs) __builtin_trap();
     return i;
 }
 struct instance_extra *foundation_extra(id self) { return &S->slot[index_of(self)].extra; }
+static id install(unsigned i,id obj,const struct cls *c) {
+    __builtin_memset_inline(&S->slot[i].extra,0,sizeof S->slot[i].extra);
+    S->file[i].dict.count=0; /* empty dictionary or empty path when reusing a slot */
+    S->slot[i].refs=1;
+    obj->isa=c;
+    return obj;
+}
+/* Opt-in for providers with a large fragile layout. Do not consume either
+ * reserve on behalf of a small object or widen ordinary +alloc. */
+id foundation_alloc_large(const struct cls *c) {
+    if (c->size<=sizeof(struct object) || c->size>sizeof(struct large_object)) return 0;
+    for (unsigned i=0;i<large_objects;i++) if (!S->slot[objects+i].refs) {
+        __builtin_memset_inline(&S->large[i],0,sizeof S->large[i]);
+        return install(objects+i,&S->large[i].prefix,c);
+    }
+    return 0;
+}
 id foundation_alloc_class(const struct cls *c) {
-    if (c->size<sizeof(id) || c->size>sizeof S->slot[0].object) return 0;
+    if (c->size<sizeof(id) || c->size>sizeof(struct object)) return 0;
     for (unsigned i=S->first_free;i<objects;++i) if (!S->slot[i].refs) {
         S->first_free=i+1;
-        id obj=&S->slot[i].object;
+        id obj=&S->small[i];
         __builtin_memset_inline(obj->fields,0,sizeof obj->fields);
-        __builtin_memset_inline(&S->slot[i].extra,0,sizeof S->slot[i].extra);
-        S->file[i].dict.count=0; /* empty dictionary or empty path when reusing a slot */
-        S->slot[i].refs=1;
-        obj->isa=c;
-        return obj;
+        return install(i,obj,c);
     }
     return 0;
 }

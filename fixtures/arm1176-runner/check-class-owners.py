@@ -150,9 +150,18 @@ def main():
             assert ext['_class_conformsToProtocol']==(612,(15,1,0,0x30e941c8)) and '_objc_getProtocol' not in ext
         if lib=='Foundation': assert ext['_NSProtocolFromString']==(5199,(15,1,8,0x308ba6ac))
         if lib=='UIKit':
-            for name in ('UIAnimation','UITransformAnimation','UIKeyboardImpl'):
+            for name in ('UIAnimation','UITransformAnimation','UIKeyboardImpl','UITextLoupe'):
                 assert ext['.objc_class_name_'+name][1]==(3,0,0,0)
             animation_layout(a.owner_directory/lib)
+            parent,size,fields,sends=class_record(a.owner_directory/lib,'UITextLoupe')
+            assert (parent,size)==('UIView',300)
+            assert [fields['m_'+key][0] for key in ('webView','points','index','yOffset','firstUpdate','topConstrained')]==[
+                28,32,288,292,296,297]
+            for key,signature,imp in [('initWithFrame:','@24@0:4{CGRect={CGPoint=ff}{CGSize=ff}}8',0x3249635c),
+                                      ('setWebView:','v12@0:4@8',0x32496520),('setTopConstrained:','v12@0:4c8',0x32496580),
+                                      ('clearPoints','v8@0:4',0x32496e10),
+                                      ('drawRect:','v24@0:4{CGRect={CGPoint=ff}{CGSize=ff}}8',0x32496e5c)]:
+                assert sends['-'+key]==(signature,imp),key
             parent,size,fields,sends=class_record(a.owner_directory/lib,'UIKeyboardImpl')
             assert (parent,size)==('UIView',196)
             assert sends['+sharedInstance'][0]=='@8@0:4' and sends['+releaseSharedInstance'][0]=='v8@0:4'

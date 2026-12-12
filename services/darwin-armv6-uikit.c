@@ -237,3 +237,4 @@ const struct cls uikit_window={&window_meta,&uikit_view,"UIWindow",0,0x4001,size
 #include "darwin-armv6-alert.inc"
 #include "darwin-armv6-animation.inc"
 #include "darwin-armv6-keyboard.inc"
+#include "darwin-armv6-loupe.inc"

@@ -14,6 +14,7 @@ root = here.parents[1]
 p = argparse.ArgumentParser(description=__doc__)
 for name in ('iphone-sdk', 'kernel', 'libsystem', 'runner', 'translator', 'sudoku', 'build-dir'):
     p.add_argument('--'+name, type=Path, required=True)
+p.add_argument('--mobileterminal',type=Path,help='also send drawRect: to the v85 loupe override from Terminal.app')
 a = p.parse_args()
 out = a.build_dir.resolve()
 out.mkdir(parents=True, exist_ok=True)
@@ -230,6 +231,7 @@ for label,cls,cf,absent,implemented in [
         ('no-foundation','NSObject',True,True,False), ('array','NSArray',True,False,True),
         ('mutable-array','NSMutableArray',True,False,True), ('no-array-provider','NSArray',True,True,False),
         ('dictionary','NSMutableDictionary',True,False,True),
+        ('wrong-loupe-owner','UITextLoupe',True,False,False),
         ('alert','UIAlertSheet',False,False,True),('wrong-alert-owner','UIAlertSheet',True,False,False)]:
     flags=(['-DDEP_CF'] if cf else [])+(['-DABSENT_FOUNDATION'] if absent else [])
     run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK',f'-DDEP_CLASS="{cls}"',
@@ -279,6 +281,30 @@ run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','keyboard.o','-o','k
 run(*pack,'keyboard.bin',f'20:{out/"keyboard.macho"}',lib,f'45:{a.translator.resolve()}')
 boot(out/'keyboard.bin',[('darwinrun keyboard',transform_header+'ARM interpreted _exit\ndarwin: process exit 140')]*2,
      out/'keyboard.log')
+
+sdk_observer('loupe-sdk')
+for name,flags,status in [('loupe',[],141),('loupe-override',['-DLOUPE_OVERRIDE'],142)]:
+    if flags:
+        if not a.mobileterminal: continue
+        terminal=(a.mobileterminal/'Terminal').read_bytes()
+        assert hashlib.sha256(terminal).hexdigest()=='34e91d5e4412cb96cd6bf5eafd149315ffeb8ed8f31808a3a73dd46ca8cb14ba'
+        # A32 leaf, no PC-relative loads or calls. Stop at the next IMP.
+        (out/'loupe-draw.bin').write_bytes(terminal[0xe74:0xe9c])
+    run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK','-DDEP_CLASS="UITextLoupe"',
+        *flags,'-c',here/'objc1-class.S','-o',name+'.o')
+    run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary',name+'.o','-o',name+'.macho')
+    run(*pack,name+'.bin',f'20:{out/(name+".macho")}',lib,f'45:{a.translator.resolve()}')
+    boot(out/(name+'.bin'),[('darwinrun '+name,transform_header+f'ARM interpreted _exit\ndarwin: process exit {status}')]*2,
+         out/(name+'.log'))
+    if flags:
+        # The original draws nothing. A trap at its entry must still be observed.
+        probe=bytearray((out/(name+'.macho')).read_bytes())
+        entry=symbols(name+'.o')['draw']
+        assert probe[entry:entry+40]==terminal[0xe74:0xe9c]
+        struct.pack_into('<I',probe,entry,0xe7f000f0)
+        (out/'loupe-trap.macho').write_bytes(probe)
+        run(*pack,'loupe-trap.bin',f'20:{out/"loupe-trap.macho"}',lib,f'45:{a.translator.resolve()}')
+        boot(out/'loupe-trap.bin',[('darwinrun loupe-trap',transform_header+pool_exception)],out/'loupe-trap.log')
 
 # Preserve both nil-terminated sends from -[Sudoku alertEvent:] and the four
 # consecutive CFSTR descriptors at their original addresses. No alert class.
