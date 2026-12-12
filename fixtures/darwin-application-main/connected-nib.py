@@ -6,7 +6,9 @@ from pathlib import Path
 raw=Path(sys.argv[1]).read_bytes()
 assert hashlib.sha256(raw).hexdigest()=='05db1252c7787601fbeed032835166ca0a97731317f760587c3509e57efb1e5e'
 mode=sys.argv[2]
-menu_binding=mode in ('binding','duplicate-menu-binding','separator-binding','binding-mask')
+options=mode in ('binding-options','binding-options-true','binding-options-zero',
+                 'binding-options-key','binding-options-duplicate')
+menu_binding=options or mode in ('binding','duplicate-menu-binding','separator-binding','binding-mask')
 binding=menu_binding or mode in ('duplicate-binding','binding-path','binding-label','binding-target','binding-push')
 if binding: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's Switches.nib
 a=plistlib.loads(raw); o=a['$objects']; uid=plistlib.UID
@@ -73,6 +75,20 @@ if binding or mode in ('defaults','bad-defaults','duplicate-defaults'):
             menu_link=dict(link,NSSource=item)
             connectors.append(add(menu_link))
             if mode=='duplicate-menu-binding': connectors.append(add(menu_link.copy()))
+        if options:
+            # Sloth connector 859, item 605 and options dictionary 862–865.
+            item=o[o[14]['NSMenuItems'].data]['NS.objects'][4]
+            entry=o[item.data]
+            assert entry['NSIsSeparator'] and entry['NSIsDisabled']
+            del entry['NSIsSeparator'],entry['NSIsDisabled']
+            entry['NSTitle']=add('Case Sensitive')
+            dictionary=add({'$classname':'NSDictionary','$classes':['NSDictionary','NSObject']})
+            key='NSConditionallySetsEnabled' if mode!='binding-options-key' else 'NSConditionallySetsHidden'
+            values=[add(0 if mode=='binding-options-zero' else mode=='binding-options-true')]
+            if mode=='binding-options-duplicate': values.append(add(False))
+            opts=add({'$class':dictionary,'NS.keys':[add(key)],'NS.objects':values})
+            path='values.searchFilterCaseSensitive'
+            connectors.append(add(dict(link,NSSource=item,NSOptions=opts,NSKeyPath=add(path),NSLabel=add('value: '+path))))
     o[7]['NS.objects'].extend(connectors)
     for ref in (*controllers,*connectors):
         o[325]['NS.objects'].append(ref); o[326]['NS.objects'].append(add(ref.data))

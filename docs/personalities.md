@@ -171,10 +171,17 @@ rejects separator bindings and unexpected modifier masks. The guest reads
 Command-7 as metadata; this does not register a keyboard shortcut or draw a
 menu. State reads do not trigger automatic redraw on defaults changes.
 
-Popup selection and binding options remain unsupported. The
-first unrecognized descriptor is `NSDictionary` (row 865), used for the
-`NSConditionallySetsEnabled = false` binding option. Sloth exits 127 before
-initialization.
+Sloth's two search options (connectors 859 and 869) use a one-entry
+`NSDictionary` with `NSConditionallySetsEnabled = false`. The SDK guest
+checks that changing the Case Sensitive preference updates the checkmark
+state without overriding manual enablement. True, integer zero, other keys
+and extra values fail before initialization. This profile does not cover
+popup selection, disclosure controls or arbitrary binding options.
+
+The reader recognizes all 49 class descriptors in Sloth's 1,299-row archive.
+Classification still stops at row 307, the UTF-16 `Check for Updates…`
+menu title. Four more titles use that encoding and two key equivalents
+reference Backspace (row 483). Sloth exits 127 before initialization.
 
 The [process client](../fixtures/darwin-self-process/self-process.c) launches
 under an alias. `proc_name` and `proc_pidpath` read the packaged image name

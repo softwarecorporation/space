@@ -178,6 +178,18 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     if (!item.enabled || item.action || !boundState(button,item,NSOnState) || [defaults objectForKey:bound]!=(__bridge id)kCFBooleanTrue ||
         [values valueForKey:bound]!=(__bridge id)kCFBooleanTrue || [defaults objectForKey:key]!=(__bridge id)kCFBooleanFalse) exit(56);
     puts("connected: awake verified Command-7, disabled menu ignored and isolated menu writeback");
+    NSMenuItem *sensitive=[menu itemAtIndex:4];
+    if (!sensitive.isSeparatorItem) {
+        NSString *filter=@"searchFilterCaseSensitive";
+        if (![sensitive.title isEqualToString:@"Case Sensitive"] || sensitive.action || sensitive.state!=NSOffState) exit(57);
+        sensitive.enabled=NO;
+        [defaults setObject:(__bridge id)kCFBooleanTrue forKey:filter];
+        if (sensitive.enabled || sensitive.state!=NSOnState) exit(58);
+        sensitive.enabled=YES;
+        [defaults setObject:(__bridge id)kCFBooleanFalse forKey:filter];
+        if (!sensitive.enabled || sensitive.state!=NSOffState || !boundState(button,item,NSOnState)) exit(59);
+        puts("connected: Case Sensitive follows defaults without changing manual enablement");
+    }
 #endif
     puts("connected: awake verified shared defaults, 25 outlets and 27 actions");
 #else
