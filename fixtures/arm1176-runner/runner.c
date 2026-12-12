@@ -1227,7 +1227,8 @@ int main(int argc, char **argv, char **env, char **apple) {
         unsigned size = 4;
         memcpy(raw, &call.count, 4);
         while (size < sizeof raw) {
-            ssize_t n = read(fd, raw+size, sizeof raw-size);
+            size_t left = sizeof raw-size;
+            ssize_t n = read(fd, raw+size, left > 65536 ? 65536 : left);
             if (n < 0) return 2;
             if (!n) break;
             size += n;

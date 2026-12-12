@@ -2071,7 +2071,10 @@ If `MH_DYLDLINK` is set, `darwinrun` requires a separate record 45:
 `SPARMv1\0` followed by an x86_64 Mach-O. The ordinary native loader checks,
 binds and enters this translator at CPL3. Only during that activation, a private
 trap (`0x3000103`) copies record 20 into writable translator memory. The caller
-supplies an address and a capacity of 65,536 bytes; oversized images are refused.
+supplies an address and a capacity of 96 KiB (64 KiB for older translators).
+Images larger than the supplied capacity are refused before copying. This is
+a file limit, not a grant to map additional executable pages. The resource
+reader still transfers at most 64 KiB per read.
 The trap neither opens a guest-supplied path nor exposes a kernel address.
 
 The [user-mode inspector](../services/darwin-armv6-macho.c) checks segment and

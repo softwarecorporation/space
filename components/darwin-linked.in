@@ -875,7 +875,7 @@ fn darwin-app-trap(frame: Int) -> Int {
   if number == 0x3000103 && darwin-arm-source != 0 {
     let size = load64(darwin-arm-source + 16)
     rc = -22
-    if size <= 65536 && b == 65536 {
+    if (b == 65536 || b == 98304) && size <= b {
       rc = darwin-bundle-copy(a, load64(darwin-arm-source + 8), size, 0)
       if rc != size { rc = -14 }
     }

@@ -74,8 +74,17 @@ def ordinary_launches(root, out, args, cases, common, boot):
                              *(f'45:{path}' for path in specs)], capture_output=True, text=True)
         assert rc.returncode and message in rc.stderr, rc.stderr
     check('ordinary-missing', fixture, [('darwinrun compiled', 'darwin: no packaged ARM translator')], False)
+    # Grow only the read-only link-edit segment, leaving code and imports intact.
+    large = out / 'large'
+    payload = bytearray(fixture.read_bytes())
+    link = payload.index(b'__LINKEDIT\0') - 8
+    size = 98304 - struct.unpack_from('<I', payload, link+32)[0]
+    struct.pack_into('<I', payload, link+28, size)
+    struct.pack_into('<I', payload, link+36, size)
+    large.write_bytes(payload.ljust(98304, b'\0'))
+    check('ordinary-limit', large, [('darwinrun compiled', result(119))])
     oversize = out / 'oversize'
-    oversize.write_bytes(fixture.read_bytes().ljust(65537, b'\0'))
+    oversize.write_bytes(large.read_bytes()+b'\0')
     check('ordinary-oversize', oversize, [('darwinrun oversize', 'ARM selected image unavailable\ndarwin: process exit 2')])
     check('ordinary-native', native, [('darwinrun direct', 'ARM selected image unavailable\ndarwin: process exit 2')])
     check('ordinary-static', root/'fixtures/darwin-armv6-exit.macho', [('darwinrun static', 'darwin: interpreted ARM exit 42')])

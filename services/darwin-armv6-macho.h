@@ -4,7 +4,7 @@
 
 enum { arm_vm_page_shift = 12, arm_vm_page_size = 1 << arm_vm_page_shift, arm_vm_page_mask = arm_vm_page_size - 1 };
 /* Successful inspection borrows file bytes, never grants execution. */
-enum { arm_image_limit = 65536, arm_max_sections = 64, arm_max_refs = 256 };
+enum { arm_image_limit = 98304, arm_max_sections = 64, arm_max_refs = 256 };
 enum arm_role { ordinary, instructions, cstrings, constant_strings, common_storage, objc_class, objc_meta, objc_refs, objc_sels,
                 objc_imeth, objc_cmeth, objc_modules, objc_symbols, objc_image_info, objc_ivars,
                 objc_cat_imeth, objc_protocol, objc_category, objc_unknown };
