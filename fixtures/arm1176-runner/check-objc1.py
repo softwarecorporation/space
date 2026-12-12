@@ -148,15 +148,18 @@ assert symbols('foundation.o')['child'] != symbols('moved-class.o')['child']
 # Compile manual-reference-counted Objective-C with the SDK's actual method declarations.
 # ELF is only the intermediate for LLD: keep the Darwin frontend's fragile selector
 # records and link the compiler's objc_msgSend calls to the original Mach-O stub.
-run('clang-19','-target','armv6-apple-ios2.0','-isysroot',a.iphone_sdk.resolve(),'-marm','-ffixed-r9',
-    '-Os','-ffreestanding','-fno-pic','-fobjc-runtime=macosx-fragile-10.5','-emit-llvm','-c',here/'pool-sdk.m','-o','pool-sdk.bc')
-run('llc-19','-mtriple=armv6-apple-ios2.0-elf','-filetype=obj','pool-sdk.bc','-o','pool-sdk.arm')
 strings='__TEXT,__cstring,cstring_literals'
 sels='__OBJC,__message_refs,literal_pointers,no_dead_strip'
-run('ld.lld-19','-m','armelf','-Ttext=0x2800','--gc-sections',f'--section-start={strings}=0x5600',
-    f'--section-start={sels}=0x8050','--defsym=objc_msgSend=0x5dc4','-e','observer','pool-sdk.arm','-o','pool-sdk.elf')
-run('llvm-objcopy-19','--dump-section','.text=observer.bin','--dump-section',strings+'=sdk-strings.bin',
-    '--dump-section',sels+'=sdk-selectors.bin','pool-sdk.elf')
+def sdk_observer(name):
+    run('clang-19','-target','armv6-apple-ios2.0','-isysroot',a.iphone_sdk.resolve(),'-marm','-ffixed-r9',
+        '-Os','-ffreestanding','-fno-pic','-fobjc-runtime=macosx-fragile-10.5','-emit-llvm','-c',here/(name+'.m'),'-o',name+'.bc')
+    run('llc-19','-mtriple=armv6-apple-ios2.0-elf','-filetype=obj',name+'.bc','-o',name+'.arm')
+    run('ld.lld-19','-m','armelf','-Ttext=0x2800','--gc-sections',f'--section-start={strings}=0x5600',
+        f'--section-start={sels}=0x8050','--defsym=objc_msgSend=0x5dc4','-e','observer',name+'.arm','-o',name+'.elf')
+    run('llvm-objcopy-19','--dump-section','.text=observer.bin','--dump-section',strings+'=sdk-strings.bin',
+        '--dump-section',sels+'=sdk-selectors.bin',name+'.elf')
+
+sdk_observer('pool-sdk')
 run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK','-c',here/'objc1-class.S','-o','pool-image.o')
 run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','pool-image.o','-o','pool-sdk.macho')
 run(*pack,'pool-sdk.bin',f'20:{out/"pool-sdk.macho"}',lib,f'45:{a.translator.resolve()}')
@@ -259,6 +262,15 @@ for label,cls,cf,absent,implemented in [
             dep_case('dep-'+kind,changed,expected,hdr)
 run(*bundle_pack)
 boot(out/'class-deps.bin',commands,out/'class-deps.log')
+
+sdk_observer('transform-sdk')
+run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK','-DDEP_CLASS="UITransformAnimation"',
+    '-c',here/'objc1-class.S','-o','transform.o')
+run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','transform.o','-o','transform.macho')
+run(*pack,'transform.bin',f'20:{out/"transform.macho"}',lib,f'45:{a.translator.resolve()}')
+transform_header=sdk_header.replace('dylibs 3','dylibs 4')
+boot(out/'transform.bin',[('darwinrun transform',transform_header+'ARM interpreted _exit\ndarwin: process exit 139')]*2,
+     out/'transform.log')
 
 # Preserve both nil-terminated sends from -[Sudoku alertEvent:] and the four
 # consecutive CFSTR descriptors at their original addresses. No alert class.

@@ -216,3 +216,4 @@ static const struct cls window_meta={&foundation_meta,&view_meta,"UIWindow",0,0x
 const struct cls uikit_window={&window_meta,&uikit_view,"UIWindow",0,0x4001,sizeof(struct window),0,&window_methods};
 #include "darwin-armv6-navigation.inc"
 #include "darwin-armv6-alert.inc"
+#include "darwin-armv6-animation.inc"

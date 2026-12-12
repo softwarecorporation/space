@@ -24,7 +24,9 @@ Unchanged Sudoku resolves **108 of 108 reference records**, including the 36 ext
 
 The [MobileTerminal v85 release](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) uses two non-lazy pointers to globals in its own `__common` section. The loader preserves them only when each address matches the defined symbol inside that section. They do not request library exports. The [Mach-O gate](../../scripts/check-arm1176-macho.py) checks the release executable's SHA-256 before packaging it.
 
-Space binds **63 of 73 external reference records**, then refuses entry at libSystem `_execlp`. Each `_stat`, `_sleep`, `_wait` and `_signal` stub counts separately from its lazy pointer. These are binding records, not unique functions or a percentage of the app that works.
+Space binds **64 of 73 external reference records**, then refuses entry at libSystem `_execlp`. Each `_stat`, `_sleep`, `_wait` and `_signal` stub counts separately from its lazy pointer. These are binding records, not unique functions or a percentage of the app that works.
+
+MobileTerminal's keyboard code creates a `UITransformAnimation` for its target. The guest descriptor retains that target and stores two independent six-float transforms. The [SDK client](transform-sdk.m) checks the ARM argument layout, both endpoints and target lifetimes across two instances. `UIAnimator` and playback remain unavailable. Binding the descriptor does not display a keyboard.
 
 MobileTerminal reads up to 254 bytes and constructs an `NSString` using the default C string encoding. The [SDK client](files-sdk.m) exercises that size separately from the app. Foundation copies up to 255 bytes per string, accepts ASCII and UTF-8 (the default), and counts and indexes UTF-16 code units. Invalid input returns nil. `NSMutableString` supports capacity hints up to 255, append and replacement. An oversized mutation or invalid index traps. Retained strings survive pool drainage. These operations use guest memory only and do not widen the 191-byte printable ASCII path limit.
 

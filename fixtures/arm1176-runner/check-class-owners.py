@@ -76,6 +76,17 @@ def class_record(path, target):
     return name(cls[1]) if cls[1] else None,cls[5],fields,sends
 
 
+def animation_layout(path):
+    parent,size,fields,sends=class_record(path,'UIAnimation')
+    assert (parent,size,fields['_target'])==('NSObject',40,(4,'@'))
+    assert sends['-initWithTarget:'][0]=='@12@0:4@8' and sends['-target'][0]=='@8@0:4'
+    parent,size,fields,sends=class_record(path,'UITransformAnimation')
+    assert (parent,size)==('UIAnimation',88)
+    for name,offset in [('Start',40),('End',64)]:
+        assert fields['_'+name.lower()+'Transform'][0]==offset
+        assert sends['-set'+name+'Transform:'][0]=='v32@0:4{CGAffineTransform=ffffff}8'
+
+
 def alert_layout(path):
     parent,size,fields,sends=class_record(path,'UIAlertSheet')
     assert parent=='UIView' and size==96
@@ -138,6 +149,10 @@ def main():
         if lib=='libobjc.A.dylib':
             assert ext['_class_conformsToProtocol']==(612,(15,1,0,0x30e941c8)) and '_objc_getProtocol' not in ext
         if lib=='Foundation': assert ext['_NSProtocolFromString']==(5199,(15,1,8,0x308ba6ac))
+        if lib=='UIKit':
+            for name in ('UIAnimation','UITransformAnimation'):
+                assert ext['.objc_class_name_'+name][1]==(3,0,0,0)
+            animation_layout(a.owner_directory/lib)
         owners[identity]=ext
     alert_layout(a.owner_directory/'UIKit')
     protocol_and_number(a.owner_directory)
