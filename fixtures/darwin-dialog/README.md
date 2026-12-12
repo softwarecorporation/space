@@ -144,8 +144,11 @@ requires both archived labels, both button titles and the catalog image on
 screen. Dragging off Quit and releasing must leave the dialog open. Clicking
 Quit must exit the process and clear its surface.
 
-The check then relaunches Spectacle twice in the same VM without moving the
-pointer. Each dialog must start with neither button focused. Two Tab presses
+The check then relaunches Spectacle three times in the same VM without moving the
+pointer. Each dialog must start with neither button focused. On the first
+relaunch, Tab and Return activate Open System Preferences. The process exits
+127 and clears its surface. The exit code alone does not identify the failing
+selector or establish that the delegate completed. On each remaining launch, two Tab presses
 move focus first to Open System Preferences and then to Quit Spectacle. The
 check compares both borders after each press, then confirms Quit with Space
 on one launch and Return on the other. Each launch must exit with status 0,

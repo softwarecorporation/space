@@ -150,6 +150,14 @@ def run(image, out, mode, car=None, scale=1):
                 edge,focus=bytes.fromhex('858d94'),bytes.fromhex('2466a1')
                 def borders(frame):
                     return pixel(frame,213,77),pixel(frame,425,77)
+                cmd('darwinrun --modal '+arg)
+                frame=wait(lambda: opened('preferences-relaunch'),'signed Preferences relaunch')
+                assert borders(frame)==(edge,edge)
+                hmp('sendkey tab')
+                wait(lambda: borders(shot('preferences-focus'))==(focus,edge),'Preferences focus')
+                hmp('sendkey ret')
+                status(127)
+                assert pixel(shot('preferences-closed'),0,0)==bytes.fromhex('0b0909')
                 # A fresh loan must not inherit Quit focus from the pointer or keyboard.
                 for key in ('spc','ret'):
                     cmd('darwinrun --modal '+arg)
