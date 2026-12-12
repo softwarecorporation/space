@@ -124,10 +124,10 @@ boot(out/'controls.bin', commands, out/'controls.log')
 
 # The identical release prefix targets these slots and stub. Only the observer
 # after mov r2,r0 is fixture code; stop there instead of calling UIApplicationMain.
-def observer(source, base, *flags, link=()):
+def observer(source, base, *flags, link=(), text_size=2048):
     run('clang-19', '-target', 'armv6-none-eabi', '-marm', '-Os', '-ffreestanding', '-fno-jump-tables',
         *flags, '-c', here/source, '-o', 'observer.o')
-    run('ld.lld-19', '-m', 'armelf', f'-Ttext={base:#x}', f'--section-start=.rodata={base+2048:#x}',
+    run('ld.lld-19', '-m', 'armelf', f'-Ttext={base:#x}', f'--section-start=.rodata={base+text_size:#x}',
         '--defsym=send=0x5dc4',*link,'-e','observer','observer.o','-o','observer.elf')
     assert symbols('observer.elf')['observer']==base
     run('llvm-objcopy-19', '-O', 'binary', '--only-section=.text', '--only-section=.rodata', 'observer.elf','observer.bin')
@@ -557,10 +557,10 @@ run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','pointer.o','-o','po
 run(*pack,'pointer.bin',f'20:{out/"pointer.macho"}',lib,f'45:{a.translator.resolve()}')
 run(sys.executable,here/'check-focused-input.py',out/'pointer.bin',out,'--pointer')
 
-observer('navigation-client.c',0x3200,'-mfpu=vfp','-mfloat-abi=softfp',link=('--defsym=init_application=0x25dc',))
+observer('navigation-client.c',0x3200,'-mfpu=vfp','-mfloat-abi=softfp',link=('--defsym=init_application=0x25dc',),text_size=3072)
 nav=symbols('observer.elf')
 run('clang-19','-target','armv6-none-eabi',*(f'-D{k}={nav[v]}' for k,v in
-    [('LAUNCHED','observer'),('CLICK','clicked'),('KEY','key'),('DRAW','draw'),('NEW_GAME','new_game')]),
+    [('LAUNCHED','observer'),('CLICK','clicked'),('KEY','key'),('DRAW','draw'),('NEW_GAME','new_game'),('CHOSEN','chosen')]),
     '-c',here/'navigation-client.S','-o','navigation.o')
 run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','navigation.o','-o','navigation.macho')
 assert (out/'navigation.macho').read_bytes()[0x15dc:0x196c]==release[0x15dc:0x196c]

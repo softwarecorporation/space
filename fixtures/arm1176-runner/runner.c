@@ -832,7 +832,13 @@ static int linked_svc(uint32_t pc) {
         else finish_worker();
         return 1;
     }
-    if (on_worker && pc!=VA_log_submit && pc!=output_base+OFF_putchar_write_svc) return 0;
+    if (on_worker && pc!=VA_log_submit && pc!=output_base+OFF_putchar_write_svc && pc!=VA_fs_selected_name) {
+        /* A worker can drain the activation's pipes and reap its virtual child.
+         * Never route stdin, private bundle streams or PTY endpoints here. */
+        int pipe_op=pc==exports[fd_read].va || pc==exports[fd_close].va;
+        int child_op=pc==exports[process_kill].va || pc==exports[process_waitpid].va;
+        if (pty.output[0] || (!pipe_op && !child_op)) return 0;
+    }
     if (pc==exports[process_exec].va || pc==exports[process_execve].va) {
         arm_set_mode(&cpu,ARM_MODE_USR);
         cpu.cpsr=saved; cpu.r[15]=pc+4;
@@ -857,7 +863,8 @@ static int linked_svc(uint32_t pc) {
         if (child_state==child_running && !pty.output[0] && op==fd_fcntl) return 0;
         arm_set_mode(&cpu,ARM_MODE_USR);
         cpu.cpsr=saved; cpu.r[15]=pc+4;
-        descriptor_call(op);
+        if (on_worker && (cpu.r[0]<5 || cpu.r[0]>=child_fd_count)) cpu.r[0]=stream_failure(EBADF,UINT32_MAX);
+        else descriptor_call(op);
         return 1;
     }
     if (pc==exports[terminal_ioctl].va) cpu.r[0]=terminal_size(cpu.r[0],cpu.r[1],cpu.r[2]);

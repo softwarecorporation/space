@@ -219,6 +219,8 @@ def ordinary_launches(root, out, args, cases, common, boot):
                     f'/Applications/Chess.app/gnuchess: {error}\nChild process id: 2\ngnuchess started\n'
                     f'Loading audio file: {move}\nLoading audio file: {select}\n'
                     'starting engine thread\nengineThread started\nWaiting for move (0) from gnuchess...\n'
+                    'Closing fds\nWaiting for gnuchess (2) to shutdown...\n'
+                    'Waiting for move (0) from gnuchess...\nCreated ChessView\n'
                     'ARM exception\ndarwin: process exit 1')
         launch='darwinrun --display-info --work-surface Chess'
         check('ordinary-chess',args.chess,[

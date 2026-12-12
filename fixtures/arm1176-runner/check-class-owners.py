@@ -123,11 +123,17 @@ def text_view_layout(path):
 
 
 def alert_layout(path):
+    parent,size,fields,sends=class_record(path,'UIPushButton')
+    assert (parent,size,fields['_title'])==('UIControl',84,(52,'@"NSString"'))
+    assert sends['-title']==('@8@0:4',0x323f0958)
     parent,size,fields,sends=class_record(path,'UIAlertSheet')
     assert parent=='UIView' and size==96
     assert [fields[k] for k in ('_delegate','_titleLabel','_bodyTextLabel','_context','_defaultButton','_buttons')]==[
         (28,'@'),(32,'@"UITextLabel"'),(36,'@"UITextLabel"'),(44,'@'),(48,'@"UIPushButton"'),(72,'@"NSMutableArray"')]
     for key,type_,imp in [('initWithTitle:buttons:defaultButtonIndex:delegate:context:','@28@0:4@8@12i16@20@24',0x3241236c),
+                          ('presentSheetFromAboveView:','v12@0:4@8',0x32414e18),('setTitle:','v12@0:4@8',0x32412abc),
+                          ('setDelegate:','v12@0:4@8',0x32413420),('delegate','@8@0:4',0x324134c4),
+                          ('addButtonWithTitle:','@12@0:4@8',0x324133a8),
                           ('setBodyText:','v12@0:4@8',0x32412b34),('buttonCount','i8@0:4',0x32413400),
                           ('popupAlertAnimated:','v12@0:4c8',0x32414dd0),('dismiss','v8@0:4',0x32414e38),
                           ('_buttonClicked:','v12@0:4@8',0x3241351c)]:

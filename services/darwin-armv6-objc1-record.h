@@ -14,7 +14,7 @@ _Static_assert(sizeof(struct cls)==48, "ARM ObjC1 class record");
 #define METHOD(name,type,fn) {name,type "8@0:4",(imp)fn}
 extern const struct cls foundation_object, foundation_meta;
 /* Provider-private storage, outside the fragile instance; reset by +alloc. */
-struct sheet_content { id title,body,buttons[2]; unsigned count; int preferred; };
+struct sheet_content { id title,body,buttons[3],anchor; unsigned count; int preferred; };
 struct instance_extra {
     union { unsigned words[4]; struct rgb_color *background; float translation[2]; };
     id parent,first,next; unsigned managed;

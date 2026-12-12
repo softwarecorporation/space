@@ -114,7 +114,7 @@ meta: metaclass app,principal
 bm: metaclass view,board
 methods: .long 0,5,launch+0x1000,lt+0x1000,LAUNCHED,action+0x1000,at+0x1000,CLICK,event+0x1000,et+0x1000,KEY
 .long 0x5694,lt+0x1000,0x2a48,callback+0x1000,at+0x1000,0x2c44
-bmethods: .long 0,2,draw+0x1000,dt+0x1000,DRAW,0x5644,vt+0x1000,NEW_GAME
+bmethods: .long 0,3,draw+0x1000,dt+0x1000,DRAW,0x5644,vt+0x1000,NEW_GAME,callback+0x1000,at+0x1000,CHOSEN
 syms: .long 0,0,2,cls+0x2000,bl+0x2000
 mods: .long 7,16,principal+0x1000,syms+0x2000
 info: .long 0,0

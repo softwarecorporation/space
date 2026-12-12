@@ -1991,7 +1991,7 @@ It runs without an Apple kernel and refuses entry when required imports are miss
 | --- | --- | --- |
 | [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip) | Opens its board, reports “Not Solved” for an incomplete board and “Solved!” for a solution entered by tapping. Confirming **New Game** loads the second bundled puzzle. Cancelling keeps the edits. | The [gameplay check](../fixtures/arm1176-runner/check-sudoku-window.py) uses a focused foreground surface. It does not establish save and restore across launches. |
 | [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | With display information, a focused work surface and a selected ARM shell, the original app shows the prompt, accepts keyboard commands, displays child output and reaps the child on exit. | The test shell supports `echo` and `exit`. The raw PTY has no local echo. The plain-text buffer holds 255 UTF-8 bytes. There is no on-screen keyboard or WebKit. |
-| [iPhone Chess r23](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-chess/Chess-r23.zip) | The [original executable](../scripts/check-arm1176-macho.py) resolves all 229 references. With display metadata and a work surface it constructs the board and controller, forks, tolerates a denied PID write and starts its reader thread. Selecting `pieceglow.png` also exercises `UIImageView` initialization. | The main thread stops at `presentSheetFromAboveView:`. A selected `gnuchess` is readable but lacks execute permission. The 261,296-byte engine also exceeds the 16 KiB child limit and requires concurrent pipe I/O. No playable board or audio output yet. |
+| [iPhone Chess r23](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-chess/Chess-r23.zip) | The [original executable](../scripts/check-arm1176-macho.py) resolves all 229 references. With display metadata and a work surface it configures both sheets and logs `Created ChessView`. Its reader closes the pipes and waits for the failed child. | The reader retries a closed descriptor and stops at `componentsSeparatedByString:` before the board appears. Selecting `gnuchess` grants read access only. The 261,296-byte engine also exceeds the 16 KiB child limit and requires concurrent pipe I/O. No playable board or audio output yet. |
 
 The [ARM SDK client](../fixtures/arm1176-runner/files-sdk.m) checks decimal and
 punctuation membership, first matches, empty strings and misses. Searches on
@@ -2176,8 +2176,9 @@ and `0x603c` also resolve to zero. The [ARM SDK client](../fixtures/arm1176-runn
 uses the separate connected receivers; it exercises the original alert button array sends,
 mutable insertion, indexed lookup and element ownership. UIKit's `.objc_class_name_UIAlertSheet`
 at `0x601c` resolves to zero. The connected 96-byte sheet at the separate class reference
-supports one or two buttons on the focused work window. The [QEMU gate](../fixtures/arm1176-runner/check-navigation.py)
+supports one to three buttons on the focused work window. The [QEMU gate](../fixtures/arm1176-runner/check-navigation.py)
 checks original alert and delegate methods in a separate guest, including actual scanout, dismissal and a `newGame` observer.
+It also builds a sheet incrementally and clicks each of three buttons at both output scales. This is separate from the Chess launch.
 Libobjc's `.objc_class_name_Protocol` at `0x6038` and Foundation's `.objc_class_name_NSNumber`
 at `0x6030` bind to zero. The [SDK guest](../fixtures/arm1176-runner/protocol-sdk.m) uses the
 separate receivers. It looks up the original local `NSCoding` record by name, checks direct

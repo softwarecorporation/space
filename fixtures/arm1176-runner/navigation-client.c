@@ -25,6 +25,10 @@ void clicked(id self,const char *sel,id bar,int side) {
     mark(side ? 'L' : 'R');
 }
 void new_game(id board,const char *sel) { mark('N'); }
+void chosen(id board,const char *sel,id sheet,int tag) {
+    require(send(sheet,"delegate")==board && send(sheet,"buttonCount")== (id)3);
+    send(sheet,"dismiss"); mark('0'+tag);
+}
 void without_seat(id self,const char *sel,id unused) {
     init_application(self,"initApplication");
     mark('V'); send(self,"alertEvent:",(id)0); mark('!');
@@ -60,6 +64,19 @@ signed char key(id self,const char *sel,const unsigned char *e) {
     }
     if (k=='s') send((id)self[7],"stopAnimation");
     if (k=='i') configuration(self);
+    if (k=='m') {
+        id a=send(send(*(id *)0x8018,"alloc"),"initWithFrame:",(struct rect){0,0,240,0});
+        id board=(id)self[4];
+        send(a,"presentSheetFromAboveView:",board);
+        send(a,"setDelegate:",board);
+        send(a,"setTitle:",(id)0x6110); send(a,"setBodyText:",(id)0x6130);
+        for (unsigned i=0;i<3;i++) {
+            id text=i==0 ? (id)0x6100 : i==1 ? (id)0x6110 : (id)0x6180;
+            id button=send(a,"addButtonWithTitle:",text);
+            require(button && send(button,"title")==text);
+        }
+        send(a,"popupAlertAnimated:",1); send(a,"release");
+    }
     if (k=='n' || k=='o' || k=='u') {
         send(self,"alertEvent:",k=='n' ? (id)0 : (k=='o' ? (id)0x6120 : (id)0x6130));
         id a=(id)self[6]; require(a && send(a,"buttonCount")== (id)(k=='n' ? 2 : 1) && send(a,"retainCount")== (id)2);

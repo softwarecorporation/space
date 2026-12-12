@@ -83,6 +83,16 @@ async def check(image,out,small):
                     if pixel(img,int(px*s),int(py*s))==expected: return
                     await asyncio.sleep(.05)
                 raise AssertionError((name,px,py,expected))
+            for tag in (3,1,2):
+                await pointer(25,22)
+                await hmp('sendkey m'); assert await read(b'\n')==b'm\n'
+                modal=await capture('three')
+                glyphs(modal,x+8,y+3,208,'Check','263644'); glyphs(modal,x+8,y+27,208,'Not Solved','263644')
+                for i,label in enumerate(('New','Check','OK')):
+                    glyphs(modal,x+16+72*i,y+63,48,label,'415869' if i else '426981')
+                await pointer(x+20+72*(tag-1),y+70); await click()
+                assert await read(b'\n')==f'{tag}\n'.encode()
+                await color('dismissed',x+2,y+2,'000000')
             for key,body,two,tag in [('n','New Game?',True,2),('n','New Game?',True,1),('o','Solved!',False,1),('u','Not Solved',False,1)]:
                 await pointer(25,22) # Keep the compositor cursor off the glyphs under test.
                 await hmp('sendkey '+key); assert await read(b'\n')==key.encode()+b'\n'
