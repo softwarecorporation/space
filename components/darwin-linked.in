@@ -120,13 +120,6 @@ fn darwin-provider-body-va(idx: Int) -> Int {
   return darwin-library-va[idx] + 4096
 }
 
-// Class and metaclass imports have the same provider and runtime requirements.
-fn darwin-objc-prefix(name: Int, len: Int) -> Int {
-  if len > 14 && memcmp(name, "_OBJC_CLASS_$_", 14) == 0 { return 14 }
-  if len > 18 && memcmp(name, "_OBJC_METACLASS_$_", 18) == 0 { return 18 }
-  return 0
-}
-
 // Indexed by provider, as for darwin-library-pages. Only these revisions
 // record their full RX size immediately before the trailing tag.
 var darwin-sized-tags: [String] = ["", "", "", "", "", "", "", "", "", "", "", "",

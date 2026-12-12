@@ -44,7 +44,8 @@ def uleb(value):
 def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
           weak_nlist=False, symbol_flags=0, unresolved=False, weak_then_strong=False,
           dylib=False, bad_addend=0, missing_done=False, locals=0, absolute=None,
-          extra_weak=None, pointer_kind=6, wrong_slot=False, optional_ok=None, mixed=None):
+          extra_weak=None, pointer_kind=6, wrong_slot=False, optional_ok=None, mixed=None,
+          classref=None):
     base = 0 if dylib else VA
     second_slot = extra_weak in ('bound', 'omitted')
     slots = n + (absolute is not None) + second_slot + (mixed is not None)
@@ -74,6 +75,10 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
             pack('<I', commands, at + 64, sections)
             pack('<QQ', commands, at + 72 + 32, base + PAGE, (n if mixed else slots) * 8)
             pack('<I', commands, at + 72 + 64, absolute[0] if absolute else pointer_kind)
+            if classref:
+                pack('<16s16s', commands, at + 72,
+                     b'__objc_superrefs' if classref == 'section' else b'__objc_classrefs',
+                     b'__TEXT' if classref == 'segment' else b'__DATA')
             if mixed:
                 pack('<QQ', commands, at + 152 + 32, base + PAGE + n*8, 8)
                 pack('<II', commands, at + 152 + 64, 7, n)  # strong lazy use, same nlist
@@ -101,6 +106,8 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
         first_weak = weak_then_strong and i == 0
         last = i == n - 1
         symbol = name(0) if unresolved and last else name(i)
+        if last and classref and classref != 'function':
+            symbol = b'_OBJC_CLASS_$_Optional\0'
         entries.extend(struct.pack('<IBBBBQ', len(strings), 1, 0,
                                    0x40 if first_weak or (weak_nlist and last) else 0, ordinal(i), 0))
         strings.extend(symbol)
@@ -152,6 +159,8 @@ def check(bind, frames, seen, n, *, hole=None, wrong_ordinal=False, swap=False,
     assert phys + len(frames) <= 2**32
     pages = (C.c_uint64 * 3)(phys, phys + PAGE, phys + 2*PAGE)
     frames[:] = b'\xa5' * len(frames)
+    if classref and classref != 'occupied':
+        pack('<Q', frames, PAGE + (n-1)*8, 0)
     if second_slot:
         pack('<Q', frames, PAGE + n*8, 0)  # zero alone must not prove a bind
     if mixed == 'missing-strong':
@@ -324,18 +333,31 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
   return 0x40000000 + importer * 0x100000 + ordinal * 4096 + n * 8
 }}
 ''')
-    obj, lib = build / 'bind.o', build / 'bind.so'
+    # SCI and boot use C strings for section and class names. Native objects
+    # use length-prefixed strings, so they cannot exercise these comparisons.
+    code = mmap.mmap(-1, 256 * 1024, flags=mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS)
+    base = C.addressof(C.c_char.from_buffer(code))
+    image = build / 'bind.sci'
     subprocess.run([args.compiler.resolve(), 'compile', '--target', 'native', '--target-triple',
-                    'x86_64-unknown-none', '--linkage', 'static-lib', '--entry', 'darwin-linked-bind',
-                    '--path', harness, '--out', obj], check=True)
-    # No libc/allocator fallback when executing freestanding code on the host.
-    subprocess.run(['cc', '-nostdlib', '-shared', '-Wl,-z,defs,-z,noexecstack', obj, '-o', lib], check=True)
-    bind = getattr(C.CDLL(str(lib)), 'darwin-linked-bind')
-    bind.argtypes, bind.restype = [C.c_int64] * 5, C.c_int64
+                    'x86_64-unknown-none', '--emit', 'sci', '--base', hex(base), '--entry', 'darwin-linked-bind',
+                    '--path', harness, '--out', image], check=True)
+    raw = image.read_bytes()
+    magic, caps, entry, size, _, _, imports, _ = struct.unpack_from('<8Q', raw)
+    assert (magic, caps, entry, size, imports) == (0x5343490000000002, 0, base + 64, len(raw), 0)
+    code.write(raw)
+    if C.CDLL(None).mprotect(C.c_void_p(base), len(code), mmap.PROT_READ | mmap.PROT_EXEC):
+        raise OSError('cannot seal compiled binder RX')
+    bind = C.CFUNCTYPE(C.c_int64, *([C.c_int64] * 5))(entry)
     seen = (C.c_ubyte * (512 * 32 + 2))()
     C.memset(seen, 0xda, C.sizeof(seen))  # reused, not cleared by the caller
     for dylib in (False, True):
         check_rebase_limit(bind, seen, dylib, 8192 if dylib else 4096)
+        for case in ('vacant', 'function', 'section', 'segment', 'occupied', 'flags', 'lazy', 'addend'):
+            check(bind, frames, seen, 4 if case == 'lazy' else 3, dylib=dylib,
+                  classref=case, unresolved=True, weak_nlist=True, symbol_flags=1,
+                  pointer_kind=0 if case == 'flags' else 0x10000000,
+                  bad_addend=16 if case == 'addend' else 0,
+                  optional_ok=dylib and case == 'vacant')
         for mode, options in (('paired', {}), ('missing-strong', {}), ('wrong-indirect', {}),
                               ('paired', {'pointer_kind': 7}), ('paired', {'unresolved': True}),
                               ('paired', {'bad_addend': 16}), ('paired', {'wrong_ordinal': True})):

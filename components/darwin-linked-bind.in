@@ -54,6 +54,47 @@ fn darwin-fixup-name(p: Int, end: Int) -> Int {
   return -1
 }
 
+// Class and metaclass imports have the same provider and runtime requirements.
+fn darwin-objc-prefix(name: Int, len: Int) -> Int {
+  if len > 14 && memcmp(name, "_OBJC_CLASS_$_", 14) == 0 { return 14 }
+  if len > 18 && memcmp(name, "_OBJC_METACLASS_$_", 18) == 0 { return 18 }
+  return 0
+}
+
+// Both images use the same six-byte RIP-relative indirect jump encoding.
+fn darwin-stub-slot(image: Int, section: Int, index: Int) -> Int {
+  let off = 6 * index
+  let ins = image + load32(section + 48) + off
+  if load16(ins) != 0x25ff { return -1 }
+  return load64(section + 32) + off + 6 + ((load32(ins + 2) << 32) >> 32)
+}
+
+// A stub's code and indirect-symbol row must both be independent of this
+// data import. In particular a forged jump must not repurpose a valid GOT.
+fn darwin-class-slot-not-called(image: Int, plan: Int, va: Int, idx: Int) -> Int {
+  let dysym = load64(plan + 328)
+  let table = image + load32(dysym + 56)
+  let symbol = load32(dysym + 24) + idx
+  let cmd = image + 32
+  let end = cmd + load32(image + 20)
+  while cmd < end {
+    if load32(cmd) == 0x19 {
+      for i in 0..load32(cmd + 64) {
+        let s = cmd + 72 + i * 80
+        if load8(s + 64) == 8 {
+          if load32(s + 72) != 6 { return 0 }
+          for j in 0..(load64(s + 40) / 6) {
+            let dest = darwin-stub-slot(image, s, j)
+            if dest < 0 || dest == va || load32(table + 4 * (load32(s + 68) + j)) == symbol { return 0 }
+          }
+        }
+      }
+    }
+    cmd = cmd + load32(cmd + 4)
+  }
+  return 1
+}
+
 // Inspection checked the nlist partitions, types, ordinals and string offsets.
 // Preflight the undefined tail only; local debug entries have no provider.
 fn darwin-fixup-imports(image: Int, plan: Int, importer: Int, seen: Int) -> Int {
@@ -264,10 +305,18 @@ fn darwin-fixup-stream(image: Int, p: Int, end: Int, mode: Int, plan: Int, pages
             if darwin-dylib-import-use(image, plan, va, ordinal, name, length, importer, mode, idx) == 0 { return -8 }
             if mixed || stub == 0 {
               let s = darwin-image-section(image, va, 8)
-              if s == 0 || load8(s + 64) != 6 { return -8 }
-              let dysym = load64(plan + 328)
-              let row = load32(s + 68) + (va - load64(s + 32)) / 8
-              if load32(image + load32(dysym + 56) + row * 4) != load32(dysym + 24) + idx { return -8 }
+              if s == 0 { return -8 }
+              if load8(s + 64) == 6 {
+                let dysym = load64(plan + 328)
+                let row = load32(s + 68) + (va - load64(s + 32)) / 8
+                if load32(image + load32(dysym + 56) + row * 4) != load32(dysym + 24) + idx { return -8 }
+              } else {
+                // A framework's optional class references have no indirect table.
+                // Only a vacant data slot can remain nil, never a call target.
+                if importer != 1 || mixed || load64(slot) != 0 || darwin-objc-prefix(name, length) != 14 { return -8 }
+                if load32(s + 64) != 0x10000000 || darwin-li-name(s, 16, "__objc_classrefs") == 0 || darwin-li-name(s + 16, 16, "__DATA") == 0 { return -8 }
+                if darwin-class-slot-not-called(image, plan, va, idx) == 0 { return -8 }
+              }
             }
             store64(slot, stub)
           }

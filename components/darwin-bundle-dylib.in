@@ -83,40 +83,6 @@ fn darwin-dylib-class-export(va: Int, name: Int, n: Int, prefix: Int) -> Int {
   return 0
 }
 
-// Both images use the same six-byte RIP-relative indirect jump encoding.
-fn darwin-stub-slot(image: Int, section: Int, index: Int) -> Int {
-  let off = 6 * index
-  let ins = image + load32(section + 48) + off
-  if load16(ins) != 0x25ff { return -1 }
-  return load64(section + 32) + off + 6 + ((load32(ins + 2) << 32) >> 32)
-}
-
-// A stub's code and indirect-symbol row must both be independent of this
-// data import. In particular a forged jump must not repurpose a valid GOT.
-fn darwin-class-slot-not-called(image: Int, plan: Int, va: Int, idx: Int) -> Int {
-  let dysym = load64(plan + 328)
-  let table = image + load32(dysym + 56)
-  let symbol = load32(dysym + 24) + idx
-  let cmd = image + 32
-  let end = cmd + load32(image + 20)
-  while cmd < end {
-    if load32(cmd) == 0x19 {
-      for i in 0..load32(cmd + 64) {
-        let s = cmd + 72 + i * 80
-        if load8(s + 64) == 8 {
-          if load32(s + 72) != 6 { return 0 }
-          for j in 0..(load64(s + 40) / 6) {
-            let dest = darwin-stub-slot(image, s, j)
-            if dest < 0 || dest == va || load32(table + 4 * (load32(s + 68) + j)) == symbol { return 0 }
-          }
-        }
-      }
-    }
-    cmd = cmd + load32(cmd + 4)
-  }
-  return 1
-}
-
 // The classic trie has no separate function/data flag. Check both ends.
 fn darwin-dylib-import-use(image: Int, plan: Int, va: Int, ordinal: Int, name: Int, n: Int, importer: Int, mode: Int, idx: Int) -> Int {
   if importer != 0 || ordinal != darwin-dylib-ordinal { return 1 }

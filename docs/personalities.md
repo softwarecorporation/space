@@ -52,8 +52,9 @@ stop with `EINVAL`. With the current guest libxar, the loader accepts all 293
 framework import records and completes Sparkle's 5,564 pointer rebases.
 Framework rebase streams allow 8,192 actions. Executable rebases and all
 bind streams retain the 4,096 limit. Sparkle now resolves its legacy log
-calls. The next regular bind is blocked by the missing optional
-`NSURLSession` class in `__objc_classrefs`.
+calls and leaves the optional `NSURLSession` and `NSURLSessionConfiguration`
+class references nil. The framework finishes binding. The loader then stops
+on the Sloth executable's `_CopyProcessName` import before entry.
 Binding the lookup function does not mean Sparkle's optional
 CoreFoundation symbols exist.
 
@@ -97,7 +98,10 @@ The personality maps a thin x86_64 macOS PIE at its preferred address, resolves
 classic dyld bindings in private frames, then installs the final text/data page
 permissions. It tracks up to 512 undefined imports by symbol and library ordinal,
 and checks each has a completed bind before entry. An absent weak symbol in
-a selected system library binds to null only at its matching nonlazy pointer.
+a selected system library can bind to null at its matching nonlazy pointer.
+A framework can also leave an absent weak class nil in a vacant, non-callable
+`__DATA,__objc_classrefs` slot with `S_ATTR_NO_DEAD_STRIP`. This requires a
+regular bind with no addend and a matching weak class declaration.
 A missing strong symbol, an unavailable required library, or an incomplete
 bind still refuses launch. Optional libraries and weak-definition coalescing
 are not supported.
