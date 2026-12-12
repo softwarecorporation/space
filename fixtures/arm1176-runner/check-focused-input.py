@@ -90,6 +90,10 @@ async def check_terminal(vm,read,qmp,out):
             await screen('output',[b'$ fish',b'$ '])
             await keys('echo sky\n')
             await screen('second',[b'$ fish',b'$ sky',b'$ '])
+            await keys('exit 256\n')
+            await screen('invalid-status',[b'$ fish',b'$ sky',b'$ invalid status',b'$ '])
+            await keys('echo still here\n')
+            await screen('recovered',[b'$ fish',b'$ sky',b'$ invalid status',b'$ still here',b'$ '])
             await keys('exit 43\n')
             # v85 reaps the child but its SIGCHLD handler always exits 1.
             assert await read(b'space> ')==b'ARM interpreted _exit\ndarwin: process exit 1\nspace> '
