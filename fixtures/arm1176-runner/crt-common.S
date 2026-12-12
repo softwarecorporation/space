@@ -16,15 +16,25 @@
 .set imports,1
 #endif
 image:
+#ifdef COMMON_POINTER
+.long 0xfeedface,12,6,2,9,entry-commands,0x85
+#else
 .long 0xfeedface,12,6,2,10,entry-commands,0x85
+#endif
 commands:
 segment __PAGEZERO,0,0,4096,0,0,0,0
 segment __TEXT,1,0x1000,4096,0,4096,7,5
 section __text,__TEXT,0x1000+entry-image,text_end-entry,entry-image,0x80000400
+#ifdef COMMON_POINTER
+segment __DATA,2,0x2000,0x6000,4096,4096,7,3
+section __nl_symbol_ptr,__DATA,0x2000,8,4096,6
+section __common,__DATA,0x7000,20,0,1
+#else
 segment __DATA,1,0x2000,4096,4096,4096,7,3
 section __nl_symbol_ptr,__DATA,0x2000,4*imports,4096,6
 segment __DATA__,1,0x7000,4096,0,0,7,3
 section __common,__DATA__,0x7000,20,0,1
+#endif
 segment __LINKEDIT,0,0x8000,4096,8192,end-symbols,7,1
 .long 14,28,12
 .asciz "/usr/lib/dyld"
@@ -35,7 +45,7 @@ dylib:
 .balign 4
 symcmd:
 .long 2,24,symbols-image,4+imports,strings-image,end-strings
-.long 11,80,0,0,0,4,4,imports,0,0,0,0,0,0,indirect-image,imports,0,0,0,0
+.long 11,80,0,0,0,4,4,imports,0,0,0,0,0,0,indirect-image,(indirect_end-indirect)/4,0,0,0,0
 .long 5,84,1,17
 .zero 60
 .long 0x1000+entry-image,0
@@ -111,7 +121,12 @@ start_observe: .incbin "mach-start-client.text"
     bne 1b
     str r4,[r3,#12]
 #endif
+#ifdef COMMON_POINTER
+    mov r3,#0x2000
+    ldr r3,[r3,#4]  // observe the CRT globals through the main-image pointer slot
+#else
     mov r3,#0x7000
+#endif
     bl observe
     mov ip,#0x2000
     ldr pc,[ip]
@@ -159,6 +174,9 @@ test_cell: .long CTHREAD_PROBE
 text_end:
 .org 4096
 .zero 4*imports
+#ifdef COMMON_POINTER
+.long 0x7000
+#endif
 .org 8192
 symbols:
 .macro definition str, address
@@ -187,6 +205,9 @@ PTHREAD_API(NLIST)
 START_API(NLIST)
 #endif
 indirect: .long 4
+#ifdef COMMON_POINTER
+.long 0  // defined _NXArgc, not an import from libSystem
+#endif
 #if defined(HISTORICAL_MACH_HOOK) || defined(CTHREAD_IMPORT)
 .long 5
 #endif
@@ -197,6 +218,7 @@ indirect: .long 4
 .set index,index+1
 .endr
 #endif
+indirect_end:
 strings: .byte 0
 argc_name: .asciz "_NXArgc"
 argv_name: .asciz "_NXArgv"

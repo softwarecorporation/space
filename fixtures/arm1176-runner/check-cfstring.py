@@ -109,6 +109,11 @@ def check(args,out,boot):
         unsupported='\nARM unsupported dynamic bindings; no entry\ndarwin: process exit 2'
         launch('permissions',[('darwinrun literal '+m,header+(fault if m in 'wpcx' else 'ARM exception\ndarwin: process exit 1')) for m in 'wpcxbeu'])
         invalid='ARM invalid dynamic image\ndarwin: process exit 2'
+        empty=bytearray(blob); struct.pack_into('<2I',empty,0x5108,0x6303,0); exe.write_bytes(empty)
+        launch('empty-zerofill',[('darwinrun literal A',header+'ARM interpreted _exit\ndarwin: process exit 0'),
+                                 ('darwinrun literal p',header+fault)])
+        struct.pack_into('<I',empty,0x5108,0x6304); exe.write_bytes(empty)
+        launch('empty-past-zerofill',[('darwinrun literal A',invalid)])
         for label,off,value,expected in [
             ('owner',0x6000+2*12+4,0x02000001,header+'ARM resolved 2/3 references; first unsupported 6100 ___CFConstantStringClassReference from /usr/lib/libobjc.A.dylib'+unsupported),
             ('compatibility',blob.index(owner.encode())-4,149<<16,header+f'ARM resolved 2/3 references; first unsupported 6100 {symbol} from {owner}'+unsupported),

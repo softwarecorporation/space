@@ -754,7 +754,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     pagezero_bytes=plan.pagezero_bytes;
     char line[576]; /* inspector limits each borrowed name to 255 bytes */
     __builtin___sprintf_chk(line, 0, sizeof line, "ARMv6 entry %x segments %u dylibs %u imports %u indirect %u relocations %u",
-           plan.entry, plan.segments, plan.libraries, plan.imports, plan.indirect, plan.refs-plan.indirect);
+           plan.entry, plan.segments, plan.libraries, plan.imports, plan.indirect, plan.relocations);
     puts(line);
     enum provider libs[32];
     unsigned missing_library = 0,cs=0,cf=0,sys=0,gcc=0;
@@ -965,6 +965,10 @@ static void enter_arm(const arm_bus_t *bus, uint32_t pc, uint32_t sp, uint32_t l
     arm_set_mode(&cpu, ARM_MODE_USR);
     cpu.cp15.cpacr |= (3u << ARM_CPACR_CP10_SHIFT) | (3u << ARM_CPACR_CP11_SHIFT);
     cpu.vfp_fpexc = ARM_FPEXC_EN;
+        if (plan.ref[j].literal_isa && !read32(NULL,plan.ref[j].va+12)) {
+            /* The zero length word itself is a NUL in the sealed descriptor. */
+            write32(NULL,plan.ref[j].va+8,plan.ref[j].va+12);
+        }
     if (pc & 1) cpu.cpsr |= ARM_CPSR_T;
     cpu.r[15] = pc & ~1u; cpu.r[14] = lr; cpu.r[13] = sp;
 }

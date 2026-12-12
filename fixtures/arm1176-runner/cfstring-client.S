@@ -10,10 +10,11 @@ segment __PAGEZERO,0,0,4096,0,0,0,0
 segment __TEXT,2,0x1000,0x5000,0,0x5000,7,5
 section __text,__TEXT,0x1000+entry-image,text_end-entry,entry-image,0x80000400
 section __cstring,__TEXT,0x53ac,strings_end-payload,0x43ac,2
-segment __DATA,3,0x6000,4096,0x5000,4096,7,3
+segment __DATA,4,0x6000,4096,0x5000,0x300,7,3
 section __nl_symbol_ptr,__DATA,0x6000,8,0x5000,6
 section __data,__DATA,0x6008,36,0x5008,0
 section LIT_SECTION,__DATA,0x6100,16*N,0x5100,0x200
+section __bss,__DATA,0x6300,4,0,1
 segment __LINKEDIT,0,0x7000,4096,0x6000,end-symbols,7,1
 .long 14,28,12
 .asciz "/usr/lib/dyld"

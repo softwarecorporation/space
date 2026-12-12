@@ -19,7 +19,7 @@ static int string(const unsigned char *p, uint32_t n, int padded) {
 
 static int segment(const unsigned char *p, uint32_t n, uint32_t bytes, uint32_t headers,
                    uint32_t *seen, uint32_t *vm_end, uint32_t *file_end, uint32_t *link,
-                   const struct arm_section **text, uint32_t *common_index, struct arm_image *a) {
+                   const struct arm_section **text, struct arm_image *a) {
     static const char names[][16] = {"__PAGEZERO", "__TEXT", "__DATA", "__DATA__", "__OBJC", "__LINKEDIT"};
     static const char text_name[16] = "__text";
     unsigned kind = 0;
@@ -50,13 +50,13 @@ static int segment(const unsigned char *p, uint32_t n, uint32_t bytes, uint32_t 
         r->va = u32(s+32); r->size = u32(s+36); r->offset = u32(s+40);
         r->flags = u32(s+56); r->first = u32(s+60); r->stride = u32(s+64);
         uint32_t type = r->flags & SECTION_TYPE, align = u32(s+44);
+        static const char common_name[16] = "__common";
+        if ((kind == 2 || kind == 3) && r->flags == S_ZEROFILL && !memcmp(s,common_name,16))
+            r->role = common_storage;
         if (kind == 3) {
             /* The early ARM CRT puts its globals in a separate fileless
              * segment. Map only the declared zero-fill extent, not its padding. */
-            static const char common_name[16] = "__common";
-            if (ns == 1 && !off && !fs && r->flags == S_ZEROFILL && !memcmp(s,common_name,16))
-                *common_index = a->sections; /* n_sect is one-based */
-            else a->layout_supported = 0;
+            if (ns != 1 || off || fs || r->role != common_storage) a->layout_supported = 0;
         }
         if (memcmp(s+16,p+8,16) || !r->size || r->va < next || !fits(r->va, r->size, *vm_end) ||
             align > arm_vm_page_shift || (r->va & ((1u<<align)-1)) || u32(s+48) || u32(s+52)) return 0;
@@ -132,6 +132,9 @@ static int ascii_literal(const unsigned char *file, const struct arm_image *a, c
     if (u32(obj) || u32(obj+4)!=0x7c8) return 0;
     for (unsigned i=0;i<a->sections;++i) {
         const struct arm_section *s=&a->section[i];
+        /* A linker may store the empty string's NUL in zero-fill. The
+         * binder substitutes an immutable NUL before exposing the literal. */
+        if (!len && s->flags==S_ZEROFILL && bytes>=s->va && bytes-s->va<s->size) return 1;
         if (s->role!=cstrings || s->prot!=1 || s->flags!=S_CSTRING_LITERALS || bytes<s->va) continue;
         uint32_t off=bytes-s->va;
         if (off>=s->size || len>=s->size-off) continue;
@@ -151,7 +154,7 @@ int arm_inspect(const unsigned char *f, uint32_t bytes, struct arm_image *a) {
         (MH_DYLDLINK | MH_TWOLEVEL | MH_NOUNDEFS)) return 0;
     const unsigned char *sy = NULL, *dy = NULL, *state = NULL, *hints = NULL;
     const struct arm_section *text = NULL;
-    uint32_t seen = 0, lastva = 0, lastoff = 0, link = 0, pos = 28, hdr = 28+u32(f+20), common_index = 0;
+    uint32_t seen = 0, lastva = 0, lastoff = 0, link = 0, pos = 28, hdr = 28+u32(f+20);
     int dyld = 0, uuid = 0;
     for (unsigned i = 0; i < u32(f+16); ++i) {
         if (!fits(pos,8,hdr)) return 0;
@@ -160,7 +163,7 @@ int arm_inspect(const unsigned char *f, uint32_t bytes, struct arm_image *a) {
         if (n < 8 || (n&3) || !fits(pos,n,hdr)) return 0;
         switch (u32(p)) {
         case LC_SEGMENT:
-            if (!segment(p,n,bytes,hdr,&seen,&lastva,&lastoff,&link,&text,&common_index,a)) return 0;
+            if (!segment(p,n,bytes,hdr,&seen,&lastva,&lastoff,&link,&text,a)) return 0;
             break;
         case LC_LOAD_DYLIB:
             if (n <= 24 || u32(p+8) != 24 || !string(p+24,n-24,1) || a->libraries >= 32) return 0;
@@ -197,7 +200,7 @@ int arm_inspect(const unsigned char *f, uint32_t bytes, struct arm_image *a) {
     for (unsigned j=32; j<56; j+=4) if (u32(dy+j)) return 0;
     if (u32(dy+72) || u32(dy+76) || (hints && (u32(hints+12) != undefs || !table(u32(hints+8),undefs,4,bytes,&end))) ||
         (nr && !table(rel,nr,8,bytes,&end)) || (ni && !table(ind,ni,4,bytes,&end)) || !table(str,len,1,bytes,&end)) return 0;
-    a->imports = undefs; a->indirect = ni;
+    a->imports = undefs; a->indirect = ni; a->relocations = nr;
     for (unsigned i = first; i < num; ++i) {
         const unsigned char *s = f+sym+i*12;
         uint32_t idx = u32(s);
@@ -228,12 +231,13 @@ int arm_inspect(const unsigned char *f, uint32_t bytes, struct arm_image *a) {
             if (va<c->va || va-c->va>=c->size || (local ?
                 ((s[4]&~N_PEXT)!=N_SECT || s[6]) :
                 (s[4]!=(N_SECT|N_EXT) || (s[6]&~REFERENCED_DYNAMICALLY) ||
-                 (s[5]!=common_index && (c->role!=instructions || s[6]))))) {
+                 (c->role!=common_storage && (c->role!=instructions || s[6]))))) {
                 a->layout_supported=0; break;
             }
         }
     }
     uint32_t used = 0;
+    uint16_t indirect_symbol[arm_max_refs]; /* original nlist of each external reference */
     for (unsigned j=0; j<a->sections; ++j) {
         const struct arm_section *s = &a->section[j];
         unsigned typ = s->flags & SECTION_TYPE;
@@ -242,9 +246,21 @@ int arm_inspect(const unsigned char *f, uint32_t bytes, struct arm_image *a) {
         if (s->first != used || entries > ni-used) return 0;
         for (unsigned k=0; k<entries; ++k) {
             uint32_t idx = u32(f+ind+4*used++);
-            if (idx < first || idx >= num) return 0;
+            if (idx >= num) return 0;
             const unsigned char *n = f+sym+12*idx;
+            if (idx < first) {
+                /* Preferred-address __common is already linked. Never treat a
+                 * main-image data pointer as a library import or code stub. */
+                if (typ != S_NON_LAZY_SYMBOL_POINTERS || idx < u32(dy+16) || n[4] != (N_SECT|N_EXT) ||
+                    !n[5] || n[5] > a->sections || n[7] || (n[6] & ~REFERENCED_DYNAMICALLY)) return 0;
+                const struct arm_section *target = &a->section[n[5]-1];
+                uint32_t va = u32(n+8);
+                if (target->role != common_storage || va < target->va || va-target->va >= target->size ||
+                    u32(f+s->offset+4*k) != va) return 0;
+                continue;
+            }
             if (idx-first < arm_max_refs) referenced[idx-first] = 1;
+            indirect_symbol[a->refs] = idx;
             a->ref[a->refs++] = (struct arm_reference){s->va+k*stride,typ,n[7],0,(const char *)f+str+u32(n)};
         }
     }
@@ -262,12 +278,12 @@ int arm_inspect(const unsigned char *f, uint32_t bytes, struct arm_image *a) {
                 slot=s->va+off+12+u32(code+12);
             else { a->layout_supported=0; continue; }
             unsigned k=0;
-            for (;k<ni;++k) if (a->ref[k].va==slot && a->ref[k].kind==S_LAZY_SYMBOL_POINTERS &&
-                u32(f+ind+4*k)==u32(f+ind+4*(s->first+off/s->stride))) break;
-            if (k==ni) a->layout_supported=0;
+            for (;k<a->refs;++k) if (a->ref[k].va==slot && a->ref[k].kind==S_LAZY_SYMBOL_POINTERS &&
+                indirect_symbol[k]==u32(f+ind+4*(s->first+off/s->stride))) break;
+            if (k==a->refs) a->layout_supported=0;
         }
     }
-    unsigned literals=0;
+    unsigned literals=0, first_relocation=a->refs;
     for (unsigned j=0;j<a->sections;++j) if (a->section[j].role==constant_strings) literals+=a->section[j].size/16;
     for (unsigned i=0; i<nr; ++i) {
         uint32_t addr = u32(f+rel+8*i), info = u32(f+rel+8*i+4), idx = info & 0xffffff;
@@ -281,7 +297,7 @@ int arm_inspect(const unsigned char *f, uint32_t bytes, struct arm_image *a) {
             }
         }
         if (j == a->sections) return 0;
-        for (unsigned k=ni; k<a->refs; ++k) if (a->ref[k].va == addr) return 0;
+        for (unsigned k=first_relocation; k<a->refs; ++k) if (a->ref[k].va == addr) return 0;
         const unsigned char *n = f+sym+12*idx;
         const struct arm_section *s = &a->section[j];
         if (idx-first < arm_max_refs) referenced[idx-first] = 1;

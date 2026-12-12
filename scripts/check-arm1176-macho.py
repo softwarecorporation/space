@@ -122,7 +122,7 @@ def ordinary_launches(root, out, args, cases, common, boot):
                   ('darwinrun pages beyond',fault), ('darwinrun pages readonly',fault), ('darwinrun pages',expected)])
         if label == 'mach-hook':
             check('ordinary-'+label, out/(label+'.macho'), [('darwinrun hook',expected)])
-        if label in ('crt-common','crt-historical'):
+        if label in ('crt-common','crt-historical','common-pointer'):
             prefix = expected.rsplit(' ',1)[0]
             fault = expected.split('\n')[0]+'\nARM memory denied\ndarwin: process exit 1'
             check('ordinary-'+label, out/(label+'.macho'), [
@@ -178,7 +178,7 @@ def main():
     (app / 'Contents/Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': 'arm'}))
     shutil.copyfile(args.runner, app / 'Contents/MacOS/arm')
     run = lambda *cmd: subprocess.run(cmd, check=True, cwd=out)
-    crt_clients = [('crt-common','crt-common',[])]
+    crt_clients = [('crt-common','crt-common',[]), ('crt-common','common-pointer',['-DCOMMON_POINTER'])]
     if args.legacy_crt:
         assert hashlib.sha256(args.legacy_crt.read_bytes()).hexdigest() == '12875045f6878ff0f3998f87d990f3fe25d82b677ee2dfacedb621b3c5b8a7ba'
         run('llvm-objcopy-19','--dump-section','__TEXT,__text=crt1.text',args.legacy_crt.resolve(),out/'crt1-copy.o')
@@ -272,6 +272,11 @@ def main():
         entry = 0x1000+28+struct.unpack_from('<I',termination,20)[0]
         cases.append((label, termination, f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 5 indirect 5 relocations 0'
                       '\nARM interpreted _exit\ndarwin: process exit 231'))
+        if label == 'common-pointer':
+            header = f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 1 indirect 2 relocations 0'
+            changed = bytearray(payload)
+            struct.pack_into('<I',changed,4100,0x7004)  # valid neighbor, wrong definition
+            cases.append(('mismatched-common-pointer',changed,denied))
     # exit without an explicit _exit or atexit import still terminates normally.
     cases.append(('empty-exit',original.replace(b'__exit\0',b'_exit\0\0'),cases[0][2]))
     for label, status in [('live-frame',91), ('live-bare',61)]:
@@ -367,16 +372,18 @@ def main():
         # must be writable data even if every preceding import was well formed.
         struct.pack_into('<I',damaged,31164+35*8,0x2310)
         cases.append(('bad-release-relocation',damaged,denied))
-    combined = out / 'arm-dynamic.bin'
-    pack = [sys.executable,root/'scripts/pack-sci-image.py',args.kernel,combined,f'20:{app}',f'21:{args.libsystem}']
-    commands = []
-    for label, contents, expected in cases:
-        (resources / label).write_bytes(contents)
-        pack.extend(['--bundle-resource',label])
-        commands.append((f'darwinrun arm /Applications/Arm.app/Contents/Resources/{label}',expected))
-    subprocess.run(pack,check=True)
     boot = runpy.run_path(str(root/'scripts/check-arm1176-sudoku.py'))['boot']
-    boot(combined,[*commands,commands[0]],out/'arm-dynamic-serial.log')
+    for start in range(0,len(cases),64):  # at most 64 selected resource files per bundle
+        label = 'arm-dynamic' if not start else f'arm-dynamic-{start}'
+        combined = out / (label+'.bin')
+        pack = [sys.executable,root/'scripts/pack-sci-image.py',args.kernel,combined,f'20:{app}',f'21:{args.libsystem}']
+        commands = []
+        for name, contents, expected in cases[start:start+64]:
+            (resources / name).write_bytes(contents)
+            pack.extend(['--bundle-resource',name])
+            commands.append((f'darwinrun arm /Applications/Arm.app/Contents/Resources/{name}',expected))
+        subprocess.run(pack,check=True)
+        boot(combined,[*commands,commands[0]],out/(label+'-serial.log'))
     ordinary_launches(root, out, args, cases, common, boot)
     if args.iphone_sdk:
         runpy.run_path(str(src/'check-cfstring.py'))['check'](args,out/'cfstring',boot)
