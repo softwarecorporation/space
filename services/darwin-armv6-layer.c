@@ -69,8 +69,13 @@ static void set_bounds(id obj,const char *sel,struct rect r) {
 }
 static void set_delegate(id obj,const char *sel,id delegate) { ((struct layer *)obj)->delegate=delegate; }
 static id delegate(struct layer *l,const char *sel) { return l->delegate; }
+static signed char opaque(struct layer *l,const char *sel) { return (l->flags>>5)&1; }
+static void set_opaque(struct layer *l,const char *sel,signed char value) {
+    l->flags=(l->flags&~32u)|(value ? 32u : 0);
+}
 #define LK_RECT "{CGRect={CGPoint=ff}{CGSize=ff}}"
-LIST(methods,9,METHOD("dealloc","v",layer_dealloc),METHOD("contents","@",lk_contents),
+LIST(methods,11,METHOD("dealloc","v",layer_dealloc),METHOD("contents","@",lk_contents),
+    METHOD("opaque","c",opaque),{"setOpaque:","v12@0:4c8",(imp)set_opaque},
     METHOD("init","@",init),METHOD("frame",LK_RECT,lk_frame),{"setFrame:","v24@0:4" LK_RECT "8",(imp)lk_set_frame},
     METHOD("delegate","@",delegate),{"setDelegate:","v12@0:4@8",(imp)set_delegate},
     METHOD("bounds",LK_RECT,lk_bounds),{"setBounds:","v24@0:4" LK_RECT "8",(imp)set_bounds});

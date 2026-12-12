@@ -377,6 +377,14 @@ for name,cls,mode,size,status in [('keyboard-view','UIKeyboard','KEYBOARD_VIEW',
     run(*pack,name+'.bin',f'20:{out/(name+".macho")}',lib,f'45:{a.translator.resolve()}')
     boot(out/(name+'.bin'),[('darwinrun '+name,transform_header+f'ARM interpreted _exit\ndarwin: process exit {status}')]*2,
          out/(name+'.log'))
+    if name=='textview':
+        changed=bytearray((out/'textview.macho').read_bytes())
+        for mode,label in enumerate(('replaced-text','released-background','released-text'),2):
+            struct.pack_into('<I',changed,symbols('textview.o')['mode'],mode)
+            exe=out/(label+'.macho'); exe.write_bytes(changed)
+            run(*pack,label+'.bin',f'20:{exe}',lib,f'45:{a.translator.resolve()}')
+            boot(out/(label+'.bin'),[('darwinrun textview',transform_header+'ARM memory denied\ndarwin: process exit 1')],
+                 out/(label+'.log'))
     if name=='shellview':
         # The two one-byte bools may share a word but not a byte.
         changed=bytearray((out/'shellview.macho').read_bytes())

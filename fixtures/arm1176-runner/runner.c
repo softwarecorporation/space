@@ -1025,7 +1025,9 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     if ((needed[app_main] || needed[app_cell]) && (!objc || classes!=4)) return 2;
     if (needed[gs_location]) ++region_limit; /* one checked GraphicsServices RX veneer */
     if (needed[default_locale]) ++region_limit;
-    if (colors) {
+    /* UIKit's text defaults own DeviceRGB colors even without client CG imports. */
+    if (colors || (objc && classes==4)) {
+        colors=1;
         region_ceiling+=color_region_slots;
         ++region_limit;
         if (!map(ARM_COLOR_CODE,sizeof color_code,rd|ex,color_code,&used)) return 2;
@@ -1273,7 +1275,9 @@ int main(int argc, char **argv, char **env, char **apple) {
         arm_status_t rc = arm_step(&cpu);
 #ifdef SPACE_ARM_EXEC_TRACE
         if (process_image && (pc==call.pc || (pc<0x100000 && cpu.r[14]==pc+width && cpu.r[15]!=pc+width) ||
-            pc==VA_crt_lookup || pc==VA_uikit_main || !remaining || rc!=ARM_OK)) {
+            pc==VA_crt_lookup || pc==VA_uikit_main || pc==VA_mach_clock_delay ||
+            (child_state==child_running && (cpu.cpsr&ARM_CPSR_MODE_MASK)==ARM_MODE_SVC && pc!=output_base+OFF_putchar_write_svc) ||
+            !remaining || rc!=ARM_OK)) {
             char line[112];
             __builtin___sprintf_chk(line,0,sizeof line,"ARM step %u pc %x next %x lr %x r0 %x r1 %x r2 %x",
                 call.budget-remaining-1,pc,cpu.r[15],cpu.r[14],cpu.r[0],cpu.r[1],cpu.r[2]);

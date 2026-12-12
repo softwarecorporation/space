@@ -1,14 +1,24 @@
 #import <Foundation/NSAutoreleasePool.h>
 #import <Foundation/NSString.h>
 #import <CoreGraphics/CGGeometry.h>
+#import <CoreGraphics/CGColor.h>
 
 @interface UIScroller : NSObject
 - (id)initWithFrame:(CGRect)frame;
 - (void)setFrame:(CGRect)frame;
 - (void)setAllowsRubberBanding:(BOOL)enabled;
 - (void)setRubberBand:(float)width forEdges:(int)edges;
+- (void)displayScrollerIndicators;
+- (void)setShowScrollerIndicators:(BOOL)enabled;
+- (void)_hideScrollIndicators;
+- (CGColorRef)backgroundColor;
+- (void)setBackgroundColor:(CGColorRef)color;
+- (BOOL)isOpaque;
+- (void)setOpaque:(BOOL)value;
 @end
 @interface UITextView : UIScroller
+- (CGColorRef)textColor;
+- (void)setTextColor:(CGColorRef)color;
 - (NSString *)text;
 - (void)setText:(NSString *)s;
 - (void)setTextFont:(NSString *)font;
@@ -29,7 +39,7 @@ int observer(Class child,NSAutoreleasePool *pool,const volatile unsigned *depend
     if (*dependency || ((unsigned *)cls)[5]!=404 || ((unsigned *)parent)[5]!=328 ||
         ((unsigned *)((Class *)parent)[1])[5]!=28) return 1;
     CGRect frame={{3,5},{320,128}};
-    ShellView *v=[[(shell ? child : cls) alloc] initWithFrame:frame];
+    ShellView *v=[[(shell==1 ? child : cls) alloc] initWithFrame:frame];
     UIScroller *s=[[parent alloc] initWithFrame:frame];
     if (!v || !s || [cls alloc]) return 2;
     volatile unsigned *words=(void *)v;
@@ -37,6 +47,31 @@ int observer(Class child,NSAutoreleasePool *pool,const volatile unsigned *depend
     volatile float *f=(void *)v;
     if (!words[1] || f[22]!=0 || ((float *)s)[22]!=120 || [v textSize]!=24 || ![v isEditable]) return 3;
     volatile float *layer=(void *)words[1];
+    CGColorRef black=[v textColor], white=[v backgroundColor];
+    if (!black || !white || words[89]!=(unsigned)black || ((float *)black)[2]!=0 ||
+        ((float *)white)[2]!=1 || ((float *)black)[5]!=1 || ((float *)white)[5]!=1) return 16;
+    [v setTextColor:white]; [v setTextColor:white];
+    if (shell==2) return *(volatile unsigned *)black;
+    [v setBackgroundColor:NULL];
+    if ([v backgroundColor] || [v textColor]!=white || *(volatile unsigned *)white!=1) return 17;
+    [v setOpaque:YES];
+    if (![v isOpaque] || !(((volatile unsigned *)layer)[10]&32)) return 18;
+    [v setOpaque:NO];
+    if ([v isOpaque] || (((volatile unsigned *)layer)[10]&32)) return 19;
+    [v setBackgroundColor:white]; [v setBackgroundColor:white]; [v setTextColor:NULL];
+    if ([v backgroundColor]!=white || *(volatile unsigned *)white!=1 || [v textColor]==white ||
+        ((float *)[v textColor])[2]!=0 || words[89]!=(unsigned)[v textColor]) return 20;
+    if (shell==3 || shell==4) {
+        CGColorRef stale=shell==3 ? white : [v textColor];
+        [v release];
+        return *(volatile unsigned *)stale;
+    }
+    [v displayScrollerIndicators];
+    if (!(words[13]&8)) return 21;
+    [v setShowScrollerIndicators:NO]; [v displayScrollerIndicators];
+    if ((words[12]&(1u<<26)) || (words[13]&8)) return 22;
+    [v setShowScrollerIndicators:YES]; [v displayScrollerIndicators]; [v _hideScrollIndicators];
+    if (!(words[12]&(1u<<26)) || (words[13]&8)) return 23;
     frame.size.height=96;
     [v setFrame:frame];
     if (words[1]!=(unsigned)layer || layer[4]!=320 || layer[5]!=96) return 15;

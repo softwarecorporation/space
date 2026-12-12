@@ -124,7 +124,10 @@ extern word mach_clock_delay(word,word,word);
 
 word mach_sleep(word seconds) {
     if (!seconds) return 0;
-    return mach_clock_delay(*(word *)ARM_MACH_TASK,mach_cached_reply(),seconds);
+    /* The synchronous delay has no concurrent MIG call in this activation.
+     * Use the startup reply right even after pthread_init: a forkpty child
+     * may wait, but cannot mint a new per-thread Mach reply right. */
+    return mach_clock_delay(*(word *)ARM_MACH_TASK,*(word *)ARM_MACH_REPLY,seconds);
 }
 
 extern int mach_ports_register(word,const word *,word,word), mach_ports_lookup(word,word **,word *,word);

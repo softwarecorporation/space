@@ -41,7 +41,7 @@ xxd -i < "$build/printf.bin" > "$build/printf.inc"
 cp "$build/msg-send.bin" "$out/msg-send.bin"
 llvm-nm-19 -g --defined-only "$build/msg-send.arm" "$build/putchar.arm" "$build/perror.arm" | awk '$2=="T" {print "#define OFF_"$3" 0x"$1}' > "$build/guest-offsets.h"
 # Link guest calls and literal pools before exporting addresses to the x86 runner.
-for name in live term mach foundation cfstring coresurface layer uikit protocol libgcc armfp crtlink color log; do
+for name in live term mach foundation cfstring coresurface layer color uikit protocol libgcc armfp crtlink log; do
     unit=live-images; entry=${name}_register; extra=(); fp=()
     if [[ $name == log ]]; then
         unit=../../services/darwin-armv6-log; entry=NSLog
@@ -103,6 +103,10 @@ for name in live term mach foundation cfstring coresurface layer uikit protocol 
         extra+=("--defsym=objc_msgSend_stret=$((dispatch+stret))")
         for symbol in foundation_object foundation_meta foundation_extra foundation_dealloc foundation_pool foundation_alloc_large foundation_copy_utf8 foundation_mutable_array; do
             va=$(awk -v key="VA_$symbol" '$2==key {print $3}' "$build/foundation-symbols.h")
+            extra+=("--defsym=$symbol=$va")
+        done
+        for symbol in CGColorCreate CGColorRetain CGColorRelease CGColorGetComponents CGColorGetAlpha CGColorSpaceCreateDeviceRGB CGColorSpaceRelease; do
+            va=$(awk -v key="VA_$symbol" '$2==key {print $3}' "$build/color-symbols.h")
             extra+=("--defsym=$symbol=$va")
         done
         for symbol in lk_layer lk_new_view_layer lk_drop_view_layer lk_frame lk_set_frame lk_bounds lk_set_surface lk_contents lk_png_ref; do

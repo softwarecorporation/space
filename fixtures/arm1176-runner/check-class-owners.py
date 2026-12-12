@@ -102,10 +102,16 @@ def text_view_layout(path):
     assert [fields[k][0] for k in ('_scrollerFlags','_leftRubberBandWidth','_rightRubberBandWidth',
         '_topRubberBandHeight','_bottomRubberBandHeight','_bottomBufferHeight')]==[48,80,84,88,92,96]
     assert sends['-setAllowsRubberBanding:']==('v12@0:4c8',0x323ca0e0)
+    assert sends['-displayScrollerIndicators']==('v8@0:4',0x323ca4f0)
+    assert sends['-setShowScrollerIndicators:']==('v12@0:4c8',0x323ca1f0)
+    assert sends['-_hideScrollIndicators']==('v8@0:4',0x323ca450)
     assert sends['-setRubberBand:forEdges:']==('v16@0:4f8i12',0x323ca670)
     assert sends['-setFrame:']==('v24@0:4{CGRect={CGPoint=ff}{CGSize=ff}}8',0x323c998c)
     parent,size,fields,sends=class_record(path,'UITextView')
     assert (parent,size)==('UIScroller',404)
+    assert fields['m_textColor']==(356,'^{CGColor=}')
+    assert sends['-textColor']==('^{CGColor=}8@0:4',0x3242d440)
+    assert sends['-setTextColor:']==('v12@0:4^{CGColor=}8',0x3242d3e4)
     assert [fields['m_'+key][0] for key in ('webView','textFont','textSize','marginTop','editable','scrollOnMouseUp')]==[
         328,344,348,352,400,401]
     for key,signature,imp in [('initWithFrame:','@24@0:4{CGRect={CGPoint=ff}{CGSize=ff}}8',0x3242c490),

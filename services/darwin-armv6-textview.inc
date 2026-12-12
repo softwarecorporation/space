@@ -13,11 +13,13 @@ struct text_view {
     id web_view,frame,bridge,body,font;
     float size;
     int margin;
-    unsigned reserved[11];
+    struct rgb_color *color;
+    unsigned reserved[10];
     signed char editable,scroll_on_mouse_up;
 };
 _Static_assert(sizeof(struct scroller)==328 && __builtin_offsetof(struct scroller,left)==80 &&
-               sizeof(struct text_view)==404 && __builtin_offsetof(struct text_view,editable)==400,
+               sizeof(struct text_view)==404 && __builtin_offsetof(struct text_view,color)==356 &&
+               __builtin_offsetof(struct text_view,editable)==400,
                "UITextView : UIScroller : UIView");
 
 static void rubber_edges(struct scroller *s,const char *cmd,float width,int edges) {
@@ -33,11 +35,22 @@ static void rubber_vertical(struct scroller *s,const char *cmd,signed char enabl
 }
 static id scroller_init(struct scroller *s,const char *cmd,struct rect frame) {
     init_frame((id)s,cmd,frame);
+    s->flags[0]|=1u<<26;
     rubber_vertical(s,0,1);
     return (id)s;
 }
+static void hide_indicators(struct scroller *s,const char *cmd) { s->flags[1]&=~8u; }
+static void show_indicators(struct scroller *s,const char *cmd,signed char enabled) {
+    if (enabled) s->flags[0]|=1u<<26;
+    else { s->flags[0]&=~(1u<<26); hide_indicators(s,cmd); }
+}
+static void display_indicators(struct scroller *s,const char *cmd) {
+    if (s->flags[0]&(1u<<26)) s->flags[1]|=8u;
+}
 static void scroller_frame(id self,const char *cmd,struct rect frame) { init_frame(self,cmd,frame); }
-LIST(scroller_methods,4,{"initWithFrame:","@24@0:4" RECT "8",(imp)scroller_init},
+LIST(scroller_methods,7,{"initWithFrame:","@24@0:4" RECT "8",(imp)scroller_init},
+     METHOD("displayScrollerIndicators","v",display_indicators),METHOD("_hideScrollIndicators","v",hide_indicators),
+     {"setShowScrollerIndicators:","v12@0:4c8",(imp)show_indicators},
      {"setFrame:","v24@0:4" RECT "8",(imp)scroller_frame},
      {"setRubberBand:forEdges:","v16@0:4f8i12",(imp)rubber_edges},
      {"setAllowsRubberBanding:","v12@0:4c8",(imp)rubber_vertical});
@@ -63,8 +76,30 @@ static void text_edit(struct text_view *v,const char *cmd,signed char enabled) {
     if (enabled!=v->editable) v->editable=v->scroll_on_mouse_up=enabled;
 }
 static signed char text_editable(struct text_view *v,const char *cmd) { return v->editable; }
+/* Detached equivalents of GS system colors 0 and 1. Each returned color
+ * owns its DeviceRGB space, independently of any client reference. */
+static struct rgb_color *system_gray(float white) {
+    float rgba[4]={white,white,white,1};
+    struct rgb_space *space=CGColorSpaceCreateDeviceRGB();
+    struct rgb_color *color=CGColorCreate(space,rgba);
+    CGColorSpaceRelease(space);
+    if (!color) __builtin_trap();
+    return color;
+}
+static struct rgb_color *text_color(struct text_view *v,const char *cmd) { return v->color; }
+static void set_text_color(struct text_view *v,const char *cmd,struct rgb_color *color) {
+    struct rgb_color *old=v->color;
+    if (color==old) return;
+    v->color=color ? CGColorRetain(color) : system_gray(0);
+    CGColorRelease(old);
+    repaint((id)v);
+}
 static id text_init(struct text_view *v,const char *cmd,struct rect frame) {
     scroller_init(&v->base,cmd,frame);
+    struct rgb_color *white=system_gray(1);
+    set_background((id)v,0,white);
+    CGColorRelease(white);
+    v->color=system_gray(0);
     rubber_vertical(&v->base,0,0);
     v->base.buffer=32;
     v->margin=8;
@@ -75,11 +110,13 @@ static id text_init(struct text_view *v,const char *cmd,struct rect frame) {
     return (id)v;
 }
 static id text_dealloc(struct text_view *v,const char *cmd) {
+    CGColorRelease(v->color);
     objc_msgSend(v->font,"release");
     objc_msgSend(plain_text((id)v,0),"release");
     return view_dealloc((id)v,cmd);
 }
-LIST(text_view_methods,9,{"initWithFrame:","@24@0:4" RECT "8",(imp)text_init},
+LIST(text_view_methods,11,{"initWithFrame:","@24@0:4" RECT "8",(imp)text_init},
+     METHOD("textColor","^{CGColor=}",text_color),{"setTextColor:","v12@0:4^{CGColor=}8",(imp)set_text_color},
      {"setText:","v12@0:4@8",(imp)set_plain_text},METHOD("text","@",plain_text),
      {"setTextFont:","v12@0:4@8",(imp)text_font},{"setTextSize:","v12@0:4f8",(imp)text_size_set},
      METHOD("textSize","f",text_size_get),{"setEditable:","v12@0:4c8",(imp)text_edit},

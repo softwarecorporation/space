@@ -173,11 +173,44 @@ static void add_subview(id,const char *,id);
 static id superview(id self,const char *sel) { return foundation_extra(self)->parent; }
 static id view_dealloc(id,const char *);
 static void repaint(id);
+extern struct rgb_space *CGColorSpaceCreateDeviceRGB(void);
+extern void CGColorSpaceRelease(struct rgb_space *);
+extern struct rgb_color *CGColorCreate(struct rgb_space *,const float *);
+extern struct rgb_color *CGColorRetain(struct rgb_color *);
+extern void CGColorRelease(struct rgb_color *);
+extern const float *CGColorGetComponents(const struct rgb_color *);
+extern float CGColorGetAlpha(const struct rgb_color *);
+static struct rgb_color *background(id self,const char *cmd) {
+    return foundation_extra(self)->background;
+}
+static signed char view_opaque(struct view *v,const char *cmd) { return (v->flags>>5)&1; }
+static void sync_opacity(struct view *v,struct rgb_color *color) {
+    int opaque=color ? CGColorGetAlpha(color)==1 : view_opaque(v,0);
+    objc_msgSend(v->layer,"setOpaque:",opaque);
+}
+static void set_view_opaque(struct view *v,const char *cmd,signed char value) {
+    v->flags=(v->flags&~32u)|(value ? 32u : 0);
+    sync_opacity(v,background((id)v,0));
+}
+static void set_background(id self,const char *cmd,struct rgb_color *color) {
+    struct rgb_color **slot=&foundation_extra(self)->background, *old=*slot;
+    if (old==color) return;
+    if (old && color) {
+        const float *a=CGColorGetComponents(old), *b=CGColorGetComponents(color);
+        if (a[0]==b[0] && a[1]==b[1] && a[2]==b[2] && a[3]==b[3]) return;
+    }
+    *slot=CGColorRetain(color);
+    CGColorRelease(old);
+    sync_opacity((struct view *)self,color);
+    repaint(self);
+}
 static void invalidate(id self,const char *cmd) { repaint(self); }
 static void invalidate_rect(id self,const char *cmd,struct rect r) {
     if (r.width>0 && r.height>0) repaint(self);
 }
-LIST(view_methods,10,{"addSubview:","v12@0:4@8",(imp)add_subview},METHOD("superview","@",superview),
+LIST(view_methods,14,{"addSubview:","v12@0:4@8",(imp)add_subview},METHOD("superview","@",superview),
+     METHOD("backgroundColor","^{CGColor=}",background),{"setBackgroundColor:","v12@0:4^{CGColor=}8",(imp)set_background},
+     METHOD("isOpaque","c",view_opaque),{"setOpaque:","v12@0:4c8",(imp)set_view_opaque},
      METHOD("isEnabled","c",view_enabled),{"setEnabled:","v12@0:4c8",(imp)view_enable},
      METHOD("setNeedsDisplay","v",invalidate),{"setNeedsDisplayInRect:","v24@0:4" RECT "8",(imp)invalidate_rect},
      METHOD("dealloc","v",view_dealloc),{"initWithFrame:","@24@0:4" RECT "8",(imp)init_frame},

@@ -231,12 +231,29 @@ def ordinary_launches(root, out, args, cases, common, boot):
             sel,encoding,imp=struct.unpack_from('<3I',terminal,0x44c8+12*i)
             assert (literal(sel),literal(encoding),imp)==(name,b'c8@0:4',entry)
         header='ARMv6 entry 1b70 segments 6 dylibs 9 imports 43 indirect 51 relocations 24\n'
-        assert literal(0x3ad4)==b'setTextColor:'
+        assert [literal(v) for v in struct.unpack_from('<6I',terminal,0x40f0)]==[
+            b'setTextColor:',b'setBackgroundColor:',b'setEditable:',b'setAllowsRubberBanding:',
+            b'displayScrollerIndicators',b'setOpaque:']
+        assert (literal(0x36ec),literal(0x3720))==(b'/bin/login',b'/bin/sh')
+        launch='darwinrun --display-info --focused-work-surface Terminal'
+        logged=header+'<UIImage: 0x1c03c0>\nARM interpreted _exit\ndarwin: process exit '
         check('ordinary-mobileterminal',args.mobileterminal,[
             ('darwinrun Terminal',header+'ARM display metadata denied\ndarwin: process exit 1'),
-            ('darwinrun --display-info --focused-work-surface Terminal',
-             header+'<UIImage: 0x1c03c0>\nARM exception\ndarwin: process exit 1')],
+            (launch,logged+'1')],
             resources=('Default.png','vanish.png'))
+        # The original child and parent both exit(1). Prove this is the
+        # no-shell branch followed by SIGCHLD and wait(&status), not merely
+        # an earlier exit. Only the control copy returns WEXITSTATUS(status).
+        control=out/'Wait.app'; control.mkdir(exist_ok=True)
+        for name in ('Info.plist','Default.png','vanish.png'):
+            shutil.copyfile(args.mobileterminal/name,control/name)
+        changed=bytearray(terminal)
+        assert struct.unpack_from('<3I',changed,0x1e00)==(0xe1a0000d,0xeb000470,0xe3a00001)
+        assert struct.unpack_from('<2I',changed,0x22c4)==(0xeb00033a,0xe3a00001)
+        struct.pack_into('<I',changed,0x22c8,0xe3a00025)  # child: mov r0,#37
+        struct.pack_into('<I',changed,0x1e08,0xe5dd0001)  # parent: ldrb r0,[sp,#1]
+        (control/'Terminal').write_bytes(changed)
+        check('mobileterminal-wait',control,[(launch,logged+'37')],resources=('Default.png','vanish.png'))
         # Keep the no-direct-import dependency check separate from the original.
         path=terminal.index(b'libarmfp.dylib\0')
         assert struct.unpack_from('<6I',terminal,path-24)==(12,40,24,1185779324,0,0)
