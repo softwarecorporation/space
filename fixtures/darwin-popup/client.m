@@ -45,15 +45,18 @@ int main(void) {
             [menu itemAtIndex:0] != first || [menu itemAtIndex:1] != second) return 5;
         if (button.selectedItem != first || button.indexOfSelectedItem != 0 ||
             ![button.titleOfSelectedItem isEqualToString:@"First"]) return 6;
-        if (first.toolTip || second.toolTip) return 23;
+        if (first.toolTip || second.toolTip || first.representedObject || second.representedObject) return 23;
         @autoreleasepool {
             NSMutableString *path = [NSMutableString string];
             [path appendString:@"/Volumes/Data"];
             first.toolTip = path;
+            first.representedObject = path;
             [path appendString:@"/Child"];
+            if (first.representedObject != path) return 27;
             second.toolTip = @"/";
         }
         if (![button.selectedItem.toolTip isEqualToString:@"/Volumes/Data"]) return 24;
+        if (![(NSString *)button.selectedItem.representedObject isEqualToString:@"/Volumes/Data/Child"]) return 28;
         [button selectItem:second];
         if (![button.selectedItem.toolTip isEqualToString:@"/"]) return 25;
         second.toolTip = nil;
@@ -107,6 +110,9 @@ int main(void) {
         [first retain];
         [button removeAllItems];
         if (!empty(button) || menu.numberOfItems || first.menu) return 9;
+        if (!first.representedObject) return 29;
+        first.representedObject = nil;
+        if (first.representedObject || !first.toolTip) return 30;
         [first release];
         [button release];
     }

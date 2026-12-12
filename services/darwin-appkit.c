@@ -598,7 +598,7 @@ struct item_state {
     long tag;
     struct menu *submenu;
     unsigned long key_mask;
-    const void *tooltip;
+    const void *tooltip, *represented;
     unsigned char enabled, separator;
 };
 struct menu {
@@ -1039,6 +1039,7 @@ void item_dealloc(struct menu_item *i, const char *cmd)
     appkit_send(i->key, "release");
     if (i->state) {
         appkit_send(i->state->tooltip,"release");
+        appkit_send(i->state->represented,"release");
         void (*deallocate)(void *)=LIBC(free);
         if (!deallocate) appkit_unsupported();
         deallocate(i->state);
@@ -1460,6 +1461,13 @@ void item_set_tooltip(struct menu_item *i,const char *cmd,const void *value)
 {
     (void)cmd;
     appkit_replace(&item_storage(i)->tooltip,value,"copy");
+}
+
+const void *item_represented(const struct menu_item *i) { return item_read(i)->represented; }
+void item_set_represented(struct menu_item *i,const char *cmd,const void *value)
+{
+    (void)cmd;
+    appkit_replace(&item_storage(i)->represented,value,"retain");
 }
 
 #include "darwin-status.inc"

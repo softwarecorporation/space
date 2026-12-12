@@ -176,6 +176,9 @@ popup switches menus. Popup subclasses now create and accept replacement
 `VolumesPopUpButton` uses the selected item's `toolTip` as a volume path.
 The SDK guest checks that each item copies its string, preserves the copy
 across pool drain and selection changes, and clears it on assignment of nil.
+`representedObject` retains the original object independently. The guest
+mutates the source string, checks that only the represented value changes,
+then removes the item and clears its represented object without losing the tooltip.
 This does not display a hover tooltip or decode a custom class with `initWithCoder:`.
 
 Sloth requests `generalPasteboard` at `0x1000106a9`. Space keeps this board

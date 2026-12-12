@@ -3,6 +3,7 @@ extern item_owner, item_target, item_set_target, item_action, item_set_action, i
 extern item_submenu, item_has_submenu, item_enabled, item_set_enabled, item_is_separator
 extern item_key_mask, item_set_key_mask
 extern item_tooltip, item_set_tooltip
+extern item_represented, item_set_represented
 global submenu_action_sel, about_panel_sel
 align 8, db 0
 extern menu_remove_all, menu_add_title, menu_find_title, menu_array
@@ -37,6 +38,8 @@ item_methods: dd 24, (item_methods_end-$-8)/24
     dq title_sel, object_types, get_title
     dq .tooltip, object_types, item_tooltip
     dq .set_tooltip, setter_types, item_set_tooltip
+    dq .represented, object_types, item_represented
+    dq .set_represented, setter_types, item_set_represented
     dq key_equiv_sel, object_types, item_key
     dq set_key_equiv_sel, setter_types, set_text_at_16
     dq key_mask_sel, count_type, item_key_mask
@@ -59,6 +62,8 @@ item_methods: dd 24, (item_methods_end-$-8)/24
 item_methods_end:
 item_methods.tooltip: db 'toolTip',0
 item_methods.set_tooltip: db 'setToolTip:',0
+item_methods.represented: db 'representedObject',0
+item_methods.set_represented: db 'setRepresentedObject:',0
 init_title_sel: db 'initWithTitle:',0
 title_sel: db 'title',0
 number_items_sel: db 'numberOfItems',0
