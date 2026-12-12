@@ -426,6 +426,27 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     if (![prototype.key isEqualToString:@"name"] || !prototype.ascending) exit(145);
     puts("connected: awake verified column identity, lookup, title, widths and ascending name sort prototype");
 #endif
+#ifdef SCROLL_MENU
+    if (header.menu!=sub || outline.menu!=menu || menu==sub) exit(147);
+    static __weak NSMenu *temporaryMenu;
+    @autoreleasepool {
+        NSMenu *replacement=[[NSMenu alloc] initWithTitle:@"Columns"];
+        temporaryMenu=replacement;
+        header.menu=replacement;
+    }
+    @autoreleasepool {
+        if (!temporaryMenu || header.menu!=temporaryMenu || outline.menu!=menu) exit(148);
+        outline.menu=header.menu;
+        header.menu=nil;
+    }
+    @autoreleasepool {
+        if (header.menu || !temporaryMenu || outline.menu!=temporaryMenu) exit(149);
+        outline.menu=nil;
+    }
+    if (outline.menu || temporaryMenu || STATUS_MENU!=menu || menu.delegate!=self ||
+        [menu itemAtIndex:3].submenu!=sub || sub.supermenu!=menu) exit(150);
+    puts("connected: awake verified distinct header and outline menus, replacement and clearing");
+#endif
 #elif defined(INITIAL_FIRST_RESPONDER)
     if (children.count!=6) exit(80);
     NSWindow *window=self.accessiblityAccessDialogWindow;
@@ -602,7 +623,9 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #endif
     puts("connected: awake verified nested tree identity, replaced content and sorted by name length");
 #else
-#if defined(WINDOW_DELEGATE) || defined(POPUP_DELEGATE)
+#ifdef SCROLL_MENU
+    puts("connected: awake verified 26 outlets and 27 actions");
+#elif defined(WINDOW_DELEGATE) || defined(POPUP_DELEGATE)
     puts("connected: awake verified 25 outlets and 27 actions");
 #else
     puts("connected: awake verified 24 outlets and 27 actions");

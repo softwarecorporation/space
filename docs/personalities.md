@@ -254,8 +254,11 @@ guest reads its `NSMenu` back in `awakeFromNib`; a policy veto or an
 
 In QEMU the unmodified Sloth executable passes the class checks for all
 199 objects and the direct `accessModeSubmenu` type check at connector 528.
-Preflight stops at connector 614, the `menu` outlet from table header 189
-to menu 392. No Sloth initializer or outlet write has run at this point.
+Table header 189 accepts menu 392 at connector 614. The header and outline
+retain independent menus. The SDK guest replaces and clears both, checking
+the last release through a weak reference. This does not draw a context menu.
+Preflight stops at connector 616, the outline's `dataSource` outlet to
+controller 288. No Sloth initializer or outlet write has run at this point.
 
 Sloth's 15 menu control connectors without `NSDestination` request responder
 dispatch. The reader preserves a nil target for these menu actions. Explicit

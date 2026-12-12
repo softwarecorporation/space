@@ -107,6 +107,12 @@ void column_dealloc(struct table_column *c)
     appkit_send(c->sort,"release");
     appkit_super_dealloc(c,table_column_class);
 }
+void *outline_menu(struct outline_view *v) { return v->menu; }
+void outline_set_menu(struct outline_view *v,SEL cmd,void *menu)
+{
+    (void)cmd;
+    OBJC_FN(objc_storeStrong,void,void **,void *)(&v->menu,menu);
+}
 void outline_dealloc(struct outline_view *v)
 {
     if (outline_column_count(v)) {
@@ -115,5 +121,6 @@ void outline_dealloc(struct outline_view *v)
     }
     appkit_send(v->columns,"release");
     appkit_send(v->tree,"release");
+    appkit_send(v->menu,"release");
     appkit_super_dealloc(v,outline_class);
 }

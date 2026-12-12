@@ -13,6 +13,8 @@ binding=menu_binding or mode in ('duplicate-binding','binding-path','binding-lab
 if binding: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's Switches.nib
 initial=mode.endswith(('initial-first-responder','search-delegate','search-menu-template'))
 if initial: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's Search.nib
+scroll_menu=mode in ('scroll-menu','wrong-header-menu','wrong-outline-menu')
+if scroll_menu: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's Column.nib
 popup_binding=mode in ('popup-binding','popup-binding-view','popup-binding-label','duplicate-popup-binding')
 if mode=='popups' or popup_binding: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's StandardPopups.nib
 a=plistlib.loads(raw); o=a['$objects']; uid=plistlib.UID
@@ -40,6 +42,18 @@ if mode=='header':
 def add(value):
     o.append(value)
     return uid(len(o)-1)
+if scroll_menu:
+    # As in ScrollOutlets.nib, without the separate delegate/dataSource links.
+    outline,=[uid(i) for i,x in enumerate(o) if isinstance(x,dict) and 'NSTableColumns' in x]
+    header=o[outline.data]['NSHeaderView']
+    assert o[header.data]['NSTableView']==outline
+    for source,target,wrong in ((header,43,'wrong-header-menu'),(outline,14,'wrong-outline-menu')):
+        link=add({'$class':uid(12),'NSSource':source,'NSLabel':add('menu'),
+                  'NSDestination':uid(9 if mode==wrong else target)})
+        o[7]['NS.objects'].append(link)
+        o[325]['NS.objects'].append(link); o[326]['NS.objects'].append(add(link.data))
+    sys.stdout.buffer.write(plistlib.dumps(a,fmt=plistlib.FMT_BINARY))
+    sys.exit()
 def tooltips(entries):
     help_class=add({'$classname':'NSIBHelpConnector','$classes':['NSIBHelpConnector','NSObject']})
     help_key=add('ExternalHelp' if mode=='bad-help' else 'NSToolTipHelpKey')

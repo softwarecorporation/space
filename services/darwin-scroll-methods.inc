@@ -15,10 +15,10 @@ style_names table, 'NSTableView'
 appkit_class table, control_class, control_meta, 88, table_methods, 0, 88
 section .rodata
 style_names outline, 'NSOutlineView'
-appkit_class outline, table_class, table_meta, 104, outline_methods, 0, 88
+appkit_class outline, table_class, table_meta, 112, outline_methods, 0, 88, popup_properties
 section .rodata
 style_names table_header, 'NSTableHeaderView'
-appkit_class table_header, view_class, view_meta, 48, header_methods, 0, VIEW_SIZE
+appkit_class table_header, view_class, view_meta, 56, header_methods, 0, VIEW_SIZE, popup_properties
 section .rodata
 extern scroll_content, scroll_document, scroll_horizontal, scroll_vertical, scroll_dealloc
 extern clip_document, clip_bounds, enclosing_scroll, table_header, header_table, scroll_children
@@ -53,7 +53,11 @@ table_methods: dd 24,2
     dq .header, object_types, table_header
 .header: db 'headerView',0
 align 8, db 0
-header_methods: dd 24,3
+extern header_set_menu, header_dealloc, outline_menu, outline_set_menu
+header_methods: dd 24,6
+    dq menu_sel, object_types, projected_word48
+    dq status_set_menu_sel, setter_types, header_set_menu
+    dq dealloc_menu_sel, void_type, header_dealloc
     dq superview_sel, object_types, projected_word40
     dq enclosing_sel, object_types, enclosing_scroll
     dq .table, object_types, header_table
@@ -64,6 +68,8 @@ extern outline_expanded, outline_expand, outline_collapse, outline_dealloc
 extern outline_columns, outline_column_count, outline_column, outline_column_index
 align 8, db 0
 outline_methods: dd 24,(.end-$-8)/24
+    dq menu_sel, object_types, outline_menu
+    dq status_set_menu_sel, setter_types, outline_set_menu
     dq .columns, object_types, outline_columns
     dq .count, integer_type, outline_column_count
     dq .column, get_key_type, outline_column

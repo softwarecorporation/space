@@ -13,14 +13,17 @@ struct scroll_container {
     const void *children;
 };
 struct scroll_clip { struct scroll_container container; struct view_rect bounds; };
+struct table_header_view { struct scroll_part view; void *menu; };
 struct outline_view {
     struct projected_control control;
     unsigned char reserved[16];
     struct tree_controller *tree;
     const void *columns;
+    void *menu;
 };
 _Static_assert(sizeof(struct scroll_part)==48 && sizeof(struct scroll_container)==96 &&
-    sizeof(struct scroll_clip)==128 && sizeof(struct outline_view)==104,"scroll view layout");
+    sizeof(struct scroll_clip)==128 && sizeof(struct outline_view)==112 &&
+    sizeof(struct table_header_view)==56,"scroll view layout");
 
 extern __attribute__((visibility("hidden"))) const char table_column_class[],sort_class[];
 struct table_column {
@@ -45,6 +48,17 @@ void *scroll_document(struct scroll_container *v) { return clip_document(scroll_
 void *enclosing_scroll(struct scroll_part *v) { return v->parent ? v->parent->parent : NULL; }
 void *table_header(struct scroll_part *v) { return clip_document(scroll_child(enclosing_scroll(v),1)); }
 void *header_table(struct scroll_part *v) { return scroll_document(enclosing_scroll(v)); }
+
+void header_set_menu(struct table_header_view *v,SEL cmd,void *menu)
+{
+    (void)cmd;
+    OBJC_FN(objc_storeStrong,void,void **,void *)(&v->menu,menu);
+}
+void header_dealloc(struct table_header_view *v)
+{
+    appkit_send(v->menu,"release");
+    appkit_super_dealloc(v,table_header_class);
+}
 
 void scroll_dealloc(struct scroll_container *v)
 {
