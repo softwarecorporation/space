@@ -272,6 +272,14 @@ transform_header=sdk_header.replace('dylibs 3','dylibs 4')
 boot(out/'transform.bin',[('darwinrun transform',transform_header+'ARM interpreted _exit\ndarwin: process exit 139')]*2,
      out/'transform.log')
 
+sdk_observer('keyboard-sdk')
+run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK','-DDEP_CLASS="UIKeyboardImpl"',
+    '-c',here/'objc1-class.S','-o','keyboard.o')
+run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','keyboard.o','-o','keyboard.macho')
+run(*pack,'keyboard.bin',f'20:{out/"keyboard.macho"}',lib,f'45:{a.translator.resolve()}')
+boot(out/'keyboard.bin',[('darwinrun keyboard',transform_header+'ARM interpreted _exit\ndarwin: process exit 140')]*2,
+     out/'keyboard.log')
+
 # Preserve both nil-terminated sends from -[Sudoku alertEvent:] and the four
 # consecutive CFSTR descriptors at their original addresses. No alert class.
 for name,offset,size in [('pair',0x1ab0,28),('one',0x1b5c,20),('pair-lit',0x1c0c,8),('one-lit',0x1c34,4),

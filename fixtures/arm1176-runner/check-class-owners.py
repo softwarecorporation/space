@@ -150,9 +150,14 @@ def main():
             assert ext['_class_conformsToProtocol']==(612,(15,1,0,0x30e941c8)) and '_objc_getProtocol' not in ext
         if lib=='Foundation': assert ext['_NSProtocolFromString']==(5199,(15,1,8,0x308ba6ac))
         if lib=='UIKit':
-            for name in ('UIAnimation','UITransformAnimation'):
+            for name in ('UIAnimation','UITransformAnimation','UIKeyboardImpl'):
                 assert ext['.objc_class_name_'+name][1]==(3,0,0,0)
             animation_layout(a.owner_directory/lib)
+            parent,size,fields,sends=class_record(a.owner_directory/lib,'UIKeyboardImpl')
+            assert (parent,size)==('UIView',196)
+            assert sends['+sharedInstance'][0]=='@8@0:4' and sends['+releaseSharedInstance'][0]=='v8@0:4'
+            for offset,sel in enumerate(('autoCapitalizationPreference','autoCorrectionPreference'),175):
+                assert fields['m_'+sel]==(offset,'c') and sends['-'+sel][0]=='c8@0:4'
         owners[identity]=ext
     alert_layout(a.owner_directory/'UIKit')
     protocol_and_number(a.owner_directory)

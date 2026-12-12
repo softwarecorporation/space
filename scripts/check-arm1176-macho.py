@@ -184,10 +184,19 @@ def ordinary_launches(root, out, args, cases, common, boot):
             selected = args.sudoku.parent if label == 'Sudoku' else out/'Arm.app/Contents/Resources'/label
             check('ordinary-'+label, selected, [(f'darwinrun {label}', expected)]*2)
     if args.mobileterminal:
-        assert hashlib.sha256((args.mobileterminal/'Terminal').read_bytes()).hexdigest() == '34e91d5e4412cb96cd6bf5eafd149315ffeb8ed8f31808a3a73dd46ca8cb14ba'
+        terminal=(args.mobileterminal/'Terminal').read_bytes()
+        assert hashlib.sha256(terminal).hexdigest() == '34e91d5e4412cb96cd6bf5eafd149315ffeb8ed8f31808a3a73dd46ca8cb14ba'
+        # v85 __OBJC file offsets are VA-0x2000; __TEXT strings are VA-0x1000.
+        def literal(va): return terminal[va-0x1000:].split(b'\0',1)[0]
+        category,cls,methods=struct.unpack_from('<3I',terminal,0x4500)
+        assert (literal(category),literal(cls),methods)==(b'disableAutoCaps',b'UIKeyboardImpl',0x64c0)
+        assert struct.unpack_from('<2I',terminal,0x44c0)==(0,2)
+        for i,(name,entry) in enumerate(((b'autoCorrectionPreference',0x1e50),(b'autoCapitalizationPreference',0x1e2c))):
+            sel,encoding,imp=struct.unpack_from('<3I',terminal,0x44c8+12*i)
+            assert (literal(sel),literal(encoding),imp)==(name,b'c8@0:4',entry)
         check('ordinary-mobileterminal',args.mobileterminal,[('darwinrun Terminal',
               'ARMv6 entry 1b70 segments 6 dylibs 9 imports 43 indirect 51 relocations 24\n'
-              'ARM resolved 66/73 references; first unsupported 404c .objc_class_name_UIKeyboardImpl from /System/Library/Frameworks/UIKit.framework/UIKit\n'
+              'ARM resolved 67/73 references; first unsupported 4048 .objc_class_name_UITextLoupe from /System/Library/Frameworks/UIKit.framework/UIKit\n'
               'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
 
 

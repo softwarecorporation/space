@@ -13,7 +13,30 @@ static signed char ignores(struct application *app,const char *sel) { return !!(
 static void set_ignores(struct application *app,const char *sel,signed char value) {
     app->flags=(app->flags & ~interaction) | (value ? 1u<<interaction_shift : 0);
 }
-extern struct { id app,key,visible,pressed; int button; id sheet; int sheet_press; } ui_state;
+/* 1A543a -_createLayerWithFrame: assigns the delegate and stores the
+ * retained layer at byte 4. No compositor resource belongs to this object. */
+struct view { const struct cls *isa; id layer, tap_info, gesture_info; float charge; int tag; unsigned flags; };
+_Static_assert(sizeof(struct view)==28, "ZBBoardView.controller starts at byte 28");
+
+/* The 1A543a keyboard is larger than Foundation's 96-byte slots. Keep two
+ * detached instances so a retained old keyboard survives releaseSharedInstance. */
+struct keyboard {
+    struct view view;
+    unsigned char reserved[175-sizeof(struct view)];
+    signed char caps, correction;
+    unsigned char tail[19];
+};
+_Static_assert(sizeof(struct keyboard)==196, "UIKeyboardImpl : UIView");
+struct keyboard_slot { struct keyboard object; unsigned refs; };
+enum { keyboard_capacity=2 };
+extern struct {
+    id app,key,visible,pressed;
+    int button;
+    id sheet;
+    int sheet_press;
+    id shared_keyboard;
+    struct keyboard_slot keyboards[keyboard_capacity];
+} ui_state;
 _Static_assert(sizeof ui_state==arm_uikit_bytes,"ARM UIKit state");
 static void forget_sheet(void);
 static void sheet_event(id,const struct focused_turn *);
@@ -118,10 +141,6 @@ const struct cls uikit_responder={&responder_meta,&foundation_object,"UIResponde
 static const struct cls app_meta={&foundation_meta,&responder_meta,"UIApplication",0,0x4002,48};
 const struct cls uikit_application={&app_meta,&uikit_responder,"UIApplication",0,0x4001,sizeof(struct application),0,&application_methods};
 
-/* 1A543a -_createLayerWithFrame: assigns the delegate and stores the
- * retained layer at byte 4. No compositor resource belongs to this object. */
-struct view { const struct cls *isa; id layer, tap_info, gesture_info; float charge; int tag; unsigned flags; };
-_Static_assert(sizeof(struct view)==28, "ZBBoardView.controller starts at byte 28");
 static id layer_class(id cls,const char *cmd) { return (id)&lk_layer; }
 static id init_frame(id self,const char *cmd,struct rect r) {
     struct view *v=(struct view *)self;
@@ -217,3 +236,4 @@ const struct cls uikit_window={&window_meta,&uikit_view,"UIWindow",0,0x4001,size
 #include "darwin-armv6-navigation.inc"
 #include "darwin-armv6-alert.inc"
 #include "darwin-armv6-animation.inc"
+#include "darwin-armv6-keyboard.inc"

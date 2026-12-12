@@ -1872,7 +1872,13 @@ Neither requires an Apple kernel. Their results differ because the apps need dif
 | Original release | What the app does on Space | Limit |
 | --- | --- | --- |
 | [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip) | Opens its board, reports “Not Solved” for an incomplete board and “Solved!” for a solution entered by tapping. Confirming **New Game** loads the second bundled puzzle. Cancelling keeps the edits. | The [gameplay check](../fixtures/arm1176-runner/check-sudoku-window.py) uses a focused foreground surface. It does not establish save and restore across launches. |
-| [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | Reaches the loader; 66 of 73 external references bind, including `forkpty` and `execlp`. | The first missing class is UIKit's `UIKeyboardImpl`. No app code executes, window opens, or shell starts. |
+| [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | Reaches the loader; 67 of 73 external references bind, including `forkpty`, `execlp` and `UIKeyboardImpl`. | The first missing class is UIKit's `UITextLoupe`. No app code executes, window opens, or shell starts. |
+
+The [keyboard client](../fixtures/arm1176-runner/keyboard-sdk.m) checks a shared
+keyboard's capitalization and correction preferences, and retains an old instance
+across replacement. These objects belong to the activation. MobileTerminal's
+`disableAutoCaps` category still needs ObjC1 category dispatch. The preference
+methods alone do not deliver input or display a keyboard.
 
 MobileTerminal needs more than drawing. Its launch code creates DeviceRGB colors for text and background, sets up a text view and keyboard, and requests a pseudoterminal for a child process. The [color client](../fixtures/arm1176-runner/color-client.c) exercises color ownership separately. It needs no window, seat, or host terminal. A working MobileTerminal session would need focused keyboard input, child output appearing in its view, and child termination with session cleanup. A higher binding count alone demonstrates none of those behaviors.
 
