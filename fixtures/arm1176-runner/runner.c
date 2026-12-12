@@ -228,7 +228,8 @@ static const unsigned char dispatch[] = {
 _Static_assert(sizeof protocol_code<=page && sizeof protocol_ro<=page,"libobjc provider mapping bounds");
 _Static_assert(sizeof cfstring_code<=page && sizeof cfstring_ro<=page,"ARM CF constant string mapping bounds");
 _Static_assert(sizeof rune_locale==3156, "Libc-391.5.22 ARM32 _RuneLocale");
-_Static_assert(sizeof foundation_code<=2*page && sizeof foundation_ro<=2*page &&
+_Static_assert(ARM_FOUNDATION_CODE+sizeof foundation_code<=ARM_FOUNDATION_RO &&
+               ARM_FOUNDATION_RO+sizeof foundation_ro<=ARM_LAYER_CODE &&
                ARM_FOUNDATION_STATE+arm_foundation_bytes<=ARM_STACK_BASE, "ARM Foundation mapping bounds");
 _Static_assert(ARM_UIKIT_CODE+sizeof uikit_code<=ARM_CFSTRING_CODE && sizeof uikit_ro<=page, "ARM UIKit mapping bounds");
 _Static_assert(sizeof layer_code<=page && sizeof layer_ro<=page,"ARM LayerKit mapping bounds");
@@ -240,7 +241,7 @@ static const uint32_t layer_vas[]={VA_lk_layer};
 static const uint32_t protocol_vas[]={VA_objc_object,VA_objc_protocol_class};
 static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_foundation_array,VA_foundation_mutable_array,
                                    VA_foundation_value,VA_foundation_number,VA_foundation_boxed_number,
-                                   VA_fs_string,VA_fs_path,VA_fs_bundle,VA_fs_manager,VA_fs_enum,VA_fs_directory,
+                                   VA_fs_string,VA_fs_mutable_string,VA_fs_path,VA_fs_bundle,VA_fs_manager,VA_fs_enum,VA_fs_directory,
                                    VA_fs_dict,VA_fs_mutable_dict,VA_fs_coder,VA_fs_archive,VA_fs_unarchive};
 static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view,VA_uikit_hardware,VA_uikit_window,VA_uikit_navbar,VA_uikit_alert};
 static const struct arm_objc1_provider class_providers[]={
@@ -336,6 +337,7 @@ static const struct arm_export exports[] = {
     {corefoundation,"_CFRelease",VA_cs_release,rd|ex,0,NULL},
     {corefoundation,"_CFRetain",VA_cs_retain,rd|ex,0,NULL},
     CLASS_DEP(foundation,NSBundle,fs_bundle), CLASS_DEP(foundation,NSFileManager,fs_manager),
+    CLASS_DEP(foundation,NSString,fs_string), CLASS_DEP(foundation,NSMutableString,fs_mutable_string),
     CLASS_DEP(corefoundation,NSMutableDictionary,fs_mutable_dict), CLASS_DEP(foundation,NSKeyedArchiver,fs_archive),
     CLASS_DEP(foundation,NSKeyedUnarchiver,fs_unarchive),
     {libobjc,"_class_conformsToProtocol",VA_protocol_class_conforms,rd|ex,0,NULL},

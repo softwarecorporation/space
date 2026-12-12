@@ -12,7 +12,7 @@
 static int eq(const char *a,const char *b) { if(!a || !b) return 0; while (*a && *a==*b) { ++a; ++b; } return *a==*b; }
 int observer(unsigned mode) {
     Class *r=(Class *)0x8028; volatile unsigned *deps=(volatile unsigned *)0x6004;
-    for(unsigned i=0;i<5;++i) if(deps[i] || !r[2+i]) return 1;
+    for(unsigned i=0;i<7;++i) if(deps[i] || !r[2+i]) return 1;
     NSAutoreleasePool *pool=[[r[0] alloc] init]; FilesProbe *probe=[[r[1] alloc] init];
     NSString *puzzles=(id)0x61f0,*board=(id)0x6200,*game=(id)0x6210;
     NSBundle *bundle=[r[2] mainBundle]; NSFileManager *fm=[r[3] defaultManager];
@@ -20,6 +20,35 @@ int observer(unsigned mode) {
     if (mode=='A') { [r[6] archiveRootObject:probe toFile:[probe pathToDataFile]]; return 3; }
     if (mode=='U') { [r[4] unarchiveObjectWithFile:[probe pathToDataFile]]; return 4; }
     int result=0;
+    if (mode=='L') {
+        char bytes[255];
+        for (unsigned i=0;i<254;++i) bytes[i]='A'+(i&15);
+        bytes[254]=0;
+        NSString *longLine=[r[7] stringWithCString:bytes encoding:NSASCIIStringEncoding];
+        if ([longLine length]!=254 || [longLine characterAtIndex:253]!='N' || !eq([longLine UTF8String],bytes)) return 19;
+        [probe release]; [pool drain]; return 139;
+    }
+    if (mode=='S') {
+        NSStringEncoding enc=[r[7] defaultCStringEncoding];
+        if (enc!=NSUTF8StringEncoding || enc!=4) return 16;
+        static const char lineBytes[]="\xc3\xa9\xf0\x9f\x98\x80\n";
+        NSString *line=[[r[7] stringWithCString:lineBytes encoding:enc] retain];
+        if ([line length]!=4 || [line characterAtIndex:0]!=0xe9 || [line characterAtIndex:1]!=0xd83d ||
+            [line characterAtIndex:2]!=0xde00 || [line characterAtIndex:3]!='\n' || !eq([line UTF8String],lineBytes)) return 17;
+        if ([r[7] stringWithCString:"\xc3\x28" encoding:enc]!=nil) return 18;
+        NSString *prefix=[r[7] stringWithCString:"123\n" encoding:NSASCIIStringEncoding];
+        NSMutableString *text=[[r[8] stringWithCapacity:255] retain];
+        // The fragile ObjC1 class record starts with isa and superclass.
+        if ([text class]!=r[8] || ((Class *)r[8])[1]!=r[7] || [text length]) return 20;
+        [text appendString:prefix]; [text appendString:line];
+        if ([text length]!=8 || [text characterAtIndex:4]!=0xe9 ||
+            !eq([text UTF8String],"123\n\xc3\xa9\xf0\x9f\x98\x80\n")) return 21;
+        [text setString:prefix];
+        [pool drain];
+        if ([line retainCount]!=1 || [text retainCount]!=1 || !eq([line UTF8String],lineBytes) ||
+            [text length]!=4 || !eq([text UTF8String],"123\n")) return 22;
+        [text release]; [line release]; [probe release]; return 138;
+    }
     if (mode=='K') {
         NSMutableDictionary *d=[[r[5] dictionary] retain];
         NSString *key=[bundle bundlePath];

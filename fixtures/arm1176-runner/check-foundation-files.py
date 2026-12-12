@@ -19,7 +19,7 @@ release=a.sudoku.read_bytes(); assert hashlib.sha256(release).hexdigest()=='1e65
 pieces=[('methods',0x427c,0x43ac),('strings',0x4ae8,0x4d90),('stub',0x4dc4,0x4dd4),('refs',0x6030,0x6044),
         ('sels',0x6124,0x6178),('literals',0x51f0,0x5220)]
 for name,start,end in pieces: (out/f'files-{name}.bin').write_bytes(release[start:end])
-run('clang-19','-target','armv6-apple-ios2.0','-isysroot',a.iphone_sdk.resolve(),'-marm','-ffixed-r9','-Os',
+run('clang-19','-target','armv6-apple-ios2.0','-isysroot',a.iphone_sdk.resolve(),'-marm','-ffixed-r9','-Os','-fno-stack-protector',
     '-ffreestanding','-fno-jump-tables','-fno-pic','-fobjc-runtime=macosx-fragile-10.5','-emit-llvm','-c',here/'files-sdk.m','-o','files.bc')
 run('llc-19','-mtriple=armv6-apple-ios2.0-elf','-filetype=obj','files.bc','-o','files.arm')
 sels='__OBJC,__message_refs,literal_pointers,no_dead_strip'; strings='__TEXT,__cstring,cstring_literals'
@@ -37,7 +37,7 @@ one,two='puzzles/puzzle.txt','puzzles/puzzle1.txt'
 for path in (one,two): (app/path).write_bytes((a.sudoku.parent/path).read_bytes())
 (app/'board').write_text('test marker'); (app/'game.dat').write_bytes(b'not an archive')
 (app/'board.board').write_bytes(b'extension control')
-header='ARMv6 entry 2400 segments 5 dylibs 4 imports 8 indirect 1 relocations 10\n'
+header='ARMv6 entry 2400 segments 5 dylibs 4 imports 10 indirect 1 relocations 12\n'
 done='ARM interpreted _exit\ndarwin: process exit '; refuse='ARM keyed archive persistence unsupported\ndarwin: process exit 1'
 def check(label,resources,cases):
     image=out/(label+'.bin'); run(sys.executable,scripts/'pack-sci-image.py',a.kernel.resolve(),image,f'20:{app}',
@@ -45,17 +45,18 @@ def check(label,resources,cases):
     boot(image,[('darwinrun files '+mode,header+result) for mode,result in cases],out/(label+'.log'))
 check('selected',[one,two,'board'],[('E',done+'133'),('F',done+'135'),('M',done+'131'),('B',done+'134'),('D',done+'132'),('A',refuse)])
 check('reordered',[two,one,'game.dat'],[('R',done+'133'),('P',done+'130'),('N',done+'134'),('U',refuse)])
-check('empty',[],[('M',done+'131'),('N',done+'134'),('K',done+'136')])
+check('empty',[],[('M',done+'131'),('N',done+'134'),('K',done+'136'),('S',done+'138'),('L',done+'139')])
 check('extension',['board.board'],[('X',done+'137'),('N',done+'134')])
 # The predicate must actually call each original IMP, not an SDK replacement.
 for label,offset in [('predicate',0x427c),('path',0x4318)]:
     blob=bytearray(original); struct.pack_into('<I',blob,offset,0xe7f000f0); exe.write_bytes(blob)
     check('trap-'+label,[],[('M','ARM exception\ndarwin: process exit 1')])
 # The same receivers remain in __cls_refs; move only one absolute dependency to another owner.
-for i,name in enumerate(('NSBundle','NSFileManager','NSKeyedUnarchiver','NSMutableDictionary','NSKeyedArchiver')):
+for i,name in enumerate(('NSBundle','NSFileManager','NSKeyedUnarchiver','NSMutableDictionary','NSKeyedArchiver',
+                         'NSString','NSMutableString')):
     blob=bytearray(original); pos=0x7000+12*(2+i)+7
     owner,wrong=('Foundation', 'CoreFoundation') if i!=3 else ('CoreFoundation','Foundation')
     assert blob[pos]==(3 if owner=='Foundation' else 4); blob[pos]=7-blob[pos]; exe.write_bytes(blob)
-    check('wrong-'+name,[],[('D',f'ARM resolved 10/11 references; first unsupported {0x6004+4*i:x} .objc_class_name_{name} from '
+    check('wrong-'+name,[],[('D',f'ARM resolved 12/13 references; first unsupported {0x6004+4*i:x} .objc_class_name_{name} from '
         f'/System/Library/Frameworks/{wrong}.framework/{wrong}\nARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
 exe.write_bytes(original)

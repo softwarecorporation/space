@@ -19,7 +19,7 @@ struct state {
     unsigned depth, count;
     id pending[entries];
     struct array_store arrays[array_stores];
-    union { char path[192]; struct { unsigned count; id key[8],value[8]; } dict; } file[objects];
+    union { char path[256]; struct { unsigned count; id key[8],value[8]; } dict; } file[objects];
     id bundle,manager;
     unsigned first_free;
 };

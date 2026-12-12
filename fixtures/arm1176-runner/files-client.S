@@ -18,7 +18,7 @@ segment __OBJC,8,0x8000,4096,0x6000,4096,7,3
 .macro obs name,va,n,type=0
 section \name,__OBJC,\va,\n,\va-0x2000,0x10000000+\type
 .endm
-obs __cls_refs,0x8028,28,5
+obs __cls_refs,0x8028,36,5
 obs __message_refs,0x8124,sels_end-(image+0x6124),5
 obs __inst_meth,0x8400,32
 obs __meta_class,0x8500,48
@@ -40,8 +40,8 @@ library /usr/lib/libobjc.A.dylib,65536,65536
 library /usr/lib/libSystem.B.dylib,65536,65536
 library /System/Library/Frameworks/Foundation.framework/Foundation,610<<16,300<<16
 library /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation,410<<16,150<<16
-.long 2,24,symbols-image,8,strings-image,end-strings
-.long 11,80,0,0,0,0,0,8,0,0,0,0,0,0,indirect-image,1,relocs-image,10,0,0
+.long 2,24,symbols-image,10,strings-image,end-strings
+.long 11,80,0,0,0,0,0,10,0,0,0,0,0,0,indirect-image,1,relocs-image,12,0,0
 .long 5,84,1,17
 .zero 60
 .long 0x2400,0
@@ -63,6 +63,8 @@ probe: .asciz "FilesProbe"
 pool: .asciz "NSAutoreleasePool"
 objtype: .asciz "@8@0:4"
 booltype: .asciz "c8@0:4"
+string: .asciz "NSString"
+mutable: .asciz "NSMutableString"
 .org 0x4400
 .incbin "files.selectornames"
 .org 0x4800
@@ -72,7 +74,7 @@ booltype: .asciz "c8@0:4"
 .org 0x4dc4
 .incbin "files-stub.bin"
 .org 0x5000
-.long 0,0,0,0,0,0
+.long 0,0,0,0,0,0,0,0
 .org 0x5074
 .long 0
 .org 0x51f0
@@ -80,6 +82,7 @@ booltype: .asciz "c8@0:4"
 .org 0x6028
 .long pool+0x1000,probe+0x1000
 .incbin "files-refs.bin"
+.long string+0x1000,mutable+0x1000
 .org 0x6124
 .incbin "files-sels.bin"
 .incbin "files.selectors"
@@ -102,12 +105,14 @@ sym manager,3
 sym unarch,3
 sym dict,4
 sym arch,3
+sym string_dep,3
+sym mutable_dep,3
 sym literal,4
 relocs: .long 0x6000,0x0c000000,0x6074,0x0c000001
-.irp i,2,3,4,5,6
+.irp i,2,3,4,5,6,7,8
 .long 0x6000+4*(\i-1),0x0c000000+\i
 .endr
-.long 0x61f0,0x0c000007,0x6200,0x0c000007,0x6210,0x0c000007
+.long 0x61f0,0x0c000009,0x6200,0x0c000009,0x6210,0x0c000009
 indirect: .long 1
 strings: .byte 0
 raw: .asciz "__exit"
@@ -117,5 +122,7 @@ manager: .asciz ".objc_class_name_NSFileManager"
 unarch: .asciz ".objc_class_name_NSKeyedUnarchiver"
 dict: .asciz ".objc_class_name_NSMutableDictionary"
 arch: .asciz ".objc_class_name_NSKeyedArchiver"
+string_dep: .asciz ".objc_class_name_NSString"
+mutable_dep: .asciz ".objc_class_name_NSMutableString"
 literal: .asciz "___CFConstantStringClassReference"
 end:

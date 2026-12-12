@@ -16,10 +16,6 @@ static unsigned ascii_len(const char *s) {
 static int prefix(const char *a,const char *b) { while (*b && *a==*b) { ++a; ++b; } return !*b; }
 static int equal(const char *a,const char *b) { while (*a && *a==*b) { ++a; ++b; } return *a==*b; }
 static char *path_bytes(id s,const char *cmd) { return S->file[index_of(s)].path; }
-static char *encoded_path(id s,const char *cmd,unsigned enc) {
-    if (enc!=1 && enc!=4) __builtin_trap();
-    return path_bytes(s,cmd);
-}
 static id copy_path(const char *p) {
     unsigned n=ascii_len(p); id s=alloc((id)&fs_path,0); if (!s) __builtin_trap();
     char *dest=path_bytes(s,0); for (unsigned i=0;i<=n;++i) dest[i]=p[i];
@@ -119,8 +115,8 @@ static id dict_free(id s,const char *cmd) {
     while(n) { --n; objc_msgSend(d->value[n],"release"); objc_msgSend(d->key[n],"release"); }
     return foundation_dealloc(s,cmd);
 }
-LIST(path_methods,3,METHOD("UTF8String","*",path_bytes),{"cStringUsingEncoding:","*12@0:4I8",(imp)encoded_path},
-     {"stringByAppendingPathComponent:","@12@0:4@8",(imp)append_path});
+#include "darwin-armv6-string.inc"
+LIST(path_methods,1,{"stringByAppendingPathComponent:","@12@0:4@8",(imp)append_path});
 LIST(bundle_class,1,METHOD("mainBundle","@",main_bundle));
 LIST(bundle_methods,2,METHOD("bundlePath","@",bundle_path),{"pathForResource:ofType:","@16@0:4@8@12",(imp)resource});
 LIST(manager_class,1,METHOD("defaultManager","@",manager));
@@ -135,7 +131,8 @@ LIST(unarchive_methods,1,{"unarchiveObjectWithFile:","@12@0:4@8",(imp)fs_unsuppo
 #define FS_CLASS(var,label,parent,meta_parent,size,cm,im) \
     static const struct cls var##_meta={&foundation_meta,&meta_parent,label,0,0x4002,48,0,cm}; \
     const struct cls var={&var##_meta,&parent,label,0,0x4001,size,0,im}
-FS_CLASS(fs_string,"NSString",foundation_object,foundation_meta,4,0,0);
+FS_CLASS(fs_string,"NSString",foundation_object,foundation_meta,4,&string_class,&string_methods);
+FS_CLASS(fs_mutable_string,"NSMutableString",fs_string,fs_string_meta,4,&mutable_string_class,&mutable_string_methods);
 FS_CLASS(fs_path,"SpaceBundleString",fs_string,fs_string_meta,4,0,&path_methods);
 FS_CLASS(fs_bundle,"NSBundle",foundation_object,foundation_meta,36,&bundle_class,&bundle_methods);
 FS_CLASS(fs_manager,"NSFileManager",foundation_object,foundation_meta,4,&manager_class,&manager_methods);
