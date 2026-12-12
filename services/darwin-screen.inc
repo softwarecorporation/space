@@ -32,9 +32,7 @@ const void *screen_list(void)
     struct darwin_launch_slot *slot = darwin_launch_slot(screen_class,NULL);
     if (!slot) appkit_unsupported();
     if (!slot->value || (size_t)appkit_send(slot->value,"count") != (size_t)(item != NULL)) {
-        const void *array = foundation_export("_OBJC_CLASS_$_NSArray", sizeof "_OBJC_CLASS_$_NSArray");
-        const void *next = appkit_send(array,"arrayWithObjects:count:",&item,(size_t)(item != NULL));
-        if (!next) appkit_unsupported();
+        const void *next = projected_array(&item,item != NULL);
         appkit_send(slot->value,"release");
         slot->value = appkit_send(next,"retain");
     }

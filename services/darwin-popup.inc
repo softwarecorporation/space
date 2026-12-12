@@ -60,6 +60,7 @@ void popup_item_action(struct button_cell *cell,const char *cmd,struct menu_item
     struct popup *p=(struct popup *)cell->owner;
     if (!p || !item || !p->menu || item_owner(item)!=p->menu || !item_enabled(item) || item_is_separator(item)) return;
     popup_select(p,cmd,item);
+    if (p->button.defaults_key) defaults_proxy_set(NULL,NULL,item->title,p->button.defaults_key);
     projected_click(cell->owner);
 }
 void popup_select_index(struct popup *p,const char *cmd,long index)
@@ -67,8 +68,16 @@ void popup_select_index(struct popup *p,const char *cmd,long index)
     struct menu_item *item=popup_at(p,cmd,index);
     if (item || index==-1) popup_select(p,cmd,item);
 }
+struct menu_item *menu_find_title(struct menu *menu,const char *cmd,const void *title);
 struct menu_item *popup_selected(struct popup *p)
 {
+    if (p->button.defaults_key && p->menu) {
+        const void *title=defaults_proxy_get(NULL,NULL,p->button.defaults_key);
+        if (title) {
+            struct menu_item *item=menu_find_title(p->menu,NULL,title);
+            if (item!=p->selection) popup_select(p,NULL,item);
+        }
+    }
     /* The client can also remove the selection through the menu itself. */
     if (p->selection && item_owner(p->selection)!=p->menu) popup_select(p,NULL,NULL);
     return p->selection;
@@ -101,8 +110,7 @@ struct menu_item *menu_find_title(struct menu *menu,const char *cmd,const void *
 }
 void *menu_array(struct menu *menu)
 {
-    const void *array=foundation_export("_OBJC_CLASS_$_NSArray",sizeof "_OBJC_CLASS_$_NSArray");
-    return appkit_borrow(appkit_send(array,"arrayWithObjects:count:",menu->items,menu->count));
+    return appkit_borrow(projected_array(menu->items,menu->count));
 }
 void popup_add(struct popup *p,const char *cmd,const void *title)
 {

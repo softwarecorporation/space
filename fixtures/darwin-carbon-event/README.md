@@ -72,7 +72,7 @@ merely that no shortcuts are enabled.
 
 Space exposes no such Keyboard settings service to Darwin. The Carbon event
 pool contains process-local events, not registrations. Guest CFPreferences
-stages only Boolean and data values for the current activation and has no
+stages Boolean, string and data values for the current activation and has no
 system settings backend. The native shell owns its shortcuts; even the
 [Darwin modal seat loan](../../docs/compositor-client-split.md#cpl3-darwin-loans-bounded-pixels-or-a-focused-modal)
 delivers only focused input, not the shell's bindings. The query therefore

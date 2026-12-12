@@ -47,19 +47,18 @@ static struct projected_control *panel_control(struct projected_content *view,co
 
 long open_panel_run(struct open_panel *p)
 {
-    const void *string=foundation_export("_OBJC_CLASS_$_NSString",sizeof "_OBJC_CLASS_$_NSString");
     const void *types=p->save.types,*dir=p->save.directory;
     /* Multiple selection permits a singleton. The guest image exposes at
      * most one application, so both modes have the same possible results. */
     if (!p->files || p->directories ||
         !(signed char)(uintptr_t)appkit_send(dir,"isFileURL") ||
         !(signed char)(uintptr_t)appkit_send(appkit_send(dir,"path"),"isEqualToString:",
-            projected_string(string,"/Applications"))) appkit_unsupported();
+            projected_string("/Applications"))) appkit_unsupported();
 
     int matches=!types;
     if (types) {
-        const void *extension=projected_string(string,"app");
-        const void *uti=projected_string(string,"com.apple.application-bundle");
+        const void *extension=projected_string("app");
+        const void *uti=projected_string("com.apple.application-bundle");
         size_t count=(size_t)appkit_send(types,"count");
         for (size_t i=0;i<count && !matches;++i) {
             const void *type=appkit_send(types,"objectAtIndex:",i);
@@ -82,19 +81,19 @@ long open_panel_run(struct open_panel *p)
     }
     if (width>680) appkit_unsupported();
     path[end]=0;
-    const void *bundle=projected_string(string,path);
+    const void *bundle=projected_string(path);
     const void *manager=appkit_send(foundation_export("_OBJC_CLASS_$_NSFileManager",
         sizeof "_OBJC_CLASS_$_NSFileManager"),"defaultManager");
     if (!(signed char)(uintptr_t)appkit_send(manager,"fileExistsAtPath:",bundle)) appkit_unsupported();
     appkit_replace(&p->urls,NULL,"retain");
     struct projected_window *w=&p->save.window;
     window_content_init(w,(struct view_rect){0,0,mw,mh});
-    panel_control(w->content,field_class,(struct view_rect){36,272,708,36},projected_string(string,"Choose an application"));
+    panel_control(w->content,field_class,(struct view_rect){36,272,708,36},projected_string("Choose an application"));
     panel_control(w->content,field_class,(struct view_rect){36,228,708,32},appkit_send(dir,"path"));
     /* Only buttons can activate. With no match, Tab goes directly to Cancel. */
     struct projected_control *choice=panel_control(w->content,matches ? button_class : field_class,
-        (struct view_rect){36,164,708,48},projected_string(string,matches ? path+start : "No matching applications"));
-    panel_control(w->content,button_class,(struct view_rect){612,36,132,40},projected_string(string,"Cancel"));
+        (struct view_rect){36,164,708,48},projected_string(matches ? path+start : "No matching applications"));
+    panel_control(w->content,button_class,(struct view_rect){612,36,132,40},projected_string("Cancel"));
     long result=modal_loop((const void *)0x50005000,w,choice);
     appkit_send(w->content,"release"); w->content=NULL;
     appkit_send(w->title,"release"); w->title=NULL;
@@ -102,9 +101,7 @@ long open_panel_run(struct open_panel *p)
         const void *url=appkit_send(dir,"class");
         url=appkit_send(url,"fileURLWithPath:isDirectory:",bundle,1);
         if (!url) appkit_unsupported();
-        p->urls=appkit_send(foundation_export("_OBJC_CLASS_$_NSArray",sizeof "_OBJC_CLASS_$_NSArray"),
-            "arrayWithObjects:count:",&url,1UL);
-        if (!p->urls) appkit_unsupported();
+        p->urls=projected_array(&url,1);
     }
     return result;
 }

@@ -96,8 +96,9 @@ field 61's delegate and `searchMenuTemplate` connectors (600 and 601).
 The reader also accepts the custom popup delegate (610), header menu (614),
 outline data source, delegate and menu (616–619), and the menu action that
 clicks the disclosure button (765). The original archive passes all 26 help
-connectors. The next refusal is binding 838: popup cell 163 binds its
-`selectedValue` to `values.accessMode`. Sloth still exits 127 in QEMU.
+connectors, popup binding 838 and menu binding 845. The next refusal is
+tree controller binding 849 (`sortDescriptors: self.sortDescriptors`).
+Sloth still exits 127 in QEMU.
 
 The search field retains a top-level `NSMenu` as its template. The SDK
 guest checks menu identity, clears the outlet, installs a temporary menu
@@ -169,8 +170,13 @@ observed Write selected at index 3. Dispatching Read changed the selection
 and sent the popup to the delegate. A disabled separator sent nothing.
 Sloth's access-mode popup also has a `menu` outlet to a separate submenu.
 The guest setter replaces the cell's initial menu before `awakeFromNib`,
-preserving the submenu's original parent and actions. This does not apply
-the separate `selectedValue` binding to user defaults. The unresolved
+preserving the submenu's original parent and actions. A separate SDK launch
+binds the popup cell's `selectedValue` to `values.accessMode`. Reading the
+selection matches a stored title against the current menu. With no default,
+the archived selection survives without writing it back. Dispatch through
+the cell stores the chosen title before calling the delegate. This does not
+install an observer or intercept actions owned by a replacement submenu.
+The unresolved
 `VolumesPopUpButton` class swapper still fails before initialization.
 The x86-64 release declares its delegate at offset 8. Space's `NSPopUpButton`
 occupies 184 bytes, so the runtime must reconcile inherited storage and
@@ -259,8 +265,8 @@ Sloth's two search options (connectors 859 and 869) use a one-entry
 `NSDictionary` with `NSConditionallySetsEnabled = false`. The SDK guest
 checks that changing the Case Sensitive preference updates the checkmark
 state without overriding manual enablement. True, integer zero, other keys
-and extra values fail before initialization. This profile does not cover
-popup selection or arbitrary binding options.
+and extra values fail before initialization. The popup binding accepts no
+options.
 
 The reader recognizes all 49 class descriptors in Sloth's 1,299-row archive
 and now accepts its five UTF-16BE menu item titles and shared Backspace
@@ -1068,8 +1074,8 @@ bytes after releasing the UUID. Objective-C message sends for `length`,
 The [preferences client](../fixtures/darwin-preferences/README.md) sets,
 copies and removes pending Boolean or immutable CFData values. Each key is
 scoped to an explicit application ID or `kCFPreferencesCurrentApplication`
-within one activation. Keys and explicit IDs must be compiler constant
-strings; lookup compares UTF-16 code units, not
+within one activation. Keys and explicit IDs can be compiler constant
+strings or owned CF strings; lookup compares UTF-16 code units, not
 addresses. Only `kCFPreferencesCurrentUser` and `kCFPreferencesAnyHost` are
 supported. A copy retains the value independently of the entry. The guest
 cannot read another process's preferences, and changes do not survive
@@ -1080,6 +1086,10 @@ changes: the guest has no writable preference store.
 current-application domain. `objectForKey:` borrows the stored value;
 `setObject:forKey:` and `removeObjectForKey:` update the same entries as
 CFPreferences, and `boolForKey:` reads stored Booleans (false when missing).
+The store also accepts owned CF strings and snapshots ASCII literals and
+concrete Foundation strings up to 1,023 bytes. `stringForKey:` returns a
+stored string or nil without coercing numbers. The connected popup guest
+exercises both a compiler literal and a menu title created at runtime.
 The [SDK client](../fixtures/darwin-user-defaults/) checks both directions,
 including a CFData copy that survives removal. With `PRV1` libobjc, the
 getter takes a reference before unlocking the store. In an autorelease pool
@@ -1087,8 +1097,8 @@ the data survives removal until pool drain. Without a pool the context holds
 one result until its next unpooled `objectForKey:` call or launch teardown.
 Older single-context providers retain the original store-borrow semantics.
 The worker additionally requires the marked CoreFoundation and XML Foundation
-graph described below. This subset has no suites,
-registered defaults, notifications, or persistent domain search.
+graph described below. Registration provides a fallback for missing keys;
+there are no suites or persistent domain search.
 
 For compiler constant strings, `CFStringGetCStringPtr` borrows the existing
 ASCII bytes for ASCII or UTF-8 requests. It returns NULL for UTF-16 storage

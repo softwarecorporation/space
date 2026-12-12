@@ -1446,11 +1446,15 @@ int darwin_nib_startup_plan(const unsigned char *bytes,unsigned size,struct darw
             struct nib_reader *r=&p.r;
             unsigned src=instance_uid(r,c,"NSSource"), dst=instance_uid(r,c,"NSDestination");
             if (src>=r->objects.n || dst>=r->objects.n || !p.slot[src] || p.kind[dst]!=nib_defaults ||
-                !plan_int_is(r,c,"NSNibBindingConnectorVersion",2) || !nib_string(r,instance_ref(r,c,"NSBinding"),"value")) return 0;
+                !plan_int_is(r,c,"NSNibBindingConnectorVersion",2)) return 0;
             struct nib_plan_object *source=&q.objects[p.slot[src]-1];
             unsigned obj=nib_object(r,src);
             struct nib_plan_text *key;
-            if (source->kind==nib_button_view) {
+            int popup=source->kind==nib_popup_cell;
+            if (popup) {
+                if (nib_field(r,c,"NSOptions")!=NIB_BAD) return 0;
+                key=&q.objects[p.slot[source->parent]-1].key;
+            } else if (source->kind==nib_button_view) {
                 if (nib_field(r,c,"NSOptions")!=NIB_BAD) return 0;
                 unsigned cell=instance_uid(r,obj,"NSCell");
                 if (cell>=r->objects.n || !p.slot[cell] || !(q.objects[p.slot[cell]-1].flags&nib_plan_switch)) return 0;
@@ -1459,11 +1463,12 @@ int darwin_nib_startup_plan(const unsigned char *bytes,unsigned size,struct darw
                 key=&source->menu_defaults_key;
             } else return 0;
             struct nib_span path,name;
-            if (key->len ||
+            unsigned prefix=popup ? 15 : 7;
+            if (key->len || !nib_string(r,instance_ref(r,c,"NSBinding"),popup ? "selectedValue" : "value") ||
                 !nib_span(r,instance_ref(r,c,"NSKeyPath"),5,&path) || path.n<=7 ||
-                !nib_span(r,instance_ref(r,c,"NSLabel"),5,&name) || name.n!=path.n+7 ||
-                !plan_word((struct nib_span){name.p,14},"value: values.",14) ||
-                !plan_word(path,(const char *)name.p+7,path.n) || !plan_identifier((struct nib_span){path.p+7,path.n-7})) return 0;
+                !nib_span(r,instance_ref(r,c,"NSLabel"),5,&name) || name.n!=path.n+prefix ||
+                !plan_word((struct nib_span){name.p,prefix+7},popup ? "selectedValue: values." : "value: values.",prefix+7) ||
+                !plan_word(path,(const char *)name.p+prefix,path.n) || !plan_identifier((struct nib_span){path.p+7,path.n-7})) return 0;
             *key=(struct nib_plan_text){(unsigned)(path.p+7-bytes),path.n-7};
             continue;
         }

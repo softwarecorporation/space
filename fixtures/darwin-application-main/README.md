@@ -100,7 +100,7 @@ default before a direct click reverses it. `cell-disclosure` targets the
 cell instead, and `setter-disclosure` requests `setTarget:`. Both must fail
 before `init` even though the setter also takes one object argument.
 
-The popup checks use three synthetic extensions of the Return-key archive.
+The popup checks extend the Return-key archive.
 `popups` verifies two distinct standard controls, an empty menu and a
 non-first selection before launch. After launch, the client dispatches Read
 through the menu, checks that the control sends itself, then tries the disabled
@@ -109,8 +109,13 @@ targets without detaching the remaining items. `popup-outlet` connects the
 populated control to an existing submenu. The client has no `setMenu:`
 selector of its own. It verifies submenu identity, parent and selection in
 `awakeFromNib`, then dispatches an action through the shared submenu.
-`swapped-popup` requires the
-missing `VolumesPopUpButton` subclass and must fail before `init`. These are
+`popup-binding` binds the populated cell's `selectedValue` to the shared
+defaults controller. The guest checks that Write leaves the key unset,
+setting Any changes the selection without dispatch, and selecting Read
+updates `stringForKey:` before the delegate runs. The separator leaves Read
+unchanged. A view source, mismatched label or duplicate binding must fail
+before `init`. `swapped-popup` requires the missing `VolumesPopUpButton`
+subclass and must also fail before `init`. These are
 guest method calls, not pointer tracking or a launch of Sloth.
 
 The test defines its own delegate and updater. The capture client replaces

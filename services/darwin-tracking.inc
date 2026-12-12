@@ -77,6 +77,5 @@ void *tracking_areas(const void *view) {
         if (!first) appkit_unsupported();
         items[--first]=a;
     }
-    const void *array=foundation_export("_OBJC_CLASS_$_NSArray",sizeof "_OBJC_CLASS_$_NSArray");
-    return appkit_borrow(appkit_send(array,"arrayWithObjects:count:",items+first,32-first));
+    return appkit_borrow(projected_array(items+first,32-first));
 }

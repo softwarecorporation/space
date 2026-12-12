@@ -18,13 +18,13 @@ const void *pasteboard_general(void)
 static int board_string(const void *value)
 {
     return (signed char)(uintptr_t)appkit_send(value,"isKindOfClass:",
-        foundation_export("_OBJC_CLASS_$_NSString",sizeof "_OBJC_CLASS_$_NSString"));
+        foundation_string());
 }
 
 /* NSArray copy alone would still share mutable strings with the sender. */
 static const void *board_strings(const void *source)
 {
-    const void *array=foundation_export("_OBJC_CLASS_$_NSArray",sizeof "_OBJC_CLASS_$_NSArray");
+    const void *array=foundation_array();
     if (!(signed char)(uintptr_t)appkit_send(source,"isKindOfClass:",array)) return NULL;
     size_t n=(size_t)appkit_send(source,"count");
     if (n>pasteboard_capacity) return NULL;

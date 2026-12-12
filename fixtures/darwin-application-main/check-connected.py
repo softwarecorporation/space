@@ -23,10 +23,11 @@ text=data.decode(errors='replace'); actual=text[text.find('space> darwinrun'):].
 print('\n'.join(actual))
 result=['darwin: process exit 127']
 binding=mode in ('binding','binding-options')
-if mode in ('connected','remapped','provider-links','nil-target','lock','disclosure','window-delegate','initial-first-responder','menu-text','popups','popup-outlet','progress','defaults') or binding or present:
+if mode in ('connected','remapped','provider-links','nil-target','lock','disclosure','window-delegate','initial-first-responder','menu-text','popups','popup-binding','popup-outlet','progress','defaults') or binding or present:
     result=['connected: init','connected: window setter']
+    if mode in ('defaults','disclosure','popup-binding') or binding: result+=['connected: defaults setter']
     if mode=='popup-outlet': result+=['connected: awake verified shared submenu and replacement selection']
-    if mode=='popups': result+=['connected: awake verified empty popup and Write selection']
+    if mode in ('popups','popup-binding'): result+=['connected: awake verified empty popup and Write selection']
     if mode=='window-delegate':
         result+=['connected: init','connected: window delegate cleared on release and restored independently',
                  'connected: awake verified 25 outlets and 27 actions']
@@ -34,8 +35,8 @@ if mode in ('connected','remapped','provider-links','nil-target','lock','disclos
         result+=['connected: awake verified initial search responder, template ownership, restored delegate and silent setter, 27 outlets and 27 actions']
     elif mode=='progress':
         result+=['connected: progress setter','connected: awake verified progress frame, order, style, 25 outlets and 27 actions']
-    elif mode in ('defaults','disclosure') or binding:
-        result+=['connected: defaults setter']
+    elif mode in ('defaults','disclosure','popup-binding') or binding:
+        if mode=='popup-binding': result+=['connected: archived Write left defaults unset, popup followed Any']
         if binding:
             result+=['connected: awake verified seeded switch, defaults and proxy updates, isolated click writeback',
                      'connected: awake verified Command-7, disabled menu ignored and isolated menu writeback']
@@ -48,6 +49,7 @@ if mode in ('connected','remapped','provider-links','nil-target','lock','disclos
     if mode=='nil-target': result+=['connected: nil-target preferences ignored without delegate and delivered after restore']
     if mode=='menu-text': result+=['connected: verified UTF-8 menu titles and Backspace key equivalent']
     if mode=='popups': result+=['connected: popup sent Read and ignored separator']
+    if mode=='popup-binding': result+=['connected: popup wrote Read before dispatch, separator preserved Read']
     if present: result+=['connected: dispatching unbacked presentation','darwin: process exit 127']
     else:
         result+=['connected: did dispatched app, updater and cell actions without presenting' if mode=='provider-links' else

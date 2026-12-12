@@ -13,7 +13,7 @@ extern number_equal, number_hash
 extern box_object, unbox_object, box_equal, box_retain, box_release
 global value_class, nonretained_class
 extern prefs_copy, prefs_set
-extern defaults_get, defaults_data, defaults_set, defaults_remove, defaults_bool, defaults_set_bool, defaults_register
+extern defaults_get, defaults_data, defaults_string, defaults_set, defaults_remove, defaults_bool, defaults_set_bool, defaults_register
 extern foundation_array_count, foundation_array_at
 global array_count, array_at
 extern dictionary_get, create_cstring, retain_non_slot, release_non_slot, type_non_slot
@@ -677,9 +677,10 @@ defaults_class_methods: dd 24, 3
     dq standard_sel, retain_type, standard_defaults
     dq alloc_sel, retain_type, literal_unsupported
     dq alloc_zone_sel, zone_type, literal_unsupported
-defaults_methods: dd 24, 10
+defaults_methods: dd 24, 11
     dq object_key_sel, stream_factory_type, defaults_get
     dq .data_sel, stream_factory_type, defaults_data
+    dq .string_sel, stream_factory_type, defaults_string
     dq set_key_sel, set_key_type, defaults_set
     dq .set_bool, .set_bool_type, defaults_set_bool
     dq remove_key_sel, object_void_type, defaults_remove
@@ -689,6 +690,7 @@ defaults_methods: dd 24, 10
     dq release_sel, release_type, literal_self
     dq autorelease_sel, retain_type, literal_self
 .data_sel: db 'dataForKey:',0
+.string_sel: db 'stringForKey:',0
 .set_bool: db 'setBool:forKey:',0
 .set_bool_type: db 'v28@0:8c16@20',0
 standard_sel: db 'standardUserDefaults',0

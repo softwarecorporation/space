@@ -13,7 +13,8 @@ binding=menu_binding or mode in ('duplicate-binding','binding-path','binding-lab
 if binding: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's Switches.nib
 initial=mode.endswith(('initial-first-responder','search-delegate','search-menu-template'))
 if initial: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's Search.nib
-if mode=='popups': raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's StandardPopups.nib
+popup_binding=mode in ('popup-binding','popup-binding-view','popup-binding-label','duplicate-popup-binding')
+if mode=='popups' or popup_binding: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's StandardPopups.nib
 a=plistlib.loads(raw); o=a['$objects']; uid=plistlib.UID
 d=o[a['$top']['IB.objectdata'].data]
 links=[o[u.data] for u in o[d['NSConnections'].data]['NS.objects']]
@@ -149,7 +150,14 @@ if initial or mode.endswith('window-delegate'):
         reorder([*range(source.data),*range(field.data,len(o))])
     plistlib.dump(a,sys.stdout.buffer,fmt=plistlib.FMT_BINARY)
     sys.exit()
-if binding or mode in ('defaults','bad-defaults','duplicate-defaults') or mode.endswith('disclosure'):
+if mode=='popups' or popup_binding:
+    empty,popup=o[153]['NS.objects'][5:]
+    assert all(o[o[v.data]['$class'].data]['$classname']=='NSPopUpButton' for v in (empty,popup))
+    tooltips([(empty,'No options'),(popup,'Access mode')])
+    if mode=='popups':
+        sys.stdout.buffer.write(plistlib.dumps(a,fmt=plistlib.FMT_BINARY))
+        sys.exit()
+if binding or popup_binding or mode in ('defaults','bad-defaults','duplicate-defaults') or mode.endswith('disclosure'):
     # Sloth MainMenu.nib UID 839, class record 840. Only the outlet is synthetic.
     cls=add({'$classname':'NSUserDefaultsController',
              '$classes':['NSUserDefaultsController','NSController','NSObject']})
@@ -160,6 +168,17 @@ if binding or mode in ('defaults','bad-defaults','duplicate-defaults') or mode.e
     for ref in controllers:
         o[318]['NS.objects'].append(ref); o[324]['NS.objects'].append(d['NSRoot'])
     connectors=[outlet]
+    if popup_binding:
+        # Sloth MainMenu.nib UID 838 binds the populated cell, not its control view.
+        cls=add({'$classname':'NSNibBindingConnector',
+                 '$classes':['NSNibBindingConnector','NSNibConnector','NSObject']})
+        label='selectedValue: values.accessMode' if mode!='popup-binding-label' else 'selectedValue: values.otherMode'
+        link={'$class':cls,'NSNibBindingConnectorVersion':2,'NSBinding':add('selectedValue'),
+              'NSKeyPath':add('values.accessMode'),'NSLabel':add(label),
+              'NSSource':popup if mode=='popup-binding-view' else o[popup.data]['NSCell'],
+              'NSDestination':controller}
+        connectors.append(add(link))
+        if mode=='duplicate-popup-binding': connectors.append(add(link.copy()))
     if mode.endswith('disclosure'):
         o[183]='{{313, 283}, {13, 13}}'
         o[186]['NS.string']=''
@@ -225,12 +244,6 @@ if binding or mode in ('defaults','bad-defaults','duplicate-defaults') or mode.e
     o[7]['NS.objects'].extend(connectors)
     for ref in (*controllers,*connectors):
         o[325]['NS.objects'].append(ref); o[326]['NS.objects'].append(add(ref.data))
-    sys.stdout.buffer.write(plistlib.dumps(a,fmt=plistlib.FMT_BINARY))
-    sys.exit()
-if mode=='popups':
-    empty,popup=o[153]['NS.objects'][5:]
-    assert all(o[o[v.data]['$class'].data]['$classname']=='NSPopUpButton' for v in (empty,popup))
-    tooltips([(empty,'No options'),(popup,'Access mode')])
     sys.stdout.buffer.write(plistlib.dumps(a,fmt=plistlib.FMT_BINARY))
     sys.exit()
 if mode in ('progress','bad-progress','bad-help','duplicate-help','duplicate-button-help','cell-button-help'):

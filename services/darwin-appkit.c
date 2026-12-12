@@ -1323,9 +1323,24 @@ void cell_dealloc(struct button_cell *cell)
     appkit_super_dealloc(cell,acell_class);
 }
 
-static const void *projected_string(const void *string, const char *text)
+static void *foundation_export(const char *name, size_t n);
+static const void *foundation_array(void)
 {
-    const void *object = appkit_send(string,"stringWithUTF8String:",text);
+    return foundation_export("_OBJC_CLASS_$_NSArray",sizeof "_OBJC_CLASS_$_NSArray");
+}
+static void *projected_array(const void *items,size_t count)
+{
+    void *array=appkit_send(foundation_array(),"arrayWithObjects:count:",items,count);
+    if (!array) appkit_unsupported();
+    return array;
+}
+static const void *foundation_string(void)
+{
+    return foundation_export("_OBJC_CLASS_$_NSString",sizeof "_OBJC_CLASS_$_NSString");
+}
+static const void *projected_string(const char *text)
+{
+    const void *object = appkit_send(foundation_string(),"stringWithUTF8String:",text);
     if (!object) appkit_unsupported();
     return object;
 }
@@ -1342,13 +1357,10 @@ static __attribute__((noinline)) int read_projected_window(const char *outlet, s
  * delegate, key window, pretending to connect that outlet, or launching. */
 static struct projected_window *materialize_window(const void *app, const struct nib_window *source)
 {
-    const void *string = provider_lookup((const char *)0x50002000,"_OBJC_CLASS_$_NSString",sizeof "_OBJC_CLASS_$_NSString");
-    const void *array = provider_lookup((const char *)0x50002000,"_OBJC_CLASS_$_NSArray",sizeof "_OBJC_CLASS_$_NSArray");
-    if (!string || !array) appkit_unsupported();
     struct projected_window *win = new_instance(win_class);
     struct projected_content *view = new_instance(content_class);
     win->frame = projected_rect(source->frame); win->uid = source->window;
-    win->title = projected_string(string,source->title); win->content = view;
+    win->title = projected_string(source->title); win->content = view;
     view->frame = projected_rect(source->bounds); view->uid = source->content;
     struct projected_control *children[nib_window_children];
     for (unsigned i=0; i<source->count; ++i) {
@@ -1368,18 +1380,17 @@ static struct projected_window *materialize_window(const void *app, const struct
         c->frame = projected_rect(src->frame); c->uid = src->uid; c->parent = view;
         if (cls==box_class) c->box_type=2;
         else if (cls==progress_class) c->progress_style=1;
-        else c->value = projected_string(string,src->value);
+        else c->value = projected_string(src->value);
         if (src->target) {
             if (src->kind!=nib_button) appkit_unsupported();
             struct button_cell *cell=button_cell((struct projected_button *)c);
             cell->target_uid=src->target;
             if (src->target==source->owner) cell->target=app;
-            cell->action_name=projected_string(string,src->action);
+            cell->action_name=projected_string(src->action);
         }
         children[i] = c;
     }
-    view->subviews = appkit_send(array,"arrayWithObjects:count:",children,(size_t)source->count);
-    if (!view->subviews) appkit_unsupported();
+    view->subviews = projected_array(children,source->count);
     for (unsigned i=0; i<source->count; ++i) appkit_send(children[i],"release");
     return win;
 }

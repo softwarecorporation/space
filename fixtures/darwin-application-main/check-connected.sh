@@ -8,7 +8,7 @@ python3 "$here/connected-nib.py" "$nib" header > "$out/expected.h"
 clang-19 -std=c11 -Os -Wall -Wextra -Werror -DSPACE_NIB_STARTUP_PLAN -I"$root/services" \
     -fPIC -shared "$root/services/darwin-nib-reader.c" -o "$out/reader.so"
 python3 "$here/../darwin-nib-plan/check-reader.py" "$out/reader.so" "$nib" "$out"
-for client in capture stock lock-client disclosure-client window-client responder-client bad-search-client nil-target-client menu-text-client popup-client outlet-client progress-client defaults-client binding-client; do
+for client in capture stock lock-client disclosure-client window-client responder-client bad-search-client nil-target-client menu-text-client popup-client popup-binding-client outlet-client progress-client defaults-client binding-client; do
     flags=(); frameworks=()
     case $client in
         stock) flags=(-DPROVIDER_LINKS);;
@@ -21,8 +21,9 @@ for client in capture stock lock-client disclosure-client window-client responde
         popup-client) flags=(-DPOPUPS);;
         outlet-client) flags=(-DPOPUPS -DMENU_OUTLET);;
         progress-client) flags=(-DPROGRESS);;
-        defaults-client|binding-client|disclosure-client)
+        defaults-client|binding-client|disclosure-client|popup-binding-client)
             flags=(-DDEFAULTS); frameworks=(-framework CoreFoundation)
+            if [[ $client == popup-binding-client ]]; then flags+=(-DPOPUPS); fi
             if [[ $client == disclosure-client ]]; then flags+=(-DDISCLOSURE); fi
             if [[ $client == binding-client ]]; then flags+=(-DBINDING); fi;;
     esac
@@ -38,6 +39,7 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
             wrong-search-delegate duplicate-search-delegate bad-abi-search-delegate \
             wrong-search-menu-template submenu-search-menu-template duplicate-search-menu-template \
             connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup scroll tree \
+            popup-binding popup-binding-view popup-binding-label duplicate-popup-binding \
             bad-progress bad-help duplicate-help duplicate-button-help cell-button-help progress defaults bad-defaults duplicate-defaults \
             nil-target null-destination integer-destination visible disclosure bad-disclosure cell-disclosure setter-disclosure \
             lock bad-lock bad-lock-state bad-picker \
@@ -49,6 +51,7 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
     startup="$app/Resources/Startup.nib"
     case $mode in
         popups) client=popup-client; python3 "$here/connected-nib.py" "$nib" "$mode" "$out/StandardPopups.nib" > "$startup";;
+        *popup-binding*) client=popup-binding-client; python3 "$here/connected-nib.py" "$nib" "$mode" "$out/StandardPopups.nib" > "$startup";;
         popup-outlet) client=outlet-client; cp "$out/PopupOutlet.nib" "$startup";;
         swapped-popup) client=popup-client; cp "$out/Popups.nib" "$startup";;
         scroll) client=capture; cp "$out/Scroll.nib" "$startup";;

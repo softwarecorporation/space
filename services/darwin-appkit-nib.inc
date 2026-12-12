@@ -151,8 +151,7 @@ static const void *archive_cf_string(const unsigned char *bytes,struct nib_plan_
 
 static const void *menu_string(const char *text)
 {
-    const void *string=provider_lookup((const char *)0x50002000,"_OBJC_CLASS_$_NSString",sizeof "_OBJC_CLASS_$_NSString");
-    return appkit_send(projected_string(string,text),"retain");
+    return appkit_send(projected_string(text),"retain");
 }
 
 static const void *menu_text(const unsigned char *bytes,struct nib_plan_text t)
@@ -182,7 +181,7 @@ static __attribute__((noinline)) void build_window(const void *app,const unsigne
             g->objects[view]=c;
             if (p->objects[view].control_tooltip.len)
                 ((struct projected_control *)c)->tooltip=menu_text(bytes,p->objects[view].control_tooltip);
-            if (p->objects[view].kind==nib_button_view && p->objects[view].key.len)
+            if (p->objects[view].key.len)
                 ((struct projected_button *)c)->defaults_key=archive_cf_string(bytes,p->objects[view].key);
             if (model.controls[k].kind==nib_search_field) {
                 unsigned index=nib_index(g,model.controls[k].cell);

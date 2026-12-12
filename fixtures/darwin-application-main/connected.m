@@ -113,6 +113,9 @@ static unsigned clicks;
 static id popupSender;
 - (void)popupChanged:(id)sender {
     if (popupSender || !sender) exit(25);
+#ifdef DEFAULTS
+    if (![[self.defaultsController.defaults stringForKey:@"accessMode"] isEqualToString:@"Read"]) exit(107);
+#endif
     popupSender=sender;
 }
 #endif
@@ -288,6 +291,12 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     NSUserDefaults *defaults=[NSUserDefaults standardUserDefaults];
     if (!controller || controller!=[NSUserDefaultsController sharedUserDefaultsController] ||
         !defaults || controller.defaults!=defaults || !controller.appliesImmediately) exit(44);
+#ifdef POPUPS
+    if ([defaults objectForKey:@"accessMode"] || [popup.menu itemAtIndex:1].enabled) exit(108);
+    [defaults setObject:@"Any" forKey:@"accessMode"];
+    if (!selected(popup,0,@"Any") || popupSender) exit(109);
+    puts("connected: archived Write left defaults unset, popup followed Any");
+#endif
     id values=controller.values;
     NSString *key=@"SpaceNibEnabled";
     if (!values || [defaults objectForKey:key] || [values valueForKey:key]) exit(45);
@@ -375,11 +384,22 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     NSMenuItem *read=popup.selectedItem, *write=[old itemAtIndex:3];
     if (read.state!=NSOnState || write.state!=NSOffState) exit(63);
     if (read.target!=popup.cell || write.target!=popup.cell) exit(31);
+#ifdef DEFAULTS
+    NSUserDefaults *defaults=self.defaultsController.defaults;
+    if (![[defaults objectForKey:@"accessMode"] isEqualToString:@"Read"]) exit(110);
+    CFPropertyListRef saved=CFPreferencesCopyAppValue(CFSTR("accessMode"),kCFPreferencesCurrentApplication);
+    [defaults removeObjectForKey:@"accessMode"];
+    if ([defaults stringForKey:@"accessMode"] || [defaults stringForKey:@"SpaceNibEnabled"] ||
+        ![(__bridge NSString *)saved isEqualToString:@"Read"]) exit(111);
+    CFRelease(saved);
+    puts("connected: popup wrote Read before dispatch, separator preserved Read");
+#else
     [old removeItemAtIndex:2];
     if (popup.selectedItem || read.target || read.action) exit(32);
     popup.menu=nil;
     if (write.target || write.action || write.menu!=old) exit(33);
     puts("connected: popup sent Read and ignored separator");
+#endif
 #endif
     NSMenu *m=self.statusItemMenu, *sub=[m itemAtIndex:3].submenu;
 #ifdef PROVIDER_LINKS

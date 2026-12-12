@@ -18,10 +18,8 @@ static struct projected_window *window_content_init(struct projected_window *w,s
     w->content = new_instance(content_class);
     w->frame = r;
     w->content->frame = (struct view_rect){0,0,r.w,r.h};
-    w->title = projected_string(foundation_export("_OBJC_CLASS_$_NSString",sizeof "_OBJC_CLASS_$_NSString"),"");
-    w->content->subviews = appkit_send(foundation_export("_OBJC_CLASS_$_NSArray",sizeof "_OBJC_CLASS_$_NSArray"),
-                                       "arrayWithObjects:count:",NULL,0UL);
-    if (!w->content->subviews) appkit_unsupported();
+    w->title = projected_string("");
+    w->content->subviews = projected_array(NULL,0);
     return w;
 }
 
@@ -510,8 +508,7 @@ static int search_edit(struct projected_control *c,unsigned key)
     } else if (key>=32 && key<=126 && n<sizeof text-1) text[n++]=key;
     else return 0;
     text[n]=0;
-    const void *string=foundation_export("_OBJC_CLASS_$_NSString",sizeof "_OBJC_CLASS_$_NSString");
-    appkit_send(c,"setStringValue:",projected_string(string,text));
+    appkit_send(c,"setStringValue:",projected_string(text));
     return 1;
 }
 

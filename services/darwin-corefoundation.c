@@ -1349,7 +1349,7 @@ const void *prefs_copy(const struct literal *key, const struct literal *app)
         return copy;
     }
     const void *copy = s ? s->pref.value : NULL;
-    /* The store accepts booleans and immutable or slot-backed CFData. */
+    /* Owned strings and data share the bridged-object offset in a slot. */
     int ok = !copy || immortal_type(copy) ||
         retain_slot((struct slot *)((uintptr_t)copy - offsetof(struct slot, data)));
     unlock_slots();
@@ -1357,11 +1357,34 @@ const void *prefs_copy(const struct literal *key, const struct literal *app)
     return copy;
 }
 
+static const void *preference_snapshot(const void *value)
+{
+    const struct literal *str=value;
+    if (str->isa==literal_class) {
+        /* A compiler literal has no CF retain count for Copy callers. */
+        if (wide(str) || str->units>max_url_bytes) literal_unsupported();
+        return ascii_text(str->data,str->units);
+    }
+    return retain(value);
+}
+
 void prefs_set(const struct literal *key, const void *value, const struct literal *app)
 {
     validate_preference(key, app);
-    if (value && ((value != bool_true && value != bool_false && type_id(value) != data_tag) || !retain(value)))
-        literal_unsupported();
+    if (value) {
+        if (value==bool_true || value==bool_false || preference_string(value) || type_id(value)==data_tag) {
+            value=preference_snapshot(value);
+        } else if ((*(const uint32_t *)0x4ffffff8 & foundation_and_objc)==foundation_and_objc &&
+                   *(const void *const *)value==FOUNDATION("_OBJC_CLASS_$_NSString")) {
+            /* Foundation menu titles live in the application arena, not the CF pool. */
+            size_t n=(size_t)objc_send(value,"lengthOfBytesUsingEncoding:",4UL);
+            const uint8_t *bytes=objc_send(value,"UTF8String");
+            if (!bytes || n>max_url_bytes) literal_unsupported();
+            for (size_t i=0;i<n;++i) if (bytes[i]>127) literal_unsupported();
+            value=ascii_text(bytes,n);
+        } else literal_unsupported();
+        if (!value) literal_unsupported();
+    }
     int worker=(*(const uint32_t *)0x4ffffff8 & 1) && libsystem_context()!=0;
     lock_slots();
     struct slot *s = preference_locked(key, app);
@@ -1675,6 +1698,12 @@ const void *defaults_data(const void *self, const void *sel, const struct litera
     return value && type_id(value) == data_tag ? value : NULL;
 }
 
+const void *defaults_string(const void *self, const void *sel, const struct literal *key)
+{
+    const void *value=defaults_get(self,sel,key);
+    return preference_string(value) ? value : NULL;
+}
+
 void defaults_set(const void *self, const void *sel, const void *value, const struct literal *key)
 {
     (void)self; (void)sel;
@@ -1752,14 +1781,7 @@ void defaults_register(const void *self, const void *sel, const void *dict)
         validate_preference(pair.key, &current_app_string);
         for (size_t j = 0; j < i; ++j) if (same_string(pair.key, changes[j].next.key)) literal_unsupported();
         if (!registration_plist(pair.value, 0, &budget)) literal_unsupported();
-        const struct literal *str = pair.value;
-        const void *value;
-        if (str->isa == literal_class) {
-            /* Scalar CF Copy results need a CF-owned +1, not a borrowed
-             * untracked application literal. The owned string ABI is ASCII. */
-            if (wide(str) || str->units > max_url_bytes) literal_unsupported();
-            value = ascii_text(str->data, str->units);
-        } else value = retain(pair.value);
+        const void *value = preference_snapshot(pair.value);
         if (!value) literal_unsupported();
         own_string(pair.key);
         changes[i] = (struct change){.next = {pair.key, value}};
