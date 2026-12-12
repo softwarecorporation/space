@@ -5,23 +5,34 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SPACE_DIR="$(dirname "$SCRIPT_DIR")"
 BUILD_DIR="${BUILD_DIR:-/tmp/space-foreign-syscalls}"
 NASM="${NASM:-nasm}"
-SERIAL_BASE="$BUILD_DIR/serial"
-SERIAL_LOG="$BUILD_DIR/serial.log"
-PIDFILE="$BUILD_DIR/qemu.pid"
-CATPID=""
+SERIAL_IN="$BUILD_DIR/serial.in"
+vm=""
 mkdir -p "$BUILD_DIR"
-rm -f "$SERIAL_BASE.in" "$SERIAL_BASE.out" "$SERIAL_LOG" "$PIDFILE"
 cleanup() {
-  if [ -n "$CATPID" ]; then
-    kill "$CATPID" 2>/dev/null || true
-    wait "$CATPID" 2>/dev/null || true
+  if [ -n "$vm" ]; then
+    kill "$vm" 2>/dev/null || true
+    wait "$vm" 2>/dev/null || true
+    vm=""
   fi
-  if [ -f "$PIDFILE" ]; then
-    kill "$(cat "$PIDFILE")" 2>/dev/null || true
-  fi
-  rm -f "$SERIAL_BASE.in" "$SERIAL_BASE.out" "$PIDFILE"
+  rm -f "$SERIAL_IN"
 }
 trap cleanup EXIT
+cleanup
+boot_guest() {
+  mkfifo "$SERIAL_IN"
+  : > "$SERIAL_LOG"
+  qemu-system-x86_64 "$@" -m 512M -no-reboot -display none -serial stdio \
+    <> "$SERIAL_IN" > "$SERIAL_LOG" &
+  vm=$!
+  for _ in $(seq 1 300); do
+    grep -qF 'space> ' "$SERIAL_LOG" && return 0
+    kill -0 "$vm" 2>/dev/null || break
+    sleep 0.1
+  done
+  echo "FAIL: shell did not reach prompt: $SERIAL_LOG" >&2
+  cat "$SERIAL_LOG" >&2
+  return 1
+}
 KERNEL_BIN="$(bash "$SCRIPT_DIR/select-kernel.sh" "$BUILD_DIR")"
 run_fixture() {
 ABI="$1"
@@ -68,17 +79,8 @@ kernel = Path(sys.argv[4]).read_bytes()
 assert len(kernel) <= 0x180000, 'kernel overlaps foreign fixture'
 (build / 'combined.bin').write_bytes(kernel + bytes(0x180000-len(kernel)) + image)
 PY
-mkfifo "$SERIAL_BASE.in" "$SERIAL_BASE.out"
-qemu-system-x86_64 -kernel "$BUILD_DIR/combined.bin" -m 512M -no-reboot \
-  -display none -serial "pipe:$SERIAL_BASE" -pidfile "$PIDFILE" -daemonize
-timeout 40 cat "$SERIAL_BASE.out" > "$SERIAL_LOG" &
-CATPID=$!
-for _ in $(seq 1 300); do
-  grep -qF 'space> ' "$SERIAL_LOG" 2>/dev/null && break
-  sleep 0.1
-done
-grep -qF 'space> ' "$SERIAL_LOG" || { echo 'FAIL: shell did not reach prompt' >&2; exit 1; }
-printf '%s\n%s\nhalt\n' "$COMMAND" "$COMMAND" > "$SERIAL_BASE.in"
+boot_guest -kernel "$BUILD_DIR/combined.bin"
+printf '%s\n%s\nhalt\n' "$COMMAND" "$COMMAND" > "$SERIAL_IN"
 for _ in $(seq 1 100); do
   grep -qF 'halting on request' "$SERIAL_LOG" 2>/dev/null && break
   grep -qF 'validation FAILED' "$SERIAL_LOG" 2>/dev/null && break
@@ -108,7 +110,6 @@ fi
 grep -qF 'halting on request' "$SERIAL_LOG"
 echo "PASS: $FIXTURE: $EXPECTED (twice, shell resumes)"
 cleanup
-CATPID=""
 }
 run_fixture darwin darwin-mach-client darwinmach 'darwin: Mach client exit (granted, ungranted): 42, 43' mach
 run_fixture linux linux-syscall-elf linuxsyscall 'linux: syscall ELF exit status 42'
@@ -139,25 +140,14 @@ run_packed "$label" "$BUILD_DIR/linked.bin" "$input"
 run_packed() {
 local label=$1 image=$2 input=$3
 SERIAL_LOG="$BUILD_DIR/$label-serial.log"
-: > "$SERIAL_LOG"
-mkfifo "$SERIAL_BASE.in" "$SERIAL_BASE.out"
-qemu-system-x86_64 -cpu "${linked_cpu:-Nehalem}" -kernel "$image" -m 512M -no-reboot \
-  -display none -serial "pipe:$SERIAL_BASE" -pidfile "$PIDFILE" -daemonize
-timeout 40 cat "$SERIAL_BASE.out" > "$SERIAL_LOG" &
-CATPID=$!
-for _ in $(seq 1 300); do
-  grep -qF 'space> ' "$SERIAL_LOG" && break
-  sleep 0.1
-done
-grep -qF 'space> ' "$SERIAL_LOG"
-printf '%bhalt\n' "$input" > "$SERIAL_BASE.in"
+boot_guest -cpu "${linked_cpu:-Nehalem}" -kernel "$image"
+printf '%bhalt\n' "$input" > "$SERIAL_IN"
 for _ in $(seq 1 100); do
   grep -qF 'halting on request' "$SERIAL_LOG" && break
   sleep 0.1
 done
 grep -qF 'halting on request' "$SERIAL_LOG"
 cleanup
-CATPID=""
 }
 libsystem="21:$BUILD_DIR/libsystem.bin"
 leaf="$SPACE_DIR/fixtures/darwin-bundle-dylib/ArithmeticProbe.app"
