@@ -1833,6 +1833,14 @@ grep -E '^(NSOpenPanel|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s
   'NSOpenPanel configuration and ownership: PASS' 'darwin: process exit 0')
 echo 'PASS: NSOpenPanel owns its configuration and refuses unsupported modal selection'
 
+run_linked pasteboard "$SPACE_DIR/fixtures/darwin-pasteboard/pasteboard.macho" \
+  'darwinrun pasteboard\ndarwinrun pasteboard\n' \
+  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"
+grep -E '^(NSPasteboard|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'NSPasteboard activation-local snapshots: PASS' 'darwin: process exit 0' \
+  'NSPasteboard activation-local snapshots: PASS' 'darwin: process exit 0')
+echo 'PASS: NSPasteboard snapshots strings and filename lists without crossing launches'
+
 run_linked styles "$SPACE_DIR/fixtures/darwin-text-style/client.macho" \
   'darwinrun styles paragraph\ndarwinrun styles shadow\ndarwinrun styles ownership\ndarwinrun styles recorder\ndarwinrun styles set\ndarwinrun styles recorder\ndarwinrun styles attributed\ndarwinrun styles bad-index\ndarwinrun styles attributed\n' \
   "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin"

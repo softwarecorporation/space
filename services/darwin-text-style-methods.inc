@@ -20,6 +20,7 @@ style_export host
 style_export panel
 style_export save_panel
 style_export open_panel
+style_export pasteboard
 style_exports_end:
 
 %macro style_names 2
