@@ -12,6 +12,7 @@ global file_mkdir
 extern guest_statfs
 extern guest_fts_open,guest_fts_read,guest_fts_close
 extern guest_strtoull,guest_find_unwind_sections,guest_register_add_image,guest_sprintf_chk
+extern guest_snprintf_chk
 extern guest_sysctlbyname
 extern guest_asprintf,guest_dispatch_async,guest_dispatch_main,guest_dispatch_once
 extern guest_dispatch_get_global_queue
@@ -83,6 +84,7 @@ dd task_name, main_task
 dd asl_open_name, asl_open, asl_new_name, asl_new, asl_set_name, asl_set, asl_get_name, asl_get
 dd asl_send_name, asl_send, asl_release_name, asl_release, asl_close_name, asl_release, asl_free_name, asl_release
 dd os_log_create_name, os_log_create, os_log_internal_name, os_log_internal, os_release_name, os_release
+dd checked_bounded_format_name, checked_bounded_format
 exports_end:
 task_name: db '_space_main_task_v1',0
 rune_name: db '__DefaultRuneLocale',0
@@ -145,6 +147,7 @@ compiler_bzero_name: db '___bzero',0
 pattern16_name: db '_memset_pattern16',0
 checked_fill_name: db '___memset_chk',0
 checked_format_name: db '___sprintf_chk',0
+checked_bounded_format_name: db '___snprintf_chk',0
 asprintf_name: db '_asprintf',0
 assert_name: db '___assert_rtn',0
 abort_name: db '_abort',0
@@ -266,6 +269,7 @@ extern guest_isatty
 terminal_check: jmp guest_isatty
 register_add_image: jmp guest_register_add_image
 checked_format: jmp guest_sprintf_chk
+checked_bounded_format: jmp guest_snprintf_chk
 allocating_format: jmp guest_asprintf
 parse_unsigned: jmp guest_strtoull
 queue_submit: jmp guest_dispatch_async

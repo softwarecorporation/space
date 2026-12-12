@@ -119,15 +119,15 @@ _Bool guest_find_unwind_sections(uintptr_t pc, struct unwind_sections *out)
     return 1;
 }
 
-/* A NULL destination measures the result without writing it. limit excludes
- * the terminator in both passes; Darwin's return count must fit an int. */
-static int format(char *dst, size_t limit, const char *fmt, va_list ap)
+/* Count the full result up to limit, writing only the first room bytes.
+ * Both bounds exclude the terminator. A NULL destination measures only. */
+static int format(char *dst, size_t room, size_t limit, const char *fmt, va_list ap)
 {
     size_t used = 0;
     while (*fmt) {
         if (*fmt != '%' || *++fmt == '%') {
             if (used == limit) return -1;
-            if (dst) dst[used] = *fmt;
+            if (used < room) dst[used] = *fmt;
             ++used; ++fmt;
             continue;
         }
@@ -160,9 +160,11 @@ static int format(char *dst, size_t limit, const char *fmt, va_list ap)
             }
             size_t padding = width > n ? width - n : 0;
             if (n + padding > limit - used) return -1;
-            if (dst) {
-                fill(dst + used, ' ', padding);
-                copy(dst + used + padding, s, n);
+            if (used < room) {
+                size_t left = room - used;
+                fill(dst + used, ' ', padding < left ? padding : left);
+                if (padding < left)
+                    copy(dst + used + padding, s, n < left - padding ? n : left - padding);
             }
             used += n + padding;
             continue;
@@ -190,17 +192,18 @@ static int format(char *dst, size_t limit, const char *fmt, va_list ap)
         unsigned length = count + neg;
         unsigned padding = width > length ? width - length : 0;
         if (length + padding > limit - used) return -1;
-        if (dst) {
-            char *p = dst + used;
-            if (neg && zero) *p++ = '-';
-            fill(p, zero ? '0' : ' ', padding);
-            p += padding;
-            if (neg && !zero) *p++ = '-';
-            while (count) *p++ = digits[--count];
+        if (used < room) {
+            size_t pos = used;
+            if (neg && zero) dst[pos++] = '-';
+            size_t pad = padding < room - pos ? padding : room - pos;
+            fill(dst + pos, zero ? '0' : ' ', pad);
+            pos += pad;
+            if (neg && !zero && pos < room) dst[pos++] = '-';
+            while (count && pos < room) dst[pos++] = digits[--count];
         }
         used += length + padding;
     }
-    if (dst) dst[used] = 0;
+    if (dst) dst[used < room ? used : room] = 0;
     return (int)used;
 }
 
@@ -210,9 +213,22 @@ int guest_sprintf_chk(char *dst, int flag, size_t capacity, const char *fmt, ...
     if (!capacity) fatal();
     va_list ap;
     va_start(ap, fmt);
-    int n = format(dst, capacity - 1 < INT_MAX ? capacity - 1 : INT_MAX, fmt, ap);
+    size_t limit = capacity - 1 < INT_MAX ? capacity - 1 : INT_MAX;
+    int n = format(dst, limit, limit, fmt, ap);
     va_end(ap);
     if (n < 0) fatal();
+    return n;
+}
+
+int guest_snprintf_chk(char *dst, size_t size, int flag, size_t capacity, const char *fmt, ...)
+{
+    (void)flag;
+    if (size > capacity) fatal();
+    va_list ap;
+    va_start(ap, fmt);
+    int n = format(size ? dst : NULL, size ? size - 1 : 0, INT_MAX, fmt, ap);
+    va_end(ap);
+    if (n < 0) *errno_slot() = 84; /* EOVERFLOW */
     return n;
 }
 
@@ -762,12 +778,12 @@ static int format_result(char **out, char *buf, size_t capacity, const char *fmt
     va_list measure;
     *out = NULL;
     va_copy(measure, ap);
-    int n = format(NULL, INT_MAX, fmt, measure);
+    int n = format(NULL, 0, INT_MAX, fmt, measure);
     va_end(measure);
     if (n < 0) { *errno_slot() = 84; return -1; } /* EOVERFLOW */
     char *s = (size_t)n < capacity ? buf : guest_malloc((size_t)n + 1);
     if (!s) return -1;
-    if (format(s, n, fmt, ap) != n) {
+    if (format(s, n, n, fmt, ap) != n) {
         if (s != buf) guest_free(s);
         *errno_slot() = 84;
         return -1;

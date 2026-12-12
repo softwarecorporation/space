@@ -25,6 +25,7 @@ style_export popup
 style_export expression
 style_export checking
 style_export scanner
+style_export sort
 style_exports_end:
 
 %macro style_names 2

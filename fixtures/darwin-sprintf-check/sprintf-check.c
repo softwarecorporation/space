@@ -4,6 +4,7 @@
 #include <string.h>
 
 extern int __sprintf_chk(char *, int, size_t, const char *, ...);
+extern int __snprintf_chk(char *, size_t, int, size_t, const char *, ...);
 
 enum { guard = 0x5a };
 static char storage[96];
@@ -27,6 +28,7 @@ static int matches(const char *text, size_t len) {
 
 int main(int argc, char **argv) {
     int (*volatile checked)(char *, int, size_t, const char *, ...) = __sprintf_chk;
+    int (*volatile bounded)(char *, size_t, int, size_t, const char *, ...) = __snprintf_chk;
     char *dst = storage + 1;
     static const char padded[] = "0007";
 
@@ -36,7 +38,18 @@ int main(int argc, char **argv) {
         checked(dst, 0, sizeof padded - 1, "%04u", 7u);
         return 2;
     }
+    if (strcmp(argv[1], "oversize") == 0) {
+        bounded(dst, 5, 0, 4, "%s", "x");
+        return 7;
+    }
     if (strcmp(argv[1], "check") != 0) return 1;
+
+    reset();
+    if (bounded(NULL, 0, 0, 0, "%s:%04u", "abc", 7u) != 8) return 8;
+    if (bounded(dst, 1, 0, 1, "%s", "abc") != 3 || !matches("", 0)) return 9;
+    if (bounded(dst, 7, 0, 7, "%s:%04u", "abc", 7u) != 8 || !matches("abc:00", 6)) return 10;
+    reset();
+    if (bounded(dst, 4, 0, SIZE_MAX, "%s", "abcdef") != 6 || !matches("abc", 3)) return 11;
 
     static const uint8_t digest[] = {
         0x00, 0x01, 0x09, 0x0a, 0x0f, 0x10, 0x2b, 0x3c, 0x4d, 0x5e,

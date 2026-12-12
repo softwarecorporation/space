@@ -1377,6 +1377,7 @@ static const char *foundation_ascii(const void *value,size_t *length)
 
 #include "darwin-foundation-regex.inc"
 #include "darwin-foundation-scanner.inc"
+#include "darwin-sort-descriptor.inc"
 
 /* Preserve the SDK's NSResponder slot and NSViewController subclass boundary.
  * Programmatic subclasses load their own view. Base loadView requires a nib. */

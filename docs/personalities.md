@@ -67,9 +67,17 @@ class references at `0x100029510` and `0x1000294a8`. CoreFoundation supplies
 `NSMutableString` at `0x100029520`. AppKit resolves `NSOpenPanel` at
 `0x100029500` and `NSPasteboard` at `0x100029588`. The `NSPopUpButton`
 superclass and metaclass bind at `0x100029908` and `0x100029930`. Foundation
-imports `NSRegularExpression` (`0x100029498`) and `NSScanner` (`0x100029538`)
-resolve through the selected AppKit image. Binding next stops at
-`NSSortDescriptor` (`0x100029598`), before application entry.
+imports `NSRegularExpression` (`0x100029498`), `NSScanner` (`0x100029538`)
+and `NSSortDescriptor` (`0x100029598`) resolve through the selected AppKit
+image. Sloth's checked `%s` formatting call at `0x10000a5a1` now binds to
+libSystem. Binding next stops at `_chdir` (`0x100021210`), before entry.
+
+The [sort descriptor client](../fixtures/darwin-sort-descriptor/client.m)
+compares dictionary values by key and calls a guest-defined selector. It
+also reverses a captured comparator and uses it after releasing the original
+descriptor and draining its autorelease pool. Keys can be nil, `self` or a
+direct dictionary key. General key paths and localized string ordering remain
+unsupported. A descriptor alone does not sort a table view.
 
 Sloth uses `firstMatchInString:options:range:` at `0x1000056b5` as a Boolean
 test. The [guest client](../fixtures/darwin-regex/client.m) also checks the
@@ -1292,7 +1300,10 @@ With the Objective-C language runtime in `UNW2`, Sparkle binds lookup 127,
 `___sprintf_chk` and `___stack_chk_fail` from libSystem (ordinal 11).
 Sparkle calls the former with `%02x` and unknown object size to print each
 digest byte. The [SDK client](../fixtures/darwin-sprintf-check/) checks the
-result, return count and surrounding bytes on Space and macOS. The guest
+result, return count and surrounding bytes. In QEMU it also exercises
+`___snprintf_chk`: a zero-sized destination measures the full output, a short
+one receives a terminated prefix, and a request exceeding the object size
+ends only the guest, even when the text would fit. The guest
 implements `%%`, 32-bit `d/i/u/o/x/X`, `%zu`, byte `%c`, `%s`, and `%.*s`.
 It accepts decimal field widths and zero padding for integers;
 other conversions terminate the activation, as does overflow of a known
