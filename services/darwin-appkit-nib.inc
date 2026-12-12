@@ -146,15 +146,18 @@ static const void *archive_cf_string(const unsigned char *bytes,struct nib_plan_
     return s;
 }
 
+static const void *menu_string(const char *text)
+{
+    const void *string=provider_lookup((const char *)0x50002000,"_OBJC_CLASS_$_NSString",sizeof "_OBJC_CLASS_$_NSString");
+    return appkit_send(projected_string(string,text),"retain");
+}
+
 static const void *menu_text(const unsigned char *bytes,struct nib_plan_text t)
 {
     extern __attribute__((visibility("hidden"))) const char empty_text[];
     if (!t.len) return empty_text;
     char buf[256];
-    if (objc_instance_end() > DARWIN_INSTANCE_BASE + 16384u) {
-        const void *string=provider_lookup((const char *)0x50002000,"_OBJC_CLASS_$_NSString",sizeof "_OBJC_CLASS_$_NSString");
-        return appkit_send(projected_string(string,launch_text(bytes,t,buf)),"retain");
-    }
+    if (objc_instance_end() > DARWIN_INSTANCE_BASE + 16384u) return menu_string(launch_text(bytes,t,buf));
     return archive_cf_string(bytes,t);
 }
 
@@ -239,7 +242,12 @@ static __attribute__((noinline)) void stage_main(const void *app,struct main_nib
             g->objects[i]=appkit_send(appkit_send(cls,"alloc"),init_title_sel,title);
             appkit_send(title,"release");
         } else if (o->kind==nib_item) {
-            const void *title=menu_text(bytes,o->value), *key=menu_text(bytes,o->key);
+            const void *title, *key=menu_text(bytes,o->key);
+            if (o->flags&nib_plan_wide_title) {
+                char buf[256];
+                if (!darwin_nib_title_utf8(bytes+o->value.off,o->value.len,buf)) appkit_unsupported();
+                title=menu_string(buf);
+            } else title=menu_text(bytes,o->value);
             struct menu_item *item=appkit_send(appkit_send(cls,"alloc"),init_item_sel,
                 title,NULL,key);
             appkit_send(title,"release"); appkit_send(key,"release");

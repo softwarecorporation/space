@@ -7,6 +7,12 @@
 #include "expected.h"
 
 static id updater, received;
+#ifdef MENU_TEXT
+static BOOL matchesUTF8(NSString *value, const char *expected) {
+    const char *bytes=value.UTF8String;
+    return bytes && !strcmp(bytes,expected);
+}
+#endif
 #ifdef BINDING
 static BOOL boundState(NSButton *button, NSMenuItem *item, NSInteger state) {
     return button.state==state && button.cell.state==state && item.state==state;
@@ -231,6 +237,13 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #endif
         received=nil; [m performActionForItemAtIndex:i]; if (received!=item) exit(17);
     }
+#ifdef MENU_TEXT
+    if (!matchesUTF8([m itemAtIndex:0].title,"東京") ||
+        !matchesUTF8([m itemAtIndex:1].title,"Check for Updates…") ||
+        !matchesUTF8([m itemAtIndex:5].title,"Space 🚀") ||
+        !matchesUTF8([m itemAtIndex:5].keyEquivalent,"\b")) exit(60);
+    puts("connected: verified UTF-8 menu titles and Backspace key equivalent");
+#endif
     [sub performActionForItemAtIndex:0]; if (received!=[sub itemAtIndex:0]) exit(18);
     NSButton *prefs=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:2];
     [prefs performClick:nil]; if (received!=prefs) exit(19);

@@ -36,6 +36,42 @@ if mode=='header':
 def add(value):
     o.append(value)
     return uid(len(o)-1)
+def reorder(indices):
+    positions={old:new for new,old in enumerate(indices)}
+    def remap(v):
+        if isinstance(v,uid): return uid(positions[v.data]) if v.data else v
+        if isinstance(v,list): return list(map(remap,v))
+        if isinstance(v,dict): return {k:remap(x) for k,x in v.items()}
+        return v
+    a['$objects']=[remap(o[i]) for i in indices]
+    a['$top']=remap(a['$top'])
+if mode.startswith('menu-text'):
+    # Keep the original action routes. Like Sloth, use direct NSString UIDs,
+    # not Spectacle's localized wrappers or its shared empty key string.
+    items=[o[u.data] for u in o[o[14]['NSMenuItems'].data]['NS.objects']]
+    title='東京'
+    key='\b'
+    if mode=='menu-text-overlong': title='é'*128  # 128 UTF-16 units, 256 UTF-8 bytes
+    elif mode=='menu-text-backspace': title='\b'
+    elif mode=='menu-text-control': title='東\x01京'
+    elif mode=='menu-text-key-control': key='\x07'
+    elif mode not in ('menu-text','menu-text-surrogate'): raise ValueError(mode)
+    # Replace each wrapper in place and drop its private localization rows.
+    removed=set()
+    for index,text in [(0,title),(1,'Check for Updates…'),(5,'Space 🚀')]:
+        slot=items[index]['NSTitle'].data
+        removed.update(o[slot][field].data for field in ('NSKey','NSDev'))
+        o[slot]=text
+    items[5]['NSKeyEquiv']=add(key)
+    reorder([i for i in range(len(o)) if i not in removed])
+    data=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+    if mode=='menu-text-surrogate':
+        # plistlib refuses unpaired surrogates. Replace only the low unit.
+        pair='🚀'.encode('utf-16be')
+        assert data.count(pair)==1
+        data=data.replace(pair,pair[:2]+b'\x00X')
+    sys.stdout.buffer.write(data)
+    sys.exit()
 if binding or mode in ('defaults','bad-defaults','duplicate-defaults'):
     # Sloth MainMenu.nib UID 839, class record 840. Only the outlet is synthetic.
     cls=add({'$classname':'NSUserDefaultsController',
@@ -122,12 +158,7 @@ elif mode=='unknown-action': o[o[301]['NSLabel'].data]='noSuchArchiveAction:'
 elif mode=='wrong-type': o[146]['NSDestination']=uid(14)
 elif mode=='missing-class': o[o[268]['NSClassName'].data]='AbsentUpdater'
 elif mode!='remapped': raise ValueError(mode)
-def remap(v):
-    if isinstance(v,uid): return uid(len(o)-v.data) if v.data else v
-    if isinstance(v,list): return list(map(remap,v))
-    if isinstance(v,dict): return {k:remap(x) for k,x in v.items()}
-    return v
 for k in ('NSObjectsKeys','NSObjectsValues','NSOidsKeys','NSOidsValues','NSConnections'):
     o[d[k].data]['NS.objects'].reverse()
-a['$objects']=[o[0],*[remap(x) for x in reversed(o[1:])]]; a['$top']=remap(a['$top'])
+reorder([0,*range(len(o)-1,0,-1)])
 plistlib.dump(a,sys.stdout.buffer,fmt=plistlib.FMT_BINARY)

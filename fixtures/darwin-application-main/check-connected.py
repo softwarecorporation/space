@@ -23,7 +23,7 @@ text=data.decode(errors='replace'); actual=text[text.find('space> darwinrun'):].
 print('\n'.join(actual))
 result=['darwin: process exit 127']
 binding=mode in ('binding','binding-options')
-if mode in ('connected','remapped','provider-links','popups','popup-outlet','progress','defaults') or binding or present:
+if mode in ('connected','remapped','provider-links','menu-text','popups','popup-outlet','progress','defaults') or binding or present:
     result=['connected: init','connected: window setter']
     if mode=='popup-outlet': result+=['connected: awake verified shared submenu and replacement selection']
     if mode=='popups': result+=['connected: awake verified empty popup and Write selection']
@@ -37,6 +37,7 @@ if mode in ('connected','remapped','provider-links','popups','popup-outlet','pro
         if mode=='binding-options': result+=['connected: Case Sensitive follows defaults without changing manual enablement']
         result+=['connected: awake verified shared defaults, 25 outlets and 27 actions']
     else: result+=['connected: awake verified 24 outlets and 27 actions']
+    if mode=='menu-text': result+=['connected: verified UTF-8 menu titles and Backspace key equivalent']
     if mode=='popups': result+=['connected: popup sent Read and ignored separator']
     if present: result+=['connected: dispatching unbacked presentation','darwin: process exit 127']
     else:

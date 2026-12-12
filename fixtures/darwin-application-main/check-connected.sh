@@ -8,10 +8,11 @@ python3 "$here/connected-nib.py" "$nib" header > "$out/expected.h"
 clang-19 -std=c11 -Os -Wall -Wextra -Werror -DSPACE_NIB_STARTUP_PLAN -I"$root/services" \
     -fPIC -shared "$root/services/darwin-nib-reader.c" -o "$out/reader.so"
 python3 "$here/../darwin-nib-plan/check-reader.py" "$out/reader.so" "$nib" "$out"
-for client in capture stock popup-client outlet-client progress-client defaults-client binding-client; do
+for client in capture stock menu-text-client popup-client outlet-client progress-client defaults-client binding-client; do
     flags=(); frameworks=()
     case $client in
         stock) flags=(-DPROVIDER_LINKS);;
+        menu-text-client) flags=(-DMENU_TEXT);;
         popup-client) flags=(-DPOPUPS);;
         outlet-client) flags=(-DPOPUPS -DMENU_OUTLET);;
         progress-client) flags=(-DPROGRESS);;
@@ -27,6 +28,7 @@ done
 if grep -aEq 'submenuAction:|orderFrontStandardAboutPanel:' "$out/stock"; then echo 'stock client references provider selector' >&2; exit 1; fi
 if grep -aq 'setMenu:' "$out/outlet-client"; then echo 'outlet client references menu setter' >&2; exit 1; fi
 for mode in connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup scroll tree bad-progress bad-help duplicate-help progress defaults bad-defaults duplicate-defaults \
+            menu-text menu-text-surrogate menu-text-overlong menu-text-control menu-text-key-control menu-text-backspace \
             binding duplicate-binding binding-path binding-label binding-target binding-push \
             duplicate-menu-binding separator-binding binding-mask binding-options binding-options-true \
             binding-options-zero binding-options-key binding-options-duplicate; do
@@ -40,6 +42,7 @@ for mode in connected remapped provider-links bad-action wrong-type missing-clas
         tree) client=capture; cp "$out/Tree.nib" "$startup";;
         *binding*) client=binding-client; python3 "$here/connected-nib.py" "$nib" "$mode" "$out/Switches.nib" > "$startup";;
         *) client=capture; if [[ $mode == provider-links ]]; then client=stock; fi
+           if [[ $mode == menu-text* ]]; then client=menu-text-client; fi
            if [[ $mode == progress || $mode == bad-progress || $mode == *-help ]]; then client=progress-client; fi
            if [[ $mode == *defaults ]]; then client=defaults-client; fi
            python3 "$here/connected-nib.py" "$nib" "$mode" > "$startup";;

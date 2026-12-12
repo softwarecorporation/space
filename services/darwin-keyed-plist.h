@@ -62,6 +62,7 @@ static int nib_span(struct nib_reader *r, unsigned i, unsigned kind,
             n = nib_be(r->bytes + off, w);
             off += w;
         }
+        if (kind == 6) stride = 2; /* big-endian UTF-16 code units */
         if (kind == 10) stride = r->ref_width;
         if (kind == 13) stride = 2 * r->ref_width;
     }

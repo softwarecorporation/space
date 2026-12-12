@@ -178,10 +178,18 @@ state without overriding manual enablement. True, integer zero, other keys
 and extra values fail before initialization. This profile does not cover
 popup selection, disclosure controls or arbitrary binding options.
 
-The reader recognizes all 49 class descriptors in Sloth's 1,299-row archive.
-Classification still stops at row 307, the UTF-16 `Check for Updates…`
-menu title. Four more titles use that encoding and two key equivalents
-reference Backspace (row 483). Sloth exits 127 before initialization.
+The reader recognizes all 49 class descriptors in Sloth's 1,299-row archive
+and now accepts its five UTF-16BE menu item titles and shared Backspace
+key equivalent. Before initialization it checks surrogate pairs, control
+characters and the 255-byte UTF-8 limit. The [SDK guest](../fixtures/darwin-application-main/connected.m)
+reads back `東京`, `Check for Updates…`, `Space 🚀` and Backspace after
+AppKit copies the strings. This tests string ownership, not glyph drawing.
+
+Sloth still exits 127 before initialization. The reader now stops at the
+outer `NSTableCellView` (UID 621). Unlike the separately archived reusable
+cell, it has no reuse identifier. Its image and text outlets (620 and 646)
+and bindings (898 and 866) belong to the main graph. Accepting its class
+alone would leave those connections unresolved.
 
 The [process client](../fixtures/darwin-self-process/self-process.c) launches
 under an alias. `proc_name` and `proc_pidpath` read the packaged image name

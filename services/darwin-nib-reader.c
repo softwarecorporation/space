@@ -323,22 +323,71 @@ static int nib_geometry(struct nib_reader *r, unsigned ref, int size_only, struc
     *rect = (struct nib_rect){n[0], n[1], n[2], n[3]};
     return i == s.n && rect->w && rect->h;
 }
+
+#include "darwin-nib-plan.h"
+
+enum { plan_rows=1536, pk_data=nib_defaults+1, pk_array, pk_mut_array, pk_set,
+       pk_outlet, pk_action, pk_local, pk_resource, pk_font, pk_button_source, pk_icc, pk_gray, pk_color,
+       pk_dictionary, pk_corner, pk_header_cell, pk_sort, pk_nib, pk_pan, pk_proxy, pk_help, pk_cell_view, pk_binding,
+       pk_options, pk_submit, pk_cancel, pk_box_title, pk_header_clip, pk_reuse_map,
+       pk_string, pk_integer, pk_descriptor, pk_nil, pk_return, pk_bytes, pk_false, pk_wide, pk_backspace };
+
+/* A trailing control byte selects a shared superclass chain. All chains
+ * end in NSObject. Packed strings avoid RX pointer relocations. */
+static const char plan_bases[]="NSView NSResponder\nNSControl NSView NSResponder\nNSActionCell NSCell\n";
+static const char plan_chains[] =
+    "NSCustomObject\nNSMenu\nNSMenuItem\nNSWindowTemplate\nNSView NSResponder\n"
+    "NSTextField \2\nNSButton \2\nNSImageView \2\nNSTextFieldCell \3\n"
+    "NSButtonCell \3\nNSImageCell NSCell\n"
+    "NSSearchField NSTextField \2\nNSSearchFieldCell NSTextFieldCell \3\n"
+    "NSBox \1\nNSPopUpButton NSButton \2\nNSClassSwapper\n"
+    "NSPopUpButtonCell NSMenuItemCell NSButtonCell \3\n"
+    "NSScrollView \1\nNSClipView \1\n"
+    "NSOutlineView NSTableView \2\nNSTableHeaderView \1\n"
+    "NSScroller \2\nNSTableColumn\nNSProgressIndicator \1\n"
+    "NSTreeController NSObjectController NSController\nNSUserDefaultsController NSController\nNSIBObjectData\nNSArray\n"
+    "NSMutableArray NSArray\nNSMutableSet NSSet\nNSNibOutletConnector NSNibConnector\n"
+    "NSNibControlConnector NSNibConnector\nNSLocalizableString NSString\nNSCustomResource\nNSFont\nNSButtonImageSource\n"
+    "NSMutableData NSData\nNSColorSpace\nNSColor\nNSMutableDictionary NSDictionary\n_NSCornerView \1\n"
+    "NSTableHeaderCell NSTextFieldCell \3\nNSSortDescriptor\n"
+    "NSNib\nNSPanGestureRecognizer NSGestureRecognizer\n_NSManagedProxy\nNSIBHelpConnector\n"
+    "NSTableCellView \1\nNSNibBindingConnector NSNibConnector\nNSDictionary\n";
+
+static const char *plan_line(const char *p,unsigned n)
+{
+    while (--n) { while (*p!='\n') ++p; ++p; }
+    return p;
+}
+static int plan_word(struct nib_span s,const char *p,unsigned n)
+{
+    if (n!=s.n) return 0;
+    for (unsigned i=0;i<n;++i) if (s.p[i]!=(unsigned char)p[i]) return 0;
+    return 1;
+}
+static unsigned plan_descriptor(struct nib_reader *r,unsigned ref)
+{
+    struct nib_span name,chain;
+    if (!nib_fields(r,ref,2) || !nib_span(r,nib_field(r,ref,"$classname"),5,&name) ||
+        !nib_span(r,nib_field(r,ref,"$classes"),10,&chain)) return 0;
+    for (unsigned k=nib_custom;k<=pk_options;++k) {
+        const char *p=plan_line(plan_chains,k); unsigned i=0;
+        for (;;) {
+            if (*p<4) p=plan_line(plan_bases,*p);
+            unsigned n=0; while (p[n]!=' ' && p[n]!='\n') ++n;
+            struct nib_span s;
+            if ((!i && !plan_word(name,p,n)) || !nib_span(r,nib_ref(r,chain,i++),5,&s) || !plan_word(s,p,n)) break;
+            p+=n;
+            if (*p++=='\n') {
+                if (chain.n==i+1 && nib_string(r,nib_ref(r,chain,i),"NSObject")) return k;
+                break;
+            }
+        }
+    }
+    return 0;
+}
 #endif
 
 #ifdef SPACE_NIB_WINDOW_PROJECTION
-static int window_chain(struct nib_reader *r, unsigned obj, const char *name,
-                        const char *p1, const char *p2, const char *p3)
-{
-    unsigned d = nib_descriptor(r, obj);
-    struct nib_span a;
-    const char *chain[] = {name, p1, p2, p3};
-    unsigned n = p3 ? 4 : p2 ? 3 : 2;
-    if (!nib_string(r, nib_field(r, d, "$classname"), name) ||
-        !nib_span(r, nib_field(r, d, "$classes"), 10, &a) || a.n != n+1) return 0;
-    for (unsigned j = 0; j < n; ++j) if (!nib_string(r, nib_ref(r,a,j), chain[j])) return 0;
-    return nib_string(r, nib_ref(r,a,n), "NSObject");
-}
-
 static int control_row(struct nib_reader *r, struct nib_control *c, unsigned parent)
 {
     unsigned obj = nib_ref(r, r->objects, c->uid);
@@ -350,18 +399,19 @@ static int control_row(struct nib_reader *r, struct nib_control *c, unsigned par
         nib_field(r,obj,"NSSubviews") != NIB_BAD || !nib_geometry(r, instance_ref(r,obj,"NSFrame"), 0, &c->frame)) return 0;
     unsigned enabled = nib_field(r,obj,"NSEnabled");
     if (enabled == NIB_BAD || r->bytes[nib_offset(r,enabled)] != 9) return 0;
-    if (window_chain(r,obj,"NSImageView","NSControl","NSView","NSResponder")) {
+    unsigned view_kind=plan_descriptor(r,nib_descriptor(r,obj));
+    unsigned cell_kind=plan_descriptor(r,nib_descriptor(r,cell));
+    if (view_kind==nib_image) {
         c->kind = nib_image_view;
-        if (!window_chain(r,cell,"NSImageCell","NSCell",0,0) ||
+        if (cell_kind!=nib_image_cell ||
             !nib_class(r,nib_descriptor(r,value),"NSCustomResource",0) ||
             !nib_string(r,instance_ref(r,value,"NSClassName"),"NSImage") ||
             !nib_span(r,instance_ref(r,value,"NSResourceName"),5,&text) || !text.n) return 0;
     } else {
-        if (window_chain(r,obj,"NSButton","NSControl","NSView","NSResponder")) c->kind = nib_button;
-        else if (window_chain(r,obj,"NSTextField","NSControl","NSView","NSResponder")) c->kind = nib_text_field;
+        if (view_kind==nib_button_view && cell_kind==nib_button_cell) c->kind = nib_button;
+        else if (view_kind==nib_text && cell_kind==nib_text_cell) c->kind = nib_text_field;
         else return 0;
-        if (!window_chain(r,cell,c->kind == nib_button ? "NSButtonCell" : "NSTextFieldCell","NSActionCell","NSCell",0) ||
-            instance_uid(r,cell,"NSControlView") != c->uid) return 0;
+        if (instance_uid(r,cell,"NSControlView") != c->uid) return 0;
         if (!nib_span(r,value,5,&text) && (!nib_class(r,nib_descriptor(r,value),"NSLocalizableString","NSString") ||
             !nib_span(r,nib_field(r,value,"NS.string"),5,&text))) return 0;
     }
@@ -422,35 +472,6 @@ int darwin_nib_window(const unsigned char *bytes, unsigned size, const char *out
 #endif
 
 #ifdef SPACE_NIB_STARTUP_PLAN
-#include "darwin-nib-plan.h"
-
-enum { plan_rows=1536, pk_data=nib_defaults+1, pk_array, pk_mut_array, pk_set,
-       pk_outlet, pk_action, pk_local, pk_resource, pk_font, pk_button_source, pk_icc, pk_gray, pk_color,
-       pk_dictionary, pk_corner, pk_header_cell, pk_sort, pk_nib, pk_pan, pk_proxy, pk_help, pk_cell_view, pk_binding,
-       pk_options, pk_submit, pk_cancel, pk_box_title, pk_header_clip, pk_reuse_map,
-       pk_string, pk_integer, pk_descriptor, pk_nil, pk_return, pk_bytes, pk_false };
-
-/* Each line is a complete archived chain (NSObject terminator implicit).
- * Packed strings have no relocatable pointer table in the RX provider. */
-static const char plan_chains[] =
-    "NSCustomObject\nNSMenu\nNSMenuItem\nNSWindowTemplate\nNSView NSResponder\n"
-    "NSTextField NSControl NSView NSResponder\nNSButton NSControl NSView NSResponder\n"
-    "NSImageView NSControl NSView NSResponder\nNSTextFieldCell NSActionCell NSCell\n"
-    "NSButtonCell NSActionCell NSCell\nNSImageCell NSCell\n"
-    "NSSearchField NSTextField NSControl NSView NSResponder\nNSSearchFieldCell NSTextFieldCell NSActionCell NSCell\n"
-    "NSBox NSView NSResponder\nNSPopUpButton NSButton NSControl NSView NSResponder\nNSClassSwapper\n"
-    "NSPopUpButtonCell NSMenuItemCell NSButtonCell NSActionCell NSCell\n"
-    "NSScrollView NSView NSResponder\nNSClipView NSView NSResponder\n"
-    "NSOutlineView NSTableView NSControl NSView NSResponder\nNSTableHeaderView NSView NSResponder\n"
-    "NSScroller NSControl NSView NSResponder\nNSTableColumn\nNSProgressIndicator NSView NSResponder\n"
-    "NSTreeController NSObjectController NSController\nNSUserDefaultsController NSController\nNSIBObjectData\nNSArray\n"
-    "NSMutableArray NSArray\nNSMutableSet NSSet\nNSNibOutletConnector NSNibConnector\n"
-    "NSNibControlConnector NSNibConnector\nNSLocalizableString NSString\nNSCustomResource\nNSFont\nNSButtonImageSource\n"
-    "NSMutableData NSData\nNSColorSpace\nNSColor\nNSMutableDictionary NSDictionary\n_NSCornerView NSView NSResponder\n"
-    "NSTableHeaderCell NSTextFieldCell NSActionCell NSCell\nNSSortDescriptor\n"
-    "NSNib\nNSPanGestureRecognizer NSGestureRecognizer\n_NSManagedProxy\nNSIBHelpConnector\n"
-    "NSTableCellView NSView NSResponder\nNSNibBindingConnector NSNibConnector\nNSDictionary\n";
-
 /* One dictionary schema per chain. ? = optional field. i/r/b/d/s are raw
  * plist scalars; L is a raw UID list. Remaining codes constrain keyed UIDs. */
 /* Store shared prefixes once in the fixed-size AppKit image. Field names
@@ -468,7 +489,7 @@ static const char shared_fields[] =
 static const char plan_fields[] =
     "SClassName\n"
     "TTitle aMenuItems\n"
-    "oMenu TTitle SKeyEquiv ROnImage RMixedImage iMnemonicLoc ?iTag ?bIsSeparator ?bIsDisabled "
+    "oMenu UTitle EKeyEquiv ROnImage RMixedImage iMnemonicLoc ?iTag ?bIsSeparator ?bIsDisabled "
         "?oSubmenu ?oTarget ?SAction ?iState ?iKeyEquivModMask\n"
     "SWindowClass oWindowView SWindowRect SWindowTitle 0ViewClass 0UserInterfaceItemIdentifier "
         "SMaxFullScreenContentSize SMaxSize SMinFullScreenContentSize SMinSize SScreenRect "
@@ -546,37 +567,6 @@ struct plan_reader {
 };
 _Static_assert(sizeof(struct plan_reader)<=sizeof(struct nib_reader)+3072,"guest reader scratch budget");
 _Static_assert(nib_plan_objects<=255 && plan_rows<=65536,"one-byte slots and two-byte UIDs");
-static const char *plan_line(const char *p,unsigned n)
-{
-    while (--n) { while (*p!='\n') ++p; ++p; }
-    return p;
-}
-static int plan_word(struct nib_span s,const char *p,unsigned n)
-{
-    if (n!=s.n) return 0;
-    for (unsigned i=0;i<n;++i) if (s.p[i]!=(unsigned char)p[i]) return 0;
-    return 1;
-}
-static unsigned plan_descriptor(struct nib_reader *r,unsigned ref)
-{
-    struct nib_span name,chain;
-    if (!nib_fields(r,ref,2) || !nib_span(r,nib_field(r,ref,"$classname"),5,&name) ||
-        !nib_span(r,nib_field(r,ref,"$classes"),10,&chain)) return 0;
-    for (unsigned k=nib_custom;k<=pk_options;++k) {
-        const char *p=plan_line(plan_chains,k); unsigned i=0;
-        for (;;) {
-            unsigned n=0; while (p[n]!=' ' && p[n]!='\n') ++n;
-            struct nib_span s;
-            if ((!i && !plan_word(name,p,n)) || !nib_span(r,nib_ref(r,chain,i++),5,&s) || !plan_word(s,p,n)) break;
-            p+=n;
-            if (*p++=='\n') {
-                if (chain.n==i+1 && nib_string(r,nib_ref(r,chain,i),"NSObject")) return k;
-                break;
-            }
-        }
-    }
-    return 0;
-}
 static int plan_text(struct nib_reader *r,unsigned ref,struct nib_plan_text *out)
 {
     struct nib_span s;
@@ -584,6 +574,32 @@ static int plan_text(struct nib_reader *r,unsigned ref,struct nib_plan_text *out
     for (unsigned i=0;i<s.n;++i) if (s.p[i]<32 || s.p[i]>126) return 0;
     *out=(struct nib_plan_text){(unsigned)(s.p-r->bytes),s.n}; return 1;
 }
+int darwin_nib_title_utf8(const unsigned char *bytes,unsigned units,char out[256])
+{
+    unsigned n=0;
+    for (unsigned i=0;i<units;++i) {
+        unsigned c=nib_be(bytes+2*i,2);
+        if (c<32 || (c>=127 && c<160)) return 0;
+        if (c>=0xd800 && c<=0xdfff) {
+            if (c>=0xdc00 || ++i==units) return 0;
+            unsigned low=nib_be(bytes+2*i,2)-0xdc00;
+            if (low>=1024) return 0;
+            c=0x10000+((c-0xd800)<<10)+low;
+        }
+        unsigned tails=c<128 ? 0 : c<2048 ? 1 : c<65536 ? 2 : 3;
+        if (n+tails>=255) return 0;
+        unsigned first=n;
+        n+=tails+1;
+        for (unsigned j=n-1;j>first;--j) {
+            out[j]=0x80|(c&63);
+            c>>=6;
+        }
+        out[first]=c | (unsigned char)"\0\xc0\xe0\xf0"[tails];
+    }
+    out[n]=0;
+    return 1;
+}
+
 static int plan_classify(struct plan_reader *p,int nested)
 {
     struct nib_reader *r=&p->r;
@@ -596,6 +612,8 @@ static int plan_classify(struct plan_reader *p,int nested)
         struct nib_plan_text text; struct nib_span s;
         if (marker==5 && plan_text(r,obj,&text)) p->kind[u]=pk_string;
         else if (marker==5 && nib_string(r,obj,"\r")) p->kind[u]=pk_return;
+        else if (!nested && marker==5 && nib_string(r,obj,"\b")) p->kind[u]=pk_backspace;
+        else if (!nested && marker==6) p->kind[u]=pk_wide;
         else if (marker==1 && nib_span(r,obj,1,&s)) p->kind[u]=pk_integer;
         else if (!nested && r->bytes[nib_offset(r,obj)]==8) p->kind[u]=pk_false;
         else if (marker==4 && !nested && nib_span(r,obj,4,&s) && s.n<=65536 && !blobs++) p->kind[u]=pk_bytes;
@@ -684,7 +702,7 @@ static int plan_value(struct plan_reader *p,unsigned ref,char type)
         if (!nib_span(r,ref,10,&s) || s.n>plan_rows) return 0;
         for (unsigned i=0;i<s.n;++i) {
             unsigned item=nib_uid(r,nib_ref(r,s,i));
-            if (!plan_enqueue(p,item) || p->kind[item]==pk_proxy || p->kind[item]==pk_false || p->kind[item]==pk_options) return 0;
+            if (!plan_enqueue(p,item) || p->kind[item]==pk_proxy || p->kind[item]>=pk_false || p->kind[item]==pk_options) return 0;
         }
         return 1;
     }
@@ -698,28 +716,20 @@ static int plan_value(struct plan_reader *p,unsigned ref,char type)
     case 'M': return !u || k==nib_item;
     case 'o': return plan_owned(k);
     case 'a': return k==pk_mut_array || k==pk_array;
-    case 'm': return k==pk_set;
+    case 'U': if (k==pk_wide) return 1; /* fall through */
     case 'T': return k==pk_local || k==pk_string;
-    case 'S': return k==pk_string;
+    case 'E': return k==pk_string || k==pk_backspace;
     case 'K': return k==pk_string || k==pk_return;
-    case 'F': return k==pk_font;
     case 'A': return k==pk_font || k==pk_button_source;
-    case 'R': return k==pk_resource;
-    case 'C': return k==pk_color;
-    case 'G': return k==pk_gray;
-    case 'I': return k==pk_icc;
     case 'B': return k==pk_submit || k==pk_cancel;
-    case 'H': return k==pk_box_title;
-    case 'h': return k==pk_header_clip;
-    case 'c': return k==pk_corner;
-    case 't': return k==pk_header_cell;
-    case 'q': return k==pk_sort;
-    case 'D': return k==pk_reuse_map;
-    case 'X': return k==pk_bytes;
-    case 'P': return k==pk_proxy;
-    case 'O': return k==pk_options;
     }
-    return 0;
+    static const unsigned char exact[] = {
+        ['m']=pk_set, ['S']=pk_string, ['F']=pk_font, ['R']=pk_resource,
+        ['C']=pk_color, ['G']=pk_gray, ['I']=pk_icc, ['H']=pk_box_title,
+        ['h']=pk_header_clip, ['c']=pk_corner, ['t']=pk_header_cell, ['q']=pk_sort,
+        ['D']=pk_reuse_map, ['X']=pk_bytes, ['P']=pk_proxy, ['O']=pk_options
+    };
+    return (unsigned)type<sizeof exact && exact[(unsigned)type]==k;
 }
 static int plan_dictionary(struct plan_reader *p,unsigned u,int nested)
 {
@@ -1090,9 +1100,17 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
             (pk==nib_popup_cell && instance_uid(r,par,"NSMenu")==u)) &&
             plan_string_field(r,obj,"NSTitle",&o->value) && plan_children(p,obj,o,"NSMenuItems",q);
     case nib_item: {
-        if (pk!=nib_menu || instance_uid(r,obj,"NSMenu")!=parent || !plan_string_field(r,obj,"NSTitle",&o->value) ||
-            !plan_string_field(r,obj,"NSKeyEquiv",&o->key) || !plan_image_name(r,obj,"NSOnImage",&o->on_image) ||
+        struct nib_span key,title;
+        if (pk!=nib_menu || instance_uid(r,obj,"NSMenu")!=parent ||
+            !nib_span(r,instance_ref(r,obj,"NSKeyEquiv"),5,&key) || !plan_image_name(r,obj,"NSOnImage",&o->on_image) ||
             !plan_image_name(r,obj,"NSMixedImage",&o->mixed_image)) return 0;
+        o->key=(struct nib_plan_text){(unsigned)(key.p-r->bytes),key.n};
+        if (nib_span(r,instance_ref(r,obj,"NSTitle"),6,&title)) {
+            char buf[256];
+            if (!darwin_nib_title_utf8(title.p,title.n,buf)) return 0;
+            o->flags|=nib_plan_wide_title;
+            o->value=(struct nib_plan_text){(unsigned)(title.p-r->bytes),title.n};
+        } else if (!plan_string_field(r,obj,"NSTitle",&o->value)) return 0;
         unsigned tag=nib_field(r,obj,"NSTag");
         if (tag!=NIB_BAD && !plan_int(r,tag,&o->tag)) return 0;
         if (plan_bool(r,obj,"NSIsDisabled")) o->flags|=nib_plan_disabled;
@@ -1103,7 +1121,7 @@ static int plan_object(struct plan_reader *p,struct darwin_nib_plan *q,struct ni
         if (p->kind[owner]==nib_popup_cell) {
             int selected=instance_uid(r,nib_ref(r,r->objects,owner),"NSMenuItem")==u;
             if (selected) {
-                if (o->flags || !plan_int_is(r,obj,"NSState",1)) return 0;
+                if ((o->flags & (nib_plan_disabled|nib_plan_separator)) || !plan_int_is(r,obj,"NSState",1)) return 0;
                 o->flags|=nib_plan_checked;
             } else if (nib_field(r,obj,"NSState")!=NIB_BAD) return 0;
             if (o->flags&nib_plan_separator) {
