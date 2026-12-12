@@ -40,8 +40,8 @@ library /usr/lib/libobjc.A.dylib,65536,65536
 library /usr/lib/libSystem.B.dylib,65536,65536
 library /System/Library/Frameworks/Foundation.framework/Foundation,610<<16,300<<16
 library /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation,410<<16,150<<16
-.long 2,24,symbols-image,10,strings-image,end-strings
-.long 11,80,0,0,0,0,0,10,0,0,0,0,0,0,indirect-image,1,relocs-image,12,0,0
+.long 2,24,symbols-image,12,strings-image,end-strings
+.long 11,80,0,0,0,0,0,12,0,0,0,0,0,0,indirect-image,1,relocs-image,14,0,0
 .long 5,84,1,17
 .zero 60
 .long 0x2400,0
@@ -108,14 +108,19 @@ sym arch,3
 sym string_dep,3
 sym mutable_dep,3
 sym literal,4
+sym fork_fn,2
+sym wait_fn,2
 relocs: .long 0x6000,0x0c000000,0x6074,0x0c000001
 .irp i,2,3,4,5,6,7,8
 .long 0x6000+4*(\i-1),0x0c000000+\i
 .endr
 .long 0x61f0,0x0c000009,0x6200,0x0c000009,0x6210,0x0c000009
+.long 0x6020,0x0c00000a,0x6024,0x0c00000b
 indirect: .long 1
 strings: .byte 0
 raw: .asciz "__exit"
+fork_fn: .asciz "_fork"
+wait_fn: .asciz "_wait"
 send: .asciz "_objc_msgSend"
 bundle: .asciz ".objc_class_name_NSBundle"
 manager: .asciz ".objc_class_name_NSFileManager"

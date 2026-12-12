@@ -5,6 +5,8 @@
 #import <Foundation/NSKeyValueCoding.h>
 #import <Foundation/NSAutoreleasePool.h>
 #import <Foundation/NSString.h>
+#include <unistd.h>
+#include <sys/wait.h>
 @interface FilesProbe : NSObject
 - (BOOL)gameDataExists;
 - (NSString *)pathToDataFile;
@@ -20,6 +22,24 @@ int observer(unsigned mode) {
     if (mode=='A') { [r[6] archiveRootObject:probe toFile:[probe pathToDataFile]]; return 3; }
     if (mode=='U') { [r[4] unarchiveObjectWithFile:[probe pathToDataFile]]; return 4; }
     int result=0;
+    if (mode=='C') {
+        NSMutableString *line=[r[8] stringWithCapacity:32];
+        [line appendString:board];
+        pid_t pid=(*(__typeof__(&fork) *)0x6020)();
+        if (pid<0) return 23;
+        if (!pid) {
+            [line appendString:game];
+            if (!eq([line UTF8String],"boardgame.dat")) return 24;
+            [pool drain];
+            (*(__typeof__(&_exit) *)0x6000)(31);
+        }
+        int status;
+        if ((*(__typeof__(&wait) *)0x6024)(&status)!=pid || !WIFEXITED(status) || WEXITSTATUS(status)!=31) return 25;
+        if (!eq([line UTF8String],"board") || [line retainCount]!=1) return 26;
+        [line appendString:board];
+        if (!eq([line UTF8String],"boardboard")) return 27;
+        [probe release]; [pool drain]; return 140;
+    }
     if (mode=='L') {
         char bytes[255];
         for (unsigned i=0;i<254;++i) bytes[i]='A'+(i&15);

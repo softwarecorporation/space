@@ -29,8 +29,29 @@ static int parent_state(int saving) {
     if (p) p=transfer_state(p,stack,sizeof stack,saving);
     if (p) p=transfer_state(p,data,sizeof data,saving);
     if (p) p=transfer_state(p,heap_runs,sizeof heap_runs,saving);
-    for (unsigned i=0;p && i<count;++i) if (regions[i].perm & wr)
-        p=transfer_state(p,regions[i].storage,regions[i].length,saving);
+    for (unsigned i=0;p && i<count;++i) if (regions[i].perm & wr) {
+        /* The Foundation arena alone occupies 57,548 bytes. Record empty
+         * pages explicitly so child allocations disappear on restore. */
+        for (unsigned off=0;off<regions[i].length;off+=page) {
+            unsigned n=regions[i].length-off;
+            if (n>page) n=page;
+            unsigned char *src=regions[i].storage+off;
+            if (regions[i].length>page) {
+                if (p==raw+sizeof raw) return 0;
+                if (saving) {
+                    unsigned j=0;
+                    while (j<n && !src[j]) ++j;
+                    *p=j!=n;
+                }
+                if (!*p++) {
+                    if (!saving) memset(src,0,n);
+                    continue;
+                }
+            }
+            p=transfer_state(p,src,n,saving);
+            if (!p) return 0;
+        }
+    }
     return p!=NULL;
 }
 
