@@ -519,11 +519,10 @@ _Static_assert(sizeof(struct constraint) == 48, "guest NSLayoutConstraint layout
 extern __attribute__((visibility("hidden"))) const char view_class[], constraint_class[];
 
 typedef const void *(*class_query)(const void *);
-static __attribute__((noinline)) int is_view(const void *item, class_query object_class, class_query superclass)
+static int inherits(const void *cls, const void *base, class_query superclass)
 {
-    const void *cls = object_class(item);
     for (unsigned depth = 0; cls && depth < 64; ++depth) {
-        if (cls == view_class) return 1;
+        if (cls == base) return 1;
         cls = superclass(cls);
     }
     return 0;
@@ -546,8 +545,8 @@ struct constraint *constraint_create(const void *self, const void *cmd, const vo
     const char *objc = (const char *)0x50003000;
     class_query object_class = provider_lookup(objc, "_object_getClass", sizeof "_object_getClass");
     class_query superclass = provider_lookup(objc, "_class_getSuperclass", sizeof "_class_getSuperclass");
-    if (!object_class || !superclass || !is_view(first, object_class, superclass) ||
-        (second && !is_view(second, object_class, superclass))) return NULL;
+    if (!object_class || !superclass || !inherits(object_class(first),view_class,superclass) ||
+        (second && !inherits(object_class(second),view_class,superclass))) return NULL;
 
     struct constraint *(*send)(const void *, const char *) = (void *)0x50003ff0;
     struct constraint *c = send(self, "alloc");
@@ -599,6 +598,7 @@ struct item_state {
     long tag;
     struct menu *submenu;
     unsigned long key_mask;
+    const void *tooltip;
     unsigned char enabled, separator;
 };
 struct menu {
@@ -945,9 +945,7 @@ void fm_factory(const void *self, const char *cmd, const void *factory)
         const void *(*lookup)(const char *) = provider_lookup(objc,"_objc_lookUpClass",sizeof "_objc_lookUpClass");
         class_query super = provider_lookup(objc,"_class_getSuperclass",sizeof "_class_getSuperclass");
         if (!name || !lookup || !super || lookup(name(factory)) != factory) appkit_unsupported();
-        const void *cls = factory;
-        for (unsigned i=0; i<64 && cls && cls!=fm_class; ++i) cls = super(cls);
-        if (cls != fm_class) appkit_unsupported();
+        if (!inherits(factory,fm_class,super)) appkit_unsupported();
     }
     s->factory = factory;
 }
@@ -1040,6 +1038,7 @@ void item_dealloc(struct menu_item *i, const char *cmd)
     appkit_send(i->title, "release");
     appkit_send(i->key, "release");
     if (i->state) {
+        appkit_send(i->state->tooltip,"release");
         void (*deallocate)(void *)=LIBC(free);
         if (!deallocate) appkit_unsupported();
         deallocate(i->state);
@@ -1125,11 +1124,20 @@ static void *new_instance(const void *cls)
     return object;
 }
 
+static const void *button_cell_type(const struct projected_button *button)
+{
+    const void *cls=button->control.isa;
+    if (cls==button_class) return bcell_class;
+    class_query super=provider_lookup((const char *)0x50003000,"_class_getSuperclass",sizeof "_class_getSuperclass");
+    if (!super) appkit_unsupported();
+    return inherits(cls,popup_class,super) ? popup_cell_class : bcell_class;
+}
+
 struct button_cell *button_cell(struct projected_button *button)
 {
     if (libsystem_context()!=0) appkit_unsupported();
     if (!button->chosen) {
-        button->cell=new_instance(button->control.isa==popup_class ? popup_cell_class : bcell_class);
+        button->cell=new_instance(button_cell_type(button));
         button->cell->owner=&button->control;
         button->chosen=1;
     }
@@ -1175,7 +1183,7 @@ void button_set_cell(struct projected_button *button, const char *cmd, struct bu
 {
     (void)cmd;
     if (libsystem_context()!=0) appkit_unsupported();
-    if (cell) require_instance_class(cell,button->control.isa==popup_class ? popup_cell_class : bcell_class);
+    if (cell) require_instance_class(cell,button_cell_type(button));
     if (cell && cell->owner && cell->owner!=&button->control) appkit_unsupported();
     if (cell && appkit_send(cell,"retain")!=cell) appkit_unsupported();
     struct button_cell *old=button->cell;
@@ -1445,6 +1453,13 @@ static void appkit_replace(const void **slot,const void *v,const char *ownership
     const void *next=appkit_send(v,ownership);
     if (v && !next) appkit_unsupported();
     const void *old=*slot; *slot=next; appkit_send(old,"release");
+}
+
+const void *item_tooltip(const struct menu_item *i) { return item_read(i)->tooltip; }
+void item_set_tooltip(struct menu_item *i,const char *cmd,const void *value)
+{
+    (void)cmd;
+    appkit_replace(&item_storage(i)->tooltip,value,"copy");
 }
 
 #include "darwin-status.inc"

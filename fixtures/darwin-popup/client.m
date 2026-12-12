@@ -1,5 +1,6 @@
 #import <AppKit/NSMenu.h>
 #import <AppKit/NSPopUpButton.h>
+#import <AppKit/NSPopUpButtonCell.h>
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 #include <stdio.h>
@@ -28,6 +29,11 @@ int main(void) {
             button = [PopupProbe new];
             if (object_getClass(button) != cls || ![button isKindOfClass:base] ||
                 ![button isKindOfClass:NSButton.class]) return 2;
+            if (object_getClass(button.cell) != NSPopUpButtonCell.class || button.cell.controlView != button) return 21;
+            NSPopUpButtonCell *replacement = [NSPopUpButtonCell new];
+            button.cell = replacement;
+            [replacement release];
+            if (button.cell != replacement || replacement.controlView != button) return 22;
             if (!empty(button)) return 3;
             [button addItemWithTitle:[NSString stringWithUTF8String:"First"]];
             [button addItemWithTitle:[NSString stringWithUTF8String:"Second"]];
@@ -39,7 +45,19 @@ int main(void) {
             [menu itemAtIndex:0] != first || [menu itemAtIndex:1] != second) return 5;
         if (button.selectedItem != first || button.indexOfSelectedItem != 0 ||
             ![button.titleOfSelectedItem isEqualToString:@"First"]) return 6;
+        if (first.toolTip || second.toolTip) return 23;
+        @autoreleasepool {
+            NSMutableString *path = [NSMutableString string];
+            [path appendString:@"/Volumes/Data"];
+            first.toolTip = path;
+            [path appendString:@"/Child"];
+            second.toolTip = @"/";
+        }
+        if (![button.selectedItem.toolTip isEqualToString:@"/Volumes/Data"]) return 24;
         [button selectItem:second];
+        if (![button.selectedItem.toolTip isEqualToString:@"/"]) return 25;
+        second.toolTip = nil;
+        if (second.toolTip || ![first.toolTip isEqualToString:@"/Volumes/Data"]) return 26;
         if (button.selectedItem != second || button.indexOfSelectedItem != 1 ||
             ![button.titleOfSelectedItem isEqualToString:@"Second"]) return 7;
         [button selectItemAtIndex:0];

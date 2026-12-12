@@ -164,8 +164,12 @@ submenu with its parent menu, as Sloth's Access Mode outlet requires.
 the first item; assigning the same menu preserves the selection. Explicit
 `nil` clears the menu. The SDK guest checks title lookup, an `itemArray`
 snapshot across removal, and the original parent relationship after the
-popup switches menus. This exercises public methods, not archive activation
-or interactive menu tracking.
+popup switches menus. Popup subclasses now create and accept replacement
+`NSPopUpButtonCell` instances rather than ordinary button cells. Sloth's
+`VolumesPopUpButton` uses the selected item's `toolTip` as a volume path.
+The SDK guest checks that each item copies its string, preserves the copy
+across pool drain and selection changes, and clears it on assignment of nil.
+This does not display a hover tooltip or decode a custom class with `initWithCoder:`.
 
 Sloth requests `generalPasteboard` at `0x1000106a9`. Space keeps this board
 private to the activation. The [SDK client](../fixtures/darwin-pasteboard/client.m)

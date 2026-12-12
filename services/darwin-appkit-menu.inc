@@ -2,6 +2,7 @@ section .rodata
 extern item_owner, item_target, item_set_target, item_action, item_set_action, item_tag, item_set_tag
 extern item_submenu, item_has_submenu, item_enabled, item_set_enabled, item_is_separator
 extern item_key_mask, item_set_key_mask
+extern item_tooltip, item_set_tooltip
 global submenu_action_sel, about_panel_sel
 align 8, db 0
 extern menu_remove_all, menu_add_title, menu_find_title, menu_array
@@ -34,6 +35,8 @@ item_class_methods: dd 24, 1
 item_methods: dd 24, (item_methods_end-$-8)/24
     dq init_item_sel, item_init_type, item_init_title
     dq title_sel, object_types, get_title
+    dq .tooltip, object_types, item_tooltip
+    dq .set_tooltip, setter_types, item_set_tooltip
     dq key_equiv_sel, object_types, item_key
     dq set_key_equiv_sel, setter_types, set_text_at_16
     dq key_mask_sel, count_type, item_key_mask
@@ -54,6 +57,8 @@ item_methods: dd 24, (item_methods_end-$-8)/24
     dq parent_item_sel, object_types, item_parent
     dq dealloc_menu_sel, void_type, item_dealloc
 item_methods_end:
+item_methods.tooltip: db 'toolTip',0
+item_methods.set_tooltip: db 'setToolTip:',0
 init_title_sel: db 'initWithTitle:',0
 title_sel: db 'title',0
 number_items_sel: db 'numberOfItems',0
