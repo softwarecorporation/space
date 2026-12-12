@@ -2,6 +2,7 @@
 #import <Foundation/NSError.h>
 #import <Foundation/NSFileManager.h>
 #import <Foundation/NSGeometry.h>
+#import <Foundation/NSHFSFileTypes.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSURL.h>
 #import <Foundation/NSURLError.h>
@@ -80,5 +81,18 @@ int main(void) {
         if (*keys[i].slot != seen[i]) return 5;
         if (keys[i].cf_slot && *keys[i].cf_slot != cf_seen[i]) return 5;
     }
+    const OSType codes[] = { 'thom', 'lock', 'ulck', 'TEXT', ' A~ ' };
+    const char *expected[] = { "'thom'", "'lock'", "'ulck'", "'TEXT'", "' A~ '" };
+    enum { types = sizeof codes / sizeof codes[0] };
+    NSString *encoded[types];
+    for (int i = 0; i < types; ++i) encoded[i] = NSFileTypeForHFSTypeCode(codes[i]);
+    for (int i = 0; i < types; ++i) {
+        if (!encoded[i] || [encoded[i] length] != 6) return 11;
+        const char *bytes = [encoded[i] UTF8String];
+        if (!bytes || strcmp(bytes, expected[i])) return 12;
+    }
+    if (NSFileTypeForHFSTypeCode(0) || NSFileTypeForHFSTypeCode(0x41004243) ||
+        NSFileTypeForHFSTypeCode(0x1f424344) || NSFileTypeForHFSTypeCode(0x41427f44) ||
+        NSFileTypeForHFSTypeCode(0x41424380)) return 13;
     return puts("Foundation keys: PASS") < 0 ? 6 : 0;
 }

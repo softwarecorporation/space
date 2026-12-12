@@ -180,6 +180,18 @@ static const void *copy_string(const char *text, size_t length)
     return result;
 }
 
+const void *foundation_hfs_file_type(uint32_t code)
+{
+    /* Quoted FourCharCode, restricted to printable ASCII (no MacRoman decoder). */
+    char text[] = "'    '";
+    for (unsigned i = 4; i; --i, code >>= 8) {
+        uint8_t byte = code;
+        if (byte < 0x20 || byte > 0x7e) return NULL;
+        text[i] = byte;
+    }
+    return copy_string(text, sizeof text - 1);
+}
+
 /* Default file style, en_US: bytes and KB use integers, MB one decimal,
  * larger units two. Round before choosing the final display unit. */
 const void *byte_count_string(int pad, int64_t count)

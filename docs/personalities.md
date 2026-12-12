@@ -55,8 +55,13 @@ bind streams retain the 4,096 limit. Sparkle now resolves its legacy log
 calls and leaves the optional `NSURLSession` and `NSURLSessionConfiguration`
 class references nil. The framework finishes binding. Sloth resolves
 `_CopyProcessName`, `_LSCopyApplicationURLsForURL`, `_LSCopyKindStringForURL`,
-`_MDItemCopyAttributes` and `_MDItemCreateWithURL`. The next unresolved import
-is `_NSFileTypeForHFSTypeCode`, before application entry.
+`_MDItemCopyAttributes`, `_MDItemCreateWithURL` and `_NSFileTypeForHFSTypeCode`.
+The next unresolved import is `_NSFilenamesPboardType`, before application entry.
+
+The [Foundation keys client](../fixtures/darwin-foundation-keys/) checks the
+quoted strings for Sloth's `thom`, `lock` and `ulck` icon codes. This conversion
+accepts four printable ASCII bytes, preserves spaces and case, and returns nil
+for other inputs. It does not retrieve icons.
 
 The [metadata client](../fixtures/darwin-mditem/) exercises CSV6 CoreServices
 with MDI1 CoreFoundation. Only selected package nodes yield metadata items.

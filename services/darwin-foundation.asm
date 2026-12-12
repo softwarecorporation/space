@@ -39,6 +39,7 @@ extern script_init, script_init_url, script_copy, script_dealloc, script_run, sc
 extern foundation_log
 extern foundation_search_paths
 extern foundation_temporary_directory
+extern foundation_hfs_file_type
 extern foundation_selector
 extern foundation_class_from_string
 extern foundation_string_from_class
@@ -111,6 +112,7 @@ dd class_lookup_export-$$, class_lookup_stub-$$
 dd class_string_export-$$, foundation_string_from_class_stub-$$
 dd selector_string_export-$$, foundation_string_from_selector_stub-$$
 dd temp_export-$$, foundation_temporary_directory_stub-$$
+dd hfs_export-$$, hfs_stub-$$
 dd assertion_export-$$, assertion_class-$$, task_export-$$, task_class-$$
 dd formatter_export-$$, formatter_class-$$, timer_export-$$, timer_class-$$
 dd count_export-$$, count_class-$$
@@ -170,7 +172,7 @@ align 8, db 0
 section .provider
 %endmacro
 ; The shared NSString ABI does not move when XML classes are selected.
-class_lookup_export: db '_NSClassFromString',0
+hfs_export: db '_NSFileTypeForHFSTypeCode',0
 array_name equ array_export + 14
 timer_name equ timer_export + 14
 archiver_export: db '_OBJC_CLASS_$_NSKeyedArchiver',0
@@ -368,8 +370,8 @@ section .provider
 json_export: db '_OBJC_CLASS_$_NSJSONSerialization',0
 times 0x4fc-($-$$) db 0
 db 'NBR1'                       ; JSON consumes Create-rule numbers via NUMBOX01
-times 0x508-($-$$) db 0
-zero_rect_name: db '_NSZeroRect',0
+class_lookup_export: db '_NSClassFromString',0
+hfs_stub: jmp foundation_hfs_file_type
 times 0x518-($-$$) db 0
 foundation_class archiver, 24, archiver_methods, archiver_class_methods, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
 foundation_class pipe, 80, pipe_methods, pipe_class_methods
@@ -452,6 +454,7 @@ bundle_identifier_sel: db 'bundleIdentifier',0
 bundle_info_sel: db 'objectForInfoDictionaryKey:',0
 bundle_class_sel: db 'bundleForClass:',0
 section .provider
+zero_rect_name: db '_NSZeroRect',0
 %ifdef SPACE_FOUNDATION_XML
 times 0x7b4-($-$$) db 0
 db 'FXW1'                        ; XML Foundation with the worker-capable parser

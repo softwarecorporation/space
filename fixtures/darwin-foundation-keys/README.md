@@ -36,12 +36,24 @@ equal contents, not identical object addresses. After those calls, the client
 rereads all nineteen slots through volatile-qualified pointers and checks
 that none changed. It does not create errors or query file properties.
 
+The client also calls `NSFileTypeForHFSTypeCode` from `NSHFSFileTypes.h`.
+Space encodes four printable ASCII bytes, most significant first, between
+single quotes. The SDK calls the format private; the quotes match
+[reported macOS output](https://stackoverflow.com/a/60367676). The client
+keeps all five results alive before checking their six-character lengths
+and exact bytes: Sloth's `thom`, `lock` and `ulck`, plus `TEXT` and ` A~ `.
+Space returns nil for any byte outside 0x20–0x7e, including embedded NUL,
+controls, DEL and high bytes. This is a guest limit, not a claim about
+macOS handling of those codes. No MacRoman conversion or icon lookup runs.
+
 Success prints `Foundation keys: PASS` followed by LF and returns 0. Failures
 return 1 for nil, 2 for a duplicate key, 3 for incorrect NSString length, 4
 for incorrect NSString UTF-8 text, 5 for a changed slot, 6 for failed `puts`,
 7 for incorrect UTF-8 byte length, 8 for changed identity on retain, or 9
 for a failed or incorrect CF string copy. Status 10 means `NSZeroRect` from
-`NSGeometry.h` did not contain four positive-zero doubles.
+`NSGeometry.h` did not contain four positive-zero doubles. Status 11 means
+a missing or wrong-length HFS string, 12 incorrect HFS bytes, and 13 a
+non-nil result for an unsupported code.
 
 ## Rebuild and inspect
 
@@ -57,13 +69,14 @@ sha256sum "$out/foundation-keys.macho"
 ```
 
 The script checks that all four URL-key imports bind to CoreFoundation at
-ordinal 2, then compares the rebuilt x86-64 executable
-byte-for-byte with [foundation-keys.macho](foundation-keys.macho) (14,272
-bytes; SHA-256 `7a242f3e4ef2bb5b9f95fb4e60f7a786eeea055124c199d9bf8aea245a1869b7`).
+ordinal 2 and the HFS function binds lazily to Foundation, then compares
+the rebuilt x86-64 executable byte-for-byte with
+[foundation-keys.macho](foundation-keys.macho) (14,360 bytes; SHA-256
+`3ffc232e55faedffda8ba36075ed31f27935d5a954656f8a7f6307e0866ac54c`).
 
 | Ordinal | Library | Non-lazy binds | Lazy binds |
 | --- | --- | --- | --- |
-| 1 | Foundation | First fifteen symbols above and `_NSZeroRect` via `__got` | — |
+| 1 | Foundation | First fifteen symbols above and `_NSZeroRect` via `__got` | `_NSFileTypeForHFSTypeCode` |
 | 2 | CoreFoundation | `_NSURLIsAliasFileKey`, `_kCFURLIsAliasFileKey`, `_NSURLIsDirectoryKey`, `_kCFURLIsDirectoryKey` | `_CFStringGetCString`, `_CFRelease`, `_CFRetain` |
 | 3 | libobjc | `_objc_msgSend` | — |
 | 4 | libSystem | `dyld_stub_binder` | `_puts`, `_strcmp` |
