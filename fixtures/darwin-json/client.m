@@ -4,8 +4,12 @@
 #include <string.h>
 #include <unistd.h>
 
+static id read_json(const char *s, size_t n, NSJSONReadingOptions options, NSError **error) {
+    return [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:s length:n] options:options error:error];
+}
+
 static id parse(const char *s, size_t n, NSError **error) {
-    return [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:s length:n] options:0 error:error];
+    return read_json(s,n,0,error);
 }
 
 static int check_values(NSArray *items) {
@@ -163,6 +167,35 @@ static int malformed(void) {
     return 0;
 }
 
+static BOOL rejected(const char *s, size_t n, NSJSONReadingOptions options) {
+    NSError *error = nil;
+    return !read_json(s,n,options,&error) && error.code == 3840 &&
+        !strcmp(error.domain.UTF8String,NSCocoaErrorDomain.UTF8String);
+}
+
+static int fragments(void) {
+    const NSJSONReadingOptions opt = NSJSONReadingAllowFragments;
+    const char string[] = "\t\"a\\u0000b\\\" \" \r\n";
+    NSString *s = read_json(string,sizeof string-1,opt,NULL);
+    if (s.length != 5 || memcmp(s.UTF8String,"a\0b\" ",5)) return 104;
+    if ([read_json(" -2.5e1 \n",9,opt,NULL) doubleValue] != -25.0 ||
+        [read_json("42",2,opt,NULL) unsignedLongValue] != 42) return 105;
+    if (read_json("true",4,opt,NULL) != (id)kCFBooleanTrue ||
+        read_json("false",5,opt,NULL) != (id)kCFBooleanFalse ||
+        read_json("null",4,opt,NULL) != [NSNull null]) return 106;
+    NSArray *a = read_json(" [7] ",5,opt,NULL);
+    NSDictionary *d = read_json("{\"v\":9}",7,opt,NULL);
+    if (a.count != 1 || [[a objectAtIndex:0] intValue] != 7 ||
+        d.count != 1 || [[d objectForKey:@"v"] intValue] != 9) return 107;
+    const char *scalars[] = {"\"\"", "41", "true", "false", "null"};
+    for (unsigned i=0; i<sizeof scalars/sizeof *scalars; ++i)
+        if (!rejected(scalars[i],strlen(scalars[i]),0)) return 108;
+    const char *bad[] = {"", " \t", "01", "1e+", "tru", "\"\\q\"", "true false", "[null]9", "\"x\"!"};
+    for (unsigned i=0; i<sizeof bad/sizeof *bad; ++i)
+        if (!rejected(bad[i],strlen(bad[i]),opt)) return 109;
+    return 0;
+}
+
 static int encodings(BOOL includeUTF32LEBOM) {
     const unsigned units[] = {0xfeff,'[','"',0x96ea,0x1f34e,'"',']'};
     for (unsigned width=2; width<=4; width+=2) for (int le=0; le<=1; ++le) {
@@ -191,6 +224,9 @@ static int encodings(BOOL includeUTF32LEBOM) {
  * propagating Apple's invalid-argument exception. Do not run on macOS. */
 static int space_limits(void) {
     NSError *error=nil;
+    if (!rejected("[]",2,1UL<<20) || !rejected("null",4,NSJSONReadingAllowFragments | (1UL<<20)) ||
+        !rejected("[]",2,NSJSONReadingMutableContainers) || !rejected("[]",2,NSJSONReadingMutableLeaves) ||
+        !rejected("null\0x",6,NSJSONReadingAllowFragments)) return 110;
     NSMutableArray *cycle=[NSMutableArray array];
     id reference=cycle;
     [cycle addObject:reference];
@@ -215,6 +251,7 @@ int main(int argc,char **argv) {
         !strcmp(argv[1],"defaults-file") ? defaults(NO,YES) :
         !strcmp(argv[1],"space-bytes") ? space_bytes() : !strcmp(argv[1],"roundtrip") ? roundtrip() : !strcmp(argv[1],"authored") ? authored() :
         !strcmp(argv[1],"numbers") ? numbers() : !strcmp(argv[1],"malformed") ? malformed() :
+        !strcmp(argv[1],"fragments") ? fragments() :
         !strcmp(argv[1],"space-limits") ? space_limits() : !strcmp(argv[1],"encodings") ? encodings(NO) : 64;
     if (!rc) puts("Foundation JSON: PASS");
     return rc;

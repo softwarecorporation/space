@@ -273,7 +273,7 @@ static const void *json_decode(JSONTypes_t type, const char *p, size_t n, const 
     return result;
 }
 
-/* The first JSON code point is ASCII whitespace or punctuation. Its zero
+/* The first JSON code point is ASCII. Its zero
  * bytes distinguish UTF-16/32 without a BOM. A BOM, if present, wins. */
 static const char *json_utf8_data(const uint8_t *p, size_t *length, char *buf)
 {
@@ -308,7 +308,8 @@ static const char *json_utf8_data(const uint8_t *p, size_t *length, char *buf)
 const void *json_read(const void *cls, const void *cmd, const void *data, size_t options, const void **error)
 {
     (void)cls; (void)cmd;
-    if (options || !data || !(*(const uint32_t *)0x4ffffff8 & (1<<7))) return json_fail(error);
+    const size_t allow_fragments = 1UL << 2; /* NSJSONReadingAllowFragments */
+    if ((options & ~allow_fragments) || !data || !(*(const uint32_t *)0x4ffffff8 & (1<<7))) return json_fail(error);
     size_t n = foundation_send(data, "length"), i = 0;
     const unsigned char *borrowed = (void *)foundation_send(data, "bytes");
     if (!borrowed || !n || n > max_data_bytes) return json_fail(error);
@@ -319,7 +320,15 @@ const void *json_read(const void *cls, const void *cmd, const void *data, size_t
     const char *p = json_utf8_data(snapshot, &n, normalized);
     if (JSON_Validate(p, n) != JSONSuccess) return json_fail(error);
     skipSpace(p, &i, n);
-    const void *result = isOpenBracket_(p[i]) ? json_decode(getType(p[i]), p+i, n-i, NULL) : NULL;
+    JSONTypes_t type = getType(p[i]);
+    if (!isOpenBracket_(p[i])) {
+        if (!options) return json_fail(error);
+        /* Match the slice JSON_Iterate gives a nested scalar: token only,
+         * without the surrounding quotes for strings. */
+        while (isspace_(p[n-1])) --n;
+        if (type == JSONString) { ++i; --n; }
+    }
+    const void *result = json_decode(type, p+i, n-i, NULL);
     return result ? result : json_fail(error);
 }
 

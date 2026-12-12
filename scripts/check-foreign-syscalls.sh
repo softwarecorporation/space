@@ -768,7 +768,7 @@ foundation=("$libsystem" "23:$BUILD_DIR/foundation.bin" "24:$BUILD_DIR/libobjc.b
 check_foundation_json() {
   local label=$1 input='' mode
   shift
-  local -a modes=(authored roundtrip encodings numbers malformed space-limits defaults-read defaults-write defaults-file space-bytes)
+  local -a modes=(authored roundtrip encodings numbers fragments malformed space-limits defaults-read defaults-write defaults-file space-bytes)
   for mode in "${modes[@]}"; do input+="darwinrun json $mode\\n"; done
   run_linked "$label" "$SPACE_DIR/fixtures/darwin-json/client.macho" "$input" "$@"
   sed -n '/^space> darwinrun json authored$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(
