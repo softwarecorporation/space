@@ -486,8 +486,43 @@ void release_non_slot(const void *obj)
     if (arena_number(obj) || foundation_type(obj)) objc_send(obj, "release");
 }
 
+extern long array_count(const void *array);
+extern const struct literal *array_at(const void *array, long index);
+static int same_string(const struct literal *a, const struct literal *b);
+
+static int string_key(const struct literal *key)
+{
+    return key && (key->isa == literal_class || key->isa == owned_class);
+}
+
+/* MDI1: a projection of zero or one immortal string pair. Neither the
+ * request array nor its strings need to outlive the call. */
+struct slot *copy_requested_pair(const void *names, const struct literal *key, const void *value)
+{
+    if (type_id(names) != array_tag) return NULL;
+    long count = array_count(names);
+    if ((unsigned long)count > max_values) return NULL;
+    int requested = 0;
+    for (long i = 0; i < count; ++i) {
+        const struct literal *name = array_at(names, i);
+        if (!string_key(name)) return NULL;
+        if (same_string(name, key)) requested = 1;
+    }
+    struct slot *s = reserve_slot();
+    if (s) {
+        s->length = requested && value;
+        s->values[0] = key;
+        s->values[1] = value;
+        publish_slot(s, dictionary_tag);
+    }
+    return s;
+}
+
 const void *dictionary_get(const void *dict, const void *key)
 {
+    const struct slot *s = dict;
+    if (live_slot(s, dictionary_tag))
+        return s->length && string_key(key) && same_string(key, s->values[0]) ? s->values[1] : NULL;
     return key && foundation_type(dict) == dictionary_type() ? objc_send(dict, "objectForKey:", key) : NULL;
 }
 

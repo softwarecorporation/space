@@ -22,8 +22,13 @@ exports:
     .long last_name - header, last_ref - header
     .long handlers_name - header, LSCopyApplicationURLsForURL - header
     .long kind_name - header, LSCopyKindStringForURL - header
+    .long md_create_name - header, MDItemCreateWithURL - header
+    .long md_copy_name - header, MDItemCopyAttributes - header
+    .long md_type_name - header, MDItemGetTypeID - header
+    .long content_name - header, content_ref - header
+    .long app_bundle_name - header, app_bundle_ref - header
 exports_end:
-    .ascii "CSV5"   /* CSV4 plus application and file-kind queries. */
+    .ascii "CSV6"   /* CSV5 plus selected bundle metadata. */
 .balign 8
 application_ref: .quad application_string
 bundle_ref:      .quad bundle_string
@@ -31,12 +36,21 @@ session_ref:     .quad session_string
 last_ref:        .quad last_position
 last_position:   .byte 1   /* Borrowed virtual insertion position, never a list member. */
 
-/* UTI1 pins the first two string addresses; LSL1 also recognizes the third. */
+/* UTI1 pins the first pair; LSL1 recognizes the third, MDI1 the last pair. */
 .org 0x100
 application_string: .quad 0x500d0668, 0x7c8, application_text, application_end - application_text - 1
 bundle_string:      .quad 0x500d0668, 0x7c8, bundle_text, bundle_end - bundle_text - 1
 .global session_string
 session_string:     .quad 0x500d0668, 0x7c8, session_text, session_end - session_text - 1
+.global content_string, app_bundle_string
+content_string:     .quad 0x500d0668, 0x7c8, content_text, content_end - content_text - 1
+app_bundle_string:  .quad 0x500d0668, 0x7c8, app_bundle_text, app_bundle_end - app_bundle_text - 1
+content_ref:        .quad content_string
+app_bundle_ref:     .quad app_bundle_string
+content_text:       .asciz "kMDItemContentType"
+content_end:
+app_bundle_text:    .asciz "com.apple.application-bundle"
+app_bundle_end:
 application_text:   .asciz "com.apple.application"
 application_end:
 bundle_text:        .asciz "com.apple.bundle"
@@ -70,4 +84,9 @@ resolve_name:  .asciz "_LSSharedFileListItemResolve"
 last_name:     .asciz "_kLSSharedFileListItemLast"
 handlers_name: .asciz "_LSCopyApplicationURLsForURL"
 kind_name:     .asciz "_LSCopyKindStringForURL"
+md_create_name: .asciz "_MDItemCreateWithURL"
+md_copy_name:   .asciz "_MDItemCopyAttributes"
+md_type_name:   .asciz "_MDItemGetTypeID"
+content_name:   .asciz "_kMDItemContentType"
+app_bundle_name: .asciz "_kUTTypeApplicationBundle"
 .section .note.GNU-stack,"",@progbits

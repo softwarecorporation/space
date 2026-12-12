@@ -42,7 +42,7 @@ build_darwin_providers() {
         fi ;;
       applicationservices) base=0x50006000; body=(-Wl,--defsym,provider_tag=0x50006ffc) ;;
       carbon) base=0x50009000; opt=-Oz; limit=8192; body=(-Wl,--defsym,provider_body=0x50181000) ;;
-      coreservices) base=0x5000b000 ;;
+      coreservices) base=0x5000b000; opt=-Oz ;;
       iokit) base=0x5004d000 ;;
     esac
     if [[ -n $base ]]; then

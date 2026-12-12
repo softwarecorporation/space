@@ -5,6 +5,7 @@
 /* Process-local pool shared with darwin-axvalue.inc. Authorization refs are not CF types. */
 enum { slot_base = 0x50008000, data_tag = 0x43464431, array_tag = 0x43464131,
        owned_array_tag = 0x43464132, key_tag = 0x534b5931,
+       md_item_tag = 0x4d444931, dictionary_tag = 0x43464d31,
        digest_tag = 0x53445431, auth_tag = 0x41555231, rights_tag = 0x41555331,
        transform_group_tag = 0x53544731, read_transform_tag = 0x53525431,
        verify_tag = 0x53565431, verify_group_tag = 0x53544732,

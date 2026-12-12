@@ -1506,7 +1506,7 @@ sed -n '/^space> darwinrun worker /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pr
   "space> $cmd $resources/Data" 'worker FSRef: directory + file' 'darwin: process exit 0' \
   "space> $cmd $resources/Omitted" 'worker FSRef: directory + fnfErr' 'darwin: process exit 0' 'space> halt')
 cp "$BUILD_DIR/coreservices.bin" "$BUILD_DIR/coreservices-main-only.bin"
-dd if=/dev/zero of="$BUILD_DIR/coreservices-main-only.bin" bs=1 seek=168 count=4 conv=notrunc status=none
+dd if=/dev/zero of="$BUILD_DIR/coreservices-main-only.bin" bs=1 seek=208 count=4 conv=notrunc status=none
 run_linked worker-fsref-legacy "$bundle" "$cmd $resources/Data\n" \
   "$libsystem" "31:$BUILD_DIR/coreservices-main-only.bin" --bundle-resource Data
 sed -n '/^space> darwinrun worker /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
@@ -1529,6 +1529,23 @@ run_linked launch-services-unselected "$bundle" 'darwinrun kinds unselected\n' "
 sed -n '/^space> darwinrun kinds unselected$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'space> darwinrun kinds unselected' 'Unselected URL denied' 'darwin: process exit 0' 'space> halt')
 
+cp "$SPACE_DIR/fixtures/darwin-mditem/metadata.macho" "$bundle/Contents/MacOS/Reader"
+run_linked mditem "$bundle" 'darwinrun metadata\ndarwinrun metadata\n' "${kind_providers[@]}" --bundle-resource Data
+metadata_ok=('space> darwinrun metadata' 'MDItem selected application and owned attributes' 'darwin: process exit 0')
+sed -n '/^space> darwinrun metadata$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${metadata_ok[@]}" "${metadata_ok[@]}" 'space> halt')
+run_linked mditem-unselected "$bundle" 'darwinrun metadata unselected\n' "${kind_providers[@]}"
+sed -n '/^space> darwinrun metadata unselected$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun metadata unselected' 'MDItem unselected denied' 'darwin: process exit 0' 'space> halt')
+cp "$BUILD_DIR/corefoundation.bin" "$BUILD_DIR/corefoundation-no-mditem.bin"
+dd if=/dev/zero of="$BUILD_DIR/corefoundation-no-mditem.bin" bs=1 seek=$((0x63e)) count=4 conv=notrunc status=none
+run_linked mditem-old-cf "$bundle" 'darwinrun metadata\n' "${foundation[@]}" \
+  "29:$BUILD_DIR/corefoundation-no-mditem.bin" "31:$BUILD_DIR/coreservices.bin" --bundle-resource Data
+run_md_denied=('space> darwinrun metadata' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+sed -n '/^space> darwinrun metadata$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${run_md_denied[@]}")
+run_linked mditem-old-cs "$bundle" 'darwinrun metadata\n' "${foundation[@]}" \
+  "29:$BUILD_DIR/corefoundation.bin" "31:$BUILD_DIR/coreservices-main-only.bin" --bundle-resource Data
+sed -n '/^space> darwinrun metadata$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${run_md_denied[@]}")
+
 uti_cmd="darwinrun types $resources/Data $resources/Omitted"
 uti_providers=("${foundation[@]}" "31:$BUILD_DIR/coreservices.bin" --bundle-resource Data)
 cp "$SPACE_DIR/fixtures/darwin-uti/types.macho" "$bundle/Contents/MacOS/Reader"
@@ -1549,7 +1566,7 @@ if [[ -n ${EXPAT_DIR:-} ]]; then
   run_linked uti-worker "$bundle" "$uti_cmd\n$uti_cmd\n" "${uti_worker[@]}" "31:$BUILD_DIR/coreservices.bin"
   sed -n '/^space> darwinrun types /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${uti_ok[@]}" "${uti_ok[@]}" 'space> halt')
   cp "$BUILD_DIR/coreservices.bin" "$BUILD_DIR/coreservices-wrong-tag.bin"
-  printf CSV4 | dd of="$BUILD_DIR/coreservices-wrong-tag.bin" bs=1 seek=168 conv=notrunc status=none
+  printf CSV5 | dd of="$BUILD_DIR/coreservices-wrong-tag.bin" bs=1 seek=208 conv=notrunc status=none
   for revision in six wrong-tag; do
     run_linked "uti-worker-$revision" "$bundle" "$uti_cmd\n" "${uti_worker[@]}" "31:$BUILD_DIR/coreservices-$revision.bin"
     sed -n '/^space> darwinrun types /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${uti_denied[@]}")

@@ -83,21 +83,68 @@ const void *LSCopyApplicationURLsForURL(const void *url, uint32_t roles)
     return NULL;
 }
 
+static int selected_path(const void *url, uint8_t *path, uint8_t *directory)
+{
+    if (!url || !(*(const uint32_t *)0x4ffffff8 & (1u << 7))) return -50;
+    uint8_t (*get_path)(const void *, uint8_t, uint8_t *, long) = CF(CFURLGetFileSystemRepresentation);
+    if (!get_path || !get_path(url, 0, path, max_url_bytes + 1) || path[0] != '/') return -50;
+    /* A file URL can name an unselected file. Only describe package nodes
+     * after rechecking access, never from the caller's directory hint. */
+    return bundle_kind(path, directory);
+}
+
 int32_t LSCopyKindStringForURL(const void *url, const void **kind)
 {
     if (!kind) return -50;
     *kind = NULL;
-    if (!url || !(*(const uint32_t *)0x4ffffff8 & (1u << 7))) return -50;
-    uint8_t (*get_path)(const void *, uint8_t, uint8_t *, long) = CF(CFURLGetFileSystemRepresentation);
-    const void *(*create)(const void *, const char *, uint32_t) = CF(CFStringCreateWithCString);
     uint8_t path[max_url_bytes + 1], directory;
-    if (!get_path || !create || !get_path(url, 0, path, sizeof path) || path[0] != '/') return -50;
-    /* A file URL can name an unselected file. Only describe package nodes
-     * after rechecking access, never from the caller's directory hint. */
-    int status = bundle_kind(path, &directory);
+    int status = selected_path(url, path, &directory);
     if (status) return status;
+    const void *(*create)(const void *, const char *, uint32_t) = CF(CFStringCreateWithCString);
+    if (!create) return -50;
     *kind = create(NULL, directory ? "Folder" : "Document", 0x0600);
     return *kind ? 0 : -108; /* memFullErr */
+}
+
+unsigned long MDItemGetTypeID(void) { return md_item_tag; }
+
+/* Match the selected executable's exact parent bundle, not a .app suffix
+ * on an arbitrary directory. The loader bounds the read-only path page. */
+static int main_application(bytes path)
+{
+    bytes exe = (bytes)0x4ffff010;
+    while (*path) if (*path++ != *exe++) return 0;
+    for (const char *p = "/Contents/MacOS/"; *p; ++p) if (*p != *exe++) return 0;
+    if (!*exe) return 0;
+    while (*exe) if (*exe++ == '/') return 0;
+    return 1;
+}
+
+struct slot *MDItemCreateWithURL(const void *allocator, const void *url)
+{
+    uint8_t path[max_url_bytes + 1], directory;
+    if (allocator || selected_path(url, path, &directory)) return NULL;
+    struct slot *s = reserve_slot();
+    if (s) {
+        /* Snapshot only the supported fact. No borrowed URL or live index. */
+        s->length = directory && main_application(path);
+        publish_slot(s, md_item_tag);
+    }
+    return s;
+}
+
+extern const char content_string[], app_bundle_string[];
+
+const void *MDItemCopyAttributes(const struct slot *item, const void *names)
+{
+    if (!live_slot(item, md_item_tag) || !names) return NULL;
+    /* MDI1: CF filters the names and owns the returned dictionary. */
+    if (!(*(const uint32_t *)0x4ffffff8 & (1u << 7))) return NULL;
+    uint32_t marker;
+    __builtin_memcpy(&marker, (const void *)0x500d063e, sizeof marker);
+    if (marker != 0x3149444d) return NULL;
+    const void *(*copy)(const void *, const void *, const void *) = (void *)0x500d0642;
+    return copy(names, content_string, item->length ? app_bundle_string : NULL);
 }
 
 static void store_ref(struct file_ref *ref, bytes path, unsigned n)

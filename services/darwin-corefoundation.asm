@@ -15,6 +15,7 @@ global value_class, nonretained_class
 extern prefs_copy, prefs_set
 extern defaults_get, defaults_data, defaults_set, defaults_remove, defaults_bool, defaults_set_bool, defaults_register
 extern foundation_array_count, foundation_array_at
+global array_count, array_at
 extern dictionary_get, create_cstring, retain_non_slot, release_non_slot, type_non_slot
 extern tis_constant_type
 global immortal_type, dictionary_type
@@ -259,6 +260,10 @@ immortal_type:
     cmp rdi,0x5000b120
     je .uti_page
     cmp rdi,0x5000b140          ; CSV3 session list identifier
+    je .uti_page
+    cmp rdi,0x5000b160          ; CSV6 content-type key and application bundle UTI
+    je .uti_page
+    cmp rdi,0x5000b180
     jne tis_constant_type
 .uti_page:
     bt dword [abs 0x4ffffff8],11
@@ -275,11 +280,25 @@ immortal_type:
 ; Return its count address in RDX; ordinary CF references start at the count.
 ref_tag:
     mov rdx,rdi
-    lea rax,[rdi-AX_PAGE-AX_DATA]
+    ; MDI1 references point to the count, not a bridged isa. Both payloads
+    ; are immutable and contain no owned children.
+    lea rax,[rdi-AX_PAGE]
     cmp rax,4096
     jae cf_slot_tag
     test al,AX_SLOT_SIZE-1
-    jnz cf_slot_tag
+    jnz .bridged
+    cmp dword [rdi+AX_REFS],0
+    jle .invalid
+    mov eax,[rdi+AX_TYPE]
+    cmp eax,0x4d444931          ; MDItem
+    je .done
+    cmp eax,0x43464d31          ; CFDictionary of immortal strings
+    je .done
+    jmp cf_slot_tag
+.bridged:
+    sub al,AX_DATA
+    test al,AX_SLOT_SIZE-1
+    jnz .invalid
     sub rdx,AX_DATA
     xor eax,eax
     cmp dword [rdx+AX_REFS],0
@@ -427,6 +446,12 @@ data_invalid:
 data_type_id:
     mov eax,CF_DATA_TYPE_ID
     ret
+
+; Private projection of one optional constant pair onto requested CFArray keys.
+times 0x63e-($-$$) db 0
+db 'MDI1'
+extern copy_requested_pair
+jmp copy_requested_pair
 
 %ifdef SPACE_CF_CATALOG
 ; Private archive-codec directory. No file handles, storage or display state.

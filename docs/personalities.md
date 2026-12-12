@@ -54,11 +54,18 @@ Framework rebase streams allow 8,192 actions. Executable rebases and all
 bind streams retain the 4,096 limit. Sparkle now resolves its legacy log
 calls and leaves the optional `NSURLSession` and `NSURLSessionConfiguration`
 class references nil. The framework finishes binding. Sloth resolves
-`_CopyProcessName`, `_LSCopyApplicationURLsForURL` and `_LSCopyKindStringForURL`
-and stops at `_MDItemCopyAttributes` before entry.
+`_CopyProcessName`, `_LSCopyApplicationURLsForURL`, `_LSCopyKindStringForURL`,
+`_MDItemCopyAttributes` and `_MDItemCreateWithURL`. The next unresolved import
+is `_NSFileTypeForHFSTypeCode`, before application entry.
+
+The [metadata client](../fixtures/darwin-mditem/) exercises CSV6 CoreServices
+with MDI1 CoreFoundation. Only selected package nodes yield metadata items.
+Of those, only the exact main application root has a known content type.
+The returned dictionary owns its lifetime independently of the request and
+item. It supports CF lookup, not Objective-C messages or Spotlight searches.
 
 The [LaunchServices client](../fixtures/darwin-launch-services/) checks
-the CSV5 CoreServices provider against selected and omitted bundle resources.
+the CSV5 file-kind calls against selected and omitted bundle resources.
 File kinds come from package access checks, not URL directory hints. The
 guest returns owned `Document` or `Folder` strings and has no registered
 application handlers. This provides neither a host registry nor Spotlight.
