@@ -244,11 +244,11 @@ fn darwin-ordinal-symbol(ordinal: Int, name: Int, len: Int, importer: Int) -> In
       if idx == 0 { return darwin-provider-symbol(DARWIN-COMMONCRYPTO, name, len) }
       if idx == DARWIN-APPLICATIONSERVICES { return darwin-provider-symbol(DARWIN-COREGRAPHICS, name, len) }
       // These Foundation imports share AppKit's class identities only when
-      // AppKit is already selected. The two set classes live in CoreFoundation.
+      // AppKit is already selected. Sets and mutable strings live in CoreFoundation.
       if prefix == 0 { return 0 }
       let owner = DARWIN-COREFOUNDATION
       if idx == DARWIN-FOUNDATION {
-        let kind = darwin-li-name(name + prefix, len - prefix, "NSLayoutConstraint NSAttributedString NSHost NSSet NSMutableSet")
+        let kind = darwin-li-name(name + prefix, len - prefix, "NSLayoutConstraint NSAttributedString NSHost NSSet NSMutableSet NSMutableString")
         if kind == 0 { return 0 }
         if (kind & 7) != 0 { owner = DARWIN-APPKIT }
       } else if idx == DARWIN-COREFOUNDATION {
@@ -333,18 +333,29 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
   let p = lib + 16
   let name-limit = 4096
   let version = 0
-  let set-prefix = darwin-objc-prefix(name, len)
-  let cf-set = 0
-  if idx == DARWIN-COREFOUNDATION && set-prefix != 0 { cf-set = darwin-li-name(name + set-prefix, len - set-prefix, "NSSet NSMutableSet") }
-  if cf-set {
+  let class-prefix = darwin-objc-prefix(name, len)
+  let cf-body = 0
+  if idx == DARWIN-COREFOUNDATION && class-prefix != 0 {
+    cf-body = darwin-li-name(name + class-prefix, len - class-prefix, "NSSet NSMutableSet NSMutableString NSInputStream")
+    // Earlier stream providers have their own primary metaclass export.
+    if cf-body == 8 && memcmp(lib + 0x764, "CFS2", 4) != 0 { cf-body = 0 }
+  }
+  if cf-body {
     let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
-    if memcmp(lib + 0x764, "CFS1", 4) != 0 || memcmp(lib + 4092, "CFR2", 4) != 0 || objc == 0 { return 0 }
-    if (load32(objc + 4092) & (DARWIN-OBJC-WORKER | 128)) != (DARWIN-OBJC-WORKER | 128) || memcmp(objc + 0xfc8, "PRV1", 4) != 0 { return 0 }
-    if darwin-provider-symbol(DARWIN-FOUNDATION, "_OBJC_CLASS_$_NSMutableArray", 28) == 0 { return 0 }
-    if set-prefix == 18 {
+    if memcmp(lib + 4092, "CFR2", 4) != 0 || objc == 0 { return 0 }
+    if memcmp(lib + 0x764, "CFS2", 4) != 0 && (cf-body >= 4 || memcmp(lib + 0x764, "CFS1", 4) != 0) { return 0 }
+    if cf-body != 8 {
+      if (load32(objc + 4092) & (DARWIN-OBJC-WORKER | 128)) != (DARWIN-OBJC-WORKER | 128) || memcmp(objc + 0xfc8, "PRV1", 4) != 0 { return 0 }
+      if cf-body == 4 {
+        if darwin-provider-symbol(DARWIN-FOUNDATION, "_OBJC_CLASS_$_NSString", 22) != 0x500021b8 { return 0 }
+      } else if darwin-provider-symbol(DARWIN-FOUNDATION, "_OBJC_CLASS_$_NSMutableArray", 28) == 0 { return 0 }
+    }
+    if class-prefix == 18 {
       // Resolve the class row, not an arbitrary file-relative export. Its isa
       // is the unique metaclass in this contiguous, size-checked CFR2 body.
-      if cf-set == 1 { name = "_OBJC_CLASS_$_NSSet"; len = 19 }
+      if cf-body == 8 { name = "_OBJC_CLASS_$_NSInputStream"; len = 27 }
+      else if cf-body == 4 { name = "_OBJC_CLASS_$_NSMutableString"; len = 29 }
+      else if cf-body == 1 { name = "_OBJC_CLASS_$_NSSet"; len = 19 }
       else { name = "_OBJC_CLASS_$_NSMutableSet"; len = 26 }
     }
   }
@@ -457,12 +468,12 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
         memcpy(darwin-app-stack + slot, lib + off, bytes)
         return DARWIN-STACK-VA + slot
       }
-      if cf-set {
+      if cf-body {
         if (target & 7) != 0 || target > 4096 - 40 { return 0 }
         let meta = load64(lib + target)
         let size = load32(darwin-provider-rows + idx * 16 + 12)
         if (meta & 7) != 0 || meta < va + 4096 || meta > va + size - 40 { return 0 }
-        if set-prefix == 18 { return meta }
+        if class-prefix == 18 { return meta }
         return va + target
       }
       if target < 4096 { return va + target }

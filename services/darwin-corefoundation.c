@@ -1865,3 +1865,4 @@ const void *literal_utf8(const struct literal *s, const void *sel)
 }
 
 #include "darwin-cf-set.inc"
+#include "darwin-cf-mutable-string.inc"

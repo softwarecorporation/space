@@ -100,13 +100,17 @@ root_meta_ro:
 section .text
 align 8, db 0
 root_instance_methods:
-    dd 24, 6
+    dd 24, 7
     dq root_init_name, root_method_type, root_init
     dq root_copy_name, root_method_type, root_copy
     dq root_class_sel, root_class_type, object_class
     dq class_retain_sel, root_method_type, root_retain
     dq class_release_sel, class_release_type, root_release
     dq dealloc_sel, class_release_type, root_dealloc
+    extern guest_is_kind
+    dq .kind, .kind_type, guest_is_kind
+.kind: db 'isKindOfClass:',0
+.kind_type: db 'c24@0:8#16',0
 section .provider
 class_retain_sel: db 'retain',0
 class_release_sel: db 'release',0

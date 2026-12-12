@@ -34,6 +34,8 @@ build_darwin_providers() {
         body+=(-mtune=nehalem -Wl,-plugin-opt=-enable-machine-outliner=always,-plugin-opt=-enable-ipra)
         python3 "$services/../scripts/pack-ttf-asset.py" tabular-advances "$services/../assets/fonts/SpaceSans.ttf" -o "$out/tabular-advances.bin" || return ;;
       corefoundation) base=0x500d0000; opt=-Oz; limit=65536
+        image="$out/corefoundation.elf"
+        body+=(-flto -Wl,--oformat,elf64-x86-64,-plugin-opt=-enable-machine-outliner=always,-plugin-opt=-enable-ipra)
         defines=(-DSPACE_NIB_WINDOW_PROJECTION=1 -DSPACE_NIB_STARTUP_PLAN=1)
         body+=("$services/darwin-nib-reader.c" "$services/darwin-nib-memory.c")
         if [[ -n ${ZLIB_DIR:-} ]]; then

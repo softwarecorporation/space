@@ -61,7 +61,7 @@ dd date_export-$$, date_class-$$, date_meta_export-$$, date_meta-$$
 dd date_create_name-$$, date_create_stub-$$, date_seconds_name-$$, date_seconds_stub-$$
 dd date_type_name-$$, date_type-$$
 dd stream_export-$$, stream_class-$$, stream_meta_export-$$, stream_meta-$$
-dd input_stream_export-$$, input_stream_class-$$, input_stream_meta_export-$$, input_stream_meta-$$
+dd input_stream_export-$$, input_stream_class-$$, mutable_string_export-$$, mutable_string_class-$$
 dd stream_open_name-$$, stream_open_stub-$$, stream_read_name-$$, stream_read_stub-$$
 dd stream_close_name-$$, stream_close_stub-$$, stream_status_name-$$, stream_status_stub-$$
 dd stream_available_name-$$, stream_available_stub-$$, stream_type_name-$$, stream_type-$$
@@ -574,7 +574,7 @@ literal_byte_length_stub equ literal_byte_length
 
 ; NSData and CFData share the same instance, bytes and retain count.
 times 0x764-($-$$) db 0
-db 'CFS1'                         ; CF body contains the two set metaclasses
+db 'CFS2'                         ; body metaclasses: sets, input stream and mutable string
 times 0x768-($-$$) db 0            ; TIS1: Carbon's immutable CFData binds this isa
 data_class: dq data_meta, DARWIN_ROOT_CLASS, 0, 0, data_ro
 data_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, data_meta_ro
@@ -795,7 +795,7 @@ stream_name: db 'NSStream',0
 stream_meta_export: db '_OBJC_METACLASS_$_NSStream',0
 input_stream_export: db '_OBJC_CLASS_$_'
 input_stream_name: db 'NSInputStream',0
-input_stream_meta_export: db '_OBJC_METACLASS_$_NSInputStream',0
+mutable_string_export: db '_OBJC_CLASS_$_NSMutableString',0
 stream_open_name: db '_CFReadStreamOpen',0
 stream_close_name: db '_CFReadStreamClose',0
 cf_volume_name: db '_kCFURLVolumeNameKey',0
@@ -816,7 +816,8 @@ align 8, db 0
 stream_class: dq stream_meta, DARWIN_ROOT_CLASS, 0, 0, stream_ro
 stream_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, stream_meta_ro
 input_stream_class: dq input_stream_meta, stream_class, 0, 0, input_stream_ro
-input_stream_meta: dq DARWIN_ROOT_META, stream_meta, 0, 0, input_stream_meta_ro
+global mutable_string_class:data hidden
+mutable_string_class: dq mutable_string_meta, DARWIN_STRING_CLASS, 0, 0, mutable_string_ro
 mutable_data_class: dq mutable_data_meta, data_class, 0, 0, mutable_data_ro
 mutable_data_meta: dq DARWIN_ROOT_META, data_meta, 0, 0, mutable_data_meta_ro
 cf_version_name: db '_kCFCoreFoundationVersionNumber',0
@@ -876,6 +877,29 @@ identifier_ro: dd 0,16,16,0
 identifier_meta_ro: dd 1,40,40,0
     dq 0,identifier_class_name,0,0,0,0,0
 identifier_class_name: db 'SpaceBundleIdentifierString',0
+align 8, db 0
+input_stream_meta: dq DARWIN_ROOT_META, stream_meta, 0, 0, input_stream_meta_ro
+mutable_string_meta: dq DARWIN_ROOT_META, DARWIN_STRING_META, 0, 0, mutable_string_meta_ro
+mutable_string_ro: dd 0,16,24,0
+    dq 0,mutable_string_export+14,mutable_string_methods,0,0,0,0
+mutable_string_meta_ro: dd 1,40,40,0
+    dq 0,mutable_string_export+14,mutable_string_factories,0,0,0,0
+extern mutable_string_create, mutable_string_append, mutable_string_copy, mutable_string_unit
+extern mutable_string_length, mutable_string_bytes, mutable_string_root, mutable_string_dealloc
+mutable_string_factories: dd 24,1
+    dq .string,retain_type,mutable_string_create
+.string: db 'string',0
+align 8, db 0
+mutable_string_methods: dd 24,8
+    dq .append,object_void_type,mutable_string_append
+    dq zone_copy_sel,zone_type,mutable_string_copy
+    dq unit_sel,unit_type,mutable_string_unit
+    dq length_sel,length_type,mutable_string_length
+    dq byte_length_sel,byte_length_type,mutable_string_bytes
+    dq retain_sel,retain_type,mutable_string_root
+    dq release_sel,release_type,mutable_string_root
+    dq set_dealloc_sel,release_type,mutable_string_dealloc
+.append: db 'appendString:',0
 align 8, db 0
 extern set_create, set_contains, set_add, set_remove, set_all, set_count, set_dealloc, set_init
 set_meta: dq DARWIN_ROOT_META, DARWIN_ROOT_META, 0, 0, set_meta_ro

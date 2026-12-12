@@ -711,6 +711,16 @@ extern struct Constructor direct_constructor(void *cls);
 extern size_t construction_span(void *storage);
 
 extern Class *object_class(void *self);
+signed char guest_is_kind(void *self, const char *cmd, Class *target) {
+    (void)cmd;
+    unsigned depth = 0;
+    for (Class *cls = object_class(self); cls; cls = superclass(cls)) {
+        if (++depth > 64) unsupported();
+        if (cls == target) return 1;
+    }
+    return 0;
+}
+
 void *guest_indexed_ivars(void *self) {
     /* LP64 Intel Darwin uses the low bit for tagged objects. Neither nil nor
      * tagged values carry trailing storage. No allocation happens here. */

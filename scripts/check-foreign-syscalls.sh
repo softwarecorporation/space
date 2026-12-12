@@ -842,6 +842,14 @@ sed -n '/^space> darwinrun mutable check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp
   'darwin: process exit 127' 'space> darwinrun mutable snapshot' 'darwin: process exit 0' "${mutable_ok[@]}" 'space> halt')
 echo 'PASS: mutable arrays preserve insertion order and duplicates, remove by index, and refuse out-of-range removal'
 
+mutable_string="$SPACE_DIR/fixtures/darwin-mutable-string/mutable-string.macho"
+run_linked mutable-string "$mutable_string" 'darwinrun mutable-string\ndarwinrun mutable-string\n' \
+  "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+grep -E '^(NSMutableString |darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'NSMutableString permissions and UTF-16: PASS' 'darwin: process exit 0' \
+  'NSMutableString permissions and UTF-16: PASS' 'darwin: process exit 0')
+echo 'PASS: NSMutableString preserves immutable copies across append, pool drain and relaunch'
+
 sets="$SPACE_DIR/fixtures/darwin-shortcut-sets"
 run_linked umbrella-sets "$sets/umbrella.macho" 'darwinrun sets\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 grep -A1 -xF 'Foundation umbrella sets: PASS' "$SERIAL_LOG" | cmp - <(printf 'Foundation umbrella sets: PASS\ndarwin: process exit 0\n')

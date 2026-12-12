@@ -63,8 +63,23 @@ dictionary keys. These names provide neither clipboard access nor system image
 artwork. CoreFoundation supplies `_NSURLVolumeNameKey`. AppKit also supplies
 the workspace mount, rename and unmount notification names. With AppKit
 selected, Sloth resolves Foundation's `NSAttributedString` and `NSHost`
-class references at `0x100029510` and `0x1000294a8`. Binding now stops
-at `NSMutableString` (`0x100029520`), before application entry.
+class references at `0x100029510` and `0x1000294a8`. CoreFoundation supplies
+`NSMutableString` at `0x100029520`. Binding now stops at AppKit's `NSOpenPanel`
+(`0x100029500`), before application entry.
+
+Sloth creates mutable strings at `0x100008304` and `0x100009061`. The
+[SDK client](../fixtures/darwin-mutable-string/client.m) builds a permission
+string using `+string` and `appendString:`. Each append replaces the retained
+immutable value, so copies keep their previous contents even on self-append.
+This supports UTF-16 indexing and counted UTF-8 bytes, not arbitrary range
+edits. `isKindOfClass:` walks the guest runtime's bounded superclass chain.
+
+The `CFS2` provider keeps classes in its first page. Like the set classes,
+`NSMutableString` and `NSInputStream` now carry their metaclasses in the
+read-only body. The loader follows the class's checked `isa` for those
+metaclass imports. Older providers retain their primary stream metaclass
+export. The mutable string requires Foundation's `NSString` and libobjc's
+deferred-return support. It does not require AppKit.
 
 Sloth's code at `0x100003565` and `0x1000035fa` sends `hostWithAddress:`
 then `name`. The [SDK client](../fixtures/darwin-host/client.m) exercises
