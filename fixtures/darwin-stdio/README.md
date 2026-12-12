@@ -38,10 +38,10 @@ both the reported position (`ftell`) and what the next read actually does:
 | `fseeko` relative to that position, targeting −1 | −1 and `EINVAL`; position and EOF unchanged, no stream error. |
 | `fseeko` relative to that position, targeting 3 | EOF cleared; next byte is `ff`. |
 | `fseek` by `LONG_MAX` from position 1 on the other stream | −1 with Darwin `EOVERFLOW`; no stream error, next byte still `a5`, first stream still at 4. |
+| Read past the end, attempt a write on the read-only stream, then `rewind` | Both EOF and error clear, position returns to zero, the first byte reads as `00` and the other stream stays at 2. |
 
 All closes must succeed before the probe prints `stdio ok` and LF. These
-checks exercise unbuffered read-only streams on Space, not stdio buffering or
-recovery from an I/O error. A native Linux build of `stdio.c` checks overflow
+checks exercise unbuffered read-only streams on Space. A native Linux build of `stdio.c` checks overflow
 refusal and state preservation but does not require Darwin's overflow errno.
 
 ## Reproduce the executable
@@ -55,8 +55,8 @@ bash fixtures/darwin-stdio/rebuild.sh "$work/apple-sdks/MacOSX10.12.sdk" "$work/
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$work/stdio-rebuild/stdio.macho"
 ```
 
-The script checks byte identity against the included 12,960-byte x86_64 PIE
-(SHA-256 `a89d6cebda3a2de2fd366c6fc5e688e6aa3a0e660f51af50ba3ba0f4775a13cc`).
+The script checks byte identity against the included 13,048-byte x86_64 PIE
+(SHA-256 `42027b971f86877f0b1c130ec48f8501fff3df729fe7ed4f7ca8083c07267b2e`).
 The only dylib is `/usr/lib/libSystem.B.dylib`: lazy imports `_fopen`,
 `_fread`, `_ferror`, `_feof`, `_fclose`, `_puts`, `_ftell`, `_fseek`,
-`_fseeko`, `___error` (errno); regular bind `dyld_stub_binder`.
+`_fseeko`, `_fputc`, `_rewind`, `___error` (errno); regular bind `dyld_stub_binder`.

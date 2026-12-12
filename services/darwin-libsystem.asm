@@ -46,6 +46,7 @@ dd sysctlbyname_name, query_sysctl
 dd fopen_name, open_stream, fread_name, read_items, ferror_name, stream_error
 dd feof_name, stream_eof, fclose_name, close_stream
 dd fseek_name, seek_stream, fseeko_name, seek_stream, ftell_name, tell_stream
+dd rewind_name, rewind_stream
 dd stderr_name, 0x10000 + stderr_initial, fwrite_name, write_items, fputc_name, write_char, fileno_name, stream_fd
 dd fprintf_name, stream_format, printf_name, stdout_format
 dd error_name, errno_slot
@@ -116,6 +117,7 @@ ferror_name: db '_ferror',0
 feof_name: db '_feof',0
 fclose_name: db '_fclose',0
 fseek_name: db '_fseek',0
+rewind_name: db '_rewind',0
 fseeko_name: db '_fseeko',0
 ftell_name: db '_ftell',0
 stderr_name: db '___stderrp',0
@@ -230,6 +232,8 @@ stream_error: jmp guest_ferror
 stream_eof: jmp guest_feof
 close_stream: jmp guest_fclose
 seek_stream: jmp guest_fseek
+extern guest_rewind
+rewind_stream: jmp guest_rewind
 tell_stream: jmp guest_ftell
 stream_fd: jmp guest_fileno
 write_items: jmp guest_fwrite

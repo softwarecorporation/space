@@ -45,8 +45,9 @@ Sparkle binds `_CFBundleCopyInfoDictionaryInDirectory`, `_NSClassFromString`,
 stops at `NSXMLDocument`. With XML Foundation, XML2, guest libunwind and
 QEMU `Nehalem,+rdrand`, Sparkle binds `_asl_new`, `_asl_open`, `_asl_send`
 and `_asl_set`. It also binds `_dispatch_queue_create` and `_dispatch_sync`.
-It binds `_dlsym`, `_isatty` and `_mkdtemp` next. `_rewind` remains unresolved before
-app entry. Binding the lookup function does not mean Sparkle's optional
+It binds `_dlsym`, `_isatty`, `_mkdtemp` and `_rewind` next. Sparkle's
+`_sscanf` import for `%d.%d.%d` remains unresolved before app entry.
+Binding the lookup function does not mean Sparkle's optional
 CoreFoundation symbols exist.
 
 The [guest probes](../fixtures/darwin-probes/probes.c) call `dlsym` with

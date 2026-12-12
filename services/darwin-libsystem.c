@@ -929,6 +929,12 @@ int guest_fseek(struct stream *s, int64_t offset, int whence)
     return 0;
 }
 
+void guest_rewind(struct stream *s)
+{
+    guest_fseek(s, 0, 0);
+    s->flags &= ~(end_of_file | stream_error);
+}
+
 long guest_ftell(struct stream *s) { return file_seek(s->fd, 0, 1); }
 
 int guest_fclose(struct stream *s)

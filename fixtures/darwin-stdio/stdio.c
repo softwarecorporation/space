@@ -59,6 +59,11 @@ static int check_positions(FILE *stream, FILE *other) {
 #endif
     if (ftell(other) != 1 || feof(other) || ferror(other) ||
         fread(&byte, 1, 1, other) != 1 || byte != expected[1] || ftell(stream) != 4) return 25;
+    if (fseek(stream, 0, SEEK_END) || fread(&byte, 1, 1, stream) || !feof(stream)) return 26;
+    if (fputc('x', stream) != EOF || !ferror(stream)) return 27;
+    rewind(stream);
+    if (ftell(stream) || feof(stream) || ferror(stream) || ftell(other) != 2 ||
+        fread(&byte, 1, 1, stream) != 1 || byte != expected[0]) return 28;
     return 0;
 }
 
