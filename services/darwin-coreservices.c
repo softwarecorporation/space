@@ -75,6 +75,31 @@ int32_t LSSharedFileListItemResolve(const struct list_item *item, uint32_t flags
     return -50; /* No issued item, not a missing file behind a real item. */
 }
 
+const void *LSCopyApplicationURLsForURL(const void *url, uint32_t roles)
+{
+    /* No document or scheme handlers are registered in this activation.
+     * LaunchServices specifies NULL, not an empty array, for no matches. */
+    (void)url; (void)roles;
+    return NULL;
+}
+
+int32_t LSCopyKindStringForURL(const void *url, const void **kind)
+{
+    if (!kind) return -50;
+    *kind = NULL;
+    if (!url || !(*(const uint32_t *)0x4ffffff8 & (1u << 7))) return -50;
+    uint8_t (*get_path)(const void *, uint8_t, uint8_t *, long) = CF(CFURLGetFileSystemRepresentation);
+    const void *(*create)(const void *, const char *, uint32_t) = CF(CFStringCreateWithCString);
+    uint8_t path[max_url_bytes + 1], directory;
+    if (!get_path || !create || !get_path(url, 0, path, sizeof path) || path[0] != '/') return -50;
+    /* A file URL can name an unselected file. Only describe package nodes
+     * after rechecking access, never from the caller's directory hint. */
+    int status = bundle_kind(path, &directory);
+    if (status) return status;
+    *kind = create(NULL, directory ? "Folder" : "Document", 0x0600);
+    return *kind ? 0 : -108; /* memFullErr */
+}
+
 static void store_ref(struct file_ref *ref, bytes path, unsigned n)
 {
     ref->length = n;

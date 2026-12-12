@@ -148,11 +148,12 @@ var darwin-worker-headers: [DarwinWorkerHeader] = [
   DarwinWorkerHeader {provider: DARWIN-CORESERVICES, count: 8, offset: 80, tag: "CSV2"},
   DarwinWorkerHeader {provider: DARWIN-CORESERVICES, count: 13, offset: 120, tag: "CSV3"},
   DarwinWorkerHeader {provider: DARWIN-CORESERVICES, count: 17, offset: 152, tag: "CSV4"},
+  DarwinWorkerHeader {provider: DARWIN-CORESERVICES, count: 19, offset: 168, tag: "CSV5"},
   DarwinWorkerHeader {provider: DARWIN-QUARTZCORE, count: 12, offset: 4092, tag: "QCW1"},
   DarwinWorkerHeader {provider: DARWIN-IOKIT, count: 3, offset: 40, tag: "IOQ1"}]
 
 fn darwin-header-worker(idx: Int, page: Int) -> Bool {
-  for i in 0..15 {
+  for i in 0..16 {
     let row = darwin-worker-headers[i]
     if row.provider == idx && (row.count == 0 || row.count == load32(page + 12)) && memcmp(page + row.offset, row.tag, 4) == 0 { return true }
   }
@@ -371,8 +372,9 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
       if idx == DARWIN-CARBON && darwin-li-name(name, len, "_TISCopyCurrentKeyboardLayoutInputSource _TISCopyCurrentASCIICapableKeyboardLayoutInputSource _TISGetInputSourceProperty _kTISPropertyUnicodeKeyLayoutData") != 0 {
         if memcmp(lib + 192, "EVT5", 4) != 0 || cf == 0 || memcmp(cf + 0x988, "TIS1", 4) != 0 { return 0 }
       }
-      // The FSRef-only worker needs neither CF object contract.
+      // The FSRef-only worker needs no CF object contract.
       if idx == DARWIN-CORESERVICES {
+        if darwin-li-name(name, len, "_LSCopyKindStringForURL") != 0 && cf == 0 { return 0 }
         if darwin-li-name(name, len, "_kUTTypeApplication _kUTTypeBundle") != 0 {
           if cf == 0 || memcmp(cf + 0x664, "UTI1", 4) != 0 { return 0 }
         }

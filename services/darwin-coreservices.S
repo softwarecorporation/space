@@ -20,8 +20,10 @@ exports:
     .long remove_name - header, LSSharedFileListItemRemove - header
     .long resolve_name - header, LSSharedFileListItemResolve - header
     .long last_name - header, last_ref - header
+    .long handlers_name - header, LSCopyApplicationURLsForURL - header
+    .long kind_name - header, LSCopyKindStringForURL - header
 exports_end:
-    .ascii "CSV4"   /* CSV3 plus refusal of login-item writes and resolution. */
+    .ascii "CSV5"   /* CSV4 plus application and file-kind queries. */
 .balign 8
 application_ref: .quad application_string
 bundle_ref:      .quad bundle_string
@@ -66,4 +68,6 @@ insert_name:   .asciz "_LSSharedFileListInsertItemURL"
 remove_name:   .asciz "_LSSharedFileListItemRemove"
 resolve_name:  .asciz "_LSSharedFileListItemResolve"
 last_name:     .asciz "_kLSSharedFileListItemLast"
+handlers_name: .asciz "_LSCopyApplicationURLsForURL"
+kind_name:     .asciz "_LSCopyKindStringForURL"
 .section .note.GNU-stack,"",@progbits

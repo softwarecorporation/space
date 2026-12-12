@@ -1506,7 +1506,7 @@ sed -n '/^space> darwinrun worker /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pr
   "space> $cmd $resources/Data" 'worker FSRef: directory + file' 'darwin: process exit 0' \
   "space> $cmd $resources/Omitted" 'worker FSRef: directory + fnfErr' 'darwin: process exit 0' 'space> halt')
 cp "$BUILD_DIR/coreservices.bin" "$BUILD_DIR/coreservices-main-only.bin"
-dd if=/dev/zero of="$BUILD_DIR/coreservices-main-only.bin" bs=1 seek=152 count=4 conv=notrunc status=none
+dd if=/dev/zero of="$BUILD_DIR/coreservices-main-only.bin" bs=1 seek=168 count=4 conv=notrunc status=none
 run_linked worker-fsref-legacy "$bundle" "$cmd $resources/Data\n" \
   "$libsystem" "31:$BUILD_DIR/coreservices-main-only.bin" --bundle-resource Data
 sed -n '/^space> darwinrun worker /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
@@ -1519,6 +1519,15 @@ printf CSV1 | dd of="$BUILD_DIR/coreservices-six.bin" bs=1 seek=64 conv=notrunc 
 run_linked worker-fsref-six "$bundle" "$cmd $resources/Data\n" \
   "$libsystem" "31:$BUILD_DIR/coreservices-six.bin" --bundle-resource Data
 grep -A1 -xF 'worker FSRef: directory + file' "$SERIAL_LOG" | cmp - <(printf 'worker FSRef: directory + file\ndarwin: process exit 0\n')
+
+cp "$SPACE_DIR/fixtures/darwin-launch-services/kinds.macho" "$bundle/Contents/MacOS/Reader"
+kind_providers=("${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin" "31:$BUILD_DIR/coreservices.bin")
+run_linked launch-services "$bundle" 'darwinrun kinds\ndarwinrun kinds\n' "${kind_providers[@]}" --bundle-resource Data
+kind_ok=('space> darwinrun kinds' 'Selected URL kinds, no registered handlers' 'darwin: process exit 0')
+sed -n '/^space> darwinrun kinds$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${kind_ok[@]}" "${kind_ok[@]}" 'space> halt')
+run_linked launch-services-unselected "$bundle" 'darwinrun kinds unselected\n' "${kind_providers[@]}"
+sed -n '/^space> darwinrun kinds unselected$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun kinds unselected' 'Unselected URL denied' 'darwin: process exit 0' 'space> halt')
 
 uti_cmd="darwinrun types $resources/Data $resources/Omitted"
 uti_providers=("${foundation[@]}" "31:$BUILD_DIR/coreservices.bin" --bundle-resource Data)
@@ -1540,7 +1549,7 @@ if [[ -n ${EXPAT_DIR:-} ]]; then
   run_linked uti-worker "$bundle" "$uti_cmd\n$uti_cmd\n" "${uti_worker[@]}" "31:$BUILD_DIR/coreservices.bin"
   sed -n '/^space> darwinrun types /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${uti_ok[@]}" "${uti_ok[@]}" 'space> halt')
   cp "$BUILD_DIR/coreservices.bin" "$BUILD_DIR/coreservices-wrong-tag.bin"
-  printf CSV1 | dd of="$BUILD_DIR/coreservices-wrong-tag.bin" bs=1 seek=152 conv=notrunc status=none
+  printf CSV4 | dd of="$BUILD_DIR/coreservices-wrong-tag.bin" bs=1 seek=168 conv=notrunc status=none
   for revision in six wrong-tag; do
     run_linked "uti-worker-$revision" "$bundle" "$uti_cmd\n" "${uti_worker[@]}" "31:$BUILD_DIR/coreservices-$revision.bin"
     sed -n '/^space> darwinrun types /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${uti_denied[@]}")

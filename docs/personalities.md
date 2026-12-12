@@ -54,7 +54,15 @@ Framework rebase streams allow 8,192 actions. Executable rebases and all
 bind streams retain the 4,096 limit. Sparkle now resolves its legacy log
 calls and leaves the optional `NSURLSession` and `NSURLSessionConfiguration`
 class references nil. The framework finishes binding. Sloth resolves
-`_CopyProcessName` and stops at `_LSCopyApplicationURLsForURL` before entry.
+`_CopyProcessName`, `_LSCopyApplicationURLsForURL` and `_LSCopyKindStringForURL`
+and stops at `_MDItemCopyAttributes` before entry.
+
+The [LaunchServices client](../fixtures/darwin-launch-services/) checks
+the CSV5 CoreServices provider against selected and omitted bundle resources.
+File kinds come from package access checks, not URL directory hints. The
+guest returns owned `Document` or `Folder` strings and has no registered
+application handlers. This provides neither a host registry nor Spotlight.
+
 The [Process Manager client](../fixtures/darwin-process-info/process-name.c)
 checks `GetProcessForPID` and `CopyProcessName` independently. Only the
 current activation is visible. Its name is the ASCII executable basename,
