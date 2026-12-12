@@ -107,6 +107,18 @@ void column_dealloc(struct table_column *c)
     appkit_send(c->sort,"release");
     appkit_super_dealloc(c,table_column_class);
 }
+const void *outline_delegate(struct outline_view *v) { return get_delegate(&v->delegate); }
+const void *outline_source(struct outline_view *v) { return get_delegate(&v->source); }
+void outline_set_delegate(struct outline_view *v,SEL cmd,const void *value)
+{
+    (void)cmd;
+    set_delegate(&v->delegate,value);
+}
+void outline_set_source(struct outline_view *v,SEL cmd,const void *value)
+{
+    (void)cmd;
+    set_delegate(&v->source,value);
+}
 void *outline_menu(struct outline_view *v) { return v->menu; }
 void outline_set_menu(struct outline_view *v,SEL cmd,void *menu)
 {
@@ -115,6 +127,8 @@ void outline_set_menu(struct outline_view *v,SEL cmd,void *menu)
 }
 void outline_dealloc(struct outline_view *v)
 {
+    set_delegate(&v->delegate,NULL);
+    set_delegate(&v->source,NULL);
     if (outline_column_count(v)) {
         struct table_column *c=appkit_send(v->columns,"objectAtIndex:",0UL);
         c->owner=NULL;

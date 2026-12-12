@@ -132,6 +132,12 @@ static void checkPopupOffsets(void) {
 #endif
 
 @interface SpectacleAppDelegate : NSObject <NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate
+#ifdef OUTLINE_DELEGATE
+    ,NSOutlineViewDelegate
+#endif
+#ifdef OUTLINE_DATA_SOURCE
+    ,NSOutlineViewDataSource
+#endif
 #ifdef VOLUME_POPUP
     ,VolumesPopUpButtonDelegate
 #endif
@@ -428,6 +434,25 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #endif
 #ifdef SCROLL_MENU
     if (header.menu!=sub || outline.menu!=menu || menu==sub) exit(147);
+#if defined(OUTLINE_DELEGATE) && defined(OUTLINE_DATA_SOURCE)
+    if (outline.delegate!=self || outline.dataSource!=self) exit(151);
+    @autoreleasepool {
+        SpectacleAppDelegate *temporary=[[SpectacleAppDelegate alloc] init];
+        outline.delegate=temporary;
+        if (!temporary || outline.delegate!=temporary || outline.dataSource!=self) exit(152);
+    }
+    if (outline.delegate || outline.dataSource!=self) exit(153);
+    outline.delegate=self;
+    @autoreleasepool {
+        SpectacleAppDelegate *temporary=[[SpectacleAppDelegate alloc] init];
+        outline.dataSource=temporary;
+        if (!temporary || outline.delegate!=self || outline.dataSource!=temporary) exit(154);
+    }
+    if (outline.delegate!=self || outline.dataSource) exit(155);
+    outline.dataSource=self;
+    if (header.menu!=sub || outline.menu!=menu) exit(156);
+    puts("connected: outline delegate and data source replaced and zeroed independently");
+#endif
     static __weak NSMenu *temporaryMenu;
     @autoreleasepool {
         NSMenu *replacement=[[NSMenu alloc] initWithTitle:@"Columns"];
@@ -623,7 +648,10 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #endif
     puts("connected: awake verified nested tree identity, replaced content and sorted by name length");
 #else
-#ifdef SCROLL_MENU
+#if defined(OUTLINE_DELEGATE) && defined(OUTLINE_DATA_SOURCE)
+    if (outline.delegate!=self || outline.dataSource!=self) exit(157);
+    puts("connected: awake verified 28 outlets and 27 actions");
+#elif defined(SCROLL_MENU)
     puts("connected: awake verified 26 outlets and 27 actions");
 #elif defined(WINDOW_DELEGATE) || defined(POPUP_DELEGATE)
     puts("connected: awake verified 25 outlets and 27 actions");

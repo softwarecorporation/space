@@ -20,9 +20,10 @@ struct outline_view {
     struct tree_controller *tree;
     const void *columns;
     void *menu;
+    struct delegate_slot delegate, source;
 };
 _Static_assert(sizeof(struct scroll_part)==48 && sizeof(struct scroll_container)==96 &&
-    sizeof(struct scroll_clip)==128 && sizeof(struct outline_view)==112 &&
+    sizeof(struct scroll_clip)==128 && sizeof(struct outline_view)==144 &&
     sizeof(struct table_header_view)==56,"scroll view layout");
 
 extern __attribute__((visibility("hidden"))) const char table_column_class[],sort_class[];

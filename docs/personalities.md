@@ -257,8 +257,13 @@ In QEMU the unmodified Sloth executable passes the class checks for all
 Table header 189 accepts menu 392 at connector 614. The header and outline
 retain independent menus. The SDK guest replaces and clears both, checking
 the last release through a weak reference. This does not draw a context menu.
-Preflight stops at connector 616, the outline's `dataSource` outlet to
-controller 288. No Sloth initializer or outlet write has run at this point.
+Outline 186 accepts controller 288 as both `dataSource` and `delegate`.
+Each connection checks its own protocol and uses an independent weak slot.
+Replacing one and releasing its target clears only that slot in the SDK
+guest. Bound rows still come from the tree, not data-source callbacks.
+Sloth now passes all 45 outlets and 20 inline actions. Preflight stops at the first
+responder action, `arrangeInFront:` on item 509 (connector 658), before
+any Sloth initializer or outlet write.
 
 Sloth's 15 menu control connectors without `NSDestination` request responder
 dispatch. The reader preserves a nil target for these menu actions. Explicit

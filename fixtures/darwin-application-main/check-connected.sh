@@ -9,6 +9,7 @@ clang-19 -std=c11 -Os -Wall -Wextra -Werror -DSPACE_NIB_STARTUP_PLAN -I"$root/se
     -fPIC -shared "$root/services/darwin-nib-reader.c" -o "$out/reader.so"
 python3 "$here/../darwin-nib-plan/check-reader.py" "$out/reader.so" "$nib" "$out"
 for client in capture stock direct-menu-client denied-menu-client wrong-menu-client \
+              scroll-outlets-client missing-outline-delegate-client missing-outline-data-source-client \
               lock-client disclosure-client window-client responder-client bad-search-client nil-target-client menu-text-client popup-client volume-client popup-delegate-client popup-binding-client outlet-client progress-client defaults-client binding-client scroll-client column-client scroll-menu-client tree-client bound-tree-client bad-tree-client; do
     flags=(); frameworks=()
     case $client in
@@ -23,6 +24,10 @@ for client in capture stock direct-menu-client denied-menu-client wrong-menu-cli
         scroll-client) flags=(-DSCROLL);;
         column-client) flags=(-DSCROLL -DCOLUMN);;
         scroll-menu-client) flags=(-DSCROLL -DCOLUMN -DSCROLL_MENU);;
+        scroll-outlets-client|missing-outline-delegate-client|missing-outline-data-source-client)
+            flags=(-DSCROLL -DSCROLL_MENU)
+            if [[ $client != missing-outline-delegate-client ]]; then flags+=(-DOUTLINE_DELEGATE); fi
+            if [[ $client != missing-outline-data-source-client ]]; then flags+=(-DOUTLINE_DATA_SOURCE); fi;;
         tree-client) flags=(-DTREE_BINDING -fblocks);;
         bound-tree-client) flags=(-DTREE_BINDING -DSCROLL -fblocks);;
         bad-tree-client) flags=(-DTREE_BINDING -DBAD_TREE_ABI -fblocks);;
@@ -54,6 +59,7 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
             wrong-search-menu-template submenu-search-menu-template duplicate-search-menu-template \
             connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup scroll column tree bound-tree \
             scroll-menu wrong-header-menu wrong-outline-menu \
+            scroll-outlets missing-outline-delegate missing-outline-data-source \
             volume-popup popup-delegate tree-binding outline-binding bad-abi-tree-binding \
             popup-binding popup-binding-view popup-binding-label duplicate-popup-binding \
             bad-progress bad-help duplicate-help duplicate-button-help cell-button-help progress defaults bad-defaults duplicate-defaults \
@@ -77,6 +83,8 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
         column) client=column-client; cp "$out/Column.nib" "$startup";;
         scroll-menu|wrong-header-menu|wrong-outline-menu)
             client=scroll-menu-client; python3 "$here/connected-nib.py" "$nib" "$mode" "$out/Column.nib" > "$startup";;
+        scroll-outlets|missing-outline-delegate|missing-outline-data-source)
+            client="$mode-client"; cp "$out/ScrollOutlets.nib" "$startup";;
         tree) client=capture; cp "$out/Tree.nib" "$startup";;
         bound-tree) client=capture; cp "$out/BoundTree.nib" "$startup";;
         outline-binding) client=bound-tree-client; cp "$out/BoundTree.nib" "$startup";;

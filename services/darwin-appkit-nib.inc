@@ -30,7 +30,8 @@ static SEL launch_selector(const char *s,Class action_target)
     unsigned n=0; while (s[n]) ++n;
     const char *fallback=same_type(s,nib_delegate_sel) ? nib_delegate_sel : same_type(s,nib_terminate_sel) ? nib_terminate_sel : NULL;
     if (!action_target && same_type(s,"setMenu:")) fallback="setMenu:";
-    extern const char set_initial_sel[], set_search_menu_sel[];
+    extern const char set_initial_sel[], set_search_menu_sel[], outline_set_source_sel[];
+    if (!action_target && same_type(s,outline_set_source_sel)) fallback=outline_set_source_sel;
     if (!action_target && same_type(s,set_initial_sel)) fallback=set_initial_sel;
     if (!action_target && same_type(s,set_search_menu_sel)) fallback=set_search_menu_sel;
     if (action_target==button_class && same_type(s,"performClick:")) fallback="performClick:";

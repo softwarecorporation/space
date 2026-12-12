@@ -15,7 +15,17 @@ style_names table, 'NSTableView'
 appkit_class table, control_class, control_meta, 88, table_methods, 0, 88
 section .rodata
 style_names outline, 'NSOutlineView'
-appkit_class outline, table_class, table_meta, 112, outline_methods, 0, 88, popup_properties
+align 8, db 0
+outline_properties: dd 16,3
+    dq menu_sel, popup_properties.attrs
+    dq delegate_sel, .delegate
+    dq .source, .data
+.delegate: db 'T@"<NSOutlineViewDelegate>",W',0
+.data: db 'T@"<NSOutlineViewDataSource>",W',0
+.source: db 'dataSource',0
+global outline_set_source_sel
+outline_set_source_sel: db 'setDataSource:',0
+appkit_class outline, table_class, table_meta, 144, outline_methods, 0, 88, outline_properties
 section .rodata
 style_names table_header, 'NSTableHeaderView'
 appkit_class table_header, view_class, view_meta, 56, header_methods, 0, VIEW_SIZE, popup_properties
@@ -66,8 +76,13 @@ header_methods: dd 24,6
 extern outline_rows, outline_item, outline_row, outline_level, outline_expandable
 extern outline_expanded, outline_expand, outline_collapse, outline_dealloc
 extern outline_columns, outline_column_count, outline_column, outline_column_index
+extern outline_delegate, outline_set_delegate, outline_source, outline_set_source
 align 8, db 0
 outline_methods: dd 24,(.end-$-8)/24
+    dq delegate_sel, object_types, outline_delegate
+    dq set_sel, setter_types, outline_set_delegate
+    dq outline_properties.source, object_types, outline_source
+    dq outline_set_source_sel, setter_types, outline_set_source
     dq menu_sel, object_types, outline_menu
     dq status_set_menu_sel, setter_types, outline_set_menu
     dq .columns, object_types, outline_columns
