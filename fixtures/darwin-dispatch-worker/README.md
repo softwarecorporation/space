@@ -39,7 +39,7 @@ or a non-null queue alone is not a pass. Do not add this import to the working
 
   The `space` argument checks the execution stacks as well as the queue order:
   the worker must run off the entry stack, and both main callbacks must run on
-  it. This check uses the linked launcher's [aligned 64 KiB stack](../../components/darwin-linked.in),
+  it. This check compares the [top 64 KiB of each stack](../../components/darwin-linked.in),
   not an added pthread import. Do not use that mode on macOS: `dispatch_main`
   can park the initial thread; the portable check tests main-queue ordering,
   not the stack on which native libdispatch implements it.
@@ -101,6 +101,16 @@ Space also checks both contexts initially have round-to-nearest and zero
 `errno` (exit 15). Lost worker state exits 16; lost main state exits 17 or 18.
 Native libdispatch need not provide the same startup values to a pooled worker.
 
+In `space fault` and both `space` launches, the worker waits for main inside
+a non-inlined helper with a volatile 320 KiB frame. The frame must lie in
+the 512 KiB worker stack growing down from `0x61010000` (exit 22). The helper
+writes a distinct byte every 4096 bytes and checks all 80 values after main
+changes its `errno` (exit 24). Before and after the wait, a fresh `&errno`
+lookup at depth must return the shallow worker's address, distinct from
+main's, with `EDOM` intact (exit 23). The helper must return to the shallow
+callback before it can trigger the requested fault or enqueue completion.
+This exercises the downward extension, not the exact stack limit.
+
 ## Reproduce
 
 Use Debian Clang/LLD 19.1.7 and the [pinned macOS 10.12 SDK](../darwin-cli/README.md#rebuild-and-check).
@@ -115,6 +125,8 @@ done
 
 Each independent build checks that all eight global queue lookups survive
 optimization, checks the import list and compares its output with the fixture.
-The priority check adds no imports. The 13,712-byte Mach-O
+Clang adds `___stack_chk_guard` and `___stack_chk_fail` for the large frame.
+The QEMU CPU exposes RDRAND so the loader can initialize the guard.
+The 17,992-byte Mach-O
 links only libSystem; its SHA-256 is
-`2ff4b60d262c61a50769921b76ec721ff2b91fc304f93dd6e9b3976669e444da`.
+`ac7679661adcae3552360aeef8c06f40145ff7890975c66abcf6e7bea907c293`.

@@ -139,11 +139,12 @@ empty_cache:  dq 0,0
 empty_vtable: dq 0
 
 ; Darwin-linked loader contract: immutable inspected Mach header in __TEXT,
-; segments at preferred addresses, and a private 64 KiB stack. Restrict
+; segments at preferred addresses, and private stacks. Restrict
 ; metadata to image mappings rather than following pointers across holes.
 IMAGE_BASE equ 0x100000000
 STACK_BASE equ 0x60000000
-WORKER_STACK_BASE equ 0x61000000
+WORKER_STACK_BASE equ 0x60f90000
+WORKER_STACK_TOP equ 0x61010000
 LIB_BASE equ 0x50000000
 DYLIB_HEADER equ LIB_BASE-20    ; loader-written u32 guest VA, zero if absent
 CATEGORY_SLOT equ LIB_BASE-24   ; inspected __objc_catlist slot, zero if absent
@@ -719,13 +720,13 @@ stack_span:
     mov ecx,STACK_BASE+65536
     cmp rax,rcx
     jb .inside
-    mov rcx,rsp
-    and rcx,-65536
-    cmp rcx,WORKER_STACK_BASE
-    jne .miss
-    cmp rax,rcx
+    cmp rsp,WORKER_STACK_BASE
     jb .miss
-    add ecx,65536
+    mov ecx,WORKER_STACK_TOP
+    cmp rsp,rcx
+    jae .miss
+    cmp rax,WORKER_STACK_BASE
+    jb .miss
     cmp rax,rcx
     jae .miss
 .inside:

@@ -13,6 +13,7 @@ llvm-objdump-19 -r "$out/dispatch-worker.o" | grep -c 'X86_64_RELOC_BRANCH .*_di
 ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$sdk" \
     "$out/dispatch-worker.o" -lSystem -o "$out/dispatch-worker.macho"
 llvm-nm-19 --undefined-only --just-symbol-name "$out/dispatch-worker.macho" | cmp - <(printf '%s\n' \
-    __NSConcreteStackBlock ___error __dispatch_main_q _dispatch_async _dispatch_get_global_queue _dispatch_main \
+    __NSConcreteStackBlock ___error ___stack_chk_fail ___stack_chk_guard __dispatch_main_q \
+    _dispatch_async _dispatch_get_global_queue _dispatch_main \
     _exit _puts _strcmp dyld_stub_binder)
 cmp "$out/dispatch-worker.macho" "$here/dispatch-worker.macho"

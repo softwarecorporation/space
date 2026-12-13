@@ -48,7 +48,7 @@ static void weak_require_cell(void **location) {
     uintptr_t p = (uintptr_t)location;
     if (p % sizeof(void *)) unsupported();
     if (p >= 0x60000000 && p < 0x6000fc00) return; /* below argc/argv and private main slots */
-    if (p >= 0x61000000 && p < 0x61010000 && ((uintptr_t)__builtin_frame_address(0) >> 16) == 0x6100) return;
+    if (darwin_worker_address(p) && darwin_worker_address((uintptr_t)__builtin_frame_address(0))) return;
     if (instance_span(location)) {
         uintptr_t base = objc_instance_base();
         for (unsigned i = (p - base)/16; i >= 2; --i) {

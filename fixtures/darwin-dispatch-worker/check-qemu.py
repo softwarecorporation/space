@@ -7,7 +7,7 @@ import sys
 
 async def check(image):
     vm = await asyncio.create_subprocess_exec(
-        "qemu-system-x86_64", "-cpu", "Nehalem", "-kernel", image, "-m", "512M",
+        "qemu-system-x86_64", "-cpu", "Nehalem,+rdrand", "-kernel", image, "-m", "512M",
         "-display", "none", "-monitor", "none", "-serial", "stdio", "-no-reboot",
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
 

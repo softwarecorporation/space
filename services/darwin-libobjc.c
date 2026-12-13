@@ -50,8 +50,8 @@ static size_t readable(const void *ptr) {
     if (overflow) return overflow;
     /* The optional worker stack exists when this call is executing on it.
      * Do not treat the adjacent queue page as caller-provided storage. */
-    if (p >= 0x61000000 && p < 0x61010000 &&
-        ((uintptr_t)__builtin_frame_address(0) >> 16) == 0x6100) return 0x61010000 - p;
+    if (darwin_worker_address(p) && darwin_worker_address((uintptr_t)__builtin_frame_address(0)))
+        return 0x61010000 - p;
     return image_bytes(ptr);
 }
 

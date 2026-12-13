@@ -143,7 +143,7 @@ static const char *string_key(void *key, char buf[256]) {
 void *native_wrap(void *owner, void *handle) { return wrap(owner, handle); }
 static NativeFrame *frames[2];
 static NativeFrame **current_frame(void) {
-    return &frames[(uintptr_t)__builtin_frame_address(0) >> 16 == 0x6100];
+    return &frames[darwin_worker_address((uintptr_t)__builtin_frame_address(0))];
 }
 void native_enter(NativeFrame *f) { NativeFrame **slot = current_frame(); f->outer = *slot; *slot = f; }
 void *native_leave(NativeFrame *f) {

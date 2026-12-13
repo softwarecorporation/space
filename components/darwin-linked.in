@@ -85,10 +85,11 @@ const DARWIN-PROVIDER-COUNT = 24
 const DARWIN-XML-HEAP-VA = 0x60652000
 const DARWIN-STACK-VA = 0x60000000
 const DARWIN-STACK-SIZE = 65536
-// Grow the main stack down to 512 KiB without moving argv, provider slots,
-// the heap or the worker's separate 64 KiB stack and queue page.
+// Both stacks grow down to 512 KiB without moving argv or the queue page.
 const DARWIN-STACK-EXTRA = 0x70000
-const DARWIN-WORKER-VA = 0x61000000
+const DARWIN-WORKER-TOP = 0x61010000
+const DARWIN-WORKER-SIZE = 0x80000
+const DARWIN-WORKER-VA = 0x60f90000
 var darwin-worker-stack: Int = 0
 var darwin-queue-page: Int = 0
 var darwin-worker-bound: Int = 0
@@ -868,8 +869,8 @@ fn darwin-staged-byte(pages: Int, offset: Int) -> Int {
 fn darwin-app-byte(va: Int) -> Int {
   if darwin-malloc-pages != 0 && va >= DARWIN-MALLOC-VA && va < DARWIN-MALLOC-VA + DARWIN-MALLOC-BYTES { return darwin-staged-byte(darwin-malloc-pages + 8, va - DARWIN-MALLOC-VA) }
   if darwin-file-pages != 0 && va >= DARWIN-FILE-VA && va < DARWIN-FILE-VA + DARWIN-FILE-SPAN { return darwin-staged-byte(darwin-file-pages, va - DARWIN-FILE-VA) }
-  if darwin-worker-stack != 0 && va >= DARWIN-WORKER-VA && va < DARWIN-WORKER-VA + DARWIN-STACK-SIZE { return darwin-worker-stack + (va - DARWIN-WORKER-VA) }
-  let queue = DARWIN-WORKER-VA + DARWIN-STACK-SIZE
+  if darwin-worker-stack != 0 && va >= DARWIN-WORKER-VA && va < DARWIN-WORKER-TOP { return darwin-worker-stack + (va - DARWIN-WORKER-VA) }
+  let queue = DARWIN-WORKER-TOP
   if darwin-queue-page != 0 && va >= queue && va < queue + 4096 { return darwin-queue-page + (va - queue) }
   if darwin-dylib-ordinal != 0 && va >= DARWIN-DYLIB-VA && va < DARWIN-DYLIB-VA + DARWIN-DYLIB-LIMIT {
     let offset = va - DARWIN-DYLIB-VA
@@ -959,7 +960,7 @@ fn darwin-app-trap(frame: Int) -> Int {
     let body = darwin-provider-body-va(0, load64(darwin-provider-rows))
     rc = -22
     if entry >= body && entry < body + load32(darwin-provider-rows + 12) - 8192 {
-      rc = domain-wake-user(entry, DARWIN-WORKER-VA + DARWIN-STACK-SIZE - 8, darwin-main-text, darwin-main-text-count)
+      rc = domain-wake-user(entry, DARWIN-WORKER-TOP - 8, darwin-main-text, darwin-main-text-count)
     }
   }
   if number == 0x2000000 + DARWIN-SYS-GETPID { rc = darwin-launch-pid }
@@ -1259,7 +1260,7 @@ fn darwin-app-finish(mapped: Int) -> void {
     darwin-release-pages(mapped, darwin-malloc-pages, DARWIN-MALLOC-VA - 4096, 1 + DARWIN-MALLOC-BYTES / 4096)
   }
   if darwin-file-pages != 0 { darwin-release-pages(mapped, darwin-file-pages, DARWIN-FILE-VA, DARWIN-FILE-SPAN / 4096) }
-  if darwin-worker-stack != 0 { cpu-mem-fill64(darwin-worker-stack, 0, DARWIN-STACK-SIZE / 8) }
+  if darwin-worker-stack != 0 { cpu-mem-fill64(darwin-worker-stack, 0, DARWIN-WORKER-SIZE / 8) }
   if darwin-queue-page != 0 { cpu-mem-fill64(darwin-queue-page, 0, 512) }
   darwin-release-pages(mapped, darwin-app-pages, DARWIN-APP-BASE, 8192)
   if darwin-dylib-ordinal != 0 { darwin-release-pages(mapped, darwin-dylib-pages, DARWIN-DYLIB-VA, DARWIN-DYLIB-LIMIT / 4096) }
@@ -1384,7 +1385,8 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   if modal { needed = needed + darwin-modal-pages() * 4096 }
   let queue-abi = load32(load64(darwin-provider-rows) + 4092) == DARWIN-TAG-GCD2
   if queue-abi && darwin-queue-page == 0 { needed = needed + 8192 }
-  if queue-abi && darwin-worker-stack == 0 { needed = needed + DARWIN-STACK-SIZE + 4096 }
+  // Alignment and a second page table below the 0x61000000 boundary.
+  if queue-abi && darwin-worker-stack == 0 { needed = needed + DARWIN-WORKER-SIZE + 8192 }
   for i in 0..count {
     needed = needed + ((load64(darwin-app-plan + 40 + i * 32) + 4095) & -4096)
   }
@@ -1408,7 +1410,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
     darwin-app-path = frame-alloc()
     if queue-abi {
       darwin-queue-page = frame-alloc()
-      domain-map-user-data(domain, DARWIN-WORKER-VA + DARWIN-STACK-SIZE, darwin-queue-page)
+      domain-map-user-data(domain, DARWIN-WORKER-TOP, darwin-queue-page)
       // The rest of the queue page retains its existing owners and layout.
       if load32(load64(darwin-provider-rows) + 4084) == 0x31504548 { store32(darwin-app-path + 4044, 0x61010300) }
     }
@@ -1481,9 +1483,9 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
     darwin-app-finish(0); serial-write-cstr(port, "darwin: unresolved symbol or unsupported fixup\n"); return
   }
   if darwin-worker-bound != 0 && darwin-worker-stack == 0 {
-    darwin-worker-stack = (alloc(DARWIN-STACK-SIZE + 4095) + 4095) & -4096
-    cpu-mem-fill64(darwin-worker-stack, 0, DARWIN-STACK-SIZE / 8)
-    darwin-map-private(DARWIN-WORKER-VA, darwin-worker-stack, DARWIN-STACK-SIZE)
+    darwin-worker-stack = (alloc(DARWIN-WORKER-SIZE + 4095) + 4095) & -4096
+    cpu-mem-fill64(darwin-worker-stack, 0, DARWIN-WORKER-SIZE / 8)
+    darwin-map-private(DARWIN-WORKER-VA, darwin-worker-stack, DARWIN-WORKER-SIZE)
   }
   if darwin-dylib-ordinal != 0 { darwin-map-pages(darwin-dylib-plan, darwin-dylib-pages, 1) }
   darwin-map-pages(darwin-app-plan, darwin-app-pages, 0)

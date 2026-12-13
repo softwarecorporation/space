@@ -10,6 +10,7 @@ _Static_assert(ATOMIC_INT_LOCK_FREE == 2, "the guest poll must not call a runtim
 static atomic_int acknowledged, context_phase, result, draining, main_marker;
 static int seed, fault_worker;
 static uintptr_t owner_stack;
+static volatile int *owner_errno;
 
 struct control { uint16_t x87; uint32_t mxcsr; };
 enum rounding { nearest, down, up, toward_zero };
@@ -83,6 +84,24 @@ static int priority_test(void) {
     return 0;
 }
 
+static void wait_for_main(void) {
+    atomic_store_explicit(&context_phase, 1, memory_order_release);
+    while (atomic_load_explicit(&context_phase, memory_order_acquire) != 2) {}
+}
+
+// Keep the shallow callback's errno pointer live across a deep lookup and switch.
+static __attribute__((noinline)) void deep_worker(volatile int *slot) {
+    volatile unsigned char frame[320 * 1024];
+    const uintptr_t top = 0x61010000;
+    if ((uintptr_t)frame < top - 512 * 1024 || (uintptr_t)(frame + sizeof frame) > top) exit(22);
+    for (size_t i = 0; i < sizeof frame; i += 4096) frame[i] = 1 + i / 4096;
+    if (&errno != slot || slot == owner_errno || *slot != EDOM) exit(23);
+    wait_for_main();
+    if (&errno != slot || *slot != EDOM) exit(23);
+    for (size_t i = 0; i < sizeof frame; i += 4096)
+        if (frame[i] != 1 + i / 4096) exit(24);
+}
+
 // Called twice from main, at the same stack depth, before releasing either
 // block. A borrowed block pointer now names the second ticket, not the first.
 static __attribute__((noinline)) void submit(dispatch_queue_t queue, int ticket) {
@@ -100,8 +119,8 @@ static __attribute__((noinline)) void submit(dispatch_queue_t queue, int ticket)
         struct control worker = rounded(initial, up, down);
         write_control(worker);
         *slot = EDOM;
-        atomic_store_explicit(&context_phase, 1, memory_order_release);
-        while (atomic_load_explicit(&context_phase, memory_order_acquire) != 2) {}
+        if (owner_stack) deep_worker(slot);
+        else wait_for_main();
         if (!retained(worker, slot, EDOM)) exit(16);
         if (fault_worker) {
             puts("dispatch worker: faulting");
@@ -130,6 +149,7 @@ int main(int argc, char **argv) {
     // Space may enter the kernel to resolve errno. Cache its address before
     // the handshake so a scheduler that runs workers only at syscalls fails.
     volatile int *slot = &errno;
+    owner_errno = slot;
     struct control initial = read_control();
     if (owner_stack && !retained(rounded(initial, nearest, nearest), slot, 0)) return 15;
     seed = 40 + argc;

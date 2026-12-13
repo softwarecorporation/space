@@ -78,6 +78,12 @@ static inline unsigned objc_instance_bytes(uintptr_t base)
     return base == DARWIN_INSTANCE_BASE ? objc_instance_end() - base : 4096u;
 }
 
+/* Downward-growing worker stack, excluding the GCD2 page at its top. */
+static inline int darwin_worker_address(uintptr_t p)
+{
+    return p >= 0x60f90000 && p < 0x61010000;
+}
+
 static inline int libsystem_has_worker_page(void)
 {
     return *(const uint32_t *)0x50000ffc == UINT32_C(0x32444347); /* GCD2 */

@@ -3,6 +3,7 @@
 #include <string.h>
 #include "mquickjs.h"
 #include "native.h"
+#include "../darwin-libsystem-lookup.h"
 JSValue bridge_invoke(JSContext *, JSValue *, int, JSValue *, JSValue);
 #include "rom.h"
 
@@ -32,8 +33,8 @@ static struct {
 static unsigned char busy;
 static unsigned callback_thread;
 static unsigned thread_id(void) {
-    uintptr_t stack = (uintptr_t)__builtin_frame_address(0) >> 16;
-    return stack == 0x6000 ? 1 : stack == 0x6100 ? 2 : 0;
+    uintptr_t stack = (uintptr_t)__builtin_frame_address(0);
+    return stack >> 16 == 0x6000 ? 1 : darwin_worker_address(stack) ? 2 : 0;
 }
 static unsigned char *lock_engine(void) {
     unsigned id = thread_id();
