@@ -25,7 +25,7 @@ area, client window, or modal loan is not a desktop status slot. There is no
 new syscall, framebuffer mapping, input grant, or global event registration.
 
 The optional catalog build reads only a selected main-bundle Assets.car. Its
-private CoreFoundation `CARCODE1` table supplies stateless catalog decoding to
+private CoreFoundation `CARCODE2` table supplies stateless catalog decoding to
 AppKit; the caller still owns the fd, scratch, pixels and presentation. The
 streaming modal decoder uses the existing loan; the small-image decoder needs
 no loan. It decodes a complete 1× gzip member (bounded to 4 KiB compressed,

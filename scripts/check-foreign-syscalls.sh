@@ -1577,14 +1577,23 @@ echo 'PASS: CFReadStream and NSInputStream share file offsets and lifetime; unse
 
 image_fixture="$SPACE_DIR/fixtures/darwin-image"
 cp "$image_fixture/image.macho" "$bundle/Contents/MacOS/Reader"
-python3 "$image_fixture/resources.py" "$bundle/Contents/Resources"
-run_linked image "$bundle" 'darwinrun image\ndarwinrun image\n' \
-  "${foundation[@]}" "27:$BUILD_DIR/appkit.bin" "29:$BUILD_DIR/corefoundation.bin" \
-  --bundle-resource First.icns --bundle-resource Second.icns --bundle-resource Broken.icns
+image_records=("${foundation[@]}" "27:$BUILD_DIR/appkit.bin" "29:$BUILD_DIR/corefoundation.bin"
+  --bundle-resource First.icns --bundle-resource Second.icns --bundle-resource Broken.icns)
 image_lines=('space> darwinrun image' 'NSImage: PASS' 'darwin: process exit 0')
+python3 "$image_fixture/resources.py" "$bundle/Contents/Resources"
+run_linked image "$bundle" 'darwinrun image\ndarwinrun image\n' "${image_records[@]}"
 sed -n '/^space> darwinrun image$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   "${image_lines[@]}" "${image_lines[@]}" 'space> halt')
 echo 'PASS: classic NSImage icon pixels, independent TIFF data, missing and malformed files'
+if [[ -n ${ZLIB_DIR:-} ]]; then
+  python3 "$image_fixture/resources.py" "$bundle/Contents/Resources" --png
+  run_linked image-no-zlib "$bundle" 'darwinrun image\n' "${image_records[@]}"
+  grep -qx 'darwin: process exit 1' "$SERIAL_LOG"
+  run_linked image-png "$bundle" 'darwinrun image\ndarwinrun image\n' "38:$BUILD_DIR/zlib.bin" "${image_records[@]}"
+  sed -n '/^space> darwinrun image$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    "${image_lines[@]}" "${image_lines[@]}" 'space> halt')
+  echo 'PASS: ic11 PNG pixels, split IDAT, invalid CRC, missing libz and relaunch'
+fi
 
 cp "$SPACE_DIR/fixtures/darwin-seek/seek.macho" "$bundle/Contents/MacOS/Reader"
 cp "$SPACE_DIR/fixtures/darwin-seek/Data" "$bundle/Contents/Resources/Data"

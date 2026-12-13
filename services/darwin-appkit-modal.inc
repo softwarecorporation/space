@@ -1,7 +1,6 @@
 /* One main-context window. The loan is discovered, not inferred from
  * argv; its kernel-side checks remain authoritative on every submission. */
 #include "../protocol/darwin-surface-loan.h"
-#include "darwin-asset-catalog.h"
 #include "darwin-appkit-strike.h"
 
 static void *foundation_export(const char *name, size_t n)
@@ -426,17 +425,6 @@ static void paint_control(struct projected_control *c,const struct modal *m,int 
 }
 
 #ifdef SPACE_APPKIT_CATALOG
-struct catalog_codec {
-    __typeof__(space_car_decode) *decode;
-    __typeof__(space_car_icon) *icon;
-    __typeof__(space_car_compose_row) *compose;
-};
-static const struct catalog_codec *catalog_codec(void)
-{
-    if (!(*(const uint32_t *)0x4ffffff8 & (1u<<7)) ||
-        *(const uint64_t *)0x500d0648!=UINT64_C(0x3145444f43524143)) return NULL;
-    return *(const struct catalog_codec *const *)0x500d0650;
-}
 /* The decoder requests guest reads into its own 64 KiB work area. Darwin's
  * bounded file-copy ABI accepts stack buffers, not a display loan address. */
 static int catalog_at(void *ctx,uint32_t offset,void *dst,uint32_t n)

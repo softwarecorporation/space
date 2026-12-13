@@ -428,10 +428,30 @@ int application_main(int argc, const char **argv)
     appkit_unsupported();
 }
 
+#ifdef SPACE_APPKIT_CATALOG
+#include "darwin-asset-catalog.h"
+struct catalog_codec {
+    __typeof__(space_car_decode) *decode;
+    __typeof__(space_car_icon) *icon;
+    __typeof__(space_car_compose_row) *compose;
+    __typeof__(space_ic11_icon) *ic11;
+};
+static const struct catalog_codec *catalog_codec(void)
+{
+    if (!(*(const uint32_t *)0x4ffffff8 & (1u<<7)) ||
+        *(const uint64_t *)0x500d0648!=UINT64_C(0x3245444f43524143)) return NULL;
+    return *(const struct catalog_codec *const *)0x500d0650;
+}
+#endif
+
 static int read_icon(const struct file *f, uint8_t *rgba)
 {
     uint8_t chunk[8];
-    uint8_t buf[2 * 3 * pixels]; /* worst case: a one-byte literal packet per sample */
+    uint8_t buf[8192];
+#ifdef SPACE_APPKIT_CATALOG
+    int64_t png=0;
+    uint32_t length=0;
+#endif
     int64_t end = f->seek(f->fd, 0, 2);
     if (end < 8 || end > UINT32_MAX || f->seek(f->fd, 0, 0) != 0 ||
         !read_exact(f, chunk, 8) || be32(chunk) != 0x69636e73 || be32(chunk + 4) != end) return 0;
@@ -444,7 +464,7 @@ static int read_icon(const struct file *f, uint8_t *rgba)
         size -= 8;
         switch (be32(chunk)) {
         case 0x69733332: /* is32 */
-            if (rgb || size > sizeof buf || !read_exact(f, buf, size) || !decode_rgb(rgba, buf, size)) return 0;
+            if (rgb || size > 2*3*pixels || !read_exact(f, buf, size) || !decode_rgb(rgba, buf, size)) return 0;
             rgb = 1;
             break;
         case 0x73386d6b: /* s8mk */
@@ -452,10 +472,23 @@ static int read_icon(const struct file *f, uint8_t *rgba)
             for (unsigned i = 0; i < pixels; ++i) rgba[4*i+3] = buf[i];
             mask = 1;
             break;
+#ifdef SPACE_APPKIT_CATALOG
+        case 0x69633131: /* ic11: 16 points at 2x */
+            if (png) return 0;
+            png=off-size;
+            length=size;
+            __attribute__((fallthrough));
+#endif
         default:
             if (f->seek(f->fd, off, 0) != off) return 0;
         }
     }
+#ifdef SPACE_APPKIT_CATALOG
+    if (!rgb && !mask && png && length<=sizeof buf) {
+        const struct catalog_codec *codec=catalog_codec();
+        return codec && f->seek(f->fd,png,0)==png && read_exact(f,buf,length) && codec->ic11(buf,length,rgba);
+    }
+#endif
     return rgb && mask;
 }
 

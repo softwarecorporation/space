@@ -24,6 +24,9 @@ int space_car_decode(const SpaceCarFile *file, const char *asset, unsigned scale
 int space_car_icon(const SpaceCarFile *file,const char *asset,unsigned char *bgra,
                    unsigned capacity,unsigned *width,unsigned *height);
 
+/* Destructively compact a 32x32 PNG and emit 16x16 straight RGBA8. */
+int space_ic11_icon(unsigned char *png,uint32_t size,unsigned char *rgba);
+
 /* Optional SpaceCarRow sink. Top-left image origin relative to destination;
  * set dst to a subrectangle to impose a smaller clip. Stride/size in bytes.
  * Destination XRGB8888 (little endian); source-over an opaque background. */

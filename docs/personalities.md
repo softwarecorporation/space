@@ -311,12 +311,13 @@ AppKit: QEMU recorded a CPL3 instruction-fetch fault at `workspace_icon`
 and exit −1 on each launch. No process list appears. Without the helper
 grant, launch exits 127.
 
-The test image includes the icon name in `Info.plist`, but does not select
-`Contents/Resources/AppIcon.icns`. The original 201,555-byte file contains
-PNG representations (`ic07` through `ic14`), not the classic `is32` and
-`s8mk` pair that `read_icon` accepts. Showing the real icon requires a
-selected resource, PNG decoding and a worker-safe lookup. The worker must
-still have no execute access to AppKit.
+Selecting `Contents/Resources/AppIcon.icns` does not remove the worker
+fault. The [panel client](../fixtures/darwin-open-panel/client.m) on main
+loaded Sloth's original 201,555-byte icon as its selected `First.icns`.
+QEMU showed the `ic11` image in the popup, with all 256 pixels checked
+against the composited 32×32 PNG on both normal and focused rows. This
+tests the resource path separately from Sloth's process list. The next
+step is a worker-safe lookup that keeps AppKit non-executable there.
 
 The [string SDK client](../fixtures/darwin-string-split/split.m) checks UTF-16
 suffix offsets across supplementary scalars and embedded NULs. Past-end and
@@ -607,7 +608,7 @@ across a pool drain and that a hidden button can be shown again. Hidden
 buttons are skipped during painting, hit testing and keyboard traversal.
 `applicationIconImage` uses the same selected ICNS file as the workspace;
 `imageNamed:` searches the guest catalog and selected ICNS resources. No
-system templates, PNG fallback, named-image cache or title-bar icon drawing
+system templates, standalone PNG fallback, named-image cache or title-bar icon drawing
 are provided.
 
 Like Sloth, the bundled client imports
@@ -1617,6 +1618,14 @@ RGBA bytes matched macOS `iconutil`'s 16×16 output (SHA-256
 `4268642b14550b5964b0db3bf4bdb449d0f4024b8bf38700dd69e71cab113537`).
 Space exposes only that representation and reports 16×16 points; native AppKit
 reports 512×512 points for the full ten-representation icon. This does not draw it.
+
+When both classic elements are absent, the catalog-enabled AppKit build
+can read one `ic11` PNG of up to 8 KiB. CoreFoundation's `CARCODE2` table
+adds a bounded decoder to its existing catalog operations. It shares PNG
+chunk validation and scanline reconstruction with the ARM translator, but
+inflates through the guest libz provider. Missing libz, invalid CRCs or
+dimensions other than 32×32 yield nil. The decoder averages alpha over each
+2×2 block and weights RGB by alpha for the 16×16 straight-alpha TIFF.
 
 Spectacle's separate [status-item client path](../fixtures/darwin-status-item/)
 uses `-[NSBundle imageForResource:]` to load the small 1× named rendition from

@@ -7,6 +7,12 @@ The colors vary with position and image, including at transparent pixels.
 The generator also writes an invalid icon whose outer size is correct but
 whose first element extends past EOF. It does not create `Missing.icns`.
 
+With `ZLIB_DIR` set, the foreign syscall gate also runs this executable with
+`resources.py DEST --png`. Each `ic11` stores the same pixels at 2× scale
+using all five PNG filters and two consecutive IDAT chunks. The broken
+icon has one incorrect CRC bit. Without the guest libz provider the first
+image must fail to load. With libz the client checks both images twice.
+
 On Space the client reads `-[NSData bytes]` and `-length`, follows the TIFF
 directory and strips in either byte order, and compares every pixel to its
 expected R, G, B and A values. It checks the uncompressed, top-left, chunky

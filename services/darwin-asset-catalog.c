@@ -1,4 +1,5 @@
 #include "darwin-asset-catalog.h"
+#include "darwin-png.h"
 #include <string.h>
 #include <zlib.h>
 
@@ -151,18 +152,46 @@ static int bitmap(const Bom *b, Span image, U32 scale, Span *gzip, U32 *width, U
     return 1;
 }
 
+static int inflate_icon(Byte8 *in,U32 bytes,Byte8 *out,U32 size,int bits) {
+    uint64_t state[1024];
+    Arena a={(Byte8 *)state,0,sizeof state};
+    z_stream z={.opaque=&a,.zalloc=zalloc_local,.zfree=zfree_local,.next_in=in,.avail_in=bytes,
+                .next_out=out,.avail_out=size};
+    if (inflateInit2(&z,bits)!=Z_OK) return 0;
+    int ok=inflate(&z,Z_FINISH)==Z_STREAM_END && !z.avail_in && !z.avail_out;
+    return inflateEnd(&z)==Z_OK && ok;
+}
+
+int space_ic11_icon(Byte8 *png,U32 size,Byte8 *rgba) {
+    Byte8 raw[32*(1+32*4)],src[32*32*4];
+    struct png_rows rows={.rgba=src};
+    U32 bytes=png_payload(png,size,32*32,&rows);
+    if (!bytes || rows.width!=32 || rows.height!=32) return 0;
+    U32 n=32*(1+32*rows.channels);
+    if (!inflate_icon(png,bytes,raw,n,15) || !png_sink(&rows,raw,n)) return 0;
+    /* One logical pixel covers four samples. Weight color by coverage so
+     * transparent pixels don't tint edges in the straight-alpha TIFF. */
+    for (unsigned y=0;y<32;y+=2) for (unsigned x=0;x<32;x+=2) {
+        const Byte8 *first=src+4*(y*32+x);
+        unsigned alpha=0,sum[3]={0};
+        for (unsigned i=0;i<4;i++) {
+            const Byte8 *p=first+4*((i/2)*32+i%2);
+            alpha+=p[3];
+            for (unsigned k=0;k<3;k++) sum[k]+=p[k]*p[3];
+        }
+        for (unsigned k=0;k<3;k++) *rgba++=alpha ? (sum[k]+alpha/2)/alpha : first[k];
+        *rgba++=(alpha+2)/4;
+    }
+    return 1;
+}
+
 int space_car_icon(const SpaceCarFile *f,const char *name,Byte8 *out,U32 capacity,U32 *width,U32 *height) {
     Bom b={.f=f}; Span image={0}, gzip; U32 w,h;
-    Byte8 in[4096]; uint64_t state[1024];
+    Byte8 in[4096];
     if (!f || !f->read_at || !name || !out || !width || !height || !lookup(&b,name,1,&image) ||
         !bitmap(&b,image,1,&gzip,&w,&h) || w*h*4>capacity || gzip.len>sizeof in ||
         !get(&b,gzip,0,in,gzip.len)) return 0;
-    Arena a={(Byte8 *)state,0,sizeof state};
-    z_stream z={.opaque=&a,.zalloc=zalloc_local,.zfree=zfree_local,.next_in=in,.avail_in=gzip.len,
-                .next_out=out,.avail_out=w*h*4};
-    if (inflateInit2(&z,15+16)!=Z_OK) return 0;
-    int ok=inflate(&z,Z_FINISH)==Z_STREAM_END && !z.avail_in && !z.avail_out;
-    if (inflateEnd(&z)!=Z_OK || !ok) return 0;
+    if (!inflate_icon(in,gzip.len,out,w*h*4,15+16)) return 0;
     *width=w; *height=h; return 1;
 }
 
