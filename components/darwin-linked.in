@@ -1096,6 +1096,8 @@ fn darwin-surface-close() -> void {
   if darwin-surface-live == 0 || (caller != 0 && caller != darwin-app-domain) { return }
   darwin-surface-live = 0; darwin-seat-granted = 0
   store64(darwin-surface-endpoint, 0)
+  // No desktop event loop remains to dismiss the exclusive work loan's launcher.
+  if darwin-work-generation != 0 && comp-running == 0 && comp-launcher-open != 0 { comp-launcher-hide(com1()) }
   if darwin-window-loan == 0 || darwin-window-visible != 0 { comp-win-close(0); comp-render() }
   darwin-window-visible = 0; darwin-window-loan = 0
   darwin-release-pages(1, darwin-surface-pages + 8, darwin-surface-base, darwin-surface-count)

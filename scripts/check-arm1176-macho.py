@@ -270,6 +270,11 @@ def ordinary_launches(root, out, args, cases, common, boot):
             changed[offset]=1
             exe=out/('v19-'+label+'.macho'); exe.write_bytes(changed)
             check('v19-padding-'+label,exe,[('darwinrun control',header+'ARM unsupported ObjC1 class graph; no entry\ndarwin: process exit 2')])
+    if args.mobileterminal_r53:
+        terminal=(args.mobileterminal_r53/'Terminal').read_bytes()
+        assert hashlib.sha256(terminal).hexdigest()=='7155a924ce543732d7f4e5e66ae5d3f22a4af41b87a1edb69803fa4d982fa8cb'
+        header='ARMv6 entry 28a0 segments 6 dylibs 9 imports 36 indirect 46 relocations 17\n'
+        check_terminal(args.mobileterminal_r53,'mobileterminal-r53',(),header+'Created ShellView\n','--terminal-r53')
     if args.mobileterminal_r54:
         terminal=(args.mobileterminal_r54/'Terminal').read_bytes()
         assert hashlib.sha256(terminal).hexdigest()=='0cf0234e657e676472a3c04fb99c85921fe2711b0e791e2011d0812d3bf250c5'
@@ -403,6 +408,7 @@ def main():
     parser.add_argument('--mobileterminal', type=Path, help='check binding of the original MobileTerminal v85 Terminal.app bundle')
     parser.add_argument('--mobileterminal-v69', type=Path, help='exercise the original MobileTerminal v69 Terminal.app bundle')
     parser.add_argument('--mobileterminal-v19', type=Path, help='exercise the original split-editor MobileTerminal v19 bundle')
+    parser.add_argument('--mobileterminal-r53', type=Path, help='exercise the original MobileTerminal R53 bundle')
     parser.add_argument('--mobileterminal-r54', type=Path, help='exercise the original MobileTerminal R54 bundle')
     parser.add_argument('--chess', type=Path, help='check binding of the original iPhone Chess r23 Chess.app bundle')
     args = parser.parse_args()
@@ -418,7 +424,8 @@ def main():
     (app / 'Contents/Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': 'arm'}))
     shutil.copyfile(args.runner, app / 'Contents/MacOS/arm')
     run = lambda *cmd: subprocess.run(cmd, check=True, cwd=out)
-    if args.iphone_sdk or args.mobileterminal or args.mobileterminal_v69 or args.mobileterminal_v19 or args.mobileterminal_r54:
+    if any((args.iphone_sdk, args.mobileterminal, args.mobileterminal_v69, args.mobileterminal_v19,
+            args.mobileterminal_r53, args.mobileterminal_r54)):
         run('clang-19','-target','armv6-none-eabi','-marm','-ffixed-r9','-Os','-ffreestanding',
             '-fno-stack-protector','-c',src/'shell.c','-o','shell.o')
         run('ld.lld-19','-m','armelf','-T',src/'shell.ld','--oformat=binary','shell.o','-o','shell.text')

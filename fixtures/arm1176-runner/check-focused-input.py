@@ -7,6 +7,11 @@ import sys
 from pathlib import Path
 
 
+def check_focus_loss(end):
+    assert 0 <= end.find(b'launcher opened') < end.find(b'launcher dismissed'),end
+    assert 0 <= end.find(b'ARM focused application event source unavailable') < end.find(b'darwin: process exit 1\n'),end
+
+
 async def check_pointer(case,vm,read,qmp):
     mode,scale=case
     if scale==1.5:
@@ -45,15 +50,18 @@ async def check_pointer(case,vm,read,qmp):
         await inject(left(False)); assert await read(b'\n')==b'2'+p
         print(f'{scale:g}x: drag and release screen (934,522) -> window ({934/scale:g},{522/scale-28:g})')
         expected=b'ARM interpreted _exit\ndarwin: process exit 0'
+    elif mode=='T':
+        check_focus_loss(await read(b'space> '))
+        return
     else:
-        why={'B':'memory denied','T':'focused application event source unavailable'}.get(mode,'pointer event denied')
+        why='memory denied' if mode=='B' else 'pointer event denied'
         expected=f'ARM {why}\ndarwin: process exit 1'.encode()
     end=await read(b'space> '); assert expected in end,end
-    if mode=='T': assert b'launcher opened' in end,end
 
 
 async def check_terminal(vm,read,qmp,out,version):
-    size={19:b'0 0',54:b'19 50',69:b'19 50',85:b'15 41'}[version]
+    shell_view=version in (53,54)
+    size={19:b'0 0',53:b'19 50',54:b'19 50',69:b'19 50',85:b'15 41'}[version]
     project=runpy.run_path(str(Path(__file__).with_name('check-work-scanout.py')))['text_run']
     vm.stdin.write(b'fb mode 640 480\n')
     assert b'640x480' in await read(b'space> ')
@@ -64,7 +72,7 @@ async def check_terminal(vm,read,qmp,out,version):
             await asyncio.sleep(.075)
     async def screen(name,lines):
         path=out/(name+'.ppm')
-        color={19:(0,0,0),54:(255,255,255)}.get(version,(26,230,26))
+        color=(255,255,255) if shell_view else (0,0,0) if version==19 else (26,230,26)
         expected=bytearray(640*18*len(lines)*3)
         for channel,ink in enumerate(color):
             plane=bytearray(len(expected))
@@ -82,7 +90,7 @@ async def check_terminal(vm,read,qmp,out,version):
     for attempt in range(2):
         vm.stdin.write(b'darwinrun --display-info --focused-work-surface Terminal\n')
         await read(b'Child process: 2\nmaster fd: 7\n')
-        if version in (19,54):
+        if version==19 or shell_view:
             first=b'$ ls: not found' if version==19 else b'Welcome!'
             await screen(f'prompt-{attempt}',[first,b'$ '])
             if version==19:
@@ -95,12 +103,13 @@ async def check_terminal(vm,read,qmp,out,version):
             await screen('output',[first,b'$ hello',b'$ '])
             await keys('stty size\n')
             await screen('size',[first,b'$ hello',b'$ '+size,b'$ '])
-            if version==54:
+            if shell_view:
                 await keys('test\n')
                 await screen('unknown',[first,b'$ hello',b'$ '+size,b'$ test: not found',b'$ '])
             await qmp('human-monitor-command',**{'command-line':'sendkey tab'})
-            end=await read(b'space> ')
-            assert b'launcher opened' in end and b'event source unavailable\ndarwin: process exit 1' in end,end
+            check_focus_loss(await read(b'space> '))
+            if shell_view and not attempt:
+                continue
             print(f'PASS MobileTerminal {version}: focused input, guest PTY output and focus revocation')
             return
         await screen(f'prompt-{attempt}',[b'$ ',b''])
@@ -179,8 +188,11 @@ async def check(image, out, launch=False, pointer=None, terminal=False):
                         child='E' if keys=='krsz' else 'H'
                         assert end==f'{child}\nT\nA\nARM interpreted _exit\ndarwin: process exit {int(keys=="kx")}\nspace> '.encode(),end
                     else:
-                        assert b'ARM focused application event source unavailable\ndarwin: process exit 1' in end and b'T\n' not in end and b'A\n' not in end,end
-                        assert (b'launcher opened' in end)==(keys=='tab'),end
+                        assert b'T\n' not in end and b'A\n' not in end,end
+                        if keys=='tab': check_focus_loss(end)
+                        else:
+                            assert b'ARM focused application event source unavailable\ndarwin: process exit 1' in end,end
+                            assert b'launcher opened' not in end,end
                     print(f'PASS ordinary launch {loan}, keys={keys!r}: {end!r}')
                 writer.close(); await writer.wait_closed(); return
             for mode,action,status in [('N',None,113),('H',None,114),('B',None,1),('K','sendkey k',107),
@@ -211,6 +223,7 @@ if __name__=='__main__':
         for case in [('P',1),('P',1.5),*((m,1) for m in 'IDNFSHBKT')]: asyncio.run(check(image,out,pointer=case))
     elif sys.argv[3:]==['--terminal']: asyncio.run(check(image,out,terminal=85))
     elif sys.argv[3:]==['--terminal-v69']: asyncio.run(check(image,out,terminal=69))
+    elif sys.argv[3:]==['--terminal-r53']: asyncio.run(check(image,out,terminal=53))
     elif sys.argv[3:]==['--terminal-r54']: asyncio.run(check(image,out,terminal=54))
     elif sys.argv[3:]==['--terminal-v19']: asyncio.run(check(image,out,terminal=19))
     else: asyncio.run(check(image,out,sys.argv[3:]==['--launch']))

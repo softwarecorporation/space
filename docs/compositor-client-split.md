@@ -342,6 +342,10 @@ hidden window, launcher focus or ended activation cannot poll. Pointer
 positions are local physical pixels from the work rectangle's top-left,
 without the modal window's title offset. Native chrome and the launcher
 shortcut stay with the compositor; neither is an app termination signal.
+When an exclusive work loan ends outside the desktop loop, teardown dismisses
+the launcher after revoking the seat. Otherwise no loop remains to handle
+Escape and the next activation cannot acquire a window. A new launch still
+requires its own surface and focus grants.
 
 * **Surface (object 5).** DAMAGE `[5,2,0,(width<<16)|height]` marks the full
   image exactly once. COMMIT `[5,3,0,0]` requires that damage. While the guest
