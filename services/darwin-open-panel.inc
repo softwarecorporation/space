@@ -28,10 +28,14 @@ void open_panel_dealloc(struct open_panel *p)
     appkit_super_dealloc(p,open_panel_class);
 }
 
-const void *open_panel_urls(struct open_panel *p) { return p->urls; }
+const void *open_panel_urls(struct open_panel *p)
+{
+    if (!p->urls) p->urls=projected_array(NULL,0);
+    return p->urls;
+}
 const void *open_panel_url(struct open_panel *p)
 {
-    return p->urls ? appkit_send(p->urls,"objectAtIndex:",0UL) : NULL;
+    return appkit_send(p->urls,"count") ? appkit_send(p->urls,"objectAtIndex:",0UL) : NULL;
 }
 
 static struct projected_control *panel_control(struct projected_content *view,const void *cls,

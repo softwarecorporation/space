@@ -30,6 +30,12 @@ extern const char openMeta[] asm("_OBJC_METACLASS_$_NSOpenPanel");
 static NSInteger chooseFromMenu(NSOpenPanel *panel) {
     NSMenu *menu = [[NSMenu alloc] init];
     if (![menu.title isEqualToString:@""] || menu.numberOfItems) return -1;
+    NSMenuItem *none = [[NSMenuItem alloc] initWithTitle:@"<None>" action:NULL keyEquivalent:@""];
+    [menu addItem:none];
+    if (none.menu != menu || menu.numberOfItems != 1) return -1;
+    [menu removeAllItems];
+    if (none.menu || menu.numberOfItems) return -1;
+    [none release];
     @autoreleasepool {
         NSMutableString *path = [NSMutableString string];
         [path appendString:@"/Applications/Panel.app/Contents/Resources/Marker"];
@@ -80,7 +86,7 @@ static NSInteger chooseFromMenu(NSOpenPanel *panel) {
 
 static int defaults(NSOpenPanel *panel) {
     return panel.canChooseFiles && !panel.canChooseDirectories && !panel.allowsMultipleSelection &&
-        !panel.allowedFileTypes && !panel.directoryURL && !panel.URL && !panel.URLs.count;
+        !panel.allowedFileTypes && !panel.directoryURL && !panel.URL && panel.URLs && !panel.URLs.count;
 }
 
 int main(int argc, char **argv) {
@@ -193,13 +199,13 @@ int main(int argc, char **argv) {
                         NSArray<NSURL *> *selection = [panel.URLs retain];
                         panel.allowedFileTypes = @[@"txt"];
                         @autoreleasepool { response = [panel runModal]; }
-                        if (response != NSModalResponseCancel || panel.URL || panel.URLs.count ||
+                        if (response != NSModalResponseCancel || panel.URL || !panel.URLs || panel.URLs.count ||
                             !panel.allowsMultipleSelection || !defaults(other) ||
                             ![selection[0].path isEqualToString:@"/Applications/Panel.app"]) return 17;
                         [selection release];
                         puts("NSOpenPanel: reuse cleared selection and preserved snapshot");
                     }
-                } else if (response == NSModalResponseCancel && !panel.URLs.count && !panel.URL) {
+                } else if (response == NSModalResponseCancel && panel.URLs && !panel.URLs.count && !panel.URL) {
                     puts("NSOpenPanel: cancelled without selection");
                 } else return 15;
             }

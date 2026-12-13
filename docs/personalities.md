@@ -537,8 +537,12 @@ The SDK client derives `Panel.app` from the selected URL's path using
 process names. Foundation strips trailing slashes, preserves the root slash
 and returns an owned UTF-8 slice with a UTF-16 length. This string operation
 neither looks up the file nor grants permission to launch it.
-Escape and the Cancel button return zero with no selection, even when the
-bundle has keyboard focus. The QEMU gate checks both missing and display-only
+The SDK probe clears an existing `<None>` menu entry before rebuilding
+Sloth's Select action. Before selection and after cancellation, `URLs`
+returns an empty array and `URL` returns nil. Sending `count` to nil would
+also return zero, so the probe checks the array itself. Escape and the Cancel
+button return zero even when the bundle has keyboard focus.
+The QEMU gate checks both missing and display-only
 loans (exit 127), selection, cleared scanout and fresh focus on relaunch.
 It also reopens the same panel in one activation. With multiple selection
 enabled the only available result is still one guest bundle. After changing
