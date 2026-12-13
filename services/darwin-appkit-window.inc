@@ -53,8 +53,9 @@ align 8, db 0
 extern window_delegate, window_set_delegate
 extern window_initial, window_set_initial
 extern window_prevents, window_set_prevents
-extern window_url, window_set_url
+extern window_url, window_set_url, window_standard_button
 win_methods: dd 24, (.end-$-8)/24
+    dq .standard, .standard_type, window_standard_button
     dq represented_url_sel, object_types, window_url
     dq .set_url, setter_types, window_set_url
     dq .prevents, bool_type, window_prevents
@@ -72,6 +73,8 @@ win_methods: dd 24, (.end-$-8)/24
     dq dealloc_menu_sel, void_type, projected_window_dealloc
 .end:
 .set_url: db 'setRepresentedURL:',0
+.standard: db 'standardWindowButton:',0
+.standard_type: db '@24@0:8Q16',0
 .prevents: db 'preventsApplicationTerminationWhenModal',0
 .set_prevents: db 'setPreventsApplicationTerminationWhenModal:',0
 represented_url_sel: db 'representedURL',0
@@ -95,7 +98,13 @@ field_methods: dd 24, 5
     dq set_run_sel, setter_types, field_set_run
     dq run_sel, object_types, field_run
     dq dealloc_menu_sel, void_type, field_dealloc
-button_methods: dd 24, 16
+extern button_image, button_set_image, button_cell_dealloc
+extern button_hidden, button_set_hidden
+button_methods: dd 24, (.end-$-8)/24
+    dq instance_methods.hidden, bool_type, button_hidden
+    dq .set_hidden, set_enabled_type, button_set_hidden
+    dq status_image_sel, object_types, button_image
+    dq status_set_image_sel, setter_types, button_set_image
     dq button_type_sel, set_style_type, button_set_type
     dq button_state_sel, integer_type, button_state
     dq set_button_state_sel, index_void_type, button_set_state
@@ -112,9 +121,13 @@ button_methods: dd 24, 16
     dq target_sel, object_types, control_target
     dq target_id_sel, count_type, button_target_uid
     dq perform_click_sel, setter_types, projected_click
+.end:
+.set_hidden: db 'setHidden:',0
+align 8, db 0
 button_class_methods: dd 24, 1
     dq cell_class_sel, class_type, button_cell_class
-bcell_methods: dd 24, 5
+bcell_methods: dd 24, 6
+    dq dealloc_menu_sel, void_type, button_cell_dealloc
     dq button_type_sel, set_style_type, cell_set_type
     dq button_state_sel, integer_type, cell_state
     dq set_button_state_sel, index_void_type, cell_set_state

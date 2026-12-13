@@ -282,9 +282,10 @@ appkit_class view, responder_class, responder_meta, VIEW_SIZE, view_methods, 0
 
 section .rodata
 align 8, db 0
-extern app_hide, app_unhide, app_hidden
+extern app_hide, app_unhide, app_hidden, application_icon
 instance_methods:
     dd 24, (.end-$-8)/24
+    dq .icon, object_types, application_icon
     dq delegate_sel, object_types, delegate
     dq set_sel, setter_types, set_delegate
     dq send_action_sel, send_action_type, app_send_action
@@ -301,13 +302,14 @@ instance_methods:
     dq .hidden, bool_type, app_hidden
 .end:
 .hidden: db 'isHidden',0
+.icon: db 'applicationIconImage',0
 global app_hide_sel, app_unhide_sel
 app_hide_sel: db 'hide:',0
 app_unhide_sel: db 'unhide:',0
 send_action_sel: db 'sendAction:to:from:',0
 send_action_type: db 'c40@0:8:16@24@32',0
 section .provider
-appkit_class win, responder_class, responder_meta, 96, win_methods, 0, 8, win_properties
+appkit_class win, responder_class, responder_meta, 104, win_methods, 0, 8, win_properties
 appkit_class menu, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 64, menu_methods, 0, 8, menu_properties
 section .rodata
 class_methods:
@@ -765,9 +767,11 @@ times 4096-($-$$) db 0
 
 section .rodata
 align 8, db 0
-extern image_named, image_template, image_set_template
-image_factories: dd 24,1
+extern image_named, image_from_resources, image_template, image_set_template
+image_factories: dd 24,2
     dq .named, get_key_type, image_named
+    dq .public, get_key_type, image_from_resources
+.public: db 'imageNamed:',0
 .named: db 'spaceMainBundleImageForResource:',0
 align 8, db 0
 extern image_set_size

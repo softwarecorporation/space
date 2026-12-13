@@ -9,7 +9,7 @@ struct open_panel {
     signed char files, directories, multiple;
     const void *urls;
 };
-_Static_assert(sizeof(struct save_panel)==112 && sizeof(struct open_panel)==128, "panel method layout");
+_Static_assert(sizeof(struct save_panel)==120 && sizeof(struct open_panel)==136, "panel method layout");
 
 void *panel_create(const void *cls)
 {
@@ -181,47 +181,74 @@ signed char workspace_open(struct darwin_launch_slot *workspace,const char *cmd,
     return (signed char)(uintptr_t)appkit_send(delegate,selector,app,document);
 }
 
+static int icon_leaf(struct text_span value)
+{
+    if (!value.p || !value.n || value.n>255 ||
+        text_equal(value,".") || text_equal(value,"..")) return 0;
+    for (unsigned i=0;i<value.n;++i)
+        if (value.p[i]=='/' || value.p[i]=='\\' || value.p[i]<32) return 0;
+    return 1;
+}
+
 static int icon_field(void *ctx,struct text_span key,enum manifest_type type,struct text_span value)
 {
     if (!text_equal(key,"CFBundleIconFile")) return 1;
     struct text_span *icon=ctx;
-    if (icon->p || type!=manifest_string || !value.n || value.n>255 ||
-        text_equal(value,".") || text_equal(value,"..")) return 0;
-    for (unsigned i=0;i<value.n;++i)
-        if (value.p[i]=='/' || value.p[i]=='\\' || value.p[i]<32) return 0;
+    if (icon->p || type!=manifest_string || !icon_leaf(value)) return 0;
     *icon=value;
     return 1;
 }
 
-void *workspace_icon(struct darwin_launch_slot *workspace,const char *cmd,const void *name)
+static void *bundle_icon(const void *key)
 {
     extern __attribute__((visibility("hidden"))) const char image_class[];
-    if (!workspace_package(workspace,cmd,name)) return NULL;
     char path[1024];
     unsigned contents=main_bundle_length(path)+sizeof "/Contents/"-1;
     if (contents+sizeof "Resources/">sizeof path) return NULL;
-    path_add(path,contents,"Info.plist");
-    struct text_span manifest=launch_map(path,24576),icon={0};
-    if (!manifest.p) return NULL;
-    if (!manifest_fields(manifest,icon_field,&icon) || !icon.p) {
-        launch_unmap(manifest);
-        return NULL;
+    struct text_span manifest={0},icon={0};
+    if (key) {
+        size_t n=(size_t)appkit_send(key,"lengthOfBytesUsingEncoding:",4UL);
+        if (n>255) return NULL;
+        icon=(struct text_span){appkit_send(key,"UTF8String"),n};
+        if (!icon_leaf(icon)) return NULL;
+    } else {
+        path_add(path,contents,"Info.plist");
+        manifest=launch_map(path,24576);
+        if (!manifest.p) return NULL;
+        if (!manifest_fields(manifest,icon_field,&icon) || !icon.p) {
+            launch_unmap(manifest);
+            return NULL;
+        }
     }
     unsigned pos=path_add(path,contents,"Resources/");
     int suffix=icon.n>=5 && text_equal((struct text_span){icon.p+icon.n-5,5},".icns");
     unsigned length=icon.n+(suffix ? 0 : 5);
     if (length>255 || pos+length>=sizeof path) {
-        launch_unmap(manifest);
+        if (manifest.p) launch_unmap(manifest);
         return NULL;
     }
     for (unsigned i=0;i<icon.n;++i) path[pos++]=icon.p[i];
-    launch_unmap(manifest);
+    if (manifest.p) launch_unmap(manifest);
     path_add(path,pos,suffix ? "" : ".icns");
     /* The manifest names a resource; only a selected file can be opened. */
     struct image *image=appkit_send(image_class,"alloc");
     if (image_init_file(image,NULL,projected_string(path))) return appkit_borrow(image);
     appkit_send(image,"release");
     return NULL;
+}
+
+void *application_icon(void) { return bundle_icon(NULL); }
+
+void *image_from_resources(const void *cls,const char *cmd,const void *key)
+{
+    if (!key) return NULL;
+    void *image=image_named(cls,cmd,key);
+    return image ? image : bundle_icon(key);
+}
+
+void *workspace_icon(struct darwin_launch_slot *workspace,const char *cmd,const void *name)
+{
+    return workspace_package(workspace,cmd,name) ? application_icon() : NULL;
 }
 
 long open_panel_run(struct open_panel *p)

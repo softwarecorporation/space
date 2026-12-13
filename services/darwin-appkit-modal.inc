@@ -272,6 +272,7 @@ static void paint_menu_icon(const struct image *image,int x,int y,int y0,int y1)
 
 static void paint_control(struct projected_control *c,const struct modal *m,int y0,int y1)
 {
+    if (c->hidden) return;
     int focus=c==m->focus,down=c==m->pressed && c==m->hit;
     if (c->isa==progress_class) return; /* Only hidden-when-stopped indicators are admitted. */
     struct area r=device_rect(c->frame);
@@ -515,6 +516,14 @@ static struct darwin_launch_slot *modal_slot(const void *app)
     return main_slot(win_class);
 }
 
+signed char button_hidden(const struct projected_control *c) { return c->hidden; }
+void button_set_hidden(struct projected_control *c,const char *cmd,signed char hidden)
+{
+    (void)cmd;
+    if (libsystem_context()!=0) appkit_unsupported();
+    c->hidden=hidden!=0;
+}
+
 void *modal_window(const void *app)
 {
     const struct modal *m=modal_slot(app)->value;
@@ -603,7 +612,7 @@ static struct projected_control *next_control(const struct modal *m,enum travers
     for (size_t i=0;i<n;++i) {
         size_t index=direction==backward_control ? n-1-i : i;
         struct projected_control *c=appkit_send(rows,"objectAtIndex:",index);
-        if (c->isa!=button_class && (use_return || c->isa!=search_class)) continue;
+        if (c->hidden || (c->isa!=button_class && (use_return || c->isa!=search_class))) continue;
         if (use_return) {
             struct button_cell *cell=((struct projected_button *)c)->cell;
             if (!cell || !cell->key || (size_t)appkit_send(cell->key,"lengthOfBytesUsingEncoding:",4UL)!=1) continue;
@@ -651,6 +660,7 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
         parent->focus=focus;
     }
     struct modal m={.w=w,.focus=w->initial,.mode=mode};
+    if (m.focus && m.focus->hidden) m.focus=NULL;
     m.work=mode==startup_window || mode==modal_alert || mode==menu_tracking || parent;
     if (mode==open_dialog && !parent) {
         /* Fixed SHOW accepts NULL. A deferred work loan instead requires
@@ -728,12 +738,14 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
         } else appkit_unsupported();
         if (edited) appkit_send(default_center(),"postNotificationName:object:",text_change_string,m.focus);
         if (m.stopped) break;
-        if (activate && gen==m.generation) {
+        if (activate && !activate->hidden && gen==m.generation) {
             if (mode==modal_alert && activate==choice) stop_modal(app,NULL,1000); /* NSAlertFirstButtonReturn */
             else if (mode==open_dialog) stop_modal(app,NULL,activate==choice);
             else if (mode==menu_tracking) stop_modal(app,NULL,activate->uid);
             else appkit_send(activate,"performClick:",app);
         }
+        if (m.focus && m.focus->hidden) m.focus=NULL;
+        if (pointed && pointed->hidden) pointed=m.hit=m.pressed=NULL;
         /* A callback can withdraw and reattach the window. Never carry a
          * pointer hit or input ticket across that focus boundary. */
         if (gen!=m.generation) {

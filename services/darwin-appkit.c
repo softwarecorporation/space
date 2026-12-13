@@ -686,7 +686,7 @@ void item_set_state(struct menu_item *i,const char *cmd,long value)
 {
     (void)cmd;
     struct item_state *s=item_storage(i);
-    if (value < -1 || value > 1 || s->defaults_key || s->separator) appkit_unsupported();
+    if (value < -1 || value > 1 || s->defaults_key || (s->separator && value)) appkit_unsupported();
     s->check=value;
 }
 struct menu *item_owner(const struct menu_item *i) { return item_read(i)->menu; }
@@ -1163,6 +1163,7 @@ struct projected_window {
     struct delegate_slot slot;
     struct projected_control *initial;
     const void *represented_url;
+    struct projected_button *document_icon;
 };
 
 signed char window_prevents(const struct projected_window *win) { return win->prevents_termination; }
@@ -1183,7 +1184,8 @@ const void *window_delegate(struct projected_window *win) { return get_delegate(
 struct projected_control {
     const void *isa; struct view_rect frame; struct projected_content *parent;
     union { const void *value; unsigned long box_type, progress_style; };
-    unsigned uid, cell_chosen;
+    unsigned uid;
+    unsigned char cell_chosen, hidden;
     const void *tooltip;
 };
 
@@ -1221,7 +1223,7 @@ struct projected_search {
 };
 _Static_assert(sizeof(struct projected_search)==136,"NSSearchField storage");
 _Static_assert(sizeof(struct button_cell)==64 && sizeof(struct projected_button)<=88 &&
-    sizeof(struct projected_control)==72 && sizeof(struct projected_window)==96 &&
+    sizeof(struct projected_control)==72 && sizeof(struct projected_window)==104 &&
     sizeof(struct projected_content)==56, "projected window method layout");
 
 static struct view_rect projected_rect(struct nib_rect r) { return (struct view_rect){r.x,r.y,r.w,r.h}; }
@@ -1471,7 +1473,7 @@ void *projected_hit_test(struct projected_content *view, const char *cmd, struct
     size_t n = (size_t)appkit_send(view->subviews,"count");
     while (n) {
         struct projected_control *c = appkit_send(view->subviews,"objectAtIndex:",--n);
-        if (c->isa!=progress_class && inside(c->frame,p)) return c;
+        if (c->isa!=progress_class && !c->hidden && inside(c->frame,p)) return c;
     }
     return view;
 }
@@ -1516,6 +1518,7 @@ void projected_click(struct projected_control *button)
 void projected_window_dealloc(struct projected_window *win)
 {
     set_delegate(&win->slot,NULL);
+    appkit_send(win->document_icon,"release");
     appkit_send(win->represented_url,"release");
     appkit_send(win->content,"release"); appkit_send(win->title,"release");
     appkit_super_dealloc(win,win_class);
@@ -1603,7 +1606,39 @@ const void *window_url(const struct projected_window *win) { return win->represe
 void window_set_url(struct projected_window *win,const char *cmd,const void *value)
 {
     (void)cmd;
+    if (value!=win->represented_url) {
+        appkit_send(win->document_icon,"release");
+        win->document_icon=NULL;
+    }
     appkit_replace(&win->represented_url,value,"copy");
+}
+
+struct projected_button *window_standard_button(struct projected_window *win,const char *cmd,unsigned long kind)
+{
+    (void)cmd;
+    if (kind!=4) appkit_unsupported();
+    if (!(signed char)(uintptr_t)appkit_send(win->represented_url,"isFileURL")) return NULL;
+    if (!win->document_icon) win->document_icon=new_instance(button_class);
+    return win->document_icon;
+}
+
+/* NSButtonCell extends the 64-byte NSActionCell prefix. */
+struct image_cell { struct button_cell base; const void *image; };
+const void *button_image(struct projected_button *button)
+{
+    struct image_cell *cell=(struct image_cell *)button_cell(button);
+    return cell ? cell->image : NULL;
+}
+void button_set_image(struct projected_button *button,const char *cmd,const void *image)
+{
+    (void)cmd;
+    struct image_cell *cell=(struct image_cell *)button_cell(button);
+    if (cell) appkit_replace(&cell->image,image,"retain");
+}
+void button_cell_dealloc(struct image_cell *cell)
+{
+    appkit_send(cell->image,"release");
+    appkit_super_dealloc(cell,bcell_class);
 }
 
 const void *control_tooltip(const struct projected_control *control) { return control->tooltip; }

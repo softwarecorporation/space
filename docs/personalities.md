@@ -284,8 +284,13 @@ pins Sloth and Sparkle, checks the rendered message, clicks OK, relaunches
 and presses Return. Sloth terminates with status 0 both times. This shows
 its diagnostic, not the process browser. With the separately packaged
 `--darwin-lsof` helper, QEMU takes the branch to `0x10000ae3f`, sets the
-represented URL and stops at `standardWindowButton:` (document icon, call
-at `0x10000ae93`) before Sloth launches the helper.
+represented URL, hides the unavailable authentication control and connects
+the volumes submenu. Sloth clears every access-mode menu row, including
+the separator. Clearing a separator keeps it disabled and unchecked;
+nonzero separator states and writes to bound states remain unsupported.
+Two focused launches now reach `+[NSString stringWithFormat:]` at
+`0x100001b00` while building CoreTypes icon paths. Both exit 127 before
+Sloth runs the helper. No authorization function or process list is supplied.
 
 The linked main stack grows down from `0x60010000` to `0x5ff90000`
 (512 KiB, user RW/NX). The loader clears it on entry and return without
@@ -540,8 +545,17 @@ selection options. It also checks the `NSWindow.representedURL` assignment
 that follows Sloth's helper check. An empty URL string creates a non-file
 URL. Each window copies its URL independently, survives the caller's pool
 drain and releases the old value on replacement, clearing or teardown.
-This property grants no file access. Sloth itself still stops at the
-missing helper. Like Sloth, the bundled client imports
+This property grants no file access. A file URL gives the window a stable
+document button. Clearing the URL releases it. Sloth's empty URL has no
+document button. The SDK probe checks that a button cell retains its image
+across a pool drain and that a hidden button can be shown again. Hidden
+buttons are skipped during painting, hit testing and keyboard traversal.
+`applicationIconImage` uses the same selected ICNS file as the workspace;
+`imageNamed:` searches the guest catalog and selected ICNS resources. No
+system templates, PNG fallback, named-image cache or title-bar icon drawing
+are provided.
+
+Like Sloth, the bundled client imports
 `kUTTypeApplicationBundle` from CoreServices for the filter, obtains the
 local Applications URL by indexing the file manager's result and gives it
 to the panel. The rebuild checks the symbol's provider because AppKit also
@@ -586,7 +600,7 @@ The SDK probe checks refusal without a delegate, missing files and other
 applications, then reads `S` from `Marker` twice and returns NO then YES.
 Both results reach the caller. The picker clears, the process exits 0 and
 a fresh process selects again by pointer. No other process starts, and
-Sloth still needs its helper before reaching this action.
+Sloth itself has not reached this action.
 The connected SDK guest opens the panel from a
 startup search delegate, verifies the selected `LaunchProbe.app` URL on
 Return and a nil URL on Escape after relaunch, then quits from the restored

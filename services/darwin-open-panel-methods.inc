@@ -2,11 +2,11 @@ section .rodata
 style_names panel, 'NSPanel'
 style_names save_panel, 'NSSavePanel'
 style_names open_panel, 'NSOpenPanel'
-appkit_class panel, win_class, win_meta, 96, 0, 0, 96
+appkit_class panel, win_class, win_meta, 104, 0, 0, 104
 section .rodata
-appkit_class save_panel, panel_class, panel_meta, 112, save_panel_methods, save_panel_factories, 96
+appkit_class save_panel, panel_class, panel_meta, 120, save_panel_methods, save_panel_factories, 104
 section .rodata
-appkit_class open_panel, save_panel_class, save_panel_meta, 128, open_panel_methods, open_panel_factories, 112
+appkit_class open_panel, save_panel_class, save_panel_meta, 136, open_panel_methods, open_panel_factories, 120
 section .rodata
 extern panel_create, save_panel_dealloc, open_panel_init
 extern open_panel_run, open_panel_url, open_panel_urls, open_panel_dealloc

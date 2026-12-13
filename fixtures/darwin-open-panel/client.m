@@ -1,4 +1,5 @@
 #import <AppKit/NSApplication.h>
+#import <AppKit/NSButton.h>
 #import <AppKit/NSOpenPanel.h>
 #import <AppKit/NSMenu.h>
 #import <AppKit/NSMenuItem.h>
@@ -83,6 +84,24 @@ static NSInteger chooseFromMenu(NSOpenPanel *panel, BOOL requestLaunch, BOOL pop
         [workspace isFilePackageAtPath:@"/Applications/Panel.app/Contents"]) return -1;
     if ([workspace iconForFile:@"/Applications/Other.app"] || [workspace iconForFile:path]) return -1;
 
+    panel.representedURL = url;
+    NSButton *document = [panel standardWindowButton:NSWindowDocumentIconButton];
+    if (!document || document.image || document.hidden) return -1;
+    document.hidden = YES;
+    if (!document.hidden) return -1;
+    document.hidden = NO;
+    if (document.hidden) return -1;
+    @autoreleasepool {
+        document.image = [NSApplication sharedApplication].applicationIconImage;
+    }
+    document.image = document.image;
+    if (document != [panel standardWindowButton:NSWindowDocumentIconButton] ||
+        !document.image.TIFFRepresentation || document.image.size.width != 16) return -1;
+    panel.representedURL = nil;
+    if ([panel standardWindowButton:NSWindowDocumentIconButton]) return -1;
+    if (![NSImage imageNamed:@"First"].TIFFRepresentation || [NSImage imageNamed:@"../First"] ||
+        [NSImage imageNamed:@"Second.icns"]) return -1;
+
     OpenWithProbe *probe = [OpenWithProbe new];
     probe->picker = panel;
     probe->result = -1;
@@ -109,7 +128,11 @@ static NSInteger chooseFromMenu(NSOpenPanel *panel, BOOL requestLaunch, BOOL pop
     item.target = probe;
     if (popup) {
         item.enabled = YES;
-        [menu addItem:[NSMenuItem separatorItem]];
+        NSMenuItem *separator = [NSMenuItem separatorItem];
+        [menu addItem:separator];
+        item.state = NSOnState;
+        for (NSMenuItem *row in menu.itemArray) row.state = NSOffState;
+        if (item.state || separator.state || separator.enabled || !separator.separatorItem) return -1;
         NSString *bundle = @"/Applications/Panel.app";
         if (![workspace isFilePackageAtPath:bundle]) return -1;
         NSMenuItem *direct = [menu addItemWithTitle:[files displayNameAtPath:bundle]
@@ -177,6 +200,7 @@ int main(int argc, char **argv) {
             NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
             NSString *app = @"/Applications/Panel.app";
             if (![workspace isFilePackageAtPath:app] || [workspace iconForFile:app]) return 25;
+            if ([NSApplication sharedApplication].applicationIconImage) return 26;
             return 0;
         }
         Class cls = NSOpenPanel.class;
@@ -201,6 +225,7 @@ int main(int argc, char **argv) {
         }
         if (!panel.representedURL || panel.representedURL.isFileURL ||
             ![panel.representedURL.absoluteString isEqualToString:@""] || other.representedURL) return 22;
+        if ([panel standardWindowButton:NSWindowDocumentIconButton]) return 27;
         panel.canChooseFiles = NO;
         panel.canChooseDirectories = YES;
         if (panel.canChooseFiles || !panel.canChooseDirectories || panel.allowsMultipleSelection) return 4;
