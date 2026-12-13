@@ -121,7 +121,7 @@ def run(image, out, mode, car=None, scale=1):
                     hmp('mouse_button 1')
                     wait(lambda: pixel(shot('selected'),900,352)==focus,'selected executable')
                     hmp('mouse_button 0')
-                    for key in ('esc','ret'):
+                    for key in ('esc','ret') * 4:
                         hmp('mouse_button 2')
                         wait(lambda: digest(shot('file-menu'),626,600,155,33)==
                              '9bef8eb4b99ad99603fbbb4bebda6e2e1e1f0278c4f3cc0d8c8c918655daeda1',

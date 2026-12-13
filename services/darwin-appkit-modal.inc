@@ -314,6 +314,8 @@ void search_dealloc(struct projected_search *s)
 enum { graphics_levels = 8 };
 struct modal {
     struct projected_window *w;
+    struct projected_window *menu_windows[2]; /* root and submenu, without seat loans */
+    struct projected_content *picker_content;
     struct backing backing;
     enum window_mode mode;
     int work;
@@ -911,6 +913,8 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
     }
     slot->value=parent;
     if (parent) app_unhide(app);
+    for (unsigned i=0;i<2;i++) if (m.menu_windows[i]) appkit_send(m.menu_windows[i],"release");
+    if (m.picker_content) appkit_send(m.picker_content,"release");
     appkit_send(w,"release");
     /* Without a visible seat the synchronous modal cannot wait for input. */
     return m.stopped ? m.code : -1001; /* NSModalResponseAbort */

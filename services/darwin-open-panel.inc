@@ -84,31 +84,55 @@ static long track_menu_rows(struct menu *menu,struct view_point at,struct popup 
     struct menu_item *current=popup ? popup_selected(popup) : NULL;
     int height=0;
     for (unsigned i=0;i<menu->count;i++) height+=item_read(menu->items[i])->separator ? 10 : 36;
-    struct projected_window *w=new_instance(win_class);
+    const void *app=(const void *)0x50005000;
+    struct modal *parent=(void *)modal_slot(app)->value;
+    struct projected_window **cache=parent ? &parent->menu_windows[!allow_child] : NULL;
+    struct projected_window *w=cache ? *cache : NULL;
     struct view_rect frame={at.x,at.y,240,height};
     struct projected_control *rows[nib_window_children];
+    /* Only reuse private controls of the same shape. The delegate may have
+     * replaced every item, changed separators or disabled an action. */
+    if (w) {
+        *cache=NULL;
+        const void *children=w->content->subviews;
+        int reuse=(size_t)appkit_send(children,"count")==menu->count;
+        for (unsigned i=0;reuse && i<menu->count;i++) {
+            rows[i]=appkit_send(children,"objectAtIndex:",i);
+            const struct item_state *s=item_read(menu->items[i]);
+            reuse=rows[i]->isa==(s->separator ? box_class : s->enabled ? button_class : field_class);
+        }
+        if (!reuse) { appkit_send(w,"release"); w=NULL; }
+    }
+    if (!w) w=new_instance(win_class);
+    w->initial=NULL;
     for (unsigned i=0;i<menu->count;i++) {
         struct menu_item *entry=menu->items[i];
         const struct item_state *s=item_read(entry);
         if ((s->submenu && !allow_child) || (s->separator && s->image)) appkit_unsupported();
         if (s->separator) {
             height-=10;
-            rows[i]=new_instance(box_class);
+            if (!w->content) rows[i]=new_instance(box_class);
             rows[i]->box_type=2;
             rows[i]->frame=(struct view_rect){8,height,224,10};
             continue;
         }
         if (s->enabled && !s->action && !s->submenu) appkit_unsupported();
         height-=36;
-        struct projected_control *row=rows[i]=new_instance(s->enabled ? button_class : field_class);
+        if (!w->content) rows[i]=new_instance(s->enabled ? button_class : field_class);
+        struct projected_control *row=rows[i];
         row->frame=(struct view_rect){8,height+2,224,32};
         appkit_replace(&row->value,entry,"retain");
         row->uid=i+1;
         if (s->enabled && (!w->initial || entry==current)) w->initial=row;
     }
-    window_content_init(w,frame,rows,menu->count);
-    long selected=window_loop((const void *)0x50005000,w,NULL,menu_tracking);
-    appkit_send(w,"release");
+    if (!w->content) window_content_init(w,frame,rows,menu->count);
+    else w->frame=frame;
+    long selected=window_loop(app,w,NULL,menu_tracking);
+    if (cache) {
+        for (unsigned i=0;i<menu->count;i++)
+            if (rows[i]->isa!=box_class) appkit_replace(&rows[i]->value,NULL,"retain");
+        *cache=w;
+    } else appkit_send(w,"release");
     return selected;
 }
 
@@ -328,16 +352,43 @@ long open_panel_run(struct open_panel *p)
     if (!bundle) appkit_unsupported();
     appkit_replace(&p->urls,NULL,"retain");
     struct projected_window *w=&p->save.window;
-    window_content_init(w,(struct view_rect){0,0,mw,mh},NULL,0);
-    panel_control(w->content,field_class,(struct view_rect){36,272,708,36},NULL)->value=projected_string("Choose an application");
-    panel_control(w->content,field_class,(struct view_rect){36,228,708,32},appkit_send(dir,"path"));
-    /* Only buttons can activate. With no match, Tab goes directly to Cancel. */
-    struct projected_control *choice=panel_control(w->content,matches ? button_class : field_class,
-        (struct view_rect){36,164,708,48},NULL);
-    choice->value=projected_string(matches ? path+start : "No matching applications");
-    panel_control(w->content,button_class,(struct view_rect){612,36,132,40},NULL)->value=projected_string("Cancel");
-    long result=window_loop((const void *)0x50005000,w,choice,open_dialog);
-    appkit_send(w->content,"release"); w->content=NULL;
+    const void *app=(const void *)0x50005000;
+    struct modal *parent=(void *)modal_slot(app)->value;
+    if (w->content) appkit_unsupported();
+    struct projected_control *rows[4];
+    const void *choice_class=matches ? button_class : field_class;
+    if (parent && parent->picker_content) {
+        struct projected_content *view=parent->picker_content;
+        parent->picker_content=NULL;
+        for (unsigned i=0;i<4;i++) rows[i]=appkit_send(view->subviews,"objectAtIndex:",i);
+        if (rows[2]->isa==choice_class) {
+            w->content=view;
+            w->frame=(struct view_rect){0,0,mw,mh};
+            w->title=projected_string("");
+        } else appkit_send(view,"release");
+    }
+    if (!w->content) {
+        rows[0]=new_instance(field_class);
+        rows[0]->frame=(struct view_rect){36,272,708,36};
+        rows[0]->value=projected_string("Choose an application");
+        rows[1]=new_instance(field_class);
+        rows[1]->frame=(struct view_rect){36,228,708,32};
+        rows[2]=new_instance(choice_class);
+        rows[2]->frame=(struct view_rect){36,164,708,48};
+        rows[3]=new_instance(button_class);
+        rows[3]->frame=(struct view_rect){612,36,132,40};
+        rows[3]->value=projected_string("Cancel");
+        window_content_init(w,(struct view_rect){0,0,mw,mh},rows,4);
+    }
+    control_set_value(rows[1],NULL,appkit_send(dir,"path"));
+    rows[2]->value=projected_string(matches ? path+start : "No matching applications");
+    long result=window_loop(app,w,rows[2],open_dialog);
+    if (parent) {
+        appkit_replace(&rows[1]->value,NULL,"retain");
+        appkit_replace(&rows[2]->value,NULL,"retain");
+        parent->picker_content=w->content;
+    } else appkit_send(w->content,"release");
+    w->content=NULL;
     appkit_send(w->title,"release"); w->title=NULL;
     if (result==1) {
         const void *url=appkit_send(dir,"class");

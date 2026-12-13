@@ -644,9 +644,15 @@ color taking precedence. Right-click, Down, Return, Return follows Open With
 → Select... to the guest's application picker. Escape cancels. Repeating the
 sequence and pressing Return selects `Sloth.app`. Both paths restore the
 selected row. Control-Q exits 0 and relaunch without arguments restores the
-empty filter result. The menu builds its row array once per level to avoid
-allocating a new immutable array for every insertion in the bounded arena.
-This verifies two picker visits, not indefinite reuse.
+empty filter result. The gate alternates cancellation and acceptance for
+eight visits in one launch. Previously Sloth exited 127 on the fourth visit.
+
+The startup window owns the two menu windows and the picker's detached
+content until its loop exits. AppKit revalidates menu items on each visit,
+rebuilds rows when their count or classes change, and clears item and path
+references on dismissal. Each picker still uses the caller's panel and URL
+results. Each tracking loop takes a fresh seat loan. The Objective-C arena
+still reserves disposed addresses, so this does not prove unlimited visits.
 
 Sloth sizes [Open With icons](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/source/NSWorkspace%2BAdditions.m#L75-L113) before assigning them to menu items.
 `NSWorkspace.iconForFile:` accepts the same main application as the picker.
