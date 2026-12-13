@@ -2743,6 +2743,9 @@ static void write_description(const void *format, va_list args)
     foundation_write_log(line, used);
 }
 
+/* The formatter accepts only %@ and %%. Keep the four variadic entries
+ * inside the fixed RX budget by saving just the integer argument registers. */
+#pragma clang attribute push(__attribute__((target("no-sse"))), apply_to=function)
 void foundation_log(const void *format, ...)
 {
     va_list args;
@@ -2784,6 +2787,8 @@ void foundation_assert_method(void *self, void *cmd, void *method, void *object,
     foundation_unsupported();
 }
 
+#pragma clang attribute pop
+
 /* This freestanding adapter shares the fixed RX reservation with XML. */
 #pragma clang attribute push(__attribute__((minsize)), apply_to=function)
 #include "darwin-foundation-json.inc"
@@ -2808,6 +2813,26 @@ const void *string_uppercase(const void *string, const void *cmd)
     return foundation_borrow(owned_string(bytes, n, n));
 }
 
+static const void *string_piece(const char *s, size_t length)
+{
+    size_t units = utf16_units(s, length);
+    if (units == SIZE_MAX) foundation_unsupported();
+    char *bytes = copy_text(s, length);
+    return bytes ? owned_string(bytes, length, units) : NULL;
+}
+
+const void *string_last_component(const void *string, const char *cmd)
+{
+    (void)cmd;
+    size_t end;
+    const char *s = utf8(string, &end);
+    while (end > 1 && s[end - 1] == '/') --end;
+    size_t start = end;
+    while (start && s[start - 1] != '/') --start;
+    if (start == end) start = 0; /* Empty path or root. */
+    return foundation_borrow(string_piece(s + start, end - start));
+}
+
 const void *string_split(const void *string, const char *cmd, const void *separator)
 {
     size_t n, m;
@@ -2828,10 +2853,7 @@ const void *string_split(const void *string, const char *cmd, const void *separa
     if (!a) return NULL;
     for (size_t start = 0; a->count <= matches;) {
         size_t end = ends[a->count], length = end - start;
-        size_t units = utf16_units(s + start, length);
-        if (units == SIZE_MAX) foundation_unsupported();
-        char *bytes = copy_text(s + start, length);
-        const void *piece = bytes ? owned_string(bytes, length, units) : NULL;
+        const void *piece = string_piece(s + start, length);
         if (!piece) { owned_array_release(a, cmd); return NULL; }
         a->objects[a->count++] = piece; /* transfer the initial reference to the array */
         start = end + m;

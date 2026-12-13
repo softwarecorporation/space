@@ -58,6 +58,14 @@ int main(int argc, char **argv) {
         panel.canChooseDirectories = NO;
         panel.allowsMultipleSelection = NO;
         if (!defaults(panel)) return 10;
+        NSString *leaf;
+        @autoreleasepool {
+            leaf = [[[NSString stringWithUTF8String:"dir/é😀//"] lastPathComponent] retain];
+        }
+        if (leaf.length != 3 || strcmp(leaf.UTF8String, "é😀") ||
+            ![@"/".lastPathComponent isEqualToString:@"/"] || @"".lastPathComponent.length ||
+            ![@"file".lastPathComponent isEqualToString:@"file"]) return 18;
+        [leaf release];
         if (argc == 2) {
             @autoreleasepool {
                 panel.allowedFileTypes = @[(NSString *)kUTTypeApplicationBundle];
@@ -82,7 +90,8 @@ int main(int argc, char **argv) {
                 if (response == NSModalResponseOK) {
                     if (!strcmp(argv[1], "excluded")) return 16;
                     if (panel.URLs.count != 1 || panel.URL != panel.URLs[0] || !panel.URL.isFileURL ||
-                        ![panel.URLs[0].path isEqualToString:@"/Applications/Panel.app"]) return 14;
+                        ![panel.URLs[0].path isEqualToString:@"/Applications/Panel.app"] ||
+                        ![panel.URL.path.lastPathComponent isEqualToString:@"Panel.app"]) return 14;
                     puts("NSOpenPanel: selected /Applications/Panel.app");
                     if (reuse) {
                         NSArray<NSURL *> *selection = [panel.URLs retain];

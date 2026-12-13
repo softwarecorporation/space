@@ -490,6 +490,11 @@ the first available button. On a focused work surface the application row
 or, without a match, Cancel gets focus automatically. Return activates the
 focused button. Only an OK response publishes the selection;
 `URL` and `URLs[0]` identify the same guest file URL after a pool drain.
+The SDK client derives `Panel.app` from the selected URL's path using
+`NSString.lastPathComponent`, a selector Sloth uses for menu labels and
+process names. Foundation strips trailing slashes, preserves the root slash
+and returns an owned UTF-8 slice with a UTF-16 length. This string operation
+neither looks up the file nor grants permission to launch it.
 Escape and the Cancel button return zero with no selection, even when the
 bundle has keyboard focus. The QEMU gate checks both missing and display-only
 loans (exit 127), selection, cleared scanout and fresh focus on relaunch.
@@ -1070,6 +1075,9 @@ guest stderr. Foundation accepts literal text, `%%` and `%@`. It sends
 `description` to non-nil objects and formats nil as `(null)`. Unsupported
 conversions and bodies larger than 4095 UTF-8 bytes stop the guest with status
 127 before writing the line. No timestamp, host logging or log file is implied.
+The four variadic diagnostic entries save only integer argument registers
+to fit the XML build's 16 read-only executable body pages. Adding floating-point
+conversions would also require saving the XMM arguments at those entries.
 `-[NSString initWithFormat:arguments:]` uses the same bounded conversions
 with the caller's x86-64 `va_list`, copies the result without a trailing
 newline, and rejects embedded NULs in the concrete C-string representation.

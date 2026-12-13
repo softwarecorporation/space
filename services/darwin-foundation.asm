@@ -252,7 +252,7 @@ bundle_class_methods:
 extern bundle_for_class, framework_executable_path
 align 8, db 0
 string_methods:
-    dd 24, 16
+    dd 24, (.end-$-8)/24
     dq .data, object_options_type, string_init_data
     dq .format, .format_type, string_init_format
     dq .upper, object_type, string_uppercase
@@ -269,6 +269,10 @@ string_methods:
     dq .equal_sel, path_bool_type, string_equal
     dq .cstring, .cstring_type, string_get_cstring
     dq .split, lookup_type, string_split
+    dq .last, object_type, string_last_component
+.end:
+extern string_last_component
+.last: db 'lastPathComponent',0
 extern string_init_format, string_init_data
 .data: db 'initWithData:encoding:',0
 .format: db 'initWithFormat:arguments:',0
