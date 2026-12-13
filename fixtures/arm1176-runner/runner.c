@@ -174,7 +174,8 @@ static enum provider provider(const struct arm_image *plan,unsigned i) {
     const char *name=plan->library[i]; uint32_t compatibility=plan->compatibility[i];
     if (!compatibility && !plan->current[i] && !strcmp(name,"libarmfp.dylib")) {
         if (plan->timestamp[i]==1185779324) return armfp;
-        if (plan->timestamp[i]==1185904369 || plan->timestamp[i]==1185821113) return dependency_only;
+        if (plan->timestamp[i]==1185904369 || plan->timestamp[i]==1185821113 ||
+            plan->timestamp[i]==1187437395) return dependency_only;
         return no_provider;
     }
     if (compatibility==0x10000 && plan->current[i]>=compatibility &&
@@ -314,7 +315,7 @@ static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_ui
                                    VA_uikit_navbar,VA_uikit_nav_item,VA_uikit_alert,VA_uikit_animation,VA_uikit_transform,VA_uikit_keyboard_impl,
                                    VA_uikit_loupe,VA_uikit_scroller,VA_uikit_text_view,VA_uikit_keyboard,
                                    VA_uikit_table,VA_uikit_column,VA_uikit_cell,VA_uikit_simple_cell,
-                                   VA_uikit_control,VA_uikit_image_view,VA_uikit_image,VA_uikit_animator,VA_uikit_progress,
+                                   VA_uikit_control,VA_uikit_text_field,VA_uikit_image_view,VA_uikit_image,VA_uikit_animator,VA_uikit_progress,
                                    VA_uikit_push_button,VA_uikit_three_part_button,VA_uikit_nav_bar_button,VA_uikit_transition};
 enum { runtime_classes=1, foundation_classes=2, layer_classes=4, ui_classes=8, audio_classes=16 };
 #define CLASS_COUNT(vas) (sizeof(vas)/sizeof((vas)[0]))
@@ -448,6 +449,7 @@ static const struct arm_export exports[] = {
     CLASS_DEP(uikit,UIScroller,uikit_scroller), CLASS_DEP(uikit,UITextView,uikit_text_view),
     CLASS_DEP(uikit,UIKeyboard,uikit_keyboard),
     CLASS_DEP(uikit,UIControl,uikit_control), CLASS_DEP(uikit,UIImageView,uikit_image_view),
+    CLASS_DEP(uikit,UITextField,uikit_text_field),
     CLASS_DEP(uikit,UIImage,uikit_image),
     CLASS_DEP(libobjc,Protocol,objc_protocol_class), CLASS_DEP(foundation,NSNumber,foundation_number),
     CLASS_DEP(layerkit,LKLayer,lk_layer),

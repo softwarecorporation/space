@@ -86,7 +86,7 @@ static unsigned ivar_width(const char *type) {
         return (!strcmp(type,"@") || !strcmp(type,"i") || !strcmp(type,"c") || !strcmp(type,"{CGColor=}") ||
                 !strcmp(type,"{CGImage=}")) ? 4 : 0;
     }
-    if (!strcmp(type,"i")) return 4;
+    if (!strcmp(type,"i") || !strcmp(type,"I")) return 4;
     if (!strcmp(type,"c") || !strcmp(type,"C") || !strcmp(type,"B")) return 1;
     if (!strcmp(type,"{CGRect=\"origin\"{CGPoint=\"x\"f\"y\"f}\"size\"{CGSize=\"width\"f\"height\"f}}")) return 16;
     /* Inline arrays contain guest object pointers, not the objects themselves. */
@@ -240,8 +240,9 @@ int arm_objc1_links(const unsigned char *file, const struct arm_image *a,
     if (!objc) return 1;
     const struct arm_section *cls=v.s[objc_class], *meta=v.s[objc_meta], *mods=v.s[objc_modules];
     if (!cls || !meta || !mods || cls->size!=meta->size || mods->size%16) return 0;
-    /* Early linkers also pad class pairs in modules without categories. */
-    unsigned stride=cls->size%record ? 64 : record;
+    /* Seven padded records occupy the same bytes as nine packed ones.
+     * A packed second class starts with a non-null metaclass pointer. */
+    unsigned stride=cls->size>=2*record && !word(file+cls->offset+record) ? 64 : record;
     if (cls->size<record || (cls->size-record)%stride || (cls->size-record)/stride>=classes) return 0;
     unsigned local=1+(cls->size-record)/stride, cat_bytes=0, method_bytes=0;
     for (unsigned i=1;i<local;++i) {

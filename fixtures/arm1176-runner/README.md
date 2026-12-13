@@ -205,8 +205,15 @@ dictionaries up to eight levels below the root within one 192-byte `NSData`.
 Other formats, oversized output and unsupported values return nil with an
 error description. No plist reader or cross-application launch is provided.
 
-**MobileTextEdit 0.3.0 and 0.3.1.** Both original images resolve 83/84
-references. UIKit supplies the existing `UIPushButton` and both references
+**MobileTextEdit 0.3.0 and 0.3.1.** Both original images resolve 84/84
+references and enter guest code. Pass `--mobiletextedit-030` and
+`--mobiletextedit-031` with their respective `TextEdit.app` directories.
+The 1187437395 build of `libarmfp.dylib` satisfies a dependency only;
+it supplies no imports. Both releases have seven padded class pairs in
+432 bytes, the same length as nine packed pairs. The loader distinguishes
+them by the second packed metaclass pointer and checks every padding gap.
+The release checks also reject an overlapping unsigned `_mode` ivar.
+UIKit supplies the existing `UIPushButton` and both references
 to `UITransitionView`. The [SDK guest](transition-sdk.m) exercises nested
 containers, delegate identity, immediate replacement and detachment on
 release. Transition style 0 uses the same view tree as `UIWindow`; animated
@@ -217,8 +224,10 @@ frame at 1× and 1.5×. The same guest constructs a `UITableColumn` with a
 fractional width and distinct title and identifier. It replaces a visible
 `UISimpleTableCell` title, releases the column and checks the glyphs and
 cleared frame. The cell inherits `UIView`'s zero-frame layer initialization
-through `UITableCell`. Both editors still stop before entry at `UITextField`
-(0x7090).
+through `UITableCell`. `UITextField` provides a bordered label, copied text
+and a non-owning delegate. MobileTextEdit uses its own embedded text view
+for editing. Both releases still fault at preferences loading before any
+window appears (`dictionaryWithContentsOfFile:` at 0x2670 in 0.3.1).
 
 The [table provider](../../services/darwin-armv6-table.inc) asks the guest
 data source for the total row count and only requests cells intersecting

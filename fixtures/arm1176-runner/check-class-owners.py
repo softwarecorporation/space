@@ -100,6 +100,9 @@ def animation_layout(path):
 def text_view_layout(path):
     parent,size,fields,sends=class_record(path,'UIScroller')
     assert (parent,size)==('UIView',328)
+    assert fields['_delegate']==(36,'@')
+    assert sends['-setDelegate:']==('v12@0:4@8',0x323ca93c)
+    assert sends['-delegate']==('@8@0:4',0x323ca9e0)
     assert [fields[k][0] for k in ('_scrollerFlags','_leftRubberBandWidth','_rightRubberBandWidth',
         '_topRubberBandHeight','_bottomRubberBandHeight','_bottomBufferHeight')]==[48,80,84,88,92,96]
     assert sends['-setAllowsRubberBanding:']==('v12@0:4c8',0x323ca0e0)
@@ -353,6 +356,20 @@ def main():
             assert sends['-dealloc']==('v8@0:4',0x323bc04c)
             animation_layout(a.owner_directory/lib)
             text_view_layout(a.owner_directory/lib)
+            assert ext['.objc_class_name_UITextField']==(6237,(3,0,0,0))
+            parent,size,fields,sends=class_record(a.owner_directory/lib,'UITextField')
+            assert (parent,size)==('UIControl',204)
+            assert fields['_text']==(80,'@"NSString"')
+            assert fields['_textFieldFlags']==(124,'{?="borderStyle"b2"isEditing"b1"secureTextChanged"b1"guard"b1'
+                '"delegateRespondsToHandleKeyDown"b1"autosizeTextToFit"b1"verticallyCenterText"b1'
+                '"horizontallyCenterText"b1"isAnimating"b4"inactiveHasDimAppearance"b1}')
+            assert fields['_delegate']==(136,'@')
+            assert sends['-initWithFrame:']==('@24@0:4{CGRect={CGPoint=ff}{CGSize=ff}}8',0x323f27d0)
+            assert sends['-setBorderStyle:']==('v12@0:4i8',0x323f388c)
+            assert sends['-setText:']==('v12@0:4@8',0x323f2f90)
+            assert sends['-text']==('@8@0:4',0x323f2920)
+            assert sends['-delegate']==('@8@0:4',0x323f4460)
+            assert sends['-setDelegate:']==('v12@0:4@8',0x323f4458)
             parent,size,fields,sends=class_record(a.owner_directory/lib,'UITextLoupe')
             assert (parent,size)==('UIView',300)
             assert [fields['m_'+key][0] for key in ('webView','points','index','yOffset','firstUpdate','topConstrained')]==[

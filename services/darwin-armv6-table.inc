@@ -64,7 +64,6 @@ static void table_add(struct table *t,const char *cmd,id column) {
     if (!kind(column,&uikit_column) || objc_msgSend(t->columns,"count")) __builtin_trap();
     objc_msgSend(t->columns,"addObject:",column);
 }
-static void table_delegate(struct table *t,const char *cmd,id delegate) { t->base.delegate=delegate; }
 static void table_source(struct table *t,const char *cmd,id source) { t->source=source; }
 static id data_source(struct table *t,const char *cmd) { return t->source; }
 static id table_columns(struct table *t,const char *cmd) { return t->columns; }
@@ -127,8 +126,8 @@ static id table_drop(struct table *t,const char *cmd) {
     objc_msgSend(t->cells,"release");
     return view_dealloc((id)t,cmd);
 }
-LIST(table_methods,11,{"initWithFrame:","@24@0:4" RECT "8",(imp)table_init},
-     {"addTableColumn:","v12@0:4@8",(imp)table_add},{"setDelegate:","v12@0:4@8",(imp)table_delegate},
+LIST(table_methods,10,{"initWithFrame:","@24@0:4" RECT "8",(imp)table_init},
+     {"addTableColumn:","v12@0:4@8",(imp)table_add},
      {"setDataSource:","v12@0:4@8",(imp)table_source},METHOD("dataSource","@",data_source),
      METHOD("tableColumns","@",table_columns),METHOD("numberOfRows","i",table_rows),
      METHOD("selectedRow","i",selected_row),METHOD("reloadData","v",table_reload),

@@ -98,6 +98,7 @@ signed char key(id self,const char *sel,const unsigned char *e) {
         id column=init_column(send(*(id *)0x8028,"alloc"),"initWithTitle:identifier:width:",(id)0x6110,(id)0x6100,152.f);
         send(table,"addTableColumn:",column); send(column,"release");
         send(table,"setDataSource:",self); send(table,"setDelegate:",self);
+        require(send(table,"delegate")==self);
         send(table,"reloadData");
         require(send(table,"numberOfRows")== (id)3 && send(table,"selectedRow")== (id)-1);
         send((id)self[4],"addSubview:",table); send(table,"release");
@@ -107,6 +108,17 @@ signed char key(id self,const char *sel,const unsigned char *e) {
         require(send(table,"selectedRow")== (id)1);
         self[9]=1; send(table,"reloadData");
         require(send(table,"numberOfRows")== (id)1 && send(table,"selectedRow")== (id)-1);
+    }
+    if (k=='f') {
+        id cls=*(id *)0x8034;
+        require(cls[5]==204);
+        id field=send(send(cls,"alloc"),"initWithFrame:",(struct rect){16,160,152,32});
+        send(field,"setBorderStyle:",3); send(field,"setDelegate:",self);
+        require(send(field,"delegate")==self && (field[31]&3)==3);
+        send(field,"setText:",(id)0x6110);
+        send((id)self[4],"addSubview:",field); send(field,"release");
+        send(field,"setText:",(id)0x6100);
+        require(!!send(send(field,"text"),"isEqualToString:",(id)0x6100));
     }
     if (k=='p') {
         id gear=send(send(*(id *)0x8020,"alloc"),"initWithFrame:",(struct rect){120,80.6f,41.4f,41.4f});

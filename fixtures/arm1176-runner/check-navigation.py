@@ -167,6 +167,10 @@ async def check(image,out,small):
             reloaded=await capture('reloaded')
             glyphs(reloaded,24,121,136,'New','283744')
             assert pixel(reloaded,int(18*s),int(150*s))=='000000'
+            await hmp('sendkey f'); assert await read(b'\n')==b'f\n'
+            field=await capture('field')
+            assert pixel(field,int(16*s),int(160*s))=='415869'
+            assert matches(field,width,s,20,167+top/s,144,'New','ffffff',ink=0)
             await hmp('sendkey c'); assert await read(b'\n')==b'c\n'
             cleared=await capture('cleared'); assert pixel(cleared,10,100)==pixel(cleared,8,15)=='000000'
             assert pixel(cleared,int(24*s),int(70*s))=='000000'

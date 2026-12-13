@@ -48,7 +48,10 @@ static void display_indicators(struct scroller *s,const char *cmd) {
     if (s->flags[0]&(1u<<26)) s->flags[1]|=8u;
 }
 static void scroller_frame(id self,const char *cmd,struct rect frame) { init_frame(self,cmd,frame); }
-LIST(scroller_methods,7,{"initWithFrame:","@24@0:4" RECT "8",(imp)scroller_init},
+static void scroller_delegate(struct scroller *s,const char *cmd,id delegate) { s->delegate=delegate; }
+static id scroller_get_delegate(struct scroller *s,const char *cmd) { return s->delegate; }
+LIST(scroller_methods,9,{"initWithFrame:","@24@0:4" RECT "8",(imp)scroller_init},
+     {"setDelegate:","v12@0:4@8",(imp)scroller_delegate},METHOD("delegate","@",scroller_get_delegate),
      METHOD("displayScrollerIndicators","v",display_indicators),METHOD("_hideScrollIndicators","v",hide_indicators),
      {"setShowScrollerIndicators:","v12@0:4c8",(imp)show_indicators},
      {"setFrame:","v24@0:4" RECT "8",(imp)scroller_frame},
@@ -237,3 +240,47 @@ LIST(text_view_methods,18,{"initWithFrame:","@24@0:4" RECT "8",(imp)text_init},
      METHOD("isEditable","c",text_editable),METHOD("dealloc","v",text_dealloc));
 static const struct cls text_view_meta={&foundation_meta,&scroller_meta,"UITextView",0,0x4002,48};
 const struct cls uikit_text_view={&text_view_meta,&uikit_scroller,"UITextView",0,0x4001,sizeof(struct text_view),0,&text_view_methods};
+
+struct text_field {
+    struct control base;
+    id font; float size,padding[4],margin;
+    id text,text_font,color,caret;
+    unsigned selection[2],offset[2];
+    id placeholder; float progress; id traits; unsigned flags;
+    id style,placeholder_style,delegate;
+    unsigned reserved[16];
+};
+_Static_assert(sizeof(struct text_field)==204 && __builtin_offsetof(struct text_field,text)==80 &&
+               __builtin_offsetof(struct text_field,flags)==124 && __builtin_offsetof(struct text_field,delegate)==136,"UITextField");
+static void field_delegate(struct text_field *f,const char *cmd,id delegate) { f->delegate=delegate; }
+static id field_get_delegate(struct text_field *f,const char *cmd) { return f->delegate; }
+static id field_text(struct text_field *f,const char *cmd) { return f->text; }
+static void field_set_text(struct text_field *f,const char *cmd,id text) {
+    replace_string(&f->text,text,"");
+    repaint((id)f);
+}
+static void field_border(struct text_field *f,const char *cmd,unsigned style) {
+    if (style>3) __builtin_trap();
+    f->flags=(f->flags&~3u)|style;
+    repaint((id)f);
+}
+static void paint_field(id obj,struct box b) {
+    struct text_field *f=(struct text_field *)obj;
+    if ((f->flags&3) && b.w>2 && b.h>2) {
+        panel(b,0x415869);
+        panel((struct box){b.x+1,b.y+1,b.w-2,b.h-2},0xffffff);
+    }
+    if (f->text && b.w>10 && b.h>=20) {
+        struct box label={b.x+4,b.y+(b.h-18)/2,b.w-8,18};
+        uikit_raster(ui_state.visible,&label,0,(unsigned)objc_msgSend(f->text,"UTF8String"));
+    }
+}
+static id field_drop(struct text_field *f,const char *cmd) {
+    objc_msgSend(f->text,"release");
+    return view_dealloc((id)f,cmd);
+}
+LIST(field_methods,6,{"setBorderStyle:","v12@0:4i8",(imp)field_border},
+     {"setDelegate:","v12@0:4@8",(imp)field_delegate},METHOD("delegate","@",field_get_delegate),
+     {"setText:","v12@0:4@8",(imp)field_set_text},METHOD("text","@",field_text),METHOD("dealloc","v",field_drop));
+static const struct cls field_meta={&foundation_meta,&control_meta,"UITextField",0,0x4002,48};
+const struct cls uikit_text_field={&field_meta,&uikit_control,"UITextField",0,0x4001,sizeof(struct text_field),0,&field_methods};

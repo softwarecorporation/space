@@ -76,6 +76,7 @@ item: .asciz "UINavigationItem"
 column: .asciz "UITableColumn"
 cell: .asciz "UISimpleTableCell"
 table: .asciz "UITable"
+field: .asciz "UITextField"
 count_rows: .asciz "numberOfRowsInTable:"
 provide: .asciz "table:cellForRow:column:"
 rt: .asciz "i12@0:4@8"
@@ -107,6 +108,7 @@ refs: .incbin "navigation-pool.bin"
 .long gear+0x1000
 .long item+0x1000
 .long column+0x1000,cell+0x1000,table+0x1000
+.long field+0x1000
 refs_end:
 .org 0x6044
 sels: .incbin "navigation-sels.bin"

@@ -62,6 +62,8 @@ static struct box button(struct box b,int side,int n) {
 static int length(const char *s) { int n=0; while (s[n]) ++n; return n; }
 struct pick { float x,y; int button; id bar,view; };
 extern const struct cls uikit_text_view;
+extern const struct cls uikit_text_field;
+static void paint_field(id,struct box);
 extern const struct cls uikit_simple_cell;
 extern const struct cls uikit_table;
 static void visit_cell(id,struct box,struct pick *);
@@ -126,6 +128,8 @@ static void visit(id obj,struct box parent,struct pick *p) {
         paint_progress(obj,b);
     } else if (!p && kind(obj,&uikit_text_view)) {
         paint_text(obj,b);
+    } else if (!p && kind(obj,&uikit_text_field)) {
+        paint_field(obj,b);
     } else if (!p && objc_msgSend(obj,"respondsToSelector:","drawRect:")) {
         /* The current CGContext is window-local. Never dispatch a custom
          * draw into it under a transform/clip we do not implement. */

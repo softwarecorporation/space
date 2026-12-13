@@ -273,6 +273,22 @@ def ordinary_launches(root, out, args, cases, common, boot):
         work=out/'editor-020'; work.mkdir(exist_ok=True)
         subprocess.run([sys.executable,root/'fixtures/arm1176-runner/check-focused-input.py',image,work,'--textedit-020'],check=True)
 
+    for bundle,version,entry,digest in [
+        (args.mobiletextedit_030,'030','2560','69111b416deb786733f11684fcc309a24c9e4a5db93421eccb399efb032f3c71'),
+        (args.mobiletextedit_031,'031','2370','50951842931c914e063537fdaeaf59da6df61b70ec89ab657c964127dc69ec0e')]:
+        if not bundle: continue
+        editor=(bundle/'TextEdit').read_bytes()
+        assert hashlib.sha256(editor).hexdigest()==digest
+        header=f'ARMv6 entry {entry} segments 6 dylibs 9 imports 42 indirect 25 relocations 59\n'
+        label='mobiletextedit-'+version
+        check(label,bundle,[('darwinrun --display-info --work-surface TextEdit',header+'ARM exception\ndarwin: process exit 1')])
+        # Seven padded class pairs have the byte length of nine packed pairs.
+        for name,offset,value in [('class-gap',0x7950,1),('meta-gap',0x7790,1),('mode-overlap',0x7444,32)]:
+            changed=bytearray(editor)
+            struct.pack_into('<I',changed,offset,value)
+            exe=out/(label+'-'+name+'.macho'); exe.write_bytes(changed)
+            check(label+'-'+name,exe,[('darwinrun control',header+'ARM unsupported ObjC1 class graph; no entry\ndarwin: process exit 2')])
+
     def check_terminal(bundle, label, resources, startup, option):
         work=out/label
         selected=work/'Terminal.app'
@@ -448,6 +464,8 @@ def main():
     parser.add_argument('--sudoku', type=Path, help='unchanged Sudoku.app/Sudoku in its original flat bundle (not redistributed)')
     parser.add_argument('--mobiletextedit', type=Path, help='exercise the original MobileTextEdit v0.1 TextEdit.app bundle')
     parser.add_argument('--mobiletextedit-020', type=Path, help='exercise the original MobileTextEdit 0.2.0 TextEdit.app bundle')
+    parser.add_argument('--mobiletextedit-030', type=Path, help='exercise the original MobileTextEdit 0.3.0 TextEdit.app bundle')
+    parser.add_argument('--mobiletextedit-031', type=Path, help='exercise the original MobileTextEdit 0.3.1 TextEdit.app bundle')
     parser.add_argument('--mobileterminal', type=Path, help='check binding of the original MobileTerminal v85 Terminal.app bundle')
     parser.add_argument('--mobileterminal-v69', type=Path, help='exercise the original MobileTerminal v69 Terminal.app bundle')
     parser.add_argument('--mobileterminal-r73', type=Path, help='exercise the original MobileTerminal r73 Terminal.app bundle')

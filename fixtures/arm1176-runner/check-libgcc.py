@@ -78,7 +78,7 @@ fp=build('armfp-sdk.c','-DARMFP')
 check('armfp',fp,[('','ARM interpreted _exit\ndarwin: process exit 150'),(' w',deny)],3)
 ident='libarmfp.dylib'; path=fp.index(ident.encode()); sym=fp.index(b'___floatunsidf')
 dependency=bytearray(fp)
-for stamp in (1185904369,1185821113):
+for stamp in (1185904369,1185821113,1187437395):
     struct.pack_into('<I',dependency,path-12,stamp)
     check(f'armfp-dependency-{stamp}',dependency,[('','ARM resolved 1/3 references; first unsupported 3004 ___floatunsidf from libarmfp.dylib\n'
         'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')],3)

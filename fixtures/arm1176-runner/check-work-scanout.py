@@ -43,7 +43,7 @@ def text_run(image, width, top, scale, logical, family, string, origin, unit, re
             image[pos:pos+3]=bytes(int(ink*alpha+v*(1-alpha)+0.5) for v in image[pos:pos+3])
         x+=advance*unit*reflect
 
-def label_matches(img,width,scale,x,y,box_width,label,bg):
+def label_matches(img,width,scale,x,y,box_width,label,bg,ink=255):
     """Compare the whole control label to the face projected onto its actual background."""
     import struct
     x0,y0=int(x*scale),int(y*scale)
@@ -52,7 +52,7 @@ def label_matches(img,width,scale,x,y,box_width,label,bg):
     size=struct.unpack('f',struct.pack('f',min(13,(box_width-2)/ems)))[0]
     buf=bytearray(bytes.fromhex(bg)*w*h)
     text_run(buf,w,0,scale,(x+box_width,y+18),'sans',label.encode(),
-             (x+1,y+13),size/8,1,255,1,(x0,y0))
+             (x+1,y+13),size/8,1,ink,1,(x0,y0))
     return all(buf[r*w*3:(r+1)*w*3]==img[3*((r+y0)*width+x0):3*((r+y0)*width+x0+w)] for r in range(h))
 
 def check(image, breakpoint, out, width, height, top, work_height, setup, fixture):
