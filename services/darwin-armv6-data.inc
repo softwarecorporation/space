@@ -138,8 +138,8 @@ static int plist_strings(struct text_span *s,id result) {
     while (take_tag(s,"<string>")) {
         struct text_span value;
         if (!xml_text(s,"</string>",&value) || value.n>=string_bytes) return 0;
-        struct array_store *a=array_storage(result,1);
-        if (!a || a->count>=array_capacity) return 0;
+        struct array_store *a=array_storage(result,array_count(result,0)+1);
+        if (!a) return 0;
         id item=copy_bytes((id)&fs_string,value.p,value.n);
         if (!item) return 0;
         a->item[a->count++]=item; /* transfer the owned copy */
@@ -155,17 +155,12 @@ static int plist_array(struct text_span s,id result) {
         !(take_tag(&s,"<array>") && plist_strings(&s,result) && take_tag(&s,"</array>"))) return 0;
     return plist_end(s);
 }
-/* Validate the complete dictionary and its backing demand before allocating
- * any children. Empty arrays do not need an array store. */
-struct plist_fields { unsigned count,available; struct text_span keys[8],values[8]; };
+/* Validate the complete dictionary before allocating any children. */
+struct plist_fields { unsigned count; struct text_span keys[8],values[8]; };
 static int plist_field(void *ctx,struct text_span key,enum manifest_type type,struct text_span value) {
     struct plist_fields *f=ctx;
     if (type!=manifest_array || key.n>=192 || f->count==8) return 0;
     take_tag(&value,"");
-    if (value.n) {
-        if (!f->available) return 0;
-        --f->available;
-    }
     f->keys[f->count]=key;
     f->values[f->count++]=value;
     return 1;
@@ -174,8 +169,7 @@ static int plist_dict(struct text_span s,id result) {
     struct text_span empty=s;
     if (plist_start(&empty) && take_tag(&empty,"<dict/>")) return plist_end(empty);
     struct plist_fields f;
-    f.count=f.available=0;
-    for (unsigned i=0;i<array_stores;++i) if (!S->arrays[i].owner) ++f.available;
+    f.count=0;
     if (!manifest_fields(s,plist_field,&f)) return 0;
     __typeof__(DICT(result)) d=DICT(result);
     for (unsigned n=0;n<f.count;++n) {

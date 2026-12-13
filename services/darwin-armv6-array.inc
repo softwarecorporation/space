@@ -1,32 +1,31 @@
-/* Nonempty collections and positive capacity requests lease one bounded backing.
- * No pointer to the backing is returned to a guest method caller. */
-static struct array_store *array_storage(id self,int create) {
-    struct array_store *empty=0;
+/* Small collections use the object's private payload. Growing transfers
+ * references without sending a second round of retain messages. */
+static struct array_store *array_storage(id self,unsigned reserve) {
+    struct array_store *a=&S->file[index_of(self)].array;
+    if (a->count>array_capacity) __builtin_trap();
+    if (!reserve) return a->item ? a : 0;
+    if (reserve>array_capacity) return 0;
+    if (!a->item) a->item=a->local;
+    if (reserve<=local_items || a->item!=a->local) return a;
     for (unsigned i=0;i<array_stores;++i) {
-        struct array_store *a=&S->arrays[i];
-        if (a->owner==self) {
-            if (a->count>array_capacity) __builtin_trap();
-            return a;
-        }
-        /* Keep the first free slot so subsequent lookups reach it early.
-         * Continue scanning: an existing owner may follow a released slot. */
-        if (!empty && !a->owner) empty=a;
+        struct array_backing *b=&S->arrays[i];
+        if (b->owner) continue;
+        b->owner=self;
+        for (unsigned j=0;j<a->count;++j) b->item[j]=a->local[j];
+        a->item=b->item;
+        return a;
     }
-    if (!create || !empty) return 0;
-    empty->owner=self;
-    empty->count=0;
-    return empty;
+    return 0;
 }
 static id array_capacity_init(id self,const char *cmd,unsigned capacity) {
     if (array_storage(self,0)) __builtin_trap();
-    if (capacity>array_capacity || (capacity && !array_storage(self,1))) return release(self,0);
+    if (capacity && !array_storage(self,capacity)) return release(self,0);
     return self;
 }
 static void array_append(id self,const char *cmd,id value) {
-    struct array_store *a=array_storage(self,1);
-    if (!a) __builtin_trap();
-    unsigned n=a->count;
-    if (!value || n>=array_capacity) __builtin_trap();
+    unsigned n=S->file[index_of(self)].array.count;
+    struct array_store *a=array_storage(self,n+1);
+    if (!a || !value) __builtin_trap();
     a->count=UINT32_MAX; /* reject reentrant mutation during guest ownership sends */
     objc_msgSend(value,"retain");
     a->item[n]=value;
@@ -83,7 +82,11 @@ static void array_clear(id self,const char *cmd) {
             id value=a->item[--n]; a->item[n]=0;
             objc_msgSend(value,"release");
         }
-        a->owner=0;
+        if (a->item!=a->local) {
+            for (unsigned i=0;i<array_stores;++i) if (S->arrays[i].owner==self) S->arrays[i].owner=0;
+        }
+        a->item=0;
+        a->count=0;
     }
 }
 static id array_dealloc(id self,const char *cmd) {

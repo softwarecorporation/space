@@ -226,19 +226,21 @@ async def check_textedit(vm,read,qmp,out,version):
                 await click(-580,0); await screen('save-cancelled',b'draft')
                 await input_event('sendkey s'); await screen('resumed',b'drafts')
             else:
-                await click(450,-90); await picker('save-as',b'/var/root/Untitled.txt')
-                await click(-420,40)
-                for _ in 'var/root/Untitled.txt': await input_event('sendkey backspace')
-                for key in ('t','m','p','slash','a'): await input_event('sendkey '+key)
-                await input_event('mouse_move 420 -40'); await picker('destination',b'/tmp/a')
-                await click(0,0); await screen('saved',b'again')
-                async def reopen(suffix,expected):
+                async def save_as(leaf,text):
+                    await click(450,-90); await picker('save-as-'+leaf,b'/var/root/Untitled.txt')
+                    await click(-420,40)
+                    for _ in 'var/root/Untitled.txt': await input_event('sendkey backspace')
+                    for key in ('t','m','p','slash',leaf): await input_event('sendkey '+key)
+                    await input_event('mouse_move 420 -40'); await picker('destination-'+leaf,b'/tmp/'+leaf.encode())
+                    await click(0,0); await screen('saved-'+leaf,text)
+                    await click(0,380); await screen('cleared-'+leaf,b'')
+                async def reopen(suffix,expected,row=0):
+                    await click(-450,-290)
+                    await input_event('mouse_move 450 290')
                     await click(-580,0); await picker('recents'+suffix)
-                    await click(120,-280)
-                    await click(460,-100); await screen('reopened'+suffix,expected)
-                await click(0,380); await screen('cleared',b'')
-                await click(-450,-290)
-                await input_event('mouse_move 450 290')
+                    await click(120,-280+36*row)
+                    await click(460,-100-36*row); await screen('reopened'+suffix,expected)
+                await save_as('a',b'again')
                 await reopen('',b'again')
                 await click(-450,90)
                 for key in ('backspace','backspace','backspace','o'): await input_event('sendkey '+key)
@@ -246,10 +248,16 @@ async def check_textedit(vm,read,qmp,out,version):
                 await click(450,-90); await screen('overwritten',b'ago')
                 await input_event('sendkey x'); await screen('unsaved',b'agox')
                 await click(0,380); await screen('cleared-overwrite',b'')
+                await click(-450,-290)
+                for key in 'blue': await input_event('sendkey '+key)
+                await screen('blue',b'blue')
+                await save_as('b',b'blue')
+                await reopen('-two',b'blue',1)
+                await click(0,380); await screen('cleared-two',b'')
                 await reopen('-overwrite',b'ago')
             await input_event('sendkey ctrl-q')
             assert await read(b'space> ')==b'ARM interpreted _exit\ndarwin: process exit 0\nspace> '
-        print(f'PASS MobileTextEdit {version}: focused edits, Finder drag cancellation, Save As cancellation, relaunch, save and truncate /tmp/a, discard unsaved edit, reopen from Recents and clean exits')
+        print(f'PASS MobileTextEdit {version}: focused edits, Finder drag cancellation, Save As cancellation, relaunch, truncate /tmp/a, discard unsaved edit, reopen /tmp/b then /tmp/a and clean exits')
         return
     # At 13 points, 29 w's fit the 310-point line but the next x does not.
     wide=b'w'*29

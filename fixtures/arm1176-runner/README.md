@@ -135,7 +135,7 @@ The [SDK gate](check-foundation-files.py) extracts the unchanged `gameDataExists
 
 Configuration does not present anything. `popupAlertAnimated:` immediately draws the sheet above managed window content on the active focused work surface; it does not implement animation, SpringBoard windows or general alert-sheet layout. Buttons use zero-based default indices and one-based delegate tags. While a sheet is shown it owns pointer contacts; keyboard events cannot reach the covered view. Dismissal releases the presentation retain and repaints the content. The [navigation gate](check-navigation.py) checks scanout at both scales, uses the original `alertEvent:` and `alertSheet:buttonClicked:` IMPs, and distinguishes the Yes callback's `newGame` send from No and OK. Its board receiver is an observer, not a game generator. Missing focus refuses popup even if the alert was configured and the window has a writable surface.
 
-**Arrays.** On 1A543a, CoreFoundation's `NSArray` and `NSMutableArray` have four-byte public instances. Space keeps their elements in the Foundation RW/NX region, not inside the fragile object. Each nonempty array leases one of twelve stores of 128 guest references. Insertion retains each occurrence; deallocation releases each occurrence and returns the store. Only the mutable subclass implements `addObject:`. `initWithArray:` copies the references, not the backing. A factory result is autoreleased through the current guest pool.
+**Arrays.** On 1A543a, CoreFoundation's `NSArray` and `NSMutableArray` have four-byte public instances. Space keeps their elements in the Foundation RW/NX region, outside the fragile object. Each array fits 62 references in its existing 256-byte private payload alongside the count and item pointer. A larger reservation or the 63rd insertion leases one of twelve stores of 128 references. Moving the references preserves their retain counts. Clearing or releasing the array releases each occurrence and returns any leased store. Only the mutable subclass implements `addObject:`. `initWithArray:` copies the references, not the backing. A factory result is autoreleased through the current guest pool.
 
 The [SDK client](array-sdk.m) executes Sudoku's two original argument sequences and sends (`0x2ab0..0x2acb`, `0x2b5c..0x2b6f`) on the connected array receiver. It reads back the original Yes/No and OK CFSTRs in order, then drains the pool. This tests buttons, not `UIAlertSheet`. Another client appends to an 80-element array and reads indices 79 and 80. An independent loop appends 81 elements one at a time and reads the final element in one process turn. It reuses three constant objects: it does not allocate 81 cell instances or run `initCells`.
 
@@ -187,7 +187,7 @@ The [class-send gate](check-objc1.py) extracts the original `0x2580..0x259b` ins
 
 The Foundation variant executes the original `main` prefix (`0x2534..0x259b`), including the two pool sends, and branches to an [ARM observer](foundation-client.c) **before** `UIApplicationMain`. The executable defines just one `CheckChild : NSObject`, with no methods. In two layouts its `+[NSObject class]` result in `r2` follows the child record to its new address. The observer checks the parent/metaclass links, object `isa`, zeroed storage and `init` identity. Then it drains an inner pool, verifies only its objects become reusable, releases the outer pool, and verifies a retained object stays live until its balancing release. Both layouts exit 95. Omitting the Foundation dependency reports `CheckChild requires superclass NSObject`; requesting an unsupported compatibility version also refuses entry.
 
-Provider IMPs execute in guest RX memory; class, method and selector data are R/NX. Selecting Foundation maps a fresh 65,528-byte RW/NX arena per activation, separate from the translator's packed image storage. Foundation selects one of 128 ordinary slots (up to 96 bytes) or four large slots (97–424 bytes) by class size for both application and provider objects. Main and worker pool stacks each support four nested pools and 32 pending releases. Allocation returns nil when the requested size class is full. The gates fill both size classes independently and verify that reusing a slot clears its ivars without changing its neighbor. Invalid pool operations and exceeding the queue or nesting limit still fault. `drain` and non-GC pool `release` send `release` to pending objects newest first. An object's final `release` sends `dealloc`.
+Provider IMPs execute in guest RX memory; class, method and selector data are R/NX. Selecting Foundation maps a fresh 65,480-byte RW/NX arena per activation, separate from the translator's packed image storage. Foundation selects one of 128 ordinary slots (up to 96 bytes) or four large slots (97–424 bytes) by class size for both application and provider objects. Main and worker pool stacks each support four nested pools and 32 pending releases. Allocation returns nil when the requested size class is full. The gates fill both size classes independently and verify that reusing a slot clears its ivars without changing its neighbor. Invalid pool operations and exceeding the queue or nesting limit still fault. `drain` and non-GC pool `release` send `release` to pending objects newest first. An object's final `release` sends `dealloc`.
 
 **MobileTextEdit 0.2.0.** Pass `--mobiletextedit-020 /path/to/TextEdit.app` to
 `scripts/check-arm1176-macho.py` with the [original archive](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobiletextedit/MobileTextEdit_0_2_0.zip).
@@ -252,17 +252,18 @@ field before confirming Save. The app copies the path, uses its last
 component as the title and writes the document in Mac Roman. New must
 clear the text. The test taps the editor, opens Recents, selects the row
 and checks that Open restores `again`. The guest then shortens the text to
-`ago`, saves over the same file and appends an unsaved `x`. After New and
-a second Open, the scanout must show exactly `ago`, without the old tail
-or the unsaved edit. Both round trips happen within one launch.
+`ago`, saves over the same file and appends an unsaved `x`. New discards
+that edit. The guest saves `blue` to `/tmp/b` and clears the editor.
+Selecting the second row must restore `blue`. After another New, selecting
+the first row must restore `ago`, without the old tail or the unsaved edit.
 The app ignores write errors, so a title change alone cannot prove a save.
 Finder launch remains unsupported.
 
 The editor creates a recent-files array when its preferences are absent.
 The [Foundation guest](files-sdk.m) separately checks reading selected XML
 preference dictionaries up to 1,024 bytes, with up to eight keys mapping to
-arrays of printable ASCII strings without XML entities. Twelve array stores
-are shared across the process. `NSDictionary` can write up to 256 bytes of
+arrays of printable ASCII strings without XML entities. The test reads the
+two recent paths even with all twelve large stores in use. `NSDictionary` can write up to 256 bytes of
 XML to a guest scratch leaf using the existing property-list serializer.
 The SDK test keeps `/tmp/prefs.plist` across a status-0 exit and checks the
 arrays in a fresh process. Scratch writes truncate in place, so atomic

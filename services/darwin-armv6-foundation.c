@@ -11,8 +11,9 @@ extern id objc_msgSend(id, const char *, ...);
 
 /* Both historical public array classes have a four-byte fragile instance.
  * Store elements outside it, in the same activation-private RW/NX region. */
-enum { array_stores=12, array_capacity=128 };
-struct array_store { id owner; unsigned count; id item[array_capacity]; };
+enum { array_stores=12, array_capacity=128, local_items=62 };
+struct array_store { unsigned count; id *item; id local[local_items]; };
+struct array_backing { id owner; id item[array_capacity]; };
 
 struct pool_stack {
     struct { id pool; unsigned mark; } frame[pools];
@@ -26,8 +27,8 @@ struct state {
     struct large_object large[large_objects];
     struct { uint32_t refs; struct instance_extra extra; } slot[objects+large_objects];
     struct pool_stack pool[2];
-    struct array_store arrays[array_stores];
-    union { char path[256]; struct { unsigned count; id key[8],value[8]; } dict; } file[objects+large_objects];
+    struct array_backing arrays[array_stores];
+    union { char path[256]; struct { unsigned count; id key[8],value[8]; } dict; struct array_store array; } file[objects+large_objects];
     id bundle,manager;
     unsigned first_free;
     id main_thread,worker;
@@ -59,7 +60,8 @@ static __attribute__((noinline)) unsigned index_of(id self) {
 struct instance_extra *foundation_extra(id self) { return &S->slot[index_of(self)].extra; }
 static id install(unsigned i,id obj,const struct cls *c) {
     __builtin_memset_inline(&S->slot[i].extra,0,sizeof S->slot[i].extra);
-    S->file[i].dict.count=0; /* empty dictionary or empty path when reusing a slot */
+    S->file[i].array.count=0; /* also clears the dictionary count and path prefix */
+    S->file[i].array.item=0;
     S->slot[i].refs=1;
     obj->isa=c;
     return obj;

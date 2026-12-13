@@ -106,8 +106,12 @@ int observer(unsigned mode) {
         NSString *key=[r[7] stringWithCString:"recents" encoding:NSASCIIStringEncoding];
         if (!path || !key || !r[14] || deps[16]) return 72;
         if (mode=='t') {
-            for (unsigned i=0;i<6;++i)
-                if (![[[r[13] alloc] initWithCapacity:1] autorelease]) return 83;
+            // Leave every large backing live until process teardown.
+            for (unsigned i=0;i<12;++i)
+                if (![[r[13] alloc] initWithCapacity:128]) return 83;
+            NSDictionary *prefs=[r[14] dictionaryWithContentsOfFile:path];
+            NSArray *recent=[prefs objectForKey:key];
+            return [recent count]==2 && eq([[recent lastObject] UTF8String],"/tmp/b") ? 152 : 76;
         }
         if (mode=='a') {
             NSDictionary *source=[r[14] dictionaryWithContentsOfFile:path];
@@ -122,7 +126,7 @@ int observer(unsigned mode) {
         if (mode=='b') path=[r[7] stringWithCString:"/tmp/prefs.plist" encoding:NSASCIIStringEncoding];
         NSDictionary *prefs=[[r[14] dictionaryWithContentsOfFile:path] retain];
         [key retain]; [pool drain];
-        if (mode=='i' || mode=='t') {
+        if (mode=='i') {
             if (prefs) return 73;
         } else {
             if ([prefs class]!=r[14] || [prefs retainCount]!=1 || [prefs objectForKey:game]) return 74;
@@ -142,18 +146,22 @@ int observer(unsigned mode) {
         NSMutableArray *stores[12];
         if (!r[13] || deps[15] || [[r[13] alloc] initWithCapacity:129]) return 77;
         for (unsigned i=0;i<12;++i) {
-            stores[i]=[[r[13] alloc] initWithCapacity:i ? 1 : 128];
+            stores[i]=[[r[13] alloc] initWithCapacity:i ? 63 : 128];
             if (!stores[i] || [stores[i] count]) return 78;
         }
         NSMutableArray *lazy=[[r[13] alloc] initWithCapacity:0];
-        if (!lazy || [[r[13] alloc] initWithCapacity:1]) return 79;
+        if (!lazy || [[r[13] alloc] initWithCapacity:63]) return 79;
         [stores[0] addObject:probe];
         if ([stores[0] lastObject]!=probe || [probe retainCount]!=2) return 80;
-        for (unsigned i=0;i<12;++i) [stores[i] release];
-        if ([probe retainCount]!=1) return 81;
         [lazy addObject:probe];
-        if ([lazy count]!=1 || [lazy lastObject]!=probe) return 82;
-        [lazy release]; [probe release]; [pool drain]; return 153;
+        for (unsigned i=0;i<12;++i) [stores[i] release];
+        if ([probe retainCount]!=2 || [lazy lastObject]!=probe) return 81;
+        NSMutableArray *reuse=[[r[13] alloc] initWithCapacity:128];
+        if (!reuse || [reuse count]) return 82;
+        [reuse release];
+        [lazy release];
+        if ([probe retainCount]!=1) return 81;
+        [probe release]; [pool drain]; return 153;
     }
     if (mode=='W' || mode=='Z') {
         NSString *name=[r[7] stringWithCString:"moves.plist" encoding:NSASCIIStringEncoding];
