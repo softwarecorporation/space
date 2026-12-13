@@ -249,6 +249,13 @@ the backing. An authority denial stops the guest. On work surfaces the
 first available button takes focus without Tab. Fixed modals keep their
 existing Tab traversal.
 
+When a startup callback runs an Open panel, AppKit hides the startup
+window before showing the panel. Each handoff requires a fresh SHOW and
+seat check. On return AppKit restores the original responder and repaints
+the startup window, discarding pointer hits and presses from the previous
+generation. Only one window owns the seat. Drawing callbacks and further
+nesting cannot start another panel.
+
 A synchronous `NSAlert` during launch can use the same focused work loan
 before the startup loop begins. It checks SHOW and the seat again, presents
 one centered window and hides the surface on dismissal. No second input

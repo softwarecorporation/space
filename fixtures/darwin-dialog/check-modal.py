@@ -160,8 +160,13 @@ def run(image, out, mode, car=None, scale=1):
                     callback=b'connected: search delegate received needlea\n'
                     assert callback not in logfile.read_bytes()[mark:]
                     hmp('sendkey a')
-                    wait(lambda: caret(shot(name+'-edit'))>start,'search edit before focus change')
                     wait(lambda: callback in logfile.read_bytes()[mark:],'search delegate before focus change')
+                    if startup:
+                        wait(lambda: (frame:=opened(name+'-panel')) and pixel(frame,36,148)==focus,'nested Open panel')
+                        hmp('sendkey ret' if name=='open' else 'sendkey esc')
+                        result=b'selected LaunchProbe.app' if name=='open' else b'cancelled panel'
+                        wait(lambda: result in logfile.read_bytes()[mark:],'panel response')
+                    wait(lambda: caret(shot(name+'-edit'))>start,'search edit before focus change')
                     if startup:
                         # Tab belongs to the Space launcher on work surfaces.
                         if name=='open': move(left+500-960,top+81-540)

@@ -257,6 +257,16 @@ static unsigned edits;
         ![note.name isEqualToString:NSControlTextDidChangeNotification] ||
         !search.sendsWholeSearchString || ![search.stringValue isEqualToString:@"needlea"]) exit(86);
     puts("connected: search delegate received needlea");
+    if (startup) {
+        NSOpenPanel *panel=[NSOpenPanel openPanel];
+        panel.directoryURL=[NSURL fileURLWithPath:@"/Applications" isDirectory:YES];
+        NSInteger result=[panel runModal];
+        if (NSApp.modalWindow) exit(163);
+        if (result==NSModalResponseOK && [panel.URL.path isEqualToString:@"/Applications/LaunchProbe.app"])
+            puts("connected: selected LaunchProbe.app");
+        else if (result==NSModalResponseCancel && !panel.URL) puts("connected: cancelled panel");
+        else exit(164);
+    }
 }
 #endif
 #endif

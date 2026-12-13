@@ -120,6 +120,7 @@ static long show_work_window(int width,int height,struct backing *b)
     if (b) {
         int x=(area[2]-width)/2,y=(area[3]-height)/2;
         *b=(struct backing){(uint32_t *)SPACE_WORK_PIXELS+y*area[2]+x,width,height,area[2],area[3],x,y};
+        for (int i=0;i<b->pitch*b->rows;++i) ((uint32_t *)SPACE_WORK_PIXELS)[i]=surround;
     }
     return gen;
 }
@@ -594,21 +595,29 @@ static int search_edit(struct projected_control *c,unsigned key)
 static long window_loop(const void *app,struct projected_window *w,struct projected_control *choice,enum window_mode mode)
 {
     struct darwin_launch_slot *slot=modal_slot(app);
-    if (!w->content || slot->value || w->content->frame.x || w->content->frame.y ||
+    if (!w->content || w->content->frame.x || w->content->frame.y ||
         w->content->frame.w!=w->frame.w || w->content->frame.h!=w->frame.h) appkit_unsupported();
+    struct modal *parent=(void *)slot->value;
+    if (parent) {
+        if (mode!=open_dialog || parent->mode!=startup_window || !parent->generation || parent->stopped)
+            appkit_unsupported();
+        /* Preserve the responder, never a press or a seat generation. */
+        struct projected_control *focus=parent->focus;
+        app_hide(app);
+        parent->focus=focus;
+    }
     struct modal m={.w=w,.focus=w->initial,.mode=mode};
-    m.work=mode==startup_window || mode==modal_alert;
-    if (mode==open_dialog) {
+    m.work=mode==startup_window || mode==modal_alert || parent;
+    if (mode==open_dialog && !parent) {
         /* Fixed SHOW accepts NULL. A deferred work loan instead requires
          * a rectangle (EFAULT); never retry a denied grant as another loan. */
         m.generation=modal_call(SPACE_SURFACE_WINDOW,0);
         m.work=m.generation==-14;
-        if (m.work) m.focus=next_control(&m,0); /* Tab belongs to Space. */
     }
     const struct backing *b=&m.backing;
     if (m.work) {
         m.generation=show_work_window(coord(w->frame.w),coord(w->frame.h),&m.backing);
-        for (int i=0;i<b->pitch*b->rows;++i) ((uint32_t *)SPACE_WORK_PIXELS)[i]=surround;
+        if (mode==open_dialog) m.focus=next_control(&m,0); /* Tab belongs to Space. */
     } else {
         if (w->frame.w!=mw || w->frame.h!=mh || appkit_send(w->title,"lengthOfBytesUsingEncoding:",4UL))
             appkit_unsupported();
@@ -687,7 +696,9 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
         if (choice) app_hide(app);
         else { modal_send(m.generation,4,0); graphics_detach(&m); }
     }
-    slot->value=NULL; appkit_send(w,"release");
+    slot->value=parent;
+    if (parent) app_unhide(app);
+    appkit_send(w,"release");
     /* Without a visible seat the synchronous modal cannot wait for input. */
     return m.stopped ? m.code : -1001; /* NSModalResponseAbort */
 }

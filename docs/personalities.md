@@ -500,8 +500,11 @@ its selection while a retained copy of the previous result remains valid.
 The panel [hides its backing](compositor-client-split.md#cpl3-darwin-loans-bounded-pixels-or-a-focused-modal)
 between runs. The SDK probe selects by pointer and keyboard on the same
 work surface profile as Sloth. Sloth itself still exits at its missing-engine
-alert before this action. Nested panels inside a running window loop, host
-applications, multi-file results and launching the selection remain unsupported.
+alert before this action. The connected SDK guest opens the panel from a
+startup search delegate, verifies the selected `LaunchProbe.app` URL on
+Return and a nil URL on Escape after relaunch, then quits from the restored
+window. This supports one synchronous panel, not arbitrary nesting, host
+application discovery, multi-file results or launching the selection.
 
 Sloth creates mutable strings at `0x100008304` and `0x100009061`. The
 [SDK client](../fixtures/darwin-mutable-string/client.m) builds a permission
