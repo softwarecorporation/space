@@ -88,18 +88,27 @@ async def check_terminal(vm,read,qmp,out,version):
             if pixels[28*640*3:28*640*3+len(expected)]==expected: return
             await asyncio.sleep(.08)
         raise AssertionError(f'Missing terminal output {lines!r} in {path}')
-    for attempt in range(2):
+    first=b'$ ls: not found' if version==19 else b'Welcome!' if shell_view else None
+    for attempt in range(3 if version!=19 else 2):
         vm.stdin.write(b'darwinrun --display-info --focused-work-surface Terminal\n')
         await read(b'Child process: 2\nmaster fd: 7\n')
-        if version==19 or shell_view:
-            first=b'$ ls: not found' if version==19 else b'Welcome!'
-            await screen(f'prompt-{attempt}',[first,b'$ '])
-            if version==19:
-                # Only the lower text view accepts input, after a click.
-                await keys('x')
-                for cmd in ['mouse_move -430 -230','mouse_button 1','mouse_button 0']:
-                    await qmp('human-monitor-command',**{'command-line':cmd})
-                    await asyncio.sleep(.12)
+        await screen(f'prompt-{attempt}',[first,b'$ '] if first else [b'$ ',b''])
+        if version==19:
+            # The pointer stays over the lower editor across launches, focus does not.
+            await keys('x')
+            if not attempt: await qmp('human-monitor-command',**{'command-line':'mouse_move -430 -230'})
+            for cmd in ('mouse_button 1','mouse_button 0'):
+                await qmp('human-monitor-command',**{'command-line':cmd})
+                await asyncio.sleep(.12)
+        if not attempt:
+            await keys('echo fresh\n')
+            await screen('before-quit',([first] if first else [])+[b'$ fresh',b'$ '])
+            await keys('echo pending')
+            await qmp('human-monitor-command',**{'command-line':'sendkey ctrl-q'})
+            reply=await read(b'space> ')
+            assert reply.endswith(b'ARM interpreted _exit\ndarwin: process exit 0\nspace> '),reply[-200:]
+            continue
+        if first:
             await keys('echo hello\n' if version==19 else 'echo hellox\b\n')
             await screen('output',[first,b'$ hello',b'$ '])
             await keys('stty size\n')
@@ -109,12 +118,7 @@ async def check_terminal(vm,read,qmp,out,version):
                 await screen('unknown',[first,b'$ hello',b'$ '+size,b'$ test: not found',b'$ '])
             await qmp('human-monitor-command',**{'command-line':'sendkey tab'})
             check_focus_loss(await read(b'space> '))
-            if shell_view and not attempt:
-                continue
-            print(f'PASS MobileTerminal {version}: focused input, guest PTY output and focus revocation')
-            return
-        await screen(f'prompt-{attempt}',[b'$ ',b''])
-        if attempt:
+        elif attempt==2:
             await keys('stty size\n')
             # Each release supplies its own forkpty size, independent of scanout.
             await screen('size',[b'$ '+size,b'$ '])
@@ -136,7 +140,7 @@ async def check_terminal(vm,read,qmp,out,version):
             await keys('exit 43\n')
             # These releases reap the child but their SIGCHLD handlers exit 1.
             assert await read(b'space> ')==b'ARM interpreted _exit\ndarwin: process exit 1\nspace> '
-    print(f'PASS MobileTerminal {version}: guest PTY output, relaunch and focus revocation')
+    print(f'PASS MobileTerminal {version}: guest PTY output, clean Ctrl-Q, fresh input on relaunch and focus revocation')
 
 
 async def check_textedit(vm,read,qmp,out,version):
