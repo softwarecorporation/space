@@ -34,6 +34,27 @@ align 8, db 0
 NSAssertionHandlerKey_object equ $+8
 string_export 'NSAssertionHandlerKey', 'NSAssertionHandler'
 string_exports_finish
+section .string_exports
+times (DARWIN_RUNNING_LOOKUP-4-0x500e0000)-($-$$) db 0
+db 'PID1'
+extern running_lookup, running_url
+    jmp near running_lookup
+    jmp near running_pid
+    mov eax,DARWIN_RUNNING_APP
+    ret
+    mov rax,rdi
+    ret
+    jmp near running_bundle_url
+section .text
+running_pid:
+    cmp rdi,DARWIN_RUNNING_APP
+    jne foundation_unsupported
+    jmp process_identifier
+running_bundle_url:
+    cmp rdi,DARWIN_RUNNING_APP
+    jne foundation_unsupported
+    jmp running_url
+section .provider
 global script_class:data hidden, script_number_key:data hidden, script_message_key:data hidden
 extern script_init, script_init_url, script_copy, script_dealloc, script_run, script_event
 extern foundation_log

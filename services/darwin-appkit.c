@@ -1581,15 +1581,6 @@ const void *running_bundle_id(const void *self)
     return appkit_send(appkit_send(cls, "mainBundle"), "bundleIdentifier");
 }
 
-int running_pid(const void *self)
-{
-    int (*get_pid)(void) = LIBC(getpid);
-    if (self != current_running_app || !get_pid) appkit_unsupported();
-    int pid = get_pid();
-    if (pid <= 0) appkit_unsupported();
-    return pid;
-}
-
 #include "darwin-defaults-observation.inc"
 #include "darwin-popup.inc"
 #include "darwin-appkit-nib.inc"

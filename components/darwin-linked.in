@@ -212,6 +212,7 @@ fn darwin-header-worker(idx: Int, page: Int) -> Bool {
 fn darwin-worker-compatible() -> Bool {
   if darwin-queue-page == 0 { return false }
   let rx = load64(darwin-app-path + 4088)
+  let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
   for idx in 1..DARWIN-PROVIDER-COUNT {
     if (rx & (1 << idx)) == 0 { continue }
     let page = load64(darwin-provider-rows + idx * 16)
@@ -225,12 +226,10 @@ fn darwin-worker-compatible() -> Bool {
         if (rx & required) != required { return false }
       }
       else if load32(page + 988) != DARWIN-TAG-FWP1 || rx != required { return false }
-      let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
       if objc == 0 || (load32(objc + 4092) & 0x7fff) != 0x7fff || load32(objc + 0xfd0) != DARWIN-TAG-OWR1 { return false }
     }
     else if idx == DARWIN-COREFOUNDATION {
       if (rx & (1 << DARWIN-XML)) == 0 || load32(page + 4080) != DARWIN-TAG-CFW1 { return false }
-      let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
       if objc == 0 || load32(objc + 4040) != DARWIN-TAG-PRV1 { return false }
     }
     else if idx == DARWIN-LIBOBJC { if (load32(page + 4092) & DARWIN-OBJC-WORKER) == 0 { return false } }
@@ -387,8 +386,13 @@ var darwin-cf-imports: [DarwinCFImport] = [
   DarwinCFImport {provider: DARWIN-APPLICATIONSERVICES, symbols: "_AXUIElementCreateApplication", offset: 4084, tag: DARWIN-TAG-AXE1}]
 
 fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
-  let lib = load64(darwin-provider-rows + idx * 16)
+  let row = darwin-provider-rows + idx * 16
+  let lib = load64(row)
   if lib == 0 { return 0 }
+  let size = load32(row + 12)
+  let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
+  let features = 0
+  if objc != 0 { features = load32(objc + 4092) }
   let va = darwin-library-va[idx]
   let primary = load32(lib + 12)
   let count = primary
@@ -403,11 +407,10 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
     if cf-body == 8 && load32(lib + 0x764) != DARWIN-TAG-CFS2 { cf-body = 0 }
   }
   if cf-body {
-    let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
     if load32(lib + 4092) != DARWIN-TAG-CFR2 || objc == 0 { return 0 }
     if load32(lib + 0x764) != DARWIN-TAG-CFS2 && (cf-body >= 4 || load32(lib + 0x764) != DARWIN-TAG-CFS1) { return 0 }
     if cf-body != 8 {
-      if (load32(objc + 4092) & (DARWIN-OBJC-WORKER | 128)) != (DARWIN-OBJC-WORKER | 128) || load32(objc + 0xfc8) != DARWIN-TAG-PRV1 { return 0 }
+      if (features & (DARWIN-OBJC-WORKER | 128)) != (DARWIN-OBJC-WORKER | 128) || load32(objc + 0xfc8) != DARWIN-TAG-PRV1 { return 0 }
       if cf-body == 4 {
         if darwin-provider-symbol(DARWIN-FOUNDATION, "_OBJC_CLASS_$_NSString", 22) != 0x500021b8 { return 0 }
       } else if darwin-provider-symbol(DARWIN-FOUNDATION, "_OBJC_CLASS_$_NSMutableArray", 28) == 0 { return 0 }
@@ -423,23 +426,20 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
   }
   // Class rows stay in the primary directory for libobjc. The loader checked
   // the bounds of the overflow directory when selecting this Foundation image.
-  if idx == DARWIN-FOUNDATION && len > 18 && memcmp(name, "_OBJC_METACLASS_$_", 18) == 0 {
+  if idx == DARWIN-FOUNDATION && class-prefix == 18 {
     version = darwin-extra-version(lib)
     if version > 0 { count = count + load32(lib + 984) }
   }
-  if idx == DARWIN-CARBON && load32(darwin-provider-rows + idx * 16 + 12) == 8192 { count = count + 2 }
+  if idx == DARWIN-CARBON && size == 8192 { count = count + 2 }
   let i = 0
   while i < count {
     if i == primary {
       if idx == DARWIN-CARBON { p = lib + 0x12c } else { p = lib + load32(lib + 980) }
-      if version >= 2 { name-limit = load32(darwin-provider-rows + idx * 16 + 12) }
+      if version >= 2 { name-limit = size }
     }
     let off = load32(p)
     let target = load32(p + 4)
     if off < name-limit - len && load8(lib + off + len) == 0 && memcmp(name, lib + off, len) == 0 {
-      let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
-      let features = 0
-      if objc != 0 { features = load32(objc + 4092) }
       let prefix = darwin-objc-prefix(name, len)
       let cls = name + prefix
       let n = len - prefix
@@ -522,7 +522,6 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
       if cf-body {
         if (target & 7) != 0 || target > 4096 - 40 { return 0 }
         let meta = load64(lib + target)
-        let size = load32(darwin-provider-rows + idx * 16 + 12)
         if (meta & 7) != 0 || meta < va + 4096 || meta > va + size - 40 { return 0 }
         if class-prefix == 18 { return meta }
         return va + target
@@ -534,13 +533,18 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
     p = p + 8
     i = i + 1
   }
-  if idx == DARWIN-APPKIT && darwin-objc-prefix(name, len) != 0 {
-    let objc = load64(darwin-provider-rows + DARWIN-LIBOBJC * 16)
-    if objc == 0 || (load32(objc + 4092) & DARWIN-OBJC-BODY-CLASSES) == 0 { return 0 }
-    return darwin-appkit-classes(lib, load32(darwin-provider-rows + idx * 16 + 12), name, len)
+  if idx == DARWIN-APPKIT && class-prefix != 0 {
+    if (features & DARWIN-OBJC-BODY-CLASSES) == 0 { return 0 }
+    if darwin-li-name(name + class-prefix, len - class-prefix, "NSRunningApplication") != 0 {
+      let foundation = darwin-provider-rows + DARWIN-FOUNDATION * 16
+      if size < 8192 || load32(foundation + 12) < 8192 { return 0 }
+      if load32(lib + 0x19b8) != 0x31444950 || load32(load64(foundation) + 0x1620) != 0x31444950 { return 0 } // PID1
+      if darwin-provider-symbol(0, "_getpid", 7) == 0 { return 0 }
+    }
+    return darwin-appkit-classes(lib, size, name, len)
   }
   if (idx == DARWIN-APPKIT || idx == DARWIN-FOUNDATION) && len > 3 && memcmp(name, "_NS", 3) == 0 {
-    let slot = darwin-string-export(idx, lib, load32(darwin-provider-rows + idx * 16 + 12), name, len)
+    let slot = darwin-string-export(idx, lib, size, name, len)
     if slot != 0 && darwin-provider-symbol(DARWIN-FOUNDATION, "_OBJC_CLASS_$_NSString", 22) == 0x500021b8 { return slot }
   }
   return 0

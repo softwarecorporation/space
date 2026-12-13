@@ -1,6 +1,7 @@
 #import <AppKit/NSRunningApplication.h>
 #import <AppKit/NSWorkspace.h>
 #import <Foundation/NSString.h>
+#import <Foundation/NSURL.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -29,11 +30,14 @@ int main(int argc, char **argv) {
         [front class] != [NSRunningApplication class] || front != workspace.frontmostApplication) return 3;
     if (front.processIdentifier <= 0 || front.processIdentifier != getpid()) return 4;
     NSString *identifier = front.bundleIdentifier;
+    NSURL *url = front.bundleURL;
     if (!strcmp(argv[2], "-")) {
-        if (identifier) return 5;
+        if (identifier || url) return 5;
     } else {
         const char *bytes = [identifier UTF8String];
         if (!bytes || strcmp(bytes, argv[2])) return 6;
+        const char *path = url.path.UTF8String;
+        if (!path || strcmp(path, "/Applications/Probe.app")) return 9;
     }
     /* Destroy the fresh modal surface. The next query on the same workspace
      * must not reuse the app observed before the compositor revoked focus. */

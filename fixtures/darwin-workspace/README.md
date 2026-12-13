@@ -27,7 +27,11 @@ On main, this is `nil` unless the current activation has a focused surface
 and an input grant. There is no global application list. With a granted seat,
 the result is `[NSRunningApplication currentApplication]`; its process ID is
 the activation PID, and its bundle identifier comes from the main bundle, not
-the shell alias. AppKit remains non-executable on a dispatch worker.
+the shell alias. The bundled client checks that `bundleURL.path` is
+`/Applications/Probe.app`; the standalone client requires a nil URL.
+AppKit remains non-executable on a dispatch worker. The separate
+[worker client](../darwin-webview/xml-worker.m) exercises the Foundation
+identity methods without a seat and checks that unrelated PIDs return nil.
 
 Run the two QEMU boots against the same provider set as the release:
 

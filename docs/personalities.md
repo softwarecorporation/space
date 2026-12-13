@@ -304,11 +304,13 @@ With the helper grant, both runs retained the queue, submitted the refresh
 at `0x10000b9cc` and reached `+[FSUtils mountedFileSystems]` on the worker.
 Its `0x43c98`-byte frame now fits. Both launches passed `getfsstat`, parsed
 helper output with `substringFromIndex:` and converted the PID with `intValue`.
-They exit 127 at the worker's `+[NSRunningApplication runningApplicationWithProcessIdentifier:]`
-send at `0x100003c13`, before a process list appears. AppKit code remains
-non-executable on the worker. A PID lookup needs a worker-safe identity
-contract, not access to the seat or the host process list. Without the grant,
-launch still exits 127.
+Both runs resolved the current guest PID at `0x100003c13` and read its
+bundle URL and path. The next send, `+[NSWorkspace sharedWorkspace]` at
+`0x10000dbb5`, faults on the worker before `iconForFile:`. QEMU recorded
+a CPL3 instruction-fetch fault at `workspace_shared` in the AppKit body
+and exit −1 on each launch. No process list appears. The next boundary is
+the workspace singleton and selected bundle icon, without enabling UI code
+or global input on the worker. Without the helper grant, launch exits 127.
 
 The [string SDK client](../fixtures/darwin-string-split/split.m) checks UTF-16
 suffix offsets across supplementary scalars and embedded NULs. Past-end and
@@ -2151,6 +2153,18 @@ The [WebView client](../fixtures/darwin-webview/xml-worker.m) transfers an XPath
 result to main and reads back its view state. Calling a WebKit getter or an
 AppKit getter on either its header or body page from the worker faults the
 activation. Removing either `MUI1` marker refuses the queue import before entry.
+
+`NSRunningApplication` separates the current activation's identity from UI
+operations. Direct class and metaclass imports require `_getpid` and matching
+`PID1` tags after the AppKit and Foundation string directories (file offsets
+`0x19b8` and `0x1620`). AppKit supplies the immutable singleton. Foundation
+implements current application, local PID lookup, ownership, process ID and
+bundle URL. A different or invalid PID returns nil. The URL uses the main
+executable's packaged `Contents/MacOS` path; standalone executables have no
+bundle URL. Neither operation observes host processes or changes seat focus.
+The WebView worker checks identity across contexts and refuses unrelated PIDs.
+The [workspace client](../fixtures/darwin-workspace/frontmost.m) checks both
+URL cases and loss of frontmost status when the surface is destroyed.
 
 In signed Spectacle 1.2 build 672, Sparkle now binds `_dispatch_get_global_queue`
 at its libSystem ordinal. Its CoreFoundation imports include the default allocator,

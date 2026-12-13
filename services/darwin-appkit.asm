@@ -49,6 +49,13 @@ global text_change_string
 text_change_string equ $+8
 string_export 'NSControlTextDidChangeNotification', 'NSControlTextDidChangeNotification'
 string_exports_finish
+section .string_exports
+times (DARWIN_RUNNING_APP-8-0x50182000)-($-$$) db 0
+db 'PID1',0,0,0,0
+global current_running_app:data hidden
+current_running_app: dq running_app_class
+    times 16 dq 0                ; SDK 10.12 x86_64 private instance extent
+section .provider
 extern image_init_file, image_tiff, image_size, image_retain, image_release
 extern provider_image_size
 extern constraint_create, constraint_first, constraint_second, constraint_attr1, constraint_attr2
@@ -909,22 +916,22 @@ style_names running_app, 'NSRunningApplication'
 appkit_class running_app, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 136, running_methods, running_factories
 section .rodata
 align 8, db 0
-global current_running_app:data hidden
-current_running_app: dq running_app_class
-    times 16 dq 0                ; SDK 10.12 x86_64 private instance extent
-extern running_bundle_id, running_pid
-running_factories: dd 24,2
-    dq current_app_sel, object_types, running_current
+extern running_bundle_id
+running_factories: dd 24,3
+    dq current_app_sel, object_types, DARWIN_RUNNING_CURRENT
+    dq .lookup, .type, DARWIN_RUNNING_LOOKUP
     dq alloc_sel, object_types, appkit_unsupported
-running_methods: dd 24,4
+.lookup: db 'runningApplicationWithProcessIdentifier:',0
+.type: db '@20@0:8i16',0
+align 8, db 0
+running_methods: dd 24,5
     dq bundle_id_sel, object_types, running_bundle_id
-    dq pid_sel, pid_type, running_pid
-    dq retain_sel, object_types, font_self
-    dq release_sel, void_type, font_self
+    dq .url, object_types, DARWIN_RUNNING_URL
+    dq pid_sel, pid_type, DARWIN_RUNNING_PID
+    dq retain_sel, object_types, DARWIN_RUNNING_SELF
+    dq release_sel, void_type, DARWIN_RUNNING_SELF
+.url: db 'bundleURL',0
 current_app_sel: db 'currentApplication',0
 bundle_id_sel: db 'bundleIdentifier',0
 pid_sel: db 'processIdentifier',0
 pid_type: db 'i16@0:8',0
-section .text
-running_current: lea rax,[current_running_app]
-    ret

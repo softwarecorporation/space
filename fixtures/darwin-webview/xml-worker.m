@@ -1,4 +1,5 @@
 #import <AppKit/NSProgressIndicator.h>
+#import <AppKit/NSRunningApplication.h>
 #import <Foundation/NSXMLDocument.h>
 #import <WebKit/WebView.h>
 #include <dispatch/dispatch.h>
@@ -6,11 +7,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 enum probe { positive, webkit, appkit_header, appkit_body };
 static enum probe mode;
 static WebView *view;
 static NSProgressIndicator *indicator;
+static NSRunningApplication *main_app;
 static NSThread *main_thread, *worker_thread;
 static NSString *selected_name;
 enum phase { starting, published, checked, returned };
@@ -29,6 +32,16 @@ static void worker(void) {
     worker_thread = [NSThread currentThread];
     if (!worker_thread || worker_thread == main_thread || worker_thread.isMainThread ||
         [NSThread mainThread] != main_thread) exit(4);
+
+    pid_t pid = getpid();
+    NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+    if (app != main_app || [NSRunningApplication currentApplication] != app ||
+        [app retain] != app || app.processIdentifier != pid) exit(12);
+    [app release];
+    pid_t other = pid == 1 ? 2 : 1;
+    if ([NSRunningApplication runningApplicationWithProcessIdentifier:other] ||
+        [NSRunningApplication runningApplicationWithProcessIdentifier:0] ||
+        [NSRunningApplication runningApplicationWithProcessIdentifier:-1]) exit(13);
 
     NSString *xml = [NSString stringWithUTF8String:"<feed><other/><worker/></feed>"];
     NSError *error = nil;
@@ -69,6 +82,8 @@ int main(int argc, char **argv) {
 
     main_thread = [NSThread currentThread];
     if (!main_thread || !main_thread.isMainThread || main_thread != [NSThread mainThread]) return 1;
+    main_app = [NSRunningApplication currentApplication];
+    if (!main_app || main_app.processIdentifier != getpid()) return 11;
     NSRect frame = NSMakeRect(-3.25, 7.5, 41.75, 13.125);
     view = [[WebView alloc] initWithFrame:frame frameName:nil groupName:nil];
     indicator = [[NSProgressIndicator alloc] initWithFrame:frame];

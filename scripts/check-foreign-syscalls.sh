@@ -1123,12 +1123,18 @@ PY
   if python3 "$SCRIPT_DIR/pack-sci-image.py" "$KERNEL_BIN" "$BUILD_DIR/linked.bin" \
     "27:$BUILD_DIR/appkit-40.bin" 2>"$BUILD_DIR/appkit-error.log"; then exit 1; fi
   grep -qxF "invalid Darwin user library: $BUILD_DIR/appkit-40.bin" "$BUILD_DIR/appkit-error.log"
-  for provider in appkit webkit; do
-    appkit=appkit; webkit=webkit; offset=4048
-    if [[ $provider == appkit ]]; then appkit=appkit-legacy; else webkit=webkit-legacy; offset=4092; fi
+  for marker in appkit webkit appkit-pid foundation-pid; do
+    appkit=appkit; webkit=webkit; foundation_image=foundation-xml
+    case $marker in
+      appkit) provider=appkit; appkit=appkit-legacy; offset=4048 ;;
+      webkit) provider=webkit; webkit=webkit-legacy; offset=4092 ;;
+      appkit-pid) provider=appkit; appkit=appkit-legacy; offset=$((0x19b8)) ;;
+      foundation-pid) provider=foundation-xml; foundation_image=foundation-xml-legacy; offset=$((0x1620)) ;;
+    esac
     cp "$BUILD_DIR/$provider.bin" "$BUILD_DIR/$provider-legacy.bin"
     dd if=/dev/zero of="$BUILD_DIR/$provider-legacy.bin" bs=1 seek="$offset" count=4 conv=notrunc status=none
-    run_linked "xml-ui-worker-old-$provider" "$web" 'darwinrun web\n' "${transition_records[@]}" "27:$BUILD_DIR/$appkit.bin" "41:$BUILD_DIR/$webkit.bin"
+    run_linked "xml-ui-worker-old-$marker" "$web" 'darwinrun web\n' "$libsystem" "23:$BUILD_DIR/$foundation_image.bin" \
+      "$xml_objc" "$xml_parser" "27:$BUILD_DIR/$appkit.bin" "41:$BUILD_DIR/$webkit.bin"
     sed -n '/^space> darwinrun web$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' 'space> darwinrun web' "$worker_denied" 'space> halt')
   done
   run_linked transition-worker "$transitions" 'darwinrun transitions\n' "${transition_records[@]}" "33:$BUILD_DIR/quartzcore.bin"

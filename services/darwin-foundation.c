@@ -555,6 +555,12 @@ int process_identifier(const void *self, const void *sel)
     return pid;
 }
 
+const void *running_lookup(const void *cls, const void *sel, int pid)
+{
+    if (pid != process_identifier(cls, sel)) return NULL;
+    return (const void *)foundation_send(cls, "currentApplication");
+}
+
 extern __attribute__((visibility("hidden"))) const char handle_class[], pipe_class[];
 static void extra_retain(size_t *count);
 static int extra_drop_last(size_t *count);
@@ -3023,6 +3029,18 @@ static const void *directory_url(const void *path, const void **error)
     const void *url = (void *)foundation_send(cls, selector, path, 1);
     if (!url && error) *error = &directory_capacity_error;
     return foundation_borrow(url);
+}
+
+const void *running_url(void)
+{
+    const struct name_string *exe = executable_path(main_bundle());
+    size_t n = exe ? application_root_length(exe->bytes) : 0;
+    if (!n) return NULL;
+    const void *path = string_piece(exe->bytes, n);
+    if (!path) return NULL;
+    const void *url = directory_url(path, NULL);
+    foundation_release(path);
+    return url;
 }
 
 const void *manager_directory(const void *self, const char *cmd, unsigned long directory, unsigned long domain,
