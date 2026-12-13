@@ -25,6 +25,7 @@ extern const char openMeta[] asm("_OBJC_METACLASS_$_NSOpenPanel");
 
 @implementation OpenWithProbe
 - (void)openWith:(NSMenuItem *)sender {
+    result = -2; // Reserve -1 for a menu dismissed without a callback.
     if (sender.toolTip || ![sender.title isEqualToString:@"Select..."] ||
         ![sender.menu.title isEqualToString:@"/Applications/Panel.app/Contents/Resources/Marker"]) return;
     result = [picker runModal];
@@ -44,7 +45,7 @@ extern const char openMeta[] asm("_OBJC_METACLASS_$_NSOpenPanel");
 }
 @end
 
-static NSInteger chooseFromMenu(NSOpenPanel *panel, BOOL requestLaunch) {
+static NSInteger chooseFromMenu(NSOpenPanel *panel, BOOL requestLaunch, BOOL popup) {
     NSMenu *menu = [[NSMenu alloc] init];
     if (![menu.title isEqualToString:@""] || menu.numberOfItems) return -1;
     NSMenuItem *none = [[NSMenuItem alloc] initWithTitle:@"<None>" action:NULL keyEquivalent:@""];
@@ -74,6 +75,12 @@ static NSInteger chooseFromMenu(NSOpenPanel *panel, BOOL requestLaunch) {
     OpenWithProbe *probe = [OpenWithProbe new];
     probe->picker = panel;
     probe->result = -1;
+    if (popup) {
+        menu.autoenablesItems = NO;
+        NSMenuItem *disabled = [menu addItemWithTitle:@"Unavailable" action:@selector(openWith:) keyEquivalent:@""];
+        disabled.target = probe;
+        disabled.enabled = NO;
+    }
     NSMenuItem *item = [menu addItemWithTitle:@"Select..." action:@selector(openWith:) keyEquivalent:@""];
     NSData *pixels;
     @autoreleasepool {
@@ -89,7 +96,19 @@ static NSInteger chooseFromMenu(NSOpenPanel *panel, BOOL requestLaunch) {
     item.image = nil;
     if (item.image) return -1;
     item.target = probe;
-    [menu performActionForItemAtIndex:0];
+    if (popup) {
+        item.enabled = YES;
+        if ([menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(760, 650) inView:nil]) {
+            if (probe->result < 0) return -1;
+            puts("NSMenu: selected");
+        } else {
+            if (probe->result != -1) return -1;
+            probe->result = NSModalResponseCancel;
+            puts("NSMenu: cancelled");
+        }
+    } else {
+        [menu performActionForItemAtIndex:0];
+    }
     NSInteger result = probe->result;
     if (result == NSModalResponseOK) {
         NSString *application = panel.URLs[0].path;
@@ -126,7 +145,8 @@ int main(int argc, char **argv) {
     if (argc > 2 || (argc == 2 && strcmp(argv[1], "modal") && strcmp(argv[1], "applications") &&
                      strcmp(argv[1], "choose") && strcmp(argv[1], "extension") &&
                      strcmp(argv[1], "unfiltered") && strcmp(argv[1], "excluded") &&
-                     strcmp(argv[1], "reuse") && strcmp(argv[1], "launch") && strcmp(argv[1], "noicon"))) return 64;
+                     strcmp(argv[1], "reuse") && strcmp(argv[1], "launch") &&
+                     strcmp(argv[1], "popup") && strcmp(argv[1], "noicon"))) return 64;
     @autoreleasepool {
         if (argc == 2 && !strcmp(argv[1], "noicon")) {
             NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
@@ -219,8 +239,9 @@ int main(int argc, char **argv) {
                 if (reuse) panel.allowsMultipleSelection = YES;
                 NSInteger response;
                 @autoreleasepool {
-                    BOOL launch = !strcmp(argv[1], "launch");
-                    response = launch || !strcmp(argv[1], "choose") ? chooseFromMenu(panel, launch) : [panel runModal];
+                    BOOL popup = !strcmp(argv[1], "popup");
+                    BOOL launch = popup || !strcmp(argv[1], "launch");
+                    response = launch || !strcmp(argv[1], "choose") ? chooseFromMenu(panel, launch, popup) : [panel runModal];
                 }
                 if (other.URLs.count || other.URL) return 13;
                 if (response == NSModalResponseOK) {

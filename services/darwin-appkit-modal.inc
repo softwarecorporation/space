@@ -108,17 +108,23 @@ static void modal_commit(long gen) {
 /* SHOW validates the exact logical work rectangle. Only a matching seat
  * query authorizes input. Until we can scale the strike and hit tests
  * together, require physical pixels to coincide with logical units. */
-static long show_work_window(int width,int height,struct backing *b)
+static int coord(double d);
+static long show_work_window(int width,int height,struct backing *b,const struct view_rect *popup)
 {
     int area[10];
     if (modal_call2(SPACE_OUTPUT_WORK_AREA,sizeof area,(long)area) || area[8]!=area[9] ||
         width<=0 || height<=0 || width>area[2] || height>area[3] ||
         (uint64_t)area[2]*area[3]>SPACE_WORK_LIMIT/4) appkit_unsupported();
+    int x=(area[2]-width)/2,y=(area[3]-height)/2;
+    if (popup) {
+        x=coord(popup->x+area[4]-area[0]);
+        y=coord(area[5]+(double)area[7]-area[1]-popup->y);
+        if (x<0 || y<0 || x>area[2]-width || y>area[3]-height) appkit_unsupported();
+    }
     long gen=modal_call2(SPACE_SURFACE_WINDOW,0,(long)area);
     if (gen<=0 || modal_call(SPACE_SEAT_QUERY,0)!=gen || wire[511]!=(unsigned long)gen ||
         !wire[510] || wire[509]!=(((uint64_t)area[2]<<16)|area[3])) appkit_unsupported();
     if (b) {
-        int x=(area[2]-width)/2,y=(area[3]-height)/2;
         *b=(struct backing){(uint32_t *)SPACE_WORK_PIXELS+y*area[2]+x,width,height,area[2],area[3],x,y};
         for (int i=0;i<b->pitch*b->rows;++i) ((uint32_t *)SPACE_WORK_PIXELS)[i]=surround;
     }
@@ -230,8 +236,23 @@ void search_dealloc(struct projected_search *s)
     appkit_super_dealloc(s,search_class);
 }
 
-static void paint_control(struct projected_control *c,int focus,int down,int y0,int y1)
+enum { graphics_levels = 8 };
+struct modal {
+    struct projected_window *w;
+    struct backing backing;
+    enum window_mode mode;
+    int work;
+    struct projected_control *focus,*pressed,*hit;
+    long code, generation;
+    int stopped, painting;
+    void *context;              /* owned only while the window has a live loan */
+    uint32_t fill, saved_fill[graphics_levels];
+    unsigned depth;
+};
+
+static void paint_control(struct projected_control *c,const struct modal *m,int y0,int y1)
 {
+    int focus=c==m->focus,down=c==m->pressed && c==m->hit;
     if (c->isa==progress_class) return; /* Only hidden-when-stopped indicators are admitted. */
     struct area r=device_rect(c->frame);
     if (c->isa==box_class) {
@@ -254,6 +275,12 @@ static void paint_control(struct projected_control *c,int focus,int down,int y0,
         width+=glyphs[ch-32].advance;
     }
     int x=r.x;
+    if (m->mode==menu_tracking) {
+        if (width>r.w-20) appkit_unsupported();
+        if (focus) fill_box(r,y0,y1,down ? pressed_face : focused_edge);
+        draw_text(s,r,x+10,y0,y1,c->isa==field_class ? 0x676f76 : focus && !down ? face : ink);
+        return;
+    }
     if (c->isa==search_class) {
         if (r.w<48 || r.h<20) appkit_unsupported();
         fill_box(r,y0,y1,focus ? focused_edge : edge);
@@ -386,19 +413,6 @@ static void paint_image(struct projected_control *c,SpaceCarScratch *scratch)
 }
 #endif
 
-enum { graphics_levels = 8 };
-struct modal {
-    struct projected_window *w;
-    struct backing backing;
-    enum window_mode mode;
-    int work;
-    struct projected_control *focus,*pressed,*hit;
-    long code, generation;
-    int stopped, painting;
-    void *context;              /* owned only while the window has a live loan */
-    uint32_t fill, saved_fill[graphics_levels];
-    unsigned depth;
-};
 static struct modal *graphics_modal(void);
 static const struct backing *current_backing(void) { return &graphics_modal()->backing; }
 static void graphics_detach(struct modal *);
@@ -438,14 +452,14 @@ static void present(struct modal *m)
             struct area r=device_rect(c->frame);
             if (r.y<scratch_y+band && r.y+r.h>scratch_y) appkit_unsupported();
             paint_image(c,(SpaceCarScratch *)(origin+scratch_y*b->pitch));
-        } else paint_control(c,c==m->focus,c==m->pressed && c==m->hit,0,b->height);
+        } else paint_control(c,m,0,b->height);
     }
     if (images) {
         for (int i=scratch_y*b->pitch;i<(scratch_y+band)*b->pitch;++i) origin[i]=surround;
         fill_box((struct area){0,scratch_y,b->width,band},0,b->height,paper);
         for (size_t i=0;i<n;++i) {
             struct projected_control *c=appkit_send(rows,"objectAtIndex:",i);
-            if (c->isa!=image_view_class) paint_control(c,c==m->focus,c==m->pressed && c==m->hit,scratch_y,scratch_y+band);
+            if (c->isa!=image_view_class) paint_control(c,m,scratch_y,scratch_y+band);
         }
     }
     if (m->work && b->y>=28) {
@@ -509,7 +523,7 @@ void app_unhide(const void *app)
     struct modal *m=(void *)modal_slot(app)->value;
     if (!m || m->generation) return;
     long gen=m->work
-        ? show_work_window(m->backing.width,m->backing.height,&m->backing)
+        ? show_work_window(m->backing.width,m->backing.height,&m->backing,NULL)
         : modal_call(SPACE_SURFACE_WINDOW,0);
     if (gen<=0 || wire[511]!=(unsigned long)gen) appkit_unsupported();
     m->generation=gen;
@@ -607,7 +621,7 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
         parent->focus=focus;
     }
     struct modal m={.w=w,.focus=w->initial,.mode=mode};
-    m.work=mode==startup_window || mode==modal_alert || parent;
+    m.work=mode==startup_window || mode==modal_alert || mode==menu_tracking || parent;
     if (mode==open_dialog && !parent) {
         /* Fixed SHOW accepts NULL. A deferred work loan instead requires
          * a rectangle (EFAULT); never retry a denied grant as another loan. */
@@ -616,7 +630,7 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
     }
     const struct backing *b=&m.backing;
     if (m.work) {
-        m.generation=show_work_window(coord(w->frame.w),coord(w->frame.h),&m.backing);
+        m.generation=show_work_window(coord(w->frame.w),coord(w->frame.h),&m.backing,mode==menu_tracking ? &w->frame : NULL);
         if (mode==open_dialog) m.focus=next_control(&m,0); /* Tab belongs to Space. */
     } else {
         if (w->frame.w!=mw || w->frame.h!=mh || appkit_send(w->title,"lengthOfBytesUsingEncoding:",4UL))
@@ -654,6 +668,7 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
         } else if (op==1) { pointed=m.hit=m.pressed=NULL; }
         else if (op==3 && (unsigned)v==1) {
             if ((v>>32)==1) {
+                if (mode==menu_tracking && !pointed) stop_modal(app,NULL,0);
                 if (pointed) m.focus=pointed;
                 m.pressed=m.hit;
                 if (m.hit && m.hit->isa==search_class && !appkit_send(m.hit->value,"length")) m.pressed=NULL;
@@ -669,7 +684,7 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
             else appkit_unsupported();
         } else if (op==4 && (v>>32)==1) {
             unsigned key=v;
-            if (mode==open_dialog && key==27) stop_modal(app,NULL,0);
+            if ((mode==open_dialog || mode==menu_tracking) && key==27) stop_modal(app,NULL,0);
             else if (key=='\t') m.focus=next_control(&m,0);
             else if (m.focus && m.focus->isa==search_class) {
                 edited=search_edit(m.focus,key);
@@ -682,6 +697,7 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
         if (activate && gen==m.generation) {
             if (mode==modal_alert && activate==choice) stop_modal(app,NULL,1000); /* NSAlertFirstButtonReturn */
             else if (mode==open_dialog) stop_modal(app,NULL,activate==choice);
+            else if (mode==menu_tracking) stop_modal(app,NULL,activate->uid);
             else appkit_send(activate,"performClick:",app);
         }
         /* A callback can withdraw and reattach the window. Never carry a
@@ -693,7 +709,7 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
         if (!m.stopped && (edited || before!=(m.pressed==m.hit ? m.pressed : NULL) || m.focus!=old_focus || activate)) present(&m);
     }
     if (m.generation) {
-        if (choice) app_hide(app);
+        if (choice || mode==menu_tracking) app_hide(app);
         else { modal_send(m.generation,4,0); graphics_detach(&m); }
     }
     slot->value=parent;

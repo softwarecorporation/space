@@ -49,6 +49,30 @@ static struct projected_control *panel_control(struct projected_content *view,co
     return c;
 }
 
+signed char menu_popup(struct menu *menu,const char *cmd,const void *item,struct view_point at,const void *view)
+{
+    (void)cmd;
+    if (item || view || menu->autoenables || menu->count>nib_window_children) appkit_unsupported();
+    if (!menu->count) return 0;
+    int height=36*menu->count;
+    struct projected_window *w=window_content_init(new_instance(win_class),(struct view_rect){at.x,at.y,240,height});
+    for (unsigned i=0;i<menu->count;i++) {
+        struct menu_item *entry=menu->items[i];
+        const struct item_state *s=item_read(entry);
+        if (s->submenu || s->separator || s->image || (s->enabled && !s->action)) appkit_unsupported();
+        struct projected_control *row=panel_control(w->content,s->enabled ? button_class : field_class,
+            (struct view_rect){8,height-34-36*(int)i,224,32},entry->title);
+        row->uid=i+1;
+        if (!w->initial && s->enabled) w->initial=row;
+    }
+    long selected=window_loop((const void *)0x50005000,w,NULL,menu_tracking);
+    appkit_send(w,"release");
+    /* The action can open another modal. Release the popup seat first. */
+    if (selected<=0) return 0;
+    menu_perform(menu,NULL,selected-1);
+    return 1;
+}
+
 struct alert {
     const void *isa,*message,*info;
     struct projected_window *window;

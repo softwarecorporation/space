@@ -485,12 +485,21 @@ units without normalization. The selected CoreServices provider finds no
 handlers, so `URLForApplicationToOpenURL:` returns nil. A missing provider
 or a list without a known default is unsupported. The guest invokes
 `performActionForItemAtIndex:`. The `Select...` action reads the original path
-from the sender's menu before running the picker. QEMU input drives the picker;
-the menu itself is programmatic. `NSWorkspace.isFilePackageAtPath:` and the
+from the sender's menu before running the picker. In `choose` mode QEMU
+input drives only the picker. `NSWorkspace.isFilePackageAtPath:` and the
 picker both check the selected main application directory against the guest
 filesystem. The SDK client recognizes the returned bundle, rejects its
 `Contents` directory, the document and a nonexistent `.app`, and opens no
 document in another process. Other package types are unsupported.
+
+In `popup` mode the same client calls `popUpMenuPositioningItem:atLocation:inView:`
+with a screen point and nil item and view. QEMU checks Escape and a disabled
+row cancel without calling the target. Return and a pointer click on `Select...`
+each release the menu's seat before the action opens the picker. Choosing
+`Panel.app` delivers `Marker` to the running delegate as in `launch` mode.
+This supports a standalone, manually enabled list of up to 32 plain text rows
+that fits the work area. It does not present Sloth's process list, attach to a
+view, validate actions automatically or track submenus.
 
 The SDK client also checks `NSFileManager.displayNameAtPath:` for Sloth's
 menu labels. The method returns `Panel` for the selected application, while
@@ -2347,7 +2356,7 @@ launch notification. AppKit supplies `-[NSMenu submenuAction:]` and
 `-[NSApplication orderFrontStandardAboutPanel:]` even when the client does
 not reference their selectors. Connecting these actions does not present UI.
 The SDK client can replace their implementations and observe the sends; the
-stock implementations refuse dispatch because menu tracking and the standard
+stock implementations refuse dispatch because cascading submenus and the standard
 About window are not backed. This is not signed-release acceptance.
 
 On main, `-[NSApplication terminate:]` asks the current delegate's optional

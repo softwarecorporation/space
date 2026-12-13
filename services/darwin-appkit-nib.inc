@@ -344,7 +344,7 @@ static __attribute__((noinline)) void stage_main(const void *app,struct main_nib
         const struct nib_plan_object *o=&p->objects[i];
         if (o->kind==nib_window_template && (o->flags&nib_plan_visible)) {
             if (visible++) appkit_unsupported();
-            show_work_window(o->frame.w,o->frame.h,NULL);
+            show_work_window(o->frame.w,o->frame.h,NULL,NULL);
         }
     }
     check_direct_access(g);

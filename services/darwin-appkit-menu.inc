@@ -7,7 +7,7 @@ extern item_represented, item_set_represented
 extern item_image, item_set_image
 global submenu_action_sel, about_panel_sel
 align 8, db 0
-extern menu_remove_all, menu_add_title, menu_find_title, menu_array
+extern menu_remove_all, menu_add_title, menu_find_title, menu_array, menu_popup
 menu_methods: dd 24, (.end-$-8)/24
     dq delegate_sel, object_types, menu_delegate
     dq set_sel, setter_types, menu_set_delegate
@@ -27,12 +27,15 @@ menu_methods: dd 24, (.end-$-8)/24
     dq remove_item_sel, index_void_type, menu_remove
     dq remove_all_sel, void_type, menu_remove_all
     dq perform_item_sel, index_void_type, menu_perform
-    dq submenu_action_sel, setter_types, appkit_unsupported ; no menu tracking backend
+    dq .popup, .popup_type, menu_popup
+    dq submenu_action_sel, setter_types, appkit_unsupported ; no cascading submenus
     dq dealloc_menu_sel, void_type, menu_dealloc
 .end:
 .add_title: db 'addItemWithTitle:action:keyEquivalent:',0
 .find_title: db 'itemWithTitle:',0
 .array: db 'itemArray',0
+.popup: db 'popUpMenuPositioningItem:atLocation:inView:',0
+.popup_type: db 'c48@0:8@16{CGPoint=dd}24@40',0
 align 8, db 0
 item_class_methods: dd 24, 1
     dq separator_item_sel, object_types, item_separator

@@ -331,6 +331,33 @@ def run(image, out, mode, car=None, scale=1):
                 hmp('mouse_button 0')
                 assert b'NSOpenPanel: selected /Applications/Panel.app\n' in status(0)
                 assert pixel(shot('work-closed'),0,0)==bytes.fromhex('0b0909')
+                for grant in ('--display-info --work-surface ', '--focused-work-surface '):
+                    cmd('darwinrun '+grant+'panel popup'); status(127)
+                # AppKit screen (760,650) is (760,430) from the top left.
+                for action in ('escape','disabled','keyboard','pointer'):
+                    cmd(work+'popup')
+                    def menu_open():
+                        if b'process exit' in (s:=logfile.read_bytes()[mark:]): raise AssertionError(s)
+                        frame=shot('menu')
+                        return pixel(frame,198,108)==focus and pixel(frame,190,70)==paper
+                    wait(menu_open,'Select focus below disabled item')
+                    if action=='escape': hmp('sendkey esc')
+                    elif action=='keyboard': hmp('sendkey ret')
+                    else:
+                        move(0,-84 if action=='disabled' else 36)
+                        hmp('mouse_button 1')
+                        if action=='pointer':
+                            wait(lambda: pixel(shot('menu-down'),210,115)==bytes.fromhex('d3e3ef'),'Select pressed')
+                        hmp('mouse_button 0')
+                    if action in ('escape','disabled'):
+                        reply=status(0)
+                        assert b'NSMenu: cancelled\n' in reply and request not in reply
+                    else:
+                        wait(lambda: (frame:=opened('from-menu')) and pixel(frame,36,148)==focus,'picker after menu')
+                        hmp('sendkey ret')
+                        reply=status(0)
+                        assert b'NSMenu: selected\n' in reply and b'NSOpenPanel: delegate read Marker\n' in reply
+                    assert pixel(shot('menu-closed'),198,108)==bytes.fromhex('0b0909')
                 print('panel: modal and focused work loans, filters, reuse, relaunch and cancellation passed.')
                 return
             raw=None

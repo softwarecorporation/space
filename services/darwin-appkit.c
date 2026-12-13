@@ -398,7 +398,7 @@ static struct text_span map_main_archive(void)
 
 struct projected_window;
 struct projected_control;
-enum window_mode { modal_dialog, open_dialog, startup_window, modal_alert };
+enum window_mode { modal_dialog, open_dialog, startup_window, modal_alert, menu_tracking };
 static const void *connect_main_nib(const void *app,struct projected_window **startup);
 static long window_loop(const void *,struct projected_window *,struct projected_control *,enum window_mode);
 

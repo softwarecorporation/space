@@ -256,6 +256,13 @@ the startup window, discarding pointer hits and presses from the previous
 generation. Only one window owns the seat. Drawing callbacks and further
 nesting cannot start another panel.
 
+Standalone AppKit popup menus require display metadata and a focused work
+loan. AppKit converts the menu's top-left point from bottom-left screen
+coordinates to work pixels and rejects a rectangle outside the loan. It
+hides the popup and releases its seat before dispatching the selected item.
+An action that opens a picker must acquire a new generation. Neither the
+menu nor its selection grants file access.
+
 A synchronous `NSAlert` during launch can use the same focused work loan
 before the startup loop begins. It checks SHOW and the seat again, presents
 one centered window and hides the surface on dismissal. No second input
