@@ -293,9 +293,8 @@ _Static_assert(sizeof rune_locale==3156, "Libc-391.5.22 ARM32 _RuneLocale");
 _Static_assert(ARM_FOUNDATION_CODE+sizeof foundation_code<=ARM_LAYER_CODE &&
                ARM_FOUNDATION_RO+sizeof foundation_ro<=ARM_FOUNDATION_STATE &&
                ARM_FOUNDATION_STATE+arm_foundation_bytes<=ARM_UIKIT_CODE, "ARM Foundation mapping bounds");
-_Static_assert(ARM_UIKIT_STATE+arm_uikit_bytes<=ARM_CFSTRING_CODE && ARM_UIKIT_CODE+sizeof uikit_code<=ARM_STACK_BASE &&
-               ARM_LOG_RO+sizeof log_ro<=ARM_UIKIT_RO && ARM_UIKIT_RO+sizeof uikit_ro<=ARM_ARMFP_CODE &&
-               sizeof uikit_ro<=2*page, "ARM UIKit mapping bounds");
+_Static_assert(ARM_UIKIT_STATE+arm_uikit_bytes<=ARM_UIKIT_RO && ARM_UIKIT_RO+sizeof uikit_ro<=ARM_CFSTRING_CODE &&
+               ARM_UIKIT_CODE+sizeof uikit_code<=ARM_STACK_BASE, "ARM UIKit mapping bounds");
 _Static_assert(sizeof layer_code<=page && sizeof layer_ro<=page,"ARM LayerKit mapping bounds");
 _Static_assert(sizeof celestial_code<=page && sizeof celestial_ro<=page,"ARM Celestial mapping bounds");
 _Static_assert(sizeof cs_code<=page && sizeof cs_ro<=page,"ARM CoreSurface mapping bounds");
@@ -312,7 +311,7 @@ static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_fo
                                    VA_fs_dict,VA_fs_mutable_dict,VA_fs_coder,VA_fs_archive,VA_fs_unarchive,VA_foundation_thread,
                                    VA_fs_data,VA_fs_handle,VA_foundation_process,VA_fs_plist};
 static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view,VA_uikit_hardware,VA_uikit_window,
-                                   VA_uikit_navbar,VA_uikit_alert,VA_uikit_animation,VA_uikit_transform,VA_uikit_keyboard_impl,
+                                   VA_uikit_navbar,VA_uikit_nav_item,VA_uikit_alert,VA_uikit_animation,VA_uikit_transform,VA_uikit_keyboard_impl,
                                    VA_uikit_loupe,VA_uikit_scroller,VA_uikit_text_view,VA_uikit_keyboard,
                                    VA_uikit_control,VA_uikit_image_view,VA_uikit_image,VA_uikit_animator,VA_uikit_progress,
                                    VA_uikit_push_button,VA_uikit_three_part_button,VA_uikit_nav_bar_button,VA_uikit_transition};
@@ -435,6 +434,7 @@ static const struct arm_export exports[] = {
     CLASS_DEP(corefoundation,NSArray,foundation_array), CLASS_DEP(corefoundation,NSMutableArray,foundation_mutable_array),
     CLASS_DEP(uikit,UIApplication,uikit_application), CLASS_DEP(uikit,UIView,uikit_view), CLASS_DEP(uikit,UIWindow,uikit_window),
     CLASS_DEP(uikit,UINavigationBar,uikit_navbar), CLASS_DEP(uikit,UIHardware,uikit_hardware),
+    CLASS_DEP(uikit,UINavigationItem,uikit_nav_item),
     CLASS_DEP(uikit,UIAlertSheet,uikit_alert),
     CLASS_DEP(uikit,UITransitionView,uikit_transition), CLASS_DEP(uikit,UIPushButton,uikit_push_button),
     CLASS_DEP(uikit,UINavBarButton,uikit_nav_bar_button),

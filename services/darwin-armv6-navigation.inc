@@ -7,6 +7,25 @@ _Static_assert(sizeof(struct navbar)==64 && __builtin_offsetof(struct navbar,del
 extern const struct cls uikit_navbar;
 extern const struct cls uikit_push_button;
 extern const struct cls uikit_progress;
+extern const struct cls foundation_mutable_array;
+static void replace_string(id *,id,const char *);
+struct nav_item { const struct cls *isa; id title,back; int tag; id context,button_view,title_view; };
+_Static_assert(sizeof(struct nav_item)==28 && __builtin_offsetof(struct nav_item,title)==4,"1A543a UINavigationItem");
+static id item_title(struct nav_item *item,const char *cmd) { return item->title; }
+static id item_set_title(struct nav_item *item,const char *cmd,id title) {
+    replace_string(&item->title,title,"");
+    repaint(foundation_extra((id)item)->parent);
+    return (id)item;
+}
+static id item_drop(struct nav_item *item,const char *cmd) {
+    objc_msgSend(item->title,"release");
+    return foundation_dealloc((id)item,cmd);
+}
+LIST(item_methods,4,{"initWithTitle:","@12@0:4@8",(imp)item_set_title},
+     {"setTitle:","v12@0:4@8",(imp)item_set_title},METHOD("title","@",item_title),METHOD("dealloc","v",item_drop));
+static const struct cls item_meta={&foundation_meta,&foundation_meta,"UINavigationItem",0,0x4002,48};
+const struct cls uikit_nav_item={&item_meta,&foundation_object,"UINavigationItem",0,0x4001,sizeof(struct nav_item),0,&item_methods};
+static id top_item(struct navbar *bar,const char *cmd) { return objc_msgSend(bar->items,"lastObject"); }
 static int kind(id obj,const struct cls *wanted) {
     for (const struct cls *c=obj ? *(const struct cls **)obj : 0;c;c=c->super) if (c==wanted) return 1;
     return 0;
@@ -61,6 +80,18 @@ static void visit(id obj,struct box parent,struct pick *p) {
         else {
             unsigned style=(((struct navbar *)obj)->flags>>11)&7;
             panel(b,style==5 ? 0x202428 : style==3 ? 0x283744 : 0x536676);
+            id title=objc_msgSend(top_item((struct navbar *)obj,0),"title");
+            if (title && b.h>=18) {
+                const char *s=(const char *)objc_msgSend(title,"UTF8String");
+                int inset=(b.w-length(s)*8)/2;
+                for (int i=0;i<2;i++) {
+                    int n=length(e->title[i]);
+                    if (n && inset<n*8+28) inset=n*8+28;
+                }
+                if (inset<0) inset=0;
+                struct box label={b.x+inset,b.y+(b.h-18)/2,b.w-2*inset,18};
+                if (label.w>2) uikit_raster(ui_state.visible,&label,0xffffff,(unsigned)s);
+            }
         }
         for (int side=0;side<2;++side) {
             int n=length(e->title[side]); if (!n) continue;
@@ -217,7 +248,30 @@ static void disable(struct navbar *bar,const char *sel) { bar->flags=(bar->flags
 static signed char enabled(struct navbar *bar,const char *sel) {
     return !(bar->flags&0x7fe) && foundation_extra((id)bar)->parent && (bar->view.flags&(1u<<12));
 }
-LIST(nav_methods,8,{"showButtonsWithLeftTitle:rightTitle:leftBack:","v20@0:4@8@12c16",(imp)titles},
+static void hide_buttons(id bar,const char *cmd) { titles(bar,cmd,0,0,0); }
+static void push_item(struct navbar *bar,const char *cmd,id item) {
+    if (!kind(item,&uikit_nav_item) || foundation_extra(item)->parent) __builtin_trap();
+    if (!bar->items) bar->items=objc_msgSend(objc_msgSend((id)&foundation_mutable_array,"alloc"),"init");
+    if (!bar->items) __builtin_trap();
+    objc_msgSend(bar->items,"addObject:",item);
+    foundation_extra(item)->parent=(id)bar;
+    repaint((id)bar);
+}
+static void pop_item(struct navbar *bar,const char *cmd) {
+    id item=top_item(bar,0);
+    if (!item) return;
+    foundation_extra(item)->parent=0;
+    objc_msgSend(bar->items,"removeObjectAtIndex:",(unsigned)objc_msgSend(bar->items,"count")-1);
+    repaint((id)bar);
+}
+static id bar_drop(struct navbar *bar,const char *cmd) {
+    while (top_item(bar,0)) pop_item(bar,0);
+    objc_msgSend(bar->items,"release");
+    return view_dealloc((id)bar,cmd);
+}
+LIST(nav_methods,13,{"showButtonsWithLeftTitle:rightTitle:leftBack:","v20@0:4@8@12c16",(imp)titles},
+    METHOD("hideButtons","v",hide_buttons),METHOD("topItem","@",top_item),METHOD("dealloc","v",bar_drop),
+    {"pushNavigationItem:","v12@0:4@8",(imp)push_item},METHOD("popNavigationItem","v",pop_item),
     {"showButtonsWithLeftTitle:rightTitle:","v16@0:4@8@12",(imp)plain_titles},
     {"setDelegate:","v12@0:4@8",(imp)delegate},METHOD("delegate","@",get_delegate),
     {"setBarStyle:","v12@0:4i8",(imp)style},METHOD("enableAnimation","v",enable),METHOD("disableAnimation","v",disable),METHOD("isAnimationEnabled","c",enabled));

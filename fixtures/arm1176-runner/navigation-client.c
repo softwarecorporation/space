@@ -54,6 +54,16 @@ signed char key(id self,const char *sel,const unsigned char *e) {
     }
     unsigned k=*(const unsigned short *)(e+0x38);
     id bar=(id)self[5];
+    if (k=='j') {
+        id cls=*(id *)0x8024;
+        require(cls[5]==28);
+        id item=send(send(cls,"alloc"),"initWithTitle:",(id)0x6100);
+        send(bar,"pushNavigationItem:",item);
+        send(item,"release");
+        require(send(bar,"topItem")==item);
+    }
+    if (k=='k') send(send(bar,"topItem"),"setTitle:",(id)0x6110);
+    if (k=='l') send(bar,"popNavigationItem");
     if (k=='p') {
         id gear=send(send(*(id *)0x8020,"alloc"),"initWithFrame:",(struct rect){120,80.6f,41.4f,41.4f});
         send(gear,"setStyle:",5);

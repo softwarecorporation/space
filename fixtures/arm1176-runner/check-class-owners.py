@@ -280,6 +280,14 @@ def main():
             assert (parent,size,fields['_delegate'])==('UIView',48,(40,'@'))
             assert sends['-delegate'][0]=='@8@0:4' and sends['-setDelegate:'][0]=='v12@0:4@8'
             assert sends['-transition:toView:'][0]=='c16@0:4i8@12'
+            assert ext['.objc_class_name_UINavigationItem']==(6196,(3,0,0,0))
+            parent,size,fields,sends=class_record(a.owner_directory/lib,'UINavigationItem')
+            assert (parent,size,fields['_title'])==('NSObject',28,(4,'@"NSString"'))
+            assert sends['-title'][0]=='@8@0:4' and sends['-setTitle:'][0]=='v12@0:4@8'
+            assert sends['-initWithTitle:'][0]=='@12@0:4@8'
+            sends=class_record(a.owner_directory/lib,'UINavigationBar')[3]
+            assert sends['-pushNavigationItem:'][0]=='v12@0:4@8' and sends['-topItem'][0]=='@8@0:4'
+            assert sends['-popNavigationItem'][0]==sends['-hideButtons'][0]=='v8@0:4'
             for name,index in [('UIPushButton',6233),('UIThreePartButton',6296),('UINavBarButton',6193)]:
                 assert ext['.objc_class_name_'+name]==(index,(3,0,0,0))
             for name in ('UIAnimator','UIAnimation','UITransformAnimation','UIKeyboardImpl','UIKeyboard','UITextLoupe','UIScroller','UITextView',

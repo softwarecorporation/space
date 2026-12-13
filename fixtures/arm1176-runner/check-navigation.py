@@ -55,6 +55,13 @@ async def check(image,out,small):
             def glyphs(img,x,y,w,label,bg):
                 assert matches(img,width,s,x,y+top/s,w,label,bg),label
             glyphs(shown,12,15,28,'New','415869'); glyphs(shown,264,15,44,'Check','415869')
+            for key,title in [('j','New'),('k','Check'),('j','New'),('l','Check'),('l','')]:
+                await hmp('sendkey '+key); assert await read(b'\n')==key.encode()+b'\n'
+                frame=await capture('title-'+title)
+                if title:
+                    glyphs(frame,160-4*len(title),15,8*len(title),title,'283744')
+                    glyphs(frame,12,15,28,'New','415869'); glyphs(frame,264,15,44,'Check','415869')
+                else: assert frame==shown
             # Saturate at the top-left independent of the prior output mode.
             await hmp('sendkey i'); assert await read(b'\n')==b'i\n'
             assert await capture('configured')==shown

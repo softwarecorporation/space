@@ -46,7 +46,7 @@ MobileTerminal constructs two `UIImageView` instances with `init` and `initWithF
 
 The [CoreSurface gate](check-coresurface.py) exercises the buffer path of `UIView(UIImageViewImplementation) setImage:` (`0x3240d7f8`). Its [SDK client](coresurface-sdk.c) supplies a test-owned `SurfaceProbe`, not a replacement `UIImage`. The view reads `coreSurfaceBuffer` and a by-value `size`, preserves the origin, resizes the layer and exposes the same backing via `imageRef`. The client checks shared bytes, replacement, clearing and reuse of both buffer slots (exit 147). A CF key, a released buffer and a non-nil source without either backing each fault.
 
-MobileTerminal allocates `ShellKeyboard : UIKeyboard` at `0x334c` and sends `initWithFrame:` at `0x3398` with `(0,240,320,480)`. The [SDK guest](keyboard-view-sdk.m) checks this frame on the detached layer, resizing, the first keyboard's non-owning `activeKeyboard` identity and its removal at deallocation (exit 145). The 36-byte `UIKeyboard : UIView` and the 196-byte `UIKeyboardImpl : UIView` are separate [1A543a classes](check-class-owners.py). Two views share the return-key setting through the current implementation's byte at +188. UIKit's activation-private state holds the active pointer; the expanded read-only class records map at `0x1b6000`, separate from the current graphics context at `0x19c000`.
+MobileTerminal allocates `ShellKeyboard : UIKeyboard` at `0x334c` and sends `initWithFrame:` at `0x3398` with `(0,240,320,480)`. The [SDK guest](keyboard-view-sdk.m) checks this frame on the detached layer, resizing, the first keyboard's non-owning `activeKeyboard` identity and its removal at deallocation (exit 145). The 36-byte `UIKeyboard : UIView` and the 196-byte `UIKeyboardImpl : UIView` are separate [1A543a classes](check-class-owners.py). Two views share the return-key setting through the current implementation's byte at +188. UIKit's activation-private state holds the active pointer; the expanded read-only class records map at `0x19e000`, separate from the current graphics context at `0x19c000`.
 
 The subclass test relocates the release's `_kbOut` ivar record and executes its unchanged `kbOut` instructions (`0x2b00..0x2b27`) before and after the observer sets byte +36 (exit 146). It checks non-owning tap delegates, replacement translations and heartbeat cancellation on teardown. `UIView` supports one default-mode heartbeat per activation, before each focused wait, not a periodic timer. Tap recognition, animation playback and on-screen keyboard artwork remain unsupported.
 
@@ -205,14 +205,17 @@ dictionaries up to eight levels below the root within one 192-byte `NSData`.
 Other formats, oversized output and unsupported values return nil with an
 error description. No plist reader or cross-application launch is provided.
 
-**MobileTextEdit 0.3.0 and 0.3.1.** Both original images resolve 79/84
+**MobileTextEdit 0.3.0 and 0.3.1.** Both original images resolve 80/84
 references. UIKit supplies the existing `UIPushButton` and both references
 to `UITransitionView`. The [SDK guest](transition-sdk.m) exercises nested
 containers, delegate identity, immediate replacement and detachment on
 release. Transition style 0 uses the same view tree as `UIWindow`; animated
-styles return NO without moving the child. Both editors still stop before
-entry at `UINavigationItem` (0x7044). The other missing classes are
-`UITable`, `UITableColumn`, `UISimpleTableCell` and `UITextField`.
+styles return NO without moving the child. The [navigation guest](check-navigation.py)
+pushes two `UINavigationItem` objects, changes the top title and pops both.
+It checks the centered glyphs, both buttons and restoration of the original
+frame at 1× and 1.5×. Both editors still stop before entry at
+`UISimpleTableCell` (0x7084). `UITable`, `UITableColumn` and `UITextField`
+are also missing.
 
 **MobileTextEdit v0.1.** Pass `--mobiletextedit /path/to/TextEdit.app` to
 `scripts/check-arm1176-macho.py` with the [archived release](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobiletextedit/MobileTextEdit%20v0.1.zip).

@@ -72,6 +72,7 @@ board: .asciz "ContentProbe"
 app: .asciz "UIApplication"
 view: .asciz "UIView"
 gear: .asciz "UIProgressIndicator"
+item: .asciz "UINavigationItem"
 root: .asciz "NSObject"
 launch: .asciz "applicationDidFinishLaunching:"
 action: .asciz "navigationBar:buttonClicked:"
@@ -97,6 +98,7 @@ refs: .incbin "navigation-pool.bin"
 .long board+0x1000
 .incbin "alert-classes.bin"
 .long gear+0x1000
+.long item+0x1000
 refs_end:
 .org 0x6044
 sels: .incbin "navigation-sels.bin"
