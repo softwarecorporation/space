@@ -340,7 +340,7 @@ static int output_bytes(struct json_output *out, const char *p, size_t n)
 
 static int output_string(struct json_output *out, const void *s)
 {
-    static const char hex[] = "0123456789abcdef";
+    static const char hex[] = {'0','1','2','3','4','5','6','7','8','9','a','b','c','d','e','f'};
     size_t n = foundation_send(s, byte_length_sel, 4UL);
     const char *p = (void *)foundation_send(s, utf8_sel);
     if (!p || n > max_data_bytes || !output_bytes(out,"\"",1)) return 0;

@@ -1503,6 +1503,11 @@ and the matching releases on removal and final array release. Static class
 objects can be elements; their class-side `retain` and `release` do not extend
 the lifetime of ordinary instances. Guest arrays inherit `count` and indexed
 reads from `NSArray`, hold up to 32 elements, and have no autorelease pool.
+`mutableCopy` and `mutableCopyWithZone:` (null zone) create independent
+mutable arrays. `addObjectsFromArray:` holds an immutable source or snapshots
+a mutable one before insertion, so appending an array to itself visits each
+original element once. Each insertion uses the existing retain and mutation
+checks.
 Removing at `count` terminates the client with status 127 rather than raising
 the catchable `NSRangeException` provided by macOS.
 Lookup 75 resolves `NSMutableCharacterSet` at Foundation ordinal 2. To filter
@@ -1627,7 +1632,9 @@ or schedule animation.
 
 Signed Sparkle resolves `NSString` at lookup 86 and Foundation's `NSTask` at
 lookup 87 (ordinal 2). The [unlaunched task client](../fixtures/darwin-task/)
-passed on macOS and Space. Two tasks copy their launch paths and argument
+checks Sloth's `lsofArguments` sequence in QEMU with plain and XML Foundation.
+It copies three arguments, appends `-n` and `-P`, and verifies that subsequent
+edits leave all five task arguments intact. Two tasks copy their launch paths and argument
 arrays and retain their assigned streams independently. Replacing a stream
 releases its prior handle or pipe; the other task can still transfer bytes
 through a shared pipe. A fresh task borrows descriptors 0, 1 and 2. No handle

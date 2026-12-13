@@ -29,6 +29,14 @@ static __attribute__((noinline)) void *foundation_alloc(const void *cls)
 }
 
 extern __attribute__((visibility("hidden"))) const char zone_copy_sel[], release_sel[], retain_sel[], count_sel[], at_sel[];
+extern __attribute__((visibility("hidden"))) const char equal_sel[], lookup_sel[];
+extern __attribute__((visibility("hidden"))) const char set_object_type[sizeof "v24@0:8@16"],
+    void_type[sizeof "v16@0:8"], path_bool_type[sizeof "c24@0:8@16"];
+static __attribute__((noinline)) signed char foundation_equal(const void *self, const void *other)
+{
+    return (signed char)foundation_send(self, equal_sel, other);
+}
+
 static __attribute__((noinline)) void *foundation_copy(const void *object)
 {
     return (void *)foundation_send(object, zone_copy_sel, NULL);
@@ -892,8 +900,8 @@ static int action_takes_object(const void *target, const char *action)
 {
     const char *types = receiver_types(target, action);
     if (types) {
-        if (equal_bytes(types, "v@:@", sizeof "v@:@") || equal_bytes(types, "v24@0:8@16", sizeof "v24@0:8@16")) return 1;
-        if (equal_bytes(types, "v@:", sizeof "v@:") || equal_bytes(types, "v16@0:8", sizeof "v16@0:8")) return 0;
+        if (equal_bytes(types, "v@:@", sizeof "v@:@") || equal_bytes(types, set_object_type, sizeof set_object_type)) return 1;
+        if (equal_bytes(types, "v@:", sizeof "v@:") || equal_bytes(types, void_type, sizeof void_type)) return 0;
     }
     foundation_unsupported();
 }
@@ -943,7 +951,7 @@ static int matches_delay(const struct delay_block *b, const struct delay_block *
     while (*a && *a == *q) { ++a; ++q; }
     if (*a != *q) return 0;
     return b->argument == query->argument || (b->argument && query->argument &&
-        key_has_equality(b->argument) && (signed char)foundation_send(b->argument,"isEqual:",query->argument));
+        key_has_equality(b->argument) && foundation_equal(b->argument, query->argument));
 }
 
 static void submit_main(const void *block)
@@ -1151,7 +1159,7 @@ static __attribute__((noinline)) const void *array_object(const void *source, si
     return (const void *)foundation_send(source, at_sel, index);
 }
 
-static struct owned_array *array_snapshot(const void *source, const struct array_range *range, const void *append)
+static struct owned_array *array_snapshot(const void *source, const struct array_range *range, const void *append, const void *cls)
 {
     struct mutable_array *mutable = *(const void *const *)source == mutable_array_class ? (void *)source : NULL;
     if (mutable) collection_enter(&mutable->busy, 0);
@@ -1159,7 +1167,7 @@ static struct owned_array *array_snapshot(const void *source, const struct array
     size_t start = range ? range->start : 0, length = range ? range->length : count;
     if (start > count || length > count - start || length > array_capacity - (append != NULL))
         foundation_unsupported();
-    struct owned_array *result = foundation_alloc(owned_array_class);
+    struct owned_array *result = foundation_alloc(cls);
     if (result) {
         for (size_t i = 0; i < length; ++i)
             array_store(result, array_object(source, start + i));
@@ -1172,7 +1180,7 @@ static struct owned_array *array_snapshot(const void *source, const struct array
 const void *array_subrange(const void *source, const void *sel, struct array_range range)
 {
     (void)sel;
-    return foundation_borrow(array_snapshot(source, &range, NULL));
+    return foundation_borrow(array_snapshot(source, &range, NULL, owned_array_class));
 }
 
 const void *array_last(const void *source, const void *sel)
@@ -1186,7 +1194,7 @@ struct owned_array *array_appending(const void *source, const void *sel, const v
 {
     (void)sel;
     if (!object) foundation_unsupported();
-    return array_snapshot(source, NULL, object);
+    return array_snapshot(source, NULL, object, owned_array_class);
 }
 
 struct array_visit_block {
@@ -1265,7 +1273,25 @@ void owned_array_release(struct owned_array *a, const void *sel)
 struct owned_array *array_copy(struct owned_array *a, const void *sel, const void *zone)
 {
     if (zone) foundation_unsupported();
-    return a->isa == owned_array_class ? owned_array_retain(a, sel) : array_snapshot(a, NULL, NULL);
+    return a->isa == owned_array_class ? owned_array_retain(a, sel) : array_snapshot(a, NULL, NULL, owned_array_class);
+}
+
+struct owned_array *array_mutable_copy(const void *source, const void *sel, const void *zone)
+{
+    (void)sel;
+    if (zone) foundation_unsupported();
+    return array_snapshot(source, NULL, NULL, mutable_array_class);
+}
+
+void mutable_array_extend(struct mutable_array *a, const void *sel, const void *source)
+{
+    if (!source || a->slots.isa != mutable_array_class) foundation_unsupported();
+    /* Pin immutable inputs and snapshot mutable ones (including self) before
+     * array_store invokes guest retain methods and takes the write lease. */
+    struct owned_array *copy = array_copy((void *)source, sel, NULL);
+    if (!copy || copy->count > array_capacity) foundation_unsupported();
+    for (size_t i = 0; i < copy->count; ++i) array_store(&a->slots, copy->objects[i]);
+    owned_array_release(copy, sel);
 }
 
 extern __attribute__((visibility("hidden"))) const char array_enumerator_class[];
@@ -1559,9 +1585,9 @@ const void *dictionary_all_values(struct dictionary *d, const void *sel)
 static int key_has_equality(const void *key)
 {
     if (!(*(const uint32_t *)0x50003ffc & 128)) return 0; /* older string-only runtime */
-    const char *types = receiver_types(key, "isEqual:");
+    const char *types = receiver_types(key, equal_sel);
     if (!types) return 0;
-    if (!equal_bytes(types, "c24@0:8@16", sizeof "c24@0:8@16") &&
+    if (!equal_bytes(types, path_bool_type, sizeof path_bool_type) &&
         !equal_bytes(types, "c@:@", sizeof "c@:@")) foundation_unsupported();
     return 1;
 }
@@ -1576,11 +1602,11 @@ static size_t dictionary_find(const struct dictionary *dict, const void *key,
         const struct pair *pair = &dict->pairs[i];
         if (pair->key == key) return i;
         if (!query) {
-            if ((signed char)foundation_send(key, "isEqual:", pair->key)) return i;
+            if (foundation_equal(key, pair->key)) return i;
             continue;
         }
         if (key_has_equality(pair->key)) {
-            if ((signed char)foundation_send(pair->key, "isEqual:", key)) return i;
+            if (foundation_equal(pair->key, key)) return i;
             continue;
         }
         size_t m;
@@ -1700,7 +1726,7 @@ extern __attribute__((visibility("hidden"))) const char bundle_class[], legacy_b
 signed char comparison_equal(const void *self, const void *cmd, const void *other)
 {
     (void)cmd;
-    return (signed char)foundation_send(self,"isEqual:",other);
+    return foundation_equal(self, other);
 }
 
 /* Main and framework bundles each have one canonical object per launch. */
@@ -1830,7 +1856,7 @@ const void *bundle_image(const void *bundle,const char *cmd,const void *key)
         !(*(const uint32_t *)0x50003ffc & 128)) return NULL;
     const void **cls=provider_lookup((const char *)0x50004000,"_OBJC_CLASS_$_NSImage",sizeof "_OBJC_CLASS_$_NSImage");
     const char *(*types)(const void *,const char *)=(void *)0x50003fe0;
-    static const char selector[]="spaceMainBundleImageForResource:";
+    const char *selector = "spaceMainBundleImageForResource:";
     return cls && types(*cls,selector) ? (const void *)foundation_send(cls,selector,key) : NULL;
 }
 
@@ -2313,8 +2339,8 @@ void center_add(struct center *c, const void *sel, const void *observer, const c
 static int pin_notification_object(const void *object)
 {
     if (!object) return 0;
-    int counted = receiver_types(object, "retain") != NULL;
-    if (counted != (receiver_types(object, "release") != NULL)) foundation_unsupported();
+    int counted = receiver_types(object, retain_sel) != NULL;
+    if (counted != (receiver_types(object, release_sel) != NULL)) foundation_unsupported();
     if (counted) {
         checked_retain(object);
     } else if ((uintptr_t)object - 0x50005000 >= 4096 &&
@@ -2501,7 +2527,7 @@ void error_release(struct error *error, const void *sel)
 const void *error_description(const struct error *error, const void *sel)
 {
     (void)sel;
-    const void *text = (void *)foundation_send(error->info, "objectForKey:", NSLocalizedDescriptionKey_object);
+    const void *text = (void *)foundation_send(error->info, lookup_sel, NSLocalizedDescriptionKey_object);
     if (!text) foundation_unsupported(); /* no localized domain/code fallback */
     return text;
 }
@@ -2905,7 +2931,7 @@ static const void *directory_url(const void *path, const void **error)
     /* NSURL is owned by the selected CoreFoundation image. */
     if (!(*(const uint32_t *)0x4ffffff8 & (1u << 7)) || (*(const uint32_t *)0x50003ffc & 384) != 384) return NULL;
     const void *cls = cf_lookup("_OBJC_CLASS_$_NSURL", sizeof "_OBJC_CLASS_$_NSURL");
-    static const char selector[] = "fileURLWithPath:isDirectory:";
+    const char *selector = "fileURLWithPath:isDirectory:";
     if (!cls || !receiver_types(cls, selector)) return NULL;
     const void *url = (void *)foundation_send(cls, selector, path, 1);
     if (!url && error) *error = &directory_capacity_error;

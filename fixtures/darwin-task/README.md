@@ -6,6 +6,12 @@ tasks for nil paths and arguments and standard handles on descriptors 0, 1
 and 2. Two tasks then get different launch paths and snapshots of the same
 mutable argument list, taken on either side of an edit.
 
+The client also follows Sloth's `lsofArguments` path with name lookup off.
+It takes a mutable copy of `-F`, `fpPcntuaTdDiR`, `+c0`, appends `-n` and
+`-P` together, and assigns the result to the first task. Removing the first
+element and appending the list to itself must produce eight entries in order
+without changing either literal or either task's arguments.
+
 One task retains a pipe’s reader and writer separately as its standard input
 and output. After releasing the pipe, the client sends three binary bytes
 through the retained handles. It sets standard output to nil, checks the
@@ -45,6 +51,6 @@ bash fixtures/darwin-task/rebuild.sh \
   .amp/in/orb-backup/task-null-fixture
 ```
 
-The script compares the result byte-for-byte with `task.macho` (19,032 bytes;
-SHA-256 `f8264f798d2628d9fb51bfeb6d9ca4aedf238bc8087c4a9f7e0f27028a9438ed`).
+The script compares the result byte-for-byte with `task.macho` (19,296 bytes;
+SHA-256 `4c5b5082121ed7c1ebeaee09c1b36273bc2528256dca51d471e04449a8605c5d`).
 The x86_64 PIE binds `_OBJC_CLASS_$_NSTask` at Foundation ordinal 2.

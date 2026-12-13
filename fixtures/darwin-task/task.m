@@ -47,6 +47,26 @@ static int check(void) {
     if ([a count] != 2 || [b count] != 1 || !matches([a objectAtIndex:0], "one") ||
         !matches([a objectAtIndex:1], "two") || !matches([b objectAtIndex:0], "two")) return 3;
 
+    // Sloth's lsofArguments with DNS and port name lookup disabled.
+    NSArray *base = @[@"-F", @"fpPcntuaTdDiR", @"+c0"], *noDNS = @[@"-n", @"-P"];
+    source = [base mutableCopy];
+    [source addObjectsFromArray:noDNS];
+    [left setArguments:source];
+    [source removeObjectAtIndex:0];
+    [source addObjectsFromArray:source];
+    if ([source count] != 8 || [base count] != 3 || [noDNS count] != 2) return 13;
+    const char *expected[] = {"-F", "fpPcntuaTdDiR", "+c0", "-n", "-P"};
+    for (unsigned i = 0; i < 8; ++i)
+        if (!matches([source objectAtIndex:i], expected[1 + i % 4])) return 14;
+    [source release];
+    a = [left arguments];
+    b = [right arguments];
+    if ([a count] != 5 || [b count] != 1 || !matches([b objectAtIndex:0], "two")) return 15;
+    for (unsigned i = 0; i < 5; ++i) {
+        NSString *original = i < 3 ? [base objectAtIndex:i] : [noDNS objectAtIndex:i - 3];
+        if (!matches(original, expected[i]) || !matches([a objectAtIndex:i], expected[i])) return 16;
+    }
+
     NSPipe *ends = [[NSPipe alloc] init], *shared = [[NSPipe alloc] init];
     if (!ends || !shared || ends == shared) return 4;
     NSFileHandle *reader = [ends fileHandleForReading], *writer = [ends fileHandleForWriting];

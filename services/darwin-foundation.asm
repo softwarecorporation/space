@@ -56,7 +56,7 @@ extern dictionary_create, dictionary_empty, dictionary_lookup, dictionary_init_f
 extern dictionary_copy, dictionary_retain, dictionary_release, dictionary_all_keys, dictionary_all_values
 extern mutable_dict_set, mutable_dict_remove, mutable_dict_subscript, dictionary_batch
 extern mutable_array_create, mutable_array_add, mutable_array_remove, owned_array_retain, owned_array_release
-extern array_from_objects, array_appending, array_copy
+extern array_from_objects, array_appending, array_copy, array_mutable_copy, mutable_array_extend
 extern array_enumerate, array_next, array_next_batch, enumerator_retain, enumerator_release
 global array_class, owned_array_class, array_enumerator_class
 extern task_init, task_path, task_set_path, task_args, task_set_args, task_in, task_set_in
@@ -230,7 +230,7 @@ section .rodata
 align 8, db 0
 bundle_methods:
     dd 24, 8
-    dq .equal, path_bool_type, bundle_equal
+    dq equal_sel, path_bool_type, bundle_equal
     dq path_sel, object_type, executable_path
     dq resource_sel, resource_type, bundle_resource_path
     dq .list_sel, resource_type, bundle_resource_paths
@@ -238,10 +238,12 @@ bundle_methods:
     dq bundle_identifier_sel, object_type, bundle_identifier
     dq bundle_info_sel, lookup_type, bundle_lookup
     dq .info, object_type, bundle_dictionary
-.equal: db 'isEqual:',0
 .info: db 'infoDictionary',0
 .image_sel: db 'imageForResource:',0
 .list_sel: db 'pathsForResourcesOfType:inDirectory:',0
+global equal_sel:data hidden, lookup_sel:data hidden
+global set_object_type:data hidden, void_type:data hidden, path_bool_type:data hidden
+equal_sel: db 'isEqual:',0
 extern bundle_identifier, bundle_lookup, bundle_dictionary
 extern bundle_image, string_append, bundle_equal, comparison_equal
 align 8, db 0
@@ -537,13 +539,15 @@ owned_array_methods: dd 24, 5
     dq next_batch_sel, next_batch_type, owned_array_batch
 extern array_visit, array_last, array_subrange
 array_methods:
-    dd 24, 9
+    dd 24, 11
     dq count_sel, length_type, array_count
     dq at_sel, at_type, array_at
     dq indexed_sel, at_type, array_at
     dq enumerate_sel, object_type, array_enumerate
     dq appending_sel, lookup_type, array_appending
     dq zone_copy_sel, zone_type, array_copy
+    dq mutable_copy_sel, object_type, array_mutable_copy_default
+    dq mutable_copy_zone_sel, zone_type, array_mutable_copy
     dq visit_sel, visit_type, array_visit
     dq .last_sel, object_type, array_last
     dq .range_sel, .range_type, array_subrange
@@ -565,6 +569,9 @@ applications_string: dq string_class, applications_path
 empty_paths: dq owned_array_class, 0, 0
 local_paths: dq owned_array_class, 1, applications_string
 section .text
+array_mutable_copy_default:
+    xor edx,edx
+    jmp array_mutable_copy
 array_count:
     mov rax,[rdi+8]
     ret
@@ -922,8 +929,9 @@ set_field_sel: db 'setValue:forHTTPHeaderField:',0
 mutable_copy_zone_sel: db 'mutableCopyWithZone:',0
 mutable_copy_sel: db 'mutableCopy',0
 align 8, db 0
-mutable_array_methods: dd 24, 5
+mutable_array_methods: dd 24, 6
     dq add_sel, set_object_type, mutable_array_add
+    dq extend_sel, set_object_type, mutable_array_extend
     dq remove_sel, remove_type, mutable_array_remove
     dq retain_sel, object_type, owned_array_retain
     dq release_sel, void_type, owned_array_release
@@ -932,6 +940,7 @@ mutable_array_class_methods: dd 24, 1
     dq array_sel, object_type, mutable_array_create
 array_sel: db 'array',0
 add_sel: db 'addObject:',0
+extend_sel: db 'addObjectsFromArray:',0
 remove_sel: db 'removeObjectAtIndex:',0
 remove_type: db 'v24@0:8Q16',0
 align 8, db 0
