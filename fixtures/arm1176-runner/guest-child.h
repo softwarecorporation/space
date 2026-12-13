@@ -5,12 +5,23 @@ static int child_stopped;
 static uint32_t child_handler;
 static unsigned char *snapshot_end;
 
-/* A plain fork runs to completion before the parent resumes. Its descriptors
- * borrow the parent's open endpoints, so a child close only drops an alias.
- * The translator's private streams (3,4) never enter this table. */
-enum { child_fd_count=13 };
+/* Child aliases borrow linked endpoints. A parent close immediately hides
+ * its slot, but cannot release it while a suspended child still owns it. */
 static int child_fd[child_fd_count];
-static unsigned child_cloexec;
+static unsigned child_cloexec, parent_closed;
+static int waiting_writer;
+
+static int child_owns(int fd) {
+    for (int i=0;i<child_fd_count;++i) if (child_fd[i]==fd) return 1;
+    return 0;
+}
+
+static void release_parent_slots(int exiting) {
+    for (int i=5;i<child_fd_count;++i) if ((parent_closed & (1u<<i)) && (exiting || !child_owns(i))) {
+        if (close_pipe_slot(i)) deny();
+        parent_closed&=~(1u<<i);
+    }
+}
 
 static void inherit_descriptors(void) {
     child_cloexec=0;
@@ -112,6 +123,8 @@ static uint32_t fork_guest(void) {
 }
 
 static void reapable_child(unsigned status) {
+    release_parent_slots(1);
+    waiting_writer=0;
     replacement_count=0;
     cpu.r[1]=child_handler;
     child_status=status;

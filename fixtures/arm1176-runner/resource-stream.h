@@ -58,12 +58,25 @@ static uint32_t stream_open(uint32_t path_va,uint32_t mode_va) {
     return stream_failure(EMFILE,0);
 }
 
+/* Linked pipe slots may be fragmented. Remember the actual writer, not fd+1. */
+enum { child_fd_count=13 };
+static int pipe_writer[child_fd_count];
+
+static int close_pipe_slot(int fd) {
+    int rc=close(fd);
+    if (!rc) for (int i=5;i<child_fd_count;++i)
+        if (i==fd || pipe_writer[i]==fd) pipe_writer[i]=0;
+    return rc;
+}
+
 static uint32_t stream_call(unsigned op,const uint32_t r[4]) {
     if (op==stdio_open) return stream_open(r[0],r[1]);
     if (op==fd_pipe) {
         int pair[2];
         void *out=span(r[0],sizeof pair,wr);
         if (pipe(pair)<0) return stream_failure(errno,UINT32_MAX);
+        if (pair[0]<5 || pair[0]>=child_fd_count || pair[1]<5 || pair[1]>=child_fd_count) deny();
+        pipe_writer[pair[0]]=pair[1];
         memcpy(out,pair,sizeof pair);
         return 0;
     }
@@ -77,7 +90,7 @@ static uint32_t stream_call(unsigned op,const uint32_t r[4]) {
             return result<0 ? stream_failure(-result,UINT32_MAX) : (uint32_t)result;
         }
         ssize_t rc;
-        if (op==fd_close) rc=close(fd);
+        if (op==fd_close) rc=close_pipe_slot(fd);
         else {
             if (r[2]>65536) return stream_failure(EINVAL,UINT32_MAX);
             void *buf=r[2] ? span(r[1],r[2],op==fd_read ? wr : rd) : NULL;

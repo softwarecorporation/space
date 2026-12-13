@@ -2541,7 +2541,7 @@ It runs without an Apple kernel and refuses entry when required imports are miss
 | --- | --- | --- |
 | [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip) | Opens its board, reports “Not Solved” for an incomplete board and “Solved!” for a solution entered by tapping. Confirming **New Game** loads the second bundled puzzle. Cancelling keeps the edits. | The [gameplay check](../fixtures/arm1176-runner/check-sudoku-window.py) uses a focused foreground surface. It does not establish save and restore across launches. |
 | [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | With display information, a focused work surface and a selected ARM shell, the original app shows the prompt, accepts keyboard commands, displays child output and reaps the child on exit. | The test shell supports `echo`, `stty size` and `exit`. The raw PTY has no local echo. The plain-text buffer holds 255 UTF-8 bytes. There is no on-screen keyboard or WebKit. |
-| [iPhone Chess r23](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-chess/Chess-r23.zip) | The [original executable](../scripts/check-arm1176-macho.py) resolves all 229 references. With display metadata and a work surface it configures both sheets, checks for saved moves and enters `newGame` with either a missing or empty `board.plist`. | Selecting `gnuchess` grants read access only. The 261,296-byte engine also exceeds the 16 KiB child limit and requires concurrent pipe I/O. The reader retries a closed descriptor after reaping the failed child. No playable board or audio output yet. |
+| [iPhone Chess r23](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-chess/Chess-r23.zip) | The [original executable](../scripts/check-arm1176-macho.py) resolves all 229 references. With display metadata and a work surface it configures both sheets, checks for saved moves and enters `newGame` with either a missing or empty `board.plist`. | Selecting `gnuchess` grants read access only. The 261,296-byte engine exceeds the 16 KiB child limit. The app also needs a reader thread alongside a live child. The reader retries a closed descriptor after reaping the failed child. No playable board or audio output yet. |
 
 The [ARM SDK client](../fixtures/arm1176-runner/files-sdk.m) checks decimal and
 punctuation membership, first matches, empty strings and misses. Searches on
@@ -2602,7 +2602,7 @@ status of 37 through the parent.
 
 The [ARM pipe client](../fixtures/arm1176-runner/pipe-client.c) exchanges binary data with one interpreted `forkpty` child through two launch-owned Darwin pipes. The child runs until it needs input or exits. Parent and child share one instruction budget. This raw terminal supports window-size queries and hangup, without line editing or process groups.
 
-The parent can use `kill` to probe its suspended PTY child, stop or resume it,
+The parent can use `kill` to probe its suspended child, stop or resume it,
 or terminate it with `SIGHUP`, `SIGTERM` or `SIGKILL`. A stopped child cannot
 consume input: master writes return `EAGAIN`. `waitpid` reports the latest
 stop or continuation once with `WUNTRACED` or `WCONTINUED`, without reaping.
@@ -2625,6 +2625,12 @@ A child can replace itself once with a selected ARM Mach-O at the bundle root.
 The [replacement test](../fixtures/arm1176-runner/exec-child.S) exercises `execlp`
 with a terminal and `execve` with redirected pipes. The parent resumes with its own
 memory and can reap the child. Neither call starts a host process.
+
+An ARM replacement can now wait for input from its parent over an inherited
+pipe. The parent can close its copies of the child's ends, send input, read
+the response while the child is still alive and close the last writer to
+deliver EOF. These are cooperative turns in one interpreter. Chess also
+starts a detached reader, which still cannot coexist with a waiting child.
 
 [Reproduce the ARM release checks](../fixtures/arm1176-runner/README.md#reproduce).
 

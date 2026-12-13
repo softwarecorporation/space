@@ -98,8 +98,19 @@ check_null:
     ldr ip,[r4,#8]
     blx ip
     cmp r0,#2
-    moveq r0,#37
-    ldreq pc,[r4]
+    bne fail
+    cmp r6,#'X'
+    bne done
+    mov r0,#0                  // wait for the parent to close the last writer
+    mov r1,sp
+    mov r2,#1
+    ldr ip,[r4,#4]
+    blx ip
+    cmp r0,#0
+    bne fail
+done:
+    mov r0,#37
+    ldr pc,[r4]
 fail:
     mov r0,#1
     ldr pc,[r4]

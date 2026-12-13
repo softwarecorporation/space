@@ -12,7 +12,7 @@ static void close_slave(void) {
     pty.input[0]=pty.input[1]=pty.output[1]=0;
 }
 
-/* Only the suspended PTY child is live while its parent executes. Never
+/* Only the suspended child is live while its parent executes. Never
  * interpret a guest PID as a host process or an ambient process group. */
 static uint32_t kill_guest(int pid,unsigned sig) {
     cpu.r[1]=0; /* The fork veneer delivers SIGCHLD only on termination. */
@@ -28,7 +28,7 @@ static uint32_t kill_guest(int pid,unsigned sig) {
         return 0;
     }
     if (sig!=SIGTERM && sig!=SIGKILL && sig!=SIGHUP) return stream_failure(ENOTSUP,UINT32_MAX);
-    close_slave();
+    if (pty.output[0]) close_slave();
     reapable_child(sig);
     return 0;
 }
@@ -88,8 +88,38 @@ static uint32_t terminal_size(uint32_t fd,uint32_t request,uint32_t dest) {
     return 0;
 }
 
-/* Enter in user mode, with the PC already past svc. An empty slave read
- * resumes the parent. Its next successful write retries that exact read. */
+/* Save the child at the read trap so a wake retries the same guest buffer. */
+static void child_read(int reader,int writer,uint32_t buf,uint32_t n) {
+    if (n>65536) { cpu.r[0]=stream_failure(EINVAL,UINT32_MAX); return; }
+    ssize_t rc=n ? read(reader,span(buf,n,wr),n) : 0;
+    if (rc>=0 || errno!=EAGAIN || !writer || (parent_closed & (1u<<writer))) {
+        cpu.r[0]=rc<0 ? stream_failure(errno,UINT32_MAX) : (uint32_t)rc;
+        return;
+    }
+    cpu.r[15]-=4;
+    unsigned char *end=save_outgoing();
+    if (!end) {
+        cpu.r[15]+=4;
+        cpu.r[0]=stream_failure(ENOMEM,UINT32_MAX);
+        return;
+    }
+    waiting_writer=writer;
+    switch_guest(end);
+    resume_parent();
+}
+
+static void feed_child(unsigned op,uint32_t args[4]) {
+    if (child_stopped) { cpu.r[0]=stream_failure(EAGAIN,UINT32_MAX); return; }
+    /* Reserve the suspended parent before committing input or EOF. */
+    unsigned char *end=save_outgoing();
+    if (!end) { cpu.r[0]=stream_failure(ENOMEM,UINT32_MAX); return; }
+    cpu.r[0]=stream_call(op,args);
+    if (cpu.r[0]==UINT32_MAX || (!cpu.r[0] && op==fd_write)) return;
+    memcpy(snapshot_end+offsetof(arm_cpu_t,r),&cpu.r[0],sizeof cpu.r[0]);
+    switch_guest(end);
+    child_state=child_running;
+}
+
 static void descriptor_call(unsigned op) {
     uint32_t fd=cpu.r[0],buf=cpu.r[1],n=cpu.r[2];
     if (op==fd_write || op==fd_close) cpu.r[1]=0; /* No SIGCHLD by default. */
@@ -99,10 +129,26 @@ static void descriptor_call(unsigned op) {
         if (fd>=child_fd_count || child_fd[fd]<0) goto bad_fd;
         if (op==fd_close) {
             child_fd[fd]=-1;
+            release_parent_slots(0);
             cpu.r[0]=0;
             return;
         }
         args[0]=child_fd[fd];
+        if (replacement_count && op==fd_read && args[0]>=5) {
+            child_read(args[0],pipe_writer[args[0]],buf,n);
+            return;
+        }
+    } else if (!master && child_state==child_waiting && fd>=5 && fd<child_fd_count) {
+        if (parent_closed & (1u<<fd)) goto bad_fd;
+        if (op==fd_close && child_owns(fd)) {
+            parent_closed|=1u<<fd;
+            cpu.r[0]=0;
+            return;
+        }
+        if (fd==(unsigned)waiting_writer && (op==fd_write || op==fd_close)) {
+            feed_child(op,args);
+            return;
+        }
     } else if (master && child_state==child_running) {
         if (!slave_open(fd)) goto bad_fd;
         if (op==fd_close) {
@@ -111,19 +157,7 @@ static void descriptor_call(unsigned op) {
             return;
         }
         if (op==fd_read && !fd) {
-            if (n>65536) { cpu.r[0]=stream_failure(EINVAL,UINT32_MAX); return; }
-            ssize_t rc=n ? read(pty.input[0],span(buf,n,wr),n) : 0;
-            if (rc<0 && errno==EAGAIN) {
-                cpu.r[15]-=4;
-                unsigned char *end=save_outgoing();
-                if (!end) {
-                    cpu.r[15]+=4;
-                    cpu.r[0]=stream_failure(ENOMEM,UINT32_MAX);
-                    return;
-                }
-                switch_guest(end);
-                resume_parent();
-            } else cpu.r[0]=rc<0 ? stream_failure(errno,UINT32_MAX) : (uint32_t)rc;
+            child_read(pty.input[0],pty.input[1],buf,n);
             return;
         }
         if (op!=fd_write || (fd!=1 && fd!=2)) goto bad_fd;
@@ -131,17 +165,8 @@ static void descriptor_call(unsigned op) {
     } else if (master && fd==(unsigned)master) {
         if (op==fd_write) {
             if (child_state!=child_waiting) { cpu.r[0]=stream_failure(EIO,UINT32_MAX); return; }
-            if (child_stopped) { cpu.r[0]=stream_failure(EAGAIN,UINT32_MAX); return; }
-            /* Reserve the suspended parent before committing any input. */
-            unsigned char *end=save_outgoing();
-            if (!end) { cpu.r[0]=stream_failure(ENOMEM,UINT32_MAX); return; }
             args[0]=pty.input[1];
-            cpu.r[0]=stream_call(op,args);
-            if (cpu.r[0] && cpu.r[0]!=UINT32_MAX) {
-                memcpy(snapshot_end+offsetof(arm_cpu_t,r),&cpu.r[0],sizeof cpu.r[0]);
-                switch_guest(end);
-                child_state=child_running;
-            }
+            feed_child(op,args);
             return;
         }
         if (op==fd_close) {
