@@ -47,10 +47,22 @@ static void show_indicators(struct scroller *s,const char *cmd,signed char enabl
 static void display_indicators(struct scroller *s,const char *cmd) {
     if (s->flags[0]&(1u<<26)) s->flags[1]|=8u;
 }
-static void scroller_frame(id self,const char *cmd,struct rect frame) { init_frame(self,cmd,frame); }
+static void scroller_frame(id self,const char *cmd,struct rect frame) {
+    init_frame(self,cmd,frame);
+    repaint(self);
+}
+static void set_buffer_height(struct scroller *s,const char *cmd,float value) { s->buffer=value; }
+static float buffer_height(struct scroller *s,const char *cmd) { return s->buffer; }
 static void scroller_delegate(struct scroller *s,const char *cmd,id delegate) { s->delegate=delegate; }
 static id scroller_get_delegate(struct scroller *s,const char *cmd) { return s->delegate; }
-LIST(scroller_methods,9,{"initWithFrame:","@24@0:4" RECT "8",(imp)scroller_init},
+static signed char is_scrolling(struct scroller *s,const char *cmd) { return !!s->tracking[0]; }
+static void scroller_drag(struct scroller *s,const char *cmd,const void *event) { s->tracking[0]=1; }
+static void scroller_up(struct scroller *s,const char *cmd,const void *event) { s->tracking[0]=0; }
+LIST(scroller_methods,14,{"initWithFrame:","@24@0:4" RECT "8",(imp)scroller_init},
+     {"setBottomBufferHeight:","v12@0:4f8",(imp)set_buffer_height},METHOD("bottomBufferHeight","f",buffer_height),
+     METHOD("isScrolling","c",is_scrolling),
+     {"mouseDragged:","v12@0:4^{__GSEvent=}8",(imp)scroller_drag},
+     {"mouseUp:","v12@0:4^{__GSEvent=}8",(imp)scroller_up},
      {"setDelegate:","v12@0:4@8",(imp)scroller_delegate},METHOD("delegate","@",scroller_get_delegate),
      METHOD("displayScrollerIndicators","v",display_indicators),METHOD("_hideScrollIndicators","v",hide_indicators),
      {"setShowScrollerIndicators:","v12@0:4c8",(imp)show_indicators},
@@ -59,6 +71,9 @@ LIST(scroller_methods,9,{"initWithFrame:","@24@0:4" RECT "8",(imp)scroller_init}
      {"setAllowsRubberBanding:","v12@0:4c8",(imp)rubber_vertical});
 static const struct cls scroller_meta={&foundation_meta,&view_meta,"UIScroller",0,0x4002,48};
 const struct cls uikit_scroller={&scroller_meta,&uikit_view,"UIScroller",0,0x4001,sizeof(struct scroller),0,&scroller_methods};
+static void cancel_scroll(id obj) {
+    if (kind(obj,&uikit_scroller)) scroller_up((struct scroller *)obj,0,0);
+}
 
 extern id foundation_copy_utf8(const char *);
 static void replace_string(id *slot,id value,const char *fallback) {

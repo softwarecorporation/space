@@ -134,31 +134,84 @@ failed:
     return 0;
 }
 #include "darwin-bundle-manifest.h"
-static id array_from_file(id cls,const char *cmd,id path) {
+static int plist_strings(struct text_span *s,id result) {
+    while (take_tag(s,"<string>")) {
+        struct text_span value;
+        if (!xml_text(s,"</string>",&value) || value.n>=string_bytes) return 0;
+        struct array_store *a=array_storage(result,1);
+        if (!a || a->count>=array_capacity) return 0;
+        id item=copy_bytes((id)&fs_string,value.p,value.n);
+        if (!item) return 0;
+        a->item[a->count++]=item; /* transfer the owned copy */
+    }
+    return 1;
+}
+static int plist_end(struct text_span s) {
+    return take_tag(&s,"</plist>") && take_tag(&s,"") && !s.n;
+}
+static int plist_array(struct text_span s,id result) {
+    if (!plist_start(&s)) return 0;
+    if (!take_tag(&s,"<array/>") &&
+        !(take_tag(&s,"<array>") && plist_strings(&s,result) && take_tag(&s,"</array>"))) return 0;
+    return plist_end(s);
+}
+/* Validate the complete dictionary and its backing demand before allocating
+ * any children. Empty arrays do not need an array store. */
+struct plist_fields { unsigned count,available; struct text_span keys[8],values[8]; };
+static int plist_field(void *ctx,struct text_span key,enum manifest_type type,struct text_span value) {
+    struct plist_fields *f=ctx;
+    if (type!=manifest_array || key.n>=192 || f->count==8) return 0;
+    take_tag(&value,"");
+    if (value.n) {
+        if (!f->available) return 0;
+        --f->available;
+    }
+    f->keys[f->count]=key;
+    f->values[f->count++]=value;
+    return 1;
+}
+static int plist_dict(struct text_span s,id result) {
+    struct text_span empty=s;
+    if (plist_start(&empty) && take_tag(&empty,"<dict/>")) return plist_end(empty);
+    struct plist_fields f;
+    f.count=f.available=0;
+    for (unsigned i=0;i<array_stores;++i) if (!S->arrays[i].owner) ++f.available;
+    if (!manifest_fields(s,plist_field,&f)) return 0;
+    __typeof__(DICT(result)) d=DICT(result);
+    for (unsigned n=0;n<f.count;++n) {
+        struct text_span key=f.keys[n];
+        id k=copy_bytes((id)&fs_string,key.p,key.n);
+        if (!k) return 0;
+        id array=alloc((id)&foundation_array,0);
+        if (!array || key_index(result,path_bytes(k,0),n)!=n || !plist_strings(&f.values[n],array)) {
+            if (array) release(array,0);
+            release(k,0);
+            return 0;
+        }
+        d->key[n]=k;
+        d->value[n]=array;
+        d->count=n+1;
+    }
+    return 1;
+}
+static id plist_from_file(id cls,id path,int (*parse)(struct text_span,id)) {
     const char *name=bytes_of(path);
     if (!name) return 0;
     unsigned stream=fs_open(name,"rb");
     if (!stream) return 0;
     unsigned char bytes[1025];
     struct text_span s={bytes,fs_read((char *)bytes,1,sizeof bytes,stream)};
-    if (fs_close(stream) || s.n==sizeof bytes || !plist_start(&s)) return 0;
+    if (fs_close(stream) || s.n==sizeof bytes) return 0;
     id result=alloc(cls,0);
     if (!result) return 0;
-    if (take_tag(&s,"<array>")) {
-        while (take_tag(&s,"<string>")) {
-            struct text_span value;
-            if (!xml_text(&s,"</string>",&value) || value.n>=string_bytes) goto invalid;
-            id item=copy_bytes((id)&fs_string,value.p,value.n);
-            if (!item) goto invalid;
-            array_append(result,0,item);
-            release(item,0);
-        }
-        if (!take_tag(&s,"</array>")) goto invalid;
-    } else if (!take_tag(&s,"<array/>")) goto invalid;
-    if (!take_tag(&s,"</plist>") || !take_tag(&s,"") || s.n) goto invalid;
+    if (!parse(s,result)) return release(result,0);
     return autorelease(result,0);
-invalid:
-    return release(result,0);
+}
+static id array_from_file(id cls,const char *cmd,id path) {
+    return plist_from_file(cls,path,plist_array);
+}
+static id dict_from_file(id cls,const char *cmd,id path) {
+    return plist_from_file(cls,path,plist_dict);
 }
 static id open_handle(id cls,const char *cmd,id path) {
     const char *name=bytes_of(path);

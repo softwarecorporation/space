@@ -1,4 +1,4 @@
-/* Nonempty collections lease one bounded backing from Foundation's page.
+/* Nonempty collections and positive capacity requests lease one bounded backing.
  * No pointer to the backing is returned to a guest method caller. */
 static struct array_store *array_storage(id self,int create) {
     struct array_store *empty=0;
@@ -8,16 +8,23 @@ static struct array_store *array_storage(id self,int create) {
             if (a->count>array_capacity) __builtin_trap();
             return a;
         }
-        if (!a->owner) empty=a;
+        /* Keep the first free slot so subsequent lookups reach it early.
+         * Continue scanning: an existing owner may follow a released slot. */
+        if (!empty && !a->owner) empty=a;
     }
-    if (!create) return 0;
-    if (!empty) __builtin_trap();
+    if (!create || !empty) return 0;
     empty->owner=self;
     empty->count=0;
     return empty;
 }
+static id array_capacity_init(id self,const char *cmd,unsigned capacity) {
+    if (array_storage(self,0)) __builtin_trap();
+    if (capacity>array_capacity || (capacity && !array_storage(self,1))) return release(self,0);
+    return self;
+}
 static void array_append(id self,const char *cmd,id value) {
     struct array_store *a=array_storage(self,1);
+    if (!a) __builtin_trap();
     unsigned n=a->count;
     if (!value || n>=array_capacity) __builtin_trap();
     a->count=UINT32_MAX; /* reject reentrant mutation during guest ownership sends */
@@ -108,7 +115,8 @@ LIST(array_class_methods,2,{"arrayWithObjects:","@12@0:4@8",(imp)array_objects},
 LIST(array_methods,6,METHOD("count","I",array_count),{"objectAtIndex:","@12@0:4I8",(imp)array_at},
      METHOD("lastObject","@",array_last),METHOD("objectEnumerator","@",array_enumerator),
      METHOD("dealloc","v",array_dealloc),{"initWithArray:","@12@0:4@8",(imp)array_copy_init});
-LIST(mutable_methods,3,{"addObject:","v12@0:4@8",(imp)array_append},
+LIST(mutable_methods,4,{"initWithCapacity:","@12@0:4I8",(imp)array_capacity_init},
+     {"addObject:","v12@0:4@8",(imp)array_append},
      METHOD("removeAllObjects","v",array_clear),
      {"removeObjectAtIndex:","v12@0:4I8",(imp)array_remove});
 static const struct cls array_meta={&foundation_meta,&foundation_meta,"NSArray",0,0x4002,48,0,&array_class_methods};

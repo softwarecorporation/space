@@ -113,6 +113,10 @@ static void dict_set(id s,const char *cmd,id value,id key) {
     }
     d->count=n;
 }
+static void dict_set_object(id s,const char *cmd,id value,id key) {
+    if (!value) __builtin_trap();
+    dict_set(s,cmd,value,key);
+}
 static id dict_init(id s,const char *cmd,id value,...) {
     va_list args;
     va_start(args,value);
@@ -137,11 +141,14 @@ LIST(manager_methods,4,{"isReadableFileAtPath:","c12@0:4@8",(imp)readable},
      {"fileExistsAtPath:","c12@0:4@8",(imp)exists},{"enumeratorAtPath:","@12@0:4@8",(imp)enumerate},
      {"createFileAtPath:contents:attributes:","c20@0:4@8@12@16",(imp)create_file});
 LIST(enum_methods,1,METHOD("nextObject","@",next_file));
-LIST(dict_class,1,METHOD("dictionary","@",dictionary));
+static id dict_from_file(id,const char *,id);
+LIST(dict_class,2,METHOD("dictionary","@",dictionary),
+     {"dictionaryWithContentsOfFile:","@12@0:4@8",(imp)dict_from_file});
 LIST(dict_methods,5,{"initWithObjectsAndKeys:","@12@0:4@8",(imp)dict_init},
      METHOD("count","I",dict_count),{"valueForKey:","@12@0:4@8",(imp)dict_get},
      {"objectForKey:","@12@0:4@8",(imp)dict_get},METHOD("dealloc","v",dict_free));
-LIST(mutable_dict_methods,1,{"setValue:forKey:","v16@0:4@8@12",(imp)dict_set});
+LIST(mutable_dict_methods,2,{"setValue:forKey:","v16@0:4@8@12",(imp)dict_set},
+     {"setObject:forKey:","v16@0:4@8@12",(imp)dict_set_object});
 LIST(archive_methods,1,{"archiveRootObject:toFile:","c16@0:4@8@12",(imp)fs_unsupported_archive});
 LIST(unarchive_methods,1,{"unarchiveObjectWithFile:","@12@0:4@8",(imp)fs_unsupported_archive});
 #define FS_CLASS(var,label,parent,meta_parent,size,cm,im) \

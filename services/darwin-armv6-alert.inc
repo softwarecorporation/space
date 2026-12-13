@@ -17,7 +17,7 @@ static void push_target(id self,const char *cmd,id target,const char *action,int
     struct instance_extra *e=foundation_extra(self);
     if (events!=1 || !target || !action || e->press.target ||
         !objc_msgSend(target,"respondsToSelector:",action)) __builtin_trap();
-    for (const char *s=action;*s;s++) if (*s==':') __builtin_trap();
+    for (const char *s=action;*s;s++) if (*s==':' && s[1]) __builtin_trap();
     e->press.target=target;
     e->press.action=action;
 }
@@ -35,11 +35,26 @@ static void push_set_title(struct push_button *b,const char *cmd,id title) {
     }
     objc_msgSend((id)b,"setNeedsDisplay");
 }
+static id push_background(id self,const char *cmd,unsigned state) {
+    if (state>1) __builtin_trap();
+    return foundation_extra(self)->press.backgrounds[state];
+}
+static void set_push_background(id self,const char *cmd,id image,unsigned state) {
+    id old=push_background(self,0,state);
+    if (old==image) return;
+    if (image && !kind(image,&uikit_image)) __builtin_trap();
+    foundation_extra(self)->press.backgrounds[state]=objc_msgSend(image,"retain");
+    objc_msgSend(old,"release");
+    repaint(self);
+}
 static id push_drop(struct push_button *b,const char *cmd) {
+    for (unsigned i=0;i<2;++i) objc_msgSend(push_background((id)b,0,i),"release");
     objc_msgSend(b->title,"release");
     return view_dealloc((id)b,cmd);
 }
-LIST(push_methods,6,METHOD("title","@",push_title),{"setTitle:","v12@0:4@8",(imp)push_set_title},
+LIST(push_methods,8,METHOD("title","@",push_title),{"setTitle:","v12@0:4@8",(imp)push_set_title},
+     {"backgroundForState:","@12@0:4I8",(imp)push_background},
+     {"setBackground:forState:","v16@0:4@8I12",(imp)set_push_background},
      METHOD("autosizesToFit","c",autosizes),{"setAutosizesToFit:","v12@0:4c8",(imp)set_autosizes},
      {"addTarget:action:forEvents:","v20@0:4@8:12i16",(imp)push_target},METHOD("dealloc","v",push_drop));
 static const struct cls push_meta={&foundation_meta,&control_meta,"UIPushButton",0,0x4002,48};

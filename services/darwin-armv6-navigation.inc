@@ -287,9 +287,11 @@ LIST(nav_methods,13,{"showButtonsWithLeftTitle:rightTitle:leftBack:","v20@0:4@8@
     {"setBarStyle:","v12@0:4i8",(imp)style},METHOD("enableAnimation","v",enable),METHOD("disableAnimation","v",disable),METHOD("isAnimationEnabled","c",enabled));
 static const struct cls nav_meta={&foundation_meta,&view_meta,"UINavigationBar",0,0x4002,48};
 const struct cls uikit_navbar={&nav_meta,&uikit_view,"UINavigationBar",0,0x4001,sizeof(struct navbar),0,&nav_methods};
+static void cancel_scroll(id);
 static void clear_contact(id win) {
     struct window *w=(struct window *)win;
     id old=w->mouse_down; w->mouse_down=0;
+    if (old) cancel_scroll(old);
     if (old) objc_msgSend(old,"release");
 }
 static signed char handle_event(id app,const char *sel,const unsigned *event) {
@@ -356,7 +358,7 @@ static int navigation_event(id win,const struct focused_turn *t,int *captured) {
         }
         if (kind(pressed,&uikit_push_button)) {
             struct instance_extra *e=foundation_extra(pressed);
-            id pool=open_pool(); objc_msgSend(e->press.target,e->press.action); objc_msgSend(pool,"release");
+            id pool=open_pool(); objc_msgSend(e->press.target,e->press.action,pressed); objc_msgSend(pool,"release");
             return 1;
         }
         id receiver=((struct navbar *)pressed)->delegate;

@@ -667,7 +667,7 @@ struct.pack_into('<I',bad,0x1628,0xe1a0000a)  # mov r0,r10: last eight bytes of 
 run(*pack,'area-short.bin',f'20:{out/"area-short.macho"}',lib,f'45:{a.translator.resolve()}')
 boot(out/'area-short.bin',[('darwinrun --display-info area',uheader+'ARM memory denied\ndarwin: process exit 1')],out/'area-short.log')
 
-observer('window-client.c',0x2c00,'-mfpu=vfp','-mfloat-abi=softfp',link=('--defsym=order_sequence=0x2780',))
+observer('window-client.c',0x2c00,'-mfpu=vfp','-mfloat-abi=softfp',link=('--defsym=order_sequence=0x2780',),text_size=2560)
 for name,flags in [('window',[]),('work-window',['-DDIRECT_WINDOW'])]:
     run('clang-19','-target','armv6-none-eabi',*flags,'-c',here/'window-client.S','-o',name+'.o')
     run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary',name+'.o','-o',name+'.macho')
@@ -684,6 +684,9 @@ boot(out/'window.bin',[
     ('darwinrun --display-info --surface window full',geometry),
     ('darwinrun --work-surface window bounded',geometry),
     ('darwinrun --display-info --work-surface window full',wresult+'107'),
+    ('darwinrun --display-info --work-surface window zero',wresult+'111'),
+    ('darwinrun --display-info --work-surface window near',geometry),
+    ('darwinrun --work-surface window zero',geometry),
     ('darwinrun --surface window key',window_denied), ('darwinrun --surface window xowner',window_denied),
     ('darwinrun --surface window hidden',window_denied),
     ('darwinrun --surface window bounded',wresult+'109'),

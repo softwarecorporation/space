@@ -680,6 +680,14 @@ static long window_action(uint32_t self,unsigned op,uint32_t va) {
             logical[i]=(int32_t)rect[i];
             if ((float)logical[i]!=rect[i]) return -EINVAL;
         }
+        /* UIKit clients can use work-local coordinates for a full window. */
+        if (!logical[0] && !logical[1]) {
+            int32_t area[4];
+            if (!linked_call(SPACE_OUTPUT_WORK_AREA,sizeof area,area) &&
+                logical[2]==area[2] && logical[3]==area[3]) {
+                logical[0]=area[0]; logical[1]=area[1];
+            }
+        }
         long gen=linked_call(SPACE_SURFACE_WINDOW,0,logical);
         if (gen<=0) return gen ? gen : -EACCES;
         const volatile unsigned long *ring=(void *)SPACE_LOAN_RING;

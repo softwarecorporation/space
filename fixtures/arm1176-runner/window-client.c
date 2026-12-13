@@ -61,6 +61,14 @@ int observer(id original,unsigned mode,id cls,rect (*get)(id,const char *)) {
         send(original,"release");
         return r.w==1920 && r.h==1024 ? 107 : r.w==1280 && r.h==664 ? 108 : 4;
     }
+    if (mode=='z' || mode=='n') {
+        rect local={0,0,1920,mode=='z' ? 1024 : 1023};
+        id win=send(send(cls,"alloc"),"initWithContentRect:",local);
+        order_sequence(win);
+        rect frame=get(win,"frame");
+        send(win,"release");
+        return !frame.x && !frame.y && frame.w==local.w && frame.h==local.h ? 111 : 14;
+    }
     rect content={101,128,64,16};
     id a=send(send(cls,"alloc"),"initWithContentRect:",content);
     id b=send(send(cls,"alloc"),"initWithContentRect:",content);

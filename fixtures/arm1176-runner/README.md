@@ -226,8 +226,28 @@ fractional width and distinct title and identifier. It replaces a visible
 cleared frame. The cell inherits `UIView`'s zero-frame layer initialization
 through `UITableCell`. `UITextField` provides a bordered label, copied text
 and a non-owning delegate. MobileTextEdit uses its own embedded text view
-for editing. Both releases still fault at preferences loading before any
-window appears (`dictionaryWithContentsOfFile:` at 0x2670 in 0.3.1).
+for editing. The QEMU gate checks that a key before focus leaves the page
+blank. It clicks the editor, types `space`, presses and releases New, corrects
+`drax` to `draft`, quits with Ctrl-Q, relaunches and types `again`. Both
+exits must return status 0. The black area after a tap is space the app
+reserves for a software keyboard. Input comes from the focused PS/2 seat.
+
+The translator maps a zero-origin window to the work area's screen origin
+only when display metadata is granted and both logical dimensions match.
+The guest frame stays local. Presentation and input still need separate
+grants. UIScroller distinguishes a drag from a tap until release or capture
+loss; this does not implement inertial scrolling. Push buttons retain normal
+and pressed backgrounds and pass the sender to one-argument actions. The
+editing test selects no Finder button PNGs from the release archives. Image
+backgrounds are not painted. Open and Save As request animated transitions
+that still fail.
+
+The editor creates a recent-files array when its preferences are absent.
+The [Foundation guest](files-sdk.m) separately checks reading selected XML
+preference dictionaries up to 1,024 bytes, with up to eight keys mapping to
+arrays of printable ASCII strings without XML entities. Six array stores
+are shared across the process. This does not grant access to a host file
+or persist preferences.
 
 The [table provider](../../services/darwin-armv6-table.inc) asks the guest
 data source for the total row count and only requests cells intersecting
@@ -236,8 +256,8 @@ scrolling. The table retains the column and visible cells; the caller owns
 the data source and delegate. The navigation guest reports three rows in a
 two-row viewport. It verifies that a focused click selects the second row,
 dragging across rows leaves that selection intact, and reloading one row
-clears the old selection and pixels. This is a guest control test, not a
-successful launch of the original editors.
+clears the old selection and pixels. The release checks above exercise the
+editor, not selection from a populated recent-files table.
 
 **MobileTextEdit v0.1.** Pass `--mobiletextedit /path/to/TextEdit.app` to
 `scripts/check-arm1176-macho.py` with the [archived release](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobiletextedit/MobileTextEdit%20v0.1.zip).

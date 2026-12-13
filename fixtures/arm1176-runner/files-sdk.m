@@ -100,6 +100,46 @@ int observer(unsigned mode) {
         if ([name retainCount]!=1 || !eq([name UTF8String],"setValue:forKey:")) return 53;
         [name release]; [probe release]; return 147;
     }
+    if (mode=='p' || mode=='e' || mode=='i') {
+        NSString *name=[r[7] stringWithCString:"prefs.plist" encoding:NSASCIIStringEncoding];
+        NSString *path=[[bundle bundlePath] stringByAppendingPathComponent:name];
+        NSString *key=[r[7] stringWithCString:"recents" encoding:NSASCIIStringEncoding];
+        if (!path || !key || !r[14] || deps[16]) return 72;
+        NSDictionary *prefs=[[r[14] dictionaryWithContentsOfFile:path] retain];
+        [key retain]; [pool drain];
+        if (mode=='i') {
+            if (prefs) return 73;
+        } else {
+            if ([prefs class]!=r[14] || [prefs retainCount]!=1 || [prefs objectForKey:game]) return 74;
+            NSArray *recent=[prefs objectForKey:key];
+            if (mode=='e') {
+                if ([prefs count] || recent) return 75;
+            } else {
+                NSArray *empty=[prefs valueForKey:board];
+                if ([prefs count]!=2 || !empty || [empty count] || [recent count]!=2 ||
+                    [recent retainCount]!=1 || !eq([[recent objectAtIndex:0] UTF8String],"/tmp/a") ||
+                    !eq([[recent lastObject] UTF8String],"/tmp/b")) return 76;
+            }
+        }
+        [key release]; [prefs release]; [probe release]; return 152;
+    }
+    if (mode=='c') {
+        NSMutableArray *stores[6];
+        if (!r[13] || deps[15] || [[r[13] alloc] initWithCapacity:129]) return 77;
+        for (unsigned i=0;i<6;++i) {
+            stores[i]=[[r[13] alloc] initWithCapacity:i ? 1 : 128];
+            if (!stores[i] || [stores[i] count]) return 78;
+        }
+        NSMutableArray *lazy=[[r[13] alloc] initWithCapacity:0];
+        if (!lazy || [[r[13] alloc] initWithCapacity:1]) return 79;
+        [stores[0] addObject:probe];
+        if ([stores[0] lastObject]!=probe || [probe retainCount]!=2) return 80;
+        for (unsigned i=0;i<6;++i) [stores[i] release];
+        if ([probe retainCount]!=1) return 81;
+        [lazy addObject:probe];
+        if ([lazy count]!=1 || [lazy lastObject]!=probe) return 82;
+        [lazy release]; [probe release]; [pool drain]; return 153;
+    }
     if (mode=='W' || mode=='Z') {
         NSString *name=[r[7] stringWithCString:"moves.plist" encoding:NSASCIIStringEncoding];
         NSString *path=[[bundle bundlePath] stringByAppendingPathComponent:name];
@@ -251,11 +291,13 @@ int observer(unsigned mode) {
         if ([d valueForKey:[bundle bundlePath]]!=probe) return 15;
         [d release]; [probe release]; [pool drain]; return 136;
     }
-    if (mode=='D') {
+    if (mode=='D' || mode=='o' || mode=='x') {
         NSMutableDictionary *d=[[r[5] dictionary] retain];
-        [d setValue:probe forKey:board];
+        if (mode=='D') [d setValue:probe forKey:board];
+        else [d setObject:probe forKey:board];
         if ([d count]!=1 || [d valueForKey:board]!=probe || [probe retainCount]!=2 || [d objectForKey:game]) return 5;
-        [d setValue:fm forKey:board];
+        if (mode=='D') [d setValue:fm forKey:board];
+        else [d setObject:mode=='x' ? nil : fm forKey:board];
         if ([probe retainCount]!=1 || [d objectForKey:board]!=fm || [fm retainCount]!=2) return 6;
         [d setValue:nil forKey:board]; if ([d count] || [fm retainCount]!=1) return 7;
         [d setValue:probe forKey:game]; [pool drain]; [d release];

@@ -179,13 +179,13 @@ static id object_description(id self,const char *cmd) {
 
 static void perform_main(id,const char *,const char *,id,signed char);
 LIST(class_methods,2,METHOD("class","#",identity),METHOD("alloc","@",alloc));
-LIST(object_methods,10,METHOD("init","@",identity),METHOD("class","#",instance_class),
+LIST(object_methods,11,METHOD("init","@",identity),METHOD("class","#",instance_class),
+     METHOD("retain","@",retain),METHOD("release","v",release),METHOD("dealloc","v",foundation_dealloc),
+     METHOD("autorelease","@",autorelease),METHOD("retainCount","I",retain_count),
      {"performSelectorOnMainThread:withObject:waitUntilDone:","v20@0:4:8@12c16",(imp)perform_main},
      METHOD("description","@",object_description),
      {"respondsToSelector:","c12@0:4:8",(imp)responds},
-     METHOD("retain","@",retain),METHOD("retainCount","I",retain_count),
-     METHOD("release","v",release),METHOD("dealloc","v",foundation_dealloc),
-     METHOD("autorelease","@",autorelease));
+     {"respondsTo:","c12@0:4:8",(imp)responds});
 LIST(pool_methods,5,METHOD("init","@",push),METHOD("drain","v",drain),METHOD("release","v",drain),
      METHOD("retain","@",invalid),METHOD("autorelease","@",invalid));
 const struct cls foundation_meta={&foundation_meta,&foundation_object,"NSObject",0,0x4002,48,0,&class_methods};

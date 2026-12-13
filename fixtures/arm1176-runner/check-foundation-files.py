@@ -23,9 +23,9 @@ run('clang-19','-target','armv6-apple-ios2.0','-isysroot',a.iphone_sdk.resolve()
     '-ffreestanding','-fno-jump-tables','-fno-pic','-fobjc-runtime=macosx-fragile-10.5','-emit-llvm','-c',here/'files-sdk.m','-o','files.bc')
 run('llc-19','-mtriple=armv6-apple-ios2.0-elf','-filetype=obj','files.bc','-o','files.arm')
 sels='__OBJC,__message_refs,literal_pointers,no_dead_strip'; strings='__TEXT,__cstring,cstring_literals'
-run('ld.lld-19','-m','armelf','-Ttext=0x2440','--gc-sections','--section-start=.rodata=0x5800',
+run('ld.lld-19','-m','armelf','-Ttext=0x1840','--gc-sections','--section-start=.rodata=0x5880',
     f'--section-start={strings}=0x5400',f'--section-start={sels}=0x8178','--defsym=objc_msgSend=0x5dc4',
-    '--defsym=objc_msgSend_stret=0x2418','--defsym=NSStringFromSelector=0x2424','-e','observer','files.arm','-o','files.elf')
+    '--defsym=objc_msgSend_stret=0x1818','--defsym=NSStringFromSelector=0x1824','-e','observer','files.arm','-o','files.elf')
 for sect,name in [('.text','text'),('.rodata','rodata'),(strings,'selectornames'),(sels,'selectors')]:
     run('llvm-objcopy-19','--dump-section',sect+'=files.'+name,'files.elf')
 run('clang-19','-target','armv6-none-eabi','-c',here/'files-client.S','-o','files.o')
@@ -38,12 +38,23 @@ one,two='puzzles/puzzle.txt','puzzles/puzzle1.txt'
 for path in (one,two): (app/path).write_bytes((a.sudoku.parent/path).read_bytes())
 (app/'board').write_bytes(b'\x01\x00\xff\x03\x04'); (app/'game.dat').write_bytes(b'not an archive')
 (app/'board.board').write_bytes(b'extension control')
-header='ARMv6 entry 2400 segments 5 dylibs 4 imports 18 indirect 1 relocations 20\n'
+header='ARMv6 entry 1800 segments 5 dylibs 4 imports 20 indirect 1 relocations 22\n'
 done='ARM interpreted _exit\ndarwin: process exit '; refuse='ARM keyed archive persistence unsupported\ndarwin: process exit 1'
 def check(label,resources,cases):
     image=out/(label+'.bin'); run(sys.executable,scripts/'pack-sci-image.py',a.kernel.resolve(),image,f'20:{app}',
         f'21:{a.libsystem.resolve()}',f'45:{a.translator.resolve()}',*(arg for name in resources for arg in ('--bundle-resource',name)))
     boot(image,[('darwinrun files '+mode,header+result) for mode,result in cases],out/(label+'.log'))
+check('collections',[],[('c',done+'153'),('o',done+'132'),('x','ARM exception\ndarwin: process exit 1'),('i',done+'152')])
+prefs=plistlib.dumps({'recents':['/tmp/a','/tmp/b'],'board':[]})
+for label,payload,mode in [('recents',prefs,'p'),('empty',plistlib.dumps({}),'e'),
+                           ('paired',plistlib.dumps({}).replace(b'<dict/>',b'<dict></dict>'),'e'),
+                           ('duplicate',prefs.replace(b'board',b'recents'),'i'),('trailing',prefs+b'x','i'),
+                           ('nested',plistlib.dumps({'recents':['a',[]]}),'i'),('scalar',plistlib.dumps({'recents':'a'}),'i'),
+                           ('root',plistlib.dumps([]),'i'),('oversize',prefs.ljust(1025,b' '),'i'),
+                           ('keys',plistlib.dumps({str(i):[] for i in range(9)}),'i'),
+                           ('stores',plistlib.dumps({str(i):['a'] for i in range(7)}),'i')]:
+    (app/'prefs.plist').write_bytes(payload)
+    check('prefs-'+label,['prefs.plist'],[(mode,done+'152')])
 check('process',[],[('Go alpha beta',done+'148'),('Jump',done+'149'),('Go alpha beta',done+'148')])
 check('selected',[one,two,'board'],[('E',done+'133'),('F',done+'135'),('M',done+'131'),('B',done+'134'),('D',done+'132'),
                                   ('Y',done+'142'),('H',done+'144'),('A',refuse)])
@@ -77,10 +88,10 @@ for i,name in enumerate(('NSBundle','NSFileManager','NSKeyedUnarchiver','NSMutab
     blob=bytearray(original); pos=0x7000+12*(2+i)+7
     owner,wrong=('Foundation', 'CoreFoundation') if i!=3 else ('CoreFoundation','Foundation')
     assert blob[pos]==(3 if owner=='Foundation' else 4); blob[pos]=7-blob[pos]; exe.write_bytes(blob)
-    check('wrong-'+name,[],[('D',f'ARM resolved 20/21 references; first unsupported {0x6004+4*i:x} .objc_class_name_{name} from '
+    check('wrong-'+name,[],[('D',f'ARM resolved 22/23 references; first unsupported {0x6004+4*i:x} .objc_class_name_{name} from '
         f'/System/Library/Frameworks/{wrong}.framework/{wrong}\nARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
 blob=bytearray(original); pos=0x7000+12*16+7
 assert blob[pos]==3; blob[pos]=1; exe.write_bytes(blob)
-check('wrong-selector',[],[('Q','ARM resolved 20/21 references; first unsupported 6038 _NSStringFromSelector from '
+check('wrong-selector',[],[('Q','ARM resolved 22/23 references; first unsupported 6038 _NSStringFromSelector from '
     '/usr/lib/libobjc.A.dylib\nARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
 exe.write_bytes(original)

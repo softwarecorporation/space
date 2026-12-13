@@ -19,7 +19,7 @@ struct instance_extra {
     union { unsigned words[4]; struct rgb_color *background; float translation[2]; };
     id parent,first,next; unsigned managed;
     union { char title[2][24]; struct sheet_content sheet; id plain_text; unsigned row;
-            struct { id target; const char *action; } press;
+            struct { id target; const char *action; id backgrounds[2]; } press;
             struct { unsigned start,frame; id next; } progress; };
 };
 extern struct instance_extra *foundation_extra(id);

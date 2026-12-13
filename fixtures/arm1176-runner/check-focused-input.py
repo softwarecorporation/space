@@ -141,6 +141,8 @@ async def check_terminal(vm,read,qmp,out,version):
 
 async def check_textedit(vm,read,qmp,out,version):
     project=runpy.run_path(str(Path(__file__).with_name('check-work-scanout.py')))['text_run']
+    split_bars=version.startswith('0.3.')
+    top=72 if split_bars else 68
     vm.stdin.write(b'fb mode 640 480\n')
     assert b'640x480' in await read(b'space> ')
     async def input_event(command):
@@ -165,10 +167,32 @@ async def check_textedit(vm,read,qmp,out,version):
                 if hashlib.sha256(sheet).hexdigest()!='9632a9913d8a197a99e9ef4fb58ab948d74adc868ec2b423ec9ab188c94da2fc':
                     await asyncio.sleep(.08)
                     continue
-            if (rgb(130,36)==('236878' if pressed else '415869') and
-                all(pixels[1920*(68+i):1920*(68+i)+960]==row[960*i:960*(i+1)] for i in range(height))): return
+            new=rgb(596,420) if split_bars else rgb(130,36)
+            if (new==('236878' if pressed else '415869') and
+                all(pixels[1920*(top+i):1920*(top+i)+960]==row[960*i:960*(i+1)] for i in range(height))): return
             await asyncio.sleep(.08)
         raise AssertionError(path)
+    if split_bars:
+        for attempt,word in enumerate(('space','again')):
+            vm.stdin.write(b'darwinrun --display-info --focused-work-surface TextEdit\n')
+            await read(b'relocations 59\n')
+            await screen(f'launch-{attempt}',b'')
+            await input_event('sendkey x')
+            await screen('unfocused',b'')
+            await input_event('mouse_move -450 -290' if attempt else 'mouse_move -480 -340')
+            await input_event('mouse_button 1'); await input_event('mouse_button 0')
+            for key in word: await input_event('sendkey '+key)
+            await screen(word,word.encode())
+            if not attempt:
+                await input_event('mouse_move 450 290'); await input_event('mouse_button 1')
+                await screen('pressed',b'space',True)
+                await input_event('mouse_button 0'); await screen('new',b'')
+                for key in ('d','r','a','x','backspace','f','t'): await input_event('sendkey '+key)
+                await screen('draft',b'draft')
+            await input_event('sendkey ctrl-q')
+            assert await read(b'space> ')==b'ARM interpreted _exit\ndarwin: process exit 0\nspace> '
+        print(f'PASS MobileTextEdit {version}: focused edits, New, correction, clean exits and fresh relaunch')
+        return
     # At 13 points, 29 w's fit the 310-point line but the next x does not.
     wide=b'w'*29
     named=b'--keep-tmp /tmp/ideas TextEdit /tmp/ideas'
@@ -349,6 +373,7 @@ if __name__=='__main__':
         for case in [('P',1),('P',1.5),*((m,1) for m in 'IDNFSHBKT')]: asyncio.run(check(image,out,pointer=case))
     elif sys.argv[3:]==['--textedit']: asyncio.run(check(image,out,textedit='0.1'))
     elif sys.argv[3:]==['--textedit-020']: asyncio.run(check(image,out,textedit='0.2.0'))
+    elif sys.argv[3:] in (['--textedit-030'],['--textedit-031']): asyncio.run(check(image,out,textedit='0.3.'+sys.argv[3][-1]))
     elif sys.argv[3:]==['--terminal']: asyncio.run(check(image,out,terminal=85))
     elif sys.argv[3:]==['--terminal-r73']: asyncio.run(check(image,out,terminal=73))
     elif sys.argv[3:]==['--terminal-v69']: asyncio.run(check(image,out,terminal=69))
