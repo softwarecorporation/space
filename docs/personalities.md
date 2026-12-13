@@ -3138,8 +3138,10 @@ they provide neither process isolation nor general application compatibility.
 
 `windowspe` validates a PE32+ console image with one fixed-address, file-backed
 section, equal 512-byte file/section alignment, and named imports from
-`KERNEL32.dll`: `WriteFile`, `ExitProcess`, optionally followed by `CreateFileA`,
-`ReadFile`, `CloseHandle` in that order. Only after validation does it bind
+`KERNEL32.dll`: `WriteFile` and `ExitProcess`, optionally with all three of
+`CreateFileA`, `ReadFile` and `CloseHandle`. Import order and export hints
+do not select adapters. Space requires exact names and rejects duplicates,
+unknown names and mismatched tables. Only after validation does it bind
 the import address table to Microsoft x64 adapters. `WriteFile` accepts handles
 1/2, bounded image buffers and a bytes-written pointer inside the image, with
 null OVERLAPPED; it returns BOOL and the written byte count. `ExitProcess`
@@ -3151,7 +3153,9 @@ process environment.
 `linuxfileio`, `darwinfileio`, and `windowsfileio` run read-only file fixtures.
 They seed `foreign-read.txt` on RAM SparkFS and exercise actual Linux
 open/read/close syscalls 2/0/3, Darwin Unix-class calls 0x2000005/0x2000003/0x2000006,
-or the three Windows file imports. Unix opens accept flags 0 only. `CreateFileA`
+or the three Windows file imports. The Linux return fixture also uses
+`openat` (257) with `AT_FDCWD` (-100) and the same storage grant. Other
+directory descriptors return `EBADF`. Unix opens accept flags 0 only. `CreateFileA`
 accepts GENERIC_READ, FILE_SHARE_READ, null security attributes, OPEN_EXISTING,
 FILE_ATTRIBUTE_NORMAL, and null template only. Other arguments fail without
 backend access. `ReadFile` requires an image-owned byte-count pointer and null

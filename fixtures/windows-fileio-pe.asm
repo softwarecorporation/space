@@ -4,14 +4,14 @@
     mov edx, 0x80000000
     mov r8d, 1
     xor r9d, r9d
-    call [rel iat + 16]
+    call [rel iat.open]
 %endmacro
 %macro read_file 2
     mov rcx, rbx
     lea rdx, [rel %1]
     mov r8d, %2
     lea r9, [rel written]
-    call [rel iat + 24]
+    call [rel iat.read]
 %endmacro
 entry:
     sub rsp, 56                    ; shadow space and three stack arguments
@@ -23,11 +23,11 @@ entry:
     mov r8d, 27
     lea r9, [rel written]
     mov qword [rsp + 32], 0
-    call [rel iat + 24]
+    call [rel iat.read]
     test eax, eax
     jnz fail
     mov ecx, 3
-    call [rel iat + 32]
+    call [rel iat.close]
     test eax, eax
     jnz fail
     mov qword [rsp + 32], 3
@@ -38,7 +38,7 @@ entry:
     mov edx, 0x80000000
     mov r8d, 1
     xor r9d, r9d
-    call [rel iat + 16]
+    call [rel iat.open]
     cmp rax, -1
     jne fail
     mov qword [rsp + 32], 2         ; refuse CREATE_ALWAYS before VFS access
@@ -57,7 +57,7 @@ entry:
     xor edx, edx
     mov r8d, 27
     lea r9, [rel written]
-    call [rel iat + 24]
+    call [rel iat.read]
     test eax, eax
     jnz fail
     cmp dword [rel written], 0
@@ -69,7 +69,7 @@ entry:
     lea rdx, [rel buffer]
     mov r8d, 27
     xor r9d, r9d
-    call [rel iat + 24]
+    call [rel iat.read]
     test eax, eax
     jnz fail
     mov qword [rsp + 32], 1
@@ -94,18 +94,18 @@ entry:
     cmp dword [rel written], 0
     jne fail
     mov rcx, rbx
-    call [rel iat + 32]
+    call [rel iat.close]
     cmp eax, 1
     jne fail
     mov rcx, rbx
-    call [rel iat + 32]
+    call [rel iat.close]
     test eax, eax
     jnz fail
     mov ecx, 1
     lea rdx, [rel buffer]
     mov r8d, 27
     lea r9, [rel written]
-    call [rel iat]
+    call [rel iat.write]
     cmp eax, 1
     jne fail
     cmp dword [rel written], 27
@@ -124,11 +124,11 @@ entry:
     cmp rax, -1
     jne fail
     mov ecx, 42
-    call [rel iat + 8]
+    call [rel iat.exit]
     ud2
 fail:
     mov ecx, 99
-    call [rel iat + 8]
+    call [rel iat.exit]
     ud2
     times 0x800-($-$$) db 0
 imports:
@@ -136,14 +136,19 @@ imports:
     times 5 dd 0
     times 0x840-($-$$) db 0
 lookup:
-    dq write_name-image, exit_name-image, open_name-image, read_name-image, close_name-image, 0
+    dq close_name-image, open_name-image, exit_name-image, read_name-image, write_name-image, 0
     times 0x880-($-$$) db 0
 iat:
-    dq write_name-image, exit_name-image, open_name-image, read_name-image, close_name-image, 0
+.close: dq close_name-image
+.open:  dq open_name-image
+.exit:  dq exit_name-image
+.read:  dq read_name-image
+.write: dq write_name-image
+    dq 0
     times 0x900-($-$$) db 0
 dll: db 'KERNEL32.dll', 0
     times 0x920-($-$$) db 0
-write_name: dw 0
+write_name: dw 127                 ; advisory export hint, not an ordinal
     db 'WriteFile', 0
     times 0x940-($-$$) db 0
 exit_name: dw 0

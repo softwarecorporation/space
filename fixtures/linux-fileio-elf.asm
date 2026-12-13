@@ -58,17 +58,41 @@ image:
     js fail
 %endif
 %endmacro
+%macro open_readonly 1
+%ifdef USE_OPENAT
+    mov eax, 257
+    mov edi, -100                 ; AT_FDCWD, zero-extended from int
+    lea rsi, [rel %1]
+    xor edx, edx
+%else
+    mov eax, OPEN
+    lea rdi, [rel %1]
+    xor esi, esi
+%endif
+    syscall
+%endmacro
 entry:
     mov eax, OPEN
     xor edi, edi
     xor esi, esi
     syscall
     expect_error 14
-    mov eax, OPEN
-    lea rdi, [rel missing]
-    xor esi, esi
-    syscall
+    open_readonly missing
     expect_error 2
+%ifdef USE_OPENAT
+    mov eax, 257
+    mov edi, 3                    ; not an owned directory
+    lea rsi, [rel path]
+    xor edx, edx
+    syscall
+    expect_error 9
+    mov eax, 257
+    mov rdi, -100
+    lea rsi, [rel path]
+    mov edx, 1
+    syscall
+    expect_error 22
+%endif
     mov eax, OPEN
     lea rdi, [rel path]
     mov esi, 1                    ; writes/creation flags are unsupported
@@ -99,10 +123,7 @@ entry:
     mov edi, 3
     syscall
     expect_error 9
-    mov eax, OPEN
-    lea rdi, [rel path]
-    xor esi, esi
-    syscall
+    open_readonly path
     expect_ok
     mov rbx, rax
     mov eax, READ
@@ -165,17 +186,11 @@ entry:
     jne fail
     mov r12d, 12                  ; host owns fd 3; leave all other slots open
 .exhaust:
-    mov eax, OPEN
-    lea rdi, [rel path]
-    xor esi, esi
-    syscall
+    open_readonly path
     expect_ok
     dec r12d
     jnz .exhaust
-    mov eax, OPEN
-    lea rdi, [rel path]
-    xor esi, esi
-    syscall
+    open_readonly path
     expect_error 24
 %ifdef FOREIGN_RETURN
     mov eax, 42

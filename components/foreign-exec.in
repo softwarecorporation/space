@@ -188,6 +188,10 @@ fn foreign-syscall-dispatch(frame: Int) -> Int {
   if (foreign-mode == 1 && num == 2) || (foreign-mode == 2 && num == 0x2000005) {
     rc = foreign-file-open(fd, buf)
   }
+  if foreign-mode == 1 && num == 257 {
+    // Linux openat takes a 32-bit dirfd. Only AT_FDCWD is available here.
+    if (fd & 0xFFFFFFFF) == 0xFFFFFF9C { rc = foreign-file-open(buf, len & 0xFFFFFFFF) } else { rc = -9 }
+  }
   if (foreign-mode == 1 && num == 0) || (foreign-mode == 2 && num == 0x2000003) {
     rc = foreign-file-read(fd, buf, len)
   }

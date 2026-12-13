@@ -70,7 +70,8 @@ else:
     assert image[0x900:0x90d] == b'KERNEL32.dll\0'
     assert struct.unpack_from('<5I', image, 0x800) == (0x840, 0, 0, 0x900, 0x880)
     if sys.argv[3] == 'file':
-        assert struct.unpack_from('<6Q', image, 0x880) == (0x920, 0x940, 0x960, 0x980, 0x9a0, 0)
+        assert struct.unpack_from('<6Q', image, 0x880) == (0x9a0, 0x960, 0x940, 0x980, 0x920, 0)
+        assert struct.unpack_from('<H', image, 0x920) == (127,)
     else:
         assert struct.unpack_from('<3Q', image, 0x880) == (0x920, 0x940, 0)
 if sys.argv[2] != 'windows':
@@ -102,7 +103,7 @@ if [ "$KIND" = file ]; then
     [ "$(grep -cxF 'windows: PE file I/O validation scenarios 8/8' "$SERIAL_LOG")" = 2 ]
   fi
 elif [ "$ABI" = windows ]; then
-  grep -qxF 'windows: PE validation scenarios 15/15' "$SERIAL_LOG"
+  [ "$(grep -cxF 'windows: PE validation scenarios 16/16' "$SERIAL_LOG")" = 2 ]
   [ "$(grep -cxF 'windows: PE import hello' "$SERIAL_LOG")" = 2 ]
 elif [ "$KIND" = serial ]; then
   [ "$(grep -cxF "$ABI: hardware syscall hello" "$SERIAL_LOG")" = 2 ]
