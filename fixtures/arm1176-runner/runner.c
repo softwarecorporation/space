@@ -814,8 +814,6 @@ static void draw_call(enum draw_op op) {
     }
 }
 
-#include "work-raster.h"
-
 /* The path comes from record 25, not argv or ARM memory. Expose only a flat
  * /Applications/X.app/Y activation and its own selected record-26 rows. */
 static char selected_root[1024];
@@ -865,6 +863,7 @@ static uint32_t selected_name(int32_t i,uint32_t dest,uint32_t cap) {
 #include "guest-child.h"
 #include "guest-pty.h"
 #include "bundle-png.h"
+#include "work-raster.h"
 #include "guest-thread.h"
 static int exec_guest(int vector);
 
@@ -998,8 +997,8 @@ static int linked_svc(uint32_t pc) {
         if (rc) { puts(rc == -EACCES ? "ARM display metadata denied" : "ARM display metadata unavailable"); exit(1); }
         for (unsigned i=0;i<4;++i) rect[i]=(float)logical[i];
         memcpy(out,rect,sizeof rect);
-    } else if (uikit_mapped && (pc==VA_uikit_raster || pc==VA_uikit_document)) {
-        cpu.r[0]=work_raster(cpu.r[0],cpu.r[1],cpu.r[2],cpu.r[3],pc==VA_uikit_document);
+    } else if (uikit_mapped && (pc==VA_uikit_raster || pc==VA_uikit_document || pc==VA_uikit_png_draw)) {
+        cpu.r[0]=work_raster(cpu.r[0],cpu.r[1],cpu.r[2],cpu.r[3],pc);
     } else if (uikit_mapped && pc==VA_uikit_window_action) {
         long rc=window_action(cpu.r[0],cpu.r[1],cpu.r[2]);
         if (rc) { puts(rc==-EINVAL ? "ARM window geometry unsupported" : "ARM window presentation denied"); exit(1); }

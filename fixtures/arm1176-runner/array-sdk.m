@@ -26,7 +26,7 @@ int observer(Class child,NSAutoreleasePool *pool,const volatile unsigned *deps,C
     if (mode==3) { [a addObject:ok]; [a objectAtIndex:1]; return 5; }
     if (mode==4) { [(NSMutableArray *)[[array alloc] init] addObject:yes]; return 6; }
     if (mode==5) {
-        for (unsigned i=0;i<7;++i) [[[mutable alloc] init] addObject:no];
+        for (unsigned i=0;i<13;++i) [[[mutable alloc] init] addObject:no];
         return 7;
     }
     if (mode==6) {

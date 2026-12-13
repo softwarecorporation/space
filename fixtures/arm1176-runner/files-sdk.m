@@ -100,14 +100,18 @@ int observer(unsigned mode) {
         if ([name retainCount]!=1 || !eq([name UTF8String],"setValue:forKey:")) return 53;
         [name release]; [probe release]; return 147;
     }
-    if (mode=='p' || mode=='e' || mode=='i') {
+    if (mode=='p' || mode=='e' || mode=='i' || mode=='s') {
         NSString *name=[r[7] stringWithCString:"prefs.plist" encoding:NSASCIIStringEncoding];
         NSString *path=[[bundle bundlePath] stringByAppendingPathComponent:name];
         NSString *key=[r[7] stringWithCString:"recents" encoding:NSASCIIStringEncoding];
         if (!path || !key || !r[14] || deps[16]) return 72;
+        if (mode=='s') {
+            for (unsigned i=0;i<6;++i)
+                if (![[[r[13] alloc] initWithCapacity:1] autorelease]) return 83;
+        }
         NSDictionary *prefs=[[r[14] dictionaryWithContentsOfFile:path] retain];
         [key retain]; [pool drain];
-        if (mode=='i') {
+        if (mode=='i' || mode=='s') {
             if (prefs) return 73;
         } else {
             if ([prefs class]!=r[14] || [prefs retainCount]!=1 || [prefs objectForKey:game]) return 74;
@@ -124,9 +128,9 @@ int observer(unsigned mode) {
         [key release]; [prefs release]; [probe release]; return 152;
     }
     if (mode=='c') {
-        NSMutableArray *stores[6];
+        NSMutableArray *stores[12];
         if (!r[13] || deps[15] || [[r[13] alloc] initWithCapacity:129]) return 77;
-        for (unsigned i=0;i<6;++i) {
+        for (unsigned i=0;i<12;++i) {
             stores[i]=[[r[13] alloc] initWithCapacity:i ? 1 : 128];
             if (!stores[i] || [stores[i] count]) return 78;
         }
@@ -134,7 +138,7 @@ int observer(unsigned mode) {
         if (!lazy || [[r[13] alloc] initWithCapacity:1]) return 79;
         [stores[0] addObject:probe];
         if ([stores[0] lastObject]!=probe || [probe retainCount]!=2) return 80;
-        for (unsigned i=0;i<6;++i) [stores[i] release];
+        for (unsigned i=0;i<12;++i) [stores[i] release];
         if ([probe retainCount]!=1) return 81;
         [lazy addObject:probe];
         if ([lazy count]!=1 || [lazy lastObject]!=probe) return 82;

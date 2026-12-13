@@ -109,9 +109,14 @@ static uint32_t png_open(uint32_t path_va) {
     }
     return 0;
 }
-static uint32_t png_ref(uint32_t va,uint32_t retain) {
+static unsigned png_slot(uint32_t va) {
     unsigned slot=va==png_base+png_stride;
-    if (va!=png_base+slot*png_stride || !raster_refs[slot] || retain>1) deny();
+    if (va!=png_base+slot*png_stride || !raster_refs[slot]) deny();
+    return slot;
+}
+static uint32_t png_ref(uint32_t va,uint32_t retain) {
+    unsigned slot=png_slot(va);
+    if (retain>1) deny();
     if (retain) { if (!++raster_refs[slot]) deny(); }
     else --raster_refs[slot];
     return va;

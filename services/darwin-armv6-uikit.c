@@ -387,8 +387,6 @@ __attribute__((naked)) void uikit_document(id win,const struct box *b,unsigned r
 }
 static void paint_text(id obj,struct box b) {
     struct text_view *v=(struct text_view *)obj;
-    struct rgb_color *bg=background(obj,0);
-    if (bg && CGColorGetAlpha(bg)==1) panel(b,text_rgb(bg));
     const char *s=text_bytes(v);
     if (!s || b.w<10 || b.h<18) return;
     struct box body={b.x+4,b.y,b.w-8,b.h};

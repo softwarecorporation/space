@@ -282,7 +282,8 @@ def ordinary_launches(root, out, args, cases, common, boot):
         header=f'ARMv6 entry {entry} segments 6 dylibs 9 imports 42 indirect 25 relocations 59\n'
         label='mobiletextedit-'+version
         image=check(label,bundle,[('darwinrun --display-info --work-surface TextEdit',
-                    header+'ARM focused application event source unavailable\ndarwin: process exit 1')])
+                    header+'ARM focused application event source unavailable\ndarwin: process exit 1')],
+                    resources=('FindInFinderButton.png','FindInFinderButtonPressed.png'))
         work=out/('editor-'+version); work.mkdir(exist_ok=True)
         subprocess.run([sys.executable,root/'fixtures/arm1176-runner/check-focused-input.py',image,work,'--textedit-'+version],check=True)
         # Seven padded class pairs have the byte length of nine packed pairs.

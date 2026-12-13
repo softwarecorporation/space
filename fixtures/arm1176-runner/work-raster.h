@@ -1,7 +1,9 @@
-/* Private opaque box or label into the already granted CPL3 client
+/* Private box, PNG or label into the already granted CPL3 client
  * backing. Coordinates are logical, never host pointers or scanout addresses. */
-static int work_raster(uint32_t owner,uint32_t va,unsigned rgb,uint32_t label,int document) {
+static int work_raster(uint32_t owner,uint32_t va,unsigned rgb,uint32_t label,uint32_t pc) {
     if (!visible_generation || window_owner!=owner || !work_bytes || !drawing.half_scale) deny();
+    int document=pc==VA_uikit_document, image=pc==VA_uikit_png_draw;
+    if (image && !va) deny();
     if (document && (!va || !label)) deny();
     if (!va) {
         if (!label) return drawing.half_scale;
@@ -13,7 +15,7 @@ static int work_raster(uint32_t owner,uint32_t va,unsigned rgb,uint32_t label,in
     if (b[0]>drawing.logical_w || b[2]>drawing.logical_w-b[0] ||
         b[1]>drawing.logical_h || b[3]>drawing.logical_h-b[1]) deny();
     uint32_t *pixels=(void *)span(SPACE_ARM_WORK_PIXELS,work_bytes,wr);
-    if (label) {
+    if (!image && label) {
         if (b[2]<2 || (document ? b[3]<18 : b[3]!=18)) deny();
         unsigned char bytes[text_limit]; unsigned n=0;
         for (;;) {
@@ -59,9 +61,23 @@ static int work_raster(uint32_t owner,uint32_t va,unsigned rgb,uint32_t label,in
     }
     /* Integer pointer coordinates and pixel addresses use the same half-open bounds. */
     unsigned s=drawing.half_scale;
-    for (unsigned y=(b[1]*s+1)/2;y<((b[1]+b[3])*s+1)/2;++y) {
-        for (unsigned x=(b[0]*s+1)/2;x<((b[0]+b[2])*s+1)/2;++x)
-            pixels[y*work_extent[0]+x]=rgb&0xffffff;
+    unsigned left=(b[0]*s+1)/2, right=((b[0]+b[2])*s+1)/2;
+    unsigned top=(b[1]*s+1)/2, bottom=((b[1]+b[3])*s+1)/2;
+    if (right>work_extent[0] || bottom>work_extent[1]) deny();
+    /* For PNGs r2 is the live raster base, borrowed synchronously from UIImage. */
+    const struct raster *r=image ? &rasters[png_slot(rgb)] : NULL;
+    if (left==right || top==bottom) return 0;
+    for (unsigned y=top;y<bottom;++y) {
+        unsigned row=r ? (uint64_t)(y-top)*r->height/(bottom-top) : 0;
+        for (unsigned x=left;x<right;++x) {
+            uint32_t *dst=pixels+y*work_extent[0]+x;
+            if (!r) { *dst=rgb&0xffffff; continue; }
+            unsigned col=(uint64_t)(x-left)*r->width/(right-left);
+            const unsigned char *p=r->rgba+4*(row*r->width+col);
+            if (!p[3]) continue;
+            double color[4]={p[0]/255.,p[1]/255.,p[2]/255.,1};
+            work_blend(dst,color,p[3]/255.);
+        }
     }
-    return 0;
+    return image;
 }

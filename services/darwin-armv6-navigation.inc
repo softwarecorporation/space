@@ -69,6 +69,8 @@ extern const struct cls uikit_table;
 static void visit_cell(id,struct box,struct pick *);
 static void select_row(id,int);
 static void paint_text(id,struct box);
+static unsigned text_rgb(struct rgb_color *);
+static int paint_push_background(id,struct box,int);
 static int inside(struct box b,const struct pick *p) {
     return p->x>=b.x && p->x<b.x+b.w && p->y>=b.y && p->y<b.y+b.h;
 }
@@ -81,6 +83,7 @@ static void visit(id obj,struct box parent,struct pick *p) {
     if (p && !inside(b,p)) return;
     struct instance_extra *e=foundation_extra(obj);
     if (p) { p->view=obj; p->bar=0; p->button=-1; } /* frontmost view wins */
+    else if (e->background && CGColorGetAlpha(e->background)==1) panel(b,text_rgb(e->background));
     if (kind(obj,&uikit_navbar)) {
         if (p) p->bar=obj;
         else {
@@ -99,7 +102,7 @@ static void visit(id obj,struct box parent,struct pick *p) {
                 if (label.w>2) uikit_raster(ui_state.visible,&label,0xffffff,(unsigned)s);
             }
         }
-        for (int side=0;side<2;++side) {
+        for (int side=0;b.h>=24 && side<2;++side) {
             int n=length(e->title[side]); if (!n) continue;
             struct box hit=button(b,side,n);
             if (p) { if (inside(hit,p)) { p->bar=obj; p->button=side; } continue; }
@@ -112,7 +115,8 @@ static void visit(id obj,struct box parent,struct pick *p) {
         if (p) {
             if (enabled && e->press.target) { p->bar=obj; p->button=0; }
         } else {
-            panel(b,ui_state.pressed==obj ? 0x236878 : 0x415869);
+            if (!paint_push_background(obj,b,ui_state.pressed==obj))
+                panel(b,ui_state.pressed==obj ? 0x236878 : 0x415869);
             id title=objc_msgSend(obj,"title");
             if (title && b.w>=8 && b.h>=18) {
                 const char *s=(const char *)objc_msgSend(title,"UTF8String");
@@ -194,10 +198,41 @@ _Static_assert(sizeof(struct transition_view)==48 && __builtin_offsetof(struct t
                "1A543a UITransitionView");
 static id transition_delegate(struct transition_view *v,const char *cmd) { return v->delegate; }
 static void transition_set_delegate(struct transition_view *v,const char *cmd,id delegate) { v->delegate=delegate; }
+static int fills(id obj,struct box screen) {
+    struct box b=box(obj);
+    return !b.x && !b.y && b.w==screen.w && b.h==screen.h;
+}
+/* A full-window slide moves only the paint origin. The view tree and
+ * hit targets change together once the final frame is ready. */
+static int slide(id self,id current,id child,int style) {
+    id win=ui_state.visible;
+    if (!win || ui_state.sheet || !current || superview(child,0)) return 0;
+    struct box screen=viewport(win);
+    if (!fills(child,screen) || !fills(current,screen)) return 0;
+    for (id v=self;v!=win;v=superview(v,0)) {
+        if (!v || v==child || !fills(v,screen)) return 0;
+    }
+    for (int i=1;i<4;i++) {
+        int y=screen.h*(style==3 ? 4-i : i)/4;
+        struct box lower={0,y,screen.w,screen.h-y};
+        if (style==5) {
+            panel(screen,0);
+            visit(child,screen,0);
+        }
+        panel(lower,0);
+        visit(style==3 ? child : current,lower,0);
+        for (id v=self;v!=win;v=superview(v,0))
+            for (id front=foundation_extra(v)->next;front;front=foundation_extra(front)->next)
+                visit(front,screen,0);
+        uikit_raster(win,0,0,1);
+    }
+    return 1;
+}
 static signed char transition_to(id self,const char *cmd,int style,id child) {
     id current=content(self,0);
-    /* Immediate replacement only. Don't report completion for animated transitions. */
-    if (style || !child || (current && foundation_extra(current)->next)) return 0;
+    if (!child || (current && foundation_extra(current)->next)) return 0;
+    if (style && ((style!=3 && style!=5) || !kind(child,&uikit_view) || kind(child,&uikit_window) ||
+                  !slide(self,current,child,style))) return 0;
     if (current!=child) attach(self,child,1);
     return 1;
 }

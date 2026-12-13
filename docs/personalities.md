@@ -2641,7 +2641,7 @@ It runs without an Apple kernel and refuses entry when required imports are miss
 
 | Original release | What the app does on Space | Limit |
 | --- | --- | --- |
-| [MobileTextEdit 0.3.0 and 0.3.1](../fixtures/arm1176-runner/README.md) | Both original ARM releases show Untitled.txt. QEMU checks focus, editing, New, typo correction, two status-0 exits per release and fresh input after relaunch. | The app reserves space for a software keyboard. Typing uses the focused hardware keyboard. Open and Save As require unsupported animated view changes. |
+| [MobileTextEdit 0.3.0 and 0.3.1](../fixtures/arm1176-runner/README.md) | Both original ARM releases show Untitled.txt. QEMU checks focus, New, correction, Finder press and drag-off, cancellation of Open and Save As, continued editing, two status-0 exits per release and fresh input after relaunch. | Input uses the focused hardware keyboard. The app reserves space for a software keyboard. Finder launch and saving from the picker remain unverified. |
 | [MobileTextEdit 0.2.0](../fixtures/arm1176-runner/README.md) | The unchanged ARM release opens a blank editor. QEMU verifies focused typing, New, Backspace, continued editing after Save, two clean exits and fresh input on relaunch. | This release checks for a MobileStudio launch plist instead of opening the v0.1 argument. No document reopening or MobileFinder launch verified. |
 | [MobileTextEdit v0.1](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobiletextedit/MobileTextEdit%20v0.1.zip) | New clears the document, Backspace corrects a typo and Save writes `/tmp/mynewfile.txt`. The editor also edits a selected bundle copy and [creates a named document](../fixtures/arm1176-runner/README.md) without a seed file. All three reopen independently. Soft wraps preserve the saved text. Ctrl-Q exits with status 0 on all eight focused launches. | `--keep-tmp` lasts only until reboot. The app displays Saved even when the guest filesystem refuses a bundle write. Open requires MobileFinder. |
 | MobileTerminal [v19](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv19.zip), [R53](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/TerminalR53.zip) and [R54](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/TerminalR54.zip) | v19 accepts input after a click in the lower editor. R53 and R54 start with keyboard focus, display `Welcome!`, accept Backspace and report `19 50` for `stty size` on both launches in one VM. | Tab revokes focus. The event source fails and the app exits with status 1. Relaunch after this denial does not prove clean exit on child EOF. |
@@ -2673,8 +2673,9 @@ The [image client](../fixtures/arm1176-runner/image-sdk.m) loads the original
 decodes noninterlaced 8-bit RGB/RGBA PNGs into two read-only raster slots
 (64 KiB input and 262,144 pixels per image, 16 selected-file attempts per launch).
 LayerKit retains the pixels independently of the image wrapper. QEMU checks
-pixel values, alpha, slot reuse and rejection of writes and stale reads. This
-does not establish image presentation or general CoreGraphics support.
+pixel values, alpha, slot reuse and rejection of writes and stale reads.
+MobileTextEdit presents selected rasters as push-button backgrounds on its
+granted work surface. This does not establish general CoreGraphics support.
 
 The [keyboard view client](../fixtures/arm1176-runner/keyboard-view-sdk.m)
 checks frame changes, active keyboard lifetime and return-key state shared

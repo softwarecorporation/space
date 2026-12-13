@@ -39,6 +39,15 @@ static id push_background(id self,const char *cmd,unsigned state) {
     if (state>1) __builtin_trap();
     return foundation_extra(self)->press.backgrounds[state];
 }
+__attribute__((naked)) int uikit_png_draw(id win,const struct box *b,const unsigned *ref) {
+    __asm__("svc #0x80\n bx lr");
+}
+static int paint_push_background(id obj,struct box b,int pressed) {
+    id image=push_background(obj,0,!!pressed);
+    if (!image && pressed) image=push_background(obj,0,0);
+    const unsigned *ref=(const unsigned *)objc_msgSend(image,"imageRef");
+    return ref ? uikit_png_draw(ui_state.visible,&b,ref) : 0;
+}
 static void set_push_background(id self,const char *cmd,id image,unsigned state) {
     id old=push_background(self,0,state);
     if (old==image) return;

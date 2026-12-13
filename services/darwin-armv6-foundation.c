@@ -11,7 +11,7 @@ extern id objc_msgSend(id, const char *, ...);
 
 /* Both historical public array classes have a four-byte fragile instance.
  * Store elements outside it, in the same activation-private RW/NX region. */
-enum { array_stores=6, array_capacity=128 };
+enum { array_stores=12, array_capacity=128 };
 struct array_store { id owner; unsigned count; id item[array_capacity]; };
 
 struct pool_stack {

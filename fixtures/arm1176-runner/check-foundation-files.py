@@ -52,7 +52,7 @@ for label,payload,mode in [('recents',prefs,'p'),('empty',plistlib.dumps({}),'e'
                            ('nested',plistlib.dumps({'recents':['a',[]]}),'i'),('scalar',plistlib.dumps({'recents':'a'}),'i'),
                            ('root',plistlib.dumps([]),'i'),('oversize',prefs.ljust(1025,b' '),'i'),
                            ('keys',plistlib.dumps({str(i):[] for i in range(9)}),'i'),
-                           ('stores',plistlib.dumps({str(i):['a'] for i in range(7)}),'i')]:
+                           ('stores',plistlib.dumps({str(i):['a'] for i in range(7)}),'s')]:
     (app/'prefs.plist').write_bytes(payload)
     check('prefs-'+label,['prefs.plist'],[(mode,done+'152')])
 check('process',[],[('Go alpha beta',done+'148'),('Jump',done+'149'),('Go alpha beta',done+'148')])

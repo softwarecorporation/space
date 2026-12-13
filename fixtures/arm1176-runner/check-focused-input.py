@@ -173,14 +173,35 @@ async def check_textedit(vm,read,qmp,out,version):
             await asyncio.sleep(.08)
         raise AssertionError(path)
     if split_bars:
+        # The app embeds an editing view four points inside its bordered field.
+        field=bytearray(b'\xff'*(594*18*3))
+        field[:594*3]=bytes.fromhex('415869')*594
+        project(field,594,0,1,(594,18),'sans',b'/var/root/Untitled.txt',(1,13),13/8,1,0,1)
+        async def picker(name):
+            path=out/('editor-'+name+'.ppm')
+            for _ in range(60):
+                await qmp('screendump',filename=str(path))
+                pixels=path.read_bytes().split(b'\n',3)[3]
+                if name=='save-as':
+                    if b''.join(pixels[y*1920+69:y*1920+1851] for y in range(82,100))==field: return
+                else:
+                    # RGB crop (70,5,200,35) from each original 300x46 PNG, away from the pointer.
+                    digest='325e48ae96ca9b352d93aaf23350ffd42acff0baddcbf3204ea733ad3e358198' if name=='finder-down' else '658f77a1674cb18da12d68fc41db07587898705d15f8748d9c80c8e3f04a5b8a'
+                    crop=b''.join(pixels[y*1920+240:y*1920+840] for y in range(82,117))
+                    if hashlib.sha256(crop).hexdigest()==digest: return
+                await asyncio.sleep(.08)
+            raise AssertionError(path)
+        async def click(dx,dy):
+            await input_event(f'mouse_move {dx} {dy}')
+            await input_event('mouse_button 1'); await input_event('mouse_button 0')
         for attempt,word in enumerate(('space','again')):
             vm.stdin.write(b'darwinrun --display-info --focused-work-surface TextEdit\n')
             await read(b'relocations 59\n')
             await screen(f'launch-{attempt}',b'')
             await input_event('sendkey x')
             await screen('unfocused',b'')
-            await input_event('mouse_move -450 -290' if attempt else 'mouse_move -480 -340')
-            await input_event('mouse_button 1'); await input_event('mouse_button 0')
+            if attempt: await click(135,90)
+            else: await click(-480,-340)
             for key in word: await input_event('sendkey '+key)
             await screen(word,word.encode())
             if not attempt:
@@ -189,9 +210,19 @@ async def check_textedit(vm,read,qmp,out,version):
                 await input_event('mouse_button 0'); await screen('new',b'')
                 for key in ('d','r','a','x','backspace','f','t'): await input_event('sendkey '+key)
                 await screen('draft',b'draft')
+                await click(-585,0); await picker('open')
+                await input_event('sendkey x')  # Detached editor must not take input.
+                await input_event('mouse_move 20 -335'); await input_event('mouse_button 1')
+                await picker('finder-down')
+                await input_event('mouse_move -20 -45'); await input_event('mouse_button 0')
+                await picker('finder-cancelled')
+                await click(0,0); await screen('open-cancelled',b'draft')
+                await click(580,0); await picker('save-as')
+                await click(-580,0); await screen('save-cancelled',b'draft')
+                await input_event('sendkey s'); await screen('resumed',b'drafts')
             await input_event('sendkey ctrl-q')
             assert await read(b'space> ')==b'ARM interpreted _exit\ndarwin: process exit 0\nspace> '
-        print(f'PASS MobileTextEdit {version}: focused edits, New, correction, clean exits and fresh relaunch')
+        print(f'PASS MobileTextEdit {version}: focused edits, New, Open, Finder drag cancellation, Save As cancellation, resumed editing, clean exits and fresh relaunch')
         return
     # At 13 points, 29 w's fit the 310-point line but the next x does not.
     wide=b'w'*29
