@@ -310,8 +310,10 @@ at `0x10000dbb5`. With `Contents/Resources/AppIcon.icns` selected, the
 worker's `iconForFile:` send at `0x10000dbf9` returned through Foundation
 and CoreFoundation. Both launches passed `typeOfFile:error:`,
 `type:conformsToType:`, `bundleWithPath:` and `bundleIdentifier`, then
-`GetProcessForPID`. Sloth exited 127 while formatting the process serial
-number with `+[NSString stringWithFormat:@"%d", …]` at `0x100003f31`.
+`GetProcessForPID`. Both workers formatted the process serial number with
+`+[NSString stringWithFormat:@"%d", …]` at `0x100003f31`. Sloth then exited
+127 in `setUnfilteredContent:`: the atomic setter at `0x1000132f1` requires
+root-counted ownership, while the array supplies its own retain method.
 No process list appeared.
 Without the helper grant, launch exits 127 before reaching this lookup.
 
@@ -1235,7 +1237,9 @@ are unsupported by this method. This does not extend the separate sealed
 `FSRef` lookup to scratch files or cache resource values.
 
 The [NSLog SDK client](../fixtures/darwin-nslog/) writes message bodies to
-guest stderr. Foundation accepts literal text, `%%` and `%@`. It sends
+guest stderr. Foundation accepts literal text, `%%`, signed 32-bit `%d`
+and `%@`. Both NSString formatting paths check mixed object and integer
+arguments through `INT_MIN` on the stack. Foundation sends
 `description` to non-nil objects and formats nil as `(null)`. Unsupported
 conversions and bodies larger than 4095 UTF-8 bytes stop the guest with status
 127 before writing the line. No timestamp, host logging or log file is implied.

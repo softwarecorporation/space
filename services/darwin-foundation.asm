@@ -80,7 +80,7 @@ running_bundle_url:
 section .provider
 global script_class:data hidden, script_number_key:data hidden, script_message_key:data hidden
 extern script_init, script_init_url, script_copy, script_dealloc, script_run, script_event
-extern foundation_log
+extern write_description, formatted_string
 extern foundation_search_paths
 extern foundation_temporary_directory
 extern foundation_hfs_file_type
@@ -88,7 +88,6 @@ extern foundation_selector
 extern foundation_class_from_string
 extern foundation_string_from_class
 extern foundation_string_from_selector
-extern foundation_assert_function, foundation_assert_method
 extern current_handler
 global assertion_class:data hidden, NSAssertionHandlerKey_object:data hidden
 extern byte_count_string
@@ -121,7 +120,7 @@ global center_class, notification_class
 extern center_default, center_init, center_add, center_remove, center_remove_all, center_post, center_post_plain
 extern center_retain, center_release, notice_retain, notice_release, notice_copy
 extern error_init, error_create, error_description, error_retain, error_release
-extern exception_init, exception_create, exception_raise, exception_raise_format
+extern exception_init, exception_create, exception_raise
 extern handle_open, handle_null, handle_close, handle_write, handle_read_to_end, handle_retain, handle_release
 extern pipe_create, pipe_init, pipe_reader, pipe_writer, pipe_retain, pipe_release
 global pipe_class, handle_class
@@ -352,7 +351,6 @@ string_class_methods:
     dq from_utf8_sel, encoding_type, string_from_utf8
     dq .read, json_data_type, string_read_file
     dq .format, lookup_type, string_with_format
-extern string_with_format
 .format: db 'stringWithFormat:',0
 .read: db 'stringWithContentsOfFile:encoding:error:',0
 from_utf8_sel: db 'stringWithUTF8String:',0
@@ -1268,6 +1266,61 @@ charset_short_member:
 foundation_send:
     mov r11d,0x50003ff0         ; libobjc's fixed guest dispatch trampoline
     jmp r11
+
+; One SysV va_list for the integer-only %@, %d and %% formatter. Each
+; entry identifies the first unnamed argument. Only the method assertion
+; has a named argument (the format) beyond the six integer registers.
+foundation_log:
+    mov eax,8
+    jmp format_args
+string_with_format:
+    lea rax,[string_class]
+    cmp rdi,rax
+    jne foundation_unsupported
+    mov rdi,rdx
+    mov eax,24
+    jmp format_args
+exception_raise_format:
+    test rdx,rdx
+    jz foundation_unsupported
+    mov rdi,rcx
+    mov eax,32
+    jmp format_args
+foundation_assert_function:
+    mov rdi,r9
+    mov eax,48
+    jmp format_args
+foundation_assert_method:
+    mov rdi,[rsp+8]
+    lea r10,[rsp+16]
+    mov eax,48
+    jmp format_save
+format_args:
+    lea r10,[rsp+8]
+format_save:
+    push r9
+    push r8
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+    push rsp                    ; reg_save_area
+    push r10                    ; overflow_arg_area
+    push rax                    ; gp_offset, unused fp_offset
+    mov rsi,rsp
+    cmp eax,24
+    je .string
+    jb .log
+    call write_description
+    jmp foundation_unsupported   ; assertions and raises never resume
+.log:
+    call write_description
+    jmp short .done
+.string:
+    call formatted_string
+.done:
+    add rsp,72
+    ret
 foundation_write_log:           ; one Darwin write(2, buffer, count)
     mov rdx,rsi
     mov rsi,rdi

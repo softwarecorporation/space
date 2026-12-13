@@ -227,6 +227,16 @@ const void *foundation_hfs_file_type(uint32_t code)
     return copy_string(text, sizeof text - 1);
 }
 
+/* Return the first digit, writing backwards from the exclusive end. */
+static char *decimal_digits(char *end, unsigned value)
+{
+    do {
+        *--end = '0' + value % 10;
+        value /= 10;
+    } while (value);
+    return end;
+}
+
 /* Default file style, en_US: bytes and KB use integers, MB one decimal,
  * larger units two. Round before choosing the final display unit. */
 const void *byte_count_string(int pad, int64_t count)
@@ -249,9 +259,8 @@ const void *byte_count_string(int pad, int64_t count)
         }
         if (count < 0) *p++ = '-';
         unsigned whole = rounded / scale, fraction = rounded % scale;
-        if (whole >= 100) *p++ = '0' + whole / 100;
-        if (whole >= 10) *p++ = '0' + whole / 10 % 10;
-        *p++ = '0' + whole % 10;
+        char integer[3];
+        for (char *q=decimal_digits(integer+3,whole); q!=integer+3;) *p++=*q++;
         if (digits && (fraction || pad)) {
             *p++ = '.';
             if (digits == 2) *p++ = '0' + fraction / 10;
@@ -2791,6 +2800,7 @@ static size_t format_description(char line[4096], const void *format, va_list ar
 {
     size_t length, used = 0;
     const char *text = utf8(format, &length);
+    char number[11]; /* -2147483648 */
     for (size_t i = 0; i < length; ++i) {
         const char *bytes = &text[i];
         size_t count = 1;
@@ -2802,6 +2812,13 @@ static size_t format_description(char line[4096], const void *format, va_list ar
                     const void *description = (const void *)foundation_send(object, description_sel);
                     bytes = utf8(description, &count);
                 } else { bytes = "(null)"; count = 6; }
+            } else if (text[i] == 'd') {
+                int value = va_arg(args, int);
+                char *end = number + sizeof number;
+                char *digits = decimal_digits(end, value < 0 ? 0u - (unsigned)value : (unsigned)value);
+                if (value < 0) *--digits = '-';
+                bytes = digits;
+                count = end - digits;
             } else if (text[i] != '%') foundation_unsupported();
         }
         if (count > 4095 - used) foundation_unsupported();
@@ -2821,7 +2838,7 @@ const void *string_init_format(struct name_string *self, const void *cmd, const 
     return init_string(self, line, used);
 }
 
-static void write_description(const void *format, va_list args)
+void write_description(const void *format, va_list args)
 {
     char line[4096];
     size_t used = format_description(line, format, args);
@@ -2829,63 +2846,12 @@ static void write_description(const void *format, va_list args)
     foundation_write_log(line, used);
 }
 
-/* The formatter accepts only %@ and %%. Keep the variadic entries
- * inside the fixed RX budget by saving just the integer argument registers. */
-#pragma clang attribute push(__attribute__((target("no-sse"))), apply_to=function)
-const void *string_with_format(const void *cls, const void *cmd, const void *format, ...)
+const void *formatted_string(const void *format, va_list args)
 {
-    if (cls != string_class) foundation_unsupported();
-    struct name_string *result = foundation_alloc(cls);
+    struct name_string *result = foundation_alloc(string_class);
     if (!result) return NULL;
-    va_list args;
-    va_start(args, format);
-    const void *text = string_init_format(result, cmd, format, args);
-    va_end(args);
-    return foundation_borrow(text);
+    return foundation_borrow(string_init_format(result, NULL, format, args));
 }
-
-void foundation_log(const void *format, ...)
-{
-    va_list args;
-    va_start(args, format);
-    write_description(format, args);
-    va_end(args);
-}
-
-void exception_raise_format(const void *cls, const void *sel, const void *name, const void *format, ...)
-{
-    (void)cls; (void)sel;
-    if (!name) foundation_unsupported();
-    va_list args;
-    va_start(args, format);
-    write_description(format, args);
-    va_end(args);
-    foundation_unsupported(); /* diagnostics only, never resume at a catch site */
-}
-
-void foundation_assert_function(void *self, void *cmd, void *function, void *file,
-                                long line, const void *format, ...)
-{
-    (void)self; (void)cmd; (void)function; (void)file; (void)line;
-    va_list args;
-    va_start(args, format);
-    write_description(format, args);
-    va_end(args);
-    foundation_unsupported(); /* Assertion handlers report the failure but do not construct an exception. */
-}
-
-void foundation_assert_method(void *self, void *cmd, void *method, void *object,
-                              void *file, long line, const void *format, ...)
-{
-    (void)self; (void)cmd; (void)method; (void)object; (void)file; (void)line;
-    va_list args;
-    va_start(args, format);
-    write_description(format, args);
-    va_end(args);
-    foundation_unsupported();
-}
-
-#pragma clang attribute pop
 
 /* This freestanding adapter shares the fixed RX reservation with XML. */
 #pragma clang attribute push(__attribute__((minsize)), apply_to=function)

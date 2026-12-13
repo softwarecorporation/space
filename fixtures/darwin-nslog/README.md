@@ -38,10 +38,18 @@ retains the result, drains the autorelease pool and checks the UTF-8 bytes
 and a fresh `description` callback. Failure exits 5 without logging.
 Failure to allocate the instance exits 1; a missing logging callback exits 3.
 
+Both NSString paths also check signed 32-bit `%d` mixed with `%@` before
+logging. Each must call `description` again and produce exactly
+`-42 | café | 0 | from-description | 2147483647 | -2147483648`. The negative
+`-42` arrives in a register. `INT_MIN` is the sixth variadic argument, at
+`[rsp+8]` on entry to `formatted` and `[rsp+24]` on entry to `stringWithFormat:`.
+`INT_MAX` is in `r9d` for the helper and at `[rsp+16]` for the class method.
+Failure exits 6 for `initWithFormat:arguments:` or 7 for `stringWithFormat:`.
+
 Run `nslog.macho unsupported` as a separate process (`argc == 2`,
 `argv[1] == "unsupported"`). Space should exit 127 without emitting **any**
 bytes of the message, including `nslog refused:`. Darwin supports the format
-`@"nslog refused: %@ %d"` and can log `nslog refused: prefix 42`. If `NSLog`
+`@"nslog refused: %@ %x"` and can log `nslog refused: first 2a`. If `NSLog`
 returns, the client exits 2, never 127. Other arguments exit 64 without logging.
 
 ## Rebuild and inspect
@@ -58,8 +66,8 @@ bash fixtures/darwin-nslog/rebuild.sh \
 
 The script checks the imports, the three `NSLog` call sites, and stack stores
 for `stringWithFormat:` and `NSLog` before comparing the binary byte-for-byte.
-These are host checks, not a guest run. The image is 14,024 bytes, with SHA-256
-`48c1227761ffa274e329a665e84e9aa27e90281556a1dc659f58b0032e860c95`.
+These are host checks, not a guest run. The image is 18,120 bytes, with SHA-256
+`1ee4ebb569223c29d5e7ec7d0815fde5ba53d291ed22aa283f34e8dd410deb69`.
 `LC_MAIN.entryoff` is `0x9c0` (`main(int argc, char **argv)`).
 
 | Dylib ordinal | Dependency | Imports |
