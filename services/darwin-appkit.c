@@ -180,9 +180,9 @@ void *wc_window(const struct window_controller *self, const void *cmd)
 }
 
 /* NSObject's +alloc zeroes the instance and gives the caller the first reference. */
-struct image { const void *isa, *tiff; size_t extra_refs; uint16_t w,h; signed char is_template; };
+struct image { const void *isa, *tiff; size_t extra_refs; double w,h; signed char is_template; };
 struct image_size { double width, height; };
-_Static_assert(sizeof(struct image) == 32, "guest NSImage layout");
+_Static_assert(sizeof(struct image) == 48, "guest NSImage layout");
 
 #define LIBC(name) libsystem_lookup("_" #name, sizeof("_" #name))
 
@@ -514,6 +514,15 @@ struct image_size image_size(const struct image *self, const void *cmd)
     return self->tiff ? (struct image_size){self->w,self->h} : (struct image_size){0};
 }
 
+void image_set_size(struct image *self, const char *cmd, struct image_size size)
+{
+    (void)cmd;
+    if (!self->tiff || !(size.width > 0 && size.height > 0) ||
+        !__builtin_isfinite(size.width) || !__builtin_isfinite(size.height)) appkit_unsupported();
+    self->w = size.width;
+    self->h = size.height;
+}
+
 signed char image_template(const struct image *i) { return i->is_template; }
 void image_set_template(struct image *i,const char *cmd,signed char v) { (void)cmd; i->is_template=v!=0; }
 
@@ -628,7 +637,7 @@ struct item_state {
     long tag;
     struct menu *submenu;
     unsigned long key_mask;
-    const void *tooltip, *represented, *defaults_key;
+    const void *tooltip, *represented, *defaults_key, *image;
     unsigned char enabled, separator;
     signed char check;
 };
@@ -1102,6 +1111,7 @@ void item_dealloc(struct menu_item *i, const char *cmd)
         appkit_send(i->state->tooltip,"release");
         appkit_send(i->state->defaults_key,"release");
         appkit_send(i->state->represented,"release");
+        appkit_send(i->state->image,"release");
         void (*deallocate)(void *)=LIBC(free);
         if (!deallocate) appkit_unsupported();
         deallocate(i->state);
@@ -1611,6 +1621,12 @@ void item_set_tooltip(struct menu_item *i,const char *cmd,const void *value)
 }
 
 const void *item_represented(const struct menu_item *i) { return item_read(i)->represented; }
+const void *item_image(const struct menu_item *i) { return item_read(i)->image; }
+void item_set_image(struct menu_item *i,const char *cmd,const void *value)
+{
+    (void)cmd;
+    appkit_replace(&item_storage(i)->image,value,"retain");
+}
 void item_set_represented(struct menu_item *i,const char *cmd,const void *value)
 {
     (void)cmd;

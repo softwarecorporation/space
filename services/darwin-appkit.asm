@@ -346,7 +346,7 @@ appkit_class font, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 16, font_methods, font_c
 image_export: db '_OBJC_CLASS_$_NSImage',0
 image_meta_export: db '_OBJC_METACLASS_$_NSImage',0
 image_name equ image_export+14
-appkit_class image, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 32, image_methods, image_factories
+appkit_class image, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 48, image_methods, image_factories
 
 wc_export: db '_OBJC_CLASS_$_NSWindowController',0
 wc_meta_export: db '_OBJC_METACLASS_$_NSWindowController',0
@@ -764,14 +764,17 @@ image_factories: dd 24,1
     dq .named, get_key_type, image_named
 .named: db 'spaceMainBundleImageForResource:',0
 align 8, db 0
-image_methods: dd 24,7
+extern image_set_size
+image_methods: dd 24,8
     dq image_file_sel, image_file_type, image_init_file
     dq tiff_sel, object_types, image_tiff
     dq image_size_sel, image_size_type, image_size
+    dq .set_size, size_types, image_set_size
     dq retain_sel, object_types, image_retain
     dq release_sel, void_type, image_release
     dq .template, bool_type, image_template
     dq .set_template, set_enabled_type, image_set_template
+.set_size: db 'setSize:',0
 .template: db 'isTemplate',0
 .set_template: db 'setTemplate:',0
 image_file_sel: db 'initWithContentsOfFile:',0

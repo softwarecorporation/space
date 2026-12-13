@@ -4,6 +4,7 @@ extern item_submenu, item_has_submenu, item_enabled, item_set_enabled, item_is_s
 extern item_key_mask, item_set_key_mask, item_check_state, item_set_state
 extern item_tooltip, item_set_tooltip
 extern item_represented, item_set_represented
+extern item_image, item_set_image
 global submenu_action_sel, about_panel_sel
 align 8, db 0
 extern menu_remove_all, menu_add_title, menu_find_title, menu_array
@@ -42,6 +43,8 @@ item_methods: dd 24, (item_methods_end-$-8)/24
     dq .set_tooltip, setter_types, item_set_tooltip
     dq .represented, object_types, item_represented
     dq .set_represented, setter_types, item_set_represented
+    dq status_image_sel, object_types, item_image
+    dq status_set_image_sel, setter_types, item_set_image
     dq key_equiv_sel, object_types, item_key
     dq set_key_equiv_sel, setter_types, set_text_at_16
     dq key_mask_sel, count_type, item_key_mask

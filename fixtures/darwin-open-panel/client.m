@@ -1,6 +1,7 @@
 #import <AppKit/NSOpenPanel.h>
 #import <AppKit/NSMenu.h>
 #import <AppKit/NSMenuItem.h>
+#import <AppKit/NSImage.h>
 #import <AppKit/NSWorkspace.h>
 #import <Foundation/Foundation.h>
 #import <CoreServices/CoreServices.h>
@@ -47,6 +48,17 @@ static NSInteger chooseFromMenu(NSOpenPanel *panel) {
     probe->picker = panel;
     probe->result = -1;
     NSMenuItem *item = [menu addItemWithTitle:@"Select..." action:@selector(openWith:) keyEquivalent:@""];
+    NSImage *icon = [[NSImage alloc] initWithContentsOfFile:@"/Applications/Panel.app/Contents/Resources/First.icns"];
+    if (!icon || item.image || icon.size.width != 16 || icon.size.height != 16) return -1;
+    NSData *pixels = icon.TIFFRepresentation;
+    icon.size = NSMakeSize(12.5, 14);
+    item.image = icon;
+    [icon release];
+    item.image = item.image;
+    if (!pixels || item.image.TIFFRepresentation != pixels || item.image.size.width != 12.5 ||
+        item.image.size.height != 14) return -1;
+    item.image = nil;
+    if (item.image) return -1;
     item.target = probe;
     [menu performActionForItemAtIndex:0];
     NSInteger result = probe->result;

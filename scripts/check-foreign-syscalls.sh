@@ -1914,8 +1914,10 @@ mkdir -p "$panel_bundle/Contents/"{MacOS,Resources}
 cp "$SPACE_DIR/fixtures/darwin-open-panel/open-panel.macho" "$panel_bundle/Contents/MacOS/Probe"
 cp "$search_bundle/Contents/Info.plist" "$panel_bundle/Contents/Info.plist"
 printf S > "$panel_bundle/Contents/Resources/Marker"
+python3 "$image_fixture/resources.py" "$panel_bundle/Contents/Resources"
 run_linked panel-applications "$panel_bundle" 'darwinrun panel applications\n' \
-  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin" "31:$BUILD_DIR/coreservices.bin" --bundle-resource Marker
+  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin" "31:$BUILD_DIR/coreservices.bin" \
+  --bundle-resource Marker --bundle-resource First.icns
 grep -E '^(NSOpenPanel|darwin: process exit)' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'NSOpenPanel: local Applications URL and bundle filter' \
   'NSOpenPanel configuration and ownership: PASS' 'darwin: process exit 0')
