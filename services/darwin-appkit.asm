@@ -484,7 +484,8 @@ times 0x914-($-$$) db 0         ; preserve NSAlert and the following exports
 alert_export: db '_OBJC_CLASS_$_NSAlert',0
 alert_meta_export: db '_OBJC_METACLASS_$_NSAlert',0
 alert_name equ alert_export + 14
-appkit_class alert, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 24, alert_methods, 0
+global alert_class
+appkit_class alert, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 64, alert_methods, 0
 appkit_class button, control_class, control_meta, 88, button_methods, button_class_methods, 88, button_properties
 appkit_class field, control_class, control_meta, 88, field_methods, 0, 88
 win_export: db '_OBJC_CLASS_$_NSWindow',0
@@ -494,13 +495,24 @@ button_meta_export: db '_OBJC_METACLASS_$_NSButton',0
 field_export: db '_OBJC_CLASS_$_NSTextField',0
 field_meta_export: db '_OBJC_METACLASS_$_NSTextField',0
 section .rodata
+extern alert_add_button, alert_window, alert_run, alert_style, alert_set_style, alert_dealloc
 alert_methods:
-    dd 24, 5
+    dd 24, (.end-$-8)/24
     dq init_sel, object_types, init_alert
     dq message_sel, object_types, alert_message
     dq info_sel, object_types, alert_info
     dq set_message_sel, setter_types, set_alert_message
     dq set_info_sel, setter_types, set_text_at_16
+    dq .add, get_key_type, alert_add_button
+    dq .style, count_type, alert_style
+    dq .set_style, set_style_type, alert_set_style
+    dq window_sel, object_types, alert_window
+    dq save_panel_methods.modal, integer_type, alert_run
+    dq dealloc_menu_sel, void_type, alert_dealloc
+.end:
+.add: db 'addButtonWithTitle:',0
+.style: db 'alertStyle',0
+.set_style: db 'setAlertStyle:',0
 init_sel: db 'init',0
 message_sel: db 'messageText',0
 info_sel: db 'informativeText',0

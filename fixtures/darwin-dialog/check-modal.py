@@ -28,22 +28,28 @@ def composite_catalog(raw,x,y,under):
 
 
 def run(image, out, mode, car=None, scale=1):
-    release = mode == 'release'
+    sloth = mode == 'sloth'
+    release = mode == 'release' or sloth
     if release:
-        # A probe using Spectacle's nib can produce the same pixels. Pin the
-        # executable and nested framework independently before driving Quit.
+        # An SDK probe can produce the same pixels. Pin the executable and
+        # nested framework independently before driving the release.
         blob = image.read_bytes()
         table = struct.unpack_from('<Q', blob, 0xf00)[0] - 0x100000
         magic, count = struct.unpack_from('<QQ', blob, table)
         assert magic == 0x5350414345424f4f and len(blob) == table + 16 + count * 32
         expected = {20: (0, '5ba38f59dd1eabb539ec1cfd04be82286382e896eae9f0f43be7ad7861b061a2'),
                     34: (1, 'b84c5f88ee99c78191dc08d3a72e29896f4f60c61cabbab94004c9865dcc6b80')}
+        if sloth:
+            expected = {20: (0, '20a93850a099f95a76117b79f882a91106a7138e69f90541f633f441b52a515c'),
+                        34: (1, '10eb116b6b4fa6086ebf2d082efdc4057d8ff99538793196cdada59ff24bddeb')}
         for kind, addr, size, flags in struct.iter_unpack('<4Q', blob[table+16:]):
             if kind in (20, 34):
                 start = addr - 0x100000
                 assert 0 <= start < start + size <= table
                 assert expected.pop(kind) == (flags, hashlib.sha256(blob[start:start+size]).hexdigest()), 'wrong release image or provenance'
-        assert not expected and car and hashlib.sha256(car.read_bytes()).hexdigest() == '9d31655d6fdc663f27af0945c815d47a46b86b78635d9c7cac80d204fb68eec5'
+        assert not expected
+        if not sloth:
+            assert car and hashlib.sha256(car.read_bytes()).hexdigest() == '9d31655d6fdc663f27af0945c815d47a46b86b78635d9c7cac80d204fb68eec5'
     out.mkdir(parents=True, exist_ok=True)
     logfile = out/'serial.log'
     sock,guest=socket.socketpair()
@@ -86,6 +92,32 @@ def run(image, out, mode, car=None, scale=1):
                 assert f'darwin: process exit {n}\n'.encode() in data,data
                 return data
             mark=0
+            if sloth:
+                left,top=700,436
+                def alert(name):
+                    if b'darwin: process exit' in (s:=logfile.read_bytes()[mark:]): raise AssertionError(s)
+                    img=shot(name)
+                    return img if pixel(img,370,144)==bytes.fromhex('2466a1') else None
+                for grant in ('','--display-info --work-surface '):
+                    cmd('darwinrun '+grant+'Sloth'); status(127)
+                for name in ('open','relaunch'):
+                    cmd('darwinrun --display-info --focused-work-surface Sloth')
+                    img=wait(lambda: alert(name),'focused alert')
+                    # Inspected 1:1 text crop, excluding the pointer and button.
+                    text=b''.join(img[3*(y*1920+728):3*(y*1920+1192)] for y in range(474,530))
+                    assert hashlib.sha256(text).hexdigest()=='086b8edd41b8eb5d3154dffb60ad6a72744c9cfeadfa44fc596069495e4359b4', \
+                        'expected System corrupt / No binary at path /usr/sbin/lsof'
+                    if name=='open':
+                        move(171,59)
+                        hmp('mouse_button 1')
+                        wait(lambda: pixel(shot('pressed'),380,154)==bytes.fromhex('d3e3ef'),'pressed OK')
+                        hmp('mouse_button 0')
+                    else:
+                        hmp('sendkey ret')
+                    status(0)
+                    assert pixel(shot(name+'-closed'),0,0)==bytes.fromhex('0b0909')
+                print('Sloth: missing dependency alert, pointer and Return dismissal, clean exits and relaunch passed.')
+                return
             if scale==1.5:
                 cmd('fb scale 3')
                 wait(lambda: b'text scale 3' in logfile.read_bytes()[mark:] and logfile.read_bytes().endswith(b'space> '),'150% output')

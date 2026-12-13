@@ -242,6 +242,11 @@ hit testing subtracts the same inset before converting to bottom-left view
 coordinates. Tab remains the Space launcher shortcut on this loan. The
 fixed modal and Open panel keep their separate backing and focus traversal.
 
+A synchronous `NSAlert` during launch can use the same focused work loan
+before the startup loop begins. It checks SHOW and the seat again, presents
+one centered window and hides the surface on dismissal. No second input
+queue or concurrent owner is created. A work loan without input is refused.
+
 **Reopening a modal.** The fixed modal starts visible. The main context can
 hide it with `HIDE(2, generation)` and show the same backing again with
 `SHOW(0, NULL)` on `0x3000115`. The guest cannot change its geometry.

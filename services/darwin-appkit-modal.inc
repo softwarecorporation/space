@@ -389,7 +389,7 @@ enum { graphics_levels = 8 };
 struct modal {
     struct projected_window *w;
     struct backing backing;
-    int startup;
+    enum window_mode mode;
     struct projected_control *focus,*pressed,*hit;
     long code, generation;
     int stopped, painting;
@@ -446,7 +446,7 @@ static void present(struct modal *m)
             if (c->isa!=image_view_class) paint_control(c,c==m->focus,c==m->pressed && c==m->hit,scratch_y,scratch_y+band);
         }
     }
-    if (m->startup && b->y>=28) {
+    if ((m->mode==startup_window || m->mode==modal_alert) && b->y>=28) {
         const char *title=appkit_send(m->w->title,"UTF8String");
         if (!title) appkit_unsupported();
         for (const unsigned char *p=(const unsigned char *)title;*p;++p)
@@ -476,7 +476,13 @@ static struct darwin_launch_slot *modal_slot(const void *app)
 void *modal_window(const void *app)
 {
     const struct modal *m=modal_slot(app)->value;
-    return m && !m->startup ? m->w : NULL;
+    return m && m->mode!=startup_window ? m->w : NULL;
+}
+
+static int modal_prevents_termination(const void *app)
+{
+    const struct projected_window *w=modal_window(app);
+    return w && w->prevents_termination;
 }
 
 signed char app_hidden(const void *app)
@@ -500,8 +506,9 @@ void app_unhide(const void *app)
 {
     struct modal *m=(void *)modal_slot(app)->value;
     if (!m || m->generation) return;
-    long gen=m->startup ? show_work_window(m->backing.width,m->backing.height,&m->backing)
-                        : modal_call(SPACE_SURFACE_WINDOW,0);
+    long gen=m->mode==startup_window || m->mode==modal_alert
+        ? show_work_window(m->backing.width,m->backing.height,&m->backing)
+        : modal_call(SPACE_SURFACE_WINDOW,0);
     if (gen<=0 || wire[511]!=(unsigned long)gen) appkit_unsupported();
     m->generation=gen;
     present(m);
@@ -511,7 +518,7 @@ void stop_modal(const void *app,const char *cmd,long code)
 {
     (void)cmd;
     struct modal *m=(void *)modal_slot(app)->value;
-    if (!m || m->startup) appkit_unsupported();
+    if (!m || m->mode==startup_window) appkit_unsupported();
     m->code=code; m->stopped=1;
 }
 
@@ -583,14 +590,15 @@ static int search_edit(struct projected_control *c,unsigned key)
     return 1;
 }
 
-static long window_loop(const void *app,struct projected_window *w,struct projected_control *choice,int startup)
+static long window_loop(const void *app,struct projected_window *w,struct projected_control *choice,enum window_mode mode)
 {
     struct darwin_launch_slot *slot=modal_slot(app);
     if (!w->content || slot->value || w->content->frame.x || w->content->frame.y ||
         w->content->frame.w!=w->frame.w || w->content->frame.h!=w->frame.h) appkit_unsupported();
-    struct modal m={.w=w,.focus=w->initial,.startup=startup};
+    struct modal m={.w=w,.focus=w->initial,.mode=mode};
+    int work=mode==startup_window || mode==modal_alert;
     const struct backing *b=&m.backing;
-    if (startup) {
+    if (work) {
         m.generation=show_work_window(coord(w->frame.w),coord(w->frame.h),&m.backing);
         for (int i=0;i<b->pitch*b->rows;++i) ((uint32_t *)SPACE_WORK_PIXELS)[i]=surround;
     } else {
@@ -606,7 +614,7 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
     struct projected_control *pointed=NULL;
     while (!m.stopped && m.generation) {
         long gen=m.generation;
-        long rc=modal_call(startup ? SPACE_SEAT_WAIT : SPACE_MODAL_POLL,gen);
+        long rc=modal_call(work ? SPACE_SEAT_WAIT : SPACE_MODAL_POLL,gen);
         if (!rc) continue;
         if (rc!=1) appkit_unsupported();
         uint64_t head=wire[0];
@@ -644,7 +652,7 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
             else appkit_unsupported();
         } else if (op==4 && (v>>32)==1) {
             unsigned key=v;
-            if (choice && key==27) stop_modal(app,NULL,0);
+            if (mode==open_dialog && key==27) stop_modal(app,NULL,0);
             else if (key=='\t') m.focus=next_control(&m,0);
             else if (m.focus && m.focus->isa==search_class) {
                 edited=search_edit(m.focus,key);
@@ -655,7 +663,8 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
         if (edited) appkit_send(default_center(),"postNotificationName:object:",text_change_string,m.focus);
         if (m.stopped) break;
         if (activate && gen==m.generation) {
-            if (choice) stop_modal(app,NULL,activate==choice);
+            if (mode==modal_alert && activate==choice) stop_modal(app,NULL,1000); /* NSAlertFirstButtonReturn */
+            else if (mode==open_dialog) stop_modal(app,NULL,activate==choice);
             else appkit_send(activate,"performClick:",app);
         }
         /* A callback can withdraw and reattach the window. Never carry a
@@ -679,5 +688,5 @@ long run_modal(const void *app,const char *cmd,struct projected_window *w)
 {
     (void)cmd;
     if (!w || w->isa!=win_class) appkit_unsupported();
-    return window_loop(app,w,NULL,0);
+    return window_loop(app,w,NULL,modal_dialog);
 }

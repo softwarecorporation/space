@@ -52,7 +52,10 @@ set_initial_sel: db 'setInitialFirstResponder:',0
 align 8, db 0
 extern window_delegate, window_set_delegate
 extern window_initial, window_set_initial
+extern window_prevents, window_set_prevents
 win_methods: dd 24, (.end-$-8)/24
+    dq .prevents, bool_type, window_prevents
+    dq .set_prevents, set_enabled_type, window_set_prevents
     dq initial_sel, object_types, window_initial
     dq set_initial_sel, setter_types, window_set_initial
     dq delegate_sel, object_types, window_delegate
@@ -62,9 +65,12 @@ win_methods: dd 24, (.end-$-8)/24
     dq frame_sel, frame_types, frame
     dq title_sel, object_types, projected_word40
     dq content_view_sel, object_types, projected_word48
-    dq archive_id_sel, count_type, projected_word56
+    dq archive_id_sel, count_type, control_uid
     dq dealloc_menu_sel, void_type, projected_window_dealloc
 .end:
+.prevents: db 'preventsApplicationTerminationWhenModal',0
+.set_prevents: db 'setPreventsApplicationTerminationWhenModal:',0
+align 8, db 0
 content_methods: dd 24, 5
     dq add_subview_sel, setter_types, content_add
     dq subviews_sel, object_types, projected_word40

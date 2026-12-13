@@ -45,6 +45,63 @@ static struct projected_control *panel_control(struct projected_content *view,co
     return c;
 }
 
+struct alert {
+    const void *isa,*message,*info;
+    struct projected_window *window;
+    struct projected_control *button,*heading,*detail;
+    unsigned long style;
+};
+_Static_assert(sizeof(struct alert)==64,"NSAlert layout");
+
+unsigned long alert_style(struct alert *a) { return a->style; }
+void alert_set_style(struct alert *a,const char *cmd,unsigned long style)
+{
+    (void)cmd;
+    if (style>2) appkit_unsupported();
+    a->style=style;
+}
+
+struct projected_window *alert_window(struct alert *a)
+{
+    if (!a->window) {
+        a->window=window_content_init(new_instance(win_class),(struct view_rect){0,0,520,208});
+        a->window->prevents_termination=1;
+        a->heading=panel_control(a->window->content,field_class,(struct view_rect){28,138,464,32},a->message);
+        a->detail=panel_control(a->window->content,field_class,(struct view_rect){28,100,464,32},a->info);
+    }
+    return a->window;
+}
+
+struct projected_control *alert_add_button(struct alert *a,const char *cmd,const void *title)
+{
+    (void)cmd;
+    if (a->button) appkit_unsupported();
+    struct projected_window *w=alert_window(a);
+    a->button=panel_control(w->content,button_class,(struct view_rect){370,26,122,38},title);
+    button_set_key((struct projected_button *)a->button,NULL,projected_string("\r"));
+    w->initial=a->button;
+    return a->button;
+}
+
+long alert_run(struct alert *a)
+{
+    if (!a->button) alert_add_button(a,NULL,projected_string("OK"));
+    control_set_value(a->heading,NULL,a->message);
+    control_set_value(a->detail,NULL,a->info);
+    const char *title=a->style==2 ? "Critical" : a->style==1 ? "Information" : "Warning";
+    appkit_replace(&a->window->title,projected_string(title),"copy");
+    return window_loop((const void *)0x50005000,a->window,a->button,modal_alert);
+}
+
+void alert_dealloc(struct alert *a)
+{
+    extern __attribute__((visibility("hidden"))) const char alert_class[];
+    appkit_send(a->window,"release");
+    appkit_send(a->message,"release");
+    appkit_send(a->info,"release");
+    appkit_super_dealloc(a,alert_class);
+}
+
 long open_panel_run(struct open_panel *p)
 {
     const void *types=p->save.types,*dir=p->save.directory;
@@ -94,7 +151,7 @@ long open_panel_run(struct open_panel *p)
     struct projected_control *choice=panel_control(w->content,matches ? button_class : field_class,
         (struct view_rect){36,164,708,48},projected_string(matches ? path+start : "No matching applications"));
     panel_control(w->content,button_class,(struct view_rect){612,36,132,40},projected_string("Cancel"));
-    long result=window_loop((const void *)0x50005000,w,choice,0);
+    long result=window_loop((const void *)0x50005000,w,choice,open_dialog);
     appkit_send(w->content,"release"); w->content=NULL;
     appkit_send(w->title,"release"); w->title=NULL;
     if (result) {

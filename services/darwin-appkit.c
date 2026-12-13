@@ -386,8 +386,9 @@ static struct text_span map_main_archive(void)
 
 struct projected_window;
 struct projected_control;
+enum window_mode { modal_dialog, open_dialog, startup_window, modal_alert };
 static const void *connect_main_nib(const void *app,struct projected_window **startup);
-static long window_loop(const void *,struct projected_window *,struct projected_control *,int);
+static long window_loop(const void *,struct projected_window *,struct projected_control *,enum window_mode);
 
 int application_main(int argc, const char **argv)
 {
@@ -410,7 +411,7 @@ int application_main(int argc, const char **argv)
     post_application(app, delegate, "applicationWillFinishLaunching:", will_launch_string);
     post_application(app, delegate, "applicationDidFinishLaunching:", did_launch_string);
     if (startup) {
-        window_loop(app,startup,NULL,1);
+        window_loop(app,startup,NULL,startup_window);
         appkit_unsupported(); /* No background event source after losing the seat. */
     }
     pop(pool);
@@ -1096,6 +1097,8 @@ void item_dealloc(struct menu_item *i, const char *cmd)
     appkit_super_dealloc(i, item_class);
 }
 
+static int modal_prevents_termination(const void *app);
+
 void app_terminate(const void *app, const char *cmd, const void *sender)
 {
     extern __attribute__((visibility("hidden"))) const char terminate_string[];
@@ -1104,6 +1107,7 @@ void app_terminate(const void *app, const char *cmd, const void *sender)
     if (app != (const void *)0x50005000 ||
         (*(const uint32_t *)0x4ffffff8 & 5) != 5 || (*(const uint32_t *)0x50003ffc & 130) != 130 ||
         libsystem_context() != 0) appkit_unsupported();
+    if (modal_prevents_termination(app)) return;
     struct darwin_launch_slot *termination = darwin_launch_slot(app_class, NULL);
     if (!termination) appkit_unsupported();
     if (termination->value) return; /* The delegate or an observer may request Quit again. */
@@ -1131,10 +1135,19 @@ extern __attribute__((visibility("hidden"))) const char win_class[], content_cla
 struct view_rect { double x, y, w, h; };
 struct projected_content { const void *isa; struct view_rect frame; const void *subviews; unsigned long uid; };
 struct projected_window {
-    const void *isa; struct view_rect frame; const void *title; struct projected_content *content; unsigned long uid;
+    const void *isa; struct view_rect frame; const void *title; struct projected_content *content;
+    unsigned uid;
+    signed char prevents_termination;
     struct delegate_slot slot;
     struct projected_control *initial;
 };
+
+signed char window_prevents(const struct projected_window *win) { return win->prevents_termination; }
+void window_set_prevents(struct projected_window *win, const char *cmd, signed char value)
+{
+    (void)cmd;
+    win->prevents_termination=!!value;
+}
 
 void window_set_delegate(struct projected_window *win, const char *cmd, const void *value)
 {

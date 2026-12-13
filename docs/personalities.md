@@ -276,10 +276,12 @@ compare by identity; the [SDK probe](../fixtures/darwin-main-bundle/) also
 checks a guest override, distinct instances and nil.
 
 Sloth 2.9 reaches `applicationDidFinishLaunching:`. At `0x10000ade2` it
-takes the missing `/usr/sbin/lsof` branch. Its fatal alert now formats the
-path and stops at `addButtonWithTitle:` (`0x10001379e`, exit 127), before presentation.
-Showing that diagnostic would still leave process inspection dependent on
-a guest executable and authorized process and file information.
+takes the missing `/usr/sbin/lsof` branch. The original binary presents
+“System corrupt / No binary at path /usr/sbin/lsof”. The [QEMU check](../fixtures/darwin-dialog/check-modal.py)
+pins Sloth and Sparkle, checks the rendered message, clicks OK, relaunches
+and presses Return. Sloth terminates with status 0 both times. This shows
+its diagnostic, not the process browser. Process inspection still needs a
+guest executable and authorized process and file information.
 
 The linked main stack grows down from `0x60010000` to `0x5ff90000`
 (512 KiB, user RW/NX). The loader clears it on entry and return without
@@ -1024,8 +1026,13 @@ observer or deliver power or volume events.
 The [alert client](../fixtures/darwin-alert/) allocates two `NSAlert` objects.
 Both text properties start as empty NSStrings. Each setter copies the new
 string before releasing the old one: changing the source after assignment
-does not change either alert. `runModal` remains an unsupported selector
-(guest exit 127), not a simulated button press. No window is created.
+does not change either alert. The text probe itself creates no window.
+`runModal` supports a single button (default OK) on the focused work loan.
+The alert owns its window, which holds the copied labels and button. Its
+style selects the title. A focused click, Space or Return yields
+`NSAlertFirstButtonReturn`. While the window is modal, its termination
+prevention flag blocks `terminate:`. Additional buttons, nested event loops
+and multiline text layout are unsupported.
 
 The [Foundation keys client](../fixtures/darwin-foundation-keys/) reads
 three error domains, four NSError userInfo keys and eight file attribute keys
