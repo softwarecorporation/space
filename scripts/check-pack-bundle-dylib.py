@@ -78,6 +78,48 @@ class BundleDylib(unittest.TestCase):
             records[kind] = boot[offset:offset + size]
         return records
 
+    def test_executable_file_is_opt_in_data_only(self):
+        self.exe.write_bytes(image(2) + b'\0exact payload\xff')
+        default = self.pack()
+        self.assertNotIn(26, default)
+        records = self.pack('--bundle-executable-file')
+        path = b'/Applications/Fixture.app/Contents/MacOS/Test\0'
+        self.assertEqual(records[25], (b'executable_path=' + path).ljust(4096, b'\0'))
+        main = self.exe.read_bytes()
+        self.assertEqual(records.pop(26), struct.pack('<8sII', b'SPBFILE1', len(path), len(main)) + path + main)
+        self.assertEqual(records, default)
+
+    def test_executable_file_requires_mac_app(self):
+        option = '--bundle-executable-file'
+        error = 'requires a macOS .app directory'
+        self.pack(option, source=False, reject=error)
+        self.pack(option, f'20:{self.exe}', source=False, reject=error)
+        other = self.app.rename(self.root / 'Fixture.bundle')
+        self.pack(option, f'20:{other}', source=False, reject=error)
+        other.rename(self.app)
+        target = self.exe.rename(self.exe.with_name('Other'))
+        self.exe.symlink_to(target.name)
+        self.pack(option, reject='redirected bundle executable')
+        (self.app / 'Contents/Info.plist').rename(self.app / 'Info.plist')
+        target.rename(self.app / 'Test')
+        self.pack(option, reject=error)
+
+    def test_executable_file_counts_toward_bundle_limits(self):
+        option = '--bundle-executable-file'
+        resources = self.app / 'Contents/Resources'
+        resources.mkdir()
+        selections = []
+        for i in range(64):
+            (resources / str(i)).touch()
+            selections.append(f'--bundle-resource={i}')
+        self.assertIn(26, self.pack(option, *selections[:63]))
+        self.pack(option, *selections, reject='exceeds 64 files')
+        limit = 2 * 1024 * 1024
+        (resources / '0').write_bytes(bytes(limit - 100))
+        self.pack(option, selections[0], reject=f'bundle record exceeds {limit} bytes')
+        self.exe.write_bytes(image(2).ljust(limit, b'\0'))
+        self.pack(option, reject=f'bundle record exceeds {limit} bytes')
+
     def test_verification_requires_mac_app(self):
         self.pack('--verify-developer-id', source=False, reject='requires a selected bundled framework')
         self.pack('--verify-developer-id', f'20:{self.exe}', source=False, reject='requires a macOS .app')
@@ -126,11 +168,13 @@ class BundleDylib(unittest.TestCase):
             for path in (self.exe, target, resource):
                 path.write_bytes(b'changed at source')
 
-        self.simulated_verification(verify, '--bundle-resource', 'message')
+        self.simulated_verification(verify, '--bundle-resource', 'message', '--bundle-executable-file')
         records = self.records(verified=True)
         self.assertEqual(self.exe.read_bytes(), b'changed at source')
         self.assertEqual(records[20], main)
-        self.assertTrue(records[26].endswith(b'original resource'))
+        path = b'/Applications/Fixture.app/Contents/MacOS/Test\0'
+        row = struct.pack('<8sII', b'SPBFILE1', len(path), len(main)) + path + main
+        self.assertTrue(records[26].endswith(b'original resource' + row))
         self.assertEqual(records[34], library)
 
     def test_failed_verifier_never_emits(self):

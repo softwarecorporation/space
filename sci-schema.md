@@ -981,6 +981,10 @@ For a Mac bundle, kind 26 carries the immutable files selected at packaging.
 If `NSMainNibFile` is declared, its nonempty `.nib` is first (look in
 `Contents/Resources`, then `Contents/Resources/Base.lproj`). Each repeatable
 `--bundle-resource PATH` selects one more regular file relative to Resources.
+For a Mac `.app`, `--bundle-executable-file` also copies the kind 20 bytes
+into one read-only `SPBFILE1` at the kind 25 executable path. It rejects a
+redirected executable and counts against the same 64-file and 2 MiB limits.
+The path alone grants no read access. This selection adds no helper role.
 For a main-nib bundle the final entry contains the exact `Contents/Info.plist`
 bytes used to select that nib, at the bundle's guest manifest path. Both
 entries count toward the same limits. Older nib-only records remain readable,
