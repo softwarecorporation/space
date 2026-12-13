@@ -53,7 +53,7 @@ async def check_pointer(case,vm,read,qmp):
 
 
 async def check_terminal(vm,read,qmp,out,version):
-    size={19:b'0 0',69:b'19 50',85:b'15 41'}[version]
+    size={19:b'0 0',54:b'19 50',69:b'19 50',85:b'15 41'}[version]
     project=runpy.run_path(str(Path(__file__).with_name('check-work-scanout.py')))['text_run']
     vm.stdin.write(b'fb mode 640 480\n')
     assert b'640x480' in await read(b'space> ')
@@ -64,9 +64,9 @@ async def check_terminal(vm,read,qmp,out,version):
             await asyncio.sleep(.075)
     async def screen(name,lines):
         path=out/(name+'.ppm')
-        # The split editor has black text on white, the later releases green on black.
+        color={19:(0,0,0),54:(255,255,255)}.get(version,(26,230,26))
         expected=bytearray(640*18*len(lines)*3)
-        for channel,ink in enumerate((0,0,0) if version==19 else (26,230,26)):
+        for channel,ink in enumerate(color):
             plane=bytearray(len(expected))
             if version==19:
                 plane=bytearray(b'\xff'*960+b'\0'*960)*(18*len(lines))
@@ -82,22 +82,26 @@ async def check_terminal(vm,read,qmp,out,version):
     for attempt in range(2):
         vm.stdin.write(b'darwinrun --display-info --focused-work-surface Terminal\n')
         await read(b'Child process: 2\nmaster fd: 7\n')
-        if version==19:
-            # v19 submits ls -l on startup. Only its lower text view accepts input.
-            first=b'$ ls: not found'
+        if version in (19,54):
+            first=b'$ ls: not found' if version==19 else b'Welcome!'
             await screen(f'prompt-{attempt}',[first,b'$ '])
-            await keys('x')
-            for cmd in ['mouse_move -430 -230','mouse_button 1','mouse_button 0']:
-                await qmp('human-monitor-command',**{'command-line':cmd})
-                await asyncio.sleep(.12)
-            await keys('echo hello\n')
+            if version==19:
+                # Only the lower text view accepts input, after a click.
+                await keys('x')
+                for cmd in ['mouse_move -430 -230','mouse_button 1','mouse_button 0']:
+                    await qmp('human-monitor-command',**{'command-line':cmd})
+                    await asyncio.sleep(.12)
+            await keys('echo hello\n' if version==19 else 'echo hellox\b\n')
             await screen('output',[first,b'$ hello',b'$ '])
             await keys('stty size\n')
             await screen('size',[first,b'$ hello',b'$ '+size,b'$ '])
+            if version==54:
+                await keys('test\n')
+                await screen('unknown',[first,b'$ hello',b'$ '+size,b'$ test: not found',b'$ '])
             await qmp('human-monitor-command',**{'command-line':'sendkey tab'})
             end=await read(b'space> ')
             assert b'launcher opened' in end and b'event source unavailable\ndarwin: process exit 1' in end,end
-            print('PASS MobileTerminal v19: split editor focus, guest PTY output and focus revocation')
+            print(f'PASS MobileTerminal {version}: focused input, guest PTY output and focus revocation')
             return
         await screen(f'prompt-{attempt}',[b'$ ',b''])
         if attempt:
@@ -207,5 +211,6 @@ if __name__=='__main__':
         for case in [('P',1),('P',1.5),*((m,1) for m in 'IDNFSHBKT')]: asyncio.run(check(image,out,pointer=case))
     elif sys.argv[3:]==['--terminal']: asyncio.run(check(image,out,terminal=85))
     elif sys.argv[3:]==['--terminal-v69']: asyncio.run(check(image,out,terminal=69))
+    elif sys.argv[3:]==['--terminal-r54']: asyncio.run(check(image,out,terminal=54))
     elif sys.argv[3:]==['--terminal-v19']: asyncio.run(check(image,out,terminal=19))
     else: asyncio.run(check(image,out,sys.argv[3:]==['--launch']))

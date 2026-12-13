@@ -45,14 +45,14 @@ def main():
     boot=runpy.run_path(str(scripts/'check-arm1176-sudoku.py'))['boot']
     prefix='/Applications/Stream.app/'
     entry=0x1000+28+struct.unpack_from('<I',(app/'stream').read_bytes(),20)[0]
-    header=f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 17 indirect 17 relocations 0\n'
+    header=f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 18 indirect 18 relocations 0\n'
     end='ARM interpreted _exit\ndarwin: process exit '
     original=(app/'stream').read_bytes()
     stamp=struct.pack('<I',1180124525)
     assert original.count(stamp)==1
     (app/'stream').write_bytes(original.replace(stamp,bytes(4)))
     run(*pack)
-    boot(image,[('darwinrun stream',header+'ARM resolved 16/17 references; first unsupported 201c _stat from /usr/lib/libSystem.B.dylib\n'
+    boot(image,[('darwinrun stream',header+'ARM resolved 17/18 references; first unsupported 201c _stat from /usr/lib/libSystem.B.dylib\n'
                  'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')],out/'unknown-stat.log')
     (app/'stream').write_bytes(original.replace(stamp,struct.pack('<I',1191998025)))
     run(*pack,'--bundle-resource','first','--bundle-resource','second')
@@ -77,6 +77,7 @@ def main():
                   ('A parent x','ARM interpreted SIGABRT\ndarwin: process exit 134')])
     cases.append(('F %s:%d:%x%c word','word:-23:ab\nword'+end+'0'))
     cases.extend([('W out O','O\0BC'+end+'0'),('W err E','E\0BC'+end+'0')])
+    cases.append(('W x E','ARM memory denied\ndarwin: process exit 1'))
     cases.append((f'C {prefix}first /bin/login /bin/sh','/bin/login\n/bin/sh: No such file or directory\n'+end+'0'))
     for path in (prefix+'unselected',prefix+'absent','/bin/login','/bin/sh','/tmp/test'):
         cases.append((f'T {path} r',end+'2'))

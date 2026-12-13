@@ -169,11 +169,14 @@ static void hex(char *s, uint32_t x) {
     for (int i = 7; i >= 0; --i, x >>= 4) s[i] = "0123456789abcdef"[x & 15];
 }
 
-enum provider { no_provider, libsystem, libobjc, coregraphics, foundation, uikit, graphicsservices, corefoundation, layerkit, coresurface, libgcc, armfp, celestial };
+enum provider { no_provider, libsystem, libobjc, coregraphics, foundation, uikit, graphicsservices, corefoundation, layerkit, coresurface, libgcc, armfp, celestial, dependency_only };
 static enum provider provider(const struct arm_image *plan,unsigned i) {
     const char *name=plan->library[i]; uint32_t compatibility=plan->compatibility[i];
-    if (!compatibility && !plan->current[i] && plan->timestamp[i]==1185779324 &&
-        !strcmp(name,"libarmfp.dylib")) return armfp;
+    if (!compatibility && !plan->current[i] && !strcmp(name,"libarmfp.dylib")) {
+        if (plan->timestamp[i]==1185779324) return armfp;
+        if (plan->timestamp[i]==1185904369) return dependency_only;
+        return no_provider;
+    }
     if (compatibility==0x10000 && plan->current[i]>=compatibility &&
         !strcmp(name,"/usr/local/arm-apple-darwin/lib/libgcc_s.1.dylib")) return libgcc;
     /* 1A543a external definitions 126..129 have the same word ABI. */
@@ -337,9 +340,9 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
        stdio_open, stdio_read, stdio_close, fd_pipe, fd_read, fd_write, fd_close, fd_fcntl, path_stat,
        process_fork, process_wait, process_waitpid, process_signal, process_kill, process_pty, process_exec, process_execve, fd_dup2, strerror_fn, abort_fn, terminal_ioctl,
-       malloc_fn, free_fn, perror_fn, printf_fn, fprintf_fn, fwrite_fn, fflush_fn, standard_files, default_locale, mask_fn, lower_fn, cthread_hook,
+       malloc_fn, free_fn, perror_fn, printf_fn, fprintf_fn, fwrite_fn, fflush_fn, standard_files, stderr_cell, default_locale, mask_fn, lower_fn, cthread_hook,
        pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn,
-       mach_start_fn, mach_start_hook, literal_class, log_fn, error_fn };
+       mach_start_fn, mach_start_hook, literal_class, log_fn, selector_string, error_fn };
 enum { stdio_base=ARM_STREAM_CODE, malloc_va=ARM_MALLOC, free_va=ARM_FREE };
 enum { error_text_va=stdio_base+384, error_text_size=128 };
 _Static_assert(error_text_va+error_text_size<=ARM_STDIO,"error text overlaps standard streams");
@@ -352,6 +355,7 @@ static const uint32_t syscall_stub[]={0xef000080,0xe12fff1e}; /* svc; bx lr */
 static const unsigned char standard_stdio[3][ARM_FILE_BYTES]={
     {[12]=__SNBF|__SRD}, {[12]=__SNBF|__SWR,[14]=1}, {[12]=__SNBF|__SWR,[14]=2}
 };
+static const uint32_t standard_error=ARM_STDIO+2*ARM_FILE_BYTES;
 static const unsigned char fork_code[]={
 #include "fork.inc"
 };
@@ -410,6 +414,7 @@ static const struct arm_export exports[] = {
     [fprintf_fn] = {libsystem,"_fprintf",0x18d800,rd|ex,sizeof fprintf_code,fprintf_code},
     [fflush_fn] = {libsystem,"_fflush",stdio_base+256,rd|ex,sizeof syscall_stub,syscall_stub},
     [standard_files] = {libsystem,"___sF",ARM_STDIO,rd,sizeof standard_stdio,standard_stdio},
+    [stderr_cell] = {libsystem,"___stderrp",ARM_STDIO+sizeof standard_stdio,rd,sizeof standard_error,&standard_error},
     [default_locale] = {libsystem,"__DefaultRuneLocale",ARM_RUNE_LOCALE,rd,sizeof rune_locale,rune_locale},
     [mask_fn] = {libsystem,"___maskrune",0x18f100,rd|ex,sizeof mask_code,mask_code},
     [lower_fn] = {libsystem,"___tolower",0x18f200,rd|ex,sizeof lower_code,lower_code},
@@ -423,6 +428,7 @@ static const struct arm_export exports[] = {
     [mach_start_hook] = {libsystem,"_mach_init_routine",ARM_MACH_INIT_CELL,rd|wr,4,NULL},
     [literal_class] = {corefoundation,"___CFConstantStringClassReference",VA_cfstring_class,rd,0,NULL},
     [log_fn] = {foundation,"_NSLog",VA_NSLog,rd|ex,0,NULL},
+    [selector_string] = {foundation,"_NSStringFromSelector",VA_NSStringFromSelector,rd|ex,0,NULL},
     [error_fn] = {libsystem,"___error",0x18f000,rd|ex,sizeof error_code,error_code},
     /* 1A543a external absolute zeros. Link owner need not own the guest class. */
     CLASS_DEP(foundation,NSAutoreleasePool,foundation_pool), CLASS_DEP(corefoundation,NSObject,foundation_object),
@@ -990,6 +996,7 @@ static unsigned binding(enum provider lib, const struct arm_reference *r, int cl
     for (unsigned i=0; i<export_count; ++i) {
         const struct arm_export *e = &exports[i];
         if (e->lib != lib || strcmp(e->name,r->name)) continue;
+        if (i==selector_string && (classes<=0 || !(classes & foundation_classes))) return export_count;
         if (!cs && contains(e->va,4,ARM_CORESURFACE_CODE,sizeof cs_code)) return export_count;
         if (contains(e->va,4,ARM_PROTOCOL_CODE,sizeof protocol_code) && classes<=0) return export_count;
         if (e->required_class) {
@@ -1103,7 +1110,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     for (unsigned i=0; i<plan.refs; ++i) {
         const struct arm_reference *r = &plan.ref[i];
         target[i] = binding(libs[r->ordinal-1],r,objc && runtime ? classes : 0,cs);
-        if (target[i]==standard_files && plan.current[r->ordinal-1]!=(94u<<16)) target[i]=export_count;
+        if ((target[i]==standard_files || target[i]==stderr_cell) && plan.current[r->ordinal-1]!=(94u<<16)) target[i]=export_count;
         if (target[i]==path_stat) {
             /* Early ARM stat places mode at +8. Later ARM SDKs also spell
              * the incompatible 108-byte record _stat. */
@@ -1213,7 +1220,8 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     }
     needed[output_char] |= needed[printf_fn] || needed[fprintf_fn] || needed[fwrite_fn];
     needed[error_cell] |= needed[output_char] || needed[malloc_fn] || needed[perror_fn];
-    unsigned libc_slots=needed[error_fn]+needed[decimal]+needed[fprintf_fn]+needed[fwrite_fn]+needed[fflush_fn]+needed[standard_files];
+    needed[standard_files] |= needed[stderr_cell];
+    unsigned libc_slots=needed[error_fn]+needed[decimal]+needed[fprintf_fn]+needed[fwrite_fn]+needed[fflush_fn]+needed[standard_files]+needed[stderr_cell];
     for (unsigned i=stdio_open;i<=terminal_ioctl;++i) libc_slots+=needed[i];
     if (needed[strerror_fn]) {
         ++region_limit;
@@ -1250,6 +1258,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
             !map(ARM_FOUNDATION_RO,sizeof foundation_ro,rd,foundation_ro,&used) ||
             !add_region(ARM_FOUNDATION_STATE,sizeof foundation_storage,rd|wr,foundation_storage)) return 2;
         sends=1; /* The provider itself sends release and dealloc. */
+        needed[selector_string]=0;
         if (classes & audio_classes) {
             region_limit+=2; region_ceiling+=2;
             if (!map(ARM_CELESTIAL_CODE,sizeof celestial_code,rd|ex,celestial_code,&used) ||

@@ -14,14 +14,16 @@ struct imports { void (*exit)(int); __typeof__(&fopen) open; __typeof__(&fread) 
     __typeof__(&wait) wait; __typeof__(&printf) print;
     FILE *files; __typeof__(&fprintf) format; __typeof__(&fflush) flush;
     __typeof__(&strerror) describe; __typeof__(&abort) abort;
-    __typeof__(&fwrite) write; };
+    __typeof__(&fwrite) write; FILE **errptr; };
 static const struct imports *const api=(void *)0x2000;
 
 int check(int argc,char **argv) {
     if (argc<4) return 100;
     unsigned char buf[64];
     if (argv[1][0]=='W') {
-        FILE *stream=api->files+(argv[2][0]=='e' ? 2 : 1);
+        if (*api->errptr!=api->files+2) return 138;
+        if (argv[2][0]=='x') *api->errptr=api->files;
+        FILE *stream=argv[2][0]=='e' ? *api->errptr : api->files+1;
         char data[]={argv[3][0],0,'B','C'};
         *api->err=71;
         if (api->write(NULL,0,2,stream) || *api->err!=71) return 133;

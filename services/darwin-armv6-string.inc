@@ -86,6 +86,9 @@ static id from_cstring(id cls,const char *cmd,const unsigned char *p,unsigned en
     id s=copy_cstring(cls,p,encoding);
     return s ? autorelease(s,0) : 0;
 }
+id NSStringFromSelector(const unsigned char *sel) {
+    return from_cstring((id)&fs_string,0,sel,4);
+}
 static unsigned string_length(id self,const char *cmd) {
     unsigned bytes;
     int n=scan_string((const unsigned char *)path_bytes(self,0),4,UINT32_MAX,&bytes);

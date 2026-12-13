@@ -25,7 +25,7 @@ run('llc-19','-mtriple=armv6-apple-ios2.0-elf','-filetype=obj','files.bc','-o','
 sels='__OBJC,__message_refs,literal_pointers,no_dead_strip'; strings='__TEXT,__cstring,cstring_literals'
 run('ld.lld-19','-m','armelf','-Ttext=0x2500','--gc-sections','--section-start=.rodata=0x5800',
     f'--section-start={strings}=0x5400',f'--section-start={sels}=0x8178','--defsym=objc_msgSend=0x5dc4',
-    '--defsym=objc_msgSend_stret=0x2418','-e','observer','files.arm','-o','files.elf')
+    '--defsym=objc_msgSend_stret=0x2418','--defsym=NSStringFromSelector=0x2424','-e','observer','files.arm','-o','files.elf')
 for sect,name in [('.text','text'),('.rodata','rodata'),(strings,'selectornames'),(sels,'selectors')]:
     run('llvm-objcopy-19','--dump-section',sect+'=files.'+name,'files.elf')
 run('clang-19','-target','armv6-none-eabi','-c',here/'files-client.S','-o','files.o')
@@ -38,7 +38,7 @@ one,two='puzzles/puzzle.txt','puzzles/puzzle1.txt'
 for path in (one,two): (app/path).write_bytes((a.sudoku.parent/path).read_bytes())
 (app/'board').write_bytes(b'\x01\x00\xff\x03\x04'); (app/'game.dat').write_bytes(b'not an archive')
 (app/'board.board').write_bytes(b'extension control')
-header='ARMv6 entry 2400 segments 5 dylibs 4 imports 16 indirect 1 relocations 18\n'
+header='ARMv6 entry 2400 segments 5 dylibs 4 imports 17 indirect 1 relocations 19\n'
 done='ARM interpreted _exit\ndarwin: process exit '; refuse='ARM keyed archive persistence unsupported\ndarwin: process exit 1'
 def check(label,resources,cases):
     image=out/(label+'.bin'); run(sys.executable,scripts/'pack-sci-image.py',a.kernel.resolve(),image,f'20:{app}',
@@ -49,6 +49,7 @@ check('selected',[one,two,'board'],[('E',done+'133'),('F',done+'135'),('M',done+
 check('reordered',[two,one,'game.dat'],[('R',done+'133'),('P',done+'130'),('N',done+'134'),('I',done+'143'),('U',refuse)])
 check('empty',[],[('M',done+'131'),('N',done+'134'),('K',done+'136'),('S',done+'138'),('L',done+'139'),('C',done+'140'),
                   ('T',done+'141'),('V',done+'145')])
+check('selector',[],[('Q',done+'147')]*2)
 check('extension',['board.board'],[('X',done+'137'),('N',done+'134')])
 valid=plistlib.dumps(['e4','Nf6'])
 for label,payload in [('moves',valid),('trailing',valid+b'x'),('nested',plistlib.dumps(['e4',[]])),
@@ -66,6 +67,10 @@ for i,name in enumerate(('NSBundle','NSFileManager','NSKeyedUnarchiver','NSMutab
     blob=bytearray(original); pos=0x7000+12*(2+i)+7
     owner,wrong=('Foundation', 'CoreFoundation') if i!=3 else ('CoreFoundation','Foundation')
     assert blob[pos]==(3 if owner=='Foundation' else 4); blob[pos]=7-blob[pos]; exe.write_bytes(blob)
-    check('wrong-'+name,[],[('D',f'ARM resolved 18/19 references; first unsupported {0x6004+4*i:x} .objc_class_name_{name} from '
+    check('wrong-'+name,[],[('D',f'ARM resolved 19/20 references; first unsupported {0x6004+4*i:x} .objc_class_name_{name} from '
         f'/System/Library/Frameworks/{wrong}.framework/{wrong}\nARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
+blob=bytearray(original); pos=0x7000+12*16+7
+assert blob[pos]==3; blob[pos]=1; exe.write_bytes(blob)
+check('wrong-selector',[],[('Q','ARM resolved 19/20 references; first unsupported 6038 _NSStringFromSelector from '
+    '/usr/lib/libobjc.A.dylib\nARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
 exe.write_bytes(original)

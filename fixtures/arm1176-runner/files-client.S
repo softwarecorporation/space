@@ -40,8 +40,8 @@ library /usr/lib/libobjc.A.dylib,65536,65536
 library /usr/lib/libSystem.B.dylib,65536,65536
 library /System/Library/Frameworks/Foundation.framework/Foundation,610<<16,300<<16
 library /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation,410<<16,150<<16
-.long 2,24,symbols-image,16,strings-image,end-strings
-.long 11,80,0,0,0,0,0,16,0,0,0,0,0,0,indirect-image,1,relocs-image,18,0,0
+.long 2,24,symbols-image,17,strings-image,end-strings
+.long 11,80,0,0,0,0,0,17,0,0,0,0,0,0,indirect-image,1,relocs-image,19,0,0
 .long 5,84,1,17
 .zero 60
 .long 0x2400,0
@@ -57,6 +57,10 @@ commands_end:
     ldr ip,[pc]               // objc_msgSend_stret: preserve r0 through r3
     ldr pc,[ip]
     .long 0x6034
+.org 0x1424
+    ldr ip,[pc]               // NSStringFromSelector
+    ldr pc,[ip]
+    .long 0x6038
 .org 0x1500
 observer: .incbin "files.text"
 .org 0x427c
@@ -122,12 +126,14 @@ sym literal,4
 sym fork_fn,2
 sym wait_fn,2
 sym stret,1
+sym selector_string,3
 relocs: .long 0x6000,0x0c000000,0x6074,0x0c000001
 .irp i,2,3,4,5,6,7,8,9,10,11
 .long 0x6000+4*(\i-1),0x0c000000+\i
 .endr
 .long 0x61f0,0x0c00000c,0x6200,0x0c00000c,0x6210,0x0c00000c
 .long 0x602c,0x0c00000d,0x6030,0x0c00000e,0x6034,0x0c00000f
+.long 0x6038,0x0c000010
 indirect: .long 1
 strings: .byte 0
 raw: .asciz "__exit"
@@ -135,6 +141,7 @@ fork_fn: .asciz "_fork"
 wait_fn: .asciz "_wait"
 send: .asciz "_objc_msgSend"
 stret: .asciz "_objc_msgSend_stret"
+selector_string: .asciz "_NSStringFromSelector"
 bundle: .asciz ".objc_class_name_NSBundle"
 manager: .asciz ".objc_class_name_NSFileManager"
 unarch: .asciz ".objc_class_name_NSKeyedUnarchiver"

@@ -270,6 +270,20 @@ def ordinary_launches(root, out, args, cases, common, boot):
             changed[offset]=1
             exe=out/('v19-'+label+'.macho'); exe.write_bytes(changed)
             check('v19-padding-'+label,exe,[('darwinrun control',header+'ARM unsupported ObjC1 class graph; no entry\ndarwin: process exit 2')])
+    if args.mobileterminal_r54:
+        terminal=(args.mobileterminal_r54/'Terminal').read_bytes()
+        assert hashlib.sha256(terminal).hexdigest()=='0cf0234e657e676472a3c04fb99c85921fe2711b0e791e2011d0812d3bf250c5'
+        header='ARMv6 entry 2810 segments 6 dylibs 9 imports 36 indirect 46 relocations 16\n'
+        check_terminal(args.mobileterminal_r54,'mobileterminal-r54',(),header+'Created ShellView\n','--terminal-r54')
+        fp=terminal.index(b'libarmfp.dylib\0')
+        system=terminal.index(b'/usr/lib/libSystem.B.dylib\0')
+        for label,offset,value,error in [
+            ('armfp',fp-12,0,'ARM resolved 60/60 references; required library unavailable: libarmfp.dylib; no entry'),
+            ('stderr',system-8,95<<16,'ARM resolved 59/60 references; first unsupported 40a0 ___stderrp from /usr/lib/libSystem.B.dylib\nARM unsupported dynamic bindings; no entry')]:
+            changed=bytearray(terminal)
+            struct.pack_into('<I',changed,offset,value)
+            exe=out/('r54-'+label+'.macho'); exe.write_bytes(changed)
+            check('r54-'+label,exe,[('darwinrun control',header+error+'\ndarwin: process exit 2')])
     if args.mobileterminal_v69:
         terminal=(args.mobileterminal_v69/'Terminal').read_bytes()
         assert hashlib.sha256(terminal).hexdigest()=='7b0175ee59f9ac611bc2df8ad0b3852b2bb38ffb208b8779b43d134b706dd2fe'
@@ -389,6 +403,7 @@ def main():
     parser.add_argument('--mobileterminal', type=Path, help='check binding of the original MobileTerminal v85 Terminal.app bundle')
     parser.add_argument('--mobileterminal-v69', type=Path, help='exercise the original MobileTerminal v69 Terminal.app bundle')
     parser.add_argument('--mobileterminal-v19', type=Path, help='exercise the original split-editor MobileTerminal v19 bundle')
+    parser.add_argument('--mobileterminal-r54', type=Path, help='exercise the original MobileTerminal R54 bundle')
     parser.add_argument('--chess', type=Path, help='check binding of the original iPhone Chess r23 Chess.app bundle')
     args = parser.parse_args()
     if args.cf_owner and not args.iphone_sdk:
@@ -403,7 +418,7 @@ def main():
     (app / 'Contents/Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': 'arm'}))
     shutil.copyfile(args.runner, app / 'Contents/MacOS/arm')
     run = lambda *cmd: subprocess.run(cmd, check=True, cwd=out)
-    if args.iphone_sdk or args.mobileterminal or args.mobileterminal_v69 or args.mobileterminal_v19:
+    if args.iphone_sdk or args.mobileterminal or args.mobileterminal_v69 or args.mobileterminal_v19 or args.mobileterminal_r54:
         run('clang-19','-target','armv6-none-eabi','-marm','-ffixed-r9','-Os','-ffreestanding',
             '-fno-stack-protector','-c',src/'shell.c','-o','shell.o')
         run('ld.lld-19','-m','armelf','-T',src/'shell.ld','--oformat=binary','shell.o','-o','shell.text')

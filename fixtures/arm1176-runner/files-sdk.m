@@ -8,6 +8,7 @@
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSKeyValueCoding.h>
 #import <Foundation/NSAutoreleasePool.h>
+#import <Foundation/NSObjCRuntime.h>
 #import <Foundation/NSString.h>
 #include <unistd.h>
 #include <sys/wait.h>
@@ -26,6 +27,16 @@ int observer(unsigned mode) {
     if (mode=='A') { [r[6] archiveRootObject:probe toFile:[probe pathToDataFile]]; return 3; }
     if (mode=='U') { [r[4] unarchiveObjectWithFile:[probe pathToDataFile]]; return 4; }
     int result=0;
+    if (mode=='Q') {
+        NSString *name=NSStringFromSelector(@selector(setValue:forKey:));
+        if ([name class]!=r[7] || [name length]!=sizeof("setValue:forKey:")-1 || [name retainCount]!=1) return 51;
+        [name retain];
+        NSString *other=NSStringFromSelector(@selector(UTF8String));
+        if (!eq([other UTF8String],"UTF8String") || [name retainCount]!=2) return 52;
+        [pool drain];
+        if ([name retainCount]!=1 || !eq([name UTF8String],"setValue:forKey:")) return 53;
+        [name release]; [probe release]; return 147;
+    }
     if (mode=='W' || mode=='Z') {
         NSString *name=[r[7] stringWithCString:"moves.plist" encoding:NSASCIIStringEncoding];
         NSString *path=[[bundle bundlePath] stringByAppendingPathComponent:name];
