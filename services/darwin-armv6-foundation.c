@@ -34,7 +34,10 @@ struct state {
     unsigned multithreaded;
     struct main_call pending[main_capacity];
     unsigned posted,completed;
+    id process;
+    const uint32_t *initial_frame;
 };
+_Static_assert(__builtin_offsetof(struct state,initial_frame)==arm_initial_frame_offset,"ARM argc address");
 _Static_assert(sizeof(struct state)==arm_foundation_bytes, "ARM object arena");
 extern struct state foundation_state; /* linked at the translator's fresh RW/NX region */
 #define S (&foundation_state)
@@ -195,3 +198,27 @@ const struct cls foundation_pool={&pool_meta,&foundation_object,"NSAutoreleasePo
 #include "darwin-armv6-number.inc"
 #include "darwin-armv6-files.inc"
 #include "darwin-armv6-data.inc"
+
+static id process_info(id cls,const char *cmd) { return singleton(&S->process,(const struct cls *)cls); }
+static id process_arguments(id self,const char *cmd) {
+    if (self!=S->process) __builtin_trap();
+    if (!self->fields[1]) {
+        const uint32_t *frame=S->initial_frame;
+        unsigned count=frame[0];
+        if (!count || count>32) __builtin_trap();
+        id args=foundation_alloc_class(&foundation_array);
+        if (!args) return 0;
+        for (unsigned i=1;i<=count;i++) {
+            id arg=foundation_copy_utf8((const char *)frame[i]);
+            if (!arg) { release(args,0); return 0; }
+            array_append(args,0,arg);
+            release(arg,0);
+        }
+        self->fields[1]=(uintptr_t)args; /* 1A543a arguments ivar at +8 */
+    }
+    return (id)self->fields[1];
+}
+LIST(process_class_methods,1,METHOD("processInfo","@",process_info));
+LIST(process_methods,1,METHOD("arguments","@",process_arguments));
+static const struct cls process_meta={&foundation_meta,&foundation_meta,"NSProcessInfo",0,0x4002,48,0,&process_class_methods};
+const struct cls foundation_process={&process_meta,&foundation_object,"NSProcessInfo",0,0x4001,24,0,&process_methods};

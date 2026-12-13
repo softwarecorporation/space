@@ -6,20 +6,71 @@ struct alert_sheet {
 };
 _Static_assert(sizeof(struct alert_sheet)==96 && __builtin_offsetof(struct alert_sheet,delegate)==28 &&
                __builtin_offsetof(struct alert_sheet,context)==44,"1A543a UIAlertSheet");
-struct push_button { struct control control; id title; unsigned reserved[7]; };
+struct push_button { struct control control; id title; unsigned reserved[6],flags; };
 _Static_assert(sizeof(struct push_button)==84 && __builtin_offsetof(struct push_button,title)==52,"UIPushButton");
 static id push_title(struct push_button *b,const char *cmd) { return b->title; }
+static signed char autosizes(struct push_button *b,const char *cmd) { return !(b->flags&4); }
+static void set_autosizes(struct push_button *b,const char *cmd,signed char value) {
+    b->flags=(b->flags&~4u)|(!value<<2);
+}
+static void push_target(id self,const char *cmd,id target,const char *action,int events) {
+    struct instance_extra *e=foundation_extra(self);
+    if (events!=1 || !target || !action || e->press.target ||
+        !objc_msgSend(target,"respondsToSelector:",action)) __builtin_trap();
+    for (const char *s=action;*s;s++) if (*s==':') __builtin_trap();
+    e->press.target=target;
+    e->press.action=action;
+}
+static void replace_string(id *,id,const char *);
+static void push_set_title(struct push_button *b,const char *cmd,id title) {
+    if (title==b->title) return;
+    if (title) replace_string(&b->title,title,0);
+    else {
+        id old=b->title; b->title=0; objc_msgSend(old,"release");
+    }
+    if (title && b->control.view.layer && autosizes(b,0)) {
+        struct rect r=frame((id)b,0);
+        r.width=16+8*length((const char *)objc_msgSend(b->title,"UTF8String"));
+        init_frame((id)b,0,r);
+    }
+    objc_msgSend((id)b,"setNeedsDisplay");
+}
 static id push_drop(struct push_button *b,const char *cmd) {
     objc_msgSend(b->title,"release");
     return view_dealloc((id)b,cmd);
 }
-LIST(push_methods,2,METHOD("title","@",push_title),METHOD("dealloc","v",push_drop));
+LIST(push_methods,6,METHOD("title","@",push_title),{"setTitle:","v12@0:4@8",(imp)push_set_title},
+     METHOD("autosizesToFit","c",autosizes),{"setAutosizesToFit:","v12@0:4c8",(imp)set_autosizes},
+     {"addTarget:action:forEvents:","v20@0:4@8:12i16",(imp)push_target},METHOD("dealloc","v",push_drop));
 static const struct cls push_meta={&foundation_meta,&control_meta,"UIPushButton",0,0x4002,48};
-static const struct cls push_class={&push_meta,&uikit_control,"UIPushButton",0,0x4001,sizeof(struct push_button),0,&push_methods};
+const struct cls uikit_push_button={&push_meta,&uikit_control,"UIPushButton",0,0x4001,sizeof(struct push_button),0,&push_methods};
+
+struct three_part_button { struct push_button push; struct rect slices[3]; };
+_Static_assert(sizeof(struct three_part_button)==132 && __builtin_offsetof(struct three_part_button,slices)==84,"UIThreePartButton");
+static const struct cls three_part_meta={&foundation_meta,&push_meta,"UIThreePartButton",0,0x4002,48};
+const struct cls uikit_three_part_button={&three_part_meta,&uikit_push_button,"UIThreePartButton",0,0x4001,sizeof(struct three_part_button)};
+
+struct nav_bar_button { struct three_part_button parts; int style,bar_style; float padding; signed char multiple; };
+_Static_assert(sizeof(struct nav_bar_button)==148 && __builtin_offsetof(struct nav_bar_button,style)==132 &&
+               __builtin_offsetof(struct nav_bar_button,bar_style)==136 && __builtin_offsetof(struct nav_bar_button,padding)==140 &&
+               __builtin_offsetof(struct nav_bar_button,multiple)==144,"UINavBarButton");
+static void nav_button_style(struct nav_bar_button *b,const char *cmd,int style) {
+    /* 1A543a selects a wider left cap for the back button. */
+    float left=style==2 ? 14 : 5;
+    b->style=style;
+    b->parts.slices[0]=(struct rect){0,0,left,30};
+    b->parts.slices[1]=(struct rect){left,0,1,30};
+    b->parts.slices[2]=(struct rect){left+1,0,style==2 ? 6 : 5,30};
+    objc_msgSend((id)b,"setNeedsDisplay");
+}
+LIST(nav_button_methods,1,{"setNavBarButtonStyle:","v12@0:4i8",(imp)nav_button_style});
+static const struct cls nav_button_meta={&foundation_meta,&three_part_meta,"UINavBarButton",0,0x4002,48};
+const struct cls uikit_nav_bar_button={&nav_button_meta,&uikit_three_part_button,"UINavBarButton",0,0x4001,sizeof(struct nav_bar_button),0,&nav_button_methods};
+
 static id sheet_add(id self,const char *cmd,id title) {
     struct sheet_content *c=&foundation_extra(self)->sheet;
     if (!title || c->count>=3 || self==ui_state.sheet) __builtin_trap();
-    struct push_button *b=(struct push_button *)objc_msgSend((id)&push_class,"alloc");
+    struct push_button *b=(struct push_button *)objc_msgSend((id)&uikit_push_button,"alloc");
     if (!b) __builtin_trap();
     b->title=objc_msgSend(title,"retain");
     c->buttons[c->count++]=(id)b;

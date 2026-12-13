@@ -32,7 +32,8 @@ def tables(path, digest, filetype):
     for i in range(first,first+number):
         name,entry=nlist(i)
         if name.startswith('.objc_class_name_') or name in ('_NSProtocolFromString','_class_conformsToProtocol','_objc_getProtocol',
-                                                            '___udivsi3','___divsi3','___umodsi3','___modsi3'):
+                                                            '___udivsi3','___divsi3','___umodsi3','___modsi3',
+                                                            '___addsf3','___subsf3','___divsf3'):
             assert name not in ext
             ext[name]=(i,entry)
     refs=[]
@@ -126,6 +127,19 @@ def alert_layout(path):
     parent,size,fields,sends=class_record(path,'UIPushButton')
     assert (parent,size,fields['_title'])==('UIControl',84,(52,'@"NSString"'))
     assert sends['-title']==('@8@0:4',0x323f0958)
+    assert sends['-setTitle:']==('v12@0:4@8',0x323f08dc)
+    assert sends['-dealloc']==('v8@0:4',0x323f0660)
+    inherited={'-title','-setTitle:','-dealloc'}
+    parent,size,fields,sends=class_record(path,'UIThreePartButton')
+    rect='{CGRect="origin"{CGPoint="x"f"y"f}"size"{CGSize="width"f"height"f}}'
+    slices='{?="left"'+rect+'"middle"'+rect+'"right"'+rect+'}'
+    assert (parent,size,fields)==('UIPushButton',132,{'_bkgndSlices':(84,slices)})
+    assert inherited.isdisjoint(sends)
+    parent,size,fields,sends=class_record(path,'UINavBarButton')
+    assert (parent,size)==('UIThreePartButton',148)
+    assert fields=={'_style':(132,'i'),'_barStyle':(136,'i'),'_padding':(140,'f'),'_multiple':(144,'c')}
+    assert inherited.isdisjoint(sends)
+    assert sends['-setNavBarButtonStyle:']==('v12@0:4i8',0x323d5e28)
     parent,size,fields,sends=class_record(path,'UIAlertSheet')
     assert parent=='UIView' and size==96
     assert [fields[k] for k in ('_delegate','_titleLabel','_bodyTextLabel','_context','_defaultButton','_buttons')]==[
@@ -230,6 +244,10 @@ def main():
         if lib=='libobjc.A.dylib':
             assert ext['_class_conformsToProtocol']==(612,(15,1,0,0x30e941c8)) and '_objc_getProtocol' not in ext
         if lib=='Foundation':
+            assert ext['.objc_class_name_NSProcessInfo'][1]==(3,0,0,0)
+            parent,size,fields,sends=class_record(a.owner_directory/lib,'NSProcessInfo')
+            assert (parent,size,fields['arguments'])==('NSObject',24,(8,'@"NSArray"'))
+            assert sends['+processInfo'][0]==sends['-arguments'][0]=='@8@0:4'
             assert ext['_NSProtocolFromString']==(5199,(15,1,8,0x308ba6ac))
             assert ext['.objc_class_name_NSCharacterSet']==(5411,(3,0,0,0))
             for name,index in [('NSData',5250),('NSFileHandle',5259)]:
@@ -253,6 +271,8 @@ def main():
                 assert sends[key][0]=='c8@0:4',key
         if lib=='UIKit':
             assert '.objc_class_name_NSThread' not in ext
+            for name,index in [('UIPushButton',6233),('UIThreePartButton',6296),('UINavBarButton',6193)]:
+                assert ext['.objc_class_name_'+name]==(index,(3,0,0,0))
             for name in ('UIAnimator','UIAnimation','UITransformAnimation','UIKeyboardImpl','UIKeyboard','UITextLoupe','UIScroller','UITextView',
                          'UIControl','UIImageView','UIImage','UIProgressIndicator'):
                 assert ext['.objc_class_name_'+name][1]==(3,0,0,0)

@@ -169,7 +169,7 @@ static void hex(char *s, uint32_t x) {
     for (int i = 7; i >= 0; --i, x >>= 4) s[i] = "0123456789abcdef"[x & 15];
 }
 
-enum provider { no_provider, libsystem, libobjc, coregraphics, foundation, uikit, graphicsservices, corefoundation, layerkit, coresurface, libgcc, armfp, celestial, dependency_only };
+enum provider { no_provider, libsystem, libobjc, coregraphics, foundation, uikit, graphicsservices, corefoundation, layerkit, coresurface, libgcc, libgcc_v6, armfp, celestial, dependency_only };
 static enum provider provider(const struct arm_image *plan,unsigned i) {
     const char *name=plan->library[i]; uint32_t compatibility=plan->compatibility[i];
     if (!compatibility && !plan->current[i] && !strcmp(name,"libarmfp.dylib")) {
@@ -181,7 +181,7 @@ static enum provider provider(const struct arm_image *plan,unsigned i) {
         !strcmp(name,"/usr/local/arm-apple-darwin/lib/libgcc_s.1.dylib")) return libgcc;
     /* 1A543a external definitions 126..129 have the same word ABI. */
     if (compatibility==0x10000 && plan->current[i]==compatibility && plan->timestamp[i]==1180212261 &&
-        !strcmp(name,"/usr/lib/libgcc_s_v6.1.dylib")) return libgcc;
+        !strcmp(name,"/usr/lib/libgcc_s_v6.1.dylib")) return libgcc_v6;
     if (compatibility==0x10000 && plan->current[i]==compatibility &&
         !strcmp(name,"/System/Library/Frameworks/CoreSurface.framework/CoreSurface")) {
         if (plan->timestamp[i]==1180212669) return coresurface;
@@ -311,11 +311,12 @@ static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_fo
                                    VA_foundation_value,VA_foundation_number,VA_foundation_boxed_number,
                                    VA_fs_string,VA_fs_mutable_string,VA_fs_charset,VA_fs_bundle,VA_fs_manager,VA_fs_enum,VA_fs_directory,
                                    VA_fs_dict,VA_fs_mutable_dict,VA_fs_coder,VA_fs_archive,VA_fs_unarchive,VA_foundation_thread,
-                                   VA_fs_data,VA_fs_handle};
+                                   VA_fs_data,VA_fs_handle,VA_foundation_process};
 static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view,VA_uikit_hardware,VA_uikit_window,
                                    VA_uikit_navbar,VA_uikit_alert,VA_uikit_animation,VA_uikit_transform,VA_uikit_keyboard_impl,
                                    VA_uikit_loupe,VA_uikit_scroller,VA_uikit_text_view,VA_uikit_keyboard,
-                                   VA_uikit_control,VA_uikit_image_view,VA_uikit_image,VA_uikit_animator,VA_uikit_progress};
+                                   VA_uikit_control,VA_uikit_image_view,VA_uikit_image,VA_uikit_animator,VA_uikit_progress,
+                                   VA_uikit_push_button,VA_uikit_three_part_button,VA_uikit_nav_bar_button};
 enum { runtime_classes=1, foundation_classes=2, layer_classes=4, ui_classes=8, audio_classes=16 };
 #define CLASS_COUNT(vas) (sizeof(vas)/sizeof((vas)[0]))
 static const struct arm_objc1_provider class_providers[]={
@@ -436,6 +437,7 @@ static const struct arm_export exports[] = {
     CLASS_DEP(uikit,UIApplication,uikit_application), CLASS_DEP(uikit,UIView,uikit_view), CLASS_DEP(uikit,UIWindow,uikit_window),
     CLASS_DEP(uikit,UINavigationBar,uikit_navbar), CLASS_DEP(uikit,UIHardware,uikit_hardware),
     CLASS_DEP(uikit,UIAlertSheet,uikit_alert),
+    CLASS_DEP(uikit,UINavBarButton,uikit_nav_bar_button),
     CLASS_DEP(uikit,UIAnimation,uikit_animation), CLASS_DEP(uikit,UITransformAnimation,uikit_transform),
     CLASS_DEP(uikit,UIAnimator,uikit_animator),
     CLASS_DEP(uikit,UIProgressIndicator,uikit_progress),
@@ -450,6 +452,9 @@ static const struct arm_export exports[] = {
     CLASS_DEP(celestial,AVController,av_controller),
 #define GCC(name) {libgcc,"___" #name,VA_gcc_##name,rd|ex,0,NULL}
     GCC(divsi3), GCC(modsi3), GCC(udivsi3), GCC(umodsi3),
+    {libgcc_v6,"___addsf3",VA_gcc_addsf3,rd|ex},
+    {libgcc_v6,"___subsf3",VA_gcc_subsf3,rd|ex},
+    {libgcc_v6,"___divsf3",VA_gcc_divsf3,rd|ex},
     {armfp,"___floatunsidf",VA_armfp_floatunsidf,rd|ex,0,NULL},
     {armfp,"___floatunsisf",VA_armfp_floatunsisf,rd|ex,0,NULL},
 #define BUFFER(name,fn) {coresurface,"_CoreSurfaceBuffer" #name,VA_cs_##fn,rd|ex,0,NULL}
@@ -464,6 +469,7 @@ static const struct arm_export exports[] = {
     CLASS_DEP(foundation,NSString,fs_string), CLASS_DEP(foundation,NSMutableString,fs_mutable_string),
     CLASS_DEP(foundation,NSCharacterSet,fs_charset),
     CLASS_DEP(foundation,NSThread,foundation_thread),
+    CLASS_DEP(foundation,NSProcessInfo,foundation_process),
     CLASS_DEP(foundation,NSData,fs_data), CLASS_DEP(foundation,NSFileHandle,fs_handle),
     CLASS_DEP(corefoundation,NSMutableDictionary,fs_mutable_dict), CLASS_DEP(foundation,NSKeyedArchiver,fs_archive),
     CLASS_DEP(foundation,NSKeyedUnarchiver,fs_unarchive),
@@ -995,7 +1001,8 @@ static int linked_svc(uint32_t pc) {
 static unsigned binding(enum provider lib, const struct arm_reference *r, int classes,int cs) {
     for (unsigned i=0; i<export_count; ++i) {
         const struct arm_export *e = &exports[i];
-        if (e->lib != lib || strcmp(e->name,r->name)) continue;
+        if (e->lib!=lib && !(lib==libgcc_v6 && e->lib==libgcc)) continue;
+        if (strcmp(e->name,r->name)) continue;
         if (i==selector_string && (classes<=0 || !(classes & foundation_classes))) return export_count;
         if (!cs && contains(e->va,4,ARM_CORESURFACE_CODE,sizeof cs_code)) return export_count;
         if (contains(e->va,4,ARM_PROTOCOL_CODE,sizeof protocol_code) && classes<=0) return export_count;
@@ -1086,7 +1093,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     unsigned missing_library = 0,cs=0,cf=0,sys=0,gcc=0,fp=0;
     for (unsigned i=0; i<plan.libraries; ++i) {
         libs[i] = provider(&plan,i);
-        gcc |= libs[i]==libgcc;
+        gcc |= libs[i]==libgcc || libs[i]==libgcc_v6;
         fp |= libs[i]==armfp;
         cs |= libs[i]==coresurface; cf |= libs[i]==corefoundation; sys |= libs[i]==libsystem;
         if (!libs[i] && !missing_library) missing_library=i+1;
@@ -1271,7 +1278,9 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         }
         if (classes & ui_classes) {
             region_limit+=3;
-            if (!map(ARM_UIKIT_CODE,sizeof uikit_code,rd|ex,uikit_code,&used) ||
+            /* UIKit text has no fixups. Borrow its immutable bytes rather than
+             * charging provider growth against the guest's packed image. */
+            if (!add_region(ARM_UIKIT_CODE,sizeof uikit_code,rd|ex,(unsigned char *)uikit_code) ||
                 !map(ARM_UIKIT_RO,sizeof uikit_ro,rd,uikit_ro,&used) ||
                 !map(ARM_UIKIT_STATE,arm_uikit_bytes,rd|wr,NULL,&used)) return 2;
             uikit_mapped=1;
@@ -1291,7 +1300,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         const struct arm_export *e = &exports[i];
         if (!needed[i]) continue;
         if (i == normal_exit || i == register_exit || i==app_main || i==app_cell || e->required_class || i==literal_class) continue;
-        if (e->lib==libgcc || e->lib==armfp || e->lib==coresurface || contains(e->va,4,ARM_CORESURFACE_CODE,sizeof cs_code)) continue;
+        if (e->lib==libgcc || e->lib==libgcc_v6 || e->lib==armfp || e->lib==coresurface || contains(e->va,4,ARM_CORESURFACE_CODE,sizeof cs_code)) continue;
         if (e->va==VA_CGContextSetFillColorWithColor) draw=1;
         if (contains(e->va,4,ARM_COLOR_CODE,sizeof color_code)) continue;
         if (contains(e->va,4,ARM_PROTOCOL_CODE,sizeof protocol_code)) continue;
@@ -1356,6 +1365,7 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
     memcpy(stack+frame,args,words*4);
     *init = live ? VA_live_register : 0;
     *pc = plan.entry; *sp = stack_base+frame;
+    memcpy(foundation_storage+arm_initial_frame_offset,sp,sizeof *sp);
     return 0;
 }
 

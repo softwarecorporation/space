@@ -306,7 +306,8 @@ int arm_objc1_links(const unsigned char *file, const struct arm_image *a,
         if (!patch(out,out->registered_protocol,isa)) return 0;
     }
     const struct arm_section *info=v.s[objc_image_info];
-    if (info ? info->size%8 : !out->categories && stride==record) return 0;
+    /* A single class pair has no inter-record padding to distinguish early linkers. */
+    if (info ? info->size%8 : local>1 && !out->categories && stride==record) return 0;
     for (unsigned i=0;info && i<info->size;i+=8) {
         const unsigned char *p=file+info->offset+i;
         if (word(p) || (word(p+4)&~64u)) return 0;

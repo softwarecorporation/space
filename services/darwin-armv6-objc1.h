@@ -3,10 +3,11 @@
 #include "darwin-armv6-macho.h"
 
 /* Activation-private RW/NX provider extents, checked against guest C layouts. */
-enum { arm_foundation_bytes=59304, arm_uikit_bytes=448 };
+enum { arm_foundation_bytes=59312, arm_uikit_bytes=448 };
+enum { arm_initial_frame_offset=arm_foundation_bytes-4 };
 
 /* Immutable, already connected ARM records from a selected provider. */
-enum { arm_objc1_provider_capacity=47 };
+enum { arm_objc1_provider_capacity=51 };
 struct arm_objc1_provider {
     const unsigned char *bytes;
     uint32_t base, size;

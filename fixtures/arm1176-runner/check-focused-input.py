@@ -138,14 +138,56 @@ async def check_terminal(vm,read,qmp,out,version):
     print(f'PASS MobileTerminal {version}: guest PTY output, relaunch and focus revocation')
 
 
-async def check(image, out, launch=False, pointer=None, terminal=False):
+async def check_textedit(vm,read,qmp,out):
+    project=runpy.run_path(str(Path(__file__).with_name('check-work-scanout.py')))['text_run']
+    vm.stdin.write(b'fb mode 640 480\n')
+    assert b'640x480' in await read(b'space> ')
+    async def input_event(command):
+        assert not await qmp('human-monitor-command',**{'command-line':command})
+        await asyncio.sleep(.12)
+    async def screen(name,text,pressed=False):
+        path=out/('editor-'+name+'.ppm')
+        row=bytearray(b'\xff'*(320*18*3))
+        project(row,320,0,1,(320,18),'sans',text,(5,13),13/8,1,0,1)
+        for _ in range(60):
+            await qmp('screendump',filename=str(path))
+            pixels=path.read_bytes().split(b'\n',3)[3]
+            def rgb(x,y):
+                pos=3*(640*y+x)
+                return pixels[pos:pos+3].hex()
+            if (rgb(130,36)==('236878' if pressed else '415869') and
+                all(pixels[1920*(68+i):1920*(68+i)+960]==row[960*i:960*(i+1)] for i in range(18))): return
+            await asyncio.sleep(.08)
+        raise AssertionError(path)
+    for attempt in range(2):
+        vm.stdin.write(b'darwinrun --display-info --focused-work-surface TextEdit\n')
+        await read(b'relocations 22\n')
+        await screen(f'launch-{attempt}',b'')
+        await input_event('sendkey x')
+        await screen('unfocused',b'')
+        # First launch starts at the clamped lower right, second over New.
+        await input_event('mouse_move 0 91' if attempt else 'mouse_move -480 -340')
+        await input_event('mouse_button 1'); await input_event('mouse_button 0')
+        word='space' if not attempt else 'again'
+        for c in word: await input_event('sendkey '+c)
+        await screen(word,word.encode())
+        if not attempt:
+            await input_event('mouse_move 0 -91'); await input_event('mouse_button 1')
+            await screen('pressed',word.encode(),True)
+            await input_event('mouse_button 0'); await screen('new',b'')
+        await input_event('sendkey ctrl-q')
+        assert await read(b'space> ')==b'ARM interpreted _exit\ndarwin: process exit 0\nspace> '
+    print('PASS MobileTextEdit: focus, editing, New, clean quit and relaunch')
+
+
+async def check(image, out, launch=False, pointer=None, terminal=False, textedit=False):
     sock=out/'seat.sock'
     vm=await asyncio.create_subprocess_exec('qemu-system-x86_64','-kernel',str(image),'-cpu','Nehalem',
         '-m','512M','-display','none','-vga','std','-serial','stdio','-no-reboot',
         '-qmp','unix:seat.sock,server=on,wait=off',cwd=out,
         stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE)
     name='terminal.log' if terminal else f'pointer-{pointer[0]}-{pointer[1]}.log' if pointer else 'launch.log' if launch else 'seat.log'
-    with (out/name).open('wb') as log:
+    with (out/('editor.log' if textedit else name)).open('wb') as log:
         async def read(end):
             data=await asyncio.wait_for(vm.stdout.readuntil(end),30)
             log.write(data); log.flush(); return data
@@ -160,6 +202,9 @@ async def check(image, out, launch=False, pointer=None, terminal=False):
                     if 'return' in reply: return reply['return']
                     assert 'event' in reply,reply
             await qmp('qmp_capabilities')
+            if textedit:
+                await check_textedit(vm,read,qmp,out)
+                writer.close(); await writer.wait_closed(); return
             if terminal:
                 await check_terminal(vm,read,qmp,out,terminal)
                 writer.close(); await writer.wait_closed(); return
@@ -221,6 +266,7 @@ if __name__=='__main__':
     image,out=map(lambda s:Path(s).resolve(),sys.argv[1:3])
     if sys.argv[3:]==['--pointer']:
         for case in [('P',1),('P',1.5),*((m,1) for m in 'IDNFSHBKT')]: asyncio.run(check(image,out,pointer=case))
+    elif sys.argv[3:]==['--textedit']: asyncio.run(check(image,out,textedit=True))
     elif sys.argv[3:]==['--terminal']: asyncio.run(check(image,out,terminal=85))
     elif sys.argv[3:]==['--terminal-r73']: asyncio.run(check(image,out,terminal=73))
     elif sys.argv[3:]==['--terminal-v69']: asyncio.run(check(image,out,terminal=69))

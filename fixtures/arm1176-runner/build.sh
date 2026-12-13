@@ -64,7 +64,10 @@ for name in live term mach foundation cfstring coresurface layer color uikit pro
                "--defsym=CGContextSetFillColor=$(awk '$2=="ARM_SET_FILL_COLOR" {print $3}' "$here/live-layout.h")"
                "--defsym=guest_free=$(awk '$2=="ARM_FREE" {print $3}' "$here/live-layout.h")")
     fi
-    if [[ $name == libgcc ]]; then unit=../../services/darwin-armv6-libgcc; entry=gcc_udivsi3; fi
+    if [[ $name == libgcc ]]; then
+        unit=../../services/darwin-armv6-libgcc; entry=gcc_udivsi3
+        fp=(-mfpu=vfp -mfloat-abi=softfp)
+    fi
     if [[ $name == armfp ]]; then
         unit=../../services/darwin-armv6-armfp; entry=armfp_floatunsidf
         fp=(-mfpu=vfp -mfloat-abi=softfp)

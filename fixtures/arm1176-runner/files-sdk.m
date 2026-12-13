@@ -9,6 +9,7 @@
 #import <Foundation/NSKeyValueCoding.h>
 #import <Foundation/NSAutoreleasePool.h>
 #import <Foundation/NSObjCRuntime.h>
+#import <Foundation/NSProcessInfo.h>
 #import <Foundation/NSString.h>
 #include <unistd.h>
 #include <sys/wait.h>
@@ -27,6 +28,29 @@ int observer(unsigned mode) {
     if (mode=='A') { [r[6] archiveRootObject:probe toFile:[probe pathToDataFile]]; return 3; }
     if (mode=='U') { [r[4] unarchiveObjectWithFile:[probe pathToDataFile]]; return 4; }
     int result=0;
+    if (mode=='G' || mode=='J') {
+        if (deps[14] || !r[12]) return 54;
+        NSProcessInfo *info=[r[12] processInfo];
+        if ([info class]!=r[12] || info!=[r[12] processInfo]) return 55;
+        NSArray *args=[info arguments];
+        if ([args count]!=(mode=='G' ? 4 : 2) || args!=[info arguments]) return 56;
+        [args retain];
+        if ([args retainCount]!=2) return 57;
+        [args release];
+        // Only the process owns the array, and only the array owns its strings.
+        [pool drain];
+        if (info!=[r[12] processInfo] || [info retainCount]!=1 || args!=[info arguments] ||
+            [args retainCount]!=1) return 58;
+        for (unsigned i=0;i<[args count];++i) {
+            NSString *arg=[args objectAtIndex:i];
+            if ([arg class]!=r[7] || [arg retainCount]!=1) return 59;
+        }
+        if (!eq([[args objectAtIndex:0] UTF8String],"files") ||
+            !eq([[args objectAtIndex:1] UTF8String],mode=='G' ? "Go" : "Jump")) return 60;
+        if (mode=='G' && (!eq([[args objectAtIndex:2] UTF8String],"alpha") ||
+                          !eq([[args lastObject] UTF8String],"beta"))) return 61;
+        [probe release]; return mode=='G' ? 148 : 149;
+    }
     if (mode=='Q') {
         NSString *name=NSStringFromSelector(@selector(setValue:forKey:));
         if ([name class]!=r[7] || [name length]!=sizeof("setValue:forKey:")-1 || [name retainCount]!=1) return 51;

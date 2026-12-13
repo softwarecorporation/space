@@ -14,8 +14,8 @@ a=p.parse_args(); out=a.build_dir.resolve(); out.mkdir(parents=True,exist_ok=Tru
 here=Path(__file__).resolve().parent; scripts=here.parents[1]/'scripts'
 owner='/usr/local/arm-apple-darwin/lib/libgcc_s.1.dylib'
 def run(*cmd): subprocess.run(cmd,cwd=out,check=True)
-def build(source,*flags):
-    run('clang-19','-target','armv6-apple-ios2.0','-marm','-ffixed-r9','-Os','-ffreestanding','-fno-pic',
+def build(source,*flags,cflags=()):
+    run('clang-19','-target','armv6-apple-ios2.0','-marm',*cflags,'-ffixed-r9','-Os','-ffreestanding','-fno-pic',
         '-fno-stack-protector','-fno-jump-tables','-isysroot',a.iphone_sdk.resolve(),'-emit-llvm','-c',here/source,'-o','observer.bc')
     run('llc-19','-mtriple=armv6-apple-ios2.0-elf','-filetype=obj','observer.bc','-o','observer.o')
     run('ld.lld-19','-m','armelf','-Ttext=0x1900','--section-start=.rodata=0x2800','-e','observer','observer.o','-o','observer.elf')
@@ -41,13 +41,28 @@ if a.v6_owner:
     assert ids==[(v6,1180212261,65536,65536)]
     for index,name in enumerate(('___udivsi3','___divsi3','___umodsi3','___modsi3'),126):
         assert ext[name][0]==index and ext[name][1][:3]==(15,1,0)
-data=bytearray(blob)
-data[path:path+len(owner)]=v6.encode().ljust(len(owner),b'\0')
-struct.pack_into('<I',data,path-12,1180212261)
+    for index,name in [(152,'___addsf3'),(155,'___subsf3'),(156,'___divsf3')]:
+        assert ext[name][0]==index and ext[name][1][:3]==(15,1,0)
+def v6_image(client):
+    data=bytearray(client)
+    pos=data.index(owner.encode())
+    data[pos:pos+len(owner)]=v6.encode().ljust(len(owner),b'\0')
+    struct.pack_into('<I',data,pos-12,1180212261)
+    return data
+data=v6_image(blob)
 check('v6-runtime',data,[('',done),(' z',exc),(' w',deny)])
 data[path-12]^=1
 check('v6-wrong-build',data,[('',f'ARM resolved 1/5 references; first unsupported 3004 ___divsi3 from {v6}\n'
                             'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
+single=v6_image(build('float-sdk.c',cflags=('-mfloat-abi=soft',)))
+# Keep the fourth helper and all nlist string offsets, padding the longer udivsi3 slot.
+for old,new in [(b'___divsi3',b'___addsf3'),(b'___modsi3',b'___subsf3'),(b'___udivsi3',b'___divsf3')]:
+    pos=single.index(old+b'\0',0x3000)
+    single[pos:pos+len(old)]=new.ljust(len(old),b'\0')
+check('v6-float',single,[('','ARM interpreted _exit\ndarwin: process exit 151')])
+single[path:path+len(owner)]=owner.encode()
+check('cross-float',single,[('',f'ARM resolved 2/5 references; first unsupported 3004 ___addsf3 from {owner}\n'
+                          'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')])
 for label,off,value,remaining,sym,ident in [
     ('timestamp',path-12,42,None,None,None),('current',path-8,0x20100,None,None,None),
     ('too-new',path-4,0x20000,1,'___divsi3',owner),('invalid-version-order',path-8,42,1,'___divsi3',owner),

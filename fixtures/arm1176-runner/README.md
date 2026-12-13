@@ -185,7 +185,29 @@ The [class-send gate](check-objc1.py) extracts the original `0x2580..0x259b` ins
 
 The Foundation variant executes the original `main` prefix (`0x2534..0x259b`), including the two pool sends, and branches to an [ARM observer](foundation-client.c) **before** `UIApplicationMain`. The executable defines just one `CheckChild : NSObject`, with no methods. In two layouts its `+[NSObject class]` result in `r2` follows the child record to its new address. The observer checks the parent/metaclass links, object `isa`, zeroed storage and `init` identity. Then it drains an inner pool, verifies only its objects become reusable, releases the outer pool, and verifies a retained object stays live until its balancing release. Both layouts exit 95. Omitting the Foundation dependency reports `CheckChild requires superclass NSObject`; requesting an unsupported compatibility version also refuses entry.
 
-Provider IMPs execute in guest RX memory; class, method and selector data are R/NX. Selecting Foundation maps a fresh 59,304-byte RW/NX arena per activation, separate from the translator's packed image storage. Foundation selects one of 128 ordinary slots (up to 96 bytes) or two large slots (97–420 bytes) by class size for both application and provider objects. Main and worker pool stacks each support four nested pools and 32 pending releases. Allocation returns nil when the requested size class is full. The gates fill both size classes independently and verify that reusing a slot clears its ivars without changing its neighbor. Invalid pool operations and exceeding the queue or nesting limit still fault. `drain` and non-GC pool `release` send `release` to pending objects newest first. An object's final `release` sends `dealloc`.
+Provider IMPs execute in guest RX memory; class, method and selector data are R/NX. Selecting Foundation maps a fresh 59,312-byte RW/NX arena per activation, separate from the translator's packed image storage. Foundation selects one of 128 ordinary slots (up to 96 bytes) or two large slots (97–420 bytes) by class size for both application and provider objects. Main and worker pool stacks each support four nested pools and 32 pending releases. Allocation returns nil when the requested size class is full. The gates fill both size classes independently and verify that reusing a slot clears its ivars without changing its neighbor. Invalid pool operations and exceeding the queue or nesting limit still fault. `drain` and non-GC pool `release` send `release` to pending objects newest first. An object's final `release` sends `dealloc`.
+
+**MobileTextEdit v0.1.** Pass `--mobiletextedit /path/to/TextEdit.app` to
+`scripts/check-arm1176-macho.py` with the [archived release](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobiletextedit/MobileTextEdit%20v0.1.zip).
+The check pins the executable and compares the packaged bytes. This early
+ObjC1 image has one class pair and no `__image_info`. There is no stride
+padding between records to check. The loader still validates the class,
+metaclass, ivars, method lists and superclass before entry.
+
+`NSProcessInfo.arguments` copies strings from the ARM startup frame on first
+use. The SDK test varies argv across activations and drains the caller's pool.
+`UINavBarButton` inherits a copied title and one non-owning target with a
+no-argument action for event mask 1. The focused seat delivers the action on
+release over the same enabled button. Rendering uses Space's flat controls,
+not firmware artwork. The default UIKit key handler maps Ctrl-Q to
+`terminateWithSuccess`; application overrides retain their own key handling.
+
+The QEMU check refuses an unfocused work loan, then verifies blank scanout
+before a click, `space` after typing, the pressed New button and an empty
+first line after the guest's `newButtonPressed` runs. It quits, relaunches
+in the same VM, types `again` and checks both exits for status 0. Open asks
+for `launchApplicationWithIdentifier:suspended:` and currently faults.
+No document write authority or external application launcher is provided.
 
 **Pool link dependency versus receiver.** Foundation from the [iPhone OS 1.0 1A543a restore](https://ipsw.me/download/iPhone1,1/1A543a) matches the release's install name, timestamp `1180212645`, current version `610.0.0` and compatibility `300.0.0` (dylib SHA-256 `572af84d8c66991aa87083eb4d20cfa2fe94d755113a2baf2f01434f0681ac98`). Its `.objc_class_name_NSAutoreleasePool` nlist has `N_ABS|N_EXT`, section 0, value **0**. This is a link dependency, not a class pointer or a nullable implementation. Sudoku has a zero-addend external `ARM_RELOC_VANILLA` targeting `__DATA,__data` at `0x6004`. Space accepts that form for this Foundation symbol only; it does not map address zero. The `alloc` and `init` calls at `0x2564` and `0x2574` use the connected class from `__OBJC,__cls_refs` at `0x8000` and the selector slots at `0x8044` and `0x8048`.
 

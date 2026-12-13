@@ -248,6 +248,14 @@ def ordinary_launches(root, out, args, cases, common, boot):
             altered=bytearray(chess); altered[offset:offset+len(value)]=value
             path=out/(label+'.macho'); path.write_bytes(altered)
             check(label,path,[('darwinrun Chess',header+reason+'\ndarwin: process exit 2')])
+    if args.mobiletextedit:
+        editor=(args.mobiletextedit/'TextEdit').read_bytes()
+        assert hashlib.sha256(editor).hexdigest()=='9650ae05db803fab37b6b76ac6a63d8188cd11f420588ba9a3381418635789b8'
+        header='ARMv6 entry 1cd0 segments 6 dylibs 8 imports 26 indirect 21 relocations 22\n'
+        image=check('mobiletextedit',args.mobiletextedit,[('darwinrun --display-info --work-surface TextEdit',
+                    header+'ARM focused application event source unavailable\ndarwin: process exit 1')])
+        subprocess.run([sys.executable,root/'fixtures/arm1176-runner/check-focused-input.py',image,out,'--textedit'],check=True)
+
     def check_terminal(bundle, label, resources, startup, option):
         work=out/label
         selected=work/'Terminal.app'
@@ -421,6 +429,7 @@ def main():
     parser.add_argument('--cf-owner', type=Path, help='verify the 1A543a ramdisk CoreFoundation export offline; never package it')
     parser.add_argument('--legacy-crt', type=Path, help='also execute the archived iphone-dev csu/crt1.o startup prefix')
     parser.add_argument('--sudoku', type=Path, help='unchanged Sudoku.app/Sudoku in its original flat bundle (not redistributed)')
+    parser.add_argument('--mobiletextedit', type=Path, help='exercise the original MobileTextEdit v0.1 TextEdit.app bundle')
     parser.add_argument('--mobileterminal', type=Path, help='check binding of the original MobileTerminal v85 Terminal.app bundle')
     parser.add_argument('--mobileterminal-v69', type=Path, help='exercise the original MobileTerminal v69 Terminal.app bundle')
     parser.add_argument('--mobileterminal-r73', type=Path, help='exercise the original MobileTerminal r73 Terminal.app bundle')

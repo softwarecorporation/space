@@ -5,6 +5,7 @@ struct navbar {
 };
 _Static_assert(sizeof(struct navbar)==64 && __builtin_offsetof(struct navbar,delegate)==40,"1C28 UINavigationBar");
 extern const struct cls uikit_navbar;
+extern const struct cls uikit_push_button;
 extern const struct cls uikit_progress;
 static int kind(id obj,const struct cls *wanted) {
     for (const struct cls *c=obj ? *(const struct cls **)obj : 0;c;c=c->super) if (c==wanted) return 1;
@@ -68,6 +69,21 @@ static void visit(id obj,struct box parent,struct pick *p) {
             panel(hit,ui_state.pressed==obj && ui_state.button==side ? 0x236878 : 0x415869);
             struct box label={hit.x+6,hit.y+3,hit.w-12,18};
             uikit_raster(ui_state.visible,&label,0xffffff,(unsigned)e->title[side]);
+        }
+    } else if (kind(obj,&uikit_push_button)) {
+        int enabled=!!objc_msgSend(obj,"isEnabled");
+        if (p) {
+            if (enabled && e->press.target) { p->bar=obj; p->button=0; }
+        } else {
+            panel(b,ui_state.pressed==obj ? 0x236878 : 0x415869);
+            id title=objc_msgSend(obj,"title");
+            if (title && b.w>=8 && b.h>=18) {
+                const char *s=(const char *)objc_msgSend(title,"UTF8String");
+                int x=(b.w-length(s)*8)/2;
+                struct box label={b.x+(x>0?x:0),b.y+(b.h-18)/2,b.w,18};
+                if (x>0) label.w-=x;
+                uikit_raster(ui_state.visible,&label,enabled ? 0xffffff : 0xa0a8b0,(unsigned)s);
+            }
         }
     } else if (!p && kind(obj,&uikit_progress)) {
         paint_progress(obj,b);
@@ -193,12 +209,14 @@ static void clear_contact(id win) {
 static signed char handle_event(id app,const char *sel,const unsigned *event) {
     if (!ui_state.key || ui_state.visible!=ui_state.key || ignores((struct application *)app,0)) return 0;
     if (event[2]==focus_key) {
+        unsigned c=((const struct key_event *)event)->character;
+        /* Space's quit shortcut applies only to default UIKit dispatch. */
+        if (c==17) { objc_msgSend(app,"terminateWithSuccess"); return 1; }
         id target=((struct window *)ui_state.key)->responder;
         if (!kind(target,&uikit_text_view) || !objc_msgSend(target,"isEditable")) return 0;
         id root=target;
         while (root && root!=ui_state.key) root=foundation_extra(root)->parent;
         if (!root) return 0;
-        unsigned c=((const struct key_event *)event)->character;
         if (!c || c>127) return 0;
         char bytes[2]={(char)c,0};
         extern id foundation_copy_utf8(const char *);
@@ -246,6 +264,11 @@ static int navigation_event(id win,const struct focused_turn *t,int *captured) {
     if (t->type==focus_up) *captured=0;
     if (ui_state.pressed!=pressed) repaint(win);
     if (t->type==focus_up && same && !ignores((struct application *)ui_state.app,0)) {
+        if (kind(pressed,&uikit_push_button)) {
+            struct instance_extra *e=foundation_extra(pressed);
+            id pool=open_pool(); objc_msgSend(e->press.target,e->press.action); objc_msgSend(pool,"release");
+            return 1;
+        }
         id receiver=((struct navbar *)pressed)->delegate;
         const char *action="navigationBar:buttonClicked:";
         if (receiver && objc_msgSend(receiver,"respondsToSelector:",action)) {

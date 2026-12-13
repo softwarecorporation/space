@@ -33,3 +33,8 @@ int32_t gcc_divsi3(int32_t n,int32_t d) {
 int32_t gcc_modsi3(int32_t n,int32_t d) {
     uint32_t r=gcc_umodsi3(mag(n),mag(d)); return n<0 ? 0u-r : r;
 }
+
+/* The softfp calling convention passes binary32 in integer registers. */
+float gcc_addsf3(float a,float b) { return a+b; }
+float gcc_subsf3(float a,float b) { return a-b; }
+float gcc_divsf3(float a,float b) { return a/b; }
