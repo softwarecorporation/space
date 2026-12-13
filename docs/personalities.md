@@ -2624,7 +2624,10 @@ unknown-command diagnostics and the exit status observed by the parent.
 A child can replace itself once with a selected ARM Mach-O at the bundle root.
 The [replacement test](../fixtures/arm1176-runner/exec-child.S) exercises `execlp`
 with a terminal and `execve` with redirected pipes. The parent resumes with its own
-memory and can reap the child. Neither call starts a host process.
+memory and can reap the child. Neither call starts a host process. The file
+and its zero-fill sections share a 16 KiB child budget. Each declared
+zero-fill extent has separate writable, non-executable storage. The loader
+rejects a combined overflow before replacing the child.
 
 An ARM replacement can now wait for input from its parent over an inherited
 pipe. The parent can close its copies of the child's ends, send input, read

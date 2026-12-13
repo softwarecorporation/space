@@ -124,13 +124,18 @@ def ordinary_launches(root, out, args, cases, common, boot):
         shutil.copyfile(app/'child',app/'unselected')
         (app/'bad').write_bytes(b'not a Mach-O')
         (app/'unknown').write_bytes((app/'child').read_bytes().replace(b'_write',b'_other'))
+        oversized=bytearray((app/'child').read_bytes())
+        # Each extent fits separately, but both plus the file exceed 16 KiB.
+        struct.pack_into('<I',oversized,oversized.index(b'__common')+36,4096)
+        (app/'oversized').write_bytes(oversized)
         image=out/'ordinary-exec.bin'
         subprocess.run([sys.executable,root/'scripts/pack-sci-image.py',args.kernel,image,f'20:{app}',
                         f'21:{args.libsystem}',f'45:{args.translator}','--bundle-resource','child',
-                        '--bundle-resource','bad','--bundle-resource','unknown'],check=True)
+                        '--bundle-resource','bad','--bundle-resource','unknown','--bundle-resource','oversized'],check=True)
         direct='darwinrun pipe /Applications/Exec.app/child /Applications/Exec.app/unselected /Applications/Exec.app/bad '
         boot(image,[(direct+'empty',complete[1]),(direct+'X=1',complete[1]),
                     ('darwinrun pipe child unselected bad',complete[1]),
+                    ('darwinrun pipe child unselected oversized',complete[1]),
                     ('darwinrun pipe /Applications/Exec.app/child /bin/sh unknown',complete[1]),
                     ('darwinrun pipe child Budget bad',header+'ARM budget exhausted\ndarwin: process exit 1'),
                     ('darwinrun pipe child ../child bad',complete[1])],out/'ordinary-exec.log')

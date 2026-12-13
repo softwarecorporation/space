@@ -9,9 +9,11 @@ commands:
 segment __PAGEZERO,0,0,4096,0,0,0,0
 segment __TEXT,1,0x1000,4096,0,4096,7,5
 section __text,__TEXT,0x1000+entry-image,text_end-entry,entry-image,0x80000400
-segment __DATA,1,0x2000,4096,4096,4096,7,3
+segment __DATA,3,0x2000,16384,4096,4096,7,3
 section __nl_symbol_ptr,__DATA,0x2000,16,4096,6
-segment __LINKEDIT,0,0x3000,4096,8192,end-symbols,7,1
+section __bss,__DATA,0x3000,4096,0,1
+section __common,__DATA,0x4000,4,0,1
+segment __LINKEDIT,0,0x6000,4096,8192,end-symbols,7,1
 .long 14,28,12
 .asciz "/usr/lib/dyld"
 .balign 4
@@ -35,6 +37,16 @@ shell:
 .incbin "shell.text"
 #else
     mov r4,#0x2000
+    mov r7,#0x3000
+    mov r8,#0x4000
+    ldr r0,[r7]
+    cmp r0,#0
+    bne fail
+    str r4,[r7]
+    ldr r0,[r8]
+    cmp r0,#0                  // common and bss must not alias
+    bne fail
+    str r8,[r8]
     ldr r5,[r4,#12]
     ldr r0,[r5]
     cmp r0,#0                  // fresh errno
@@ -109,6 +121,12 @@ check_null:
     cmp r0,#0
     bne fail
 done:
+    ldr r0,[r7]
+    cmp r0,r4
+    bne fail
+    ldr r0,[r8]
+    cmp r0,r8
+    bne fail
     mov r0,#37
     ldr pc,[r4]
 fail:

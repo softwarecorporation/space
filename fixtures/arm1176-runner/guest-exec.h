@@ -86,8 +86,15 @@ static int exec_guest(int vector) {
     unsigned count=plan.sections;
     for (unsigned i=0;i<count;++i) {
         const struct arm_section *s=&plan.section[i];
-        if (s->role>=constant_strings || (s->flags & SECTION_TYPE)==S_ZEROFILL) return ENOEXEC;
-        replacement[i]=(struct region){s->va,s->size,s->prot,file+s->offset};
+        if (s->role>=constant_strings && s->role!=common_storage) return ENOEXEC;
+        unsigned char *storage=file+s->offset;
+        if ((s->flags & SECTION_TYPE)==S_ZEROFILL) {
+            /* Share the child image budget, excluding the overflow probe byte. */
+            if (s->size>sizeof file-1-bytes) return ENOEXEC;
+            storage=memset(file+bytes,0,s->size);
+            bytes+=s->size;
+        }
+        replacement[i]=(struct region){s->va,s->size,s->prot,storage};
     }
     static uint32_t child_errno;
     child_errno=0;
