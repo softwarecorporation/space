@@ -486,7 +486,11 @@ handlers, so `URLForApplicationToOpenURL:` returns nil. A missing provider
 or a list without a known default is unsupported. The guest invokes
 `performActionForItemAtIndex:`. The `Select...` action reads the original path
 from the sender's menu before running the picker. QEMU input drives the picker;
-the menu itself is programmatic. No document opens in another process.
+the menu itself is programmatic. `NSWorkspace.isFilePackageAtPath:` and the
+picker both check the selected main application directory against the guest
+filesystem. The SDK client recognizes the returned bundle, rejects its
+`Contents` directory, the document and a nonexistent `.app`, and opens no
+document in another process. Other package types are unsupported.
 
 The same client checks the
 `NSOpenPanel → NSSavePanel → NSPanel → NSWindow` hierarchy and independent

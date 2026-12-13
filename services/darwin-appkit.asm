@@ -695,14 +695,17 @@ align 8, db 0
 workspace_class_methods: dd 24,2
     dq shared_workspace_sel, object_types, workspace_shared
     dq alloc_sel, object_types, appkit_unsupported
-extern workspace_frontmost, workspace_handler
-workspace_methods: dd 24,5
+extern workspace_frontmost, workspace_handler, workspace_package
+workspace_methods: dd 24,6
     dq notification_center_sel, object_types, workspace_center
     dq frontmost_sel, object_types, workspace_frontmost
     dq .handler, get_key_type, workspace_handler
+    dq .package, .package_type, workspace_package
     dq retain_sel, object_types, font_self
     dq release_sel, void_type, font_self
 .handler: db 'URLForApplicationToOpenURL:',0
+.package: db 'isFilePackageAtPath:',0
+.package_type: db 'c24@0:8@16',0
 shared_workspace_sel: db 'sharedWorkspace',0
 notification_center_sel: db 'notificationCenter',0
 frontmost_sel: db 'frontmostApplication',0

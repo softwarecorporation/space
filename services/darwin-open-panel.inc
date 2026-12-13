@@ -102,6 +102,27 @@ void alert_dealloc(struct alert *a)
     appkit_super_dealloc(a,alert_class);
 }
 
+/* Both workspace queries and the picker require the executable's exact
+ * application directory and a selected filesystem row for it. */
+static const void *selected_application(char path[1024],unsigned end)
+{
+    if (end<=4 || !text_equal((struct text_span){(unsigned char *)path+end-4,4},".app")) return NULL;
+    path[end]=0;
+    const void *bundle=projected_string(path);
+    const void *manager=appkit_send(foundation_export("_OBJC_CLASS_$_NSFileManager",
+        sizeof "_OBJC_CLASS_$_NSFileManager"),"defaultManager");
+    return (signed char)(uintptr_t)appkit_send(manager,"fileExistsAtPath:",bundle) ? bundle : NULL;
+}
+
+signed char workspace_package(struct darwin_launch_slot *workspace,const char *cmd,const void *name)
+{
+    (void)cmd;
+    if (workspace!=workspace_shared(workspace_class)) appkit_unsupported();
+    char path[1024];
+    const void *bundle=selected_application(path,main_bundle_length(path));
+    return bundle && (signed char)(uintptr_t)appkit_send(bundle,"isEqualToString:",name);
+}
+
 long open_panel_run(struct open_panel *p)
 {
     const void *types=p->save.types,*dir=p->save.directory;
@@ -124,12 +145,10 @@ long open_panel_run(struct open_panel *p)
         }
     }
 
-    /* The image carries one main bundle. Require its selected filesystem rows,
-     * not just an executable path record, before offering it as a choice. */
     char path[1024];
     unsigned end=main_bundle_length(path),start=sizeof "/Applications/"-1;
-    if (end<=start+4 || !text_equal((struct text_span){(unsigned char *)path,start},"/Applications/") ||
-        !text_equal((struct text_span){(unsigned char *)path+end-4,4},".app")) appkit_unsupported();
+    if (end<=start+4 ||
+        !text_equal((struct text_span){(unsigned char *)path,start},"/Applications/")) appkit_unsupported();
     int width=0;
     for (unsigned i=start;i<end;i++) {
         unsigned ch=(unsigned char)path[i];
@@ -137,11 +156,8 @@ long open_panel_run(struct open_panel *p)
         width+=glyphs[ch-32].advance;
     }
     if (width>680) appkit_unsupported();
-    path[end]=0;
-    const void *bundle=projected_string(path);
-    const void *manager=appkit_send(foundation_export("_OBJC_CLASS_$_NSFileManager",
-        sizeof "_OBJC_CLASS_$_NSFileManager"),"defaultManager");
-    if (!(signed char)(uintptr_t)appkit_send(manager,"fileExistsAtPath:",bundle)) appkit_unsupported();
+    const void *bundle=selected_application(path,end);
+    if (!bundle) appkit_unsupported();
     appkit_replace(&p->urls,NULL,"retain");
     struct projected_window *w=&p->save.window;
     window_content_init(w,(struct view_rect){0,0,mw,mh});

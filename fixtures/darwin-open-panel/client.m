@@ -40,6 +40,8 @@ static NSInteger chooseFromMenu(NSOpenPanel *panel) {
     NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
     NSURL *url = [NSURL fileURLWithPath:path];
     if (!workspace || !url || [workspace URLForApplicationToOpenURL:url]) return -1;
+    if ([workspace isFilePackageAtPath:path] || [workspace isFilePackageAtPath:@"/Applications/Other.app"] ||
+        [workspace isFilePackageAtPath:@"/Applications/Panel.app/Contents"]) return -1;
 
     OpenWithProbe *probe = [OpenWithProbe new];
     probe->picker = panel;
@@ -48,6 +50,7 @@ static NSInteger chooseFromMenu(NSOpenPanel *panel) {
     item.target = probe;
     [menu performActionForItemAtIndex:0];
     NSInteger result = probe->result;
+    if (result == NSModalResponseOK && ![workspace isFilePackageAtPath:panel.URLs[0].path]) result = -1;
     [menu release];
     [probe release];
     return result;
