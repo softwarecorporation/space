@@ -17,11 +17,54 @@
 - (NSInteger)holds { return holds; }
 @end
 
+@interface ArgumentOwner : NSObject
+@property(atomic, retain) NSArray *arguments;
+@end
+@implementation ArgumentOwner
+@end
+
 static int matches(NSArray *array, id const *expected, NSUInteger count) {
     if (!array || [array count] != count) return 0;
     for (NSUInteger i = 0; i < count; ++i)
         if ([array objectAtIndex:i] != expected[i]) return 0;
     return 1;
+}
+
+static int atomicArguments(void) {
+    ArgumentOwner *owner = [ArgumentOwner new];
+    ArgumentProbe *first = [ArgumentProbe new], *second = [ArgumentProbe new];
+    if (!owner || !first || !second || first == second || owner.arguments) return 17;
+    NSMutableArray *mutable;
+    NSArray *immutable;
+    @autoreleasepool {
+        mutable = [[NSMutableArray new] autorelease];
+        [mutable addObject:first];
+        owner.arguments = mutable;
+    }
+    if ([first holds] != 1) return 18;
+    @autoreleasepool {
+        NSArray *saved = owner.arguments;
+        if (saved != mutable) return 19;
+        NSMutableArray *source = [NSMutableArray new];
+        [source addObject:second];
+        immutable = [[source copy] autorelease];
+        [source release];
+        owner.arguments = immutable;
+        // The getter keeps the old value alive after replacement until pool drain.
+        if ([first holds] != 1) return 20;
+        [mutable addObject:@"--wait"];
+        if (!matches(saved, (id[]){first, @"--wait"}, 2)) return 20;
+    }
+    if ([first holds] || [second holds] != 1) return 21;
+    @autoreleasepool {
+        NSArray *saved = owner.arguments;
+        if (saved != immutable) return 22;
+        owner.arguments = nil;
+        if (owner.arguments || [second holds] != 1 || !matches(saved, (id[]){second}, 1)) return 23;
+    }
+    if ([second holds]) return 24;
+    [owner release];
+    return puts("NSArray atomic: PASS") < 0 ? 8 : 0;
 }
 
 static int check(void) {
@@ -120,6 +163,7 @@ static int check(void) {
 int main(int argc, char **argv) {
     if (argc != 2) return 64;
     if (!strcmp(argv[1], "check")) return check();
+    if (!strcmp(argv[1], "atomic")) return atomicArguments();
     if (!strcmp(argv[1], "slice")) @autoreleasepool {
         id values[] = {@"A", @"B", @"C", @"D"};
         NSMutableArray *a = [NSMutableArray arrayWithObjects:values count:4];

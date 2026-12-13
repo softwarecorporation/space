@@ -98,7 +98,7 @@ global charset_class, mutable_charset_class
 extern dictionary_create, dictionary_empty, dictionary_lookup, dictionary_init_from, dictionary_init, dictionary_init_file
 extern dictionary_copy, dictionary_retain, dictionary_release, dictionary_all_keys, dictionary_all_values
 extern mutable_dict_set, mutable_dict_remove, mutable_dict_subscript, dictionary_batch
-extern mutable_array_create, mutable_array_add, mutable_array_remove, owned_array_retain, owned_array_release
+extern mutable_array_create, mutable_array_add, mutable_array_remove, array_dealloc
 extern array_from_objects, array_appending, array_copy, array_mutable_copy, mutable_array_extend
 extern array_enumerate, array_next, array_next_batch, enumerator_retain, enumerator_release
 global array_class, owned_array_class, array_enumerator_class
@@ -569,8 +569,16 @@ root_category_methods: dd 24,2
 .sel: db 'performSelector:withObject:afterDelay:',0
 .type: db 'v40@0:8:16@24d32',0
 align 8, db 0
-foundation_class owned_array, 280, owned_array_methods, 0, array_class, array_meta, 24
+foundation_class owned_array, 272, owned_array_methods, 0, array_class, array_meta, 24
 section .rodata
+global borrowed_array_class:data hidden
+foundation_class borrowed_array, 24, borrowed_array_methods, 0, array_class, array_meta, 24
+section .rodata
+borrowed_array_name: db 'SpaceArrayView',0
+align 8, db 0
+borrowed_array_methods: dd 24, 2
+    dq retain_sel, object_type, string_self
+    dq release_sel, void_type, string_self
 foundation_class array_enumerator, 32, array_enumerator_methods, 0
 section .rodata
 array_enumerator_name: db 'SpaceArrayEnumerator',0
@@ -592,18 +600,15 @@ align 8, db 0
 array_class_methods: dd 24, 1
     dq from_objects_sel, from_objects_type, array_from_objects
 extern owned_array_batch, owned_array_at
-owned_array_methods: dd 24, 5
-    dq at_sel, at_type, owned_array_at
-    dq indexed_sel, at_type, owned_array_at
-    dq retain_sel, object_type, owned_array_retain
-    dq release_sel, void_type, owned_array_release
-    dq next_batch_sel, next_batch_type, owned_array_batch
+owned_array_methods: dd 24, 1
+    dq script_dealloc_sel, void_type, array_dealloc
 extern array_visit, array_last, array_subrange
 array_methods:
-    dd 24, 11
+    dd 24, 12
     dq count_sel, length_type, array_count
-    dq at_sel, at_type, array_at
-    dq indexed_sel, at_type, array_at
+    dq at_sel, at_type, owned_array_at
+    dq indexed_sel, at_type, owned_array_at
+    dq next_batch_sel, next_batch_type, owned_array_batch
     dq enumerate_sel, object_type, array_enumerate
     dq appending_sel, lookup_type, array_appending
     dq zone_copy_sel, zone_type, array_copy
@@ -627,19 +632,14 @@ align 8, db 0
 home_string: dq string_class, home_path
 temp_string: dq string_class, temp_path
 applications_string: dq string_class, applications_path
-empty_paths: dq owned_array_class, 0, 0
-local_paths: dq owned_array_class, 1, applications_string
+empty_paths: dq borrowed_array_class, 0, 0
+local_paths: dq borrowed_array_class, 1, applications_string
 section .text
 array_mutable_copy_default:
     xor edx,edx
     jmp array_mutable_copy
 array_count:
     mov rax,[rdi+8]
-    ret
-array_at:
-    cmp rdx,[rdi+8]
-    jae foundation_unsupported
-    mov rax,[rdi+16+rdx*8]
     ret
 
 section .provider
@@ -693,7 +693,7 @@ foundation_class timer, 64, timer_methods, timer_class_methods
 count_name equ count_export + 14
 foundation_class count, 48, count_methods, 0, formatter_class, formatter_meta
 ; These two 40-byte headers replace the formatter's 80-byte method list.
-foundation_class mutable_array, 296, mutable_array_methods, mutable_array_class_methods, array_class, array_meta, 24
+foundation_class mutable_array, 288, mutable_array_methods, mutable_array_class_methods, array_class, array_meta, 24
 foundation_class mutable_dict, 56, mutable_dict_methods, 0, dict_class, dict_meta, 40
 foundation_class download, 16, download_methods, download_class_methods
 section .rodata
@@ -990,13 +990,11 @@ set_field_sel: db 'setValue:forHTTPHeaderField:',0
 mutable_copy_zone_sel: db 'mutableCopyWithZone:',0
 mutable_copy_sel: db 'mutableCopy',0
 align 8, db 0
-mutable_array_methods: dd 24, 6
+mutable_array_methods: dd 24, 4
     dq add_sel, set_object_type, mutable_array_add
     dq extend_sel, set_object_type, mutable_array_extend
     dq remove_sel, remove_type, mutable_array_remove
-    dq retain_sel, object_type, owned_array_retain
-    dq release_sel, void_type, owned_array_release
-    dq next_batch_sel, next_batch_type, owned_array_batch
+    dq script_dealloc_sel, void_type, array_dealloc
 mutable_array_class_methods: dd 24, 1
     dq array_sel, object_type, mutable_array_create
 array_sel: db 'array',0

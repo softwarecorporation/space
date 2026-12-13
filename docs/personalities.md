@@ -311,10 +311,12 @@ worker's `iconForFile:` send at `0x10000dbf9` returned through Foundation
 and CoreFoundation. Both launches passed `typeOfFile:error:`,
 `type:conformsToType:`, `bundleWithPath:` and `bundleIdentifier`, then
 `GetProcessForPID`. Both workers formatted the process serial number with
-`+[NSString stringWithFormat:@"%d", …]` at `0x100003f31`. Sloth then exited
-127 in `setUnfilteredContent:`: the atomic setter at `0x1000132f1` requires
-root-counted ownership, while the array supplies its own retain method.
-No process list appeared.
+`+[NSString stringWithFormat:@"%d", …]` at `0x100003f31`. In two traced
+launches `setUnfilteredContent:` returned from its atomic setter, Sloth's
+`setTotalFileCount:` stored 2 at `0x1000132a8`, and the worker queued its
+main-thread completion and drained its pool. The initial paint can race
+that worker. AppKit exited 127 while painting the `VolumesPopUpButton`
+subclass (`0x100029900`), before presenting a process list.
 Without the helper grant, launch exits 127 before reaching this lookup.
 
 The [panel client](../fixtures/darwin-open-panel/client.m) on main
@@ -1670,7 +1672,15 @@ checks independent arrays, duplicate elements in order, one retain per insertion
 and the matching releases on removal and final array release. Static class
 objects can be elements; their class-side `retain` and `release` do not extend
 the lifetime of ordinary instances. Guest arrays inherit `count` and indexed
-reads from `NSArray`, hold up to 32 elements, and have no autorelease pool.
+reads from `NSArray` and hold up to 32 elements. The `+array` and
+`+arrayWithObjects:count:` factories still keep their initial references
+until activation teardown. Allocated arrays inherit libobjc's root count.
+Their `dealloc` releases the elements and any spilled snapshot storage
+before calling super. Sealed search results and XML attribute lists are
+launch-lifetime views, not counted instances. The [atomic property probe](../fixtures/darwin-array-arguments/)
+uses explicitly autoreleased `new` and `copy` results to verify identity,
+replacement and the last element release at getter pool drain. The atomic
+accessor still rejects custom retain and release methods.
 `mutableCopy` and `mutableCopyWithZone:` (null zone) create independent
 mutable arrays. `addObjectsFromArray:` holds an immutable source or snapshots
 a mutable one before insertion, so appending an array to itself visits each

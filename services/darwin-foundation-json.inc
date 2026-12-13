@@ -409,7 +409,7 @@ static int json_encode(struct json_writer *w, const void *obj, unsigned depth)
     if (!obj) return 0;
     const void *cls = w->object_class(obj);
     int dict = cls == dict_class || cls == mutable_dict_class;
-    int array = cls == array_class || cls == owned_array_class || cls == mutable_array_class;
+    int array = cls == array_class || cls == owned_array_class || cls == mutable_array_class || cls == borrowed_array_class;
     struct json_output *out = &w->out;
     if (!dict && !array) {
         if (!depth) return 0;

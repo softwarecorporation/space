@@ -917,11 +917,12 @@ sed -n '/^space> darwinrun split check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s\
   'space> darwinrun split check' "${split_ok[@]}" 'space> halt' '  halting on request')
 
 run_linked array-arguments "$SPACE_DIR/fixtures/darwin-array-arguments/array-arguments.macho" \
-  'darwinrun args check\ndarwinrun args slice\ndarwinrun args range-overflow\ndarwinrun args capacity\ndarwinrun args overflow\ndarwinrun args append-overflow\ndarwinrun args mutable-overflow\ndarwinrun args mutation\ndarwinrun args check\n' \
+  'darwinrun args check\ndarwinrun args atomic\ndarwinrun args slice\ndarwinrun args range-overflow\ndarwinrun args capacity\ndarwinrun args overflow\ndarwinrun args append-overflow\ndarwinrun args mutable-overflow\ndarwinrun args mutation\ndarwinrun args check\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 args_ok=('space> darwinrun args check' 'NSArray arguments: PASS' 'darwin: process exit 0')
 sed -n '/^space> darwinrun args check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
-  "${args_ok[@]}" 'space> darwinrun args slice' 'NSArray slice: PASS' 'darwin: process exit 0' \
+  "${args_ok[@]}" 'space> darwinrun args atomic' 'NSArray atomic: PASS' 'darwin: process exit 0' \
+  'space> darwinrun args slice' 'NSArray slice: PASS' 'darwin: process exit 0' \
   'space> darwinrun args range-overflow' 'NSArray slice: out of range' 'darwin: process exit 127' \
   'space> darwinrun args capacity' 'NSArray arguments: PASS' 'darwin: process exit 0' \
   'space> darwinrun args overflow' 'NSArray arguments: constructing 33' 'darwin: process exit 127' \

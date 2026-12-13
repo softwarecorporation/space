@@ -350,12 +350,18 @@ static size_t utf16_units(const char *bytes, size_t n)
     return units;
 }
 
+static __attribute__((noinline)) size_t cstring_length(const char *bytes)
+{
+    size_t n = 0;
+    while (bytes[n]) ++n;
+    return n;
+}
+
 const void *string_from_utf8(const void *cls, const void *sel, const char *bytes)
 {
     (void)sel;
     if (cls != string_class || !bytes) foundation_unsupported();
-    size_t n = 0;
-    while (bytes[n]) ++n;
+    size_t n = cstring_length(bytes);
     if (utf16_units(bytes, n) == SIZE_MAX) return NULL;
     return copy_string(bytes, n);
 }
@@ -1027,16 +1033,19 @@ void timer_fire(struct selector_timer *t, const void *cmd)
 /* Same read-only launch string as -[NSBundle executablePath] on main. */
 static const char *const main_executable=(const char *)0x4ffff010;
 
+static __attribute__((noinline)) size_t executable_parent_length(const char *suffix, size_t length)
+{
+    size_t slash = 0;
+    for (size_t i = 0; main_executable[i]; ++i) if (main_executable[i] == '/') slash = i;
+    if (slash < length || !equal_bytes(main_executable + slash - length, suffix, length)) return SIZE_MAX;
+    return slash - length;
+}
+
 static size_t application_root_length(void)
 {
-    const char *path=main_executable;
-    if (*path!='/') return 0;
-    size_t slash = 0;
-    for (size_t i = 0; path[i]; ++i) if (path[i] == '/') slash = i;
     static const char layout[] = "/Contents/MacOS";
-    if (slash < sizeof layout) return 0;
-    size_t used = slash - (sizeof layout - 1);
-    return equal_bytes(path + used, layout, sizeof layout - 1) ? used : 0;
+    size_t used = executable_parent_length(layout, sizeof layout - 1);
+    return *main_executable == '/' && used != SIZE_MAX ? used : 0;
 }
 
 /* Only exact, top-level resource names, not subpaths or localization searches. */
@@ -1070,6 +1079,7 @@ const void *bundle_resource_path(const void *bundle, const void *sel, const void
 }
 
 extern __attribute__((visibility("hidden"))) const char array_class[], owned_array_class[], mutable_array_class[];
+extern __attribute__((visibility("hidden"))) const char borrowed_array_class[];
 /* Foundation counts extra owners beyond the initial reference. Claim final
  * teardown in the decrement itself. Only the winner calls child release IMPs. */
 static void extra_retain(size_t *count)
@@ -1096,16 +1106,15 @@ struct owned_array {
     const void *isa;
     size_t count;
     union { const void *objects[array_capacity]; const void **spill; };
-    size_t extra_refs;
 };
-_Static_assert(sizeof(struct owned_array) == 280 && offsetof(struct owned_array, objects) == 16,
+_Static_assert(sizeof(struct owned_array) == 272 && offsetof(struct owned_array, objects) == 16,
                "owned slots and inherited NSArray accessors");
 struct mutable_array { struct owned_array slots; size_t busy, mutations; };
-_Static_assert(sizeof(struct mutable_array) == 296, "NSMutableArray allocation");
+_Static_assert(sizeof(struct mutable_array) == 288, "NSMutableArray allocation");
 
 static __attribute__((noinline)) const void **owned_slots(struct owned_array *a)
 {
-    return a->count > array_capacity ? a->spill : a->objects;
+    return a->isa == owned_array_class && a->count > array_capacity ? a->spill : a->objects;
 }
 
 const void *owned_array_at(struct owned_array *a, const void *sel, size_t index)
@@ -1269,32 +1278,12 @@ void mutable_array_remove(struct owned_array *a, const void *sel, size_t index)
     foundation_release(object);
 }
 
-struct owned_array *owned_array_retain(struct owned_array *a, const void *sel)
-{
-    (void)sel;
-    /* The sealed search results have inline elements but no writable refcount. */
-    if ((const void *)a == empty_paths || (const void *)a == local_paths) return a;
-    if (a->isa != mutable_array_class && a->isa != owned_array_class) foundation_unsupported();
-    extra_retain(&a->extra_refs);
-    return a;
-}
-
-void owned_array_release(struct owned_array *a, const void *sel)
-{
-    (void)sel;
-    if ((const void *)a == empty_paths || (const void *)a == local_paths) return;
-    if (a->isa != mutable_array_class && a->isa != owned_array_class) foundation_unsupported();
-    if (!extra_drop_last(&a->extra_refs)) return;
-    const void **slots = owned_slots(a);
-    a->isa = NULL;
-    while (a->count) foundation_release(slots[--a->count]);
-    if (slots != a->objects) guest_free(slots);
-}
-
 struct owned_array *array_copy(struct owned_array *a, const void *sel, const void *zone)
 {
+    (void)sel;
     if (zone) foundation_unsupported();
-    return a->isa == owned_array_class ? owned_array_retain(a, sel) : array_snapshot(a, NULL, NULL, owned_array_class);
+    if (a->isa == owned_array_class || a->isa == borrowed_array_class) return foundation_retain(a);
+    return array_snapshot(a, NULL, NULL, owned_array_class);
 }
 
 struct owned_array *array_mutable_copy(const void *source, const void *sel, const void *zone)
@@ -1312,7 +1301,7 @@ void mutable_array_extend(struct mutable_array *a, const void *sel, const void *
     struct owned_array *copy = array_copy((void *)source, sel, NULL);
     if (!copy || copy->count > array_capacity) foundation_unsupported();
     for (size_t i = 0; i < copy->count; ++i) array_store(&a->slots, copy->objects[i]);
-    owned_array_release(copy, sel);
+    foundation_release(copy);
 }
 
 extern __attribute__((visibility("hidden"))) const char array_enumerator_class[];
@@ -1394,9 +1383,10 @@ struct array_enumerator *enumerator_retain(struct array_enumerator *e, const voi
 
 void enumerator_release(struct array_enumerator *e, const void *sel)
 {
+    (void)sel;
     if (!extra_drop_last(&e->extra_refs)) return;
     e->isa = NULL;
-    owned_array_release(e->array, sel);
+    foundation_release(e->array);
 }
 
 /* Prelaunch configuration is local to the guest. A path is not execute authority. */
@@ -1882,24 +1872,22 @@ const void *framework_executable_path(const void *bundle)
     if (!framework || !bundle || bundle!=__atomic_load_n(framework_slot(),__ATOMIC_ACQUIRE)) return NULL;
     struct name_string *cached=slot_owned(&launch_slot(&framework_cache_keys[1],NULL)->main.object,string_class,NULL);
     if (__atomic_load_n(&cached->bytes,__ATOMIC_ACQUIRE)) return cached;
-    const char *main=(const char *)0x4ffff010, *p=(const char *)(framework+32);
-    size_t slash=0;
-    for (size_t i=0;main[i];++i) if (main[i]=='/') slash=i;
-    if (slash<6 || !equal_bytes(main+slash-6,"/MacOS",6)) return NULL;
+    const char *p=(const char *)(framework+32);
+    size_t n = executable_parent_length("/MacOS", 6);
+    if (n == SIZE_MAX) return NULL;
     for (unsigned i=0;i<((const uint32_t *)framework)[4];++i) {
         const uint32_t *lc=(const void *)p;
         if (*lc==13) { /* The loader matched this LC_ID_DYLIB to the selected import. */
             const char *id=p+lc[2];
             if (!equal_bytes(id,"@rpath/",7)) return NULL;
             static const char location[]="/Frameworks/";
-            size_t n=slash-6, suffix=0;
-            while (id[7+suffix]) ++suffix;
+            size_t suffix = cstring_length(id + 7);
             if (n+sizeof location+suffix>1024) return NULL;
             char *path=guest_malloc(n+sizeof location+suffix);
             if (!path) return NULL;
-            for (size_t j=0;j<n;++j) path[j]=main[j];
-            for (size_t j=0;j<sizeof location-1;++j) path[n++]=location[j];
-            for (size_t j=0;j<=suffix;++j) path[n++]=id[7+j];
+            copy_bytes(path, main_executable, n);
+            copy_bytes(path + n, location, sizeof location - 1);
+            copy_bytes(path + n + sizeof location - 1, id + 7, suffix + 1);
             return publish_string(cached,path);
         }
         p+=lc[1];
@@ -2615,9 +2603,8 @@ const void *script_copy(struct script *s, const void *sel, const void *zone)
     return (void *)foundation_send(copy, script_source_init_sel, s->source);
 }
 
-static void dealloc_with_value(void *s, const char *sel, const void *cls, const void *value)
+static void super_dealloc(void *s, const char *sel, const void *cls)
 {
-    foundation_release(value);
     const void *super[] = {s, cls};
     void (*send_super)(const void *, const char *) = provider_lookup((const char *)0x50003000,
         "_objc_msgSendSuper2", sizeof "_objc_msgSendSuper2");
@@ -2625,14 +2612,25 @@ static void dealloc_with_value(void *s, const char *sel, const void *cls, const 
     send_super(super, sel);
 }
 
+void array_dealloc(struct owned_array *a, const char *sel)
+{
+    if (a->isa != mutable_array_class && a->isa != owned_array_class) foundation_unsupported();
+    const void **slots = owned_slots(a);
+    while (a->count) foundation_release(slots[--a->count]);
+    if (slots != a->objects) guest_free(slots);
+    super_dealloc(a, sel, a->isa);
+}
+
 void script_dealloc(struct script *s, const char *sel)
 {
-    dealloc_with_value(s, sel, script_class, s->source);
+    foundation_release(s->source);
+    super_dealloc(s, sel, script_class);
 }
 
 void image_dealloc(void **image, const char *sel)
 {
-    dealloc_with_value(image, sel, *(const void **)0x50182a48, image[1]);
+    foundation_release(image[1]);
+    super_dealloc(image, sel, *(const void **)0x50182a48);
 }
 
 enum script_error { no_osa, missing_file, unsupported_url, inaccessible_file, script_error_count };
@@ -2946,8 +2944,7 @@ const void *manager_display_name(const void *self, const char *cmd, const void *
     (void)self; (void)cmd;
     const char *s = path_bytes(path);
     if (!s || bundle_access((const uint8_t *)s, 0)) return NULL;
-    size_t n = 0;
-    while (s[n]) ++n;
+    size_t n = cstring_length(s);
     /* Only the executable's own package has a known hidden extension. */
     if (n > 5 && s[n-5] != '/' && equal_bytes(s+n-4, ".app", 4)) {
         if (application_root_length() == n && equal_bytes(s, main_executable, n)) n -= 4;
@@ -2976,7 +2973,7 @@ const void *string_split(const void *string, const char *cmd, const void *separa
     for (size_t start = 0; a->count <= matches;) {
         size_t end = ends[a->count], length = end - start;
         const void *piece = string_piece(s + start, length);
-        if (!piece) { owned_array_release(a, cmd); return NULL; }
+        if (!piece) { foundation_release(a); return NULL; }
         a->objects[a->count++] = piece; /* transfer the initial reference to the array */
         start = end + m;
     }
@@ -3306,8 +3303,7 @@ const void *xml_element_attribute(const struct xml_element *element, const void 
     const char *wanted = utf8(key, &length);
     for (size_t i = 0; i < element->attributes->count; ++i) {
         const struct xml_attribute *attr = element->attributes->objects[i];
-        size_t n = 0;
-        while (attr->name->bytes[n]) ++n;
+        size_t n = cstring_length(attr->name->bytes);
         if (n == length && equal_bytes(wanted, attr->name->bytes, n)) return attr;
     }
     return NULL;
@@ -3361,7 +3357,7 @@ static __attribute__((noinline)) struct xml_element *xml_cached_element(struct x
             __atomic_store_n(cursor, (start + need + 15) & ~15u, __ATOMIC_RELAXED);
             struct attr_view *attrs = (void *)(view + 1);
             struct owned_array *array = count ? (void *)(attrs + count) : NULL;
-            if (array) { array->isa = owned_array_class; array->count = count; array->extra_refs = 0; }
+            if (array) { array->isa = borrowed_array_class; array->count = count; }
             view->name = (struct name_string){string_class, text};
             view->element = (struct xml_element){xml_element_class, &view->name, array};
             for (size_t i = 0; i < count; ++i) {

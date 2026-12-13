@@ -15,6 +15,13 @@ original array stays unchanged. Further checks cover appending to an empty
 array, constructing 16 elements directly and by appending to 15, and editing
 a mutable source without changing the snapshot returned by the append.
 
+`./array-arguments.macho atomic` stores a mutable array in a synthesized
+`(atomic, retain)` property, replaces it with an immutable array, then clears
+the property. Each array survives its creation pool by identity. After each
+replacement the getter's previous result remains usable until the next pool
+drain, when its element probe loses its hold. Success prints `NSArray atomic: PASS`
+and exits 0.
+
 `enumerateObjectsUsingBlock:` visits no elements of the empty array. For
 the six-element array it passes each original element and its zero-based
 index, then stops when the fourth callback sets the SDK's `BOOL` flag.
@@ -52,4 +59,4 @@ llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$out/array-arguments.m
 ```
 
 The rebuild compares the x86_64 PIE byte-for-byte against the fixture
-(23,712 bytes; SHA-256 `5fc388836b2dcaa28771ef0250efc9fa46d9d71b86cf525f884eaecae67f1209`).
+(24,664 bytes; SHA-256 `c45486701368061fd34a096a8e853672df456354831f61208142969093410f4f`).
