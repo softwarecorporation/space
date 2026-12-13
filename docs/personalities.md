@@ -473,7 +473,15 @@ drain. Clearing or redeclaring the board advances its change count. A second
 launch starts empty even when the previous guest left data behind. Promised
 data, arbitrary property lists and sharing with other apps remain unsupported.
 
-The [panel client](../fixtures/darwin-open-panel/client.m) checks the
+The [panel client](../fixtures/darwin-open-panel/client.m) exercises Sloth's
+[Open With menu pattern](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/source/NSWorkspace%2BAdditions.m#L129-L156).
+In `choose` mode it initializes an empty `NSMenu`, sets its title to the
+document path, then changes and releases the source string. The guest invokes
+`performActionForItemAtIndex:`. The `Select...` action reads the original path
+from the sender's menu before running the picker. QEMU input drives the picker;
+the menu itself is programmatic. No document opens in another process.
+
+The same client checks the
 `NSOpenPanel → NSSavePanel → NSPanel → NSWindow` hierarchy and independent
 selection options. Like Sloth, the bundled client imports
 `kUTTypeApplicationBundle` from CoreServices for the filter, obtains the

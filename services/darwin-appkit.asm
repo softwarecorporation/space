@@ -501,7 +501,7 @@ alert_methods:
     dq init_sel, object_types, init_alert
     dq message_sel, object_types, alert_message
     dq info_sel, object_types, alert_info
-    dq set_message_sel, setter_types, set_alert_message
+    dq set_message_sel, setter_types, set_text_at_8
     dq set_info_sel, setter_types, set_text_at_16
     dq .add, get_key_type, alert_add_button
     dq .style, count_type, alert_style
@@ -539,7 +539,7 @@ alert_message:
 alert_info:
     mov rax,[rdi+16]
     ret
-set_alert_message:
+set_text_at_8:                  ; NSAlert messageText / NSMenu title
     add rdi,8
     jmp replace_owned_text
 set_text_at_16:                 ; NSAlert informativeText / NSMenuItem keyEquivalent

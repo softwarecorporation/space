@@ -10,8 +10,10 @@ extern menu_remove_all, menu_add_title, menu_find_title, menu_array
 menu_methods: dd 24, (.end-$-8)/24
     dq delegate_sel, object_types, menu_delegate
     dq set_sel, setter_types, menu_set_delegate
+    dq init_sel, object_types, menu_init
     dq init_title_sel, get_key_type, menu_init_title
     dq title_sel, object_types, get_title
+    dq set_title_sel, setter_types, set_text_at_8
     dq supermenu_sel, object_types, menu_super
     dq autoenables_sel, bool_type, menu_autoenables
     dq set_autoenables_sel, set_enabled_type, menu_set_autoenables
@@ -108,6 +110,9 @@ sel_type: db ':16@0:8',0
 set_sel_type: db 'v24@0:8:16',0
 
 section .text
+menu_init:
+    lea rdx,[empty_text]
+    jmp menu_init_title
 get_title: mov rax,[rdi+8]
     ret
 menu_count: mov rax,[rdi+24]

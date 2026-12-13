@@ -1,4 +1,6 @@
 #import <AppKit/NSOpenPanel.h>
+#import <AppKit/NSMenu.h>
+#import <AppKit/NSMenuItem.h>
 #import <Foundation/Foundation.h>
 #import <CoreServices/CoreServices.h>
 #import <objc/runtime.h>
@@ -6,6 +8,43 @@
 #include <string.h>
 
 extern const char openMeta[] asm("_OBJC_METACLASS_$_NSOpenPanel");
+
+@interface OpenWithProbe : NSObject {
+@public
+    NSOpenPanel *picker;
+    NSInteger result;
+}
+- (void)openWith:(NSMenuItem *)sender;
+@end
+
+@implementation OpenWithProbe
+- (void)openWith:(NSMenuItem *)sender {
+    if (sender.toolTip || ![sender.title isEqualToString:@"Select..."] ||
+        ![sender.menu.title isEqualToString:@"/Applications/Panel.app/Contents/Resources/Marker"]) return;
+    result = [picker runModal];
+}
+@end
+
+static NSInteger chooseFromMenu(NSOpenPanel *panel) {
+    NSMenu *menu = [[NSMenu alloc] init];
+    if (![menu.title isEqualToString:@""] || menu.numberOfItems) return -1;
+    @autoreleasepool {
+        NSMutableString *path = [NSMutableString string];
+        [path appendString:@"/Applications/Panel.app/Contents/Resources/Marker"];
+        menu.title = path;
+        [path appendString:@".changed"];
+    }
+    OpenWithProbe *probe = [OpenWithProbe new];
+    probe->picker = panel;
+    probe->result = -1;
+    NSMenuItem *item = [menu addItemWithTitle:@"Select..." action:@selector(openWith:) keyEquivalent:@""];
+    item.target = probe;
+    [menu performActionForItemAtIndex:0];
+    NSInteger result = probe->result;
+    [menu release];
+    [probe release];
+    return result;
+}
 
 static int defaults(NSOpenPanel *panel) {
     return panel.canChooseFiles && !panel.canChooseDirectories && !panel.allowsMultipleSelection &&
@@ -85,7 +124,9 @@ int main(int argc, char **argv) {
                 BOOL reuse = !strcmp(argv[1], "reuse");
                 if (reuse) panel.allowsMultipleSelection = YES;
                 NSInteger response;
-                @autoreleasepool { response = [panel runModal]; }
+                @autoreleasepool {
+                    response = !strcmp(argv[1], "choose") ? chooseFromMenu(panel) : [panel runModal];
+                }
                 if (other.URLs.count || other.URL) return 13;
                 if (response == NSModalResponseOK) {
                     if (!strcmp(argv[1], "excluded")) return 16;
