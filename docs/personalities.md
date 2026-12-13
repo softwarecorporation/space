@@ -492,6 +492,13 @@ filesystem. The SDK client recognizes the returned bundle, rejects its
 `Contents` directory, the document and a nonexistent `.app`, and opens no
 document in another process. Other package types are unsupported.
 
+The SDK client also checks `NSFileManager.displayNameAtPath:` for Sloth's
+menu labels. The method returns `Panel` for the selected application, while
+the picker and URL retain `Panel.app`. Other accessible paths use their
+literal leaf name. Missing paths return nil. This does not localize names,
+register a default handler or authorize `openFile:withApplication:`.
+Sloth itself still stops at the missing `/usr/sbin/lsof` alert.
+
 Sloth sizes [Open With icons](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/source/NSWorkspace%2BAdditions.m#L75-L113) before assigning them to menu items.
 `NSWorkspace.iconForFile:` accepts the same main application as the picker.
 It reads `CFBundleIconFile` from the guest's selected XML manifest and adds

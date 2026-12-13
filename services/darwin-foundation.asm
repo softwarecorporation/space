@@ -981,7 +981,9 @@ align 8, db 0
 manager_object: dq manager_class
 manager_class_methods: dd 24, 1
     dq default_manager_sel, object_type, default_manager
-manager_methods: dd 24, 7
+extern manager_display_name
+manager_methods: dd 24, 8
+    dq .display_name, lookup_type, manager_display_name
     dq exists_sel, path_bool_type, manager_exists
     dq writable_sel, path_bool_type, manager_writable
     dq directory_sel, directory_type, manager_directory
@@ -989,6 +991,7 @@ manager_methods: dd 24, 7
     dq .volumes, object_options_type, manager_volumes
     dq retain_sel, object_type, string_self
     dq release_sel, void_type, string_self
+.display_name: db 'displayNameAtPath:',0
 .volumes: db 'mountedVolumeURLsIncludingResourceValuesForKeys:options:',0
 object_options_type: db '@32@0:8@16Q24',0
 directories_sel: db 'URLsForDirectory:inDomains:',0

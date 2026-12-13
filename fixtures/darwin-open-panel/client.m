@@ -37,7 +37,10 @@ static NSInteger chooseFromMenu(NSOpenPanel *panel) {
         [path appendString:@".changed"];
     }
     NSString *path = menu.title;
-    if (![[NSFileManager defaultManager] fileExistsAtPath:path] || [path hasPrefix:@"/dev/"]) return -1;
+    NSFileManager *files = [NSFileManager defaultManager];
+    if (![files fileExistsAtPath:path] || [path hasPrefix:@"/dev/"]) return -1;
+    if (![[files displayNameAtPath:path] isEqualToString:@"Marker"] ||
+        [files displayNameAtPath:@"/Applications/Other.app"]) return -1;
     NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
     NSURL *url = [NSURL fileURLWithPath:path];
     if (!workspace || !url || [workspace URLForApplicationToOpenURL:url]) return -1;
@@ -65,7 +68,11 @@ static NSInteger chooseFromMenu(NSOpenPanel *panel) {
     item.target = probe;
     [menu performActionForItemAtIndex:0];
     NSInteger result = probe->result;
-    if (result == NSModalResponseOK && ![workspace isFilePackageAtPath:panel.URLs[0].path]) result = -1;
+    if (result == NSModalResponseOK) {
+        NSString *application = panel.URLs[0].path;
+        if (![workspace isFilePackageAtPath:application] ||
+            ![[files displayNameAtPath:application] isEqualToString:@"Panel"]) result = -1;
+    }
     [menu release];
     [probe release];
     return result;

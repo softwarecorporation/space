@@ -74,34 +74,24 @@ static void state_unlock(unsigned char *lock) { __atomic_clear(lock, __ATOMIC_RE
 
 /* x86_64 Objective-C BOOL is signed char ('c', not C99 _Bool). Accept
  * compact type encodings or Clang's annotated frame size and offsets. */
-static unsigned offset(const char **encoding)
-{
-    const char *p = *encoding;
-    if (*p < '0' || *p > '9') foundation_unsupported();
-    unsigned value = 0;
-    do {
-        value = value * 10 + (*p++ - '0');
-        if (value > 24 || p - *encoding > 2) foundation_unsupported();
-    } while (*p >= '0' && *p <= '9');
-    *encoding = p;
-    return value;
-}
-
 const struct signature *signature_create(const void *cls, const void *sel, const char *types)
 {
     (void)sel;
     if (cls != signature_class || !types || *types++ != 'v') foundation_unsupported();
-    int annotated = *types >= '0' && *types <= '9';
-    unsigned frame = annotated ? offset(&types) : 0;
-    if (*types++ != '@' || (annotated && offset(&types) != 0) ||
-        *types++ != ':' || (annotated && offset(&types) != 8)) foundation_unsupported();
-    unsigned n = 0;
-    while (*types) {
-        if (n == 2 || *types++ != 'c' || (annotated && offset(&types) != 16 + 4*n)) foundation_unsupported();
-        ++n;
+    static const char layouts[][13] = {"16@0:8", "20@0:8c16", "24@0:8c16c20"};
+    for (unsigned n = 0; n < 3; ++n) {
+        const char *p = types, *layout = layouts[n];
+        for (;;) {
+            char c = *layout++;
+            if (*types == '@' && c >= '0' && c <= '9') continue;
+            if (*p != c) break;
+            if (!c) return &signatures[n];
+            ++p;
+            /* Clang offsets 0 and 8 can also be zero-padded. */
+            if (*types != '@' && (c == '@' || c == ':') && *p == '0' && p[1] == *layout) ++p;
+        }
     }
-    if (annotated && frame != 16 + 4*n) foundation_unsupported();
-    return &signatures[n];
+    foundation_unsupported();
 }
 
 static unsigned explicit_args(const struct signature *signature)
@@ -188,6 +178,12 @@ static void *guest_malloc(size_t n)
 {
     void *(*allocate)(size_t) = libsystem_lookup("_malloc", sizeof "_malloc");
     return allocate ? allocate(n) : NULL;
+}
+
+static void *guest_calloc(size_t bytes)
+{
+    void *(*allocate)(size_t, size_t) = libsystem_lookup("_calloc", sizeof "_calloc");
+    return allocate ? allocate(1, bytes) : NULL;
 }
 
 /* Keep one forward copy loop in the fixed-size Foundation image. */
@@ -1019,6 +1015,16 @@ void timer_fire(struct selector_timer *t, const void *cmd)
     timer_release(t, cmd);
 }
 
+static size_t application_root_length(const char *path)
+{
+    size_t slash = 0;
+    for (size_t i = 0; path[i]; ++i) if (path[i] == '/') slash = i;
+    static const char layout[] = "/Contents/MacOS";
+    if (slash < sizeof layout) return 0;
+    size_t used = slash - (sizeof layout - 1);
+    return equal_bytes(path + used, layout, sizeof layout - 1) ? used : 0;
+}
+
 /* Only exact, top-level resource names, not subpaths or localization searches. */
 const void *bundle_resource_path(const void *bundle, const void *sel, const void *name, const void *type)
 {
@@ -1027,12 +1033,8 @@ const void *bundle_resource_path(const void *bundle, const void *sel, const void
     const struct name_string *exe = executable_path(bundle);
     if (!exe) return NULL;
     const char *path = exe->bytes;
-    size_t slash = 0;
-    for (size_t i = 0; path[i]; ++i) if (path[i] == '/') slash = i;
-    static const char layout[] = "/Contents/MacOS";
-    if (slash < sizeof layout) return NULL;
-    size_t used = slash - (sizeof layout - 1);
-    if (!equal_bytes(path + used, layout, sizeof layout - 1)) return NULL;
+    size_t used = application_root_length(path);
+    if (!used) return NULL;
     char query[1024];
     static const char resources[] = "/Contents/Resources/";
     if (used + sizeof resources >= sizeof query) return NULL;
@@ -1636,8 +1638,7 @@ const void *dictionary_lookup(struct dictionary *dict, const void *sel, const vo
 
 static struct pair *dictionary_storage(size_t count)
 {
-    void *(*allocate)(size_t, size_t) = libsystem_lookup("_calloc", sizeof "_calloc");
-    return allocate && count <= SIZE_MAX / sizeof(struct pair) ? allocate(count, sizeof(struct pair)) : NULL;
+    return count <= SIZE_MAX / sizeof(struct pair) ? guest_calloc(count * sizeof(struct pair)) : NULL;
 }
 
 static void dictionary_put(struct dictionary *d, const void *object, const void *key, int replace)
@@ -2225,8 +2226,7 @@ static struct center *center_initialize(struct center *c, int permanent)
         if (!permanent) foundation_unsupported();
         return c;
     }
-    void *(*allocate)(size_t, size_t) = libsystem_lookup("_calloc", sizeof "_calloc");
-    struct center_state *candidate = allocate ? allocate(1, sizeof *candidate) : NULL;
+    struct center_state *candidate = guest_calloc(sizeof *candidate);
     if (!candidate) return __atomic_load_n(&c->state, __ATOMIC_ACQUIRE) && permanent ? c : NULL;
     candidate->permanent = permanent;
     if (!__atomic_compare_exchange_n(&c->state, &state, candidate, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
@@ -2857,16 +2857,36 @@ static const void *string_piece(const char *s, size_t length)
     return bytes ? owned_string(bytes, length, units) : NULL;
 }
 
-const void *string_last_component(const void *string, const char *cmd)
+static const void *path_leaf(const char *s, size_t end)
 {
-    (void)cmd;
-    size_t end;
-    const char *s = utf8(string, &end);
     while (end > 1 && s[end - 1] == '/') --end;
     size_t start = end;
     while (start && s[start - 1] != '/') --start;
     if (start == end) start = 0; /* Empty path or root. */
     return foundation_borrow(string_piece(s + start, end - start));
+}
+
+const void *string_last_component(const void *string, const char *cmd)
+{
+    (void)cmd;
+    size_t end;
+    const char *s = utf8(string, &end);
+    return path_leaf(s, end);
+}
+
+const void *manager_display_name(const void *self, const char *cmd, const void *path)
+{
+    (void)self; (void)cmd;
+    const char *s = path_bytes(path);
+    if (!s || bundle_access((const uint8_t *)s, 0)) return NULL;
+    size_t n = 0;
+    while (s[n]) ++n;
+    /* Only the executable's own package has a known hidden extension. */
+    if (n > 5 && s[n-5] != '/' && equal_bytes(s+n-4, ".app", 4)) {
+        const struct name_string *exe = executable_path(main_bundle());
+        if (exe && application_root_length(exe->bytes) == n && equal_bytes(s, exe->bytes, n)) n -= 4;
+    }
+    return path_leaf(s, n);
 }
 
 const void *string_split(const void *string, const char *cmd, const void *separator)
@@ -3183,10 +3203,9 @@ static struct xml_document *xml_from_bytes(struct xml_document *doc, const char 
     if (!names || (tree.attr_count && !values)) return xml_fail(error, xml_parse);
     /* A full parser output buffer plus the node cache exceeds libSystem's
      * private heap. Keep only the populated bytes of both string pools. */
-    void *(*allocate)(size_t, size_t) = libsystem_lookup("_calloc", sizeof "_calloc");
     struct xml_storage *data;
-    if (!allocate || !libsystem_lookup("_free", sizeof "_free") ||
-        !(data = allocate(1, sizeof *data + names + values))) return xml_fail(error, xml_limit);
+    if (!libsystem_lookup("_free", sizeof "_free") ||
+        !(data = guest_calloc(sizeof *data + names + values))) return xml_fail(error, xml_limit);
     data->count = tree.count;
     data->attr_count = tree.attr_count;
     data->names_size = names;
