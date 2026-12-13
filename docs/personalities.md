@@ -3516,13 +3516,18 @@ Use the compiler, upstream checkout and trampoline from the serial check:
   --target-triple x86_64-unknown-none --linkage static-lib --out "$BUILD_DIR/terminal.bin"
 python3 scripts/check-foreign-terminal.py --kernel "$BUILD_DIR/terminal.bin" \
   --rev "$UTILS/bin/rev" --build-dir "$BUILD_DIR/window"
+python3 scripts/check-foreign-terminal.py --kernel "$BUILD_DIR/terminal.bin" \
+  --wc "$UTILS/bin/wc" --build-dir "$BUILD_DIR/counts"
 ```
 
 QEMU sends PS/2 keys through the launcher, minimizes the window by pointer,
 types while hidden and restores it from the taskbar. Only focused input reaches
-`rev`. The check compares framebuffer cells for `abc` → `cba` and, after
-Ctrl-D and Enter, `fetch` → `hctef`. Both launches exit with status zero.
-Enter starts fresh guest memory while keeping the terminal history.
+the guest. The `rev` check compares framebuffer cells for `abc` → `cba` and,
+after Ctrl-D and Enter, `fetch` → `hctef`. The `wc` check verifies one line,
+two words and five bytes for `1 25` followed by Return. After relaunch,
+`2 3` and `6` on separate lines yield two lines, three words and six bytes.
+Both programs exit twice with status zero. Enter starts fresh guest memory
+while keeping the terminal history.
 
 This dedicated boot profile polls the seat during blocking reads and between
 launches. It supports printable ASCII, Backspace, Return and Ctrl-D, with a

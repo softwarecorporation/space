@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check Linux rev or Windows Distinct Numbers through Space's PS/2 seat and framebuffer."""
+"""Check Linux rev, wc or Windows Distinct Numbers through Space's PS/2 seat and framebuffer."""
 
 import argparse
 from pathlib import Path
@@ -20,7 +20,7 @@ def cells(frame, row, count):
     return result
 
 
-def check(vm, out, windows):
+def check(vm, out, args):
     log = out / 'serial.log'
 
     def wait(marker, count=1):
@@ -56,9 +56,18 @@ def check(vm, out, windows):
         for key in names:
             command(f'sendkey {key} 40')
 
+    if args.distinct:
+        initial = ('3', 'spc', '2', 'spc', '2', 'spc', '4', 'backspace', '5', 'ret')
+        restart = ('3', 'spc', '2', 'spc', '3', 'spc', '5', 'ret')
+    elif args.wc:
+        initial = ('1', 'spc', '2', '4', 'backspace', '5', 'ret', 'ctrl-d')
+        restart = ('2', 'spc', '3', 'ret', '6', 'ret', 'ctrl-d')
+    else:
+        initial = ('a', 'b', 'd', 'backspace', 'c', 'ret', 'ctrl-d')
+        restart = (*'fetch', 'ret', 'ctrl-d')
     wait(b'tty: ready')
     baseline = capture('ready')
-    keys('3' if windows else 'a', 'tab')
+    keys(initial[0], 'tab')
     wait(b'launcher opened')
     keys('x', 'esc')
     wait(b'launcher dismissed')
@@ -68,23 +77,29 @@ def check(vm, out, windows):
     assert len(set(cells(hidden, 0, 10))) == 1, 'terminal did not minimize'
     keys('z', 'ctrl-d')
     click(-657, 1003)  # Restore from the taskbar.
-    if windows:
-        keys('spc', '2', 'spc', '2', 'spc', '4', 'backspace', '5', 'ret')
-    else:
-        keys('b', 'd', 'backspace', 'c', 'ret', 'ctrl-d')
+    keys(*initial[1:])
     wait(b'tty: exit 0')
     first = capture('exited')
     keys('ret')
     wait(b'tty: ready', 2)
-    if windows:
-        keys('3', 'spc', '2', 'spc', '3', 'spc', '5', 'ret')
-    else:
-        keys(*'fetch', 'ret', 'ctrl-d')
+    keys(*restart)
     wait(b'tty: exit 0', 2)
     second = capture('restarted')
-    assert cells(first, 2, 35) == cells(second, 5, 35)
+    assert cells(first, 2, 35) == cells(second, 6 if args.wc else 5, 35)
     blank = cells(baseline, 4, 1)[0]
-    if windows:
+    if args.wc:
+        # Use echoed digits as glyph references for the three right-aligned counts.
+        one, space, two, five, end = cells(first, 0, 5)
+        again, gap, three, tail = cells(second, 3, 4)
+        six, last = cells(second, 4, 2)
+        assert len({one, two, three, five, six, blank}) == 6 and again == two
+        assert space == end == gap == tail == last == blank
+        for frame, row, counts in [(first, 1, (one, two, five)), (second, 5, (two, three, six))]:
+            lines, words, size = counts
+            assert cells(frame, row, 24) == [blank]*6 + [lines] + [blank]*7 + [words] + [blank]*7 + [size, blank]
+        print('PASS: Linux wc focus, line/word/byte counts, EOF and fresh totals after relaunch')
+        return
+    if args.distinct:
         # Echoes provide glyphs for 2 and 3. Reusing 2 and 5 requires fresh BSS.
         three, space, two, _, repeated, _, five, last = cells(first, 0, 8)
         assert len({three, two, five, blank}) == 4 and repeated == two and space == last == blank
@@ -139,13 +154,14 @@ if __name__ == '__main__':
     parser.add_argument('--kernel', type=Path, required=True)
     program = parser.add_mutually_exclusive_group(required=True)
     program.add_argument('--rev', type=Path)
+    program.add_argument('--wc', type=Path)
     program.add_argument('--distinct', type=Path)
     parser.add_argument('--build-dir', type=Path, required=True)
     args = parser.parse_args()
     out = args.build_dir.resolve()
     out.mkdir(parents=True, exist_ok=True)
     image = out / 'terminal.bin'
-    records = [f'46:{args.rev}']
+    records = [f'46:{args.rev or args.wc}']
     if args.distinct:
         adapter = out / 'stdio.bin'
         subprocess.run(['nasm', '-DSTD_HANDLES', '-f', 'bin',
@@ -161,6 +177,6 @@ if __name__ == '__main__':
                            '-display', 'none', '-monitor', 'stdio', '-serial', f'file:{out}/serial.log'],
                           stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as vm:
         try:
-            check(vm, out, bool(args.distinct))
+            check(vm, out, args)
         finally:
             vm.terminate()
