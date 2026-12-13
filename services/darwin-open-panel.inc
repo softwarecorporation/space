@@ -94,7 +94,7 @@ long open_panel_run(struct open_panel *p)
     struct projected_control *choice=panel_control(w->content,matches ? button_class : field_class,
         (struct view_rect){36,164,708,48},projected_string(matches ? path+start : "No matching applications"));
     panel_control(w->content,button_class,(struct view_rect){612,36,132,40},projected_string("Cancel"));
-    long result=modal_loop((const void *)0x50005000,w,choice);
+    long result=window_loop((const void *)0x50005000,w,choice,0);
     appkit_send(w->content,"release"); w->content=NULL;
     appkit_send(w->title,"release"); w->title=NULL;
     if (result) {

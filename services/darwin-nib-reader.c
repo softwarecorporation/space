@@ -1591,7 +1591,6 @@ int darwin_nib_project_window(const unsigned char *bytes,const struct darwin_nib
     for (unsigned i=0;i<p->object_count;++i) {
         const struct nib_plan_object *o=&p->objects[i];
         if (o->uid==uid && o->kind==nib_window_template) {
-            if (o->flags&nib_plan_visible) return 0; /* Detached dialogs cannot fulfill startup presentation. */
             out->frame=o->frame;
             window_text(bytes,o->value,out->title);
         }
@@ -1641,6 +1640,9 @@ int darwin_nib_window(const unsigned char *bytes,unsigned size,const char *outle
         if (l->kind==nib_outlet && l->source==p.delegate &&
             nib_equal((struct nib_span){bytes+l->label.off,l->label.len},outlet)) uid=l->destination;
     }
+    /* Detached dialogs cannot fulfill startup presentation. */
+    for (unsigned i=0;i<p.object_count;++i)
+        if (p.objects[i].uid==uid && (p.objects[i].flags&nib_plan_visible)) return 0;
     if (!uid || !darwin_nib_project_window(bytes,&p,uid,out)) return 0;
     /* Detached callers have no live delegate or binding graph. */
     for (unsigned i=0;i<out->count;++i) {

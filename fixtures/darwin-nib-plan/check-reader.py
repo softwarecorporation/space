@@ -29,8 +29,20 @@ class Plan(c.Structure):
     _fields_ = [(k,c.c_uint) for k in ('owner','delegate','n','m')] + [('objects',Obj*208),('links',Link*192)]
 
 
+class Control(c.Structure):
+    _fields_ = [(k,c.c_uint) for k in ('uid','cell','kind','target')] + [
+        ('frame',c.c_int*4),('value',c.c_char*256),('action',c.c_char*256)]
+
+
+class Window(c.Structure):
+    _fields_ = [(k,c.c_uint) for k in ('owner','delegate','window','content','count')] + [
+        ('frame',c.c_int*4),('bounds',c.c_int*4),('title',c.c_char*256),('controls',Control*32)]
+
+
 lib = c.CDLL(sys.argv[1]); plan = lib.darwin_nib_startup_plan
 plan.argtypes = [c.c_char_p,c.c_uint,c.POINTER(Plan)]
+lib.darwin_nib_project_window.argtypes = [c.c_char_p,c.POINTER(Plan),c.c_uint,c.POINTER(Window)]
+lib.darwin_nib_window.argtypes = [c.c_char_p,c.c_uint,c.c_char_p,c.POINTER(Window)]
 classes = ['NSCustomObject','NSMenu','NSMenuItem','NSWindowTemplate','NSView','NSTextField','NSButton',
            'NSImageView','NSTextFieldCell','NSButtonCell','NSImageCell','NSSearchField','NSSearchFieldCell','NSBox',
            'NSPopUpButton','NSClassSwapper','NSPopUpButtonCell','NSScrollView','NSClipView','NSOutlineView',
@@ -396,6 +408,29 @@ for desc,fn in search_bad.items():
     try: run(blob,False)
     except AssertionError as e: raise AssertionError(desc) from e
     if desc=='wrong search target' and len(sys.argv)>3: (Path(sys.argv[3])/'BadSearch.nib').write_bytes(blob)
+
+# Fill the content view with independent text fields. Keep the hidden twin
+# eligible for detached lookup so visibility alone accounts for the refusal.
+a=plistlib.loads(raw); o=a['$objects']; views=o[153]['NS.objects']
+while len(views)<32:
+    view=add(dict(o[154]))
+    cell=add(dict(o[157],NSControlView=view))
+    o[view.data]['NSCell']=cell
+    views.append(view)
+    for uid,parent in ((view,U(152)),(cell,view)):
+        o[318]['NS.objects'].append(uid); o[324]['NS.objects'].append(parent)
+        o[325]['NS.objects'].append(uid); o[326]['NS.objects'].append(add(uid.data))
+views.reverse()  # Projection follows NSSubviews, not ownership or UID order.
+outlet=o[o[146]['NSLabel'].data].encode()
+hidden=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+assert lib.darwin_nib_window(hidden,len(hidden),outlet,Window())
+o[5]['NS.objects'].append(U(147))
+live=plistlib.dumps(a,fmt=plistlib.FMT_BINARY)
+q=run(live,True); window=Window()
+assert lib.darwin_nib_project_window(live,q,147,window)
+assert (window.window,window.content,window.count)==(147,152,32)
+assert [(v.uid,v.cell) for v in window.controls]==[(u.data,o[u.data]['NSCell'].data) for u in views]
+assert not lib.darwin_nib_window(live,len(live),outlet,Window())
 
 # Sloth rows 97–107. Both separators share one private title cell; only
 # the boxes enter the view hierarchy, ownership table and OID map.

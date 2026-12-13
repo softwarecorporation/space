@@ -97,7 +97,7 @@ void graphics_set_fill(const struct color_value *v) {
 void graphics_fill_rect(const void *cls,const char *cmd,struct view_rect r) {
     (void)cls; (void)cmd;
     struct modal *m=graphics_live(graphics_current());
-    fill_box(device_rect(r),0,mh,m->fill);
+    fill_box(device_rect(r),0,m->backing.height,m->fill);
 }
 void graphics_flush(const void *context) {
     struct modal *m=graphics_live(context);

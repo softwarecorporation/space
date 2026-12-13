@@ -11,7 +11,7 @@ options=mode in ('binding-options','binding-options-true','binding-options-zero'
 menu_binding=options or mode in ('binding','duplicate-menu-binding','separator-binding','binding-mask')
 binding=menu_binding or mode in ('duplicate-binding','binding-path','binding-label','binding-target','binding-push')
 if binding: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's Switches.nib
-initial=mode.endswith(('initial-first-responder','search-delegate','search-menu-template'))
+initial=mode=='startup' or mode.endswith(('initial-first-responder','search-delegate','search-menu-template'))
 if initial: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's Search.nib
 scroll_menu=mode in ('scroll-menu','wrong-header-menu','wrong-outline-menu')
 if scroll_menu: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's Column.nib
@@ -148,6 +148,8 @@ if mode.startswith('menu-text'):
     sys.stdout.buffer.write(data)
     sys.exit()
 if initial or mode.endswith('window-delegate'):
+    if mode=='startup':
+        o[d['NSVisibleWindows'].data]['NS.objects'].append(uid(147))
     if initial:
         children=o[153]['NS.objects']
         field=children[-1]

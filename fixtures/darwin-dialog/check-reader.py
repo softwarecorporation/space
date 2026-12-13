@@ -16,7 +16,7 @@ class Control(c.Structure):
 
 class Window(c.Structure):
     _fields_ = [(k, c.c_uint) for k in ('owner','delegate','window','content','count')] + [
-        ('frame', Rect), ('bounds', Rect), ('title', c.c_char*256), ('controls', Control*16)]
+        ('frame', Rect), ('bounds', Rect), ('title', c.c_char*256), ('controls', Control*32)]
 
 
 read = c.CDLL(sys.argv[1]).darwin_nib_window

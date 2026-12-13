@@ -384,7 +384,10 @@ static struct text_span map_main_archive(void)
     return archive;
 }
 
-static const void *connect_main_nib(const void *app);
+struct projected_window;
+struct projected_control;
+static const void *connect_main_nib(const void *app,struct projected_window **startup);
+static long window_loop(const void *,struct projected_window *,struct projected_control *,int);
 
 int application_main(int argc, const char **argv)
 {
@@ -400,11 +403,16 @@ int application_main(int argc, const char **argv)
     void *pool=push();
     const void *app = appkit_send(app_class, "sharedApplication");
     if (!app || appkit_send(app, "delegate")) appkit_unsupported();
-    const void *delegate = connect_main_nib(app);
+    struct projected_window *startup=NULL;
+    const void *delegate = connect_main_nib(app,&startup);
 
     extern __attribute__((visibility("hidden"))) const char will_launch_string[], did_launch_string[];
     post_application(app, delegate, "applicationWillFinishLaunching:", will_launch_string);
     post_application(app, delegate, "applicationDidFinishLaunching:", did_launch_string);
+    if (startup) {
+        window_loop(app,startup,NULL,1);
+        appkit_unsupported(); /* No background event source after losing the seat. */
+    }
     pop(pool);
     /* Startup has returned: the guest main FIFO may now run queued work.
      * This is not a window event loop or a wall-clock timer source. */

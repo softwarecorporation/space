@@ -234,6 +234,14 @@ list. Each loan additionally maps one ring page at `0x62001000`. All mappings
 are initially zeroed, guest RW/NX. Last-page padding is private to the loan
 and never scanned out. Surface 0/pool 0 are pre-attached at byte offset zero.
 
+**Darwin startup window.** With `--display-info --focused-work-surface`,
+AppKit checks SHOW and the seat generation before custom initialization and
+again before drawing. It centers the archived content inside the granted work
+rectangle at 1:1 scale. Submission still covers the entire backing. Pointer
+hit testing subtracts the same inset before converting to bottom-left view
+coordinates. Tab remains the Space launcher shortcut on this loan. The
+fixed modal and Open panel keep their separate backing and focus traversal.
+
 **Reopening a modal.** The fixed modal starts visible. The main context can
 hide it with `HIDE(2, generation)` and show the same backing again with
 `SHOW(0, NULL)` on `0x3000115`. The guest cannot change its geometry.

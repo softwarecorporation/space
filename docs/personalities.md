@@ -88,9 +88,9 @@ tag-table bounds without applying color conversion.
 
 The reader distinguishes `NSVisibleWindows` from string-only drag types.
 It records startup visibility on owned window templates and rejects duplicate
-or non-window members. Sloth requests window 6. The modal projector refuses
-startup-visible windows before guest initialization because it cannot yet
-present a nonmodal window. The original archive passes object validation,
+or non-window members. Sloth requests window 6. Detached lookup refuses
+startup-visible windows. Connected startup can instead project one such
+window with up to 32 ordered children. The original archive passes object validation,
 window delegate connector 292, initial focus connector 293 and search
 field 61's delegate and `searchMenuTemplate` connectors (600 and 601).
 The reader also accepts the custom popup delegate (610), header menu (614),
@@ -268,11 +268,10 @@ menu commands addressed to the application owner. The SDK guest checks
 both commands, normal Preferences delivery and refusal of a misdirected
 connector. In QEMU Sloth returns from its own mounted-filesystem scan with
 a 128-record `statfs` buffer, enumerates the volume dictionary and returns
-from `VolumesPopUpButton` setup. AppKit then exits 127 in `build_window`:
-the detached projection refuses startup-visible windows. Sloth's window
-(UID 6) is marked visible and needs 27 direct children, beyond the current
-16. Its titled 892 × 611 content also needs presentation and input routing
-outside the fixed-size untitled modal loop. No Sloth window is shown yet.
+from `VolumesPopUpButton` setup. With `--display-info --focused-work-surface`,
+AppKit constructs its 892 × 611 window and 27 direct children. Sloth then
+enters its embedded Sparkle framework, which sends `isEqualTo:` to compare
+bundles. This is still before the first presentation.
 
 The linked main stack grows down from `0x60010000` to `0x5ff90000`
 (512 KiB, user RW/NX). The loader clears it on entry and return without
@@ -995,9 +994,15 @@ writable typed properties and target method ABIs, connects the graph,
 sends `awakeFromNib` and posts both launch notifications. The launch still
 requires CoreFoundation for menu values. Its retired `NIBDATA1` slot is
 zeroed so older AppKit images refuse it and bundle exports keep their offsets.
-When both launch notifications return, AppKit drains the startup pool and
-enters libSystem's existing main dispatch loop. This can deliver queued work;
-it is not an AppKit event loop, a window server or authority over other apps.
+Without a startup-visible window, AppKit drains the startup pool after both
+notifications and enters libSystem's main dispatch loop. With one visible
+window, AppKit instead keeps the launch pool live and waits for focused input
+after the callbacks return. It does not drain queued dispatch work in this
+loop. The [connected SDK guest](../fixtures/darwin-application-main/connected.m)
+returns from launch, edits a search field through its delegate, then quits
+by pointer and, after relaunch, by keyboard. `modalWindow` stays nil.
+This checks a single nonmodal window, not nested dialogs or general painting
+of outline rows and popups.
 
 The [AppKit SDK client](../fixtures/darwin-app-notifications/) reads the
 did-become-active and will-terminate names, plus the workspace power-off,

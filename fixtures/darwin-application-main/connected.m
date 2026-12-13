@@ -242,6 +242,7 @@ static BOOL treeOrder(SpectacleAppDelegate *delegate, id first, id second) {
 #define CALLBACK(sel) - (void)sel:(id)sender { received=sender; }
 ACTIONS(CALLBACK)
 #ifdef INITIAL_FIRST_RESPONDER
+static BOOL startup;
 static unsigned edits;
 #ifdef BAD_SEARCH_ABI
 /* Deliberately violate NSObject(NSControlSubclassNotifications) for this probe. */
@@ -252,7 +253,7 @@ static unsigned edits;
 #else
 - (void)controlTextDidChange:(NSNotification *)note {
     NSSearchField *search=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:5];
-    if (!presentModal || stage!=2 || ++edits!=1 || note.object!=search ||
+    if ((!presentModal && !startup) || (startup && NSApp.modalWindow) || stage!=2 || ++edits!=1 || note.object!=search ||
         ![note.name isEqualToString:NSControlTextDidChangeNotification] ||
         !search.sendsWholeSearchString || ![search.stringValue isEqualToString:@"needlea"]) exit(86);
     puts("connected: search delegate received needlea");
@@ -516,7 +517,7 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     if (![search.stringValue isEqualToString:@"programmatic"] || edits) exit(90);
     search.stringValue=@"needle";
     if (![search.stringValue isEqualToString:@"needle"] || edits) exit(91);
-    if (!presentModal) {
+    if (!presentModal && !startup) {
         window.initialFirstResponder=nil;
         if (window.initialFirstResponder || search.superview!=window.contentView) exit(83);
         window.initialFirstResponder=search;
@@ -686,6 +687,13 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
     if (n.object!=NSApp || stage!=2) exit(16);
+#ifdef INITIAL_FIRST_RESPONDER
+    if (startup) {
+        if (NSApp.modalWindow) exit(162);
+        puts("connected: returning from launch without a modal window");
+        return;
+    }
+#endif
 #ifdef TREE_BINDING
     if (!treeOrder(self,rows[1],rows[0])) exit(118);
     orders=[NSMutableArray array];
@@ -821,8 +829,9 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #if defined(LOCK_IMAGE) || defined(DISCLOSURE)
     if (presentModal && received!=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:2]) exit(70);
 #elif defined(INITIAL_FIRST_RESPONDER)
-    if (edits!=(presentModal ? 1u : 0u)) exit(92);
-    if (presentModal) {
+    if (startup && NSApp.modalWindow) exit(162);
+    if (edits!=((presentModal || startup) ? 1u : 0u)) exit(92);
+    if (presentModal || startup) {
         NSWindow *window=self.accessiblityAccessDialogWindow;
         NSSearchField *search=[window.contentView.subviews objectAtIndex:5];
         if (window.initialFirstResponder!=search || ![search.stringValue isEqualToString:@"needlea"]) exit(85);
@@ -844,6 +853,9 @@ static void capture(id target, SEL cmd, NSMenuItem *item) {
 int main(int argc,const char **argv) {
 #if defined(LOCK_IMAGE) || defined(DISCLOSURE) || defined(INITIAL_FIRST_RESPONDER)
     presentModal=argc>1 && !strcmp(argv[1],"modal");
+#endif
+#ifdef INITIAL_FIRST_RESPONDER
+    startup=argc>1 && !strcmp(argv[1],"startup");
 #endif
 #ifdef DISCLOSURE
     [[NSUserDefaults standardUserDefaults] setObject:(__bridge id)kCFBooleanFalse forKey:@"disclosure"];

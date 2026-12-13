@@ -337,6 +337,16 @@ static __attribute__((noinline)) void stage_main(const void *app,struct main_nib
     if (!darwin_nib_main_plan(bytes,size,p)) appkit_unsupported();
     preflight_main(bytes,size,g);
     launch_unmap(archive);
+    /* One startup window can own the focused work loan. Refuse missing
+     * authority before invoking any custom initializer. */
+    unsigned visible=0;
+    for (unsigned i=0;i<p->object_count;++i) {
+        const struct nib_plan_object *o=&p->objects[i];
+        if (o->kind==nib_window_template && (o->flags&nib_plan_visible)) {
+            if (visible++) appkit_unsupported();
+            show_work_window(o->frame.w,o->frame.h,NULL);
+        }
+    }
     check_direct_access(g);
     archive=map_main_archive();
     if (!archive.p || archive.n!=size) appkit_unsupported();
@@ -423,7 +433,7 @@ static __attribute__((noinline)) void recheck_main(struct main_nib *g)
     launch_unmap(archive);
 }
 
-static const void *connect_main_nib(const void *app)
+static const void *connect_main_nib(const void *app,struct projected_window **startup)
 {
     struct main_nib g;
     for (unsigned i=0;i<nib_plan_objects;++i) g.objects[i]=NULL;
@@ -498,6 +508,7 @@ static const void *connect_main_nib(const void *app)
         const struct nib_plan_object *o=&p->objects[i];
         /* The activation owns top-level objects. Menus own their items;
          * submenu items own their child menus. Projection owns its subtree. */
+        if (o->kind==nib_window_template && (o->flags&nib_plan_visible)) *startup=g.objects[i];
         if (o->kind==nib_button_cell || o->kind==nib_popup_cell || o->kind==nib_item ||
             (o->kind==nib_menu && o->parent!=p->owner)) appkit_send(g.objects[i],"release");
     }

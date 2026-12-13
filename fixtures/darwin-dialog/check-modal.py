@@ -1,4 +1,4 @@
-"""Drive the guest's public modal loop with actual QEMU PS/2 input."""
+"""Drive guest modal and startup windows with actual QEMU PS/2 input."""
 import hashlib
 import json
 from pathlib import Path
@@ -72,8 +72,11 @@ def run(image, out, mode, car=None, scale=1):
             def shot(name):
                 p=out/(name+'.ppm'); qmp('screendump', filename=str(p)); hdr,size,vmax,img=p.read_bytes().split(b'\n',3)
                 assert (hdr,size,vmax)==(b'P6',b'1920 1080',b'255'); return img
+            startup=mode=='startup'
+            # Center the archived content in the 1920x1024 work area below the top bar.
+            left,top=((1920-780)//2,28+(1024-360)//2) if startup else (101,128)
             def pixel(img,x,y):
-                i=(1920*(128+y)+101+x)*3; return img[i:i+3]
+                i=(1920*(top+y)+left+x)*3; return img[i:i+3]
             def cmd(line):
                 nonlocal mark
                 mark=logfile.stat().st_size
@@ -87,11 +90,14 @@ def run(image, out, mode, car=None, scale=1):
                 cmd('fb scale 3')
                 wait(lambda: b'text scale 3' in logfile.read_bytes()[mark:] and logfile.read_bytes().endswith(b'space> '),'150% output')
             arg={'release':'Spectacle','sdk':'sdk','panel':'panel choose','lock':'launch modal','disclosure':'launch modal',
-                 'initial-first-responder':'launch modal'}.get(mode,'dialog modal')
+                 'initial-first-responder':'launch modal','startup':'launch startup'}.get(mode,'dialog modal')
             if not release:
-                for grant in ('','--surface '):
+                denied=('','--surface ')
+                if startup: denied+=('--display-info ','--display-info --work-surface ')
+                for grant in denied:
                     cmd('darwinrun '+grant+arg); status(127)
-            cmd('darwinrun --modal '+arg)
+            launch=('darwinrun --display-info --focused-work-surface ' if startup else 'darwinrun --modal ')+arg
+            cmd(launch)
             if mode in ('missing','no-codec'):
                 status(127)
                 assert pixel(shot('missing'),0,0)==bytes.fromhex('0b0909')
@@ -100,12 +106,12 @@ def run(image, out, mode, car=None, scale=1):
                 if b'darwin: process exit' in (s:=logfile.read_bytes()[mark:]): raise AssertionError(s)
                 img=shot(name)
                 paper=bytes.fromhex('f4f1eb')
-                # QMP can capture any modal mid-scanout, before its controls appear.
+                # QMP can capture a window mid-scanout, before its controls appear.
                 if pixel(img,779,359)!=paper: return None
                 return img if pixel(img,0,0)==paper else None
-            img=wait(opened,'committed modal')
+            img=wait(opened,'committed window')
             paper,ink=bytes.fromhex('f4f1eb'),bytes.fromhex('252b31')
-            if mode=='initial-first-responder':
+            if mode=='initial-first-responder' or startup:
                 edge,focus=map(bytes.fromhex,('858d94','2466a1'))
                 def borders(frame):
                     return pixel(frame,24,65),pixel(frame,213,77),pixel(frame,425,77)
@@ -114,7 +120,7 @@ def run(image, out, mode, car=None, scale=1):
                     return next((x for x in range(32,147) if pixel(frame,x,76)==focus),0)
                 for name in ('open','relaunch'):
                     if name=='relaunch':
-                        cmd('darwinrun --modal '+arg)
+                        cmd(launch)
                         img=wait(lambda: opened(name),'search relaunch')
                     assert borders(img)==(focus,edge,edge) and pixel(img,174,86)==focus
                     start=caret(img)
@@ -122,17 +128,34 @@ def run(image, out, mode, car=None, scale=1):
                     callback=b'connected: search delegate received needlea\n'
                     assert callback not in logfile.read_bytes()[mark:]
                     hmp('sendkey a')
-                    wait(lambda: caret(shot(name+'-edit'))>start,'search edit before Tab')
-                    wait(lambda: callback in logfile.read_bytes()[mark:],'search delegate before Tab')
-                    for target,expected in [('prefs',(edge,focus,edge)),('quit',(edge,edge,focus))]:
-                        hmp('sendkey tab')
-                        wait(lambda: borders(shot(name+'-'+target))==expected,target+' focus')
-                    hmp('sendkey spc')
+                    wait(lambda: caret(shot(name+'-edit'))>start,'search edit before focus change')
+                    wait(lambda: callback in logfile.read_bytes()[mark:],'search delegate before focus change')
+                    if startup:
+                        # Tab belongs to the Space launcher on work surfaces.
+                        if name=='open': move(left+500-960,top+81-540)
+                        else: move(1,0)  # The compositor retains pointer position across launches.
+                        hmp('mouse_button 1')
+                        wait(lambda: pixel(shot(name+'-pressed'),430,81)==bytes.fromhex('d3e3ef'),'pressed Quit')
+                        if name=='relaunch':
+                            move(0,-120)  # Cancel in the top margin, keeping keyboard focus.
+                            wait(lambda: pixel(shot('dragged'),430,81)==bytes.fromhex('fbfbfa'),'cancel press')
+                        hmp('mouse_button 0')
+                        if name=='relaunch':
+                            assert borders(shot('focused'))==(edge,edge,focus)
+                            hmp('sendkey spc')
+                    else:
+                        for target,expected in [('prefs',(edge,focus,edge)),('quit',(edge,edge,focus))]:
+                            hmp('sendkey tab')
+                            wait(lambda: borders(shot(name+'-'+target))==expected,target+' focus')
+                        hmp('sendkey spc')
                     data=status(0)
                     assert data.count(callback)==1
+                    if startup:
+                        assert b'connected: returning from launch without a modal window\n' in data[:data.index(callback)]
                     assert b'connected: initial search edited to needlea\nconnected: Quit reached termination\n' in data
                     assert pixel(shot(name+'-closed'),0,0)==bytes.fromhex('0b0909')
-                print('initial-first-responder: search focus and edit before Tab, keyboard Quit and relaunch passed.')
+                quit_method='pointer and keyboard' if startup else 'keyboard'
+                print(f'{mode}: initial search focus and edit, {quit_method} Quit and relaunch passed.')
                 return
             if mode=='disclosure':
                 focus=bytes.fromhex('2466a1')

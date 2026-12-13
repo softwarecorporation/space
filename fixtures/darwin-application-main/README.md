@@ -59,6 +59,14 @@ checks refusal before `init`. This probe does not exercise windows or input.
 
 ## Full main-nib connections
 
+With the optional sixth argument `Assets.car`, `startup` marks the search
+window visible in the nib. The delegate returns without calling `runModal`.
+The driver checks denial without display metadata or a focused loan, then
+uses `darwinrun --display-info --focused-work-surface launch startup`.
+It types before clicking, checks the guest delegate's edit, clicks Quit,
+relaunches and cancels a press outside the window before using Space to quit.
+This is the SDK executable with a modified archive, not a release app.
+
 ```sh
 bash fixtures/darwin-application-main/check-connected.sh "$SDK" "$SPECTACLE_NIB" \
     "$KERNEL_BIN" "$DARWIN_PROVIDERS" "$out"
