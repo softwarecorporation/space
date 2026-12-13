@@ -6,6 +6,29 @@ var darwin-child-domain: Int = 0
 var darwin-child-text: Int = 0
 var darwin-child-stack: Int = 0
 var darwin-child-output: Int = 0
+var darwin-child-role: Int = 0
+
+// The synchronous parent is stopped. Only copy names, never file bytes or handles.
+fn darwin-child-parent(fd: Int, va: Int) -> Int {
+  if darwin-child-role != DARWIN-ROW-INFO { return DARWIN-EACCES }
+  if va < MACH-STACK || va > MACH-STACK + 3072 { return DARWIN-EFAULT }
+  let dest = darwin-child-stack + (va - MACH-STACK)
+  if fd == 0 {
+    if load8(darwin-app-path + 16) == 0 { return DARWIN-ENOENT }
+    memcpy(dest, darwin-app-path + 16, 1024)
+    return darwin-launch-pid
+  }
+  if fd == 3 || fd == 4 {
+    let row = darwin-bundle-files[fd - 3]
+    if row == 0 { return DARWIN-EBADF }
+    memcpy(dest, row + 16, load32(row + 8))
+    return darwin-bundle-modes[fd - 3]
+  }
+  let mode = darwin-null-mode(fd)
+  if mode == 0 { return DARWIN-EBADF }
+  memcpy(dest, "/dev/null", 10)
+  return mode - 1
+}
 
 fn darwin-child-write(fd: Int, va: Int, n: Int) -> Int {
   if fd != 1 && fd != 2 { return DARWIN-EBADF }
@@ -29,6 +52,7 @@ fn darwin-child-trap(frame: Int) -> Int {
     if fd == 0 { rc = 0 }
   }
   if number == 0x2000004 { rc = darwin-child-write(fd, load64(frame + 16), load64(frame + 24)) }
+  if number == 0x3000118 { rc = darwin-child-parent(fd, load64(frame + 16)) }
   let flags = load64(frame + 64) & -2
   if rc < 0 { flags = flags | 1; rc = 0 - rc }
   store64(frame, rc)
@@ -63,7 +87,9 @@ fn darwin-child-arguments(argv: Int) -> Int {
 fn darwin-child-run(path: Int, fd: Int, argv: Int) -> Int {
   let row = darwin-bundle-existing(path)
   if row < 0 { return row }
-  if row <= 1 || darwin-bundle-query-tmp != 0 || memcmp(row, "SPBEXEC1", 8) != 0 { return -13 }
+  if row <= 1 || darwin-bundle-query-tmp != 0 { return DARWIN-EACCES }
+  let role = load64(row)
+  if role != DARWIN-ROW-INFO && role != DARWIN-ROW-EXEC { return DARWIN-EACCES }
   let output = darwin-linked-pipe-backing(fd)
   if output == 0 || darwin-pipe-end(output) != DARWIN-PIPE-END-WRITE { return DARWIN-EBADF }
   if load32(row + 12) != 4096 { return DARWIN-ENOEXEC }
@@ -86,7 +112,9 @@ fn darwin-child-run(path: Int, fd: Int, argv: Int) -> Int {
   if rc == 0 {
     memcpy(darwin-child-text, image, 4096)
     darwin-child-output = output
+    darwin-child-role = role
     rc = domain-enter-child(darwin-child-domain, MACH-TEXT + offset, MACH-STACK + 2048, darwin-child-trap)
+    darwin-child-role = 0
     darwin-child-output = 0
     cpu-mem-fill64(darwin-child-text, 0, 512)
     if rc < 0 { rc = -5 }

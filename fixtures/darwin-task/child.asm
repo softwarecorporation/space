@@ -23,6 +23,14 @@ entry:
     and eax, 3
     cmp eax, 3
     jne .bad
+    ; Execution alone must not reveal even the parent's image name.
+    mov eax, 0x3000118
+    xor edi, edi
+    lea rsi, [rsp-1024]
+    syscall
+    jnc .bad
+    cmp eax, 13
+    jne .bad
     cmp qword [rsp], 2
     jne .bad
     cmp qword [rsp+24], 0

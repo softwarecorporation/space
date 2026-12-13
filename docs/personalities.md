@@ -277,13 +277,15 @@ bundles. Foundation forwards the comparison to `isEqual:`. Canonical bundles
 compare by identity; the [SDK probe](../fixtures/darwin-main-bundle/) also
 checks a guest override, distinct instances and nil.
 
-Sloth 2.9 reaches `applicationDidFinishLaunching:`. At `0x10000ade2` it
+Sloth 2.9 reaches `applicationDidFinishLaunching:`. Without the optional guest helper, at `0x10000ade2` it
 takes the missing `/usr/sbin/lsof` branch. The original binary presents
 “System corrupt / No binary at path /usr/sbin/lsof”. The [QEMU check](../fixtures/darwin-dialog/check-modal.py)
 pins Sloth and Sparkle, checks the rendered message, clicks OK, relaunches
 and presses Return. Sloth terminates with status 0 both times. This shows
-its diagnostic, not the process browser. Process inspection still needs a
-guest executable and authorized process and file information.
+its diagnostic, not the process browser. With the separately packaged
+`--darwin-lsof` helper, QEMU takes the branch to `0x10000ae3f`, sets the
+represented URL and stops at `standardWindowButton:` (document icon, call
+at `0x10000ae93`) before Sloth launches the helper.
 
 The linked main stack grows down from `0x60010000` to `0x5ff90000`
 (512 KiB, user RW/NX). The loader clears it on entry and return without
@@ -515,7 +517,7 @@ menu labels. The method returns `Panel` for the selected application, while
 the picker and URL retain `Panel.app`. Other accessible paths use their
 literal leaf name. Missing paths return nil. This does not localize names,
 register a default handler or authorize `openFile:withApplication:`.
-Sloth itself still stops at the missing `/usr/sbin/lsof` alert.
+Sloth itself has not reached the Open With menu.
 
 Sloth sizes [Open With icons](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/source/NSWorkspace%2BAdditions.m#L75-L113) before assigning them to menu items.
 `NSWorkspace.iconForFile:` accepts the same main application as the picker.
@@ -1715,7 +1717,7 @@ task. Sparkle also probes `operatingSystemVersion` with `instancesRespondToSelec
 the guest searches the class hierarchy and returns `NO` for that selector.
 Sudden termination remains unsupported rather than acknowledged without effect.
 
-The linked namespace has no child processes. `waitpid` checks the Darwin
+The linked namespace has no waitable child processes. `waitpid` checks the Darwin
 option bits, then returns `-1/ECHILD` without touching the status word; the
 activation's GCD worker shares its PID. The [CPU query client](../fixtures/darwin-sysctl-cpu/)
 reads the activation's single x86 CPU and baseline SSE capabilities through
@@ -1753,7 +1755,13 @@ that setup alongside a working pipe. The linked Darwin personality reserves
 read/write mode. Two independent descriptors per activation return EOF on
 read and discard writes after checking guest memory. A third open fails with
 `EMFILE`. Closing one handle leaves the other and any pipe endpoints intact.
-This does not supply `/usr/sbin/lsof` or authorize process inspection.
+The optional [guest lsof subset](../services/darwin-lsof.asm) runs in the
+child domain with a [separate metadata grant](../sci-schema.md#mac-helper-execution).
+It accepts `-F fpPcntuaTdDiR +c0` with optional `-n` and `-P`. The SDK
+parent verifies its own PID, command, guest UID, text path, open scratch
+file and two null handles through the pipe. It cannot enumerate other
+processes, pipes, sockets or host files. The text record describes the
+parent's loaded executable, not a descriptor opened by the child.
 
 Lookup 88 resolves `NSThread` at Foundation ordinal 2. On main, the
 [SDK thread client](../fixtures/darwin-thread/)

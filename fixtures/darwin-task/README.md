@@ -64,6 +64,12 @@ calls `launch`, drains the pipe to EOF, compares `first` and checks
 `terminationStatus` 37. Both the plain and XML providers use this path.
 Run `child` only in Space with the packaged test bundle.
 
+In Space only, `darwinrun Parent lsof` opens `/tmp/marker` and launches
+the separately assembled `services/darwin-lsof.asm` with `--darwin-lsof`.
+The parent compares every field through EOF against its own PID, path and
+open files and requires status 0. The ordinary `child` helper checks that
+the same metadata query fails with `EACCES` under `--bundle-helper`.
+
 ## Rebuild
 
 From the repository root, using Clang/LLD 19.1.7 and the [10.12 SDK](../darwin-appkit/README.md#rebuild-and-inspect):
@@ -74,6 +80,6 @@ bash fixtures/darwin-task/rebuild.sh \
   .amp/in/orb-backup/task-null-fixture
 ```
 
-The script compares the result byte-for-byte with `task.macho` (23,536 bytes;
-SHA-256 `24c24acc67f9e99d6bb560230a6d979bfb1f187eb6a6ee504fe62707552bc92d`).
+The script compares the result byte-for-byte with `task.macho` (23,704 bytes;
+SHA-256 `d367da0ba9c753440e8e6f3e71f680857985a50ef54cbb3d8b36709cecfe03b3`).
 The x86_64 PIE binds `_OBJC_CLASS_$_NSTask` at Foundation ordinal 2.

@@ -1007,11 +1007,22 @@ Neither role enables native x86_64 `execve` or a host filesystem lookup.
 For an x86_64 Mac bundle, `--bundle-helper` grants execution of a direct
 file under `Contents/Resources`. Verified packaging refuses this option.
 The linked Darwin trap `0x3000117` takes a path, a live pipe writer and a
-NUL-terminated argv vector. It requires an exact `SPBEXEC1` row and the
+NUL-terminated argv vector. It requires an exact `SPBEXEC1` or `SPBINFO1` row and the
 static single-page Mach-O profile. Up to 32 strings including argv[0] must
 fit in 1,760 bytes including terminators. The trap returns the low eight
 bits of the exit status, or an errno with carry set (including `EIO` on
 child fault). Neither the ARM translator nor the child has this trap.
+
+`--darwin-lsof IMAGE` selects an external, operator-trusted x86_64 helper
+at `/usr/sbin/lsof` with role `SPBINFO1`. Developer ID verification covers
+the app and framework, never this system helper. The role alone grants
+child trap `0x3000118` for the duration of that synchronous call. `edi=0`
+returns the suspended launcher's PID and executable path. Descriptors 3–4
+and 13–14 return the open mode (0 read, 1 write, 2 both) and last recorded
+path. `rsi` must address 1,024 writable bytes on the child stack. Names
+include NUL. Missing or unsupported slots return `EBADF`, invalid buffers
+`EFAULT`, ordinary executable helpers `EACCES`. No PID argument, file
+contents, handles, host data or other activation is accessible.
 
 `--framework-info` opts in to one additional kind 26 file: the physical
 `Contents/Frameworks/F.framework/Versions/V/Resources/Info.plist` beside the
@@ -1032,7 +1043,8 @@ the guest file namespace. Its returned dictionary owns its keys and values.
 The record contains 1–64 consecutive entries. The ordinary boot-record limit
 of 2 MiB covers all headers, paths and payloads together, with no inter-entry
 or trailing padding. Each entry starts with an eight-byte role (`SPBFILE1`
-for data or `SPBEXEC1` for a helper), two little-endian u32 lengths, the absolute UTF-8 guest path (first
+for data, `SPBEXEC1` for execution or `SPBINFO1` for execution with parent
+metadata), two little-endian u32 lengths, the absolute UTF-8 guest path (first
 length, including NUL, at most 1024 bytes), then file contents (second
 length, zero or more bytes fitting in the remaining record). Paths are unique absolute file names with no empty,
 `.` or `..` components. `/tmp` and its descendants are reserved for private

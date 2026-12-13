@@ -32,17 +32,22 @@ def main():
     boot(image, [('darwinrun Parent', 'darwin: process exit 0')] * 2, out / 'child.log')
 
     shutil.copyfile(here / 'task.macho', contents / 'MacOS/Parent')
-    cases = [('resource', 'foundation', []), ('helper', 'foundation', [])]
+    lsof = out / 'lsof.macho'
+    subprocess.run(['nasm', '-f', 'bin', here.parents[1] / 'services/darwin-lsof.asm', '-o', lsof], check=True)
+    cases = [('resource', 'foundation', []), ('helper', 'foundation', []), ('lsof', 'foundation', [])]
     if (providers / 'foundation-xml.bin').exists():
-        cases.append(('helper', 'foundation-xml', [f'43:{providers / "xml.bin"}']))
+        for role in ('helper', 'lsof'):
+            cases.append((role, 'foundation-xml', [f'43:{providers / "xml.bin"}']))
     for role, variant, extra in cases:
         image = out / f'task-{role}-{variant}.bin'
+        mode = 'lsof' if role == 'lsof' else 'child'
+        grant = ['--darwin-lsof', lsof] if role == 'lsof' else [f'--bundle-{role}', 'child']
         subprocess.run([sys.executable, scripts / 'pack-sci-image.py', kernel, image,
                         f'20:{app}', f'21:{providers / "libsystem.bin"}',
                         f'23:{providers / variant}.bin', f'24:{providers / "libobjc.bin"}',
-                        f'29:{providers / "corefoundation.bin"}', *extra, f'--bundle-{role}', 'child'], check=True)
-        expected = 'NSTask: child PASS\ndarwin: process exit 0' if role == 'helper' else 'darwin: process exit 127'
-        boot(image, [('darwinrun Parent child', expected)] * 2, image.with_suffix('.log'))
+                        f'29:{providers / "corefoundation.bin"}', *extra, *grant], check=True)
+        expected = 'darwin: process exit 127' if role == 'resource' else f'NSTask: {mode} PASS\ndarwin: process exit 0'
+        boot(image, [(f'darwinrun Parent {mode}', expected)] * 2, image.with_suffix('.log'))
 
 
 if __name__ == '__main__':

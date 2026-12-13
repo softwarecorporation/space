@@ -185,24 +185,53 @@ static int null_streams(void) {
     return puts("NSTask: null streams PASS") < 0 ? 21 : 0;
 }
 
-static int launch_child(void) {
+static int matches_lsof(NSData *output) {
+    static const char records[] =
+        "\ncParent\nu0\nftxt\ntREG\nn/Applications/Parent.app/Contents/MacOS/Parent\n"
+        "f3\nau\ntREG\nn/tmp/marker\nf13\nau\ntCHR\nn/dev/null\nf14\nau\ntCHR\nn/dev/null\n";
+    pid_t pid = getpid();
+    if (pid <= 0) return 0;
+    char prefix[11]; // 'p' and up to ten decimal digits
+    char *start = prefix + sizeof prefix;
+    while (pid) {
+        *--start = '0' + pid % 10;
+        pid /= 10;
+    }
+    *--start = 'p';
+    size_t length = prefix + sizeof prefix - start;
+    const char *bytes = [output bytes];
+    return [output length] == length + sizeof records - 1 &&
+        !memcmp(bytes, start, length) && !memcmp(bytes + length, records, sizeof records - 1);
+}
+
+static int launch_child(int lsof) {
     NSTask *task = [[NSTask alloc] init];
     NSFileHandle *input = [NSFileHandle fileHandleWithNullDevice];
     NSFileHandle *error = [NSFileHandle fileHandleWithNullDevice];
     NSPipe *pipe = [[NSPipe alloc] init];
     if (!task || !input || !error || input == error || !pipe) return 1;
-    [task setLaunchPath:@"/Applications/Parent.app/Contents/Resources/child"];
-    [task setArguments:@[@"first"]];
+    int marker = -1;
+    if (lsof) {
+        marker = open("/tmp/marker", O_CREAT | O_RDWR, 0600);
+        if (marker != 3) return 5;
+        [task setLaunchPath:@"/usr/sbin/lsof"];
+        [task setArguments:@[@"-F", @"fpPcntuaTdDiR", @"+c0", @"-n", @"-P"]];
+    } else {
+        [task setLaunchPath:@"/Applications/Parent.app/Contents/Resources/child"];
+        [task setArguments:@[@"first"]];
+    }
     [task setStandardInput:input];
     [task setStandardError:error];
     [task setStandardOutput:pipe];
     [task launch];
     NSData *output = [[pipe fileHandleForReading] readDataToEndOfFile];
-    if ([output length] != 5 || memcmp([output bytes], "first", 5)) return 2;
-    if ([task terminationStatus] != 37) return 3;
+    if (lsof) {
+        if (close(marker) || !matches_lsof(output)) return 6;
+    } else if ([output length] != 5 || memcmp([output bytes], "first", 5)) return 2;
+    if ([task terminationStatus] != (lsof ? 0 : 37)) return 3;
     [pipe release];
     [task release];
-    return puts("NSTask: child PASS") < 0 ? 4 : 0;
+    return puts(lsof ? "NSTask: lsof PASS" : "NSTask: child PASS") < 0 ? 4 : 0;
 }
 
 int main(int argc, char **argv) {
@@ -210,7 +239,8 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[1], "check")) return check();
     if (!strcmp(argv[1], "null")) return null_streams();
     if (!strcmp(argv[1], "duplicate")) return duplicate_streams();
-    if (!strcmp(argv[1], "child")) return launch_child();
+    if (!strcmp(argv[1], "child")) return launch_child(0);
+    if (!strcmp(argv[1], "lsof")) return launch_child(1);
     if (strcmp(argv[1], "launch")) return 64;
     NSTask *task = [[NSTask alloc] init];
     if (!task) return 1;

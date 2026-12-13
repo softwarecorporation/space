@@ -82,13 +82,22 @@ def main_nib_path(resources, name):
     raise SystemExit(f'missing bundle nib: {name}')
 
 
-def bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection, flat, framework_row, helpers):
+def bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection, flat, framework_row, helpers, lsof):
     selection = [*selection, *helpers]
     has_nib = not flat and 'NSMainNibFile' in info
-    if not has_nib and not selection:
-        return framework_row or None
-    if len(selection) + (2 if has_nib else 0) + bool(framework_row) > BUNDLE_FILE_COUNT:
+    if len(selection) + (2 if has_nib else 0) + bool(framework_row) + bool(lsof) > BUNDLE_FILE_COUNT:
         raise SystemExit(f'bundle selection exceeds {BUNDLE_FILE_COUNT} files')
+    extra = framework_row
+    if lsof:
+        if lsof.is_symlink() or not lsof.is_file() or lsof.stat().st_size != 4096:
+            raise SystemExit('expected a direct single-page Darwin lsof helper')
+        payload = lsof.read_bytes()
+        if not payload.startswith(struct.pack('<III', 0xfeedfacf, 0x1000007, 3)):
+            raise SystemExit('expected an x86_64 Mach-O lsof helper')
+        path = encode_guest_path('/usr/sbin/lsof')
+        extra += struct.pack('<8sII', b'SPBINFO1', len(path), len(payload)) + path + payload
+    if not has_nib and not selection:
+        return extra or None
     relative_root = '' if flat else 'Contents/Resources'
     resources = bundle / relative_root
     if resources.resolve() != resources or not resources.is_dir():
@@ -125,9 +134,9 @@ def bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection, fl
         tag = b'SPBEXEC1' if relative in helpers else b'SPBFILE1'
         header = struct.pack('<8sII', tag, len(path), len(payload))
         record.extend(header + path + payload)
-    if len(record) + len(framework_row) > BOOT_RECORD_LIMIT:
+    if len(record) + len(extra) > BOOT_RECORD_LIMIT:
         raise SystemExit(f'bundle record exceeds {BOOT_RECORD_LIMIT} bytes')
-    record.extend(framework_row)
+    record.extend(extra)
     if has_nib:
         path = encode_guest_path(guest_bundle / 'Contents/Info.plist')
         if len(record) + 16 + len(path) + len(manifest_bytes) > BOOT_RECORD_LIMIT:
@@ -286,7 +295,7 @@ def bundle_dylib(bundle, executable, blob, verified, info_guest_root):
     return payload, info_row
 
 
-def darwin_executable(source, selection, framework_info=False, verified=False, helpers=()):
+def darwin_executable(source, selection, framework_info=False, verified=False, helpers=(), lsof=None):
     path = Path(source)
     basename = source.rstrip('/').rsplit('/', 1)[-1]
     check_component(basename, 'executable or bundle basename')
@@ -315,7 +324,9 @@ def darwin_executable(source, selection, framework_info=False, verified=False, h
     if not path.is_relative_to(bundle) or not path.is_file():
         raise SystemExit(f'missing or external bundle executable: {name}')
     blob = path.read_bytes()
-    if helpers and directory:
+    if lsof and not directory:
+        raise SystemExit('--darwin-lsof requires a Mac bundle')
+    if (helpers or lsof) and directory:
         if not blob.startswith(struct.pack('<II', 0xfeedfacf, 0x1000007)):
             raise SystemExit('Mac bundle helpers require an x86_64 parent')
     elif helpers:
@@ -328,11 +339,11 @@ def darwin_executable(source, selection, framework_info=False, verified=False, h
                             guest_bundle if framework_info else None) if directory else None
     dylib, info_row = selected or (None, b'')
     files = bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection, flat=not directory,
-                               framework_row=info_row, helpers=helpers)
+                               framework_row=info_row, helpers=helpers, lsof=lsof)
     return blob, record, files, dylib
 
 
-def verified_app(source, selection, framework_info=False):
+def verified_app(source, selection, framework_info=False, lsof=None):
     app = Path(source)
     if app.suffix != '.app' or not app.is_dir() or app.is_symlink():
         raise SystemExit('--verify-developer-id requires a macOS .app directory')
@@ -352,7 +363,10 @@ def verified_app(source, selection, framework_info=False):
                     if not directory.is_relative_to(snapshot):
                         raise SystemExit(f'symlink leaves snapshot: {link}')
         codesign(snapshot, '--deep')
-        return darwin_executable(str(snapshot), selection, framework_info, verified=True)
+        # The operator supplies the system helper separately from the signed app.
+        if lsof and lsof.resolve().is_relative_to(app.resolve()):
+            raise SystemExit('Darwin lsof must be external to the verified app')
+        return darwin_executable(str(snapshot), selection, framework_info, verified=True, lsof=lsof)
 
 
 def append_record(out, entries, kind, blob, flags=0):
@@ -372,6 +386,8 @@ parser.add_argument('--bundle-resource', action='append', default=[], metavar='P
                     help='select one file relative to Mac Contents/Resources or the flat iPhone bundle root')
 parser.add_argument('--bundle-helper', action='append', default=[], metavar='PATH',
                     help='select an executable helper under Mac Resources or a flat ARM bundle')
+parser.add_argument('--darwin-lsof', type=Path, metavar='IMAGE',
+                    help='grant a guest /usr/sbin/lsof helper access to parent file names and modes')
 parser.add_argument('--framework-info', action='store_true',
                     help='include Resources/Info.plist of the selected physical versioned framework')
 parser.add_argument('--verify-developer-id', action='store_true',
@@ -409,9 +425,10 @@ for spec in args.specs:
         if args.verify_developer_id:
             if args.bundle_helper:
                 raise SystemExit('--bundle-helper is unsupported with --verify-developer-id')
-            selected = verified_app(source, args.bundle_resource, args.framework_info)
+            selected = verified_app(source, args.bundle_resource, args.framework_info, args.darwin_lsof)
         else:
-            selected = darwin_executable(source, args.bundle_resource, args.framework_info, helpers=args.bundle_helper)
+            selected = darwin_executable(source, args.bundle_resource, args.framework_info,
+                                         helpers=args.bundle_helper, lsof=args.darwin_lsof)
         blob, path_record, file_record, dylib_record = selected
     else:
         blob = Path(source).read_bytes()
@@ -556,6 +573,8 @@ if args.bundle_resource and file_record is None:
     raise SystemExit('--bundle-resource requires a bundle')
 if args.bundle_helper and file_record is None:
     raise SystemExit('--bundle-helper requires a bundle')
+if args.darwin_lsof and file_record is None:
+    raise SystemExit('--darwin-lsof requires a Mac bundle')
 if path_record is not None:
     append_record(out, entries, 25, path_record)
 if file_record is not None:
