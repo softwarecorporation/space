@@ -76,7 +76,7 @@ extern center_default, center_init, center_add, center_remove, center_remove_all
 extern center_retain, center_release, notice_retain, notice_release, notice_copy
 extern error_init, error_create, error_description, error_retain, error_release
 extern exception_init, exception_create, exception_raise, exception_raise_format
-extern handle_open, handle_close, handle_write, handle_read_to_end, handle_retain, handle_release
+extern handle_open, handle_null, handle_close, handle_write, handle_read_to_end, handle_retain, handle_release
 extern pipe_create, pipe_init, pipe_reader, pipe_writer, pipe_retain, pipe_release
 global pipe_class, handle_class
 global stdin_object:data hidden, stdout_object:data hidden, stderr_object:data hidden
@@ -997,8 +997,9 @@ handle_methods: dd 24, 6
     dq write_data_sel, set_object_type, handle_write
     dq retain_sel, object_type, handle_retain
     dq release_sel, void_type, handle_release
-handle_class_methods: dd 24, 4
+handle_class_methods: dd 24, 5
     dq reading_sel, lookup_type, handle_open
+    dq null_device_sel, object_type, handle_null
     dq stdout_sel, object_type, handle_stdout
     dq stderr_sel, object_type, handle_stderr
     dq stdin_sel, object_type, handle_stdin
@@ -1011,6 +1012,7 @@ close_sel: db 'closeFile',0
 write_data_sel: db 'writeData:',0
 read_to_end_sel: db 'readDataToEndOfFile',0
 reading_sel: db 'fileHandleForReadingAtPath:',0
+null_device_sel: db 'fileHandleWithNullDevice',0
 stdin_sel: db 'fileHandleWithStandardInput',0
 stdout_sel: db 'fileHandleWithStandardOutput',0
 stderr_sel: db 'fileHandleWithStandardError',0

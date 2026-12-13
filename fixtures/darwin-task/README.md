@@ -15,10 +15,24 @@ own bytes. Replacing the remaining output five times exercises release of the
 old pipes in Space, which allows four live pipes per activation. The last
 pipe must also transfer bytes. No default stream is closed or redirected.
 
-**Space only:** `scripts/check-foreign-syscalls.sh` runs `darwinrun task check`,
-`darwinrun task launch`, then `darwinrun task check` in one boot. The middle
-command must print `NSTask: sending launch` and exit 127; if `launch` returns,
-the client exits 90 instead. Both checks must exit 0. Do not use `launch` as a
+## Space-only modes
+
+`darwinrun task null` exercises Sloth’s two `fileHandleWithNullDevice` calls
+without launching a child. The client drops the initial handle references
+explicitly in lieu of a pool drain, leaving the task to retain standard input
+and standard error. **Do not run this mode on macOS.** It relies on Space’s
+ownership rules and two null slots per activation. A third handle must be nil
+and a third open must fail with `EMFILE`, while a pipe still transfers data.
+
+The client checks POSIX EOF and full write counts, binary `writeData:` and
+non-nil empty `readDataToEndOfFile`, then `EBADF` after close. A replacement
+reuses the input descriptor. Closing the old handle again and releasing the
+task must leave the replacement and pipe usable. Literal `/dev/null` opens
+must enforce read-only and write-only access; `/dev/nullx` must fail with
+`ENOENT`. Success prints `NSTask: null streams PASS` and exits 0.
+
+`darwinrun task launch` must print `NSTask: sending launch` and exit 127;
+if `launch` returns, the client exits 90 instead. Do not use `launch` as a
 negative test on macOS: it requests an actual launch of `/usr/bin/true`.
 
 ## Rebuild
@@ -28,9 +42,9 @@ From the repository root, using Clang/LLD 19.1.7 and the [10.12 SDK](../darwin-a
 ```sh
 bash fixtures/darwin-task/rebuild.sh \
   .amp/in/orb-backup/apple-cli/apple-sdks/MacOSX10.12.sdk \
-  .amp/in/orb-backup/nstask-fixture/rebuilt
+  .amp/in/orb-backup/task-null-fixture
 ```
 
-The script compares the result byte-for-byte with `task.macho` (18,560 bytes;
-SHA-256 `74ed2538c64860a91d3e3c6659f6ed37714451843ca8c39801d4148ba1992a1a`).
+The script compares the result byte-for-byte with `task.macho` (19,032 bytes;
+SHA-256 `f8264f798d2628d9fb51bfeb6d9ca4aedf238bc8087c4a9f7e0f27028a9438ed`).
 The x86_64 PIE binds `_OBJC_CLASS_$_NSTask` at Foundation ordinal 2.

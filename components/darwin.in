@@ -390,10 +390,6 @@ fn darwin-sys-unlink(pathname: Int) -> Int {
   return 0
 }
 
-fn darwin-sys-getpid() -> Int {
-  return current-task
-}
-
 fn darwin-sys-kill(pid: Int, sig: Int) -> Int {
   if pid < 0 || pid >= proc-count {
     return DARWIN-ESRCH
@@ -402,11 +398,6 @@ fn darwin-sys-kill(pid: Int, sig: Int) -> Int {
     return DARWIN-ESRCH
   }
   return 0
-}
-
-fn darwin-sys-exit(code: Int) -> Int {
-  // Demo only: report status, do not halt the kernel.
-  return code
 }
 
 fn darwin-sys-getcwd(buf: Int, size: Int) -> Int {
@@ -499,10 +490,6 @@ fn darwin-sys-fcntl(fd: Int, cmd: Int, arg: Int) -> Int {
   return DARWIN-ENOSYS
 }
 
-fn darwin-sys-getpagesize() -> Int {
-  return 4096
-}
-
 fn darwin-sys-fstat(fd: Int, buf: Int) -> Int {
   if vfs-stream-valid(fd) != 0 { return DARWIN-EBADF }
   if vfs-fd-valid(fd) == 0 {
@@ -560,14 +547,6 @@ fn darwin-sys-access(path: Int, mode: Int) -> Int {
   return 0
 }
 
-fn darwin-sys-getuid() -> Int {
-  return 0
-}
-
-fn darwin-sys-geteuid() -> Int {
-  return 0
-}
-
 // Duplicate descriptor metadata while sharing the regular-file offset record.
 fn darwin-sys-dup(fd: Int) -> Int {
   if vfs-stream-valid(fd) != 0 {
@@ -592,18 +571,6 @@ fn darwin-sys-dup(fd: Int) -> Int {
     return nfd
   }
   return darwin-sys-dup2(fd, nfd)
-}
-
-fn darwin-sys-fork() -> Int {
-  return posix-sys-fork()
-}
-
-fn darwin-sys-wait4(pid: Int, wstatus: Int, options: Int, rusage: Int) -> Int {
-  return posix-sys-wait4(pid, wstatus, options, rusage)
-}
-
-fn darwin-sys-execve(path: Int, argv: Int, envp: Int) -> Int {
-  return posix-sys-execve(path, argv, envp)
 }
 
 // pipe lite: two vfs fds (type=2) share 4KB ring in side table (max 4 pipes).
@@ -665,15 +632,6 @@ fn darwin-sys-pipe(fds: Int) -> Int {
   return 0
 }
 
-// mmap simplified: a0 addr a1 len a2 prot → posix-sys-mmap (anon).
-fn darwin-sys-mmap(addr: Int, len: Int, prot: Int) -> Int {
-  return posix-sys-mmap(addr, len, prot, 0, -1, 0)
-}
-
-fn darwin-sys-munmap(addr: Int, len: Int) -> Int {
-  return posix-sys-munmap(addr, len)
-}
-
 // path fs-stat size into buf (same shape as fstat).
 fn darwin-sys-stat(path: Int, buf: Int) -> Int {
   let i = 0
@@ -690,24 +648,6 @@ fn darwin-sys-stat(path: Int, buf: Int) -> Int {
   return 0
 }
 
-// BSD SOCK_STREAM=1 DGRAM=2 already match netstack; domain AF_INET=2.
-fn darwin-sys-socket(domain: Int, stype: Int, proto: Int) -> Int {
-  return sock-socket(domain, stype, proto)
-}
-
-fn darwin-sys-connect(fd: Int, ip: Int, port: Int) -> Int {
-  return sock-connect(fd, ip, port)
-}
-
-fn darwin-sys-sendto(fd: Int, buf: Int, len: Int, rip: Int) -> Int {
-  // a3 = remote ip; port defaults 0 for demo (caller may use connect first).
-  return sock-sendto(fd, buf, len, rip, 0)
-}
-
-fn darwin-sys-recvfrom(fd: Int, buf: Int, len: Int) -> Int {
-  return sock-recvfrom(fd, buf, len)
-}
-
 // Trusted, kernel-linked translator, not the Mach-O hardware syscall allowlist.
 fn darwin-dispatch-call(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int, a4: Int) -> Int {
   if num >= DARWIN-SYSCALL-CLASS-UNIX && num < 0x3000000 {
@@ -721,7 +661,7 @@ fn darwin-dispatch-call(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int,
     darwin-init()
   }
   if num == DARWIN-SYS-FORK {
-    return darwin-sys-fork()
+    return posix-sys-fork()
   }
   if num == DARWIN-SYS-READ {
     return darwin-sys-read(a0, a1, a2)
@@ -736,7 +676,7 @@ fn darwin-dispatch-call(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int,
     return darwin-sys-close(a0)
   }
   if num == DARWIN-SYS-WAIT4 {
-    return darwin-sys-wait4(a0, a1, a2, a3)
+    return posix-sys-wait4(a0, a1, a2, a3)
   }
   if num == DARWIN-SYS-UNLINK {
     return darwin-sys-unlink(a0)
@@ -745,16 +685,13 @@ fn darwin-dispatch-call(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int,
     return darwin-sys-chdir(a0)
   }
   if num == DARWIN-SYS-GETPID {
-    return darwin-sys-getpid()
+    return current-task
   }
-  if num == DARWIN-SYS-GETUID {
-    return darwin-sys-getuid()
-  }
-  if num == DARWIN-SYS-GETEUID {
-    return darwin-sys-geteuid()
+  if num == DARWIN-SYS-GETUID || num == DARWIN-SYS-GETEUID {
+    return 0
   }
   if num == DARWIN-SYS-RECVFROM {
-    return darwin-sys-recvfrom(a0, a1, a2)
+    return sock-recvfrom(a0, a1, a2)
   }
   if num == DARWIN-SYS-ACCESS {
     return darwin-sys-access(a0, a1)
@@ -769,22 +706,22 @@ fn darwin-dispatch-call(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int,
     return darwin-sys-pipe(a0)
   }
   if num == DARWIN-SYS-EXECVE {
-    return darwin-sys-execve(a0, a1, a2)
+    return posix-sys-execve(a0, a1, a2)
   }
   if num == DARWIN-SYS-MUNMAP {
-    return darwin-sys-munmap(a0, a1)
+    return posix-sys-munmap(a0, a1)
   }
   if num == DARWIN-SYS-SOCKET {
-    return darwin-sys-socket(a0, a1, a2)
+    return sock-socket(a0, a1, a2) // BSD AF_INET, SOCK_STREAM and SOCK_DGRAM match the netstack
   }
   if num == DARWIN-SYS-CONNECT {
-    return darwin-sys-connect(a0, a1, a2)
+    return sock-connect(a0, a1, a2)
   }
   if num == DARWIN-SYS-RENAME {
     return darwin-sys-rename(a0, a1)
   }
   if num == DARWIN-SYS-SENDTO {
-    return darwin-sys-sendto(a0, a1, a2, a3)
+    return sock-sendto(a0, a1, a2, a3, 0) // remote IP, default port
   }
   if num == DARWIN-SYS-MKDIR {
     return darwin-sys-mkdir(a0, a1)
@@ -802,7 +739,7 @@ fn darwin-dispatch-call(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int,
     return darwin-sys-getcwd(a0, a1)
   }
   if num == DARWIN-SYS-MMAP {
-    return darwin-sys-mmap(a0, a1, a2)
+    return posix-sys-mmap(a0, a1, a2, 0, -1, 0) // anonymous only
   }
   if num == DARWIN-SYS-LSEEK {
     return darwin-sys-lseek(a0, a1, a2)
@@ -811,7 +748,7 @@ fn darwin-dispatch-call(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int,
     return darwin-sys-getattrlist(a0, a1, a2, a3, a4)
   }
   if num == DARWIN-SYS-EXIT {
-    return darwin-sys-exit(a0)
+    return a0 // Report status without halting the kernel.
   }
   if num == DARWIN-MACH-TASK-SELF {
     return 1
@@ -826,7 +763,7 @@ fn darwin-dispatch-call(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int,
     return darwin-sys-fcntl(a0, a1, a2)
   }
   if num == DARWIN-SYS-GETPAGESIZE {
-    return darwin-sys-getpagesize()
+    return 4096
   }
   return DARWIN-ENOSYS
 }

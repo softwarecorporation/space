@@ -592,18 +592,28 @@ static void close_fd(int fd)
     if (close_file(fd) != 0) foundation_unsupported();
 }
 
-struct file_handle *handle_open(const void *cls, const void *sel, const void *path)
+static struct file_handle *open_handle(const void *cls, const char *bytes, int mode)
 {
-    (void)sel;
-    const char *bytes = path_bytes(path);
     if (!bytes) return NULL;
     int (*open_file)(const char *, int) = descriptor_api("_open", sizeof "_open");
-    int fd = open_file(bytes, 0);
+    int fd = open_file(bytes, mode);
     if (fd < 0) return NULL;
     struct file_handle *h = foundation_alloc(cls);
     if (h) h->fd = fd;
     else close_fd(fd);
     return h;
+}
+
+struct file_handle *handle_open(const void *cls, const void *sel, const void *path)
+{
+    (void)sel;
+    return open_handle(cls, path_bytes(path), 0);
+}
+
+struct file_handle *handle_null(const void *cls, const void *sel)
+{
+    (void)sel;
+    return open_handle(cls, "/dev/null", 2); /* O_RDWR */
 }
 
 static __attribute__((noinline)) int standard_handle(struct file_handle *h)

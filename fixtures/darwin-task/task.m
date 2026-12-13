@@ -3,6 +3,8 @@
 #import <Foundation/NSFileHandle.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSTask.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -78,9 +80,69 @@ static int check(void) {
     return puts("NSTask: PASS") < 0 ? 12 : 0;
 }
 
+static int closed_fd(int fd) {
+    char byte;
+    errno = 0;
+    return read(fd, &byte, 1) == -1 && errno == EBADF;
+}
+
+static int null_streams(void) {
+    NSTask *task = [[NSTask alloc] init];
+    NSFileHandle *input = [NSFileHandle fileHandleWithNullDevice];
+    NSFileHandle *error = [NSFileHandle fileHandleWithNullDevice];
+    if (!task || !input || !error || input == error) return 1;
+    int a = [input fileDescriptor], b = [error fileDescriptor];
+    if (a <= STDERR_FILENO || b <= STDERR_FILENO || a == b) return 2;
+    [task setStandardInput:input];
+    [task setStandardError:error];
+    // Space only: drop the initial references in lieu of a pool drain.
+    [input release];
+    [error release];
+    if ([task standardInput] != input || [task standardError] != error ||
+        [input fileDescriptor] != a || [error fileDescriptor] != b) return 3;
+
+    if ([NSFileHandle fileHandleWithNullDevice]) return 4;
+    errno = 0;
+    if (open("/dev/null", O_RDONLY) != -1 || errno != EMFILE) return 5;
+    NSPipe *pipe = [[NSPipe alloc] init];
+    if (!pipe || !transfer([pipe fileHandleForReading], [pipe fileHandleForWriting], 'P')) return 6;
+
+    unsigned char byte, payload[] = {'N', 0, 0xff};
+    if (read(a, &byte, 1) != 0 || write(b, payload, sizeof payload) != sizeof payload) return 7;
+    NSData *data = [NSData dataWithBytes:payload length:sizeof payload];
+    if (!data) return 8;
+    [error writeData:data];
+    NSData *empty = [input readDataToEndOfFile];
+    if (!empty || [empty length] || read(b, &byte, 1) != 0) return 9;
+
+    [input closeFile];
+    if (!closed_fd(a) || write(b, payload, sizeof payload) != sizeof payload) return 10;
+    NSFileHandle *next = [NSFileHandle fileHandleWithNullDevice];
+    if (!next || next == input || next == error || [next fileDescriptor] != a) return 11;
+    [input closeFile];
+    [task release];
+    if (!closed_fd(b) || read(a, &byte, 1) != 0) return 12;
+    if (!transfer([pipe fileHandleForReading], [pipe fileHandleForWriting], 'R')) return 13;
+    [pipe release];
+    if (write(a, payload, sizeof payload) != sizeof payload) return 14;
+    [next closeFile];
+    if (!closed_fd(a)) return 15;
+
+    if (open("/dev/nullx", O_RDONLY) != -1 || errno != ENOENT) return 16;
+    int r = open("/dev/null", O_RDONLY), w = open("/dev/null", O_WRONLY);
+    if (r < 0 || w < 0 || r == w || read(r, &byte, 1) != 0 ||
+        write(w, payload, sizeof payload) != sizeof payload) return 17;
+    if (write(r, payload, sizeof payload) != -1 || errno != EBADF) return 18;
+    errno = 0;
+    if (read(w, &byte, 1) != -1 || errno != EBADF) return 19;
+    if (close(r) || close(w) || !closed_fd(r) || !closed_fd(w)) return 20;
+    return puts("NSTask: null streams PASS") < 0 ? 21 : 0;
+}
+
 int main(int argc, char **argv) {
     if (argc != 2) return 64;
     if (!strcmp(argv[1], "check")) return check();
+    if (!strcmp(argv[1], "null")) return null_streams();
     if (strcmp(argv[1], "launch")) return 64;
     NSTask *task = [[NSTask alloc] init];
     if (!task) return 1;

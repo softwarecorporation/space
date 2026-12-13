@@ -1364,12 +1364,13 @@ sed -n '/^space> darwinrun pipe check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - 
 echo 'PASS: Foundation drains binary data to EOF, refuses live empty pipes and safely reuses descriptors'
 
 run_linked task "$SPACE_DIR/fixtures/darwin-task/task.macho" \
-  'darwinrun task check\ndarwinrun task launch\ndarwinrun task check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+  'darwinrun task check\ndarwinrun task null\ndarwinrun task launch\ndarwinrun task null\ndarwinrun task check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 task_ok=('space> darwinrun task check' 'NSTask: PASS' 'darwin: process exit 0')
+task_null=('space> darwinrun task null' 'NSTask: null streams PASS' 'darwin: process exit 0')
 sed -n '/^space> darwinrun task check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
-  "${task_ok[@]}" 'space> darwinrun task launch' 'NSTask: sending launch' 'darwin: process exit 127' \
-  "${task_ok[@]}" 'space> halt' '  halting on request')
-echo 'PASS: unlaunched tasks copy arguments and retain working pipe endpoints; launch exits 127 and the next check succeeds'
+  "${task_ok[@]}" "${task_null[@]}" 'space> darwinrun task launch' 'NSTask: sending launch' 'darwin: process exit 127' \
+  "${task_null[@]}" "${task_ok[@]}" 'space> halt' '  halting on request')
+echo 'PASS: unlaunched tasks copy arguments and retain pipes and null handles before and after refused launch'
 
 thread_client="$SPACE_DIR/fixtures/darwin-thread/thread.macho"
 run_linked thread "$thread_client" \

@@ -13,6 +13,14 @@ var darwin-bundle-query-tmp: Int = 0 // scratch root length, zero for read-only 
 var darwin-bundle-files: [Int] = [0, 0]
 var darwin-bundle-offsets: [Int] = [0, 0]
 var darwin-bundle-modes: [Int] = [0, 0]
+// Two independent null streams after the pipe slots. Zero is free, otherwise mode + 1.
+const DARWIN-NULL-BASE = 13
+var darwin-null-streams: [Int] = [0, 0]
+
+fn darwin-null-mode(fd: Int) -> Int {
+  if fd < DARWIN-NULL-BASE || fd >= DARWIN-NULL-BASE + 2 { return 0 }
+  return darwin-null-streams[fd - DARWIN-NULL-BASE]
+}
 
 fn darwin-bundle-next(entry: Int) -> Int {
   return entry + 16 + load32(entry + 8) + load32(entry + 12)
@@ -22,6 +30,8 @@ fn darwin-bundle-prepare(rec: Int) -> Int {
   for slot in 0..DARWIN-PIPE-FD-COUNT { darwin-linked-pipe-close(DARWIN-PIPE-FD-BASE + slot) }
   darwin-bundle-files[0] = 0
   darwin-bundle-files[1] = 0
+  darwin-null-streams[0] = 0
+  darwin-null-streams[1] = 0
   darwin-tmp-reset()
   darwin-cwd-size = 0
   darwin-bundle-first = 0
@@ -44,7 +54,8 @@ fn darwin-bundle-prepare(rec: Int) -> Int {
     if 16 + path-size + data-size > end - entry { return 0 }
     let path = entry + 16
     if load8(path) != 47 || load8(path + path-size - 1) != 0 { return 0 }
-    // Packages cannot supply the home, its parent or other user identities.
+    // Packages cannot supply device paths, the home or other user identities.
+    if darwin-path-under(path, path-size - 1, "/dev", 4) { return 0 }
     if darwin-path-under(path, path-size - 1, "/tmp", 4) || darwin-path-under(path, path-size - 1, "/Users", 6) { return 0 }
     let start = 1
     for i in 1..path-size {
@@ -226,6 +237,16 @@ fn darwin-bundle-open(pathva: Int, flags: Int, permissions: Int) -> Int {
   if pos < 0 { return pos }
   let tmp = darwin-bundle-query-tmp
   let mode = flags & 3
+  if pos == 9 && memcmp(darwin-bundle-query, "/dev/null", 9) == 0 {
+    if flags != mode || mode == 3 { return DARWIN-EINVAL }
+    for slot in 0..2 {
+      if darwin-null-streams[slot] == 0 {
+        darwin-null-streams[slot] = mode + 1
+        return DARWIN-NULL-BASE + slot
+      }
+    }
+    return -24 // EMFILE
+  }
   let create = flags & 0x200
   let truncate = flags & 0x400
   let exclusive = flags & 0x800
@@ -270,7 +291,7 @@ fn darwin-bundle-chmod(pathva: Int, permissions: Int) -> Int {
 }
 
 fn darwin-bundle-fd-entry(fd: Int) -> Int {
-  if (fd >= 0 && fd < 3) || darwin-linked-pipe-backing(fd) != 0 { return -45 } // ENOTSUP: not a regular file
+  if (fd >= 0 && fd < 3) || darwin-linked-pipe-backing(fd) != 0 || darwin-null-mode(fd) != 0 { return -45 } // ENOTSUP: not a regular file
   if fd < 3 || fd > 4 { return DARWIN-EBADF }
   let entry = darwin-bundle-files[fd - 3]
   if entry == 0 { return DARWIN-EBADF }
@@ -396,6 +417,14 @@ fn darwin-bundle-path-at(index: Int, dest: Int, capacity: Int) -> Int {
 
 fn darwin-bundle-io(fd: Int, va: Int, n: Int, writing: Int) -> Int {
   writing = writing & 1 // 0 reads, 1 writes; O_RDWR permits both
+  if fd >= DARWIN-NULL-BASE {
+    let mode = darwin-null-mode(fd)
+    if mode == 0 || mode == 2 - writing { return DARWIN-EBADF }
+    if n < 0 || n > 65536 { return DARWIN-EINVAL }
+    if writing == 0 { return 0 }
+    if !darwin-buffer-mapped(va, n, 5) { return DARWIN-EFAULT }
+    return n
+  }
   if fd >= DARWIN-PIPE-FD-BASE { return darwin-linked-pipe-io(fd, va, n, writing) }
   let entry = darwin-bundle-fd-entry(fd)
   if entry < 0 { return DARWIN-EBADF }
@@ -436,6 +465,10 @@ fn darwin-bundle-seek(fd: Int, offset: Int, whence: Int) -> Int {
 }
 
 fn darwin-bundle-close(fd: Int) -> Int {
+  if darwin-null-mode(fd) != 0 {
+    darwin-null-streams[fd - DARWIN-NULL-BASE] = 0
+    return 0
+  }
   if fd >= DARWIN-PIPE-FD-BASE { return darwin-linked-pipe-close(fd) }
   if darwin-bundle-fd-entry(fd) < 0 { return DARWIN-EBADF }
   darwin-bundle-files[fd - 3] = 0

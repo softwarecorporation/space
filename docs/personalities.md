@@ -1609,6 +1609,15 @@ through a shared pipe. A fresh task borrows descriptors 0, 1 and 2. No handle
 is inherited by a child: Space refuses `launch`, and does not implement
 `waitUntilExit`, an exit status, or a working-directory override.
 
+Sloth configures two `fileHandleWithNullDevice` handles for the helper's
+standard input and error. The SDK client's Space-only `null` mode exercises
+that setup alongside a working pipe. The linked Darwin personality reserves
+`/dev` against bundle entries and opens only `/dev/null` in read, write or
+read/write mode. Two independent descriptors per activation return EOF on
+read and discard writes after checking guest memory. A third open fails with
+`EMFILE`. Closing one handle leaves the other and any pipe endpoints intact.
+This does not supply `/usr/sbin/lsof` or authorize process inspection.
+
 Lookup 88 resolves `NSThread` at Foundation ordinal 2. On main, the
 [SDK thread client](../fixtures/darwin-thread/)
 gets the same object from `mainThread` and `currentThread`. Two unstarted

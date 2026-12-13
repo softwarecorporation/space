@@ -21,6 +21,8 @@ build_darwin_providers() {
         body+=(-I"$out")
         if [[ $name == foundation-xml ]]; then
           src="$services/darwin-foundation"; defines=(-DSPACE_FOUNDATION_XML=1)
+          # Scalar copies keep the XML variant inside the same 16 RX pages.
+          body+=(-fno-slp-vectorize)
         fi
         image="$out/$name.elf"
         # Keep plain Foundation below the extended CoreFoundation mapping boundary.
