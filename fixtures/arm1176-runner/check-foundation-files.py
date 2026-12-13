@@ -52,6 +52,14 @@ check('empty',[],[('M',done+'131'),('N',done+'134'),('K',done+'136'),('S',done+'
                   ('T',done+'141'),('V',done+'145')])
 check('selector',[],[('Q',done+'147')]*2)
 check('extension',['board.board'],[('X',done+'137'),('N',done+'134')])
+(app/'board').write_bytes('café'.encode('utf-8'))
+check('text-utf8',['board'],[('u',done+'150'),('w',done+'150'),('d',done+'150')])
+check('text-unselected',[],[('n',done+'150')])
+for label,payload,modes in [('roman',b'caf\x8e','mn'), ('nul',b'ab\x00cd','nr'),
+                            ('oversize',b'a'*256,'n'), ('expanded',b'\x8e'*128,'r'),
+                            ('invalid',b'\xc3\x28','n')]:
+    (app/'board').write_bytes(payload)
+    check('text-'+label,['board'],[(mode,done+'150') for mode in modes])
 valid=plistlib.dumps(['e4','Nf6'])
 for label,payload in [('moves',valid),('trailing',valid+b'x'),('nested',plistlib.dumps(['e4',[]])),
                       ('truncated',valid[:-10]),('oversize',valid.ljust(1025,b' '))]:

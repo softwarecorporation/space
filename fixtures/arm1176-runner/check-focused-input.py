@@ -160,17 +160,20 @@ async def check_textedit(vm,read,qmp,out):
             await asyncio.sleep(.08)
         raise AssertionError(path)
     for attempt in range(2):
-        vm.stdin.write(b'darwinrun --display-info --focused-work-surface TextEdit\n')
+        argument=b' /Applications/TextEdit.app/note' if attempt else b''
+        initial=b'read me' if attempt else b''
+        vm.stdin.write(b'darwinrun --display-info --focused-work-surface TextEdit'+argument+b'\n')
         await read(b'relocations 22\n')
-        await screen(f'launch-{attempt}',b'')
+        await screen(f'launch-{attempt}',initial)
         await input_event('sendkey x')
-        await screen('unfocused',b'')
+        await screen('unfocused',initial)
         # First launch starts at the clamped lower right, second over New.
         await input_event('mouse_move 0 91' if attempt else 'mouse_move -480 -340')
         await input_event('mouse_button 1'); await input_event('mouse_button 0')
         word='space' if not attempt else 'again'
+        if attempt: await input_event('sendkey spc')
         for c in word: await input_event('sendkey '+c)
-        await screen(word,word.encode())
+        await screen(word,b'read me again' if attempt else b'space')
         if not attempt:
             await input_event('mouse_move 0 -91'); await input_event('mouse_button 1')
             await screen('pressed',word.encode(),True)

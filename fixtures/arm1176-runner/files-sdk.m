@@ -51,6 +51,20 @@ int observer(unsigned mode) {
                           !eq([[args lastObject] UTF8String],"beta"))) return 61;
         [probe release]; return mode=='G' ? 148 : 149;
     }
+    if (mode=='u' || mode=='m' || mode=='n' || mode=='r' || mode=='w' || mode=='d') {
+        NSString *name=mode=='d' ? [r[7] stringWithCString:"missing.txt" encoding:NSASCIIStringEncoding] : board;
+        NSString *path=[[bundle bundlePath] stringByAppendingPathComponent:name];
+        if (!path) return 62;
+        NSStringEncoding enc=(mode=='m' || mode=='r') ? NSMacOSRomanStringEncoding :
+                             mode=='w' ? NSASCIIStringEncoding : NSUTF8StringEncoding;
+        NSMutableString *text=[r[8] stringWithContentsOfFile:path encoding:enc error:NULL];
+        if (mode=='u' || mode=='m') {
+            if ([text class]!=r[8] || [text length]!=4 || !eq([text UTF8String],"café")) return 63;
+            [text appendString:board];
+            if (!eq([text UTF8String],"caféboard")) return 64;
+        } else if (text) return 65;
+        [probe release]; [pool drain]; return 150;
+    }
     if (mode=='Q') {
         NSString *name=NSStringFromSelector(@selector(setValue:forKey:));
         if ([name class]!=r[7] || [name length]!=sizeof("setValue:forKey:")-1 || [name retainCount]!=1) return 51;

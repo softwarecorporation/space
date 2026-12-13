@@ -34,6 +34,43 @@ const struct cls fs_data={&data_meta,&foundation_object,"NSData",0,0x4001,sizeof
 extern unsigned fs_open(const char *,const char *);
 extern unsigned fs_read(char *,unsigned,unsigned,unsigned);
 extern int fs_close(unsigned);
+/* NSMacOSRomanStringEncoding, high half in byte order. All map to BMP scalars. */
+static const unsigned short roman[128]=
+    u"ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü"
+    u"†°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø"
+    u"¿¡¬√ƒ≈∆«»…\u00a0ÀÃÕŒœ–—“”‘’÷◊ÿŸ⁄€‹›ﬁﬂ"
+    u"‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔ\uf8ffÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ";
+static id string_from_file(id cls,const char *cmd,id path,unsigned encoding,id *error) {
+    const char *name=bytes_of(path);
+    unsigned stream=name ? fs_open(name,"rb") : 0;
+    if (stream) {
+        unsigned char bytes[string_bytes],utf8[string_bytes];
+        unsigned n=fs_read((char *)bytes,1,sizeof bytes,stream);
+        if (fs_close(stream) || n>=sizeof bytes) goto failed;
+        unsigned used=0;
+        for (unsigned i=0;i<n;i++) {
+            unsigned c=bytes[i];
+            if (!c) goto failed;
+            if (encoding==30 && c>=128) {
+                c=roman[c-128];
+                if (used+2+(c>=2048)>=sizeof utf8) goto failed;
+                if (c>=2048) {
+                    utf8[used++]=0xe0|(c>>12);
+                    utf8[used++]=0x80|((c>>6)&63);
+                } else utf8[used++]=0xc0|(c>>6);
+                c=0x80|(c&63);
+            }
+            if (used>=sizeof utf8-1) goto failed;
+            utf8[used++]=c;
+        }
+        utf8[used]=0;
+        id text=copy_cstring(cls,utf8,encoding==30 ? 4 : encoding);
+        if (text) return autorelease(text,0);
+    }
+failed:
+    if (error) __builtin_trap(); /* No NSError provider yet. */
+    return 0;
+}
 #include "darwin-bundle-manifest.h"
 static id array_from_file(id cls,const char *cmd,id path) {
     const char *name=bytes_of(path);

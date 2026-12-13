@@ -1129,7 +1129,8 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
             ++resolved;
             if (r->kind != S_SYMBOL_STUBS) needed[target[i]] = 1;
             uint32_t cls=exports[target[i]].required_class;
-            if (cls==VA_fs_handle || cls==VA_foundation_array || cls==VA_foundation_mutable_array)
+            if (cls==VA_fs_handle || cls==VA_foundation_array || cls==VA_foundation_mutable_array ||
+                cls==VA_fs_string || cls==VA_fs_mutable_string)
                 needed[stdio_open]=needed[stdio_read]=needed[stdio_close]=1;
             colors |= contains(exports[target[i]].va,4,ARM_COLOR_CODE,sizeof color_code);
         } else if (first == plan.refs) first = i;
