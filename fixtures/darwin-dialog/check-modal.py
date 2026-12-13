@@ -100,14 +100,14 @@ def run(image, out, mode, car=None, scale=1):
                 children='e37db212148bf8bae095504f221a4c16814421fbc030a9ba4bf88ed2b2a039a0'
                 zero='3645ccf3a3d937af501e7bf8ca6b09b0d0c162513591ee0f04f499b11fce350f'
                 both='93030543ddee1a15ed7d35d5d2f071aaeaf2ab00dbd39f0e793af9bac3792a16'
+                def digest(img,x,y,w,h):
+                    crop=b''.join(img[3*(j*1920+x):3*(j*1920+x+w)] for j in range(y,y+h))
+                    return hashlib.sha256(crop).hexdigest()
                 def state(name):
                     if b'darwin: process exit' in (s:=logfile.read_bytes()[mark:]): raise AssertionError(s)
                     img=shot(name)
-                    def digest(x,y,w,h):
-                        crop=b''.join(img[3*(j*1920+x):3*(j*1920+x+w)] for j in range(y,y+h))
-                        return hashlib.sha256(crop).hexdigest()
                     # Three outline lines, guest result count, popup title and search focus.
-                    return digest(538,320,136,66),digest(930,767,190,24),digest(824,267,38,15),pixel(img,1235,260)
+                    return digest(img,538,320,136,66),digest(img,930,767,190,24),digest(img,824,267,38,15),pixel(img,1235,260)
                 for name in ('initial','relaunch'):
                     cmd('darwinrun --display-info --focused-work-surface Sloth')
                     wait(lambda: state(name)==(empty,zero,'a67d0713464940d109e6fa8c41bc571742847e8c959264f1368baecc65667168',focus),
@@ -131,6 +131,20 @@ def run(image, out, mode, car=None, scale=1):
                         hmp('mouse_button 1')
                         wait(lambda: selection('selected',[352]),'first device and disabled Finder action')
                         hmp('mouse_button 0')
+                        # Sloth names the selected process in menuWillOpen: and
+                        # rebuilds the submenu with a disabled <None> for /dev.
+                        hmp('mouse_button 2')
+                        wait(lambda: digest(shot('context'),626,651,160,22)==
+                             '45a6c4f4fc4cd5f702c88eff47c56e79167154a8521fc6195c4ba8c46befd3fc',
+                             'Kill Process "Sloth" (1)')
+                        hmp('mouse_button 0')
+                        assert pixel(shot('open-with'),810,405)==focus
+                        hmp('sendkey ret')
+                        wait(lambda: digest(shot('no-handler'),626,360,160,17)==
+                             '5d7bfb9b38b2f71778bc265d2d69aeb4c92608e57c345af33383521dbae6cdce',
+                             'disabled <None> in Open With')
+                        hmp('sendkey esc')
+                        wait(lambda: selection('restored',[352]),'selection after dismissing Open With')
                         hmp('sendkey down')
                         wait(lambda: selection('next-device',[374]),'second device')
                         hmp('sendkey up')
@@ -152,7 +166,7 @@ def run(image, out, mode, car=None, scale=1):
                     hmp('sendkey ctrl-q')
                     status(0)
                     assert pixel(shot(name+'-closed'),514,234)==bytes.fromhex('0b0909')
-                print('Sloth: refresh, Devices, Expand All, selection, delegate buttons, Read filter, Quit and fresh relaunch passed.')
+                print('Sloth: refresh, Devices, Expand All, selection, Open With dismissal, delegate buttons, Read filter, Quit and fresh relaunch passed.')
                 return
             if sloth:
                 left,top=700,436

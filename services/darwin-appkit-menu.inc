@@ -42,6 +42,7 @@ item_class_methods: dd 24, 1
 item_methods: dd 24, (item_methods_end-$-8)/24
     dq init_item_sel, item_init_type, item_init_title
     dq title_sel, object_types, get_title
+    dq set_title_sel, setter_types, set_text_at_8
     dq .tooltip, object_types, item_tooltip
     dq .set_tooltip, setter_types, item_set_tooltip
     dq .represented, object_types, item_represented

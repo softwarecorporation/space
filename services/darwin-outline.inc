@@ -48,8 +48,7 @@ long outline_row(struct outline_view *v,SEL cmd,const void *item)
     struct outline_cursor c={.row=-1,.item=item};
     return outline_find(v,&c) ? c.next : -1;
 }
-/* No row tracking session exists while validating an external menu. */
-long outline_clicked_row(void) { return -1; }
+long outline_clicked_row(struct outline_view *v) { return v->table.clicked_row_plus_one-1; }
 long outline_selected_row(struct outline_view *v)
 {
     struct tree_node *root=v->tree ? tree_arranged(v->tree) : NULL;
@@ -144,6 +143,18 @@ static struct area outline_body(struct scroll_container *scroll,struct area r)
     int h=coord(header->bounds.h);
     if (h<=0 || h>=r.h-2 || r.w<3) appkit_unsupported();
     return (struct area){r.x+1,r.y+h+1,r.w-2,r.h-h-2};
+}
+static void outline_context(struct projected_control *c,int x,int y,const struct backing *b)
+{
+    struct outline_view *v=scroll_document((void *)c);
+    struct area body=outline_body((void *)c,device_rect(c->frame));
+    if (!v->menu || x<body.x || x>=body.x+body.w || y<body.y || y>=body.y+body.h) return;
+    struct menu *menu=appkit_send(v->menu,"retain");
+    long row=(y-body.y)/outline_line;
+    if (row<body.h/outline_line && outline_item(v,NULL,row)) v->table.clicked_row_plus_one=row+1;
+    menu_popup(menu,NULL,NULL,menu_point(b,x,y),NULL);
+    v->table.clicked_row_plus_one=0;
+    appkit_send(menu,"release");
 }
 static int outline_input(struct projected_control *c,int x,int y,unsigned key)
 {

@@ -60,21 +60,21 @@ static long track_menu_rows(struct menu *menu,struct view_point at,struct popup 
             appkit_send(delegate,"menuWillOpen:",menu);
         }
     }
-    if ((!popup && menu->autoenables) || menu->count>nib_window_children) appkit_unsupported();
+    if (menu->count>nib_window_children) appkit_unsupported();
     if (!menu->count) return 0;
     if (menu->autoenables) {
         unsigned long count=menu->count;
         for (unsigned i=0;i<count;i++) {
             struct menu_item *entry=menu->items[i];
             struct item_state *s=entry->state;
-            if (s->separator) continue;
-            if (s->action && !s->target) appkit_unsupported();
-            int enabled=action_types(s->target,s->action)!=NULL;
-            const char *types=enabled ? action_types(s->target,"validateMenuItem:") : NULL;
+            if (s->separator || s->submenu) continue;
+            const void *target=action_target((const void *)0x50005000,s->target,s->action);
+            int enabled=action_types(target,s->action)!=NULL;
+            const char *types=enabled ? action_types(target,"validateMenuItem:") : NULL;
             if (types) {
                 if (!same_type(types,"c24@0:8@16") && !same_type(types,"B24@0:8@16")) appkit_unsupported();
-                enabled=(signed char)(uintptr_t)appkit_send(s->target,"validateMenuItem:",entry);
-                if (popup->menu!=menu || menu->count!=count || menu->items[i]!=entry) appkit_unsupported();
+                enabled=(signed char)(uintptr_t)appkit_send(target,"validateMenuItem:",entry);
+                if ((popup && popup->menu!=menu) || menu->count!=count || menu->items[i]!=entry) appkit_unsupported();
             }
             s->enabled=!!enabled;
         }
@@ -123,14 +123,19 @@ signed char menu_popup(struct menu *menu,const char *cmd,const void *item,struct
     return selected>0;
 }
 
+static struct view_point menu_point(const struct backing *b,int x,int y)
+{
+    int area[10];
+    if (modal_call2(SPACE_OUTPUT_WORK_AREA,sizeof area,(long)area)) appkit_unsupported();
+    return (struct view_point){b->x+x+area[0]-area[4],area[5]+area[7]-area[1]-b->y-y};
+}
+
 static void track_popup(struct popup *popup,const struct backing *b)
 {
     struct menu *menu=popup->menu;
     if (!menu || !menu->count) return;
-    int area[10];
-    if (modal_call2(SPACE_OUTPUT_WORK_AREA,sizeof area,(long)area)) appkit_unsupported();
     struct area r=device_rect(popup->button.control.frame);
-    struct view_point at={b->x+r.x+area[0]-area[4],area[5]+area[7]-area[1]-b->y-r.y-r.h};
+    struct view_point at=menu_point(b,r.x,r.y+r.h);
     long selected=track_menu_rows(menu,at,popup,0);
     if (selected<=0) return;
     struct menu_item *item=menu->items[selected-1];

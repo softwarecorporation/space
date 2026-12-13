@@ -17,7 +17,7 @@ struct table_header_view { struct scroll_part view; void *menu; };
 struct table_view {
     struct projected_control control;
     const void *display_key;
-    unsigned char reserved[8];
+    long clicked_row_plus_one;
     SEL double_action;
     unsigned long drag_mask[2];
     double alpha;

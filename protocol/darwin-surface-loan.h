@@ -13,6 +13,7 @@
 #define SPACE_SEAT_QUERY      0x3000112L
 #define SPACE_SEAT_WAIT       0x3000116L /* WAIT(generation, 0): sleep until input */
 #define SPACE_WAIT_ONE_TICK   1L /* WAIT(generation, 1): 0 after one empty wake, no frame */
+#define SPACE_WAIT_SECONDARY  2L /* WAIT flag: also accept button 2 (right) */
 #define SPACE_MODAL_POLL      SPACE_SEAT_POLL
 #define SPACE_MODAL_QUERY     SPACE_SEAT_QUERY
 /* Main context only; these operations return -EACCES on a dispatch worker.
@@ -20,7 +21,7 @@
  * SUBMIT(generation) -> 0 or -errno. POLL(generation) -> 1: one SEAT frame
  * on the drained ring, 0: no event, or -errno. Errors use Darwin carry/errno.
  * op 0 ENTER: arg0=0, arg1=x<<32|y; op 1 LEAVE: args 0; op 2 MOTION:
- * ticks, x<<32|y; op 3 BUTTON: ticks, state<<32|1 (left); op 4 KEYBOARD:
+ * ticks, x<<32|y; op 3 BUTTON: ticks, state<<32|button (1 left, 2 right); op 4 KEYBOARD:
  * ticks, 1<<32|normalized key. Button position is last ENTER/MOTION. */
 
 /* Main-context metadata grant: (byte count, writable destination) -> 0.

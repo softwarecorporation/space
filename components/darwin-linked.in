@@ -928,18 +928,18 @@ fn darwin-app-trap(frame: Int) -> Int {
   let b = load64(frame + 16)
   let c = load64(frame + 24)
   if number >= 0x3000110 && number <= 0x3000112 {
-    rc = darwin-surface-call(number, a)
+    rc = darwin-surface-call(number, a, 0)
   }
   if number == 0x3000116 {
     rc = -13
-    if darwin-work-generation != 0 { rc = darwin-surface-call(0x3000111, a) }
+    if darwin-work-generation != 0 { rc = darwin-surface-call(0x3000111, a, b) }
     while rc == 0 {
       // PS/2 is polled on this boot profile. IRQ0 wakes the stopped CPU;
       // retry the full authority/focus check before touching either queue.
       sti(); hlt(); cli()
-      rc = darwin-surface-call(0x3000111, a)
+      rc = darwin-surface-call(0x3000111, a, b)
       // A timed caller can resume on an empty tick, only after revalidation.
-      if b == 1 { break }
+      if (b & 1) != 0 { break }
     }
   }
   if number == 0x3000114 { rc = darwin-output-query(a, b) }
@@ -1121,13 +1121,17 @@ fn darwin-surface-close() -> void {
   darwin-surface-base = 0; darwin-work-generation = 0; darwin-surface-pages = 0
 }
 
+fn darwin-surface-authorized() -> Bool {
+  if darwin-surface-live == 0 || domain-get-current() != darwin-app-domain || domain-user-context() != 0 { return false }
+  if cap-check(darwin-surface-cap, darwin-surface-endpoint, cap-display() | cap-memory()) == 0 { return false }
+  return darwin-work-generation == 0 || out-generation-valid(darwin-work-generation) != 0
+}
+
 // A window may attach only to the one granted pixel backing, never to
 // a window chosen by the client. Hide removes its chrome and keyboard focus.
 fn darwin-window-call(op: Int, arg: Int) -> Int {
-  if darwin-window-loan == 0 || darwin-surface-live == 0 || domain-get-current() != darwin-app-domain || domain-user-context() != 0 { return -13 }
-  if cap-check(darwin-surface-cap, darwin-surface-endpoint, cap-display() | cap-memory()) == 0 { return -13 }
+  if darwin-window-loan == 0 || !darwin-surface-authorized() { return -13 }
   if comp-running != 0 || comp-launcher-open != 0 || comp-count != darwin-window-visible { return -13 }
-  if darwin-work-generation != 0 && out-generation-valid(darwin-work-generation) == 0 { return -13 }
   if op == 0 {
     let r = darwin-app-plan + DARWIN-LI-PLAN-SIZE
     let modal = darwin-surface-base == DARWIN-MODAL-VA
@@ -1169,9 +1173,9 @@ fn darwin-window-call(op: Int, arg: Int) -> Int {
 }
 
 var darwin-seat-position: Int = -1
-var darwin-seat-left: Int = 0
+var darwin-seat-buttons: Int = 0
 var darwin-seat-pressed-inside: Int = 0
-var darwin-seat-pending: Int = -1
+var darwin-seat-pending: Int = 0
 
 fn darwin-surface-seat-reset() -> void {
   let caller = domain-get-current()
@@ -1182,15 +1186,13 @@ fn darwin-surface-seat-reset() -> void {
     ps2-kbd-getchar(); mouse-poll()
   }
   darwin-seat-position = -1
-  darwin-seat-left = mouse-left-pressed()
+  darwin-seat-buttons = mouse-buttons & 3
   darwin-seat-pressed-inside = 0
-  darwin-seat-pending = -1
+  darwin-seat-pending = 0
 }
 
-fn darwin-surface-call(number: Int, gen: Int) -> Int {
-  if darwin-surface-live == 0 || domain-get-current() != darwin-app-domain || domain-user-context() != 0 || !comp-surface-focused() { return -13 }
-  if cap-check(darwin-surface-cap, darwin-surface-endpoint, cap-display() | cap-memory()) == 0 { return -13 }
-  if darwin-work-generation != 0 && out-generation-valid(darwin-work-generation) == 0 { return -13 }
+fn darwin-surface-call(number: Int, gen: Int, wait: Int) -> Int {
+  if !darwin-surface-authorized() || !comp-surface-focused() { return -13 }
   if number != 0x3000110 {
     if darwin-seat-granted == 0 || cap-check(darwin-seat-cap, darwin-surface-endpoint, cap-input()) == 0 { return -13 }
     if darwin-window-loan != 0 && darwin-window-visible == 0 { return -13 }
@@ -1218,10 +1220,15 @@ fn darwin-surface-call(number: Int, gen: Int) -> Int {
   }
   if number != 0x3000111 { return -22 }
   if chan-page-frame-valid(ring) == 0 || load64(ring) != load64(ring + 8) { return -22 }
-  if darwin-seat-pending >= 0 {
-    let state = darwin-seat-pending
-    darwin-seat-pending = -1
-    return chan-page-send-frame(ring, SPDP-OBJ-SEAT, SPDP-SEAT-POINTER-BUTTON, ticks, 1 | (state << 32))
+  let mask = 1 | (wait & 2)
+  darwin-seat-pending = darwin-seat-pending & mask
+  if darwin-seat-pending != 0 {
+    let button = 1
+    if (darwin-seat-pending & 1) == 0 { button = 2 }
+    darwin-seat-pending = darwin-seat-pending - button
+    let state = 0
+    if (darwin-seat-buttons & button) != 0 { state = 1 }
+    return chan-page-send-frame(ring, SPDP-OBJ-SEAT, SPDP-SEAT-POINTER-BUTTON, ticks, button | (state << 32))
   }
   let key = ps2-kbd-getchar()
   // The compositor, not a focused work client, owns its launcher shortcut.
@@ -1236,14 +1243,14 @@ fn darwin-surface-call(number: Int, gen: Int) -> Int {
   let y = mouse-y - load32(win + 8) - COMP-TITLE-BAR-H
   if darwin-work-generation != 0 { x = mouse-x - load32(win + 4); y = mouse-y - load32(win + 8) }
   let prev = darwin-seat-position
-  let left = mouse-left-pressed()
-  let changed = darwin-seat-left != left
-  darwin-seat-left = left
+  let buttons = mouse-buttons & 3
+  let changed = (darwin-seat-buttons ^ buttons) & mask
+  darwin-seat-buttons = buttons
   if x < 0 || x >= comp-surface-width || y < 0 || y >= comp-surface-height {
     darwin-seat-position = -1
     darwin-seat-pressed-inside = 0
     // Native chrome may withdraw focus. Its clicks never become client events.
-    if changed && left != 0 && (darwin-work-generation != 0 || comp-win-in-titlebar(0, mouse-x, mouse-y) != 0) {
+    if (changed & buttons & 1) != 0 && (darwin-work-generation != 0 || comp-win-in-titlebar(0, mouse-x, mouse-y) != 0) {
       comp-handle-click(mouse-x, mouse-y)
       if !comp-surface-focused() { comp-render(); return -13 }
     }
@@ -1252,10 +1259,8 @@ fn darwin-surface-call(number: Int, gen: Int) -> Int {
   }
   let xy = (x << 32) | y
   darwin-seat-position = xy
-  if changed && (left != 0 || darwin-seat-pressed-inside != 0) {
-    darwin-seat-pending = left
-    darwin-seat-pressed-inside = left
-  }
+  darwin-seat-pending = changed & (buttons | darwin-seat-pressed-inside)
+  darwin-seat-pressed-inside = (darwin-seat-pressed-inside | changed) & buttons & mask
   if prev < 0 { return chan-page-send-frame(ring, SPDP-OBJ-SEAT, SPDP-SEAT-POINTER-ENTER, 0, xy) }
   if prev != xy { return chan-page-send-frame(ring, SPDP-OBJ-SEAT, SPDP-SEAT-POINTER-MOTION, ticks, xy) }
   return 0

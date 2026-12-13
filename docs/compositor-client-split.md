@@ -326,7 +326,14 @@ return a **positive** Darwin errno (13 is access denied, 22 is invalid).
 | `0x3000112` QUERY | 0 | Current positive focused-seat generation; safe before touching loan memory. Denied for `--surface`, `--work-surface` and ungranted launches. |
 | `0x3000110` SUBMIT | generation | 0 after consuming one valid surface request. |
 | `0x3000111` POLL | generation | 1 after publishing one focused seat frame, 0 if none. Requires a live seat grant and a drained ring. |
-| `0x3000116` WAIT | generation, mode | Focused work loan only. Same frame as POLL. Mode 0 sleeps across empty polls. Mode 1 sleeps once and returns 0 without writing a frame if the queue is still empty. Both recheck ownership and focus after every wake. |
+| `0x3000116` WAIT | generation, flags | Focused work loan only. Returns 1 for one seat frame on a drained ring. Rechecks ownership and focus after every wake. |
+
+WAIT takes flags in RSI. With zero flags it sleeps across empty polls.
+`SPACE_WAIT_ONE_TICK` (1) limits the wait to one wake and returns 0 without
+a frame if the next poll is empty. `SPACE_WAIT_SECONDARY` (2) enables right
+button events for that call. Combine both flags (3) for a timed wait with
+both buttons. POLL and WAIT without `SPACE_WAIT_SECONDARY` report only the
+left button and discard any pending right button event.
 
 The four little-endian u64 ring header words are **head, tail, capacity=8,
 word-size=8**. Head and tail are word indices, either 0 or 4. Data starts at
@@ -338,8 +345,8 @@ generation is also at byte 4088 for the original bounded client; modifying
 this copy cannot change authority. The [C constants](../protocol/darwin-surface-loan.h)
 and [working client](../fixtures/darwin-spdp/client.c) use this ABI.
 
-Only the app's main execution context may query, submit or poll a display
-loan. A dispatch worker gets `EACCES` before the supervisor touches the ring
+Only the app's main execution context may call QUERY, SUBMIT, POLL or WAIT.
+A dispatch worker gets `EACCES` before the supervisor touches the ring
 or consumes input. The worker still shares the app's pixel and ring mappings.
 
 The focused work loan requires realm input authority and a ready mouse at
@@ -360,13 +367,17 @@ requires its own surface and focus grants.
   through its normal clip. It drops its frame-list reference before resuming.
   DESTROY `[5,4,0,0]` needs no damage. An invalid frame is not presented.
 * **Seat (object 4).** ENTER `[4,0,0,xy]`, LEAVE `[4,1,0,0]`, MOTION
-  `[4,2,ticks,xy]`, BUTTON `[4,3,ticks,(state<<32)|1]`, KEYBOARD
+  `[4,2,ticks,xy]`, BUTTON `[4,3,ticks,(state<<32)|button]`, KEYBOARD
   `[4,4,ticks,(1<<32)|key]`. `xy=(x<<32)|y`, in content-local pixels from
   the top left: the modal starts at `(101,128)` and the work seat at the
   output's physical work origin.
-  A button refers to the last local position. Button 1 is left; state 1/0
-  means pressed/released. Keys are normalized ASCII/control key-downs, not
-  evdev codes or key-up events. No outside position or click is delivered.
+  BUTTON uses the last ENTER or MOTION position. Button 1 is left and 2 is
+  right. State 1 means pressed and 0 means released. When both buttons have
+  pending events, the supervisor sends the left event first. Each release
+  requires a press of the same button inside the content since the last
+  ENTER. LEAVE clears both press records. No outside position or click is
+  delivered. Keys are normalized ASCII/control key-downs, not evdev codes
+  or key-up events.
   The supervisor polls PS/2 only for the live, visible, focused surface after
   checking both endpoint capabilities. Native close/minimize withdraw focus;
   a later poll or submit is denied even while the guest is still executing.

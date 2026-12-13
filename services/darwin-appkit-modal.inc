@@ -224,13 +224,26 @@ static uint32_t blend_color(uint32_t bg,unsigned a,uint32_t foreground)
     return color;
 }
 
+static const struct strike_glyph *next_glyph(const char **text)
+{
+    const unsigned char *p=(const void *)*text;
+    /* The compact strike has only the straight double quote. */
+    if (p[0]==0xe2 && p[1]==0x80 && (p[2]==0x9c || p[2]==0x9d)) {
+        *text+=3;
+        return &glyphs['"'-32];
+    }
+    if (*p<32 || *p>126) appkit_unsupported();
+    ++*text;
+    return &glyphs[*p-32];
+}
+
 static void draw_text(const char *s,struct area r,int x,int y0,int y1,uint32_t foreground)
 {
     const struct backing *b=current_backing();
     int y=r.y+(r.h-strike_height)/2, left=hi(0,r.x),right=lo(b->width,r.x+r.w);
     y0=hi(y0,r.y); y1=lo(y1,r.y+r.h);
-    for (;*s;++s) {
-        const struct strike_glyph *g=&glyphs[*s-32];
+    while (*s) {
+        const struct strike_glyph *g=next_glyph(&s);
         for (int j=0;j<g->h;++j) {
             int py=y+g->y+j;
             if (py<y0 || py>=y1) continue;
@@ -334,6 +347,7 @@ static void track_popup(struct popup *,const struct backing *);
 extern __attribute__((visibility("hidden"))) const char scroll_class[];
 static const void *paint_outline_frame(struct projected_control *,struct area *,int,int);
 static int outline_input(struct projected_control *,int,int,unsigned);
+static void outline_context(struct projected_control *,int,int,const struct backing *);
 
 static int is_popup(const struct projected_control *c)
 {
@@ -375,11 +389,7 @@ static void paint_control(struct projected_control *c,const struct modal *m,int 
     const char *s=appkit_send(value,"UTF8String");
     if (!s || n>255 || s[n]) appkit_unsupported();
     int width=0;
-    for (size_t i=0; i<n; ++i) {
-        unsigned ch=(unsigned char)s[i];
-        if (ch<32 || ch>126) appkit_unsupported();
-        width+=glyphs[ch-32].advance;
-    }
+    for (const char *p=s;p<s+n;) width+=next_glyph(&p)->advance;
     int x=r.x;
     if (item) {
         const struct image *icon=item_read(item)->image;
@@ -798,7 +808,9 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
             if (pointed && unavailable(pointed)) pointed=m.hit=m.pressed=NULL;
             present(&m);
         }
-        long rc=modal_call2(m.work ? SPACE_SEAT_WAIT : SPACE_MODAL_POLL,gen,m.animating || turn ? SPACE_WAIT_ONE_TICK : 0);
+        long flags=m.animating || turn ? SPACE_WAIT_ONE_TICK : 0;
+        if (mode==startup_window) flags|=SPACE_WAIT_SECONDARY;
+        long rc=modal_call2(m.work ? SPACE_SEAT_WAIT : SPACE_MODAL_POLL,gen,flags);
         if (!rc) {
             if (m.animating) { ++m.phase; present(&m); }
             continue;
@@ -826,6 +838,11 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
                     (int)y<r.y+r.h/2-10 || (int)y>=r.y+r.h/2+10) m.hit=NULL;
             }
         } else if (op==1) { pointed=m.hit=m.pressed=NULL; }
+        else if (op==3 && (unsigned)v==2 && mode==startup_window) {
+            if ((v>>32)>1) appkit_unsupported();
+            if ((v>>32) && !m.pressed && pointed && pointed->isa==scroll_class)
+                outline_context(pointed,x,y,b);
+        }
         else if (op==3 && (unsigned)v==1) {
             if ((v>>32)==1) {
                 if (mode==menu_tracking && !pointed) stop_modal(app,NULL,0);

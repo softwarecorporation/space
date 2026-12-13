@@ -57,28 +57,25 @@ static int same_type(const char *a, const char *b)
     return *a == *b;
 }
 
+static const void *action_target(const void *app, const void *target, const char *selector)
+{
+    if (target) return target;
+    /* The current responder chain covers the application and its delegate. */
+    return action_types(app,selector) ? app : appkit_send(app,"delegate");
+}
+
 signed char app_send_action(const void *self, const char *cmd, const char *selector,
                             const void *target, const void *sender)
 {
     (void)cmd;
-    const char *types;
-    if (target) {
-        types = action_types(target, selector);
-        if (!types) appkit_unsupported(); /* No forwarding/unrecognized-selector exception yet. */
-    } else {
-        /* No key or main window is installed in this provider yet. */
-        target = self;
-        types = action_types(target, selector);
-        if (!types) {
-            target = appkit_send(self, "delegate");
-            types = action_types(target, selector);
-        }
-    }
+    const void *receiver=action_target(self,target,selector);
+    const char *types=action_types(receiver,selector);
+    if (!types && target) appkit_unsupported(); /* No forwarding/unrecognized-selector exception yet. */
     if (!types) return 0;
     if (same_type(types, "v24@0:8@16") || same_type(types, "v@:@"))
-        appkit_send(target, selector, sender);
+        appkit_send(receiver, selector, sender);
     else if (same_type(types, "v16@0:8") || same_type(types, "v@:"))
-        appkit_send(target, selector);
+        appkit_send(receiver, selector);
     else appkit_unsupported();
     return 1;
 }

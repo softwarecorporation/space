@@ -105,15 +105,18 @@ now opens its main window. The `sloth-main` mode of
 [check-modal.py](../fixtures/darwin-dialog/check-modal.py) pins Sloth and
 Sparkle and checks initial search focus and the completed refresh count.
 Checking Devices shows `Sloth (2)`. Expand all reveals two `/dev/null`
-handles from the guest helper. Clicking the first child and pressing Down
-then Up moves the selection. Sloth disables Show in Finder for the device
+handles from the guest helper. Right-clicking the selected first child opens
+the outline's archived menu. Sloth supplies `Kill Process "Sloth" (1)` and
+Return opens its Open With submenu with one disabled `<None>` row. Escape
+restores the selection. Down and Up then move it between devices.
+Sloth disables Show in Finder for the device
 and disables Get Info after a click on empty space clears the selection.
 Selecting Read with Down and Return hides
 both rows and changes the count from two to zero. Control-Q asks AppKit to
 terminate through its delegate policy. Both launches exit 0, clear the window
 and return to the shell. Relaunch starts at Any with the filters unchecked.
 This image omits `Defaults.plist`, the sort label reads `(null)` and some
-labels clip. The test does not open a selected file or invoke Open With.
+labels clip. The test does not open a file or reach `NSOpenPanel` in Sloth.
 
 The search field retains a top-level `NSMenu` as its template. The SDK
 guest checks menu identity, clears the outlet, installs a temporary menu
@@ -187,8 +190,13 @@ The `popup-startup` SDK gate uses the focused work seat. Escape restores
 focus without dispatch; Space reopens the menu. Keyboard and pointer selection
 each deliver one action across two launches. Tracking temporarily replaces
 the parent surface and releases the menu seat before calling the target.
-Automatic popup menus use explicit targets and their `validateMenuItem:`
-methods. Standalone menu tracking still requires manual enablement.
+Automatic menus check actions and call `validateMenuItem:` when available.
+Nil targets use the same application then delegate lookup as `sendAction:`.
+Only the startup loop requests secondary button events. A press in the outline
+body tracks its menu with `clickedRow` scoped to the interaction, without
+changing the selection. The compact strike renders curly double quotes as
+straight quotes. The single work surface clears between menu levels, so the
+parent is not visible behind the menu.
 Sloth's validator calls its own `NSWorkspace` category. Libobjc searches the
 executable's bounded `__objc_catlist` in reverse order before framework and
 base methods, without modifying provider classes. This covers method lookup,
@@ -621,8 +629,8 @@ literal leaf name. Missing paths return nil. This does not localize names,
 register a default handler or authorize `openFile:withApplication:`.
 Sloth itself has not reached the Open With picker. Its [menu delegate](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/source/SlothController.m#L1322-L1330)
 rejects processes, and its workspace category rejects `/dev/` paths. Neither
-device row qualifies. The next test needs a guest-visible regular file and
-the contextual menu attached to Sloth's outline. The helper's executable record is filtered out
+device row qualifies. The next test needs a guest-visible regular file.
+The helper's executable record is filtered out
 by default (`showProcessBinaries` is false even in the original plist).
 
 Sloth sizes [Open With icons](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/source/NSWorkspace%2BAdditions.m#L75-L113) before assigning them to menu items.
