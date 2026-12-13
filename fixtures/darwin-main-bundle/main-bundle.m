@@ -1,20 +1,26 @@
 #import <Foundation/NSBundle.h>
+#import <Foundation/NSScriptWhoseTests.h>
 #import <Foundation/NSString.h>
 #include <Block.h>
 #include <stdio.h>
 #include <string.h>
 
 static int deallocations;
+static id compared;
 
 @interface BundleProbe : NSBundle
 @end
 @implementation BundleProbe
+- (BOOL)isEqual:(id)object { compared = object; return YES; }
 - (void)dealloc { ++deallocations; [super dealloc]; }
 @end
 
 static int check_allocated(void) {
     BundleProbe *owned = [BundleProbe new];
-    if (!owned || owned == [NSBundle mainBundle] || [owned retain] != owned) return 6;
+    NSBundle *bundle = [NSBundle mainBundle];
+    if (!owned || !bundle || owned == bundle || [owned retain] != owned) return 6;
+    if ([bundle isEqualTo:owned]) return 10;
+    if (![owned isEqualTo:bundle] || compared != bundle) return 11;
     [owned release];
     if (deallocations) return 7;
     [owned release];
@@ -26,6 +32,7 @@ int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--space-owned")) return check_allocated();
     NSBundle *bundle = [NSBundle mainBundle];
     if (!bundle || bundle != [NSBundle mainBundle]) return 1;
+    if (![bundle isEqualTo:bundle] || [bundle isEqualTo:nil]) return 9;
 
     NSString *(^get_path)(void) = Block_copy(^{ return bundle.executablePath; });
     if (!get_path) return 5;

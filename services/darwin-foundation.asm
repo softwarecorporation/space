@@ -229,7 +229,8 @@ mutable_charset_name equ mutable_charset_export + 14
 section .rodata
 align 8, db 0
 bundle_methods:
-    dd 24, 7
+    dd 24, 8
+    dq .equal, path_bool_type, bundle_equal
     dq path_sel, object_type, executable_path
     dq resource_sel, resource_type, bundle_resource_path
     dq .list_sel, resource_type, bundle_resource_paths
@@ -237,11 +238,12 @@ bundle_methods:
     dq bundle_identifier_sel, object_type, bundle_identifier
     dq bundle_info_sel, lookup_type, bundle_lookup
     dq .info, object_type, bundle_dictionary
+.equal: db 'isEqual:',0
 .info: db 'infoDictionary',0
 .image_sel: db 'imageForResource:',0
 .list_sel: db 'pathsForResourcesOfType:inDirectory:',0
 extern bundle_identifier, bundle_lookup, bundle_dictionary
-extern bundle_image, string_append
+extern bundle_image, string_append, bundle_equal, comparison_equal
 align 8, db 0
 bundle_class_methods:
     dd 24, 2
@@ -487,8 +489,10 @@ root_category_class_methods: dd 24,1
 .sel: db 'cancelPreviousPerformRequestsWithTarget:selector:object:',0
 .type: db 'v40@0:8@16:24@32',0
 align 8, db 0
-root_category_methods: dd 24,1
+root_category_methods: dd 24,2
     dq .sel,.type,delay_perform
+    dq .equal,path_bool_type,comparison_equal
+.equal: db 'isEqualTo:',0
 .sel: db 'performSelector:withObject:afterDelay:',0
 .type: db 'v40@0:8:16@24d32',0
 align 8, db 0

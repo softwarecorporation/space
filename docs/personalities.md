@@ -271,7 +271,15 @@ a 128-record `statfs` buffer, enumerates the volume dictionary and returns
 from `VolumesPopUpButton` setup. With `--display-info --focused-work-surface`,
 AppKit constructs its 892 × 611 window and 27 direct children. Sloth then
 enters its embedded Sparkle framework, which sends `isEqualTo:` to compare
-bundles. This is still before the first presentation.
+bundles. Foundation forwards the comparison to `isEqual:`. Canonical bundles
+compare by identity; the [SDK probe](../fixtures/darwin-main-bundle/) also
+checks a guest override, distinct instances and nil.
+
+Sloth 2.9 reaches `applicationDidFinishLaunching:`. At `0x10000ade2` it
+takes the missing `/usr/sbin/lsof` branch. Its fatal alert stops at
+`initWithFormat:arguments:` (`0x100013b1c`, exit 127), before presentation.
+Showing that diagnostic would still leave process inspection dependent on
+a guest executable and authorized process and file information.
 
 The linked main stack grows down from `0x60010000` to `0x5ff90000`
 (512 KiB, user RW/NX). The loader clears it on entry and return without

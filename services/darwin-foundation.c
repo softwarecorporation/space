@@ -1618,6 +1618,19 @@ static void *slot_owned(void **slot, const void *cls, const void *sel)
 
 extern __attribute__((visibility("hidden"))) const char bundle_class[], legacy_bundle_object[];
 
+signed char comparison_equal(const void *self, const void *cmd, const void *other)
+{
+    (void)cmd;
+    return (signed char)foundation_send(self,"isEqual:",other);
+}
+
+/* Main and framework bundles each have one canonical object per launch. */
+signed char bundle_equal(const void *self, const void *cmd, const void *other)
+{
+    (void)cmd;
+    return self==other;
+}
+
 const void *main_bundle(void)
 {
     /* Pre-count runtimes need no ownership row and may lack launch slots. */

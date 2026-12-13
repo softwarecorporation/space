@@ -12,11 +12,17 @@ twice. Exit 2 means the executable path has no nonempty UTF-8 representation.
 Exit 3 means `NSString.length` differs from the UTF-16 code-unit count derived
 from those bytes. Include a character such as `🚀` in the bundle name to test
 that it counts as two units, not one scalar or four bytes. Exit 4 means `puts`
-failed; exit 5 means `Block_copy` returned null.
+failed; exit 5 means `Block_copy` returned null. Exit 9 means the main bundle's
+`isEqualTo:` rejected itself or accepted `nil`.
 
 On Space, `darwinrun alias --space-owned` tests an allocated `NSBundle`
-subclass separately. The subclass overrides only `dealloc` to count calls
-and invoke `super`. The client retains the new object, releases it once
+subclass separately. Exit 10 means the main bundle compared equal to this
+distinct object. In the reverse direction, the subclass overrides `isEqual:`
+to record its argument and return `YES`. Exit 11 means inherited `isEqualTo:`
+did not pass the main bundle to that override or did not return true.
+
+The subclass also overrides `dealloc` to count calls and invoke `super`.
+The client retains the new object, releases it once
 without deallocation, then releases it again and requires exactly one
 deallocation. Success prints `allocated bundle deallocated`; exits 6–8
 identify allocation/retain, premature deallocation and missing final
