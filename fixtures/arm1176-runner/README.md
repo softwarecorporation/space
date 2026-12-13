@@ -205,10 +205,23 @@ not firmware artwork. The default UIKit key handler maps Ctrl-Q to
 The QEMU check refuses an unfocused work loan, then verifies blank scanout
 before a click, `space` after typing, the pressed New button and an empty
 first line after the guest's `newButtonPressed` runs. It types `draft`, clicks
-Save and appends `s` to verify editing continues. It quits, relaunches
-in the same VM with `/Applications/TextEdit.app/note` as argv[1], checks
-the selected file's `read me` text, appends ` again` and checks both exits
-for status 0. The test adds a read-only resource without editing the executable.
+Save and appends `s` to verify editing continues. All three launches in the
+same VM exit with status 0.
+
+The second launch uses `darwinrun --display-info --focused-work-surface
+--scratch-copy TextEdit note`. The ARM translator takes the bundle root from
+the packaged executable path, copies one selected direct child of at most
+255 bytes to `/tmp/note` and passes that path as argv[1]. An omitted file,
+traversal, absolute path or oversized input fails before ARM entry. The
+original bundle stays read-only. This option does not grant a surface or input.
+
+The editor reads `read me`, appends ` again` and displays its own Saved sheet.
+The test checks the sheet pixels, sends a key while modal, clicks Close and
+types a period. The delegate's `dismissAnimated:` dismisses immediately.
+The app ignores the write result, so the sheet alone cannot prove a save.
+A separate QEMU memory capture showed the scratch file contained exactly
+`read me again` without the later period. The third launch opens the original
+`/Applications/TextEdit.app/note`, which still reads `read me`.
 
 The app requests MacRoman through `stringWithContentsOfFile:encoding:error:`.
 Bundle reads still use the existing selected-resource streams. The

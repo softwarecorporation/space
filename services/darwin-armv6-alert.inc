@@ -153,6 +153,9 @@ static void forget_sheet(void) {
 static void dismiss_sheet(id self,const char *cmd) {
     if (self==ui_state.sheet) { forget_sheet(); repaint(ui_state.visible); }
 }
+static void dismiss_animated(id self,const char *cmd,signed char animated) {
+    dismiss_sheet(self,cmd);
+}
 static void sheet_event(id win,const struct focused_turn *t) {
     if (t->type==focus_key) return;
     id sheet=ui_state.sheet;
@@ -174,7 +177,8 @@ static void sheet_event(id win,const struct focused_turn *t) {
         }
     }
 }
-LIST(sheet_methods,11,{"initWithTitle:buttons:defaultButtonIndex:delegate:context:","@28@0:4@8@12i16@20@24",(imp)init_sheet},
+LIST(sheet_methods,12,{"initWithTitle:buttons:defaultButtonIndex:delegate:context:","@28@0:4@8@12i16@20@24",(imp)init_sheet},
+     {"dismissAnimated:","v12@0:4c8",(imp)dismiss_animated},
      {"presentSheetFromAboveView:","v12@0:4@8",(imp)sheet_above},
      {"setDelegate:","v12@0:4@8",(imp)sheet_delegate},METHOD("delegate","@",sheet_get_delegate),
      {"setTitle:","v12@0:4@8",(imp)sheet_text},{"addButtonWithTitle:","@12@0:4@8",(imp)sheet_add},

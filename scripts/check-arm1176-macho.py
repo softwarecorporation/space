@@ -257,8 +257,12 @@ def ordinary_launches(root, out, args, cases, common, boot):
         for name in ('Info.plist','TextEdit'):
             shutil.copyfile(args.mobiletextedit/name,selected/name)
         (selected/'note').write_bytes(b'read me')
-        image=check('mobiletextedit',selected,[('darwinrun --display-info --work-surface TextEdit',
-                    header+'ARM focused application event source unavailable\ndarwin: process exit 1')],resources=('note',))
+        (selected/'omitted').write_bytes(b'unselected')
+        (selected/'large').write_bytes(b'a'*256)
+        refused=[('darwinrun --scratch-copy TextEdit '+name,'ARM scratch copy unavailable\ndarwin: process exit 2')
+                 for name in ('omitted','../note','/tmp/note','large')]
+        image=check('mobiletextedit',selected,refused+[('darwinrun --display-info --work-surface TextEdit',
+                    header+'ARM focused application event source unavailable\ndarwin: process exit 1')],resources=('note','large'))
         subprocess.run([sys.executable,root/'fixtures/arm1176-runner/check-focused-input.py',image,out,'--textedit'],check=True)
 
     def check_terminal(bundle, label, resources, startup, option):

@@ -16,17 +16,24 @@ static int selected_executable(const char *name,char row[1024]);
 
 /* Keep scratch descriptors private to this call. Only the main guest may
  * use direct children of the linked activation's disposable /tmp root. */
-static int scratch_text(uint32_t name,uint32_t buffer,unsigned n,unsigned writing) {
-    char path[1024];
-    if (child_state==child_running || writing>1 || n>256 || resource_path(name,path) ||
-        strncmp(path,"/tmp/",5) || !path[5] || !strcmp(path+5,".") || !strcmp(path+5,"..")) return -1;
-    for (unsigned i=5;path[i];++i)
-        if (path[i]=='/' || path[i]=='\\' || (unsigned char)path[i]<32) return -1;
-    void *data=n ? span(buffer,n,writing ? rd : wr) : NULL;
+static int scratch_leaf(const char *leaf) {
+    if (!*leaf || !strcmp(leaf,".") || !strcmp(leaf,"..")) return 0;
+    for (;*leaf;++leaf) if (*leaf=='/' || *leaf=='\\' || (unsigned char)*leaf<32) return 0;
+    return 1;
+}
+
+static int scratch_io(const char *path,void *data,unsigned n,unsigned writing) {
     long fd=linked_call3(0x2000005,(long)path,writing ? O_WRONLY|O_CREAT|O_TRUNC : O_RDONLY,0600);
     if (fd<0) return -1;
     long count=linked_call3(writing ? 0x2000004 : 0x2000003,fd,(long)data,n);
     return linked_call(0x2000006,fd,NULL) ? -1 : count;
+}
+
+static int scratch_text(uint32_t name,uint32_t buffer,unsigned n,unsigned writing) {
+    char path[1024];
+    if (child_state==child_running || writing>1 || n>256 || resource_path(name,path) ||
+        strncmp(path,"/tmp/",5) || !scratch_leaf(path+5)) return -1;
+    return scratch_io(path,n ? span(buffer,n,writing ? rd : wr) : NULL,n,writing);
 }
 
 static uint32_t resource_stat(uint32_t va,uint32_t dest) {

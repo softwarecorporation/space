@@ -814,6 +814,24 @@ static void select_flat_bundle(const char *apple) {
     unsigned n=slash-(apple+16); if(n>=sizeof selected_root) return;
     for(unsigned i=0;i<n;++i) selected_root[i]=apple[16+i]; selected_root[n]=0;
 }
+#ifdef SPACE_ARM_TRANSLATOR_V1
+/* An explicit launch request copies one selected flat resource, never the
+ * executable or a host file. The ARM process receives only the scratch path. */
+static int copy_document(const char *leaf,char dest[256]) {
+    char source[1024],data[256];
+    size_t root=strlen(selected_root),n=strlen(leaf)+1;
+    if (!root || root+1+n>sizeof source || 5+n>256 || !scratch_leaf(leaf)) return 0;
+    for (size_t i=0;i<root;++i) source[i]=selected_root[i];
+    source[root]='/';
+    for (size_t i=0;i<n;++i) source[root+1+i]=dest[5+i]=leaf[i];
+    long fd=linked_call3(0x2000005,(long)source,O_RDONLY,0);
+    if (fd<0) return 0;
+    long count=linked_call3(0x2000003,fd,(long)data,sizeof data);
+    if (linked_call(0x2000006,fd,NULL) || count<0 || count>255) return 0;
+    for (unsigned i=0;i<5;++i) dest[i]="/tmp/"[i];
+    return scratch_io(dest,data,count,1)==count;
+}
+#endif
 static uint32_t selected_name(int32_t i,uint32_t dest,uint32_t cap) {
     if (!*selected_root) return 0;
     char row[1024]; const char *s=selected_root; unsigned n=strlen(s)+1;
@@ -1397,6 +1415,13 @@ int main(int argc, char **argv, char **env, char **apple) {
     process_image = 1;
     call.budget = process_turn_steps;
     select_flat_bundle(apple ? apple[0] : NULL);
+    char document[256];
+    if (argc && !strcmp(argv[0],"--scratch-copy")) {
+        if (argc<3 || !copy_document(argv[2],document)) {
+            puts("ARM scratch copy unavailable"); return 2;
+        }
+        ++argv; --argc; argv[1]=document;
+    }
     if (load_process(bytes, argc, argv, apple ? apple[0] : NULL, &call.pc, &sp, &init)) return 2;
 #else
     int inspect = argc == 3 && !strcmp(argv[1],"--inspect-objc1");

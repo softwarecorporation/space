@@ -1,5 +1,6 @@
 """Exercise the focused seat with real QEMU PS/2 input, not a serial event stub."""
 import asyncio
+import hashlib
 import json
 import runpy
 import struct
@@ -145,7 +146,7 @@ async def check_textedit(vm,read,qmp,out):
     async def input_event(command):
         assert not await qmp('human-monitor-command',**{'command-line':command})
         await asyncio.sleep(.12)
-    async def screen(name,text,pressed=False):
+    async def screen(name,text,pressed=False,saved=False):
         path=out/('editor-'+name+'.ppm')
         row=bytearray(b'\xff'*(320*18*3))
         project(row,320,0,1,(320,18),'sans',text,(5,13),13/8,1,0,1)
@@ -155,19 +156,24 @@ async def check_textedit(vm,read,qmp,out):
             def rgb(x,y):
                 pos=3*(640*y+x)
                 return pixels[pos:pos+3].hex()
+            if saved:
+                # Inspected 1x sheet: Saved / File Saved / Close, pointer over Save.
+                sheet=b''.join(pixels[1920*y+624:1920*y+1296] for y in range(192,288))
+                if hashlib.sha256(sheet).hexdigest()!='9632a9913d8a197a99e9ef4fb58ab948d74adc868ec2b423ec9ab188c94da2fc':
+                    await asyncio.sleep(.08)
+                    continue
             if (rgb(130,36)==('236878' if pressed else '415869') and
                 all(pixels[1920*(68+i):1920*(68+i)+960]==row[960*i:960*(i+1)] for i in range(18))): return
             await asyncio.sleep(.08)
         raise AssertionError(path)
-    for attempt in range(2):
-        argument=b' /Applications/TextEdit.app/note' if attempt else b''
+    for attempt,command in enumerate((b'TextEdit',b'--scratch-copy TextEdit note',b'TextEdit /Applications/TextEdit.app/note')):
         initial=b'read me' if attempt else b''
-        vm.stdin.write(b'darwinrun --display-info --focused-work-surface TextEdit'+argument+b'\n')
+        vm.stdin.write(b'darwinrun --display-info --focused-work-surface '+command+b'\n')
         await read(b'relocations 22\n')
         await screen(f'launch-{attempt}',initial)
         await input_event('sendkey x')
         await screen('unfocused',initial)
-        # First launch starts at the clamped lower right, second over New.
+        # The pointer starts at the lower right and returns to New before each quit.
         await input_event('mouse_move 0 91' if attempt else 'mouse_move -480 -340')
         await input_event('mouse_button 1'); await input_event('mouse_button 0')
         word='space' if not attempt else 'again'
@@ -186,9 +192,18 @@ async def check_textedit(vm,read,qmp,out):
             await input_event('mouse_button 1'); await input_event('mouse_button 0')
             await input_event('sendkey s'); await screen('continued',b'drafts')
             await input_event('mouse_move -130 0')
+        elif attempt==1:
+            await input_event('mouse_move 130 -91')
+            await input_event('mouse_button 1'); await input_event('mouse_button 0')
+            await screen('saved',b'read me again',saved=True)
+            await input_event('sendkey x')
+            await input_event('mouse_move 30 219')
+            await input_event('mouse_button 1'); await input_event('mouse_button 0')
+            await input_event('sendkey dot'); await screen('dismissed',b'read me again.')
+            await input_event('mouse_move -160 -219')
         await input_event('sendkey ctrl-q')
         assert await read(b'space> ')==b'ARM interpreted _exit\ndarwin: process exit 0\nspace> '
-    print('PASS MobileTextEdit: focus, editing, New, clean quit and relaunch')
+    print('PASS MobileTextEdit: focus, New, Save sheet, dismissal, clean exits and original document relaunch')
 
 
 async def check(image, out, launch=False, pointer=None, terminal=False, textedit=False):
