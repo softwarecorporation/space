@@ -24,7 +24,7 @@ global error_type, osstatus_string
 global current_app_string
 extern cf_cstring_ptr, cf_copy_cstring
 extern url_from_ref, url_get_path, url_copy_property
-extern http_url_create, url_absolute_string
+extern string_url_create, url_absolute_string
 extern file_url_create, file_url_create_dir, file_url_path, url_is_file
 extern uuid_create, uuid_string
 extern stream_create, stream_open, stream_read, stream_close, stream_status, stream_available, stream_destroy
@@ -1076,7 +1076,7 @@ url_methods: dd 24, 7
 .resource_type: db 'c40@0:8o^@16@24o^@32',0
 align 8, db 0
 url_class_methods: dd 24, 4
-    dq url_factory_sel, stream_factory_type, http_url_create
+    dq url_factory_sel, stream_factory_type, string_url_create
     dq file_url_sel, stream_factory_type, file_url_create
     dq file_url_dir_sel, file_url_dir_type, file_url_create_dir
     dq alloc_sel, retain_type, literal_unsupported ; no ordinary NSObject allocation

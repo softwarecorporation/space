@@ -906,7 +906,7 @@ static const uint8_t *string_bytes(const void *source, size_t *length)
         provider_lookup((const char *)0x50003000, "_objc_msgSend", sizeof "_objc_msgSend");
     if (!send) return NULL;
     size_t n = send(source, "lengthOfBytesUsingEncoding:", 4UL);
-    if (!n || n > max_url_bytes) return NULL;
+    if (n > max_url_bytes) return NULL;
     const uint8_t *bytes = (const void *)send(source, "UTF8String");
     if (!bytes || bytes[n]) return NULL;
     *length = n;
@@ -945,13 +945,13 @@ static struct objc_url *make_url(const uint8_t *absolute, size_t n, const uint8_
     return &url->url;
 }
 
-struct objc_url *http_url_create(const void *cls, const void *cmd, const void *source)
+struct objc_url *string_url_create(const void *cls, const void *cmd, const void *source)
 {
     (void)cmd;
     size_t n;
     if (cls != url_class) literal_unsupported();
     const uint8_t *bytes = string_bytes(source, &n);
-    return bytes && simple_http_url(bytes, n) ? make_url(bytes, n, NULL, 0) : NULL;
+    return bytes && (!n || simple_http_url(bytes, n)) ? make_url(bytes, n, NULL, 0) : NULL;
 }
 
 /* For absolute POSIX paths the URL spelling escapes delimiters, while -path
@@ -1616,7 +1616,7 @@ const void *plist_dictionary_init(const void *self,const void *cmd,const void *f
     const uint8_t *path=string_bytes(file,&length);
     unsigned char bytes[manifest_buffer_size];
     unsigned n=0;
-    if (path && (*(const uint32_t *)0x4ffffff8 & 1)) {
+    if (path && length && (*(const uint32_t *)0x4ffffff8 & 1)) {
         size_t i=0; while (i<length && path[i]) ++i;
         if (i==length) n=read_plist((const char *)path,bytes);
     }

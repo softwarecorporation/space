@@ -53,7 +53,10 @@ align 8, db 0
 extern window_delegate, window_set_delegate
 extern window_initial, window_set_initial
 extern window_prevents, window_set_prevents
+extern window_url, window_set_url
 win_methods: dd 24, (.end-$-8)/24
+    dq represented_url_sel, object_types, window_url
+    dq .set_url, setter_types, window_set_url
     dq .prevents, bool_type, window_prevents
     dq .set_prevents, set_enabled_type, window_set_prevents
     dq initial_sel, object_types, window_initial
@@ -68,8 +71,10 @@ win_methods: dd 24, (.end-$-8)/24
     dq archive_id_sel, count_type, control_uid
     dq dealloc_menu_sel, void_type, projected_window_dealloc
 .end:
+.set_url: db 'setRepresentedURL:',0
 .prevents: db 'preventsApplicationTerminationWhenModal',0
 .set_prevents: db 'setPreventsApplicationTerminationWhenModal:',0
+represented_url_sel: db 'representedURL',0
 align 8, db 0
 content_methods: dd 24, 5
     dq add_subview_sel, setter_types, content_add

@@ -9,7 +9,7 @@ struct open_panel {
     signed char files, directories, multiple;
     const void *urls;
 };
-_Static_assert(sizeof(struct save_panel)==104 && sizeof(struct open_panel)==120, "panel method layout");
+_Static_assert(sizeof(struct save_panel)==112 && sizeof(struct open_panel)==128, "panel method layout");
 
 void *panel_create(const void *cls)
 {

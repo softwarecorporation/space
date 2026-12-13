@@ -494,7 +494,12 @@ document in another process. Other package types are unsupported.
 
 The same client checks the
 `NSOpenPanel → NSSavePanel → NSPanel → NSWindow` hierarchy and independent
-selection options. Like Sloth, the bundled client imports
+selection options. It also checks the `NSWindow.representedURL` assignment
+that follows Sloth's helper check. An empty URL string creates a non-file
+URL. Each window copies its URL independently, survives the caller's pool
+drain and releases the old value on replacement, clearing or teardown.
+This property grants no file access. Sloth itself still stops at the
+missing helper. Like Sloth, the bundled client imports
 `kUTTypeApplicationBundle` from CoreServices for the filter, obtains the
 local Applications URL by indexing the file manager's result and gives it
 to the panel. The rebuild checks the symbol's provider because AppKit also

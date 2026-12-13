@@ -83,6 +83,12 @@ int main(int argc, char **argv) {
 
         NSOpenPanel *other = [NSOpenPanel openPanel];
         if (panel == other || !defaults(panel) || !defaults(other)) return 3;
+        if (panel.representedURL || other.representedURL) return 21;
+        @autoreleasepool {
+            panel.representedURL = [NSURL URLWithString:@""];
+        }
+        if (!panel.representedURL || panel.representedURL.isFileURL ||
+            ![panel.representedURL.absoluteString isEqualToString:@""] || other.representedURL) return 22;
         panel.canChooseFiles = NO;
         panel.canChooseDirectories = YES;
         if (panel.canChooseFiles || !panel.canChooseDirectories || panel.allowsMultipleSelection) return 4;
@@ -100,6 +106,11 @@ int main(int argc, char **argv) {
         if (saved.count != 1 || ![[saved objectAtIndex:0] isEqualToString:@"txt"]) return 7;
         if (!panel.directoryURL.isFileURL || ![panel.directoryURL.path isEqualToString:@"/tmp"]) return 8;
 
+        panel.representedURL = panel.directoryURL;
+        panel.representedURL = panel.representedURL;
+        if (![panel.representedURL.path isEqualToString:@"/tmp"]) return 23;
+        panel.representedURL = nil;
+        if (panel.representedURL || !panel.directoryURL) return 24;
         panel.allowedFileTypes = nil;
         if (panel.allowedFileTypes || !panel.directoryURL) return 9;
         panel.directoryURL = nil;

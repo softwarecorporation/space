@@ -1152,6 +1152,7 @@ struct projected_window {
     signed char prevents_termination;
     struct delegate_slot slot;
     struct projected_control *initial;
+    const void *represented_url;
 };
 
 signed char window_prevents(const struct projected_window *win) { return win->prevents_termination; }
@@ -1210,7 +1211,7 @@ struct projected_search {
 };
 _Static_assert(sizeof(struct projected_search)==136,"NSSearchField storage");
 _Static_assert(sizeof(struct button_cell)==64 && sizeof(struct projected_button)<=88 &&
-    sizeof(struct projected_control)==72 && sizeof(struct projected_window)==88 &&
+    sizeof(struct projected_control)==72 && sizeof(struct projected_window)==96 &&
     sizeof(struct projected_content)==56, "projected window method layout");
 
 static struct view_rect projected_rect(struct nib_rect r) { return (struct view_rect){r.x,r.y,r.w,r.h}; }
@@ -1505,6 +1506,7 @@ void projected_click(struct projected_control *button)
 void projected_window_dealloc(struct projected_window *win)
 {
     set_delegate(&win->slot,NULL);
+    appkit_send(win->represented_url,"release");
     appkit_send(win->content,"release"); appkit_send(win->title,"release");
     appkit_super_dealloc(win,win_class);
 }
@@ -1585,6 +1587,13 @@ static void appkit_replace(const void **slot,const void *v,const char *ownership
     const void *next=appkit_send(v,ownership);
     if (v && !next) appkit_unsupported();
     const void *old=*slot; *slot=next; appkit_send(old,"release");
+}
+
+const void *window_url(const struct projected_window *win) { return win->represented_url; }
+void window_set_url(struct projected_window *win,const char *cmd,const void *value)
+{
+    (void)cmd;
+    appkit_replace(&win->represented_url,value,"copy");
 }
 
 const void *control_tooltip(const struct projected_control *control) { return control->tooltip; }

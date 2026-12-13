@@ -151,9 +151,11 @@ app_properties: dd 16, 1
     dq delegate_sel, app_delegate_attrs
 menu_properties: dd 16, 1
     dq delegate_sel, menu_delegate_attrs
-win_properties: dd 16, 2
+win_properties: dd 16, 3
     dq delegate_sel, win_delegate_attrs
     dq initial_sel, initial_attrs
+    dq represented_url_sel, represented_url_attrs
+represented_url_attrs: db 'T@"NSURL",C',0
 initial_attrs: db 'T@"NSView"',0
 win_delegate_attrs: db 'T@"<NSWindowDelegate>",W',0
 app_delegate_attrs: db 'T@"<NSApplicationDelegate>"',0
@@ -305,7 +307,7 @@ app_unhide_sel: db 'unhide:',0
 send_action_sel: db 'sendAction:to:from:',0
 send_action_type: db 'c40@0:8:16@24@32',0
 section .provider
-appkit_class win, responder_class, responder_meta, 88, win_methods, 0, 8, win_properties
+appkit_class win, responder_class, responder_meta, 96, win_methods, 0, 8, win_properties
 appkit_class menu, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 64, menu_methods, 0, 8, menu_properties
 section .rodata
 class_methods:
