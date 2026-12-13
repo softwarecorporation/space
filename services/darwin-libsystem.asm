@@ -728,6 +728,12 @@ save_context:
 resume_context:
     jmp resume_registers
 
+; Private Unicode scalar membership, independent of the C rune locale.
+times 0xfe4-($-$$) db 0
+db 'ALN1'
+extern guest_alphanumeric
+    jmp guest_alphanumeric
+
 section .text
 save_registers:
     mov [rdi],rbx

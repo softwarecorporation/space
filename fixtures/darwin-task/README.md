@@ -1,4 +1,4 @@
-# Unlaunched NSTask
+# NSTask configuration and synchronous launch
 
 On macOS, run `./fixtures/darwin-task/task.macho check`. Success prints
 `NSTask: PASS` and exits 0 without starting a child. The client checks fresh
@@ -58,6 +58,12 @@ The parent checks register preservation, descriptor ownership, a denied
 data-only copy, a malformed image and recovery after a child page fault.
 Rebuild the parent with `rebuild-child.sh SDK OUTPUT`. Never run it on macOS.
 
+The same check runs `task.macho child` against the same helper. With just a
+resource grant the guest exits 127. With an execution grant the SDK client
+calls `launch`, drains the pipe to EOF, compares `first` and checks
+`terminationStatus` 37. Both the plain and XML providers use this path.
+Run `child` only in Space with the packaged test bundle.
+
 ## Rebuild
 
 From the repository root, using Clang/LLD 19.1.7 and the [10.12 SDK](../darwin-appkit/README.md#rebuild-and-inspect):
@@ -68,6 +74,6 @@ bash fixtures/darwin-task/rebuild.sh \
   .amp/in/orb-backup/task-null-fixture
 ```
 
-The script compares the result byte-for-byte with `task.macho` (23,432 bytes;
-SHA-256 `c5a0072394128ab3670390f9e6bc46775c739fa6c86fa9cb73f8c736e43c214b`).
+The script compares the result byte-for-byte with `task.macho` (23,536 bytes;
+SHA-256 `24c24acc67f9e99d6bb560230a6d979bfb1f187eb6a6ee504fe62707552bc92d`).
 The x86_64 PIE binds `_OBJC_CLASS_$_NSTask` at Foundation ordinal 2.

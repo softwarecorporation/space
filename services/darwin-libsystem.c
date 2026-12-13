@@ -9,6 +9,35 @@
 #include "darwin-random.h"
 #include "darwin-fts.h"
 #include "darwin-statfs.h"
+#include "darwin-alphanumeric-packed.h"
+
+static unsigned range_delta(unsigned *p)
+{
+    unsigned value = 0, shift = 0, digit;
+    do {
+        unsigned i = (*p)++;
+        digit = alphanumeric_delta[i/2] >> (4*(i%2));
+        value |= (digit & 7) << shift;
+        shift += 3;
+    } while (digit & 8);
+    return value;
+}
+
+int guest_alphanumeric(uint32_t c)
+{
+    size_t lo = sizeof alphanumeric_start / sizeof *alphanumeric_start;
+    while (lo && c < alphanumeric_start[lo-1]) --lo;
+    if (!lo) return 0;
+    unsigned p = alphanumeric_offset[lo-1], end = alphanumeric_offset[lo];
+    uint32_t start = alphanumeric_start[lo-1];
+    for (;;) {
+        uint32_t last = start + range_delta(&p);
+        if (c <= last) return 1;
+        if (p == end) return 0;
+        start = last + 1 + range_delta(&p);
+        if (c < start) return 0;
+    }
+}
 
 extern void *copy(void *, const void *, size_t), *fill(void *, int, size_t);
 extern void fatal(void) __attribute__((noreturn));

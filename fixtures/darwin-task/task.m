@@ -185,11 +185,32 @@ static int null_streams(void) {
     return puts("NSTask: null streams PASS") < 0 ? 21 : 0;
 }
 
+static int launch_child(void) {
+    NSTask *task = [[NSTask alloc] init];
+    NSFileHandle *input = [NSFileHandle fileHandleWithNullDevice];
+    NSFileHandle *error = [NSFileHandle fileHandleWithNullDevice];
+    NSPipe *pipe = [[NSPipe alloc] init];
+    if (!task || !input || !error || input == error || !pipe) return 1;
+    [task setLaunchPath:@"/Applications/Parent.app/Contents/Resources/child"];
+    [task setArguments:@[@"first"]];
+    [task setStandardInput:input];
+    [task setStandardError:error];
+    [task setStandardOutput:pipe];
+    [task launch];
+    NSData *output = [[pipe fileHandleForReading] readDataToEndOfFile];
+    if ([output length] != 5 || memcmp([output bytes], "first", 5)) return 2;
+    if ([task terminationStatus] != 37) return 3;
+    [pipe release];
+    [task release];
+    return puts("NSTask: child PASS") < 0 ? 4 : 0;
+}
+
 int main(int argc, char **argv) {
     if (argc != 2) return 64;
     if (!strcmp(argv[1], "check")) return check();
     if (!strcmp(argv[1], "null")) return null_streams();
     if (!strcmp(argv[1], "duplicate")) return duplicate_streams();
+    if (!strcmp(argv[1], "child")) return launch_child();
     if (strcmp(argv[1], "launch")) return 64;
     NSTask *task = [[NSTask alloc] init];
     if (!task) return 1;

@@ -61,6 +61,8 @@ extern array_enumerate, array_next, array_next_batch, enumerator_retain, enumera
 global array_class, owned_array_class, array_enumerator_class
 extern task_init, task_path, task_set_path, task_args, task_set_args, task_in, task_set_in
 extern task_out, task_set_out, task_err, task_set_err, task_retain, task_release
+extern task_launch, task_status
+global launch_helper
 global task_class
 extern thread_current, thread_main, thread_current_is_main, thread_is_main, thread_dictionary, thread_retain, thread_release
 global thread_class:data hidden
@@ -1221,6 +1223,11 @@ foundation_write_log:           ; one Darwin write(2, buffer, count)
     cmp rax,rdx
     jne foundation_unsupported
     ret
+launch_helper:
+    mov eax,0x3000117
+    syscall
+    jc foundation_unsupported
+    ret
 foundation_unsupported:
     mov edi,127
     mov eax,0x2000001
@@ -1247,7 +1254,9 @@ mutable_dict_meta_export: db '_OBJC_METACLASS_$_NSMutableDictionary',0
 assertion_meta_export: db '_OBJC_METACLASS_$_NSAssertionHandler',0
 task_meta_export: db '_OBJC_METACLASS_$_NSTask',0
 align 8, db 0
-task_methods: dd 24, 13
+task_methods: dd 24, 15
+    dq launch_sel, void_type, task_launch
+    dq termination_status_sel, fd_type, task_status
     dq init_sel, object_type, task_init
     dq launch_path_sel, object_type, task_path
     dq set_launch_path_sel, set_object_type, task_set_path
@@ -1261,6 +1270,8 @@ task_methods: dd 24, 13
     dq set_standard_error_sel, set_object_type, task_set_err
     dq retain_sel, object_type, task_retain
     dq release_sel, void_type, task_release
+launch_sel: db 'launch',0
+termination_status_sel: db 'terminationStatus',0
 launch_path_sel: db 'launchPath',0
 set_launch_path_sel: db 'setLaunchPath:',0
 arguments_sel: db 'arguments',0

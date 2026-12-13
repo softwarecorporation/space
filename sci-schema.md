@@ -723,6 +723,9 @@ the guest. Only the stdin singleton reports descriptor zero. Borrowed standard
 streams are not closed on release. Unlaunched `NSTask` instances default to
 these three handles. Assigning a pipe or handle retains the object in guest
 memory; it does not remap a descriptor or grant authority to another process.
+`launch` uses the [synchronous helper trap](#mac-helper-execution) only with
+null input and error handles and an output pipe. The task publishes its
+termination status after closing the writer. A failed launch exits 127.
 `NSPipe` exposes two such handles, one per endpoint. Its class import requires
 a libSystem provider exporting `_pipe`; packaging Foundation alone does not
 supply a pipe. `writeData:` uses the same descriptor that a C client sees via
@@ -895,6 +898,11 @@ or a boot record. A 256-byte allocation map leaves 3840 bytes for 16-byte
 aligned allocations, including copied C Blocks. The personality clears the
 heap with the stack on teardown and before entry. Allocation does not extend
 the address space or grant access to any host object.
+
+Kind 21's private `ALN1` tag at header offset `0xfe4` identifies the
+Unicode scalar membership entry at `0xfe8` (u32 scalar to int predicate).
+Foundation refuses a lookup requiring the table if the tag is missing.
+This entry does not change the C locale or add a dyld export.
 
 Kind 21 may request a second pool with `HEP1` at header offset 4084. This
 layout requires `SYS2` and `GCD2`; unknown `HEP` versions are refused. Only

@@ -31,6 +31,19 @@ def main():
     boot = runpy.run_path(str(scripts / 'check-arm1176-sudoku.py'))['boot']
     boot(image, [('darwinrun Parent', 'darwin: process exit 0')] * 2, out / 'child.log')
 
+    shutil.copyfile(here / 'task.macho', contents / 'MacOS/Parent')
+    cases = [('resource', 'foundation', []), ('helper', 'foundation', [])]
+    if (providers / 'foundation-xml.bin').exists():
+        cases.append(('helper', 'foundation-xml', [f'43:{providers / "xml.bin"}']))
+    for role, variant, extra in cases:
+        image = out / f'task-{role}-{variant}.bin'
+        subprocess.run([sys.executable, scripts / 'pack-sci-image.py', kernel, image,
+                        f'20:{app}', f'21:{providers / "libsystem.bin"}',
+                        f'23:{providers / variant}.bin', f'24:{providers / "libobjc.bin"}',
+                        f'29:{providers / "corefoundation.bin"}', *extra, f'--bundle-{role}', 'child'], check=True)
+        expected = 'NSTask: child PASS\ndarwin: process exit 0' if role == 'helper' else 'darwin: process exit 127'
+        boot(image, [('darwinrun Parent child', expected)] * 2, image.with_suffix('.log'))
+
 
 if __name__ == '__main__':
     main()

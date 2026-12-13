@@ -1340,6 +1340,13 @@ sed -n '/^space> darwinrun sets check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - 
   'darwin: process exit 127' "${set_ok[@]}" 'space> halt')
 echo 'PASS: independent mutable character sets, inverted snapshots and Unicode string trimming'
 
+cp "$BUILD_DIR/libsystem.bin" "$BUILD_DIR/no-aln.bin"
+dd if=/dev/zero of="$BUILD_DIR/no-aln.bin" bs=1 seek=4068 count=4 conv=notrunc status=none
+run_linked missing-alphanumeric "$SPACE_DIR/fixtures/darwin-mutable-character-set/mutable-character-set.macho" \
+  'darwinrun sets check\n' "21:$BUILD_DIR/no-aln.bin" "${foundation[@]:1}" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun sets check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun sets check' 'darwin: process exit 127' 'space> halt')
+
 run_linked literal-strings "$SPACE_DIR/fixtures/darwin-constant-strings/constant-strings.macho" \
   'darwinrun literals\ndarwinrun literals cache-limit\ndarwinrun literals cache-limit reverse\ndarwinrun literals out-of-range\ndarwinrun literals\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"

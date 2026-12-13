@@ -1596,7 +1596,9 @@ and Space, `! (1.2/#beta-7) ?` becomes `(1.2/#beta-7)`; interior characters surv
 Scalar membership and UTF-16 trimming differ: a set containing 🚀 does not
 contain its individual surrogate units, so trimming `🚀A🚀` with it leaves it unchanged.
 The [alphanumeric table](../fixtures/darwin-character-set/README.md#alphanumeric-membership-data)
-matches macOS 27.2 membership through U+10FFFF. Guest sets support up to 64
+matches macOS 27.2 membership through U+10FFFF. Guest libSystem owns the
+packed scalar table and its `ALN1` lookup. Foundation owns whitespace,
+newlines, exceptions and inversion. Guest sets support up to 64
 individual exceptions to the built-in groups. Factory and trim inputs are
 bounded to 4,095 UTF-8 bytes; a trimmed copy cannot contain an interior NUL.
 `bitmapRepresentation` remains unsupported. No kernel or loader change was needed.
@@ -1701,8 +1703,7 @@ launch trap below Foundation. The child has one RX image page and one RW/NX
 stack page. It reads EOF on stdin, borrows the parent's pipe writer for
 stdout and discards stderr. The parent closes its own writer to deliver EOF.
 Exit and fault both clear the payload frames before reuse. Execution is
-synchronous, without a timeout or concurrent pipe drain. This does not
-provide `lsof`, general process creation or `NSTask` launch.
+synchronous, without a timeout or concurrent pipe drain.
 
 Lookup 84 resolves Foundation's `NSProcessInfo` at ordinal 2. The [SDK client](../fixtures/darwin-process-info/)
 reads the same positive PID through `processIdentifier` and `getpid()` within
@@ -1727,15 +1728,21 @@ Space accepts the five SDK box types and refuses out-of-range values and
 or schedule animation.
 
 Signed Sparkle resolves `NSString` at lookup 86 and Foundation's `NSTask` at
-lookup 87 (ordinal 2). The [unlaunched task client](../fixtures/darwin-task/)
+lookup 87 (ordinal 2). The [task client](../fixtures/darwin-task/)
 checks Sloth's `lsofArguments` sequence in QEMU with plain and XML Foundation.
 It copies three arguments, appends `-n` and `-P`, and verifies that subsequent
 edits leave all five task arguments intact. Two tasks copy their launch paths and argument
 arrays and retain their assigned streams independently. Replacing a stream
 releases its prior handle or pipe; the other task can still transfer bytes
-through a shared pipe. A fresh task borrows descriptors 0, 1 and 2. No handle
-is inherited by a child: Space refuses `launch`, and does not implement
-`waitUntilExit`, an exit status, or a working-directory override.
+through a shared pipe. A fresh task borrows descriptors 0, 1 and 2.
+
+`launch` freezes the configuration and runs one explicitly granted static
+helper with null input and error handles and an output pipe. Foundation
+closes the pipe writer before returning. In QEMU the SDK client reads
+`first` to EOF and observes `terminationStatus` 37 on two launches. The
+same bytes packaged as data alone cause exit 127. Default streams, a second
+launch of the same task, `waitUntilExit` and working-directory overrides
+remain unsupported. No host process runs.
 
 Sloth configures two `fileHandleWithNullDevice` handles for the helper's
 standard input and error. The SDK client's Space-only `null` mode exercises

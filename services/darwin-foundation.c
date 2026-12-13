@@ -380,36 +380,6 @@ struct charset { const void *isa; struct set_data *data; };
 _Static_assert(sizeof(struct charset) == 16 && offsetof(struct set_data, exceptions) == 8,
                "NSCharacterSet ABI and immutable singleton prefixes");
 
-#include "darwin-alphanumeric-packed.h"
-
-static unsigned range_delta(unsigned *p)
-{
-    unsigned value = 0, shift = 0, digit;
-    do {
-        unsigned i = (*p)++;
-        digit = alphanumeric_delta[i/2] >> (4*(i%2));
-        value |= (digit & 7) << shift;
-        shift += 3;
-    } while (digit & 8);
-    return value;
-}
-
-static int alphanumeric(uint32_t c)
-{
-    size_t lo = sizeof alphanumeric_start / sizeof *alphanumeric_start;
-    while (lo && c < alphanumeric_start[lo-1]) --lo;
-    if (!lo) return 0;
-    unsigned p = alphanumeric_offset[lo-1], end = alphanumeric_offset[lo];
-    uint32_t start = alphanumeric_start[lo-1];
-    for (;;) {
-        uint32_t last = start + range_delta(&p);
-        if (c <= last) return 1;
-        if (p == end) return 0;
-        start = last + 1 + range_delta(&p);
-        if (c < start) return 0;
-    }
-}
-
 static int base_member(unsigned groups, uint32_t c)
 {
     /* Foundation includes U+200B in whitespace, unlike Unicode White_Space. */
@@ -417,6 +387,8 @@ static int base_member(unsigned groups, uint32_t c)
         c == 0x202f || c == 0x205f || c == 0x3000) return !!(groups & spaces);
     if ((c >= 10 && c <= 13) || c == 0x85 || c == 0x2028 || c == 0x2029) return !!(groups & newlines);
     if (!(groups & (alnum | other))) return 0;
+    if (*(const uint32_t *)0x50000fe4 != UINT32_C(0x314e4c41)) foundation_unsupported(); /* ALN1 */
+    int (*alphanumeric)(uint32_t) = (void *)0x50000fe8;
     return !!(groups & (alphanumeric(c) ? alnum : other));
 }
 
@@ -590,7 +562,7 @@ static void state_lock(unsigned char *lock);
 static void state_unlock(unsigned char *lock);
 
 /* Zero denotes unopened/closed; libSystem reserves descriptors 0..2. */
-struct file_handle { const void *isa; int fd, closing; size_t extra_refs; unsigned users; unsigned char lock; };
+struct file_handle { const void *isa; int fd, closing; size_t extra_refs; unsigned users; unsigned char lock, null_device; };
 extern __attribute__((visibility("hidden"))) struct file_handle const stdin_object, stdout_object, stderr_object;
 struct foundation_pipe {
     const void *isa;
@@ -639,10 +611,12 @@ struct file_handle *handle_open(const void *cls, const void *sel, const void *pa
 struct file_handle *handle_null(const void *cls, const void *sel)
 {
     (void)sel;
-    return open_handle(cls, "/dev/null", 2); /* O_RDWR */
+    struct file_handle *h = open_handle(cls, "/dev/null", 2); /* O_RDWR */
+    if (h) h->null_device = 1;
+    return h;
 }
 
-static __attribute__((noinline)) int standard_handle(struct file_handle *h)
+static __attribute__((noinline)) int standard_handle(const struct file_handle *h)
 {
     return h == &stdin_object || h == &stdout_object || h == &stderr_object;
 }
@@ -1395,7 +1369,7 @@ struct task {
     const void *isa;
     size_t extra_refs;
     struct task_property properties[5];
-    unsigned char defaults, initialized, lock;
+    unsigned char defaults, initialized, lock, launched, finished, status;
 };
 _Static_assert(sizeof(struct task) == 144, "NSTask allocation");
 
@@ -1437,7 +1411,7 @@ static void task_replace(struct task *t, unsigned i, const void *value)
         *next = (struct task_value){value, 0};
     }
     state_lock(&t->lock);
-    if (!t->isa) foundation_unsupported();
+    if (!t->isa || t->launched) foundation_unsupported();
     struct task_property *p = &t->properties[i];
     struct task_value *old = p->current, *borrow = p->borrow[context];
     p->current = next;
@@ -1485,6 +1459,46 @@ TASK_PROPERTY(in, 2)
 TASK_PROPERTY(out, 3)
 TASK_PROPERTY(err, 4)
 #undef TASK_PROPERTY
+
+extern int launch_helper(const char *path, int writer, const char **argv);
+
+void task_launch(struct task *t, const void *sel)
+{
+    state_lock(&t->lock);
+    if (!t->initialized || t->launched) foundation_unsupported();
+    t->launched = 1; /* Freeze configuration before sending any messages. */
+    state_unlock(&t->lock);
+    for (unsigned i = 2; i <= 4; i += 2) {
+        const struct file_handle *h = task_get(t, i);
+        if (!h || h->isa != handle_class || standard_handle(h) || !h->null_device ||
+            !__atomic_load_n(&h->fd, __ATOMIC_RELAXED)) foundation_unsupported();
+    }
+    struct foundation_pipe *output = (void *)task_get(t, 3);
+    if (!output || output->isa != pipe_class) foundation_unsupported();
+    const void *args = task_get(t, 1);
+    size_t count = args ? array_count(args) : 0;
+    if (count > 31) foundation_unsupported();
+    const char *argv[33];
+    argv[0] = path_bytes(task_get(t, 0));
+    if (!argv[0]) foundation_unsupported();
+    for (size_t i = 0; i < count; ++i) {
+        argv[i + 1] = path_bytes(array_object(args, i));
+        if (!argv[i + 1]) foundation_unsupported();
+    }
+    argv[count + 1] = NULL;
+    struct file_handle *writer = pipe_writer(output, sel);
+    t->status = launch_helper(argv[0], begin_io(writer), argv);
+    handle_close(writer, sel);
+    end_io(writer);
+    __atomic_store_n(&t->finished, 1, __ATOMIC_RELEASE);
+}
+
+int task_status(struct task *t, const void *sel)
+{
+    (void)sel;
+    if (!__atomic_load_n(&t->finished, __ATOMIC_ACQUIRE)) foundation_unsupported();
+    return t->status;
+}
 
 struct task *task_retain(struct task *t, const void *sel)
 {
