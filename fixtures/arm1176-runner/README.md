@@ -206,7 +206,7 @@ The QEMU check refuses an unfocused work loan, then verifies blank scanout
 before a click, `space` after typing, the pressed New button and an empty
 first line after the guest's `newButtonPressed` runs. Backspace on the empty
 line does nothing. The test types `drax`, corrects it to `draft` with Backspace
-and `ft`, clicks Save and appends `s` to verify editing continues. All six
+and `ft`, clicks Save and appends `s` to verify editing continues. All eight
 focused launches in the same VM exit with status 0. If the guest accepts the
 key for local editing, Backspace deletes the selection or the previous UTF-8
 scalar. It does not group combining sequences into grapheme clusters.
@@ -243,7 +243,19 @@ run `darwinrun --display-info --focused-work-surface --keep-tmp /tmp/mynewfile.t
 click New, type, click Save and exit with Ctrl-Q. Repeat the command with
 `/tmp/mynewfile.txt` after `TextEdit`. This sixth launch shows `draft`, without
 the unsaved `s`, even after working on another file. Without `--keep-tmp`,
-teardown discards the scratch file. Only the main guest can read
+teardown discards the scratch file.
+
+To choose a name without a bundled file, run
+`darwinrun --display-info --focused-work-surface --keep-tmp /tmp/ideas TextEdit /tmp/ideas`.
+Click in the blank editor, type and save. **New resets the destination** to
+`/tmp/mynewfile.txt`, so skip it on this path. Repeat the command to reopen.
+The last two launches check an explicit Return and a soft wrap. The private
+UIKit rasterizer measures the same glyph advances it draws at 13 points and
+wraps at character boundaries. Controls still fit their label on one line.
+After relaunch, two Backspaces remove the wrapped `x` and the preceding `w`,
+proving the visual break did not enter the saved document.
+
+Only the main guest can read
 and overwrite direct `/tmp` children through these string methods. The
 translator checks the path and guest span before opening, closes each private
 descriptor and leaves ARM stdio read-only. The SDK test checks MacRoman and

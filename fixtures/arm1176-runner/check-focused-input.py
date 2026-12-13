@@ -148,8 +148,11 @@ async def check_textedit(vm,read,qmp,out):
         await asyncio.sleep(.12)
     async def screen(name,text,pressed=False,saved=False):
         path=out/('editor-'+name+'.ppm')
-        row=bytearray(b'\xff'*(320*18*3))
-        project(row,320,0,1,(320,18),'sans',text,(5,13),13/8,1,0,1)
+        lines=text.split(b'\n')
+        height=18*len(lines)
+        row=bytearray(b'\xff'*(320*height*3))
+        for i,line in enumerate(lines):
+            project(row,320,0,1,(320,height),'sans',line,(5,13+18*i),13/8,1,0,1)
         for _ in range(60):
             await qmp('screendump',filename=str(path))
             pixels=path.read_bytes().split(b'\n',3)[3]
@@ -163,9 +166,12 @@ async def check_textedit(vm,read,qmp,out):
                     await asyncio.sleep(.08)
                     continue
             if (rgb(130,36)==('236878' if pressed else '415869') and
-                all(pixels[1920*(68+i):1920*(68+i)+960]==row[960*i:960*(i+1)] for i in range(18))): return
+                all(pixels[1920*(68+i):1920*(68+i)+960]==row[960*i:960*(i+1)] for i in range(height))): return
             await asyncio.sleep(.08)
         raise AssertionError(path)
+    # At 13 points, 29 w's fit the 310-point line but the next x does not.
+    wide=b'w'*29
+    named=b'--keep-tmp /tmp/ideas TextEdit /tmp/ideas'
     launches=(
         (b'--keep-tmp /tmp/mynewfile.txt TextEdit',b''),
         (b'--keep-tmp /tmp/note --scratch-copy TextEdit note',b'read me'),
@@ -174,6 +180,8 @@ async def check_textedit(vm,read,qmp,out):
         (b'--keep-tmp /tmp/note TextEdit /tmp/note',b'read me again'),
         (b'TextEdit /tmp/note',b''),
         (b'--keep-tmp /tmp/mynewfile.txt TextEdit /tmp/mynewfile.txt',b'draft'),
+        (named,b''),
+        (named,b'ideas\n'+wide+b'\nx'),
     )
     for attempt,(command,initial) in enumerate(launches):
         if attempt==3:
@@ -187,7 +195,23 @@ async def check_textedit(vm,read,qmp,out):
         await screen(f'launch-{attempt}',initial)
         await input_event('sendkey x')
         await screen('unfocused',initial)
-        if attempt==4:
+        if command==named:
+            await input_event('mouse_button 1'); await input_event('mouse_button 0')
+            if not initial:
+                for key in (*'ideas','ret',*wide.decode(),'x'):
+                    await input_event('sendkey '+key)
+                await screen('wrapped',b'ideas\n'+wide+b'\nx')
+                await input_event('mouse_move 130 -91')
+                await input_event('mouse_button 1'); await input_event('mouse_button 0')
+                await screen('named-save',b'ideas\n'+wide+b'\nx',saved=True)
+                await input_event('mouse_move 30 219')
+                await input_event('mouse_button 1'); await input_event('mouse_button 0')
+                await input_event('mouse_move -160 -128')
+            else:
+                # A visual wrap must not add a newline to the saved text.
+                for _ in range(2): await input_event('sendkey backspace')
+                await screen('reflow',b'ideas\n'+wide[:-1]+b'\n')
+        elif attempt==4:
             # The missing-file error must leave a usable editor, not just a blank frame.
             await input_event('mouse_button 1'); await input_event('mouse_button 0')
             await input_event('sendkey a'); await screen('missing',b'a')

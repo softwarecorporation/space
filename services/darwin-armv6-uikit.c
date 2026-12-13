@@ -375,27 +375,15 @@ static unsigned text_rgb(struct rgb_color *color) {
     }
     return value;
 }
+__attribute__((naked)) void uikit_document(id win,const struct box *b,unsigned rgb,const char *text) {
+    __asm__("svc #0x80\n bx lr");
+}
 static void paint_text(id obj,struct box b) {
     struct text_view *v=(struct text_view *)obj;
     struct rgb_color *bg=background(obj,0);
     if (bg && CGColorGetAlpha(bg)==1) panel(b,text_rgb(bg));
     const char *s=text_bytes(v);
     if (!s || b.w<10 || b.h<18) return;
-    unsigned ink=text_rgb(v->color);
-    int lines=1;
-    for (const char *p=s;*p;++p) if (*p=='\n' || (*p=='\r' && p[1]!='\n')) ++lines;
-    struct box row={b.x+4,b.y,b.w-8,18};
-    while (*s) {
-        char label[256]; unsigned n=0;
-        while (*s && *s!='\r' && *s!='\n' && n<sizeof label-1) {
-            unsigned char c=*s++;
-            label[n++]=c>=32 && c<=126 ? c : '?';
-        }
-        if (*s=='\r') ++s;
-        if (*s=='\n') ++s;
-        if (18*lines-- > b.h) continue;
-        label[n]=0;
-        if (n) uikit_raster(ui_state.visible,&row,ink,(unsigned)label);
-        row.y+=18;
-    }
+    struct box body={b.x+4,b.y,b.w-8,b.h};
+    uikit_document(ui_state.visible,&body,text_rgb(v->color),s);
 }

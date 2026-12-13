@@ -983,8 +983,8 @@ static int linked_svc(uint32_t pc) {
         if (rc) { puts(rc == -EACCES ? "ARM display metadata denied" : "ARM display metadata unavailable"); exit(1); }
         for (unsigned i=0;i<4;++i) rect[i]=(float)logical[i];
         memcpy(out,rect,sizeof rect);
-    } else if (uikit_mapped && pc==VA_uikit_raster) {
-        cpu.r[0]=work_raster(cpu.r[0],cpu.r[1],cpu.r[2],cpu.r[3]);
+    } else if (uikit_mapped && (pc==VA_uikit_raster || pc==VA_uikit_document)) {
+        cpu.r[0]=work_raster(cpu.r[0],cpu.r[1],cpu.r[2],cpu.r[3],pc==VA_uikit_document);
     } else if (uikit_mapped && pc==VA_uikit_window_action) {
         long rc=window_action(cpu.r[0],cpu.r[1],cpu.r[2]);
         if (rc) { puts(rc==-EINVAL ? "ARM window geometry unsupported" : "ARM window presentation denied"); exit(1); }
