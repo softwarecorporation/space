@@ -907,12 +907,13 @@ if [[ -n ${LIBUNWIND_DIR:-} ]]; then
 fi
 
 run_linked string-split "$SPACE_DIR/fixtures/darwin-string-split/split.macho" \
-  'darwinrun split check\ndarwinrun split capacity\ndarwinrun split overflow\ndarwinrun split check\n' \
+  'darwinrun split check\ndarwinrun split capacity\ndarwinrun split overflow\ndarwinrun split surrogate\ndarwinrun split past\ndarwinrun split check\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 split_ok=('NSString split: PASS' 'darwin: process exit 0')
 sed -n '/^space> darwinrun split check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   'space> darwinrun split check' "${split_ok[@]}" 'space> darwinrun split capacity' "${split_ok[@]}" \
   'space> darwinrun split overflow' 'NSString split: 33 parts' 'darwin: process exit 127' \
+  'space> darwinrun split surrogate' 'darwin: process exit 127' 'space> darwinrun split past' 'darwin: process exit 127' \
   'space> darwinrun split check' "${split_ok[@]}" 'space> halt' '  halting on request')
 
 run_linked array-arguments "$SPACE_DIR/fixtures/darwin-array-arguments/array-arguments.macho" \

@@ -2884,6 +2884,36 @@ static const void *string_piece(const char *s, size_t length)
     return bytes ? owned_string(bytes, length, units) : NULL;
 }
 
+int string_int(const void *string, const char *cmd)
+{
+    (void)cmd;
+    size_t n, i = 0;
+    const char *s = utf8(string, &n);
+    while (i < n && (s[i] == ' ' || (s[i] >= '\t' && s[i] <= '\r'))) ++i;
+    int negative = i < n && s[i] == '-';
+    if (negative || (i < n && s[i] == '+')) ++i;
+    int64_t value = 0;
+    while (i < n && s[i] >= '0' && s[i] <= '9') {
+        value = value * 10 + (s[i++] - '0');
+        if (value > INT32_MAX) return negative ? INT32_MIN : INT32_MAX;
+    }
+    return negative ? -value : value;
+}
+
+const void *string_from_index(const void *string, const char *cmd, size_t index)
+{
+    (void)cmd;
+    size_t n, i = 0;
+    const char *s = utf8(string, &n);
+    while (index) {
+        if (i == n) foundation_unsupported();
+        size_t width = 1 + (next_scalar(s, n, &i) > 0xffff);
+        if (index < width) foundation_unsupported(); /* isolated low surrogate */
+        index -= width;
+    }
+    return foundation_borrow(string_piece(s + i, n - i));
+}
+
 static const void *path_leaf(const char *s, size_t end)
 {
     while (end > 1 && s[end - 1] == '/') --end;

@@ -275,8 +275,14 @@ string_methods:
     dq .suffix, path_bool_type, string_has_suffix
     dq .cstring, .cstring_type, string_get_cstring
     dq .split, lookup_type, string_split
+    dq .from_index, at_type, string_from_index
+    dq .int, fd_type, string_int
     dq .last, object_type, string_last_component
 .end:
+extern string_int
+.int: db 'intValue',0
+extern string_from_index
+.from_index: db 'substringFromIndex:',0
 extern string_last_component
 .last: db 'lastPathComponent',0
 extern string_init_format, string_init_data

@@ -18,6 +18,14 @@ static int check(void) {
                      (NSString *[]){@"⌘", @"⇧", @"K"}, 3)) return 1;
         NSString *s = [@"→|猫\0🚀→|→|" stringByAppendingString:@"猫\0🚀→|"];
         NSString *sep = [@"→" stringByAppendingString:@"|"];
+        if ([[ @"p123" substringFromIndex:1] intValue] != 123 ||
+            [@" \t-42x" intValue] != -42 || [@"+7\09" intValue] != 7 ||
+            [@"x8" intValue] || [@"2147483648" intValue] != INT32_MAX ||
+            [@"-2147483649" intValue] != INT32_MIN) return 9;
+        if (![[s substringFromIndex:0] isEqualToString:s] ||
+            ![[s substringFromIndex:3] isEqualToString:@"\0🚀→|→|猫\0🚀→|"] ||
+            ![[s substringFromIndex:6] isEqualToString:@"→|→|猫\0🚀→|"] ||
+            ![[s substringFromIndex:s.length] isEqualToString:@""]) return 8;
         parts = [[s componentsSeparatedByString:sep] retain];
         singleton = [[sep componentsSeparatedByString:@""] retain];
         if (!matches([@"ababa" componentsSeparatedByString:@"aba"],
@@ -38,6 +46,8 @@ static int check(void) {
 
 int main(int argc, char **argv) {
     if (argc != 2) return 64;
+    if (!strcmp(argv[1], "surrogate")) { [@"🚀" substringFromIndex:1]; return 91; }
+    if (!strcmp(argv[1], "past")) { [@"猫" substringFromIndex:2]; return 92; }
     if (!strcmp(argv[1], "overflow")) {
         static const char marker[] = "NSString split: 33 parts\n";
         if (write(1, marker, sizeof marker - 1) != sizeof marker - 1) return 5;

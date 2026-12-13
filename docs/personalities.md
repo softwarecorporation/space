@@ -302,10 +302,20 @@ centers the progress indicator. Both launches started the spinner and
 requested a high-priority global queue (priority 2) at `0x10000b985`.
 With the helper grant, both runs retained the queue, submitted the refresh
 at `0x10000b9cc` and reached `+[FSUtils mountedFileSystems]` on the worker.
-Its `0x43c98`-byte frame exceeds the 64 KiB worker stack. QEMU recorded a
-CPL3 write fault at `0x60fcbe28` as the call at `0x10000446c` tried to push
-its return address, before `getfsstat` entered. Both launches returned −1
-to the shell without a process list. Without the grant, launch still exits 127.
+Its `0x43c98`-byte frame now fits. Both launches passed `getfsstat`, parsed
+helper output with `substringFromIndex:` and converted the PID with `intValue`.
+They exit 127 at the worker's `+[NSRunningApplication runningApplicationWithProcessIdentifier:]`
+send at `0x100003c13`, before a process list appears. AppKit code remains
+non-executable on the worker. A PID lookup needs a worker-safe identity
+contract, not access to the seat or the host process list. Without the grant,
+launch still exits 127.
+
+The [string SDK client](../fixtures/darwin-string-split/split.m) checks UTF-16
+suffix offsets across supplementary scalars and embedded NULs. Past-end and
+split-surrogate offsets terminate the guest rather than returning invalid UTF-8.
+`intValue` accepts an ASCII decimal prefix with optional whitespace and sign,
+returns zero without digits and clamps to signed 32-bit bounds.
+
 The [connected SDK client](../fixtures/darwin-application-main/connected.m)
 checks that an outline stores and clears its double action and keeps local
 and external drag masks separate. These are table settings only. They do
@@ -324,9 +334,13 @@ checks that restoring the control also restores its action.
 
 The linked main stack grows down from `0x60010000` to `0x5ff90000`
 (512 KiB, user RW/NX). The loader clears it on entry and return without
-moving argv or the private heap. The worker keeps its separate 64 KiB
-stack. Libobjc still limits stack spelling and weak-slot checks to the
-original upper 64 KiB. The [SDK volume probe](../fixtures/darwin-statfs/)
+moving argv or the private heap. A bound worker gets a separate 512 KiB
+RW/NX stack at `[0x60f90000, 0x61010000)`, cleared on teardown. Its top
+and the adjacent queue page have not moved. Libobjc accepts worker stack
+storage only from that stack; main's checks still cover the upper 64 KiB.
+The [worker probe](../fixtures/darwin-dispatch-worker/) preserves 80 page
+markers and distinct errno slots across a switch in a 320 KiB frame.
+The [SDK volume probe](../fixtures/darwin-statfs/)
 checks short and full writes and an untouched final record on the stack.
 
 Sloth's 15 menu control connectors without `NSDestination` request responder
