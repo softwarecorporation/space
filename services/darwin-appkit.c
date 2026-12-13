@@ -178,17 +178,17 @@ void *wc_window(const struct window_controller *self, const void *cmd)
 #include "darwin-image.h"
 #define bundle_unsupported appkit_unsupported
 #include "darwin-bundle-path.h"
-#include "darwin-icon-api.h"
+#include "darwin-workspace-api.h"
 
 void *image_init_file(void *image, const void *cmd, const void *path)
 {
-    const struct icon_api *api = icon_api();
+    const struct workspace_api *api = workspace_api();
     return api ? api->init_file(image, cmd, path) : NULL;
 }
 
 static void *bundle_icon(const void *key)
 {
-    const struct icon_api *api = icon_api();
+    const struct workspace_api *api = workspace_api();
     return api ? api->bundle(key, NULL) : NULL;
 }
 

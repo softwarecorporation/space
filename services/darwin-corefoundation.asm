@@ -845,9 +845,9 @@ dd provider_image_size
 db 'CFR2'
 
 section .string_exports progbits alloc noexec nowrite align=8
-extern icon_init_file, bundle_icon
-db 'ICON0001'
-dq icon_init_file, bundle_icon
+extern icon_init_file, bundle_icon, file_type, type_conforms, bundle_at_path
+db 'WKSP0001'
+dq workspace_api, 0
 extern manifest_identifier
 db 'BNDLID01'
 dq manifest_identifier
@@ -873,6 +873,7 @@ dq bundle_dictionary_copy
 
 section .rodata
 align 8, db 0
+workspace_api: dq icon_init_file, bundle_icon, file_type, type_conforms, bundle_at_path
 identifier_meta: dq DARWIN_ROOT_META,DARWIN_STRING_META,0,0,identifier_meta_ro
 identifier_ro: dd 0,16,16,0
     dq 0,identifier_class_name,DARWIN_IMMUTABLE_METHODS,0,0,0,0

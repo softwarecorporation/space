@@ -85,13 +85,8 @@ void *icon_init_file(void *object, const void *cmd, const void *path)
     const unsigned objc = (1 << 3) | (1 << 5); /* bridged NSData and AppKit body selectors */
     if (!self || !path || (*(const uint32_t *)0x4ffffff8 & needed) != needed ||
         (*(const uint32_t *)0x50003ffc & objc) != objc) return NULL;
-    uintptr_t (*send)(const void *, const char *, ...) = (void *)0x50003ff0;
-    size_t len = send(path, "lengthOfBytesUsingEncoding:", 4UL);
-    if (!len || len >= 1024) return NULL; /* Darwin MAXPATHLEN includes the terminator. */
-    const char *name = (const char *)send(path, "UTF8String");
+    const char *name = (const char *)workspace_text(path).p;
     if (!name) return NULL;
-    for (size_t i = 0; i < len; ++i) if (!name[i]) return NULL;
-    if (name[len]) return NULL;
 
     int (*open_file)(const char *, int) = LIBC(open);
     int (*close_file)(int) = LIBC(close);

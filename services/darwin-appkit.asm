@@ -51,7 +51,7 @@ string_export 'NSControlTextDidChangeNotification', 'NSControlTextDidChangeNotif
 string_exports_finish
 section .string_exports
 times (DARWIN_RUNNING_APP-8-0x50182000)-($-$$) db 0
-db 'PID3'
+db 'PID4'
 dd workspace_class
 global current_running_app:data hidden
 current_running_app: dq running_app_class
@@ -733,12 +733,14 @@ workspace_class_methods: dd 24,2
     dq alloc_sel, object_types, appkit_unsupported
 global image_class:data hidden
 extern workspace_frontmost, workspace_handler, workspace_package, workspace_open, workspace_type_icon
-workspace_methods: dd 24,9
+workspace_methods: dd 24,11
     dq notification_center_sel, object_types, workspace_center
     dq frontmost_sel, object_types, workspace_frontmost
     dq .handler, get_key_type, workspace_handler
     dq .package, .package_type, workspace_package
     dq .icon, get_key_type, DARWIN_WORKSPACE_ICON
+    dq .type, .type_encoding, DARWIN_WORKSPACE_TYPE
+    dq .conforms, .open_type, DARWIN_WORKSPACE_CONFORMS
     dq .type_icon, get_key_type, workspace_type_icon
     dq .open, .open_type, workspace_open
     dq retain_sel, object_types, DARWIN_RUNNING_SELF
@@ -746,6 +748,9 @@ workspace_methods: dd 24,9
 .open: db 'openFile:withApplication:',0
 .open_type: db 'c32@0:8@16@24',0
 .icon: db 'iconForFile:',0
+.type: db 'typeOfFile:error:',0
+.type_encoding: db '@32@0:8@16^@24',0
+.conforms: db 'type:conformsToType:',0
 .type_icon: db 'iconForFileType:',0
 .handler: db 'URLForApplicationToOpenURL:',0
 .package: db 'isFilePackageAtPath:',0

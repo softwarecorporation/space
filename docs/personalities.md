@@ -308,8 +308,11 @@ Both runs resolved the current guest PID at `0x100003c13` and read its
 bundle URL and path. Both workers obtained `+[NSWorkspace sharedWorkspace]`
 at `0x10000dbb5`. With `Contents/Resources/AppIcon.icns` selected, the
 worker's `iconForFile:` send at `0x10000dbf9` returned through Foundation
-and CoreFoundation. Both launches then exited 127 at the unsupported
-`typeOfFile:error:` send at `0x100003c74`. No process list appeared.
+and CoreFoundation. Both launches passed `typeOfFile:error:`,
+`type:conformsToType:`, `bundleWithPath:` and `bundleIdentifier`, then
+`GetProcessForPID`. Sloth exited 127 while formatting the process serial
+number with `+[NSString stringWithFormat:@"%d", …]` at `0x100003f31`.
+No process list appeared.
 Without the helper grant, launch exits 127 before reaching this lookup.
 
 The [panel client](../fixtures/darwin-open-panel/client.m) on main
@@ -2168,7 +2171,7 @@ AppKit getter on either its header or body page from the worker faults the
 activation. Removing either `MUI1` marker refuses the queue import before entry.
 
 Direct class and metaclass imports of `NSWorkspace`, `NSRunningApplication`
-and `NSImage` require matching `PID3` tags after the AppKit and Foundation string directories
+and `NSImage` require matching `PID4` tags after the AppKit and Foundation string directories
 (file offsets `0x19b8` and `0x1620`). Foundation checks the workspace receiver
 against the class address following AppKit's tag. With libobjc launch slots
 and `NSNotificationCenter` available, the worker can acquire, retain and release
@@ -2176,13 +2179,24 @@ the same workspace as main. The WebView client checks worker-first publication.
 The workspace's `notificationCenter` getter and UI methods still run in AppKit on main.
 
 Foundation validates the `iconForFile:` receiver and calls the selected
-CoreFoundation `ICON0001` table at body offset zero. AppKit uses the same
+CoreFoundation `WKSP0001` table referenced at body offset zero. AppKit uses the same
 decoder on main. Absent or incompatible CoreFoundation yields nil. Neither
 query makes AppKit executable on the worker. `NSImage` inherits libobjc's
 reference counting; its Foundation deallocator releases the TIFF before
 calling the superclass. The WebView worker retains a selected icon across
 pool drain. Main checks all 256 pixels and releases it on both launches.
 Selecting only the other icon returns nil.
+
+`NSWorkspace` queries `typeOfFile:error:` and `type:conformsToType:` use
+the same worker-safe table. Only read-only guest package entries qualify.
+The exact parent of the selected `Contents/MacOS` executable has type
+`com.apple.application-bundle`, conforming to application and bundle.
+Other directories return `public.folder` and files return `public.data`.
+This is a bounded hierarchy, not a system type registry. A missing path
+returns nil and Cocoa error 260. `+[NSBundle bundleWithPath:]` returns
+the canonical main bundle only for that selected application directory.
+The SDK worker checks that `Contents` and a missing sibling cannot resolve
+to the main bundle and that an application does not conform to `public.image`.
 
 `NSRunningApplication` also requires `_getpid`. AppKit supplies the immutable singleton. Foundation
 implements current application, local PID lookup, ownership, process ID and

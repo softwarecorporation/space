@@ -24,6 +24,18 @@ static inline int bundle_kind(const uint8_t *path, uint8_t *directory)
     return 0;
 }
 
+/* Match the selected executable's exact parent bundle, not a .app suffix
+ * on an arbitrary directory. The loader bounds the read-only path page. */
+static inline int main_application(const uint8_t *path)
+{
+    const uint8_t *exe = (const uint8_t *)0x4ffff010;
+    while (*path) if (*path++ != *exe++) return 0;
+    for (const char *p = "/Contents/MacOS/"; *p; ++p) if (*p != *exe++) return 0;
+    if (!*exe) return 0;
+    while (*exe) if (*exe++ == '/') return 0;
+    return 1;
+}
+
 static inline int ref_kind(const struct file_ref *ref, uint8_t *directory)
 {
     if (!ref || !ref->length || ref->length >= sizeof ref->path ||

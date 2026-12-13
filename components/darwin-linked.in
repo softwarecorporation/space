@@ -436,7 +436,7 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
     if identity != 0 {
       let foundation = darwin-provider-rows + DARWIN-FOUNDATION * 16
       if size < 8192 || load32(foundation + 12) < 8192 { return 0 }
-      if load32(lib + 0x19b8) != 0x33444950 || load32(load64(foundation) + 0x1620) != 0x33444950 { return 0 } // PID3
+      if load32(lib + 0x19b8) != 0x34444950 || load32(load64(foundation) + 0x1620) != 0x34444950 { return 0 } // PID4
       if identity == 1 {
         if darwin-provider-symbol(0, "_getpid", 7) == 0 { return 0 }
       } else if identity == 2 {

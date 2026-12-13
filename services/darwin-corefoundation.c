@@ -1955,4 +1955,5 @@ const void *literal_utf8(const struct literal *s, const void *sel)
 #define bundle_unsupported literal_unsupported
 #include "darwin-bundle-path.h"
 #include "darwin-asset-catalog.h"
+#include "darwin-workspace-types.inc"
 #include "darwin-icon.inc"

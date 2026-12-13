@@ -10,7 +10,7 @@
 #include "darwin-cf-slot.h"
 #include "darwin-string-equality.h"
 #include "darwin-utf8.h"
-#include "darwin-icon-api.h"
+#include "darwin-workspace-api.h"
 
 extern uintptr_t foundation_send(const void *, const char *, ...);
 extern void foundation_unsupported(void) __attribute__((noreturn));
@@ -278,11 +278,16 @@ const void *workspace_slot(const void *cls)
     return launch_slot(cls, NULL);
 }
 
+const struct workspace_api *workspace_queries(const void *workspace)
+{
+    if (workspace != workspace_slot((void *)(uintptr_t)*(const uint32_t *)0x501829bc)) foundation_unsupported();
+    return workspace_api();
+}
+
 void *workspace_icon(const void *workspace, const char *cmd, const void *name)
 {
     (void)cmd;
-    if (workspace != workspace_slot((void *)(uintptr_t)*(const uint32_t *)0x501829bc)) foundation_unsupported();
-    const struct icon_api *api = icon_api();
+    const struct workspace_api *api = workspace_queries(workspace);
     return api && name ? api->bundle(NULL, name) : NULL;
 }
 
@@ -1010,8 +1015,13 @@ void timer_fire(struct selector_timer *t, const void *cmd)
     timer_release(t, cmd);
 }
 
-static size_t application_root_length(const char *path)
+/* Same read-only launch string as -[NSBundle executablePath] on main. */
+static const char *const main_executable=(const char *)0x4ffff010;
+
+static size_t application_root_length(void)
 {
+    const char *path=main_executable;
+    if (*path!='/') return 0;
     size_t slash = 0;
     for (size_t i = 0; path[i]; ++i) if (path[i] == '/') slash = i;
     static const char layout[] = "/Contents/MacOS";
@@ -1025,15 +1035,12 @@ const void *bundle_resource_path(const void *bundle, const void *sel, const void
 {
     (void)sel;
     if (!name || bundle!=main_bundle()) return NULL;
-    const struct name_string *exe = executable_path(bundle);
-    if (!exe) return NULL;
-    const char *path = exe->bytes;
-    size_t used = application_root_length(path);
+    size_t used = application_root_length();
     if (!used) return NULL;
     char query[1024];
     static const char resources[] = "/Contents/Resources/";
     if (used + sizeof resources >= sizeof query) return NULL;
-    copy_bytes(query, path, used);
+    copy_bytes(query, main_executable, used);
     copy_bytes(query + used, resources, sizeof resources - 1);
     used += sizeof resources - 1;
 
@@ -1820,8 +1827,7 @@ static const void *publish_string(struct name_string *cached,char *bytes)
 
 static void require_manifest_provider(void)
 {
-    if (!(*(const uint32_t *)0x4ffffff8 & (1u<<7)) || *(const uint32_t *)0x500d0ffc!=UINT32_C(0x32524643) ||
-        *(const uint32_t *)0x500d0ff8<=4096 || *(const uint64_t *)0x500d1018!=UINT64_C(0x313044494c444e42)) foundation_unsupported();
+    if (!cf_body_available() || *(const uint64_t *)0x500d1018!=UINT64_C(0x313044494c444e42)) foundation_unsupported();
 }
 
 const void *dictionary_init_file(const void *self, const void *cmd, const void *file)
@@ -2962,6 +2968,13 @@ const void *string_last_component(const void *string, const char *cmd)
     return path_leaf(s, end);
 }
 
+const void *bundle_with_path(const void *cls, const char *cmd, const void *path)
+{
+    (void)cmd;
+    const struct workspace_api *api=workspace_api();
+    return api ? api->bundle_at_path(cls,path) : NULL;
+}
+
 const void *manager_display_name(const void *self, const char *cmd, const void *path)
 {
     (void)self; (void)cmd;
@@ -2971,8 +2984,7 @@ const void *manager_display_name(const void *self, const char *cmd, const void *
     while (s[n]) ++n;
     /* Only the executable's own package has a known hidden extension. */
     if (n > 5 && s[n-5] != '/' && equal_bytes(s+n-4, ".app", 4)) {
-        const struct name_string *exe = executable_path(main_bundle());
-        if (exe && application_root_length(exe->bytes) == n && equal_bytes(s, exe->bytes, n)) n -= 4;
+        if (application_root_length() == n && equal_bytes(s, main_executable, n)) n -= 4;
     }
     return path_leaf(s, n);
 }
@@ -3058,10 +3070,9 @@ static const void *directory_url(const void *path, const void **error)
 
 const void *running_url(void)
 {
-    const struct name_string *exe = executable_path(main_bundle());
-    size_t n = exe ? application_root_length(exe->bytes) : 0;
+    size_t n = application_root_length();
     if (!n) return NULL;
-    const void *path = string_piece(exe->bytes, n);
+    const void *path = string_piece(main_executable, n);
     if (!path) return NULL;
     const void *url = directory_url(path, NULL);
     foundation_release(path);

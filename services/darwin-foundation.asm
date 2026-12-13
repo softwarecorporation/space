@@ -36,7 +36,7 @@ string_export 'NSAssertionHandlerKey', 'NSAssertionHandler'
 string_exports_finish
 section .string_exports
 times (DARWIN_RUNNING_LOOKUP-4-0x500e0000)-($-$$) db 0
-db 'PID3'
+db 'PID4'
 extern running_lookup, running_url
     jmp near running_lookup
     jmp near running_pid
@@ -51,9 +51,23 @@ extern workspace_slot
     jne foundation_unsupported
     jmp workspace_slot
 times (DARWIN_WORKSPACE_ICON-0x500e0000)-($-$$) db 0
-extern workspace_icon, image_dealloc
+extern workspace_icon, image_dealloc, workspace_queries
     jmp near workspace_icon
     jmp near image_dealloc
+    ; Forward the two explicit ObjC arguments to the checked WKSP0001 entry.
+    push byte 16
+    jmp short workspace_query
+    push byte 24
+workspace_query:
+    push rcx
+    push rdx
+    call workspace_queries
+    pop rdi
+    pop rsi
+    pop rdx
+    test rax,rax
+    jz foundation_unsupported
+    jmp [rax+rdx]
 section .text
 running_pid:
     cmp rdi,DARWIN_RUNNING_APP
@@ -280,10 +294,12 @@ extern bundle_identifier, bundle_lookup, bundle_dictionary
 extern bundle_image, string_append, bundle_equal, comparison_equal
 align 8, db 0
 bundle_class_methods:
-    dd 24, 2
+    dd 24, 3
     dq main_sel, object_type, main_bundle
     dq bundle_class_sel, lookup_type, bundle_for_class
-extern bundle_for_class, framework_executable_path
+    dq .path, lookup_type, bundle_with_path
+.path: db 'bundleWithPath:',0
+extern bundle_for_class, bundle_with_path, framework_executable_path
 align 8, db 0
 string_methods:
     dd 24, (.end-$-8)/24

@@ -108,18 +108,6 @@ int32_t LSCopyKindStringForURL(const void *url, const void **kind)
 
 unsigned long MDItemGetTypeID(void) { return md_item_tag; }
 
-/* Match the selected executable's exact parent bundle, not a .app suffix
- * on an arbitrary directory. The loader bounds the read-only path page. */
-static int main_application(bytes path)
-{
-    bytes exe = (bytes)0x4ffff010;
-    while (*path) if (*path++ != *exe++) return 0;
-    for (const char *p = "/Contents/MacOS/"; *p; ++p) if (*p != *exe++) return 0;
-    if (!*exe) return 0;
-    while (*exe) if (*exe++ == '/') return 0;
-    return 1;
-}
-
 struct slot *MDItemCreateWithURL(const void *allocator, const void *url)
 {
     uint8_t path[max_url_bytes + 1], directory;

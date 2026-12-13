@@ -2,6 +2,7 @@
 #import <AppKit/NSProgressIndicator.h>
 #import <AppKit/NSRunningApplication.h>
 #import <AppKit/NSWorkspace.h>
+#import <Foundation/NSBundle.h>
 #import <Foundation/NSXMLDocument.h>
 #import <WebKit/WebView.h>
 #include <dispatch/dispatch.h>
@@ -54,6 +55,29 @@ static void worker(void) {
             if (mode == icon) {
                 worker_icon = [image retain];
                 if (!worker_icon) exit(18);
+
+                NSError *error = nil;
+                NSString *type = [worker_workspace typeOfFile:path error:&error];
+                if (!type || error || strcmp(type.UTF8String, "com.apple.application-bundle")) exit(20);
+                NSString *application = [NSString stringWithUTF8String:"com.apple.application"];
+                NSString *bundle = [NSString stringWithUTF8String:"com.apple.bundle"];
+                NSString *imageType = [NSString stringWithUTF8String:"public.image"];
+                if (!application || !bundle || !imageType ||
+                    ![worker_workspace type:type conformsToType:application] ||
+                    ![worker_workspace type:type conformsToType:bundle] ||
+                    ![worker_workspace type:type conformsToType:type] ||
+                    [worker_workspace type:type conformsToType:imageType]) exit(21);
+
+                NSString *contents = [NSString stringWithUTF8String:"/Applications/Worker.app/Contents"];
+                NSString *folder = [worker_workspace typeOfFile:contents error:&error];
+                if (!folder || error || strcmp(folder.UTF8String, "public.folder") ||
+                    [worker_workspace type:folder conformsToType:application]) exit(22);
+
+                NSString *missing = [NSString stringWithUTF8String:"/Applications/Other.app"];
+                if (!missing || [worker_workspace typeOfFile:missing error:&error] ||
+                    !error || error.code != NSFileReadNoSuchFileError) exit(23);
+                if (![NSBundle mainBundle] || [NSBundle bundleWithPath:path] != [NSBundle mainBundle] ||
+                    [NSBundle bundleWithPath:contents] || [NSBundle bundleWithPath:missing]) exit(24);
             }
         }
     }
