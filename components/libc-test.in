@@ -4,13 +4,11 @@ fn libc-check(cond: Int, msg: Int) -> Int {
   let port = com1()
   if cond != 0 {
     serial-write-cstr(port, "  ok: ")
-    serial-write-cstr(port, msg)
-    serial-nl(port)
+    serial-line(port, msg)
     return 1
   }
   serial-write-cstr(port, "  FAIL: ")
-  serial-write-cstr(port, msg)
-  serial-nl(port)
+  serial-line(port, msg)
   return 0
 }
 
@@ -230,8 +228,7 @@ fn libc-selftest-conversion() -> Int {
 fn libc-selftest-printf() -> Int {
   let port = com1()
   // --- printf tests ---
-  serial-write-cstr(port, "  printf tests (visual check):")
-  serial-nl(port)
+  serial-line(port, "  printf tests (visual check):")
   serial-write-cstr(port, "    ")
   printf("str=%s dec=%d hex=%x char=%c pct=%%", "test", 42, 255, 65)
   serial-nl(port)
@@ -282,8 +279,7 @@ fn libc-selftest-utility() -> Int {
   let port = com1()
   // --- utility functions ---
   // hex_dump visual test.
-  serial-write-cstr(port, "  hex_dump test (visual check):")
-  serial-nl(port)
+  serial-line(port, "  hex_dump test (visual check):")
   hex-dump("Hello, World!", 14)
   return 1
 }
@@ -379,8 +375,7 @@ fn libc-selftest-fmt-unsigned-base() -> Int {
 
 fn libc-selftest() -> Int {
   let port = com1()
-  serial-write-cstr(port, "libc: running comprehensive self-test")
-  serial-nl(port)
+  serial-line(port, "libc: running comprehensive self-test")
   let pass = 1
 
   pass = pass & libc-selftest-string()
@@ -396,12 +391,10 @@ fn libc-selftest() -> Int {
   pass = pass & libc-selftest-malloc()
 
   if pass != 0 {
-    serial-write-cstr(port, "libc self-test passed")
-    serial-nl(port)
+    serial-line(port, "libc self-test passed")
     return 1
   }
-  serial-write-cstr(port, "libc self-test FAILED")
-  serial-nl(port)
+  serial-line(port, "libc self-test FAILED")
   return 0
 }
 
@@ -426,21 +419,18 @@ fn test-sci-loader(port: Int) -> Int {
   // Write the file to flat filesystem
   let wrc = fs-write-file("test.sci", buf, 40)
   if wrc != 0 {
-    serial-write-cstr(port, "test_sci_loader: write failed")
-    serial-nl(port)
+    serial-line(port, "test_sci_loader: write failed")
     return 0
   }
 
   // Now load and run it via sci_load_file!
   let status = sci-load-file(port, "test.sci")
   if status == 0x42 {
-    serial-write-cstr(port, "test_sci_loader: PASS")
-    serial-nl(port)
+    serial-line(port, "test_sci_loader: PASS")
     return 1
   }
   serial-write-cstr(port, "test_sci_loader: FAIL (status = 0x")
   serial-write-hex(port, status)
-  serial-write-cstr(port, ")")
-  serial-nl(port)
+  serial-line(port, ")")
   return 0
 }

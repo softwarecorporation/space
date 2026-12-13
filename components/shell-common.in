@@ -356,8 +356,7 @@ fn shell-try-pipe(port: Int) -> Int {
         is-cat = 1
       }
       if is-cat == 0 {
-        serial-write-cstr(port, "  pipe: right must be cat")
-        serial-nl(port)
+        serial-line(port, "  pipe: right must be cat")
         return 1
       }
       redir-buf = alloc(16384)
@@ -380,8 +379,7 @@ fn shell-try-pipe(port: Int) -> Int {
       if out-path != 0 && load8(out-path) != 0 {
         fs-write-file(shell-path(out-path), pipe-buf, pipe-pos)
         serial-write-cstr(port, "  piped to ")
-        serial-write-cstr(port, out-path)
-        serial-nl(port)
+        serial-line(port, out-path)
       } else {
         let k = 0
         while k < pipe-pos {
@@ -417,8 +415,7 @@ fn shell-try-report(port: Int, style: Int) -> Bool {
     if total > 0 { pct = (used * 100) / total }
     serial-write-cstr(port, "  total RAM: ")
     serial-write-dec-wide(port, total-ram / 1048576)
-    serial-write-cstr(port, " MiB")
-    serial-nl(port)
+    serial-line(port, " MiB")
     if style != SHELL-REPORT-PIPE {
       serial-write-cstr(port, "  heap total: ")
       serial-write-dec-wide(port, total / 1048576)
@@ -438,15 +435,13 @@ fn shell-try-report(port: Int, style: Int) -> Bool {
     }
     serial-write-cstr(port, " MiB (")
     serial-write-dec-wide(port, pct)
-    serial-write-cstr(port, "%)")
-    serial-nl(port)
+    serial-line(port, "%)")
     serial-write-cstr(port, "  kernel heap unallocated: ")
     serial-write-dec-wide(port, mem-heap-free())
     serial-nl(port)
     serial-write-cstr(port, "  heap free:  ")
     serial-write-dec-wide(port, free / 1048576)
-    serial-write-cstr(port, " MiB")
-    serial-nl(port)
+    serial-line(port, " MiB")
   } else {
     return false
   }
@@ -472,8 +467,7 @@ fn shell-try-captured(port: Int, piped: Bool) -> Bool {
     let sb = alloc(64)
     if fs-stat(shell-path(line + line-prefix("stat ")), sb) == 0 { print-stat(port, sb) }
   } else if line-prefix("echo ") >= 0 {
-    serial-write-cstr(port, line + line-prefix("echo "))
-    serial-nl(port)
+    serial-line(port, line + line-prefix("echo "))
   } else {
     return false
   }
@@ -491,13 +485,11 @@ fn shell-run-with-redir(port: Int) -> void {
   } else if line-eq("uptime") != 0 {
     serial-write-cstr(port, "  ")
     serial-write-dec-wide(port, ticks)
-    serial-write-cstr(port, " ticks since boot")
-    serial-nl(port)
+    serial-line(port, " ticks since boot")
   } else if line-eq("time") != 0 {
     time-print(port)
   } else {
-    serial-write-cstr(port, "  unknown command for redir")
-    serial-nl(port)
+    serial-line(port, "  unknown command for redir")
   }
   return
 }
@@ -517,8 +509,7 @@ fn shell-try-redir(port: Int) -> Int {
         store8(line + le, 0)
       }
       if load8(line + path) == 0 {
-        serial-write-cstr(port, "  usage: cmd > <path>")
-        serial-nl(port)
+        serial-line(port, "  usage: cmd > <path>")
         return 1
       }
       redir-buf = alloc(16384)
@@ -580,8 +571,7 @@ fn shell-run-app(port: Int, arg: Int) -> void {
     serial-nl(port)
     return
   }
-  serial-write-cstr(port, "  runapp: unknown app (try: apps)")
-  serial-nl(port)
+  serial-line(port, "  runapp: unknown app (try: apps)")
   return
 }
 
@@ -594,7 +584,6 @@ fn shell-list-apps(port: Int) -> void {
     serial-write-cstr(port, name + 4)
   }
   serial-nl(port)
-  serial-write-cstr(port, "  usage: runapp <app> [args]  (runapp man for the platform manual)")
-  serial-nl(port)
+  serial-line(port, "  usage: runapp <app> [args]  (runapp man for the platform manual)")
   return
 }

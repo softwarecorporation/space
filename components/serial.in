@@ -108,3 +108,9 @@ fn serial-label-number-line(port: Int, label: Int, value: Int) -> void {
   serial-nl(port)
   return
 }
+
+fn serial-line(port: Int, text: Int) -> void {
+  serial-write-cstr(port, text)
+  serial-nl(port)
+  return
+}

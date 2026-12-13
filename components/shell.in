@@ -15,8 +15,7 @@ fn shell(port: Int) -> void {
   store8(shell-cwd, 47)
   store8(shell-cwd + 1, 0)
   serial-nl(port)
-  serial-write-cstr(port, "space interactive shell -- type 'help'")
-  serial-nl(port)
+  serial-line(port, "space interactive shell -- type 'help'")
   while true {
     serial-write-cstr(port, "space> ")
     let n = read-line(port)
@@ -24,22 +23,17 @@ fn shell(port: Int) -> void {
     if shell-try-pipe(port) != 0 {
     } else if shell-try-redir(port) != 0 {
     } else if line-eq("help") != 0 {
-      serial-write-cstr(port, "help verbose quiet selftest status mem ticks ps kill test det domain chan cap pci net netstat nvme udpsend tcp dhcp dns snapshot spawn restore map sci hello uecho apps runapp exec load_sci run fault divzero echo echo>file echo|cat peek poke proc format ls cd pwd mkdir rmdir rm cat write read mv stat edit libc vfs usb linux linuxelf linuxsyscall linuxfileio darwin darwinmacho darwinmach darwinsyscall darwinfileio windows windowspe windowsfileio fetch syscall uptime time fb fb test font desktop bench display dsp test comp halt up/down=hist")
-      serial-nl(port)
+      serial-line(port, "help verbose quiet selftest status mem ticks ps kill test det domain chan cap pci net netstat nvme udpsend tcp dhcp dns snapshot spawn restore map sci hello uecho apps runapp exec load_sci run fault divzero echo echo>file echo|cat peek poke proc format ls cd pwd mkdir rmdir rm cat write read mv stat edit libc vfs usb linux linuxelf linuxsyscall linuxfileio darwin darwinmacho darwinmach darwinsyscall darwinfileio windows windowspe windowsfileio fetch syscall uptime time fb fb test font desktop bench display dsp test comp halt up/down=hist")
     } else if line-eq("verbose") != 0 {
       boot-quiet = 0
-      serial-write-cstr(port, "  verbose mode enabled")
-      serial-nl(port)
+      serial-line(port, "  verbose mode enabled")
     } else if line-eq("quiet") != 0 {
       boot-quiet = 1
-      serial-write-cstr(port, "  quiet mode enabled")
-      serial-nl(port)
+      serial-line(port, "  quiet mode enabled")
     } else if line-eq("selftest") != 0 {
-      serial-write-cstr(port, "  running boot diagnostics...")
-      serial-nl(port)
+      serial-line(port, "  running boot diagnostics...")
       run-boot-selftest(port)
-      serial-write-cstr(port, "  diagnostics complete")
-      serial-nl(port)
+      serial-line(port, "  diagnostics complete")
 
     } else if line-eq("snapshot") != 0 {
       checkpoint-save()
@@ -52,8 +46,7 @@ fn shell(port: Int) -> void {
       serial-write-hex(port, obj-id(o))
       serial-write-cstr(port, " (objects now 0x")
       serial-write-hex(port, obj-counter)
-      serial-write-cstr(port, ")")
-      serial-nl(port)
+      serial-line(port, ")")
     } else if line-eq("restore") != 0 {
       checkpoint-restore()
       serial-write-cstr(port, "  restored to checkpoint; objects now 0x")
@@ -68,8 +61,7 @@ fn shell(port: Int) -> void {
     } else if line-eq("udpsend") != 0 {
       let sfd = sock-socket(2, 2, 17)
       if sfd < 0 {
-        serial-write-cstr(port, "  udpsend: socket failed")
-        serial-nl(port)
+        serial-line(port, "  udpsend: socket failed")
       } else {
         sock-bind(sfd, 0x0A00020F, 9999)
         let n = sock-sendto(sfd, "hello from spaceOS", 18, 0x0A000202, 9999)
@@ -81,19 +73,16 @@ fn shell(port: Int) -> void {
     } else if line-eq("tcp") != 0 {
       let sfd = sock-socket(2, 1, 6)
       if sfd < 0 {
-        serial-write-cstr(port, "  tcp: socket failed")
-        serial-nl(port)
+        serial-line(port, "  tcp: socket failed")
       } else {
         // Prefer 8080: check-tcp host listener; 80/443 often closed on SLIRP host.
         let rc = sock-connect(sfd, 0x0A000202, 8080)
         if rc != 0 {
-          serial-write-cstr(port, "  tcp: connect 10.0.2.2:8080 failed, try 80")
-          serial-nl(port)
+          serial-line(port, "  tcp: connect 10.0.2.2:8080 failed, try 80")
           rc = sock-connect(sfd, 0x0A000202, 80)
         }
         if rc != 0 {
-          serial-write-cstr(port, "  tcp: connect 80 failed, try 443")
-          serial-nl(port)
+          serial-line(port, "  tcp: connect 80 failed, try 443")
           rc = sock-connect(sfd, 0x0A000202, 443)
         }
         if rc == 0 {
@@ -112,8 +101,7 @@ fn shell(port: Int) -> void {
           serial-write-dec-wide(port, rn)
           serial-nl(port)
         } else {
-          serial-write-cstr(port, "  tcp: connect failed")
-          serial-nl(port)
+          serial-line(port, "  tcp: connect failed")
         }
         sock-netstat(port)
         sock-close(sfd)
@@ -133,8 +121,7 @@ fn shell(port: Int) -> void {
       serial-write-hex(port, d)
       serial-write-cstr(port, " (total 0x")
       serial-write-hex(port, domain-count)
-      serial-write-cstr(port, ")")
-      serial-nl(port)
+      serial-line(port, ")")
     } else if line-eq("chan") != 0 {
       let d1 = domain-create()
       let d2 = domain-create()
@@ -154,15 +141,12 @@ fn shell(port: Int) -> void {
           serial-write-hex(port, phys)
           serial-write-cstr(port, " msg 0x")
           serial-write-hex(port, msg)
-          serial-write-cstr(port, " OK")
-          serial-nl(port)
+          serial-line(port, " OK")
         } else {
-          serial-write-cstr(port, "  chan: shared page allocation failed")
-          serial-nl(port)
+          serial-line(port, "  chan: shared page allocation failed")
         }
       } else {
-        serial-write-cstr(port, "  chan: domain creation failed")
-        serial-nl(port)
+        serial-line(port, "  chan: domain creation failed")
       }
     } else if line-eq("cap") != 0 {
       let o = obj-alloc(4)
@@ -203,12 +187,10 @@ fn shell(port: Int) -> void {
       serial-write-hex(port, load64(0x40000000))
       serial-nl(port)
     } else if line-eq("fault") != 0 {
-      serial-write-cstr(port, "  triggering a page fault at 0x50000000...")
-      serial-nl(port)
+      serial-line(port, "  triggering a page fault at 0x50000000...")
       store64(0x50000000, 1)
     } else if line-eq("divzero") != 0 {
-      serial-write-cstr(port, "  triggering divide-by-zero...")
-      serial-nl(port)
+      serial-line(port, "  triggering divide-by-zero...")
       let z = ticks - ticks
       let q = 100 / z
       serial-write-hex(port, q)
@@ -251,11 +233,9 @@ fn shell(port: Int) -> void {
     } else if line-eq("test") != 0 {
       serial-write-cstr(port, "  array selftest sum 0x")
       serial-write-hex(port, array-selftest())
-      serial-write-cstr(port, " (expect 0x8C)")
-      serial-nl(port)
+      serial-line(port, " (expect 0x8C)")
     } else if line-eq("halt") != 0 {
-      serial-write-cstr(port, "  halting on request")
-      serial-nl(port)
+      serial-line(port, "  halting on request")
       outb(0xf4, 0)      // QEMU isa-debug-exit (harmless if absent)
       outw(0x604, 0x2000) // QEMU ACPI power-off
       cli()
@@ -272,8 +252,7 @@ fn shell(port: Int) -> void {
       serial-write-dec-wide(port, secs % 60)
       serial-write-cstr(port, "s (")
       serial-write-dec-wide(port, ticks)
-      serial-write-cstr(port, " ticks)")
-      serial-nl(port)
+      serial-line(port, " ticks)")
     } else if line-eq("time") != 0 {
       time-print(port)
     } else if line-eq("syscall") != 0 {
@@ -291,13 +270,11 @@ fn shell(port: Int) -> void {
       serial-nl(port)
     } else if line-eq("pwd") != 0 {
       serial-write-cstr(port, "  ")
-      serial-write-cstr(port, shell-cwd)
-      serial-nl(port)
+      serial-line(port, shell-cwd)
     } else if line-eq("cd") != 0 {
       store8(shell-cwd, 47)
       store8(shell-cwd + 1, 0)
-      serial-write-cstr(port, "  /")
-      serial-nl(port)
+      serial-line(port, "  /")
     } else if line-prefix("cd ") >= 0 {
       let arg = line-prefix("cd ")
       let p = shell-path(line + arg)
@@ -407,8 +384,7 @@ fn shell(port: Int) -> void {
       if fs-stat(shell-path(line + arg), stat-buf) == 0 {
         print-stat(port, stat-buf)
       } else {
-        serial-write-cstr(port, "  stat: not found")
-        serial-nl(port)
+        serial-line(port, "  stat: not found")
       }
     } else if line-prefix("edit ") >= 0 {
       editor-run(port, shell-path(line + line-prefix("edit ")))
@@ -489,27 +465,23 @@ fn shell(port: Int) -> void {
       let c0 = chan-new(0)
       if c0 != 0 {
         ok = 0
-        serial-write-cstr(port, "  chan cap=0 not rejected")
-        serial-nl(port)
+        serial-line(port, "  chan cap=0 not rejected")
       }
       let c4 = chan-new(4)
       if c4 == 0 {
         ok = 0
-        serial-write-cstr(port, "  chan-new(4) failed")
-        serial-nl(port)
+        serial-line(port, "  chan-new(4) failed")
       }
       if sys-cap-mint(root-realm, -1) != -1 || sys-cap-revoke(0) != -1 {
         ok = 0
-        serial-write-cstr(port, "  userspace capability mutation not rejected")
-        serial-nl(port)
+        serial-line(port, "  userspace capability mutation not rejected")
       }
       let reused-frame = frame-alloc()
       frame-free(reused-frame)
       let reused-frame-next = frame-alloc()
       if reused-frame-next != reused-frame || load64(reused-frame-next) != 0 {
         ok = 0
-        serial-write-cstr(port, "  freed frame not reused and cleared")
-        serial-nl(port)
+        serial-line(port, "  freed frame not reused and cleared")
       }
       let permission-domain = domain-create-user()
       let permission-code = frame-alloc()
@@ -520,37 +492,31 @@ fn shell(port: Int) -> void {
       let data-flags = domain-page-flags(permission-domain, 0x40003000)
       if (code-flags & 4) == 0 || (code-flags & 2) != 0 || (code-flags & PAGE-NX) != 0 {
         ok = 0
-        serial-write-cstr(port, "  component code mapping is not user RX")
-        serial-nl(port)
+        serial-line(port, "  component code mapping is not user RX")
       }
       if (data-flags & 7) != 7 || data-flags >= 0 {
         ok = 0
-        serial-write-cstr(port, "  component data mapping is not user RW NX")
-        serial-nl(port)
+        serial-line(port, "  component data mapping is not user RW NX")
       }
       let kernel-flags = domain-page-flags(permission-domain, boot-code-end)
       if kernel-flags != 0 {
         ok = 0
-        serial-write-cstr(port, "  kernel globals are mapped in the guest tree")
-        serial-nl(port)
+        serial-line(port, "  kernel globals are mapped in the guest tree")
       }
       let clone-flags = domain-page-flags(permission-domain, 0x80000000)
       if clone-flags != 0 {
         ok = 0
-        serial-write-cstr(port, "  guest map still clones the 2-4 GiB identity window")
-        serial-nl(port)
+        serial-line(port, "  guest map still clones the 2-4 GiB identity window")
       }
       let boot-stack-flags = domain-page-flags(permission-domain, 0x80000)
       if boot-stack-flags != 0 {
         ok = 0
-        serial-write-cstr(port, "  guest map still includes the boot kernel stack")
-        serial-nl(port)
+        serial-line(port, "  guest map still includes the boot kernel stack")
       }
       let stub-page-flags = domain-page-flags(permission-domain, 0x4000)
       if stub-page-flags != 0 {
         ok = 0
-        serial-write-cstr(port, "  guest map still includes published ISR pointers")
-        serial-nl(port)
+        serial-line(port, "  guest map still includes published ISR pointers")
       }
       let cpl3-code = frame-alloc()
       store8(cpl3-code + 0, 0x48)
@@ -572,19 +538,16 @@ fn shell(port: Int) -> void {
       let tramp-flags = domain-page-flags(permission-domain, 0x100000)
       if (tramp-flags & 1) == 0 || (tramp-flags & 4) != 0 {
         ok = 0
-        serial-write-cstr(port, "  trampoline is missing or user-accessible")
-        serial-nl(port)
+        serial-line(port, "  trampoline is missing or user-accessible")
       }
       let w = sys-write(1, 0, 10)
       if w != -1 {
         ok = 0
-        serial-write-cstr(port, "  sys-write buf=0 not rejected")
-        serial-nl(port)
+        serial-line(port, "  sys-write buf=0 not rejected")
       }
       if load64(0x4058) != 0 || load64(0x4060) != 0 {
         ok = 0
-        serial-write-cstr(port, "  cr3 stubs still published")
-        serial-nl(port)
+        serial-line(port, "  cr3 stubs still published")
       }
       let saved-cap = current-cap
       let weak = cap-mint(root-realm, cap-timer())
@@ -592,13 +555,11 @@ fn shell(port: Int) -> void {
       let probe = "x"
       if sys-write(1, probe, 1) != -1 {
         ok = 0
-        serial-write-cstr(port, "  sys-write without serial cap not rejected")
-        serial-nl(port)
+        serial-line(port, "  sys-write without serial cap not rejected")
       }
       if sys-chan-create(4) != 0 {
         ok = 0
-        serial-write-cstr(port, "  sys-chan-create without graph cap not rejected")
-        serial-nl(port)
+        serial-line(port, "  sys-chan-create without graph cap not rejected")
       }
       current-cap = saved-cap
       let guest-comp = component-register("hard-guest", 0, cap-serial())
@@ -612,21 +573,18 @@ fn shell(port: Int) -> void {
           domain-switch(0)
           if kg != -1 {
             ok = 0
-            serial-write-cstr(port, "  guest sys-write of kernel globals not rejected")
-            serial-nl(port)
+            serial-line(port, "  guest sys-write of kernel globals not rejected")
           }
         } else {
           cap-revoke(guest-cap)
           component-unregister(guest-comp)
           ok = 0
-          serial-write-cstr(port, "  guest domain allocation failed")
-          serial-nl(port)
+          serial-line(port, "  guest domain allocation failed")
         }
       } else {
         component-unregister(guest-comp)
         ok = 0
-        serial-write-cstr(port, "  guest cap mint failed")
-        serial-nl(port)
+        serial-line(port, "  guest cap mint failed")
       }
       // DNS parser must reject a truncated message (huge ancount, short len).
       let dbuf = alloc(64)
@@ -641,23 +599,19 @@ fn shell(port: Int) -> void {
       let dip = dns-parse-a(dbuf, 0, 12)
       if dip != 0 {
         ok = 0
-        serial-write-cstr(port, "  dns truncated parse returned a result")
-        serial-nl(port)
+        serial-line(port, "  dns truncated parse returned a result")
       }
       if ok != 0 {
-        serial-write-cstr(port, "  hardening PASS")
-        serial-nl(port)
+        serial-line(port, "  hardening PASS")
       } else {
-        serial-write-cstr(port, "  hardening FAIL")
-        serial-nl(port)
+        serial-line(port, "  hardening FAIL")
       }
     } else if line-eq("input app") != 0 {
       if input-app-proof(port) == 0 { serial-write-cstr(port, "  seat: SCI proof failed"); serial-nl(port) }
     } else if line-eq("input sci") != 0 {
       if input-sci-proof(port) == 0 { serial-write-cstr(port, "  input: SCI proof failed"); serial-nl(port) }
     } else if line-eq("dsp") != 0 {
-      serial-write-cstr(port, "  usage: dsp test | dsp demo | dsp sci left/right/destroy")
-      serial-nl(port)
+      serial-line(port, "  usage: dsp test | dsp demo | dsp sci left/right/destroy")
     } else if line-eq("dsp test") != 0 {
       let rc = dsp-selftest(port)
       serial-nl(port)
@@ -670,8 +624,7 @@ fn shell(port: Int) -> void {
     } else if line-eq("dsp demo") != 0 {
       let rc = dsp-demo(port)
       if rc == 0 {
-        serial-write-cstr(port, "  dsp: demo failed")
-        serial-nl(port)
+        serial-line(port, "  dsp: demo failed")
       }
       serial-nl(port)
     } else if line-eq("fb") != 0 {
@@ -709,8 +662,7 @@ fn shell(port: Int) -> void {
       serial-write-dec-wide(port, fb-font-scale)
       serial-write-cstr(port, " (")
       serial-write-dec-wide(port, out-scale-num)
-      serial-write-cstr(port, "%)")
-      serial-nl(port)
+      serial-line(port, "%)")
       serial-write-cstr(port, "  ttf engine: ")
       if ttf-font-valid != 0 {
         serial-write-cstr(port, "active, upem=")
@@ -753,15 +705,13 @@ fn shell(port: Int) -> void {
       }
       serial-write-cstr(port, "space: rendering TTF banner at ")
       serial-write-dec-wide(port, sz)
-      serial-write-cstr(port, "px...")
-      serial-nl(port)
+      serial-line(port, "px...")
       let test-buf = alloc(64)
       shell-copy-cstr(test-buf, "Space OS Scalable Typography", 64)
       ttf-draw-string-aa(40, 200, test-buf, 28, sz, 0x38BDF8)
       comp-full-redraw = 1
       comp-dmg-full()
-      serial-write-cstr(port, "space: TTF test render complete")
-      serial-nl(port)
+      serial-line(port, "space: TTF test render complete")
     } else if line-eq("comp") != 0 {
       comp-init()
       let w1 = comp-win-create("Terminal", 40, 40, 320, 200)
@@ -771,8 +721,7 @@ fn shell(port: Int) -> void {
       let w3 = comp-win-create("System Info", 120, 280, 360, 120)
       comp-win-set-content(w3, "Space OS v0.0.1\nNanokernel + Linux personality\nFramebuffer: active")
       comp-render()
-      serial-write-cstr(port, "  comp: rendered OK")
-      serial-nl(port)
+      serial-line(port, "  comp: rendered OK")
     } else {
       let rest = line-prefix("desktop ")
       if rest >= 0 {
@@ -780,8 +729,7 @@ fn shell(port: Int) -> void {
       } else {
         let rest = line-prefix("echo ")
         if rest >= 0 {
-          serial-write-cstr(port, line + rest)
-          serial-nl(port)
+          serial-line(port, line + rest)
         } else {
           let rest = line-prefix("peek ")
           if rest >= 0 {
@@ -819,15 +767,13 @@ fn shell(port: Int) -> void {
                 if rest >= 0 {
                   let pid = proc-create(line + rest, proc-dummy-entry, cap-serial())
                   if pid < 0 {
-                    serial-write-cstr(port, "  proc: process table full")
-                    serial-nl(port)
+                    serial-line(port, "  proc: process table full")
                   } else {
                     serial-write-cstr(port, "  proc: created process ")
                     serial-write-dec-wide(port, pid)
                     serial-write-cstr(port, " (")
                     serial-write-cstr(port, line + rest)
-                    serial-write-cstr(port, "), running...")
-                    serial-nl(port)
+                    serial-line(port, "), running...")
                     thr-run()
                     serial-write-cstr(port, "  proc: process ")
                     serial-write-dec-wide(port, pid)
@@ -889,8 +835,7 @@ fn shell(port: Int) -> void {
                         let lba = str-to-hex(line + rest)
                         nvme-shell-read(port, lba)
                       } else if n != 0 {
-                        serial-write-cstr(port, "  unknown command (try 'help')")
-                        serial-nl(port)
+                        serial-line(port, "  unknown command (try 'help')")
                       }
                     }
                   }
@@ -947,15 +892,13 @@ fn dsp-sci-demo(port: Int, phase: Int) -> Int {
     if sci-resume-sync(dsp-proof-domain, args) != 42 { return 0 }
     if sci-sync-domain != dsp-proof-domain || sci-sync-pixel-phys != dsp-proof-pixel || sci-sync-page != dsp-proof-page { return 0 }
     if domain-count != dsp-proof-domain-count || cap-count != dsp-proof-cap-count || heap-next != dsp-proof-heap-next || free-list != dsp-proof-free-list { return 0 }
-    serial-write-cstr(port, "  dsp: same SCI instance, allocation counters unchanged")
-    serial-nl(port)
+    serial-line(port, "  dsp: same SCI instance, allocation counters unchanged")
   }
   if phase == 2 {
     if dsp-drain-page(sci-sync-page, port) != 2 { return 0 }
     if dsp-surface-valid(0) != 0 || load64(dsp-pools) != 0 || load64(dsp-pool-sizes) != 0 { return 0 }
     dsp-composite()
-    serial-write-cstr(port, "  dsp: SCI teardown PASS")
-    serial-nl(port)
+    serial-line(port, "  dsp: SCI teardown PASS")
     return 1
   }
   if dsp-adopt-sync-pixels(sci-sync-domain, 0) == 0 { return 0 }
@@ -968,8 +911,7 @@ fn dsp-sci-demo(port: Int, phase: Int) -> Int {
   dsp-composite()
   serial-write-cstr(port, "  dsp: SCI frame proof ")
   serial-write-dec-wide(port, phase)
-  serial-write-cstr(port, " PASS (SCI client pixels)")
-  serial-nl(port)
+  serial-line(port, " PASS (SCI client pixels)")
   return 1
 }
 
@@ -988,8 +930,7 @@ fn input-sci-proof(port: Int) -> Int {
   let caps = cap-count
   let heap = heap-next
   let free = free-list
-  serial-write-cstr(port, "  input: retained SCI ready")
-  serial-nl(port)
+  serial-line(port, "  input: retained SCI ready")
   while true {
     if sci-resume-input-sync(domain) != 0 { return 0 }
     if sci-sync-page != page || sci-sync-domain != domain || domain-count != domains || cap-count != caps || heap-next != heap || free-list != free { return 0 }
@@ -1011,8 +952,7 @@ fn input-sci-proof(port: Int) -> Int {
         serial-nl(port)
         if code == 27 {
           if input-page-recv(page, message) != 0 { return 0 }
-          serial-write-cstr(port, "  input: exactly-once, same domain/page, allocation counters unchanged PASS")
-          serial-nl(port)
+          serial-line(port, "  input: exactly-once, same domain/page, allocation counters unchanged PASS")
           return 1
         }
       }
@@ -1050,8 +990,7 @@ fn input-app-proof(port: Int) -> Int {
   let heap = heap-next
   let free = free-list
   let delivered = 0
-  serial-write-cstr(port, "  seat: two SCI endpoints ready")
-  serial-nl(port)
+  serial-line(port, "  seat: two SCI endpoints ready")
   while true {
     if sci-proof-poll-input() != 0 { return 0 }
     let received = input-page-recv(input-page, message)
@@ -1076,10 +1015,8 @@ fn input-app-proof(port: Int) -> Int {
           if load64(app-page) != head || load64(app-page + 8) != tail { return 0 }
           if domain-get-current() != 0 || domain-count != domains || cap-count != caps || heap-next != heap || free-list != free { return 0 }
           if sci-proof-input.domain != input-domain || sci-proof-input.page != input-page || sci-proof-input.unit != 1 || sci-proof-app.domain != app-domain || sci-proof-app.page != app-page || sci-proof-app.pixel_phys != pixel || sci-proof-app.unit != 0 { return 0 }
-          serial-write-cstr(port, "  seat: Escape close blue, app retired, no replay PASS")
-          serial-nl(port)
-          serial-write-cstr(port, "  seat: two renders and one close, stable endpoints/counters PASS")
-          serial-nl(port)
+          serial-line(port, "  seat: Escape close blue, app retired, no replay PASS")
+          serial-line(port, "  seat: two renders and one close, stable endpoints/counters PASS")
           return 1
         }
         if key == 97 || key == 98 {

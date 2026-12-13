@@ -487,8 +487,7 @@ fn dyn-add(name: Int, fn-addr: Int, prov-phys: Int, prov-base: Int, prov-size: I
 fn dyn-register-kernel-exports(port: Int) -> Int {
   let table = load64(KERNEL-HEADER + 40)
   if table == 0 {
-    serial-write-cstr(port, "  SCI: kernel exports: none")
-    serial-nl(port)
+    serial-line(port, "  SCI: kernel exports: none")
     return -1
   }
   if table < KERNEL-CODE-BASE || table > boot-code-end - 8 { return -1 }
@@ -572,14 +571,12 @@ fn dyn-register-image-exports(port: Int, load-addr: Int, entry: Int, image-size:
   }
   let export-off = load64(load-addr + SCI-V2-EXPORT-TABLE)
   if sci-v2-exports-valid(load-addr, image-size, export-count, export-off) == 0 {
-    serial-write-cstr(port, "  SCI: DENIED malformed export table")
-    serial-nl(port)
+    serial-line(port, "  SCI: DENIED malformed export table")
     return -1
   }
   dyn-ensure-tables(0)
   if export-count > dyn-capacity - dyn-count {
-    serial-write-cstr(port, "  SCI: DENIED export registry full")
-    serial-nl(port)
+    serial-line(port, "  SCI: DENIED export registry full")
     return -1
   }
   let export-table = load-addr + export-off
@@ -604,8 +601,7 @@ fn sci-register-library(port: Int, load-addr: Int) -> Int {
   }
   let magic = load64(load-addr + 0)
   if magic != SCI-MAGIC-V2 {
-    serial-write-cstr(port, "  SCI: library manifest is not SCI v2")
-    serial-nl(port)
+    serial-line(port, "  SCI: library manifest is not SCI v2")
     return -1
   }
   let required = load64(load-addr + 8)
@@ -621,8 +617,7 @@ fn sci-register-library(port: Int, load-addr: Int) -> Int {
   let export-count = load64(load-addr + SCI-V2-EXPORT-COUNT)
   let export-off = load64(load-addr + SCI-V2-EXPORT-TABLE)
   if sci-image-acceptable(SCI-V2-HEADER, img-entry, img-size) == 0 || (export-count == 0 && sci-v2-table-valid(img-size, 0, export-off) == 0) {
-    serial-write-cstr(port, "  SCI: DENIED malformed library image")
-    serial-nl(port)
+    serial-line(port, "  SCI: DENIED malformed library image")
     return -1
   }
   if dyn-register-image-exports(port, load-addr, img-entry, img-size) != 0 { return -1 }
@@ -634,8 +629,7 @@ fn sci-register-library(port: Int, load-addr: Int) -> Int {
   serial-write-hex(port, img-entry)
   serial-write-cstr(port, ", ")
   serial-write-dec-wide(port, export-count)
-  serial-write-cstr(port, " exports")
-  serial-nl(port)
+  serial-line(port, " exports")
   return 0
 }
 
@@ -674,15 +668,13 @@ fn sci-bind-imports(port: Int, load-addr: Int, domain: Int, entry: Int) -> Int {
     return 0
   }
   if dyn-count == 0 {
-    serial-write-cstr(port, "  SCI: DENIED no provider registered")
-    serial-nl(port)
+    serial-line(port, "  SCI: DENIED no provider registered")
     return -1
   }
   let image-size = load64(load-addr + 24)
   let import-off = load64(load-addr + SCI-V2-IMPORT-TABLE)
   if sci-v2-table-valid(image-size, count, import-off) == 0 {
-    serial-write-cstr(port, "  SCI: DENIED malformed import table")
-    serial-nl(port)
+    serial-line(port, "  SCI: DENIED malformed import table")
     return -1
   }
   let import-table = load-addr + import-off
@@ -708,8 +700,7 @@ fn sci-bind-imports(port: Int, load-addr: Int, domain: Int, entry: Int) -> Int {
     let rec = import-table + i * 16
     let name-off = load64(rec)
     if sci-v2-name-valid(load-addr, image-size, name-off) == 0 {
-      serial-write-cstr(port, "  SCI: DENIED malformed import record")
-      serial-nl(port)
+      serial-line(port, "  SCI: DENIED malformed import record")
       return -1
     }
     if name-off < code-end { code-end = name-off }
@@ -720,15 +711,13 @@ fn sci-bind-imports(port: Int, load-addr: Int, domain: Int, entry: Int) -> Int {
     let rec = import-table + i * 16
     let site = load64(rec + 8)
     if site < 0 || code-end < SCI-V2-HEADER + 5 || site > code-end - SCI-V2-HEADER - 5 {
-      serial-write-cstr(port, "  SCI: DENIED malformed import record")
-      serial-nl(port)
+      serial-line(port, "  SCI: DENIED malformed import record")
       return -1
     }
     let name = load-addr + load64(rec)
     if dyn-resolve-idx(name) < 0 {
       serial-write-cstr(port, "  SCI: DENIED unresolved import ")
-      serial-write-cstr(port, name)
-      serial-nl(port)
+      serial-line(port, name)
       return -1
     }
     i = i + 1
@@ -751,8 +740,7 @@ fn sci-bind-imports(port: Int, load-addr: Int, domain: Int, entry: Int) -> Int {
   }
   serial-write-cstr(port, "  SCI: bound ")
   serial-write-dec-wide(port, count)
-  serial-write-cstr(port, " imports")
-  serial-nl(port)
+  serial-line(port, " imports")
   return 0
 }
 
@@ -771,11 +759,9 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   sci-sync-cap = -1
   sci-sync-object = 0
   serial-write-cstr(port, "  SCI: loading ")
-  serial-write-cstr(port, name)
-  serial-nl(port)
+  serial-line(port, name)
   if load-addr == 0 {
-    serial-write-cstr(port, "  SCI: null load address")
-    serial-nl(port)
+    serial-line(port, "  SCI: null load address")
     return -1
   }
   let magic = load64(load-addr + 0)
@@ -793,8 +779,7 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   let entry = load64(load-addr + 16)
   let image-size = load64(load-addr + 24)
   if sci-image-acceptable(header, entry, image-size) == 0 {
-    serial-write-cstr(port, "  SCI: invalid entry or image-size")
-    serial-nl(port)
+    serial-line(port, "  SCI: invalid entry or image-size")
     return -1
   }
   serial-write-cstr(port, "  SCI: manifest ok entry 0x")
@@ -811,22 +796,19 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   let component = component-register(name, entry, required)
   let cap-idx = cap-mint(component, required)
   if cap-idx < 0 {
-    serial-write-cstr(port, "  SCI: cap_mint failed")
-    serial-nl(port)
+    serial-line(port, "  SCI: cap_mint failed")
     component-unregister(component)
     return -1
   }
   let domain = domain-create()
   if domain <= 0 {
-    serial-write-cstr(port, "  SCI: domain_create failed")
-    serial-nl(port)
+    serial-line(port, "  SCI: domain_create failed")
     cap-revoke(cap-idx)
     component-unregister(component)
     return -1
   }
   domain-set-cap(domain, cap-idx)
-  serial-write-cstr(port, "  SCI: domain created")
-  serial-nl(port)
+  serial-line(port, "  SCI: domain created")
   let virt-load = entry - header
   let image-pages = (image-size + 4096 - 1) / 4096
   let i = 0
@@ -834,8 +816,7 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
     domain-map-user-code(domain, virt-load + i * 4096, load-addr + i * 4096)
     i = i + 1
   }
-  serial-write-cstr(port, "  SCI: image mapped")
-  serial-nl(port)
+  serial-line(port, "  SCI: image mapped")
 
   // Bind imports before the component ever runs (SCI v2 dynamic linking).
   if sci-bind-imports(port, load-addr, domain, entry) != 0 {
@@ -854,8 +835,7 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
     domain-map-user-data(domain, COMP-HEAP-VIRT + j * 4096, p)
     j = j + 1
   }
-  serial-write-cstr(port, "  SCI: heap mapped")
-  serial-nl(port)
+  serial-line(port, "  SCI: heap mapped")
 
   // Create a cross-domain shared page and initialize it as a ring channel.
   let shared = domain-create-shared-page(0, domain, COMP-SHARED-VIRT, COMP-SHARED-VIRT)
@@ -868,8 +848,7 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
     store64(shared + 32 + k * 8, 0)
     k = k + 1
   }
-  serial-write-cstr(port, "  SCI: shared page mapped")
-  serial-nl(port)
+  serial-line(port, "  SCI: shared page mapped")
 
   store64(component + 40, domain)
   obj-link(root-realm, component)
@@ -897,8 +876,7 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   sci-display-cap-info(cap-info, pixel)
 
   serial-write-cstr(port, "  SCI: starting ")
-  serial-write-cstr(port, name)
-  serial-nl(port)
+  serial-line(port, name)
   if sync != 0 {
     // Synchronous mode (runapp): run the component entry inside its own
     // domain and return its status. No preempt thread is registered, so
@@ -1020,15 +998,13 @@ fn sci-volume-rpc(port: Int, load-addr: Int) -> Int {
   store64(cap-info + 32, COMP-SHARED-VIRT)
   let mounted = 0
   if nvme-ready != 0 {
-    serial-write-cstr(port, "volume: loading NVMe backing")
-    serial-nl(port)
+    serial-line(port, "volume: loading NVMe backing")
     if sci-volume-nvme-load(heap-frames) == 0 {
       if load32(load64(heap-frames + 16)) == 0x53504146 {
         mounted = 1
       }
     }
-    serial-write-cstr(port, "volume: NVMe backing loaded")
-    serial-nl(port)
+    serial-line(port, "volume: NVMe backing loaded")
     // A missing backing filesystem must not become an implicit disk format.
     // Leave Volume unavailable so the caller can continue without writing it.
     if mounted == 0 {
@@ -1045,8 +1021,7 @@ fn sci-volume-rpc(port: Int, load-addr: Int) -> Int {
   domain-switch(0)
   if init-rc != 0 || load64(COMP-SHARED-VIRT + 24) != 0 { return -1 }
   if mounted != 0 {
-    serial-write-cstr(port, "volume: persistent mount passed")
-    serial-nl(port)
+    serial-line(port, "volume: persistent mount passed")
   }
 
   store8(COMP-SHARED-VIRT + 256, 47)
@@ -1083,8 +1058,7 @@ fn sci-volume-rpc(port: Int, load-addr: Int) -> Int {
   if write-rc != 0 || load64(COMP-SHARED-VIRT + 56) != 6 { return -1 }
   if nvme-ready != 0 {
     if sci-volume-nvme-flush(heap-frames) != 0 { return -1 }
-    serial-write-cstr(port, "volume: NVMe backing flushed")
-    serial-nl(port)
+    serial-line(port, "volume: NVMe backing flushed")
   }
 
   store8(COMP-SHARED-VIRT + 768, 0)
@@ -1096,8 +1070,7 @@ fn sci-volume-rpc(port: Int, load-addr: Int) -> Int {
   let read-rc = invoke1(entry, cap-info)
   domain-switch(0)
   if read-rc != 0 || load64(COMP-SHARED-VIRT + 56) != 6 || load8(COMP-SHARED-VIRT + 768) != 118 || load8(COMP-SHARED-VIRT + 773) != 101 { return -1 }
-  serial-write-cstr(port, "volume: component init/write/read passed")
-  serial-nl(port)
+  serial-line(port, "volume: component init/write/read passed")
 
   volume-ready = 1
   volume-domain = domain
@@ -1106,8 +1079,7 @@ fn sci-volume-rpc(port: Int, load-addr: Int) -> Int {
   volume-heap-frames = heap-frames
   // Physical page: display/input later remap COMP-SHARED-VIRT in domain 0.
   volume-shared = shared
-  serial-write-cstr(port, "volume: client bound")
-  serial-nl(port)
+  serial-line(port, "volume: client bound")
   return 0
 }
 
@@ -1321,8 +1293,7 @@ fn volume-rpc-write-file(path: Int, buf: Int, size: Int) -> Int {
 fn sci-load(port: Int, load-addr: Int) -> Int {
   // Heap buffers (execve / load-arena) sit above the fixed boot SCI slots.
   if load-addr == 0 {
-    serial-write-cstr(port, "  SCI: null load address")
-    serial-nl(port)
+    serial-line(port, "  SCI: null load address")
     return -1
   }
   let magic = load64(load-addr + 0)
@@ -1340,8 +1311,7 @@ fn sci-load(port: Int, load-addr: Int) -> Int {
   let entry = load64(load-addr + 16)
   let image-size = load64(load-addr + 24)
   if sci-image-acceptable(header, entry, image-size) == 0 {
-    serial-write-cstr(port, "  SCI: invalid entry or image-size")
-    serial-nl(port)
+    serial-line(port, "  SCI: invalid entry or image-size")
     return -1
   }
   serial-write-cstr(port, "  SCI: manifest ok, caps 0x")
@@ -1359,15 +1329,13 @@ fn sci-load(port: Int, load-addr: Int) -> Int {
   let component = component-register("sci-guest", entry, required)
   let cap-idx = cap-mint(component, required)
   if cap-idx < 0 {
-    serial-write-cstr(port, "  SCI: cap_mint failed")
-    serial-nl(port)
+    serial-line(port, "  SCI: cap_mint failed")
     component-unregister(component)
     return -1
   }
   let domain = domain-create-user()
   if domain <= 0 {
-    serial-write-cstr(port, "  SCI: domain_create failed")
-    serial-nl(port)
+    serial-line(port, "  SCI: domain_create failed")
     cap-revoke(cap-idx)
     component-unregister(component)
     return -1
@@ -1385,8 +1353,7 @@ fn sci-load(port: Int, load-addr: Int) -> Int {
   serial-write-hex(port, domain)
   serial-write-cstr(port, ", mapped 0x")
   serial-write-hex(port, image-pages)
-  serial-write-cstr(port, " pages, cap check passed")
-  serial-nl(port)
+  serial-line(port, " pages, cap check passed")
   // Bind imports before the component ever runs (SCI v2 dynamic linking).
   if sci-bind-imports(port, load-addr, domain, entry) != 0 {
     return -1

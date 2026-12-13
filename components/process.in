@@ -181,8 +181,7 @@ fn proc-wait(pid: Int) -> Int {
 
 // Print all processes and their status (for the `ps` shell command).
 fn proc-list(port: Int) -> void {
-  serial-write-cstr(port, "  PID  DOMAIN  THREAD  STATUS   NAME")
-  serial-nl(port)
+  serial-line(port, "  PID  DOMAIN  THREAD  STATUS   NAME")
   let i = 0
   while i < proc-count {
     let base = proc-table + i * PROC-SIZE
@@ -212,8 +211,7 @@ fn proc-list(port: Int) -> void {
       serial-write-cstr(port, "unknown")
     }
     serial-write-cstr(port, "  ")
-    serial-write-cstr(port, name)
-    serial-nl(port)
+    serial-line(port, name)
     i = i + 1
   }
   serial-write-cstr(port, "  total processes: ")
@@ -244,15 +242,13 @@ fn sci-load-file(port: Int, pathname: Int) -> Int {
   let rc = fs-read-file(pathname, header-buf, 4096)
   if rc < 32 {
     serial-write-cstr(port, "  SCI: failed to read manifest header from ")
-    serial-write-cstr(port, pathname)
-    serial-nl(port)
+    serial-line(port, pathname)
     return -1
   }
   let magic = load64(header-buf + 0)
   if magic != SCI-MAGIC && magic != SCI-MAGIC-V2 {
     serial-write-cstr(port, "  SCI: invalid magic in ")
-    serial-write-cstr(port, pathname)
-    serial-nl(port)
+    serial-line(port, pathname)
     return -1
   }
   let header = 32
@@ -281,8 +277,7 @@ fn sci-load-file(port: Int, pathname: Int) -> Int {
   serial-nl(port)
 
   if sci-image-acceptable(header, entry, image-size) == 0 {
-    serial-write-cstr(port, "  SCI: invalid entry or image-size")
-    serial-nl(port)
+    serial-line(port, "  SCI: invalid entry or image-size")
     return -1
   }
 
@@ -308,23 +303,20 @@ fn sci-load-file(port: Int, pathname: Int) -> Int {
   if bytes-read < image-size {
     serial-write-cstr(port, "  SCI: read failed (got 0x")
     serial-write-hex(port, bytes-read)
-    serial-write-cstr(port, " bytes)")
-    serial-nl(port)
+    serial-line(port, " bytes)")
     return -1
   }
 
   let component = component-register(pathname, entry, required)
   let cap-idx = cap-mint(component, required)
   if cap-idx < 0 {
-    serial-write-cstr(port, "  SCI: cap_mint failed")
-    serial-nl(port)
+    serial-line(port, "  SCI: cap_mint failed")
     component-unregister(component)
     return -1
   }
   let domain = domain-create-user()
   if domain <= 0 {
-    serial-write-cstr(port, "  SCI: domain_create failed")
-    serial-nl(port)
+    serial-line(port, "  SCI: domain_create failed")
     cap-revoke(cap-idx)
     component-unregister(component)
     return -1
@@ -377,8 +369,7 @@ fn proc-spawn-sci(port: Int, pathname: Int) -> Int {
     return status
   }
   if proc-count >= proc-max {
-    serial-write-cstr(port, "  SCI: process table full after load")
-    serial-nl(port)
+    serial-line(port, "  SCI: process table full after load")
     return status
   }
   let pid = proc-count
@@ -403,20 +394,17 @@ fn proc-check(cond: Int, msg: Int) -> Int {
   let port = com1()
   if cond != 0 {
     serial-write-cstr(port, "  ok: ")
-    serial-write-cstr(port, msg)
-    serial-nl(port)
+    serial-line(port, msg)
     return 1
   }
   serial-write-cstr(port, "  FAIL: ")
-  serial-write-cstr(port, msg)
-  serial-nl(port)
+  serial-line(port, msg)
   return 0
 }
 
 fn proc-selftest() -> Int {
   let port = com1()
-  serial-write-cstr(port, "space: running process table self-tests")
-  serial-nl(port)
+  serial-line(port, "space: running process table self-tests")
   let pass = 1
 
   // ponytail: proc_init argument is currently miscompiled on this target, so
@@ -461,11 +449,9 @@ fn proc-selftest() -> Int {
   pass = pass & proc-check(wait-sigkill == 128 + SIGKILL, "SIGKILL forces exit")
 
   if pass != 0 {
-    serial-write-cstr(port, "proc_selftest: PASS")
-    serial-nl(port)
+    serial-line(port, "proc_selftest: PASS")
   } else {
-    serial-write-cstr(port, "proc_selftest: FAIL")
-    serial-nl(port)
+    serial-line(port, "proc_selftest: FAIL")
   }
 
   // Restore the normal system state
