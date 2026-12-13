@@ -343,7 +343,19 @@ extern __attribute__((visibility("hidden"))) const char sized_string_class[];
 signed char string_equal(const void *a, const char *cmd, const void *b)
 {
     (void)cmd;
-    return equal_string_units(a, b);
+    return a == b || match_string_units(a, b, whole_string);
+}
+
+signed char string_has_prefix(const void *a, const char *cmd, const void *b)
+{
+    (void)cmd;
+    return match_string_units(a, b, string_prefix);
+}
+
+signed char string_has_suffix(const void *a, const char *cmd, const void *b)
+{
+    (void)cmd;
+    return match_string_units(a, b, string_suffix);
 }
 
 uint16_t string_unit(const struct name_string *s, const void *sel, size_t index)
@@ -388,12 +400,8 @@ static unsigned range_delta(unsigned *p)
 
 static int alphanumeric(uint32_t c)
 {
-    size_t lo = 0, hi = sizeof alphanumeric_start / sizeof *alphanumeric_start;
-    while (lo < hi) {
-        size_t m = (lo + hi) / 2;
-        if (c < alphanumeric_start[m]) hi = m;
-        else lo = m + 1;
-    }
+    size_t lo = sizeof alphanumeric_start / sizeof *alphanumeric_start;
+    while (lo && c < alphanumeric_start[lo-1]) --lo;
     if (!lo) return 0;
     unsigned p = alphanumeric_offset[lo-1], end = alphanumeric_offset[lo];
     uint32_t start = alphanumeric_start[lo-1];
@@ -720,7 +728,7 @@ const void *handle_read_to_end(struct file_handle *h, const void *sel)
 
 static const void *data_span(const void *data, size_t *length)
 {
-    *length = foundation_send(data, "length");
+    *length = foundation_send(data, length_sel);
     return (const void *)foundation_send(data, "bytes");
 }
 
@@ -2818,7 +2826,9 @@ void foundation_assert_method(void *self, void *cmd, void *method, void *object,
 /* This freestanding adapter shares the fixed RX reservation with XML. */
 #pragma clang attribute push(__attribute__((minsize)), apply_to=function)
 #include "darwin-foundation-json.inc"
+#pragma clang attribute push(__attribute__((noinline)), apply_to=function)
 #include "darwin-foundation-keyed.inc"
+#pragma clang attribute pop
 #pragma clang attribute pop
 
 const void *string_uppercase(const void *string, const void *cmd)
@@ -3213,7 +3223,7 @@ const void *xml_element_attribute(const struct xml_element *element, const void 
  * not in the malloc heap. Never call +alloc or an IMP under the arena lock. */
 struct element_view { struct xml_element element; struct name_string name; };
 struct attr_view { struct xml_attribute attr; struct name_string name, value; };
-static struct xml_element *xml_cached_element(struct xml_storage *tree, unsigned index, size_t length)
+static __attribute__((noinline)) struct xml_element *xml_cached_element(struct xml_storage *tree, unsigned index, size_t length)
 {
     struct xml_element **slot = &tree->elements[index];
     struct xml_element *element = __atomic_load_n(slot, __ATOMIC_ACQUIRE);

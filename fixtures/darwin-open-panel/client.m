@@ -1,6 +1,7 @@
 #import <AppKit/NSOpenPanel.h>
 #import <AppKit/NSMenu.h>
 #import <AppKit/NSMenuItem.h>
+#import <AppKit/NSWorkspace.h>
 #import <Foundation/Foundation.h>
 #import <CoreServices/CoreServices.h>
 #import <objc/runtime.h>
@@ -34,6 +35,12 @@ static NSInteger chooseFromMenu(NSOpenPanel *panel) {
         menu.title = path;
         [path appendString:@".changed"];
     }
+    NSString *path = menu.title;
+    if (![[NSFileManager defaultManager] fileExistsAtPath:path] || [path hasPrefix:@"/dev/"]) return -1;
+    NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
+    NSURL *url = [NSURL fileURLWithPath:path];
+    if (!workspace || !url || [workspace URLForApplicationToOpenURL:url]) return -1;
+
     OpenWithProbe *probe = [OpenWithProbe new];
     probe->picker = panel;
     probe->result = -1;
@@ -104,6 +111,12 @@ int main(int argc, char **argv) {
         if (leaf.length != 3 || strcmp(leaf.UTF8String, "é😀") ||
             ![@"/".lastPathComponent isEqualToString:@"/"] || @"".lastPathComponent.length ||
             ![@"file".lastPathComponent isEqualToString:@"file"]) return 18;
+        NSString *accent = [NSString stringWithUTF8String:"é"];
+        NSString *emoji = [NSString stringWithUTF8String:"😀"];
+        if (![@"/dev/null" hasPrefix:@"/dev/"] || [@"/dev/null" hasPrefix:@"null"] ||
+            ![leaf hasPrefix:accent] || [leaf hasPrefix:emoji] || [leaf hasPrefix:@""]) return 19;
+        if (![@"/dev/null" hasSuffix:@"null"] || [@"/dev/null" hasSuffix:@"/dev/"] ||
+            ![leaf hasSuffix:emoji] || [leaf hasSuffix:accent] || [leaf hasSuffix:@""]) return 20;
         [leaf release];
         if (argc == 2) {
             @autoreleasepool {

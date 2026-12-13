@@ -530,6 +530,7 @@ retain_type: db '@16@0:8',0
 release_sel: db 'release',0
 release_type: db 'v16@0:8',0
 literal_name: db '__NSCFConstantString',0
+global length_sel:data hidden, unit_sel:data hidden
 length_sel: db 'length',0
 length_type: db 'Q16@0:8',0
 unit_sel: db 'characterAtIndex:',0

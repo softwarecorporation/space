@@ -79,7 +79,7 @@ static int set_equal(const void *a, const void *b)
         return (signed char)(uintptr_t)objc_send(a,"isEqual:",b) != 0;
     }
     if (!set_string_class(ac) || !set_string_class(bc)) return 0; /* NSObject identity */
-    return equal_string_units(a, b);
+    return match_string_units(a, b, whole_string);
 }
 
 static size_t set_find(const struct object_set *s, const void *object)

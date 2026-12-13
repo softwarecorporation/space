@@ -269,6 +269,8 @@ string_methods:
     dq trim_sel, lookup_type, string_trim
     dq .append_sel, lookup_type, string_append
     dq .equal_sel, path_bool_type, string_equal
+    dq .prefix, path_bool_type, string_has_prefix
+    dq .suffix, path_bool_type, string_has_suffix
     dq .cstring, .cstring_type, string_get_cstring
     dq .split, lookup_type, string_split
     dq .last, object_type, string_last_component
@@ -284,6 +286,9 @@ extern string_init_format, string_init_data
 .cstring_type: db 'c40@0:8*16Q24Q32',0
 .append_sel: db 'stringByAppendingString:',0
 .equal_sel: db 'isEqualToString:',0
+extern string_has_prefix, string_has_suffix
+.prefix: db 'hasPrefix:',0
+.suffix: db 'hasSuffix:',0
 extern string_equal, string_get_cstring, string_read_file, string_split
 .upper: db 'uppercaseString',0
 extern string_uppercase
@@ -301,6 +306,7 @@ resource_sel: db 'pathForResource:ofType:',0
 resource_type: db '@32@0:8@16@24',0
 main_sel: db 'mainBundle',0
 utf8_sel: db 'UTF8String',0
+global length_sel:data hidden, unit_sel:data hidden
 length_sel: db 'length',0
 description_sel: db 'description',0
 byte_length_sel: db 'lengthOfBytesUsingEncoding:',0

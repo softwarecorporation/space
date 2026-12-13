@@ -93,6 +93,18 @@ struct darwin_launch_slot *workspace_shared(const void *cls)
     return workspace;
 }
 
+const void *workspace_handler(struct darwin_launch_slot *workspace, const char *cmd, const void *url)
+{
+    (void)cmd;
+    if (workspace != workspace_shared(workspace_class) || !url ||
+        !(*(const uint32_t *)0x4ffffff8 & (1u << 11))) appkit_unsupported();
+    const void *(*handlers)(const void *, uint32_t) = provider_lookup((const char *)0x5000b000,
+        "_LSCopyApplicationURLsForURL", sizeof "_LSCopyApplicationURLsForURL");
+    /* Only no-match is unambiguous. An ordered list is not a default binding. */
+    if (!handlers || handlers(url, UINT32_MAX)) appkit_unsupported();
+    return NULL;
+}
+
 const void *workspace_center(struct darwin_launch_slot *workspace)
 {
     if (workspace != workspace_shared(workspace_class)) appkit_unsupported();

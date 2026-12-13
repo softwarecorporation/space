@@ -478,7 +478,12 @@ data, arbitrary property lists and sharing with other apps remain unsupported.
 The [panel client](../fixtures/darwin-open-panel/client.m) exercises Sloth's
 [Open With menu pattern](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/source/NSWorkspace%2BAdditions.m#L129-L156).
 In `choose` mode it initializes an empty `NSMenu`, sets its title to the
-document path, then changes and releases the source string. The guest invokes
+document path, then changes and releases the source string. It checks that
+the path exists and excludes `/dev/` before querying `NSWorkspace` for a
+default application. `hasPrefix:` and `hasSuffix:` compare literal UTF-16
+units without normalization. The selected CoreServices provider finds no
+handlers, so `URLForApplicationToOpenURL:` returns nil. A missing provider
+or a list without a known default is unsupported. The guest invokes
 `performActionForItemAtIndex:`. The `Select...` action reads the original path
 from the sender's menu before running the picker. QEMU input drives the picker;
 the menu itself is programmatic. No document opens in another process.
