@@ -390,6 +390,7 @@ struct modal {
     struct projected_window *w;
     struct backing backing;
     enum window_mode mode;
+    int work;
     struct projected_control *focus,*pressed,*hit;
     long code, generation;
     int stopped, painting;
@@ -446,7 +447,7 @@ static void present(struct modal *m)
             if (c->isa!=image_view_class) paint_control(c,c==m->focus,c==m->pressed && c==m->hit,scratch_y,scratch_y+band);
         }
     }
-    if ((m->mode==startup_window || m->mode==modal_alert) && b->y>=28) {
+    if (m->work && b->y>=28) {
         const char *title=appkit_send(m->w->title,"UTF8String");
         if (!title) appkit_unsupported();
         for (const unsigned char *p=(const unsigned char *)title;*p;++p)
@@ -506,7 +507,7 @@ void app_unhide(const void *app)
 {
     struct modal *m=(void *)modal_slot(app)->value;
     if (!m || m->generation) return;
-    long gen=m->mode==startup_window || m->mode==modal_alert
+    long gen=m->work
         ? show_work_window(m->backing.width,m->backing.height,&m->backing)
         : modal_call(SPACE_SURFACE_WINDOW,0);
     if (gen<=0 || wire[511]!=(unsigned long)gen) appkit_unsupported();
@@ -596,15 +597,22 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
     if (!w->content || slot->value || w->content->frame.x || w->content->frame.y ||
         w->content->frame.w!=w->frame.w || w->content->frame.h!=w->frame.h) appkit_unsupported();
     struct modal m={.w=w,.focus=w->initial,.mode=mode};
-    int work=mode==startup_window || mode==modal_alert;
+    m.work=mode==startup_window || mode==modal_alert;
+    if (mode==open_dialog) {
+        /* Fixed SHOW accepts NULL. A deferred work loan instead requires
+         * a rectangle (EFAULT); never retry a denied grant as another loan. */
+        m.generation=modal_call(SPACE_SURFACE_WINDOW,0);
+        m.work=m.generation==-14;
+        if (m.work) m.focus=next_control(&m,0); /* Tab belongs to Space. */
+    }
     const struct backing *b=&m.backing;
-    if (work) {
+    if (m.work) {
         m.generation=show_work_window(coord(w->frame.w),coord(w->frame.h),&m.backing);
         for (int i=0;i<b->pitch*b->rows;++i) ((uint32_t *)SPACE_WORK_PIXELS)[i]=surround;
     } else {
         if (w->frame.w!=mw || w->frame.h!=mh || appkit_send(w->title,"lengthOfBytesUsingEncoding:",4UL))
             appkit_unsupported();
-        m.generation=modal_call(choice ? SPACE_SURFACE_WINDOW : SPACE_MODAL_QUERY,0);
+        if (mode==modal_dialog) m.generation=modal_call(SPACE_MODAL_QUERY,0);
         if (m.generation<=0 || wire[511]!=(unsigned long)m.generation || wire[510]) appkit_unsupported();
         m.backing=(struct backing){(void *)SPACE_MODAL_PIXELS,mw,mh,mw,mh,0,0};
     }
@@ -614,7 +622,7 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
     struct projected_control *pointed=NULL;
     while (!m.stopped && m.generation) {
         long gen=m.generation;
-        long rc=modal_call(work ? SPACE_SEAT_WAIT : SPACE_MODAL_POLL,gen);
+        long rc=modal_call(m.work ? SPACE_SEAT_WAIT : SPACE_MODAL_POLL,gen);
         if (!rc) continue;
         if (rc!=1) appkit_unsupported();
         uint64_t head=wire[0];

@@ -154,7 +154,7 @@ long open_panel_run(struct open_panel *p)
     long result=window_loop((const void *)0x50005000,w,choice,open_dialog);
     appkit_send(w->content,"release"); w->content=NULL;
     appkit_send(w->title,"release"); w->title=NULL;
-    if (result) {
+    if (result==1) {
         const void *url=appkit_send(dir,"class");
         url=appkit_send(url,"fileURLWithPath:isDirectory:",bundle,1);
         if (!url) appkit_unsupported();

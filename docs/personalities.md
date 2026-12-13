@@ -481,12 +481,14 @@ local Applications URL by indexing the file manager's result and gives it
 to the panel. The rebuild checks the symbol's provider because AppKit also
 re-exports it. Both values survive
 an autorelease pool drain. These values grant no access to files. With a
-modal loan, `runModal` offers the image's single main `.app` only when its
+fixed modal or focused work loan, `runModal` offers the image's single main `.app` only when its
 directory exists in the guest filesystem. The picker accepts no filter, or
 a list containing `app` or `com.apple.application-bundle`. It compares these
 names literally, without a type-conformance database. With a `txt` filter,
-the picker shows no matching applications and Tab focuses only Cancel.
-With a match, Tab and Return select that bundle;
+the picker shows no matching applications. On a fixed modal, Tab focuses
+the first available button. On a focused work surface the application row
+or, without a match, Cancel gets focus automatically. Return activates the
+focused button. Only an OK response publishes the selection;
 `URL` and `URLs[0]` identify the same guest file URL after a pool drain.
 Escape and the Cancel button return zero with no selection, even when the
 bundle has keyboard focus. The QEMU gate checks both missing and display-only
@@ -496,8 +498,10 @@ enabled the only available result is still one guest bundle. After changing
 the filter to `txt`, the guest cancels and verifies that the panel cleared
 its selection while a retained copy of the previous result remains valid.
 The panel [hides its backing](compositor-client-split.md#cpl3-darwin-loans-bounded-pixels-or-a-focused-modal)
-between runs. It cannot enumerate host applications, select several files,
-launch the chosen application or implement Sloth's startup window.
+between runs. The SDK probe selects by pointer and keyboard on the same
+work surface profile as Sloth. Sloth itself still exits at its missing-engine
+alert before this action. Nested panels inside a running window loop, host
+applications, multi-file results and launching the selection remain unsupported.
 
 Sloth creates mutable strings at `0x100008304` and `0x100009061`. The
 [SDK client](../fixtures/darwin-mutable-string/client.m) builds a permission

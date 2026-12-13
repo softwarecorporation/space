@@ -239,8 +239,15 @@ AppKit checks SHOW and the seat generation before custom initialization and
 again before drawing. It centers the archived content inside the granted work
 rectangle at 1:1 scale. Submission still covers the entire backing. Pointer
 hit testing subtracts the same inset before converting to bottom-left view
-coordinates. Tab remains the Space launcher shortcut on this loan. The
-fixed modal and Open panel keep their separate backing and focus traversal.
+coordinates. Tab remains the Space launcher shortcut on this loan.
+
+`NSOpenPanel` supports both fixed modal and focused work loans. A fixed
+loan accepts `SHOW(0, NULL)`. Only `EFAULT` (a rectangle is required)
+allows the panel to try the work path. It must then obtain display metadata,
+show the exact work rectangle and verify the seat generation before touching
+the backing. An authority denial stops the guest. On work surfaces the
+first available button takes focus without Tab. Fixed modals keep their
+existing Tab traversal.
 
 A synchronous `NSAlert` during launch can use the same focused work loan
 before the startup loop begins. It checks SHOW and the seat again, presents

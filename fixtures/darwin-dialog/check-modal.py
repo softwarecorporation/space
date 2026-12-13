@@ -287,7 +287,30 @@ def run(image, out, mode, car=None, scale=1):
                         expected=b'reuse cleared selection and preserved snapshot'
                     assert b'NSOpenPanel: '+expected+b'\n' in status(0)
                     assert pixel(shot('closed'),0,0)==bytes.fromhex('0b0909')
-                print('panel: loan denial, application filters, focused selection, reuse, Escape, relaunch and pointer cancel passed.')
+                # Sloth requests a focused work surface. Tab opens the Space
+                # launcher there, so focus the only available choice directly.
+                left,top=570,360
+                for denied in ('--display-info --work-surface ','--focused-work-surface '):
+                    cmd('darwinrun '+denied+arg); status(127)
+                work='darwinrun --display-info --focused-work-surface panel '
+                cmd(work+'reuse')
+                assert pixel(wait(lambda: opened('work'), 'work panel'),36,148)==focus
+                hmp('sendkey ret')
+                wait(lambda: b'NSOpenPanel: selected /Applications/Panel.app\n' in logfile.read_bytes()[mark:], 'work selection')
+                wait(lambda: (frame:=opened('work-reuse')) and pixel(frame,36,148)==paper and
+                     pixel(frame,612,284)==focus, 'work panel Cancel focus')
+                hmp('sendkey ret')
+                assert b'reuse cleared selection and preserved snapshot' in status(0)
+                cmd(work+'choose')
+                assert pixel(wait(lambda: opened('work-relaunch'),'work relaunch'),36,148)==focus
+                # The last modal click left the pointer at screen (780,431).
+                move(95,101)
+                hmp('mouse_button 1')
+                wait(lambda: pixel(shot('work-pressed'),45,155)==bytes.fromhex('d3e3ef'),'work choice pressed')
+                hmp('mouse_button 0')
+                assert b'NSOpenPanel: selected /Applications/Panel.app\n' in status(0)
+                assert pixel(shot('work-closed'),0,0)==bytes.fromhex('0b0909')
+                print('panel: modal and focused work loans, filters, reuse, relaunch and cancellation passed.')
                 return
             raw=None
             if car:
