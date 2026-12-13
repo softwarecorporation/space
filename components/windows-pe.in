@@ -1,7 +1,11 @@
 package space.kernel
 
-// ponytail: one fixed-address, file-backed PE32+ section and bounded named imports.
-// Add mapping, relocations and process isolation before ordinary Windows apps.
+import "foreign-console.in"
+
+// The two-import profile uses a separate RX page of user-mode adapters.
+const WIN-CONSOLE = 0x281000
+const WIN-CONSOLE-IMPORTS = 2
+const WIN-FILE-IMPORTS = 5
 fn win-pe-name(image: Int, size: Int, rva: Int, name: Int) -> Int {
   let n = strlen(name) + 1
   if rva < 512 || rva > size - n { return 0 }
@@ -62,9 +66,14 @@ fn win-pe-prepare(image: Int, size: Int, bind: Int) -> Int {
       // Require the console pair, optionally with the complete file trio.
       if seen != 0x03 && seen != 0x1F { return -8 }
       if bind != 0 {
+        if count != bind { return -8 }
+        if bind == WIN-CONSOLE-IMPORTS && load64(WIN-CONSOLE) != 0x313030304e4f4357 { return -8 }
         i = 0
         while i < count {
-          store64(image + iat + i * 8, load64(0x4128 + (order & 7) * 8))
+          let index = order & 7
+          let target = WIN-CONSOLE + 16 + index * 128
+          if bind == WIN-FILE-IMPORTS { target = load64(0x4128 + index * 8) }
+          store64(image + iat + i * 8, target)
           order = order >> 3
           i = i + 1
         }
@@ -87,18 +96,20 @@ fn win-pe-entry(image: Int, size: Int) -> Int {
   return win-pe-prepare(image, size, 0)
 }
 
-fn win-pe-exec(image: Int, size: Int, storage-cap: Int) -> Int {
-  let entry = win-pe-prepare(image, size, 1)
+fn win-pe-exec(image: Int, imports: Int, grant: Int) -> Int {
+  let entry = win-pe-prepare(image, 4096, imports)
   if entry < 0 { return entry }
   let descriptor = image + load32(image + 272)
   let lookup = image + load32(descriptor)
   let iat = image + load32(descriptor + 16)
-  let rc = foreign-exec(image + entry, image, size, 3, storage-cap)
-  let i = 0
-  while i < 5 && load64(lookup + i * 8) != 0 {
-    store64(iat + i * 8, load64(lookup + i * 8))
-    i = i + 1
+  let rc = -8
+  if imports == WIN-CONSOLE-IMPORTS {
+    // Win64 entry reserves a return slot and 32 bytes of caller home space.
+    rc = console-user-run(entry, WIN-CONSOLE, 4056, grant)
+  } else if imports == WIN-FILE-IMPORTS {
+    rc = foreign-exec(image + entry, image, 4096, 3, grant)
   }
+  for i in 0..imports { store64(iat + i * 8, load64(lookup + i * 8)) }
   return rc
 }
 
@@ -134,7 +145,7 @@ fn win-pe-demo(port: Int) -> void {
   let second = load64(image + 0x848)
   store64(image + 0x848, load64(image + 0x840))
   store64(image + 0x888, load64(image + 0x840))
-  if win-pe-prepare(image, 4096, 1) == -8 && load64(image + 0x880) == load64(image + 0x840) { ok = ok + 1 }
+  if win-pe-prepare(image, 4096, WIN-CONSOLE-IMPORTS) == -8 && load64(image + 0x880) == load64(image + 0x840) { ok = ok + 1 }
   store64(image + 0x848, second)
   store64(image + 0x888, second)
   serial-label-number(port, "windows: PE validation scenarios ", ok)
@@ -143,7 +154,8 @@ fn win-pe-demo(port: Int) -> void {
     serial-write-cstr(port, "windows: PE validation FAILED\n")
     return
   }
-  let rc = win-pe-exec(image, 4096, -1)
+  let rc = win-pe-exec(image, WIN-CONSOLE-IMPORTS, 1)
   serial-label-number-line(port, "windows: PE import exit status ", rc)
+  serial-label-number-line(port, "windows: PE without serial ", win-pe-exec(image, WIN-CONSOLE-IMPORTS, 0))
   return
 }

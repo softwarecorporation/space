@@ -1,7 +1,7 @@
 package space.kernel
 
 import "posix.in"
-import "linux-user.in"
+import "foreign-console.in"
 
 // Linux personality layer for the Space nanokernel.
 // This file is now a thin dispatch wrapper over the extracted Posix component.
@@ -191,7 +191,7 @@ var linux-elf-cases: [Int] = [0,0, 16,0, 32,-1, 56,65535, 72,-1, 80,-1,
 fn linux-syscall-demo(port: Int) -> void {
   let image = LINUX-ELF-LOAD-ADDR
   let entry = posix-elf-entry(image, 4096)
-  if entry != 128 {
+  if entry != 128 || load64(image + 96) != 4096 {
     serial-write-cstr(port, "linux: syscall ELF fixture missing or invalid\n")
     return
   }
@@ -211,8 +211,9 @@ fn linux-syscall-demo(port: Int) -> void {
     serial-write-cstr(port, "linux: ELF validation FAILED\n")
     return
   }
-  let rc = linux-user-run(1)
+  // Aligned entry: argc 0, empty argv and envp, AT_NULL pair.
+  let rc = console-user-run(entry, 0, 4048, 1)
   serial-label-number-line(port, "linux: syscall ELF exit status ", rc)
-  serial-label-number-line(port, "linux: syscall ELF without serial ", linux-user-run(0))
+  serial-label-number-line(port, "linux: syscall ELF without serial ", console-user-run(entry, 0, 4048, 0))
   return
 }

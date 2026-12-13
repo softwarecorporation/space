@@ -491,9 +491,11 @@ translates Linux x86_64 syscall numbers into Space kernel primitives.
 translator is the same boot image as the nanokernel, not an isolated
 microservice.
 
-`linuxsyscall` runs its serial ELF at CPL3 through `components/linux-user.in`.
-The personality maps one RX image page and one private RW/NX stack, checks
-serial authority on writes and clears the stack and grant before reuse.
+`linuxsyscall` and `windowspe` use `components/foreign-console.in` for one
+fixed CPL3 console image per boot. Both use an RX image page and a private
+RW/NX stack. The PE personality also maps an RX page of Microsoft x64
+adapters. The common trap checks serial authority on every write. The
+runner clears the stack and removes the grant before reuse.
 The generic ELF, file and local-stream demos still enter trusted code at CPL0.
 
 Implemented POSIX syscalls:

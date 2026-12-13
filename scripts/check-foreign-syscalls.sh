@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prove trusted ELF/Mach-O SYSCALL and PE import output/exit under QEMU.
+# Exercise CPL3 console guests and trusted file/stream fixtures under QEMU.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SPACE_DIR="$(dirname "$SCRIPT_DIR")"
@@ -41,7 +41,11 @@ COMMAND="$3"
 EXPECTED="$4"
 KIND="${5:-serial}"
 SERIAL_LOG="$BUILD_DIR/$FIXTURE-serial.log"
+if [ "$KIND" = no-adapter ]; then SERIAL_LOG="$BUILD_DIR/$FIXTURE-no-adapter.log"; fi
 "$NASM" -I "$SPACE_DIR/fixtures/" -f bin "$SPACE_DIR/fixtures/$FIXTURE.asm" -o "$BUILD_DIR/fixture.bin"
+if [ "$ABI:$KIND" = windows:serial ]; then
+  "$NASM" -f bin "$SPACE_DIR/services/windows-console.asm" -o "$BUILD_DIR/console.bin"
+fi
 python3 - "$BUILD_DIR" "$ABI" "$KIND" "$KERNEL_BIN" <<'PY'
 from pathlib import Path
 import struct
@@ -72,8 +76,11 @@ else:
     if sys.argv[3] == 'file':
         assert struct.unpack_from('<6Q', image, 0x880) == (0x9a0, 0x960, 0x940, 0x980, 0x920, 0)
         assert struct.unpack_from('<H', image, 0x920) == (127,)
-    else:
+    elif sys.argv[3] == 'serial':
         assert struct.unpack_from('<3Q', image, 0x880) == (0x920, 0x940, 0)
+        adapter = (build / 'console.bin').read_bytes()
+        assert len(adapter) == 4096 and adapter[:8] == b'WCON0001'
+        image += adapter
 if sys.argv[2] != 'windows':
     assert b'\x0f\x05' in image[128:]
 kernel = Path(sys.argv[4]).read_bytes()
@@ -103,9 +110,13 @@ if [ "$KIND" = file ]; then
   if [ "$ABI" = windows ]; then
     [ "$(grep -cxF 'windows: PE file I/O validation scenarios 8/8' "$SERIAL_LOG")" = 2 ]
   fi
+elif [ "$KIND" = no-adapter ]; then
+  [ "$(grep -cxF 'windows: PE without serial -8' "$SERIAL_LOG")" = 2 ]
+  if grep -qF 'windows: PE import hello' "$SERIAL_LOG"; then exit 1; fi
 elif [ "$ABI" = windows ]; then
   [ "$(grep -cxF 'windows: PE validation scenarios 16/16' "$SERIAL_LOG")" = 2 ]
   [ "$(grep -cxF 'windows: PE import hello' "$SERIAL_LOG")" = 2 ]
+  [ "$(grep -cxF 'windows: PE without serial 43' "$SERIAL_LOG")" = 2 ]
 elif [ "$KIND" = serial ]; then
   [ "$(grep -cxF "$ABI: hardware syscall hello" "$SERIAL_LOG")" = 2 ]
 fi
@@ -117,6 +128,7 @@ run_fixture darwin darwin-mach-client darwinmach 'darwin: Mach client exit (gran
 run_fixture linux linux-syscall-elf linuxsyscall 'linux: syscall ELF exit status 42'
 run_fixture darwin darwin-syscall-macho darwinsyscall 'darwin: syscall Mach-O exit status 42'
 run_fixture windows windows-import-pe windowspe 'windows: PE import exit status 42'
+run_fixture windows windows-import-pe windowspe 'windows: PE import exit status -8' no-adapter
 run_fixture linux linux-fileio-elf linuxfileio 'foreign: file I/O exit status 42' file
 run_fixture darwin darwin-fileio-macho darwinfileio 'foreign: file I/O exit status 42' file
 run_fixture windows windows-fileio-pe windowsfileio 'foreign: file I/O exit status 42' file

@@ -271,7 +271,7 @@ fn foreign-fileio-demo(port: Int, mode: Int) -> void {
   let before = vfs-fd-alloc()
   let denied = -1
   if mode == 3 {
-    denied = win-pe-exec(image, 4096, -1)
+    denied = win-pe-exec(image, WIN-FILE-IMPORTS, -1)
   } else {
     denied = foreign-exec(image + entry, image, 4096, mode, -1)
   }
@@ -283,7 +283,7 @@ fn foreign-fileio-demo(port: Int, mode: Int) -> void {
   serial-write-cstr(port, "foreign: file I/O storage grant required\n")
   let rc = -8
   if mode == 3 {
-    rc = win-pe-exec(image, 4096, foreign-file-cap)
+    rc = win-pe-exec(image, WIN-FILE-IMPORTS, foreign-file-cap)
   } else {
     rc = foreign-exec(image + entry, image, 4096, mode, foreign-file-cap)
   }

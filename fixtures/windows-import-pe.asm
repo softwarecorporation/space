@@ -1,23 +1,30 @@
 %include "windows-pe-header.asm"
-entry:
-    sub rsp, 40                    ; Microsoft x64 shadow space + fifth arg
-    mov qword [rsp + 32], 0
-    mov ecx, 9
-    lea rdx, [rel msg]
+%define written rsp + 40
+%macro expect_failure 2
+    mov dword [written], -1
+    mov rcx, %1
+    mov rdx, %2
     mov r8d, msglen
-    lea r9, [rel written]
+    lea r9, [written]
     call [rel iat]
     test eax, eax
     jnz fail
-    cmp dword [rel written], 0
+    cmp dword [written], 0
     jne fail
-    mov ecx, 1
-    xor edx, edx
-    mov r8d, msglen
-    lea r9, [rel written]
-    call [rel iat]
-    test eax, eax
+%endmacro
+
+entry:
+    sub rsp, 56                    ; shadow space, fifth arg, count, padding
+    test rsp, 15                   ; entry rsp % 16 must have been 8
     jnz fail
+    mov ax, cs
+    and eax, 3
+    cmp eax, 3
+    jne fail
+    mov qword [rsp + 32], 0
+    expect_failure 9, msg
+    expect_failure 0x100000001, msg
+    expect_failure 1, 0
     mov ecx, 1
     lea rdx, [rel msg]
     mov r8d, msglen
@@ -26,36 +33,33 @@ entry:
     test eax, eax
     jnz fail
     mov qword [rsp + 32], 1
-    mov ecx, 1
-    lea rdx, [rel msg]
-    mov r8d, msglen
-    lea r9, [rel written]
-    call [rel iat]
-    test eax, eax
-    jnz fail
+    expect_failure 1, msg
     mov qword [rsp + 32], 0
+    mov dword [written], -1
     mov rdi, 0x12345678
     mov rsi, 0x23456789
     mov ecx, 1
     lea rdx, [rel msg]
     mov r8d, msglen
-    lea r9, [rel written]
+    lea r9, [written]
     call [rel iat]
-    cmp eax, 1
-    jne fail
-    cmp dword [rel written], msglen
-    jne fail
     cmp rdi, 0x12345678
     jne fail
     cmp rsi, 0x23456789
     jne fail
-    xor ebx, ebx
-    xor ebp, ebp
-    xor r12d, r12d
-    xor r13d, r13d
-    xor r14d, r14d
-    xor r15d, r15d
+    test eax, eax
+    jz denied
+    cmp eax, 1
+    jne fail
+    cmp dword [written], msglen
+    jne fail
     mov ecx, 42
+    call [rel iat + 8]
+    ud2
+denied:
+    cmp dword [written], 0
+    jne fail
+    mov ecx, 43
     call [rel iat + 8]
     ud2
 fail:
@@ -83,5 +87,4 @@ exit_name: dw 0
     times 0xA00-($-$$) db 0
 msg: db 'windows: PE import hello', 10
 msglen equ $-msg
-written: dd 0xFFFFFFFF
     times 4096-($-$$) db 0

@@ -11,9 +11,10 @@ Current fixture coverage includes validated ELF, Mach-O, and PE execution,
 bounded Linux/Darwin hardware syscalls, and selected Windows imports for serial
 output, read-only file I/O, and exit back to the shell. See the current
 [trusted fixture limits and checks](personalities.md#trusted-mach-o-fixture-path).
-Only the Linux serial ELF in this set uses a CPL3 user domain with a private
-stack and a separately tested denied grant. Extending that entry path to
-ordinary static ELF layouts requires multiple segments and process startup data.
+The Linux serial ELF and Windows console PE use a CPL3 user domain with a
+private stack and a separately tested denied grant. Both still need multiple
+segments and process startup data for ordinary programs. The Windows file
+fixture still calls trusted adapters at CPL0.
 
 Separately, `darwinmach` runs a static x86_64 Mach-O at CPL3, with a bounded
 channel echo and BSD filesystem attributes. See the [tested fixture boundary](personalities.md#darwin-user-mode-message-and-filesystem-fixture)

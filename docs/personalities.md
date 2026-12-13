@@ -2607,7 +2607,8 @@ the artwork against the app's catalog. The modal renderer supports printable
 ASCII at 14 px. Dragging off Quit and releasing left the dialog open;
 clicking Quit exited with status 0 and cleared its surface. Confirming Open
 System Preferences with Return reached Spectacle's own missing `Security.prefPane`
-diagnostic, then exited 127 and cleared the surface. Two more
+diagnostic. The app then passed a nil path to `fileURLWithPath:` at
+`0x100003668`. CoreFoundation refused it, exiting 127 and clearing the surface. Two more
 launches started with neutral focus and accepted keyboard Quit. The kernel fits
 the stock Inauguration boot layout (writable data at `0x200000`), without a
 relocated compiler or ARM Mach services. This verifies the dialog, not
@@ -3197,7 +3198,7 @@ exercise malformed-image rejection under QEMU, and verify its return value 42.
 Ordinary boot images report a missing fixture without modifying that region.
 
 `linuxsyscall` validates one 4096-byte RX `PT_LOAD` at `0x280000` and enters
-the ELF at CPL3. `linux-user.in` reuses a user domain and private RW/NX stack
+the ELF at CPL3. `foreign-console.in` reuses a user domain and private RW/NX stack
 at `0x4f000000`. The aligned initial stack has no arguments or environment
 and ends the auxiliary vector with `AT_NULL`. `write` (1) accepts stdout or
 stderr and a buffer wholly inside either page. The translator checks the
@@ -3214,17 +3215,22 @@ numbers 0x2000004/0x2000001, image-bounded writes and carry plus positive errno.
 
 `windowspe` validates a PE32+ console image with one fixed-address, file-backed
 section, equal 512-byte file/section alignment, and named imports from
-`KERNEL32.dll`: `WriteFile` and `ExitProcess`, optionally with all three of
-`CreateFileA`, `ReadFile` and `CloseHandle`. Import order and export hints
-do not select adapters. Space requires exact names and rejects duplicates,
-unknown names and mismatched tables. Only after validation does it bind
-the import address table to Microsoft x64 adapters. `WriteFile` accepts handles
-1/2, bounded image buffers and a bytes-written pointer inside the image, with
-null OVERLAPPED; it returns BOOL and the written byte count. `ExitProcess`
-restores the same shell continuation. Binding is undone after exit. General
-DLL loading, relocations, TLS, exceptions, LastError, process startup and memory
-protection are unsupported. This is a trusted in-place fixture, not a Windows
-process environment.
+`KERNEL32.dll`: `WriteFile` and `ExitProcess`. Space rejects duplicates,
+unknown names and mismatched tables before binding. The two names select
+Microsoft x64 adapters in [a guest RX page](../services/windows-console.asm)
+at `0x281000`. The `WCON0001` tag identifies its layout, not its authority.
+Without the adapter page, binding returns `-8` rather than using kernel code.
+The runner restores the import table after each exit.
+
+The PE and adapters run at CPL3. `WriteFile` accepts handles 1/2 and null
+OVERLAPPED. It writes the count from user mode to the caller's stack. The
+shared console trap accepts only image or stack buffers and checks the active
+serial grant. `ExitProcess` returns the low status byte. QEMU checks stack
+alignment, CPL, nonvolatile registers, bad parameters and two launches each
+with serial (42) and without (43). There is no general DLL loading, relocation,
+TLS, exception handling, LastError or Windows process startup. `windowsfileio`
+requires the full five-import set including `CreateFileA`, `ReadFile` and
+`CloseHandle` and still executes its trusted fixture at CPL0.
 
 `linuxfileio`, `darwinfileio`, and `windowsfileio` run read-only file fixtures.
 They seed `foreign-read.txt` on RAM SparkFS and exercise actual Linux
