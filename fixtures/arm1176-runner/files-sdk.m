@@ -1,7 +1,9 @@
+#import <Foundation/FoundationErrors.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSCharacterSet.h>
 #import <Foundation/NSData.h>
+#import <Foundation/NSError.h>
 #import <Foundation/NSFileHandle.h>
 #import <Foundation/NSFileManager.h>
 #import <Foundation/NSKeyedArchiver.h>
@@ -55,12 +57,17 @@ int observer(unsigned mode) {
         NSString *path=[r[7] stringWithCString:"/tmp/note" encoding:NSASCIIStringEncoding];
         NSString *bad=[r[7] stringWithCString:"/tmp/../note" encoding:NSASCIIStringEncoding];
         NSString *text=[r[7] stringWithCString:"café" encoding:NSUTF8StringEncoding];
-        if (!path || !bad || !text || [r[7] stringWithContentsOfFile:path encoding:30 error:NULL]) return 66;
+        NSError *readError=nil, *writeError=nil;
+        if (!path || !bad || !text || [r[7] stringWithContentsOfFile:path encoding:30 error:&readError]) return 66;
         if (![text writeToFile:path atomically:NO encoding:30 error:NULL] ||
             [text writeToFile:path atomically:NO encoding:1 error:NULL] ||
             [text writeToFile:path atomically:YES encoding:4 error:NULL] ||
             [text writeToFile:bad atomically:NO encoding:4 error:NULL] ||
-            [text writeToFile:[[bundle bundlePath] stringByAppendingPathComponent:board] atomically:NO encoding:4 error:NULL]) return 67;
+            [text writeToFile:[[bundle bundlePath] stringByAppendingPathComponent:board] atomically:NO encoding:4 error:&writeError]) return 67;
+        if (!readError || [readError code]!=NSFileReadUnknownError ||
+            !eq([[readError domain] UTF8String],"NSCocoaErrorDomain")) return 70;
+        if (!writeError || writeError==readError || [writeError code]!=NSFileWriteUnknownError ||
+            !eq([[writeError domain] UTF8String],"NSCocoaErrorDomain")) return 71;
         if (!eq([[r[7] stringWithContentsOfFile:path encoding:30 error:NULL] UTF8String],"café") ||
             [r[7] stringWithContentsOfFile:path encoding:4 error:NULL]) return 68;
         NSString *shorter=[r[7] stringWithCString:"ok" encoding:NSASCIIStringEncoding];

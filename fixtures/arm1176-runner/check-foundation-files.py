@@ -19,7 +19,7 @@ release=a.sudoku.read_bytes(); assert hashlib.sha256(release).hexdigest()=='1e65
 pieces=[('methods',0x427c,0x43ac),('strings',0x4ae8,0x4d90),('stub',0x4dc4,0x4dd4),('refs',0x6030,0x6044),
         ('sels',0x6124,0x6178),('literals',0x51f0,0x5220)]
 for name,start,end in pieces: (out/f'files-{name}.bin').write_bytes(release[start:end])
-run('clang-19','-target','armv6-apple-ios2.0','-isysroot',a.iphone_sdk.resolve(),'-marm','-ffixed-r9','-Os','-fno-stack-protector',
+run('clang-19','-target','armv6-apple-ios2.0','-isysroot',a.iphone_sdk.resolve(),'-marm','-ffixed-r9','-Oz','-fno-stack-protector',
     '-ffreestanding','-fno-jump-tables','-fno-pic','-fobjc-runtime=macosx-fragile-10.5','-emit-llvm','-c',here/'files-sdk.m','-o','files.bc')
 run('llc-19','-mtriple=armv6-apple-ios2.0-elf','-filetype=obj','files.bc','-o','files.arm')
 sels='__OBJC,__message_refs,literal_pointers,no_dead_strip'; strings='__TEXT,__cstring,cstring_literals'

@@ -43,6 +43,22 @@ static const unsigned short roman[128]=
 __attribute__((naked)) int fs_scratch_text(const char *name,unsigned char *data,unsigned n,unsigned writing) {
     __asm__("svc #0x80\n bx lr");
 }
+
+/* The stream bridge reports failure without a reliable underlying errno. */
+static int file_error_code(id self,const char *cmd) { return self->fields[0]; }
+static id file_error_domain(id self,const char *cmd) {
+    return from_cstring((id)&fs_string,0,(const unsigned char *)"NSCocoaErrorDomain",4);
+}
+LIST(file_error_methods,2,METHOD("code","i",file_error_code),METHOD("domain","@",file_error_domain));
+FS_CLASS(fs_error,"NSError",foundation_object,foundation_meta,8,0,&file_error_methods);
+static void file_error(id *out,unsigned code) {
+    if (!out) return;
+    id error=foundation_alloc_class(&fs_error);
+    if (!error) __builtin_trap();
+    error->fields[0]=code;
+    *out=autorelease(error,0);
+}
+
 static signed char write_string(id self,const char *cmd,id path,signed char atomic,unsigned encoding,id *error) {
     const char *name=bytes_of(path);
     const unsigned char *text=(const unsigned char *)bytes_of(self);
@@ -69,7 +85,7 @@ static signed char write_string(id self,const char *cmd,id path,signed char atom
     }
     if (fs_scratch_text(name,bytes,n,1)==(int)n) return 1;
 failed:
-    if (error) __builtin_trap(); /* No NSError provider yet. */
+    file_error(error,512); /* NSFileWriteUnknownError */
     return 0;
 }
 static id string_from_file(id cls,const char *cmd,id path,unsigned encoding,id *error) {
@@ -106,7 +122,7 @@ static id string_from_file(id cls,const char *cmd,id path,unsigned encoding,id *
         if (text) return autorelease(text,0);
     }
 failed:
-    if (error) __builtin_trap(); /* No NSError provider yet. */
+    file_error(error,256); /* NSFileReadUnknownError */
     return 0;
 }
 #include "darwin-bundle-manifest.h"

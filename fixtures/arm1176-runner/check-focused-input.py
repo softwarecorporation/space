@@ -172,6 +172,7 @@ async def check_textedit(vm,read,qmp,out):
         (b'TextEdit /Applications/TextEdit.app/note',b'read me'),
         # Save precedes the period. Reopen only the committed text.
         (b'--keep-tmp /tmp/note TextEdit /tmp/note',b'read me again'),
+        (b'TextEdit /tmp/note',b''),
     )
     for attempt,(command,initial) in enumerate(launches):
         if attempt==3:
@@ -185,7 +186,11 @@ async def check_textedit(vm,read,qmp,out):
         await screen(f'launch-{attempt}',initial)
         await input_event('sendkey x')
         await screen('unfocused',initial)
-        if attempt<3:
+        if attempt==4:
+            # The missing-file error must leave a usable editor, not just a blank frame.
+            await input_event('mouse_button 1'); await input_event('mouse_button 0')
+            await input_event('sendkey a'); await screen('missing',b'a')
+        elif attempt<3:
             # The pointer starts at the lower right and returns to New after each Save.
             await input_event('mouse_move 0 91' if attempt else 'mouse_move -480 -340')
             await input_event('mouse_button 1'); await input_event('mouse_button 0')

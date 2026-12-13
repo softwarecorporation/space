@@ -205,7 +205,7 @@ not firmware artwork. The default UIKit key handler maps Ctrl-Q to
 The QEMU check refuses an unfocused work loan, then verifies blank scanout
 before a click, `space` after typing, the pressed New button and an empty
 first line after the guest's `newButtonPressed` runs. It types `draft`, clicks
-Save and appends `s` to verify editing continues. All four focused launches
+Save and appends `s` to verify editing continues. All five focused launches
 in the same VM exit with status 0.
 
 The second launch uses `darwinrun --display-info --focused-work-surface
@@ -244,9 +244,14 @@ descriptor and leaves ARM stdio read-only. The SDK test checks MacRoman and
 UTF-8, shorter overwrites, relaunch cleanup and refusal of traversal, atomic
 writes, unencodable text and bundle writes.
 
-Failure returns nil or NO with a null error pointer. Requesting an `NSError`
-on failure still traps. This affects Save before New (no destination) and
-Save on a selected read-only document. Open requires external MobileFinder.
+String file operations return nil or NO on failure. A caller requesting an
+error receives an autoreleased guest `NSError` with `domain` and `code`.
+The stream bridge lacks a reliable underlying errno, so the SDK test checks
+`NSCocoaErrorDomain` and the generic read (256) and write (512) codes.
+The fifth focused launch opens `/tmp/note` without `--keep-tmp`. The file
+is absent, but a click and `a` now produce an editable line instead of a trap.
+The original app ignores write failure and displays Saved even for a read-only
+bundle path. Use the scratch copy for editing. Open requires external MobileFinder.
 
 **Pool link dependency versus receiver.** Foundation from the [iPhone OS 1.0 1A543a restore](https://ipsw.me/download/iPhone1,1/1A543a) matches the release's install name, timestamp `1180212645`, current version `610.0.0` and compatibility `300.0.0` (dylib SHA-256 `572af84d8c66991aa87083eb4d20cfa2fe94d755113a2baf2f01434f0681ac98`). Its `.objc_class_name_NSAutoreleasePool` nlist has `N_ABS|N_EXT`, section 0, value **0**. This is a link dependency, not a class pointer or a nullable implementation. Sudoku has a zero-addend external `ARM_RELOC_VANILLA` targeting `__DATA,__data` at `0x6004`. Space accepts that form for this Foundation symbol only; it does not map address zero. The `alloc` and `init` calls at `0x2564` and `0x2574` use the connected class from `__OBJC,__cls_refs` at `0x8000` and the selector slots at `0x8044` and `0x8048`.
 
