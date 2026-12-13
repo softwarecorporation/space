@@ -51,7 +51,8 @@ string_export 'NSControlTextDidChangeNotification', 'NSControlTextDidChangeNotif
 string_exports_finish
 section .string_exports
 times (DARWIN_RUNNING_APP-8-0x50182000)-($-$$) db 0
-db 'PID1',0,0,0,0
+db 'PID2'
+dd workspace_class
 global current_running_app:data hidden
 current_running_app: dq running_app_class
     times 16 dq 0                ; SDK 10.12 x86_64 private instance extent
@@ -65,7 +66,9 @@ extern standard_defaults, defaults_proxy_get, defaults_proxy_set
 extern wc_init, wc_init_window, wc_init_name, wc_init_name_owner, wc_window, wc_loaded
 extern wc_nib_name, wc_owner, wc_dealloc
 global wc_class
-extern workspace_shared, workspace_center
+extern workspace_center
+global workspace_shared
+workspace_shared equ DARWIN_WORKSPACE_SHARED
 extern app_send_action, app_ownership
 extern application_main
 extern menu_init_title, menu_add, menu_remove, menu_perform, menu_dealloc
@@ -737,8 +740,8 @@ workspace_methods: dd 24,9
     dq .icon, get_key_type, workspace_icon
     dq .type_icon, get_key_type, workspace_type_icon
     dq .open, .open_type, workspace_open
-    dq retain_sel, object_types, font_self
-    dq release_sel, void_type, font_self
+    dq retain_sel, object_types, DARWIN_RUNNING_SELF
+    dq release_sel, void_type, DARWIN_RUNNING_SELF
 .open: db 'openFile:withApplication:',0
 .open_type: db 'c32@0:8@16@24',0
 .icon: db 'iconForFile:',0

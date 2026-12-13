@@ -17,7 +17,7 @@ DARWIN_SC_STRINGS equ 0x500bef80
 DARWIN_VIEW_CLASS equ 0x50004400
 DARWIN_VIEW_META equ DARWIN_VIEW_CLASS + 40
 DARWIN_VIEW_INIT_FRAME equ 0x50004800
-; PID1: immutable AppKit identity, Foundation process queries. Both start
+; PID2: AppKit identities, Foundation process and workspace queries. Both start
 ; after their respective STR1 directories, outside the exported string rows.
 DARWIN_RUNNING_APP equ 0x501829c0
 DARWIN_RUNNING_LOOKUP equ 0x500e0624
@@ -25,3 +25,4 @@ DARWIN_RUNNING_PID equ DARWIN_RUNNING_LOOKUP + 5
 DARWIN_RUNNING_CURRENT equ DARWIN_RUNNING_PID + 5
 DARWIN_RUNNING_SELF equ DARWIN_RUNNING_CURRENT + 6
 DARWIN_RUNNING_URL equ DARWIN_RUNNING_SELF + 4
+DARWIN_WORKSPACE_SHARED equ DARWIN_RUNNING_URL + 5

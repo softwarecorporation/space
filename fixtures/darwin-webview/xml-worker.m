@@ -1,5 +1,6 @@
 #import <AppKit/NSProgressIndicator.h>
 #import <AppKit/NSRunningApplication.h>
+#import <AppKit/NSWorkspace.h>
 #import <Foundation/NSXMLDocument.h>
 #import <WebKit/WebView.h>
 #include <dispatch/dispatch.h>
@@ -14,6 +15,7 @@ static enum probe mode;
 static WebView *view;
 static NSProgressIndicator *indicator;
 static NSRunningApplication *main_app;
+static NSWorkspace *worker_workspace;
 static NSThread *main_thread, *worker_thread;
 static NSString *selected_name;
 enum phase { starting, published, checked, returned };
@@ -38,6 +40,9 @@ static void worker(void) {
     if (app != main_app || [NSRunningApplication currentApplication] != app ||
         [app retain] != app || app.processIdentifier != pid) exit(12);
     [app release];
+    worker_workspace = [[NSWorkspace sharedWorkspace] retain];
+    if (!worker_workspace) exit(14);
+    [worker_workspace release];
     pid_t other = pid == 1 ? 2 : 1;
     if ([NSRunningApplication runningApplicationWithProcessIdentifier:other] ||
         [NSRunningApplication runningApplicationWithProcessIdentifier:0] ||
@@ -96,6 +101,7 @@ int main(int argc, char **argv) {
 
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ worker(); });
     wait_for(published);
+    if ([NSWorkspace sharedWorkspace] != worker_workspace) return 15;
     const char *name = selected_name.UTF8String;
     if (!name || strcmp(name, "worker") || !worker_thread || worker_thread == [NSThread currentThread] ||
         [NSThread currentThread] != main_thread) return 6;

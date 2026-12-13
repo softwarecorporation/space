@@ -36,7 +36,7 @@ string_export 'NSAssertionHandlerKey', 'NSAssertionHandler'
 string_exports_finish
 section .string_exports
 times (DARWIN_RUNNING_LOOKUP-4-0x500e0000)-($-$$) db 0
-db 'PID1'
+db 'PID2'
 extern running_lookup, running_url
     jmp near running_lookup
     jmp near running_pid
@@ -45,6 +45,11 @@ extern running_lookup, running_url
     mov rax,rdi
     ret
     jmp near running_bundle_url
+extern workspace_slot
+    mov eax,[abs DARWIN_RUNNING_APP-4]
+    cmp rdi,rax
+    jne foundation_unsupported
+    jmp workspace_slot
 section .text
 running_pid:
     cmp rdi,DARWIN_RUNNING_APP

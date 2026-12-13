@@ -305,12 +305,18 @@ at `0x10000b9cc` and reached `+[FSUtils mountedFileSystems]` on the worker.
 Its `0x43c98`-byte frame now fits. Both launches passed `getfsstat`, parsed
 helper output with `substringFromIndex:` and converted the PID with `intValue`.
 Both runs resolved the current guest PID at `0x100003c13` and read its
-bundle URL and path. The next send, `+[NSWorkspace sharedWorkspace]` at
-`0x10000dbb5`, faults on the worker before `iconForFile:`. QEMU recorded
-a CPL3 instruction-fetch fault at `workspace_shared` in the AppKit body
-and exit −1 on each launch. No process list appears. The next boundary is
-the workspace singleton and selected bundle icon, without enabling UI code
-or global input on the worker. Without the helper grant, launch exits 127.
+bundle URL and path. Both workers obtained `+[NSWorkspace sharedWorkspace]`
+at `0x10000dbb5`. The `iconForFile:` send at `0x10000dbf9` still enters
+AppKit: QEMU recorded a CPL3 instruction-fetch fault at `workspace_icon`
+and exit −1 on each launch. No process list appears. Without the helper
+grant, launch exits 127.
+
+The test image includes the icon name in `Info.plist`, but does not select
+`Contents/Resources/AppIcon.icns`. The original 201,555-byte file contains
+PNG representations (`ic07` through `ic14`), not the classic `is32` and
+`s8mk` pair that `read_icon` accepts. Showing the real icon requires a
+selected resource, PNG decoding and a worker-safe lookup. The worker must
+still have no execute access to AppKit.
 
 The [string SDK client](../fixtures/darwin-string-split/split.m) checks UTF-16
 suffix offsets across supplementary scalars and embedded NULs. Past-end and
@@ -2154,10 +2160,15 @@ result to main and reads back its view state. Calling a WebKit getter or an
 AppKit getter on either its header or body page from the worker faults the
 activation. Removing either `MUI1` marker refuses the queue import before entry.
 
-`NSRunningApplication` separates the current activation's identity from UI
-operations. Direct class and metaclass imports require `_getpid` and matching
-`PID1` tags after the AppKit and Foundation string directories (file offsets
-`0x19b8` and `0x1620`). AppKit supplies the immutable singleton. Foundation
+Direct class and metaclass imports of `NSWorkspace` and `NSRunningApplication`
+require matching `PID2` tags after the AppKit and Foundation string directories
+(file offsets `0x19b8` and `0x1620`). Foundation checks the workspace receiver
+against the class address following AppKit's tag. With libobjc launch slots
+and `NSNotificationCenter` available, the worker can acquire, retain and release
+the same workspace as main. The WebView client checks worker-first publication.
+The workspace's `notificationCenter` getter and UI methods still run in AppKit on main.
+
+`NSRunningApplication` also requires `_getpid`. AppKit supplies the immutable singleton. Foundation
 implements current application, local PID lookup, ownership, process ID and
 bundle URL. A different or invalid PID returns nil. The URL uses the main
 executable's packaged `Contents/MacOS` path; standalone executables have no

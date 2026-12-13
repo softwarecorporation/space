@@ -85,13 +85,7 @@ signed char app_send_action(const void *self, const char *cmd, const char *selec
 
 extern __attribute__((visibility("hidden"))) const char workspace_class[];
 
-struct darwin_launch_slot *workspace_shared(const void *cls)
-{
-    if (cls != workspace_class || !(*(const uint32_t *)0x50003ffc & 2)) appkit_unsupported();
-    struct darwin_launch_slot *workspace = darwin_launch_slot(cls, NULL);
-    if (!workspace) appkit_unsupported();
-    return workspace;
-}
+extern struct darwin_launch_slot *workspace_shared(const void *cls);
 
 const void *workspace_handler(struct darwin_launch_slot *workspace, const char *cmd, const void *url)
 {

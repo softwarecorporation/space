@@ -271,6 +271,12 @@ static union launch_object *launch_slot(const void *isa, const char *name)
     return s;
 }
 
+const void *workspace_slot(const void *cls)
+{
+    if (!(*(const uint32_t *)0x50003ffc & 2)) foundation_unsupported();
+    return launch_slot(cls, NULL);
+}
+
 static const void *name_string(const char *name) { return &launch_slot(string_class, name)->string; }
 
 const void *foundation_string_from_class(const void *cls)

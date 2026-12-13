@@ -431,6 +431,20 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
     if version > 0 { count = count + load32(lib + 984) }
   }
   if idx == DARWIN-CARBON && size == 8192 { count = count + 2 }
+  if idx == DARWIN-APPKIT && class-prefix != 0 {
+    let identity = darwin-li-name(name + class-prefix, len - class-prefix, "NSRunningApplication NSWorkspace")
+    if identity != 0 {
+      let foundation = darwin-provider-rows + DARWIN-FOUNDATION * 16
+      if size < 8192 || load32(foundation + 12) < 8192 { return 0 }
+      if load32(lib + 0x19b8) != 0x32444950 || load32(load64(foundation) + 0x1620) != 0x32444950 { return 0 } // PID2
+      if identity == 1 {
+        if darwin-provider-symbol(0, "_getpid", 7) == 0 { return 0 }
+      } else {
+        if (features & 2) == 0 { return 0 }
+        if darwin-provider-symbol(DARWIN-FOUNDATION, "_OBJC_CLASS_$_NSNotificationCenter", 34) == 0 { return 0 }
+      }
+    }
+  }
   let i = 0
   while i < count {
     if i == primary {
@@ -456,10 +470,6 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
       if idx == DARWIN-APPKIT && target >= 0xfe0 && target < 4096 && load64(darwin-provider-rows + DARWIN-FOUNDATION * 16) == 0 { return 0 }
       if idx == DARWIN-APPKIT {
         if darwin-li-name(name, len, "_NSBeep") != 0 && darwin-li-name(lib + 4060, 4, "AKT3 AKT4") == 0 { return 0 }
-        if prefix != 0 && darwin-li-name(cls, n, "NSWorkspace") != 0 {
-          if (features & 2) == 0 { return 0 }
-          if darwin-provider-symbol(DARWIN-FOUNDATION, "_OBJC_CLASS_$_NSNotificationCenter", 34) == 0 { return 0 }
-        }
       }
       if idx == DARWIN-COREFOUNDATION {
         if len == 26 && memcmp(name, "_OBJC_EHTYPE_$_NSException", 26) == 0 {
@@ -535,12 +545,6 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
   }
   if idx == DARWIN-APPKIT && class-prefix != 0 {
     if (features & DARWIN-OBJC-BODY-CLASSES) == 0 { return 0 }
-    if darwin-li-name(name + class-prefix, len - class-prefix, "NSRunningApplication") != 0 {
-      let foundation = darwin-provider-rows + DARWIN-FOUNDATION * 16
-      if size < 8192 || load32(foundation + 12) < 8192 { return 0 }
-      if load32(lib + 0x19b8) != 0x31444950 || load32(load64(foundation) + 0x1620) != 0x31444950 { return 0 } // PID1
-      if darwin-provider-symbol(0, "_getpid", 7) == 0 { return 0 }
-    }
     return darwin-appkit-classes(lib, size, name, len)
   }
   if (idx == DARWIN-APPKIT || idx == DARWIN-FOUNDATION) && len > 3 && memcmp(name, "_NS", 3) == 0 {

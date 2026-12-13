@@ -2174,6 +2174,15 @@ sed -n '/^space> darwinrun workspace check$/,/^space> halt$/p' "$SERIAL_LOG" | c
   'space> darwinrun workspace check' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
 echo 'PASS: NSWorkspace refuses a runtime without shared object-page slot support before entry'
 
+# This client imports NSWorkspace without NSRunningApplication. PID1 lacks the workspace entry point.
+cp "$BUILD_DIR/foundation.bin" "$BUILD_DIR/foundation-pid1.bin"
+printf 'PID1' | dd of="$BUILD_DIR/foundation-pid1.bin" bs=1 seek=$((0x1620)) conv=notrunc status=none
+run_linked workspace-pid1 "$SPACE_DIR/fixtures/darwin-workspace/workspace.macho" 'darwinrun workspace check\n' \
+  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation-pid1.bin" "29:$BUILD_DIR/corefoundation.bin"
+sed -n '/^space> darwinrun workspace check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  'space> darwinrun workspace check' 'darwin: unresolved symbol or unsupported fixup' 'space> halt')
+echo 'PASS: NSWorkspace refuses PID1 Foundation before entry'
+
 run_linked progress-indicator "$SPACE_DIR/fixtures/darwin-progress-indicator/progress-indicator.macho" \
   'darwinrun progress check\ndarwinrun progress animate\ndarwinrun progress invalid-box\ndarwinrun progress check\n' "${appkit_providers[@]}"
 progress_ok=('space> darwinrun progress check' 'NSProgressIndicator: PASS' 'darwin: process exit 0')

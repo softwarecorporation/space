@@ -74,8 +74,9 @@ int main(int argc, char **argv) {
     map(0x50182000, st.st_size - 4096, fd, 4096);
     close(fd);
     fd = open("foundation.bin", O_RDONLY);
-    assert(fd >= 0);
+    assert(fd >= 0 && !fstat(fd, &st) && st.st_size > 4096);
     map(0x50002000, 4096, fd, 0);
+    map(0x500e0000, st.st_size - 4096, fd, 4096);
     close(fd);
     map(0x50005000, 4096, -1, 0); /* object arena */
     map(0x61010000, 4096, -1, 0); /* GCD2 queue page, including the arena lock */
