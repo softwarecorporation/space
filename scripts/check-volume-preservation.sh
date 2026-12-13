@@ -40,6 +40,7 @@ static void domain_switch(int64_t a) { }
 static int64_t domain_get_current(void) { return 0; }
 static void serial_write_cstr(int64_t a, const char *b) { }
 static void serial_nl(int64_t a) { }
+static void serial_line(int64_t port, const char *text) { serial_write_cstr(port, text); serial_nl(port); }
 static int64_t com1(void) { return 0; }
 static int64_t invoke1(int64_t entry, int64_t cap) {
   invocations++;
