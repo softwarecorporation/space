@@ -1185,7 +1185,10 @@ struct projected_control {
     const void *isa; struct view_rect frame; struct projected_content *parent;
     union { const void *value; unsigned long box_type, progress_style; };
     unsigned uid;
-    unsigned char cell_chosen, hidden, disabled;
+    union { unsigned char cell_chosen, animating; };
+    unsigned char hidden;
+    union { unsigned char disabled, threaded; };
+    unsigned char autoresizing_mask;
     const void *tooltip;
 };
 

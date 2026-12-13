@@ -298,8 +298,10 @@ channel and checks size and template isolation without a selected app icon.
 Two focused launches finished the twelve defaults registrations, configured
 the outline, updated the disclosure button and entered `refresh:`. Sloth
 clears selection, disables controls, sets the outline alpha to 0.5 and
-centers the progress indicator. Both launches exited 127 at the indicator's
-`setAutoresizingMask:` (`0x10000b95a`) before Sloth ran the helper.
+centers the progress indicator. Both launches started the spinner and
+requested a high-priority global queue (priority 2) at `0x10000b985`.
+The guest runtime provides only the default global queue. Submission at
+`0x10000b9cc` exits 127 before a window is presented or the helper runs.
 The [connected SDK client](../fixtures/darwin-application-main/connected.m)
 checks that an outline stores and clears its double action and keeps local
 and external drag masks separate. These are table settings only. They do
@@ -400,7 +402,10 @@ persist the frame, draw title-bar effects or group windows into tabs.
 The [SDK progress guest](../fixtures/darwin-application-main/connected.m)
 uses `contentView.bounds` to center a 32×32 indicator at (374, 164) in a
 780×360 view, then verifies that the indicator's local origin stays zero.
-It also checks that invalid geometry leaves the entire frame unchanged.
+Four flexible margins recenter it at (384, 184) when the content grows to
+800×400. A width-only spring instead grows it by 20 pixels. Invalid geometry
+leaves the entire frame unchanged. This resizing applies to direct progress
+children, not arbitrary constraint hierarchies.
 
 The reader accepts the empty subviews and named image on Sloth's Refresh
 button (UIDs 14 and 19). The SDK guest reads the title and Return key and
@@ -1769,8 +1774,13 @@ Lookup 85 resolves AppKit's `NSProgressIndicator` at ordinal 1. The original
 frames and styles on macOS and Space. On Space the extended client also checks
 two detached `NSBox` views. Each keeps its own `boxType` across frame changes.
 Space accepts the five SDK box types and refuses out-of-range values and
-`startAnimation:`. The client does not attach a content view, draw a separator
-or schedule animation.
+`startAnimation:` on the detached bar. Attached spinners on a focused work
+surface use the seat's one-tick wait. Only the main context paints after the
+kernel rechecks the loan. `usesThreadedAnimation` records the preference;
+Space does not create a drawing thread or animate while the main loop blocks
+inside guest code. The startup SDK guest checks changing pixels without
+input, stops the spinner on a search edit, opens NSOpenPanel and verifies
+that the spinner stays hidden when the parent regains focus.
 
 Signed Sparkle resolves `NSString` at lookup 86 and Foundation's `NSTask` at
 lookup 87 (ordinal 2). The [task client](../fixtures/darwin-task/)

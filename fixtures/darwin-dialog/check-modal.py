@@ -155,6 +155,13 @@ def run(image, out, mode, car=None, scale=1):
                         cmd(launch)
                         img=wait(lambda: opened(name),'search relaunch')
                     assert borders(img)==(focus,edge,edge) and pixel(img,174,86)==focus
+                    if startup:
+                        def spinner(frame):
+                            return tuple(pixel(frame,x,y) for x,y in ((616,46),(630,60),(616,74),(602,60)))
+                        first=spinner(img)
+                        assert len(set(first))==4 and paper not in first
+                        wait(lambda: (f:=opened(name+'-tick')) and spinner(f)!=first and
+                             len(set(spinner(f)))==4 and paper not in spinner(f),'spinner advances without input')
                     start=caret(img)
                     assert start>32,'missing caret after archived text'
                     callback=b'connected: search delegate received needlea\n'
@@ -168,6 +175,7 @@ def run(image, out, mode, car=None, scale=1):
                         wait(lambda: result in logfile.read_bytes()[mark:],'panel response')
                     wait(lambda: caret(shot(name+'-edit'))>start,'search edit before focus change')
                     if startup:
+                        assert spinner(shot(name+'-stopped'))==(paper,)*4
                         # Tab belongs to the Space launcher on work surfaces.
                         if name=='open': move(left+500-960,top+81-540)
                         else: move(1,0)  # The compositor retains pointer position across launches.

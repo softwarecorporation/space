@@ -254,6 +254,7 @@ static BOOL treeOrder(SpectacleAppDelegate *delegate, id first, id second) {
 ACTIONS(CALLBACK)
 #ifdef INITIAL_FIRST_RESPONDER
 static BOOL startup;
+static NSProgressIndicator *spinner;
 static unsigned edits;
 #ifdef BAD_SEARCH_ABI
 /* Deliberately violate NSObject(NSControlSubclassNotifications) for this probe. */
@@ -269,6 +270,7 @@ static unsigned edits;
         !search.sendsWholeSearchString || ![search.stringValue isEqualToString:@"needlea"]) exit(86);
     puts("connected: search delegate received needlea");
     if (startup) {
+        [spinner stopAnimation:self];
         NSOpenPanel *panel=[NSOpenPanel openPanel];
         panel.directoryURL=[NSURL fileURLWithPath:@"/Applications" isDirectory:YES];
         NSInteger result=[panel runModal];
@@ -414,6 +416,25 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
                                           (bounds.size.height-local.size.height)/2)];
     frame=indicator.frame;
     if (frame.origin.x!=374 || frame.origin.y!=164 || indicator.bounds.origin.x || indicator.bounds.origin.y) exit(37);
+    NSRect centered=frame;
+    NSAutoresizingMaskOptions originalMask=indicator.autoresizingMask;
+    NSAutoresizingMaskOptions margins=NSViewMinXMargin | NSViewMaxXMargin | NSViewMinYMargin | NSViewMaxYMargin;
+    indicator.autoresizingMask=margins;
+    if (indicator.autoresizingMask!=margins) exit(37);
+    [content setFrameSize:NSMakeSize(800,400)];
+    frame=indicator.frame;
+    if (frame.origin.x!=384 || frame.origin.y!=184 || frame.size.width!=32 || frame.size.height!=32) exit(37);
+    [content setFrameSize:bounds.size];
+    frame=indicator.frame;
+    if (frame.origin.x!=374 || frame.origin.y!=164 || frame.size.width!=32 || frame.size.height!=32) exit(37);
+
+    indicator.autoresizingMask=NSViewWidthSizable | NSViewMaxYMargin;
+    [content setFrameSize:NSMakeSize(800,400)];
+    frame=indicator.frame;
+    if (frame.origin.x!=374 || frame.origin.y!=164 || frame.size.width!=52 || frame.size.height!=32) exit(37);
+    [content setFrameSize:bounds.size];
+    indicator.frame=centered;
+    indicator.autoresizingMask=originalMask;
     [indicator setFrameSize:NSMakeSize(17,-0x1p-1074)];
     [indicator setFrameOrigin:NSMakePoint(-__builtin_inf(),12)];
     [indicator setFrame:NSMakeRect(1,2,__builtin_nan(""),4)];
@@ -748,6 +769,12 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #ifdef INITIAL_FIRST_RESPONDER
     if (startup) {
         if (NSApp.modalWindow) exit(162);
+        spinner=[[NSProgressIndicator alloc] initWithFrame:NSMakeRect(600,284,32,32)];
+        spinner.style=NSProgressIndicatorSpinningStyle;
+        spinner.usesThreadedAnimation=YES;
+        if (!spinner.usesThreadedAnimation) exit(181);
+        [self.accessiblityAccessDialogWindow.contentView addSubview:spinner];
+        [spinner startAnimation:self];
         puts("connected: returning from launch without a modal window");
         return;
     }

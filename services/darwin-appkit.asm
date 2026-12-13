@@ -193,12 +193,27 @@ constraint_methods:
 constraint_class_methods:
     dd 24, 1
     dq constraint_factory_sel, constraint_factory_type, constraint_create
+extern progress_mask, progress_set_mask, resize_content
+extern progress_threaded, progress_set_threaded, progress_start, progress_stop
 progress_methods:
-    dd 24, 4
+    dd 24, (.end-$-8)/24
     dq superview_sel, object_types, projected_word40
-    dq archive_id_sel, count_type, projected_word56
+    dq archive_id_sel, count_type, control_uid
     dq style_sel, count_type, projected_word48
     dq set_style_sel, set_style_type, progress_set_style
+    dq .mask, count_type, progress_mask
+    dq .set_mask, set_style_type, progress_set_mask
+    dq .threaded, bool_type, progress_threaded
+    dq .set_threaded, set_enabled_type, progress_set_threaded
+    dq .start, setter_types, progress_start
+    dq .stop, setter_types, progress_stop
+.end:
+.threaded: db 'usesThreadedAnimation',0
+.set_threaded: db 'setUsesThreadedAnimation:',0
+.start: db 'startAnimation:',0
+.stop: db 'stopAnimation:',0
+.mask: db 'autoresizingMask',0
+.set_mask: db 'setAutoresizingMask:',0
 style_sel: db 'style',0
 set_style_sel: db 'setStyle:',0
 set_style_type: db 'v24@0:8Q16',0
@@ -441,10 +456,7 @@ store_frame_body:                ; NSRect by value: on stack above return PC
     jnc invalid_geometry
     mov [rdi+VIEW_FRAME],r8
     mov [rdi+VIEW_FRAME+8],r9
-    mov [rdi+VIEW_FRAME+16],r10
-    mov [rdi+VIEW_FRAME+24],r11
-    mov rax,rdi                 ; -initWithFrame: returns self; setter is void
-    ret
+    jmp store_size
 
 section .provider               ; keep the frame getter in the worker-denied header
 frame:                          ; stret: RDI destination, RSI self, RDX _cmd
@@ -476,8 +488,17 @@ set_size:
     movq r11,xmm1
     call valid_size
     jnc invalid_geometry
+store_size:
+    lea rax,[rel content_class]
+    cmp [rdi],rax
+    jne .plain
+    movq xmm0,r10
+    movq xmm1,r11
+    jmp resize_content
+.plain:
     mov [rdi+VIEW_FRAME+16],r10
     mov [rdi+VIEW_FRAME+24],r11
+    mov rax,rdi                 ; -initWithFrame: returns self; setter is void
     ret
 invalid_geometry:
     xor eax,eax                 ; initializer returns nil; setters leave frame intact

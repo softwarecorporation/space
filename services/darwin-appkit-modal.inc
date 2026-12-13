@@ -33,10 +33,60 @@ struct projected_window *window_init_rect(struct projected_window *w, const char
     return window_content_init(w,r);
 }
 
+unsigned long progress_mask(struct projected_control *c) { return c->autoresizing_mask; }
+signed char progress_threaded(struct projected_control *c) { return c->threaded; }
+void progress_set_threaded(struct projected_control *c,const char *cmd,signed char threaded)
+{
+    (void)cmd;
+    if (libsystem_context()!=0) appkit_unsupported();
+    c->threaded=threaded!=0;
+}
+void progress_start(struct projected_control *c)
+{
+    if (libsystem_context()!=0 || !c->parent || c->progress_style!=1) appkit_unsupported();
+    c->animating=1;
+}
+void progress_stop(struct projected_control *c)
+{
+    if (libsystem_context()!=0) appkit_unsupported();
+    c->animating=0;
+}
+
+void progress_set_mask(struct projected_control *c,const char *cmd,unsigned long mask)
+{
+    (void)cmd;
+    if (mask>63 || libsystem_context()!=0) appkit_unsupported();
+    c->autoresizing_mask=mask;
+}
+
+/* Split the change between flexible leading margin, extent and trailing margin. */
+static void resize_axis(double *origin,double *extent,double delta,unsigned mask)
+{
+    unsigned springs=(mask&1)+((mask>>1)&1)+((mask>>2)&1);
+    if (!springs || !delta) return;
+    double share=delta/springs;
+    if (mask&1) *origin+=share;
+    if (mask&2) *extent=*extent+share<0 ? 0 : *extent+share;
+}
+
+struct projected_content *resize_content(struct projected_content *view,double width,double height)
+{
+    size_t count=(size_t)appkit_send(view->subviews,"count");
+    for (size_t i=0;i<count;++i) {
+        struct projected_control *c=appkit_send(view->subviews,"objectAtIndex:",i);
+        if (c->isa!=progress_class) continue;
+        unsigned mask=c->autoresizing_mask;
+        resize_axis(&c->frame.x,&c->frame.w,width-view->frame.w,mask&7);
+        resize_axis(&c->frame.y,&c->frame.h,height-view->frame.h,mask>>3);
+    }
+    view->frame.w=width; view->frame.h=height;
+    return view;
+}
+
 void content_add(struct projected_content *v, const char *cmd, struct projected_control *c)
 {
     (void)cmd;
-    if (!c || (c->isa!=button_class && c->isa!=field_class && c->isa!=search_class &&
+    if (!c || (c->isa!=button_class && c->isa!=field_class && c->isa!=search_class && c->isa!=progress_class &&
         !(c->isa==box_class && c->box_type==2)) || c->parent ||
         (size_t)appkit_send(v->subviews,"count")>=nib_window_children) appkit_unsupported();
     const void *next=appkit_send(v->subviews,"arrayByAddingObject:",c);
@@ -244,7 +294,8 @@ struct modal {
     int work;
     struct projected_control *focus,*pressed,*hit;
     long code, generation;
-    int stopped, painting;
+    int stopped, painting, animating;
+    unsigned phase;
     void *context;              /* owned only while the window has a live loan */
     uint32_t fill, saved_fill[graphics_levels];
     unsigned depth;
@@ -274,8 +325,18 @@ static void paint_control(struct projected_control *c,const struct modal *m,int 
 {
     if (c->hidden) return;
     int focus=c==m->focus,down=c==m->pressed && c==m->hit;
-    if (c->isa==progress_class) return; /* Only hidden-when-stopped indicators are admitted. */
+    if (c->isa==progress_class && !c->animating) return;
     struct area r=device_rect(c->frame);
+    if (c->isa==progress_class) {
+        static const signed char offsets[8][2]={{0,-10},{7,-7},{10,0},{7,7},{0,10},{-7,7},{-10,0},{-7,-7}};
+        int side=lo(r.w,r.h), dot=hi(1,side/8), radius=(side-dot)/2;
+        for (unsigned i=0;i<8;++i) {
+            int x=r.x+(r.w-dot)/2+offsets[i][0]*radius/10;
+            int y=r.y+(r.h-dot)/2+offsets[i][1]*radius/10;
+            fill_box((struct area){x,y,dot,dot},y0,y1,blend_color(paper,255-28*((m->phase-i)&7),ink));
+        }
+        return;
+    }
     if (c->isa==box_class) {
         if (c->box_type!=2) appkit_unsupported();
         if (r.w<r.h) { r.x+=r.w/2; r.w=1; }
@@ -463,9 +524,14 @@ static void present(struct modal *m)
     const struct backing *b=&m->backing;
     int band=(sizeof(SpaceCarScratch)+b->pitch*4-1)/(b->pitch*4);
     int scratch_y=0,images=0;
+    m->animating=0;
     uint32_t *origin=b->pixels-b->x;
     for (size_t i=0;i<n;++i) {
         struct projected_control *c=appkit_send(rows,"objectAtIndex:",i);
+        if (c->isa==progress_class && c->animating) {
+            if (!m->work || c->progress_style!=1) appkit_unsupported();
+            m->animating=1;
+        }
         if (c->isa==image_view_class) {
             ++images; struct area r=device_rect(c->frame);
             if (band>b->height) appkit_unsupported();
@@ -694,8 +760,11 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
     struct projected_control *pointed=NULL;
     while (!m.stopped && m.generation) {
         long gen=m.generation;
-        long rc=modal_call(m.work ? SPACE_SEAT_WAIT : SPACE_MODAL_POLL,gen);
-        if (!rc) continue;
+        long rc=modal_call2(m.work ? SPACE_SEAT_WAIT : SPACE_MODAL_POLL,gen,m.animating ? SPACE_WAIT_ONE_TICK : 0);
+        if (!rc) {
+            if (m.animating) { ++m.phase; present(&m); }
+            continue;
+        }
         if (rc!=1) appkit_unsupported();
         uint64_t head=wire[0];
         if ((head!=0 && head!=4) || wire[1]!=(head^4) || wire[4+head]!=4) appkit_unsupported();

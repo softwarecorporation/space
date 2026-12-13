@@ -92,6 +92,10 @@ fixture's catalog. This does not launch Sloth or authenticate a user.
 274 above the dialog's image view. Its typed `progressIndicator` setter
 must receive that same subview before `awakeFromNib`, which checks the frame,
 both styles and that a hit passes through the stopped spinner to the image.
+It resizes the content view with four flexible margins, then with a flexible
+width. In `startup` the guest starts a spinner before returning from launch.
+The QEMU driver checks its movement before typing and its absence after the
+search delegate stops it and returns from the application picker.
 The same guest replaces and clears the Refresh button's tooltip without
 changing either menu item tip. `popups` checks independent tips on the empty
 and populated controls. `initial-first-responder` clears the search field's
