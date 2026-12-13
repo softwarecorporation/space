@@ -95,7 +95,7 @@ extern outline_expanded, outline_expand, outline_collapse, outline_dealloc
 extern outline_columns, outline_column_count, outline_column, outline_column_index
 extern outline_delegate, outline_set_delegate, outline_source, outline_set_source
 extern outline_select, outline_deselect, outline_deselect_all
-extern outline_selected_row, outline_selected_count, outline_is_selected
+extern outline_clicked_row, outline_selected_row, outline_selected_count, outline_is_selected
 align 8, db 0
 outline_methods: dd 24,(.end-$-8)/24
     dq delegate_sel, object_types, outline_delegate
@@ -112,6 +112,7 @@ outline_methods: dd 24,(.end-$-8)/24
     dq .select, .select_type, outline_select
     dq .deselect, index_void_type, outline_deselect
     dq .clear, setter_types, outline_deselect_all
+    dq .clicked, integer_type, outline_clicked_row
     dq .selected, integer_type, outline_selected_row
     dq .selected_count, integer_type, outline_selected_count
     dq .is_selected, .is_selected_type, outline_is_selected
@@ -133,6 +134,7 @@ outline_methods: dd 24,(.end-$-8)/24
 .select_type: db 'v28@0:8q16c24',0
 .deselect: db 'deselectRow:',0
 .clear: db 'deselectAll:',0
+.clicked: db 'clickedRow',0
 .selected: db 'selectedRow',0
 .selected_count: db 'numberOfSelectedRows',0
 .is_selected: db 'isRowSelected:',0

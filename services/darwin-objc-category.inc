@@ -9,6 +9,7 @@ category_record:
     jb unsupported
     cmp r13,STACK_BASE
     jae unsupported
+check_category:
     test r13b,7
     jnz unsupported
     mov rax,r13
@@ -30,6 +31,7 @@ category_record:
 
 category_method:
     call category_record
+category_lookup:
     cmp r12,r14
     je .instance
     cmp r12,[r14]               ; only the target metaclass gets class methods
@@ -45,4 +47,39 @@ category_method:
     jmp method_list_lookup
 .absent:
     xor r11d,r11d
+    ret
+
+; Search main-image extensions in reverse attachment order. Keep the live
+; selector and message registers intact across the shared section walker.
+main_category_method:
+    push rbp
+    push r9
+    push rdx
+    push rsi
+    push r12
+    mov r9,IMAGE_BASE
+    xor r12d,r12d
+    lea r14,[rel category_list_name]
+    call lookup_named.list
+    mov rbp,rsi
+    mov r9,rdx
+    pop r12
+    pop rsi
+    xor r11d,r11d
+.next:
+    test r9,r9
+    jz .done
+    sub r9,8
+    mov r13,[rbp+r9]
+    mov rax,IMAGE_BASE
+    cmp r13,rax
+    jb unsupported
+    call check_category
+    call category_lookup
+    test r11,r11
+    jz .next
+.done:
+    pop rdx
+    pop r9
+    pop rbp
     ret

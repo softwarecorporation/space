@@ -48,6 +48,8 @@ long outline_row(struct outline_view *v,SEL cmd,const void *item)
     struct outline_cursor c={.row=-1,.item=item};
     return outline_find(v,&c) ? c.next : -1;
 }
+/* No row tracking session exists while validating an external menu. */
+long outline_clicked_row(void) { return -1; }
 long outline_selected_row(struct outline_view *v)
 {
     struct tree_node *root=v->tree ? tree_arranged(v->tree) : NULL;
@@ -112,6 +114,21 @@ const void *outline_columns(struct outline_view *v)
     return v->columns;
 }
 long outline_column_count(struct outline_view *v) { return (long)appkit_send(v->columns,"count"); }
+static const void *paint_outline_frame(struct projected_control *c,struct area *r,int y0,int y1)
+{
+    struct scroll_container *scroll=(void *)c;
+    struct outline_view *v=scroll_document(scroll);
+    struct scroll_clip *header=scroll_child(scroll,1);
+    int h=coord(header->bounds.h);
+    if (outline_rows(v) || outline_column_count(v)!=1 || h<=0 || h>=r->h-2 || r->w<3) appkit_unsupported();
+    struct table_column *column=appkit_send(v->columns,"objectAtIndex:",0UL);
+    fill_box(*r,y0,y1,edge);
+    fill_box((struct area){r->x+1,r->y+h+1,r->w-2,r->h-h-2},y0,y1,face);
+    *r=(struct area){r->x+1,r->y+1,r->w-2,h-1};
+    fill_box(*r,y0,y1,paper);
+    return column->title;
+}
+
 struct table_column *outline_column(struct outline_view *v,SEL cmd,const void *identifier)
 {
     (void)cmd;

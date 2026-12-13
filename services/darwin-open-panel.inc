@@ -50,11 +50,28 @@ static struct projected_control *panel_control(struct projected_content *view,co
     return c;
 }
 
-signed char menu_popup(struct menu *menu,const char *cmd,const void *item,struct view_point at,const void *view)
+static signed char track_menu(struct menu *menu,struct view_point at,struct popup *popup)
 {
-    (void)cmd;
-    if (item || view || menu->autoenables || menu->count>nib_window_children) appkit_unsupported();
+    if ((!popup && menu->autoenables) || menu->count>nib_window_children) appkit_unsupported();
     if (!menu->count) return 0;
+    if (menu->autoenables) {
+        unsigned long count=menu->count;
+        for (unsigned i=0;i<count;i++) {
+            struct menu_item *entry=menu->items[i];
+            struct item_state *s=entry->state;
+            if (s->separator) continue;
+            if (s->action && !s->target) appkit_unsupported();
+            int enabled=action_types(s->target,s->action)!=NULL;
+            const char *types=enabled ? action_types(s->target,"validateMenuItem:") : NULL;
+            if (types) {
+                if (!same_type(types,"c24@0:8@16") && !same_type(types,"B24@0:8@16")) appkit_unsupported();
+                enabled=(signed char)(uintptr_t)appkit_send(s->target,"validateMenuItem:",entry);
+                if (popup->menu!=menu || menu->count!=count || menu->items[i]!=entry) appkit_unsupported();
+            }
+            s->enabled=!!enabled;
+        }
+    }
+    struct menu_item *current=popup ? popup_selected(popup) : NULL;
     int height=0;
     for (unsigned i=0;i<menu->count;i++) height+=item_read(menu->items[i])->separator ? 10 : 36;
     struct projected_window *w=window_content_init(new_instance(win_class),(struct view_rect){at.x,at.y,240,height});
@@ -73,14 +90,34 @@ signed char menu_popup(struct menu *menu,const char *cmd,const void *item,struct
             (struct view_rect){8,height+2,224,32},NULL);
         appkit_replace(&row->value,entry,"retain");
         row->uid=i+1;
-        if (!w->initial && s->enabled) w->initial=row;
+        if (s->enabled && (!w->initial || entry==current)) w->initial=row;
     }
     long selected=window_loop((const void *)0x50005000,w,NULL,menu_tracking);
     appkit_send(w,"release");
     /* The action can open another modal. Release the popup seat first. */
     if (selected<=0) return 0;
+    if (popup && menu->items[selected-1]->state->action!=popup_action_sel)
+        popup_select(popup,NULL,menu->items[selected-1]);
     menu_perform(menu,NULL,selected-1);
     return 1;
+}
+
+signed char menu_popup(struct menu *menu,const char *cmd,const void *item,struct view_point at,const void *view)
+{
+    (void)cmd;
+    if (item || view) appkit_unsupported();
+    return track_menu(menu,at,NULL);
+}
+
+static void track_popup(struct popup *popup,const struct backing *b)
+{
+    struct menu *menu=popup->menu;
+    if (!menu || !menu->count) return;
+    int area[10];
+    if (modal_call2(SPACE_OUTPUT_WORK_AREA,sizeof area,(long)area)) appkit_unsupported();
+    struct area r=device_rect(popup->button.control.frame);
+    struct view_point at={b->x+r.x+area[0]-area[4],area[5]+area[7]-area[1]-b->y-r.y-r.h};
+    track_menu(menu,at,popup);
 }
 
 struct alert {

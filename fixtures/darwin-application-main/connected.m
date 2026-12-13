@@ -106,6 +106,15 @@ __attribute__((objc_runtime_name("NSPopUpButton")))
 @end
 @implementation OffsetPopupChild @end
 
+@interface NSPopUpButton (SelectionProbe)
+- (BOOL)hasSelection:(NSMenuItem *)item atIndex:(NSInteger)index;
+@end
+@implementation NSPopUpButton (SelectionProbe)
+- (BOOL)hasSelection:(NSMenuItem *)item atIndex:(NSInteger)index {
+    return self.selectedItem==item && self.indexOfSelectedItem==index;
+}
+@end
+
 static void checkPopupOffsets(void) {
     /* The SDK emits offsets 8 and 16. Both must move past the provider's popup. */
     size_t base=class_getInstanceSize(NSPopUpButton.class);
@@ -126,8 +135,8 @@ static void checkPopupOffsets(void) {
     child.secondValue=29;
     [popup selectItemAtIndex:1];
     if (child.firstValue!=17 || child.secondValue!=29 || popup.cell!=cell || cell.controlView!=popup ||
-        popup.menu!=menu || popup.numberOfItems!=2 || popup.selectedItem!=[menu itemAtIndex:1] ||
-        popup.indexOfSelectedItem!=1) exit(121);
+        popup.menu!=menu || popup.numberOfItems!=2 || ![popup hasSelection:[menu itemAtIndex:1] atIndex:1] ||
+        [popup hasSelection:[menu itemAtIndex:0] atIndex:1]) exit(121);
 }
 #endif
 
@@ -296,9 +305,16 @@ static unsigned clicks;
 #endif
 #ifdef POPUPS
 #ifndef MENU_OUTLET
+static BOOL popupStartup;
 static id popupSender;
 - (void)popupChanged:(id)sender {
     if (popupSender || !sender) exit(25);
+    if (popupStartup) {
+        NSPopUpButton *popup=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:6];
+        if (stage!=3 || NSApp.modalWindow || sender!=popup || !selected(popup,2,@"Read")) exit(29);
+        puts("connected: popupChanged received Read from startup popup");
+        exit(0);
+    }
 #ifdef DEFAULTS
     if (![[self.defaultsController.defaults stringForKey:@"accessMode"] isEqualToString:@"Read"]) exit(107);
 #endif
@@ -794,6 +810,12 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
 #if defined(POPUPS) && !defined(MENU_OUTLET)
     NSPopUpButton *popup=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:6];
     if (popupSender) exit(28);
+    if (popupStartup) {
+        if (NSApp.modalWindow || popup.menu.autoenablesItems || !selected(popup,3,@"Write")) exit(27);
+        stage=3;
+        puts("connected: waiting for startup popup input");
+        return;
+    }
     [popup.menu performActionForItemAtIndex:2];
     if (popupSender!=popup || !selected(popup,2,@"Read")) exit(29);
     popupSender=nil;
@@ -941,6 +963,9 @@ int main(int argc,const char **argv) {
 #endif
 #ifdef INITIAL_FIRST_RESPONDER
     startup=argc>1 && !strcmp(argv[1],"startup");
+#endif
+#if defined(POPUPS) && !defined(MENU_OUTLET) && !defined(DEFAULTS) && !defined(VOLUME_POPUP)
+    popupStartup=argc>1 && !strcmp(argv[1],"popup-startup");
 #endif
 #ifdef DISCLOSURE
     [[NSUserDefaults standardUserDefaults] setObject:(__bridge id)kCFBooleanFalse forKey:@"disclosure"];

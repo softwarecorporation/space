@@ -28,7 +28,7 @@ def composite_catalog(raw,x,y,under):
 
 
 def run(image, out, mode, car=None, scale=1):
-    sloth = mode == 'sloth'
+    sloth = mode in ('sloth','sloth-main')
     release = mode == 'release' or sloth
     if release:
         # An SDK probe can produce the same pixels. Pin the executable and
@@ -78,7 +78,7 @@ def run(image, out, mode, car=None, scale=1):
             def shot(name):
                 p=out/(name+'.ppm'); qmp('screendump', filename=str(p)); hdr,size,vmax,img=p.read_bytes().split(b'\n',3)
                 assert (hdr,size,vmax)==(b'P6',b'1920 1080',b'255'); return img
-            startup=mode=='startup'
+            startup=mode in ('startup','popup-startup')
             # Center the archived content in the 1920x1024 work area below the top bar.
             left,top=((1920-780)//2,28+(1024-360)//2) if startup else (101,128)
             def pixel(img,x,y):
@@ -92,6 +92,35 @@ def run(image, out, mode, car=None, scale=1):
                 assert f'darwin: process exit {n}\n'.encode() in data,data
                 return data
             mark=0
+            if mode=='sloth-main':
+                left=top=0
+                focus=bytes.fromhex('2466a1')
+                def title(name):
+                    if b'darwin: process exit' in (s:=logfile.read_bytes()[mark:]): raise AssertionError(s)
+                    img=shot(name)
+                    # Left portion of the Access Mode title, excluding the cursor and arrow.
+                    crop=b''.join(img[3*(y*1920+824):3*(y*1920+862)] for y in range(267,282))
+                    return hashlib.sha256(crop).hexdigest(),pixel(img,1235,260)
+                for name in ('initial','relaunch'):
+                    cmd('darwinrun --display-info --focused-work-surface Sloth')
+                    wait(lambda: title(name)==('a67d0713464940d109e6fa8c41bc571742847e8c959264f1368baecc65667168',focus),
+                         'Any with initial search focus')
+                    if name=='initial':
+                        move(-98,-268)
+                        hmp('mouse_button 1')
+                        wait(lambda: pixel(shot('pressed'),820,269)==bytes.fromhex('d3e3ef'),'pressed Access Mode')
+                        hmp('mouse_button 0')
+                        wait(lambda: pixel(shot('menu'),830,308)==focus,'Any highlighted')
+                        hmp('sendkey down')
+                        wait(lambda: pixel(shot('down'),830,352)==focus,'Read highlighted')
+                        hmp('sendkey ret')
+                        wait(lambda: title('read')[0]=='f80c3d3ed3e1e2105748ee4d2ec96447795ac7c6652142a3af86e27dc743dca3',
+                             'Read after guest action')
+                    hmp('sendkey ctrl-q')
+                    status(0)
+                    assert pixel(shot(name+'-closed'),514,234)==bytes.fromhex('0b0909')
+                print('Sloth: Access Mode Any to Read, Quit and fresh relaunch passed.')
+                return
             if sloth:
                 left,top=700,436
                 def alert(name):
@@ -122,7 +151,8 @@ def run(image, out, mode, car=None, scale=1):
                 cmd('fb scale 3')
                 wait(lambda: b'text scale 3' in logfile.read_bytes()[mark:] and logfile.read_bytes().endswith(b'space> '),'150% output')
             arg={'release':'Spectacle','sdk':'sdk','panel':'panel choose','lock':'launch modal','disclosure':'launch modal',
-                 'initial-first-responder':'launch modal','startup':'launch startup'}.get(mode,'dialog modal')
+                 'initial-first-responder':'launch modal','startup':'launch startup',
+                 'popup-startup':'launch popup-startup'}.get(mode,'dialog modal')
             if not release:
                 denied=('','--surface ')
                 if startup: denied+=('--display-info ','--display-info --work-surface ')
@@ -143,6 +173,47 @@ def run(image, out, mode, car=None, scale=1):
                 return img if pixel(img,0,0)==paper else None
             img=wait(opened,'committed window')
             paper,ink=bytes.fromhex('f4f1eb'),bytes.fromhex('252b31')
+            if mode=='popup-startup':
+                edge,focus,pressed=map(bytes.fromhex,('858d94','2466a1','d3e3ef'))
+                callback=b'connected: popupChanged received Read from startup popup\n'
+                # Menu starts below the control at (24,87). Any and the separator
+                # take 36 and 10 pixels before the Read and Write rows.
+                def rows():
+                    frame=shot('menu')
+                    return pixel(frame,40,151),pixel(frame,40,187)
+                for method in ('keyboard','pointer'):
+                    if method=='pointer':
+                        cmd(launch)
+                        img=wait(opened,'popup relaunch')
+                    assert pixel(img,24,65)==edge and pixel(img,163,76)==ink
+                    data=logfile.read_bytes()[mark:]
+                    assert b'connected: awake verified empty popup and Write selection\n' in data
+                    assert b'connected: waiting for startup popup input\n' in data and callback not in data
+                    if method=='keyboard': move(left+135-960,top+76-540)
+                    else: move(1,0)  # Re-enter the control at the retained pointer position.
+                    hmp('mouse_button 1')
+                    wait(lambda: pixel(shot('pressed'),32,76)==pressed,'pressed popup')
+                    hmp('mouse_button 0')
+                    wait(lambda: rows()==(paper,focus),'menu initially focused on Write')
+                    if method=='keyboard':
+                        hmp('sendkey esc')
+                        wait(lambda: (f:=opened('cancelled')) and pixel(f,24,65)==focus,'Escape restores popup focus')
+                        assert callback not in logfile.read_bytes()[mark:]
+                        hmp('sendkey spc')
+                        wait(lambda: rows()==(paper,focus),'Space reopens on Write')
+                        hmp('sendkey up')
+                        wait(lambda: rows()==(focus,paper),'Up focuses Read')
+                        hmp('sendkey ret')
+                    else:
+                        move(0,75)
+                        wait(lambda: rows()==(focus,paper),'pointer highlights Read')
+                        hmp('mouse_button 1')
+                        wait(lambda: rows()==(pressed,paper),'pressed Read')
+                        hmp('mouse_button 0')
+                    assert status(0).count(callback)==1
+                    assert pixel(shot('closed'),0,0)==bytes.fromhex('0b0909')
+                print('popup-startup: Escape, Space reopen, keyboard Read and pointer Read on relaunch passed.')
+                return
             if mode=='initial-first-responder' or startup:
                 edge,focus=map(bytes.fromhex,('858d94','2466a1'))
                 def borders(frame):

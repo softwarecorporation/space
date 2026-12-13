@@ -63,7 +63,7 @@ if grep -aq 'setMenu:' "$out/outlet-client"; then echo 'outlet client references
 if grep -aq 'setStatusItemMenu:' "$out"/{direct,denied,wrong}-menu-client; then echo 'direct ivar client references status menu setter' >&2; exit 1; fi
 for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
             direct-menu denied-menu wrong-menu \
-            initial-first-responder startup wrong-initial-first-responder cell-initial-first-responder duplicate-initial-first-responder \
+            initial-first-responder startup popup-startup wrong-initial-first-responder cell-initial-first-responder duplicate-initial-first-responder \
             wrong-search-delegate duplicate-search-delegate bad-abi-search-delegate \
             wrong-search-menu-template submenu-search-menu-template duplicate-search-menu-template \
             connected remapped provider-links bad-action wrong-type missing-class missing-method unknown-action popups popup-outlet swapped-popup scroll column tree bound-tree \
@@ -79,12 +79,12 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
             binding duplicate-binding binding-path binding-label binding-target binding-push \
             duplicate-menu-binding separator-binding binding-mask binding-options binding-options-true \
             binding-options-zero binding-options-key binding-options-duplicate; do
-    if [[ $mode == startup && -z ${6:-} ]]; then continue; fi
+    if [[ ( $mode == startup || $mode == popup-startup ) && -z ${6:-} ]]; then continue; fi
     run="$out/$mode"; app="$run/LaunchProbe.app/Contents"; mkdir -p "$app/MacOS" "$app/Resources"
     startup="$app/Resources/Startup.nib"
     case $mode in
         direct-menu|denied-menu|wrong-menu) client="$mode-client"; cp "$nib" "$startup";;
-        popups) client=popup-client; python3 "$here/connected-nib.py" "$nib" "$mode" "$out/StandardPopups.nib" > "$startup";;
+        popups|popup-startup) client=popup-client; python3 "$here/connected-nib.py" "$nib" "$mode" "$out/StandardPopups.nib" > "$startup";;
         *popup-binding*) client=popup-binding-client; python3 "$here/connected-nib.py" "$nib" "$mode" "$out/StandardPopups.nib" > "$startup";;
         popup-outlet) client=outlet-client; cp "$out/PopupOutlet.nib" "$startup";;
         swapped-popup) client=popup-client; cp "$out/Popups.nib" "$startup";;
@@ -120,11 +120,11 @@ for mode in window-delegate wrong-window-delegate duplicate-window-delegate \
     esac
     cp "$here/Info.plist" "$app/Info.plist"; cp "$out/$client" "$app/MacOS/LaunchProbe"
     images=("20:$run/LaunchProbe.app" "21:$p/libsystem.bin" "23:$p/foundation.bin" "24:$p/libobjc.bin" "27:$p/appkit.bin" "29:$p/corefoundation.bin")
-    if [[ $mode != startup ]]; then
+    if [[ $mode != startup && $mode != popup-startup ]]; then
         python3 "$root/scripts/pack-sci-image.py" "$kernel" "$run/guest.bin" "${images[@]}"
         python3 "$here/check-connected.py" "$run" "$mode"
     fi
-    if [[ ( $mode == lock || $mode == disclosure || $mode == initial-first-responder || $mode == startup ) && -n ${6:-} ]]; then
+    if [[ ( $mode == lock || $mode == disclosure || $mode == initial-first-responder || $mode == startup || $mode == popup-startup ) && -n ${6:-} ]]; then
         cp "$6" "$app/Resources/Assets.car"
         python3 "$root/scripts/pack-sci-image.py" --bundle-resource Assets.car "$kernel" "$run/modal.bin" "${images[@]}" "38:$p/zlib.bin"
         python3 "$here/../darwin-dialog/check-modal.py" "$run/modal.bin" "$run/modal" "$mode"

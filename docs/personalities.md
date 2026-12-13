@@ -98,8 +98,19 @@ outline data source, delegate and menu (616–619), and the menu action that
 clicks the disclosure button (765). The original archive passes all 26 help
 connectors, popup binding 838 and menu binding 845. In QEMU a separate SDK
 probe read the unmodified 65,697-byte `MainMenu.nib` and produced the full
-startup plan: 199 objects and 130 outlet/action links. Sloth itself still
-exits 127 before showing its window. A plan does not create the controls.
+startup plan: 199 objects and 130 outlet/action links.
+
+With the guest `lsof` grant and original icon, the unmodified x86-64 release
+now opens its main window. The `sloth-main` mode of
+[check-modal.py](../fixtures/darwin-dialog/check-modal.py) pins Sloth and
+Sparkle, checks initial search focus, clicks Access Mode, selects Read with
+Down and Return, and checks the repainted title. Control-Q asks AppKit to
+terminate through its delegate policy. Both launches exit 0, clear the window
+and return to the shell. Relaunch starts at Any with fresh guest defaults.
+The process outline shows its archived header but no rows. The startup loop
+does not yet drain the worker's main-queue completion, so the spinner continues.
+Some labels clip at the current strike width. This does not prove filtering
+or opening a selected process file.
 
 The search field retains a top-level `NSMenu` as its template. The SDK
 guest checks menu identity, clears the outlet, installs a temporary menu
@@ -169,6 +180,16 @@ access-mode popup. AppKit builds standard `NSPopUpButton` instances with
 their own cells and ordered menus. In the connected SDK guest, `awakeFromNib`
 observed Write selected at index 3. Dispatching Read changed the selection
 and sent the popup to the delegate. A disabled separator sent nothing.
+The `popup-startup` SDK gate uses the focused work seat. Escape restores
+focus without dispatch; Space reopens the menu. Keyboard and pointer selection
+each deliver one action across two launches. Tracking temporarily replaces
+the parent surface and releases the menu seat before calling the target.
+Automatic popup menus use explicit targets and their `validateMenuItem:`
+methods. Standalone menu tracking still requires manual enablement.
+Sloth's validator calls its own `NSWorkspace` category. Libobjc searches the
+executable's bounded `__objc_catlist` in reverse order before framework and
+base methods, without modifying provider classes. This covers method lookup,
+not executable category protocol adoption, property enumeration or `+load`.
 Sloth's access-mode popup also has a `menu` outlet to a separate submenu.
 The guest setter replaces the cell's initial menu before `awakeFromNib`,
 preserving the submenu's original parent and actions. A separate SDK launch
@@ -448,11 +469,8 @@ data source and delegate are metadata, not live callbacks. The search
 context menu's `NSNoAutoenable` setting controls manual enablement before
 `awakeFromNib`, independently of other menus.
 
-Sloth still exits 127 before initialization. The first rejected dictionary
-is connector 658: `arrangeInFront:` has no `NSDestination`. Fifteen actions
-need first-responder routing. Substituting the application or delegate would
-give them a target the archive never specified. The image-only lock button
-and the 27-child window also need runtime support.
+Connector 658 (`arrangeInFront:`) has no `NSDestination`. Showing the
+window does not establish full first-responder routing for nil targets.
 
 The [process client](../fixtures/darwin-self-process/self-process.c) launches
 under an alias. `proc_name` and `proc_pidpath` read the packaged image name
@@ -650,7 +668,7 @@ the filter to `txt`, the guest cancels and verifies that the panel cleared
 its selection while a retained copy of the previous result remains valid.
 The panel [hides its backing](compositor-client-split.md#cpl3-darwin-loans-bounded-pixels-or-a-focused-modal)
 between runs. The SDK probe selects by pointer and keyboard on the same
-work surface profile as Sloth. Sloth itself still exits at its missing-engine
+work surface profile as Sloth. Without the helper, Sloth shows its missing-engine
 alert before this action. The SDK probe's `launch` mode follows Sloth's
 `URLs[0].path` through `openFile:withApplication:` at `0x100006421`.
 Escape skips the request and exits 0. Return selects `Panel.app` for the

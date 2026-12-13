@@ -16,7 +16,8 @@ if initial: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's Search.nib
 scroll_menu=mode in ('scroll-menu','wrong-header-menu','wrong-outline-menu')
 if scroll_menu: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's Column.nib
 popup_binding=mode in ('popup-binding','popup-binding-view','popup-binding-label','duplicate-popup-binding')
-if mode=='popups' or popup_binding: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's StandardPopups.nib
+popups=mode in ('popups','popup-startup') or popup_binding
+if popups: raw=Path(sys.argv[3]).read_bytes()  # check-reader.py's StandardPopups.nib
 a=plistlib.loads(raw); o=a['$objects']; uid=plistlib.UID
 d=o[a['$top']['IB.objectdata'].data]
 links=[o[u.data] for u in o[d['NSConnections'].data]['NS.objects']]
@@ -190,11 +191,18 @@ if initial or mode.endswith('window-delegate'):
         reorder([*range(source.data),*range(field.data,len(o))])
     plistlib.dump(a,sys.stdout.buffer,fmt=plistlib.FMT_BINARY)
     sys.exit()
-if mode=='popups' or popup_binding:
+if popups:
     empty,popup=o[153]['NS.objects'][5:]
     assert all(o[o[v.data]['$class'].data]['$classname']=='NSPopUpButton' for v in (empty,popup))
     tooltips([(empty,'No options'),(popup,'Access mode')])
-    if mode=='popups':
+    if mode=='popup-startup':
+        o[d['NSVisibleWindows'].data]['NS.objects'].append(uid(147))
+        # Keep both controls above the image and clear of Preferences and Quit.
+        o[o[empty.data]['NSFrame'].data]='{{600, 273}, {95, 22}}'
+        o[o[popup.data]['NSFrame'].data]='{{24, 273}, {151, 22}}'
+        cell=o[o[popup.data]['NSCell'].data]
+        o[cell['NSMenu'].data]['NSNoAutoenable']=True
+    if not popup_binding:
         sys.stdout.buffer.write(plistlib.dumps(a,fmt=plistlib.FMT_BINARY))
         sys.exit()
 if binding or popup_binding or mode in ('defaults','bad-defaults','duplicate-defaults') or mode.endswith('disclosure'):

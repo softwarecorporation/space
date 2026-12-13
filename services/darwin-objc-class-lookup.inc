@@ -45,13 +45,16 @@ lookup_named:
     jmp .libraries
 
 .image:
+    call .list
+    jmp .classes
+.list:
     xor esi,esi                 ; class list address, zero if absent
     xor edx,edx                 ; class list byte size
     mov r11d,[r9+16]
     add r9,32
 .command:
     test r11d,r11d
-    jz .classes
+    jz .list_done
     cmp dword [r9],0x19         ; LC_SEGMENT_64; inspected command extents
     jne .next_command
     mov ecx,[r9+64]             ; inspector checked cmdsize == 72 + 80*nsects
@@ -104,6 +107,8 @@ lookup_named:
     add r9,rax
     dec r11d
     jmp .command
+.list_done:
+    ret
 
 .classes:
 .entry:
@@ -231,6 +236,7 @@ lookup_named:
     ret
 
 class_list_name: db '__objc_classlist'
+category_list_name: db '__objc_catlist',0,0
 protocol_list_name: db '__objc_protolist'
 
 ; The 64-bit static ObjC2 protocol prefix ends with its size and flags.

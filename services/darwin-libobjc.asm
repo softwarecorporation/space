@@ -307,6 +307,9 @@ direct_method:
     cmp r13d,ADDED_END
     jb .row
 .static:
+    call main_category_method
+    test r11,r11
+    jnz .done
     cmp dword [abs CATEGORY_SLOT],0
     je own_method
     call category_method

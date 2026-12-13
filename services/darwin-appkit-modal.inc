@@ -187,11 +187,19 @@ static int coord(double d)
     return (int)d;
 }
 
+/* Integer pointer samples hit [origin,end) starting at ceil(origin).
+ * Autoresizing can center a control on a half point. */
+static int pixel_origin(double d)
+{
+    if (!(d>=-32767 && d<=32767)) appkit_unsupported();
+    return (int)d + (d>(int)d);
+}
+
 static struct area device_rect(struct view_rect r)
 {
     int w=coord(r.w),h=coord(r.h);
     if (w<=0 || h<=0) appkit_unsupported();
-    return (struct area){coord(r.x),current_backing()->height-coord(r.y)-h,w,h};
+    return (struct area){pixel_origin(r.x),current_backing()->height-pixel_origin(r.y)-h,w,h};
 }
 
 static int hi(int a,int b) { return a>b ? a : b; }
@@ -320,6 +328,18 @@ static void paint_menu_icon(const struct image *image,int x,int y,int y0,int y1)
     }
 }
 
+struct popup;
+const void *popup_title(struct popup *p);
+static void track_popup(struct popup *,const struct backing *);
+extern __attribute__((visibility("hidden"))) const char scroll_class[];
+static const void *paint_outline_frame(struct projected_control *,struct area *,int,int);
+
+static int is_popup(const struct projected_control *c)
+{
+    return c->isa==popup_class || ((uintptr_t)c->isa>=UINT64_C(0x100000000) &&
+        button_cell_type((const struct projected_button *)c)==popup_cell_class);
+}
+
 static void paint_control(struct projected_control *c,const struct modal *m,int y0,int y1)
 {
     if (c->hidden) return;
@@ -344,7 +364,10 @@ static void paint_control(struct projected_control *c,const struct modal *m,int 
         return;
     }
     const struct menu_item *item=m->mode==menu_tracking ? c->value : NULL;
+    int popup=is_popup(c);
     const void *value=item ? item->title : c->value;
+    if (popup) value=popup_title((struct popup *)c) ?: empty_text;
+    if (c->isa==scroll_class) value=paint_outline_frame(c,&r,y0,y1);
     int placeholder=c->isa==search_class && !appkit_send(value,"length");
     if (placeholder) value=((struct projected_search *)c)->placeholder ?: empty_text;
     size_t n=(size_t)appkit_send(value,"lengthOfBytesUsingEncoding:",4UL);
@@ -368,6 +391,10 @@ static void paint_control(struct projected_control *c,const struct modal *m,int 
         draw_text(s,r,x+10,y0,y1,c->isa==field_class ? 0x676f76 : focus && !down ? face : ink);
         return;
     }
+    if (c->isa==scroll_class) {
+        draw_text(s,r,x+6,y0,y1,ink);
+        return;
+    }
     if (c->isa==search_class) {
         if (r.w<48 || r.h<20) appkit_unsupported();
         fill_box(r,y0,y1,focus ? focused_edge : edge);
@@ -386,7 +413,7 @@ static void paint_control(struct projected_control *c,const struct modal *m,int 
         if (focus) fill_box((struct area){placeholder ? x : x+width,cy-8,1,16},y0,y1,focused_edge);
         return;
     }
-    if (c->isa==button_class) {
+    if (c->isa==button_class || popup) {
         const struct button_cell *cell=((struct projected_button *)c)->cell;
         if (cell && cell->is_switch && cell->appearance!=nib_disclosure_button) {
             int y=r.y+(r.h-16)/2;
@@ -417,6 +444,12 @@ static void paint_control(struct projected_control *c,const struct modal *m,int 
                 for (int j=0;j<12;++j) for (int i=0;i<12;++i) if (icon[j]&(1<<i))
                     fill_box((struct area){x+(r.w-12)/2+i,r.y+(r.h-12)/2+j,1,1},y0,y1,disclosure && focus && !down ? focused_edge : ink);
                 return;
+            }
+            if (popup) {
+                if (r.w<24 || r.h<12) appkit_unsupported();
+                for (int i=0;i<4;i++)
+                    fill_box((struct area){x+r.w-15+i,r.y+r.h/2-2+i,7-2*i,1},y0,y1,c->disabled ? edge : ink);
+                r.w-=19;
             }
             x+=hi(1,(r.w-width)/2);
         }
@@ -675,7 +708,7 @@ static struct projected_control *next_control(const struct modal *m,enum travers
     for (size_t i=0;i<n;++i) {
         size_t index=direction==backward_control ? n-1-i : i;
         struct projected_control *c=appkit_send(rows,"objectAtIndex:",index);
-        if (unavailable(c) || (c->isa!=button_class && (use_return || c->isa!=search_class))) continue;
+        if (unavailable(c) || (c->isa!=button_class && (use_return || (c->isa!=search_class && !is_popup(c))))) continue;
         if (use_return) {
             struct button_cell *cell=((struct projected_button *)c)->cell;
             if (!cell || !cell->key || (size_t)appkit_send(cell->key,"lengthOfBytesUsingEncoding:",4UL)!=1) continue;
@@ -715,7 +748,7 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
         w->content->frame.w!=w->frame.w || w->content->frame.h!=w->frame.h) appkit_unsupported();
     struct modal *parent=(void *)slot->value;
     if (parent) {
-        if (mode!=open_dialog || parent->mode!=startup_window || !parent->generation || parent->stopped)
+        if ((mode!=open_dialog && mode!=menu_tracking) || parent->mode!=startup_window || !parent->generation || parent->stopped)
             appkit_unsupported();
         /* Preserve the responder, never a press or a seat generation. */
         struct projected_control *focus=parent->focus;
@@ -763,7 +796,8 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
             if ((v>>32)>=(unsigned)b->pitch || (unsigned)v>=(unsigned)b->rows) appkit_unsupported();
             int x=(int)(v>>32)-b->x,y=(int)v-b->y;
             struct projected_control *hit=projected_hit_test(w->content,NULL,(struct view_point){x,b->height-1-y});
-            pointed=hit && !unavailable(hit) && (hit->isa==button_class || hit->isa==search_class) ? hit : NULL;
+            pointed=hit && (void *)hit!=w->content && !unavailable(hit) &&
+                (hit->isa==button_class || hit->isa==search_class || is_popup(hit)) ? hit : NULL;
             m.hit=pointed;
             /* Initial seat entry must not override the keyboard selection. */
             if (mode==menu_tracking && op==2 && !m.pressed) m.focus=pointed;
@@ -782,7 +816,7 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
                 if (m.hit && m.hit->isa==search_class && !appkit_send(m.hit->value,"length")) m.pressed=NULL;
             } else if (!(v>>32)) {
                 if (m.hit && m.hit==m.pressed) {
-                    if (m.hit->isa==button_class) activate=m.hit;
+                    if (m.hit->isa!=search_class) activate=m.hit;
                     else if (appkit_send(m.hit->value,"length")) {
                         appkit_send(m.hit,"setStringValue:",empty_text); activate=m.hit; edited=1;
                     }
@@ -792,7 +826,10 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
             else appkit_unsupported();
         } else if (op==4 && (v>>32)==1) {
             unsigned key=v;
-            if ((mode==open_dialog || mode==menu_tracking) && key==27) stop_modal(app,NULL,0);
+            /* Space's PS/2 seat encodes Control-Q as ASCII DC1. Route Quit
+             * through the application's termination policy, never past a modal. */
+            if (mode==startup_window && key==17) appkit_send(app,"terminate:",app);
+            else if ((mode==open_dialog || mode==menu_tracking) && key==27) stop_modal(app,NULL,0);
             else if (mode==menu_tracking && !m.pressed && (key==128 || key==131))
                 m.focus=next_control(&m,key==128 ? backward_control : forward_control);
             else if (key=='\t') m.focus=next_control(&m,forward_control);
@@ -808,6 +845,10 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
             if (mode==modal_alert && activate==choice) stop_modal(app,NULL,1000); /* NSAlertFirstButtonReturn */
             else if (mode==open_dialog) stop_modal(app,NULL,activate==choice);
             else if (mode==menu_tracking) stop_modal(app,NULL,activate->uid);
+            else if (is_popup(activate)) {
+                track_popup((struct popup *)activate,b);
+                if (m.generation && !m.stopped) present(&m);
+            }
             else appkit_send(activate,"performClick:",app);
         }
         if (m.focus && unavailable(m.focus)) m.focus=NULL;
