@@ -105,7 +105,10 @@ now opens its main window. The `sloth-main` mode of
 [check-modal.py](../fixtures/darwin-dialog/check-modal.py) pins Sloth and
 Sparkle and checks initial search focus and the completed refresh count.
 Checking Devices shows `Sloth (2)`. Expand all reveals two `/dev/null`
-handles from the guest helper. Selecting Read with Down and Return hides
+handles from the guest helper. Clicking the first child and pressing Down
+then Up moves the selection. Sloth disables Show in Finder for the device
+and disables Get Info after a click on empty space clears the selection.
+Selecting Read with Down and Return hides
 both rows and changes the count from two to zero. Control-Q asks AppKit to
 terminate through its delegate policy. Both launches exit 0, clear the window
 and return to the shell. Relaunch starts at Any with the filters unchecked.
@@ -365,8 +368,12 @@ The outline supports a single visible selection via `selectRow:byExtendingSelect
 with extension off. The arrangement root borrows the selected node, so replacing
 the tree cannot transfer selection to an unrelated row. Collapsing an ancestor
 clears the hidden selection. The SDK client checks both deselection methods,
-replacement, collapse and rebuild. Table alpha is stored and readable; the
-process tree is not yet painted. Disabled controls skip focus traversal, Return,
+replacement, collapse and rebuild. The focused startup window uses the same
+body rectangle and complete 22-pixel rows for drawing and hit testing. A
+pointer press focuses the outline. Up and Down stay within visible rows.
+User selection changes post `NSOutlineViewSelectionDidChangeNotification`
+with the outline as sender to the guest notification center. Table alpha
+is stored and readable. Disabled controls skip focus traversal, Return,
 pointer activation and `performClick:`. The [modal guest](../fixtures/darwin-dialog/)
 checks that restoring the control also restores its action.
 
@@ -604,7 +611,11 @@ menu labels. The method returns `Panel` for the selected application, while
 the picker and URL retain `Panel.app`. Other accessible paths use their
 literal leaf name. Missing paths return nil. This does not localize names,
 register a default handler or authorize `openFile:withApplication:`.
-Sloth itself has not reached the Open With menu.
+Sloth itself has not reached the Open With picker. Its [menu delegate](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/source/SlothController.m#L1322-L1330)
+rejects processes, and its workspace category rejects `/dev/` paths. Neither
+device row qualifies. The next test needs a guest-visible regular file and
+attached submenu tracking. The helper's executable record is filtered out
+by default (`showProcessBinaries` is false even in the original plist).
 
 Sloth sizes [Open With icons](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/source/NSWorkspace%2BAdditions.m#L75-L113) before assigning them to menu items.
 `NSWorkspace.iconForFile:` accepts the same main application as the picker.
@@ -1210,7 +1221,10 @@ window, AppKit instead keeps the launch pool live and waits for focused input
 after the callbacks return. With the worker page and libSystem's private
 `TRN1` entry, each iteration runs at most one ready main-queue block outside
 the queue lock, repaints after a callback and waits at most one tick for
-input. This shares the ready-job ordering of `dispatch_main`. The startup
+input. A nested autorelease pool drains temporary guest objects on every
+startup turn, including callbacks that change the seat generation. Without
+it, selecting and clearing rows before filtering exhausted temporary storage
+and Sloth exited 127. This shares the ready-job ordering of `dispatch_main`. The startup
 popup test requires a queued main-thread block before the guest action.
 The [connected SDK guest](../fixtures/darwin-application-main/connected.m)
 returns from launch, edits a search field through its delegate, then quits

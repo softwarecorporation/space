@@ -284,6 +284,25 @@ enum window_mode { modal_dialog, open_dialog, startup_window, modal_alert, menu_
 static const void *connect_main_nib(const void *app,struct projected_window **startup);
 static long window_loop(const void *,struct projected_window *,struct projected_control *,enum window_mode);
 
+struct appkit_pool {
+    void *token;
+    void (*pop)(void *);
+};
+
+static struct appkit_pool push_pool(void)
+{
+    const char *objc=(const char *)0x50003000;
+    void *(*push)(void)=provider_lookup(objc,"_objc_autoreleasePoolPush",sizeof "_objc_autoreleasePoolPush");
+    void (*pop)(void *)=provider_lookup(objc,"_objc_autoreleasePoolPop",sizeof "_objc_autoreleasePoolPop");
+    if (!push || !pop) appkit_unsupported();
+    return (struct appkit_pool){push(),pop};
+}
+
+static void pop_pool(struct appkit_pool *pool)
+{
+    if (pool->pop) pool->pop(pool->token);
+}
+
 int application_main(int argc, const char **argv)
 {
     (void)argc; (void)argv; /* argv[0] is a shell alias, not a bundle path. */
@@ -291,11 +310,7 @@ int application_main(int argc, const char **argv)
     /* Cold main-context entry only. Refuse a second startup even during delegate init. */
     if ((*(const uint32_t *)0x4ffffff8 & deps) != deps || libsystem_context() != 0 ||
         (*(const uint32_t *)0x50003ffc & 0xa2) != 0xa2 || *(const uintptr_t *)0x50005018) appkit_unsupported();
-    const char *objc = (const char *)0x50003000;
-    void *(*push)(void)=provider_lookup(objc,"_objc_autoreleasePoolPush",sizeof "_objc_autoreleasePoolPush");
-    void (*pop)(void *)=provider_lookup(objc,"_objc_autoreleasePoolPop",sizeof "_objc_autoreleasePoolPop");
-    if (!push || !pop) appkit_unsupported();
-    void *pool=push();
+    struct appkit_pool pool=push_pool();
     const void *app = appkit_send(app_class, "sharedApplication");
     if (!app || appkit_send(app, "delegate")) appkit_unsupported();
     struct projected_window *startup=NULL;
@@ -308,7 +323,7 @@ int application_main(int argc, const char **argv)
         window_loop(app,startup,NULL,startup_window);
         appkit_unsupported(); /* No background event source after losing the seat. */
     }
-    pop(pool);
+    pop_pool(&pool);
     /* Startup has returned: the guest main FIFO may now run queued work.
      * This is not a window event loop or a wall-clock timer source. */
     void (*run)(void) = LIBC(dispatch_main);
@@ -1324,14 +1339,10 @@ void projected_click(struct projected_control *button)
     }
     if (!action) return;
     const void *app = appkit_send(app_class,"sharedApplication");
-    const char *objc=(const char *)0x50003000;
-    void *(*push)(void)=provider_lookup(objc,"_objc_autoreleasePoolPush",sizeof "_objc_autoreleasePoolPush");
-    void (*pop)(void *)=provider_lookup(objc,"_objc_autoreleasePoolPop",sizeof "_objc_autoreleasePoolPop");
-    if (!push || !pop) appkit_unsupported();
-    void *pool=push();
+    struct appkit_pool pool=push_pool();
     if (appkit_send(button,"retain")!=button) appkit_unsupported();
     appkit_send(app,"sendAction:to:from:",action,cell_target(cell),button);
-    pop(pool);
+    pop_pool(&pool);
     appkit_send(button,"release");
 }
 

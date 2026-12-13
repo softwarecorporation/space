@@ -136,19 +136,45 @@ const void *outline_columns(struct outline_view *v)
     return v->columns;
 }
 long outline_column_count(struct outline_view *v) { return (long)appkit_send(v->columns,"count"); }
+enum { outline_line=22 };
+extern __attribute__((visibility("hidden"))) const char outline_change_string[];
+static struct area outline_body(struct scroll_container *scroll,struct area r)
+{
+    struct scroll_clip *header=scroll_child(scroll,1);
+    int h=coord(header->bounds.h);
+    if (h<=0 || h>=r.h-2 || r.w<3) appkit_unsupported();
+    return (struct area){r.x+1,r.y+h+1,r.w-2,r.h-h-2};
+}
+static int outline_input(struct projected_control *c,int x,int y,unsigned key)
+{
+    struct outline_view *v=scroll_document((void *)c);
+    if (!v->tree || !v->table.display_key) return 0;
+    struct area body=outline_body((void *)c,device_rect(c->frame));
+    if (!key && (x<body.x || x>=body.x+body.w || y<body.y || y>=body.y+body.h)) return 0;
+    long row=(y-body.y)/outline_line;
+    if (key) {
+        long old=outline_selected_row(v);
+        row=old<0 ? 0 : old+(key==128 ? -1 : 1);
+    }
+    struct tree_node *root=tree_arranged(v->tree);
+    struct tree_node *item=row>=0 && row<body.h/outline_line ?
+        outline_walk(root,&(struct outline_cursor){.row=row},0) : NULL;
+    if ((key && !item) || item==root->selection) return 0;
+    root->selection=item;
+    appkit_send(default_center(),"postNotificationName:object:",outline_change_string,v);
+    return 1;
+}
 static const void *paint_outline_frame(struct projected_control *c,struct area *r,int y0,int y1)
 {
     struct scroll_container *scroll=(void *)c;
     struct outline_view *v=scroll_document(scroll);
-    struct scroll_clip *header=scroll_child(scroll,1);
-    int h=coord(header->bounds.h);
-    if (outline_column_count(v)!=1 || h<=0 || h>=r->h-2 || r->w<3) appkit_unsupported();
+    struct area body=outline_body(scroll,*r);
+    if (outline_column_count(v)!=1) appkit_unsupported();
     struct table_column *column=appkit_send(v->columns,"objectAtIndex:",0UL);
     fill_box(*r,y0,y1,edge);
-    struct area body={r->x+1,r->y+h+1,r->w-2,r->h-h-2};
     fill_box(body,y0,y1,face);
     struct tree_node *root=v->tree ? tree_arranged(v->tree) : NULL;
-    for (long row=0;root && (row+1)*22<=body.h;row++) {
+    for (long row=0;root && (row+1)*outline_line<=body.h;row++) {
         struct outline_cursor cursor={.row=row};
         struct tree_node *node=outline_walk(root,&cursor,0);
         if (!node) break;
@@ -158,11 +184,11 @@ static const void *paint_outline_frame(struct projected_control *c,struct area *
         const char *text=foundation_ascii(value,&len);
         if (!text || len>255) appkit_unsupported();
         for (size_t i=0;i<len;i++) if (text[i]<32 || text[i]>126) appkit_unsupported();
-        struct area line={body.x,body.y+row*22,body.w,22};
+        struct area line={body.x,body.y+row*outline_line,body.w,outline_line};
         if (node==root->selection) fill_box(line,y0,y1,focused_edge);
         draw_text(text,line,line.x+6+16*cursor.level,y0,y1,node==root->selection ? face : ink);
     }
-    *r=(struct area){r->x+1,r->y+1,r->w-2,h-1};
+    *r=(struct area){body.x,r->y+1,body.w,body.y-r->y-2};
     fill_box(*r,y0,y1,paper);
     return column->header->title;
 }
@@ -210,7 +236,11 @@ const void *outline_source(struct outline_view *v) { return get_delegate(&v->sou
 void outline_set_delegate(struct outline_view *v,SEL cmd,const void *value)
 {
     (void)cmd;
+    const void *old=outline_delegate(v);
+    if (old && old==value) return;
+    if (old) appkit_send(default_center(),"removeObserver:name:object:",old,outline_change_string,v);
     set_delegate(&v->delegate,value);
+    observe_delegate(v,value,"outlineViewSelectionDidChange:",outline_change_string);
 }
 void outline_set_source(struct outline_view *v,SEL cmd,const void *value)
 {
@@ -225,7 +255,7 @@ void outline_set_menu(struct outline_view *v,SEL cmd,void *menu)
 }
 void outline_dealloc(struct outline_view *v)
 {
-    set_delegate(&v->delegate,NULL);
+    outline_set_delegate(v,NULL,NULL);
     set_delegate(&v->source,NULL);
     if (outline_column_count(v)) {
         struct table_column *c=appkit_send(v->columns,"objectAtIndex:",0UL);

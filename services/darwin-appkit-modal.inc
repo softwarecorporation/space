@@ -333,6 +333,7 @@ const void *popup_title(struct popup *p);
 static void track_popup(struct popup *,const struct backing *);
 extern __attribute__((visibility("hidden"))) const char scroll_class[];
 static const void *paint_outline_frame(struct projected_control *,struct area *,int,int);
+static int outline_input(struct projected_control *,int,int,unsigned);
 
 static int is_popup(const struct projected_control *c)
 {
@@ -782,7 +783,10 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
     if (mode==startup_window && libsystem_has_worker_page() && *(const uint32_t *)0x50000fd8==0x314e5254) /* TRN1 */
         turn=(void *)0x50000fdc;
     struct projected_control *pointed=NULL;
+    int x=0,y=0;
     while (!m.stopped && m.generation) {
+        struct appkit_pool pool __attribute__((cleanup(pop_pool)))={0};
+        if (mode==startup_window) pool=push_pool();
         long gen=m.generation;
         if (turn && turn()>0) {
             if (m.stopped || gen!=m.generation) { pointed=NULL; continue; }
@@ -800,13 +804,14 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
         if ((head!=0 && head!=4) || wire[1]!=(head^4) || wire[4+head]!=4) appkit_unsupported();
         uint64_t op=wire[5+head],v=wire[7+head]; wire[0]=head^4;
         struct projected_control *before=m.pressed==m.hit ? m.pressed : NULL,*old_focus=m.focus,*activate=NULL;
-        int edited=0;
+        int edited=0,selected=0;
         if (op==0 || op==2) {
             if ((v>>32)>=(unsigned)b->pitch || (unsigned)v>=(unsigned)b->rows) appkit_unsupported();
-            int x=(int)(v>>32)-b->x,y=(int)v-b->y;
+            x=(int)(v>>32)-b->x; y=(int)v-b->y;
             struct projected_control *hit=projected_hit_test(w->content,NULL,(struct view_point){x,b->height-1-y});
             pointed=hit && (void *)hit!=w->content && !unavailable(hit) &&
-                (hit->isa==button_class || hit->isa==search_class || is_popup(hit)) ? hit : NULL;
+                (hit->isa==button_class || hit->isa==search_class || is_popup(hit) ||
+                 (mode==startup_window && hit->isa==scroll_class)) ? hit : NULL;
             m.hit=pointed;
             /* Initial seat entry must not override the keyboard selection. */
             if (mode==menu_tracking && op==2 && !m.pressed) m.focus=pointed;
@@ -821,7 +826,8 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
             if ((v>>32)==1) {
                 if (mode==menu_tracking && !pointed) stop_modal(app,NULL,0);
                 if (pointed) m.focus=pointed;
-                m.pressed=m.hit;
+                if (pointed && pointed->isa==scroll_class) selected=outline_input(pointed,x,y,0);
+                else m.pressed=m.hit;
                 if (m.hit && m.hit->isa==search_class && !appkit_send(m.hit->value,"length")) m.pressed=NULL;
             } else if (!(v>>32)) {
                 if (m.hit && m.hit==m.pressed) {
@@ -842,6 +848,9 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
             else if (mode==menu_tracking && !m.pressed && (key==128 || key==131))
                 m.focus=next_control(&m,key==128 ? backward_control : forward_control);
             else if (key=='\t') m.focus=next_control(&m,forward_control);
+            else if (m.focus && m.focus->isa==scroll_class) {
+                if (key==128 || key==131) selected=outline_input(m.focus,0,0,key);
+            }
             else if (m.focus && m.focus->isa==search_class) {
                 edited=search_edit(m.focus,key);
                 if (key=='\r' || key=='\n' || (edited && !search_whole((struct projected_search *)m.focus))) activate=m.focus;
@@ -868,7 +877,7 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
             pointed=NULL;
             continue;
         }
-        if (!m.stopped && (edited || before!=(m.pressed==m.hit ? m.pressed : NULL) || m.focus!=old_focus || activate)) present(&m);
+        if (!m.stopped && (edited || selected || before!=(m.pressed==m.hit ? m.pressed : NULL) || m.focus!=old_focus || activate)) present(&m);
     }
     if (m.generation) {
         if (choice || mode==menu_tracking) app_hide(app);

@@ -119,7 +119,27 @@ def run(image, out, mode, car=None, scale=1):
                             time.sleep(.2)
                             hmp('mouse_button 0')
                             wait(lambda: state(label)[:2]==(rows,both),label)
-                        move(319,-509)
+                        def selection(label,row):
+                            img=shot(label)
+                            highlighted=[y for y in (330,352,374) if pixel(img,900,y)==focus]
+                            # Sloth's own delegate disables Show in Finder for /dev paths,
+                            # and Get Info when the selection is cleared.
+                            disabled=bytes.fromhex('676f76')
+                            return (highlighted==row and pixel(img,672,811)==disabled and
+                                    pixel(img,563,811)==(bytes.fromhex('252b31') if row else disabled))
+                        move(67,-429)
+                        hmp('mouse_button 1')
+                        wait(lambda: selection('selected',[352]),'first device and disabled Finder action')
+                        hmp('mouse_button 0')
+                        hmp('sendkey down')
+                        wait(lambda: selection('next-device',[374]),'second device')
+                        hmp('sendkey up')
+                        wait(lambda: selection('previous-device',[352]),'first device again')
+                        move(0,80)
+                        hmp('mouse_button 1')
+                        wait(lambda: selection('cleared',[]),'empty outline space clears selection')
+                        hmp('mouse_button 0')
+                        move(252,-160)
                         hmp('mouse_button 1')
                         wait(lambda: pixel(shot('pressed'),820,269)==bytes.fromhex('d3e3ef'),'pressed Access Mode')
                         hmp('mouse_button 0')
@@ -132,7 +152,7 @@ def run(image, out, mode, car=None, scale=1):
                     hmp('sendkey ctrl-q')
                     status(0)
                     assert pixel(shot(name+'-closed'),514,234)==bytes.fromhex('0b0909')
-                print('Sloth: refresh, Devices, Expand All, Read filter, Quit and fresh relaunch passed.')
+                print('Sloth: refresh, Devices, Expand All, selection, delegate buttons, Read filter, Quit and fresh relaunch passed.')
                 return
             if sloth:
                 left,top=700,436

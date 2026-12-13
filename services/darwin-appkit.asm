@@ -559,6 +559,10 @@ release_sel: db 'release',0
 align 8, db 0
 empty_text: dq DARWIN_STRING_CLASS, empty_bytes
 empty_bytes: db 0
+align 8, db 0
+global outline_change_string
+outline_change_string: dq DARWIN_STRING_CLASS, .name
+.name: db 'NSOutlineViewSelectionDidChangeNotification',0
 
 section .text
 init_alert:
