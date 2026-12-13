@@ -251,7 +251,10 @@ On relaunch, the gate edits the destination to `/tmp/a` and checks the
 field before confirming Save. The app copies the path, uses its last
 component as the title and writes the document in Mac Roman. New must
 clear the text. The test taps the editor, opens Recents, selects the row
-and checks that Open restores `again`. This is a same-launch round trip.
+and checks that Open restores `again`. The guest then shortens the text to
+`ago`, saves over the same file and appends an unsaved `x`. After New and
+a second Open, the scanout must show exactly `ago`, without the old tail
+or the unsaved edit. Both round trips happen within one launch.
 The app ignores write errors, so a title change alone cannot prove a save.
 Finder launch remains unsupported.
 

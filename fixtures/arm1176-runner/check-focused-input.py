@@ -232,14 +232,24 @@ async def check_textedit(vm,read,qmp,out,version):
                 for key in ('t','m','p','slash','a'): await input_event('sendkey '+key)
                 await input_event('mouse_move 420 -40'); await picker('destination',b'/tmp/a')
                 await click(0,0); await screen('saved',b'again')
+                async def reopen(suffix,expected):
+                    await click(-580,0); await picker('recents'+suffix)
+                    await click(120,-280)
+                    await click(460,-100); await screen('reopened'+suffix,expected)
                 await click(0,380); await screen('cleared',b'')
                 await click(-450,-290)
-                await click(-130,290); await picker('recents')
-                await click(120,-280)
-                await click(460,-100); await screen('reopened',b'again')
+                await input_event('mouse_move 450 290')
+                await reopen('',b'again')
+                await click(-450,90)
+                for key in ('backspace','backspace','backspace','o'): await input_event('sendkey '+key)
+                await screen('shorter',b'ago')
+                await click(450,-90); await screen('overwritten',b'ago')
+                await input_event('sendkey x'); await screen('unsaved',b'agox')
+                await click(0,380); await screen('cleared-overwrite',b'')
+                await reopen('-overwrite',b'ago')
             await input_event('sendkey ctrl-q')
             assert await read(b'space> ')==b'ARM interpreted _exit\ndarwin: process exit 0\nspace> '
-        print(f'PASS MobileTextEdit {version}: focused edits, Finder drag cancellation, Save As cancellation, resumed editing, relaunch, save /tmp/a, New, reopen from Recents and clean exits')
+        print(f'PASS MobileTextEdit {version}: focused edits, Finder drag cancellation, Save As cancellation, relaunch, save and truncate /tmp/a, discard unsaved edit, reopen from Recents and clean exits')
         return
     # At 13 points, 29 w's fit the 310-point line but the next x does not.
     wide=b'w'*29
