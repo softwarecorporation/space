@@ -594,7 +594,7 @@ run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','pointer.o','-o','po
 run(*pack,'pointer.bin',f'20:{out/"pointer.macho"}',lib,f'45:{a.translator.resolve()}')
 run(sys.executable,here/'check-focused-input.py',out/'pointer.bin',out,'--pointer')
 
-observer('navigation-client.c',0x3200,'-mfpu=vfp','-mfloat-abi=softfp',link=('--defsym=init_application=0x25dc',),text_size=3072)
+observer('navigation-client.c',0x3200,'-mfpu=vfp','-mfloat-abi=softfp',link=('--defsym=init_application=0x25dc',),text_size=4096)
 nav=symbols('observer.elf')
 run('clang-19','-target','armv6-none-eabi',*(f'-D{k}={nav[v]}' for k,v in
     [('LAUNCHED','observer'),('CLICK','clicked'),('KEY','key'),('DRAW','draw'),('NEW_GAME','new_game'),('CHOSEN','chosen')]),

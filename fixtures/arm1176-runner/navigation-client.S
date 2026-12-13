@@ -73,6 +73,8 @@ app: .asciz "UIApplication"
 view: .asciz "UIView"
 gear: .asciz "UIProgressIndicator"
 item: .asciz "UINavigationItem"
+column: .asciz "UITableColumn"
+cell: .asciz "UISimpleTableCell"
 root: .asciz "NSObject"
 launch: .asciz "applicationDidFinishLaunching:"
 action: .asciz "navigationBar:buttonClicked:"
@@ -99,6 +101,7 @@ refs: .incbin "navigation-pool.bin"
 .incbin "alert-classes.bin"
 .long gear+0x1000
 .long item+0x1000
+.long column+0x1000,cell+0x1000
 refs_end:
 .org 0x6044
 sels: .incbin "navigation-sels.bin"

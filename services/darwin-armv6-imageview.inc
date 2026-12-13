@@ -67,7 +67,6 @@ LIST(image_class,1,{"applicationImageNamed:","@12@0:4@8",(imp)application_image}
 static const struct cls image_meta={&foundation_meta,&foundation_meta,"UIImage",0,0x4002,48,0,&image_class};
 const struct cls uikit_image={&image_meta,&foundation_object,"UIImage",0,0x4001,sizeof(struct file_image),0,&image_methods};
 extern struct image_size objc_msgSend_stret(id,const char *);
-static id image_view_init(id self,const char *cmd) { return init_frame(self,cmd,(struct rect){0}); }
 static struct buffer *image_ref(struct view *v,const char *cmd) { return lk_contents(v->layer,cmd); }
 static void set_image(struct view *v,const char *cmd,id source) {
     /* UIView(UIImageViewImplementation) 0x3240d7f8. LayerKit validates
@@ -83,11 +82,11 @@ static void set_image(struct view *v,const char *cmd,id source) {
     lk_set_frame(v->layer,0,r);
 }
 static id init_image(id self,const char *cmd,id source) {
-    image_view_init(self,cmd);
+    view_init(self,cmd);
     objc_msgSend(self,"setImage:",source);
     return self;
 }
-LIST(image_view_methods,5,METHOD("init","@",image_view_init),{"initWithImage:","@12@0:4@8",(imp)init_image},
+LIST(image_view_methods,4,{"initWithImage:","@12@0:4@8",(imp)init_image},
      {"setImage:","v12@0:4@8",(imp)set_image},METHOD("imageRef","^{CGImage=}",image_ref),
      METHOD("shouldTrack","c",image_tracks));
 static const struct cls image_view_meta={&foundation_meta,&control_meta,"UIImageView",0,0x4002,48};

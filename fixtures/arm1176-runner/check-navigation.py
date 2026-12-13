@@ -149,8 +149,13 @@ async def check(image,out,small):
             await move(int(340*s)-int(54*s),0)
             await hmp('mouse_button 1'); assert await read(b'\n')==b'D\n'
             await move(0,-int(23*s)); await hmp('mouse_button 0'); await move(0,int(23*s))
+            await hmp('sendkey r'); assert await read(b'\n')==b'r\n'
+            row=await capture('cell')
+            glyphs(row,24,69,136,'Check','283744')
+            assert pixel(row,int(168*s),int(70*s))=='000000'
             await hmp('sendkey c'); assert await read(b'\n')==b'c\n'
             cleared=await capture('cleared'); assert pixel(cleared,10,100)==pixel(cleared,8,15)=='000000'
+            assert pixel(cleared,int(24*s),int(70*s))=='000000'
             await hmp('sendkey q'); assert b'darwin: process exit 0' in await read(b'space> ')
             await command('darwinrun --display-info --focused-work-surface navigation'); await read(b'\nV\n')
             await hmp('sendkey p'); assert await read(b'\n')==b'p\n'

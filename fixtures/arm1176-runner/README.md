@@ -205,7 +205,7 @@ dictionaries up to eight levels below the root within one 192-byte `NSData`.
 Other formats, oversized output and unsupported values return nil with an
 error description. No plist reader or cross-application launch is provided.
 
-**MobileTextEdit 0.3.0 and 0.3.1.** Both original images resolve 80/84
+**MobileTextEdit 0.3.0 and 0.3.1.** Both original images resolve 82/84
 references. UIKit supplies the existing `UIPushButton` and both references
 to `UITransitionView`. The [SDK guest](transition-sdk.m) exercises nested
 containers, delegate identity, immediate replacement and detachment on
@@ -213,9 +213,13 @@ release. Transition style 0 uses the same view tree as `UIWindow`; animated
 styles return NO without moving the child. The [navigation guest](check-navigation.py)
 pushes two `UINavigationItem` objects, changes the top title and pops both.
 It checks the centered glyphs, both buttons and restoration of the original
-frame at 1× and 1.5×. Both editors still stop before entry at
-`UISimpleTableCell` (0x7084). `UITable`, `UITableColumn` and `UITextField`
-are also missing.
+frame at 1× and 1.5×. The same guest constructs a `UITableColumn` with a
+fractional width and distinct title and identifier. It replaces a visible
+`UISimpleTableCell` title, releases the column and checks the glyphs and
+cleared frame. The cell inherits `UIView`'s zero-frame layer initialization
+through `UITableCell`. This exercises a standalone cell, not a selectable
+list. Both editors still stop before entry at `UITable` (0x7074).
+`UITextField` is also missing.
 
 **MobileTextEdit v0.1.** Pass `--mobiletextedit /path/to/TextEdit.app` to
 `scripts/check-arm1176-macho.py` with the [archived release](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobiletextedit/MobileTextEdit%20v0.1.zip).

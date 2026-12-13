@@ -197,6 +197,7 @@ static id init_frame(id self,const char *cmd,struct rect r) {
     lk_set_frame(v->layer,0,r);
     return self;
 }
+static id view_init(id self,const char *cmd) { return init_frame(self,cmd,(struct rect){0}); }
 static struct rect bounds(id self,const char *cmd) {
     id l=((struct view *)self)->layer;
     return l ? lk_bounds(l,0) : (struct rect){0};
@@ -282,7 +283,7 @@ static void forget_view(struct view *view) {
     if (view->tap_info) set_tap_delegate(view,0,0);
     stop_heartbeat((id)view,0,ui_state.heartbeat_selector);
 }
-LIST(view_methods,20,{"addSubview:","v12@0:4@8",(imp)add_subview},METHOD("superview","@",superview),
+LIST(view_methods,21,METHOD("init","@",view_init),{"addSubview:","v12@0:4@8",(imp)add_subview},METHOD("superview","@",superview),
      METHOD("transform","{CGAffineTransform=ffffff}",view_transform),
      {"setTransform:","v32@0:4{CGAffineTransform=ffffff}8",(imp)set_transform},
      {"startHeartbeat:inRunLoopMode:","v16@0:4:8@12",(imp)start_heartbeat},
@@ -370,6 +371,7 @@ const struct cls uikit_window={&window_meta,&uikit_view,"UIWindow",0,0x4001,size
 #include "darwin-armv6-keyboard.inc"
 #include "darwin-armv6-loupe.inc"
 #include "darwin-armv6-textview.inc"
+#include "darwin-armv6-table.inc"
 
 static unsigned text_rgb(struct rgb_color *color) {
     const float *rgb=CGColorGetComponents(color);

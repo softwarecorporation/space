@@ -288,6 +288,25 @@ def main():
             sends=class_record(a.owner_directory/lib,'UINavigationBar')[3]
             assert sends['-pushNavigationItem:'][0]=='v12@0:4@8' and sends['-topItem'][0]=='@8@0:4'
             assert sends['-popNavigationItem'][0]==sends['-hideButtons'][0]=='v8@0:4'
+            assert ext['.objc_class_name_UITableColumn']==(6211,(3,0,0,0))
+            parent,size,fields,sends=class_record(a.owner_directory/lib,'UITableColumn')
+            assert (parent,size)==('NSObject',16)
+            assert fields=={'_identifier':(4,'@"NSString"'),'_title':(8,'@"NSString"'),'_width':(12,'f')}
+            assert sends['-initWithTitle:identifier:width:'][0]=='@20@0:4@8@12f16'
+            assert sends['-title'][0]==sends['-identifier'][0]=='@8@0:4'
+            assert sends['-width'][0]=='f8@0:4'
+            assert ext['.objc_class_name_UITableCell']==(6214,(3,0,0,0))
+            parent,size,fields,sends=class_record(a.owner_directory/lib,'UITableCell')
+            assert (parent,size)==('UIView',44)
+            assert [fields[k][0] for k in ('_transientData','_rightMargin','_tableCellFlags','_disclosureView')]==[28,32,36,40]
+            assert '-init' not in sends
+            assert ext['.objc_class_name_UISimpleTableCell']==(6222,(3,0,0,0))
+            parent,size,fields,sends=class_record(a.owner_directory/lib,'UISimpleTableCell')
+            assert (parent,size)==('UITableCell',64)
+            assert fields=={'_font':(44,'^{__GSFont=}'),'_iconImageView':(48,'@"UIImageView"'),
+                            '_indentationLevel':(52,'I'),'_title':(56,'@"NSString"'),'_titleColor':(60,'i')}
+            assert '-init' not in sends
+            assert sends['-setTitle:'][0]=='v12@0:4@8' and sends['-title'][0]=='@8@0:4'
             for name,index in [('UIPushButton',6233),('UIThreePartButton',6296),('UINavBarButton',6193)]:
                 assert ext['.objc_class_name_'+name]==(index,(3,0,0,0))
             for name in ('UIAnimator','UIAnimation','UITransformAnimation','UIKeyboardImpl','UIKeyboard','UITextLoupe','UIScroller','UITextView',
@@ -334,8 +353,11 @@ def main():
                                       ('clearPoints','v8@0:4',0x32496e10),
                                       ('drawRect:','v24@0:4{CGRect={CGPoint=ff}{CGSize=ff}}8',0x32496e5c)]:
                 assert sends['-'+key]==(signature,imp),key
+            assert ext['.objc_class_name_UIView']==(6167,(3,0,0,0))
             parent,size,fields,sends=class_record(a.owner_directory/lib,'UIView')
-            assert size==28 and fields['_tapInfo']==(8,'@"UIViewTapInfo"')
+            assert (parent,size,fields['_tapInfo'])==('UIResponder',28,(8,'@"UIViewTapInfo"'))
+            assert [fields[k][0] for k in ('_layer','_gestureInfo','_charge','_tag','_viewFlags')]==[4,12,16,20,24]
+            assert sends['-init'][0]=='@8@0:4'
             assert sends['-setTapDelegate:']==('v12@0:4@8',0x323c3ee4)
             assert sends['-tapDelegate']==('@8@0:4',0x323c3f84)
             assert sends['-startHeartbeat:inRunLoopMode:']==('v16@0:4:8@12',0x323c3fd4)

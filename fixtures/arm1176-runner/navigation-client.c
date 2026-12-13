@@ -2,6 +2,8 @@
 typedef unsigned *id;
 struct rect { float x,y,w,h; };
 extern id send(id,const char *,...);
+extern id init_column(id,const char *,id,id,float) __asm__("send");
+extern float get_width(id,const char *) __asm__("send");
 extern void init_application(id,const char *);
 static void require(int ok) { if (!ok) __builtin_trap(); }
 static void mark(int c) { int (*put)(int)=*(void **)0x607c; put(c); put('\n'); }
@@ -64,6 +66,22 @@ signed char key(id self,const char *sel,const unsigned char *e) {
     }
     if (k=='k') send(send(bar,"topItem"),"setTitle:",(id)0x6110);
     if (k=='l') send(bar,"popNavigationItem");
+    if (k=='r') {
+        id column=init_column(send(*(id *)0x8028,"alloc"),"initWithTitle:identifier:width:",(id)0x6110,(id)0x6100,152.5f);
+        require(get_width(column,"width")==152.5f);
+        require(!!send(send(column,"identifier"),"isEqualToString:",(id)0x6100));
+        id cls=*(id *)0x802c;
+        id empty=send(send(cls,"alloc"),"init");
+        require(empty[1] && !send(empty,"title"));
+        send(empty,"release");
+        id cell=send(send(cls,"alloc"),"initWithFrame:",(struct rect){16,60,152,36});
+        send(cell,"setTitle:",send(column,"identifier"));
+        send((id)self[4],"addSubview:",cell);
+        send(cell,"release");
+        send(cell,"setTitle:",send(column,"title"));
+        send(column,"release");
+        require(!!send(send(cell,"title"),"isEqualToString:",(id)0x6110));
+    }
     if (k=='p') {
         id gear=send(send(*(id *)0x8020,"alloc"),"initWithFrame:",(struct rect){120,80.6f,41.4f,41.4f});
         send(gear,"setStyle:",5);

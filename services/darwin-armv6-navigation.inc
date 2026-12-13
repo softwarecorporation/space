@@ -62,6 +62,7 @@ static struct box button(struct box b,int side,int n) {
 static int length(const char *s) { int n=0; while (s[n]) ++n; return n; }
 struct pick { float x,y; int button; id bar,view; };
 extern const struct cls uikit_text_view;
+extern const struct cls uikit_simple_cell;
 static void paint_text(id,struct box);
 static int inside(struct box b,const struct pick *p) {
     return p->x>=b.x && p->x<b.x+b.w && p->y>=b.y && p->y<b.y+b.h;
@@ -115,6 +116,13 @@ static void visit(id obj,struct box parent,struct pick *p) {
                 if (x>0) label.w-=x;
                 uikit_raster(ui_state.visible,&label,enabled ? 0xffffff : 0xa0a8b0,(unsigned)s);
             }
+        }
+    } else if (!p && kind(obj,&uikit_simple_cell)) {
+        panel(b,0x283744);
+        id title=objc_msgSend(obj,"title");
+        if (title && b.h>=18 && b.w>18) {
+            struct box label={b.x+8,b.y+(b.h-18)/2,b.w-16,18};
+            uikit_raster(ui_state.visible,&label,0xffffff,(unsigned)objc_msgSend(title,"UTF8String"));
         }
     } else if (!p && kind(obj,&uikit_progress)) {
         paint_progress(obj,b);
