@@ -409,7 +409,9 @@ fn shell(port: Int) -> void {
     } else if line-eq("linux") != 0 {
       linux-demo(port)
     } else if line-eq("linuxsyscall") != 0 {
-      linux-syscall-demo(port)
+      linux-syscall-demo(port, 0)
+    } else if line-eq("linuxsyscall stdin") != 0 {
+      linux-syscall-demo(port, 1)
     } else if line-eq("localstream") != 0 {
       foreign-stream-demo(port)
     } else if line-eq("linuxfileio") != 0 {
@@ -419,7 +421,9 @@ fn shell(port: Int) -> void {
     } else if line-eq("windowsfileio") != 0 {
       foreign-fileio-demo(port, 3)
     } else if line-eq("windowspe") != 0 {
-      win-pe-demo(port)
+      win-pe-demo(port, WIN-CONSOLE-IMPORTS)
+    } else if line-eq("windowspe stdin") != 0 {
+      win-pe-demo(port, WIN-STDIN-IMPORTS)
     } else if line-eq("linuxelf") != 0 {
       linux-elf-probe(port)
     } else if line-eq("darwinsyscall") != 0 {

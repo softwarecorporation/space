@@ -13,6 +13,25 @@
     jne fail
 %endmacro
 
+%ifdef INTERACTIVE
+%define buffer rsp + 48
+%macro read_byte 2
+    mov dword [written], -1
+    mov ecx, %1
+    lea rdx, [%2]
+    mov r8d, 1
+    lea r9, [written]
+    call [rel iat + 16]
+%endmacro
+%macro expect_read_failure 2
+    read_byte %1, %2
+    test eax, eax
+    jnz fail
+    cmp dword [written], 0
+    jne fail
+%endmacro
+%endif
+
 entry:
     sub rsp, 56                    ; shadow space, fifth arg, count, padding
     test rsp, 15                   ; entry rsp % 16 must have been 8
@@ -53,12 +72,40 @@ entry:
     jne fail
     cmp dword [written], msglen
     jne fail
+%ifdef INTERACTIVE
+    expect_read_failure 9, buffer
+    expect_read_failure 0, rel msg
+    read_byte 0, buffer
+    cmp eax, 1
+    jne fail
+    cmp dword [written], 1
+    jne fail
+    cmp byte [buffer], 'a'
+    jb .emit
+    cmp byte [buffer], 'z'
+    ja .emit
+    sub byte [buffer], 'a' - 'A'
+.emit:
+    mov byte [buffer + 1], 10
+    mov ecx, 1
+    lea rdx, [buffer]
+    mov r8d, 2
+    lea r9, [written]
+    call [rel iat]
+    cmp eax, 1
+    jne fail
+    cmp dword [written], 2
+    jne fail
+%endif
     mov ecx, 42
     call [rel iat + 8]
     ud2
 denied:
     cmp dword [written], 0
     jne fail
+%ifdef INTERACTIVE
+    expect_read_failure 0, buffer
+%endif
     mov ecx, 43
     call [rel iat + 8]
     ud2
@@ -72,10 +119,18 @@ imports:
     times 5 dd 0
     times 0x840-($-$$) db 0
 lookup:
-    dq write_name-image, exit_name-image, 0
+    dq write_name-image, exit_name-image
+%ifdef INTERACTIVE
+    dq read_name-image
+%endif
+    dq 0
     times 0x880-($-$$) db 0
 iat:
-    dq write_name-image, exit_name-image, 0
+    dq write_name-image, exit_name-image
+%ifdef INTERACTIVE
+    dq read_name-image
+%endif
+    dq 0
     times 0x900-($-$$) db 0
 dll: db 'KERNEL32.dll', 0
     times 0x920-($-$$) db 0
@@ -84,6 +139,11 @@ write_name: dw 0
     times 0x940-($-$$) db 0
 exit_name: dw 0
     db 'ExitProcess', 0
+%ifdef INTERACTIVE
+    times 0x960-($-$$) db 0
+read_name: dw 0
+    db 'ReadFile', 0
+%endif
     times 0xA00-($-$$) db 0
 msg: db 'windows: PE import hello', 10
 msglen equ $-msg

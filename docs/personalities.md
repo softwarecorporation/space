@@ -3477,7 +3477,9 @@ the ELF at CPL3. `foreign-console.in` reuses a user domain and private RW/NX sta
 at `0x4f000000`. The aligned initial stack has no arguments or environment
 and ends the auxiliary vector with `AT_NULL`. `write` (1) accepts stdout or
 stderr and a buffer wholly inside either page. The translator checks the
-active root-realm serial capability before output. `exit` (60) and `exit_group`
+active root-realm serial capability before I/O. `linuxsyscall stdin` also
+allows `read` (0) on fd 0. The default command denies reads even with an
+output grant. `exit` (60) and `exit_group`
 (231) return the low status byte to the shell. Other calls return `-ENOSYS`.
 The personality clears the stack and removes the grant after each run.
 
@@ -3490,15 +3492,17 @@ numbers 0x2000004/0x2000001, image-bounded writes and carry plus positive errno.
 
 `windowspe` validates a PE32+ console image with one fixed-address, file-backed
 section, equal 512-byte file/section alignment, and named imports from
-`KERNEL32.dll`: `WriteFile` and `ExitProcess`. Space rejects duplicates,
-unknown names and mismatched tables before binding. The two names select
+`KERNEL32.dll`: `WriteFile` and `ExitProcess`. `windowspe stdin` requires
+exactly those imports plus `ReadFile`. Space rejects duplicates,
+unknown names and mismatched tables before binding. The names select
 Microsoft x64 adapters in [a guest RX page](../services/windows-console.asm)
-at `0x281000`. The `WCON0001` tag identifies its layout, not its authority.
+at `0x281000`. The `WCON0002` tag identifies its layout, not its authority.
 Without the adapter page, binding returns `-8` rather than using kernel code.
 The runner restores the import table after each exit.
 
-The PE and adapters run at CPL3. `WriteFile` accepts handles 1/2 and null
-OVERLAPPED. It writes the count from user mode to the caller's stack. The
+The PE and adapters run at CPL3. `WriteFile` accepts handles 1/2 and `ReadFile`
+accepts handle 0. Both require null OVERLAPPED and write the count from
+user mode to the caller's stack. The
 shared console trap accepts only image or stack buffers and checks the active
 serial grant. `ExitProcess` returns the low status byte. QEMU checks stack
 alignment, CPL, nonvolatile registers, bad parameters and two launches each
@@ -3506,6 +3510,16 @@ with serial (42) and without (43). There is no general DLL loading, relocation,
 TLS, exception handling, LastError or Windows process startup. `windowsfileio`
 requires the full five-import set including `CreateFileA`, `ReadFile` and
 `CloseHandle` and still executes its trusted fixture at CPL0.
+
+Both `stdin` commands lend the synchronous serial shell's input to the guest
+until exit. A nonempty read blocks for one raw COM1 byte. The entire requested
+range must fit the writable stack page. The trap checks both the current
+launch's input permission and the serial capability before consuming a byte.
+The QEMU gate sends `m` and `z` on separate launches and checks for `M` then
+`Z` from each guest, rejection of invalid handles and RX buffers, denied reads
+without serial, and a working shell after exit. These are one-page test
+programs. They demonstrate neither desktop focus nor ordinary Windows or
+Linux application startup.
 
 `linuxfileio`, `darwinfileio`, and `windowsfileio` run read-only file fixtures.
 They seed `foreign-read.txt` on RAM SparkFS and exercise actual Linux

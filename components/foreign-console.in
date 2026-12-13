@@ -1,24 +1,31 @@
 package space.kernel
 
-// One fixed console image per boot. PE calls the same bounded write/exit
+// One fixed console image per boot. PE calls the same bounded I/O and exit
 // interface through a separate user-mode Microsoft x64 adapter page.
 const CONSOLE-IMAGE = 0x280000
 const CONSOLE-STACK = 0x4F000000
 var console-domain: Int = 0
 var console-stack-frame: Int = 0
 var console-serial-cap: Int = -1
+var console-input: Int = 0
 
-fn console-user-write(fd: Int, address: Int, length: Int) -> Int {
-  if fd != 1 && fd != 2 { return -9 }
+fn console-user-io(number: Int, fd: Int, address: Int, length: Int) -> Int {
+  if number == 0 {
+    if fd != 0 { return -9 }
+    if console-input == 0 { return -13 }
+  } else if fd != 1 && fd != 2 { return -9 }
   if length < 0 || length > 4096 { return -14 }
-  let source = 0
-  if address >= CONSOLE-IMAGE && address <= CONSOLE-IMAGE + 4096 - length {
-    source = address
-  } else if address >= CONSOLE-STACK && address <= CONSOLE-STACK + 4096 - length {
-    source = console-stack-frame + (address - CONSOLE-STACK)
-  } else { return -14 }
+  let buffer = address
+  if address >= CONSOLE-STACK && address <= CONSOLE-STACK + 4096 - length {
+    buffer = console-stack-frame + (address - CONSOLE-STACK)
+  } else if number == 0 || address < CONSOLE-IMAGE || address > CONSOLE-IMAGE + 4096 - length { return -14 }
   if cap-check(current-cap, root-realm, cap-serial()) == 0 { return -13 }
-  for i in 0..length { serial-put(com1(), load8(source + i)) }
+  if number == 0 {
+    if length == 0 { return 0 }
+    store8(buffer, serial-read(com1()))
+    return 1
+  }
+  for i in 0..length { serial-put(com1(), load8(buffer + i)) }
   return length
 }
 
@@ -29,12 +36,12 @@ fn console-user-trap(frame: Int) -> Int {
     return 1
   }
   let rc = -38
-  if number == 1 { rc = console-user-write(load32(frame + 8), load64(frame + 16), load64(frame + 24)) }
+  if number == 0 || number == 1 { rc = console-user-io(number, load32(frame + 8), load64(frame + 16), load64(frame + 24)) }
   store64(frame, rc)
   return 0
 }
 
-fn console-user-run(entry: Int, adapter: Int, sp: Int, request-serial: Int) -> Int {
+fn console-user-run(entry: Int, adapter: Int, sp: Int, request-serial: Int, input: Int) -> Int {
   if domain-current != 0 { return -16 }
   if console-domain == 0 {
     let domain = domain-create-user()
@@ -50,7 +57,9 @@ fn console-user-run(entry: Int, adapter: Int, sp: Int, request-serial: Int) -> I
     if console-serial-cap < 0 { console-serial-cap = cap-mint(root-realm, cap-serial()) }
     domain-set-cap(console-domain, console-serial-cap)
   }
+  console-input = input
   let result = domain-enter-syscall-user(console-domain, CONSOLE-IMAGE + entry, 0, CONSOLE-STACK + sp, console-user-trap)
+  console-input = 0
   domain-set-cap(console-domain, -1)
   cpu-mem-fill64(console-stack-frame, 0, 512)
   return result

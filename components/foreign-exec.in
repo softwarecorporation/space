@@ -237,14 +237,7 @@ fn foreign-fileio-demo(port: Int, mode: Int) -> void {
     return
   }
   if mode == 3 {
-    let ok = 1
-    ok = ok + win-pe-reject(image, 0x960, 0)
-    ok = ok + win-pe-reject(image, 0x980, 0)
-    ok = ok + win-pe-reject(image, 0x9A0, 0)
-    ok = ok + win-pe-reject(image, 0x850, -1)
-    ok = ok + win-pe-reject(image, 0x868, 0x920)
-    ok = ok + win-pe-reject(image, 0x810, -1)
-    ok = ok + win-pe-reject(image, 0x810, 0x840)
+    let ok = 1 + win-pe-rejections(image, 12, 19)
     serial-label-number(port, "windows: PE file I/O validation scenarios ", ok)
     serial-write-cstr(port, "/8\n")
     if ok != 8 {

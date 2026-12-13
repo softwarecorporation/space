@@ -12,7 +12,9 @@ bounded Linux/Darwin hardware syscalls, and selected Windows imports for serial
 output, read-only file I/O, and exit back to the shell. See the current
 [trusted fixture limits and checks](personalities.md#trusted-mach-o-fixture-path).
 The Linux serial ELF and Windows console PE use a CPL3 user domain with a
-private stack and a separately tested denied grant. Both still need multiple
+private stack. With explicit `stdin` permission and a serial grant, both
+fixtures transform input across two launches. This is serial input only,
+without a focused desktop surface. Both still need multiple
 segments and process startup data for ordinary programs. The Windows file
 fixture still calls trusted adapters at CPL0.
 

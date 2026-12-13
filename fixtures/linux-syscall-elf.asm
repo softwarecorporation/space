@@ -106,18 +106,62 @@ entry:
     syscall
     cmp rax, 1
     jne fail
-    mov rax, 60
-    mov rdi, 42
+
+%macro read_byte 2
+    xor eax, eax
+    mov edi, %1
+    lea rsi, [%2]
+    mov edx, 1
+    syscall
+%endmacro
+%ifdef INTERACTIVE
+    read_byte 9, rsp
+    cmp rax, -9
+    jne fail
+    read_byte 0, rel msg
+    cmp rax, -14
+    jne fail
+    read_byte 0, 0x4f001000
+    cmp rax, -14
+    jne fail
+    read_byte 0, rsp
+    cmp rax, 1
+    jne fail
+    cmp byte [rsp], 'a'
+    jb .emit
+    cmp byte [rsp], 'z'
+    ja .emit
+    sub byte [rsp], 'a' - 'A'
+.emit:
+    mov byte [rsp + 1], 10
+    mov eax, 1
+    mov edi, 1
+    mov rsi, rsp
+    mov edx, 2
+    syscall
+    cmp rax, 2
+    jne fail
+%else
+    ; A serial output grant alone must not consume the next shell command.
+    read_byte 0, rsp
+    cmp rax, -13
+    jne fail
+%endif
+    mov eax, 60
+    mov edi, 42
     syscall
     ud2
 denied:
+    read_byte 0, rsp
+    cmp rax, -13
+    jne fail
     mov eax, 231
     mov edi, 43
     syscall
     ud2
 fail:
-    mov rax, 60
-    mov rdi, 99
+    mov eax, 60
+    mov edi, 99
     syscall
     ud2
 msg:

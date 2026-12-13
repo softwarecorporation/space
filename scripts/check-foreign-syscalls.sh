@@ -42,8 +42,13 @@ EXPECTED="$4"
 KIND="${5:-serial}"
 SERIAL_LOG="$BUILD_DIR/$FIXTURE-serial.log"
 if [ "$KIND" = no-adapter ]; then SERIAL_LOG="$BUILD_DIR/$FIXTURE-no-adapter.log"; fi
-"$NASM" -I "$SPACE_DIR/fixtures/" -f bin "$SPACE_DIR/fixtures/$FIXTURE.asm" -o "$BUILD_DIR/fixture.bin"
-if [ "$ABI:$KIND" = windows:serial ]; then
+defines=()
+if [ "$KIND" = stdin ]; then
+  defines=(-DINTERACTIVE)
+  SERIAL_LOG="$BUILD_DIR/$FIXTURE-stdin.log"
+fi
+"$NASM" "${defines[@]}" -I "$SPACE_DIR/fixtures/" -f bin "$SPACE_DIR/fixtures/$FIXTURE.asm" -o "$BUILD_DIR/fixture.bin"
+if [[ $ABI == windows && ( $KIND == serial || $KIND == stdin ) ]]; then
   "$NASM" -f bin "$SPACE_DIR/services/windows-console.asm" -o "$BUILD_DIR/console.bin"
 fi
 python3 - "$BUILD_DIR" "$ABI" "$KIND" "$KERNEL_BIN" <<'PY'
@@ -76,10 +81,11 @@ else:
     if sys.argv[3] == 'file':
         assert struct.unpack_from('<6Q', image, 0x880) == (0x9a0, 0x960, 0x940, 0x980, 0x920, 0)
         assert struct.unpack_from('<H', image, 0x920) == (127,)
-    elif sys.argv[3] == 'serial':
-        assert struct.unpack_from('<3Q', image, 0x880) == (0x920, 0x940, 0)
+    elif sys.argv[3] in ('serial', 'stdin'):
+        read = 0x960 if sys.argv[3] == 'stdin' else 0
+        assert struct.unpack_from('<4Q', image, 0x880) == (0x920, 0x940, read, 0)
         adapter = (build / 'console.bin').read_bytes()
-        assert len(adapter) == 4096 and adapter[:8] == b'WCON0001'
+        assert len(adapter) == 4096 and adapter[:8] == b'WCON0002'
         image += adapter
 if sys.argv[2] != 'windows':
     assert b'\x0f\x05' in image[128:]
@@ -88,7 +94,11 @@ assert len(kernel) <= 0x180000, 'kernel overlaps foreign fixture'
 (build / 'combined.bin').write_bytes(kernel + bytes(0x180000-len(kernel)) + image)
 PY
 boot_guest -kernel "$BUILD_DIR/combined.bin"
-printf '%s\n%s\nhalt\n' "$COMMAND" "$COMMAND" > "$SERIAL_IN"
+if [ "$KIND" = stdin ]; then
+  printf '%s stdin\nm%s stdin\nzhalt\n' "$COMMAND" "$COMMAND" > "$SERIAL_IN"
+else
+  printf '%s\n%s\nhalt\n' "$COMMAND" "$COMMAND" > "$SERIAL_IN"
+fi
 for _ in $(seq 1 100); do
   grep -qF 'halting on request' "$SERIAL_LOG" 2>/dev/null && break
   grep -qF 'validation FAILED' "$SERIAL_LOG" 2>/dev/null && break
@@ -98,7 +108,10 @@ if grep -qE 'FAILED|CPU EXCEPTION|nanokernel fault' "$SERIAL_LOG"; then
   cat "$SERIAL_LOG" >&2
   exit 1
 fi
-if [ "$ABI" = linux ] && [ "$KIND" = serial ]; then
+if [ "$KIND" = stdin ]; then
+  [ "$(grep -xE 'M|Z' "$SERIAL_LOG")" = $'M\nZ' ]
+fi
+if [[ $ABI == linux && ( $KIND == serial || $KIND == stdin ) ]]; then
   grep -qxF 'linux: ELF validation scenarios 13/13' "$SERIAL_LOG"
   [ "$(grep -cxF 'linux: syscall ELF without serial 43' "$SERIAL_LOG")" = 2 ]
 fi
@@ -117,7 +130,7 @@ elif [ "$ABI" = windows ]; then
   [ "$(grep -cxF 'windows: PE validation scenarios 16/16' "$SERIAL_LOG")" = 2 ]
   [ "$(grep -cxF 'windows: PE import hello' "$SERIAL_LOG")" = 2 ]
   [ "$(grep -cxF 'windows: PE without serial 43' "$SERIAL_LOG")" = 2 ]
-elif [ "$KIND" = serial ]; then
+elif [ "$KIND" = serial ] || [ "$KIND" = stdin ]; then
   [ "$(grep -cxF "$ABI: hardware syscall hello" "$SERIAL_LOG")" = 2 ]
 fi
 grep -qF 'halting on request' "$SERIAL_LOG"
@@ -129,6 +142,8 @@ run_fixture linux linux-syscall-elf linuxsyscall 'linux: syscall ELF exit status
 run_fixture darwin darwin-syscall-macho darwinsyscall 'darwin: syscall Mach-O exit status 42'
 run_fixture windows windows-import-pe windowspe 'windows: PE import exit status 42'
 run_fixture windows windows-import-pe windowspe 'windows: PE import exit status -8' no-adapter
+run_fixture linux linux-syscall-elf linuxsyscall 'linux: syscall ELF exit status 42' stdin
+run_fixture windows windows-import-pe windowspe 'windows: PE import exit status 42' stdin
 run_fixture linux linux-fileio-elf linuxfileio 'foreign: file I/O exit status 42' file
 run_fixture darwin darwin-fileio-macho darwinfileio 'foreign: file I/O exit status 42' file
 run_fixture windows windows-fileio-pe windowsfileio 'foreign: file I/O exit status 42' file

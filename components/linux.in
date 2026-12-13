@@ -188,7 +188,7 @@ fn linux-demo(port: Int) -> void {
 var linux-elf-cases: [Int] = [0,0, 16,0, 32,-1, 56,65535, 72,-1, 80,-1,
   96,-1, 104,4097, 24,0x281000, 64,0x700000001]
 
-fn linux-syscall-demo(port: Int) -> void {
+fn linux-syscall-demo(port: Int, input: Int) -> void {
   let image = LINUX-ELF-LOAD-ADDR
   let entry = posix-elf-entry(image, 4096)
   if entry != 128 || load64(image + 96) != 4096 {
@@ -212,8 +212,8 @@ fn linux-syscall-demo(port: Int) -> void {
     return
   }
   // Aligned entry: argc 0, empty argv and envp, AT_NULL pair.
-  let rc = console-user-run(entry, 0, 4048, 1)
+  let rc = console-user-run(entry, 0, 4048, 1, input)
   serial-label-number-line(port, "linux: syscall ELF exit status ", rc)
-  serial-label-number-line(port, "linux: syscall ELF without serial ", console-user-run(entry, 0, 4048, 0))
+  serial-label-number-line(port, "linux: syscall ELF without serial ", console-user-run(entry, 0, 4048, 0, input))
   return
 }

@@ -2,18 +2,15 @@ package space.kernel
 
 import "foreign-console.in"
 
-// The two-import profile uses a separate RX page of user-mode adapters.
+// Console profiles use a separate RX page of user-mode adapters.
 const WIN-CONSOLE = 0x281000
 const WIN-CONSOLE-IMPORTS = 2
+const WIN-STDIN-IMPORTS = 3
 const WIN-FILE-IMPORTS = 5
 fn win-pe-name(image: Int, size: Int, rva: Int, name: Int) -> Int {
   let n = strlen(name) + 1
   if rva < 512 || rva > size - n { return 0 }
-  let i = 0
-  while i < n {
-    if load8(image + rva + i) != load8(name + i) { return 0 }
-    i = i + 1
-  }
+  if strcmp(image + rva, name) != 0 { return 0 }
   return 1
 }
 
@@ -63,11 +60,11 @@ fn win-pe-prepare(image: Int, size: Int, bind: Int) -> Int {
     let name = load64(image + lookup + count * 8)
     if load64(image + iat + count * 8) != name { return -8 }
     if name == 0 {
-      // Require the console pair, optionally with the complete file trio.
-      if seen != 0x03 && seen != 0x1F { return -8 }
+      // Output pair, pair plus ReadFile, or the full trusted file profile.
+      if seen != 0x03 && seen != 0x0B && seen != 0x1F { return -8 }
       if bind != 0 {
         if count != bind { return -8 }
-        if bind == WIN-CONSOLE-IMPORTS && load64(WIN-CONSOLE) != 0x313030304e4f4357 { return -8 }
+        if bind != WIN-FILE-IMPORTS && load64(WIN-CONSOLE) != 0x323030304e4f4357 { return -8 }
         i = 0
         while i < count {
           let index = order & 7
@@ -103,9 +100,9 @@ fn win-pe-exec(image: Int, imports: Int, grant: Int) -> Int {
   let lookup = image + load32(descriptor)
   let iat = image + load32(descriptor + 16)
   let rc = -8
-  if imports == WIN-CONSOLE-IMPORTS {
+  if imports == WIN-CONSOLE-IMPORTS || imports == WIN-STDIN-IMPORTS {
     // Win64 entry reserves a return slot and 32 bytes of caller home space.
-    rc = console-user-run(entry, WIN-CONSOLE, 4056, grant)
+    rc = console-user-run(entry, WIN-CONSOLE, 4056, grant, imports - WIN-CONSOLE-IMPORTS)
   } else if imports == WIN-FILE-IMPORTS {
     rc = foreign-exec(image + entry, image, 4096, 3, grant)
   }
@@ -113,20 +110,24 @@ fn win-pe-exec(image: Int, imports: Int, grant: Int) -> Int {
   return rc
 }
 
-fn win-pe-reject(image: Int, off: Int, value: Int) -> Int {
-  let saved = load64(image + off)
-  store64(image + off, value)
-  let rc = win-pe-entry(image, 4096)
-  store64(image + off, saved)
-  if rc == -8 { return 1 }
-  return 0
+// Pairs of fixture offsets and invalid replacement words, console then file.
+var win-pe-cases: [Int] = [60,-1, 128,0, 148,0, 168,4096, 176,-1, 272,-1,
+  404,-1, 0x800,-1, 0x810,-1, 0x840,-1, 0x900,0, 0x920,0,
+  0x960,0, 0x980,0, 0x9A0,0, 0x850,-1, 0x868,0x920, 0x810,-1, 0x810,0x840]
+
+fn win-pe-rejections(image: Int, start: Int, end: Int) -> Int {
+  let ok = 0
+  for i in start..end {
+    let addr = image + win-pe-cases[i * 2]
+    let saved = load64(addr)
+    store64(addr, win-pe-cases[i * 2 + 1])
+    if win-pe-entry(image, 4096) == -8 { ok = ok + 1 }
+    store64(addr, saved)
+  }
+  return ok
 }
 
-// Pairs of fixture offsets and invalid replacement words.
-var win-pe-cases: [Int] = [60,-1, 128,0, 148,0, 168,4096, 176,-1, 272,-1,
-  404,-1, 0x800,-1, 0x810,-1, 0x840,-1, 0x900,0, 0x920,0]
-
-fn win-pe-demo(port: Int) -> void {
+fn win-pe-demo(port: Int, imports: Int) -> void {
   let image = 0x280000
   let entry = win-pe-entry(image, 4096)
   if entry != 512 {
@@ -136,16 +137,12 @@ fn win-pe-demo(port: Int) -> void {
   let ok = 1
   if win-pe-entry(image, 1023) == -8 { ok = ok + 1 }
   if win-pe-entry(0, 4096) == -8 { ok = ok + 1 }
-  let i = 0
-  while i < 24 {
-    ok = ok + win-pe-reject(image, win-pe-cases[i], win-pe-cases[i + 1])
-    i = i + 2
-  }
+  ok = ok + win-pe-rejections(image, 0, 12)
   // A duplicate in matching tables must fail before the first IAT write.
   let second = load64(image + 0x848)
   store64(image + 0x848, load64(image + 0x840))
   store64(image + 0x888, load64(image + 0x840))
-  if win-pe-prepare(image, 4096, WIN-CONSOLE-IMPORTS) == -8 && load64(image + 0x880) == load64(image + 0x840) { ok = ok + 1 }
+  if win-pe-prepare(image, 4096, imports) == -8 && load64(image + 0x880) == load64(image + 0x840) { ok = ok + 1 }
   store64(image + 0x848, second)
   store64(image + 0x888, second)
   serial-label-number(port, "windows: PE validation scenarios ", ok)
@@ -154,8 +151,8 @@ fn win-pe-demo(port: Int) -> void {
     serial-write-cstr(port, "windows: PE validation FAILED\n")
     return
   }
-  let rc = win-pe-exec(image, WIN-CONSOLE-IMPORTS, 1)
+  let rc = win-pe-exec(image, imports, 1)
   serial-label-number-line(port, "windows: PE import exit status ", rc)
-  serial-label-number-line(port, "windows: PE without serial ", win-pe-exec(image, WIN-CONSOLE-IMPORTS, 0))
+  serial-label-number-line(port, "windows: PE without serial ", win-pe-exec(image, imports, 0))
   return
 }
