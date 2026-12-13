@@ -1,7 +1,11 @@
 ; RX guest page. The PE binder uses these fixed offsets, not native exports.
 BITS 64
 ORG 0x281000
+%ifdef STD_HANDLES
+    db 'WCON0003'
+%else
     db 'WCON0002'
+%endif
     times 16-($-$$) db 0
 WriteFile:
     mov eax, 1
@@ -11,6 +15,9 @@ transfer:
     mov dword [r9], 0              ; guest stores only, including on failure
     cmp qword [rsp + 40], 0        ; synchronous transfers only
     jne .error
+%ifdef STD_HANDLES
+    sub rcx, 4                    ; handles 4,5,6 map to descriptors 0,1,2
+%endif
     test eax, eax
     jnz .output
     test rcx, rcx
@@ -51,4 +58,18 @@ ExitProcess:
 ReadFile:
     xor eax, eax
     jmp transfer
+%ifdef STD_HANDLES
+    times 528-($-$$) db 0
+GetStdHandle:
+    mov eax, -6
+    sub eax, ecx
+    cmp eax, 4
+    jb .invalid
+    cmp eax, 6
+    jbe .done
+.invalid:
+    mov rax, -1
+.done:
+    ret
+%endif
     times 4096-($-$$) db 0

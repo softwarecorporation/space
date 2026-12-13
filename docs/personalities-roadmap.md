@@ -14,8 +14,13 @@ output, read-only file I/O, and exit back to the shell. See the current
 The Linux serial ELF and Windows console PE use a CPL3 user domain with a
 private stack. With explicit `stdin` permission and a serial grant, both
 fixtures transform input across two launches. This is serial input only,
-without a focused desktop surface. Windows still needs multiple sections
-and process startup data. Its file fixture calls trusted adapters at CPL0.
+without a focused desktop surface. The Windows file fixture calls trusted
+adapters at CPL0.
+
+The separate [Windows terminal profile](personalities.md#windows-terminal-boot-profile)
+runs an upstream Win64 number-counting program in a focused Space terminal.
+It loads three sections and binds four console imports. Process startup data,
+the CRT and Windows GUI APIs remain outside that profile.
 
 The separate [Linux console profile](personalities.md#linux-console-boot-profile)
 runs upstream `cat`, `wc`, `hexdump` and `rev` with multiple load segments,

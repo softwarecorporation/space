@@ -1,0 +1,14 @@
+import "kernel-root-minimal.in"
+import "../components/pci.in"
+import "../components/desktop-hub.in"
+import "../components/windows-terminal.in"
+
+fn windows-terminal-entry(mb-info: Int) -> Int {
+  minimal-init(mb-info)
+  realm-grants = cap-display() | cap-input()
+  desktop-hub-init(com1(), mb-info, -1)
+  if fb-ready == 0 || mouse-ready == 0 { return -19 }
+  let status = windows-terminal(com1())
+  if status == -8 { serial-line(com1(), "windows: invalid PE or adapter") }
+  return status
+}

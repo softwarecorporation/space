@@ -3508,7 +3508,7 @@ Use the compiler, upstream checkout and trampoline from the serial check:
 "$IN" compile --path kernel/linux-terminal.in --entry linux-terminal-entry \
   --emit boot --trampoline "$BUILD_DIR/trampoline.bin" --target native \
   --target-triple x86_64-unknown-none --linkage static-lib --out "$BUILD_DIR/terminal.bin"
-python3 scripts/check-linux-terminal.py --kernel "$BUILD_DIR/terminal.bin" \
+python3 scripts/check-foreign-terminal.py --kernel "$BUILD_DIR/terminal.bin" \
   --rev "$UTILS/bin/rev" --build-dir "$BUILD_DIR/window"
 ```
 
@@ -3523,6 +3523,44 @@ launches. It supports printable ASCII, Backspace, Return and Ctrl-D, with a
 79-character input limit. Ctrl-D submits pending text or signals EOF on an
 empty line. It does not provide a shell, PTY, concurrent windows for other
 guests or launch from the standard desktop.
+
+## Windows terminal boot profile
+
+`kernel/windows-terminal.in` runs an independently compiled Win64 program in
+the same focused terminal. The test uses [Distinct Numbers](https://github.com/skeeto/scratch/blob/ffe8e8cc0748feaeb40303f5427ea36dbc9d32bb/misc/cses-distinct.c)
+from `skeeto/scratch`, without source changes. Set `DISTINCT` to that C file
+and use the source-built compiler and trampoline from the Linux console check.
+The import library describes the ABI only. The guest calls the user-mode
+adapters in `services/windows-console.asm`, never host code.
+
+```sh
+echo "fc3d06d029959583e91c46526d0f2079f5ef55ffafbbe8330f690e56f52f1425  $DISTINCT" | sha256sum -c -
+printf '%s\n' 'LIBRARY KERNEL32.dll' EXPORTS GetStdHandle ReadFile WriteFile ExitProcess > "$BUILD_DIR/k.def"
+llvm-dlltool-19 -m i386:x86-64 -d "$BUILD_DIR/k.def" -l "$BUILD_DIR/k.lib"
+clang-19 -target x86_64-pc-windows-msvc -O2 -ffreestanding -c "$DISTINCT" -o "$BUILD_DIR/app.obj"
+lld-link-19 /entry:mainCRTStartup /subsystem:console /nodefaultlib /fixed /timestamp:0 \
+  /out:"$BUILD_DIR/app.exe" "$BUILD_DIR/app.obj" "$BUILD_DIR/k.lib"
+"$IN" compile --path kernel/windows-terminal.in --entry windows-terminal-entry \
+  --emit boot --trampoline "$BUILD_DIR/trampoline.bin" --target native \
+  --target-triple x86_64-unknown-none --linkage static-lib --out "$BUILD_DIR/win.bin"
+python3 scripts/check-foreign-terminal.py --kernel "$BUILD_DIR/win.bin" \
+  --distinct "$BUILD_DIR/app.exe" --build-dir "$BUILD_DIR/windows"
+```
+
+The personality accepts a fixed x64 PE32+ console image at `0x140000000`,
+up to 32 MiB mapped, with contiguous RX code, read-only imports/data and
+zero-initialized RW data. Only the import and IAT directories are supported.
+It checks names against the four `KERNEL32.dll` exports above, binds a private
+copy and maps the adapter RX. The guest gets a 4 KiB stack. The personality
+checks direction, descriptor and buffer extent before terminal I/O. No CRT,
+relocations, general DLL loading, GUI APIs or Windows process environment.
+
+The program expects one complete line: a count followed by that many positive
+integers. In QEMU, `3 2 2 5` produced `2`. After Enter relaunched the program,
+`3 2 3 5` produced `3`, including the two values seen before exit. Both runs
+exited with status zero. The check compares framebuffer glyphs, exercises
+launcher and minimized-window input exclusion, and rejects nonzero record
+flags, truncation, invalid entry, writable code, overlap and bad imports.
 
 ## Trusted Mach-O fixture path
 

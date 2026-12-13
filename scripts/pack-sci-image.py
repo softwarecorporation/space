@@ -455,6 +455,13 @@ for spec in args.specs:
     if kind == 20:
         if len(blob) < 32 or blob[:4] not in (b'\xce\xfa\xed\xfe', b'\xcf\xfa\xed\xfe'):
             raise SystemExit(f"expected a thin Mach-O executable: {source}")
+    elif kind in (47, 48):
+        if any(entry[0] == kind for entry in entries):
+            raise SystemExit(f'duplicate Windows record {kind}')
+        if kind == 47 and (len(blob) < 64 or not blob.startswith(b'MZ')):
+            raise SystemExit('expected a Windows executable')
+        if kind == 48 and (len(blob) != 4096 or not blob.startswith(b'WCON0003')):
+            raise SystemExit('expected a Win64 stdio adapter page')
     elif kind == 46:
         if any(entry[0] == kind for entry in entries):
             raise SystemExit('duplicate Linux executable')

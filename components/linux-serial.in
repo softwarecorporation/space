@@ -1,10 +1,10 @@
 package space.kernel
 
-fn linux-stdio-authorized() -> Bool {
+fn guest-stdio-authorized() -> Bool {
   return cap-check(current-cap, root-realm, cap-serial()) != 0
 }
 
-fn linux-stdio-transfer(number: Int, buffer: Int, length: Int) -> Int {
+fn guest-stdio-transfer(number: Int, buffer: Int, length: Int) -> Int {
   return console-transfer(number, buffer, length)
 }
 

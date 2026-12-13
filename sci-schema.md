@@ -155,10 +155,17 @@ denied (`SCI: DENIED unresolved import ...`) and boot continues — see
 `scripts/check-dynamic-modules.sh`.
 
 Boot record 46 is one unmodified static x86-64 ELF executable, not SCI.
-The flags must be zero. Only the [Linux console profile](docs/personalities.md#linux-console-boot-profile)
-interprets it. The packer checks the ELF identity, type and machine. The
+The flags must be zero. Only the [Linux console and terminal profiles](docs/personalities.md#linux-console-boot-profile)
+interpret it. The packer checks the ELF identity, type and machine. The
 personality checks the program headers against the record extent and maps
 private copies. The record conveys no capabilities or native exports.
+
+The [Windows terminal profile](docs/personalities.md#windows-terminal-boot-profile)
+requires one PE32+ executable (47) and one 4096-byte `WCON0003` Win64
+adapter page (48). Both have zero flags and neither is SCI. The packer
+checks the DOS signature and adapter size and tag. The personality validates
+the PE layout and imports before entry. The adapter runs as guest code with
+the same authority as the executable. Its tag identifies an ABI, not trust.
 
 Boot records 20–45 are **not SCI**. They carry a selected Mach-O executable
 (20), the Darwin libSystem provider (21), and optional CoreGraphics (22),

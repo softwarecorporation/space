@@ -1,0 +1,159 @@
+package space.kernel
+
+import "foreign-console.in"
+import "foreign-terminal.in"
+
+// Fixed Win64 console images. The boot file stays immutable; only the private
+// copy of the import table is bound, before it becomes guest read-only data.
+const PE-BASE = 0x140000000
+const PE-STDIO = 0x50000000
+var pe-memory: Int = 0
+var pe-writable: Int = 0
+var pe-size: Int = 0
+
+fn pe-stdio-target(name: Int) -> Int {
+  if strcmp(name, "WriteFile") == 0 { return PE-STDIO + 16 }
+  if strcmp(name, "ExitProcess") == 0 { return PE-STDIO + 144 }
+  if strcmp(name, "ReadFile") == 0 { return PE-STDIO + 400 }
+  if strcmp(name, "GetStdHandle") == 0 { return PE-STDIO + 528 }
+  return 0
+}
+
+fn pe-bind-stdio(opt: Int, start: Int, end: Int) -> Bool {
+  let imp = load32(opt + 120)
+  if load32(opt + 124) != 40 || imp < start || imp > end - 40 { return false }
+  let desc = pe-memory + imp
+  if load64(desc + 4) != 0 || load64(desc + 20) != 0 || load64(desc + 28) != 0 || load32(desc + 36) != 0 { return false }
+  let dll = load32(desc + 12)
+  if dll < start || dll > end - 13 || strcmp(pe-memory + dll, "KERNEL32.dll") != 0 { return false }
+  let lookup = load32(desc)
+  let iat = load32(desc + 16)
+  let bytes = load32(opt + 212)
+  if bytes < 16 || bytes > 40 || ((bytes | lookup | iat) & 7) != 0 || load32(opt + 208) != iat { return false }
+  if lookup < start || lookup > end - bytes || iat < start || iat > end - bytes { return false }
+  if lookup < iat + bytes && iat < lookup + bytes { return false }
+  if imp < iat + bytes && iat < imp + 40 { return false }
+  let targets = alloc(bytes)
+  let pos = 0
+  while pos < bytes {
+    let rva = load64(pe-memory + lookup + pos)
+    if load64(pe-memory + iat + pos) != rva { return false }
+    if pos == bytes - 8 {
+      if rva != 0 { return false }
+      memcpy(pe-memory + iat, targets, pos)
+      return true
+    }
+    // The longest supported import is GetStdHandle plus its NUL and hint.
+    if rva < start || rva > end - 3 { return false }
+    let name = rva + 2
+    let limit = name
+    while limit < end && limit < name + 13 && load8(pe-memory + limit) != 0 { limit = limit + 1 }
+    if limit == end || limit == name + 13 { return false }
+    let target = pe-stdio-target(pe-memory + name)
+    if target == 0 { return false }
+    store64(targets + pos, target)
+    pos = pos + 8
+  }
+  return false
+}
+
+fn pe-console-load(file: Int, size: Int) -> Int {
+  if size < 512 || (load32(file) & 65535) != 0x5A4D { return -8 }
+  let offset = load32(file + 60)
+  if offset < 64 || offset > size - 384 { return -8 }
+  let pe = file + offset
+  if load32(pe) != 0x4550 || load32(pe + 4) != 0x38664 || load32(pe + 20) != 0x2300F0 { return -8 }
+  let opt = pe + 24
+  if (load32(opt) & 65535) != 0x20B || load64(opt + 24) != PE-BASE || (load32(opt + 68) & 65535) != 3 { return -8 }
+  if load32(opt + 32) != 4096 || load32(opt + 36) != 512 || load32(opt + 108) != 16 { return -8 }
+  for i in 0..16 {
+    if i != 1 && i != 12 && load64(opt + 112 + i * 8) != 0 { return -8 }
+  }
+  pe-size = load32(opt + 56)
+  if pe-size < 16384 || pe-size > 0x2000000 || (pe-size & 4095) != 0 { return -8 }
+  let raw = load32(opt + 60)
+  if raw < offset + 384 || raw > 4096 || raw > size || (raw & 511) != 0 { return -8 }
+  let entry = load32(opt + 16)
+  let next = 4096
+  let ro = 0
+  let end = 0
+  pe-memory = (alloc(pe-size + 4095) + 4095) & -4096
+  cpu-mem-fill64(pe-memory, 0, pe-size / 8)
+  memcpy(pe-memory, file, raw)
+  for i in 0..3 {
+    let sec = opt + 240 + i * 40
+    let length = load32(sec + 8)
+    let bytes = load32(sec + 16)
+    let flags = load32(sec + 36)
+    if load32(sec + 12) != next || length == 0 || length > pe-size - next || load64(sec + 24) != 0 || load32(sec + 32) != 0 { return -8 }
+    if i == 2 {
+      if flags != 0xC0000040 || bytes != 0 || load32(sec + 20) != 0 { return -8 }
+      pe-writable = next
+    } else {
+      if bytes != ((length + 511) & -512) || bytes > size - raw || load32(sec + 20) != raw { return -8 }
+      if i == 0 {
+        if flags != 0x60000020 || entry < next || entry >= next + length { return -8 }
+      } else {
+        if flags != 0x40000040 { return -8 }
+        ro = next; end = next + length
+      }
+      memcpy(pe-memory + next, file + raw, length)
+      raw = raw + bytes
+    }
+    next = (next + length + 4095) & -4096
+  }
+  if next != pe-size || raw != size || !pe-bind-stdio(opt, ro, end) { return -8 }
+  let domain = domain-create-user()
+  if domain <= 0 { return -12 }
+  let page = 0
+  while page < pe-size {
+    if page >= pe-writable { domain-map-user-data(domain, PE-BASE + page, pe-memory + page) }
+    else if page == 0 || page >= ro { domain-map-user-readonly(domain, PE-BASE + page, pe-memory + page) }
+    else { domain-map-user-code(domain, PE-BASE + page, pe-memory + page) }
+    page = page + 4096
+  }
+  console-domain = domain
+  return PE-BASE + entry
+}
+
+fn pe-transfer(number: Int, fd: Int, address: Int, length: Int) -> Int {
+  if number != 0 && number != 1 { return -38 }
+  if (number == 0 && fd != 0) || (number == 1 && fd != 1 && fd != 2) { return -9 }
+  if !guest-stdio-authorized() { return -13 }
+  if length < 0 || length > pe-size { return -14 }
+  let buffer = 0
+  if address >= CONSOLE-STACK && address <= CONSOLE-STACK + 4096 - length {
+    buffer = console-stack-frame + address - CONSOLE-STACK
+  } else {
+    if address < PE-BASE || address > PE-BASE + pe-size - length || (number == 0 && address < PE-BASE + pe-writable) { return -14 }
+    buffer = pe-memory + address - PE-BASE
+  }
+  return guest-stdio-transfer(number, buffer, length)
+}
+
+fn pe-console-trap(frame: Int) -> Int {
+  let number = load64(frame)
+  if number == 60 { return console-user-trap(frame) }
+  store64(frame, pe-transfer(number, load64(frame + 8), load64(frame + 16), load64(frame + 24)))
+  return 0
+}
+
+fn tty-enter(image: Int, entry: Int) -> Int {
+  cpu-mem-fill64(image + pe-writable, 0, (pe-size - pe-writable) / 8)
+  return console-enter(entry, 4056, 0, 0, pe-console-trap)
+}
+
+fn windows-terminal(port: Int) -> Int {
+  let app = boot-image-record(BOOT-IMAGE-WINDOWS-EXEC)
+  let adapter = boot-image-record(BOOT-IMAGE-WINDOWS-STDIO)
+  if app == 0 || adapter == 0 || load64(app + 24) != 0 || load64(adapter + 24) != 0 { return -8 }
+  let page = load64(adapter + 8)
+  if load64(adapter + 16) != 4096 || load64(page) != 0x333030304E4F4357 { return -8 }
+  let entry = pe-console-load(load64(app + 8), load64(app + 16))
+  if entry < 0 { return entry }
+  console-stack-frame = frame-alloc()
+  domain-map-user-data(console-domain, CONSOLE-STACK, console-stack-frame)
+  domain-map-user-code(console-domain, PE-STDIO, page)
+  domain-map-user-support(console-domain)
+  return tty-session(port, pe-memory, entry, "Windows terminal")
+}

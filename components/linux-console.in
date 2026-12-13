@@ -122,7 +122,7 @@ fn linux-console-call(number: Int, arg: Int, address: Int, length: Int) -> Int {
   if number != 0 && number != 1 && number != 5 { return -38 }
   let fd = arg & 0xFFFFFFFF
   if fd > 2 || (number == 0 && fd != 0) || (number == 1 && fd == 0) { return -9 }
-  if !linux-stdio-authorized() { return -13 }
+  if !guest-stdio-authorized() { return -13 }
   if number == 5 {
     let stat = linux-console-buffer(address, 144, true)
     if stat == 0 { return -14 }
@@ -134,7 +134,7 @@ fn linux-console-call(number: Int, arg: Int, address: Int, length: Int) -> Int {
   }
   let buffer = linux-console-buffer(address, length, number == 0)
   if buffer == 0 { return -14 }
-  let rc = linux-stdio-transfer(number, buffer, length)
+  let rc = guest-stdio-transfer(number, buffer, length)
   if number == 0 && length > 0 && rc == 0 { linux-console-eof = 1 }
   return rc
 }

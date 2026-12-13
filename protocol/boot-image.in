@@ -51,3 +51,5 @@ const BOOT-IMAGE-DARWIN-XML = 43
 const BOOT-IMAGE-DARWIN-UNWIND = 44
 const BOOT-IMAGE-DARWIN-ARM-TRANSLATOR = 45 // SPARMv1 + NUL, then an ordinary x86_64 CPL3 Mach-O
 const BOOT-IMAGE-LINUX-EXEC = 46 // Static ELF64 input for the Linux console profile
+const BOOT-IMAGE-WINDOWS-EXEC = 47 // Fixed PE32+ console program
+const BOOT-IMAGE-WINDOWS-STDIO = 48 // User-mode Win64 stdio adapters
