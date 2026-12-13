@@ -177,9 +177,12 @@ def file_classes(directory):
     for cls,parent,size,methods in [
             ('NSBundle','NSObject',36,{'+mainBundle':'@8@0:4','-bundlePath':'@8@0:4','-pathForResource:ofType:':'@16@0:4@8@12'}),
             ('NSFileManager','NSObject',4,{'+defaultManager':'@8@0:4','-fileExistsAtPath:':'c12@0:4@8','-enumeratorAtPath:':'@12@0:4@8',
+                                          '-isReadableFileAtPath:':'c12@0:4@8',
                                           '-createFileAtPath:contents:attributes:':'c20@0:4@8@12@16'}),
+            ('NSPropertyListSerialization','NSObject',28,{'+dataFromPropertyList:format:errorDescription:':'@20@0:4@8I12^@16'}),
             ('NSEnumerator','NSObject',4,{}),('NSDirectoryEnumerator','NSEnumerator',4,{'-nextObject':'@8@0:4'}),
             ('NSString','NSObject',4,{'-rangeOfCharacterFromSet:':'{_NSRange=II}12@0:4@8',
+                                      '-isEqualToString:':'c12@0:4@8',
                                       '-componentsSeparatedByString:':'@12@0:4@8'}),
             ('NSCharacterSet','NSObject',4,{'+decimalDigitCharacterSet':'@8@0:4','+punctuationCharacterSet':'@8@0:4',
                                            '-characterIsMember:':'c12@0:4S8','-longCharacterIsMember:':'c12@0:4L8'}),
@@ -271,6 +274,7 @@ def main():
                 assert sends[key][0]=='c8@0:4',key
         if lib=='UIKit':
             assert '.objc_class_name_NSThread' not in ext
+            assert class_record(a.owner_directory/lib,'UIApplication')[3]['-userLibraryDirectory'][0]=='@8@0:4'
             for name,index in [('UIPushButton',6233),('UIThreePartButton',6296),('UINavBarButton',6193)]:
                 assert ext['.objc_class_name_'+name]==(index,(3,0,0,0))
             for name in ('UIAnimator','UIAnimation','UITransformAnimation','UIKeyboardImpl','UIKeyboard','UITextLoupe','UIScroller','UITextView',

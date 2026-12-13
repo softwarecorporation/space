@@ -43,6 +43,14 @@ static const unsigned short roman[128]=
 __attribute__((naked)) int fs_scratch_text(const char *name,unsigned char *data,unsigned n,unsigned writing) {
     __asm__("svc #0x80\n bx lr");
 }
+static signed char readable(id self,const char *cmd,id path) {
+    const char *name=bytes_of(path);
+    if (!name) return 0;
+    unsigned char byte;
+    if (prefix(name,"/tmp/")) return fs_scratch_text(name,&byte,1,0)>=0;
+    unsigned stream=fs_open(name,"rb");
+    return stream && !fs_close(stream);
+}
 
 /* The stream bridge reports failure without a reliable underlying errno. */
 static int file_error_code(id self,const char *cmd) { return self->fields[0]; }

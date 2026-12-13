@@ -535,6 +535,23 @@ for i,cls in enumerate(('NSArray','NSMutableArray')):
 run(*bundle_pack)
 boot(out/'arrays.bin',commands+commands[:2],out/'arrays.log')
 
+sdk_observer('plist-sdk')
+run('llvm-objcopy-19','--dump-section','.rodata=plist-names.bin','plist-sdk.elf')
+run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK','-DDEP_CLASS="NSDictionary"','-DDEP_CF',
+    '-DPLIST_SDK','-c',here/'objc1-class.S','-o','plist.o')
+run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','plist.o','-o','plist.macho')
+blob=(out/'plist.macho').read_bytes(); offsets=symbols('plist.o')
+commands=[]; bundle_pack=[*pack,'plist.bin',f'20:{bundle}',lib]
+hdr='ARMv6 entry 2400 segments 5 dylibs 4 imports 4 indirect 3 relocations 2\n'
+dep_case('plist',blob,'ARM interpreted _exit\ndarwin: process exit 155',hdr)
+for i,(cls,wrong,owner) in enumerate([('NSDictionary',3,framework),
+        ('NSPropertyListSerialization',4,'/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')]):
+    changed=bytearray(blob); changed[offsets['pool_symbol']+12*i+7]=wrong
+    dep_case('wrong-owner-'+cls,changed,f'ARM resolved 4/5 references; first unsupported {0x6004+4*i:x} '
+             f'.objc_class_name_{cls} from {owner}\nARM unsupported dynamic bindings; no entry\ndarwin: process exit 2',hdr)
+run(*bundle_pack)
+boot(out/'plist.bin',commands+commands[:1],out/'plist.log')
+
 observer('principal-client.c',0x3200)
 uheader=header.replace('dylibs 2','dylibs 4')
 uresult=result.replace(header,uheader)

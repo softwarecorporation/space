@@ -139,7 +139,7 @@ async def check_terminal(vm,read,qmp,out,version):
     print(f'PASS MobileTerminal {version}: guest PTY output, relaunch and focus revocation')
 
 
-async def check_textedit(vm,read,qmp,out):
+async def check_textedit(vm,read,qmp,out,version):
     project=runpy.run_path(str(Path(__file__).with_name('check-work-scanout.py')))['text_run']
     vm.stdin.write(b'fb mode 640 480\n')
     assert b'640x480' in await read(b'space> ')
@@ -183,19 +183,27 @@ async def check_textedit(vm,read,qmp,out):
         (named,b''),
         (named,b'ideas\n'+wide+b'\nx'),
     )
+    # 0.2.0 reads MobileStudio launch information instead of process arguments.
+    if version=='0.2.0': launches=((b'TextEdit',b''),)*2
+    relocations=b'relocations 33\n' if version=='0.2.0' else b'relocations 22\n'
     for attempt,(command,initial) in enumerate(launches):
         if attempt==3:
             # The translator overwrites the private copy before UIKit refuses
             # the unfocused loan. A failed launch must not replace the save.
             vm.stdin.write(b'darwinrun --display-info --work-surface --keep-tmp /tmp/note --scratch-copy TextEdit note\n')
-            await read(b'relocations 22\n')
+            await read(relocations)
             assert await read(b'space> ')==b'ARM focused application event source unavailable\ndarwin: process exit 1\nspace> '
         vm.stdin.write(b'darwinrun --display-info --focused-work-surface '+command+b'\n')
-        await read(b'relocations 22\n')
+        await read(relocations)
         await screen(f'launch-{attempt}',initial)
         await input_event('sendkey x')
         await screen('unfocused',initial)
-        if command==named:
+        if attempt and version=='0.2.0':
+            await input_event('mouse_move 0 91')
+            await input_event('mouse_button 1'); await input_event('mouse_button 0')
+            for c in 'again': await input_event('sendkey '+c)
+            await screen('relaunch',b'again')
+        elif command==named:
             await input_event('mouse_button 1'); await input_event('mouse_button 0')
             if not initial:
                 for key in (*'ideas','ret',*wide.decode(),'x'):
@@ -236,7 +244,7 @@ async def check_textedit(vm,read,qmp,out):
             await input_event('mouse_button 1'); await input_event('mouse_button 0')
             await input_event('sendkey s'); await screen('continued',b'drafts')
             await input_event('mouse_move -130 0')
-        elif attempt==1:
+        elif attempt==1 and version=='0.1':
             await input_event('mouse_move 130 -91')
             await input_event('mouse_button 1'); await input_event('mouse_button 0')
             await screen('saved',b'read me again',saved=True)
@@ -247,7 +255,10 @@ async def check_textedit(vm,read,qmp,out):
             await input_event('mouse_move -160 -219')
         await input_event('sendkey ctrl-q')
         assert await read(b'space> ')==b'ARM interpreted _exit\ndarwin: process exit 0\nspace> '
-    print('PASS MobileTextEdit: focus, New, Save sheet, dismissal, clean exits, unchanged original and opt-in saved document relaunch')
+    if version=='0.2.0':
+        print('PASS MobileTextEdit 0.2.0: focus, New, correction, continued editing after Save, clean exits and fresh relaunch')
+    else:
+        print('PASS MobileTextEdit: focus, New, Save sheet, dismissal, clean exits, unchanged original and opt-in saved document relaunch')
 
 
 async def check(image, out, launch=False, pointer=None, terminal=False, textedit=False):
@@ -273,7 +284,7 @@ async def check(image, out, launch=False, pointer=None, terminal=False, textedit
                     assert 'event' in reply,reply
             await qmp('qmp_capabilities')
             if textedit:
-                await check_textedit(vm,read,qmp,out)
+                await check_textedit(vm,read,qmp,out,textedit)
                 writer.close(); await writer.wait_closed(); return
             if terminal:
                 await check_terminal(vm,read,qmp,out,terminal)
@@ -336,7 +347,8 @@ if __name__=='__main__':
     image,out=map(lambda s:Path(s).resolve(),sys.argv[1:3])
     if sys.argv[3:]==['--pointer']:
         for case in [('P',1),('P',1.5),*((m,1) for m in 'IDNFSHBKT')]: asyncio.run(check(image,out,pointer=case))
-    elif sys.argv[3:]==['--textedit']: asyncio.run(check(image,out,textedit=True))
+    elif sys.argv[3:]==['--textedit']: asyncio.run(check(image,out,textedit='0.1'))
+    elif sys.argv[3:]==['--textedit-020']: asyncio.run(check(image,out,textedit='0.2.0'))
     elif sys.argv[3:]==['--terminal']: asyncio.run(check(image,out,terminal=85))
     elif sys.argv[3:]==['--terminal-r73']: asyncio.run(check(image,out,terminal=73))
     elif sys.argv[3:]==['--terminal-v69']: asyncio.run(check(image,out,terminal=69))

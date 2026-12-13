@@ -30,6 +30,8 @@ section __data,__DATA,0x6004,8,0x5004,0x200
 segment __DATA,(2+pool_deps),0x6000,4096,0x5000,4096,7,3
 #ifdef THREAD_IMP
 section __data,__DATA,0x6004,32,0x5004,0x200 // dependency followed by seven shared words
+#elif defined(PLIST_SDK)
+section __data,__DATA,0x6004,8,0x5004,0x200
 #elif defined(POOL_SDK)
 section __data,__DATA,0x6004,4,0x5004,0x200
 #endif
@@ -147,6 +149,9 @@ library /System/Library/Frameworks/UIKit.framework/UIKit,229<<16,1<<16
 #ifdef ARRAY_SDK
 .set extra_names,2
 .set extra_relocs,5
+#elif defined(PLIST_SDK)
+.set extra_names,1
+.set extra_relocs,1
 #else
 .set extra_names,0
 .set extra_relocs,0
@@ -302,6 +307,9 @@ worktype: .asciz "v12@0:4@8"
 #endif
 #ifdef ARRAY_SDK
 mutablename: .asciz "NSMutableArray"
+#elif defined(PLIST_SDK)
+serializername: .asciz "NSPropertyListSerialization"
+stringname: .asciz "NSString"
 #elif defined(TEXT_VIEW)
 mutablename: .asciz "NSMutableString"
 #elif defined(KEYBOARD_VIEW)
@@ -374,6 +382,10 @@ empty: .byte 0
 .org 0x4a00
 .incbin "item-names.bin"
 #endif
+#ifdef PLIST_SDK
+.org 0x4a00
+.incbin "plist-names.bin"
+#endif
 #ifdef SHELL_SIZE
 .org 0x4a00
 .incbin "shell-strings.bin"
@@ -402,6 +414,9 @@ str childname
 str depclass
 #if defined(ARRAY_SDK) || defined(TEXT_VIEW)
 str mutablename
+#elif defined(PLIST_SDK)
+str serializername
+str stringname
 #elif defined(KEYBOARD_VIEW)
 str implname
 #elif defined(ANIMATOR)
@@ -596,10 +611,14 @@ pool_symbol: .long dependency_name-strings,((2+foundation_cmd+dep_cmd)<<24)|1,0
 #endif
 #ifdef ARRAY_SDK
 .long mutable_dep-strings,0x04000001,0,literal_dep-strings,0x04000001,0
+#elif defined(PLIST_SDK)
+.long serializer_dep-strings,0x03000001,0
 #endif
 pool_reloc: .long 0x6004,0x0c000002
-#ifdef ARRAY_SDK
+#if defined(ARRAY_SDK) || defined(PLIST_SDK)
 .long 0x6008,0x0c000003
+#endif
+#ifdef ARRAY_SDK
 .long 0x6150,0x0c000004,0x6160,0x0c000004,0x6170,0x0c000004,0x6180,0x0c000004
 #endif
 #endif
@@ -638,6 +657,8 @@ exitname: .asciz "__exit"
 #ifdef ARRAY_SDK
 mutable_dep: .asciz ".objc_class_name_NSMutableArray"
 literal_dep: .asciz "___CFConstantStringClassReference"
+#elif defined(PLIST_SDK)
+serializer_dep: .asciz ".objc_class_name_NSPropertyListSerialization"
 #endif
 #ifdef POOL_SDK
 #ifdef DEP_CLASS

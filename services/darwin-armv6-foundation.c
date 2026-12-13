@@ -198,6 +198,7 @@ const struct cls foundation_pool={&pool_meta,&foundation_object,"NSAutoreleasePo
 #include "darwin-armv6-number.inc"
 #include "darwin-armv6-files.inc"
 #include "darwin-armv6-data.inc"
+#include "darwin-armv6-plist.inc"
 
 static id process_info(id cls,const char *cmd) { return singleton(&S->process,(const struct cls *)cls); }
 static id process_arguments(id self,const char *cmd) {

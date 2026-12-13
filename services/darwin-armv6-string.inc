@@ -186,7 +186,14 @@ static signed char write_string(id,const char *,id,signed char,unsigned,id *);
 LIST(string_class,3,METHOD("defaultCStringEncoding","I",default_encoding),
      {"stringWithContentsOfFile:encoding:error:","@20@0:4@8I12^@16",(imp)string_from_file},
      {"stringWithCString:encoding:","@16@0:4*8I12",(imp)from_cstring});
-LIST(string_methods,12,METHOD("UTF8String","*",path_bytes),METHOD("length","I",string_length),
+static signed char same_string(id self,const char *cmd,id other) {
+    const char *p=bytes_of(other);
+    return p && equal(path_bytes(self,0),p);
+}
+LIST(string_methods,15,METHOD("UTF8String","*",path_bytes),METHOD("length","I",string_length),
+     {"isEqualToString:","c12@0:4@8",(imp)same_string},
+     {"stringByAppendingPathComponent:","@12@0:4@8",(imp)append_path},
+     {"stringByAppendingPathExtension:","@12@0:4@8",(imp)append_path},
      {"writeToFile:atomically:encoding:error:","c24@0:4@8c12I16^@20",(imp)write_string},
      {"initWithString:","@12@0:4@8",(imp)init_string},
      {"stringByAppendingString:","@12@0:4@8",(imp)appended_string},

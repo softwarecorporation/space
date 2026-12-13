@@ -84,7 +84,7 @@ for name in live term mach foundation cfstring coresurface layer color uikit pro
         extra=("$build/ports.arm")
     fi
     if [[ $name == foundation ]]; then
-        fp=(-mfpu=vfp -mfloat-abi=softfp)
+        fp=(-mfpu=vfp -mfloat-abi=softfp -fno-inline-functions)
         unit=../../services/darwin-armv6-foundation; entry=foundation_object
         ro=$(awk '$2=="ARM_FOUNDATION_RO" {print $3}' "$here/live-layout.h")
         state=$(awk '$2=="ARM_FOUNDATION_STATE" {print $3}' "$here/live-layout.h")

@@ -264,6 +264,14 @@ def ordinary_launches(root, out, args, cases, common, boot):
         image=check('mobiletextedit',selected,refused+[('darwinrun --display-info --work-surface TextEdit',
                     header+'ARM focused application event source unavailable\ndarwin: process exit 1')],resources=('note','large'))
         subprocess.run([sys.executable,root/'fixtures/arm1176-runner/check-focused-input.py',image,out,'--textedit'],check=True)
+    if args.mobiletextedit_020:
+        editor=(args.mobiletextedit_020/'TextEdit').read_bytes()
+        assert hashlib.sha256(editor).hexdigest()=='bf882d6e6a094c326f1afb6fc51027cdee0d8a80af92ebc92c034d4cb41e658a'
+        header='ARMv6 entry 2090 segments 6 dylibs 7 imports 30 indirect 21 relocations 33\n'
+        image=check('mobiletextedit-020',args.mobiletextedit_020,[('darwinrun --display-info --work-surface TextEdit',
+                    header+'ARM focused application event source unavailable\ndarwin: process exit 1')])
+        work=out/'editor-020'; work.mkdir(exist_ok=True)
+        subprocess.run([sys.executable,root/'fixtures/arm1176-runner/check-focused-input.py',image,work,'--textedit-020'],check=True)
 
     def check_terminal(bundle, label, resources, startup, option):
         work=out/label
@@ -439,6 +447,7 @@ def main():
     parser.add_argument('--legacy-crt', type=Path, help='also execute the archived iphone-dev csu/crt1.o startup prefix')
     parser.add_argument('--sudoku', type=Path, help='unchanged Sudoku.app/Sudoku in its original flat bundle (not redistributed)')
     parser.add_argument('--mobiletextedit', type=Path, help='exercise the original MobileTextEdit v0.1 TextEdit.app bundle')
+    parser.add_argument('--mobiletextedit-020', type=Path, help='exercise the original MobileTextEdit 0.2.0 TextEdit.app bundle')
     parser.add_argument('--mobileterminal', type=Path, help='check binding of the original MobileTerminal v85 Terminal.app bundle')
     parser.add_argument('--mobileterminal-v69', type=Path, help='exercise the original MobileTerminal v69 Terminal.app bundle')
     parser.add_argument('--mobileterminal-r73', type=Path, help='exercise the original MobileTerminal r73 Terminal.app bundle')

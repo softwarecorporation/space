@@ -187,6 +187,26 @@ The Foundation variant executes the original `main` prefix (`0x2534..0x259b`), i
 
 Provider IMPs execute in guest RX memory; class, method and selector data are R/NX. Selecting Foundation maps a fresh 59,312-byte RW/NX arena per activation, separate from the translator's packed image storage. Foundation selects one of 128 ordinary slots (up to 96 bytes) or two large slots (97–420 bytes) by class size for both application and provider objects. Main and worker pool stacks each support four nested pools and 32 pending releases. Allocation returns nil when the requested size class is full. The gates fill both size classes independently and verify that reusing a slot clears its ivars without changing its neighbor. Invalid pool operations and exceeding the queue or nesting limit still fault. `drain` and non-GC pool `release` send `release` to pending objects newest first. An object's final `release` sends `dealloc`.
 
+**MobileTextEdit 0.2.0.** Pass `--mobiletextedit-020 /path/to/TextEdit.app` to
+`scripts/check-arm1176-macho.py` with the [original archive](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobiletextedit/MobileTextEdit_0_2_0.zip).
+The release checks for MobileStudio launch information under the guest's
+`/var/root/Library`. Constructing this path grants no access. The readability
+probe uses the existing bundle stream or private scratch API. Without a
+launch plist, the guest opens a blank document. The QEMU test rejects an
+unfocused loan, types into the focused editor, clears it with New, corrects
+a typo, presses Save and continues editing. Ctrl-Q returns status 0 twice,
+with a fresh blank editor accepting `again` on the second launch. This does
+not prove document reopening or launching MobileFinder.
+
+The ARM SDK check separately exercises CoreFoundation's `NSDictionary` and
+Foundation's `NSPropertyListSerialization`, including swapped owner refusal.
+The XML writer accepts printable ASCII strings, arrays and string-keyed
+dictionaries up to eight levels below the root within one 192-byte `NSData`.
+Other formats, oversized output and unsupported values return nil with an
+error description. No plist reader or cross-application launch is provided.
+The 0.3.0 and 0.3.1 releases still stop before entry at 76/84 references,
+starting with UIKit's `UITransitionView`.
+
 **MobileTextEdit v0.1.** Pass `--mobiletextedit /path/to/TextEdit.app` to
 `scripts/check-arm1176-macho.py` with the [archived release](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobiletextedit/MobileTextEdit%20v0.1.zip).
 The check pins the executable and compares the packaged bytes. This early

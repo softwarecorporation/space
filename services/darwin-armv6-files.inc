@@ -1,6 +1,6 @@
 /* All objects and state below are ARM-owned. The only bridge returns names
  * from this activation's selected flat bundle, never file contents or FDs. */
-extern const struct cls fs_bundle,fs_manager,fs_path,fs_directory;
+extern const struct cls fs_bundle,fs_manager,fs_string,fs_directory;
 __attribute__((naked)) int fs_selected_name(int index,char *out,unsigned capacity) {
     __asm__("svc #0x80\n bx lr");
 }
@@ -17,7 +17,7 @@ static int prefix(const char *a,const char *b) { while (*b && *a==*b) { ++a; ++b
 static int equal(const char *a,const char *b) { while (*a && *a==*b) { ++a; ++b; } return *a==*b; }
 static char *path_bytes(id s,const char *cmd) { return S->file[index_of(s)].path; }
 static id copy_path(const char *p) {
-    unsigned n=ascii_len(p); id s=alloc((id)&fs_path,0); if (!s) __builtin_trap();
+    unsigned n=ascii_len(p); id s=alloc((id)&fs_string,0); if (!s) __builtin_trap();
     char *dest=path_bytes(s,0); for (unsigned i=0;i<=n;++i) dest[i]=p[i];
     return s;
 }
@@ -30,7 +30,7 @@ static int component(const char *p) {
 static id append_path(id self,const char *cmd,id part) {
     const char *a=path_bytes(self,0),*b=bytes_of(part); unsigned x=ascii_len(a),y=ascii_len(b);
     if (!component(b) || x+y+2>192) __builtin_trap();
-    id out=copy_path(a); char *p=path_bytes(out,0); p[x++]='/';
+    id out=copy_path(a); char *p=path_bytes(out,0); p[x++]=equal(cmd,"stringByAppendingPathExtension:") ? '.' : '/';
     for (unsigned i=0;i<=y;++i) p[x+i]=b[i];
     return autorelease(out,0);
 }
@@ -57,6 +57,7 @@ static int kind(const char *p) {
     return 0;
 }
 static signed char exists(id self,const char *cmd,id path) { return kind(bytes_of(path))!=0; }
+static signed char readable(id,const char *,id);
 /* The selected namespace is read-only, including replacement of existing files. */
 static signed char create_file(id self,const char *cmd,id path,id contents,id attributes) { return 0; }
 static id resource(id self,const char *cmd,id name,id ext) {
@@ -112,21 +113,33 @@ static void dict_set(id s,const char *cmd,id value,id key) {
     }
     d->count=n;
 }
+static id dict_init(id s,const char *cmd,id value,...) {
+    va_list args;
+    va_start(args,value);
+    while (value) {
+        id key=va_arg(args,id);
+        dict_set(s,0,value,key);
+        value=va_arg(args,id);
+    }
+    va_end(args);
+    return s;
+}
 static id dict_free(id s,const char *cmd) {
     unsigned n=dict_count(s,0); __typeof__(DICT(s)) d=DICT(s); d->count=9;
     while(n) { --n; objc_msgSend(d->value[n],"release"); objc_msgSend(d->key[n],"release"); }
     return foundation_dealloc(s,cmd);
 }
 #include "darwin-armv6-string.inc"
-LIST(path_methods,1,{"stringByAppendingPathComponent:","@12@0:4@8",(imp)append_path});
 LIST(bundle_class,1,METHOD("mainBundle","@",main_bundle));
 LIST(bundle_methods,2,METHOD("bundlePath","@",bundle_path),{"pathForResource:ofType:","@16@0:4@8@12",(imp)resource});
 LIST(manager_class,1,METHOD("defaultManager","@",manager));
-LIST(manager_methods,3,{"fileExistsAtPath:","c12@0:4@8",(imp)exists},{"enumeratorAtPath:","@12@0:4@8",(imp)enumerate},
+LIST(manager_methods,4,{"isReadableFileAtPath:","c12@0:4@8",(imp)readable},
+     {"fileExistsAtPath:","c12@0:4@8",(imp)exists},{"enumeratorAtPath:","@12@0:4@8",(imp)enumerate},
      {"createFileAtPath:contents:attributes:","c20@0:4@8@12@16",(imp)create_file});
 LIST(enum_methods,1,METHOD("nextObject","@",next_file));
 LIST(dict_class,1,METHOD("dictionary","@",dictionary));
-LIST(dict_methods,4,METHOD("count","I",dict_count),{"valueForKey:","@12@0:4@8",(imp)dict_get},
+LIST(dict_methods,5,{"initWithObjectsAndKeys:","@12@0:4@8",(imp)dict_init},
+     METHOD("count","I",dict_count),{"valueForKey:","@12@0:4@8",(imp)dict_get},
      {"objectForKey:","@12@0:4@8",(imp)dict_get},METHOD("dealloc","v",dict_free));
 LIST(mutable_dict_methods,1,{"setValue:forKey:","v16@0:4@8@12",(imp)dict_set});
 LIST(archive_methods,1,{"archiveRootObject:toFile:","c16@0:4@8@12",(imp)fs_unsupported_archive});
@@ -137,7 +150,6 @@ LIST(unarchive_methods,1,{"unarchiveObjectWithFile:","@12@0:4@8",(imp)fs_unsuppo
 FS_CLASS(fs_string,"NSString",foundation_object,foundation_meta,4,&string_class,&string_methods);
 FS_CLASS(fs_charset,"NSCharacterSet",foundation_object,foundation_meta,4,&charset_class,&charset_methods);
 FS_CLASS(fs_mutable_string,"NSMutableString",fs_string,fs_string_meta,4,&mutable_string_class,&mutable_string_methods);
-FS_CLASS(fs_path,"SpaceBundleString",fs_string,fs_string_meta,4,0,&path_methods);
 FS_CLASS(fs_bundle,"NSBundle",foundation_object,foundation_meta,36,&bundle_class,&bundle_methods);
 FS_CLASS(fs_manager,"NSFileManager",foundation_object,foundation_meta,4,&manager_class,&manager_methods);
 FS_CLASS(fs_enum,"NSEnumerator",foundation_object,foundation_meta,4,0,0);

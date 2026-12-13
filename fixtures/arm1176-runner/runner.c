@@ -306,12 +306,11 @@ _Static_assert(ARM_ARMFP_CODE+sizeof armfp_code<=ARM_CATEGORY_RO && ARM_CATEGORY
 static const uint32_t layer_vas[]={VA_lk_layer};
 static const uint32_t celestial_vas[]={VA_av_queue,VA_av_item,VA_av_controller};
 static const uint32_t protocol_vas[]={VA_objc_object,VA_objc_protocol_class};
-/* SpaceBundleString is a private concrete return type, not an importable class. */
 static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_foundation_array,VA_foundation_mutable_array,
                                    VA_foundation_value,VA_foundation_number,VA_foundation_boxed_number,
                                    VA_fs_string,VA_fs_mutable_string,VA_fs_charset,VA_fs_bundle,VA_fs_manager,VA_fs_enum,VA_fs_directory,
                                    VA_fs_dict,VA_fs_mutable_dict,VA_fs_coder,VA_fs_archive,VA_fs_unarchive,VA_foundation_thread,
-                                   VA_fs_data,VA_fs_handle,VA_foundation_process};
+                                   VA_fs_data,VA_fs_handle,VA_foundation_process,VA_fs_plist};
 static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view,VA_uikit_hardware,VA_uikit_window,
                                    VA_uikit_navbar,VA_uikit_alert,VA_uikit_animation,VA_uikit_transform,VA_uikit_keyboard_impl,
                                    VA_uikit_loupe,VA_uikit_scroller,VA_uikit_text_view,VA_uikit_keyboard,
@@ -470,6 +469,8 @@ static const struct arm_export exports[] = {
     CLASS_DEP(foundation,NSCharacterSet,fs_charset),
     CLASS_DEP(foundation,NSThread,foundation_thread),
     CLASS_DEP(foundation,NSProcessInfo,foundation_process),
+    CLASS_DEP(foundation,NSPropertyListSerialization,fs_plist),
+    CLASS_DEP(corefoundation,NSDictionary,fs_dict),
     CLASS_DEP(foundation,NSData,fs_data), CLASS_DEP(foundation,NSFileHandle,fs_handle),
     CLASS_DEP(corefoundation,NSMutableDictionary,fs_mutable_dict), CLASS_DEP(foundation,NSKeyedArchiver,fs_archive),
     CLASS_DEP(foundation,NSKeyedUnarchiver,fs_unarchive),

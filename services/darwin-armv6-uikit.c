@@ -164,8 +164,13 @@ int uikit_main(int argc,char **argv,const struct cls *principal) {
     objc_msgSend(app,"_runWithURL:",(id)0);
     return 0;
 }
+static id user_library(id self,const char *cmd) {
+    extern id foundation_copy_utf8(const char *);
+    return objc_msgSend(foundation_copy_utf8("/var/root/Library"),"autorelease");
+}
 LIST(responder_methods,1,METHOD("nextResponder","@",next));
-LIST(application_methods,13,METHOD("run","v",run),{"_initWithArgc:argv:","@16@0:4i8^^c12",(imp)init_args},
+LIST(application_methods,14,METHOD("userLibraryDirectory","@",user_library),
+     METHOD("run","v",run),{"_initWithArgc:argv:","@16@0:4i8^^c12",(imp)init_args},
      {"handleEvent:","c12@0:4^{__GSEvent=}8",(imp)handle_event},
      {"_runWithURL:","v12@0:4@8",(imp)run_foreground},{"runWithURL:","v12@0:4@8",(imp)run_url},
      {"performInitializationWithURL:","v12@0:4@8",(imp)initialize},METHOD("terminate","v",terminate),
