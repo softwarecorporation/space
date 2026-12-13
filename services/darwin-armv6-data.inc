@@ -40,13 +40,51 @@ static const unsigned short roman[128]=
     u"†°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø"
     u"¿¡¬√ƒ≈∆«»…\u00a0ÀÃÕŒœ–—“”‘’÷◊ÿŸ⁄€‹›ﬁﬂ"
     u"‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔ\uf8ffÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ";
+__attribute__((naked)) int fs_scratch_text(const char *name,unsigned char *data,unsigned n,unsigned writing) {
+    __asm__("svc #0x80\n bx lr");
+}
+static signed char write_string(id self,const char *cmd,id path,signed char atomic,unsigned encoding,id *error) {
+    const char *name=bytes_of(path);
+    const unsigned char *text=(const unsigned char *)bytes_of(self);
+    unsigned char bytes[string_bytes];
+    unsigned n=0;
+    if (atomic || !name || !text) goto failed;
+    if (encoding==30) {
+        unsigned pos=0;
+        for (;;) {
+            int c=next_scalar(text,4,&pos);
+            if (c<0) goto failed;
+            if (!c) break;
+            if (c>=128) {
+                unsigned i=0;
+                while (i<128 && roman[i]!=c) ++i;
+                if (i==128) goto failed;
+                c=128+i;
+            }
+            bytes[n++]=c;
+        }
+    } else {
+        if (scan_string(text,encoding,UINT32_MAX,&n)<0) goto failed;
+        for (unsigned i=0;i<n;++i) bytes[i]=text[i];
+    }
+    if (fs_scratch_text(name,bytes,n,1)==(int)n) return 1;
+failed:
+    if (error) __builtin_trap(); /* No NSError provider yet. */
+    return 0;
+}
 static id string_from_file(id cls,const char *cmd,id path,unsigned encoding,id *error) {
     const char *name=bytes_of(path);
-    unsigned stream=name ? fs_open(name,"rb") : 0;
-    if (stream) {
+    if (name) {
         unsigned char bytes[string_bytes],utf8[string_bytes];
-        unsigned n=fs_read((char *)bytes,1,sizeof bytes,stream);
-        if (fs_close(stream) || n>=sizeof bytes) goto failed;
+        unsigned n;
+        if (prefix(name,"/tmp/")) n=fs_scratch_text(name,bytes,sizeof bytes,0);
+        else {
+            unsigned stream=fs_open(name,"rb");
+            if (!stream) goto failed;
+            n=fs_read((char *)bytes,1,sizeof bytes,stream);
+            if (fs_close(stream)) goto failed;
+        }
+        if (n>=sizeof bytes) goto failed;
         unsigned used=0;
         for (unsigned i=0;i<n;i++) {
             unsigned c=bytes[i];

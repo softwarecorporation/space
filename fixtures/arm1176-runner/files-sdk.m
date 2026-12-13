@@ -51,6 +51,24 @@ int observer(unsigned mode) {
                           !eq([[args lastObject] UTF8String],"beta"))) return 61;
         [probe release]; return mode=='G' ? 148 : 149;
     }
+    if (mode=='s') {
+        NSString *path=[r[7] stringWithCString:"/tmp/note" encoding:NSASCIIStringEncoding];
+        NSString *bad=[r[7] stringWithCString:"/tmp/../note" encoding:NSASCIIStringEncoding];
+        NSString *text=[r[7] stringWithCString:"café" encoding:NSUTF8StringEncoding];
+        if (!path || !bad || !text || [r[7] stringWithContentsOfFile:path encoding:30 error:NULL]) return 66;
+        if (![text writeToFile:path atomically:NO encoding:30 error:NULL] ||
+            [text writeToFile:path atomically:NO encoding:1 error:NULL] ||
+            [text writeToFile:path atomically:YES encoding:4 error:NULL] ||
+            [text writeToFile:bad atomically:NO encoding:4 error:NULL] ||
+            [text writeToFile:[[bundle bundlePath] stringByAppendingPathComponent:board] atomically:NO encoding:4 error:NULL]) return 67;
+        if (!eq([[r[7] stringWithContentsOfFile:path encoding:30 error:NULL] UTF8String],"café") ||
+            [r[7] stringWithContentsOfFile:path encoding:4 error:NULL]) return 68;
+        NSString *shorter=[r[7] stringWithCString:"ok" encoding:NSASCIIStringEncoding];
+        if (![text writeToFile:path atomically:NO encoding:4 error:NULL] ||
+            ![shorter writeToFile:path atomically:NO encoding:1 error:NULL] ||
+            !eq([[r[7] stringWithContentsOfFile:path encoding:4 error:NULL] UTF8String],"ok")) return 69;
+        [probe release]; [pool drain]; return 151;
+    }
     if (mode=='u' || mode=='m' || mode=='n' || mode=='r' || mode=='w' || mode=='d') {
         NSString *name=mode=='d' ? [r[7] stringWithCString:"missing.txt" encoding:NSASCIIStringEncoding] : board;
         NSString *path=[[bundle bundlePath] stringByAppendingPathComponent:name];

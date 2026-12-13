@@ -23,7 +23,7 @@ run('clang-19','-target','armv6-apple-ios2.0','-isysroot',a.iphone_sdk.resolve()
     '-ffreestanding','-fno-jump-tables','-fno-pic','-fobjc-runtime=macosx-fragile-10.5','-emit-llvm','-c',here/'files-sdk.m','-o','files.bc')
 run('llc-19','-mtriple=armv6-apple-ios2.0-elf','-filetype=obj','files.bc','-o','files.arm')
 sels='__OBJC,__message_refs,literal_pointers,no_dead_strip'; strings='__TEXT,__cstring,cstring_literals'
-run('ld.lld-19','-m','armelf','-Ttext=0x2500','--gc-sections','--section-start=.rodata=0x5800',
+run('ld.lld-19','-m','armelf','-Ttext=0x2440','--gc-sections','--section-start=.rodata=0x5800',
     f'--section-start={strings}=0x5400',f'--section-start={sels}=0x8178','--defsym=objc_msgSend=0x5dc4',
     '--defsym=objc_msgSend_stret=0x2418','--defsym=NSStringFromSelector=0x2424','-e','observer','files.arm','-o','files.elf')
 for sect,name in [('.text','text'),('.rodata','rodata'),(strings,'selectornames'),(sels,'selectors')]:
@@ -55,6 +55,7 @@ check('extension',['board.board'],[('X',done+'137'),('N',done+'134')])
 (app/'board').write_bytes('café'.encode('utf-8'))
 check('text-utf8',['board'],[('u',done+'150'),('w',done+'150'),('d',done+'150')])
 check('text-unselected',[],[('n',done+'150')])
+check('text-scratch',['board'],[('s',done+'151')]*2)
 for label,payload,modes in [('roman',b'caf\x8e','mn'), ('nul',b'ab\x00cd','nr'),
                             ('oversize',b'a'*256,'n'), ('expanded',b'\x8e'*128,'r'),
                             ('invalid',b'\xc3\x28','n')]:

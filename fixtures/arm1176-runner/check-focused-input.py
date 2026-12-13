@@ -178,6 +178,14 @@ async def check_textedit(vm,read,qmp,out):
             await input_event('mouse_move 0 -91'); await input_event('mouse_button 1')
             await screen('pressed',word.encode(),True)
             await input_event('mouse_button 0'); await screen('new',b'')
+            # New gives the document a scratch destination. The guest has
+            # no confirmation sheet for this branch, so edit again after Save.
+            for c in 'draft': await input_event('sendkey '+c)
+            await screen('draft',b'draft')
+            await input_event('mouse_move 130 0')
+            await input_event('mouse_button 1'); await input_event('mouse_button 0')
+            await input_event('sendkey s'); await screen('continued',b'drafts')
+            await input_event('mouse_move -130 0')
         await input_event('sendkey ctrl-q')
         assert await read(b'space> ')==b'ARM interpreted _exit\ndarwin: process exit 0\nspace> '
     print('PASS MobileTextEdit: focus, editing, New, clean quit and relaunch')

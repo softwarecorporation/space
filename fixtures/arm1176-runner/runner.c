@@ -954,6 +954,8 @@ static int linked_svc(uint32_t pc) {
         memcpy(out,&pid,sizeof pid); cpu.r[0] = rc;
     } else if (pc==VA_fs_selected_name) {
         cpu.r[0]=selected_name(cpu.r[0],cpu.r[1],cpu.r[2]);
+    } else if (pc==VA_fs_scratch_text) {
+        cpu.r[0]=scratch_text(cpu.r[0],cpu.r[1],cpu.r[2],cpu.r[3]);
     } else if (pc==VA_fs_unsupported_archive) {
         puts("ARM keyed archive persistence unsupported"); exit(1);
     } else if (uikit_mapped && pc == VA_uikit_work_area) {

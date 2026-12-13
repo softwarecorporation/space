@@ -182,10 +182,12 @@ LIST(charset_class,2,METHOD("decimalDigitCharacterSet","@",predefined_set),
 LIST(charset_methods,2,{"characterIsMember:","c12@0:4S8",(imp)scalar_member},
      {"longCharacterIsMember:","c12@0:4L8",(imp)scalar_member});
 static id string_from_file(id,const char *,id,unsigned,id *);
+static signed char write_string(id,const char *,id,signed char,unsigned,id *);
 LIST(string_class,3,METHOD("defaultCStringEncoding","I",default_encoding),
      {"stringWithContentsOfFile:encoding:error:","@20@0:4@8I12^@16",(imp)string_from_file},
      {"stringWithCString:encoding:","@16@0:4*8I12",(imp)from_cstring});
-LIST(string_methods,11,METHOD("UTF8String","*",path_bytes),METHOD("length","I",string_length),
+LIST(string_methods,12,METHOD("UTF8String","*",path_bytes),METHOD("length","I",string_length),
+     {"writeToFile:atomically:encoding:error:","c24@0:4@8c12I16^@20",(imp)write_string},
      {"initWithString:","@12@0:4@8",(imp)init_string},
      {"stringByAppendingString:","@12@0:4@8",(imp)appended_string},
      {"substringToIndex:","@12@0:4I8",(imp)substring_to},

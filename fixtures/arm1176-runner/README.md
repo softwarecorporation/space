@@ -204,18 +204,29 @@ not firmware artwork. The default UIKit key handler maps Ctrl-Q to
 
 The QEMU check refuses an unfocused work loan, then verifies blank scanout
 before a click, `space` after typing, the pressed New button and an empty
-first line after the guest's `newButtonPressed` runs. It quits, relaunches
+first line after the guest's `newButtonPressed` runs. It types `draft`, clicks
+Save and appends `s` to verify editing continues. It quits, relaunches
 in the same VM with `/Applications/TextEdit.app/note` as argv[1], checks
 the selected file's `read me` text, appends ` again` and checks both exits
 for status 0. The test adds a read-only resource without editing the executable.
 
 The app requests MacRoman through `stringWithContentsOfFile:encoding:error:`.
-Foundation reads only through the existing selected-resource streams. The
+Bundle reads still use the existing selected-resource streams. The
 SDK check also covers ASCII and UTF-8 validation, mutable strings, missing
 and unselected paths, embedded NUL and the 255-byte decoded UTF-8 limit.
-Failure returns nil with a null error pointer. Requesting an `NSError` on
-failure still traps. The Open button asks for an external app and Save
-requests a file write. Both currently fault. Neither authority is granted.
+After New, Save calls `writeToFile:atomically:encoding:error:` without a
+confirmation sheet. A QEMU memory capture after typing the final `s` showed
+the linked Darwin scratch row `/tmp/mynewfile.txt` still held exactly `draft`.
+This is temporary storage, erased on teardown. Only the main guest can read
+and overwrite direct `/tmp` children through these string methods. The
+translator checks the path and guest span before opening, closes each private
+descriptor and leaves ARM stdio read-only. The SDK test checks MacRoman and
+UTF-8, shorter overwrites, relaunch cleanup and refusal of traversal, atomic
+writes, unencodable text and bundle writes.
+
+Failure returns nil or NO with a null error pointer. Requesting an `NSError`
+on failure still traps. This affects Save before New (no destination) and
+Save on a selected read-only document. Open requires external MobileFinder.
 
 **Pool link dependency versus receiver.** Foundation from the [iPhone OS 1.0 1A543a restore](https://ipsw.me/download/iPhone1,1/1A543a) matches the release's install name, timestamp `1180212645`, current version `610.0.0` and compatibility `300.0.0` (dylib SHA-256 `572af84d8c66991aa87083eb4d20cfa2fe94d755113a2baf2f01434f0681ac98`). Its `.objc_class_name_NSAutoreleasePool` nlist has `N_ABS|N_EXT`, section 0, value **0**. This is a link dependency, not a class pointer or a nullable implementation. Sudoku has a zero-addend external `ARM_RELOC_VANILLA` targeting `__DATA,__data` at `0x6004`. Space accepts that form for this Foundation symbol only; it does not map address zero. The `alloc` and `init` calls at `0x2564` and `0x2574` use the connected class from `__OBJC,__cls_refs` at `0x8000` and the selector slots at `0x8044` and `0x8048`.
 

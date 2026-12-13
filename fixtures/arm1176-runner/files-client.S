@@ -61,7 +61,7 @@ commands_end:
     ldr ip,[pc]               // NSStringFromSelector
     ldr pc,[ip]
     .long 0x6038
-.org 0x1500
+.org 0x1440
 observer: .incbin "files.text"
 .org 0x427c
 .incbin "files-methods.bin"
