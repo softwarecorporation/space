@@ -1389,13 +1389,14 @@ sed -n '/^space> darwinrun pipe check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - 
 echo 'PASS: Foundation drains pipes, decodes UTF-8 after EOF, rejects malformed text and refuses live empty pipes'
 
 run_linked task "$SPACE_DIR/fixtures/darwin-task/task.macho" \
-  'darwinrun task check\ndarwinrun task null\ndarwinrun task launch\ndarwinrun task null\ndarwinrun task check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
+  'darwinrun task check\ndarwinrun task null\ndarwinrun task duplicate\ndarwinrun task launch\ndarwinrun task duplicate\ndarwinrun task null\ndarwinrun task check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 task_ok=('space> darwinrun task check' 'NSTask: PASS' 'darwin: process exit 0')
 task_null=('space> darwinrun task null' 'NSTask: null streams PASS' 'darwin: process exit 0')
+task_dup=('space> darwinrun task duplicate' 'NSTask: duplicate streams PASS' 'darwin: process exit 0')
 sed -n '/^space> darwinrun task check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
-  "${task_ok[@]}" "${task_null[@]}" 'space> darwinrun task launch' 'NSTask: sending launch' 'darwin: process exit 127' \
-  "${task_null[@]}" "${task_ok[@]}" 'space> halt' '  halting on request')
-echo 'PASS: unlaunched tasks copy arguments and retain pipes and null handles before and after refused launch'
+  "${task_ok[@]}" "${task_null[@]}" "${task_dup[@]}" 'space> darwinrun task launch' 'NSTask: sending launch' 'darwin: process exit 127' \
+  "${task_dup[@]}" "${task_null[@]}" "${task_ok[@]}" 'space> halt' '  halting on request')
+echo 'PASS: task arguments, null handles and independent pipe duplicates before and after refused launch'
 
 thread_client="$SPACE_DIR/fixtures/darwin-thread/thread.macho"
 run_linked thread "$thread_client" \

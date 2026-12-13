@@ -37,6 +37,14 @@ task must leave the replacement and pipe usable. Literal `/dev/null` opens
 must enforce read-only and write-only access; `/dev/nullx` must fail with
 `ENOENT`. Success prints `NSTask: null streams PASS` and exits 0.
 
+`darwinrun task duplicate` assigns a pipe to standard output and duplicates
+its writer with `F_DUPFD` and its reader with `F_DUPFD_CLOEXEC`. The client
+checks that flags belong to each descriptor, slot 12 cannot be allocated
+twice, and invalid minima fail. Releasing the task closes the originals.
+The duplicate reader must report `EAGAIN` while its writer is live, deliver
+all three queued bytes after the writer closes, then return EOF. This tests
+ownership inside one activation, not inheritance by a child.
+
 `darwinrun task launch` must print `NSTask: sending launch` and exit 127;
 if `launch` returns, the client exits 90 instead. Do not use `launch` as a
 negative test on macOS: it requests an actual launch of `/usr/bin/true`.
@@ -51,6 +59,6 @@ bash fixtures/darwin-task/rebuild.sh \
   .amp/in/orb-backup/task-null-fixture
 ```
 
-The script compares the result byte-for-byte with `task.macho` (19,296 bytes;
-SHA-256 `4c5b5082121ed7c1ebeaee09c1b36273bc2528256dca51d471e04449a8605c5d`).
+The script compares the result byte-for-byte with `task.macho` (23,432 bytes;
+SHA-256 `c5a0072394128ab3670390f9e6bc46775c739fa6c86fa9cb73f8c736e43c214b`).
 The x86_64 PIE binds `_OBJC_CLASS_$_NSTask` at Foundation ordinal 2.

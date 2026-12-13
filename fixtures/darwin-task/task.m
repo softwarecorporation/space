@@ -106,6 +106,32 @@ static int closed_fd(int fd) {
     return read(fd, &byte, 1) == -1 && errno == EBADF;
 }
 
+static int duplicate_streams(void) {
+    NSTask *task = [[NSTask alloc] init];
+    NSPipe *pipe = [[NSPipe alloc] init];
+    if (!task || !pipe) return 1;
+    [task setStandardOutput:pipe];
+    int r = [[pipe fileHandleForReading] fileDescriptor];
+    int w = [[pipe fileHandleForWriting] fileDescriptor];
+    [pipe release];
+    if (fcntl(w, F_SETFD, FD_CLOEXEC)) return 2;
+    int writer = fcntl(w, F_DUPFD, 12);
+    if (writer != 12 || fcntl(writer, F_GETFD) || fcntl(w, F_GETFD) != FD_CLOEXEC) return 3;
+    if (fcntl(w, F_DUPFD, 12) != -1 || errno != EMFILE) return 4;
+    if (fcntl(w, F_DUPFD, 13) != -1 || errno != EINVAL) return 5;
+    if (fcntl(w, F_DUPFD, -1) != -1 || errno != EINVAL) return 6;
+    int reader = fcntl(r, F_DUPFD_CLOEXEC, 0);
+    if (reader != 7 || fcntl(reader, F_GETFD) != FD_CLOEXEC || fcntl(r, F_GETFD)) return 7;
+    [task release];
+    if (!closed_fd(r) || fcntl(w, F_DUPFD, 0) != -1 || errno != EBADF) return 8;
+    unsigned char data[] = {'a', 0, 0xff}, bytes[sizeof data];
+    if (read(reader, bytes, 1) != -1 || errno != EAGAIN) return 9;
+    if (write(writer, data, sizeof data) != sizeof data || close(writer)) return 10;
+    if (read(reader, bytes, sizeof bytes) != sizeof bytes || memcmp(data, bytes, sizeof data)) return 11;
+    if (read(reader, bytes, 1) != 0 || close(reader)) return 12;
+    return puts("NSTask: duplicate streams PASS") < 0 ? 13 : 0;
+}
+
 static int null_streams(void) {
     NSTask *task = [[NSTask alloc] init];
     NSFileHandle *input = [NSFileHandle fileHandleWithNullDevice];
@@ -163,6 +189,7 @@ int main(int argc, char **argv) {
     if (argc != 2) return 64;
     if (!strcmp(argv[1], "check")) return check();
     if (!strcmp(argv[1], "null")) return null_streams();
+    if (!strcmp(argv[1], "duplicate")) return duplicate_streams();
     if (strcmp(argv[1], "launch")) return 64;
     NSTask *task = [[NSTask alloc] init];
     if (!task) return 1;

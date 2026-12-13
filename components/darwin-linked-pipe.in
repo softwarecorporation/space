@@ -31,6 +31,8 @@ fn darwin-bundle-pipe(frame: Int) -> Int {
   return -24 // EMFILE
 }
 
+const DARWIN-F-DUPFD = 0
+const DARWIN-F-DUPFD-CLOEXEC = 67
 const DARWIN-F-GETFL = 3
 const DARWIN-F-SETFL = 4
 const DARWIN-F-GETOWN = 5
@@ -39,6 +41,21 @@ const DARWIN-O-NONBLOCK = 4
 fn darwin-linked-pipe-fcntl(fd: Int, cmd: Int, arg: Int) -> Int {
   let backing = darwin-linked-pipe-backing(fd)
   if backing == 0 { return DARWIN-EBADF }
+  if cmd == DARWIN-F-DUPFD || cmd == DARWIN-F-DUPFD-CLOEXEC {
+    // arg is an unsigned 32-bit minimum in the guest descriptor namespace.
+    if arg >= DARWIN-PIPE-FD-BASE + DARWIN-PIPE-FD-COUNT { return DARWIN-EINVAL }
+    for slot in 0..DARWIN-PIPE-FD-COUNT {
+      let guest = DARWIN-PIPE-FD-BASE + slot
+      if guest >= arg && darwin-pipe-fds[slot] == 0 {
+        let copy = darwin-sys-dup(backing)
+        if copy < 0 { return -24 }
+        if cmd == DARWIN-F-DUPFD-CLOEXEC { darwin-sys-fcntl(copy, DARWIN-F-SETFD, DARWIN-FD-CLOEXEC) }
+        darwin-pipe-fds[slot] = copy
+        return guest
+      }
+    }
+    return -24 // EMFILE
+  }
   // These nonblocking rings never register a SIGIO/SIGURG recipient.
   if cmd == DARWIN-F-GETOWN { return 0 }
   if cmd == DARWIN-F-GETFL {

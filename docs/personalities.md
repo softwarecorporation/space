@@ -1656,7 +1656,13 @@ Each activation can own up to four pipes backed by the existing 4 KiB rings.
 There is no blocking scheduler or `SIGPIPE` delivery here: an empty live pipe
 or full ring returns `EAGAIN`; writing after the last reader closes returns
 `EPIPE`. No descriptors pass to a child process. Linked `fcntl` checks pipe
-ownership before returning status or changing close-on-exec flags. Sloth
+ownership before returning status, changing flags or duplicating an endpoint.
+`F_DUPFD` and `F_DUPFD_CLOEXEC` select the lowest free pipe slot (5–12)
+at or above the requested minimum. A minimum outside 0–12 returns `EINVAL`;
+no qualifying free slot returns `EMFILE`. Only the latter command sets the
+copy's close-on-exec flag. The [task client](../fixtures/darwin-task/) releases
+the original pipe through `NSTask`, then transfers binary data through the
+copies and checks EOF after the final writer closes. Sloth
 queries `F_GETOWN` at `0x10000a6bd`. A live pipe has no signal recipient;
 a closed descriptor returns `EBADF`. Regular-file `fcntl` is not implemented.
 

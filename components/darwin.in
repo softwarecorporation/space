@@ -431,43 +431,23 @@ fn darwin-sys-dup2(oldfd: Int, newfd: Int) -> Int {
   if newfd < 0 || newfd >= VFS-MAX-FDS {
     return DARWIN-EBADF
   }
+  // Retain before replacement: the target can refer to the same endpoint.
+  let record = 0
   if vfs-stream-valid(oldfd) != 0 {
     if newfd < 3 { return DARWIN-ENOSYS }
     vfs-stream-retain(oldfd)
-    let source = vfs-fd-table + oldfd * 32
-    let pair = load64(source)
-    let side = load64(source + 8)
-    if vfs-fd-valid(newfd) != 0 { darwin-sys-close(newfd) }
-    vfs-stream-publish(newfd, pair, side)
-    darwin-fd-cloexec = darwin-fd-cloexec & (0 - 1 - (1 << newfd))
-    return newfd
-  }
-  // Retain before replacement; target may share this same open file.
-  let record = 0
-  if oldfd >= 3 && darwin-fd-is-pipe(oldfd) == 0 {
+  } else if darwin-fd-is-pipe(oldfd) != 0 {
+    darwin-pipe-retain(darwin-pipe-slot(oldfd), darwin-pipe-end(oldfd))
+  } else if oldfd >= 3 {
     record = vfs-fd-open-file(oldfd)
     if record == 0 { return DARWIN-ENOMEM }
     store64(record + 8, load64(record + 8) + 1)
   }
-  // Retain first: the target may already reference this same pipe endpoint.
-  if darwin-fd-is-pipe(oldfd) != 0 {
-    darwin-pipe-retain(darwin-pipe-slot(oldfd), darwin-pipe-end(oldfd))
+  if newfd < 3 { vfs-fd-clear(newfd) }
+  else if vfs-fd-valid(newfd) != 0 { darwin-sys-close(newfd) }
+  for word in 0..4 {
+    store64(vfs-fd-table + newfd * 32 + word * 8, load64(vfs-fd-table + oldfd * 32 + word * 8))
   }
-  // Close target if already open (ignore close errors per POSIX).
-  if vfs-fd-valid(newfd) != 0 {
-    if darwin-fd-is-pipe(newfd) != 0 {
-      let idx = darwin-pipe-slot(newfd)
-      let end = darwin-pipe-end(newfd)
-      darwin-pipe-release(idx, end)
-    }
-    vfs-fd-clear(newfd)
-  }
-  let obase = vfs-fd-table + oldfd * 32
-  let nbase = vfs-fd-table + newfd * 32
-  store64(nbase + 0, load64(obase + 0))
-  store64(nbase + 8, load64(obase + 8))
-  store64(nbase + 16, load64(obase + 16))
-  store64(nbase + 24, load64(obase + 24))
   store64(vfs-fd-table + VFS-MAX-FDS * 32 + newfd * 8, record)
   // Clear close-on-exec for the new fd.
   darwin-fd-cloexec = darwin-fd-cloexec & (-1 - (1 << newfd))
@@ -549,16 +529,12 @@ fn darwin-sys-access(path: Int, mode: Int) -> Int {
 
 // Duplicate descriptor metadata while sharing the regular-file offset record.
 fn darwin-sys-dup(fd: Int) -> Int {
-  if vfs-stream-valid(fd) != 0 {
-    let copy = vfs-stream-dup(fd)
-    if copy >= 0 { darwin-fd-cloexec = darwin-fd-cloexec & (0 - 1 - (1 << copy)) }
-    return copy
-  }
   if vfs-fd-valid(fd) == 0 {
     return DARWIN-EBADF
   }
   let nfd = vfs-fd-alloc()
   if nfd < 0 {
+    if vfs-stream-valid(fd) != 0 { return -24 }
     return DARWIN-ENOSYS
   }
   if fd < 3 {
