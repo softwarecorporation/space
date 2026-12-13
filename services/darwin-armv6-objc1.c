@@ -240,8 +240,8 @@ int arm_objc1_links(const unsigned char *file, const struct arm_image *a,
     if (!objc) return 1;
     const struct arm_section *cls=v.s[objc_class], *meta=v.s[objc_meta], *mods=v.s[objc_modules];
     if (!cls || !meta || !mods || cls->size!=meta->size || mods->size%16) return 0;
-    unsigned stride=record;
-    if (cls->size%record && v.s[objc_category]) stride=64;
+    /* Early linkers also pad class pairs in modules without categories. */
+    unsigned stride=cls->size%record ? 64 : record;
     if (cls->size<record || (cls->size-record)%stride || (cls->size-record)/stride>=classes) return 0;
     unsigned local=1+(cls->size-record)/stride, cat_bytes=0, method_bytes=0;
     for (unsigned i=1;i<local;++i) {
@@ -306,7 +306,7 @@ int arm_objc1_links(const unsigned char *file, const struct arm_image *a,
         if (!patch(out,out->registered_protocol,isa)) return 0;
     }
     const struct arm_section *info=v.s[objc_image_info];
-    if (info ? info->size%8 : !out->categories) return 0;
+    if (info ? info->size%8 : !out->categories && stride==record) return 0;
     for (unsigned i=0;info && i<info->size;i+=8) {
         const unsigned char *p=file+info->offset+i;
         if (word(p) || (word(p+4)&~64u)) return 0;

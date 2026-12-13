@@ -107,6 +107,7 @@ static void run_url(id self,const char *sel,id url) {
     int ticket=uikit_wait(window,0,0,0);
     if (ticket<=0) __builtin_trap();
     int nav_contact=0;
+    int after_key=0;
     for (;;) {
         foundation_run_main();
         if (ui_state.indicators) advance_indicators(window);
@@ -116,7 +117,11 @@ static void run_url(id self,const char *sel,id url) {
             objc_msgSend(pool,"release");
         }
         struct focused_turn turn;
-        if (uikit_wait(window,ticket,&turn,ui_state.indicators!=0 || foundation_main_pending())!=1) __builtin_trap();
+        /* A heartbeat may submit work after polling for its results. Give
+         * it one more turn after input without spinning while idle. */
+        int timed=ui_state.indicators!=0 || foundation_main_pending() || (after_key && ui_state.heartbeat_view);
+        if (uikit_wait(window,ticket,&turn,timed)!=1) __builtin_trap();
+        after_key=turn.type==focus_key;
         if (turn.type==focus_idle) continue;
         if (ui_state.sheet) { sheet_event(window,&turn); nav_contact=0; continue; }
         struct key_event key;

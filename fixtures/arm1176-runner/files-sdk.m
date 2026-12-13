@@ -151,6 +151,11 @@ int observer(unsigned mode) {
             [line characterAtIndex:2]!=0xde00 || [line characterAtIndex:3]!='\n' || !eq([line UTF8String],lineBytes)) return 17;
         if ([r[7] stringWithCString:"\xc3\x28" encoding:enc]!=nil) return 18;
         NSString *prefix=[r[7] stringWithCString:"123\n" encoding:NSASCIIStringEncoding];
+        NSString *copy=[[r[7] alloc] initWithString:line];
+        NSString *joined=[prefix stringByAppendingString:[copy substringToIndex:3]];
+        [copy release];
+        if ([joined length]!=7 || !eq([joined UTF8String],"123\n\xc3\xa9\xf0\x9f\x98\x80") ||
+            [prefix length]!=4 || [[line substringToIndex:0] length]) return 23;
         NSMutableString *text=[[r[8] stringWithCapacity:255] retain];
         // The fragile ObjC1 class record starts with isa and superclass.
         if ([text class]!=r[8] || ((Class *)r[8])[1]!=r[7] || [text length]) return 20;

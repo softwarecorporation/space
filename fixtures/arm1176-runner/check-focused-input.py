@@ -52,7 +52,8 @@ async def check_pointer(case,vm,read,qmp):
     if mode=='T': assert b'launcher opened' in end,end
 
 
-async def check_terminal(vm,read,qmp,out,size):
+async def check_terminal(vm,read,qmp,out,version):
+    size={19:b'0 0',69:b'19 50',85:b'15 41'}[version]
     project=runpy.run_path(str(Path(__file__).with_name('check-work-scanout.py')))['text_run']
     vm.stdin.write(b'fb mode 640 480\n')
     assert b'640x480' in await read(b'space> ')
@@ -63,10 +64,12 @@ async def check_terminal(vm,read,qmp,out,size):
             await asyncio.sleep(.075)
     async def screen(name,lines):
         path=out/(name+'.ppm')
-        # Project the release's green foreground independently of the guest.
+        # The split editor has black text on white, the later releases green on black.
         expected=bytearray(640*18*len(lines)*3)
-        for channel,ink in enumerate((26,230,26)):
+        for channel,ink in enumerate((0,0,0) if version==19 else (26,230,26)):
             plane=bytearray(len(expected))
+            if version==19:
+                plane=bytearray(b'\xff'*960+b'\0'*960)*(18*len(lines))
             for i,line in enumerate(lines):
                 project(plane,640,0,1,(640,18*len(lines)),'sans',line,(5,13+i*18),13/8,1,ink,1)
             expected[channel::3]=plane[channel::3]
@@ -79,6 +82,23 @@ async def check_terminal(vm,read,qmp,out,size):
     for attempt in range(2):
         vm.stdin.write(b'darwinrun --display-info --focused-work-surface Terminal\n')
         await read(b'Child process: 2\nmaster fd: 7\n')
+        if version==19:
+            # v19 submits ls -l on startup. Only its lower text view accepts input.
+            first=b'$ ls: not found'
+            await screen(f'prompt-{attempt}',[first,b'$ '])
+            await keys('x')
+            for cmd in ['mouse_move -430 -230','mouse_button 1','mouse_button 0']:
+                await qmp('human-monitor-command',**{'command-line':cmd})
+                await asyncio.sleep(.12)
+            await keys('echo hello\n')
+            await screen('output',[first,b'$ hello',b'$ '])
+            await keys('stty size\n')
+            await screen('size',[first,b'$ hello',b'$ '+size,b'$ '])
+            await qmp('human-monitor-command',**{'command-line':'sendkey tab'})
+            end=await read(b'space> ')
+            assert b'launcher opened' in end and b'event source unavailable\ndarwin: process exit 1' in end,end
+            print('PASS MobileTerminal v19: split editor focus, guest PTY output and focus revocation')
+            return
         await screen(f'prompt-{attempt}',[b'$ ',b''])
         if attempt:
             await keys('stty size\n')
@@ -102,7 +122,7 @@ async def check_terminal(vm,read,qmp,out,size):
             await keys('exit 43\n')
             # Both releases reap the child but their SIGCHLD handlers exit 1.
             assert await read(b'space> ')==b'ARM interpreted _exit\ndarwin: process exit 1\nspace> '
-    print('PASS MobileTerminal: guest PTY output, child exit, clean relaunch and focus revocation')
+    print('PASS MobileTerminal: guest PTY output, relaunch and focus revocation')
 
 
 async def check(image, out, launch=False, pointer=None, terminal=False):
@@ -185,6 +205,7 @@ if __name__=='__main__':
     image,out=map(lambda s:Path(s).resolve(),sys.argv[1:3])
     if sys.argv[3:]==['--pointer']:
         for case in [('P',1),('P',1.5),*((m,1) for m in 'IDNFSHBKT')]: asyncio.run(check(image,out,pointer=case))
-    elif sys.argv[3:]==['--terminal']: asyncio.run(check(image,out,terminal=b'15 41'))
-    elif sys.argv[3:]==['--terminal-v69']: asyncio.run(check(image,out,terminal=b'19 50'))
+    elif sys.argv[3:]==['--terminal']: asyncio.run(check(image,out,terminal=85))
+    elif sys.argv[3:]==['--terminal-v69']: asyncio.run(check(image,out,terminal=69))
+    elif sys.argv[3:]==['--terminal-v19']: asyncio.run(check(image,out,terminal=19))
     else: asyncio.run(check(image,out,sys.argv[3:]==['--launch']))

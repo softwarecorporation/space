@@ -538,4 +538,6 @@ To reproduce MobileTerminal's launch and control cases, add `--mobileterminal /p
 
 Use `--mobileterminal-v69 /path/to/v69/Terminal.app` with `check-arm1176-macho.py` alone or alongside v85. Each bundle runs separately with the same selected ARM shell. After exit and relaunch, `stty size` must render `19 50` for v69 and `15 41` for v85, matching each executable's `forkpty` arguments. Neither release is redistributed.
 
+Add `--mobileterminal-v19 /path/to/v19/Terminal.app` for the original split editor. Its ObjC1 class and metaclass records use a 64-byte stride without categories or `__image_info`. The gate changes one padding byte in each section separately and requires refusal before entry. With the original executable it checks the startup `ls` diagnostic, clicks the editor, compares `hello` and `0 0` against scanout and revokes focus with Tab. The v19 check does not assert child reaping or relaunch.
+
 Pass `--iphone-sdk "$IPHONE_SDK"` to `check-arm1176-macho.py` to compile the termination clients against the SDK's `stdlib.h` and `unistd.h` (verified with iPhoneOS 9.3 headers and an ARMv6 iOS 2.0 target). Without that option the same functions use freestanding declarations. No Apple runtime is linked into the translator. Neither the original app nor a snapshot of its code or data is redistributed here.

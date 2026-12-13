@@ -260,6 +260,16 @@ def ordinary_launches(root, out, args, cases, common, boot):
                     resources=(*resources,'Guest/bin/sh'))
         subprocess.run([sys.executable,root/'fixtures/arm1176-runner/check-focused-input.py',image,work,option],check=True)
 
+    if args.mobileterminal_v19:
+        terminal=(args.mobileterminal_v19/'Terminal').read_bytes()
+        assert hashlib.sha256(terminal).hexdigest()=='f6b300ce378eaa247da3d59e4114e64e95b418763a45b7b6b61e8cfa2b271fe0'
+        header='ARMv6 entry 1f30 segments 6 dylibs 8 imports 30 indirect 41 relocations 19\n'
+        check_terminal(args.mobileterminal_v19,'mobileterminal-v19',(),header,'--terminal-v19')
+        for label,offset in [('meta',0x3170),('class',0x31f0)]:
+            changed=bytearray(terminal)
+            changed[offset]=1
+            exe=out/('v19-'+label+'.macho'); exe.write_bytes(changed)
+            check('v19-padding-'+label,exe,[('darwinrun control',header+'ARM unsupported ObjC1 class graph; no entry\ndarwin: process exit 2')])
     if args.mobileterminal_v69:
         terminal=(args.mobileterminal_v69/'Terminal').read_bytes()
         assert hashlib.sha256(terminal).hexdigest()=='7b0175ee59f9ac611bc2df8ad0b3852b2bb38ffb208b8779b43d134b706dd2fe'
@@ -378,6 +388,7 @@ def main():
     parser.add_argument('--sudoku', type=Path, help='unchanged Sudoku.app/Sudoku in its original flat bundle (not redistributed)')
     parser.add_argument('--mobileterminal', type=Path, help='check binding of the original MobileTerminal v85 Terminal.app bundle')
     parser.add_argument('--mobileterminal-v69', type=Path, help='exercise the original MobileTerminal v69 Terminal.app bundle')
+    parser.add_argument('--mobileterminal-v19', type=Path, help='exercise the original split-editor MobileTerminal v19 bundle')
     parser.add_argument('--chess', type=Path, help='check binding of the original iPhone Chess r23 Chess.app bundle')
     args = parser.parse_args()
     if args.cf_owner and not args.iphone_sdk:
@@ -392,7 +403,7 @@ def main():
     (app / 'Contents/Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': 'arm'}))
     shutil.copyfile(args.runner, app / 'Contents/MacOS/arm')
     run = lambda *cmd: subprocess.run(cmd, check=True, cwd=out)
-    if args.iphone_sdk or args.mobileterminal or args.mobileterminal_v69:
+    if args.iphone_sdk or args.mobileterminal or args.mobileterminal_v69 or args.mobileterminal_v19:
         run('clang-19','-target','armv6-none-eabi','-marm','-ffixed-r9','-Os','-ffreestanding',
             '-fno-stack-protector','-c',src/'shell.c','-o','shell.o')
         run('ld.lld-19','-m','armelf','-T',src/'shell.ld','--oformat=binary','shell.o','-o','shell.text')

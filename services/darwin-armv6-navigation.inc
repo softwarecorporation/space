@@ -209,6 +209,8 @@ static signed char handle_event(id app,const char *sel,const unsigned *event) {
         return 1;
     }
     id target=((struct window *)ui_state.key)->mouse_down;
+    if (event[2]==focus_down && kind(target,&uikit_text_view))
+        objc_msgSend(target,"becomeFirstResponder");
     const char *action=event[2]==focus_down ? "mouseDown:" : event[2]==focus_drag ? "mouseDragged:" : event[2]==focus_up ? "mouseUp:" : 0;
     if (!target || !action || !objc_msgSend(target,"respondsToSelector:",action)) return 0;
     objc_msgSend(target,action,event); return 1;

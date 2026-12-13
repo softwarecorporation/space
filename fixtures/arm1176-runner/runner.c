@@ -207,6 +207,8 @@ static const unsigned char dispatch[] = {
 #include "msg-send.inc"
 }, fill[] = {
 #include "memset.inc"
+}, strlen_code[] = {
+#include "strlen.inc"
 }, decimal_code[] = {
 #include "atoi.inc"
 }, mask_code[] = {
@@ -467,6 +469,7 @@ static const struct arm_export exports[] = {
     MACH("_pthread_key_create",key_create), MACH("_pthread_setspecific",set_specific), MACH("_pthread_getspecific",get_specific),
     SEND(objc_msgSend), SEND(objc_msgSendSuper), SEND(objc_msgSend_stret), SEND(objc_msgSendSuper_stret),
     {libsystem, "_memset", 0x182000, rd|ex, sizeof fill, fill},
+    {libsystem, "_strlen", 0x182800, rd|ex, sizeof strlen_code, strlen_code},
     {coregraphics, "_CGRectContainsPoint", 0x186000, rd|ex, sizeof point_query, point_query},
     {coregraphics, "_CGAffineTransformMakeTranslation", 0x186800, rd|ex, sizeof translation, translation},
 #define COLOR(name) {coregraphics,"_CGColor" #name,VA_CGColor##name,rd|ex,0,NULL}

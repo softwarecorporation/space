@@ -113,6 +113,27 @@ static void change_string(id self,const char *cmd,id other) {
     for (unsigned i=0;i<bytes;++i) out[offset+i]=p[i];
     out[offset+bytes]=0;
 }
+static id init_string(id self,const char *cmd,id other) {
+    change_string(self,cmd,other);
+    return self;
+}
+static id appended_string(id self,const char *cmd,id other) {
+    id result=foundation_copy_utf8(path_bytes(self,0));
+    if (!result) return 0;
+    change_string(result,"appendString:",other);
+    return autorelease(result,0);
+}
+static id substring_to(id self,const char *cmd,unsigned units) {
+    const unsigned char *p=(const unsigned char *)path_bytes(self,0);
+    unsigned offset=0;
+    while (units) {
+        int c=next_scalar(p,4,&offset);
+        if (c<=0 || (c>=0x10000 && units==1)) __builtin_trap();
+        units-=1+(c>=0x10000);
+    }
+    id result=copy_bytes((id)&fs_string,p,offset);
+    return result ? autorelease(result,0) : 0;
+}
 struct scalar_range { unsigned first,last; };
 static const struct scalar_range digits[]={
 #include "darwin-decimal.inc"
@@ -159,7 +180,10 @@ LIST(charset_methods,2,{"characterIsMember:","c12@0:4S8",(imp)scalar_member},
      {"longCharacterIsMember:","c12@0:4L8",(imp)scalar_member});
 LIST(string_class,2,METHOD("defaultCStringEncoding","I",default_encoding),
      {"stringWithCString:encoding:","@16@0:4*8I12",(imp)from_cstring});
-LIST(string_methods,8,METHOD("UTF8String","*",path_bytes),METHOD("length","I",string_length),
+LIST(string_methods,11,METHOD("UTF8String","*",path_bytes),METHOD("length","I",string_length),
+     {"initWithString:","@12@0:4@8",(imp)init_string},
+     {"stringByAppendingString:","@12@0:4@8",(imp)appended_string},
+     {"substringToIndex:","@12@0:4I8",(imp)substring_to},
      METHOD("cString","r*",path_bytes),
      {"componentsSeparatedByString:","@12@0:4@8",(imp)components},
      {"rangeOfCharacterFromSet:","{_NSRange=II}12@0:4@8",(imp)first_member},

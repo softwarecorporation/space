@@ -2641,6 +2641,15 @@ consume input: master writes return `EAGAIN`. `waitpid` reports the latest
 stop or continuation once with `WUNTRACED` or `WCONTINUED`, without reaping.
 Only termination delivers `SIGCHLD`. Guest PIDs never select host processes.
 
+MobileTerminal v19 uses separate output and input views. In QEMU, a key before
+focus leaves the command untouched. Clicking the lower editor lets the app
+submit `echo hello` and `stty size`. The latter prints `0 0` because this
+release passes no window size. Its startup `ls -l` reports `ls: not found`.
+The app polls output before submitting input, so UIKit gives its heartbeat
+one follow-up turn after a key. Tab revokes focus and ends the activation.
+This is not a clean exit: v19 keeps reading after child EOF. The exit and
+relaunch checks below cover v69 and v85 only.
+
 MobileTerminal's child looks for `/bin/login` and falls back to `/bin/sh`.
 Only a running PTY child can resolve `/bin/sh`, and only when the packager
 selects `Guest/bin/sh` in the current bundle. No host paths participate.
