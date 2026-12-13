@@ -131,9 +131,9 @@ void field_dealloc(struct projected_field *field) {
     appkit_send(field->run,"release");
     appkit_super_dealloc(field,field_class);
 }
-static uint32_t field_ink(const struct projected_field *field) {
+static uint32_t run_ink(const struct text_run *run) {
     extern __attribute__((visibility("hidden"))) const void *const foreground_key;
-    if (!field->run) return ink;
-    const struct color_value *color=appkit_send(field->run->attributes,"objectForKey:",foreground_key);
+    if (!run) return ink;
+    const struct color_value *color=appkit_send(run->attributes,"objectForKey:",foreground_key);
     return color ? opaque_rgb(color) : ink;
 }

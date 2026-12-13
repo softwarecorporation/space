@@ -993,7 +993,12 @@ static struct objc_url *file_url(const void *cls, const void *source, int direct
 }
 
 struct objc_url *file_url_create(const void *cls, const void *cmd, const void *path)
-{ (void)cmd; return file_url(cls, path, -1); }
+{
+    (void)cmd;
+    struct objc_url *url=file_url(cls,path,-1);
+    if (url && has_deferred_returns()) defer_objc_return(url);
+    return url;
+}
 struct objc_url *file_url_create_dir(const void *cls, const void *cmd, const void *path, signed char directory)
 { (void)cmd; return file_url(cls, path, directory != 0); }
 
@@ -1681,9 +1686,48 @@ const void *manifest_lookup(const char *exe, int main, const void *key)
     return v;
 }
 
+/* Boolean NSArgumentDomain overrides are local to this launch. Read the
+ * guest's saved argv, never the shell alias or executable path as options. */
+static const void *argument_boolean(const struct literal *key)
+{
+    if (!(*(const uint32_t *)0x4ffffff8 & 1)) return NULL;
+    int (*pid)(void)=SYSTEM(getpid);
+    int (*query)(int *,unsigned,void *,size_t *,void *,size_t)=SYSTEM(sysctl);
+    if (!pid || !query) return NULL;
+    int mib[]={1,49,pid()}; /* KERN_PROCARGS2 */
+    struct { int argc; unsigned char bytes[1024+256]; } args;
+    size_t size=sizeof args;
+    if (query(mib,3,&args,&size,NULL,0) || size<sizeof(int) || size>sizeof args) return NULL;
+    const unsigned char *p=args.bytes,*end=p+(size-sizeof(int));
+    const void *result=NULL;
+    int match=0;
+    for (int i=-1;i<args.argc;++i) {
+        const unsigned char *start=p;
+        while (p<end && *p) ++p;
+        if (p==end) return NULL;
+        struct text_span arg={start,p-start};
+        ++p;
+        if (i<1) continue;
+        if (text_equal(arg,"--")) break;
+        if (arg.n && *start=='-') match=0;
+        if (match) {
+            result=text_equal(arg,"YES") ? bool_true : text_equal(arg,"NO") ? bool_false : NULL;
+            match=0;
+        } else if (arg.n>1 && *start=='-' && arg.n-1==literal_length(key,NULL)) {
+            match=1;
+            for (unsigned j=1;j<arg.n;++j)
+                if (start[j]!=literal_unit(key,NULL,j-1)) { match=0; break; }
+        }
+    }
+    return result;
+}
+
 const void *defaults_get(const void *self, const void *sel, const struct literal *key)
 {
     (void)self; (void)sel;
+    validate_preference(key,&current_app_string);
+    const void *argument=argument_boolean(key);
+    if (argument) return argument;
     const void *value = prefs_copy(key, &current_app_string);
     const void *owned = value == bool_true || value == bool_false ? NULL : value;
     if (has_deferred_returns()) {
@@ -1819,6 +1863,8 @@ signed char defaults_bool(const void *self, const void *sel, const struct litera
 {
     (void)self; (void)sel;
     validate_preference(key, &current_app_string);
+    const void *argument=argument_boolean(key);
+    if (argument) return argument==bool_true;
     lock_slots();
     struct slot *s = preference_locked(key, &current_app_string);
     if (!s) s = preference_locked(key, NULL);

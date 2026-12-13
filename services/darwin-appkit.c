@@ -473,7 +473,7 @@ struct menu {
     struct menu_item **items;
     unsigned long count;
     struct menu_item *parent_item; /* non-owning, even when the parent item is detached */
-    unsigned char autoenables;
+    unsigned char autoenables, capacity;
     struct delegate_slot slot;
 };
 _Static_assert(sizeof(struct menu) == 64 && sizeof(struct menu_item) == 32, "menu method ABI");
@@ -589,7 +589,8 @@ struct menu *menu_init_title(struct menu *m, const char *cmd, const void *title)
     (void)cmd;
     if (m->isa != menu_class || m->items || !title || !(*(const uint32_t *)0x4ffffff8 & 1)) appkit_unsupported();
     void *(*allocate)(size_t, size_t) = LIBC(calloc);
-    if (!allocate || !(m->items = allocate(menu_capacity, sizeof *m->items)) ||
+    m->capacity = 8;
+    if (!allocate || !(m->items = allocate(m->capacity, sizeof *m->items)) ||
         !(m->title = appkit_send(title, "copy"))) appkit_unsupported();
     m->autoenables = 1;
     return m;
@@ -664,6 +665,17 @@ void menu_add(struct menu *m, const char *cmd, struct menu_item *i)
     (void)cmd;
     if (!m->items || !i || i->isa != item_class || !i->title || item_owner(i) || m->count >= menu_capacity) appkit_unsupported();
     reject_menu_cycle(m, item_submenu(i));
+    if (m->count==m->capacity) {
+        void *(*allocate)(size_t,size_t)=LIBC(calloc);
+        void (*deallocate)(void *)=LIBC(free);
+        if (!allocate || !deallocate) appkit_unsupported();
+        struct menu_item **items=allocate(2*m->capacity,sizeof *items);
+        if (!items) appkit_unsupported();
+        for (unsigned j=0;j<m->count;++j) items[j]=m->items[j];
+        deallocate(m->items);
+        m->items=items;
+        m->capacity*=2;
+    }
     if (appkit_send(i, "retain") != i) appkit_unsupported();
     m->items[m->count++] = i;
     item_storage(i)->menu = m;
@@ -1026,7 +1038,7 @@ void window_set_initial(struct projected_window *win,const char *cmd,struct proj
 
 struct projected_field { struct projected_control control; const struct text_run *run; };
 _Static_assert(sizeof(struct projected_field)<=88,"NSTextField storage");
-static uint32_t field_ink(const struct projected_field *field);
+static uint32_t run_ink(const struct text_run *run);
 struct button_cell {
     const void *isa; struct projected_control *owner; const char *selector; const void *key;
     const void *action_name; unsigned long target_uid; const void *target; unsigned subscribed;

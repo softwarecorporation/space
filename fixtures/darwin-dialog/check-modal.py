@@ -28,7 +28,7 @@ def composite_catalog(raw,x,y,under):
 
 
 def run(image, out, mode, car=None, scale=1):
-    sloth = mode in ('sloth','sloth-main')
+    sloth = mode in ('sloth','sloth-main','sloth-picker')
     release = mode == 'release' or sloth
     if release:
         # An SDK probe can produce the same pixels. Pin the executable and
@@ -92,7 +92,7 @@ def run(image, out, mode, car=None, scale=1):
                 assert f'darwin: process exit {n}\n'.encode() in data,data
                 return data
             mark=0
-            if mode=='sloth-main':
+            if mode in ('sloth-main','sloth-picker'):
                 left=top=0
                 focus=bytes.fromhex('2466a1')
                 empty='fb7b85060e6d0aa5ea9fc482fee221723039a857866e55a7d0f101896bcf53ce'
@@ -108,7 +108,41 @@ def run(image, out, mode, car=None, scale=1):
                     img=shot(name)
                     # Three outline lines, guest result count, popup title and search focus.
                     return digest(img,538,320,136,66),digest(img,930,767,190,24),digest(img,824,267,38,15),pixel(img,1235,260)
-                for name in ('initial','relaunch'):
+                if mode=='sloth-picker':
+                    cmd('darwinrun --display-info --focused-work-surface Sloth -showProcessBinaries YES -showRegularFiles YES')
+                    wait(lambda: state('binary')[1]=='dd33332392d9aec4bc26a857b60694c8547dc879d4968700c503bb81d1dcc578',
+                         'one of three helper results')
+                    move(-417,241)
+                    hmp('mouse_button 1'); time.sleep(.2); hmp('mouse_button 0')
+                    wait(lambda: digest(shot('expanded'),538,320,380,50)==
+                         'e599b66f958845b070db2cdb238466e337af5b369d62fc6fcecf878b16fc5264',
+                         'expanded path to the running executable')
+                    move(67,-429)
+                    hmp('mouse_button 1')
+                    wait(lambda: pixel(shot('selected'),900,352)==focus,'selected executable')
+                    hmp('mouse_button 0')
+                    for key in ('esc','ret'):
+                        hmp('mouse_button 2')
+                        wait(lambda: digest(shot('file-menu'),626,600,155,33)==
+                             '9bef8eb4b99ad99603fbbb4bebda6e2e1e1f0278c4f3cc0d8c8c918655daeda1',
+                             'Copy "Sloth"')
+                        hmp('mouse_button 0')
+                        hmp('sendkey down')
+                        wait(lambda: pixel(shot('open-with'),810,405)==focus,'Open With')
+                        hmp('sendkey ret')
+                        wait(lambda: digest(shot('select'),626,360,160,17)==
+                             '76d992259862422516f7cf9274d5ab8bd9356fb439795027f8fbf58270bdd242',
+                             'Select...')
+                        hmp('sendkey ret')
+                        wait(lambda: digest(shot('picker-'+key),600,412,725,145)==
+                             '5076b277223af2cb3e61fc7ac69606990eb75effd3943c30c8723e7ef9180826',
+                             'focused Sloth.app in /Applications')
+                        hmp('sendkey '+key)
+                        wait(lambda: pixel(shot('restored-'+key),900,352)==focus,'restored executable selection')
+                    move(350,188)  # Keep the pointer out of the relaunch outline crop.
+                    hmp('sendkey ctrl-q'); status(0)
+                    assert pixel(shot('picker-closed'),514,234)==bytes.fromhex('0b0909')
+                for name in (('relaunch',) if mode=='sloth-picker' else ('initial','relaunch')):
                     cmd('darwinrun --display-info --focused-work-surface Sloth')
                     wait(lambda: state(name)==(empty,zero,'a67d0713464940d109e6fa8c41bc571742847e8c959264f1368baecc65667168',focus),
                          'completed refresh, Any with initial search focus')
@@ -166,7 +200,10 @@ def run(image, out, mode, car=None, scale=1):
                     hmp('sendkey ctrl-q')
                     status(0)
                     assert pixel(shot(name+'-closed'),514,234)==bytes.fromhex('0b0909')
-                print('Sloth: refresh, Devices, Expand All, selection, Open With dismissal, delegate buttons, Read filter, Quit and fresh relaunch passed.')
+                if mode=='sloth-picker':
+                    print('Sloth: executable selection, Open With, picker cancellation and acceptance, Quit and fresh defaults passed.')
+                else:
+                    print('Sloth: refresh, Devices, Expand All, selection, Open With dismissal, delegate buttons, Read filter, Quit and fresh relaunch passed.')
                 return
             if sloth:
                 left,top=700,436

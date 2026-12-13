@@ -11,14 +11,19 @@ static void *foundation_export(const char *name, size_t n)
     return symbol;
 }
 
-static struct projected_window *window_content_init(struct projected_window *w,struct view_rect r)
+static struct projected_window *window_content_init(struct projected_window *w,struct view_rect r,
+                                                     struct projected_control **children,unsigned count)
 {
     if (w->content) appkit_unsupported();
     w->content = new_instance(content_class);
     w->frame = r;
     w->content->frame = (struct view_rect){0,0,r.w,r.h};
     w->title = projected_string("");
-    w->content->subviews = projected_array(NULL,0);
+    w->content->subviews = projected_array(children,count);
+    for (unsigned i=0;i<count;i++) {
+        children[i]->parent=w->content;
+        appkit_send(children[i],"release");
+    }
     return w;
 }
 
@@ -29,7 +34,7 @@ struct projected_window *window_init_rect(struct projected_window *w, const char
     if (w->isa != win_class || style || backing != 2 || defer ||
         !__builtin_isfinite(r.x) || !__builtin_isfinite(r.y) || !(r.w>0 && r.w<=32767 && r.h>0 && r.h<=32767))
         appkit_unsupported();
-    return window_content_init(w,r);
+    return window_content_init(w,r,NULL,0);
 }
 
 unsigned long progress_mask(struct projected_control *c) { return c->autoresizing_mask; }
@@ -469,7 +474,7 @@ static void paint_control(struct projected_control *c,const struct modal *m,int 
             x+=hi(1,(r.w-width)/2);
         }
     } else if (c->isa!=field_class) appkit_unsupported();
-    draw_text(s,r,x,y0,y1,c->disabled ? 0x676f76 : c->isa==field_class ? field_ink((struct projected_field *)c) : ink);
+    draw_text(s,r,x,y0,y1,c->disabled ? 0x676f76 : c->isa==field_class ? run_ink(((struct projected_field *)c)->run) : ink);
 }
 
 #ifdef SPACE_APPKIT_CATALOG

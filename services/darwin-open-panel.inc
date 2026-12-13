@@ -52,6 +52,8 @@ static struct projected_control *panel_control(struct projected_content *view,co
 
 static long track_menu_rows(struct menu *menu,struct view_point at,struct popup *popup,int allow_child)
 {
+    /* Drain delegate temporaries before the next level or action allocates. */
+    struct appkit_pool pool __attribute__((cleanup(pop_pool)))=push_pool();
     if (!popup) {
         const void *delegate=menu_delegate(menu);
         const char *types=action_types(delegate,"menuWillOpen:");
@@ -82,24 +84,29 @@ static long track_menu_rows(struct menu *menu,struct view_point at,struct popup 
     struct menu_item *current=popup ? popup_selected(popup) : NULL;
     int height=0;
     for (unsigned i=0;i<menu->count;i++) height+=item_read(menu->items[i])->separator ? 10 : 36;
-    struct projected_window *w=window_content_init(new_instance(win_class),(struct view_rect){at.x,at.y,240,height});
+    struct projected_window *w=new_instance(win_class);
+    struct view_rect frame={at.x,at.y,240,height};
+    struct projected_control *rows[nib_window_children];
     for (unsigned i=0;i<menu->count;i++) {
         struct menu_item *entry=menu->items[i];
         const struct item_state *s=item_read(entry);
         if ((s->submenu && !allow_child) || (s->separator && s->image)) appkit_unsupported();
         if (s->separator) {
             height-=10;
-            panel_control(w->content,box_class,(struct view_rect){8,height,224,10},NULL);
+            rows[i]=new_instance(box_class);
+            rows[i]->box_type=2;
+            rows[i]->frame=(struct view_rect){8,height,224,10};
             continue;
         }
         if (s->enabled && !s->action && !s->submenu) appkit_unsupported();
         height-=36;
-        struct projected_control *row=panel_control(w->content,s->enabled ? button_class : field_class,
-            (struct view_rect){8,height+2,224,32},NULL);
+        struct projected_control *row=rows[i]=new_instance(s->enabled ? button_class : field_class);
+        row->frame=(struct view_rect){8,height+2,224,32};
         appkit_replace(&row->value,entry,"retain");
         row->uid=i+1;
         if (s->enabled && (!w->initial || entry==current)) w->initial=row;
     }
+    window_content_init(w,frame,rows,menu->count);
     long selected=window_loop((const void *)0x50005000,w,NULL,menu_tracking);
     appkit_send(w,"release");
     return selected;
@@ -162,7 +169,7 @@ void alert_set_style(struct alert *a,const char *cmd,unsigned long style)
 struct projected_window *alert_window(struct alert *a)
 {
     if (!a->window) {
-        a->window=window_content_init(new_instance(win_class),(struct view_rect){0,0,520,208});
+        a->window=window_content_init(new_instance(win_class),(struct view_rect){0,0,520,208},NULL,0);
         a->window->prevents_termination=1;
         a->heading=panel_control(a->window->content,field_class,(struct view_rect){28,138,464,32},a->message);
         a->detail=panel_control(a->window->content,field_class,(struct view_rect){28,100,464,32},a->info);
@@ -206,7 +213,9 @@ signed char workspace_package(struct darwin_launch_slot *workspace,const char *c
     if (workspace!=workspace_shared(workspace_class)) appkit_unsupported();
     char path[1024];
     const void *bundle=selected_application(path,main_bundle_length(path));
-    return bundle && (signed char)(uintptr_t)appkit_send(bundle,"isEqualToString:",name);
+    signed char matches=(signed char)(uintptr_t)appkit_send(bundle,"isEqualToString:",name);
+    appkit_send(bundle,"release");
+    return matches;
 }
 
 #include "darwin-fsref.h"
@@ -284,10 +293,11 @@ long open_panel_run(struct open_panel *p)
     const void *types=p->save.types,*dir=p->save.directory;
     /* Multiple selection permits a singleton. The guest image exposes at
      * most one application, so both modes have the same possible results. */
+    const void *applications=projected_string("/Applications");
     if (!p->files || p->directories ||
         !(signed char)(uintptr_t)appkit_send(dir,"isFileURL") ||
-        !(signed char)(uintptr_t)appkit_send(appkit_send(dir,"path"),"isEqualToString:",
-            projected_string("/Applications"))) appkit_unsupported();
+        !(signed char)(uintptr_t)appkit_send(appkit_send(dir,"path"),"isEqualToString:",applications)) appkit_unsupported();
+    appkit_send(applications,"release");
 
     int matches=!types;
     if (types) {
@@ -299,6 +309,8 @@ long open_panel_run(struct open_panel *p)
             matches=(signed char)(uintptr_t)appkit_send(type,"isEqualToString:",extension) ||
                 (signed char)(uintptr_t)appkit_send(type,"isEqualToString:",uti);
         }
+        appkit_send(extension,"release");
+        appkit_send(uti,"release");
     }
 
     char path[1024];
@@ -316,13 +328,14 @@ long open_panel_run(struct open_panel *p)
     if (!bundle) appkit_unsupported();
     appkit_replace(&p->urls,NULL,"retain");
     struct projected_window *w=&p->save.window;
-    window_content_init(w,(struct view_rect){0,0,mw,mh});
-    panel_control(w->content,field_class,(struct view_rect){36,272,708,36},projected_string("Choose an application"));
+    window_content_init(w,(struct view_rect){0,0,mw,mh},NULL,0);
+    panel_control(w->content,field_class,(struct view_rect){36,272,708,36},NULL)->value=projected_string("Choose an application");
     panel_control(w->content,field_class,(struct view_rect){36,228,708,32},appkit_send(dir,"path"));
     /* Only buttons can activate. With no match, Tab goes directly to Cancel. */
     struct projected_control *choice=panel_control(w->content,matches ? button_class : field_class,
-        (struct view_rect){36,164,708,48},projected_string(matches ? path+start : "No matching applications"));
-    panel_control(w->content,button_class,(struct view_rect){612,36,132,40},projected_string("Cancel"));
+        (struct view_rect){36,164,708,48},NULL);
+    choice->value=projected_string(matches ? path+start : "No matching applications");
+    panel_control(w->content,button_class,(struct view_rect){612,36,132,40},NULL)->value=projected_string("Cancel");
     long result=window_loop((const void *)0x50005000,w,choice,open_dialog);
     appkit_send(w->content,"release"); w->content=NULL;
     appkit_send(w->title,"release"); w->title=NULL;
@@ -331,7 +344,9 @@ long open_panel_run(struct open_panel *p)
         url=appkit_send(url,"fileURLWithPath:isDirectory:",bundle,1);
         if (!url) appkit_unsupported();
         p->urls=projected_array(&url,1);
+        appkit_send(url,"release");
     }
+    appkit_send(bundle,"release");
     return result;
 }
 

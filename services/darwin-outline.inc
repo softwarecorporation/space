@@ -191,13 +191,14 @@ static const void *paint_outline_frame(struct projected_control *c,struct area *
         if (!node) break;
         if (!v->table.display_key) appkit_unsupported();
         const void *value=sort_value(node->model,v->table.display_key);
+        const struct text_run *run=value && *(const void *const *)value==text_run_class ? value : NULL;
         size_t len;
-        const char *text=foundation_ascii(value,&len);
+        const char *text=foundation_ascii(run ? run->string : value,&len);
         if (!text || len>255) appkit_unsupported();
         for (size_t i=0;i<len;i++) if (text[i]<32 || text[i]>126) appkit_unsupported();
         struct area line={body.x,body.y+row*outline_line,body.w,outline_line};
         if (node==root->selection) fill_box(line,y0,y1,focused_edge);
-        draw_text(text,line,line.x+6+16*cursor.level,y0,y1,node==root->selection ? face : ink);
+        draw_text(text,line,line.x+6+16*cursor.level,y0,y1,node==root->selection ? face : run_ink(run));
     }
     *r=(struct area){body.x,r->y+1,body.w,body.y-r->y-2};
     fill_box(*r,y0,y1,paper);

@@ -116,7 +116,8 @@ both rows and changes the count from two to zero. Control-Q asks AppKit to
 terminate through its delegate policy. Both launches exit 0, clear the window
 and return to the shell. Relaunch starts at Any with the filters unchecked.
 This image omits `Defaults.plist`, the sort label reads `(null)` and some
-labels clip. The test does not open a file or reach `NSOpenPanel` in Sloth.
+labels clip. The separate `sloth-picker` run below exposes the executable
+as a readable file and reaches `NSOpenPanel` from Sloth itself.
 
 The search field retains a top-level `NSMenu` as its template. The SDK
 guest checks menu identity, clears the outlet, installs a temporary menu
@@ -627,11 +628,25 @@ menu labels. The method returns `Panel` for the selected application, while
 the picker and URL retain `Panel.app`. Other accessible paths use their
 literal leaf name. Missing paths return nil. This does not localize names,
 register a default handler or authorize `openFile:withApplication:`.
-Sloth itself has not reached the Open With picker. Its [menu delegate](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/source/SlothController.m#L1322-L1330)
-rejects processes, and its workspace category rejects `/dev/` paths. Neither
-device row qualifies. The next test needs a guest-visible regular file.
-The helper's executable record is filtered out
-by default (`showProcessBinaries` is false even in the original plist).
+
+Sloth's [menu delegate](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/source/SlothController.m#L1322-L1330)
+rejects processes, and its workspace category rejects `/dev/` paths. The
+`sloth-picker` run adds `--bundle-executable-file` to the same signed-release
+image with `--darwin-lsof` and `--bundle-resource AppIcon.icns`. The helper
+already reports the running executable. Only the explicit file selection
+makes it readable at `/Applications/Sloth.app/Contents/MacOS/Sloth`.
+
+The gate starts `darwinrun --display-info --focused-work-surface Sloth
+-showProcessBinaries YES -showRegularFiles YES`. Expand All shows the file.
+Sloth replaces its label with an attributed string on selection. The outline
+uses the same single-run foreground color as text fields, with the selection
+color taking precedence. Right-click, Down, Return, Return follows Open With
+→ Select... to the guest's application picker. Escape cancels. Repeating the
+sequence and pressing Return selects `Sloth.app`. Both paths restore the
+selected row. Control-Q exits 0 and relaunch without arguments restores the
+empty filter result. The menu builds its row array once per level to avoid
+allocating a new immutable array for every insertion in the bounded arena.
+This verifies two picker visits, not indefinite reuse.
 
 Sloth sizes [Open With icons](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/source/NSWorkspace%2BAdditions.m#L75-L113) before assigning them to menu items.
 `NSWorkspace.iconForFile:` accepts the same main application as the picker.
@@ -708,8 +723,9 @@ The delegate receives a name and must open it with its existing authority.
 The SDK probe checks refusal without a delegate, missing files and other
 applications, then reads `S` from `Marker` twice and returns NO then YES.
 Both results reach the caller. The picker clears, the process exits 0 and
-a fresh process selects again by pointer. No other process starts, and
-Sloth itself has not reached this action.
+a fresh process selects again by pointer. Sloth also accepts the picker
+selection, but does not provide the SDK probe's document handler. No other
+process starts and the test does not establish that Sloth opened a document.
 The connected SDK guest opens the panel from a
 startup search delegate, verifies the selected `LaunchProbe.app` URL on
 Return and a nil URL on Escape after relaunch, then quits from the restored
@@ -1444,6 +1460,14 @@ Older single-context providers retain the original store-borrow semantics.
 The worker additionally requires the marked CoreFoundation and XML Foundation
 graph described below. Registration provides a fallback for missing keys;
 there are no suites or persistent domain search.
+
+For linked launches with a selected executable path, `objectForKey:` and
+`boolForKey:` consult the guest's `KERN_PROCARGS2` snapshot first. The
+supported argument domain is limited to `-key YES` and `-key NO` before
+`--`. It skips the executable path and argv[0], writes no preference and
+does not change `CFPreferencesCopyAppValue`. With PRV1, `fileURLWithPath:`
+defers its result to the current pool so menu validation can release the
+URL and its two strings before the next action.
 
 For compiler constant strings, `CFStringGetCStringPtr` borrows the existing
 ASCII bytes for ASCII or UTF-8 requests. It returns NULL for UTF-16 storage
