@@ -27,10 +27,7 @@ fn comp-term-input-of(slot: Int) -> Int {
 }
 
 fn comp-term-ring-line(slot: Int, idx: Int) -> Int {
-  let i = idx - (idx / COMP-TERM-LINES) * COMP-TERM-LINES
-  if i < 0 {
-    i = i + COMP-TERM-LINES
-  }
+  let i = idx & (COMP-TERM-LINES - 1)
   return comp-term-ring + (slot * COMP-TERM-LINES + i) * COMP-TERM-COLS
 }
 
@@ -142,11 +139,7 @@ fn comp-term-init() -> void {
     comp-term-set-scroll(s, 0)
     comp-term-set-mode(s, 0)
     store8(comp-term-input-of(s), 0)
-    let li = 0
-    while li < COMP-TERM-LINES {
-      comp-term-clear-line(comp-term-ring-line(s, li))
-      li = li + 1
-    }
+    // Each push clears its destination before increasing the visible count.
     s = s + 1
   }
   return
@@ -281,9 +274,11 @@ fn comp-draw-terminal-content(base: Int) -> void {
     comp-draw-label(x + 16 + 9 * cw, prompt-y, "0.2.0", COMP-COLOR-TERM-TEXT, COMP-COLOR-TERM-BG)
     prompt-y = prompt-y + lh
   }
-  let prompt = "space> "
-  if mode == COMP-TERM-STDIN { prompt = "stdin> " }
-  comp-draw-label(x + 16, prompt-y, prompt, FB-COLOR-GREEN, COMP-COLOR-TERM-BG)
+  if mode == COMP-TERM-STDIN {
+    comp-draw-label(x + 16, prompt-y, "stdin> ", FB-COLOR-GREEN, COMP-COLOR-TERM-BG)
+  } else {
+    comp-draw-label(x + 16, prompt-y, "space> ", FB-COLOR-GREEN, COMP-COLOR-TERM-BG)
+  }
   let input-x = x + 16 + 7 * cw
   let input-buf = comp-term-input-of(slot)
   comp-draw-label(input-x, prompt-y, input-buf, FB-COLOR-WHITE, COMP-COLOR-TERM-BG)
