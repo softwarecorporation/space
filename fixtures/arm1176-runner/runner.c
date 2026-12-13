@@ -174,7 +174,7 @@ static enum provider provider(const struct arm_image *plan,unsigned i) {
     const char *name=plan->library[i]; uint32_t compatibility=plan->compatibility[i];
     if (!compatibility && !plan->current[i] && !strcmp(name,"libarmfp.dylib")) {
         if (plan->timestamp[i]==1185779324) return armfp;
-        if (plan->timestamp[i]==1185904369) return dependency_only;
+        if (plan->timestamp[i]==1185904369 || plan->timestamp[i]==1185821113) return dependency_only;
         return no_provider;
     }
     if (compatibility==0x10000 && plan->current[i]>=compatibility &&

@@ -296,6 +296,22 @@ def ordinary_launches(root, out, args, cases, common, boot):
         assert struct.unpack_from('<3I',terminal,0x23cc)==(0xe3a03013,0xe1cd32bc,0xe3a03032)
         header='ARMv6 entry 1ef0 segments 6 dylibs 9 imports 38 indirect 48 relocations 16\n'
         check_terminal(args.mobileterminal_v69,'mobileterminal-v69',('Default.png',),header,'--terminal-v69')
+    if args.mobileterminal_r73:
+        terminal=(args.mobileterminal_r73/'Terminal').read_bytes()
+        assert hashlib.sha256(terminal).hexdigest()=='6a62034a4128a81cb5e010f893a2fd3349a24e42f45bbc3d9db2bc40843e0121'
+        # mov r3,#15 and mov r3,#41 before forkpty at 0x33b8.
+        assert struct.unpack_from('<3I',terminal,0x2384)==(0xe3a0300f,0xe1cd32bc,0xe3a03029)
+        fp=terminal.index(b'libarmfp.dylib\0')
+        assert struct.unpack_from('<6I',terminal,fp-24)==(12,40,24,1185821113,0,0)
+        # No undefined nlist (84..122) names library ordinal 9.
+        assert 9 not in terminal[0x5000+84*12+7:0x5000+123*12:12]
+        header='ARMv6 entry 1eb0 segments 6 dylibs 9 imports 39 indirect 48 relocations 17\n'
+        check_terminal(args.mobileterminal_r73,'mobileterminal-r73',('Default.png',),header,'--terminal-r73')
+        changed=bytearray(terminal)
+        struct.pack_into('<I',changed,fp-12,1185821114)
+        exe=out/'r73-armfp.macho'; exe.write_bytes(changed)
+        check('r73-armfp',exe,[('darwinrun control',header+
+              'ARM resolved 63/63 references; required library unavailable: libarmfp.dylib; no entry\ndarwin: process exit 2')])
     if args.mobileterminal:
         terminal=(args.mobileterminal/'Terminal').read_bytes()
         assert hashlib.sha256(terminal).hexdigest() == '34e91d5e4412cb96cd6bf5eafd149315ffeb8ed8f31808a3a73dd46ca8cb14ba'
@@ -407,6 +423,7 @@ def main():
     parser.add_argument('--sudoku', type=Path, help='unchanged Sudoku.app/Sudoku in its original flat bundle (not redistributed)')
     parser.add_argument('--mobileterminal', type=Path, help='check binding of the original MobileTerminal v85 Terminal.app bundle')
     parser.add_argument('--mobileterminal-v69', type=Path, help='exercise the original MobileTerminal v69 Terminal.app bundle')
+    parser.add_argument('--mobileterminal-r73', type=Path, help='exercise the original MobileTerminal r73 Terminal.app bundle')
     parser.add_argument('--mobileterminal-v19', type=Path, help='exercise the original split-editor MobileTerminal v19 bundle')
     parser.add_argument('--mobileterminal-r53', type=Path, help='exercise the original MobileTerminal R53 bundle')
     parser.add_argument('--mobileterminal-r54', type=Path, help='exercise the original MobileTerminal R54 bundle')
@@ -425,7 +442,7 @@ def main():
     shutil.copyfile(args.runner, app / 'Contents/MacOS/arm')
     run = lambda *cmd: subprocess.run(cmd, check=True, cwd=out)
     if any((args.iphone_sdk, args.mobileterminal, args.mobileterminal_v69, args.mobileterminal_v19,
-            args.mobileterminal_r53, args.mobileterminal_r54)):
+            args.mobileterminal_r53, args.mobileterminal_r54, args.mobileterminal_r73)):
         run('clang-19','-target','armv6-none-eabi','-marm','-ffixed-r9','-Os','-ffreestanding',
             '-fno-stack-protector','-c',src/'shell.c','-o','shell.o')
         run('ld.lld-19','-m','armelf','-T',src/'shell.ld','--oformat=binary','shell.o','-o','shell.text')

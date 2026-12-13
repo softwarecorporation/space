@@ -61,7 +61,7 @@ async def check_pointer(case,vm,read,qmp):
 
 async def check_terminal(vm,read,qmp,out,version):
     shell_view=version in (53,54)
-    size={19:b'0 0',53:b'19 50',54:b'19 50',69:b'19 50',85:b'15 41'}[version]
+    size={19:b'0 0',53:b'19 50',54:b'19 50',69:b'19 50',73:b'15 41',85:b'15 41'}[version]
     project=runpy.run_path(str(Path(__file__).with_name('check-work-scanout.py')))['text_run']
     vm.stdin.write(b'fb mode 640 480\n')
     assert b'640x480' in await read(b'space> ')
@@ -133,9 +133,9 @@ async def check_terminal(vm,read,qmp,out,version):
             await keys('echo still here\n')
             await screen('recovered',[b'$ fish',b'$ sky',b'$ red',b'$ invalid status',b'$ still here',b'$ '])
             await keys('exit 43\n')
-            # Both releases reap the child but their SIGCHLD handlers exit 1.
+            # These releases reap the child but their SIGCHLD handlers exit 1.
             assert await read(b'space> ')==b'ARM interpreted _exit\ndarwin: process exit 1\nspace> '
-    print('PASS MobileTerminal: guest PTY output, relaunch and focus revocation')
+    print(f'PASS MobileTerminal {version}: guest PTY output, relaunch and focus revocation')
 
 
 async def check(image, out, launch=False, pointer=None, terminal=False):
@@ -222,6 +222,7 @@ if __name__=='__main__':
     if sys.argv[3:]==['--pointer']:
         for case in [('P',1),('P',1.5),*((m,1) for m in 'IDNFSHBKT')]: asyncio.run(check(image,out,pointer=case))
     elif sys.argv[3:]==['--terminal']: asyncio.run(check(image,out,terminal=85))
+    elif sys.argv[3:]==['--terminal-r73']: asyncio.run(check(image,out,terminal=73))
     elif sys.argv[3:]==['--terminal-v69']: asyncio.run(check(image,out,terminal=69))
     elif sys.argv[3:]==['--terminal-r53']: asyncio.run(check(image,out,terminal=53))
     elif sys.argv[3:]==['--terminal-r54']: asyncio.run(check(image,out,terminal=54))
