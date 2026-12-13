@@ -119,8 +119,7 @@ fn win-pe-demo(port: Int) -> void {
   let image = 0x280000
   let entry = win-pe-entry(image, 4096)
   if entry != 512 {
-    serial-write-cstr(port, "windows: PE fixture missing or invalid")
-    serial-nl(port)
+    serial-write-cstr(port, "windows: PE fixture missing or invalid\n")
     return
   }
   let ok = 1
@@ -138,18 +137,13 @@ fn win-pe-demo(port: Int) -> void {
   if win-pe-prepare(image, 4096, 1) == -8 && load64(image + 0x880) == load64(image + 0x840) { ok = ok + 1 }
   store64(image + 0x848, second)
   store64(image + 0x888, second)
-  serial-write-cstr(port, "windows: PE validation scenarios ")
-  serial-write-dec-wide(port, ok)
-  serial-write-cstr(port, "/16")
-  serial-nl(port)
+  serial-label-number(port, "windows: PE validation scenarios ", ok)
+  serial-write-cstr(port, "/16\n")
   if ok != 16 {
-    serial-write-cstr(port, "windows: PE validation FAILED")
-    serial-nl(port)
+    serial-write-cstr(port, "windows: PE validation FAILED\n")
     return
   }
   let rc = win-pe-exec(image, 4096, -1)
-  serial-write-cstr(port, "windows: PE import exit status ")
-  serial-write-dec-wide(port, rc)
-  serial-nl(port)
+  serial-label-number-line(port, "windows: PE import exit status ", rc)
   return
 }

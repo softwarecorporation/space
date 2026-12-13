@@ -88,8 +88,7 @@ fn darwin-macho-exec-image(port: Int, image: Int, size: Int) -> Int {
   if entry < 0 {
     return entry
   }
-  serial-write-cstr(port, "darwin: loading trusted in-place Mach-O fixture")
-  serial-nl(port)
+  serial-write-cstr(port, "darwin: loading trusted in-place Mach-O fixture\n")
   return invoke1(image + entry, 0)
 }
 
@@ -126,8 +125,7 @@ fn darwin-macho-demo(port: Int) -> void {
   let image = DARWIN-MACHO-LOAD-ADDR
   let ok = 0
   if darwin-macho-entry(image, 4096) != 128 {
-    serial-write-cstr(port, "darwin: Mach-O rejected: fixture missing or invalid")
-    serial-nl(port)
+    serial-write-cstr(port, "darwin: Mach-O rejected: fixture missing or invalid\n")
     return
   }
   ok = ok + 1
@@ -144,19 +142,14 @@ fn darwin-macho-demo(port: Int) -> void {
     let j = 3 * i
     ok = ok + darwin-macho-reject(image, darwin-macho-rejections[j], darwin-macho-rejections[j + 1], darwin-macho-rejections[j + 2])
   }
-  serial-write-cstr(port, "darwin: Mach-O validation scenarios ")
-  serial-write-dec-wide(port, ok)
-  serial-write-cstr(port, "/22")
-  serial-nl(port)
+  serial-label-number(port, "darwin: Mach-O validation scenarios ", ok)
+  serial-write-cstr(port, "/22\n")
   if ok != 22 {
-    serial-write-cstr(port, "darwin: Mach-O validation FAILED")
-    serial-nl(port)
+    serial-write-cstr(port, "darwin: Mach-O validation FAILED\n")
     return
   }
   let rc = darwin-macho-exec-image(port, image, 4096)
-  serial-write-cstr(port, "darwin: Mach-O exec returned ")
-  serial-write-dec-wide(port, rc)
-  serial-nl(port)
+  serial-label-number-line(port, "darwin: Mach-O exec returned ", rc)
   return
 }
 
@@ -164,13 +157,10 @@ fn darwin-syscall-demo(port: Int) -> void {
   let image = DARWIN-MACHO-LOAD-ADDR
   let entry = darwin-macho-entry(image, 4096)
   if entry != 128 {
-    serial-write-cstr(port, "darwin: syscall Mach-O fixture missing or invalid")
-    serial-nl(port)
+    serial-write-cstr(port, "darwin: syscall Mach-O fixture missing or invalid\n")
     return
   }
   let rc = foreign-exec(image + entry, image, 4096, 2, -1)
-  serial-write-cstr(port, "darwin: syscall Mach-O exit status ")
-  serial-write-dec-wide(port, rc)
-  serial-nl(port)
+  serial-label-number-line(port, "darwin: syscall Mach-O exit status ", rc)
   return
 }

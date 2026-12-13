@@ -1,0 +1,59 @@
+package space.kernel
+
+// One synchronous Linux activation. Only these two pages are user accessible.
+const LINUX-USER-STACK = 0x4F000000
+var linux-user-domain: Int = 0
+var linux-stack-frame: Int = 0
+var linux-serial-cap: Int = -1
+
+fn linux-user-write(fd: Int, address: Int, length: Int) -> Int {
+  if fd != 1 && fd != 2 { return -9 }
+  if length < 0 || length > 4096 { return -14 }
+  let source = 0
+  if address >= LINUX-ELF-LOAD-ADDR && address <= LINUX-ELF-LOAD-ADDR + 4096 - length {
+    source = address
+  } else if address >= LINUX-USER-STACK && address <= LINUX-USER-STACK + 4096 - length {
+    source = linux-stack-frame + (address - LINUX-USER-STACK)
+  } else { return -14 }
+  if cap-check(current-cap, root-realm, cap-serial()) == 0 { return -13 }
+  for i in 0..length { serial-put(com1(), load8(source + i)) }
+  return length
+}
+
+fn linux-user-trap(frame: Int) -> Int {
+  let number = load64(frame)
+  if number == 60 || number == 231 {
+    store64(frame, load64(frame + 8) & 255)
+    return 1
+  }
+  let rc = -38
+  if number == 1 { rc = linux-user-write(load32(frame + 8), load64(frame + 16), load64(frame + 24)) }
+  store64(frame, rc)
+  return 0
+}
+
+fn linux-user-run(request-serial: Int) -> Int {
+  if domain-current != 0 { return -16 }
+  let image = LINUX-ELF-LOAD-ADDR
+  let entry = posix-elf-entry(image, 4096)
+  if entry < 0 || load64(image + 96) != 4096 { return LINUX-ENOEXEC }
+  if linux-user-domain == 0 {
+    let domain = domain-create-user()
+    if domain <= 0 { return -12 }
+    linux-stack-frame = frame-alloc()
+    domain-map-user-code(domain, image, image)
+    domain-map-user-data(domain, LINUX-USER-STACK, linux-stack-frame)
+    domain-map-user-support(domain)
+    linux-user-domain = domain
+  }
+  // Aligned entry: argc 0, empty argv and envp, AT_NULL pair.
+  cpu-mem-fill64(linux-stack-frame, 0, 512)
+  if request-serial != 0 && (realm-grants & cap-serial()) != 0 {
+    if linux-serial-cap < 0 { linux-serial-cap = cap-mint(root-realm, cap-serial()) }
+    domain-set-cap(linux-user-domain, linux-serial-cap)
+  }
+  let result = domain-enter-syscall-user(linux-user-domain, image + entry, 0, LINUX-USER-STACK + 4048, linux-user-trap)
+  domain-set-cap(linux-user-domain, -1)
+  cpu-mem-fill64(linux-stack-frame, 0, 512)
+  return result
+}

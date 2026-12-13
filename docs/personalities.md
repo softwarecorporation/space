@@ -3187,13 +3187,21 @@ Run `bash scripts/check-darwin-macho.sh` to assemble the checked-in fixture,
 exercise malformed-image rejection under QEMU, and verify its return value 42.
 Ordinary boot images report a missing fixture without modifying that region.
 
-The experimental `linuxsyscall` and `darwinsyscall` commands extend this trusted
-fixture path with hardware SYSCALL instructions for bounded serial writes and
-exit. Linux uses syscall numbers 1/60 and negative errors; Darwin uses Unix-class
-numbers 0x2000004/0x2000001 and carry plus positive errno. Buffers must remain
-inside the loaded image, writes are limited to 4096 bytes, and exit restores the
-shell continuation. These run synchronously at CPL0 with interrupts disabled;
-they provide neither process isolation nor general application compatibility.
+`linuxsyscall` validates one 4096-byte RX `PT_LOAD` at `0x280000` and enters
+the ELF at CPL3. `linux-user.in` reuses a user domain and private RW/NX stack
+at `0x4f000000`. The aligned initial stack has no arguments or environment
+and ends the auxiliary vector with `AT_NULL`. `write` (1) accepts stdout or
+stderr and a buffer wholly inside either page. The translator checks the
+active root-realm serial capability before output. `exit` (60) and `exit_group`
+(231) return the low status byte to the shell. Other calls return `-ENOSYS`.
+The personality clears the stack and removes the grant after each run.
+
+`scripts/check-foreign-syscalls.sh` runs the command twice. The guest checks
+CPL3, stack state, register preservation and bad buffers, then writes from both
+pages and exits 42. Without serial it must see `-EACCES` and exit 43. This
+path does not cover general ELF execution, file I/O or local streams. Those
+fixtures still run at CPL0, as does `darwinsyscall`, which uses Unix-class
+numbers 0x2000004/0x2000001, image-bounded writes and carry plus positive errno.
 
 `windowspe` validates a PE32+ console image with one fixed-address, file-backed
 section, equal 512-byte file/section alignment, and named imports from

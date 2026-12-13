@@ -96,3 +96,15 @@ fn serial-write-hex(port: Int, value: Int) -> void {
   }
   return
 }
+
+fn serial-label-number(port: Int, label: Int, value: Int) -> void {
+  serial-write-cstr(port, label)
+  serial-write-dec-wide(port, value)
+  return
+}
+
+fn serial-label-number-line(port: Int, label: Int, value: Int) -> void {
+  serial-label-number(port, label, value)
+  serial-nl(port)
+  return
+}

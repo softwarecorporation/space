@@ -956,28 +956,16 @@ fn win-dispatch(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int) -> Int 
   return 0
 }
 
-fn win-demo-number(port: Int, label: Int, value: Int) -> void {
-  serial-write-cstr(port, label)
-  serial-write-dec-wide(port, value)
-  return
-}
-
-fn win-demo-number-line(port: Int, label: Int, value: Int) -> void {
-  win-demo-number(port, label, value)
-  serial-nl(port)
-  return
-}
-
 fn win-demo-write(port: Int, label: Int, call: Int, handle: Int, msg: Int) -> void {
   let count = strlen(msg)
   let result = win-dispatch(port, call, handle, msg, count, 0)
-  win-demo-number(port, label, count)
-  win-demo-number-line(port, ") = ", result)
+  serial-label-number(port, label, count)
+  serial-label-number-line(port, ") = ", result)
   return
 }
 
 fn win-demo-text-result(port: Int, label: Int, length: Int, buf: Int) -> void {
-  win-demo-number(port, label, length)
+  serial-label-number(port, label, length)
   serial-write-cstr(port, " '")
   if length > 0 { serial-write-cstr(port, buf) }
   serial-write-cstr(port, "'\n")
@@ -985,7 +973,7 @@ fn win-demo-text-result(port: Int, label: Int, length: Int, buf: Int) -> void {
 }
 
 fn win-demo-named-result(port: Int, label: Int, value: Int, expected: Int, name: Int) -> void {
-  win-demo-number(port, label, value)
+  serial-label-number(port, label, value)
   if value == expected { serial-write-cstr(port, name) }
   serial-nl(port)
   return
@@ -994,7 +982,7 @@ fn win-demo-named-result(port: Int, label: Int, value: Int, expected: Int, name:
 // Demo calls with up to two arguments that report their numeric return value.
 fn win-demo-call(port: Int, label: Int, call: Int, a0: Int, a1: Int) -> Int {
   let result = win-dispatch(port, call, a0, a1, 0, 0)
-  win-demo-number-line(port, label, result)
+  serial-label-number-line(port, label, result)
   return result
 }
 
@@ -1019,8 +1007,8 @@ fn win-demo-delete(port: Int, path: Int) -> void {
 
 fn win-report-error(port: Int, label: Int) -> void {
   serial-write-cstr(port, label)
-  win-demo-number(port, " GetLastError = ", win-last-error)
-  win-demo-number-line(port, " NTSTATUS = ", win-last-status)
+  serial-label-number(port, " GetLastError = ", win-last-error)
+  serial-label-number-line(port, " NTSTATUS = ", win-last-status)
   return
 }
 
@@ -1077,8 +1065,8 @@ fn win-status-demo(port: Int) -> void {
   ok = ok + win-demo-check-error(port, "windows: GetStdHandle(stdout)", WIN-ERROR-SUCCESS, WIN-STATUS-SUCCESS)
   checks = checks + 1
 
-  win-demo-number(port, "windows: LastError/NTSTATUS scenarios ", ok)
-  win-demo-number-line(port, "/", checks)
+  serial-label-number(port, "windows: LastError/NTSTATUS scenarios ", ok)
+  serial-label-number-line(port, "/", checks)
 
   // Every VFS/errno-shaped code must round-trip status → dos error.
   let rcs = alloc(8 * 10)
@@ -1097,15 +1085,15 @@ fn win-status-demo(port: Int) -> void {
   while i < 10 {
     let rc = load64(rcs + i * 8)
     win-set-error-rc(rc)
-    win-demo-number(port, "windows: rc ", rc)
-    win-demo-number(port, " -> NTSTATUS ", win-last-status)
-    win-demo-number-line(port, " -> Win32 ", win-last-error)
+    serial-label-number(port, "windows: rc ", rc)
+    serial-label-number(port, " -> NTSTATUS ", win-last-status)
+    serial-label-number-line(port, " -> Win32 ", win-last-error)
     if win-error-pair-consistent(port) != 0 {
       pairs = pairs + 1
     }
     i = i + 1
   }
-  win-demo-number(port, "windows: errno/NTSTATUS pairs consistent ", pairs)
+  serial-label-number(port, "windows: errno/NTSTATUS pairs consistent ", pairs)
   serial-write-cstr(port, "/10\n")
   if pairs == 10 && ok == checks {
     serial-write-cstr(port, "windows: LastError/NTSTATUS consistency OK")
@@ -1141,10 +1129,10 @@ fn win-demo(port: Int) -> void {
 
   if rh != WIN-INVALID-HANDLE {
     let rtype = win-handle-type(rh)
-    win-demo-number-line(port, "windows: handle type(file) = ", rtype)
+    serial-label-number-line(port, "windows: handle type(file) = ", rtype)
     let rbuf = alloc(256)
     let rlen = win-dispatch(port, WIN-CALL-READFILE, rh, rbuf, 255, 0)
-    win-demo-number(port, "windows: ReadFile(handle, buf, 255) = ", rlen)
+    serial-label-number(port, "windows: ReadFile(handle, buf, 255) = ", rlen)
     serial-write-cstr(port, " -> '")
     let ri = 0
     while ri < rlen {
@@ -1162,7 +1150,7 @@ fn win-demo(port: Int) -> void {
     let patch = "PATCH"
     let plen = 5
     let pwrc = win-dispatch(port, WIN-CALL-WRITEFILE, ph, patch, plen, 0)
-    win-demo-number-line(port, "windows: WriteFile(handle, PATCH, 5) = ", pwrc)
+    serial-label-number-line(port, "windows: WriteFile(handle, PATCH, 5) = ", pwrc)
     win-demo-call(port, "windows: FlushFileBuffers(handle) = ", WIN-CALL-FLUSHFILEBUFFERS, ph, 0)
     win-demo-close(port, ph)
   }
@@ -1238,8 +1226,8 @@ fn win-demo(port: Int) -> void {
   let testapp = "test.sci"
   let okh = win-dispatch(port, WIN-CALL-CREATEPROCESSA, testapp, 0, 0, 0)
   if okh != WIN-INVALID-HANDLE {
-    win-demo-number-line(port, "windows: CreateProcessA(test.sci) handle = ", okh)
-    win-demo-number-line(port, "windows: handle type(process) = ", win-handle-type(okh))
+    serial-label-number-line(port, "windows: CreateProcessA(test.sci) handle = ", okh)
+    serial-label-number-line(port, "windows: handle type(process) = ", win-handle-type(okh))
     win-dispatch(port, WIN-CALL-WAITFORSINGLEOBJECT, okh, 0, 0, 0)
     win-demo-close(port, okh)
   }
@@ -1252,7 +1240,7 @@ fn win-demo(port: Int) -> void {
   if hp != 0 {
     store8(hp + 0, 90)
     let hfrc = win-dispatch(port, WIN-CALL-HEAPFREE, 0, 0, hp, 0)
-    win-demo-number-line(port, "windows: HeapFree(ptr) = ", hfrc)
+    serial-label-number-line(port, "windows: HeapFree(ptr) = ", hfrc)
   }
 
   // GetModuleFileNameA → "space.exe".
@@ -1286,7 +1274,7 @@ fn win-demo(port: Int) -> void {
     let ddh = win-demo-call(port, "windows: DuplicateHandle(file) = ", WIN-CALL-DUPLICATEHANDLE, dh2, 0)
     if ddh != WIN-INVALID-HANDLE {
       let dtyp = win-handle-type(ddh)
-      win-demo-number-line(port, "windows: dup handle type = ", dtyp)
+      serial-label-number-line(port, "windows: dup handle type = ", dtyp)
       win-demo-close(port, ddh)
     }
     win-demo-close(port, dh2)
@@ -1332,7 +1320,7 @@ fn win-demo(port: Int) -> void {
   win-status-demo(port)
 
   let erc = win-dispatch(port, WIN-CALL-EXITPROCESS, 0, 0, 0, 0)
-  win-demo-number(port, "windows: ExitProcess(0) mapped (demo status ", erc)
+  serial-label-number(port, "windows: ExitProcess(0) mapped (demo status ", erc)
   serial-write-cstr(port, ", no halt)\n")
 
   serial-write-cstr(port, "windows: personality demo complete\n")

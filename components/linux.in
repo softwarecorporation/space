@@ -1,6 +1,7 @@
 package space.kernel
 
 import "posix.in"
+import "linux-user.in"
 
 // Linux personality layer for the Space nanokernel.
 // This file is now a thin dispatch wrapper over the extracted Posix component.
@@ -71,29 +72,17 @@ fn linux-dispatch(num: Int, a0: Int, a1: Int, a2: Int, a3: Int, a4: Int, a5: Int
   return load64(posix-shared-page + POSIX-RPC-OFF-RES)
 }
 
-fn linux-demo-number(port: Int, label: Int, value: Int) -> void {
-  serial-write-cstr(port, label)
-  serial-write-dec-wide(port, value)
-  return
-}
-
-fn linux-demo-number-line(port: Int, label: Int, value: Int) -> void {
-  linux-demo-number(port, label, value)
-  serial-nl(port)
-  return
-}
-
 fn linux-demo-call(port: Int, label: Int, call: Int, a0: Int, a1: Int) -> Int {
   let result = linux-dispatch(call, a0, a1, 0, 0, 0, 0)
-  linux-demo-number-line(port, label, result)
+  serial-label-number-line(port, label, result)
   return result
 }
 
 fn linux-demo-write(port: Int, label: Int, fd: Int, msg: Int) -> void {
   let count = strlen(msg)
   let result = linux-dispatch(LINUX-SYS-WRITE, fd, msg, count, 0, 0, 0)
-  linux-demo-number(port, label, count)
-  linux-demo-number-line(port, ") = ", result)
+  serial-label-number(port, label, count)
+  serial-label-number-line(port, ") = ", result)
   return
 }
 
@@ -110,24 +99,14 @@ fn linux-demo-read-text(port: Int, buf: Int, length: Int) -> void {
 fn linux-elf-probe(port: Int) -> void {
   if load64(LINUX-ELF-LOAD-ADDR) == LINUX-ELF-MAGIC {
     let rc2 = posix-exec-image(port, LINUX-ELF-LOAD-ADDR, 4096, "space-minimal-elf")
-    linux-demo-number-line(port, "linux: ELF exec returned ", rc2)
+    serial-label-number-line(port, "linux: ELF exec returned ", rc2)
     return
   }
   let elf = alloc(64)
-  let i = 0
-  while i < 64 {
-    store8(elf + i, 0)
-    i = i + 1
-  }
-  store8(elf + 0, 0x7F)
-  store8(elf + 1, 0x45)
-  store8(elf + 2, 0x4C)
-  store8(elf + 3, 0x46)
-  store8(elf + 4, 2)
-  store8(elf + 5, 1)
-  store8(elf + 6, 1)
+  cpu-mem-fill64(elf, 0, 8)
+  store64(elf, LINUX-ELF-MAGIC)
   let rc = posix-exec-image(port, elf, 64, "helium-probe")
-  linux-demo-number(port, "linux: ELF execve probe = ", rc)
+  serial-label-number(port, "linux: ELF execve probe = ", rc)
   if rc == LINUX-ENOEXEC {
     serial-write-cstr(port, " (expected before Linux ELF loader)")
   }
@@ -156,7 +135,7 @@ fn linux-demo(port: Int) -> void {
   if rfd >= 0 {
     let rbuf = alloc(256)
     let rlen = linux-dispatch(LINUX-SYS-READ, rfd, rbuf, 255, 0, 0, 0)
-    linux-demo-number(port, "linux: read(fd, buf, 255) = ", rlen)
+    serial-label-number(port, "linux: read(fd, buf, 255) = ", rlen)
     serial-write-cstr(port, " -> '")
     linux-demo-read-text(port, rbuf, rlen)
 
@@ -169,12 +148,12 @@ fn linux-demo(port: Int) -> void {
 
   let statbuf = alloc(LINUX-STAT-SIZE)
   let src = linux-dispatch(LINUX-SYS-STAT, fname, statbuf, 0, 0, 0, 0)
-  linux-demo-number(port, "linux: stat(hello.txt) = ", src)
+  serial-label-number(port, "linux: stat(hello.txt) = ", src)
   if src == 0 {
     let fsize = load64(statbuf + LINUX-STAT-OFF-SIZE)
-    linux-demo-number(port, ", st_size = ", fsize)
+    serial-label-number(port, ", st_size = ", fsize)
     let fblocks = load64(statbuf + LINUX-STAT-OFF-BLOCKS)
-    linux-demo-number(port, ", st_blocks = ", fblocks)
+    serial-label-number(port, ", st_blocks = ", fblocks)
   }
   serial-nl(port)
 
@@ -205,16 +184,9 @@ fn linux-demo(port: Int) -> void {
   return
 }
 
-fn linux-elf-reject(image: Int, off: Int, value: Int) -> Int {
-  let saved = load64(image + off)
-  store64(image + off, value)
-  let rc = posix-elf-entry(image, 4096)
-  store64(image + off, saved)
-  if rc == LINUX-ENOEXEC {
-    return 1
-  }
-  return 0
-}
+// Pairs of ELF offsets and invalid replacement words.
+var linux-elf-cases: [Int] = [0,0, 16,0, 32,-1, 56,65535, 72,-1, 80,-1,
+  96,-1, 104,4097, 24,0x281000, 64,0x700000001]
 
 fn linux-syscall-demo(port: Int) -> void {
   let image = LINUX-ELF-LOAD-ADDR
@@ -226,23 +198,21 @@ fn linux-syscall-demo(port: Int) -> void {
   let ok = 1
   if posix-elf-entry(image, 119) == LINUX-ENOEXEC { ok = ok + 1 }
   if posix-elf-entry(0, 4096) == LINUX-ENOEXEC { ok = ok + 1 }
-  ok = ok + linux-elf-reject(image, 0, 0)
-  ok = ok + linux-elf-reject(image, 16, 0)
-  ok = ok + linux-elf-reject(image, 32, -1)
-  ok = ok + linux-elf-reject(image, 56, 65535)
-  ok = ok + linux-elf-reject(image, 72, -1)
-  ok = ok + linux-elf-reject(image, 80, -1)
-  ok = ok + linux-elf-reject(image, 96, -1)
-  ok = ok + linux-elf-reject(image, 104, 4097)
-  ok = ok + linux-elf-reject(image, 24, image + 4096)
-  ok = ok + linux-elf-reject(image, 64, 0x700000001)
-  linux-demo-number(port, "linux: ELF validation scenarios ", ok)
+  for i in 0..10 {
+    let addr = image + linux-elf-cases[i * 2]
+    let saved = load64(addr)
+    store64(addr, linux-elf-cases[i * 2 + 1])
+    if posix-elf-entry(image, 4096) == LINUX-ENOEXEC { ok = ok + 1 }
+    store64(addr, saved)
+  }
+  serial-label-number(port, "linux: ELF validation scenarios ", ok)
   serial-write-cstr(port, "/13\n")
   if ok != 13 {
     serial-write-cstr(port, "linux: ELF validation FAILED\n")
     return
   }
-  let rc = foreign-exec(image + entry, image, 4096, 1, -1)
-  linux-demo-number-line(port, "linux: syscall ELF exit status ", rc)
+  let rc = linux-user-run(1)
+  serial-label-number-line(port, "linux: syscall ELF exit status ", rc)
+  serial-label-number-line(port, "linux: syscall ELF without serial ", linux-user-run(0))
   return
 }

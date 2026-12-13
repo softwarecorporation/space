@@ -93,6 +93,7 @@ if grep -qE 'FAILED|CPU EXCEPTION|nanokernel fault' "$SERIAL_LOG"; then
 fi
 if [ "$ABI" = linux ] && [ "$KIND" = serial ]; then
   grep -qxF 'linux: ELF validation scenarios 13/13' "$SERIAL_LOG"
+  [ "$(grep -cxF 'linux: syscall ELF without serial 43' "$SERIAL_LOG")" = 2 ]
 fi
 [ "$(grep -cxF "$EXPECTED" "$SERIAL_LOG")" = 2 ]
 if [ "$KIND" = file ]; then

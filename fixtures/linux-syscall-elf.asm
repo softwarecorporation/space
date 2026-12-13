@@ -1,4 +1,4 @@
-; Trusted fixed-address x86_64 ELF fixture. No return address, no ret: entry
+; Fixed-address CPL3 x86_64 ELF fixture. No return address, no ret: entry
 ; uses raw Linux syscalls and must exit the process itself. Loaded RX at
 ; 0x280000; data kept inside the single 4096-byte PT_LOAD.
 BITS 64
@@ -18,6 +18,17 @@ image:
     dq 4096, 4096, 4096
     times 128-($-$$) db 0
 entry:
+    mov ax, cs
+    and eax, 3
+    cmp eax, 3
+    jne fail
+    test rsp, 15
+    jnz fail
+    cmp qword [rsp], 0
+    jne fail
+    cmp qword [rsp-8], 0
+    jne fail
+    push 10
     mov rax, 9999
     syscall
     cmp rax, -38
@@ -39,6 +50,13 @@ entry:
     cmp rax, -14
     jne fail
 
+    mov eax, 1
+    mov esi, image+4095
+    mov edx, 2
+    syscall
+    cmp rax, -14
+    jne fail
+
     mov rbx, 0x1111111111111111
     mov rbp, 0x2222222222222222
     mov r12, 0x3333333333333333
@@ -51,6 +69,8 @@ entry:
     lea rsi, [rel msg]
     mov rdx, msg.len
     syscall
+    cmp rax, -13
+    je denied
     cmp rax, msg.len
     jne fail
     mov rax, 0x1111111111111111
@@ -79,8 +99,20 @@ entry:
     xor r14d, r14d
     xor r15d, r15d
 
+    mov eax, 1
+    mov edi, 2
+    mov rsi, rsp
+    mov edx, 1
+    syscall
+    cmp rax, 1
+    jne fail
     mov rax, 60
     mov rdi, 42
+    syscall
+    ud2
+denied:
+    mov eax, 231
+    mov edi, 43
     syscall
     ud2
 fail:
@@ -90,6 +122,5 @@ fail:
     ud2
 msg:
     db 'linux: hardware syscall hello'
-    db 10
 .len equ $ - msg
     times 4096-($-$$) db 0

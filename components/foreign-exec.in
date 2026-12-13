@@ -233,8 +233,7 @@ fn foreign-fileio-demo(port: Int, mode: Int) -> void {
   if mode == 2 { entry = darwin-macho-entry(image, 4096) }
   if mode == 3 { entry = win-pe-entry(image, 4096) }
   if (mode != 3 && entry != 128) || (mode == 3 && entry != 512) || volume-ready != 0 || sf-mem-disk == 0 {
-    serial-write-cstr(port, "foreign: file I/O fixture unavailable")
-    serial-nl(port)
+    serial-write-cstr(port, "foreign: file I/O fixture unavailable\n")
     return
   }
   if mode == 3 {
@@ -246,19 +245,15 @@ fn foreign-fileio-demo(port: Int, mode: Int) -> void {
     ok = ok + win-pe-reject(image, 0x868, 0x920)
     ok = ok + win-pe-reject(image, 0x810, -1)
     ok = ok + win-pe-reject(image, 0x810, 0x840)
-    serial-write-cstr(port, "windows: PE file I/O validation scenarios ")
-    serial-write-dec-wide(port, ok)
-    serial-write-cstr(port, "/8")
-    serial-nl(port)
+    serial-label-number(port, "windows: PE file I/O validation scenarios ", ok)
+    serial-write-cstr(port, "/8\n")
     if ok != 8 {
-      serial-write-cstr(port, "windows: PE file I/O validation FAILED")
-      serial-nl(port)
+      serial-write-cstr(port, "windows: PE file I/O validation FAILED\n")
       return
     }
   }
   if fs-write-file("foreign-read.txt", "foreign: VFS file contents\n", 27) != 0 {
-    serial-write-cstr(port, "foreign: file I/O seed FAILED")
-    serial-nl(port)
+    serial-write-cstr(port, "foreign: file I/O seed FAILED\n")
     return
   }
   if foreign-file-cap <= 0 {
@@ -270,8 +265,7 @@ fn foreign-fileio-demo(port: Int, mode: Int) -> void {
   let host = vfs-open("foreign-read.txt", VFS-O-RDONLY)
   if host != 3 {
     if host >= 3 { vfs-close(host) }
-    serial-write-cstr(port, "foreign: file I/O fixture requires a fresh descriptor table")
-    serial-nl(port)
+    serial-write-cstr(port, "foreign: file I/O fixture requires a fresh descriptor table\n")
     return
   }
   let before = vfs-fd-alloc()
@@ -283,24 +277,19 @@ fn foreign-fileio-demo(port: Int, mode: Int) -> void {
   }
   if (mode == 3 && denied != 99) || (mode != 3 && denied != 102) {
     vfs-close(host)
-    serial-write-cstr(port, "foreign: file I/O capability denial FAILED")
-    serial-nl(port)
+    serial-write-cstr(port, "foreign: file I/O capability denial FAILED\n")
     return
   }
-  serial-write-cstr(port, "foreign: file I/O storage grant required")
-  serial-nl(port)
+  serial-write-cstr(port, "foreign: file I/O storage grant required\n")
   let rc = -8
   if mode == 3 {
     rc = win-pe-exec(image, 4096, foreign-file-cap)
   } else {
     rc = foreign-exec(image + entry, image, 4096, mode, foreign-file-cap)
   }
-  serial-write-cstr(port, "foreign: file I/O exit status ")
-  serial-write-dec-wide(port, rc)
-  serial-nl(port)
+  serial-label-number-line(port, "foreign: file I/O exit status ", rc)
   if rc != 42 {
-    serial-write-cstr(port, "foreign: file I/O execution FAILED")
-    serial-nl(port)
+    serial-write-cstr(port, "foreign: file I/O execution FAILED\n")
   }
   if foreign-fds != 0 || vfs-fd-alloc() != before || vfs-fd-valid(host) == 0 || vfs-fd-offset(host) != 0 {
     serial-write-cstr(port, "foreign: file I/O cleanup FAILED")
@@ -323,7 +312,5 @@ fn foreign-stream-demo(port: Int) -> Void {
   let rc = foreign-exec(image + offset, image, 4096, 1, -1)
   if vfs-fd-valid(host) == 0 || vfs-fd-offset(host) != 0 || vfs-fd-alloc() != before { rc = 99 }
   vfs-close(host)
-  serial-write-cstr(port, "local-stream: exit ")
-  serial-write-dec-wide(port, rc)
-  serial-nl(port)
+  serial-label-number-line(port, "local-stream: exit ", rc)
 }
