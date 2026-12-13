@@ -324,7 +324,7 @@ ref_tag:
     je .done
     cmp eax,CF_DATA_TYPE_ID
     jne .invalid
-    cmp dword [rdx+CF_DATA_LEN],3840 ; largest possible run in the libSystem heap
+    cmp dword [rdx+CF_DATA_LEN],4096 ; max_slot_bytes
     jbe .done
 .invalid:
     xor eax,eax

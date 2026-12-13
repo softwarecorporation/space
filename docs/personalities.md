@@ -1658,7 +1658,9 @@ exactly. Other destination types and number formatting are unsupported.
 Lookup 82 resolves CoreFoundation's `NSObject`
 to the same class and metaclass used by libobjc, without a second root object.
 Lookup 83 resolves Foundation's `NSPipe`. The [SDK pipe client](../fixtures/darwin-pipe-foundation/)
-checks two pipes in QEMU. They deliver distinct binary payloads through
+checks two pipes in QEMU with and without AppKit. Each endpoint has its own
+Objective-C allocation so the graphical instance table recognizes it as a
+message receiver. The pipes deliver distinct binary payloads through
 `writeData:`, POSIX `read` and `readDataToEndOfFile`. Each reader reaches EOF
 only after the writer closes and the reader drains the queued bytes. Guest libSystem
 matches [Darwin's x86-64 pipe ABI](https://github.com/apple-oss-distributions/xnu/blob/main/libsyscall/custom/__pipe.s):
@@ -1679,10 +1681,12 @@ a closed descriptor returns `EBADF`. Regular-file `fcntl` is not implemented.
 
 Sloth sends `readDataToEndOfFile` for `lsof` at `0x10000bf18` and for
 `file` at `0x10000875e`. Foundation reads from the handle's current offset
-and returns a copied `NSData` of up to 3,840 bytes, including an empty object
-at EOF. A close during I/O defers descriptor reuse until the last operation
-finishes. A read error (including `EAGAIN`) or an extra byte beyond the limit
-exits 127 rather than reporting a truncated result.
+and returns a copied `NSData`, including an empty object at EOF. With the
+graphical heap (`GHP1`), the client drains and decodes a full 4,096-byte ring.
+Console allocations still top out at 3,840 bytes. A close during I/O defers
+descriptor reuse until the last operation finishes. A read error (including
+`EAGAIN`), allocation failure or an extra byte beyond the limit exits 127
+rather than reporting a truncated result. This test has no child process.
 
 At `0x10000bf62` Sloth decodes the helper output with
 `initWithData:encoding:`. The [pipe client](../fixtures/darwin-pipe-foundation/)

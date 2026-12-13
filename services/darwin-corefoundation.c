@@ -127,7 +127,7 @@ extern void literal_unsupported(void) __attribute__((noreturn));
 struct inline_data *new_data(const void *cls, const uint8_t *bytes, size_t length)
 {
     if (cls != data_class && cls != mutable_data_class) literal_unsupported();
-    if (length > INT32_MAX || (length && !bytes)) return NULL;
+    if (length > max_slot_bytes || (length && !bytes)) return NULL;
     struct slot *s = reserve_slot();
     if (!s) return NULL;
     uint8_t *dest = s->data.bytes;
@@ -235,7 +235,7 @@ void mutable_append(struct inline_data *data, const void *sel, const uint8_t *sr
 
     uint8_t *dest;
     for (;;) {
-        if (n > max_data_bytes - length) goto invalid;
+        if (n > max_slot_bytes - length) goto invalid;
         if (length + n <= sizeof data->bytes) { dest = old; break; }
         unlock_slots();
         dest = data_alloc(length + n);

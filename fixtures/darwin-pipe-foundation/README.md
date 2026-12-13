@@ -8,6 +8,12 @@ exit 64 without printing. Here `\n` denotes one LF byte.
 the nonblocking read with exit 127. The QEMU check runs `check` before and
 after this refusal to verify cleanup. Do not run `live` on a blocking pipe.
 
+`graphical.macho` links AppKit to select the split instance arena and graphical
+heap without requesting a window. It runs the same checks plus `full`, a
+Space-only boundary test. A 4,097-byte `NSData` must fail. A 4,096-byte
+payload ending in LF must survive a full pipe, EOF, UTF-8 conversion and pool
+drain. QEMU repeats `full` after the refused live read.
+
 The client creates two pipes with `+[NSPipe pipe]`, checks that each returns
 the same endpoint objects on repeated lookups, and requires all four live
 descriptors to differ. It sends `writeData:` with `61 00 ff 62` on the first
@@ -49,6 +55,10 @@ llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$out/pipe.macho"
 
 The script compares the linked x86_64 PIE byte-for-byte against `pipe.macho`
 (18,304 bytes, SHA-256 `2e9bf3de63b38e5127d0c8bb009caf284706b90592ee9a3f93ac94afa06e2c80`).
+It also compares `graphical.macho` (18,296 bytes, SHA-256
+`4d85386a511d2b81999795181b9a6152dd51426ebbb668bfb976aa770cebc5ae`).
+The table below describes `pipe.macho`; the graphical build inserts AppKit
+before libSystem without importing any AppKit symbols.
 The binary imports neither POSIX `pipe` nor `close`: their effects must come
 from the Foundation messages.
 

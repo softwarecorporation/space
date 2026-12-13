@@ -1388,6 +1388,15 @@ sed -n '/^space> darwinrun pipe check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - 
   "${pipe_lines[@]}" 'space> halt')
 echo 'PASS: Foundation drains pipes, decodes UTF-8 after EOF, rejects malformed text and refuses live empty pipes'
 
+run_linked graphical-pipe "$SPACE_DIR/fixtures/darwin-pipe-foundation/graphical.macho" \
+  'darwinrun pipe check\ndarwinrun pipe full\ndarwinrun pipe live\ndarwinrun pipe full\n' \
+  "${foundation[@]}" "27:$BUILD_DIR/appkit.bin" "29:$BUILD_DIR/corefoundation.bin"
+full_ring=('space> darwinrun pipe full' 'NSPipe: full ring PASS' 'darwin: process exit 0')
+sed -n '/^space> darwinrun pipe check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "${pipe_lines[@]}" "${full_ring[@]}" 'space> darwinrun pipe live' 'NSPipe: reading live pipe' 'darwin: process exit 127' \
+  "${full_ring[@]}" 'space> halt')
+echo 'PASS: graphical NSPipe endpoints and full-ring UTF-8 decoding across relaunch'
+
 run_linked task "$SPACE_DIR/fixtures/darwin-task/task.macho" \
   'darwinrun task check\ndarwinrun task null\ndarwinrun task duplicate\ndarwinrun task launch\ndarwinrun task duplicate\ndarwinrun task null\ndarwinrun task check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 task_ok=('space> darwinrun task check' 'NSTask: PASS' 'darwin: process exit 0')

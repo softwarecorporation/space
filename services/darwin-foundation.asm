@@ -397,7 +397,7 @@ class_lookup_export: db '_NSClassFromString',0
 hfs_stub: jmp foundation_hfs_file_type
 times 0x518-($-$$) db 0
 foundation_class archiver, 24, archiver_methods, archiver_class_methods, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
-foundation_class pipe, 80, pipe_methods, pipe_class_methods
+foundation_class pipe, 32, pipe_methods, pipe_class_methods
 pipe_export: db '_OBJC_CLASS_$_NSPipe',0
 dict_export: db '_OBJC_CLASS_$_NSDictionary',0
 thread_name equ thread_export + 14

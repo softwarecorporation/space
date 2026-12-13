@@ -595,10 +595,10 @@ extern __attribute__((visibility("hidden"))) struct file_handle const stdin_obje
 struct foundation_pipe {
     const void *isa;
     size_t extra_refs;
-    struct file_handle reader, writer;
+    struct file_handle *reader, *writer;
 };
 _Static_assert(sizeof(struct file_handle) == 32 && offsetof(struct file_handle, fd) == 8 &&
-               sizeof(struct foundation_pipe) == 80, "NSFileHandle and NSPipe instance ABI");
+               sizeof(struct foundation_pipe) == 32, "NSFileHandle and NSPipe instance ABI");
 
 static void *descriptor_api(const char *name, size_t size)
 {
@@ -715,11 +715,13 @@ const void *handle_read_to_end(struct file_handle *h, const void *sel)
     if (!(*(const uint32_t *)0x4ffffff8 & (1u << 7))) foundation_unsupported();
     const void *(*create)(const void *, const void *, long) = CF(CFDataCreate);
     if (!create) foundation_unsupported();
-    char bytes[max_data_bytes + 1];
+    char bytes[max_slot_bytes + 1];
     size_t n = read_to_end(begin_io(h), bytes, sizeof bytes);
     end_io(h);
-    if (n > max_data_bytes) foundation_unsupported();
-    return foundation_borrow(create(NULL, bytes, n));
+    if (n > max_slot_bytes) foundation_unsupported();
+    const void *data = create(NULL, bytes, n);
+    if (!data) foundation_unsupported();
+    return foundation_borrow(data);
 }
 
 static const void *data_span(const void *data, size_t *length)
@@ -746,22 +748,20 @@ void handle_write(struct file_handle *h, const void *sel, const void *data)
     end_io(h);
 }
 
-/* Reserve both descriptors before consuming bump storage. The handles are real
- * ObjC objects in the same launch-lifetime allocation; a retained endpoint
- * therefore stays usable after its pipe releases its own reference. */
+/* Split instance arenas require a registered object start for each receiver. */
 static struct foundation_pipe *new_pipe(struct foundation_pipe *p)
 {
     int (*make_pipe)(int [2]) = descriptor_api("_pipe", sizeof "_pipe");
-    int (*close_file)(int) = descriptor_api("_close", sizeof "_close");
     int pair[2];
     if (make_pipe(pair) != 0) return NULL;
-    if (!p && !(p = foundation_alloc(pipe_class))) {
-        int read_error = close_file(pair[0]);
-        if (close_file(pair[1]) != 0 || read_error != 0) foundation_unsupported();
+    if (!p) p = foundation_alloc(pipe_class);
+    if (!p || !(p->reader = foundation_alloc(handle_class)) || !(p->writer = foundation_alloc(handle_class))) {
+        close_fd(pair[0]);
+        close_fd(pair[1]);
         return NULL;
     }
-    p->reader = (struct file_handle){.isa=handle_class, .fd=pair[0]};
-    p->writer = (struct file_handle){.isa=handle_class, .fd=pair[1]};
+    p->reader->fd = pair[0];
+    p->writer->fd = pair[1];
     return p;
 }
 
@@ -775,38 +775,38 @@ struct foundation_pipe *pipe_create(const void *cls, const void *sel)
 struct foundation_pipe *pipe_init(struct foundation_pipe *p, const void *sel)
 {
     (void)sel;
-    if (p->isa != pipe_class || p->reader.isa) foundation_unsupported();
+    if (p->isa != pipe_class || p->reader) foundation_unsupported();
     return new_pipe(p);
 }
 
 struct file_handle *pipe_reader(struct foundation_pipe *p, const void *sel)
 {
     (void)sel;
-    if (!p->reader.isa) foundation_unsupported();
-    return &p->reader;
+    if (!p->reader) foundation_unsupported();
+    return p->reader;
 }
 
 struct file_handle *pipe_writer(struct foundation_pipe *p, const void *sel)
 {
     (void)sel;
-    if (!p->writer.isa) foundation_unsupported();
-    return &p->writer;
+    if (!p->writer) foundation_unsupported();
+    return p->writer;
 }
 
 struct foundation_pipe *pipe_retain(struct foundation_pipe *p, const void *sel)
 {
     (void)sel;
-    if (!p->reader.isa) foundation_unsupported();
+    if (!p->reader) foundation_unsupported();
     extra_retain(&p->extra_refs);
     return p;
 }
 
 void pipe_release(struct foundation_pipe *p, const void *sel)
 {
-    if (!p->reader.isa) foundation_unsupported();
+    if (!p->reader) foundation_unsupported();
     if (extra_drop_last(&p->extra_refs)) {
-        handle_release(&p->reader, sel);
-        handle_release(&p->writer, sel);
+        handle_release(p->reader, sel);
+        handle_release(p->writer, sel);
         p->isa = NULL;
     }
 }

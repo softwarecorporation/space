@@ -43,6 +43,17 @@ static int check_text(const char *input, NSUInteger size, const char *expected,
 
 int main(int argc, char **argv) {
     if (argc != 2) return 64;
+#ifdef GRAPHICAL
+    if (!strcmp(argv[1], "full")) {
+        char text[4097];
+        for (int i = 0; i < 4096; ++i) text[i] = 'a' + i % 23;
+        text[4095] = '\n';
+        text[4096] = 0;
+        if ([NSData dataWithBytes:text length:sizeof text]) return 29;
+        if (!check_text(text, 4096, text, 4096, 4096)) return 28;
+        return puts("NSPipe: full ring PASS") < 0 ? 14 : 0;
+    }
+#endif
     if (!strcmp(argv[1], "live")) {
         NSPipe *pipe = [NSPipe pipe];
         if (!pipe) return 21;

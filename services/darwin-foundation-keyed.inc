@@ -294,7 +294,7 @@ const void *keyed_unarchive(const void *self,const void *cmd,const void *data)
     (void)cmd; unsigned char bytes[max_data_bytes]; unsigned n=0;
     if (self!=unarchiver_class || !data || !(*(const uint32_t *)0x4ffffff8 & (1<<7))) return NULL;
     lock_slots(); struct slot *s=data_slot_locked(data);
-    if (s) { n=s->length; for (unsigned i=0;i<n;++i) bytes[i]=data_storage(s)[i]; }
+    if (s && (unsigned)s->length<=sizeof bytes) { n=s->length; for (unsigned i=0;i<n;++i) bytes[i]=data_storage(s)[i]; }
     unlock_slots();
     if (!n) return NULL;
     /* Callback state cannot point into our stack: a guest callback may
