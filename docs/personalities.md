@@ -183,7 +183,9 @@ subclasses, libobjc now grows the layout superclass-first and moves writable
 `__objc_ivar` offsets before allocation or reflection. It accepts ordered,
 nonoverlapping fields aligned up to eight bytes. The SDK guest checks two
 generations of synthesized accessors against live popup selection and cell
-ownership.
+ownership. A popup creates its default menu with `+[NSMenu new]` once.
+`-init` already initializes the empty title and item storage. Explicitly
+assigning `nil` keeps the menu detached on subsequent reads.
 
 For a popup class swapper, AppKit checks the main-image subclass and
 initializer ABI, unmaps the archive and calls the guest's `initWithCoder:`.

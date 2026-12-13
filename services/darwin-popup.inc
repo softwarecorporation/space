@@ -10,7 +10,7 @@ struct menu *popup_menu(struct popup *p)
 {
     if (!p->menu && !p->menu_assigned) {
         if (!(*(const uint32_t *)0x4ffffff8 & 4)) appkit_unsupported();
-        p->menu=menu_init_title(new_instance(menu_class),NULL,empty_text);
+        p->menu=new_instance(menu_class);
     }
     return p->menu;
 }
