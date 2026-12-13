@@ -1192,6 +1192,17 @@ echo 'PASS: NSFileManager returns an existing local application directory URL; m
 echo 'PASS: /tmp/ supports independent file offsets and unlink, denies traversal, and starts empty after normal and bounds exits'
 echo 'PASS: /Users/guest isolates probe from /tmp, rejects root removal, traversal and other users, and resets on exit'
 
+# The client uses O_EXCL and returns 9 if /tmp/probe already exists.
+keep='darwinrun --keep-tmp /tmp/probe dirs empty'
+bad='darwinrun --keep-tmp /tmp/../probe dirs empty'
+run_linked session-file "$search_client" "$bad\n$keep\n$keep\ndarwinrun dirs empty\n$keep\n" "${foundation[@]}"
+created=(/tmp/ /Users/guest 'search directories ok' 'darwin: process exit 0')
+sed -n '/^space> darwinrun --keep-tmp /,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+  "space> $bad" 'darwin: session file unavailable' "space> $keep" "${created[@]}" \
+  "space> $keep" 'darwin: process exit 9' 'space> darwinrun dirs empty' "${created[@]}" \
+  "space> $keep" 'darwin: process exit 9' 'space> halt')
+echo 'PASS: only opted-in launches see the saved file; traversal refused before entry'
+
 chmod_bundle="$BUILD_DIR/Mode.app"
 mkdir -p "$chmod_bundle/Contents/MacOS" "$chmod_bundle/Contents/Resources"
 cp "$SPACE_DIR/fixtures/darwin-chmod/chmod.macho" "$chmod_bundle/Contents/MacOS/chmod"

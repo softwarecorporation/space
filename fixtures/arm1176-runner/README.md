@@ -205,11 +205,11 @@ not firmware artwork. The default UIKit key handler maps Ctrl-Q to
 The QEMU check refuses an unfocused work loan, then verifies blank scanout
 before a click, `space` after typing, the pressed New button and an empty
 first line after the guest's `newButtonPressed` runs. It types `draft`, clicks
-Save and appends `s` to verify editing continues. All three launches in the
-same VM exit with status 0.
+Save and appends `s` to verify editing continues. All four focused launches
+in the same VM exit with status 0.
 
 The second launch uses `darwinrun --display-info --focused-work-surface
---scratch-copy TextEdit note`. The ARM translator takes the bundle root from
+--keep-tmp /tmp/note --scratch-copy TextEdit note`. The ARM translator takes the bundle root from
 the packaged executable path, copies one selected direct child of at most
 255 bytes to `/tmp/note` and passes that path as argv[1]. An omitted file,
 traversal, absolute path or oversized input fails before ARM entry. The
@@ -222,6 +222,13 @@ The app ignores the write result, so the sheet alone cannot prove a save.
 A separate QEMU memory capture showed the scratch file contained exactly
 `read me again` without the later period. The third launch opens the original
 `/Applications/TextEdit.app/note`, which still reads `read me`.
+
+An intervening launch copies the original over the private file but lacks
+focused input. It exits 1, so the personality discards that copy. Reopen with
+`darwinrun --display-info --focused-work-surface --keep-tmp /tmp/note TextEdit /tmp/note`.
+The fourth focused launch renders `read me again` without the unsaved period.
+Omit `--scratch-copy` when reopening: it seeds from the original. The
+[session file](../../docs/personalities.md) stays in RAM only until reboot.
 
 The app requests MacRoman through `stringWithContentsOfFile:encoding:error:`.
 Bundle reads still use the existing selected-resource streams. The

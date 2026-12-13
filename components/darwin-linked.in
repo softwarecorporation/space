@@ -3,6 +3,7 @@ package space.kernel
 import "darwin-linked-bind.in"
 import "darwin-bundle-dylib.in"
 import "darwin-bundle-file.in"
+import "darwin-session-file.in"
 import "darwin-file-map.in"
 import "darwin-linked-mach.in"
 import "darwin-arm.in"
@@ -367,6 +368,22 @@ fn darwin-appkit-classes(lib: Int, size: Int, name: Int, len: Int) -> Int {
   if name == 0 { return 1 }; return 0
 }
 
+// Require the matching object ABI only for imports that exchange CF objects.
+// A zero offset needs CoreFoundation itself, without a revision tag.
+struct DarwinCFImport {
+  Int provider
+  String symbols
+  Int offset
+  Int tag
+}
+var darwin-cf-imports: [DarwinCFImport] = [
+  DarwinCFImport {provider: DARWIN-CARBON, symbols: "_TISCopyCurrentKeyboardLayoutInputSource _TISCopyCurrentASCIICapableKeyboardLayoutInputSource _TISGetInputSourceProperty _kTISPropertyUnicodeKeyLayoutData", offset: 0x988, tag: DARWIN-TAG-TIS1},
+  DarwinCFImport {provider: DARWIN-CORESERVICES, symbols: "_LSCopyKindStringForURL", offset: 0, tag: 0},
+  DarwinCFImport {provider: DARWIN-CORESERVICES, symbols: "_MDItemCreateWithURL _MDItemCopyAttributes _MDItemGetTypeID _kMDItemContentType _kUTTypeApplicationBundle", offset: 0x63e, tag: DARWIN-TAG-MDI1},
+  DarwinCFImport {provider: DARWIN-CORESERVICES, symbols: "_kUTTypeApplication _kUTTypeBundle", offset: 0x664, tag: DARWIN-TAG-UTI1},
+  DarwinCFImport {provider: DARWIN-CORESERVICES, symbols: "_kLSSharedFileListSessionLoginItems _LSSharedFileListCreate _LSSharedFileListCopySnapshot _LSSharedFileListGetTypeID _LSSharedFileListGetSeedValue _kLSSharedFileListItemLast _LSSharedFileListInsertItemURL _LSSharedFileListItemRemove _LSSharedFileListItemResolve", offset: 0x98c, tag: DARWIN-TAG-LSL1},
+  DarwinCFImport {provider: DARWIN-APPLICATIONSERVICES, symbols: "_AXUIElementCreateApplication", offset: 4084, tag: DARWIN-TAG-AXE1}]
+
 fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
   let lib = load64(darwin-provider-rows + idx * 16)
   if lib == 0 { return 0 }
@@ -425,24 +442,13 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
       let cls = name + prefix
       let n = len - prefix
       let cf = load64(darwin-provider-rows + DARWIN-COREFOUNDATION * 16)
-      if idx == DARWIN-CARBON && darwin-li-name(name, len, "_TISCopyCurrentKeyboardLayoutInputSource _TISCopyCurrentASCIICapableKeyboardLayoutInputSource _TISGetInputSourceProperty _kTISPropertyUnicodeKeyLayoutData") != 0 {
-        if load32(lib + 192) != DARWIN-TAG-EVT5 || cf == 0 || load32(cf + 0x988) != DARWIN-TAG-TIS1 { return 0 }
-      }
-      // The FSRef-only worker needs no CF object contract.
-      if idx == DARWIN-CORESERVICES {
-        if darwin-li-name(name, len, "_LSCopyKindStringForURL") != 0 && cf == 0 { return 0 }
-        if darwin-li-name(name, len, "_MDItemCreateWithURL _MDItemCopyAttributes _MDItemGetTypeID _kMDItemContentType _kUTTypeApplicationBundle") != 0 {
-          if primary != 24 || load32(lib + 208) != DARWIN-TAG-CSV6 || cf == 0 || load32(cf + 0x63e) != DARWIN-TAG-MDI1 { return 0 }
+      for j in 0..6 {
+        let rule = darwin-cf-imports[j]
+        if idx == rule.provider && darwin-li-name(name, len, rule.symbols) != 0 {
+          if cf == 0 || (rule.offset != 0 && load32(cf + rule.offset) != rule.tag) { return 0 }
+          if rule.tag == DARWIN-TAG-TIS1 && load32(lib + 192) != DARWIN-TAG-EVT5 { return 0 }
+          if rule.tag == DARWIN-TAG-MDI1 && (primary != 24 || load32(lib + 208) != DARWIN-TAG-CSV6) { return 0 }
         }
-        if darwin-li-name(name, len, "_kUTTypeApplication _kUTTypeBundle") != 0 {
-          if cf == 0 || load32(cf + 0x664) != DARWIN-TAG-UTI1 { return 0 }
-        }
-        if darwin-li-name(name, len, "_kLSSharedFileListSessionLoginItems _LSSharedFileListCreate _LSSharedFileListCopySnapshot _LSSharedFileListGetTypeID _LSSharedFileListGetSeedValue _kLSSharedFileListItemLast _LSSharedFileListInsertItemURL _LSSharedFileListItemRemove _LSSharedFileListItemResolve") != 0 {
-          if cf == 0 || load32(cf + 0x98c) != DARWIN-TAG-LSL1 { return 0 }
-        }
-      }
-      if idx == DARWIN-APPLICATIONSERVICES && darwin-li-name(name, len, "_AXUIElementCreateApplication") != 0 {
-        if cf == 0 || load32(cf + 4084) != DARWIN-TAG-AXE1 { return 0 }
       }
       // AppKit's trailing in-page pointer slots require the Foundation NSString class.
       if idx == DARWIN-APPKIT && target >= 0xfe0 && target < 4096 && load64(darwin-provider-rows + DARWIN-FOUNDATION * 16) == 0 { return 0 }
@@ -1341,6 +1347,16 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   let inspect = darwin-linked-inspect(image, size, darwin-app-plan)
   if inspect != 0 { serial-write-cstr(port, "darwin: unsupported Mach-O layout or dependency\n"); return }
   if darwin-bundle-prepare(boot-image-record(BOOT-IMAGE-DARWIN-BUNDLE-FILES)) == 0 { serial-write-cstr(port, "darwin: invalid bundle resource\n"); return }
+  let saved = 0
+  let path = 0
+  let width = 0
+  if strncmp(args, "--keep-tmp ", 11) == 0 {
+    path = args + 11
+    while width <= 260 && load8(path + width) > 32 { width = width + 1 }
+    if load8(path + width) == 32 { saved = darwin-session-open(rec, path, width) }
+    if saved == 0 { serial-write-cstr(port, "darwin: session file unavailable\n"); return }
+    args = path + width + 1
+  }
   // A boot image selects one immutable executable. Reuse its checked rows
   // together with the domain; private pages are cleared on every return.
   if darwin-app-domain == 0 && darwin-select-providers(port, image) == 0 { return }
@@ -1563,6 +1579,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   darwin-arm-source = 0
   if darwin-surface-live != 0 { darwin-surface-close() }
   domain-set-cap(darwin-app-domain, -1)
+  if saved != 0 && status == 0 { darwin-session-save(rec, saved, path, width) }
   darwin-bundle-prepare(0)
   darwin-app-finish(1)
   serial-write-cstr(port, "darwin: process exit ")

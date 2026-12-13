@@ -166,20 +166,33 @@ async def check_textedit(vm,read,qmp,out):
                 all(pixels[1920*(68+i):1920*(68+i)+960]==row[960*i:960*(i+1)] for i in range(18))): return
             await asyncio.sleep(.08)
         raise AssertionError(path)
-    for attempt,command in enumerate((b'TextEdit',b'--scratch-copy TextEdit note',b'TextEdit /Applications/TextEdit.app/note')):
-        initial=b'read me' if attempt else b''
+    launches=(
+        (b'TextEdit',b''),
+        (b'--keep-tmp /tmp/note --scratch-copy TextEdit note',b'read me'),
+        (b'TextEdit /Applications/TextEdit.app/note',b'read me'),
+        # Save precedes the period. Reopen only the committed text.
+        (b'--keep-tmp /tmp/note TextEdit /tmp/note',b'read me again'),
+    )
+    for attempt,(command,initial) in enumerate(launches):
+        if attempt==3:
+            # The translator overwrites the private copy before UIKit refuses
+            # the unfocused loan. A failed launch must not replace the save.
+            vm.stdin.write(b'darwinrun --display-info --work-surface --keep-tmp /tmp/note --scratch-copy TextEdit note\n')
+            await read(b'relocations 22\n')
+            assert await read(b'space> ')==b'ARM focused application event source unavailable\ndarwin: process exit 1\nspace> '
         vm.stdin.write(b'darwinrun --display-info --focused-work-surface '+command+b'\n')
         await read(b'relocations 22\n')
         await screen(f'launch-{attempt}',initial)
         await input_event('sendkey x')
         await screen('unfocused',initial)
-        # The pointer starts at the lower right and returns to New before each quit.
-        await input_event('mouse_move 0 91' if attempt else 'mouse_move -480 -340')
-        await input_event('mouse_button 1'); await input_event('mouse_button 0')
-        word='space' if not attempt else 'again'
-        if attempt: await input_event('sendkey spc')
-        for c in word: await input_event('sendkey '+c)
-        await screen(word,b'read me again' if attempt else b'space')
+        if attempt<3:
+            # The pointer starts at the lower right and returns to New after each Save.
+            await input_event('mouse_move 0 91' if attempt else 'mouse_move -480 -340')
+            await input_event('mouse_button 1'); await input_event('mouse_button 0')
+            word='space' if not attempt else 'again'
+            if attempt: await input_event('sendkey spc')
+            for c in word: await input_event('sendkey '+c)
+            await screen(word,b'read me again' if attempt else b'space')
         if not attempt:
             await input_event('mouse_move 0 -91'); await input_event('mouse_button 1')
             await screen('pressed',word.encode(),True)
@@ -203,7 +216,7 @@ async def check_textedit(vm,read,qmp,out):
             await input_event('mouse_move -160 -219')
         await input_event('sendkey ctrl-q')
         assert await read(b'space> ')==b'ARM interpreted _exit\ndarwin: process exit 0\nspace> '
-    print('PASS MobileTextEdit: focus, New, Save sheet, dismissal, clean exits and original document relaunch')
+    print('PASS MobileTextEdit: focus, New, Save sheet, dismissal, clean exits, unchanged original and opt-in saved document relaunch')
 
 
 async def check(image, out, launch=False, pointer=None, terminal=False, textedit=False):

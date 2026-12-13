@@ -1,0 +1,42 @@
+package space.kernel
+
+import "darwin-tmp.in"
+
+// A boot image selects one immutable executable. Its storage capability stays
+// in the personality: an activation gets only a private copy of the named row.
+var darwin-session-cap: Int = -1
+var darwin-session-files: Int = 0
+
+fn darwin-session-open(owner: Int, path: Int, n: Int) -> Int {
+  // The activation is empty, so only a valid direct child can be created.
+  darwin-bundle-query-tmp = darwin-tmp-root-length(path, n)
+  if darwin-bundle-query-tmp != 4 || darwin-tmp-lookup(path, n, 1) != 0 { return 0 }
+  if (realm-grants & cap-storage()) == 0 { return 0 }
+  if darwin-session-cap < 0 { darwin-session-cap = cap-mint(owner, cap-storage()) }
+  if cap-check(darwin-session-cap, owner, cap-storage()) == 0 { return 0 }
+  if darwin-session-files == 0 {
+    let bytes = DARWIN-TMP-ROW * DARWIN-TMP-COUNT
+    if bytes > heap-end - heap-next { return 0 }
+    darwin-session-files = alloc(bytes)
+    memset(darwin-session-files, 0, bytes)
+  }
+  let free = 0
+  for i in 0..DARWIN-TMP-COUNT {
+    let saved = darwin-session-files + i * DARWIN-TMP-ROW
+    if load64(saved) == 0 { free = saved }
+    else if load32(saved + 8) == n + 1 && memcmp(saved + 16, path, n) == 0 {
+      let row = darwin-tmp-create(saved + 16, n, load64(saved))
+      if row <= 0 { return 0 }
+      memcpy(row, saved, DARWIN-TMP-ROW)
+      return saved
+    }
+  }
+  return free
+}
+
+fn darwin-session-save(owner: Int, saved: Int, path: Int, n: Int) -> void {
+  if (realm-grants & cap-storage()) == 0 || cap-check(darwin-session-cap, owner, cap-storage()) == 0 { return }
+  let row = darwin-tmp-find(path, n)
+  if row == 0 { memset(saved, 0, DARWIN-TMP-ROW); return }
+  if (load64(row) & DARWIN-TMP-DIR) == 0 { memcpy(saved, row, DARWIN-TMP-ROW) }
+}

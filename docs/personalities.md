@@ -749,6 +749,16 @@ file. There are no executable files, directory descriptors, host paths or disk w
 in either root. The [SDK client](../fixtures/darwin-search-dirs/) leaves distinct
 files named `probe` in both, then checks exclusive creation after normal and terminated runs.
 
+By default each launch starts empty. `darwinrun --keep-tmp /tmp/name program ...`
+selects one direct child after any display options. The personality checks
+the realm's storage grant and a capability bound to the boot image's executable
+record before restoring a private copy and again before saving it. Exit 0
+commits the named file or its deletion. Other exits discard changes. Directories
+are never saved. Up to four named files can survive in RAM until reboot;
+a full store refuses a new name before entry. No other saved rows, host paths
+or storage capabilities enter the guest. This assumes one immutable executable
+per boot image, not a shared multi-user document store.
+
 `mkdtemp` shares the guest `mkstemp` name generator and uses exclusive
 `mkdir` with mode 0700. The [directory client](../fixtures/darwin-tempdir/)
 checks creation, nested file I/O, `rmdir` on empty and nonempty directories,
@@ -2610,7 +2620,7 @@ It runs without an Apple kernel and refuses entry when required imports are miss
 
 | Original release | What the app does on Space | Limit |
 | --- | --- | --- |
-| [MobileTextEdit v0.1](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobiletextedit/MobileTextEdit%20v0.1.zip) | New clears the document and Save writes `/tmp/mynewfile.txt`. With [an explicit scratch copy](../fixtures/arm1176-runner/README.md), the editor edits a selected file, saves, dismisses its own confirmation and resumes typing. Relaunch reads the unchanged original. Ctrl-Q exits with status 0 on all three launches. | Scratch files disappear on exit. Save with no destination or directly to a read-only bundle file still faults on the missing NSError path. Open requires MobileFinder. |
+| [MobileTextEdit v0.1](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobiletextedit/MobileTextEdit%20v0.1.zip) | New clears the document and Save writes `/tmp/mynewfile.txt`. With [an explicit scratch copy](../fixtures/arm1176-runner/README.md), the editor edits a selected file, saves, dismisses its own confirmation and resumes typing. Relaunch shows the original or the saved edit without subsequent unsaved typing. Ctrl-Q exits with status 0 on all four focused launches. | `--keep-tmp` lasts only until reboot. Save with no destination or directly to a read-only bundle file still faults on the missing NSError path. Open requires MobileFinder. |
 | MobileTerminal [v19](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv19.zip), [R53](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/TerminalR53.zip) and [R54](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/TerminalR54.zip) | v19 accepts input after a click in the lower editor. R53 and R54 start with keyboard focus, display `Welcome!`, accept Backspace and report `19 50` for `stty size` on both launches in one VM. | Tab revokes focus. The event source fails and the app exits with status 1. Relaunch after this denial does not prove clean exit on child EOF. |
 | [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip) | Opens its board, reports “Not Solved” for an incomplete board and “Solved!” for a solution entered by tapping. Confirming **New Game** loads the second bundled puzzle. Cancelling keeps the edits. | The [gameplay check](../fixtures/arm1176-runner/check-sudoku-window.py) uses a focused foreground surface. It does not establish save and restore across launches. |
 | MobileTerminal [v69](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv69.zip), [r73](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalr73.zip) and [v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | With a focused work surface and a selected ARM shell, all three original apps accept keyboard commands, display child output and reap the child on exit. The apps' SIGCHLD handlers exit with status 1. Each relaunch starts with an empty transcript. | The test shell supports `echo`, `stty size` and `exit`. The raw PTY has no local echo. The plain-text buffer holds 255 UTF-8 bytes. There is no on-screen keyboard or WebKit. |
