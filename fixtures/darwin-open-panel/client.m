@@ -41,16 +41,26 @@ static int typeIcons(NSWorkspace *workspace) {
     return 1;
 }
 
-@interface OpenWithProbe : NSObject <NSApplicationDelegate> {
+@interface OpenWithProbe : NSObject <NSApplicationDelegate, NSMenuDelegate> {
 @public
     NSOpenPanel *picker;
+    NSMenuItem *selectItem;
     NSInteger result;
-    NSUInteger calls, markerReads;
+    NSUInteger calls, markerReads, updates;
 }
 - (void)openWith:(NSMenuItem *)sender;
 @end
 
 @implementation OpenWithProbe
+- (void)menuWillOpen:(NSMenu *)menu {
+    if (++updates != 1 || !menu || menu != selectItem.menu || selectItem.enabled) {
+        result = -2;
+        return;
+    }
+    selectItem.enabled = YES;
+    puts("NSMenu: updated child");
+}
+
 - (void)openWith:(NSMenuItem *)sender {
     result = -2; // Reserve -1 for a menu dismissed without a callback.
     NSString *path = sender.menu.title;
@@ -81,7 +91,7 @@ static int typeIcons(NSWorkspace *workspace) {
 }
 @end
 
-static NSInteger chooseFromMenu(NSOpenPanel *panel, BOOL requestLaunch, BOOL popup) {
+static NSInteger chooseFromMenu(NSOpenPanel *panel, BOOL requestLaunch, BOOL popup, BOOL submenu) {
     NSMenu *menu = [[NSMenu alloc] init];
     if (![menu.title isEqualToString:@""] || menu.numberOfItems) return -1;
     NSMenuItem *none = [[NSMenuItem alloc] initWithTitle:@"<None>" action:NULL keyEquivalent:@""];
@@ -151,7 +161,7 @@ static NSInteger chooseFromMenu(NSOpenPanel *panel, BOOL requestLaunch, BOOL pop
     if (item.image) return -1;
     item.target = probe;
     if (popup) {
-        item.enabled = YES;
+        item.enabled = !submenu;
         NSMenuItem *separator = [NSMenuItem separatorItem];
         [menu addItem:separator];
         item.state = NSOnState;
@@ -170,8 +180,24 @@ static NSInteger chooseFromMenu(NSOpenPanel *panel, BOOL requestLaunch, BOOL pop
         direct.toolTip = bundle;
         direct.target = probe;
         direct.enabled = YES;
-        if ([menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(760, 650) inView:nil]) {
-            if (probe->result < 0) return -1;
+        NSMenu *root = menu;
+        if (submenu) {
+            root = [[NSMenu alloc] init];
+            root.autoenablesItems = NO;
+            NSMenuItem *parent = [root addItemWithTitle:@"Open With" action:NULL keyEquivalent:@""];
+            parent.submenu = menu;
+            parent.enabled = YES;
+            probe->selectItem = item;
+            menu.delegate = probe;
+        }
+        BOOL selected = [root popUpMenuPositioningItem:nil atLocation:NSMakePoint(760, 650) inView:nil];
+        if (submenu) {
+            menu.delegate = nil;
+            [root release];
+            if (probe->updates > 1 || item.enabled != (probe->updates == 1)) return -1;
+        }
+        if (selected) {
+            if (probe->result < 0 || (submenu && !probe->updates)) return -1;
             puts("NSMenu: selected");
         } else {
             if (probe->result != -1) return -1;
@@ -218,7 +244,7 @@ int main(int argc, char **argv) {
                      strcmp(argv[1], "choose") && strcmp(argv[1], "extension") &&
                      strcmp(argv[1], "unfiltered") && strcmp(argv[1], "excluded") &&
                      strcmp(argv[1], "reuse") && strcmp(argv[1], "launch") &&
-                     strcmp(argv[1], "popup") && strcmp(argv[1], "noicon"))) return 64;
+                     strcmp(argv[1], "popup") && strcmp(argv[1], "submenu") && strcmp(argv[1], "noicon"))) return 64;
     @autoreleasepool {
         if (argc == 2 && !strcmp(argv[1], "noicon")) {
             NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
@@ -315,11 +341,12 @@ int main(int argc, char **argv) {
                 if (!strcmp(argv[1], "excluded")) panel.allowedFileTypes = @[@"txt"];
                 BOOL reuse = !strcmp(argv[1], "reuse");
                 if (reuse) panel.allowsMultipleSelection = YES;
+                BOOL submenu = !strcmp(argv[1], "submenu");
+                BOOL popup = submenu || !strcmp(argv[1], "popup");
                 NSInteger response;
                 @autoreleasepool {
-                    BOOL popup = !strcmp(argv[1], "popup");
                     BOOL launch = popup || !strcmp(argv[1], "launch");
-                    response = launch || !strcmp(argv[1], "choose") ? chooseFromMenu(panel, launch, popup) : [panel runModal];
+                    response = launch || !strcmp(argv[1], "choose") ? chooseFromMenu(panel, launch, popup, submenu) : [panel runModal];
                 }
                 if (other.URLs.count || other.URL) return 13;
                 if (response == NSModalResponseOK) {
@@ -338,7 +365,7 @@ int main(int argc, char **argv) {
                         [selection release];
                         puts("NSOpenPanel: reuse cleared selection and preserved snapshot");
                     }
-                } else if (response == DirectDelivery && !strcmp(argv[1], "popup") && !panel.URLs.count && !panel.URL) {
+                } else if (response == DirectDelivery && popup && !panel.URLs.count && !panel.URL) {
                     puts("NSMenu: delegate read Marker without picker");
                 } else if (response == NSModalResponseCancel && panel.URLs && !panel.URLs.count && !panel.URL) {
                     puts("NSOpenPanel: cancelled without selection");

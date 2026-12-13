@@ -50,8 +50,16 @@ static struct projected_control *panel_control(struct projected_content *view,co
     return c;
 }
 
-static signed char track_menu(struct menu *menu,struct view_point at,struct popup *popup)
+static long track_menu_rows(struct menu *menu,struct view_point at,struct popup *popup,int allow_child)
 {
+    if (!popup) {
+        const void *delegate=menu_delegate(menu);
+        const char *types=action_types(delegate,"menuWillOpen:");
+        if (types) {
+            if (!same_type(types,"v24@0:8@16")) appkit_unsupported();
+            appkit_send(delegate,"menuWillOpen:",menu);
+        }
+    }
     if ((!popup && menu->autoenables) || menu->count>nib_window_children) appkit_unsupported();
     if (!menu->count) return 0;
     if (menu->autoenables) {
@@ -78,13 +86,13 @@ static signed char track_menu(struct menu *menu,struct view_point at,struct popu
     for (unsigned i=0;i<menu->count;i++) {
         struct menu_item *entry=menu->items[i];
         const struct item_state *s=item_read(entry);
-        if (s->submenu || (s->separator && s->image)) appkit_unsupported();
+        if ((s->submenu && !allow_child) || (s->separator && s->image)) appkit_unsupported();
         if (s->separator) {
             height-=10;
             panel_control(w->content,box_class,(struct view_rect){8,height,224,10},NULL);
             continue;
         }
-        if (s->enabled && !s->action) appkit_unsupported();
+        if (s->enabled && !s->action && !s->submenu) appkit_unsupported();
         height-=36;
         struct projected_control *row=panel_control(w->content,s->enabled ? button_class : field_class,
             (struct view_rect){8,height+2,224,32},NULL);
@@ -94,19 +102,25 @@ static signed char track_menu(struct menu *menu,struct view_point at,struct popu
     }
     long selected=window_loop((const void *)0x50005000,w,NULL,menu_tracking);
     appkit_send(w,"release");
-    /* The action can open another modal. Release the popup seat first. */
-    if (selected<=0) return 0;
-    if (popup && menu->items[selected-1]->state->action!=popup_action_sel)
-        popup_select(popup,NULL,menu->items[selected-1]);
-    menu_perform(menu,NULL,selected-1);
-    return 1;
+    return selected;
 }
 
 signed char menu_popup(struct menu *menu,const char *cmd,const void *item,struct view_point at,const void *view)
 {
     (void)cmd;
     if (item || view) appkit_unsupported();
-    return track_menu(menu,at,NULL);
+    long selected=track_menu_rows(menu,at,NULL,1);
+    if (selected<=0) return 0;
+    /* Each level releases the focused seat before the next menu or panel.
+     * A guest delegate can detach the child while rebuilding its rows. */
+    struct menu *child=item_submenu(menu->items[selected-1]);
+    if (child) {
+        appkit_send(child,"retain");
+        selected=track_menu_rows(child,at,NULL,0);
+    }
+    if (selected>0) menu_perform(child ? child : menu,NULL,selected-1);
+    if (child) appkit_send(child,"release");
+    return selected>0;
 }
 
 static void track_popup(struct popup *popup,const struct backing *b)
@@ -117,7 +131,11 @@ static void track_popup(struct popup *popup,const struct backing *b)
     if (modal_call2(SPACE_OUTPUT_WORK_AREA,sizeof area,(long)area)) appkit_unsupported();
     struct area r=device_rect(popup->button.control.frame);
     struct view_point at={b->x+r.x+area[0]-area[4],area[5]+area[7]-area[1]-b->y-r.y-r.h};
-    track_menu(menu,at,popup);
+    long selected=track_menu_rows(menu,at,popup,0);
+    if (selected<=0) return;
+    struct menu_item *item=menu->items[selected-1];
+    if (item->state->action!=popup_action_sel) popup_select(popup,NULL,item);
+    menu_perform(menu,NULL,selected-1);
 }
 
 struct alert {

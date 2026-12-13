@@ -445,6 +445,7 @@ def run(image, out, mode, car=None, scale=1):
                 assert pixel(shot('work-closed'),0,0)==bytes.fromhex('0b0909')
                 for grant in ('--display-info --work-surface ', '--focused-work-surface '):
                     cmd('darwinrun '+grant+'panel popup'); status(127)
+                    cmd('darwinrun '+grant+'panel submenu'); status(127)
                 def direct_icon(frame,background):
                     # First.icns (darwin-image/resources.py, k=0), straight alpha.
                     # Screen (778,522) is work (208,162); the pointer stays at x=875.
@@ -455,14 +456,15 @@ def run(image, out, mode, car=None, scale=1):
                             expected=bytes((v*a+b*(255-a)+127)//255 for v,b in zip(rgb,background))
                             if pixel(frame,208+x,162+y)!=expected: return False
                     return True
+                def menu_open():
+                    if b'process exit' in (s:=logfile.read_bytes()[mark:]): raise AssertionError(s)
+                    frame=shot('menu')
+                    return (pixel(frame,198,108)==focus and pixel(frame,190,70)==paper and
+                            pixel(frame,210,147)==bytes.fromhex('858d94') and direct_icon(frame,paper))
+                pressed=bytes.fromhex('d3e3ef')
                 # AppKit screen (760,650) is (760,430) from the top left.
                 for action in ('escape','disabled','keyboard','pointer','separator','direct','hover-return','arrows'):
                     cmd(work+'popup')
-                    def menu_open():
-                        if b'process exit' in (s:=logfile.read_bytes()[mark:]): raise AssertionError(s)
-                        frame=shot('menu')
-                        return (pixel(frame,198,108)==focus and pixel(frame,190,70)==paper and
-                                pixel(frame,210,147)==bytes.fromhex('858d94') and direct_icon(frame,paper))
                     wait(menu_open,'Select focus below disabled item and First.icns on paper')
                     if action=='escape': hmp('sendkey esc')
                     elif action=='keyboard': hmp('sendkey ret')
@@ -483,7 +485,6 @@ def run(image, out, mode, car=None, scale=1):
                         else: hmp('mouse_button 1')
                         if action in ('pointer','direct'):
                             y=115 if action=='pointer' else 161
-                            pressed=bytes.fromhex('d3e3ef')
                             # The row face can reach scanout before the last icon line.
                             wait(lambda: pixel(frame:=shot('menu-down-'+action),210,y)==pressed and
                                  (action!='direct' or direct_icon(frame,pressed)), action+' item pressed with expected pixels')
@@ -500,7 +501,39 @@ def run(image, out, mode, car=None, scale=1):
                         reply=status(0)
                         assert b'NSMenu: selected\n' in reply and b'NSOpenPanel: delegate read Marker\n' in reply
                     assert pixel(shot('menu-closed'),198,108)==bytes.fromhex('0b0909')
-                print('panel: modal and focused work loans, filters, reuse, relaunch and cancellation passed.')
+                update=b'NSMenu: updated child\n'
+                for action in ('cancel-parent','cancel-child','choose'):
+                    cmd(work+'submenu')
+                    def parent_open():
+                        if b'process exit' in (s:=logfile.read_bytes()[mark:]): raise AssertionError(s)
+                        frame=shot('parent')
+                        return pixel(frame,198,88)==focus and pixel(frame,407,88)==bytes.fromhex('fbfbfa')
+                    wait(parent_open,'Open With parent and disclosure arrow')
+                    assert update not in logfile.read_bytes()[mark:]
+                    if action=='cancel-parent':
+                        hmp('sendkey esc')
+                    else:
+                        if action=='choose':
+                            move(0,-83)
+                            hmp('mouse_button 1')
+                            wait(lambda: pixel(shot('parent-pressed'),210,88)==pressed,'pressed Open With')
+                            hmp('mouse_button 0')
+                        else: hmp('sendkey ret')
+                        wait(menu_open,'guest enabled Select in child')
+                        assert logfile.read_bytes()[mark:].count(update)==1
+                        if action=='cancel-child': hmp('sendkey esc')
+                        else:
+                            hmp('sendkey ret')
+                            wait(lambda: (frame:=opened('from-child')) and pixel(frame,36,148)==focus,'picker after submenu')
+                            hmp('sendkey ret')
+                    reply=status(0)
+                    assert reply.count(update)==int(action!='cancel-parent')
+                    if action=='choose':
+                        assert request in reply and reply.count(b'NSOpenPanel: delegate read Marker\n')==1
+                    else:
+                        assert b'NSMenu: cancelled\n' in reply and request not in reply
+                    assert pixel(shot('submenu-closed'),198,88)==bytes.fromhex('0b0909')
+                print('panel: modal and focused work loans, filters, reuse, submenu, relaunch and cancellation passed.')
                 return
             raw=None
             if car:

@@ -602,9 +602,17 @@ from the item's tooltip and the document path from the menu title directly to
 `openFile:withApplication:`. The guest delegate reads the marker byte once and
 the picker retains no selection. The client supplies this target explicitly;
 it does not discover a default application or start another process.
-This supports a standalone, manually enabled list of up to 32 rows or separators
-that fits the work area. It does not present Sloth's process list, attach to a
-view, validate actions automatically or track submenus.
+
+In `submenu` mode the SDK client puts that menu under an Open With item.
+Clicking the parent or pressing Return releases its seat before opening the
+child at the same point. AppKit calls the child delegate's `menuWillOpen:`
+before reading the rows. The guest checks the menu identity and enables
+`Select...` there. Escape at either level cancels without invoking an action.
+QEMU checks that only opening the child calls its delegate, that accepting
+the picker delivers `Marker` once, and that missing display or focus grants
+still prevent tracking. The two levels share one seat sequentially. Each
+manually enabled menu must fit in the work area with at most 32 rows including
+separators. There is no simultaneous cascade, hover opening or view attachment.
 
 The SDK client also checks `NSFileManager.displayNameAtPath:` for Sloth's
 menu labels. The method returns `Panel` for the selected application, while
@@ -614,7 +622,7 @@ register a default handler or authorize `openFile:withApplication:`.
 Sloth itself has not reached the Open With picker. Its [menu delegate](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/source/SlothController.m#L1322-L1330)
 rejects processes, and its workspace category rejects `/dev/` paths. Neither
 device row qualifies. The next test needs a guest-visible regular file and
-attached submenu tracking. The helper's executable record is filtered out
+the contextual menu attached to Sloth's outline. The helper's executable record is filtered out
 by default (`showProcessBinaries` is false even in the original plist).
 
 Sloth sizes [Open With icons](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/source/NSWorkspace%2BAdditions.m#L75-L113) before assigning them to menu items.

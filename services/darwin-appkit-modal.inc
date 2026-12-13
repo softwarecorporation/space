@@ -383,13 +383,17 @@ static void paint_control(struct projected_control *c,const struct modal *m,int 
     int x=r.x;
     if (item) {
         const struct image *icon=item_read(item)->image;
-        if (width>r.w-20-(icon ? side+8 : 0)) appkit_unsupported();
+        int child=item_has_submenu(item);
+        if (width>r.w-20-(icon ? side+8 : 0)-(child ? 16 : 0)) appkit_unsupported();
         if (focus) fill_box(r,y0,y1,down ? pressed_face : focused_edge);
         if (icon) {
             paint_menu_icon(icon,x+10,r.y+(r.h-side)/2,y0,y1);
             x+=side+8;
         }
-        draw_text(s,r,x+10,y0,y1,c->isa==field_class ? 0x676f76 : focus && !down ? face : ink);
+        uint32_t color=c->isa==field_class ? 0x676f76 : focus && !down ? face : ink;
+        draw_text(s,r,x+10,y0,y1,color);
+        if (child) for (int i=0;i<5;i++)
+            fill_box((struct area){r.x+r.w-15+i,r.y+r.h/2-4+i,1,9-2*i},y0,y1,color);
         return;
     }
     if (c->isa==scroll_class) {
