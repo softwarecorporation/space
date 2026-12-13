@@ -938,7 +938,9 @@ fn darwin-app-trap(frame: Int) -> Int {
     rc = -13
     if domain-user-context() == 0 { rc = system-alert-play() }
   }
-  if number == 0x3000104 { rc = darwin-bundle-path-at(a, b, c) }
+  if number == 0x3000104 || (number == 0x3000106 && darwin-arm-source != 0) {
+    rc = darwin-bundle-path-at(a, b, c, number == 0x3000106)
+  }
   if number == 0x3000105 { rc = darwin-bundle-volume(a, b) }
   if number == 0x3000103 && darwin-arm-source != 0 {
     let size = load64(darwin-arm-source + 16)
@@ -979,27 +981,23 @@ fn darwin-app-trap(frame: Int) -> Int {
   if number == 0x2000000 + DARWIN-SYS-FCHOWN { rc = darwin-bundle-fchown(load32(frame + 8), load32(frame + 16), load32(frame + 24)) }
   if number == 0x2000000 + DARWIN-SYS-ACCESS { rc = darwin-bundle-access(a, b & 0xffffffff) }
   if number == 0x2000000 + DARWIN-SYS-LSEEK { rc = darwin-bundle-seek(a & 0xffffffff, b, c & 0xffffffff) }
-  if number == 0x2000003 {
-    let addr = b
-    let n = c
-    if a != 0 { rc = darwin-bundle-io(a, addr, n, 0) }
-    else if cap-check(current-cap, root-realm, cap-serial()) == 0 { rc = -13 }
-    else if n < 0 || n > 65536 { rc = -22 }
-    else if n == 0 { rc = 0 }
-    else if (domain-page-flags(darwin-app-domain, addr) & 7) != 7 || darwin-app-byte(addr) == 0 { rc = -14 }
-    else {
-      let c = shell-read-byte(com1())
-      rc = 0
-      if c != 4 { store8(darwin-app-byte(addr), c); rc = 1 }
-    }
-  }
-  if number == 0x2000004 {
-    let fd = a
+  if number == 0x2000003 || number == 0x2000004 {
+    let writing = number - 0x2000003
     let addr = b
     let length = c
-    if fd != 1 && fd != 2 { rc = darwin-bundle-io(fd, addr, length, 1) }
+    if (writing == 0 && a != 0) || (writing == 1 && a != 1 && a != 2) { rc = darwin-bundle-io(a, addr, length, writing) }
     else if cap-check(current-cap, root-realm, cap-serial()) == 0 { rc = -13 }
     else if length < 0 || length > 65536 { rc = -22 }
+    else if length == 0 { rc = 0 }
+    else if writing == 0 {
+      let dest = darwin-app-byte(addr)
+      if dest == 0 || (domain-page-flags(darwin-app-domain, addr) & 7) != 7 { rc = -14 }
+      else {
+        let byte = shell-read-byte(com1())
+        rc = 0
+        if byte != 4 { store8(dest, byte); rc = 1 }
+      }
+    }
     else {
       rc = 0
       while rc < length {

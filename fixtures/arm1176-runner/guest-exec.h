@@ -7,7 +7,7 @@ static int selected_executable(const char *name,char row[1024]) {
     unsigned root=strlen(selected_root);
     if (!root) return ENOENT;
     for (unsigned i=0;i<64;++i) {
-        long n=linked_call3(0x3000104,i,(long)row,1024);
+        long n=linked_call3(0x3000106,i,(long)row,1024);
         if (!n) break;
         if (n<0) return -n;
         if (n>1024 || row[n-1] || n<=root+1 || memcmp(row,selected_root,root) || row[root]!='/') return EIO;

@@ -2760,7 +2760,9 @@ verify that neither the transcript nor pending input survives relaunch.
 
 MobileTerminal's child looks for `/bin/login` and falls back to `/bin/sh`.
 Only a running PTY child can resolve `/bin/sh`, and only when the packager
-selects `Guest/bin/sh` in the current bundle. No host paths participate.
+selects `--bundle-helper Guest/bin/sh` in the current bundle. Selecting the
+same bytes at the same path with `--bundle-resource` leaves `/bin/sh` absent.
+No host paths participate.
 The [test interpreter](../fixtures/arm1176-runner/shell.c) implements three
 built-ins without POSIX shell syntax. `stty size` reads the guest terminal
 through `TIOCGWINSZ` on stdin. At `forkpty`, v69 supplies 19 rows and 50 columns
@@ -2772,7 +2774,10 @@ before exercising exit and relaunch. After `exit 43` v69, r73 and v85 exit with 
 own status 1. Relaunch starts with an empty prompt. The separate pipe client verifies split commands,
 unknown-command diagnostics and the exit status observed by the parent.
 
-A child can replace itself once with a selected ARM Mach-O at the bundle root.
+A child can replace itself once with an explicitly selected ARM Mach-O helper
+at the bundle root. The [helper cursor](../sci-schema.md) excludes ordinary
+resources, even byte-identical copies. It does not supply Sloth's native
+`/usr/sbin/lsof` or implement macOS `NSTask` launch.
 The [replacement test](../fixtures/arm1176-runner/exec-child.S) exercises `execlp`
 with a terminal and `execve` with redirected pipes. The parent resumes with its own
 memory and can reap the child. Neither call starts a host process. The file

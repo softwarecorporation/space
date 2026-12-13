@@ -419,7 +419,7 @@ reader=bytearray((app/'reader').read_bytes())
 for mode,label in enumerate(('reader','reader-cancel')):
     struct.pack_into('<I',reader,symbols('reader.o')['mode'],mode)
     (app/'reader').write_bytes(reader)
-    run(*pack,label+'.bin',f'20:{app}',lib,f'45:{a.translator.resolve()}','--bundle-resource','child')
+    run(*pack,label+'.bin',f'20:{app}',lib,f'45:{a.translator.resolve()}','--bundle-helper','child')
     boot(out/(label+'.bin'),[('darwinrun reader',reader_header+'ARM interpreted _exit\ndarwin: process exit 151')]*2,
          out/(label+'.log'))
 

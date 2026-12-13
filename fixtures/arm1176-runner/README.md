@@ -28,7 +28,7 @@ The [MobileTerminal v85 release](https://storage.googleapis.com/google-code-arch
 
 For v85, Space binds **73 of 73 external reference records** (stubs and lazy pointers count separately). The original CRT at `0x1b70` reaches `main` at `0x1da0` and `UIApplicationMain`. Plain launch stops at the display metadata request. With `--display-info --focused-work-surface`, the app loads both PNGs, logs `<UIImage: 0x1c03c0>`, configures `ShellView` and calls `forkpty` at `0x3210`. By default the child finds neither `/bin/login` nor `/bin/sh`, writes to the PTY, sleeps and exits 1. The parent's `SIGCHLD` handler calls `wait` at `0x2e04` and exits 1. A separate control returns the child's changed status (37) through the parent.
 
-With `--bundle-resource Guest/bin/sh` in addition to both PNGs, the unchanged child calls `execlp("/bin/sh", "sh", NULL)` at `0x3298`. The replacement writes a prompt and blocks reading the slave. The parent logs `Child process: 2` and `master fd: 7`. Its original `heartbeatCallback:` reads the master at `0x2b54`. `ShellView` sends each captured character to that descriptor at `0x23b8` and disables capture while inserting output, so it does not feed the child's output back as input.
+With `--bundle-helper Guest/bin/sh` in addition to both PNGs, the unchanged child calls `execlp("/bin/sh", "sh", NULL)` at `0x3298`. The replacement writes a prompt and blocks reading the slave. The parent logs `Child process: 2` and `master fd: 7`. Its original `heartbeatCallback:` reads the master at `0x2b54`. `ShellView` sends each captured character to that descriptor at `0x23b8` and disables capture while inserting output, so it does not feed the child's output back as input.
 
 The [focused test](check-focused-input.py) boots the release at 640×480, sends PS/2 keys and compares the prompt, `echo fish` and `echo sky` output against independently projected glyphs. `exit 256` must print `invalid status` and leave the child running. `echo still here` must append to that same transcript. `exit 43` returns to Space through the release's wait handler, which exits 1 regardless of child status.
 
@@ -84,6 +84,11 @@ MobileTerminal tests `/bin/login` and `/bin/sh` for existence. The [resource cli
 MobileTerminal reads its descriptor flags and requests `O_NONBLOCK`. The SDK client exercises that `fcntl` sequence on a pipe. `F_GETFL` reports the endpoint direction and nonblocking mode. `F_SETFL` rejects blocking mode and unsupported status flags with `EINVAL`. `F_SETFD` and `F_GETFD` track `FD_CLOEXEC` separately for each endpoint and clear it on close.
 
 `execve` accepts one replacement per `fork` or `forkpty` child. `execlp` is limited to terminal children. A bare name selects only a packaged file directly under the flat bundle root. The [loader](guest-exec.h) checks a small libSystem import set and up to 32 argument and environment strings combined in one stack page. The complete file and all zero-fill sections share 16 KiB. The [child](exec-child.S) checks that `__bss` and `__common` start at zero and retain distinct writes across pipe waits. The Mach-O gate also checks `ENOEXEC` when their combined size exceeds the remaining space.
+
+Use `--bundle-helper child` for the replacement. A normal `--bundle-resource child`
+remains readable but returns `ENOENT` from executable lookup. The gate checks
+both bare and absolute names, conflicting selections and an unknown record role.
+Rebuild the translator as well as the kernel when migrating existing images.
 
 `execve` copies the caller's vectors; `execlp` supplies an empty environment. Only a successful replacement drops direct child aliases marked `FD_CLOEXEC`. The child keeps its remaining instruction budget and cannot search the host or start a system shell.
 

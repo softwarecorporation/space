@@ -20,7 +20,7 @@ def ordinary_launches(root, out, args, cases, common, boot):
     native.write_bytes(versioned[8:])
     result = lambda n: f'{common}\nARM interpreted _exit\ndarwin: process exit {n}'
 
-    def check(label, selected, commands, translator=True, kernel=args.kernel, resources=()):
+    def check(label, selected, commands, translator=True, kernel=args.kernel, resources=(), helpers=()):
         image = out / (label + '.bin')
         cmd = [sys.executable, root/'scripts/pack-sci-image.py', kernel, image,
                f'20:{selected}', f'21:{args.libsystem}']
@@ -28,6 +28,8 @@ def ordinary_launches(root, out, args, cases, common, boot):
             cmd.append(f'45:{args.translator}')
         for resource in resources:
             cmd.extend(['--bundle-resource',resource])
+        for helper in helpers:
+            cmd.extend(['--bundle-helper',helper])
         subprocess.run(cmd, check=True)
         # Check the ordinary image really selects ARM, not a native runner
         # with a similarly named resource. Flat iPhone bundles use Info.plist.
@@ -35,11 +37,15 @@ def ordinary_launches(root, out, args, cases, common, boot):
         table = struct.unpack_from('<Q', blob, 0xf00)[0] - 0x100000
         rows = [(kind, addr-0x100000, size) for kind, addr, size, _ in
                 struct.iter_unpack('<4Q', blob[table+16:])]
-        assert sorted(k for k, _, _ in rows) == [20,21,25]+([26] if resources else [])+([45] if translator else [])
+        assert sorted(k for k, _, _ in rows) == [20,21,25]+([26] if resources or helpers else [])+([45] if translator else [])
         for kind, off, size in rows:
             if kind == 26:
-                for name in resources:
-                    assert (selected/name).read_bytes() in blob[off:off+size]
+                files = blob[off:off+size]
+                for magic, names in ((b'SPBFILE1',resources),(b'SPBEXEC1',helpers)):
+                    for name in names:
+                        path = f'/Applications/{selected.name}/{name}'.encode() + b'\0'
+                        data = (selected/name).read_bytes()
+                        assert struct.pack('<8sII',magic,len(path),len(data)) + path + data in files
             if kind == 20:
                 binary = selected
                 if selected.is_dir():
@@ -128,27 +134,41 @@ def ordinary_launches(root, out, args, cases, common, boot):
         # Each extent fits separately, but both plus the file exceed 16 KiB.
         struct.pack_into('<I',oversized,oversized.index(b'__common')+36,4096)
         (app/'oversized').write_bytes(oversized)
-        image=out/'ordinary-exec.bin'
-        subprocess.run([sys.executable,root/'scripts/pack-sci-image.py',args.kernel,image,f'20:{app}',
-                        f'21:{args.libsystem}',f'45:{args.translator}','--bundle-resource','child',
-                        '--bundle-resource','bad','--bundle-resource','unknown','--bundle-resource','oversized'],check=True)
+        shutil.copyfile(app/'child',app/'data')
         direct='darwinrun pipe /Applications/Exec.app/child /Applications/Exec.app/unselected /Applications/Exec.app/bad '
-        boot(image,[(direct+'empty',complete[1]),(direct+'X=1',complete[1]),
+        check('ordinary-exec',app,[(direct+'empty',complete[1]),(direct+'X=1',complete[1]),
                     ('darwinrun pipe child unselected bad',complete[1]),
+                    ('darwinrun pipe child data bad',complete[1]),
+                    (direct.replace('/unselected','/data')+'empty',complete[1]),
                     ('darwinrun pipe child unselected oversized',complete[1]),
                     ('darwinrun pipe /Applications/Exec.app/child /bin/sh unknown',complete[1]),
                     ('darwinrun pipe child Budget bad',header+'ARM budget exhausted\ndarwin: process exit 1'),
-                    ('darwinrun pipe child ../child bad',complete[1])],out/'ordinary-exec.log')
+                    ('darwinrun pipe child ../child bad',complete[1])],
+              resources=('data',),helpers=('child','bad','unknown','oversized'))
         shell=app/'Guest/bin/sh'
         shell.parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(out/'sh',shell)
         shutil.copyfile(shell,app/'decoy')
         invoke='darwinrun pipe /bin/sh sh /bin/login '
         check('shell-unselected',app,[(invoke+'missing none',complete[1])],resources=('decoy',))
-        check('shell-selected',app,[(invoke+'ok '+word,complete[1]) for word in ('fish','1234')],
-              resources=('Guest/bin/sh',))
+        check('shell-resource',app,[(invoke+'missing none',complete[1]),
+                                    ('darwinrun pipe child decoy bad',complete[1])],
+              resources=('Guest/bin/sh','decoy'),helpers=('child','bad'))
+        image=check('shell-selected',app,[(invoke+'ok '+word,complete[1]) for word in ('fish','1234')],
+                    helpers=('Guest/bin/sh',))
+        # An unknown role must invalidate the record before the parent starts.
+        damaged=out/'shell-invalid-role.bin'
+        payload=image.read_bytes()
+        marker=b'SPBEXEC1'+struct.pack('<I',len(b'/Applications/Exec.app/Guest/bin/sh\0'))
+        assert payload.count(marker)==1
+        damaged.write_bytes(payload.replace(marker,b'SPBEXEC2'+marker[8:]))
+        boot(damaged,[(invoke+'missing none','darwin: invalid bundle resource')],out/'shell-invalid-role.log')
+        conflict=subprocess.run([sys.executable,root/'scripts/pack-sci-image.py',args.kernel,out/'reject.bin',
+                                 f'20:{app}','--bundle-resource','child','--bundle-helper','child'],
+                                capture_output=True,text=True)
+        assert conflict.returncode and 'duplicate bundle resource path' in conflict.stderr, conflict.stderr
         shutil.copyfile(app/'unknown',shell)
-        check('shell-refused',app,[(invoke+'bad none',complete[1])],resources=('Guest/bin/sh',))
+        check('shell-refused',app,[(invoke+'bad none',complete[1])],helpers=('Guest/bin/sh',))
         client = out/'rune.macho'
         rune = client.read_bytes()
         entry = 0x1000+28+struct.unpack_from('<I',rune,20)[0]
@@ -302,7 +322,7 @@ def ordinary_launches(root, out, args, cases, common, boot):
         shutil.copyfile(out/'sh',selected/'Guest/bin/sh')
         resumed=startup+'Child process: 2\nmaster fd: 7\nARM focused application event source unavailable\ndarwin: process exit 1'
         image=check(label,selected,[('darwinrun --display-info --work-surface Terminal',resumed)],
-                    resources=(*resources,'Guest/bin/sh'))
+                    resources=resources,helpers=('Guest/bin/sh',))
         subprocess.run([sys.executable,root/'fixtures/arm1176-runner/check-focused-input.py',image,work,option],check=True)
 
     if args.mobileterminal_v19:

@@ -984,6 +984,17 @@ selected `.app` root and appears at `/Applications/<bundle>.app/PATH` in the
 same kind 26 record. No nib or other file is included implicitly. Redirected
 paths, the executable and `Info.plist` are not flat resource selections.
 
+For a flat ARM bundle, `--bundle-helper PATH` selects a readable file that
+the current ARM translator may also consider for child replacement. It accepts
+a top-level leaf or `Guest/bin/sh`. A path cannot have both roles. The normal
+file cursor (`0x3000104`) includes both roles. The helper cursor (`0x3000106`)
+counts only helper rows and is available only during translated ARM execution.
+The translator still checks the child context, the exact path, image layout,
+size and imports before replacement. This is translator policy, not hardware
+isolation from the translator itself. Use the matching translator build:
+older builds that searched the file cursor do not enforce the distinction.
+Neither role enables native x86_64 `execve` or a host filesystem lookup.
+
 `--framework-info` opts in to one additional kind 26 file: the physical
 `Contents/Frameworks/F.framework/Versions/V/Resources/Info.plist` beside the
 selected `Versions/V/F` executable. A missing or redirected manifest or
@@ -1002,8 +1013,8 @@ the guest file namespace. Its returned dictionary owns its keys and values.
 
 The record contains 1–64 consecutive entries. The ordinary boot-record limit
 of 2 MiB covers all headers, paths and payloads together, with no inter-entry
-or trailing padding. Each entry starts with `SPBFILE1` (8
-bytes), two little-endian u32 lengths, the absolute UTF-8 guest path (first
+or trailing padding. Each entry starts with an eight-byte role (`SPBFILE1`
+for data or `SPBEXEC1` for a helper), two little-endian u32 lengths, the absolute UTF-8 guest path (first
 length, including NUL, at most 1024 bytes), then file contents (second
 length, zero or more bytes fitting in the remaining record). Paths are unique absolute file names with no empty,
 `.` or `..` components. `/tmp` and its descendants are reserved for private

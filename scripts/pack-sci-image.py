@@ -82,7 +82,8 @@ def main_nib_path(resources, name):
     raise SystemExit(f'missing bundle nib: {name}')
 
 
-def bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection, flat, framework_row):
+def bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection, flat, framework_row, helpers):
+    selection = [*selection, *helpers]
     has_nib = not flat and 'NSMainNibFile' in info
     if not has_nib and not selection:
         return framework_row or None
@@ -119,7 +120,8 @@ def bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection, fl
             raise SystemExit(f'bundle record exceeds {BOOT_RECORD_LIMIT} bytes')
         if relative == nib and not payload:
             raise SystemExit(f'invalid bundle file size: {relative!r}')
-        header = struct.pack('<8sII', b'SPBFILE1', len(path), len(payload))
+        tag = b'SPBEXEC1' if relative in helpers else b'SPBFILE1'
+        header = struct.pack('<8sII', tag, len(path), len(payload))
         record.extend(header + path + payload)
     if len(record) + len(framework_row) > BOOT_RECORD_LIMIT:
         raise SystemExit(f'bundle record exceeds {BOOT_RECORD_LIMIT} bytes')
@@ -282,7 +284,7 @@ def bundle_dylib(bundle, executable, blob, verified, info_guest_root):
     return payload, info_row
 
 
-def darwin_executable(source, selection, framework_info=False, verified=False):
+def darwin_executable(source, selection, framework_info=False, verified=False, helpers=()):
     path = Path(source)
     basename = source.rstrip('/').rsplit('/', 1)[-1]
     check_component(basename, 'executable or bundle basename')
@@ -311,10 +313,17 @@ def darwin_executable(source, selection, framework_info=False, verified=False):
     if not path.is_relative_to(bundle) or not path.is_file():
         raise SystemExit(f'missing or external bundle executable: {name}')
     blob = path.read_bytes()
+    if helpers:
+        if directory or not blob.startswith(struct.pack('<II', 0xfeedface, 12)):
+            raise SystemExit('--bundle-helper requires a flat ARM bundle')
+        for helper in helpers:
+            if '/' in helper and helper != 'Guest/bin/sh':
+                raise SystemExit(f'unsupported ARM helper path: {helper!r}')
     selected = bundle_dylib(bundle, bundle / directory / name, blob, verified,
                             guest_bundle if framework_info else None) if directory else None
     dylib, info_row = selected or (None, b'')
-    files = bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection, flat=not directory, framework_row=info_row)
+    files = bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection, flat=not directory,
+                               framework_row=info_row, helpers=helpers)
     return blob, record, files, dylib
 
 
@@ -356,6 +365,8 @@ parser.add_argument('out_path', type=Path)
 parser.add_argument('specs', nargs='*', metavar='KIND:SOURCE')
 parser.add_argument('--bundle-resource', action='append', default=[], metavar='PATH',
                     help='select one file relative to Mac Contents/Resources or the flat iPhone bundle root')
+parser.add_argument('--bundle-helper', action='append', default=[], metavar='PATH',
+                    help='allow an ARM child to load a flat bundle leaf or Guest/bin/sh as a helper')
 parser.add_argument('--framework-info', action='store_true',
                     help='include Resources/Info.plist of the selected physical versioned framework')
 parser.add_argument('--verify-developer-id', action='store_true',
@@ -390,8 +401,13 @@ for spec in args.specs:
     if kind == 20:
         if path_record is not None:
             raise SystemExit('duplicate Mach-O executable (boot kind 20)')
-        select = verified_app if args.verify_developer_id else darwin_executable
-        blob, path_record, file_record, dylib_record = select(source, args.bundle_resource, args.framework_info)
+        if args.verify_developer_id:
+            if args.bundle_helper:
+                raise SystemExit('--bundle-helper requires a flat ARM bundle')
+            selected = verified_app(source, args.bundle_resource, args.framework_info)
+        else:
+            selected = darwin_executable(source, args.bundle_resource, args.framework_info, helpers=args.bundle_helper)
+        blob, path_record, file_record, dylib_record = selected
     else:
         blob = Path(source).read_bytes()
     if kind == 20:
@@ -533,6 +549,8 @@ if args.framework_info and dylib_record is None:
     raise SystemExit('--framework-info requires a selected bundled framework')
 if args.bundle_resource and file_record is None:
     raise SystemExit('--bundle-resource requires a bundle')
+if args.bundle_helper and file_record is None:
+    raise SystemExit('--bundle-helper requires a flat ARM bundle')
 if path_record is not None:
     append_record(out, entries, 25, path_record)
 if file_record is not None:
