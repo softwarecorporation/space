@@ -1101,6 +1101,21 @@ if [[ -n ${EXPAT_DIR:-} ]]; then
   transition_records=("$libsystem" "$xml_foundation" "$xml_objc" "$xml_parser")
   web="$SPACE_DIR/fixtures/darwin-webview/xml-worker.macho"
   web_ok=('space> darwinrun web' 'WebView delegates and frame + XML worker XPath: PASS' 'darwin: process exit 0')
+  icon_bundle="$BUILD_DIR/Worker.app"
+  mkdir -p "$icon_bundle/Contents/MacOS"
+  cp "$web" "$icon_bundle/Contents/MacOS/Worker"
+  printf '%s\n' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Worker</string>
+    <key>NSMainNibFile</key><string>Startup</string>
+    <key>CFBundleIconFile</key><string>First.icns</string></dict></plist>' > "$icon_bundle/Contents/Info.plist"
+  python3 "$SPACE_DIR/fixtures/darwin-image/resources.py" "$icon_bundle/Contents/Resources"
+  python3 "$SPACE_DIR/fixtures/darwin-application-main/make-nib.py" > "$icon_bundle/Contents/Resources/Startup.nib"
+  icon_records=("${transition_records[@]}" "27:$BUILD_DIR/appkit.bin" "29:$BUILD_DIR/corefoundation.bin" "41:$BUILD_DIR/webkit.bin")
+  run_linked worker-noicon "$icon_bundle" 'darwinrun web noicon\n' "${icon_records[@]}" --bundle-resource Second.icns
+  sed -n '/^space> darwinrun web noicon$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
+    'space> darwinrun web noicon' 'NSWorkspace: worker refused unselected icon' 'darwin: process exit 0' 'space> halt')
+  run_linked worker-icon "$icon_bundle" 'darwinrun web icon\ndarwinrun web icon\n' "${icon_records[@]}" --bundle-resource First.icns
+  icon_ok=('space> darwinrun web icon' 'NSWorkspace: worker icon TIFF matched on main after pool drain' 'darwin: process exit 0')
+  sed -n '/^space> darwinrun web icon$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' "${icon_ok[@]}" "${icon_ok[@]}" 'space> halt')
   python3 - "$BUILD_DIR" <<'PY'
 from pathlib import Path
 import struct, sys

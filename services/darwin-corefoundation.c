@@ -1951,3 +1951,8 @@ const void *literal_utf8(const struct literal *s, const void *sel)
 
 #include "darwin-cf-set.inc"
 #include "darwin-cf-mutable-string.inc"
+#include "darwin-image.h"
+#define bundle_unsupported literal_unsupported
+#include "darwin-bundle-path.h"
+#include "darwin-asset-catalog.h"
+#include "darwin-icon.inc"

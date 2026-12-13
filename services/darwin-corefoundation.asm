@@ -845,8 +845,9 @@ dd provider_image_size
 db 'CFR2'
 
 section .string_exports progbits alloc noexec nowrite align=8
-; Preserve bundle export offsets. Older AppKit must refuse the retired NIBDATA1 slot.
-times 24 db 0
+extern icon_init_file, bundle_icon
+db 'ICON0001'
+dq icon_init_file, bundle_icon
 extern manifest_identifier
 db 'BNDLID01'
 dq manifest_identifier

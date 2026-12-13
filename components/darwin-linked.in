@@ -432,14 +432,14 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
   }
   if idx == DARWIN-CARBON && size == 8192 { count = count + 2 }
   if idx == DARWIN-APPKIT && class-prefix != 0 {
-    let identity = darwin-li-name(name + class-prefix, len - class-prefix, "NSRunningApplication NSWorkspace")
+    let identity = darwin-li-name(name + class-prefix, len - class-prefix, "NSRunningApplication NSWorkspace NSImage")
     if identity != 0 {
       let foundation = darwin-provider-rows + DARWIN-FOUNDATION * 16
       if size < 8192 || load32(foundation + 12) < 8192 { return 0 }
-      if load32(lib + 0x19b8) != 0x32444950 || load32(load64(foundation) + 0x1620) != 0x32444950 { return 0 } // PID2
+      if load32(lib + 0x19b8) != 0x33444950 || load32(load64(foundation) + 0x1620) != 0x33444950 { return 0 } // PID3
       if identity == 1 {
         if darwin-provider-symbol(0, "_getpid", 7) == 0 { return 0 }
-      } else {
+      } else if identity == 2 {
         if (features & 2) == 0 { return 0 }
         if darwin-provider-symbol(DARWIN-FOUNDATION, "_OBJC_CLASS_$_NSNotificationCenter", 34) == 0 { return 0 }
       }

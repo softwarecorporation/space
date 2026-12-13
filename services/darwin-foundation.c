@@ -10,6 +10,7 @@
 #include "darwin-cf-slot.h"
 #include "darwin-string-equality.h"
 #include "darwin-utf8.h"
+#include "darwin-icon-api.h"
 
 extern uintptr_t foundation_send(const void *, const char *, ...);
 extern void foundation_unsupported(void) __attribute__((noreturn));
@@ -275,6 +276,14 @@ const void *workspace_slot(const void *cls)
 {
     if (!(*(const uint32_t *)0x50003ffc & 2)) foundation_unsupported();
     return launch_slot(cls, NULL);
+}
+
+void *workspace_icon(const void *workspace, const char *cmd, const void *name)
+{
+    (void)cmd;
+    if (workspace != workspace_slot((void *)(uintptr_t)*(const uint32_t *)0x501829bc)) foundation_unsupported();
+    const struct icon_api *api = icon_api();
+    return api && name ? api->bundle(NULL, name) : NULL;
 }
 
 static const void *name_string(const char *name) { return &launch_slot(string_class, name)->string; }
@@ -2591,14 +2600,24 @@ const void *script_copy(struct script *s, const void *sel, const void *zone)
     return (void *)foundation_send(copy, script_source_init_sel, s->source);
 }
 
-void script_dealloc(struct script *s, const char *sel)
+static void dealloc_with_value(void *s, const char *sel, const void *cls, const void *value)
 {
-    foundation_release(s->source);
-    const void *super[] = {s, script_class};
+    foundation_release(value);
+    const void *super[] = {s, cls};
     void (*send_super)(const void *, const char *) = provider_lookup((const char *)0x50003000,
         "_objc_msgSendSuper2", sizeof "_objc_msgSendSuper2");
     if (!send_super) foundation_unsupported();
     send_super(super, sel);
+}
+
+void script_dealloc(struct script *s, const char *sel)
+{
+    dealloc_with_value(s, sel, script_class, s->source);
+}
+
+void image_dealloc(void **image, const char *sel)
+{
+    dealloc_with_value(image, sel, *(const void **)0x50182a48, image[1]);
 }
 
 enum script_error { no_osa, missing_file, unsupported_url, inaccessible_file, script_error_count };

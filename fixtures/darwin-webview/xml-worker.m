@@ -1,3 +1,4 @@
+#import <AppKit/NSImage.h>
 #import <AppKit/NSProgressIndicator.h>
 #import <AppKit/NSRunningApplication.h>
 #import <AppKit/NSWorkspace.h>
@@ -9,13 +10,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "../darwin-image/pixels.h"
 
-enum probe { positive, webkit, appkit_header, appkit_body };
+enum probe { positive, webkit, appkit_header, appkit_body, icon, noicon };
 static enum probe mode;
 static WebView *view;
 static NSProgressIndicator *indicator;
 static NSRunningApplication *main_app;
 static NSWorkspace *worker_workspace;
+static NSImage *worker_icon;
 static NSThread *main_thread, *worker_thread;
 static NSString *selected_name;
 enum phase { starting, published, checked, returned };
@@ -42,6 +45,18 @@ static void worker(void) {
     [app release];
     worker_workspace = [[NSWorkspace sharedWorkspace] retain];
     if (!worker_workspace) exit(14);
+    if (mode == icon || mode == noicon) {
+        @autoreleasepool {
+            NSString *path = [NSString stringWithUTF8String:"/Applications/Worker.app"];
+            if (!path) exit(16);
+            NSImage *image = [worker_workspace iconForFile:path];
+            if (mode == noicon && image) exit(17);
+            if (mode == icon) {
+                worker_icon = [image retain];
+                if (!worker_icon) exit(18);
+            }
+        }
+    }
     [worker_workspace release];
     pid_t other = pid == 1 ? 2 : 1;
     if ([NSRunningApplication runningApplicationWithProcessIdentifier:other] ||
@@ -74,7 +89,7 @@ static void worker(void) {
             puts("XML worker: calling NSProgressIndicator.style");
             (void)[indicator style];
             break;
-        case positive: break;
+        case positive: case icon: case noicon: break;
     }
     atomic_store_explicit(&phase, returned, memory_order_release);
 }
@@ -83,6 +98,8 @@ int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "webkit")) mode = webkit;
     else if (argc == 2 && !strcmp(argv[1], "appkit-header")) mode = appkit_header;
     else if (argc == 2 && !strcmp(argv[1], "appkit-body")) mode = appkit_body;
+    else if (argc == 2 && !strcmp(argv[1], "icon")) mode = icon;
+    else if (argc == 2 && !strcmp(argv[1], "noicon")) mode = noicon;
     else if (argc != 1) return 64;
 
     main_thread = [NSThread currentThread];
@@ -111,6 +128,14 @@ int main(int argc, char **argv) {
         [indicator style] != NSProgressIndicatorSpinningStyle) return 7;
     atomic_store_explicit(&phase, checked, memory_order_release);
     wait_for(returned);
+    if (mode == icon) {
+        NSData *data = worker_icon.TIFFRepresentation;
+        int valid = data && pixels(data.bytes, data.length, 0);
+        [worker_icon release];
+        if (!valid) return 19;
+        return puts("NSWorkspace: worker icon TIFF matched on main after pool drain") < 0 ? 8 : 0;
+    }
+    if (mode == noicon) return puts("NSWorkspace: worker refused unselected icon") < 0 ? 8 : 0;
     if (mode != positive) {
         puts("XML worker: forbidden getter returned");
         return 10;

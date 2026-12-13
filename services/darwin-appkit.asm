@@ -51,13 +51,14 @@ string_export 'NSControlTextDidChangeNotification', 'NSControlTextDidChangeNotif
 string_exports_finish
 section .string_exports
 times (DARWIN_RUNNING_APP-8-0x50182000)-($-$$) db 0
-db 'PID2'
+db 'PID3'
 dd workspace_class
 global current_running_app:data hidden
 current_running_app: dq running_app_class
     times 16 dq 0                ; SDK 10.12 x86_64 private instance extent
+    dq image_class
 section .provider
-extern image_init_file, image_tiff, image_size, image_retain, image_release
+extern image_init_file, image_tiff, image_size
 extern provider_image_size
 extern constraint_create, constraint_first, constraint_second, constraint_attr1, constraint_attr2
 extern constraint_constant, constraint_set_constant, constraint_multiplier, constraint_zero
@@ -731,13 +732,13 @@ workspace_class_methods: dd 24,2
     dq shared_workspace_sel, object_types, workspace_shared
     dq alloc_sel, object_types, appkit_unsupported
 global image_class:data hidden
-extern workspace_frontmost, workspace_handler, workspace_package, workspace_icon, workspace_open, workspace_type_icon
+extern workspace_frontmost, workspace_handler, workspace_package, workspace_open, workspace_type_icon
 workspace_methods: dd 24,9
     dq notification_center_sel, object_types, workspace_center
     dq frontmost_sel, object_types, workspace_frontmost
     dq .handler, get_key_type, workspace_handler
     dq .package, .package_type, workspace_package
-    dq .icon, get_key_type, workspace_icon
+    dq .icon, get_key_type, DARWIN_WORKSPACE_ICON
     dq .type_icon, get_key_type, workspace_type_icon
     dq .open, .open_type, workspace_open
     dq retain_sel, object_types, DARWIN_RUNNING_SELF
@@ -808,13 +809,12 @@ image_factories: dd 24,2
 .named: db 'spaceMainBundleImageForResource:',0
 align 8, db 0
 extern image_set_size
-image_methods: dd 24,8
+image_methods: dd 24,7
     dq image_file_sel, image_file_type, image_init_file
     dq tiff_sel, object_types, image_tiff
     dq image_size_sel, image_size_type, image_size
     dq .set_size, size_types, image_set_size
-    dq retain_sel, object_types, image_retain
-    dq release_sel, void_type, image_release
+    dq dealloc_menu_sel, void_type, DARWIN_IMAGE_DEALLOC
     dq .template, bool_type, image_template
     dq .set_template, set_enabled_type, image_set_template
 .set_size: db 'setSize:',0
