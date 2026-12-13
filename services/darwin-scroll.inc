@@ -14,17 +14,39 @@ struct scroll_container {
 };
 struct scroll_clip { struct scroll_container container; struct view_rect bounds; };
 struct table_header_view { struct scroll_part view; void *menu; };
-struct outline_view {
+struct table_view {
     struct projected_control control;
     unsigned char reserved[16];
+    SEL double_action;
+    unsigned long drag_mask[2];
+};
+struct outline_view {
+    struct table_view table;
     struct tree_controller *tree;
     const void *columns;
     void *menu;
     struct delegate_slot delegate, source;
 };
 _Static_assert(sizeof(struct scroll_part)==48 && sizeof(struct scroll_container)==96 &&
-    sizeof(struct scroll_clip)==128 && sizeof(struct outline_view)==144 &&
+    sizeof(struct scroll_clip)==128 && sizeof(struct table_view)==112 && sizeof(struct outline_view)==168 &&
     sizeof(struct table_header_view)==56,"scroll view layout");
+
+SEL table_double_action(struct table_view *v) { return v->double_action; }
+void table_set_double_action(struct table_view *v,SEL cmd,SEL action)
+{
+    (void)cmd;
+    v->double_action=action;
+}
+unsigned long table_drag_mask(struct table_view *v,SEL cmd,signed char local)
+{
+    (void)cmd;
+    return v->drag_mask[local!=0];
+}
+void table_set_drag_mask(struct table_view *v,SEL cmd,unsigned long mask,signed char local)
+{
+    (void)cmd;
+    v->drag_mask[local!=0]=mask;
+}
 
 extern __attribute__((visibility("hidden"))) const char table_column_class[],sort_class[];
 struct table_column {

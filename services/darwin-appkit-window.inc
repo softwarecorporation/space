@@ -99,7 +99,7 @@ field_methods: dd 24, 5
     dq run_sel, object_types, field_run
     dq dealloc_menu_sel, void_type, field_dealloc
 extern button_image, button_set_image, button_cell_dealloc
-extern button_hidden, button_set_hidden
+extern button_hidden, button_set_hidden, button_set_int
 button_methods: dd 24, (.end-$-8)/24
     dq instance_methods.hidden, bool_type, button_hidden
     dq .set_hidden, set_enabled_type, button_set_hidden
@@ -108,6 +108,8 @@ button_methods: dd 24, (.end-$-8)/24
     dq button_type_sel, set_style_type, button_set_type
     dq button_state_sel, integer_type, button_state
     dq set_button_state_sel, index_void_type, button_set_state
+    dq .int, pid_type, button_state
+    dq .set_int, .set_int_type, button_set_int
     dq key_equiv_sel, object_types, button_key
     dq set_key_equiv_sel, setter_types, button_set_key
     dq cell_sel, object_types, button_cell
@@ -123,6 +125,9 @@ button_methods: dd 24, (.end-$-8)/24
     dq perform_click_sel, setter_types, projected_click
 .end:
 .set_hidden: db 'setHidden:',0
+.int: db 'intValue',0
+.set_int: db 'setIntValue:',0
+.set_int_type: db 'v20@0:8i16',0
 align 8, db 0
 button_class_methods: dd 24, 1
     dq cell_class_sel, class_type, button_cell_class

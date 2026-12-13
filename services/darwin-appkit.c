@@ -1296,6 +1296,11 @@ void button_set_state(struct projected_button *button,const char *cmd,long state
     cell_set_state(button_cell(button),cmd,state);
 }
 
+void button_set_int(struct projected_button *button,const char *cmd,int value)
+{
+    button_set_state(button,cmd,value);
+}
+
 static void popup_retarget(struct projected_button *button,struct button_cell *next);
 void button_set_cell(struct projected_button *button, const char *cmd, struct button_cell *cell)
 {

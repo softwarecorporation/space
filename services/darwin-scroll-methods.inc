@@ -12,7 +12,7 @@ style_names scroller, 'NSScroller'
 appkit_class scroller, control_class, control_meta, 88, scroller_methods, 0, 88
 section .rodata
 style_names table, 'NSTableView'
-appkit_class table, control_class, control_meta, 88, table_methods, 0, 88
+appkit_class table, control_class, control_meta, 112, table_methods, 0, 88
 section .rodata
 style_names outline, 'NSOutlineView'
 align 8, db 0
@@ -25,7 +25,7 @@ outline_properties: dd 16,3
 .source: db 'dataSource',0
 global outline_set_source_sel
 outline_set_source_sel: db 'setDataSource:',0
-appkit_class outline, table_class, table_meta, 144, outline_methods, 0, 88, outline_properties
+appkit_class outline, table_class, table_meta, 168, outline_methods, 0, 112, outline_properties
 section .rodata
 style_names table_header, 'NSTableHeaderView'
 appkit_class table_header, view_class, view_meta, 56, header_methods, 0, VIEW_SIZE, popup_properties
@@ -58,10 +58,22 @@ corner_methods: dd 24,1
 scroller_methods: dd 24,2
     dq enclosing_sel, object_types, projected_word40
     dq target_sel, object_types, projected_word40
-table_methods: dd 24,2
+extern table_double_action, table_set_double_action, table_drag_mask, table_set_drag_mask
+table_methods: dd 24,(.end-$-8)/24
     dq enclosing_sel, object_types, enclosing_scroll
     dq .header, object_types, table_header
+    dq .double, sel_type, table_double_action
+    dq .set_double, set_sel_type, table_set_double_action
+    dq .drag, .drag_type, table_drag_mask
+    dq .set_drag, .set_drag_type, table_set_drag_mask
+.end:
 .header: db 'headerView',0
+.double: db 'doubleAction',0
+.set_double: db 'setDoubleAction:',0
+.drag: db 'draggingSourceOperationMaskForLocal:',0
+.drag_type: db 'Q20@0:8c16',0
+.set_drag: db 'setDraggingSourceOperationMask:forLocal:',0
+.set_drag_type: db 'v28@0:8Q16c24',0
 align 8, db 0
 extern header_set_menu, header_dealloc, outline_menu, outline_set_menu
 header_methods: dd 24,6

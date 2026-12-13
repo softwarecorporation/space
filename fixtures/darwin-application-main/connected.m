@@ -436,6 +436,18 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
         !childFrame(outline,clip,0,0,848,445)) exit(133);
     if (headerClip.documentView!=header || outline.headerView!=header || header.tableView!=outline ||
         !childFrame(header,headerClip,0,0,848,17)) exit(134);
+    if (outline.doubleAction) exit(165);
+    outline.doubleAction=@selector(terminate:);
+    if (outline.doubleAction!=@selector(terminate:)) exit(166);
+    outline.doubleAction=NULL;
+    if (outline.doubleAction) exit(167);
+    [outline setDraggingSourceOperationMask:NSDragOperationMove forLocal:YES];
+    [outline setDraggingSourceOperationMask:NSDragOperationCopy forLocal:NO];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    if ([outline draggingSourceOperationMaskForLocal:YES]!=NSDragOperationMove ||
+        [outline draggingSourceOperationMaskForLocal:NO]!=NSDragOperationCopy) exit(168);
+#pragma clang diagnostic pop
     puts("connected: awake verified scroll frames, five ordered children, outline and header links");
 #ifdef COLUMN
     NSArray *columns=outline.tableColumns;
@@ -539,6 +551,11 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     NSButton *prefs=[children objectAtIndex:2], *quit=[children objectAtIndex:3];
 #ifdef DISCLOSURE
     if (prefs.action!=@selector(disclosureChanged:) || prefs.title.length || prefs.state!=NSOffState) exit(72);
+    quit.intValue=1;
+    if (quit.cell.state!=NSOnState || quit.intValue!=1) exit(169);
+    quit.intValue=0;
+    prefs.intValue=0;
+    if (quit.state!=NSOffState || prefs.intValue) exit(170);
 #else
     if (prefs.action!=@selector(openSystemPreferences:)) exit(14);
 #endif
