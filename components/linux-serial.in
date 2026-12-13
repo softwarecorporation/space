@@ -1,0 +1,20 @@
+package space.kernel
+
+fn linux-stdio-authorized() -> Bool {
+  return cap-check(current-cap, root-realm, cap-serial()) != 0
+}
+
+fn linux-stdio-transfer(number: Int, buffer: Int, length: Int) -> Int {
+  return console-transfer(number, buffer, length)
+}
+
+fn linux-session(port: Int, image: Int, entry: Int) -> Int {
+  while true {
+    linux-console-reset(image)
+    serial-line(port, "linux: ready")
+    let status = console-enter(entry, ELF-SP, 1, CONSOLE-CTRL-D, linux-console-trap)
+    serial-label-number-line(port, "linux: exit ", status)
+    if status != 0 || linux-console-eof == 0 { return status }
+  }
+  return 0
+}

@@ -1,6 +1,7 @@
 // A serial-only boot profile. The minimal and desktop roots do not auto-run ELF.
 import "kernel-root-minimal.in"
 import "../components/linux-console.in"
+import "../components/linux-serial.in"
 
 fn linux-console-entry(mb-info: Int) -> Int {
   minimal-init(mb-info)

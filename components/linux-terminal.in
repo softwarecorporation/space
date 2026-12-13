@@ -1,0 +1,129 @@
+package space.kernel
+
+// The adapter keeps the seat grant. The ELF domain receives only stdio calls.
+var tty-cap: Int = -1
+var tty-left: Int = 0
+var tty-pending: Int = 0
+var tty-offset: Int = 0
+var tty-count: Int = 0
+var tty-column: Int = 0
+
+fn linux-stdio-authorized() -> Bool {
+  if domain-current != console-domain || domain-user-context() != 0 { return false }
+  return cap-check(tty-cap, comp-term-input-of(0), cap-display() | cap-input()) != 0
+}
+
+fn tty-refresh() -> void {
+  let idx = comp-bar-terminal(0)
+  if idx >= 0 { comp-win-damage(idx) }
+  comp-render()
+}
+
+// Negative means the window was closed. Never run native shell commands on stdin.
+fn tty-key() -> Int {
+  while true {
+    let key = ps2-kbd-getchar()
+    mouse-poll()
+    let left = mouse-left-pressed()
+    if left != 0 && tty-left == 0 { comp-handle-click(mouse-x, mouse-y) }
+    if left != 0 && comp-drag-mode >= 0 { comp-handle-drag(mouse-x, mouse-y) }
+    if left == 0 { comp-drag-mode = -1 }
+    tty-left = left
+    comp-render()
+    let idx = comp-bar-terminal(0)
+    if idx < 0 { return -1 }
+    if key >= 0 {
+      if comp-launcher-open != 0 || comp-launcher-shortcut(key) || comp-focused != idx {
+        comp-handle-key(com1(), key)
+      } else {
+        let flags = load32(comp-win-base(idx) + 20)
+        if (flags & (COMP-WIN-VISIBLE | COMP-WIN-MINIMIZED)) == COMP-WIN-VISIBLE { return key }
+      }
+    }
+  }
+  return -1
+}
+
+fn tty-read(buffer: Int, length: Int) -> Int {
+  while tty-offset == tty-count {
+    let key = tty-key()
+    let n = comp-term-get-len(0)
+    if key < 0 || (key == 4 && n == 0) { return 0 }
+    if key == 4 || key == 10 || key == 13 {
+      let line = comp-term-input-of(0)
+      memcpy(tty-pending, line, n)
+      tty-offset = 0
+      tty-count = n
+      if key != 4 { store8(tty-pending + n, 10); tty-count = n + 1 }
+      comp-term-push-line(0, line)
+      comp-term-seed(0, "")
+      tty-column = 0
+    } else if key == 8 || key == 127 {
+      comp-term-backspace(0)
+    } else if key >= 32 && key < 127 && n < COMP-TERM-COLS - 1 {
+      comp-term-append(0, key)
+    }
+    tty-refresh()
+  }
+  let size = tty-count - tty-offset
+  if size > length { size = length }
+  memcpy(buffer, tty-pending + tty-offset, size)
+  tty-offset = tty-offset + size
+  return size
+}
+
+fn linux-stdio-transfer(number: Int, buffer: Int, length: Int) -> Int {
+  if length == 0 { return 0 }
+  if number == 0 { return tty-read(buffer, length) }
+  for i in 0..length {
+    let ch = load8(buffer + i)
+    if ch == 10 {
+      if tty-column == 0 { comp-term-push-line(0, "") }
+      tty-column = 0
+    } else if ch >= 32 && ch < 127 {
+      if tty-column == COMP-TERM-COLS - 1 { tty-column = 0 }
+      if tty-column == 0 { comp-term-push-line(0, "") }
+      store8(comp-term-ring-line(0, comp-term-get-head(0) - 1) + tty-column, ch)
+      tty-column = tty-column + 1
+    }
+  }
+  tty-refresh()
+  return length
+}
+
+fn linux-session(port: Int, image: Int, entry: Int) -> Int {
+  let rights = cap-display() | cap-input()
+  if (realm-grants & rights) != rights { return -13 }
+  let width = (COMP-TERM-COLS + 7) * text-term-cell-w() + 32
+  let idx = comp-win-create("Linux terminal", 60, 48, width, 360)
+  if idx < 0 { return -12 }
+  comp-win-set-role(idx, COMP-ROLE-TERMINAL)
+  comp-win-set-content(idx, 0)
+  comp-bg-drawn = 0
+  tty-pending = alloc(COMP-TERM-COLS)
+  tty-cap = cap-mint(comp-term-input-of(0), rights)
+  if tty-cap < 0 { return -13 }
+  let status = tty-run(port, image, entry)
+  cap-revoke(tty-cap)
+  return status
+}
+
+fn tty-run(port: Int, image: Int, entry: Int) -> Int {
+  while true {
+    linux-console-reset(image)
+    tty-column = 0; tty-offset = 0; tty-count = 0
+    comp-term-set-mode(0, COMP-TERM-STDIN)
+    tty-refresh()
+    serial-line(port, "linux: ready")
+    let status = console-enter(entry, ELF-SP, 0, 0, linux-console-trap)
+    serial-label-number-line(port, "linux: exit ", status)
+    if status != 0 || comp-bar-terminal(0) < 0 { return status }
+    comp-term-set-mode(0, COMP-TERM-EXITED)
+    comp-term-push-line(0, "Exited (0). Press Enter to restart.")
+    tty-refresh()
+    let key = tty-key()
+    while key >= 0 && key != 10 && key != 13 { key = tty-key() }
+    if key < 0 { return 0 }
+  }
+  return 0
+}

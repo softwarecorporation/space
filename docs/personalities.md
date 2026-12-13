@@ -3494,6 +3494,36 @@ EOF, Space removes the grant, wipes the stack, restores writable segments,
 zeros BSS and heap, and reuses the domain. This proves serial interaction,
 not window focus, desktop launch or general Linux compatibility.
 
+## Linux terminal boot profile
+
+`kernel/linux-terminal.in` uses the same ELF loader and syscall buffer checks
+with a single Space terminal instead of serial stdio. The adapter holds the
+input and display grant for terminal slot zero. It checks the calling domain,
+main context and slot capability on each stdio call. The guest gets no raw
+device grant. The adapter revokes its capability when the session ends.
+
+Use the compiler, upstream checkout and trampoline from the serial check:
+
+```sh
+"$IN" compile --path kernel/linux-terminal.in --entry linux-terminal-entry \
+  --emit boot --trampoline "$BUILD_DIR/trampoline.bin" --target native \
+  --target-triple x86_64-unknown-none --linkage static-lib --out "$BUILD_DIR/terminal.bin"
+python3 scripts/check-linux-terminal.py --kernel "$BUILD_DIR/terminal.bin" \
+  --rev "$UTILS/bin/rev" --build-dir "$BUILD_DIR/window"
+```
+
+QEMU sends PS/2 keys through the launcher, minimizes the window by pointer,
+types while hidden and restores it from the taskbar. Only focused input reaches
+`rev`. The check compares framebuffer cells for `abc` → `cba` and, after
+Ctrl-D and Enter, `fetch` → `hctef`. Both launches exit with status zero.
+Enter starts fresh guest memory while keeping the terminal history.
+
+This dedicated boot profile polls the seat during blocking reads and between
+launches. It supports printable ASCII, Backspace, Return and Ctrl-D, with a
+79-character input limit. Ctrl-D submits pending text or signals EOF on an
+empty line. It does not provide a shell, PTY, concurrent windows for other
+guests or launch from the standard desktop.
+
 ## Trusted Mach-O fixture path
 
 `darwinmacho` validates and invokes a boot-injected thin x86_64 Mach-O image at

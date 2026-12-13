@@ -19,8 +19,9 @@ and process startup data. Its file fixture calls trusted adapters at CPL0.
 
 The separate [Linux console profile](personalities.md#linux-console-boot-profile)
 runs upstream `cat`, `wc`, `hexdump` and `rev` with multiple load segments,
-stdin, EOF and fresh launches. A desktop terminal needs a focused session
-instead of the exclusive serial connection. Dynamic linking remains separate.
+stdin, EOF and fresh launches. The [terminal profile](personalities.md#linux-terminal-boot-profile)
+runs `rev` in a focused Space window. Launching from the standard desktop,
+concurrent guest sessions and dynamic linking remain separate work.
 
 Separately, `darwinmach` runs a static x86_64 Mach-O at CPL3, with a bounded
 channel echo and BSD filesystem attributes. See the [tested fixture boundary](personalities.md#darwin-user-mode-message-and-filesystem-fixture)

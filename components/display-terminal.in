@@ -11,6 +11,8 @@ const COMP-TERM-BUF-SIZE = 128
 const COMP-TERM-LINES = 32
 const COMP-TERM-COLS = 80
 const COMP-TERM-VIEW = 10
+const COMP-TERM-STDIN = 1
+const COMP-TERM-EXITED = 3
 
 var comp-term-input: Int = 0
 var comp-term-ring: Int = 0
@@ -272,12 +274,16 @@ fn comp-draw-terminal-content(base: Int) -> void {
     row = row + 1
   }
   prompt-y = prompt-y + show * lh + 8
-  if comp-term-get-mode(slot) > 1 {
+  let mode = comp-term-get-mode(slot)
+  if mode == COMP-TERM-EXITED { return }
+  if mode == 2 {
     comp-draw-label(x + 16, prompt-y, "SPACEOS", FB-COLOR-CYAN, COMP-COLOR-TERM-BG)
     comp-draw-label(x + 16 + 9 * cw, prompt-y, "0.2.0", COMP-COLOR-TERM-TEXT, COMP-COLOR-TERM-BG)
     prompt-y = prompt-y + lh
   }
-  comp-draw-label(x + 16, prompt-y, "space> ", FB-COLOR-GREEN, COMP-COLOR-TERM-BG)
+  let prompt = "space> "
+  if mode == COMP-TERM-STDIN { prompt = "stdin> " }
+  comp-draw-label(x + 16, prompt-y, prompt, FB-COLOR-GREEN, COMP-COLOR-TERM-BG)
   let input-x = x + 16 + 7 * cw
   let input-buf = comp-term-input-of(slot)
   comp-draw-label(input-x, prompt-y, input-buf, FB-COLOR-WHITE, COMP-COLOR-TERM-BG)
