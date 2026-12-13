@@ -1307,12 +1307,13 @@ supports two open decoders within the same 4 MiB workspace. A worker can
 continue reading its own stream after main closes the other reader, or vice
 versa. Neither compression nor file writes are available.
 
-Two unmodified releases were also tried, **without a successful GUI launch**:
-[Spectacle 1.2](https://github.com/eczarny/spectacle/releases/tag/1.2) passes
-Mach-O inspection. With the guest providers supplied, the packager
+[Spectacle 1.2](https://github.com/eczarny/spectacle/releases/tag/1.2) opens
+its accessibility dialog on the verified graphical profile. The
+[signed-release check](../fixtures/darwin-dialog/README.md#testing-the-signed-release)
+exercises focus, Quit and relaunch. The packager
 resolves `@rpath/Sparkle.framework/Versions/A/Sparkle` to the bundle's own
-498,448-byte x86_64 library. With WebKit present, Space selects all of
-Sparkle's declared libraries but still reports `cannot bind library
+498,448-byte x86_64 library. Without verified provenance, even with WebKit
+and all other declared libraries selected, Space reports `cannot bind library
 @rpath/Sparkle.framework/Versions/A/Sparkle`. Its header plus load commands
 span 4,112 bytes inside a 64-page text segment. The segment's RWX maximum
 and RX initial protection are accepted. Its text uses the six-byte call stub
@@ -1556,8 +1557,8 @@ exactly. Other destination types and number formatting are unsupported.
 Lookup 82 resolves CoreFoundation's `NSObject`
 to the same class and metaclass used by libobjc, without a second root object.
 Lookup 83 resolves Foundation's `NSPipe`. The [SDK pipe client](../fixtures/darwin-pipe-foundation/)
-checks two pipes in QEMU. They deliver distinct binary
-payloads through `writeData:` and POSIX `read`, and each reader reaches EOF
+checks two pipes in QEMU. They deliver distinct binary payloads through
+`writeData:`, POSIX `read` and `readDataToEndOfFile`. Each reader reaches EOF
 only after the writer closes and the reader drains the queued bytes. Guest libSystem
 matches [Darwin's x86-64 pipe ABI](https://github.com/apple-oss-distributions/xnu/blob/main/libsyscall/custom/__pipe.s):
 the trap returns two descriptors in registers; user code writes the `int[2]`.
@@ -1568,6 +1569,14 @@ or full ring returns `EAGAIN`; writing after the last reader closes returns
 ownership before returning status or changing close-on-exec flags. Sloth
 queries `F_GETOWN` at `0x10000a6bd`. A live pipe has no signal recipient;
 a closed descriptor returns `EBADF`. Regular-file `fcntl` is not implemented.
+
+Sloth sends `readDataToEndOfFile` for `lsof` at `0x10000bf18` and for
+`file` at `0x10000875e`. Foundation reads from the handle's current offset
+and returns a copied `NSData` of up to 3,840 bytes, including an empty object
+at EOF. A close during I/O defers descriptor reuse until the last operation
+finishes. A read error (including `EAGAIN`) or an extra byte beyond the limit
+exits 127 rather than reporting a truncated result. The SDK client exercises
+this path. Sloth itself still stops before launching `lsof`.
 
 Lookup 84 resolves Foundation's `NSProcessInfo` at ordinal 2. The [SDK client](../fixtures/darwin-process-info/)
 reads the same positive PID through `processIdentifier` and `getpid()` within

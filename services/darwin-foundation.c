@@ -182,12 +182,20 @@ static void *guest_malloc(size_t n)
     return allocate ? allocate(n) : NULL;
 }
 
+/* Keep one forward copy loop in the fixed-size Foundation image. */
+static __attribute__((noinline)) void copy_bytes(void *to, const void *from, size_t n)
+{
+    char *d = to;
+    const char *s = from;
+    for (size_t i = 0; i < n; ++i) d[i] = s[i];
+}
+
 static const void *init_string(struct name_string *result, const char *text, size_t length)
 {
     if (!result) return NULL;
     char *bytes = guest_malloc(length + 1);
     if (!bytes) return NULL;
-    for (size_t i = 0; i < length; i++) bytes[i] = text[i];
+    copy_bytes(bytes, text, length);
     bytes[length] = 0;
     result->bytes = bytes; /* immutable until the launch's object arena and heap reset */
     return result;
@@ -556,7 +564,7 @@ static void state_lock(unsigned char *lock);
 static void state_unlock(unsigned char *lock);
 
 /* Zero denotes unopened/closed; libSystem reserves descriptors 0..2. */
-struct file_handle { const void *isa; int fd, closing; size_t extra_refs; unsigned writers; unsigned char lock; };
+struct file_handle { const void *isa; int fd, closing; size_t extra_refs; unsigned users; unsigned char lock; };
 extern __attribute__((visibility("hidden"))) struct file_handle const stdin_object, stdout_object, stderr_object;
 struct foundation_pipe {
     const void *isa;
@@ -609,7 +617,7 @@ void handle_close(struct file_handle *h, const void *sel)
     if (standard_handle(h)) foundation_unsupported();
     state_lock(&h->lock);
     int fd = __atomic_exchange_n(&h->fd, 0, __ATOMIC_RELAXED);
-    if (fd && h->writers) { h->closing = fd; fd = 0; }
+    if (fd && h->users) { h->closing = fd; fd = 0; }
     state_unlock(&h->lock);
     if (fd) close_fd(fd);
 }
@@ -628,6 +636,56 @@ void handle_release(struct file_handle *h, const void *sel)
     h->isa = NULL;
 }
 
+static int begin_io(struct file_handle *h)
+{
+    if (standard_handle(h)) return h->fd;
+    state_lock(&h->lock);
+    int fd = __atomic_load_n(&h->fd, __ATOMIC_RELAXED);
+    if (!fd || ++h->users == 0) foundation_unsupported();
+    state_unlock(&h->lock);
+    return fd;
+}
+
+static void end_io(struct file_handle *h)
+{
+    if (standard_handle(h)) return;
+    state_lock(&h->lock);
+    int fd = --h->users ? 0 : h->closing;
+    if (fd) h->closing = 0;
+    state_unlock(&h->lock);
+    if (fd) close_fd(fd);
+}
+
+static const void *foundation_borrow(const void *owned);
+
+/* Reserve the last byte for an EOF probe. A full buffer or a read error
+ * returns capacity, never a partial result. */
+static size_t read_to_end(int fd, char *bytes, size_t capacity)
+{
+    intptr_t (*read_file)(int, void *, size_t) = libsystem_lookup("_read", sizeof "_read");
+    if (!read_file) return capacity;
+    size_t n = 0;
+    for (;;) {
+        intptr_t got = read_file(fd, bytes + n, capacity - n);
+        if (!got) return n;
+        if (got < 0 || (size_t)got >= capacity - n) return capacity;
+        n += got;
+    }
+}
+
+const void *handle_read_to_end(struct file_handle *h, const void *sel)
+{
+    (void)sel;
+    if (!(*(const uint32_t *)0x4ffffff8 & (1u << 7))) foundation_unsupported();
+    const void *(*create)(const void *, const void *, long) = CF(CFDataCreate);
+    if (!create) foundation_unsupported();
+    char bytes[max_data_bytes + 1];
+    size_t n = read_to_end(begin_io(h), bytes, sizeof bytes);
+    end_io(h);
+    if (n > max_data_bytes) foundation_unsupported();
+    return foundation_borrow(create(NULL, bytes, n));
+}
+
 void handle_write(struct file_handle *h, const void *sel, const void *data)
 {
     (void)sel;
@@ -636,27 +694,14 @@ void handle_write(struct file_handle *h, const void *sel, const void *data)
     size_t length = foundation_send(data, "length");
     const uint8_t *bytes = (const void *)foundation_send(data, "bytes");
     if (length > INTPTR_MAX || (length && !bytes)) foundation_unsupported();
-    int borrowed = standard_handle(h);
-    if (!borrowed) state_lock(&h->lock);
-    int fd = __atomic_load_n(&h->fd, __ATOMIC_RELAXED);
-    if (!fd) foundation_unsupported();
-    if (!borrowed) {
-        if (++h->writers == 0) foundation_unsupported();
-        state_unlock(&h->lock);
-    }
+    int fd = begin_io(h);
     while (length) {
         intptr_t written = write_file(fd, bytes, length);
         if (written <= 0 || (size_t)written > length) foundation_unsupported();
         bytes += written;
         length -= written;
     }
-    if (!borrowed) {
-        state_lock(&h->lock);
-        fd = --h->writers ? 0 : h->closing;
-        if (fd) h->closing = 0;
-        state_unlock(&h->lock);
-        if (fd) close_fd(fd);
-    }
+    end_io(h);
 }
 
 /* Reserve both descriptors before consuming bump storage. The handles are real
@@ -945,7 +990,7 @@ const void *bundle_resource_path(const void *bundle, const void *sel, const void
     char query[1024];
     static const char resources[] = "/Contents/Resources/";
     if (used + sizeof resources >= sizeof query) return NULL;
-    for (size_t i = 0; i < used; ++i) query[i] = path[i];
+    copy_bytes(query, path, used);
     for (size_t i = 0; i < sizeof resources - 1; ++i) query[used++] = resources[i];
 
     for (unsigned part = 0; part < (type ? 2u : 1u); ++part) {
@@ -1064,7 +1109,6 @@ struct owned_array *array_from_objects(const void *cls, const void *sel, const v
 }
 
 struct array_range { size_t start, length; };
-static const void *foundation_borrow(const void *owned);
 
 static __attribute__((noinline)) size_t array_count(const void *source)
 {
@@ -2755,7 +2799,7 @@ const void *string_split(const void *string, const char *cmd, const void *separa
         for (size_t i = start; i < end;) units += 1 + (next_scalar(s, end, &i) > 0xffff);
         char *bytes = guest_malloc(length + 1);
         if (bytes) {
-            for (size_t i = 0; i < length; ++i) bytes[i] = s[start + i];
+            copy_bytes(bytes, s + start, length);
             bytes[length] = 0;
         }
         const void *piece = bytes ? owned_string(bytes, length, units) : NULL;
@@ -2794,7 +2838,7 @@ signed char string_get_cstring(const void *self, const char *cmd, char *dest, si
     size_t n;
     const char *p = utf8(self, &n);
     if (n >= capacity) return 0;
-    for (size_t i = 0; i < n; ++i) dest[i] = p[i];
+    copy_bytes(dest, p, n);
     dest[n] = 0;
     return 1;
 }
@@ -2900,7 +2944,7 @@ const void *string_read_file(const void *cls, const char *cmd, const void *path,
         units += 1 + (scalar > 0xffff);
     }
     n -= start;
-    if (start) for (size_t i = 0; i < n; ++i) bytes[i] = bytes[i + start];
+    if (start) copy_bytes(bytes, bytes + start, n);
     bytes[n] = 0;
     close_fd(fd);
     const void *s = owned_string(bytes, n, units);
@@ -2979,19 +3023,12 @@ struct xml_document *xml_document_init(struct xml_document *doc, const void *cmd
 
     if (!(*(const uint32_t *)0x4ffffff8 & 1)) return xml_fail(error, xml_read);
     int (*open_file)(const char *, int) = libsystem_lookup("_open", sizeof "_open");
-    intptr_t (*read_file)(int, void *, size_t) = libsystem_lookup("_read", sizeof "_read");
     int (*close_file)(int) = libsystem_lookup("_close", sizeof "_close");
-    if (!open_file || !read_file || !close_file) return xml_fail(error, xml_read);
+    if (!open_file || !close_file) return xml_fail(error, xml_read);
     int fd = open_file(path, 0);
     if (fd < 0) return xml_fail(error, xml_read);
     char bytes[SPACE_XML_MAX_INPUT + 1];
-    size_t n = 0;
-    while (n < sizeof bytes) {
-        intptr_t got = read_file(fd, bytes + n, sizeof bytes - n);
-        if (!got) break;
-        if (got < 0 || (size_t)got > sizeof bytes - n) { n = sizeof bytes; break; }
-        n += got;
-    }
+    size_t n = read_to_end(fd, bytes, sizeof bytes);
     if (close_file(fd) || n > SPACE_XML_MAX_INPUT) return xml_fail(error, xml_read);
     return xml_from_bytes(doc, bytes, n, error);
 }
@@ -3046,10 +3083,10 @@ static struct xml_document *xml_from_bytes(struct xml_document *doc, const char 
     data->attr_count = tree.attr_count;
     data->names_size = names;
     data->values_size = values;
-    for (unsigned i = 0; i < tree.count; ++i) data->nodes[i] = tree.nodes[i];
-    for (unsigned i = 0; i < tree.attr_count; ++i) data->attrs[i] = tree.attrs[i];
-    for (size_t i = 0; i < names; ++i) data->strings[i] = tree.names[i];
-    for (size_t i = 0; i < values; ++i) data->strings[names + i] = tree.attr_bytes[i];
+    copy_bytes(data->nodes, tree.nodes, tree.count * sizeof *tree.nodes);
+    copy_bytes(data->attrs, tree.attrs, tree.attr_count * sizeof *tree.attrs);
+    copy_bytes(data->strings, tree.names, names);
+    copy_bytes(data->strings + names, tree.attr_bytes, values);
     doc->data = data;
     return doc;
 }
@@ -3103,7 +3140,7 @@ static struct xml_element *xml_cached_element(struct xml_storage *tree, unsigned
     if (!text) return __atomic_load_n(slot, __ATOMIC_ACQUIRE);
     char *p = text;
     for (size_t i = 0; i < used; ++i) {
-        for (size_t j = 0; j < fields[i].bytes; ++j) p[j] = fields[i].source[j];
+        copy_bytes(p, fields[i].source, fields[i].bytes);
         fields[i].source = p;
         p += fields[i].bytes;
     }
@@ -3168,10 +3205,13 @@ struct owned_array *xml_document_query(const struct xml_document *doc, const voi
         matches = next;
     }
 
-    if (__builtin_popcountll(matches) > xml_array_limit) return xml_fail(error, xml_limit);
+    unsigned remaining = xml_array_limit;
+    for (uint64_t bits = matches; bits; bits &= bits - 1)
+        if (!remaining--) return xml_fail(error, xml_limit);
     const void *objects[xml_array_limit];
     size_t count = 0;
-    for (unsigned i = 0; i < tree->count; ++i) if (matches & (UINT64_C(1) << i)) {
+    for (; matches; matches &= matches - 1) {
+        unsigned i = __builtin_ctzll(matches);
         struct xml_element *element = xml_cached_element(tree, i, length);
         if (!element) return xml_fail(error, xml_limit);
         objects[count++] = element;

@@ -13,7 +13,15 @@ static int closed_reader(int fd) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 2 || strcmp(argv[1], "check")) return 64;
+    if (argc != 2) return 64;
+    if (!strcmp(argv[1], "live")) {
+        NSPipe *pipe = [NSPipe pipe];
+        if (!pipe) return 21;
+        puts("NSPipe: reading live pipe");
+        [[pipe fileHandleForReading] readDataToEndOfFile];
+        return 22;
+    }
+    if (strcmp(argv[1], "check")) return 64;
     NSPipe *a = [NSPipe pipe], *b = [NSPipe pipe];
     if (!a || !b || a == b) return 1;
     NSFileHandle *ar = [a fileHandleForReading], *aw = [a fileHandleForWriting];
@@ -42,8 +50,10 @@ int main(int argc, char **argv) {
     [aw closeFile];
     unsigned char buf[sizeof left];
     if (read(s, buf, 1) != 1 || buf[0] != right[0]) return 5;
-    if (read(r, buf, sizeof buf) != sizeof left || memcmp(buf, left, sizeof left)) return 6;
-    if (read(r, buf, 1) != 0) return 7;
+    NSData *all = [[ar readDataToEndOfFile] retain];
+    if ([all length] != sizeof left || memcmp([all bytes], left, sizeof left)) return 6;
+    NSData *empty = [ar readDataToEndOfFile];
+    if (!empty || [empty length] || read(r, buf, 1) != 0) return 7;
     [ar closeFile];
     if (!closed_reader(r)) return 8;
     if (fcntl(r, F_GETOWN, 0) != -1 || errno != EBADF) return 19;
@@ -62,8 +72,10 @@ int main(int argc, char **argv) {
     [bw closeFile];
     if (read(u, buf, sizeof buf) != sizeof left || memcmp(buf, left, sizeof left) ||
         read(u, buf, 1) != 0) return 11;
-    if (read(s, buf, sizeof buf) != sizeof right - 1 || memcmp(buf, right + 1, sizeof right - 1) ||
-        read(s, buf, 1) != 0) return 12;
+    NSData *rest = [br readDataToEndOfFile];
+    if ([rest length] != sizeof right - 1 || memcmp([rest bytes], right + 1, sizeof right - 1) ||
+        read(s, buf, 1) != 0 || memcmp([all bytes], left, sizeof left)) return 12;
+    [all release];
     [cr closeFile];
     [br closeFile];
     if (!closed_reader(u) || !closed_reader(s)) return 13;

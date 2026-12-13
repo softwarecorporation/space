@@ -1355,12 +1355,13 @@ sed -n '/^space> darwinrun handle$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(pr
 echo 'PASS: Foundation file handles share guest descriptors; close and reuse preserve independent reads'
 
 pipe_client="$SPACE_DIR/fixtures/darwin-pipe-foundation/pipe.macho"
-run_linked foundation-pipe "$pipe_client" 'darwinrun pipe check\ndarwinrun pipe check\n' \
+run_linked foundation-pipe "$pipe_client" 'darwinrun pipe check\ndarwinrun pipe live\ndarwinrun pipe check\n' \
   "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
 pipe_lines=('space> darwinrun pipe check' 'NSPipe: PASS' 'darwin: process exit 0')
 sed -n '/^space> darwinrun pipe check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
-  "${pipe_lines[@]}" "${pipe_lines[@]}" 'space> halt')
-echo 'PASS: two Foundation pipes transfer independent bytes, drain to EOF and safely reuse closed descriptors'
+  "${pipe_lines[@]}" 'space> darwinrun pipe live' 'NSPipe: reading live pipe' 'darwin: process exit 127' \
+  "${pipe_lines[@]}" 'space> halt')
+echo 'PASS: Foundation drains binary data to EOF, refuses live empty pipes and safely reuses descriptors'
 
 run_linked task "$SPACE_DIR/fixtures/darwin-task/task.macho" \
   'darwinrun task check\ndarwinrun task launch\ndarwinrun task check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"
