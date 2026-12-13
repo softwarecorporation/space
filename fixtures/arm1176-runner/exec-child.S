@@ -108,7 +108,7 @@ text_end:
 .org 4096
 .org 8192
 symbols:
-.irp name,raw,read,write,err
+.irp name,raw,read,write,extra
     .long \name-strings,0x01000001,0
 .endr
 indirect: .long 0,1,2,3
@@ -116,5 +116,10 @@ strings: .byte 0
 raw: .asciz "__exit"
 read: .asciz "_read"
 write: .asciz "_write"
-err: .asciz "_errno"
+extra:
+#ifdef GUEST_SHELL
+.asciz "_ioctl"
+#else
+.asciz "_errno"
+#endif
 end:

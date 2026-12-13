@@ -3,6 +3,7 @@ struct io {
     void (*exit)(int);
     int (*read)(int,char *,unsigned);
     int (*write)(int,const char *,unsigned);
+    int (*ioctl)(int,unsigned,...);
 };
 static const struct io *const api=(void *)0x2000;
 
@@ -15,6 +16,17 @@ static void send(int fd,const char *s) {
 static int equal(const char *a,const char *b) {
     while (*a && *a==*b) ++a,++b;
     return *a==*b;
+}
+
+static void decimal(unsigned short value) {
+    char digits[6];
+    char *p=digits+5;
+    *p=0;
+    do {
+        *--p='0'+value%10;
+        value/=10;
+    } while (value);
+    send(1,p);
 }
 
 __attribute__((section(".text.entry"))) int shell(void) {
@@ -57,6 +69,18 @@ __attribute__((section(".text.entry"))) int shell(void) {
                 if (count==2 && !*p && value<=255) return value;
                 send(2,"invalid status\r\n");
                 status=2;
+            } else if (count==2 && equal(args[0],"stty") && equal(args[1],"size")) {
+                unsigned short size[4];
+                if (api->ioctl(0,0x40087468,size)) { /* Darwin TIOCGWINSZ */
+                    send(2,"stty: no terminal\r\n");
+                    status=1;
+                } else {
+                    decimal(size[0]);
+                    send(1," ");
+                    decimal(size[1]);
+                    send(1,"\r\n");
+                    status=0;
+                }
             } else if (count && equal(args[0],"echo")) {
                 for (unsigned j=1;j<count;++j) {
                     if (j>1) send(1," ");

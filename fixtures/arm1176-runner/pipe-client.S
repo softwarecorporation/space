@@ -52,6 +52,7 @@ data_start:
 .ascii "echo   "
 .ascii "\r\nfoo\nexit 43\n"
 .ascii "\r\n$ foo: not found\r\n$ "
+.ascii "stty size\n7 1024\r\n$ "
 data_end:
 .org 16384
 symbols:

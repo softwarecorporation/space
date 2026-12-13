@@ -81,8 +81,12 @@ async def check_terminal(vm,read,qmp,out):
         await read(b'Child process: 2\nmaster fd: 7\n')
         await screen(f'prompt-{attempt}',[b'$ ',b''])
         if attempt:
+            await keys('stty size\n')
+            # The original forkpty at 0x3210 supplies 15 rows and 41 columns,
+            # independent of Space's 640x480 output and the PTY's pixel size.
+            await screen('size',[b'$ 15 41',b'$ '])
             await keys('test\n')
-            await screen('unknown',[b'$ test: not found',b'$ '])
+            await screen('unknown',[b'$ 15 41',b'$ test: not found',b'$ '])
             await qmp('human-monitor-command',**{'command-line':'sendkey tab'})
             assert b'event source unavailable' in await read(b'space> ')
         else:

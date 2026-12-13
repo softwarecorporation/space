@@ -59,7 +59,8 @@ int check(int argc,char **argv,void *code,void (*handler)(int)) {
         int master=-1,status=-1;
         unsigned record[24];
         if (api->early_stat(argv[1],record)!=-1 || *api->err!=ENOENT) return 190;
-        pid_t child=api->forkpty(&master,NULL,NULL,NULL);
+        struct winsize dimensions={7,1024,640,480};
+        pid_t child=api->forkpty(&master,NULL,NULL,&dimensions);
         if (child<0) return 191;
         if (!child) {
             for (int j=2;j<=3;++j) {
@@ -77,6 +78,9 @@ int check(int argc,char **argv,void *code,void (*handler)(int)) {
             const char *prefix=(void *)0x40ac,*suffix=prefix+7,*reply=suffix+14;
             char text[64];
             if (api->read(master,text,sizeof text)!=2 || text[0]!='$' || text[1]!=' ') return 196;
+            const char *query=reply+22;
+            if (api->write(master,query,10)!=10 || api->read(master,text,sizeof text)!=10) return 202;
+            for (unsigned i=0;i<10;++i) if (text[i]!=query[10+i]) return 203;
             if (api->write(master,prefix,7)!=7 || api->write(master,argv[5],4)!=4) return 197;
             if (api->read(master,text,sizeof text)!=-1 || *api->err!=EAGAIN) return 198;
             if (api->write(master,suffix,14)!=14 || api->read(master,text,sizeof text)!=26) return 199;
