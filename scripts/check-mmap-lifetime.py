@@ -55,6 +55,7 @@ cases = {
 # Reuse the exact Windows dispatcher branches, with actual LastError translators.
 win = '\n'.join(line for line in windows.splitlines() if line.startswith('const WIN-'))
 win += '\nvar win-last-error:Int=0;var win-last-status:Int=0;\n'
+win += windows[windows.index('struct WinError {'):windows.index('fn win-ntstatus(')]
 win += '\n'.join(function(windows, name) for name in ['win-status-from-error', 'win-set-error', 'win-clear-error'])
 a = windows.index('  if num == WIN-CALL-VIRTUALALLOC {')
 b = windows.index('  if num == WIN-CALL-CREATEPROCESSA {', a)

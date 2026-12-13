@@ -143,9 +143,10 @@ fn main()->Int{
 windows = (root / "components/windows.in").read_text()
 source += "\n" + "\n".join(line for line in windows.splitlines() if line.startswith("const WIN-"))
 source += "\nvar win-handles:Int=0;\nvar win-last-error:Int=0;\nvar win-last-status:Int=0;\n"
+source += windows[windows.index("struct WinError {"):windows.index("fn win-ntstatus(")]
 for name in ["win-ntstatus", "win-dos-error", "win-status-from-error", "win-set-error", "win-set-status", "win-set-error-rc", "win-clear-error"]:
     source += extract("windows.in", name) + "\n"
-for name in ["win-handle-base", "win-handle-set", "win-handle-type", "win-handle-value", "win-handle-alloc", "win-handle-alloc-process", "win-handle-free"]:
+for name in ["win-handle-base", "win-handle-set", "win-handle-type", "win-handle-value", "win-handle-alloc", "win-handle-free"]:
     source += extract("windows.in", name) + "\n"
 for call, function in [("DUPLICATEHANDLE", "duplicate"), ("CLOSEHANDLE", "close")]:
     start = windows.index("  if num == WIN-CALL-" + call + " {")
@@ -196,7 +197,7 @@ fn access-controls()->Int{
   if vfs-fd-offset(independent)!=0 || vfs-write(independent,buf,2)!=2{return 211;}
   win-handles=alloc(WIN-MAX-HANDLES*WIN-HANDLE-STRIDE);
   let h=0;while h<WIN-MAX-HANDLES{win-handle-set(h,WIN-HANDLE-TYPE-FREE,0);h+=1;}
-  let hro=win-handle-alloc(ro);let hwo=win-handle-alloc(wo);let hrw=win-handle-alloc(rw);
+  let hro=win-handle-alloc(WIN-HANDLE-TYPE-FILE,ro);let hwo=win-handle-alloc(WIN-HANDLE-TYPE-FILE,wo);let hrw=win-handle-alloc(WIN-HANDLE-TYPE-FILE,rw);
   io-read-calls=0;io-write-calls=0;store8(buf,77);
   if windows-write(hro,buf,2)!=0 || win-last-error!=WIN-ERROR-INVALID-HANDLE || win-last-status!=WIN-STATUS-INVALID-HANDLE{return 212;}
   if windows-read(hwo,buf,2)!=0 || win-last-error!=WIN-ERROR-INVALID-HANDLE || win-last-status!=WIN-STATUS-INVALID-HANDLE{return 213;}
@@ -232,7 +233,7 @@ fn windows-lifetime()->Int{
  }
  if windows-close(1)!=1 || windows-close(2)!=1{return 125;}
  if win-handle-type(1)!=WIN-HANDLE-TYPE-CONSOLE || win-handle-type(2)!=WIN-HANDLE-TYPE-CONSOLE{return 126;}
- let fd=vfs-open(99,2);let original=win-handle-alloc(fd);
+ let fd=vfs-open(99,2);let original=win-handle-alloc(WIN-HANDLE-TYPE-FILE,fd);
  let independent=vfs-open(99,2);let copy=windows-duplicate(original);
  if copy==WIN-INVALID-HANDLE{return 101;}
  let copyfd=win-handle-value(copy);
@@ -254,13 +255,13 @@ fn windows-lifetime()->Int{
  if vfs-lseek(reused,55,0)!=55 || vfs-fd-offset(copyfd)!=9{return 105;}
  io-result=2;if vfs-read(copyfd,1,2)!=2 || io-offset!=9{return 106;}
  windows-close(copy);if vfs-fd-valid(reused)!=1{return 107;}
- let other=win-handle-alloc(reused);let sibling=windows-duplicate(other);
+ let other=win-handle-alloc(WIN-HANDLE-TYPE-FILE,reused);let sibling=windows-duplicate(other);
  windows-close(sibling);
  if vfs-lseek(reused,12,0)!=12{return 108;}
  if vfs-read(reused,1,2)!=2 || io-offset!=12{return 112;}
  windows-close(other);
  // Exhaust Windows slots: the temporary duplicated descriptor must be released.
- let survivor=win-handle-alloc(independent);
+ let survivor=win-handle-alloc(WIN-HANDLE-TYPE-FILE,independent);
  i=3;while i<WIN-MAX-HANDLES{if win-handle-type(i)==WIN-HANDLE-TYPE-FREE{win-handle-set(i,WIN-HANDLE-TYPE-PROCESS,1);}i+=1;}
  let freefd=vfs-fd-alloc();let refs=load64(vfs-fd-open-file(independent)+8);
  if windows-duplicate(survivor)!=WIN-INVALID-HANDLE || win-last-error!=WIN-ERROR-INVALID-HANDLE{return 109;}

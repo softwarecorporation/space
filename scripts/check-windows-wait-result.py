@@ -31,6 +31,7 @@ fn win-handle-type(handle:Int)->Int{if handle==3 || handle==4{return WIN-HANDLE-
 fn win-handle-value(handle:Int)->Int{if handle==3{return 1;}return 99;}
 fn proc-wait(pid:Int)->Int{waits+=1;return exit-code;}
 '''
+source += text[text.index('struct WinError {'):text.index('fn win-ntstatus(')]
 source += '\n'.join(function(name) for name in ('win-status-from-error', 'win-set-error', 'win-clear-error'))
 source += '\nfn wait(handle:Int)->Int{let num=WIN-CALL-WAITFORSINGLEOBJECT;let a0=handle;\n' + branch + '\nreturn -99;}\n'
 source += '''

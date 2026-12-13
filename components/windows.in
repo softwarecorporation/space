@@ -180,159 +180,59 @@ fn win-handle-value(h: Int) -> Int {
   return load64(win-handle-base(h) + 8)
 }
 
-// Map VFS/errno-shaped return codes to NTSTATUS values.
+// First match wins in each direction. A zero VFS code means no errno:
+// nonnegative returns succeed before lookup. Put canonical mappings before
+// aliases, including UNSUCCESSFUL before the two GEN_FAILURE device errors.
+const WIN-ERROR-COUNT = 20
+struct WinError {
+  Int rc
+  Int status
+  Int dos
+}
+var win-errors: [WinError] = [
+  WinError {rc: 0, status: WIN-STATUS-SUCCESS, dos: WIN-ERROR-SUCCESS},
+  WinError {rc: 0, status: WIN-STATUS-UNSUCCESSFUL, dos: WIN-ERROR-GEN-FAILURE},
+  WinError {rc: -2, status: WIN-STATUS-OBJECT-NAME-NOT-FOUND, dos: WIN-ERROR-FILE-NOT-FOUND},
+  WinError {rc: -5, status: WIN-STATUS-IO-DEVICE-ERROR, dos: WIN-ERROR-GEN-FAILURE},
+  WinError {rc: -6, status: WIN-STATUS-NO-MEDIA, dos: WIN-ERROR-GEN-FAILURE},
+  WinError {rc: -9, status: WIN-STATUS-INVALID-HANDLE, dos: WIN-ERROR-INVALID-HANDLE},
+  WinError {rc: -12, status: WIN-STATUS-NO-MEMORY, dos: WIN-ERROR-NOT-ENOUGH-MEMORY},
+  WinError {rc: -13, status: WIN-STATUS-ACCESS-DENIED, dos: WIN-ERROR-ACCESS-DENIED},
+  WinError {rc: -16, status: WIN-STATUS-TOO-MANY-OPENED-FILES, dos: WIN-ERROR-TOO-MANY-OPEN-FILES},
+  WinError {rc: -17, status: WIN-STATUS-OBJECT-NAME-COLLISION, dos: WIN-ERROR-ALREADY-EXISTS},
+  WinError {rc: -21, status: WIN-STATUS-FILE-IS-A-DIRECTORY, dos: WIN-ERROR-ACCESS-DENIED},
+  WinError {rc: -22, status: WIN-STATUS-INVALID-PARAMETER, dos: WIN-ERROR-INVALID-PARAMETER},
+  WinError {rc: -28, status: WIN-STATUS-DISK-FULL, dos: WIN-ERROR-DISK-FULL},
+  WinError {rc: -38, status: WIN-STATUS-NOT-IMPLEMENTED, dos: WIN-ERROR-NOT-SUPPORTED},
+  WinError {rc: -39, status: WIN-STATUS-DIRECTORY-NOT-EMPTY, dos: WIN-ERROR-DIR-NOT-EMPTY},
+  WinError {rc: 0, status: WIN-STATUS-OBJECT-PATH-NOT-FOUND, dos: WIN-ERROR-PATH-NOT-FOUND},
+  WinError {rc: 0, status: WIN-STATUS-INSUFFICIENT-RESOURCES, dos: WIN-ERROR-NOT-ENOUGH-MEMORY},
+  WinError {rc: 0, status: WIN-STATUS-END-OF-FILE, dos: WIN-ERROR-HANDLE-EOF},
+  WinError {rc: 0, status: WIN-STATUS-BUFFER-TOO-SMALL, dos: WIN-ERROR-INSUFFICIENT-BUFFER},
+  WinError {rc: 0, status: WIN-STATUS-OBJECT-NAME-COLLISION, dos: WIN-ERROR-FILE-EXISTS}]
+
 fn win-ntstatus(vfs-rc: Int) -> Int {
   if vfs-rc >= 0 {
     return WIN-STATUS-SUCCESS
   }
-  if vfs-rc == -2 {
-    return WIN-STATUS-OBJECT-NAME-NOT-FOUND
-  }
-  if vfs-rc == -5 {
-    return WIN-STATUS-IO-DEVICE-ERROR
-  }
-  if vfs-rc == -6 {
-    return WIN-STATUS-NO-MEDIA
-  }
-  if vfs-rc == -9 {
-    return WIN-STATUS-INVALID-HANDLE
-  }
-  if vfs-rc == -12 {
-    return WIN-STATUS-NO-MEMORY
-  }
-  if vfs-rc == -13 {
-    return WIN-STATUS-ACCESS-DENIED
-  }
-  if vfs-rc == -16 {
-    return WIN-STATUS-TOO-MANY-OPENED-FILES
-  }
-  if vfs-rc == -17 {
-    return WIN-STATUS-OBJECT-NAME-COLLISION
-  }
-  if vfs-rc == -21 {
-    return WIN-STATUS-FILE-IS-A-DIRECTORY
-  }
-  if vfs-rc == -22 {
-    return WIN-STATUS-INVALID-PARAMETER
-  }
-  if vfs-rc == -28 {
-    return WIN-STATUS-DISK-FULL
-  }
-  if vfs-rc == -38 {
-    return WIN-STATUS-NOT-IMPLEMENTED
-  }
-  if vfs-rc == -39 {
-    return WIN-STATUS-DIRECTORY-NOT-EMPTY
+  for i in 0..WIN-ERROR-COUNT {
+    if win-errors[i].rc == vfs-rc { return win-errors[i].status }
   }
   return WIN-STATUS-UNSUCCESSFUL
 }
 
 // RtlNtStatusToDosError subset: NTSTATUS → Win32 error code.
 fn win-dos-error(status: Int) -> Int {
-  if status == WIN-STATUS-SUCCESS {
-    return WIN-ERROR-SUCCESS
-  }
-  if status == WIN-STATUS-OBJECT-NAME-NOT-FOUND {
-    return WIN-ERROR-FILE-NOT-FOUND
-  }
-  if status == WIN-STATUS-OBJECT-PATH-NOT-FOUND {
-    return WIN-ERROR-PATH-NOT-FOUND
-  }
-  if status == WIN-STATUS-OBJECT-NAME-COLLISION {
-    return WIN-ERROR-ALREADY-EXISTS
-  }
-  if status == WIN-STATUS-INVALID-HANDLE {
-    return WIN-ERROR-INVALID-HANDLE
-  }
-  if status == WIN-STATUS-ACCESS-DENIED {
-    return WIN-ERROR-ACCESS-DENIED
-  }
-  if status == WIN-STATUS-NO-MEMORY {
-    return WIN-ERROR-NOT-ENOUGH-MEMORY
-  }
-  if status == WIN-STATUS-INSUFFICIENT-RESOURCES {
-    return WIN-ERROR-NOT-ENOUGH-MEMORY
-  }
-  if status == WIN-STATUS-TOO-MANY-OPENED-FILES {
-    return WIN-ERROR-TOO-MANY-OPEN-FILES
-  }
-  if status == WIN-STATUS-DISK-FULL {
-    return WIN-ERROR-DISK-FULL
-  }
-  if status == WIN-STATUS-DIRECTORY-NOT-EMPTY {
-    return WIN-ERROR-DIR-NOT-EMPTY
-  }
-  if status == WIN-STATUS-END-OF-FILE {
-    return WIN-ERROR-HANDLE-EOF
-  }
-  if status == WIN-STATUS-FILE-IS-A-DIRECTORY {
-    return WIN-ERROR-ACCESS-DENIED
-  }
-  if status == WIN-STATUS-INVALID-PARAMETER {
-    return WIN-ERROR-INVALID-PARAMETER
-  }
-  if status == WIN-STATUS-BUFFER-TOO-SMALL {
-    return WIN-ERROR-INSUFFICIENT-BUFFER
-  }
-  if status == WIN-STATUS-NOT-IMPLEMENTED {
-    return WIN-ERROR-NOT-SUPPORTED
-  }
-  if status == WIN-STATUS-NO-MEDIA {
-    return WIN-ERROR-GEN-FAILURE
-  }
-  if status == WIN-STATUS-IO-DEVICE-ERROR {
-    return WIN-ERROR-GEN-FAILURE
+  for i in 0..WIN-ERROR-COUNT {
+    if win-errors[i].status == status { return win-errors[i].dos }
   }
   return WIN-ERROR-GEN-FAILURE
 }
 
-// Inverse of win-dos-error for the SetLastError path, so GetLastError and
-// RtlGetLastNtStatus never disagree.
+// SetLastError keeps the original DOS error and selects its canonical status.
 fn win-status-from-error(err: Int) -> Int {
-  if err == WIN-ERROR-SUCCESS {
-    return WIN-STATUS-SUCCESS
-  }
-  if err == WIN-ERROR-FILE-NOT-FOUND {
-    return WIN-STATUS-OBJECT-NAME-NOT-FOUND
-  }
-  if err == WIN-ERROR-PATH-NOT-FOUND {
-    return WIN-STATUS-OBJECT-PATH-NOT-FOUND
-  }
-  if err == WIN-ERROR-ALREADY-EXISTS {
-    return WIN-STATUS-OBJECT-NAME-COLLISION
-  }
-  if err == WIN-ERROR-FILE-EXISTS {
-    return WIN-STATUS-OBJECT-NAME-COLLISION
-  }
-  if err == WIN-ERROR-INVALID-HANDLE {
-    return WIN-STATUS-INVALID-HANDLE
-  }
-  if err == WIN-ERROR-ACCESS-DENIED {
-    return WIN-STATUS-ACCESS-DENIED
-  }
-  if err == WIN-ERROR-NOT-ENOUGH-MEMORY {
-    return WIN-STATUS-NO-MEMORY
-  }
-  if err == WIN-ERROR-TOO-MANY-OPEN-FILES {
-    return WIN-STATUS-TOO-MANY-OPENED-FILES
-  }
-  if err == WIN-ERROR-DISK-FULL {
-    return WIN-STATUS-DISK-FULL
-  }
-  if err == WIN-ERROR-DIR-NOT-EMPTY {
-    return WIN-STATUS-DIRECTORY-NOT-EMPTY
-  }
-  if err == WIN-ERROR-HANDLE-EOF {
-    return WIN-STATUS-END-OF-FILE
-  }
-  if err == WIN-ERROR-INVALID-PARAMETER {
-    return WIN-STATUS-INVALID-PARAMETER
-  }
-  if err == WIN-ERROR-INSUFFICIENT-BUFFER {
-    return WIN-STATUS-BUFFER-TOO-SMALL
-  }
-  if err == WIN-ERROR-NOT-SUPPORTED {
-    return WIN-STATUS-NOT-IMPLEMENTED
+  for i in 0..WIN-ERROR-COUNT {
+    if win-errors[i].dos == err { return win-errors[i].status }
   }
   return WIN-STATUS-UNSUCCESSFUL
 }
@@ -442,23 +342,11 @@ fn win-init() -> void {
   return
 }
 
-fn win-handle-alloc(vfd: Int) -> Int {
+fn win-handle-alloc(kind: Int, value: Int) -> Int {
   let i = 3
   while i < WIN-MAX-HANDLES {
     if win-handle-type(i) == WIN-HANDLE-TYPE-FREE {
-      win-handle-set(i, WIN-HANDLE-TYPE-FILE, vfd)
-      return i
-    }
-    i = i + 1
-  }
-  return WIN-INVALID-HANDLE
-}
-
-fn win-handle-alloc-process(pid: Int) -> Int {
-  let i = 3
-  while i < WIN-MAX-HANDLES {
-    if win-handle-type(i) == WIN-HANDLE-TYPE-FREE {
-      win-handle-set(i, WIN-HANDLE-TYPE-PROCESS, pid)
+      win-handle-set(i, kind, value)
       return i
     }
     i = i + 1
@@ -540,7 +428,7 @@ fn win-dispatch(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int) -> Int 
       win-set-error-rc(vfd)
       return WIN-INVALID-HANDLE
     }
-    let h = win-handle-alloc(vfd)
+    let h = win-handle-alloc(WIN-HANDLE-TYPE-FILE, vfd)
     if h == WIN-INVALID-HANDLE {
       vfs-close(vfd)
       win-set-error(WIN-ERROR-TOO-MANY-OPEN-FILES)
@@ -800,7 +688,7 @@ fn win-dispatch(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int) -> Int 
     if pid < 0 {
       pid = 0
     }
-    let h = win-handle-alloc-process(pid)
+    let h = win-handle-alloc(WIN-HANDLE-TYPE-PROCESS, pid)
     if h == WIN-INVALID-HANDLE {
       win-set-error(WIN-ERROR-INVALID-HANDLE)
       return 0
@@ -986,35 +874,17 @@ fn win-dispatch(port: Int, num: Int, a0: Int, a1: Int, a2: Int, a3: Int) -> Int 
       return WIN-INVALID-HANDLE
     }
     let sval = win-handle-value(src)
-    let nh = -1
-    if stype == WIN-HANDLE-TYPE-PROCESS {
-      nh = win-handle-alloc-process(sval)
-    } else {
-      // Console + file: use generic file alloc for files, or manual for console.
-      if stype == WIN-HANDLE-TYPE-CONSOLE {
-        // Allocate a free slot and set console type manually.
-        let i = 3
-        while i < WIN-MAX-HANDLES {
-          if win-handle-type(i) == WIN-HANDLE-TYPE-FREE {
-            win-handle-set(i, WIN-HANDLE-TYPE-CONSOLE, sval)
-            nh = i
-            break
-          }
-          i = i + 1
-        }
-      } else {
-        // Each file handle owns a descriptor; duplicate descriptors share the
-        // open-file offset but closing one must not invalidate its sibling.
-        let copy = vfs-dup-file(sval)
-        if copy < 0 {
-          win-set-error(WIN-ERROR-INVALID-HANDLE)
-          return WIN-INVALID-HANDLE
-        }
-        nh = win-handle-alloc(copy)
-        if nh < 3 || nh >= WIN-MAX-HANDLES { vfs-close(copy) }
+    // Each file handle owns a descriptor, sharing only the open-file offset.
+    if stype == WIN-HANDLE-TYPE-FILE {
+      sval = vfs-dup-file(sval)
+      if sval < 0 {
+        win-set-error(WIN-ERROR-INVALID-HANDLE)
+        return WIN-INVALID-HANDLE
       }
     }
+    let nh = win-handle-alloc(stype, sval)
     if nh < 3 || nh >= WIN-MAX-HANDLES {
+      if stype == WIN-HANDLE-TYPE-FILE { vfs-close(sval) }
       win-set-error(WIN-ERROR-INVALID-HANDLE)
       return WIN-INVALID-HANDLE
     }
