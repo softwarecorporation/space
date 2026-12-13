@@ -344,7 +344,7 @@ def run(image, out, mode, car=None, scale=1):
                             if pixel(frame,208+x,162+y)!=expected: return False
                     return True
                 # AppKit screen (760,650) is (760,430) from the top left.
-                for action in ('escape','disabled','keyboard','pointer','separator','direct'):
+                for action in ('escape','disabled','keyboard','pointer','separator','direct','hover-return'):
                     cmd(work+'popup')
                     def menu_open():
                         if b'process exit' in (s:=logfile.read_bytes()[mark:]): raise AssertionError(s)
@@ -355,19 +355,25 @@ def run(image, out, mode, car=None, scale=1):
                     if action=='escape': hmp('sendkey esc')
                     elif action=='keyboard': hmp('sendkey ret')
                     else:
-                        move(0,{'disabled':-84,'pointer':36,'separator':23,'direct':23}[action])
-                        hmp('mouse_button 1')
+                        move(0,{'disabled':-84,'pointer':36,'separator':23,'direct':23,'hover-return':1}[action])
+                        if action in ('disabled','separator'):
+                            wait(lambda: pixel(shot('menu-inactive'),198,108)==paper,'inactive row clears focus')
+                        if action in ('direct','hover-return'):
+                            wait(lambda: pixel(frame:=shot('menu-hover'),198,108)==paper and direct_icon(frame,focus),
+                                 'Panel highlighted before activation')
+                        if action=='hover-return': hmp('sendkey ret')
+                        else: hmp('mouse_button 1')
                         if action in ('pointer','direct'):
                             y=115 if action=='pointer' else 161
                             pressed=bytes.fromhex('d3e3ef')
                             # The row face can reach scanout before the last icon line.
                             wait(lambda: pixel(frame:=shot('menu-down-'+action),210,y)==pressed and
                                  (action!='direct' or direct_icon(frame,pressed)), action+' item pressed with expected pixels')
-                        hmp('mouse_button 0')
+                        if action!='hover-return': hmp('mouse_button 0')
                     if action in ('escape','disabled','separator'):
                         reply=status(0)
                         assert b'NSMenu: cancelled\n' in reply and request not in reply
-                    elif action=='direct':
+                    elif action in ('direct','hover-return'):
                         reply=status(0)
                         assert b'NSMenu: delegate read Marker without picker\n' in reply and request not in reply
                     else:

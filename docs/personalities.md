@@ -497,7 +497,9 @@ with a screen point and nil item and view. QEMU checks that Escape, a disabled
 row and a separator cancel without calling the target. Return and a pointer click on `Select...`
 each release the menu's seat before the action opens the picker. Choosing
 `Panel.app` delivers `Marker` to the running delegate as in `launch` mode.
-Clicking `Panel` below the separator instead passes the running bundle's path
+The first enabled row keeps focus until the pointer moves. Moving over a
+disabled row or separator clears the highlight. Clicking `Panel` below the
+separator or moving there and pressing Return passes the running bundle's path
 from the item's tooltip and the document path from the menu title directly to
 `openFile:withApplication:`. The guest delegate reads the marker byte once and
 the picker retains no selection. The client supplies this target explicitly;
@@ -524,8 +526,8 @@ to 12.5 × 14 points. The menu item retains the same TIFF after the pool
 drains and after self-assignment. It clears the image before invoking Select.
 In `popup` mode the direct `Panel` row keeps its 16 × 16 icon after the
 pool drains. AppKit blends the decoded pixels over the current row color.
-QEMU checks all 256 pixels against the source pattern before and during a
-press. This path accepts only non-template images at their native 16 × 16
+QEMU checks all 256 pixels against the source pattern on normal, highlighted
+and pressed rows. This path accepts only non-template images at their native 16 × 16
 size. It does not resample pixels or discover installed applications.
 
 The same client checks the

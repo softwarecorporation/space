@@ -685,6 +685,8 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
             struct projected_control *hit=projected_hit_test(w->content,NULL,(struct view_point){x,b->height-1-y});
             pointed=hit && (hit->isa==button_class || hit->isa==search_class) ? hit : NULL;
             m.hit=pointed;
+            /* Initial seat entry must not override the keyboard selection. */
+            if (mode==menu_tracking && op==2 && !m.pressed) m.focus=pointed;
             if (m.hit && m.hit->isa==search_class) {
                 /* The whole field takes focus. Only its clear affordance tracks a press. */
                 struct area r=device_rect(m.hit->frame);
