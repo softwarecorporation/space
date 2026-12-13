@@ -25,6 +25,16 @@ transfer its payload, and the second must still deliver `00 ef` through
 original bytes after reuse. This check assumes no other code opens
 descriptors between closing the first pipe and creating the third.
 
+The client also uses Sloth's `[[NSString alloc] initWithData:encoding:]`
+with `NSUTF8StringEncoding` on `readDataToEndOfFile` results. Both `61 00 ff 62`
+and `00 ef` must return `nil`: the embedded NUL must not hide an invalid byte
+or a truncated sequence. Fresh pipes supply `A\0猫🚀` (nine UTF-8 bytes, five
+UTF-16 units), `ef bb bf 4f 4b` (a leading BOM followed by `OK`) and empty
+input. After draining the data objects' autorelease pool, the client checks
+`length`, `lengthOfBytesUsingEncoding:` and the full `UTF8String` buffer,
+including its terminator. The BOM must be absent and empty input must yield
+a non-nil empty string.
+
 ## Rebuild and inspect
 
 From the repository root, with Clang/LLD 19.1.7 and the [pinned macOS 10.12
@@ -38,13 +48,13 @@ llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$out/pipe.macho"
 ```
 
 The script compares the linked x86_64 PIE byte-for-byte against `pipe.macho`
-(17,736 bytes, SHA-256 `5951a1ce1af852ecf31c8cbf20bc2005888f15a5fb11066a70d948a00c3a9fcd`).
+(18,304 bytes, SHA-256 `2e9bf3de63b38e5127d0c8bb009caf284706b90592ee9a3f93ac94afa06e2c80`).
 The binary imports neither POSIX `pipe` nor `close`: their effects must come
 from the Foundation messages.
 
 | Ordinal | Dylib | Imported symbols |
 | --- | --- | --- |
-| 1 | libobjc | `_objc_msgSend` |
-| 2 | Foundation | `_OBJC_CLASS_$_NSPipe` |
+| 1 | libobjc | `_objc_msgSend`, `_objc_autoreleasePoolPush`, `_objc_autoreleasePoolPop` |
+| 2 | Foundation | `_OBJC_CLASS_$_NSPipe`, `_OBJC_CLASS_$_NSString` |
 | 3 | CoreFoundation | `_OBJC_CLASS_$_NSData` |
-| 4 | libSystem | `dyld_stub_binder`, `___error`, `_fcntl`, `_puts`, `_read`, `_strcmp` |
+| 4 | libSystem | `dyld_stub_binder`, `___error`, `_fcntl`, `_memcmp`, `_puts`, `_read`, `_strcmp` |

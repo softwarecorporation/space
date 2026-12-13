@@ -1361,7 +1361,7 @@ pipe_lines=('space> darwinrun pipe check' 'NSPipe: PASS' 'darwin: process exit 0
 sed -n '/^space> darwinrun pipe check$/,/^space> halt$/p' "$SERIAL_LOG" | cmp - <(printf '%s\n' \
   "${pipe_lines[@]}" 'space> darwinrun pipe live' 'NSPipe: reading live pipe' 'darwin: process exit 127' \
   "${pipe_lines[@]}" 'space> halt')
-echo 'PASS: Foundation drains binary data to EOF, refuses live empty pipes and safely reuses descriptors'
+echo 'PASS: Foundation drains pipes, decodes UTF-8 after EOF, rejects malformed text and refuses live empty pipes'
 
 run_linked task "$SPACE_DIR/fixtures/darwin-task/task.macho" \
   'darwinrun task check\ndarwinrun task null\ndarwinrun task launch\ndarwinrun task null\ndarwinrun task check\n' "${foundation[@]}" "29:$BUILD_DIR/corefoundation.bin"

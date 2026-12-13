@@ -252,7 +252,8 @@ bundle_class_methods:
 extern bundle_for_class, framework_executable_path
 align 8, db 0
 string_methods:
-    dd 24, 15
+    dd 24, 16
+    dq .data, object_options_type, string_init_data
     dq .format, .format_type, string_init_format
     dq .upper, object_type, string_uppercase
     dq utf8_sel, bytes_type, string_bytes
@@ -268,7 +269,8 @@ string_methods:
     dq .equal_sel, path_bool_type, string_equal
     dq .cstring, .cstring_type, string_get_cstring
     dq .split, lookup_type, string_split
-extern string_init_format
+extern string_init_format, string_init_data
+.data: db 'initWithData:encoding:',0
 .format: db 'initWithFormat:arguments:',0
 .format_type: db '@32@0:8@16^{__va_list_tag=II^v^v}24',0
 .split: db 'componentsSeparatedByString:',0
@@ -753,24 +755,25 @@ static_error_methods: dd 24, 5
     dq zone_copy_sel, zone_type, string_self
     dq retain_sel, object_type, string_self
     dq release_sel, void_type, string_self
-json_error: dq static_error_class, json_message, 3840, NSCocoaErrorDomain_object, 0
-json_message: dq string_class, json_message_bytes
-json_message_bytes: db 'Cannot process JSON.',0
-%macro file_error 3
-align 8, db 0
+; Keep NSError rows contiguous and pack the message bytes separately.
+%macro static_failure 3-4 NSCocoaErrorDomain_object
 global %1:data hidden
-%1: dq static_error_class, %%description, %2, NSCocoaErrorDomain_object, 0
+%1: dq static_error_class, %%description, %2, %4, 0
+section .rodata.descriptions align=8
 %%description: dq string_class, %%text
+section .rodata.messages align=1
 %%text: db %3,0
+section .rodata
 %endmacro
-file_error file_read_error, 256, 'File read failed.'
-file_error file_missing_error, 260, 'File not found.'
-file_error file_encoding_error, 261, 'File decoding failed.'
-file_error file_capacity_error, 263, 'Not enough memory.'
+static_failure json_error, 3840, 'Cannot process JSON.'
+static_failure file_read_error, 256, 'File read failed.'
+static_failure file_missing_error, 260, 'File not found.'
+static_failure file_encoding_error, 261, 'File decoding failed.'
+static_failure file_capacity_error, 263, 'Not enough memory.'
 global directory_capacity_error:data hidden
 directory_capacity_error equ file_capacity_error
-file_error directory_missing_error, 4, 'Directory not found.'
-file_error directory_unsupported_error, 3328, 'Unsupported directory.'
+static_failure directory_missing_error, 4, 'Directory not found.'
+static_failure directory_unsupported_error, 3328, 'Unsupported directory.'
 align 8, db 0
 script_methods: dd 24, 9
     dq script_source_init_sel, lookup_type, script_init
@@ -964,11 +967,11 @@ manager_methods: dd 24, 7
     dq writable_sel, path_bool_type, manager_writable
     dq directory_sel, directory_type, manager_directory
     dq directories_sel, directories_type, manager_directories
-    dq .volumes, .volumes_type, manager_volumes
+    dq .volumes, object_options_type, manager_volumes
     dq retain_sel, object_type, string_self
     dq release_sel, void_type, string_self
 .volumes: db 'mountedVolumeURLsIncludingResourceValuesForKeys:options:',0
-.volumes_type: db '@32@0:8@16Q24',0
+object_options_type: db '@32@0:8@16Q24',0
 directories_sel: db 'URLsForDirectory:inDomains:',0
 directories_type: db '@32@0:8Q16Q24',0
 directory_sel: db 'URLForDirectory:inDomain:appropriateForURL:create:error:',0
@@ -1348,17 +1351,10 @@ section .rodata
 xml_error_name: db 'SpaceXMLDocumentError',0
 align 8, db 0
 xml_error_domain: dq string_class, xml_error_name
-%macro xml_failure 3
-align 8, db 0
-%1: dq static_error_class, %%string, %2, xml_error_domain, 0
-%%string: dq string_class, %%bytes
-%%bytes: db %3,0
-%endmacro
-xml_failure xml_options, 1, 'Unsupported XML URL or options.'
-xml_failure xml_read, 2, 'XML read failed (4096 B limit).'
-xml_failure xml_parse, 3, 'Invalid or unsupported XML.'
-xml_failure xml_path, 4, 'Use an absolute child path.'
-xml_failure xml_limit, 5, 'XML result too large.'
-align 8, db 0
-xml_errors: dq xml_options, xml_read, xml_parse, xml_path, xml_limit
+xml_errors:
+static_failure xml_options, 1, 'Unsupported XML URL or options.', xml_error_domain
+static_failure xml_read, 2, 'XML read failed (4096 B limit).', xml_error_domain
+static_failure xml_parse, 3, 'Invalid or unsupported XML.', xml_error_domain
+static_failure xml_path, 4, 'Use an absolute child path.', xml_error_domain
+static_failure xml_limit, 5, 'XML result too large.', xml_error_domain
 %endif

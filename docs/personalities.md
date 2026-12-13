@@ -1575,8 +1575,15 @@ Sloth sends `readDataToEndOfFile` for `lsof` at `0x10000bf18` and for
 and returns a copied `NSData` of up to 3,840 bytes, including an empty object
 at EOF. A close during I/O defers descriptor reuse until the last operation
 finishes. A read error (including `EAGAIN`) or an extra byte beyond the limit
-exits 127 rather than reporting a truncated result. The SDK client exercises
-this path. Sloth itself still stops before launching `lsof`.
+exits 127 rather than reporting a truncated result.
+
+At `0x10000bf62` Sloth decodes the helper output with
+`initWithData:encoding:`. The [pipe client](../fixtures/darwin-pipe-foundation/)
+exercises that sequence in QEMU. Foundation accepts UTF-8, strips an initial
+byte order mark and copies the complete input, including embedded NULs. The
+string survives the source pool drain and reports its length in UTF-16 units.
+Malformed or truncated input and other encodings return `nil`. Sloth itself
+still stops before launching `lsof`.
 
 Lookup 84 resolves Foundation's `NSProcessInfo` at ordinal 2. The [SDK client](../fixtures/darwin-process-info/)
 reads the same positive PID through `processIdentifier` and `getpid()` within

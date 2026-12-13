@@ -190,14 +190,18 @@ static __attribute__((noinline)) void copy_bytes(void *to, const void *from, siz
     for (size_t i = 0; i < n; ++i) d[i] = s[i];
 }
 
-static const void *init_string(struct name_string *result, const char *text, size_t length)
+static char *copy_text(const char *text, size_t length)
 {
-    if (!result) return NULL;
     char *bytes = guest_malloc(length + 1);
     if (!bytes) return NULL;
     copy_bytes(bytes, text, length);
     bytes[length] = 0;
-    result->bytes = bytes; /* immutable until the launch's object arena and heap reset */
+    return bytes;
+}
+
+static const void *init_string(struct name_string *result, const char *text, size_t length)
+{
+    if (!result || !(result->bytes = copy_text(text, length))) return NULL;
     return result;
 }
 
@@ -302,14 +306,24 @@ static uint32_t next_scalar(const char *bytes, size_t n, size_t *i)
     return c;
 }
 
+static size_t utf16_units(const char *bytes, size_t n)
+{
+    size_t units = 0;
+    for (size_t i = 0; i < n;) {
+        uint32_t scalar = decode_scalar(bytes, n, &i);
+        if (scalar == UINT32_MAX) return SIZE_MAX;
+        units += 1 + (scalar > 0xffff);
+    }
+    return units;
+}
+
 const void *string_from_utf8(const void *cls, const void *sel, const char *bytes)
 {
     (void)sel;
     if (cls != string_class || !bytes) foundation_unsupported();
     size_t n = 0;
     while (bytes[n]) ++n;
-    for (size_t i = 0; i < n;)
-        if (decode_scalar(bytes, n, &i) == UINT32_MAX) return NULL;
+    if (utf16_units(bytes, n) == SIZE_MAX) return NULL;
     return copy_string(bytes, n);
 }
 
@@ -696,13 +710,19 @@ const void *handle_read_to_end(struct file_handle *h, const void *sel)
     return foundation_borrow(create(NULL, bytes, n));
 }
 
+static const void *data_span(const void *data, size_t *length)
+{
+    *length = foundation_send(data, "length");
+    return (const void *)foundation_send(data, "bytes");
+}
+
 void handle_write(struct file_handle *h, const void *sel, const void *data)
 {
     (void)sel;
     if (!__atomic_load_n(&h->fd, __ATOMIC_RELAXED) || !data) foundation_unsupported();
     intptr_t (*write_file)(int, const void *, size_t) = descriptor_api("_write", sizeof "_write");
-    size_t length = foundation_send(data, "length");
-    const uint8_t *bytes = (const void *)foundation_send(data, "bytes");
+    size_t length;
+    const uint8_t *bytes = data_span(data, &length);
     if (length > INTPTR_MAX || (length && !bytes)) foundation_unsupported();
     int fd = begin_io(h);
     while (length) {
@@ -1001,7 +1021,8 @@ const void *bundle_resource_path(const void *bundle, const void *sel, const void
     static const char resources[] = "/Contents/Resources/";
     if (used + sizeof resources >= sizeof query) return NULL;
     copy_bytes(query, path, used);
-    for (size_t i = 0; i < sizeof resources - 1; ++i) query[used++] = resources[i];
+    copy_bytes(query + used, resources, sizeof resources - 1);
+    used += sizeof resources - 1;
 
     for (unsigned part = 0; part < (type ? 2u : 1u); ++part) {
         size_t n;
@@ -1310,7 +1331,7 @@ size_t array_next_batch(struct array_enumerator *e, const void *sel, struct fast
     if (!count) return 0;
     if (!state || !objects) foundation_unsupported();
     const void **slots = owned_slots(e->array);
-    for (size_t i = 0; i < count; ++i) objects[i] = slots[first + i];
+    copy_bytes(objects, slots + first, count * sizeof *objects);
     state->state = first + count;
     state->items = objects;
     state->mutations = &e->array->count; /* Immutable for the cursor's lifetime. */
@@ -1597,7 +1618,7 @@ static void dictionary_put(struct dictionary *d, const void *object, const void 
                 check_collection_limit(next, mutable_dict_capacity);
                 struct pair *pairs = dictionary_storage(next);
                 if (!pairs) foundation_unsupported();
-                for (size_t j = 0; j < i; ++j) pairs[j] = d->pairs[j];
+                if (i) copy_bytes(pairs, d->pairs, i * sizeof *pairs);
                 guest_free(d->pairs);
                 d->pairs = pairs;
                 m->capacity = next;
@@ -1919,8 +1940,8 @@ void mutable_dict_remove(struct dictionary *d, const void *sel, const void *key)
         struct pair old = d->pairs[i];
         ++((struct mutable_dictionary *)d)->mutations;
         --d->count;
-        for (; i < d->count; ++i) d->pairs[i] = d->pairs[i + 1];
-        d->pairs[i] = (struct pair){NULL, NULL};
+        copy_bytes(d->pairs + i, d->pairs + i + 1, (d->count - i) * sizeof *d->pairs);
+        d->pairs[d->count] = (struct pair){NULL, NULL};
         pair_release(old);
     }
     dictionary_leave(d, 1);
@@ -2698,7 +2719,8 @@ static size_t format_description(char line[4096], const void *format, va_list ar
             } else if (text[i] != '%') foundation_unsupported();
         }
         if (count > 4095 - used) foundation_unsupported();
-        for (size_t j = 0; j < count; ++j) line[used++] = bytes[j];
+        copy_bytes(line + used, bytes, count);
+        used += count;
     }
     return used;
 }
@@ -2805,13 +2827,10 @@ const void *string_split(const void *string, const char *cmd, const void *separa
     struct owned_array *a = foundation_alloc(owned_array_class);
     if (!a) return NULL;
     for (size_t start = 0; a->count <= matches;) {
-        size_t end = ends[a->count], length = end - start, units = 0;
-        for (size_t i = start; i < end;) units += 1 + (next_scalar(s, end, &i) > 0xffff);
-        char *bytes = guest_malloc(length + 1);
-        if (bytes) {
-            copy_bytes(bytes, s + start, length);
-            bytes[length] = 0;
-        }
+        size_t end = ends[a->count], length = end - start;
+        size_t units = utf16_units(s + start, length);
+        if (units == SIZE_MAX) foundation_unsupported();
+        char *bytes = copy_text(s + start, length);
         const void *piece = bytes ? owned_string(bytes, length, units) : NULL;
         if (!piece) { owned_array_release(a, cmd); return NULL; }
         a->objects[a->count++] = piece; /* transfer the initial reference to the array */
@@ -2918,6 +2937,37 @@ const void *manager_volumes(const void *self, const char *cmd, const void *keys,
     return foundation_borrow(array_from_objects(array_class, cmd, urls, n));
 }
 
+/* Both external UTF-8 sources transfer a writable, NUL-padded allocation. */
+static const void *decode_text(char *bytes, size_t n, const struct error **failure)
+{
+    if (n >= 3 && equal_bytes(bytes, "\xef\xbb\xbf", 3)) {
+        n -= 3;
+        copy_bytes(bytes, bytes + 3, n);
+    }
+    bytes[n] = 0;
+    size_t units = utf16_units(bytes, n);
+    if (units == SIZE_MAX) {
+        *failure = &file_encoding_error;
+        guest_free(bytes);
+        return NULL;
+    }
+    *failure = &file_capacity_error;
+    return owned_string(bytes, n, units);
+}
+
+const void *string_init_data(struct name_string *self, const void *cmd, const void *data, size_t encoding)
+{
+    (void)cmd;
+    if (self->isa != string_class || self->bytes) foundation_unsupported();
+    if (!data || encoding != 4) return NULL;
+    size_t n;
+    const char *src = data_span(data, &n);
+    if (n > INTPTR_MAX || (n && !src)) return NULL;
+    char *bytes = copy_text(src, n);
+    const struct error *failure;
+    return bytes ? decode_text(bytes, n, &failure) : NULL;
+}
+
 const void *string_read_file(const void *cls, const char *cmd, const void *path, size_t encoding, const void **error)
 {
     (void)cmd;
@@ -2938,7 +2988,7 @@ const void *string_read_file(const void *cls, const char *cmd, const void *path,
     intptr_t (*read_file)(int, void *, size_t) = descriptor_api("_read", sizeof "_read");
     uint64_t st[18]; /* Darwin x86_64 stat$INODE64, st_size at byte 96 */
     char *bytes = NULL;
-    size_t n = 0, units = 0;
+    size_t n = 0;
     if (stat_file(fd, st) || st[12] > INT64_MAX) goto close;
     n = st[12];
     if (!(bytes = guest_malloc(n + 1))) { failure = &file_capacity_error; goto close; }
@@ -2947,19 +2997,9 @@ const void *string_read_file(const void *cls, const char *cmd, const void *path,
         if (got <= 0 || (size_t)got > n - pos) goto close;
         pos += got;
     }
-    size_t start = n >= 3 && (uint8_t)bytes[0] == 0xef && (uint8_t)bytes[1] == 0xbb && (uint8_t)bytes[2] == 0xbf ? 3 : 0;
-    for (size_t i = start; i < n;) {
-        uint32_t scalar = decode_scalar(bytes, n, &i);
-        if (scalar == UINT32_MAX) { failure = &file_encoding_error; goto close; }
-        units += 1 + (scalar > 0xffff);
-    }
-    n -= start;
-    if (start) copy_bytes(bytes, bytes + start, n);
-    bytes[n] = 0;
     close_fd(fd);
-    const void *s = owned_string(bytes, n, units);
+    const void *s = decode_text(bytes, n, &failure);
     if (s) return foundation_borrow(s);
-    failure = &file_capacity_error;
     goto failed;
 close:
     close_fd(fd);
@@ -2973,7 +3013,7 @@ failed:
 #include "darwin-xml/tree.h"
 
 extern __attribute__((visibility("hidden"))) const char xml_class[], xml_element_class[], xml_node_class[];
-extern __attribute__((visibility("hidden"))) const void *const xml_errors[];
+extern __attribute__((visibility("hidden"))) const struct error xml_errors[];
 enum xml_failure { xml_options, xml_read, xml_parse, xml_path, xml_limit };
 enum { xml_capacity = sizeof(((struct xml_tree *)0)->nodes) / sizeof(struct xml_node), xml_array_limit = 16 };
 _Static_assert(xml_array_limit <= array_capacity, "XML results fit the shared array");
@@ -2993,7 +3033,7 @@ _Static_assert(xml_capacity == 64 && sizeof(struct xml_document) == 24 &&
 
 static __attribute__((noinline)) void *xml_fail(const void **error, enum xml_failure reason)
 {
-    if (error) *error = xml_errors[reason];
+    if (error) *error = &xml_errors[reason];
     return NULL;
 }
 

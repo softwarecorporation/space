@@ -60,20 +60,17 @@ const void *string_append(const void *left,const char *cmd,const void *right)
 {
     (void)cmd;
     if (!right) foundation_unsupported();
-    size_t n=foundation_send(left,byte_length_sel,4UL), m=foundation_send(right,byte_length_sel,4UL);
+    size_t n, m;
+    const char *a = utf8(left, &n), *b = utf8(right, &m);
     if (m==SIZE_MAX || n>SIZE_MAX-1-m) foundation_unsupported();
     char *bytes=guest_malloc(n+m+1);
     if (!bytes) return NULL;
-    size_t units=0,at=0;
-    for (int part=0;part<2;++part) {
-        const char *s=(const char *)foundation_send(part ? right : left,utf8_sel);
-        if (!s) foundation_unsupported();
-        for (size_t j=0;j<(part ? m : n);++j) {
-            unsigned char c=s[j]; bytes[at++]=c; units+=(c<128 || c>=192)+(c>=240);
-        }
-    }
-    bytes[at]=0;
-    return foundation_borrow(owned_string(bytes,at,units));
+    copy_bytes(bytes, a, n);
+    copy_bytes(bytes + n, b, m);
+    bytes[n+m] = 0;
+    size_t units = utf16_units(bytes, n+m);
+    if (units == SIZE_MAX) foundation_unsupported();
+    return foundation_borrow(owned_string(bytes, n+m, units));
 }
 
 static unsigned json_hex4(const char *p)
@@ -310,12 +307,12 @@ const void *json_read(const void *cls, const void *cmd, const void *data, size_t
     (void)cls; (void)cmd;
     const size_t allow_fragments = 1UL << 2; /* NSJSONReadingAllowFragments */
     if ((options & ~allow_fragments) || !data || !(*(const uint32_t *)0x4ffffff8 & (1<<7))) return json_fail(error);
-    size_t n = foundation_send(data, "length"), i = 0;
-    const unsigned char *borrowed = (void *)foundation_send(data, "bytes");
+    size_t n, i = 0;
+    const unsigned char *borrowed = data_span(data, &n);
     if (!borrowed || !n || n > max_data_bytes) return json_fail(error);
     /* Both passes must consume the same bytes, including for NSMutableData. */
     unsigned char snapshot[max_data_bytes];
-    for (size_t k = 0; k < n; ++k) snapshot[k] = borrowed[k];
+    copy_bytes(snapshot, borrowed, n);
     char normalized[max_data_bytes*3/2];
     const char *p = json_utf8_data(snapshot, &n, normalized);
     if (JSON_Validate(p, n) != JSONSuccess) return json_fail(error);
@@ -336,7 +333,8 @@ struct json_output { char *p; size_t size; int pretty; };
 static int output_bytes(struct json_output *out, const char *p, size_t n)
 {
     if (n > max_data_bytes - out->size) return 0;
-    for (size_t i = 0; i < n; ++i) out->p[out->size++] = p[i];
+    copy_bytes(out->p + out->size, p, n);
+    out->size += n;
     return 1;
 }
 
