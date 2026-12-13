@@ -100,18 +100,29 @@ int observer(unsigned mode) {
         if ([name retainCount]!=1 || !eq([name UTF8String],"setValue:forKey:")) return 53;
         [name release]; [probe release]; return 147;
     }
-    if (mode=='p' || mode=='e' || mode=='i' || mode=='s') {
+    if (mode=='p' || mode=='e' || mode=='i' || mode=='t' || mode=='a' || mode=='b') {
         NSString *name=[r[7] stringWithCString:"prefs.plist" encoding:NSASCIIStringEncoding];
         NSString *path=[[bundle bundlePath] stringByAppendingPathComponent:name];
         NSString *key=[r[7] stringWithCString:"recents" encoding:NSASCIIStringEncoding];
         if (!path || !key || !r[14] || deps[16]) return 72;
-        if (mode=='s') {
+        if (mode=='t') {
             for (unsigned i=0;i<6;++i)
                 if (![[[r[13] alloc] initWithCapacity:1] autorelease]) return 83;
         }
+        if (mode=='a') {
+            NSDictionary *source=[r[14] dictionaryWithContentsOfFile:path];
+            NSDictionary *empty=[r[14] dictionary];
+            NSString *scratch=[r[7] stringWithCString:"/tmp/prefs.plist" encoding:NSASCIIStringEncoding];
+            if (!source || !empty || !scratch || [source writeToFile:path atomically:NO]) return 84;
+            if (![source writeToFile:scratch atomically:NO]) return 85;
+            // The following activation reads the original arrays after a refused replacement.
+            if ([empty writeToFile:scratch atomically:YES]) return 86;
+            [pool drain]; [probe release]; return 0;
+        }
+        if (mode=='b') path=[r[7] stringWithCString:"/tmp/prefs.plist" encoding:NSASCIIStringEncoding];
         NSDictionary *prefs=[[r[14] dictionaryWithContentsOfFile:path] retain];
         [key retain]; [pool drain];
-        if (mode=='i' || mode=='s') {
+        if (mode=='i' || mode=='t') {
             if (prefs) return 73;
         } else {
             if ([prefs class]!=r[14] || [prefs retainCount]!=1 || [prefs objectForKey:game]) return 74;

@@ -190,7 +190,22 @@ static signed char same_string(id self,const char *cmd,id other) {
     const char *p=bytes_of(other);
     return p && equal(path_bytes(self,0),p);
 }
-LIST(string_methods,15,METHOD("UTF8String","*",path_bytes),METHOD("length","I",string_length),
+static id string_copy(id self,const char *cmd) {
+    return self->isa==&fs_string ? retain(self,cmd) : foundation_copy_utf8(path_bytes(self,0));
+}
+static id last_component(id self,const char *cmd) {
+    const unsigned char *p=(const unsigned char *)path_bytes(self,0);
+    unsigned end;
+    if (scan_string(p,4,UINT32_MAX,&end)<0) return 0;
+    while (end>1 && p[end-1]=='/') --end;
+    unsigned start=end;
+    while (start && p[start-1]!='/') --start;
+    if (start==end) start=0;
+    id result=copy_bytes((id)&fs_string,p+start,end-start);
+    return result ? autorelease(result,0) : 0;
+}
+LIST(string_methods,17,METHOD("UTF8String","*",path_bytes),METHOD("length","I",string_length),
+     METHOD("copy","@",string_copy),METHOD("lastPathComponent","@",last_component),
      {"isEqualToString:","c12@0:4@8",(imp)same_string},
      {"stringByAppendingPathComponent:","@12@0:4@8",(imp)append_path},
      {"stringByAppendingPathExtension:","@12@0:4@8",(imp)append_path},

@@ -243,15 +243,26 @@ and pressed backgrounds and pass the sender to one-argument actions. The
 gate selects `FindInFinderButton.png` and `FindInFinderButtonPressed.png`
 from each archive and compares both rendered crops to the original pixels.
 It drags off the button, cancels Open, checks `/var/root/Untitled.txt` in
-Save As and cancels again. Typing `s` must produce `drafts`. This does not
-launch Finder or establish a successful save.
+Save As and cancels again. Typing `s` must produce `drafts`.
+
+On relaunch, the gate edits the destination to `/tmp/a` and checks the
+field before confirming Save. The app copies the path, uses its last
+component as the title and writes the document in Mac Roman. New must
+clear the text. The test taps the editor, opens Recents, selects the row
+and checks that Open restores `again`. This is a same-launch round trip.
+The app ignores write errors, so a title change alone cannot prove a save.
+Finder launch remains unsupported.
 
 The editor creates a recent-files array when its preferences are absent.
 The [Foundation guest](files-sdk.m) separately checks reading selected XML
 preference dictionaries up to 1,024 bytes, with up to eight keys mapping to
 arrays of printable ASCII strings without XML entities. Twelve array stores
-are shared across the process. This does not grant access to a host file
-or persist preferences.
+are shared across the process. `NSDictionary` can write up to 256 bytes of
+XML to a guest scratch leaf using the existing property-list serializer.
+The SDK test keeps `/tmp/prefs.plist` across a status-0 exit and checks the
+arrays in a fresh process. Scratch writes truncate in place, so atomic
+replacement returns `NO` before opening the file. MobileTextEdit requests
+an atomic preferences write outside `/tmp`; its Recents list stays in memory.
 
 The [table provider](../../services/darwin-armv6-table.inc) asks the guest
 data source for the total row count and only requests cells intersecting

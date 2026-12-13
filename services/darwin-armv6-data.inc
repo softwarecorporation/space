@@ -197,11 +197,17 @@ static int plist_dict(struct text_span s,id result) {
 static id plist_from_file(id cls,id path,int (*parse)(struct text_span,id)) {
     const char *name=bytes_of(path);
     if (!name) return 0;
-    unsigned stream=fs_open(name,"rb");
-    if (!stream) return 0;
     unsigned char bytes[1025];
-    struct text_span s={bytes,fs_read((char *)bytes,1,sizeof bytes,stream)};
-    if (fs_close(stream) || s.n==sizeof bytes) return 0;
+    struct text_span s={bytes,0};
+    if (prefix(name,"/tmp/")) {
+        s.n=fs_scratch_text(name,bytes,data_limit,0);
+        if (s.n>data_limit) return 0;
+    } else {
+        unsigned stream=fs_open(name,"rb");
+        if (!stream) return 0;
+        s.n=fs_read((char *)bytes,1,sizeof bytes,stream);
+        if (fs_close(stream) || s.n>=sizeof bytes) return 0;
+    }
     id result=alloc(cls,0);
     if (!result) return 0;
     if (!parse(s,result)) return release(result,0);

@@ -40,10 +40,10 @@ for path in (one,two): (app/path).write_bytes((a.sudoku.parent/path).read_bytes(
 (app/'board.board').write_bytes(b'extension control')
 header='ARMv6 entry 1800 segments 5 dylibs 4 imports 20 indirect 1 relocations 22\n'
 done='ARM interpreted _exit\ndarwin: process exit '; refuse='ARM keyed archive persistence unsupported\ndarwin: process exit 1'
-def check(label,resources,cases):
+def check(label,resources,cases,options=''):
     image=out/(label+'.bin'); run(sys.executable,scripts/'pack-sci-image.py',a.kernel.resolve(),image,f'20:{app}',
         f'21:{a.libsystem.resolve()}',f'45:{a.translator.resolve()}',*(arg for name in resources for arg in ('--bundle-resource',name)))
-    boot(image,[('darwinrun files '+mode,header+result) for mode,result in cases],out/(label+'.log'))
+    boot(image,[('darwinrun '+options+'files '+mode,header+result) for mode,result in cases],out/(label+'.log'))
 check('collections',[],[('c',done+'153'),('o',done+'132'),('x','ARM exception\ndarwin: process exit 1'),('i',done+'152')])
 prefs=plistlib.dumps({'recents':['/tmp/a','/tmp/b'],'board':[]})
 for label,payload,mode in [('recents',prefs,'p'),('empty',plistlib.dumps({}),'e'),
@@ -52,9 +52,11 @@ for label,payload,mode in [('recents',prefs,'p'),('empty',plistlib.dumps({}),'e'
                            ('nested',plistlib.dumps({'recents':['a',[]]}),'i'),('scalar',plistlib.dumps({'recents':'a'}),'i'),
                            ('root',plistlib.dumps([]),'i'),('oversize',prefs.ljust(1025,b' '),'i'),
                            ('keys',plistlib.dumps({str(i):[] for i in range(9)}),'i'),
-                           ('stores',plistlib.dumps({str(i):['a'] for i in range(7)}),'s')]:
+                           ('stores',plistlib.dumps({str(i):['a'] for i in range(7)}),'t')]:
     (app/'prefs.plist').write_bytes(payload)
     check('prefs-'+label,['prefs.plist'],[(mode,done+'152')])
+(app/'prefs.plist').write_bytes(prefs)
+check('prefs-scratch',['prefs.plist'],[('a',done+'0'),('b',done+'152')],'--keep-tmp /tmp/prefs.plist ')
 check('process',[],[('Go alpha beta',done+'148'),('Jump',done+'149'),('Go alpha beta',done+'148')])
 check('selected',[one,two,'board'],[('E',done+'133'),('F',done+'135'),('M',done+'131'),('B',done+'134'),('D',done+'132'),
                                   ('Y',done+'142'),('H',done+'144'),('A',refuse)])

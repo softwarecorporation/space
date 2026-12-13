@@ -174,15 +174,16 @@ async def check_textedit(vm,read,qmp,out,version):
         raise AssertionError(path)
     if split_bars:
         # The app embeds an editing view four points inside its bordered field.
-        field=bytearray(b'\xff'*(594*18*3))
-        field[:594*3]=bytes.fromhex('415869')*594
-        project(field,594,0,1,(594,18),'sans',b'/var/root/Untitled.txt',(1,13),13/8,1,0,1)
-        async def picker(name):
+        async def picker(name,filename=None):
+            if filename:
+                field=bytearray(b'\xff'*(594*18*3))
+                field[:594*3]=bytes.fromhex('415869')*594
+                project(field,594,0,1,(594,18),'sans',filename,(1,13),13/8,1,0,1)
             path=out/('editor-'+name+'.ppm')
             for _ in range(60):
                 await qmp('screendump',filename=str(path))
                 pixels=path.read_bytes().split(b'\n',3)[3]
-                if name=='save-as':
+                if filename:
                     if b''.join(pixels[y*1920+69:y*1920+1851] for y in range(82,100))==field: return
                 else:
                     # RGB crop (70,5,200,35) from each original 300x46 PNG, away from the pointer.
@@ -217,12 +218,24 @@ async def check_textedit(vm,read,qmp,out,version):
                 await input_event('mouse_move -20 -45'); await input_event('mouse_button 0')
                 await picker('finder-cancelled')
                 await click(0,0); await screen('open-cancelled',b'draft')
-                await click(580,0); await picker('save-as')
+                await click(580,0); await picker('save-as',b'/var/root/Untitled.txt')
                 await click(-580,0); await screen('save-cancelled',b'draft')
                 await input_event('sendkey s'); await screen('resumed',b'drafts')
+            else:
+                await click(450,-90); await picker('save-as',b'/var/root/Untitled.txt')
+                await click(-420,40)
+                for _ in 'var/root/Untitled.txt': await input_event('sendkey backspace')
+                for key in ('t','m','p','slash','a'): await input_event('sendkey '+key)
+                await input_event('mouse_move 420 -40'); await picker('destination',b'/tmp/a')
+                await click(0,0); await screen('saved',b'again')
+                await click(0,380); await screen('cleared',b'')
+                await click(-450,-290)
+                await click(-130,290); await picker('recents')
+                await click(120,-280)
+                await click(460,-100); await screen('reopened',b'again')
             await input_event('sendkey ctrl-q')
             assert await read(b'space> ')==b'ARM interpreted _exit\ndarwin: process exit 0\nspace> '
-        print(f'PASS MobileTextEdit {version}: focused edits, New, Open, Finder drag cancellation, Save As cancellation, resumed editing, clean exits and fresh relaunch')
+        print(f'PASS MobileTextEdit {version}: focused edits, Finder drag cancellation, Save As cancellation, resumed editing, relaunch, save /tmp/a, New, reopen from Recents and clean exits')
         return
     # At 13 points, 29 w's fit the 310-point line but the next x does not.
     wide=b'w'*29

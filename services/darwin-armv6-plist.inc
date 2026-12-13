@@ -41,10 +41,21 @@ static int plist_value(struct plist_xml *x,id value,unsigned depth) {
     if (c!=&fs_string && c!=&fs_mutable_string && !equal(c->name,"SpaceCFConstantString")) return 0;
     return emit(x,"<string>") && escaped(x,bytes_of(value)) && emit(x,"</string>");
 }
+static int plist_document(struct plist_xml *x,id value) {
+    x->n=0;
+    return emit(x,"<plist version=\"1.0\">") && plist_value(x,value,0) && emit(x,"</plist>");
+}
+static signed char write_dict(id self,const char *cmd,id path,signed char atomic) {
+    /* Scratch writes truncate in place. Never promise atomic replacement. */
+    if (atomic) return 0;
+    const char *name=bytes_of(path);
+    struct plist_xml x;
+    if (!name || !prefix(name,"/tmp/") || !plist_document(&x,self)) return 0;
+    return fs_scratch_text(name,(unsigned char *)x.bytes,x.n,1)==(int)x.n;
+}
 static id serialize(id cls,const char *cmd,id value,unsigned format,id *error) {
     struct plist_xml x;
-    x.n=0;
-    if (format==100 && emit(&x,"<plist version=\"1.0\">") && plist_value(&x,value,0) && emit(&x,"</plist>"))
+    if (format==100 && plist_document(&x,value))
         return make_data((id)&fs_data,0,x.bytes,x.n);
     if (error) *error=copy_path("Unsupported property list or format, or XML too large");
     return 0;

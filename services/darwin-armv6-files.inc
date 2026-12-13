@@ -142,9 +142,11 @@ LIST(manager_methods,4,{"isReadableFileAtPath:","c12@0:4@8",(imp)readable},
      {"createFileAtPath:contents:attributes:","c20@0:4@8@12@16",(imp)create_file});
 LIST(enum_methods,1,METHOD("nextObject","@",next_file));
 static id dict_from_file(id,const char *,id);
+static signed char write_dict(id,const char *,id,signed char);
 LIST(dict_class,2,METHOD("dictionary","@",dictionary),
      {"dictionaryWithContentsOfFile:","@12@0:4@8",(imp)dict_from_file});
-LIST(dict_methods,5,{"initWithObjectsAndKeys:","@12@0:4@8",(imp)dict_init},
+LIST(dict_methods,6,{"initWithObjectsAndKeys:","@12@0:4@8",(imp)dict_init},
+     {"writeToFile:atomically:","c16@0:4@8c12",(imp)write_dict},
      METHOD("count","I",dict_count),{"valueForKey:","@12@0:4@8",(imp)dict_get},
      {"objectForKey:","@12@0:4@8",(imp)dict_get},METHOD("dealloc","v",dict_free));
 LIST(mutable_dict_methods,2,{"setValue:forKey:","v16@0:4@8@12",(imp)dict_set},
