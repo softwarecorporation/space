@@ -95,18 +95,31 @@ def run(image, out, mode, car=None, scale=1):
             if mode=='sloth-main':
                 left=top=0
                 focus=bytes.fromhex('2466a1')
-                def title(name):
+                empty='fb7b85060e6d0aa5ea9fc482fee221723039a857866e55a7d0f101896bcf53ce'
+                process='28bf54b8181ba98eb7e87ed767219a634f22919a23df792616049c682699251a'
+                children='e37db212148bf8bae095504f221a4c16814421fbc030a9ba4bf88ed2b2a039a0'
+                zero='3645ccf3a3d937af501e7bf8ca6b09b0d0c162513591ee0f04f499b11fce350f'
+                both='93030543ddee1a15ed7d35d5d2f071aaeaf2ab00dbd39f0e793af9bac3792a16'
+                def state(name):
                     if b'darwin: process exit' in (s:=logfile.read_bytes()[mark:]): raise AssertionError(s)
                     img=shot(name)
-                    # Left portion of the Access Mode title, excluding the cursor and arrow.
-                    crop=b''.join(img[3*(y*1920+824):3*(y*1920+862)] for y in range(267,282))
-                    return hashlib.sha256(crop).hexdigest(),pixel(img,1235,260)
+                    def digest(x,y,w,h):
+                        crop=b''.join(img[3*(j*1920+x):3*(j*1920+x+w)] for j in range(y,y+h))
+                        return hashlib.sha256(crop).hexdigest()
+                    # Three outline lines, guest result count, popup title and search focus.
+                    return digest(538,320,136,66),digest(930,767,190,24),digest(824,267,38,15),pixel(img,1235,260)
                 for name in ('initial','relaunch'):
                     cmd('darwinrun --display-info --focused-work-surface Sloth')
-                    wait(lambda: title(name)==('a67d0713464940d109e6fa8c41bc571742847e8c959264f1368baecc65667168',focus),
-                         'Any with initial search focus')
+                    wait(lambda: state(name)==(empty,zero,'a67d0713464940d109e6fa8c41bc571742847e8c959264f1368baecc65667168',focus),
+                         'completed refresh, Any with initial search focus')
                     if name=='initial':
-                        move(-98,-268)
+                        for dx,dy,label,rows in [(-224,-289,'devices',process),(-193,530,'expanded',children)]:
+                            move(dx,dy)
+                            hmp('mouse_button 1')
+                            time.sleep(.2)
+                            hmp('mouse_button 0')
+                            wait(lambda: state(label)[:2]==(rows,both),label)
+                        move(319,-509)
                         hmp('mouse_button 1')
                         wait(lambda: pixel(shot('pressed'),820,269)==bytes.fromhex('d3e3ef'),'pressed Access Mode')
                         hmp('mouse_button 0')
@@ -114,12 +127,12 @@ def run(image, out, mode, car=None, scale=1):
                         hmp('sendkey down')
                         wait(lambda: pixel(shot('down'),830,352)==focus,'Read highlighted')
                         hmp('sendkey ret')
-                        wait(lambda: title('read')[0]=='f80c3d3ed3e1e2105748ee4d2ec96447795ac7c6652142a3af86e27dc743dca3',
-                             'Read after guest action')
+                        wait(lambda: state('read')[:3]==(empty,zero,'f80c3d3ed3e1e2105748ee4d2ec96447795ac7c6652142a3af86e27dc743dca3'),
+                             'Read hides both devices')
                     hmp('sendkey ctrl-q')
                     status(0)
                     assert pixel(shot(name+'-closed'),514,234)==bytes.fromhex('0b0909')
-                print('Sloth: Access Mode Any to Read, Quit and fresh relaunch passed.')
+                print('Sloth: refresh, Devices, Expand All, Read filter, Quit and fresh relaunch passed.')
                 return
             if sloth:
                 left,top=700,436

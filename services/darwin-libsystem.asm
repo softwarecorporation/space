@@ -136,7 +136,7 @@ putchar_name: db '_putchar',0
 puts_name: db '_puts',0
 binder_name: db 'dyld_stub_binder',0
 path_name: db '__NSGetExecutablePath',0
-open_name: db '_open',0
+open_name equ asl_open_name+4
 mkstemp_name: db '_mkstemp',0
 mkdtemp_name: db '_mkdtemp',0
 mkdir_name: db '_mkdir',0
@@ -147,7 +147,7 @@ unlink_name: db '_unlink',0
 chmod_name: db '_chmod',0
 lchmod_name: db '_lchmod',0
 fchown_name: db '_fchown',0
-close_name: db '_close',0
+close_name equ asl_close_name+4
 seek_name: db '_lseek',0
 pipe_name: db '_pipe',0
 waitpid_name: db '_waitpid',0
@@ -180,7 +180,7 @@ strncmp_name: db '_strncmp',0
 strcoll_name: db '_strcoll',0
 strtoull_name: db '_strtoull',0
 floor_name: db '_floor',0
-bzero_name: db '_bzero',0
+bzero_name equ compiler_bzero_name+2
 compiler_bzero_name: db '___bzero',0
 pattern16_name: db '_memset_pattern16',0
 checked_fill_name: db '___memset_chk',0
@@ -202,7 +202,7 @@ assign_name: db '__Block_object_assign',0
 dispose_name: db '__Block_object_dispose',0
 malloc_name: db '_malloc',0
 calloc_name: db '_calloc',0
-free_name: db '_free',0
+free_name equ asl_free_name+4
 main_queue_name: db '__dispatch_main_q',0
 dispatch_async_name: db '_dispatch_async',0
 dispatch_main_name: db '_dispatch_main',0
@@ -727,6 +727,12 @@ save_context:
     jmp save_registers
 resume_context:
     jmp resume_registers
+
+; Private nonblocking main-queue turn for the AppKit event loop.
+times 0xfd8-($-$$) db 0
+db 'TRN1'
+extern guest_main_turn
+    jmp guest_main_turn
 
 ; Private Unicode scalar membership, independent of the C rune locale.
 times 0xfe4-($-$$) db 0

@@ -16,7 +16,8 @@ struct scroll_clip { struct scroll_container container; struct view_rect bounds;
 struct table_header_view { struct scroll_part view; void *menu; };
 struct table_view {
     struct projected_control control;
-    unsigned char reserved[16];
+    const void *display_key;
+    unsigned char reserved[8];
     SEL double_action;
     unsigned long drag_mask[2];
     double alpha;
@@ -58,12 +59,20 @@ void table_set_drag_mask(struct table_view *v,SEL cmd,unsigned long mask,signed 
 }
 
 extern __attribute__((visibility("hidden"))) const char table_column_class[],sort_class[];
+extern __attribute__((visibility("hidden"))) const char column_header_class[];
+struct column_header {
+    struct button_cell cell;
+    const void *title;
+};
 struct table_column {
     Class isa;
     struct outline_view *owner;
-    const void *identifier, *title, *sort;
+    const void *identifier;
+    struct column_header *header;
+    const void *sort;
     double min, width, max;
 };
+_Static_assert(sizeof(struct column_header)==72,"table header cell layout");
 _Static_assert(sizeof(struct table_column)==64,"table column layout");
 
 const void *scroll_children(struct scroll_container *v) { return v->children; }

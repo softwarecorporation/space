@@ -17,7 +17,8 @@ enum nib_plan_kind {
 };
 enum { nib_plan_disabled=1, nib_plan_separator=2,
        nib_plan_switch=4, nib_plan_checked=8, nib_plan_wide_title=16, nib_plan_manual_menu=32,
-       nib_plan_visible=64, nib_plan_lock_image=128, nib_plan_disclosure=256 };
+       nib_plan_visible=64, nib_plan_lock_image=128, nib_plan_disclosure=256,
+       nib_plan_display_name=512 };
 /* Tree controllers have no frame. Keep binding UIDs separate from actions. */
 struct nib_tree_bindings {
     unsigned short model, outline, sort, content, arranged;

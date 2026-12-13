@@ -1483,6 +1483,10 @@ int darwin_nib_startup_plan(const unsigned char *bytes,unsigned size,struct darw
     if (!plan_ownership(&p,obj,&q) || !plan_oids(&p,obj,links,&q)) return 0;
     if (p.prototype && !plan_prototype(&p,&q,links,column)) return 0;
     for (unsigned i=0;i<q.object_count;++i) if (!plan_object(&p,&q,&q.objects[i])) return 0;
+    if (column) {
+        if (column>=p.r.objects.n || !p.slot[column]) return 0;
+        q.objects[p.slot[column]-1].flags|=nib_plan_display_name;
+    }
     unsigned char has_return[nib_plan_objects]={0};
     for (unsigned i=0;i<q.object_count;++i) {
         struct nib_plan_object *o=&q.objects[i]; unsigned k=p.kind[o->parent];

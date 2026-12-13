@@ -35,7 +35,7 @@ for client in capture stock direct-menu-client denied-menu-client wrong-menu-cli
         nil-target-client) flags=(-DNIL_TARGET);;
         workspace-commands-client) flags=(-DWORKSPACE_COMMANDS);;
         menu-text-client) flags=(-DMENU_TEXT);;
-        popup-client) flags=(-DPOPUPS);;
+        popup-client) flags=(-DPOPUPS -fblocks);;
         volume-client) flags=(-DPOPUPS -DVOLUME_POPUP);;
         popup-delegate-client) flags=(-DPOPUPS -DVOLUME_POPUP -DPOPUP_DELEGATE);;
         outlet-client) flags=(-DPOPUPS -DMENU_OUTLET);;

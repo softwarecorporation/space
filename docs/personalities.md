@@ -103,14 +103,14 @@ startup plan: 199 objects and 130 outlet/action links.
 With the guest `lsof` grant and original icon, the unmodified x86-64 release
 now opens its main window. The `sloth-main` mode of
 [check-modal.py](../fixtures/darwin-dialog/check-modal.py) pins Sloth and
-Sparkle, checks initial search focus, clicks Access Mode, selects Read with
-Down and Return, and checks the repainted title. Control-Q asks AppKit to
+Sparkle and checks initial search focus and the completed refresh count.
+Checking Devices shows `Sloth (2)`. Expand all reveals two `/dev/null`
+handles from the guest helper. Selecting Read with Down and Return hides
+both rows and changes the count from two to zero. Control-Q asks AppKit to
 terminate through its delegate policy. Both launches exit 0, clear the window
-and return to the shell. Relaunch starts at Any with fresh guest defaults.
-The process outline shows its archived header but no rows. The startup loop
-does not yet drain the worker's main-queue completion, so the spinner continues.
-Some labels clip at the current strike width. This does not prove filtering
-or opening a selected process file.
+and return to the shell. Relaunch starts at Any with the filters unchecked.
+This image omits `Defaults.plist`, the sort label reads `(null)` and some
+labels clip. The test does not open a selected file or invoke Open With.
 
 The search field retains a top-level `NSMenu` as its template. The SDK
 guest checks menu identity, clears the outlet, installs a temporary menu
@@ -237,8 +237,9 @@ isolation. The SDK guest checks the same structure inside a synthetic
 startup archive. Neither the two outlets nor the two `objectValue` bindings
 become startup connections. The scroll view's optional single-touch pan
 recognizer must target its own scroll view with `_panWithGestureRecognizer:`.
-This check installs no input handler. AppKit does not yet instantiate the
-reusable cell or evaluate its bindings.
+This check installs no input handler. Only a validated template enables
+the `objectValue.displayname` text projection. AppKit indents printable
+ASCII labels by node depth without instantiating the cell or drawing icons.
 
 Sloth 2.9's [window source](https://github.com/sveinbjornt/Sloth/blob/2.9/resources/MainMenu.xib)
 identifies view 274 as a spinner hidden when stopped. The connected SDK
@@ -261,9 +262,10 @@ getter in place of an array getter fails before the guest's `init`.
 The bound outline enumerates the arranged nodes in depth-first order.
 Expansion belongs to the current arrangement. Replacing content or sorting
 rebuilds it, so old nodes no longer have row numbers. The SDK guest expands
-and collapses a parent, checks the child's level and identity, then checks
-both sorted and restored row order. This exercises the object graph, not
-rendered rows. A single archived `NSTableColumn` supplies the title,
+and collapses a three-level tree recursively, reopens its parent alone and
+checks sorted and restored row order. It also changes the column title via
+the shared `NSTableHeaderCell` and verifies dictionary snapshots survive
+edits to a mutable copy. A single archived `NSTableColumn` supplies the title,
 identifier, width limits and ascending sort prototype. The outline owns
 the column array and clears the column's table reference on release.
 
@@ -336,8 +338,8 @@ and CoreFoundation. Both launches passed `typeOfFile:error:`,
 launches `setUnfilteredContent:` returned from its atomic setter, Sloth's
 `setTotalFileCount:` stored 2 at `0x1000132a8`, and the worker queued its
 main-thread completion and drained its pool. The initial paint can race
-that worker. AppKit exited 127 while painting the `VolumesPopUpButton`
-subclass (`0x100029900`), before presenting a process list.
+that worker. The startup loop now runs the completion, stops the spinner
+and repaints the filtered tree. The guest supplies the rows and counts.
 Without the helper grant, launch exits 127 before reaching this lookup.
 
 The [panel client](../fixtures/darwin-open-panel/client.m) on main
@@ -1205,8 +1207,12 @@ zeroed so older AppKit images refuse it and bundle exports keep their offsets.
 Without a startup-visible window, AppKit drains the startup pool after both
 notifications and enters libSystem's main dispatch loop. With one visible
 window, AppKit instead keeps the launch pool live and waits for focused input
-after the callbacks return. It does not drain queued dispatch work in this
-loop. The [connected SDK guest](../fixtures/darwin-application-main/connected.m)
+after the callbacks return. With the worker page and libSystem's private
+`TRN1` entry, each iteration runs at most one ready main-queue block outside
+the queue lock, repaints after a callback and waits at most one tick for
+input. This shares the ready-job ordering of `dispatch_main`. The startup
+popup test requires a queued main-thread block before the guest action.
+The [connected SDK guest](../fixtures/darwin-application-main/connected.m)
 returns from launch, edits a search field through its delegate, then quits
 by pointer and, after relaunch, by keyboard. `modalWindow` stays nil.
 This checks a single nonmodal window, not nested dialogs or general painting

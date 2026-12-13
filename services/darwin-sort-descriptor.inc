@@ -66,6 +66,19 @@ long sort_compare(struct sort_descriptor *d,const char *cmd,const void *left,con
     if (!d->ascending) { const void *tmp=a; a=b; b=tmp; }
     if (!a || !b) return !!a-!!b;
     if (d->block) return d->block->invoke(d->block,a,b);
+    if (same_type(d->selector,"localizedCaseInsensitiveCompare:") && !action_types(a,d->selector)) {
+        /* The guest locale is C. Only compare ASCII NSString values here. */
+        size_t na,nb;
+        const char *x=foundation_ascii(a,&na), *y=foundation_ascii(b,&nb);
+        if (!x || !y) appkit_unsupported();
+        for (size_t i=0;i<na && i<nb;i++) {
+            int l=x[i],r=y[i];
+            if (l>='A' && l<='Z') l+='a'-'A';
+            if (r>='A' && r<='Z') r+='a'-'A';
+            if (l!=r) return l<r ? -1 : 1;
+        }
+        return (na>nb)-(na<nb);
+    }
     return (long)appkit_send(a,d->selector,b);
 }
 void sort_dealloc(struct sort_descriptor *d)

@@ -1713,15 +1713,22 @@ static void dictionary_put(struct dictionary *d, const void *object, const void 
     }
 }
 
+static int dictionary_prepare(struct dictionary *dict, size_t count)
+{
+    if (dict->pairs || dict->count) foundation_unsupported();
+    if (dict->isa == mutable_dict_class) check_collection_limit(count, mutable_dict_capacity);
+    else if (count && !(dict->pairs = dictionary_storage(count))) return 0;
+    return 1;
+}
+
 struct dictionary *dictionary_init(struct dictionary *dict, const void *sel, const void *const *objects,
                                    const void *const *keys, size_t count)
 {
     (void)sel;
     if (!dict) return NULL;
     dictionary_enter(dict, 1);
-    if (dict->pairs || dict->count || (count && (!objects || !keys))) foundation_unsupported();
-    if (dict->isa == mutable_dict_class) check_collection_limit(count, mutable_dict_capacity);
-    if (count && dict->isa == dict_class && !(dict->pairs = dictionary_storage(count))) {
+    if (count && (!objects || !keys)) foundation_unsupported();
+    if (!dictionary_prepare(dict, count)) {
         dict->isa = NULL;
         return NULL;
     }
@@ -1962,9 +1969,7 @@ struct dictionary *dictionary_init_from(struct dictionary *d, const void *sel, s
     (void)sel;
     dictionary_enter(d, 1);
     dictionary_enter(source, 0);
-    if (d->pairs) foundation_unsupported();
-    if (d->isa == mutable_dict_class) check_collection_limit(source->count, mutable_dict_capacity);
-    if (source->count && d->isa == dict_class && !(d->pairs = dictionary_storage(source->count))) {
+    if (!dictionary_prepare(d, source->count)) {
         dictionary_leave(source, 0);
         dictionary_leave(d, 1);
         return NULL;
@@ -2035,12 +2040,22 @@ struct dictionary *dictionary_retain(struct dictionary *d, const void *sel)
     return d;
 }
 
+static __attribute__((noinline)) struct dictionary *dictionary_clone(struct dictionary *d, const void *cls)
+{
+    struct dictionary *copy = foundation_alloc(cls);
+    return copy ? dictionary_init_from(copy, NULL, d) : NULL;
+}
+
+struct dictionary *dictionary_mutable_copy(struct dictionary *d)
+{
+    return dictionary_clone(d, mutable_dict_class);
+}
+
 struct dictionary *dictionary_copy(struct dictionary *d, const void *sel, const void *zone)
 {
     if (zone) foundation_unsupported();
     if (d->isa == dict_class) return dictionary_retain(d, sel);
-    struct dictionary *copy = dictionary_empty(dict_class, sel);
-    return copy ? dictionary_init_from(copy, sel, d) : NULL;
+    return dictionary_clone(d, dict_class);
 }
 
 void dictionary_release(struct dictionary *d, const void *sel)

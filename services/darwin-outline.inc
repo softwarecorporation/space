@@ -93,20 +93,42 @@ signed char outline_expanded(struct outline_view *v,SEL cmd,const void *item)
     struct tree_node *n=outline_member(v,item);
     return n && n->flags;
 }
-void outline_expand(struct outline_view *v,SEL cmd,const void *item)
+static void set_expansion(struct tree_node *n,int expanded,int recursive)
 {
-    (void)cmd;
-    struct tree_node *n=outline_member(v,item);
-    if (n && !node_leaf(n)) n->flags=1;
+    size_t count=(size_t)appkit_send(n->children,"count");
+    n->flags=expanded && count;
+    if (recursive) for (size_t i=0;i<count;i++)
+        set_expansion(appkit_send(n->children,"objectAtIndex:",i),expanded,1);
 }
-void outline_collapse(struct outline_view *v,SEL cmd,const void *item)
+static void outline_expansion(struct outline_view *v,const void *item,int expanded,int recursive)
+{
+    if (!v->tree) return;
+    struct tree_node *root=tree_arranged(v->tree);
+    if (item) {
+        struct tree_node *n=outline_member(v,item);
+        if (n) set_expansion(n,expanded,recursive);
+    } else {
+        size_t count=(size_t)appkit_send(root->children,"count");
+        for (size_t i=0;i<count;i++) set_expansion(appkit_send(root->children,"objectAtIndex:",i),expanded,recursive);
+    }
+    if (!expanded && root->selection && outline_selected_row(v)<0) root->selection=NULL;
+}
+void outline_expand_children(struct outline_view *v,SEL cmd,const void *item,signed char recursive)
 {
     (void)cmd;
-    struct tree_node *n=outline_member(v,item);
-    if (!n) return;
-    n->flags=0;
-    for (struct tree_node *p=v->tree->root->selection;p;p=p->parent)
-        if (p->parent==n) { outline_deselect_all(v); break; }
+    outline_expansion(v,item,1,recursive);
+}
+void outline_collapse_children(struct outline_view *v,SEL cmd,const void *item,signed char recursive)
+{
+    (void)cmd;
+    outline_expansion(v,item,0,recursive);
+}
+void outline_expand(struct outline_view *v,SEL cmd,const void *item) { outline_expand_children(v,cmd,item,0); }
+void outline_collapse(struct outline_view *v,SEL cmd,const void *item) { outline_collapse_children(v,cmd,item,0); }
+void outline_reload(struct outline_view *v)
+{
+    if (!v->tree) appkit_unsupported();
+    tree_rearrange(v->tree);
 }
 const void *outline_columns(struct outline_view *v)
 {
@@ -120,13 +142,29 @@ static const void *paint_outline_frame(struct projected_control *c,struct area *
     struct outline_view *v=scroll_document(scroll);
     struct scroll_clip *header=scroll_child(scroll,1);
     int h=coord(header->bounds.h);
-    if (outline_rows(v) || outline_column_count(v)!=1 || h<=0 || h>=r->h-2 || r->w<3) appkit_unsupported();
+    if (outline_column_count(v)!=1 || h<=0 || h>=r->h-2 || r->w<3) appkit_unsupported();
     struct table_column *column=appkit_send(v->columns,"objectAtIndex:",0UL);
     fill_box(*r,y0,y1,edge);
-    fill_box((struct area){r->x+1,r->y+h+1,r->w-2,r->h-h-2},y0,y1,face);
+    struct area body={r->x+1,r->y+h+1,r->w-2,r->h-h-2};
+    fill_box(body,y0,y1,face);
+    struct tree_node *root=v->tree ? tree_arranged(v->tree) : NULL;
+    for (long row=0;root && (row+1)*22<=body.h;row++) {
+        struct outline_cursor cursor={.row=row};
+        struct tree_node *node=outline_walk(root,&cursor,0);
+        if (!node) break;
+        if (!v->table.display_key) appkit_unsupported();
+        const void *value=sort_value(node->model,v->table.display_key);
+        size_t len;
+        const char *text=foundation_ascii(value,&len);
+        if (!text || len>255) appkit_unsupported();
+        for (size_t i=0;i<len;i++) if (text[i]<32 || text[i]>126) appkit_unsupported();
+        struct area line={body.x,body.y+row*22,body.w,22};
+        if (node==root->selection) fill_box(line,y0,y1,focused_edge);
+        draw_text(text,line,line.x+6+16*cursor.level,y0,y1,node==root->selection ? face : ink);
+    }
     *r=(struct area){r->x+1,r->y+1,r->w-2,h-1};
     fill_box(*r,y0,y1,paper);
-    return column->title;
+    return column->header->title;
 }
 
 struct table_column *outline_column(struct outline_view *v,SEL cmd,const void *identifier)
@@ -142,7 +180,20 @@ long outline_column_index(struct outline_view *v,SEL cmd,const void *identifier)
 }
 void *column_owner(struct table_column *c) { return c->owner; }
 const void *column_identifier(struct table_column *c) { return c->identifier; }
-const void *column_title(struct table_column *c) { return c->title; }
+const void *column_header(struct table_column *c) { return c->header; }
+const void *column_title(struct table_column *c) { return c->header->title; }
+const void *header_value(struct column_header *h) { return h->title; }
+void header_set_value(struct column_header *h,SEL cmd,const void *value)
+{
+    (void)cmd;
+    if (libsystem_context() || !value) appkit_unsupported();
+    appkit_replace(&h->title,value,"copy");
+}
+void header_cell_dealloc(struct column_header *h)
+{
+    appkit_send(h->title,"release");
+    appkit_super_dealloc(h,column_header_class);
+}
 const void *column_sort(struct table_column *c) { return c->sort; }
 double column_min(struct table_column *c) { return c->min; }
 double column_width(struct table_column *c) { return c->width; }
@@ -150,7 +201,7 @@ double column_max(struct table_column *c) { return c->max; }
 void column_dealloc(struct table_column *c)
 {
     appkit_send(c->identifier,"release");
-    appkit_send(c->title,"release");
+    appkit_send(c->header,"release");
     appkit_send(c->sort,"release");
     appkit_super_dealloc(c,table_column_class);
 }
@@ -181,6 +232,7 @@ void outline_dealloc(struct outline_view *v)
         c->owner=NULL;
     }
     appkit_send(v->columns,"release");
+    appkit_send(v->table.display_key,"release");
     appkit_send(v->tree,"release");
     appkit_send(v->menu,"release");
     appkit_super_dealloc(v,outline_class);

@@ -1,6 +1,7 @@
 /* Application-owned SDK controls, not the signed Spectacle/Sparkle code. */
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
+#include <dispatch/dispatch.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -311,7 +312,7 @@ static id popupSender;
     if (popupSender || !sender) exit(25);
     if (popupStartup) {
         NSPopUpButton *popup=[self.accessiblityAccessDialogWindow.contentView.subviews objectAtIndex:6];
-        if (stage!=3 || NSApp.modalWindow || sender!=popup || !selected(popup,2,@"Read")) exit(29);
+        if (stage!=4 || NSApp.modalWindow || sender!=popup || !selected(popup,2,@"Read")) exit(29);
         puts("connected: popupChanged received Read from startup popup");
         exit(0);
     }
@@ -509,6 +510,13 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     NSTableColumn *column=[columns objectAtIndex:0];
     if (column.tableView!=outline || ![column.identifier isEqualToString:@"children"] ||
         ![column.title isEqualToString:@"Processes"]) exit(142);
+    NSTableHeaderCell *heading=column.headerCell;
+    if (![heading.stringValue isEqualToString:@"Processes"]) exit(183);
+    heading.stringValue=@"Applications";
+    if (column.headerCell!=heading || ![heading.stringValue isEqualToString:@"Applications"] ||
+        ![column.title isEqualToString:@"Applications"]) exit(184);
+    heading.stringValue=@"Processes";
+    if (![column.title isEqualToString:@"Processes"]) exit(185);
     if ([outline tableColumnWithIdentifier:@"children"]!=column || [outline columnWithIdentifier:@"children"]!=0 ||
         [outline tableColumnWithIdentifier:@"name"] || [outline columnWithIdentifier:@"name"]!=-1) exit(143);
     if (column.minWidth!=40 || column.maxWidth!=10000 || column.width!=845) exit(144);
@@ -710,6 +718,14 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
         root.childNodes[0].childNodes.count!=1) exit(114);
     NSTreeNode *leaf=root.childNodes[0].childNodes[0];
     if (!leaf.isLeaf || leaf.representedObject!=rows[0][@"children"][0]) exit(115);
+    NSMutableDictionary *draft=[rows[0] mutableCopy];
+    draft[@"name"]=@"branch";
+    NSDictionary *snapshot=[draft copy];
+    draft[@"name"]=@"edited";
+    [draft removeObjectForKey:@"children"];
+    if (![rows[0][@"name"] isEqualToString:@"parent"] || ![snapshot[@"name"] isEqualToString:@"branch"] ||
+        snapshot[@"children"]!=rows[0][@"children"] || ![draft[@"name"] isEqualToString:@"edited"] ||
+        draft[@"children"] || draft.count!=1 || snapshot.count!=2) exit(186);
 #ifdef SCROLL
     NSTreeNode *parent=root.childNodes[0];
     if (self.outlineView!=outline || outline.numberOfRows!=1 || !outlineRow(outline,0,parent,0) ||
@@ -730,6 +746,20 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     [outline expandItem:parent];
     if (!outlineRow(outline,1,leaf,1)) exit(138);
     if (!outlineSelection(outline,-1) || !selectOutlineRow(outline,1)) exit(176);
+    rows=@[@{@"name":@"top", @"children":@[snapshot]}];
+    NSTreeNode *top=[tree.arrangedObjects childNodes][0];
+    NSTreeNode *branch=top.childNodes[0], *tip=branch.childNodes[0];
+    if (outline.numberOfRows!=1 || !outlineSelection(outline,-1) || !outlineRow(outline,0,top,0) ||
+        branch.representedObject!=snapshot || tip.representedObject!=leaf.representedObject) exit(187);
+    [outline expandItem:nil expandChildren:YES];
+    if (outline.numberOfRows!=3 || ![outline isItemExpanded:top] || ![outline isItemExpanded:branch] ||
+        !outlineRow(outline,1,branch,1) || !outlineRow(outline,2,tip,2) || [outline isItemExpanded:tip]) exit(188);
+    [outline collapseItem:nil collapseChildren:YES];
+    if (outline.numberOfRows!=1 || [outline isItemExpanded:top] || [outline rowForItem:branch]!=-1 ||
+        [outline rowForItem:tip]!=-1) exit(189);
+    [outline expandItem:top];
+    if (outline.numberOfRows!=2 || !outlineRow(outline,1,branch,1) || [outline isItemExpanded:branch] ||
+        [outline rowForItem:tip]!=-1 || !selectOutlineRow(outline,1)) exit(190);
 #endif
     // Change only the delegate getters' backing arrays, never the controller.
     rows=@[@{@"name":@"alpha"}, @{@"name":@"z"}];
@@ -812,8 +842,13 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     if (popupSender) exit(28);
     if (popupStartup) {
         if (NSApp.modalWindow || popup.menu.autoenablesItems || !selected(popup,3,@"Write")) exit(27);
-        stage=3;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (stage!=3 || ![NSThread isMainThread]) exit(182);
+            stage=4;
+            puts("connected: startup popup main queue ran after launch");
+        });
         puts("connected: waiting for startup popup input");
+        stage=3;
         return;
     }
     [popup.menu performActionForItemAtIndex:2];

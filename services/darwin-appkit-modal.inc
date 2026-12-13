@@ -778,10 +778,19 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
     if (appkit_send(w,"retain")!=w) appkit_unsupported();
     slot->value=&m;
     present(&m);
+    int (*turn)(void)=NULL;
+    if (mode==startup_window && libsystem_has_worker_page() && *(const uint32_t *)0x50000fd8==0x314e5254) /* TRN1 */
+        turn=(void *)0x50000fdc;
     struct projected_control *pointed=NULL;
     while (!m.stopped && m.generation) {
         long gen=m.generation;
-        long rc=modal_call2(m.work ? SPACE_SEAT_WAIT : SPACE_MODAL_POLL,gen,m.animating ? SPACE_WAIT_ONE_TICK : 0);
+        if (turn && turn()>0) {
+            if (m.stopped || gen!=m.generation) { pointed=NULL; continue; }
+            if (m.focus && unavailable(m.focus)) m.focus=NULL;
+            if (pointed && unavailable(pointed)) pointed=m.hit=m.pressed=NULL;
+            present(&m);
+        }
+        long rc=modal_call2(m.work ? SPACE_SEAT_WAIT : SPACE_MODAL_POLL,gen,m.animating || turn ? SPACE_WAIT_ONE_TICK : 0);
         if (!rc) {
             if (m.animating) { ++m.phase; present(&m); }
             continue;

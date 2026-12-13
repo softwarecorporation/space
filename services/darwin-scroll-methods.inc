@@ -95,6 +95,7 @@ extern outline_expanded, outline_expand, outline_collapse, outline_dealloc
 extern outline_columns, outline_column_count, outline_column, outline_column_index
 extern outline_delegate, outline_set_delegate, outline_source, outline_set_source
 extern outline_select, outline_deselect, outline_deselect_all
+extern outline_reload, outline_expand_children, outline_collapse_children
 extern outline_clicked_row, outline_selected_row, outline_selected_count, outline_is_selected
 align 8, db 0
 outline_methods: dd 24,(.end-$-8)/24
@@ -123,6 +124,9 @@ outline_methods: dd 24,(.end-$-8)/24
     dq .expanded, .test_type, outline_expanded
     dq .expand, setter_types, outline_expand
     dq .collapse, setter_types, outline_collapse
+    dq .expand_children, .recursive_type, outline_expand_children
+    dq .collapse_children, .recursive_type, outline_collapse_children
+    dq .reload, void_type, outline_reload
     dq dealloc_menu_sel, void_type, outline_dealloc
 .end:
 .columns: db 'tableColumns',0
@@ -146,9 +150,23 @@ outline_methods: dd 24,(.end-$-8)/24
 .expanded: db 'isItemExpanded:',0
 .expand: db 'expandItem:',0
 .collapse: db 'collapseItem:',0
+.expand_children: db 'expandItem:expandChildren:',0
+.collapse_children: db 'collapseItem:collapseChildren:',0
+.recursive_type: db 'v28@0:8@16c24',0
+.reload: db 'reloadData',0
 .level_type: db 'q24@0:8q16',0
 .test_type: db 'c24@0:8@16',0
 
+style_names column_header, 'NSTableHeaderCell'
+appkit_class column_header, text_cell_class, text_cell_meta, 72, column_header_methods, 0, 64
+section .rodata
+extern column_header, header_value, header_set_value, header_cell_dealloc
+align 8, db 0
+column_header_methods: dd 24,(.end-$-8)/24
+    dq string_value_sel, object_types, header_value
+    dq set_value_sel, setter_types, header_set_value
+    dq dealloc_menu_sel, void_type, header_cell_dealloc
+.end:
 style_names table_column, 'NSTableColumn'
 appkit_class table_column, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 64, column_methods, 0
 section .rodata
@@ -158,6 +176,7 @@ column_methods: dd 24,(.end-$-8)/24
     dq header_methods.table, object_types, column_owner
     dq .identifier, object_types, column_identifier
     dq title_sel, object_types, column_title
+    dq .header, object_types, column_header
     dq .sort, object_types, column_sort
     dq .min, .size_type, column_min
     dq .width, .size_type, column_width
@@ -165,6 +184,7 @@ column_methods: dd 24,(.end-$-8)/24
     dq dealloc_menu_sel, void_type, column_dealloc
 .end:
 .identifier: db 'identifier',0
+.header: db 'headerCell',0
 .sort: db 'sortDescriptorPrototype',0
 .min: db 'minWidth',0
 .width: db 'width',0

@@ -1140,7 +1140,9 @@ mutable_dict_methods: dd 24, 3
     dq set_key_sel, set_key_type, mutable_dict_set
     dq set_subscript_sel, set_key_type, mutable_dict_subscript
     dq remove_key_sel, set_object_type, mutable_dict_remove
-dict_methods: dd 24, 12
+extern dictionary_mutable_copy
+dict_methods: dd 24, 13
+    dq mutable_copy_sel, object_type, dictionary_mutable_copy
     dq next_batch_sel, next_batch_type, dictionary_batch
     dq count_sel, length_type, array_count
     dq all_keys_sel, object_type, dictionary_all_keys

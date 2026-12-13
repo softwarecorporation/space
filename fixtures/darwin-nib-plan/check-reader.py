@@ -89,6 +89,7 @@ def run(blob, valid, editor_only=()):
         flags = int(v.get('NSIsDisabled',False) or not v.get('NSEnabled',True)) + 2*int(v.get('NSIsSeparator',False))
         if x.kind==2 and v.get('NSNoAutoenable'): flags |= 32
         if x.kind==4 and x.uid in members(data,'NSVisibleWindows'): flags |= 64
+        if x.kind==23 and 'NSTableViewArchivedReusableViewsKey' in p: flags |= 512
         if x.kind==3 and 'NSMenuItem' in o[parents[x.parent]]:
             selected = o[parents[x.parent]]['NSMenuItem'].data == x.uid
             assert v.get('NSState',0) == int(selected)

@@ -227,8 +227,7 @@ static const void *menu_text(const unsigned char *bytes,struct nib_plan_text t)
     extern __attribute__((visibility("hidden"))) const char empty_text[];
     if (!t.len) return empty_text;
     char buf[256];
-    if (objc_instance_end() > DARWIN_INSTANCE_BASE + 16384u) return menu_string(launch_text(bytes,t,buf));
-    return archive_cf_string(bytes,t);
+    return owned_ascii(launch_text(bytes,t,buf));
 }
 
 extern __attribute__((visibility("hidden"))) const char popup_coder_class[];
@@ -413,7 +412,9 @@ static __attribute__((noinline)) void stage_main(const void *app,struct main_nib
         struct table_column *column=g->objects[i]=new_instance(table_column_class);
         column->owner=view;
         column->identifier=menu_text(archive.p,o->key);
-        column->title=menu_text(archive.p,o->value);
+        column->header=new_instance(column_header_class);
+        column->header->title=menu_text(archive.p,o->value);
+        if (o->flags&nib_plan_display_name) view->table.display_key=owned_ascii("displayname");
         column->min=o->min_width; column->width=o->width; column->max=o->max_width;
         const void *key=menu_text(archive.p,o->sort_key);
         column->sort=appkit_send(appkit_send(sort_class,"alloc"),"initWithKey:ascending:selector:",key,1,"compare:");

@@ -24,6 +24,8 @@ static void connect_store(preference_changed *changed)
 
 static const void *owned_ascii(const char *bytes)
 {
+    if (objc_instance_end() > DARWIN_INSTANCE_BASE + 16384u)
+        return appkit_send(projected_string(bytes),"retain");
     const void *(*create)(const void *,const char *,uint32_t)=CF(CFStringCreateWithCString);
     const void *copy=create ? create(NULL,bytes,0x0600) : NULL;
     if (!copy) appkit_unsupported();

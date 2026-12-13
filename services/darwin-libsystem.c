@@ -1374,28 +1374,37 @@ void guest_dispatch_once(long *predicate, struct block *b)
     __atomic_store_n(predicate, ~0L, __ATOMIC_RELEASE);
 }
 
-void guest_dispatch_main(void)
+/* A worker can append while main samples the clock. Only main removes. */
+int guest_main_turn(void)
 {
     if (current_context() || queues->main_running) fatal();
     queues->main_running = 1;
-    for (;;) {
-        uint64_t now = 0;
-        struct block *b = NULL;
-        lock(&queues->lock);
-        unsigned pending = queues->main.count;
-        for (unsigned i = 0; i < pending; ++i) {
-            if (queues->deadline[i] > 1 && !now) {
-                /* Only main removes. A worker may append while we sample. */
-                unlock(&queues->lock);
-                now = clock_ticks();
-                lock(&queues->lock);
-            }
-            if (queues->deadline[i] <= 1 || queues->deadline[i] <= now) { b = remove_main(i); break; }
+    uint64_t now = 0;
+    struct block *b = NULL;
+    lock(&queues->lock);
+    unsigned pending = queues->main.count;
+    for (unsigned i = 0; i < pending; ++i) {
+        if (queues->deadline[i] > 1 && !now) {
+            unlock(&queues->lock);
+            now = clock_ticks();
+            lock(&queues->lock);
         }
-        unlock(&queues->lock);
-        if (b) { b->invoke(b); block_release(b); continue; }
+        if (queues->deadline[i] <= 1 || queues->deadline[i] <= now) { b = remove_main(i); break; }
+    }
+    unlock(&queues->lock);
+    int result = b ? 1 : pending ? -1 : 0;
+    if (b) { b->invoke(b); block_release(b); }
+    queues->main_running = 0;
+    return result;
+}
+
+void guest_dispatch_main(void)
+{
+    for (;;) {
+        int result = guest_main_turn();
+        if (result > 0) continue;
         /* A main-only guest has no other producer; retain its failure mode. */
-        if (!pending && !__atomic_load_n(&queues->worker_requested, __ATOMIC_RELAXED)) fatal();
+        if (!result && !__atomic_load_n(&queues->worker_requested, __ATOMIC_RELAXED)) fatal();
         __builtin_ia32_pause();
     }
 }
