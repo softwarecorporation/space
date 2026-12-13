@@ -275,6 +275,11 @@ def main():
         if lib=='UIKit':
             assert '.objc_class_name_NSThread' not in ext
             assert class_record(a.owner_directory/lib,'UIApplication')[3]['-userLibraryDirectory'][0]=='@8@0:4'
+            assert ext['.objc_class_name_UITransitionView']==(6223,(3,0,0,0))
+            parent,size,fields,sends=class_record(a.owner_directory/lib,'UITransitionView')
+            assert (parent,size,fields['_delegate'])==('UIView',48,(40,'@'))
+            assert sends['-delegate'][0]=='@8@0:4' and sends['-setDelegate:'][0]=='v12@0:4@8'
+            assert sends['-transition:toView:'][0]=='c16@0:4i8@12'
             for name,index in [('UIPushButton',6233),('UIThreePartButton',6296),('UINavBarButton',6193)]:
                 assert ext['.objc_class_name_'+name]==(index,(3,0,0,0))
             for name in ('UIAnimator','UIAnimation','UITransformAnimation','UIKeyboardImpl','UIKeyboard','UITextLoupe','UIScroller','UITextView',

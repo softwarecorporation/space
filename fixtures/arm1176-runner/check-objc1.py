@@ -377,13 +377,14 @@ if a.mobileterminal:
         expected='ARM memory denied\ndarwin: process exit 1' if mode else 'ARM interpreted _exit\ndarwin: process exit 148'
         boot(out/(label+'.bin'),[('darwinrun image',transform_header+expected)]*(1 if mode else 2),out/(label+'.log'))
 
-sdk_observer('keyboard-sdk')
-run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK','-DDEP_CLASS="UIKeyboardImpl"',
-    '-c',here/'objc1-class.S','-o','keyboard.o')
-run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary','keyboard.o','-o','keyboard.macho')
-run(*pack,'keyboard.bin',f'20:{out/"keyboard.macho"}',lib,f'45:{a.translator.resolve()}')
-boot(out/'keyboard.bin',[('darwinrun keyboard',transform_header+'ARM interpreted _exit\ndarwin: process exit 140')]*2,
-     out/'keyboard.log')
+for name,cls,status in [('keyboard','UIKeyboardImpl',140),('transition','UITransitionView',156)]:
+    sdk_observer(name+'-sdk')
+    run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK',f'-DDEP_CLASS="{cls}"',
+        '-c',here/'objc1-class.S','-o',name+'.o')
+    run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary',name+'.o','-o',name+'.macho')
+    run(*pack,name+'.bin',f'20:{out/name}.macho',lib,f'45:{a.translator.resolve()}')
+    boot(out/(name+'.bin'),[('darwinrun '+name,transform_header+f'ARM interpreted _exit\ndarwin: process exit {status}')]*2,
+         out/(name+'.log'))
 
 sdk_observer('progress-sdk','--defsym=objc_msgSend_stret=0x27f0')
 run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK','-DPROGRESS_SDK',

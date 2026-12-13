@@ -144,6 +144,28 @@ static void add_subview(id parent,const char *sel,id child) {
     if (!child || kind(parent,&uikit_window)) __builtin_trap();
     attach(parent,child,0);
 }
+struct transition_view {
+    struct view view;
+    id from,to,responder,delegate;
+    unsigned flags;
+};
+_Static_assert(sizeof(struct transition_view)==48 && __builtin_offsetof(struct transition_view,delegate)==40,
+               "1A543a UITransitionView");
+static id transition_delegate(struct transition_view *v,const char *cmd) { return v->delegate; }
+static void transition_set_delegate(struct transition_view *v,const char *cmd,id delegate) { v->delegate=delegate; }
+static signed char transition_to(id self,const char *cmd,int style,id child) {
+    id current=content(self,0);
+    /* Immediate replacement only. Don't report completion for animated transitions. */
+    if (style || !child || (current && foundation_extra(current)->next)) return 0;
+    if (current!=child) attach(self,child,1);
+    return 1;
+}
+LIST(transition_methods,3,METHOD("delegate","@",transition_delegate),
+     {"setDelegate:","v12@0:4@8",(imp)transition_set_delegate},
+     {"transition:toView:","c16@0:4i8@12",(imp)transition_to});
+static const struct cls transition_meta={&foundation_meta,&view_meta,"UITransitionView",0,0x4002,48};
+const struct cls uikit_transition={&transition_meta,&uikit_view,"UITransitionView",0,0x4001,sizeof(struct transition_view),0,&transition_methods};
+
 static void set_content(id win,const char *sel,id root) {
     if (root==content(win,0)) return;
     if (root) {

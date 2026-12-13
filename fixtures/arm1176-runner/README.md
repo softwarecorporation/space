@@ -204,8 +204,15 @@ The XML writer accepts printable ASCII strings, arrays and string-keyed
 dictionaries up to eight levels below the root within one 192-byte `NSData`.
 Other formats, oversized output and unsupported values return nil with an
 error description. No plist reader or cross-application launch is provided.
-The 0.3.0 and 0.3.1 releases still stop before entry at 76/84 references,
-starting with UIKit's `UITransitionView`.
+
+**MobileTextEdit 0.3.0 and 0.3.1.** Both original images resolve 79/84
+references. UIKit supplies the existing `UIPushButton` and both references
+to `UITransitionView`. The [SDK guest](transition-sdk.m) exercises nested
+containers, delegate identity, immediate replacement and detachment on
+release. Transition style 0 uses the same view tree as `UIWindow`; animated
+styles return NO without moving the child. Both editors still stop before
+entry at `UINavigationItem` (0x7044). The other missing classes are
+`UITable`, `UITableColumn`, `UISimpleTableCell` and `UITextField`.
 
 **MobileTextEdit v0.1.** Pass `--mobiletextedit /path/to/TextEdit.app` to
 `scripts/check-arm1176-macho.py` with the [archived release](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobiletextedit/MobileTextEdit%20v0.1.zip).
