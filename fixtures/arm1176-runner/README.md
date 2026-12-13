@@ -204,9 +204,12 @@ not firmware artwork. The default UIKit key handler maps Ctrl-Q to
 
 The QEMU check refuses an unfocused work loan, then verifies blank scanout
 before a click, `space` after typing, the pressed New button and an empty
-first line after the guest's `newButtonPressed` runs. It types `draft`, clicks
-Save and appends `s` to verify editing continues. All five focused launches
-in the same VM exit with status 0.
+first line after the guest's `newButtonPressed` runs. Backspace on the empty
+line does nothing. The test types `drax`, corrects it to `draft` with Backspace
+and `ft`, clicks Save and appends `s` to verify editing continues. All six
+focused launches in the same VM exit with status 0. If the guest accepts the
+key for local editing, Backspace deletes the selection or the previous UTF-8
+scalar. It does not group combining sequences into grapheme clusters.
 
 The second launch uses `darwinrun --display-info --focused-work-surface
 --keep-tmp /tmp/note --scratch-copy TextEdit note`. The ARM translator takes the bundle root from
@@ -235,9 +238,12 @@ Bundle reads still use the existing selected-resource streams. The
 SDK check also covers ASCII and UTF-8 validation, mutable strings, missing
 and unselected paths, embedded NUL and the 255-byte decoded UTF-8 limit.
 After New, Save calls `writeToFile:atomically:encoding:error:` without a
-confirmation sheet. A QEMU memory capture after typing the final `s` showed
-the linked Darwin scratch row `/tmp/mynewfile.txt` still held exactly `draft`.
-This is temporary storage, erased on teardown. Only the main guest can read
+confirmation sheet. To create and reopen a document without a bundled note,
+run `darwinrun --display-info --focused-work-surface --keep-tmp /tmp/mynewfile.txt TextEdit`,
+click New, type, click Save and exit with Ctrl-Q. Repeat the command with
+`/tmp/mynewfile.txt` after `TextEdit`. This sixth launch shows `draft`, without
+the unsaved `s`, even after working on another file. Without `--keep-tmp`,
+teardown discards the scratch file. Only the main guest can read
 and overwrite direct `/tmp` children through these string methods. The
 translator checks the path and guest span before opening, closes each private
 descriptor and leaves ARM stdio read-only. The SDK test checks MacRoman and

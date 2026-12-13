@@ -118,6 +118,14 @@ static void editor_insert(struct text_editor *e,const char *cmd,id value) {
     const char *old=text_bytes(v);
     char result[256];
     unsigned i=e->first;
+    /* Give PTY clients the original key before editing the local buffer. */
+    if (added[0]=='\b' && !added[1]) {
+        if (i==e->last) {
+            if (!i) return;
+            do --i; while (i && (old[i]&0xc0)==0x80);
+        }
+        ++added;
+    }
     for (unsigned j=0;j<i;++j) result[j]=old[j];
     while (*added) {
         if (i==sizeof result-1) return; /* reject oversized edits atomically */

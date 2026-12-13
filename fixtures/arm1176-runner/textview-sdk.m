@@ -127,6 +127,15 @@ int observer(Class child,NSAutoreleasePool *pool,const volatile unsigned *depend
     if ([[v text] length]!=9 || [[v text] characterAtIndex:8]!=233) return 27;
     [v setSelectionRange:(NSRange){2,~0u}]; [editor insertText:text];
     if ([[v text] length]!=4 || [[v text] characterAtIndex:3]!=233) return 28;
+    char key[]={'\b',0};
+    NSString *backspace=[refs[3] stringWithCString:key encoding:NSUTF8StringEncoding];
+    [editor insertText:backspace]; /* aaaé -> aaa */
+    if ([[v text] length]!=3 || [[v text] characterAtIndex:2]!='a') return 31;
+    [v setText:source]; /* aéaé */
+    [v setSelectionRange:(NSRange){1,2}]; [editor insertText:backspace];
+    if ([[v text] length]!=2 || [[v text] characterAtIndex:0]!='a' || [[v text] characterAtIndex:1]!=233) return 32;
+    [editor insertText:backspace];
+    if ([[v text] length]!=1 || [[v text] characterAtIndex:0]!=233) return 33;
     NSMutableString *full=[refs[3] stringWithCString:input encoding:NSUTF8StringEncoding];
     for (unsigned i=1;i<21;++i) [full appendString:text];
     [full appendString:full]; [full appendString:full]; /* 252 UTF-8 bytes */

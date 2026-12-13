@@ -167,12 +167,13 @@ async def check_textedit(vm,read,qmp,out):
             await asyncio.sleep(.08)
         raise AssertionError(path)
     launches=(
-        (b'TextEdit',b''),
+        (b'--keep-tmp /tmp/mynewfile.txt TextEdit',b''),
         (b'--keep-tmp /tmp/note --scratch-copy TextEdit note',b'read me'),
         (b'TextEdit /Applications/TextEdit.app/note',b'read me'),
         # Save precedes the period. Reopen only the committed text.
         (b'--keep-tmp /tmp/note TextEdit /tmp/note',b'read me again'),
         (b'TextEdit /tmp/note',b''),
+        (b'--keep-tmp /tmp/mynewfile.txt TextEdit /tmp/mynewfile.txt',b'draft'),
     )
     for attempt,(command,initial) in enumerate(launches):
         if attempt==3:
@@ -204,7 +205,8 @@ async def check_textedit(vm,read,qmp,out):
             await input_event('mouse_button 0'); await screen('new',b'')
             # New gives the document a scratch destination. The guest has
             # no confirmation sheet for this branch, so edit again after Save.
-            for c in 'draft': await input_event('sendkey '+c)
+            for c in ('backspace','d','r','a','x','backspace','f','t'):
+                await input_event('sendkey '+c)
             await screen('draft',b'draft')
             await input_event('mouse_move 130 0')
             await input_event('mouse_button 1'); await input_event('mouse_button 0')
