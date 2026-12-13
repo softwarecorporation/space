@@ -497,8 +497,10 @@ with a screen point and nil item and view. QEMU checks that Escape, a disabled
 row and a separator cancel without calling the target. Return and a pointer click on `Select...`
 each release the menu's seat before the action opens the picker. Choosing
 `Panel.app` delivers `Marker` to the running delegate as in `launch` mode.
-The first enabled row keeps focus until the pointer moves. Moving over a
-disabled row or separator clears the highlight. Clicking `Panel` below the
+The first enabled row starts with focus. Up and Down wrap through enabled
+items, skipping separators. Moving over a disabled row or separator clears
+the highlight; Up then selects the last enabled item and Down the first.
+Clicking `Panel` below the
 separator or moving there and pressing Return passes the running bundle's path
 from the item's tooltip and the document path from the menu title directly to
 `openFile:withApplication:`. The guest delegate reads the marker byte once and

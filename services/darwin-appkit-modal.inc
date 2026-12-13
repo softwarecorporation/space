@@ -592,13 +592,17 @@ void button_set_key(struct projected_button *button,const char *cmd,const void *
     cell_set_key(cell,cmd,key);
 }
 
-static struct projected_control *next_control(const struct modal *m,int use_return)
+enum traversal { forward_control, backward_control, return_control };
+
+static struct projected_control *next_control(const struct modal *m,enum traversal direction)
 {
     const void *rows=m->w->content->subviews;
     size_t n=(size_t)appkit_send(rows,"count");
+    int use_return=direction==return_control;
     struct projected_control *first=NULL; int next=!m->focus;
     for (size_t i=0;i<n;++i) {
-        struct projected_control *c=appkit_send(rows,"objectAtIndex:",i);
+        size_t index=direction==backward_control ? n-1-i : i;
+        struct projected_control *c=appkit_send(rows,"objectAtIndex:",index);
         if (c->isa!=button_class && (use_return || c->isa!=search_class)) continue;
         if (use_return) {
             struct button_cell *cell=((struct projected_button *)c)->cell;
@@ -657,7 +661,7 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
     const struct backing *b=&m.backing;
     if (m.work) {
         m.generation=show_work_window(coord(w->frame.w),coord(w->frame.h),&m.backing,mode==menu_tracking ? &w->frame : NULL);
-        if (mode==open_dialog) m.focus=next_control(&m,0); /* Tab belongs to Space. */
+        if (mode==open_dialog) m.focus=next_control(&m,forward_control); /* Tab belongs to Space. */
     } else {
         if (w->frame.w!=mw || w->frame.h!=mh || appkit_send(w->title,"lengthOfBytesUsingEncoding:",4UL))
             appkit_unsupported();
@@ -713,12 +717,14 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
         } else if (op==4 && (v>>32)==1) {
             unsigned key=v;
             if ((mode==open_dialog || mode==menu_tracking) && key==27) stop_modal(app,NULL,0);
-            else if (key=='\t') m.focus=next_control(&m,0);
+            else if (mode==menu_tracking && !m.pressed && (key==128 || key==131))
+                m.focus=next_control(&m,key==128 ? backward_control : forward_control);
+            else if (key=='\t') m.focus=next_control(&m,forward_control);
             else if (m.focus && m.focus->isa==search_class) {
                 edited=search_edit(m.focus,key);
                 if (key=='\r' || key=='\n' || (edited && !search_whole((struct projected_search *)m.focus))) activate=m.focus;
             } else if (key==' ') activate=m.focus;
-            else if (key=='\r' || key=='\n') activate=next_control(&m,1);
+            else if (key=='\r' || key=='\n') activate=next_control(&m,return_control);
         } else appkit_unsupported();
         if (edited) appkit_send(default_center(),"postNotificationName:object:",text_change_string,m.focus);
         if (m.stopped) break;

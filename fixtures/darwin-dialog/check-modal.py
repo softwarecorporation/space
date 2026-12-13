@@ -344,7 +344,7 @@ def run(image, out, mode, car=None, scale=1):
                             if pixel(frame,208+x,162+y)!=expected: return False
                     return True
                 # AppKit screen (760,650) is (760,430) from the top left.
-                for action in ('escape','disabled','keyboard','pointer','separator','direct','hover-return'):
+                for action in ('escape','disabled','keyboard','pointer','separator','direct','hover-return','arrows'):
                     cmd(work+'popup')
                     def menu_open():
                         if b'process exit' in (s:=logfile.read_bytes()[mark:]): raise AssertionError(s)
@@ -354,6 +354,12 @@ def run(image, out, mode, car=None, scale=1):
                     wait(menu_open,'Select focus below disabled item and First.icns on paper')
                     if action=='escape': hmp('sendkey esc')
                     elif action=='keyboard': hmp('sendkey ret')
+                    elif action=='arrows':
+                        for key, direct in [('down',True),('up',False),('up',True),('down',False),('down',True)]:
+                            hmp('sendkey '+key)
+                            wait(lambda: pixel(frame:=shot('menu-'+key),198,108)==(paper if direct else focus)
+                                 and direct_icon(frame,focus if direct else paper), 'menu focus after '+key)
+                        hmp('sendkey ret')
                     else:
                         move(0,{'disabled':-84,'pointer':36,'separator':23,'direct':23,'hover-return':1}[action])
                         if action in ('disabled','separator'):
@@ -373,7 +379,7 @@ def run(image, out, mode, car=None, scale=1):
                     if action in ('escape','disabled','separator'):
                         reply=status(0)
                         assert b'NSMenu: cancelled\n' in reply and request not in reply
-                    elif action in ('direct','hover-return'):
+                    elif action in ('direct','hover-return','arrows'):
                         reply=status(0)
                         assert b'NSMenu: delegate read Marker without picker\n' in reply and request not in reply
                     else:
