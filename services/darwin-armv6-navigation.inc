@@ -63,6 +63,9 @@ static int length(const char *s) { int n=0; while (s[n]) ++n; return n; }
 struct pick { float x,y; int button; id bar,view; };
 extern const struct cls uikit_text_view;
 extern const struct cls uikit_simple_cell;
+extern const struct cls uikit_table;
+static void visit_cell(id,struct box,struct pick *);
+static void select_row(id,int);
 static void paint_text(id,struct box);
 static int inside(struct box b,const struct pick *p) {
     return p->x>=b.x && p->x<b.x+b.w && p->y>=b.y && p->y<b.y+b.h;
@@ -117,13 +120,8 @@ static void visit(id obj,struct box parent,struct pick *p) {
                 uikit_raster(ui_state.visible,&label,enabled ? 0xffffff : 0xa0a8b0,(unsigned)s);
             }
         }
-    } else if (!p && kind(obj,&uikit_simple_cell)) {
-        panel(b,0x283744);
-        id title=objc_msgSend(obj,"title");
-        if (title && b.h>=18 && b.w>18) {
-            struct box label={b.x+8,b.y+(b.h-18)/2,b.w-16,18};
-            uikit_raster(ui_state.visible,&label,0xffffff,(unsigned)objc_msgSend(title,"UTF8String"));
-        }
+    } else if (kind(obj,&uikit_simple_cell)) {
+        visit_cell(obj,b,p);
     } else if (!p && kind(obj,&uikit_progress)) {
         paint_progress(obj,b);
     } else if (!p && kind(obj,&uikit_text_view)) {
@@ -348,6 +346,10 @@ static int navigation_event(id win,const struct focused_turn *t,int *captured) {
     if (t->type==focus_up) *captured=0;
     if (ui_state.pressed!=pressed) repaint(win);
     if (t->type==focus_up && same && !ignores((struct application *)ui_state.app,0)) {
+        if (kind(pressed,&uikit_table)) {
+            select_row(pressed,side);
+            return 1;
+        }
         if (kind(pressed,&uikit_push_button)) {
             struct instance_extra *e=foundation_extra(pressed);
             id pool=open_pool(); objc_msgSend(e->press.target,e->press.action); objc_msgSend(pool,"release");

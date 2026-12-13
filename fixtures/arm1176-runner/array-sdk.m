@@ -26,7 +26,7 @@ int observer(Class child,NSAutoreleasePool *pool,const volatile unsigned *deps,C
     if (mode==3) { [a addObject:ok]; [a objectAtIndex:1]; return 5; }
     if (mode==4) { [(NSMutableArray *)[[array alloc] init] addObject:yes]; return 6; }
     if (mode==5) {
-        for (unsigned i=0;i<4;++i) [[[mutable alloc] init] addObject:no];
+        for (unsigned i=0;i<7;++i) [[[mutable alloc] init] addObject:no];
         return 7;
     }
     if (mode==6) {
@@ -47,6 +47,11 @@ int observer(Class child,NSAutoreleasePool *pool,const volatile unsigned *deps,C
     [a addObject:no];
     if ([copy count]!=2 || [a count]!=3 || [a objectAtIndex:2]!=no || [copy objectAtIndex:1]!=item ||
         [item retainCount]!=5) return 9;
+    // Keep four more stores live alongside a and copy through clear and reuse.
+    for (unsigned i=0;i<4;++i) {
+        NSArray *extra=[array arrayWithObjects:ok,nil];
+        if ([extra lastObject]!=ok) return 18;
+    }
     [a removeAllObjects]; [a removeAllObjects];
     if ([a count] || [a lastObject] || [item retainCount]!=3 || [copy lastObject]!=item) return 16;
     [a addObject:item];

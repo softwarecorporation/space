@@ -27,6 +27,16 @@ void clicked(id self,const char *sel,id bar,int side) {
     mark(side ? 'L' : 'R');
 }
 void new_game(id board,const char *sel) { mark('N'); }
+int rows(id self,const char *sel,id table) {
+    require(table==(id)self[8]);
+    return self[9];
+}
+id provide(id self,const char *sel,id table,unsigned row,int column) {
+    require(table==(id)self[8] && row<2 && !column);
+    id cell=send(send(*(id *)0x802c,"alloc"),"init");
+    send(cell,"setTitle:",row ? (id)0x6110 : (id)0x6100);
+    return send(cell,"autorelease");
+}
 void chosen(id board,const char *sel,id sheet,int tag) {
     require(send(sheet,"delegate")==board && send(sheet,"buttonCount")== (id)3);
     send(sheet,"dismiss"); mark('0'+tag);
@@ -81,6 +91,22 @@ signed char key(id self,const char *sel,const unsigned char *e) {
         send(cell,"setTitle:",send(column,"title"));
         send(column,"release");
         require(!!send(send(cell,"title"),"isEqualToString:",(id)0x6110));
+    }
+    if (k=='v') {
+        id table=send(send(*(id *)0x8030,"alloc"),"initWithFrame:",(struct rect){16,112,200,72});
+        self[8]=(unsigned)table; self[9]=3;
+        id column=init_column(send(*(id *)0x8028,"alloc"),"initWithTitle:identifier:width:",(id)0x6110,(id)0x6100,152.f);
+        send(table,"addTableColumn:",column); send(column,"release");
+        send(table,"setDataSource:",self); send(table,"setDelegate:",self);
+        send(table,"reloadData");
+        require(send(table,"numberOfRows")== (id)3 && send(table,"selectedRow")== (id)-1);
+        send((id)self[4],"addSubview:",table); send(table,"release");
+    }
+    if (k=='w') {
+        id table=(id)self[8];
+        require(send(table,"selectedRow")== (id)1);
+        self[9]=1; send(table,"reloadData");
+        require(send(table,"numberOfRows")== (id)1 && send(table,"selectedRow")== (id)-1);
     }
     if (k=='p') {
         id gear=send(send(*(id *)0x8020,"alloc"),"initWithFrame:",(struct rect){120,80.6f,41.4f,41.4f});

@@ -232,7 +232,7 @@ def ordinary_launches(root, out, args, cases, common, boot):
         launch='darwinrun --display-info --work-surface Chess'
         check('ordinary-chess',args.chess,[
             ('darwinrun Chess',header+'ARM display metadata denied\ndarwin: process exit 1'),
-            (launch,startup('(null)','File does not exist','(null)','(null)','(null)','ARM exception'))]*2)
+            (launch,startup('(null)','File does not exist','(null)','(null)','(null)','ARM memory denied'))]*2)
         bundle='/Applications/Chess.app/'
         assert hashlib.sha256((args.chess/'gnuchess').read_bytes()).hexdigest()=='a214648b431d6cabff866fec875736577c96f5c17c79163d1fc138cac9dcff84'
         check('ordinary-chess-resources',args.chess,[(launch,startup(bundle+'gnuchess.pid','Permission denied',

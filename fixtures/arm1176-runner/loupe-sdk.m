@@ -15,7 +15,8 @@ int observer(Class child,NSAutoreleasePool *pool,const volatile unsigned *depend
     CGRect frame={{7,9},{32,18}};
     UITextLoupe *a=[[cls alloc] initWithFrame:frame];
     UITextLoupe *b=[[(override ? child : cls) alloc] initWithFrame:frame];
-    if (!a || !b || a==b || [cls alloc] || [a respondsToSelector:@selector(drawRect:)]) return 2;
+    UITextLoupe *third=[cls alloc], *fourth=[cls alloc];
+    if (!a || !b || a==b || !third || !fourth || [cls alloc] || [a respondsToSelector:@selector(drawRect:)]) return 2;
     volatile unsigned *words=(void *)a;
     volatile char *flags=(void *)a;
     if (!words[1] || flags[296]!=1 || flags[297] || words[73]!=0x42700000) return 3;
@@ -39,7 +40,8 @@ int observer(Class child,NSAutoreleasePool *pool,const volatile unsigned *depend
     [a setWebView:b]; [b retain]; [a release];
     if ([b retainCount]!=2) return 11;
     UITextLoupe *c=[cls alloc];
-    if (!c || ((unsigned *)c)[72] || ((char *)c)[296] || ((unsigned *)c)[7]) return 12;
+    if (c!=a || ((unsigned *)c)[72] || ((char *)c)[296] || ((unsigned *)c)[7]) return 12;
+    [third release]; [fourth release];
     [c release]; [b release]; [b autorelease]; [pool drain];
     return override ? 142 : 141;
 }

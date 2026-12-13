@@ -288,6 +288,15 @@ def main():
             sends=class_record(a.owner_directory/lib,'UINavigationBar')[3]
             assert sends['-pushNavigationItem:'][0]=='v12@0:4@8' and sends['-topItem'][0]=='@8@0:4'
             assert sends['-popNavigationItem'][0]==sends['-hideButtons'][0]=='v8@0:4'
+            assert ext['.objc_class_name_UITable']==(6204,(3,0,0,0))
+            parent,size,fields,sends=class_record(a.owner_directory/lib,'UITable')
+            assert (parent,size)==('UIScroller',424)
+            assert [fields[k][0] for k in ('_dataSource','_tableColumns','_visibleCells','_selectedRow','_rowCount')]==[328,332,360,368,376]
+            assert sends['-initWithFrame:'][0]=='@24@0:4{CGRect={CGPoint=ff}{CGSize=ff}}8'
+            assert sends['-addTableColumn:'][0]==sends['-setDelegate:'][0]==sends['-setDataSource:'][0]=='v12@0:4@8'
+            assert sends['-dataSource'][0]==sends['-tableColumns'][0]=='@8@0:4'
+            assert sends['-numberOfRows'][0]==sends['-selectedRow'][0]=='i8@0:4'
+            assert sends['-reloadData'][0]=='v8@0:4'
             assert ext['.objc_class_name_UITableColumn']==(6211,(3,0,0,0))
             parent,size,fields,sends=class_record(a.owner_directory/lib,'UITableColumn')
             assert (parent,size)==('NSObject',16)

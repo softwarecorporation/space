@@ -75,6 +75,11 @@ gear: .asciz "UIProgressIndicator"
 item: .asciz "UINavigationItem"
 column: .asciz "UITableColumn"
 cell: .asciz "UISimpleTableCell"
+table: .asciz "UITable"
+count_rows: .asciz "numberOfRowsInTable:"
+provide: .asciz "table:cellForRow:column:"
+rt: .asciz "i12@0:4@8"
+ct: .asciz "@20@0:4@8i12i16"
 root: .asciz "NSObject"
 launch: .asciz "applicationDidFinishLaunching:"
 action: .asciz "navigationBar:buttonClicked:"
@@ -101,7 +106,7 @@ refs: .incbin "navigation-pool.bin"
 .incbin "alert-classes.bin"
 .long gear+0x1000
 .long item+0x1000
-.long column+0x1000,cell+0x1000
+.long column+0x1000,cell+0x1000,table+0x1000
 refs_end:
 .org 0x6044
 sels: .incbin "navigation-sels.bin"
@@ -113,12 +118,13 @@ sels_end:
 .macro metaclass s,n
 .long root+0x1000,\s+0x1000,\n+0x1000,0,2,48,0,0,0,0,0,0
 .endm
-cls: instance meta,app,principal,32,methods
+cls: instance meta,app,principal,40,methods
 bl: instance bm,view,board,28,bmethods
 meta: metaclass app,principal
 bm: metaclass view,board
-methods: .long 0,5,launch+0x1000,lt+0x1000,LAUNCHED,action+0x1000,at+0x1000,CLICK,event+0x1000,et+0x1000,KEY
+methods: .long 0,7,launch+0x1000,lt+0x1000,LAUNCHED,action+0x1000,at+0x1000,CLICK,event+0x1000,et+0x1000,KEY
 .long 0x5694,lt+0x1000,0x2a48,callback+0x1000,at+0x1000,0x2c44
+.long count_rows+0x1000,rt+0x1000,ROWS,provide+0x1000,ct+0x1000,PROVIDE
 bmethods: .long 0,3,draw+0x1000,dt+0x1000,DRAW,0x5644,vt+0x1000,NEW_GAME,callback+0x1000,at+0x1000,CHOSEN
 syms: .long 0,0,2,cls+0x2000,bl+0x2000
 mods: .long 7,16,principal+0x1000,syms+0x2000

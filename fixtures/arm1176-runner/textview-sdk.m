@@ -50,7 +50,9 @@ int observer(Class child,NSAutoreleasePool *pool,const volatile unsigned *depend
     CGRect frame={{3,5},{320,128}};
     ShellView *v=[[(shell==1 ? child : cls) alloc] initWithFrame:frame];
     UIScroller *s=[[parent alloc] initWithFrame:frame];
-    if (!v || !s || [cls alloc]) return 2;
+    UITextView *third=[cls alloc], *fourth=[cls alloc];
+    if (!v || !s || !third || !fourth || [cls alloc]) return 2;
+    [third release]; [fourth release];
     volatile unsigned *words=(void *)v;
     volatile char *bytes=(void *)v;
     volatile float *f=(void *)v;

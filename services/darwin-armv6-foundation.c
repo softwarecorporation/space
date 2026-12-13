@@ -4,14 +4,14 @@
 #include "darwin-armv6-objc1-record.h"
 #include "darwin-armv6-objc1.h"
 
-enum { objects=128, large_objects=2, words=24, pools=4, entries=32 };
+enum { objects=128, large_objects=4, words=24, pools=4, entries=32 };
 struct object { const struct cls *isa; uint32_t fields[words-1]; };
-struct large_object { struct object prefix; uint32_t tail[105-words]; };
+struct large_object { struct object prefix; uint32_t tail[106-words]; };
 extern id objc_msgSend(id, const char *, ...);
 
 /* Both historical public array classes have a four-byte fragile instance.
  * Store elements outside it, in the same activation-private RW/NX region. */
-enum { array_stores=3, array_capacity=128 };
+enum { array_stores=6, array_capacity=128 };
 struct array_store { id owner; unsigned count; id item[array_capacity]; };
 
 struct pool_stack {

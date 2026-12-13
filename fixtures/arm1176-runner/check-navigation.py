@@ -153,6 +153,20 @@ async def check(image,out,small):
             row=await capture('cell')
             glyphs(row,24,69,136,'Check','283744')
             assert pixel(row,int(168*s),int(70*s))=='000000'
+            await hmp('sendkey v'); assert await read(b'\n')==b'v\n'
+            table=await capture('table')
+            glyphs(table,24,121,136,'New','283744'); glyphs(table,24,157,136,'Check','283744')
+            await move(-width,-height); pos=(0,0)
+            await pointer(90,164); await click()
+            await color('selected',18,150,'426981')
+            await pointer(90,128); await hmp('mouse_button 1')
+            await color('row-down',18,114,'236878')
+            await pointer(90,164); await hmp('mouse_button 0'); await pointer(25,22)
+            await color('row-cancel',18,114,'283744')
+            await hmp('sendkey w'); assert await read(b'\n')==b'w\n'
+            reloaded=await capture('reloaded')
+            glyphs(reloaded,24,121,136,'New','283744')
+            assert pixel(reloaded,int(18*s),int(150*s))=='000000'
             await hmp('sendkey c'); assert await read(b'\n')==b'c\n'
             cleared=await capture('cleared'); assert pixel(cleared,10,100)==pixel(cleared,8,15)=='000000'
             assert pixel(cleared,int(24*s),int(70*s))=='000000'

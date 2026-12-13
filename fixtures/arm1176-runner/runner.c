@@ -311,9 +311,9 @@ static const uint32_t class_vas[]={VA_foundation_object,VA_foundation_pool,VA_fo
                                    VA_fs_dict,VA_fs_mutable_dict,VA_fs_coder,VA_fs_archive,VA_fs_unarchive,VA_foundation_thread,
                                    VA_fs_data,VA_fs_handle,VA_foundation_process,VA_fs_plist};
 static const uint32_t uikit_vas[]={VA_uikit_responder,VA_uikit_application,VA_uikit_view,VA_uikit_hardware,VA_uikit_window,
-                                   VA_uikit_column,VA_uikit_cell,VA_uikit_simple_cell,
                                    VA_uikit_navbar,VA_uikit_nav_item,VA_uikit_alert,VA_uikit_animation,VA_uikit_transform,VA_uikit_keyboard_impl,
                                    VA_uikit_loupe,VA_uikit_scroller,VA_uikit_text_view,VA_uikit_keyboard,
+                                   VA_uikit_table,VA_uikit_column,VA_uikit_cell,VA_uikit_simple_cell,
                                    VA_uikit_control,VA_uikit_image_view,VA_uikit_image,VA_uikit_animator,VA_uikit_progress,
                                    VA_uikit_push_button,VA_uikit_three_part_button,VA_uikit_nav_bar_button,VA_uikit_transition};
 enum { runtime_classes=1, foundation_classes=2, layer_classes=4, ui_classes=8, audio_classes=16 };
@@ -437,7 +437,7 @@ static const struct arm_export exports[] = {
     CLASS_DEP(uikit,UINavigationBar,uikit_navbar), CLASS_DEP(uikit,UIHardware,uikit_hardware),
     CLASS_DEP(uikit,UINavigationItem,uikit_nav_item),
     CLASS_DEP(uikit,UITableColumn,uikit_column), CLASS_DEP(uikit,UITableCell,uikit_cell),
-    CLASS_DEP(uikit,UISimpleTableCell,uikit_simple_cell),
+    CLASS_DEP(uikit,UISimpleTableCell,uikit_simple_cell), CLASS_DEP(uikit,UITable,uikit_table),
     CLASS_DEP(uikit,UIAlertSheet,uikit_alert),
     CLASS_DEP(uikit,UITransitionView,uikit_transition), CLASS_DEP(uikit,UIPushButton,uikit_push_button),
     CLASS_DEP(uikit,UINavBarButton,uikit_nav_bar_button),

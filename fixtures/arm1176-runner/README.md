@@ -133,7 +133,7 @@ The [SDK gate](check-foundation-files.py) extracts the unchanged `gameDataExists
 
 Configuration does not present anything. `popupAlertAnimated:` immediately draws the sheet above managed window content on the active focused work surface; it does not implement animation, SpringBoard windows or general alert-sheet layout. Buttons use zero-based default indices and one-based delegate tags. While a sheet is shown it owns pointer contacts; keyboard events cannot reach the covered view. Dismissal releases the presentation retain and repaints the content. The [navigation gate](check-navigation.py) checks scanout at both scales, uses the original `alertEvent:` and `alertSheet:buttonClicked:` IMPs, and distinguishes the Yes callback's `newGame` send from No and OK. Its board receiver is an observer, not a game generator. Missing focus refuses popup even if the alert was configured and the window has a writable surface.
 
-**Arrays.** On 1A543a, CoreFoundation's `NSArray` and `NSMutableArray` have four-byte public instances. Space keeps their elements in the Foundation RW/NX region, not inside the fragile object. Each nonempty array leases one of three stores of 128 guest references. Insertion retains each occurrence; deallocation releases each occurrence and returns the store. Only the mutable subclass implements `addObject:`. `initWithArray:` copies the references, not the backing. A factory result is autoreleased through the current guest pool.
+**Arrays.** On 1A543a, CoreFoundation's `NSArray` and `NSMutableArray` have four-byte public instances. Space keeps their elements in the Foundation RW/NX region, not inside the fragile object. Each nonempty array leases one of six stores of 128 guest references. Insertion retains each occurrence; deallocation releases each occurrence and returns the store. Only the mutable subclass implements `addObject:`. `initWithArray:` copies the references, not the backing. A factory result is autoreleased through the current guest pool.
 
 The [SDK client](array-sdk.m) executes Sudoku's two original argument sequences and sends (`0x2ab0..0x2acb`, `0x2b5c..0x2b6f`) on the connected array receiver. It reads back the original Yes/No and OK CFSTRs in order, then drains the pool. This tests buttons, not `UIAlertSheet`. Another client appends to an 80-element array and reads indices 79 and 80. An independent loop appends 81 elements one at a time and reads the final element in one process turn. It reuses three constant objects: it does not allocate 81 cell instances or run `initCells`.
 
@@ -185,7 +185,7 @@ The [class-send gate](check-objc1.py) extracts the original `0x2580..0x259b` ins
 
 The Foundation variant executes the original `main` prefix (`0x2534..0x259b`), including the two pool sends, and branches to an [ARM observer](foundation-client.c) **before** `UIApplicationMain`. The executable defines just one `CheckChild : NSObject`, with no methods. In two layouts its `+[NSObject class]` result in `r2` follows the child record to its new address. The observer checks the parent/metaclass links, object `isa`, zeroed storage and `init` identity. Then it drains an inner pool, verifies only its objects become reusable, releases the outer pool, and verifies a retained object stays live until its balancing release. Both layouts exit 95. Omitting the Foundation dependency reports `CheckChild requires superclass NSObject`; requesting an unsupported compatibility version also refuses entry.
 
-Provider IMPs execute in guest RX memory; class, method and selector data are R/NX. Selecting Foundation maps a fresh 59,312-byte RW/NX arena per activation, separate from the translator's packed image storage. Foundation selects one of 128 ordinary slots (up to 96 bytes) or two large slots (97–420 bytes) by class size for both application and provider objects. Main and worker pool stacks each support four nested pools and 32 pending releases. Allocation returns nil when the requested size class is full. The gates fill both size classes independently and verify that reusing a slot clears its ivars without changing its neighbor. Invalid pool operations and exceeding the queue or nesting limit still fault. `drain` and non-GC pool `release` send `release` to pending objects newest first. An object's final `release` sends `dealloc`.
+Provider IMPs execute in guest RX memory; class, method and selector data are R/NX. Selecting Foundation maps a fresh 62,408-byte RW/NX arena per activation, separate from the translator's packed image storage. Foundation selects one of 128 ordinary slots (up to 96 bytes) or four large slots (97–424 bytes) by class size for both application and provider objects. Main and worker pool stacks each support four nested pools and 32 pending releases. Allocation returns nil when the requested size class is full. The gates fill both size classes independently and verify that reusing a slot clears its ivars without changing its neighbor. Invalid pool operations and exceeding the queue or nesting limit still fault. `drain` and non-GC pool `release` send `release` to pending objects newest first. An object's final `release` sends `dealloc`.
 
 **MobileTextEdit 0.2.0.** Pass `--mobiletextedit-020 /path/to/TextEdit.app` to
 `scripts/check-arm1176-macho.py` with the [original archive](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobiletextedit/MobileTextEdit_0_2_0.zip).
@@ -205,7 +205,7 @@ dictionaries up to eight levels below the root within one 192-byte `NSData`.
 Other formats, oversized output and unsupported values return nil with an
 error description. No plist reader or cross-application launch is provided.
 
-**MobileTextEdit 0.3.0 and 0.3.1.** Both original images resolve 82/84
+**MobileTextEdit 0.3.0 and 0.3.1.** Both original images resolve 83/84
 references. UIKit supplies the existing `UIPushButton` and both references
 to `UITransitionView`. The [SDK guest](transition-sdk.m) exercises nested
 containers, delegate identity, immediate replacement and detachment on
@@ -217,9 +217,18 @@ frame at 1× and 1.5×. The same guest constructs a `UITableColumn` with a
 fractional width and distinct title and identifier. It replaces a visible
 `UISimpleTableCell` title, releases the column and checks the glyphs and
 cleared frame. The cell inherits `UIView`'s zero-frame layer initialization
-through `UITableCell`. This exercises a standalone cell, not a selectable
-list. Both editors still stop before entry at `UITable` (0x7074).
-`UITextField` is also missing.
+through `UITableCell`. Both editors still stop before entry at `UITextField`
+(0x7090).
+
+The [table provider](../../services/darwin-armv6-table.inc) asks the guest
+data source for the total row count and only requests cells intersecting
+the viewport. It supports one column of 36-point simple cells, without
+scrolling. The table retains the column and visible cells; the caller owns
+the data source and delegate. The navigation guest reports three rows in a
+two-row viewport. It verifies that a focused click selects the second row,
+dragging across rows leaves that selection intact, and reloading one row
+clears the old selection and pixels. This is a guest control test, not a
+successful launch of the original editors.
 
 **MobileTextEdit v0.1.** Pass `--mobiletextedit /path/to/TextEdit.app` to
 `scripts/check-arm1176-macho.py` with the [archived release](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobiletextedit/MobileTextEdit%20v0.1.zip).
@@ -359,7 +368,7 @@ The release gate boots with and without selected resources. Without them the chi
 
 The bundled engine is a separate 261,296-byte ARM image with 321 indirect entries. Its `__bss` and two `__common` sections need another 850,400 bytes. Even an explicit execute grant would leave it outside both the 16 KiB [child loader](guest-exec.h) and the [reader's](../../services/darwin-armv6-macho.h) 96 KiB file, 1 MiB address and 256-entry limits. Its three library declarations, `__dyld` and imports such as `___lshrdi3` also exceed the child profile. A larger file buffer alone cannot run it.
 
-The worker can query selected bundle names, read and close pipe slots 5–12, and use the existing virtual `kill` and `waitpid` paths. It gets no stdin, PTY, seat or drawing access. Chess reads EOF, closes descriptors 5 and 8, and reaps the failed child at `0x84d4`. The main thread configures the New Game sheet (White, Black, Cancel) and a separate result sheet before logging `Created ChessView`. It checks for saved boards and enters `newGame` with either an unselected path or the release's empty `board.plist`. The reader retries descriptor −1, gets `EBADF` and recursively calls `readLine` at `0x8974`. Without resources it exhausts the array stores. With selected resources the translator denies a memory access during recursion. Neither path displays a playable board.
+The worker can query selected bundle names, read and close pipe slots 5–12, and use the existing virtual `kill` and `waitpid` paths. It gets no stdin, PTY, seat or drawing access. Chess reads EOF, closes descriptors 5 and 8, and reaps the failed child at `0x84d4`. The main thread configures the New Game sheet (White, Black, Cancel) and a separate result sheet before logging `Created ChessView`. It checks for saved boards and enters `newGame` with either an unselected path or the release's empty `board.plist`. The reader retries descriptor −1, gets `EBADF` and recursively calls `readLine` at `0x8974`. With six array stores, both paths reach a translator memory denial during recursion. Neither path displays a playable board.
 
 At `0x8868` the reader splits a dynamic string on a literal separator. Foundation preserves empty fields and copies the UTF-8 substrings so later mutation cannot change the result. Each enumerator retains its array and advances independently. `removeAllObjects` releases the elements and returns the backing store for reuse. The [array guest](array-sdk.m) checks cursor lifetime across pool drain and clearing followed by append.
 
