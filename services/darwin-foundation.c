@@ -182,9 +182,8 @@ static void *guest_malloc(size_t n)
     return allocate ? allocate(n) : NULL;
 }
 
-static const void *copy_string(const char *text, size_t length)
+static const void *init_string(struct name_string *result, const char *text, size_t length)
 {
-    struct name_string *result = foundation_alloc(string_class);
     if (!result) return NULL;
     char *bytes = guest_malloc(length + 1);
     if (!bytes) return NULL;
@@ -192,6 +191,11 @@ static const void *copy_string(const char *text, size_t length)
     bytes[length] = 0;
     result->bytes = bytes; /* immutable until the launch's object arena and heap reset */
     return result;
+}
+
+static const void *copy_string(const char *text, size_t length)
+{
+    return init_string(foundation_alloc(string_class), text, length);
 }
 
 const void *foundation_hfs_file_type(uint32_t code)
@@ -2622,9 +2626,8 @@ const void *foundation_string_from_selector(const char *sel)
 
 /* Format in guest memory before writing; an unsupported conversion never
  * leaves a partial line on the serial console. No host logging service. */
-static void write_description(const void *format, va_list args)
+static size_t format_description(char line[4096], const void *format, va_list args)
 {
-    char line[4096];
     size_t length, used = 0;
     const char *text = utf8(format, &length);
     for (size_t i = 0; i < length; ++i) {
@@ -2640,9 +2643,26 @@ static void write_description(const void *format, va_list args)
                 } else { bytes = "(null)"; count = 6; }
             } else if (text[i] != '%') foundation_unsupported();
         }
-        if (count > sizeof(line) - 1 - used) foundation_unsupported();
+        if (count > 4095 - used) foundation_unsupported();
         for (size_t j = 0; j < count; ++j) line[used++] = bytes[j];
     }
+    return used;
+}
+
+const void *string_init_format(struct name_string *self, const void *cmd, const void *format, va_list args)
+{
+    (void)cmd;
+    if (self->isa != string_class || self->bytes) foundation_unsupported();
+    char line[4096];
+    size_t used = format_description(line, format, args);
+    for (size_t i = 0; i < used; ++i) if (!line[i]) foundation_unsupported();
+    return init_string(self, line, used);
+}
+
+static void write_description(const void *format, va_list args)
+{
+    char line[4096];
+    size_t used = format_description(line, format, args);
     if (!used || line[used - 1] != '\n') line[used++] = '\n';
     foundation_write_log(line, used);
 }
@@ -2898,7 +2918,7 @@ failed:
 #ifdef SPACE_FOUNDATION_XML
 #include "darwin-xml/tree.h"
 
-extern __attribute__((visibility("hidden"))) const char xml_class[], xml_element_class[], xml_attribute_class[];
+extern __attribute__((visibility("hidden"))) const char xml_class[], xml_element_class[], xml_node_class[];
 extern __attribute__((visibility("hidden"))) const void *const xml_errors[];
 enum xml_failure { xml_options, xml_read, xml_parse, xml_path, xml_limit };
 enum { xml_capacity = sizeof(((struct xml_tree *)0)->nodes) / sizeof(struct xml_node), xml_array_limit = 16 };
@@ -3106,7 +3126,7 @@ static struct xml_element *xml_cached_element(struct xml_storage *tree, unsigned
             for (size_t i = 0; i < count; ++i) {
                 attrs[i].name = (struct name_string){string_class, fields[1+2*i].source};
                 attrs[i].value = (struct name_string){string_class, fields[2+2*i].source};
-                attrs[i].attr = (struct xml_attribute){xml_attribute_class, &attrs[i].name, &attrs[i].value};
+                attrs[i].attr = (struct xml_attribute){xml_node_class, &attrs[i].name, &attrs[i].value};
                 array->objects[i] = &attrs[i].attr;
             }
             element = &view->element;

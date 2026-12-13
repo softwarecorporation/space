@@ -276,8 +276,8 @@ compare by identity; the [SDK probe](../fixtures/darwin-main-bundle/) also
 checks a guest override, distinct instances and nil.
 
 Sloth 2.9 reaches `applicationDidFinishLaunching:`. At `0x10000ade2` it
-takes the missing `/usr/sbin/lsof` branch. Its fatal alert stops at
-`initWithFormat:arguments:` (`0x100013b1c`, exit 127), before presentation.
+takes the missing `/usr/sbin/lsof` branch. Its fatal alert now formats the
+path and stops at `addButtonWithTitle:` (`0x10001379e`, exit 127), before presentation.
 Showing that diagnostic would still leave process inspection dependent on
 a guest executable and authorized process and file information.
 
@@ -1056,6 +1056,9 @@ guest stderr. Foundation accepts literal text, `%%` and `%@`. It sends
 `description` to non-nil objects and formats nil as `(null)`. Unsupported
 conversions and bodies larger than 4095 UTF-8 bytes stop the guest with status
 127 before writing the line. No timestamp, host logging or log file is implied.
+`-[NSString initWithFormat:arguments:]` uses the same bounded conversions
+with the caller's x86-64 `va_list`, copies the result without a trailing
+newline, and rejects embedded NULs in the concrete C-string representation.
 
 [`NSSearchPathForDirectoriesInDomains`](../fixtures/darwin-search-dirs/) searches the activation's read-only
 namespace. A local `NSApplicationDirectory` or `NSAllApplicationsDirectory`
@@ -2031,7 +2034,9 @@ XAR. Queries support absolute child steps with unqualified ASCII names and
 at most 16 results. XML2 also preserves up to 64 attributes (16 per element;
 2,048 UTF-8 bytes for all qualified names and decoded values). The SDK client
 distinguishes `id` from `meta:id`, reads `A&amp;B` as `A&B`, and retains the
-attribute array across document release on Space and macOS. Namespace
+attribute array across document release on Space and macOS. Attributes use
+concrete `NSXMLNode` objects. The attribute accessors check the receiver
+class before reading the words that documents and elements reuse. Namespace
 declarations are not attributes. These immutable nodes do not implement
 children, text, arbitrary XPath or fast enumeration. Sparkle's full
 `attributesAsDictionary` category has not run; XML parsing grants no download

@@ -14,11 +14,12 @@ ld64.lld-19 -arch x86_64 -platform_version macos 10.12 10.12 -syslibroot "$sdk" 
     "$out/nslog.o" -lobjc -framework CoreFoundation -framework Foundation -lSystem -o "$image"
 
 llvm-objdump-19 --macho --dylibs-used --bind --lazy-bind "$image" > "$out/bindings.txt"
-test "$(grep -Ec '__cfstring .* CoreFoundation +___CFConstantStringClassReference$' "$out/bindings.txt")" = 9
+test "$(grep -Ec '__cfstring .* CoreFoundation +___CFConstantStringClassReference$' "$out/bindings.txt")" = 10
 awk '$1 == "__DATA" {print $(NF-1), $NF}' "$out/bindings.txt" | LC_ALL=C sort -u > "$out/imports.txt"
 diff -u - "$out/imports.txt" <<'EOF'
 CoreFoundation ___CFConstantStringClassReference
 Foundation _NSLog
+Foundation _OBJC_CLASS_$_NSString
 libSystem _strcmp
 libSystem dyld_stub_binder
 libobjc _OBJC_CLASS_$_NSObject

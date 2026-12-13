@@ -252,7 +252,8 @@ bundle_class_methods:
 extern bundle_for_class, framework_executable_path
 align 8, db 0
 string_methods:
-    dd 24, 14
+    dd 24, 15
+    dq .format, .format_type, string_init_format
     dq .upper, object_type, string_uppercase
     dq utf8_sel, bytes_type, string_bytes
     dq length_sel, length_type, string_length
@@ -267,6 +268,9 @@ string_methods:
     dq .equal_sel, path_bool_type, string_equal
     dq .cstring, .cstring_type, string_get_cstring
     dq .split, lookup_type, string_split
+extern string_init_format
+.format: db 'initWithFormat:arguments:',0
+.format_type: db '@32@0:8@16^{__va_list_tag=II^v^v}24',0
 .split: db 'componentsSeparatedByString:',0
 .cstring: db 'getCString:maxLength:encoding:',0
 .cstring_type: db 'c40@0:8*16Q24Q32',0
@@ -396,9 +400,9 @@ center_class: dq center_meta, DARWIN_ROOT_CLASS, 0, 0, center_ro
 ; FEX3 moves the directory too. Offset pairs address the file, not the
 ; discontiguous guest mapping. All exported class targets stay in page one.
 %ifdef SPACE_FOUNDATION_XML
-foundation_class xml_node, 8, xml_node_methods, 0, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
-foundation_class xml, 24, xml_methods, 0, xml_node_class, xml_node_meta, 8, 1
-foundation_class xml_element, 24, xml_element_methods, 0, xml_node_class, xml_node_meta, 8, 1
+foundation_class xml_node, 24, xml_node_methods, 0, DARWIN_ROOT_CLASS, DARWIN_ROOT_META, 8, 1
+foundation_class xml, 24, xml_methods, 0, xml_node_class, xml_node_meta, 24, 1
+foundation_class xml_element, 24, xml_element_methods, 0, xml_node_class, xml_node_meta, 24, 1
 xml_element_export: db '_OBJC_CLASS_$_NSXMLElement',0
 xml_element_name equ xml_element_export + 14
 xml_node_name equ xml_node_export + 14
@@ -1290,9 +1294,11 @@ download_methods: dd 24, 2
 extern xml_document_init, xml_document_query, xml_document_retain, xml_document_release
 extern xml_document_init_string
 extern xml_element_attribute
-global xml_element_class:data hidden, xml_attribute_class:data hidden, xml_class:data hidden, xml_errors:data hidden
+global xml_element_class:data hidden, xml_node_class:data hidden, xml_class:data hidden, xml_errors:data hidden
 align 8, db 0
-xml_node_methods: dd 24, 3
+xml_node_methods: dd 24, 5
+    dq name_sel, object_type, xml_attribute_name
+    dq string_value_sel, object_type, xml_attribute_value
     dq retain_sel, object_type, string_self
     dq release_sel, void_type, string_self
     dq init_sel, object_type, foundation_unsupported
@@ -1316,14 +1322,18 @@ xml_element_methods: dd 24, 3
     dq name_sel, object_type, exception_get_name
     dq attributes_sel, object_type, xml_payload
     dq attribute_for_name_sel, lookup_type, xml_element_attribute
-foundation_class xml_attribute, 24, xml_attribute_methods, 0, xml_node_class, xml_node_meta
-section .rodata
-xml_attribute_name: db 'SpaceXMLAttribute',0
-align 8, db 0
-xml_attribute_methods: dd 24, 2
-    dq name_sel, object_type, exception_get_name
-    dq string_value_sel, object_type, xml_payload
 section .text
+; Only concrete NSXMLNode views store an attribute pair. Subclasses use
+; those words for the document tree or the element's attributes instead.
+xml_attribute_name:
+    lea rax,[xml_node_class]
+    cmp [rdi],rax
+    jne foundation_unsupported
+    jmp exception_get_name
+xml_attribute_value:
+    lea rax,[xml_node_class]
+    cmp [rdi],rax
+    jne foundation_unsupported
 xml_payload:
     mov rax,[rdi+16]
     ret
