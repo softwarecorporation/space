@@ -1,3 +1,4 @@
+#import <AppKit/NSApplication.h>
 #import <AppKit/NSOpenPanel.h>
 #import <AppKit/NSMenu.h>
 #import <AppKit/NSMenuItem.h>
@@ -6,15 +7,18 @@
 #import <Foundation/Foundation.h>
 #import <CoreServices/CoreServices.h>
 #import <objc/runtime.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 extern const char openMeta[] asm("_OBJC_METACLASS_$_NSOpenPanel");
 
-@interface OpenWithProbe : NSObject {
+@interface OpenWithProbe : NSObject <NSApplicationDelegate> {
 @public
     NSOpenPanel *picker;
     NSInteger result;
+    NSUInteger calls, markerReads;
 }
 - (void)openWith:(NSMenuItem *)sender;
 @end
@@ -24,6 +28,19 @@ extern const char openMeta[] asm("_OBJC_METACLASS_$_NSOpenPanel");
     if (sender.toolTip || ![sender.title isEqualToString:@"Select..."] ||
         ![sender.menu.title isEqualToString:@"/Applications/Panel.app/Contents/Resources/Marker"]) return;
     result = [picker runModal];
+}
+
+- (BOOL)application:(NSApplication *)sender openFile:(NSString *)filename {
+    calls++;
+    if (sender != [NSApplication sharedApplication] ||
+        ![filename isEqualToString:@"/Applications/Panel.app/Contents/Resources/Marker"]) return NO;
+    int fd = open(filename.UTF8String, O_RDONLY);
+    if (fd < 0) return NO;
+    char byte;
+    ssize_t count = read(fd, &byte, 1);
+    if (close(fd) || count != 1 || byte != 'S') return NO;
+    markerReads++;
+    return markerReads == 2; // Decline the first delivery, accept the second.
 }
 @end
 
@@ -82,6 +99,17 @@ static NSInteger chooseFromMenu(NSOpenPanel *panel, BOOL requestLaunch) {
             puts("NSOpenPanel: requesting Open With for Marker using Panel.app");
             if ([workspace openFile:path withApplication:application]) return -1;
             puts("NSOpenPanel: workspace declined Open With");
+            NSApplication *app = [NSApplication sharedApplication];
+            if (!app || app.delegate) return -1;
+            app.delegate = probe;
+            BOOL delivered = app.delegate == probe &&
+                ![workspace openFile:@"/Applications/Panel.app/Contents/Resources/Missing" withApplication:application] &&
+                ![workspace openFile:path withApplication:@"/Applications/Other.app"] && probe->calls == 0 &&
+                ![workspace openFile:path withApplication:application] && probe->calls == 1 && probe->markerReads == 1 &&
+                [workspace openFile:path withApplication:application] && probe->calls == 2 && probe->markerReads == 2;
+            app.delegate = nil;
+            if (!delivered || app.delegate) return -1;
+            puts("NSOpenPanel: delegate read Marker");
         }
     }
     [menu release];

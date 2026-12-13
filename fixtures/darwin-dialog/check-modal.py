@@ -317,7 +317,10 @@ def run(image, out, mode, car=None, scale=1):
                         reply=status(0)
                         assert request not in reply and b'cancelled without selection' in reply
                     else:
-                        assert request in status(127)
+                        reply=status(0)
+                        assert request in reply and b'NSOpenPanel: workspace declined Open With\n' in reply
+                        assert b'NSOpenPanel: delegate read Marker\n' in reply
+                        assert b'NSOpenPanel: selected /Applications/Panel.app\n' in reply
                     assert pixel(shot('open-with-closed'),0,0)==bytes.fromhex('0b0909')
                 cmd(work+'choose')
                 assert pixel(wait(lambda: opened('work-relaunch'),'work relaunch'),36,148)==focus

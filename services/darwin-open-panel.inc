@@ -127,6 +127,26 @@ signed char workspace_package(struct darwin_launch_slot *workspace,const char *c
     return bundle && (signed char)(uintptr_t)appkit_send(bundle,"isEqualToString:",name);
 }
 
+#include "darwin-fsref.h"
+/* The only reachable handler is the running application's own delegate.
+ * Pass a name, never a file handle or a grant from the picker. */
+signed char workspace_open(struct darwin_launch_slot *workspace,const char *cmd,
+                           const void *document,const void *application)
+{
+    if (libsystem_context()!=0 || !application || !document ||
+        !workspace_package(workspace,cmd,application)) return 0;
+    const uint8_t *path=appkit_send(document,"UTF8String");
+    uint8_t directory;
+    if (!path || path[0]!='/' || bundle_kind(path,&directory) || directory) return 0;
+    const void *app=appkit_send(app_class,"sharedApplication");
+    const void *delegate=appkit_send(app,"delegate");
+    const char *selector="application:openFile:";
+    const char *types=action_types(delegate,selector);
+    if (!types) return 0;
+    if (!same_type(types,"c32@0:8@16@24") && !same_type(types,"c@:@@")) appkit_unsupported();
+    return (signed char)(uintptr_t)appkit_send(delegate,selector,app,document);
+}
+
 static int icon_field(void *ctx,struct text_span key,enum manifest_type type,struct text_span value)
 {
     if (!text_equal(key,"CFBundleIconFile")) return 1;
