@@ -306,6 +306,19 @@ def run(image, out, mode, car=None, scale=1):
                      pixel(frame,612,284)==focus, 'work panel Cancel focus')
                 hmp('sendkey ret')
                 assert b'reuse cleared selection and preserved snapshot' in status(0)
+                # Sloth sends openFile:withApplication: after OK. Picking a
+                # bundle must not create a launch service or a grant for it.
+                request=b'NSOpenPanel: requesting Open With for Marker using Panel.app\n'
+                for key in ('esc','ret'):
+                    cmd(work+'launch')
+                    assert pixel(wait(lambda: opened('open-with'),'Open With'),36,148)==focus
+                    hmp('sendkey '+key)
+                    if key=='esc':
+                        reply=status(0)
+                        assert request not in reply and b'cancelled without selection' in reply
+                    else:
+                        assert request in status(127)
+                    assert pixel(shot('open-with-closed'),0,0)==bytes.fromhex('0b0909')
                 cmd(work+'choose')
                 assert pixel(wait(lambda: opened('work-relaunch'),'work relaunch'),36,148)==focus
                 # The last modal click left the pointer at screen (780,431).

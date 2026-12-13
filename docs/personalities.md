@@ -551,7 +551,13 @@ its selection while a retained copy of the previous result remains valid.
 The panel [hides its backing](compositor-client-split.md#cpl3-darwin-loans-bounded-pixels-or-a-focused-modal)
 between runs. The SDK probe selects by pointer and keyboard on the same
 work surface profile as Sloth. Sloth itself still exits at its missing-engine
-alert before this action. The connected SDK guest opens the panel from a
+alert before this action. The SDK probe's `launch` mode follows Sloth's
+`URLs[0].path` through `openFile:withApplication:` at `0x100006421`.
+Escape skips the request and exits 0. Return selects `Panel.app` for the
+guest resource `Marker`, then Objective-C dispatch exits 127 because
+NSWorkspace has no launch service. The picker clears and a fresh process
+can select again by pointer. No application starts from this selection.
+The connected SDK guest opens the panel from a
 startup search delegate, verifies the selected `LaunchProbe.app` URL on
 Return and a nil URL on Escape after relaunch, then quits from the restored
 window. This supports one synchronous panel, not arbitrary nesting, host

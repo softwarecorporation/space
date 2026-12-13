@@ -27,7 +27,7 @@ extern const char openMeta[] asm("_OBJC_METACLASS_$_NSOpenPanel");
 }
 @end
 
-static NSInteger chooseFromMenu(NSOpenPanel *panel) {
+static NSInteger chooseFromMenu(NSOpenPanel *panel, BOOL requestLaunch) {
     NSMenu *menu = [[NSMenu alloc] init];
     if (![menu.title isEqualToString:@""] || menu.numberOfItems) return -1;
     NSMenuItem *none = [[NSMenuItem alloc] initWithTitle:@"<None>" action:NULL keyEquivalent:@""];
@@ -78,6 +78,11 @@ static NSInteger chooseFromMenu(NSOpenPanel *panel) {
         NSString *application = panel.URLs[0].path;
         if (![workspace isFilePackageAtPath:application] ||
             ![[files displayNameAtPath:application] isEqualToString:@"Panel"]) result = -1;
+        else if (requestLaunch) {
+            puts("NSOpenPanel: requesting Open With for Marker using Panel.app");
+            if ([workspace openFile:path withApplication:application]) return -1;
+            puts("NSOpenPanel: workspace declined Open With");
+        }
     }
     [menu release];
     [probe release];
@@ -93,7 +98,7 @@ int main(int argc, char **argv) {
     if (argc > 2 || (argc == 2 && strcmp(argv[1], "modal") && strcmp(argv[1], "applications") &&
                      strcmp(argv[1], "choose") && strcmp(argv[1], "extension") &&
                      strcmp(argv[1], "unfiltered") && strcmp(argv[1], "excluded") &&
-                     strcmp(argv[1], "reuse") && strcmp(argv[1], "noicon"))) return 64;
+                     strcmp(argv[1], "reuse") && strcmp(argv[1], "launch") && strcmp(argv[1], "noicon"))) return 64;
     @autoreleasepool {
         if (argc == 2 && !strcmp(argv[1], "noicon")) {
             NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
@@ -186,7 +191,8 @@ int main(int argc, char **argv) {
                 if (reuse) panel.allowsMultipleSelection = YES;
                 NSInteger response;
                 @autoreleasepool {
-                    response = !strcmp(argv[1], "choose") ? chooseFromMenu(panel) : [panel runModal];
+                    BOOL launch = !strcmp(argv[1], "launch");
+                    response = launch || !strcmp(argv[1], "choose") ? chooseFromMenu(panel, launch) : [panel runModal];
                 }
                 if (other.URLs.count || other.URL) return 13;
                 if (response == NSModalResponseOK) {
