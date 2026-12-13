@@ -43,17 +43,20 @@ static NSInteger chooseFromMenu(NSOpenPanel *panel) {
     if (!workspace || !url || [workspace URLForApplicationToOpenURL:url]) return -1;
     if ([workspace isFilePackageAtPath:path] || [workspace isFilePackageAtPath:@"/Applications/Other.app"] ||
         [workspace isFilePackageAtPath:@"/Applications/Panel.app/Contents"]) return -1;
+    if ([workspace iconForFile:@"/Applications/Other.app"] || [workspace iconForFile:path]) return -1;
 
     OpenWithProbe *probe = [OpenWithProbe new];
     probe->picker = panel;
     probe->result = -1;
     NSMenuItem *item = [menu addItemWithTitle:@"Select..." action:@selector(openWith:) keyEquivalent:@""];
-    NSImage *icon = [[NSImage alloc] initWithContentsOfFile:@"/Applications/Panel.app/Contents/Resources/First.icns"];
-    if (!icon || item.image || icon.size.width != 16 || icon.size.height != 16) return -1;
-    NSData *pixels = icon.TIFFRepresentation;
-    icon.size = NSMakeSize(12.5, 14);
-    item.image = icon;
-    [icon release];
+    NSData *pixels;
+    @autoreleasepool {
+        NSImage *icon = [workspace iconForFile:@"/Applications/Panel.app"];
+        if (!icon || item.image || icon.size.width != 16 || icon.size.height != 16) return -1;
+        pixels = icon.TIFFRepresentation;
+        icon.size = NSMakeSize(12.5, 14);
+        item.image = icon;
+    }
     item.image = item.image;
     if (!pixels || item.image.TIFFRepresentation != pixels || item.image.size.width != 12.5 ||
         item.image.size.height != 14) return -1;
@@ -77,8 +80,14 @@ int main(int argc, char **argv) {
     if (argc > 2 || (argc == 2 && strcmp(argv[1], "modal") && strcmp(argv[1], "applications") &&
                      strcmp(argv[1], "choose") && strcmp(argv[1], "extension") &&
                      strcmp(argv[1], "unfiltered") && strcmp(argv[1], "excluded") &&
-                     strcmp(argv[1], "reuse"))) return 64;
+                     strcmp(argv[1], "reuse") && strcmp(argv[1], "noicon"))) return 64;
     @autoreleasepool {
+        if (argc == 2 && !strcmp(argv[1], "noicon")) {
+            NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
+            NSString *app = @"/Applications/Panel.app";
+            if (![workspace isFilePackageAtPath:app] || [workspace iconForFile:app]) return 25;
+            return 0;
+        }
         Class cls = NSOpenPanel.class;
         if (!cls || cls != objc_getClass("NSOpenPanel") || object_getClass(cls) != (Class)openMeta ||
             objc_getMetaClass("NSOpenPanel") != (Class)openMeta ||

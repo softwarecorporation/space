@@ -123,6 +123,49 @@ signed char workspace_package(struct darwin_launch_slot *workspace,const char *c
     return bundle && (signed char)(uintptr_t)appkit_send(bundle,"isEqualToString:",name);
 }
 
+static int icon_field(void *ctx,struct text_span key,enum manifest_type type,struct text_span value)
+{
+    if (!text_equal(key,"CFBundleIconFile")) return 1;
+    struct text_span *icon=ctx;
+    if (icon->p || type!=manifest_string || !value.n || value.n>255 ||
+        text_equal(value,".") || text_equal(value,"..")) return 0;
+    for (unsigned i=0;i<value.n;++i)
+        if (value.p[i]=='/' || value.p[i]=='\\' || value.p[i]<32) return 0;
+    *icon=value;
+    return 1;
+}
+
+void *workspace_icon(struct darwin_launch_slot *workspace,const char *cmd,const void *name)
+{
+    extern __attribute__((visibility("hidden"))) const char image_class[];
+    if (!workspace_package(workspace,cmd,name)) return NULL;
+    char path[1024];
+    unsigned contents=main_bundle_length(path)+sizeof "/Contents/"-1;
+    if (contents+sizeof "Resources/">sizeof path) return NULL;
+    path_add(path,contents,"Info.plist");
+    struct text_span manifest=launch_map(path,24576),icon={0};
+    if (!manifest.p) return NULL;
+    if (!manifest_fields(manifest,icon_field,&icon) || !icon.p) {
+        launch_unmap(manifest);
+        return NULL;
+    }
+    unsigned pos=path_add(path,contents,"Resources/");
+    int suffix=icon.n>=5 && text_equal((struct text_span){icon.p+icon.n-5,5},".icns");
+    unsigned length=icon.n+(suffix ? 0 : 5);
+    if (length>255 || pos+length>=sizeof path) {
+        launch_unmap(manifest);
+        return NULL;
+    }
+    for (unsigned i=0;i<icon.n;++i) path[pos++]=icon.p[i];
+    launch_unmap(manifest);
+    path_add(path,pos,suffix ? "" : ".icns");
+    /* The manifest names a resource; only a selected file can be opened. */
+    struct image *image=appkit_send(image_class,"alloc");
+    if (image_init_file(image,NULL,projected_string(path))) return appkit_borrow(image);
+    appkit_send(image,"release");
+    return NULL;
+}
+
 long open_panel_run(struct open_panel *p)
 {
     const void *types=p->save.types,*dir=p->save.directory;

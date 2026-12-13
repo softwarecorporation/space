@@ -492,12 +492,16 @@ filesystem. The SDK client recognizes the returned bundle, rejects its
 `Contents` directory, the document and a nonexistent `.app`, and opens no
 document in another process. Other package types are unsupported.
 
-Sloth sizes [Open With icons](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/source/NSWorkspace%2BAdditions.m#L75-L113) before assigning them to menu items. The SDK client loads the selected
-`First.icns`, changes its logical size from 16 × 16 to 12.5 × 14 points and
-checks that the item retains the same TIFF after caller release and
-self-assignment. It clears the image before invoking Select. `setSize:`
-accepts finite positive dimensions on decoded images. It does not resample
-pixels, draw the menu or provide a system icon lookup service.
+Sloth sizes [Open With icons](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/source/NSWorkspace%2BAdditions.m#L75-L113) before assigning them to menu items.
+`NSWorkspace.iconForFile:` accepts the same main application as the picker.
+It reads `CFBundleIconFile` from the guest's selected XML manifest and adds
+`.icns` if omitted. Only a direct child of `Contents/Resources` selected at
+packaging can supply pixels. Naming an icon grants no access: the SDK test
+selects only `Second.icns` and gets nil for a manifest naming `First.icns`.
+With `First.icns` selected, the client changes its logical size from 16 × 16
+to 12.5 × 14 points. The menu item retains the same TIFF after the pool
+drains and after self-assignment. It clears the image before invoking Select.
+This does not resample pixels, draw the menu or discover installed applications.
 
 The same client checks the
 `NSOpenPanel → NSSavePanel → NSPanel → NSWindow` hierarchy and independent

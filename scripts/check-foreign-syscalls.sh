@@ -1923,9 +1923,16 @@ echo 'PASS: NSOpenPanel owns its configuration and refuses unconfigured selectio
 panel_bundle="$BUILD_DIR/Panel.app"
 mkdir -p "$panel_bundle/Contents/"{MacOS,Resources}
 cp "$SPACE_DIR/fixtures/darwin-open-panel/open-panel.macho" "$panel_bundle/Contents/MacOS/Probe"
-cp "$search_bundle/Contents/Info.plist" "$panel_bundle/Contents/Info.plist"
+printf '%s\n' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Probe</string>
+  <key>NSMainNibFile</key><string>Startup</string>
+  <key>CFBundleIconFile</key><string>First.icns</string></dict></plist>' > "$panel_bundle/Contents/Info.plist"
+python3 "$SPACE_DIR/fixtures/darwin-application-main/make-nib.py" > "$panel_bundle/Contents/Resources/Startup.nib"
 printf S > "$panel_bundle/Contents/Resources/Marker"
 python3 "$image_fixture/resources.py" "$panel_bundle/Contents/Resources"
+run_linked panel-noicon "$panel_bundle" 'darwinrun panel noicon\n' \
+  "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin" "31:$BUILD_DIR/coreservices.bin" \
+  --bundle-resource Second.icns
+grep -qx 'darwin: process exit 0' "$SERIAL_LOG"
 run_linked panel-applications "$panel_bundle" 'darwinrun panel applications\n' \
   "${appkit_providers[@]}" "23:$BUILD_DIR/foundation.bin" "29:$BUILD_DIR/corefoundation.bin" "31:$BUILD_DIR/coreservices.bin" \
   --bundle-resource Marker --bundle-resource First.icns
