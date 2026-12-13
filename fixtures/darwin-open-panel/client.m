@@ -114,6 +114,12 @@ static NSInteger chooseFromMenu(NSOpenPanel *panel, BOOL requestLaunch, BOOL pop
         if (![workspace isFilePackageAtPath:bundle]) return -1;
         NSMenuItem *direct = [menu addItemWithTitle:[files displayNameAtPath:bundle]
                                              action:@selector(openWith:) keyEquivalent:@""];
+        @autoreleasepool {
+            NSImage *icon = [workspace iconForFile:bundle];
+            if (!icon) return -1;
+            icon.size = NSMakeSize(16, 16);
+            direct.image = icon;
+        }
         direct.toolTip = bundle;
         direct.target = probe;
         direct.enabled = YES;

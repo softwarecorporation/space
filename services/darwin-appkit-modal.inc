@@ -157,12 +157,12 @@ static void fill_box(struct area r,int y0,int y1,uint32_t color)
 
 /* Blend over the actual client pixel (including pressed buttons or earlier
  * siblings). The strike's advances, unlike ink bounds, include side bearings. */
-static uint32_t text_color(uint32_t bg,unsigned a,uint32_t foreground)
+static uint32_t blend_color(uint32_t bg,unsigned a,uint32_t foreground)
 {
     uint32_t color=0;
     for (unsigned shift=0;shift<24;shift+=8) {
         unsigned b=(bg>>shift)&255, f=(foreground>>shift)&255;
-        color|=((b*(3-a)+f*a+1)/3)<<shift;
+        color|=((b*(255-a)+f*a+127)/255)<<shift;
     }
     return color;
 }
@@ -182,7 +182,7 @@ static void draw_text(const char *s,struct area r,int x,int y0,int y1,uint32_t f
                 if (px<left || px>=right) continue;
                 unsigned p=j*g->w+k, a=(coverage[g->offset+p/4]>>(2*(p%4)))&3;
                 uint32_t *dst=&b->pixels[py*b->pitch+px];
-                if (a) *dst=text_color(*dst,a,foreground);
+                if (a) *dst=blend_color(*dst,a*85,foreground);
             }
         }
         x+=g->advance;
@@ -250,6 +250,26 @@ struct modal {
     unsigned depth;
 };
 
+static void paint_menu_icon(const struct image *image,int x,int y,int y0,int y1)
+{
+    extern __attribute__((visibility("hidden"))) const char image_class[];
+    if (image->isa!=image_class || !image->tiff || image->is_template ||
+        image->w!=side || image->h!=side) appkit_unsupported();
+    long (*length)(const void *)=CF(CFDataGetLength);
+    const uint8_t *(*bytes)(const void *)=CF(CFDataGetBytePtr);
+    if (!length || !bytes || length(image->tiff)!=sizeof(struct tiff)) appkit_unsupported();
+    const struct tiff *t=(const void *)bytes(image->tiff);
+    if (!t) appkit_unsupported();
+    const struct backing *b=current_backing();
+    for (int py=hi(y,y0);py<lo(y+side,y1);++py) {
+        for (int px=hi(0,x);px<lo(x+side,b->width);++px) {
+            const uint8_t *p=t->rgba+4*((py-y)*side+px-x);
+            uint32_t *dst=&b->pixels[py*b->pitch+px];
+            *dst=blend_color(*dst,p[3],p[0]<<16 | p[1]<<8 | p[2]);
+        }
+    }
+}
+
 static void paint_control(struct projected_control *c,const struct modal *m,int y0,int y1)
 {
     int focus=c==m->focus,down=c==m->pressed && c==m->hit;
@@ -262,7 +282,8 @@ static void paint_control(struct projected_control *c,const struct modal *m,int 
         fill_box(r,y0,y1,edge);
         return;
     }
-    const void *value=c->value;
+    const struct menu_item *item=m->mode==menu_tracking ? c->value : NULL;
+    const void *value=item ? item->title : c->value;
     int placeholder=c->isa==search_class && !appkit_send(value,"length");
     if (placeholder) value=((struct projected_search *)c)->placeholder ?: empty_text;
     size_t n=(size_t)appkit_send(value,"lengthOfBytesUsingEncoding:",4UL);
@@ -275,9 +296,14 @@ static void paint_control(struct projected_control *c,const struct modal *m,int 
         width+=glyphs[ch-32].advance;
     }
     int x=r.x;
-    if (m->mode==menu_tracking) {
-        if (width>r.w-20) appkit_unsupported();
+    if (item) {
+        const struct image *icon=item_read(item)->image;
+        if (width>r.w-20-(icon ? side+8 : 0)) appkit_unsupported();
         if (focus) fill_box(r,y0,y1,down ? pressed_face : focused_edge);
+        if (icon) {
+            paint_menu_icon(icon,x+10,r.y+(r.h-side)/2,y0,y1);
+            x+=side+8;
+        }
         draw_text(s,r,x+10,y0,y1,c->isa==field_class ? 0x676f76 : focus && !down ? face : ink);
         return;
     }

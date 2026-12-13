@@ -502,7 +502,7 @@ from the item's tooltip and the document path from the menu title directly to
 `openFile:withApplication:`. The guest delegate reads the marker byte once and
 the picker retains no selection. The client supplies this target explicitly;
 it does not discover a default application or start another process.
-This supports a standalone, manually enabled list of up to 32 text rows or separators
+This supports a standalone, manually enabled list of up to 32 rows or separators
 that fits the work area. It does not present Sloth's process list, attach to a
 view, validate actions automatically or track submenus.
 
@@ -522,7 +522,11 @@ selects only `Second.icns` and gets nil for a manifest naming `First.icns`.
 With `First.icns` selected, the client changes its logical size from 16 × 16
 to 12.5 × 14 points. The menu item retains the same TIFF after the pool
 drains and after self-assignment. It clears the image before invoking Select.
-This does not resample pixels, draw the menu or discover installed applications.
+In `popup` mode the direct `Panel` row keeps its 16 × 16 icon after the
+pool drains. AppKit blends the decoded pixels over the current row color.
+QEMU checks all 256 pixels against the source pattern before and during a
+press. This path accepts only non-template images at their native 16 × 16
+size. It does not resample pixels or discover installed applications.
 
 The same client checks the
 `NSOpenPanel → NSSavePanel → NSPanel → NSWindow` hierarchy and independent

@@ -333,6 +333,16 @@ def run(image, out, mode, car=None, scale=1):
                 assert pixel(shot('work-closed'),0,0)==bytes.fromhex('0b0909')
                 for grant in ('--display-info --work-surface ', '--focused-work-surface '):
                     cmd('darwinrun '+grant+'panel popup'); status(127)
+                def direct_icon(frame,background):
+                    # First.icns (darwin-image/resources.py, k=0), straight alpha.
+                    # Screen (778,522) is work (208,162); the pointer stays at x=875.
+                    for y in range(16):
+                        for x in range(16):
+                            rgb=(31+9*y,7*x+3*y,189-3*x-5*y)
+                            a=(17*x+37*y)%256
+                            expected=bytes((v*a+b*(255-a)+127)//255 for v,b in zip(rgb,background))
+                            if pixel(frame,208+x,162+y)!=expected: return False
+                    return True
                 # AppKit screen (760,650) is (760,430) from the top left.
                 for action in ('escape','disabled','keyboard','pointer','separator','direct'):
                     cmd(work+'popup')
@@ -340,8 +350,8 @@ def run(image, out, mode, car=None, scale=1):
                         if b'process exit' in (s:=logfile.read_bytes()[mark:]): raise AssertionError(s)
                         frame=shot('menu')
                         return (pixel(frame,198,108)==focus and pixel(frame,190,70)==paper and
-                                pixel(frame,210,147)==bytes.fromhex('858d94'))
-                    wait(menu_open,'Select focus below disabled item')
+                                pixel(frame,210,147)==bytes.fromhex('858d94') and direct_icon(frame,paper))
+                    wait(menu_open,'Select focus below disabled item and First.icns on paper')
                     if action=='escape': hmp('sendkey esc')
                     elif action=='keyboard': hmp('sendkey ret')
                     else:
@@ -349,7 +359,10 @@ def run(image, out, mode, car=None, scale=1):
                         hmp('mouse_button 1')
                         if action in ('pointer','direct'):
                             y=115 if action=='pointer' else 161
-                            wait(lambda: pixel(shot('menu-down-'+action),210,y)==bytes.fromhex('d3e3ef'),'item pressed')
+                            pressed=bytes.fromhex('d3e3ef')
+                            # The row face can reach scanout before the last icon line.
+                            wait(lambda: pixel(frame:=shot('menu-down-'+action),210,y)==pressed and
+                                 (action!='direct' or direct_icon(frame,pressed)), action+' item pressed with expected pixels')
                         hmp('mouse_button 0')
                     if action in ('escape','disabled','separator'):
                         reply=status(0)
