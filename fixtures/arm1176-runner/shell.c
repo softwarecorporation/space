@@ -30,6 +30,10 @@ __attribute__((section(".text.entry"))) int shell(void) {
             int skip=cr && c=='\n';
             cr=c=='\r';
             if (skip) continue;
+            if (c=='\b' || c==127) {
+                if (used) --used;
+                continue;
+            }
             if (!cr && c!='\n') {
                 if (!c || used==sizeof line-1) invalid=1;
                 else line[used++]=c;

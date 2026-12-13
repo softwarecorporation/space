@@ -58,7 +58,7 @@ async def check_terminal(vm,read,qmp,out):
     assert b'640x480' in await read(b'space> ')
     async def keys(word):
         for c in word:
-            key={' ':'spc','\n':'ret'}.get(c,c)
+            key={' ':'spc','\n':'ret','\b':'backspace'}.get(c,c)
             assert not await qmp('human-monitor-command',**{'command-line':'sendkey '+key+' 30'})
             await asyncio.sleep(.075)
     async def screen(name,lines):
@@ -90,10 +90,12 @@ async def check_terminal(vm,read,qmp,out):
             await screen('output',[b'$ fish',b'$ '])
             await keys('echo sky\n')
             await screen('second',[b'$ fish',b'$ sky',b'$ '])
+            await keys('\becho redx\b\n')
+            await screen('corrected',[b'$ fish',b'$ sky',b'$ red',b'$ '])
             await keys('exit 256\n')
-            await screen('invalid-status',[b'$ fish',b'$ sky',b'$ invalid status',b'$ '])
+            await screen('invalid-status',[b'$ fish',b'$ sky',b'$ red',b'$ invalid status',b'$ '])
             await keys('echo still here\n')
-            await screen('recovered',[b'$ fish',b'$ sky',b'$ invalid status',b'$ still here',b'$ '])
+            await screen('recovered',[b'$ fish',b'$ sky',b'$ red',b'$ invalid status',b'$ still here',b'$ '])
             await keys('exit 43\n')
             # v85 reaps the child but its SIGCHLD handler always exits 1.
             assert await read(b'space> ')==b'ARM interpreted _exit\ndarwin: process exit 1\nspace> '

@@ -2605,8 +2605,10 @@ MobileTerminal's child looks for `/bin/login` and falls back to `/bin/sh`.
 Only a running PTY child can resolve `/bin/sh`, and only when the packager
 selects `Guest/bin/sh` in the current bundle. No host paths participate.
 The [test interpreter](../fixtures/arm1176-runner/shell.c) supports `echo`
-and `exit`, not POSIX shell syntax. It writes a prompt and waits for input
-under MobileTerminal. The separate pipe client verifies split commands,
+and `exit`, not POSIX shell syntax. The ARM child handles Backspace and DEL
+on its pending ASCII line. The focused QEMU check sends Backspace at the
+empty prompt, types `echo redx`, erases `x` and checks the rendered `red`
+before exercising exit and relaunch. The separate pipe client verifies split commands,
 unknown-command diagnostics and the exit status observed by the parent.
 
 A child can replace itself once with a selected ARM Mach-O at the bundle root.
