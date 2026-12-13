@@ -43,7 +43,8 @@ static struct projected_control *panel_control(struct projected_content *view,co
 {
     struct projected_control *c=new_instance(cls);
     c->frame=frame;
-    control_set_value(c,NULL,value);
+    if (cls==box_class) c->box_type=2;
+    else control_set_value(c,NULL,value);
     content_add(view,NULL,c);
     appkit_send(c,"release");
     return c;
@@ -54,14 +55,22 @@ signed char menu_popup(struct menu *menu,const char *cmd,const void *item,struct
     (void)cmd;
     if (item || view || menu->autoenables || menu->count>nib_window_children) appkit_unsupported();
     if (!menu->count) return 0;
-    int height=36*menu->count;
+    int height=0;
+    for (unsigned i=0;i<menu->count;i++) height+=item_read(menu->items[i])->separator ? 10 : 36;
     struct projected_window *w=window_content_init(new_instance(win_class),(struct view_rect){at.x,at.y,240,height});
     for (unsigned i=0;i<menu->count;i++) {
         struct menu_item *entry=menu->items[i];
         const struct item_state *s=item_read(entry);
-        if (s->submenu || s->separator || s->image || (s->enabled && !s->action)) appkit_unsupported();
+        if (s->submenu || s->image) appkit_unsupported();
+        if (s->separator) {
+            height-=10;
+            panel_control(w->content,box_class,(struct view_rect){8,height,224,10},NULL);
+            continue;
+        }
+        if (s->enabled && !s->action) appkit_unsupported();
+        height-=36;
         struct projected_control *row=panel_control(w->content,s->enabled ? button_class : field_class,
-            (struct view_rect){8,height-34-36*(int)i,224,32},entry->title);
+            (struct view_rect){8,height+2,224,32},entry->title);
         row->uid=i+1;
         if (!w->initial && s->enabled) w->initial=row;
     }

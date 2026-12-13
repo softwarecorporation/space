@@ -14,6 +14,8 @@
 
 extern const char openMeta[] asm("_OBJC_METACLASS_$_NSOpenPanel");
 
+enum { DirectDelivery = 2 };
+
 @interface OpenWithProbe : NSObject <NSApplicationDelegate> {
 @public
     NSOpenPanel *picker;
@@ -26,9 +28,18 @@ extern const char openMeta[] asm("_OBJC_METACLASS_$_NSOpenPanel");
 @implementation OpenWithProbe
 - (void)openWith:(NSMenuItem *)sender {
     result = -2; // Reserve -1 for a menu dismissed without a callback.
-    if (sender.toolTip || ![sender.title isEqualToString:@"Select..."] ||
-        ![sender.menu.title isEqualToString:@"/Applications/Panel.app/Contents/Resources/Marker"]) return;
-    result = [picker runModal];
+    NSString *path = sender.menu.title;
+    if (![path isEqualToString:@"/Applications/Panel.app/Contents/Resources/Marker"]) return;
+    if (!sender.toolTip) {
+        if ([sender.title isEqualToString:@"Select..."]) result = [picker runModal];
+        return;
+    }
+    NSApplication *app = [NSApplication sharedApplication];
+    if (app.delegate) return;
+    app.delegate = self;
+    BOOL accepted = [[NSWorkspace sharedWorkspace] openFile:path withApplication:sender.toolTip];
+    app.delegate = nil;
+    if (accepted && calls == 1 && markerReads == 1) result = DirectDelivery;
 }
 
 - (BOOL)application:(NSApplication *)sender openFile:(NSString *)filename {
@@ -41,7 +52,7 @@ extern const char openMeta[] asm("_OBJC_METACLASS_$_NSOpenPanel");
     ssize_t count = read(fd, &byte, 1);
     if (close(fd) || count != 1 || byte != 'S') return NO;
     markerReads++;
-    return markerReads == 2; // Decline the first delivery, accept the second.
+    return !picker.URL || markerReads == 2; // After a picker choice, decline once before accepting.
 }
 @end
 
@@ -98,6 +109,14 @@ static NSInteger chooseFromMenu(NSOpenPanel *panel, BOOL requestLaunch, BOOL pop
     item.target = probe;
     if (popup) {
         item.enabled = YES;
+        [menu addItem:[NSMenuItem separatorItem]];
+        NSString *bundle = @"/Applications/Panel.app";
+        if (![workspace isFilePackageAtPath:bundle]) return -1;
+        NSMenuItem *direct = [menu addItemWithTitle:[files displayNameAtPath:bundle]
+                                             action:@selector(openWith:) keyEquivalent:@""];
+        direct.toolTip = bundle;
+        direct.target = probe;
+        direct.enabled = YES;
         if ([menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(760, 650) inView:nil]) {
             if (probe->result < 0) return -1;
             puts("NSMenu: selected");
@@ -260,6 +279,8 @@ int main(int argc, char **argv) {
                         [selection release];
                         puts("NSOpenPanel: reuse cleared selection and preserved snapshot");
                     }
+                } else if (response == DirectDelivery && !strcmp(argv[1], "popup") && !panel.URLs.count && !panel.URL) {
+                    puts("NSMenu: delegate read Marker without picker");
                 } else if (response == NSModalResponseCancel && panel.URLs && !panel.URLs.count && !panel.URL) {
                     puts("NSOpenPanel: cancelled without selection");
                 } else return 15;

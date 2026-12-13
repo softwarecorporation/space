@@ -334,24 +334,29 @@ def run(image, out, mode, car=None, scale=1):
                 for grant in ('--display-info --work-surface ', '--focused-work-surface '):
                     cmd('darwinrun '+grant+'panel popup'); status(127)
                 # AppKit screen (760,650) is (760,430) from the top left.
-                for action in ('escape','disabled','keyboard','pointer'):
+                for action in ('escape','disabled','keyboard','pointer','separator','direct'):
                     cmd(work+'popup')
                     def menu_open():
                         if b'process exit' in (s:=logfile.read_bytes()[mark:]): raise AssertionError(s)
                         frame=shot('menu')
-                        return pixel(frame,198,108)==focus and pixel(frame,190,70)==paper
+                        return (pixel(frame,198,108)==focus and pixel(frame,190,70)==paper and
+                                pixel(frame,210,147)==bytes.fromhex('858d94'))
                     wait(menu_open,'Select focus below disabled item')
                     if action=='escape': hmp('sendkey esc')
                     elif action=='keyboard': hmp('sendkey ret')
                     else:
-                        move(0,-84 if action=='disabled' else 36)
+                        move(0,{'disabled':-84,'pointer':36,'separator':23,'direct':23}[action])
                         hmp('mouse_button 1')
-                        if action=='pointer':
-                            wait(lambda: pixel(shot('menu-down'),210,115)==bytes.fromhex('d3e3ef'),'Select pressed')
+                        if action in ('pointer','direct'):
+                            y=115 if action=='pointer' else 161
+                            wait(lambda: pixel(shot('menu-down-'+action),210,y)==bytes.fromhex('d3e3ef'),'item pressed')
                         hmp('mouse_button 0')
-                    if action in ('escape','disabled'):
+                    if action in ('escape','disabled','separator'):
                         reply=status(0)
                         assert b'NSMenu: cancelled\n' in reply and request not in reply
+                    elif action=='direct':
+                        reply=status(0)
+                        assert b'NSMenu: delegate read Marker without picker\n' in reply and request not in reply
                     else:
                         wait(lambda: (frame:=opened('from-menu')) and pixel(frame,36,148)==focus,'picker after menu')
                         hmp('sendkey ret')

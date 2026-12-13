@@ -493,11 +493,16 @@ filesystem. The SDK client recognizes the returned bundle, rejects its
 document in another process. Other package types are unsupported.
 
 In `popup` mode the same client calls `popUpMenuPositioningItem:atLocation:inView:`
-with a screen point and nil item and view. QEMU checks Escape and a disabled
-row cancel without calling the target. Return and a pointer click on `Select...`
+with a screen point and nil item and view. QEMU checks that Escape, a disabled
+row and a separator cancel without calling the target. Return and a pointer click on `Select...`
 each release the menu's seat before the action opens the picker. Choosing
 `Panel.app` delivers `Marker` to the running delegate as in `launch` mode.
-This supports a standalone, manually enabled list of up to 32 plain text rows
+Clicking `Panel` below the separator instead passes the running bundle's path
+from the item's tooltip and the document path from the menu title directly to
+`openFile:withApplication:`. The guest delegate reads the marker byte once and
+the picker retains no selection. The client supplies this target explicitly;
+it does not discover a default application or start another process.
+This supports a standalone, manually enabled list of up to 32 text rows or separators
 that fits the work area. It does not present Sloth's process list, attach to a
 view, validate actions automatically or track submenus.
 
