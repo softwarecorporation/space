@@ -68,7 +68,7 @@ static int kc_parse(struct kc_record *record, const unsigned char *bytes, unsign
 /* At most 18 fixed objects and three per field; one-byte plist refs and
  * keyed UIDs suffice. Each byte and the final offset table share one cap. */
 struct kc_writer { unsigned char bytes[max_data_bytes]; unsigned short offsets[64]; unsigned n,count; };
-static void kc_put(struct kc_writer *w, unsigned byte)
+static __attribute__((noinline)) void kc_put(struct kc_writer *w, unsigned byte)
 {
     if (w->n<sizeof w->bytes) w->bytes[w->n++]=(unsigned char)byte;
     else w->n=sizeof w->bytes+1;

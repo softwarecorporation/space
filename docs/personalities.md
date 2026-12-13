@@ -267,8 +267,12 @@ All disabled with neither a target nor an action. This applies only to
 menu commands addressed to the application owner. The SDK guest checks
 both commands, normal Preferences delivery and refusal of a misdirected
 connector. In QEMU Sloth returns from its own mounted-filesystem scan with
-a 128-record `statfs` buffer. It next requests fast enumeration of the
-volume dictionary before displaying a window.
+a 128-record `statfs` buffer, enumerates the volume dictionary and returns
+from `VolumesPopUpButton` setup. AppKit then exits 127 in `build_window`:
+the detached projection refuses startup-visible windows. Sloth's window
+(UID 6) is marked visible and needs 27 direct children, beyond the current
+16. Its titled 892 × 611 content also needs presentation and input routing
+outside the fixed-size untitled modal loop. No Sloth window is shown yet.
 
 The linked main stack grows down from `0x60010000` to `0x5ff90000`
 (512 KiB, user RW/NX). The loader clears it on entry and return without
@@ -1484,7 +1488,12 @@ dictionaries independent and retains a copied entry after removal from its
 source. Without the negotiated graphical heap, mutable dictionaries admit 16
 distinct keys and dictionary snapshots admit 32 entries. With `GHP1`, both
 limits are 128. `allKeys` and `allValues` retain their elements independently of
-the source dictionary; neither promises a dictionary order. The [collection
+the source dictionary; neither promises a dictionary order. Direct fast
+enumeration copies keys into the caller's batch buffer under the read guard.
+Mutable dictionaries publish a mutation counter even for replacements that
+preserve the count. The [SDK probe](../fixtures/darwin-dictionary/dictionary.m)
+checks empty dictionaries, two-slot batches and compiler-generated loops
+across 18 distinct keys in both Foundation profiles. The [collection
 client](../fixtures/darwin-dictionary/large.m) enumerates 65 keys, builds a
 reverse dictionary and checks each snapshot index against its enumeration
 after removing the entries and releasing the source. This exercises the

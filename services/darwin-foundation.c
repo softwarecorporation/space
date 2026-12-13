@@ -594,7 +594,7 @@ struct file_handle *handle_open(const void *cls, const void *sel, const void *pa
     return h;
 }
 
-static int standard_handle(struct file_handle *h)
+static __attribute__((noinline)) int standard_handle(struct file_handle *h)
 {
     return h == &stdin_object || h == &stdout_object || h == &stderr_object;
 }
@@ -994,7 +994,7 @@ _Static_assert(sizeof(struct owned_array) == 280 && offsetof(struct owned_array,
 struct mutable_array { struct owned_array slots; size_t busy, mutations; };
 _Static_assert(sizeof(struct mutable_array) == 296, "NSMutableArray allocation");
 
-static const void **owned_slots(struct owned_array *a)
+static __attribute__((noinline)) const void **owned_slots(struct owned_array *a)
 {
     return a->count > array_capacity ? a->spill : a->objects;
 }
@@ -1396,8 +1396,8 @@ struct dictionary { const void *isa; size_t count; struct pair *pairs; size_t ex
 _Static_assert(sizeof(struct dictionary) == 40 && offsetof(struct dictionary, count) == 8,
                "dictionary allocation and inherited count accessor");
 enum { mutable_dict_capacity = 16 };
-struct mutable_dictionary { struct dictionary base; size_t capacity; };
-_Static_assert(sizeof(struct mutable_dictionary) == 48, "NSMutableDictionary allocation");
+struct mutable_dictionary { struct dictionary base; size_t capacity, mutations; };
+_Static_assert(sizeof(struct mutable_dictionary) == 56, "NSMutableDictionary allocation");
 
 static void check_collection_limit(size_t count, size_t legacy_limit)
 {
@@ -1425,6 +1425,25 @@ static void dictionary_enter(struct dictionary *d, int writing)
 static void dictionary_leave(struct dictionary *d, int writing)
 {
     collection_leave(&d->busy, writing);
+}
+
+size_t dictionary_batch(struct dictionary *d, const void *sel, struct fast_enumeration_state *state,
+                        const void **objects, size_t capacity)
+{
+    (void)sel;
+    dictionary_enter(d, 0);
+    size_t n = 0;
+    if (state && state->state < d->count && capacity) {
+        if (!objects) foundation_unsupported();
+        n = d->count - state->state;
+        if (n > capacity) n = capacity;
+        for (size_t i = 0; i < n; ++i) objects[i] = d->pairs[state->state + i].key;
+        state->items = objects;
+        state->mutations = d->isa == mutable_dict_class ? &((struct mutable_dictionary *)d)->mutations : &d->count;
+        state->state += n;
+    }
+    dictionary_leave(d, 0);
+    return n;
 }
 
 static const void *dictionary_snapshot(struct dictionary *d, int values)
@@ -1797,6 +1816,7 @@ void mutable_dict_set(struct dictionary *d, const void *sel, const void *object,
     dictionary_enter(d, 1);
     if (d->isa != mutable_dict_class) foundation_unsupported();
     dictionary_put(d, object, key, 1);
+    ++((struct mutable_dictionary *)d)->mutations;
     dictionary_leave(d, 1);
 }
 
@@ -1826,6 +1846,7 @@ void mutable_dict_remove(struct dictionary *d, const void *sel, const void *key)
     size_t i = dictionary_find(d, key, equal_bytes);
     if (i < d->count) {
         struct pair old = d->pairs[i];
+        ++((struct mutable_dictionary *)d)->mutations;
         --d->count;
         for (; i < d->count; ++i) d->pairs[i] = d->pairs[i + 1];
         d->pairs[i] = (struct pair){NULL, NULL};
@@ -2883,7 +2904,7 @@ _Static_assert(xml_capacity == 64 && sizeof(struct xml_document) == 24 &&
                sizeof(struct xml_element) == 24 && sizeof(struct xml_attribute) == 24,
                "XML query mask and ObjC instance layouts");
 
-static void *xml_fail(const void **error, enum xml_failure reason)
+static __attribute__((noinline)) void *xml_fail(const void **error, enum xml_failure reason)
 {
     if (error) *error = xml_errors[reason];
     return NULL;

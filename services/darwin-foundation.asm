@@ -54,7 +54,7 @@ extern charset_from_string, charset_builtin, charset_union, charset_invert, stri
 global charset_class, mutable_charset_class
 extern dictionary_create, dictionary_empty, dictionary_lookup, dictionary_init_from, dictionary_init, dictionary_init_file
 extern dictionary_copy, dictionary_retain, dictionary_release, dictionary_all_keys, dictionary_all_values
-extern mutable_dict_set, mutable_dict_remove, mutable_dict_subscript
+extern mutable_dict_set, mutable_dict_remove, mutable_dict_subscript, dictionary_batch
 extern mutable_array_create, mutable_array_add, mutable_array_remove, owned_array_retain, owned_array_release
 extern array_from_objects, array_appending, array_copy
 extern array_enumerate, array_next, array_next_batch, enumerator_retain, enumerator_release
@@ -612,7 +612,7 @@ count_name equ count_export + 14
 foundation_class count, 48, count_methods, 0, formatter_class, formatter_meta
 ; These two 40-byte headers replace the formatter's 80-byte method list.
 foundation_class mutable_array, 296, mutable_array_methods, mutable_array_class_methods, array_class, array_meta, 24
-foundation_class mutable_dict, 48, mutable_dict_methods, 0, dict_class, dict_meta, 40
+foundation_class mutable_dict, 56, mutable_dict_methods, 0, dict_class, dict_meta, 40
 foundation_class download, 16, download_methods, download_class_methods
 section .rodata
 align 8, db 0
@@ -1050,7 +1050,8 @@ mutable_dict_methods: dd 24, 3
     dq set_key_sel, set_key_type, mutable_dict_set
     dq set_subscript_sel, set_key_type, mutable_dict_subscript
     dq remove_key_sel, set_object_type, mutable_dict_remove
-dict_methods: dd 24, 11
+dict_methods: dd 24, 12
+    dq next_batch_sel, next_batch_type, dictionary_batch
     dq count_sel, length_type, array_count
     dq all_keys_sel, object_type, dictionary_all_keys
     dq all_values_sel, object_type, dictionary_all_values

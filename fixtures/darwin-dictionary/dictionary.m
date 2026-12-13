@@ -30,23 +30,64 @@ static int conflict, destroyed;
 - (void)dealloc { ++destroyed; [super dealloc]; }
 @end
 
+static int visitKey(NSString *key, unsigned *seen) {
+    const char *s = [key UTF8String];
+    if (!s || s[0] < 'a' || s[0] > 'r' || s[1]) return 21;
+    unsigned bit = 1U << (s[0] - 'a');
+    if (*seen & bit) return 22;
+    *seen |= bit;
+    return 0;
+}
+
+static int enumerateKeys(NSDictionary *dict, NSUInteger count) {
+    if (!dict || [dict count] != count) return 30;
+    unsigned expected = (1U << count) - 1, seen = 0;
+    for (NSString *key in dict) {
+        int status = visitKey(key, &seen);
+        if (status) return status;
+    }
+    if (seen != expected) return 31;
+
+    // Restart with a small caller buffer and follow itemsPtr until exhaustion.
+    NSFastEnumerationState state = {0};
+    id batch[2];
+    seen = 0;
+    NSUInteger n;
+    while ((n = [dict countByEnumeratingWithState:&state objects:batch count:2])) {
+        if (n > 2 || !state.itemsPtr || !state.mutationsPtr) return 32;
+        for (NSUInteger i = 0; i < n; ++i) {
+            int status = visitKey(state.itemsPtr[i], &seen);
+            if (status) return status;
+        }
+    }
+    return seen == expected ? 0 : 33;
+}
+
 static int snapshots(void) {
     id keys[] = {@"a",@"b",@"c",@"d",@"e",@"f",@"g",@"h",@"i",@"j",@"k",@"l",@"m",@"n",@"o",@"p",@"q",@"r"};
+    id values[] = {@"A",@"B",@"C",@"D",@"E",@"F",@"G",@"H",@"I",@"J",@"K",@"L",@"M",@"N",@"O",@"P",@"Q",@"R"};
     NSUInteger count = sizeof keys / sizeof *keys;
     // Cross the compiler's 16-item fast enumeration batch; do not depend on key order.
-    NSDictionary *source = [[NSDictionary alloc] initWithObjects:keys forKeys:keys count:count];
+    NSDictionary *source = [[NSDictionary alloc] initWithObjects:values forKeys:keys count:count];
+    int status = enumerateKeys(source, count);
+    if (status) return status;
     NSArray *many = [source allKeys];
     [source release];
     if ([many count] != count) return 20;
     unsigned seen = 0;
     for (NSString *key in many) {
-        const char *s = [key UTF8String];
-        if (!s || s[0] < 'a' || s[0] > 'r' || s[1]) return 21;
-        unsigned bit = 1U << (s[0] - 'a');
-        if (seen & bit) return 22;
-        seen |= bit;
+        status = visitKey(key, &seen);
+        if (status) return status;
     }
     if (seen != (1U << count) - 1) return 23;
+
+    NSMutableDictionary *pairs = [[NSMutableDictionary alloc] init];
+    status = enumerateKeys(pairs, 0);
+    if (status) return status;
+    for (NSUInteger i = 0; i < 5; ++i) [pairs setObject:values[i] forKey:keys[i]];
+    status = enumerateKeys(pairs, 5);
+    [pairs release];
+    if (status) return status;
 
     SnapshotKey *probe = [SnapshotKey new];
     NSMutableDictionary *mutable = [[NSMutableDictionary alloc] init];
@@ -70,6 +111,8 @@ static int snapshots(void) {
 static int check(void) {
     NSDictionary *empty = [NSDictionary dictionaryWithObjects:NULL forKeys:NULL count:0];
     if (!empty || [empty count] || [empty objectForKey:@"missing"]) return 1;
+    int status = enumerateKeys(empty, 0);
+    if (status) return status;
     NSArray *none = [empty allKeys];
     if (!none || [none count]) return 11;
     for (id unused in none) { (void)unused; return 12; }
@@ -104,7 +147,7 @@ static int check(void) {
     if (!bytes || memcmp(bytes, original, sizeof original)) return 9;
     CFRelease(replacement);
     [dict release];
-    int status = snapshots();
+    status = snapshots();
     if (status) return status;
     return puts("NSDictionary: PASS") < 0 ? 10 : 0;
 }
