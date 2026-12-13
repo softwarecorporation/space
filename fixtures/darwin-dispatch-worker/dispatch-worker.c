@@ -43,6 +43,46 @@ static uintptr_t stack_region(void) {
     return (uintptr_t)&local >> 16;
 }
 
+static atomic_int completed;
+static uintptr_t worker_stack;
+
+static void ranked(dispatch_queue_t queue, int rank) {
+    dispatch_async(queue, ^{
+        if (stack_region() != worker_stack || atomic_load(&completed) != rank) exit(21);
+        atomic_store(&completed, rank + 1);
+    });
+}
+
+static int priority_test(void) {
+    // The SDK marks lookup const. Force fresh arguments for the identity checks.
+    volatile long normal_id = DISPATCH_QUEUE_PRIORITY_DEFAULT, high_id = DISPATCH_QUEUE_PRIORITY_HIGH;
+    dispatch_queue_t normal = dispatch_get_global_queue(normal_id, 0);
+    dispatch_queue_t high = dispatch_get_global_queue(high_id, 0);
+    if (!normal || !high || normal == high || normal == dispatch_get_main_queue() ||
+        high == dispatch_get_main_queue() || normal != dispatch_get_global_queue(normal_id, 0) ||
+        high != dispatch_get_global_queue(high_id, 0)) return 19;
+    if (dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0) ||
+        dispatch_get_global_queue(normal_id, 1) || dispatch_get_global_queue(high_id, 1)) return 20;
+
+    atomic_int gate = 0;
+    atomic_int *phase = &gate;
+    dispatch_async(normal, ^{
+        worker_stack = stack_region();
+        if (worker_stack == owner_stack) exit(21);
+        atomic_store(phase, 1);
+        while (atomic_load(phase) != 2) {}
+    });
+    while (atomic_load(phase) != 1) {}
+    ranked(normal, 2);
+    ranked(high, 0);
+    ranked(normal, 3);
+    ranked(high, 1);
+    atomic_store(phase, 2);
+    while (atomic_load(&completed) != 4) {}
+    puts("dispatch priority: H1 H2 D1 D2");
+    return 0;
+}
+
 // Called twice from main, at the same stack depth, before releasing either
 // block. A borrowed block pointer now names the second ticket, not the first.
 static __attribute__((noinline)) void submit(dispatch_queue_t queue, int ticket) {
@@ -82,8 +122,9 @@ static __attribute__((noinline)) void submit(dispatch_queue_t queue, int ticket)
 int main(int argc, char **argv) {
     if (argc != 1) {
         if ((argc != 2 && argc != 3) || strcmp(argv[1], "space") != 0) return 2;
-        if (argc == 3 && strcmp(argv[2], "fault") != 0) return 2;
         owner_stack = stack_region();
+        if (argc == 3 && strcmp(argv[2], "priority") == 0) return priority_test();
+        if (argc == 3 && strcmp(argv[2], "fault") != 0) return 2;
         fault_worker = argc == 3;
     }
     // Space may enter the kernel to resolve errno. Cache its address before

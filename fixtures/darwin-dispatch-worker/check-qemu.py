@@ -13,7 +13,9 @@ async def check(image):
 
     normal = Path(__file__).with_name("expected.txt").read_bytes() + b"darwin: process exit 0\n"
     fault = b"dispatch worker: faulting\ndarwin: process exit -1\n"
-    cases = [(b"space fault", fault), (b"space", normal), (b"space", normal)]
+    priority = b"dispatch priority: H1 H2 D1 D2\ndarwin: process exit 0\n"
+    cases = [(b"space fault", fault), (b"space", normal), (b"space", normal),
+             (b"space priority", priority)]
 
     try:
         await asyncio.wait_for(vm.stdout.readuntil(b"space> "), timeout=40)
@@ -29,7 +31,7 @@ async def check(image):
         if vm.returncode is None:
             vm.kill()
         await vm.wait()
-    print("dispatch worker: contained worker fault, two clean launches, shell resumed each time")
+    print("dispatch worker: contained fault, two clean launches, high before default, FIFO within each")
 
 
 if len(sys.argv) != 2:

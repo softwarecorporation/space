@@ -866,8 +866,16 @@ void root_dealloc(void **self) {
     atomic_store_explicit(count, DISPOSED, memory_order_release);
 }
 
-/* Only clang's ownership entry points bridge Blocks. No ObjC class layout,
+/* Only clang's ownership entry points bridge Blocks and system queues. No ObjC class layout,
  * method dispatch, or additional reference count is inferred for these isa's. */
+static int system_queue(void *value) {
+    if ((uintptr_t)value - 0x50000000UL >= 4096 && (uintptr_t)value - 0x50173000UL >= 14 * 4096) return 0;
+    if (!(*(const uint32_t *)0x4ffffff8 & 1)) return 0;
+    if (value == libsystem_lookup("__dispatch_main_q", sizeof "__dispatch_main_q")) return 1;
+    const void *(*get)(long, unsigned long) = libsystem_lookup("_dispatch_get_global_queue", sizeof "_dispatch_get_global_queue");
+    return get && (value == get(0, 0) || value == get(2, 0));
+}
+
 extern const void *ownership_isa(void *object);
 enum BlockKind { ordinary, stack_block, global_block, heap_block };
 #define BLOCK_EXPORT(symbol) libsystem_lookup(symbol, sizeof(symbol))
@@ -894,6 +902,7 @@ void *arc_retain_block(void *value) {
 }
 
 void *arc_retain(void *value) {
+    if (system_queue(value)) return value;
     switch (block_kind(value)) {
     case ordinary: return msg_send(value, class_retain_sel);
     case heap_block: return copy_block(value);
@@ -902,6 +911,7 @@ void *arc_retain(void *value) {
 }
 
 void arc_release(void *value) {
+    if (system_queue(value)) return;
     if (block_kind(value) == ordinary) { msg_send(value, class_release_sel); return; }
     void (*fn)(void *) = BLOCK_EXPORT("__Block_release");
     if (!fn) unsupported();
@@ -1046,6 +1056,7 @@ void *root_autorelease(void **self) {
 }
 
 void *arc_autorelease(void *value) {
+    if (system_queue(value)) return value;
     switch (block_kind(value)) {
     case ordinary: return msg_send(value, "autorelease");
     case heap_block: pool_add(context_pools(), value); break;

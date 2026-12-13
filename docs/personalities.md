@@ -300,8 +300,12 @@ the outline, updated the disclosure button and entered `refresh:`. Sloth
 clears selection, disables controls, sets the outline alpha to 0.5 and
 centers the progress indicator. Both launches started the spinner and
 requested a high-priority global queue (priority 2) at `0x10000b985`.
-The guest runtime provides only the default global queue. Submission at
-`0x10000b9cc` exits 127 before a window is presented or the helper runs.
+With the helper grant, both runs retained the queue, submitted the refresh
+at `0x10000b9cc` and reached `+[FSUtils mountedFileSystems]` on the worker.
+Its `0x43c98`-byte frame exceeds the 64 KiB worker stack. QEMU recorded a
+CPL3 write fault at `0x60fcbe28` as the call at `0x10000446c` tried to push
+its return address, before `getfsstat` entered. Both launches returned −1
+to the shell without a process list. Without the grant, launch still exits 127.
 The [connected SDK client](../fixtures/darwin-application-main/connected.m)
 checks that an outline stores and clears its double action and keeps local
 and external drag masks separate. These are table settings only. They do
@@ -2037,8 +2041,14 @@ same queue terminates that activation instead of hanging. Private queues do
 not support async work, and `dispatch_sync` does not target the main or global
 queue. Creating a serial queue never authorizes a worker.
 
-The default global queue (priority and flags both zero) runs on a second CPL3
-stack in the same domain with libSystem alone or with worker-capable libobjc.
+The default (0) and high (2) global queues share eight pending slots and one
+second CPL3 stack in the same domain. Other priorities or nonzero flags return
+null. Pending high jobs run before pending defaults, FIFO within each class;
+they never interrupt a running callback. The [SDK test](../fixtures/darwin-dispatch-worker/)
+holds the worker while main submits D1, H1, D2, H2 and checks H1, H2, D1, D2.
+ARC recognizes the selected libSystem's main and global queues as immortal
+identities for retain, release and autorelease only. This grants no message
+dispatch. The worker runs with libSystem alone or with worker-capable libobjc.
 The latter can also select the worker-capable Objective-C unwinder. A compiled
 [SDK client](../fixtures/darwin-objc-catch/worker.m) catches different objects
 on both stacks and rethrows on main while the worker's catch is still active.

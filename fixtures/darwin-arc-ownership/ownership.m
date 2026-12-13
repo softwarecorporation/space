@@ -80,6 +80,14 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (mode == 'w' || mode == 'x') {
+        dispatch_queue_t queues[] = {dispatch_get_main_queue(),
+            dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0),
+            dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0)};
+        for (unsigned i = 0; i < 3; ++i) {
+            id queue = (id)queues[i];
+            if (!queue || objc_autorelease(objc_retain(queue)) != queue) return 14;
+            objc_release(objc_retain(queue));
+        }
         objc_autorelease(make(1));
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
             void *local = objc_autoreleasePoolPush();

@@ -1,4 +1,4 @@
-# Darwin default global queue: independent worker progress
+# Darwin global queues: independent worker progress and priority
 
 Spectacle 1.2's Sparkle framework requests `_dispatch_get_global_queue` at
 lookup 154. This separate SDK client is the positive acceptance test. A bind
@@ -26,6 +26,9 @@ or a non-null queue alone is not a pass. Do not add this import to the working
   space> darwinrun worker space
   dispatch worker -> main: PASS
   darwin: process exit 0
+  space> darwinrun worker space priority
+  dispatch priority: H1 H2 D1 D2
+  darwin: process exit 0
   space>
   ```
 
@@ -40,6 +43,20 @@ or a non-null queue alone is not a pass. Do not add this import to the working
   not an added pthread import. Do not use that mode on macOS: `dispatch_main`
   can park the initial thread; the portable check tests main-queue ordering,
   not the stack on which native libdispatch implements it.
+
+## Pending work priority (Space only)
+
+`space priority` requires stable, distinct default (0) and high (2) handles,
+neither null nor the main queue (exit 19). Low (-2) and flags 1 on either
+supported priority must return null (exit 20). Native macOS supports more
+priorities and concurrent execution, so the no-argument test skips this mode.
+
+A default block signals that it occupies Space's sole worker and waits at
+an atomic gate. Main queues D1, H1, D2, H2 before opening the gate. Each block
+checks its captured rank against the completion count and must run on the
+gate block's stack region (exit 21). Main prints only after all four pass.
+This tests high before pending default and FIFO within each priority, not
+interruption of an executing callback or OS thread scheduling priority.
 
 ## What distinguishes a worker
 
@@ -92,12 +109,12 @@ From the Space root:
 ```bash
 sdk=.amp/in/orb-backup/apple-cli/apple-sdks/MacOSX10.12.sdk
 for run in one two; do
-  bash fixtures/darwin-dispatch-worker/rebuild.sh "$sdk" ".amp/in/orb-backup/dispatch-worker-fixture/$run" || exit 1
+  bash fixtures/darwin-dispatch-worker/rebuild.sh "$sdk" ".amp/in/orb-backup/priority-sdk/$run" || exit 1
 done
 ```
 
-Each independent build checks the import list and compares its output with
-the fixture. The only additional import for these context checks is
-`___error` (Darwin C `__error`, backing `errno`). The 13,448-byte Mach-O
+Each independent build checks that all eight global queue lookups survive
+optimization, checks the import list and compares its output with the fixture.
+The priority check adds no imports. The 13,712-byte Mach-O
 links only libSystem; its SHA-256 is
-`50f390779355d26ab8c12aeff4711de3607b66349a828effa1cfaa0372ee339d`.
+`2ff4b60d262c61a50769921b76ec721ff2b91fc304f93dd6e9b3976669e444da`.

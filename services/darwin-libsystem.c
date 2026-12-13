@@ -1144,6 +1144,7 @@ void block_dispose(struct block *value, int flags)
 
 extern const char main_queue[] __attribute__((visibility("hidden"))),
                   global_queue[] __attribute__((visibility("hidden")));
+static const uint64_t high_queue[1];
 extern void worker_wake(void (*entry)(void)), worker_park(void);
 extern int current_context(void);
 #include "darwin-libsystem-names.inc"
@@ -1174,11 +1175,11 @@ int guest_mutex_unlock(struct guest_mutex *m)
 enum { queue_slots = 8 };
 struct fifo {
     struct block *items[queue_slots];
-    unsigned head, count;
+    unsigned count;
 };
 struct queues {
     int worker_errno; /* errno_slot in the ABI veneer */
-    unsigned char lock, worker_requested, main_running;
+    unsigned char lock, worker_requested, main_running, high_count;
     struct fifo main, worker;
     uint64_t deadline[queue_slots]; /* main only: 0 dispatch, 1 ready cancellable, >1 PIT deadline */
     unsigned clock, reply;
@@ -1186,28 +1187,33 @@ struct queues {
 #define queues ((struct queues *)0x61010000ul)
 _Static_assert(sizeof(*queues) <= 0x100, "GCD2 queues overlap the object arena lock");
 
+static int worker_queue(const void *queue)
+{
+    return queue == global_queue || queue == high_queue;
+}
+
 const void *guest_dispatch_get_global_queue(long priority, unsigned long flags)
 {
-    return priority == 0 && flags == 0 ? global_queue : NULL;
+    if (flags) return NULL;
+    if (priority == 2) return high_queue;
+    return priority == 0 ? global_queue : NULL;
 }
 
 /* Take sole ownership of the head before invoking arbitrary client code. */
-static int run_one(struct fifo *q)
-{
-    lock(&queues->lock);
-    if (!q->count) { unlock(&queues->lock); return 0; }
-    struct block *b = q->items[q->head];
-    q->head = (q->head + 1) % queue_slots;
-    --q->count;
-    unlock(&queues->lock);
-    b->invoke(b);
-    block_release(b);
-    return 1;
-}
-
 static __attribute__((noreturn)) void worker_entry(void)
 {
-    for (;;) if (!run_one(&queues->worker)) worker_park();
+    struct fifo *q = &queues->worker;
+    for (;;) {
+        lock(&queues->lock);
+        if (!q->count) { unlock(&queues->lock); worker_park(); continue; }
+        struct block *b = q->items[0];
+        if (queues->high_count) --queues->high_count;
+        --q->count;
+        for (unsigned i = 0; i < q->count; ++i) q->items[i] = q->items[i+1];
+        unlock(&queues->lock);
+        b->invoke(b);
+        block_release(b);
+    }
 }
 
 /* One host reference, reply port and SYSTEM_CLOCK right per activation, acquired
@@ -1232,13 +1238,18 @@ static uint64_t clock_ticks(void)
 
 static void enqueue(const void *queue, struct block *b, uint64_t deadline)
 {
-    int worker = queue == global_queue;
+    int worker = worker_queue(queue);
     if ((!worker && queue != main_queue) || !b) fatal();
     struct block *owned = block_copy(b);
     struct fifo *q = worker ? &queues->worker : &queues->main;
     lock(&queues->lock);
     if (!owned || q->count >= queue_slots) fatal();
-    unsigned i = (q->head + q->count) % queue_slots;
+    /* High submissions follow earlier high jobs, ahead of pending defaults. */
+    unsigned i = q->count;
+    if (queue == high_queue) {
+        i = queues->high_count++;
+        for (unsigned j = q->count; j > i; --j) q->items[j] = q->items[j-1];
+    }
     q->items[i] = owned;
     if (!worker) queues->deadline[i] = deadline;
     ++q->count;
@@ -1315,7 +1326,7 @@ struct serial_queue *guest_serial_create(const char *label, const void *attribut
 
 void guest_serial_sync(struct serial_queue *q, struct block *b)
 {
-    if (!q || (void *)q == main_queue || (void *)q == global_queue || !b || !b->invoke) fatal();
+    if (!q || (void *)q == main_queue || worker_queue(q) || !b || !b->invoke) fatal();
     unsigned owner = 1 + current_context();
     if (__atomic_load_n(&q->owner, __ATOMIC_RELAXED) == owner) fatal();
     unsigned ticket = __atomic_fetch_add(&q->next, 1, __ATOMIC_RELAXED);
@@ -1328,7 +1339,7 @@ void guest_serial_sync(struct serial_queue *q, struct block *b)
 
 void guest_serial_release(struct serial_queue *q)
 {
-    if ((void *)q == main_queue || (void *)q == global_queue) return;
+    if ((void *)q == main_queue || worker_queue(q)) return;
     if (!q || __atomic_load_n(&q->next, __ATOMIC_RELAXED) != __atomic_load_n(&q->serving, __ATOMIC_ACQUIRE)) fatal();
     guest_free(q);
 }
