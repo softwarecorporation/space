@@ -498,9 +498,15 @@ microservice.
 `linuxsyscall` and `windowspe` use `components/foreign-console.in` for one
 fixed CPL3 console image per boot. Both use an RX image page and a private
 RW/NX stack. The PE personality also maps an RX page of Microsoft x64
-adapters. The common trap checks serial authority on every write. The
-runner clears the stack and removes the grant before reuse.
+adapters. The common trap checks serial authority on every transfer. Reads
+also require explicit input permission. The runner clears the stack and
+removes the grant before reuse.
 The generic ELF, file and local-stream demos still enter trusted code at CPL0.
+
+The [Linux console boot profile](docs/personalities.md#linux-console-boot-profile)
+uses minimal startup and a kernel-linked personality to map a static ELF
+into a CPL3 domain. It shares serial transfers and grant teardown with the
+desktop fixtures. Neither the minimal shell nor the desktop auto-runs ELF.
 
 Implemented POSIX syscalls:
 

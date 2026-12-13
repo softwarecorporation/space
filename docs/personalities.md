@@ -3454,6 +3454,46 @@ The [XNU trap table](https://github.com/apple-oss-distributions/xnu/blob/2ee652f
 and [port protocol](https://github.com/apple-oss-distributions/xnu/blob/2ee652fd67a310799da1581a85d9d5c3bd0978d2/osfmk/mach/mach_port.defs)
 define the trap numbers and message operations, not the numeric names Space issues.
 
+## Linux console boot profile
+
+`kernel/linux-console.in` starts one Linux x86-64 executable from boot record
+46. It uses minimal Space initialization, not the desktop shell. QEMU ran
+unmodified `cat`, `wc`, `hexdump` and `rev` from [asm-coreutils](https://github.com/whysafe/asm-coreutils/tree/0bd0723bd203153110601e04e01cccffd67db794)
+twice each with different serial input. The check compares each packed
+executable byte for byte, then checks exact guest output and exit status.
+It also rejects truncated, writable-executable and overlapping loads and an
+entry outside executable text before the first launch.
+
+Set `IN` to the source-built compiler, `UTILS` to that upstream checkout and
+`BUILD_DIR` to a scratch directory. Build only the upstream binaries on the
+host. The check runs them exclusively in QEMU.
+
+```sh
+mkdir -p "$BUILD_DIR"
+make -C "$UTILS" all
+nasm -f bin boot/multiboot.asm -o "$BUILD_DIR/trampoline.bin"
+"$IN" compile --path kernel/linux-console.in --entry linux-console-entry \
+  --emit boot --trampoline "$BUILD_DIR/trampoline.bin" --target native \
+  --target-triple x86_64-unknown-none --linkage static-lib --out "$BUILD_DIR/linux.bin"
+python3 scripts/check-linux-console.py --kernel "$BUILD_DIR/linux.bin" \
+  --bin-dir "$UTILS/bin" --build-dir "$BUILD_DIR"
+```
+
+The personality accepts static `ET_EXEC` with up to 16 program headers:
+page-disjoint `PT_LOAD` segments in contiguous page order starting at
+`0x400000`, ending by `0x500000`, and optional non-executable `GNU_STACK`.
+The entry must be in file-backed RX text. All RW segments follow R/RX pages.
+Space maps private backing, a 4 KiB stack and a preallocated 128 KiB heap.
+`brk` tracks the usable range for syscall buffers, not a hardware guard.
+The initial stack supplies `/bin/guest` as the only argument, no environment
+and `AT_NULL`. The only other calls are stdin read, stdout/stderr write,
+character-device `fstat`, exit and exit_group. No file access or linker.
+
+The profile grants serial only. Ctrl-D ends input. On a clean exit after
+EOF, Space removes the grant, wipes the stack, restores writable segments,
+zeros BSS and heap, and reuses the domain. This proves serial interaction,
+not window focus, desktop launch or general Linux compatibility.
+
 ## Trusted Mach-O fixture path
 
 `darwinmacho` validates and invokes a boot-injected thin x86_64 Mach-O image at

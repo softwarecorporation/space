@@ -8,21 +8,29 @@ var console-domain: Int = 0
 var console-stack-frame: Int = 0
 var console-serial-cap: Int = -1
 var console-input: Int = 0
+const CONSOLE-CTRL-D = 2
 
 fn console-user-io(number: Int, fd: Int, address: Int, length: Int) -> Int {
   if number == 0 {
     if fd != 0 { return -9 }
-    if console-input == 0 { return -13 }
   } else if fd != 1 && fd != 2 { return -9 }
   if length < 0 || length > 4096 { return -14 }
   let buffer = address
   if address >= CONSOLE-STACK && address <= CONSOLE-STACK + 4096 - length {
     buffer = console-stack-frame + (address - CONSOLE-STACK)
   } else if number == 0 || address < CONSOLE-IMAGE || address > CONSOLE-IMAGE + 4096 - length { return -14 }
+  return console-transfer(number, buffer, length)
+}
+
+// The personality resolves the complete guest range before touching the UART.
+fn console-transfer(number: Int, buffer: Int, length: Int) -> Int {
   if cap-check(current-cap, root-realm, cap-serial()) == 0 { return -13 }
   if number == 0 {
+    if console-input == 0 { return -13 }
     if length == 0 { return 0 }
-    store8(buffer, serial-read(com1()))
+    let byte = serial-read(com1())
+    if console-input == CONSOLE-CTRL-D && byte == 4 { return 0 }
+    store8(buffer, byte)
     return 1
   }
   for i in 0..length { serial-put(com1(), load8(buffer + i)) }
@@ -53,12 +61,16 @@ fn console-user-run(entry: Int, adapter: Int, sp: Int, request-serial: Int, inpu
     domain-map-user-support(domain)
     console-domain = domain
   }
+  return console-enter(CONSOLE-IMAGE + entry, sp, request-serial, input, console-user-trap)
+}
+
+fn console-enter(entry: Int, sp: Int, request-serial: Int, input: Int, trap: Int) -> Int {
   if request-serial != 0 && (realm-grants & cap-serial()) != 0 {
     if console-serial-cap < 0 { console-serial-cap = cap-mint(root-realm, cap-serial()) }
     domain-set-cap(console-domain, console-serial-cap)
   }
   console-input = input
-  let result = domain-enter-syscall-user(console-domain, CONSOLE-IMAGE + entry, 0, CONSOLE-STACK + sp, console-user-trap)
+  let result = domain-enter-syscall-user(console-domain, entry, 0, CONSOLE-STACK + sp, trap)
   console-input = 0
   domain-set-cap(console-domain, -1)
   cpu-mem-fill64(console-stack-frame, 0, 512)

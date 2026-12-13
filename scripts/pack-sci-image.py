@@ -455,6 +455,12 @@ for spec in args.specs:
     if kind == 20:
         if len(blob) < 32 or blob[:4] not in (b'\xce\xfa\xed\xfe', b'\xcf\xfa\xed\xfe'):
             raise SystemExit(f"expected a thin Mach-O executable: {source}")
+    elif kind == 46:
+        if any(entry[0] == kind for entry in entries):
+            raise SystemExit('duplicate Linux executable')
+        if (len(blob) < 64 or blob[:8] != b'\x7fELF\x02\x01\x01\0' or
+                struct.unpack_from('<HHI', blob, 16) != (2, 62, 1)):
+            raise SystemExit(f'expected an x86_64 ELF executable: {source}')
     elif kind == 45:
         if any(entry[0] == kind for entry in entries):
             raise SystemExit('duplicate Darwin ARM translator')

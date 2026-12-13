@@ -1,0 +1,10 @@
+// A serial-only boot profile. The minimal and desktop roots do not auto-run ELF.
+import "kernel-root-minimal.in"
+import "../components/linux-console.in"
+
+fn linux-console-entry(mb-info: Int) -> Int {
+  minimal-init(mb-info)
+  if cap-check(current-cap, root-realm, cap-serial()) == 0 { return -13 }
+  realm-grants = cap-serial()
+  return linux-console-run(com1(), boot-image-record(BOOT-IMAGE-LINUX-EXEC))
+}

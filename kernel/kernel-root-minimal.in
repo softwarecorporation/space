@@ -89,7 +89,7 @@ fn mem-heap-free() -> Int {
 }
 
 // --- kernel entry -----------------------------------------------------------
-fn kernel-entry(mb-info: Int) -> Int {
+fn minimal-init(mb-info: Int) -> void {
   let port = com1()
   serial-init(port)
   serial-write-cstr(port, "space: kernel root entered (minimal image, Space 0.1.0)")
@@ -128,7 +128,11 @@ fn kernel-entry(mb-info: Int) -> Int {
 
   fs-init()
   time-init()
+}
 
+fn kernel-entry(mb-info: Int) -> Int {
+  minimal-init(mb-info)
+  let port = com1()
   shell(port)
 
   serial-write-cstr(port, "space: minimal nanokernel halting")

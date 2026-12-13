@@ -1,0 +1,154 @@
+package space.kernel
+
+import "foreign-console.in"
+
+// Static x86-64 ET_EXEC, one contiguous span of page-disjoint LOADs.
+// Copy into private backing, never map the original boot record or its padding.
+const ELF-BASE = 0x400000
+const ELF-LIMIT = 0x500000
+const ELF-HEAP = 0x20000
+const ELF-SP = 4016
+var elf-backing: Int = 0
+var elf-writable: Int = 0
+var elf-end: Int = 0
+var elf-break: Int = 0
+var linux-console-eof: Int = 0
+
+fn linux-console-run(port: Int, record: Int) -> Int {
+  if record == 0 || load64(record + 24) != 0 { return -8 }
+  let image = load64(record + 8)
+  let entry = linux-console-load(image, load64(record + 16))
+  if entry < 0 {
+    serial-line(port, "linux: invalid ELF")
+    return entry
+  }
+  while true {
+    linux-console-reset(image)
+    serial-line(port, "linux: ready")
+    let status = console-enter(entry, ELF-SP, 1, CONSOLE-CTRL-D, linux-console-trap)
+    serial-label-number-line(port, "linux: exit ", status)
+    if status != 0 || linux-console-eof == 0 { return status }
+  }
+  return 0
+}
+
+fn linux-console-load(image: Int, size: Int) -> Int {
+  if size < 64 || load64(image) != 0x00010102464C457F || load64(image + 16) != 0x1003E0002 { return -8 }
+  if load64(image + 32) != 64 || load32(image + 52) != 0x380040 { return -8 }
+  let count = load32(image + 56) & 65535
+  if count < 2 || count > 16 || 64 + count * 56 > size { return -8 }
+  let entry = load64(image + 24)
+  let executable = 0
+  let next = ELF-BASE
+  let writable = 0
+  for i in 0..count {
+    let ph = image + 64 + i * 56
+    let flags = load32(ph + 4)
+    if load32(ph) == 0x6474E551 && flags == 6 { continue } // non-executable GNU_STACK
+    if load32(ph) != 1 || (flags != 4 && flags != 5 && flags != 6) { return -8 }
+    let off = load64(ph + 8)
+    let va = load64(ph + 16)
+    let file = load64(ph + 32)
+    let mem = load64(ph + 40)
+    if off < 0 || off > size || file < 0 || file > size - off { return -8 }
+    if (va & -4096) != next || va >= ELF-LIMIT || mem <= 0 || mem > ELF-LIMIT - va || file > mem { return -8 }
+    if load64(ph + 48) != 4096 || (off & 4095) != (va & 4095) { return -8 }
+    if writable != 0 && flags != 6 { return -8 }
+    if flags == 6 && writable == 0 { writable = next }
+    if flags == 5 && entry >= va && entry < va + file { executable = 1 }
+    next = (va + mem + 4095) & -4096
+  }
+  if executable == 0 || writable == 0 { return -8 }
+  // The IDT and privilege stack are identity mapped in every guest tree.
+  // This profile requires both allocations below the first ELF page.
+  if idt-base + 4096 > ELF-BASE || load64(load64(0x4100) + 4) > ELF-BASE { return -8 }
+  let domain = domain-create-user()
+  if domain <= 0 { return -12 }
+  elf-writable = writable
+  elf-end = next
+  elf-backing = (alloc(next - ELF-BASE + ELF-HEAP + 4095) + 4095) & -4096
+  cpu-mem-fill64(elf-backing, 0, (next - ELF-BASE + ELF-HEAP) / 8)
+  for i in 0..count {
+    let ph = image + 64 + i * 56
+    if load32(ph) != 1 { continue }
+    let va = load64(ph + 16)
+    let flags = load32(ph + 4)
+    if flags == 6 { break }
+    memcpy(elf-backing + va - ELF-BASE, image + load64(ph + 8), load64(ph + 32))
+    let page = va & -4096
+    while page < va + load64(ph + 40) {
+      let frame = elf-backing + page - ELF-BASE
+      if flags == 5 { domain-map-user-code(domain, page, frame) }
+      else { domain-map-user-readonly(domain, page, frame) }
+      page = page + 4096
+    }
+  }
+  let page = writable
+  while page < next + ELF-HEAP {
+    domain-map-user-data(domain, page, elf-backing + page - ELF-BASE)
+    page = page + 4096
+  }
+  console-stack-frame = frame-alloc()
+  domain-map-user-data(domain, CONSOLE-STACK, console-stack-frame)
+  domain-map-user-support(domain)
+  console-domain = domain
+  return entry
+}
+
+fn linux-console-reset(image: Int) -> void {
+  cpu-mem-fill64(elf-backing + elf-writable - ELF-BASE, 0, (elf-end + ELF-HEAP - elf-writable) / 8)
+  let count = load32(image + 56) & 65535
+  for i in 0..count {
+    let ph = image + 64 + i * 56
+    if load32(ph) == 1 && load32(ph + 4) == 6 {
+      memcpy(elf-backing + load64(ph + 16) - ELF-BASE, image + load64(ph + 8), load64(ph + 32))
+    }
+  }
+  // argc, argv[0], then zeroed argv/envp terminators and AT_NULL.
+  store64(console-stack-frame + ELF-SP, 1)
+  store64(console-stack-frame + ELF-SP + 8, CONSOLE-STACK + 4080)
+  memcpy(console-stack-frame + 4080, "/bin/guest", 11)
+  elf-break = elf-end
+  linux-console-eof = 0
+}
+
+fn linux-console-buffer(address: Int, length: Int, writable: Bool) -> Int {
+  if length < 0 || length > 65536 { return 0 }
+  if address >= CONSOLE-STACK && address <= CONSOLE-STACK + 4096 - length {
+    return console-stack-frame + (address - CONSOLE-STACK)
+  }
+  if address < ELF-BASE || address > elf-break - length || (writable && address < elf-writable) { return 0 }
+  return elf-backing + address - ELF-BASE
+}
+
+fn linux-console-call(number: Int, arg: Int, address: Int, length: Int) -> Int {
+  if number == 12 {
+    if arg >= elf-end && arg <= elf-end + ELF-HEAP { elf-break = arg }
+    return elf-break
+  }
+  if number != 0 && number != 1 && number != 5 { return -38 }
+  let fd = arg & 0xFFFFFFFF
+  if fd > 2 || (number == 0 && fd != 0) || (number == 1 && fd == 0) { return -9 }
+  if number == 5 {
+    let stat = linux-console-buffer(address, 144, true)
+    if stat == 0 { return -14 }
+    if cap-check(current-cap, root-realm, cap-serial()) == 0 { return -13 }
+    memset(stat, 0, 144)
+    store64(stat + 16, 1)
+    store32(stat + 24, 0x2180) // S_IFCHR | 0600
+    store64(stat + 56, 4096)
+    return 0
+  }
+  let buffer = linux-console-buffer(address, length, number == 0)
+  if buffer == 0 { return -14 }
+  let rc = console-transfer(number, buffer, length)
+  if number == 0 && length > 0 && rc == 0 { linux-console-eof = 1 }
+  return rc
+}
+
+fn linux-console-trap(frame: Int) -> Int {
+  let number = load64(frame)
+  if number == 60 || number == 231 { return console-user-trap(frame) }
+  store64(frame, linux-console-call(number, load64(frame + 8), load64(frame + 16), load64(frame + 24)))
+  return 0
+}

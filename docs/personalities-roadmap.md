@@ -14,9 +14,13 @@ output, read-only file I/O, and exit back to the shell. See the current
 The Linux serial ELF and Windows console PE use a CPL3 user domain with a
 private stack. With explicit `stdin` permission and a serial grant, both
 fixtures transform input across two launches. This is serial input only,
-without a focused desktop surface. Both still need multiple
-segments and process startup data for ordinary programs. The Windows file
-fixture still calls trusted adapters at CPL0.
+without a focused desktop surface. Windows still needs multiple sections
+and process startup data. Its file fixture calls trusted adapters at CPL0.
+
+The separate [Linux console profile](personalities.md#linux-console-boot-profile)
+runs upstream `cat`, `wc`, `hexdump` and `rev` with multiple load segments,
+stdin, EOF and fresh launches. A desktop terminal needs a focused session
+instead of the exclusive serial connection. Dynamic linking remains separate.
 
 Separately, `darwinmach` runs a static x86_64 Mach-O at CPL3, with a bounded
 channel echo and BSD filesystem attributes. See the [tested fixture boundary](personalities.md#darwin-user-mode-message-and-filesystem-fixture)

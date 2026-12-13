@@ -154,6 +154,12 @@ loaded at boot by boot-image kind (e.g. `BOOT-IMAGE-DYN-MOD`, kind 8;
 denied (`SCI: DENIED unresolved import ...`) and boot continues — see
 `scripts/check-dynamic-modules.sh`.
 
+Boot record 46 is one unmodified static x86-64 ELF executable, not SCI.
+The flags must be zero. Only the [Linux console profile](docs/personalities.md#linux-console-boot-profile)
+interprets it. The packer checks the ELF identity, type and machine. The
+personality checks the program headers against the record extent and maps
+private copies. The record conveys no capabilities or native exports.
+
 Boot records 20–45 are **not SCI**. They carry a selected Mach-O executable
 (20), the Darwin libSystem provider (21), and optional CoreGraphics (22),
 ApplicationServices (28), Carbon (30), CoreServices
