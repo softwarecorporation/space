@@ -245,6 +245,13 @@ async def check_textedit(vm,read,qmp,out,version):
                 await click(-450,90)
                 for key in ('backspace','backspace','backspace','o'): await input_event('sendkey '+key)
                 await screen('shorter',b'ago')
+                # Place the insertion point after the first glyph, then move
+                # the pointer clear of the scanout crop before comparing it.
+                await click(-147,-50)
+                await input_event('mouse_move 147 50')
+                await input_event('sendkey l'); await screen('inserted',b'algo')
+                await input_event('sendkey backspace'); await screen('removed',b'ago')
+                await click(0,0)
                 await click(450,-90); await screen('overwritten',b'ago')
                 await input_event('sendkey x'); await screen('unsaved',b'agox')
                 await click(0,380); await screen('cleared-overwrite',b'')
@@ -306,6 +313,13 @@ async def check_textedit(vm,read,qmp,out,version):
                 await input_event('mouse_button 1'); await input_event('mouse_button 0')
                 await input_event('mouse_move -160 -128')
             else:
+                # The first column of the wrapped row is immediately before x.
+                await input_event('mouse_move -155 -20')
+                await input_event('mouse_button 1'); await input_event('mouse_button 0')
+                await input_event('mouse_move 155 20')
+                await input_event('sendkey y'); await screen('wrap-insert',b'ideas\n'+wide+b'\nyx')
+                await input_event('sendkey backspace')
+                await input_event('mouse_button 1'); await input_event('mouse_button 0')
                 # A visual wrap must not add a newline to the saved text.
                 for _ in range(2): await input_event('sendkey backspace')
                 await screen('reflow',b'ideas\n'+wide[:-1]+b'\n')

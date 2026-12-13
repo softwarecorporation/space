@@ -54,6 +54,13 @@ The subclass test relocates the release's `_kbOut` ivar record and executes its 
 
 The [text view](../../services/darwin-armv6-textview.inc) follows [1A543a UIKit](check-class-owners.py): `UITextView` (404 bytes) inherits from `UIScroller` (328), then `UIView` (28). Its plain-text editor supports UTF-16 selection offsets and rejects edits beyond 255 UTF-8 bytes without changing the text. The renderer shows the last complete rows in the view using Space's control font and ASCII repertoire. The editor implements a narrow editing protocol, without WebKit or a DOM.
 
+A pointer press that gives the view focus also places its insertion point.
+The private editor keeps the last painted text bounds. The translator checks
+the borrowed down event against the live seat generation and uses the same
+row breaks and glyph advances as drawing. A tap below the text selects EOF.
+UIKit backs up to a UTF-8 boundary if a hit lands inside a multibyte scalar.
+There is no visible caret, drag selection or grapheme shaping.
+
 The [SDK guest](textview-sdk.m) checks the base classes (exit 143), then a 420-byte subclass with the release's five relocated `ShellView` ivars and four unchanged ARM methods (exit 144). `setKeyboard:`, `setMainView:`, `stopCapture` and `startCapture` write the expected fields without changing inherited state. Overlapping the two one-byte `B` ivars must fail before entry. The subclass uses the provider initializer, not the app's full initializer.
 
 The [guest loupe](../../services/darwin-armv6-loupe.inc) implements the detached 300-byte `UITextLoupe : UIView` verified against [1A543a UIKit](check-class-owners.py). `initWithFrame:` creates a detached layer and initializes the first-update flag. `clearPoints` resets all 16 point/time pairs to `(0,0)` and `-1` without moving the index. `setTopConstrained:` changes the vertical offset from 60 to 30 points; `setWebView:` retains the new source and releases the old one. No WebKit rendering, zoom, timers or stock magnifier drawing is available.
@@ -252,7 +259,8 @@ field before confirming Save. The app copies the path, uses its last
 component as the title and writes the document in Mac Roman. New must
 clear the text. The test taps the editor, opens Recents, selects the row
 and checks that Open restores `again`. The guest then shortens the text to
-`ago`, saves over the same file and appends an unsaved `x`. New discards
+`ago`. A click after `a` followed by `l` must show `algo`, and Backspace
+must restore `ago`. The guest saves over the same file and appends an unsaved `x`. New discards
 that edit. The guest saves `blue` to `/tmp/b` and clears the editor.
 Selecting the second row must restore `blue`. After another New, selecting
 the first row must restore `ago`, without the old tail or the unsaved edit.

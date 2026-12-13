@@ -863,6 +863,10 @@ static uint32_t selected_name(int32_t i,uint32_t dest,uint32_t cap) {
 #include "guest-child.h"
 #include "guest-pty.h"
 #include "bundle-png.h"
+static void require_pointer_event(uint32_t event) {
+    if (!borrowed.value || event!=borrowed.value || !visible_generation || event_generation!=visible_generation ||
+        linked_call(SPACE_SEAT_QUERY,0,NULL)!=visible_generation) { puts("ARM pointer event denied"); exit(1); }
+}
 #include "work-raster.h"
 #include "guest-thread.h"
 static int exec_guest(int vector);
@@ -997,7 +1001,7 @@ static int linked_svc(uint32_t pc) {
         if (rc) { puts(rc == -EACCES ? "ARM display metadata denied" : "ARM display metadata unavailable"); exit(1); }
         for (unsigned i=0;i<4;++i) rect[i]=(float)logical[i];
         memcpy(out,rect,sizeof rect);
-    } else if (uikit_mapped && (pc==VA_uikit_raster || pc==VA_uikit_document || pc==VA_uikit_png_draw)) {
+    } else if (uikit_mapped && (pc==VA_uikit_raster || pc==VA_uikit_document || pc==VA_uikit_document_hit || pc==VA_uikit_png_draw)) {
         cpu.r[0]=work_raster(cpu.r[0],cpu.r[1],cpu.r[2],cpu.r[3],pc);
     } else if (uikit_mapped && pc==VA_uikit_window_action) {
         long rc=window_action(cpu.r[0],cpu.r[1],cpu.r[2]);
@@ -1017,8 +1021,7 @@ static int linked_svc(uint32_t pc) {
         if (!heap_release(cpu.r[0])) { puts("ARM invalid free"); exit(1); }
     } else if (pc==location_va) {
         /* AAPCS: CGPoint is returned indirectly; r1 is the borrowed event. */
-        if (!borrowed.value || cpu.r[1]!=borrowed.value || !visible_generation || event_generation!=visible_generation ||
-            linked_call(SPACE_SEAT_QUERY,0,NULL)!=visible_generation) { puts("ARM pointer event denied"); exit(1); }
+        require_pointer_event(cpu.r[1]);
         memcpy(span(cpu.r[0],8,wr),borrowed.point,8);
     } else if (contains(pc,4,current_context,sizeof draw_code) && (pc-current_context)%8==0) {
         draw_call((pc-current_context)/8);

@@ -88,12 +88,25 @@ struct text_editor {
     const struct cls *isa;
     struct text_view *owner; /* non-owning; cleared before releasing the editor */
     unsigned first,last;     /* half-open byte range in the owned UTF-8 copy */
+    struct box body;
 };
 struct text_range { unsigned location,length; };
 static id text_editor_get(struct text_view *v,const char *cmd) { return v->web_view; }
 static id editor_self(id self,const char *cmd) { return self; }
 static const char *text_bytes(struct text_view *v) {
     return (const char *)objc_msgSend(plain_text((id)v,0),"UTF8String");
+}
+__attribute__((naked)) unsigned uikit_document_hit(id win,const struct box *body,const void *event,const char *text) {
+    __asm__("svc #0x80\n bx lr");
+}
+static void text_place(id target,const void *event) {
+    struct text_view *v=(struct text_view *)target;
+    struct text_editor *e=(struct text_editor *)v->web_view;
+    if (!e->body.w) return;
+    const char *s=text_bytes(v);
+    unsigned offset=uikit_document_hit(ui_state.visible,&e->body,event,s);
+    while (offset && (s[offset]&0xc0)==0x80) --offset;
+    e->first=e->last=offset;
 }
 /* Foundation already validated the stored string. Clamp UTF-16 positions
  * past EOF to EOF and positions inside a surrogate pair to its start. */

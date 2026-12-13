@@ -323,6 +323,7 @@ LIST(nav_methods,13,{"showButtonsWithLeftTitle:rightTitle:leftBack:","v20@0:4@8@
 static const struct cls nav_meta={&foundation_meta,&view_meta,"UINavigationBar",0,0x4002,48};
 const struct cls uikit_navbar={&nav_meta,&uikit_view,"UINavigationBar",0,0x4001,sizeof(struct navbar),0,&nav_methods};
 static void cancel_scroll(id);
+static void text_place(id,const void *);
 static void clear_contact(id win) {
     struct window *w=(struct window *)win;
     id old=w->mouse_down; w->mouse_down=0;
@@ -350,8 +351,8 @@ static signed char handle_event(id app,const char *sel,const unsigned *event) {
         return 1;
     }
     id target=((struct window *)ui_state.key)->mouse_down;
-    if (event[2]==focus_down && kind(target,&uikit_text_view))
-        objc_msgSend(target,"becomeFirstResponder");
+    if (event[2]==focus_down && kind(target,&uikit_text_view) && objc_msgSend(target,"becomeFirstResponder"))
+        text_place(target,event);
     const char *action=event[2]==focus_down ? "mouseDown:" : event[2]==focus_drag ? "mouseDragged:" : event[2]==focus_up ? "mouseUp:" : 0;
     if (!target || !action || !objc_msgSend(target,"respondsToSelector:",action)) return 0;
     objc_msgSend(target,action,event); return 1;

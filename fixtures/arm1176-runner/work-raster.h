@@ -2,7 +2,12 @@
  * backing. Coordinates are logical, never host pointers or scanout addresses. */
 static int work_raster(uint32_t owner,uint32_t va,unsigned rgb,uint32_t label,uint32_t pc) {
     if (!visible_generation || window_owner!=owner || !work_bytes || !drawing.half_scale) deny();
-    int document=pc==VA_uikit_document, image=pc==VA_uikit_png_draw;
+    int hit=pc==VA_uikit_document_hit;
+    int document=hit || pc==VA_uikit_document, image=pc==VA_uikit_png_draw;
+    if (hit) {
+        require_pointer_event(rgb);
+        if (borrowed.type!=focus_down) deny();
+    }
     if (image && !va) deny();
     if (document && (!va || !label)) deny();
     if (!va) {
@@ -55,9 +60,19 @@ static int work_raster(uint32_t owner,uint32_t va,unsigned rgb,uint32_t label,ui
         for (unsigned i=rows>visible ? rows-visible : 0;i<rows;++i,y+=18) {
             unsigned start=starts[i], end=i+1<rows ? starts[i+1] : n;
             while (end>start && (bytes[end-1]=='\n' || bytes[end-1]=='\r')) --end;
+            if (hit) {
+                if (borrowed.point[1]>=y+5) continue;
+                double x=(borrowed.point[0]-b[0]-1)*face_em;
+                for (unsigned j=start;j<end;++j) {
+                    unsigned advance=13*sans[bytes[j]-32].advance;
+                    if (2*x<advance) return j;
+                    x-=advance;
+                }
+                return end;
+            }
             if (end>start) work_text(pixels,work_extent[0],work_extent[1],&text,b[0]+1,y,bytes+start,end-start);
         }
-        return 0;
+        return hit ? n : 0;
     }
     /* Integer pointer coordinates and pixel addresses use the same half-open bounds. */
     unsigned s=drawing.half_scale;

@@ -388,7 +388,9 @@ __attribute__((naked)) void uikit_document(id win,const struct box *b,unsigned r
 static void paint_text(id obj,struct box b) {
     struct text_view *v=(struct text_view *)obj;
     const char *s=text_bytes(v);
+    struct text_editor *e=(struct text_editor *)v->web_view;
+    e->body.w=0;
     if (!s || b.w<10 || b.h<18) return;
-    struct box body={b.x+4,b.y,b.w-8,b.h};
-    uikit_document(ui_state.visible,&body,text_rgb(v->color),s);
+    e->body=(struct box){b.x+4,b.y,b.w-8,b.h};
+    uikit_document(ui_state.visible,&e->body,text_rgb(v->color),s);
 }
