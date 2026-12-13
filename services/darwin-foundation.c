@@ -1643,6 +1643,7 @@ static size_t dictionary_find(const struct dictionary *dict, const void *key,
 const void *dictionary_lookup(struct dictionary *dict, const void *sel, const void *key)
 {
     (void)sel;
+    if (!key) return NULL;
     dictionary_enter(dict, 0);
     size_t i = dictionary_find(dict, key, equal_bytes);
     const void *value = i == dict->count ? NULL : dict->pairs[i].value;
@@ -2791,9 +2792,21 @@ static void write_description(const void *format, va_list args)
     foundation_write_log(line, used);
 }
 
-/* The formatter accepts only %@ and %%. Keep the four variadic entries
+/* The formatter accepts only %@ and %%. Keep the variadic entries
  * inside the fixed RX budget by saving just the integer argument registers. */
 #pragma clang attribute push(__attribute__((target("no-sse"))), apply_to=function)
+const void *string_with_format(const void *cls, const void *cmd, const void *format, ...)
+{
+    if (cls != string_class) foundation_unsupported();
+    struct name_string *result = foundation_alloc(cls);
+    if (!result) return NULL;
+    va_list args;
+    va_start(args, format);
+    const void *text = string_init_format(result, cmd, format, args);
+    va_end(args);
+    return foundation_borrow(text);
+}
+
 void foundation_log(const void *format, ...)
 {
     va_list args;

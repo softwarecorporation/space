@@ -25,9 +25,12 @@ libSystem dyld_stub_binder
 libobjc _OBJC_CLASS_$_NSObject
 libobjc _OBJC_METACLASS_$_NSObject
 libobjc __objc_empty_cache
+libobjc _objc_autoreleasePoolPop
+libobjc _objc_autoreleasePoolPush
 libobjc _objc_msgSend
 EOF
 llvm-objdump-19 --macho -d "$image" > "$out/disassembly.txt"
+grep -FB4 'Objc message: +[NSString stringWithFormat:]' "$out/disassembly.txt" | grep -Eq 'movq[[:space:]]+%rax, 0x10\(%rsp\)'
 test "$(grep -Fc 'symbol stub for: _NSLog' "$out/disassembly.txt")" = 3
 grep -A1 'Objc cfstring ref: @"stack-six"' "$out/disassembly.txt" | grep -Eq 'movq[[:space:]]+%rax, \(%rsp\)'
 cmp "$image" "$here/nslog.macho"

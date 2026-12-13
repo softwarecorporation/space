@@ -2,11 +2,12 @@
 
 extern __attribute__((visibility("hidden"))) const char defaults_object[], defaults_class[];
 static const char change_selector[]="observeValueForKeyPath:ofObject:change:context:";
-enum { defaults_observers=8 };
+enum { defaults_observers=16, observe_new=1 };
 struct defaults_registration {
     struct defaults_registration *next;
     const void *weak, *path, *context;
     unsigned long sequence;
+    unsigned long options;
 };
 struct defaults_registry {
     struct defaults_registration *head;
@@ -37,15 +38,15 @@ static void *defaults_allocate(size_t n)
     return p;
 }
 
-static const void *setting_change(struct defaults_registry *r)
+static const void *setting_change(const void *value)
 {
-    if (!r->change) {
-        const void *dict=foundation_export("_OBJC_CLASS_$_NSDictionary",sizeof "_OBJC_CLASS_$_NSDictionary");
-        const void *key=owned_ascii("kind"), *number=appkit_send(CF(OBJC_CLASS_$_NSNumber),"numberWithInt:",1);
-        if (!number || !(r->change=appkit_send(appkit_send(dict,"alloc"),"initWithObjects:forKeys:count:",&number,&key,1UL))) appkit_unsupported();
-        appkit_send(number,"release"); appkit_send(key,"release");
-    }
-    return r->change;
+    const void *dict=foundation_export("_OBJC_CLASS_$_NSDictionary",sizeof "_OBJC_CLASS_$_NSDictionary");
+    const void *keys[]={owned_ascii("kind"),value ? owned_ascii("new") : NULL};
+    const void *values[]={appkit_send(CF(OBJC_CLASS_$_NSNumber),"numberWithInt:",1),value};
+    const void *change=appkit_send(appkit_send(dict,"alloc"),"initWithObjects:forKeys:count:",values,keys,value ? 2UL : 1UL);
+    if (!change) appkit_unsupported();
+    appkit_send(values[0],"release"); appkit_send(keys[0],"release"); appkit_send(keys[1],"release");
+    return change;
 }
 
 static struct defaults_registry *registry(const void *self,int create)
@@ -79,29 +80,49 @@ static void forget_registration(struct defaults_registry *r,struct defaults_regi
     if (!--r->active) connect_store(NULL);
 }
 
+static int matches_path(struct defaults_registration *row,const char *s,size_t n)
+{
+    return row->sequence && (size_t)appkit_send(row->path,"length")==n+7 &&
+           equal_bytes((const char *)appkit_send(row->path,"UTF8String")+7,s,n);
+}
+
 static void defaults_changed(const void *key)
 {
     struct defaults_registry *r=registry(defaults_object,0);
     unsigned long cutoff=r->sequence;
     const char *s=appkit_send(key,"UTF8String");
     size_t n=(size_t)appkit_send(key,"lengthOfBytesUsingEncoding:",4UL);
+    if (!s) return;
+    /* Capture the committed value before any callback can replace it. */
+    const void *change=NULL;
     for (struct defaults_registration *row=r->head;row;row=row->next) {
-        if (!row->sequence || row->sequence>cutoff) continue;
-        const char *p=appkit_send(row->path,"UTF8String");
-        if (!s || (size_t)appkit_send(row->path,"length")!=n+7 || !equal_bytes(p+7,s,n)) continue;
+        if (!row->options || !matches_path(row,s,n)) continue;
+        const void *value=defaults_proxy_get(NULL,NULL,key);
+        if (!value) {
+            const void *const *null=CF(kCFNull);
+            if (!null || !*null) appkit_unsupported();
+            value=*null;
+        }
+        change=setting_change(value);
+        break;
+    }
+    for (struct defaults_registration *row=r->head;row;row=row->next) {
+        if (row->sequence>cutoff || !matches_path(row,s,n)) continue;
         const void *target=appkit_weak_runtime()(OBS_LOAD_RETAINED,row->weak);
         if (!target) { forget_registration(r,row); continue; }
         const void *path=appkit_send(row->path,"retain"); /* callback may unregister itself */
-        appkit_send(target,r->callback,path,defaults_object,setting_change(r),row->context);
+        if (!row->options && !r->change) r->change=setting_change(NULL);
+        appkit_send(target,r->callback,path,defaults_object,row->options ? change : r->change,row->context);
         appkit_send(path,"release"); appkit_send(target,"release");
     }
+    appkit_send(change,"release");
 }
 
 void defaults_observe(const void *self,const char *cmd,const void *target,const void *path,unsigned long options,const void *context)
 {
     (void)cmd;
     const char *abi=action_types(target,change_selector);
-    if (options || !abi || !same_type(abi,"v48@0:8@16@24@32^v40")) appkit_unsupported();
+    if (options>observe_new || !abi || !same_type(abi,"v48@0:8@16@24@32^v40")) appkit_unsupported();
     struct defaults_registry *r=registry(self,1);
     const void *copy=owned_ascii(values_path(path)), *weak=weak_token(target);
     if (!weak || !++r->sequence || r->active==defaults_observers) appkit_unsupported();
@@ -110,7 +131,7 @@ void defaults_observe(const void *self,const char *cmd,const void *target,const 
     if (!row) {
         row=defaults_allocate(sizeof *row); row->next=r->head; r->head=row;
     }
-    *row=(struct defaults_registration){row->next,weak,copy,context,r->sequence};
+    *row=(struct defaults_registration){row->next,weak,copy,context,r->sequence,options};
     if (!r->active++) connect_store(defaults_changed);
 }
 

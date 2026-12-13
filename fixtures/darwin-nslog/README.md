@@ -30,6 +30,12 @@ in `r9`, and `@"stack-six"` at `[rsp+8]` on entry to `NSLog`. The override of
 Before logging, the guest passes a separate `va_list` to
 `-[NSString initWithFormat:arguments:]` and compares the UTF-8 result after
 the variadic helper returns. Exit 4 means the string or callback was wrong.
+It then sends `+[NSString stringWithFormat:]` the same literal format and six
+arguments. The receiver, selector and format occupy `rdi`, `rsi` and `rdx`,
+so the first three objects use `rcx`, `r8` and `r9`. On entry, `nil`, `@"fifth"`
+and `@"stack-six"` are at `[rsp+8]`, `[rsp+16]` and `[rsp+24]`. The guest
+retains the result, drains the autorelease pool and checks the UTF-8 bytes
+and a fresh `description` callback. Failure exits 5 without logging.
 Failure to allocate the instance exits 1; a missing logging callback exits 3.
 
 Run `nslog.macho unsupported` as a separate process (`argc == 2`,
@@ -50,15 +56,15 @@ bash fixtures/darwin-nslog/rebuild.sh \
   .amp/in/orb-backup/nslog-fixture/rebuilt
 ```
 
-The script checks the imports, the three `NSLog` call sites, and the stack
-argument before comparing the binary byte-for-byte. These are host checks,
-not a guest run. The image is 13,768 bytes, with SHA-256
-`b3b548c00f6b26784cb71ec1990d0d3b406c63d9279fa3926c88cf4777821f5f`.
+The script checks the imports, the three `NSLog` call sites, and stack stores
+for `stringWithFormat:` and `NSLog` before comparing the binary byte-for-byte.
+These are host checks, not a guest run. The image is 14,024 bytes, with SHA-256
+`48c1227761ffa274e329a665e84e9aa27e90281556a1dc659f58b0032e860c95`.
 `LC_MAIN.entryoff` is `0x9c0` (`main(int argc, char **argv)`).
 
 | Dylib ordinal | Dependency | Imports |
 | --- | --- | --- |
-| 1 | `/usr/lib/libobjc.A.dylib` | `_OBJC_CLASS_$_NSObject`, `_OBJC_METACLASS_$_NSObject`, `__objc_empty_cache`, `_objc_msgSend` |
+| 1 | `/usr/lib/libobjc.A.dylib` | `_OBJC_CLASS_$_NSObject`, `_OBJC_METACLASS_$_NSObject`, `__objc_empty_cache`, `_objc_msgSend`, `_objc_autoreleasePoolPush` (lazy), `_objc_autoreleasePoolPop` (lazy) |
 | 2 | `/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation` | `___CFConstantStringClassReference` (ten literal class pointers) |
 | 3 | `/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation` | `_OBJC_CLASS_$_NSString`, `_NSLog` (lazy) |
 | 4 | `/usr/lib/libSystem.B.dylib` | `_strcmp` (lazy), `dyld_stub_binder` |

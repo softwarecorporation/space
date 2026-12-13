@@ -251,6 +251,47 @@ void *workspace_icon(struct darwin_launch_slot *workspace,const char *cmd,const 
     return workspace_package(workspace,cmd,name) ? application_icon() : NULL;
 }
 
+/* One bit per pixel, top to bottom. Unknown types get a folded document. */
+void *workspace_type_icon(struct darwin_launch_slot *workspace,const char *cmd,const void *type)
+{
+    (void)cmd;
+    extern __attribute__((visibility("hidden"))) const char image_class[];
+    static const uint16_t document[16]={0,0x1fc0,0x1040,0x1060,0x1050,0x1078,0x1008,0x1f88,
+        0x1008,0x1f88,0x1008,0x1e08,0x1008,0x1008,0x1ff8,0};
+    static const uint16_t home[16]={0,0x0180,0x03c0,0x0660,0x0c30,0x1818,0x300c,0x6006,
+        0x1818,0x1818,0x1bd8,0x1a58,0x1a58,0x1a58,0x1e78,0};
+    static const uint16_t lock[16]={0,0x03c0,0x0660,0x0c30,0x0c30,0x0c30,0x1ff8,0x3ffc,
+        0x3ffc,0x3e7c,0x3e7c,0x3e7c,0x3ffc,0x3ffc,0x1ff8,0};
+    if (workspace!=workspace_shared(workspace_class) || !type) appkit_unsupported();
+    if (!(*(const uint32_t *)0x4ffffff8 & (1u<<7))) return NULL;
+    const void *(*create)(const void *,const uint8_t *,long)=CF(CFDataCreate);
+    if (!create || !CF(CFRelease)) return NULL;
+    const uint16_t *rows=document;
+    int open=0;
+    if ((size_t)appkit_send(type,"lengthOfBytesUsingEncoding:",4UL)==6) {
+        struct text_span code={appkit_send(type,"UTF8String"),6};
+        if (!code.p) return NULL;
+        open=text_equal(code,"'ulck'");
+        if (open || text_equal(code,"'lock'")) rows=lock;
+        if (text_equal(code,"'thom'")) rows=home;
+    }
+    struct tiff t;
+    for (size_t i=0;i<sizeof header;++i) ((uint8_t *)&t.header)[i]=((const uint8_t *)&header)[i];
+    for (unsigned y=0;y<side;++y) {
+        unsigned bits=rows[y];
+        if (open && (y==4 || y==5)) bits &= ~0x30u;
+        for (unsigned x=0;x<side;++x) {
+            uint8_t *p=t.rgba+4*(side*y+x);
+            p[0]=36; p[1]=55; p[2]=76; p[3]=(bits & (0x8000u>>x)) ? 255 : 0;
+        }
+    }
+    const void *data=create(NULL,(const uint8_t *)&t,sizeof t);
+    if (!data) return NULL;
+    struct image *image=new_instance(image_class);
+    image->tiff=data; image->w=image->h=side;
+    return appkit_borrow(image);
+}
+
 long open_panel_run(struct open_panel *p)
 {
     const void *types=p->save.types,*dir=p->save.directory;

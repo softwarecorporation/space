@@ -296,9 +296,12 @@ extern string_equal, string_get_cstring, string_read_file, string_split
 extern string_uppercase
 align 8, db 0
 string_class_methods:
-    dd 24, 2
+    dd 24, 3
     dq from_utf8_sel, encoding_type, string_from_utf8
     dq .read, json_data_type, string_read_file
+    dq .format, lookup_type, string_with_format
+extern string_with_format
+.format: db 'stringWithFormat:',0
 .read: db 'stringWithContentsOfFile:encoding:error:',0
 from_utf8_sel: db 'stringWithUTF8String:',0
 bundle_name equ bundle_export + 14 ; public name after _OBJC_CLASS_$_

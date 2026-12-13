@@ -17,6 +17,30 @@ extern const char openMeta[] asm("_OBJC_METACLASS_$_NSOpenPanel");
 
 enum { DirectDelivery = 2 };
 
+static int typeIcons(NSWorkspace *workspace) {
+    NSString *types[] = {@"'thom'", @"'lock'", @"'ulck'", @"unknown"};
+    // Sample the roof, shackle, lock body and folded document edge.
+    const unsigned expected[] = {3, 6, 4, 8};
+    for (unsigned i = 0; i < 4; ++i) {
+        NSImage *icon = [workspace iconForFileType:types[i]];
+        NSData *data = icon.TIFFRepresentation;
+        const uint8_t *p = data.bytes;
+        if (icon.size.width != 16 || icon.size.height != 16 || icon.isTemplate ||
+            data.length < 1024 + 8 || memcmp(p, "II*\0", 4)) return 0;
+        p += data.length - 1024;
+        unsigned sample = 0;
+        const unsigned positions[] = {7*16+1, 4*16+10, 8*16+5, 1*16+4};
+        for (unsigned j = 0; j < 4; ++j)
+            if (p[4*positions[j]+3] == 255) sample |= 1u << j;
+        if (sample != expected[i]) return 0;
+        icon.template = YES;
+        icon.size = NSMakeSize(8, 8);
+        NSImage *fresh = [workspace iconForFileType:types[i]];
+        if (fresh.isTemplate || fresh.size.width != 16) return 0;
+    }
+    return 1;
+}
+
 @interface OpenWithProbe : NSObject <NSApplicationDelegate> {
 @public
     NSOpenPanel *picker;
@@ -201,6 +225,10 @@ int main(int argc, char **argv) {
             NSString *app = @"/Applications/Panel.app";
             if (![workspace isFilePackageAtPath:app] || [workspace iconForFile:app]) return 25;
             if ([NSApplication sharedApplication].applicationIconImage) return 26;
+            if (!typeIcons(workspace)) return 27;
+            NSDictionary *icons = @{@"Home": @"'thom'"};
+            NSString *missing = [NSMenuItem separatorItem].toolTip;
+            if (missing || icons[missing] || !icons[@"Home"]) return 28;
             return 0;
         }
         Class cls = NSOpenPanel.class;

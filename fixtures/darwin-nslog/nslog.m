@@ -33,8 +33,15 @@ int main(int argc, char **argv) {
     if (!probe) return 1;
     NSString *message = formatted(@"100%%: %@ | %@ | %@ | %@ | %@ | %@",
                                   @"first", @"caf\u00e9", probe, nil, @"fifth", @"stack-six");
-    if (!message || !described || strcmp(message.UTF8String,
-        "100%: first | café | from-description | (null) | fifth | stack-six")) return 4;
+    const char *expected = "100%: first | café | from-description | (null) | fifth | stack-six";
+    if (!message || !described || strcmp(message.UTF8String, expected)) return 4;
+    [message release];
+    described = 0;
+    @autoreleasepool {
+        message = [[NSString stringWithFormat:@"100%%: %@ | %@ | %@ | %@ | %@ | %@",
+                    @"first", @"caf\u00e9", probe, nil, @"fifth", @"stack-six"] retain];
+    }
+    if (!message || !described || strcmp(message.UTF8String, expected)) return 5;
     [message release];
     described = 0;
     NSLog(@"nslog literal");

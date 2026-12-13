@@ -18,7 +18,7 @@ static id expected;
 - (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)ctx {
     if (_cmd!=@selector(observeValueForKeyPath:ofObject:change:context:) || object!=observed || strcmp([path UTF8String],"values.SpaceKVOProbe") ||
         (ctx!=&first && ctx!=&second) || [[change objectForKey:NSKeyValueChangeKindKey] unsignedIntegerValue]!=NSKeyValueChangeSetting ||
-        [change objectForKey:@"old"] || [change objectForKey:@"new"] ||
+        [change objectForKey:@"old"] || [change objectForKey:@"new"]!=(ctx==&second ? (expected ?: (id)kCFNull) : nil) ||
         [[observed defaults] objectForKey:@"SpaceKVOProbe"]!=expected) exit(12);
     ++*(unsigned *)ctx;
 }
@@ -30,8 +30,8 @@ static int observation(const char *mode) {
     NSString *key=@"SpaceKVOProbe", *path=[[@"values." stringByAppendingString:key] retain];
     [d removeObjectForKey:key];
     [observed addObserver:target forKeyPath:!strcmp(mode,"nested") ? @"values.a.b" : path
-                  options:!strcmp(mode,"options") ? NSKeyValueObservingOptionNew : 0 context:&first];
-    [observed addObserver:target forKeyPath:path options:0 context:&second];
+                  options:!strcmp(mode,"options") ? NSKeyValueObservingOptionOld : 0 context:&first];
+    [observed addObserver:target forKeyPath:path options:NSKeyValueObservingOptionNew context:&second];
     if (!strcmp(mode,"wrong-context")) { [observed removeObserver:target forKeyPath:path context:NULL]; return 13; }
     if (first || second) return 14;
     expected=(id)kCFBooleanTrue;

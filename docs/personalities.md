@@ -288,9 +288,16 @@ represented URL, hides the unavailable authentication control and connects
 the volumes submenu. Sloth clears every access-mode menu row, including
 the separator. Clearing a separator keeps it disabled and unchecked;
 nonzero separator states and writes to bound states remain unsupported.
-Two focused launches now reach `+[NSString stringWithFormat:]` at
-`0x100001b00` while building CoreTypes icon paths. Both exit 127 before
-Sloth runs the helper. No authorization function or process list is supplied.
+Sloth now formats CoreTypes paths and populates the filter menu. A nil
+tooltip on a separator misses the icon dictionary without permitting nil
+keys in writes. `NSWorkspace iconForFileType:` produces independent 16×16
+guest TIFF images for quoted `thom`, `lock` and `ulck` codes and a generic
+document otherwise. It does not read host icons or grant file access.
+The [panel client](../fixtures/darwin-open-panel/client.m) samples the alpha
+channel and checks size and template isolation without a selected app icon.
+Two focused launches finished the twelve defaults registrations and reached
+`setDoubleAction:` at `0x10000b5ea`. Both exited 127 before Sloth ran the
+helper. No authorization function or process list is supplied.
 
 The linked main stack grows down from `0x60010000` to `0x5ff90000`
 (512 KiB, user RW/NX). The loader clears it on entry and return without
@@ -1181,12 +1188,15 @@ guest stderr. Foundation accepts literal text, `%%` and `%@`. It sends
 `description` to non-nil objects and formats nil as `(null)`. Unsupported
 conversions and bodies larger than 4095 UTF-8 bytes stop the guest with status
 127 before writing the line. No timestamp, host logging or log file is implied.
-The four variadic diagnostic entries save only integer argument registers
+The variadic entries save only integer argument registers
 to fit the XML build's 16 read-only executable body pages. Adding floating-point
 conversions would also require saving the XMM arguments at those entries.
 `-[NSString initWithFormat:arguments:]` uses the same bounded conversions
 with the caller's x86-64 `va_list`, copies the result without a trailing
 newline, and rejects embedded NULs in the concrete C-string representation.
+`+[NSString stringWithFormat:]` returns the same result autoreleased. The
+[SDK client](../fixtures/darwin-nslog/) checks six objects across register
+and stack arguments and retains the result through a pool drain.
 
 [`NSSearchPathForDirectoriesInDomains`](../fixtures/darwin-search-dirs/) searches the activation's read-only
 namespace. A local `NSApplicationDirectory` or `NSAllApplicationsDirectory`
@@ -1807,11 +1817,13 @@ send messages to the standard defaults object rather than maintaining a second
 store. The [SDK client](../fixtures/darwin-defaults-controller/) checks immediate
 writes in both directions and a fresh store after relaunch. Signed Sparkle
 registers for changes to two `values.<key>` paths with options zero. For up to
-eight main-context registrations, AppKit copies the ASCII path and holds a
+16 main-context registrations, AppKit copies the ASCII path and holds a
 weak observer token. The activation-local CFPreferences store calls its PCH1
 listener after unlocking when a current-application write changes the stored
 object identity. The listener sends the original context, controller, path and
-an immutable setting-change dictionary to matching live observers. Removing a
+an immutable setting-change dictionary to matching live observers. Observers
+requesting `NSKeyValueObservingOptionNew` also receive the committed value
+under `new`, or `NSNull` for removal, captured before callback dispatch. Removing a
 registration disconnects that observation; the last removal detaches the hook.
 Deferred edits, nested paths, other KVO options, worker writes to an observed
 domain, and cross-process preferences notifications are not implemented. The
