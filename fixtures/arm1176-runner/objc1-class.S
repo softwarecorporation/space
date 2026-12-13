@@ -127,6 +127,8 @@ library /System/Library/Frameworks/UIKit.framework/UIKit,229<<16,1<<16
 .set extra_stub,1
 #elif defined(SEAT_CLIENT)
 .set imports,4
+#elif defined(PIPE_READER)
+.set imports,10
 #elif defined(PROGRESS_SDK)
 .set imports,3
 #else
@@ -364,6 +366,10 @@ empty: .byte 0
 .org 0x4a00
 .incbin "image-names.bin"
 #endif
+#ifdef PIPE_READER
+.org 0x4a00
+.incbin "reader-args.bin"
+#endif
 #ifdef ITEM_SDK
 .org 0x4a00
 .incbin "item-names.bin"
@@ -580,6 +586,11 @@ symbols: .long sendname-strings,0x01010001,0
 .long exitname-strings,0x02000001,0
 #ifdef POOL_SDK
 pool_symbol: .long dependency_name-strings,((2+foundation_cmd+dep_cmd)<<24)|1,0
+#ifdef PIPE_READER
+.irp fn,pipe,fork,dup2,close,execve,read,write,waitpid
+.long \fn\()name-strings,0x02000001,0
+.endr
+#endif
 #ifdef PROGRESS_SDK
 .long stretname-strings,0x01000001,0
 #endif
@@ -615,6 +626,8 @@ indirect: .long 4,0,4,0,1,2,3,5,6,7
 indirect: .long 0,0,1
 #ifdef SEAT_CLIENT
 .long 2,3
+#elif defined(PIPE_READER)
+.long 3,4,5,6,7,8,9,10
 #elif defined(PROGRESS_SDK)
 .long 3
 #endif
@@ -648,6 +661,10 @@ atname: .asciz "_atexit"
 #endif
 #ifdef EVENT_CLIENT
 locationname: .asciz "_GSEventGetLocationInWindow"
+#elif defined(PIPE_READER)
+.irp fn,pipe,fork,dup2,close,execve,read,write,waitpid
+\fn\()name: .asciz "_\fn"
+.endr
 #elif defined(LAUNCH_CLIENT)
 .irp fn,forkpty,read,write,close,wait
 \fn\()name: .asciz "_\fn"

@@ -403,6 +403,25 @@ run(*pack,'thread.bin',f'20:{out/"thread.macho"}',lib,f'45:{a.translator.resolve
 boot(out/'thread.bin',[('darwinrun thread',sdk_header+'ARM interpreted _exit\ndarwin: process exit 150')]*2,
      out/'thread.log')
 
+sdk_observer('pipe-reader-sdk','--defsym=state=0x6008')
+run('llvm-objcopy-19','--dump-section','.rodata=reader-args.bin','pipe-reader-sdk.elf')
+work=symbols('pipe-reader-sdk.elf')['work']
+app=out/'Reader.app'; app.mkdir(exist_ok=True)
+(app/'Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable':'reader'}))
+run('clang-19','-target','armv6-none-eabi','-DFOUNDATION_CLIENT','-DPOOL_SDK',f'-DTHREAD_IMP={work}',
+    '-DPIPE_READER','-DDEP_CLASS="NSThread"','-c',here/'objc1-class.S','-o','reader.o')
+run('clang-19','-target','armv6-none-eabi','-c',here/'exec-child.S','-o','child.o')
+for name in ('reader','child'):
+    run('ld.lld-19','-m','armelf','-Ttext=0','--oformat=binary',name+'.o','-o',app/name)
+reader_header=sdk_header.replace('imports 3 indirect 3','imports 11 indirect 11')
+reader=bytearray((app/'reader').read_bytes())
+for mode,label in enumerate(('reader','reader-cancel')):
+    struct.pack_into('<I',reader,symbols('reader.o')['mode'],mode)
+    (app/'reader').write_bytes(reader)
+    run(*pack,label+'.bin',f'20:{app}',lib,f'45:{a.translator.resolve()}','--bundle-resource','child')
+    boot(out/(label+'.bin'),[('darwinrun reader',reader_header+'ARM interpreted _exit\ndarwin: process exit 151')]*2,
+         out/(label+'.log'))
+
 sdk_observer('loupe-sdk')
 for name,flags,status in [('loupe',[],141),('loupe-override',['-DLOUPE_OVERRIDE'],142)]:
     if flags:
