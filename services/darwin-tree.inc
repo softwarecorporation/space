@@ -1,7 +1,9 @@
 /* An arrangement owns its nodes, not copies of the guest's model objects. */
 extern __attribute__((visibility("hidden"))) const char tree_node_class[];
 struct tree_node {
-    const void *isa, *proxy, *model, *reserved[2], *children;
+    const void *isa, *proxy, *model, *reserved;
+    struct tree_node *selection; /* Root only: borrowed from this arrangement's descendants. */
+    const void *children;
     struct tree_node *parent;
     unsigned long flags;
 };

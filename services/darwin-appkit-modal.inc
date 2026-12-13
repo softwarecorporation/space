@@ -361,7 +361,7 @@ static void paint_control(struct projected_control *c,const struct modal *m,int 
             x+=hi(1,(r.w-width)/2);
         }
     } else if (c->isa!=field_class) appkit_unsupported();
-    draw_text(s,r,x,y0,y1,c->isa==field_class ? field_ink((struct projected_field *)c) : ink);
+    draw_text(s,r,x,y0,y1,c->disabled ? 0x676f76 : c->isa==field_class ? field_ink((struct projected_field *)c) : ink);
 }
 
 #ifdef SPACE_APPKIT_CATALOG
@@ -516,6 +516,15 @@ static struct darwin_launch_slot *modal_slot(const void *app)
     return main_slot(win_class);
 }
 
+signed char control_enabled(const struct projected_control *c) { return !c->disabled; }
+void control_set_enabled(struct projected_control *c,const char *cmd,signed char enabled)
+{
+    (void)cmd;
+    if (libsystem_context()!=0) appkit_unsupported();
+    c->disabled=!enabled;
+}
+static int unavailable(const struct projected_control *c) { return c->hidden || c->disabled; }
+
 signed char button_hidden(const struct projected_control *c) { return c->hidden; }
 void button_set_hidden(struct projected_control *c,const char *cmd,signed char hidden)
 {
@@ -612,7 +621,7 @@ static struct projected_control *next_control(const struct modal *m,enum travers
     for (size_t i=0;i<n;++i) {
         size_t index=direction==backward_control ? n-1-i : i;
         struct projected_control *c=appkit_send(rows,"objectAtIndex:",index);
-        if (c->hidden || (c->isa!=button_class && (use_return || c->isa!=search_class))) continue;
+        if (unavailable(c) || (c->isa!=button_class && (use_return || c->isa!=search_class))) continue;
         if (use_return) {
             struct button_cell *cell=((struct projected_button *)c)->cell;
             if (!cell || !cell->key || (size_t)appkit_send(cell->key,"lengthOfBytesUsingEncoding:",4UL)!=1) continue;
@@ -660,7 +669,7 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
         parent->focus=focus;
     }
     struct modal m={.w=w,.focus=w->initial,.mode=mode};
-    if (m.focus && m.focus->hidden) m.focus=NULL;
+    if (m.focus && unavailable(m.focus)) m.focus=NULL;
     m.work=mode==startup_window || mode==modal_alert || mode==menu_tracking || parent;
     if (mode==open_dialog && !parent) {
         /* Fixed SHOW accepts NULL. A deferred work loan instead requires
@@ -697,7 +706,7 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
             if ((v>>32)>=(unsigned)b->pitch || (unsigned)v>=(unsigned)b->rows) appkit_unsupported();
             int x=(int)(v>>32)-b->x,y=(int)v-b->y;
             struct projected_control *hit=projected_hit_test(w->content,NULL,(struct view_point){x,b->height-1-y});
-            pointed=hit && (hit->isa==button_class || hit->isa==search_class) ? hit : NULL;
+            pointed=hit && !unavailable(hit) && (hit->isa==button_class || hit->isa==search_class) ? hit : NULL;
             m.hit=pointed;
             /* Initial seat entry must not override the keyboard selection. */
             if (mode==menu_tracking && op==2 && !m.pressed) m.focus=pointed;
@@ -738,14 +747,14 @@ static long window_loop(const void *app,struct projected_window *w,struct projec
         } else appkit_unsupported();
         if (edited) appkit_send(default_center(),"postNotificationName:object:",text_change_string,m.focus);
         if (m.stopped) break;
-        if (activate && !activate->hidden && gen==m.generation) {
+        if (activate && !unavailable(activate) && gen==m.generation) {
             if (mode==modal_alert && activate==choice) stop_modal(app,NULL,1000); /* NSAlertFirstButtonReturn */
             else if (mode==open_dialog) stop_modal(app,NULL,activate==choice);
             else if (mode==menu_tracking) stop_modal(app,NULL,activate->uid);
             else appkit_send(activate,"performClick:",app);
         }
-        if (m.focus && m.focus->hidden) m.focus=NULL;
-        if (pointed && pointed->hidden) pointed=m.hit=m.pressed=NULL;
+        if (m.focus && unavailable(m.focus)) m.focus=NULL;
+        if (pointed && unavailable(pointed)) pointed=m.hit=m.pressed=NULL;
         /* A callback can withdraw and reattach the window. Never carry a
          * pointer hit or input ticket across that focus boundary. */
         if (gen!=m.generation) {

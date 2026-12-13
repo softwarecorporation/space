@@ -48,6 +48,33 @@ long outline_row(struct outline_view *v,SEL cmd,const void *item)
     struct outline_cursor c={.row=-1,.item=item};
     return outline_find(v,&c) ? c.next : -1;
 }
+long outline_selected_row(struct outline_view *v)
+{
+    struct tree_node *root=v->tree ? tree_arranged(v->tree) : NULL;
+    if (!root || !root->selection) return -1;
+    struct outline_cursor c={.row=-1,.item=root->selection};
+    return outline_walk(root,&c,0) ? c.next : -1;
+}
+long outline_selected_count(struct outline_view *v) { return outline_selected_row(v)>=0; }
+signed char outline_is_selected(struct outline_view *v,SEL cmd,long row)
+{
+    (void)cmd;
+    return row>=0 && outline_selected_row(v)==row;
+}
+void outline_select(struct outline_view *v,SEL cmd,long row,signed char extend)
+{
+    struct tree_node *item=outline_item(v,cmd,row);
+    if (!item || extend) appkit_unsupported();
+    v->tree->root->selection=item;
+}
+void outline_deselect_all(struct outline_view *v)
+{
+    if (v->tree && v->tree->root) v->tree->root->selection=NULL;
+}
+void outline_deselect(struct outline_view *v,SEL cmd,long row)
+{
+    if (outline_is_selected(v,cmd,row)) outline_deselect_all(v);
+}
 static struct tree_node *outline_member(struct outline_view *v,const void *item)
 {
     return outline_find(v,&(struct outline_cursor){.row=-1,.item=item});
@@ -74,7 +101,10 @@ void outline_collapse(struct outline_view *v,SEL cmd,const void *item)
 {
     (void)cmd;
     struct tree_node *n=outline_member(v,item);
-    if (n) n->flags=0;
+    if (!n) return;
+    n->flags=0;
+    for (struct tree_node *p=v->tree->root->selection;p;p=p->parent)
+        if (p->parent==n) { outline_deselect_all(v); break; }
 }
 const void *outline_columns(struct outline_view *v)
 {

@@ -296,14 +296,25 @@ document otherwise. It does not read host icons or grant file access.
 The [panel client](../fixtures/darwin-open-panel/client.m) samples the alpha
 channel and checks size and template isolation without a selected app icon.
 Two focused launches finished the twelve defaults registrations, configured
-the outline, updated the disclosure button and entered `refresh:`. Both
-exited 127 at `deselectAll:` (`0x10000b76b`) before Sloth ran the helper.
+the outline, updated the disclosure button and entered `refresh:`. Sloth
+clears selection, disables controls, sets the outline alpha to 0.5 and
+centers the progress indicator. Both launches exited 127 at the indicator's
+`setAutoresizingMask:` (`0x10000b95a`) before Sloth ran the helper.
 The [connected SDK client](../fixtures/darwin-application-main/connected.m)
 checks that an outline stores and clears its double action and keeps local
 and external drag masks separate. These are table settings only. They do
 not dispatch double clicks or grant drag access. Button `intValue` shares
 the two-state cell and its existing defaults binding. No authorization
 function or process list is supplied.
+
+The outline supports a single visible selection via `selectRow:byExtendingSelection:`
+with extension off. The arrangement root borrows the selected node, so replacing
+the tree cannot transfer selection to an unrelated row. Collapsing an ancestor
+clears the hidden selection. The SDK client checks both deselection methods,
+replacement, collapse and rebuild. Table alpha is stored and readable; the
+process tree is not yet painted. Disabled controls skip focus traversal, Return,
+pointer activation and `performClick:`. The [modal guest](../fixtures/darwin-dialog/)
+checks that restoring the control also restores its action.
 
 The linked main stack grows down from `0x60010000` to `0x5ff90000`
 (512 KiB, user RW/NX). The loader clears it on entry and return without

@@ -19,6 +19,7 @@ struct table_view {
     unsigned char reserved[16];
     SEL double_action;
     unsigned long drag_mask[2];
+    double alpha;
 };
 struct outline_view {
     struct table_view table;
@@ -28,8 +29,16 @@ struct outline_view {
     struct delegate_slot delegate, source;
 };
 _Static_assert(sizeof(struct scroll_part)==48 && sizeof(struct scroll_container)==96 &&
-    sizeof(struct scroll_clip)==128 && sizeof(struct table_view)==112 && sizeof(struct outline_view)==168 &&
+    sizeof(struct scroll_clip)==128 && sizeof(struct table_view)==120 && sizeof(struct outline_view)==176 &&
     sizeof(struct table_header_view)==56,"scroll view layout");
+
+double table_alpha(struct table_view *v) { return v->alpha; }
+void table_set_alpha(struct table_view *v,SEL cmd,double alpha)
+{
+    (void)cmd;
+    if (libsystem_context()!=0 || __builtin_isnan(alpha)) appkit_unsupported();
+    v->alpha=alpha<0 ? 0 : alpha>1 ? 1 : alpha;
+}
 
 SEL table_double_action(struct table_view *v) { return v->double_action; }
 void table_set_double_action(struct table_view *v,SEL cmd,SEL action)
@@ -122,6 +131,7 @@ static void build_scroll(struct main_nib *g,unsigned slot)
         if (o->parent!=root->uid && !(o->kind==nib_outline && p->objects[nib_index(g,o->parent)].parent==root->uid)) continue;
         struct scroll_part *v=g->objects[i]=new_instance(g->classes[i]);
         v->frame=projected_rect(o->frame);
+        if (o->kind==nib_outline) ((struct table_view *)v)->alpha=1;
         if (o->kind==nib_header || o->kind==nib_outline) documents[o->ordinal]=v;
         else parts[o->ordinal]=v;
         if (o->kind==nib_clip) ((struct scroll_clip *)v)->bounds=projected_rect(o->clip_bounds);

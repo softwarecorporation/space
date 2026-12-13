@@ -114,8 +114,10 @@ changes the source string and verifies the copy through both button and cell.
 This launch also adds a two-state `NSButtonTypeSwitch`. Tab and Space check
 it. The callback hides and restores the window twice idempotently, checking
 that the same modal regains a new graphics context. The driver checks that
-the switch stays checked without focus, then clicks its label to uncheck it.
-Return activates the separate default button. On the fourth launch, Tab
+the switch stays checked without focus. While checked, Finish review is dimmed,
+ignores Return and pointer clicks, and is skipped by Tab. Clicking the switch
+label unchecks it and restores the button. Return then closes the dialog.
+On the fourth launch, Tab
 skips the vertical `NSBox` separator and focuses `NSSearchField`. The test
 checks both separator frames and the surrounding pixels for a single centered
 rule. Typing `a bc` and Backspace updates the visible

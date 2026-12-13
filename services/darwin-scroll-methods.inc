@@ -12,7 +12,7 @@ style_names scroller, 'NSScroller'
 appkit_class scroller, control_class, control_meta, 88, scroller_methods, 0, 88
 section .rodata
 style_names table, 'NSTableView'
-appkit_class table, control_class, control_meta, 112, table_methods, 0, 88
+appkit_class table, control_class, control_meta, 120, table_methods, 0, 88
 section .rodata
 style_names outline, 'NSOutlineView'
 align 8, db 0
@@ -25,7 +25,7 @@ outline_properties: dd 16,3
 .source: db 'dataSource',0
 global outline_set_source_sel
 outline_set_source_sel: db 'setDataSource:',0
-appkit_class outline, table_class, table_meta, 168, outline_methods, 0, 112, outline_properties
+appkit_class outline, table_class, table_meta, 176, outline_methods, 0, 120, outline_properties
 section .rodata
 style_names table_header, 'NSTableHeaderView'
 appkit_class table_header, view_class, view_meta, 56, header_methods, 0, VIEW_SIZE, popup_properties
@@ -59,15 +59,20 @@ scroller_methods: dd 24,2
     dq enclosing_sel, object_types, projected_word40
     dq target_sel, object_types, projected_word40
 extern table_double_action, table_set_double_action, table_drag_mask, table_set_drag_mask
+extern table_alpha, table_set_alpha
 table_methods: dd 24,(.end-$-8)/24
     dq enclosing_sel, object_types, enclosing_scroll
     dq .header, object_types, table_header
+    dq .alpha, double_type, table_alpha
+    dq .set_alpha, set_constant_type, table_set_alpha
     dq .double, sel_type, table_double_action
     dq .set_double, set_sel_type, table_set_double_action
     dq .drag, .drag_type, table_drag_mask
     dq .set_drag, .set_drag_type, table_set_drag_mask
 .end:
 .header: db 'headerView',0
+.alpha: db 'alphaValue',0
+.set_alpha: db 'setAlphaValue:',0
 .double: db 'doubleAction',0
 .set_double: db 'setDoubleAction:',0
 .drag: db 'draggingSourceOperationMaskForLocal:',0
@@ -89,6 +94,8 @@ extern outline_rows, outline_item, outline_row, outline_level, outline_expandabl
 extern outline_expanded, outline_expand, outline_collapse, outline_dealloc
 extern outline_columns, outline_column_count, outline_column, outline_column_index
 extern outline_delegate, outline_set_delegate, outline_source, outline_set_source
+extern outline_select, outline_deselect, outline_deselect_all
+extern outline_selected_row, outline_selected_count, outline_is_selected
 align 8, db 0
 outline_methods: dd 24,(.end-$-8)/24
     dq delegate_sel, object_types, outline_delegate
@@ -102,6 +109,12 @@ outline_methods: dd 24,(.end-$-8)/24
     dq .column, get_key_type, outline_column
     dq .index, run_modal_type, outline_column_index
     dq .rows, integer_type, outline_rows
+    dq .select, .select_type, outline_select
+    dq .deselect, index_void_type, outline_deselect
+    dq .clear, setter_types, outline_deselect_all
+    dq .selected, integer_type, outline_selected_row
+    dq .selected_count, integer_type, outline_selected_count
+    dq .is_selected, .is_selected_type, outline_is_selected
     dq .item, index_object_type, outline_item
     dq .row, run_modal_type, outline_row
     dq .level, .level_type, outline_level
@@ -116,6 +129,14 @@ outline_methods: dd 24,(.end-$-8)/24
 .column: db 'tableColumnWithIdentifier:',0
 .index: db 'columnWithIdentifier:',0
 .rows: db 'numberOfRows',0
+.select: db 'selectRow:byExtendingSelection:',0
+.select_type: db 'v28@0:8q16c24',0
+.deselect: db 'deselectRow:',0
+.clear: db 'deselectAll:',0
+.selected: db 'selectedRow',0
+.selected_count: db 'numberOfSelectedRows',0
+.is_selected: db 'isRowSelected:',0
+.is_selected_type: db 'c24@0:8q16',0
 .item: db 'itemAtRow:',0
 .row: db 'rowForItem:',0
 .level: db 'levelForRow:',0

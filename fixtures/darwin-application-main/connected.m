@@ -197,6 +197,17 @@ static unsigned comparisons;
 static BOOL outlineRow(NSOutlineView *view, NSInteger row, NSTreeNode *node, NSInteger level) {
     return [view itemAtRow:row]==node && [view rowForItem:node]==row && [view levelForRow:row]==level;
 }
+static BOOL outlineSelection(NSOutlineView *view, NSInteger row) {
+    return view.selectedRow==row && view.numberOfSelectedRows==(row!=-1) &&
+        [view isRowSelected:0]==(row==0) && [view isRowSelected:1]==(row==1);
+}
+static BOOL selectOutlineRow(NSOutlineView *view, NSInteger row) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    [view selectRow:row byExtendingSelection:NO];
+#pragma clang diagnostic pop
+    return outlineSelection(view,row);
+}
 #endif
 static BOOL treeOrder(SpectacleAppDelegate *delegate, id first, id second) {
 #ifdef SCROLL
@@ -437,6 +448,12 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     if (headerClip.documentView!=header || outline.headerView!=header || header.tableView!=outline ||
         !childFrame(header,headerClip,0,0,848,17)) exit(134);
     if (outline.doubleAction) exit(165);
+    if (!outline.enabled || outline.alphaValue!=1) exit(178);
+    outline.enabled=NO;
+    outline.alphaValue=0.5;
+    if (outline.enabled || outline.alphaValue!=0.5) exit(179);
+    outline.enabled=YES;
+    outline.alphaValue=1;
     outline.doubleAction=@selector(terminate:);
     if (outline.doubleAction!=@selector(terminate:)) exit(166);
     outline.doubleAction=NULL;
@@ -551,6 +568,10 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     NSButton *prefs=[children objectAtIndex:2], *quit=[children objectAtIndex:3];
 #ifdef DISCLOSURE
     if (prefs.action!=@selector(disclosureChanged:) || prefs.title.length || prefs.state!=NSOffState) exit(72);
+    prefs.enabled=NO;
+    [prefs performClick:nil];
+    if (prefs.enabled || prefs.state!=NSOffState || !quit.enabled) exit(180);
+    prefs.enabled=YES;
     quit.intValue=1;
     if (quit.cell.state!=NSOnState || quit.intValue!=1) exit(169);
     quit.intValue=0;
@@ -659,16 +680,26 @@ static BOOL selected(NSPopUpButton *button, NSInteger index, NSString *title) {
     [outline expandItem:parent];
     if (outline.numberOfRows!=2 || ![outline isItemExpanded:parent] || !outlineRow(outline,0,parent,0) ||
         !outlineRow(outline,1,leaf,1) || [outline isExpandable:leaf] || leaf.representedObject!=rows[0][@"children"][0]) exit(136);
+    if (!outlineSelection(outline,-1) || !selectOutlineRow(outline,0) || !selectOutlineRow(outline,1)) exit(171);
+    [outline deselectRow:0];
+    if (!outlineSelection(outline,1)) exit(172);
+    [outline deselectRow:1];
+    if (!outlineSelection(outline,-1) || !selectOutlineRow(outline,0)) exit(173);
+    [outline deselectAll:nil];
+    if (!outlineSelection(outline,-1) || !selectOutlineRow(outline,1)) exit(174);
     [outline collapseItem:parent];
     if (outline.numberOfRows!=1 || [outline isItemExpanded:parent] || [outline rowForItem:leaf]!=-1) exit(137);
+    if (!outlineSelection(outline,-1)) exit(175);
     [outline expandItem:parent];
     if (!outlineRow(outline,1,leaf,1)) exit(138);
+    if (!outlineSelection(outline,-1) || !selectOutlineRow(outline,1)) exit(176);
 #endif
     // Change only the delegate getters' backing arrays, never the controller.
     rows=@[@{@"name":@"alpha"}, @{@"name":@"z"}];
     if (!treeOrder(self,rows[0],rows[1])) exit(116);
 #ifdef SCROLL
     if ([outline rowForItem:parent]!=-1 || [outline rowForItem:leaf]!=-1) exit(139);
+    if (!outlineSelection(outline,-1)) exit(177);
     NSTreeNode *unsorted=[outline itemAtRow:0];
 #endif
     orders=@[[NSSortDescriptor sortDescriptorWithKey:@"name" ascending:YES comparator:^NSComparisonResult(id a,id b) {

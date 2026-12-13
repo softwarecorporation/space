@@ -106,6 +106,7 @@ static BOOL hideOnFinish;
         [NSApp stopModalWithCode:99];
         return;
     }
+    finish.enabled = sender.state == NSOffState;
     if (changes == 0) {
         NSGraphicsContext *original = [window.graphicsContext retain];
         BOOL valid = original && !NSApp.hidden;
@@ -138,6 +139,7 @@ static BOOL hideOnFinish;
     ++changes;
 }
 - (void)finishReview:(id)sender {
+    if (!finish.enabled) { [NSApp stopModalWithCode:99]; return; }
     if (sender != finish || finish.target != self || NSApp.modalWindow != window) return;
     if (notify && (changes != 2 || notify.state != NSOffState)) return;
     if (search && (changes != 2 || ![search.stringValue isEqualToString:@""])) return;

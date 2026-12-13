@@ -1185,7 +1185,7 @@ struct projected_control {
     const void *isa; struct view_rect frame; struct projected_content *parent;
     union { const void *value; unsigned long box_type, progress_style; };
     unsigned uid;
-    unsigned char cell_chosen, hidden;
+    unsigned char cell_chosen, hidden, disabled;
     const void *tooltip;
 };
 
@@ -1500,6 +1500,7 @@ const char *projected_action(struct projected_control *control) { return cell_ac
 
 void projected_click(struct projected_control *button)
 {
+    if (button->disabled) return;
     struct button_cell *cell=action_cell(button);
     const char *action=cell_action(cell);
     if (cell && cell->is_switch) {

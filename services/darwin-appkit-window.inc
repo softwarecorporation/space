@@ -85,8 +85,10 @@ content_methods: dd 24, 5
     dq hit_test_sel, hit_test_type, projected_hit_test
     dq archive_id_sel, count_type, projected_word48
     dq dealloc_menu_sel, void_type, projected_content_dealloc
-extern control_tooltip, control_set_tooltip
-control_methods: dd 24, 5
+extern control_tooltip, control_set_tooltip, control_enabled, control_set_enabled
+control_methods: dd 24, 7
+    dq enabled_sel, bool_type, control_enabled
+    dq set_enabled_sel, set_enabled_type, control_set_enabled
     dq item_methods.tooltip, object_types, control_tooltip
     dq item_methods.set_tooltip, setter_types, control_set_tooltip
     dq superview_sel, object_types, projected_word40
