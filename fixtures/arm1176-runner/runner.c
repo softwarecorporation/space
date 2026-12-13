@@ -235,6 +235,8 @@ static const unsigned char dispatch[] = {
 #include "printf.inc"
 }, fprintf_code[] = {
 #include "fprintf.inc"
+}, fwrite_code[] = {
+#include "fwrite.inc"
 }, live_code[] = {
 #include "live.inc"
 }, term_code[] = {
@@ -333,7 +335,7 @@ struct arm_export { enum provider lib; const char *name; uint32_t va, perm, size
 enum { raw_exit, normal_exit, register_exit, error_cell, output_char, app_main, app_cell, gs_location, decimal,
        stdio_open, stdio_read, stdio_close, fd_pipe, fd_read, fd_write, fd_close, fd_fcntl, path_stat,
        process_fork, process_wait, process_waitpid, process_signal, process_kill, process_pty, process_exec, process_execve, fd_dup2, strerror_fn, abort_fn, terminal_ioctl,
-       malloc_fn, free_fn, perror_fn, printf_fn, fprintf_fn, fflush_fn, standard_files, default_locale, mask_fn, lower_fn, cthread_hook,
+       malloc_fn, free_fn, perror_fn, printf_fn, fprintf_fn, fwrite_fn, fflush_fn, standard_files, default_locale, mask_fn, lower_fn, cthread_hook,
        pthread_self_fn, pthread_main_fn, pthread_thread_fn, pthread_top_fn, pthread_size_fn,
        mach_start_fn, mach_start_hook, literal_class, log_fn, error_fn };
 enum { stdio_base=ARM_STREAM_CODE, malloc_va=ARM_MALLOC, free_va=ARM_FREE };
@@ -401,6 +403,7 @@ static const struct arm_export exports[] = {
     [malloc_fn] = {libsystem,"_malloc",malloc_va,rd|ex,sizeof syscall_stub,syscall_stub},
     [free_fn] = {libsystem,"_free",free_va,rd|ex,sizeof syscall_stub,syscall_stub},
     [perror_fn] = {libsystem,"_perror",perror_va,rd|ex,sizeof perror_code,perror_code},
+    [fwrite_fn] = {libsystem,"_fwrite",0x18c800,rd|ex,sizeof fwrite_code,fwrite_code},
     [printf_fn] = {libsystem,"_printf",0x18d000,rd|ex,sizeof printf_code,printf_code},
     [fprintf_fn] = {libsystem,"_fprintf",0x18d800,rd|ex,sizeof fprintf_code,fprintf_code},
     [fflush_fn] = {libsystem,"_fflush",stdio_base+256,rd|ex,sizeof syscall_stub,syscall_stub},
@@ -1205,9 +1208,9 @@ static int load_process(unsigned size, int argc, char **argv, const char *apple,
         needed[raw_exit] |= needed[normal_exit];
         needed[error_cell] |= needed[register_exit];
     }
-    needed[output_char] |= needed[printf_fn] || needed[fprintf_fn];
+    needed[output_char] |= needed[printf_fn] || needed[fprintf_fn] || needed[fwrite_fn];
     needed[error_cell] |= needed[output_char] || needed[malloc_fn] || needed[perror_fn];
-    unsigned libc_slots=needed[error_fn]+needed[decimal]+needed[fprintf_fn]+needed[fflush_fn]+needed[standard_files];
+    unsigned libc_slots=needed[error_fn]+needed[decimal]+needed[fprintf_fn]+needed[fwrite_fn]+needed[fflush_fn]+needed[standard_files];
     for (unsigned i=stdio_open;i<=terminal_ioctl;++i) libc_slots+=needed[i];
     if (needed[strerror_fn]) {
         ++region_limit;

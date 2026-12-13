@@ -829,6 +829,8 @@ for group,tests in [('protocol',[
         ('byte-past',[(0x62bc,28)],refusal), ('byte-unaligned',[(0x62bc,25)],inspected)]),
         ('pointer-layout',[
         ('char-pointer',[(0x4aa0,int.from_bytes(b'^^c\0','little'))],inspected),
+        ('object-pointer',[(0x4aa0,int.from_bytes(b'^@\0\0','little'))],inspected),
+        ('short-object-pointer',[(0x4aa0,int.from_bytes(b'^@\0\0','little')),(0x62bc,22)],refusal),
         ('short-pointer',[(0x4aa0,int.from_bytes(b'^^c\0','little')),(0x62bc,22)],refusal),
         ('missing-pointee',[(0x4aa0,int.from_bytes(b'^^\0\0','little'))],
          'ARM ObjC1 unsupported ivar ZBCell._number type ^^\n'+refusal)])]:

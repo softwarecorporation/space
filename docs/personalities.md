@@ -2565,7 +2565,7 @@ It runs without an Apple kernel and refuses entry when required imports are miss
 | Original release | What the app does on Space | Limit |
 | --- | --- | --- |
 | [iPhone Sudoku 1.0.2](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-sudoku/sudoku-1.0.2.zip) | Opens its board, reports “Not Solved” for an incomplete board and “Solved!” for a solution entered by tapping. Confirming **New Game** loads the second bundled puzzle. Cancelling keeps the edits. | The [gameplay check](../fixtures/arm1176-runner/check-sudoku-window.py) uses a focused foreground surface. It does not establish save and restore across launches. |
-| [MobileTerminal v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | With display information, a focused work surface and a selected ARM shell, the original app shows the prompt, accepts keyboard commands, displays child output and reaps the child on exit. | The test shell supports `echo`, `stty size` and `exit`. The raw PTY has no local echo. The plain-text buffer holds 255 UTF-8 bytes. There is no on-screen keyboard or WebKit. |
+| MobileTerminal [v69](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv69.zip) and [v85](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/mobileterminal/Terminalv85.zip) | With display information, a focused work surface and a selected ARM shell, both original apps show the prompt, accept keyboard commands, display child output and reap the child on exit. | The test shell supports `echo`, `stty size` and `exit`. The raw PTY has no local echo. The plain-text buffer holds 255 UTF-8 bytes. There is no on-screen keyboard or WebKit. |
 | [iPhone Chess r23](https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/iphone-chess/Chess-r23.zip) | The [original executable](../scripts/check-arm1176-macho.py) resolves all 229 references. With display metadata and a work surface it configures both sheets, checks for saved moves and enters `newGame` with either a missing or empty `board.plist`. | Selecting `gnuchess` grants read access only. The 261,296-byte engine exceeds the 16 KiB child limit. The reader retries a closed descriptor after reaping the failed child. No playable board or audio output yet. |
 
 The [ARM SDK client](../fixtures/arm1176-runner/files-sdk.m) checks decimal and
@@ -2638,12 +2638,13 @@ Only a running PTY child can resolve `/bin/sh`, and only when the packager
 selects `Guest/bin/sh` in the current bundle. No host paths participate.
 The [test interpreter](../fixtures/arm1176-runner/shell.c) implements three
 built-ins without POSIX shell syntax. `stty size` reads the guest terminal
-through `TIOCGWINSZ` on stdin. MobileTerminal supplies 15 rows and 41 columns
-at `forkpty`; the same child reports 7 rows and 1024 columns in the independent
+through `TIOCGWINSZ` on stdin. At `forkpty`, v69 supplies 19 rows and 50 columns
+and v85 supplies 15 rows and 41 columns. The same child reports 7 rows and 1024 columns in the independent
 pipe test. The ARM child handles Backspace and DEL
 on its pending ASCII line. The focused QEMU check sends Backspace at the
 empty prompt, types `echo redx`, erases `x` and checks the rendered `red`
-before exercising exit and relaunch. The separate pipe client verifies split commands,
+before exercising exit and relaunch. After `exit 43` both apps exit with their
+own status 1. Relaunch starts with an empty prompt. The separate pipe client verifies split commands,
 unknown-command diagnostics and the exit status observed by the parent.
 
 A child can replace itself once with a selected ARM Mach-O at the bundle root.

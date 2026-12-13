@@ -33,11 +33,13 @@ for name in memset msg-send host-page-size putchar atoi perror error fork; do
 done
 # Variadic functions must use the target Darwin ABI. No external helpers or
 # unlinked references may escape into a freestanding code-only export.
-for name in printf fprintf; do
+for name in printf fprintf fwrite; do
     flags=()
+    unit=printf
     if [[ $name == fprintf ]]; then flags=(-DSTREAM_FORMAT); fi
+    if [[ $name == fwrite ]]; then unit=fwrite; fi
     clang-19 -target armv6-apple-ios2.0 -marm -ffixed-r9 -O2 -ffreestanding -fno-stack-protector \
-        -fno-jump-tables "${flags[@]}" -c "$here/printf.c" -o "$build/$name.o32"
+        -fno-jump-tables "${flags[@]}" -c "$here/$unit.c" -o "$build/$name.o32"
     symbols=$(llvm-nm-19 -g "$build/$name.o32")
     relocs=$(llvm-objdump-19 --macho --reloc "$build/$name.o32")
     if [[ $symbols != "00000000 T _arm_$name" || $relocs == *'Relocation information'* ]]; then

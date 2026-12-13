@@ -83,7 +83,7 @@ static unsigned ivar_width(const char *type) {
     if (*type=='^') {
         /* Only the pointer occupies instance storage, regardless of depth. */
         do { ++type; } while (*type=='^');
-        return (!strcmp(type,"i") || !strcmp(type,"c") || !strcmp(type,"{CGColor=}") ||
+        return (!strcmp(type,"@") || !strcmp(type,"i") || !strcmp(type,"c") || !strcmp(type,"{CGColor=}") ||
                 !strcmp(type,"{CGImage=}")) ? 4 : 0;
     }
     if (!strcmp(type,"i")) return 4;

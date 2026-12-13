@@ -248,6 +248,25 @@ def ordinary_launches(root, out, args, cases, common, boot):
             altered=bytearray(chess); altered[offset:offset+len(value)]=value
             path=out/(label+'.macho'); path.write_bytes(altered)
             check(label,path,[('darwinrun Chess',header+reason+'\ndarwin: process exit 2')])
+    def check_terminal(bundle, label, resources, startup, option):
+        work=out/label
+        selected=work/'Terminal.app'
+        (selected/'Guest/bin').mkdir(parents=True,exist_ok=True)
+        for name in ('Info.plist','Terminal',*resources):
+            shutil.copyfile(bundle/name,selected/name)
+        shutil.copyfile(out/'sh',selected/'Guest/bin/sh')
+        resumed=startup+'Child process: 2\nmaster fd: 7\nARM focused application event source unavailable\ndarwin: process exit 1'
+        image=check(label,selected,[('darwinrun --display-info --work-surface Terminal',resumed)],
+                    resources=(*resources,'Guest/bin/sh'))
+        subprocess.run([sys.executable,root/'fixtures/arm1176-runner/check-focused-input.py',image,work,option],check=True)
+
+    if args.mobileterminal_v69:
+        terminal=(args.mobileterminal_v69/'Terminal').read_bytes()
+        assert hashlib.sha256(terminal).hexdigest()=='7b0175ee59f9ac611bc2df8ad0b3852b2bb38ffb208b8779b43d134b706dd2fe'
+        # mov r3,#19 and mov r3,#50 before forkpty at 0x3400.
+        assert struct.unpack_from('<3I',terminal,0x23cc)==(0xe3a03013,0xe1cd32bc,0xe3a03032)
+        header='ARMv6 entry 1ef0 segments 6 dylibs 9 imports 38 indirect 48 relocations 16\n'
+        check_terminal(args.mobileterminal_v69,'mobileterminal-v69',('Default.png',),header,'--terminal-v69')
     if args.mobileterminal:
         terminal=(args.mobileterminal/'Terminal').read_bytes()
         assert hashlib.sha256(terminal).hexdigest() == '34e91d5e4412cb96cd6bf5eafd149315ffeb8ed8f31808a3a73dd46ca8cb14ba'
@@ -314,16 +333,9 @@ def ordinary_launches(root, out, args, cases, common, boot):
         struct.pack_into('<I',changed,0x1e08,0xe5dd0001)  # parent: ldrb r0,[sp,#1]
         (control/'Terminal').write_bytes(changed)
         check('mobileterminal-wait',control,[(launch,logged+'37')],resources=('Default.png','vanish.png'))
-        selected=out/'Terminal.app'
-        (selected/'Guest/bin').mkdir(parents=True,exist_ok=True)
-        for name in ('Info.plist','Default.png','vanish.png','Terminal'):
-            shutil.copyfile(args.mobileterminal/name,selected/name)
-        shutil.copyfile(out/'sh',selected/'Guest/bin/sh')
         assert literal(0x3b48)==b'setTapDelegate:'
-        resumed=header+'<UIImage: 0x1c03c0>\nChild process: 2\nmaster fd: 7\nARM focused application event source unavailable\ndarwin: process exit 1'
-        image=check('mobileterminal-shell',selected,[('darwinrun --display-info --work-surface Terminal',resumed)],
-                    resources=('Default.png','vanish.png','Guest/bin/sh'))
-        subprocess.run([sys.executable,root/'fixtures/arm1176-runner/check-focused-input.py',image,out,'--terminal'],check=True)
+        check_terminal(args.mobileterminal,'mobileterminal-shell',('Default.png','vanish.png'),
+                       header+'<UIImage: 0x1c03c0>\n','--terminal')
         # Keep the no-direct-import dependency check separate from the original.
         path=terminal.index(b'libarmfp.dylib\0')
         assert struct.unpack_from('<6I',terminal,path-24)==(12,40,24,1185779324,0,0)
@@ -365,6 +377,7 @@ def main():
     parser.add_argument('--legacy-crt', type=Path, help='also execute the archived iphone-dev csu/crt1.o startup prefix')
     parser.add_argument('--sudoku', type=Path, help='unchanged Sudoku.app/Sudoku in its original flat bundle (not redistributed)')
     parser.add_argument('--mobileterminal', type=Path, help='check binding of the original MobileTerminal v85 Terminal.app bundle')
+    parser.add_argument('--mobileterminal-v69', type=Path, help='exercise the original MobileTerminal v69 Terminal.app bundle')
     parser.add_argument('--chess', type=Path, help='check binding of the original iPhone Chess r23 Chess.app bundle')
     args = parser.parse_args()
     if args.cf_owner and not args.iphone_sdk:
@@ -379,7 +392,7 @@ def main():
     (app / 'Contents/Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': 'arm'}))
     shutil.copyfile(args.runner, app / 'Contents/MacOS/arm')
     run = lambda *cmd: subprocess.run(cmd, check=True, cwd=out)
-    if args.iphone_sdk or args.mobileterminal:
+    if args.iphone_sdk or args.mobileterminal or args.mobileterminal_v69:
         run('clang-19','-target','armv6-none-eabi','-marm','-ffixed-r9','-Os','-ffreestanding',
             '-fno-stack-protector','-c',src/'shell.c','-o','shell.o')
         run('ld.lld-19','-m','armelf','-T',src/'shell.ld','--oformat=binary','shell.o','-o','shell.text')

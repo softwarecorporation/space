@@ -52,7 +52,7 @@ async def check_pointer(case,vm,read,qmp):
     if mode=='T': assert b'launcher opened' in end,end
 
 
-async def check_terminal(vm,read,qmp,out):
+async def check_terminal(vm,read,qmp,out,size):
     project=runpy.run_path(str(Path(__file__).with_name('check-work-scanout.py')))['text_run']
     vm.stdin.write(b'fb mode 640 480\n')
     assert b'640x480' in await read(b'space> ')
@@ -82,11 +82,10 @@ async def check_terminal(vm,read,qmp,out):
         await screen(f'prompt-{attempt}',[b'$ ',b''])
         if attempt:
             await keys('stty size\n')
-            # The original forkpty at 0x3210 supplies 15 rows and 41 columns,
-            # independent of Space's 640x480 output and the PTY's pixel size.
-            await screen('size',[b'$ 15 41',b'$ '])
+            # Each release supplies its own forkpty size, independent of scanout.
+            await screen('size',[b'$ '+size,b'$ '])
             await keys('test\n')
-            await screen('unknown',[b'$ 15 41',b'$ test: not found',b'$ '])
+            await screen('unknown',[b'$ '+size,b'$ test: not found',b'$ '])
             await qmp('human-monitor-command',**{'command-line':'sendkey tab'})
             assert b'event source unavailable' in await read(b'space> ')
         else:
@@ -101,7 +100,7 @@ async def check_terminal(vm,read,qmp,out):
             await keys('echo still here\n')
             await screen('recovered',[b'$ fish',b'$ sky',b'$ red',b'$ invalid status',b'$ still here',b'$ '])
             await keys('exit 43\n')
-            # v85 reaps the child but its SIGCHLD handler always exits 1.
+            # Both releases reap the child but their SIGCHLD handlers exit 1.
             assert await read(b'space> ')==b'ARM interpreted _exit\ndarwin: process exit 1\nspace> '
     print('PASS MobileTerminal: guest PTY output, child exit, clean relaunch and focus revocation')
 
@@ -129,7 +128,7 @@ async def check(image, out, launch=False, pointer=None, terminal=False):
                     assert 'event' in reply,reply
             await qmp('qmp_capabilities')
             if terminal:
-                await check_terminal(vm,read,qmp,out)
+                await check_terminal(vm,read,qmp,out,terminal)
                 writer.close(); await writer.wait_closed(); return
             if pointer:
                 await check_pointer(pointer,vm,read,qmp)
@@ -186,5 +185,6 @@ if __name__=='__main__':
     image,out=map(lambda s:Path(s).resolve(),sys.argv[1:3])
     if sys.argv[3:]==['--pointer']:
         for case in [('P',1),('P',1.5),*((m,1) for m in 'IDNFSHBKT')]: asyncio.run(check(image,out,pointer=case))
-    elif sys.argv[3:]==['--terminal']: asyncio.run(check(image,out,terminal=True))
+    elif sys.argv[3:]==['--terminal']: asyncio.run(check(image,out,terminal=b'15 41'))
+    elif sys.argv[3:]==['--terminal-v69']: asyncio.run(check(image,out,terminal=b'19 50'))
     else: asyncio.run(check(image,out,sys.argv[3:]==['--launch']))

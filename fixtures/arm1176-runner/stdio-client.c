@@ -13,12 +13,26 @@ struct imports { void (*exit)(int); __typeof__(&fopen) open; __typeof__(&fread) 
     int (*stat)(const char *,void *); __typeof__(&fork) fork;
     __typeof__(&wait) wait; __typeof__(&printf) print;
     FILE *files; __typeof__(&fprintf) format; __typeof__(&fflush) flush;
-    __typeof__(&strerror) describe; __typeof__(&abort) abort; };
+    __typeof__(&strerror) describe; __typeof__(&abort) abort;
+    __typeof__(&fwrite) write; };
 static const struct imports *const api=(void *)0x2000;
 
 int check(int argc,char **argv) {
     if (argc<4) return 100;
     unsigned char buf[64];
+    if (argv[1][0]=='W') {
+        FILE *stream=api->files+(argv[2][0]=='e' ? 2 : 1);
+        char data[]={argv[3][0],0,'B','C'};
+        *api->err=71;
+        if (api->write(NULL,0,2,stream) || *api->err!=71) return 133;
+        if (api->write(NULL,2,0,stream) || *api->err!=71) return 134;
+        if (api->write(data,2,2,api->files) || *api->err!=EBADF) return 135;
+        if (api->write(data,2,0x80000001u,stream) || *api->err!=EOVERFLOW) return 136;
+        *api->err=71;
+        size_t n=api->write(data,2,2,stream);
+        if (!n && *api->err==EACCES) return 73;
+        return n==2 && *api->err==71 ? 0 : 137;
+    }
     if (argv[1][0]=='A') {
         if (argv[2][0]=='p') api->abort();
         int status;

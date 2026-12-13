@@ -19,7 +19,8 @@ def main():
     scripts=here.parents[1]/'scripts'
     out=args.build_dir.resolve(); app=out/'Stream.app'; app.mkdir(parents=True,exist_ok=True)
     def run(*cmd): subprocess.run(cmd,cwd=out,check=True)
-    run('clang-19','-target','armv6-apple-ios2.0','-marm','-O1','-ffreestanding','-fno-stack-protector',
+    # The Mach-O headers and caller must fit in the single __TEXT page.
+    run('clang-19','-target','armv6-apple-ios2.0','-marm','-Os','-ffreestanding','-fno-stack-protector',
         '-isysroot',args.iphone_sdk.resolve(),'-c',here/'stdio-client.c','-o','client.o')
     assert 'Relocation information' not in subprocess.check_output(['llvm-objdump-19','--macho','--reloc',out/'client.o'],text=True)
     run('llvm-objcopy-19','--dump-section','__TEXT,__text=stdio-client.text','client.o')
@@ -44,14 +45,14 @@ def main():
     boot=runpy.run_path(str(scripts/'check-arm1176-sudoku.py'))['boot']
     prefix='/Applications/Stream.app/'
     entry=0x1000+28+struct.unpack_from('<I',(app/'stream').read_bytes(),20)[0]
-    header=f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 16 indirect 16 relocations 0\n'
+    header=f'ARMv6 entry {entry:x} segments 4 dylibs 1 imports 17 indirect 17 relocations 0\n'
     end='ARM interpreted _exit\ndarwin: process exit '
     original=(app/'stream').read_bytes()
     stamp=struct.pack('<I',1180124525)
     assert original.count(stamp)==1
     (app/'stream').write_bytes(original.replace(stamp,bytes(4)))
     run(*pack)
-    boot(image,[('darwinrun stream',header+'ARM resolved 15/16 references; first unsupported 201c _stat from /usr/lib/libSystem.B.dylib\n'
+    boot(image,[('darwinrun stream',header+'ARM resolved 16/17 references; first unsupported 201c _stat from /usr/lib/libSystem.B.dylib\n'
                  'ARM unsupported dynamic bindings; no entry\ndarwin: process exit 2')],out/'unknown-stat.log')
     (app/'stream').write_bytes(original.replace(stamp,struct.pack('<I',1191998025)))
     run(*pack,'--bundle-resource','first','--bundle-resource','second')
@@ -75,6 +76,7 @@ def main():
                   ('A child x',end+'0'),
                   ('A parent x','ARM interpreted SIGABRT\ndarwin: process exit 134')])
     cases.append(('F %s:%d:%x%c word','word:-23:ab\nword'+end+'0'))
+    cases.extend([('W out O','O\0BC'+end+'0'),('W err E','E\0BC'+end+'0')])
     cases.append((f'C {prefix}first /bin/login /bin/sh','/bin/login\n/bin/sh: No such file or directory\n'+end+'0'))
     for path in (prefix+'unselected',prefix+'absent','/bin/login','/bin/sh','/tmp/test'):
         cases.append((f'T {path} r',end+'2'))
@@ -101,7 +103,7 @@ def main():
         refused=out/'refused.bin'
         run(*pack[:2],args.no_serial_kernel.resolve(),refused,*pack[4:])
         boot(refused,[('darwinrun stream '+cmd,'darwin: process exit 73') for cmd in
-                      ('D unknown u','D unused n','D unused e','F %s:%d:%x%c word')],out/'refused.log')
+                      ('D unknown u','D unused n','D unused e','F %s:%d:%x%c word','W out O','W err E')],out/'refused.log')
 
 
 if __name__=='__main__': main()
