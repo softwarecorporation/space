@@ -145,6 +145,7 @@ long_mode:
     mov qword [0x4148], foreign_closehandle
     mov qword [0x4150], enter_syscall_user
     mov qword [0x4158], cpu_random_word
+    mov qword [0x4168], enter_nested_user
 
     ; Publish the ISR stub addresses so the `.in` kernel can install them in
     ; its IDT. The kernel publishes its dispatcher at [0x4000]; the stubs read
@@ -679,11 +680,6 @@ abort_syscall_user:
     mov rdi, -1
     jmp leave_user
 
-align 8
-user_cr3: dq 0
-user_syscall_handler: dq 0
-user_iret: dq 0, 0x1b, 2, 0, 0x23
-
 ; Microsoft x64 imports reuse the trusted dispatcher frame. Preserve RDI/RSI;
 ; the dispatcher uses integer operations only and leaves XMM6-XMM15 untouched.
 foreign_writefile:
@@ -774,6 +770,27 @@ cr3_read:
 ; Published at [0x4060] so invoke1 passes the PML4 phys addr in rdi.
 cr3_write:
     mov cr3, rdi
+    ret
+
+; A synchronous call from a syscall handler keeps the outer continuation on
+; its supervisor stack. The child has its own domain and aligned FX records.
+enter_nested_user:
+    cli
+    cld
+    mov rdx, rdi
+    sub rsp, continuation_size
+    mov rdi, rsp
+    mov esi, enter_saved_rsp
+    mov ecx, continuation_size / 8
+    rep movsq
+    mov rdi, rdx
+    call enter_syscall_user
+.returned:
+    mov rsi, rsp
+    mov edi, enter_saved_rsp
+    mov ecx, continuation_size / 8
+    rep movsq
+    add rsp, continuation_size
     ret
 
 ; enter_user(args): rdi -> {rip, arg, user_rsp, user_cr3}. IRETQ to CPL3.
@@ -891,6 +908,8 @@ leave_user:
     mov r12, [enter_saved_r12]
     mov rbp, [enter_saved_rbp]
     mov rbx, [enter_saved_rbx]
+    cmp qword [enter_saved_rip], enter_nested_user.returned
+    je enter_nested_user.returned  ; still in the outer masked syscall
     sti
     jmp qword [enter_saved_rip]
 
@@ -936,6 +955,10 @@ guest_active: dq 0
 prior_cr0: dq 0
 prior_cr4: dq 0
 active_fx: dq 0
+user_cr3: dq 0
+user_syscall_handler: dq 0
+user_iret: dq 0, 0x1b, 2, 0, 0x23
+continuation_size equ $ - enter_saved_rsp
 
 align 16
 tss:

@@ -6,6 +6,7 @@ import "darwin-bundle-file.in"
 import "darwin-session-file.in"
 import "darwin-file-map.in"
 import "darwin-linked-mach.in"
+import "darwin-child.in"
 import "darwin-arm.in"
 
 // Four-byte provider signatures, read as little-endian words.
@@ -934,6 +935,7 @@ fn darwin-app-trap(frame: Int) -> Int {
   }
   if number == 0x3000114 { rc = darwin-output-query(a, b) }
   if number == 0x3000115 { rc = darwin-window-call(a, b) }
+  if number == 0x3000117 && darwin-arm-source == 0 { rc = darwin-child-run(a, b, c) }
   if number == 0x3000113 {
     rc = -13
     if domain-user-context() == 0 { rc = system-alert-play() }

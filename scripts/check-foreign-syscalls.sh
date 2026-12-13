@@ -1406,6 +1406,7 @@ sed -n '/^space> darwinrun task check$/,$p' "$SERIAL_LOG" | cmp - <(printf '%s\n
   "${task_ok[@]}" "${task_null[@]}" "${task_dup[@]}" 'space> darwinrun task launch' 'NSTask: sending launch' 'darwin: process exit 127' \
   "${task_dup[@]}" "${task_null[@]}" "${task_ok[@]}" 'space> halt' '  halting on request')
 echo 'PASS: task arguments, null handles and independent pipe duplicates before and after refused launch'
+python3 "$SPACE_DIR/fixtures/darwin-task/check-child.py" "$KERNEL_BIN" "$BUILD_DIR" "$BUILD_DIR/task-child"
 
 thread_client="$SPACE_DIR/fixtures/darwin-thread/thread.macho"
 run_linked thread "$thread_client" \

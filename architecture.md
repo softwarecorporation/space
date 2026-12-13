@@ -258,6 +258,10 @@ Domains are separate page-table trees. Two regimes exist today:
   values across those contexts without granting accessibility access.
   Both contexts share the activation's page table, grants and teardown. IRQ0
   can switch between guest contexts; it never runs a Block in the kernel.
+  A synchronous helper instead suspends the caller inside its syscall. The
+  gate saves one outer continuation on the supervisor stack and enters a
+  separate user domain with its own register state and no inherited cap.
+  The Darwin personality owns [helper selection and I/O](sci-schema.md#mac-helper-execution).
   A linked guest with a system-clock send right can receive PIT ticks without
   starting a worker. The protected return frame enables IRQ0; the existing
   timer gate resumes the same context when there is no runnable peer. The

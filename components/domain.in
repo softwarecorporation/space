@@ -193,9 +193,10 @@ fn domain-map-user-support(domain: Int) -> void {
   domain-map-trampoline(domain)
 }
 
-// One activation, one kernel continuation. A second user context shares the
-// domain only when its personality has validated its entry and stack.
+// A synchronous child gets a separate activation. Workers instead share the
+// domain whose personality validated their entry and stack.
 var domain-syscall-args: Int = 0
+var domain-child-args: Int = 0
 const DOMAIN-FX = 48         // kernel, main, then worker (512 bytes each)
 const DOMAIN-FRAMES = 1584   // two 160-byte GPR + CPL3 IRET frames
 const DOMAIN-CONTEXT = 1904 // current index, runnable, wake token, started
@@ -268,10 +269,24 @@ fn domain-select-user(frame: Int, tick: Int) -> Int {
 }
 
 fn domain-enter-syscall-user(domain: Int, entry: Int, arg: Int, sp: Int, handler: Int) -> Int {
-  let enter = load64(0x4150)
-  if domain <= 0 || domain >= domain-count || domain-current != 0 || enter == 0 { return -1 }
-  if domain-syscall-args == 0 { domain-syscall-args = (alloc(DOMAIN-MAIN-TEXT + 8 + 8 * DOMAIN-MAIN-TEXT-LIMIT + 15) + 15) & -16 }
-  let args = domain-syscall-args
+  if domain-current != 0 { return -1 }
+  return domain-run-user(domain, entry, arg, sp, handler, load64(0x4150))
+}
+
+fn domain-enter-child(domain: Int, entry: Int, sp: Int, handler: Int) -> Int {
+  if domain-current == 0 || domain == domain-current || domain-syscall-args == 0 || domain-syscall-args == domain-child-args { return -1 }
+  return domain-run-user(domain, entry, 0, sp, handler, load64(0x4168))
+}
+
+fn domain-run-user(domain: Int, entry: Int, arg: Int, sp: Int, handler: Int, enter: Int) -> Int {
+  if domain <= 0 || domain >= domain-count || enter == 0 { return -1 }
+  let parent = domain-current
+  let saved = domain-syscall-args
+  let args = saved
+  if parent != 0 { args = domain-child-args }
+  if args == 0 { args = (alloc(DOMAIN-MAIN-TEXT + 8 + 8 * DOMAIN-MAIN-TEXT-LIMIT + 15) + 15) & -16 }
+  if parent != 0 { domain-child-args = args }
+  domain-syscall-args = args
   cpu-mem-fill64(args, 0, DOMAIN-MAIN-TEXT / 8 + 1)
   store64(args + 40, args + DOMAIN-FX + 512)
   store64(0x4160, domain-select-user)
@@ -285,7 +300,8 @@ fn domain-enter-syscall-user(domain: Int, entry: Int, arg: Int, sp: Int, handler
   current-cap = load64(domain-table + domain * 24 + 16)
   let result = invoke1(enter, args)
   if domain-user-context() != 0 { domain-select-text(args, 0) }
-  domain-current = 0
+  if parent != 0 { domain-syscall-args = saved }
+  domain-current = parent
   current-cap = saved-cap
   return result
 }

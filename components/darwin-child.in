@@ -1,0 +1,96 @@
+package space.kernel
+
+// One synchronous static helper. The parent cannot run or close its borrowed
+// pipe writer until the child returns. No parent address is a child buffer.
+var darwin-child-domain: Int = 0
+var darwin-child-text: Int = 0
+var darwin-child-stack: Int = 0
+var darwin-child-output: Int = 0
+
+fn darwin-child-write(fd: Int, va: Int, n: Int) -> Int {
+  if fd != 1 && fd != 2 { return DARWIN-EBADF }
+  if n < 0 || n > 4096 { return DARWIN-EFAULT }
+  if n == 0 { return 0 }
+  let src = 0
+  if va >= MACH-TEXT && va <= MACH-TEXT + 4096 - n { src = darwin-child-text + (va - MACH-TEXT) }
+  if va >= MACH-STACK && va <= MACH-STACK + 4096 - n { src = darwin-child-stack + (va - MACH-STACK) }
+  if src == 0 { return DARWIN-EFAULT }
+  if fd == 2 { return n }
+  return darwin-pipe-write(darwin-child-output, src, n)
+}
+
+fn darwin-child-trap(frame: Int) -> Int {
+  let number = load64(frame)
+  let fd = load32(frame + 8)
+  if number == 0x2000001 { store64(frame, fd & 255); return 1 }
+  let rc = -78
+  if number == 0x2000003 {
+    rc = DARWIN-EBADF
+    if fd == 0 { rc = 0 }
+  }
+  if number == 0x2000004 { rc = darwin-child-write(fd, load64(frame + 16), load64(frame + 24)) }
+  let flags = load64(frame + 64) & -2
+  if rc < 0 { flags = flags | 1; rc = 0 - rc }
+  store64(frame, rc)
+  store64(frame + 64, flags)
+  return 0
+}
+
+// Reserve the lower half for the child's stack, then argc, argv, empty
+// environment and apple vectors. Only copied strings cross the domain.
+fn darwin-child-arguments(argv: Int) -> Int {
+  let base = darwin-child-stack + 2048
+  let pos = 2048 + 36 * 8
+  for i in 0..33 {
+    if darwin-bundle-copy(argv + i * 8, base, 8, 1) != 8 { return DARWIN-EFAULT }
+    let ptr = load64(base)
+    if ptr == 0 {
+      if i == 0 { return DARWIN-EINVAL }
+      store64(base, i)
+      return 0
+    }
+    if i == 32 { return -7 }
+    let n = darwin-bundle-copy-string(ptr, 1024)
+    if n < 0 { return n }
+    if pos + n + 1 > 4096 { return -7 }
+    store64(base + 8 + i * 8, MACH-STACK + pos)
+    memcpy(darwin-child-stack + pos, darwin-bundle-query, n + 1)
+    pos = pos + n + 1
+  }
+  return -7
+}
+
+fn darwin-child-run(path: Int, fd: Int, argv: Int) -> Int {
+  let row = darwin-bundle-existing(path)
+  if row < 0 { return row }
+  if row <= 1 || darwin-bundle-query-tmp != 0 || memcmp(row, "SPBEXEC1", 8) != 0 { return -13 }
+  let output = darwin-linked-pipe-backing(fd)
+  if output == 0 || darwin-pipe-end(output) != DARWIN-PIPE-END-WRITE { return DARWIN-EBADF }
+  if load32(row + 12) != 4096 { return DARWIN-ENOEXEC }
+  let image = row + 16 + load32(row + 8)
+  let offset = darwin-macho-offset(image, 4096, MACH-TEXT)
+  if offset < 0 { return offset }
+  if darwin-child-domain == 0 {
+    // Private tree, support page tables, two payload frames and context.
+    if heap-end - heap-next < 16 * 4096 { return DARWIN-ENOMEM }
+    let domain = domain-create-user()
+    if domain <= 0 { return DARWIN-ENOMEM }
+    darwin-child-text = frame-alloc()
+    darwin-child-stack = frame-alloc()
+    domain-map-user-code(domain, MACH-TEXT, darwin-child-text)
+    domain-map-user-data(domain, MACH-STACK, darwin-child-stack)
+    domain-map-user-support(domain)
+    darwin-child-domain = domain
+  }
+  let rc = darwin-child-arguments(argv)
+  if rc == 0 {
+    memcpy(darwin-child-text, image, 4096)
+    darwin-child-output = output
+    rc = domain-enter-child(darwin-child-domain, MACH-TEXT + offset, MACH-STACK + 2048, darwin-child-trap)
+    darwin-child-output = 0
+    cpu-mem-fill64(darwin-child-text, 0, 512)
+    if rc < 0 { rc = -5 }
+  }
+  cpu-mem-fill64(darwin-child-stack, 0, 512)
+  return rc
+}

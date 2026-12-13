@@ -995,6 +995,16 @@ isolation from the translator itself. Use the matching translator build:
 older builds that searched the file cursor do not enforce the distinction.
 Neither role enables native x86_64 `execve` or a host filesystem lookup.
 
+<a id="mac-helper-execution"></a>
+For an x86_64 Mac bundle, `--bundle-helper` grants execution of a direct
+file under `Contents/Resources`. Verified packaging refuses this option.
+The linked Darwin trap `0x3000117` takes a path, a live pipe writer and a
+NUL-terminated argv vector. It requires an exact `SPBEXEC1` row and the
+static single-page Mach-O profile. Up to 32 strings including argv[0] must
+fit in 1,760 bytes including terminators. The trap returns the low eight
+bits of the exit status, or an errno with carry set (including `EIO` on
+child fault). Neither the ARM translator nor the child has this trap.
+
 `--framework-info` opts in to one additional kind 26 file: the physical
 `Contents/Frameworks/F.framework/Versions/V/Resources/Info.plist` beside the
 selected `Versions/V/F` executable. A missing or redirected manifest or

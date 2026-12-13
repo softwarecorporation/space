@@ -1668,7 +1668,7 @@ the trap returns two descriptors in registers; user code writes the `int[2]`.
 Each activation can own up to four pipes backed by the existing 4 KiB rings.
 There is no blocking scheduler or `SIGPIPE` delivery here: an empty live pipe
 or full ring returns `EAGAIN`; writing after the last reader closes returns
-`EPIPE`. No descriptors pass to a child process. Linked `fcntl` checks pipe
+`EPIPE`. Linked `fcntl` checks pipe
 ownership before returning status, changing flags or duplicating an endpoint.
 `F_DUPFD` and `F_DUPFD_CLOEXEC` select the lowest free pipe slot (5–12)
 at or above the requested minimum. A minimum outside 0–12 returns `EINVAL`;
@@ -1695,6 +1695,14 @@ byte order mark and copies the complete input, including embedded NULs. The
 string survives the source pool drain and reports its length in UTF-16 units.
 Malformed or truncated input and other encodings return `nil`. Sloth itself
 still stops before launching `lsof`.
+
+The [isolated helper test](../fixtures/darwin-task/) exercises a private
+launch trap below Foundation. The child has one RX image page and one RW/NX
+stack page. It reads EOF on stdin, borrows the parent's pipe writer for
+stdout and discards stderr. The parent closes its own writer to deliver EOF.
+Exit and fault both clear the payload frames before reuse. Execution is
+synchronous, without a timeout or concurrent pipe drain. This does not
+provide `lsof`, general process creation or `NSTask` launch.
 
 Lookup 84 resolves Foundation's `NSProcessInfo` at ordinal 2. The [SDK client](../fixtures/darwin-process-info/)
 reads the same positive PID through `processIdentifier` and `getpid()` within

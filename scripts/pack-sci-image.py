@@ -108,6 +108,8 @@ def bundle_file_record(bundle, guest_bundle, info, manifest_bytes, selection, fl
         candidate = (resources / relative).resolve()
         if not candidate.is_relative_to(resources) or not candidate.is_file():
             raise SystemExit(f'missing, external or nonregular bundle file: {relative!r}')
+        if relative in helpers and candidate != resources / relative:
+            raise SystemExit(f'redirected bundle helper: {relative!r}')
         if flat and (candidate != resources / relative or
                      any(candidate.samefile(bundle / name) for name in ('Info.plist', info['CFBundleExecutable']))):
             raise SystemExit(f'flat resource must be a direct selection, not metadata, executable or symlink: {relative!r}')
@@ -313,8 +315,11 @@ def darwin_executable(source, selection, framework_info=False, verified=False, h
     if not path.is_relative_to(bundle) or not path.is_file():
         raise SystemExit(f'missing or external bundle executable: {name}')
     blob = path.read_bytes()
-    if helpers:
-        if directory or not blob.startswith(struct.pack('<II', 0xfeedface, 12)):
+    if helpers and directory:
+        if not blob.startswith(struct.pack('<II', 0xfeedfacf, 0x1000007)):
+            raise SystemExit('Mac bundle helpers require an x86_64 parent')
+    elif helpers:
+        if not blob.startswith(struct.pack('<II', 0xfeedface, 12)):
             raise SystemExit('--bundle-helper requires a flat ARM bundle')
         for helper in helpers:
             if '/' in helper and helper != 'Guest/bin/sh':
@@ -366,7 +371,7 @@ parser.add_argument('specs', nargs='*', metavar='KIND:SOURCE')
 parser.add_argument('--bundle-resource', action='append', default=[], metavar='PATH',
                     help='select one file relative to Mac Contents/Resources or the flat iPhone bundle root')
 parser.add_argument('--bundle-helper', action='append', default=[], metavar='PATH',
-                    help='allow an ARM child to load a flat bundle leaf or Guest/bin/sh as a helper')
+                    help='select an executable helper under Mac Resources or a flat ARM bundle')
 parser.add_argument('--framework-info', action='store_true',
                     help='include Resources/Info.plist of the selected physical versioned framework')
 parser.add_argument('--verify-developer-id', action='store_true',
@@ -403,7 +408,7 @@ for spec in args.specs:
             raise SystemExit('duplicate Mach-O executable (boot kind 20)')
         if args.verify_developer_id:
             if args.bundle_helper:
-                raise SystemExit('--bundle-helper requires a flat ARM bundle')
+                raise SystemExit('--bundle-helper is unsupported with --verify-developer-id')
             selected = verified_app(source, args.bundle_resource, args.framework_info)
         else:
             selected = darwin_executable(source, args.bundle_resource, args.framework_info, helpers=args.bundle_helper)
@@ -550,7 +555,7 @@ if args.framework_info and dylib_record is None:
 if args.bundle_resource and file_record is None:
     raise SystemExit('--bundle-resource requires a bundle')
 if args.bundle_helper and file_record is None:
-    raise SystemExit('--bundle-helper requires a flat ARM bundle')
+    raise SystemExit('--bundle-helper requires a bundle')
 if path_record is not None:
     append_record(out, entries, 25, path_record)
 if file_record is not None:

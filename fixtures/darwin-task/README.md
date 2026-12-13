@@ -49,6 +49,15 @@ ownership inside one activation, not inheritance by a child.
 if `launch` returns, the client exits 90 instead. Do not use `launch` as a
 negative test on macOS: it requests an actual launch of `/usr/bin/true`.
 
+## Isolated helper
+
+`check-child.py KERNEL PROVIDERS OUTPUT` boots a separate SDK-linked parent
+twice. It calls the Space-only trap directly. The static child checks CPL3,
+argv and fresh stack bytes, writes its argument to stdout and exits 37.
+The parent checks register preservation, descriptor ownership, a denied
+data-only copy, a malformed image and recovery after a child page fault.
+Rebuild the parent with `rebuild-child.sh SDK OUTPUT`. Never run it on macOS.
+
 ## Rebuild
 
 From the repository root, using Clang/LLD 19.1.7 and the [10.12 SDK](../darwin-appkit/README.md#rebuild-and-inspect):
