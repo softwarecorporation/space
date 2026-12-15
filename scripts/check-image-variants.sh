@@ -66,7 +66,7 @@ boot_image() {
   echo "runapp grep" >&3; wait_log "runapp: app-grep returned" || true
   echo "runapp grep vro notes.txt" >&3; wait_log "runapp: app-grep returned" || true
   echo "runapp wc" >&3; wait_log "runapp: app-wc returned" || true
-  echo "runapp wc notes.txt" >&3; wait_log "runapp: app-wc returned" || true
+  echo "runapp wc notes.txt" >&3; wait_log "wc: notes.txt" || true
   echo "runapp tree" >&3; wait_log "runapp: app-tree returned" || true
   echo "runapp diff" >&3; wait_log "runapp: app-diff returned" || true
   echo "runapp manx" >&3; wait_log "runapp: unknown app" || true; echo "apps" >&3; sleep 1;
@@ -119,8 +119,8 @@ for marker in \
   "grep: self-test matched 2 lines" \
   "grep: 1 match(es) in notes.txt" \
   "runapp: app-grep returned 0x0000000000000000" \
-  "wc: self-test lines=3 words=6 bytes=36" \
-  "wc: notes.txt lines=" \
+  "wc: self-test lines=3 words=6 bytes=36 longest-line-bytes=16" \
+  "wc: notes.txt lines=0 words=5 bytes=23 longest-line-bytes=23" \
   "runapp: app-wc returned 0x0000000000000000" \
   "tree: /" \
   "runapp: app-tree returned 0x0000000000000000" \

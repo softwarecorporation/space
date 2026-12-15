@@ -436,6 +436,60 @@ fn gnome-render-dash() -> void {
 }
 
 // Full GNOME Activities Overview (Search Pill + Workspace Window Previews + Dash).
+const GNOME-ROWS = 8
+const GNOME-ROW-Y = 134
+const GNOME-ROW-H = 56
+const GNOME-STAGE-W = 1320
+const GNOME-STAGE-H = 740
+const GNOME-STAGE-Y = 128
+
+fn gnome-clear-search() -> void {
+  gnome-search-len = 0
+  gnome-search-sel = 0
+  store8(gnome-search-buf, 0)
+}
+
+fn gnome-result-name(id: Int) -> Int {
+  if id < APP-COUNT { return desk-app-name(id) }
+  return files-names + (id - APP-COUNT) * FILES-NAME-LEN
+}
+
+// App roles precede SparkFS entries. Both input paths resolve the displayed row.
+fn gnome-result(row: Int) -> Int {
+  let id = 0
+  while id < APP-COUNT + files-count {
+    if desk-contains-ci(gnome-result-name(id), gnome-search-buf) != 0 {
+      if row == 0 { return id }
+      row -= 1
+    }
+    id += 1
+  }
+  return -1
+}
+
+fn gnome-first-row() -> Int {
+  if gnome-search-sel < GNOME-ROWS { return 0 }
+  return gnome-search-sel + 1 - GNOME-ROWS
+}
+
+fn gnome-activate(row: Int) -> void {
+  desk-calc-eval(gnome-search-buf, gnome-search-len, 1)
+  if desk-calc-err == 0 {
+    if row != 0 { return }
+    calc-len = desk-cstr-copy(calc-buf, gnome-search-buf, 64)
+    calc-eval-now()
+    wm-open-app(APP-CALC)
+  } else {
+    let id = gnome-result(row)
+    if id < 0 { return }
+    if id < APP-COUNT { wm-open-app(id) }
+    else { files-open-result(id - APP-COUNT) }
+  }
+  gnome-clear-search()
+  gnome-overview = 0
+  desk-dirty = 1
+}
+
 fn gnome-render-overview() -> void {
   // Dimmed GNOME Overview backdrop
   desk-fill(0, 32, desk-fb-w, desk-fb-h - 32, 0x001D1D20)
@@ -461,14 +515,18 @@ fn gnome-render-overview() -> void {
     let rw = 620
     let rx = (desk-fb-w - rw) / 2
     let ry = 118
-    let rh = 480
+    let cval = desk-calc-eval(gnome-search-buf, gnome-search-len, 1)
+    let rows = 0
+    let first = gnome-first-row()
+    while rows < GNOME-ROWS && gnome-result(first + rows) >= 0 { rows += 1 }
+    let rh = 32 + rows * GNOME-ROW-H
+    if rows == 0 || desk-calc-err == 0 { rh = 104 }
     desk-shadow(rx, ry, rw, rh, 16)
     desk-fill-rrect(rx, ry, rw, rh, 16, 0x00242428)
     desk-stroke-rrect(rx, ry, rw, rh, 16, 0x003E3E44)
-    let cy = ry + 18
+    let cy = GNOME-ROW-Y
 
     // Inline Calculator Result
-    let cval = desk-calc-eval(gnome-search-buf, gnome-search-len, 1)
     if desk-calc-err == 0 {
       desk-fill-rrect(rx + 18, cy, rw - 36, 68, 12, 0x002E3440)
       desk-stroke-rrect(rx + 18, cy, rw - 36, 68, 12, desk-accent())
@@ -477,44 +535,24 @@ fn gnome-render-overview() -> void {
       desk-text-n(rx + 78, cy + 34, gnome-search-buf, gnome-search-len, 16, 0x00FFFFFF)
       let rv = desk-fmt-dec(desk-num-buf, cval)
       desk-text-right(rx + rw - 36, cy + 20, desk-num-buf, 28, desk-accent())
-      cy += 84
-    }
-
-    // Matching Applications
-    desk-text(rx + 22, cy, desk-cstr-ptr("APPLICATIONS"), 12, 0x008E8E96)
-    cy += 22
-    let match-idx = 0
-    let r = 0
-    while r < APP-COUNT {
-      let nm = desk-app-name(r)
-      if desk-contains-ci(nm, gnome-search-buf) != 0 {
-        if match-idx == gnome-search-sel {
-          desk-fill-rrect(rx + 16, cy, rw - 32, 46, 10, desk-accent())
+    } else if rows == 0 {
+      desk-text-center(rx, cy + 24, rw, desk-cstr-ptr("No results found"), 18, 0x00C0BFBC)
+    } else {
+      let row = first
+      while row < first + rows {
+        let id = gnome-result(row)
+        let icon = id
+        let kind = desk-cstr-ptr("Application")
+        if id >= APP-COUNT { icon = APP-FILES; kind = desk-cstr-ptr("SparkFS") }
+        if row == gnome-search-sel {
+          desk-fill-rrect(rx + 16, cy, rw - 32, 52, 10, 0x00424248)
+          desk-stroke-rrect(rx + 16, cy, rw - 32, 52, 10, desk-accent())
         }
-        desk-draw-icon(r, rx + 26, cy + 7, 32)
-        desk-text(rx + 70, cy + 14, nm, 15, 0x00FFFFFF)
-        desk-text-right(rx + rw - 30, cy + 15, desk-cstr-ptr("Application"), 12, 0x00C0BFBC)
-        cy += 50
-        match-idx += 1
-      }
-      r += 1
-    }
-
-    // Matching SparkFS Files
-    if cy + 60 < ry + rh {
-      cy += 8
-      desk-text(rx + 22, cy, desk-cstr-ptr("FILES (SPARKFS)"), 12, 0x008E8E96)
-      cy += 22
-      let f = 0
-      while f < files-count && cy + 40 < ry + rh {
-        let fnm = files-names + f * FILES-NAME-LEN
-        if desk-contains-ci(fnm, gnome-search-buf) != 0 {
-          desk-fill-rrect(rx + 26, cy + 8, 16, 18, 3, 0x0062A0EA)
-          desk-text(rx + 54, cy + 9, fnm, 14, 0x00FFFFFF)
-          desk-text-right(rx + rw - 30, cy + 10, desk-cstr-ptr("SparkFS"), 12, 0x008E8E96)
-          cy += 36
-        }
-        f += 1
+        desk-draw-icon(icon, rx + 28, cy + 10, 32)
+        desk-text(rx + 74, cy + 17, gnome-result-name(id), 16, 0x00FFFFFF)
+        desk-text-right(rx + rw - 32, cy + 18, kind, 13, 0x00C0BFBC)
+        cy += GNOME-ROW-H
+        row += 1
       }
     }
     gnome-render-dash()
@@ -544,10 +582,10 @@ fn gnome-render-overview() -> void {
   }
 
   // Standard GNOME Overview: Central Workspace Stage + Adjacent Workspace Peeks
-  let stage-w = 1320
-  let stage-h = 740
+  let stage-w = GNOME-STAGE-W
+  let stage-h = GNOME-STAGE-H
   let stage-x = (desk-fb-w - stage-w) / 2
-  let stage-y = 128
+  let stage-y = GNOME-STAGE-Y
 
   // Left & Right adjacent workspace peeks
   if wm-active-ws > 0 {
@@ -566,9 +604,34 @@ fn gnome-render-overview() -> void {
   desk-fill-rrect(stage-x, stage-y, stage-w, stage-h, 18, 0x001F293B)
   desk-stroke-rrect(stage-x, stage-y, stage-w, stage-h, 18, 0x003B4A66)
 
-  // Arrange scaled preview cards for all windows on active workspace
+  gnome-preview-cards(-1, -1)
+
+  // Workspace selector pills above Dash
+  let wx0 = desk-fb-w / 2 - 58
+  let wy0 = stage-y + stage-h + 16
+  let ws = 0
+  while ws < 4 {
+    let pc = 0x00404046
+    if ws == wm-active-ws { pc = desk-accent() }
+    desk-fill-rrect(wx0 + ws * 30, wy0, 22, 8, 4, pc)
+    ws += 1
+  }
+
+  gnome-render-dash()
+  return
+}
+
+// A negative pointer draws the preview cards. A real pointer resolves the same
+// layout: returns -2 if a card's close button was clicked, slot >= 0 to focus/
+// restore (including minimized windows), or -1 for empty stage.
+fn gnome-preview-cards(mx: Int, my: Int) -> Int {
+  let stage-w = GNOME-STAGE-W
+  let stage-h = GNOME-STAGE-H
+  let stage-x = (desk-fb-w - stage-w) / 2
+  let stage-y = GNOME-STAGE-Y
   let cnt = wm-count-ws(wm-active-ws)
   if cnt == 0 {
+    if mx >= 0 { return -1 }
     desk-text-center(stage-x, stage-y + stage-h / 2 - 16, stage-w, desk-cstr-ptr("Empty Workspace - pick an app from the Dash below"), 18, 0x0094A3B8)
   } else {
     let cols = 2
@@ -592,6 +655,19 @@ fn gnome-render-overview() -> void {
         let row = k / cols
         let cx = start-x + col * (card-w + pad-x)
         let cy = start-y + row * (card-h + pad-y)
+        k += 1
+        if mx >= 0 {
+          if mx >= cx && mx < cx + card-w && my >= cy && my < cy + card-h {
+            if mx >= cx + card-w - 30 && my < cy + 30 {
+              wm-close(i)
+              desk-dirty = 1
+              return -2
+            }
+            return i
+          }
+          i += 1
+          continue
+        }
         let role = wm-get(i, W-ROLE)
         let bd = 0x00464852
         if i == wm-focused { bd = desk-accent() }
@@ -612,25 +688,11 @@ fn gnome-render-overview() -> void {
         let pill-w = desk-text-w(wm-get(i, W-TITLE), 13) + 28
         desk-fill-rrect(cx + (card-w - pill-w) / 2, cy + card-h + 6, pill-w, 24, 12, 0x002C2C30)
         desk-text-center(cx + (card-w - pill-w) / 2, cy + card-h + 11, pill-w, wm-get(i, W-TITLE), 13, 0x00F6F5F4)
-        k += 1
       }
       i += 1
     }
   }
-
-  // Workspace selector pills above Dash
-  let wx0 = desk-fb-w / 2 - 58
-  let wy0 = stage-y + stage-h + 16
-  let ws = 0
-  while ws < 4 {
-    let pc = 0x00404046
-    if ws == wm-active-ws { pc = desk-accent() }
-    desk-fill-rrect(wx0 + ws * 30, wy0, 22, 8, 4, pc)
-    ws += 1
-  }
-
-  gnome-render-dash()
-  return
+  return -1
 }
 
 fn gnome-render() -> void {
@@ -657,8 +719,7 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
       gnome-close-popovers()
       gnome-overview = 1 - gnome-overview
       gnome-appgrid = 0
-      gnome-search-len = 0
-      store8(gnome-search-buf, 0)
+      gnome-clear-search()
       desk-dirty = 1
       return
     }
@@ -757,6 +818,7 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
       let rel = mx - (dx + 16)
       if rel >= 0 && rel < APP-COUNT * slot-w {
         let role = rel / slot-w
+        gnome-clear-search()
         gnome-overview = 0
         gnome-appgrid = 0
         wm-open-app(role)
@@ -764,10 +826,24 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
         return
       }
       if rel >= APP-COUNT * slot-w + 10 {
+        gnome-clear-search()
         gnome-appgrid = 1 - gnome-appgrid
         desk-dirty = 1
         return
       }
+    }
+
+    if gnome-search-len > 0 {
+      let y = my - GNOME-ROW-Y
+      if mx >= desk-fb-w / 2 - 294 && mx < desk-fb-w / 2 + 294 && y >= 0 {
+        desk-calc-eval(gnome-search-buf, gnome-search-len, 1)
+        if desk-calc-err == 0 {
+          if y < 68 { gnome-activate(0) }
+        } else if y < GNOME-ROWS * GNOME-ROW-H && y % GNOME-ROW-H < 52 {
+          gnome-activate(gnome-first-row() + y / GNOME-ROW-H)
+        }
+      }
+      return
     }
 
     if gnome-appgrid != 0 {
@@ -790,10 +866,8 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
     }
 
     // Workspace peeks left/right
-    let stage-w = 1320
-    let stage-h = 740
+    let stage-w = GNOME-STAGE-W
     let stage-x = (desk-fb-w - stage-w) / 2
-    let stage-y = 128
     if mx < stage-x - 20 && wm-active-ws > 0 {
       wm-switch-ws(wm-active-ws - 1)
       return
@@ -804,46 +878,9 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
     }
 
     // Hit-test individual window preview cards (close button or click-to-focus)
-    let cnt = wm-count-ws(wm-active-ws)
-    if cnt > 0 {
-      let cols = 2
-      if cnt == 1 { cols = 1 }
-      else if cnt >= 5 { cols = 3 }
-      let rows = (cnt + cols - 1) / cols
-      let pad-x = 34
-      let pad-y = 50
-      let card-w = (stage-w - pad-x * (cols + 1)) / cols
-      let card-h = (stage-h - pad-y * (rows + 1)) / rows
-      if card-w > 590 { card-w = 590 }
-      if card-h > 300 { card-h = 300 }
-      let start-x = stage-x + (stage-w - (cols * card-w + (cols - 1) * pad-x)) / 2
-      let start-y = stage-y + (stage-h - (rows * card-h + (rows - 1) * pad-y)) / 2 - 8
-      let k = 0
-      let i = 0
-      while i < WM-MAX-WINS {
-        if wm-get(i, W-ACTIVE) != 0 && wm-get(i, W-WS) == wm-active-ws {
-          let col = k % cols
-          let row = k / cols
-          let cx = start-x + col * (card-w + pad-x)
-          let cy = start-y + row * (card-h + pad-y)
-          if mx >= cx && mx < cx + card-w && my >= cy && my < cy + card-h {
-            if mx >= cx + card-w - 30 && my < cy + 30 {
-              wm-close(i)
-              desk-dirty = 1
-              return
-            }
-            wm-focus(i)
-            gnome-overview = 0
-            desk-dirty = 1
-            return
-          }
-          k += 1
-        }
-        i += 1
-      }
-    }
-
-    // Clicking empty stage exits overview
+    let preview = gnome-preview-cards(mx, my)
+    if preview == -2 { return }
+    if preview >= 0 { wm-focus(preview) }
     gnome-overview = 0
     desk-dirty = 1
     return
@@ -880,8 +917,7 @@ fn gnome-handle-key(ch: Int) -> Int {
     gnome-close-popovers()
     gnome-overview = 1 - gnome-overview
     gnome-appgrid = 0
-    gnome-search-len = 0
-    store8(gnome-search-buf, 0)
+    gnome-clear-search()
     desk-dirty = 1
     return 1
   }
@@ -895,8 +931,7 @@ fn gnome-handle-key(ch: Int) -> Int {
     if gnome-overview != 0 {
       gnome-overview = 0
       gnome-appgrid = 0
-      gnome-search-len = 0
-      store8(gnome-search-buf, 0)
+      gnome-clear-search()
       desk-dirty = 1
       return 1
     }
@@ -913,29 +948,14 @@ fn gnome-handle-key(ch: Int) -> Int {
       }
       return 1
     }
+    if gnome-search-len > 0 && (ch == 128 || ch == 131) {
+      if ch == 128 && gnome-search-sel > 0 { gnome-search-sel -= 1 }
+      if ch == 131 && gnome-result(gnome-search-sel + 1) >= 0 { gnome-search-sel += 1 }
+      desk-dirty = 1
+      return 1
+    }
     if ch == 10 || ch == 13 {
-      // Launch first matching app (or Calculator if math expression)
-      let cval = desk-calc-eval(gnome-search-buf, gnome-search-len, 1)
-      if desk-calc-err == 0 {
-        calc-len = desk-cstr-copy(calc-buf, gnome-search-buf, 64)
-        calc-eval-now()
-        gnome-overview = 0
-        gnome-search-len = 0
-        store8(gnome-search-buf, 0)
-        wm-open-app(APP-CALC)
-        return 1
-      }
-      let r = 0
-      while r < APP-COUNT {
-        if desk-contains-ci(desk-app-name(r), gnome-search-buf) != 0 {
-          gnome-overview = 0
-          gnome-search-len = 0
-          store8(gnome-search-buf, 0)
-          wm-open-app(r)
-          return 1
-        }
-        r += 1
-      }
+      if gnome-search-len > 0 { gnome-activate(gnome-search-sel) }
       return 1
     }
     if ch >= 32 && ch < 127 && gnome-search-len < 44 {

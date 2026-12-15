@@ -170,7 +170,7 @@ def main():
             buf[0] = ""
             serial.sendall(payload)
             wait_for(serial, buf, wait_text, timeout=15.0)
-            time.sleep(0.15)
+            wait_for(serial, buf, "\n", timeout=5.0)
 
         # Launch GNOME Shell desktop
         buf[0] = ""
@@ -199,6 +199,40 @@ def main():
         # Clear overview via Escape
         send_and_wait_frame(b"\x1b", "m=0 ov=0 qs=0 cal=0")
 
+        # GNOME Overview search: empty state, keyboard Down selection -> Text Editor,
+        # live SparkFS save, pointer SparkFS file open, and Overview preview click-to-focus.
+        send_and_wait_frame(b"\x0fzzzz", "ov=1 qs=0 cal=0 bar=1 q=4")
+        capture(mon, out_dir / "frame.ppm", out_dir / "gnome-empty.png")
+        send_and_wait_frame(b"\r\x08\x08\x08\x08te", "ov=1 qs=0 cal=0 bar=1 q=2")
+        buf[0] = ""
+        mon_cmd(mon, "sendkey down")
+        wait_for(serial, buf, "ov=1 qs=0 cal=0 bar=1 q=2", timeout=5.0)
+        selected = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-selected.png")
+        assert selected.getpixel((960, 212)) == (66, 66, 72), "second result not selected"
+        send_and_wait_frame(b"\r", "ov=0 qs=0 cal=0 bar=1 q=0 focus=Text Editor")
+        send_and_wait_frame(b"two words", "focus=Text Editor")
+        capture(mon, out_dir / "frame.ppm", out_dir / "editor-modified.png")
+        send_and_wait_frame(b"\x13", "focus=Text Editor")
+        saved = capture(mon, out_dir / "frame.ppm", out_dir / "editor-saved.png")
+        assert saved.getpixel((1045, 147)) == (38, 162, 105), "missing saved indicator"
+        send_and_wait_frame(b"\x0fnotes.txt", "ov=1 qs=0 cal=0 bar=1 q=9")
+        capture(mon, out_dir / "frame.ppm", out_dir / "gnome-file.png")
+        mon_cmd(mon, "mouse_move 0 -380")
+        buf[0] = ""
+        mon_cmd(mon, "mouse_button 1")
+        mon_cmd(mon, "mouse_button 0")
+        wait_for(serial, buf, "ov=0 qs=0 cal=0 bar=1 q=0 focus=Files", timeout=6)
+        capture(mon, out_dir / "frame.ppm", out_dir / "gnome-file-open.png")
+
+        # Select Terminal by its Overview preview card, not the previously focused Files.
+        send_and_wait_frame(b"\x0f", "ov=1 qs=0 cal=0 bar=1 q=0 focus=Files")
+        mon_cmd(mon, "mouse_move -300 140")
+        buf[0] = ""
+        mon_cmd(mon, "mouse_button 1")
+        mon_cmd(mon, "mouse_button 0")
+        wait_for(serial, buf, "ov=0 qs=0 cal=0 bar=1 q=0 focus=Terminal", timeout=6)
+        capture(mon, out_dir / "frame.ppm", out_dir / "gnome-preview-focus.png")
+
         # GNOME Quick Settings Popover (Ctrl+K)
         send_and_wait_frame(b"\x0b", "m=0 ov=0 qs=1 cal=0")
         img_qs = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-quick-settings.png")
@@ -220,6 +254,17 @@ def main():
         assert img_alp.getpixel((960, 500)) != img_gnome.getpixel((960, 500)), "Alpenglowed did not repaint"
         print("[6/7] Switched live to Alpenglowed & captured Command Bar")
 
+        # Alpenglowed command bar scrolling past 8 visible rows + empty state
+        for index in range(1, 9):
+            buf[0] = ""
+            mon_cmd(mon, "sendkey down")
+            wait_for(serial, buf, f"selection={index}", timeout=5)
+        scrolled = capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-scroll.png")
+        assert scrolled.getpixel((596, 644)) == (248, 189, 56), "off-screen selection"
+        send_and_wait_frame(b"zzz", "bar=1 q=3")
+        capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-empty.png")
+        send_and_wait_frame(b"\x08\x08\x08", "bar=1 q=0")
+
         # Live inline math inside Alpenglowed Command Bar
         send_and_wait_frame(b"24*7+12", "m=1 ov=0 qs=0 cal=0 bar=1 q=7")
         capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-calc.png")
@@ -232,9 +277,14 @@ def main():
         send_and_wait_frame(b"\x1b", "m=1 ov=0 qs=0 cal=0 bar=0")
         capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-tiled.png")
 
-        # Exit desktop (Ctrl+Q) and launch gnome-apps + gnome-extra showcases
+        # Exit desktop (Ctrl+Q), verify SparkFS round-trip via runapp wc, then launch showcases
         serial.sendall(b"\x11")
         wait_for(serial, buf, "desktop-sci: exited", timeout=10.0)
+        wait_for(serial, buf, "space> ", timeout=10.0)
+        buf[0] = ""
+        serial.sendall(b"runapp wc notes.txt\n")
+        wait_for(serial, buf, "wc: notes.txt lines=5 words=34 bytes=193 longest-line-bytes=53", timeout=10.0)
+        wait_for(serial, buf, "runapp: app-wc returned 0x0000000000000000", timeout=10.0)
         wait_for(serial, buf, "space> ", timeout=10.0)
         buf[0] = ""
         serial.sendall(b"desktop gnome-apps\n")

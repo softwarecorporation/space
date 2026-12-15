@@ -15,11 +15,12 @@ as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`
     centered live CMOS RTC date/time, and system status cluster.
   - Layered Adwaita Dark wallpaper and 38 px Libadwaita window headerbars with
     circular minimize/maximize/close buttons and perimeter drop shadows.
-  - Full **Activities Overview** (`Tab` / `F1` / Activities pill) with live search
-    across applications, SparkFS files, and inline math evaluation, scaled window
-    preview cards with click-to-focus and close (`x`) buttons, adjacent workspace
-    peeks, a 10-app floating bottom Dash with running-app indicators and hover
-    tooltips, and a 5x2 Show Apps grid.
+  - Full **Activities Overview** (`Tab` / `F1` / Activities pill) with keyboard
+    (`Up`/`Down`/`Enter`) and pointer search across applications, SparkFS files,
+    and inline math evaluation (with `No results found` empty state), scaled window
+    preview cards with click-to-focus/restore (including minimized windows) and
+    close (`x`) buttons, adjacent workspace peeks, a 10-app floating bottom Dash
+    with running-app indicators and hover tooltips, and a 5x2 Show Apps grid.
   - **Date & Notifications Calendar Popover** and **Quick Settings Popover** with
     live shell switching, layout toggling, accent color cycling, and wallpaper cycling.
 - **Alpenglowed (`desktop alpenglowed` / `desktop alpenglowed-tiled`)**:
@@ -27,9 +28,11 @@ as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`
   - Obsidian `#161619` canvas with top floating status pills (`ALPENGLOW`, `UTC`,
     `UP`, `MEM`, `WIN`, plus interactive `TILED`/`FLOAT`, `GNOME`, and `BAR` pills).
   - Centered `750x475` command bar (`#161618`, `#2C2C31` border, `#F8BD38` amber
-    accent) supporting app search, live inline arithmetic evaluation, inline shell
-    (`> cmd`), SparkFS file search (`/query`), and a 52 px bottom keycap action bar.
-  - 2-column tiled (default) or floating window stage with amber focus border.
+    accent) supporting 8-row scrolling across apps/actions and SparkFS `/query`
+    search, live inline arithmetic evaluation, inline shell (`> cmd`, showing `Run`
+    in the action bar), empty-results feedback, and a `<selected> of <total>` footer.
+  - 2-column tiled (default) or floating window stage with amber focus border and
+    tiled retiling when restoring minimized windows.
 
 Switch live between GNOME and Alpenglowed at any time using `F6`, GNOME Quick
 Settings, Settings -> Desktop Environment, Alpenglowed's `GNOME` top pill, or
@@ -43,7 +46,8 @@ Settings, Settings -> Desktop Environment, Alpenglowed's `GNOME` top pill, or
    `mem`, `uptime`, `date`, `shell gnome|alpenglowed`, `tile`, `float`, `open`).
 2. **Files**: split-view SparkFS browser with live directory listing, file preview,
    `+ New File`, and `Delete Selected`.
-3. **Text Editor**: multi-line editor backed by SparkFS `/notes.txt` (`Ctrl+S` / `Save`).
+3. **Text Editor**: multi-line editor backed by SparkFS `/notes.txt` (`Ctrl+S` /
+   `Save`), displaying live word and byte counts via shared `components/text-count.in`.
 4. **Calculator**: interactive 4x5 keypad + keyboard shunting-yard evaluator + history.
 5. **System Monitor**: live tick sparkline, real `mem-heap-free()` card, uptime,
    and active workspace components list.

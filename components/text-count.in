@@ -1,0 +1,18 @@
+package space.app
+
+fn text-word-count(buf: Int, len: Int) -> Int {
+  let words = 0
+  let in-word = 0
+  let i = 0
+  while i < len {
+    let ch = load8(buf + i)
+    if ch == 32 || (ch >= 9 && ch <= 13) {
+      in-word = 0
+    } else if in-word == 0 {
+      words += 1
+      in-word = 1
+    }
+    i += 1
+  }
+  return words
+}

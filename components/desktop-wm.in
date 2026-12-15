@@ -116,11 +116,13 @@ fn wm-find-role(role: Int) -> Int {
 
 fn wm-focus(idx: Int) -> void {
   if idx < 0 || idx >= WM-MAX-WINS || wm-get(idx, W-ACTIVE) == 0 { return }
+  let restore = wm-get(idx, W-MIN)
   wm-z-top += 1
   wm-set(idx, W-Z, wm-z-top)
   wm-set(idx, W-MIN, 0)
   wm-active-ws = wm-get(idx, W-WS)
   wm-focused = idx
+  if restore != 0 && desk-layout-mode == LAYOUT-TILED { wm-retile() }
   desk-dirty = 1
   return
 }

@@ -1,5 +1,7 @@
 package space.app
 
+import "text-count.in"
+
 // wc (boot kind 51): line, word, and byte counter over SparkFS files as an
 // isolated SCI v2 app. Run `runapp wc <file>` or `runapp wc` for a self-test.
 
@@ -57,28 +59,20 @@ fn cstr-len(s: Int) -> Int {
   return i
 }
 
-fn is-ws(ch: Int) -> Int {
-  if ch == 32 || ch == 9 || ch == 10 || ch == 13 {
-    return 1
-  }
-  return 0
-}
-
 fn wc-report(label: Int, buf: Int, len: Int) -> Int {
   let lines = 0
-  let words = 0
-  let in-word = 0
+  let words = text-word-count(buf, len)
+  let longest = 0
+  let width = 0
   let i = 0
   while i < len {
     let ch = load8(buf + i)
     if ch == 10 {
       lines += 1
-    }
-    if is-ws(ch) != 0 {
-      in-word = 0
-    } else if in-word == 0 {
-      words += 1
-      in-word = 1
+      width = 0
+    } else {
+      width += 1
+      if width > longest { longest = width }
     }
     i += 1
   }
@@ -90,6 +84,8 @@ fn wc-report(label: Int, buf: Int, len: Int) -> Int {
   api-write-dec(COM1, words)
   api-write(COM1, " bytes=")
   api-write-dec(COM1, len)
+  api-write(COM1, " longest-line-bytes=")
+  api-write-dec(COM1, longest)
   api-writeline(COM1, "")
   return lines * 1000 + words
 }

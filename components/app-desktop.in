@@ -21,6 +21,7 @@ package space.app
 
 import "desktop-chrome.in"
 import "desktop-wm.in"
+import "text-count.in"
 import "desktop-apps.in"
 import "desktop-apps-extra.in"
 import "desktop-gnome.in"
@@ -116,6 +117,7 @@ fn desk-draw-cursor(mx: Int, my: Int) -> void {
 fn desk-switch-shell(mode: Int) -> void {
   desk-shell-mode = mode
   gnome-overview = 0
+  gnome-clear-search()
   gnome-close-popovers()
   if mode == SHELL-ALPENGLOWED {
     desk-layout-mode = LAYOUT-TILED
@@ -274,6 +276,7 @@ fn desk-poll-input() -> void {
       }
     } else if sch == 1 { // Ctrl+A toggles GNOME Show Apps grid
       if desk-shell-mode == SHELL-GNOME {
+        gnome-clear-search()
         gnome-close-popovers(); gnome-overview = 1; gnome-appgrid = 1 - gnome-appgrid; desk-dirty = 1
       }
     } else {
@@ -404,7 +407,16 @@ fn app-desktop-entry(cap-info: Int) -> Int {
         api-write(COM1, " bar=")
         api-write-dec(COM1, alp-bar-open)
         api-write(COM1, " q=")
-        api-write-dec(COM1, gnome-search-len + alp-query-len)
+        if desk-shell-mode == SHELL-GNOME { api-write-dec(COM1, gnome-search-len) }
+        else { api-write-dec(COM1, alp-query-len) }
+        if wm-focused >= 0 {
+          api-write(COM1, " focus=")
+          api-write(COM1, desk-app-name(wm-get(wm-focused, W-ROLE)))
+        }
+        if desk-shell-mode == SHELL-ALPENGLOWED && alp-bar-open != 0 {
+          api-write(COM1, " selection=")
+          api-write-dec(COM1, alp-sel)
+        }
         api-writeline(COM1, "")
       }
     }

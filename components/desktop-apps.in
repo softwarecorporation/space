@@ -180,6 +180,14 @@ fn files-scan-root() -> void {
   return
 }
 
+fn files-open-result(idx: Int) -> void {
+  files-sel = idx
+  files-load-preview()
+  wm-open-app(APP-FILES)
+  if desk-layout-mode == LAYOUT-TILED { wm-retile() }
+  return
+}
+
 fn files-load-preview() -> void {
   files-preview-len = 0
   store8(files-preview, 0)
@@ -715,8 +723,14 @@ fn app-render-notes(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   desk-fill(cx, cy + ch - 28, cw, 28, app-sidebar-bg())
   desk-hline(cx, cy + ch - 28, cw, app-border())
   desk-text(cx + 14, cy + ch - 21, notes-status, 12, app-muted())
-  desk-text-dec(cx + cw - 86, cy + ch - 21, notes-len, 12, app-muted())
-  desk-text(cx + cw - 48, cy + ch - 21, desk-cstr-ptr("chars"), 12, app-muted())
+  let words = text-word-count(notes-buf, notes-len)
+  let wx = cx + cw - 220
+  let ww = desk-text-dec(wx, cy + ch - 21, words, 12, app-muted())
+  let label = desk-cstr-ptr("words")
+  if words == 1 { label = desk-cstr-ptr("word") }
+  desk-text(wx + ww + 4, cy + ch - 21, label, 12, app-muted())
+  let bw = desk-text-dec(wx + 108, cy + ch - 21, notes-len, 12, app-muted())
+  desk-text(wx + 112 + bw, cy + ch - 21, desk-cstr-ptr("bytes"), 12, app-muted())
   return
 }
 
