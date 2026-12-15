@@ -1078,7 +1078,7 @@ const void *bundle_resource_path(const void *bundle, const void *sel, const void
     return bundle_access((const uint8_t *)query, 0) ? NULL : copy_string(query, used);
 }
 
-extern __attribute__((visibility("hidden"))) const char array_class[], owned_array_class[], mutable_array_class[];
+extern __attribute__((visibility("hidden"))) const char array_class[], owned_array_class[], small_array_class[], mutable_array_class[];
 extern __attribute__((visibility("hidden"))) const char borrowed_array_class[];
 /* Foundation counts extra owners beyond the initial reference. Claim final
  * teardown in the decrement itself. Only the winner calls child release IMPs. */
@@ -1099,8 +1099,8 @@ static int extra_drop_last(size_t *count)
     return !old;
 }
 
-/* Only immutable dictionary snapshots may spill. Their final count selects
- * the representation; XML and all legacy arrays keep their inline ABI. */
+/* Only immutable dictionary snapshots may spill. Single-element immutable arrays
+ * use the 24-byte small_array_class; XML and larger arrays keep their inline ABI. */
 enum { array_capacity = 32, graphical_collection_limit = 128 };
 struct owned_array {
     const void *isa;
@@ -1115,6 +1115,16 @@ _Static_assert(sizeof(struct mutable_array) == 288, "NSMutableArray allocation")
 static __attribute__((noinline)) const void **owned_slots(struct owned_array *a)
 {
     return a->isa == owned_array_class && a->count > array_capacity ? a->spill : a->objects;
+}
+
+static __attribute__((noinline)) int is_immutable_array(const void *cls)
+{
+    return cls == owned_array_class || cls == small_array_class;
+}
+
+static __attribute__((noinline)) struct owned_array *alloc_array(const void *cls, size_t count)
+{
+    return foundation_alloc(cls == owned_array_class && count <= 1 ? small_array_class : cls);
 }
 
 const void *owned_array_at(struct owned_array *a, const void *sel, size_t index)
@@ -1151,7 +1161,7 @@ struct owned_array *mutable_array_create(const void *cls, const void *sel)
     return a;
 }
 
-static void array_store(struct owned_array *a, const void *object)
+static __attribute__((noinline)) void array_store(struct owned_array *a, const void *object)
 {
     const void *cls = a->isa;
     if (!object) foundation_unsupported();
@@ -1172,7 +1182,7 @@ struct owned_array *array_from_objects(const void *cls, const void *sel, const v
     if (cls == array_class) cls = owned_array_class;
     else if (cls != mutable_array_class) foundation_unsupported();
     if (count > array_capacity || (count && !objects)) foundation_unsupported();
-    struct owned_array *result = foundation_alloc(cls);
+    struct owned_array *result = alloc_array(cls, count);
     if (result) for (size_t i = 0; i < count; ++i) array_store(result, objects[i]);
     return result;
 }
@@ -1197,7 +1207,7 @@ static struct owned_array *array_snapshot(const void *source, const struct array
     size_t start = range ? range->start : 0, length = range ? range->length : count;
     if (start > count || length > count - start || length > array_capacity - (append != NULL))
         foundation_unsupported();
-    struct owned_array *result = foundation_alloc(cls);
+    struct owned_array *result = alloc_array(cls, length + (append != NULL));
     if (result) {
         for (size_t i = 0; i < length; ++i)
             array_store(result, array_object(source, start + i));
@@ -1282,7 +1292,7 @@ struct owned_array *array_copy(struct owned_array *a, const void *sel, const voi
 {
     (void)sel;
     if (zone) foundation_unsupported();
-    if (a->isa == owned_array_class || a->isa == borrowed_array_class) return foundation_retain(a);
+    if (is_immutable_array(a->isa) || a->isa == borrowed_array_class) return foundation_retain(a);
     return array_snapshot(a, NULL, NULL, owned_array_class);
 }
 
@@ -1606,7 +1616,7 @@ static const void *dictionary_snapshot(struct dictionary *d, int values)
 {
     dictionary_enter(d, 0);
     check_collection_limit(d->count, array_capacity);
-    struct owned_array *a = foundation_alloc(owned_array_class);
+    struct owned_array *a = alloc_array(owned_array_class, d->count);
     if (a) {
         a->count = d->count;
         if (a->count > array_capacity && !(a->spill = guest_malloc(a->count * sizeof *a->spill)))
@@ -2629,7 +2639,7 @@ static void super_dealloc(void *s, const char *sel, const void *cls)
 
 void array_dealloc(struct owned_array *a, const char *sel)
 {
-    if (a->isa != mutable_array_class && a->isa != owned_array_class) foundation_unsupported();
+    if (a->isa != mutable_array_class && !is_immutable_array(a->isa)) foundation_unsupported();
     const void **slots = owned_slots(a);
     while (a->count) foundation_release(slots[--a->count]);
     if (slots != a->objects) guest_free(slots);

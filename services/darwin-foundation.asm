@@ -324,6 +324,7 @@ string_methods:
     dq .int, fd_type, string_int
     dq .last, object_type, string_last_component
 .end:
+section .rodata.messages align=1
 extern string_int
 .int: db 'intValue',0
 extern string_from_index
@@ -345,6 +346,7 @@ extern string_has_prefix, string_has_suffix
 extern string_equal, string_get_cstring, string_read_file, string_split
 .upper: db 'uppercaseString',0
 extern string_uppercase
+section .rodata
 align 8, db 0
 string_class_methods:
     dd 24, 3
@@ -490,12 +492,15 @@ operation_main: dq operation_queue_class
 operation_factories: dd 24, 2
     dq .main, object_type, operation_main_queue
     dq alloc_sel, object_type, foundation_unsupported
+section .rodata.messages align=1
 .main: db 'mainQueue',0
+section .rodata
 align 8, db 0
 operation_methods: dd 24, 3
     dq .add, visit_type, operation_submit
     dq retain_sel, object_type, string_self
     dq release_sel, void_type, string_self
+section .rodata.messages align=1
 .add: db 'addOperationWithBlock:',0
 section .text
 operation_main_queue:
@@ -559,43 +564,57 @@ align 8, db 0
 extern delay_perform, delay_cancel
 root_category_class_methods: dd 24,1
     dq .sel,.type,delay_cancel
+section .rodata.messages align=1
 .sel: db 'cancelPreviousPerformRequestsWithTarget:selector:object:',0
 .type: db 'v40@0:8@16:24@32',0
+section .rodata
 align 8, db 0
 root_category_methods: dd 24,2
     dq .sel,.type,delay_perform
     dq .equal,path_bool_type,comparison_equal
+section .rodata.messages align=1
 .equal: db 'isEqualTo:',0
 .sel: db 'performSelector:withObject:afterDelay:',0
 .type: db 'v40@0:8:16@24d32',0
+section .rodata
 align 8, db 0
 foundation_class owned_array, 272, owned_array_methods, 0, array_class, array_meta, 24
 section .rodata
+global small_array_class:data hidden
+align 8, db 0
+small_array_class: dq owned_array_meta, array_class, 0, 0, small_array_ro
+small_array_ro: dd 0, 24, 24, 0
+    dq 0, owned_array_name, owned_array_methods, 0, 0, 0, 0
+section .rodata
 global borrowed_array_class:data hidden
 foundation_class borrowed_array, 24, borrowed_array_methods, 0, array_class, array_meta, 24
-section .rodata
+section .rodata.messages align=1
 borrowed_array_name: db 'SpaceArrayView',0
+section .rodata
 align 8, db 0
 borrowed_array_methods: dd 24, 2
     dq retain_sel, object_type, string_self
     dq release_sel, void_type, string_self
 foundation_class array_enumerator, 32, array_enumerator_methods, 0
-section .rodata
+section .rodata.messages align=1
 array_enumerator_name: db 'SpaceArrayEnumerator',0
 enumerate_sel: db 'objectEnumerator',0
 next_sel: db 'nextObject',0
 next_batch_sel: db 'countByEnumeratingWithState:objects:count:',0
 next_batch_type: db 'Q40@0:8^{?=Q^@^Q[5Q]}16^@24Q32',0
+section .rodata
 align 8, db 0
 array_enumerator_methods: dd 24, 4
     dq next_sel, object_type, array_next
     dq next_batch_sel, next_batch_type, array_next_batch
     dq retain_sel, object_type, enumerator_retain
     dq release_sel, void_type, enumerator_release
+section .rodata.messages align=1
 owned_array_name: db 'SpaceImmutableArray',0
 from_objects_sel: db 'arrayWithObjects:count:',0
 from_objects_type: db '@32@0:8r^@16Q24',0
 appending_sel: db 'arrayByAddingObject:',0
+section .rodata
 align 8, db 0
 array_class_methods: dd 24, 1
     dq from_objects_sel, from_objects_type, array_from_objects
@@ -617,6 +636,7 @@ array_methods:
     dq visit_sel, visit_type, array_visit
     dq .last_sel, object_type, array_last
     dq .range_sel, .range_type, array_subrange
+section .rodata.messages align=1
 .last_sel: db 'lastObject',0
 .range_sel: db 'subarrayWithRange:',0
 .range_type: db '@32@0:8{_NSRange=QQ}16',0
@@ -628,6 +648,7 @@ indexed_sel: db 'objectAtIndexedSubscript:',0
 applications_path: db '/Applications',0
 temp_path: db '/tmp/',0
 home_path: db '/Users/guest',0
+section .rodata
 align 8, db 0
 home_string: dq string_class, home_path
 temp_string: dq string_class, temp_path
@@ -808,8 +829,9 @@ json_write_sel: db 'dataWithJSONObject:options:error:',0
 json_data_type: db '@40@0:8@16Q24^@32',0
 align 8, db 0
 foundation_class sized_string, 40, sized_string_methods, 0, string_class, string_meta, 16
-section .rodata
+section .rodata.messages align=1
 sized_string_name: db 'SpaceSizedString',0
+section .rodata
 align 8, db 0
 sized_string_methods: dd 24, 5
     dq byte_length_sel, byte_length_type, json_string_bytes_count
@@ -818,8 +840,9 @@ sized_string_methods: dd 24, 5
     dq retain_sel, object_type, json_string_retain
     dq release_sel, void_type, json_string_release
 foundation_class static_error, 40, static_error_methods, 0, error_class, error_meta, 40
-section .rodata
+section .rodata.messages align=1
 static_error_name: db 'SpaceStaticError',0
+section .rodata
 align 8, db 0
 static_error_methods: dd 24, 5
     dq message_sel, object_type, exception_get_name
@@ -942,6 +965,7 @@ notification_methods: dd 24, 6
     dq retain_sel, object_type, notice_retain
     dq release_sel, void_type, notice_release
     dq zone_copy_sel, zone_type, notice_copy
+section .rodata.messages align=1
 notification_name: db 'NSNotification',0
 default_center_sel: db 'defaultCenter',0
 observe_sel: db 'addObserver:selector:name:object:',0
@@ -952,6 +976,7 @@ post_sel: db 'postNotificationName:object:userInfo:',0
 post_type: db 'v40@0:8@16@24@32',0
 post_plain_sel: db 'postNotificationName:object:',0
 object_sel: db 'object',0
+section .rodata
 align 8, db 0
 request_class_methods: dd 24, 2
     dq request_sel, lookup_type, request_default
@@ -1084,6 +1109,7 @@ handle_class_methods: dd 24, 5
 stdin_object: dq handle_class, 0, 0, 0
 stdout_object: dq handle_class, 1, 0, 0
 stderr_object: dq handle_class, 2, 0, 0
+section .rodata.messages align=1
 fd_sel: db 'fileDescriptor',0
 fd_type: db 'i16@0:8',0
 close_sel: db 'closeFile',0
@@ -1094,6 +1120,7 @@ null_device_sel: db 'fileHandleWithNullDevice',0
 stdin_sel: db 'fileHandleWithStandardInput',0
 stdout_sel: db 'fileHandleWithStandardOutput',0
 stderr_sel: db 'fileHandleWithStandardError',0
+section .rodata
 align 8, db 0
 exception_methods: dd 24, 8
     dq exception_init_sel, exception_init_type, exception_init
@@ -1107,6 +1134,7 @@ exception_methods: dd 24, 8
 exception_class_methods: dd 24, 2
     dq exception_make_sel, exception_init_type, exception_create
     dq raise_format_sel, raise_format_type, exception_raise_format
+section .rodata.messages align=1
 exception_init_sel: db 'initWithName:reason:userInfo:',0
 exception_make_sel: db 'exceptionWithName:reason:userInfo:',0
 exception_init_type: db '@40@0:8@16@24@32',0
@@ -1115,6 +1143,7 @@ reason_sel: db 'reason',0
 raise_sel: db 'raise',0
 raise_format_sel: db 'raise:format:',0
 raise_format_type equ set_key_type
+section .rodata
 align 8, db 0
 error_methods: dd 24, 8
     dq init_error_sel, make_error_type, error_init
@@ -1158,6 +1187,7 @@ dict_methods: dd 24, 13
 dict_class_methods: dd 24, 2
     dq dict_sel, object_type, dictionary_empty
     dq make_dict_sel, make_dict_type, dictionary_create
+section .rodata.messages align=1
 all_keys_sel: db 'allKeys',0
 all_values_sel: db 'allValues',0
 dict_sel: db 'dictionary',0
@@ -1174,6 +1204,7 @@ lookup_sel: db 'objectForKey:',0
 subscript_sel: db 'objectForKeyedSubscript:',0
 lookup_type: db '@24@0:8@16',0
 retain_sel: db 'retain',0
+section .rodata
 align 8, db 0
 mutable_charset_methods: dd 24, 1
     dq union_sel, set_object_type, charset_union
@@ -1342,7 +1373,7 @@ foundation_unsupported:
     syscall
     ud2
 
-section .rodata
+section .rodata.messages align=1
 empty_string: db 0
 object_type: db '@16@0:8',0
 bytes_type: db 'r*16@0:8',0
@@ -1361,6 +1392,7 @@ mutable_charset_meta_export: db '_OBJC_METACLASS_$_NSMutableCharacterSet',0
 mutable_dict_meta_export: db '_OBJC_METACLASS_$_NSMutableDictionary',0
 assertion_meta_export: db '_OBJC_METACLASS_$_NSAssertionHandler',0
 task_meta_export: db '_OBJC_METACLASS_$_NSTask',0
+section .rodata
 align 8, db 0
 task_methods: dd 24, 15
     dq launch_sel, void_type, task_launch
@@ -1410,12 +1442,14 @@ thread_methods: dd 24, 4
     dq retain_sel, object_type, thread_retain
     dq release_sel, void_type, thread_release
 
+section .rodata.messages align=1
 timer_create_sel: db 'timerWithTimeInterval:target:selector:userInfo:repeats:',0
 timer_create_type: db '@52@0:8d16@24:32@40c48',0
 fire_sel: db 'fire',0
 invalidate_sel: db 'invalidate',0
 valid_sel: db 'isValid',0
 interval_sel: db 'timeInterval',0
+section .rodata
 align 8, db 0
 timer_class_methods: dd 24, 1
     dq timer_create_sel, timer_create_type, timer_create_unscheduled
@@ -1428,9 +1462,11 @@ timer_methods: dd 24, 7
     dq retain_sel, object_type, timer_retain
     dq release_sel, void_type, timer_release
 
+section .rodata.messages align=1
 resume_mime_sel: db 'canResumeDownloadDecodedWithEncodingMIMEType:',0
 download_init_sel: db 'initWithRequest:delegate:',0
 resume_init_sel: db 'initWithResumeData:delegate:path:',0
+section .rodata
 align 8, db 0
 download_class_methods: dd 24, 1
     dq resume_mime_sel, path_bool_type, download_can_resume
@@ -1456,6 +1492,7 @@ xml_methods: dd 24, 5
     dq xml_query_sel, xml_query_type, xml_document_query
     dq retain_sel, object_type, xml_document_retain
     dq release_sel, void_type, xml_document_release
+section .rodata.messages align=1
 xml_init_sel: db 'initWithContentsOfURL:options:error:',0
 xml_string_init_sel: db 'initWithXMLString:options:error:',0
 xml_query_sel: db 'nodesForXPath:error:',0
@@ -1465,6 +1502,7 @@ xml_query_type equ script_url_type
 attributes_sel: db 'attributes',0
 attribute_for_name_sel: db 'attributeForName:',0
 string_value_sel: db 'stringValue',0
+section .rodata
 align 8, db 0
 xml_element_methods: dd 24, 3
     dq name_sel, object_type, exception_get_name

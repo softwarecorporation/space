@@ -645,14 +645,36 @@ color taking precedence. Right-click, Down, Return, Return follows Open With
 sequence and pressing Return selects `Sloth.app`. Both paths restore the
 selected row. Control-Q exits 0 and relaunch without arguments restores the
 empty filter result. The gate alternates cancellation and acceptance for
-eight visits in one launch. Previously Sloth exited 127 on the fourth visit.
+eight visits in one launch (and supports `--picker-visits N`, verified through
+32 visits in one launch). Previously Sloth exited 127 on the fourth visit, and
+later on the thirteenth visit when 272-byte 32-slot `SpaceImmutableArray`
+allocations for 0–1 element arrays exhausted the 48 KiB `INS2` object arena.
 
 The startup window owns the two menu windows and the picker's detached
 content until its loop exits. AppKit revalidates menu items on each visit,
 rebuilds rows when their count or classes change, and clears item and path
-references on dismissal. Each picker still uses the caller's panel and URL
-results. Each tracking loop takes a fresh seat loan. The Objective-C arena
-still reserves disposed addresses, so this does not prove unlimited visits.
+references on dismissal. Fixed picker filters and row labels use static
+`NSString` literals so cached picker rows pin no CoreFoundation slots; only the
+dynamic bundle leaf while the picker is open and the temporary path passed to
+`fileURLWithPath:isDirectory:` on Accept use counted CoreFoundation strings,
+released on dismissal or URL construction. The workspace checks the
+executable's bundle path against the guest filesystem and compares UTF-16 code
+units through `NSString`'s `length` and `characterAtIndex:` selectors without
+allocating a temporary string or UTF-8 cache. Foundation allocates 0–1 element
+immutable `SpaceImmutableArray` instances (such as `@[@"app"]`,
+`URLsForDirectory:inDomains:`, and `[panel URLs]`) using a compact 24-byte
+`small_array_class` (`32 B` aligned in `INS2`, zero `guest_malloc`) while
+keeping the 272-byte inline layout for 2–32 element arrays and the existing
+spilled dictionary-snapshot path above 32 elements. Cancel leaves no selection.
+The panel keeps the URL array until reuse or deallocation; a caller can retain
+its own snapshot.
+
+Dismissal hides the window and detaches its graphics context. The activation
+keeps the mapped surface and input ring. Showing the parent drains pending
+input and gives it a new focus generation. Surface destruction or process
+exit releases the mappings. The Objective-C `INS2` arena still reserves
+disposed addresses rather than recycling slots, so successful reuse past 32
+visits still does not prove unlimited visits.
 
 Sloth sizes [Open With icons](https://github.com/sveinbjornt/Sloth/blob/4b8d2d1596e5e5f293fcb51b64c2179e760565c3/source/NSWorkspace%2BAdditions.m#L75-L113) before assigning them to menu items.
 `NSWorkspace.iconForFile:` accepts the same main application as the picker.
