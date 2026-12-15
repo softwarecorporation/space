@@ -258,6 +258,19 @@ fn ps2-scancode-ascii(sc: Int) -> Int {
   return ps2-set1-ascii[sc]
 }
 
+var ps2-shift-from: [Int] = [
+  49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 45, 61, 91, 93, 59, 39, 96, 92, 44, 46, 47]
+var ps2-shift-to: [Int] = [
+  33, 64, 35, 36, 37, 94, 38, 42, 40, 41, 95, 43, 123, 125, 58, 34, 126, 124, 60, 62, 63]
+
+fn ps2-shift-ascii(ch: Int) -> Int {
+  if ch >= 97 && ch <= 122 { return ch - 32 }
+  for i in 0..21 {
+    if ps2-shift-from[i] == ch { return ps2-shift-to[i] }
+  }
+  return ch
+}
+
 fn ps2-kbd-getchar() -> Int {
   if ps2-kbd-has-data() == 0 {
     return -1
@@ -281,31 +294,6 @@ fn ps2-kbd-getchar() -> Int {
     return -1
   }
   if ps2-kbd-ctrl != 0 && ch >= 97 && ch <= 122 { return ch - 96 }
-  if ps2-kbd-shift != 0 {
-    if ch >= 97 && ch <= 122 {
-      return ch - 32
-    }
-    if ch == 49 { return 33 }
-    if ch == 50 { return 64 }
-    if ch == 51 { return 35 }
-    if ch == 52 { return 36 }
-    if ch == 53 { return 37 }
-    if ch == 54 { return 94 }
-    if ch == 55 { return 38 }
-    if ch == 56 { return 42 }
-    if ch == 57 { return 40 }
-    if ch == 48 { return 41 }
-    if ch == 45 { return 95 }
-    if ch == 61 { return 43 }
-    if ch == 91 { return 123 }
-    if ch == 93 { return 125 }
-    if ch == 59 { return 58 }
-    if ch == 39 { return 34 }
-    if ch == 96 { return 126 }
-    if ch == 92 { return 124 }
-    if ch == 44 { return 60 }
-    if ch == 46 { return 62 }
-    if ch == 47 { return 63 }
-  }
+  if ps2-kbd-shift != 0 { return ps2-shift-ascii(ch) }
   return ch
 }

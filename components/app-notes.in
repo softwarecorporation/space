@@ -89,7 +89,7 @@ fn t-put(ch: Int) -> void {
 fn t-csi(a: Int, b: Int) -> void {
   t-put(27)
   t-put(91)
-  t-write-dec(a)
+  lib-write-dec(COM1, a)
   t-put(b)
   return
 }
@@ -98,89 +98,42 @@ fn t-csi(a: Int, b: Int) -> void {
 fn t-csi-xy(n1: Int, n2: Int) -> void {
   t-put(27)
   t-put(91)
-  t-write-dec(n1)
+  lib-write-dec(COM1, n1)
   t-put(59)
-  t-write-dec(n2)
+  lib-write-dec(COM1, n2)
   t-put(72)
   return
 }
 
-fn t-write-dec(v: Int) -> void {
-  if v == 0 {
-    t-put(48)
-    return
-  }
-  let digits = 16
-  let buf = 8
-  let work = v
-  let n = 0
-  while work > 0 {
-    let d = work - (work / 10) * 10
-    store8(buf + n, 48 + d)
-    n = n + 1
-    work = work / 10
-  }
-  while n > 0 {
-    n = n - 1
-    t-put(load8(buf + n))
-  }
+fn t-csi-str(seq: Int) -> void {
+  t-put(27)
+  t-put(91)
+  lib-write(COM1, seq)
   return
 }
 
 fn t-clear-screen() -> void {
-  // CSI 2J
-  t-put(27)
-  t-put(91)
-  t-put(50)
-  t-put(74)
+  t-csi-str("2J")
   return
 }
 
 fn t-cursor-hide() -> void {
-  // CSI ?25l
-  t-put(27)
-  t-put(91)
-  t-put(63)
-  t-put(50)
-  t-put(53)
-  t-put(108)
+  t-csi-str("?25l")
   return
 }
 
 fn t-cursor-show() -> void {
-  // CSI ?25h
-  t-put(27)
-  t-put(91)
-  t-put(63)
-  t-put(50)
-  t-put(53)
-  t-put(104)
+  t-csi-str("?25h")
   return
 }
 
 fn t-alt-enter() -> void {
-  // CSI ?1049h
-  t-put(27)
-  t-put(91)
-  t-put(63)
-  t-put(49)
-  t-put(48)
-  t-put(52)
-  t-put(57)
-  t-put(104)
+  t-csi-str("?1049h")
   return
 }
 
 fn t-alt-exit() -> void {
-  // CSI ?1049l
-  t-put(27)
-  t-put(91)
-  t-put(63)
-  t-put(49)
-  t-put(48)
-  t-put(52)
-  t-put(57)
-  t-put(108)
+  t-csi-str("?1049l")
   return
 }
 
@@ -447,18 +400,12 @@ fn n-adjust-scroll() -> void {
 
 // Reverse-video attribute on/off around the status bar.
 fn t-attr-on() -> void {
-  t-put(27)
-  t-put(91)
-  t-put(55)
-  t-put(109)
+  t-csi-str("7m")
   return
 }
 
 fn t-attr-off() -> void {
-  t-put(27)
-  t-put(91)
-  t-put(48)
-  t-put(109)
+  t-csi-str("0m")
   return
 }
 
@@ -484,7 +431,7 @@ fn n-render() -> void {
       } else if linenum < 100 {
         t-put(32)
       }
-      t-write-dec(linenum)
+      lib-write-dec(COM1, linenum)
       t-put(32)
 
       let off = n-row-offset(filerow)
@@ -526,12 +473,12 @@ fn n-render() -> void {
   }
   t-put(32)
   t-put(32)
-  t-write-dec(n-row + 1)
+  lib-write-dec(COM1, n-row + 1)
   t-put(58)
-  t-write-dec(n-col + 1)
+  lib-write-dec(COM1, n-col + 1)
   t-put(32)
   t-put(32)
-  t-write-dec(total)
+  lib-write-dec(COM1, total)
   t-put(32)
   t-put(108)  // l
   t-put(105)  // i
@@ -547,31 +494,11 @@ fn n-render() -> void {
 }
 
 // Status-bar flash message (SAVED / found / errors), vro-style.
-fn n-flash(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int) -> void {
+fn n-flash(msg: Int) -> void {
   t-csi-xy(24, 1)
   t-attr-on()
   t-put(32)
-  if a != 0 {
-    t-put(a)
-  }
-  if b != 0 {
-    t-put(b)
-  }
-  if c != 0 {
-    t-put(c)
-  }
-  if d != 0 {
-    t-put(d)
-  }
-  if e != 0 {
-    t-put(e)
-  }
-  if f != 0 {
-    t-put(f)
-  }
-  if g != 0 {
-    t-put(g)
-  }
+  lib-write(COM1, msg)
   t-csi(0, 75)
   t-attr-off()
   t-csi-xy(n-row - n-scroll + 1, n-col + NOTES-GUTTER + 1)
@@ -794,9 +721,9 @@ fn app-notes-entry(cap-info: Int) -> Int {
     } else if ch == 19 {
       // Ctrl-S: save.
       if n-save() == 0 {
-        n-flash(83, 65, 86, 69, 68, 0, 0)  // SAVED
+        n-flash("SAVED")
       } else {
-        n-flash(70, 65, 73, 76, 0, 0, 0)   // FAIL
+        n-flash("FAIL")
       }
     } else if ch == 5 {
       // Ctrl-E: command bar.

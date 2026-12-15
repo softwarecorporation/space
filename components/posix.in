@@ -117,6 +117,22 @@ fn posix-sys-lseek(fd: Int, offset: Int, whence: Int) -> Int {
   return vfs-lseek(fd, offset, whence)
 }
 
+fn posix-fill-stat(statbuf: Int, ino: Int, mode: Int, file-size: Int, blocks: Int) -> void {
+  let i = 0
+  while i < LINUX-STAT-SIZE {
+    store8(statbuf + i, 0)
+    i = i + 1
+  }
+  store64(statbuf + LINUX-STAT-OFF-DEV, 0)
+  store64(statbuf + LINUX-STAT-OFF-INO, ino)
+  store64(statbuf + LINUX-STAT-OFF-NLINK, 1)
+  store32(statbuf + LINUX-STAT-OFF-MODE, mode)
+  store64(statbuf + LINUX-STAT-OFF-SIZE, file-size)
+  store64(statbuf + LINUX-STAT-OFF-BLKSIZE, 512)
+  store64(statbuf + LINUX-STAT-OFF-BLOCKS, blocks)
+  return
+}
+
 fn posix-sys-stat(path: Int, statbuf: Int) -> Int {
   let sfbuf = alloc(64)
   let st = 0
@@ -133,19 +149,7 @@ fn posix-sys-stat(path: Int, statbuf: Int) -> Int {
   if volume-ready == 0 {
     ino = sf-lookup-path(path) + 1
   }
-  let i = 0
-  while i < LINUX-STAT-SIZE {
-    store8(statbuf + i, 0)
-    i = i + 1
-  }
-  store64(statbuf + LINUX-STAT-OFF-DEV, 0)
-  store64(statbuf + LINUX-STAT-OFF-INO, ino)
-  store64(statbuf + LINUX-STAT-OFF-NLINK, 1)
-  store32(statbuf + LINUX-STAT-OFF-MODE, LINUX-S-IFREG)
-  store64(statbuf + LINUX-STAT-OFF-SIZE, file-size)
-  store64(statbuf + LINUX-STAT-OFF-BLKSIZE, 512)
-  let blocks = (file-size + 511) / 512
-  store64(statbuf + LINUX-STAT-OFF-BLOCKS, blocks)
+  posix-fill-stat(statbuf, ino, LINUX-S-IFREG, file-size, (file-size + 511) / 512)
   return 0
 }
 
@@ -155,16 +159,7 @@ fn posix-sys-fstat(fd: Int, statbuf: Int) -> Int {
     return LINUX-EBADF
   }
   if fd < 3 {
-    let i = 0
-    while i < LINUX-STAT-SIZE {
-      store8(statbuf + i, 0)
-      i = i + 1
-    }
-    store64(statbuf + LINUX-STAT-OFF-INO, fd + 1)
-    store64(statbuf + LINUX-STAT-OFF-NLINK, 1)
-    store32(statbuf + LINUX-STAT-OFF-MODE, 0x2190)
-    store64(statbuf + LINUX-STAT-OFF-SIZE, 0)
-    store64(statbuf + LINUX-STAT-OFF-BLKSIZE, 512)
+    posix-fill-stat(statbuf, fd + 1, 0x2190, 0, 0)
     return 0
   }
   let base = vfs-fd-table + fd * 32
@@ -184,19 +179,7 @@ fn posix-sys-fstat(fd: Int, statbuf: Int) -> Int {
   if volume-ready == 0 {
     ino = sf-lookup-path(fpath) + 1
   }
-  let i = 0
-  while i < LINUX-STAT-SIZE {
-    store8(statbuf + i, 0)
-    i = i + 1
-  }
-  store64(statbuf + LINUX-STAT-OFF-DEV, 0)
-  store64(statbuf + LINUX-STAT-OFF-INO, ino)
-  store64(statbuf + LINUX-STAT-OFF-NLINK, 1)
-  store32(statbuf + LINUX-STAT-OFF-MODE, LINUX-S-IFREG)
-  store64(statbuf + LINUX-STAT-OFF-SIZE, file-size)
-  store64(statbuf + LINUX-STAT-OFF-BLKSIZE, 512)
-  let blocks = (file-size + 511) / 512
-  store64(statbuf + LINUX-STAT-OFF-BLOCKS, blocks)
+  posix-fill-stat(statbuf, ino, LINUX-S-IFREG, file-size, (file-size + 511) / 512)
   return 0
 }
 

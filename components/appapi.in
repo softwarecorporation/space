@@ -68,6 +68,27 @@ fn api-heap-size(cap-info: Int) -> Int {
   return load64(cap-info + 24)
 }
 
+// Length of a NUL-terminated C string.
+fn api-cstr-len(s: Int) -> Int {
+  let i = 0
+  while load8(s + i) != 0 {
+    i += 1
+  }
+  return i
+}
+
+// Byte-for-byte equality of two n-byte buffers (1 if equal, 0 otherwise).
+fn api-bytes-eq(a: Int, b: Int, n: Int) -> Int {
+  let i = 0
+  while i < n {
+    if load8(a + i) != load8(b + i) {
+      return 0
+    }
+    i += 1
+  }
+  return 1
+}
+
 // Argument string passed by the launcher (`runapp <app> <args>`).
 fn api-args(cap-info: Int) -> Int {
   return load64(cap-info + 64)

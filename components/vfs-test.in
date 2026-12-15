@@ -11,27 +11,27 @@ fn vfs-selftest() -> Int {
   vfs-fd-table-alloc()
 
   let fd1 = vfs-fd-alloc()
-  pass = pass & libc-check(fd1 == 3, "vfs_fd_alloc first available is 3")
+  pass = pass & serial-check(fd1 == 3, "vfs_fd_alloc first available is 3")
 
   let base3 = vfs-fd-table + 3 * 32
   store64(base3 + 0, 0x1234)
 
   let fd2 = vfs-fd-alloc()
-  pass = pass & libc-check(fd2 == 4, "vfs_fd_alloc next available is 4")
+  pass = pass & serial-check(fd2 == 4, "vfs_fd_alloc next available is 4")
 
-  pass = pass & libc-check(vfs-fd-valid(-1) == 0, "vfs_fd_valid rejects negative")
-  pass = pass & libc-check(vfs-fd-valid(VFS-MAX-FDS) == 0, "vfs_fd_valid rejects out of bounds")
-  pass = pass & libc-check(vfs-fd-valid(0) == 1, "vfs_fd_valid accepts stdin")
-  pass = pass & libc-check(vfs-fd-valid(1) == 1, "vfs_fd_valid accepts stdout")
-  pass = pass & libc-check(vfs-fd-valid(2) == 1, "vfs_fd_valid accepts stderr")
+  pass = pass & serial-check(vfs-fd-valid(-1) == 0, "vfs_fd_valid rejects negative")
+  pass = pass & serial-check(vfs-fd-valid(VFS-MAX-FDS) == 0, "vfs_fd_valid rejects out of bounds")
+  pass = pass & serial-check(vfs-fd-valid(0) == 1, "vfs_fd_valid accepts stdin")
+  pass = pass & serial-check(vfs-fd-valid(1) == 1, "vfs_fd_valid accepts stdout")
+  pass = pass & serial-check(vfs-fd-valid(2) == 1, "vfs_fd_valid accepts stderr")
 
-  pass = pass & libc-check(vfs-fd-valid(3) == 1, "vfs_fd_valid accepts in-use fd")
-  pass = pass & libc-check(vfs-fd-valid(4) == 0, "vfs_fd_valid rejects unused fd")
+  pass = pass & serial-check(vfs-fd-valid(3) == 1, "vfs_fd_valid accepts in-use fd")
+  pass = pass & serial-check(vfs-fd-valid(4) == 0, "vfs_fd_valid rejects unused fd")
 
   vfs-fd-clear(3)
-  pass = pass & libc-check(vfs-fd-valid(3) == 0, "vfs_fd_valid rejects cleared fd")
-  pass = pass & libc-check(load64(base3 + 0) == -1, "vfs_fd_clear sets path to -1")
-  pass = pass & libc-check(load64(base3 + 8) == 0, "vfs_fd_clear resets offset")
+  pass = pass & serial-check(vfs-fd-valid(3) == 0, "vfs_fd_valid rejects cleared fd")
+  pass = pass & serial-check(load64(base3 + 0) == -1, "vfs_fd_clear sets path to -1")
+  pass = pass & serial-check(load64(base3 + 8) == 0, "vfs_fd_clear resets offset")
 
   vfs-fd-table = old-table
 

@@ -105,16 +105,6 @@ fn editor-read-key(port: Int) -> Int {
   return 27
 }
 
-fn editor-copy(dst: Int, src: Int, max: Int) -> Int {
-  let i = 0
-  while i < max - 1 && load8(src + i) != 0 {
-    store8(dst + i, load8(src + i))
-    i = i + 1
-  }
-  store8(dst + i, 0)
-  return i
-}
-
 fn editor-row-offset(row: Int) -> Int {
   let off = 0
   let current = 0
@@ -360,7 +350,7 @@ fn editor-run(port: Int, name: Int) -> void {
       return
     }
   }
-  editor-copy(editor-name, name, EDITOR-NAME-SIZE)
+  strlcpy(editor-name, name, EDITOR-NAME-SIZE)
   editor-row = 0
   editor-col = 0
   editor-scroll = 0

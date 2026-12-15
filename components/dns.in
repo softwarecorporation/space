@@ -94,17 +94,6 @@ fn dns-parse-a(pkt: Int, dns-off: Int, dlen: Int) -> Int {
   return 0
 }
 
-fn dns-print-ip(port: Int, ip: Int) -> void {
-  serial-write-dec-wide(port, (ip >> 24) & 0xFF)
-  serial-put(port, 46)
-  serial-write-dec-wide(port, (ip >> 16) & 0xFF)
-  serial-put(port, 46)
-  serial-write-dec-wide(port, (ip >> 8) & 0xFF)
-  serial-put(port, 46)
-  serial-write-dec-wide(port, ip & 0xFF)
-  return
-}
-
 fn dns-query(port: Int, name-cstr: Int) -> Int {
   if e1000-init(port) == 0 {
     serial-write-cstr(port, "dns: no nic")
@@ -156,7 +145,7 @@ fn dns-query(port: Int, name-cstr: Int) -> Int {
             if ip != 0 {
               dns-last-ip = ip
               serial-write-cstr(port, "dns: a ")
-              dns-print-ip(port, ip)
+              net-print-ip(port, ip)
               serial-nl(port)
               return 0
             }

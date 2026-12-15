@@ -16,31 +16,8 @@ const GDT-TSS-SEL = 0x28
 // Clear TF, IF, DF, NT and AC before running privileged code on SYSCALL.
 const SYSCALL-FMASK-FLAGS = 0x44700
 
-fn cpu-read-cr3() -> Int {
-  return cr3-read()
-}
-
-fn cpu-write-cr3(pml4: Int) -> void {
-  cr3-write(pml4)
-  return
-}
-
 fn cpu-load-tr(selector: Int) -> void {
   ltr(selector)
-  return
-}
-
-fn cpu-read-msr(msr: Int) -> Int {
-  return rdmsr(msr)
-}
-
-fn cpu-write-msr(msr: Int, lo: Int, hi: Int) -> void {
-  wrmsr(msr, lo, hi)
-  return
-}
-
-fn cpu-write-msr64(msr: Int, val: Int) -> void {
-  wrmsr64(msr, val)
   return
 }
 

@@ -305,12 +305,7 @@ fn vol-sf-cache-install(bno: Int, buf: Int) -> void {
   }
   store64(vol-sf-cache-meta + slot * 16 + 0, bno)
   store64(vol-sf-cache-meta + slot * 16 + 8, 1)
-  let dst = vol-sf-cache-buf + slot * SF-BLOCK-SIZE
-  let k = 0
-  while k < SF-BLOCK-SIZE {
-    store8(dst + k, load8(buf + k))
-    k = k + 1
-  }
+  mem-copy64(vol-sf-cache-buf + slot * SF-BLOCK-SIZE, buf, SF-BLOCK-SIZE / 8)
   return
 }
 
@@ -321,12 +316,7 @@ fn vol-sf-read-block(bno: Int, buf: Int) -> Int {
   if vol-sf-mem-disk == 0 || bno < 0 || bno >= SF-MEM-DISK-BLOCKS {
     return -1
   }
-  let src = vol-sf-mem-disk + bno * SF-BLOCK-SIZE
-  let i = 0
-  while i < SF-BLOCK-SIZE {
-    store8(buf + i, load8(src + i))
-    i = i + 1
-  }
+  mem-copy64(buf, vol-sf-mem-disk + bno * SF-BLOCK-SIZE, SF-BLOCK-SIZE / 8)
   return 0
 }
 
@@ -335,22 +325,13 @@ fn vol-sf-write-block(bno: Int, buf: Int) -> Int {
   if vol-sf-mem-disk == 0 || bno < 0 || bno >= SF-MEM-DISK-BLOCKS {
     return -1
   }
-  let dst = vol-sf-mem-disk + bno * SF-BLOCK-SIZE
-  let i = 0
-  while i < SF-BLOCK-SIZE {
-    store8(dst + i, load8(buf + i))
-    i = i + 1
-  }
+  mem-copy64(vol-sf-mem-disk + bno * SF-BLOCK-SIZE, buf, SF-BLOCK-SIZE / 8)
   return 0
 }
 
 // Zero a block buffer.
 fn vol-sf-zero-block(buf: Int) -> void {
-  let i = 0
-  while i < SF-BLOCK-SIZE {
-    store8(buf + i, 0)
-    i = i + 1
-  }
+  mem-fill64(buf, 0, SF-BLOCK-SIZE / 8)
   return
 }
 
@@ -428,12 +409,7 @@ fn vol-sf-read-inode(ino: Int) -> void {
   let block = table-start + (ino-bytes >> 12)
   let offset = ino-bytes & 4095
   vol-sf-read-block(block, vol-sf-block-buf)
-  let i = 0
-  let addr = vol-sf-inode-addr(ino)
-  while i < SF-INODE-SIZE {
-    store8(addr + i, load8(vol-sf-block-buf + offset + i))
-    i = i + 1
-  }
+  mem-copy64(vol-sf-inode-addr(ino), vol-sf-block-buf + offset, SF-INODE-SIZE / 8)
   return
 }
 
@@ -443,12 +419,7 @@ fn vol-sf-write-inode(ino: Int) -> void {
   let block = table-start + (ino-bytes >> 12)
   let offset = ino-bytes & 4095
   vol-sf-read-block(block, vol-sf-block-buf)
-  let i = 0
-  let addr = vol-sf-inode-addr(ino)
-  while i < SF-INODE-SIZE {
-    store8(vol-sf-block-buf + offset + i, load8(addr + i))
-    i = i + 1
-  }
+  mem-copy64(vol-sf-block-buf + offset, vol-sf-inode-addr(ino), SF-INODE-SIZE / 8)
   vol-sf-write-block(block, vol-sf-block-buf)
   return
 }
@@ -762,11 +733,7 @@ fn vol-sparkfs-init() -> void {
   vol-tmp4 = alloc(4)
   vol-sf-disk-ready = 1
   if vol-mount-existing != 0 && load32(vol-sf-mem-disk + SF-SB-MAGIC) == SF-MAGIC {
-    let k = 0
-    while k < SF-BLOCK-SIZE {
-      store8(vol-sf-super + k, load8(vol-sf-mem-disk + k))
-      k = k + 1
-    }
+    mem-copy64(vol-sf-super, vol-sf-mem-disk, SF-BLOCK-SIZE / 8)
     let total = load64(vol-sf-super + SF-SB-TOTAL-BLOCKS)
     let ino-count = load32(vol-sf-super + SF-SB-INODE-COUNT)
     if total < 2 || total > SF-MAX-TOTAL-BLOCKS || ino-count < 1 || ino-count > SF-MAX-INODE-COUNT {
@@ -856,16 +823,7 @@ fn vol-sf-do-format(total: Int, ino-count: Int) -> void {
   }
 
   vol-sf-inodes = alloc(ino-count * SF-INODE-SIZE)
-  let ino = 0
-  while ino < ino-count {
-    let addr = vol-sf-inode-addr(ino)
-    let j = 0
-    while j < SF-INODE-SIZE {
-      store8(addr + j, 0)
-      j = j + 1
-    }
-    ino = ino + 1
-  }
+  mem-fill64(vol-sf-inodes, 0, ino-count * (SF-INODE-SIZE / 8))
   let root = vol-sf-inode-addr(0)
   store32(root + SF-IN-TYPE, SF-TYPE-DIR)
   store32(root + SF-IN-MODE, 493)
@@ -909,11 +867,7 @@ fn vol-sparkfs-create(path: Int, is-dir: Int) -> Int {
   while ino < ino-count {
     let addr = vol-sf-inode-addr(ino)
     if load32(addr + SF-IN-TYPE) == SF-TYPE-FREE {
-      let j = 0
-      while j < SF-INODE-SIZE {
-        store8(addr + j, 0)
-        j = j + 1
-      }
+      mem-fill64(addr, 0, SF-INODE-SIZE / 8)
       store32(addr + SF-IN-TYPE, is-dir)
       store32(addr + SF-IN-MODE, 420)
       if is-dir == SF-TYPE-DIR {
@@ -1062,11 +1016,7 @@ fn vol-sparkfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
   let end = offset + count
   if end > old-size {
     let hole-buf = alloc(SF-BLOCK-SIZE)
-    let z = 0
-    while z < SF-BLOCK-SIZE {
-      store8(hole-buf + z, 0)
-      z = z + 1
-    }
+    vol-sf-zero-block(hole-buf)
     let pos = old-size
     while pos < offset {
       let chunk = offset - pos

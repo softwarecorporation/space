@@ -6,17 +6,6 @@ var dhcp-ip: Int = 0
 var dhcp-server: Int = 0
 var dhcp-ready: Int = 0
 
-fn dhcp-print-ip(port: Int, ip: Int) -> void {
-  serial-write-dec-wide(port, (ip >> 24) & 0xFF)
-  serial-put(port, 46)
-  serial-write-dec-wide(port, (ip >> 16) & 0xFF)
-  serial-put(port, 46)
-  serial-write-dec-wide(port, (ip >> 8) & 0xFF)
-  serial-put(port, 46)
-  serial-write-dec-wide(port, ip & 0xFF)
-  return
-}
-
 fn dhcp-load-ip(addr: Int) -> Int {
   return (load8(addr) << 24) | (load8(addr + 1) << 16) | (load8(addr + 2) << 8) | load8(addr + 3)
 }
@@ -154,7 +143,7 @@ fn dhcp-discover(port: Int) -> Int {
   let yi = dhcp-load-ip(bootp + 16)
   let srv = dhcp-server-from(bootp, end)
   serial-write-cstr(port, "dhcp: offer ")
-  dhcp-print-ip(port, yi)
+  net-print-ip(port, yi)
   serial-nl(port)
 
   let rlen = build-dhcp-request(yi, srv)
@@ -171,14 +160,14 @@ fn dhcp-discover(port: Int) -> Int {
   yi = dhcp-load-ip(bootp + 16)
   srv = dhcp-server-from(bootp, end)
   serial-write-cstr(port, "dhcp: ack ")
-  dhcp-print-ip(port, yi)
+  net-print-ip(port, yi)
   serial-nl(port)
 
   dhcp-ip = yi
   dhcp-server = srv
   dhcp-ready = 1
   serial-write-cstr(port, "dhcp: lease ")
-  dhcp-print-ip(port, yi)
+  net-print-ip(port, yi)
   serial-nl(port)
   return 1
 }

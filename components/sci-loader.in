@@ -843,11 +843,7 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   store64(shared + 8, 0)   // tail
   store64(shared + 16, 508)  // capacity
   store64(shared + 24, 8)      // msg_size
-  let k = 0
-  while k < 504 {
-    store64(shared + 32 + k * 8, 0)
-    k = k + 1
-  }
+  cpu-mem-fill64(shared + 32, 0, 504)
   serial-line(port, "  SCI: shared page mapped")
 
   store64(component + 40, domain)
@@ -927,12 +923,7 @@ fn sci-volume-nvme-load(heap-frames: Int) -> Int {
     if nvme-read(VOLUME-NVME-LBA + i * 8, 8, storage-data-page) != 0 {
       return -1
     }
-    let dst = load64(heap-frames + (i + 2) * 8)
-    let k = 0
-    while k < 4096 {
-      store8(dst + k, load8(storage-data-page + k))
-      k = k + 1
-    }
+    cpu-mem-copy64(load64(heap-frames + (i + 2) * 8), storage-data-page, 512)
     i = i + 1
   }
   return 0
@@ -941,12 +932,7 @@ fn sci-volume-nvme-load(heap-frames: Int) -> Int {
 fn sci-volume-nvme-flush(heap-frames: Int) -> Int {
   let i = 0
   while i < 256 {
-    let src = load64(heap-frames + (i + 2) * 8)
-    let k = 0
-    while k < 4096 {
-      store8(storage-data-page + k, load8(src + k))
-      k = k + 1
-    }
+    cpu-mem-copy64(storage-data-page, load64(heap-frames + (i + 2) * 8), 512)
     if nvme-write(VOLUME-NVME-LBA + i * 8, 8, storage-data-page) != 0 {
       return -1
     }

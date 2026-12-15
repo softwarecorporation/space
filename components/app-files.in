@@ -61,35 +61,21 @@ interrupt fn api-args(cap-info: Int) -> Int {
 interrupt fn api-heap-base(cap-info: Int) -> Int {
 }
 
+interrupt fn api-cstr-len(s: Int) -> Int {
+}
+
+interrupt fn api-bytes-eq(a: Int, b: Int, n: Int) -> Int {
+}
+
 const DEMO-NAME = "files-demo.txt"
 const DEMO-TEXT = "space files demo: 3 lines\nround trip\nverified\n"
-
-fn str-len(s: Int) -> Int {
-  let i = 0
-  while load8(s + i) != 0 {
-    i += 1
-  }
-  return i
-}
-
-// Byte-for-byte compare of two NUL-terminated buffers over n bytes.
-fn bytes-eq(a: Int, b: Int, n: Int) -> Int {
-  let i = 0
-  while i < n {
-    if load8(a + i) != load8(b + i) {
-      return 0
-    }
-    i += 1
-  }
-  return 1
-}
 
 fn app-files-entry(cap-info: Int) -> Int {
   let port = COM1
   let buf = api-heap-base(cap-info)
 
   // 1. Write the demo file.
-  let wlen = str-len(DEMO-TEXT)
+  let wlen = api-cstr-len(DEMO-TEXT)
   let wrc = fs-write-file(DEMO-NAME, DEMO-TEXT, wlen)
   if wrc == 0 {
     api-write(port, "files: wrote ")
@@ -116,7 +102,7 @@ fn app-files-entry(cap-info: Int) -> Int {
     ok = 0
   }
   if ok == 1 {
-    if bytes-eq(buf, DEMO-TEXT, n) == 0 {
+    if api-bytes-eq(buf, DEMO-TEXT, n) == 0 {
       ok = 0
     }
   }

@@ -114,3 +114,15 @@ fn serial-line(port: Int, text: Int) -> void {
   serial-nl(port)
   return
 }
+
+fn serial-check(cond: Int, msg: Int) -> Int {
+  let port = com1()
+  if cond != 0 {
+    serial-write-cstr(port, "  ok: ")
+    serial-line(port, msg)
+    return 1
+  }
+  serial-write-cstr(port, "  FAIL: ")
+  serial-line(port, msg)
+  return 0
+}

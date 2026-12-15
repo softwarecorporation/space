@@ -153,6 +153,7 @@ fn win-set-error(error:Int)->Void{win-last-error=error;}
 fn win-clear-error()->Void{win-last-error=0;}
 """
 for file, name in [
+    ("posix.in", "posix-fill-stat"),
     ("posix.in", "posix-sys-fstat"),
     ("posix.in", "posix-sys-mmap"),
     ("darwin.in", "darwin-sys-fstat"),

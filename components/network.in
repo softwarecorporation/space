@@ -321,6 +321,63 @@ fn build-tcp-data-impl(rip: Int, rport: Int, seq: Int, ack: Int, payload: Int, p
   return build-tcp-frame-impl(rip, rport, seq, ack, 0x18, payload, plen)
 }
 
+fn net-store-be16(addr: Int, val: Int) -> void {
+  store8(addr + 0, (val >> 8) & 0xFF)
+  store8(addr + 1, val & 0xFF)
+  return
+}
+
+fn net-store-be32(addr: Int, val: Int) -> void {
+  store8(addr + 0, (val >> 24) & 0xFF)
+  store8(addr + 1, (val >> 16) & 0xFF)
+  store8(addr + 2, (val >> 8) & 0xFF)
+  store8(addr + 3, val & 0xFF)
+  return
+}
+
+fn net-print-ip(port: Int, ip: Int) -> void {
+  serial-write-dec-wide(port, (ip >> 24) & 0xFF)
+  serial-put(port, 46)
+  serial-write-dec-wide(port, (ip >> 16) & 0xFF)
+  serial-put(port, 46)
+  serial-write-dec-wide(port, (ip >> 8) & 0xFF)
+  serial-put(port, 46)
+  serial-write-dec-wide(port, ip & 0xFF)
+  return
+}
+
+// Write Ethernet (dst-mac=0 for broadcast) + IPv4 header with checksum into nic-tx-buf.
+// Returns pointer to the IPv4 payload (nic-tx-buf + 34).
+fn net-write-eth-ipv4(dst-mac: Int, src-ip: Int, dst-ip: Int, proto: Int, iplen: Int) -> Int {
+  let p = nic-tx-buf
+  if dst-mac == 0 {
+    for i in 0..6 { store8(p + i, 0xFF) }
+  } else {
+    for i in 0..6 { store8(p + i, load8(dst-mac + i)) }
+  }
+  net-store-mac-impl(p + 6)
+  net-store-be16(p + 12, 0x0800)
+  let ip = p + 14
+  store8(ip + 0, 0x45); store8(ip + 1, 0x00)
+  net-store-be16(ip + 2, iplen)
+  net-store-be16(ip + 4, 0)
+  store8(ip + 6, 0x40); store8(ip + 7, 0x00)
+  store8(ip + 8, 0x40); store8(ip + 9, proto)
+  net-store-be16(ip + 10, 0)
+  net-store-be32(ip + 12, src-ip)
+  net-store-be32(ip + 16, dst-ip)
+  net-store-be16(ip + 10, ip-checksum-impl(ip, 20))
+  return ip + 20
+}
+
+fn net-write-udp-header(udp: Int, src-port: Int, dst-port: Int, ulen: Int) -> void {
+  net-store-be16(udp + 0, src-port)
+  net-store-be16(udp + 2, dst-port)
+  net-store-be16(udp + 4, ulen)
+  net-store-be16(udp + 6, 0)
+  return
+}
+
 // Ethernet+IPv4+TCP. Only SYN carries the four-byte MSS option (1460).
 fn build-tcp-frame-impl(rip: Int, rport: Int, seq: Int, ack: Int, flags: Int, payload: Int, plen: Int) -> Int {
   let header = 20
@@ -329,51 +386,27 @@ fn build-tcp-frame-impl(rip: Int, rport: Int, seq: Int, ack: Int, flags: Int, pa
     header = 24
     wnd = 0xFFFF
   }
-  let p = nic-tx-buf
-  for i in 0..6 { store8(p + i, load8(gw-mac + i)) }
-  net-store-mac-impl(p + 6)
-  store8(p + 12, 0x08); store8(p + 13, 0x00)
-  let ip = p + 14
   let iplen = 20 + header + plen
-  store8(ip + 0, 0x45); store8(ip + 1, 0x00)
-  store8(ip + 2, (iplen >> 8) & 0xFF); store8(ip + 3, iplen & 0xFF)
-  store8(ip + 4, 0x00); store8(ip + 5, 0x00)
-  store8(ip + 6, 0x40); store8(ip + 7, 0x00)
-  store8(ip + 8, 0x40); store8(ip + 9, 0x06)
-  store8(ip + 12, 10); store8(ip + 13, 0)
-  store8(ip + 14, 2); store8(ip + 15, 15)
-  store8(ip + 16, (rip >> 24) & 0xFF)
-  store8(ip + 17, (rip >> 16) & 0xFF)
-  store8(ip + 18, (rip >> 8) & 0xFF)
-  store8(ip + 19, rip & 0xFF)
-  store8(ip + 10, 0x00); store8(ip + 11, 0x00)
-  let csum = ip-checksum-impl(ip, 20)
-  store8(ip + 10, (csum >> 8) & 0xFF); store8(ip + 11, csum & 0xFF)
-  let tcp = ip + 20
-  store8(tcp + 0, 0x30); store8(tcp + 1, 0x39)
-  store8(tcp + 2, (rport >> 8) & 0xFF); store8(tcp + 3, rport & 0xFF)
+  let tcp = net-write-eth-ipv4(gw-mac, 0x0A00020F, rip, 0x06, iplen)
+  let ip = tcp - 20
+  net-store-be16(tcp + 0, 0x3039)
+  net-store-be16(tcp + 2, rport)
   store8(tcp + 4, (seq >> 24) & 0xFF)
   store8(tcp + 5, (seq >> 16) & 0xFF)
   store8(tcp + 6, (seq >> 8) & 0xFF)
   store8(tcp + 7, seq & 0xFF)
-  store8(tcp + 8, (ack >> 24) & 0xFF)
-  store8(tcp + 9, (ack >> 16) & 0xFF)
-  store8(tcp + 10, (ack >> 8) & 0xFF)
-  store8(tcp + 11, ack & 0xFF)
+  net-store-be32(tcp + 8, ack)
   store8(tcp + 12, (header >> 2) << 4)
   store8(tcp + 13, flags)
-  store8(tcp + 14, (wnd >> 8) & 0xFF); store8(tcp + 15, wnd & 0xFF)
-  store8(tcp + 16, 0x00); store8(tcp + 17, 0x00)
-  store8(tcp + 18, 0x00); store8(tcp + 19, 0x00)
+  net-store-be16(tcp + 14, wnd)
+  net-store-be16(tcp + 16, 0)
+  net-store-be16(tcp + 18, 0)
   if flags == 0x02 {
     store8(tcp + 20, 0x02); store8(tcp + 21, 0x04)
-    store8(tcp + 22, 0x05); store8(tcp + 23, 0xB4)
+    net-store-be16(tcp + 22, 0x05B4)
   }
-  for i in 0..plen {
-    store8(tcp + header + i, load8(payload + i))
-  }
-  let tcsum = tcp-checksum-impl(ip, header + plen)
-  store8(tcp + 16, (tcsum >> 8) & 0xFF); store8(tcp + 17, tcsum & 0xFF)
+  memcpy(tcp + header, payload, plen)
+  net-store-be16(tcp + 16, tcp-checksum-impl(ip, header + plen))
   return 14 + iplen
 }
 
@@ -520,101 +553,43 @@ fn tcp-parse-synack(pkt: Int, len: Int, expect-rip: Int, expect-rport: Int) -> I
   return 1
 }
 
-// UDP broadcast DHCP DISCOVER (68->67) with msg-type=1 + end.
-fn build-dhcp-discover-impl() -> Int {
-  let p = nic-tx-buf
-  for i in 0..6 { store8(p + i, 0xFF) }
-  net-store-mac-impl(p + 6)
-  store8(p + 12, 0x08); store8(p + 13, 0x00)
-  let ip = p + 14
-  let bootp-len = 240 + 4
-  let iplen = 28 + bootp-len
-  store8(ip + 0, 0x45); store8(ip + 1, 0x00)
-  store8(ip + 2, (iplen >> 8) & 0xFF); store8(ip + 3, iplen & 0xFF)
-  store8(ip + 4, 0x00); store8(ip + 5, 0x00)
-  store8(ip + 6, 0x40); store8(ip + 7, 0x00)
-  store8(ip + 8, 0x40); store8(ip + 9, 0x11)
-  store8(ip + 12, 0); store8(ip + 13, 0)
-  store8(ip + 14, 0); store8(ip + 15, 0)
-  store8(ip + 16, 255); store8(ip + 17, 255)
-  store8(ip + 18, 255); store8(ip + 19, 255)
-  store8(ip + 10, 0x00); store8(ip + 11, 0x00)
-  let csum = ip-checksum-impl(ip, 20)
-  store8(ip + 10, (csum >> 8) & 0xFF); store8(ip + 11, csum & 0xFF)
-  let udp = ip + 20
-  let ulen = 8 + bootp-len
-  store8(udp + 0, 0x00); store8(udp + 1, 68)
-  store8(udp + 2, 0x00); store8(udp + 3, 67)
-  store8(udp + 4, (ulen >> 8) & 0xFF); store8(udp + 5, ulen & 0xFF)
-  store8(udp + 6, 0x00); store8(udp + 7, 0x00)
+// Common UDP broadcast BOOTP/DHCP prefix (68->67). Returns pointer to BOOTP body.
+fn net-build-dhcp-base(bootp-len: Int, msg-type: Int) -> Int {
+  let udp = net-write-eth-ipv4(0, 0, 0xFFFFFFFF, 0x11, 28 + bootp-len)
+  net-write-udp-header(udp, 68, 67, 8 + bootp-len)
   let bootp = udp + 8
-  for i in 0..bootp-len { store8(bootp + i, 0) }
+  memset(bootp, 0, bootp-len)
   store8(bootp + 0, 1)
   store8(bootp + 1, 1)
   store8(bootp + 2, 6)
-  store8(bootp + 4, 0x12); store8(bootp + 5, 0x34)
-  store8(bootp + 6, 0x56); store8(bootp + 7, 0x78)
+  net-store-be32(bootp + 4, 0x12345678)
   store8(bootp + 10, 0x80)
   net-store-mac-impl(bootp + 28)
   store8(bootp + 236, 99); store8(bootp + 237, 130)
   store8(bootp + 238, 83); store8(bootp + 239, 99)
-  store8(bootp + 240, 53); store8(bootp + 241, 1); store8(bootp + 242, 1)
+  store8(bootp + 240, 53); store8(bootp + 241, 1); store8(bootp + 242, msg-type)
+  return bootp
+}
+
+// UDP broadcast DHCP DISCOVER (68->67) with msg-type=1 + end.
+fn build-dhcp-discover-impl() -> Int {
+  let bootp-len = 240 + 4
+  let bootp = net-build-dhcp-base(bootp-len, 1)
   store8(bootp + 243, 255)
-  return 14 + iplen
+  return 14 + 28 + bootp-len
 }
 
 // UDP broadcast DHCP REQUEST (msg-type=3) with requested-ip + server-id.
 // yiaddr/server packed as 0xAABBCCDD.
 fn build-dhcp-request-impl(yiaddr: Int, server: Int) -> Int {
-  let p = nic-tx-buf
-  for i in 0..6 { store8(p + i, 0xFF) }
-  net-store-mac-impl(p + 6)
-  store8(p + 12, 0x08); store8(p + 13, 0x00)
-  let ip = p + 14
   let bootp-len = 240 + 16
-  let iplen = 28 + bootp-len
-  store8(ip + 0, 0x45); store8(ip + 1, 0x00)
-  store8(ip + 2, (iplen >> 8) & 0xFF); store8(ip + 3, iplen & 0xFF)
-  store8(ip + 4, 0x00); store8(ip + 5, 0x00)
-  store8(ip + 6, 0x40); store8(ip + 7, 0x00)
-  store8(ip + 8, 0x40); store8(ip + 9, 0x11)
-  store8(ip + 12, 0); store8(ip + 13, 0)
-  store8(ip + 14, 0); store8(ip + 15, 0)
-  store8(ip + 16, 255); store8(ip + 17, 255)
-  store8(ip + 18, 255); store8(ip + 19, 255)
-  store8(ip + 10, 0x00); store8(ip + 11, 0x00)
-  let csum = ip-checksum-impl(ip, 20)
-  store8(ip + 10, (csum >> 8) & 0xFF); store8(ip + 11, csum & 0xFF)
-  let udp = ip + 20
-  let ulen = 8 + bootp-len
-  store8(udp + 0, 0x00); store8(udp + 1, 68)
-  store8(udp + 2, 0x00); store8(udp + 3, 67)
-  store8(udp + 4, (ulen >> 8) & 0xFF); store8(udp + 5, ulen & 0xFF)
-  store8(udp + 6, 0x00); store8(udp + 7, 0x00)
-  let bootp = udp + 8
-  for i in 0..bootp-len { store8(bootp + i, 0) }
-  store8(bootp + 0, 1)
-  store8(bootp + 1, 1)
-  store8(bootp + 2, 6)
-  store8(bootp + 4, 0x12); store8(bootp + 5, 0x34)
-  store8(bootp + 6, 0x56); store8(bootp + 7, 0x78)
-  store8(bootp + 10, 0x80)
-  net-store-mac-impl(bootp + 28)
-  store8(bootp + 236, 99); store8(bootp + 237, 130)
-  store8(bootp + 238, 83); store8(bootp + 239, 99)
-  store8(bootp + 240, 53); store8(bootp + 241, 1); store8(bootp + 242, 3)
+  let bootp = net-build-dhcp-base(bootp-len, 3)
   store8(bootp + 243, 50); store8(bootp + 244, 4)
-  store8(bootp + 245, (yiaddr >> 24) & 0xFF)
-  store8(bootp + 246, (yiaddr >> 16) & 0xFF)
-  store8(bootp + 247, (yiaddr >> 8) & 0xFF)
-  store8(bootp + 248, yiaddr & 0xFF)
+  net-store-be32(bootp + 245, yiaddr)
   store8(bootp + 249, 54); store8(bootp + 250, 4)
-  store8(bootp + 251, (server >> 24) & 0xFF)
-  store8(bootp + 252, (server >> 16) & 0xFF)
-  store8(bootp + 253, (server >> 8) & 0xFF)
-  store8(bootp + 254, server & 0xFF)
+  net-store-be32(bootp + 251, server)
   store8(bootp + 255, 255)
-  return 14 + iplen
+  return 14 + 28 + bootp-len
 }
 
 // Encode dotted name at dns+12 as DNS labels; return off after root 0.
@@ -624,11 +599,9 @@ fn dns-encode-qname(dns: Int, name: Int) -> Int {
   let lab0 = 0
   while i < 255 {
     let c = load8(name + i)
-    if c == 0 {
+    if c == 0 || c == 46 {
       let n = i - lab0
-      if n > 63 {
-        n = 63
-      }
+      if n > 63 { n = 63 }
       if n > 0 {
         store8(dns + off, n)
         off = off + 1
@@ -637,21 +610,9 @@ fn dns-encode-qname(dns: Int, name: Int) -> Int {
         }
         off = off + n
       }
-      store8(dns + off, 0)
-      return off + 1
-    }
-    if c == 46 {
-      let n = i - lab0
-      if n > 63 {
-        n = 63
-      }
-      if n > 0 {
-        store8(dns + off, n)
-        off = off + 1
-        for k in 0..n {
-          store8(dns + off + k, load8(name + lab0 + k))
-        }
-        off = off + n
+      if c == 0 {
+        store8(dns + off, 0)
+        return off + 1
       }
       i = i + 1
       lab0 = i
@@ -666,52 +627,24 @@ fn dns-encode-qname(dns: Int, name: Int) -> Int {
 // DNS A query QNAME from dotted name-cstr (default space.test) -> 10.0.2.3:53.
 fn build-dns-query-name-impl(name-cstr: Int) -> Int {
   let name = name-cstr
-  if name == 0 {
+  if name == 0 || load8(name) == 0 {
     name = "space.test"
   }
-  if load8(name) == 0 {
-    name = "space.test"
-  }
-  let p = nic-tx-buf
-  for j in 0..6 { store8(p + j, load8(gw-mac + j)) }
-  net-store-mac-impl(p + 6)
-  store8(p + 12, 0x08); store8(p + 13, 0x00)
-  let ip = p + 14
-  let dns = ip + 28
-  store8(dns + 0, 0x12); store8(dns + 1, 0x34)
-  store8(dns + 2, 0x01); store8(dns + 3, 0x00)
-  store8(dns + 4, 0x00); store8(dns + 5, 0x01)
-  store8(dns + 6, 0x00); store8(dns + 7, 0x00)
-  store8(dns + 8, 0x00); store8(dns + 9, 0x00)
-  store8(dns + 10, 0x00); store8(dns + 11, 0x00)
+  let dns = nic-tx-buf + 42
+  net-store-be16(dns + 0, 0x1234)
+  net-store-be16(dns + 2, 0x0100)
+  net-store-be16(dns + 4, 0x0001)
+  net-store-be16(dns + 6, 0)
+  net-store-be16(dns + 8, 0)
+  net-store-be16(dns + 10, 0)
   let qend = dns-encode-qname(dns, name)
-  store8(dns + qend, 0x00); store8(dns + qend + 1, 0x01)
-  store8(dns + qend + 2, 0x00); store8(dns + qend + 3, 0x01)
+  net-store-be16(dns + qend, 0x0001)
+  net-store-be16(dns + qend + 2, 0x0001)
   let qlen = qend + 4
   let iplen = 28 + qlen
-  store8(ip + 0, 0x45); store8(ip + 1, 0x00)
-  store8(ip + 2, (iplen >> 8) & 0xFF); store8(ip + 3, iplen & 0xFF)
-  store8(ip + 4, 0x00); store8(ip + 5, 0x00)
-  store8(ip + 6, 0x40); store8(ip + 7, 0x00)
-  store8(ip + 8, 0x40); store8(ip + 9, 0x11)
-  store8(ip + 12, 10); store8(ip + 13, 0)
-  store8(ip + 14, 2); store8(ip + 15, 15)
-  store8(ip + 16, 10); store8(ip + 17, 0)
-  store8(ip + 18, 2); store8(ip + 19, 3)
-  store8(ip + 10, 0x00); store8(ip + 11, 0x00)
-  let csum = ip-checksum-impl(ip, 20)
-  store8(ip + 10, (csum >> 8) & 0xFF); store8(ip + 11, csum & 0xFF)
-  let udp = ip + 20
-  let ulen = 8 + qlen
-  store8(udp + 0, 0x30); store8(udp + 1, 0x39)
-  store8(udp + 2, 0x00); store8(udp + 3, 53)
-  store8(udp + 4, (ulen >> 8) & 0xFF); store8(udp + 5, ulen & 0xFF)
-  store8(udp + 6, 0x00); store8(udp + 7, 0x00)
+  let udp = net-write-eth-ipv4(gw-mac, 0x0A00020F, 0x0A000203, 0x11, iplen)
+  net-write-udp-header(udp, 0x3039, 53, 8 + qlen)
   return 14 + iplen
-}
-
-fn build-dns-query-impl() -> Int {
-  return build-dns-query-name-impl(0)
 }
 
 fn net-get-rx-len-impl() -> Int {

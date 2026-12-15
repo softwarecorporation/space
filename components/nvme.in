@@ -33,11 +33,7 @@ fn nvme-start-storage-component(port: Int) -> Int {
     storage-data-phys = shared-data
   }
 
-  let i = 0
-  while i < 512 {
-    store64(storage-mailbox + i * 8, 0)
-    i = i + 1
-  }
+  cpu-mem-fill64(storage-mailbox, 0, 512)
 
   storage-cap-info = alloc(24)
   store64(storage-cap-info + 0, cap-storage() | cap-memory() | cap-serial())
@@ -97,11 +93,7 @@ fn nvme-read(lba: Int, count: Int, buf: Int) -> Int {
   }
   let rc = nvme-submit(STORAGE-OP-READ, lba, count)
   if rc == 0 && buf != storage-data-page {
-    let i = 0
-    while i < count * 512 {
-      store8(buf + i, load8(storage-data-page + i))
-      i = i + 1
-    }
+    cpu-mem-copy64(buf, storage-data-page, count * 64)
   }
   return rc
 }
@@ -113,11 +105,7 @@ fn nvme-write(lba: Int, count: Int, buf: Int) -> Int {
     }
   }
   if buf != storage-data-page {
-    let i = 0
-    while i < count * 512 {
-      store8(storage-data-page + i, load8(buf + i))
-      i = i + 1
-    }
+    cpu-mem-copy64(storage-data-page, buf, count * 64)
   }
   return nvme-submit(STORAGE-OP-WRITE, lba, count)
 }

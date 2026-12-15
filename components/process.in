@@ -293,11 +293,7 @@ fn sci-load-file(port: Int, pathname: Int) -> Int {
   let load-addr = load-arena-alloc(pages * 4096)
 
   // Zero the allocated pages
-  let z = 0
-  while z < pages * 4096 {
-    store8(load-addr + z, 0)
-    z = z + 1
-  }
+  cpu-mem-fill64(load-addr, 0, pages * 512)
 
   let bytes-read = fs-read-file(pathname, load-addr, pages * 4096)
   if bytes-read < image-size {
@@ -390,18 +386,6 @@ fn proc-spawn-sci(port: Int, pathname: Int) -> Int {
   return status
 }
 
-fn proc-check(cond: Int, msg: Int) -> Int {
-  let port = com1()
-  if cond != 0 {
-    serial-write-cstr(port, "  ok: ")
-    serial-line(port, msg)
-    return 1
-  }
-  serial-write-cstr(port, "  FAIL: ")
-  serial-line(port, msg)
-  return 0
-}
-
 fn proc-selftest() -> Int {
   let port = com1()
   serial-line(port, "space: running process table self-tests")
@@ -410,43 +394,43 @@ fn proc-selftest() -> Int {
   // ponytail: proc_init argument is currently miscompiled on this target, so
   // clamp it and verify the observable behavior (sequential PIDs, counts).
   proc-init(16)
-  pass = pass & proc-check(proc-count == 0, "proc_count initial 0")
-  pass = pass & proc-check(proc-max >= 1, "proc_max is sane")
+  pass = pass & serial-check(proc-count == 0, "proc_count initial 0")
+  pass = pass & serial-check(proc-max >= 1, "proc_max is sane")
 
   let pid1 = proc-create("test1", 0x1000, 0)
-  pass = pass & proc-check(pid1 >= 0, "proc_create returns a pid")
-  pass = pass & proc-check(proc-count == 1, "proc_count increased to 1")
+  pass = pass & serial-check(pid1 >= 0, "proc_create returns a pid")
+  pass = pass & serial-check(proc-count == 1, "proc_count increased to 1")
 
   let pid2 = proc-create("test2", 0x2000, 0)
-  pass = pass & proc-check(pid2 >= 0, "proc_create returns a pid")
-  pass = pass & proc-check(proc-count == 2, "proc_count increased to 2")
+  pass = pass & serial-check(pid2 >= 0, "proc_create returns a pid")
+  pass = pass & serial-check(proc-count == 2, "proc_count increased to 2")
 
   let wait-invalid = proc-wait(999)
-  pass = pass & proc-check(wait-invalid == -1, "proc_wait returns -1 for invalid pid")
+  pass = pass & serial-check(wait-invalid == -1, "proc_wait returns -1 for invalid pid")
 
   let pid3 = proc-create("test3", 0x3000, 0)
   let base3 = proc-table + pid3 * PROC-SIZE
   store64(base3 + PROC-OFF-STATUS, PROC-EXITED)
   store64(base3 + PROC-OFF-EXIT-CODE, 42)
   let wait-exited = proc-wait(pid3)
-  pass = pass & proc-check(wait-exited == 42, "proc_wait returns exit code for exited process")
+  pass = pass & serial-check(wait-exited == 42, "proc_wait returns exit code for exited process")
 
   let pid4 = proc-create("test4", 0x4000, 0)
   proc-kill(pid4)
   let wait-killed = proc-wait(pid4)
-  pass = pass & proc-check(wait-killed == 128 + SIGKILL, "proc_wait returns 128+SIGKILL for killed process")
+  pass = pass & serial-check(wait-killed == 128 + SIGKILL, "proc_wait returns 128+SIGKILL for killed process")
 
   let pid5 = proc-create("test5", 0x5000, 0)
-  pass = pass & proc-check(proc-signal(pid5, SIGTERM) == 0, "proc_signal queues SIGTERM")
-  pass = pass & proc-check(proc-signal-pending(pid5, SIGTERM) == 1, "SIGTERM pending after queue")
-  pass = pass & proc-check(proc-poll-signals(pid5) == 1, "proc_poll_signals consumes SIGTERM")
+  pass = pass & serial-check(proc-signal(pid5, SIGTERM) == 0, "proc_signal queues SIGTERM")
+  pass = pass & serial-check(proc-signal-pending(pid5, SIGTERM) == 1, "SIGTERM pending after queue")
+  pass = pass & serial-check(proc-poll-signals(pid5) == 1, "proc_poll_signals consumes SIGTERM")
   let wait-term = proc-wait(pid5)
-  pass = pass & proc-check(wait-term == 128 + SIGTERM, "proc_wait returns 128+SIGTERM")
+  pass = pass & serial-check(wait-term == 128 + SIGTERM, "proc_wait returns 128+SIGTERM")
 
   let pid6 = proc-create("test6", 0x6000, 0)
-  pass = pass & proc-check(proc-signal(pid6, SIGKILL) == 0, "proc_signal delivers SIGKILL")
+  pass = pass & serial-check(proc-signal(pid6, SIGKILL) == 0, "proc_signal delivers SIGKILL")
   let wait-sigkill = proc-wait(pid6)
-  pass = pass & proc-check(wait-sigkill == 128 + SIGKILL, "SIGKILL forces exit")
+  pass = pass & serial-check(wait-sigkill == 128 + SIGKILL, "SIGKILL forces exit")
 
   if pass != 0 {
     serial-line(port, "proc_selftest: PASS")

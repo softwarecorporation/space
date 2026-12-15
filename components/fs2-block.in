@@ -67,11 +67,7 @@ fn sf-cache-install(bno: Int, buf: Int) -> void {
   store64(sf-cache-meta + slot * 16 + 0, bno)
   store64(sf-cache-meta + slot * 16 + 8, 1)
   let dst = sf-cache-buf + slot * SF-BLOCK-SIZE
-  let k = 0
-  while k < SF-BLOCK-SIZE {
-    store8(dst + k, load8(buf + k))
-    k = k + 1
-  }
+  cpu-mem-copy64(dst, buf, SF-BLOCK-SIZE / 8)
   return
 }
 
@@ -108,22 +104,12 @@ fn sf-read-block(bno: Int, buf: Int) -> Int {
     return -1
   }
   if sf-mem-disk != 0 {
-    let src = sf-mem-disk + bno * SF-BLOCK-SIZE
-    let i = 0
-    while i < SF-BLOCK-SIZE {
-      store8(buf + i, load8(src + i))
-      i = i + 1
-    }
+    cpu-mem-copy64(buf, sf-mem-disk + bno * SF-BLOCK-SIZE, SF-BLOCK-SIZE / 8)
     return 0
   }
   let cached = sf-cache-lookup(bno)
   if cached >= 0 {
-    let src = sf-cache-buf + cached * SF-BLOCK-SIZE
-    let i = 0
-    while i < SF-BLOCK-SIZE {
-      store8(buf + i, load8(src + i))
-      i = i + 1
-    }
+    cpu-mem-copy64(buf, sf-cache-buf + cached * SF-BLOCK-SIZE, SF-BLOCK-SIZE / 8)
     sf-cache-hits = sf-cache-hits + 1
     return 0
   }
@@ -134,11 +120,7 @@ fn sf-read-block(bno: Int, buf: Int) -> Int {
     sf-disk-ready = 0
     return -1
   }
-  let i = 0
-  while i < SF-BLOCK-SIZE {
-    store8(buf + i, load8(sf-nvme-buf + i))
-    i = i + 1
-  }
+  cpu-mem-copy64(buf, sf-nvme-buf, SF-BLOCK-SIZE / 8)
   sf-cache-install(bno, buf)
   return 0
 }
@@ -149,20 +131,11 @@ fn sf-write-block(bno: Int, buf: Int) -> Int {
     return -1
   }
   if sf-mem-disk != 0 {
-    let dst = sf-mem-disk + bno * SF-BLOCK-SIZE
-    let i = 0
-    while i < SF-BLOCK-SIZE {
-      store8(dst + i, load8(buf + i))
-      i = i + 1
-    }
+    cpu-mem-copy64(sf-mem-disk + bno * SF-BLOCK-SIZE, buf, SF-BLOCK-SIZE / 8)
     return 0
   }
   let sector = bno * SF-SECTORS-PER-BLOCK
-  let i = 0
-  while i < SF-BLOCK-SIZE {
-    store8(sf-nvme-buf + i, load8(buf + i))
-    i = i + 1
-  }
+  cpu-mem-copy64(sf-nvme-buf, buf, SF-BLOCK-SIZE / 8)
   let rc = nvme-write(sector, SF-SECTORS-PER-BLOCK, sf-nvme-buf)
   if rc != 0 {
     sf-disk-ready = 0
@@ -170,12 +143,7 @@ fn sf-write-block(bno: Int, buf: Int) -> Int {
   }
   let cached = sf-cache-lookup(bno)
   if cached >= 0 {
-    let dst = sf-cache-buf + cached * SF-BLOCK-SIZE
-    let k = 0
-    while k < SF-BLOCK-SIZE {
-      store8(dst + k, load8(buf + k))
-      k = k + 1
-    }
+    cpu-mem-copy64(sf-cache-buf + cached * SF-BLOCK-SIZE, buf, SF-BLOCK-SIZE / 8)
   } else {
     sf-cache-install(bno, buf)
   }
@@ -184,11 +152,7 @@ fn sf-write-block(bno: Int, buf: Int) -> Int {
 
 // Zero a block buffer.
 fn sf-zero-block(buf: Int) -> void {
-  let i = 0
-  while i < SF-BLOCK-SIZE {
-    store8(buf + i, 0)
-    i = i + 1
-  }
+  cpu-mem-fill64(buf, 0, SF-BLOCK-SIZE / 8)
   return
 }
 

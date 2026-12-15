@@ -51,26 +51,9 @@ interrupt fn lib-readline(port: Int, buf: Int, max: Int) -> Int {
 interrupt fn lib-write-dec(port: Int, value: Int) -> void {
 }
 
-// Two-digit hex for a byte value.
-fn hd-byte(port: Int, v: Int) -> void {
-  let hi = (v >> 4) & 0xF
-  let lo = v & 0xF
-  if hi < 10 {
-    lib-put(port, hi + 48)
-  } else {
-    lib-put(port, hi + 87)
-  }
-  if lo < 10 {
-    lib-put(port, lo + 48)
-  } else {
-    lib-put(port, lo + 87)
-  }
-  return
-}
-
-// Four-digit hex for the offset column.
-fn hd-off4(port: Int, v: Int) -> void {
-  let shift = 12
+// Fixed-width lowercase hex for `digits` nibbles (2 for byte, 4 for offset).
+fn hd-hex(port: Int, v: Int, digits: Int) -> void {
+  let shift = (digits - 1) * 4
   while shift >= 0 {
     let nib = (v >> shift) & 0xF
     if nib < 10 {
@@ -111,12 +94,12 @@ fn app-hd-entry(cap-info: Int) -> Int {
 
   let off = 0
   while off < n {
-    hd-off4(port, off)
+    hd-hex(port, off, 4)
     serial-write-cstr(port, "  ")
     let c = 0
     while c < 16 {
       if off + c < n {
-        hd-byte(port, load8(buf + off + c))
+        hd-hex(port, load8(buf + off + c), 2)
       } else {
         lib-put(port, 32)
         lib-put(port, 32)

@@ -54,12 +54,7 @@ interrupt fn api-args(cap-info: Int) -> Int {
 interrupt fn api-heap-base(cap-info: Int) -> Int {
 }
 
-fn cstr-len(s: Int) -> Int {
-  let i = 0
-  while load8(s + i) != 0 {
-    i += 1
-  }
-  return i
+interrupt fn api-cstr-len(s: Int) -> Int {
 }
 
 fn line-has-substr(line: Int, llen: Int, pat: Int, plen: Int) -> Int {
@@ -124,8 +119,8 @@ fn app-grep-entry(cap-info: Int) -> Int {
     args += 1
   }
   if load8(args) == 0 {
-    let slen = cstr-len(SELF-SAMPLE)
-    let plen = cstr-len(SELF-PAT)
+    let slen = api-cstr-len(SELF-SAMPLE)
+    let plen = api-cstr-len(SELF-PAT)
     let m = grep-buffer(SELF-SAMPLE, slen, SELF-PAT, plen)
     api-write(COM1, "grep: self-test matched ")
     api-write-dec(COM1, m)
