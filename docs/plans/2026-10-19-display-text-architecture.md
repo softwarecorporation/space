@@ -9,6 +9,36 @@ model. A simple niri-like tiling experience and Raycast/Rover-like command bar
 are the shell, not the whole platform. This document specifies the destination
 and a migration plan; it does not claim these capabilities exist today.
 
+## Desktop TrueType profile
+
+The compositor and SCI v2 shell use Geist Regular for UI text, Geist Bold for
+headings (18 px and up in the shell), and Geist Mono for terminal cells. At 16
+and 24 px, the mono advance rounds to 10 and 14 px. Carets use the same grid.
+The shell keeps strings local and imports `ttf-advance-px` and `ttf-draw-char-aa`.
+The existing kernel-linked renderer owns the font, scratch space and 256 reusable
+mask slots (up to 4096 bytes each). This does not isolate font parsing.
+
+`SpaceSans.ttf` is an internal subset, not a general Unicode font. Each face
+has 211 mappings: printable ASCII, Latin-1 printable characters except soft
+hyphen, selected letters, punctuation, arrows and currency. `text-utf8.in`
+reserves codes from 0x4000 for internal face offsets and rejects incoming text
+in that range before applying them. Unsupported scalars draw a box. No complex
+shaping, hinting or CFF rasterization is implied. The packager flattens composite
+outlines before boot. Four scanlines per pixel use fractional horizontal coverage.
+
+Source assets use `assets/fonts/Geist-OFL.txt`. [Geist Bold](https://github.com/vercel/geist-font/blob/d07fbc10040381664adb11ca590ba9402ee1914c/fonts/Geist/ttf/Geist-Bold.ttf)
+joins the existing regular and mono files. Regenerate with fontTools 4.69.1:
+
+```sh
+python3 scripts/pack-ttf-asset.py generate
+python3 scripts/pack-ttf-asset.py export-in assets/fonts/SpaceSans.ttf --var-name space-font-spacesans -o components/font-asset-spacesans.in
+```
+
+`check-ttf-font.py` exercises native metrics, coverage and cache reuse.
+`check-display-output-text.py` and `check-desktop-shells.py` exercise the
+compositor and packed SCI desktop in QEMU. The service graph below remains the
+target; the bitmap model describes the original fallback path.
+
 ## Observed baseline
 
 `components/display.in` requests 1920×1080×32 through BGA, reads back dimensions

@@ -1,5 +1,7 @@
 package space.display
 
+import "text-utf8.in"
+
 // ============================================================================
 // Space Multi-Typeface, UTF-8 Shaping/Measurement, and Glyph Cache Contract
 // ============================================================================
@@ -14,6 +16,8 @@ const TEXT-ROLE-COMMAND = 1
 const TEXT-ROLE-TERM-MONO = 2
 const TEXT-ROLE-SYMBOLS = 3
 const TEXT-ROLE-FALLBACK = 4
+const TEXT-ROLE-HEADING = 5
+const FONT-FACE-BOLD = 3
 
 const TEXT-ASSET-MAGIC = 0x53464E54
 const TEXT-ASSET-VERSION = 1
@@ -23,11 +27,9 @@ const TEXT-ASSET-FLAG-COLOR = 4
 const TEXT-ASSET-HEADER-BYTES = 32
 const TEXT-ASSET-MIN-BYTES = 1184
 
-const TEXT-CP-REPLACEMENT = 65533
 const TEXT-CACHE-SLOTS = 64
 
 var text-ui-face: Int = 1
-var text-utf8-bytes: Int = 1
 
 var text-cache-keys: Int = 0
 var text-cache-vals: Int = 0
@@ -104,6 +106,7 @@ fn text-validate-asset(asset: Int, byte-len: Int) -> Int {
 // Terminal and symbol roles are pinned to FONT-FACE-MONO so terminal cell
 // metrics remain invariant when the UI face changes.
 fn text-role-face(role: Int) -> Int {
+  if role == TEXT-ROLE-HEADING && text-ui-face == FONT-FACE-TTF { return FONT-FACE-BOLD }
   if role == TEXT-ROLE-TERM-MONO || role == TEXT-ROLE-SYMBOLS {
     return FONT-FACE-MONO
   }
@@ -119,7 +122,7 @@ fn text-set-ui-face(face: Int) -> Int {
 
 // Terminal cell metric invariants (independent of text-ui-face).
 fn text-term-cell-w() -> Int {
-  return 8 * fb-font-scale + 2
+  return text-glyph-advance-raw(FONT-FACE-MONO, 32, fb-font-scale)
 }
 
 fn text-term-cell-h() -> Int {
@@ -127,10 +130,11 @@ fn text-term-cell-h() -> Int {
 }
 
 fn text-term-baseline() -> Int {
-  return 7 * fb-font-scale
+  return text-face-baseline(FONT-FACE-MONO, fb-font-scale)
 }
 
 fn text-face-baseline(face: Int, scale: Int) -> Int {
+  if face != FONT-FACE-SANS && ttf-font-valid != 0 { return ttf-baseline(8 * scale) }
   return 7 * scale
 }
 
@@ -142,13 +146,10 @@ fn text-is-supported-cp(cp: Int) -> Int {
 // Compute pixel advance for (face, codepoint, scale).
 fn text-glyph-advance-raw(face: Int, cp: Int, scale: Int) -> Int {
   if scale <= 0 { scale = 2 }
-  if face == FONT-FACE-TTF && ttf-font-valid != 0 {
-    let px-size = 8 * scale
-    let gid = ttf-map-char(cp)
-    let adv-units = ttf-glyph-advance(gid)
-    let adv-px = (adv-units * px-size) / ttf-upem
-    if adv-px < 4 { adv-px = 4 }
-    return adv-px
+  if ttf-font-valid != 0 {
+    if face == FONT-FACE-TTF { return ttf-advance-px(text-font-code(cp), 8 * scale) }
+    if face == FONT-FACE-BOLD { return ttf-advance-px(TTF-BOLD + text-font-code(cp), 8 * scale) }
+    if face == FONT-FACE-MONO { return ttf-advance-px(TTF-MONO + 32, 8 * scale) }
   }
   if face == FONT-FACE-MONO {
     return 8 * scale + 2
@@ -168,7 +169,7 @@ fn text-glyph-advance-raw(face: Int, cp: Int, scale: Int) -> Int {
 // Bounded cache lookup for glyph advance and coverage metadata.
 fn text-glyph-advance(face: Int, cp: Int, scale: Int) -> Int {
   if scale <= 0 { scale = 2 }
-  let clamped-cp = cp & 0xFFFF
+  let clamped-cp = text-font-code(cp)
   let key = ((face & 3) << 24) | ((scale & 7) << 20) | clamped-cp
   if text-cache-keys != 0 {
     let slot = (clamped-cp * 17 + face * 31 + scale * 7) & (TEXT-CACHE-SLOTS - 1)
@@ -189,62 +190,6 @@ fn text-glyph-advance(face: Int, cp: Int, scale: Int) -> Int {
   return text-glyph-advance-raw(face, cp, scale)
 }
 
-// Decode one UTF-8 codepoint at str + idx. Sets text-utf8-bytes (1..4).
-// Malformed, overlong, or truncated sequences return TEXT-CP-REPLACEMENT (0xFFFD)
-// and advance by 1 byte.
-fn text-utf8-decode(str: Int, idx: Int) -> Int {
-  let b0 = load8(str + idx) & 0xFF
-  if b0 == 0 {
-    text-utf8-bytes = 0
-    return 0
-  }
-  if b0 < 0x80 {
-    text-utf8-bytes = 1
-    return b0
-  }
-  // 2-byte sequence: 110xxxxx 10xxxxxx (0xC2..0xDF)
-  if b0 >= 0xC2 && b0 <= 0xDF {
-    let b1 = load8(str + idx + 1) & 0xFF
-    if (b1 & 0xC0) == 0x80 {
-      text-utf8-bytes = 2
-      return ((b0 & 0x1F) << 6) | (b1 & 0x3F)
-    }
-    text-utf8-bytes = 1
-    return TEXT-CP-REPLACEMENT
-  }
-  // 3-byte sequence: 1110xxxx 10xxxxxx 10xxxxxx (0xE0..0xEF)
-  if b0 >= 0xE0 && b0 <= 0xEF {
-    let b1 = load8(str + idx + 1) & 0xFF
-    let b2 = load8(str + idx + 2) & 0xFF
-    if (b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 {
-      let cp = ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F)
-      if cp >= 0x800 && (cp < 0xD800 || cp > 0xDFFF) {
-        text-utf8-bytes = 3
-        return cp
-      }
-    }
-    text-utf8-bytes = 1
-    return TEXT-CP-REPLACEMENT
-  }
-  // 4-byte sequence: 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx (0xF0..0xF4)
-  if b0 >= 0xF0 && b0 <= 0xF4 {
-    let b1 = load8(str + idx + 1) & 0xFF
-    let b2 = load8(str + idx + 2) & 0xFF
-    let b3 = load8(str + idx + 3) & 0xFF
-    if (b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 && (b3 & 0xC0) == 0x80 {
-      let cp = ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F)
-      if cp >= 0x10000 && cp <= 0x10FFFF {
-        text-utf8-bytes = 4
-        return cp
-      }
-    }
-    text-utf8-bytes = 1
-    return TEXT-CP-REPLACEMENT
-  }
-  text-utf8-bytes = 1
-  return TEXT-CP-REPLACEMENT
-}
-
 // Measure the pixel width of a UTF-8 text run for a role at the current scale.
 // Layout and rendering call the exact same measurement contract.
 fn text-measure-run(role: Int, str: Int, max-bytes: Int) -> Int {
@@ -254,7 +199,7 @@ fn text-measure-run(role: Int, str: Int, max-bytes: Int) -> Int {
   let width = 0
   let idx = 0
   while idx < max-bytes {
-    let cp = text-utf8-decode(str, idx)
+    let cp = text-utf8-bounded(str, idx, max-bytes - idx)
     if text-utf8-bytes == 0 { return width }
     width = width + text-glyph-advance(face, cp, scale)
     idx = idx + text-utf8-bytes
@@ -315,7 +260,7 @@ fn text-draw-char-face-aa(face: Int, x: Int, y: Int, cp: Int, color: Int) -> voi
   if scale <= 0 { scale = 2 }
   if face == FONT-FACE-TTF && ttf-font-valid != 0 {
     let px-size = 8 * scale
-    ttf-draw-char-aa(x, y, cp, px-size, color)
+    ttf-draw-char-aa(x, y, text-font-code(cp), px-size, color)
     return
   }
   if text-is-supported-cp(cp) == 0 {
@@ -393,7 +338,7 @@ fn text-draw-char-face(face: Int, x: Int, y: Int, cp: Int, color: Int) -> void {
   if scale <= 0 { scale = 2 }
   if face == FONT-FACE-TTF && ttf-font-valid != 0 {
     let px-size = 8 * scale
-    ttf-draw-char-aa(x, y, cp, px-size, color)
+    ttf-draw-char-aa(x, y, text-font-code(cp), px-size, color)
     return
   }
   if text-is-supported-cp(cp) == 0 {

@@ -1,0 +1,78 @@
+package space.display
+
+const TEXT-CP-REPLACEMENT = 65533
+var text-utf8-bytes: Int = 1
+
+// Bank offsets belong to the packed desktop font, never to incoming text.
+const TTF-BOLD = 0x4000
+const TTF-MONO = 0x8000
+
+fn text-font-code(cp: Int) -> Int {
+  if cp >= 0x4000 { return TEXT-CP-REPLACEMENT }
+  return cp
+}
+
+// Decode one UTF-8 codepoint at str + idx. Sets text-utf8-bytes (1..4).
+// Malformed, overlong, or truncated sequences return TEXT-CP-REPLACEMENT (0xFFFD)
+// and advance by 1 byte.
+fn text-utf8-decode(str: Int, idx: Int) -> Int {
+  return text-utf8-bounded(str, idx, 4)
+}
+
+fn text-utf8-bounded(str: Int, idx: Int, remaining: Int) -> Int {
+  text-utf8-bytes = 1
+  if remaining <= 0 { text-utf8-bytes = 0; return 0 }
+  let b0 = load8(str + idx) & 0xFF
+  if b0 == 0 {
+    text-utf8-bytes = 0
+    return 0
+  }
+  if b0 < 0x80 {
+    text-utf8-bytes = 1
+    return b0
+  }
+  // 2-byte sequence: 110xxxxx 10xxxxxx (0xC2..0xDF)
+  if remaining >= 2 && b0 >= 0xC2 && b0 <= 0xDF {
+    let b1 = load8(str + idx + 1) & 0xFF
+    if (b1 & 0xC0) == 0x80 {
+      text-utf8-bytes = 2
+      return ((b0 & 0x1F) << 6) | (b1 & 0x3F)
+    }
+    text-utf8-bytes = 1
+    return TEXT-CP-REPLACEMENT
+  }
+  // 3-byte sequence: 1110xxxx 10xxxxxx 10xxxxxx (0xE0..0xEF)
+  if remaining >= 3 && b0 >= 0xE0 && b0 <= 0xEF {
+    let b1 = load8(str + idx + 1) & 0xFF
+    if b1 == 0 { return TEXT-CP-REPLACEMENT }
+    let b2 = load8(str + idx + 2) & 0xFF
+    if (b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 {
+      let cp = ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F)
+      if cp >= 0x800 && (cp < 0xD800 || cp > 0xDFFF) {
+        text-utf8-bytes = 3
+        return cp
+      }
+    }
+    text-utf8-bytes = 1
+    return TEXT-CP-REPLACEMENT
+  }
+  // 4-byte sequence: 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx (0xF0..0xF4)
+  if remaining >= 4 && b0 >= 0xF0 && b0 <= 0xF4 {
+    let b1 = load8(str + idx + 1) & 0xFF
+    if b1 == 0 { return TEXT-CP-REPLACEMENT }
+    let b2 = load8(str + idx + 2) & 0xFF
+    if b2 == 0 { return TEXT-CP-REPLACEMENT }
+    let b3 = load8(str + idx + 3) & 0xFF
+    if (b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 && (b3 & 0xC0) == 0x80 {
+      let cp = ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F)
+      if cp >= 0x10000 && cp <= 0x10FFFF {
+        text-utf8-bytes = 4
+        return cp
+      }
+    }
+    text-utf8-bytes = 1
+    return TEXT-CP-REPLACEMENT
+  }
+  text-utf8-bytes = 1
+  return TEXT-CP-REPLACEMENT
+}

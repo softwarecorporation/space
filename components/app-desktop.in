@@ -19,6 +19,7 @@ package space.app
 //   desktop gnome          (or runapp desktop gnome)
 //   desktop alpenglowed    (or runapp desktop alpenglowed)
 
+import "text-utf8.in"
 import "desktop-chrome.in"
 import "desktop-wm.in"
 import "text-count.in"
@@ -58,9 +59,8 @@ const PS2-STATUS = 0x64
 // --- Kernel & APP-API v1 dynamic imports (bound by sci-loader before entry) -
 interrupt fn fb-init(mb-info: Int) -> Int {}
 interrupt fn comp-clip-clear() -> void {}
-interrupt fn fb-draw-char-aa(x: Int, y: Int, ch: Int, color: Int) -> void {}
-interrupt fn fb-draw-char-mono-aa(x: Int, y: Int, ch: Int, color: Int) -> void {}
-interrupt fn text-glyph-advance-raw(face: Int, cp: Int, scale: Int) -> Int {}
+interrupt fn ttf-draw-char-aa(x: Int, y: Int, cp: Int, px: Int, color: Int) -> Int {}
+interrupt fn ttf-advance-px(cp: Int, px: Int) -> Int {}
 
 interrupt fn fs-read-file(name: Int, buf: Int, max: Int) -> Int {}
 interrupt fn fs-write-file(name: Int, buf: Int, size: Int) -> Int {}

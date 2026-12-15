@@ -4,14 +4,12 @@
 Features:
 - Validates and inspects SFNT containers (.ttf TrueType and .otf OpenType CFF).
 - Extracts and checks all required tables: head, hhea, maxp, cmap, hmtx, loca, glyf, CFF.
-- Rasterizes TrueType glyph outlines with quadratic Bezier curves and anti-aliasing.
-- Generates compliant, standalone Space TrueType fonts with clean geometric vector outlines.
+- Flattens Geist outlines into the freestanding renderer's simple-glyph profile.
 """
 from __future__ import annotations
 
 import argparse
-import math
-import os
+import io
 import struct
 import sys
 from pathlib import Path
@@ -27,15 +25,6 @@ def be_i16(data: bytes, off: int) -> int:
 
 def be_u32(data: bytes, off: int) -> int:
     return struct.unpack('>I', data[off:off + 4])[0]
-
-
-def calc_table_checksum(data: bytes) -> int:
-    padded = data + b'\x00' * ((4 - (len(data) % 4)) % 4)
-    ck = 0
-    for i in range(0, len(padded), 4):
-        val = struct.unpack('>I', padded[i:i + 4])[0]
-        ck = (ck + val) & 0xFFFFFFFF
-    return ck
 
 
 class SfntFont:
@@ -269,442 +258,6 @@ class SfntFont:
 
 
 # ============================================================================
-# TrueType Generator & Geometric Typeface Vector Primitives
-# ============================================================================
-
-def make_glyph_bytes(contours: list[list[tuple[int, int, bool]]], xmin: int, ymin: int, xmax: int, ymax: int) -> bytes:
-    if not contours:
-        return b''
-    ncontours = len(contours)
-    end_pts = []
-    tot = 0
-    all_pts = []
-    for c in contours:
-        tot += len(c)
-        end_pts.append(tot - 1)
-        all_pts.extend(c)
-
-    hdr = struct.pack('>hhhhh', ncontours, xmin, ymin, xmax, ymax)
-    ends = struct.pack(f'>{ncontours}H', *end_pts)
-    ins = struct.pack('>H', 0)
-
-    # Flags and coordinates
-    flags = bytearray()
-    dx_bytes = bytearray()
-    dy_bytes = bytearray()
-    prev_x, prev_y = 0, 0
-    for x, y, on_curve in all_pts:
-        dx = x - prev_x
-        dy = y - prev_y
-        f = 0x01 if on_curve else 0x00
-
-        # X short / same
-        if dx == 0:
-            f |= 0x10  # same flag
-        elif 0 < dx < 256:
-            f |= 0x02 | 0x10  # short positive
-            dx_bytes.append(dx)
-        elif -255 <= dx < 0:
-            f |= 0x02  # short negative
-            dx_bytes.append(-dx)
-        else:
-            dx_bytes += struct.pack('>h', dx)
-
-        # Y short / same
-        if dy == 0:
-            f |= 0x20  # same flag
-        elif 0 < dy < 256:
-            f |= 0x04 | 0x20  # short positive
-            dy_bytes.append(dy)
-        elif -255 <= dy < 0:
-            f |= 0x04  # short negative
-            dy_bytes.append(-dy)
-        else:
-            dy_bytes += struct.pack('>h', dy)
-
-        flags.append(f)
-        prev_x = x
-        prev_y = y
-
-    return hdr + ends + ins + bytes(flags) + bytes(dx_bytes) + bytes(dy_bytes)
-
-
-def create_space_vector_font() -> bytes:
-    """Creates a complete, 100% compliant TrueType (.ttf) font: Space TrueType Sans.
-    Contains clean geometric vector outlines for ASCII 32..126 + .notdef.
-    """
-    UPEM = 1000
-    ASCENT = 800
-    DESCENT = -200
-    CAP_H = 700
-    X_H = 500
-
-    glyphs: list[tuple[bytes, int, int]] = []  # (glyph_bytes, advance_width, lsb)
-    cmap_entries: list[tuple[int, int]] = []  # (codepoint, glyph_id)
-
-    # Glyph 0: .notdef (a bordered box with inner center mark)
-    c_notdef_out = [(100, 0, True), (500, 0, True), (500, 700, True), (100, 700, True)]
-    c_notdef_in = [(180, 80, True), (180, 620, True), (420, 620, True), (420, 80, True)]
-    g0_bytes = make_glyph_bytes([c_notdef_out, c_notdef_in], 100, 0, 500, 700)
-    glyphs.append((g0_bytes, 600, 100))
-
-    # Helper for geometric capital letters
-    def make_char_outline(ch: str) -> tuple[list[list[tuple[int, int, bool]]], int, int]:
-        c = ord(ch)
-        adv = 600
-        lsb = 80
-        w = adv - lsb * 2
-        contours = []
-
-        if ch == ' ':
-            return [], 300, 0
-        elif ch == 'I':
-            adv = 360
-            lsb = 130
-            # Clean vertical stem
-            contours.append([(130, 0, True), (230, 0, True), (230, 700, True), (130, 700, True)])
-            return contours, adv, lsb
-        elif ch == 'H':
-            adv = 660
-            lsb = 80
-            # Left stem
-            contours.append([(80, 0, True), (180, 0, True), (180, 700, True), (80, 700, True)])
-            # Right stem
-            contours.append([(480, 0, True), (580, 0, True), (580, 700, True), (480, 700, True)])
-            # Crossbar
-            contours.append([(180, 310, True), (480, 310, True), (480, 390, True), (180, 390, True)])
-            return contours, adv, lsb
-        elif ch == 'T':
-            adv = 540
-            lsb = 40
-            # Top bar
-            contours.append([(40, 610, True), (500, 610, True), (500, 700, True), (40, 700, True)])
-            # Center stem
-            contours.append([(220, 0, True), (320, 0, True), (320, 610, True), (220, 610, True)])
-            return contours, adv, lsb
-        elif ch == 'L':
-            adv = 500
-            lsb = 80
-            # Vertical stem + bottom horizontal foot
-            contours.append([
-                (80, 0, True), (440, 0, True), (440, 90, True),
-                (180, 90, True), (180, 700, True), (80, 700, True)
-            ])
-            return contours, adv, lsb
-        elif ch == 'E':
-            adv = 540
-            lsb = 80
-            contours.append([
-                (80, 0, True), (480, 0, True), (480, 90, True),
-                (180, 90, True), (180, 310, True), (440, 310, True),
-                (440, 390, True), (180, 390, True), (180, 610, True),
-                (480, 610, True), (480, 700, True), (80, 700, True)
-            ])
-            return contours, adv, lsb
-        elif ch == 'F':
-            adv = 500
-            lsb = 80
-            contours.append([
-                (80, 0, True), (180, 0, True), (180, 310, True),
-                (420, 310, True), (420, 390, True), (180, 390, True),
-                (180, 610, True), (460, 610, True), (460, 700, True),
-                (80, 700, True)
-            ])
-            return contours, adv, lsb
-        elif ch == 'A':
-            adv = 660
-            lsb = 40
-            # Outer triangle
-            c_out = [
-                (40, 0, True), (280, 700, True), (380, 700, True),
-                (620, 0, True), (510, 0, True), (430, 220, True),
-                (230, 220, True), (150, 0, True)
-            ]
-            # Inner hole
-            c_in = [
-                (260, 300, True), (400, 300, True), (330, 520, True)
-            ]
-            return [c_out, c_in], adv, lsb
-        elif ch == 'O' or ch == '0':
-            adv = 680
-            lsb = 50
-            # Quadratic bezier rounded circle
-            # Outer oval (8 control points)
-            cx, cy, rx, ry = 340, 350, 290, 350
-            c_out = [
-                (cx, cy - ry, True),
-                (cx + rx, cy - ry, False), (cx + rx, cy, True),
-                (cx + rx, cy + ry, False), (cx, cy + ry, True),
-                (cx - rx, cy + ry, False), (cx - rx, cy, True),
-                (cx - rx, cy - ry, False)
-            ]
-            # Inner oval
-            irx, iry = 190, 260
-            c_in = [
-                (cx, cy - iry, True),
-                (cx - irx, cy - iry, False), (cx - irx, cy, True),
-                (cx - irx, cy + iry, False), (cx, cy + iry, True),
-                (cx + irx, cy + iry, False), (cx + irx, cy, True),
-                (cx + irx, cy - iry, False)
-            ]
-            return [c_out, c_in], adv, lsb
-        elif ch == 'C':
-            adv = 640
-            lsb = 60
-            # Outer arc + inner arc
-            cx, cy, rx, ry = 350, 350, 280, 350
-            irx, iry = 180, 250
-            c_out = [
-                (550, 560, True), (480, 680, False), (cx, cy + ry, True),
-                (cx - rx, cy + ry, False), (cx - rx, cy, True),
-                (cx - rx, cy - ry, False), (cx, cy - ry, True),
-                (480, cy - ry + 40, False), (550, 140, True),
-                (480, 80, True), (420, 90, False), (cx, cy - iry, True),
-                (cx - irx, cy - iry, False), (cx - irx, cy, True),
-                (cx - irx, cy + iry, False), (cx, cy + iry, True),
-                (420, cy + iry, False), (480, 620, True)
-            ]
-            return [c_out], adv, lsb
-        elif ch == 'U':
-            adv = 640
-            lsb = 70
-            # Curved bottom U
-            contours.append([
-                (70, 700, True), (170, 700, True), (170, 240, True),
-                (170, 90, False), (320, 90, True),
-                (470, 90, False), (470, 240, True),
-                (470, 700, True), (570, 700, True), (570, 240, True),
-                (570, 0, False), (320, 0, True),
-                (70, 0, False), (70, 240, True)
-            ])
-            return contours, adv, lsb
-        elif ch in '-_=+:':
-            adv = 500
-            lsb = 80
-            if ch == '-':
-                contours.append([(80, 310, True), (420, 310, True), (420, 390, True), (80, 390, True)])
-            elif ch == '_':
-                contours.append([(40, -80, True), (460, -80, True), (460, 0, True), (40, 0, True)])
-            elif ch == '=':
-                contours.append([(80, 250, True), (420, 250, True), (420, 320, True), (80, 320, True)])
-                contours.append([(80, 400, True), (420, 400, True), (420, 470, True), (80, 470, True)])
-            elif ch == '+':
-                contours.append([(80, 310, True), (420, 310, True), (420, 390, True), (80, 390, True)])
-                contours.append([(210, 180, True), (290, 180, True), (290, 520, True), (210, 520, True)])
-            elif ch == ':':
-                adv = 260
-                lsb = 90
-                contours.append([(90, 120, True), (170, 120, True), (170, 200, True), (90, 200, True)])
-                contours.append([(90, 360, True), (170, 360, True), (170, 440, True), (90, 440, True)])
-            return contours, adv, lsb
-        elif ch == '.':
-            adv = 260
-            lsb = 90
-            contours.append([(90, 0, True), (170, 0, True), (170, 80, True), (90, 80, True)])
-            return contours, adv, lsb
-        else:
-            # Clean geometric placeholder / glyph stem based on character index
-            adv = 560
-            lsb = 70
-            # Distinctive geometric bar + frame
-            h = CAP_H if ch.isupper() or ch.isdigit() else X_H
-            w = adv - lsb * 2
-            contours.append([
-                (lsb, 0, True), (lsb + w, 0, True), (lsb + w, h, True), (lsb, h, True)
-            ])
-            # Inner cutout so glyph is distinct from solid block
-            c_in = [
-                (lsb + 80, 80, True), (lsb + 80, h - 80, True),
-                (lsb + w - 80, h - 80, True), (lsb + w - 80, 80, True)
-            ]
-            return [contours[0], c_in], adv, lsb
-
-    # Build glyphs for ASCII 32..126
-    for cp in range(32, 127):
-        ch = chr(cp)
-        contours, adv, lsb = make_char_outline(ch)
-        if contours:
-            all_x = [pt[0] for c in contours for pt in c]
-            all_y = [pt[1] for c in contours for pt in c]
-            xmin, xmax = min(all_x), max(all_x)
-            ymin, ymax = min(all_y), max(all_y)
-        else:
-            xmin, xmax, ymin, ymax = 0, 0, 0, 0
-        g_bytes = make_glyph_bytes(contours, xmin, ymin, xmax, ymax)
-        gid = len(glyphs)
-        glyphs.append((g_bytes, adv, lsb))
-        cmap_entries.append((cp, gid))
-
-    num_glyphs = len(glyphs)
-
-    # 1. 'glyf' and 'loca' tables
-    glyf_data = bytearray()
-    loca_data = bytearray()
-    for g_bytes, _, _ in glyphs:
-        # Align to 4 bytes
-        pad = (4 - (len(glyf_data) % 4)) % 4
-        glyf_data += b'\x00' * pad
-        loca_data += struct.pack('>I', len(glyf_data))
-        glyf_data += g_bytes
-    # Last loca entry
-    pad = (4 - (len(glyf_data) % 4)) % 4
-    glyf_data += b'\x00' * pad
-    loca_data += struct.pack('>I', len(glyf_data))
-
-    # 2. 'head' table (54 bytes)
-    head_data = struct.pack(
-        '>HHIIIHHqqhhhhHHhhh',
-        1, 0,  # version 1.0
-        0x00010000,  # fontRevision
-        0,  # checkSumAdjustment (computed later)
-        0x5F0F3CF5,  # magicNumber
-        0x000B,  # flags
-        UPEM,  # unitsPerEm
-        0, 0,  # created, modified (64-bit ints)
-        -100, -250, 800, 800,  # xMin, yMin, xMax, yMax
-        0,  # macStyle
-        8,  # lowestRecPPEM
-        2,  # fontDirectionHint
-        1,  # indexToLocFormat: 1 = 32-bit long offsets
-        0,  # glyphDataFormat
-    )
-
-    # 3. 'hhea' table (36 bytes)
-    max_adv = max(g[1] for g in glyphs)
-    hhea_data = struct.pack(
-        '>IhhhHhhhhhh8shH',
-        0x00010000,  # version 1.0
-        ASCENT, DESCENT, 200,  # ascent, descent, lineGap
-        max_adv, 0, 0, max_adv,  # advanceWidthMax, minLSB, minRSB, xMaxExtent
-        1, 0, 0,  # caretSlopeRise, caretSlopeRun, caretOffset
-        b'\x00' * 8,  # reserved
-        0,  # metricDataFormat
-        num_glyphs,  # numberOfHMetrics
-    )
-
-    # 4. 'maxp' table (32 bytes)
-    maxp_data = struct.pack(
-        '>I14H',
-        0x00010000,  # version 1.0
-        num_glyphs,
-        64, 8,  # maxPoints, maxContours
-        0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0  # maxComposite*, etc.
-    )
-
-    # 5. 'hmtx' table
-    hmtx_data = bytearray()
-    for _, adv, lsb in glyphs:
-        hmtx_data += struct.pack('>Hh', adv, lsb)
-
-    # 6. 'cmap' table (Format 4 Unicode BMP)
-    # Segments:
-    # 0: ASCII 32..126 -> glyphs
-    # 1: 0xFFFF..0xFFFF -> final segment
-    seg_count = 2
-    seg_count_x2 = seg_count * 2
-    search_range = 4
-    entry_selector = 1
-    range_shift = 0
-
-    end_codes = struct.pack('>HH', 126, 0xFFFF)
-    start_codes = struct.pack('>HH', 32, 0xFFFF)
-    # For ASCII 32..126: glyph_id = cp - 31 (since space cp 32 -> glyph 1)
-    # idDelta = 1 - 32 = -31 = 0xFFE1
-    id_deltas = struct.pack('>hh', -31, 1)
-    id_range_offsets = struct.pack('>HH', 0, 0)
-
-    sub4_len = 16 + seg_count * 8
-    sub4_data = struct.pack(
-        '>HHHHHH',
-        4, sub4_len, 0, seg_count_x2, search_range, entry_selector
-    ) + struct.pack('>H', range_shift) + end_codes + struct.pack('>H', 0) + start_codes + id_deltas + id_range_offsets
-
-    cmap_header = struct.pack('>HH', 0, 1)  # version 0, 1 subtable
-    cmap_rec = struct.pack('>HHI', 3, 1, 12)  # pid=3, eid=1, subtable_offset=12
-    cmap_data = cmap_header + cmap_rec + sub4_data
-
-    # 7. 'name' table (Simple minimal name records: Space TrueType Sans)
-    names = [
-        (1, "Space TrueType Sans"),  # Family
-        (2, "Regular"),  # Subfamily
-        (4, "Space TrueType Sans Regular"),  # Full name
-        (6, "SpaceTrueTypeSans-Regular"),  # Postscript name
-    ]
-    name_strings = bytearray()
-    name_records = bytearray()
-    for name_id, s in names:
-        s_bytes = s.encode('utf-16-be')
-        name_records += struct.pack(
-            '>HHHHHH',
-            3, 1, 0x0409, name_id, len(s_bytes), len(name_strings)
-        )
-        name_strings += s_bytes
-
-    name_hdr = struct.pack('>HHH', 0, len(names), 6 + len(names) * 12)
-    name_data = name_hdr + bytes(name_records) + bytes(name_strings)
-
-    # 8. 'post' table (version 3.0: no glyph names, minimal)
-    post_data = struct.pack(
-        '>IIhhIIII',
-        0x00030000, 0, 0, 0, 0, 0, 0, 0
-    )
-
-    # Combine all tables
-    table_map = {
-        'cmap': bytes(cmap_data),
-        'glyf': bytes(glyf_data),
-        'head': bytes(head_data),
-        'hhea': bytes(hhea_data),
-        'hmtx': bytes(hmtx_data),
-        'loca': bytes(loca_data),
-        'maxp': bytes(maxp_data),
-        'name': bytes(name_data),
-        'post': bytes(post_data),
-    }
-
-    # Build SFNT container
-    sorted_tags = sorted(table_map.keys())
-    num_tables = len(sorted_tags)
-    search_range = 2 ** int(math.log2(num_tables)) * 16
-    entry_selector = int(math.log2(num_tables))
-    range_shift = num_tables * 16 - search_range
-
-    sfnt_hdr = struct.pack(
-        '>IH4H',
-        0x00010000, num_tables, search_range, entry_selector, range_shift, 0
-    )[:12]
-
-    # Calculate table offsets
-    current_off = 12 + num_tables * 16
-    dir_entries = bytearray()
-    table_payloads = bytearray()
-
-    for tag in sorted_tags:
-        tdata = table_map[tag]
-        pad = (4 - (len(tdata) % 4)) % 4
-        padded_tdata = tdata + b'\x00' * pad
-        ck = calc_table_checksum(tdata)
-        dir_entries += struct.pack(
-            '>4sIII',
-            tag.encode('latin1'), ck, current_off, len(tdata)
-        )
-        table_payloads += padded_tdata
-        current_off += len(padded_tdata)
-
-    font_data = sfnt_hdr + bytes(dir_entries) + bytes(table_payloads)
-
-    # Compute checkSumAdjustment in 'head'
-    full_ck = calc_table_checksum(font_data)
-    adjust = (0xB1B0AFBA - full_ck) & 0xFFFFFFFF
-    # Offset to checkSumAdjustment is head_offset + 8
-    head_tag_off = 12 + sorted_tags.index('head') * 16
-    head_file_off = be_u32(font_data, head_tag_off + 8)
-    font_data = font_data[:head_file_off + 8] + struct.pack('>I', adjust) + font_data[head_file_off + 12:]
-
-    return font_data
-
-
-# ============================================================================
 # CLI Commands
 # ============================================================================
 
@@ -777,6 +330,56 @@ def cmd_verify(args: argparse.Namespace) -> int:
     except Exception as e:
         print(f"FAIL: verification failed: {e}")
         return 1
+
+
+def create_space_vector_font() -> bytes:
+    # Only regeneration requires fontTools. Boot builds consume the checked-in export.
+    from fontTools.fontBuilder import FontBuilder
+    from fontTools.pens.recordingPen import DecomposingRecordingPen
+    from fontTools.pens.ttGlyphPen import TTGlyphPen
+    from fontTools.ttLib import TTFont
+
+    assets = Path(__file__).resolve().parents[1] / 'assets/fonts'
+    points = [*range(32, 127), *range(160, 256), *map(ord, 'ŒœŠšŸŽž–—‘’“”•…€←↑→↓−')]
+    glyphs = {'.notdef': TTGlyphPen(None).glyph()}
+    metrics = {'.notdef': (600, 0)}
+    cmap = {}
+    # Match the face banks in text-utf8.in. Keep one SFNT directory,
+    # shared baseline and cache, without switching global fonts between glyphs.
+    for bank, face in enumerate(('Geist-Regular', 'Geist-Bold', 'GeistMono-Regular')):
+        font = TTFont(assets / f'{face}.ttf')
+        assert font['head'].unitsPerEm == 1000
+        source = font.getBestCmap()
+        outlines = font.getGlyphSet()
+        for cp in points:
+            if cp not in source:
+                continue
+            code = cp + bank * 0x4000
+            name = f'uni{code:04X}'
+            pen = TTGlyphPen(None)
+            # Flatten accented composites at packaging time, including transforms.
+            recording = DecomposingRecordingPen(outlines)
+            outlines[source[cp]].draw(recording)
+            recording.replay(pen)
+            glyphs[name] = pen.glyph()
+            metrics[name] = font['hmtx'][source[cp]]
+            cmap[code] = name
+
+    builder = FontBuilder(1000, isTTF=True)
+    builder.setupGlyphOrder(list(glyphs))
+    builder.setupCharacterMap(cmap)
+    builder.setupGlyf(glyphs)
+    builder.setupHorizontalMetrics(metrics)
+    builder.setupHorizontalHeader(ascent=800, descent=-200)
+    builder.setupNameTable({'familyName': 'Space Sans', 'styleName': 'Regular',
+                            'copyright': font['name'].getDebugName(0),
+                            'licenseDescription': 'SIL Open Font License 1.1'})
+    builder.setupOS2(sTypoAscender=800, sTypoDescender=-200, usWinAscent=1000, usWinDescent=300)
+    builder.setupPost(keepGlyphNames=False)
+    builder.font['head'].created = builder.font['head'].modified = 3850070400
+    buf = io.BytesIO()
+    builder.save(buf)
+    return buf.getvalue()
 
 
 def cmd_generate(args: argparse.Namespace) -> int:

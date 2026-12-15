@@ -502,35 +502,28 @@ fn desk-fill-circle(cx: Int, cy: Int, r: Int, color: Int) -> void {
 // Uses the kernel's complete 95-glyph Space UI Sans anti-aliased proportional
 // font (face=1, scale=2, 16px tall) and Space Term Mono (face=0).
 
-fn desk-char-adv(ch: Int) -> Int {
-  let adv = text-glyph-advance-raw(1, ch, 2)
-  if adv < 4 || adv > 20 { return 10 }
-  return adv
-}
-
-fn desk-text-n(x: Int, y: Int, s: Int, len: Int, px: Int, color: Int) -> Int {
+// Measure and paint the same run. Only scalar glyph requests cross the SCI boundary.
+fn desk-text-run(x: Int, y: Int, s: Int, len: Int, px: Int, color: Int, paint: Int) -> Int {
   if s == 0 || len <= 0 { return 0 }
   let cx = x
   let i = 0
   while i < len {
-    let ch = load8(s + i)
+    let ch = text-utf8-bounded(s, i, len - i)
     if ch == 0 { return cx - x }
-    if ch >= 32 && ch < 127 {
-      if ch != 32 {
-        fb-draw-char-aa(cx, y, ch, color)
-        // Subtle optical bold pass for large hero/title sizes (>= 20px)
-        if px >= 20 {
-          fb-draw-char-aa(cx + 1, y, ch, color)
-        }
-      }
-      cx += desk-char-adv(ch)
-      if px >= 20 { cx += 1 }
+    i += text-utf8-bytes
+    let code = text-font-code(ch)
+    if px >= 18 { code += TTF-BOLD }
+    if paint != 0 {
+      cx += ttf-draw-char-aa(cx, y, code, px, color)
     } else {
-      cx += 8
+      cx += ttf-advance-px(code, px)
     }
-    i += 1
   }
   return cx - x
+}
+
+fn desk-text-n(x: Int, y: Int, s: Int, len: Int, px: Int, color: Int) -> Int {
+  return desk-text-run(x, y, s, len, px, color, 1)
 }
 
 fn desk-text(x: Int, y: Int, s: Int, px: Int, color: Int) -> Int {
@@ -540,22 +533,7 @@ fn desk-text(x: Int, y: Int, s: Int, px: Int, color: Int) -> Int {
 }
 
 fn desk-text-w(s: Int, px: Int) -> Int {
-  let len = desk-cstr-len(s, 128)
-  if len <= 0 { return 0 }
-  let w = 0
-  let i = 0
-  while i < len {
-    let ch = load8(s + i)
-    if ch == 0 { return w }
-    if ch >= 32 && ch < 127 {
-      w += desk-char-adv(ch)
-      if px >= 20 { w += 1 }
-    } else {
-      w += 8
-    }
-    i += 1
-  }
-  return w
+  return desk-text-run(0, 0, s, desk-cstr-len(s, 128), px, 0, 0)
 }
 
 fn desk-text-center(x: Int, y: Int, w: Int, s: Int, px: Int, color: Int) -> void {
@@ -572,17 +550,24 @@ fn desk-text-right(rx: Int, y: Int, s: Int, px: Int, color: Int) -> void {
   return
 }
 
+const DESK-MONO-PX = 16
+
+fn desk-mono-cell() -> Int {
+  return ttf-advance-px(TTF-MONO + 32, DESK-MONO-PX)
+}
+
 fn desk-text-mono(x: Int, y: Int, s: Int, max-ch: Int, color: Int) -> void {
   let i = 0
-  let cx = x
-  while i < max-ch {
-    let ch = load8(s + i)
-    if ch == 0 { return }
-    if ch >= 32 && ch < 127 {
-      fb-draw-char-mono-aa(cx, y, ch, color)
+  let col = 0
+  let cell = desk-mono-cell()
+  while col < max-ch {
+    let ch = text-utf8-decode(s, i)
+    if ch == 0 || ch == 10 { return }
+    i += text-utf8-bytes
+    if ch >= 32 {
+      ttf-draw-char-aa(x + col * cell, y, TTF-MONO + text-font-code(ch), DESK-MONO-PX, color)
     }
-    cx += 13
-    i += 1
+    col += 1
   }
   return
 }

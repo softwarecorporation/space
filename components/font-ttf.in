@@ -4,15 +4,9 @@ package space.display
 // Space Freestanding TrueType & OpenType Font Engine
 // ============================================================================
 //
-// Implements complete, bounds-checked SFNT container parsing (.ttf TrueType and
-// .otf OpenType CFF), Unicode cmap Format 4 & 0 table resolution, horizontal
-// metrics extraction, quadratic Bezier curve subdivision, 4x supersampled
-// scanline anti-aliasing (0..255 coverage), and scalable glyph caching.
-//
-// Complies with Space nanokernel minimal-TCB boundaries:
-// - Untrusted font assets are validated with strict bounds checks.
-// - 100% integer and fixed-point (16.16) arithmetic: zero floating-point or libc dependency.
-// - Supports both raw TrueType (0x00010000 / 'true') and OpenType CFF (0x4F54544F 'OTTO').
+// Reads SFNT directories, cmap 4/0 and horizontal metrics for bundled assets.
+// Only simple TrueType outlines are rasterized. The packager expands composites;
+// CFF container recognition does not provide CFF rendering or an untrusted font loader.
 // ============================================================================
 
 const TTF-MAGIC-TTF = 0x00010000
@@ -33,7 +27,8 @@ const TTF-MAX-CONTOURS = 32
 const TTF-MAX-POINTS = 512
 const TTF-MAX-SEGMENTS = 1024
 const TTF-MAX-CROSSINGS = 64
-const TTF-CACHE-SLOTS = 64
+const TTF-CACHE-SLOTS = 256
+var ttf-masks: Int = 0
 
 var ttf-font-valid: Int = 0
 var ttf-font-base: Int = 0
@@ -84,7 +79,7 @@ var ttf-cov-buf: Int = 0
 // Scalable dynamic glyph cache:
 // cache-keys: ((cp & 0xFFFF) << 16) | (px_size & 0xFFFF)
 // cache-records: slot * 40 bytes:
-//   +0: width, +8: height, +16: advance, +24: lsb, +32: cov_buf_ptr
+//   +0: width, +8: height, +16: advance, +24: top padding, +32: cov_buf_ptr
 var ttf-cache-keys: Int = 0
 var ttf-cache-records: Int = 0
 var ttf-cache-hits: Int = 0
@@ -135,6 +130,12 @@ fn ttf-init-buffers() -> void {
     ttf-cov-buf = alloc(64 * 64)
     ttf-cache-keys = alloc(TTF-CACHE-SLOTS * 8)
     ttf-cache-records = alloc(TTF-CACHE-SLOTS * 40)
+    ttf-masks = alloc(TTF-CACHE-SLOTS * 8)
+    let slot = 0
+    while slot < TTF-CACHE-SLOTS {
+      store64(ttf-masks + slot * 8, 0)
+      slot += 1
+    }
   }
   ttf-cache-invalidate()
   return
@@ -540,21 +541,23 @@ fn ttf-build-segments(ncontours: Int) -> Int {
         let y1 = load64(ttf-pts-y + i1 * 8)
         let f1 = (load64(ttf-pts-flags + i1 * 8) & 0x01) != 0
 
+        // Every off-curve point controls one arc. Adjacent controls share
+        // an implied midpoint, including across the closing contour edge.
         if f0 && f1 {
           ttf-add-segment(x0, y0, x1, y1)
-        } else if f0 && (!f1) {
-          let i2 = start-idx + ((i + 2) % count)
-          let x2 = load64(ttf-pts-x + i2 * 8)
-          let y2 = load64(ttf-pts-y + i2 * 8)
-          let f2 = (load64(ttf-pts-flags + i2 * 8) & 0x01) != 0
-          if f2 {
-            ttf-subdivide-quad(x0, y0, x1, y1, x2, y2)
-            i = i + 1
-          } else {
-            let mx = (x1 + x2) / 2
-            let my = (y1 + y2) / 2
-            ttf-subdivide-quad(x0, y0, x1, y1, mx, my)
+        } else if !f0 {
+          let prev = start-idx + ((i + count - 1) % count)
+          let ax = load64(ttf-pts-x + prev * 8)
+          let ay = load64(ttf-pts-y + prev * 8)
+          if (load64(ttf-pts-flags + prev * 8) & 1) == 0 {
+            ax = (ax + x0) / 2
+            ay = (ay + y0) / 2
           }
+          if !f1 {
+            x1 = (x0 + x1) / 2
+            y1 = (y0 + y1) / 2
+          }
+          ttf-subdivide-quad(ax, ay, x0, y0, x1, y1)
         }
         i = i + 1
       }
@@ -569,9 +572,13 @@ fn ttf-build-segments(ncontours: Int) -> Int {
 // Fixed-Point 4x Supersampled Scanline Anti-Aliased Rasterizer
 // ----------------------------------------------------------------------------
 
-fn ttf-rasterize(px-size: Int, out-w: Int, out-h: Int, adv-units: Int) -> Int {
+fn ttf-baseline(px-size: Int) -> Int {
+  return (ttf-ascent * px-size + ttf-upem / 2) / ttf-upem
+}
+
+fn ttf-rasterize(px-size: Int, out-w: Int, out-h: Int, top-pad: Int) -> Int {
+  if out-w <= 0 || out-h <= 0 || out-w > 64 || out-h > 64 { return 0 }
   let total-pixels = out-w * out-h
-  if total-pixels > 4096 { total-pixels = 4096 }
   let i = 0
   while i < total-pixels {
     store8(ttf-cov-buf + i, 0)
@@ -579,19 +586,17 @@ fn ttf-rasterize(px-size: Int, out-w: Int, out-h: Int, adv-units: Int) -> Int {
   }
   if ttf-num-segs == 0 { return ttf-cov-buf }
 
-  // Scale from font design units to 4x subpixel grid:
-  // 1 pixel = 4 subpixel units.
-  // scale_4x = (px_size * 4 * 65536) / ttf_upem
-  let scale-4x = (px-size * 4 * 65536) / ttf-upem
-  let base-y-4x = ((ttf-ascent * px-size) / ttf-upem) * 4
+  // Preserve 1/256 px precision through intersection, snap the baseline only.
+  let factor = px-size * 256
+  let baseline = (ttf-baseline(px-size) + top-pad) * 256
 
   // Scale and flip segments to subpixel space
   let s = 0
   while s < ttf-num-segs {
-    let sx0 = (load64(ttf-segs-x0 + s * 8) * scale-4x) >> 16
-    let sy0 = base-y-4x - ((load64(ttf-segs-y0 + s * 8) * scale-4x) >> 16)
-    let sx1 = (load64(ttf-segs-x1 + s * 8) * scale-4x) >> 16
-    let sy1 = base-y-4x - ((load64(ttf-segs-y1 + s * 8) * scale-4x) >> 16)
+    let sx0 = load64(ttf-segs-x0 + s * 8) * factor / ttf-upem
+    let sy0 = baseline - load64(ttf-segs-y0 + s * 8) * factor / ttf-upem
+    let sx1 = load64(ttf-segs-x1 + s * 8) * factor / ttf-upem
+    let sy1 = baseline - load64(ttf-segs-y1 + s * 8) * factor / ttf-upem
     store64(ttf-segs-x0 + s * 8, sx0)
     store64(ttf-segs-y0 + s * 8, sy0)
     store64(ttf-segs-x1 + s * 8, sx1)
@@ -604,7 +609,7 @@ fn ttf-rasterize(px-size: Int, out-w: Int, out-h: Int, adv-units: Int) -> Int {
   while py < out-h {
     let sub = 0
     while sub < 4 {
-      let y-sub = py * 4 + sub
+      let y-sub = py * 256 + sub * 64 + 32
       let num-cross = 0
 
       // Find all segment crossings
@@ -651,10 +656,11 @@ fn ttf-rasterize(px-size: Int, out-w: Int, out-h: Int, adv-units: Int) -> Int {
         if w != 0 {
           let x-start = load64(ttf-cross-x + c-idx * 8)
           let x-end = load64(ttf-cross-x + (c-idx + 1) * 8)
-          let px = 0
-          while px < out-w {
-            let px-min = px * 4
-            let px-max = px-min + 4
+          let px = x-start / 256
+          if px < 0 { px = 0 }
+          while px < out-w && px * 256 < x-end {
+            let px-min = px * 256
+            let px-max = px-min + 256
             let o-start = px-min
             if x-start > o-start { o-start = x-start }
             let o-end = px-max
@@ -663,7 +669,7 @@ fn ttf-rasterize(px-size: Int, out-w: Int, out-h: Int, adv-units: Int) -> Int {
               let overlap = o-end - o-start
               let off = py * out-w + px
               let cur-cov = load8(ttf-cov-buf + off) & 0xFF
-              let new-cov = cur-cov + overlap * 16
+              let new-cov = cur-cov + (overlap + 2) / 4
               if new-cov > 255 { new-cov = 255 }
               store8(ttf-cov-buf + off, new-cov)
             }
@@ -684,14 +690,28 @@ fn ttf-rasterize(px-size: Int, out-w: Int, out-h: Int, adv-units: Int) -> Int {
 // Scalable Dynamic Glyph Cache
 // ----------------------------------------------------------------------------
 
+fn ttf-advance-px(cp: Int, px-size: Int) -> Int {
+  if ttf-font-valid == 0 { return 8 }
+  if px-size <= 0 { px-size = 16 }
+  if px-size > 64 { px-size = 64 }
+  return ttf-scaled-advance(ttf-map-char(cp), px-size)
+}
+
+fn ttf-scaled-advance(gid: Int, px-size: Int) -> Int {
+  let units = ttf-glyph-advance(gid)
+  let advance = (units * px-size + ttf-upem / 2) / ttf-upem
+  if advance < 1 { return 1 }
+  return advance
+}
+
 fn ttf-get-glyph(cp: Int, px-size: Int) -> Int {
   if ttf-font-valid == 0 { return 0 }
   if px-size <= 0 { px-size = 16 }
   if px-size > 64 { px-size = 64 }
 
-  let clamped-cp = cp & 0xFFFF
-  let key = (clamped-cp << 16) | (px-size & 0xFFFF)
-  let slot = (clamped-cp * 17 + px-size * 31) & (TTF-CACHE-SLOTS - 1)
+  if cp < 0 || cp > 65535 { cp = 65533 }
+  let key = (cp << 16) | px-size
+  let slot = (cp * 17 + (cp >> 8) + px-size * 31) & (TTF-CACHE-SLOTS - 1)
   let rec = ttf-cache-records + slot * 40
 
   if load64(ttf-cache-keys + slot * 8) == key {
@@ -701,23 +721,41 @@ fn ttf-get-glyph(cp: Int, px-size: Int) -> Int {
 
   ttf-cache-misses = ttf-cache-misses + 1
   let gid = ttf-map-char(cp)
-  let adv-units = ttf-glyph-advance(gid)
-  let adv-px = (adv-units * px-size) / ttf-upem
-  if adv-px <= 0 { adv-px = px-size / 2 }
+  let adv-px = ttf-scaled-advance(gid, px-size)
 
   let gw = adv-px
   if gw < 4 { gw = 4 }
   if gw > 64 { gw = 64 }
   let gh = px-size
-  if gh > 64 { gh = 64 }
+  let top-pad = 0
 
   let ncontours = ttf-decode-glyph(gid)
   let cov-ptr = 0
   if ncontours > 0 {
     ttf-build-segments(ncontours)
-    ttf-rasterize(px-size, gw, gh, adv-units)
-    // Allocate persistent cache buffer for this glyph
-    cov-ptr = alloc(gw * gh)
+    // Accents and descenders can extend outside the em without moving the pen.
+    let base = ttf-baseline(px-size)
+    let p = 0
+    while p < ttf-num-segs {
+      let sy = load64(ttf-segs-y0 + p * 8) * px-size
+      if sy > (base + top-pad) * ttf-upem {
+        top-pad = (sy + ttf-upem - 1) / ttf-upem - base
+      }
+      if sy < (base - gh) * ttf-upem {
+        gh = base + (ttf-upem - 1 - sy) / ttf-upem
+      }
+      p += 1
+    }
+    if top-pad > 64 - px-size { top-pad = 64 - px-size }
+    gh += top-pad
+    if gh > 64 { gh = 64 }
+    ttf-rasterize(px-size, gw, gh, top-pad)
+    // The boot heap cannot free an evicted mask. Reuse its fixed slot.
+    cov-ptr = load64(ttf-masks + slot * 8)
+    if cov-ptr == 0 {
+      cov-ptr = alloc(4096)
+      store64(ttf-masks + slot * 8, cov-ptr)
+    }
     let j = 0
     while j < gw * gh {
       store8(cov-ptr + j, load8(ttf-cov-buf + j))
@@ -729,7 +767,7 @@ fn ttf-get-glyph(cp: Int, px-size: Int) -> Int {
   store64(rec + 0, gw)
   store64(rec + 8, gh)
   store64(rec + 16, adv-px)
-  store64(rec + 24, ttf-glyph-lsb(gid))
+  store64(rec + 24, top-pad)
   store64(rec + 32, cov-ptr)
   return rec
 }
@@ -750,17 +788,24 @@ fn ttf-draw-char-aa(x: Int, y: Int, cp: Int, px-size: Int, color: Int) -> Int {
 
   if cov-ptr == 0 {
     // Missing glyph or whitespace: draw fallback box if not space
-    if cp != 32 {
-      fb-fill-rect(x, y, adv, px-size, 0x334155)
-      fb-fill-rect(x + 1, y + 1, adv - 2, px-size - 2, 0x0F172A)
+    if (cp & 0x3FFF) != 32 && (cp & 0x3FFF) != 160 {
+      fb-fill-rect(x, y, adv, 1, color)
+      fb-fill-rect(x, y + gh - 1, adv, 1, color)
+      fb-fill-rect(x, y, 1, gh, color)
+      fb-fill-rect(x + adv - 1, y, 1, gh, color)
     }
     return adv
   }
 
+  text-blend-mask(x, y - load64(rec + 24), gw, gh, cov-ptr, color)
+  return adv
+}
+
+fn text-blend-mask(x: Int, y: Int, gw: Int, gh: Int, cov-ptr: Int, color: Int) -> void {
   let rx = x + comp-render-dx
   let ry = y + comp-render-dy
   if rx + gw <= 0 || rx >= fb-width || ry + gh <= 0 || ry >= fb-height {
-    return adv
+    return
   }
 
   let cr = (color >> 16) & 0xFF
@@ -774,9 +819,11 @@ fn ttf-draw-char-aa(x: Int, y: Int, cp: Int, px-size: Int, color: Int) -> Int {
       let col = 0
       while col < gw {
         let xx = rx + col
-        if xx >= 0 && xx < fb-width && comp-clip-test(xx, yy) != 0 {
-          let cov = load8(cov-ptr + row * gw + col) & 0xFF
-          if cov > 0 {
+        let cov = load8(cov-ptr + row * gw + col) & 0xFF
+        if cov > 0 && xx >= 0 && xx < fb-width && comp-clip-test(xx, yy) != 0 {
+          if cov == 255 {
+            store32(fb-addr + yy * fb-pitch + xx * 4, color)
+          } else {
             let ia = 255 - cov
             let off = yy * fb-pitch + xx * 4
             let dst = load32(fb-addr + off)
@@ -795,7 +842,7 @@ fn ttf-draw-char-aa(x: Int, y: Int, cp: Int, px-size: Int, color: Int) -> Int {
     row = row + 1
   }
 
-  return adv
+  return
 }
 
 fn ttf-measure-string(str: Int, max-len: Int, px-size: Int) -> Int {
@@ -803,14 +850,9 @@ fn ttf-measure-string(str: Int, max-len: Int, px-size: Int) -> Int {
   let tot-w = 0
   let idx = 0
   while idx < max-len {
-    let cp = text-utf8-decode(str, idx)
+    let cp = text-font-code(text-utf8-bounded(str, idx, max-len - idx))
     if text-utf8-bytes == 0 { return tot-w }
-    let rec = ttf-get-glyph(cp, px-size)
-    if rec != 0 {
-      tot-w = tot-w + load64(rec + 16)
-    } else {
-      tot-w = tot-w + (px-size / 2)
-    }
+    tot-w += ttf-advance-px(cp, px-size)
     idx = idx + text-utf8-bytes
   }
   return tot-w
@@ -821,7 +863,7 @@ fn ttf-draw-string-aa(x: Int, y: Int, str: Int, max-len: Int, px-size: Int, colo
   let cur-x = x
   let idx = 0
   while idx < max-len {
-    let cp = text-utf8-decode(str, idx)
+    let cp = text-font-code(text-utf8-bounded(str, idx, max-len - idx))
     if text-utf8-bytes == 0 { return cur-x - x }
     let adv = ttf-draw-char-aa(cur-x, y, cp, px-size, color)
     cur-x = cur-x + adv

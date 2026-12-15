@@ -120,7 +120,7 @@ def main() -> int:
     test_dir.mkdir(parents=True, exist_ok=True)
     test_in = test_dir / "test_ttf.in"
 
-    heap_zeros = ",".join(["0"] * 98304)
+    heap_zeros = ",".join(["0"] * 196608)
     test_code = f"""
 package space.test
 
@@ -135,7 +135,6 @@ var fb-font-scale: Int = 2;
 var comp-render-dx: Int = 0;
 var comp-render-dy: Int = 0;
 var comp-clip-valid: Int = 0;
-var text-utf8-bytes: Int = 1;
 
 fn alloc(n: Int) -> Int {{
   let p = heap-cursor;
@@ -194,13 +193,7 @@ fn fb-fill-rect(x: Int, y: Int, w: Int, h: Int, c: Int) -> void {{
   return;
 }}
 
-fn text-utf8-decode(str: Int, idx: Int) -> Int {{
-  let b = load8(str + idx);
-  if b == 0 {{ text-utf8-bytes = 0; return 0; }}
-  text-utf8-bytes = 1;
-  return b;
-}}
-
+import "../../components/text-utf8.in"
 import "../../components/font-asset-spacesans.in"
 import "../../components/font-ttf.in"
 
@@ -215,13 +208,16 @@ fn main() -> Int {{
 
   // 2. Verify font metrics (head, maxp, hhea)
   if ttf-upem != 1000 {{ return 3; }}
-  if ttf-num-glyphs != 96 {{ return 4; }}
+  if ttf-num-glyphs != 634 {{ return 4; }}
   if ttf-ascent != 800 || ttf-descent != -200 {{ return 5; }}
 
   // 3. Verify cmap character mapping
   let gid-A = ttf-map-char(65);
   let gid-space = ttf-map-char(32);
-  let gid-missing = ttf-map-char(0x20AC);
+  let gid-missing = ttf-map-char(0xFFFD);
+  if ttf-map-char(0x20AC) == 0 || ttf-decode-glyph(ttf-map-char(233)) < 2 {{ return 20; }}
+  if ttf-advance-px(65, 16) != 11 || ttf-advance-px(0x4041, 16) != 12 {{ return 21; }}
+  if ttf-advance-px(0x8049, 16) != 10 || ttf-advance-px(0x8057, 16) != 10 {{ return 22; }}
   if gid-A != 34 {{ return 6; }}
   if gid-space != 1 {{ return 7; }}
   if gid-missing != 0 {{ return 8; }}
@@ -229,8 +225,8 @@ fn main() -> Int {{
   // 4. Verify horizontal metrics (hmtx)
   let adv-A = ttf-glyph-advance(gid-A);
   let adv-space = ttf-glyph-advance(gid-space);
-  if adv-A != 660 {{ return 9; }}
-  if adv-space != 300 {{ return 10; }}
+  if adv-A != 668 {{ return 9; }}
+  if adv-space != 250 {{ return 10; }}
 
   // 5. Decode TrueType contours for 'A'
   let ncontours = ttf-decode-glyph(gid-A);
@@ -239,7 +235,7 @@ fn main() -> Int {{
   if nsegs < 10 {{ return 12; }}
 
   // 6. Rasterize with 4x supersampling and verify anti-aliased coverage
-  let cov = ttf-rasterize(16, 12, 16, adv-A);
+  let cov = ttf-rasterize(16, 12, 16, 0);
   if cov == 0 {{ return 13; }}
   // Check that coverage buffer has non-zero values
   let sum-cov = 0;
@@ -264,10 +260,23 @@ fn main() -> Int {{
   if rec2 != rec1 || ttf-cache-hits <= hits-before {{ return 17; }} // Cache hit
 
   // Cache invalidation
+  let before = heap-cursor;
   ttf-cache-invalidate();
   let misses-before = ttf-cache-misses;
   let rec3 = ttf-get-glyph(65, 16);
   if ttf-cache-misses <= misses-before {{ return 18; }} // Cache miss after invalidate
+  if heap-cursor != before {{ return 23; }}
+  let ring = ttf-get-glyph(79, 32);
+  let mask = load64(ring + 32);
+  let stride = load64(ring);
+  if mask == 0 || load8(mask + 14 * stride + stride / 2) != 0 {{ return 24; }}
+  if load8(mask + 14 * stride + 2) < 128 {{ return 25; }}
+  let accent = ttf-get-glyph(0xC9, 32);
+  if load64(accent + 24) <= 0 || load64(accent + 32) == 0 {{ return 26; }}
+  let sample = alloc(4);
+  store8(sample, 65); store8(sample + 1, 0xC3); store8(sample + 2, 0xA9);
+  if text-utf8-bounded(sample, 1, 1) != 65533 || text-utf8-bytes != 1 {{ return 27; }}
+  if ttf-measure-string(sample, 3, 16) != ttf-draw-string-aa(-100, 0, sample, 3, 16, 0) {{ return 28; }}
 
   // 8. OpenType CFF header validation test
   let cff-hdr = alloc(64);

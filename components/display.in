@@ -157,7 +157,7 @@ fn fb-init(mb-info: Int) -> Int {
     fb-font-init()
     text-init()
     let ttf-raw = space-font-spacesans-init()
-    ttf-load(ttf-raw, SPACE-FONT-SPACESANS-SIZE)
+    if ttf-load(ttf-raw, SPACE-FONT-SPACESANS-SIZE) != 0 { text-set-ui-face(FONT-FACE-TTF) }
     fb-ready = 1
     return 0
   }
@@ -222,7 +222,7 @@ fn fb-init(mb-info: Int) -> Int {
   fb-font-init()
   text-init()
   let ttf-raw = space-font-spacesans-init()
-  ttf-load(ttf-raw, SPACE-FONT-SPACESANS-SIZE)
+  if ttf-load(ttf-raw, SPACE-FONT-SPACESANS-SIZE) != 0 { text-set-ui-face(FONT-FACE-TTF) }
   fb-ready = 1
 
   return 0
@@ -932,139 +932,6 @@ fn comp-draw-content-bg(base: Int) -> void {
   fb-fill-rect(x + COMP-BORDER-W, content-y, w - COMP-BORDER-W * 2, h - COMP-BORDER-W, COMP-COLOR-WINDOW)
 }
 
-// True 16x16 1x1 physical-pixel grayscale coverage blender using EPX/Scale2x
-// subpixel-smoothed glyph tables (fb-font-aa16 / fb-font-sans-aa16).
-fn fb-draw-char-table-aa16(aa16-table: Int, x: Int, y: Int, ch: Int, color: Int) -> void {
-  if fb-ready == 0 || aa16-table == 0 {
-    return
-  }
-  let rx = x + comp-render-dx
-  let ry = y + comp-render-dy
-  if rx + 16 <= 0 || rx >= fb-width || ry + 16 <= 0 || ry >= fb-height {
-    return
-  }
-  if comp-clip-valid != 0 {
-    if rx + 16 <= comp-clip-x0 || rx >= comp-clip-x1 || ry + 16 <= comp-clip-y0 || ry >= comp-clip-y1 {
-      return
-    }
-  }
-  let cr = (color >> 16) & 0xFF
-  let cg = (color >> 8) & 0xFF
-  let cb = color & 0xFF
-  let glyph-base = aa16-table + ch * 256
-
-  // Fast path when the 16x16 glyph cell is completely within screen and clip bounds.
-  if rx >= 0 && rx + 16 <= fb-width && ry >= 0 && ry + 16 <= fb-height {
-    if comp-clip-valid == 0 || (rx >= comp-clip-x0 && rx + 16 <= comp-clip-x1 && ry >= comp-clip-y0 && ry + 16 <= comp-clip-y1) {
-      let row-ptr = fb-addr + ry * fb-pitch + rx * 4
-      let r16 = 0
-      while r16 < 16 {
-        let g-row = glyph-base + r16 * 16
-        let w0 = load64(g-row)
-        let w1 = load64(g-row + 8)
-        if (w0 | w1) != 0 {
-          if w0 != 0 {
-            let c0 = 0
-            while w0 != 0 && c0 < 8 {
-              let cov = w0 & 0xFF
-              if cov > 0 {
-                let p0 = row-ptr + c0 * 4
-                if cov >= 255 {
-                  store32(p0, color)
-                } else {
-                  let ia = 255 - cov
-                  let d = load32(p0)
-                  let dr = (d >> 16) & 0xFF
-                  let dg = (d >> 8) & 0xFF
-                  let db = d & 0xFF
-                  store32(p0, (((cr * cov + dr * ia + 255) >> 8) << 16) | (((cg * cov + dg * ia + 255) >> 8) << 8) | ((cb * cov + db * ia + 255) >> 8))
-                }
-              }
-              w0 = (w0 >> 8) & 0x00FFFFFFFFFFFFFF
-              c0 = c0 + 1
-            }
-          }
-          if w1 != 0 {
-            let c1 = 0
-            let base1 = row-ptr + 32
-            while w1 != 0 && c1 < 8 {
-              let cov2 = w1 & 0xFF
-              if cov2 > 0 {
-                let p1 = base1 + c1 * 4
-                if cov2 >= 255 {
-                  store32(p1, color)
-                } else {
-                  let ia2 = 255 - cov2
-                  let d2 = load32(p1)
-                  let dr2 = (d2 >> 16) & 0xFF
-                  let dg2 = (d2 >> 8) & 0xFF
-                  let db2 = d2 & 0xFF
-                  store32(p1, (((cr * cov2 + dr2 * ia2 + 255) >> 8) << 16) | (((cg * cov2 + dg2 * ia2 + 255) >> 8) << 8) | ((cb * cov2 + db2 * ia2 + 255) >> 8))
-                }
-              }
-              w1 = (w1 >> 8) & 0x00FFFFFFFFFFFFFF
-              c1 = c1 + 1
-            }
-          }
-        }
-        row-ptr = row-ptr + fb-pitch
-        r16 = r16 + 1
-      }
-      return
-    }
-  }
-
-  let r16 = 0
-  while r16 < 16 {
-    let py = ry + r16
-    if py >= 0 && py < fb-height {
-      let row-ok = 1
-      if comp-clip-valid != 0 {
-        if py < comp-clip-y0 || py >= comp-clip-y1 {
-          row-ok = 0
-        }
-      }
-      if row-ok != 0 {
-        let g-row2 = glyph-base + r16 * 16
-        if (load64(g-row2) | load64(g-row2 + 8)) != 0 {
-          let row-off = py * fb-pitch
-          let c16 = 0
-          while c16 < 16 {
-            let cov = load8(g-row2 + c16)
-            if cov > 0 {
-              let px = rx + c16
-              if px >= 0 && px < fb-width {
-                let col-ok = 1
-                if comp-clip-valid != 0 {
-                  if px < comp-clip-x0 || px >= comp-clip-x1 {
-                    col-ok = 0
-                  }
-                }
-                if col-ok != 0 {
-                  let off = row-off + px * 4
-                  if cov >= 255 {
-                    store32(fb-addr + off, color)
-                  } else {
-                    let ia = 255 - cov
-                    let d = load32(fb-addr + off)
-                    let dr = (d >> 16) & 0xFF
-                    let dg = (d >> 8) & 0xFF
-                    let db = d & 0xFF
-                    store32(fb-addr + off, (((cr * cov + dr * ia + 255) >> 8) << 16) | (((cg * cov + dg * ia + 255) >> 8) << 8) | ((cb * cov + db * ia + 255) >> 8))
-                  }
-                }
-              }
-            }
-            c16 = c16 + 1
-          }
-        }
-      }
-    }
-    r16 = r16 + 1
-  }
-  return
-}
-
 // Draw an anti-aliased character at (x, y) using the active UI typeface.
 fn fb-draw-char-aa(x: Int, y: Int, ch: Int, color: Int) -> void {
   if fb-ready == 0 {
@@ -1075,13 +942,13 @@ fn fb-draw-char-aa(x: Int, y: Int, ch: Int, color: Int) -> void {
     text-draw-char-face(face, x, y, ch, color)
     return
   }
-  if fb-font-scale == 2 && text-is-supported-cp(ch) != 0 {
+  if face != FONT-FACE-TTF && fb-font-scale == 2 && text-is-supported-cp(ch) != 0 {
     let aa16-table = fb-font-aa16
     if face == FONT-FACE-SANS && fb-font-sans-aa16 != 0 {
       aa16-table = fb-font-sans-aa16
     }
     if aa16-table != 0 {
-      fb-draw-char-table-aa16(aa16-table, x, y, ch, color)
+      text-blend-mask(x, y, 16, 16, aa16-table + ch * 256, color)
       return
     }
   }
@@ -1094,164 +961,55 @@ fn fb-draw-char-mono-aa(x: Int, y: Int, ch: Int, color: Int) -> void {
   if fb-ready == 0 {
     return
   }
+  if ttf-font-valid != 0 {
+    ttf-draw-char-aa(x, y, TTF-MONO + text-font-code(ch), 8 * fb-font-scale, color)
+    return
+  }
   if comp-stress != 0 {
     text-draw-char-face(FONT-FACE-MONO, x, y, ch, color)
     return
   }
   if fb-font-scale == 2 && text-is-supported-cp(ch) != 0 && fb-font-aa16 != 0 {
-    fb-draw-char-table-aa16(fb-font-aa16, x, y, ch, color)
+    text-blend-mask(x, y, 16, 16, fb-font-aa16 + ch * 256, color)
     return
   }
   text-draw-char-face-aa(FONT-FACE-MONO, x, y, ch, color)
   return
 }
 
-// Draw a label using anti-aliased UI glyphs (Space UI Sans proportional chrome path).
 fn comp-draw-label-aa(x: Int, y: Int, str: Int, fg: Int, bg: Int) -> void {
-  let gh = fb-font-scale * 8 + 2
-  let ry = y + comp-render-dy
-  if ry + gh <= 0 || ry >= fb-height { return }
-  if comp-clip-valid != 0 {
-    if ry + gh <= comp-clip-y0 || ry >= comp-clip-y1 { return }
-    if x + comp-render-dx >= comp-clip-x1 { return }
-  }
-  let face = text-role-face(TEXT-ROLE-UI-BODY)
-  let cx = x
-  let i = 0
-  while i < 96 {
-    if comp-clip-valid != 0 {
-      if cx + comp-render-dx >= comp-clip-x1 { return }
-    }
-    let b0 = load8(str + i) & 0xFF
-    if b0 == 0 {
-      return
-    }
-    if b0 < 0x80 {
-      let adv = text-glyph-advance-raw(face, b0, fb-font-scale)
-      if comp-clip-valid == 0 || cx + adv + comp-render-dx > comp-clip-x0 {
-        if comp-stress == 0 {
-          fb-fill-rect(cx, y, adv, gh, bg)
-          fb-draw-char-aa(cx, y, b0, fg)
-        } else {
-          text-draw-char-face(face, cx, y, b0, fg)
-        }
-      }
-      cx = cx + adv
-      i = i + 1
-    } else {
-      let cp = text-utf8-decode(str, i)
-      let adv = text-glyph-advance(face, cp, fb-font-scale)
-      if comp-clip-valid == 0 || cx + adv + comp-render-dx > comp-clip-x0 {
-        if comp-stress == 0 {
-          fb-fill-rect(cx, y, adv, gh, bg)
-          fb-draw-char-aa(cx, y, cp, fg)
-        } else {
-          text-draw-char-face(face, cx, y, cp, fg)
-        }
-      }
-      cx = cx + adv
-      i = i + text-utf8-bytes
-    }
-  }
-  return
+  comp-label-run(x, y, str, fg, bg, TEXT-ROLE-UI-BODY)
 }
 
-// Draw a UI body label using Space UI Sans smooth anti-aliased strokes.
-fn comp-draw-ui-label(x: Int, y: Int, str: Int, fg: Int, bg: Int) -> void {
-  if fb-font-scale == 2 {
-    comp-draw-label-aa(x, y, str, fg, bg)
-    return
-  }
-  let gh = fb-font-scale * 8 + 2
-  let ry = y + comp-render-dy
-  if ry + gh <= 0 || ry >= fb-height { return }
-  if comp-clip-valid != 0 {
-    if ry + gh <= comp-clip-y0 || ry >= comp-clip-y1 { return }
-    if x + comp-render-dx >= comp-clip-x1 { return }
-  }
-  let face = text-role-face(TEXT-ROLE-UI-BODY)
-  let cx = x
-  let i = 0
-  while i < 96 {
-    if comp-clip-valid != 0 {
-      if cx + comp-render-dx >= comp-clip-x1 { return }
-    }
-    let b0 = load8(str + i) & 0xFF
-    if b0 == 0 {
-      return
-    }
-    if b0 < 0x80 {
-      let adv = text-glyph-advance-raw(face, b0, fb-font-scale)
-      fb-fill-rect(cx, y, adv, gh, bg)
-      text-draw-char-face(face, cx, y, b0, fg)
-      cx = cx + adv
-      i = i + 1
-    } else {
-      let cp = text-utf8-decode(str, i)
-      let adv = text-glyph-advance(face, cp, fb-font-scale)
-      fb-fill-rect(cx, y, adv, gh, bg)
-      text-draw-char-face(face, cx, y, cp, fg)
-      cx = cx + adv
-      i = i + text-utf8-bytes
-    }
-  }
-  return
-}
-
-// Draw a terminal/monospace label using Space Term Mono fixed-cell metrics.
 fn comp-draw-label(x: Int, y: Int, str: Int, fg: Int, bg: Int) -> void {
+  comp-label-run(x, y, str, fg, bg, TEXT-ROLE-TERM-MONO)
+}
+
+fn comp-label-run(x: Int, y: Int, str: Int, fg: Int, bg: Int, role: Int) -> void {
   let gh = fb-font-scale * 8 + 2
   let ry = y + comp-render-dy
   if ry + gh <= 0 || ry >= fb-height { return }
-  if comp-clip-valid != 0 {
-    if ry + gh <= comp-clip-y0 || ry >= comp-clip-y1 { return }
-    if x + comp-render-dx >= comp-clip-x1 { return }
-  }
-  let cw = text-term-cell-w()
+  if comp-clip-valid != 0 && (ry + gh <= comp-clip-y0 || ry >= comp-clip-y1) { return }
+  let face = text-role-face(role)
   let cx = x
   let i = 0
   while i < 96 {
-    if comp-clip-valid != 0 {
-      if cx + comp-render-dx >= comp-clip-x1 { return }
-    }
-    let b0 = load8(str + i) & 0xFF
-    if b0 == 0 {
-      return
-    }
-    if b0 < 0x80 {
-      if comp-clip-valid == 0 || cx + cw + comp-render-dx > comp-clip-x0 {
-        if comp-stress == 0 {
-          fb-fill-rect(cx, y, cw, gh, bg)
-          if fb-font-scale == 2 {
-            fb-draw-char-mono-aa(cx + 1, y, b0, fg)
-          } else {
-            text-draw-char-face(FONT-FACE-MONO, cx, y, b0, fg)
-          }
-        } else if fb-font-scale == 2 {
-          fb-draw-char(cx, y, b0, fg)
-        } else {
-          text-draw-char-face(FONT-FACE-MONO, cx, y, b0, fg)
-        }
+    if comp-clip-valid != 0 && cx + comp-render-dx >= comp-clip-x1 { return }
+    let cp = text-utf8-bounded(str, i, 96 - i)
+    if cp == 0 { return }
+    i += text-utf8-bytes
+    let adv = text-glyph-advance(face, cp, fb-font-scale)
+    if comp-clip-valid == 0 || cx + adv + comp-render-dx > comp-clip-x0 {
+      if comp-stress == 0 { fb-fill-rect(cx, y, adv, gh, bg) }
+      if face == FONT-FACE-BOLD {
+        ttf-draw-char-aa(cx, y, TTF-BOLD + text-font-code(cp), gh - 2, fg)
+      } else if face == FONT-FACE-MONO {
+        fb-draw-char-mono-aa(cx, y, cp, fg)
+      } else {
+        fb-draw-char-aa(cx, y, cp, fg)
       }
-      cx = cx + cw
-      i = i + 1
-    } else {
-      let cp = text-utf8-decode(str, i)
-      if comp-clip-valid == 0 || cx + cw + comp-render-dx > comp-clip-x0 {
-        if comp-stress == 0 {
-          fb-fill-rect(cx, y, cw, gh, bg)
-          if fb-font-scale == 2 {
-            fb-draw-char-mono-aa(cx + 1, y, cp, fg)
-          } else {
-            text-draw-char-face(FONT-FACE-MONO, cx, y, cp, fg)
-          }
-        } else {
-          text-draw-char-face(FONT-FACE-MONO, cx, y, cp, fg)
-        }
-      }
-      cx = cx + cw
-      i = i + text-utf8-bytes
     }
+    cx += adv
   }
   return
 }
@@ -1263,14 +1021,6 @@ fn comp-draw-dec-aa(x: Int, y: Int, value: Int, fg: Int, bg: Int) -> Int {
   let ry = y + comp-render-dy
   let n = value
   let cx = x
-  if n == 0 {
-    let adv0 = text-glyph-advance-raw(face, 48, fb-font-scale)
-    if ry + gh > 0 && ry < fb-height {
-      fb-fill-rect(cx, y, adv0, gh, bg)
-      fb-draw-char-aa(cx, y, 48, fg)
-    }
-    return cx + adv0
-  }
   let div = 1
   while n / div >= 10 {
     div = div * 10
@@ -1295,17 +1045,6 @@ fn comp-draw-dec(x: Int, y: Int, value: Int, fg: Int, bg: Int) -> Int {
   let ry = y + comp-render-dy
   let n = value
   let cx = x
-  if n == 0 {
-    if ry + gh > 0 && ry < fb-height {
-      fb-fill-rect(cx, y, cw, gh, bg)
-      if fb-font-scale == 2 {
-        fb-draw-char-mono-aa(cx, y, 48, fg)
-      } else {
-        text-draw-char-face(FONT-FACE-MONO, cx, y, 48, fg)
-      }
-    }
-    return cx + cw
-  }
   let div = 1
   while n / div >= 10 {
     div = div * 10
@@ -1315,11 +1054,7 @@ fn comp-draw-dec(x: Int, y: Int, value: Int, fg: Int, bg: Int) -> Int {
     let digit = q - (q / 10) * 10
     if ry + gh > 0 && ry < fb-height {
       fb-fill-rect(cx, y, cw, gh, bg)
-      if fb-font-scale == 2 {
-        fb-draw-char-mono-aa(cx, y, 48 + digit, fg)
-      } else {
-        text-draw-char-face(FONT-FACE-MONO, cx, y, 48 + digit, fg)
-      }
+      fb-draw-char-mono-aa(cx, y, 48 + digit, fg)
     }
     cx = cx + cw
     div = div / 10
@@ -1388,7 +1123,7 @@ fn comp-render-window-frame(base: Int) -> void {
     // 2px gold focus indicator bar along top of active titlebar
     fb-fill-rect(wx + COMP-BORDER-W, wy + COMP-BORDER-W, ww - COMP-BORDER-W * 2, 2, COMP-COLOR-ACCENT)
     if wtitle != 0 {
-      comp-draw-label-aa(wx + 12, wy + COMP-BORDER-W + (COMP-TITLE-BAR-H - 18) / 2, wtitle, FB-COLOR-WHITE, COMP-COLOR-TITLE-ACTIVE)
+      comp-label-run(wx + 12, wy + COMP-BORDER-W + (COMP-TITLE-BAR-H - 18) / 2, wtitle, FB-COLOR-WHITE, COMP-COLOR-TITLE-ACTIVE, TEXT-ROLE-HEADING)
     }
   } else {
     fb-fill-rect(wx + COMP-BORDER-W, wy + COMP-BORDER-W, ww - COMP-BORDER-W * 2, COMP-TITLE-BAR-H, COMP-COLOR-TITLE)
@@ -1955,7 +1690,7 @@ fn comp-render-launcher() -> void {
   fb-fill-rect(x + 1, y + 1, 718, 222, COMP-COLOR-PANEL)
   // 2px gold top accent bar on command modal
   fb-fill-rect(x + 1, y + 1, 718, 2, COMP-COLOR-ACCENT)
-  comp-draw-label-aa(x + 20, y + 14, "SPACE COMMANDS", FB-COLOR-WHITE, COMP-COLOR-PANEL)
+  comp-label-run(x + 20, y + 14, "SPACE COMMANDS", FB-COLOR-WHITE, COMP-COLOR-PANEL, TEXT-ROLE-HEADING)
   comp-draw-label-aa(x + 540, y + 14, "NIRI / RAYCAST", COMP-COLOR-MUTED, COMP-COLOR-PANEL)
   // Search input outline box
   fb-fill-rect(x + 16, y + 38, 688, 1, COMP-COLOR-PANEL-LINE)
@@ -1995,7 +1730,7 @@ fn comp-render-topbar() -> void {
   fb-fill-rect(0, 0, fb-width, COMP-TASKBAR-H, COMP-COLOR-PANEL)
   fb-fill-rect(0, COMP-TASKBAR-H - 1, fb-width, 1, COMP-COLOR-PANEL-LINE)
   let ty = (COMP-TASKBAR-H - fb-font-scale * 8) / 2
-  comp-draw-label-aa(12, ty, "SPACE OS", FB-COLOR-WHITE, COMP-COLOR-PANEL)
+  comp-label-run(12, ty, "SPACE OS", FB-COLOR-WHITE, COMP-COLOR-PANEL, TEXT-ROLE-HEADING)
   fb-fill-rect(220, 3, 340, COMP-TASKBAR-H - 6, COMP-COLOR-TITLE)
   comp-draw-label-aa(232, ty, "TAB  COMMANDS", COMP-COLOR-MUTED, COMP-COLOR-TITLE)
   if comp-focused >= 0 && comp-focused < comp-count {
@@ -2012,7 +1747,8 @@ fn comp-render-topbar() -> void {
     if load64(comp-win-base(i) + 24) != 0 { count = count + 1 }
     i = i + 1
   }
-  comp-draw-label-aa(fb-width - 210, ty, "WINDOWS", COMP-COLOR-MUTED, COMP-COLOR-PANEL)
+  let label-w = text-measure-run(TEXT-ROLE-UI-BODY, "WINDOWS", 7)
+  comp-draw-label-aa(fb-width - 108 - label-w, ty, "WINDOWS", COMP-COLOR-MUTED, COMP-COLOR-PANEL)
   comp-draw-dec-aa(fb-width - 96, ty, count, COMP-COLOR-ACCENT, COMP-COLOR-PANEL)
   return
 }

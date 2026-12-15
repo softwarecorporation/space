@@ -469,7 +469,8 @@ fn app-render-terminal(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   let bg = 0x00171A21
   if desk-shell-mode == SHELL-ALPENGLOWED { bg = 0x00131316 }
   desk-fill(cx, cy, cw, ch, bg)
-  let max-cols = (cw - 28) / 13
+  let cell = desk-mono-cell()
+  let max-cols = (cw - 28) / cell
   if max-cols < 20 { max-cols = 20 }
   let max-rows = (ch - 48) / 22
   if max-rows < 4 { max-rows = 4 }
@@ -490,8 +491,8 @@ fn app-render-terminal(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   let py = ry + 4
   if py > cy + ch - 28 { py = cy + ch - 28 }
   desk-text-mono(cx + 14, py, desk-cstr-ptr("space:~$ "), 9, 0x0057E389)
-  desk-text-mono(cx + 14 + 117, py, term-input, max-cols - 10, 0x00FFFFFF)
-  let cur-x = cx + 14 + (9 + term-input-len) * 13
+  desk-text-mono(cx + 14 + 9 * cell, py, term-input, max-cols - 10, 0x00FFFFFF)
+  let cur-x = cx + 14 + (9 + term-input-len) * cell
   if cur-x + 9 < cx + cw - 8 {
     desk-fill(cur-x, py, 9, 16, desk-accent())
   }
@@ -607,21 +608,12 @@ fn app-render-files(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
       desk-hline(px + 14, py + 58, pw - 28, app-border())
       let pos = 0
       let ly = py + 70
-      let max-ch = (pw - 28) / 13
+      let max-ch = (pw - 28) / desk-mono-cell()
       if max-ch < 12 { max-ch = 12 }
       while pos < files-preview-len && ly + 20 < py + ph - 12 {
         let st = pos
         while pos < files-preview-len && load8(files-preview + pos) != 10 { pos += 1 }
-        let len = pos - st
-        if len > max-ch { len = max-ch }
-        let k = 0
-        while k < len {
-          let ch = load8(files-preview + st + k)
-          if ch >= 32 && ch < 127 {
-            fb-draw-char-mono-aa(px + 14 + k * 13, ly, ch, app-fg())
-          }
-          k += 1
-        }
+        desk-text-mono(px + 14, ly, files-preview + st, max-ch, app-fg())
         if pos < files-preview-len && load8(files-preview + pos) == 10 { pos += 1 }
         ly += 20
       }
@@ -694,26 +686,27 @@ fn app-render-notes(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   // Multi-line text canvas
   let ty = cy + 54
   let tx = cx + 18
-  let max-cols = (cw - 36) / 13
+  let cell = desk-mono-cell()
+  let max-cols = (cw - 36) / cell
   if max-cols < 20 { max-cols = 20 }
   let pos = 0
   let col = 0
   let cur-x = tx
   let cur-y = ty
   while pos < notes-len && ty + 20 < cy + ch - 32 {
-    let ch = load8(notes-buf + pos)
+    let ch = text-utf8-bounded(notes-buf, pos, notes-len - pos)
+    if ch == 0 { pos += 1 } else { pos += text-utf8-bytes }
     if ch == 10 {
       ty += 22
       col = 0
-    } else if ch >= 32 && ch < 127 {
+    } else if ch >= 32 {
       if col < max-cols {
-        fb-draw-char-mono-aa(tx + col * 13, ty, ch, app-fg())
+        ttf-draw-char-aa(tx + col * cell, ty, TTF-MONO + text-font-code(ch), DESK-MONO-PX, app-fg())
       }
       col += 1
     }
-    pos += 1
   }
-  cur-x = tx + col * 13
+  cur-x = tx + col * cell
   cur-y = ty
   if cur-x + 2 < cx + cw - 12 && cur-y + 18 < cy + ch - 28 {
     desk-fill(cur-x, cur-y, 2, 18, desk-accent())

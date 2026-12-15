@@ -244,12 +244,12 @@ fn comp-draw-terminal-content(base: Int) -> void {
   fb-fill-rect(x, content-y + 28, w, h - 28, COMP-COLOR-TERM-BG)
   fb-fill-rect(x + 14, content-y + 10, 8, 8, FB-COLOR-GREEN)
   if slot == 0 {
-    comp-draw-ui-label(x + 28, content-y + 6, "TTY0  UTF-8", COMP-COLOR-MUTED, COMP-COLOR-DESKTOP)
+    comp-draw-label-aa(x + 28, content-y + 6, "TTY0  UTF-8", COMP-COLOR-MUTED, COMP-COLOR-DESKTOP)
   } else {
-    comp-draw-ui-label(x + 28, content-y + 6, "TTY1  UTF-8", COMP-COLOR-MUTED, COMP-COLOR-DESKTOP)
+    comp-draw-label-aa(x + 28, content-y + 6, "TTY1  UTF-8", COMP-COLOR-MUTED, COMP-COLOR-DESKTOP)
   }
   if w >= 320 {
-    comp-draw-ui-label(x + w - 92, content-y + 6, "80x32", COMP-COLOR-MUTED, COMP-COLOR-DESKTOP)
+    comp-draw-label-aa(x + w - 92, content-y + 6, "80x32", COMP-COLOR-MUTED, COMP-COLOR-DESKTOP)
   }
   let prompt-y = content-y + 40
   let count = comp-term-get-count(slot)

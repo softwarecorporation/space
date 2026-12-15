@@ -193,9 +193,9 @@ under QEMU. Desktop works via shell `desktop` (kernel-linked `components/display
 `display-output.in`, `display-text.in`, `display-layout.in`, `display-commandbar.in`,
 `font.in`, and PS/2 `components/mouse.in`). `fb mode <w> <h>` and `fb scale <2|3>`
 switch validated BGA resolutions (`1024×768`, `1280×720`, `1920×1080`) and rational
-scales (`100%` / `150%`), while rendering two concurrent typefaces (`Space UI Sans`
-proportional UI chrome and `Space Term Mono` fixed-cell terminal text) with UTF-8
-decoding and deterministic missing-glyph fallback boxes. Tab opens a bounded command bar for existing
+scales (`100%` / `150%`). The compositor and SCI v2 shell render Geist Regular,
+Geist Bold and fixed-cell Geist Mono from a [bundled TrueType subset](docs/plans/2026-10-19-display-text-architecture.md#desktop-truetype-profile).
+Unmapped characters get a fallback box. Tab opens a bounded command bar for existing
 windows, tiling, close/minimize and terminal focus; command and layout modules
 remain kernel-linked groundwork. Maintained checks: shell + full runtime
 display/input (preempt-stop), SCI loader (`hello`/`uecho`), execve SCI from FS,

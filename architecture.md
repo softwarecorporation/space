@@ -548,11 +548,10 @@ Darwin's [display metadata grant](docs/compositor-client-split.md#display-metada
 can expose the display owner's logical work rectangle to one activation before
 it owns a window. It does not map the framebuffer or confer presentation or seat authority.
 
-Drawing primitives: pixels, rectangles, lines, and scaled bitmap text
-(`components/font.in`). `font.in` also builds grayscale coverage masks from the
-1-bit glyphs; `fb-draw-char-aa` blends them at 2x scale for soft-edged chrome
-text (title bars, top bar). The terminal keeps the bitmap fast path. The
-compositor uses these for windows, bars, and cursor.
+The compositor and SCI v2 desktop share the [desktop TrueType profile](docs/plans/2026-10-19-display-text-architecture.md#desktop-truetype-profile).
+The shell decodes its own strings and imports scalar glyph measurement and drawing.
+The kernel-linked renderer owns the embedded font and coverage cache. `font.in`
+retains bitmap fallback for the compositor. This is not a separate font service.
 
 ---
 

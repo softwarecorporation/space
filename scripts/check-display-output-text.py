@@ -52,6 +52,7 @@ inputs = [
         "font.in",
         "display-output.in",
         "display-text.in",
+        "text-utf8.in",
         "display-layout.in",
         "display-commandbar.in",
         "display.in",
@@ -135,8 +136,8 @@ var heap-cursor:Int=256;
 var fallback-draws:Int=0;
 var ttf-font-valid:Int=0;
 var ttf-upem:Int=1000;
-fn ttf-map-char(cp:Int)->Int{return 0;}
-fn ttf-glyph-advance(gid:Int)->Int{return 600;}
+fn ttf-advance-px(cp:Int,px:Int)->Int{return 8;}
+fn ttf-baseline(px:Int)->Int{return px*8/10;}
 fn ttf-draw-char-aa(x:Int,y:Int,cp:Int,px:Int,c:Int)->Int{return 8;}
 fn alloc(n:Int)->Int{let p=heap-cursor;heap-cursor=heap-cursor+n+16;return p;}
 fn load8(p:Int)->Int{return heap[p]&255;}
@@ -197,6 +198,8 @@ fn fb-draw-char(x:Int,y:Int,ch:Int,c:Int)->Void{return;}
             "text-glyph-advance-raw",
             "text-glyph-advance",
             "text-utf8-decode",
+            "text-utf8-bounded",
+            "text-font-code",
             "text-measure-run",
             "text-caret-x",
             "text-hit-test-byte",
