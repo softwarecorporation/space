@@ -1,0 +1,178 @@
+package space.app
+
+// tree (boot kind 52): SparkFS directory tree viewer as an isolated SCI v2 app.
+// Reads SparkFS directory blocks through exported filesystem primitives into
+// the component's own heap and prints a bounded recursive hierarchy.
+
+component AppTree {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+
+  capability serial: DebugConsole(write)
+  capability storage: BlockStorage(read, write)
+
+  export entry: AppTreeEntry
+}
+
+interface AppTreeEntry {
+  fn app-tree-entry(cap-info: Int) -> Int
+}
+
+interface DebugConsole {
+  fn write(msg: String) -> void
+}
+
+interface BlockStorage {
+  fn read(lba: Int, count: Int, buf: Int) -> Int
+  fn write(lba: Int, count: Int, buf: Int) -> Int
+}
+
+const COM1 = 0x3F8
+const SF-BLOCK-SIZE = 4096
+const SF-DIR-ENTRY-HEAD = 8
+const SF-DIR-ENTRY-SIZE = 32
+const SF-IN-TYPE = 0
+const SF-IN-SIZE = 16
+const SF-TYPE-DIR = 2
+const MAX-DEPTH = 4
+
+interrupt fn sf-lookup-path(path: Int) -> Int {
+}
+
+interrupt fn sf-inode-addr(ino: Int) -> Int {
+}
+
+interrupt fn sf-inode-block(ino: Int, fbn: Int) -> Int {
+}
+
+interrupt fn sf-read-block(bno: Int, buf: Int) -> Int {
+}
+
+interrupt fn api-write(port: Int, addr: Int) -> void {
+}
+
+interrupt fn api-writeline(port: Int, addr: Int) -> void {
+}
+
+interrupt fn api-write-dec(port: Int, value: Int) -> void {
+}
+
+interrupt fn api-putch(port: Int, ch: Int) -> void {
+}
+
+interrupt fn api-args(cap-info: Int) -> Int {
+}
+
+interrupt fn api-heap-base(cap-info: Int) -> Int {
+}
+
+var tree-dirs: Int = 0
+var tree-files: Int = 0
+
+fn print-indent(depth: Int) -> void {
+  let i = 0
+  while i < depth {
+    api-write(COM1, "|  ")
+    i += 1
+  }
+  return
+}
+
+fn walk-dir(ino: Int, depth: Int, heap: Int) -> void {
+  if depth >= MAX-DEPTH {
+    return
+  }
+  let addr = sf-inode-addr(ino)
+  if addr == 0 || load32(addr + SF-IN-TYPE) != SF-TYPE-DIR {
+    return
+  }
+  let size = load64(addr + SF-IN-SIZE)
+  // One 4 KiB block scratch buffer per recursion depth in the component heap.
+  let blk = heap + depth * SF-BLOCK-SIZE
+  let fbn = 0
+  while fbn * SF-BLOCK-SIZE < size {
+    let bno = sf-inode-block(ino, fbn)
+    if bno > 0 {
+      sf-read-block(bno, blk)
+      let off = 0
+      while off < SF-BLOCK-SIZE {
+        let eino = load32(blk + off)
+        let nlen = load8(blk + off + 4)
+        let etype = load8(blk + off + 5)
+        if eino == 0 {
+          off = SF-BLOCK-SIZE
+        } else {
+          let is-dot = 0
+          if nlen == 1 && load8(blk + off + SF-DIR-ENTRY-HEAD) == 46 {
+            is-dot = 1
+          }
+          if nlen == 2 && load8(blk + off + SF-DIR-ENTRY-HEAD) == 46 && load8(blk + off + SF-DIR-ENTRY-HEAD + 1) == 46 {
+            is-dot = 1
+          }
+          if is-dot == 0 {
+            print-indent(depth)
+            api-write(COM1, "|-- ")
+            let k = 0
+            while k < nlen {
+              api-putch(COM1, load8(blk + off + SF-DIR-ENTRY-HEAD + k))
+              k += 1
+            }
+            if etype == SF-TYPE-DIR {
+              api-writeline(COM1, "/")
+              tree-dirs += 1
+              walk-dir(eino, depth + 1, heap)
+            } else {
+              let eaddr = sf-inode-addr(eino)
+              let esz = 0
+              if eaddr != 0 {
+                esz = load64(eaddr + SF-IN-SIZE)
+              }
+              api-write(COM1, " (")
+              api-write-dec(COM1, esz)
+              api-writeline(COM1, " B)")
+              tree-files += 1
+            }
+          }
+          off += SF-DIR-ENTRY-SIZE
+        }
+      }
+    }
+    fbn += 1
+  }
+  return
+}
+
+fn cstr-ptr(s: Int) -> Int {
+  return s
+}
+
+fn app-tree-entry(cap-info: Int) -> Int {
+  let args = api-args(cap-info)
+  let heap = api-heap-base(cap-info)
+
+  while load8(args) == 32 {
+    args += 1
+  }
+  let target = cstr-ptr("/")
+  if load8(args) != 0 {
+    target = args
+  }
+  let ino = sf-lookup-path(target)
+  if ino < 0 {
+    api-write(COM1, "tree: not found: ")
+    api-writeline(COM1, target)
+    return 1
+  }
+  tree-dirs = 0
+  tree-files = 0
+  api-write(COM1, "tree: ")
+  api-writeline(COM1, target)
+  walk-dir(ino, 0, heap)
+  api-write(COM1, "tree: ")
+  api-write-dec(COM1, tree-dirs)
+  api-write(COM1, " dirs, ")
+  api-write-dec(COM1, tree-files)
+  api-writeline(COM1, " files")
+  return 0
+}

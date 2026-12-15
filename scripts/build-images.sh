@@ -34,6 +34,10 @@ CLOCK_BASE=0x79000000
 SUM_BASE=0x7A000000
 MAN_BASE=0x7B000000
 SYSINFO_BASE=0x7C000000
+GREP_BASE=0x68000000
+WC_BASE=0x69000000
+TREE_BASE=0x6A000000
+DIFF_BASE=0x6B000000
 
 mkdir -p "$BUILD_DIR"
 
@@ -64,6 +68,10 @@ sci "$SPACE_DIR/components/app-clock.in" app-clock-entry "$CLOCK_BASE" "$BUILD_D
 sci "$SPACE_DIR/components/app-sum.in" app-sum-entry "$SUM_BASE" "$BUILD_DIR/app-sum.sci"
 sci "$SPACE_DIR/components/app-man.in" app-man-entry "$MAN_BASE" "$BUILD_DIR/app-man.sci"
 sci "$SPACE_DIR/components/app-sysinfo.in" app-sysinfo-entry "$SYSINFO_BASE" "$BUILD_DIR/app-sysinfo.sci"
+sci "$SPACE_DIR/components/app-grep.in" app-grep-entry "$GREP_BASE" "$BUILD_DIR/app-grep.sci"
+sci "$SPACE_DIR/components/app-wc.in" app-wc-entry "$WC_BASE" "$BUILD_DIR/app-wc.sci"
+sci "$SPACE_DIR/components/app-tree.in" app-tree-entry "$TREE_BASE" "$BUILD_DIR/app-tree.sci"
+sci "$SPACE_DIR/components/app-diff.in" app-diff-entry "$DIFF_BASE" "$BUILD_DIR/app-diff.sci"
 
 echo "[3/3] Compiling kernels and assembling images..."
 "$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
@@ -76,7 +84,9 @@ python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-standard.bin" "$BUILD
   "8:$BUILD_DIR/dynmod.sci" "9:$BUILD_DIR/app-calc.sci" "10:$BUILD_DIR/app-notes.sci" \
   "11:$BUILD_DIR/app-hd.sci" "12:$BUILD_DIR/app-sysmon.sci" "13:$BUILD_DIR/app-bench.sci" \
   "15:$BUILD_DIR/app-files.sci" "16:$BUILD_DIR/app-clock.sci" "17:$BUILD_DIR/app-sum.sci" \
-  "18:$BUILD_DIR/app-man.sci" "19:$BUILD_DIR/app-sysinfo.sci"
+  "18:$BUILD_DIR/app-man.sci" "19:$BUILD_DIR/app-sysinfo.sci" \
+  "50:$BUILD_DIR/app-grep.sci" "51:$BUILD_DIR/app-wc.sci" \
+  "52:$BUILD_DIR/app-tree.sci" "53:$BUILD_DIR/app-diff.sci"
 
 "$IN" compile --path "$SPACE_DIR/kernel/kernel-root-minimal.in" --entry kernel-entry --emit boot \
   --trampoline "$BUILD_DIR/trampoline.bin" \
@@ -87,7 +97,9 @@ python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-minimal.bin" "$BUILD_
   "7:$BUILD_DIR/libspace.sci" "14:$BUILD_DIR/appapi.sci" "9:$BUILD_DIR/app-calc.sci" "10:$BUILD_DIR/app-notes.sci" \
   "11:$BUILD_DIR/app-hd.sci" "12:$BUILD_DIR/app-sysmon.sci" "13:$BUILD_DIR/app-bench.sci" \
   "15:$BUILD_DIR/app-files.sci" "16:$BUILD_DIR/app-clock.sci" "17:$BUILD_DIR/app-sum.sci" \
-  "18:$BUILD_DIR/app-man.sci" "19:$BUILD_DIR/app-sysinfo.sci"
+  "18:$BUILD_DIR/app-man.sci" "19:$BUILD_DIR/app-sysinfo.sci" \
+  "50:$BUILD_DIR/app-grep.sci" "51:$BUILD_DIR/app-wc.sci" \
+  "52:$BUILD_DIR/app-tree.sci" "53:$BUILD_DIR/app-diff.sci"
 
 ls -lh "$BUILD_DIR/standard.bin" "$BUILD_DIR/minimal.bin"
 echo "Done. Boot with:"

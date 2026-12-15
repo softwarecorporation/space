@@ -1,0 +1,201 @@
+package space.app
+
+// diff (boot kind 53): line-by-line file comparison over SparkFS as an isolated
+// SCI v2 app. Run `runapp diff <fileA> <fileB>`, or `runapp diff` for a
+// built-in self-test.
+
+component AppDiff {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+
+  capability serial: DebugConsole(write)
+  capability storage: BlockStorage(read, write)
+
+  export entry: AppDiffEntry
+}
+
+interface AppDiffEntry {
+  fn app-diff-entry(cap-info: Int) -> Int
+}
+
+interface DebugConsole {
+  fn write(msg: String) -> void
+}
+
+interface BlockStorage {
+  fn read(lba: Int, count: Int, buf: Int) -> Int
+  fn write(lba: Int, count: Int, buf: Int) -> Int
+}
+
+const COM1 = 0x3F8
+const READ-MAX = 16384
+const SELF-A = "line one\nold value\nline three\n"
+const SELF-B = "line one\nnew value\nline three\nextra line\n"
+
+interrupt fn fs-read-file(name: Int, buf: Int, max: Int) -> Int {
+}
+
+interrupt fn api-write(port: Int, addr: Int) -> void {
+}
+
+interrupt fn api-writeline(port: Int, addr: Int) -> void {
+}
+
+interrupt fn api-write-dec(port: Int, value: Int) -> void {
+}
+
+interrupt fn api-putch(port: Int, ch: Int) -> void {
+}
+
+interrupt fn api-args(cap-info: Int) -> Int {
+}
+
+interrupt fn api-heap-base(cap-info: Int) -> Int {
+}
+
+fn cstr-len(s: Int) -> Int {
+  let i = 0
+  while load8(s + i) != 0 {
+    i += 1
+  }
+  return i
+}
+
+fn lines-equal(a: Int, alen: Int, b: Int, blen: Int) -> Int {
+  if alen != blen {
+    return 0
+  }
+  let i = 0
+  while i < alen {
+    if load8(a + i) != load8(b + i) {
+      return 0
+    }
+    i += 1
+  }
+  return 1
+}
+
+fn emit-diff-line(prefix: Int, lineno: Int, ptr: Int, len: Int) -> void {
+  api-write(COM1, "  ")
+  api-putch(COM1, prefix)
+  api-putch(COM1, 32)
+  api-write-dec(COM1, lineno)
+  api-write(COM1, ": ")
+  let i = 0
+  while i < len {
+    api-putch(COM1, load8(ptr + i))
+    i += 1
+  }
+  api-putch(COM1, 10)
+  return
+}
+
+fn diff-buffers(a: Int, alen: Int, b: Int, blen: Int) -> Int {
+  let pa = 0
+  let pb = 0
+  let lineno = 1
+  let diffs = 0
+  while pa < alen || pb < blen {
+    let sa = pa
+    let has-a = 0
+    if pa < alen {
+      has-a = 1
+      while pa < alen && load8(a + pa) != 10 {
+        pa += 1
+      }
+    }
+    let la = pa - sa
+    if has-a != 0 && pa < alen && load8(a + pa) == 10 {
+      pa += 1
+    }
+
+    let sb = pb
+    let has-b = 0
+    if pb < blen {
+      has-b = 1
+      while pb < blen && load8(b + pb) != 10 {
+        pb += 1
+      }
+    }
+    let lb = pb - sb
+    if has-b != 0 && pb < blen && load8(b + pb) == 10 {
+      pb += 1
+    }
+
+    if has-a == 1 && has-b == 1 {
+      if lines-equal(a + sa, la, b + sb, lb) == 0 {
+        emit-diff-line(45, lineno, a + sa, la)
+        emit-diff-line(43, lineno, b + sb, lb)
+        diffs += 1
+      }
+    } else if has-a == 1 {
+      emit-diff-line(45, lineno, a + sa, la)
+      diffs += 1
+    } else if has-b == 1 {
+      emit-diff-line(43, lineno, b + sb, lb)
+      diffs += 1
+    }
+    lineno += 1
+  }
+  return diffs
+}
+
+fn app-diff-entry(cap-info: Int) -> Int {
+  let args = api-args(cap-info)
+  let heap = api-heap-base(cap-info)
+
+  while load8(args) == 32 {
+    args += 1
+  }
+  if load8(args) == 0 {
+    let d = diff-buffers(SELF-A, cstr-len(SELF-A), SELF-B, cstr-len(SELF-B))
+    api-write(COM1, "diff: self-test found ")
+    api-write-dec(COM1, d)
+    api-writeline(COM1, " difference(s)")
+    if d == 2 {
+      return 0
+    }
+    return 1
+  }
+
+  let path-a = heap
+  let alen = 0
+  while load8(args) > 32 && alen < 127 {
+    store8(path-a + alen, load8(args))
+    alen += 1
+    args += 1
+  }
+  store8(path-a + alen, 0)
+  while load8(args) == 32 {
+    args += 1
+  }
+  if load8(args) == 0 {
+    api-writeline(COM1, "diff: usage: runapp diff <fileA> <fileB>")
+    return 1
+  }
+
+  let buf-a = heap + 256
+  let buf-b = heap + 256 + READ-MAX
+  let na = fs-read-file(path-a, buf-a, READ-MAX)
+  if na < 0 {
+    api-write(COM1, "diff: cannot read ")
+    api-writeline(COM1, path-a)
+    return 1
+  }
+  let nb = fs-read-file(args, buf-b, READ-MAX)
+  if nb < 0 {
+    api-write(COM1, "diff: cannot read ")
+    api-writeline(COM1, args)
+    return 1
+  }
+  let d = diff-buffers(buf-a, na, buf-b, nb)
+  if d == 0 {
+    api-writeline(COM1, "diff: identical")
+  } else {
+    api-write(COM1, "diff: ")
+    api-write-dec(COM1, d)
+    api-writeline(COM1, " difference(s)")
+  }
+  return 0
+}

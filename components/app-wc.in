@@ -1,0 +1,122 @@
+package space.app
+
+// wc (boot kind 51): line, word, and byte counter over SparkFS files as an
+// isolated SCI v2 app. Run `runapp wc <file>` or `runapp wc` for a self-test.
+
+component AppWc {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+
+  capability serial: DebugConsole(write)
+  capability storage: BlockStorage(read, write)
+
+  export entry: AppWcEntry
+}
+
+interface AppWcEntry {
+  fn app-wc-entry(cap-info: Int) -> Int
+}
+
+interface DebugConsole {
+  fn write(msg: String) -> void
+}
+
+interface BlockStorage {
+  fn read(lba: Int, count: Int, buf: Int) -> Int
+  fn write(lba: Int, count: Int, buf: Int) -> Int
+}
+
+const COM1 = 0x3F8
+const READ-MAX = 32768
+const SELF-TEXT = "alpha beta gamma\ndelta epsilon\nzeta\n"
+
+interrupt fn fs-read-file(name: Int, buf: Int, max: Int) -> Int {
+}
+
+interrupt fn api-write(port: Int, addr: Int) -> void {
+}
+
+interrupt fn api-writeline(port: Int, addr: Int) -> void {
+}
+
+interrupt fn api-write-dec(port: Int, value: Int) -> void {
+}
+
+interrupt fn api-args(cap-info: Int) -> Int {
+}
+
+interrupt fn api-heap-base(cap-info: Int) -> Int {
+}
+
+fn cstr-len(s: Int) -> Int {
+  let i = 0
+  while load8(s + i) != 0 {
+    i += 1
+  }
+  return i
+}
+
+fn is-ws(ch: Int) -> Int {
+  if ch == 32 || ch == 9 || ch == 10 || ch == 13 {
+    return 1
+  }
+  return 0
+}
+
+fn wc-report(label: Int, buf: Int, len: Int) -> Int {
+  let lines = 0
+  let words = 0
+  let in-word = 0
+  let i = 0
+  while i < len {
+    let ch = load8(buf + i)
+    if ch == 10 {
+      lines += 1
+    }
+    if is-ws(ch) != 0 {
+      in-word = 0
+    } else if in-word == 0 {
+      words += 1
+      in-word = 1
+    }
+    i += 1
+  }
+  api-write(COM1, "wc: ")
+  api-write(COM1, label)
+  api-write(COM1, " lines=")
+  api-write-dec(COM1, lines)
+  api-write(COM1, " words=")
+  api-write-dec(COM1, words)
+  api-write(COM1, " bytes=")
+  api-write-dec(COM1, len)
+  api-writeline(COM1, "")
+  return lines * 1000 + words
+}
+
+fn app-wc-entry(cap-info: Int) -> Int {
+  let args = api-args(cap-info)
+  let heap = api-heap-base(cap-info)
+
+  while load8(args) == 32 {
+    args += 1
+  }
+  if load8(args) == 0 {
+    let len = cstr-len(SELF-TEXT)
+    let sig = wc-report("self-test", SELF-TEXT, len)
+    if sig == 3006 && len == 36 {
+      api-writeline(COM1, "wc: ok")
+      return 0
+    }
+    return 1
+  }
+
+  let n = fs-read-file(args, heap, READ-MAX)
+  if n < 0 {
+    api-write(COM1, "wc: cannot read ")
+    api-writeline(COM1, args)
+    return 1
+  }
+  wc-report(args, heap, n)
+  return 0
+}

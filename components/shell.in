@@ -729,7 +729,11 @@ fn shell(port: Int) -> void {
     } else {
       let rest = line-prefix("desktop ")
       if rest >= 0 {
-        comp-run(port)
+        if boot-image-find(BOOT-IMAGE-APP-DESKTOP) != 0 {
+          shell-run-app(port, line)
+        } else {
+          comp-run(port)
+        }
       } else {
         let rest = line-prefix("echo ")
         if rest >= 0 {

@@ -1,0 +1,169 @@
+package space.app
+
+// grep (boot kind 50): line-oriented substring search over SparkFS files as an
+// isolated SCI v2 app. Run `runapp grep <pattern> <file>` to search a file, or
+// `runapp grep` with no arguments for a built-in self-test.
+
+component AppGrep {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+
+  capability serial: DebugConsole(write)
+  capability storage: BlockStorage(read, write)
+
+  export entry: AppGrepEntry
+}
+
+interface AppGrepEntry {
+  fn app-grep-entry(cap-info: Int) -> Int
+}
+
+interface DebugConsole {
+  fn write(msg: String) -> void
+}
+
+interface BlockStorage {
+  fn read(lba: Int, count: Int, buf: Int) -> Int
+  fn write(lba: Int, count: Int, buf: Int) -> Int
+}
+
+const COM1 = 0x3F8
+const READ-MAX = 32768
+const SELF-SAMPLE = "space nanokernel\nisolated sci app\nspace desktop shell\nsparkfs volume\n"
+const SELF-PAT = "space"
+
+interrupt fn fs-read-file(name: Int, buf: Int, max: Int) -> Int {
+}
+
+interrupt fn api-write(port: Int, addr: Int) -> void {
+}
+
+interrupt fn api-writeline(port: Int, addr: Int) -> void {
+}
+
+interrupt fn api-write-dec(port: Int, value: Int) -> void {
+}
+
+interrupt fn api-putch(port: Int, ch: Int) -> void {
+}
+
+interrupt fn api-args(cap-info: Int) -> Int {
+}
+
+interrupt fn api-heap-base(cap-info: Int) -> Int {
+}
+
+fn cstr-len(s: Int) -> Int {
+  let i = 0
+  while load8(s + i) != 0 {
+    i += 1
+  }
+  return i
+}
+
+fn line-has-substr(line: Int, llen: Int, pat: Int, plen: Int) -> Int {
+  if plen == 0 {
+    return 1
+  }
+  if plen > llen {
+    return 0
+  }
+  let pos = 0
+  while pos + plen <= llen {
+    let j = 0
+    while j < plen && load8(line + pos + j) == load8(pat + j) {
+      j += 1
+    }
+    if j == plen {
+      return 1
+    }
+    pos += 1
+  }
+  return 0
+}
+
+fn grep-buffer(buf: Int, len: Int, pat: Int, plen: Int) -> Int {
+  let pos = 0
+  let lineno = 1
+  let matches = 0
+  while pos < len {
+    let start = pos
+    while pos < len && load8(buf + pos) != 10 {
+      pos += 1
+    }
+    let llen = pos - start
+    if llen > 0 && load8(buf + start + llen - 1) == 13 {
+      llen -= 1
+    }
+    if line-has-substr(buf + start, llen, pat, plen) != 0 {
+      api-write(COM1, "  ")
+      api-write-dec(COM1, lineno)
+      api-write(COM1, ": ")
+      let k = 0
+      while k < llen {
+        api-putch(COM1, load8(buf + start + k))
+        k += 1
+      }
+      api-putch(COM1, 10)
+      matches += 1
+    }
+    if pos < len && load8(buf + pos) == 10 {
+      pos += 1
+    }
+    lineno += 1
+  }
+  return matches
+}
+
+fn app-grep-entry(cap-info: Int) -> Int {
+  let args = api-args(cap-info)
+  let heap = api-heap-base(cap-info)
+
+  while load8(args) == 32 {
+    args += 1
+  }
+  if load8(args) == 0 {
+    let slen = cstr-len(SELF-SAMPLE)
+    let plen = cstr-len(SELF-PAT)
+    let m = grep-buffer(SELF-SAMPLE, slen, SELF-PAT, plen)
+    api-write(COM1, "grep: self-test matched ")
+    api-write-dec(COM1, m)
+    api-writeline(COM1, " lines")
+    if m == 2 {
+      return 0
+    }
+    return 1
+  }
+
+  // Split "<pattern> <path>" into heap buffers.
+  let pat-buf = heap
+  let plen = 0
+  while load8(args) > 32 && plen < 127 {
+    store8(pat-buf + plen, load8(args))
+    plen += 1
+    args += 1
+  }
+  store8(pat-buf + plen, 0)
+  while load8(args) == 32 {
+    args += 1
+  }
+  if load8(args) == 0 {
+    api-writeline(COM1, "grep: usage: runapp grep <pattern> <file>")
+    return 1
+  }
+
+  let data-buf = heap + 256
+  let n = fs-read-file(args, data-buf, READ-MAX)
+  if n < 0 {
+    api-write(COM1, "grep: cannot read ")
+    api-writeline(COM1, args)
+    return 1
+  }
+  let m = grep-buffer(data-buf, n, pat-buf, plen)
+  api-write(COM1, "grep: ")
+  api-write-dec(COM1, m)
+  api-write(COM1, " match(es) in ")
+  api-writeline(COM1, args)
+  return 0
+}

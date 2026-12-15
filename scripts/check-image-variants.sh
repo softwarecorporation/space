@@ -63,6 +63,12 @@ boot_image() {
   echo "runapp sysinfo" >&3; wait_log "runapp: app-sysinfo returned" || true
   echo "runapp sysmon" >&3; wait_log "sysmon: kernel state" || true; echo "q" >&3; sleep 1;
   echo "runapp bench" >&3; wait_log "bench: score" || true
+  echo "runapp grep" >&3; wait_log "runapp: app-grep returned" || true
+  echo "runapp grep vro notes.txt" >&3; wait_log "runapp: app-grep returned" || true
+  echo "runapp wc" >&3; wait_log "runapp: app-wc returned" || true
+  echo "runapp wc notes.txt" >&3; wait_log "runapp: app-wc returned" || true
+  echo "runapp tree" >&3; wait_log "runapp: app-tree returned" || true
+  echo "runapp diff" >&3; wait_log "runapp: app-diff returned" || true
   echo "runapp manx" >&3; wait_log "runapp: unknown app" || true; echo "apps" >&3; sleep 1;
   echo "halt" >&3
   exec 3>&-
@@ -110,8 +116,18 @@ for marker in \
   "heap free:" \
   "bench: found 9592 primes" \
   "runapp: app-bench returned 0x0000000000002578" \
+  "grep: self-test matched 2 lines" \
+  "grep: 1 match(es) in notes.txt" \
+  "runapp: app-grep returned 0x0000000000000000" \
+  "wc: self-test lines=3 words=6 bytes=36" \
+  "wc: notes.txt lines=" \
+  "runapp: app-wc returned 0x0000000000000000" \
+  "tree: /" \
+  "runapp: app-tree returned 0x0000000000000000" \
+  "diff: self-test found 2 difference(s)" \
+  "runapp: app-diff returned 0x0000000000000000" \
   "runapp: unknown app (try: apps)" \
-  "preinstalled dynamic apps: calc notes hd sysmon bench files clock sum man sysinfo"; do
+  "preinstalled dynamic apps: calc notes hd sysmon bench files clock sum man sysinfo grep wc tree diff desktop"; do
   grep -qF "$marker" "$SERIAL_STD" || { echo "MISSING (standard): $marker" >&2; exit 1; }
   grep -qF "$marker" "$SERIAL_MIN" || { echo "MISSING (minimal): $marker" >&2; exit 1; }
 done
