@@ -27,7 +27,7 @@ def composite_catalog(raw,x,y,under):
     return bytes(min(255,v+(p*(255-a)+127)//255) for v,p in zip((r,g,b),under))
 
 
-def run(image, out, mode, car=None, scale=1):
+def run(image, out, mode, car=None, scale=1, picker_visits=8):
     sloth = mode in ('sloth','sloth-main','sloth-picker')
     release = mode == 'release' or sloth
     if release:
@@ -109,6 +109,12 @@ def run(image, out, mode, car=None, scale=1):
                     # Three outline lines, guest result count, popup title and search focus.
                     return digest(img,538,320,136,66),digest(img,930,767,190,24),digest(img,824,267,38,15),pixel(img,1235,260)
                 if mode=='sloth-picker':
+                    def picker_shot(name):
+                        data=logfile.read_bytes()[mark:]
+                        if b'darwin: process exit' in data:
+                            raise AssertionError(f'Visit {visit}/{picker_visits} at {name}: {data!r}')
+                        return shot(name)
+
                     cmd('darwinrun --display-info --focused-work-surface Sloth -showProcessBinaries YES -showRegularFiles YES')
                     wait(lambda: state('binary')[1]=='dd33332392d9aec4bc26a857b60694c8547dc879d4968700c503bb81d1dcc578',
                          'one of three helper results')
@@ -121,24 +127,26 @@ def run(image, out, mode, car=None, scale=1):
                     hmp('mouse_button 1')
                     wait(lambda: pixel(shot('selected'),900,352)==focus,'selected executable')
                     hmp('mouse_button 0')
-                    for key in ('esc','ret') * 4:
+                    for visit in range(1,picker_visits+1):
+                        key='esc' if visit%2 else 'ret'
                         hmp('mouse_button 2')
-                        wait(lambda: digest(shot('file-menu'),626,600,155,33)==
+                        wait(lambda: digest(picker_shot('file-menu'),626,600,155,33)==
                              '9bef8eb4b99ad99603fbbb4bebda6e2e1e1f0278c4f3cc0d8c8c918655daeda1',
                              'Copy "Sloth"')
                         hmp('mouse_button 0')
                         hmp('sendkey down')
-                        wait(lambda: pixel(shot('open-with'),810,405)==focus,'Open With')
+                        wait(lambda: pixel(picker_shot('open-with'),810,405)==focus,'Open With')
                         hmp('sendkey ret')
-                        wait(lambda: digest(shot('select'),626,360,160,17)==
+                        wait(lambda: digest(picker_shot('select'),626,360,160,17)==
                              '76d992259862422516f7cf9274d5ab8bd9356fb439795027f8fbf58270bdd242',
                              'Select...')
                         hmp('sendkey ret')
-                        wait(lambda: digest(shot('picker-'+key),600,412,725,145)==
+                        wait(lambda: digest(picker_shot('picker-'+key),600,412,725,145)==
                              '5076b277223af2cb3e61fc7ac69606990eb75effd3943c30c8723e7ef9180826',
                              'focused Sloth.app in /Applications')
                         hmp('sendkey '+key)
-                        wait(lambda: pixel(shot('restored-'+key),900,352)==focus,'restored executable selection')
+                        wait(lambda: pixel(picker_shot('restored-'+key),900,352)==focus,'restored executable selection')
+                        print(f'Completed {visit}/{picker_visits} ({key})',flush=True)
                     move(350,188)  # Keep the pointer out of the relaunch outline crop.
                     hmp('sendkey ctrl-q'); status(0)
                     assert pixel(shot('picker-closed'),514,234)==bytes.fromhex('0b0909')
@@ -324,10 +332,12 @@ def run(image, out, mode, car=None, scale=1):
                     hmp('sendkey a')
                     wait(lambda: callback in logfile.read_bytes()[mark:],'search delegate before focus change')
                     if startup:
-                        wait(lambda: (frame:=opened(name+'-panel')) and pixel(frame,36,148)==focus,'nested Open panel')
-                        hmp('sendkey ret' if name=='open' else 'sendkey esc')
-                        result=b'selected LaunchProbe.app' if name=='open' else b'cancelled panel'
-                        wait(lambda: result in logfile.read_bytes()[mark:],'panel response')
+                        visits=(('esc',b'cancelled panel'),('ret',b'selected LaunchProbe.app')) if name=='open' else \
+                               (('ret',b'selected LaunchProbe.app'),('esc',b'cancelled panel'))
+                        for i,(key,result) in enumerate(visits):
+                            wait(lambda: (frame:=opened(f'{name}-panel-{i}')) and pixel(frame,36,148)==focus,'nested Open panel')
+                            hmp('sendkey '+key)
+                            wait(lambda: result in logfile.read_bytes()[mark:],'panel response')
                     wait(lambda: caret(shot(name+'-edit'))>start,'search edit before focus change')
                     if startup:
                         assert spinner(shot(name+'-stopped'))==(paper,)*4
@@ -752,5 +762,8 @@ if __name__=='__main__':
     parser.add_argument('image',type=Path); parser.add_argument('out',type=Path)
     parser.add_argument('mode'); parser.add_argument('car',type=Path,nargs='?')
     parser.add_argument('--scale',type=float,choices=(1,1.5),default=1)
+    parser.add_argument('--picker-visits',type=int,default=8)
     args=parser.parse_args()
-    run(args.image.resolve(),args.out.resolve(),args.mode,args.car,args.scale)
+    if not 1 <= args.picker_visits <= 100:
+        parser.error('--picker-visits must be between 1 and 100')
+    run(args.image.resolve(),args.out.resolve(),args.mode,args.car,args.scale,args.picker_visits)

@@ -559,6 +559,18 @@ release_sel: db 'release',0
 align 8, db 0
 empty_text: dq DARWIN_STRING_CLASS, empty_bytes
 empty_bytes: db 0
+%macro picker_text 2
+align 8, db 0
+global %1
+%1: dq DARWIN_STRING_CLASS, .bytes
+.bytes: db %2, 0
+%endmacro
+picker_text picker_applications_text, '/Applications'
+picker_text picker_ext_text, 'app'
+picker_text picker_uti_text, 'com.apple.application-bundle'
+picker_text picker_heading_text, 'Choose an application'
+picker_text picker_cancel_text, 'Cancel'
+picker_text picker_none_text, 'No matching applications'
 align 8, db 0
 global outline_change_string
 outline_change_string: dq DARWIN_STRING_CLASS, .name

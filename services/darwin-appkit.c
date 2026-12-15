@@ -173,6 +173,7 @@ void *wc_window(const struct window_controller *self, const void *cmd)
 #define SPACE_MANIFEST_UTF8
 #include "darwin-bundle-manifest.h"
 #include "darwin-image.h"
+#include "darwin-fsref.h"
 #define bundle_unsupported appkit_unsupported
 #include "darwin-bundle-path.h"
 #include "darwin-workspace-api.h"

@@ -46,7 +46,7 @@ static unsigned main_bundle_length(char path[1024])
     return slash - (sizeof suffix - 1);
 }
 
-static const void *bundle_string(const char *path)
+static inline const void *bundle_string(const char *path)
 {
     const void *(*send)(const void *,const char *,...)=(void *)0x50003ff0;
     const void *cls=provider_lookup((void *)0x50002000,"_OBJC_CLASS_$_NSString",sizeof "_OBJC_CLASS_$_NSString");
@@ -55,14 +55,34 @@ static const void *bundle_string(const char *path)
 
 /* Workspace queries and the picker require the executable's exact
  * application directory and a selected filesystem row for it. */
-static const void *selected_application(char path[1024],unsigned end)
+static int selected_application(char path[1024],unsigned end)
 {
-    if (end<=4 || !text_equal((struct text_span){(unsigned char *)path+end-4,4},".app")) return NULL;
+    if (end<=4 || !text_equal((struct text_span){(unsigned char *)path+end-4,4},".app")) return 0;
     path[end]=0;
-    const void *bundle=bundle_string(path);
-    if (!bundle) return NULL;
-    const void *(*send)(const void *,const char *,...)=(void *)0x50003ff0;
-    const void *cls=provider_lookup((void *)0x50002000,"_OBJC_CLASS_$_NSFileManager",sizeof "_OBJC_CLASS_$_NSFileManager");
-    const void *manager=send(cls,"defaultManager");
-    return (signed char)(uintptr_t)send(manager,"fileExistsAtPath:",bundle) ? bundle : NULL;
+    return !bundle_access((const uint8_t *)path,0);
+}
+
+/* Compare UTF-16 code units through NSString's primitive selectors, matching
+ * isEqualToString: without allocating a temporary NSString or UTF-8 cache. */
+static int application_matches(const char *path,unsigned end,const void *name)
+{
+    if (!name) return 0;
+    size_t units=0;
+    for (size_t i=0;i<end;) {
+        uint32_t c=decode_scalar(path,end,&i);
+        if (c==UINT32_MAX) return 0;
+        units+=1+(c>0xffff);
+    }
+    uintptr_t (*const send)(const void *,const char *,...)=(void *)0x50003ff0;
+    if (send(name,"length")!=units) return 0;
+    size_t u=0;
+    for (size_t i=0;i<end;) {
+        uint32_t c=decode_scalar(path,end,&i);
+        if (c>0xffff) {
+            if ((uint16_t)send(name,"characterAtIndex:",u++)!=(uint16_t)(0xd800+((c-0x10000)>>10))) return 0;
+            c=0xdc00+(c&0x3ff);
+        }
+        if ((uint16_t)send(name,"characterAtIndex:",u++)!=(uint16_t)c) return 0;
+    }
+    return 1;
 }

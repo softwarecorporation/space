@@ -236,13 +236,10 @@ signed char workspace_package(struct darwin_launch_slot *workspace,const char *c
     (void)cmd;
     if (workspace!=workspace_shared(workspace_class)) appkit_unsupported();
     char path[1024];
-    const void *bundle=selected_application(path,main_bundle_length(path));
-    signed char matches=(signed char)(uintptr_t)appkit_send(bundle,"isEqualToString:",name);
-    appkit_send(bundle,"release");
-    return matches;
+    unsigned end=main_bundle_length(path);
+    return selected_application(path,end) && application_matches(path,end,name);
 }
 
-#include "darwin-fsref.h"
 /* The only reachable handler is the running application's own delegate.
  * Pass a name, never a file handle or a grant from the picker. */
 signed char workspace_open(struct darwin_launch_slot *workspace,const char *cmd,
@@ -314,27 +311,23 @@ void *workspace_type_icon(struct darwin_launch_slot *workspace,const char *cmd,c
 
 long open_panel_run(struct open_panel *p)
 {
+    extern __attribute__((visibility("hidden"))) const char picker_applications_text[],
+        picker_ext_text[], picker_uti_text[], picker_heading_text[], picker_cancel_text[], picker_none_text[];
     const void *types=p->save.types,*dir=p->save.directory;
     /* Multiple selection permits a singleton. The guest image exposes at
      * most one application, so both modes have the same possible results. */
-    const void *applications=projected_string("/Applications");
     if (!p->files || p->directories ||
         !(signed char)(uintptr_t)appkit_send(dir,"isFileURL") ||
-        !(signed char)(uintptr_t)appkit_send(appkit_send(dir,"path"),"isEqualToString:",applications)) appkit_unsupported();
-    appkit_send(applications,"release");
+        !(signed char)(uintptr_t)appkit_send(appkit_send(dir,"path"),"isEqualToString:",picker_applications_text)) appkit_unsupported();
 
     int matches=!types;
     if (types) {
-        const void *extension=projected_string("app");
-        const void *uti=projected_string("com.apple.application-bundle");
         size_t count=(size_t)appkit_send(types,"count");
         for (size_t i=0;i<count && !matches;++i) {
             const void *type=appkit_send(types,"objectAtIndex:",i);
-            matches=(signed char)(uintptr_t)appkit_send(type,"isEqualToString:",extension) ||
-                (signed char)(uintptr_t)appkit_send(type,"isEqualToString:",uti);
+            matches=(signed char)(uintptr_t)appkit_send(type,"isEqualToString:",picker_ext_text) ||
+                (signed char)(uintptr_t)appkit_send(type,"isEqualToString:",picker_uti_text);
         }
-        appkit_send(extension,"release");
-        appkit_send(uti,"release");
     }
 
     char path[1024];
@@ -347,9 +340,7 @@ long open_panel_run(struct open_panel *p)
         if (ch<32 || ch>126 || ch=='/') appkit_unsupported();
         width+=glyphs[ch-32].advance;
     }
-    if (width>680) appkit_unsupported();
-    const void *bundle=selected_application(path,end);
-    if (!bundle) appkit_unsupported();
+    if (width>680 || !selected_application(path,end)) appkit_unsupported();
     appkit_replace(&p->urls,NULL,"retain");
     struct projected_window *w=&p->save.window;
     const void *app=(const void *)0x50005000;
@@ -364,24 +355,27 @@ long open_panel_run(struct open_panel *p)
         if (rows[2]->isa==choice_class) {
             w->content=view;
             w->frame=(struct view_rect){0,0,mw,mh};
-            w->title=projected_string("");
+            w->title=empty_text;
         } else appkit_send(view,"release");
     }
     if (!w->content) {
         rows[0]=new_instance(field_class);
         rows[0]->frame=(struct view_rect){36,272,708,36};
-        rows[0]->value=projected_string("Choose an application");
+        rows[0]->value=picker_heading_text;
         rows[1]=new_instance(field_class);
         rows[1]->frame=(struct view_rect){36,228,708,32};
         rows[2]=new_instance(choice_class);
         rows[2]->frame=(struct view_rect){36,164,708,48};
         rows[3]=new_instance(button_class);
         rows[3]->frame=(struct view_rect){612,36,132,40};
-        rows[3]->value=projected_string("Cancel");
+        rows[3]->value=picker_cancel_text;
         window_content_init(w,(struct view_rect){0,0,mw,mh},rows,4);
     }
     control_set_value(rows[1],NULL,appkit_send(dir,"path"));
-    rows[2]->value=projected_string(matches ? path+start : "No matching applications");
+    /* Only the dynamic bundle leaf uses a counted CF string; dismissal releases it. */
+    const void *choice_label=matches ? owned_ascii_string(path+start) : picker_none_text;
+    appkit_send(rows[2]->value,"release");
+    rows[2]->value=choice_label;
     long result=window_loop(app,w,rows[2],open_dialog);
     if (parent) {
         appkit_replace(&rows[1]->value,NULL,"retain");
@@ -391,13 +385,14 @@ long open_panel_run(struct open_panel *p)
     w->content=NULL;
     appkit_send(w->title,"release"); w->title=NULL;
     if (result==1) {
+        const void *bundle=owned_ascii_string(path);
         const void *url=appkit_send(dir,"class");
         url=appkit_send(url,"fileURLWithPath:isDirectory:",bundle,1);
+        appkit_send(bundle,"release");
         if (!url) appkit_unsupported();
         p->urls=projected_array(&url,1);
         appkit_send(url,"release");
     }
-    appkit_send(bundle,"release");
     return result;
 }
 

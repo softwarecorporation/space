@@ -208,13 +208,19 @@ static void check_direct_access(const struct main_nib *g)
     }
 }
 
+static const void *owned_ascii_string(const char *text)
+{
+    if (!(*(const uint32_t *)0x4ffffff8 & (1u<<7))) appkit_unsupported();
+    const void *(*create)(const void *,const char *,uint32_t)=CF(CFStringCreateWithCString);
+    const void *s=create ? create(NULL,text,0x0600) : NULL;
+    if (!s) appkit_unsupported();
+    return s;
+}
+
 static const void *archive_cf_string(const unsigned char *bytes,struct nib_plan_text t)
 {
     char buf[256];
-    const void *(*create)(const void *,const char *,uint32_t)=CF(CFStringCreateWithCString);
-    const void *s=create ? create(NULL,launch_text(bytes,t,buf),0x0600) : NULL;
-    if (!s) appkit_unsupported();
-    return s;
+    return owned_ascii_string(launch_text(bytes,t,buf));
 }
 
 static const void *menu_string(const char *text)

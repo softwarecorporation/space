@@ -141,6 +141,30 @@ static void checkPopupOffsets(void) {
 }
 #endif
 
+#if defined(INITIAL_FIRST_RESPONDER) && !defined(BAD_SEARCH_ABI)
+static NSString *primitivePath;
+@interface PrimitivePathString : NSString
+@end
+@implementation PrimitivePathString
+- (NSUInteger)length { return primitivePath.length; }
+- (unichar)characterAtIndex:(NSUInteger)index { return [primitivePath characterAtIndex:index]; }
+- (const char *)UTF8String { exit(167); }
+- (NSUInteger)lengthOfBytesUsingEncoding:(NSStringEncoding)encoding { (void)encoding; exit(167); }
+@end
+static PrimitivePathString *primitiveProbe;
+
+static unsigned freeCFSlots(void) {
+    CFStringRef held[64];
+    unsigned count=0;
+    for (; count<64; ++count) {
+        held[count]=CFStringCreateWithCString(NULL,"slot",kCFStringEncodingASCII);
+        if (!held[count]) break;
+    }
+    for (unsigned i=0; i<count; ++i) CFRelease(held[i]);
+    return count;
+}
+#endif
+
 @interface SpectacleAppDelegate : NSObject <NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate
 #ifdef OUTLINE_DELEGATE
     ,NSOutlineViewDelegate
@@ -281,14 +305,29 @@ static unsigned edits;
     puts("connected: search delegate received needlea");
     if (startup) {
         [spinner stopAnimation:self];
-        NSOpenPanel *panel=[NSOpenPanel openPanel];
-        panel.directoryURL=[NSURL fileURLWithPath:@"/Applications" isDirectory:YES];
-        NSInteger result=[panel runModal];
-        if (NSApp.modalWindow) exit(163);
-        if (result==NSModalResponseOK && [panel.URL.path isEqualToString:@"/Applications/LaunchProbe.app"])
-            puts("connected: selected LaunchProbe.app");
-        else if (result==NSModalResponseCancel && !panel.URL) puts("connected: cancelled panel");
-        else exit(164);
+        NSWorkspace *workspace=[NSWorkspace sharedWorkspace];
+        if (!primitiveProbe) primitiveProbe=[PrimitivePathString new];
+        primitivePath=@"/Applications/LaunchProbe.app";
+        if (![workspace isFilePackageAtPath:primitiveProbe] || [workspace iconForFile:primitiveProbe]) exit(165);
+        primitivePath=@"/Applications/Other.app";
+        if ([workspace isFilePackageAtPath:primitiveProbe] || [workspace iconForFile:primitiveProbe]) exit(165);
+        NSURL *apps=[NSURL fileURLWithPath:@"/Applications" isDirectory:YES];
+        unsigned slotsBefore=freeCFSlots();
+        if (!slotsBefore) exit(168);
+        for (unsigned visit=0; visit<2; ++visit) {
+            @autoreleasepool {
+                NSOpenPanel *panel=[NSOpenPanel openPanel];
+                panel.directoryURL=apps;
+                NSInteger result=[panel runModal];
+                if (NSApp.modalWindow) exit(163);
+                if (result==NSModalResponseOK && [panel.URL.path isEqualToString:@"/Applications/LaunchProbe.app"])
+                    puts("connected: selected LaunchProbe.app");
+                else if (result==NSModalResponseCancel && !panel.URL)
+                    puts("connected: cancelled panel");
+                else exit(164);
+            }
+            if (freeCFSlots()!=slotsBefore) exit(168);
+        }
     }
 }
 #endif

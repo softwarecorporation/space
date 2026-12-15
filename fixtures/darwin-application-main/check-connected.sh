@@ -20,7 +20,7 @@ for client in capture stock direct-menu-client denied-menu-client wrong-menu-cli
         wrong-menu-client) flags=(-DDIRECT_MENU -DWRONG_MENU_TYPE);;
         lock-client) flags=(-DLOCK_IMAGE);;
         window-client) flags=(-DWINDOW_DELEGATE);;
-        responder-client) flags=(-DINITIAL_FIRST_RESPONDER);;
+        responder-client) flags=(-DINITIAL_FIRST_RESPONDER); frameworks=(-framework CoreFoundation);;
         bad-search-client) flags=(-DINITIAL_FIRST_RESPONDER -DBAD_SEARCH_ABI);;
         scroll-client) flags=(-DSCROLL);;
         column-client) flags=(-DSCROLL -DCOLUMN);;

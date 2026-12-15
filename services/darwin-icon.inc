@@ -133,8 +133,7 @@ void *bundle_icon(const void *key, const void *application)
     char path[1024];
     unsigned end=main_bundle_length(path);
     if (application) {
-        const void *bundle=selected_application(path,end);
-        if (!bundle || !(signed char)(uintptr_t)objc_send(bundle,"isEqualToString:",application)) return NULL;
+        if (!selected_application(path,end) || !application_matches(path,end,application)) return NULL;
         path[end]='/';
     }
     unsigned contents=end+sizeof "/Contents/"-1;

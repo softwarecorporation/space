@@ -18,7 +18,7 @@ static struct projected_window *window_content_init(struct projected_window *w,s
     w->content = new_instance(content_class);
     w->frame = r;
     w->content->frame = (struct view_rect){0,0,r.w,r.h};
-    w->title = projected_string("");
+    w->title = empty_text;
     w->content->subviews = projected_array(children,count);
     for (unsigned i=0;i<count;i++) {
         children[i]->parent=w->content;
