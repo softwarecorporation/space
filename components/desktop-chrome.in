@@ -21,7 +21,10 @@ const APP-CALC = 3
 const APP-SYSMON = 4
 const APP-SETTINGS = 5
 const APP-CLOCK = 6
-const APP-COUNT = 7
+const APP-HEX = 7
+const APP-TASKS = 8
+const APP-GRAPH = 9
+const APP-COUNT = 10
 
 // Direct framebuffer geometry (discovered from BGA VBE + PCI BAR0 after fb-init).
 var desk-fb-addr: Int = 0
@@ -627,7 +630,10 @@ fn desk-app-name(role: Int) -> Int {
   if role == APP-CALC { return desk-cstr-ptr("Calculator") }
   if role == APP-SYSMON { return desk-cstr-ptr("System Monitor") }
   if role == APP-SETTINGS { return desk-cstr-ptr("Settings") }
-  return desk-cstr-ptr("Clocks")
+  if role == APP-CLOCK { return desk-cstr-ptr("Clocks") }
+  if role == APP-HEX { return desk-cstr-ptr("Hex Inspector") }
+  if role == APP-TASKS { return desk-cstr-ptr("Tasks") }
+  return desk-cstr-ptr("Component Graph")
 }
 
 fn desk-draw-icon(role: Int, x: Int, y: Int, sz: Int) -> void {
@@ -715,17 +721,73 @@ fn desk-draw-icon(role: Int, x: Int, y: Int, sz: Int) -> void {
     return
   }
 
-  // APP-CLOCK: luminous circular timepiece
-  desk-fill-rrect(x, y, sz, sz, r, 0x24344D)
+  if role == APP-CLOCK {
+    // APP-CLOCK: luminous circular timepiece
+    desk-fill-rrect(x, y, sz, sz, r, 0x24344D)
+    let cx = x + sz / 2
+    let cy = y + sz / 2
+    let cr = sz / 2 - pad + 1
+    if cr < 4 { cr = 4 }
+    desk-fill-circle(cx, cy, cr, 0x162033)
+    desk-stroke-rrect(cx - cr, cy - cr, cr * 2, cr * 2, cr, 0x99C1F1)
+    desk-fill(cx - 1, cy - cr + 3, 2, cr - 2, 0xFFFFFF)
+    desk-fill(cx, cy - 1, cr - 4, 2, 0xF8BD38)
+    desk-fill-circle(cx, cy, 2, 0xF8BD38)
+    return
+  }
+
+  if role == APP-HEX {
+    // Hex Inspector: indigo byte-matrix tile
+    desk-fill-rrect(x, y, sz, sz, r, 0x23223A)
+    desk-stroke-rrect(x, y, sz, sz, r, 0x5E5CE6)
+    let cw = (sz - pad * 2 - 4) / 3
+    if cw < 3 { cw = 3 }
+    let r0 = y + pad + 1
+    let r1 = y + sz / 2 - 2
+    let r2 = y + sz - pad - cw
+    desk-fill(x + pad, r0, cw, cw, 0x99C1F1)
+    desk-fill(x + pad + cw + 2, r0, cw, cw, 0x62A0EA)
+    desk-fill(x + pad + (cw + 2) * 2, r0, cw, cw, 0xF8BD38)
+    desk-fill(x + pad, r1, cw, cw, 0x62A0EA)
+    desk-fill(x + pad + cw + 2, r1, cw, cw, 0x33D17A)
+    desk-fill(x + pad + (cw + 2) * 2, r1, cw, cw, 0x62A0EA)
+    desk-fill(x + pad, r2, cw * 2 + 2, cw, 0x9141AC)
+    desk-fill(x + pad + (cw + 2) * 2, r2, cw, cw, 0x99C1F1)
+    return
+  }
+
+  if role == APP-TASKS {
+    // Tasks: emerald checklist card
+    desk-fill-rrect(x, y, sz, sz, r, 0x1F3A32)
+    desk-stroke-rrect(x, y, sz, sz, r, 0x33D17A)
+    let ty1 = y + pad + 2
+    let ty2 = y + sz / 2 - 1
+    let ty3 = y + sz - pad - 5
+    desk-fill-rrect(x + pad, ty1, 5, 5, 1, 0x57E389)
+    desk-fill(x + pad + 8, ty1 + 2, sz - pad * 2 - 8, 2, 0xD8F5E5)
+    desk-fill-rrect(x + pad, ty2, 5, 5, 1, 0x57E389)
+    desk-fill(x + pad + 8, ty2 + 2, sz - pad * 2 - 12, 2, 0xD8F5E5)
+    desk-stroke-rrect(x + pad, ty3, 5, 5, 1, 0x8FF0A4)
+    desk-fill(x + pad + 8, ty3 + 2, sz - pad * 2 - 10, 2, 0x8FF0A4)
+    return
+  }
+
+  // APP-GRAPH: Space component-capability execution graph emblem
+  desk-fill-rrect(x, y, sz, sz, r, 0x241E33)
+  desk-stroke-rrect(x, y, sz, sz, r, 0x9141AC)
   let cx = x + sz / 2
   let cy = y + sz / 2
-  let cr = sz / 2 - pad + 1
-  if cr < 4 { cr = 4 }
-  desk-fill-circle(cx, cy, cr, 0x162033)
-  desk-stroke-rrect(cx - cr, cy - cr, cr * 2, cr * 2, cr, 0x99C1F1)
-  desk-fill(cx - 1, cy - cr + 3, 2, cr - 2, 0xFFFFFF)
-  desk-fill(cx, cy - 1, cr - 4, 2, 0xF8BD38)
-  desk-fill-circle(cx, cy, 2, 0xF8BD38)
+  let nr = sz / 8
+  if nr < 3 { nr = 3 }
+  // Graph edges
+  desk-hline(x + pad + 2, cy, sz - pad * 2 - 4, 0x613583)
+  desk-vline(cx, y + pad + 2, sz - pad * 2 - 4, 0x613583)
+  // Nodes (root center + 4 satellite components)
+  desk-fill-circle(cx, y + pad + nr, nr, 0x62A0EA)
+  desk-fill-circle(cx, y + sz - pad - nr, nr, 0x33D17A)
+  desk-fill-circle(x + pad + nr, cy, nr, 0xF8BD38)
+  desk-fill-circle(x + sz - pad - nr, cy, nr, 0xE66100)
+  desk-fill-circle(cx, cy, nr + 1, 0xFFFFFF)
   return
 }
 

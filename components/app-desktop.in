@@ -22,6 +22,7 @@ package space.app
 import "desktop-chrome.in"
 import "desktop-wm.in"
 import "desktop-apps.in"
+import "desktop-apps-extra.in"
 import "desktop-gnome.in"
 import "desktop-alpenglowed.in"
 
@@ -321,6 +322,13 @@ fn desk-setup-initial-workspace(args: Int) -> void {
     return
   }
 
+  if desk-cstr-starts(a, desk-cstr-ptr("gnome-extra")) != 0 {
+    wm-create(APP-HEX, desk-cstr-ptr("Hex Inspector"), 56, 62, 840, 480)
+    wm-create(APP-TASKS, desk-cstr-ptr("Tasks"), 930, 62, 920, 460)
+    wm-create(APP-GRAPH, desk-cstr-ptr("Component Graph"), 160, 510, 1580, 520)
+    return
+  }
+
   // Balanced GNOME workspace: Terminal + Notes + Calculator nicely composed
   wm-create(APP-TERMINAL, desk-cstr-ptr("Terminal"), 90, 96, 760, 500)
   wm-create(APP-FILES, desk-cstr-ptr("Files"), 240, 440, 860, 540)
@@ -346,6 +354,7 @@ fn app-desktop-entry(cap-info: Int) -> Int {
   desk-fb-discover()
   wm-init()
   apps-init()
+  apps-extra-init()
   gnome-init()
   alp-init()
 

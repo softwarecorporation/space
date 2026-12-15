@@ -22,8 +22,8 @@ const ALP-AMBER = 0x00F8BD38
 const ALP-KEYCAP = 0x002A2A30
 const ALP-KEYCAP-BD = 0x0034343B
 
-// Command bar action entries: 0..6 are the 7 native apps; 7..10 are DE actions.
-const ALP-ACTION-COUNT = 11
+// Command bar action entries: 0..9 are the 10 native apps; 10..13 are DE actions.
+const ALP-ACTION-COUNT = 14
 
 var alp-bar-open: Int = 1
 var alp-query: Int = 0
@@ -46,21 +46,21 @@ fn alp-init() -> void {
 
 fn alp-item-title(idx: Int) -> Int {
   if idx < APP-COUNT { return desk-app-name(idx) }
-  if idx == 7 { return desk-cstr-ptr("Toggle Tiling / Floating Layout") }
-  if idx == 8 { return desk-cstr-ptr("Switch Desktop Shell to GNOME") }
-  if idx == 9 { return desk-cstr-ptr("New Terminal Window") }
+  if idx == 10 { return desk-cstr-ptr("Toggle Tiling / Floating Layout") }
+  if idx == 11 { return desk-cstr-ptr("Switch Desktop Shell to GNOME") }
+  if idx == 12 { return desk-cstr-ptr("New Terminal Window") }
   return desk-cstr-ptr("Exit Desktop Session")
 }
 
 fn alp-item-kind(idx: Int) -> Int {
   if idx < APP-COUNT { return desk-cstr-ptr("Application") }
-  if idx == 8 { return desk-cstr-ptr("Desktop Shell") }
+  if idx == 11 { return desk-cstr-ptr("Desktop Shell") }
   return desk-cstr-ptr("Action")
 }
 
 fn alp-item-icon(idx: Int) -> Int {
   if idx < APP-COUNT { return idx }
-  if idx == 9 { return APP-TERMINAL }
+  if idx == 12 { return APP-TERMINAL }
   return APP-SETTINGS
 }
 
@@ -72,18 +72,18 @@ fn alp-exec-item(idx: Int) -> void {
     desk-dirty = 1
     return
   }
-  if idx == 7 {
+  if idx == 10 {
     desk-layout-mode = 1 - desk-layout-mode
     if desk-layout-mode == LAYOUT-TILED { wm-retile() }
     alp-bar-open = 0
     desk-dirty = 1
     return
   }
-  if idx == 8 {
+  if idx == 11 {
     desk-switch-shell(SHELL-GNOME)
     return
   }
-  if idx == 9 {
+  if idx == 12 {
     alp-bar-open = 0
     wm-create(APP-TERMINAL, desk-cstr-ptr("Terminal"), 120, 90, 760, 500)
     desk-dirty = 1

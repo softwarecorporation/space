@@ -17,8 +17,9 @@ as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`
     circular minimize/maximize/close buttons and perimeter drop shadows.
   - Full **Activities Overview** (`Tab` / `F1` / Activities pill) with live search
     across applications, SparkFS files, and inline math evaluation, scaled window
-    preview cards, adjacent workspace peeks, floating bottom Dash with running-app
-    indicators, and a 3x3 Show Apps grid.
+    preview cards with click-to-focus and close (`x`) buttons, adjacent workspace
+    peeks, a 10-app floating bottom Dash with running-app indicators and hover
+    tooltips, and a 5x2 Show Apps grid.
   - **Date & Notifications Calendar Popover** and **Quick Settings Popover** with
     live shell switching, layout toggling, accent color cycling, and wallpaper cycling.
 - **Alpenglowed (`desktop alpenglowed` / `desktop alpenglowed-tiled`)**:
@@ -49,6 +50,13 @@ Settings, Settings -> Desktop Environment, Alpenglowed's `GNOME` top pill, or
 6. **Settings**: live GNOME / Alpenglowed switcher, 5 accent colors, Floating vs
    Auto-Tile layout, keyboard shortcuts, and About Space.
 7. **Clocks**: live CMOS RTC clock and interactive stopwatch.
+8. **Hex Inspector**: live SparkFS binary/text inspector showing 8-byte hex rows
+   (with ASCII/header highlights) and printable ASCII preview alongside a file list.
+9. **Tasks**: interactive SparkFS `/tasks.txt` checklist with completion progress
+   bar, click-to-toggle rows, and keyboard task entry (`Enter` / `Add Task`).
+10. **Component Graph**: live visual Space architecture diagram mapping `KernelRoot`
+    (`CPL0`) to SparkFS, `app-desktop.sci` (`Kind 49`), `APP-API v1 + libspace`,
+    and the preinstalled dynamic SCI v2 app surface with live desktop/file counters.
 
 ### Isolated CLI / Filesystem SCI v2 Apps (`runapp <app>`)
 
@@ -58,11 +66,14 @@ Settings, Settings -> Desktop Environment, Alpenglowed's `GNOME` top pill, or
 ## Module Ownership
 
 - `components/desktop-chrome.in`: direct BGA/PCI framebuffer primitives, rounded
-  rectangles, perimeter shadows, Space UI Sans/Mono typography, geometric app icons,
-  CMOS RTC clock/calendar math, and integer expression engine.
+  rectangles, perimeter shadows, Space UI Sans/Mono typography, geometric app icons
+  for all 10 apps, CMOS RTC clock/calendar math, and integer expression engine.
 - `components/desktop-wm.in`: window geometry, Z-order, focus, 4 workspaces, and
   2-column tiling layout policy.
-- `components/desktop-apps.in`: the 7 interactive windowed applications.
+- `components/desktop-apps.in`: core 7 interactive windowed applications (Terminal,
+  Files, Text Editor, Calculator, System Monitor, Settings, Clocks).
+- `components/desktop-apps-extra.in`: extended windowed applications (Hex Inspector,
+  SparkFS Tasks, Component Graph).
 - `components/desktop-gnome.in`: GNOME Shell chrome, Overview, Dash, and popovers.
 - `components/desktop-alpenglowed.in`: Alpenglowed status pills, command bar, and
   tiled stage.

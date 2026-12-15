@@ -377,10 +377,10 @@ fn gnome-render-quick-settings() -> void {
   return
 }
 
-// Floating Bottom GNOME Dash (all 7 native apps + running dots + Show Apps grid).
+// Floating Bottom GNOME Dash (all 10 native apps + running dots + hover tooltip + Show Apps).
 fn gnome-render-dash() -> void {
-  let slot-w = 64
-  let dash-w = APP-COUNT * slot-w + 20 + 64 + 28
+  let slot-w = 60
+  let dash-w = APP-COUNT * slot-w + 20 + 60 + 28
   let dash-h = 74
   let dx = (desk-fb-w - dash-w) / 2
   let dy = desk-fb-h - dash-h - 22
@@ -389,20 +389,36 @@ fn gnome-render-dash() -> void {
   desk-fill-rrect(dx, dy, dash-w, dash-h, 22, 0x00262629)
   desk-stroke-rrect(dx, dy, dash-w, dash-h, 22, 0x003D3D42)
 
+  let hovered = -1
   let ix = dx + 16
   let role = 0
   while role < APP-COUNT {
-    desk-draw-icon(role, ix + 8, dy + 10, 48)
+    if ptr-x >= ix && ptr-x < ix + slot-w && ptr-y >= dy && ptr-y < dy + dash-h {
+      hovered = role
+      desk-fill-rrect(ix + 2, dy + 6, slot-w - 4, dash-h - 14, 14, 0x003A3A42)
+    }
+    desk-draw-icon(role, ix + 6, dy + 10, 48)
     if wm-find-role(role) >= 0 {
-      desk-fill-rrect(ix + 28, dy + 63, 8, 4, 2, desk-accent())
+      desk-fill-rrect(ix + 26, dy + 63, 8, 4, 2, desk-accent())
     }
     ix += slot-w
     role += 1
   }
 
+  // Floating GNOME Dash hover tooltip above hovered app icon
+  if hovered >= 0 {
+    let tip = desk-app-name(hovered)
+    let tw = desk-text-w(tip, 13) + 24
+    let tx = dx + 16 + hovered * slot-w + (slot-w - tw) / 2
+    let ty = dy - 34
+    desk-fill-rrect(tx, ty, tw, 26, 13, 0x001E1E22)
+    desk-stroke-rrect(tx, ty, tw, 26, 13, 0x0046464E)
+    desk-text-center(tx, ty + 5, tw, tip, 13, 0x00FFFFFF)
+  }
+
   // Separator + Show Apps 3x3 dot grid button
   desk-vline(ix + 6, dy + 16, dash-h - 32, 0x0044444A)
-  let gx = ix + 24
+  let gx = ix + 22
   let gy = dy + 18
   if gnome-appgrid != 0 {
     desk-fill-rrect(gx - 6, gy - 6, 48, 48, 12, 0x003A3A40)
@@ -505,22 +521,22 @@ fn gnome-render-overview() -> void {
     return
   }
 
-  // Show Apps 4x2 Grid Mode
+  // Show Apps 5x2 Grid Mode (all 10 native apps)
   if gnome-appgrid != 0 {
-    let gw = 880
+    let gw = 1100
     let gx = (desk-fb-w - gw) / 2
-    let gy = 160
-    desk-text-center(gx, gy - 34, gw, desk-cstr-ptr("All Applications"), 20, 0x00FFFFFF)
+    let gy = 180
+    desk-text-center(gx, gy - 42, gw, desk-cstr-ptr("All Applications"), 20, 0x00FFFFFF)
     let r = 0
     while r < APP-COUNT {
-      let col = r % 4
-      let row = r / 4
-      let tx = gx + col * 220 + 20
-      let ty = gy + row * 190 + 16
-      desk-fill-rrect(tx, ty, 180, 156, 18, 0x0028282C)
-      desk-stroke-rrect(tx, ty, 180, 156, 18, 0x003A3A40)
-      desk-draw-icon(r, tx + 54, ty + 24, 72)
-      desk-text-center(tx, ty + 114, 180, desk-app-name(r), 15, 0x00F6F5F4)
+      let col = r % 5
+      let row = r / 5
+      let tx = gx + col * 220 + 18
+      let ty = gy + row * 210 + 16
+      desk-fill-rrect(tx, ty, 184, 168, 18, 0x0028282C)
+      desk-stroke-rrect(tx, ty, 184, 168, 18, 0x003A3A40)
+      desk-draw-icon(r, tx + 56, ty + 26, 72)
+      desk-text-center(tx, ty + 118, 184, desk-app-name(r), 14, 0x00F6F5F4)
       r += 1
     }
     gnome-render-dash()
@@ -585,6 +601,9 @@ fn gnome-render-overview() -> void {
         desk-stroke-rrect(cx, cy, card-w, card-h, 12, bd)
         desk-draw-icon(role, cx + 10, cy + 6, 18)
         desk-text-center(cx + 34, cy + 8, card-w - 68, wm-get(i, W-TITLE), 13, 0x00FFFFFF)
+        // Top-right circular overview close button on preview card
+        desk-fill-circle(cx + card-w - 16, cy + 15, 9, 0x0044444A)
+        desk-text-center(cx + card-w - 22, cy + 7, 12, desk-cstr-ptr("x"), 11, 0x00FFFFFF)
         // Subtle content lines preview
         desk-draw-icon(role, cx + card-w / 2 - 28, cy + card-h / 2 - 22, 56)
         desk-fill-rrect(cx + 28, cy + card-h - 46, card-w - 56, 8, 4, 0x0034363C)
@@ -729,8 +748,8 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
 
   // 4. Activities Overview clicks (Dash, Show Apps Grid, Workspace previews)
   if gnome-overview != 0 {
-    let slot-w = 64
-    let dash-w = APP-COUNT * slot-w + 20 + 64 + 28
+    let slot-w = 60
+    let dash-w = APP-COUNT * slot-w + 20 + 60 + 28
     let dash-h = 74
     let dx = (desk-fb-w - dash-w) / 2
     let dy = desk-fb-h - dash-h - 22
@@ -752,13 +771,13 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
     }
 
     if gnome-appgrid != 0 {
-      let gw = 880
+      let gw = 1100
       let gx = (desk-fb-w - gw) / 2
-      let gy = 160
-      if mx >= gx && mx < gx + gw && my >= gy && my < gy + 380 {
+      let gy = 180
+      if mx >= gx && mx < gx + gw && my >= gy && my < gy + 420 {
         let col = (mx - gx) / 220
-        let row = (my - gy) / 190
-        let role = row * 4 + col
+        let row = (my - gy) / 210
+        let role = row * 5 + col
         if role >= 0 && role < APP-COUNT {
           gnome-overview = 0
           gnome-appgrid = 0
@@ -772,7 +791,9 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
 
     // Workspace peeks left/right
     let stage-w = 1320
+    let stage-h = 740
     let stage-x = (desk-fb-w - stage-w) / 2
+    let stage-y = 128
     if mx < stage-x - 20 && wm-active-ws > 0 {
       wm-switch-ws(wm-active-ws - 1)
       return
@@ -782,7 +803,47 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
       return
     }
 
-    // Clicking inside central stage exits overview
+    // Hit-test individual window preview cards (close button or click-to-focus)
+    let cnt = wm-count-ws(wm-active-ws)
+    if cnt > 0 {
+      let cols = 2
+      if cnt == 1 { cols = 1 }
+      else if cnt >= 5 { cols = 3 }
+      let rows = (cnt + cols - 1) / cols
+      let pad-x = 34
+      let pad-y = 50
+      let card-w = (stage-w - pad-x * (cols + 1)) / cols
+      let card-h = (stage-h - pad-y * (rows + 1)) / rows
+      if card-w > 590 { card-w = 590 }
+      if card-h > 300 { card-h = 300 }
+      let start-x = stage-x + (stage-w - (cols * card-w + (cols - 1) * pad-x)) / 2
+      let start-y = stage-y + (stage-h - (rows * card-h + (rows - 1) * pad-y)) / 2 - 8
+      let k = 0
+      let i = 0
+      while i < WM-MAX-WINS {
+        if wm-get(i, W-ACTIVE) != 0 && wm-get(i, W-WS) == wm-active-ws {
+          let col = k % cols
+          let row = k / cols
+          let cx = start-x + col * (card-w + pad-x)
+          let cy = start-y + row * (card-h + pad-y)
+          if mx >= cx && mx < cx + card-w && my >= cy && my < cy + card-h {
+            if mx >= cx + card-w - 30 && my < cy + 30 {
+              wm-close(i)
+              desk-dirty = 1
+              return
+            }
+            wm-focus(i)
+            gnome-overview = 0
+            desk-dirty = 1
+            return
+          }
+          k += 1
+        }
+        i += 1
+      }
+    }
+
+    // Clicking empty stage exits overview
     gnome-overview = 0
     desk-dirty = 1
     return

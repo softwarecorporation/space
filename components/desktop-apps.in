@@ -447,7 +447,10 @@ fn term-exec-cmd(cmd: Int) -> void {
     if desk-cstr-eq(target, desk-cstr-ptr("sysmon")) != 0 { wm-open-app(APP-SYSMON); return }
     if desk-cstr-eq(target, desk-cstr-ptr("settings")) != 0 { wm-open-app(APP-SETTINGS); return }
     if desk-cstr-eq(target, desk-cstr-ptr("clock")) != 0 { wm-open-app(APP-CLOCK); return }
-    term-push-line(desk-cstr-ptr("open: files|notes|calc|sysmon|settings|clock"))
+    if desk-cstr-eq(target, desk-cstr-ptr("hex")) != 0 { wm-open-app(APP-HEX); return }
+    if desk-cstr-eq(target, desk-cstr-ptr("tasks")) != 0 { wm-open-app(APP-TASKS); return }
+    if desk-cstr-eq(target, desk-cstr-ptr("graph")) != 0 { wm-open-app(APP-GRAPH); return }
+    term-push-line(desk-cstr-ptr("open: files|notes|calc|sysmon|settings|clock|hex|tasks|graph"))
     return
   }
   term-push-line(desk-cstr-ptr("unknown command (try: help)"))
@@ -1283,7 +1286,10 @@ fn app-render(role: Int, cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   if role == APP-CALC { app-render-calc(cx, cy, cw, ch); return }
   if role == APP-SYSMON { app-render-sysmon(cx, cy, cw, ch); return }
   if role == APP-SETTINGS { app-render-settings(cx, cy, cw, ch); return }
-  app-render-clock(cx, cy, cw, ch)
+  if role == APP-CLOCK { app-render-clock(cx, cy, cw, ch); return }
+  if role == APP-HEX { app-render-hex(cx, cy, cw, ch); return }
+  if role == APP-TASKS { app-render-tasks(cx, cy, cw, ch); return }
+  app-render-graph(cx, cy, cw, ch)
   return
 }
 
@@ -1293,6 +1299,8 @@ fn app-click(role: Int, cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) ->
   if role == APP-CALC { app-click-calc(cx, cy, cw, ch, mx, my); return }
   if role == APP-SETTINGS { app-click-settings(cx, cy, cw, ch, mx, my); return }
   if role == APP-CLOCK { app-click-clock(cx, cy, cw, ch, mx, my); return }
+  if role == APP-HEX { app-click-hex(cx, cy, cw, ch, mx, my); return }
+  if role == APP-TASKS { app-click-tasks(cx, cy, cw, ch, mx, my); return }
   return
 }
 
@@ -1300,5 +1308,6 @@ fn app-key(role: Int, ch: Int) -> void {
   if role == APP-TERMINAL { app-key-terminal(ch); return }
   if role == APP-NOTES { app-key-notes(ch); return }
   if role == APP-CALC { app-key-calc(ch); return }
+  if role == APP-TASKS { app-key-tasks(ch); return }
   return
 }

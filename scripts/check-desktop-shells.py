@@ -188,6 +188,11 @@ def main():
         assert img_ov.getpixel((200, 100)) == (0x1D, 0x1D, 0x20), "Overview backdrop mismatch"
         print("[3/7] Captured GNOME Activities Overview + Dash")
 
+        # GNOME Show Apps 5x2 Grid (Ctrl+A)
+        send_and_wait_frame(b"\x01", "m=0 ov=1 qs=0 cal=0")
+        capture(mon, out_dir / "frame.ppm", out_dir / "gnome-appgrid.png")
+        send_and_wait_frame(b"\x01", "m=0 ov=1 qs=0 cal=0")
+
         # Live inline math search inside GNOME Overview
         send_and_wait_frame(b"24*7+12", "m=0 ov=1 qs=0 cal=0 bar=1 q=7")
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-overview-search.png")
@@ -219,11 +224,15 @@ def main():
         send_and_wait_frame(b"24*7+12", "m=1 ov=0 qs=0 cal=0 bar=1 q=7")
         capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-calc.png")
 
+        # Clear query and test inline shell "> mem" + Enter
+        send_and_wait_frame(b"\x08" * 7 + b"> mem\r", "m=1 ov=0 qs=0 cal=0 bar=1 q=5")
+        capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-shell.png")
+
         # Dismiss Alpenglowed Command Bar (Esc) -> 2-Column Tiled Workspace
         send_and_wait_frame(b"\x1b", "m=1 ov=0 qs=0 cal=0 bar=0")
         capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-tiled.png")
 
-        # Exit desktop (Ctrl+Q) and launch gnome-apps showcase (Files, Calc, SysMon, Settings)
+        # Exit desktop (Ctrl+Q) and launch gnome-apps + gnome-extra showcases
         serial.sendall(b"\x11")
         wait_for(serial, buf, "desktop-sci: exited", timeout=10.0)
         wait_for(serial, buf, "space> ", timeout=10.0)
@@ -234,11 +243,20 @@ def main():
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-apps.png")
         serial.sendall(b"\x11")
         wait_for(serial, buf, "desktop-sci: exited", timeout=10.0)
-        print("[7/7] Captured GNOME Expanded App Surface (Files, Calculator, SysMon, Settings)")
+        wait_for(serial, buf, "space> ", timeout=10.0)
+
+        buf[0] = ""
+        serial.sendall(b"desktop gnome-extra\n")
+        wait_for(serial, buf, "desktop-sci: frame ready", timeout=20.0)
+        time.sleep(0.15)
+        capture(mon, out_dir / "frame.ppm", out_dir / "gnome-extra.png")
+        serial.sendall(b"\x11")
+        wait_for(serial, buf, "desktop-sci: exited", timeout=10.0)
+        print("[7/7] Captured GNOME Expanded App Surface (10 apps incl. Hex, Tasks, Component Graph)")
 
         serial.close()
         mon.close()
-        print(f"PASS: GNOME + Alpenglowed + 7 apps verified ({out_dir})")
+        print(f"PASS: GNOME + Alpenglowed + 10 apps verified ({out_dir})")
     finally:
         proc.terminate()
         try:

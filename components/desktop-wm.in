@@ -298,7 +298,10 @@ fn wm-open-app(role: Int) -> Int {
   if role == APP-CALC { return wm-create(role, desk-cstr-ptr("Calculator"), 760 + off, top + 30 + off, 380, 520) }
   if role == APP-SYSMON { return wm-create(role, desk-cstr-ptr("System Monitor"), 520 + off, top + 30 + off, 780, 520) }
   if role == APP-SETTINGS { return wm-create(role, desk-cstr-ptr("Settings"), 260 + off, top + 24 + off, 860, 560) }
-  return wm-create(APP-CLOCK, desk-cstr-ptr("Clocks"), 620 + off, top + 40 + off, 560, 440)
+  if role == APP-CLOCK { return wm-create(APP-CLOCK, desk-cstr-ptr("Clocks"), 620 + off, top + 40 + off, 560, 440) }
+  if role == APP-HEX { return wm-create(APP-HEX, desk-cstr-ptr("Hex Inspector"), 140 + off, top + 24 + off, 880, 520) }
+  if role == APP-TASKS { return wm-create(APP-TASKS, desk-cstr-ptr("Tasks"), 540 + off, top + 30 + off, 640, 500) }
+  return wm-create(APP-GRAPH, desk-cstr-ptr("Component Graph"), 200 + off, top + 26 + off, 920, 540)
 }
 
 fn wm-hit-test(mx: Int, my: Int) -> Int {
