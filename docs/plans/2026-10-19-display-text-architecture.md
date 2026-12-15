@@ -18,7 +18,9 @@ The shell keeps strings local and imports `ttf-advance-px` and `ttf-draw-char-aa
 The existing kernel-linked renderer owns the font, scratch space and 256 reusable
 mask slots (up to 4096 bytes each). This does not isolate font parsing.
 
-`SpaceSans.ttf` is an internal subset, not a general Unicode font. Each face
+`SpaceGeist.ttf` is an internal desktop subset, not a general Unicode font
+(`assets/fonts/SpaceSans.ttf` retains the original 96-glyph SpaceSans metrics
+used by the Darwin AppKit `NSFont` fixture). Each face in `SpaceGeist.ttf`
 has 211 mappings: printable ASCII, Latin-1 printable characters except soft
 hyphen, selected letters, punctuation, arrows and currency. `text-utf8.in`
 reserves codes from 0x4000 for internal face offsets and rejects incoming text
@@ -31,7 +33,7 @@ joins the existing regular and mono files. Regenerate with fontTools 4.69.1:
 
 ```sh
 python3 scripts/pack-ttf-asset.py generate
-python3 scripts/pack-ttf-asset.py export-in assets/fonts/SpaceSans.ttf --var-name space-font-spacesans -o components/font-asset-spacesans.in
+python3 scripts/pack-ttf-asset.py export-in assets/fonts/SpaceGeist.ttf --var-name space-font-spacesans -o components/font-asset-spacesans.in
 ```
 
 `check-ttf-font.py` exercises native metrics, coverage and cache reuse.

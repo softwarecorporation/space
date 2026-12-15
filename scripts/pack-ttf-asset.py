@@ -455,8 +455,8 @@ def main() -> int:
     p_veri.add_argument("font", help="Path to .ttf or .otf font")
     p_veri.set_defaults(func=cmd_verify)
 
-    p_gen = sub.add_parser("generate", help="Generate Space TrueType vector font")
-    p_gen.add_argument("-o", "--output", default="assets/fonts/SpaceSans.ttf", help="Output path")
+    p_gen = sub.add_parser("generate", help="Generate Space Geist TrueType vector font bundle")
+    p_gen.add_argument("-o", "--output", default="assets/fonts/SpaceGeist.ttf", help="Output path")
     p_gen.set_defaults(func=cmd_generate)
 
     p_exp = sub.add_parser("export-in", help="Export font binary into a .in source file")

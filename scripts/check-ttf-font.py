@@ -67,20 +67,27 @@ def main() -> int:
     # 1. Test pack-ttf-asset.py tool
     print("\n[1/4] Testing TTF/OTF asset packager & inspector...")
     pack_script = ROOT / "scripts/pack-ttf-asset.py"
-    space_font = ROOT / "assets/fonts/SpaceSans.ttf"
+    geist_font = ROOT / "assets/fonts/SpaceGeist.ttf"
 
-    # Ensure font exists
-    if not space_font.exists():
-        rc, out = run([sys.executable, str(pack_script), "generate", "-o", str(space_font)])
+    # Ensure Geist bundle exists
+    if not geist_font.exists():
+        rc, out = run([sys.executable, str(pack_script), "generate", "-o", str(geist_font)])
         if rc != 0:
-            print(f"FAIL: could not generate SpaceSans.ttf:\n{out}")
+            print(f"FAIL: could not generate SpaceGeist.ttf:\n{out}")
             return 1
 
+    rc, out = run([sys.executable, str(pack_script), "verify", str(geist_font)])
+    if rc != 0 or "glyphs=634" not in out:
+        print(f"FAIL: SpaceGeist.ttf verification failed:\n{out}")
+        return 1
+    print("  ok: SpaceGeist.ttf verified successfully (634 glyphs)")
+
+    space_font = ROOT / "assets/fonts/SpaceSans.ttf"
     rc, out = run([sys.executable, str(pack_script), "verify", str(space_font)])
-    if rc != 0:
+    if rc != 0 or "glyphs=96" not in out:
         print(f"FAIL: SpaceSans.ttf verification failed:\n{out}")
         return 1
-    print("  ok: SpaceSans.ttf verified successfully")
+    print("  ok: SpaceSans.ttf verified successfully (96 glyphs)")
 
     # Check host fonts if present
     for host_font in (
