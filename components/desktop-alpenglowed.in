@@ -1,0 +1,580 @@
+package space.app
+
+// ============================================================================
+// Space Alpenglowed Desktop Mode (Design Reference: softwarecorporation/alpenglowed)
+// ============================================================================
+// Keyboard-centric obsidian desktop with floating status pills, centered
+// 750x475 command bar (inline math calculator, inline `> shell`, `/ file`
+// search, 38px rows with #2a2a30 highlight and amber accent, 52px action
+// capsule bar), and 2-column tiled / floating window stage.
+
+const ALP-BG = 0x00161619
+const ALP-SURFACE = 0x001C1C20
+const ALP-BAR = 0x00161618
+const ALP-BORDER = 0x002C2C31
+const ALP-DIVIDER = 0x00252529
+const ALP-ROW-SEL = 0x002A2A30
+const ALP-TILE = 0x0025252B
+const ALP-TEXT = 0x00EBEBEF
+const ALP-TEXT-SEC = 0x008C8C96
+const ALP-TEXT-MUTED = 0x00585862
+const ALP-AMBER = 0x00F8BD38
+const ALP-KEYCAP = 0x002A2A30
+const ALP-KEYCAP-BD = 0x0034343B
+
+// Command bar action entries: 0..6 are the 7 native apps; 7..10 are DE actions.
+const ALP-ACTION-COUNT = 11
+
+var alp-bar-open: Int = 1
+var alp-query: Int = 0
+var alp-query-len: Int = 0
+var alp-sel: Int = 0
+var alp-shell-out: Int = 0
+var alp-shell-has-out: Int = 0
+
+fn alp-init() -> void {
+  alp-query = desk-alloc(80)
+  alp-shell-out = desk-alloc(128)
+  store8(alp-query, 0)
+  store8(alp-shell-out, 0)
+  alp-query-len = 0
+  alp-sel = 0
+  alp-bar-open = 1
+  alp-shell-has-out = 0
+  return
+}
+
+fn alp-item-title(idx: Int) -> Int {
+  if idx < APP-COUNT { return desk-app-name(idx) }
+  if idx == 7 { return desk-cstr-ptr("Toggle Tiling / Floating Layout") }
+  if idx == 8 { return desk-cstr-ptr("Switch Desktop Shell to GNOME") }
+  if idx == 9 { return desk-cstr-ptr("New Terminal Window") }
+  return desk-cstr-ptr("Exit Desktop Session")
+}
+
+fn alp-item-kind(idx: Int) -> Int {
+  if idx < APP-COUNT { return desk-cstr-ptr("Application") }
+  if idx == 8 { return desk-cstr-ptr("Desktop Shell") }
+  return desk-cstr-ptr("Action")
+}
+
+fn alp-item-icon(idx: Int) -> Int {
+  if idx < APP-COUNT { return idx }
+  if idx == 9 { return APP-TERMINAL }
+  return APP-SETTINGS
+}
+
+fn alp-exec-item(idx: Int) -> void {
+  if idx < APP-COUNT {
+    alp-bar-open = 0
+    wm-open-app(idx)
+    if desk-layout-mode == LAYOUT-TILED { wm-retile() }
+    desk-dirty = 1
+    return
+  }
+  if idx == 7 {
+    desk-layout-mode = 1 - desk-layout-mode
+    if desk-layout-mode == LAYOUT-TILED { wm-retile() }
+    alp-bar-open = 0
+    desk-dirty = 1
+    return
+  }
+  if idx == 8 {
+    desk-switch-shell(SHELL-GNOME)
+    return
+  }
+  if idx == 9 {
+    alp-bar-open = 0
+    wm-create(APP-TERMINAL, desk-cstr-ptr("Terminal"), 120, 90, 760, 500)
+    desk-dirty = 1
+    return
+  }
+  desk-running = 0
+  return
+}
+
+// Draw a rounded status pill and return its total width.
+fn alp-draw-pill(x: Int, y: Int, label: Int, val: Int, accent-dot: Int) -> Int {
+  let lw = desk-text-w(label, 13)
+  let vw = 0
+  if val != 0 { vw = desk-text-w(val, 13) + 8 }
+  let dot-w = 0
+  if accent-dot != 0 { dot-w = 14 }
+  let pw = 24 + dot-w + lw + vw
+  desk-fill-rrect(x, y, pw, 30, 15, ALP-SURFACE)
+  desk-stroke-rrect(x, y, pw, 30, 15, ALP-BORDER)
+  let tx = x + 12
+  if accent-dot != 0 {
+    desk-fill-circle(tx + 3, y + 15, 4, accent-dot)
+    tx += 14
+  }
+  desk-text(tx, y + 8, label, 13, ALP-TEXT-SEC)
+  if val != 0 {
+    desk-text(tx + lw + 6, y + 8, val, 13, ALP-TEXT)
+  }
+  return pw
+}
+
+// Draw a small keyboard keycap badge.
+fn alp-draw-keycap(x: Int, y: Int, label: Int) -> Int {
+  let tw = desk-text-w(label, 12)
+  let kw = tw + 14
+  if kw < 26 { kw = 26 }
+  desk-fill-rrect(x, y, kw, 24, 6, ALP-KEYCAP)
+  desk-stroke-rrect(x, y, kw, 24, 6, ALP-KEYCAP-BD)
+  desk-text-center(x, y + 5, kw, label, 12, ALP-TEXT-SEC)
+  return kw
+}
+
+// Top Floating Status Pill Strip (Clock, Uptime, Heap, Windows | Layout, Shell, Bar).
+fn alp-render-topbar() -> void {
+  let y = 10
+  let x = 16
+
+  // Brand pill
+  desk-fill-rrect(x, y, 146, 30, 15, ALP-SURFACE)
+  desk-stroke-rrect(x, y, 146, 30, 15, ALP-AMBER)
+  desk-fill-circle(x + 15, y + 15, 4, ALP-AMBER)
+  desk-text(x + 26, y + 8, desk-cstr-ptr("ALPENGLOW"), 13, ALP-AMBER)
+  x += 156
+
+  // Clock pill
+  x += alp-draw-pill(x, y, desk-cstr-ptr("UTC"), desk-short-clock-buf, 0) + 10
+
+  // Uptime pill
+  let up = ticks-now() / 100
+  let p = desk-fmt-dec(term-scratch, up)
+  desk-cstr-copy(term-scratch + p, desk-cstr-ptr("s"), 4)
+  x += alp-draw-pill(x, y, desk-cstr-ptr("UP"), term-scratch, 0) + 10
+
+  // Heap free pill
+  let fm = mem-heap-free() / (1024 * 1024)
+  let p2 = desk-fmt-dec(term-scratch + 32, fm)
+  desk-cstr-copy(term-scratch + 32 + p2, desk-cstr-ptr(" MiB"), 8)
+  x += alp-draw-pill(x, y, desk-cstr-ptr("MEM"), term-scratch + 32, 0x0033D17A) + 10
+
+  // Windows count pill
+  desk-fmt-dec(term-scratch + 64, wm-count-open())
+  alp-draw-pill(x, y, desk-cstr-ptr("WIN"), term-scratch + 64, 0)
+
+  // Right interactive control pills
+  let rx = desk-fb-w - 16
+  // BAR pill
+  let bar-w = 78
+  rx -= bar-w
+  let bar-bd = ALP-BORDER
+  let bar-dot = ALP-TEXT-MUTED
+  if alp-bar-open != 0 { bar-bd = ALP-AMBER; bar-dot = ALP-AMBER }
+  desk-fill-rrect(rx, y, bar-w, 30, 15, ALP-SURFACE)
+  desk-stroke-rrect(rx, y, bar-w, 30, 15, bar-bd)
+  desk-fill-circle(rx + 15, y + 15, 4, bar-dot)
+  desk-text(rx + 26, y + 8, desk-cstr-ptr("BAR"), 13, ALP-TEXT)
+
+  // GNOME shell switcher pill
+  let sh-w = 98
+  rx -= sh-w + 10
+  desk-fill-rrect(rx, y, sh-w, 30, 15, ALP-SURFACE)
+  desk-stroke-rrect(rx, y, sh-w, 30, 15, ALP-BORDER)
+  desk-fill-circle(rx + 15, y + 15, 4, 0x003584E4)
+  desk-text(rx + 26, y + 8, desk-cstr-ptr("GNOME"), 13, ALP-TEXT)
+
+  // Layout pill (TILED / FLOAT)
+  let ly-w = 96
+  rx -= ly-w + 10
+  let ly-lbl = desk-cstr-ptr("TILED")
+  let ly-col = ALP-AMBER
+  if desk-layout-mode == LAYOUT-FLOATING { ly-lbl = desk-cstr-ptr("FLOAT"); ly-col = ALP-TEXT-SEC }
+  desk-fill-rrect(rx, y, ly-w, 30, 15, ALP-SURFACE)
+  desk-stroke-rrect(rx, y, ly-w, 30, 15, ALP-BORDER)
+  desk-text-center(rx, y + 8, ly-w, ly-lbl, 13, ly-col)
+  return
+}
+
+// Alpenglowed Minimal Window Frame (32px header, amber active border).
+fn alp-render-window(idx: Int) -> void {
+  let wx = wm-get(idx, W-X)
+  let wy = wm-get(idx, W-Y)
+  let ww = wm-get(idx, W-W)
+  let wh = wm-get(idx, W-H)
+  let role = wm-get(idx, W-ROLE)
+  let focused = 0
+  if idx == wm-focused && alp-bar-open == 0 { focused = 1 }
+
+  let bd = ALP-BORDER
+  if focused != 0 { bd = ALP-AMBER }
+  desk-fill-rrect(wx, wy, ww, wh, 10, ALP-BAR)
+  desk-fill-rrect-top(wx, wy, ww, 32, 10, ALP-SURFACE)
+  desk-hline(wx + 1, wy + 32, ww - 2, ALP-DIVIDER)
+
+  desk-draw-icon(role, wx + 10, wy + 7, 18)
+  let ttl-col = ALP-TEXT-SEC
+  if focused != 0 { ttl-col = ALP-TEXT }
+  desk-text(wx + 36, wy + 8, wm-get(idx, W-TITLE), 14, ttl-col)
+
+  // Minimal close dot/x on right
+  desk-fill-rrect(wx + ww - 28, wy + 6, 20, 20, 6, ALP-TILE)
+  desk-text-center(wx + ww - 28, wy + 8, 20, desk-cstr-ptr("x"), 12, ALP-TEXT-SEC)
+
+  app-render(role, wx + 1, wy + 33, ww - 2, wh - 34)
+  desk-stroke-rrect(wx, wy, ww, wh, 10, bd)
+  return
+}
+
+fn alp-render-windows() -> void {
+  let last-z = -1
+  let pass = 0
+  while pass < WM-MAX-WINS {
+    let best = -1
+    let best-z = 0x7FFFFFFF
+    let i = 0
+    while i < WM-MAX-WINS {
+      if wm-is-visible(i) != 0 {
+        let z = wm-get(i, W-Z)
+        if z > last-z && z < best-z { best-z = z; best = i }
+      }
+      i += 1
+    }
+    if best < 0 { return }
+    alp-render-window(best)
+    last-z = best-z
+    pass += 1
+  }
+  return
+}
+
+// Centered 750x475 Raycast/Alpenglowed Command Bar.
+fn alp-render-command-bar() -> void {
+  let bw = 750
+  let bh = 475
+  let bx = (desk-fb-w - bw) / 2
+  let by = (desk-fb-h - bh) / 2 - 20
+
+  desk-shadow(bx, by, bw, bh, 14)
+  desk-fill-rrect(bx, by, bw, bh, 14, ALP-BAR)
+
+  // 54px Search Header
+  desk-text(bx + 20, by + 16, desk-cstr-ptr(">"), 20, ALP-AMBER)
+  if alp-query-len == 0 {
+    desk-text(bx + 44, by + 18, desk-cstr-ptr("Search apps, > shell command, / files, or math..."), 16, ALP-TEXT-MUTED)
+  } else {
+    let tw = desk-text-n(bx + 44, by + 17, alp-query, alp-query-len, 18, ALP-TEXT)
+    desk-fill(bx + 46 + tw, by + 15, 2, 22, ALP-AMBER)
+  }
+  alp-draw-keycap(bx + bw - 58, by + 15, desk-cstr-ptr("ESC"))
+  desk-hline(bx + 1, by + 54, bw - 2, ALP-DIVIDER)
+
+  let ry = by + 64
+  let max-y = by + bh - 56
+  let visible-rows = 0
+
+  // Inline Shell Mode: "> cmd"
+  if alp-query-len > 0 && load8(alp-query) == 62 {
+    desk-fill-rrect(bx + 14, ry, bw - 28, 72, 10, ALP-SURFACE)
+    desk-stroke-rrect(bx + 14, ry, bw - 28, 72, 10, ALP-BORDER)
+    desk-text(bx + 28, ry + 12, desk-cstr-ptr("INLINE SPACE SHELL"), 12, ALP-AMBER)
+    desk-text(bx + 28, ry + 36, desk-cstr-ptr("Press Enter to run in Terminal or evaluate built-in"), 14, ALP-TEXT)
+    ry += 84
+    if alp-shell-has-out != 0 {
+      desk-fill-rrect(bx + 14, ry, bw - 28, 44, 8, ALP-ROW-SEL)
+      desk-text-mono(bx + 28, ry + 14, alp-shell-out, 64, 0x0057E389)
+    }
+    visible-rows = 1
+  } else if alp-query-len > 0 && load8(alp-query) == 47 {
+    // SparkFS File Search Mode: "/query"
+    let fq = alp-query + 1
+    let f = 0
+    while f < files-count && ry + 38 <= max-y {
+      let nm = files-names + f * FILES-NAME-LEN
+      if desk-contains-ci(nm, fq) != 0 {
+        if visible-rows == alp-sel {
+          desk-fill-rrect(bx + 10, ry, bw - 20, 38, 8, ALP-ROW-SEL)
+          desk-fill-rrect(bx + 10, ry + 7, 3, 24, 2, ALP-AMBER)
+        }
+        desk-fill-rrect(bx + 22, ry + 8, 22, 22, 5, ALP-TILE)
+        desk-fill-rrect(bx + 27, ry + 12, 12, 14, 2, 0x0062A0EA)
+        desk-text(bx + 54, ry + 11, nm, 14, ALP-TEXT)
+        desk-text-right(bx + bw - 24, ry + 12, desk-cstr-ptr("SparkFS File"), 12, ALP-TEXT-MUTED)
+        ry += 40
+        visible-rows += 1
+      }
+      f += 1
+    }
+  } else {
+    // Live Inline Calculator Hero Card when query evaluates as math
+    if alp-query-len > 0 {
+      let mv = desk-calc-eval(alp-query, alp-query-len, 1)
+      if desk-calc-err == 0 {
+        desk-fill-rrect(bx + 14, ry, bw - 28, 86, 10, ALP-SURFACE)
+        desk-stroke-rrect(bx + 14, ry, bw - 28, 86, 10, ALP-AMBER)
+        desk-text(bx + 28, ry + 12, desk-cstr-ptr("CALCULATOR"), 12, ALP-TEXT-MUTED)
+        desk-text-n(bx + 28, ry + 36, alp-query, alp-query-len, 20, ALP-TEXT-SEC)
+        desk-fmt-dec(desk-num-buf, mv)
+        desk-text-right(bx + bw - 30, ry + 26, desk-num-buf, 34, ALP-AMBER)
+        ry += 98
+        visible-rows += 1
+      }
+    }
+
+    // Filtered 38px Action & Application Rows
+    let i = 0
+    while i < ALP-ACTION-COUNT && ry + 38 <= max-y {
+      let title = alp-item-title(i)
+      if alp-query-len == 0 || desk-contains-ci(title, alp-query) != 0 {
+        if visible-rows == alp-sel {
+          desk-fill-rrect(bx + 10, ry, bw - 20, 38, 8, ALP-ROW-SEL)
+          desk-fill-rrect(bx + 10, ry + 7, 3, 24, 2, ALP-AMBER)
+        }
+        desk-fill-rrect(bx + 22, ry + 8, 22, 22, 5, ALP-TILE)
+        desk-draw-icon(alp-item-icon(i), bx + 23, ry + 9, 20)
+        let fg = ALP-TEXT
+        if visible-rows != alp-sel { fg = 0x00D4D4DC }
+        desk-text(bx + 54, ry + 11, title, 14, fg)
+        desk-text-right(bx + bw - 24, ry + 12, alp-item-kind(i), 12, ALP-TEXT-MUTED)
+        ry += 40
+        visible-rows += 1
+      }
+      i += 1
+    }
+  }
+
+  // 52px Bottom Action Capsule Bar
+  let fy = by + bh - 52
+  desk-fill-rrect-bot(bx + 1, fy, bw - 2, 51, 13, 0x001A1A1E)
+  desk-hline(bx + 1, fy, bw - 2, ALP-DIVIDER)
+  desk-fill-circle(bx + 24, fy + 26, 4, ALP-AMBER)
+  let cw = desk-text-dec(bx + 36, fy + 19, visible-rows, 13, ALP-TEXT-SEC)
+  desk-text(bx + 40 + cw, fy + 19, desk-cstr-ptr("results"), 13, ALP-TEXT-MUTED)
+
+  // Right keycap action hints
+  let kx = bx + bw - 20
+  alp-draw-keycap(kx - 34, fy + 14, desk-cstr-ptr("F6"))
+  desk-text-right(kx - 42, fy + 19, desk-cstr-ptr("GNOME"), 13, ALP-TEXT-SEC)
+  let kx2 = kx - 134
+  alp-draw-keycap(kx2 - 34, fy + 14, desk-cstr-ptr("F5"))
+  desk-text-right(kx2 - 42, fy + 19, desk-cstr-ptr("Tile"), 13, ALP-TEXT-SEC)
+  let kx3 = kx2 - 104
+  alp-draw-keycap(kx3 - 44, fy + 14, desk-cstr-ptr("RET"))
+  desk-text-right(kx3 - 52, fy + 19, desk-cstr-ptr("Open"), 13, ALP-TEXT)
+
+  desk-stroke-rrect(bx, by, bw, bh, 14, ALP-BORDER)
+  return
+}
+
+fn alp-render() -> void {
+  desk-rtc-refresh()
+  // Deep obsidian vertical ambient gradient
+  desk-grad-v(0, 0, desk-fb-w, desk-fb-h, 0x0018181D, 0x00131316)
+  alp-render-windows()
+  alp-render-topbar()
+  if alp-bar-open != 0 {
+    alp-render-command-bar()
+  }
+  return
+}
+
+fn alp-match-count() -> Int {
+  if alp-query-len > 0 && load8(alp-query) == 47 {
+    let c = 0
+    let f = 0
+    while f < files-count {
+      if desk-contains-ci(files-names + f * FILES-NAME-LEN, alp-query + 1) != 0 { c += 1 }
+      f += 1
+    }
+    return c
+  }
+  let c = 0
+  let i = 0
+  while i < ALP-ACTION-COUNT {
+    if alp-query-len == 0 || desk-contains-ci(alp-item-title(i), alp-query) != 0 { c += 1 }
+    i += 1
+  }
+  return c
+}
+
+fn alp-activate-selected() -> void {
+  // Inline shell "> cmd"
+  if alp-query-len > 0 && load8(alp-query) == 62 {
+    let cmd = alp-query + 1
+    while load8(cmd) == 32 { cmd += 1 }
+    if load8(cmd) != 0 {
+      term-exec-cmd(cmd)
+      if term-line-count > 0 {
+        desk-cstr-copy(alp-shell-out, term-lines + (term-line-count - 1) * TERM-LINE-LEN, 120)
+        alp-shell-has-out = 1
+      }
+      desk-dirty = 1
+    }
+    return
+  }
+  // Inline math expression -> open Calculator with result
+  if alp-query-len > 0 && load8(alp-query) != 47 {
+    let mv = desk-calc-eval(alp-query, alp-query-len, 1)
+    if desk-calc-err == 0 {
+      calc-len = desk-cstr-copy(calc-buf, alp-query, 64)
+      calc-eval-now()
+      alp-bar-open = 0
+      wm-open-app(APP-CALC)
+      if desk-layout-mode == LAYOUT-TILED { wm-retile() }
+      desk-dirty = 1
+      return
+    }
+  }
+  // SparkFS file match -> open Files with that item selected
+  if alp-query-len > 0 && load8(alp-query) == 47 {
+    let vis = 0
+    let f = 0
+    while f < files-count {
+      if desk-contains-ci(files-names + f * FILES-NAME-LEN, alp-query + 1) != 0 {
+        if vis == alp-sel {
+          files-sel = f
+          files-load-preview()
+          alp-bar-open = 0
+          wm-open-app(APP-FILES)
+          if desk-layout-mode == LAYOUT-TILED { wm-retile() }
+          desk-dirty = 1
+          return
+        }
+        vis += 1
+      }
+      f += 1
+    }
+    return
+  }
+  // Standard action/app row
+  let vis = 0
+  let i = 0
+  while i < ALP-ACTION-COUNT {
+    if alp-query-len == 0 || desk-contains-ci(alp-item-title(i), alp-query) != 0 {
+      if vis == alp-sel {
+        alp-exec-item(i)
+        return
+      }
+      vis += 1
+    }
+    i += 1
+  }
+  return
+}
+
+fn alp-handle-click(mx: Int, my: Int) -> void {
+  // Top floating pill strip clicks (y < 46)
+  if my < 46 {
+    let rx = desk-fb-w - 16
+    if mx >= rx - 78 && mx < rx {
+      alp-bar-open = 1 - alp-bar-open
+      desk-dirty = 1
+      return
+    }
+    if mx >= rx - 186 && mx < rx - 88 {
+      desk-switch-shell(SHELL-GNOME)
+      return
+    }
+    if mx >= rx - 292 && mx < rx - 196 {
+      desk-layout-mode = 1 - desk-layout-mode
+      if desk-layout-mode == LAYOUT-TILED { wm-retile() }
+      desk-dirty = 1
+      return
+    }
+    return
+  }
+
+  // Command bar clicks
+  if alp-bar-open != 0 {
+    let bw = 750
+    let bh = 475
+    let bx = (desk-fb-w - bw) / 2
+    let by = (desk-fb-h - bh) / 2 - 20
+    if mx < bx || mx >= bx + bw || my < by || my >= by + bh {
+      alp-bar-open = 0
+      desk-dirty = 1
+      return
+    }
+    if my >= by + 64 && my < by + bh - 56 {
+      let row = (my - (by + 64)) / 40
+      if row >= 0 && row < alp-match-count() {
+        alp-sel = row
+        alp-activate-selected()
+      }
+    }
+    return
+  }
+
+  // Normal window hit-testing
+  let hit = wm-hit-test(mx, my)
+  if hit < 0 { return }
+  wm-focus(hit)
+  let wx = wm-get(hit, W-X)
+  let wy = wm-get(hit, W-Y)
+  let ww = wm-get(hit, W-W)
+  let wh = wm-get(hit, W-H)
+  if my >= wy && my < wy + 32 {
+    if mx >= wx + ww - 32 { wm-close(hit); return }
+    if desk-layout-mode == LAYOUT-FLOATING {
+      wm-drag-win = hit
+      wm-drag-ox = mx - wx
+      wm-drag-oy = my - wy
+    }
+    return
+  }
+  app-click(wm-get(hit, W-ROLE), wx + 1, wy + 33, ww - 2, wh - 34, mx, my)
+  return
+}
+
+fn alp-handle-key(ch: Int) -> Int {
+  // Tab (9) or F1 (140) toggles Command Bar
+  if ch == 9 || ch == 140 {
+    alp-bar-open = 1 - alp-bar-open
+    desk-dirty = 1
+    return 1
+  }
+  // Escape (27): unfocus/hide command bar first; second Esc exits desktop
+  if ch == 27 {
+    if alp-bar-open != 0 {
+      alp-bar-open = 0
+      desk-dirty = 1
+      return 1
+    }
+    return 0
+  }
+  if alp-bar-open != 0 {
+    if ch == 128 { // Up arrow
+      if alp-sel > 0 { alp-sel -= 1; desk-dirty = 1 }
+      return 1
+    }
+    if ch == 131 { // Down arrow
+      let max-r = alp-match-count()
+      if alp-sel + 1 < max-r { alp-sel += 1; desk-dirty = 1 }
+      return 1
+    }
+    if ch == 10 || ch == 13 {
+      alp-activate-selected()
+      return 1
+    }
+    if ch == 8 {
+      if alp-query-len > 0 {
+        alp-query-len -= 1
+        store8(alp-query + alp-query-len, 0)
+        alp-sel = 0
+        alp-shell-has-out = 0
+        desk-dirty = 1
+      }
+      return 1
+    }
+    if ch >= 32 && ch < 127 && alp-query-len < 60 {
+      store8(alp-query + alp-query-len, ch)
+      alp-query-len += 1
+      store8(alp-query + alp-query-len, 0)
+      alp-sel = 0
+      alp-shell-has-out = 0
+      desk-dirty = 1
+      return 1
+    }
+    return 1
+  }
+
+  if wm-focused >= 0 {
+    app-key(wm-get(wm-focused, W-ROLE), ch)
+    return 1
+  }
+  return 1
+}

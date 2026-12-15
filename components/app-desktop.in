@@ -1,0 +1,406 @@
+package space.app
+
+// ============================================================================
+// app-desktop (boot kind 49): Space OS Hypermodular SCI v2 Desktop Shell
+// ============================================================================
+// Isolated SCI v2 graphical desktop component (APP-API v1) offering:
+//   1. Nearly 1:1 GNOME Shell (Adwaita Dark) UX — 32px black top bar with
+//      dynamic workspace pills, live CMOS RTC clock + Calendar popover,
+//      Quick Settings popover, Libadwaita window chrome, full Activities
+//      Overview with live search + workspace previews + floating Dash, and
+//      Show Apps grid.
+//   2. Alpenglowed desktop option — obsidian canvas, floating status pills,
+//      centered 750x475 command bar with inline math calculator, inline shell,
+//      SparkFS file search, action capsule bar, and 2-column tiled stage.
+//   3. 7 real interactive native apps: Terminal, Files (SparkFS), Text Editor
+//      (SparkFS /notes.txt), Calculator, System Monitor, Settings, and Clocks.
+//
+// Launch from the Space shell:
+//   desktop gnome          (or runapp desktop gnome)
+//   desktop alpenglowed    (or runapp desktop alpenglowed)
+
+import "desktop-chrome.in"
+import "desktop-wm.in"
+import "desktop-apps.in"
+import "desktop-gnome.in"
+import "desktop-alpenglowed.in"
+
+component AppDesktop {
+  target "x86_64-unknown-none"
+  deterministic true
+  checkpoint none
+
+  capability serial: DebugConsole(write)
+  capability storage: BlockStorage(read, write)
+
+  export entry: AppDesktopEntry
+}
+
+interface AppDesktopEntry {
+  fn app-desktop-entry(cap-info: Int) -> Int
+}
+
+interface DebugConsole {
+  fn write(msg: String) -> void
+}
+
+interface BlockStorage {
+  fn read(lba: Int, count: Int, buf: Int) -> Int
+  fn write(lba: Int, count: Int, buf: Int) -> Int
+}
+
+const COM1 = 0x3F8
+const PS2-DATA = 0x60
+const PS2-STATUS = 0x64
+
+// --- Kernel & APP-API v1 dynamic imports (bound by sci-loader before entry) -
+interrupt fn fb-init(mb-info: Int) -> Int {}
+interrupt fn comp-clip-clear() -> void {}
+interrupt fn fb-draw-char-aa(x: Int, y: Int, ch: Int, color: Int) -> void {}
+interrupt fn fb-draw-char-mono-aa(x: Int, y: Int, ch: Int, color: Int) -> void {}
+interrupt fn text-glyph-advance-raw(face: Int, cp: Int, scale: Int) -> Int {}
+
+interrupt fn fs-read-file(name: Int, buf: Int, max: Int) -> Int {}
+interrupt fn fs-write-file(name: Int, buf: Int, size: Int) -> Int {}
+interrupt fn fs-delete(name: Int) -> Int {}
+interrupt fn sf-lookup-path(path: Int) -> Int {}
+interrupt fn sf-inode-addr(ino: Int) -> Int {}
+interrupt fn sf-inode-block(ino: Int, fbn: Int) -> Int {}
+interrupt fn sf-read-block(bno: Int, buf: Int) -> Int {}
+
+interrupt fn ticks-now() -> Int {}
+interrupt fn mem-heap-free() -> Int {}
+interrupt fn usb-kbd-ready() -> Int {}
+interrupt fn usb-kbd-getchar() -> Int {}
+
+interrupt fn api-write(port: Int, addr: Int) -> void {}
+interrupt fn api-writeline(port: Int, addr: Int) -> void {}
+interrupt fn api-write-dec(port: Int, value: Int) -> void {}
+interrupt fn api-args(cap-info: Int) -> Int {}
+interrupt fn api-heap-base(cap-info: Int) -> Int {}
+interrupt fn api-heap-size(cap-info: Int) -> Int {}
+
+// --- Pointer & PS/2 input state ---
+var ptr-x: Int = 960
+var ptr-y: Int = 540
+var ptr-left: Int = 0
+var ptr-prev-left: Int = 0
+var ptr-cycle: Int = 0
+var ptr-b0: Int = 0
+var ptr-b1: Int = 0
+var kbd-shift: Int = 0
+var kbd-ctrl: Int = 0
+var kbd-ext: Int = 0
+
+// Crisp pointer arrow cursor (drawn last over every rendered frame).
+fn desk-draw-cursor(mx: Int, my: Int) -> void {
+  let row = 0
+  while row < 16 {
+    let w = row + 1
+    if row > 11 { w = 16 - row }
+    desk-pixel(mx, my + row, 0x000000)
+    desk-pixel(mx + w, my + row, 0x000000)
+    let col = 1
+    while col < w {
+      desk-pixel(mx + col, my + row, 0x00FFFFFF)
+      col += 1
+    }
+    row += 1
+  }
+  desk-hline(mx, my + 16, 4, 0x000000)
+  return
+}
+
+// Live switch between GNOME Shell and Alpenglowed without losing open windows!
+fn desk-switch-shell(mode: Int) -> void {
+  desk-shell-mode = mode
+  gnome-overview = 0
+  gnome-close-popovers()
+  if mode == SHELL-ALPENGLOWED {
+    desk-layout-mode = LAYOUT-TILED
+    wm-retile()
+    alp-bar-open = 1
+    api-writeline(COM1, "desktop-sci: switched mode=alpenglowed")
+  } else {
+    desk-layout-mode = LAYOUT-FLOATING
+    api-writeline(COM1, "desktop-sci: switched mode=gnome")
+  }
+  desk-dirty = 1
+  return
+}
+
+// PS/2 Set-1 scancode lookup using compact ASCII string tables (zero slice indexing).
+const SC-LOWER = "??1234567890-=??qwertyuiop[]??asdfghjkl;'`?\\zxcvbnm,./?*? "
+const SC-UPPER = "??!@#$%^&*()_+??QWERTYUIOP{}??ASDFGHJKL:\"~?|ZXCVBNM<>??*? "
+
+fn desk-ps2-decode(sc: Int) -> Int {
+  if sc == 0xE0 { kbd-ext = 1; return -1 }
+  if kbd-ext != 0 {
+    kbd-ext = 0
+    if sc == 0x48 { return 128 } // Up
+    if sc == 0x50 { return 131 } // Down
+    if sc == 0x4B { return 129 } // Left
+    if sc == 0x4D { return 130 } // Right
+    if sc == 0x5B || sc == 0x5C { return 9 } // Super/Meta -> Overview / Bar
+    return -1
+  }
+  if sc == 0x2A || sc == 0x36 { kbd-shift = 1; return -1 }
+  if sc == 0xAA || sc == 0xB6 { kbd-shift = 0; return -1 }
+  if sc == 0x1D { kbd-ctrl = 1; return -1 }
+  if sc == 0x9D { kbd-ctrl = 0; return -1 }
+  if (sc & 0x80) != 0 { return -1 } // Key release
+
+  if sc == 0x01 { return 27 }  // Escape
+  if sc == 0x0E { return 8 }   // Backspace
+  if sc == 0x0F { return 9 }   // Tab
+  if sc == 0x1C { return 10 }  // Enter
+  if sc == 0x3B { return 140 } // F1 -> Overview / Bar
+  if sc == 0x3F { return 144 } // F5 -> Toggle Tile/Float
+  if sc == 0x40 { return 145 } // F6 -> Switch GNOME <-> Alpenglowed
+
+  if sc >= 2 && sc <= 57 {
+    let tab = desk-cstr-ptr(SC-LOWER)
+    if kbd-shift != 0 { tab = desk-cstr-ptr(SC-UPPER) }
+    let ch = load8(tab + sc)
+    if ch == 63 && sc != 53 { return -1 }
+    if kbd-ctrl != 0 && ch >= 97 && ch <= 122 {
+      return ch - 96 // Ctrl+A..Z (e.g. Ctrl+S = 19)
+    }
+    return ch
+  }
+  return -1
+}
+
+fn desk-handle-key(ch: Int) -> void {
+  if ch < 0 { return }
+  // Global shell shortcuts
+  if ch == 144 { // F5: toggle tiled / floating
+    desk-layout-mode = 1 - desk-layout-mode
+    if desk-layout-mode == LAYOUT-TILED { wm-retile() }
+    desk-dirty = 1
+    return
+  }
+  if ch == 145 { // F6: switch GNOME <-> Alpenglowed
+    desk-switch-shell(1 - desk-shell-mode)
+    return
+  }
+  let consumed = 0
+  if desk-shell-mode == SHELL-GNOME {
+    consumed = gnome-handle-key(ch)
+  } else {
+    consumed = alp-handle-key(ch)
+  }
+  if ch == 27 && consumed == 0 {
+    desk-running = 0
+  }
+  return
+}
+
+fn desk-poll-input() -> void {
+  // Drain PS/2 controller (both mouse and keyboard bytes)
+  let guard = 0
+  while guard < 64 && (inb(PS2-STATUS) & 0x01) != 0 {
+    let st = inb(PS2-STATUS)
+    let b = inb(PS2-DATA)
+    if (st & 0x20) != 0 {
+      // PS/2 Mouse packet
+      if ptr-cycle == 0 {
+        if (b & 0x08) != 0 { ptr-b0 = b; ptr-cycle = 1 }
+      } else if ptr-cycle == 1 {
+        ptr-b1 = b; ptr-cycle = 2
+      } else {
+        ptr-cycle = 0
+        ptr-left = ptr-b0 & 0x01
+        let dx = ptr-b1
+        if (ptr-b0 & 0x10) != 0 { dx -= 256 }
+        let dy = b
+        if (ptr-b0 & 0x20) != 0 { dy -= 256 }
+        dy = -dy
+        ptr-x += dx
+        ptr-y += dy
+        if ptr-x < 0 { ptr-x = 0 }
+        if ptr-x >= desk-fb-w { ptr-x = desk-fb-w - 1 }
+        if ptr-y < 0 { ptr-y = 0 }
+        if ptr-y >= desk-fb-h { ptr-y = desk-fb-h - 1 }
+        if wm-drag-win >= 0 {
+          if ptr-left != 0 {
+            let ny = ptr-y - wm-drag-oy
+            if ny < desk-topbar-h() { ny = desk-topbar-h() }
+            wm-set(wm-drag-win, W-X, ptr-x - wm-drag-ox)
+            wm-set(wm-drag-win, W-Y, ny)
+          } else {
+            wm-drag-win = -1
+          }
+        }
+        if ptr-left != 0 && ptr-prev-left == 0 {
+          if desk-shell-mode == SHELL-GNOME { gnome-handle-click(ptr-x, ptr-y) }
+          else { alp-handle-click(ptr-x, ptr-y) }
+        }
+        ptr-prev-left = ptr-left
+        desk-dirty = 1
+      }
+    } else {
+      let key = desk-ps2-decode(b)
+      if key >= 0 { desk-handle-key(key) }
+    }
+    guard += 1
+  }
+
+  // USB HID keyboard
+  if usb-kbd-ready() != 0 {
+    let uch = usb-kbd-getchar()
+    if uch >= 0 { desk-handle-key(uch) }
+  }
+
+  // Serial COM1 control channel (for automated/headless interaction)
+  while (inb(COM1 + 5) & 1) != 0 {
+    let sch = inb(COM1) & 0x7F
+    if sch == 17 { // Ctrl+Q exits immediately
+      desk-running = 0
+    } else if sch == 6 { // Ctrl+F toggles tiling
+      desk-handle-key(144)
+    } else if sch == 7 { // Ctrl+G switches GNOME <-> Alpenglowed
+      desk-handle-key(145)
+    } else if sch == 15 { // Ctrl+O toggles Overview / Command Bar
+      desk-handle-key(9)
+    } else if sch == 11 { // Ctrl+K toggles GNOME Quick Settings
+      if desk-shell-mode == SHELL-GNOME {
+        gnome-overview = 0; gnome-cal-open = 0; gnome-qs-open = 1 - gnome-qs-open; desk-dirty = 1
+      }
+    } else if sch == 12 { // Ctrl+L toggles GNOME Calendar popover
+      if desk-shell-mode == SHELL-GNOME {
+        gnome-overview = 0; gnome-qs-open = 0; gnome-cal-open = 1 - gnome-cal-open; desk-dirty = 1
+      }
+    } else if sch == 1 { // Ctrl+A toggles GNOME Show Apps grid
+      if desk-shell-mode == SHELL-GNOME {
+        gnome-close-popovers(); gnome-overview = 1; gnome-appgrid = 1 - gnome-appgrid; desk-dirty = 1
+      }
+    } else {
+      desk-handle-key(sch)
+    }
+  }
+  return
+}
+
+fn desk-setup-initial-workspace(args: Int) -> void {
+  // Trim leading spaces
+  let a = args
+  while load8(a) == 32 { a += 1 }
+
+  if desk-cstr-starts(a, desk-cstr-ptr("alpenglowed-tiled")) != 0 {
+    desk-shell-mode = SHELL-ALPENGLOWED
+    desk-layout-mode = LAYOUT-TILED
+    wm-open-app(APP-TERMINAL)
+    wm-open-app(APP-FILES)
+    wm-open-app(APP-SYSMON)
+    wm-retile()
+    alp-bar-open = 0
+    return
+  }
+
+  if desk-cstr-starts(a, desk-cstr-ptr("alpenglowed")) != 0 {
+    desk-shell-mode = SHELL-ALPENGLOWED
+    desk-layout-mode = LAYOUT-TILED
+    wm-open-app(APP-TERMINAL)
+    wm-open-app(APP-FILES)
+    wm-open-app(APP-SYSMON)
+    wm-retile()
+    alp-bar-open = 1
+    return
+  }
+
+  // Default: GNOME Shell (Adwaita Dark)
+  desk-shell-mode = SHELL-GNOME
+  desk-layout-mode = LAYOUT-FLOATING
+
+  if desk-cstr-starts(a, desk-cstr-ptr("gnome-apps")) != 0 {
+    wm-create(APP-FILES, desk-cstr-ptr("Files"), 60, 62, 860, 520)
+    wm-create(APP-CALC, desk-cstr-ptr("Calculator"), 950, 62, 380, 520)
+    wm-create(APP-SYSMON, desk-cstr-ptr("System Monitor"), 1020, 510, 820, 520)
+    wm-create(APP-SETTINGS, desk-cstr-ptr("Settings"), 80, 520, 880, 520)
+    return
+  }
+
+  // Balanced GNOME workspace: Terminal + Notes + Calculator nicely composed
+  wm-create(APP-TERMINAL, desk-cstr-ptr("Terminal"), 90, 96, 760, 500)
+  wm-create(APP-FILES, desk-cstr-ptr("Files"), 240, 440, 860, 540)
+  wm-create(APP-NOTES, desk-cstr-ptr("Text Editor"), 920, 96, 760, 470)
+  wm-create(APP-CALC, desk-cstr-ptr("Calculator"), 1390, 460, 390, 530)
+
+  if desk-cstr-starts(a, desk-cstr-ptr("gnome-overview")) != 0 {
+    gnome-overview = 1
+  } else if desk-cstr-starts(a, desk-cstr-ptr("gnome-quick")) != 0 {
+    gnome-qs-open = 1
+  } else if desk-cstr-starts(a, desk-cstr-ptr("gnome-cal")) != 0 {
+    gnome-cal-open = 1
+  }
+  return
+}
+
+fn app-desktop-entry(cap-info: Int) -> Int {
+  let heap-base = api-heap-base(cap-info)
+  let heap-size = api-heap-size(cap-info)
+  let args = api-args(cap-info)
+
+  desk-chrome-init(heap-base, heap-size)
+  desk-fb-discover()
+  wm-init()
+  apps-init()
+  gnome-init()
+  alp-init()
+
+  desk-running = 1
+  desk-dirty = 1
+  desk-frame-count = 0
+  ptr-x = desk-fb-w / 2
+  ptr-y = desk-fb-h / 2
+
+  desk-setup-initial-workspace(args)
+
+  if desk-shell-mode == SHELL-ALPENGLOWED {
+    api-writeline(COM1, "desktop-sci: ready mode=alpenglowed")
+  } else {
+    api-writeline(COM1, "desktop-sci: ready mode=gnome")
+  }
+
+  let last-tick = ticks-now()
+  while desk-running != 0 {
+    desk-poll-input()
+    let now = ticks-now()
+    // Periodic clock & sysmon refresh (~5s)
+    if now - last-tick >= 500 {
+      last-tick = now
+      desk-dirty = 1
+    }
+    if desk-dirty != 0 {
+      if desk-shell-mode == SHELL-GNOME {
+        gnome-render()
+      } else {
+        alp-render()
+      }
+      desk-draw-cursor(ptr-x, ptr-y)
+      desk-dirty = 0
+      desk-frame-count += 1
+      if desk-frame-count == 1 {
+        api-writeline(COM1, "desktop-sci: frame ready")
+      } else {
+        api-write(COM1, "desktop-sci: frame done m=")
+        api-write-dec(COM1, desk-shell-mode)
+        api-write(COM1, " ov=")
+        api-write-dec(COM1, gnome-overview)
+        api-write(COM1, " qs=")
+        api-write-dec(COM1, gnome-qs-open)
+        api-write(COM1, " cal=")
+        api-write-dec(COM1, gnome-cal-open)
+        api-write(COM1, " bar=")
+        api-write-dec(COM1, alp-bar-open)
+        api-write(COM1, " q=")
+        api-write-dec(COM1, gnome-search-len + alp-query-len)
+        api-writeline(COM1, "")
+      }
+    }
+  }
+
+  api-writeline(COM1, "desktop-sci: exited")
+  return 0
+}

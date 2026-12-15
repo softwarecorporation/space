@@ -38,6 +38,7 @@ GREP_BASE=0x68000000
 WC_BASE=0x69000000
 TREE_BASE=0x6A000000
 DIFF_BASE=0x6B000000
+DESKTOP_BASE=0x6C000000
 
 mkdir -p "$BUILD_DIR"
 
@@ -72,6 +73,7 @@ sci "$SPACE_DIR/components/app-grep.in" app-grep-entry "$GREP_BASE" "$BUILD_DIR/
 sci "$SPACE_DIR/components/app-wc.in" app-wc-entry "$WC_BASE" "$BUILD_DIR/app-wc.sci"
 sci "$SPACE_DIR/components/app-tree.in" app-tree-entry "$TREE_BASE" "$BUILD_DIR/app-tree.sci"
 sci "$SPACE_DIR/components/app-diff.in" app-diff-entry "$DIFF_BASE" "$BUILD_DIR/app-diff.sci"
+sci "$SPACE_DIR/components/app-desktop.in" app-desktop-entry "$DESKTOP_BASE" "$BUILD_DIR/app-desktop.sci"
 
 echo "[3/3] Compiling kernels and assembling images..."
 "$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
@@ -86,7 +88,8 @@ python3 "$SCRIPT_DIR/pack-sci-image.py" "$BUILD_DIR/kernel-standard.bin" "$BUILD
   "15:$BUILD_DIR/app-files.sci" "16:$BUILD_DIR/app-clock.sci" "17:$BUILD_DIR/app-sum.sci" \
   "18:$BUILD_DIR/app-man.sci" "19:$BUILD_DIR/app-sysinfo.sci" \
   "50:$BUILD_DIR/app-grep.sci" "51:$BUILD_DIR/app-wc.sci" \
-  "52:$BUILD_DIR/app-tree.sci" "53:$BUILD_DIR/app-diff.sci"
+  "52:$BUILD_DIR/app-tree.sci" "53:$BUILD_DIR/app-diff.sci" \
+  "49:$BUILD_DIR/app-desktop.sci"
 
 "$IN" compile --path "$SPACE_DIR/kernel/kernel-root-minimal.in" --entry kernel-entry --emit boot \
   --trampoline "$BUILD_DIR/trampoline.bin" \
