@@ -27,9 +27,15 @@ jobs:
         python3 scripts/check-pack-bundle-dylib.py
         bash scripts/check-runtime-honesty.sh
         bash scripts/check-sparkfs-init.sh
+        bash scripts/check-sparkfs-ops.sh
         bash scripts/check-volume-preservation.sh
         bash scripts/check-process-vfs.sh
         bash scripts/check-personality-abi.sh
+        IN="$IN_BIN" BUILD_DIR=/tmp/space-sci-contract-ci bash scripts/check-sci-contract.sh
+        IN="$IN_BIN" BUILD_DIR=/tmp/space-time-ci bash scripts/check-time-component.sh
+        python3 scripts/check-spdp-owned.py --in "$IN_BIN"
+        python3 scripts/check-commandbar.py --in "$IN_BIN" --out /tmp/space-commandbar-ci
+        python3 scripts/check-ttf-font.py --in "$IN_BIN"
         python3 scripts/check-foreign-object-authority.py --in "$IN_BIN"
         python3 scripts/check-boot-data-reservation.py --in "$IN_BIN"
         python3 scripts/check-darwin-pipe-lifetime.py --in "$IN_BIN"
@@ -63,7 +69,18 @@ jobs:
         export EXPAT_DIR=/tmp/space-expat ZLIB_DIR=/tmp/space-zlib MBEDTLS_DIR=/tmp/space-mbedtls
         BZIP2_DIR=/tmp/space-bzip2 MQUICKJS_DIR=/tmp/space-mquickjs IN="$IN_BIN" KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-personalities.sh
         IN="$IN_BIN" KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-runtime-components.sh
+        IN="$IN_BIN" BUILD_DIR=/tmp/space-dynmod-ci bash scripts/check-dynamic-modules.sh
+        IN="$IN_BIN" BUILD_DIR=/tmp/space-user-sci-ci bash scripts/check-user-sci.sh
+        IN="$IN_BIN" BUILD_DIR=/tmp/space-images-ci bash scripts/check-image-variants.sh
+        python3 scripts/check-desktop-shells.py --image /tmp/space-images-ci/standard.bin --out-dir /tmp/space-desktop-shells-ci
+        python3 scripts/check-display-output-text.py --in "$IN_BIN" --out /tmp/space-output-text-ci
+        KERNEL_BIN=/tmp/space-boot/kernel.bin MIN_FPS=15 bash scripts/check-desktop-damage.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin python3 scripts/check-desktop-launcher.py --in "$IN_BIN" --build-dir /tmp/space-desktop-ci
+        KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-fs-dirs.sh
+        KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-qemu-boot-nvme.sh
+        IN="$IN_BIN" bash scripts/check-qemu-volume-nvme.sh
+        KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-audit-fixes.sh
+        KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-shell-redir.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-qemu-smoke.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-qemu-shell.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-spdp-composite.sh

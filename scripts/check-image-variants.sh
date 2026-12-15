@@ -18,6 +18,88 @@ SERIAL_MIN="$BUILD_DIR/minimal.log"
 
 BUILD_DIR="$BUILD_DIR" "$SCRIPT_DIR/build-images.sh" >/dev/null
 
+# Static SCI v2 manifest & import-resolution gate across all packed modules.
+# Catches missing runtime/compiler symbols (such as abort or malloc) or
+# malformed SCI v2 tables before QEMU even boots.
+python3 - "$BUILD_DIR" <<'PY'
+import pathlib, struct, sys
+
+build = pathlib.Path(sys.argv[1])
+SCI_V2 = 0x5343490000000002
+KERNEL_BASE = 0x100000
+KERNEL_HEADER_OFF = 0x1000
+
+
+def kernel_exports(path: pathlib.Path) -> set[str]:
+    data = path.read_bytes()
+    table_va = struct.unpack_from("<Q", data, KERNEL_HEADER_OFF + 40)[0]
+    assert table_va > KERNEL_BASE, f"{path.name}: missing kernel export table"
+    table_off = table_va - KERNEL_BASE
+    count = struct.unpack_from("<Q", data, table_off)[0]
+    assert count > 0, f"{path.name}: empty kernel export table"
+    names = set()
+    for i in range(count):
+        name_rel, _code_rel = struct.unpack_from("<2Q", data, table_off + 8 + i * 16)
+        start = table_off + name_rel
+        end = data.index(b"\x00", start)
+        names.add(data[start:end].decode("ascii"))
+    return names
+
+
+def inspect_sci(path: pathlib.Path) -> tuple[set[str], set[str]]:
+    data = path.read_bytes()
+    assert len(data) >= 64, f"{path.name}: truncated SCI v2 header"
+    magic, _flags, entry, size, exp_cnt, exp_off, imp_cnt, imp_off = struct.unpack_from("<8Q", data, 0)
+    assert magic == SCI_V2, f"{path.name}: expected SCI v2 magic, got {magic:#x}"
+    assert size == len(data), f"{path.name}: header size {size} != file size {len(data)}"
+    assert (entry & 0xFFF) == 64, f"{path.name}: entry {entry:#x} not page-base + 64"
+    exports = set()
+    for i in range(exp_cnt):
+        name_off, code_off = struct.unpack_from("<2Q", data, exp_off + i * 16)
+        assert 64 <= name_off < size and code_off < size, f"{path.name}: bad export[{i}]"
+        end = data.index(b"\x00", name_off)
+        exports.add(data[name_off:end].decode("ascii"))
+    imports = set()
+    for i in range(imp_cnt):
+        name_off, site = struct.unpack_from("<2Q", data, imp_off + i * 16)
+        assert 64 <= name_off < size and site + 5 <= size - 64, f"{path.name}: bad import[{i}]"
+        end = data.index(b"\x00", name_off)
+        imports.add(data[name_off:end].decode("ascii"))
+    return exports, imports
+
+
+lib_exp, lib_imp = inspect_sci(build / "libspace.sci")
+api_exp, api_imp = inspect_sci(build / "appapi.sci")
+assert not lib_imp, f"libspace.sci has unexpected imports: {sorted(lib_imp)}"
+assert not api_imp, f"appapi.sci has unexpected imports: {sorted(api_imp)}"
+
+std_providers = kernel_exports(build / "kernel-standard.bin") | lib_exp | api_exp
+min_providers = kernel_exports(build / "kernel-minimal.bin") | lib_exp | api_exp
+assert "malloc" in std_providers and "abort" in std_providers, "standard kernel missing malloc/abort"
+assert "malloc" in min_providers and "abort" in min_providers, "minimal kernel missing malloc/abort"
+
+common_apps = [
+    "app-calc.sci", "app-notes.sci", "app-hd.sci", "app-sysmon.sci", "app-bench.sci",
+    "app-files.sci", "app-clock.sci", "app-sum.sci", "app-man.sci", "app-sysinfo.sci",
+    "app-grep.sci", "app-wc.sci", "app-tree.sci", "app-diff.sci",
+]
+std_only = ["user-hello.sci", "user-echo.sci", "dynmod.sci", "app-desktop.sci"]
+
+for name in common_apps:
+    _exp, imps = inspect_sci(build / name)
+    missing_std = sorted(imps - std_providers)
+    missing_min = sorted(imps - min_providers)
+    assert not missing_std, f"{name}: unresolved standard imports: {missing_std}"
+    assert not missing_min, f"{name}: unresolved minimal imports: {missing_min}"
+
+for name in std_only:
+    _exp, imps = inspect_sci(build / name)
+    missing_std = sorted(imps - std_providers)
+    assert not missing_std, f"{name}: unresolved standard imports: {missing_std}"
+
+print(f"PASS: SCI v2 static manifest & symbol resolution verified across {len(common_apps) + len(std_only) + 2} modules")
+PY
+
 boot_image() {
   local kernel="$1" log="$2" tag="$3"
   local fifo="$BUILD_DIR/fifo-$tag"
@@ -33,43 +115,71 @@ boot_image() {
     kill -0 "$qpid" 2>/dev/null || break
     sleep 0.1
   done
-  # wait_log PAT — block until PAT appears in the serial log (type-ahead races
-  # lose input when a fixed sleep is shorter than app load + console handoff).
+  # wait_log PAT [OFFSET] — block until PAT appears after OFFSET in the serial log
+  # (type-ahead races lose input when a fixed sleep is shorter than app load +
+  # console handoff, and offset avoids matching an earlier invocation's output).
   wait_log() {
+    local pat="$1" off="${2:-0}"
     for _ in $(seq 1 200); do
-      grep -qF "$1" "$log" 2>/dev/null && return 0
+      tail -c +"$((off + 1))" "$log" 2>/dev/null | grep -qF "$pat" && return 0
       kill -0 "$qpid" 2>/dev/null || return 1
       sleep 0.1
     done
     return 1
   }
-  echo "runapp calc" >&3; wait_log "calc: integer REPL" || true
-  echo "2+3*4" >&3; wait_log "calc: 2+3*4 = 14" || true
-  echo "(18-6)/4" >&3; wait_log "calc: (18-6)/4 = 3" || true
-  echo "7/0" >&3; wait_log "calc: divide by zero" || true
-  echo "q" >&3; wait_log "SCI: app-calc exited" || true
-  echo "runapp notes" >&3; wait_log "notes.txt   1:1" || true
+  run_cmd() {
+    local cmd="$1" pat="$2" off
+    off=$(wc -c < "$log")
+    echo "$cmd" >&3
+    wait_log "$pat" "$off" || true
+  }
+  run_cmd "runapp calc" "calc: integer REPL"
+  run_cmd "2+3*4" "calc: 2+3*4 = 14"
+  run_cmd "(18-6)/4" "calc: (18-6)/4 = 3"
+  run_cmd "7/0" "calc: divide by zero"
+  run_cmd "q" "SCI: app-calc exited"
+  run_cmd "runapp notes" "notes.txt   1:1"
   printf 'hello from vro on space' >&3; sleep 1
-  printf '\023' >&3; wait_log "SAVED" || true
-  printf '\021' >&3; wait_log "runapp: app-notes returned" || true
-  echo "runapp hd" >&3; wait_log "hd> " || true
-  echo "notes.txt" >&3; wait_log "runapp: app-hd returned" || true
-  echo "runapp sum notes.txt" >&3; wait_log "sum: ok" || true
-  echo "runapp man" >&3; wait_log "runapp: app-man returned" || true
-  echo "runapp man caps" >&3; wait_log "bit0 serial console" || true
-  echo "runapp files" >&3; wait_log "files: cleaned up" || true
-  echo "runapp clock" >&3; wait_log "runapp: app-clock returned" || true
-  echo "runapp sum" >&3; wait_log "runapp: app-sum returned" || true
-  echo "runapp sysinfo" >&3; wait_log "runapp: app-sysinfo returned" || true
-  echo "runapp sysmon" >&3; wait_log "sysmon: kernel state" || true; echo "q" >&3; sleep 1;
-  echo "runapp bench" >&3; wait_log "bench: score" || true
-  echo "runapp grep" >&3; wait_log "runapp: app-grep returned" || true
-  echo "runapp grep vro notes.txt" >&3; wait_log "runapp: app-grep returned" || true
-  echo "runapp wc" >&3; wait_log "runapp: app-wc returned" || true
-  echo "runapp wc notes.txt" >&3; wait_log "wc: notes.txt" || true
-  echo "runapp tree" >&3; wait_log "runapp: app-tree returned" || true
-  echo "runapp diff" >&3; wait_log "runapp: app-diff returned" || true
-  echo "runapp manx" >&3; wait_log "runapp: unknown app" || true; echo "apps" >&3; sleep 1;
+  local off; off=$(wc -c < "$log")
+  printf '\023' >&3; wait_log "SAVED" "$off" || true
+  off=$(wc -c < "$log")
+  printf '\021' >&3; wait_log "runapp: app-notes returned" "$off" || true
+  run_cmd "runapp hd" "hd> "
+  run_cmd "notes.txt" "runapp: app-hd returned"
+  run_cmd "runapp sum notes.txt" "runapp: app-sum returned"
+  run_cmd "runapp sum missing-file.txt" "runapp: app-sum returned"
+  run_cmd "runapp man" "runapp: app-man returned"
+  run_cmd "runapp man caps" "runapp: app-man returned"
+  run_cmd "runapp files" "runapp: app-files returned"
+  run_cmd "runapp clock" "runapp: app-clock returned"
+  run_cmd "runapp sum" "runapp: app-sum returned"
+  run_cmd "runapp sysinfo" "runapp: app-sysinfo returned"
+  run_cmd "runapp sysmon" "sysmon: kernel state"
+  run_cmd "q" "runapp: app-sysmon returned"
+  run_cmd "runapp bench" "runapp: app-bench returned"
+  run_cmd "runapp grep" "runapp: app-grep returned"
+  run_cmd "runapp grep vro notes.txt" "runapp: app-grep returned"
+  run_cmd "runapp grep nomatchxyz notes.txt" "runapp: app-grep returned"
+  run_cmd "runapp grep vro missing-file.txt" "runapp: app-grep returned"
+  run_cmd "runapp wc" "runapp: app-wc returned"
+  run_cmd "runapp wc notes.txt" "runapp: app-wc returned"
+  run_cmd "runapp wc missing-file.txt" "runapp: app-wc returned"
+  run_cmd "write diff-a alpha" "  written"
+  run_cmd "write diff-b beta" "  written"
+  run_cmd "write diff-c alpha" "  written"
+  run_cmd "runapp diff" "runapp: app-diff returned"
+  run_cmd "runapp diff diff-a diff-c" "runapp: app-diff returned"
+  run_cmd "runapp diff diff-a diff-b" "runapp: app-diff returned"
+  run_cmd "runapp diff diff-a missing-file.txt" "runapp: app-diff returned"
+  # Remove the first created diff file to leave a directory tombstone, then
+  # verify tree still traverses subsequent entries past the deleted slot.
+  run_cmd "rm diff-a" "  deleted"
+  run_cmd "runapp tree" "runapp: app-tree returned"
+  if [ "$tag" = "min" ]; then
+    run_cmd "runapp desktop" "runapp: app-desktop returned"
+  fi
+  run_cmd "runapp manx" "runapp: unknown app"
+  run_cmd "apps" "usage: runapp"
   echo "halt" >&3
   exec 3>&-
   sleep 0.5
@@ -92,8 +202,8 @@ for marker in \
   "notes: closed" \
   "68 65 6c 6c 6f" \
   "hd: dumped" \
-  "sum: notes.txt " \
-  " bytes crc32 0x" \
+  "sum: notes.txt 23 bytes crc32 0x4649c89d" \
+  "sum: missing-file.txt not found" \
   "man: Space application platform manual, APP-API v1" \
   "sections: apps, api, caps" \
   "bit0 serial console   bit1 filesystem read/write" \
@@ -118,14 +228,25 @@ for marker in \
   "runapp: app-bench returned 0x0000000000002578" \
   "grep: self-test matched 2 lines" \
   "grep: 1 match(es) in notes.txt" \
+  "grep: 0 match(es) in notes.txt" \
+  "grep: cannot read missing-file.txt" \
   "runapp: app-grep returned 0x0000000000000000" \
+  "runapp: app-grep returned 0x0000000000000001" \
   "wc: self-test lines=3 words=6 bytes=36 longest-line-bytes=16" \
   "wc: notes.txt lines=0 words=5 bytes=23 longest-line-bytes=23" \
+  "wc: cannot read missing-file.txt" \
   "runapp: app-wc returned 0x0000000000000000" \
+  "runapp: app-wc returned 0x0000000000000001" \
   "tree: /" \
+  "|-- diff-b (4 B)" \
+  "|-- diff-c (5 B)" \
   "runapp: app-tree returned 0x0000000000000000" \
   "diff: self-test found 2 difference(s)" \
+  "diff: identical" \
+  "diff: 1 difference(s)" \
+  "diff: cannot read missing-file.txt" \
   "runapp: app-diff returned 0x0000000000000000" \
+  "runapp: app-diff returned 0x0000000000000001" \
   "runapp: unknown app (try: apps)" \
   "preinstalled dynamic apps: calc notes hd sysmon bench files clock sum man sysinfo grep wc tree diff desktop"; do
   grep -qF "$marker" "$SERIAL_STD" || { echo "MISSING (standard): $marker" >&2; exit 1; }
@@ -134,15 +255,23 @@ done
 for log in "$SERIAL_STD" "$SERIAL_MIN"; do
   grep -qE "SCI: kernel exports registered: [0-9]+" "$log" \
     || { echo "MISSING: kernel exports registered in $log" >&2; exit 1; }
+  if grep -qF "SCI: DENIED" "$log" 2>/dev/null; then
+    echo "FAIL: unexpected SCI denial in $log:" >&2
+    grep -nF "SCI: DENIED" "$log" >&2
+    exit 1
+  fi
 done
 
 # The standard image runs the boot-time dynmod (chained-module demo); the
-# minimal image deliberately does not load runtime display/input components.
+# minimal image deliberately does not load runtime display/input components
+# and does not ship app-desktop.sci.
 grep -qF "SCI: loading dynmod" "$SERIAL_STD" \
   || { echo "MISSING (standard): dynmod boot load" >&2; exit 1; }
 if grep -qF "SCI: loading input" "$SERIAL_MIN" 2>/dev/null; then
   echo "FAIL: minimal image loaded input component" >&2
   exit 1
 fi
+grep -qF "runapp: app-desktop returned 0xffffffffffffffff" "$SERIAL_MIN" \
+  || { echo "MISSING (minimal): clean failure when app-desktop is absent" >&2; exit 1; }
 
-echo "PASS: standard + minimal images boot; preinstalled dynamic apps run on demand in both"
+echo "PASS: standard + minimal images boot; all SCI v2 manifests, imports, and preinstalled dynamic apps verified"

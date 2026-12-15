@@ -12,16 +12,21 @@ SERIAL="$BUILD_DIR/serial.log"
 FIFO="$BUILD_DIR/serial_in"
 
 mkdir -p "$BUILD_DIR"
-[ -x "$IN" ] || cargo build --release -q --manifest-path "$INAUG_DIR/in-cli/Cargo.toml"
-nasm -f bin "$SPACE_DIR/boot/multiboot.asm" -o "$BUILD_DIR/trampoline.bin"
-"$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
-  --trampoline "$BUILD_DIR/trampoline.bin" \
-  --target native --target-triple x86_64-unknown-none --linkage static-lib \
-  --out "$BUILD_DIR/kernel.bin" >/dev/null
+if [ -n "${KERNEL_BIN:-}" ]; then
+  KERNEL="$KERNEL_BIN"
+else
+  [ -x "$IN" ] || cargo build --release -q --manifest-path "$INAUG_DIR/in-cli/Cargo.toml"
+  nasm -f bin "$SPACE_DIR/boot/multiboot.asm" -o "$BUILD_DIR/trampoline.bin"
+  "$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
+    --trampoline "$BUILD_DIR/trampoline.bin" \
+    --target native --target-triple x86_64-unknown-none --linkage static-lib \
+    --out "$BUILD_DIR/kernel.bin" >/dev/null
+  KERNEL="$BUILD_DIR/kernel.bin"
+fi
 
 rm -f "$SERIAL" "$FIFO"
 mkfifo "$FIFO"
-qemu-system-x86_64 -kernel "$BUILD_DIR/kernel.bin" -m 512M -rtc base=utc \
+qemu-system-x86_64 -kernel "$KERNEL" -m 512M -rtc base=utc \
   -device isa-debug-exit,iobase=0xf4 -serial stdio -display none -no-reboot \
   <"$FIFO" >"$SERIAL" 2>/dev/null &
 QPID=$!

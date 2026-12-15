@@ -101,7 +101,7 @@ fn walk-dir(ino: Int, depth: Int, heap: Int) -> void {
         let nlen = load8(blk + off + 4)
         let etype = load8(blk + off + 5)
         if eino == 0 {
-          off = SF-BLOCK-SIZE
+          off += SF-DIR-ENTRY-SIZE
         } else {
           let is-dot = 0
           if nlen == 1 && load8(blk + off + SF-DIR-ENTRY-HEAD) == 46 {

@@ -139,7 +139,7 @@ fn files-scan-root() -> void {
         let nlen = load8(files-blk-buf + off + 4)
         let etype = load8(files-blk-buf + off + 5)
         if eino == 0 {
-          off = DSF-BLOCK-SIZE
+          off += DSF-DIR-SIZE
         } else {
           let is-dot = 0
           if nlen == 1 && load8(files-blk-buf + off + DSF-DIR-HEAD) == 46 { is-dot = 1 }

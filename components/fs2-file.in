@@ -210,59 +210,12 @@ fn sparkfs-create(path: Int, is-dir: Int) -> Int {
 }
 
 fn sparkfs-read(path: Int, buf: Int, max: Int) -> Int {
-  if sf-disk-ready == 0 {
-    return -1
-  }
-  let ino = sf-lookup-path(path)
-  if ino < 0 {
-    return -1
-  }
-  let addr = sf-inode-addr(ino)
-  if load32(addr + SF-IN-TYPE) != SF-TYPE-FILE {
-    return -1
-  }
-  let size = load64(addr + SF-IN-SIZE)
-  if max < size {
-    size = max
-  }
-  if load32(addr + SF-IN-INLINE) != 0 {
-    let i = 0
-    while i < size {
-      store8(buf + i, load8(addr + SF-IN-DIRECT + i))
-      i = i + 1
-    }
-    store64(addr + SF-IN-ATIME, ticks)
-    sf-write-inode(ino)
-    return size
-  }
-  let n = 0
-  while n < size {
-    let fbn = n / SF-BLOCK-SIZE
-    let bno = sf-inode-block(ino, fbn)
-    if bno < 0 {
-      return n
-    }
-    if sf-read-block(bno, sf-block-buf) != 0 {
-      return -1
-    }
-    let off = n & (SF-BLOCK-SIZE - 1)
-    let to-copy = SF-BLOCK-SIZE - off
-    if n + to-copy > size {
-      to-copy = size - n
-    }
-    let i = 0
-    while i < to-copy {
-      store8(buf + n + i, load8(sf-block-buf + off + i))
-      i = i + 1
-    }
-    n = n + to-copy
-  }
-  return size
+  return sparkfs-pread(path, buf, max, 0)
 }
 
 // Read up to `max` bytes from file `path` starting at `offset`. Returns byte count or -1.
 fn sparkfs-pread(path: Int, buf: Int, max: Int, offset: Int) -> Int {
-  if sf-disk-ready == 0 {
+  if sf-disk-ready == 0 || offset < 0 || max < 0 {
     return -1
   }
   let ino = sf-lookup-path(path)
@@ -297,10 +250,12 @@ fn sparkfs-pread(path: Int, buf: Int, max: Int, offset: Int) -> Int {
     let pos = offset + n
     let fbn = pos / SF-BLOCK-SIZE
     let bno = sf-inode-block(ino, fbn)
-    if bno < 0 {
+    if bno <= 0 {
       return n
     }
-    sf-read-block(bno, sf-block-buf)
+    if sf-read-block(bno, sf-block-buf) != 0 {
+      return -1
+    }
     let off = pos & (SF-BLOCK-SIZE - 1)
     let chunk = SF-BLOCK-SIZE - off
     let left = to-read - n
@@ -319,9 +274,35 @@ fn sparkfs-pread(path: Int, buf: Int, max: Int, offset: Int) -> Int {
   return to-read
 }
 
+// Promote an inline file inode to block-backed storage, clearing stale
+// inline bytes from direct block pointers 1..SF-INODE-DIRECT-1.
+fn sf-promote-inline(addr: Int, old-size: Int) -> Int {
+  let bno = sf-alloc-block()
+  if bno < 0 {
+    return -1
+  }
+  sf-zero-block(sf-block-buf)
+  let i = 0
+  while i < old-size {
+    store8(sf-block-buf + i, load8(addr + SF-IN-DIRECT + i))
+    i = i + 1
+  }
+  sf-write-block(bno, sf-block-buf)
+  let slot = 0
+  while slot < SF-INODE-DIRECT {
+    store64(addr + SF-IN-DIRECT + slot * 8, 0)
+    slot = slot + 1
+  }
+  store64(addr + SF-IN-DIRECT, bno)
+  store32(addr + SF-IN-INLINE, 0)
+  store64(addr + SF-IN-INDIRECT, 0)
+  store64(addr + SF-IN-DINDIRECT, 0)
+  return 0
+}
+
 // Write `count` bytes from `buf` at `offset`. Grows file if needed. Returns count or -1.
 fn sparkfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
-  if sf-disk-ready == 0 {
+  if sf-disk-ready == 0 || offset < 0 || count < 0 {
     return -1
   }
   let ino = sf-lookup-path(path)
@@ -383,12 +364,17 @@ fn sparkfs-pwrite(path: Int, buf: Int, count: Int, offset: Int) -> Int {
     sf-write-inode(ino)
     return count
   }
+  if load32(addr + SF-IN-INLINE) != 0 {
+    if sf-promote-inline(addr, old-size) != 0 {
+      return -1
+    }
+  }
   let n = 0
   while n < count {
     let pos = offset + n
     let fbn = pos / SF-BLOCK-SIZE
     let bno = sf-inode-block(ino, fbn)
-    if bno < 0 {
+    if bno <= 0 {
       bno = sf-alloc-block()
       if bno < 0 {
         return -1
@@ -452,33 +438,23 @@ fn sparkfs-write(path: Int, buf: Int, size: Int) -> Int {
   }
 
   if load32(addr + SF-IN-INLINE) != 0 {
-    let bno = sf-alloc-block()
-    if bno < 0 {
+    if sf-promote-inline(addr, old-size) != 0 {
       return -1
     }
-    sf-read-block(bno, sf-block-buf)
-    let i = 0
-    while i < old-size {
-      store8(sf-block-buf + i, load8(addr + SF-IN-DIRECT + i))
-      i = i + 1
-    }
-    sf-write-block(bno, sf-block-buf)
-    store64(addr + SF-IN-DIRECT, bno)
-    store32(addr + SF-IN-INLINE, 0)
-    store64(addr + SF-IN-INDIRECT, 0)
-    store64(addr + SF-IN-DINDIRECT, 0)
   }
 
   let n = 0
   while n < size {
     let fbn = n / SF-BLOCK-SIZE
     let bno = sf-inode-block(ino, fbn)
-    if bno < 0 {
+    if bno <= 0 {
       bno = sf-alloc-block()
       if bno < 0 {
         return -1
       }
       sf-set-inode-block(ino, fbn, bno)
+      sf-zero-block(sf-block-buf)
+      sf-write-block(bno, sf-block-buf)
     }
     sf-read-block(bno, sf-block-buf)
     let off = n & (SF-BLOCK-SIZE - 1)
@@ -677,7 +653,7 @@ fn sparkfs-list(path: Int, port: Int) -> void {
         let name-len = load8(sf-block-buf + off + 4)
         let etype = load8(sf-block-buf + off + 5)
         if eino == 0 {
-          off = SF-BLOCK-SIZE
+          off = off + SF-DIR-ENTRY-SIZE
         } else {
           serial-write-cstr(port, "  ")
           let i = 0

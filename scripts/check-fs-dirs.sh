@@ -17,18 +17,23 @@ NVME_IMG="$BUILD_DIR/nvme.img"
 USE_NVME="${USE_NVME:-0}"
 
 mkdir -p "$BUILD_DIR"
-[ -x "$IN" ] || cargo build --release -q --manifest-path "$INAUG_DIR/in-cli/Cargo.toml"
-nasm -f bin "$SPACE_DIR/boot/multiboot.asm" -o "$BUILD_DIR/trampoline.bin"
-"$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
-  --trampoline "$BUILD_DIR/trampoline.bin" \
-  --target native --target-triple x86_64-unknown-none --linkage static-lib \
-  --out "$BUILD_DIR/kernel.bin" >/dev/null
+if [ -n "${KERNEL_BIN:-}" ]; then
+  KERNEL="$KERNEL_BIN"
+else
+  [ -x "$IN" ] || cargo build --release -q --manifest-path "$INAUG_DIR/in-cli/Cargo.toml"
+  nasm -f bin "$SPACE_DIR/boot/multiboot.asm" -o "$BUILD_DIR/trampoline.bin"
+  "$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
+    --trampoline "$BUILD_DIR/trampoline.bin" \
+    --target native --target-triple x86_64-unknown-none --linkage static-lib \
+    --out "$BUILD_DIR/kernel.bin" >/dev/null
+  KERNEL="$BUILD_DIR/kernel.bin"
+fi
 
 rm -f "$SERIAL" "$FIFO" "$NVME_IMG"
 mkfifo "$FIFO"
 
 QEMU_ARGS=(
-  qemu-system-x86_64 -kernel "$BUILD_DIR/kernel.bin" -m 512M -rtc base=utc
+  qemu-system-x86_64 -kernel "$KERNEL" -m 512M -rtc base=utc
   -device isa-debug-exit,iobase=0xf4 -serial stdio -display none -no-reboot
 )
 if [ "$USE_NVME" = "1" ]; then
@@ -156,6 +161,27 @@ step "recreate dir" "mkdir z" "  created"
 step "recreate file" "write z/f ok" "  written"
 step "rm recreate file" "rm z/f" "  deleted"
 step "rmdir recreate dir" "rmdir z" "  removed"
+
+# --- directory tombstone survival in ls ---
+step "mkdir tomb" "mkdir tomb" "  created"
+step "write tomb/a" "write tomb/a one" "  written"
+step "write tomb/b" "write tomb/b two" "  written"
+step "write tomb/c" "write tomb/c three" "  written"
+step "rm tomb/a (hole at slot 0)" "rm tomb/a" "  deleted"
+off=$(wc -c < "$SERIAL")
+printf 'ls tomb\r' >&3
+wait_new "space>" 80 "$off" || true
+tomb_ls="$(tail -c +"$((off + 1))" "$SERIAL" 2>/dev/null || true)"
+if echo "$tomb_ls" | grep -qF "  b" && echo "$tomb_ls" | grep -qF "  c" && ! echo "$tomb_ls" | grep -qF "  a "; then
+  echo "  ok: ls skips directory tombstone and lists b and c"
+else
+  echo "  FAIL: ls tomb output lost entries after deleting first slot:" >&2
+  echo "$tomb_ls" >&2
+  fail=1
+fi
+step "rm tomb/b" "rm tomb/b" "  deleted"
+step "rm tomb/c" "rm tomb/c" "  deleted"
+step "rmdir tomb" "rmdir tomb" "  removed"
 
 printf 'halt\r' >&3
 sleep 0.3

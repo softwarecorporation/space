@@ -43,7 +43,16 @@ text = "\n".join(path.read_text() for path in inputs)
 
 def function(name):
     start = text.index("fn " + name + "(")
-    return text[start:text.index("\n}", start) + 2]
+    open_brace = text.index("{", start)
+    depth = 1
+    idx = open_brace + 1
+    while idx < len(text) and depth > 0:
+        if text[idx] == "{":
+            depth += 1
+        elif text[idx] == "}":
+            depth -= 1
+        idx += 1
+    return text[start:idx]
 
 
 constants = "\n".join(line for line in text.splitlines()
@@ -118,7 +127,8 @@ fn comp-term-append(slot:Int,key:Int)->Void{
 }
 """ + "\n".join(function(name) for name in (
     "comp-win-clear", "comp-win-close", "comp-win-focus",
-    "comp-win-minimize", "comp-handle-drag", "comp-handle-key")) + "\n"
+    "comp-win-minimize", "comp-handle-drag", "comp-launcher-shortcut",
+    "comp-handle-key")) + "\n"
 
 setup = """
 let i=0;while i<3{

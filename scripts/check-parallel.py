@@ -89,9 +89,11 @@ def main() -> int:
             ("spdp-protocol", ["bash", "scripts/check-spdp-protocol.sh"], {}),
             ("image-formats", ["bash", "scripts/check-image-formats.sh"], {}),
             ("sparkfs-init", ["bash", "scripts/check-sparkfs-init.sh"], {}),
+            ("sparkfs-ops", ["bash", "scripts/check-sparkfs-ops.sh"], {}),
             ("volume-preservation", ["bash", "scripts/check-volume-preservation.sh"], {}),
             ("sci-contract", ["bash", "scripts/check-sci-contract.sh"], {"BUILD_DIR": str(run_root / "sci-contract")}),
             ("time-component", ["bash", "scripts/check-time-component.sh"], {"BUILD_DIR": str(run_root / "time-comp")}),
+            ("spdp-owned", ["python3", "scripts/check-spdp-owned.py", "--in", in_bin], {}),
             ("channel-capacity", ["python3", "scripts/check-channel-capacity.py", "--in", in_bin], {}),
             ("darwin-pipe-lifetime", ["python3", "scripts/check-darwin-pipe-lifetime.py", "--in", in_bin], {}),
             ("display-allocation", ["python3", "scripts/check-display-allocation.py", "--in", in_bin], {}),
@@ -131,13 +133,19 @@ def main() -> int:
 
         if not args.skip_qemu:
             kernel_bin = str(run_root / "sci-contract" / "kernel.bin")
-            for sub in ("smoke", "visual", "damage", "darwin", "win", "macho", "out-text", "launcher"):
+            for sub in ("smoke", "visual", "damage", "darwin", "win", "macho", "out-text", "launcher", "fs-dirs", "audit", "redir", "dynmod", "user-sci", "images", "shells"):
                 (run_root / sub).mkdir(parents=True, exist_ok=True)
 
             qemu_tasks: list[tuple[str, list[str], dict[str, str]]] = [
                 ("qemu-smoke", ["bash", "scripts/check-qemu-smoke.sh"], {"BUILD_DIR": str(run_root / "smoke"), "KERNEL_BIN": kernel_bin}),
                 ("desktop-visual", ["bash", "scripts/check-desktop-visual.sh"], {"BUILD_DIR": str(run_root / "visual")}),
                 ("desktop-damage", ["bash", "scripts/check-desktop-damage.sh"], {"BUILD_DIR": str(run_root / "damage"), "KERNEL_BIN": kernel_bin}),
+                ("fs-dirs", ["bash", "scripts/check-fs-dirs.sh"], {"BUILD_DIR": str(run_root / "fs-dirs"), "KERNEL_BIN": kernel_bin}),
+                ("audit-fixes", ["bash", "scripts/check-audit-fixes.sh"], {"BUILD_DIR": str(run_root / "audit"), "KERNEL_BIN": kernel_bin}),
+                ("shell-redir", ["bash", "scripts/check-shell-redir.sh"], {"BUILD_DIR": str(run_root / "redir"), "KERNEL_BIN": kernel_bin}),
+                ("dynamic-modules", ["bash", "scripts/check-dynamic-modules.sh"], {"BUILD_DIR": str(run_root / "dynmod")}),
+                ("user-sci", ["bash", "scripts/check-user-sci.sh"], {"BUILD_DIR": str(run_root / "user-sci")}),
+                ("image-variants+shells", ["bash", "-c", 'bash scripts/check-image-variants.sh && python3 scripts/check-desktop-shells.py --image "$BUILD_DIR/standard.bin" --out-dir "$SHELLS_DIR"'], {"BUILD_DIR": str(run_root / "images"), "SHELLS_DIR": str(run_root / "shells")}),
                 ("darwin-personality", ["bash", "scripts/check-darwin-personality.sh"], {"BUILD_DIR": str(run_root / "darwin")}),
                 ("windows-personality", ["bash", "scripts/check-windows-personality.sh"], {"BUILD_DIR": str(run_root / "win")}),
                 ("darwin-macho", ["bash", "scripts/check-darwin-macho.sh"], {"BUILD_DIR": str(run_root / "macho")}),

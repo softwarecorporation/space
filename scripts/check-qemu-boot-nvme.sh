@@ -11,22 +11,27 @@ SERIAL="$BUILD_DIR/serial.log"
 FIFO="$BUILD_DIR/serial_in"
 NVME_IMG="$BUILD_DIR/nvme.img"
 mkdir -p "$BUILD_DIR"
-echo "[1/3] Building compiler..."
-[ -x "$IN" ] || cargo build --release -q --manifest-path "$INAUG_DIR/in-cli/Cargo.toml"
-echo "[2/3] Assembling trampoline and compiling kernel..."
-NASM="${NASM:-nasm}"
-"$NASM" -f bin "$SPACE_DIR/boot/multiboot.asm" -o "$BUILD_DIR/trampoline.bin"
-[ $(wc -c < "$BUILD_DIR/trampoline.bin") -eq 4096 ] || { echo "trampoline size error" >&2; exit 1; }
-"$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
-  --trampoline "$BUILD_DIR/trampoline.bin" \
-  --target native --target-triple x86_64-unknown-none --linkage static-lib \
-  --out "$BUILD_DIR/kernel.bin"
+if [ -n "${KERNEL_BIN:-}" ]; then
+  KERNEL="$KERNEL_BIN"
+else
+  echo "[1/3] Building compiler..."
+  [ -x "$IN" ] || cargo build --release -q --manifest-path "$INAUG_DIR/in-cli/Cargo.toml"
+  echo "[2/3] Assembling trampoline and compiling kernel..."
+  NASM="${NASM:-nasm}"
+  "$NASM" -f bin "$SPACE_DIR/boot/multiboot.asm" -o "$BUILD_DIR/trampoline.bin"
+  [ $(wc -c < "$BUILD_DIR/trampoline.bin") -eq 4096 ] || { echo "trampoline size error" >&2; exit 1; }
+  "$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
+    --trampoline "$BUILD_DIR/trampoline.bin" \
+    --target native --target-triple x86_64-unknown-none --linkage static-lib \
+    --out "$BUILD_DIR/kernel.bin"
+  KERNEL="$BUILD_DIR/kernel.bin"
+fi
 echo "[3/3] Booting with NVMe and checking output..."
 rm -f "$SERIAL" "$FIFO" "$NVME_IMG"
 truncate -s 64M "$NVME_IMG"
 mkfifo "$FIFO"
 # Start QEMU with an NVMe controller backed by a raw disk image.
-qemu-system-x86_64 -kernel "$BUILD_DIR/kernel.bin" -m 512M \
+qemu-system-x86_64 -kernel "$KERNEL" -m 512M \
   -rtc base=utc \
   -vga std -serial stdio -display none -no-reboot \
   -drive file="$NVME_IMG",format=raw,if=none,id=nvme0 \

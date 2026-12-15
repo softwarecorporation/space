@@ -82,6 +82,8 @@ fn sf-set-inode-block(ino: Int, fbn: Int, bno: Int) -> Int {
     if indirect < 0 {
       return -1
     }
+    sf-zero-block(sf-block-buf)
+    sf-write-block(indirect, sf-block-buf)
     store64(addr + SF-IN-INDIRECT, indirect)
   }
   sf-read-block(indirect, sf-block-buf)
