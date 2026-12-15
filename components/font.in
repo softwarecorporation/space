@@ -193,7 +193,11 @@ fn fb-font-sans-set(ch: Int, adv: Int, r0: Int, r1: Int, r2: Int, r3: Int, r4: I
 // Initialize both the 8x8 monospace terminal face and the proportional UI sans face.
 fn fb-font-init() -> void {
   fb-font = alloc(128 * 8)
-  mem-fill64(fb-font, 0, 128)
+  let i = 0
+  while i < 1024 {
+    store8(fb-font + i, 0)
+    i = i + 1
+  }
   for word in 0..190 {
     let bits = fb-mono-strike[word]
     for byte in 0..4 { store8(fb-font + 32 * 8 + word * 4 + byte, (bits >> (byte * 8)) & 255) }
@@ -210,8 +214,16 @@ fn fb-font-init() -> void {
 fn fb-font-sans-init() -> void {
   fb-font-sans = alloc(128 * 8)
   fb-font-sans-adv = alloc(128)
-  mem-fill64(fb-font-sans, 0, 128)
-  mem-fill64(fb-font-sans-adv, 0x0707070707070707, 16)
+  let i = 0
+  while i < 1024 {
+    store8(fb-font-sans + i, 0)
+    i = i + 1
+  }
+  i = 0
+  while i < 128 {
+    store8(fb-font-sans-adv + i, 7)
+    i = i + 1
+  }
   for glyph in 0..95 {
     let base = glyph * 3
     let ch = glyph + 32
@@ -238,7 +250,11 @@ fn fb-glyph-bit(glyph-base: Int, r: Int, c: Int) -> Int {
 // using EPX/Scale2x diagonal reconstruction, outer convex corner rounding, and
 // subtle edge anti-aliasing so 2x text has smooth 1px diagonals and curves.
 fn fb-build-aa16-table(bitmap-src: Int, aa16-dst: Int) -> void {
-  mem-fill64(aa16-dst, 0, (128 * 256) / 8)
+  let i = 0
+  while i < 128 * 256 {
+    store8(aa16-dst + i, 0)
+    i = i + 1
+  }
   let ch = 0
   while ch < 128 {
     let glyph-base = bitmap-src + ch * 8
@@ -301,7 +317,11 @@ fn fb-build-aa16-table(bitmap-src: Int, aa16-dst: Int) -> void {
 // Set cells get full coverage (255); empty cells adjacent to a set cell get
 // partial coverage (96), producing soft edges when blended.
 fn fb-build-aa-table(bitmap-src: Int, aa-dst: Int) -> void {
-  mem-fill64(aa-dst, 0, (128 * 64) / 8)
+  let i = 0
+  while i < 128 * 64 {
+    store8(aa-dst + i, 0)
+    i = i + 1
+  }
   let ch = 0
   while ch < 128 {
     let glyph-base = bitmap-src + ch * 8
