@@ -27,7 +27,7 @@ const TTF-MAX-CONTOURS = 32
 const TTF-MAX-POINTS = 512
 const TTF-MAX-SEGMENTS = 1024
 const TTF-MAX-CROSSINGS = 64
-const TTF-CACHE-SLOTS = 256
+const TTF-CACHE-SETS = 128
 var ttf-masks: Int = 0
 
 var ttf-font-valid: Int = 0
@@ -82,8 +82,10 @@ var ttf-cov-buf: Int = 0
 //   +0: width, +8: height, +16: advance, +24: top padding, +32: cov_buf_ptr
 var ttf-cache-keys: Int = 0
 var ttf-cache-records: Int = 0
+var ttf-cache-victim: Int = 0
 var ttf-cache-hits: Int = 0
 var ttf-cache-misses: Int = 0
+var ttf-cache-evictions: Int = 0
 
 // ----------------------------------------------------------------------------
 // Big-Endian Readers
@@ -128,11 +130,13 @@ fn ttf-init-buffers() -> void {
     ttf-cross-x = alloc(TTF-MAX-CROSSINGS * 8)
     ttf-cross-w = alloc(TTF-MAX-CROSSINGS * 8)
     ttf-cov-buf = alloc(64 * 64)
-    ttf-cache-keys = alloc(TTF-CACHE-SLOTS * 8)
-    ttf-cache-records = alloc(TTF-CACHE-SLOTS * 40)
-    ttf-masks = alloc(TTF-CACHE-SLOTS * 8)
+    let slots = TTF-CACHE-SETS * 2
+    ttf-cache-keys = alloc(slots * 8)
+    ttf-cache-records = alloc(slots * 40)
+    ttf-cache-victim = alloc(TTF-CACHE-SETS)
+    ttf-masks = alloc(slots * 8)
     let slot = 0
-    while slot < TTF-CACHE-SLOTS {
+    while slot < slots {
       store64(ttf-masks + slot * 8, 0)
       slot += 1
     }
@@ -144,13 +148,10 @@ fn ttf-init-buffers() -> void {
 fn ttf-cache-invalidate() -> void {
   if ttf-cache-keys == 0 { return }
   let i = 0
-  while i < TTF-CACHE-SLOTS {
-    store64(ttf-cache-keys + i * 8, -1)
-    store64(ttf-cache-records + i * 40 + 0, 0)
-    store64(ttf-cache-records + i * 40 + 8, 0)
-    store64(ttf-cache-records + i * 40 + 16, 0)
-    store64(ttf-cache-records + i * 40 + 24, 0)
-    store64(ttf-cache-records + i * 40 + 32, 0)
+  while i < TTF-CACHE-SETS {
+    store64(ttf-cache-keys + i * 16, -1)
+    store64(ttf-cache-keys + i * 16 + 8, -1)
+    store8(ttf-cache-victim + i, 0)
     i = i + 1
   }
   return
@@ -711,14 +712,26 @@ fn ttf-get-glyph(cp: Int, px-size: Int) -> Int {
 
   if cp < 0 || cp > 65535 { cp = 65533 }
   let key = (cp << 16) | px-size
-  let slot = (cp * 17 + (cp >> 8) + px-size * 31) & (TTF-CACHE-SLOTS - 1)
-  let rec = ttf-cache-records + slot * 40
-
-  if load64(ttf-cache-keys + slot * 8) == key {
-    ttf-cache-hits = ttf-cache-hits + 1
-    return rec
+  // Two masks per set. Include the face bank so regular and mono versions
+  // of a common character don't always compete for the same two slots.
+  let bucket = (cp * 17 + (cp >> 8) + (cp >> 14) * 23 + px-size * 31) & (TTF-CACHE-SETS - 1)
+  let victim = ttf-cache-victim + bucket
+  let way = 0
+  while way < 2 {
+    let candidate = bucket * 2 + way
+    if load64(ttf-cache-keys + candidate * 8) == key {
+      store8(victim, 1 - way)
+      ttf-cache-hits += 1
+      return ttf-cache-records + candidate * 40
+    }
+    way += 1
   }
 
+  way = load8(victim)
+  let slot = bucket * 2 + way
+  store8(victim, 1 - way)
+  if load64(ttf-cache-keys + slot * 8) != -1 { ttf-cache-evictions += 1 }
+  let rec = ttf-cache-records + slot * 40
   ttf-cache-misses = ttf-cache-misses + 1
   let gid = ttf-map-char(cp)
   let adv-px = ttf-scaled-advance(gid, px-size)

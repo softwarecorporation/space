@@ -302,6 +302,22 @@ fn main() -> Int {{
   text-blend-mask(0, 0, 1, 1, sample, 0);
   if load32(fb-addr) != 0x7F7F7F {{ return 33; }}
 
+  // A 16px, p 15px and comma 11px collide. Alternating A and p should
+  // stay warm. Touching A last makes p the victim when comma arrives.
+  ttf-cache-invalidate();
+  let evictions = ttf-cache-evictions;
+  let upper = ttf-get-glyph(65, 16);
+  let lower = ttf-get-glyph(112, 15);
+  let warm = heap-cursor;
+  let hits = ttf-cache-hits;
+  if ttf-get-glyph(65, 16) != upper || ttf-cache-hits != hits + 1 {{ return 34; }}
+  if ttf-get-glyph(44, 11) != lower || ttf-cache-evictions != evictions + 1 {{ return 35; }}
+  if ttf-get-glyph(65, 16) != upper || ttf-cache-hits != hits + 2 {{ return 36; }}
+  ttf-get-glyph(112, 15);
+  if ttf-cache-evictions != evictions + 2 || heap-cursor != warm {{ return 37; }}
+  if load64(ttf-get-glyph(TTF-BOLD + 65, 16) + 16) != 12 {{ return 38; }}
+  if load64(ttf-get-glyph(TTF-MONO + 65, 16) + 16) != 10 {{ return 39; }}
+
   // 8. OpenType CFF header validation test
   let cff-hdr = alloc(64);
   store32(cff-hdr + 0, 0x4F54544F); // 'OTTO'
