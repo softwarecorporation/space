@@ -95,8 +95,9 @@ fn comp-handle-click(mx: Int, my: Int) -> Int {
   if comp-launcher-open != 0 {
     let x = comp-bar-x() + 10
     let y = COMP-TASKBAR-H + UI-GAP-LG + COMP-BAR-START
-    if mx >= x && mx < fb-width - x && my >= y && my < y + 4 * COMP-BAR-ROW {
-      let wanted = (my - y) / COMP-BAR-ROW
+    for wanted in 0..4 {
+      let ry = y + wanted * COMP-BAR-ROW
+      if view-contains(x, ry, fb-width - 2 * x, COMP-BAR-ROW, mx, my) == 0 { continue }
       let candidate = comp-launcher-at(wanted)
       if candidate >= 0 {
         comp-bar-execute(com1(), candidate)

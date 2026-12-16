@@ -1,0 +1,126 @@
+"""Validate and embed native View IR. Only the surface owner supplies bindings."""
+
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+
+
+ROOT = Path(__file__).resolve().parents[1]
+OWNERS = {
+    'display': ('space.display', ('launcher-row',)),
+    'desktop': ('space.app', ('files-open', 'files-row', 'gnome-result', 'alp-result')),
+}
+
+
+def require(ok, error):
+    if not ok:
+        raise ValueError(error)
+
+
+def keys(obj, allowed):
+    require(isinstance(obj, dict), 'expected a View IR object')
+    extra = obj.keys() - set(allowed.split())
+    require(not extra, f'unsupported View IR fields: {sorted(extra)}')
+
+
+def size(value, minimum=0):
+    require(type(value) in (int, float) and minimum <= value <= 96 and int(value) == value,
+            f'invalid pixel size {value!r}')
+
+
+def style(node, attrs):
+    s = node['style']
+    keys(s, 'classes ' + attrs)
+    for key in ('foregroundColor', 'backgroundColor'):
+        if key in s:
+            require(re.fullmatch(r'#[0-9A-Fa-f]{6}', s[key]), f'invalid {key}')
+    for key in ('paddingHorizontal', 'cornerRadius'):
+        if key in s:
+            size(s[key])
+    if 'fontSize' in attrs:
+        size(s['fontSize'], 1)
+        require('foregroundColor' in s, 'missing foregroundColor')
+    return s
+
+
+def validate(node):
+    kind = node['kind']
+    if kind == 'if':
+        keys(node, 'kind condition thenChildren elseChildren')
+        require(node['condition'] == 'selected', 'unbound condition')
+        for branch in ('thenChildren', 'elseChildren'):
+            child, = node[branch]
+            require(child['kind'] == 'stack', 'expected a row in each branch')
+            validate(child)
+    elif kind == 'stack':
+        keys(node, 'kind axis alignItems justifyContent spacing style children')
+        require((node['axis'], node['alignItems'], node['justifyContent']) == ('row', 'center', 'between'),
+                'expected a centered space-between row')
+        size(node.get('spacing', 0))
+        s = style(node, 'flexDirection paddingHorizontal backgroundColor cornerRadius')
+        require(s.get('flexDirection', 'row') == 'row', 'unsupported flex direction')
+        require(len(node['children']) == 2, 'expected two text children')
+        for child in node['children']:
+            keys(child, 'kind content bind style')
+            require(child['kind'] == 'text' and child['content'] == '' and child['bind'] in ('title', 'detail'),
+                    'expected a bound text node')
+            style(child, 'fontSize foregroundColor')
+    elif kind == 'button':
+        keys(node, 'kind label labelParts onClick style')
+        require(node['onClick'] == 'open', 'unbound button action')
+        require(node['label'] == '' and node['labelParts'] == [{'kind': 'expr', 'value': 'label'}],
+                'expected a bound label')
+        s = style(node, 'fontSize foregroundColor backgroundColor cornerRadius textAlign')
+        require(s['textAlign'] == 'center', 'expected centered button text')
+    else:
+        raise ValueError(f'unsupported node {kind!r}')
+
+
+def embed(path, package):
+    ir = json.loads(subprocess.check_output(['crepus', 'native', 'ir', path]))
+    keys(ir, 'version root')
+    require(type(ir['version']) is int and ir['version'] == 7, f"unsupported View IR version {ir['version']}")
+    node, = ir['root']
+    validate(node)
+    require((node['kind'] == 'button') == (path.stem == 'files-open'), 'control does not match host bindings')
+    data = json.dumps(ir, separators=(',', ':'))
+    require('\\' not in data and len(data) <= 8192, 'expected compact IR without escaped strings, at most 8192 bytes')
+    return (f'package {package}\n\n// Native View IR from ui/{path.name} via scripts/crepus_view.py.\n'
+            f'const VIEW-{path.stem.upper()} = {json.dumps(data)}\n').encode()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('templates', type=Path, nargs='*')
+    parser.add_argument('--check', action='store_true')
+    args = parser.parse_args()
+    requested = {p.resolve() for p in args.templates}
+    outputs = {}
+    for owner, (package, names) in OWNERS.items():
+        for name in names:
+            src = ROOT / 'ui' / f'{name}.crepus'
+            dest = ROOT / 'components' / owner / f'{name}.generated.in'
+            if args.templates and src not in requested:
+                continue
+            if not args.templates and not src.exists() and not dest.exists():
+                continue
+            requested.discard(src)
+            try:
+                outputs[dest] = embed(src, package)
+            except (OSError, subprocess.CalledProcessError, KeyError, TypeError, ValueError) as err:
+                parser.error(f'{src}: {err}')
+    if requested or not outputs:
+        parser.error(f'no surface binding for {requested}')
+    for dest, data in outputs.items():
+        if args.check:
+            if not dest.is_file() or dest.read_bytes() != data:
+                parser.error(f'{dest} is stale; run python3 scripts/crepus_view.py')
+        else:
+            dest.write_bytes(data)
+        print(dest.relative_to(ROOT))
+
+
+if __name__ == '__main__':
+    main()

@@ -177,3 +177,26 @@ Still absent and prioritized for the next slices:
 
 The overall goal remains active. No completion, hardware isolation beyond the
 tested CPL3/MPU gates, or arbitrary foreign app compatibility claim is implied.
+
+## 2026-12-16: Live native View IR
+
+Edit `ui/launcher-row.crepus`, then run `python3 scripts/crepus_view.py` with
+the CI-pinned Crepuscularity 0.16.5 CLI. Commit the template and its generated
+data together. `python3 scripts/crepus_view.py --check` compares fresh native
+IR with the embedded constants. `ui/desktop.crepus` remains a preview fixture.
+
+`components/crepus-view.in` reads compact View IR v7 directly in the surface
+owner. The build accepts a single centered button with an `open` action and a
+bound label, or a two-text horizontal stack with optional `if {selected}`.
+The packager validates the supported fields and rejects other versions. Only
+trusted constants enter the driver, never guest-provided JSON. The owner lends
+text pointers for one paint, measures and clips text, scales fonts and keeps
+damage, focus, action authorization and input handling. `view-hit` matches a
+button's `onClick` within half-open bounds. A v7 stack has no click action, so
+the seat still selects rows. Clickable stacks need upstream IR support.
+
+The first Classic consumer is the command bar result list. Exercise it with
+`python3 scripts/check-desktop-launcher.py --in "$IN" --build-dir "$BUILD_DIR/launcher"`.
+Verify selected and filtered labels, keyboard and pointer focus and dismissal.
+The rest of the Classic desktop still uses native drawing. Further migration
+needs additional native node and layout support, not generated screen routines.

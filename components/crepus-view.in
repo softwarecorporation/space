@@ -1,0 +1,150 @@
+package space.ui
+
+// Only immutable compact JSON validated by scripts/crepus_view.py enters here.
+// A value is a borrowed cursor into that string, never an IPC pointer. The
+// packager rejects escaped strings so quotes always delimit complete tokens.
+fn view-is(p: Int, s: Int) -> Int {
+  if p == 0 { return 0 }
+  if load8(p) != 34 { return 0 }
+  p += 1
+  while load8(s) != 0 {
+    if load8(p) != load8(s) { return 0 }
+    p += 1
+    s += 1
+  }
+  if load8(p) == 34 { return 1 }
+  return 0
+}
+
+// Advance over one member or array item, ignoring nested commas.
+fn view-next(p: Int) -> Int {
+  if p == 0 { return 0 }
+  let depth = 0
+  let quoted = 0
+  while load8(p) != 0 {
+    let ch = load8(p)
+    if ch == 34 { quoted = 1 - quoted }
+    if quoted == 0 {
+      if ch == 44 && depth == 0 { return p + 1 }
+      if ch == 123 || ch == 91 { depth += 1 }
+      if ch == 125 || ch == 93 {
+        if depth == 0 { return 0 }
+        depth -= 1
+      }
+    }
+    p += 1
+  }
+  return 0
+}
+
+fn view-get(obj: Int, key: Int) -> Int {
+  if obj == 0 { return 0 }
+  if load8(obj) != 123 { return 0 }
+  let p = obj + 1
+  while p != 0 {
+    if view-is(p, key) != 0 {
+      while load8(key) != 0 { key += 1; p += 1 }
+      return p + 3
+    }
+    p = view-next(p)
+  }
+  return 0
+}
+
+fn view-first(obj: Int, key: Int) -> Int {
+  let p = view-get(obj, key)
+  if p == 0 { return 0 }
+  if load8(p) != 91 || load8(p + 1) != 123 { return 0 }
+  return p + 1
+}
+
+fn view-root(ir: Int) -> Int {
+  let version = view-get(ir, "version")
+  if version == 0 { return 0 }
+  if load8(version) != 55 { return 0 }
+  if load8(version + 1) != 44 && load8(version + 1) != 125 { return 0 }
+  return view-first(ir, "root")
+}
+
+fn view-pixels(obj: Int, key: Int) -> Int {
+  let p = view-get(obj, key)
+  if p == 0 { return 0 }
+  let n = 0
+  while load8(p) >= 48 && load8(p) <= 57 {
+    n = n * 10 + load8(p) - 48
+    p += 1
+  }
+  return n
+}
+
+fn view-color(p: Int) -> Int {
+  if p == 0 { return 0 }
+  let rgb = 0
+  for i in 0..6 {
+    let ch = load8(p + 2 + i)
+    let digit = ch - 48
+    if ch >= 65 { digit = (ch | 32) - 87 }
+    rgb = rgb * 16 + digit
+  }
+  return rgb
+}
+
+fn view-contains(x: Int, y: Int, w: Int, h: Int, mx: Int, my: Int) -> Int {
+  if mx >= x && mx < x + w && my >= y && my < y + h { return 1 }
+  return 0
+}
+
+fn view-hit(ir: Int, x: Int, y: Int, w: Int, h: Int, mx: Int, my: Int, action: Int) -> Int {
+  if view-contains(x, y, w, h, mx, my) == 0 { return 0 }
+  let node = view-root(ir)
+  if view-is(view-get(node, "kind"), "button") == 0 { return 0 }
+  return view-is(view-get(node, "onClick"), action)
+}
+
+// The surface supplies bounds, live bindings, font scale and clipped drawing.
+// No input dispatch or state mutation happens while traversing the view.
+fn view-paint(ir: Int, x: Int, y: Int, w: Int, h: Int, a: Int, b: Int, c: Int) -> void {
+  let node = view-root(ir)
+  if node == 0 || w <= 0 || h <= 0 { return }
+  if view-is(view-get(node, "kind"), "if") != 0 {
+    if view-bind(view-get(node, "condition"), a, b, c) != 0 {
+      node = view-first(node, "thenChildren")
+    } else {
+      node = view-first(node, "elseChildren")
+    }
+  }
+  let kind = view-get(node, "kind")
+  let style = view-get(node, "style")
+  let bg = view-get(style, "backgroundColor")
+  if bg != 0 { view-fill(x, y, w, h, view-pixels(style, "cornerRadius"), view-color(bg)) }
+  let cy = y + h / 2
+  if view-is(kind, "button") != 0 {
+    let part = view-first(node, "labelParts")
+    let label = view-bind(view-get(part, "value"), a, b, c)
+    if label == 0 { return }
+    let px = view-size(view-pixels(style, "fontSize"))
+    let offset = (w - view-measure(label, px)) / 2
+    if offset < 0 { offset = 0 }
+    view-text(x + offset, cy, x + w, label, px, view-color(view-get(style, "foregroundColor")))
+    return
+  }
+  if view-is(kind, "stack") == 0 || view-is(view-get(node, "axis"), "row") == 0 { return }
+  let first = view-first(node, "children")
+  let last = view-next(first)
+  let left = view-bind(view-get(first, "bind"), a, b, c)
+  let right = view-bind(view-get(last, "bind"), a, b, c)
+  if left == 0 || right == 0 { return }
+  let ls = view-get(first, "style")
+  let rs = view-get(last, "style")
+  let pad = view-pixels(style, "paddingHorizontal")
+  let end = x + w - pad
+  let size = view-size(view-pixels(rs, "fontSize"))
+  let dx = end - view-measure(right, size)
+  if dx < x + pad { dx = x + pad }
+  let limit = dx - view-pixels(node, "spacing")
+  if limit > x + pad {
+    view-text(x + pad, cy, limit, left, view-size(view-pixels(ls, "fontSize")), view-color(view-get(ls, "foregroundColor")))
+  }
+  if end > dx { view-text(dx, cy, end, right, size, view-color(view-get(rs, "foregroundColor"))) }
+  return
+}

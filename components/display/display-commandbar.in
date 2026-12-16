@@ -1,6 +1,8 @@
 package space.display
 
 import "display-layout.in"
+import "launcher-row.generated.in"
+import "../crepus-view.in"
 
 // Bounded command bar: existing windows and explicit compositor actions.
 var comp-launcher-open: Int = 0
@@ -239,9 +241,9 @@ fn comp-render-launcher() -> void {
     if row == comp-launcher-selected { selected = 1 }
     let ry = y + COMP-BAR-START + row * COMP-BAR-ROW
     if id < COMP-BAR-TILE {
-      ui-option(x + 10, ry, w - 20, COMP-BAR-ROW, comp-bar-title(id), "Window", selected)
+      view-paint(VIEW-LAUNCHER-ROW, x + 10, ry, w - 20, COMP-BAR-ROW, comp-bar-title(id), "Window", selected)
     } else {
-      ui-option(x + 10, ry, w - 20, COMP-BAR-ROW, comp-bar-title(id), "Command", selected)
+      view-paint(VIEW-LAUNCHER-ROW, x + 10, ry, w - 20, COMP-BAR-ROW, comp-bar-title(id), "Command", selected)
     }
   }
   let next = ui-keycap(x + 20, footer, "Ctrl N", px)
