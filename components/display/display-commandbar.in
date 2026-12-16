@@ -2,6 +2,7 @@ package space.display
 
 import "display-layout.in"
 import "launcher-row.generated.in"
+import "launcher-empty.generated.in"
 import "launcher-footer.generated.in"
 import "../crepus-view.in"
 
@@ -220,7 +221,6 @@ fn comp-render-launcher() -> void {
   let x = comp-bar-x()
   let y = COMP-TASKBAR-H + UI-GAP-LG
   let w = fb-width - 2 * x
-  let px = UI-CAPTION * fb-font-scale / 2
   ui-round(x, y, w, COMP-BAR-HEIGHT, UI-RADIUS-LG, UI-BORDER)
   ui-round(x + 1, y + 1, w - 2, COMP-BAR-HEIGHT - 2, UI-RADIUS-LG - 1, UI-SURFACE)
   ui-search(x + 22, y + 30, x + w - 22, comp-launcher-query, "Search windows and commands…", UI-LABEL * fb-font-scale / 2)
@@ -230,8 +230,7 @@ fn comp-render-launcher() -> void {
   let footer-h = COMP-BAR-HEIGHT - 230
   let target = comp-launcher-at(comp-launcher-selected)
   if target < 0 {
-    let left = x + (w - ttf-measure-string("No matches", 10, px + 3)) / 2
-    ui-label(left, y + 144, x + w, "No matches", px + 3, 0, UI-TEXT)
+    view-paint(VIEW-LAUNCHER-EMPTY, x, y + 60, w, 168, "No matches", 0, 0)
     view-paint(VIEW-LAUNCHER-FOOTER, x, footer, w, footer-h, "Backspace  Edit search", "Esc  Dismiss", 0)
     return
   }

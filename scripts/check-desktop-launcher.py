@@ -202,6 +202,12 @@ with (out/'qemu.log').open('w') as qlog:
         assert b'space: launcher focused' not in log[start:], 'no-match keyboard selection focused a window'
         assert unmatched != opened, 'query/result state did not render'
         assert panel_visible(unmatched) and not selected_rows(unmatched), 'empty search retained selection'
+        ink = [(x, y) for y in range(104, 272) for x in range(610, 1310)
+               if unmatched[(y*1920+x)*3] > 140]
+        assert len(ink) > 60, 'missing empty search message'
+        xs, ys = zip(*ink)
+        assert abs((min(xs)+max(xs))/2 - 960) <= 3, 'empty message off center horizontally'
+        assert abs((min(ys)+max(ys))/2 - 188) <= 4, 'empty message off center vertically'
         def footer_action(frame):
             colors = region(frame, 1080, 276, 1300, 312)
             assert sum(n for rgb, n in colors.items() if min(rgb) > 140) > 35, 'missing launcher action'

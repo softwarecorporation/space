@@ -204,5 +204,9 @@ needs additional native node and layout support, not generated screen routines.
 The Classic launcher also renders `ui/launcher-footer.crepus` through the same
 driver. The selected result determines whether Enter focuses a window or runs
 a command. An empty search result offers editing and dismissal instead. The
-launcher gate checks all three states and exercises focus and tiling. The
-search field and centered empty message still use native drawing.
+launcher gate checks all three states and exercises focus and tiling.
+
+`ui/launcher-empty.crepus` now centers the empty message in the results area.
+The QEMU launcher check measures the visible text bounds after an unmatched
+query and Enter. The search field still uses native drawing, including tail
+scrolling and caret placement.
