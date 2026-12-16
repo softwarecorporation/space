@@ -141,7 +141,7 @@ The GDT only contains DPL0 segments (boot/multiboot.asm:416-419). Nothing in the
 
 - **Evidence**: display.in:485-491, 1259-1267.
 - **Repro**: Grow the heap (soak FS + shell) then run `desktop`; heap corruption is silent because the region is mapped.
-- **Check**: check-desktop-visual.sh / check-crepus-desktop.sh (maintained — short runs, small heap).
+- **Check**: check-desktop-visual.sh boots the compositor with a small heap. The Crepus preview runs on the host and cannot exercise this path.
 
 #### [MEDIUM] display — dsp-run leaks 32 bytes per loop iteration; heap exhaustion leads to a null deref
 `dsp-run` allocates a message buffer inside the infinite loop (components/display/display.in:1822-1823: `let msg = alloc(SPDP-MSG-SIZE)`), never freed. The standalone display heap is 2 MiB (sci-loader.in:31-32); at timer-wakeup rate this exhausts in minutes, after which the standalone `alloc` returns 0 (display-standalone.in:57-64) and `store64(msg + 0, ...)` writes to address 0.
@@ -258,7 +258,7 @@ The entire xHCI stack (~300 lines each) exists twice: kernel-linked `components/
 | TCP | scripts/check-tcp.sh | maintained (handshake + one connect only) |
 | xHCI / USB keyboard | — | **MISSING** |
 | PS/2 mouse / keyboard | marker in check-runtime-components.sh | weak |
-| Display / compositor | scripts/check-desktop-visual.sh, scripts/check-crepus-desktop.sh | maintained (kernel-path compositor only) |
+| Display / compositor | scripts/check-desktop-visual.sh, scripts/check-desktop-launcher.py | QEMU compositor pixels and live input |
 | SparkFS / volume RPC | scripts/check-fs-dirs.sh, scripts/check-volume-soak.sh, scripts/check-volume-deep-soak.sh, scripts/check-shell-redir.sh | maintained |
 | VFS | (covered by fs + shell-redir checks) | maintained |
 | Linux personality / execve | scripts/check-linux-elf.sh, scripts/check-execve-sci.sh, scripts/check-personalities.sh | maintained |

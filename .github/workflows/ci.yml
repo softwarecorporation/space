@@ -16,13 +16,19 @@ jobs:
       # mem-fill8/64, mem-copy8/64) and dynamic 4 KiB-aligned boot-data relocation.
       # Pinned to a commit; main moves quickly.
       inauguration-ref: ab0c520cf1343722ce9e1121a6a9567049363000
-      install-deps: "nasm qemu-system-x86 llvm"
+      install-deps: "nasm qemu-system-x86 llvm libxkbcommon-x11-0"
       build-command: bash scripts/select-kernel.sh /tmp/space-boot
       test-command: |
         set -eo pipefail
         trap 'echo "::error::Space CI failed (exit $?): $BASH_COMMAND"' ERR
         test -s /tmp/space-boot/kernel.bin
         echo "Boot image: $(wc -c < /tmp/space-boot/kernel.bin) bytes"
+        mkdir -p "$RUNNER_TEMP/crepus-bin"
+        curl -fsSL --retry 3 https://github.com/softwarecorporation/crepuscularity/releases/download/v0.16.5/crepus-x86_64-linux -o "$RUNNER_TEMP/crepus-bin/crepus"
+        echo "c04560674e122ebe78bd85ed917bbfc1fc263ec0394672b8474c63fbdf6cf4d8  $RUNNER_TEMP/crepus-bin/crepus" | sha256sum -c -
+        chmod +x "$RUNNER_TEMP/crepus-bin/crepus"
+        export PATH="$RUNNER_TEMP/crepus-bin:$PATH"
+        bash scripts/check-crepus-desktop.sh
         bash scripts/check-spdp-protocol.sh
         bash scripts/check-architecture-boundaries.sh
         bash scripts/check-kernel-contracts.sh
