@@ -50,8 +50,8 @@ language cannot express; generic compiler improvements must not absorb OS policy
 
 The original desktop follows a separate command model, layout policy,
 compositor/display backend, input/seat routing and application/component boundary.
-A niri-like layout and Raycast-style command bar are the interaction direction;
-Alpenglowed/Rover are references and Wayland/Budgie are optional reusable plumbing.
+The shell provides tiled and floating windows and a searchable command bar.
+Wayland and Budgie are optional sources of reusable infrastructure.
 The kernel-linked prototype does not establish that these services are isolated.
 See the [command desktop design](docs/plans/2026-10-19-command-desktop.md) and
 [compositor/client contract](docs/compositor-client-split.md).

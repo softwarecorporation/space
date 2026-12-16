@@ -86,6 +86,6 @@ fn comp-draw-utilities-content(base: Int) -> void {
   ty = ty + 4
   comp-draw-label-aa(tx-x, ty, "PS/2 + USB HID SEAT", COMP-COLOR-TEXT, COMP-COLOR-SURFACE)
   ty = ty + lh
-  comp-draw-label-aa(tx-x, ty, "NIRI TILE + COMMAND BAR", COMP-COLOR-TEXT, COMP-COLOR-SURFACE)
+  comp-draw-label-aa(tx-x, ty, "TILING + COMMAND BAR", COMP-COLOR-TEXT, COMP-COLOR-SURFACE)
   return
 }

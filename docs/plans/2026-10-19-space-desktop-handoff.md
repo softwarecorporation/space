@@ -6,7 +6,7 @@ Read [the next-agent goal statement](2026-10-19-next-agent-goal.md) and
 [the cross-repository architecture](2026-10-19-three-repository-architecture.md).
 The user's priority is a proper hypermodular OS platform, substantial architecture
 planning, resolution/scaling and multiple genuine typefaces. Build an original
-command desktop inspired by basic niri tiling and Raycast/Rover interactions.
+desktop with tiled windows and a searchable command bar.
 Evaluate mature compositor/text infrastructure before expanding a from-scratch
 renderer. Do not redefine the destination around the current framebuffer demo.
 

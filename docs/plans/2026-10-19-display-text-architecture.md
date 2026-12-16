@@ -5,7 +5,7 @@
 User direction, 2026-10-19: think beyond a framebuffer demo. Resolution,
 scaling and multiple typefaces are the immediate foundations. Build a proper,
 original desktop faithful to Space's component/capability/object/execution-graph
-model. A simple niri-like tiling experience and Raycast/Rover-like command bar
+model. Tiled windows and the searchable command bar
 are the shell, not the whole platform. This document specifies the destination
 and a migration plan; it does not claim these capabilities exist today.
 

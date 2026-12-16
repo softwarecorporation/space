@@ -1691,7 +1691,6 @@ fn comp-render-launcher() -> void {
   // 2px gold top accent bar on command modal
   fb-fill-rect(x + 1, y + 1, 718, 2, COMP-COLOR-ACCENT)
   comp-label-run(x + 20, y + 14, "SPACE COMMANDS", FB-COLOR-WHITE, COMP-COLOR-PANEL, TEXT-ROLE-HEADING)
-  comp-draw-label-aa(x + 540, y + 14, "NIRI / RAYCAST", COMP-COLOR-MUTED, COMP-COLOR-PANEL)
   // Search input outline box
   fb-fill-rect(x + 16, y + 38, 688, 1, COMP-COLOR-PANEL-LINE)
   fb-fill-rect(x + 16, y + 66, 688, 1, COMP-COLOR-PANEL-LINE)

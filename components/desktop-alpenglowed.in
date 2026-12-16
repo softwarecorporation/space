@@ -227,7 +227,7 @@ fn alp-render-windows() -> void {
   return
 }
 
-// Centered 750x475 Raycast/Alpenglowed Command Bar.
+// Centered 750x475 command bar.
 fn alp-first-row() -> Int {
   if alp-sel < ALP-ROWS { return 0 }
   return alp-sel + 1 - ALP-ROWS

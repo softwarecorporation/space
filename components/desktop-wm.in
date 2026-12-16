@@ -4,8 +4,8 @@ package space.app
 // Space SCI Desktop Window Manager & Layout Policy
 // ============================================================================
 // Pure layout/focus/workspace state (no pixel drawing). Supports floating
-// windows, maximize/minimize, 4 workspaces, and niri/Alpenglowed-style
-// 2-column tiling geometry shared across GNOME and Alpenglowed desktop shells.
+// windows, maximize/minimize, 4 workspaces, and two-column tiling shared
+// across GNOME and Alpenglowed desktop shells.
 
 const WM-MAX-WINS = 12
 const WM-SLOT-BYTES = 128

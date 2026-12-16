@@ -96,10 +96,10 @@ before building a new compositor, font parser or shaper from scratch. Keep
 ambitious platform architecture explicit and prove it through executable slices.
 
 
-Build an original Space desktop: a basic niri-like tiling model with a
-Raycast-style bar for window targets, layout/window controls, terminal and
-ultimately browser launch. Alpenglowed and the privately supplied Rover project
-are references, not dependencies or permission to publish private source.
+Build an original Space desktop with tiled columns and a searchable command
+bar for window selection, layout controls, terminal and eventually browser launch.
+Describe behavior in Space's own terms. Keep design references out of the UI,
+code and documentation. Never publish private reference material.
 Wayland/Budgie may supply useful infrastructure; a stock session is not the goal.
 
 Separate responsibilities in code and in the eventual component graph:

@@ -6,7 +6,7 @@
 
 ## Shell and layout boundary (2026-10-19)
 
-The original Space desktop uses a command bar and basic niri-like tiling, with
+The original Space desktop uses a command bar and tiled columns, with
 floating controls and application actions. This is shell/layout policy, not a
 reason to move application state or authority into the compositor or nanokernel.
 Keep command dispatch, layout, input/seat, surface presentation and applications

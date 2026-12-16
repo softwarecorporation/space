@@ -6,7 +6,7 @@ cross-repo verification. Build a proper, original, hypermodular Space desktop pl
 component + capability + object + execution-graph model. Prioritize resolution,
 logical/pixel scaling and multiple real typefaces before expanding window-manager
 features. Design broadly, then prove the architecture through executable slices.
-Use simple niri-like tiling/floating and a Raycast/Rover-like command bar as the
+Use tiled and floating windows and a searchable command bar as the
 shell interaction model; selectively reuse mature compositor and text technology
 rather than assuming a full compositor/font stack must be written from scratch.
 
