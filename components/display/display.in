@@ -1121,11 +1121,7 @@ fn comp-render-window-frame(base: Int) -> void {
   fb-fill-rect(wx, wy + COMP-BORDER-W, COMP-BORDER-W, wfh - COMP-BORDER-W * 2, COMP-COLOR-BORDER)
   fb-fill-rect(wx + ww - COMP-BORDER-W, wy + COMP-BORDER-W, COMP-BORDER-W, wfh - COMP-BORDER-W * 2, COMP-COLOR-BORDER)
   let role = load64(base + 40)
-  if role == COMP-ROLE-UTILITIES {
-    ui-window-header(wx, wy, ww, "Utilities", wflags & COMP-WIN-FOCUSED)
-  } else {
-    ui-window-header(wx, wy, ww, wtitle, wflags & COMP-WIN-FOCUSED)
-  }
+  ui-window-header(wx, wy, ww, wtitle, wflags & COMP-WIN-FOCUSED)
   if role == COMP-ROLE-SURFACE {
     comp-draw-surface(wx + COMP-BORDER-W, wy + COMP-TITLE-BAR-H)
     return
@@ -1652,48 +1648,6 @@ fn comp-render-taskbar() -> void {
   return
 }
 
-fn comp-render-launcher() -> void {
-  let x = fb-width / 2 - 360
-  let y = COMP-TASKBAR-H + 16
-  fb-fill-rect(x, y, 720, 224, COMP-COLOR-BORDER)
-  fb-fill-rect(x + 1, y + 1, 718, 222, COMP-COLOR-PANEL)
-  // 2px gold top accent bar on command modal
-  fb-fill-rect(x + 1, y + 1, 718, 2, COMP-COLOR-ACCENT)
-  comp-label-run(x + 20, y + 14, "SPACE COMMANDS", FB-COLOR-WHITE, COMP-COLOR-PANEL, TEXT-ROLE-HEADING)
-  // Search input outline box
-  fb-fill-rect(x + 16, y + 38, 688, 1, COMP-COLOR-PANEL-LINE)
-  fb-fill-rect(x + 16, y + 66, 688, 1, COMP-COLOR-PANEL-LINE)
-  comp-draw-label-aa(x + 20, y + 44, ">", COMP-COLOR-ACCENT, COMP-COLOR-PANEL)
-  if load8(comp-launcher-query) == 0 {
-    comp-draw-label-aa(x + 50, y + 44, "TYPE TO FILTER ACTIONS...", COMP-COLOR-MUTED, COMP-COLOR-PANEL)
-  } else {
-    comp-draw-label-aa(x + 50, y + 44, comp-launcher-query, FB-COLOR-WHITE, COMP-COLOR-PANEL)
-  }
-  let first = comp-launcher-at(comp-launcher-selected)
-  if first < 0 {
-    comp-draw-label-aa(x + 20, y + 88, "NO MATCHING RESULTS", COMP-COLOR-MUTED, COMP-COLOR-PANEL)
-  } else {
-    let row = 0
-    while row < 4 {
-      let candidate = comp-launcher-at(row)
-      if candidate >= 0 {
-        let ry = y + 80 + row * 28
-        if row == comp-launcher-selected {
-          fb-fill-rect(x + 20, ry + 1, 4, 16, COMP-COLOR-ACCENT)
-          comp-draw-label-aa(x + 30, ry, comp-bar-title(candidate), COMP-COLOR-ACCENT, COMP-COLOR-PANEL)
-          comp-draw-label-aa(x + 632, ry, "ENTER", COMP-COLOR-MUTED, COMP-COLOR-PANEL)
-        } else {
-          comp-draw-label-aa(x + 30, ry, comp-bar-title(candidate), COMP-COLOR-MUTED, COMP-COLOR-PANEL)
-        }
-      }
-      row = row + 1
-    }
-  }
-  fb-fill-rect(x + 16, y + 193, 688, 1, COMP-COLOR-PANEL-LINE)
-  comp-draw-label-aa(x + 20, y + 198, "CTRL-N/P NAVIGATE   ENTER RUN   ESC DISMISS", COMP-COLOR-MUTED, COMP-COLOR-PANEL)
-  return
-}
-
 fn comp-render-topbar() -> void {
   fb-fill-rect(0, 0, fb-width, COMP-TASKBAR-H, COMP-COLOR-PANEL)
   fb-fill-rect(0, COMP-TASKBAR-H - 1, fb-width, 1, COMP-COLOR-PANEL-LINE)
@@ -1748,17 +1702,17 @@ fn comp-create-default-windows(translucent-util: Int) -> void {
   if right-w < COMP-MIN-WIN-W { right-w = COMP-MIN-WIN-W }
   let right-h = (usable-h - COMP-TITLE-BAR-H - UI-GAP-LG) / 2
 
-  let win-term0 = comp-win-create("TERMINAL 1", 32, top-y, left-w, usable-h)
+  let win-term0 = comp-win-create("Terminal 1", 32, top-y, left-w, usable-h)
   comp-win-set-role(win-term0, COMP-ROLE-TERMINAL)
   comp-win-set-content(win-term0, 0)
 
-  let win-util = comp-win-create("UTILITIES", right-x, top-y, right-w, right-h)
+  let win-util = comp-win-create("Utilities", right-x, top-y, right-w, right-h)
   comp-win-set-role(win-util, COMP-ROLE-UTILITIES)
   if translucent-util != 0 {
     comp-win-set-alpha(win-util, 238)
   }
 
-  let win-term1 = comp-win-create("TERMINAL 2", right-x, top-y + right-h + COMP-TITLE-BAR-H + UI-GAP-LG, right-w, right-h)
+  let win-term1 = comp-win-create("Terminal 2", right-x, top-y + right-h + COMP-TITLE-BAR-H + UI-GAP-LG, right-w, right-h)
   comp-win-set-role(win-term1, COMP-ROLE-TERMINAL)
   comp-win-set-content(win-term1, 1)
   comp-win-focus(win-term0)

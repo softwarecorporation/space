@@ -17,6 +17,23 @@ const COMP-BAR-TERM1 = 19
 const COMP-BAR-TERM2 = 20
 const COMP-BAR-END = 21
 
+// Paint, pointer routing and invalidation share one result rectangle.
+const COMP-BAR-START = 68
+const COMP-BAR-ROW = 38
+const COMP-BAR-HEIGHT = 272
+
+fn comp-bar-x() -> Int {
+  if fb-width < 752 { return 16 }
+  return (fb-width - 720) / 2
+}
+
+fn comp-bar-damage() -> void {
+  let x = comp-bar-x()
+  let y = COMP-TASKBAR-H + UI-GAP-LG
+  comp-dmg-add(x, y, fb-width - x, y + COMP-BAR-HEIGHT)
+  return
+}
+
 // Resolve terminal identity from its role/content slot, never a shifting index.
 fn comp-bar-terminal(slot: Int) -> Int {
   let i = 0
@@ -40,11 +57,11 @@ fn comp-bar-set-title(index: Int, title: Int) -> void {
 fn comp-bar-init() -> void {
   if comp-bar-titles != 0 { return }
   comp-bar-titles = alloc(40)
-  comp-bar-set-title(0, "TILE WINDOWS")
-  comp-bar-set-title(1, "CLOSE FOCUSED")
-  comp-bar-set-title(2, "MINIMIZE FOCUSED")
-  comp-bar-set-title(3, "FOCUS TERMINAL 1")
-  comp-bar-set-title(4, "FOCUS TERMINAL 2")
+  comp-bar-set-title(0, "Tile windows")
+  comp-bar-set-title(1, "Close focused window")
+  comp-bar-set-title(2, "Minimize focused window")
+  comp-bar-set-title(3, "Focus Terminal 1")
+  comp-bar-set-title(4, "Focus Terminal 2")
   return
 }
 
@@ -180,7 +197,7 @@ fn comp-launcher-key(port: Int, key: Int) -> void {
         }
       }
     }
-    comp-dmg-add(fb-width / 2 - 360, COMP-TASKBAR-H + 16, fb-width / 2 + 360, COMP-TASKBAR-H + 240)
+    comp-bar-damage()
     return
   }
   if key == 8 || key == 127 {
@@ -192,6 +209,46 @@ fn comp-launcher-key(port: Int, key: Int) -> void {
     comp-launcher-len = comp-launcher-len + 1
   }
   store8(comp-launcher-query + comp-launcher-len, 0)
-  comp-dmg-add(fb-width / 2 - 360, COMP-TASKBAR-H + 16, fb-width / 2 + 360, COMP-TASKBAR-H + 240)
+  comp-bar-damage()
+  return
+}
+
+fn comp-render-launcher() -> void {
+  let x = comp-bar-x()
+  let y = COMP-TASKBAR-H + UI-GAP-LG
+  let w = fb-width - 2 * x
+  let px = UI-CAPTION * fb-font-scale / 2
+  ui-round(x, y, w, COMP-BAR-HEIGHT, UI-RADIUS-LG, UI-BORDER)
+  ui-round(x + 1, y + 1, w - 2, COMP-BAR-HEIGHT - 2, UI-RADIUS-LG - 1, UI-SURFACE)
+  ui-search(x + 22, y + 30, x + w - 96, comp-launcher-query, "Search windows and commands…", UI-LABEL * fb-font-scale / 2)
+  ui-keycap(x + w - 32 - ttf-measure-string("Esc", 3, px), y + 30, "Esc", px)
+  fb-fill-rect(x + 1, y + 59, w - 2, 1, UI-BORDER)
+  fb-fill-rect(x + 1, y + 228, w - 2, 1, UI-BORDER)
+  let footer = y + 250
+  if comp-launcher-first() < 0 {
+    let left = x + (w - ttf-measure-string("No matches", 10, px + 3)) / 2
+    ui-label(left, y + 144, x + w, "No matches", px + 3, 0, UI-TEXT)
+    let end = ui-keycap(x + 20, footer, "Backspace", px)
+    ui-label(end + UI-GAP-SM, footer, x + w, "Edit search", px, 0, UI-MUTED)
+    return
+  }
+  for row in 0..4 {
+    let id = comp-launcher-at(row)
+    if id < 0 { break }
+    let selected = 0
+    if row == comp-launcher-selected { selected = 1 }
+    let ry = y + COMP-BAR-START + row * COMP-BAR-ROW
+    if id < COMP-BAR-TILE {
+      ui-option(x + 10, ry, w - 20, COMP-BAR-ROW, comp-bar-title(id), "Window", selected)
+    } else {
+      ui-option(x + 10, ry, w - 20, COMP-BAR-ROW, comp-bar-title(id), "Command", selected)
+    }
+  }
+  let next = ui-keycap(x + 20, footer, "Ctrl N", px)
+  let prev = ui-keycap(next + 4, footer, "Ctrl P", px)
+  ui-label(prev + UI-GAP-SM, footer, x + w, "Navigate", px, 0, UI-MUTED)
+  let run = x + w - 40 - ttf-measure-string("Enter", 5, px) - ttf-measure-string("Select", 6, px)
+  let key = ui-keycap(run, footer, "Enter", px)
+  ui-label(key + UI-GAP-SM, footer, x + w, "Select", px, 0, UI-TEXT)
   return
 }

@@ -146,7 +146,11 @@ with (out/'qemu.log').open('w') as qlog:
                 assert time.monotonic()<deadline, 'frame condition timed out: '+name
                 time.sleep(.1)
         def panel_visible(pixels):
-            return sum(pixels[(y*1920+x)*3:(y*1920+x)*3+3] == bytes((27,24,24)) for y in range(44,268) for x in range(600,1320)) > 30000
+            return sum(pixels[(y*1920+x)*3:(y*1920+x)*3+3] == bytes((20,20,23)) for y in range(44,316) for x in range(600,1320)) > 30000
+        def selected_rows(pixels):
+            return [i for i in range(4) if sum(
+                pixels[(y*1920+x)*3:(y*1920+x)*3+3] == bytes((228,228,231))
+                for y in range(116+i*38,146+i*38) for x in range(620,1300,4)) > 4000]
         wait('space interactive shell')
         serial.sendall(b'desktop\n'); wait('space: compositor frame ready')
         baseline = capture('desktop')
@@ -158,24 +162,15 @@ with (out/'qemu.log').open('w') as qlog:
                 if item.startswith('ctrl-'): command('sendkey '+item)
                 else: key(item)
             time.sleep(.8)
-            def selection_ready(pixels):
-                count = 1 if 'terminal 1' in keys else (2 if 'terminal' in keys else 4)
-                for candidate in range(count):
-                    gold = sum(pixels[(y*1920+x)*3:(y*1920+x)*3+3] == bytes((248,189,56)) for y in range(124+candidate*28,148+candidate*28) for x in range(620,1000))
-                    if (gold > 40) != (candidate == row): return False
-                return True
-            selected_pixels = frame_until(name+'-selected', selection_ready)
-            for candidate in range(1 if 'terminal 1' in keys else (2 if 'terminal' in keys else 4)):
-                gold = sum(selected_pixels[(y*1920+x)*3:(y*1920+x)*3+3] == bytes((248,189,56)) for y in range(124+candidate*28, 148+candidate*28) for x in range(620,1000))
-                assert (gold > 40) == (candidate == row), f'wrong selected result row: {name}/{candidate}'
+            frame_until(name+'-selected', lambda pixels: selected_rows(pixels) == [row])
             start = len(log)
             command('sendkey ret'); wait('space: launcher focused '+title, start)
             time.sleep(.8)
             return frame_until(name+'-focused', lambda pixels:not panel_visible(pixels))
-        next_focus = choose(['ctrl-n'], 'UTILITIES', 'selection-next', 1)
-        previous_focus = choose(['terminal', 'ctrl-p'], 'TERMINAL 2', 'selection-previous-wrap', 1)
-        choose(['terminal', 'ctrl-n'], 'TERMINAL 2', 'selection-filtered-next', 1)
-        reset_focus = choose(['ctrl-n', 'terminal 1'], 'TERMINAL 1', 'selection-query-reset', 0)
+        next_focus = choose(['ctrl-n'], 'Utilities', 'selection-next', 1)
+        previous_focus = choose(['terminal', 'ctrl-p'], 'Terminal 2', 'selection-previous-wrap', 1)
+        choose(['terminal', 'ctrl-n'], 'Terminal 2', 'selection-filtered-next', 1)
+        reset_focus = choose(['ctrl-n', 'terminal 1'], 'Terminal 1', 'selection-query-reset', 0)
         def focused_title(pixels):
             return b''.join(pixels[(y*1920+840)*3:(y*1920+1200)*3] for y in range(28))
         assert focused_title(next_focus) != focused_title(previous_focus), 'selection did not change focused window'
@@ -186,12 +181,15 @@ with (out/'qemu.log').open('w') as qlog:
         opened = frame_until('launcher-util', panel_visible)
         def region(pixels,x0,y0,x1,y1):
             return Counter(tuple(pixels[(y*1920+x)*3:(y*1920+x)*3+3]) for y in range(y0,y1) for x in range(x0,x1))
-        colors=region(opened,600,44,1320,268)
-        assert colors[(27,24,24)]>30000, 'launcher panel absent'
-        assert colors[(248,189,56)]>40, 'matching result accent absent'
+        colors=region(opened,600,44,1320,316)
+        assert colors[(20,20,23)]>30000, 'launcher panel absent'
+        assert selected_rows(opened) == [0], 'filtered result must select only the first row'
+        # Count dark antialiased strokes inside the label, excluding panel edges and the detail column.
+        title = region(opened,620,116,800,146)
+        assert sum(n for rgb,n in title.items() if max(rgb) < 100) > 40, 'selected title missing or low contrast'
         assert baseline != opened, 'launcher did not change framebuffer'
         start = len(log)
-        command('sendkey ret'); wait('space: launcher focused UTILITIES', start)
+        command('sendkey ret'); wait('space: launcher focused Utilities', start)
         time.sleep(.8)
         focused = frame_until('focused-utilities',lambda pixels:not panel_visible(pixels))
         assert focused != opened, 'launcher did not disappear after focus'
@@ -201,9 +199,10 @@ with (out/'qemu.log').open('w') as qlog:
         command('sendkey ret'); unmatched=capture('launcher-no-match')
         assert b'space: launcher focused' not in log[start:], 'no-match keyboard selection focused a window'
         assert unmatched != opened, 'query/result state did not render'
+        assert panel_visible(unmatched) and not selected_rows(unmatched), 'empty search retained selection'
         for _ in range(4): command('sendkey backspace')
         key('terminal 2'); start = len(log)
-        command('sendkey ret'); wait('space: launcher focused TERMINAL 2', start)
+        command('sendkey ret'); wait('space: launcher focused Terminal 2', start)
         before_fetch=capture('focused-terminal-2'); key('fetch'); command('sendkey ret'); time.sleep(.8)
         after_fetch=capture('terminal-2-fetch')
         assert before_fetch != after_fetch, 'focused terminal did not accept input'
@@ -222,12 +221,12 @@ with (out/'qemu.log').open('w') as qlog:
         wait('space: launcher opened',start)
         capture('pointer-opened-launcher')
         # Filtered first row must select UTILITIES, not window index zero.
-        key('util'); move(400,130); start=len(log); click()
-        wait('space: launcher focused UTILITIES',start)
+        key('util'); move(400,102); start=len(log); click()
+        wait('space: launcher focused Utilities',start)
         utility_pointer=frame_until('pointer-filtered-utilities',lambda pixels:focused_title(pixels)==focused_title(focused) and not panel_visible(pixels))
         assert focused_title(utility_pointer) == focused_title(focused), 'filtered pointer row selected wrong window'
         # Reopen at topbar, then outside-click must dismiss without focus.
-        move(-400,-130); start=len(log); click(); wait('space: launcher opened',start)
+        move(-400,-102); start=len(log); click(); wait('space: launcher opened',start)
         move(200,350); start=len(log); click(); wait('space: launcher dismissed',start)
         assert b'space: launcher focused' not in log[start:], 'outside click focused a window'
         outside=frame_until('pointer-outside-dismissed',lambda pixels:not panel_visible(pixels))
@@ -251,7 +250,7 @@ with (out/'qemu.log').open('w') as qlog:
         assert terminal_two(after_key) == terminal_two(after_close), 'key leaked to TERMINAL 2 after close'
         def query_key(text):
             def query_pixels(pixels):
-                return b''.join(pixels[(y*1920+650)*3:(y*1920+1280)*3] for y in range(88,112))
+                return b''.join(pixels[(y*1920+650)*3:(y*1920+1220)*3] for y in range(60,88))
             for index,char in enumerate(text):
                 before=query_pixels(capture('query-before'))
                 key(char)
@@ -273,25 +272,25 @@ with (out/'qemu.log').open('w') as qlog:
             desktop=bytes((11,9,9))
             def pixel(x,y): return pixels[(y*1920+x)*3:(y*1920+x)*3+3]
             return all(pixel(x,500)==desktop for x in (0,15,955,960,967,1904,1919)) and all(pixel(x,44)!=desktop for x in (16,951,968,1903)) and pixel(500,1036)==desktop
-        tile_enter=action('tile','TILE WINDOWS')
+        tile_enter=action('tile','Tile windows')
         frame_until('tile-enter-geometry', tiled)
-        tile_click=action('tile','TILE WINDOWS',True)
+        tile_click=action('tile','Tile windows',True)
         frame_until('tile-click-geometry', tiled)
         # Terminal 2 identity survives the earlier index-zero close.
-        restored=action('focus','FOCUS TERMINAL 2')
-        minimized=action('minimize','MINIMIZE FOCUSED')
+        restored=action('focus','Focus Terminal 2')
+        minimized=action('minimize','Minimize focused window')
         assert minimized != restored, 'minimize did not remove focused surface'
-        restored=action('focus','FOCUS TERMINAL 2')
+        restored=action('focus','Focus Terminal 2')
         frame_until('restored-terminal-2',lambda pixels: pixels != minimized)
         before=capture('restored-before-input'); key('fetch'); command('sendkey ret')
         frame_until('restored-after-input',lambda pixels:pixels != before)
-        action('close','CLOSE FOCUSED')
+        action('close','Close focused window')
         start=len(log); command('sendkey tab'); wait('space: launcher opened',start)
         query_key('focus'); frame_until('closed-target-query',panel_visible)
         start=len(log); command('sendkey ret')
         # Synchronize input processing with a following dismissal, not a fixed sleep.
         command('sendkey esc'); wait('space: launcher dismissed',start)
-        assert b'space: command FOCUS TERMINAL 2' not in log[start:], 'closed terminal action remained available'
+        assert b'space: command Focus Terminal 2' not in log[start:], 'closed terminal action remained available'
         assert b'space: launcher focused' not in log[start:], 'closed target selected another window'
         # First Escape dismisses only the switcher; a second retains desktop exit.
         start=len(log); command('sendkey tab'); wait('space: launcher opened',start)

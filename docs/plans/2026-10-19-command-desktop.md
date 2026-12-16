@@ -77,3 +77,13 @@ Floating restore, scrolling columns, new independent terminal sessions, browser
 launch and the output/text architecture remain unfinished. Resolution and multiple
 typefaces now take priority over expanding this command set. See the current
 handoff for exact evidence, including the standalone SCI baseline compiler failure.
+
+## 2026-12-16: Classic launcher verification
+
+The earlier missing-panel failure did not recur. With a source-built Inauguration
+`ab0c520c`, `python3 scripts/check-desktop-launcher.py --in "$IN" --build-dir "$BUILD_DIR/launcher"`
+verified the visible selection, filtered pointer and keyboard focus, empty search,
+dismissal and window actions in QEMU. `scripts/check-runtime-components.sh` also
+passed. The search field, result rows and keycaps use the same native controls as
+Utilities. The command bar owns composition and shares its row geometry with the
+seat. The SCI shells share design constants and still draw their own surfaces.

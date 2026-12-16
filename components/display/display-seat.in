@@ -93,10 +93,10 @@ fn comp-render-taskbar-dot() -> void {
 
 fn comp-handle-click(mx: Int, my: Int) -> Int {
   if comp-launcher-open != 0 {
-    let x = fb-width / 2 - 360
-    let y = COMP-TASKBAR-H + 16
-    if mx >= x + 20 && mx < x + 700 && my >= y + 80 && my < y + 192 {
-      let wanted = (my - y - 80) / 28
+    let x = comp-bar-x() + 10
+    let y = COMP-TASKBAR-H + UI-GAP-LG + COMP-BAR-START
+    if mx >= x && mx < fb-width - x && my >= y && my < y + 4 * COMP-BAR-ROW {
+      let wanted = (my - y) / COMP-BAR-ROW
       let candidate = comp-launcher-at(wanted)
       if candidate >= 0 {
         comp-bar-execute(com1(), candidate)

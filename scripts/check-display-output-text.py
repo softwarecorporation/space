@@ -657,8 +657,8 @@ with (a.out / "qemu.log").open("w") as qlog:
         time.sleep(0.5)
         px_720_launcher = capture("desktop-1280x720-scale3-launcher", 1280, 720)
         panel_px = sum(
-            px_720_launcher[(y * 1280 + x) * 3 : (y * 1280 + x) * 3 + 3] == bytes((27, 24, 24))
-            for y in range(44, 268)
+            px_720_launcher[(y * 1280 + x) * 3 : (y * 1280 + x) * 3 + 3] == bytes((20, 20, 23))
+            for y in range(44, 316)
             for x in range(280, 1000)
         )
         assert panel_px > 30000, f"1280x720 launcher panel missing: {panel_px}"
@@ -690,7 +690,7 @@ with (a.out / "qemu.log").open("w") as qlog:
         time.sleep(0.5)
         start = len(log)
         command("sendkey ret")
-        wait("space: command TILE WINDOWS", start)
+        wait("space: command Tile windows", start)
         time.sleep(0.5)
         px_768_tiled = capture("desktop-1024x768-tiled", 1024, 768)
         assert px_768_tiled != px_768, "tiling at 1024x768 did not update framebuffer"

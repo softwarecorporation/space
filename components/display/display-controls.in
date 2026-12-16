@@ -67,3 +67,47 @@ fn ui-window-header(x: Int, y: Int, w: Int, title: Int, focused: Int) -> void {
   }
   return
 }
+
+fn ui-keycap(x: Int, cy: Int, key: Int, px: Int) -> Int {
+  let w = ttf-measure-string(key, 16, px) + UI-GAP-MD
+  let h = px + UI-GAP-SM
+  ui-round(x, cy - h / 2, w, h, UI-RADIUS-SM, UI-BORDER)
+  ui-round(x + 1, cy - h / 2 + 1, w - 2, h - 2, UI-RADIUS-SM - 1, UI-RAISED)
+  ui-label(x + 6, cy, x + w, key, px, 0, UI-ACTIVE)
+  return x + w
+}
+
+fn ui-search(x: Int, cy: Int, right: Int, query: Int, hint: Int, px: Int) -> void {
+  ui-round(x, cy - 8, 14, 14, 7, UI-MUTED)
+  ui-round(x + 2, cy - 6, 10, 10, 5, UI-SURFACE)
+  for i in 0..6 { fb-fill-rect(x + 11 + i, cy + 3 + i, 2, 2, UI-MUTED) }
+  let start = x + 30
+  if right <= start + 3 { return }
+  let caret = start
+  if load8(query) == 0 {
+    ui-label(start + 3, cy, right, hint, px, 0, UI-MUTED)
+  } else {
+    // Input is bounded to 32 printable ASCII bytes. Keep its tail visible.
+    while ttf-measure-string(query, 32, px) > right - start - 3 { query += 1 }
+    caret = ui-label(start, cy, right - 3, query, px, 0, UI-TEXT)
+  }
+  fb-fill-rect(caret + 1, cy - px / 2, 1, px, UI-TEXT)
+  return
+}
+
+fn ui-option(x: Int, y: Int, w: Int, h: Int, title: Int, detail: Int, selected: Int) -> void {
+  let fg = UI-TEXT
+  let secondary = UI-MUTED
+  if selected != 0 {
+    ui-round(x, y, w, h, UI-RADIUS-SM, UI-ACTIVE)
+    fg = UI-INK
+    secondary = UI-BORDER
+  }
+  let px = UI-BODY * fb-font-scale / 2
+  let caption = UI-CAPTION * fb-font-scale / 2
+  let right = x + w - UI-GAP-MD
+  let dx = right - ttf-measure-string(detail, 32, caption)
+  ui-label(x + UI-GAP-MD, y + h / 2, dx - UI-GAP-MD, title, px, 0, fg)
+  ui-label(dx, y + h / 2, right, detail, caption, 0, secondary)
+  return
+}
