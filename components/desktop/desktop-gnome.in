@@ -560,7 +560,7 @@ fn gnome-render-overview() -> void {
     return
   }
 
-  // Show Apps 5x2 Grid Mode (all 10 native apps)
+  // Show Apps
   if gnome-appgrid != 0 {
     let gw = 1100
     let gx = (desk-fb-w - gw) / 2
@@ -846,7 +846,7 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
       let gw = 1100
       let gx = (desk-fb-w - gw) / 2
       let gy = 180
-      if mx >= gx && mx < gx + gw && my >= gy && my < gy + 420 {
+      if mx >= gx && mx < gx + gw && my >= gy && my < gy + ((APP-COUNT + 4) / 5) * 210 {
         let col = (mx - gx) / 220
         let row = (my - gy) / 210
         let role = row * 5 + col

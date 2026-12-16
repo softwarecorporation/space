@@ -196,10 +196,10 @@ graphical desktop shell** (`components/desktop/app-desktop.in`, boot kind `49`, 
 [`docs/desktop-shells.md`](docs/desktop-shells.md)) offering live switching only in
 **Settings → Desktop Shell** between a **GNOME 47-style smoked glass** shell
 (Activities Overview search across apps/files/math, window preview focus/close, 4 workspaces,
-10-app Dash, 5x2 Show Apps grid, calendar & quick-settings popovers) and an **Alpenglowed**
+11-app Dash, five-column Show Apps grid, calendar & quick-settings popovers) and an **Alpenglowed**
 command-bar/tiling shell (scrolling command bar with SparkFS `/query` search, inline math,
-and `> cmd` inline shell), together with **10 native windowed apps** (Terminal, Files, Text
-Editor, Calculator, System Monitor, Settings, Clocks, Hex Inspector, Tasks, Component Graph).
+and `> cmd` inline shell), together with **11 native windowed apps** (Terminal, Files, Text
+Editor, Calculator, System Monitor, Settings, Clocks, Hex Inspector, Tasks, Component Graph, Reader).
 `fb mode <w> <h>` and `fb scale <2|3>` switch validated BGA resolutions (`1024×768`,
 `1280×720`, `1920×1080`) and rational scales (`100%` / `150%`). The compositor and SCI v2
 shell render Geist Regular, Geist Bold, and fixed-cell Geist Mono from a
@@ -345,6 +345,7 @@ components/
   desktop-wm.in             window state, 4 workspaces & 2-column tiling policy
   desktop-apps.in           7 core windowed desktop apps (Terminal through Clocks)
   desktop-apps-extra.in     extended windowed apps (Hex Inspector, Tasks, Component Graph)
+  desktop-reader.in         read-only SparkFS document viewer
   desktop-gnome.in          GNOME 47-style smoked glass chrome, Overview, Dash & popovers
   desktop-alpenglowed.in    Alpenglowed status pills, scrolling command bar & tiled stage
   text-count.in             shared line/word/byte counter for app-wc and desktop Text Editor

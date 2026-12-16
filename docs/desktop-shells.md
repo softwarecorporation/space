@@ -19,8 +19,8 @@ as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`
     (`Up`/`Down`/`Enter`) and pointer search across applications, SparkFS files,
     and inline math evaluation (with `No results found` empty state), scaled window
     preview cards with click-to-focus/restore (including minimized windows) and
-    close (`x`) buttons, adjacent workspace peeks, a 10-app floating bottom Dash
-    with running-app indicators and hover tooltips, and a 5x2 Show Apps grid.
+    close (`x`) buttons, adjacent workspace peeks, an 11-app floating bottom Dash
+    with running-app indicators and hover tooltips, and a five-column Show Apps grid.
   - **Date & Notifications Calendar Popover** and **Quick Settings Popover** with
     layout toggling, accent color cycling, and wallpaper cycling.
 - **Alpenglowed (`desktop alpenglowed` / `desktop alpenglowed-tiled`)**:
@@ -65,6 +65,10 @@ At launch, use `desktop gnome` or `desktop alpenglowed`.
 10. **Component Graph**: live visual Space architecture diagram mapping `KernelRoot`
     (`CPL0`) to SparkFS, `app-desktop.sci` (`Kind 49`), `APP-API v1 + libspace`,
     and the preinstalled dynamic SCI v2 app surface with live desktop/file counters.
+11. **Reader**: use Up/Down in Files and press Enter or click Open. Reader wraps
+    and scrolls a read-only snapshot of up to 4096 bytes; larger files show a partial
+    label. Binary control bytes in the Files preview route to Hex Inspector instead.
+    Reader shares the desktop SCI component and never writes the editor buffer.
 
 ### Isolated CLI / Filesystem SCI v2 Apps (`runapp <app>`)
 
@@ -76,7 +80,7 @@ At launch, use `desktop gnome` or `desktop alpenglowed`.
 - `components/desktop/desktop-chrome.in`: direct BGA/PCI framebuffer primitives, rounded
   rectangles, perimeter shadows, Geist Regular/Bold/Mono typography via the
   kernel-linked `font-ttf.in` / `SpaceGeist.ttf` TrueType renderer, geometric
-  app icons for all 10 apps, CMOS RTC clock/calendar math, and integer expression
+  app icons for all 11 apps, CMOS RTC clock/calendar math, and integer expression
   engine.
 - `components/desktop/desktop-wm.in`: window geometry, Z-order, focus, 4 workspaces, and
   2-column tiling layout policy.
@@ -84,6 +88,7 @@ At launch, use `desktop gnome` or `desktop alpenglowed`.
   Files, Text Editor, Calculator, System Monitor, Settings, Clocks).
 - `components/desktop/desktop-apps-extra.in`: extended windowed applications (Hex Inspector,
   SparkFS Tasks, Component Graph).
+- `components/desktop/desktop-reader.in`: bounded SparkFS snapshots and document scrolling.
 - `components/desktop/desktop-gnome.in`: GNOME Shell chrome, Overview, Dash, and popovers.
 - `components/desktop/desktop-alpenglowed.in`: Alpenglowed status pills, command bar, and
   tiled stage.

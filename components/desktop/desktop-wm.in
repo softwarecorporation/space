@@ -323,6 +323,10 @@ fn wm-open-app(role: Int) -> Int {
   if role == APP-CLOCK { return wm-create(APP-CLOCK, desk-cstr-ptr("Clocks"), 620 + off, top + 40 + off, 560, 440) }
   if role == APP-HEX { return wm-create(APP-HEX, desk-cstr-ptr("Hex Inspector"), 140 + off, top + 24 + off, 880, 520) }
   if role == APP-TASKS { return wm-create(APP-TASKS, desk-cstr-ptr("Tasks"), 540 + off, top + 30 + off, 640, 500) }
+  if role == APP-READER {
+    reader-load()
+    return wm-create(role, desk-app-name(role), 420 + off, top + 46 + off, 760, 520)
+  }
   return wm-create(APP-GRAPH, desk-cstr-ptr("Component Graph"), 200 + off, top + 26 + off, 920, 540)
 }
 

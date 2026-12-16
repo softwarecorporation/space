@@ -12,8 +12,8 @@ package space.app
 //   2. Alpenglowed desktop option — obsidian canvas, floating status pills,
 //      centered 750x475 command bar with inline math calculator, inline shell,
 //      SparkFS file search, action capsule bar, and 2-column tiled stage.
-//   3. 7 real interactive native apps: Terminal, Files (SparkFS), Text Editor
-//      (SparkFS /notes.txt), Calculator, System Monitor, Settings, and Clocks.
+//   3. Terminal, Files, Text Editor, Calculator, System Monitor, Settings,
+//      Clocks, Hex Inspector, Tasks, Component Graph and Reader.
 //
 // Launch from the Space shell:
 //   desktop gnome          (or runapp desktop gnome)
@@ -25,6 +25,7 @@ import "desktop-wm.in"
 import "../text-count.in"
 import "desktop-apps.in"
 import "desktop-apps-extra.in"
+import "desktop-reader.in"
 import "desktop-gnome.in"
 import "desktop-alpenglowed.in"
 
@@ -431,6 +432,16 @@ fn app-desktop-entry(cap-info: Int) -> Int {
         if wm-focused >= 0 {
           api-write(COM1, " placement=")
           api-write-dec(COM1, wm-get(wm-focused, W-MAX))
+          if wm-get(wm-focused, W-ROLE) == APP-FILES {
+            api-write(COM1, " selected=")
+            api-write-dec(COM1, files-sel)
+          }
+          if wm-get(wm-focused, W-ROLE) == APP-READER {
+            api-write(COM1, " read=")
+            api-write-dec(COM1, reader-len)
+            api-write(COM1, " scroll=")
+            api-write-dec(COM1, reader-top)
+          }
           if wm-get(wm-focused, W-ROLE) == APP-NOTES {
             api-write(COM1, " modified=")
             api-write-dec(COM1, notes-dirty)

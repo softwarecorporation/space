@@ -196,7 +196,7 @@ def main():
         assert img_ov.getpixel((200, 100))[0] < 20 and img_ov.getpixel((200, 100)) != img_gnome.getpixel((200, 100)), "Overview backdrop mismatch"
         print("[3/7] Captured GNOME Activities Overview + Dash")
 
-        # GNOME Show Apps 5x2 Grid (Ctrl+A)
+        # GNOME Show Apps (Ctrl+A)
         send_and_wait_frame(b"\x01", "m=0 ov=1 qs=0 cal=0")
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-appgrid.png")
         send_and_wait_frame(b"\x01", "m=0 ov=1 qs=0 cal=0")
@@ -288,7 +288,7 @@ def main():
         print("[6/7] Switched live to Alpenglowed & captured Command Bar")
 
         # Alpenglowed command bar scrolling past 8 visible rows + empty state
-        key_frame("up", "selection=11 ws=0", "alpenglowed-last")
+        key_frame("up", "selection=12 ws=0", "alpenglowed-last")
         key_frame("down", "selection=0 ws=0", "alpenglowed-first")
         for index in range(1, 9):
             buf[0] = ""
@@ -341,6 +341,23 @@ def main():
             mon_cmd(mon, "mouse_button 0")
             wait_for(serial, buf, f"split={split}", timeout=10)
             capture(mon, out_dir / "frame.ppm", out_dir / f"settings-{split}.png")
+        # Files opens a saved text snapshot without changing the editor buffer.
+        mon_cmd(mon, "mouse_move 400 -526")
+        buf[0] = ""
+        mon_cmd(mon, "mouse_button 1")
+        mon_cmd(mon, "mouse_button 0")
+        wait_for(serial, buf, "focus=Reader ws=0 placement=0 read=93", timeout=10)
+        capture(mon, out_dir / "frame.ppm", out_dir / "reader-readme.png")
+        send_and_wait_frame(b"\x0fnotes.txt\r", "focus=Files ws=0 placement=0 selected=3")
+        send_and_wait_frame(b"\r", "focus=Reader ws=0 placement=0 read=191")
+        capture(mon, out_dir / "frame.ppm", out_dir / "reader-notes.png")
+        send_and_wait_frame(b"\x06", "read=191 scroll=0")
+        key_frame("down", "read=191 scroll=1", "reader-scrolled")
+        key_frame("up", "read=191 scroll=0", "reader-top")
+        send_and_wait_frame(b"\x06\x0fREADME.md\r", "focus=Files ws=0 placement=0 selected=1")
+        key_frame("up", "selected=0", "files-binary")
+        send_and_wait_frame(b"\r", "focus=Hex Inspector")
+        capture(mon, out_dir / "frame.ppm", out_dir / "files-hex.png")
         serial.sendall(b"\x11")
         wait_for(serial, buf, "desktop-sci: exited", timeout=10.0)
         wait_for(serial, buf, "space> ", timeout=10.0)
@@ -352,7 +369,7 @@ def main():
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-extra.png")
         serial.sendall(b"\x11")
         wait_for(serial, buf, "desktop-sci: exited", timeout=10.0)
-        print("[7/7] Captured GNOME Expanded App Surface (10 apps incl. Hex, Tasks, Component Graph)")
+        print("[7/7] Captured GNOME apps and opened SparkFS text and binary files")
 
         # Open Settings from a filtered bar. Reselecting the active desktop must
         # leave Settings visible, and switching away and back starts a fresh query.
@@ -377,7 +394,7 @@ def main():
 
         serial.close()
         mon.close()
-        print(f"PASS: GNOME + Alpenglowed + 10 apps verified ({out_dir})")
+        print(f"PASS: GNOME + Alpenglowed + 11 apps verified ({out_dir})")
     finally:
         proc.terminate()
         try:
