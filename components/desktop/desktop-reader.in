@@ -51,14 +51,14 @@ fn files-open-selected() -> void {
 
 fn app-render-reader(x: Int, y: Int, w: Int, h: Int) -> void {
   desk-fill(x, y, w, h, app-bg())
-  desk-text(x + 22, y + 14, reader-name, 16, app-fg())
-  desk-text(x + w - 98, y + 16, desk-cstr-ptr("Read Only"), 13, app-muted())
+  desk-text(x + 22, y + 14, reader-name, UI-LABEL, app-fg())
+  desk-text(x + w - 98, y + 16, desk-cstr-ptr("Read Only"), UI-CAPTION, app-muted())
   desk-fill(x, y + 44, w, 1, app-border())
   if reader-len <= 0 || reader-binary != 0 {
     let msg = desk-cstr-ptr("Empty file")
     if reader-len < 0 { msg = desk-cstr-ptr("Could not read file") }
     if reader-binary != 0 { msg = desk-cstr-ptr("Binary file. Open from Files for Hex Inspector.") }
-    desk-text-center(x, y + h / 2, w, msg, 14, app-muted())
+    desk-text-center(x, y + h / 2, w, msg, UI-BODY, app-muted())
     return
   }
   let cell = desk-mono-cell()
@@ -88,12 +88,12 @@ fn app-render-reader(x: Int, y: Int, w: Int, h: Int) -> void {
     return
   }
   desk-fill(x, y + h - 34, w, 1, app-border())
-  let n = desk-text-dec(x + 22, y + h - 25, reader-len, 13, app-muted())
+  let n = desk-text-dec(x + 22, y + h - 25, reader-len, UI-CAPTION, app-muted())
   let unit = desk-cstr-ptr("bytes")
   if reader-len < reader-size { unit = desk-cstr-ptr("bytes (partial)") }
-  desk-text(x + 27 + n, y + h - 25, unit, 13, app-muted())
+  desk-text(x + 27 + n, y + h - 25, unit, UI-CAPTION, app-muted())
   if reader-last > 0 {
-    desk-text(x + w - 154, y + h - 25, desk-cstr-ptr("Up / Down to scroll"), 13, app-muted())
+    desk-text(x + w - 154, y + h - 25, desk-cstr-ptr("Up / Down to scroll"), UI-CAPTION, app-muted())
     desk-fill-rrect(x + w - 8, y + 52 + (h - 122) * reader-top / reader-last, 4, 28, 2, app-muted())
   }
   return

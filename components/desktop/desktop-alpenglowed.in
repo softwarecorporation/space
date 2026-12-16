@@ -13,10 +13,7 @@ const ALP-BORDER = 0x0047474C
 const ALP-DIVIDER = 0x00252529
 const ALP-ROW-SEL = 0x0048484E
 const ALP-TILE = 0x0025252B
-const ALP-TEXT = 0x00F4F4F5
 const ALP-TEXT-SEC = 0x00B8B8C0
-const ALP-TEXT-MUTED = 0x00A1A1AA
-const ALP-SILVER = 0x00E4E4E7
 const ALP-KEYCAP = 0x002A2A30
 const ALP-KEYCAP-BD = 0x0034343B
 
@@ -86,22 +83,22 @@ fn alp-exec-item(idx: Int) -> void {
 
 // Draw a rounded status pill and return its total width.
 fn alp-draw-pill(x: Int, y: Int, label: Int, val: Int, accent-dot: Int) -> Int {
-  let lw = desk-text-w(label, 13)
+  let lw = desk-text-w(label, UI-CAPTION)
   let vw = 0
-  if val != 0 { vw = desk-text-w(val, 13) + 8 }
+  if val != 0 { vw = desk-text-w(val, UI-CAPTION) + UI-GAP-SM }
   let dot-w = 0
   if accent-dot != 0 { dot-w = 14 }
-  let pw = 24 + dot-w + lw + vw
+  let pw = 2 * UI-GAP-MD + dot-w + lw + vw
   desk-glass(x, y, pw, 30, 15, ALP-SURFACE)
   desk-stroke-rrect(x, y, pw, 30, 15, ALP-BORDER)
-  let tx = x + 12
+  let tx = x + UI-GAP-MD
   if accent-dot != 0 {
     desk-fill-circle(tx + 3, y + 15, 4, accent-dot)
     tx += 14
   }
-  desk-text(tx, y + 8, label, 13, ALP-TEXT-SEC)
+  desk-text(tx, y + UI-GAP-SM, label, UI-CAPTION, ALP-TEXT-SEC)
   if val != 0 {
-    desk-text(tx + lw + 6, y + 8, val, 13, ALP-TEXT)
+    desk-text(tx + lw + 6, y + UI-GAP-SM, val, UI-CAPTION, UI-TEXT)
   }
   return pw
 }
@@ -111,23 +108,23 @@ fn alp-draw-keycap(x: Int, y: Int, label: Int) -> Int {
   let tw = desk-text-w(label, 12)
   let kw = tw + 14
   if kw < 26 { kw = 26 }
-  desk-fill-rrect(x, y, kw, 24, 6, ALP-KEYCAP)
-  desk-stroke-rrect(x, y, kw, 24, 6, ALP-KEYCAP-BD)
+  desk-fill-rrect(x, y, kw, 24, UI-RADIUS-SM, ALP-KEYCAP)
+  desk-stroke-rrect(x, y, kw, 24, UI-RADIUS-SM, ALP-KEYCAP-BD)
   desk-text-center(x, y + 5, kw, label, 12, ALP-TEXT-SEC)
   return kw
 }
 
 // Top Floating Status Pill Strip (Clock, Uptime, Heap, Windows | Layout, Shell, Bar).
 fn alp-render-topbar() -> void {
-  desk-glass(0, 0, desk-fb-w, 46, 0, 0x0008080A)
+  desk-glass(0, 0, desk-fb-w, 46, 0, UI-CANVAS)
   let y = 10
   let x = 16
 
   // Brand pill
   desk-glass(x, y, 146, 30, 15, ALP-SURFACE)
-  desk-stroke-rrect(x, y, 146, 30, 15, ALP-SILVER)
-  desk-fill-circle(x + 15, y + 15, 4, ALP-SILVER)
-  desk-text(x + 26, y + 8, desk-cstr-ptr("ALPENGLOW"), 13, ALP-SILVER)
+  desk-stroke-rrect(x, y, 146, 30, 15, UI-ACTIVE)
+  desk-fill-circle(x + 15, y + 15, 4, UI-ACTIVE)
+  desk-text(x + 26, y + 8, desk-cstr-ptr("ALPENGLOW"), 13, UI-ACTIVE)
   x += 156
 
   // Clock pill
@@ -155,18 +152,18 @@ fn alp-render-topbar() -> void {
   let bar-w = 78
   rx -= bar-w
   let bar-bd = ALP-BORDER
-  let bar-dot = ALP-TEXT-MUTED
-  if alp-bar-open != 0 { bar-bd = ALP-SILVER; bar-dot = ALP-SILVER }
+  let bar-dot = UI-MUTED
+  if alp-bar-open != 0 { bar-bd = UI-ACTIVE; bar-dot = UI-ACTIVE }
   desk-glass(rx, y, bar-w, 30, 15, ALP-SURFACE)
   desk-stroke-rrect(rx, y, bar-w, 30, 15, bar-bd)
   desk-fill-circle(rx + 15, y + 15, 4, bar-dot)
-  desk-text(rx + 26, y + 8, desk-cstr-ptr("BAR"), 13, ALP-TEXT)
+  desk-text(rx + 26, y + 8, desk-cstr-ptr("BAR"), 13, UI-TEXT)
 
   // Layout pill (TILED / FLOAT)
   let ly-w = 96
   rx -= ly-w + 10
   let ly-lbl = desk-cstr-ptr("TILED")
-  let ly-col = ALP-SILVER
+  let ly-col = UI-ACTIVE
   if desk-layout-mode == LAYOUT-FLOATING { ly-lbl = desk-cstr-ptr("FLOAT"); ly-col = ALP-TEXT-SEC }
   desk-glass(rx, y, ly-w, 30, 15, ALP-SURFACE)
   desk-stroke-rrect(rx, y, ly-w, 30, 15, ALP-BORDER)
@@ -175,7 +172,7 @@ fn alp-render-topbar() -> void {
     let n = desk-fmt-dec(term-scratch, wm-left-percent)
     store8(term-scratch + n, 37)
     store8(term-scratch + n + 1, 0)
-    desk-text-right(rx - 14, y + 8, term-scratch, 13, ALP-TEXT)
+    desk-text-right(rx - 14, y + 8, term-scratch, 13, UI-TEXT)
     desk-text-right(rx - 56, y + 8, desk-cstr-ptr("Super + Left / Right"), 13, ALP-TEXT-SEC)
   }
   return
@@ -192,20 +189,20 @@ fn alp-render-window(idx: Int) -> void {
   if idx == wm-focused && alp-bar-open == 0 { focused = 1 }
 
   let bd = ALP-BORDER
-  if focused != 0 { bd = ALP-SILVER }
-  desk-glass(wx, wy, ww, 32, 10, ALP-SURFACE)
-  desk-hline(wx + 1, wy + 32, ww - 2, ALP-DIVIDER)
+  if focused != 0 { bd = UI-ACTIVE }
+  desk-glass(wx, wy, ww, UI-HEADER-SM, 10, ALP-SURFACE)
+  desk-hline(wx + 1, wy + UI-HEADER-SM, ww - 2, ALP-DIVIDER)
 
   desk-draw-icon(role, wx + 10, wy + 7, 18)
   let ttl-col = ALP-TEXT-SEC
-  if focused != 0 { ttl-col = ALP-TEXT }
+  if focused != 0 { ttl-col = UI-TEXT }
   desk-text(wx + 36, wy + 8, wm-get(idx, W-TITLE), 14, ttl-col)
 
   // Minimal close dot/x on right
   desk-fill-rrect(wx + ww - 28, wy + 6, 20, 20, 6, ALP-TILE)
   desk-text-center(wx + ww - 28, wy + 8, 20, desk-cstr-ptr("x"), 12, ALP-TEXT-SEC)
 
-  app-render(role, wx + 1, wy + 33, ww - 2, wh - 34)
+  app-render(role, wx + 1, wy + UI-HEADER-SM + 1, ww - 2, wh - UI-HEADER-SM - 2)
   desk-stroke-rrect(wx, wy, ww, wh, 10, bd)
   return
 }
@@ -245,15 +242,15 @@ fn alp-render-command-bar() -> void {
   let by = (desk-fb-h - bh) / 2 - 20
 
   desk-shadow(bx, by, bw, bh, 14)
-  desk-glass(bx, by, bw, bh, 14, 0x00141417)
+  desk-glass(bx, by, bw, bh, 14, UI-SURFACE)
 
   // 54px Search Header
-  desk-text(bx + 20, by + 16, desk-cstr-ptr(">"), 20, ALP-SILVER)
+  desk-text(bx + 20, by + 16, desk-cstr-ptr(">"), 20, UI-ACTIVE)
   if alp-query-len == 0 {
-    desk-text(bx + 44, by + 18, desk-cstr-ptr("Search apps, > shell command, / files, or math..."), 16, ALP-TEXT-MUTED)
+    desk-text(bx + 44, by + 18, desk-cstr-ptr("Search apps, > shell command, / files, or math..."), 16, UI-MUTED)
   } else {
-    let tw = desk-text-n(bx + 44, by + 17, alp-query, alp-query-len, 18, ALP-TEXT)
-    desk-fill(bx + 46 + tw, by + 15, 2, 22, ALP-SILVER)
+    let tw = desk-text-n(bx + 44, by + 17, alp-query, alp-query-len, 18, UI-TEXT)
+    desk-fill(bx + 46 + tw, by + 15, 2, 22, UI-ACTIVE)
   }
   alp-draw-keycap(bx + bw - 58, by + 15, desk-cstr-ptr("ESC"))
   desk-hline(bx + 1, by + 54, bw - 2, ALP-DIVIDER)
@@ -270,8 +267,8 @@ fn alp-render-command-bar() -> void {
   if alp-query-len > 0 && load8(alp-query) == 62 {
     desk-fill-rrect(bx + 14, ry, bw - 28, 72, 10, ALP-SURFACE)
     desk-stroke-rrect(bx + 14, ry, bw - 28, 72, 10, ALP-BORDER)
-    desk-text(bx + 28, ry + 12, desk-cstr-ptr("INLINE SPACE SHELL"), 12, ALP-SILVER)
-    desk-text(bx + 28, ry + 36, desk-cstr-ptr("Press Enter to run in Terminal or evaluate built-in"), 14, ALP-TEXT)
+    desk-text(bx + 28, ry + 12, desk-cstr-ptr("INLINE SPACE SHELL"), 12, UI-ACTIVE)
+    desk-text(bx + 28, ry + 36, desk-cstr-ptr("Press Enter to run in Terminal or evaluate built-in"), 14, UI-TEXT)
     ry += 84
     if alp-shell-has-out != 0 {
       desk-fill-rrect(bx + 14, ry, bw - 28, 44, 8, ALP-ROW-SEL)
@@ -290,12 +287,12 @@ fn alp-render-command-bar() -> void {
         if first + visible-rows == alp-sel {
           selected = f
           desk-fill-rrect(bx + 10, ry, bw - 20, 38, 8, ALP-ROW-SEL)
-          desk-fill-rrect(bx + 10, ry + 7, 3, 24, 2, ALP-SILVER)
+          desk-fill-rrect(bx + 10, ry + 7, 3, 24, 2, UI-ACTIVE)
         }
         desk-fill-rrect(bx + 22, ry + 8, 22, 22, 5, ALP-TILE)
         desk-fill-rrect(bx + 27, ry + 12, 12, 14, 2, 0x9C9CA0)
-        desk-text(bx + 54, ry + 11, nm, 14, ALP-TEXT)
-        desk-text-right(bx + bw - 24, ry + 12, desk-cstr-ptr("SparkFS File"), 12, ALP-TEXT-MUTED)
+        desk-text(bx + 54, ry + 11, nm, 14, UI-TEXT)
+        desk-text-right(bx + bw - 24, ry + 12, desk-cstr-ptr("SparkFS File"), 12, UI-MUTED)
         ry += 40
         visible-rows += 1
       }
@@ -307,11 +304,11 @@ fn alp-render-command-bar() -> void {
       let mv = desk-calc-eval(alp-query, alp-query-len, 1)
       if desk-calc-err == 0 {
         desk-fill-rrect(bx + 14, ry, bw - 28, 86, 10, ALP-SURFACE)
-        desk-stroke-rrect(bx + 14, ry, bw - 28, 86, 10, ALP-SILVER)
-        desk-text(bx + 28, ry + 12, desk-cstr-ptr("CALCULATOR"), 12, ALP-TEXT-MUTED)
+        desk-stroke-rrect(bx + 14, ry, bw - 28, 86, 10, UI-ACTIVE)
+        desk-text(bx + 28, ry + 12, desk-cstr-ptr("CALCULATOR"), 12, UI-MUTED)
         desk-text-n(bx + 28, ry + 36, alp-query, alp-query-len, 20, ALP-TEXT-SEC)
         desk-fmt-dec(desk-num-buf, mv)
-        desk-text-right(bx + bw - 30, ry + 26, desk-num-buf, 34, ALP-SILVER)
+        desk-text-right(bx + bw - 30, ry + 26, desk-num-buf, 34, UI-ACTIVE)
         total = 1
         ry = max-y
         visible-rows += 1
@@ -327,14 +324,14 @@ fn alp-render-command-bar() -> void {
         if first + visible-rows == alp-sel {
           selected = i
           desk-fill-rrect(bx + 10, ry, bw - 20, 38, 8, ALP-ROW-SEL)
-          desk-fill-rrect(bx + 10, ry + 7, 3, 24, 2, ALP-SILVER)
+          desk-fill-rrect(bx + 10, ry + 7, 3, 24, 2, UI-ACTIVE)
         }
         desk-fill-rrect(bx + 22, ry + 8, 22, 22, 5, ALP-TILE)
         desk-draw-icon(alp-item-icon(i), bx + 23, ry + 9, 20)
-        let fg = ALP-TEXT
+        let fg = UI-TEXT
         if first + visible-rows != alp-sel { fg = 0x00D4D4DC }
         desk-text(bx + 54, ry + 11, title, 14, fg)
-        desk-text-right(bx + bw - 24, ry + 12, alp-item-kind(i), 12, ALP-TEXT-MUTED)
+        desk-text-right(bx + bw - 24, ry + 12, alp-item-kind(i), 12, UI-MUTED)
         ry += 40
         visible-rows += 1
       }
@@ -347,8 +344,8 @@ fn alp-render-command-bar() -> void {
     let y = by + bh - 80
     if load8(alp-query) == 47 {
       let name = files-names + selected * FILES-NAME-LEN
-      desk-text(bx + 24, y, name, 13, ALP-TEXT)
-      let w = desk-text-dec(bx + 320, y, load64(files-sizes + selected * 8), 13, ALP-TEXT)
+      desk-text(bx + 24, y, name, 13, UI-TEXT)
+      let w = desk-text-dec(bx + 320, y, load64(files-sizes + selected * 8), 13, UI-TEXT)
       desk-text(bx + 326 + w, y, desk-cstr-ptr("bytes"), 13, ALP-TEXT-SEC)
       desk-text-right(bx + bw - 24, y, desk-cstr-ptr("Preview in Files"), 13, ALP-TEXT-SEC)
     } else if selected < APP-COUNT {
@@ -359,13 +356,13 @@ fn alp-render-command-bar() -> void {
         let label = desk-cstr-ptr("Focus window on workspace")
         if wm-get(win, W-MIN) != 0 { label = desk-cstr-ptr("Restore window on workspace") }
         let w = desk-text(bx + 24, y, label, 13, ALP-TEXT-SEC)
-        desk-text-dec(bx + 30 + w, y, wm-get(win, W-WS) + 1, 13, ALP-SILVER)
-        desk-text-right(bx + bw - 24, y, wm-get(win, W-TITLE), 13, ALP-TEXT)
+        desk-text-dec(bx + 30 + w, y, wm-get(win, W-WS) + 1, 13, UI-ACTIVE)
+        desk-text-right(bx + bw - 24, y, wm-get(win, W-TITLE), 13, UI-TEXT)
       }
     }
   }
   if total == 0 {
-    desk-text-center(bx, by + 210, bw, desk-cstr-ptr("No results found"), 18, ALP-TEXT)
+    desk-text-center(bx, by + 210, bw, desk-cstr-ptr("No results found"), 18, UI-TEXT)
     desk-text-center(bx, by + 244, bw, desk-cstr-ptr("Try an app name or / to browse SparkFS"), 14, ALP-TEXT-SEC)
   }
 
@@ -373,11 +370,11 @@ fn alp-render-command-bar() -> void {
   let fy = by + bh - 52
   desk-fill-rrect-bot(bx + 1, fy, bw - 2, 51, 13, 0x001A1A1E)
   desk-hline(bx + 1, fy, bw - 2, ALP-DIVIDER)
-  desk-fill-circle(bx + 24, fy + 26, 4, ALP-SILVER)
+  desk-fill-circle(bx + 24, fy + 26, 4, UI-ACTIVE)
   if total > 0 {
-    let cw = desk-text-dec(bx + 36, fy + 19, alp-sel + 1, 13, ALP-TEXT)
+    let cw = desk-text-dec(bx + 36, fy + 19, alp-sel + 1, 13, UI-TEXT)
     desk-text(bx + 42 + cw, fy + 19, desk-cstr-ptr("of"), 13, ALP-TEXT-SEC)
-    desk-text-dec(bx + 62 + cw, fy + 19, total, 13, ALP-TEXT)
+    desk-text-dec(bx + 62 + cw, fy + 19, total, 13, UI-TEXT)
   }
 
   // Right keycap action hints
@@ -389,7 +386,7 @@ fn alp-render-command-bar() -> void {
     alp-draw-keycap(kx3 - 44, fy + 14, desk-cstr-ptr("RET"))
     let action = desk-cstr-ptr("Open")
     if load8(alp-query) == 62 { action = desk-cstr-ptr("Run") }
-    desk-text-right(kx3 - 52, fy + 19, action, 13, ALP-TEXT)
+    desk-text-right(kx3 - 52, fy + 19, action, 13, UI-TEXT)
   }
 
   desk-stroke-rrect(bx, by, bw, bh, 14, ALP-BORDER)
@@ -544,7 +541,7 @@ fn alp-handle-click(mx: Int, my: Int) -> void {
   let wy = wm-get(hit, W-Y)
   let ww = wm-get(hit, W-W)
   let wh = wm-get(hit, W-H)
-  if my >= wy && my < wy + 32 {
+  if my >= wy && my < wy + UI-HEADER-SM {
     if mx >= wx + ww - 32 { wm-close(hit); return }
     if desk-layout-mode == LAYOUT-FLOATING {
       wm-drag-win = hit
@@ -553,7 +550,7 @@ fn alp-handle-click(mx: Int, my: Int) -> void {
     }
     return
   }
-  app-click(wm-get(hit, W-ROLE), wx + 1, wy + 33, ww - 2, wh - 34, mx, my)
+  app-click(wm-get(hit, W-ROLE), wx + 1, wy + UI-HEADER-SM + 1, ww - 2, wh - UI-HEADER-SM - 2, mx, my)
   return
 }
 

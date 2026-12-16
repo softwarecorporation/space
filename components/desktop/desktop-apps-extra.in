@@ -127,7 +127,7 @@ fn hex-nibble(v: Int) -> Int {
 
 fn app-render-hex(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   let sb-w = 176
-  desk-glass(cx, cy, sb-w, ch, 0, 0x00141417)
+  desk-glass(cx, cy, sb-w, ch, 0, UI-SURFACE)
   desk-fill(cx + sb-w, cy, cw - sb-w, ch, app-bg())
   desk-vline(cx + sb-w, cy, ch, app-border())
 
@@ -141,7 +141,7 @@ fn app-render-hex(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
     }
     let fg = app-fg()
     if i == hex-sel {
-      fg = 0x000E0E10
+      fg = UI-INK
       if desk-shell-mode == SHELL-ALPENGLOWED && desk-accent-idx == 0 { fg = 0x00161618 }
     }
     desk-text(cx + 18, ry + 8, nm, 13, fg)
@@ -290,7 +290,7 @@ fn app-render-tasks(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
     desk-fill(cx + pad + 14 + tw, iy + 9, 2, 18, desk-accent())
   }
   desk-fill-rrect(cx + cw - pad - 104, iy, 104, 36, 9, desk-accent())
-  desk-text-center(cx + cw - pad - 104, iy + 10, 104, desk-cstr-ptr("Add Task"), 13, 0x000E0E10)
+  desk-text-center(cx + cw - pad - 104, iy + 10, 104, desk-cstr-ptr("Add Task"), 13, UI-INK)
   return
 }
 

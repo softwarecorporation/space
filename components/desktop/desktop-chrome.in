@@ -139,11 +139,11 @@ fn desk-contains-ci(hay: Int, needle: Int) -> Int {
 }
 
 fn desk-silver(i: Int) -> Int {
-  if i == 1 { return 0x00F4F4F5 }
+  if i == 1 { return UI-TEXT }
   if i == 2 { return 0x00CCCCD2 }
   if i == 3 { return 0x00B8B8C0 }
-  if i == 4 { return 0x00A1A1AA }
-  return 0x00E4E4E7
+  if i == 4 { return UI-MUTED }
+  return UI-ACTIVE
 }
 
 fn desk-accent() -> Int {
@@ -151,18 +151,18 @@ fn desk-accent() -> Int {
 }
 
 fn desk-ink(bg: Int) -> Int {
-  if bg == desk-accent() { return 0x000E0E10 }
-  return 0x00F4F4F5
+  if bg == desk-accent() { return UI-INK }
+  return UI-TEXT
 }
 
 fn desk-topbar-h() -> Int {
   if desk-shell-mode == SHELL-ALPENGLOWED { return 46 }
-  return 32
+  return UI-HEADER-SM
 }
 
 fn desk-titlebar-h() -> Int {
-  if desk-shell-mode == SHELL-ALPENGLOWED { return 32 }
-  return 38
+  if desk-shell-mode == SHELL-ALPENGLOWED { return UI-HEADER-SM }
+  return UI-HEADER-MD
 }
 
 // --- direct BGA/PCI linear framebuffer discovery ----------------------------
@@ -384,7 +384,7 @@ fn desk-glass(x: Int, y: Int, w: Int, h: Int, r: Int, tint: Int) -> void {
     row += 1
   }
   desk-stroke-rrect(x, y, w, h, r, 0x00444449)
-  desk-fill-a(x + r + 1, y + 1, w - 2 * r - 2, 1, 0x00F4F4F5, 35)
+  desk-fill-a(x + r + 1, y + 1, w - 2 * r - 2, 1, UI-TEXT, 35)
   return
 }
 
@@ -814,7 +814,7 @@ fn desk-draw-icon(role: Int, x: Int, y: Int, sz: Int) -> void {
 
   if role == APP-READER {
     desk-fill-rrect(x, y, sz, sz, r, 0x00545459)
-    desk-fill-rrect(x + sz / 8, y + sz / 4, sz * 3 / 4, sz / 2, sz / 16, 0x00E4E4E7)
+    desk-fill-rrect(x + sz / 8, y + sz / 4, sz * 3 / 4, sz / 2, sz / 16, UI-ACTIVE)
     desk-vline(x + sz / 2, y + sz / 4, sz / 2, 0x00545459)
     return
   }

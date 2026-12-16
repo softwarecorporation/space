@@ -534,7 +534,7 @@ fn files-first-row(ch: Int) -> Int {
 fn app-render-files(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   let sb-w = 172
   if cw < 560 { sb-w = 136 }
-  desk-glass(cx, cy, sb-w, ch, 0, 0x00141417)
+  desk-glass(cx, cy, sb-w, ch, 0, UI-SURFACE)
   desk-fill(cx + sb-w, cy, cw - sb-w, ch, app-bg())
   desk-vline(cx + sb-w, cy, ch, app-border())
 
@@ -549,7 +549,7 @@ fn app-render-files(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   // Action buttons in sidebar bottom
   let by = cy + ch - 84
   desk-fill-rrect(cx + 12, by, sb-w - 24, 32, 8, desk-accent())
-  desk-text-center(cx + 12, by + 8, sb-w - 24, desk-cstr-ptr("+ New File"), 14, 0x000E0E10)
+  desk-text-center(cx + 12, by + 8, sb-w - 24, desk-cstr-ptr("+ New File"), 14, UI-INK)
   desk-fill-rrect(cx + 12, by + 40, sb-w - 24, 30, 8, app-card-bg())
   desk-stroke-rrect(cx + 12, by + 40, sb-w - 24, 30, 8, app-border())
   desk-text-center(cx + 12, by + 47, sb-w - 24, desk-cstr-ptr("Delete Selected"), 13, 0x00CCCCD2)
@@ -584,13 +584,13 @@ fn app-render-files(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
     }
     let ic-col = 0x9C9CA0
     if ty != DSF-TYPE-DIR { ic-col = 0xDCDCE0 }
-    if i == files-sel { ic-col = 0x000E0E10 }
+    if i == files-sel { ic-col = UI-INK }
     desk-fill-rrect(mx + 10, ry + 9, 16, 18, 3, ic-col)
     let fg = app-fg()
-    if i == files-sel { fg = 0x000E0E10 }
+    if i == files-sel { fg = UI-INK }
     desk-text(mx + 34, ry + 10, nm, 14, fg)
     let sz-col = app-muted()
-    if i == files-sel { sz-col = 0x000E0E10 }
+    if i == files-sel { sz-col = UI-INK }
     desk-text-dec(mx + list-w - 58, ry + 11, sz, 13, sz-col)
     desk-text(mx + list-w - 22, ry + 11, desk-cstr-ptr("B"), 13, sz-col)
     ry += 40
@@ -692,7 +692,7 @@ fn app-render-notes(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
     desk-text-center(cx + 112, cy + 14, 62, desk-cstr-ptr("Saved"), 12, 0x00FFFFFF)
   }
   desk-fill-rrect(cx + cw - 92, cy + 6, 78, 28, 7, desk-accent())
-  desk-text-center(cx + cw - 92, cy + 12, 78, desk-cstr-ptr("Save"), 14, 0x000E0E10)
+  desk-text-center(cx + cw - 92, cy + 12, 78, desk-cstr-ptr("Save"), 14, UI-INK)
 
   // Multi-line text canvas
   let ty = cy + 54
@@ -866,7 +866,7 @@ fn app-render-calc(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
       let fg = app-fg()
       if idx == 19 {
         fill = desk-accent()
-        fg = 0x000E0E10
+        fg = UI-INK
       } else if col == 3 || idx == 0 {
         fill = 0x3A3A3E
       }
@@ -1047,7 +1047,7 @@ fn app-render-sysmon(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
 
 fn app-render-settings(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   let sb-w = 196
-  desk-glass(cx, cy, sb-w, ch, 0, 0x00141417)
+  desk-glass(cx, cy, sb-w, ch, 0, UI-SURFACE)
   desk-fill(cx + sb-w, cy, cw - sb-w, ch, app-bg())
   desk-vline(cx + sb-w, cy, ch, app-border())
 
@@ -1061,7 +1061,7 @@ fn app-render-settings(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
     }
     let fg = app-fg()
     if i == settings-tab {
-      fg = 0x000E0E10
+      fg = UI-INK
     }
     let lbl = desk-cstr-ptr("Appearance")
     if i == 1 { lbl = desk-cstr-ptr("Desktop Shell") }
@@ -1294,7 +1294,7 @@ fn app-render-clock(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   desk-fill-rrect(bx, by, 116, 36, 18, desk-accent())
   let slbl = desk-cstr-ptr("Start")
   if sw-running != 0 { slbl = desk-cstr-ptr("Pause") }
-  desk-text-center(bx, by + 10, 116, slbl, 14, 0x000E0E10)
+  desk-text-center(bx, by + 10, 116, slbl, 14, UI-INK)
   desk-fill-rrect(bx + 132, by, 116, 36, 18, app-sidebar-bg())
   desk-stroke-rrect(bx + 132, by, 116, 36, 18, app-border())
   desk-text-center(bx + 132, by + 10, 116, desk-cstr-ptr("Reset"), 14, app-fg())

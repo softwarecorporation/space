@@ -44,18 +44,18 @@ fn gnome-close-popovers() -> void {
 fn desk-render-wallpaper() -> void {
   let top = 0
   let h = desk-fb-h - top
-  let c-top = 0x0008080A
-  let c-bot = 0x0028282D
+  let c-top = UI-CANVAS
+  let c-bot = UI-RAISED
   let c-wave1 = 0x0038383D
-  let c-wave2 = 0x00141417
+  let c-wave2 = UI-SURFACE
   let c-wave3 = 0x00585860
   if desk-wall-idx == 1 {
-    c-top = 0x0048484D; c-bot = 0x0008080A; c-wave1 = 0x0028282D; c-wave2 = 0x0018181D; c-wave3 = 0x00141417
+    c-top = 0x0048484D; c-bot = UI-CANVAS; c-wave1 = UI-RAISED; c-wave2 = 0x0018181D; c-wave3 = UI-SURFACE
   } else if desk-wall-idx == 2 {
-    c-top = 0x00141417; c-bot = 0x0008080A; c-wave1 = 0x0018181C; c-wave2 = 0x000E0E10; c-wave3 = 0x0028282D
+    c-top = UI-SURFACE; c-bot = UI-CANVAS; c-wave1 = 0x0018181C; c-wave2 = UI-INK; c-wave3 = UI-RAISED
   }
   if gnome-overview != 0 {
-    c-top = 0x000E0E10; c-bot = 0x001B1B20; c-wave1 = 0x00242429; c-wave2 = 0x00141417; c-wave3 = 0x0028282D
+    c-top = UI-INK; c-bot = 0x001B1B20; c-wave1 = 0x00242429; c-wave2 = UI-SURFACE; c-wave3 = UI-RAISED
   }
   let py = 0
   while py < h {
@@ -88,7 +88,7 @@ fn desk-render-wallpaper() -> void {
 
 // 32px Smoked GNOME Top Bar.
 fn gnome-render-topbar() -> void {
-  desk-glass(0, 0, desk-fb-w, 32, 0, 0x0008080A)
+  desk-glass(0, 0, desk-fb-w, UI-HEADER-SM, 0, UI-CANVAS)
 
   // Left: Dynamic Activities Workspace Pill Indicator
   if gnome-overview != 0 {
@@ -149,31 +149,31 @@ fn gnome-render-window(idx: Int) -> void {
   let focused = 0
   if idx == wm-focused { focused = 1 }
   let maxd = wm-get(idx, W-MAX)
-  let rad = 12
+  let rad = UI-RADIUS-LG
   if maxd != 0 { rad = 0 }
 
   if maxd == 0 {
     desk-shadow(wx, wy, ww, wh, rad)
   }
-  let hb-col = 0x00141417
+  let hb-col = UI-SURFACE
   let bd-col = 0x0036363A
   let ttl-col = 0xA6A6AA
   if focused != 0 {
-    hb-col = 0x0028282D
+    hb-col = UI-RAISED
     bd-col = 0x004B4B50
     ttl-col = 0x00FFFFFF
   }
 
   // Body & rounded headerbar
-  desk-glass(wx, wy, ww, 38, rad, hb-col)
-  desk-hline(wx + 1, wy + 38, ww - 2, 0x001A1A1C)
+  desk-glass(wx, wy, ww, UI-HEADER-MD, rad, hb-col)
+  desk-hline(wx + 1, wy + UI-HEADER-MD, ww - 2, 0x001A1A1C)
 
   // Left mini app emblem in headerbar + centered bold Libadwaita title
   desk-draw-icon(role, wx + 12, wy + 9, 20)
   desk-text-center(wx + 44, wy + 11, ww - 144, title, 15, ttl-col)
 
   // Right-aligned GNOME circular window buttons: minimize (-), maximize (+), close (x)
-  let by = wy + 19
+  let by = wy + UI-HEADER-MD / 2
   let cx-close = wx + ww - 22
   let cx-max = wx + ww - 52
   let cx-min = wx + ww - 82
@@ -206,7 +206,7 @@ fn gnome-render-window(idx: Int) -> void {
   }
 
   // Render real app interior
-  app-render(role, wx + 1, wy + 39, ww - 2, wh - 40)
+  app-render(role, wx + 1, wy + UI-HEADER-MD + 1, ww - 2, wh - UI-HEADER-MD - 2)
 
   // Crisp outer 1px Libadwaita border
   if maxd == 0 {
@@ -306,7 +306,7 @@ fn gnome-render-calendar() -> void {
     }
     let n = desk-fmt-dec(desk-num-buf, day)
     let fg = 0xDCDCE0
-    if day == rtc-day { fg = 0x000E0E10 }
+    if day == rtc-day { fg = UI-INK }
     desk-text-center(dx, dy + 4, col-w, desk-num-buf, 13, fg)
     day += 1
   }
@@ -899,7 +899,7 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
   let wy = wm-get(hit, W-Y)
   let ww = wm-get(hit, W-W)
   let wh = wm-get(hit, W-H)
-  if my >= wy && my < wy + 38 {
+  if my >= wy && my < wy + UI-HEADER-MD {
     // Window headerbar buttons
     if mx >= wx + ww - 36 { wm-close(hit); return }
     if mx >= wx + ww - 66 {
@@ -916,7 +916,7 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
     }
     return
   }
-  app-click(wm-get(hit, W-ROLE), wx + 1, wy + 39, ww - 2, wh - 40, mx, my)
+  app-click(wm-get(hit, W-ROLE), wx + 1, wy + UI-HEADER-MD + 1, ww - 2, wh - UI-HEADER-MD - 2, mx, my)
   return
 }
 
