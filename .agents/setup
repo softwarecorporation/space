@@ -78,14 +78,14 @@ EOF
 }
 
 ensure_inauguration() (
-  local dir=${INAUGURATION_DIR:-../inauguration} rev tmp
+  local dir=${INAUGURATION_DIR:-../inauguration} rev tmp head=unknown managed= changes
+  rev=$(awk '$1 == "inauguration-ref:" {print $2}' .github/workflows/ci.yml)
+  [[ $rev =~ ^[0-9a-f]{40}$ ]] || { log "expected one pinned CI compiler revision" >&2; return 1; }
   if [[ ! -f "$dir/in-cli/Cargo.toml" ]]; then
     if [[ -n ${INAUGURATION_DIR:-} || -e $dir || -L $dir ]]; then
       log "no Inauguration source at $dir; leaving it untouched" >&2
       return 1
     fi
-    rev=$(awk '$1 == "inauguration-ref:" {print $2}' .github/workflows/ci.yml)
-    [[ $rev =~ ^[0-9a-f]{40}$ ]] || { log "expected one pinned CI compiler revision" >&2; return 1; }
     tmp=$(mktemp -d ../.inauguration-XXXXXXXX)
     trap 'rm -rf -- "$tmp"' EXIT
     git -C "$tmp" init -q
@@ -93,9 +93,27 @@ ensure_inauguration() (
     git -C "$tmp" fetch -q --depth=1 origin "$rev"
     git -C "$tmp" checkout -q --detach "$rev"
     test -f "$tmp/in-cli/Cargo.toml"
+    git -C "$tmp" config --local space.setupRevision "$rev"
     mv -T -- "$tmp" "$dir"
   fi
-  log "Inauguration source at $dir (build on demand)"
+  if [[ -e $dir/.git ]]; then
+    head=$(git -C "$dir" rev-parse --verify HEAD)
+    managed=$(git -C "$dir" config --local --get space.setupRevision || true)
+  fi
+  if [[ $head != "$rev" ]]; then
+    # Only advance untouched setup snapshots. Space scripts reuse existing release binaries.
+    if [[ -z ${INAUGURATION_DIR:-} && $managed == "$head" && ! -L $dir && ! -e $dir/in-cli/target ]] &&
+       [[ $(git -C "$dir" rev-parse --abbrev-ref HEAD) == HEAD ]] &&
+       changes=$(git -C "$dir" status --porcelain) && [[ -z $changes ]]; then
+      git -C "$dir" fetch -q --depth=1 origin "$rev"
+      git -C "$dir" checkout -q --no-overwrite-ignore --detach "$rev"
+      git -C "$dir" config --local space.setupRevision "$rev"
+      head=$rev
+    else
+      log "warning: leaving $dir at $head; CI uses $rev. For parity, set INAUGURATION_DIR to a clean checkout at $rev and rebuild in." >&2
+    fi
+  fi
+  log "Inauguration source at $dir ($head, build on demand)"
 )
 
 ensure_website() {
