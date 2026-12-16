@@ -197,28 +197,38 @@ fn wm-minimize(idx: Int) -> void {
   return
 }
 
-fn wm-toggle-max(idx: Int) -> void {
+const WM-FREE = 0
+const WM-FULL = 1
+const WM-LEFT = 2
+const WM-RIGHT = 3
+
+fn wm-place(idx: Int, mode: Int) -> void {
   if idx < 0 || idx >= WM-MAX-WINS || wm-get(idx, W-ACTIVE) == 0 { return }
   let top = desk-topbar-h()
-  let pad = 8
-  if desk-shell-mode == SHELL-GNOME { pad = 0 }
-  if wm-get(idx, W-MAX) == 0 {
+  if mode == wm-get(idx, W-MAX) { return }
+  // Keep the original floating rectangle across left -> right -> full.
+  if wm-get(idx, W-MAX) == WM-FREE {
     wm-set(idx, W-SX, wm-get(idx, W-X))
     wm-set(idx, W-SY, wm-get(idx, W-Y))
     wm-set(idx, W-SW, wm-get(idx, W-W))
     wm-set(idx, W-SH, wm-get(idx, W-H))
-    wm-set(idx, W-X, pad)
-    wm-set(idx, W-Y, top + pad)
-    wm-set(idx, W-W, desk-fb-w - pad * 2)
-    wm-set(idx, W-H, desk-fb-h - top - pad * 2)
-    wm-set(idx, W-MAX, 1)
+  }
+  if mode != WM-FREE {
+    let x = 0
+    let w = desk-fb-w
+    if mode == WM-LEFT { w = desk-fb-w / 2 }
+    if mode == WM-RIGHT { x = desk-fb-w / 2; w = desk-fb-w - x }
+    wm-set(idx, W-X, x)
+    wm-set(idx, W-Y, top)
+    wm-set(idx, W-W, w)
+    wm-set(idx, W-H, desk-fb-h - top)
   } else {
     wm-set(idx, W-X, wm-get(idx, W-SX))
     wm-set(idx, W-Y, wm-get(idx, W-SY))
     wm-set(idx, W-W, wm-get(idx, W-SW))
     wm-set(idx, W-H, wm-get(idx, W-SH))
-    wm-set(idx, W-MAX, 0)
   }
+  wm-set(idx, W-MAX, mode)
   desk-dirty = 1
   return
 }

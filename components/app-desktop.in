@@ -93,6 +93,7 @@ var ptr-b1: Int = 0
 var kbd-shift: Int = 0
 var kbd-ctrl: Int = 0
 var kbd-ext: Int = 0
+var kbd-super: Int = 0
 
 // Crisp pointer arrow cursor (drawn last over every rendered frame).
 fn desk-draw-cursor(mx: Int, my: Int) -> void {
@@ -140,11 +141,24 @@ fn desk-ps2-decode(sc: Int) -> Int {
   if sc == 0xE0 { kbd-ext = 1; return -1 }
   if kbd-ext != 0 {
     kbd-ext = 0
+    if sc == 0x5B || sc == 0x5C { kbd-super = 1; return -1 }
+    if sc == 0xDB || sc == 0xDC {
+      let tap = kbd-super
+      kbd-super = 0
+      if tap == 1 { return 9 }
+      return -1
+    }
+    if kbd-super != 0 && (sc & 0x80) == 0 {
+      kbd-super = 2
+      if sc == 0x48 { return 150 }
+      if sc == 0x50 { return 151 }
+      if sc == 0x4B { return 152 }
+      if sc == 0x4D { return 153 }
+    }
     if sc == 0x48 { return 128 } // Up
     if sc == 0x50 { return 131 } // Down
     if sc == 0x4B { return 129 } // Left
     if sc == 0x4D { return 130 } // Right
-    if sc == 0x5B || sc == 0x5C { return 9 } // Super/Meta -> Overview / Bar
     return -1
   }
   if sc == 0x2A || sc == 0x36 { kbd-shift = 1; return -1 }
@@ -379,9 +393,8 @@ fn app-desktop-entry(cap-info: Int) -> Int {
   while desk-running != 0 {
     desk-poll-input()
     let now = ticks-now()
-    // Periodic clock & sysmon refresh (~5s)
+    // Every input repaint already refreshes the clock and monitor.
     if now - last-tick >= 500 {
-      last-tick = now
       desk-dirty = 1
     }
     if desk-dirty != 0 {
@@ -391,6 +404,7 @@ fn app-desktop-entry(cap-info: Int) -> Int {
         alp-render()
       }
       desk-draw-cursor(ptr-x, ptr-y)
+      last-tick = ticks-now()
       desk-dirty = 0
       desk-frame-count += 1
       if desk-frame-count == 1 {
@@ -416,6 +430,18 @@ fn app-desktop-entry(cap-info: Int) -> Int {
         if desk-shell-mode == SHELL-ALPENGLOWED && alp-bar-open != 0 {
           api-write(COM1, " selection=")
           api-write-dec(COM1, alp-sel)
+        }
+        api-write(COM1, " ws=")
+        api-write-dec(COM1, wm-active-ws)
+        if wm-focused >= 0 {
+          api-write(COM1, " placement=")
+          api-write-dec(COM1, wm-get(wm-focused, W-MAX))
+          if wm-get(wm-focused, W-ROLE) == APP-NOTES {
+            api-write(COM1, " modified=")
+            api-write-dec(COM1, notes-dirty)
+            api-write(COM1, " bytes=")
+            api-write-dec(COM1, notes-len)
+          }
         }
         api-writeline(COM1, "")
       }

@@ -182,7 +182,13 @@ fn gnome-render-window(idx: Int) -> void {
 
   // Maximize circle
   desk-fill-circle(cx-max, by, 11, 0x003D3D40)
-  desk-stroke-rrect(cx-max - 4, by - 4, 9, 9, 1, 0x00DEDDDA)
+  if maxd == WM-FULL {
+    desk-stroke-rrect(cx-max - 2, by - 5, 8, 8, 1, 0x00DEDDDA)
+    desk-fill(cx-max - 5, by - 2, 8, 8, 0x003D3D40)
+    desk-stroke-rrect(cx-max - 5, by - 2, 8, 8, 1, 0x00DEDDDA)
+  } else {
+    desk-stroke-rrect(cx-max - 4, by - 4, 9, 9, 1, 0x00DEDDDA)
+  }
 
   // Close circle
   let close-bg = 0x003D3D40
@@ -868,13 +874,22 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
     // Workspace peeks left/right
     let stage-w = GNOME-STAGE-W
     let stage-x = (desk-fb-w - stage-w) / 2
-    if mx < stage-x - 20 && wm-active-ws > 0 {
-      wm-switch-ws(wm-active-ws - 1)
+    let px = mx - (desk-fb-w / 2 - 58)
+    let py = my - (GNOME-STAGE-Y + GNOME-STAGE-H + 16)
+    if px >= 0 && px < 120 && py >= -10 && py < 18 {
+      wm-switch-ws(px / 30)
       return
     }
-    if mx > stage-x + stage-w + 20 && wm-active-ws < 3 {
-      wm-switch-ws(wm-active-ws + 1)
-      return
+    if my >= GNOME-STAGE-Y + 44 && my < GNOME-STAGE-Y + GNOME-STAGE-H - 44 {
+      if mx >= stage-x - 240 && mx < stage-x - 30 && wm-active-ws > 0 {
+        wm-switch-ws(wm-active-ws - 1)
+        return
+      }
+      let right = stage-x + stage-w + 30
+      if mx >= right && mx < right + 210 && wm-active-ws < 3 {
+        wm-switch-ws(wm-active-ws + 1)
+        return
+      }
     }
 
     // Hit-test individual window preview cards (close button or click-to-focus)
@@ -897,7 +912,11 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
   if my >= wy && my < wy + 38 {
     // Window headerbar buttons
     if mx >= wx + ww - 36 { wm-close(hit); return }
-    if mx >= wx + ww - 66 { wm-toggle-max(hit); return }
+    if mx >= wx + ww - 66 {
+      if wm-get(hit, W-MAX) == WM-FULL { wm-place(hit, WM-FREE) }
+      else { wm-place(hit, WM-FULL) }
+      return
+    }
     if mx >= wx + ww - 96 { wm-minimize(hit); return }
     // Start dragging floating window
     if desk-layout-mode == LAYOUT-FLOATING && wm-get(hit, W-MAX) == 0 {
@@ -939,6 +958,10 @@ fn gnome-handle-key(ch: Int) -> Int {
   }
   // Overview live search typing
   if gnome-overview != 0 {
+    if gnome-search-len == 0 && gnome-appgrid == 0 {
+      if ch == 129 { wm-switch-ws(wm-active-ws - 1); return 1 }
+      if ch == 130 { wm-switch-ws(wm-active-ws + 1); return 1 }
+    }
     if ch == 8 {
       if gnome-search-len > 0 {
         gnome-search-len -= 1
@@ -972,6 +995,14 @@ fn gnome-handle-key(ch: Int) -> Int {
 
   // Forward to focused app
   if wm-focused >= 0 {
+    if gnome-cal-open == 0 && gnome-qs-open == 0 {
+      if ch == 150 { wm-place(wm-focused, WM-FULL); return 1 }
+      if ch == 151 { wm-place(wm-focused, WM-FREE); return 1 }
+      if desk-layout-mode == LAYOUT-FLOATING {
+        if ch == 152 { wm-place(wm-focused, WM-LEFT); return 1 }
+        if ch == 153 { wm-place(wm-focused, WM-RIGHT); return 1 }
+      }
+    }
     app-key(wm-get(wm-focused, W-ROLE), ch)
     return 1
   }

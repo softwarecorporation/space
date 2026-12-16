@@ -172,6 +172,12 @@ def main():
             wait_for(serial, buf, wait_text, timeout=15.0)
             wait_for(serial, buf, "\n", timeout=5.0)
 
+        def key_frame(key, marker, name):
+            buf[0] = ""
+            mon_cmd(mon, f"sendkey {key}")
+            wait_for(serial, buf, marker, timeout=10)
+            return capture(mon, out_dir / "frame.ppm", out_dir / f"{name}.png")
+
         # Launch GNOME Shell desktop
         buf[0] = ""
         serial.sendall(b"desktop gnome\n")
@@ -210,9 +216,9 @@ def main():
         selected = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-selected.png")
         assert selected.getpixel((960, 212)) == (66, 66, 72), "second result not selected"
         send_and_wait_frame(b"\r", "ov=0 qs=0 cal=0 bar=1 q=0 focus=Text Editor")
-        send_and_wait_frame(b"two words", "focus=Text Editor")
+        send_and_wait_frame(b"two words", "modified=1 bytes=193")
         capture(mon, out_dir / "frame.ppm", out_dir / "editor-modified.png")
-        send_and_wait_frame(b"\x13", "focus=Text Editor")
+        send_and_wait_frame(b"\x13", "modified=0 bytes=193")
         saved = capture(mon, out_dir / "frame.ppm", out_dir / "editor-saved.png")
         assert saved.getpixel((1045, 147)) == (38, 162, 105), "missing saved indicator"
         send_and_wait_frame(b"\x0fnotes.txt", "ov=1 qs=0 cal=0 bar=1 q=9")
@@ -231,7 +237,26 @@ def main():
         mon_cmd(mon, "mouse_button 1")
         mon_cmd(mon, "mouse_button 0")
         wait_for(serial, buf, "ov=0 qs=0 cal=0 bar=1 q=0 focus=Terminal", timeout=6)
-        capture(mon, out_dir / "frame.ppm", out_dir / "gnome-preview-focus.png")
+        original = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-preview-focus.png")
+        header = original.getpixel((175, 108))
+        for key, mode, left, right in [("left", 2, True, False), ("right", 3, False, True),
+                                       ("up", 1, True, True), ("down", 0, False, False)]:
+            frame = key_frame(f"meta_l-{key}", f"focus=Terminal ws=0 placement={mode}", f"gnome-{key}")
+            assert (frame.getpixel((175, 44)) == header) == left
+            assert (frame.getpixel((1575, 44)) == header) == right
+        assert frame.getpixel((175, 108)) == header, "floating header not restored"
+
+        key_frame("meta_l", "ov=1", "gnome-super")
+        mon_cmd(mon, "mouse_move 283 588")
+        buf[0] = ""
+        mon_cmd(mon, "mouse_button 1")
+        mon_cmd(mon, "mouse_button 0")
+        wait_for(serial, buf, "ws=1", timeout=10)
+        empty = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-workspace.png")
+        assert empty.getpixel((938, 888)) == img_ov.getpixel((908, 888))
+        assert empty.getpixel((908, 888)) != img_ov.getpixel((908, 888))
+        key_frame("left", "focus=Terminal ws=0", "gnome-workspace-return")
+        send_and_wait_frame(b"\x1b", "ov=0 qs=0 cal=0")
 
         # GNOME Quick Settings Popover (Ctrl+K)
         send_and_wait_frame(b"\x0b", "m=0 ov=0 qs=1 cal=0")
