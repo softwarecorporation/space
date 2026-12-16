@@ -506,6 +506,7 @@ fn desk-fill-circle(cx: Int, cy: Int, r: Int, color: Int) -> void {
 fn desk-text-run(x: Int, y: Int, s: Int, len: Int, px: Int, color: Int, paint: Int) -> Int {
   if s == 0 || len <= 0 { return 0 }
   let cx = x
+  let prev = 0
   let i = 0
   while i < len {
     let ch = text-utf8-bounded(s, i, len - i)
@@ -513,6 +514,8 @@ fn desk-text-run(x: Int, y: Int, s: Int, len: Int, px: Int, color: Int, paint: I
     i += text-utf8-bytes
     let code = text-font-code(ch)
     if px >= 18 { code += TTF-BOLD }
+    if prev != 0 { cx += ttf-pair-px(prev, code, px) }
+    prev = code
     if paint != 0 {
       cx += ttf-draw-char-aa(cx, y, code, px, color)
     } else {

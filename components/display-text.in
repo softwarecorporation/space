@@ -190,18 +190,25 @@ fn text-glyph-advance(face: Int, cp: Int, scale: Int) -> Int {
   return text-glyph-advance-raw(face, cp, scale)
 }
 
-// Measure the pixel width of a UTF-8 text run for a role at the current scale.
+fn text-pair-px(face: Int, left: Int, right: Int, scale: Int) -> Int {
+  if face == FONT-FACE-TTF { return ttf-pair-px(text-font-code(left), text-font-code(right), 8 * scale) }
+  if face == FONT-FACE-BOLD { return ttf-pair-px(TTF-BOLD + text-font-code(left), TTF-BOLD + text-font-code(right), 8 * scale) }
+  return 0
+}
+
 // Layout and rendering call the exact same measurement contract.
 fn text-measure-run(role: Int, str: Int, max-bytes: Int) -> Int {
   if str == 0 || max-bytes <= 0 { return 0 }
   let face = text-role-face(role)
   let scale = fb-font-scale
   let width = 0
+  let prev = 0
   let idx = 0
   while idx < max-bytes {
     let cp = text-utf8-bounded(str, idx, max-bytes - idx)
     if text-utf8-bytes == 0 { return width }
-    width = width + text-glyph-advance(face, cp, scale)
+    width += text-pair-px(face, prev, cp, scale) + text-glyph-advance(face, cp, scale)
+    prev = cp
     idx = idx + text-utf8-bytes
   }
   return width
@@ -220,11 +227,13 @@ fn text-hit-test-byte(role: Int, str: Int, rel-x: Int) -> Int {
   let face = text-role-face(role)
   let scale = fb-font-scale
   let cx = 0
+  let prev = 0
   let idx = 0
   while idx < 128 {
     let cp = text-utf8-decode(str, idx)
     if text-utf8-bytes == 0 { return idx }
-    let adv = text-glyph-advance(face, cp, scale)
+    let adv = text-pair-px(face, prev, cp, scale) + text-glyph-advance(face, cp, scale)
+    prev = cp
     if rel-x < cx + adv / 2 {
       return idx
     }

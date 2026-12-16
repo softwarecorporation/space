@@ -284,6 +284,13 @@ fn main() -> Int {{
   store8(sample, 65); store8(sample + 1, 0xC3); store8(sample + 2, 0xA9);
   if text-utf8-bounded(sample, 1, 1) != 65533 || text-utf8-bytes != 1 {{ return 27; }}
   if ttf-measure-string(sample, 3, 16) != ttf-draw-string-aa(-100, 0, sample, 3, 16, 0) {{ return 28; }}
+  // Geist GPOS: AV -106/-114, WO -30/-48 units at 1000 units/em.
+  if ttf-pair-px(65, 86, 24) != -3 || ttf-pair-px(65, 86, 12) != -1 {{ return 40; }}
+  if ttf-pair-px(87, 79, 16) != 0 || ttf-pair-px(0x4057, 0x404F, 16) != -1 {{ return 41; }}
+  if ttf-pair-px(65, 0x4056, 24) != 0 || ttf-pair-px(0x8041, 0x8056, 24) != 0 {{ return 43; }}
+  store8(sample + 1, 86);
+  let av = 11 + ttf-advance-px(86, 16) - 2;
+  if ttf-measure-string(sample, 2, 16) != av || ttf-draw-string-aa(-100, 0, sample, 2, 16, 0) != av {{ return 44; }}
   // Small UI labels: keep the cap on the shared baseline and strengthen
   // the stem without filling the gap between the uprights of H.
   if ttf-baseline(12) != 10 || ttf-baseline(24) != 19 {{ return 29; }}

@@ -61,6 +61,7 @@ interrupt fn fb-init(mb-info: Int) -> Int {}
 interrupt fn comp-clip-clear() -> void {}
 interrupt fn ttf-draw-char-aa(x: Int, y: Int, cp: Int, px: Int, color: Int) -> Int {}
 interrupt fn ttf-advance-px(cp: Int, px: Int) -> Int {}
+interrupt fn ttf-pair-px(left: Int, right: Int, px: Int) -> Int {}
 
 interrupt fn fs-read-file(name: Int, buf: Int, max: Int) -> Int {}
 interrupt fn fs-write-file(name: Int, buf: Int, size: Int) -> Int {}

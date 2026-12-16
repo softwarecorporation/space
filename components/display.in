@@ -991,16 +991,20 @@ fn comp-label-run(x: Int, y: Int, str: Int, fg: Int, bg: Int, role: Int) -> void
   if ry + gh <= 0 || ry >= fb-height { return }
   if comp-clip-valid != 0 && (ry + gh <= comp-clip-y0 || ry >= comp-clip-y1) { return }
   let face = text-role-face(role)
+  // Adjacent kerned glyphs can share columns. Clear before painting any ink.
+  if comp-stress == 0 { fb-fill-rect(x, y, text-measure-run(role, str, 96), gh, bg) }
+  let prev = 0
   let cx = x
   let i = 0
   while i < 96 {
-    if comp-clip-valid != 0 && cx + comp-render-dx >= comp-clip-x1 { return }
     let cp = text-utf8-bounded(str, i, 96 - i)
     if cp == 0 { return }
     i += text-utf8-bytes
+    cx += text-pair-px(face, prev, cp, fb-font-scale)
+    prev = cp
+    if comp-clip-valid != 0 && cx + comp-render-dx >= comp-clip-x1 { return }
     let adv = text-glyph-advance(face, cp, fb-font-scale)
     if comp-clip-valid == 0 || cx + adv + comp-render-dx > comp-clip-x0 {
-      if comp-stress == 0 { fb-fill-rect(cx, y, adv, gh, bg) }
       if face == FONT-FACE-BOLD {
         ttf-draw-char-aa(cx, y, TTF-BOLD + text-font-code(cp), gh - 2, fg)
       } else if face == FONT-FACE-MONO {

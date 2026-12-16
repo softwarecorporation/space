@@ -1,5 +1,7 @@
 package space.display
 
+import "font-asset-spacegeist.in"
+
 // ============================================================================
 // Space Freestanding TrueType & OpenType Font Engine
 // ============================================================================
@@ -691,6 +693,36 @@ fn ttf-rasterize(px-size: Int, out-w: Int, out-h: Int, top-pad: Int, origin-x: I
 // Scalable Dynamic Glyph Cache
 // ----------------------------------------------------------------------------
 
+// Sorted 7+7 bit ASCII pair keys, then two biased 9-bit adjustments in
+// thousandths of an em. Only the bundled proportional faces have this data.
+fn ttf-pair-px(left: Int, right: Int, px: Int) -> Int {
+  if ttf-font-valid == 0 || ttf-font-base != space-font-spacesans { return 0 }
+  let shift = 9
+  if left >= TTF-BOLD {
+    left -= TTF-BOLD
+    right -= TTF-BOLD
+    shift = 0
+  }
+  if left < 32 || left > 126 || right < 32 || right > 126 { return 0 }
+  let key = left * 128 + right
+  let lo = 0
+  let hi = GEIST-PAIR-COUNT
+  while lo < hi {
+    let mid = (lo + hi) / 2
+    let word = geist-pairs[mid]
+    let pair = word >> 18
+    if pair == key {
+      let units = ((word >> shift) & 511) - 320
+      if px <= 0 { px = 16 }
+      if px > 64 { px = 64 }
+      if units < 0 { return 0 - ((0 - units) * px + 500) / 1000 }
+      return (units * px + 500) / 1000
+    }
+    if pair < key { lo = mid + 1 } else { hi = mid }
+  }
+  return 0
+}
+
 fn ttf-advance-px(cp: Int, px-size: Int) -> Int {
   if ttf-font-valid == 0 { return 8 }
   if px-size <= 0 { px-size = 16 }
@@ -873,11 +905,13 @@ fn text-blend-mask(x: Int, y: Int, gw: Int, gh: Int, cov-ptr: Int, color: Int) -
 fn ttf-measure-string(str: Int, max-len: Int, px-size: Int) -> Int {
   if str == 0 || max-len <= 0 { return 0 }
   let tot-w = 0
+  let prev = 0
   let idx = 0
   while idx < max-len {
     let cp = text-font-code(text-utf8-bounded(str, idx, max-len - idx))
     if text-utf8-bytes == 0 { return tot-w }
-    tot-w += ttf-advance-px(cp, px-size)
+    tot-w += ttf-pair-px(prev, cp, px-size) + ttf-advance-px(cp, px-size)
+    prev = cp
     idx = idx + text-utf8-bytes
   }
   return tot-w
@@ -886,10 +920,13 @@ fn ttf-measure-string(str: Int, max-len: Int, px-size: Int) -> Int {
 fn ttf-draw-string-aa(x: Int, y: Int, str: Int, max-len: Int, px-size: Int, color: Int) -> Int {
   if str == 0 || max-len <= 0 { return 0 }
   let cur-x = x
+  let prev = 0
   let idx = 0
   while idx < max-len {
     let cp = text-font-code(text-utf8-bounded(str, idx, max-len - idx))
     if text-utf8-bytes == 0 { return cur-x - x }
+    cur-x += ttf-pair-px(prev, cp, px-size)
+    prev = cp
     let adv = ttf-draw-char-aa(cur-x, y, cp, px-size, color)
     cur-x = cur-x + adv
     idx = idx + text-utf8-bytes

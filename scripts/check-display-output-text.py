@@ -137,6 +137,10 @@ var fallback-draws:Int=0;
 var ttf-font-valid:Int=0;
 var ttf-upem:Int=1000;
 fn ttf-advance-px(cp:Int,px:Int)->Int{return 8;}
+fn ttf-pair-px(left:Int,right:Int,px:Int)->Int{
+  if left == 65 && right == 86 { return -2; }
+  return 0;
+}
 fn ttf-baseline(px:Int)->Int{return px*8/10;}
 fn ttf-draw-char-aa(x:Int,y:Int,cp:Int,px:Int,c:Int)->Int{return 8;}
 fn alloc(n:Int)->Int{let p=heap-cursor;heap-cursor=heap-cursor+n+16;return p;}
@@ -200,6 +204,7 @@ fn fb-draw-char(x:Int,y:Int,ch:Int,c:Int)->Void{return;}
             "text-utf8-decode",
             "text-utf8-bounded",
             "text-font-code",
+            "text-pair-px",
             "text-measure-run",
             "text-caret-x",
             "text-hit-test-byte",
@@ -385,6 +390,13 @@ fn main()->Int{
   if text-validate-asset(sfnt-hdr, 30) != 0 { return 28; }
   store32(sfnt-hdr + 0, 0x12345678);
   if text-validate-asset(sfnt-hdr, 44) != 0 { return 29; }
+
+  ttf-font-valid = 1;
+  text-ui-face = FONT-FACE-TTF;
+  store8(s,65);store8(s+1,86);store8(s+2,0);
+  if text-caret-x(TEXT-ROLE-UI-BODY,s,1) != 8 || text-caret-x(TEXT-ROLE-UI-BODY,s,2) != 14 { return 30; }
+  if text-hit-test-byte(TEXT-ROLE-UI-BODY,s,10) != 1 || text-hit-test-byte(TEXT-ROLE-UI-BODY,s,11) != 2 { return 31; }
+  if text-measure-run(TEXT-ROLE-TERM-MONO,s,2) != 16 { return 32; }
 
   return 42;
 }
