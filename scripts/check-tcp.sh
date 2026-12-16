@@ -61,6 +61,7 @@ qemu-system-x86_64 \
   -icount shift=4,sleep=off \
   -kernel "$KERNEL" -m 256M \
   -netdev user,id=n0 -device e1000,netdev=n0 \
+  -object filter-dump,id=tcp,netdev=n0,file="$BUILD_DIR/tcp.pcap" \
   -serial stdio -display none -no-reboot < "$BUILD_DIR/tcp.in" > "$BUILD_DIR/serial.log" 2>"$BUILD_DIR/qemu.log" &
 QPID=$!
 for _ in $(seq 1 500); do
@@ -90,6 +91,32 @@ fi
 
 if grep -qF "tcp: established" "$BUILD_DIR/serial.log" \
   && grep -qF "tcp: connect ok" "$BUILD_DIR/serial.log"; then
+  # SLIRP can accept data even when the guest's final handshake ACK is wrong.
+  python3 - "$BUILD_DIR/tcp.pcap" <<'PY'
+import struct, sys
+
+with open(sys.argv[1], 'rb') as capture:
+    capture.read(24)
+    client = server = None
+    while header := capture.read(16):
+        frame = capture.read(struct.unpack_from('<I', header, 8)[0])
+        if len(frame) < 54 or frame[12:14] != b'\x08\x00' or frame[23] != 6:
+            continue
+        tcp = 14 + 4 * (frame[14] & 15)
+        src, dst, seq, ack, flags = struct.unpack_from('!HHIIxB', frame, tcp)
+        if dst == 8080 and flags == 2:
+            client = src
+            next_seq = (seq + 1) & 0xffffffff
+            server = None
+        elif src == 8080 and dst == client and flags == 0x12 and ack == next_seq:
+            server = (seq + 1) & 0xffffffff
+        elif server is not None and src == client and dst == 8080:
+            if (flags, seq, ack) != (0x10, next_seq, server):
+                sys.exit(f'FAIL: expected ACK seq={next_seq} ack={server}, got flags={flags:#x} seq={seq} ack={ack}')
+            break
+    else:
+        sys.exit('FAIL: missing TCP handshake on port 8080')
+PY
   echo "[3/3] PASS: TCP handshake + shell connect ok"
   grep -E "tcp: " "$BUILD_DIR/serial.log" || true
   exit 0

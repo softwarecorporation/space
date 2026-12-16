@@ -463,12 +463,11 @@ fn sock-connect(fd: Int, ip: Int, port: Int) -> Int {
     serial-nl(0x3F8)
     return -1
   }
-  let ack-num = tcp-last-seq + 1
-  flen = build-tcp-ack-impl(ip, rport, tcp-isn, ack-num)
+  // Each SYN consumes one sequence number. The pure ACK consumes none.
+  tcp-local-seq = (tcp-isn + 1) & 0xFFFFFFFF
+  tcp-remote-ack = (tcp-last-seq + 1) & 0xFFFFFFFF
+  flen = build-tcp-ack-impl(ip, rport, tcp-local-seq, tcp-remote-ack)
   e1000-tx-impl(flen)
-  // After SYN, local next-seq is ISN+1; remote ack is SYN+ACK seq+1.
-  tcp-local-seq = tcp-isn + 1
-  tcp-remote-ack = ack-num
   tcp-send-wnd = tcp-peer-mss
   store64(base + SOCK-OFF-STATE, SOCK-STATE-ESTABLISHED)
   serial-write-cstr(0x3F8, "tcp: established")
