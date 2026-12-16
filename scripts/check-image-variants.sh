@@ -161,16 +161,43 @@ boot_image() {
   run_cmd "runapp grep vro notes.txt" "runapp: app-grep returned"
   run_cmd "runapp grep nomatchxyz notes.txt" "runapp: app-grep returned"
   run_cmd "runapp grep vro missing-file.txt" "runapp: app-grep returned"
+  run_cmd "runapp grep onlypattern" "runapp: app-grep returned"
   run_cmd "runapp wc" "runapp: app-wc returned"
   run_cmd "runapp wc notes.txt" "runapp: app-wc returned"
   run_cmd "runapp wc missing-file.txt" "runapp: app-wc returned"
   run_cmd "write diff-a alpha" "  written"
   run_cmd "write diff-b beta" "  written"
   run_cmd "write diff-c alpha" "  written"
+  # Empty 0-byte file via redirecting an empty directory listing.
+  run_cmd "mkdir empty-dir" "  created"
+  run_cmd "ls empty-dir > empty.txt" "  redirected to empty.txt"
+  run_cmd "runapp wc empty.txt" "runapp: app-wc returned"
+  run_cmd "runapp grep foo empty.txt" "runapp: app-grep returned"
+  run_cmd "runapp sum empty.txt" "runapp: app-sum returned"
+  run_cmd "runapp diff empty.txt empty.txt" "runapp: app-diff returned"
+  run_cmd "runapp diff empty.txt diff-b" "runapp: app-diff returned"
+  run_cmd "runapp diff diff-b empty.txt" "runapp: app-diff returned"
+  # Long (>64B inline threshold) single-line files exercising block-backed I/O.
+  local pad100="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  run_cmd "write long-a ${pad100} TAILMARK-A" "  written"
+  run_cmd "write long-b ${pad100} TAILMARK-B" "  written"
+  run_cmd "runapp wc long-a" "runapp: app-wc returned"
+  run_cmd "runapp grep TAILMARK-A long-a" "runapp: app-grep returned"
+  run_cmd "runapp grep TAILMARK-B long-a" "runapp: app-grep returned"
+  run_cmd "runapp diff long-a long-a" "runapp: app-diff returned"
+  run_cmd "runapp diff long-a long-b" "runapp: app-diff returned"
   run_cmd "runapp diff" "runapp: app-diff returned"
   run_cmd "runapp diff diff-a diff-c" "runapp: app-diff returned"
   run_cmd "runapp diff diff-a diff-b" "runapp: app-diff returned"
   run_cmd "runapp diff diff-a missing-file.txt" "runapp: app-diff returned"
+  run_cmd "runapp diff diff-b" "runapp: app-diff returned"
+  # Nested directory subtree + missing-path error + tombstone traversal.
+  run_cmd "mkdir sub" "  created"
+  run_cmd "mkdir sub/leaf" "  created"
+  run_cmd "write sub/leaf/item hi" "  written"
+  run_cmd "runapp tree /sub" "runapp: app-tree returned"
+  run_cmd "runapp tree /empty-dir" "runapp: app-tree returned"
+  run_cmd "runapp tree /no-such-dir" "runapp: app-tree returned"
   # Remove the first created diff file to leave a directory tombstone, then
   # verify tree still traverses subsequent entries past the deleted slot.
   run_cmd "rm diff-a" "  deleted"
@@ -229,22 +256,38 @@ for marker in \
   "grep: self-test matched 2 lines" \
   "grep: 1 match(es) in notes.txt" \
   "grep: 0 match(es) in notes.txt" \
+  "grep: 0 match(es) in empty.txt" \
+  "grep: 1 match(es) in long-a" \
+  "grep: 0 match(es) in long-a" \
   "grep: cannot read missing-file.txt" \
+  "grep: usage: runapp grep <pattern> <file>" \
   "runapp: app-grep returned 0x0000000000000000" \
   "runapp: app-grep returned 0x0000000000000001" \
   "wc: self-test lines=3 words=6 bytes=36 longest-line-bytes=16" \
   "wc: notes.txt lines=0 words=5 bytes=23 longest-line-bytes=23" \
+  "wc: empty.txt lines=0 words=0 bytes=0 longest-line-bytes=0" \
+  "wc: long-a lines=0 words=2 bytes=111 longest-line-bytes=111" \
   "wc: cannot read missing-file.txt" \
   "runapp: app-wc returned 0x0000000000000000" \
   "runapp: app-wc returned 0x0000000000000001" \
+  "sum: empty.txt 0 bytes crc32 0x00000000" \
+  "tree: /sub" \
+  "|-- leaf/" \
+  "|  |-- item (2 B)" \
+  "tree: 1 dirs, 1 files" \
+  "tree: /empty-dir" \
+  "tree: 0 dirs, 0 files" \
+  "tree: not found: /no-such-dir" \
   "tree: /" \
   "|-- diff-b (4 B)" \
   "|-- diff-c (5 B)" \
   "runapp: app-tree returned 0x0000000000000000" \
+  "runapp: app-tree returned 0x0000000000000001" \
   "diff: self-test found 2 difference(s)" \
   "diff: identical" \
   "diff: 1 difference(s)" \
   "diff: cannot read missing-file.txt" \
+  "diff: usage: runapp diff <fileA> <fileB>" \
   "runapp: app-diff returned 0x0000000000000000" \
   "runapp: app-diff returned 0x0000000000000001" \
   "runapp: unknown app (try: apps)" \
@@ -252,6 +295,43 @@ for marker in \
   grep -qF "$marker" "$SERIAL_STD" || { echo "MISSING (standard): $marker" >&2; exit 1; }
   grep -qF "$marker" "$SERIAL_MIN" || { echo "MISSING (minimal): $marker" >&2; exit 1; }
 done
+
+# Assert exact app-output parity between standard.bin and minimal.bin across
+# all deterministic CLI apps (calc, grep, wc, tree, diff, sum, man, files, sysinfo).
+# The only expected difference is the root `tree: /` summary having +1 file in
+# standard.bin because boot-time `test-sci-loader` writes `/test.sci`.
+python3 - "$SERIAL_STD" "$SERIAL_MIN" <<'PY'
+import pathlib, re, sys
+
+prefixes = ("calc:", "grep:", "wc:", "tree:", "diff:", "sum:", "man:", "files:", "app-sysinfo:")
+
+
+def extract(path: str) -> list[str]:
+    out = []
+    for raw in pathlib.Path(path).read_text(errors="replace").splitlines():
+        line = raw.strip()
+        if line.startswith(prefixes):
+            out.append(line)
+    return out
+
+
+std_lines = extract(sys.argv[1])
+min_lines = extract(sys.argv[2])
+assert len(std_lines) == len(min_lines), f"parity length mismatch: std={len(std_lines)} min={len(min_lines)}"
+root_tree_delta = 0
+for idx, (a, b) in enumerate(zip(std_lines, min_lines)):
+    if a == b:
+        continue
+    ma = re.fullmatch(r"tree: (\d+) dirs, (\d+) files", a)
+    mb = re.fullmatch(r"tree: (\d+) dirs, (\d+) files", b)
+    if ma and mb and ma.group(1) == mb.group(1) and int(ma.group(2)) == int(mb.group(2)) + 1:
+        root_tree_delta += 1
+        continue
+    print(f"FAIL: standard vs minimal app-output parity mismatch at line {idx}:\n  std={a!r}\n  min={b!r}", file=sys.stderr)
+    sys.exit(1)
+assert root_tree_delta == 1, f"expected exactly 1 root tree delta (+1 test.sci in standard), got {root_tree_delta}"
+print(f"PASS: standard/minimal parity verified ({len(std_lines)} deterministic app output lines)")
+PY
 for log in "$SERIAL_STD" "$SERIAL_MIN"; do
   grep -qE "SCI: kernel exports registered: [0-9]+" "$log" \
     || { echo "MISSING: kernel exports registered in $log" >&2; exit 1; }
