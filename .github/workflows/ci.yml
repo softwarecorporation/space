@@ -29,6 +29,8 @@ jobs:
         chmod +x "$RUNNER_TEMP/crepus-bin/crepus"
         export PATH="$RUNNER_TEMP/crepus-bin:$PATH"
         bash scripts/check-crepus-desktop.sh
+        python3 scripts/crepus_view.py --check
+        python3 scripts/check-crepus-view.py --in "$IN_BIN"
         bash scripts/check-spdp-protocol.sh
         bash scripts/check-architecture-boundaries.sh
         bash scripts/check-kernel-contracts.sh
@@ -87,6 +89,7 @@ jobs:
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-desktop-visual.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin MIN_FPS=15 bash scripts/check-desktop-damage.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin python3 scripts/check-desktop-launcher.py --in "$IN_BIN" --build-dir /tmp/space-desktop-ci
+        IN="$IN_BIN" bash scripts/check-crepus-launcher.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-fs-dirs.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-qemu-boot-nvme.sh
         IN="$IN_BIN" bash scripts/check-qemu-volume-nvme.sh
