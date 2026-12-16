@@ -68,26 +68,29 @@ fn ui-window-header(x: Int, y: Int, w: Int, title: Int, focused: Int) -> void {
   return
 }
 
-fn ui-search(x: Int, cy: Int, right: Int, query: Int, hint: Int, px: Int) -> void {
+fn ui-search(x: Int, cy: Int, right: Int, ir: Int, query: Int, scratch: Int) -> void {
   ui-round(x, cy - 8, 14, 14, 7, UI-MUTED)
   ui-round(x + 2, cy - 6, 10, 10, 5, UI-SURFACE)
   for i in 0..6 { fb-fill-rect(x + 11 + i, cy + 3 + i, 2, 2, UI-MUTED) }
   let start = x + 30
-  if right <= start + 3 { return }
-  let caret = start
-  if load8(query) == 0 {
-    ui-label(start + 3, cy, right, hint, px, 0, UI-MUTED)
-  } else {
-    // Input is bounded to 32 printable ASCII bytes. Keep its tail visible.
-    while ttf-measure-string(query, 32, px) > right - start - 3 { query += 1 }
-    caret = ui-label(start, cy, right - 3, query, px, 0, UI-TEXT)
+  let px = view-input-size(ir)
+  if right <= start + 3 || px <= 0 { return }
+  let origin = start
+  if load8(query) == 0 { origin += 3 }
+  // Only the visible suffix scrolls. The seat keeps the full ASCII query.
+  let width = view-measure(query, px)
+  while width > right - start - 3 {
+    query += 1
+    width = view-measure(query, px)
   }
-  fb-fill-rect(caret + 1, cy - px / 2, 1, px, UI-TEXT)
+  view-paint(ir, origin, cy - px / 2, right - start - 3, px, query, scratch, UI-MUTED)
+  fb-fill-rect(start + width + 1, cy - px / 2, 1, px, UI-TEXT)
   return
 }
 
 // Classic surface adapter for native View IR. Text pointers stay in this domain.
 fn view-bind(key: Int, a: Int, b: Int, c: Int) -> Int {
+  if view-is(key, "query") != 0 { return a }
   if view-is(key, "title") != 0 { return a }
   if view-is(key, "detail") != 0 { return b }
   if view-is(key, "selected") != 0 { return c }

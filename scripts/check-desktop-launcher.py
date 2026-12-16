@@ -214,6 +214,12 @@ with (out/'qemu.log').open('w') as qlog:
             return colors
         assert footer_action(unmatched) != footer_action(opened), 'empty search retained the window action'
         for _ in range(4): command('sendkey backspace')
+        def hint_visible(frame):
+            hint = region(frame, 710, 60, 920, 88)
+            return sum(n for rgb, n in hint.items() if min(rgb) > 100) > 150
+        assert not hint_visible(unmatched), 'placeholder overlapped the query'
+        cleared = frame_until('launcher-cleared', hint_visible)
+        assert region(cleared, 653, 66, 654, 82)[(244,244,245)] == 16, 'caret did not return to start'
         key('terminal 2'); start = len(log)
         command('sendkey ret'); wait('space: launcher focused Terminal 2', start)
         before_fetch=capture('focused-terminal-2'); key('fetch'); command('sendkey ret'); time.sleep(.8)

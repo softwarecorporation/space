@@ -657,6 +657,7 @@ fn comp-init() -> void {
   comp-launcher-len = 0
   if comp-launcher-query == 0 {
     comp-launcher-query = alloc(33)
+    comp-launcher-placeholder = alloc(97)
   }
   store8(comp-launcher-query, 0)
   comp-cur-drawn = 0

@@ -662,6 +662,16 @@ with (a.out / "qemu.log").open("w") as qlog:
             for x in range(280, 1000)
         )
         assert panel_px > 30000, f"1280x720 launcher panel missing: {panel_px}"
+        # A full-width query at 150% must scroll without clipping the caret.
+        for _ in range(32):
+            command("sendkey shift-w")
+        time.sleep(0.5)
+        full = capture("launcher-wide-query", 1280, 720)
+        def caret(frame):
+            return [x for x in range(332, 978) if all(
+                frame[(y * 1280 + x) * 3] > 230 for y in range(62, 86))]
+        assert caret(px_720_launcher) == [333], 'missing scaled placeholder caret'
+        assert len(caret(full)) == 1 and caret(full)[0] > 940, 'wide search lost its trailing caret'
         start = len(log)
         command("sendkey esc")
         wait("space: launcher dismissed", start)

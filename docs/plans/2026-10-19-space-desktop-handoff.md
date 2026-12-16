@@ -208,5 +208,11 @@ launcher gate checks all three states and exercises focus and tiling.
 
 `ui/launcher-empty.crepus` now centers the empty message in the results area.
 The QEMU launcher check measures the visible text bounds after an unmatched
-query and Enter. The search field still uses native drawing, including tail
-scrolling and caret placement.
+query and Enter.
+
+`ui/launcher-search.crepus` supplies the input, placeholder and text style.
+Classic keeps the 32-byte query and passes its visible suffix to the driver.
+The launcher gate clears a failed query and checks that the placeholder and
+caret return. `scripts/check-display-output-text.py` exercises a wide query
+at 150% scale. The panel, separators, search icon and caret still use native
+drawing. Moving those decorations must preserve the seat's hit regions.

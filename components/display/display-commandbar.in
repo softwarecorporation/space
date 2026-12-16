@@ -1,6 +1,7 @@
 package space.display
 
 import "display-layout.in"
+import "launcher-search.generated.in"
 import "launcher-row.generated.in"
 import "launcher-empty.generated.in"
 import "launcher-footer.generated.in"
@@ -9,6 +10,7 @@ import "../crepus-view.in"
 // Bounded command bar: existing windows and explicit compositor actions.
 var comp-launcher-open: Int = 0
 var comp-launcher-query: Int = 0
+var comp-launcher-placeholder: Int = 0
 var comp-launcher-len: Int = 0
 var comp-launcher-selected: Int = 0
 var comp-bar-titles: Int = 0
@@ -223,7 +225,7 @@ fn comp-render-launcher() -> void {
   let w = fb-width - 2 * x
   ui-round(x, y, w, COMP-BAR-HEIGHT, UI-RADIUS-LG, UI-BORDER)
   ui-round(x + 1, y + 1, w - 2, COMP-BAR-HEIGHT - 2, UI-RADIUS-LG - 1, UI-SURFACE)
-  ui-search(x + 22, y + 30, x + w - 22, comp-launcher-query, "Search windows and commands…", UI-LABEL * fb-font-scale / 2)
+  ui-search(x + 22, y + 30, x + w - 22, VIEW-LAUNCHER-SEARCH, comp-launcher-query, comp-launcher-placeholder)
   fb-fill-rect(x + 1, y + 59, w - 2, 1, UI-BORDER)
   fb-fill-rect(x + 1, y + 228, w - 2, 1, UI-BORDER)
   let footer = y + 229
