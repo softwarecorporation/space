@@ -443,6 +443,8 @@ fn app-desktop-entry(cap-info: Int) -> Int {
             api-write-dec(COM1, notes-len)
           }
         }
+        api-write(COM1, " split=")
+        api-write-dec(COM1, wm-left-percent)
         api-writeline(COM1, "")
       }
     }

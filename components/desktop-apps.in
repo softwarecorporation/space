@@ -1131,7 +1131,22 @@ fn app-render-settings(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
 
   if settings-tab == 2 {
     desk-text(mx, cy + 22, desk-cstr-ptr("Multitasking & Workspaces"), 20, app-fg())
-    desk-text(mx, cy + 54, desk-cstr-ptr("Space Desktop supports 4 dynamic workspaces and live tiling."), 14, app-muted())
+    desk-text(mx, cy + 54, desk-cstr-ptr("Left column width in tiled mode"), 14, app-muted())
+    let i = 0
+    while i < 3 {
+      let pct = 40 + i * 10
+      let fill = app-card-bg()
+      if pct == wm-left-percent { fill = desk-accent() }
+      let x = mx + i * 104
+      desk-fill-rrect(x, cy + 80, 96, 34, 8, fill)
+      let len = desk-fmt-dec(desk-num-buf, pct)
+      store8(desk-num-buf + len, 37)
+      store8(desk-num-buf + len + 1, 0)
+      desk-text-center(x, cy + 88, 96, desk-num-buf, 15, app-fg())
+      i += 1
+    }
+    if ch < 294 { return }
+    cy += 60
     desk-fill-rrect(mx, cy + 92, mw, 136, 12, app-card-bg())
     desk-stroke-rrect(mx, cy + 92, mw, 136, 12, app-border())
     desk-text(mx + 18, cy + 110, desk-cstr-ptr("Tab / F1       Toggle Activities Overview or Command Bar"), 14, app-fg())
@@ -1162,6 +1177,11 @@ fn app-click-settings(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> v
       settings-tab = idx
       desk-dirty = 1
     }
+    return
+  }
+  if settings-tab == 2 && my >= cy + 80 && my < cy + 114 {
+    let dx = mx - cx - sb-w - 26
+    if dx >= 0 && dx < 312 && dx % 104 < 96 { wm-size-columns(40 + (dx / 104) * 10) }
     return
   }
   if settings-tab == 0 || settings-tab == 1 {

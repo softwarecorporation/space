@@ -33,6 +33,7 @@ var wm-next-id: Int = 1
 var wm-z-top: Int = 1
 var wm-focused: Int = -1
 var wm-active-ws: Int = 0
+var wm-left-percent: Int = 50
 
 // Interactive drag state.
 var wm-drag-win: Int = -1
@@ -65,6 +66,7 @@ fn wm-init() -> void {
   wm-z-top = 1
   wm-focused = -1
   wm-active-ws = 0
+  wm-left-percent = 50
   wm-drag-win = -1
   return
 }
@@ -266,7 +268,7 @@ fn wm-retile() -> void {
     return
   }
 
-  let left-w = (sw - gap) / 2
+  let left-w = ((sw - gap) * wm-left-percent) / 100
   let right-w = sw - gap - left-w
   let right-count = vis - 1
   let right-h = (sh - gap * (right-count - 1)) / right-count
@@ -292,6 +294,14 @@ fn wm-retile() -> void {
     }
     i += 1
   }
+  return
+}
+
+fn wm-size-columns(percent: Int) -> void {
+  if percent < 40 || percent > 60 { return }
+  wm-left-percent = percent
+  if desk-layout-mode == LAYOUT-TILED { wm-retile() }
+  desk-dirty = 1
   return
 }
 

@@ -280,6 +280,8 @@ def main():
         print("[6/7] Switched live to Alpenglowed & captured Command Bar")
 
         # Alpenglowed command bar scrolling past 8 visible rows + empty state
+        key_frame("up", "selection=12 ws=0", "alpenglowed-last")
+        key_frame("down", "selection=0 ws=0", "alpenglowed-first")
         for index in range(1, 9):
             buf[0] = ""
             mon_cmd(mon, "sendkey down")
@@ -289,6 +291,9 @@ def main():
         send_and_wait_frame(b"zzz", "bar=1 q=3")
         capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-empty.png")
         send_and_wait_frame(b"\x08\x08\x08", "bar=1 q=0")
+        send_and_wait_frame(b"/notes", "bar=1 q=6")
+        capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-file.png")
+        send_and_wait_frame(b"\x08" * 6, "bar=1 q=0")
 
         # Live inline math inside Alpenglowed Command Bar
         send_and_wait_frame(b"24*7+12", "m=1 ov=0 qs=0 cal=0 bar=1 q=7")
@@ -300,7 +305,12 @@ def main():
 
         # Dismiss Alpenglowed Command Bar (Esc) -> 2-Column Tiled Workspace
         send_and_wait_frame(b"\x1b", "m=1 ov=0 qs=0 cal=0 bar=0")
-        capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-tiled.png")
+        tiled = capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-tiled.png")
+        wide = key_frame("meta_l-right", "split=60", "alpenglowed-wide")
+        assert wide.getpixel((1050, 250)) == tiled.getpixel((750, 250)) != tiled.getpixel((1050, 250))
+        key_frame("meta_l-left", "split=50", "alpenglowed-balanced")
+        narrow = key_frame("meta_l-left", "split=40", "alpenglowed-narrow")
+        assert narrow.getpixel((850, 250)) != tiled.getpixel((850, 250))
 
         # Exit desktop (Ctrl+Q), verify SparkFS round-trip via runapp wc, then launch showcases
         serial.sendall(b"\x11")
@@ -316,6 +326,13 @@ def main():
         wait_for(serial, buf, "desktop-sci: frame ready", timeout=20.0)
         time.sleep(0.15)
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-apps.png")
+        for dx, dy, split in [(-810, 140, 50), (200, -24, 40)]:
+            mon_cmd(mon, f"mouse_move {dx} {dy}")
+            buf[0] = ""
+            mon_cmd(mon, "mouse_button 1")
+            mon_cmd(mon, "mouse_button 0")
+            wait_for(serial, buf, f"split={split}", timeout=10)
+            capture(mon, out_dir / "frame.ppm", out_dir / f"settings-{split}.png")
         serial.sendall(b"\x11")
         wait_for(serial, buf, "desktop-sci: exited", timeout=10.0)
         wait_for(serial, buf, "space> ", timeout=10.0)

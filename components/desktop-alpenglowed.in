@@ -181,6 +181,13 @@ fn alp-render-topbar() -> void {
   desk-fill-rrect(rx, y, ly-w, 30, 15, ALP-SURFACE)
   desk-stroke-rrect(rx, y, ly-w, 30, 15, ALP-BORDER)
   desk-text-center(rx, y + 8, ly-w, ly-lbl, 13, ly-col)
+  if desk-layout-mode == LAYOUT-TILED {
+    let n = desk-fmt-dec(term-scratch, wm-left-percent)
+    store8(term-scratch + n, 37)
+    store8(term-scratch + n + 1, 0)
+    desk-text-right(rx - 14, y + 8, term-scratch, 13, ALP-TEXT)
+    desk-text-right(rx - 56, y + 8, desk-cstr-ptr("Super + Left / Right"), 13, ALP-TEXT-SEC)
+  }
   return
 }
 
@@ -268,6 +275,7 @@ fn alp-render-command-bar() -> void {
   let visible-rows = 0
   let skipped = 0
   let total = alp-match-count()
+  let selected = -1
 
   // Inline Shell Mode: "> cmd"
   if alp-query-len > 0 && load8(alp-query) == 62 {
@@ -291,6 +299,7 @@ fn alp-render-command-bar() -> void {
       if desk-contains-ci(nm, fq) != 0 {
         if skipped < first { skipped += 1; f += 1; continue }
         if first + visible-rows == alp-sel {
+          selected = f
           desk-fill-rrect(bx + 10, ry, bw - 20, 38, 8, ALP-ROW-SEL)
           desk-fill-rrect(bx + 10, ry + 7, 3, 24, 2, ALP-AMBER)
         }
@@ -327,6 +336,7 @@ fn alp-render-command-bar() -> void {
       if alp-query-len == 0 || desk-contains-ci(title, alp-query) != 0 {
         if skipped < first { skipped += 1; i += 1; continue }
         if first + visible-rows == alp-sel {
+          selected = i
           desk-fill-rrect(bx + 10, ry, bw - 20, 38, 8, ALP-ROW-SEL)
           desk-fill-rrect(bx + 10, ry + 7, 3, 24, 2, ALP-AMBER)
         }
@@ -343,6 +353,28 @@ fn alp-render-command-bar() -> void {
     }
   }
 
+  // The preview describes the selected target without opening it or changing Files.
+  if selected >= 0 {
+    let y = by + bh - 80
+    if load8(alp-query) == 47 {
+      let name = files-names + selected * FILES-NAME-LEN
+      desk-text(bx + 24, y, name, 13, ALP-TEXT)
+      let w = desk-text-dec(bx + 320, y, load64(files-sizes + selected * 8), 13, ALP-TEXT)
+      desk-text(bx + 326 + w, y, desk-cstr-ptr("bytes"), 13, ALP-TEXT-SEC)
+      desk-text-right(bx + bw - 24, y, desk-cstr-ptr("Preview in Files"), 13, ALP-TEXT-SEC)
+    } else if selected < APP-COUNT {
+      let win = wm-find-role(selected)
+      if win < 0 {
+        desk-text(bx + 24, y, desk-cstr-ptr("Open on this workspace"), 13, ALP-TEXT-SEC)
+      } else {
+        let label = desk-cstr-ptr("Focus window on workspace")
+        if wm-get(win, W-MIN) != 0 { label = desk-cstr-ptr("Restore window on workspace") }
+        let w = desk-text(bx + 24, y, label, 13, ALP-TEXT-SEC)
+        desk-text-dec(bx + 30 + w, y, wm-get(win, W-WS) + 1, 13, ALP-AMBER)
+        desk-text-right(bx + bw - 24, y, wm-get(win, W-TITLE), 13, ALP-TEXT)
+      }
+    }
+  }
   if total == 0 {
     desk-text-center(bx, by + 210, bw, desk-cstr-ptr("No results found"), 18, ALP-TEXT)
     desk-text-center(bx, by + 244, bw, desk-cstr-ptr("Try an app name or / to browse SparkFS"), 14, ALP-TEXT-SEC)
@@ -561,13 +593,14 @@ fn alp-handle-key(ch: Int) -> Int {
     return 0
   }
   if alp-bar-open != 0 {
-    if ch == 128 { // Up arrow
-      if alp-sel > 0 { alp-sel -= 1; desk-dirty = 1 }
-      return 1
-    }
-    if ch == 131 { // Down arrow
+    if ch == 128 || ch == 131 {
       let max-r = alp-match-count()
-      if alp-sel + 1 < max-r { alp-sel += 1; desk-dirty = 1 }
+      if max-r > 0 {
+        let step = 1
+        if ch == 128 { step = max-r - 1 }
+        alp-sel = (alp-sel + step) % max-r
+        desk-dirty = 1
+      }
       return 1
     }
     if ch == 10 || ch == 13 {
@@ -596,6 +629,10 @@ fn alp-handle-key(ch: Int) -> Int {
     return 1
   }
 
+  if desk-layout-mode == LAYOUT-TILED {
+    if ch == 152 { wm-size-columns(wm-left-percent - 10); return 1 }
+    if ch == 153 { wm-size-columns(wm-left-percent + 10); return 1 }
+  }
   if wm-focused >= 0 {
     app-key(wm-get(wm-focused, W-ROLE), ch)
     return 1
