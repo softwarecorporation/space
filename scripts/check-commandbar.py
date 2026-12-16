@@ -109,6 +109,7 @@ var comp-surf-sizes:Int=3200;
 var terminal-events:Int=0;
 var last-terminal-slot:Int=-1;
 fn store8(p:Int,v:Int)->Void{heap[p]=v;}
+fn mem-copy8(dst:Int,src:Int,n:Int)->Void{let i=0;while i<n{heap[dst+i]=heap[src+i];i=i+1;}}
 fn comp-dmg-add(x0:Int,y0:Int,x1:Int,y1:Int)->Void{damage=damage+1;}
 fn comp-launcher-key(port:Int,key:Int)->Void{return;}
 fn comp-launcher-show(port:Int)->Void{comp-launcher-open=1;}
@@ -249,13 +250,13 @@ try:
                     a.compiler, "compile", "--path", path, "--entry", "main",
                     "--target", target, "--profile", profile, "--out", out, "--json"], 60)
                 save()
+                assert row["compile"]["exit"] == 0, row
                 report = row["report"] = json.loads(row["compile"]["stdout"])
                 artifacts = [candidate for candidate in a.out.glob(out.name + "*")
                              if candidate.is_file()]
                 row["artifact_sha256"] = {str(candidate): sha256(candidate)
                                           for candidate in artifacts}
                 save()
-                assert row["compile"]["exit"] == 0, row
                 assert report.get("success") and not report.get("external_invocations"), row
                 assert not report.get("degradations"), row
                 if target == "jit":
