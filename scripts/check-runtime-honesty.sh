@@ -123,9 +123,14 @@ def main() -> int:
     )
     connect = fn_body(netstack, "sock-connect") or ""
     check(
-        "connect mixes ISN from ticks and advances local seq to ISN+1",
-        "tcp-isn = (ticks * 1103515245 + 12345)" in connect
-        and "tcp-local-seq = tcp-isn + 1" in connect,
+        "connect mixes ISN from ticks",
+        "tcp-isn = (ticks * 1103515245 + 12345)" in connect,
+    )
+    ack = connect.find("build-tcp-ack-impl(ip, rport, tcp-local-seq, tcp-remote-ack)")
+    check(
+        "connect advances both 32-bit sequence numbers before the final ACK",
+        0 <= connect.find("tcp-local-seq = (tcp-isn + 1) & 0xFFFFFFFF") < ack
+        and 0 <= connect.find("tcp-remote-ack = (tcp-last-seq + 1) & 0xFFFFFFFF") < ack,
     )
     close = fn_body(netstack, "sock-close") or ""
     check(
