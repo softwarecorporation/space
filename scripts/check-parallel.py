@@ -99,6 +99,7 @@ def main() -> int:
             ("display-allocation", ["python3", "scripts/check-display-allocation.py", "--in", in_bin], {}),
             ("posix-wait-status", ["python3", "scripts/check-posix-wait-status.py", "--in", in_bin], {}),
             ("sci-resume", ["python3", "scripts/check-sci-resume.py", "--in", in_bin], {}),
+            ("sci-negative", ["python3", "scripts/check-sci-negative.py", "--in", in_bin], {}),
             ("sci-seat", ["python3", "scripts/check-sci-seat.py", "--in", in_bin], {}),
             ("spdp-lifetime", ["python3", "scripts/check-spdp-lifetime.py", "--in", in_bin], {}),
             ("spdp-page-frames", ["python3", "scripts/check-spdp-page-frames.py", "--in", in_bin], {}),

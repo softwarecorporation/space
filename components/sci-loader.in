@@ -389,7 +389,7 @@ fn sci-image-acceptable(header: Int, entry: Int, image-size: Int) -> Int {
   // The loader maps whole source pages at entry - header; a base that is
   // not page-aligned would place the entry at the wrong image byte or on
   // an unmapped page.
-  if (entry - header) & 4095 != 0 {
+  if ((entry - header) & 4095) != 0 {
     return 0
   }
   return 1
@@ -820,10 +820,14 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
 
   // Bind imports before the component ever runs (SCI v2 dynamic linking).
   if sci-bind-imports(port, load-addr, domain, entry) != 0 {
+    cap-revoke(cap-idx)
+    component-unregister(component)
     return -1
   }
   // Chained dynamic modules: this component's exports become importable.
   if magic == SCI-MAGIC-V2 && dyn-register-image-exports(port, load-addr, entry, image-size) != 0 {
+    cap-revoke(cap-idx)
+    component-unregister(component)
     return -1
   }
 
@@ -1342,9 +1346,13 @@ fn sci-load(port: Int, load-addr: Int) -> Int {
   serial-line(port, " pages, cap check passed")
   // Bind imports before the component ever runs (SCI v2 dynamic linking).
   if sci-bind-imports(port, load-addr, domain, entry) != 0 {
+    cap-revoke(cap-idx)
+    component-unregister(component)
     return -1
   }
   if magic == SCI-MAGIC-V2 && dyn-register-image-exports(port, load-addr, entry, image-size) != 0 {
+    cap-revoke(cap-idx)
+    component-unregister(component)
     return -1
   }
   store64(component + 40, domain)
