@@ -56,7 +56,7 @@ fn preempt-comp-entry(idx: Int) -> Int {
   let pml4 = load64(preempt-pml4 + idx * 8)
   cr3-write(pml4)
   invoke1(entry, cap-info)
-  cr3-write(load64(0x40B8))
+  cr3-write(load64(domain-table))
   while true {
     sti()
     hlt()
@@ -97,7 +97,7 @@ fn preempt-start(port: Int) -> void {
   preempt-pml4 = alloc((MAX-PREEMPT-COMPS + 1) * 8)
   store64(ptasks, 0)
   store64(preempt-domain, 0)
-  store64(preempt-pml4, load64(0x40B8))
+  store64(preempt-pml4, load64(domain-table))
   cli()
   store64(0x4028, schedule-tick)
   idt-set(32, load64(0x4020))

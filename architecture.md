@@ -231,6 +231,9 @@ Domains are separate page-table trees. Two regimes exist today:
   `mem-copy64` intrinsics directly; `boot/multiboot.asm` no longer defines or
   publishes `cr3_read`, `cr3_write`, `cpu_random_word`, or `comp_invoke_stub`,
   so low-memory slots `0x4058`/`0x4060`/`0x4080`/`0x4158` remain unused.
+  Kernel code reads the root from domain zero instead of a second slot at
+  `0x40B8`. Trap entry still needs `kernel_cr3` in the trampoline before it
+  can access the domain table. `leave_user` is internal to that trampoline.
 - **Kernel-linked components** (personalities, shell, runtime components via
   `domain_create()`) still run at CPL0 inside a copy of the kernel's four
   page directories — the trampoline's 4 GiB identity map (`P|W|PS`, no NX).

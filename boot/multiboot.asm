@@ -149,58 +149,25 @@ long_mode:
     ; Publish the ISR stub addresses so the `.in` kernel can install them in
     ; its IDT. The kernel publishes its dispatcher at [0x4000]; the stubs read
     ; it back at interrupt time.
-    mov rbx, 0x4008
-    mov rax, isr_timer
-    mov [rbx], rax
-    mov rbx, 0x4010
-    mov rax, isr_default
-    mov [rbx], rax
-    mov rbx, 0x4018
-    mov rax, context_switch
-    mov [rbx], rax
-    mov rbx, 0x4020
-    mov rax, isr_timer_preempt
-    mov [rbx], rax
+    mov qword [0x4008], isr_timer
+    mov qword [0x4010], isr_default
+    mov qword [0x4018], context_switch
+    mov qword [0x4020], isr_timer_preempt
     ; Publish exception stub addresses: divide(0), invalid-opcode(6),
     ; general-protection(13), page-fault(14).
-    mov rbx, 0x4030
-    mov rax, exc_0
-    mov [rbx], rax
-    mov rbx, 0x4038
-    mov rax, exc_6
-    mov [rbx], rax
-    mov rbx, 0x4040
-    mov rax, exc_13
-    mov [rbx], rax
-    mov rbx, 0x4048
-    mov rax, exc_14
-    mov [rbx], rax
-    mov rbx, 0x4068
-    mov rax, isr_syscall
-    mov [rbx], rax
-    mov rbx, 0x4078
-    mov rax, syscall_write_demo
-    mov [rbx], rax
-    mov rbx, 0x40D0
+    mov qword [0x4030], exc_0
+    mov qword [0x4038], exc_6
+    mov qword [0x4040], exc_13
+    mov qword [0x4048], exc_14
+    mov qword [0x4068], isr_syscall
+    mov qword [0x4078], syscall_write_demo
     mov rax, [boot_image_table]
-    mov [rbx], rax
-    mov rbx, 0x40E0
-    mov rax, enter_user
-    mov [rbx], rax
-    mov rbx, 0x40E8
-    mov rax, leave_user
-    mov [rbx], rax
-    mov rbx, 0x40F8
-    mov rax, kernel_cr3
-    mov [rbx], rax
-    mov rbx, 0x4100
-    mov rax, tss
-    mov [rbx], rax
-    mov rbx, 0x4118
-    mov rax, guest_active
-    mov [rbx], rax
+    mov [0x40D0], rax
+    mov qword [0x40E0], enter_user
+    mov qword [0x40F8], kernel_cr3
+    mov qword [0x4100], tss
+    mov qword [0x4118], guest_active
 
-    xor rdi, rdi
     mov edi, [mb_info]               ; arg0 = multiboot info pointer
     mov rax, KERNEL_ENTRY
     call rax
