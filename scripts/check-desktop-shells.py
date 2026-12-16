@@ -67,6 +67,10 @@ class Frame:
         o = (y * self.w + x) * 3
         return (self.rgb[o], self.rgb[o + 1], self.rgb[o + 2])
 
+    def region(self, x, y, width, height):
+        return b"".join(self.rgb[(row * self.w + x) * 3:(row * self.w + x + width) * 3]
+                        for row in range(y, y + height))
+
 
 def parse_args():
     p = argparse.ArgumentParser()
@@ -178,6 +182,37 @@ def main():
             wait_for(serial, buf, marker, timeout=10)
             return capture(mon, out_dir / "frame.ppm", out_dir / f"{name}.png")
 
+        def shot(name, ready=None):
+            # Motion and button events can each queue a frame with identical focus.
+            deadline = time.monotonic() + 10
+            while True:
+                frame = capture(mon, out_dir / "frame.ppm", out_dir / f"{name}.png")
+                if ready is None or ready(frame):
+                    return frame
+                if time.monotonic() >= deadline:
+                    raise AssertionError(f"expected pixels never appeared in {name}.png")
+
+        pointer = (960, 540)
+
+        def mouse(command, marker="desktop-sci: frame done"):
+            buf[0] = ""
+            mon_cmd(mon, command)
+            wait_for(serial, buf, marker, timeout=10)
+
+        def move(x, y):
+            nonlocal pointer
+            # Let the guest drain long moves before pressing a button mid-flight.
+            while pointer != (x, y):
+                dx = max(-400, min(400, x - pointer[0]))
+                dy = max(-400, min(400, y - pointer[1]))
+                mouse(f"mouse_move {dx} {dy}")
+                pointer = (pointer[0] + dx, pointer[1] + dy)
+
+        def click(x, y, marker):
+            move(x, y)
+            mouse("mouse_button 1", marker)
+            mouse("mouse_button 0")
+
         # Launch GNOME Shell desktop
         buf[0] = ""
         serial.sendall(b"desktop gnome\n")
@@ -198,7 +233,7 @@ def main():
 
         # GNOME Show Apps (Ctrl+A)
         send_and_wait_frame(b"\x01", "m=0 ov=1 qs=0 cal=0")
-        capture(mon, out_dir / "frame.ppm", out_dir / "gnome-appgrid.png")
+        assert shot("gnome-appgrid").region(400, 220, 1120, 600) != img_ov.region(400, 220, 1120, 600)
         send_and_wait_frame(b"\x01", "m=0 ov=1 qs=0 cal=0")
 
         # Live inline math search inside GNOME Overview
@@ -225,20 +260,12 @@ def main():
         assert saved.getpixel((1045, 147)) == (68, 68, 73), "missing saved indicator"
         send_and_wait_frame(b"\x0fnotes.txt", "ov=1 qs=0 cal=0 bar=1 q=9")
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-file.png")
-        mon_cmd(mon, "mouse_move 0 -380")
-        buf[0] = ""
-        mon_cmd(mon, "mouse_button 1")
-        mon_cmd(mon, "mouse_button 0")
-        wait_for(serial, buf, "ov=0 qs=0 cal=0 bar=1 q=0 focus=Files", timeout=6)
+        click(960, 160, "ov=0 qs=0 cal=0 bar=1 q=0 focus=Files")
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-file-open.png")
 
         # Select Terminal by its Overview preview card, not the previously focused Files.
         send_and_wait_frame(b"\x0f", "ov=1 qs=0 cal=0 bar=1 q=0 focus=Files")
-        mon_cmd(mon, "mouse_move -300 140")
-        buf[0] = ""
-        mon_cmd(mon, "mouse_button 1")
-        mon_cmd(mon, "mouse_button 0")
-        wait_for(serial, buf, "ov=0 qs=0 cal=0 bar=1 q=0 focus=Terminal", timeout=6)
+        click(660, 300, "ov=0 qs=0 cal=0 bar=1 q=0 focus=Terminal")
         original = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-preview-focus.png")
         header = original.getpixel((175, 108))
         for key, mode, left, right in [("left", 2, True, False), ("right", 3, False, True),
@@ -249,16 +276,34 @@ def main():
         assert frame.getpixel((175, 108)) == header, "floating header not restored"
 
         key_frame("meta_l", "ov=1", "gnome-super")
-        mon_cmd(mon, "mouse_move 283 588")
-        buf[0] = ""
-        mon_cmd(mon, "mouse_button 1")
-        mon_cmd(mon, "mouse_button 0")
-        wait_for(serial, buf, "ws=1", timeout=10)
+        click(943, 888, "ws=1")
         empty = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-workspace.png")
         assert empty.getpixel((938, 888)) == img_ov.getpixel((908, 888))
         assert empty.getpixel((908, 888)) != img_ov.getpixel((908, 888))
         key_frame("left", "focus=Terminal ws=0", "gnome-workspace-return")
         send_and_wait_frame(b"\x1b", "ov=0 qs=0 cal=0")
+
+        # Keep the pointer outside the stopwatch readout and button label.
+        send_and_wait_frame(b"open clock\r", "focus=Clocks")
+        clock = shot("gnome-clocks")
+        click(920, 597, "focus=Clocks")
+        shot("gnome-clocks-running", lambda f: (
+            f.region(1070, 585, 60, 28) == clock.region(1070, 585, 60, 28) and
+            f.region(945, 585, 60, 28) != clock.region(945, 585, 60, 28) and
+            f.region(950, 514, 175, 40) != clock.region(950, 514, 175, 40)
+        ))
+        click(1150, 597, "focus=Clocks")
+        reset = shot("gnome-clocks-reset", lambda f: f.region(940, 510, 200, 110) == clock.region(940, 510, 200, 110))
+        move(850, 260)
+        mouse("mouse_button 1")
+        move(930, 320)
+        mouse("mouse_button 0")
+        shot("gnome-clocks-dragged", lambda f: f.region(960, 640, 220, 40) == reset.region(880, 580, 220, 40))
+        click(1376, 323, "focus=Terminal")
+        click(70, 16, "m=0 ov=1")
+        key_frame("esc", "m=0 ov=0", "gnome-dismissed")
+        click(960, 16, "m=0 ov=0 qs=0 cal=1")
+        click(200, 500, "m=0 ov=0 qs=0 cal=0")
 
         # GNOME Quick Settings Popover (Ctrl+K)
         send_and_wait_frame(b"\x0b", "m=0 ov=0 qs=1 cal=0")
@@ -276,11 +321,7 @@ def main():
         mon_cmd(mon, "sendkey f6")
         send_and_wait_frame(b"\x07\x0fsettings\r", "m=0 ov=0 qs=0 cal=0 bar=1 q=0 focus=Settings")
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-settings.png")
-        mon_cmd(mon, "mouse_move 107 -488")
-        buf[0] = ""
-        mon_cmd(mon, "mouse_button 1")
-        mon_cmd(mon, "mouse_button 0")
-        wait_for(serial, buf, "desktop-sci: switched mode=alpenglowed", timeout=10.0)
+        click(1050, 400, "desktop-sci: switched mode=alpenglowed")
         wait_for(serial, buf, "m=1 ov=0 qs=0 cal=0 bar=1", timeout=15.0)
         time.sleep(0.15)
         img_alp = capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-bar.png")
@@ -320,8 +361,11 @@ def main():
         narrow = key_frame("meta_l-left", "split=40", "alpenglowed-narrow")
         assert narrow.getpixel((850, 250)) != tiled.getpixel((850, 250))
 
-        # Exit desktop (Ctrl+Q), verify SparkFS round-trip via runapp wc, then launch showcases
-        serial.sendall(b"\x11")
+        # Escape dismisses the bar before it exits the session.
+        key_frame("tab", "m=1 ov=0 qs=0 cal=0 bar=1", "alpenglowed-reopened")
+        key_frame("esc", "m=1 ov=0 qs=0 cal=0 bar=0", "alpenglowed-dismissed")
+        buf[0] = ""
+        mon_cmd(mon, "sendkey esc")
         wait_for(serial, buf, "desktop-sci: exited", timeout=10.0)
         wait_for(serial, buf, "space> ", timeout=10.0)
         buf[0] = ""
@@ -333,31 +377,38 @@ def main():
         serial.sendall(b"desktop gnome-apps\n")
         wait_for(serial, buf, "desktop-sci: frame ready", timeout=20.0)
         time.sleep(0.15)
-        capture(mon, out_dir / "frame.ppm", out_dir / "gnome-apps.png")
-        for dx, dy, split in [(-810, 140, 50), (200, -24, 40)]:
-            mon_cmd(mon, f"mouse_move {dx} {dy}")
-            buf[0] = ""
-            mon_cmd(mon, "mouse_button 1")
-            mon_cmd(mon, "mouse_button 0")
-            wait_for(serial, buf, f"split={split}", timeout=10)
-            capture(mon, out_dir / "frame.ppm", out_dir / f"settings-{split}.png")
+        pointer = (960, 540)
+        apps = shot("gnome-apps")
+        # Compare the result of clicking 7 * 6 = with typing 42 and pressing Enter.
+        for x, y in [(1007, 260), (1007, 331), (1271, 331), (1183, 399), (1271, 535)]:
+            click(x, y, "focus=Calculator")
+        # Wait for the history line, not a partially painted frame or the cleared display.
+        calc = shot("gnome-apps-calc", lambda f: f.region(1190, 120, 116, 20) != apps.region(1190, 120, 116, 20)
+                    and f.getpixel((980, 120)) == apps.getpixel((980, 120)))
+        result = calc.region(1190, 180, 116, 36)
+        assert result != apps.region(1190, 180, 116, 36), "keypad did not change result"
+        send_and_wait_frame(b"c42\r", "focus=Calculator")
+        shot("gnome-apps-42", lambda f: f.region(1190, 145, 116, 30) != calc.region(1190, 145, 116, 30)
+             and f.region(1190, 180, 116, 36) == result)
+        click(1550, 720, "focus=System Monitor")
+        click(150, 680, "focus=Settings ws=0 placement=0 split=50")
+        settings = shot("settings-50")
+        assert settings.region(300, 580, 600, 340) != apps.region(300, 580, 600, 340)
+        click(350, 656, "split=40")
+        shot("settings-40")
         # Files opens a saved text snapshot without changing the editor buffer.
-        mon_cmd(mon, "mouse_move 400 -526")
-        buf[0] = ""
-        mon_cmd(mon, "mouse_button 1")
-        mon_cmd(mon, "mouse_button 0")
-        wait_for(serial, buf, "focus=Reader ws=0 placement=0 read=93", timeout=10)
-        capture(mon, out_dir / "frame.ppm", out_dir / "reader-readme.png")
+        click(750, 130, "focus=Reader ws=0 placement=0 read=93")
+        shot("reader-readme")
         send_and_wait_frame(b"\x0fnotes.txt\r", "focus=Files ws=0 placement=0 selected=3")
         send_and_wait_frame(b"\r", "focus=Reader ws=0 placement=0 read=191")
-        capture(mon, out_dir / "frame.ppm", out_dir / "reader-notes.png")
+        shot("reader-notes")
         send_and_wait_frame(b"\x06", "read=191 scroll=0")
         key_frame("down", "read=191 scroll=1", "reader-scrolled")
         key_frame("up", "read=191 scroll=0", "reader-top")
         send_and_wait_frame(b"\x06\x0fREADME.md\r", "focus=Files ws=0 placement=0 selected=1")
         key_frame("up", "selected=0", "files-binary")
         send_and_wait_frame(b"\r", "focus=Hex Inspector")
-        capture(mon, out_dir / "frame.ppm", out_dir / "files-hex.png")
+        shot("files-hex")
         serial.sendall(b"\x11")
         wait_for(serial, buf, "desktop-sci: exited", timeout=10.0)
         wait_for(serial, buf, "space> ", timeout=10.0)
@@ -366,30 +417,42 @@ def main():
         serial.sendall(b"desktop gnome-extra\n")
         wait_for(serial, buf, "desktop-sci: frame ready", timeout=20.0)
         time.sleep(0.15)
-        capture(mon, out_dir / "frame.ppm", out_dir / "gnome-extra.png")
+        pointer = (960, 540)
+        extra = shot("gnome-extra")
+        click(140, 192, "focus=Hex Inspector")
+        assert shot("gnome-extra-hex").region(240, 150, 640, 300) != extra.region(240, 150, 640, 300)
+        click(1050, 187, "focus=Tasks")
+        toggled = shot("gnome-extra-tasks-toggle")
+        assert toggled.region(960, 175, 24, 24) != extra.region(960, 175, 24, 24)
+        send_and_wait_frame(b"ship-qa\r", "focus=Tasks")
+        shot("gnome-extra-tasks-added", lambda f: f.region(990, 380, 180, 30) != toggled.region(990, 380, 180, 30))
+        click(900, 780, "focus=Component Graph")
+        graph = shot("gnome-extra-graph")
+        assert len({graph.getpixel((x, y)) for x in range(200, 1700, 8) for y in range(600, 1000, 8)}) >= 8
         serial.sendall(b"\x11")
         wait_for(serial, buf, "desktop-sci: exited", timeout=10.0)
-        print("[7/7] Captured GNOME apps and opened SparkFS text and binary files")
+        wait_for(serial, buf, "space> ", timeout=10)
+        buf[0] = ""
+        serial.sendall(b"cat tasks.txt\n")
+        wait_for(serial, buf, "space> ", timeout=10)
+        assert "[ ] Boot Space OS SCI v2 desktop shell" in buf[0] and "[ ] ship-qa" in buf[0], buf[0]
+        print("[7/7] Exercised all 11 windows and verified saved tasks through SparkFS")
 
         # Open Settings from a filtered bar. Reselecting the active desktop must
         # leave Settings visible, and switching away and back starts a fresh query.
-        wait_for(serial, buf, "space> ", timeout=10)
         send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
         send_and_wait_frame(b"settings\r", "bar=0 q=8 focus=Settings")
-        for name, dx, dy, expected in [
-            ("desktop-shell", 100, 310, "bar=0 q=8 focus=Settings"),
-            ("reselect", 635, 40, "m=1 ov=0 qs=0 cal=0 bar=0 q=8 focus=Settings"),
-            ("gnome", -365, 0, "m=0 ov=0 qs=0 cal=0 bar=0 q=0 focus=Settings"),
-            ("alpenglowed", 365, 0, "m=1 ov=0 qs=0 cal=0 bar=1 q=0 focus=Settings selection=0"),
+        pointer = (960, 540)
+        for name, x, y, expected in [
+            ("desktop-shell", 1060, 850, "bar=0 q=8 focus=Settings"),
+            ("reselect", 1695, 890, "m=1 ov=0 qs=0 cal=0 bar=0 q=8 focus=Settings"),
+            ("gnome", 1330, 890, "m=0 ov=0 qs=0 cal=0 bar=0 q=0 focus=Settings"),
+            ("alpenglowed", 1695, 890, "m=1 ov=0 qs=0 cal=0 bar=1 q=0 focus=Settings selection=0"),
         ]:
-            buf[0] = ""
-            mon_cmd(mon, f"mouse_move {dx} {dy}")
-            wait_for(serial, buf, "desktop-sci: frame done", timeout=10)
-            buf[0] = ""
-            mon_cmd(mon, "mouse_button 1")
-            wait_for(serial, buf, expected, timeout=10)
-            mon_cmd(mon, "mouse_button 0")
-            capture(mon, out_dir / "frame.ppm", out_dir / f"switch-{name}.png")
+            click(x, y, expected)
+            switched = shot(f"switch-{name}")
+            if name == "gnome":
+                assert switched.getpixel((500, 10)) == img_gnome.getpixel((500, 10))
         send_and_wait_frame(b"\x11", "desktop-sci: exited")
 
         serial.close()
