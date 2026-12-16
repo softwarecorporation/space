@@ -97,7 +97,7 @@ flowchart TB
 
     subgraph CPL0["CPL0 Central Nanokernel Hub & 6 Spoke Metro Lines (Shared 4 GiB Identity Map)"]
         Trap["Syscall (int 0x80 / syscall) & Trap Entry\nSwitches to kernel_cr3, checks cap-check(domain)"]
-        CPU["CPU, MSR & Bulk Memory Intrinsics (cpu.in)\ncr3-read / cr3-write / ltr / rdmsr / wrmsr64 / mem-fill64 / mem-copy64"]
+        CPU["CPU, MSR, Feature/RNG & Bulk Memory Intrinsics (cpu.in)\ncr3-read / cr3-write / ltr / rdmsr / wrmsr64 / cpuid / rdrand64 / mem-fill8 / mem-copy8 / mem-fill64 / mem-copy64"]
         Disp["Desktop Metro Line (desktop-hub.in)\n• display.in (Compositor & Damage)\n• display-output.in (Mode & Scale Transactions)\n• display-text.in + font.in (16x16 AA Dual Typefaces & UTF-8)\n• display-layout.in + display-commandbar.in\n• display-utilities.in + display-terminal.in + display-seat.in + display-spdp.in"]
         Pers["Personalities Metro Line (personality-hub.in)\nforeign-exec.in / linux.in / darwin.in / windows.in / posix.in"]
         Drivers["Storage, Net, Runtime & Diagnostics Metro Lines\nstorage-hub.in / net-hub.in / runtime-hub.in / diagnostics-hub.in"]
@@ -227,9 +227,10 @@ nanokernel:
 Domains are separate page-table trees. Two regimes exist today:
 
 - Domain 0 is the kernel domain. After boot the live kernel PML4 is relocated
-  off physical `0x1000` onto a heap frame, and the published `cr3_read` /
-  `cr3_write` stubs at `0x4058` / `0x4060` are cleared and re-bound into
-  kernel globals so low-memory pointers no longer hand out CR3 control.
+  off physical `0x1000` onto a heap frame using Inauguration's `cr3-write` and
+  `mem-copy64` intrinsics directly; `boot/multiboot.asm` no longer defines or
+  publishes `cr3_read`, `cr3_write`, `cpu_random_word`, or `comp_invoke_stub`,
+  so low-memory slots `0x4058`/`0x4060`/`0x4080`/`0x4158` remain unused.
 - **Kernel-linked components** (personalities, shell, runtime components via
   `domain_create()`) still run at CPL0 inside a copy of the kernel's four
   page directories — the trampoline's 4 GiB identity map (`P|W|PS`, no NX).

@@ -16,9 +16,7 @@ var preempt-count: Int = 0
 
 fn build-preempt-task(entry: Int, stack-top: Int, arg: Int) -> Int {
   let sp = stack-top - 160
-  for i in 0..15 {
-    store64(sp + i * 8, 0)
-  }
+  mem-fill64(sp, 0, 15)
   // The isr_timer_preempt stub pushes RAX,RBX,RCX,RDX,RSI,RDI,RBP,R8-R15 and
   // pops them in reverse order (R15..RAX), so the saved-register layout is:
   // sp+0 = R15, sp+8 = R14, ..., sp+72 = RDI, ..., sp+112 = RAX.
@@ -48,13 +46,31 @@ fn schedule-tick(ctx: Int) -> Int {
   return load64(ptasks + pcurrent * 8)
 }
 
+// Trampoline for runtime-loaded components in shared identity-mapped domains.
+// Switches to the component's domain, invokes its entry, restores the kernel
+// PML4, and parks with interrupts enabled so future ticks schedule other tasks.
+fn preempt-comp-entry(idx: Int) -> Int {
+  cli()
+  let entry = load64(preempt-entry + idx * 8)
+  let cap-info = load64(preempt-cap-info + idx * 8)
+  let pml4 = load64(preempt-pml4 + idx * 8)
+  cr3-write(pml4)
+  invoke1(entry, cap-info)
+  cr3-write(load64(0x40B8))
+  while true {
+    sti()
+    hlt()
+  }
+  return 0
+}
+
 fn preempt-register-component(port: Int, entry: Int, cap-info: Int, domain: Int, stack-top: Int) -> Int {
   let i = pcount
   store64(preempt-entry + i * 8, entry)
   store64(preempt-cap-info + i * 8, cap-info)
   store64(preempt-domain + i * 8, domain)
   store64(preempt-pml4 + i * 8, load64(domain-table + domain * 24))
-  let ctx = build-preempt-task(load64(0x4080), stack-top, i)
+  let ctx = build-preempt-task(preempt-comp-entry, stack-top, i)
   store64(ptasks + i * 8, ctx)
   pcount = pcount + 1
   preempt-count = preempt-count + 1
@@ -82,10 +98,6 @@ fn preempt-start(port: Int) -> void {
   store64(ptasks, 0)
   store64(preempt-domain, 0)
   store64(preempt-pml4, load64(0x40B8))
-  store64(0x40A0, preempt-entry)
-  store64(0x40A8, preempt-cap-info)
-  store64(0x40B0, preempt-pml4)
-  store64(0x40C0, load64(0x40B8))
   cli()
   store64(0x4028, schedule-tick)
   idt-set(32, load64(0x4020))

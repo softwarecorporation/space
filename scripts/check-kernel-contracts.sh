@@ -83,8 +83,15 @@ def main() -> int:
         and "leave_user:" in boot,
     )
     check(
-        "CR3 read/write stubs remain published at 0x4058/0x4060",
-        "0x4058" in boot and "0x4060" in boot and "cr3_write:" in boot,
+        "expressible CPU/trampoline stubs removed from boot/multiboot.asm",
+        "cr3_read:" not in boot
+        and "cr3_write:" not in boot
+        and "cpu_random_word:" not in boot
+        and "comp_invoke_stub:" not in boot
+        and "0x4058" not in boot
+        and "0x4060" not in boot
+        and "0x4080" not in boot
+        and "0x4158" not in boot,
     )
 
     print("[3/5] Channels / storage / net...")
@@ -145,9 +152,9 @@ def main() -> int:
         and "domain-enter-user(entry, cap-info, domain)" in read("components/sci-loader.in"),
     )
     check(
-        "kernel domain-init privatizes the cr3 stubs before use",
-        "cr3-write-stub = load64(0x4060)" in domain
-        and "store64(0x4060, 0)" in domain
+        "kernel domain-init uses cr3-write intrinsic directly with no 0x4058/0x4060 stubs",
+        "0x4058" not in domain
+        and "0x4060" not in domain
         and "cr3-write(kernel-pml4)" in domain
         and "invoke1(load64(0x4060)" not in domain,
     )

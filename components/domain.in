@@ -11,8 +11,6 @@ var domain-table: Int = 0
 var domain-count: Int = 0
 var domain-current: Int = 0
 var current-cap: Int = -1
-var cr3-read-stub: Int = 0
-var cr3-write-stub: Int = 0
 
 fn domain-set-cap(id: Int, cap-idx: Int) -> void {
   if id < 0 || id >= domain-count {
@@ -39,10 +37,6 @@ fn domain-init() -> void {
   // heap frame before any kernel code can corrupt the page tables.
   let kernel-pml4 = frame-alloc()
   cpu-mem-copy64(kernel-pml4, 0x1000, 512)
-  cr3-read-stub = load64(0x4058)
-  cr3-write-stub = load64(0x4060)
-  store64(0x4058, 0)
-  store64(0x4060, 0)
   cr3-write(kernel-pml4)
   store64(0x40B8, kernel-pml4)
   let cr3-slot = load64(0x40F8)

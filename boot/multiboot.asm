@@ -144,7 +144,6 @@ long_mode:
     mov qword [0x4140], foreign_readfile
     mov qword [0x4148], foreign_closehandle
     mov qword [0x4150], enter_syscall_user
-    mov qword [0x4158], cpu_random_word
     mov qword [0x4168], enter_nested_user
 
     ; Publish the ISR stub addresses so the `.in` kernel can install them in
@@ -176,20 +175,11 @@ long_mode:
     mov rbx, 0x4048
     mov rax, exc_14
     mov [rbx], rax
-    mov rbx, 0x4058
-    mov rax, cr3_read
-    mov [rbx], rax
-    mov rbx, 0x4060
-    mov rax, cr3_write
-    mov [rbx], rax
     mov rbx, 0x4068
     mov rax, isr_syscall
     mov [rbx], rax
     mov rbx, 0x4078
     mov rax, syscall_write_demo
-    mov [rbx], rax
-    mov rbx, 0x4080
-    mov rax, comp_invoke_stub
     mov [rbx], rax
     mov rbx, 0x40D0
     mov rax, [boot_image_table]
@@ -449,42 +439,6 @@ syscall_write_demo:
     mov rax, 0                   ; rax = sys_write syscall number
     int 0x80
     ret                          ; rax has the return value
-
-; --- component invocation stub ----------------------------------------------
-; Used by the preemptive scheduler to start a runtime-loaded component in its
-; isolated domain. On entry RDI holds the task index. The kernel publishes the
-; bases of preempt_entry at [0x40A0], preempt_cap_info at [0x40A8],
-; preempt_pml4 at [0x40B0], and the kernel PML4 at [0x40C0]. The stub looks up
-; the component entry, argument, and PML4 for that index, switches CR3, calls the
-; entry, then returns to the kernel domain and loops. It runs from low
-; identity-mapped memory so it is available in every domain.
-comp_invoke_stub:
-    cli
-    push rbx
-    push r11
-    push r12
-    mov r12, rdi
-    shl r12, 3
-    mov rbx, [0x40A0]
-    mov r11, [rbx + r12]
-    mov rbx, [0x40A8]
-    mov rdi, [rbx + r12]
-    mov rbx, [0x40B0]
-    mov rbx, [rbx + r12]
-    mov cr3, rbx
-    call r11
-    mov rbx, [0x40C0]
-    mov cr3, rbx
-    pop r12
-    pop r11
-    pop rbx
-    ; The component entry returned: park this task. Interrupts stay enabled
-    ; so the timer keeps scheduling other tasks; this task's context is
-    ; resumed here on each future tick and never re-enters the component.
-.park:
-    sti
-    hlt
-    jmp .park
 
 ; A single synchronous trusted fixture owns this saved continuation. Interrupts
 ; stay disabled; exit abandons the payload stack and restores the kernel caller.
@@ -759,19 +713,6 @@ context_switch:
     pop rbx
     ret
 
-; --- CR3 read/write stubs for domain subsystem -----------------------------
-; cr3_read() -> Int: returns the current CR3 in rax.
-; Published at [0x4058] for the `.in` kernel's domain operations.
-cr3_read:
-    mov rax, cr3
-    ret
-
-; cr3_write(cr3: Int) -> void: sets CR3. Called via invoke1(stub, value).
-; Published at [0x4060] so invoke1 passes the PML4 phys addr in rdi.
-cr3_write:
-    mov cr3, rdi
-    ret
-
 ; A synchronous call from a syscall handler keeps the outer continuation on
 ; its supervisor stack. The child has its own domain and aligned FX records.
 enter_nested_user:
@@ -912,30 +853,6 @@ leave_user:
     je enter_nested_user.returned  ; still in the outer masked syscall
     sti
     jmp qword [enter_saved_rip]
-
-; Native ABI: fill one word on success. Do not substitute a timer or counter
-; when the CPU cannot supply randomness.
-cpu_random_word:
-    push rbx
-    mov eax,1
-    cpuid
-    pop rbx
-    bt ecx,30
-    jnc .unavailable
-    mov ecx,10
-.try:
-    rdrand rax
-    jnc .retry
-    test rax,rax
-    jz .retry
-    mov [rdi],rax
-    mov eax,1
-    ret
-.retry:
-    loop .try
-.unavailable:
-    xor eax,eax
-    ret
 
 align 4
 mb_info: dd 0

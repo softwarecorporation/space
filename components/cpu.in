@@ -1,8 +1,9 @@
 package space.kernel
 
-// Architecture CPU control and model-specific register contract expressed in .in
-// via Inauguration freestanding x86_64 intrinsics (cr3-read, cr3-write, ltr,
-// lgdt, lidt, invlpg, rdmsr, wrmsr, wrmsr64).
+// Architecture CPU control, feature/randomness, and bulk-memory contract
+// expressed in .in via Inauguration freestanding x86_64 intrinsics (cr3-read,
+// cr3-write, ltr, lgdt, lidt, invlpg, rdmsr, wrmsr, wrmsr64, cpuid, rdrand64,
+// mem-fill8, mem-copy8, mem-fill64, mem-copy64).
 
 const MSR-EFER = 0xC0000080
 const MSR-STAR = 0xC0000081
@@ -29,6 +30,37 @@ fn cpu-mem-fill64(dst: Int, val64: Int, qwords: Int) -> void {
 fn cpu-mem-copy64(dst: Int, src: Int, qwords: Int) -> void {
   mem-copy64(dst, src, qwords)
   return
+}
+
+var cpu-scratch: Int = 0
+
+// Fill one non-zero 64-bit hardware random word on success. Leaves `out`
+// untouched and returns 0 when the CPU does not advertise RDRAND or fails
+// to supply a non-zero word within 10 attempts.
+fn cpu-random-word(out: Int) -> Int {
+  if out == 0 {
+    return 0
+  }
+  if cpu-scratch == 0 {
+    cpu-scratch = alloc(24)
+  }
+  cpuid(1, 0, cpu-scratch)
+  if (load32(cpu-scratch + 8) & (1 << 30)) == 0 {
+    return 0
+  }
+  let word-slot = cpu-scratch + 16
+  let tries = 0
+  while tries < 10 {
+    if rdrand64(word-slot) != 0 {
+      let val = load64(word-slot)
+      if val != 0 {
+        store64(out, val)
+        return 1
+      }
+    }
+    tries = tries + 1
+  }
+  return 0
 }
 
 // LSTAR enters the trampoline, which splits user activations from CPL0 fixtures.

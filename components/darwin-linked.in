@@ -511,8 +511,7 @@ fn darwin-provider-symbol(idx: Int, name: Int, len: Int) -> Int {
         if target != 0xfffffff0 { return 0 }
         let guard = darwin-app-path + 4080
         if load64(guard) == 0 {
-          let random = load64(0x4158)
-          if random == 0 || invoke-native1(random, guard) == 0 { return 0 }
+          if cpu-random-word(guard) == 0 { return 0 }
         }
         return DARWIN-PATH-VA + 4080
       }
