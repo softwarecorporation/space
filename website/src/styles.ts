@@ -127,7 +127,7 @@ body {
 
 @media (max-width: 640px) {
   #xterm_host {
-    padding: 48px 0 0 0;
+    padding: 48px 12px 24px 12px;
   }
 }
 

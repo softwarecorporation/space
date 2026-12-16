@@ -1,5 +1,5 @@
 export const description =
-  "Space 0.1.0 — a dynamic nanokernel: components bind kernel services and shared libraries at load time, with ten preinstalled apps on an APP-API v1 surface. Running in the browser via v86.";
+  "Space 0.1.0 — a dynamic nanokernel with SCI v2 GNOME and Alpenglowed desktop shells, Geist TrueType typography, and fifteen preinstalled apps on APP-API v1. Running in the browser via v86.";
 
 export const title = "Space 0.1.0";
 
@@ -17,7 +17,7 @@ export default function App() {
         <span className="boot-top-sep" aria-hidden="true">
           ·
         </span>
-        <span title="dynamic nanokernel: load-time binding, dynamic modules">
+        <span title="dynamic nanokernel: SCI v2 GNOME + Alpenglowed desktops, 15 dynamic apps, APP-API v1">
           v0.1.0
         </span>
         <span className="boot-top-sep" aria-hidden="true">
