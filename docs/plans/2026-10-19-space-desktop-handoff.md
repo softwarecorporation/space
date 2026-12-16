@@ -225,3 +225,12 @@ drags Clocks, minimizes it, searches from another workspace and verifies
 that the original position returns. Closing and reopening Clocks restores
 its initial position. The gate exercises all 11 apps but does not exhaust
 the 12-slot table.
+
+## Orbit appearance, 2026-12-16
+
+Launch the floating desktop with `desktop orbit`. Terminal opens with a
+Space ASCII wordmark. Settings renders `ui/appearance-preset.crepus` through
+the shared View IR driver with SCI-local text and fill functions. Both shells
+use the same session state. Wallpaper rasterization and the existing accent
+swatches still use native drawing. The desktop shell gate checks selection,
+terminal colors and restoring Graphite from Quick Settings.

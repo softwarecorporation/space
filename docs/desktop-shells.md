@@ -21,7 +21,7 @@ as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`
     close (`x`) buttons, adjacent workspace peeks, an 11-app floating bottom Dash
     with running-app indicators and hover tooltips, and a five-column Show Apps grid.
   - **Date & Notifications Calendar Popover** and **Quick Settings Popover** with
-    layout toggling, accent color cycling, and wallpaper cycling.
+    layout toggling, accent tone cycling, and appearance presets.
 - **Alpenglowed (`desktop alpenglowed` / `desktop alpenglowed-tiled`)**:
   Inspired by `softwarecorporation/alpenglowed` (used strictly as a design reference).
   - Click a number on the left to switch workspaces. An underline marks the
@@ -43,6 +43,13 @@ Switch live only in **Settings → Desktop Shell**. Choose Orbit or Alpenglowed
 without closing your windows. Choosing the current desktop leaves your layout
 alone. Switching back to Alpenglowed opens the command bar with an empty search.
 At launch, use `desktop orbit` or `desktop alpenglowed`.
+
+In **Settings → Appearance**, select Graphite (folded planes), Lunar (a moon
+and star field) or Dusk (a mountain sunset). Each preset sets the wallpaper,
+app and terminal backgrounds and an accent tone. Choose another silver tone
+below the presets to adjust the accent alone. Orbit's Quick Settings cycles
+through the same presets. The choice lasts for the desktop session, including
+switches between shells.
 
 ## Native App Surface
 

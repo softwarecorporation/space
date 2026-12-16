@@ -342,6 +342,27 @@ def main():
         mon_cmd(mon, "sendkey f6")
         send_and_wait_frame(b"\x07\x0fsettings\r", "m=0 ov=0 qs=0 cal=0 bar=1 q=0 focus=Settings")
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-settings.png")
+        click(460, 300, "focus=Settings")
+        selected = (228, 228, 231)
+        graphite = shot("appearance-graphite", lambda f: f.getpixel((900, 349)) == selected)
+        for name, y, terminal in [("lunar", 397, (8, 8, 10)), ("dusk", 445, (32, 32, 38))]:
+            click(800, y, "focus=Settings")
+            preset = shot("appearance-" + name, lambda f: f.getpixel((900, y)) == selected
+                          and f.getpixel((110, 390)) == terminal)
+            assert preset.getpixel((900, 349)) != selected
+            assert preset.region(1700, 150, 210, 230) != graphite.region(1700, 150, 210, 230)
+            send_and_wait_frame(b"\x0f", "ov=1")
+            click(943, 888, "ws=1")
+            key_frame("esc", "ov=0 qs=0 cal=0 bar=1 q=0 ws=1", "wallpaper-" + name)
+            send_and_wait_frame(b"\x0fsettings\r", "focus=Settings ws=0")
+        # Cycling from Dusk in Quick Settings restores Graphite and its accent.
+        send_and_wait_frame(b"\x0b", "qs=1")
+        click(1810, 276, "qs=1")
+        send_and_wait_frame(b"\x1b", "qs=0")
+        move(460, 345)
+        shot("appearance-reset", lambda f: f.getpixel((900, 349)) == selected and
+             f.region(1700, 150, 210, 230) == graphite.region(1700, 150, 210, 230))
+        click(460, 345, "focus=Settings")
         click(1050, 400, "desktop-sci: switched mode=alpenglowed")
         wait_for(serial, buf, "m=1 ov=0 qs=0 cal=0 bar=1", timeout=15.0)
         time.sleep(0.15)

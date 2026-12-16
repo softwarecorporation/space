@@ -1,5 +1,7 @@
 package space.app
 
+import "appearance-preset.generated.in"
+
 // ============================================================================
 // Space SCI Native Desktop App Surface (7 Real Interactive Apps)
 // ============================================================================
@@ -65,7 +67,10 @@ var sysmon-head: Int = 0
 var sysmon-last-tick: Int = 0
 
 // --- Settings state ---
-var settings-tab: Int = 0 // 0=Appearance, 1=Desktop Shell, 2=Multitasking, 3=About
+var settings-tab: Int = 1 // 0=Appearance, 1=Desktop Shell, 2=Multitasking, 3=About
+const PRESET-TOP = 62
+const PRESET-STEP = 48
+const PRESET-HEIGHT = 40
 
 // --- Clock / Stopwatch state ---
 var sw-running: Int = 0
@@ -75,6 +80,8 @@ var clock-big-buf: Int = 0
 
 // --- Shell-adaptive theme colors for app interiors ---
 fn app-bg() -> Int {
+  if desk-wall-idx == 1 { return UI-SURFACE }
+  if desk-wall-idx == 2 { return 0x00232329 }
   if desk-shell-mode == SHELL-ALPENGLOWED { return 0x00161618 }
   return 0x00242424
 }
@@ -466,6 +473,8 @@ fn term-exec-cmd(cmd: Int) -> void {
 fn app-render-terminal(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   let bg = 0x1A1A1E
   if desk-shell-mode == SHELL-ALPENGLOWED { bg = 0x00131316 }
+  if desk-wall-idx == 1 { bg = UI-CANVAS }
+  if desk-wall-idx == 2 { bg = 0x00202026 }
   desk-fill(cx, cy, cw, ch, bg)
   let cell = desk-mono-cell()
   let max-cols = (cw - 28) / cell
@@ -1078,7 +1087,29 @@ fn app-render-settings(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   let mx = cx + sb-w + 26
   let mw = cw - sb-w - 52
 
-  if settings-tab == 0 || settings-tab == 1 {
+  if settings-tab == 0 {
+    desk-text(mx, cy + 22, desk-cstr-ptr("Appearance"), 20, app-fg())
+    for p in 0..3 {
+      let y = cy + PRESET-TOP + p * PRESET-STEP
+      if y + PRESET-HEIGHT > cy + ch { return }
+      let detail = desk-cstr-ptr("Folded planes")
+      if p == 1 { detail = desk-cstr-ptr("Moon and stars") }
+      if p == 2 { detail = desk-cstr-ptr("Mountain sunset") }
+      let selected = 0
+      if p == desk-wall-idx { selected = 1 }
+      view-paint(VIEW-APPEARANCE-PRESET, mx, y, mw, PRESET-HEIGHT, desk-preset-name(p), detail, selected)
+    }
+    if ch < 296 { return }
+    desk-text(mx, cy + 224, desk-cstr-ptr("Accent tone"), 15, app-fg())
+    for s in 0..5 {
+      let sx = mx + 18 + s * 46
+      if s == desk-accent-idx { desk-fill-circle(sx, cy + 268, 18, UI-TEXT) }
+      desk-fill-circle(sx, cy + 268, 16, UI-INK)
+      desk-fill-circle(sx, cy + 268, 13, desk-silver(s))
+    }
+    return
+  }
+  if settings-tab == 1 {
     // Desktop Shell Selector Cards (Orbit vs Alpenglowed)
     desk-text(mx, cy + 22, desk-cstr-ptr("Desktop Environment"), 20, app-fg())
     if ch >= 232 { desk-text(mx, cy + 48, desk-cstr-ptr("Switch desktops without closing your windows."), 13, app-muted()) }
@@ -1120,24 +1151,8 @@ fn app-render-settings(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
     desk-text(ax + 14, card-y + 112, desk-cstr-ptr("Search and two-column tiling"), 12, app-muted())
 
     if ch < 312 { return }
-    // Accent Tone Picker
-    let ay = card-y + card-h + 24
-    desk-text(mx, ay, desk-cstr-ptr("Accent Tone"), 15, app-fg())
-    let sw-y = ay + 28
-    let s = 0
-    while s < 5 {
-      let col = desk-silver(s)
-      let sx = mx + s * 46
-      if s == desk-accent-idx {
-        desk-fill-circle(sx + 16, sw-y + 16, 19, 0x00FFFFFF)
-      }
-      desk-fill-circle(sx + 16, sw-y + 16, 15, col)
-      s += 1
-    }
-
-    if ch < 396 { return }
     // Window Layout Toggle
-    let ly = sw-y + 52
+    let ly = card-y + card-h + 24
     desk-text(mx, ly, desk-cstr-ptr("Window Layout"), 15, app-fg())
     let b1-col = app-card-bg()
     let b2-col = app-card-bg()
@@ -1206,9 +1221,24 @@ fn app-click-settings(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> v
     if dx >= 0 && dx < 312 && dx % 104 < 96 { wm-size-columns(40 + (dx / 104) * 10) }
     return
   }
-  if settings-tab == 0 || settings-tab == 1 {
-    let rx = cx + sb-w + 26
-    let mw = cw - sb-w - 52
+  let rx = cx + sb-w + 26
+  let mw = cw - sb-w - 52
+  if settings-tab == 0 {
+    for p in 0..3 {
+      let y = cy + PRESET-TOP + p * PRESET-STEP
+      if y + PRESET-HEIGHT > cy + ch { return }
+      if view-contains(rx, y, mw, PRESET-HEIGHT, mx, my) != 0 {
+        desk-apply-preset(p)
+        return
+      }
+    }
+    if ch >= 296 && view-contains(rx, cy + 250, 230, 36, mx, my) != 0 && (mx - rx) % 46 < 36 {
+      desk-accent-idx = (mx - rx) / 46
+      desk-dirty = 1
+    }
+    return
+  }
+  if settings-tab == 1 {
     let card-w = (mw - 18) / 2
     let card-y = cy + 78
     if ch < 232 { card-y = cy + 54 }
@@ -1224,17 +1254,7 @@ fn app-click-settings(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> v
       }
     }
     if ch < 312 { return }
-    let sw-y = card-y + card-h + 52
-    if my >= sw-y && my < sw-y + 36 {
-      let s = (mx - rx) / 46
-      if s >= 0 && s < 5 {
-        desk-accent-idx = s
-        desk-dirty = 1
-        return
-      }
-    }
-    if ch < 396 { return }
-    let ly = sw-y + 80
+    let ly = card-y + card-h + 52
     if my >= ly && my < ly + 36 {
       if mx >= rx && mx < rx + 160 {
         desk-layout-mode = LAYOUT-FLOATING
