@@ -4,18 +4,18 @@ package space.kernel
 // CENTRAL NANOKERNEL HUB ("Space Central Station")
 // =============================================================================
 // Core hardware enforcement, execution & IPC fabric:
-import "../components/native-call.in"
-import "../components/cpu.in"
-import "../components/pci.in"
-import "../components/channel.in"
-import "../components/domain.in"
-import "../components/libc.in"
-import "../components/serial.in"
-import "../components/memory.in"
-import "../components/object.in"
-import "../components/interrupts.in"
-import "../components/syscall.in"
-import "../components/sched.in"
+import "../components/core/native-call.in"
+import "../components/core/cpu.in"
+import "../components/devices/pci.in"
+import "../components/core/channel.in"
+import "../components/core/domain.in"
+import "../components/core/libc.in"
+import "../components/devices/serial.in"
+import "../components/core/memory.in"
+import "../components/core/object.in"
+import "../components/core/interrupts.in"
+import "../components/core/syscall.in"
+import "../components/core/sched.in"
 
 // Spoke Subsystem Hubs ("Metro Lines" radiating from the Central Nanokernel Hub):
 // 1. Network Metro Line (e1000, netstack, DHCP, DNS)

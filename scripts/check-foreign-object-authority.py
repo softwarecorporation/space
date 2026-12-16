@@ -34,8 +34,8 @@ fn store64(p:Int,v:Int)->Void{memory[p]=v;}
 fn cap-storage()->Int{return 32;}
 fn vfs-read(fd:Int,buf:Int,len:Int)->Int{return 42;}
 ''' + '\n'.join(function(path, name) for path, name in [
-    ('components/object.in', 'cap-has-rights'),
-    ('components/object.in', 'cap-check'),
+    ('components/core/object.in', 'cap-has-rights'),
+    ('components/core/object.in', 'cap-check'),
     ('components/personalities/foreign-exec.in', 'foreign-buffer-valid'),
     ('components/personalities/foreign-exec.in', 'foreign-fd-owned'),
     ('components/personalities/foreign-exec.in', 'foreign-file-read'),

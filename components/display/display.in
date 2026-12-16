@@ -1,6 +1,6 @@
 package space.display
 
-import "../protocol/display.in"
+import "../../protocol/display.in"
 import "font.in"
 import "display-output.in"
 import "display-text.in"

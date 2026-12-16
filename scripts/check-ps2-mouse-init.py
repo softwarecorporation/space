@@ -18,7 +18,7 @@ cases = [('ready', [0,250,170,0,250,250], 6, True),
          ('enable-nack', [0,250,170,0,250,254], 6, False)]
 results=[]
 for filename in ('mouse.in', 'input.in'):
-    text=(root/'components'/filename).read_text()
+    text=(root/'components/devices'/filename).read_text()
     start=text.index('fn mouse-init() -> Int {')
     end=text.index('\n}',start)+2
     actual=text[start:end]

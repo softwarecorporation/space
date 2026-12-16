@@ -1,5 +1,5 @@
 import "kernel-root-minimal.in"
-import "../components/pci.in"
+import "../components/devices/pci.in"
 import "../components/desktop-hub.in"
 import "../components/personalities/windows-terminal.in"
 

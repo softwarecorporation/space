@@ -26,16 +26,16 @@ def read(rel: str) -> str:
 
 
 def main() -> int:
-    syscall = read("components/syscall.in")
-    obj = read("components/object.in")
-    domain = read("components/domain.in")
-    memory = read("components/memory.in")
-    channel = read("components/channel.in")
+    syscall = read("components/core/syscall.in")
+    obj = read("components/core/object.in")
+    domain = read("components/core/domain.in")
+    memory = read("components/core/memory.in")
+    channel = read("components/core/channel.in")
     storage = read("components/storage/storage.in")
     network = read("components/network/network.in")
     dns = read("components/network/dns.in")
-    shell = read("components/shell.in")
-    shell_common = read("components/shell-common.in")
+    shell = read("components/shell/shell.in")
+    shell_common = read("components/shell/shell-common.in")
     boot = read("boot/multiboot.asm")
 
     print("[1/5] Syscall / capability surface...")
@@ -148,8 +148,8 @@ def main() -> int:
         and "fn domain-map-trampoline" in domain
         and "fn domain-map-boot-stack" not in domain
         and "store64(dst-pd, 0x83)" not in domain
-        and "domain-create-user()" in read("components/sci-loader.in")
-        and "domain-enter-user(entry, cap-info, domain)" in read("components/sci-loader.in"),
+        and "domain-create-user()" in read("components/runtime/sci-loader.in")
+        and "domain-enter-user(entry, cap-info, domain)" in read("components/runtime/sci-loader.in"),
     )
     check(
         "kernel domain-init uses cr3-write intrinsic directly with no 0x4058/0x4060 stubs",
@@ -159,7 +159,7 @@ def main() -> int:
         and "invoke1(load64(0x4060)" not in domain,
     )
 
-    shell = read("components/shell.in")
+    shell = read("components/shell/shell.in")
     guest = shell[shell.index('let guest-comp = component-register("hard-guest"'):]
     guest = guest[:guest.index("// DNS parser")]
     check(

@@ -17,10 +17,10 @@ particular, see [architecture](../../architecture.md), [SCI](../../sci-schema.md
 | `.in` source | Components declare capabilities and interfaces; Space examples are consumed by the compiler and packagers. | A declaration alone is not a live, attenuated authority or proof that a call is permitted. |
 | Inauguration | The documented path produces native code and component metadata; the SCI schema distinguishes metadata sidecars from executable manifests. | Space-specific translations must not be hardcoded in the compiler; neither a sidecar nor an untested analysis is enforcement. Audit actual compiler output and provenance per slice rather than assuming every schema field is emitted or checked. |
 | SCI | v2 contains a mask, imports and exports ([schema](../../sci-schema.md)); the loader resolves names in a flat registry. | A symbol match says nothing about the authority of its caller. Loader input bounds and lifetime must be validated before any patch, registration or entry. |
-| Space runtime | `component-register` and `supervisor-activate` in [supervisor.in](../../components/supervisor.in) allocate a component and compare its requested mask with realm grants. | This is not yet a general dependency solver, transactional lifecycle or service replacement protocol. Failure after allocation needs explicit ownership and cleanup, not just an activation result. |
-| Nanokernel | [domain.in](../../components/domain.in) has distinct kernel-linked and CPL3 user-domain creation paths; [syscall.in](../../components/syscall.in) gates selected calls. | Kernel-linked domains clone the identity map and run at CPL0. Separation of source files or registry entries does not isolate them; a direct privileged import is not equivalent to a checked syscall. |
+| Space runtime | `component-register` and `supervisor-activate` in [supervisor.in](../../components/runtime/supervisor.in) allocate a component and compare its requested mask with realm grants. | This is not yet a general dependency solver, transactional lifecycle or service replacement protocol. Failure after allocation needs explicit ownership and cleanup, not just an activation result. |
+| Nanokernel | [domain.in](../../components/core/domain.in) has distinct kernel-linked and CPL3 user-domain creation paths; [syscall.in](../../components/core/syscall.in) gates selected calls. | Kernel-linked domains clone the identity map and run at CPL0. Separation of source files or registry entries does not isolate them; a direct privileged import is not equivalent to a checked syscall. |
 
-The capability table in [object.in](../../components/object.in) stores a target
+The capability table in [object.in](../../components/core/object.in) stores a target
 pointer and rights mask. `cap-check` compares both the requested target and
 rights; the trusted foreign-file path uses it for the storage realm. This is
 not per-file authority: component-level `cap-require` remains an ambient mask
@@ -36,7 +36,7 @@ The abstraction gaps have concrete consequences:
 
 - `sys-chan-send`, `sys-chan-recv` and `sys-chan-close` check the broad
   `cap-graph` right and pass the caller's integer to the channel code. In
-  [channel.in](../../components/channel.in), `chan-valid` examines fields at
+  [channel.in](../../components/core/channel.in), `chan-valid` examines fields at
   that address; it is not an ownership or generation lookup. A valid-looking
   channel header is not proof that this caller owns the endpoint. The SPDP
   shared-page path has separate provenance and frame checks; do not replace

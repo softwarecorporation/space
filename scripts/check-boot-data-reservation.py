@@ -9,7 +9,7 @@ import sys
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--in', dest='compiler', required=True)
-parser.add_argument('--memory', type=Path, default=Path(__file__).resolve().parents[1] / 'components/memory.in')
+parser.add_argument('--memory', type=Path, default=Path(__file__).resolve().parents[1] / 'components/core/memory.in')
 parser.add_argument('--out', type=Path, default=Path(__file__).resolve().parents[1] / 'target/verification/boot-data-reservation')
 args = parser.parse_args()
 args.out.mkdir(parents=True, exist_ok=True)
@@ -78,7 +78,7 @@ print(f'PASS {len(results)} actual-function checks ({len(cases)} cases, 3 profil
 # Boot the same reader and allocator, without depending on a particular app.
 # isa-debug-exit distinguishes clean refusal from an invalid-pointer fault.
 root = Path(__file__).resolve().parents[1]
-loader = (root / 'components/sci-loader.in').read_text()
+loader = (root / 'components/runtime/sci-loader.in').read_text()
 out = args.out
 probe = out / 'extent-probe.in'
 probe.write_text('''

@@ -152,7 +152,7 @@ with tempfile.TemporaryDirectory(prefix='darwin-attr-') as tmp:
     # The minimal kernel provides the same RAM SparkFS without the desktop.
     # Link the real dispatcher and its POSIX, socket and exec dependencies.
     modules = ('kernel/kernel-root-minimal.in', 'components/darwin/darwin.in', 'components/personalities/linux.in',
-               'components/network/netstack.in', 'components/network/network.in', 'components/pci.in',
+               'components/network/netstack.in', 'components/network/network.in', 'components/devices/pci.in',
                'components/personalities/foreign-exec.in', 'components/darwin/darwin-macho.in', 'components/personalities/windows-pe.in')
     imports = '\n'.join(f'import "{os.path.relpath(root / name, build)}"' for name in modules)
     src.write_text(fixture.replace('FIXTURE_IMPORTS', imports)

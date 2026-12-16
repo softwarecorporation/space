@@ -1,6 +1,6 @@
 // Minimal boot plus the Space desktop seat, without the serial shell loop.
 import "kernel-root-minimal.in"
-import "../components/pci.in"
+import "../components/devices/pci.in"
 import "../components/desktop-hub.in"
 import "../components/personalities/linux-console.in"
 import "../components/personalities/linux-terminal.in"

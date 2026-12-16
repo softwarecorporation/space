@@ -200,9 +200,9 @@ fn fb-fill-rect(x: Int, y: Int, w: Int, h: Int, c: Int) -> void {{
   return;
 }}
 
-import "../../components/text-utf8.in"
-import "../../components/font-asset-spacesans.in"
-import "../../components/font-ttf.in"
+import "../../components/text/text-utf8.in"
+import "../../components/display/font-asset-spacesans.in"
+import "../../components/display/font-ttf.in"
 
 fn main() -> Int {{
   heap-cursor = 1024;

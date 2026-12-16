@@ -1,7 +1,7 @@
 # Space Nanokernel Audit
 
 - **Date**: 2026-08-13
-- **Scope**: `kernel/kernel-root.in`, `boot/multiboot.asm`, all `components/*.in`, `protocol/display.in`, `scripts/check-*.sh`
+- **Scope**: `kernel/kernel-root.in`, `boot/multiboot.asm`, all `.in` sources under `components/`, `protocol/display.in`, `scripts/check-*.sh`
 - **Method**: Full read of boot trampoline, kernel root, loader, domain/capability/scheduler/driver/netstack/FS subsystems; targeted greps to verify claims (CPL0 GDT, RST handling, xHCI init call sites, cap-mint call sites, frame-alloc bounds). No source files modified. Check scripts read; QEMU runs not repeated (boot tests exercised recently per repo history).
 
 ## Fix status
@@ -33,21 +33,21 @@ Read files: `kernel-root.in`, `multiboot.asm`, `sci-loader.in`, `supervisor.in`,
 ### CRITICAL
 
 #### [CRITICAL] memory/domain — Component "isolation" copies the full 4 GiB identity map; every component can read/write all kernel memory and MMIO
-`create-domain-pml4` (components/domain.in:42-67) builds each new domain by *copying* the kernel's PML4 → PDPT[0..3] → the four page directories. The boot trampoline identity-maps the whole first 4 GiB with 2 MiB pages (boot/multiboot.asm:68-103), so the "isolated" component domain maps kernel code/data, every byte of RAM, and every device's MMIO, all read-write-execute. The SCI loader then maps the image and heap into that domain (components/sci-loader.in:87-100), but that is *additional* mapping on top of an already-total map — it grants nothing and hides nothing. The shared-page machinery (`domain-create-shared-page`, domain.in:104-115) is unnecessary given both sides already see the same physical memory. A component can trivially read kernel globals (e.g. `cap-table-base`, `proc-table`) or overwrite the kernel image.
+`create-domain-pml4` (components/core/domain.in:42-67) builds each new domain by *copying* the kernel's PML4 → PDPT[0..3] → the four page directories. The boot trampoline identity-maps the whole first 4 GiB with 2 MiB pages (boot/multiboot.asm:68-103), so the "isolated" component domain maps kernel code/data, every byte of RAM, and every device's MMIO, all read-write-execute. The SCI loader then maps the image and heap into that domain (components/runtime/sci-loader.in:87-100), but that is *additional* mapping on top of an already-total map — it grants nothing and hides nothing. The shared-page machinery (`domain-create-shared-page`, domain.in:104-115) is unnecessary given both sides already see the same physical memory. A component can trivially read kernel globals (e.g. `cap-table-base`, `proc-table`) or overwrite the kernel image.
 
 - **Evidence**: domain.in:42-67 (copies PDPT[0..3]); boot/multiboot.asm:68-103 (identity map, `0x83` flags); sci-loader.in:88,99,106 (image/heap/shared mapped into the same domain).
 - **Repro**: In any SCI component, `load64(0x200000)` reads the kernel's compiler global area; `store64(cap-table-base, 0)` (value read via cap-info) zeroes the cap table.
 - **Check**: NONE — needs check.
 
 #### [CRITICAL] capability — Components run at ring 0; there is no privilege boundary, so CR3 switching is cosmetic
-The GDT only contains DPL0 segments (boot/multiboot.asm:416-419). Nothing in the tree ever switches to CPL3; `idt-set-user` sets the int 0x80 gate to DPL3 (components/syscall.in:164-175, interrupts.in:91-93) but no code executes below CPL0. Components can execute `cli`, `lgdt`, `lidt`, `wrmsr`, and directly reprogram `CR3` because the stubs `cr3_read`/`cr3_write` are published at fixed low addresses (boot/multiboot.asm:162-169, 399-410) that every domain maps. Even with correct per-domain page tables, a component could call `cr3_write(kernel_pml4)` and return to kernel context. Memory isolation is therefore page-table-only, and even that is escapable by design.
+The GDT only contains DPL0 segments (boot/multiboot.asm:416-419). Nothing in the tree ever switches to CPL3; `idt-set-user` sets the int 0x80 gate to DPL3 (components/core/syscall.in:164-175, interrupts.in:91-93) but no code executes below CPL0. Components can execute `cli`, `lgdt`, `lidt`, `wrmsr`, and directly reprogram `CR3` because the stubs `cr3_read`/`cr3_write` are published at fixed low addresses (boot/multiboot.asm:162-169, 399-410) that every domain maps. Even with correct per-domain page tables, a component could call `cr3_write(kernel_pml4)` and return to kernel context. Memory isolation is therefore page-table-only, and even that is escapable by design.
 
-- **Evidence**: boot/multiboot.asm:418-419 (DPL0); boot/multiboot.asm:405-410 (`cr3_write` sets CR3 from arg); components/domain.in:32 (`invoke1(load64(0x4060), kernel-pml4)` — kernel itself uses this escape hatch).
+- **Evidence**: boot/multiboot.asm:418-419 (DPL0); boot/multiboot.asm:405-410 (`cr3_write` sets CR3 from arg); components/core/domain.in:32 (`invoke1(load64(0x4060), kernel-pml4)` — kernel itself uses this escape hatch).
 - **Repro**: Component calls `invoke1(load64(0x4060), <kernel pml4 phys>)`, then reads kernel memory.
 - **Check**: NONE — needs check.
 
 #### [CRITICAL] capability — Guest is handed the kernel capability table base and can mint/revoke capabilities for any object via int 0x80
-`sci-load-runtime-component` and `sci-load` write `cap-info[0] = cap-count` and `cap-info[8] = cap-table-base` — the physical address of the *kernel's* capability table — into the guest's cap-info block (components/sci-loader.in:122-130, 563-568). The manifest "required caps" check (sci-loader.in:67-73, 531-537) only tests that the manifest's self-declared bits are a subset of a grant mask the component image itself supplies, and every grant mask (SCI-GUEST-GRANTS=1, SCI-INPUT-GRANTS=3, sci-loader.in:12-15) is a fixed constant. Meanwhile syscalls 9/10 (`sys-cap-mint`, `sys-cap-revoke`, components/syscall.in:96-106) are exposed to any caller with no authorization: a guest can `cap-mint(some_object_ptr, 0xFF)` on any object pointer. The `cap-check` helper (object.in:98-112) exists but nothing in the kernel consults it before acting.
+`sci-load-runtime-component` and `sci-load` write `cap-info[0] = cap-count` and `cap-info[8] = cap-table-base` — the physical address of the *kernel's* capability table — into the guest's cap-info block (components/runtime/sci-loader.in:122-130, 563-568). The manifest "required caps" check (sci-loader.in:67-73, 531-537) only tests that the manifest's self-declared bits are a subset of a grant mask the component image itself supplies, and every grant mask (SCI-GUEST-GRANTS=1, SCI-INPUT-GRANTS=3, sci-loader.in:12-15) is a fixed constant. Meanwhile syscalls 9/10 (`sys-cap-mint`, `sys-cap-revoke`, components/core/syscall.in:96-106) are exposed to any caller with no authorization: a guest can `cap-mint(some_object_ptr, 0xFF)` on any object pointer. The `cap-check` helper (object.in:98-112) exists but nothing in the kernel consults it before acting.
 
 - **Evidence**: sci-loader.in:123-124, 563-568 (cap table base to guest); syscall.in:96-106, 143-153 (unauthorized mint/revoke/check); object.in:89-96 (`cap-mint` unbounded, no caller check).
 - **Repro**: Guest executes `int 0x80, rax=9, rdi=<ptr to any kernel object>, rsi=0xFF`.
@@ -56,7 +56,7 @@ The GDT only contains DPL0 segments (boot/multiboot.asm:416-419). Nothing in the
 > **Status 2026-10-15 (historical repro):** `sys-cap-mint`/`sys-cap-revoke` now unconditionally return `-1` and `sys-cap-check` only queries the caller's current cap index, so the mint/revoke reproduction no longer applies. The loader no longer publishes the kernel cap-table base to guests; each load path mints a per-domain cap index instead. Remaining exposure: kernel-linked components still run at CPL0 (see #1/#2).
 
 #### [CRITICAL] memory-safety — sys_read/sys_write/sys_chan_* validate no buffer addresses; guest can read or corrupt arbitrary kernel memory
-`sys-write` (components/syscall.in:15-26) and `sys-read` (30-45) dereference the caller-supplied `buf` directly with no check that it lies in the caller's mapped/owned region. `chan-send`/`chan-recv` (components/channel.in:62-103) treat the channel handle `c` as a raw pointer and index `c + 48 + wpos` with a caller-controlled capacity; a guest passing a kernel address as `ch` performs an arbitrary read/write of that address, and `cap=0` yields `% 0` → #DE. Because all domains share the identity map, these are effective kernel read/write primitives.
+`sys-write` (components/core/syscall.in:15-26) and `sys-read` (30-45) dereference the caller-supplied `buf` directly with no check that it lies in the caller's mapped/owned region. `chan-send`/`chan-recv` (components/core/channel.in:62-103) treat the channel handle `c` as a raw pointer and index `c + 48 + wpos` with a caller-controlled capacity; a guest passing a kernel address as `ch` performs an arbitrary read/write of that address, and `cap=0` yields `% 0` → #DE. Because all domains share the identity map, these are effective kernel read/write primitives.
 
 - **Evidence**: syscall.in:21-24 (write loop); channel.in:70-72 (`buf[wpos] = msg`), channel.in:84-95 (`buf[rpos]`), 72 (`(wpos + 1) % cap` — div-by-zero on cap 0).
 - **Repro**: Guest: `int 0x80 rax=0 rdi=1 rsi=0x200000 rdx=0x1000` dumps the kernel global area to serial.
@@ -65,14 +65,14 @@ The GDT only contains DPL0 segments (boot/multiboot.asm:416-419). Nothing in the
 ### HIGH
 
 #### [HIGH] syscall — sys_exit unconditionally halts the entire OS
-`sys-exit` (components/syscall.in:49-61) runs `cli()` + infinite `hlt()` regardless of which thread/process called it. Any guest component that calls `exit()` (or a personality translation that maps to it) kills the whole nanokernel — a trivial DoS, and it halts rather than reaping the process table row.
+`sys-exit` (components/core/syscall.in:49-61) runs `cli()` + infinite `hlt()` regardless of which thread/process called it. Any guest component that calls `exit()` (or a personality translation that maps to it) kills the whole nanokernel — a trivial DoS, and it halts rather than reaping the process table row.
 
 - **Evidence**: syscall.in:56-59; `sys-exit` has no `current-task != 0` guard.
 - **Repro**: `echo` a user SCI that returns via `sys_exit(0)`.
 - **Check**: NONE (check-user-sci.sh only uses return-value SCI images).
 
 #### [HIGH] sched/preempt — preempt-stop freezes display/input components permanently; the compositor and input channel go dead after boot
-`preempt-start` (components/preempt.in:70-95) installs the preemptive timer gate and builds task contexts; `sci-load-runtime-component` registers display/input as preempt tasks (sci-loader.in:138-141). After a 3-second grace window the kernel calls `preempt-stop` (preempt.in:113-123), which replaces IDT vector 32 with the non-switching timer stub and zeroes the scheduler pointer at 0x4028. `schedule-tick` is the *only* mechanism that ever resumes a preempt context (via `isr_timer_preempt` → `comp_invoke_stub`, boot/multiboot.asm:254-289, 355-375); with it disabled, display/input are suspended forever in their saved contexts. The `hlt()` loops in `dsp-run`/`input-entry` (display.in:1840-1841, input.in:990-992) do **not** help: the timer IRQ returns to whichever context is current, and after `preempt-stop` the current context is always the kernel/shell. This is why `preempt-stop` exists (comment at kernel-root.in:391-399: "stop the timer scheduler so the serial shell owns the CPU"), but the consequence is that the display server and input publisher never run again after boot. The runtime check passes because all asserted markers print during the grace window.
+`preempt-start` (components/runtime/preempt.in:70-95) installs the preemptive timer gate and builds task contexts; `sci-load-runtime-component` registers display/input as preempt tasks (sci-loader.in:138-141). After a 3-second grace window the kernel calls `preempt-stop` (preempt.in:113-123), which replaces IDT vector 32 with the non-switching timer stub and zeroes the scheduler pointer at 0x4028. `schedule-tick` is the *only* mechanism that ever resumes a preempt context (via `isr_timer_preempt` → `comp_invoke_stub`, boot/multiboot.asm:254-289, 355-375); with it disabled, display/input are suspended forever in their saved contexts. The `hlt()` loops in `dsp-run`/`input-entry` (display.in:1840-1841, input.in:990-992) do **not** help: the timer IRQ returns to whichever context is current, and after `preempt-stop` the current context is always the kernel/shell. This is why `preempt-stop` exists (comment at kernel-root.in:391-399: "stop the timer scheduler so the serial shell owns the CPU"), but the consequence is that the display server and input publisher never run again after boot. The runtime check passes because all asserted markers print during the grace window.
 
 - **Evidence**: kernel-root.in:379-399; preempt.in:113-123; boot/multiboot.asm:254-289, 355-375; display.in:1840-1841.
 - **Repro**: After shell prompt, `netstat`/mouse events never update; `check-runtime-components.sh` passes regardless.
@@ -100,7 +100,7 @@ The GDT only contains DPL0 segments (boot/multiboot.asm:416-419). Nothing in the
 - **Check**: check-dns.sh (maintained — only asserts *a* `dns:` line is printed; a crash-free OOB walk passes).
 
 #### [HIGH] memory — frame-alloc has no heap-end bound; storage path can DMA 65536 sectors into one 4 KiB page
-`frame-alloc` (components/memory.in:63-72) bumps `heap-next` without checking against `heap-end` — unlike `alloc` which panics (memory.in:3-12) — so any of its 44 call sites can silently allocate beyond physical RAM (within the 4 GiB identity map, so it corrupts whatever RAM is there). In the NVMe path, `nvme-io-submit` stores `(count - 1) & 0xFFFF` as the transfer length (components/storage/storage.in:198) and always uses `PRP1 = storage-data-phys`, a single 4 KiB page (storage.in:190-192, 439-441). A `count == 0` request yields NLB=65535 → the controller DMAs 32 MB into a 4 KiB page, and any `count > 8` overruns it. The mailbox loop `while load64(storage-mailbox + STORAGE-OP-OFF) != 0 {}` (nvme.in:62-64) spins forever if the storage component stalls.
+`frame-alloc` (components/core/memory.in:63-72) bumps `heap-next` without checking against `heap-end` — unlike `alloc` which panics (memory.in:3-12) — so any of its 44 call sites can silently allocate beyond physical RAM (within the 4 GiB identity map, so it corrupts whatever RAM is there). In the NVMe path, `nvme-io-submit` stores `(count - 1) & 0xFFFF` as the transfer length (components/storage/storage.in:198) and always uses `PRP1 = storage-data-phys`, a single 4 KiB page (storage.in:190-192, 439-441). A `count == 0` request yields NLB=65535 → the controller DMAs 32 MB into a 4 KiB page, and any `count > 8` overruns it. The mailbox loop `while load64(storage-mailbox + STORAGE-OP-OFF) != 0 {}` (nvme.in:62-64) spins forever if the storage component stalls.
 
 - **Evidence**: memory.in:63-72; storage.in:190-198, 439-441; nvme.in:62-64.
 - **Repro**: `nvme-read(lba, 0, buf)` from any FS/RPC path; or force a `frame-alloc` burst past RAM.
@@ -109,7 +109,7 @@ The GDT only contains DPL0 segments (boot/multiboot.asm:416-419). Nothing in the
 ### MEDIUM
 
 #### [MEDIUM] domain — domain table full silently returns kernel domain id 0
-`domain-create` returns `0` when the table is full (components/domain.in:69-70), but 0 is the valid kernel-domain id. Callers happen to treat 0 as failure (`sci-loader.in:74-79`, `process.in:74-75`), but the function contract is wrong and any caller that forgets the check runs its component in the kernel domain.
+`domain-create` returns `0` when the table is full (components/core/domain.in:69-70), but 0 is the valid kernel-domain id. Callers happen to treat 0 as failure (`sci-loader.in:74-79`, `process.in:74-75`), but the function contract is wrong and any caller that forgets the check runs its component in the kernel domain.
 
 - **Evidence**: domain.in:69-77.
 - **Repro**: Create 64+ domains, then `domain-create()` returns 0 and `domain-switch(0)`.
@@ -123,35 +123,35 @@ The GDT only contains DPL0 segments (boot/multiboot.asm:416-419). Nothing in the
 - **Check**: NONE — needs check.
 
 #### [MEDIUM] channel — single-waiter wait queues lose wakeups when a second thread blocks
-`chan-send`/`chan-recv` register one waiter in a single slot and overwrite it on the next blocker (components/channel.in:62-79, 84-103). With two senders on a full channel, the second overwrites the first's id; when the receiver consumes and wakes the last-registered waiter, the earlier sender stays blocked forever with `wait_send == -1`. The comment "safe because .in has no preemption" (channel.in:55-59) is only true for the cooperative scheduler; with the preemptive scheduler active the register-then-block window is interruptible and the wake can be consumed before the thread actually blocks (lost wakeup).
+`chan-send`/`chan-recv` register one waiter in a single slot and overwrite it on the next blocker (components/core/channel.in:62-79, 84-103). With two senders on a full channel, the second overwrites the first's id; when the receiver consumes and wakes the last-registered waiter, the earlier sender stays blocked forever with `wait_send == -1`. The comment "safe because .in has no preemption" (channel.in:55-59) is only true for the cooperative scheduler; with the preemptive scheduler active the register-then-block window is interruptible and the wake can be consumed before the thread actually blocks (lost wakeup).
 
 - **Evidence**: channel.in:64-67, 85-88, 97-101.
 - **Repro**: Two cooperative threads `chan-send` to a full channel (capacity 1) while one receiver drains; the first sender deadlocks.
 - **Check**: NONE — needs check.
 
 #### [MEDIUM] sched — thr-switch leaves current-task stale, corrupting channel wait slots and thread state
-`thr-switch` sets `current-task = t` but never restores it when returning to the kernel (components/sched.in:92-96). `net-component-step` / `net-chan-recv` call `thr-switch(net-component-tid)` (net.in:49-56), so after the first network RPC `current-task` is the network thread for the rest of the session. Any later `chan-send`/`chan-recv` (which store `current-task` as the waiter, channel.in:65, 86), `thr-yield`/`thr-block`/`thr-exit` (sched.in:98-108) then update the wrong thread's state/stack slot.
+`thr-switch` sets `current-task = t` but never restores it when returning to the kernel (components/core/sched.in:92-96). `net-component-step` / `net-chan-recv` call `thr-switch(net-component-tid)` (net.in:49-56), so after the first network RPC `current-task` is the network thread for the rest of the session. Any later `chan-send`/`chan-recv` (which store `current-task` as the waiter, channel.in:65, 86), `thr-yield`/`thr-block`/`thr-exit` (sched.in:98-108) then update the wrong thread's state/stack slot.
 
 - **Evidence**: sched.in:92-96; net.in:49-56, 119, 131; channel.in:65, 86.
 - **Repro**: Run a channel demo after a `net` shell command; observe wakeups targeting the network thread.
 - **Check**: NONE — needs check.
 
 #### [MEDIUM] display — compositor backbuffer is a fixed address inside the kernel heap region
-`comp-init` (components/display.in:485-491) places the ~8 MB backbuffer at `0x0FFE0000 - size` with no reservation or guard. The kernel heap bump pointer (`heap-next`, memory.in) can reach past the backbuffer start as filesystem, load-arena, memdisk, and RPC allocations accumulate, so the compositor's blits (display.in:1259-1267) silently overwrite kernel heap data. The in-kernel path (shell `desktop`) is the only user; the SCI display component never calls `comp-init`.
+`comp-init` (components/display/display.in:485-491) places the ~8 MB backbuffer at `0x0FFE0000 - size` with no reservation or guard. The kernel heap bump pointer (`heap-next`, memory.in) can reach past the backbuffer start as filesystem, load-arena, memdisk, and RPC allocations accumulate, so the compositor's blits (display.in:1259-1267) silently overwrite kernel heap data. The in-kernel path (shell `desktop`) is the only user; the SCI display component never calls `comp-init`.
 
 - **Evidence**: display.in:485-491, 1259-1267.
 - **Repro**: Grow the heap (soak FS + shell) then run `desktop`; heap corruption is silent because the region is mapped.
 - **Check**: check-desktop-visual.sh / check-crepus-desktop.sh (maintained — short runs, small heap).
 
 #### [MEDIUM] display — dsp-run leaks 32 bytes per loop iteration; heap exhaustion leads to a null deref
-`dsp-run` allocates a message buffer inside the infinite loop (components/display.in:1822-1823: `let msg = alloc(SPDP-MSG-SIZE)`), never freed. The standalone display heap is 2 MiB (sci-loader.in:31-32); at timer-wakeup rate this exhausts in minutes, after which the standalone `alloc` returns 0 (display-standalone.in:57-64) and `store64(msg + 0, ...)` writes to address 0.
+`dsp-run` allocates a message buffer inside the infinite loop (components/display/display.in:1822-1823: `let msg = alloc(SPDP-MSG-SIZE)`), never freed. The standalone display heap is 2 MiB (sci-loader.in:31-32); at timer-wakeup rate this exhausts in minutes, after which the standalone `alloc` returns 0 (display-standalone.in:57-64) and `store64(msg + 0, ...)` writes to address 0.
 
 - **Evidence**: display.in:1822-1824; display-standalone.in:57-64.
 - **Repro**: Boot `combined.bin` with the display component and wait; serial shows no error until page-0 corruption or a #PF.
 - **Check**: check-runtime-components.sh (short run; leak undetected).
 
 #### [MEDIUM] display — SPDP surface composite performs OOB reads of the heap pool
-`dsp-surface-attach`/`dsp-surface-geometry` take pool id, buffer offset, w, h from client messages with no check that `pool + offset + w*h*4` stays within the pool (components/display.in:1854-1878, 1725-1756). `dsp-shm-create-pool` allocates `size` bytes from an untrusted message arg and stores a possibly-0 pool pointer (display.in:1845-1852). A client can read arbitrary heap bytes into the framebuffer. (No SPDP client exists yet, but the wire protocol is defined and channel-accessible.)
+`dsp-surface-attach`/`dsp-surface-geometry` take pool id, buffer offset, w, h from client messages with no check that `pool + offset + w*h*4` stays within the pool (components/display/display.in:1854-1878, 1725-1756). `dsp-shm-create-pool` allocates `size` bytes from an untrusted message arg and stores a possibly-0 pool pointer (display.in:1845-1852). A client can read arbitrary heap bytes into the framebuffer. (No SPDP client exists yet, but the wire protocol is defined and channel-accessible.)
 
 - **Evidence**: display.in:1736-1748, 1845-1852.
 - **Repro**: Send SPDP `SHM_CREATE_POOL` then `SURFACE_ATTACH` with a large w×h and small pool.
@@ -165,7 +165,7 @@ The GDT only contains DPL0 segments (boot/multiboot.asm:416-419). Nothing in the
 - **Check**: check-network.sh (default short payload only).
 
 #### [MEDIUM] drivers — PCI BARs are used without type/size validation
-`pci-find-and-enable-e1000` masks the BAR but never checks it is a memory BAR or non-zero (components/pci.in:32-36); the NVMe init maps `mmio-phys .. +0x8000` into the storage domain regardless of the actual BAR length and treats a 32-bit BAR as 64-bit-capable without validating the type bits (storage.in:264-288); the display VGA BAR scan has the same 64-bit assumption (display.in:211-225); `xhci-read-bar64` reads BAR1 unconditionally (input.in:283-287, usb.in:81-85). A zero/bogus BAR yields MMIO access at an arbitrary physical address. `e1000-init-impl` maps 64 KiB of MMIO with `map-page` (network.in:86-90) without checking the BAR size either.
+`pci-find-and-enable-e1000` masks the BAR but never checks it is a memory BAR or non-zero (components/devices/pci.in:32-36); the NVMe init maps `mmio-phys .. +0x8000` into the storage domain regardless of the actual BAR length and treats a 32-bit BAR as 64-bit-capable without validating the type bits (storage.in:264-288); the display VGA BAR scan has the same 64-bit assumption (display.in:211-225); `xhci-read-bar64` reads BAR1 unconditionally (input.in:283-287, usb.in:81-85). A zero/bogus BAR yields MMIO access at an arbitrary physical address. `e1000-init-impl` maps 64 KiB of MMIO with `map-page` (network.in:86-90) without checking the BAR size either.
 
 - **Evidence**: pci.in:27-39; storage.in:264-288; display.in:211-225; network.in:86-90.
 - **Repro**: Boot under a machine model where a BAR is I/O-space or zero-sized.
@@ -179,13 +179,13 @@ The GDT only contains DPL0 segments (boot/multiboot.asm:416-419). Nothing in the
 - **Check**: check-volume-deep-soak.sh / check-volume-soak.sh (maintained — well-formed disks only).
 
 #### [MEDIUM] drivers — all device I/O is polled with multi-million-iteration spin loops and no interrupts
-PIC remap masks every IRQ except IRQ0 (components/interrupts.in:62-63); e1000, NVMe, and xHCI never enable device interrupts and instead spin on 2–5 million-iteration loops (`nvme-admin-submit`/`nvme-io-submit` 5M, storage.in:151,209; `xhci-wait-event` 2M, input.in:361; `e1000-rx-wait-impl` 3M, network.in:143). On a quiet device these burn the whole guest CPU for seconds and block the shell; there is also no storm protection because interrupts are simply never used. Design trade-off, but worth recording alongside the "interrupt storm" audit item: the answer is polling, not storm handling.
+PIC remap masks every IRQ except IRQ0 (components/core/interrupts.in:62-63); e1000, NVMe, and xHCI never enable device interrupts and instead spin on 2–5 million-iteration loops (`nvme-admin-submit`/`nvme-io-submit` 5M, storage.in:151,209; `xhci-wait-event` 2M, input.in:361; `e1000-rx-wait-impl` 3M, network.in:143). On a quiet device these burn the whole guest CPU for seconds and block the shell; there is also no storm protection because interrupts are simply never used. Design trade-off, but worth recording alongside the "interrupt storm" audit item: the answer is polling, not storm handling.
 
 - **Evidence**: interrupts.in:53-65; storage.in:148-166, 206-231; network.in:142-152; input.in:360-381.
 - **Check**: NONE (behavioral; QEMU tolerance is why it boots).
 
 #### [MEDIUM] usb/input — xHCI driver is duplicated (in-kernel usb.in vs input.in) and the input-component copy is dead code
-The entire xHCI stack (~300 lines each) exists twice: kernel-linked `components/usb.in` and inside the standalone `components/input.in`. In `input.in`, `xhci-init`/`usb-kbd-init` are defined but **never called** (confirmed: only definitions at input.in:483,540; `input-entry` only calls `ps2-kbd-init`/`mouse-init` then loops on `usb-kbd-ready()`, which stays 0). So the input component's USB keyboard path is unreachable, and if it were enabled it would pass heap-allocated *virtual* addresses (COMP-HEAP-VIRT = 0x80000000+, sci-loader.in:31-32) as xHCI DMA addresses — physical 0x80000000+ is above the 512 M RAM of every test config, so DMA would be lost and the enum would time out. The kernel's usb.in path is the working one; the two copies also mean a controller reset from one interferes with the other's active devices (git history shows a prior "dual init" fix).
+The entire xHCI stack (~300 lines each) exists twice: kernel-linked `components/devices/usb.in` and inside the standalone `components/devices/input.in`. In `input.in`, `xhci-init`/`usb-kbd-init` are defined but **never called** (confirmed: only definitions at input.in:483,540; `input-entry` only calls `ps2-kbd-init`/`mouse-init` then loops on `usb-kbd-ready()`, which stays 0). So the input component's USB keyboard path is unreachable, and if it were enabled it would pass heap-allocated *virtual* addresses (COMP-HEAP-VIRT = 0x80000000+, sci-loader.in:31-32) as xHCI DMA addresses — physical 0x80000000+ is above the 512 M RAM of every test config, so DMA would be lost and the enum would time out. The kernel's usb.in path is the working one; the two copies also mean a controller reset from one interferes with the other's active devices (git history shows a prior "dual init" fix).
 
 - **Evidence**: input.in:209-692 (driver), 932-995 (entry, no xHCI init call); sci-loader.in:31-32; check-runtime-components.sh (`-m 512M`, asserts only the PS/2 marker).
 - **Repro**: Attach a USB keyboard in QEMU; the input component never delivers key events (kernel usb.in path may, untested).
@@ -206,7 +206,7 @@ The entire xHCI stack (~300 lines each) exists twice: kernel-linked `components/
 - **Check**: NONE.
 
 #### [LOW] drivers — PS/2 wait loops have no timeout; boot hangs on a dead controller
-`mouse-wait-output`/`mouse-wait-input` spin forever (components/mouse.in:35-46; input.in:710-719). On hardware without a working PS/2 controller, `mouse-init` blocks boot indefinitely. QEMU always provides PS/2, so tests pass.
+`mouse-wait-output`/`mouse-wait-input` spin forever (components/devices/mouse.in:35-46; input.in:710-719). On hardware without a working PS/2 controller, `mouse-init` blocks boot indefinitely. QEMU always provides PS/2, so tests pass.
 
 - **Evidence**: mouse.in:35-46, 56-68.
 - **Check**: NONE (QEMU always has PS/2).
@@ -224,7 +224,7 @@ The entire xHCI stack (~300 lines each) exists twice: kernel-linked `components/
 - **Check**: check-qemu-boot.sh (indirect — catches it only if boot breaks).
 
 #### [LOW] sched — thr-create has no bounds check on thread-count
-`thr-create` writes `thread-sp + t*8` with `t = thread-count` unbounded (components/sched.in:69-85); exceeding the `max`-sized arrays (sched.in:57-67) overflows the heap. Same class as cap-mint overflow. Low because callers create few threads.
+`thr-create` writes `thread-sp + t*8` with `t = thread-count` unbounded (components/core/sched.in:69-85); exceeding the `max`-sized arrays (sched.in:57-67) overflows the heap. Same class as cap-mint overflow. Low because callers create few threads.
 
 - **Evidence**: sched.in:69-85.
 - **Check**: NONE.

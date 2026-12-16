@@ -1,20 +1,20 @@
 // Raw machine ABI for CPU stubs and SCI component entries.
-import "../components/native-call.in"
-import "../components/cpu.in"
-import "../components/libc.in"
-import "../components/channel.in"
-import "../components/sched.in"
-import "../components/preempt.in"
-import "../components/syscall.in"
+import "../components/core/native-call.in"
+import "../components/core/cpu.in"
+import "../components/core/libc.in"
+import "../components/core/channel.in"
+import "../components/core/sched.in"
+import "../components/runtime/preempt.in"
+import "../components/core/syscall.in"
 import "../components/storage/nvme-unavailable.in"
 import "../protocol/display.in"
-import "../components/serial.in"
-import "../components/memory.in"
-import "../components/object.in"
-import "../components/interrupts.in"
-import "../components/domain.in"
-import "../components/supervisor.in"
-import "../components/sci-loader.in"
+import "../components/devices/serial.in"
+import "../components/core/memory.in"
+import "../components/core/object.in"
+import "../components/core/interrupts.in"
+import "../components/core/domain.in"
+import "../components/runtime/supervisor.in"
+import "../components/runtime/sci-loader.in"
 import "../protocol/boot-image.in"
 import "../components/storage/fs2-layout.in"
 import "../components/storage/fs2-block.in"
@@ -24,16 +24,16 @@ import "../components/storage/fs2-path.in"
 import "../components/storage/fs2-file.in"
 import "../components/storage/filesystem.in"
 import "../components/storage/vfs.in"
-import "../components/process.in"
-import "../components/editor.in"
+import "../components/runtime/process.in"
+import "../components/shell/editor.in"
 import "../services/time.in"
-import "../components/shell-minimal.in"
+import "../components/shell/shell-minimal.in"
 
 // Minimal nanokernel root: the same dynamic nanokernel as kernel-root.in,
 // but without network, storage drivers, personalities, or display/input.
 // Core services (serial, VM, domains, interrupts, dynamic linking) plus the
 // filesystem-backed shell. Apps ship in the boot image and load on demand
-// via the shell's `runapp` command (see components/app-*.in).
+// via the shell's `runapp` command (see components/apps/app-*.in).
 
 component KernelRoot {
   target "x86_64-unknown-none"

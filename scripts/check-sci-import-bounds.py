@@ -18,8 +18,8 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--in', dest='compiler', required=True)
 args = parser.parse_args()
 root = Path(__file__).resolve().parent.parent
-loader = (root / 'components/sci-loader.in').read_text()
-libc = (root / 'components/libc.in').read_text()
+loader = (root / 'components/runtime/sci-loader.in').read_text()
+libc = (root / 'components/core/libc.in').read_text()
 names = ['strcmp', 'dyn-resolve-idx', 'dyn-ensure-tables', 'dyn-add', 'dyn-map-provider',
          'dyn-register-image-exports', 'sci-bind-imports']
 names += [n for n in ('sci-v2-table-valid', 'sci-v2-name-valid', 'sci-v2-exports-valid')

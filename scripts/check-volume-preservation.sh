@@ -19,7 +19,7 @@ loader = SourceFileLoader("sparkfs_fixture", str(ROOT / "scripts/check-sparkfs-i
 spec = spec_from_loader(loader.name, loader)
 base = module_from_spec(spec)
 loader.exec_module(base)
-source = (ROOT / "components/sci-loader.in").read_text()
+source = (ROOT / "components/runtime/sci-loader.in").read_text()
 parts = [base.translate(base.function(source, name)) for name in (
     "sci-volume-nvme-load", "sci-volume-nvme-flush", "sci-volume-rpc", "volume-rpc-call")]
 constants = "\n".join(line for line in source.splitlines() if line.startswith("const ") and

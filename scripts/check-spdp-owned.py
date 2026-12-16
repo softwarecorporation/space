@@ -15,11 +15,11 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--in', dest='compiler', required=True)
 args = parser.parse_args()
 root = Path(__file__).resolve().parent.parent
-display = (root / 'components/display.in').read_text()
-source = f'import "{root}/protocol/display.in"\nimport "{root}/components/display-spdp-owned.in"\n'
-source += function((root / 'components/display-spdp.in').read_text(), 'dsp-buffer-fits')
+display = (root / 'components/display/display.in').read_text()
+source = f'import "{root}/protocol/display.in"\nimport "{root}/components/display/display-spdp-owned.in"\n'
+source += function((root / 'components/display/display-spdp.in').read_text(), 'dsp-buffer-fits')
 source += '\n' + function(display, 'fb-put-pixel')
-caps = (root / 'components/object.in').read_text()
+caps = (root / 'components/core/object.in').read_text()
 for name in ('cap-check', 'cap-has-rights', 'cap-revoke'):
     source += '\n' + function(caps, name)
 source += '\n' + '\n'.join(line for line in caps.splitlines() if line.startswith(('fn cap-memory()', 'fn cap-display()')))

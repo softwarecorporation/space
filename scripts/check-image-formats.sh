@@ -98,7 +98,7 @@ def check_bundle_record_limit(pack_py: Path, root: Path) -> None:
 
 
 def main() -> int:
-    loader = (ROOT / "components/sci-loader.in").read_text()
+    loader = (ROOT / "components/runtime/sci-loader.in").read_text()
     layout = (ROOT / "components/storage/fs2-layout.in").read_text()
     sparkfs = (ROOT / "docs/sparkfs.md").read_text()
     packer = (ROOT / "scripts/pack-sci-image.py").read_text()

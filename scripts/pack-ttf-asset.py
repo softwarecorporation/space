@@ -494,7 +494,7 @@ def main() -> int:
     p_gen.set_defaults(func=cmd_generate)
 
     pairs = sub.add_parser('pairs', help='Export ASCII pair spacing for Geist Regular and Bold')
-    pairs.add_argument('-o', '--output', default='components/font-asset-spacegeist.in')
+    pairs.add_argument('-o', '--output', default='components/display/font-asset-spacegeist.in')
     pairs.set_defaults(func=cmd_pairs)
 
     p_exp = sub.add_parser("export-in", help="Export font binary into a .in source file")

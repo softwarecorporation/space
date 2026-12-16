@@ -1,6 +1,6 @@
 package space.kernel
 
-import "../components/pc-speaker.in"
+import "../components/devices/pc-speaker.in"
 
 interface SystemAlert {
   fn play() -> Int

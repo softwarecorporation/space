@@ -119,7 +119,7 @@ Separate responsibilities in code and in the eventual component graph:
 
 The kernel-linked framebuffer desktop is an integration prototype. New command
 and layout logic should have independently testable modules, not accumulate in
-`components/display.in` or the kernel root. Source extraction alone does not
+`components/display/display.in` or the kernel root. Source extraction alone does not
 prove SCI process separation. Reuse existing display/channel contracts and
 advance actual SCI ownership through tested slices. Keep the existing desktop
 as a regression baseline until its replacement passes equivalent interactions.

@@ -33,7 +33,7 @@ joins the existing regular and mono files. Regenerate with fontTools 4.69.1:
 
 ```sh
 python3 scripts/pack-ttf-asset.py generate
-python3 scripts/pack-ttf-asset.py export-in assets/fonts/SpaceGeist.ttf --var-name space-font-spacesans -o components/font-asset-spacesans.in
+python3 scripts/pack-ttf-asset.py export-in assets/fonts/SpaceGeist.ttf --var-name space-font-spacesans -o components/display/font-asset-spacesans.in
 ```
 
 `check-ttf-font.py` exercises native metrics, coverage and cache reuse.
@@ -43,10 +43,10 @@ target; the bitmap model describes the original fallback path.
 
 ## Observed baseline
 
-`components/display.in` requests 1920×1080×32 through BGA, reads back dimensions
+`components/display/display.in` requests 1920×1080×32 through BGA, reads back dimensions
 and virtual width, and has a Multiboot framebuffer fallback. Pitch is available
 but substantial chrome and tests assume one resolution. The utilities view even
-prints a literal resolution. `components/font.in` supplies a bounded 8×8 ASCII
+prints a literal resolution. `components/display/font.in` supplies a bounded 8×8 ASCII
 bitmap face; the anti-aliased path derives coverage for that face. Enlarging a
 bitmap or smoothing its pixels is not another typeface, shaping or a font engine.
 SPDP uses fixed 32-byte frames and packed 16-bit geometry. Existing SCI proofs
@@ -204,13 +204,13 @@ from-scratch compositor into an unexamined prerequisite for the original shell.
 
 ### Executable port spike and implemented contracts
 
-1. **`components/display-output.in` (Output, Coordinate & Mode Transaction Contract):**
+1. **`components/display/display-output.in` (Output, Coordinate & Mode Transaction Contract):**
    - Owns output identity (`out-id`), monotonic configuration generation (`out-generation`), physical mode (`out-phys-w`, `out-phys-h`, `out-pitch`, `out-bpp`), rational scale (`out-scale-num`, `out-scale-den`), rotation (`out-rotation`), logical dimensions (`out-logical-w`, `out-logical-h`), and work-area geometry (`out-work-x`, `out-work-y`, `out-work-w`, `out-work-h`).
    - Validates candidate mode changes as an overflow-safe transaction (`out-validate-mode`) against supported modes (`1024×768`, `1280×720`, `1920×1080`, plus portrait logical geometry fixture `768×1024`), 4-byte pitch alignment, minimum logical work-area (`>= 320×200`), and the 16 MiB BGA framebuffer ceiling (`FB-BUFFER-MAX-BYTES = 16777216`). Refuses invalid/overflow modes (`OUT-ERR-DIMENSIONS`, `OUT-ERR-UNSUPPORTED`, `OUT-ERR-PITCH`, `OUT-ERR-OVERFLOW`, `OUT-ERR-SCALE`, `OUT-ERR-WORK-AREA`) while preserving the prior active output state and generation.
    - Centralizes coordinate transforms (`out-logical-to-phys-x/y`, `out-phys-to-logical-x/y`), outward damage rounding (`out-damage-phys-x0/x1`), shared tile column edges (`out-tile-col-x/w` so adjacent columns never overlap or gap), and window clamping across resolution switches (`out-clamp-windows`).
    - Switches live QEMU BGA scanout modes at runtime (`out-set-bga-mode`) via `fb mode <w> <h>` and `fb scale <2|3>`.
 
-2. **`components/font.in` and `components/display-text.in` (Dual-Typeface, UTF-8, Cache & Fallback Contract):**
+2. **`components/display/font.in` and `components/display/display-text.in` (Dual-Typeface, UTF-8, Cache & Fallback Contract):**
    - **Two genuinely distinct, permissively distributable faces rendered concurrently:**
      - **Face 0 (`FONT-FACE-MONO = 0`, `Space Term Mono`):** Public Domain / CC0-1.0 8×8 fixed-width terminal programmer strike (`fb-font` / `fb-font-aa`), constant 8-unit logical advance, seriffed `I`/`1`/`l` and zero-slash for unambiguous terminal cells.
      - **Face 1 (`FONT-FACE-SANS = 1`, `Space UI Sans`):** MIT / CC0-1.0 original geometric proportional sans-serif strike (`fb-font-sans` / `fb-font-sans-aa` / `fb-font-sans-adv`), variable per-glyph logical advances (`4..8` units: narrow `I`/`i`/`l`/`.`/`:`/`!` at 4 units, compact `1`/`f`/`j`/`r`/`t` at 5–6 units, standard caps/digits at 7 units, wide `M`/`W`/`m`/`w` at 8 units) and distinct sans-serif glyph geometry.
@@ -226,12 +226,12 @@ from-scratch compositor into an unexamined prerequisite for the original shell.
    and `check-desktop-damage.sh` (39 fps >= 30 fps threshold), and recorded the
    3-path reuse evaluation with an executable port spike.
 2. **Resolution foundation (Completed 2026-10-19):** eliminated hardcoded `"1920 x 1080"`
-   labels in `comp-draw-utilities-content`; implemented `components/display-output.in`
+   labels in `comp-draw-utilities-content`; implemented `components/display/display-output.in`
    and verified model + native + JIT + live QEMU BGA mode transitions across `1024×768`,
    `1280×720`, and `1920×1080`, plus a portrait logical geometry fixture (`768×1024`)
    and invalid/overflow refusal preserving prior mode and generation (`scripts/check-display-output-text.py`).
 3. **Typeface foundation (Completed 2026-10-19, Scalable TTF/OTF Upgraded 2026-10-22):**
-   - Implemented concurrent rendering of `Space UI Sans` (proportional), `Space Term Mono` (fixed-width), and `Space TrueType Sans` (scalable vector) across `components/font.in`, `components/display-text.in`, and `components/font-ttf.in`.
+   - Implemented concurrent rendering of `Space UI Sans` (proportional), `Space Term Mono` (fixed-width), and `Space TrueType Sans` (scalable vector) across `components/display/font.in`, `components/display/display-text.in`, and `components/display/font-ttf.in`.
    - Built freestanding native TrueType (`.ttf`, magic `0x00010000` / `0x74727565`) and OpenType CFF (`.otf`, magic `0x4F54544F`) SFNT container parser with strict table bounds validation (`head`, `maxp`, `hhea`, `hmtx`, `cmap`, `loca`, `glyf`, `CFF `).
    - Implemented `cmap` Format 4 (segmented BMP) and Format 0 Unicode mapping, quadratic Bézier curve subdivision in 16.16 fixed-point math, and 4x supersampled scanline anti-aliasing producing smooth 8-bit coverage (`0..255`) without floating point.
    - Built scalable dynamic glyph cache in `font-ttf.in` and embedded `SpaceSans.ttf` (`font-asset-spacesans.in`), plus CLI tooling `scripts/pack-ttf-asset.py` (inspect, verify, generate, export) and verification suite `scripts/check-ttf-font.py` (integrated into parallel runner).

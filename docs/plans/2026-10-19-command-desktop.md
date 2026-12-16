@@ -49,7 +49,7 @@ Native desktop commands are Space-owned and must eventually target capability-ch
 
 ## Integration starting point
 
-Start with the prefix-filtered four-row window switcher, terminal rendering, window controls and damage handling in `components/display.in`. Keep query matching, selection and confirmation separate.
+Start with the prefix-filtered four-row window switcher, terminal rendering, window controls and damage handling in `components/display/display.in`. Keep query matching, selection and confirmation separate.
 
 ## Acceptance evidence
 
@@ -60,8 +60,8 @@ Current baseline rerun is not green: launcher-panel pixels were absent after an 
 ## Implemented groundwork checkpoint
 
 The current checkpoint extracts command state/filtering/dispatch into
-`components/display-commandbar.in` and tiling geometry into
-`components/display-layout.in`. Existing window targets and five bounded actions
+`components/display/display-commandbar.in` and tiling geometry into
+`components/display/display-layout.in`. Existing window targets and five bounded actions
 share one lookup: tile, close focused, minimize focused, and focus either existing
 terminal. The display backend retains drawing and device adapters. This remains
 kernel-linked; it is not the SCI service separation described above.

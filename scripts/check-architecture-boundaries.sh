@@ -23,7 +23,7 @@ if grep -nE 'sci-(load|volume-rpc|load-runtime-component)\([^)]*(0x180000|0x1900
 fi
 
 if grep -nE 'domain-map\([^)]*, 0x7\)' \
-  components/sci-loader.in components/process.in >/dev/null; then
+  components/runtime/sci-loader.in components/runtime/process.in >/dev/null; then
   fail "SCI mapping bypasses executable/data permission helpers"
 fi
 
@@ -33,14 +33,14 @@ if grep -nE 'invoke1\(load64\(0x4060\)' \
 fi
 
 if grep -nE 'required & \(-1 \^ realm-grants\)' \
-  components/process.in >/dev/null; then
+  components/runtime/process.in >/dev/null; then
   fail "sci-load-file uses realm-grants instead of SCI-GUEST-GRANTS"
 fi
 
 # sys-cap-mint must stay a stub that denies userspace minting, and every
 # gated syscall must keep its own capability guard inside its function —
 # a file-wide match would let one syscall's guard satisfy another's check.
-python3 - "$SPACE_DIR/components/syscall.in" <<'PY' || fail "syscall capability guards are missing or file-wide only"
+python3 - "$SPACE_DIR/components/core/syscall.in" <<'PY' || fail "syscall capability guards are missing or file-wide only"
 import pathlib, re, sys
 
 text = pathlib.Path(sys.argv[1]).read_text()

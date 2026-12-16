@@ -1,8 +1,8 @@
 package space.kernel
 
 // USB xHCI host controller and HID keyboard driver (kernel-linked).
-// Ported from components/input.in; uses kernel pci-*, frame-alloc, serial-*.
-// Standalone SCI input component keeps its own copy in components/input.in.
+// Ported from components/devices/input.in; uses kernel pci-*, frame-alloc, serial-*.
+// Standalone SCI input component keeps its own copy in components/devices/input.in.
 
 // --- xHCI driver ------------------------------------------------------------
 var xhci-mmio: Int = 0

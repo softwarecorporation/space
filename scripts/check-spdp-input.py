@@ -52,7 +52,7 @@ with (out / "kernel.bin.log").open("w") as log:
 assert kernel.is_file(), (out / "kernel.bin.log").read_text()
 for source, entry, extra, output in [
     (
-        "components/input.in",
+        "components/devices/input.in",
         "input-poll-entry",
         ["--emit", "sci", "--base", "0x50000000"],
         "input.sci",

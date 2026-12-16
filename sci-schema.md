@@ -84,7 +84,7 @@ to the image start.
 
 ### Binding contract
 
-The Space loader (`components/sci-loader.in`) is the binder:
+The Space loader (`components/runtime/sci-loader.in`) is the binder:
 
 1. **Registration** — a shared-library SCI (boot-image kind `BOOT-IMAGE-LIB`,
    e.g. `components/guests/libspace.in`) is registered at boot via

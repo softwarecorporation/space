@@ -21,12 +21,12 @@ compiler = Path(args.compiler).resolve()
 compiler_hash = hashlib.sha256(compiler.read_bytes()).hexdigest()
 (out/'compiler.json').write_text(json.dumps({'path': str(compiler), 'sha256': compiler_hash,
     'version': subprocess.check_output([str(compiler), '--version'], text=True).strip()}, indent=2)+'\n')
-sources = [root/'components/input.in', root/'components/channel.in', root/'protocol/input.in',
-           root/'components/sci-loader.in', root/'components/shell.in']
+sources = [root/'components/devices/input.in', root/'components/core/channel.in', root/'protocol/input.in',
+           root/'components/runtime/sci-loader.in', root/'components/shell/shell.in']
 snapshot = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources}
 # Execute the actual bounded mouse parser with a continuous synthetic device:
 # 32-byte boundaries intentionally split three-byte packets across calls.
-input_source = (root/'components/input.in').read_text()
+input_source = (root/'components/devices/input.in').read_text()
 mouse_functions = []
 for name in ('mouse-process-byte', 'mouse-poll'):
     start = input_source.index('fn '+name+'(')
@@ -63,7 +63,7 @@ with (out/'kernel.bin.log').open('w') as log:
         env={**os.environ, 'IN': str(compiler)}, stderr=log, text=True, timeout=180).strip())
 assert kernel.is_file(), (out/'kernel.bin.log').read_text()
 with (out/'input.sci.log').open('w') as log:
-    subprocess.run([str(compiler), 'compile', '--path', str(root/'components/input.in'), '--entry', 'input-poll-entry',
+    subprocess.run([str(compiler), 'compile', '--path', str(root/'components/devices/input.in'), '--entry', 'input-poll-entry',
         '--target', 'native', '--target-triple', 'x86_64-unknown-none', '--emit', 'sci', '--base', '0x50000000',
         '--out', str(out/'input.sci')], stdout=log, stderr=subprocess.STDOUT, check=True, timeout=180)
 assert (out/'input.sci').is_file(), (out/'input.sci.log').read_text()

@@ -22,7 +22,7 @@ check the unused output slots, including on short-buffer and unsupported calls.
 
 HIToolbox's `Events.h` declares `UInt8 LMGetKbdType(void)`. The SDK exports
 it from HIToolbox and re-exports it through Carbon. Space's PS/2 scan-code
-map in [`components/input.in`](../../components/input.in) uses US QWERTY and
+map in [`components/devices/input.in`](../../components/devices/input.in) uses US QWERTY and
 US punctuation. Darwin describes that fixed guest profile with the SDK's
 `gestaltThirdPartyANSIKbd` (40), not the `kKeyboardANSI` four-character code
 or the model of a physical keyboard. This query neither reads a device nor

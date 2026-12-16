@@ -11,7 +11,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--in", dest="compiler", required=True)
 args = parser.parse_args()
 root = Path(__file__).resolve().parent.parent
-loader = (root / "components/sci-loader.in").read_text()
+loader = (root / "components/runtime/sci-loader.in").read_text()
 schema_start = loader.index("struct SciProofSnapshot {")
 schema_end = loader.index("\n}", schema_start) + 2
 snapshot_declarations = (
@@ -26,7 +26,7 @@ snapshot_declarations = (
 functions = [snapshot_declarations]
 for filename, names in [
     (
-        "components/channel.in",
+        "components/core/channel.in",
         [
             "chan-page-frame-header-valid",
             "chan-page-send-frame",
@@ -36,7 +36,7 @@ for filename, names in [
     ("protocol/input.in", ["input-page-header-valid"]),
     ("protocol/display.in", ["spdp-seat-key"]),
     (
-        "components/sci-loader.in",
+        "components/runtime/sci-loader.in",
         [
             "sci-display-cap-info",
             "sci-sync-pixels",

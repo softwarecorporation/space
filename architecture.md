@@ -389,7 +389,7 @@ The full x86 PC build keeps a supervisor-owned `SystemAlert(play)` capability
 (internal right `512`) targeting the alert endpoint. The linked Darwin launcher
 can lend the operation to one activation; it clears the domain binding on both
 exit and fault. Neither loading AppKit nor a serial capability conveys that
-loan. The current [PC speaker driver](components/pc-speaker.in) runs at CPL0,
+loan. The current [PC speaker driver](components/devices/pc-speaker.in) runs at CPL0,
 not in an isolated SCI. The [device test](fixtures/darwin-beep/) exercises the
 actual CPL3 request, including silence after the grant is withdrawn.
 
@@ -486,7 +486,7 @@ Preinstalled apps (boot-image kinds 9–13, 15–19, and 50–53 packed into bot
 | 19 | sysinfo | shows its own capability grants | serial |
 | 49 | desktop | SCI v2 GNOME 47 & Alpenglowed desktop shells with 10 windowed apps (`standard.bin`) | serial+fs |
 | 50 | grep | substring line search in SparkFS files | serial+fs |
-| 51 | wc | line, word, byte, and longest-line counts (`components/text-count.in`) | serial+fs |
+| 51 | wc | line, word, byte, and longest-line counts (`components/text/text-count.in`) | serial+fs |
 | 52 | tree | recursive SparkFS directory tree listing | serial+fs |
 | 53 | diff | line-by-line comparison of two SparkFS files | serial+fs |
 
@@ -550,7 +550,7 @@ files on the Space filesystem.
 
 ## Framebuffer
 
-The VBE framebuffer driver lives in `components/display.in` (linked into the
+The VBE framebuffer driver lives in `components/display/display.in` (linked into the
 kernel). It uses Bochs VBE I/O ports (0x1CE/0x1CF) for a 1920×1080×32 linear
 framebuffer. BAR0 is discovered via PCI class 0x030000. The boot trampoline
 identity-maps the first 4 GiB so MMIO (typically 0xFD000000) is reachable.
@@ -568,7 +568,7 @@ retains bitmap fallback for the compositor. This is not a separate font service.
 
 ## Compositor
 
-The compositor is also in `components/display.in` (not a separate stub file).
+The compositor is also in `components/display/display.in` (not a separate stub file).
 It manages windows and paints the framebuffer:
 
 - **Damage-rect compositing** — only the pending damage rect is recomposed into
@@ -585,8 +585,8 @@ It manages windows and paints the framebuffer:
 - **Dual terminals** — role TERMINAL with scrollback ring + fetch mode
 - **Title bars / taskbar / top bar** — decorations and focus chrome
 - **Mouse cursor** — arrow with backbuffer restore
-- **Input** — real PS/2 keyboard+mouse (`components/mouse.in`); USB HID still
-  stubbed in-kernel (`components/usb.in`), full xHCI lives in SCI `input.in`
+- **Input** — real PS/2 keyboard+mouse (`components/devices/mouse.in`); USB HID still
+  stubbed in-kernel (`components/devices/usb.in`), full xHCI lives in SCI `input.in`
 
 Shell command `desktop` runs `comp-run` until ESC (serial or PS/2). The SPDP
 surface pipeline (`dsp-*` in the same file) is exercised by the `dsp demo`
@@ -613,7 +613,7 @@ designed in `docs/compositor-client-split.md`.
   times out; the successful Linux demo uses the memory-backed SparkFS fallback.
 - Network has a passing component RPC/pcap check. POSIX dispatch runs through a
   component service thread.
-- Display/compositor/fb are kernel-linked via `components/display.in`.
+- Display/compositor/fb are kernel-linked via `components/display/display.in`.
   Optional SCI display/input still load on full runtime images.
   Volume SCI completes init/write/read RPCs under QEMU.
 - SCI allow and deny paths are proven with per-image grants.

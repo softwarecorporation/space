@@ -21,7 +21,7 @@ root.mkdir(parents=True, exist_ok=True)
 binary = Path(args.compiler).resolve()
 (root / 'compiler.json').write_text(json.dumps({'binary': str(binary), 'version': subprocess.check_output([binary, '--version'], text=True).strip(), 'sha256': hashlib.sha256(binary.read_bytes()).hexdigest()}, indent=2))
 posix = (repository / 'components/personalities/posix.in').read_text()
-memory = (repository / 'components/memory.in').read_text()
+memory = (repository / 'components/core/memory.in').read_text()
 windows = (repository / 'components/personalities/windows.in').read_text()
 def function(text, name):
     start = text.index('fn ' + name + '(')

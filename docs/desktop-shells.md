@@ -4,7 +4,7 @@ Space's graphical desktop environment (`components/desktop/app-desktop.in`, boot
 linked at `0x6C000000`) runs as an isolated **SCI v2 dynamic component** under the
 APP-API v1 contract rather than accumulating inside `kernel/kernel-root.in`.
 
-Plain `desktop` keeps the kernel-linked Classic compositor (`components/display.in`)
+Plain `desktop` keeps the kernel-linked Classic compositor (`components/display/display.in`)
 as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`,
 `desktop <mode>` and `runapp desktop [mode]` launch the SCI v2 desktop shell.
 
@@ -51,7 +51,7 @@ At launch, use `desktop gnome` or `desktop alpenglowed`.
 2. **Files**: split-view SparkFS browser with live directory listing, file preview,
    `+ New File`, and `Delete Selected`.
 3. **Text Editor**: multi-line editor backed by SparkFS `/notes.txt` (`Ctrl+S` /
-   `Save`), displaying live word and byte counts via shared `components/text-count.in`.
+   `Save`), displaying live word and byte counts via shared `components/text/text-count.in`.
 4. **Calculator**: interactive 4x5 keypad + keyboard shunting-yard evaluator + history.
 5. **System Monitor**: live tick sparkline, real `mem-heap-free()` card, uptime,
    and active workspace components list.

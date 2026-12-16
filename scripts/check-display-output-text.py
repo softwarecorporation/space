@@ -49,13 +49,13 @@ root = Path(__file__).resolve().parents[1]
 inputs = [
     root / "components" / name
     for name in (
-        "font.in",
-        "display-output.in",
-        "display-text.in",
-        "text-utf8.in",
-        "display-layout.in",
-        "display-commandbar.in",
-        "display.in",
+        "display/font.in",
+        "display/display-output.in",
+        "display/display-text.in",
+        "text/text-utf8.in",
+        "display/display-layout.in",
+        "display/display-commandbar.in",
+        "display/display.in",
     )
 ]
 input_hashes = {str(p.relative_to(root)): sha256(p) for p in inputs}

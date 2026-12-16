@@ -11,9 +11,9 @@ package space.kernel
 //   - display-terminal.in (TTY0/TTY1 terminal emulator buffers)
 //   - display-seat.in (cursor & seat input routing)
 //   - display-spdp.in (SPDP 32-byte protocol & shared memory pools)
-import "usb.in"
-import "display.in"
-import "mouse.in"
+import "devices/usb.in"
+import "display/display.in"
+import "devices/mouse.in"
 
 fn desktop-hub-usb-init(port: Int) -> Int {
   let usb-rc = xhci-init()

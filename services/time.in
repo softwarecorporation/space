@@ -1,6 +1,6 @@
 package space.kernel
 
-import "../components/time.in"
+import "../components/devices/time.in"
 
 fn time-init() -> void {
   return

@@ -23,8 +23,8 @@ No compositor dependency, new font asset or private source was imported.
 - **Space:** `/Users/undivisible/projects/space`, `main`. Previously published
   `ccc1f44` defines direction, `f59757a` records the hypermodular contracts, and
   `fcdbdf2` extracted `display-commandbar.in` and `display-layout.in`. This
-  checkpoint adds `components/display-output.in`, `components/display-text.in`,
-  dual-typeface `components/font.in` (`Space Term Mono` + proportional
+  checkpoint adds `components/display/display-output.in`, `components/display/display-text.in`,
+  dual-typeface `components/display/font.in` (`Space Term Mono` + proportional
   `Space UI Sans`), and `scripts/check-display-output-text.py`, while resolving
   the recorded runtime-component, SPDP, and damage-rendering checkpoint failures.
   Preserve untracked `vendor/`.
@@ -46,7 +46,7 @@ agents were the available fallback for bounded work; preserve scratch proposals.
 
 ## Implemented desktop checkpoint
 
-1. **`components/display-commandbar.in` & `components/display-layout.in`:**
+1. **`components/display/display-commandbar.in` & `components/display/display-layout.in`:**
    - `display-commandbar.in` owns bounded query/selection, candidate availability
      and one dispatch path for keyboard/pointer. Existing windows precede five
      actions: tile windows, close focused, minimize focused, focus terminal1/2.
@@ -55,7 +55,7 @@ agents were the available fallback for bounded work; preserve scratch proposals.
    - `display-layout.in` owns titlebar-aware horizontal tiling over the current
      window geometry, validates minimum size before mutation, includes
      margins/gaps/taskbars, preserves content and damages old/new frames.
-2. **`components/display-output.in` (Output, Coordinate & Mode Transaction Contract):**
+2. **`components/display/display-output.in` (Output, Coordinate & Mode Transaction Contract):**
    - Owns output identity (`out-id`), monotonic configuration generation
      (`out-generation`), physical mode (`out-phys-w`, `out-phys-h`, `out-pitch`,
      `out-bpp`), rational scale (`out-scale-num`, `out-scale-den`), rotation
@@ -71,7 +71,7 @@ agents were the available fallback for bounded work; preserve scratch proposals.
      shared tile column edges (`out-tile-col-x/w`), window clamping
      (`out-clamp-windows`), and live QEMU BGA mode switching (`out-set-bga-mode`)
      exposed via `fb mode <w> <h>` and `fb scale <2|3>`.
-3. **`components/font.in` & `components/display-text.in` (Dual-Typeface, UTF-8, Cache & Fallback Contract):**
+3. **`components/display/font.in` & `components/display/display-text.in` (Dual-Typeface, UTF-8, Cache & Fallback Contract):**
    - Renders two genuinely distinct, permissively distributable typefaces concurrently:
      - **Face 0 (`FONT-FACE-MONO = 0`, `Space Term Mono`):** Public Domain / CC0-1.0
        8×8 fixed-width terminal programmer strike (`fb-font` / `fb-font-aa`),

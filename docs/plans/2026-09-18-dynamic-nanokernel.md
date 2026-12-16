@@ -9,7 +9,7 @@ registry, load-time call-site binding) still binds only against boot-kind-7
 shared libraries. The nanokernel itself — the largest service provider in the
 system — is not a dynamic-link participant: components that want kernel
 services (serial, PCI, channels, scheduler) must embed copies of them
-(`components/display-standalone.in` carries ~200 lines of duplicated
+(`components/display/display-standalone.in` carries ~200 lines of duplicated
 serial/PCI/input stubs), exactly the pattern `docs/kernel-audit.md` flags.
 And loaded components cannot serve each other: the registry is populated only
 from libraries, not from successfully loaded modules.
@@ -61,7 +61,7 @@ loaded at boot from the boot image by kind. Demo set:
 
 ### 4. Standalone shims dissolve
 
-`components/display-standalone.in` drops its duplicated serial/PCI/input
+`components/display/display-standalone.in` drops its duplicated serial/PCI/input
 function copies and declares them as imports (empty-body `interrupt fn`
 stubs); the standalone display SCI binds against the kernel's exports at
 load time. Component-local state (heap mirror, input stubs used before the

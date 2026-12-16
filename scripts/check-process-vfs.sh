@@ -70,13 +70,13 @@ def dhcp_find_opt(bootp: bytes, end: int, code: int) -> int:
 
 
 def main() -> int:
-    process = src("components/process.in")
+    process = src("components/runtime/process.in")
     vfs = src("components/storage/vfs.in")
-    shell = src("components/shell.in")
-    shell_common = src("components/shell-common.in")
+    shell = src("components/shell/shell.in")
+    shell_common = src("components/shell/shell-common.in")
     dhcp = src("components/network/dhcp.in")
-    libc = src("components/libc.in")
-    syscall = src("components/syscall.in")
+    libc = src("components/core/libc.in")
+    syscall = src("components/core/syscall.in")
     posix = src("components/personalities/posix.in")
 
     print("[1/5] Process table / signals...")

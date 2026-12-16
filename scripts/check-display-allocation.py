@@ -15,8 +15,8 @@ root = Path(__file__).resolve().parents[1]
 
 def function(filename, name):
     text = (root / "components" / filename).read_text()
-    if filename == "display.in":
-        text = text + "\n" + (root / "components" / "display-spdp.in").read_text()
+    if filename == "display/display.in":
+        text = text + "\n" + (root / "components" / "display/display-spdp.in").read_text()
     start = text.index("fn " + name + "(")
     return text[start : text.index("\n}", start) + 2]
 
@@ -71,9 +71,9 @@ with tempfile.TemporaryDirectory(prefix="space-display-allocation-") as temporar
                 raise SystemExit(f"FAIL {name}/{profile}: {run.stdout}\n{run.stderr}")
             results.append((name, profile))
 
-    for filename in ("memory.in", "display-standalone.in"):
+    for filename in ("core/memory.in", "display/display-standalone.in"):
         for name, start, end, size, valid, next_pointer in cases:
-            kernel = filename == "memory.in"
+            kernel = filename == "core/memory.in"
             source = f"""var heap-next:Int={start};
 var heap-end:Int={end};
 fn panic(message:String)->Void{{throw 9;}}
@@ -88,7 +88,7 @@ fn main()->Int{{
  return 5;
 }}
 """
-            check(filename + "-" + name, source)
+            check(Path(filename).name + "-" + name, source)
     for name, pool_id, size, allocated, calls, expected_pool, expected_size in [
         ("negative", 0, -32, 888, 0, 777, 32),
         ("zero", 0, 0, 888, 0, 777, 32),
@@ -111,7 +111,7 @@ var bad-clear:Int=0;
 fn store64(p:Int,v:Int)->Void{{memory[p]=v;}}
 fn store8(p:Int,v:Int)->Void{{if p<888 || p>=904 || v!=0{{bad-clear=1;}}cleared+=1;}}
 fn alloc(n:Int)->Int{{calls+=1;return {allocated};}}
-{function('display.in', 'dsp-shm-create-pool')}
+{function('display/display.in', 'dsp-shm-create-pool')}
 fn main()->Int{{memory[8]=777;memory[136]=32;
  dsp-shm-create-pool({pool_id},{size});
  if calls!={calls} || memory[8]!={expected_pool} || memory[136]!={expected_size}{{return 1;}}

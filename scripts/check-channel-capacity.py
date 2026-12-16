@@ -11,7 +11,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--in", dest="compiler", required=True)
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
-text = (root / "components/channel.in").read_text()
+text = (root / "components/core/channel.in").read_text()
 
 
 def function(name):

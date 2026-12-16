@@ -3,7 +3,7 @@
 # No QEMU / compiler. Run: bash scripts/check-spdp-protocol.sh
 """Validate protocol/display.in against the compositor's 32-byte SPDP frames.
 
-The kernel parser in components/display.in (dsp-run / dsp-handle-msg) is the
+The kernel parser in components/display/display.in (dsp-run / dsp-handle-msg) is the
 source of truth: four little-endian u64 words, no argc field.
 """
 import os, re, struct, sys
@@ -54,8 +54,8 @@ def main():
     here = os.path.dirname(os.path.abspath(__file__))
     space = os.path.abspath(os.path.join(here, ".."))
     proto_path = os.path.join(space, "protocol", "display.in")
-    display_path = os.path.join(space, "components", "display.in")
-    display_spdp_path = os.path.join(space, "components", "display-spdp.in")
+    display_path = os.path.join(space, "components", "display", "display.in")
+    display_spdp_path = os.path.join(space, "components", "display", "display-spdp.in")
     ci_path = os.path.join(space, ".github", "workflows", "ci.yml")
 
     proto = open(proto_path).read()

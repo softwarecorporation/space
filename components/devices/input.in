@@ -1,6 +1,6 @@
 package space.input
 
-import "../protocol/input.in"
+import "../../protocol/input.in"
 
 // Standalone input component for the Space nanokernel.
 // Collects xHCI USB HID keyboard and PS/2 mouse input in an isolated domain and

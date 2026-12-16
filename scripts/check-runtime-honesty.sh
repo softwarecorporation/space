@@ -82,20 +82,20 @@ def dns_skip_name(pkt: bytes, start: int, end: int, msg: int = 0) -> int:
 def main() -> int:
     network = read("components/network/network.in")
     netstack = read("components/network/netstack.in")
-    pci = read("components/pci.in")
+    pci = read("components/devices/pci.in")
     storage = read("components/storage/storage.in")
-    display = read("components/display.in")
+    display = read("components/display/display.in")
     fs_file = read("components/storage/fs2-file.in")
     fs_block = read("components/storage/fs2-block.in")
     posix = read("components/personalities/posix.in")
-    obj = read("components/object.in")
-    syscall = read("components/syscall.in")
-    channel = read("components/channel.in")
+    obj = read("components/core/object.in")
+    syscall = read("components/core/syscall.in")
+    channel = read("components/core/channel.in")
     dns = read("components/network/dns.in")
-    loader = read("components/sci-loader.in")
+    loader = read("components/runtime/sci-loader.in")
     kernel = read("kernel/kernel-root.in")
-    sched = read("components/sched.in")
-    shell = read("components/shell.in")
+    sched = read("components/core/sched.in")
+    shell = read("components/shell/shell.in")
 
     print("[1/6] TCP is one global connection; ISN and close are honest...")
     for name in (
@@ -261,7 +261,7 @@ def main() -> int:
     check(
         "kernel channel/domain/storage/net paths do not consult cap-check",
         "cap-check(" not in channel
-        and "cap-check(" not in read("components/domain.in")
+        and "cap-check(" not in read("components/core/domain.in")
         and "cap-check(" not in storage
         and "cap-check(" not in network
         and "cap-check(" not in netstack,
@@ -311,14 +311,14 @@ def main() -> int:
         and "idt-set-user" in syscall
         and "0x00AFFA000000FFFF" in read("boot/multiboot.asm"),
     )
-    domain = read("components/domain.in")
+    domain = read("components/core/domain.in")
     check(
         "SCI guests get exclusive user PML4s instead of a 4 GiB clone",
         "fn create-user-domain-pml4" in domain
         and "store64(dst-pd, 0x83)" not in domain
         and "fn domain-map-trampoline" in domain
         and "domain-create-user()" in loader
-        and "domain-create-user()" in read("components/process.in"),
+        and "domain-create-user()" in read("components/runtime/process.in"),
     )
 
     print("[6/6] Syscall channel handles remain raw pointers...")

@@ -17,7 +17,7 @@ root = pathlib.Path(__file__).resolve().parents[1]
 out = pathlib.Path(a.build_dir).resolve()
 out.mkdir(parents=True, exist_ok=True)
 # Exercise actual close logic independently of rendering, including focused-close policy.
-text = (root/'components/display.in').read_text()
+text = (root/'components/display/display.in').read_text()
 start = text.index('fn comp-win-close(')
 close_function = text[start:text.index('\n}', start)+2]
 for focus, closed, expected in [(1,0,42), (1,1,7), (2,2,42), (0,2,9)]:
@@ -50,7 +50,7 @@ fn main()->Int{{heap[8+24]=9;heap[8+64+24]=42;heap[8+128+24]=7;comp-win-close({c
         assert report.get('success') and report.get('eval_result') == {'Int':42}, report
 # Exercise both actual PS/2 decoders: Ctrl make/break, letters, and nonletters.
 for decoder in ('mouse', 'input'):
-    decoder_text = (root/f'components/{decoder}.in').read_text()
+    decoder_text = (root/f'components/devices/{decoder}.in').read_text()
     functions = []
     begin = decoder_text.index('var ps2-set1-ascii:')
     functions.append(decoder_text[begin:decoder_text.index('\n\n', begin)])

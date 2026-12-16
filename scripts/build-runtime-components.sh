@@ -24,11 +24,11 @@ echo "[1/3] Selecting compiler..."
 echo "[2/3] Selecting kernel and compiling runtime components..."
 KERNEL_BIN="$(IN="$IN" bash "$SCRIPT_DIR/select-kernel.sh" "$BUILD_DIR")"
 
-"$IN" compile --path "$SPACE_DIR/components/display-standalone.in" --entry display-entry \
+"$IN" compile --path "$SPACE_DIR/components/display/display-standalone.in" --entry display-entry \
   --target native --target-triple x86_64-unknown-none --emit sci \
   --base "$DISPLAY_BASE" --out "$BUILD_DIR/display.sci"
 
-"$IN" compile --path "$SPACE_DIR/components/input.in" --entry input-entry \
+"$IN" compile --path "$SPACE_DIR/components/devices/input.in" --entry input-entry \
   --target native --target-triple x86_64-unknown-none --emit sci \
   --base "$INPUT_BASE" --out "$BUILD_DIR/input.sci"
 "$IN" compile --path "$SPACE_DIR/components/storage/volume.in" --entry volume-entry \

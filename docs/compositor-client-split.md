@@ -2,7 +2,7 @@
 
 - **Status**: groundwork (design + first proof behind a check)
 - **Date**: 2026-08-13
-- **Scope**: `components/display.in`, `protocol/display.in`, SCI loader / domains
+- **Scope**: `components/display/display.in`, `protocol/display.in`, SCI loader / domains
 
 ## Shell and layout boundary (2026-10-19)
 
@@ -19,10 +19,10 @@ kernel-linked window demo establishes isolated SCI desktop services.
 ## Problem
 
 Today every compositor window lives in the kernel's address space. The window
-manager (`comp-*` in `components/display.in`) is kernel-linked: window records,
+manager (`comp-*` in `components/display/display.in`) is kernel-linked: window records,
 terminal ring buffers, the ~8 MB backbuffer, and the cursor all sit in the
 kernel heap/identity map. The surface pipeline (`dsp-*` in
-`components/display-spdp.in`) uses a wire protocol (`protocol/display.in`, SPDP), and
+`components/display/display-spdp.in`) uses a wire protocol (`protocol/display.in`, SPDP), and
 a bounded SCI producer now exercises complete frame transport. The persistent loop
 (`dsp-run`) blocks on `hlt()` with no wakeup source after `preempt-stop`.
 
@@ -30,9 +30,9 @@ The goal is a model where **SCI components own surfaces** in their own memory
 domains and a compositor **blits** them. Space already has the two primitives
 this needs:
 
-- **Channels** (`components/channel.in`) — typed ring buffers, including
+- **Channels** (`components/core/channel.in`) — typed ring buffers, including
   cross-domain shared-page channels, for SPDP messages (32-byte fixed frames).
-- **Memory domains** (`components/domain.in`) — per-component page tables with
+- **Memory domains** (`components/core/domain.in`) — per-component page tables with
   `domain-create-shared-page` for exporting a surface to the compositor.
 
 No new IPC mechanism should be invented. SPDP over a cross-domain channel +
@@ -164,8 +164,8 @@ other-surface and reattachment controls.
 ### Checked presentation of one client-owned backing
 
 The legacy compositor and the single-owner model share the 32-bit-pixel extent
-check in [`display-spdp.in`](../components/display-spdp.in). The supervisor-side
-[model](../components/display-spdp-owned.in) consumes existing four-word SPDP
+check in [`display-spdp.in`](../components/display/display-spdp.in). The supervisor-side
+[model](../components/display/display-spdp-owned.in) consumes existing four-word SPDP
 frames. It is compiled separately: the boot image exports linked functions, so
 importing privileged registration into that image is not a private API boundary.
 The model is neither a new channel nor a guest-callable entry point.

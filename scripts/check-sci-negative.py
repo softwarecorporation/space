@@ -20,8 +20,8 @@ parser.add_argument("--in", dest="compiler", required=True)
 args = parser.parse_args()
 
 root = Path(__file__).resolve().parent.parent
-loader = (root / "components/sci-loader.in").read_text()
-libc = (root / "components/libc.in").read_text()
+loader = (root / "components/runtime/sci-loader.in").read_text()
+libc = (root / "components/core/libc.in").read_text()
 
 names = [
     "strcmp",

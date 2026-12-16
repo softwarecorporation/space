@@ -1,6 +1,6 @@
 package space.display
 
-import "text-utf8.in"
+import "../text/text-utf8.in"
 
 // ============================================================================
 // Space Multi-Typeface, UTF-8 Shaping/Measurement, and Glyph Cache Contract
