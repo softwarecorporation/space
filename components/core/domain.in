@@ -36,7 +36,7 @@ fn domain-init() -> void {
   // globals in low memory and overwrite it. Relocate the kernel PML4 to a
   // heap frame before any kernel code can corrupt the page tables.
   let kernel-pml4 = frame-alloc()
-  cpu-mem-copy64(kernel-pml4, 0x1000, 512)
+  mem-copy64(kernel-pml4, 0x1000, 512)
   cr3-write(kernel-pml4)
   store64(0x40B8, kernel-pml4)
   let cr3-slot = load64(0x40F8)
@@ -47,7 +47,7 @@ fn domain-init() -> void {
   if tss != 0 {
     let kstack = alloc(8192)
     store64(tss + 4, kstack + 8192)
-    cpu-load-tr(GDT-TSS-SEL)
+    ltr(GDT-TSS-SEL)
   }
   cpu-init-syscall-msrs()
   store64(domain-table + 0, kernel-pml4)
@@ -119,7 +119,7 @@ fn create-shared-domain-pml4() -> Int {
   while j < 4 {
     let src-pd = load64(src-pdpt + j * 8) & -4096
     let dst-pd = frame-alloc()
-    cpu-mem-copy64(dst-pd, src-pd, 512)
+    mem-copy64(dst-pd, src-pd, 512)
     store64(dst-pdpt + j * 8, dst-pd | 3)
     j = j + 1
   }
@@ -281,7 +281,7 @@ fn domain-run-user(domain: Int, entry: Int, arg: Int, sp: Int, handler: Int, ent
   if args == 0 { args = (alloc(DOMAIN-MAIN-TEXT + 8 + 8 * DOMAIN-MAIN-TEXT-LIMIT + 15) + 15) & -16 }
   if parent != 0 { domain-child-args = args }
   domain-syscall-args = args
-  cpu-mem-fill64(args, 0, DOMAIN-MAIN-TEXT / 8 + 1)
+  mem-fill64(args, 0, DOMAIN-MAIN-TEXT / 8 + 1)
   store64(args + 40, args + DOMAIN-FX + 512)
   store64(0x4160, domain-select-user)
   store64(args, entry)
@@ -399,7 +399,7 @@ fn domain-page-flags(domain: Int, virt: Int) -> Int {
 fn domain-create-shared-page(dom-a: Int, dom-b: Int, virt-a: Int, virt-b: Int) -> Int {
   let page = frame-alloc()
   if page == 0 { return 0 }
-  cpu-mem-fill64(page, 0, 512)
+  mem-fill64(page, 0, 512)
   domain-map-user-data(dom-a, virt-a, page)
   domain-map-user-data(dom-b, virt-b, page)
   return page

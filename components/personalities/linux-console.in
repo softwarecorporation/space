@@ -60,7 +60,7 @@ fn linux-console-load(image: Int, size: Int) -> Int {
   elf-writable = writable
   elf-end = next
   elf-backing = (alloc(next - ELF-BASE + ELF-HEAP + 4095) + 4095) & -4096
-  cpu-mem-fill64(elf-backing, 0, (next - ELF-BASE + ELF-HEAP) / 8)
+  mem-fill64(elf-backing, 0, (next - ELF-BASE + ELF-HEAP) / 8)
   for i in 0..count {
     let ph = image + 64 + i * 56
     if load32(ph) != 1 { continue }
@@ -89,7 +89,7 @@ fn linux-console-load(image: Int, size: Int) -> Int {
 }
 
 fn linux-console-reset(image: Int) -> void {
-  cpu-mem-fill64(elf-backing + elf-writable - ELF-BASE, 0, (elf-end + ELF-HEAP - elf-writable) / 8)
+  mem-fill64(elf-backing + elf-writable - ELF-BASE, 0, (elf-end + ELF-HEAP - elf-writable) / 8)
   let count = load32(image + 56) & 65535
   for i in 0..count {
     let ph = image + 64 + i * 56

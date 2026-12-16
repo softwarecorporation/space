@@ -927,7 +927,7 @@ fn sci-volume-nvme-load(heap-frames: Int) -> Int {
     if nvme-read(VOLUME-NVME-LBA + i * 8, 8, storage-data-page) != 0 {
       return -1
     }
-    cpu-mem-copy64(load64(heap-frames + (i + 2) * 8), storage-data-page, 512)
+    mem-copy64(load64(heap-frames + (i + 2) * 8), storage-data-page, 512)
     i = i + 1
   }
   return 0
@@ -936,7 +936,7 @@ fn sci-volume-nvme-load(heap-frames: Int) -> Int {
 fn sci-volume-nvme-flush(heap-frames: Int) -> Int {
   let i = 0
   while i < 256 {
-    cpu-mem-copy64(storage-data-page, load64(heap-frames + (i + 2) * 8), 512)
+    mem-copy64(storage-data-page, load64(heap-frames + (i + 2) * 8), 512)
     if nvme-write(VOLUME-NVME-LBA + i * 8, 8, storage-data-page) != 0 {
       return -1
     }

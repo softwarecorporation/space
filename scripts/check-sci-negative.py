@@ -55,7 +55,7 @@ for name in names:
         idx += 1
     body = module[start:idx]
     body = re.sub(r"^\s*serial-[\w-]+\(.*\)\s*$\n?", "", body, flags=re.MULTILINE)
-    body = re.sub(r"^\s*cpu-mem-fill64\(.*\)\s*$\n?", "", body, flags=re.MULTILINE)
+    body = re.sub(r"^\s*mem-fill64\(.*\)\s*$\n?", "", body, flags=re.MULTILINE)
     body = body.replace('"sci-guest"', "7000")
     functions.append(body)
 

@@ -17,21 +17,6 @@ const GDT-TSS-SEL = 0x28
 // Clear TF, IF, DF, NT and AC before running privileged code on SYSCALL.
 const SYSCALL-FMASK-FLAGS = 0x44700
 
-fn cpu-load-tr(selector: Int) -> void {
-  ltr(selector)
-  return
-}
-
-fn cpu-mem-fill64(dst: Int, val64: Int, qwords: Int) -> void {
-  mem-fill64(dst, val64, qwords)
-  return
-}
-
-fn cpu-mem-copy64(dst: Int, src: Int, qwords: Int) -> void {
-  mem-copy64(dst, src, qwords)
-  return
-}
-
 var cpu-scratch: Int = 0
 
 // Fill one non-zero 64-bit hardware random word on success. Leaves `out`

@@ -756,7 +756,7 @@ fn darwin-omit-unused(image: Int, idx: Int) -> Void {
 
 fn darwin-select-providers(port: Int, image: Int) -> Int {
   if darwin-provider-rows == 0 { darwin-provider-rows = alloc(DARWIN-PROVIDER-COUNT * 16) }
-  cpu-mem-fill64(darwin-provider-rows, 0, DARWIN-PROVIDER-COUNT * 2)
+  mem-fill64(darwin-provider-rows, 0, DARWIN-PROVIDER-COUNT * 2)
   darwin-dylib-ordinal = 0
   darwin-dylib-load-section = 0
   darwin-dylib-category-slot = 0
@@ -1272,16 +1272,16 @@ fn darwin-app-finish(mapped: Int) -> void {
     darwin-release-pages(mapped, darwin-malloc-pages, DARWIN-MALLOC-VA - 4096, 1 + DARWIN-MALLOC-BYTES / 4096)
   }
   if darwin-file-pages != 0 { darwin-release-pages(mapped, darwin-file-pages, DARWIN-FILE-VA, DARWIN-FILE-SPAN / 4096) }
-  if darwin-worker-stack != 0 { cpu-mem-fill64(darwin-worker-stack, 0, DARWIN-WORKER-SIZE / 8) }
-  if darwin-queue-page != 0 { cpu-mem-fill64(darwin-queue-page, 0, 512) }
+  if darwin-worker-stack != 0 { mem-fill64(darwin-worker-stack, 0, DARWIN-WORKER-SIZE / 8) }
+  if darwin-queue-page != 0 { mem-fill64(darwin-queue-page, 0, 512) }
   darwin-release-pages(mapped, darwin-app-pages, DARWIN-APP-BASE, 8192)
   if darwin-dylib-ordinal != 0 { darwin-release-pages(mapped, darwin-dylib-pages, DARWIN-DYLIB-VA, DARWIN-DYLIB-LIMIT / 4096) }
-  cpu-mem-fill64(darwin-app-stack - DARWIN-STACK-EXTRA, 0, (darwin-private-size() + DARWIN-STACK-EXTRA) / 8)
+  mem-fill64(darwin-app-stack - DARWIN-STACK-EXTRA, 0, (darwin-private-size() + DARWIN-STACK-EXTRA) / 8)
   store64(darwin-app-path + 4080, 0)
   let rx = load64(darwin-app-path + 4088)
   for idx in 0..DARWIN-PROVIDER-COUNT {
     let page = load64(darwin-provider-rows + idx * 16)
-    if page != 0 && (rx & (1 << idx)) == 0 { cpu-mem-fill64(page, 0, 512) }
+    if page != 0 && (rx & (1 << idx)) == 0 { mem-fill64(page, 0, 512) }
   }
 }
 
@@ -1415,7 +1415,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
     if domain <= 0 { serial-write-cstr(port, "darwin: no free domain\n"); return }
     darwin-app-domain = domain
     darwin-app-pages = alloc(8192 * 8)
-    cpu-mem-fill64(darwin-app-pages, 0, 8192)
+    mem-fill64(darwin-app-pages, 0, 8192)
     darwin-app-stack = ((alloc(private-size + DARWIN-STACK-EXTRA + 4095) + 4095) & -4096) + DARWIN-STACK-EXTRA
     domain-map-user-support(domain)
     // Copy only the path; the loader owns the guest image directory at the end.
@@ -1429,7 +1429,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
     if path-source != 0 { memcpy(darwin-app-path, path-source, 1040) }
     if darwin-dylib-ordinal != 0 {
       darwin-dylib-pages = alloc(DARWIN-DYLIB-LIMIT / 512)
-      cpu-mem-fill64(darwin-dylib-pages, 0, DARWIN-DYLIB-LIMIT / 4096)
+      mem-fill64(darwin-dylib-pages, 0, DARWIN-DYLIB-LIMIT / 4096)
       store32(darwin-app-path + 4076, DARWIN-DYLIB-VA)
       store32(darwin-app-path + 4072, darwin-dylib-category-slot)
     }
@@ -1480,7 +1480,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
     darwin-map-library-data(domain, 8, 192)  // ApplicationServices or CoreFoundation
     darwin-map-library-data(domain, 10, 512) // Carbon
   }
-  cpu-mem-fill64(darwin-app-stack - DARWIN-STACK-EXTRA, 0, (private-size + DARWIN-STACK-EXTRA) / 8)
+  mem-fill64(darwin-app-stack - DARWIN-STACK-EXTRA, 0, (private-size + DARWIN-STACK-EXTRA) / 8)
   let sp = darwin-app-arguments(args, load64(darwin-app-plan + 8))
   if sp == 0 { serial-write-cstr(port, "darwin: expected 1 to 32 arguments\n"); return }
   let scratch = darwin-app-plan + DARWIN-LI-PLAN-SIZE
@@ -1496,7 +1496,7 @@ fn darwin-linked-command(port: Int, args: Int) -> void {
   }
   if darwin-worker-bound != 0 && darwin-worker-stack == 0 {
     darwin-worker-stack = (alloc(DARWIN-WORKER-SIZE + 4095) + 4095) & -4096
-    cpu-mem-fill64(darwin-worker-stack, 0, DARWIN-WORKER-SIZE / 8)
+    mem-fill64(darwin-worker-stack, 0, DARWIN-WORKER-SIZE / 8)
     darwin-map-private(DARWIN-WORKER-VA, darwin-worker-stack, DARWIN-WORKER-SIZE)
   }
   if darwin-dylib-ordinal != 0 { darwin-map-pages(darwin-dylib-plan, darwin-dylib-pages, 1) }

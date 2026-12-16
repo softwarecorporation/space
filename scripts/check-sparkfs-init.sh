@@ -102,8 +102,8 @@ static int64_t load64(int64_t p) { int64_t v; memcpy(&v, (void *)(intptr_t)p, 8)
 static void store8(int64_t p, int64_t v) { *(uint8_t *)(intptr_t)p = v; }
 static void store32(int64_t p, int64_t v) { uint32_t b = v; memcpy((void *)(intptr_t)p, &b, 4); }
 static void store64(int64_t p, int64_t v) { memcpy((void *)(intptr_t)p, &v, 8); }
-static void cpu_mem_fill64(int64_t dst, int64_t val, int64_t count) { for (int64_t i = 0; i < count; i++) store64(dst + i * 8, val); }
-static void cpu_mem_copy64(int64_t dst, int64_t src, int64_t count) { memcpy((void *)(intptr_t)dst, (const void *)(intptr_t)src, (size_t)count * 8); }
+static void mem_fill64(int64_t dst, int64_t val, int64_t count) { for (int64_t i = 0; i < count; i++) store64(dst + i * 8, val); }
+static void mem_copy64(int64_t dst, int64_t src, int64_t count) { memcpy((void *)(intptr_t)dst, (const void *)(intptr_t)src, (size_t)count * 8); }
 static int64_t nvme_read(int64_t lba, int64_t count, int64_t buf) { reads++; if (read_error) return -1; if (lba < 0 || count != 8 || (lba + count) * 512 > sizeof(disk)) abort(); memcpy((void *)(intptr_t)buf, disk + lba * 512, count * 512); return 0; }
 static int64_t nvme_write(int64_t lba, int64_t count, int64_t buf) { if (lba < 0 || count != 8 || (lba + count) * 512 > sizeof(disk)) abort(); writes++; memcpy(disk + lba * 512, (void *)(intptr_t)buf, count * 512); return 0; }
 '''

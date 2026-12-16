@@ -141,7 +141,7 @@ def main() -> int:
     check(
         "SCI guests use exclusive user PML4s; shared domains still copy PDPT[0..3]",
         "while j < 4" in shared
-        and "cpu-mem-copy64(dst-pd, src-pd, 512)" in shared
+        and "mem-copy64(dst-pd, src-pd, 512)" in shared
         and "store64(dst-pdpt + j * 8, dst-pd | 3)" in shared
         and "fn domain-enter-user" in domain
         and "fn domain-create-user" in domain

@@ -99,7 +99,7 @@ fn linux-elf-probe(port: Int) -> void {
     return
   }
   let elf = alloc(64)
-  cpu-mem-fill64(elf, 0, 8)
+  mem-fill64(elf, 0, 8)
   store64(elf, LINUX-ELF-MAGIC)
   let rc = posix-exec-image(port, elf, 64, "helium-probe")
   serial-label-number(port, "linux: ELF execve probe = ", rc)

@@ -293,7 +293,7 @@ fn sci-load-file(port: Int, pathname: Int) -> Int {
   let load-addr = load-arena-alloc(pages * 4096)
 
   // Zero the allocated pages
-  cpu-mem-fill64(load-addr, 0, pages * 512)
+  mem-fill64(load-addr, 0, pages * 512)
 
   let bytes-read = fs-read-file(pathname, load-addr, pages * 4096)
   if bytes-read < image-size {

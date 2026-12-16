@@ -116,9 +116,9 @@ fn darwin-child-run(path: Int, fd: Int, argv: Int) -> Int {
     rc = domain-enter-child(darwin-child-domain, MACH-TEXT + offset, MACH-STACK + 2048, darwin-child-trap)
     darwin-child-role = 0
     darwin-child-output = 0
-    cpu-mem-fill64(darwin-child-text, 0, 512)
+    mem-fill64(darwin-child-text, 0, 512)
     if rc < 0 { rc = -5 }
   }
-  cpu-mem-fill64(darwin-child-stack, 0, 512)
+  mem-fill64(darwin-child-stack, 0, 512)
   return rc
 }

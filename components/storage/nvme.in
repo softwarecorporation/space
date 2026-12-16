@@ -93,7 +93,7 @@ fn nvme-read(lba: Int, count: Int, buf: Int) -> Int {
   }
   let rc = nvme-submit(STORAGE-OP-READ, lba, count)
   if rc == 0 && buf != storage-data-page {
-    cpu-mem-copy64(buf, storage-data-page, count * 64)
+    mem-copy64(buf, storage-data-page, count * 64)
   }
   return rc
 }
@@ -105,7 +105,7 @@ fn nvme-write(lba: Int, count: Int, buf: Int) -> Int {
     }
   }
   if buf != storage-data-page {
-    cpu-mem-copy64(storage-data-page, buf, count * 64)
+    mem-copy64(storage-data-page, buf, count * 64)
   }
   return nvme-submit(STORAGE-OP-WRITE, lba, count)
 }

@@ -610,7 +610,7 @@ fn darwin-sys-pipe(fds: Int) -> Int {
 
 // path fs-stat size into buf (same shape as fstat).
 fn darwin-sys-stat(path: Int, buf: Int) -> Int {
-  cpu-mem-fill64(buf, 0, DARWIN-STAT-SIZE / 8)
+  mem-fill64(buf, 0, DARWIN-STAT-SIZE / 8)
   let sfbuf = alloc(64)
   let st = fs-stat(path, sfbuf)
   if st != 0 {

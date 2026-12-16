@@ -73,6 +73,6 @@ fn console-enter(entry: Int, sp: Int, request-serial: Int, input: Int, trap: Int
   let result = domain-enter-syscall-user(console-domain, entry, 0, CONSOLE-STACK + sp, trap)
   console-input = 0
   domain-set-cap(console-domain, -1)
-  cpu-mem-fill64(console-stack-frame, 0, 512)
+  mem-fill64(console-stack-frame, 0, 512)
   return result
 }

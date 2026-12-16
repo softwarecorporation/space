@@ -104,12 +104,12 @@ fn darwin-mach-run(entry: Int, slot: Int, send-cap: Int, storage-cap: Int) -> In
   domain-set-cap(domain, send-cap)
   mach-active-storage = storage-cap
   mach-active-stack = mach-stacks[slot]
-  cpu-mem-fill64(mach-active-stack, 0, 512)
+  mem-fill64(mach-active-stack, 0, 512)
   let result = domain-enter-syscall-user(domain, entry, name, MACH-STACK + 4088, darwin-user-trap)
   mach-close()
   domain-set-cap(domain, -1)
   mach-active-storage = -1
-  cpu-mem-fill64(mach-active-stack, 0, 512)
+  mem-fill64(mach-active-stack, 0, 512)
   mach-active-stack = 0
   return result
 }

@@ -78,7 +78,7 @@ fn pe-console-load(file: Int, size: Int) -> Int {
   let ro = 0
   let end = 0
   pe-memory = (alloc(pe-size + 4095) + 4095) & -4096
-  cpu-mem-fill64(pe-memory, 0, pe-size / 8)
+  mem-fill64(pe-memory, 0, pe-size / 8)
   memcpy(pe-memory, file, raw)
   for i in 0..3 {
     let sec = opt + 240 + i * 40
@@ -139,7 +139,7 @@ fn pe-console-trap(frame: Int) -> Int {
 }
 
 fn tty-enter(image: Int, entry: Int) -> Int {
-  cpu-mem-fill64(image + pe-writable, 0, (pe-size - pe-writable) / 8)
+  mem-fill64(image + pe-writable, 0, (pe-size - pe-writable) / 8)
   return console-enter(entry, 4056, 0, 0, pe-console-trap)
 }
 
