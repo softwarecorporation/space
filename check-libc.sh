@@ -46,4 +46,8 @@ rm -f "$FIFO"
 
 cat "$SERIAL"
 
-if grep -qF "libc self-test passed" "$SERIAL" 2>/dev/null; then echo "PASS"; else echo "FAIL" >&2; fi
+if [[ $(grep -cF 'libc self-test passed' "$SERIAL") != 1 ]] || grep -qF 'libc self-test FAILED' "$SERIAL"; then
+  echo "FAIL" >&2
+  exit 1
+fi
+echo "PASS"

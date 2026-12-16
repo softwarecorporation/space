@@ -389,13 +389,7 @@ fn shell(port: Int) -> void {
     } else if line-prefix("edit ") >= 0 {
       editor-run(port, shell-path(line + line-prefix("edit ")))
     } else if line-eq("libc") != 0 {
-      let rc = libc-selftest()
-      if rc == 0 {
-        serial-write-cstr(port, "  libc self-test passed")
-      } else {
-        serial-write-cstr(port, "  libc self-test FAILED")
-      }
-      serial-nl(port)
+      libc-selftest()
     } else if line-eq("vfs") != 0 {
       let rc = vfs-selftest()
       if rc != 0 {
