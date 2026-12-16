@@ -23,11 +23,11 @@ MIN_FPS="${MIN_FPS:-30}"
 # Preserve the benchmark's failure status while always stopping our QEMU/reader.
 # With set -e, a failed Python threshold check otherwise skips tail cleanup.
 CATPID=""
+QPID=""
 cleanup() {
-  if [ -S "$MONITOR" ]; then
-    printf 'quit\n' | timeout 2 nc -U "$MONITOR" >/dev/null 2>&1 || true
-  fi
+  if [ -n "$QPID" ]; then kill "$QPID" 2>/dev/null || true; fi
   if [ -n "$CATPID" ]; then kill "$CATPID" 2>/dev/null || true; fi
+  wait "$QPID" "$CATPID" 2>/dev/null || true
   rm -f "$SERIAL_IN" "$SERIAL_OUT" "$MONITOR"
 }
 trap cleanup EXIT
@@ -42,7 +42,8 @@ echo "[2/4] Booting to shell..."
 mkfifo "$SERIAL_IN" "$SERIAL_OUT"
 qemu-system-x86_64 -kernel "$KERNEL" -m 256M -no-reboot \
   -vga std -display none -serial "pipe:$SERIAL_BASE" \
-  -monitor "unix:$MONITOR,server,nowait" -daemonize
+  -monitor "unix:$MONITOR,server,nowait" &
+QPID=$!
 
 timeout 120 cat "$SERIAL_OUT" > "$SERIAL_LOG" &
 CATPID=$!
@@ -60,8 +61,9 @@ for _ in $(seq 1 400); do
 done
 grep -qF "bench elapsed" "$SERIAL_LOG" || { echo "bench did not finish" >&2; exit 1; }
 
-# Finish the screenshot before quitting QEMU on the same monitor connection.
-printf 'screendump "%s"\nquit\n' "$BUILD_DIR/damage.ppm" | timeout 5 nc -U "$MONITOR" >/dev/null 2>&1 || true
+rm -f "$BUILD_DIR/damage.ppm"
+python3 "$SCRIPT_DIR/check-qemu-frame.py" "$MONITOR" "$BUILD_DIR/damage.ppm"
+test -s "$BUILD_DIR/damage.ppm"
 
 echo "[4/4] Checking frame rate..."
 python3 - "$SERIAL_LOG" "$MIN_FPS" <<'PY'
