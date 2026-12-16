@@ -72,6 +72,19 @@ class Frame:
                         for row in range(y, y + height))
 
 
+def check_top_bar(frame):
+    assert frame.getpixel((500, 1)) == frame.getpixel((500, 10)) == (8, 8, 10), "expected flat dark bar"
+    assert frame.getpixel((1500, 10))[0] > frame.getpixel((500, 10))[0], "opaque top bar"
+    # Measure the visible clock, independent of date length and side controls.
+    center = frame.w // 2
+    ink = [(x, y) for x in range(center - 150, center + 150) for y in range(32)
+           if frame.getpixel((x, y))[0] > 100]
+    assert ink, "missing clock"
+    xs, ys = zip(*ink)
+    assert abs((min(xs) + max(xs) + 1) / 2 - center) <= 2, "clock off center"
+    assert abs((min(ys) + max(ys) + 1) / 2 - 16) <= 2, "clock off baseline"
+
+
 def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument("--image", required=True, help="Path to packed standard.bin")
@@ -220,9 +233,7 @@ def main():
         time.sleep(0.15)
         img_gnome = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-desktop.png")
         assert img_gnome.size == (1920, 1080), f"unexpected size {img_gnome.size}"
-        assert img_gnome.getpixel((500, 10)) == (15, 15, 17), "smoked top bar missing"
-        assert img_gnome.getpixel((1500, 10))[0] > img_gnome.getpixel((500, 10))[0], "opaque top bar"
-        assert img_gnome.getpixel((500, 1))[0] > img_gnome.getpixel((500, 10))[0], "missing inner sheen"
+        check_top_bar(img_gnome)
         print("[2/7] Captured GNOME Smoked Glass desktop (1920x1080)")
 
         # GNOME Activities Overview (Ctrl+O)
@@ -308,7 +319,7 @@ def main():
         # GNOME Quick Settings Popover (Ctrl+K)
         send_and_wait_frame(b"\x0b", "m=0 ov=0 qs=1 cal=0")
         img_qs = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-quick-settings.png")
-        assert img_qs.getpixel((1560, 56)) != img_gnome.getpixel((1560, 56)) and img_qs.getpixel((1560, 56))[0] > 40, "Quick Settings card mismatch"
+        assert img_qs.getpixel((1560, 56)) != img_gnome.getpixel((1560, 56)) and 36 <= img_qs.getpixel((1560, 56))[0] <= 51, "Quick Settings card mismatch"
         print("[4/7] Captured GNOME Quick Settings popover")
 
         # GNOME Calendar & Notifications Popover (Ctrl+L)
@@ -326,6 +337,7 @@ def main():
         time.sleep(0.15)
         img_alp = capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-bar.png")
         assert img_alp.getpixel((960, 500)) != img_gnome.getpixel((960, 500)), "Alpenglowed did not repaint"
+        check_top_bar(img_alp)
         print("[6/7] Switched live to Alpenglowed & captured Command Bar")
 
         # Alpenglowed command bar scrolling past 8 visible rows + empty state
@@ -336,7 +348,7 @@ def main():
             mon_cmd(mon, "sendkey down")
             wait_for(serial, buf, f"selection={index}", timeout=5)
         scrolled = capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-scroll.png")
-        assert scrolled.getpixel((596, 644)) == (228, 228, 231), "off-screen selection"
+        assert scrolled.getpixel((600, 644)) == (55, 55, 61) != scrolled.getpixel((600, 604)), "off-screen selection"
         send_and_wait_frame(b"zzz", "bar=1 q=3")
         capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-empty.png")
         send_and_wait_frame(b"\x08\x08\x08", "bar=1 q=0")
@@ -360,6 +372,15 @@ def main():
         key_frame("meta_l-left", "split=50", "alpenglowed-balanced")
         narrow = key_frame("meta_l-left", "split=40", "alpenglowed-narrow")
         assert narrow.getpixel((850, 250)) != tiled.getpixel((850, 250))
+
+        click(56, 16, "ws=1")
+        second = shot("alpenglowed-workspace")
+        # Sample left of the pointer, which overlaps the underline.
+        assert second.getpixel((48, 30)) == tiled.getpixel((16, 30)) == (228, 228, 231)
+        assert second.getpixel((24, 30)) != tiled.getpixel((24, 30))
+        click(24, 16, "ws=0")
+        click(1868, 16, "bar=1")
+        click(1868, 16, "bar=0")
 
         # Escape dismisses the bar before it exits the session.
         key_frame("tab", "m=1 ov=0 qs=0 cal=0 bar=1", "alpenglowed-reopened")

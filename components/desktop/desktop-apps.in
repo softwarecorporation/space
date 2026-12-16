@@ -1113,7 +1113,7 @@ fn app-render-settings(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
     desk-fill-rrect(ax + 38, card-y + 34, card-w - 76, 36, 6, 0x001C1C20)
     desk-stroke-rrect(ax + 38, card-y + 34, card-w - 76, 36, 6, desk-accent())
     desk-text(ax + 14, card-y + 92, desk-cstr-ptr("Alpenglowed"), 15, app-fg())
-    desk-text(ax + 14, card-y + 112, desk-cstr-ptr("Obsidian bar, pills, 2-col tile"), 12, app-muted())
+    desk-text(ax + 14, card-y + 112, desk-cstr-ptr("Search and two-column tiling"), 12, app-muted())
 
     if ch < 312 { return }
     // Accent Tone Picker

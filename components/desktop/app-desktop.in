@@ -5,13 +5,13 @@ package space.app
 // ============================================================================
 // Isolated SCI v2 graphical desktop component (APP-API v1) offering:
 //   1. Nearly 1:1 GNOME Shell (Adwaita Dark) UX — 32px black top bar with
-//      dynamic workspace pills, live CMOS RTC clock + Calendar popover,
+//      workspace indicators, live CMOS RTC clock + Calendar popover,
 //      Quick Settings popover, Libadwaita window chrome, full Activities
 //      Overview with live search + workspace previews + floating Dash, and
 //      Show Apps grid.
-//   2. Alpenglowed desktop option — obsidian canvas, floating status pills,
+//   2. Alpenglowed desktop option — numbered workspaces, centered clock,
 //      centered 750x475 command bar with inline math calculator, inline shell,
-//      SparkFS file search, action capsule bar, and 2-column tiled stage.
+//      SparkFS file search and 2-column tiled stage.
 //   3. Terminal, Files, Text Editor, Calculator, System Monitor, Settings,
 //      Clocks, Hex Inspector, Tasks, Component Graph and Reader.
 //

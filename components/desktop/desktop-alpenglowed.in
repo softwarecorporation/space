@@ -1,21 +1,17 @@
 package space.app
 
 // ============================================================================
-// Space Alpenglowed Desktop Mode (Design Reference: softwarecorporation/alpenglowed)
+// Space Alpenglowed Desktop Mode
 // ============================================================================
-// Keyboard-centric obsidian desktop with floating status pills, centered
-// 750x475 command bar (inline math calculator, inline `> shell`, `/ file`
-// search, 38px rows with #2a2a30 highlight and silver accent, 52px action
-// capsule bar), and 2-column tiled / floating window stage.
+// Workspace strip, command search and two-column tiled or floating windows.
 
 const ALP-SURFACE = 0x001C1C20
 const ALP-BORDER = 0x0047474C
 const ALP-DIVIDER = 0x00252529
-const ALP-ROW-SEL = 0x0048484E
-const ALP-TILE = 0x0025252B
+const ALP-ROW-SEL = 0x0037373D
 const ALP-TEXT-SEC = 0x00B8B8C0
-const ALP-KEYCAP = 0x002A2A30
-const ALP-KEYCAP-BD = 0x0034343B
+const ALP-WS-W = 32
+const ALP-CONTROL-W = 88
 
 // The layout toggle and exit action follow the application roles.
 // Terminal has one session; its app entry already restores that window.
@@ -52,11 +48,6 @@ fn alp-item-title(idx: Int) -> Int {
   return desk-cstr-ptr("Exit Desktop Session")
 }
 
-fn alp-item-kind(idx: Int) -> Int {
-  if idx < APP-COUNT { return desk-cstr-ptr("Application") }
-  return desk-cstr-ptr("Action")
-}
-
 fn alp-item-icon(idx: Int) -> Int {
   if idx < APP-COUNT { return idx }
   return APP-SETTINGS
@@ -81,100 +72,35 @@ fn alp-exec-item(idx: Int) -> void {
   return
 }
 
-// Draw a rounded status pill and return its total width.
-fn alp-draw-pill(x: Int, y: Int, label: Int, val: Int, accent-dot: Int) -> Int {
-  let lw = desk-text-w(label, UI-CAPTION)
-  let vw = 0
-  if val != 0 { vw = desk-text-w(val, UI-CAPTION) + UI-GAP-SM }
-  let dot-w = 0
-  if accent-dot != 0 { dot-w = 14 }
-  let pw = 2 * UI-GAP-MD + dot-w + lw + vw
-  desk-glass(x, y, pw, 30, 15, ALP-SURFACE)
-  desk-stroke-rrect(x, y, pw, 30, 15, ALP-BORDER)
-  let tx = x + UI-GAP-MD
-  if accent-dot != 0 {
-    desk-fill-circle(tx + 3, y + 15, 4, accent-dot)
-    tx += 14
-  }
-  desk-text(tx, y + UI-GAP-SM, label, UI-CAPTION, ALP-TEXT-SEC)
-  if val != 0 {
-    desk-text(tx + lw + 6, y + UI-GAP-SM, val, UI-CAPTION, UI-TEXT)
-  }
-  return pw
-}
-
-// Draw a small keyboard keycap badge.
-fn alp-draw-keycap(x: Int, y: Int, label: Int) -> Int {
-  let tw = desk-text-w(label, 12)
-  let kw = tw + 14
-  if kw < 26 { kw = 26 }
-  desk-fill-rrect(x, y, kw, 24, UI-RADIUS-SM, ALP-KEYCAP)
-  desk-stroke-rrect(x, y, kw, 24, UI-RADIUS-SM, ALP-KEYCAP-BD)
-  desk-text-center(x, y + 5, kw, label, 12, ALP-TEXT-SEC)
-  return kw
-}
-
-// Top Floating Status Pill Strip (Clock, Uptime, Heap, Windows | Layout, Shell, Bar).
 fn alp-render-topbar() -> void {
-  desk-glass(0, 0, desk-fb-w, 46, 0, UI-CANVAS)
-  let y = 10
-  let x = 16
-
-  // Brand pill
-  desk-glass(x, y, 146, 30, 15, ALP-SURFACE)
-  desk-stroke-rrect(x, y, 146, 30, 15, UI-ACTIVE)
-  desk-fill-circle(x + 15, y + 15, 4, UI-ACTIVE)
-  desk-text(x + 26, y + 8, desk-cstr-ptr("ALPENGLOW"), 13, UI-ACTIVE)
-  x += 156
-
-  // Clock pill
-  x += alp-draw-pill(x, y, desk-cstr-ptr("UTC"), desk-short-clock-buf, 0) + 10
-
-  // Uptime pill
-  let up = ticks-now() / 100
-  let p = desk-fmt-dec(term-scratch, up)
-  desk-cstr-copy(term-scratch + p, desk-cstr-ptr("s"), 4)
-  x += alp-draw-pill(x, y, desk-cstr-ptr("UP"), term-scratch, 0) + 10
-
-  // Heap free pill
-  let fm = mem-heap-free() / (1024 * 1024)
-  let p2 = desk-fmt-dec(term-scratch + 32, fm)
-  desk-cstr-copy(term-scratch + 32 + p2, desk-cstr-ptr(" MiB"), 8)
-  x += alp-draw-pill(x, y, desk-cstr-ptr("MEM"), term-scratch + 32, 0x909094) + 10
-
-  // Windows count pill
-  desk-fmt-dec(term-scratch + 64, wm-count-open())
-  alp-draw-pill(x, y, desk-cstr-ptr("WIN"), term-scratch + 64, 0)
-
-  // Right interactive control pills
-  let rx = desk-fb-w - 16
-  // BAR pill
-  let bar-w = 78
-  rx -= bar-w
-  let bar-bd = ALP-BORDER
-  let bar-dot = UI-MUTED
-  if alp-bar-open != 0 { bar-bd = UI-ACTIVE; bar-dot = UI-ACTIVE }
-  desk-glass(rx, y, bar-w, 30, 15, ALP-SURFACE)
-  desk-stroke-rrect(rx, y, bar-w, 30, 15, bar-bd)
-  desk-fill-circle(rx + 15, y + 15, 4, bar-dot)
-  desk-text(rx + 26, y + 8, desk-cstr-ptr("BAR"), 13, UI-TEXT)
-
-  // Layout pill (TILED / FLOAT)
-  let ly-w = 96
-  rx -= ly-w + 10
-  let ly-lbl = desk-cstr-ptr("TILED")
-  let ly-col = UI-ACTIVE
-  if desk-layout-mode == LAYOUT-FLOATING { ly-lbl = desk-cstr-ptr("FLOAT"); ly-col = ALP-TEXT-SEC }
-  desk-glass(rx, y, ly-w, 30, 15, ALP-SURFACE)
-  desk-stroke-rrect(rx, y, ly-w, 30, 15, ALP-BORDER)
-  desk-text-center(rx, y + 8, ly-w, ly-lbl, 13, ly-col)
+  let y = UI-HEADER-SM / 2 - 6
+  desk-glass(0, 0, desk-fb-w, UI-HEADER-SM, 0, UI-CANVAS)
+  let ws = 0
+  while ws < 4 {
+    let x = UI-GAP-SM + ws * ALP-WS-W
+    let fg = UI-MUTED
+    if ws == wm-active-ws {
+      fg = UI-TEXT
+      desk-fill(x + 6, UI-HEADER-SM - 2, ALP-WS-W - 12, 2, UI-ACTIVE)
+    }
+    desk-fmt-dec(desk-num-buf, ws + 1)
+    desk-text-center(x, y, ALP-WS-W, desk-num-buf, UI-BODY, fg)
+    ws += 1
+  }
+  desk-text-center(0, y, desk-fb-w, desk-clock-buf, UI-BODY, UI-TEXT)
+  let rx = desk-fb-w - UI-GAP-SM - ALP-CONTROL-W
+  let layout = desk-cstr-ptr("Floating")
   if desk-layout-mode == LAYOUT-TILED {
-    let n = desk-fmt-dec(term-scratch, wm-left-percent)
+    let n = desk-cstr-copy(term-scratch, desk-cstr-ptr("Tiled  "), 16)
+    n += desk-fmt-dec(term-scratch + n, wm-left-percent)
     store8(term-scratch + n, 37)
     store8(term-scratch + n + 1, 0)
-    desk-text-right(rx - 14, y + 8, term-scratch, 13, UI-TEXT)
-    desk-text-right(rx - 56, y + 8, desk-cstr-ptr("Super + Left / Right"), 13, ALP-TEXT-SEC)
+    layout = term-scratch
   }
+  desk-text-center(rx - ALP-CONTROL-W, y, ALP-CONTROL-W, layout, UI-BODY, ALP-TEXT-SEC)
+  let search = desk-cstr-ptr("Search")
+  if alp-bar-open != 0 { search = desk-cstr-ptr("Dismiss") }
+  desk-text-center(rx, y, ALP-CONTROL-W, search, UI-BODY, UI-TEXT)
   return
 }
 
@@ -198,9 +124,7 @@ fn alp-render-window(idx: Int) -> void {
   if focused != 0 { ttl-col = UI-TEXT }
   desk-text(wx + 36, wy + 8, wm-get(idx, W-TITLE), 14, ttl-col)
 
-  // Minimal close dot/x on right
-  desk-fill-rrect(wx + ww - 28, wy + 6, 20, 20, 6, ALP-TILE)
-  desk-text-center(wx + ww - 28, wy + 8, 20, desk-cstr-ptr("x"), 12, ALP-TEXT-SEC)
+  desk-text-center(wx + ww - 28, wy + 8, 20, desk-cstr-ptr("×"), 15, ALP-TEXT-SEC)
 
   app-render(role, wx + 1, wy + UI-HEADER-SM + 1, ww - 2, wh - UI-HEADER-SM - 2)
   desk-stroke-rrect(wx, wy, ww, wh, 10, bd)
@@ -241,18 +165,19 @@ fn alp-render-command-bar() -> void {
   let bx = (desk-fb-w - bw) / 2
   let by = (desk-fb-h - bh) / 2 - 20
 
-  desk-shadow(bx, by, bw, bh, 14)
-  desk-glass(bx, by, bw, bh, 14, UI-SURFACE)
+  desk-glass(bx, by, bw, bh, UI-RADIUS-LG, ALP-SURFACE)
 
   // 54px Search Header
-  desk-text(bx + 20, by + 16, desk-cstr-ptr(">"), 20, UI-ACTIVE)
   if alp-query-len == 0 {
-    desk-text(bx + 44, by + 18, desk-cstr-ptr("Search apps, > shell command, / files, or math..."), 16, UI-MUTED)
+    desk-fill(bx + 20, by + 17, 1, 20, UI-ACTIVE)
+    desk-text(bx + 26, by + 18, desk-cstr-ptr("Search apps and commands"), 16, UI-MUTED)
+    desk-text-right(bx + bw - 20, by + 20, desk-cstr-ptr("/ Files     > Terminal"), 13, UI-MUTED)
   } else {
-    let tw = desk-text-n(bx + 44, by + 17, alp-query, alp-query-len, 18, UI-TEXT)
-    desk-fill(bx + 46 + tw, by + 15, 2, 22, UI-ACTIVE)
+    let start = 0
+    while start < alp-query-len && desk-text-w(alp-query + start, 16) > bw - 44 { start += 1 }
+    let tw = desk-text(bx + 20, by + 18, alp-query + start, 16, UI-TEXT)
+    desk-fill(bx + 22 + tw, by + 17, 1, 20, UI-ACTIVE)
   }
-  alp-draw-keycap(bx + bw - 58, by + 15, desk-cstr-ptr("ESC"))
   desk-hline(bx + 1, by + 54, bw - 2, ALP-DIVIDER)
 
   let ry = by + 64
@@ -265,11 +190,8 @@ fn alp-render-command-bar() -> void {
 
   // Inline Shell Mode: "> cmd"
   if alp-query-len > 0 && load8(alp-query) == 62 {
-    desk-fill-rrect(bx + 14, ry, bw - 28, 72, 10, ALP-SURFACE)
-    desk-stroke-rrect(bx + 14, ry, bw - 28, 72, 10, ALP-BORDER)
-    desk-text(bx + 28, ry + 12, desk-cstr-ptr("INLINE SPACE SHELL"), 12, UI-ACTIVE)
-    desk-text(bx + 28, ry + 36, desk-cstr-ptr("Press Enter to run in Terminal or evaluate built-in"), 14, UI-TEXT)
-    ry += 84
+    desk-text(bx + 20, ry + 12, desk-cstr-ptr("Run in Terminal"), 15, UI-TEXT)
+    ry += 42
     if alp-shell-has-out != 0 {
       desk-fill-rrect(bx + 14, ry, bw - 28, 44, 8, ALP-ROW-SEL)
       desk-text-mono(bx + 28, ry + 14, alp-shell-out, 64, 0xA7A7AB)
@@ -287,9 +209,7 @@ fn alp-render-command-bar() -> void {
         if first + visible-rows == alp-sel {
           selected = f
           desk-fill-rrect(bx + 10, ry, bw - 20, 38, 8, ALP-ROW-SEL)
-          desk-fill-rrect(bx + 10, ry + 7, 3, 24, 2, UI-ACTIVE)
         }
-        desk-fill-rrect(bx + 22, ry + 8, 22, 22, 5, ALP-TILE)
         desk-fill-rrect(bx + 27, ry + 12, 12, 14, 2, 0x9C9CA0)
         desk-text(bx + 54, ry + 11, nm, 14, UI-TEXT)
         desk-text-right(bx + bw - 24, ry + 12, desk-cstr-ptr("SparkFS File"), 12, UI-MUTED)
@@ -299,16 +219,13 @@ fn alp-render-command-bar() -> void {
       f += 1
     }
   } else {
-    // Live Inline Calculator Hero Card when query evaluates as math
+    // Inline calculation
     if alp-query-len > 0 {
       let mv = desk-calc-eval(alp-query, alp-query-len, 1)
       if desk-calc-err == 0 {
-        desk-fill-rrect(bx + 14, ry, bw - 28, 86, 10, ALP-SURFACE)
-        desk-stroke-rrect(bx + 14, ry, bw - 28, 86, 10, UI-ACTIVE)
-        desk-text(bx + 28, ry + 12, desk-cstr-ptr("CALCULATOR"), 12, UI-MUTED)
-        desk-text-n(bx + 28, ry + 36, alp-query, alp-query-len, 20, ALP-TEXT-SEC)
+        desk-text(bx + 20, ry + 12, desk-cstr-ptr("Result"), 13, UI-MUTED)
         desk-fmt-dec(desk-num-buf, mv)
-        desk-text-right(bx + bw - 30, ry + 26, desk-num-buf, 34, UI-ACTIVE)
+        desk-text(bx + 20, ry + 34, desk-num-buf, 30, UI-TEXT)
         total = 1
         ry = max-y
         visible-rows += 1
@@ -324,14 +241,14 @@ fn alp-render-command-bar() -> void {
         if first + visible-rows == alp-sel {
           selected = i
           desk-fill-rrect(bx + 10, ry, bw - 20, 38, 8, ALP-ROW-SEL)
-          desk-fill-rrect(bx + 10, ry + 7, 3, 24, 2, UI-ACTIVE)
         }
-        desk-fill-rrect(bx + 22, ry + 8, 22, 22, 5, ALP-TILE)
         desk-draw-icon(alp-item-icon(i), bx + 23, ry + 9, 20)
         let fg = UI-TEXT
         if first + visible-rows != alp-sel { fg = 0x00D4D4DC }
-        desk-text(bx + 54, ry + 11, title, 14, fg)
-        desk-text-right(bx + bw - 24, ry + 12, alp-item-kind(i), 12, UI-MUTED)
+        desk-text(bx + 54, ry + 11, title, 15, fg)
+        if i < APP-COUNT && wm-find-role(i) >= 0 {
+          desk-text-right(bx + bw - 24, ry + 12, desk-cstr-ptr("Running"), 13, UI-MUTED)
+        }
         ry += 40
         visible-rows += 1
       }
@@ -366,30 +283,20 @@ fn alp-render-command-bar() -> void {
     desk-text-center(bx, by + 244, bw, desk-cstr-ptr("Try an app name or / to browse SparkFS"), 14, ALP-TEXT-SEC)
   }
 
-  // 52px Bottom Action Capsule Bar
   let fy = by + bh - 52
-  desk-fill-rrect-bot(bx + 1, fy, bw - 2, 51, 13, 0x001A1A1E)
   desk-hline(bx + 1, fy, bw - 2, ALP-DIVIDER)
-  desk-fill-circle(bx + 24, fy + 26, 4, UI-ACTIVE)
-  if total > 0 {
-    let cw = desk-text-dec(bx + 36, fy + 19, alp-sel + 1, 13, UI-TEXT)
-    desk-text(bx + 42 + cw, fy + 19, desk-cstr-ptr("of"), 13, ALP-TEXT-SEC)
-    desk-text-dec(bx + 62 + cw, fy + 19, total, 13, UI-TEXT)
+  if total > 1 {
+    let cw = desk-text-dec(bx + 20, fy + 19, alp-sel + 1, 13, UI-TEXT)
+    desk-text(bx + 26 + cw, fy + 19, desk-cstr-ptr("of"), 13, ALP-TEXT-SEC)
+    desk-text-dec(bx + 46 + cw, fy + 19, total, 13, UI-TEXT)
   }
-
-  // Right keycap action hints
-  let kx2 = bx + bw - 20
-  alp-draw-keycap(kx2 - 34, fy + 14, desk-cstr-ptr("F5"))
-  desk-text-right(kx2 - 42, fy + 19, desk-cstr-ptr("Tile"), 13, ALP-TEXT-SEC)
+  desk-text-right(bx + bw - 20, fy + 19, desk-cstr-ptr("Esc  Dismiss"), 13, UI-MUTED)
   if total > 0 {
-    let kx3 = kx2 - 104
-    alp-draw-keycap(kx3 - 44, fy + 14, desk-cstr-ptr("RET"))
-    let action = desk-cstr-ptr("Open")
-    if load8(alp-query) == 62 { action = desk-cstr-ptr("Run") }
-    desk-text-right(kx3 - 52, fy + 19, action, 13, UI-TEXT)
+    let action = desk-cstr-ptr("Enter  Open")
+    if load8(alp-query) == 62 { action = desk-cstr-ptr("Enter  Run") }
+    desk-text-right(bx + bw - 126, fy + 19, action, 13, UI-TEXT)
   }
-
-  desk-stroke-rrect(bx, by, bw, bh, 14, ALP-BORDER)
+  desk-stroke-rrect(bx, by, bw, bh, UI-RADIUS-LG, ALP-BORDER)
   return
 }
 
@@ -486,15 +393,19 @@ fn alp-activate-selected() -> void {
 }
 
 fn alp-handle-click(mx: Int, my: Int) -> void {
-  // Top floating pill strip clicks (y < 46)
-  if my < 46 {
-    let rx = desk-fb-w - 16
-    if mx >= rx - 78 && mx < rx {
+  if my < desk-topbar-h() {
+    if mx >= UI-GAP-SM && mx < UI-GAP-SM + 4 * ALP-WS-W {
+      wm-switch-ws((mx - UI-GAP-SM) / ALP-WS-W)
+      if desk-layout-mode == LAYOUT-TILED { wm-retile() }
+      return
+    }
+    let rx = desk-fb-w - UI-GAP-SM - ALP-CONTROL-W
+    if mx >= rx && mx < rx + ALP-CONTROL-W {
       alp-bar-open = 1 - alp-bar-open
       desk-dirty = 1
       return
     }
-    if mx >= rx - 184 && mx < rx - 88 {
+    if mx >= rx - ALP-CONTROL-W && mx < rx {
       desk-layout-mode = 1 - desk-layout-mode
       if desk-layout-mode == LAYOUT-TILED { wm-retile() }
       desk-dirty = 1
