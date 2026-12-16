@@ -1,0 +1,40 @@
+package space.darwin.quartzcore
+
+extern c fn qc_strings() -> Int;
+extern c fn qc_unsupported() -> Int;
+
+fn trans_init(receiver: Int, selector: Int) -> Int {
+  store64(receiver + 8, qc_strings()) // fade
+  store64(receiver + 16, 0)
+  return receiver
+}
+
+fn get_type(receiver: Int, selector: Int) -> Int {
+  return load64(receiver + 8)
+}
+
+fn get_subtype(receiver: Int, selector: Int) -> Int {
+  return load64(receiver + 16)
+}
+
+// Copy properties may reuse only immutable objects from their own table.
+// Check identity without reading any caller-supplied string.
+fn constant-index-valid(value: Int, table: Int) -> Bool {
+  return value >= table && value < table + 64 && (value & 15) == (table & 15)
+}
+
+fn set_type(receiver: Int, selector: Int, value: Int) -> Int {
+  if !constant-index-valid(value, qc_strings()) {
+    return qc_unsupported()
+  }
+  store64(receiver + 8, value)
+  return 0
+}
+
+fn set_subtype(receiver: Int, selector: Int, value: Int) -> Int {
+  if value != 0 && !constant-index-valid(value, qc_strings() + 64) {
+    return qc_unsupported()
+  }
+  store64(receiver + 16, value)
+  return 0
+}

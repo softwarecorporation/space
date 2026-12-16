@@ -1,7 +1,8 @@
 ; Guest x86_64 transition descriptors only. No animation scheduling or rendering.
 bits 64
-org 0x5004c000
 default rel
+section .provider progbits alloc exec nowrite align=16
+extern trans_init, get_type, get_subtype, set_type, set_subtype
 %include "darwin-objc-root-layout.inc"
 MSG_SEND equ 0x50003ff0           ; libobjc's fixed guest dispatch trampoline
 
@@ -100,47 +101,23 @@ animation:
     ; If the per-launch arena is full, messaging nil returns nil.
     sub rsp,8
     lea rsi,[alloc_sel]
-    call MSG_SEND
+    mov eax,MSG_SEND
+    call rax
     add rsp,8
     mov rdi,rax
     lea rsi,[init_sel]
-    jmp MSG_SEND
-trans_init:
-    lea rax,[Fade_string]
-    mov [rdi+8],rax
-    mov qword [rdi+16],0
-    mov rax,rdi
-    ret
-get_type:
-    mov rax,[rdi+8]
-    ret
-get_subtype:
-    mov rax,[rdi+16]
-    ret
+    mov eax,MSG_SEND
+    jmp rax
 
-; A copy property can reuse an immutable constant. Accept only exact objects
-; in the appropriate table, plus nil for the nullable subtype. Never borrow
-; an arbitrary caller's string or dereference it to guess its mutability.
-%macro require_constant 2
-    mov rax,rdx
-    sub rax,%1
-    cmp rax,%2-%1
-    jae unsupported
-    test al,15
-    jnz unsupported
-%endmacro
-set_type:
-    require_constant type_strings, subtype_strings
-    mov [rdi+8],rdx
+; The .in setters expect two consecutive tables of four NSString objects.
+%if subtype_strings-type_strings != 64 || strings_end-subtype_strings != 64
+    %error unexpected transition constant layout
+%endif
+global qc_strings, qc_unsupported
+qc_strings:
+    lea rax,[type_strings]
     ret
-set_subtype:
-    test rdx,rdx
-    jz .store
-    require_constant subtype_strings, strings_end
-.store:
-    mov [rdi+16],rdx
-    ret
-unsupported:
+qc_unsupported:
     mov edi,127                  ; existing Darwin unsupported-operation exit
     mov eax,0x2000001
     syscall
@@ -148,5 +125,5 @@ unsupported:
 
 ; All mutable descriptor fields belong to the receiver. Both workers use the
 ; counted libobjc allocator and the same eight immutable NSString constants.
-times 4092-($-$$) db 0
+section .provider_tag progbits alloc noexec nowrite align=1
 db 'QCW1'

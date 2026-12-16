@@ -1570,9 +1570,10 @@ the host layout nor deliver events, handle dead keys or register hot keys.
 The [QuartzCore client](../fixtures/darwin-quartzcore/README.md) creates two
 `CATransition` objects using the inherited `CAAnimation` factory. Their default
 type is fade and subtype nil. Each stores its own type and subtype; the eight
-standard string constants are immutable Foundation objects. The provider
-refuses unsupported string values rather than borrowing a mutable string for
-a copy property. With worker-capable XML Foundation it also supports constructing
+standard string constants are immutable Foundation objects. The [Inlang methods](../services/darwin-quartzcore.in)
+check each object against its property's constant table without reading caller
+memory. The [guest ABI](../services/darwin-quartzcore.asm) owns the tables,
+Objective-C dispatch and unsupported-value exit. With worker-capable XML Foundation it also supports constructing
 and editing separate transitions on main and the default dispatch worker. The
 transition fields live on each instance; the constants are shared read-only.
 These descriptors do not schedule or render an animation.

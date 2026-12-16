@@ -65,6 +65,8 @@ build_darwin_providers() {
         obj=$(compile_darwin_in_provider "$src.in" CopyProcessName "$out/$name-body.o" "$name") || return ;;
       carbon) base=0x50009000; opt=-Oz; limit=8192; body=(-Wl,--defsym,provider_body=0x50181000) ;;
       coreservices) base=0x5000b000; opt=-Oz ;;
+      quartzcore) base=0x5004c000; body=(-Wl,--defsym,provider_tag=0x5004cffc)
+        obj=$(compile_darwin_in_provider "$src.in" trans_init "$out/$name-body.o" "$name") || return ;;
       iokit) base=0x5004d000
         obj=$(compile_darwin_in_provider "$src.in" IODataQueueDequeue "$out/$name-body.o" "$name") || return ;;
     esac
