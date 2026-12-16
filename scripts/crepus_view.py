@@ -9,7 +9,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 OWNERS = {
-    'display': ('space.display', ('launcher-row', 'launcher-empty', 'launcher-footer')),
+    'display': ('space.display', ('launcher-row', 'launcher-empty', 'launcher-footer', 'launcher-search')),
     'desktop': ('space.app', ('files-open', 'files-row', 'gnome-result', 'alp-result',
                               'reader-header', 'reader-status', 'reader-message')),
 }
@@ -72,6 +72,15 @@ def validate(node):
         for child in node['children']:
             require(child['kind'] == 'text', 'expected a text child')
             validate(child)
+    elif kind == 'input':
+        keys(node, 'kind bind placeholder secure multiline style')
+        require(node['bind'] == 'query', 'unbound input')
+        require(node['secure'] is False and node['multiline'] is False, 'expected plain single-line input')
+        hint = node['placeholder']
+        require(isinstance(hint, str) and 0 < len(hint.encode()) <= 96 and hint.isprintable(),
+                'expected a printable placeholder of 1 to 96 UTF-8 bytes')
+        s = style(node, 'inputType fontSize foregroundColor')
+        require(s.get('inputType', 'text') in ('search', 'text'), 'unsupported input type')
     elif kind == 'button':
         keys(node, 'kind label labelParts onClick style')
         require(node['onClick'] == 'open', 'unbound button action')
@@ -90,10 +99,11 @@ def embed(path, package):
     node, = ir['root']
     validate(node)
     require((node['kind'] == 'button') == (path.stem == 'files-open'), 'control does not match host bindings')
-    data = json.dumps(ir, separators=(',', ':'))
-    require('\\' not in data and len(data) <= 8192, 'expected compact IR without escaped strings, at most 8192 bytes')
+    require((node['kind'] == 'input') == (path.stem == 'launcher-search'), 'input does not match host bindings')
+    data = json.dumps(ir, separators=(',', ':'), ensure_ascii=False)
+    require('\\' not in data and len(data.encode()) <= 8192, 'expected compact IR without escaped strings, at most 8192 bytes')
     return (f'package {package}\n\n// Native View IR from ui/{path.name} via scripts/crepus_view.py.\n'
-            f'const VIEW-{path.stem.upper()} = {json.dumps(data)}\n').encode()
+            f'const VIEW-{path.stem.upper()} = {json.dumps(data, ensure_ascii=False)}\n').encode()
 
 
 def main():

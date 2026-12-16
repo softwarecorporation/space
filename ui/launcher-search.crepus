@@ -1,0 +1,1 @@
+input type="search" bind=query placeholder="Search windows and commands…" text-[16px] text-[#f4f4f5]

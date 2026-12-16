@@ -52,8 +52,8 @@ def check_reader(compiler, ir):
     row = view('div flex flex-row items-center justify-between gap-2 p-1\n' + lines)
     # The recording surface models each string pointer as its measured width.
     # Tuple order: x, center y, exclusive right, binding, pixel size, color.
-    def paint(ptr, w, h, title, expected):
-        checks.append(f'calls = 0; view-paint({ptr}, 11, 23, {w}, {h}, {title}, 18, 0);')
+    def paint(ptr, w, h, title, expected, b=18, c=0):
+        checks.append(f'calls = 0; view-paint({ptr}, 11, 23, {w}, {h}, {title}, {b}, {c});')
         checks.append(f'if calls != {len(expected)} {{ return {len(checks) + 100} }}')
         for i, values in enumerate(expected):
             for j, value in enumerate(values):
@@ -67,17 +67,57 @@ def check_reader(compiler, ir):
                                (77, 78, 107, 30, 12, 0x334455)])
     paint(row, 64, 32, 90, [(15, 39, 45, 90, 14, 0x112233), (53, 39, 71, 18, 10, 0xabcdef)])
     paint(row, 30, 32, 90, [(19, 39, 37, 18, 10, 0xabcdef)])
+
+    # Exercise the actual packed UTF-8 literal, including the two JSON quoting layers.
+    search_path = crepus_view.ROOT / 'ui/launcher-search.crepus'
+    packed = crepus_view.embed(search_path, 'space.display').decode()
+    data = json.loads(packed.split(' = ', 1)[1])
+    search = store(data)
+    node = json.loads(data)['root'][0]
+    hint = node['placeholder'].encode()
+    query = store('util')
+    scratch = store('!' * 99) + 1
+    store_query = store('query')
+    checks.append('scale = 3;')
+    checks.append(f'if view-input-size({search}) != 24 || view-input-size({message}) != 0 {{ return {100+len(checks)} }}')
+    paint(search, 91, 32, query, [(11, 39, 102, query, 24, 0xf4f4f5)], scratch, 0xa1a1aa)
+    checks.append(f'if load8({scratch}) != 33 {{ return {100+len(checks)} }}')
+    checks.append(f'store8({query}, 0);')
+    paint(search, 91, 32, query, [(11, 39, 102, scratch, 24, 0xa1a1aa)], scratch, 0xa1a1aa)
+    for i, byte in enumerate(hint + b'\0'):
+        checks.append(f'if load8({scratch+i}) != {byte} {{ return {100+len(checks)} }}')
+    # A multibyte code point can end exactly at the limit, never beyond it.
+    full = 'x' * 93 + '…'
+    for value in (full, full + 'x', 'a"b', 'a\\b', 'a\nb'):
+        doc = {'version': 7, 'root': [dict(node, placeholder=value)]}
+        with patch('subprocess.check_output', return_value=json.dumps(doc)):
+            try:
+                literal = crepus_view.embed(search_path, 'space.display').decode()
+            except ValueError:
+                if value == full:
+                    raise
+            else:
+                if value != full:
+                    sys.exit(f'packager accepted unsafe placeholder {value!r}')
+                limit = store(json.loads(literal.split(' = ', 1)[1]))
+    paint(limit, 91, 32, query, [(11, 39, 102, scratch, 24, 0xa1a1aa)], scratch, 0xa1a1aa)
+    for index, byte in [(-1, 33), (95, 166), (96, 0), (97, 33)]:
+        checks.append(f'if load8({scratch+index}) != {byte} {{ return {100+len(checks)} }}')
+    paint(search, 91, 32, query, [], 0, 0xa1a1aa)
     store_title, store_detail = store('title'), store('detail')
     source = f"""var heap:[Int]=[{','.join(map(str, heap))}];
 fn load8(p:Int)->Int{{return heap[p];}}
+fn store8(p:Int,v:Int)->Void{{heap[p]=v;}}
+var scale:Int=2;
 var calls:Int=0;
 var draws:[Int]=[{','.join(['0'] * 24)}];
 fn view-bind(key:Int,a:Int,b:Int,c:Int)->Int{{
+    if view-is(key,{store_query})!=0 {{return a;}}
     if view-is(key,{store_title})!=0 {{return a;}}
     if view-is(key,{store_detail})!=0 {{return b;}}
     return 0;
 }}
-fn view-size(px:Int)->Int{{return px;}}
+fn view-size(px:Int)->Int{{return px*scale/2;}}
 fn view-measure(s:Int,px:Int)->Int{{return s;}}
 fn view-fill(x:Int,y:Int,w:Int,h:Int,r:Int,color:Int)->Void{{return;}}
 fn view-text(x:Int,cy:Int,right:Int,s:Int,px:Int,color:Int)->Void{{
@@ -126,4 +166,4 @@ for version in INCOMPATIBLE:
         else:
             sys.exit(f'packager accepted version {version!r}')
 check_reader(args.compiler, ir)
-print('PASS: v7 text, column and row layout; packager and reader reject v5, v8, v70 and string versions')
+print('PASS: v7 input, text, column and row layout; packager and reader reject v5, v8, v70 and string versions')

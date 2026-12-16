@@ -108,6 +108,31 @@ fn view-offset(align: Int, free: Int) -> Int {
   return 0
 }
 
+// Caret and scrolling use the same scaled size as the input text.
+fn view-input-size(ir: Int) -> Int {
+  let node = view-root(ir)
+  if view-is(view-get(node, "kind"), "input") == 0 { return 0 }
+  return view-size(view-pixels(view-get(node, "style"), "fontSize"))
+}
+
+// The surface lends 97 bytes separate from its query. Only the placeholder
+// needs a copy: the native text API expects a NUL terminator, not a JSON quote.
+fn view-placeholder(node: Int, scratch: Int) -> Int {
+  let p = view-get(node, "placeholder")
+  if p == 0 || scratch == 0 { return 0 }
+  if load8(p) != 34 { return 0 }
+  for i in 0..97 {
+    let ch = load8(p + 1 + i)
+    if ch == 34 {
+      store8(scratch + i, 0)
+      return scratch
+    }
+    if ch == 0 || ch == 92 || i == 96 { return 0 }
+    store8(scratch + i, ch)
+  }
+  return 0
+}
+
 // The surface supplies bounds, live bindings, font scale and clipped drawing.
 // No input dispatch or state mutation happens while traversing the view.
 fn view-paint(ir: Int, x: Int, y: Int, w: Int, h: Int, a: Int, b: Int, c: Int) -> void {
@@ -125,6 +150,18 @@ fn view-paint(ir: Int, x: Int, y: Int, w: Int, h: Int, a: Int, b: Int, c: Int) -
   let bg = view-get(style, "backgroundColor")
   if bg != 0 { view-fill(x, y, w, h, view-pixels(style, "cornerRadius"), view-color(bg)) }
   let cy = y + h / 2
+  if view-is(kind, "input") != 0 {
+    let query = view-bind(view-get(node, "bind"), a, b, c)
+    if query == 0 { return }
+    let ink = view-color(view-get(style, "foregroundColor"))
+    if load8(query) == 0 {
+      query = view-placeholder(node, b)
+      if query == 0 { return }
+      ink = c
+    }
+    view-text(x, cy, x + w, query, view-size(view-pixels(style, "fontSize")), ink)
+    return
+  }
   if view-is(kind, "button") != 0 || view-is(kind, "text") != 0 {
     let key = view-get(node, "bind")
     if view-is(kind, "button") != 0 {
