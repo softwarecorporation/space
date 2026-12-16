@@ -1,0 +1,25 @@
+package space.ui
+
+// Opaque RGB. Each surface owner handles compositing and output scaling.
+const UI-CANVAS = 0x0008080A
+const UI-SURFACE = 0x00141417
+const UI-RAISED = 0x0028282D
+const UI-BORDER = 0x003F3F46
+const UI-MUTED = 0x00A1A1AA
+const UI-ACTIVE = 0x00E4E4E7
+const UI-TEXT = 0x00F4F4F5
+const UI-INK = 0x000E0E10
+
+// Logical pixels at 100%.
+const UI-GAP-SM = 8
+const UI-GAP-MD = 12
+const UI-GAP-LG = 16
+const UI-RADIUS-SM = 6
+const UI-RADIUS-MD = 8
+const UI-RADIUS-LG = 12
+const UI-HEADER-SM = 32
+const UI-HEADER-MD = 38
+const UI-CAPTION = 13
+const UI-BODY = 14
+const UI-LABEL = 16
+const UI-HEADING = 20
