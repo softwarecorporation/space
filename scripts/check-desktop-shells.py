@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """End-to-end QEMU visual & interaction gate for Space's SCI v2 desktop shell
-(GNOME Shell Smoked Glass, Alpenglowed mode, live switching, and expanded apps).
+(Orbit, Alpenglowed mode, live switching, and expanded apps).
 """
 import argparse
 import os
@@ -226,34 +226,34 @@ def main():
             mouse("mouse_button 1", marker)
             mouse("mouse_button 0")
 
-        # Launch GNOME Shell desktop
+        # Launch Orbit desktop
         buf[0] = ""
-        serial.sendall(b"desktop gnome\n")
+        serial.sendall(b"desktop orbit\n")
         wait_for(serial, buf, "desktop-sci: frame ready", timeout=25.0)
         time.sleep(0.15)
         img_gnome = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-desktop.png")
         assert img_gnome.size == (1920, 1080), f"unexpected size {img_gnome.size}"
         check_top_bar(img_gnome)
-        print("[2/7] Captured GNOME Smoked Glass desktop (1920x1080)")
+        print("[2/7] Captured Orbit desktop (1920x1080)")
 
-        # GNOME Activities Overview (Ctrl+O)
+        # Orbit Activities Overview (Ctrl+O)
         send_and_wait_frame(b"\x0f", "m=0 ov=1 qs=0 cal=0")
         img_ov = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-overview.png")
         assert img_ov.getpixel((200, 100))[0] < 20 and img_ov.getpixel((200, 100)) != img_gnome.getpixel((200, 100)), "Overview backdrop mismatch"
-        print("[3/7] Captured GNOME Activities Overview + Dash")
+        print("[3/7] Captured Orbit Activities Overview + Dash")
 
-        # GNOME Show Apps (Ctrl+A)
+        # Orbit Show Apps (Ctrl+A)
         send_and_wait_frame(b"\x01", "m=0 ov=1 qs=0 cal=0")
         assert shot("gnome-appgrid").region(400, 220, 1120, 600) != img_ov.region(400, 220, 1120, 600)
         send_and_wait_frame(b"\x01", "m=0 ov=1 qs=0 cal=0")
 
-        # Live inline math search inside GNOME Overview
+        # Live inline math search inside Orbit Overview
         send_and_wait_frame(b"24*7+12", "m=0 ov=1 qs=0 cal=0 bar=1 q=7")
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-overview-search.png")
         # Clear overview via Escape
         send_and_wait_frame(b"\x1b", "m=0 ov=0 qs=0 cal=0")
 
-        # GNOME Overview search: empty state, keyboard Down selection -> Text Editor,
+        # Orbit Overview search: empty state, keyboard Down selection -> Text Editor,
         # live SparkFS save, pointer SparkFS file open, and Overview preview click-to-focus.
         send_and_wait_frame(b"\x0fzzzz", "ov=1 qs=0 cal=0 bar=1 q=4")
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-empty.png")
@@ -326,16 +326,16 @@ def main():
         click(960, 16, "m=0 ov=0 qs=0 cal=1")
         click(200, 500, "m=0 ov=0 qs=0 cal=0")
 
-        # GNOME Quick Settings Popover (Ctrl+K)
+        # Orbit Quick Settings Popover (Ctrl+K)
         send_and_wait_frame(b"\x0b", "m=0 ov=0 qs=1 cal=0")
         img_qs = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-quick-settings.png")
         assert img_qs.getpixel((1560, 56)) != img_gnome.getpixel((1560, 56)) and 36 <= img_qs.getpixel((1560, 56))[0] <= 51, "Quick Settings card mismatch"
-        print("[4/7] Captured GNOME Quick Settings popover")
+        print("[4/7] Captured Orbit Quick Settings popover")
 
-        # GNOME Calendar & Notifications Popover (Ctrl+L)
+        # Orbit Calendar & Notifications Popover (Ctrl+L)
         send_and_wait_frame(b"\x0c", "m=0 ov=0 qs=0 cal=1")
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-calendar.png")
-        print("[5/7] Captured GNOME Calendar & Notifications popover")
+        print("[5/7] Captured Orbit Calendar & Notifications popover")
 
         # Only Settings can switch a running session. Neither legacy shortcut should.
         send_and_wait_frame(b"\x1b", "m=0 ov=0 qs=0 cal=0")
@@ -428,7 +428,7 @@ def main():
         click(350, 656, "split=40")
         shot("settings-40")
         # Files opens a saved text snapshot without changing the editor buffer.
-        click(750, 130, "focus=Reader ws=0 placement=0 read=93")
+        click(750, 130, "focus=Reader ws=0 placement=0 read=89")
         shot("reader-readme")
         send_and_wait_frame(b"\x0fnotes.txt\r", "focus=Files ws=0 placement=0 selected=3")
         send_and_wait_frame(b"\r", "focus=Reader ws=0 placement=0 read=191")
@@ -466,7 +466,7 @@ def main():
         buf[0] = ""
         serial.sendall(b"cat tasks.txt\n")
         wait_for(serial, buf, "space> ", timeout=10)
-        assert "[ ] Boot Space OS SCI v2 desktop shell" in buf[0] and "[ ] ship-qa" in buf[0], buf[0]
+        assert "[ ] Boot Space OS\n" in buf[0].replace("\r", "") and "[ ] ship-qa" in buf[0], buf[0]
         print("[7/7] Exercised all 11 windows and verified saved tasks through SparkFS")
 
         # Open Settings from a filtered bar. Reselecting the active desktop must
@@ -488,7 +488,7 @@ def main():
 
         serial.close()
         mon.close()
-        print(f"PASS: GNOME + Alpenglowed + 11 apps verified ({out_dir})")
+        print(f"PASS: Orbit + Alpenglowed + 11 apps verified ({out_dir})")
     finally:
         proc.terminate()
         try:

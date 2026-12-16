@@ -10,7 +10,7 @@ as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`
 
 ## Desktop Options
 
-- **GNOME-style shell (`desktop gnome`)**:
+- **Orbit shell (`desktop orbit`)**:
   - Four fixed workspace marks on the left and system controls on the right.
   - Graphite wallpaper and 38 px window headers with flat minimize, maximize
     and close controls.
@@ -39,10 +39,10 @@ Frosted surfaces sample the backdrop four times per four pixels and add 1/16
 of the average luminance to the dark tint. For memory, open System Monitor:
 **Kernel heap free** measures unallocated kernel heap, not desktop memory use.
 
-Switch live only in **Settings → Desktop Shell**. Choose GNOME or Alpenglowed
+Switch live only in **Settings → Desktop Shell**. Choose Orbit or Alpenglowed
 without closing your windows. Choosing the current desktop leaves your layout
 alone. Switching back to Alpenglowed opens the command bar with an empty search.
-At launch, use `desktop gnome` or `desktop alpenglowed`.
+At launch, use `desktop orbit` or `desktop alpenglowed`.
 
 ## Native App Surface
 
@@ -57,7 +57,7 @@ At launch, use `desktop gnome` or `desktop alpenglowed`.
 4. **Calculator**: interactive 4x5 keypad + keyboard shunting-yard evaluator + history.
 5. **System Monitor**: live tick sparkline, real `mem-heap-free()` card, uptime,
    and active workspace components list.
-6. **Settings**: live GNOME / Alpenglowed switcher, 5 silver tones, Floating vs
+6. **Settings**: live Orbit / Alpenglowed switcher, 5 silver tones, Floating vs
    Auto-Tile layout, keyboard shortcuts, and About Space.
 7. **Clocks**: live CMOS RTC clock and interactive stopwatch.
 8. **Hex Inspector**: live SparkFS binary/text inspector showing 8-byte hex rows
@@ -93,7 +93,7 @@ At launch, use `desktop gnome` or `desktop alpenglowed`.
 - `components/desktop/desktop-apps-extra.in`: extended windowed applications (Hex Inspector,
   SparkFS Tasks, Component Graph).
 - `components/desktop/desktop-reader.in`: bounded SparkFS snapshots and document scrolling.
-- `components/desktop/desktop-gnome.in`: GNOME Shell chrome, Overview, Dash, and popovers.
+- `components/desktop/desktop-gnome.in`: Orbit chrome, Overview, Dash, and popovers.
 - `components/desktop/desktop-alpenglowed.in`: numbered workspace strip, command bar, and
   tiled stage.
 - `components/desktop/app-desktop.in`: SCI v2 entry, kernel/APP-API v1 dynamic imports,

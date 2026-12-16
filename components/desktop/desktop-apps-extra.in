@@ -89,8 +89,8 @@ fn tasks-load() -> void {
     }
   }
   if tasks-count == 0 {
-    tasks-add-item(1, desk-cstr-ptr("Boot Space OS SCI v2 desktop shell"))
-    tasks-add-item(1, desk-cstr-ptr("Ship GNOME Smoked Glass and Alpenglowed modes"))
+    tasks-add-item(1, desk-cstr-ptr("Boot Space OS"))
+    tasks-add-item(1, desk-cstr-ptr("Try Orbit and Alpenglowed"))
     tasks-add-item(0, desk-cstr-ptr("Inspect test.sci in Hex Inspector"))
     tasks-add-item(0, desk-cstr-ptr("Try inline shell (> mem) in Alpenglowed"))
     tasks-add-item(0, desk-cstr-ptr("Choose a desktop shell in Settings"))
@@ -412,7 +412,7 @@ fn app-render-graph(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
     let live-y = ay + 110
     if live-y + 20 < ay + ah {
       let w1 = desk-text(cx + pad + 16, live-y, desk-cstr-ptr("Live Desktop:  "), 13, app-muted())
-      let sh-nm = desk-cstr-ptr("GNOME Shell (Smoked Glass)")
+      let sh-nm = desk-cstr-ptr("Orbit")
       if desk-shell-mode == SHELL-ALPENGLOWED { sh-nm = desk-cstr-ptr("Alpenglowed") }
       let w2 = desk-text(cx + pad + 16 + w1, live-y, sh-nm, 13, desk-accent())
       let w3 = desk-text(cx + pad + 28 + w1 + w2, live-y, desk-cstr-ptr("|  Windows: "), 13, app-muted())

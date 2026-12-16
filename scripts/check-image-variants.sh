@@ -149,6 +149,7 @@ boot_image() {
   run_cmd "runapp sum notes.txt" "runapp: app-sum returned"
   run_cmd "runapp sum missing-file.txt" "runapp: app-sum returned"
   run_cmd "runapp man" "runapp: app-man returned"
+  run_cmd "runapp man apps" "runapp: app-man returned"
   run_cmd "runapp man caps" "runapp: app-man returned"
   run_cmd "runapp files" "runapp: app-files returned"
   run_cmd "runapp clock" "runapp: app-clock returned"
@@ -233,6 +234,7 @@ for marker in \
   "sum: missing-file.txt not found" \
   "man: Space application platform manual, APP-API v1" \
   "sections: apps, api, caps" \
+  "graphical desktop shell (orbit | alpenglowed)" \
   "bit0 serial console   bit1 filesystem read/write" \
   "runapp: app-man returned 0x0000000000000000" \
   "files: wrote files-demo.txt" \

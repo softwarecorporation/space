@@ -1,12 +1,12 @@
 package space.app
 
 // ============================================================================
-// app-desktop (boot kind 49): Space OS Hypermodular SCI v2 Desktop Shell
+// app-desktop (boot kind 49): Space OS desktop
 // ============================================================================
 // Isolated SCI v2 graphical desktop component (APP-API v1) offering:
-//   1. Nearly 1:1 GNOME Shell (Adwaita Dark) UX — 32px black top bar with
+//   1. Orbit — 32px black top bar with
 //      workspace indicators, live CMOS RTC clock + Calendar popover,
-//      Quick Settings popover, Libadwaita window chrome, full Activities
+//      Quick Settings popover, window controls, full Activities
 //      Overview with live search + workspace previews + floating Dash, and
 //      Show Apps grid.
 //   2. Alpenglowed desktop option — numbered workspaces, centered clock,
@@ -16,7 +16,7 @@ package space.app
 //      Clocks, Hex Inspector, Tasks, Component Graph and Reader.
 //
 // Launch from the Space shell:
-//   desktop gnome          (or runapp desktop gnome)
+//   desktop orbit          (or runapp desktop orbit)
 //   desktop alpenglowed    (or runapp desktop alpenglowed)
 
 import "../text/text-utf8.in"
@@ -117,7 +117,7 @@ fn desk-draw-cursor(mx: Int, my: Int) -> void {
   return
 }
 
-// Live switch between GNOME Shell and Alpenglowed without losing open windows!
+// Live switch between Orbit and Alpenglowed without losing open windows!
 fn desk-switch-shell(mode: Int) -> void {
   if mode == desk-shell-mode { return }
   desk-shell-mode = mode
@@ -131,7 +131,7 @@ fn desk-switch-shell(mode: Int) -> void {
     api-writeline(COM1, "desktop-sci: switched mode=alpenglowed")
   } else {
     desk-layout-mode = LAYOUT-FLOATING
-    api-writeline(COM1, "desktop-sci: switched mode=gnome")
+    api-writeline(COM1, "desktop-sci: switched mode=orbit")
   }
   desk-dirty = 1
   return
@@ -277,15 +277,15 @@ fn desk-poll-input() -> void {
       desk-handle-key(144)
     } else if sch == 15 { // Ctrl+O toggles Overview / Command Bar
       desk-handle-key(9)
-    } else if sch == 11 { // Ctrl+K toggles GNOME Quick Settings
+    } else if sch == 11 { // Ctrl+K toggles Orbit Quick Settings
       if desk-shell-mode == SHELL-GNOME {
         gnome-overview = 0; gnome-cal-open = 0; gnome-qs-open = 1 - gnome-qs-open; desk-dirty = 1
       }
-    } else if sch == 12 { // Ctrl+L toggles GNOME Calendar popover
+    } else if sch == 12 { // Ctrl+L toggles Orbit Calendar popover
       if desk-shell-mode == SHELL-GNOME {
         gnome-overview = 0; gnome-qs-open = 0; gnome-cal-open = 1 - gnome-cal-open; desk-dirty = 1
       }
-    } else if sch == 1 { // Ctrl+A toggles GNOME Show Apps grid
+    } else if sch == 1 { // Ctrl+A toggles Orbit Show Apps grid
       if desk-shell-mode == SHELL-GNOME {
         gnome-clear-search()
         gnome-close-popovers(); gnome-overview = 1; gnome-appgrid = 1 - gnome-appgrid; desk-dirty = 1
@@ -324,7 +324,7 @@ fn desk-setup-initial-workspace(args: Int) -> void {
     return
   }
 
-  // Default: GNOME Shell (Adwaita Dark)
+  // Default: Orbit
   desk-shell-mode = SHELL-GNOME
   desk-layout-mode = LAYOUT-FLOATING
 
@@ -343,7 +343,7 @@ fn desk-setup-initial-workspace(args: Int) -> void {
     return
   }
 
-  // Balanced GNOME workspace: Terminal + Notes + Calculator nicely composed
+  // Balanced Orbit workspace: Terminal + Notes + Calculator nicely composed
   wm-create(APP-TERMINAL, desk-cstr-ptr("Terminal"), 90, 96, 760, 500)
   wm-create(APP-FILES, desk-cstr-ptr("Files"), 240, 440, 860, 540)
   wm-create(APP-NOTES, desk-cstr-ptr("Text Editor"), 920, 96, 760, 470)
@@ -383,7 +383,7 @@ fn app-desktop-entry(cap-info: Int) -> Int {
   if desk-shell-mode == SHELL-ALPENGLOWED {
     api-writeline(COM1, "desktop-sci: ready mode=alpenglowed")
   } else {
-    api-writeline(COM1, "desktop-sci: ready mode=gnome")
+    api-writeline(COM1, "desktop-sci: ready mode=orbit")
   }
 
   let last-tick = ticks-now()

@@ -74,7 +74,7 @@ fn app-man-entry(cap-info: Int) -> Int {
     p("  wc       count lines/words/bytes: wc <file>")
     p("  tree     recursive SparkFS directory tree: tree [path]")
     p("  diff     compare two SparkFS files: diff <fileA> <fileB>")
-    p("  desktop  graphical desktop shell (gnome | alpenglowed)")
+    p("  desktop  graphical desktop shell (orbit | alpenglowed)")
     return 0
   }
 

@@ -8,7 +8,7 @@ package space.app
 // 3. Text Editor    — multi-line editor backed by SparkFS /notes.txt (Ctrl+S / Save)
 // 4. Calculator     — interactive 4x5 keypad + keyboard shunting-yard engine + history
 // 5. System Monitor — live tick sparkline, real mem-heap-free() gauge, active windows
-// 6. Settings       — live GNOME / Alpenglowed shell switcher, accent colors, layout, About
+// 6. Settings       — live Orbit / Alpenglowed shell switcher, accent colors, layout, About
 // 7. Clocks         — giant live CMOS RTC digital clock + interactive stopwatch
 
 const TERM-MAX-LINES = 18
@@ -216,7 +216,7 @@ fn notes-load() -> void {
     notes-dirty = 0
     desk-cstr-copy(notes-status, desk-cstr-ptr("Loaded notes.txt from SparkFS"), 64)
   } else {
-    notes-len = desk-cstr-copy(notes-buf, desk-cstr-ptr("Space OS Notes\n--------------\n- Press Tab or click Activities for GNOME Overview\n- Switch to Alpenglowed in Settings > Desktop Shell\n- Press Ctrl+S or click Save to write to SparkFS\n"), NOTES-MAX)
+    notes-len = desk-cstr-copy(notes-buf, desk-cstr-ptr("Space OS Notes\n--------------\n- Press Tab or click Activities for Orbit Overview\n- Switch to Alpenglowed in Settings > Desktop Shell\n- Press Ctrl+S or click Save to write to SparkFS\n"), NOTES-MAX)
     notes-dirty = 0
     desk-cstr-copy(notes-status, desk-cstr-ptr("Ready (Ctrl+S saves to SparkFS)"), 64)
   }
@@ -243,10 +243,14 @@ fn apps-init() -> void {
   store8(term-input, 0)
   term-input-len = 0
   term-line-count = 0
-  term-push-line(desk-cstr-ptr("Space OS 0.1.0 - Hypermodular SCI v2 Desktop Shell"))
-  term-push-line(desk-cstr-ptr("Isolated component domain at 0x6C000000 (APP-API v1)"))
-  term-push-line(desk-cstr-ptr("Commands: ls, cat <f>, write <f> <txt>, calc <expr>,"))
-  term-push-line(desk-cstr-ptr("  mem, uptime, tile, open"))
+  term-push-line(desk-cstr-ptr("    _____ ____  ___   ______ ______"))
+  term-push-line(desk-cstr-ptr("   / ___// __ \\/   | / ____// ____/"))
+  term-push-line(desk-cstr-ptr("   \\__ \\/ /_/ / /| |/ /    / __/"))
+  term-push-line(desk-cstr-ptr("  ___/ / ____/ ___ / /___ / /___"))
+  term-push-line(desk-cstr-ptr(" /____/_/   /_/  |_\\____//_____/"))
+  term-push-line(desk-cstr-ptr(""))
+  term-push-line(desk-cstr-ptr(" Space OS 0.1.0    Type help for commands."))
+  term-push-line(desk-cstr-ptr(""))
 
   files-names = desk-alloc(FILES-MAX * FILES-NAME-LEN)
   files-sizes = desk-alloc(FILES-MAX * 8)
@@ -260,7 +264,7 @@ fn apps-init() -> void {
 
   // Seed a welcome README.md on SparkFS if missing so Files/Search feel alive.
   if fs-read-file(desk-cstr-ptr("README.md"), files-preview, 16) < 0 {
-    let seed = desk-cstr-ptr("# Space OS\nComponent + Capability + Object OS.\nShells: GNOME (Smoked Glass) and Alpenglowed.\n")
+    let seed = desk-cstr-ptr("# Space OS\nPress Tab to search in Orbit.\nChoose Alpenglowed in Settings > Desktop Shell.\n")
     fs-write-file(desk-cstr-ptr("README.md"), seed, desk-cstr-len(seed, 256))
   }
   files-scan-root()
@@ -313,7 +317,7 @@ fn term-exec-cmd(cmd: Int) -> void {
 
   if desk-cstr-eq(cmd, desk-cstr-ptr("help")) != 0 {
     term-push-line(desk-cstr-ptr("Built-ins: ls, cat <f>, write <f> <txt>, rm <f>, calc <expr>,"))
-    term-push-line(desk-cstr-ptr("  mem, uptime, date, tile, float, clear"))
+    term-push-line(desk-cstr-ptr("  mem, uptime, date, tile, float, clear, open <app>"))
     return
   }
   if desk-cstr-eq(cmd, desk-cstr-ptr("clear")) != 0 {
@@ -1042,7 +1046,7 @@ fn app-render-sysmon(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
 }
 
 // ============================================================================
-// 6. Settings App (Live Shell Switcher: GNOME <-> Alpenglowed + Appearance)
+// 6. Settings App (Live Shell Switcher: Orbit <-> Alpenglowed + Appearance)
 // ============================================================================
 
 fn app-render-settings(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
@@ -1075,28 +1079,28 @@ fn app-render-settings(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   let mw = cw - sb-w - 52
 
   if settings-tab == 0 || settings-tab == 1 {
-    // Desktop Shell Selector Cards (GNOME vs Alpenglowed)
+    // Desktop Shell Selector Cards (Orbit vs Alpenglowed)
     desk-text(mx, cy + 22, desk-cstr-ptr("Desktop Environment"), 20, app-fg())
-    if ch >= 232 { desk-text(mx, cy + 48, desk-cstr-ptr("Switch between GNOME Shell and Alpenglowed."), 13, app-muted()) }
+    if ch >= 232 { desk-text(mx, cy + 48, desk-cstr-ptr("Switch desktops without closing your windows."), 13, app-muted()) }
 
     let card-w = (mw - 18) / 2
     let card-y = cy + 78
     if ch < 232 { card-y = cy + 54 }
     let card-h = 138
 
-    // GNOME Shell card
+    // Orbit card
     desk-fill-rrect(mx, card-y, card-w, card-h, 12, app-card-bg())
     let gb = app-border()
     if desk-shell-mode == SHELL-GNOME { gb = desk-accent() }
     desk-stroke-rrect(mx, card-y, card-w, card-h, 12, gb)
     if desk-shell-mode == SHELL-GNOME { desk-stroke-rrect(mx + 1, card-y + 1, card-w - 2, card-h - 2, 11, gb) }
-    // Mini GNOME preview
+    // Mini Orbit preview
     desk-fill-rrect(mx + 14, card-y + 14, card-w - 28, 66, 8, 0x29292D)
     desk-fill(mx + 14, card-y + 14, card-w - 28, 10, 0x000000)
     desk-fill-rrect(mx + 22, card-y + 17, 16, 4, 2, 0x00FFFFFF)
     desk-fill-rrect(mx + (card-w / 2) - 46, card-y + 62, 92, 14, 5, 0x00242424)
     desk-fill-rrect(mx + 34, card-y + 30, card-w - 68, 28, 5, 0x00303030)
-    desk-text(mx + 14, card-y + 92, desk-cstr-ptr("GNOME Shell"), 15, app-fg())
+    desk-text(mx + 14, card-y + 92, desk-cstr-ptr("Orbit"), 15, app-fg())
     desk-text(mx + 14, card-y + 112, desk-cstr-ptr("Top bar, Overview, Dash"), 12, app-muted())
 
     // Alpenglowed card
@@ -1179,9 +1183,9 @@ fn app-render-settings(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   desk-fill-rrect(mx, cy + 64, mw, 210, 12, app-card-bg())
   desk-stroke-rrect(mx, cy + 64, mw, 210, 12, app-border())
   desk-text(mx + 18, cy + 84, desk-cstr-ptr("Operating System     Space OS 0.1.0 (x86_64)"), 14, app-fg())
-  desk-text(mx + 18, cy + 114, desk-cstr-ptr("Desktop Runtime      Isolated SCI v2 Component (app-desktop.sci)"), 14, app-fg())
-  desk-text(mx + 18, cy + 144, desk-cstr-ptr("Shell Modes          GNOME Shell (Smoked Glass) + Alpenglowed"), 14, app-fg())
-  desk-text(mx + 18, cy + 174, desk-cstr-ptr("Typography           SpaceSans TrueType AA + Space Term Mono"), 14, app-fg())
+  desk-text(mx + 18, cy + 114, desk-cstr-ptr("Language             Inauguration"), 14, app-fg())
+  desk-text(mx + 18, cy + 144, desk-cstr-ptr("Desktops             Orbit and Alpenglowed"), 14, app-fg())
+  desk-text(mx + 18, cy + 174, desk-cstr-ptr("Typography           Geist and Geist Mono"), 14, app-fg())
   desk-text(mx + 18, cy + 204, desk-cstr-ptr("Storage              SparkFS Volume (Capability-Granted)"), 14, app-fg())
   desk-text(mx + 18, cy + 234, desk-cstr-ptr("Display Output       1920 x 1080 x 32-bit Linear Framebuffer"), 14, app-fg())
   return

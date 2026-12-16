@@ -194,7 +194,7 @@ under QEMU. Space ships both the kernel-linked Classic compositor (`desktop` via
 `display-commandbar.in`, `font.in`, and PS/2 `components/devices/mouse.in`) and an **SCI v2
 graphical desktop shell** (`components/desktop/app-desktop.in`, boot kind `49`, documented in
 [`docs/desktop-shells.md`](docs/desktop-shells.md)) offering live switching only in
-**Settings → Desktop Shell** between a **GNOME-style** shell
+**Settings → Desktop Shell** between **Orbit**
 (Activities Overview search across apps/files/math, window preview focus/close, 4 workspaces,
 11-app Dash, five-column Show Apps grid, calendar & quick-settings popovers) and an **Alpenglowed**
 tiling shell (numbered workspace strip, scrolling command bar with SparkFS `/query` search, inline math,
@@ -222,7 +222,7 @@ image (core dynamic nanokernel + filesystem shell, ~3x smaller). Both carry
 14 preinstalled CLI/filesystem SCI v2 dynamic apps (`calc`, `notes`, `hd`, `sysmon`, `bench`,
 `files`, `clock`, `sum`, `man`, `sysinfo`, `grep`, `wc`, `tree`, `diff`), and `standard.bin`
 also packs `desktop` (`app-desktop.sci`, kind `49`), bringing the standard image to **15
-preinstalled dynamic apps** loaded on demand via `runapp <app> [args]` (or `desktop gnome` /
+preinstalled dynamic apps** loaded on demand via `runapp <app> [args]` (or `desktop orbit` /
 `desktop alpenglowed`) (`scripts/check-image-variants.sh`).
 Those `runapp` domains still run at CPL0 on the kernel identity map, so apps are not
 hardware-isolated; their declared grants are checked at load and by `int 0x80`
@@ -298,7 +298,7 @@ bash scripts/check-desktop-visual.sh  # desktop / display visual path
 bash scripts/check-desktop-damage.sh  # moving-window compositor bench
 python3 scripts/check-commandbar.py --in "$HOME/.cargo/bin/in" --out /tmp/space-commandbar  # command bar & layout model/JIT/native gate
 python3 scripts/check-desktop-launcher.py --in "$HOME/.cargo/bin/in"                        # QEMU PS/2 command bar, tiling & pointer gate
-python3 scripts/check-desktop-shells.py --image /tmp/space-images/standard.bin               # SCI v2 GNOME & Alpenglowed desktop shells gate
+python3 scripts/check-desktop-shells.py --image /tmp/space-images/standard.bin               # SCI v2 Orbit & Alpenglowed desktop shells gate
 python3 scripts/check-display-output-text.py --in "$HOME/.cargo/bin/in"                     # QEMU BGA modes (1080p/720p/768p), scales & Geist TrueType gate
 bash scripts/check-sparkfs-ops.sh     # SparkFS tombstones, inline-to-block & superblock checks
 bash scripts/check-image-variants.sh  # standard + minimal images & all 15 SCI v2 apps
@@ -346,7 +346,7 @@ scripts/
   check-parallel.py         45-suite multi-threaded parallel verification runner
   check-ttf-font.py         TrueType & OpenType font platform verification gate
   pack-ttf-asset.py         SFNT inspector, verifier & asset generator
-  check-desktop-shells.py   SCI v2 GNOME & Alpenglowed desktop shells QEMU gate
+  check-desktop-shells.py   SCI v2 Orbit & Alpenglowed desktop shells QEMU gate
   check-sparkfs-ops.sh      SparkFS directory tombstones & inline promotion gate
   check-qemu-boot.sh        full boot verification
   check-desktop-visual.sh   desktop / display visual path
