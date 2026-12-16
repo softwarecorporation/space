@@ -822,13 +822,7 @@ fn comp-win-close(idx: Int) -> void {
   // Shift remaining windows down
   let i = idx
   while i < comp-count - 1 {
-    let src = comp-win-base(i + 1)
-    let dst = comp-win-base(i)
-    let j = 0
-    while j < COMP-WIN-SIZE {
-      store8(dst + j, load8(src + j))
-      j = j + 1
-    }
+    mem-copy8(comp-win-base(i), comp-win-base(i + 1), COMP-WIN-SIZE)
     i = i + 1
   }
   comp-win-clear(comp-count - 1)

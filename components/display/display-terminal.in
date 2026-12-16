@@ -77,11 +77,7 @@ fn comp-term-set-mode(slot: Int, v: Int) -> void {
 }
 
 fn comp-term-clear-line(addr: Int) -> void {
-  let i = 0
-  while i < COMP-TERM-COLS {
-    store8(addr + i, 0)
-    i = i + 1
-  }
+  mem-fill8(addr, 0, COMP-TERM-COLS)
   return
 }
 

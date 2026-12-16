@@ -35,6 +35,7 @@ fn comp-win-base(i:Int)->Int{{return comp-windows+i*64;}}
 fn load32(p:Int)->Int{{return heap[p];}}
 fn load8(p:Int)->Int{{return heap[p];}}
 fn store8(p:Int,v:Int)->Void{{heap[p]=v;}}
+fn mem-copy8(dst:Int,src:Int,n:Int)->Void{{let i=0;while i<n{{heap[dst+i]=heap[src+i];i=i+1;}}}}
 fn comp-win-clear(i:Int)->Void{{return;}}
 fn comp-dmg-add(a:Int,b:Int,c:Int,d:Int)->Void{{return;}}
 fn comp-win-damage(i:Int)->Void{{return;}}

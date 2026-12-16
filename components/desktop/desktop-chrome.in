@@ -268,17 +268,15 @@ fn desk-fill(x: Int, y: Int, w: Int, h: Int, color: Int) -> void {
   if y1 > desk-fb-h { y1 = desk-fb-h }
   if x0 >= x1 || y0 >= y1 { return }
   let c64 = (color & 0xFFFFFFFF) | ((color & 0xFFFFFFFF) << 32)
+  let span = x1 - x0
+  let qwords = span >> 1
+  let odd = span & 1
+  let odd-off = qwords * 8
   let py = y0
   while py < y1 {
-    let row = desk-fb-addr + py * desk-fb-pitch
-    let px = x0
-    while px + 1 < x1 {
-      store64(row + px * 4, c64)
-      px += 2
-    }
-    if px < x1 {
-      store32(row + px * 4, color)
-    }
+    let ptr = desk-fb-addr + py * desk-fb-pitch + x0 * 4
+    if qwords > 0 { mem-fill64(ptr, c64, qwords) }
+    if odd != 0 { store32(ptr + odd-off, color) }
     py += 1
   }
   return
