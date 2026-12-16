@@ -55,10 +55,13 @@ done
 echo "[2/3] Booting with e1000 user net, running tcp..."
 rm -f "$BUILD_DIR/serial.log" "$BUILD_DIR/tcp.in"
 printf 'help\rtcp\rhalt\r' > "$BUILD_DIR/tcp.in"
+# QEMU e1000 holds RX for one virtual second after RCTL is written. At 16 ns
+# per instruction the guest's bounded ARP poll spans that delay even on fast hosts.
 qemu-system-x86_64 \
+  -icount shift=4,sleep=off \
   -kernel "$KERNEL" -m 256M \
   -netdev user,id=n0 -device e1000,netdev=n0 \
-  -serial stdio -display none -no-reboot < "$BUILD_DIR/tcp.in" > "$BUILD_DIR/serial.log" 2>/dev/null &
+  -serial stdio -display none -no-reboot < "$BUILD_DIR/tcp.in" > "$BUILD_DIR/serial.log" 2>"$BUILD_DIR/qemu.log" &
 QPID=$!
 for _ in $(seq 1 500); do
   if grep -qF "tcp: established" "$BUILD_DIR/serial.log" 2>/dev/null \
@@ -80,6 +83,11 @@ echo "--- tcp serial ---"
 sed -n '/space> tcp/,/space>/p' "$BUILD_DIR/serial.log" 2>/dev/null || cat "$BUILD_DIR/serial.log"
 echo "------------------"
 
+if grep -qF 'tcp: connect 10.0.2.2:8080 failed' "$BUILD_DIR/serial.log"; then
+  echo "[3/3] FAIL: guest could not connect to the TCP fixture on 8080"
+  exit 1
+fi
+
 if grep -qF "tcp: established" "$BUILD_DIR/serial.log" \
   && grep -qF "tcp: connect ok" "$BUILD_DIR/serial.log"; then
   echo "[3/3] PASS: TCP handshake + shell connect ok"
@@ -88,5 +96,6 @@ if grep -qF "tcp: established" "$BUILD_DIR/serial.log" \
 fi
 
 echo "[3/3] FAIL: no tcp: established / connect ok"
+cat "$BUILD_DIR/qemu.log" >&2
 grep -E "tcp: " "$BUILD_DIR/serial.log" || true
 exit 1
