@@ -70,8 +70,10 @@ Settings, Settings -> Desktop Environment, Alpenglowed's `GNOME` top pill, or
 ## Module Ownership
 
 - `components/desktop-chrome.in`: direct BGA/PCI framebuffer primitives, rounded
-  rectangles, perimeter shadows, Space UI Sans/Mono typography, geometric app icons
-  for all 10 apps, CMOS RTC clock/calendar math, and integer expression engine.
+  rectangles, perimeter shadows, Geist Regular/Bold/Mono typography via the
+  kernel-linked `font-ttf.in` / `SpaceGeist.ttf` TrueType renderer, geometric
+  app icons for all 10 apps, CMOS RTC clock/calendar math, and integer expression
+  engine.
 - `components/desktop-wm.in`: window geometry, Z-order, focus, 4 workspaces, and
   2-column tiling layout policy.
 - `components/desktop-apps.in`: core 7 interactive windowed applications (Terminal,

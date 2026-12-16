@@ -175,10 +175,12 @@ appends a kernel export table (its address recorded in the boot header at
 `[40..48]`) so components bind kernel services directly, and every
 successfully loaded module registers its own exports, so later modules can
 bind to earlier ones (chained dynamic modules, boot kind 8). Preinstalled
-dynamic apps (`calc`, `notes`, `hd`, `sysmon`, `bench`, boot kinds 9-11) ride in the boot
-image and load on demand via the shell's `runapp` command. Two root variants
-build from the same components: the full standard image and a minimal
-core-only image (`kernel-root-minimal.in`). Full contract
+dynamic apps (`calc`, `notes`, `hd`, `sysmon`, `bench`, `files`, `clock`,
+`sum`, `man`, `sysinfo`, `grep`, `wc`, `tree`, `diff`, and `desktop`, boot
+kinds 9–13, 15–19, and 49–53) ride in the boot image and load on demand via
+the shell's `runapp` command (or `desktop <mode>` for the SCI v2 desktop
+shells). Two root variants build from the same components: the full standard
+image and a minimal core-only image (`kernel-root-minimal.in`). Full contract
 in [`sci-schema.md`](sci-schema.md).
 
 ---
@@ -466,8 +468,8 @@ Every app receives a cap-info page at entry (APP-API v1 layout):
 | +48/+56 | console width / height |
 | +64 | args string pointer from `runapp <app> <args>` |
 
-Preinstalled apps (boot-image kinds 9-19, packed into both `standard.bin`
-and `minimal.bin`):
+Preinstalled apps (boot-image kinds 9–13, 15–19, and 50–53 packed into both
+`standard.bin` and `minimal.bin`; kind 49 packed into `standard.bin`):
 
 | Kind | App | Purpose | Grants |
 |------|-----|---------|--------|
@@ -481,9 +483,17 @@ and `minimal.bin`):
 | 17 | sum | CRC-32 / FNV-1a checksums | serial+fs |
 | 18 | man | the platform manual, printed as an app | serial |
 | 19 | sysinfo | shows its own capability grants | serial |
+| 49 | desktop | SCI v2 GNOME 47 & Alpenglowed desktop shells with 10 windowed apps (`standard.bin`) | serial+fs |
+| 50 | grep | substring line search in SparkFS files | serial+fs |
+| 51 | wc | line, word, byte, and longest-line counts (`components/text-count.in`) | serial+fs |
+| 52 | tree | recursive SparkFS directory tree listing | serial+fs |
+| 53 | diff | line-by-line comparison of two SparkFS files | serial+fs |
 
-`scripts/check-image-variants.sh` boots both images and drives every app,
-pinning deterministic outputs (prime count 9592, checksums, grant masks).
+`scripts/check-image-variants.sh` boots both images and drives every CLI app,
+pinning deterministic outputs (prime count 9592, checksums, counts, diffs,
+grant masks). `scripts/check-desktop-shells.py` verifies `app-desktop.sci` in
+both GNOME and Alpenglowed modes, including live shell switching and its 10
+native windowed apps; see [`docs/desktop-shells.md`](docs/desktop-shells.md).
 
 ---
 
@@ -629,7 +639,10 @@ components/
   windows.in darwin.in linux.in
   libspace.in           shared library: C-library-style utilities (kind 7)
   appapi.in             shared library: APP-API v1 platform contract (kind 14)
-  app-*.in              preinstalled apps (kinds 9-13, 15-19)
+  app-*.in              preinstalled apps (kinds 9-13, 15-19, 49-53)
+  desktop-*.in          SCI v2 desktop shell modules (chrome, wm, apps, apps-extra, gnome, alpenglowed)
+  font-ttf.in           freestanding TrueType/OpenType rasterizer + SpaceGeist bundle
+  text-count.in         shared line/word/byte counter (app-wc + desktop Text Editor)
   volume-mem.in         standalone memory-backed Volume SCI component
 boot/
   multiboot.asm         x86_64 CPU bring-up

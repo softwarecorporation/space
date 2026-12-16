@@ -189,35 +189,44 @@ flowchart LR
 
 The nanokernel root, written in `.in` and compiled by
 [Inauguration](https://github.com/softwarecorporation/inauguration), enters x86_64 long mode
-under QEMU. Desktop works via shell `desktop` (kernel-linked `components/display.in`,
-`display-output.in`, `display-text.in`, `display-layout.in`, `display-commandbar.in`,
-`font.in`, and PS/2 `components/mouse.in`). `fb mode <w> <h>` and `fb scale <2|3>`
-switch validated BGA resolutions (`1024×768`, `1280×720`, `1920×1080`) and rational
-scales (`100%` / `150%`). The compositor and SCI v2 shell render Geist Regular,
-Geist Bold and fixed-cell Geist Mono from a [bundled TrueType subset](docs/plans/2026-10-19-display-text-architecture.md#desktop-truetype-profile).
-Unmapped characters get a fallback box. Tab opens a bounded command bar for existing
-windows, tiling, close/minimize and terminal focus; command and layout modules
-remain kernel-linked groundwork. Maintained checks: shell + full runtime
-display/input (preempt-stop), SCI loader (`hello`/`uecho`), execve SCI from FS,
-Linux demo / ELF personality, VFS, NVMe volume multi-file + deep soak, UDP/TCP
-data path, DHCP lease, DNS A for dotted names, personalities (Linux/Windows/Darwin).
-Components are dynamically linked: SCI v2 images carry export/import tables and
-the loader binds user components against the `libspace` shared library at load
-time. The nanokernel is itself a link provider (its boot image carries an
-export table; 670+ symbols registered at boot), loaded modules register their
-own exports for later modules, and a dynamic module importing an unknown
-symbol is denied while boot continues (`scripts/check-dynamic-modules.sh`).
+under QEMU. Space ships both the kernel-linked Classic compositor (`desktop` via
+`components/display.in`, `display-output.in`, `display-text.in`, `display-layout.in`,
+`display-commandbar.in`, `font.in`, and PS/2 `components/mouse.in`) and an **SCI v2
+graphical desktop shell** (`components/app-desktop.in`, boot kind `49`, documented in
+[`docs/desktop-shells.md`](docs/desktop-shells.md)) offering live switching (`F6`, Quick
+Settings, top pill, or Terminal `shell`) between a **GNOME 47 / Libadwaita Dark** shell
+(Activities Overview search across apps/files/math, window preview focus/close, 4 workspaces,
+10-app Dash, 5x2 Show Apps grid, calendar & quick-settings popovers) and an **Alpenglowed**
+command-bar/tiling shell (scrolling command bar with SparkFS `/query` search, inline math,
+and `> cmd` inline shell), together with **10 native windowed apps** (Terminal, Files, Text
+Editor, Calculator, System Monitor, Settings, Clocks, Hex Inspector, Tasks, Component Graph).
+`fb mode <w> <h>` and `fb scale <2|3>` switch validated BGA resolutions (`1024×768`,
+`1280×720`, `1920×1080`) and rational scales (`100%` / `150%`). The compositor and SCI v2
+shell render Geist Regular, Geist Bold, and fixed-cell Geist Mono from a
+[bundled TrueType subset](docs/plans/2026-10-19-display-text-architecture.md#desktop-truetype-profile)
+(`assets/fonts/SpaceGeist.ttf`, 634 glyphs); unmapped characters get a fallback box.
+Maintained checks cover shell + full runtime display/input (preempt-stop), SCI v2 desktop
+shells (`scripts/check-desktop-shells.py`), SCI loader (`hello`/`uecho`), execve SCI from FS,
+Linux demo / ELF personality, VFS, SparkFS operations (`scripts/check-sparkfs-ops.sh`), NVMe
+volume multi-file + deep soak, UDP/TCP data path, DHCP lease, DNS A for dotted names, and
+personalities (Linux/Windows/Darwin). Components are dynamically linked: SCI v2 images carry
+export/import tables and the loader binds user components against `libspace` and `appapi` at
+load time. The nanokernel is itself a link provider (its boot image carries an export table;
+1,100+ symbols registered at boot), loaded modules register their own exports for later
+modules, and a dynamic module importing an unknown symbol is denied while boot continues
+(`scripts/check-dynamic-modules.sh`).
 
 **Space 0.1.0** ships two images (`scripts/build-images.sh`): a full
-**standard** image (network, NVMe/USB, personalities, display) and a **minimal**
+**standard** image (network, NVMe/USB, personalities, display, SCI v2 desktop) and a **minimal**
 image (core dynamic nanokernel + filesystem shell, ~3x smaller). Both carry
-preinstalled dynamic apps — `calc` (expression REPL), `notes` (persistent
-notes), `hd` (file hexdump), `sysmon` (live kernel monitor), `bench`
-(deterministic CPU benchmark) — that load on demand into per-app page-table
-domains via the shell's `runapp` command (`scripts/check-image-variants.sh`).
-Those domains run at CPL0 on the kernel identity map, so apps are not
-isolated; their declared grants are checked at load and by `int 0x80`
-syscalls, but not by the kernel exports apps call directly. Timer
+14 preinstalled CLI/filesystem SCI v2 dynamic apps (`calc`, `notes`, `hd`, `sysmon`, `bench`,
+`files`, `clock`, `sum`, `man`, `sysinfo`, `grep`, `wc`, `tree`, `diff`), and `standard.bin`
+also packs `desktop` (`app-desktop.sci`, kind `49`), bringing the standard image to **15
+preinstalled dynamic apps** loaded on demand via `runapp <app> [args]` (or `desktop gnome` /
+`desktop alpenglowed`) (`scripts/check-image-variants.sh`).
+Those `runapp` domains still run at CPL0 on the kernel identity map, so apps are not
+hardware-isolated; their declared grants are checked at load and by `int 0x80`
+syscalls, not by the kernel exports apps call directly. Timer
 preemption runs only during boot; `kernel-entry` stops it before the shell.
 
 Subsystem status is tracked in [`architecture.md`](architecture.md).
@@ -289,7 +298,10 @@ bash scripts/check-desktop-visual.sh  # desktop / display visual path
 bash scripts/check-desktop-damage.sh  # moving-window compositor bench
 python3 scripts/check-commandbar.py --in "$HOME/.cargo/bin/in" --out /tmp/space-commandbar  # command bar & layout model/JIT/native gate
 python3 scripts/check-desktop-launcher.py --in "$HOME/.cargo/bin/in"                        # QEMU PS/2 command bar, tiling & pointer gate
-python3 scripts/check-display-output-text.py --in "$HOME/.cargo/bin/in"                     # QEMU BGA modes (1080p/720p/768p), scales & dual-typeface gate
+python3 scripts/check-desktop-shells.py --image /tmp/space-images/standard.bin               # SCI v2 GNOME & Alpenglowed desktop shells gate
+python3 scripts/check-display-output-text.py --in "$HOME/.cargo/bin/in"                     # QEMU BGA modes (1080p/720p/768p), scales & Geist TrueType gate
+bash scripts/check-sparkfs-ops.sh     # SparkFS tombstones, inline-to-block & superblock checks
+bash scripts/check-image-variants.sh  # standard + minimal images & all 15 SCI v2 apps
 bash scripts/check-spdp-composite.sh  # SPDP surface-pipeline proof
 bash scripts/check-spdp-protocol.sh    # SPDP wire-format / parser contract
 bash scripts/check-audit-fixes.sh     # kernel-audit hardening assertions
@@ -325,11 +337,21 @@ components/
   display-terminal.in       TTY0/TTY1 terminal session buffers & status header strip
   display-seat.in           cursor bitmap & pointer/keyboard seat routing
   display-spdp.in           SPDP 32-byte protocol server & shared memory pools
-  font.in                   16x16 AA Space Term Mono & Space UI Sans glyph atlases
+  font.in                   16x16 AA bitmap fallback glyph atlases
   font-ttf.in               freestanding TTF/OTF SFNT parser, Bezier subdivider & AA rasterizer
-  font-asset-spacesans.in   embedded SpaceSans TrueType font asset table
+  font-asset-spacesans.in   embedded SpaceGeist TrueType bundle table (Regular, Bold, Mono)
+  app-desktop.in            SCI v2 desktop shell entry (kind 49, GNOME + Alpenglowed)
+  desktop-chrome.in         framebuffer primitives, icons, RTC clock & expression engine
+  desktop-wm.in             window state, 4 workspaces & 2-column tiling policy
+  desktop-apps.in           7 core windowed desktop apps (Terminal through Clocks)
+  desktop-apps-extra.in     extended windowed apps (Hex Inspector, Tasks, Component Graph)
+  desktop-gnome.in          GNOME 47 / Libadwaita Dark chrome, Overview, Dash & popovers
+  desktop-alpenglowed.in    Alpenglowed status pills, scrolling command bar & tiled stage
+  text-count.in             shared line/word/byte counter for app-wc and desktop Text Editor
   display-standalone.in     standalone display SCI component
-  libspace.in               shared-library SCI (dynamic-linking provider)
+  libspace.in               shared-library SCI (kind 7, C-library-style utilities)
+  appapi.in                 shared-library SCI (kind 14, APP-API v1 platform contract)
+  app-*.in                  preinstalled dynamic apps (kinds 9-13, 15-19, 49-53)
   mouse.in                  PS/2 mouse input
   shell.in                  interactive serial shell
   pci.in                    PCI bus enumeration
@@ -338,9 +360,11 @@ components/
 boot/
   multiboot.asm             x86_64 CPU bring-up (32-bit → long mode)
 scripts/
-  check-parallel.py         35-suite multi-threaded parallel verification runner
+  check-parallel.py         45-suite multi-threaded parallel verification runner
   check-ttf-font.py         TrueType & OpenType font platform verification gate
   pack-ttf-asset.py         SFNT inspector, verifier & asset generator
+  check-desktop-shells.py   SCI v2 GNOME & Alpenglowed desktop shells QEMU gate
+  check-sparkfs-ops.sh      SparkFS directory tombstones & inline promotion gate
   check-qemu-boot.sh        full boot verification
   check-desktop-visual.sh   desktop / display visual path
   check-desktop-launcher.py QEMU PS/2 command bar, tiling & pointer checks

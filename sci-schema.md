@@ -154,6 +154,12 @@ loaded at boot by boot-image kind (e.g. `BOOT-IMAGE-DYN-MOD`, kind 8;
 denied (`SCI: DENIED unresolved import ...`) and boot continues — see
 `scripts/check-dynamic-modules.sh`.
 
+Preinstalled SCI v2 dynamic apps share the same loader and APP-API v1
+(`appapi`, kind 14) / `libspace` (kind 7) binding path across boot records
+9–13, 15–19, 49 (`app-desktop.sci`, linked at `0x6C000000` on `standard.bin`),
+and 50–53 (`app-grep`, `app-wc`, `app-tree`, `app-diff`). Each record is an
+ordinary SCI v2 binary validated and bound at load time before entry.
+
 Boot record 46 is one unmodified static x86-64 ELF executable, not SCI.
 The flags must be zero. Only the [Linux console and terminal profiles](docs/personalities.md#linux-console-boot-profile)
 interpret it. The packer checks the ELF identity, type and machine. The
