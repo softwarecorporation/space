@@ -5,6 +5,7 @@ import "font.in"
 import "display-output.in"
 import "display-text.in"
 import "display-commandbar.in"
+import "display-controls.in"
 import "display-utilities.in"
 import "display-terminal.in"
 import "display-seat.in"
@@ -482,14 +483,11 @@ const COMP-COLOR-DESKTOP = 0x000B0909
 const COMP-COLOR-PANEL = 0x001B1818
 const COMP-COLOR-PANEL-LINE = 0x0027272A
 const COMP-COLOR-TITLE = 0x00333336
-const COMP-COLOR-TITLE-ACTIVE = 0x00444444
 const COMP-COLOR-WINDOW = 0x00FFFFFF
 const COMP-COLOR-BORDER = 0x003F3F46
 const COMP-COLOR-ACCENT = 0x00F8BD38
 const COMP-COLOR-TEXT = 0x0018181B
 const COMP-COLOR-MUTED = 0x00AAA1A1
-const COMP-COLOR-SURFACE = 0x00FFFFFF
-const COMP-COLOR-SURFACE-ALT = 0x00E4E4E7
 const COMP-COLOR-TERM-BG = 0x001E1E2E
 const COMP-COLOR-TERM-TEXT = 0x00F5F4F4
 
@@ -1122,41 +1120,12 @@ fn comp-render-window-frame(base: Int) -> void {
   fb-fill-rect(wx, wy + wfh - COMP-BORDER-W, ww, COMP-BORDER-W, COMP-COLOR-BORDER)
   fb-fill-rect(wx, wy + COMP-BORDER-W, COMP-BORDER-W, wfh - COMP-BORDER-W * 2, COMP-COLOR-BORDER)
   fb-fill-rect(wx + ww - COMP-BORDER-W, wy + COMP-BORDER-W, COMP-BORDER-W, wfh - COMP-BORDER-W * 2, COMP-COLOR-BORDER)
-  if (wflags & COMP-WIN-FOCUSED) != 0 {
-    fb-fill-rect(wx + COMP-BORDER-W, wy + COMP-BORDER-W, ww - COMP-BORDER-W * 2, COMP-TITLE-BAR-H, COMP-COLOR-TITLE-ACTIVE)
-    // 2px gold focus indicator bar along top of active titlebar
-    fb-fill-rect(wx + COMP-BORDER-W, wy + COMP-BORDER-W, ww - COMP-BORDER-W * 2, 2, COMP-COLOR-ACCENT)
-    if wtitle != 0 {
-      comp-label-run(wx + 12, wy + COMP-BORDER-W + (COMP-TITLE-BAR-H - 18) / 2, wtitle, FB-COLOR-WHITE, COMP-COLOR-TITLE-ACTIVE, TEXT-ROLE-HEADING)
-    }
-  } else {
-    fb-fill-rect(wx + COMP-BORDER-W, wy + COMP-BORDER-W, ww - COMP-BORDER-W * 2, COMP-TITLE-BAR-H, COMP-COLOR-TITLE)
-    if wtitle != 0 {
-      comp-draw-label-aa(wx + 12, wy + COMP-BORDER-W + (COMP-TITLE-BAR-H - 18) / 2, wtitle, COMP-COLOR-MUTED, COMP-COLOR-TITLE)
-    }
-  }
-  let wmin-x = wx + ww - 52
-  let wbtn-y = wy + COMP-BORDER-W + 5
-  let wbtn-h = COMP-TITLE-BAR-H - 10
-  fb-fill-rect(wmin-x, wbtn-y, 22, wbtn-h, 0x00555555)
-  let wmin-bar-y = wbtn-y + wbtn-h / 2
-  let wmi = 0
-  while wmi < 14 {
-    fb-put-pixel(wmin-x + 4 + wmi, wmin-bar-y, FB-COLOR-WHITE)
-    wmi = wmi + 1
-  }
-  let wbtn-x = wx + ww - 28
-  fb-fill-rect(wbtn-x, wbtn-y, 22, wbtn-h, FB-COLOR-RED)
-  let wcx = wbtn-x + 11
-  let wcy = wbtn-y + wbtn-h / 2
-  let wxi = -3
-  while wxi <= 3 {
-    fb-put-pixel(wcx + wxi, wcy + wxi, FB-COLOR-WHITE)
-    fb-put-pixel(wcx + wxi, wcy - wxi, FB-COLOR-WHITE)
-    wxi = wxi + 1
-  }
-
   let role = load64(base + 40)
+  if role == COMP-ROLE-UTILITIES {
+    ui-window-header(wx, wy, ww, "Utilities", wflags & COMP-WIN-FOCUSED)
+  } else {
+    ui-window-header(wx, wy, ww, wtitle, wflags & COMP-WIN-FOCUSED)
+  }
   if role == COMP-ROLE-SURFACE {
     comp-draw-surface(wx + COMP-BORDER-W, wy + COMP-TITLE-BAR-H)
     return
@@ -1771,22 +1740,25 @@ fn comp-create-default-windows(translucent-util: Int) -> void {
   comp-dragging = -1
   comp-drag-mode = -1
   let top-y = COMP-TASKBAR-H + 20
-  let usable-h = fb-height - COMP-TASKBAR-H * 2 - 40 - 8
+  // Window records store content height. Reserve a header for each frame.
+  let usable-h = fb-height - 2 * top-y - COMP-TITLE-BAR-H
   let left-w = (fb-width - 64) / 2
-  let right-w = fb-width - 64 - left-w
-  let right-h = (usable-h - 16) / 2
+  let right-x = 32 + left-w + UI-GAP-LG
+  let right-w = fb-width - right-x - 32
+  if right-w < COMP-MIN-WIN-W { right-w = COMP-MIN-WIN-W }
+  let right-h = (usable-h - COMP-TITLE-BAR-H - UI-GAP-LG) / 2
 
   let win-term0 = comp-win-create("TERMINAL 1", 32, top-y, left-w, usable-h)
   comp-win-set-role(win-term0, COMP-ROLE-TERMINAL)
   comp-win-set-content(win-term0, 0)
 
-  let win-util = comp-win-create("UTILITIES", 48 + left-w + 16, top-y, right-w, right-h)
+  let win-util = comp-win-create("UTILITIES", right-x, top-y, right-w, right-h)
   comp-win-set-role(win-util, COMP-ROLE-UTILITIES)
   if translucent-util != 0 {
-    comp-win-set-alpha(win-util, 180)
+    comp-win-set-alpha(win-util, 238)
   }
 
-  let win-term1 = comp-win-create("TERMINAL 2", 48 + left-w + 16, top-y + right-h + 16, right-w, right-h)
+  let win-term1 = comp-win-create("TERMINAL 2", right-x, top-y + right-h + COMP-TITLE-BAR-H + UI-GAP-LG, right-w, right-h)
   comp-win-set-role(win-term1, COMP-ROLE-TERMINAL)
   comp-win-set-content(win-term1, 1)
   comp-win-focus(win-term0)

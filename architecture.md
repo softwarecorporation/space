@@ -581,7 +581,12 @@ It manages windows and paints the framebuffer:
   grip; taskbar window buttons with overflow clamp.
 - **Per-window translucency** — windows carry an alpha byte; translucent
   windows render into a per-window surface and blend over the composed desktop
-  (UTILITIES uses alpha=180).
+  (Utilities uses alpha 238 to preserve text contrast).
+- **Native controls** — `components/ui-tokens.in` supplies RGB values and logical
+  sizes without runtime imports. `components/display/display-controls.in` draws bounded
+  labels, grouped properties and window controls into the current clipped
+  surface. Utilities reads the current output dimensions and scale. The shell
+  owns input and focus; sharing tokens grants no access to another surface.
 - **Dual terminals** — role TERMINAL with scrollback ring + fetch mode
 - **Title bars / taskbar / top bar** — decorations and focus chrome
 - **Mouse cursor** — arrow with backbuffer restore

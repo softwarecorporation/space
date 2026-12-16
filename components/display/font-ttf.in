@@ -903,32 +903,30 @@ fn text-blend-mask(x: Int, y: Int, gw: Int, gh: Int, cov-ptr: Int, color: Int) -
 }
 
 fn ttf-measure-string(str: Int, max-len: Int, px-size: Int) -> Int {
-  if str == 0 || max-len <= 0 { return 0 }
-  let tot-w = 0
-  let prev = 0
-  let idx = 0
-  while idx < max-len {
-    let cp = text-font-code(text-utf8-bounded(str, idx, max-len - idx))
-    if text-utf8-bytes == 0 { return tot-w }
-    tot-w += ttf-pair-px(prev, cp, px-size) + ttf-advance-px(cp, px-size)
-    prev = cp
-    idx = idx + text-utf8-bytes
-  }
-  return tot-w
+  return ttf-run(0, 0, str, max-len, px-size, 0, 0, 0, 0)
 }
 
 fn ttf-draw-string-aa(x: Int, y: Int, str: Int, max-len: Int, px-size: Int, color: Int) -> Int {
+  return ttf-run(x, y, str, max-len, px-size, 0, color, 1, 0)
+}
+
+fn ttf-run(x: Int, y: Int, str: Int, max-len: Int, px-size: Int, bank: Int, color: Int, paint: Int, width: Int) -> Int {
   if str == 0 || max-len <= 0 { return 0 }
   let cur-x = x
   let prev = 0
   let idx = 0
   while idx < max-len {
-    let cp = text-font-code(text-utf8-bounded(str, idx, max-len - idx))
+    let cp = bank + text-font-code(text-utf8-bounded(str, idx, max-len - idx))
     if text-utf8-bytes == 0 { return cur-x - x }
-    cur-x += ttf-pair-px(prev, cp, px-size)
+    let origin = cur-x + ttf-pair-px(prev, cp, px-size)
+    if width > 0 && origin + ttf-advance-px(cp, px-size) > x + width { return cur-x - x }
+    cur-x = origin
     prev = cp
-    let adv = ttf-draw-char-aa(cur-x, y, cp, px-size, color)
-    cur-x = cur-x + adv
+    if paint != 0 {
+      cur-x += ttf-draw-char-aa(cur-x, y, cp, px-size, color)
+    } else {
+      cur-x += ttf-advance-px(cp, px-size)
+    }
     idx = idx + text-utf8-bytes
   }
   return cur-x - x

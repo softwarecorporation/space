@@ -1,91 +1,70 @@
 package space.display
 
-// ============================================================================
-// Space Utilities / System Inspector Station
-// ============================================================================
-// Renders the translucent System Inspector window (DISPLAY, TYPEFACES,
-// INPUT SEAT, SPDP IPC) with a populated navigation sidebar, rule dividers,
-// and smooth 16x16 anti-aliased typography.
+// Owned by the compositor, reused across frames and output changes.
+var util-mode: Int = 0
+
+// Build dimensions backwards so the standalone display needs no libc import.
+fn util-dimension(end: Int, n: Int) -> Int {
+  while n > 0 {
+    end -= 1
+    store8(end, 48 + n % 10)
+    n = n / 10
+  }
+  return end
+}
 
 fn comp-draw-utilities-content(base: Int) -> void {
   let x = load32(base + 4)
-  let y = load32(base + 8)
+  let y = load32(base + 8) + COMP-TITLE-BAR-H
   let w = load32(base + 12)
   let h = load32(base + 16)
-  let content-y = y + COMP-TITLE-BAR-H
-  let cw = fb-font-scale * 8 + 2
-  let lh = cw + 4
-  let sidebar-w = 148
-  let tx-x = x + 168
-  if w < 480 {
-    sidebar-w = 36
-    tx-x = x + 48
-  }
-  // Dark navigation sidebar + 1px separator border + right surface base
-  fb-fill-rect(x, content-y, sidebar-w, h, COMP-COLOR-DESKTOP)
-  fb-fill-rect(x + sidebar-w, content-y, 1, h, 0x003F3F46)
-  fb-fill-rect(x + sidebar-w + 1, content-y, w - sidebar-w - 1, h, COMP-COLOR-SURFACE)
+  fb-fill-rect(x + 1, y, w - 2, h - 1, UI-SURFACE)
+  let gap = UI-GAP-LG
+  let header = UI-HEADER-MD
+  if h < 380 { gap = UI-GAP-SM; header = UI-HEADER-SM }
+  if h < 300 { header = 26 }
+  if h < 250 { header = 0 }
+  let row = (h - 4 * gap - 3 * header) / 6
+  if row > 48 { row = 48 }
+  let px = UI-BODY * fb-font-scale / 2
+  if px > row - 6 { px = row - 6 }
+  if w < 400 { px = UI-BODY }
+  x += gap + UI-GAP-SM
+  w -= 2 * (gap + UI-GAP-SM)
+  y += gap
 
-  if w >= 480 {
-    if comp-clip-valid == 0 || x + sidebar-w + comp-render-dx > comp-clip-x0 {
-      comp-draw-label-aa(x + 14, content-y + 14, "SYSTEM", COMP-COLOR-MUTED, COMP-COLOR-DESKTOP)
-      // Active navigation pill for DISPLAY
-      let nav-y = content-y + lh + 16
-      fb-fill-rect(x + 8, nav-y, sidebar-w - 16, lh + 6, 0x00242222)
-      fb-fill-rect(x + 8, nav-y + 3, 3, lh, COMP-COLOR-ACCENT)
-      comp-draw-label-aa(x + 18, nav-y + 3, "DISPLAY", FB-COLOR-WHITE, 0x00242222)
-      comp-draw-label-aa(x + 18, nav-y + lh + 12, "FONTS", COMP-COLOR-MUTED, COMP-COLOR-DESKTOP)
-      comp-draw-label-aa(x + 18, nav-y + (lh + 10) * 2, "INPUT", COMP-COLOR-MUTED, COMP-COLOR-DESKTOP)
-      comp-draw-label-aa(x + 18, nav-y + (lh + 10) * 3, "SPDP", COMP-COLOR-MUTED, COMP-COLOR-DESKTOP)
-    }
-  } else {
-    fb-fill-rect(x + 6, content-y + lh + 20, 3, 18, COMP-COLOR-ACCENT)
-  }
-
-  if comp-clip-valid != 0 {
-    if tx-x + comp-render-dx >= comp-clip-x1 {
-      return
-    }
-  }
-
-  let rule-w = w - (tx-x - x) - 20
-  if rule-w < 40 { rule-w = 40 }
-
-  // Section 1: Display output mode & rational scale
-  let ty = content-y + 14
-  comp-draw-label-aa(tx-x, ty, "DISPLAY OUTPUT", COMP-COLOR-MUTED, COMP-COLOR-SURFACE)
-  ty = ty + lh
-  fb-fill-rect(tx-x, ty - 2, rule-w, 1, 0x00D4D4D8)
-  ty = ty + 4
-  let rx-end = comp-draw-dec-aa(tx-x, ty, fb-width, COMP-COLOR-TEXT, COMP-COLOR-SURFACE)
-  comp-draw-label-aa(rx-end, ty, " x ", COMP-COLOR-TEXT, COMP-COLOR-SURFACE)
-  let sep-w = text-measure-run(TEXT-ROLE-UI-BODY, " x ", 3)
-  comp-draw-dec-aa(rx-end + sep-w, ty, fb-height, COMP-COLOR-TEXT, COMP-COLOR-SURFACE)
-  ty = ty + lh
+  if util-mode == 0 { util-mode = alloc(16) }
+  if util-mode == 0 { return }
+  store8(util-mode + 15, 0)
+  let sep = util-dimension(util-mode + 15, fb-height) - 4
+  store8(sep, 32)
+  store8(sep + 1, 0xC3)
+  store8(sep + 2, 0x97)
+  store8(sep + 3, 32)
+  let mode = util-dimension(sep, fb-width)
+  ui-group(x, y, w, header, row, "Display", px)
+  y += header
+  ui-property(x, y, w, row, "Resolution", mode, px, 0)
   if fb-font-scale == 3 {
-    comp-draw-label-aa(tx-x, ty, "32 BPP / 150% SCALE", COMP-COLOR-TEXT, COMP-COLOR-SURFACE)
+    ui-property(x, y + row, w, row, "Scale", "150%", px, 0)
   } else {
-    comp-draw-label-aa(tx-x, ty, "32 BPP / 100% SCALE", COMP-COLOR-TEXT, COMP-COLOR-SURFACE)
+    ui-property(x, y + row, w, row, "Scale", "100%", px, 0)
   }
 
-  // Section 2: Active concurrent typefaces
-  ty = ty + lh + 8
-  comp-draw-label-aa(tx-x, ty, "TYPEFACES", COMP-COLOR-MUTED, COMP-COLOR-SURFACE)
-  ty = ty + lh
-  fb-fill-rect(tx-x, ty - 2, rule-w, 1, 0x00D4D4D8)
-  ty = ty + 4
-  comp-draw-label-aa(tx-x, ty, "SPACE UI SANS", COMP-COLOR-TEXT, COMP-COLOR-SURFACE)
-  ty = ty + lh
-  comp-draw-label(tx-x, ty, "SPACE TERM MONO", COMP-COLOR-TEXT, COMP-COLOR-SURFACE)
+  y += row * 2 + gap
+  ui-group(x, y, w, header, row, "Typography", px)
+  y += header
+  ui-property(x, y, w, row, "Interface", "Geist Regular", px, 0)
+  ui-property(x, y + row, w, row, "Terminal", "Geist Mono", px, TTF-MONO)
 
-  // Section 3: Seat & shell contract
-  ty = ty + lh + 8
-  comp-draw-label-aa(tx-x, ty, "INPUT & SHELL", COMP-COLOR-MUTED, COMP-COLOR-SURFACE)
-  ty = ty + lh
-  fb-fill-rect(tx-x, ty - 2, rule-w, 1, 0x00D4D4D8)
-  ty = ty + 4
-  comp-draw-label-aa(tx-x, ty, "PS/2 + USB HID SEAT", COMP-COLOR-TEXT, COMP-COLOR-SURFACE)
-  ty = ty + lh
-  comp-draw-label-aa(tx-x, ty, "TILING + COMMAND BAR", COMP-COLOR-TEXT, COMP-COLOR-SURFACE)
+  y += row * 2 + gap
+  ui-group(x, y, w, header, row, "Input", px)
+  y += header
+  if usb-kbd-ready() != 0 {
+    ui-property(x, y, w, row, "Keyboard", "USB HID", px, 0)
+  } else {
+    ui-property(x, y, w, row, "Keyboard", "PS/2", px, 0)
+  }
+  ui-property(x, y + row, w, row, "Command bar", "Tab", px, TTF-MONO)
   return
 }

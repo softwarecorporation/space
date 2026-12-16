@@ -291,6 +291,10 @@ fn main() -> Int {{
   store8(sample + 1, 86);
   let av = 11 + ttf-advance-px(86, 16) - 2;
   if ttf-measure-string(sample, 2, 16) != av || ttf-draw-string-aa(-100, 0, sample, 2, 16, 0) != av {{ return 44; }}
+  // Reject the entire second glyph, including its kerning, if it won't fit.
+  if ttf-run(-100, 0, sample, 2, 16, 0, 0, 1, av - 1) != 11 {{ return 45; }}
+  if ttf-run(-100, 0, sample, 2, 16, 0, 0, 1, av) != av {{ return 46; }}
+  if ttf-run(0, 0, sample, 2, 16, TTF-MONO, 0, 0, 19) != 10 {{ return 47; }}
   // Small UI labels: keep the cap on the shared baseline and strengthen
   // the stem without filling the gap between the uprights of H.
   if ttf-baseline(12) != 10 || ttf-baseline(24) != 19 {{ return 29; }}

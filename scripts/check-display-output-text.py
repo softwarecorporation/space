@@ -607,22 +607,15 @@ with (a.out / "qemu.log").open("w") as qlog:
         px_1080_utf8 = capture("desktop-1920x1080-utf8-fallback", 1920, 1080)
         assert px_1080_utf8 != px_1080_typed, "pressing Enter on utf8 did not render fallback line"
 
-        # Verify UTILITIES window renders both Space UI Sans and Space Term Mono rows distinctly
-        def row_signature(pixels: bytes, w: int, x0: int, y0: int, x1: int, y1: int) -> int:
-            dark = 0
-            for yy in range(y0, y1):
-                base = (yy * w + x0) * 3
-                for xx in range(x1 - x0):
-                    r = pixels[base + xx * 3]
-                    if r < 60:
-                        dark += 1
-            return dark
+        # Both type samples must contain light ink and share a right edge.
+        def sample_ink(pixels, width, right, cy):
+            ink = [x for y in range(cy - 12, cy + 12) for x in range(right - 180, right + 8)
+                   if pixels[(y * width + x) * 3] > 112]
+            assert ink and right - 4 <= max(ink) < right, (right, cy, len(ink))
+            return len(ink)
 
-        # In UTILITIES at 1920x1080 (x=976, content-y=76, lh=21):
-        # "SPACE UI SANS" is at ty = 76 + 21 + 4 + 21*3 + 10 + 21 = 195
-        # "SPACE TERM MONO" is at ty = 216
-        sans_ink = row_signature(px_1080_utf8, 1920, 1136, 190, 1450, 214)
-        mono_ink = row_signature(px_1080_utf8, 1920, 1136, 214, 1450, 238)
+        sans_ink = sample_ink(px_1080_utf8, 1920, 1848, 299)
+        mono_ink = sample_ink(px_1080_utf8, 1920, 1848, 345)
         assert sans_ink > 100 and mono_ink > 100 and sans_ink != mono_ink, (sans_ink, mono_ink)
 
         # Exit desktop to test mode refusal and mode switches
@@ -653,6 +646,8 @@ with (a.out / "qemu.log").open("w") as qlog:
         serial.sendall(b"desktop\n")
         wait("space: compositor frame ready", start)
         px_720_scale3 = capture("desktop-1280x720-scale3", 1280, 720)
+        assert sample_ink(px_720_scale3, 1280, 1216, 211) > 100
+        assert sample_ink(px_720_scale3, 1280, 1216, 238) > 100
 
         # Verify keyboard and pointer interaction at 1280x720 @ scale=3:
         # Summon command bar via Tab, verify panel appears around center (x=1280/2-360=280..1000)

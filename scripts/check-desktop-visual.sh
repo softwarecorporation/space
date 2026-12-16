@@ -120,29 +120,30 @@ if banner_px < 200:
 if text_px < 1000:
     raise SystemExit(f"terminal content missing: {text_px} < 1000 pixels")
 
-# Verify per-window translucency: the UTILITIES window (x 976..1920, y 48..~540)
-# uses alpha=180, so its white content surface blends to ~(183,182,182) over the
-# dark desktop instead of staying opaque white. Count blended pixels in the
-# content area right of the sidebar (x > 1112).
+# Utilities rows blend graphite at alpha 238 over the desktop. An opaque
+# surface, missing window or flat panel must not satisfy this check.
+blended = tuple((s * 238 + d * 17 + 255) >> 8 for s, d in zip((40, 40, 45), desktop_rgb))
 blend_px = 0
 for y in range(80, 520):
     row = y * width * 3
     for x in range(1120, 1900, 2):
         c = tuple(pixels[row + x * 3:row + x * 3 + 3])
-        if 170 <= c[0] <= 195 and abs(c[0] - c[1]) <= 4 and abs(c[1] - c[2]) <= 4:
+        if c == blended:
             blend_px += 1
 if blend_px < 500:
     raise SystemExit(f"translucent blend missing: {blend_px} < 500 pixels")
 # Count intermediate shades in the title glyphs, excluding background and controls.
 aa_px = 0
+tones = set()
 for y in range(50, 72):
     row = y * width * 3
     for x in range(44, 240):
         c = tuple(pixels[row + x * 3:row + x * 3 + 3])
-        if 86 <= c[0] <= 254 and max(c) - min(c) <= 6:
+        if 40 < c[0] < 244 and max(c) - min(c) <= 6:
             aa_px += 1
-if aa_px < 200:
-    raise SystemExit(f"anti-aliased title text missing: {aa_px} < 200 pixels")
+            tones.add(c[0])
+if aa_px < 200 or len(tones) < 32:
+    raise SystemExit(f"anti-aliased title text missing: {aa_px} pixels, {len(tones)} tones")
 print(f"PASS: desktop visual pixels present (text_px={text_px}, blend_px={blend_px}, aa_px={aa_px})")
 PY
 

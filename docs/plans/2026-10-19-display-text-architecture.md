@@ -14,7 +14,9 @@ and a migration plan; it does not claim these capabilities exist today.
 The compositor and SCI v2 shell use Geist Regular for UI text, Geist Bold for
 headings (18 px and up in the shell), and Geist Mono for terminal cells. At 16
 and 24 px, the mono advance rounds to 10 and 14 px. Carets use the same grid.
-The shell keeps strings local and imports `ttf-advance-px` and `ttf-draw-char-aa`.
+The shell keeps strings local and imports `ttf-advance-px`, `ttf-pair-px` and
+`ttf-draw-char-aa`. Native controls measure and draw with the same pair spacing.
+Only printable ASCII pairs in Regular and Bold are kerned. Mono stays fixed.
 The existing kernel-linked renderer owns the font, scratch space and 256 reusable
 mask slots (up to 4096 bytes each). This does not isolate font parsing.
 
@@ -29,10 +31,12 @@ shaping, hinting or CFF rasterization is implied. The packager flattens composit
 outlines before boot. Four scanlines per pixel use fractional horizontal coverage.
 
 Source assets use `assets/fonts/Geist-OFL.txt`. [Geist Bold](https://github.com/vercel/geist-font/blob/d07fbc10040381664adb11ca590ba9402ee1914c/fonts/Geist/ttf/Geist-Bold.ttf)
-joins the existing regular and mono files. Regenerate with fontTools 4.69.1:
+joins the existing regular and mono files. Regenerate with fontTools 4.69.1
+and uharfbuzz 0.57.0 for the pair table:
 
 ```sh
 python3 scripts/pack-ttf-asset.py generate
+python3 scripts/pack-ttf-asset.py pairs
 python3 scripts/pack-ttf-asset.py export-in assets/fonts/SpaceGeist.ttf --var-name space-font-spacesans -o components/display/font-asset-spacesans.in
 ```
 

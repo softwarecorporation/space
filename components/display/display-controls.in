@@ -1,0 +1,69 @@
+package space.display
+
+import "../ui-tokens.in"
+
+// Stateless controls. The caller owns the surface, clip, input and selection.
+fn ui-round(x: Int, y: Int, w: Int, h: Int, r: Int, color: Int) -> void {
+  if w <= 0 || h <= 0 { return }
+  if r > h / 2 { r = h / 2 }
+  if r > w / 2 { r = w / 2 }
+  fb-fill-rect(x, y + r, w, h - 2 * r, color)
+  let inset = r
+  for row in 0..r {
+    let dy = 2 * (r - row) - 1
+    while inset > 0 {
+      let dx = 2 * (r - inset) + 1
+      if dx * dx + dy * dy > 4 * r * r { break }
+      inset -= 1
+    }
+    fb-fill-rect(x + inset, y + row, w - 2 * inset, 1, color)
+    fb-fill-rect(x + inset, y + h - 1 - row, w - 2 * inset, 1, color)
+  }
+  return
+}
+
+// A bounded label never paints into the next column. Return its end for
+// inline content such as a text caret. Size is in output pixels.
+fn ui-label(x: Int, cy: Int, right: Int, s: Int, px: Int, bank: Int, fg: Int) -> Int {
+  if right <= x { return x }
+  return x + ttf-run(x, cy - px / 2, s, 96, px, bank, fg, 1, right - x)
+}
+
+fn ui-property(x: Int, y: Int, w: Int, h: Int, name: Int, value: Int, px: Int, bank: Int) -> void {
+  let pad = UI-GAP-LG
+  if w < 360 { pad = UI-GAP-MD }
+  let right = x + w - pad
+  let vx = right - ttf-run(0, 0, value, 96, px, bank, 0, 0, 0)
+  ui-label(x + pad, y + h / 2, vx - UI-GAP-SM, name, px, 0, UI-MUTED)
+  ui-label(vx, y + h / 2, right, value, px, bank, UI-TEXT)
+  return
+}
+
+fn ui-group(x: Int, y: Int, w: Int, header: Int, row: Int, title: Int, px: Int) -> void {
+  if header > 0 {
+    ui-label(x + 2, y + header / 2, x + w, title, px + 2, TTF-BOLD, UI-TEXT)
+  }
+  ui-round(x, y + header, w, row * 2, UI-RADIUS-MD, UI-RAISED)
+  fb-fill-rect(x + UI-GAP-MD, y + header + row, w - 2 * UI-GAP-MD, 1, UI-BORDER)
+  return
+}
+
+fn ui-window-header(x: Int, y: Int, w: Int, title: Int, focused: Int) -> void {
+  let bg = UI-SURFACE
+  let fg = UI-MUTED
+  let button = UI-RAISED
+  if focused != 0 { bg = UI-RAISED; fg = UI-TEXT; button = UI-BORDER }
+  fb-fill-rect(x + 1, y + 1, w - 2, COMP-TITLE-BAR-H - 2, bg)
+  fb-fill-rect(x + 1, y + COMP-TITLE-BAR-H - 1, w - 2, 1, UI-BORDER)
+  let cy = y + COMP-TITLE-BAR-H / 2
+  ui-label(x + UI-GAP-MD, cy, x + w - 56, title, UI-BODY * fb-font-scale / 2, TTF-BOLD, fg)
+  let close = x + w - 28
+  ui-round(close - 24, y + 5, 22, COMP-TITLE-BAR-H - 10, UI-RADIUS-SM, button)
+  ui-round(close, y + 5, 22, COMP-TITLE-BAR-H - 10, UI-RADIUS-SM, button)
+  fb-fill-rect(close - 17, cy, 9, 1, fg)
+  for i in 0..7 {
+    fb-put-pixel(close + 8 + i, cy - 3 + i, fg)
+    fb-put-pixel(close + 14 - i, cy - 3 + i, fg)
+  }
+  return
+}
