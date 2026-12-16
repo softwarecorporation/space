@@ -164,6 +164,11 @@ Update architecture/SCI/protocol/desktop documents alongside any affected
 contract. Record implemented behavior, intended next boundary and acceptance
 evidence separately. Maintain the current handoff when work changes ownership.
 
+Always break work into multiple small, focused, logical commits — one coherent,
+verified unit per commit rather than bundling unrelated changes together. When
+pushing authorized work, rebase cleanly onto `origin/main` first, verify the
+affected checks, and push each small logical commit as it completes.
+
 ## Required Checks
 
 For Space-only documentation or examples (also inspect referenced contracts for consistency):
