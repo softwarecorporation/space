@@ -1449,6 +1449,7 @@ fn comp-blit-region(dst: Int, x0: Int, y0: Int, x1: Int, y1: Int) -> void {
   let n = (x1 - x0) * 4
   let qwords = n >> 3
   let bytes8 = qwords * 8
+  let rem = n & 7
   let py = y0
   while py < y1 {
     let row-off = py * fb-pitch + x0 * 4
@@ -1457,13 +1458,8 @@ fn comp-blit-region(dst: Int, x0: Int, y0: Int, x1: Int, y1: Int) -> void {
     if qwords > 0 {
       mem-copy64(dptr, sptr, qwords)
     }
-    let send = sptr + n
-    sptr = sptr + bytes8
-    dptr = dptr + bytes8
-    while sptr < send {
-      store8(dptr, load8(sptr))
-      sptr = sptr + 1
-      dptr = dptr + 1
+    if rem > 0 {
+      mem-copy8(dptr + bytes8, sptr + bytes8, rem)
     }
     py = py + 1
   }

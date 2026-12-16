@@ -57,8 +57,8 @@ fn checkpoint-save() -> void {
     snap-buf = alloc(obj-arena-size)
   }
   let words = (obj-arena-next - obj-arena) / 8
-  for k in 0..words {
-    store64(snap-buf + k * 8, load64(obj-arena + k * 8))
+  if words > 0 {
+    mem-copy64(snap-buf, obj-arena, words)
   }
   snap-obj-next = obj-arena-next
   snap-obj-counter = obj-counter
@@ -68,8 +68,8 @@ fn checkpoint-save() -> void {
 
 fn checkpoint-restore() -> void {
   let words = (snap-obj-next - obj-arena) / 8
-  for k in 0..words {
-    store64(obj-arena + k * 8, load64(snap-buf + k * 8))
+  if words > 0 {
+    mem-copy64(obj-arena, snap-buf, words)
   }
   obj-arena-next = snap-obj-next
   obj-counter = snap-obj-counter

@@ -843,7 +843,7 @@ fn sci-load-runtime-component(port: Int, load-addr: Int, name: Int, grants: Int,
   store64(shared + 8, 0)   // tail
   store64(shared + 16, 508)  // capacity
   store64(shared + 24, 8)      // msg_size
-  cpu-mem-fill64(shared + 32, 0, 504)
+  mem-fill64(shared + 32, 0, 504)
   serial-line(port, "  SCI: shared page mapped")
 
   store64(component + 40, domain)

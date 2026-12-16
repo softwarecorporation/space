@@ -33,7 +33,7 @@ fn nvme-start-storage-component(port: Int) -> Int {
     storage-data-phys = shared-data
   }
 
-  cpu-mem-fill64(storage-mailbox, 0, 512)
+  mem-fill64(storage-mailbox, 0, 512)
 
   storage-cap-info = alloc(24)
   store64(storage-cap-info + 0, cap-storage() | cap-memory() | cap-serial())

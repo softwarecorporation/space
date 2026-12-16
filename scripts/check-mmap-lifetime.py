@@ -34,6 +34,7 @@ source += '\nvar heap-next:Int=4112;var heap-end:Int=1048576;var free-list:Int=0
 source += 'var memory:[Int]=[' + ','.join(['0'] * 4096) + '];\n'
 source += '''fn store8(p:Int,v:Int)->Void{if p<32768{memory[p/8]=v;}return;}
 fn store64(p:Int,v:Int)->Void{if p<32768{memory[p/8]=v;}return;}
+fn mem-fill64(p:Int,v:Int,n:Int)->Void{let i=0;while i<n{store64(p+i*8,v);i=i+1;}return;}
 fn load64(p:Int)->Int{if p<32768{return memory[p/8];}return 0;}
 fn panic(message:String)->Void{throw 99;}
 // This allocator-only fixture has no valid file descriptors or stream endpoints.

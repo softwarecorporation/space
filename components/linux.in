@@ -29,7 +29,7 @@ fn linux-init() -> void {
   } else {
     posix-shared-page = LINUX-POSIX-VIRT
   }
-  cpu-mem-fill64(posix-shared-page, 0, 512)
+  mem-fill64(posix-shared-page, 0, 512)
   posix-cap-info = alloc(24)
   store64(posix-cap-info + 0, cap-serial() | cap-memory())
   store64(posix-cap-info + 8, 0)

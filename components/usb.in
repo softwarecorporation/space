@@ -179,8 +179,8 @@ fn xhci-wait-event() -> Int {
 fn xhci-init-dcbaa() -> void {
   let n = xhci-max-slots + 1
   xhci-dcbaa = frame-alloc()
-  for i in 0..n {
-    store64(xhci-dcbaa + i * 8, 0)
+  if n > 0 {
+    mem-fill64(xhci-dcbaa, 0, n)
   }
   xhci-op-w64(0x30, xhci-dcbaa)
   return
