@@ -2,6 +2,7 @@ package space.display
 
 import "display-layout.in"
 import "launcher-row.generated.in"
+import "launcher-footer.generated.in"
 import "../crepus-view.in"
 
 // Bounded command bar: existing windows and explicit compositor actions.
@@ -222,16 +223,16 @@ fn comp-render-launcher() -> void {
   let px = UI-CAPTION * fb-font-scale / 2
   ui-round(x, y, w, COMP-BAR-HEIGHT, UI-RADIUS-LG, UI-BORDER)
   ui-round(x + 1, y + 1, w - 2, COMP-BAR-HEIGHT - 2, UI-RADIUS-LG - 1, UI-SURFACE)
-  ui-search(x + 22, y + 30, x + w - 96, comp-launcher-query, "Search windows and commands…", UI-LABEL * fb-font-scale / 2)
-  ui-keycap(x + w - 32 - ttf-measure-string("Esc", 3, px), y + 30, "Esc", px)
+  ui-search(x + 22, y + 30, x + w - 22, comp-launcher-query, "Search windows and commands…", UI-LABEL * fb-font-scale / 2)
   fb-fill-rect(x + 1, y + 59, w - 2, 1, UI-BORDER)
   fb-fill-rect(x + 1, y + 228, w - 2, 1, UI-BORDER)
-  let footer = y + 250
-  if comp-launcher-first() < 0 {
+  let footer = y + 229
+  let footer-h = COMP-BAR-HEIGHT - 230
+  let target = comp-launcher-at(comp-launcher-selected)
+  if target < 0 {
     let left = x + (w - ttf-measure-string("No matches", 10, px + 3)) / 2
     ui-label(left, y + 144, x + w, "No matches", px + 3, 0, UI-TEXT)
-    let end = ui-keycap(x + 20, footer, "Backspace", px)
-    ui-label(end + UI-GAP-SM, footer, x + w, "Edit search", px, 0, UI-MUTED)
+    view-paint(VIEW-LAUNCHER-FOOTER, x, footer, w, footer-h, "Backspace  Edit search", "Esc  Dismiss", 0)
     return
   }
   for row in 0..4 {
@@ -246,11 +247,10 @@ fn comp-render-launcher() -> void {
       view-paint(VIEW-LAUNCHER-ROW, x + 10, ry, w - 20, COMP-BAR-ROW, comp-bar-title(id), "Command", selected)
     }
   }
-  let next = ui-keycap(x + 20, footer, "Ctrl N", px)
-  let prev = ui-keycap(next + 4, footer, "Ctrl P", px)
-  ui-label(prev + UI-GAP-SM, footer, x + w, "Navigate", px, 0, UI-MUTED)
-  let run = x + w - 40 - ttf-measure-string("Enter", 5, px) - ttf-measure-string("Select", 6, px)
-  let key = ui-keycap(run, footer, "Enter", px)
-  ui-label(key + UI-GAP-SM, footer, x + w, "Select", px, 0, UI-TEXT)
+  if target < COMP-BAR-TILE {
+    view-paint(VIEW-LAUNCHER-FOOTER, x, footer, w, footer-h, "Ctrl N / P  Navigate     Esc  Dismiss", "Enter  Focus window", 0)
+  } else {
+    view-paint(VIEW-LAUNCHER-FOOTER, x, footer, w, footer-h, "Ctrl N / P  Navigate     Esc  Dismiss", "Enter  Run command", 0)
+  }
   return
 }

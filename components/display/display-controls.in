@@ -68,15 +68,6 @@ fn ui-window-header(x: Int, y: Int, w: Int, title: Int, focused: Int) -> void {
   return
 }
 
-fn ui-keycap(x: Int, cy: Int, key: Int, px: Int) -> Int {
-  let w = ttf-measure-string(key, 16, px) + UI-GAP-MD
-  let h = px + UI-GAP-SM
-  ui-round(x, cy - h / 2, w, h, UI-RADIUS-SM, UI-BORDER)
-  ui-round(x + 1, cy - h / 2 + 1, w - 2, h - 2, UI-RADIUS-SM - 1, UI-RAISED)
-  ui-label(x + 6, cy, x + w, key, px, 0, UI-ACTIVE)
-  return x + w
-}
-
 fn ui-search(x: Int, cy: Int, right: Int, query: Int, hint: Int, px: Int) -> void {
   ui-round(x, cy - 8, 14, 14, 7, UI-MUTED)
   ui-round(x + 2, cy - 6, 10, 10, 5, UI-SURFACE)

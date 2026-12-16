@@ -9,7 +9,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 OWNERS = {
-    'display': ('space.display', ('launcher-row',)),
+    'display': ('space.display', ('launcher-row', 'launcher-footer')),
     'desktop': ('space.app', ('files-open', 'files-row', 'gnome-result', 'alp-result')),
 }
 

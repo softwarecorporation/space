@@ -202,6 +202,11 @@ with (out/'qemu.log').open('w') as qlog:
         assert b'space: launcher focused' not in log[start:], 'no-match keyboard selection focused a window'
         assert unmatched != opened, 'query/result state did not render'
         assert panel_visible(unmatched) and not selected_rows(unmatched), 'empty search retained selection'
+        def footer_action(frame):
+            colors = region(frame, 1080, 276, 1300, 312)
+            assert sum(n for rgb, n in colors.items() if min(rgb) > 140) > 35, 'missing launcher action'
+            return colors
+        assert footer_action(unmatched) != footer_action(opened), 'empty search retained the window action'
         for _ in range(4): command('sendkey backspace')
         key('terminal 2'); start = len(log)
         command('sendkey ret'); wait('space: launcher focused Terminal 2', start)
@@ -264,6 +269,7 @@ with (out/'qemu.log').open('w') as qlog:
                                         lambda pixels: panel_visible(pixels) and selected_rows(pixels) == [0])
             # The same selected row now binds a command instead of a window.
             if query == 'tile':
+                assert footer_action(command_frame) != footer_action(opened), 'command retained the window action'
                 for left, right, binding in [(620, 800, 'title'), (1180, 1295, 'detail')]:
                     strokes = region(command_frame, left, 116, right, 146)
                     assert strokes != region(opened, left, 116, right, 146), f'stale {binding} after search'
