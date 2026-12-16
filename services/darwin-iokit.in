@@ -1,0 +1,125 @@
+// Darwin LP64 consumer side of a guest-owned, single-producer/single-consumer
+// IODataQueueMemory. The ABI supplies no mapping length: the guest provides
+// an aligned header (queueSize, head, tail) followed by queueSize bytes and
+// keeps queueSize fixed.
+
+package space.darwin.iokit
+
+// IOReturn codes:
+//   0          kIOReturnSuccess
+//   0xe00002bc kIOReturnError
+//   0xe00002c2 kIOReturnBadArgument
+//   0xe00002db kIOReturnNoSpace
+//   0xe00002e7 kIOReturnUnderrun
+
+extern c fn iokit_seq_cst_fence() -> void;
+
+// Entries have no alignment padding. Read the little-endian size only if
+// the entire size field lies in this published portion of the ring.
+// Returns the entry size (>= 0) when it fits, or -1 otherwise.
+fn iokit-entry-size(entry: Int, available: Int) -> Int {
+  if available < 4 {
+    return -1
+  }
+  let size = load32(entry)
+  if size <= available - 4 {
+    return size
+  }
+  return -1
+}
+
+fn IODataQueueDataAvailable(q: Int) -> Int {
+  if q == 0 {
+    return 0
+  }
+  let head = load32(q + 4)
+  let tail = load32(q + 8)
+  let limit = load32(q)
+  if head != tail && head <= limit && tail <= limit {
+    return 1
+  }
+  return 0
+}
+
+fn IODataQueuePeek(q: Int) -> Int {
+  if q == 0 {
+    return 0
+  }
+  let head = load32(q + 4)
+  let tail = load32(q + 8)
+  let limit = load32(q)
+  if head > limit || tail > limit || head == tail {
+    return 0
+  }
+  let ring = q + 12
+  let end = limit
+  if head < tail {
+    end = tail
+  }
+  if iokit-entry-size(ring + head, end - head) >= 0 {
+    return ring + head
+  }
+  if head < tail || iokit-entry-size(ring, tail) < 0 {
+    return 0
+  }
+  return ring
+}
+
+fn IODataQueueDequeue(q: Int, data: Int, dataSize: Int) -> Int {
+  if q == 0 || (data != 0 && dataSize == 0) {
+    return 0xe00002c2
+  }
+  let head = load32(q + 4)
+  let tail = load32(q + 8)
+  let limit = load32(q)
+  if head > limit || tail > limit {
+    return 0xe00002bc
+  }
+  if head == tail {
+    return 0xe00002e7
+  }
+
+  let ring = q + 12
+  let end = limit
+  if head < tail {
+    end = tail
+  }
+  let offset = head
+  let size = iokit-entry-size(ring + head, end - head)
+  if size < 0 {
+    // When the producer wraps, the suffix is either shorter than a size
+    // field or contains a size that cannot fit before the physical end.
+    if head < tail {
+      return 0xe00002bc
+    }
+    size = iokit-entry-size(ring, tail)
+    if size < 0 {
+      return 0xe00002bc
+    }
+    offset = 0
+  }
+
+  if data != 0 {
+    let capacity = load32(dataSize)
+    // The 10.12 SDK promises the required size even on NoSpace;
+    // current IOKitUser returns NoSpace without updating it.
+    store32(dataSize, size)
+    if capacity < size {
+      return 0xe00002db
+    }
+    let src = ring + offset + 4
+    let i = 0
+    while i < size {
+      store8(data + i, load8(src + i))
+      i = i + 1
+    }
+  }
+
+  let next = offset + 4 + size
+  store32(q + 4, next)
+  // Pair with the producer's enqueue/empty-test fence on the last entry.
+  if next == tail {
+    iokit_seq_cst_fence()
+  }
+  return 0
+}

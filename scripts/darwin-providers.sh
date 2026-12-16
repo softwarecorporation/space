@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Build Space's guest libraries and return their boot records in darwin_providers.
 build_darwin_providers() {
-  local out=$1 services spec name src base abi pic opt limit body defines image
-  services="$(dirname "${BASH_SOURCE[0]}")/../services"
+  local out=$1 script_dir space_dir services in_bin inaug_dir spec name src base abi pic opt limit body defines image obj
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  space_dir="$(dirname "$script_dir")"
+  services="$space_dir/services"
   darwin_providers=()
   for spec in 21:libsystem 22:coregraphics 23:foundation ${EXPAT_DIR:+23:foundation-xml} 24:libobjc 27:appkit \
               28:applicationservices 29:corefoundation 30:carbon 31:coreservices 33:quartzcore 35:iokit 40:systemconfiguration 41:webkit; do
     name=${spec#*:}
     src="$services/darwin-$name"
     image="$out/$name.bin"
-    base=; opt=-Os; limit=4096; body=(); defines=()
+    base=; opt=-Os; limit=4096; body=(); defines=(); obj="$src.c"
     case "$name" in
       libsystem) base=0; limit=$((15 * 4096)) # final locale page is appended below
         # Extended RX body follows libobjc's count page; old kernels refuse its size.
@@ -47,7 +49,18 @@ build_darwin_providers() {
       applicationservices) base=0x50006000; body=(-Wl,--defsym,provider_tag=0x50006ffc) ;;
       carbon) base=0x50009000; opt=-Oz; limit=8192; body=(-Wl,--defsym,provider_body=0x50181000) ;;
       coreservices) base=0x5000b000; opt=-Oz ;;
-      iokit) base=0x5004d000 ;;
+      iokit) base=0x5004d000
+        in_bin=${IN:-}
+        if [[ -z $in_bin ]]; then
+          source "$script_dir/inauguration-dir.sh"
+          inaug_dir="$(inauguration_dir "$space_dir")" || return
+          in_bin="$inaug_dir/in-cli/target/release/in"
+          [[ -x $in_bin ]] || cargo build --release -q --manifest-path "$inaug_dir/in-cli/Cargo.toml" >&2 || return
+        fi
+        "$in_bin" compile --path "$src.in" --entry IODataQueueDequeue \
+          --target native --target-triple x86_64-unknown-none --linkage static-lib \
+          --out "$out/$name-body.o" >/dev/null || { echo "Failed to compile Darwin provider: $name" >&2; return 1; }
+        obj="$out/$name-body.o" ;;
     esac
     if [[ -n $base ]]; then
       abi="$src.S"; pic=-fno-pic
@@ -58,7 +71,7 @@ build_darwin_providers() {
       "${CLANG:-clang}" -target x86_64-linux-gnu -fuse-ld=bfd -std=c11 "$opt" -Wall -Wextra -Werror \
         -ffreestanding "$pic" -fno-stack-protector -mno-red-zone -nostdlib -static \
         "${defines[@]}" "${body[@]}" -Wl,"--build-id=none,--defsym,provider_base=$base,--defsym,provider_limit=$limit,-T,$services/darwin-provider.ld" \
-        "$abi" "$src.c" -o "$image" || { echo "Failed to build Darwin provider: $name" >&2; return 1; }
+        "$abi" "$obj" -o "$image" || { echo "Failed to build Darwin provider: $name" >&2; return 1; }
       if [[ $image != "$out/$name.bin" ]]; then
         objcopy -O binary -j .header -j .body "$image" "$out/$name.bin" || return
       fi
