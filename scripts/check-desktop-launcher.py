@@ -12,6 +12,7 @@ import time
 p = argparse.ArgumentParser()
 p.add_argument('--in', dest='compiler', required=True, help='Explicit source-built Inauguration binary')
 p.add_argument('--build-dir', default='/tmp/space-desktop-launcher')
+p.add_argument('--selected-fill', type=bytes.fromhex, default='e4e4e7', help='Expected RGB hex for the selected launcher row')
 a = p.parse_args()
 root = pathlib.Path(__file__).resolve().parents[1]
 out = pathlib.Path(a.build_dir).resolve()
@@ -150,7 +151,7 @@ with (out/'qemu.log').open('w') as qlog:
             return sum(pixels[(y*1920+x)*3:(y*1920+x)*3+3] == bytes((20,20,23)) for y in range(44,316) for x in range(600,1320)) > 30000
         def selected_rows(pixels):
             return [i for i in range(4) if sum(
-                pixels[(y*1920+x)*3:(y*1920+x)*3+3] == bytes((228,228,231))
+                pixels[(y*1920+x)*3:(y*1920+x)*3+3] == a.selected_fill
                 for y in range(116+i*38,146+i*38) for x in range(620,1300,4)) > 4000]
         wait('space interactive shell')
         serial.sendall(b'desktop\n'); wait('space: compositor frame ready')
@@ -259,7 +260,14 @@ with (out/'qemu.log').open('w') as qlog:
         def action(query, title, pointer=False):
             start=len(log); command('sendkey tab'); wait('space: launcher opened',start)
             query_key(query)
-            frame_until('command-'+query.replace(' ','-'), panel_visible)
+            command_frame = frame_until('command-'+query.replace(' ','-'),
+                                        lambda pixels: panel_visible(pixels) and selected_rows(pixels) == [0])
+            # The same selected row now binds a command instead of a window.
+            if query == 'tile':
+                for left, right, binding in [(620, 800, 'title'), (1180, 1295, 'detail')]:
+                    strokes = region(command_frame, left, 116, right, 146)
+                    assert strokes != region(opened, left, 116, right, 146), f'stale {binding} after search'
+                    assert sum(n for rgb, n in strokes.items() if max(rgb) < 130) > 30, f'missing command {binding}'
             start=len(log)
             if pointer:
                 # Prior pointer is at original TERMINAL 1 close button (942,77).
