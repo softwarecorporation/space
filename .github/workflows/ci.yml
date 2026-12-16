@@ -78,6 +78,7 @@ jobs:
         IN="$IN_BIN" BUILD_DIR=/tmp/space-images-ci bash scripts/check-image-variants.sh
         python3 scripts/check-desktop-shells.py --image /tmp/space-images-ci/standard.bin --out-dir /tmp/space-desktop-shells-ci
         python3 scripts/check-display-output-text.py --in "$IN_BIN" --out /tmp/space-output-text-ci
+        KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-desktop-visual.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin MIN_FPS=15 bash scripts/check-desktop-damage.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin python3 scripts/check-desktop-launcher.py --in "$IN_BIN" --build-dir /tmp/space-desktop-ci
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-fs-dirs.sh
@@ -87,6 +88,13 @@ jobs:
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-shell-redir.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-qemu-smoke.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-qemu-shell.sh
+        KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-execve-sci.sh
+        KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-terminal-editor.sh
+        KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-shell-stress.sh
+        KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-network.sh
+        KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-dhcp.sh
+        KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-dns.sh
+        KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-tcp.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin bash scripts/check-spdp-composite.sh
         KERNEL_BIN=/tmp/space-boot/kernel.bin python3 scripts/check-spdp-sci.py --in "$IN_BIN" --build-dir /tmp/space-spdp-sci-ci
 

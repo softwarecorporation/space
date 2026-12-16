@@ -99,6 +99,7 @@ def main() -> int:
             ("display-allocation", ["python3", "scripts/check-display-allocation.py", "--in", in_bin], {}),
             ("posix-wait-status", ["python3", "scripts/check-posix-wait-status.py", "--in", in_bin], {}),
             ("sci-resume", ["python3", "scripts/check-sci-resume.py", "--in", in_bin], {}),
+            ("sci-import-bounds", ["python3", "scripts/check-sci-import-bounds.py", "--in", in_bin], {}),
             ("sci-negative", ["python3", "scripts/check-sci-negative.py", "--in", in_bin], {}),
             ("sci-seat", ["python3", "scripts/check-sci-seat.py", "--in", in_bin], {}),
             ("spdp-lifetime", ["python3", "scripts/check-spdp-lifetime.py", "--in", in_bin], {}),
@@ -139,7 +140,7 @@ def main() -> int:
 
             qemu_tasks: list[tuple[str, list[str], dict[str, str]]] = [
                 ("qemu-smoke", ["bash", "scripts/check-qemu-smoke.sh"], {"BUILD_DIR": str(run_root / "smoke"), "KERNEL_BIN": kernel_bin}),
-                ("desktop-visual", ["bash", "scripts/check-desktop-visual.sh"], {"BUILD_DIR": str(run_root / "visual")}),
+                ("desktop-visual", ["bash", "scripts/check-desktop-visual.sh"], {"BUILD_DIR": str(run_root / "visual"), "KERNEL_BIN": kernel_bin}),
                 ("desktop-damage", ["bash", "scripts/check-desktop-damage.sh"], {"BUILD_DIR": str(run_root / "damage"), "KERNEL_BIN": kernel_bin}),
                 ("fs-dirs", ["bash", "scripts/check-fs-dirs.sh"], {"BUILD_DIR": str(run_root / "fs-dirs"), "KERNEL_BIN": kernel_bin}),
                 ("audit-fixes", ["bash", "scripts/check-audit-fixes.sh"], {"BUILD_DIR": str(run_root / "audit"), "KERNEL_BIN": kernel_bin}),
@@ -153,6 +154,10 @@ def main() -> int:
                 ("display-output-text", ["python3", "scripts/check-display-output-text.py", "--in", in_bin, "--out", str(run_root / "out-text")], {}),
                 ("desktop-launcher", ["python3", "scripts/check-desktop-launcher.py", "--in", in_bin, "--build-dir", str(run_root / "launcher")], {}),
             ]
+
+            for name in ("execve-sci", "terminal-editor", "shell-stress", "network", "dhcp", "dns", "tcp"):
+                qemu_tasks.append((name, ["bash", f"scripts/check-{name}.sh"],
+                                   {"BUILD_DIR": str(run_root / name), "KERNEL_BIN": kernel_bin}))
 
             print(f"\n=== Wave 2: Running {len(qemu_tasks)} QEMU Integration Suites across {args.qemu_workers} parallel threads ===")
             with concurrent.futures.ThreadPoolExecutor(max_workers=args.qemu_workers) as pool:
