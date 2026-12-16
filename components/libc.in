@@ -405,36 +405,36 @@ fn atol(s: Int) -> Int {
 // Returns the string length (excluding the NUL terminator).
 // buf must be large enough for 67 bytes (sign + 64 binary digits + NUL).
 fn itoa(n: Int, buf: Int, base: Int) -> Int {
+  if n < 0 {
+    store8(buf, 45)
+    return 1 + fmt-magnitude(n, base, buf + 1, 65)
+  }
+  return fmt-magnitude(n, base, buf, 65)
+}
+
+// Write the magnitude without a sign. first-letter encodes digit 10 ('A' or 'a').
+fn fmt-magnitude(n: Int, base: Int, buf: Int, first-letter: Int) -> Int {
   let i = 0
   let v = n
-  let negative = 0
   if v < 0 {
-    negative = 1
     v = -v
   }
-  let start = 0
-  if negative != 0 {
-    store8(buf + 0, 45)
-    start = 1
+  if v == 0 {
+    store8(buf, 48)
     i = 1
   }
-  if v == 0 {
-    store8(buf + i, 48)
-    i = i + 1
-  } else {
-    while v > 0 {
-      let digit = v % base
-      if digit < 10 {
-        store8(buf + i, 48 + digit)
-      } else {
-        store8(buf + i, 65 + digit - 10)
-      }
-      i = i + 1
-      v = v / base
+  while v > 0 {
+    let digit = v % base
+    if digit < 10 {
+      store8(buf + i, 48 + digit)
+    } else {
+      store8(buf + i, first-letter + digit - 10)
     }
+    i = i + 1
+    v = v / base
   }
-  // Reverse the digit run [start, i).
-  let lo = start
+  // Reverse only the digits, leaving any caller-written sign in place.
+  let lo = 0
   let hi = i - 1
   while lo < hi {
     let tmp = load8(buf + lo)
@@ -471,34 +471,7 @@ fn htoa(n: Int, buf: Int) -> Int {
 // Convert unsigned integer n to a decimal string in buf.  Returns the string
 // length (excluding the NUL terminator).  buf must hold 21 bytes.
 fn utoa(n: Int, buf: Int) -> Int {
-  let i = 0
-  let v = n
-  if v < 0 {
-    // Treat as unsigned: negate to get the two's complement magnitude.
-    v = -v
-  }
-  if v == 0 {
-    store8(buf + i, 48)
-    i = i + 1
-  } else {
-    while v > 0 {
-      store8(buf + i, 48 + (v % 10))
-      i = i + 1
-      v = v / 10
-    }
-  }
-  // Reverse the digits.
-  let lo = 0
-  let hi = i - 1
-  while lo < hi {
-    let tmp = load8(buf + lo)
-    store8(buf + lo, load8(buf + hi))
-    store8(buf + hi, tmp)
-    lo = lo + 1
-    hi = hi - 1
-  }
-  store8(buf + i, 0)
-  return i
+  return fmt-unsigned-base(n, 10, buf)
 }
 
 // ===========================================================================
@@ -510,39 +483,7 @@ fn utoa(n: Int, buf: Int) -> Int {
 // --- printf helper: format an unsigned number into buf in the given base ---
 // Returns the number of digits written (excluding NUL).  Uses lowercase hex.
 fn fmt-unsigned-base(val: Int, base: Int, buf: Int) -> Int {
-  let v = val
-  let i = 0
-  if v == 0 {
-    store8(buf + 0, 48)
-    store8(buf + 1, 0)
-    return 1
-  }
-  // Handle negative values as unsigned by negating (two's complement wrap).
-  if v < 0 {
-    v = -v
-  }
-  while v > 0 {
-    let digit = v % base
-    if digit < 10 {
-      store8(buf + i, 48 + digit)
-    } else {
-      store8(buf + i, 87 + digit)
-    }
-    i = i + 1
-    v = v / base
-  }
-  // Reverse digits.
-  let lo = 0
-  let hi = i - 1
-  while lo < hi {
-    let tmp = load8(buf + lo)
-    store8(buf + lo, load8(buf + hi))
-    store8(buf + hi, tmp)
-    lo = lo + 1
-    hi = hi - 1
-  }
-  store8(buf + i, 0)
-  return i
+  return fmt-magnitude(val, base, buf, 97)
 }
 
 // --- printf helper: print a number with optional width padding ---
