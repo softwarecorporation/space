@@ -216,3 +216,12 @@ The launcher gate clears a failed query and checks that the placeholder and
 caret return. `scripts/check-display-output-text.py` exercises a wide query
 at 150% scale. The panel, separators, search icon and caret still use native
 drawing. Moving those decorations must preserve the seat's hit regions.
+
+## SCI window state, 2026-12-16
+
+Both shells now use the window manager's fixed array of `DesktopWindow`
+records instead of reading and writing byte offsets. The QEMU shell gate
+drags Clocks, minimizes it, searches from another workspace and verifies
+that the original position returns. Closing and reopening Clocks restores
+its initial position. The gate exercises all 11 apps but does not exhaust
+the 12-slot table.

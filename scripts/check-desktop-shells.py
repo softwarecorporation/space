@@ -310,7 +310,17 @@ def main():
         move(930, 320)
         mouse("mouse_button 0")
         shot("gnome-clocks-dragged", lambda f: f.region(960, 640, 220, 40) == reset.region(880, 580, 220, 40))
+        # Searching from another workspace must restore the same dragged window.
+        click(1316, 323, "focus=Terminal ws=0")
+        key_frame("meta_l", "ov=1", "gnome-minimized-overview")
+        click(943, 888, "q=0 ws=1")
+        send_and_wait_frame(b"clock\r", "focus=Clocks ws=0 placement=0")
+        shot("gnome-clocks-restored", lambda f: f.region(960, 640, 220, 40) == reset.region(880, 580, 220, 40))
         click(1376, 323, "focus=Terminal")
+        # Reusing the closed slot must reset its position.
+        send_and_wait_frame(b"open clock\r", "focus=Clocks ws=0 placement=0")
+        shot("gnome-clocks-reopened", lambda f: f.region(880, 580, 220, 40) == reset.region(880, 580, 220, 40))
+        click(1296, 263, "focus=Terminal")
         click(70, 16, "m=0 ov=1")
         key_frame("esc", "m=0 ov=0", "gnome-dismissed")
         click(960, 16, "m=0 ov=0 qs=0 cal=1")

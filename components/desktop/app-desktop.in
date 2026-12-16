@@ -242,8 +242,8 @@ fn desk-poll-input() -> void {
           if ptr-left != 0 {
             let ny = ptr-y - wm-drag-oy
             if ny < desk-topbar-h() { ny = desk-topbar-h() }
-            wm-set(wm-drag-win, W-X, ptr-x - wm-drag-ox)
-            wm-set(wm-drag-win, W-Y, ny)
+            windows[wm-drag-win].x = ptr-x - wm-drag-ox
+            windows[wm-drag-win].y = ny
           } else {
             wm-drag-win = -1
           }
@@ -422,7 +422,7 @@ fn app-desktop-entry(cap-info: Int) -> Int {
         else { api-write-dec(COM1, alp-query-len) }
         if wm-focused >= 0 {
           api-write(COM1, " focus=")
-          api-write(COM1, desk-app-name(wm-get(wm-focused, W-ROLE)))
+          api-write(COM1, desk-app-name(windows[wm-focused].role))
         }
         if desk-shell-mode == SHELL-ALPENGLOWED && alp-bar-open != 0 {
           api-write(COM1, " selection=")
@@ -432,18 +432,18 @@ fn app-desktop-entry(cap-info: Int) -> Int {
         api-write-dec(COM1, wm-active-ws)
         if wm-focused >= 0 {
           api-write(COM1, " placement=")
-          api-write-dec(COM1, wm-get(wm-focused, W-MAX))
-          if wm-get(wm-focused, W-ROLE) == APP-FILES {
+          api-write-dec(COM1, windows[wm-focused].placement)
+          if windows[wm-focused].role == APP-FILES {
             api-write(COM1, " selected=")
             api-write-dec(COM1, files-sel)
           }
-          if wm-get(wm-focused, W-ROLE) == APP-READER {
+          if windows[wm-focused].role == APP-READER {
             api-write(COM1, " read=")
             api-write-dec(COM1, reader-len)
             api-write(COM1, " scroll=")
             api-write-dec(COM1, reader-top)
           }
-          if wm-get(wm-focused, W-ROLE) == APP-NOTES {
+          if windows[wm-focused].role == APP-NOTES {
             api-write(COM1, " modified=")
             api-write-dec(COM1, notes-dirty)
             api-write(COM1, " bytes=")

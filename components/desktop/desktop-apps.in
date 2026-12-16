@@ -1027,12 +1027,12 @@ fn app-render-sysmon(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
     let ry = ty + 36
     let w = 0
     while w < WM-MAX-WINS && ry + 26 < ty + th {
-      if wm-get(w, W-ACTIVE) != 0 {
-        let role = wm-get(w, W-ROLE)
+      if windows[w].active != 0 {
+        let role = windows[w].role
         desk-draw-icon(role, cx + pad + 14, ry, 20)
-        desk-text(cx + pad + 42, ry + 2, wm-get(w, W-TITLE), 14, app-fg())
+        desk-text(cx + pad + 42, ry + 2, windows[w].title, 14, app-fg())
         let wlw = desk-text(cx + pad + inner-w - 134, ry + 3, desk-cstr-ptr("Workspace "), 13, app-muted())
-        desk-text-dec(cx + pad + inner-w - 134 + wlw, ry + 3, wm-get(w, W-WS) + 1, 13, app-fg())
+        desk-text-dec(cx + pad + inner-w - 134 + wlw, ry + 3, windows[w].workspace + 1, 13, app-fg())
         ry += 28
       }
       w += 1

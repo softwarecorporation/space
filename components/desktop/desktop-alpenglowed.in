@@ -106,11 +106,11 @@ fn alp-render-topbar() -> void {
 
 // Alpenglowed Minimal Window Frame (32px header, silver active border).
 fn alp-render-window(idx: Int) -> void {
-  let wx = wm-get(idx, W-X)
-  let wy = wm-get(idx, W-Y)
-  let ww = wm-get(idx, W-W)
-  let wh = wm-get(idx, W-H)
-  let role = wm-get(idx, W-ROLE)
+  let wx = windows[idx].x
+  let wy = windows[idx].y
+  let ww = windows[idx].width
+  let wh = windows[idx].height
+  let role = windows[idx].role
   let focused = 0
   if idx == wm-focused && alp-bar-open == 0 { focused = 1 }
 
@@ -122,7 +122,7 @@ fn alp-render-window(idx: Int) -> void {
   desk-draw-icon(role, wx + 10, wy + 7, 18)
   let ttl-col = ALP-TEXT-SEC
   if focused != 0 { ttl-col = UI-TEXT }
-  desk-text(wx + 36, wy + 8, wm-get(idx, W-TITLE), 14, ttl-col)
+  desk-text(wx + 36, wy + 8, windows[idx].title, 14, ttl-col)
 
   desk-text-center(wx + ww - 28, wy + 8, 20, desk-cstr-ptr("×"), 15, ALP-TEXT-SEC)
 
@@ -140,7 +140,7 @@ fn alp-render-windows() -> void {
     let i = 0
     while i < WM-MAX-WINS {
       if wm-is-visible(i) != 0 {
-        let z = wm-get(i, W-Z)
+        let z = windows[i].z
         if z > last-z && z < best-z { best-z = z; best = i }
       }
       i += 1
@@ -271,10 +271,10 @@ fn alp-render-command-bar() -> void {
         desk-text(bx + 24, y, desk-cstr-ptr("Open on this workspace"), 13, ALP-TEXT-SEC)
       } else {
         let label = desk-cstr-ptr("Focus window on workspace")
-        if wm-get(win, W-MIN) != 0 { label = desk-cstr-ptr("Restore window on workspace") }
+        if windows[win].minimized != 0 { label = desk-cstr-ptr("Restore window on workspace") }
         let w = desk-text(bx + 24, y, label, 13, ALP-TEXT-SEC)
-        desk-text-dec(bx + 30 + w, y, wm-get(win, W-WS) + 1, 13, UI-ACTIVE)
-        desk-text-right(bx + bw - 24, y, wm-get(win, W-TITLE), 13, UI-TEXT)
+        desk-text-dec(bx + 30 + w, y, windows[win].workspace + 1, 13, UI-ACTIVE)
+        desk-text-right(bx + bw - 24, y, windows[win].title, 13, UI-TEXT)
       }
     }
   }
@@ -448,10 +448,10 @@ fn alp-handle-click(mx: Int, my: Int) -> void {
   let hit = wm-hit-test(mx, my)
   if hit < 0 { return }
   wm-focus(hit)
-  let wx = wm-get(hit, W-X)
-  let wy = wm-get(hit, W-Y)
-  let ww = wm-get(hit, W-W)
-  let wh = wm-get(hit, W-H)
+  let wx = windows[hit].x
+  let wy = windows[hit].y
+  let ww = windows[hit].width
+  let wh = windows[hit].height
   if my >= wy && my < wy + UI-HEADER-SM {
     if mx >= wx + ww - 32 { wm-close(hit); return }
     if desk-layout-mode == LAYOUT-FLOATING {
@@ -461,7 +461,7 @@ fn alp-handle-click(mx: Int, my: Int) -> void {
     }
     return
   }
-  app-click(wm-get(hit, W-ROLE), wx + 1, wy + UI-HEADER-SM + 1, ww - 2, wh - UI-HEADER-SM - 2, mx, my)
+  app-click(windows[hit].role, wx + 1, wy + UI-HEADER-SM + 1, ww - 2, wh - UI-HEADER-SM - 2, mx, my)
   return
 }
 
@@ -523,7 +523,7 @@ fn alp-handle-key(ch: Int) -> Int {
     if ch == 153 { wm-size-columns(wm-left-percent + 10); return 1 }
   }
   if wm-focused >= 0 {
-    app-key(wm-get(wm-focused, W-ROLE), ch)
+    app-key(windows[wm-focused].role, ch)
     return 1
   }
   return 1

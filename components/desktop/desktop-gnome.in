@@ -123,15 +123,15 @@ fn gnome-close-glyph(x: Int, y: Int) -> void {
 }
 
 fn gnome-render-window(idx: Int) -> void {
-  let wx = wm-get(idx, W-X)
-  let wy = wm-get(idx, W-Y)
-  let ww = wm-get(idx, W-W)
-  let wh = wm-get(idx, W-H)
-  let role = wm-get(idx, W-ROLE)
-  let title = wm-get(idx, W-TITLE)
+  let wx = windows[idx].x
+  let wy = windows[idx].y
+  let ww = windows[idx].width
+  let wh = windows[idx].height
+  let role = windows[idx].role
+  let title = windows[idx].title
   let focused = 0
   if idx == wm-focused { focused = 1 }
-  let maxd = wm-get(idx, W-MAX)
+  let maxd = windows[idx].placement
   let rad = UI-RADIUS-SM
   if maxd != 0 { rad = 0 }
 
@@ -188,7 +188,7 @@ fn gnome-render-windows() -> void {
     let i = 0
     while i < WM-MAX-WINS {
       if wm-is-visible(i) != 0 {
-        let z = wm-get(i, W-Z)
+        let z = windows[i].z
         if z > last-z && z < best-z {
           best-z = z
           best = i
@@ -579,7 +579,7 @@ fn gnome-preview-cards(mx: Int, my: Int) -> Int {
     let k = 0
     let i = 0
     while i < WM-MAX-WINS {
-      if wm-get(i, W-ACTIVE) != 0 && wm-get(i, W-WS) == wm-active-ws {
+      if windows[i].active != 0 && windows[i].workspace == wm-active-ws {
         let col = k % cols
         let row = k / cols
         let cx = start-x + col * (card-w + pad-x)
@@ -597,14 +597,14 @@ fn gnome-preview-cards(mx: Int, my: Int) -> Int {
           i += 1
           continue
         }
-        let role = wm-get(i, W-ROLE)
+        let role = windows[i].role
         let bd = 0x49494D
         if i == wm-focused { bd = desk-accent() }
         desk-fill-rrect(cx, cy, card-w, card-h, UI-RADIUS-SM, UI-SURFACE)
         desk-stroke-rrect(cx, cy, card-w, card-h, UI-RADIUS-SM, bd)
         gnome-close-glyph(cx + card-w - 16, cy + 15)
         desk-draw-icon(role, cx + card-w / 2 - 28, cy + card-h / 2 - 28, 56)
-        desk-text-center(cx, cy + card-h + 11, card-w, wm-get(i, W-TITLE), UI-CAPTION, UI-TEXT)
+        desk-text-center(cx, cy + card-h + 11, card-w, windows[i].title, UI-CAPTION, UI-TEXT)
       }
       i += 1
     }
@@ -811,28 +811,28 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
   let hit = wm-hit-test(mx, my)
   if hit < 0 { return }
   wm-focus(hit)
-  let wx = wm-get(hit, W-X)
-  let wy = wm-get(hit, W-Y)
-  let ww = wm-get(hit, W-W)
-  let wh = wm-get(hit, W-H)
+  let wx = windows[hit].x
+  let wy = windows[hit].y
+  let ww = windows[hit].width
+  let wh = windows[hit].height
   if my >= wy && my < wy + UI-HEADER-MD {
     // Window headerbar buttons
     if mx >= wx + ww - 36 { wm-close(hit); return }
     if mx >= wx + ww - 66 {
-      if wm-get(hit, W-MAX) == WM-FULL { wm-place(hit, WM-FREE) }
+      if windows[hit].placement == WM-FULL { wm-place(hit, WM-FREE) }
       else { wm-place(hit, WM-FULL) }
       return
     }
     if mx >= wx + ww - 96 { wm-minimize(hit); return }
     // Start dragging floating window
-    if desk-layout-mode == LAYOUT-FLOATING && wm-get(hit, W-MAX) == 0 {
+    if desk-layout-mode == LAYOUT-FLOATING && windows[hit].placement == 0 {
       wm-drag-win = hit
       wm-drag-ox = mx - wx
       wm-drag-oy = my - wy
     }
     return
   }
-  app-click(wm-get(hit, W-ROLE), wx + 1, wy + UI-HEADER-MD + 1, ww - 2, wh - UI-HEADER-MD - 2, mx, my)
+  app-click(windows[hit].role, wx + 1, wy + UI-HEADER-MD + 1, ww - 2, wh - UI-HEADER-MD - 2, mx, my)
   return
 }
 
@@ -909,7 +909,7 @@ fn gnome-handle-key(ch: Int) -> Int {
         if ch == 153 { wm-place(wm-focused, WM-RIGHT); return 1 }
       }
     }
-    app-key(wm-get(wm-focused, W-ROLE), ch)
+    app-key(windows[wm-focused].role, ch)
     return 1
   }
   return 1

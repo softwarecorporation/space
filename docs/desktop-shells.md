@@ -84,8 +84,10 @@ At launch, use `desktop gnome` or `desktop alpenglowed`.
   kernel-linked `font-ttf.in` / `SpaceGeist.ttf` TrueType renderer, geometric
   app icons for all 11 apps, CMOS RTC clock/calendar math, and integer expression
   engine.
-- `components/desktop/desktop-wm.in`: window geometry, Z-order, focus, 4 workspaces, and
-  2-column tiling layout policy.
+- `components/desktop/desktop-wm.in`: both shells share 12 Inauguration
+  `DesktopWindow` records for geometry, stacking order, focus and workspace
+  membership. Minimizing preserves the record. Closing releases the slot,
+  and creating a window replaces the whole record before assigning focus.
 - `components/desktop/desktop-apps.in`: core 7 interactive windowed applications (Terminal,
   Files, Text Editor, Calculator, System Monitor, Settings, Clocks).
 - `components/desktop/desktop-apps-extra.in`: extended windowed applications (Hex Inspector,

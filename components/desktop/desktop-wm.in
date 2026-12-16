@@ -8,28 +8,30 @@ package space.app
 // across GNOME and Alpenglowed desktop shells.
 
 const WM-MAX-WINS = 12
-const WM-SLOT-BYTES = 128
 
-// Per-window field offsets (8 bytes each inside WM-SLOT-BYTES).
-const W-ACTIVE = 0
-const W-ID = 8
-const W-ROLE = 16
-const W-WS = 24
-const W-X = 32
-const W-Y = 40
-const W-W = 48
-const W-H = 56
-const W-SX = 64
-const W-SY = 72
-const W-SW = 80
-const W-SH = 88
-const W-MAX = 96
-const W-MIN = 104
-const W-Z = 112
-const W-TITLE = 120
+struct DesktopWindow {
+  Int active
+  Int role
+  Int workspace
+  Int x
+  Int y
+  Int width
+  Int height
+  Int savedX
+  Int savedY
+  Int savedWidth
+  Int savedHeight
+  Int placement
+  Int minimized
+  Int z
+  Int title
+}
 
-var wm-table: Int = 0
-var wm-next-id: Int = 1
+var windows: [DesktopWindow] = array-repeat(DesktopWindow {
+  active: 0, role: 0, workspace: 0, x: 0, y: 0, width: 0, height: 0,
+  savedX: 0, savedY: 0, savedWidth: 0, savedHeight: 0,
+  placement: 0, minimized: 0, z: 0, title: 0
+}, WM-MAX-WINS)
 var wm-z-top: Int = 1
 var wm-focused: Int = -1
 var wm-active-ws: Int = 0
@@ -40,29 +42,8 @@ var wm-drag-win: Int = -1
 var wm-drag-ox: Int = 0
 var wm-drag-oy: Int = 0
 
-fn wm-slot(idx: Int) -> Int {
-  return wm-table + idx * WM-SLOT-BYTES
-}
-
-fn wm-get(idx: Int, off: Int) -> Int {
-  if idx < 0 || idx >= WM-MAX-WINS { return 0 }
-  return load64(wm-slot(idx) + off)
-}
-
-fn wm-set(idx: Int, off: Int, val: Int) -> void {
-  if idx < 0 || idx >= WM-MAX-WINS { return }
-  store64(wm-slot(idx) + off, val)
-  return
-}
-
 fn wm-init() -> void {
-  wm-table = desk-alloc(WM-MAX-WINS * WM-SLOT-BYTES)
-  let i = 0
-  while i < WM-MAX-WINS * WM-SLOT-BYTES {
-    store64(wm-table + i, 0)
-    i += 8
-  }
-  wm-next-id = 1
+  for i in 0..WM-MAX-WINS { windows[i].active = 0 }
   wm-z-top = 1
   wm-focused = -1
   wm-active-ws = 0
@@ -73,9 +54,9 @@ fn wm-init() -> void {
 
 fn wm-is-visible(idx: Int) -> Int {
   if idx < 0 || idx >= WM-MAX-WINS { return 0 }
-  if wm-get(idx, W-ACTIVE) == 0 { return 0 }
-  if wm-get(idx, W-MIN) != 0 { return 0 }
-  if wm-get(idx, W-WS) != wm-active-ws { return 0 }
+  if windows[idx].active == 0 { return 0 }
+  if windows[idx].minimized != 0 { return 0 }
+  if windows[idx].workspace != wm-active-ws { return 0 }
   return 1
 }
 
@@ -83,7 +64,7 @@ fn wm-count-open() -> Int {
   let c = 0
   let i = 0
   while i < WM-MAX-WINS {
-    if wm-get(i, W-ACTIVE) != 0 { c += 1 }
+    if windows[i].active != 0 { c += 1 }
     i += 1
   }
   return c
@@ -93,7 +74,7 @@ fn wm-count-ws(ws: Int) -> Int {
   let c = 0
   let i = 0
   while i < WM-MAX-WINS {
-    if wm-get(i, W-ACTIVE) != 0 && wm-get(i, W-WS) == ws { c += 1 }
+    if windows[i].active != 0 && windows[i].workspace == ws { c += 1 }
     i += 1
   }
   return c
@@ -104,8 +85,8 @@ fn wm-find-role(role: Int) -> Int {
   let best-z = -1
   let i = 0
   while i < WM-MAX-WINS {
-    if wm-get(i, W-ACTIVE) != 0 && wm-get(i, W-ROLE) == role {
-      let z = wm-get(i, W-Z)
+    if windows[i].active != 0 && windows[i].role == role {
+      let z = windows[i].z
       if z > best-z {
         best-z = z
         best = i
@@ -117,12 +98,12 @@ fn wm-find-role(role: Int) -> Int {
 }
 
 fn wm-focus(idx: Int) -> void {
-  if idx < 0 || idx >= WM-MAX-WINS || wm-get(idx, W-ACTIVE) == 0 { return }
-  let restore = wm-get(idx, W-MIN)
+  if idx < 0 || idx >= WM-MAX-WINS || windows[idx].active == 0 { return }
+  let restore = windows[idx].minimized
   wm-z-top += 1
-  wm-set(idx, W-Z, wm-z-top)
-  wm-set(idx, W-MIN, 0)
-  wm-active-ws = wm-get(idx, W-WS)
+  windows[idx].z = wm-z-top
+  windows[idx].minimized = 0
+  wm-active-ws = windows[idx].workspace
   wm-focused = idx
   if restore != 0 && desk-layout-mode == LAYOUT-TILED { wm-retile() }
   desk-dirty = 1
@@ -135,7 +116,7 @@ fn wm-refocus-top() -> void {
   let i = 0
   while i < WM-MAX-WINS {
     if wm-is-visible(i) != 0 {
-      let z = wm-get(i, W-Z)
+      let z = windows[i].z
       if z > best-z {
         best-z = z
         best = i
@@ -149,26 +130,15 @@ fn wm-refocus-top() -> void {
 
 fn wm-create(role: Int, title: Int, x: Int, y: Int, w: Int, h: Int) -> Int {
   let idx = 0
-  while idx < WM-MAX-WINS && wm-get(idx, W-ACTIVE) != 0 {
+  while idx < WM-MAX-WINS && windows[idx].active != 0 {
     idx += 1
   }
   if idx >= WM-MAX-WINS { return -1 }
-  wm-set(idx, W-ACTIVE, 1)
-  wm-set(idx, W-ID, wm-next-id)
-  wm-next-id += 1
-  wm-set(idx, W-ROLE, role)
-  wm-set(idx, W-WS, wm-active-ws)
-  wm-set(idx, W-X, x)
-  wm-set(idx, W-Y, y)
-  wm-set(idx, W-W, w)
-  wm-set(idx, W-H, h)
-  wm-set(idx, W-SX, x)
-  wm-set(idx, W-SY, y)
-  wm-set(idx, W-SW, w)
-  wm-set(idx, W-SH, h)
-  wm-set(idx, W-MAX, 0)
-  wm-set(idx, W-MIN, 0)
-  wm-set(idx, W-TITLE, title)
+  windows[idx] = DesktopWindow {
+    active: 1, role: role, workspace: wm-active-ws, x: x, y: y, width: w, height: h,
+    savedX: x, savedY: y, savedWidth: w, savedHeight: h,
+    placement: WM-FREE, minimized: 0, z: 0, title: title
+  }
   wm-focus(idx)
   if desk-layout-mode == LAYOUT-TILED {
     wm-retile()
@@ -178,7 +148,7 @@ fn wm-create(role: Int, title: Int, x: Int, y: Int, w: Int, h: Int) -> Int {
 
 fn wm-close(idx: Int) -> void {
   if idx < 0 || idx >= WM-MAX-WINS { return }
-  wm-set(idx, W-ACTIVE, 0)
+  windows[idx].active = 0
   if wm-drag-win == idx { wm-drag-win = -1 }
   wm-refocus-top()
   if desk-layout-mode == LAYOUT-TILED {
@@ -190,7 +160,7 @@ fn wm-close(idx: Int) -> void {
 
 fn wm-minimize(idx: Int) -> void {
   if idx < 0 || idx >= WM-MAX-WINS { return }
-  wm-set(idx, W-MIN, 1)
+  windows[idx].minimized = 1
   wm-refocus-top()
   if desk-layout-mode == LAYOUT-TILED {
     wm-retile()
@@ -205,32 +175,32 @@ const WM-LEFT = 2
 const WM-RIGHT = 3
 
 fn wm-place(idx: Int, mode: Int) -> void {
-  if idx < 0 || idx >= WM-MAX-WINS || wm-get(idx, W-ACTIVE) == 0 { return }
+  if idx < 0 || idx >= WM-MAX-WINS || windows[idx].active == 0 { return }
   let top = desk-topbar-h()
-  if mode == wm-get(idx, W-MAX) { return }
+  if mode == windows[idx].placement { return }
   // Keep the original floating rectangle across left -> right -> full.
-  if wm-get(idx, W-MAX) == WM-FREE {
-    wm-set(idx, W-SX, wm-get(idx, W-X))
-    wm-set(idx, W-SY, wm-get(idx, W-Y))
-    wm-set(idx, W-SW, wm-get(idx, W-W))
-    wm-set(idx, W-SH, wm-get(idx, W-H))
+  if windows[idx].placement == WM-FREE {
+    windows[idx].savedX = windows[idx].x
+    windows[idx].savedY = windows[idx].y
+    windows[idx].savedWidth = windows[idx].width
+    windows[idx].savedHeight = windows[idx].height
   }
   if mode != WM-FREE {
     let x = 0
     let w = desk-fb-w
     if mode == WM-LEFT { w = desk-fb-w / 2 }
     if mode == WM-RIGHT { x = desk-fb-w / 2; w = desk-fb-w - x }
-    wm-set(idx, W-X, x)
-    wm-set(idx, W-Y, top)
-    wm-set(idx, W-W, w)
-    wm-set(idx, W-H, desk-fb-h - top)
+    windows[idx].x = x
+    windows[idx].y = top
+    windows[idx].width = w
+    windows[idx].height = desk-fb-h - top
   } else {
-    wm-set(idx, W-X, wm-get(idx, W-SX))
-    wm-set(idx, W-Y, wm-get(idx, W-SY))
-    wm-set(idx, W-W, wm-get(idx, W-SW))
-    wm-set(idx, W-H, wm-get(idx, W-SH))
+    windows[idx].x = windows[idx].savedX
+    windows[idx].y = windows[idx].savedY
+    windows[idx].width = windows[idx].savedWidth
+    windows[idx].height = windows[idx].savedHeight
   }
-  wm-set(idx, W-MAX, mode)
+  windows[idx].placement = mode
   desk-dirty = 1
   return
 }
@@ -244,7 +214,6 @@ fn wm-retile() -> void {
   let sw = desk-fb-w - gap * 2
   let sh = desk-fb-h - top - gap * 2
 
-  // Collect visible window indices into a tiny scratch area at end of wm-table?
   // Count visible windows on current workspace.
   let vis = 0
   let i = 0
@@ -257,11 +226,11 @@ fn wm-retile() -> void {
     i = 0
     while i < WM-MAX-WINS {
       if wm-is-visible(i) != 0 {
-        wm-set(i, W-X, sx)
-        wm-set(i, W-Y, sy)
-        wm-set(i, W-W, sw)
-        wm-set(i, W-H, sh)
-        wm-set(i, W-MAX, 0)
+        windows[i].x = sx
+        windows[i].y = sy
+        windows[i].width = sw
+        windows[i].height = sh
+        windows[i].placement = 0
       }
       i += 1
     }
@@ -277,18 +246,18 @@ fn wm-retile() -> void {
   i = 0
   while i < WM-MAX-WINS {
     if wm-is-visible(i) != 0 {
-      wm-set(i, W-MAX, 0)
+      windows[i].placement = 0
       if k == 0 {
-        wm-set(i, W-X, sx)
-        wm-set(i, W-Y, sy)
-        wm-set(i, W-W, left-w)
-        wm-set(i, W-H, sh)
+        windows[i].x = sx
+        windows[i].y = sy
+        windows[i].width = left-w
+        windows[i].height = sh
       } else {
         let r = k - 1
-        wm-set(i, W-X, sx + left-w + gap)
-        wm-set(i, W-Y, sy + r * (right-h + gap))
-        wm-set(i, W-W, right-w)
-        wm-set(i, W-H, right-h)
+        windows[i].x = sx + left-w + gap
+        windows[i].y = sy + r * (right-h + gap)
+        windows[i].width = right-w
+        windows[i].height = right-h
       }
       k += 1
     }
@@ -336,12 +305,12 @@ fn wm-hit-test(mx: Int, my: Int) -> Int {
   let i = 0
   while i < WM-MAX-WINS {
     if wm-is-visible(i) != 0 {
-      let wx = wm-get(i, W-X)
-      let wy = wm-get(i, W-Y)
-      let ww = wm-get(i, W-W)
-      let wh = wm-get(i, W-H)
+      let wx = windows[i].x
+      let wy = windows[i].y
+      let ww = windows[i].width
+      let wh = windows[i].height
       if mx >= wx && mx < wx + ww && my >= wy && my < wy + wh {
-        let z = wm-get(i, W-Z)
+        let z = windows[i].z
         if z > best-z {
           best-z = z
           best = i
