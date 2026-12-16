@@ -316,48 +316,30 @@ Browser demo (Alpenglow-style v86 shell, built with moonshine): see [`docs/v86-w
 
 ## Repository layout
 
+Start with the [repository map](AGENTS.md) for ownership and the [component map](components/AGENTS.md) for entry points and checks. Directory names group source files; the kernel imports and SCI manifests determine what runs together.
+
 ```
 kernel/
   kernel-root.in            central nanokernel hub component
+  kernel-root-minimal.in    reduced boot graph with the same dynamic linker
   guest-service.in          SCI guest component example
   v86-kernel.in             browser/v86 kernel variant
 components/
-  cpu.in                    x86_64 CPU control & MSR wrappers (cr3, ltr, rdmsr, wrmsr64)
-  desktop-hub.in            Desktop & Display Metro Line hub
-  runtime-hub.in            Runtime & SCI Metro Line hub
-  storage-hub.in            Storage & VFS Metro Line hub
-  net-hub.in                Network Stack Metro Line hub
-  personality-hub.in        Edge Personalities Metro Line hub
-  display.in                kernel-linked compositor & damage engine (shell `desktop`)
-  display-output.in         output modes, rational scale & coordinate transforms
-  display-text.in           dual-typeface roles, SFNT1 validator, UTF-8 & fallback box
-  display-layout.in         titlebar-aware horizontal tiling policy
-  display-commandbar.in     command bar query, filtering & action dispatch
-  display-utilities.in      System Inspector panel (sidebar, display, typeface & seat cards)
-  display-terminal.in       TTY0/TTY1 terminal session buffers & status header strip
-  display-seat.in           cursor bitmap & pointer/keyboard seat routing
-  display-spdp.in           SPDP 32-byte protocol server & shared memory pools
-  font.in                   16x16 AA bitmap fallback glyph atlases
-  font-ttf.in               freestanding TTF/OTF SFNT parser, Bezier subdivider & AA rasterizer
-  font-asset-spacesans.in   embedded SpaceGeist TrueType bundle table (Regular, Bold, Mono)
-  app-desktop.in            SCI v2 desktop shell entry (kind 49, GNOME + Alpenglowed)
-  desktop-chrome.in         framebuffer primitives, icons, RTC clock & expression engine
-  desktop-wm.in             window state, 4 workspaces & 2-column tiling policy
-  desktop-apps.in           7 core windowed desktop apps (Terminal through Clocks)
-  desktop-apps-extra.in     extended windowed apps (Hex Inspector, Tasks, Component Graph)
-  desktop-reader.in         read-only SparkFS document viewer
-  desktop-gnome.in          GNOME 47-style smoked glass chrome, Overview, Dash & popovers
-  desktop-alpenglowed.in    Alpenglowed status pills, scrolling command bar & tiled stage
-  text-count.in             shared line/word/byte counter for app-wc and desktop Text Editor
-  display-standalone.in     standalone display SCI component
-  libspace.in               shared-library SCI (kind 7, C-library-style utilities)
-  appapi.in                 shared-library SCI (kind 14, APP-API v1 platform contract)
-  app-*.in                  preinstalled dynamic apps (kinds 9-13, 15-19, 49-53)
-  mouse.in                  PS/2 mouse input
-  shell.in                  interactive serial shell
-  pci.in                    PCI bus enumeration
-  volume-mem.in             memory-backed Volume SCI component
-  linux.in / windows.in / darwin.in   OS personality surfaces
+  *-hub.in                  standard kernel subsystem imports and initialization
+  ui-tokens.in              shared visual constants
+  core/                     CPU, memory, capabilities, channels and scheduling
+  runtime/                  supervision, SCI loading, processes and preemption
+  devices/                  PCI, USB, PS/2, serial, speaker and time
+  storage/                  NVMe, volumes, SparkFS and VFS
+  network/                  NIC, stack, DHCP and DNS
+  shell/                    serial commands, diagnostics and self-tests
+  apps/                     standalone runapp programs
+  guests/                   libspace, APP-API and dynamic linking probes
+  desktop/                  SCI desktop, window manager, shells and windowed apps
+  display/                  compositor, SPDP, scaling, seat routing and fonts
+  text/                     UTF-8 and word counts shared across targets
+  personalities/            shared execution, Linux, Windows and ARMv6 support
+  darwin/                   Mach-O loading, Mach and Darwin translation
 boot/
   multiboot.asm             x86_64 CPU bring-up (32-bit → long mode)
 scripts/

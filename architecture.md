@@ -622,35 +622,4 @@ designed in `docs/compositor-client-split.md`.
 
 ### Repository Layout
 
-```
-kernel/
-  kernel-root.in        nanokernel root component + boot entry
-  guest-service.in      SCI guest component example
-  v86-kernel.in         32-bit browser demo kernel
-components/
-  channel.in            cross-domain channel fabric
-  domain.in             memory domain subsystem
-  serial.in memory.in object.in interrupts.in syscall.in
-  sched.in process.in shell.in libc.in linux.in vfs.in
-  net.in nvme.in usb.in mouse.in display.in font.in
-  pci.in filesystem.in fs2-*.in storage.in network.in posix.in
-  supervisor.in preempt.in sci-loader.in selftest.in
-  diagnostics.in determinism.in editor.in time.in
-  input.in volume.in display-standalone.in
-  windows.in darwin.in linux.in
-  libspace.in           shared library: C-library-style utilities (kind 7)
-  appapi.in             shared library: APP-API v1 platform contract (kind 14)
-  app-*.in              preinstalled apps (kinds 9-13, 15-19, 49-53)
-  desktop-*.in          SCI v2 desktop shell modules (chrome, wm, apps, apps-extra, gnome, alpenglowed)
-  font-ttf.in           freestanding TrueType/OpenType rasterizer + SpaceGeist bundle
-  text-count.in         shared line/word/byte counter (app-wc + desktop Text Editor)
-  volume-mem.in         standalone memory-backed Volume SCI component
-boot/
-  multiboot.asm         x86_64 CPU bring-up
-scripts/
-  check-qemu-boot.sh    Full boot verification
-  check-sci-contract.sh SCI metadata validation
-  build-multicomponent.sh  Multi-component image build
-  check-network.sh      Network driver test
-sci-schema.md           SCI format specification
-```
+The [component map](components/AGENTS.md) groups sources by owner. To determine which code shares authority, trace imports from the [standard](kernel/kernel-root.in) or [minimal](kernel/kernel-root-minimal.in) root, then check the [SCI build entries](scripts/build-images.sh) and [loader](components/runtime/sci-loader.in). Moving a source file does not change its execution domain.
