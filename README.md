@@ -194,10 +194,10 @@ under QEMU. Space ships both the kernel-linked Classic compositor (`desktop` via
 `display-commandbar.in`, `font.in`, and PS/2 `components/devices/mouse.in`) and an **SCI v2
 graphical desktop shell** (`components/desktop/app-desktop.in`, boot kind `49`, documented in
 [`docs/desktop-shells.md`](docs/desktop-shells.md)) offering live switching only in
-**Settings → Desktop Shell** between a **GNOME 47-style smoked glass** shell
+**Settings → Desktop Shell** between a **GNOME-style** shell
 (Activities Overview search across apps/files/math, window preview focus/close, 4 workspaces,
 11-app Dash, five-column Show Apps grid, calendar & quick-settings popovers) and an **Alpenglowed**
-command-bar/tiling shell (scrolling command bar with SparkFS `/query` search, inline math,
+tiling shell (numbered workspace strip, scrolling command bar with SparkFS `/query` search, inline math,
 and `> cmd` inline shell), together with **11 native windowed apps** (Terminal, Files, Text
 Editor, Calculator, System Monitor, Settings, Clocks, Hex Inspector, Tasks, Component Graph, Reader).
 `fb mode <w> <h>` and `fb scale <2|3>` switch validated BGA resolutions (`1024×768`,

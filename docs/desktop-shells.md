@@ -10,12 +10,11 @@ as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`
 
 ## Desktop Options
 
-- **GNOME Shell (`desktop gnome`)**: Nearly 1:1 GNOME 47 / Libadwaita Dark UX.
-  - 32 px smoked glass top bar with dynamic Activities workspace pills (4 workspaces),
-    centered live CMOS RTC date/time, and system status cluster.
-  - Layered graphite wallpaper and 38 px Libadwaita window headerbars with
-    circular minimize/maximize/close buttons and perimeter drop shadows.
-  - Full **Activities Overview** (`Tab` / `F1` / Activities pill) with keyboard
+- **GNOME-style shell (`desktop gnome`)**:
+  - Four fixed workspace marks on the left and system controls on the right.
+  - Graphite wallpaper and 38 px window headers with flat minimize, maximize
+    and close controls.
+  - **Activities Overview** (`Tab` / `F1` / workspace marks) with keyboard
     (`Up`/`Down`/`Enter`) and pointer search across applications, SparkFS files,
     and inline math evaluation (with `No results found` empty state), scaled window
     preview cards with click-to-focus/restore (including minimized windows) and
@@ -25,17 +24,20 @@ as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`
     layout toggling, accent color cycling, and wallpaper cycling.
 - **Alpenglowed (`desktop alpenglowed` / `desktop alpenglowed-tiled`)**:
   Inspired by `softwarecorporation/alpenglowed` (used strictly as a design reference).
-  - Obsidian `#08080A` canvas with top floating status pills (`ALPENGLOW`, `UTC`,
-    `UP`, `MEM`, `WIN`, plus interactive `TILED`/`FLOAT`, and `BAR` pills).
-  - Centered `750x475` command bar with smoked glass and silver accents,
+  - Click a number on the left to switch workspaces. An underline marks the
+    active workspace. On the right, click the layout to toggle tiling or
+    **Search** / **Dismiss** to open or close the launcher.
+  - Centered `750x475` command bar with a flat selection highlight,
     supporting 8-row scrolling across apps/actions and SparkFS `/query`
     search, live inline arithmetic evaluation, inline shell (`> cmd`, showing `Run`
     in the action bar), empty-results feedback, and a `<selected> of <total>` footer.
   - 2-column tiled (default) or floating window stage with silver focus border and
     tiled retiling when restoring minimized windows.
 
-Both shells soften the framebuffer behind each glass surface with four local
-samples per four pixels, a smoked tint, an inner highlight and a grey hairline.
+Both shells center the RTC date and time on the display in a 32 px top bar.
+Frosted surfaces sample the backdrop four times per four pixels and add 1/16
+of the average luminance to the dark tint. For memory, open System Monitor:
+**Kernel heap free** measures unallocated kernel heap, not desktop memory use.
 
 Switch live only in **Settings → Desktop Shell**. Choose GNOME or Alpenglowed
 without closing your windows. Choosing the current desktop leaves your layout
@@ -78,7 +80,7 @@ At launch, use `desktop gnome` or `desktop alpenglowed`.
 ## Module Ownership
 
 - `components/desktop/desktop-chrome.in`: direct BGA/PCI framebuffer primitives, rounded
-  rectangles, perimeter shadows, Geist Regular/Bold/Mono typography via the
+  rectangles, frosted surfaces, Geist Regular/Bold/Mono typography via the
   kernel-linked `font-ttf.in` / `SpaceGeist.ttf` TrueType renderer, geometric
   app icons for all 11 apps, CMOS RTC clock/calendar math, and integer expression
   engine.
@@ -90,7 +92,7 @@ At launch, use `desktop gnome` or `desktop alpenglowed`.
   SparkFS Tasks, Component Graph).
 - `components/desktop/desktop-reader.in`: bounded SparkFS snapshots and document scrolling.
 - `components/desktop/desktop-gnome.in`: GNOME Shell chrome, Overview, Dash, and popovers.
-- `components/desktop/desktop-alpenglowed.in`: Alpenglowed status pills, command bar, and
+- `components/desktop/desktop-alpenglowed.in`: numbered workspace strip, command bar, and
   tiled stage.
 - `components/desktop/app-desktop.in`: SCI v2 entry, kernel/APP-API v1 dynamic imports,
   direct PS/2 mouse/keyboard + USB HID + serial control loop, and live mode switcher.
