@@ -349,19 +349,14 @@ fn gnome-render-quick-settings() -> void {
   let ty1 = py + 154
   let ty2 = py + 216
 
-  // Pill 1: Switch Shell -> Alpenglowed
-  desk-fill-rrect(sx, ty1, tw, 50, 22, desk-accent())
-  desk-text(sx + 16, ty1 + 8, desk-cstr-ptr("Shell Mode"), 14, 0x00FFFFFF)
-  desk-text(sx + 16, ty1 + 27, desk-cstr-ptr("-> Alpenglow"), 11, 0x00DCEBFF)
-
   // Pill 2: Tiling / Floating
   let p2-bg = 0x0036363A
   if desk-layout-mode == LAYOUT-TILED { p2-bg = desk-accent() }
-  desk-fill-rrect(sx + tw + 12, ty1, tw, 50, 22, p2-bg)
-  desk-text(sx + tw + 28, ty1 + 8, desk-cstr-ptr("Auto-Tile"), 14, 0x00FFFFFF)
+  desk-fill-rrect(sx, ty1, sw, 50, 22, p2-bg)
+  desk-text(sx + 16, ty1 + 8, desk-cstr-ptr("Auto-Tile"), 14, 0x00FFFFFF)
   let ltxt = desk-cstr-ptr("Floating")
   if desk-layout-mode == LAYOUT-TILED { ltxt = desk-cstr-ptr("2-Col Tiled") }
-  desk-text(sx + tw + 28, ty1 + 27, ltxt, 11, 0x00C0BFBC)
+  desk-text(sx + 16, ty1 + 27, ltxt, 11, 0x00C0BFBC)
 
   // Pill 3: Accent Color Cycle
   desk-fill-rrect(sx, ty2, tw, 50, 22, 0x0036363A)
@@ -773,12 +768,7 @@ fn gnome-handle-click(mx: Int, my: Int) -> void {
     let ty1 = py + 154
     let ty2 = py + 216
     if my >= ty1 && my < ty1 + 50 {
-      if mx >= sx && mx < sx + tw {
-        gnome-qs-open = 0
-        desk-switch-shell(SHELL-ALPENGLOWED)
-        return
-      }
-      if mx >= sx + tw + 12 && mx < sx + sw {
+      if mx >= sx && mx < sx + sw {
         desk-layout-mode = 1 - desk-layout-mode
         if desk-layout-mode == LAYOUT-TILED { wm-retile() }
         desk-dirty = 1

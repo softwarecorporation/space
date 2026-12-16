@@ -22,9 +22,9 @@ const ALP-AMBER = 0x00F8BD38
 const ALP-KEYCAP = 0x002A2A30
 const ALP-KEYCAP-BD = 0x0034343B
 
-// Command bar action entries: 0..9 are the 10 native apps; 10..12 are DE actions.
+// The layout toggle and exit action follow the application roles.
 // Terminal has one session; its app entry already restores that window.
-const ALP-ACTION-COUNT = 13
+const ALP-ACTION-COUNT = APP-COUNT + 2
 const ALP-ROWS = 8
 
 var alp-bar-open: Int = 1
@@ -48,14 +48,12 @@ fn alp-init() -> void {
 
 fn alp-item-title(idx: Int) -> Int {
   if idx < APP-COUNT { return desk-app-name(idx) }
-  if idx == 10 { return desk-cstr-ptr("Toggle Tiling / Floating Layout") }
-  if idx == 11 { return desk-cstr-ptr("Switch Desktop Shell to GNOME") }
+  if idx == APP-COUNT { return desk-cstr-ptr("Toggle Tiling / Floating Layout") }
   return desk-cstr-ptr("Exit Desktop Session")
 }
 
 fn alp-item-kind(idx: Int) -> Int {
   if idx < APP-COUNT { return desk-cstr-ptr("Application") }
-  if idx == 11 { return desk-cstr-ptr("Desktop Shell") }
   return desk-cstr-ptr("Action")
 }
 
@@ -72,15 +70,11 @@ fn alp-exec-item(idx: Int) -> void {
     desk-dirty = 1
     return
   }
-  if idx == 10 {
+  if idx == APP-COUNT {
     desk-layout-mode = 1 - desk-layout-mode
     if desk-layout-mode == LAYOUT-TILED { wm-retile() }
     alp-bar-open = 0
     desk-dirty = 1
-    return
-  }
-  if idx == 11 {
-    desk-switch-shell(SHELL-GNOME)
     return
   }
   desk-running = 0
@@ -163,14 +157,6 @@ fn alp-render-topbar() -> void {
   desk-stroke-rrect(rx, y, bar-w, 30, 15, bar-bd)
   desk-fill-circle(rx + 15, y + 15, 4, bar-dot)
   desk-text(rx + 26, y + 8, desk-cstr-ptr("BAR"), 13, ALP-TEXT)
-
-  // GNOME shell switcher pill
-  let sh-w = 98
-  rx -= sh-w + 10
-  desk-fill-rrect(rx, y, sh-w, 30, 15, ALP-SURFACE)
-  desk-stroke-rrect(rx, y, sh-w, 30, 15, ALP-BORDER)
-  desk-fill-circle(rx + 15, y + 15, 4, 0x003584E4)
-  desk-text(rx + 26, y + 8, desk-cstr-ptr("GNOME"), 13, ALP-TEXT)
 
   // Layout pill (TILED / FLOAT)
   let ly-w = 96
@@ -392,10 +378,7 @@ fn alp-render-command-bar() -> void {
   }
 
   // Right keycap action hints
-  let kx = bx + bw - 20
-  alp-draw-keycap(kx - 34, fy + 14, desk-cstr-ptr("F6"))
-  desk-text-right(kx - 42, fy + 19, desk-cstr-ptr("GNOME"), 13, ALP-TEXT-SEC)
-  let kx2 = kx - 134
+  let kx2 = bx + bw - 20
   alp-draw-keycap(kx2 - 34, fy + 14, desk-cstr-ptr("F5"))
   desk-text-right(kx2 - 42, fy + 19, desk-cstr-ptr("Tile"), 13, ALP-TEXT-SEC)
   if total > 0 {
@@ -512,11 +495,7 @@ fn alp-handle-click(mx: Int, my: Int) -> void {
       desk-dirty = 1
       return
     }
-    if mx >= rx - 186 && mx < rx - 88 {
-      desk-switch-shell(SHELL-GNOME)
-      return
-    }
-    if mx >= rx - 292 && mx < rx - 196 {
+    if mx >= rx - 184 && mx < rx - 88 {
       desk-layout-mode = 1 - desk-layout-mode
       if desk-layout-mode == LAYOUT-TILED { wm-retile() }
       desk-dirty = 1

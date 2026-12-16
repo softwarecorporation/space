@@ -93,7 +93,7 @@ fn tasks-load() -> void {
     tasks-add-item(1, desk-cstr-ptr("Ship GNOME Adwaita Dark and Alpenglowed modes"))
     tasks-add-item(0, desk-cstr-ptr("Inspect test.sci in Hex Inspector"))
     tasks-add-item(0, desk-cstr-ptr("Try inline shell (> mem) in Alpenglowed"))
-    tasks-add-item(0, desk-cstr-ptr("Press F6 to switch desktop shells live"))
+    tasks-add-item(0, desk-cstr-ptr("Choose a desktop shell in Settings"))
     tasks-save()
   }
   return

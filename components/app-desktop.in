@@ -174,7 +174,6 @@ fn desk-ps2-decode(sc: Int) -> Int {
   if sc == 0x1C { return 10 }  // Enter
   if sc == 0x3B { return 140 } // F1 -> Overview / Bar
   if sc == 0x3F { return 144 } // F5 -> Toggle Tile/Float
-  if sc == 0x40 { return 145 } // F6 -> Switch GNOME <-> Alpenglowed
 
   if sc >= 2 && sc <= 57 {
     let tab = desk-cstr-ptr(SC-LOWER)
@@ -196,10 +195,6 @@ fn desk-handle-key(ch: Int) -> void {
     desk-layout-mode = 1 - desk-layout-mode
     if desk-layout-mode == LAYOUT-TILED { wm-retile() }
     desk-dirty = 1
-    return
-  }
-  if ch == 145 { // F6: switch GNOME <-> Alpenglowed
-    desk-switch-shell(1 - desk-shell-mode)
     return
   }
   let consumed = 0
@@ -277,8 +272,6 @@ fn desk-poll-input() -> void {
       desk-running = 0
     } else if sch == 6 { // Ctrl+F toggles tiling
       desk-handle-key(144)
-    } else if sch == 7 { // Ctrl+G switches GNOME <-> Alpenglowed
-      desk-handle-key(145)
     } else if sch == 15 { // Ctrl+O toggles Overview / Command Bar
       desk-handle-key(9)
     } else if sch == 11 { // Ctrl+K toggles GNOME Quick Settings

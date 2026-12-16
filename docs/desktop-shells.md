@@ -22,11 +22,11 @@ as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`
     close (`x`) buttons, adjacent workspace peeks, a 10-app floating bottom Dash
     with running-app indicators and hover tooltips, and a 5x2 Show Apps grid.
   - **Date & Notifications Calendar Popover** and **Quick Settings Popover** with
-    live shell switching, layout toggling, accent color cycling, and wallpaper cycling.
+    layout toggling, accent color cycling, and wallpaper cycling.
 - **Alpenglowed (`desktop alpenglowed` / `desktop alpenglowed-tiled`)**:
   Inspired by `softwarecorporation/alpenglowed` (used strictly as a design reference).
   - Obsidian `#161619` canvas with top floating status pills (`ALPENGLOW`, `UTC`,
-    `UP`, `MEM`, `WIN`, plus interactive `TILED`/`FLOAT`, `GNOME`, and `BAR` pills).
+    `UP`, `MEM`, `WIN`, plus interactive `TILED`/`FLOAT`, and `BAR` pills).
   - Centered `750x475` command bar (`#161618`, `#2C2C31` border, `#F8BD38` amber
     accent) supporting 8-row scrolling across apps/actions and SparkFS `/query`
     search, live inline arithmetic evaluation, inline shell (`> cmd`, showing `Run`
@@ -34,16 +34,15 @@ as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`
   - 2-column tiled (default) or floating window stage with amber focus border and
     tiled retiling when restoring minimized windows.
 
-Switch live between GNOME and Alpenglowed at any time using `F6`, GNOME Quick
-Settings, Settings -> Desktop Environment, Alpenglowed's `GNOME` top pill, or
-`shell gnome` / `shell alpenglowed` inside Terminal.
+Switch live only in **Settings → Desktop Shell**. Choose GNOME or Alpenglowed
+without closing your windows. At launch, use `desktop gnome` or `desktop alpenglowed`.
 
 ## Native App Surface
 
 ### Windowed Apps Inside `app-desktop.sci`
 
 1. **Terminal**: interactive command shell (`ls`, `cat`, `write`, `rm`, `calc`,
-   `mem`, `uptime`, `date`, `shell gnome|alpenglowed`, `tile`, `float`, `open`).
+   `mem`, `uptime`, `date`, `tile`, `float`, `open`).
 2. **Files**: split-view SparkFS browser with live directory listing, file preview,
    `+ New File`, and `Delete Selected`.
 3. **Text Editor**: multi-line editor backed by SparkFS `/notes.txt` (`Ctrl+S` /

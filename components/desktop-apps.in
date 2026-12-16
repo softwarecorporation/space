@@ -214,7 +214,7 @@ fn notes-load() -> void {
     notes-dirty = 0
     desk-cstr-copy(notes-status, desk-cstr-ptr("Loaded notes.txt from SparkFS"), 64)
   } else {
-    notes-len = desk-cstr-copy(notes-buf, desk-cstr-ptr("Space OS Notes\n--------------\n- Press Tab or click Activities for GNOME Overview\n- Switch to Alpenglowed in Settings or Quick Settings\n- Press Ctrl+S or click Save to write to SparkFS\n"), NOTES-MAX)
+    notes-len = desk-cstr-copy(notes-buf, desk-cstr-ptr("Space OS Notes\n--------------\n- Press Tab or click Activities for GNOME Overview\n- Switch to Alpenglowed in Settings > Desktop Shell\n- Press Ctrl+S or click Save to write to SparkFS\n"), NOTES-MAX)
     notes-dirty = 0
     desk-cstr-copy(notes-status, desk-cstr-ptr("Ready (Ctrl+S saves to SparkFS)"), 64)
   }
@@ -244,7 +244,7 @@ fn apps-init() -> void {
   term-push-line(desk-cstr-ptr("Space OS 0.1.0 - Hypermodular SCI v2 Desktop Shell"))
   term-push-line(desk-cstr-ptr("Isolated component domain at 0x6C000000 (APP-API v1)"))
   term-push-line(desk-cstr-ptr("Commands: ls, cat <f>, write <f> <txt>, calc <expr>,"))
-  term-push-line(desk-cstr-ptr("  mem, uptime, shell gnome|alpenglowed, tile, open"))
+  term-push-line(desk-cstr-ptr("  mem, uptime, tile, open"))
 
   files-names = desk-alloc(FILES-MAX * FILES-NAME-LEN)
   files-sizes = desk-alloc(FILES-MAX * 8)
@@ -309,7 +309,7 @@ fn term-exec-cmd(cmd: Int) -> void {
 
   if desk-cstr-eq(cmd, desk-cstr-ptr("help")) != 0 {
     term-push-line(desk-cstr-ptr("Built-ins: ls, cat <f>, write <f> <txt>, rm <f>, calc <expr>,"))
-    term-push-line(desk-cstr-ptr("  mem, uptime, date, shell gnome|alpenglowed, tile, float, clear"))
+    term-push-line(desk-cstr-ptr("  mem, uptime, date, tile, float, clear"))
     return
   }
   if desk-cstr-eq(cmd, desk-cstr-ptr("clear")) != 0 {
@@ -424,16 +424,6 @@ fn term-exec-cmd(cmd: Int) -> void {
   if desk-cstr-eq(cmd, desk-cstr-ptr("date")) != 0 {
     desk-rtc-refresh()
     term-push-line(desk-clock-buf)
-    return
-  }
-  if desk-cstr-eq(cmd, desk-cstr-ptr("shell gnome")) != 0 {
-    desk-switch-shell(SHELL-GNOME)
-    term-push-line(desk-cstr-ptr("switched shell -> GNOME"))
-    return
-  }
-  if desk-cstr-eq(cmd, desk-cstr-ptr("shell alpenglowed")) != 0 {
-    desk-switch-shell(SHELL-ALPENGLOWED)
-    term-push-line(desk-cstr-ptr("switched shell -> Alpenglowed"))
     return
   }
   if desk-cstr-eq(cmd, desk-cstr-ptr("tile")) != 0 {
@@ -1146,13 +1136,12 @@ fn app-render-settings(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
       i += 1
     }
     if ch < 294 { return }
-    cy += 60
-    desk-fill-rrect(mx, cy + 92, mw, 136, 12, app-card-bg())
-    desk-stroke-rrect(mx, cy + 92, mw, 136, 12, app-border())
-    desk-text(mx + 18, cy + 110, desk-cstr-ptr("Tab / F1       Toggle Activities Overview or Command Bar"), 14, app-fg())
-    desk-text(mx + 18, cy + 138, desk-cstr-ptr("F5             Toggle Floating / 2-Column Tiling"), 14, app-fg())
-    desk-text(mx + 18, cy + 166, desk-cstr-ptr("F6             Live Switch GNOME <-> Alpenglowed"), 14, app-fg())
-    desk-text(mx + 18, cy + 194, desk-cstr-ptr("Esc            Dismiss overlay (second Esc exits desktop)"), 14, app-fg())
+    cy += 22
+    desk-fill-rrect(mx, cy + 130, mw, 108, 12, app-card-bg())
+    desk-stroke-rrect(mx, cy + 130, mw, 108, 12, app-border())
+    desk-text(mx + 18, cy + 148, desk-cstr-ptr("Tab / F1       Toggle Activities Overview or Command Bar"), 14, app-fg())
+    desk-text(mx + 18, cy + 176, desk-cstr-ptr("F5             Toggle Floating / 2-Column Tiling"), 14, app-fg())
+    desk-text(mx + 18, cy + 204, desk-cstr-ptr("Esc            Dismiss overlay (second Esc exits desktop)"), 14, app-fg())
     return
   }
 

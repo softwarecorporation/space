@@ -216,9 +216,9 @@ def main():
         selected = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-selected.png")
         assert selected.getpixel((960, 212)) == (66, 66, 72), "second result not selected"
         send_and_wait_frame(b"\r", "ov=0 qs=0 cal=0 bar=1 q=0 focus=Text Editor")
-        send_and_wait_frame(b"two words", "modified=1 bytes=193")
+        send_and_wait_frame(b"two words", "modified=1 bytes=191")
         capture(mon, out_dir / "frame.ppm", out_dir / "editor-modified.png")
-        send_and_wait_frame(b"\x13", "modified=0 bytes=193")
+        send_and_wait_frame(b"\x13", "modified=0 bytes=191")
         saved = capture(mon, out_dir / "frame.ppm", out_dir / "editor-saved.png")
         assert saved.getpixel((1045, 147)) == (38, 162, 105), "missing saved indicator"
         send_and_wait_frame(b"\x0fnotes.txt", "ov=1 qs=0 cal=0 bar=1 q=9")
@@ -269,9 +269,15 @@ def main():
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-calendar.png")
         print("[5/7] Captured GNOME Calendar & Notifications popover")
 
-        # Live switch GNOME -> Alpenglowed (Ctrl+G)
+        # Only Settings can switch a running session. Neither legacy shortcut should.
+        send_and_wait_frame(b"\x1b", "m=0 ov=0 qs=0 cal=0")
+        mon_cmd(mon, "sendkey f6")
+        send_and_wait_frame(b"\x07\x0fsettings\r", "m=0 ov=0 qs=0 cal=0 bar=1 q=0 focus=Settings")
+        capture(mon, out_dir / "frame.ppm", out_dir / "gnome-settings.png")
+        mon_cmd(mon, "mouse_move 107 -488")
         buf[0] = ""
-        serial.sendall(b"\x07")
+        mon_cmd(mon, "mouse_button 1")
+        mon_cmd(mon, "mouse_button 0")
         wait_for(serial, buf, "desktop-sci: switched mode=alpenglowed", timeout=10.0)
         wait_for(serial, buf, "m=1 ov=0 qs=0 cal=0 bar=1", timeout=15.0)
         time.sleep(0.15)
@@ -280,7 +286,7 @@ def main():
         print("[6/7] Switched live to Alpenglowed & captured Command Bar")
 
         # Alpenglowed command bar scrolling past 8 visible rows + empty state
-        key_frame("up", "selection=12 ws=0", "alpenglowed-last")
+        key_frame("up", "selection=11 ws=0", "alpenglowed-last")
         key_frame("down", "selection=0 ws=0", "alpenglowed-first")
         for index in range(1, 9):
             buf[0] = ""
@@ -318,7 +324,7 @@ def main():
         wait_for(serial, buf, "space> ", timeout=10.0)
         buf[0] = ""
         serial.sendall(b"runapp wc notes.txt\n")
-        wait_for(serial, buf, "wc: notes.txt lines=5 words=34 bytes=193 longest-line-bytes=53", timeout=10.0)
+        wait_for(serial, buf, "wc: notes.txt lines=5 words=34 bytes=191 longest-line-bytes=51", timeout=10.0)
         wait_for(serial, buf, "runapp: app-wc returned 0x0000000000000000", timeout=10.0)
         wait_for(serial, buf, "space> ", timeout=10.0)
         buf[0] = ""
