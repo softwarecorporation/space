@@ -90,7 +90,7 @@ fn tasks-load() -> void {
   }
   if tasks-count == 0 {
     tasks-add-item(1, desk-cstr-ptr("Boot Space OS SCI v2 desktop shell"))
-    tasks-add-item(1, desk-cstr-ptr("Ship GNOME Adwaita Dark and Alpenglowed modes"))
+    tasks-add-item(1, desk-cstr-ptr("Ship GNOME Smoked Glass and Alpenglowed modes"))
     tasks-add-item(0, desk-cstr-ptr("Inspect test.sci in Hex Inspector"))
     tasks-add-item(0, desk-cstr-ptr("Try inline shell (> mem) in Alpenglowed"))
     tasks-add-item(0, desk-cstr-ptr("Choose a desktop shell in Settings"))
@@ -127,7 +127,7 @@ fn hex-nibble(v: Int) -> Int {
 
 fn app-render-hex(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   let sb-w = 176
-  desk-fill(cx, cy, sb-w, ch, app-sidebar-bg())
+  desk-glass(cx, cy, sb-w, ch, 0, 0x00141417)
   desk-fill(cx + sb-w, cy, cw - sb-w, ch, app-bg())
   desk-vline(cx + sb-w, cy, ch, app-border())
 
@@ -141,7 +141,7 @@ fn app-render-hex(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
     }
     let fg = app-fg()
     if i == hex-sel {
-      fg = 0x00FFFFFF
+      fg = 0x000E0E10
       if desk-shell-mode == SHELL-ALPENGLOWED && desk-accent-idx == 0 { fg = 0x00161618 }
     }
     desk-text(cx + 18, ry + 8, nm, 13, fg)
@@ -171,7 +171,7 @@ fn app-render-hex(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
     store8(hex-line + 3, hex-nibble(off))
     store8(hex-line + 4, 58)
     store8(hex-line + 5, 0)
-    desk-text-mono(mx + 6, hy, hex-line, 5, 0x0062A0EA)
+    desk-text-mono(mx + 6, hy, hex-line, 5, 0x9C9CA0)
 
     // 8 hex bytes
     let b = 0
@@ -184,7 +184,7 @@ fn app-render-hex(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
         store8(hex-line + 2, 0)
         let hc = app-fg()
         if bv == 0 { hc = app-muted() }
-        else if bv >= 32 && bv < 127 { hc = 0x00F8BD38 }
+        else if bv >= 32 && bv < 127 { hc = 0xB4B4B8 }
         desk-text-mono(hx, hy, hex-line, 2, hc)
       }
       b += 1
@@ -207,7 +207,7 @@ fn app-render-hex(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
       }
       store8(hex-line + 9, 124)
       store8(hex-line + 10, 0)
-      desk-text-mono(ax, hy, hex-line, 10, 0x0057E389)
+      desk-text-mono(ax, hy, hex-line, 10, 0xA7A7AB)
     }
 
     off += 8
@@ -248,7 +248,7 @@ fn app-render-tasks(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
 
   // Header + progress bar
   desk-text(cx + pad, cy + 16, desk-cstr-ptr("Space Tasks (/tasks.txt)"), 16, app-fg())
-  let cw1 = desk-text-dec(cx + cw - pad - 104, cy + 18, done-c, 13, 0x0033D17A)
+  let cw1 = desk-text-dec(cx + cw - pad - 104, cy + 18, done-c, 13, 0x909094)
   let cw2 = desk-text(cx + cw - pad - 104 + cw1, cy + 18, desk-cstr-ptr(" / "), 13, app-muted())
   let cw3 = desk-text-dec(cx + cw - pad - 104 + cw1 + cw2, cy + 18, tasks-count, 13, app-fg())
   desk-text(cx + cw - pad - 100 + cw1 + cw2 + cw3, cy + 18, desk-cstr-ptr("done"), 13, app-muted())
@@ -257,7 +257,7 @@ fn app-render-tasks(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   if tasks-count > 0 && done-c > 0 {
     let fw = (iw * done-c) / tasks-count
     if fw < 8 { fw = 8 }
-    desk-fill-rrect(cx + pad, cy + 44, fw, 8, 4, 0x0033D17A)
+    desk-fill-rrect(cx + pad, cy + 44, fw, 8, 4, 0x909094)
   }
 
   // Checklist rows
@@ -268,7 +268,7 @@ fn app-render-tasks(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
     desk-fill-rrect(cx + pad, ry, iw, 36, 8, app-card-bg())
     desk-stroke-rrect(cx + pad, ry, iw, 36, 8, app-border())
     if is-done != 0 {
-      desk-fill-rrect(cx + pad + 12, ry + 9, 18, 18, 5, 0x0026A269)
+      desk-fill-rrect(cx + pad + 12, ry + 9, 18, 18, 5, 0x717175)
       desk-text(cx + pad + 17, ry + 10, desk-cstr-ptr("v"), 12, 0x00FFFFFF)
       desk-text(cx + pad + 42, ry + 10, tasks-text + i * TASKS-TEXT-LEN, 14, app-muted())
     } else {
@@ -290,7 +290,7 @@ fn app-render-tasks(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
     desk-fill(cx + pad + 14 + tw, iy + 9, 2, 18, desk-accent())
   }
   desk-fill-rrect(cx + cw - pad - 104, iy, 104, 36, 9, desk-accent())
-  desk-text-center(cx + cw - pad - 104, iy + 10, 104, desk-cstr-ptr("Add Task"), 13, 0x00FFFFFF)
+  desk-text-center(cx + cw - pad - 104, iy + 10, 104, desk-cstr-ptr("Add Task"), 13, 0x000E0E10)
   return
 }
 
@@ -378,47 +378,47 @@ fn app-render-graph(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   let kw = 340
   let kx = cx + (cw - kw) / 2
   let ky = cy + 48
-  graph-draw-node(kx, ky, kw, 58, desk-cstr-ptr("KernelRoot (Nanokernel)"), desk-cstr-ptr("Exports + Domains + Caps"), desk-cstr-ptr("CPL0"), 0x003584E4)
+  graph-draw-node(kx, ky, kw, 58, desk-cstr-ptr("KernelRoot (Nanokernel)"), desk-cstr-ptr("Exports + Domains + Caps"), desk-cstr-ptr("CPL0"), 0x7F7F83)
 
   // Connector bus lines from KernelRoot to 3 capability subsystems
   let mid-y = ky + 76
-  desk-vline(cx + cw / 2, ky + 58, 18, 0x00585C68)
+  desk-vline(cx + cw / 2, ky + 58, 18, 0x5D5D61)
   let col-w = (iw - 28) / 3
   let c1x = cx + pad
   let c2x = cx + pad + col-w + 14
   let c3x = cx + pad + (col-w + 14) * 2
-  desk-hline(c1x + col-w / 2, mid-y, (c3x + col-w / 2) - (c1x + col-w / 2), 0x00585C68)
-  desk-vline(c1x + col-w / 2, mid-y, 18, 0x00585C68)
-  desk-vline(c2x + col-w / 2, mid-y, 18, 0x00585C68)
-  desk-vline(c3x + col-w / 2, mid-y, 18, 0x00585C68)
+  desk-hline(c1x + col-w / 2, mid-y, (c3x + col-w / 2) - (c1x + col-w / 2), 0x5D5D61)
+  desk-vline(c1x + col-w / 2, mid-y, 18, 0x5D5D61)
+  desk-vline(c2x + col-w / 2, mid-y, 18, 0x5D5D61)
+  desk-vline(c3x + col-w / 2, mid-y, 18, 0x5D5D61)
 
   let ny = mid-y + 18
-  graph-draw-node(c1x, ny, col-w, 60, desk-cstr-ptr("SparkFS Volume"), desk-cstr-ptr("BlockStorage cap (bit1)"), desk-cstr-ptr("FS"), 0x0033D17A)
-  graph-draw-node(c2x, ny, col-w, 60, desk-cstr-ptr("app-desktop.sci"), desk-cstr-ptr("Kind 49 @ 0x6C000000"), desk-cstr-ptr("SCI v2"), 0x00F8BD38)
-  graph-draw-node(c3x, ny, col-w, 60, desk-cstr-ptr("APP-API v1 + libspace"), desk-cstr-ptr("Kinds 14 & 7 shared RX"), desk-cstr-ptr("ABI"), 0x009141AC)
+  graph-draw-node(c1x, ny, col-w, 60, desk-cstr-ptr("SparkFS Volume"), desk-cstr-ptr("BlockStorage cap (bit1)"), desk-cstr-ptr("FS"), 0x909094)
+  graph-draw-node(c2x, ny, col-w, 60, desk-cstr-ptr("app-desktop.sci"), desk-cstr-ptr("Kind 49 @ 0x6C000000"), desk-cstr-ptr("SCI v2"), 0xB4B4B8)
+  graph-draw-node(c3x, ny, col-w, 60, desk-cstr-ptr("APP-API v1 + libspace"), desk-cstr-ptr("Kinds 14 & 7 shared RX"), desk-cstr-ptr("ABI"), 0x6E6E72)
 
   // Connector down to isolated app surface card
-  desk-vline(c2x + col-w / 2, ny + 60, 20, 0x00F8BD38)
+  desk-vline(c2x + col-w / 2, ny + 60, 20, 0xB4B4B8)
   let ay = ny + 80
   let ah = ch - (ay - cy) - 18
   if ah > 90 {
     desk-fill-rrect(cx + pad, ay, iw, ah, 12, app-card-bg())
     desk-stroke-rrect(cx + pad, ay, iw, ah, 12, app-border())
     desk-text(cx + pad + 16, ay + 14, desk-cstr-ptr("PREINSTALLED DYNAMIC SCI v2 APPS (runapp <name>)"), 12, app-muted())
-    desk-text(cx + pad + 16, ay + 40, desk-cstr-ptr("Serial-only (cap 0x1):   calc   sysmon   bench   clock   man   sysinfo"), 14, 0x0099C1F1)
-    desk-text(cx + pad + 16, ay + 66, desk-cstr-ptr("Serial + FS (cap 0x3):   notes   hd   files   sum   grep   wc   tree   diff   desktop"), 14, 0x0057E389)
+    desk-text(cx + pad + 16, ay + 40, desk-cstr-ptr("Serial-only (cap 0x1):   calc   sysmon   bench   clock   man   sysinfo"), 14, 0xBEBEC2)
+    desk-text(cx + pad + 16, ay + 66, desk-cstr-ptr("Serial + FS (cap 0x3):   notes   hd   files   sum   grep   wc   tree   diff   desktop"), 14, 0xA7A7AB)
 
     desk-hline(cx + pad + 16, ay + 96, iw - 32, app-border())
     let live-y = ay + 110
     if live-y + 20 < ay + ah {
       let w1 = desk-text(cx + pad + 16, live-y, desk-cstr-ptr("Live Desktop:  "), 13, app-muted())
-      let sh-nm = desk-cstr-ptr("GNOME Shell (Adwaita Dark)")
+      let sh-nm = desk-cstr-ptr("GNOME Shell (Smoked Glass)")
       if desk-shell-mode == SHELL-ALPENGLOWED { sh-nm = desk-cstr-ptr("Alpenglowed") }
       let w2 = desk-text(cx + pad + 16 + w1, live-y, sh-nm, 13, desk-accent())
       let w3 = desk-text(cx + pad + 28 + w1 + w2, live-y, desk-cstr-ptr("|  Windows: "), 13, app-muted())
       let w4 = desk-text-dec(cx + pad + 28 + w1 + w2 + w3, live-y, wm-count-open(), 13, app-fg())
       let w5 = desk-text(cx + pad + 38 + w1 + w2 + w3 + w4, live-y, desk-cstr-ptr("|  SparkFS files: "), 13, app-muted())
-      desk-text-dec(cx + pad + 38 + w1 + w2 + w3 + w4 + w5, live-y, files-count, 13, 0x0033D17A)
+      desk-text-dec(cx + pad + 38 + w1 + w2 + w3 + w4 + w5, live-y, files-count, 13, 0x909094)
     }
   }
   return

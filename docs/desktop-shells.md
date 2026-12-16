@@ -11,9 +11,9 @@ as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`
 ## Desktop Options
 
 - **GNOME Shell (`desktop gnome`)**: Nearly 1:1 GNOME 47 / Libadwaita Dark UX.
-  - 32 px pure-black top bar with dynamic Activities workspace pills (4 workspaces),
+  - 32 px smoked glass top bar with dynamic Activities workspace pills (4 workspaces),
     centered live CMOS RTC date/time, and system status cluster.
-  - Layered Adwaita Dark wallpaper and 38 px Libadwaita window headerbars with
+  - Layered graphite wallpaper and 38 px Libadwaita window headerbars with
     circular minimize/maximize/close buttons and perimeter drop shadows.
   - Full **Activities Overview** (`Tab` / `F1` / Activities pill) with keyboard
     (`Up`/`Down`/`Enter`) and pointer search across applications, SparkFS files,
@@ -25,14 +25,17 @@ as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`
     layout toggling, accent color cycling, and wallpaper cycling.
 - **Alpenglowed (`desktop alpenglowed` / `desktop alpenglowed-tiled`)**:
   Inspired by `softwarecorporation/alpenglowed` (used strictly as a design reference).
-  - Obsidian `#161619` canvas with top floating status pills (`ALPENGLOW`, `UTC`,
+  - Obsidian `#08080A` canvas with top floating status pills (`ALPENGLOW`, `UTC`,
     `UP`, `MEM`, `WIN`, plus interactive `TILED`/`FLOAT`, and `BAR` pills).
-  - Centered `750x475` command bar (`#161618`, `#2C2C31` border, `#F8BD38` amber
-    accent) supporting 8-row scrolling across apps/actions and SparkFS `/query`
+  - Centered `750x475` command bar with smoked glass and silver accents,
+    supporting 8-row scrolling across apps/actions and SparkFS `/query`
     search, live inline arithmetic evaluation, inline shell (`> cmd`, showing `Run`
     in the action bar), empty-results feedback, and a `<selected> of <total>` footer.
-  - 2-column tiled (default) or floating window stage with amber focus border and
+  - 2-column tiled (default) or floating window stage with silver focus border and
     tiled retiling when restoring minimized windows.
+
+Both shells soften the framebuffer behind each glass surface with four local
+samples per four pixels, a smoked tint, an inner highlight and a grey hairline.
 
 Switch live only in **Settings → Desktop Shell**. Choose GNOME or Alpenglowed
 without closing your windows. At launch, use `desktop gnome` or `desktop alpenglowed`.
@@ -50,7 +53,7 @@ without closing your windows. At launch, use `desktop gnome` or `desktop alpengl
 4. **Calculator**: interactive 4x5 keypad + keyboard shunting-yard evaluator + history.
 5. **System Monitor**: live tick sparkline, real `mem-heap-free()` card, uptime,
    and active workspace components list.
-6. **Settings**: live GNOME / Alpenglowed switcher, 5 accent colors, Floating vs
+6. **Settings**: live GNOME / Alpenglowed switcher, 5 silver tones, Floating vs
    Auto-Tile layout, keyboard shortcuts, and About Space.
 7. **Clocks**: live CMOS RTC clock and interactive stopwatch.
 8. **Hex Inspector**: live SparkFS binary/text inspector showing 8-byte hex rows

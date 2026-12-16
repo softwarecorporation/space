@@ -194,7 +194,7 @@ under QEMU. Space ships both the kernel-linked Classic compositor (`desktop` via
 `display-commandbar.in`, `font.in`, and PS/2 `components/mouse.in`) and an **SCI v2
 graphical desktop shell** (`components/app-desktop.in`, boot kind `49`, documented in
 [`docs/desktop-shells.md`](docs/desktop-shells.md)) offering live switching only in
-**Settings → Desktop Shell** between a **GNOME 47 / Libadwaita Dark** shell
+**Settings → Desktop Shell** between a **GNOME 47-style smoked glass** shell
 (Activities Overview search across apps/files/math, window preview focus/close, 4 workspaces,
 10-app Dash, 5x2 Show Apps grid, calendar & quick-settings popovers) and an **Alpenglowed**
 command-bar/tiling shell (scrolling command bar with SparkFS `/query` search, inline math,
@@ -345,7 +345,7 @@ components/
   desktop-wm.in             window state, 4 workspaces & 2-column tiling policy
   desktop-apps.in           7 core windowed desktop apps (Terminal through Clocks)
   desktop-apps-extra.in     extended windowed apps (Hex Inspector, Tasks, Component Graph)
-  desktop-gnome.in          GNOME 47 / Libadwaita Dark chrome, Overview, Dash & popovers
+  desktop-gnome.in          GNOME 47-style smoked glass chrome, Overview, Dash & popovers
   desktop-alpenglowed.in    Alpenglowed status pills, scrolling command bar & tiled stage
   text-count.in             shared line/word/byte counter for app-wc and desktop Text Editor
   display-standalone.in     standalone display SCI component

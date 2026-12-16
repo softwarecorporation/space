@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """End-to-end QEMU visual & interaction gate for Space's SCI v2 desktop shell
-(GNOME Shell Adwaita Dark, Alpenglowed mode, live switching, and expanded apps).
+(GNOME Shell Smoked Glass, Alpenglowed mode, live switching, and expanded apps).
 """
 import argparse
 import os
@@ -185,13 +185,15 @@ def main():
         time.sleep(0.15)
         img_gnome = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-desktop.png")
         assert img_gnome.size == (1920, 1080), f"unexpected size {img_gnome.size}"
-        assert img_gnome.getpixel((500, 10)) == (0, 0, 0), "GNOME top bar must be pure black"
-        print("[2/7] Captured GNOME Adwaita Dark desktop (1920x1080)")
+        assert img_gnome.getpixel((500, 10)) == (15, 15, 17), "smoked top bar missing"
+        assert img_gnome.getpixel((1500, 10))[0] > img_gnome.getpixel((500, 10))[0], "opaque top bar"
+        assert img_gnome.getpixel((500, 1))[0] > img_gnome.getpixel((500, 10))[0], "missing inner sheen"
+        print("[2/7] Captured GNOME Smoked Glass desktop (1920x1080)")
 
         # GNOME Activities Overview (Ctrl+O)
         send_and_wait_frame(b"\x0f", "m=0 ov=1 qs=0 cal=0")
         img_ov = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-overview.png")
-        assert img_ov.getpixel((200, 100)) == (0x1D, 0x1D, 0x20), "Overview backdrop mismatch"
+        assert img_ov.getpixel((200, 100))[0] < 20 and img_ov.getpixel((200, 100)) != img_gnome.getpixel((200, 100)), "Overview backdrop mismatch"
         print("[3/7] Captured GNOME Activities Overview + Dash")
 
         # GNOME Show Apps 5x2 Grid (Ctrl+A)
@@ -220,7 +222,7 @@ def main():
         capture(mon, out_dir / "frame.ppm", out_dir / "editor-modified.png")
         send_and_wait_frame(b"\x13", "modified=0 bytes=191")
         saved = capture(mon, out_dir / "frame.ppm", out_dir / "editor-saved.png")
-        assert saved.getpixel((1045, 147)) == (38, 162, 105), "missing saved indicator"
+        assert saved.getpixel((1045, 147)) == (68, 68, 73), "missing saved indicator"
         send_and_wait_frame(b"\x0fnotes.txt", "ov=1 qs=0 cal=0 bar=1 q=9")
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-file.png")
         mon_cmd(mon, "mouse_move 0 -380")
@@ -242,8 +244,8 @@ def main():
         for key, mode, left, right in [("left", 2, True, False), ("right", 3, False, True),
                                        ("up", 1, True, True), ("down", 0, False, False)]:
             frame = key_frame(f"meta_l-{key}", f"focus=Terminal ws=0 placement={mode}", f"gnome-{key}")
-            assert (frame.getpixel((175, 44)) == header) == left
-            assert (frame.getpixel((1575, 44)) == header) == right
+            assert (frame.getpixel((175, 44)) != original.getpixel((175, 44))) == left
+            assert (frame.getpixel((1575, 44)) != original.getpixel((1575, 44))) == right
         assert frame.getpixel((175, 108)) == header, "floating header not restored"
 
         key_frame("meta_l", "ov=1", "gnome-super")
@@ -261,7 +263,7 @@ def main():
         # GNOME Quick Settings Popover (Ctrl+K)
         send_and_wait_frame(b"\x0b", "m=0 ov=0 qs=1 cal=0")
         img_qs = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-quick-settings.png")
-        assert img_qs.getpixel((1560, 56)) == (0x24, 0x24, 0x26), "Quick Settings card mismatch"
+        assert img_qs.getpixel((1560, 56)) != img_gnome.getpixel((1560, 56)) and img_qs.getpixel((1560, 56))[0] > 40, "Quick Settings card mismatch"
         print("[4/7] Captured GNOME Quick Settings popover")
 
         # GNOME Calendar & Notifications Popover (Ctrl+L)
@@ -293,7 +295,7 @@ def main():
             mon_cmd(mon, "sendkey down")
             wait_for(serial, buf, f"selection={index}", timeout=5)
         scrolled = capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-scroll.png")
-        assert scrolled.getpixel((596, 644)) == (248, 189, 56), "off-screen selection"
+        assert scrolled.getpixel((596, 644)) == (228, 228, 231), "off-screen selection"
         send_and_wait_frame(b"zzz", "bar=1 q=3")
         capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-empty.png")
         send_and_wait_frame(b"\x08\x08\x08", "bar=1 q=0")

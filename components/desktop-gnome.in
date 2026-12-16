@@ -4,14 +4,14 @@ package space.app
 // Space GNOME Shell (Nearly 1:1 GNOME 47 / Libadwaita Dark UX)
 // ============================================================================
 // Implements:
-//  - 32px pure-black top bar with dynamic Activities workspace pill indicator,
+//  - 32px smoked glass top bar with dynamic Activities workspace pill indicator,
 //    centered live CMOS RTC date/time, and right-aligned system status icons.
-//  - Layered geometric Adwaita Dark wallpaper.
+//  - Layered geometric graphite wallpaper.
 //  - Libadwaita Dark window chrome (38px headerbar, centered title, circular
 //    minimize/maximize/close buttons, 12px rounded corners, soft drop shadow).
 //  - Full GNOME Activities Overview (search pill with live app/file/math
 //    results, scaled workspace window previews, adjacent workspace peeks,
-//    floating rounded bottom Dash with running dots + Show Apps 3x3 grid).
+//    floating rounded bottom Dash with running dots + Show Apps grid).
 //  - Date & Notifications Calendar Popover and Quick Settings Popover.
 
 var gnome-overview: Int = 0
@@ -40,19 +40,22 @@ fn gnome-close-popovers() -> void {
   return
 }
 
-// Layered geometric Adwaita Dark wallpaper (fast scanline spans).
-fn gnome-render-wallpaper() -> void {
-  let top = 32
+// Layered geometric graphite wallpaper (fast scanline spans).
+fn desk-render-wallpaper() -> void {
+  let top = 0
   let h = desk-fb-h - top
-  let c-top = 0x001A2130
-  let c-bot = 0x00243047
-  let c-wave1 = 0x002B3A55
-  let c-wave2 = 0x001F2A3E
-  let c-wave3 = 0x0033476A
+  let c-top = 0x0008080A
+  let c-bot = 0x0028282D
+  let c-wave1 = 0x0038383D
+  let c-wave2 = 0x00141417
+  let c-wave3 = 0x00585860
   if desk-wall-idx == 1 {
-    c-top = 0x0017152B; c-bot = 0x00251F47; c-wave1 = 0x00332963; c-wave2 = 0x001E1938; c-wave3 = 0x0041337A
+    c-top = 0x0048484D; c-bot = 0x0008080A; c-wave1 = 0x0028282D; c-wave2 = 0x0018181D; c-wave3 = 0x00141417
   } else if desk-wall-idx == 2 {
-    c-top = 0x0018191D; c-bot = 0x00202229; c-wave1 = 0x00282B34; c-wave2 = 0x001C1E24; c-wave3 = 0x00323642
+    c-top = 0x00141417; c-bot = 0x0008080A; c-wave1 = 0x0018181C; c-wave2 = 0x000E0E10; c-wave3 = 0x0028282D
+  }
+  if gnome-overview != 0 {
+    c-top = 0x000E0E10; c-bot = 0x001B1B20; c-wave1 = 0x00242429; c-wave2 = 0x00141417; c-wave3 = 0x0028282D
   }
   let py = 0
   while py < h {
@@ -83,9 +86,9 @@ fn gnome-render-wallpaper() -> void {
   return
 }
 
-// 32px Pure Black GNOME Top Bar.
+// 32px Smoked GNOME Top Bar.
 fn gnome-render-topbar() -> void {
-  desk-fill(0, 0, desk-fb-w, 32, 0x000000)
+  desk-glass(0, 0, desk-fb-w, 32, 0, 0x0008080A)
 
   // Left: Dynamic Activities Workspace Pill Indicator
   if gnome-overview != 0 {
@@ -123,12 +126,12 @@ fn gnome-render-topbar() -> void {
   desk-fill(rx + 18, 19, 3, 4, 0x00FFFFFF)
   desk-fill(rx + 23, 16, 3, 7, 0x00FFFFFF)
   desk-fill(rx + 28, 13, 3, 10, 0x00FFFFFF)
-  desk-fill(rx + 33, 10, 3, 13, 0x009A9996)
+  desk-fill(rx + 33, 10, 3, 13, 0x98989C)
   // Volume speaker icon
   desk-fill(rx + 50, 14, 4, 6, 0x00FFFFFF)
   desk-fill(rx + 54, 12, 4, 10, 0x00FFFFFF)
-  desk-fill(rx + 60, 14, 2, 6, 0x00C0BFBC)
-  desk-fill(rx + 64, 12, 2, 10, 0x009A9996)
+  desk-fill(rx + 60, 14, 2, 6, 0xBEBEC2)
+  desk-fill(rx + 64, 12, 2, 10, 0x98989C)
   // Power circle icon
   desk-stroke-rrect(rx + 80, 10, 13, 13, 6, 0x00FFFFFF)
   desk-fill(rx + 86, 8, 2, 7, 0x00FFFFFF)
@@ -152,18 +155,17 @@ fn gnome-render-window(idx: Int) -> void {
   if maxd == 0 {
     desk-shadow(wx, wy, ww, wh, rad)
   }
-  let hb-col = 0x00262628
+  let hb-col = 0x00141417
   let bd-col = 0x0036363A
-  let ttl-col = 0x00A8A7A5
+  let ttl-col = 0xA6A6AA
   if focused != 0 {
-    hb-col = 0x00303032
+    hb-col = 0x0028282D
     bd-col = 0x004B4B50
     ttl-col = 0x00FFFFFF
   }
 
   // Body & rounded headerbar
-  desk-fill-rrect(wx, wy, ww, wh, rad, 0x00242424)
-  desk-fill-rrect-top(wx, wy, ww, 38, rad, hb-col)
+  desk-glass(wx, wy, ww, 38, rad, hb-col)
   desk-hline(wx + 1, wy + 38, ww - 2, 0x001A1A1C)
 
   // Left mini app emblem in headerbar + centered bold Libadwaita title
@@ -178,16 +180,16 @@ fn gnome-render-window(idx: Int) -> void {
 
   // Minimize circle
   desk-fill-circle(cx-min, by, 11, 0x003D3D40)
-  desk-fill(cx-min - 4, by + 2, 9, 2, 0x00DEDDDA)
+  desk-fill(cx-min - 4, by + 2, 9, 2, 0xDCDCE0)
 
   // Maximize circle
   desk-fill-circle(cx-max, by, 11, 0x003D3D40)
   if maxd == WM-FULL {
-    desk-stroke-rrect(cx-max - 2, by - 5, 8, 8, 1, 0x00DEDDDA)
+    desk-stroke-rrect(cx-max - 2, by - 5, 8, 8, 1, 0xDCDCE0)
     desk-fill(cx-max - 5, by - 2, 8, 8, 0x003D3D40)
-    desk-stroke-rrect(cx-max - 5, by - 2, 8, 8, 1, 0x00DEDDDA)
+    desk-stroke-rrect(cx-max - 5, by - 2, 8, 8, 1, 0xDCDCE0)
   } else {
-    desk-stroke-rrect(cx-max - 4, by - 4, 9, 9, 1, 0x00DEDDDA)
+    desk-stroke-rrect(cx-max - 4, by - 4, 9, 9, 1, 0xDCDCE0)
   }
 
   // Close circle
@@ -249,7 +251,7 @@ fn gnome-render-calendar() -> void {
   let px = (desk-fb-w - pw) / 2
   let py = 40
   desk-shadow(px, py, pw, ph, 16)
-  desk-fill-rrect(px, py, pw, ph, 16, 0x00242426)
+  desk-glass(px, py, pw, ph, 16, 0x00242426)
   desk-stroke-rrect(px, py, pw, ph, 16, 0x003D3D42)
 
   // Left: Notifications column
@@ -261,21 +263,21 @@ fn gnome-render-calendar() -> void {
   desk-fill-rrect(px + 16, py + 50, nw - 30, 74, 10, 0x00303034)
   desk-draw-icon(APP-SETTINGS, px + 26, py + 62, 24)
   desk-text(px + 58, py + 58, desk-cstr-ptr("Space Desktop"), 14, 0x00FFFFFF)
-  desk-text(px + 58, py + 79, desk-cstr-ptr("SCI v2 isolated domain"), 12, 0x009A9996)
-  desk-text(px + 58, py + 98, desk-cstr-ptr("Adwaita Dark active"), 12, 0x009A9996)
+  desk-text(px + 58, py + 79, desk-cstr-ptr("SCI v2 isolated domain"), 12, 0x98989C)
+  desk-text(px + 58, py + 98, desk-cstr-ptr("Smoked glass active"), 12, 0x98989C)
 
   // Notification 2
   desk-fill-rrect(px + 16, py + 134, nw - 30, 74, 10, 0x00303034)
   desk-draw-icon(APP-FILES, px + 26, py + 146, 24)
   desk-text(px + 58, py + 142, desk-cstr-ptr("SparkFS Volume"), 14, 0x00FFFFFF)
-  desk-text(px + 58, py + 163, desk-cstr-ptr("Root volume mounted"), 12, 0x009A9996)
-  let fc-w = desk-text-dec(px + 58, py + 182, files-count, 12, 0x0062A0EA)
-  desk-text(px + 64 + fc-w, py + 182, desk-cstr-ptr("files indexed"), 12, 0x009A9996)
+  desk-text(px + 58, py + 163, desk-cstr-ptr("Root volume mounted"), 12, 0x98989C)
+  let fc-w = desk-text-dec(px + 58, py + 182, files-count, 12, 0x9C9CA0)
+  desk-text(px + 64 + fc-w, py + 182, desk-cstr-ptr("files indexed"), 12, 0x98989C)
 
   // Right: Real current-month Calendar grid
   let cx = px + nw + 20
   let cw = pw - nw - 38
-  desk-text(cx, py + 18, desk-dow-short(rtc-dow), 14, 0x009A9996)
+  desk-text(cx, py + 18, desk-dow-short(rtc-dow), 14, 0x98989C)
   desk-text(cx, py + 38, desk-date-buf, 20, 0x00FFFFFF)
 
   // Weekday headers S M T W T F S
@@ -286,7 +288,7 @@ fn gnome-render-calendar() -> void {
   while d < 7 {
     store8(desk-num-buf, load8(hdrs + d * 2))
     store8(desk-num-buf + 1, 0)
-    desk-text-center(cx + d * col-w, gy, col-w, desk-num-buf, 12, 0x009A9996)
+    desk-text-center(cx + d * col-w, gy, col-w, desk-num-buf, 12, 0x98989C)
     d += 1
   }
 
@@ -303,8 +305,8 @@ fn gnome-render-calendar() -> void {
       desk-fill-circle(dx + col-w / 2, dy + 11, 14, desk-accent())
     }
     let n = desk-fmt-dec(desk-num-buf, day)
-    let fg = 0x00DEDDDA
-    if day == rtc-day { fg = 0x00FFFFFF }
+    let fg = 0xDCDCE0
+    if day == rtc-day { fg = 0x000E0E10 }
     desk-text-center(dx, dy + 4, col-w, desk-num-buf, 13, fg)
     day += 1
   }
@@ -318,7 +320,7 @@ fn gnome-render-quick-settings() -> void {
   let px = desk-fb-w - pw - 14
   let py = 40
   desk-shadow(px, py, pw, ph, 16)
-  desk-fill-rrect(px, py, pw, ph, 16, 0x00242426)
+  desk-glass(px, py, pw, ph, 16, 0x00242426)
   desk-stroke-rrect(px, py, pw, ph, 16, 0x003D3D42)
 
   // Top utility buttons row
@@ -328,18 +330,18 @@ fn gnome-render-quick-settings() -> void {
   desk-draw-icon(APP-SETTINGS, px + pw - 84, py + 18, 20)
   // Exit/Power circular button
   desk-fill-circle(px + pw - 32, py + 28, 16, 0x0036363A)
-  desk-stroke-rrect(px + pw - 38, py + 22, 12, 12, 6, 0x00F66151)
-  desk-fill(px + pw - 33, py + 20, 2, 6, 0x00F66151)
+  desk-stroke-rrect(px + pw - 38, py + 22, 12, 12, 6, 0x8A8A8E)
+  desk-fill(px + pw - 33, py + 20, 2, 6, 0x8A8A8E)
 
   // Volume & Brightness pill sliders
   let sx = px + 20
   let sw = pw - 40
-  desk-text(sx, py + 62, desk-cstr-ptr("Output Volume"), 12, 0x009A9996)
+  desk-text(sx, py + 62, desk-cstr-ptr("Output Volume"), 12, 0x98989C)
   desk-fill-rrect(sx, py + 82, sw, 6, 3, 0x00404045)
   desk-fill-rrect(sx, py + 82, (sw * 72) / 100, 6, 3, desk-accent())
   desk-fill-circle(sx + (sw * 72) / 100, py + 85, 9, 0x00FFFFFF)
 
-  desk-text(sx, py + 104, desk-cstr-ptr("Display Brightness"), 12, 0x009A9996)
+  desk-text(sx, py + 104, desk-cstr-ptr("Display Brightness"), 12, 0x98989C)
   desk-fill-rrect(sx, py + 124, sw, 6, 3, 0x00404045)
   desk-fill-rrect(sx, py + 124, (sw * 88) / 100, 6, 3, desk-accent())
   desk-fill-circle(sx + (sw * 88) / 100, py + 127, 9, 0x00FFFFFF)
@@ -353,28 +355,28 @@ fn gnome-render-quick-settings() -> void {
   let p2-bg = 0x0036363A
   if desk-layout-mode == LAYOUT-TILED { p2-bg = desk-accent() }
   desk-fill-rrect(sx, ty1, sw, 50, 22, p2-bg)
-  desk-text(sx + 16, ty1 + 8, desk-cstr-ptr("Auto-Tile"), 14, 0x00FFFFFF)
+  desk-text(sx + 16, ty1 + 8, desk-cstr-ptr("Auto-Tile"), 14, desk-ink(p2-bg))
   let ltxt = desk-cstr-ptr("Floating")
   if desk-layout-mode == LAYOUT-TILED { ltxt = desk-cstr-ptr("2-Col Tiled") }
-  desk-text(sx + 16, ty1 + 27, ltxt, 11, 0x00C0BFBC)
+  desk-text(sx + 16, ty1 + 27, ltxt, 11, desk-ink(p2-bg))
 
   // Pill 3: Accent Color Cycle
   desk-fill-rrect(sx, ty2, tw, 50, 22, 0x0036363A)
   desk-fill-circle(sx + tw - 20, ty2 + 25, 9, desk-accent())
   desk-text(sx + 16, ty2 + 8, desk-cstr-ptr("Accent"), 14, 0x00FFFFFF)
-  desk-text(sx + 16, ty2 + 27, desk-cstr-ptr("Click to cycle"), 11, 0x009A9996)
+  desk-text(sx + 16, ty2 + 27, desk-cstr-ptr("Click to cycle"), 11, 0x98989C)
 
   // Pill 4: Wallpaper Cycle
   desk-fill-rrect(sx + tw + 12, ty2, tw, 50, 22, 0x0036363A)
   desk-text(sx + tw + 28, ty2 + 8, desk-cstr-ptr("Wallpaper"), 14, 0x00FFFFFF)
-  desk-text(sx + tw + 28, ty2 + 27, desk-cstr-ptr("Adwaita Dark"), 11, 0x009A9996)
+  desk-text(sx + tw + 28, ty2 + 27, desk-cstr-ptr("Graphite"), 11, 0x98989C)
 
   // Footer live heap + uptime
   desk-hline(sx, py + ph - 40, sw, 0x0038383C)
   let fm = mem-heap-free() / (1024 * 1024)
-  let flw = desk-text(sx, py + ph - 28, desk-cstr-ptr("Space OS  |  Heap free: "), 12, 0x009A9996)
-  let mw = desk-text-dec(sx + flw, py + ph - 28, fm, 12, 0x0033D17A)
-  desk-text(sx + flw + mw + 4, py + ph - 28, desk-cstr-ptr("MiB"), 12, 0x009A9996)
+  let flw = desk-text(sx, py + ph - 28, desk-cstr-ptr("Space OS  |  Heap free: "), 12, 0x98989C)
+  let mw = desk-text-dec(sx + flw, py + ph - 28, fm, 12, 0x909094)
+  desk-text(sx + flw + mw + 4, py + ph - 28, desk-cstr-ptr("MiB"), 12, 0x98989C)
   return
 }
 
@@ -387,7 +389,7 @@ fn gnome-render-dash() -> void {
   let dy = desk-fb-h - dash-h - 22
 
   desk-shadow(dx, dy, dash-w, dash-h, 22)
-  desk-fill-rrect(dx, dy, dash-w, dash-h, 22, 0x00262629)
+  desk-glass(dx, dy, dash-w, dash-h, 22, 0x00262629)
   desk-stroke-rrect(dx, dy, dash-w, dash-h, 22, 0x003D3D42)
 
   let hovered = -1
@@ -417,7 +419,7 @@ fn gnome-render-dash() -> void {
     desk-text-center(tx, ty + 5, tw, tip, 13, 0x00FFFFFF)
   }
 
-  // Separator + Show Apps 3x3 dot grid button
+  // Separator + Show Apps dot grid button
   desk-vline(ix + 6, dy + 16, dash-h - 32, 0x0044444A)
   let gx = ix + 22
   let gy = dy + 18
@@ -492,14 +494,12 @@ fn gnome-activate(row: Int) -> void {
 }
 
 fn gnome-render-overview() -> void {
-  // Dimmed GNOME Overview backdrop
-  desk-fill(0, 32, desk-fb-w, desk-fb-h - 32, 0x001D1D20)
 
   // Top-center Search Pill (440x42px)
   let sw = 440
   let sx = (desk-fb-w - sw) / 2
   let sy = 56
-  desk-fill-rrect(sx, sy, sw, 42, 21, 0x00303034)
+  desk-glass(sx, sy, sw, 42, 21, 0x00303034)
   desk-stroke-rrect(sx, sy, sw, 42, 21, 0x004A4A52)
   // Magnifying glass icon
   desk-stroke-rrect(sx + 16, sy + 13, 13, 13, 6, 0x00A4A4AC)
@@ -523,21 +523,21 @@ fn gnome-render-overview() -> void {
     let rh = 32 + rows * GNOME-ROW-H
     if rows == 0 || desk-calc-err == 0 { rh = 104 }
     desk-shadow(rx, ry, rw, rh, 16)
-    desk-fill-rrect(rx, ry, rw, rh, 16, 0x00242428)
+    desk-glass(rx, ry, rw, rh, 16, 0x00242428)
     desk-stroke-rrect(rx, ry, rw, rh, 16, 0x003E3E44)
     let cy = GNOME-ROW-Y
 
     // Inline Calculator Result
     if desk-calc-err == 0 {
-      desk-fill-rrect(rx + 18, cy, rw - 36, 68, 12, 0x002E3440)
+      desk-fill-rrect(rx + 18, cy, rw - 36, 68, 12, 0x343438)
       desk-stroke-rrect(rx + 18, cy, rw - 36, 68, 12, desk-accent())
       desk-draw-icon(APP-CALC, rx + 30, cy + 16, 36)
-      desk-text(rx + 78, cy + 14, desk-cstr-ptr("Calculator"), 13, 0x009A9996)
+      desk-text(rx + 78, cy + 14, desk-cstr-ptr("Calculator"), 13, 0x98989C)
       desk-text-n(rx + 78, cy + 34, gnome-search-buf, gnome-search-len, 16, 0x00FFFFFF)
       let rv = desk-fmt-dec(desk-num-buf, cval)
       desk-text-right(rx + rw - 36, cy + 20, desk-num-buf, 28, desk-accent())
     } else if rows == 0 {
-      desk-text-center(rx, cy + 24, rw, desk-cstr-ptr("No results found"), 18, 0x00C0BFBC)
+      desk-text-center(rx, cy + 24, rw, desk-cstr-ptr("No results found"), 18, 0xBEBEC2)
     } else {
       let row = first
       while row < first + rows {
@@ -551,7 +551,7 @@ fn gnome-render-overview() -> void {
         }
         desk-draw-icon(icon, rx + 28, cy + 10, 32)
         desk-text(rx + 74, cy + 17, gnome-result-name(id), 16, 0x00FFFFFF)
-        desk-text-right(rx + rw - 32, cy + 18, kind, 13, 0x00C0BFBC)
+        desk-text-right(rx + rw - 32, cy + 18, kind, 13, 0xBEBEC2)
         cy += GNOME-ROW-H
         row += 1
       }
@@ -575,7 +575,7 @@ fn gnome-render-overview() -> void {
       desk-fill-rrect(tx, ty, 184, 168, 18, 0x0028282C)
       desk-stroke-rrect(tx, ty, 184, 168, 18, 0x003A3A40)
       desk-draw-icon(r, tx + 56, ty + 26, 72)
-      desk-text-center(tx, ty + 118, 184, desk-app-name(r), 14, 0x00F6F5F4)
+      desk-text-center(tx, ty + 118, 184, desk-app-name(r), 14, 0xF5F5F9)
       r += 1
     }
     gnome-render-dash()
@@ -590,20 +590,20 @@ fn gnome-render-overview() -> void {
 
   // Left & Right adjacent workspace peeks
   if wm-active-ws > 0 {
-    desk-fill-rrect(stage-x - 240, stage-y + 44, 210, stage-h - 88, 16, 0x00242A36)
-    desk-stroke-rrect(stage-x - 240, stage-y + 44, 210, stage-h - 88, 16, 0x00383E4C)
-    desk-text-center(stage-x - 240, stage-y + stage-h / 2 - 10, 210, desk-cstr-ptr("Workspace Prev"), 13, 0x009A9996)
+    desk-fill-rrect(stage-x - 240, stage-y + 44, 210, stage-h - 88, 16, 0x2A2A2E)
+    desk-stroke-rrect(stage-x - 240, stage-y + 44, 210, stage-h - 88, 16, 0x3F3F43)
+    desk-text-center(stage-x - 240, stage-y + stage-h / 2 - 10, 210, desk-cstr-ptr("Workspace Prev"), 13, 0x98989C)
   }
   if wm-active-ws < 3 {
-    desk-fill-rrect(stage-x + stage-w + 30, stage-y + 44, 210, stage-h - 88, 16, 0x00242A36)
-    desk-stroke-rrect(stage-x + stage-w + 30, stage-y + 44, 210, stage-h - 88, 16, 0x00383E4C)
-    desk-text-center(stage-x + stage-w + 30, stage-y + stage-h / 2 - 10, 210, desk-cstr-ptr("Workspace Next"), 13, 0x009A9996)
+    desk-fill-rrect(stage-x + stage-w + 30, stage-y + 44, 210, stage-h - 88, 16, 0x2A2A2E)
+    desk-stroke-rrect(stage-x + stage-w + 30, stage-y + 44, 210, stage-h - 88, 16, 0x3F3F43)
+    desk-text-center(stage-x + stage-w + 30, stage-y + stage-h / 2 - 10, 210, desk-cstr-ptr("Workspace Next"), 13, 0x98989C)
   }
 
   // Active Workspace Miniature Backdrop Card
   desk-shadow(stage-x, stage-y, stage-w, stage-h, 18)
-  desk-fill-rrect(stage-x, stage-y, stage-w, stage-h, 18, 0x001F293B)
-  desk-stroke-rrect(stage-x, stage-y, stage-w, stage-h, 18, 0x003B4A66)
+  desk-fill-rrect(stage-x, stage-y, stage-w, stage-h, 18, 0x29292D)
+  desk-stroke-rrect(stage-x, stage-y, stage-w, stage-h, 18, 0x4B4B4F)
 
   gnome-preview-cards(-1, -1)
 
@@ -633,7 +633,7 @@ fn gnome-preview-cards(mx: Int, my: Int) -> Int {
   let cnt = wm-count-ws(wm-active-ws)
   if cnt == 0 {
     if mx >= 0 { return -1 }
-    desk-text-center(stage-x, stage-y + stage-h / 2 - 16, stage-w, desk-cstr-ptr("Empty Workspace - pick an app from the Dash below"), 18, 0x0094A3B8)
+    desk-text-center(stage-x, stage-y + stage-h / 2 - 16, stage-w, desk-cstr-ptr("Empty Workspace - pick an app from the Dash below"), 18, 0xA2A2A6)
   } else {
     let cols = 2
     if cnt == 1 { cols = 1 }
@@ -670,7 +670,7 @@ fn gnome-preview-cards(mx: Int, my: Int) -> Int {
           continue
         }
         let role = wm-get(i, W-ROLE)
-        let bd = 0x00464852
+        let bd = 0x49494D
         if i == wm-focused { bd = desk-accent() }
         desk-shadow(cx, cy, card-w, card-h, 12)
         desk-fill-rrect(cx, cy, card-w, card-h, 12, 0x00242426)
@@ -683,12 +683,12 @@ fn gnome-preview-cards(mx: Int, my: Int) -> Int {
         desk-text-center(cx + card-w - 22, cy + 7, 12, desk-cstr-ptr("x"), 11, 0x00FFFFFF)
         // Subtle content lines preview
         desk-draw-icon(role, cx + card-w / 2 - 28, cy + card-h / 2 - 22, 56)
-        desk-fill-rrect(cx + 28, cy + card-h - 46, card-w - 56, 8, 4, 0x0034363C)
-        desk-fill-rrect(cx + 28, cy + card-h - 30, (card-w * 6) / 10, 8, 4, 0x002E3036)
+        desk-fill-rrect(cx + 28, cy + card-h - 46, card-w - 56, 8, 4, 0x36363A)
+        desk-fill-rrect(cx + 28, cy + card-h - 30, (card-w * 6) / 10, 8, 4, 0x303034)
         // Floating title pill beneath card
         let pill-w = desk-text-w(wm-get(i, W-TITLE), 13) + 28
         desk-fill-rrect(cx + (card-w - pill-w) / 2, cy + card-h + 6, pill-w, 24, 12, 0x002C2C30)
-        desk-text-center(cx + (card-w - pill-w) / 2, cy + card-h + 11, pill-w, wm-get(i, W-TITLE), 13, 0x00F6F5F4)
+        desk-text-center(cx + (card-w - pill-w) / 2, cy + card-h + 11, pill-w, wm-get(i, W-TITLE), 13, 0xF5F5F9)
       }
       i += 1
     }
@@ -698,11 +698,11 @@ fn gnome-preview-cards(mx: Int, my: Int) -> Int {
 
 fn gnome-render() -> void {
   desk-rtc-refresh()
+  desk-render-wallpaper()
   if gnome-overview != 0 {
     gnome-render-topbar()
     gnome-render-overview()
   } else {
-    gnome-render-wallpaper()
     gnome-render-windows()
     gnome-render-topbar()
     if gnome-cal-open != 0 { gnome-render-calendar() }
