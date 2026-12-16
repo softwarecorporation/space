@@ -200,3 +200,9 @@ The first Classic consumer is the command bar result list. Exercise it with
 Verify selected and filtered labels, keyboard and pointer focus and dismissal.
 The rest of the Classic desktop still uses native drawing. Further migration
 needs additional native node and layout support, not generated screen routines.
+
+The Classic launcher also renders `ui/launcher-footer.crepus` through the same
+driver. The selected result determines whether Enter focuses a window or runs
+a command. An empty search result offers editing and dismissal instead. The
+launcher gate checks all three states and exercises focus and tiling. The
+search field and centered empty message still use native drawing.

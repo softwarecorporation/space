@@ -5,7 +5,7 @@ Space is an OS built around **components, capabilities, objects and an execution
 ## Where to start
 
 - [Boot](boot/AGENTS.md) hands the CPU to the [kernel roots](kernel/AGENTS.md). Follow their imports through the [component map](components/AGENTS.md) for hardware, runtime, storage, networking, shell and application code.
-- For a window, start in [the SCI desktop](components/desktop/AGENTS.md). For pixels, scaling or seat routing, start in [display](components/display/AGENTS.md). [Assets](assets/AGENTS.md) holds font inputs. [UI](ui/AGENTS.md) is a design fixture.
+- Author views in [Crepuscularity](ui/AGENTS.md). For window behavior, start in [the SCI desktop](components/desktop/AGENTS.md). For pixels, scaling or seat routing, start in [display](components/display/AGENTS.md). [Assets](assets/AGENTS.md) holds font inputs.
 - [Protocol](protocol/AGENTS.md) defines shared layouts. [Services](services/AGENTS.md) provides native adapters and guest libraries. [Fixtures](fixtures/AGENTS.md) supplies executable test inputs, separate from [ABI translation](components/personalities/AGENTS.md).
 - [Scripts](scripts/AGENTS.md) builds images and runs checks. [Orb setup](.agents/AGENTS.md) prepares the toolchain. [GitHub](.github/AGENTS.md) and [CI](.github/workflows/AGENTS.md) set the runner, compiler pins and gate order.
 - [Website](website/AGENTS.md) owns the browser demo. [Docs](docs/AGENTS.md) records current contracts and [dated plans](docs/plans/AGENTS.md) preserve decisions and historical results.
