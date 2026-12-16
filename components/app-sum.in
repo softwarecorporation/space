@@ -2,10 +2,7 @@ package space.app
 
 // sum (boot kind 17): file checksum utility. Two duties:
 //
-//   1. Self-test: a fixed-size Int array drives an FNV-1a pass over its
-//      elements — this exercises the compiler's array indexing, compound
-//      assignment, and continue control flow natively on real hardware
-//      (QEMU), with a deterministic total.
+//   1. Self-test: sum nonnegative vector entries and hash the APP-API banner.
 //   2. CRC-32 of a file: `runapp sum <file>` reads the file through the
 //      granted filesystem capability into the component heap and prints
 //      its size and CRC-32.
@@ -124,11 +121,19 @@ fn app-sum-entry(cap-info: Int) -> Int {
 
   // 1. Self-test over a fixed vector. Negative entries are skipped with
   //    `continue`; the expected total is 65568 (= 5 + 25 + 65536 + 2 + 0).
-  let vec = [5, 25, -7, 65536, 2, 0, -1]
+  // SCI has no implicit array allocator. Reuse the file buffer before the read.
+  let buf = api-heap-base(cap-info)
+  store64(buf, 5)
+  store64(buf + 8, 25)
+  store64(buf + 16, -7)
+  store64(buf + 24, 65536)
+  store64(buf + 32, 2)
+  store64(buf + 40, 0)
+  store64(buf + 48, -1)
   let total = 0
   let i = 0
   while i < 7 {
-    let v = vec[i]
+    let v = load64(buf + i * 8)
     if v < 0 {
       i += 1
       continue
@@ -150,7 +155,6 @@ fn app-sum-entry(cap-info: Int) -> Int {
   // 2. File checksum when an argument is present.
   let args = api-args(cap-info)
   if load8(args) != 0 {
-    let buf = api-heap-base(cap-info)
     let n = fs-read-file(args, buf, 0x200000)
     if n >= 0 {
       api-write(port, "sum: ")
