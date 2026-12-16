@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the producer, packager and Space View IR reader, without rendering."""
+"""Run the native View IR reader and layout against a recording text surface."""
 import argparse
 import json
 from pathlib import Path
@@ -18,7 +18,7 @@ INCOMPATIBLE = (5, 8, 70, '7')
 def check_reader(compiler, ir):
     # As in check-commandbar.py, model freestanding string pointers as JIT heap offsets.
     driver = (crepus_view.ROOT / 'components/crepus-view.in').read_text()
-    reader = driver[driver.index('fn view-is('):driver.index('fn view-paint(')]
+    reader = driver[driver.index('fn view-is('):]
     heap = bytearray([0])
 
     def store(text):
@@ -34,8 +34,59 @@ def check_reader(compiler, ir):
         ptr = store(doc)
         expected = ptr + doc.index('"root":[') + len('"root":[') if version == 7 else 0
         checks.append(f'if view-root({ptr}) != {expected} {{ return {len(checks) + 1} }}')
+
+    def view(template):
+        doc = json.loads(subprocess.check_output(['crepus', 'native', 'ir', '--stdin'], input=template.encode()))
+        crepus_view.validate(doc['root'][0])
+        return store(json.dumps(doc, separators=(',', ':')))
+
+    message = view('span text-center text-[14px] text-[#98989c]\n  "{title}"\n')
+    lines = '''  span text-[14px] text-[#112233]
+    "{title}"
+  span text-[10px] text-[#abcdef]
+    "{detail}"
+'''
+    column = view('div flex flex-col items-end justify-center gap-2 px-3 py-1\n' + lines)
+    spread = view('div flex flex-col items-center justify-between gap-1 p-1\n' + lines +
+                  '  span text-right text-[12px] text-[#334455]\n    "{title}"\n')
+    row = view('div flex flex-row items-center justify-between gap-2 p-1\n' + lines)
+    # The recording surface models each string pointer as its measured width.
+    # Tuple order: x, center y, exclusive right, binding, pixel size, color.
+    def paint(ptr, w, h, title, expected):
+        checks.append(f'calls = 0; view-paint({ptr}, 11, 23, {w}, {h}, {title}, 18, 0);')
+        checks.append(f'if calls != {len(expected)} {{ return {len(checks) + 100} }}')
+        for i, values in enumerate(expected):
+            for j, value in enumerate(values):
+                checks.append(f'if draws[{6*i+j}] != {value} {{ return {len(checks) + 100} }}')
+
+    paint(message, 101, 41, 30, [(46, 43, 112, 30, 14, 0x98989c)])
+    paint(message, 101, 41, 120, [(11, 43, 112, 120, 14, 0x98989c)])
+    paint(column, 100, 60, 30, [(69, 44, 99, 30, 14, 0x112233), (81, 64, 99, 18, 10, 0xabcdef)])
+    paint(column, 100, 32, 30, [(69, 34, 99, 30, 14, 0x112233)])
+    paint(spread, 100, 65, 30, [(46, 34, 107, 30, 14, 0x112233), (52, 56, 107, 18, 10, 0xabcdef),
+                               (77, 78, 107, 30, 12, 0x334455)])
+    paint(row, 64, 32, 90, [(15, 39, 45, 90, 14, 0x112233), (53, 39, 71, 18, 10, 0xabcdef)])
+    paint(row, 30, 32, 90, [(19, 39, 37, 18, 10, 0xabcdef)])
+    store_title, store_detail = store('title'), store('detail')
     source = f"""var heap:[Int]=[{','.join(map(str, heap))}];
 fn load8(p:Int)->Int{{return heap[p];}}
+var calls:Int=0;
+var draws:[Int]=[{','.join(['0'] * 24)}];
+fn view-bind(key:Int,a:Int,b:Int,c:Int)->Int{{
+    if view-is(key,{store_title})!=0 {{return a;}}
+    if view-is(key,{store_detail})!=0 {{return b;}}
+    return 0;
+}}
+fn view-size(px:Int)->Int{{return px;}}
+fn view-measure(s:Int,px:Int)->Int{{return s;}}
+fn view-fill(x:Int,y:Int,w:Int,h:Int,r:Int,color:Int)->Void{{return;}}
+fn view-text(x:Int,cy:Int,right:Int,s:Int,px:Int,color:Int)->Void{{
+    let i=calls*6;
+    draws[i]=x; draws[i+1]=cy; draws[i+2]=right;
+    draws[i+3]=s; draws[i+4]=px; draws[i+5]=color;
+    calls+=1;
+    return;
+}}
 {reader}
 fn main()->Int{{
     {' '.join(checks)}
@@ -52,6 +103,8 @@ fn main()->Int{{
         if not report.get('execution_started') or result != 42:
             if result in range(1, len(versions) + 1):
                 sys.exit(f'view-root returned the wrong cursor for version {versions[result - 1]!r}')
+            if isinstance(result, int) and 100 <= result < 100 + len(checks):
+                sys.exit(f'View IR layout failed: {checks[result - 100]}')
             sys.exit(f'View IR reader did not complete: {result}')
 
 
@@ -73,4 +126,4 @@ for version in INCOMPATIBLE:
         else:
             sys.exit(f'packager accepted version {version!r}')
 check_reader(args.compiler, ir)
-print('PASS: native View IR v7; packager and Space reader reject v5, v8, v70 and string versions')
+print('PASS: v7 text, column and row layout; packager and reader reject v5, v8, v70 and string versions')

@@ -10,7 +10,8 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 OWNERS = {
     'display': ('space.display', ('launcher-row', 'launcher-footer')),
-    'desktop': ('space.app', ('files-open', 'files-row', 'gnome-result', 'alp-result')),
+    'desktop': ('space.app', ('files-open', 'files-row', 'gnome-result', 'alp-result',
+                              'reader-header', 'reader-status', 'reader-message')),
 }
 
 
@@ -36,7 +37,7 @@ def style(node, attrs):
     for key in ('foregroundColor', 'backgroundColor'):
         if key in s:
             require(re.fullmatch(r'#[0-9A-Fa-f]{6}', s[key]), f'invalid {key}')
-    for key in ('paddingHorizontal', 'cornerRadius'):
+    for key in ('padding', 'paddingHorizontal', 'paddingVertical', 'cornerRadius'):
         if key in s:
             size(s[key])
     if 'fontSize' in attrs:
@@ -47,26 +48,30 @@ def style(node, attrs):
 
 def validate(node):
     kind = node['kind']
-    if kind == 'if':
+    if kind == 'text':
+        keys(node, 'kind content bind style')
+        require(node['content'] == '' and node['bind'] in ('title', 'detail'), 'expected a bound text node')
+        s = style(node, 'fontSize foregroundColor textAlign')
+        require(s.get('textAlign', 'leading') in ('leading', 'center', 'trailing'), 'unsupported text alignment')
+    elif kind == 'if':
         keys(node, 'kind condition thenChildren elseChildren')
         require(node['condition'] == 'selected', 'unbound condition')
         for branch in ('thenChildren', 'elseChildren'):
             child, = node[branch]
-            require(child['kind'] == 'stack', 'expected a row in each branch')
+            require(child['kind'] in ('stack', 'text'), 'expected a stack or text in each branch')
             validate(child)
     elif kind == 'stack':
         keys(node, 'kind axis alignItems justifyContent spacing style children')
-        require((node['axis'], node['alignItems'], node['justifyContent']) == ('row', 'center', 'between'),
-                'expected a centered space-between row')
+        require(node['axis'] in ('row', 'column'), 'unsupported stack axis')
+        require(node.get('alignItems', 'start') in ('start', 'center', 'end', 'stretch'), 'unsupported alignItems')
+        require(node.get('justifyContent', 'start') in ('start', 'center', 'end', 'between'), 'unsupported justifyContent')
         size(node.get('spacing', 0))
-        s = style(node, 'flexDirection paddingHorizontal backgroundColor cornerRadius')
-        require(s.get('flexDirection', 'row') == 'row', 'unsupported flex direction')
-        require(len(node['children']) == 2, 'expected two text children')
+        s = style(node, 'flexDirection padding paddingHorizontal paddingVertical backgroundColor cornerRadius')
+        require(s.get('flexDirection', node['axis']) == node['axis'], 'inconsistent flex direction')
+        require(node['children'], 'empty text stack')
         for child in node['children']:
-            keys(child, 'kind content bind style')
-            require(child['kind'] == 'text' and child['content'] == '' and child['bind'] in ('title', 'detail'),
-                    'expected a bound text node')
-            style(child, 'fontSize foregroundColor')
+            require(child['kind'] == 'text', 'expected a text child')
+            validate(child)
     elif kind == 'button':
         keys(node, 'kind label labelParts onClick style')
         require(node['onClick'] == 'open', 'unbound button action')

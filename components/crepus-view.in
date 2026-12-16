@@ -101,6 +101,13 @@ fn view-hit(ir: Int, x: Int, y: Int, w: Int, h: Int, mx: Int, my: Int, action: I
   return view-is(view-get(node, "onClick"), action)
 }
 
+fn view-offset(align: Int, free: Int) -> Int {
+  if free <= 0 { return 0 }
+  if view-is(align, "center") != 0 { return free / 2 }
+  if view-is(align, "trailing") != 0 || view-is(align, "end") != 0 { return free }
+  return 0
+}
+
 // The surface supplies bounds, live bindings, font scale and clipped drawing.
 // No input dispatch or state mutation happens while traversing the view.
 fn view-paint(ir: Int, x: Int, y: Int, w: Int, h: Int, a: Int, b: Int, c: Int) -> void {
@@ -118,33 +125,92 @@ fn view-paint(ir: Int, x: Int, y: Int, w: Int, h: Int, a: Int, b: Int, c: Int) -
   let bg = view-get(style, "backgroundColor")
   if bg != 0 { view-fill(x, y, w, h, view-pixels(style, "cornerRadius"), view-color(bg)) }
   let cy = y + h / 2
-  if view-is(kind, "button") != 0 {
-    let part = view-first(node, "labelParts")
-    let label = view-bind(view-get(part, "value"), a, b, c)
+  if view-is(kind, "button") != 0 || view-is(kind, "text") != 0 {
+    let key = view-get(node, "bind")
+    if view-is(kind, "button") != 0 {
+      key = view-get(view-first(node, "labelParts"), "value")
+    }
+    let label = view-bind(key, a, b, c)
     if label == 0 { return }
     let px = view-size(view-pixels(style, "fontSize"))
-    let offset = (w - view-measure(label, px)) / 2
-    if offset < 0 { offset = 0 }
+    let offset = view-offset(view-get(style, "textAlign"), w - view-measure(label, px))
     view-text(x + offset, cy, x + w, label, px, view-color(view-get(style, "foregroundColor")))
     return
   }
-  if view-is(kind, "stack") == 0 || view-is(view-get(node, "axis"), "row") == 0 { return }
+  if view-is(kind, "stack") == 0 { return }
+  let pad = view-pixels(style, "padding")
+  let pad-x = pad
+  let pad-y = pad
+  if view-get(style, "paddingHorizontal") != 0 { pad-x = view-pixels(style, "paddingHorizontal") }
+  if view-get(style, "paddingVertical") != 0 { pad-y = view-pixels(style, "paddingVertical") }
+  x += pad-x
+  y += pad-y
+  w -= pad-x * 2
+  h -= pad-y * 2
+  if w <= 0 || h <= 0 { return }
+
+  // Measure text on the main axis before distributing the remaining space.
+  let column = view-is(view-get(node, "axis"), "column")
+  let align = view-get(node, "alignItems")
+  let justify = view-get(node, "justifyContent")
+  let gap = view-pixels(node, "spacing")
   let first = view-first(node, "children")
-  let last = view-next(first)
-  let left = view-bind(view-get(first, "bind"), a, b, c)
-  let right = view-bind(view-get(last, "bind"), a, b, c)
-  if left == 0 || right == 0 { return }
-  let ls = view-get(first, "style")
-  let rs = view-get(last, "style")
-  let pad = view-pixels(style, "paddingHorizontal")
-  let end = x + w - pad
-  let size = view-size(view-pixels(rs, "fontSize"))
-  let dx = end - view-measure(right, size)
-  if dx < x + pad { dx = x + pad }
-  let limit = dx - view-pixels(node, "spacing")
-  if limit > x + pad {
-    view-text(x + pad, cy, limit, left, view-size(view-pixels(ls, "fontSize")), view-color(view-get(ls, "foregroundColor")))
+  let child = first
+  let count = 0
+  let free = w
+  if column != 0 { free = h }
+  while child != 0 {
+    let value = view-bind(view-get(child, "bind"), a, b, c)
+    if value == 0 { return }
+    let size = view-size(view-pixels(view-get(child, "style"), "fontSize"))
+    if column != 0 { free -= size } else { free -= view-measure(value, size) }
+    if count > 0 { free -= gap }
+    count += 1
+    child = view-next(child)
   }
-  if end > dx { view-text(dx, cy, end, right, size, view-color(view-get(rs, "foregroundColor"))) }
+  let pos = view-offset(justify, free)
+  let between = view-is(justify, "between")
+  child = first
+  while child != 0 {
+    let s = view-get(child, "style")
+    let text = view-bind(view-get(child, "bind"), a, b, c)
+    let px = view-size(view-pixels(s, "fontSize"))
+    let width = view-measure(text, px)
+    let color = view-color(view-get(s, "foregroundColor"))
+    if column != 0 {
+      if pos + px > h { break }
+      let horizontal = view-get(s, "textAlign")
+      if horizontal == 0 { horizontal = align }
+      let tx = x + view-offset(horizontal, w - width)
+      view-text(tx, y + pos + px / 2, x + w, text, px, color)
+      pos += px
+    } else {
+      // Keep the trailing value readable when a long title overflows.
+      if between != 0 && count == 2 && child == first && free < 0 {
+        width += free
+        if width < 0 {
+          gap += width
+          if gap < 0 { gap = 0 }
+          width = 0
+        }
+      }
+      if pos >= w { break }
+      if width > w - pos { width = w - pos }
+      if width > 0 && px <= h {
+        let ty = y + view-offset(align, h - px) + px / 2
+        if view-is(align, "center") != 0 { ty = cy }
+        view-text(x + pos, ty, x + pos + width, text, px, color)
+      }
+      pos += width
+    }
+    count -= 1
+    pos += gap
+    if between != 0 && count > 0 && free > 0 {
+      let extra = free / count
+      pos += extra
+      free -= extra
+    }
+    child = view-next(child)
+  }
   return
 }
