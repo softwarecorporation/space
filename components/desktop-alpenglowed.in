@@ -35,6 +35,11 @@ var alp-shell-has-out: Int = 0
 fn alp-init() -> void {
   alp-query = desk-alloc(80)
   alp-shell-out = desk-alloc(128)
+  alp-reset-bar()
+  return
+}
+
+fn alp-reset-bar() -> void {
   store8(alp-query, 0)
   store8(alp-shell-out, 0)
   alp-query-len = 0

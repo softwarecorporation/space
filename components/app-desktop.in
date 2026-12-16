@@ -117,6 +117,7 @@ fn desk-draw-cursor(mx: Int, my: Int) -> void {
 
 // Live switch between GNOME Shell and Alpenglowed without losing open windows!
 fn desk-switch-shell(mode: Int) -> void {
+  if mode == desk-shell-mode { return }
   desk-shell-mode = mode
   gnome-overview = 0
   gnome-clear-search()
@@ -124,7 +125,7 @@ fn desk-switch-shell(mode: Int) -> void {
   if mode == SHELL-ALPENGLOWED {
     desk-layout-mode = LAYOUT-TILED
     wm-retile()
-    alp-bar-open = 1
+    alp-reset-bar()
     api-writeline(COM1, "desktop-sci: switched mode=alpenglowed")
   } else {
     desk-layout-mode = LAYOUT-FLOATING

@@ -354,6 +354,27 @@ def main():
         wait_for(serial, buf, "desktop-sci: exited", timeout=10.0)
         print("[7/7] Captured GNOME Expanded App Surface (10 apps incl. Hex, Tasks, Component Graph)")
 
+        # Open Settings from a filtered bar. Reselecting the active desktop must
+        # leave Settings visible, and switching away and back starts a fresh query.
+        wait_for(serial, buf, "space> ", timeout=10)
+        send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
+        send_and_wait_frame(b"settings\r", "bar=0 q=8 focus=Settings")
+        for name, dx, dy, expected in [
+            ("desktop-shell", 100, 310, "bar=0 q=8 focus=Settings"),
+            ("reselect", 635, 40, "m=1 ov=0 qs=0 cal=0 bar=0 q=8 focus=Settings"),
+            ("gnome", -365, 0, "m=0 ov=0 qs=0 cal=0 bar=0 q=0 focus=Settings"),
+            ("alpenglowed", 365, 0, "m=1 ov=0 qs=0 cal=0 bar=1 q=0 focus=Settings selection=0"),
+        ]:
+            buf[0] = ""
+            mon_cmd(mon, f"mouse_move {dx} {dy}")
+            wait_for(serial, buf, "desktop-sci: frame done", timeout=10)
+            buf[0] = ""
+            mon_cmd(mon, "mouse_button 1")
+            wait_for(serial, buf, expected, timeout=10)
+            mon_cmd(mon, "mouse_button 0")
+            capture(mon, out_dir / "frame.ppm", out_dir / f"switch-{name}.png")
+        send_and_wait_frame(b"\x11", "desktop-sci: exited")
+
         serial.close()
         mon.close()
         print(f"PASS: GNOME + Alpenglowed + 10 apps verified ({out_dir})")

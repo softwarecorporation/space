@@ -38,7 +38,9 @@ Both shells soften the framebuffer behind each glass surface with four local
 samples per four pixels, a smoked tint, an inner highlight and a grey hairline.
 
 Switch live only in **Settings → Desktop Shell**. Choose GNOME or Alpenglowed
-without closing your windows. At launch, use `desktop gnome` or `desktop alpenglowed`.
+without closing your windows. Choosing the current desktop leaves your layout
+alone. Switching back to Alpenglowed opens the command bar with an empty search.
+At launch, use `desktop gnome` or `desktop alpenglowed`.
 
 ## Native App Surface
 
