@@ -166,7 +166,7 @@ denies a superset. That is not hardware isolation. Syscalls consult
 from userspace return `-1`.
 
 Components are also dynamically linked: SCI v2 artifacts carry export and
-import symbol tables. Shared libraries (e.g. `components/libspace.in`, boot
+import symbol tables. Shared libraries (e.g. `components/guests/libspace.in`, boot
 kind `BOOT-IMAGE-LIB`) register their symbols with the loader at boot; a
 component's imports are resolved by name and its call sites patched before
 the entry point runs, and an import with no registered provider denies the

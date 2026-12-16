@@ -1,6 +1,6 @@
 package space.app
 
-import "text-count.in"
+import "../text-count.in"
 
 // wc (boot kind 51): line, word, and byte counter over SparkFS files as an
 // isolated SCI v2 app. Run `runapp wc <file>` or `runapp wc` for a self-test.

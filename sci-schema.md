@@ -87,7 +87,7 @@ to the image start.
 The Space loader (`components/sci-loader.in`) is the binder:
 
 1. **Registration** — a shared-library SCI (boot-image kind `BOOT-IMAGE-LIB`,
-   e.g. `components/libspace.in`) is registered at boot via
+   e.g. `components/guests/libspace.in`) is registered at boot via
    `sci-register-library`: the loader validates its capabilities and copies
    its export table into a kernel-side symbol registry.
 2. **Import resolution** — when a component whose import count is nonzero is
@@ -150,7 +150,7 @@ domain).
 
 A *dynamic module* is a component that imports most of its behavior and is
 loaded at boot by boot-image kind (e.g. `BOOT-IMAGE-DYN-MOD`, kind 8;
-`components/dyn-mod.in`). A module importing an unregistered symbol is
+`components/guests/dyn-mod.in`). A module importing an unregistered symbol is
 denied (`SCI: DENIED unresolved import ...`) and boot continues — see
 `scripts/check-dynamic-modules.sh`.
 

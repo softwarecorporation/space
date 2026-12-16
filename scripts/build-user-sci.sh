@@ -35,15 +35,15 @@ echo "[2/3] Compiling kernel, shared library, and user SCIs..."
   --target native --target-triple x86_64-unknown-none --linkage static-lib \
   --out "$BUILD_DIR/kernel.bin" >/dev/null
 
-"$IN" compile --path "$SPACE_DIR/components/libspace.in" --entry lib-entry \
+"$IN" compile --path "$SPACE_DIR/components/guests/libspace.in" --entry lib-entry \
   --target native --target-triple x86_64-unknown-none --emit sci \
   --base "$LIB_BASE" --out "$BUILD_DIR/libspace.sci"
 
-"$IN" compile --path "$SPACE_DIR/components/user-hello.in" --entry hello-entry \
+"$IN" compile --path "$SPACE_DIR/components/guests/user-hello.in" --entry hello-entry \
   --target native --target-triple x86_64-unknown-none --emit sci \
   --base "$HELLO_BASE" --out "$BUILD_DIR/user-hello.sci"
 
-"$IN" compile --path "$SPACE_DIR/components/user-echo.in" --entry echo-entry \
+"$IN" compile --path "$SPACE_DIR/components/guests/user-echo.in" --entry echo-entry \
   --target native --target-triple x86_64-unknown-none --emit sci \
   --base "$ECHO_BASE" --out "$BUILD_DIR/user-echo.sci"
 

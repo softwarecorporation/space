@@ -17,7 +17,7 @@ PS/2; kernel xHCI HID enum works (`usb.in`). Shell: cd/pwd, history up/down,
 18+ maintained checks green on `main`. See personalities docs.
 
 SCI v2 dynamic linking: `--emit sci` artifacts carry export/import tables;
-`components/libspace.in` (kind 7) is the first shared library; `hello`/`uecho`
+`components/guests/libspace.in` (kind 7) is the first shared library; `hello`/`uecho`
 bind to it at load time (`check-user-sci.sh`). Guest user stack moved to a
 contiguous window (0x4F000000) with a param-spill page — fixes the pre-existing
 CPL3 entry fault. Dynamic nanokernel: the boot image carries a kernel export

@@ -19,10 +19,10 @@ package space.app
 //   desktop gnome          (or runapp desktop gnome)
 //   desktop alpenglowed    (or runapp desktop alpenglowed)
 
-import "text-utf8.in"
+import "../text-utf8.in"
 import "desktop-chrome.in"
 import "desktop-wm.in"
-import "text-count.in"
+import "../text-count.in"
 import "desktop-apps.in"
 import "desktop-apps-extra.in"
 import "desktop-gnome.in"

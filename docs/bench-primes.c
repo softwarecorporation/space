@@ -2,7 +2,7 @@
  * Reference implementation of Space's app-bench workload, in portable C,
  * for comparing against Linux and Windows on equivalent hardware.
  *
- * Algorithm (identical to components/app-bench.in):
+ * Algorithm (identical to components/apps/app-bench.in):
  *   count primes < 100000 by trial division against odd divisors only,
  *   with the 2 special case.
  *

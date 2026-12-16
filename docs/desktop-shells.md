@@ -1,6 +1,6 @@
 # Space Desktop Shells (SCI v2)
 
-Space's graphical desktop environment (`components/app-desktop.in`, boot kind `49`,
+Space's graphical desktop environment (`components/desktop/app-desktop.in`, boot kind `49`,
 linked at `0x6C000000`) runs as an isolated **SCI v2 dynamic component** under the
 APP-API v1 contract rather than accumulating inside `kernel/kernel-root.in`.
 
@@ -73,21 +73,21 @@ At launch, use `desktop gnome` or `desktop alpenglowed`.
 
 ## Module Ownership
 
-- `components/desktop-chrome.in`: direct BGA/PCI framebuffer primitives, rounded
+- `components/desktop/desktop-chrome.in`: direct BGA/PCI framebuffer primitives, rounded
   rectangles, perimeter shadows, Geist Regular/Bold/Mono typography via the
   kernel-linked `font-ttf.in` / `SpaceGeist.ttf` TrueType renderer, geometric
   app icons for all 10 apps, CMOS RTC clock/calendar math, and integer expression
   engine.
-- `components/desktop-wm.in`: window geometry, Z-order, focus, 4 workspaces, and
+- `components/desktop/desktop-wm.in`: window geometry, Z-order, focus, 4 workspaces, and
   2-column tiling layout policy.
-- `components/desktop-apps.in`: core 7 interactive windowed applications (Terminal,
+- `components/desktop/desktop-apps.in`: core 7 interactive windowed applications (Terminal,
   Files, Text Editor, Calculator, System Monitor, Settings, Clocks).
-- `components/desktop-apps-extra.in`: extended windowed applications (Hex Inspector,
+- `components/desktop/desktop-apps-extra.in`: extended windowed applications (Hex Inspector,
   SparkFS Tasks, Component Graph).
-- `components/desktop-gnome.in`: GNOME Shell chrome, Overview, Dash, and popovers.
-- `components/desktop-alpenglowed.in`: Alpenglowed status pills, command bar, and
+- `components/desktop/desktop-gnome.in`: GNOME Shell chrome, Overview, Dash, and popovers.
+- `components/desktop/desktop-alpenglowed.in`: Alpenglowed status pills, command bar, and
   tiled stage.
-- `components/app-desktop.in`: SCI v2 entry, kernel/APP-API v1 dynamic imports,
+- `components/desktop/app-desktop.in`: SCI v2 entry, kernel/APP-API v1 dynamic imports,
   direct PS/2 mouse/keyboard + USB HID + serial control loop, and live mode switcher.
 
 ## Verification

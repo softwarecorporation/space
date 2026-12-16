@@ -93,7 +93,7 @@ The GDT only contains DPL0 segments (boot/multiboot.asm:416-419). Nothing in the
 - **Check**: NONE — needs check.
 
 #### [HIGH] netstack — DNS reply parser has unbounded OOB reads and validates no query ID
-`dns-skip-name` (components/dns.in:7-19) walks labels with no bound against the packet end (`off = off + 1 + lab`, lab up to 63, no `off < dlen` guard). `dns-parse-a` (dns.in:22-43) only checks `dlen >= 12`, then reads ancount/type/class/rdlen and `rdlen` bytes with no per-record bounds; a malformed reply can walk far past the frame into adjacent mapped memory (never faults because the identity map covers everything, so it silently reads garbage and can loop). The parser also never verifies the DNS transaction ID matches the query (query ID fixed at 0x1234, network.in:714-715), and the accept filter is only "UDP to port 12345" (dns.in:93-94) — no source address or ID check.
+`dns-skip-name` (components/network/dns.in:7-19) walks labels with no bound against the packet end (`off = off + 1 + lab`, lab up to 63, no `off < dlen` guard). `dns-parse-a` (dns.in:22-43) only checks `dlen >= 12`, then reads ancount/type/class/rdlen and `rdlen` bytes with no per-record bounds; a malformed reply can walk far past the frame into adjacent mapped memory (never faults because the identity map covers everything, so it silently reads garbage and can loop). The parser also never verifies the DNS transaction ID matches the query (query ID fixed at 0x1234, network.in:714-715), and the accept filter is only "UDP to port 12345" (dns.in:93-94) — no source address or ID check.
 
 - **Evidence**: dns.in:7-19, 26-43; dns.in:93-97; network.in:714.
 - **Repro**: Feed a crafted UDP reply on port 12345 with a huge `ancount` / poison length.

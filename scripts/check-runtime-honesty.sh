@@ -45,7 +45,7 @@ def fn_body(text: str, name: str) -> str | None:
 
 
 def dns_skip_name(pkt: bytes, start: int, end: int, msg: int = 0) -> int:
-    """Mirror components/dns.in dns-skip-name (follows compression, earlier-only)."""
+    """Mirror components/network/dns.in dns-skip-name (follows compression, earlier-only)."""
     off = start
     jumps = 0
     result = -1
@@ -80,8 +80,8 @@ def dns_skip_name(pkt: bytes, start: int, end: int, msg: int = 0) -> int:
 
 
 def main() -> int:
-    network = read("components/network.in")
-    netstack = read("components/netstack.in")
+    network = read("components/network/network.in")
+    netstack = read("components/network/netstack.in")
     pci = read("components/pci.in")
     storage = read("components/storage.in")
     display = read("components/display.in")
@@ -91,7 +91,7 @@ def main() -> int:
     obj = read("components/object.in")
     syscall = read("components/syscall.in")
     channel = read("components/channel.in")
-    dns = read("components/dns.in")
+    dns = read("components/network/dns.in")
     loader = read("components/sci-loader.in")
     kernel = read("kernel/kernel-root.in")
     sched = read("components/sched.in")

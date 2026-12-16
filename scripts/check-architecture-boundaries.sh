@@ -11,13 +11,14 @@ fail() {
   exit 1
 }
 
+sources=(components/*.in components/*/*.in kernel/*.in)
 if grep -nE 'store64\([^)]*cap-info \+ (0|8), (cap-count|cap-table-base)' \
-  components/*.in kernel/*.in >/dev/null; then
+  "${sources[@]}" >/dev/null; then
   fail "component startup ABI exposes the kernel capability table"
 fi
 
 if grep -nE 'sci-(load|volume-rpc|load-runtime-component)\([^)]*(0x180000|0x190000|0x1a0000|0x1b0000|0x1e0000|0x220000)' \
-  kernel/*.in components/*.in >/dev/null; then
+  "${sources[@]}" >/dev/null; then
   fail "kernel component loading bypasses the boot image table"
 fi
 
@@ -27,7 +28,7 @@ if grep -nE 'domain-map\([^)]*, 0x7\)' \
 fi
 
 if grep -nE 'invoke1\(load64\(0x4060\)' \
-  components/*.in kernel/*.in >/dev/null; then
+  "${sources[@]}" >/dev/null; then
   fail "kernel still invokes published cr3_write at 0x4060"
 fi
 

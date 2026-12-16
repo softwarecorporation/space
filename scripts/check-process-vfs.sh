@@ -51,7 +51,7 @@ def const_int(text: str, name: str) -> int | None:
 
 
 def dhcp_find_opt(bootp: bytes, end: int, code: int) -> int:
-    """Mirror components/dhcp.in dhcp-find-opt over a byte buffer."""
+    """Mirror components/network/dhcp.in dhcp-find-opt over a byte buffer."""
     i = 240
     while i + 1 < end:
         t = bootp[i]
@@ -74,7 +74,7 @@ def main() -> int:
     vfs = src("components/vfs.in")
     shell = src("components/shell.in")
     shell_common = src("components/shell-common.in")
-    dhcp = src("components/dhcp.in")
+    dhcp = src("components/network/dhcp.in")
     libc = src("components/libc.in")
     syscall = src("components/syscall.in")
     posix = src("components/posix.in")

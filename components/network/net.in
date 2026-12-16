@@ -1,7 +1,7 @@
 package space.kernel
 
 // Kernel-side network stubs.  The real Intel 82540EM (e1000) driver has been
-// moved to components/network.in and is exposed as a standalone component entry
+// moved to components/network/network.in and is exposed as a standalone component entry
 // point.  The public functions below preserve their original signatures; when
 // the network component has been started they forward requests over cross-domain
 // channels, otherwise they fall through to the implementation directly so the

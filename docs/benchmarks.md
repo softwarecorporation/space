@@ -1,7 +1,7 @@
 # Space benchmarks
 
 Space ships a deterministic CPU benchmark as a preinstalled app
-(`components/app-bench.in`, boot kind 13). It counts the primes below
+(`components/apps/app-bench.in`, boot kind 13). It counts the primes below
 100,000 by trial division — the same fixed-point integer algorithm as the
 C reference in [`bench-primes.c`](bench-primes.c) — and reports the elapsed
 time and a primes-per-second score from kernel tick counters.
