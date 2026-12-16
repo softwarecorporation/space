@@ -8,7 +8,7 @@ on:
 
 jobs:
   ci:
-    uses: softwarecorporation/ci-recipes/.github/workflows/inauguration-ci.yml@master
+    uses: softwarecorporation/ci-recipes/.github/workflows/inauguration-ci.yml@40a181a4b2ed35f57d6352b92262931217b77894
     with:
       inauguration-path: inauguration
       # Inauguration ab0c520: x86_64 CPU control, MSR, CPUID/RDRAND, rep-string
@@ -19,6 +19,9 @@ jobs:
       install-deps: "nasm qemu-system-x86 llvm"
       build-command: bash scripts/select-kernel.sh /tmp/space-boot
       test-command: |
+        set -eo pipefail
+        trap 'echo "::error::Space CI failed (exit $?): $BASH_COMMAND"' ERR
+        test -s /tmp/space-boot/kernel.bin
         echo "Boot image: $(wc -c < /tmp/space-boot/kernel.bin) bytes"
         bash scripts/check-spdp-protocol.sh
         bash scripts/check-architecture-boundaries.sh
