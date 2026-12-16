@@ -11,11 +11,11 @@ jobs:
     uses: softwarecorporation/ci-recipes/.github/workflows/inauguration-ci.yml@master
     with:
       inauguration-path: inauguration
-      # Inauguration d4a70d2 (0.9.322+): x86_64 CPU control, MSR and rep-string intrinsics
-      # (cr3-read/write, ltr, rdmsr, wrmsr, wrmsr64, mem-fill64, mem-copy64)
-      # used by components/cpu.in, verified for SCI emit (inauguration#714).
+      # Inauguration ab0c520: x86_64 CPU control, MSR, CPUID/RDRAND, rep-string
+      # intrinsics (cr3-read/write, ltr, rdmsr, wrmsr, wrmsr64, cpuid, rdrand64,
+      # mem-fill8/64, mem-copy8/64) and dynamic 4 KiB-aligned boot-data relocation.
       # Pinned to a commit; main moves quickly.
-      inauguration-ref: d4a70d23f5cccecd8f596ae6fa28450f3f93d76a
+      inauguration-ref: ab0c520cf1343722ce9e1121a6a9567049363000
       install-deps: "nasm qemu-system-x86 llvm"
       build-command: bash scripts/select-kernel.sh /tmp/space-boot
       test-command: |
