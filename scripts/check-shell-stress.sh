@@ -6,30 +6,20 @@ set -euo pipefail
 # History up-arrow best-effort (skip if flaky).
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-SPACE_DIR="$(dirname "$SCRIPT_DIR")"
-# shellcheck source=inauguration-dir.sh
-source "$SCRIPT_DIR/inauguration-dir.sh"
-INAUG_DIR="$(inauguration_dir "$SPACE_DIR")"
 BUILD_DIR="${BUILD_DIR:-/tmp/space-shell-stress}"
-IN="${IN:-$INAUG_DIR/in-cli/target/release/in}"
 SERIAL="$BUILD_DIR/serial.log"
 FIFO="$BUILD_DIR/serial_in"
 NVME_IMG="$BUILD_DIR/nvme.img"
 USE_NVME="${USE_NVME:-1}"
 
 mkdir -p "$BUILD_DIR"
-[ -x "$IN" ] || cargo build --release -q --manifest-path "$INAUG_DIR/in-cli/Cargo.toml"
-nasm -f bin "$SPACE_DIR/boot/multiboot.asm" -o "$BUILD_DIR/trampoline.bin"
-"$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry --emit boot \
-  --trampoline "$BUILD_DIR/trampoline.bin" \
-  --target native --target-triple x86_64-unknown-none --linkage static-lib \
-  --out "$BUILD_DIR/kernel.bin" >/dev/null
+KERNEL=$(bash "$SCRIPT_DIR/select-kernel.sh" "$BUILD_DIR")
 
 rm -f "$SERIAL" "$FIFO" "$NVME_IMG"
 mkfifo "$FIFO"
 
 QEMU_ARGS=(
-  qemu-system-x86_64 -kernel "$BUILD_DIR/kernel.bin" -m 512M -rtc base=utc
+  qemu-system-x86_64 -kernel "$KERNEL" -m 512M -rtc base=utc
   -device isa-debug-exit,iobase=0xf4 -serial stdio -display none -no-reboot
 )
 if [ "$USE_NVME" = "1" ]; then

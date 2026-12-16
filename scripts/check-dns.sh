@@ -5,28 +5,18 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-SPACE_DIR="$(dirname "$SCRIPT_DIR")"
-# shellcheck source=inauguration-dir.sh
-source "$SCRIPT_DIR/inauguration-dir.sh"
-INAUG_DIR="$(inauguration_dir "$SPACE_DIR")"
 BUILD_DIR="${BUILD_DIR:-/tmp/space-dns}"
-IN="${IN:-$INAUG_DIR/in-cli/target/release/in}"
 
 mkdir -p "$BUILD_DIR"
 
-echo "[1/3] Building compiler, trampoline, kernel..."
-[ -x "$IN" ] || cargo build --release -q --manifest-path "$INAUG_DIR/in-cli/Cargo.toml"
-nasm -f bin "$SPACE_DIR/boot/multiboot.asm" -o "$BUILD_DIR/trampoline.bin"
-"$IN" compile --path "$SPACE_DIR/kernel/kernel-root.in" --entry kernel-entry \
-  --emit boot --trampoline "$BUILD_DIR/trampoline.bin" \
-  --out "$BUILD_DIR/kernel.bin" >/dev/null
+KERNEL=$(bash "$SCRIPT_DIR/select-kernel.sh" "$BUILD_DIR")
 
 echo "[2/3] Booting with e1000 user net, dhcp then dns example.com..."
 rm -f "$BUILD_DIR/serial.log" "$BUILD_DIR/dns.in"
 # dhcp first (lease optional); then A query — any dns: outcome is PASS if line prints
 printf 'help\rdhcp\rdns example.com\rhalt\r' > "$BUILD_DIR/dns.in"
 qemu-system-x86_64 \
-  -kernel "$BUILD_DIR/kernel.bin" -m 256M \
+  -kernel "$KERNEL" -m 256M \
   -netdev user,id=n0 -device e1000,netdev=n0 \
   -serial stdio -display none -no-reboot < "$BUILD_DIR/dns.in" > "$BUILD_DIR/serial.log" 2>/dev/null &
 QPID=$!
