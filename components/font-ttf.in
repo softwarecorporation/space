@@ -576,7 +576,7 @@ fn ttf-baseline(px-size: Int) -> Int {
   return (ttf-ascent * px-size + ttf-upem / 2) / ttf-upem
 }
 
-fn ttf-rasterize(px-size: Int, out-w: Int, out-h: Int, top-pad: Int) -> Int {
+fn ttf-rasterize(px-size: Int, out-w: Int, out-h: Int, top-pad: Int, origin-x: Int) -> Int {
   if out-w <= 0 || out-h <= 0 || out-w > 64 || out-h > 64 { return 0 }
   let total-pixels = out-w * out-h
   let i = 0
@@ -593,9 +593,9 @@ fn ttf-rasterize(px-size: Int, out-w: Int, out-h: Int, top-pad: Int) -> Int {
   // Scale and flip segments to subpixel space
   let s = 0
   while s < ttf-num-segs {
-    let sx0 = load64(ttf-segs-x0 + s * 8) * factor / ttf-upem
+    let sx0 = origin-x + load64(ttf-segs-x0 + s * 8) * factor / ttf-upem
     let sy0 = baseline - load64(ttf-segs-y0 + s * 8) * factor / ttf-upem
-    let sx1 = load64(ttf-segs-x1 + s * 8) * factor / ttf-upem
+    let sx1 = origin-x + load64(ttf-segs-x1 + s * 8) * factor / ttf-upem
     let sy1 = baseline - load64(ttf-segs-y1 + s * 8) * factor / ttf-upem
     store64(ttf-segs-x0 + s * 8, sx0)
     store64(ttf-segs-y0 + s * 8, sy0)
@@ -749,16 +749,28 @@ fn ttf-get-glyph(cp: Int, px-size: Int) -> Int {
     if top-pad > 64 - px-size { top-pad = 64 - px-size }
     gh += top-pad
     if gh > 64 { gh = 64 }
-    ttf-rasterize(px-size, gw, gh, top-pad)
+    // Split advance rounding between the two bearings. Keep all three faces
+    // on the same integer baseline, even when a glyph needs accent padding.
+    let origin-x = adv-px * 128 - ttf-glyph-advance(gid) * px-size * 128 / ttf-upem
+    ttf-rasterize(px-size, gw, gh, top-pad, origin-x)
     // The boot heap cannot free an evicted mask. Reuse its fixed slot.
     cov-ptr = load64(ttf-masks + slot * 8)
     if cov-ptr == 0 {
       cov-ptr = alloc(4096)
       store64(ttf-masks + slot * 8, cov-ptr)
     }
+    // Strengthen partially covered stems once per mask, not per repaint.
+    // Taper from +32 at half coverage at 12px to +8 at 24px. Bold already
+    // has heavier stems, so preserve its counter space.
+    let strength = 28 - px-size
+    if strength > 16 { strength = 16 }
+    if strength < 0 { strength = 0 }
+    if cp >= TTF-BOLD && cp < TTF-MONO { strength = strength / 2 }
     let j = 0
     while j < gw * gh {
-      store8(cov-ptr + j, load8(ttf-cov-buf + j))
+      let alpha = load8(ttf-cov-buf + j) & 255
+      let lift = (alpha * (255 - alpha) * strength + 4096) >> 13
+      store8(cov-ptr + j, alpha + lift)
       j = j + 1
     }
   }
@@ -830,9 +842,9 @@ fn text-blend-mask(x: Int, y: Int, gw: Int, gh: Int, cov-ptr: Int, color: Int) -
             let dr = (dst >> 16) & 0xFF
             let dg = (dst >> 8) & 0xFF
             let db = dst & 0xFF
-            let nr = (cr * cov + dr * ia + 255) >> 8
-            let ng = (cg * cov + dg * ia + 255) >> 8
-            let nb = (cb * cov + db * ia + 255) >> 8
+            let nr = (cr * cov + dr * ia + 127) / 255
+            let ng = (cg * cov + dg * ia + 127) / 255
+            let nb = (cb * cov + db * ia + 127) / 255
             store32(fb-addr + off, (nr << 16) | (ng << 8) | nb)
           }
         }

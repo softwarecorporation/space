@@ -207,7 +207,7 @@ import "../../components/font-ttf.in"
 fn main() -> Int {{
   heap-cursor = 1024;
 
-  // 1. Load SpaceSans TTF asset
+  // 1. Load the embedded Geist subset (legacy SpaceSans symbol names).
   let font-buf = space-font-spacesans-init();
   if font-buf == 0 {{ return 1; }}
   let ok = ttf-load(font-buf, SPACE-FONT-SPACESANS-SIZE);
@@ -242,7 +242,7 @@ fn main() -> Int {{
   if nsegs < 10 {{ return 12; }}
 
   // 6. Rasterize with 4x supersampling and verify anti-aliased coverage
-  let cov = ttf-rasterize(16, 12, 16, 0);
+  let cov = ttf-rasterize(16, 12, 16, 0, 0);
   if cov == 0 {{ return 13; }}
   // Check that coverage buffer has non-zero values
   let sum-cov = 0;
@@ -284,6 +284,23 @@ fn main() -> Int {{
   store8(sample, 65); store8(sample + 1, 0xC3); store8(sample + 2, 0xA9);
   if text-utf8-bounded(sample, 1, 1) != 65533 || text-utf8-bytes != 1 {{ return 27; }}
   if ttf-measure-string(sample, 3, 16) != ttf-draw-string-aa(-100, 0, sample, 3, 16, 0) {{ return 28; }}
+  // Small UI labels: keep the cap on the shared baseline and strengthen
+  // the stem without filling the gap between the uprights of H.
+  if ttf-baseline(12) != 10 || ttf-baseline(24) != 19 {{ return 29; }}
+  let small = ttf-get-glyph(72, 12);
+  let pixels = load64(small + 32);
+  let width = load64(small);
+  if width != 9 || load8(pixels + 3 * width + 4) != 0 {{ return 30; }}
+  if load8(pixels + 9 * width + 1) < 200 || load8(pixels + 10 * width + 1) != 0 {{ return 31; }}
+  // Round each channel to nearest for both light and dark foregrounds.
+  fb-addr = alloc(4);
+  store32(fb-addr, 0x123456);
+  store8(sample, 128);
+  text-blend-mask(0, 0, 1, 1, sample, 0xFFFFFF);
+  if load32(fb-addr) != 0x899AAB {{ return 32; }}
+  store32(fb-addr, 0xFFFFFF);
+  text-blend-mask(0, 0, 1, 1, sample, 0);
+  if load32(fb-addr) != 0x7F7F7F {{ return 33; }}
 
   // 8. OpenType CFF header validation test
   let cff-hdr = alloc(64);
