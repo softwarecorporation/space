@@ -4,7 +4,7 @@
 tombstones, rename, rmdir, stat, and NVMe sync/remount persistence against a
 bounded RAM-only NVMe fixture.
 
-Translates the production components/fs2-*.in functions mechanically to C.
+Translates the production components/storage/fs2-*.in functions mechanically to C.
 This validates SparkFS source logic rapidly on the host; QEMU NVMe/dir gates
 validate full native lowering and hardware I/O.
 """
@@ -78,12 +78,12 @@ def translate_ext(text: str) -> str:
     return "\n".join(output)
 
 
-layout = (ROOT / "components/fs2-layout.in").read_text()
-block = (ROOT / "components/fs2-block.in").read_text()
-inode = (ROOT / "components/fs2-inode.in").read_text()
-dir_src = (ROOT / "components/fs2-dir.in").read_text()
-path_src = (ROOT / "components/fs2-path.in").read_text()
-file_src = (ROOT / "components/fs2-file.in").read_text()
+layout = (ROOT / "components/storage/fs2-layout.in").read_text()
+block = (ROOT / "components/storage/fs2-block.in").read_text()
+inode = (ROOT / "components/storage/fs2-inode.in").read_text()
+dir_src = (ROOT / "components/storage/fs2-dir.in").read_text()
+path_src = (ROOT / "components/storage/fs2-path.in").read_text()
+file_src = (ROOT / "components/storage/fs2-file.in").read_text()
 
 selected = []
 for src, names in (

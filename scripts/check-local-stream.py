@@ -23,7 +23,7 @@ def extract(file, name):
     return t[i:j] if j >= 0 else t[i:]
 
 
-v = (s / "components/vfs.in").read_text()
+v = (s / "components/storage/vfs.in").read_text()
 record = v[v.index("struct VfsStreamPair {") : v.index("\n}", v.index("struct VfsStreamPair {")) + 2]
 source = "\n".join(x for x in v.splitlines() if x.startswith(("const ", "var "))) + "\n"
 source += record + "\n"
@@ -46,11 +46,11 @@ for name in [
     "vfs-fd-offset",
     "vfs-close",
 ] + [x.split("(")[0][3:] for x in v.splitlines() if x.startswith("fn vfs-stream-")]:
-    source += extract("vfs.in", name) + "\n"
+    source += extract("storage/vfs.in", name) + "\n"
 source += (
     "\n".join(
         x
-        for x in (s / "components/darwin.in").read_text().splitlines()
+        for x in (s / "components/darwin/darwin.in").read_text().splitlines()
         if x.startswith("const DARWIN-")
     )
     + "\n"
@@ -63,7 +63,7 @@ fn darwin-pipe-retain(slot:Int,end:Int)->Void{return;}
 fn darwin-pipe-release(slot:Int,end:Int)->Void{return;}
 """
 for name in ["darwin-sys-dup", "darwin-sys-dup2", "darwin-sys-close"]:
-    source += extract("darwin.in", name) + "\n"
+    source += extract("darwin/darwin.in", name) + "\n"
 source += """fn main()->Int{
  vfs-fd-table-alloc();let result=alloc(8);let buf=alloc(4200);let out=alloc(4200);
  store32(result,91);
@@ -117,8 +117,8 @@ source += """fn main()->Int{
 }
 """
 source = source.replace("fn main()->Int{", "fn stream-controls()->Int{", 1)
-posix = (s / "components/posix.in").read_text()
-windows = (s / "components/windows.in").read_text()
+posix = (s / "components/personalities/posix.in").read_text()
+windows = (s / "components/personalities/windows.in").read_text()
 source += (
     "\n"
     + "\n".join(
@@ -153,10 +153,10 @@ fn win-set-error(error:Int)->Void{win-last-error=error;}
 fn win-clear-error()->Void{win-last-error=0;}
 """
 for file, name in [
-    ("posix.in", "posix-fill-stat"),
-    ("posix.in", "posix-sys-fstat"),
-    ("posix.in", "posix-sys-mmap"),
-    ("darwin.in", "darwin-sys-fstat"),
+    ("personalities/posix.in", "posix-fill-stat"),
+    ("personalities/posix.in", "posix-sys-fstat"),
+    ("personalities/posix.in", "posix-sys-mmap"),
+    ("darwin/darwin.in", "darwin-sys-fstat"),
 ]:
     source += extract(file, name) + "\n"
 for call, function in [

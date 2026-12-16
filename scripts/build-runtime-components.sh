@@ -31,7 +31,7 @@ KERNEL_BIN="$(IN="$IN" bash "$SCRIPT_DIR/select-kernel.sh" "$BUILD_DIR")"
 "$IN" compile --path "$SPACE_DIR/components/input.in" --entry input-entry \
   --target native --target-triple x86_64-unknown-none --emit sci \
   --base "$INPUT_BASE" --out "$BUILD_DIR/input.sci"
-"$IN" compile --path "$SPACE_DIR/components/volume.in" --entry volume-entry \
+"$IN" compile --path "$SPACE_DIR/components/storage/volume.in" --entry volume-entry \
   --target native --target-triple x86_64-unknown-none --emit sci \
   --base "$VOLUME_BASE" --out "$BUILD_DIR/volume.sci"
 

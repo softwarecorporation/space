@@ -5,7 +5,7 @@ package space.kernel
 // and in-kernel verification/self-test stations (syscall demo, libc, VFS, determinism, selftest).
 import "syscall-demo.in"
 import "libc-test.in"
-import "vfs-test.in"
+import "storage/vfs-test.in"
 import "editor.in"
 import "diagnostics.in"
 import "determinism.in"

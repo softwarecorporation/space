@@ -69,10 +69,10 @@ def translate(text: str) -> str:
     return "\n".join(output)
 
 
-layout = (ROOT / "components/fs2-layout.in").read_text()
-block = (ROOT / "components/fs2-block.in").read_text()
-inode = (ROOT / "components/fs2-inode.in").read_text()
-file = (ROOT / "components/fs2-file.in").read_text()
+layout = (ROOT / "components/storage/fs2-layout.in").read_text()
+block = (ROOT / "components/storage/fs2-block.in").read_text()
+inode = (ROOT / "components/storage/fs2-inode.in").read_text()
+file = (ROOT / "components/storage/fs2-file.in").read_text()
 selected = [function(block, name) for name in (
     "sf-cache-init", "sf-cache-lookup", "sf-cache-find-empty", "sf-cache-install",
     "sf-bno-in-range", "sf-read-block", "sf-write-block", "sf-zero-block", "sf-mark-used")]

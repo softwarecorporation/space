@@ -99,10 +99,10 @@ def check_bundle_record_limit(pack_py: Path, root: Path) -> None:
 
 def main() -> int:
     loader = (ROOT / "components/sci-loader.in").read_text()
-    layout = (ROOT / "components/fs2-layout.in").read_text()
+    layout = (ROOT / "components/storage/fs2-layout.in").read_text()
     sparkfs = (ROOT / "docs/sparkfs.md").read_text()
     packer = (ROOT / "scripts/pack-sci-image.py").read_text()
-    posix = (ROOT / "components/posix.in").read_text()
+    posix = (ROOT / "components/personalities/posix.in").read_text()
 
     print("[1/4] SCI / SparkFS constants...")
     check("sci-loader SCI-MAGIC", const_int(loader, "SCI-MAGIC") == SCI_MAGIC)

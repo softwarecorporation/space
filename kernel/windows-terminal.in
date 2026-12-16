@@ -1,7 +1,7 @@
 import "kernel-root-minimal.in"
 import "../components/pci.in"
 import "../components/desktop-hub.in"
-import "../components/windows-terminal.in"
+import "../components/personalities/windows-terminal.in"
 
 fn windows-terminal-entry(mb-info: Int) -> Int {
   minimal-init(mb-info)

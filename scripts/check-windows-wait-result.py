@@ -13,7 +13,7 @@ import tempfile
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--in', dest='compiler', required=True)
 args = parser.parse_args()
-text = (Path(__file__).resolve().parent.parent / 'components/windows.in').read_text()
+text = (Path(__file__).resolve().parent.parent / 'components/personalities/windows.in').read_text()
 start = text.index('  if num == WIN-CALL-WAITFORSINGLEOBJECT {')
 end = text.index('\n  if num == ', start + 3)
 branch = text[start:end]

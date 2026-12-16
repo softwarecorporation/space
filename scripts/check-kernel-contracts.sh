@@ -31,7 +31,7 @@ def main() -> int:
     domain = read("components/domain.in")
     memory = read("components/memory.in")
     channel = read("components/channel.in")
-    storage = read("components/storage.in")
+    storage = read("components/storage/storage.in")
     network = read("components/network/network.in")
     dns = read("components/network/dns.in")
     shell = read("components/shell.in")

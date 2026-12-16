@@ -500,13 +500,13 @@ native windowed apps; see [`docs/desktop-shells.md`](docs/desktop-shells.md).
 
 ## Linux Personality
 
-The Linux personality (`components/linux.in`) is **kernel-linked**. It
+The Linux personality (`components/personalities/linux.in`) is **kernel-linked**. It
 translates Linux x86_64 syscall numbers into Space kernel primitives.
 `linux-init` may `domain-switch` into a POSIX helper domain, but the
 translator is the same boot image as the nanokernel, not an isolated
 microservice.
 
-`linuxsyscall` and `windowspe` use `components/foreign-console.in` for one
+`linuxsyscall` and `windowspe` use `components/personalities/foreign-console.in` for one
 fixed CPL3 console image per boot. Both use an RX image page and a private
 RW/NX stack. The PE personality also maps an RX page of Microsoft x64
 adapters. The common trap checks serial authority on every transfer. Reads

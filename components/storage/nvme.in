@@ -3,7 +3,7 @@ package space.kernel
 import "storage.in"
 
 // Kernel-side stub for the extracted Storage component. The real NVMe driver
-// lives in components/storage.in and runs in its own isolated domain. This file
+// lives in components/storage/storage.in and runs in its own isolated domain. This file
 // starts the component and forwards NVMe read/write requests over the
 // cross-domain mailbox shared page.
 

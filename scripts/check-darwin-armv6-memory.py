@@ -391,7 +391,7 @@ fn atomic-entry(mb: Int) -> Int {
   outb(0xf4, code)
   return code
 }
-'''.replace('ARM_EXEC', os.path.relpath(root / 'components/armv6-exec.in', build))
+'''.replace('ARM_EXEC', os.path.relpath(root / 'components/personalities/armv6-exec.in', build))
     .replace('NESTED_SIZE', str(len(nested)))
     .replace('NESTED_WORDS', '\n  '.join(f'store32(text + {4*i}, {word:#x})'
                                         for i, (word,) in enumerate(struct.iter_unpack('<I', nested)))))

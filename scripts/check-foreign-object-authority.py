@@ -36,9 +36,9 @@ fn vfs-read(fd:Int,buf:Int,len:Int)->Int{return 42;}
 ''' + '\n'.join(function(path, name) for path, name in [
     ('components/object.in', 'cap-has-rights'),
     ('components/object.in', 'cap-check'),
-    ('components/foreign-exec.in', 'foreign-buffer-valid'),
-    ('components/foreign-exec.in', 'foreign-fd-owned'),
-    ('components/foreign-exec.in', 'foreign-file-read'),
+    ('components/personalities/foreign-exec.in', 'foreign-buffer-valid'),
+    ('components/personalities/foreign-exec.in', 'foreign-fd-owned'),
+    ('components/personalities/foreign-exec.in', 'foreign-file-read'),
 ]) + '''
 fn main()->Int{
  store64(cap-table-base,101);store64(cap-table-base+8,32);

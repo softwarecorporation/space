@@ -2,14 +2,14 @@ package space.kernel
 
 // Personalities Hub ("Personalities Metro Line")
 // Edge translation layer for Linux (POSIX/ELF64), Darwin (Mach-O), and Windows (Win32/PE32+) guests.
-import "linux.in"
-import "darwin.in"
-import "darwin-macho.in"
-import "darwin-mach.in"
-import "darwin-linked.in"
-import "foreign-exec.in"
-import "windows.in"
-import "windows-pe.in"
+import "personalities/linux.in"
+import "darwin/darwin.in"
+import "darwin/darwin-macho.in"
+import "darwin/darwin-mach.in"
+import "darwin/darwin-linked.in"
+import "personalities/foreign-exec.in"
+import "personalities/windows.in"
+import "personalities/windows-pe.in"
 
 fn personality-hub-init(port: Int) -> void {
   linux-init()

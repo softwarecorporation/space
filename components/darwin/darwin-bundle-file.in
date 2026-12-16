@@ -2,7 +2,7 @@ package space.kernel
 
 import "darwin-tmp.in"
 import "darwin-linked-pipe.in"
-import "../services/time.in"
+import "../../services/time.in"
 
 // Two descriptors shared between sealed bundle files and private scratch rows.
 var darwin-bundle-first: Int = 0

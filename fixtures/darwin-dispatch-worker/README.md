@@ -39,7 +39,7 @@ or a non-null queue alone is not a pass. Do not add this import to the working
 
   The `space` argument checks the execution stacks as well as the queue order:
   the worker must run off the entry stack, and both main callbacks must run on
-  it. This check compares the [top 64 KiB of each stack](../../components/darwin-linked.in),
+  it. This check compares the [top 64 KiB of each stack](../../components/darwin/darwin-linked.in),
   not an added pthread import. Do not use that mode on macOS: `dispatch_main`
   can park the initial thread; the portable check tests main-queue ordering,
   not the stack on which native libdispatch implements it.

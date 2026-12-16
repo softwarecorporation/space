@@ -20,7 +20,7 @@ translator onto Space objects and capabilities.
 
 ## Changes from this review
 
-`components/darwin.in` now uses ENOSYS=78 and normalizes both negative dispatch
+`components/darwin/darwin.in` now uses ENOSYS=78 and normalizes both negative dispatch
 results and the errno slot. The existing QEMU demo checks the literal ABI values,
 internal/native ENOSYS translation, and success-preserves-errno behavior.
 The dispatcher also accepts x86_64 Unix-class numbers (`0x2000000 | number`),
@@ -31,7 +31,7 @@ checks both error results and errno.
 
 ## First Mach-O execution slice
 
-`components/darwin-macho.in` validates a thin x86_64 MH_EXECUTE image with one
+`components/darwin/darwin-macho.in` validates a thin x86_64 MH_EXECUTE image with one
 already resident RX segment and LC_MAIN. `fixtures/darwin-minimal-macho.asm`
 contains a dependency-free entry returning 42. `scripts/check-darwin-macho.sh`
 boots that image, exercises malformed-input rejection, and checks execution.

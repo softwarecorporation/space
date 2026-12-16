@@ -18,7 +18,7 @@ const FILES-NAME-LEN = 32
 const NOTES-MAX = 1536
 const SYSMON-SAMPLES = 36
 
-// SparkFS layout constants (matching components/fs2-layout.in).
+// SparkFS layout constants (matching components/storage/fs2-layout.in).
 const DSF-BLOCK-SIZE = 4096
 const DSF-DIR-HEAD = 8
 const DSF-DIR-SIZE = 32

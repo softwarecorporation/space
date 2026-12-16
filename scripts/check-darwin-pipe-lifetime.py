@@ -15,7 +15,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--in', dest='compiler', required=True)
 args = parser.parse_args()
 root = Path(__file__).resolve().parent.parent
-text = (root / 'components/darwin.in').read_text()
+text = (root / 'components/darwin/darwin.in').read_text()
 names = ['darwin-pipe-table-init', 'darwin-fd-is-pipe', 'darwin-pipe-slot',
          'darwin-pipe-end', 'darwin-pipe-release', 'darwin-sys-close',
          'darwin-pipe-write', 'darwin-pipe-read', 'darwin-sys-dup',
@@ -53,11 +53,11 @@ fn darwin-app-byte(va:Int)->Int{if va>=24576 && va<32768{return va;}return 0;}
 fn domain-page-flags(domain:Int,va:Int)->Int{if va<28672{return 7;}return 5;}
 fn min(a:Int,b:Int)->Int{if a<b{return a;}return b;}
 '''
-bundle = (root / 'components/darwin-bundle-file.in').read_text()
+bundle = (root / 'components/darwin/darwin-bundle-file.in').read_text()
 start = bundle.index('fn darwin-buffer-mapped(')
 source += bundle[start:bundle.index('\n}', start) + 2] + '\n'
-source += (root / 'components/darwin-linked-pipe.in').read_text().split('\n', 1)[1]
-vfs = (root / 'components/vfs.in').read_text()
+source += (root / 'components/darwin/darwin-linked-pipe.in').read_text().split('\n', 1)[1]
+vfs = (root / 'components/storage/vfs.in').read_text()
 record_start = vfs.index("struct VfsStreamPair {")
 source += "\n" + vfs[record_start : vfs.index("\n}", record_start) + 2] + "\n"
 for name in ('vfs-init', 'vfs-fd-valid', 'vfs-fd-clear', 'vfs-fd-alloc', 'vfs-fd-open-file', 'vfs-fd-table-alloc'):

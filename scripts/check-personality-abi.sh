@@ -39,11 +39,11 @@ def expect_consts(text: str, pairs: list[tuple[str, int]]) -> None:
 
 
 def main() -> int:
-    posix = src("components/posix.in")
-    darwin = src("components/darwin.in")
-    windows = src("components/windows.in")
-    linux = src("components/linux.in")
-    vfs = src("components/vfs.in")
+    posix = src("components/personalities/posix.in")
+    darwin = src("components/darwin/darwin.in")
+    windows = src("components/personalities/windows.in")
+    linux = src("components/personalities/linux.in")
+    vfs = src("components/storage/vfs.in")
 
     print("[1/4] Linux x86_64 syscall numbers / errno...")
     expect_consts(posix, [
@@ -150,13 +150,12 @@ def main() -> int:
     print("[4/4] Personality translators are kernel-linked microservices...")
     kernel = src("kernel/kernel-root.in")
     phub = src("components/personality-hub.in")
-    combined = kernel + "\n" + phub
     check("kernel-root imports personality-hub.in", 'import "../components/personality-hub.in"' in kernel)
-    check("personality-hub imports linux.in", 'import "linux.in"' in phub or 'import "../components/linux.in"' in combined)
-    check("personality-hub imports darwin.in", 'import "darwin.in"' in phub or 'import "../components/darwin.in"' in combined)
-    check("personality-hub imports windows.in", 'import "windows.in"' in phub or 'import "../components/windows.in"' in combined)
-    check("posix.in is pulled in via linux.in, not kernel-root", 'import "../components/posix.in"' not in combined and 'import "posix.in"' not in phub)
-    check("linux.in imports posix.in", 'import "posix.in"' in linux or 'import "../components/posix.in"' in linux)
+    check("personality-hub imports linux.in", 'import "personalities/linux.in"' in phub)
+    check("personality-hub imports darwin.in", 'import "darwin/darwin.in"' in phub)
+    check("personality-hub imports windows.in", 'import "personalities/windows.in"' in phub)
+    check("posix.in is pulled in via linux.in, not kernel-root", 'import "../components/personalities/posix.in"' not in kernel and 'import "personalities/posix.in"' not in phub)
+    check("linux.in imports posix.in", 'import "posix.in"' in linux)
 
     print(f"\n=== Results: {passed} passed, {failed} failed ===")
     if failed:

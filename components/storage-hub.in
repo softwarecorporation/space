@@ -2,15 +2,15 @@ package space.kernel
 
 // Storage & VFS Hub ("Storage Metro Line")
 // Orchestrates NVMe PCIe block driver, SparkFS (fs2-*), filesystem facade, VFS, and wallclock time.
-import "nvme.in"
-import "fs2-layout.in"
-import "fs2-block.in"
-import "fs2-inode.in"
-import "fs2-dir.in"
-import "fs2-path.in"
-import "fs2-file.in"
-import "filesystem.in"
-import "vfs.in"
+import "storage/nvme.in"
+import "storage/fs2-layout.in"
+import "storage/fs2-block.in"
+import "storage/fs2-inode.in"
+import "storage/fs2-dir.in"
+import "storage/fs2-path.in"
+import "storage/fs2-file.in"
+import "storage/filesystem.in"
+import "storage/vfs.in"
 import "../services/time.in"
 
 fn storage-hub-nvme-init(port: Int) -> Int {

@@ -49,7 +49,7 @@ flowchart TD
 
 The native model is **component + capability + object + execution graph** — not
 process + file + syscall + user. Linux, Darwin, and Windows personalities are
-kernel-linked `.in` translators in the same boot image (`components/linux.in`,
+kernel-linked `.in` translators in the same boot image (`components/personalities/linux.in`,
 `darwin.in`, `windows.in`, `posix.in`). They are not isolated processes.
 
 Kernel-linked service domains clone the 4 GiB identity map and run at CPL0;

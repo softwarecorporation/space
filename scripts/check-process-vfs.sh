@@ -71,13 +71,13 @@ def dhcp_find_opt(bootp: bytes, end: int, code: int) -> int:
 
 def main() -> int:
     process = src("components/process.in")
-    vfs = src("components/vfs.in")
+    vfs = src("components/storage/vfs.in")
     shell = src("components/shell.in")
     shell_common = src("components/shell-common.in")
     dhcp = src("components/network/dhcp.in")
     libc = src("components/libc.in")
     syscall = src("components/syscall.in")
-    posix = src("components/posix.in")
+    posix = src("components/personalities/posix.in")
 
     print("[1/5] Process table / signals...")
     check("PROC-SIZE is 72", const_int(process, "PROC-SIZE") == 72)

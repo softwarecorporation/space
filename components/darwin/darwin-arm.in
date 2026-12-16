@@ -1,6 +1,6 @@
 package space.kernel
 
-import "armv6-exec.in"
+import "../personalities/armv6-exec.in"
 
 // Static ARM Mach-O: RX __text, optional RW __DATA, and LC_UNIXTHREAD.
 // Immutable boot bytes initialize private guest storage on every launch.

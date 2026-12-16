@@ -214,7 +214,7 @@ The [x86-64 query](../protocol/darwin-surface-loan.h) takes RAX=`0x3000114`, RDI
 
 `darwinrun --surface`, `--work-surface`, `--focused-work-surface` and `--modal` request distinct loans
 **from the shell**; the switch is not passed in guest argv. The
-[activation](../components/darwin-linked.in) requires a root caller, realm
+[activation](../components/darwin/darwin-linked.in) requires a root caller, realm
 memory/display rights and an empty, idle compositor. The modal requires a native
 x86-64 guest, realm input authority, a ready PS/2 mouse and an output
 large enough for the window. Neither serial access nor guessing a generation

@@ -70,7 +70,7 @@ build_volume_only() {
     --trampoline "$BUILD_DIR/trampoline.bin" \
     --target native --target-triple x86_64-unknown-none --linkage static-lib \
     --out "$BUILD_DIR/kernel.bin" >/dev/null
-  "$IN" compile --path "$SPACE_DIR/components/volume.in" --entry volume-entry \
+  "$IN" compile --path "$SPACE_DIR/components/storage/volume.in" --entry volume-entry \
     --target native --target-triple x86_64-unknown-none --emit sci \
     --base "$VOLUME_BASE" --out "$BUILD_DIR/volume.sci"
   python3 - "$BUILD_DIR" "$VOLUME_PHYS" <<'PY'

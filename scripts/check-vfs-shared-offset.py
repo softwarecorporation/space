@@ -21,7 +21,7 @@ def extract(file, name):
 
 source = "\n".join(
     line
-    for line in (root / "components/darwin.in").read_text().splitlines()
+    for line in (root / "components/darwin/darwin.in").read_text().splitlines()
     if line.startswith("const DARWIN-")
 )
 source += "\nconst VFS-MAX-FDS=16;\nconst VFS-O-CREAT=64;\nconst VFS-O-RDONLY=0;\nconst VFS-O-WRONLY=1;\nconst VFS-O-RDWR=2;\n"
@@ -62,7 +62,7 @@ fn darwin-pipe-retain(slot:Int,end:Int)->Void{return;}
 fn darwin-pipe-release(slot:Int,end:Int)->Void{return;}
 """
 # Preserve real stream-aware shared VFS branches while testing regular-file controls.
-vfs = (root / "components/vfs.in").read_text()
+vfs = (root / "components/storage/vfs.in").read_text()
 record_start = vfs.index("struct VfsStreamPair {")
 source += "\n" + vfs[record_start : vfs.index("\n}", record_start) + 2] + "\n"
 source += "\n" + "\n".join(
@@ -72,7 +72,7 @@ source += "\n" + "\n".join(
 for name in ["vfs-stream-pair-valid", "vfs-stream-valid", "vfs-stream-release",
              "vfs-stream-retain", "vfs-stream-publish", "vfs-stream-dup",
              "vfs-stream-read", "vfs-stream-write"]:
-    source += extract("vfs.in", name) + "\n"
+    source += extract("storage/vfs.in", name) + "\n"
 for name in [
     "vfs-fd-table-alloc",
     "vfs-fd-clear",
@@ -88,14 +88,14 @@ for name in [
     "vfs-write",
     "vfs-lseek",
 ]:
-    source += extract("vfs.in", name) + "\n"
+    source += extract("storage/vfs.in", name) + "\n"
 for name in [
     "darwin-sys-dup",
     "darwin-sys-dup2",
     "darwin-sys-close",
     "darwin-sys-fcntl",
 ]:
-    source += extract("darwin.in", name) + "\n"
+    source += extract("darwin/darwin.in", name) + "\n"
 source += """
 fn main()->Int{
  let access-result=access-controls();if access-result!=42{return access-result;}
@@ -140,14 +140,14 @@ fn main()->Int{
 }
 """
 # Exercise the actual Windows duplicate/close dispatch branches too.
-windows = (root / "components/windows.in").read_text()
+windows = (root / "components/personalities/windows.in").read_text()
 source += "\n" + "\n".join(line for line in windows.splitlines() if line.startswith("const WIN-"))
 source += "\nvar win-handles:Int=0;\nvar win-last-error:Int=0;\nvar win-last-status:Int=0;\n"
 source += windows[windows.index("struct WinError {"):windows.index("fn win-ntstatus(")]
 for name in ["win-ntstatus", "win-dos-error", "win-status-from-error", "win-set-error", "win-set-status", "win-set-error-rc", "win-clear-error"]:
-    source += extract("windows.in", name) + "\n"
+    source += extract("personalities/windows.in", name) + "\n"
 for name in ["win-handle-base", "win-handle-set", "win-handle-type", "win-handle-value", "win-handle-alloc", "win-handle-free"]:
-    source += extract("windows.in", name) + "\n"
+    source += extract("personalities/windows.in", name) + "\n"
 for call, function in [("DUPLICATEHANDLE", "duplicate"), ("CLOSEHANDLE", "close")]:
     start = windows.index("  if num == WIN-CALL-" + call + " {")
     end = windows.index("\n  if num == ", start + 3)
@@ -158,16 +158,16 @@ source += "fn windows-seek(a0:Int,a1:Int,a2:Int)->Int{let num=WIN-CALL-SETFILEPO
 source = source.replace(" return 42;\n}\n", " return windows-lifetime();\n}\n", 1)
 source += "\nconst LINUX-ERANGE=-34;\nconst LINUX-EFAULT=-14;\nvar posix-cwd:Int=0;\n"
 for name in ["posix-copy-getcwd", "posix-sys-getcwd"]:
-    source += extract("posix.in", name) + "\n"
-source += extract("darwin.in", "darwin-sys-getcwd") + "\n"
-posix = (root / "components/posix.in").read_text()
+    source += extract("personalities/posix.in", name) + "\n"
+source += extract("darwin/darwin.in", "darwin-sys-getcwd") + "\n"
+posix = (root / "components/personalities/posix.in").read_text()
 start = posix.index("  if num == LINUX-SYS-GETCWD {")
 end = posix.index("\n  if num == ", start + 3)
 source += "const LINUX-SYS-GETCWD=79;\nfn linux-getcwd(a0:Int,a1:Int)->Int{let num=79;\n" + posix[start:end] + "\nreturn -99;}\n"
 for name in ["darwin-map-open-flags", "darwin-sys-read", "darwin-sys-write"]:
-    source += extract("darwin.in", name) + "\n"
+    source += extract("darwin/darwin.in", name) + "\n"
 for name in ["posix-sys-read", "posix-sys-write"]:
-    source += extract("posix.in", name) + "\n"
+    source += extract("personalities/posix.in", name) + "\n"
 for call, function in [("READFILE", "read"), ("WRITEFILE", "write")]:
     start = windows.index("  if num == WIN-CALL-" + call + " {")
     end = windows.index("\n  if num == ", start + 3)

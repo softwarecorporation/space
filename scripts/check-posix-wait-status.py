@@ -15,7 +15,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--in', dest='compiler', required=True)
 args = parser.parse_args()
 root = Path(__file__).resolve().parent.parent
-text = (root / 'components/posix.in').read_text()
+text = (root / 'components/personalities/posix.in').read_text()
 start = text.index('fn posix-sys-wait4(')
 end = text.index('\nfn ', start + 3)
 function = text[start:end]

@@ -301,7 +301,7 @@ with tempfile.TemporaryDirectory() as tmp, mmap.mmap(-1, 3*PAGE, flags=(
     harness = build / 'binder.in'
     lookups = C.c_uint64()
     harness.write_text(f'''package space.kernel
-import "{ROOT}/components/darwin-linked-bind.in"
+import "{ROOT}/components/darwin/darwin-linked-bind.in"
 const DARWIN-DYLIB-VA = {DYLIB_VA}
 fn memcmp(a: Int, b: Int, n: Int) -> Int {{
   for i in 0..n {{ if load8(a + i) != load8(b + i) {{ return load8(a + i) - load8(b + i) }} }}

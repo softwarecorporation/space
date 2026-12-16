@@ -100,7 +100,7 @@ The GDT only contains DPL0 segments (boot/multiboot.asm:416-419). Nothing in the
 - **Check**: check-dns.sh (maintained — only asserts *a* `dns:` line is printed; a crash-free OOB walk passes).
 
 #### [HIGH] memory — frame-alloc has no heap-end bound; storage path can DMA 65536 sectors into one 4 KiB page
-`frame-alloc` (components/memory.in:63-72) bumps `heap-next` without checking against `heap-end` — unlike `alloc` which panics (memory.in:3-12) — so any of its 44 call sites can silently allocate beyond physical RAM (within the 4 GiB identity map, so it corrupts whatever RAM is there). In the NVMe path, `nvme-io-submit` stores `(count - 1) & 0xFFFF` as the transfer length (components/storage.in:198) and always uses `PRP1 = storage-data-phys`, a single 4 KiB page (storage.in:190-192, 439-441). A `count == 0` request yields NLB=65535 → the controller DMAs 32 MB into a 4 KiB page, and any `count > 8` overruns it. The mailbox loop `while load64(storage-mailbox + STORAGE-OP-OFF) != 0 {}` (nvme.in:62-64) spins forever if the storage component stalls.
+`frame-alloc` (components/memory.in:63-72) bumps `heap-next` without checking against `heap-end` — unlike `alloc` which panics (memory.in:3-12) — so any of its 44 call sites can silently allocate beyond physical RAM (within the 4 GiB identity map, so it corrupts whatever RAM is there). In the NVMe path, `nvme-io-submit` stores `(count - 1) & 0xFFFF` as the transfer length (components/storage/storage.in:198) and always uses `PRP1 = storage-data-phys`, a single 4 KiB page (storage.in:190-192, 439-441). A `count == 0` request yields NLB=65535 → the controller DMAs 32 MB into a 4 KiB page, and any `count > 8` overruns it. The mailbox loop `while load64(storage-mailbox + STORAGE-OP-OFF) != 0 {}` (nvme.in:62-64) spins forever if the storage component stalls.
 
 - **Evidence**: memory.in:63-72; storage.in:190-198, 439-441; nvme.in:62-64.
 - **Repro**: `nvme-read(lba, 0, buf)` from any FS/RPC path; or force a `frame-alloc` burst past RAM.
@@ -172,7 +172,7 @@ The GDT only contains DPL0 segments (boot/multiboot.asm:416-419). Nothing in the
 - **Check**: NONE — needs check.
 
 #### [MEDIUM] filesystem — on-disk superblock/inode values are trusted; malformed disk causes unbounded allocs and OOB block I/O
-`sparkfs-init` sizes the bitmap and inode table from disk fields `total`/`ino-count` with no sanity caps (components/fs2-file.in:31-57), so a corrupted NVMe superblock can exhaust the heap via `alloc` (panic) or allocate a giant bitmap. `sf-read-block`/`sf-write-block` compute `sf-mem-disk + bno * SF-BLOCK-SIZE` with no `bno` bound (fs2-block.in:81-89, 119-128); block numbers taken from on-disk inodes (fs2-file.in:282-306, 374-401) can point anywhere in the identity map. `sf-alloc-block` iterates to `total` (fs2-block.in:193-207) without validating against the disk size.
+`sparkfs-init` sizes the bitmap and inode table from disk fields `total`/`ino-count` with no sanity caps (components/storage/fs2-file.in:31-57), so a corrupted NVMe superblock can exhaust the heap via `alloc` (panic) or allocate a giant bitmap. `sf-read-block`/`sf-write-block` compute `sf-mem-disk + bno * SF-BLOCK-SIZE` with no `bno` bound (fs2-block.in:81-89, 119-128); block numbers taken from on-disk inodes (fs2-file.in:282-306, 374-401) can point anywhere in the identity map. `sf-alloc-block` iterates to `total` (fs2-block.in:193-207) without validating against the disk size.
 
 - **Evidence**: fs2-file.in:31-57; fs2-block.in:81-89, 119-128, 193-207.
 - **Repro**: Write a crafted superblock to NVMe LBA 65536, reboot, mount.
@@ -192,7 +192,7 @@ The entire xHCI stack (~300 lines each) exists twice: kernel-linked `components/
 - **Check**: NONE — no check exercises USB keyboard key delivery.
 
 #### [MEDIUM] posix — "ELF execve" is a ring-0 jump into the load arena with no segment mapping or BSS
-`posix-elf-exec-image` validates ELF bounds then `invoke1(entry, 0)` into the raw load-arena buffer (components/posix.in:247-268): PT_LOAD segments are never copied to their vaddrs, `.bss` (memsz > filesz) is never zeroed, and the image executes at CPL0 in kernel address space with full privileges. `check-linux-elf.sh` feeds a flat `mov eax,42; ret` blob whose `entry` equals its file address — it validates the trampoline, not a real ELF. `posix-sys-execve` (posix.in:294-321) caps `pages * 4096` against the load arena but the arena itself panics on exhaustion (memory.in:164-172).
+`posix-elf-exec-image` validates ELF bounds then `invoke1(entry, 0)` into the raw load-arena buffer (components/personalities/posix.in:247-268): PT_LOAD segments are never copied to their vaddrs, `.bss` (memsz > filesz) is never zeroed, and the image executes at CPL0 in kernel address space with full privileges. `check-linux-elf.sh` feeds a flat `mov eax,42; ret` blob whose `entry` equals its file address — it validates the trampoline, not a real ELF. `posix-sys-execve` (posix.in:294-321) caps `pages * 4096` against the load arena but the arena itself panics on exhaustion (memory.in:164-172).
 
 - **Evidence**: posix.in:240-292; scripts/check-linux-elf.sh (embedded flat blob).
 - **Check**: check-linux-elf.sh / check-execve-sci.sh (maintained — toy payloads only).
