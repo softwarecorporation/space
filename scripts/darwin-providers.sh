@@ -1,5 +1,20 @@
 #!/usr/bin/env bash
 # Build Space's guest libraries and return their boot records in darwin_providers.
+compile_darwin_in_provider() {
+  local src_in=$1 entry=$2 out_obj=$3 name=$4 in_bin inaug_dir
+  in_bin=${IN:-}
+  if [[ -z $in_bin ]]; then
+    source "$script_dir/inauguration-dir.sh"
+    inaug_dir="$(inauguration_dir "$space_dir")" || return
+    in_bin="$inaug_dir/in-cli/target/release/in"
+    [[ -x $in_bin ]] || cargo build --release -q --manifest-path "$inaug_dir/in-cli/Cargo.toml" >&2 || return
+  fi
+  "$in_bin" compile --path "$src_in" --entry "$entry" \
+    --target native --target-triple x86_64-unknown-none --linkage static-lib \
+    --out "$out_obj" >/dev/null || { echo "Failed to compile Darwin provider: $name" >&2; return 1; }
+  printf '%s\n' "$out_obj"
+}
+
 build_darwin_providers() {
   local out=$1 script_dir space_dir services in_bin inaug_dir spec name src base abi pic opt limit body defines image obj
   script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -46,21 +61,12 @@ build_darwin_providers() {
           defines+=(-DSPACE_CF_CATALOG=1)
           body+=(-I"$ZLIB_DIR" "$services/darwin-asset-catalog.c" "$services/darwin-catalog-imports.c")
         fi ;;
-      applicationservices) base=0x50006000; body=(-Wl,--defsym,provider_tag=0x50006ffc) ;;
+      applicationservices) base=0x50006000; body=(-Wl,--defsym,provider_tag=0x50006ffc)
+        obj=$(compile_darwin_in_provider "$src.in" CopyProcessName "$out/$name-body.o" "$name") || return ;;
       carbon) base=0x50009000; opt=-Oz; limit=8192; body=(-Wl,--defsym,provider_body=0x50181000) ;;
       coreservices) base=0x5000b000; opt=-Oz ;;
       iokit) base=0x5004d000
-        in_bin=${IN:-}
-        if [[ -z $in_bin ]]; then
-          source "$script_dir/inauguration-dir.sh"
-          inaug_dir="$(inauguration_dir "$space_dir")" || return
-          in_bin="$inaug_dir/in-cli/target/release/in"
-          [[ -x $in_bin ]] || cargo build --release -q --manifest-path "$inaug_dir/in-cli/Cargo.toml" >&2 || return
-        fi
-        "$in_bin" compile --path "$src.in" --entry IODataQueueDequeue \
-          --target native --target-triple x86_64-unknown-none --linkage static-lib \
-          --out "$out/$name-body.o" >/dev/null || { echo "Failed to compile Darwin provider: $name" >&2; return 1; }
-        obj="$out/$name-body.o" ;;
+        obj=$(compile_darwin_in_provider "$src.in" IODataQueueDequeue "$out/$name-body.o" "$name") || return ;;
     esac
     if [[ -n $base ]]; then
       abi="$src.S"; pic=-fno-pic

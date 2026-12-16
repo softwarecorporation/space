@@ -1,0 +1,125 @@
+// Process Manager sees only the current Darwin activation. A serial number
+// is an opaque identity, not an AX grant or a host process handle.
+
+package space.darwin.applicationservices
+
+// Carbon / Process Manager status codes:
+//   -50   paramErr
+//   -108  memFullErr
+//   -600  procNotFound
+//   2     kCurrentProcess
+
+extern c fn as_call3(target: Int, a0: Int, a1: Int, a2: Int) -> Int;
+
+fn as-bytes-eq(a: Int, b: Int, length: Int) -> Int {
+  let i = 0
+  while i < length {
+    if load8(a + i) != load8(b + i) {
+      return 0
+    }
+    i = i + 1
+  }
+  return 1
+}
+
+// Look only in the selected provider's immutable header, never caller exports.
+// In static-lib objects, .in String literals carry an 8-byte length header
+// followed by NUL-terminated UTF-8 bytes at +8.
+fn as-provider-lookup(base: Int, name: Int) -> Int {
+  // "SPDYLIB1" little-endian
+  if load64(base) != 0x3142494c59445053 {
+    return 0
+  }
+  let length = load64(name) + 1
+  let bytes = name + 8
+  let count = load32(base + 12)
+  if count > 510 {
+    return 0
+  }
+  let idx = 0
+  while idx < count {
+    let key = load32(base + 16 + idx * 8)
+    let entry = load32(base + 20 + idx * 8)
+    if key <= 4096 - length && entry < 4096 {
+      if as-bytes-eq(base + key, bytes, length) != 0 {
+        return base + entry
+      }
+    }
+    idx = idx + 1
+  }
+  return 0
+}
+
+fn as-sign-ext32(v: Int) -> Int {
+  let low = v & 0xffffffff
+  if low >= 0x80000000 {
+    return low - 0x100000000
+  }
+  return low
+}
+
+fn as-current-pid() -> Int {
+  let get-pid = as-provider-lookup(0x50000000, "_getpid")
+  if get-pid == 0 {
+    return -1
+  }
+  return as-sign-ext32(invoke-native(get-pid))
+}
+
+fn GetProcessForPID(pid: Int, out: Int) -> Int {
+  if out == 0 {
+    return -50
+  }
+  let p = as-sign-ext32(pid)
+  if p <= 0 || p != as-current-pid() {
+    return -600
+  }
+  store32(out, 1)
+  store32(out + 4, p)
+  return 0
+}
+
+fn CopyProcessName(psn: Int, out: Int) -> Int {
+  if psn == 0 || out == 0 {
+    return -50
+  }
+  let pid = as-current-pid()
+  let hi = load32(psn)
+  let lo = load32(psn + 4)
+  if pid <= 0 || !((hi == 1 && lo == pid) || (hi == 0 && lo == 2)) {
+    return -600
+  }
+  // Use the immutable executable_path, not the shell's argv[0] alias.
+  let name = 0x4ffff010
+  let p = name
+  while load8(p) != 0 {
+    if load8(p) == 47 {
+      name = p + 1
+    }
+    p = p + 1
+  }
+  if load8(name) == 0 || (load32(0x4ffffff8) & 128) == 0 {
+    return -50
+  }
+  p = name
+  while load8(p) != 0 {
+    if load8(p) > 127 {
+      return -50
+    }
+    p = p + 1
+  }
+  // CF has no startup entry (table[2] == 0).
+  if load32(0x500d0008) != 0 {
+    return -50
+  }
+  let create = as-provider-lookup(0x500d0000, "_CFStringCreateWithCString")
+  if create == 0 {
+    return -50
+  }
+  let value = as_call3(create, 0, name, 0x08000100)
+  if value == 0 {
+    return -108
+  }
+  store64(out, value)
+  return 0
+}

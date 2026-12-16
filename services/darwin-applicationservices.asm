@@ -226,8 +226,15 @@ create_name: db '_AXValueCreate',0
 process_name: db '_GetProcessForPID',0
 copy_name: db '_CopyProcessName',0
 extern GetProcessForPID, CopyProcessName
+global as_call3
 process: jmp GetProcessForPID
 copy_process: jmp CopyProcessName
+as_call3:
+    mov rax, rdi
+    mov rdi, rsi
+    mov rsi, rdx
+    mov rdx, rcx
+    jmp rax
 
 section .provider_tag progbits alloc noexec nowrite align=1
 db 'AXW1'                       ; shared slot reservation and immutable AX payloads
