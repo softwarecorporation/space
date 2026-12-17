@@ -144,8 +144,7 @@ def capture(mon_sock, ppm_path, png_path):
     raise RuntimeError(f"screendump did not finish {ppm_path}")
 
 
-def main():
-    args = parse_args()
+def check_shells(args, short_tiles):
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     serial_sock_path = out_dir / "serial.sock"
@@ -188,7 +187,6 @@ def main():
 
         buf = [""]
         wait_for(serial, buf, "space> ", timeout=35.0)
-        print("[1/7] Booted standard.bin to shell")
 
         def send_and_wait_frame(payload: bytes, wait_text: str = "desktop-sci: frame done"):
             buf[0] = ""
@@ -233,6 +231,36 @@ def main():
             mouse("mouse_button 1", marker)
             mouse("mouse_button 0")
 
+        selected = (228, 228, 231)
+        if short_tiles:
+            # Each first search gets the short third tile in the right column.
+            send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
+            send_and_wait_frame(b"clocks\r", "bar=0 q=6 focus=Clocks")
+            idle = shot("alpenglowed-clocks")
+            assert idle.getpixel((1555, 957)) == selected
+            label = idle.region(1570, 946, 54, 22)
+            zero = idle.region(1575, 875, 175, 44)
+            click(1555, 957, "focus=Clocks")
+            shot("alpenglowed-running", lambda f: (
+                f.region(1570, 946, 54, 22) != label and f.region(1575, 875, 175, 44) != zero))
+            click(1555, 957, "focus=Clocks")
+            shot("alpenglowed-paused", lambda f: (
+                f.region(1570, 946, 54, 22) == label and f.region(1575, 875, 175, 44) != zero))
+            click(1765, 957, "focus=Clocks")
+            shot("alpenglowed-reset", lambda f: f.region(1575, 875, 175, 44) == zero)
+            send_and_wait_frame(b"\x11", "desktop-sci: exited")
+
+            send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
+            send_and_wait_frame(b"graph\r", "bar=0 q=5 focus=Component Graph")
+            graph = shot("alpenglowed-graph")
+            for y in (993, 1019):
+                assert max(graph.region(1004, y, 500, 18)) > 140, "missing app capability row"
+            send_and_wait_frame(b"\x11", "desktop-sci: exited")
+            serial.close()
+            mon.close()
+            return
+
+        print("[1/7] Booted standard.bin to shell")
         # Launch Orbit desktop
         buf[0] = ""
         serial.sendall(b"desktop orbit\n")
@@ -269,8 +297,8 @@ def main():
         buf[0] = ""
         mon_cmd(mon, "sendkey down")
         wait_for(serial, buf, "ov=1 qs=0 cal=0 bar=1 q=2", timeout=5.0)
-        selected = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-selected.png")
-        assert selected.getpixel((960, 212)) == (66, 66, 72), "second result not selected"
+        results = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-selected.png")
+        assert results.getpixel((960, 212)) == (66, 66, 72), "second result not selected"
         send_and_wait_frame(b"\r", "ov=0 qs=0 cal=0 bar=1 q=0 focus=Text Editor")
         move(860, 400)
         new = shot("editor-new")
@@ -393,7 +421,6 @@ def main():
         send_and_wait_frame(b"\x07\x0fsettings\r", "m=0 ov=0 qs=0 cal=0 bar=1 q=0 focus=Settings")
         capture(mon, out_dir / "frame.ppm", out_dir / "gnome-settings.png")
         click(460, 300, "focus=Settings")
-        selected = (228, 228, 231)
         graphite = shot("appearance-graphite", lambda f: f.getpixel((900, 349)) == selected)
         for name, y, terminal in [("lunar", 397, (8, 8, 10)), ("dusk", 445, (32, 32, 38))]:
             click(800, y, "focus=Settings")
@@ -594,8 +621,15 @@ def main():
         send_and_wait_frame(b"desktop alpenglowed\n", "desktop-sci: frame ready")
         send_and_wait_frame(b"settings\r", "bar=0 q=8 focus=Settings")
         pointer = (960, 540)
+        click(1060, 850, "bar=0 q=8 focus=Settings")
+        shot("switch-desktop-shell", lambda f: f.getpixel((1380, 1028)) == selected)
+        click(1260, 1028, "focus=Settings")
+        shot("alpenglowed-floating", lambda f: f.getpixel((1206, 1028)) == selected and
+             f.getpixel((1380, 1028)) != selected)
+        click(1450, 1028, "focus=Settings")
+        shot("alpenglowed-retiled", lambda f: f.getpixel((1206, 1028)) != selected and
+             f.getpixel((1380, 1028)) == selected)
         for name, x, y, expected in [
-            ("desktop-shell", 1060, 850, "bar=0 q=8 focus=Settings"),
             ("reselect", 1695, 890, "m=1 ov=0 qs=0 cal=0 bar=0 q=8 focus=Settings"),
             ("gnome", 1330, 890, "m=0 ov=0 qs=0 cal=0 bar=0 q=0 focus=Settings"),
             ("alpenglowed", 1695, 890, "m=1 ov=0 qs=0 cal=0 bar=1 q=0 focus=Settings selection=0"),
@@ -621,4 +655,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    args = parse_args()
+    # A fifth desktop load in one boot exhausts the SCI export registry.
+    check_shells(args, short_tiles=True)
+    check_shells(args, short_tiles=False)
