@@ -1,0 +1,2 @@
+button @click="edit" text-center text-[13px] text-[#e4e4e7]
+  "{label}"

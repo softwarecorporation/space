@@ -1,0 +1,4 @@
+package space.app
+
+// Native View IR from ui/files-open.crepus via scripts/crepus_view.py.
+const VIEW-FILES-OPEN = "{\"version\":7,\"root\":[{\"kind\":\"button\",\"label\":\"\",\"labelParts\":[{\"kind\":\"expr\",\"value\":\"label\"}],\"onClick\":\"open\",\"style\":{\"classes\":[\"text-center\",\"text-[13px]\",\"text-[#e4e4e7]\"],\"fontSize\":13.0,\"textAlign\":\"center\",\"foregroundColor\":\"#e4e4e7\"}}]}"

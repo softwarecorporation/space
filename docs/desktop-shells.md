@@ -60,10 +60,12 @@ switches between shells.
 
 1. **Terminal**: interactive command shell (`ls`, `cat`, `write`, `rm`, `calc`,
    `mem`, `uptime`, `date`, `tile`, `float`, `open`).
-2. **Files**: split-view SparkFS browser with live directory listing, file preview,
-   `+ New File`, and `Delete Selected`.
-3. **Text Editor**: start in `/notes.txt` or press Ctrl+E on a text file in
-   Files. Click a tab or use Ctrl+N and Ctrl+P to switch documents. Each tab
+2. **Files**: preview, create and delete files on SparkFS. Choose Open or
+   press Enter for Reader or Hex Inspector. For text files under 16 KiB,
+   choose Edit beside Open or press Ctrl+E. Narrow windows hide the Edit
+   label but keep the shortcut.
+3. **Text Editor**: start in `/notes.txt` or edit a file from Files.
+   Click a tab or use Ctrl+N and Ctrl+P to switch documents. Each tab
    keeps its edits, caret and scroll position. An asterisk marks unsaved edits.
    Press Ctrl+S or click the Ctrl+S hint to save the active file to SparkFS.
    Click to place the caret or use arrows, Home and End. Backspace and Delete

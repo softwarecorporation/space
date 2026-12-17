@@ -1,6 +1,8 @@
 package space.app
 
 import "appearance-preset.generated.in"
+import "files-open.generated.in"
+import "files-edit.generated.in"
 import "desktop-radix.in"
 import "desktop-calendar.in"
 import "desktop-editor.in"
@@ -515,6 +517,36 @@ fn files-first-row(ch: Int) -> Int {
   return 0
 }
 
+fn files-can-edit() -> Int {
+  if files-count == 0 || files-binary != 0 { return 0 }
+  if load32(files-types + files-sel * 4) == DSF-TYPE-DIR { return 0 }
+  if load64(files-sizes + files-sel * 8) >= NOTES-MAX { return 0 }
+  return 1
+}
+
+fn files-edit-selected() -> void {
+  if files-can-edit() == 0 { return }
+  notes-open(files-names + files-sel * FILES-NAME-LEN)
+  wm-open-app(APP-NOTES)
+  return
+}
+
+fn files-actions(x: Int, y: Int, w: Int, mx: Int, my: Int) -> void {
+  if w < 320 || files-count == 0 { return }
+  let open-x = x + w - 208
+  let edit-x = open-x - 108
+  let edit = w >= 416 && files-can-edit() != 0
+  if mx < 0 {
+    view-paint(VIEW-FILES-OPEN, open-x, y, 108, 26, desk-cstr-ptr("Open  Enter"), 0, 0)
+    if edit { view-paint(VIEW-FILES-EDIT, edit-x, y, 108, 26, desk-cstr-ptr("Edit  Ctrl+E"), 0, 0) }
+  } else if view-hit(VIEW-FILES-OPEN, open-x, y, 108, 26, mx, my, "open") != 0 {
+    files-open-selected()
+  } else if edit && view-hit(VIEW-FILES-EDIT, edit-x, y, 108, 26, mx, my, "edit") != 0 {
+    files-edit-selected()
+  }
+  return
+}
+
 fn app-render-files(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   let sb-w = 172
   if cw < 560 { sb-w = 136 }
@@ -547,10 +579,7 @@ fn app-render-files(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
   // Breadcrumb bar
   desk-fill-rrect(mx, cy + 12, mw, 34, 8, app-card-bg())
   desk-text(mx + 14, cy + 21, desk-cstr-ptr("SparkFS  /"), 14, app-fg())
-  if mw >= 320 && files-count > 0 {
-    desk-fill-rrect(mx + mw - 208, cy + 16, 108, 26, 6, app-bg())
-    desk-text-center(mx + mw - 208, cy + 21, 108, desk-cstr-ptr("Open  Enter"), 13, app-fg())
-  }
+  files-actions(mx, cy + 16, mw, -1, -1)
   desk-text-dec(mx + mw - 78, cy + 22, files-count, 13, app-muted())
   desk-text(mx + mw - 54, cy + 22, desk-cstr-ptr("items"), 13, app-muted())
 
@@ -639,8 +668,8 @@ fn app-click-files(cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) -> void
   // File list row selection
   let lx = cx + sb-w + 16
   let mw = cw - sb-w - 32
-  if mw >= 320 && mx >= lx + mw - 208 && mx < lx + mw - 100 && my >= cy + 16 && my < cy + 42 {
-    files-open-selected()
+  if my >= cy + 16 && my < cy + 42 {
+    files-actions(lx, cy + 16, mw, mx, my)
     return
   }
   let list-w = (mw * 52) / 100
@@ -1261,11 +1290,7 @@ fn app-click(role: Int, cx: Int, cy: Int, cw: Int, ch: Int, mx: Int, my: Int) ->
 
 fn app-key(role: Int, ch: Int) -> void {
   if role == APP-FILES && files-count > 0 {
-    if ch == 5 && files-binary == 0 && load32(files-types + files-sel * 4) != DSF-TYPE-DIR {
-      notes-open(files-names + files-sel * FILES-NAME-LEN)
-      wm-open-app(APP-NOTES)
-      return
-    }
+    if ch == 5 { files-edit-selected(); return }
     if ch == 10 || ch == 13 { files-open-selected(); return }
     if ch == 128 && files-sel > 0 { files-sel -= 1 }
     else if ch == 131 && files-sel + 1 < files-count { files-sel += 1 }

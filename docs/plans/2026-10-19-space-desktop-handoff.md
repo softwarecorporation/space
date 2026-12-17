@@ -260,3 +260,8 @@ the centered title check above. The desktop shell gate edits `notes.txt`,
 opens `README.md` from Files, switches back by pointer and keyboard, then
 checks the saved text through `cat`, `wc` and Reader. Switching beyond the
 first visible group of tabs remains unverified.
+
+Files now binds separate Crepus `edit` and `open` buttons in the path bar.
+The packager checks each action against its template. The desktop gate
+clicks Edit in both shells and checks that a binary selection removes the
+action and leaves Enter routed to Hex Inspector.

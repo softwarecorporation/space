@@ -10,7 +10,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 OWNERS = {
     'display': ('space.display', ('launcher-row', 'launcher-empty', 'launcher-footer', 'launcher-search')),
-    'desktop': ('space.app', ('appearance-preset', 'files-open', 'files-row', 'gnome-result', 'alp-result',
+    'desktop': ('space.app', ('appearance-preset', 'files-open', 'files-edit', 'files-row', 'gnome-result', 'alp-result',
                               'calendar-day', 'calendar-label', 'calendar-control', 'radix-row', 'radix-hint', 'task-row',
                               'editor-tab', 'editor-status',
                               'reader-header', 'reader-status', 'reader-message')),
@@ -85,7 +85,6 @@ def validate(node):
         require(s.get('inputType', 'text') in ('search', 'text'), 'unsupported input type')
     elif kind == 'button':
         keys(node, 'kind label labelParts onClick style')
-        require(node['onClick'] == 'open', 'unbound button action')
         require(node['label'] == '' and node['labelParts'] == [{'kind': 'expr', 'value': 'label'}],
                 'expected a bound label')
         s = style(node, 'fontSize foregroundColor backgroundColor cornerRadius textAlign')
@@ -100,7 +99,9 @@ def embed(path, package):
     require(type(ir['version']) is int and ir['version'] == 7, f"unsupported View IR version {ir['version']}")
     node, = ir['root']
     validate(node)
-    require((node['kind'] == 'button') == (path.stem == 'files-open'), 'control does not match host bindings')
+    action = {'files-open': 'open', 'files-edit': 'edit'}.get(path.stem)
+    require((node['kind'] == 'button') == (action is not None) and node.get('onClick') == action,
+            'control does not match host bindings')
     require((node['kind'] == 'input') == (path.stem == 'launcher-search'), 'input does not match host bindings')
     data = json.dumps(ir, separators=(',', ':'), ensure_ascii=False)
     require('\\' not in data and len(data.encode()) <= 8192, 'expected compact IR without escaped strings, at most 8192 bytes')

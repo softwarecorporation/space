@@ -505,7 +505,7 @@ fn desk-text-w(s: Int, px: Int) -> Int {
 
 // Native View IR borrows SCI-local labels. Only glyphs cross the kernel boundary.
 fn view-bind(key: Int, title: Int, detail: Int, selected: Int) -> Int {
-  if view-is(key, "title") != 0 { return title }
+  if view-is(key, "title") != 0 || view-is(key, "label") != 0 { return title }
   if view-is(key, "detail") != 0 { return detail }
   if view-is(key, "selected") != 0 { return selected }
   return 0
