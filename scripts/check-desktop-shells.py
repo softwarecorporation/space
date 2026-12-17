@@ -72,6 +72,14 @@ class Frame:
                         for row in range(y, y + height))
 
 
+def check_terminal_header(frame, x, y, width, height):
+    background = frame.getpixel((x + 50, y + height + 3))
+    assert all(frame.getpixel((x + 50, row)) == background for row in range(y + 2, y + height + 1)), "header seam"
+    ink = [col for col in range(x + 100, x + width - 100)
+           if any(frame.getpixel((col, row))[0] > 100 for row in range(y + 2, y + height))]
+    assert ink and abs(min(ink) + max(ink) + 1 - (2 * x + width)) <= 4, "terminal title off center"
+
+
 def check_top_bar(frame):
     assert frame.getpixel((500, 1)) == frame.getpixel((500, 10)) == (8, 8, 10), "expected flat dark bar"
     assert frame.getpixel((1500, 10))[0] > frame.getpixel((500, 10))[0], "opaque top bar"
@@ -234,6 +242,7 @@ def main():
         img_gnome = capture(mon, out_dir / "frame.ppm", out_dir / "gnome-desktop.png")
         assert img_gnome.size == (1920, 1080), f"unexpected size {img_gnome.size}"
         check_top_bar(img_gnome)
+        check_terminal_header(img_gnome, 90, 96, 760, 38)
         print("[2/7] Captured Orbit desktop (1920x1080)")
 
         # Orbit Activities Overview (Ctrl+O)
@@ -398,6 +407,7 @@ def main():
         # Dismiss Alpenglowed Command Bar (Esc) -> 2-Column Tiled Workspace
         send_and_wait_frame(b"\x1b", "m=1 ov=0 qs=0 cal=0 bar=0")
         tiled = capture(mon, out_dir / "frame.ppm", out_dir / "alpenglowed-tiled.png")
+        check_terminal_header(tiled, 14, 46, 939, 32)
         wide = key_frame("meta_l-right", "split=60", "alpenglowed-wide")
         assert wide.getpixel((1050, 250)) == tiled.getpixel((750, 250)) != tiled.getpixel((1050, 250))
         key_frame("meta_l-left", "split=50", "alpenglowed-balanced")

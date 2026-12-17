@@ -527,6 +527,19 @@ fn view-text(x: Int, cy: Int, right: Int, s: Int, px: Int, color: Int) -> void {
   return
 }
 
+fn desk-window-header(idx: Int, radius: Int, color: Int, inset: Int) -> void {
+  let win = windows[idx]
+  let bg = app-bg()
+  if win.role == APP-TERMINAL { bg = terminal-bg() }
+  if win.role == APP-NOTES { bg = app-sidebar-bg() }
+  let h = desk-titlebar-h()
+  desk-fill-rrect-top(win.x, win.y, win.width, h + 1, radius, bg)
+  if desk-text-w(win.title, 15) <= win.width - inset * 2 {
+    desk-text-center(win.x, win.y + (h - 15) / 2, win.width, win.title, 15, color)
+  }
+  return
+}
+
 fn desk-text-center(x: Int, y: Int, w: Int, s: Int, px: Int, color: Int) -> void {
   let tw = desk-text-w(s, px)
   let tx = x + (w - tw) / 2

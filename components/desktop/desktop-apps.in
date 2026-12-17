@@ -470,12 +470,15 @@ fn term-exec-cmd(cmd: Int) -> void {
   return
 }
 
+fn terminal-bg() -> Int {
+  if desk-wall-idx == 1 { return UI-CANVAS }
+  if desk-wall-idx == 2 { return 0x00202026 }
+  if desk-shell-mode == SHELL-ALPENGLOWED { return 0x00131316 }
+  return 0x001A1A1E
+}
+
 fn app-render-terminal(cx: Int, cy: Int, cw: Int, ch: Int) -> void {
-  let bg = 0x1A1A1E
-  if desk-shell-mode == SHELL-ALPENGLOWED { bg = 0x00131316 }
-  if desk-wall-idx == 1 { bg = UI-CANVAS }
-  if desk-wall-idx == 2 { bg = 0x00202026 }
-  desk-fill(cx, cy, cw, ch, bg)
+  desk-fill(cx, cy, cw, ch, terminal-bg())
   let cell = desk-mono-cell()
   let max-cols = (cw - 28) / cell
   if max-cols < 20 { max-cols = 20 }

@@ -35,6 +35,9 @@ as the regression baseline. When `app-desktop.sci` is packed into `standard.bin`
     tiled retiling when restoring minimized windows.
 
 Both shells center the RTC date and time on the display in a 32 px top bar.
+Window titles center on the full window width, independent of icons and controls.
+The header continues the app background or editor toolbar. Focus changes the
+border and title contrast without recoloring the header.
 Frosted surfaces sample the backdrop four times per four pixels and add 1/16
 of the average luminance to the dark tint. For memory, open System Monitor:
 **Kernel heap free** measures unallocated kernel heap, not desktop memory use.

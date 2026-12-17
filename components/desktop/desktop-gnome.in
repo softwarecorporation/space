@@ -215,27 +215,19 @@ fn gnome-render-window(idx: Int) -> void {
   let ww = windows[idx].width
   let wh = windows[idx].height
   let role = windows[idx].role
-  let title = windows[idx].title
   let focused = 0
   if idx == wm-focused { focused = 1 }
   let maxd = windows[idx].placement
   let rad = UI-RADIUS-SM
   if maxd != 0 { rad = 0 }
 
-  let hb-col = UI-SURFACE
   let bd-col = 0x0036363A
   let ttl-col = 0xA6A6AA
   if focused != 0 {
-    hb-col = UI-RAISED
     bd-col = 0x004B4B50
     ttl-col = 0x00FFFFFF
   }
-
-  // Body & rounded headerbar
-  desk-glass(wx, wy, ww, UI-HEADER-MD, rad, hb-col)
-  desk-hline(wx + 1, wy + UI-HEADER-MD, ww - 2, 0x001A1A1C)
-
-  desk-text-center(wx + 44, wy + 11, ww - 144, title, 15, ttl-col)
+  desk-window-header(idx, rad, ttl-col, 100)
 
   // Minimize, maximize/restore and close.
   let by = wy + UI-HEADER-MD / 2

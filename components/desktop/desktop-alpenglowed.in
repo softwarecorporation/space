@@ -116,13 +116,10 @@ fn alp-render-window(idx: Int) -> void {
 
   let bd = ALP-BORDER
   if focused != 0 { bd = UI-ACTIVE }
-  desk-glass(wx, wy, ww, UI-HEADER-SM, 10, ALP-SURFACE)
-  desk-hline(wx + 1, wy + UI-HEADER-SM, ww - 2, ALP-DIVIDER)
-
-  desk-draw-icon(role, wx + 10, wy + 7, 18)
   let ttl-col = ALP-TEXT-SEC
   if focused != 0 { ttl-col = UI-TEXT }
-  desk-text(wx + 36, wy + 8, windows[idx].title, 14, ttl-col)
+  desk-window-header(idx, 10, ttl-col, 36)
+  desk-draw-icon(role, wx + 10, wy + 7, 18)
 
   desk-text-center(wx + ww - 28, wy + 8, 20, desk-cstr-ptr("×"), 15, ALP-TEXT-SEC)
 
