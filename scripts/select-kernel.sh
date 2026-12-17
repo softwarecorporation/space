@@ -18,7 +18,7 @@ else
   mkdir -p "$build_dir"
   KERNEL_BIN="$build_dir/kernel.bin"
   "${NASM:-nasm}" -f bin "$space_dir/boot/multiboot.asm" -o "$build_dir/trampoline.bin" >&2
-  [[ $(wc -c < "$build_dir/trampoline.bin") = 4096 ]] || { echo 'invalid trampoline size' >&2; exit 1; }
+  [[ $(wc -c < "$build_dir/trampoline.bin") -eq 4096 ]] || { echo 'invalid trampoline size' >&2; exit 1; }
   "$in" compile --path "$space_dir/kernel/kernel-root.in" --entry kernel-entry --emit boot \
     --trampoline "$build_dir/trampoline.bin" --target native \
     --target-triple x86_64-unknown-none --linkage static-lib --out "$KERNEL_BIN" >&2

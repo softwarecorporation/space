@@ -72,13 +72,14 @@ build_darwin_providers() {
     esac
     if [[ -n $base ]]; then
       abi="$src.S"; pic=-fno-pic
+      # Bash 3.2 treats empty arrays as unset under nounset.
       if [[ -f $src.asm ]]; then
-        "${NASM:-nasm}" "${defines[@]}" -I "$services/" -I "$out/" -f elf64 "$src.asm" -o "$out/$name-abi.o"
+        "${NASM:-nasm}" ${defines[@]+"${defines[@]}"} -I "$services/" -I "$out/" -f elf64 "$src.asm" -o "$out/$name-abi.o"
         abi="$out/$name-abi.o"; pic=-fpie
       fi
       "${CLANG:-clang}" -target x86_64-linux-gnu -fuse-ld=bfd -std=c11 "$opt" -Wall -Wextra -Werror \
         -ffreestanding "$pic" -fno-stack-protector -mno-red-zone -nostdlib -static \
-        "${defines[@]}" "${body[@]}" -Wl,"--build-id=none,--defsym,provider_base=$base,--defsym,provider_limit=$limit,-T,$services/darwin-provider.ld" \
+        ${defines[@]+"${defines[@]}"} ${body[@]+"${body[@]}"} -Wl,"--build-id=none,--defsym,provider_base=$base,--defsym,provider_limit=$limit,-T,$services/darwin-provider.ld" \
         "$abi" "${obj:-$src.c}" -o "$image" || { echo "Failed to build Darwin provider: $name" >&2; return 1; }
       if [[ $image != "$out/$name.bin" ]]; then
         objcopy -O binary -j .header -j .body "$image" "$out/$name.bin" || return

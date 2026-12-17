@@ -42,12 +42,12 @@ EXPECTED="$4"
 KIND="${5:-serial}"
 SERIAL_LOG="$BUILD_DIR/$FIXTURE-serial.log"
 if [ "$KIND" = no-adapter ]; then SERIAL_LOG="$BUILD_DIR/$FIXTURE-no-adapter.log"; fi
-defines=()
+set -- -I "$SPACE_DIR/fixtures/" -f bin "$SPACE_DIR/fixtures/$FIXTURE.asm" -o "$BUILD_DIR/fixture.bin"
 if [ "$KIND" = stdin ]; then
-  defines=(-DINTERACTIVE)
+  set -- -DINTERACTIVE "$@"
   SERIAL_LOG="$BUILD_DIR/$FIXTURE-stdin.log"
 fi
-"$NASM" "${defines[@]}" -I "$SPACE_DIR/fixtures/" -f bin "$SPACE_DIR/fixtures/$FIXTURE.asm" -o "$BUILD_DIR/fixture.bin"
+"$NASM" "$@"
 if [[ $ABI == windows && ( $KIND == serial || $KIND == stdin ) ]]; then
   "$NASM" -f bin "$SPACE_DIR/services/windows-console.asm" -o "$BUILD_DIR/console.bin"
 fi
