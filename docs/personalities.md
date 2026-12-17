@@ -3111,12 +3111,18 @@ immediate `LSL` count. The fixtures combine `0xa5` and `0x3c` in the high
 or low byte and exit 36, 153 and 189 respectively.
 
 `AND`, `EOR`, `ORR`, `MOV`, `ADD` and `SUB` accept register operands with
-immediate `LSL` (0–31), `LSR` or `ASR` (1–32). An encoded zero means 32
-for both right shifts. Shifting `0xa5000000` right by one gives a high byte
-of `0x52` with `LSR` and `0xd2` with `ASR`, which copies bit 31. Static
+immediate `LSL` (0–31), `LSR` or `ASR` (1–32), and `ROR` (1–31). An encoded
+zero means 32 for `LSR` and `ASR`. Shifting `0xa5000001` right by one gives
+a high byte of `0x52` with `LSR` and `0xd2` with `ASR`, which copies bit 31.
+Rotating `0x25000001` right by one yields a high byte of `0x92`. Static
 Mach-O fixtures also check counts 31 and 32 and both signs. The interpreter
 rejects conditional execution, flag updates, PC destinations, register-specified
-counts, `ROR` and `RRX` for these instructions. `BIC` remains immediate-only.
+counts and `RRX` for these instructions. `BIC` remains immediate-only.
+
+Unconditional `BX` accepts aligned A32 targets within executable text. A
+fixture calls a leaf with `BL` and returns with `BX LR`. `B`, `BL` and `BX`
+validate the destination before updating PC or LR. Branches consume the
+same instruction budget as arithmetic. Thumb and `BLX` remain unsupported.
 
 The check also executes Sudoku's first five A32 instructions in a static fixture. It
 supplies its own argument count and checks that the post-index load, shifted

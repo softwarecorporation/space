@@ -115,9 +115,10 @@ for op, result in [('and', 0x24), ('eor', 0x99), ('orr', 0xbd)]:
         {op} r0, r1, r2, lsl #2'''), f'interpreted ARM exit {result}')
 
 # Exit reports only the low byte. Inspect the top byte for shifts by one.
-for shift, result in [('lsr', 0x52), ('asr', 0xd2)]:
+for shift, high, result in [('lsr', 0xa5, 0x52), ('asr', 0xa5, 0xd2), ('ror', 0x25, 0x92)]:
     fixture(f'{shift}-1', asm(f'''
-        mov r2, #0xa5000000
+        mov r2, #{high << 24}
+        orr r2, r2, #1
         mov r2, r2, {shift} #1
         str r2, [sp, #-4]
         ldrb r0, [sp, #-1]'''), f'interpreted ARM exit {result}')
@@ -130,6 +131,8 @@ for label, instr, result in [
         ('asr-32', 'sub r0, r1, r2, asr #32', 0x36),
         ('asr-positive-32', 'mov r0, r1, asr #32', 0),
         ('asr-positive', 'mov r0, r1, asr #28', 6),
+        ('ror-31', 'mov r0, r2, ror #31', 0x0f),
+        ('orr-ror', 'orr r0, r1, r2, ror #28', 0x7f),
         ('and-asr', 'and r0, r1, r2, asr #28', 0x30),
         ('eor-asr', 'eor r0, r1, r2, asr #28', 0xcf),
         ('orr-lsr', 'orr r0, r1, r2, lsr #28', 0x3f)]:
@@ -256,14 +259,36 @@ for label, instr in [('pre-alias', '.long 0xe5a11004'),  # str r1,[r1,#4]!
                      ('flag-setting', 'bics r0, r0, #7'),
                      ('and-flags', 'ands r0, r1, #7'),
                      ('eor-shift-register', 'eor r0, r1, r2, lsl r3'),
-                     ('orr-ror', 'orr r0, r1, r2, ror #2'),
+                     ('ror-register', 'orr r0, r1, r2, ror r3'),
+                     ('ror-flags', 'movs r0, r1, ror #1'),
                      ('rrx', 'mov r0, r1, rrx'),
+                     ('blx-register', 'blx lr'),
+                     ('bx-conditional', 'bxne lr'),
                      ('and-conditional', 'andne r0, r1, r2'),
                      ('orr-pc', '.long 0xe381f001'),  # orr pc,r1,#1
                      ('bic-register', 'bic r0, r0, r1'),
                      ('register-offset', 'ldr r0, [sp, r1]'),
                      ('byte-load-pc', '.long 0xe5ddf000'), ('store-pc', 'str pc, [sp, #-4]')]:
     fixture(label, asm(instr), 'unsupported ARM instruction')
+fixture('bx-return', asm('''
+    bl Lleaf
+    add r0, r0, #7
+    b Ldone
+Lleaf:
+    mov r0, #36
+    bx lr
+Ldone:'''), 'interpreted ARM exit 43')
+fixture('bx-register', asm('''
+    add r1, pc, #4
+    bx r1
+    .long 0
+    mov r0, #57'''), 'interpreted ARM exit 57')
+fixture('bx-loop', asm('sub r1, pc, #4\nbx r1'), 'ARM instruction budget exhausted')
+for label, instr in [('bx-thumb', 'add r1, pc, #1\nbx r1'),
+                     ('bx-unaligned', 'add r1, pc, #2\nbx r1'),
+                     ('bx-stack', 'bx sp'),
+                     ('bl-outside', '.long 0xeb000001')]:  # PC + 12: just past SVC
+    fixture(label, asm(instr), 'ARM instruction fetch outside executable text')
 fixture('load-pc', asm('ldr pc, [sp, #-4]'), 'ARM instruction fetch outside executable text')
 fixture('stack-fetch', asm('mov r0, #1'), 'ARM instruction fetch outside executable text',
         [(228, 0x70000000)])
@@ -363,9 +388,11 @@ fn atomic(insn: Int, base: Int, error: Int) -> Int {
   store32(stack, 0x98765432)
   store32(regs, 0x12345678)
   store32(regs + 4, base)
+  store32(regs + 56, 0xabcdef00)
   store32(regs + 60, 0x1000)
   let rc = armv6-run(text, 0x1000, 4, regs, stack, 0x2000, 4, 1, 0, 0, 0)
   if rc != error || load32(text) != insn || load32(stack) != 0x98765432 { return 0 }
+  if load32(regs + 56) != 0xabcdef00 { return 0 }
   if load32(regs) != 0x12345678 || load32(regs + 4) != base || load32(regs + 60) != 0x1000 { return 0 }
   return 1
 }
@@ -434,6 +461,11 @@ fn atomic-entry(mb: Int) -> Int {
   else if atomic(0xe5b10004, 0x2000, -4) == 0 { code = 17 } // adjusted load above stack
   else if atomic(0xe5a10003, 0x1ffe, -4) == 0 { code = 18 } // adjusted store unaligned
   else if atomic(0xe491f004, 0x2000, -2) == 0 { code = 19 } // invalid indirect target; no writeback
+  else if atomic(0xe12fff11, 0x1001, -2) == 0 { code = 20 } // BX r1: Thumb
+  else if atomic(0xe12fff11, 0x1002, -2) == 0 { code = 21 } // unaligned A32
+  else if atomic(0xe12fff11, 0x1004, -2) == 0 { code = 22 } // past RX
+  else if atomic(0xe12fff11, 0x1000, -3) == 0 { code = 23 } // self branch spends one step
+  else if atomic(0xeb000000, 0x2000, -2) == 0 { code = 24 } // invalid BL leaves LR unchanged
   outb(0xf4, code)
   return code
 }
@@ -449,3 +481,4 @@ if vm.returncode != 85:  # isa-debug-exit: (42 << 1) | 1
     raise AssertionError(f'atomic failure probe QEMU exit: {vm.returncode}')
 print('PASS denied pre/post-index transfers leave base, destination, PC, text and stack unchanged')
 print('PASS nested A32 frame order, stack restoration and atomic list-transfer denials')
+print('PASS BX consumes budget; denied BX and BL preserve PC and LR')

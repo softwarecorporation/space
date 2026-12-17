@@ -6,6 +6,10 @@ fn armv6-operand(regs: Int, index: Int, pc: Int) -> Int {
   return load32(regs + index * 4)
 }
 
+fn armv6-ror(value: Int, count: Int) -> Int {
+  return ((value >> count) | (value << (32 - count))) & 0xFFFFFFFF
+}
+
 fn armv6-valid-pc(pc: Int, base: Int, last: Int) -> Bool {
   return (pc & 3) == 0 && pc >= base && pc <= last
 }
@@ -44,11 +48,16 @@ fn armv6-run(text: Int, base: Int, size: Int, regs: Int, stack: Int, stack-base:
     if hi >= 0xEF00 {
       store32(pc-slot, next)
       return 1
+    } else if (insn & 0xFFFFFFF0) == 0xE12FFF10 {
+      // BX: only aligned A32 targets in executable text, never Thumb.
+      next = armv6-operand(regs, insn & 15, pc)
+      if !armv6-valid-pc(next, base, last) { return -2 }
     } else if (hi & 0xFE00) == 0xEA00 {
       // B / BL: sign-extend imm24 before scaling, relative to guest pc+8.
       let disp = ((insn & 0xFFFFFF) ^ 0x800000) - 0x800000
-      if hi & 0x100 { store32(regs + 56, next) }
-      next = pc + 8 + disp * 4
+      next = (pc + 8 + disp * 4) & 0xFFFFFFFF
+      if !armv6-valid-pc(next, base, last) { return -2 }
+      if hi & 0x100 { store32(regs + 56, pc + 4) }
     } else if hi >= 0xE400 {
       let single = hi < 0xE800
       let reading = (hi & 16) != 0
@@ -130,14 +139,17 @@ fn armv6-run(text: Int, base: Int, size: Int, regs: Int, stack: Int, stack-base:
         // ARM modified immediate: rotate imm8 right by an even bit count.
         let imm = insn & 255
         let rot = ((insn >> 8) & 15) * 2
-        value = ((imm >> rot) | (imm << (32 - rot))) & 0xFFFFFFFF
+        value = armv6-ror(imm, rot)
       } else {
         let shift = insn & 0x60
-        if (insn & 0x10) != 0 || shift == 0x60 || opcode == 14 { return -1 }
+        if (insn & 0x10) != 0 || opcode == 14 { return -1 }
         let rm = armv6-operand(regs, insn & 15, pc)
         let count = (insn >> 7) & 31
         if shift == 0 {
           value = rm << count
+        } else if shift == 0x60 {
+          if count == 0 { return -1 } // RRX needs the carry flag.
+          value = armv6-ror(rm, count)
         } else {
           // LSR and ASR encode 32 as zero. ASR fills from guest bit 31.
           if count == 0 { count = 32 }
