@@ -4,8 +4,7 @@ package space.kernel
 
 fn component-register(name: Int, entry: Int, required: Int) -> Int {
   let c = obj-bump(56)
-  obj-counter = obj-counter + 1
-  store64(c + 0, obj-counter)
+  store64(c + 0, obj-new-id())
   store64(c + 8, 5)
   store64(c + 16, entry)
   store64(c + 24, required)

@@ -411,9 +411,21 @@ metadata plus syscall gates; they do not stop CPL0 `inb`/`outb`.
 
 ## Objects
 
-Objects live in a dedicated arena (32 bytes each:
-`[id][type_tag][ref0][ref1]`). The arena can be checkpointed and
-restored independently of kernel state.
+Ordinary objects occupy 32 bytes (`[id][type_tag][ref0][ref1]`) in a dedicated
+arena. Component records use 56 bytes padded to 64. Both share a sequence of
+IDs that never rewinds during a boot, even when an arena address is reused.
+
+The standard shell's `snapshot` keeps the latest two versions of the
+[object arena](components/core/object.in) in RAM. Saving the same bytes
+and capability count as the latest version returns its version number.
+`restore` loads the latest version and `restore previous` loads its predecessor.
+Neither moves the history head. The next distinct save replaces the oldest
+version. Restore refuses a missing version or a changed capability count;
+it never rewrites capability slots or undoes revocations.
+
+These checkpoints contain live addresses. They expire at reboot and do not
+roll back devices, running processes or [SpaciousFS](docs/spaciousfs.md).
+Run `bash scripts/check-qemu-shell.sh` to exercise restore and refusal paths.
 
 ---
 

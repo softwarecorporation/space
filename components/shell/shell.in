@@ -36,8 +36,10 @@ fn shell(port: Int) -> void {
       serial-line(port, "  diagnostics complete")
 
     } else if line-eq("snapshot") != 0 {
-      checkpoint-save()
-      serial-write-cstr(port, "  object-graph checkpoint captured at objects 0x")
+      let version = checkpoint-save()
+      serial-write-cstr(port, "  checkpoint version 0x")
+      serial-write-hex(port, version)
+      serial-write-cstr(port, " objects 0x")
       serial-write-hex(port, obj-counter)
       serial-nl(port)
     } else if line-eq("spawn") != 0 {
@@ -47,11 +49,19 @@ fn shell(port: Int) -> void {
       serial-write-cstr(port, " (objects now 0x")
       serial-write-hex(port, obj-counter)
       serial-line(port, ")")
-    } else if line-eq("restore") != 0 {
-      checkpoint-restore()
-      serial-write-cstr(port, "  restored to checkpoint; objects now 0x")
-      serial-write-hex(port, obj-counter)
-      serial-nl(port)
+    } else if line-eq("restore") != 0 || line-eq("restore previous") != 0 {
+      let version = checkpoint-restore(line-eq("restore previous"))
+      if version == 0 {
+        serial-line(port, "  no checkpoint")
+      } else if version < 0 {
+        serial-line(port, "  restore refused: capability table changed")
+      } else {
+        serial-write-cstr(port, "  restored checkpoint version 0x")
+        serial-write-hex(port, version)
+        serial-write-cstr(port, " objects 0x")
+        serial-write-hex(port, obj-counter)
+        serial-nl(port)
+      }
     } else if line-eq("pci") != 0 {
       pci-scan(port)
     } else if line-eq("net") != 0 {

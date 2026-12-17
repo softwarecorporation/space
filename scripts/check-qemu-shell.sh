@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# QEMU shell-command smoke: boot, run help/ps/mem, require markers, halt.
+# QEMU shell-command smoke: check reports and object checkpoint history, then halt.
 # Reuses KERNEL_BIN when CI already compiled the image.
 set -euo pipefail
 
@@ -49,21 +49,69 @@ done
 send_cmd() {
   local cmd="$1"
   local expect="$2"
+  local offset
+  offset=$(wc -c <"$SERIAL")
   echo "$cmd" >&3
   for _ in $(seq 1 80); do
-    grep -qF "$expect" "$SERIAL" 2>/dev/null && return 0
+    # Only match this command's reply, even for consecutive identical saves.
+    reply=$(tail -c +$((offset + 1)) "$SERIAL" | tr -d '\r')
+    if [[ $reply == *'space> '* ]]; then
+      # A longer hex version must not pass by matching its prefix.
+      [[ $reply == *"$expect"[[:space:]]* ]] && return 0
+      break
+    fi
     kill -0 "$QPID" 2>/dev/null || return 1
     sleep 0.1
   done
+  echo "  $cmd: expected '$expect' before the next prompt" >&2
   return 1
 }
 
+check_history() {
+  local reply base first_id
+  local count=' objects (0x[[:xdigit:]]{16}) caps '
+  local spawn='spawned object id (0x[[:xdigit:]]{16}) \(objects now (0x[[:xdigit:]]{16})\)'
+  send_cmd restore 'no checkpoint' || return 1
+  send_cmd status 'realm object id' || return 1
+  [[ $reply =~ $count ]] || return 1
+  base=${BASH_REMATCH[1]}
+
+  send_cmd snapshot 'checkpoint version 0x0000000000000001' || return 1
+  send_cmd 'restore previous' 'no checkpoint' || return 1
+  send_cmd snapshot 'checkpoint version 0x0000000000000001' || return 1
+  send_cmd spawn 'spawned object id' || return 1
+  [[ $reply =~ $spawn ]] || return 1
+  first_id=${BASH_REMATCH[1]}
+  (( BASH_REMATCH[2] == base + 1 )) || return 1
+  send_cmd snapshot 'checkpoint version 0x0000000000000002' || return 1
+  send_cmd 'restore previous' "restored checkpoint version 0x0000000000000001 objects $base" || return 1
+  send_cmd status 'realm object id' || return 1
+  [[ $reply =~ $count && ${BASH_REMATCH[1]} == "$base" ]] || return 1
+
+  send_cmd spawn 'spawned object id' || return 1
+  [[ $reply =~ $spawn ]] || return 1
+  (( BASH_REMATCH[2] == base + 1 && BASH_REMATCH[1] != first_id )) || return 1
+  send_cmd snapshot 'checkpoint version 0x0000000000000003' || return 1
+  send_cmd 'restore previous' 'restored checkpoint version 0x0000000000000002' || return 1
+  send_cmd restore 'restored checkpoint version 0x0000000000000003' || return 1
+  send_cmd cap 'cap OK' || return 1
+  send_cmd restore 'restore refused: capability table changed' || return 1
+  send_cmd status 'realm object id' || return 1
+  [[ $reply =~ $count ]] && (( BASH_REMATCH[1] == base + 2 ))
+}
+
+fail=0
 send_cmd help "halt up/down=hist" || true
 send_cmd ps "total processes:" || true
 send_cmd mem "heap used:" || true
-send_cmd status "realm object id" || true
-send_cmd ticks "timer ticks 0x" || true
+send_cmd ticks "timer ticks" || true
 send_cmd uptime " ticks)" || true
+if check_history; then
+  echo "  ok: checkpoint versions, rollback count and fresh object ID"
+else
+  echo "  FAIL: checkpoint history" >&2
+  fail=1
+fi
 echo "halt" >&3
 exec 3>&-
 sleep 0.5
@@ -71,7 +119,6 @@ kill "$QPID" 2>/dev/null || true
 wait "$QPID" 2>/dev/null || true
 rm -f "$FIFO"
 
-fail=0
 for m in "kernel root entered" "space>" "halt up/down=hist" "total processes:" "heap used:" "realm object id" "timer ticks 0x" " ticks)"; do
   if grep -qF "$m" "$SERIAL" 2>/dev/null; then
     echo "  ok: $m"

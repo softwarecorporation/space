@@ -23,11 +23,19 @@ fn obj-bump(n: Int) -> Int {
   return p
 }
 
+// Arena rollback can reuse addresses, but never identities within a boot.
+var obj-last-id: Int = 0
+
+fn obj-new-id() -> Int {
+  obj-last-id = obj-last-id + 1
+  obj-counter = obj-counter + 1
+  return obj-last-id
+}
+
 // Object record (32 bytes): [id][type_tag][ref0][ref1].
 fn obj-alloc(type-tag: Int) -> Int {
   let p = obj-bump(32)
-  obj-counter = obj-counter + 1
-  store64(p + 0, obj-counter)
+  store64(p + 0, obj-new-id())
   store64(p + 8, type-tag)
   store64(p + 16, 0)
   store64(p + 24, 0)
@@ -45,36 +53,54 @@ fn obj-link(src: Int, dst: Int) -> void {
 }
 
 // --- object-graph checkpoint / restore --------------------------------------
-// Snapshotting is a Space primitive: capture a consistent copy of the object
-// graph and its allocator/counter state, and restore the graph to it later.
-var snap-buf: Int = 0
-var snap-obj-next: Int = 0
-var snap-obj-counter: Int = 0
-var snap-cap-count: Int = 0
+// Each buffer holds [version, size, object count, grant count] then arena bytes.
+const CHECKPOINT-HEADER = 32
+var checkpoint-head: Int = 0
+var checkpoint-previous: Int = 0
 
-fn checkpoint-save() -> void {
-  if snap-buf == 0 {
-    snap-buf = alloc(obj-arena-size)
+fn checkpoint-save() -> Int {
+  let size = obj-arena-next - obj-arena
+  let version = 1
+  if checkpoint-head != 0 {
+    version = load64(checkpoint-head) + 1
+    if size == load64(checkpoint-head + 8) && cap-count == load64(checkpoint-head + 24) {
+      if memcmp(checkpoint-head + CHECKPOINT-HEADER, obj-arena, size) == 0 {
+        return load64(checkpoint-head)
+      }
+    }
   }
-  let words = (obj-arena-next - obj-arena) / 8
-  if words > 0 {
-    mem-copy64(snap-buf, obj-arena, words)
+  let buf = checkpoint-previous
+  if buf == 0 {
+    buf = alloc(CHECKPOINT-HEADER + obj-arena-size)
   }
-  snap-obj-next = obj-arena-next
-  snap-obj-counter = obj-counter
-  snap-cap-count = cap-count
-  return
+  store64(buf, version)
+  store64(buf + 8, size)
+  store64(buf + 16, obj-counter)
+  store64(buf + 24, cap-count)
+  mem-copy64(buf + CHECKPOINT-HEADER, obj-arena, size / 8)
+  checkpoint-previous = checkpoint-head
+  checkpoint-head = buf
+  return version
 }
 
-fn checkpoint-restore() -> void {
-  let words = (snap-obj-next - obj-arena) / 8
-  if words > 0 {
-    mem-copy64(obj-arena, snap-buf, words)
+fn checkpoint-restore(previous: Int) -> Int {
+  let saved = checkpoint-head
+  if previous != 0 {
+    saved = checkpoint-previous
   }
-  obj-arena-next = snap-obj-next
-  obj-counter = snap-obj-counter
-  cap-count = snap-cap-count
-  return
+  if saved == 0 {
+    return 0
+  }
+  // New grants may reference objects that would disappear. Never roll back
+  // the capability table or reinstate a revoked grant.
+  if load64(saved + 24) != cap-count {
+    return -1
+  }
+  let size = load64(saved + 8)
+  mem-copy64(obj-arena, saved + CHECKPOINT-HEADER, size / 8)
+  obj-arena-next = obj-arena + size
+  obj-counter = load64(saved + 16)
+  return load64(saved)
 }
 
 // --- capability table v0 ----------------------------------------------------
